@@ -1665,6 +1665,88 @@ pub fn run_dom_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<
             }
         }
     }
+
+    // 刀79（wptfyi-dom DC-2）：dom/ 顶级 idlharness 接口面（idlharness.any.js worker
+    // 形态 + idlharness.window.js 含 ?include/?exclude 两 META variant）。此前不跑＝
+    // 资产缺席（WebIDLParser.js 为 wpt build 期生成物、interfaces/*.idl 为 webref
+    // 提取生成物——clipboard/timing/net-api idlharness 先例），按 2026-10-22 用户
+    // 裁决③ webgl 先例补拉（fetch-dom-subset.sh 常驻化），runner 侧 webgl 形收集：
+    // META support 内联 + any_js_window_wrapper 包窗；variant 逐 query 跑（js-dom
+    // R329 先例，subset-tests-by-key.js 按 location.search 过滤 idl_array）。
+    let mut idl_paths: Vec<std::path::PathBuf> = match std::fs::read_dir(wpt_root.join("dom")) {
+        Ok(entries) => entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                name.starts_with("idlharness.") && (name.ends_with(".any.js") || name.ends_with(".window.js"))
+            })
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    idl_paths.sort();
+    for path in idl_paths {
+        let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+        let relative = format!("dom/{file_name}");
+        if filter.is_some_and(|filter| !relative.contains(filter)) {
+            continue;
+        }
+        let case_source = match read_corpus_to_string(&path) {
+            Ok(source) => source,
+            Err(error) => {
+                cases.push((
+                    relative,
+                    vec![HarnessSubtestResult {
+                        name: "load WPT case".into(),
+                        status: HarnessStatus::Fail,
+                        message: Some(error.to_string()),
+                    }],
+                ));
+                continue;
+            }
+        };
+        // META support 内联（webgl 形）：全部 script= 均仓库根相对（/resources/…、
+        // /common/…），缺文件时逐 script 记账 Fail。
+        let mut support_sources = Vec::new();
+        let mut support_failed = false;
+        for script in wpt_meta_scripts(&relative, &case_source) {
+            let support_path = wpt_root.join(script.trim_start_matches('/'));
+            match read_corpus_to_string(support_path) {
+                Ok(source) => support_sources.push((script, source)),
+                Err(error) => {
+                    cases.push((
+                        relative.clone(),
+                        vec![HarnessSubtestResult {
+                            name: format!("load dom idlharness support {script}"),
+                            status: HarnessStatus::Fail,
+                            message: Some(error.to_string()),
+                        }],
+                    ));
+                    support_failed = true;
+                    break;
+                }
+            }
+        }
+        if support_failed {
+            continue;
+        }
+        let support_refs = support_sources
+            .iter()
+            .map(|(name, source)| (name.as_str(), source.as_str()))
+            .collect::<Vec<_>>();
+        let html = any_js_window_wrapper(&relative, &support_refs, &case_source);
+        let variants = case_meta_variants(&case_source);
+        if variants.is_empty() {
+            let results = run_testharness_html(wpt_root, &relative, &html, &harness_source, CASE_TIMEOUT);
+            cases.push((relative, results));
+        } else {
+            for variant in variants {
+                let case_name = format!("{relative}{variant}");
+                let results = run_testharness_html(wpt_root, &case_name, &html, &harness_source, CASE_TIMEOUT);
+                cases.push((case_name, results));
+            }
+        }
+    }
     cases
 }
 

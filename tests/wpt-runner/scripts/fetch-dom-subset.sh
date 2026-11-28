@@ -107,6 +107,22 @@ fetch_raw "resources/testharnessreport.js"
 # dom 根共享 JS（dom/nodes 用例引用 ../constants.js / ../common.js）。
 fetch_raw "dom/constants.js"
 fetch_raw "dom/common.js"
+
+# 刀79（wptfyi-dom DC-2，2026-11-29）：dom/idlharness.{any,window}.js 接口面资产——
+# `idl_test(['dom','fullscreen'], ['html'])` 运行期 fetch('/interfaces/<id>.idl') 取 IDL、
+# META script 内联 /resources/{WebIDLParser,idlharness}.js 与 /common/subset-tests-by-key.js
+# （window 形 variant ?include/?exclude 按 location.search 过滤 idl_array）。
+# WebIDLParser.js 为 wpt build 期生成物（上游部署形 = resources/webidl2/lib/webidl2.js 的
+# webpack UMD dist，暴露 globalThis.WebIDL2）——webgl goal 99 先例同配方；interfaces/*.idl
+# 为 webref 提取生成物，repo 内存在按 pin rev 直拉（2026-10-22 用户裁决③同款补拉）。
+fetch_raw "resources/idlharness.js"
+fetch_raw "resources/webidl2/lib/webidl2.js"
+cp "${WPT_DATA}/resources/webidl2/lib/webidl2.js" "${WPT_DATA}/resources/WebIDLParser.js" \
+  || fetch_raw "resources/WebIDLParser.js"
+fetch_raw "common/subset-tests-by-key.js"
+for idl in dom html fullscreen; do
+  fetch_raw "interfaces/${idl}.idl"
+done
 # dom/events 共享 JS（js-dom R113：webkit-animation/transition 四用例引用
 # resources/prefixed-animation-event-tests.js——缺文件时 runner 报 script fetch failed）。
 fetch_raw "dom/events/resources/prefixed-animation-event-tests.js"
