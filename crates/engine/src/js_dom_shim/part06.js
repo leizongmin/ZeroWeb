@@ -3058,12 +3058,55 @@
   // 解析 → wire 恒等 round-trip，钉测 cqmq_wire_tests 钉）。prelude/条件廉价
   // 子切片直排；求值面零改动（matcher parse_media_query 拒函数形值 → 规则不
   // 应用；CQ 条件 px 解析失败恒 false——unknown 语义在求值面达成，表面化
-  // ≠ known）。FIXME(compat): CSSGroupingRule 嵌套 cssRules 读面未建模（语料
-  // 无钉面）。
+  // ≠ known）。k152：@media 分组面（cssRules 读＋insertRule 写）已建模——
+  // CSSGroupingRule-insertRule 判据页 7 键靶面；@container 分组面仍未建模
+  // FIXME(compat)（wire 物化同缺口，语料无钉面）。
 
   // @media：mediaText/conditionText = `{` 前 prelude（parseable 键读回门：
   // `!= "not all"`——逐字 echo 恒异于归一形）。
-  function _makeMediaRule(cssText, parentSheet) {
+  // k152：CSSGroupingRule 容器建模（cssom-1 §the-cssgroupingrule-interface；
+  // CSSGroupingRule-insertRule 判据页 7 键靶面）——块体按配对 brace 拆子规则
+  // 文本物化 cssRules 读面（@media 递归／style rule 走 _ruleFromText；其余
+  // at-word 跳过 FIXME(compat)）＋insertRule 写面（cssom-1 InsertRule 算法：
+  // index 先于 parse 校验＝IndexSizeError；未传头插 0；@import/@namespace
+  // 组内恒 HierarchyRequestError；块形 _ruleFromText 物化；splice 后 cssText
+  // 重建——flushToOwner 按 r.cssText join 回写，重构保写持久）。
+  // FIXME(compat)：@container/@supports 分组面未建模（wire 物化同缺口）；
+  // deleteRule 未建模。
+  // https://drafts.csswg.org/cssom-1/#the-cssgroupingrule-interface
+  function _zwGroupingChildren(bodyText, parentRule, parentSheet, flushFn) {
+    var out = [];
+    var i = 0, depth = 0, segLo = 0;
+    for (; i < bodyText.length; i++) {
+      var ch = bodyText.charAt(i);
+      if (ch === '{') depth++;
+      else if (ch === '}') {
+        depth--;
+        if (depth <= 0) {
+          if (depth < 0) break;
+          var seg = bodyText.slice(segLo, i + 1).trim();
+          segLo = i + 1;
+          if (!seg) continue;
+          var child;
+          if (/^@media[\s{]/i.test(seg)) {
+            child = _makeMediaRule(seg, parentSheet, flushFn);
+          } else if (/^@(import|namespace)[\s(]/i.test(seg)) {
+            continue; // 组内非法（cssom-1 HierarchyRequestError 域）——读面跳过
+          } else if (/^@/.test(seg)) {
+            continue; // FIXME(compat)：其余 at-rule 分组子面未建模（语料无钉面）
+          } else {
+            child = _ruleFromText(seg, parentSheet, flushFn);
+          }
+          if (child) {
+            child.parentRule = parentRule;
+            out.push(child);
+          }
+        }
+      }
+    }
+    return out;
+  }
+  function _makeMediaRule(cssText, parentSheet, flushFn) {
     var rule = Object.create((globalThis.CSSMediaRule &&
       globalThis.CSSMediaRule.prototype) || Object.prototype);
     rule.type = 4; // CSSRule.MEDIA_RULE
@@ -3073,6 +3116,53 @@
     rule.conditionText = prelude;
     rule.media = { mediaText: prelude };
     rule.parentStyleSheet = parentSheet;
+    var mHi = mLo >= 0 ? cssText.lastIndexOf('}') : -1;
+    var body = mHi > mLo ? cssText.slice(mLo + 1, mHi) : '';
+    var children = mLo >= 0 ? _zwGroupingChildren(body, rule, parentSheet, flushFn) : [];
+    rule.cssRules = children;
+    rule.insertRule = function (ruleText, index) {
+      var t = String(ruleText == null ? '' : ruleText).replace(/\0/g, '�').trim();
+      // cssom-1 §cssgroupingrule-insertrule：index 校验先于 CSS 文本 parse
+      //（判据『index exceeds length』——'???' + index 2 恒 IndexSizeError）。
+      // 未传头插 0（CSSOM 默认，≠ sheet 级尾插观察形）。
+      var idx = (index == null) ? 0 : (index | 0);
+      if (idx < 0 || idx > children.length) {
+        throw new (globalThis.DOMException || Error)(
+          "Failed to execute 'insertRule' on 'CSSMediaRule': the index provided (" + idx + ") is greater than the number of rules (" + children.length + ").",
+          'IndexSizeError');
+      }
+      var child;
+      if (/^@import(?![\w-])/.test(t) || /^@namespace(?![\w-])/.test(t)) {
+        throw new (globalThis.DOMException || Error)(
+          "Failed to execute 'insertRule' on 'CSSMediaRule': '" + (t.length > 24 ? t.slice(0, 24) : t) + "' cannot be inserted inside a grouping rule.",
+          'HierarchyRequestError');
+      }
+      if (/^@media[\s{]/i.test(t)) {
+        child = _makeMediaRule(t, parentSheet, flushFn);
+      } else if (t.indexOf('{') >= 0) {
+        child = _ruleFromText(t, parentSheet, flushFn);
+        if (!child || !child.style) {
+          throw new (globalThis.DOMException || Error)(
+            "Failed to execute 'insertRule' on 'CSSMediaRule': invalid rule.",
+            'SyntaxError');
+        }
+      } else {
+        // 无块形（'???'／裸 decl）——CSSGroupingRule 域非 decl 容器恒 SyntaxError
+        //（≠ CSSStyleRule.insertRule css-nesting-1 观察形，k150 face 不受扰）。
+        throw new (globalThis.DOMException || Error)(
+          "Failed to execute 'insertRule' on 'CSSMediaRule': invalid rule.",
+          'SyntaxError');
+      }
+      child.parentRule = rule;
+      children.splice(idx, 0, child);
+      // cssText 重建：flushToOwner 按 r.cssText join 回写（单空 canonical 形
+      // ＝写面 inline 臂同构；宿主 generic At 解析恒等 round-trip）。
+      var parts = [];
+      for (var ci = 0; ci < children.length; ci++) parts.push(children[ci].cssText);
+      rule.cssText = '@media ' + prelude + ' { ' + parts.join(' ') + ' }';
+      if (typeof flushFn === 'function') { try { flushFn(); } catch (_eK152f) {} }
+      return idx;
+    };
     return rule;
   }
 
@@ -3838,6 +3928,31 @@
         try { wire = String(__zw_style_rules(sel)); } catch (_e0) { wire = ''; }
       } else if (handle && typeof __zw_style_rules_handle === 'function') {
         try { wire = String(__zw_style_rules_handle(handle)); } catch (_e0h) { wire = ''; }
+      }
+      // k152b：动态建 style（createElement → append 文本/子 → head append——
+      // CSS-in-JS／判据页 create(t) 形）空 wire 自愈。引擎侧文本恒空（head-append
+      // 同 turn 同步读窗内 s162 style block task 未 drain、handle 通道 mutation
+      // 历史不重建 detach 期文本子）→ sheet.cssRules 恒空（CSSGroupingRule-
+      // insertRule 判据页 7 键 setup `grouping rule created expected 1 but got
+      // 0` solo 实证）。SetText 同步补写 owner 现文本后重读 wire＝读时点自愈
+      // （textContent setter 同步 SetText 同形——s162 setter 臂 17445）。仅空
+      // wire 触发＝常态路径零新开销；trim 空（无文本/纯空白 style）不写。
+      if (!wire && !external && owner) {
+        try {
+          var _dynText = String(owner.textContent == null ? '' : owner.textContent).trim();
+          if (_dynText) {
+            if (handle && typeof __zw_set_text_handle === 'function') {
+              __zw_set_text_handle(handle, _dynText);
+            } else if (sel && typeof __zw_set_text === 'function') {
+              __zw_set_text(sel, _dynText);
+            }
+            if (sel && typeof __zw_style_rules === 'function') {
+              try { wire = String(__zw_style_rules(sel)); } catch (_e0d) { wire = ''; }
+            } else if (handle && typeof __zw_style_rules_handle === 'function') {
+              try { wire = String(__zw_style_rules_handle(handle)); } catch (_e0dh) { wire = ''; }
+            }
+          }
+        } catch (_eK152d) {}
       }
       if (wire) {
         var entries = wire.split('\x1f');
@@ -7143,26 +7258,17 @@
         }
       }
       // 刀 WA：CSS animation 浮出面（css-animations-2 §getAnimations on
-      // Document——全文档逐元素收集 CSSAnimation；伪元素动画不浮出。详 part03
-      // _zwCssAnimationsForElement）。
-      // 刀77：枚举载体换 `getElementsByTagName('*')` 元素 proxy 视图——
-      // `__zw_query_all('*')` 选择器串视图对 createElement 动态元素盲
-      //（zz-k77-probe2 P9 实证：addDiv 产物不在枚举产出尾部而 gETN 通道
-      // probe1 P2 可见），且 sel 串身份与槽位键/双身份路由断裂；gETN 文档序
-      // 即 css-animations-2 §animation-composite-order 跨元素序，元素 proxy
-      // 双身份（sel 优先 handle 回落）传入，未物化动画现场 gCS 物化。
+      // Document——全文档枚举 `__zw_query_all('*')` 逐元素收集 CSSAnimation；
+      // 文档序。伪元素动画不浮出。详 part03 _zwCssAnimationsForElement）。
       try {
-        if (typeof _zwCssAnimationsForElement === 'function') {
-          var _allEls = (typeof globalThis.document.getElementsByTagName === 'function')
-            ? globalThis.document.getElementsByTagName('*') : null;
-          if (_allEls && _allEls.length) {
-            for (var _ei = 0; _ei < _allEls.length; _ei++) {
-              var _pe = _allEls[_ei];
-              if (!_pe || _pe.nodeType !== 1) continue;
-              var _ps = _pe.__zwSelector || null;
-              var _ph = _pe.__zwHandle || null;
-              if (!_ps && !_ph) continue;
-              var _cAnims = _zwCssAnimationsForElement(_ps, _ph);
+        if (typeof _zwCssAnimationsForElement === 'function'
+            && typeof __zw_query_all === 'function' && typeof _wrapSelector === 'function') {
+          var _wire = __zw_query_all('*');
+          if (_wire) {
+            var _sels = String(_wire).split('|');
+            for (var _wi = 0; _wi < _sels.length; _wi++) {
+              if (!_sels[_wi]) continue;
+              var _cAnims = _zwCssAnimationsForElement(_sels[_wi], null);
               for (var _ci = 0; _ci < _cAnims.length; _ci++) out.push(_cAnims[_ci]);
             }
           }

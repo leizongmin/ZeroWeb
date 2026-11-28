@@ -425,3 +425,9 @@ include!("js_dom_bridge_tests/part179_k150_style_rule_insert_rule_pins.rs");
 // attr() 代入属性值文本 var()/env() 引用帧链改名续解（m7 判据形绿）＋元素级
 // 直解＋属性缺失 IACVT＋参数遮蔽元素级同名＋字面内容不受扰。
 include!("js_dom_bridge_tests/part180_k151_mixin_attr_frame_pins.rs");
+
+// wptfyi-css k152 刀 常驻钉测（2026-11-28）：CSSGroupingRule 容器建模——
+// @media 分组规则 cssRules 读面＋insertRule 写面（index 先于 parse 校验＝
+// IndexSizeError／未传头插 0／@import·@namespace 组内 HierarchyRequestError）
+// ＋cssText 重建保 flush 持久＋嵌套 @media 递归物化。
+include!("js_dom_bridge_tests/part181_k152_grouping_insert_rule_pins.rs");
