@@ -91,18 +91,19 @@ fn keyword_match_is_ascii_case_insensitive() {
 }
 
 #[test]
-/// revert-layer/revert-rule 需级联层/规则次优声明回溯架构——保持字面透传
-///（held，不误伤为 absent）。
-fn keyword_revert_layer_rule_stay_literal() {
+/// k159：revert-layer/revert-rule 产物走级联站预置回退臂（级联算法
+/// compute_custom_kw_fallbacks 旁表＋k121 消费分支）——无次条 → 同 unset
+///（fn_kw_absent 表移除）；有次条回退形见 k159_revert_result_pins。
+fn keyword_revert_layer_rule_rollback_or_absent() {
     let (doc, _html, _body, div, p) = make_test_dom();
     let css = "@function --f() { result: revert-layer; } #main { --tmp: --f(); } \
                @function --g() { result: revert-rule; } p.text { --x: --g(); }";
     let mut sys = StyleSystem::new();
     let styles = sys.compute_styles(&doc, &[CssParser::parse_stylesheet(css)]);
     let cp = &styles.get(&div).expect("div 应有计算样式").custom_properties;
-    assert_eq!(cp.get("--tmp").map(String::as_str), Some("revert-layer"));
+    assert_eq!(cp.get("--tmp").map(String::as_str), None);
     let cp = &styles.get(&p).expect("p 应有计算样式").custom_properties;
-    assert_eq!(cp.get("--x").map(String::as_str), Some("revert-rule"));
+    assert_eq!(cp.get("--x").map(String::as_str), None);
 }
 
 #[test]

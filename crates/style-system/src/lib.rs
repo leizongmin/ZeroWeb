@@ -3590,7 +3590,7 @@ impl StyleSystem {
                 // R4449：级联同时产出各属性胜者 CascadeOrder 旁表——供 compute 延迟臂做
                 // logical/physical 别名消解（键名经 resolve_var/expand_pending_shorthands 变换
                 // 后保持稳定，旁表按键名对齐）。
-                let (cascaded, cascade_orders) =
+                let (cascaded, cascade_orders, custom_revert_fallbacks) =
                     cascade::cascade_with_orders(declarations, quirks_mode == QuirksMode::Quirks);
                 // 刀 I important-tier（css-cascade-4 §importance）：胜者 order 带
                 // `!important` 的属性集——动画声明排序低于 important 声明，
@@ -3606,6 +3606,7 @@ impl StyleSystem {
                     expanded: expanded_with_layer,
                     cascaded,
                     orders: cascade_orders,
+                    custom_revert_fallbacks,
                     important_won_props: std::sync::Arc::new(important_won_props),
                 });
                 // attr 活跃元素：替换后值逐元素异（键=声明文本），不入共享缓存防毒化。
@@ -3627,6 +3628,7 @@ impl StyleSystem {
         let expanded_with_layer = &outcome.expanded;
         let cascaded = &outcome.cascaded;
         let cascade_orders = &outcome.orders;
+        let custom_revert_fallbacks = &outcome.custom_revert_fallbacks;
 
         // 4. 收集自定义属性（继承父元素 + 当前元素自身声明覆盖）
         // CSS 自定义属性是继承属性：`:root { --x }` 定义的变量需对后代可见。
@@ -3968,9 +3970,10 @@ impl StyleSystem {
                                     // guaranteed-invalid——custom property
                                     // 无 author 声明时值＝inherited，缺席父
                                     // 值才 guaranteed-invalid；缺席父值→同
-                                    // absent）；revert-layer/revert-rule 需
-                                    // 级联层/规则次优声明回溯架构，保持字面
-                                    // 透传（FIXME 随回溯刀）。部分值关键字不
+                                    // absent）；revert-layer/revert-rule 见
+                                    // k159 臂（级联站预记回退目标旁表——
+                                    // CustomRevertFallback，产物关键字消费）。
+                                    // 部分值关键字不
                                     // 认（整值才是关键字）。注册属性
                                     // unset/revert=initial 值缺口：站内无注
                                     // 册表，FIXME 随注册表接线刀对齐。
@@ -3985,7 +3988,28 @@ impl StyleSystem {
                                                 None => fn_kw_absent.push(prop.clone()),
                                             }
                                         }
-                                        // 非关键字（含 revert-layer/revert-rule）：
+                                        // k159：revert-layer/revert-rule 产物回退臂
+                                        //（css-mixins-1 result descriptor 域；
+                                        // csswg-drafts#10443「revert-layer/revert-rule
+                                        // keyword left unresolved」）。级联站预记
+                                        // 旁表（compute_custom_kw_fallbacks 两轴，
+                                        // 槽 0 = revert-rule 紧邻次条 / 槽 1 =
+                                        // revert-layer 低上下文次优），此处按产物
+                                        // 关键字消费对应轴。无目标 → 同 unset 语义
+                                        //（fn_kw_absent 表移除 → var() 回落）。
+                                        "revert-layer" | "revert-rule" => {
+                                            let fb = custom_revert_fallbacks.get(prop);
+                                            let target = if kw == "revert-rule" {
+                                                fb.and_then(|f| f.0.as_deref())
+                                            } else {
+                                                fb.and_then(|f| f.1.as_deref())
+                                            };
+                                            match target {
+                                                Some(v) => fn_custom_writes.push((prop.clone(), v.to_string())),
+                                                None => fn_kw_absent.push(prop.clone()),
+                                            }
+                                        }
+                                        // 非关键字：
                                         // 保原文透传——判别用小写，落表保 trim 原
                                         // 文（大小写敏感产物零漂移）。
                                         _ => {
@@ -5613,6 +5637,11 @@ struct CascadeOutcome {
     /// `cascade_with_orders` 输出（步骤 4 起按 `&` 消费，Arc 共享不可变安全）。
     cascaded: HashMap<String, String>,
     orders: HashMap<String, CascadeOrder>,
+    /// k159：--* winner 的 revert-* 产物回退目标旁表（css-mixins-1 result
+    /// descriptor 域，csswg-drafts#10443）——compute 站函数应用臂按产物关键字
+    /// 消费，见 [`cascade::CustomKwFallback`]（`0` = revert-rule 轴，
+    /// `1` = revert-layer 轴）。
+    custom_revert_fallbacks: HashMap<String, cascade::CustomKwFallback>,
     /// 刀 I important-tier（css-cascade-4 §importance）：胜出声明带 `!important`
     /// 的属性名集（升序——HashMap 迭代序不定，排序保 PartialEq 确定性）。
     /// 纯函数于 `orders` 派生一次，组合缓存共享，元素侧 `Arc` 克隆零拷贝。

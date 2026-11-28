@@ -416,11 +416,18 @@ pub(crate) fn logical_size_deferred_enabled() -> bool {
 // https://drafts.csswg.org/css-cascade-4/#cascading
 /// 级联算法（R4449：同时返回各属性胜者的 CascadeOrder 旁表——供 compute 逻辑/物理
 /// 别名消解（css-cascade overlapping aliases）：逻辑属性按元素最终 writing-mode 映射
-/// 物理槽位，与该槽位物理别名胜者按级联序择一）。
+/// 物理槽位，与该槽位物理别名胜者按级联序择一。k159：另返回 custom property
+/// revert-* 产物回退目标旁表（css-mixins-1 result descriptor 域；
+/// csswg-drafts#10443）——复用既有 [`compute_custom_kw_fallbacks`] 预置函数，
+/// 见 [`CustomKwFallback`]）。
 pub fn cascade_with_orders<'a>(
     declarations: Vec<CascadedDeclaration<'a>>,
     quirks: bool,
-) -> (HashMap<String, String>, HashMap<String, CascadeOrder>) {
+) -> (
+    HashMap<String, String>,
+    HashMap<String, CascadeOrder>,
+    HashMap<String, CustomKwFallback>,
+) {
     cascade_impl(declarations, quirks)
 }
 
@@ -432,7 +439,15 @@ pub fn cascade<'a>(declarations: Vec<CascadedDeclaration<'a>>, quirks: bool) -> 
 fn cascade_impl<'a>(
     declarations: Vec<CascadedDeclaration<'a>>,
     quirks: bool,
-) -> (HashMap<String, String>, HashMap<String, CascadeOrder>) {
+) -> (
+    HashMap<String, String>,
+    HashMap<String, CascadeOrder>,
+    HashMap<String, CustomKwFallback>,
+) {
+    // k159：revert-* 产物回退目标旁表（--* 多声明组预置两轴次优，消费臂
+    // 不读表零误伤——见 compute_custom_kw_fallbacks）。须在 declarations 被
+    // 分组 move 前调用。
+    let custom_revert_fallbacks = compute_custom_kw_fallbacks(&declarations);
     // R3771/R3773：`-webkit-line-clamp` 适用性门控（css-overflow-3：仅 display:-webkit-box
     // / -webkit-inline-box **且 -webkit-box-orient:vertical** 上下文生效——webkit-002：缺
     // orient 声明按默认 horizontal → clamp 不适用（ref 为不 clamp 全 5 行）；webkit-015：
@@ -892,7 +907,7 @@ fn cascade_impl<'a>(
         }
     }
 
-    (result, winner_orders)
+    (result, winner_orders, custom_revert_fallbacks)
 }
 
 /// KC-5-B：contain-intrinsic-size 简写值 → 双轴（css-sizing-4 §8 轴文法：
@@ -972,6 +987,59 @@ impl CascadeCtx {
             CascadeCtx::Layer(i) => order.layer_index.is_some_and(|j| j < *i),
         }
     }
+}
+
+/// 函数透传 CSS 宽关键字回退旁表槽（k159，css-cascade-5 §revert-layer ＋
+/// csswg-drafts#10443 revert-rule；<https://drafts.csswg.org/css-mixins-1/>）。
+/// `0` = revert-rule 回退目标：级联排序序中紧邻次优声明值；`1` =
+/// revert-layer 回退目标：剔除排序首位声明所属 cascade context 后的次优声明值。
+pub(crate) type CustomKwFallback = (Option<String>, Option<String>);
+
+/// 为 custom property 声明预置「次优声明」回退旁表（k159）。
+///
+/// `@function` result 产出 `revert-layer`/`revert-rule` 时，compute 期替换产物为
+/// 关键字——级联期 cascaded 值是 `<dashed-function>` 调用文本（关键字不可见，
+/// R2388 直写形 slow path 不触发），须在级联期预置排序序次优声明值供消费臂
+/// （lib.rs k121 臂）回溯。仅 `--` 开头属性参与（函数消费臂只落 custom 槽）；
+/// 元素无 `--*` 声明时返回空表零开销。每属性声明数 <2 时两槽皆无处可去，不入表
+///（消费臂转 absent）。
+///
+/// 两槽恒产出（不判胜者值形态）：产物非关键字时消费臂不读表，零误伤。回退值
+/// 若仍为 CSS 宽关键字（含 revert 族），落表原样透传不再二次解释——FIXME(k159+)：
+/// 关键字回退值的递归解释（initial→absent 等）。
+pub(crate) fn compute_custom_kw_fallbacks(
+    declarations: &[CascadedDeclaration<'_>],
+) -> HashMap<String, CustomKwFallback> {
+    let mut by_prop: HashMap<&str, Vec<&CascadedDeclaration<'_>>> = HashMap::new();
+    for d in declarations {
+        if d.property.starts_with("--") {
+            by_prop.entry(d.property).or_default().push(d);
+        }
+    }
+    if by_prop.is_empty() {
+        return HashMap::new();
+    }
+    let mut out: HashMap<String, CustomKwFallback> = HashMap::new();
+    for (prop, decls) in by_prop {
+        if decls.len() < 2 {
+            continue;
+        }
+        let mut sorted: Vec<&CascadedDeclaration<'_>> = decls.clone();
+        // R4245 排序键复用（important 分区层序反转同 slow path 语义）。
+        sorted.sort_by_key(|a| std::cmp::Reverse(cascade_slow_key(&a.order)));
+        // revert-rule：排序序紧邻次优（rule 粒度——同 context 或更低都算）。
+        let rule = sorted.get(1).map(|d| d.value.trim().to_string());
+        // revert-layer：剔除排序首位所属 cascade context 后的次优（context 粒度）。
+        let top_ctx = CascadeCtx::of(&sorted[0].order);
+        let layer = sorted
+            .iter()
+            .find(|d| top_ctx.allows_below(&d.order))
+            .map(|d| d.value.trim().to_string());
+        if rule.is_some() || layer.is_some() {
+            out.insert(prop.to_string(), (rule, layer));
+        }
+    }
+    out
 }
 
 /// R4245：slow path 的 spec 语义排序键（降序）。
