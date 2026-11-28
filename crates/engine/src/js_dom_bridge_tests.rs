@@ -431,3 +431,8 @@ include!("js_dom_bridge_tests/part180_k151_mixin_attr_frame_pins.rs");
 // IndexSizeError／未传头插 0／@import·@namespace 组内 HierarchyRequestError）
 // ＋cssText 重建保 flush 持久＋嵌套 @media 递归物化。
 include!("js_dom_bridge_tests/part181_k152_grouping_insert_rule_pins.rs");
+
+// wptfyi-css k153 刀 常驻钉测（2026-11-29）：css-mixins typed <length> 参数
+// 计算值代入——展开站绑定值 zwmt 尾注＋gather 后表级计算（应用元素级联
+// font-size 胜者解算 px）＋typed 强制失败删键＝m8/m15 判据形绿。
+include!("js_dom_bridge_tests/part182_k153_typed_length_param_pins.rs");

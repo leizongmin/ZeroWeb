@@ -3597,6 +3597,14 @@ impl StyleSystem {
                     !present && reg.initial_value.is_none()
                 }
             });
+        // k153：typed `<length>` mixin 参数绑定标记（css-parser 展开站
+        // `/* zwmt */` 尾注）在 own `--*` 级联值——gather 缓存**读写双向
+        // 旁路**（typed 计算值产物 font 依赖，缓存键无 font 维度；仿
+        // own_attr_active 旁路先例）。表级计算在 gather 建成后（下方
+        // 4.5 前）。父表值随父元素 compute 期已变换（标记已消失）。
+        let own_zwmt_active = cascaded
+            .iter()
+            .any(|(k, v)| k.starts_with("--") && v.contains("/* zwmt */"));
         self.custom_properties = if parent_shareable {
             parent_custom.clone()
         } else {
@@ -3635,7 +3643,7 @@ impl StyleSystem {
             // fallback——IACVT）→ 丢自身项（回落继承同名——FIXME:
             // guaranteed-invalid 语义细化）。
             // https://drafts.csswg.org/css-values-5/#attr-notations
-            let cached = if own_attr_active {
+            let cached = if own_attr_active || own_zwmt_active {
                 None
             } else {
                 self.custom_gather_cache.iter().rev().find(|(k, _)| {
@@ -3679,17 +3687,80 @@ impl StyleSystem {
                 if self.custom_gather_cache.len() >= CUSTOM_GATHER_CACHE_CAP {
                     self.custom_gather_cache.remove(0);
                 }
-                self.custom_gather_cache.push((
-                    CustomGatherKey {
-                        parent: std::sync::Arc::clone(parent_custom),
-                        own_custom,
-                        registered_gen: self.registered_properties_gen,
-                    },
-                    std::sync::Arc::clone(&built),
-                ));
+                // k153：own_zwmt_active（typed 绑定标记）不入缓存——产物
+                // font 依赖，缓存键无 font 维度（旁路读写见 own_zwmt_active
+                // 检测点）。
+                if !own_zwmt_active {
+                    self.custom_gather_cache.push((
+                        CustomGatherKey {
+                            parent: std::sync::Arc::clone(parent_custom),
+                            own_custom,
+                            registered_gen: self.registered_properties_gen,
+                        },
+                        std::sync::Arc::clone(&built),
+                    ));
+                }
                 built
             }
         };
+
+        // k153：typed `<length>` mixin 参数绑定计算值代入（css-mixins-1
+        // §mixin-arguments「computed values of the arguments are substituted」
+        // ——m8/m15）。展开站绑定值带 `/* zwmt */` 尾注（parse 期无元素语境），
+        // 本站按应用元素级联 font-size 胜者解算 px 后回写表值；typed 解析失败
+        // 删键（typed 强制失败＝guaranteed-invalid＝不绑定语义，m9 同构）。
+        // gather 缓存已双向旁路（own_zwmt_active 检测点）。父表值随父元素
+        // compute 期已变换（标记已消失），此处仅 own 值扫描。
+        // <https://drafts.csswg.org/css-mixins-1/#mixin-arguments>
+        if own_zwmt_active {
+            // font-size 级联胜者窄解：Px 直取；em/% 相对**父 font-size**
+            //（font-size 自身 em/% 语义＝父基，resolve_computed_style_with_container
+            // font-size 臂同式）；rem 根基；他单位走 resolve_length 父基；
+            // var/函数形未解（4.5 在后）回落根 font——窄域记档
+            // FIXME(k153+): font-size: var(...) 等未解形。
+            let parent_font_px = parent_style
+                .map(|ps| match &ps.font_size {
+                    zero_css_parser::values::LengthValue::Px(v) => *v,
+                    _ => computed::ROOT_FONT_SIZE,
+                })
+                .unwrap_or(computed::ROOT_FONT_SIZE);
+            let font_px = cascaded
+                .get("font-size")
+                .and_then(|raw| {
+                    let raw = raw.trim();
+                    if raw.is_empty() || raw.to_ascii_lowercase().contains("var(") {
+                        return None;
+                    }
+                    match zero_css_parser::values::parse_length(raw)? {
+                        zero_css_parser::values::LengthValue::Px(v) => Some(v),
+                        zero_css_parser::values::LengthValue::Em(v) => Some(v * parent_font_px),
+                        zero_css_parser::values::LengthValue::Percentage(v) => Some(v / 100.0 * parent_font_px),
+                        zero_css_parser::values::LengthValue::Rem(v) => Some(v * computed::ROOT_FONT_SIZE),
+                        other => Some(computed::resolve_length(
+                            &other,
+                            parent_font_px,
+                            self.viewport_width,
+                            self.viewport_height,
+                        )),
+                    }
+                })
+                .unwrap_or(computed::ROOT_FONT_SIZE);
+            let table = std::sync::Arc::make_mut(&mut self.custom_properties);
+            let mut drop_keys: Vec<String> = Vec::new();
+            for (k, v) in table.iter_mut() {
+                if !k.starts_with("--") || !v.contains("/* zwmt */") {
+                    continue;
+                }
+                let stripped = v.replace("/* zwmt */", "").trim().to_string();
+                match typed_length_px(&stripped, font_px) {
+                    Some(px) => *v = px,
+                    None => drop_keys.push(k.clone()),
+                }
+            }
+            for k in drop_keys {
+                table.remove(&k);
+            }
+        }
 
         // 4.5. 在级联值中解析 var() 引用
         let resolved_cascaded = resolve_var_in_cascaded(cascaded, &self.custom_properties);
@@ -5123,6 +5194,27 @@ fn parse_inline_style(style_attr: &str) -> Vec<(String, String, bool)> {
 /// 使用点（常规属性解析时）做完全传递解析 + 环检测，使用元素自身的 custom_properties
 /// 上下文（更正确：子元素可覆盖被引用的变量）。旧实现的收集期迭代预解析在 var() 环引用
 /// 下指数膨胀 → 6GB OOM（driving: WPT variable-declaration-48/49），已移除。
+/// k153：typed `<length>` 绑定值计算值解算（css-mixins-1 §mixin-arguments
+/// 「computed values of the arguments are substituted」——m8/m15）。
+/// plain token 先行、calc()/math 形回落 parse_calc（custom_function
+/// `typed_component` Length 臂同式）；`font_px`＝应用元素级联 font-size
+/// 胜者（em/rem/% 相对该值）。None＝typed 强制失败（guaranteed-invalid
+/// ——调用方删键＝不绑定语义，m9 同构）。
+/// <https://drafts.csswg.org/css-mixins-1/#mixin-arguments>
+fn typed_length_px(text: &str, font_px: f64) -> Option<String> {
+    let expr = match zero_css_parser::values::parse_length(text) {
+        Some(lv) => zero_css_parser::values::CalcExpr::Length(lv),
+        None => zero_css_parser::values::parse_calc(text)?,
+    };
+    let ctx = zero_css_parser::values::CalcContext {
+        font_size: Some(font_px),
+        root_font_size: Some(font_px),
+        ..zero_css_parser::values::CalcContext::default()
+    };
+    let px = zero_css_parser::values::eval_calc_with_context(&expr, &ctx)?;
+    Some(format!("{px}px"))
+}
+
 fn gather_custom_properties(
     cascaded: &HashMap<String, String>,
     inherited: &HashMap<String, String>,

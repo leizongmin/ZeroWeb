@@ -58,9 +58,13 @@ pub(super) struct MixinParam {
     pub(super) name: String,
     /// `type()` 注解语法合法性；false = 该参数视作未绑定（引用走元素级缺席 →
     /// IACVT），mixin 本体仍展开——m9「refuses illegal syntax parameters, but
-    /// does not fail entire mixin」。FIXME(k114+)：type 语义域（m8/m15——typed
-    /// 强制/typed 缺省元素级解析）。
+    /// does not fail entire mixin」。
     pub(super) type_ok: bool,
+    /// `type()` 内容文本（`<length>` 形，token 序列化拼接）；无注解或语法
+    /// 非法恒 None。k153：typed `<length>` 参数绑定值走 style-system 元素级
+    /// 计算值代入（m8/m15——k114 挂账收口）；其余型别仍透传（FIXME(k153+)：
+    /// angle/time/color/number 计算值域）。
+    pub(super) ty: Option<String>,
     /// 缺省值原始 tokens（`:` 后，剥边 ws）；无缺省 = None。
     pub(super) default: Option<Vec<Token>>,
 }
@@ -310,12 +314,27 @@ pub(super) fn expand_apply(
     // var(--x) 须见元素级 --x，不得落局部 red）。
     // <https://drafts.csswg.org/css-mixins-1/#mixin-arguments>
     let mut bind_toks: Vec<Token> = Vec::new();
-    for ((_, raw), new_name) in bindings.iter().zip(&renamed) {
+    for ((orig, raw), new_name) in bindings.iter().zip(&renamed) {
         let mut val = raw.clone();
         rename_var_env_refs(&mut val, frames);
         bind_toks.push(Token::Ident(new_name.clone()));
         bind_toks.push(Token::Colon);
         bind_toks.extend(val);
+        // k153：typed `<length>` 参数绑定值带 `/* zwmt */` 注释标记——实参/
+        // 缺省须按**应用元素** font-size 解算为计算值（px）后才能代入
+        //（css-mixins-1 §mixin-arguments「computed values of the arguments
+        // are substituted」——m8/m15）。parse 期无元素语境，标记交
+        // style-system gather 后表级计算（font_px 自级联 font-size 胜者）。
+        // 仅 `<length>` 域发射＝非 length 型绑定值文本零漂移。
+        // FIXME(k153+): angle/time/color/number 型计算值域。
+        // <https://drafts.csswg.org/css-mixins-1/#mixin-arguments>
+        if def
+            .params
+            .iter()
+            .any(|p| &p.name == orig && p.ty.as_deref() == Some("<length>"))
+        {
+            bind_toks.push(Token::Comment("zwmt".to_string()));
+        }
         bind_toks.push(Token::Semicolon);
     }
     // 结构变换：@result 解包 / @contents 拼接 / 条件外壳递归 / 局部卫生改名。
@@ -391,15 +410,18 @@ fn parse_mixin_header(prelude: &[Token]) -> Option<(String, Vec<MixinParam>)> {
                 j += 1;
             }
             let mut type_ok = true;
+            let mut ty: Option<String> = None;
             if let Some(Token::Function(f)) = item.get(j) {
                 if f.eq_ignore_ascii_case("type") {
                     // type(<syntax>)：截到配对 `)`，内容首 token `Delim('<')` 且末
                     // token `Delim('>')` 才合法（type(length) 等非法 → 参数不绑定，
-                    // 不毒化整条——m9）。
+                    // 不毒化整条——m9）。内容 token 序列化留 `ty`（k153 typed
+                    // <length> 绑定值元素级计算值代入——m8/m15）。
                     let mut depth = 1usize;
                     let mut k = j + 1;
                     let mut first_content: Option<&Token> = None;
                     let mut last_content: Option<Token> = None;
+                    let mut ty_text = String::new();
                     while k < item.len() {
                         match &item[k] {
                             Token::Function(_) | Token::LParen => depth += 1,
@@ -415,6 +437,7 @@ fn parse_mixin_header(prelude: &[Token]) -> Option<(String, Vec<MixinParam>)> {
                                     first_content = Some(t);
                                 }
                                 last_content = Some(t.clone());
+                                ty_text.push_str(&t.to_string());
                             }
                         }
                         k += 1;
@@ -424,6 +447,9 @@ fn parse_mixin_header(prelude: &[Token]) -> Option<(String, Vec<MixinParam>)> {
                     }
                     type_ok = matches!(first_content, Some(Token::Delim('<')))
                         && matches!(last_content, Some(Token::Delim('>')));
+                    if type_ok {
+                        ty = Some(ty_text);
+                    }
                     j = k + 1;
                 }
             }
@@ -442,6 +468,7 @@ fn parse_mixin_header(prelude: &[Token]) -> Option<(String, Vec<MixinParam>)> {
             params.push(MixinParam {
                 name: pname.clone(),
                 type_ok,
+                ty,
                 default,
             });
         }
