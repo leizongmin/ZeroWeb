@@ -1146,6 +1146,24 @@ pub(crate) fn evaluate_container_condition(
     // R4126（css-conditional-5 §container-queries）：多条件逗号分隔 = OR——
     // `condition` 与 `extra_conditions` 任一为真即应用（任一段无法解析按 false 计）。
     let eval_one = |condition: &zero_css_parser::ast::ContainerCondition| -> bool {
+        eval_container_cond_one(condition, &container_rule.name, ctx)
+    };
+
+    if eval_one(&container_rule.condition) {
+        return true;
+    }
+    container_rule.extra_conditions.iter().any(&eval_one)
+}
+
+/// 单条件段求值（k158 自闭包提取为独立 fn——And 臂需递归调用本函数，闭包
+/// 无法自引用）。语义与原 eval_one 闭包逐位恒等：Not 解包／Style 串等值／
+/// And 递归 and／Size 尺寸三形（range/op/colon）。
+fn eval_container_cond_one(
+    condition: &zero_css_parser::ast::ContainerCondition,
+    rule_name: &Option<String>,
+    ctx: &ContainerContext,
+) -> bool {
+    {
         // css-contain-3 §container queries：`not (...)` 前缀否定——解包计数取反
         // 后按内层求值（style() 域 not 由 Style 变体自带 negated 承载，解析端
         // 不产出 Not(Style)；防御式 while 兼容多层 not 叠加）。
@@ -1170,11 +1188,11 @@ pub(crate) fn evaluate_container_condition(
             negated,
         } = condition
         {
-            let custom = if let Some(rule_name) = &container_rule.name {
+            let custom = if let Some(name) = rule_name {
                 ctx.style_named
                     .iter()
                     .rev()
-                    .find(|(n, _)| n == rule_name)
+                    .find(|(n, _)| n == name)
                     .and_then(|(_, c)| c.clone())
             } else {
                 ctx.nearest_custom.clone()
@@ -1193,11 +1211,20 @@ pub(crate) fn evaluate_container_condition(
             return (matched != *negated) != negated_outer;
         }
 
+        // k158（css-contain-3）：`and` 逻辑组合——两半递归 eval_one 布尔化
+        // and；unknown 半按既有惯例 false 传播（1205 区同语义）；not 包裹形
+        // 经 negated_outer 尾取反（`not (a and b)` ＝ 两半 and 后取反）。
+        if let zero_css_parser::ast::ContainerCondition::And(l, r) = condition {
+            let both = eval_container_cond_one(l, rule_name, ctx) && eval_container_cond_one(r, rule_name, ctx);
+            return both != negated_outer;
+        }
+
         let size_cond = match condition {
             zero_css_parser::ast::ContainerCondition::Size(s)
             | zero_css_parser::ast::ContainerCondition::InlineSize(s) => s,
             zero_css_parser::ast::ContainerCondition::Style { .. } => unreachable!("已在上方处理"),
             zero_css_parser::ast::ContainerCondition::Not(_) => unreachable!("已在上方解包"),
+            zero_css_parser::ast::ContainerCondition::And(..) => unreachable!("已在上方处理"),
         };
 
         let feature = size_cond.feature.to_ascii_lowercase();
@@ -1228,12 +1255,7 @@ pub(crate) fn evaluate_container_condition(
 
         // 比较运算符语法 / 冒号语法共用主臂（evaluate_size_condition）
         evaluate_size_condition(size_cond, ctx, &feature) != negated_outer
-    };
-
-    if eval_one(&container_rule.condition) {
-        return true;
     }
-    container_rule.extra_conditions.iter().any(&eval_one)
 }
 
 /// 评估单个尺寸条件（比较运算符与冒号语法；范围语法已由调用方处理）。

@@ -758,6 +758,13 @@ fn container_condition_css_text(cond: &zero_css_parser::ContainerCondition) -> S
         zero_css_parser::ContainerCondition::Not(inner) => {
             format!("(not {})", container_condition_css_text(inner))
         }
+        // k158（css-contain-3）：`and` 逻辑组合——两半条件文本（各自带括号形）
+        // ` and ` 直排，与解析端左结合拆分形恒等回卷。
+        zero_css_parser::ContainerCondition::And(l, r) => format!(
+            "{} and {}",
+            container_condition_css_text(l),
+            container_condition_css_text(r)
+        ),
     }
 }
 
@@ -912,6 +919,18 @@ mod cqmq_wire_tests {
         assert_eq!(
             w,
             "@container\x1e@container name ((width: random(--foo, 10px, 30px))), (not ((width: random(--foo, 10px, 30px)))) { main { --match: true; } }"
+        );
+    }
+
+    #[test]
+    /// k158：@container `and` 逻辑组合 round-trip（css-contain-3 size 条件
+    /// and 连接——css-mixins @function 体复合尺寸臂同 AST 形）：解析 And
+    /// Pair ＋ wire 序列化 ` and ` 直排恒等回卷（括号包裹条件段保形）。
+    fn wire_container_and_condition_roundtrip() {
+        let w = style_rules_text("@container ((width >= 110px) and (width <= 140px)) { main { --match: true; } }");
+        assert_eq!(
+            w,
+            "@container\x1e@container (width >= 110px) and (width <= 140px) { main { --match: true; } }"
         );
     }
 

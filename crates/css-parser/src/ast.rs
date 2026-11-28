@@ -695,6 +695,11 @@ pub enum ContainerCondition {
     /// `not style(...)` 由 Style 变体自带 negated 字段承载，不经本变体）。
     /// （driving: css-mixins @function 体条件组 Nested @container。）
     Not(Box<ContainerCondition>),
+    /// 逻辑组合 `(<a> and <b>)`（css-contain-3 §container queries：size 条件
+    /// 间/style 条件间 `and` 连接，n 元链左结合拆 Pair；两半递归容器条件——
+    /// 嵌套括号形天然支持）。同型禁混（size-and-style）由解析端拆分臂保证。
+    /// （driving: css-mixins @function 体条件组复合尺寸臂。）
+    And(Box<ContainerCondition>, Box<ContainerCondition>),
 }
 
 /// 容器尺寸条件。

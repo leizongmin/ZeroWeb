@@ -1002,15 +1002,12 @@ impl StyleSystem {
                     None,
                 );
                 parent_custom = self.custom_properties.clone();
-                // 反例 C 修复：≡ 全量递归下行语义（R4124/R4582）——本元素是
-                // 查询容器（含 style-only）则压链，更深祖先与变更子树的
-                // @container / cq 单位按真实祖先容器求值。
-                let is_size = !matches!(s.container_type, property::types::ContainerType::Normal);
-                if is_size || s.container_name.is_some() {
-                    self.container_chain
-                        .push(container_entry_for(&s, Some(std::sync::Arc::clone(&parent_custom))));
-                    pushed_containers += 1;
-                }
+                // 反例 C 修复：≡ 全量递归下行语义（R4124/k158 style query 全祖先
+                // 资格）——全元素压链（is_size 尺寸语义资格不变，见全量递归位注），
+                // 更深祖先与变更子树的 @container / cq 单位按真实祖先容器求值。
+                self.container_chain
+                    .push(container_entry_for(&s, Some(std::sync::Arc::clone(&parent_custom))));
+                pushed_containers += 1;
                 parent_style = Some(s.clone());
                 styles.insert(cid, s);
             }
@@ -1146,15 +1143,15 @@ impl StyleSystem {
             // max-width:300 按 c5 自身 300px 求值，ref 全 green）。元素自身样式的
             // @container 不含自身（R4124 语义，已按父链顶算完），此处为伪元素
             // 求值临时把自身入链，完毕弹出。
-            // R4582：style-only 容器（container-name 非空）同样为自身伪元素 style
-            // 查询入链；custom 快照在伪元素求值期不可得（elem 自身声明已并入
-            // saved_custom 之后的 map 状态不确定）→ None（style 条件 unknown →
-            // false，保守正确）。
-            let self_is_container = !matches!(elem_style.container_type, property::types::ContainerType::Normal)
-                || elem_style.container_name.is_some();
-            if self_is_container {
-                self.container_chain.push(container_entry_for(&elem_style, None));
-            }
+            // R4582/k158：伪元素 style 查询容器＝originating element（css-contain-3
+            // §style queries——::before 的 @container 查其 originating element）；
+            // k158 判据页 #target::before（--x: before）查 #target 命中形。custom
+            // 快照 = originating element 最终产物表（elem_style 已是完整级联产物，
+            // 含自身声明——先前 None 保守形解开）。
+            self.container_chain.push(container_entry_for(
+                &elem_style,
+                Some(std::sync::Arc::clone(&elem_style.custom_properties)),
+            ));
             let before = *self.compute_element_style_internal(
                 doc,
                 node,
@@ -1619,9 +1616,8 @@ impl StyleSystem {
             else if after.color != elem_style.color || !matches!(after.background_color, ColorValue::Transparent) {
                 computed.after_pseudo = Some(Box::new(after));
             }
-            if self_is_container {
-                self.container_chain.pop();
-            }
+            // k158：伪元素 originating element 恒入链（1150 区 push 对称弹）。
+            self.container_chain.pop();
         } // if has_pseudo_rules || is_q（S10）
         // R5258 切片 2（css-pseudo-4 §first-line-inheritance）：首格式行 inline 后代
         // 从祖先块的 `::first-line` 伪样式继承可继承属性——本切片只传播 color
@@ -1804,24 +1800,22 @@ impl StyleSystem {
             parent_custom.clone()
         };
 
-        // R4124（css-conditional-5 §container-queries）：本元素是 container-type ≠
-        // normal 时压入容器链，子树内 @container 按它求值，子树退出弹出（最近容器
-        // 语义）。尺寸静态推导：容器 content 尺寸取**本元素显式 Px 声明**（width/
-        // height: Px → content 或 border-box 减可解析框），否则 None（unknown 轴 →
-        // 条件 false，规范行为）；container-type: inline-size 的高度轴恒 None。
+        // R4124（css-conditional-5 §container-queries）：容器链按父链下行维护，
+        // 子树内 @container 按链求值，子树退出弹出（最近容器语义）。尺寸静态推导：
+        // 容器 content 尺寸取**本元素显式 Px 声明**（width/height: Px → content 或
+        // border-box 减可解析框），否则 None（unknown 轴 → 条件 false，规范行为）；
+        // container-type: inline-size 的高度轴恒 None。
         // 本元素自身样式已在上方用**父链顶**计算完（规范：元素自身的 @container 规则
         // 查询祖先容器，不含自己），此处 push 不影响本元素。
-        // R4582（css-contain-3 §style queries）：style query 不要求 container-type——
-        // container-name 非空的元素也是（具名）style 查询容器，一并入链（is_size=false，
-        // 对尺寸查询恒 unknown 不改变既有尺寸语义）；custom 快照 = 本元素已解析的
+        // R4582/k158（css-contain-3 §style queries）：style query 不要求 containment
+        // ——**任何祖先元素都是 style 查询容器**，全元素入链（is_size 仅尺寸语义
+        // 资格：尺寸查询/cq 单位走 find(is_size)、style_named 只收具名——非容器
+        // 条目对两通道不可见；无名 style 条件 nearest_custom 取链顶＝最近祖先，
+        // k158 判据页 #parent 无 type/name 命中形）；custom 快照 = 本元素已解析的
         // 自定义属性（含自身声明，与子元素继承同源 current_custom）。
         let pushed_container = is_element
             .then(|| {
                 let elem_style = delayed_style.as_deref().or_else(|| styles.get(&node))?;
-                let is_size = !matches!(elem_style.container_type, property::types::ContainerType::Normal);
-                if !is_size && elem_style.container_name.is_none() {
-                    return None;
-                }
                 Some(container_entry_for(
                     elem_style,
                     // R5114：current_custom 已是共享 Arc，直传（旧径在此处克隆全量 map）。

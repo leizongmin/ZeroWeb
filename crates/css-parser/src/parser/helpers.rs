@@ -40,9 +40,89 @@ pub(super) fn parse_container_condition(text: &str) -> Option<ContainerCondition
     if let Some(inner) = strip_container_function_prefix(text, "inline-size").and_then(|s| s.strip_suffix(')')) {
         return Some(ContainerCondition::InlineSize(parse_size_condition(inner.trim())?));
     }
+    // 括号包裹 style 形 `(style(--x: v))`（css-contain-3 §container queries：
+    // `<container-query>` 括号递归——LParen 臂 collect 后文本以 style( 开头；
+    // 无外层括号形 `@container style(...)` 由 token 级 parse_one_condition
+    // Function 臂承载，不经此处）。k158。
+    if let Some(inner) = strip_container_function_prefix(text, "style").and_then(|s| s.strip_suffix(')')) {
+        return parse_style_condition(inner.trim());
+    }
+
+    // 逻辑组合 `(<a> and <b>)`（css-contain-3：size/style 条件 `and` 连接，
+    // 左结合拆 Pair，两半递归——嵌套括号/引号串感知）。k158，driving:
+    // css-mixins @function 体复合尺寸臂 `((width >= 110px) and (width <= 140px))`。
+    if let Some(idx) = find_top_level_and(text) {
+        let left = parse_container_condition(strip_outer_parens(&text[..idx]))?;
+        let right = parse_container_condition(strip_outer_parens(&text[idx + 4..]))?;
+        return Some(ContainerCondition::And(Box::new(left), Box::new(right)));
+    }
 
     // 默认为 Size 条件（裸条件如 `min-width: 400px`）
     Some(ContainerCondition::Size(parse_size_condition(text)?))
+}
+
+/// 剥整体包裹的外层括号（首尾 `(`/`)` 配对且配对不提前归零才剥——and 拆分
+/// 半段条件自带括号形 `(<size-condition>)` 剥后进裸条件解析；内部提前归零
+/// 视为非包裹形不剥。FIXME(k158+)：引号串内括号深度感知）。
+fn strip_outer_parens(s: &str) -> &str {
+    let s = s.trim();
+    if !(s.starts_with('(') && s.ends_with(')')) || s.len() < 2 {
+        return s;
+    }
+    let bytes = s.as_bytes();
+    let mut depth = 0i32;
+    for (i, &b) in bytes.iter().enumerate() {
+        match b {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 && i + 1 != bytes.len() {
+                    return s;
+                }
+            }
+            _ => {}
+        }
+    }
+    &s[1..s.len() - 1]
+}
+
+/// 找最外层（括号深度 0 且不在引号串内）的 ` and ` 连接词位置（ASCII
+/// case-insensitive）。返回首个命中索引（左结合拆分锚）。
+fn find_top_level_and(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut depth = 0i32;
+    let mut quote: Option<u8> = None;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        match quote {
+            Some(q) => {
+                if b == q {
+                    quote = None;
+                }
+            }
+            None => match b {
+                b'\'' | b'"' => quote = Some(b),
+                b'(' => depth += 1,
+                b')' => depth -= 1,
+                b'A' | b'a' if depth == 0 && text.len() - i >= 4 => {
+                    // 锚＝连接词词首 `and`（4 字节）＋词前一空白字节为词界
+                    //（拆分索引 i 指词首，右半自 i+4 起；左半 trim 收尾空白）。
+                    let w = &text[i..i + 4];
+                    if w.eq_ignore_ascii_case("and ")
+                        && i > 0
+                        && bytes[i - 1].is_ascii_whitespace()
+                        && i + 4 < bytes.len()
+                    {
+                        return Some(i);
+                    }
+                }
+                _ => {}
+            },
+        }
+        i += 1;
+    }
+    None
 }
 
 /// 解析 style-query 条件内容（`style(` 之内、`)` 之前的文本）。
