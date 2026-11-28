@@ -1,3 +1,18 @@
+**2026-11-29 02:3x · 刀158 @container 条件域——(style(...)) 括号形＋and 复合条件解析＋style query 全祖先容器链——收账（Active）**
+刀158 fix(css)（face 832e781f7，rebase 两轮 fb44bc576→df9e0f783→832e781f7；NOTES-k158-judge.md VERDICT PASS）
+
+- 下刀候选勘形产出（k157 收账残 F 挂账）：function-container 三键（dynamic／style #target／style ::before）收口（残 5F→2F）
+- 三层根因定谳（探针直证＋K158_DEBUG 钩子反证求值端完好，死点收窄解析层/链资格）：①`(style(--x: v))` 括号包裹形 parse_container_condition 无 style( 前缀臂→默认 parse_size_condition 冒号臂切出 garbage；②and 复合条件无臂（ContainerCondition 无 And 变体，比较符粗切 garbage `(width`）；③容器链资格收窄 `is_size || container_name.is_some()`——#parent（无 type 无 name）不入链→最近 style 容器错位＋伪元素 originating element 不入链 custom=None
+- 二次根因（D1 探针 byte/轨迹打印铁证 w="and ("）：find_top_level_and 词首锚语义 bug——锚 i 指词首时窗口 text[i..i+5]="and (" 恒≠" and "；修为 4 字节 "and "+前字节 is_ascii_whitespace+右半 i+4 起
+- face 六件：F1 ast ContainerCondition::And(Box,Box)（左结合拆 Pair）；F2 helpers style( 前缀臂＋and 拆分臂＋find_top_level_and（括号深度/引号感知）＋strip_outer_parens（配对不提前归零才剥）；F3 matcher eval_container_cond_one 独立递归 fn（闭包不能自递归 E0425 教训；unknown 半 false 传播；Style 臂 rule_name 参数化）；F4 css_wire And 序列化臂；F5 lib.rs 链资格 css-contain-3 style query 全祖先化三处（全量递归删门恒入链＋增量路径＋伪元素 originating element 快照 custom_properties 恒装＋pop 恒化）＋coverage_round4 exhaustive match 补 And 臂；F6 钉测 k158_container_cond_pins.rs
+- 钉测 3 passed＋D6 wire round-trip（engine 4384P 内）：D1 and 复合 AST 落形 And(Size>=110px,Size<=140px)／D2 括号 style( 落 Style 变体／D3 页 1 六宽点（50A/100B/105A/125C/150D/155A）／D4 #target=＝D 全祖先／D5 ::before=C originating（初版误读 after_pseudo——页 2 伪元素实为 ::before）
+- 门禁腿：clippy 三 crate 0 warning（needless_question_mark 修）＋fmt FMT-CLEAN＋style-system --lib 2758P/0F＋engine --lib 4384P/0F＋bench-gate PASS 2/2（benchmark_20261129_020442）
+- 电池主域 css-mixins：P517→**520** F5→**2** TO 恒 0＝F2P=3 恰三靶键 P2F=0（键集差分：b0 Fail 五键减 b1 Fail 两键恰 @container 三键全转 Pass；残 F2=dashed revert ×2 挂账域与 @container 无关）；bin cb8b7440de（solo 4P/0F 先行定谳）
+- 电池回归域：css-conditional b0（修前态 patch 恢复舞步重采，bin 0c06a7f30e）P1545/F1083→b1 P1550/**F1078** TO 恒 75＝**F2P=5 域内红利**（container-queries/ 五键：nested-style-size/query-content-box ×2/style-query-document-element/style-query-with-container-name-custom-change——链资格全祖先化＋style 解析修复下游受益，diff 总行 10 恰 5 对迁移 P2F=0）；css-contain b0=b1=P202/F249/TO5 **恒等零差**（语料仅 content-visibility 282+parsing 43 无 @container 敏感键——零涟漪直证）
+- bin 代际双证：cb8b7440de（face 代）solo2 与 b1 重编（checkout→apply 恢复后）同 md5＝确定性；0c06a7f30e（修前代）异 md5 确证两臂真换代；apply 后 hunk 完整核 7 文件 163+/40-
+- 兄弟流 staged playbook 三走：wptfyi-html master OID 9608a8349a＋html-semantics-compat 1c6f83e251 双恒等（rebase behind=4→push 窗 behind=2 两轮 replay，终态 behind/ahead=0）
+- 残 F2 挂账：dashed revert-layer/revert-rule result descriptor（独立域，非本刀面）＝下一刀候选勘形；FIXME(k158+)：or 关键字＋style-and-style 混 size 禁混验证＋strip_outer_parens 引号串内括号深度＋@container in @media 嵌套面
+
 **2026-11-29 01:4x · k157 shadow @keyframes 注册站字面化＋动画 custom property 写达臂——收账（Active）**
 刀157 fix(css)（face 33b83e114）
 
