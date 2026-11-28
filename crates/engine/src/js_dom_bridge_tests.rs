@@ -436,3 +436,8 @@ include!("js_dom_bridge_tests/part181_k152_grouping_insert_rule_pins.rs");
 // 计算值代入——展开站绑定值 zwmt 尾注＋gather 后表级计算（应用元素级联
 // font-size 胜者解算 px）＋typed 强制失败删键＝m8/m15 判据形绿。
 include!("js_dom_bridge_tests/part182_k153_typed_length_param_pins.rs");
+
+// wptfyi-css k154 刀 常驻钉测（2026-11-29）：css-values-5 if() S5 常规属性
+// 门窄放开——mixin 展开站 zwif 尾注源通道（直写声明门照拦＝attr-security-if
+// 空洞 skip 稳持）＝m11/m11b 判据形绿＋自订属性既有面回归守卫。
+include!("js_dom_bridge_tests/part183_k154_if_s5_gate_pins.rs");

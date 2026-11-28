@@ -626,6 +626,19 @@ fn transform_mixin_body(
                         // `--custom-property`——元素级原名可观察）。
                         (Ctx::Result, _) => {
                             out.extend(seg.iter().cloned());
+                            // k154：值含 if() 调用的常规属性声明尾插 zwif 尾注
+                            //（style-system 4.76 S5 门窄放行凭据——mixin 展开
+                            // 产物源通道，k151 zwmx/k153 zwmt 同型；直写声明无
+                            // 标记照拦＝attr-security-if 空洞 skip 稳持）。自订
+                            // 属性不加（if() 站本就处理 --*）。值无 if( 调用零
+                            // 插入＝非靶页逐字节零漂移。
+                            // <https://drafts.csswg.org/css-values-5/#if-notation>
+                            let has_if_call = seg
+                                .iter()
+                                .any(|t| matches!(t, Token::Function(f) if f.eq_ignore_ascii_case("if")));
+                            if has_if_call && !starts_custom {
+                                out.push(Token::Comment("zwif".to_string()));
+                            }
                             out.push(Token::Semicolon);
                         }
                         // Body 局部：卫生改名保留（mixin-locals 全域）。

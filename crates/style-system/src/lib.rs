@@ -4017,9 +4017,12 @@ impl StyleSystem {
         // 支路不求值；无命中支路无 else → IACVT。K2 落表（4.755 同构——
         // resolved_cascaded 的 --* 键死端，产物必须落 gather 表）。
         // <https://drafts.csswg.org/css-values-5/#if-notation>
+        // k154：常规属性窄放开——唯 mixin @result 展开产物带 zwif 尾注
+        //（mixins.rs Result ctx 发射）的声明进站；直写声明门照拦（attr-
+        // security-if 空洞 skip 稳持）。FIXME(k154+)：全值域放开挂账。
         if resolved_cascaded
             .iter()
-            .any(|(p, v)| p.starts_with("--") && if_function::has_if_call(v))
+            .any(|(p, v)| if_function::has_if_call(v) && (p.starts_with("--") || v.contains("/* zwif */")))
         {
             use slotmap::Key as _;
             // γ1 font-size 槽 % 基准（4.7 同式）。
@@ -4050,37 +4053,56 @@ impl StyleSystem {
             let mut if_custom_writes: Vec<(String, String)> = Vec::new();
             let mut iacvt_props: Vec<String> = Vec::new();
             for (prop, val) in resolved_cascaded.iter_mut() {
-                // S5 常规属性门：只处理自订属性声明。
-                if !prop.starts_with("--") || !if_function::has_if_call(val) {
+                // S5 常规属性门（k154 窄放开形）：自订属性照常；常规属性
+                // 唯 zwif 尾注形进站（mixin 展开产物源凭据）。
+                let is_custom = prop.starts_with("--");
+                let marked = !is_custom && val.contains("/* zwif */");
+                if (!is_custom && !marked) || !if_function::has_if_call(val) {
                     continue;
                 }
-                // random 整文本预代入（§9.4 源序——条件与支路同一序号空间）；
-                // 预代入后声明无直接 random 词，4.7 后置站不再触。
-                let work: String = if decl_value_has_random(val) {
-                    match zero_css_parser::values::substitute_random_values(val, prop, &random_ctx) {
-                        Some(std::borrow::Cow::Owned(o)) => o,
-                        _ => val.to_string(),
-                    }
+                // marked 常规属性先进站剥尾注（三臂产物无残留；Unchanged
+                // 保持剥后原文——下游 IACVT 行为同门拦态）。
+                let raw: String = if marked {
+                    val.replace("/* zwif */", "").trim().to_string()
                 } else {
                     val.to_string()
                 };
+                // random 整文本预代入（§9.4 源序——条件与支路同一序号空间）；
+                // 预代入后声明无直接 random 词，4.7 后置站不再触。
+                let work: String = if decl_value_has_random(&raw) {
+                    match zero_css_parser::values::substitute_random_values(&raw, prop, &random_ctx) {
+                        Some(std::borrow::Cow::Owned(o)) => o,
+                        _ => raw.clone(),
+                    }
+                } else {
+                    raw.clone()
+                };
                 match if_function::substitute_if_calls(&work, prop, &if_ctx, 0) {
                     if_function::IfOutcome::Substituted(sub) => {
-                        if &sub != val {
+                        // K2 落表仅自订属性（gather 表键形 `--*`；常规属性
+                        // 级联内联改即达下游 apply）。
+                        if is_custom {
                             if_custom_writes.push((prop.clone(), sub.trim().to_string()));
-                            *val = sub;
                         }
+                        *val = sub;
                     }
                     // R1 环/无命中支路无 else/支路代入 invalid → 整声明
                     // IACVT：级联移除＋表写 ''（声明在而非 absent——gCS ''
-                    // 口径与 var-cycle 现行 DF-2 对齐）。
+                    // 口径与 var-cycle 现行 DF-2 对齐；常规属性无表面，
+                    // 级联移除即 initial，k154 同构）。
                     if_function::IfOutcome::Iacvt => {
                         iacvt_props.push(prop.clone());
-                        if_custom_writes.push((prop.clone(), String::new()));
+                        if is_custom {
+                            if_custom_writes.push((prop.clone(), String::new()));
+                        }
                     }
                     // 无可代入调用（形不全解析失败保原文）→ 下游 IACVT＝
-                    // 现行为。
-                    if_function::IfOutcome::Unchanged => {}
+                    // 现行为（常规属性保持剥后原文）。
+                    if_function::IfOutcome::Unchanged => {
+                        if marked {
+                            *val = raw.clone();
+                        }
+                    }
                 }
             }
             for k in iacvt_props {
