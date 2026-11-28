@@ -3853,7 +3853,7 @@ impl StyleSystem {
                     fn_types.insert(name.clone(), t.clone());
                 }
             }
-            let mut fn_call_stack: Vec<String> = Vec::new();
+            let mut fn_call_stack: Vec<usize> = Vec::new();
             // k124：条件组判定语境（css-mixins-1 §conditional-rules——@media
             // 视口语境＋@container 容器链快照；@supports 无状态）。容器链由
             // compute_styles_recursive 自根向下维护，此处为当前元素链快照。

@@ -192,7 +192,7 @@ pub(crate) fn substitute_dashed_functions(
     element_seed: Option<u64>,
     font_base_px: Option<f64>,
     depth: usize,
-    call_stack: &mut Vec<String>,
+    call_stack: &mut Vec<usize>,
     attr_reader: &dyn Fn(&str) -> Option<String>,
     random_ctx: &RandomEvalContext,
     types: &HashMap<String, String>,
@@ -220,8 +220,15 @@ pub(crate) fn substitute_dashed_functions(
                 if let Some((rule, def_site)) = registry.lookup(name) {
                     if let Some(cm) = matching_close_paren(&chars, j) {
                         // k112 调用环（css-mixins-1 §3 invalid at
-                        // substitution）：栈上重入 → 整链 Cycle。
-                        if call_stack.iter().any(|n| n == name) {
+                        // substitution）：栈上重入 → 整链 Cycle。k155：环判
+                        // 按**函数实例**（表内规则引用地址）判重——同名异
+                        // scope 定义互调非环（css-shadow-1 §css-tree-scoped-
+                        // reference 词法链：s2 --a → s1 --b → s1 --a 合法，
+                        // function-shadow「same name in different scopes」判
+                        // 据）；同表同名 lookup 地址恒同＝真环重入照判。
+                        // 表 collect 后只读 → 地址稳定。
+                        let rule_id = rule as *const FunctionRule as usize;
+                        if call_stack.contains(&rule_id) {
                             return DashOutcome::Cycle;
                         }
                         let inner = &value[chars[j].0 + 1..chars[cm].0];
@@ -267,7 +274,7 @@ pub(crate) fn substitute_dashed_functions(
                             );
                         }
                         out.push_str(&value[last..i]);
-                        call_stack.push(name.to_string());
+                        call_stack.push(rule_id);
                         let evaluated = evaluate_custom_function(
                             rule,
                             &args,
@@ -447,7 +454,7 @@ fn evaluate_custom_function(
     font_base_px: Option<f64>,
     depth: usize,
     consuming_prop: &str,
-    call_stack: &mut Vec<String>,
+    call_stack: &mut Vec<usize>,
     args_tainted: bool,
     attr_reader: &dyn Fn(&str) -> Option<String>,
     random_ctx: &RandomEvalContext,
@@ -1225,7 +1232,7 @@ fn expand_default_dashed_calls(
     element_seed: Option<u64>,
     font_base_px: Option<f64>,
     depth: usize,
-    call_stack: &mut Vec<String>,
+    call_stack: &mut Vec<usize>,
     attr_reader: &dyn Fn(&str) -> Option<String>,
     random_ctx: &RandomEvalContext,
     types: &HashMap<String, String>,

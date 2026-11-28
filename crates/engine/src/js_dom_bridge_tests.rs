@@ -441,3 +441,8 @@ include!("js_dom_bridge_tests/part182_k153_typed_length_param_pins.rs");
 // 门窄放开——mixin 展开站 zwif 尾注源通道（直写声明门照拦＝attr-security-if
 // 空洞 skip 稳持）＝m11/m11b 判据形绿＋自订属性既有面回归守卫。
 include!("js_dom_bridge_tests/part183_k154_if_s5_gate_pins.rs");
+
+// wptfyi-css k155 刀 常驻钉测（2026-11-29）：custom function 调用环判按
+// 函数实例（表内规则引用地址）——同名异 scope 定义互调非环（词法链）＝
+// function-shadow same name 判据形绿＋同表真环重入照判保持。
+include!("js_dom_bridge_tests/part184_k155_fn_scope_cycle_pins.rs");
