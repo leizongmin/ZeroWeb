@@ -1,3 +1,17 @@
+**2026-11-29 03:3x · 刀159 @function result descriptor 域 revert-layer/revert-rule 关键字回退臂——收账（Active）**
+刀159 fix(css)（face 58512815e；NOTES-k159-judge.md VERDICT PASS）＝css-mixins 域 **F 清零**（残 F 全收口）
+
+- 下刀候选勘形产出（k158 收账挂账）：dashed-function-eval revert-layer/revert-rule 两键收口（残 2F→0F）
+- 根因：k121 臂 revert-layer/revert-rule 无落地臂（字面透传 got=关键字字面量——csswg-drafts#10443「left unresolved」）；级联站无法预知函数产物（--f() 恒合法提前放行，R2388 直写形 slow path 不触发）
+- **考古复用**：cascade.rs 既有 compute_custom_kw_fallbacks（前轮预置半成品 dead_code——注释自带 k159 设计：两轴恒产出＋消费臂不读表零误伤）＝face 主体为**接线**非新写
+- face 三件：F1 cascade_with_orders/cascade_impl 三件套（+custom_revert_fallbacks 旁表，分组 move 前调用预置函数；cascade() 兼容入口 .0 不变）；F2 CascadeOutcome 加字段（缓存共享）＋解构＋compute 站绑定；F3 k121 臂 revert-layer/revert-rule 分支（revert-rule=槽0 紧邻次条／revert-layer=槽1 低上下文次优；无目标→fn_kw_absent 同 unset var 回落）
+- 钉测 k159_revert_result_pins 4 passed：P1 rule 前序块回退／P2 layer 跨层回退／P3 无次条 var 回落 FAIL／P4 initial guaranteed-invalid 语义哨（初版误设计按 k121 既有语义改正）＋钉测读侧 gCS 同通道 resolve_var_checked（--* 表值 var() 读侧解析）；既有钉 keyword_revert_layer_rule_stay_literal 钉旧 held 形翻红→同 commit 更新 rollback_or_absent
+- 门禁：clippy 0 warning（孤儿 doc 段＋既有函数 .iter().copied() 两处修）＋fmt 归位＋style-system --lib 2762P/0F（2758+新钉 4）＋bench-gate PASS（旁表 --* 多声明组短路）＋engine 侧零改动免跑
+- 电池主域 css-mixins：P520→**522** F2→**0** TO 恒 0＝F2P=2 恰两靶键 P2F=0 预注册精确命中＝**域残面清零**（k100 起刀序列本域首次 0F）；solo 89P/0F 先行定谳；bin b77e83dc2a/ca5d31c411
+- 电池回归域：css-contain 恒等零差；css-conditional 净 −1/+1 单键 at-supports-named-feature-001（JS null getBoundingClientRect）＝**域外归因二分定谳**（修前态 k158 face＋远端 4 笔含刀80 IDL 窗 bin 925151ec4a 同键复现 Fail——html-semantics 流 IDL 面回归，本刀 face 仅 style-system 两文件且页面无函数面）；其余 2628 键恒等
+- b0 复用：k158 代三份 pristine 账当本轮基线（免跑 b0 三腿）；兄弟流 staged 两 docs OID 恒等保护全程
+- 下一步：主域 0F 后转域外候选勘形（FIXME(k158+) 挂账面 or 关键字/style-and-size 禁混/strip_outer_parens 引号深度/@container in @media）或按 master 计分面推进高贡献目录；刀80 IDL 窗 conditional 单键回归属 html-semantics 流域，本流仅记归因不修
+
 **2026-11-29 02:3x · 刀158 @container 条件域——(style(...)) 括号形＋and 复合条件解析＋style query 全祖先容器链——收账（Active）**
 刀158 fix(css)（face 832e781f7，rebase 两轮 fb44bc576→df9e0f783→832e781f7；NOTES-k158-judge.md VERDICT PASS）
 
