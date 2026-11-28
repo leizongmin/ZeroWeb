@@ -7143,17 +7143,26 @@
         }
       }
       // 刀 WA：CSS animation 浮出面（css-animations-2 §getAnimations on
-      // Document——全文档枚举 `__zw_query_all('*')` 逐元素收集 CSSAnimation；
-      // 文档序。伪元素动画不浮出。详 part03 _zwCssAnimationsForElement）。
+      // Document——全文档逐元素收集 CSSAnimation；伪元素动画不浮出。详 part03
+      // _zwCssAnimationsForElement）。
+      // 刀77：枚举载体换 `getElementsByTagName('*')` 元素 proxy 视图——
+      // `__zw_query_all('*')` 选择器串视图对 createElement 动态元素盲
+      //（zz-k77-probe2 P9 实证：addDiv 产物不在枚举产出尾部而 gETN 通道
+      // probe1 P2 可见），且 sel 串身份与槽位键/双身份路由断裂；gETN 文档序
+      // 即 css-animations-2 §animation-composite-order 跨元素序，元素 proxy
+      // 双身份（sel 优先 handle 回落）传入，未物化动画现场 gCS 物化。
       try {
-        if (typeof _zwCssAnimationsForElement === 'function'
-            && typeof __zw_query_all === 'function' && typeof _wrapSelector === 'function') {
-          var _wire = __zw_query_all('*');
-          if (_wire) {
-            var _sels = String(_wire).split('|');
-            for (var _wi = 0; _wi < _sels.length; _wi++) {
-              if (!_sels[_wi]) continue;
-              var _cAnims = _zwCssAnimationsForElement(_sels[_wi], null);
+        if (typeof _zwCssAnimationsForElement === 'function') {
+          var _allEls = (typeof globalThis.document.getElementsByTagName === 'function')
+            ? globalThis.document.getElementsByTagName('*') : null;
+          if (_allEls && _allEls.length) {
+            for (var _ei = 0; _ei < _allEls.length; _ei++) {
+              var _pe = _allEls[_ei];
+              if (!_pe || _pe.nodeType !== 1) continue;
+              var _ps = _pe.__zwSelector || null;
+              var _ph = _pe.__zwHandle || null;
+              if (!_ps && !_ph) continue;
+              var _cAnims = _zwCssAnimationsForElement(_ps, _ph);
               for (var _ci = 0; _ci < _cAnims.length; _ci++) out.push(_cAnims[_ci]);
             }
           }
