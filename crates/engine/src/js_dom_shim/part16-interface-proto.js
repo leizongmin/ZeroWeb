@@ -14,10 +14,16 @@
 // enumerable:true 先例回滚在档），代理 getPrototypeOf trap 使原型链进入元素
 // for-in 遍历，enumerable:true 会破钉；enumerable 断言面（206F）留档为已知偏差。
 //
-// 防递归：plain 实例域成员缺席时 this[name] 经原型链回到本路由函数＝无限递归，
-// 以 in-flight WeakSet 同对象重入检测截断（重入即 Illegal invocation TypeError，
-// 与 WebIDL 非平台对象 this 抛错语义同形）。方法身份面：defineProperty 补
-// name/length（idlharness 断言 op.name === 成员名、op.length === 必参个数）。
+// 防递归（刀80b 修订）：plain 裸树域成员缺席时 this[name] 经原型链回到本路由
+// 函数＝委托自环（初版 in-flight WeakSet 把合法自环判成 Illegal invocation，
+// window 语料 setup 相 xmlDoc.createElementNS 的 e2.nodeValue 赋值即崩）。现按
+// (o,name) 粒度委托回环检测：回环即裸域无更近供给——getter 返 undefined、
+// writable setter 落 own 数据槽（刀79 前 plain 域语义；proxy 域 set/get trap
+// 先行永不进入路由函数，见 ZZ-proxy 探针 set trap 忽略形实证）。readonly
+// routed 补 own 槽 setter：shim 内部 detached/XML face 闭包对裸元素有
+// ownerDocument/tagName/nodeName 等 own 写契约（part03 createElementNS 32073
+// 起），初版 acc-set 形 sloppy 静默吞写＝第二处回归。方法身份面：defineProperty
+// 补 name/length（idlharness 断言 op.name === 成员名、op.length === 必参个数）。
 (function () {
   // --- 刀80-A：接口对象 prototype 槽冻结（writable/enumerable/configurable 三 false，
   // 值恒等）。sloppy 赋值在冻结后静默 no-op、strict 抛 TypeError——shim 自身如需
@@ -44,25 +50,28 @@
   }
 
   // --- 刀80-B：原型成员挂载（路由转发形）。
-  var _k80InFlight = new WeakSet();
+  // 委托回环标记：o -> {name: true}（同 (o,name) 二次进入＝裸域委托自环）。
+  var _k80Deleg = new WeakMap();
   function _k80Guard(o, proto) {
     if (o == null || o !== Object(o) || o === proto) throw new TypeError('Illegal invocation');
-    if (_k80InFlight.has(o)) throw new TypeError('Illegal invocation');
-    _k80InFlight.add(o);
     return true;
   }
-  function _k80Release(o) { _k80InFlight.delete(o); }
+  // own 数据槽写（刀79 前 plain 域赋值语义；enumerable 同普通赋值）。
+  function _k80Slot(o, name, v) {
+    Object.defineProperty(o, name,
+      { value: v, writable: true, enumerable: true, configurable: true });
+  }
 
   // 操作：读 this[name]（proxy trap / plain own 先命中）后 apply；产物为另一
-  // 路由函数（自身经原型链命中）或缺席时抛 Illegal invocation。
+  // 路由函数（自身经原型链命中＝值属性读不重入，route 标记判）或缺席时抛
+  // Illegal invocation。
   function _k80DefOp(proto, name, arity) {
     if (typeof proto !== 'object' || proto === null) return;
     if (typeof proto[name] === 'function') return;
     var fn = function () {
       var _o = this;
       _k80Guard(_o, proto);
-      var _f;
-      try { _f = _o[name]; } finally { _k80Release(_o); }
+      var _f = _o[name];
       if (typeof _f !== 'function' || _f.__zwK80Route === true) {
         throw new TypeError('Illegal invocation');
       }
@@ -74,7 +83,7 @@
     try { Object.defineProperty(proto, name, { value: fn, writable: true, configurable: true }); } catch (_k80eP) {}
   }
 
-  // 属性：访问器形（getter 路由读；writable 补 setter 路由写）。原型自取值
+  // 属性：访问器形（getter 路由读；setter 见下）。原型自取值
   //（idlharness assert_throws_js 面）由 _k80Guard 的 proto 同一性分支抛 TypeError。
   function _k80DefAcc(proto, name, writable) {
     if (typeof proto !== 'object' || proto === null) return;
@@ -82,10 +91,15 @@
     var desc = {
       get: function () {
         var _o = this;
+        var _lg = _k80Deleg.get(_o);
+        // 委托回环＝裸域无更近供给——返 undefined（刀79 前缺席语义）。
+        if (_lg && _lg[name]) return undefined;
         _k80Guard(_o, proto);
         var _v;
-        try { _v = _o[name]; } finally { _k80Release(_o); }
-        if (_v === undefined || (_v && _v.__zwK80Route === true)) {
+        if (!_lg) { _lg = {}; _k80Deleg.set(_o, _lg); }
+        _lg[name] = true;
+        try { _v = _o[name]; } finally { _lg[name] = false; }
+        if (_v && _v.__zwK80Route === true) {
           throw new TypeError('Illegal invocation');
         }
         return _v;
@@ -97,8 +111,21 @@
     if (writable) {
       desc.set = function (v) {
         var _o = this;
-        _k80Guard(_o, proto);
-        try { _o[name] = v; } finally { _k80Release(_o); }
+        if (_o === proto || _o == null) return;
+        var _lg = _k80Deleg.get(_o);
+        if (_lg && _lg[name]) { _k80Slot(_o, name, v); return; }
+        if (!_lg) { _lg = {}; _k80Deleg.set(_o, _lg); }
+        _lg[name] = true;
+        try { _o[name] = v; } finally { _lg[name] = false; }
+      };
+    } else {
+      // readonly routed：裸树域赋值落 own 槽（shim detached/XML face 对裸元素
+      // 的 own 写契约，part03 createElementNS 起）；proxy 域 set trap 先行永不
+      // 到此；原型面/null 静默忽略（sloppy 赋值刀79 前语义）。
+      desc.set = function (v) {
+        var _o = this;
+        if (_o === proto || _o == null || _o !== Object(_o)) return;
+        _k80Slot(_o, name, v);
       };
     }
     try { Object.defineProperty(proto, name, desc); } catch (_k80eAc) {}

@@ -18,7 +18,9 @@
 //   零进；idlharness 原型常量 enumerable 断言留档已知偏差——lead 注释详证）。
 // ⑥静态操作路由转发挂接口对象（AbortSignal.abort/any）；静态属性表恒空无臂。
 // ⑦属性/操作成员路由转发挂原型（lead 同形——读 this[name] 落既有供给面：proxy
-//   trap 分支先于原型命中、plain own 先命中；in-flight WeakSet 截断 plain 域重入）。
+//   trap 分支先于原型命中、plain own 先命中；(o,name) 委托回环检测截断 plain 域
+//   委托自环——回环即裸域无更近供给，getter 返 undefined、setter 落 own 槽，
+//   readonly setter 落 own 槽保 detached/XML face own 写契约，lead 注释详证）。
 // ⑧enumerable 一律 false（R3042/R3046 枚举契约钉：原型面 for-in 零进；
 //   idlharness enumerable 断言 206F 留档已知偏差）。
 // ⑨__zwHasIdlProtoFace 链走查钩供 part05 has trap 迟绑落查（`in` 原型面，B7 SVG
@@ -40,24 +42,27 @@
     try { if (th.nodeType !== undefined) return true; } catch (e) {}
     return false;
   }
-  var _k80InFlight = new WeakSet();
+  // 委托回环标记：o -> {name: true}（同 (o,name) 二次进入＝裸域委托自环）。
+  var _deleg = new WeakMap();
   function _guard(o, proto) {
     if (o == null || o !== Object(o) || o === proto) throw new TypeError('Illegal invocation');
-    if (_k80InFlight.has(o)) throw new TypeError('Illegal invocation');
-    _k80InFlight.add(o);
   }
-  function _release(o) { _k80InFlight.delete(o); }
+  // own 数据槽写（刀79 前 plain 域赋值语义；enumerable 同普通赋值）。
+  function _slot(o, name, v) {
+    Object.defineProperty(o, name,
+      { value: v, writable: true, enumerable: true, configurable: true });
+  }
 
-  // 操作路由转发（lead _k80DefOp 同形：读 this[name] 落既有供给面后 apply；重入/
-  // 缺席抛 Illegal invocation——WebIDL 非平台对象 this 同形 TypeError）。
+  // 操作路由转发（lead _k80DefOp 同形：读 this[name] 落既有供给面后 apply；产物
+  // 为路由函数自身（值属性读不重入，route 标记判）或缺席抛 Illegal invocation
+  // ——WebIDL 非平台对象 this 同形 TypeError）。
   function _defOp(proto, name, arity, iface) {
     if (!proto || typeof proto !== 'object') return;
     if (typeof proto[name] === 'function') return;
     var fn = function () {
       var _o = this;
       _guard(_o, proto);
-      var _f;
-      try { _f = _o[name]; } finally { _release(_o); }
+      var _f = _o[name];
       if (typeof _f !== 'function' || _f.__zwK80Route === true) {
         throw new TypeError('Illegal invocation');
       }
@@ -68,18 +73,23 @@
     try { Object.defineProperty(fn, 'length', { value: arity, configurable: true }); } catch (eL) {}
     try { Object.defineProperty(proto, name, { value: fn, writable: true, enumerable: false, configurable: true }); } catch (eP) {}
   }
-  // 属性路由转发访问器（只读无 setter；非只读 setter 落 this[name] 写＝proxy set
-  // trap 先行、plain 域 own 写；e:false 防原型面进 for-in）。
+  // 属性路由转发访问器（e:false 防原型面进 for-in）。委托回环（同 (o,name) 经
+  // 原型链回到自身）＝裸域无更近供给：getter 返 undefined（缺席语义）、writable
+  // setter 落 own 槽（proxy 域 get/set trap 先行永不进入路由函数）。
   function _defAcc(proto, name, writable, iface) {
     if (!proto || typeof proto !== 'object') return;
     if (name in proto) return;
     var desc = {
       get: function () {
         var _o = this;
+        var _lg = _deleg.get(_o);
+        if (_lg && _lg[name]) return undefined;
         _guard(_o, proto);
         var _v;
-        try { _v = _o[name]; } finally { _release(_o); }
-        if (_v === undefined || (_v && _v.__zwK80Route === true)) {
+        if (!_lg) { _lg = {}; _deleg.set(_o, _lg); }
+        _lg[name] = true;
+        try { _v = _o[name]; } finally { _lg[name] = false; }
+        if (_v && _v.__zwK80Route === true) {
           throw new TypeError('Illegal invocation');
         }
         return _v;
@@ -91,8 +101,21 @@
     if (writable) {
       desc.set = function (v) {
         var _o = this;
-        _guard(_o, proto);
-        try { _o[name] = v; } finally { _release(_o); }
+        if (_o === proto || _o == null) return;
+        var _lg = _deleg.get(_o);
+        if (_lg && _lg[name]) { _slot(_o, name, v); return; }
+        if (!_lg) { _lg = {}; _deleg.set(_o, _lg); }
+        _lg[name] = true;
+        try { _o[name] = v; } finally { _lg[name] = false; }
+      };
+    } else {
+      // readonly routed：裸树域赋值落 own 槽（shim detached/XML face own 写契约，
+      // part03 createElementNS 起）；proxy 域 set trap 先行永不到此；原型面/null
+      // 静默忽略（sloppy 赋值刀79 前语义）。
+      desc.set = function (v) {
+        var _o = this;
+        if (_o === proto || _o == null || _o !== Object(_o)) return;
+        _slot(_o, name, v);
       };
     }
     try { Object.defineProperty(proto, name, desc); } catch (eAc) {}
@@ -122,7 +145,19 @@
       // StaticRange/XPathEvaluator/XSLTProcessor 等空成员面存在性即子测分）。
       try {
         _I = (new Function('return function ' + _name + '() { throw new TypeError("Illegal constructor"); }'))();
-        Object.defineProperty(_I, 'prototype', { value: { __proto__: null }, writable: false, enumerable: false, configurable: false });
+        // 原型对象继承父接口原型（spec：interface prototype object 的 [[Prototype]]
+        // ＝父接口 prototype；无父 → Object.prototype）。裸 {}（初版）/null-proto
+        // 会剥既有 shim 接线：R130 createDocument 在 globalThis.XMLDocument 存在时
+        // setPrototypeOf(d, XMLDocument.prototype)——空原型夺走实例 Document face
+        // ＝window 语料 setup 相 Illegal invocation 崩（add_objects 未达＝实例相
+        // 全失，exclude 618/1299 截断）。父缺席时暂承 Object.prototype，收尾相
+        // relink 按名再解（父迭代序晚于子的秩序面）。
+        var _parentP = Object.prototype;
+        if (_t.i && globalThis[_t.i] && typeof globalThis[_t.i].prototype === 'object'
+            && globalThis[_t.i].prototype != null) {
+          _parentP = globalThis[_t.i].prototype;
+        }
+        Object.defineProperty(_I, 'prototype', { value: Object.create(_parentP), writable: false, enumerable: false, configurable: false });
         Object.defineProperty(_I.prototype, 'constructor', { value: _I, writable: true, enumerable: false, configurable: true });
         Object.defineProperty(globalThis, _name, { value: _I, writable: true, enumerable: false, configurable: true });
       } catch (eCtor) { continue; }
@@ -187,9 +222,10 @@
           try { _defOp(_P, _k, _t.o[_ci][1], _name); } catch (eOp) {}
         }
       }
-      // 原型链 relink（IDL inheritance；lead 无此面）。两端均在才挂。
-      if (_t.i && globalThis[_t.i] && globalThis[_t.i].prototype) {
-        _relinkP.push([_P, globalThis[_t.i].prototype]);
+      // 原型链 relink（IDL inheritance；lead 无此面）。存名收尾相按名再解——
+      // 父接口迭代序晚于子时迭代相不可见，relink 相全局已齐（两端均在才挂）。
+      if (_t.i) {
+        _relinkP.push([_P, _t.i]);
       }
     } else {
       // 既有对象形态接口（XPathResult）：仅覆写构造器常量形，成员面挂账刀80b。
@@ -201,8 +237,9 @@
       }
     }
     // 接口对象 ctor 链 relink（interface object [[Prototype]] = 父接口对象）。
-    if (_isFn && _t.i && typeof globalThis[_t.i] === 'function') {
-      _relinkI.push([_I, globalThis[_t.i]]);
+    // 同原型 relink：存名收尾相按名再解。
+    if (_isFn && _t.i) {
+      _relinkI.push([_I, _t.i]);
     }
   }
   // has 落查钩：沿实例原型链 gOPD own 命中即 true（含 lead 手工挂载面，无需标记
@@ -220,9 +257,13 @@
     return false;
   };
   for (var _ri = 0; _ri < _relinkP.length; _ri++) {
-    try { Object.setPrototypeOf(_relinkP[_ri][0], _relinkP[_ri][1]); } catch (eRelP) {}
+    var _pI = globalThis[_relinkP[_ri][1]];
+    if (!(_pI && _pI.prototype)) continue;
+    try { Object.setPrototypeOf(_relinkP[_ri][0], _pI.prototype); } catch (eRelP) {}
   }
   for (var _ri2 = 0; _ri2 < _relinkI.length; _ri2++) {
-    try { Object.setPrototypeOf(_relinkI[_ri2][0], _relinkI[_ri2][1]); } catch (eRelI) {}
+    var _pI2 = globalThis[_relinkI[_ri2][1]];
+    if (!(typeof _pI2 === 'function')) continue;
+    try { Object.setPrototypeOf(_relinkI[_ri2][0], _pI2); } catch (eRelI) {}
   }
 })();
