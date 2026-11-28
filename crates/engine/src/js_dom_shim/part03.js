@@ -2520,13 +2520,13 @@
   // handle-shadow 形态（_shadowHandles proxy）保持 R2926 域，不在本面。
   try {
     if (globalThis.ShadowRoot && globalThis.ShadowRoot.prototype) {
-      if (!globalThis.ShadowRoot.prototype.querySelector) {
+      if (!globalThis.ShadowRoot.prototype.querySelector || globalThis.ShadowRoot.prototype.querySelector.__zwK80Route === true) {
         globalThis.ShadowRoot.prototype.querySelector = function (s) {
           var a = this.querySelectorAll(s);
           return a.length ? a[0] : null;
         };
       }
-      if (!globalThis.ShadowRoot.prototype.querySelectorAll) {
+      if (!globalThis.ShadowRoot.prototype.querySelectorAll || globalThis.ShadowRoot.prototype.querySelectorAll.__zwK80Route === true) {
         globalThis.ShadowRoot.prototype.querySelectorAll = function (s) {
           var _r366out = [];
           var _r366sel = String(s == null ? '' : s).trim();
@@ -2701,7 +2701,7 @@
     // "look at parents"——`input.appendChild(new Text(...)).dispatchEvent(new MouseEvent
     // ('click', {bubbles:true}))` 冒泡触发父链 pre-click activation）。构造器实例是
     // 轻量对象（无 sel/handle），沿 parentNode 上派发（spec：Text 是 EventTarget）。
-    if (!globalThis.Text.prototype.dispatchEvent) {
+    if (!globalThis.Text.prototype.dispatchEvent || globalThis.Text.prototype.dispatchEvent.__zwK80Route === true) {
       globalThis.Text.prototype.dispatchEvent = function (event) {
         globalThis._zwDispatchGuard(event);
         var p = this.parentNode;
@@ -32730,9 +32730,11 @@ return e;
           }
         };
       };
-      if (!target.prepend) target.prepend = _mk('prepend');
-      if (!target.append) target.append = _mk('append');
-      if (!target.replaceChildren) target.replaceChildren = function () {
+      // 刀80c：routed 原型面（__zwK80Route 占位转发）对补装门透明——门读 truthy 占位会跳过
+      // 本 R515 功能补装（Range 语料 setupRangeTests 通道实证），占位不等于有实现。
+      if (!target.prepend || target.prepend.__zwK80Route === true) target.prepend = _mk('prepend');
+      if (!target.append || target.append.__zwK80Route === true) target.append = _mk('append');
+      if (!target.replaceChildren || target.replaceChildren.__zwK80Route === true) target.replaceChildren = function () {
         // js-dom M4 R119（WPT ParentNode-replaceChildren Document 域三缺口）：
         // ① 清空用 firstChild while 循环（旧快照 for 循环在 removeChild 内部状态分裂
         //（children/childNodes 不同步）时漏删——replaceChildren() 后残留 1 子）。
@@ -32791,7 +32793,7 @@ return e;
           }
           return arr;
         };
-        if (!target.before) target.before = function () {
+        if (!target.before || target.before.__zwK80Route === true) target.before = function () {
           var node = (this && typeof this === 'object') ? this : target;
           var _r515nodes = _r515Conv(node, arguments);
           var p = node.parentNode;
@@ -32801,7 +32803,7 @@ return e;
             try { p.insertBefore ? p.insertBefore(_r515nodes[a3b], node) : p.appendChild(_r515nodes[a3b]); } catch (_e515b) {}
           }
         };
-        if (!target.after) target.after = function () {
+        if (!target.after || target.after.__zwK80Route === true) target.after = function () {
           var node = (this && typeof this === 'object') ? this : target;
           var _r515nodes = _r515Conv(node, arguments);
           var p = node.parentNode;
@@ -32815,7 +32817,7 @@ return e;
         // R515：replaceWith 镜像 spec concept-node-replace
         // （https://dom.spec.whatwg.org/#dom-childnode-replacewith；pre-insert 群到
         // node 前，再 remove node——_zwMElReplaceWith R5241 同款语义），接收者＝`this`。
-        if (!target.replaceWith) target.replaceWith = function () {
+        if (!target.replaceWith || target.replaceWith.__zwK80Route === true) target.replaceWith = function () {
           var node = (this && typeof this === 'object') ? this : target;
           var p = node.parentNode;
           if (!p) return;
@@ -33122,7 +33124,7 @@ return e;
         var el = list[i];
         if (!el) continue;
         try {
-          if (!el.getAttribute) continue;
+          if (!el.getAttribute || el.getAttribute.__zwK80Route === true) continue;
           var idv = el.getAttribute('id');
           if (idv && !seen[idv]) { seen[idv] = 1; out.push(idv); }
           var nmv = _zwIsHTMLNamespace(el) ? el.getAttribute('name') : null;

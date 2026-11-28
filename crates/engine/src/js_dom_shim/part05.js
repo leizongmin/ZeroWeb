@@ -4585,7 +4585,9 @@
     // TypeError；探针对比 implementation.createHTMLDocument 的 _zwMEl 路径有
     // append、iframe 工厂路径缺失）。语义对齐 _zwMEl 的 R117 族（校验 + 字符串
     // 参数转 Text + childNodes 尾/头插）。
-    if (!el.append) {
+    // 刀80c：R207 补装门对 routed 原型占位透明（占位 truthy 会跳过本功能补装＝
+    // Range 语料 setupRangeTests `paras[5].append('9012')` 通道 Illegal invocation 回归）。
+    if (!el.append || el.append.__zwK80Route === true) {
       el.append = function () {
         for (var _r207a = 0; _r207a < arguments.length; _r207a++) {
           var _n207 = arguments[_r207a];
@@ -4601,7 +4603,7 @@
         }
       };
     }
-    if (!el.prepend) {
+    if (!el.prepend || el.prepend.__zwK80Route === true) {
       el.prepend = function () {
         for (var _r207b = arguments.length - 1; _r207b >= 0; _r207b--) {
           var _n207b = arguments[_r207b];
@@ -4616,7 +4618,7 @@
         }
       };
     }
-    if (!el.replaceChildren) {
+    if (!el.replaceChildren || el.replaceChildren.__zwK80Route === true) {
       el.replaceChildren = function () {
         el.childNodes.length = 0;
         el.append.apply(el, arguments);
