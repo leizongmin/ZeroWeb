@@ -1,37 +1,37 @@
 # html-semantics M2 兼容性守成巡查（M2 切片 soak/patrol）
 
-> **当前轮次：s837 收账完毕（2026-11-29 05:08 收账；all.done 05:00:10）｜runner **129th 三证窗 hold 主读命中**＝五点恒 a15b8b34/132,128,248 SAME-BYTES＝对端零码刀三窗承＋**窗零移回返主读命中**（armstart==judge==legs.head＝54872571c＝窗口在跑禁 pull 纪律首演成功）＋bridge 残 4F 驻留三窗（1851P/4F 计数键全同）＋corpus 全域恒等承＋wob r154 双 P 三连＋band r270 七十五 carry＋solos 19083B 逐字节承＋leg1 C=0 回返｜明细见本轮状态**
+> **当前轮次：s838 收账完毕（2026-11-29 05:24 收账；all.done 05:18:49）｜runner **129th 四证窗 hold 主读命中**＝五点恒 a15b8b34/132,128,248 SAME-BYTES＝对端零码刀四窗承＋**窗零移二连主读命中**（armstart==judge==legs.head＝5d71fee2e＝窗口在跑禁 pull 纪律二演成功）＋bridge 残 4F 驻留四窗（1851P/4F 计数键全同）＋corpus 全域恒等四连＋wob r155 双 P 四连＋band r271 七十六 carry＋solos 19083B 同形承（仅 Finished 计时行差）＋leg1 C=0 恒承｜明细见本轮状态**
 
-## 本轮状态（s837 收账＝129th 三证窗 hold＝窗零移回返＝残 4F 驻留三窗＝哨位全 hold）
+## 本轮状态（s838 收账＝129th 四证窗 hold＝窗零移二连＝残 4F 驻留四窗＝哨位全 hold）
 
-- **窗形**：点火 04:52:51→judge 04:54:21 clean-soak 3×45s clean-soaked **90s 快窗二连**（procs=0 load<3）→批 leg1 122s/leg2 123s/bridge 24.93s/solos→all.done 05:00:10＝**批墙钟 5m23s** 零 ABORT；日界零跨。
-- **窗零移回返主读命中**：armstart 54872571c/04:52:51==judge HEAD==legs.head＝54872571c＝**窗口在跑禁 pull 纪律首演成功**（s836 一提交移窗教训落地＝零移链重启一演）。
-- **runner 五点恒 a15b8b34/132,128,248＝129th 三证窗 hold 主读命中**：pre=mid=post=bridge.runner=armdisk 全 SAME-BYTES；warm build err=6 同六 crate 链 rerun 噪声（HEAD docs 位移累计触发＝输出字节稳定良性形）＝**probe C=1 良性四窗连**（s834..s837）＝对端零码刀三窗承。
-- **leg1 Compiling=0 Fresh=0／leg2 C=0**＝**leg1 C=0 恒预期回返**（s836 位移窗机制破一窗后零位移窗复原）。
-- **bridge rc=101 1851P/4F＝残 4F 驻留主读三窗**：keys 1851 vs b837 1854＝GONE=4 fail=4 NEW=1＝四族键（DOM/expando/iframe-scan/wc_m1）与 NEW（wire_container_and_condition_roundtrip）**逐键全同 s836/s835**＝对端修复仍未落＝车道挂账承＝本流记录不修。
-- **corpus 全域恒等承**：norms 8517/8517＝census 234 Fail/8276 Pass/6 Timeout/1 Unsupported 同法同值三连＝NEW=1 GONE=3 键内容 IDENT＝canon 双腿 **5ba7bb2a** 恒＝stable.canon **d4ac7fb4** 恒＝disagree=0＝愈合驻留窗三连＝对端零码刀 corpus 交叉直证。
-- **FLIPS＝28 键 c92accb1 carry 恒（==s837==s836==s835==s833）**＝勘误后真值链四窗恒＝二十演级 carry 承。
-- **wob r154＝双 P held 三连主读命中**（canon Pass/Pass＝r152→r153→r154＝r125-to-r130 precedent family＝hold main-read branch hit）。
-- **band r270＝hits=8×2＝seventy-five-carry 命中**（band8 八键在场×双腿＝re-absent watch 落空）。
-- **哨位全 hold**：dialog r271 2P/2P **归休承恒十五窗**＋select r276 279/8F IDENT se.577＋password r276 225/0F＋mpreload r299 15P×2＋waapi r358 1F/1P **heal 二十窗未发**＋fd r317 121P×2＋onblur r269 2F/8P＋Fset a9e79b58 IDENT×双腿＋dual-emit 4 行恒＋stacks 0/0/0＋rc1=2 rc2=2 rcb=101 常态形。
-- **solos 健康形 carry**：arm 4F/207/stacks=0 ×2（**solo1 日志与 s836 逐字节同**）＋batch 4F/19083B ×2＝崩溃形零复发；judge 90s 快窗二连。
+- **窗形**：点火 05:11:56→judge 05:13:26 clean-soak 3×45s clean-soaked **90s 快窗三连**（procs=0 load<3）→批 leg1 120s/leg2 125s/bridge 24.56s/solos 16s+17s→all.done 05:18:49＝**批墙钟 5m23s** 零 ABORT；日界零跨。
+- **窗零移二连主读命中**：armstart 5d71fee2e/05:11:56==judge HEAD==legs.head＝5d71fee2e＝**窗口在跑禁 pull 纪律二演成功**（s837 首演承＝零移二连链）。
+- **runner 五点恒 a15b8b34/132,128,248＝129th 四证窗 hold 主读命中**：pre=mid=post=bridge.runner=armdisk 全 SAME-BYTES（s835 founding→s836 二证→s837 三证→s838 四证）；warm build err=6 同六 crate 链 rerun 噪声承＝**probe C=1 良性五窗连**（s834..s838）＝对端零码刀四窗承。
+- **leg1 Compiling=0 Fresh=0／leg2 C=0**＝**C=0 恒承**（零位移窗恒形二连）。
+- **bridge rc=101 1851P/4F＝残 4F 驻留主读四窗**：keys 1851 vs b838 1854＝GONE=4 fail=4 NEW=1＝四族键（DOM/expando/iframe-scan/wc_m1）与 NEW（wire_container_and_condition_roundtrip）**逐键全同 s837/s836/s835**＝对端修复仍未落＝车道挂账承＝本流记录不修。
+- **corpus 全域恒等承四窗**：norms 8517/8517＝census 234 Fail/8276 Pass/6 Timeout/1 Unsupported 同法同值四连＝NEW=1 GONE=3 键内容 IDENT（sizes-auto 新键＋三子测 gone 全同）＝canon 双腿 **5ba7bb2a** 恒＝stable.canon **d4ac7fb4** 恒＝disagree=0＝legNonly 0＝对端零码刀 corpus 交叉直证。
+- **FLIPS＝28 键 c92accb1 carry 恒（==s838==s837==s836==s835==s833）**＝勘误后真值链五窗恒＝二十演级 carry 承。
+- **wob r155＝双 P held 四连主读命中**（k1/k2 双 0F＝r152→r155＝r125-to-r130 precedent family＝hold main-read branch hit）。
+- **band r271＝hits=8×2＝seventy-six-carry 命中**（band8 八键在场×双腿＝re-absent watch 落空）。
+- **哨位全 hold**：dialog r272 2P/2P **归休承恒十六窗**＋select r277 279/8F IDENT se.577＋password r277 225/0F（presence 形 keys=225 F=0 双腿）＋mpreload r300 15P×2＋waapi r359 1F/1P **heal 二十一窗未发**＋fd r318 121P×2＋onblur r270 2F/8P＋Fset a9e79b58 IDENT×双腿＋dual-emit 4 行 n=2 恒＋stacks 0/0/0＋rc1=2 rc2=2 rcb=101 常态形。
+- **solos 健康形 carry**：arm 4F/207/stacks=0 ×2＋batch 4F/19083B ×4 同形（与 s837 唯一差异＝Finished 计时行 0.16s→0.17s 良性构建计时噪声＝**4F 结果行逐行同**）＝崩溃形零复发；judge 90s 快窗三连。
 
-## 基线决策（s838）
+## 基线决策（s839）
 
-- **s837 收账（2026-11-29 05:08）**：runner 129th 三证窗 hold 主读命中（五点恒 SAME-BYTES）＋窗零移回返（禁 pull 纪律首演成功）＋bridge 残 4F 驻留三窗＋corpus 全域恒等承＋FLIPS c92accb1 四窗恒＋wob r154 双 P 三连＋solos 逐字节承＝明细见本轮状态。
-- **基线轮转（s838 部署时执行）**：**b838＝cp b837.keys＝1854 keys/9f650ea7 冻结承**（残 4F 暴露面四窗持＝全清修复 watch 锚）＝**drop b834**（KEEP 锚承：s634×2＋s477×4＋ob.s559＋s815..s837 stable/flip 对×23＋b835/b836/b837/b838＋se.577＋wob1/band8/fd121）。
-- **runner 世代锚＝a15b8b34/132,128,248（129th 承）＝s838 窗＝129th 四证窗 watch**：armdisk==a15b8b34＝四证窗 hold 主读；≠＝**130th founding＝对端续刀归因候**（归因序承：残 4F 修复刀＞css 续刀＞build-state replay＝warm crate 名单＋bridge/corpus 面变联判＝C 计数读 stderr 承）。
-- **主预判（s838）＝残驻窗四读＋恒等承＋零移二连候**：bridge vs b838（残驻主读／keys 1854 零差＝全清兑现 watch／GONE 深化 watch／NEW 候）＋corpus 恒等四连候＋wob r155 watch（双 P 四连候＝r125-to-r130 形／摆/dual-F watch）＋dialog r272 十六窗＋ob r270＋select r277＋password r277＋mpreload r300＋waapi r359 二十一窗＋fd r318＋band r271 七十六 carry＋FLIPS c92accb1 carry＋canon 5ba7bb2a＋stable d4ac7fb4＋leg1 C=0 恒＋solos 健康形＋**窗零移二连候（禁 pull 纪律二演）**＋premature 续核＋日界 watch。
+- **s838 收账（2026-11-29 05:24）**：runner 129th 四证窗 hold 主读命中（五点恒 SAME-BYTES）＋窗零移二连（禁 pull 纪律二演成功）＋bridge 残 4F 驻留四窗＋corpus 全域恒等四连＋FLIPS c92accb1 五窗恒＋wob r155 双 P 四连＋solos 同形承＝明细见本轮状态。
+- **基线轮转（s839 部署时执行）**：**b839＝cp b838.keys＝1854 keys/9f650ea7 冻结承**（残 4F 暴露面五窗持＝全清修复 watch 锚）＝**drop b835**（KEEP 锚承：s634×2＋s477×4＋ob.s559＋s815..s838 stable/flip 对×24＋b836/b837/b838/b839＋se.577＋wob1/band8/fd121）。
+- **runner 世代锚＝a15b8b34/132,128,248（129th 承）＝s839 窗＝129th 五证窗 watch**：armdisk==a15b8b34＝五证窗 hold 主读；≠＝**130th founding＝对端续刀归因候**（归因序承：残 4F 修复刀＞css 续刀＞build-state replay＝warm crate 名单＋bridge/corpus 面变联判＝C 计数读 stderr 承）。
+- **主预判（s839）＝残驻窗五读＋恒等承＋零移三连候**：bridge vs b839（残驻主读／keys 1854 零差＝全清兑现 watch／GONE 深化 watch／NEW 候）＋corpus 恒等五连候＋wob r156 watch（双 P 五连候＝r125-to-r130 形／摆/dual-F watch）＋dialog r273 十七窗＋ob r271＋select r278＋password r278＋mpreload r301＋waapi r360 二十二窗＋fd r319＋band r272 七十七 carry＋FLIPS c92accb1 carry＋canon 5ba7bb2a＋stable d4ac7fb4＋leg1 C=0 恒＋solos 健康形＋**窗零移三连候（禁 pull 纪律三演）**＋premature 续核＋日界 watch。
 
-## 下一步（s838 部署清单）
+## 下一步（s839 部署清单）
 
-1. 目录复制与 drop 清单：/tmp/s838＝copytree /tmp/s837＋stale s837 窗 artifacts 清除（flow markers＋三链 pids/logs＋legs stamps/logs＋runner 五点+armdisk+bridge.runner+face1＋warm.build×6＋probe×4＋solo 双组全套＋norms/canons/stable.canon＋new/gone/flip/disagree/both/k1/k2/s1/s2/legNonly＋s837.bridge.*＋s837-bridge.*＋se.cur/ob.* 窗值＋ignition.stamp/armstart.s837/window.s837.judge）＝**b838.keys=cp b837.keys＝1854/9f650ea7 冻结承**（md5 双验＋1854 行核）＝drop b834.keys＝KEEP 锚承。
-2. 轮转 rotate-s838.py：s837→s838 全量行枚举＋排除行 verbatim 双锚（bridge-extract.sh:1 头注 s837 形＋analyze2.sh:58 wob 头 wob1 r154）＝九坑 b837→b838 三处显式＋rearm 改名＋wc -l 全等审计＋bash -n ×11＋chmod。
-3. head-s838.py：bridge-extract.sh 头注整行重写（s837 窗账 condensed＋129th 三证窗 hold＝零移回返＝残驻三窗＝FLIPS c92accb1 四窗恒＋s838 预注册 incl. 四证窗 watch＋bridge vs b838 watch＋wob r155 四分支＋dialog r272 十六窗；gate：129th≥2/130th≤2/b838≥4/a15b8b34+9f650ea7+收账后 HEAD 命名/fire-last 命名＝幂等重写形承）。
-4. phase5_s838.py（配方第九十四轮）：标签 bump（dialog r272/select r277/password r277/mpreload r300/waapi r359 二十一窗/fd r318/onblur r270/band r271 七十六 carry）＋realization tokens（「fifteenth realized at s837」「8F IDENT held realized at s837」「0F held realized at s837」「r298→r299」「twentieth」「r269 hold realized at s837」「seventy-five realized at s837」）＋wob r155 前缀（r154 双 P held realized at s837＝三连）＋COMMON swap（s837 实况：judge 04:54:21 clean-soak 90s 快窗＋零移窗 54872571c＋129th 三证窗 hold＋残驻三窗＋批墙钟 5m23s）＝ENTRY r154 insert（TS＝现行尾戳「arm 04:26:47/3451ec4f3ebbb9ad45d810618fe80ed925d09b4b to window 04:28:17/a96e753f3 1 commit move」＋')'*32＝INS 尾接新尾戳「arm 04:52:51/54872571c06c328f3a99012f06fc9f7a41899239 to window 04:54:21/54872571c 0 commits no-move」＋')'*32＝(o_ins,c_ins−32)=(5,3) 契约＝delta −30/轮承）。
-5. fire-last 处方四十四演：master 收账 commit/push 完成→fetch 预检（behind=0 零 pull 形承；behind>0＝deferral 形承＝pull 全在点火前）→warm build（129th 四证窗预期＝SAME-BYTES 三读并记＝C 读 stderr）→probe→arm solo ×2（repo 根起 LC_ALL=C FILTER timeout 300）→armdisk 读＝四证窗形回填→armstart 两行。
+1. 目录复制与 drop 清单：/tmp/s839＝copytree /tmp/s838＋stale s838 窗 artifacts 清除（flow markers＋三链 pids/logs＋legs stamps/logs＋runner 五点+armdisk+bridge.runner+face1＋warm.build×6＋probe×4＋solo 双组全套＋norms/canons/stable.canon＋new/gone/flip/disagree/both/k1/k2/s1/s2/legNonly＋s838.bridge.*＋s838-bridge.*＋se.cur/ob.* 窗值＋ignition.stamp/armstart.s838/window.s838.judge）＝**b839.keys=cp b838.keys＝1854/9f650ea7 冻结承**（md5 双验＋1854 行核）＝drop b835.keys＝KEEP 锚承。
+2. 轮转 rotate-s839.py：s838→s839 全量行枚举＋排除行 verbatim 双锚（bridge-extract.sh:1 头注 s838 形＋analyze2.sh:58 wob 头 wob1 r155）＝九坑 b838→b839 三处显式＋rearm 改名＋wc -l 全等审计＋bash -n ×11＋chmod。
+3. head-s839.py：bridge-extract.sh 头注整行重写（s838 窗账 condensed＋129th 四证窗 hold＝零移二连＝残驻四窗＝FLIPS c92accb1 五窗恒＋s839 预注册 incl. 五证窗 watch＋bridge vs b839 watch＋wob r156 四分支＋dialog r273 十七窗；gate：129th≥2/130th≤2/b839≥4/a15b8b34+9f650ea7+收账后 HEAD 命名/fire-last 命名＝幂等重写形承）。
+4. phase5_s839.py（配方第九十五轮）：标签 bump（dialog r273/select r278/password r278/mpreload r301/waapi r360 二十二窗/fd r319/onblur r271/band r272 七十七 carry）＋realization tokens（「sixteenth realized at s838」「8F IDENT held realized at s838」「0F held realized at s838」「r299→r300」「twenty-first」「r270 hold realized at s838」「seventy-six realized at s838」）＋wob r156 前缀（r155 双 P held realized at s838＝四连）＋COMMON swap（s838 实况：judge 05:13:26 clean-soak 90s 快窗＋零移二连窗 5d71fee2e＋129th 四证窗 hold＋残驻四窗＋批墙钟 5m23s）＝ENTRY r155 insert（TS＝现行尾戳「arm 04:52:51/54872571c06c328f3a99012f06fc9f7a41899239 to window 04:54:21/54872571c 0 commits no-move」＋')'*32＝INS 尾接新尾戳「arm 05:11:56/5d71fee2e9557f889dde77a2263d585cf0f1aab5 to window 05:13:26/5d71fee2e 0 commits no-move」＋')'*32＝(o_ins,c_ins−32)=(5,3) 契约＝delta −30/轮承）。
+5. fire-last 处方四十五演：master 收账 commit/push 完成→fetch 预检（behind=0 零 pull 形承；behind>0＝deferral 形承＝pull 全在点火前）→warm build（129th 五证窗预期＝SAME-BYTES 三读并记＝C 读 stderr）→probe→arm solo ×2（repo 根起 LC_ALL=C FILTER timeout 300）→armdisk 读＝五证窗形回填→armstart 两行。
 6. 三链点火：绝对路径字面量直形承＋ps 字段法分离核（launcher-transient recheck 判据承）。
-7. 本提交不含 s838 臂记录（收账-点火解耦承）：点火事实盘面为准＝s838 收账轮开读 pids.s838.*/armstart.s838 核。
+7. 本提交不含 s839 臂记录（收账-点火解耦承）：点火事实盘面为准＝s839 收账轮开读 pids.s839.*/armstart.s839 核。
 ---
 
 ## Mission
