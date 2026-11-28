@@ -235,6 +235,8 @@ pub fn script_dispatch_transition_event(selector: &str, event_type: &str, proper
 /// `event_type` = `'animationstart'`（首次进入活跃间隔，elapsedTime=0）/ `'animationend'`（有限动画完成）/
 /// `'animationiteration'`（迭代边界，infinite 循环回调）；三者 init dict 完全相同
 /// （CSS Animations §animationstart / §animationend / §animationiteration），仅事件名不同。
+/// 派发前咨询 shim `__zw_anim_engine_fired`（刀76）：返回 true 时跳过派发与前缀
+/// 别名（已接管槽对迟到/重复引擎事件的抑制裁决，css-animations-2 §event-dispatch）。
 /// AnimationEvent 构造器在 shim part05:1383 注册。
 pub fn script_dispatch_animation_event(selector: &str, event_type: &str, name: &str, elapsed: f64) -> String {
     let sel = escape_js_string(selector);
@@ -246,8 +248,10 @@ pub fn script_dispatch_animation_event(selector: &str, event_type: &str, name: &
         "0".to_string()
     };
     format!(
-        "(function(){{var _e=document.querySelector('{sel}');if(_e){{try{{if(typeof _zwQueryWrapIdentity==='function')_e=_zwQueryWrapIdentity('{sel}');_e.dispatchEvent(new AnimationEvent('{ty}',{{animationName:'{nm}',elapsedTime:{elapsed_str},bubbles:true}}));}}catch(_x){{}}\
-         try{{if(typeof __zw_dispatch_prefixed_alias==='function')__zw_dispatch_prefixed_alias(_e,'{ty}','{nm}',{elapsed_str});}}catch(_x2){{}}}}}})();"
+        "(function(){{var _sup=false;var _e=document.querySelector('{sel}');if(_e){{try{{if(typeof _zwQueryWrapIdentity==='function')_e=_zwQueryWrapIdentity('{sel}');\
+         try{{if(typeof __zw_anim_engine_fired==='function')_sup=!!__zw_anim_engine_fired('{sel}','{ty}','{nm}',_e);}}catch(_xM){{}}\
+         if(!_sup)_e.dispatchEvent(new AnimationEvent('{ty}',{{animationName:'{nm}',elapsedTime:{elapsed_str},bubbles:true}}));}}catch(_x){{}}}}\
+         if(_e&&!_sup){{try{{if(typeof __zw_dispatch_prefixed_alias==='function')__zw_dispatch_prefixed_alias(_e,'{ty}','{nm}',{elapsed_str});}}catch(_x2){{}}}}}})();"
     )
 }
 
@@ -295,13 +299,15 @@ fn script_dispatch_events_batch_impl(events: &[(String, String, String, f64)], c
         })
         .collect();
     format!(
-        "(function(){{var EV=[{items}];var TG=[];for(var i=0;i<EV.length;i++){{var t=null;try{{t=document.querySelector(EV[i][0]);if(t&&typeof _zwQueryWrapIdentity==='function')t=_zwQueryWrapIdentity(EV[i][0]);}}catch(_x){{}}TG.push(t);}}\
-         for(var i=0;i<EV.length;i++){{var _e=TG[i];if(!_e)continue;var e=EV[i];\
-         try{{_e.dispatchEvent(new {ctor}(e[1],{{'{init_key}':e[2],elapsedTime:e[3],bubbles:true}}));}}catch(_x){{}}\
-         try{{if(typeof __zw_dispatch_prefixed_alias==='function')__zw_dispatch_prefixed_alias(_e,e[1],e[2],e[3]);}}catch(_x2){{}}}}}})();",
+        "(function(){{var _zwIsAnimCtor={is_anim};var EV=[{items}];var TG=[];for(var i=0;i<EV.length;i++){{var t=null;try{{t=document.querySelector(EV[i][0]);if(t&&typeof _zwQueryWrapIdentity==='function')t=_zwQueryWrapIdentity(EV[i][0]);}}catch(_x){{}}TG.push(t);}}\
+         for(var i=0;i<EV.length;i++){{var _e=TG[i];if(!_e)continue;var e=EV[i];var _sup=false;\
+         try{{if(_zwIsAnimCtor&&typeof __zw_anim_engine_fired==='function')_sup=!!__zw_anim_engine_fired(EV[i][0],e[1],e[2],_e);}}catch(_xM){{}}\
+         if(!_sup)try{{_e.dispatchEvent(new {ctor}(e[1],{{'{init_key}':e[2],elapsedTime:e[3],bubbles:true}}));}}catch(_x){{}}\
+         if(!_sup)try{{if(typeof __zw_dispatch_prefixed_alias==='function')__zw_dispatch_prefixed_alias(_e,e[1],e[2],e[3]);}}catch(_x2){{}}}}}})();",
         items = items.join(","),
         ctor = ctor,
         init_key = init_key,
+        is_anim = if ctor == "AnimationEvent" { "true" } else { "false" },
     )
 }
 

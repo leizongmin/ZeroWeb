@@ -18541,6 +18541,217 @@
   // https://drafts.csswg.org/css-animations-2/#cssanimation
   var _zwCssAnimSlots = {};
   var _zwCssAnimProbe = null;
+  // ── 刀76（2026-11-28，wptfyi-dom）：shim 侧 CSS Animation 生命周期事件状态机 ──
+  // css-animations-2 §5.1 event dispatch：API 突变面（currentTime/finish/cancel/
+  // play/pause/playbackRate/effect/timeline）驱动 idle/before/active/after 相位
+  // 转移并派发 animationstart/iteration/end/cancel。引擎 AnimationClock（墙钟、
+  // style 面）仍是自然 start/end/iteration 与 display:none cancel 的唯一派发者；
+  // 本状态机只接管 API 突变（slot.api 门），两者经 __zw_anim_engine_fired marker
+  //（script_gen 派发脚本注入 animationstart 时回写）对齐——首个 API 突变点读
+  // marker 定 prevPhase（引擎已 start → 现相位；未 start → before），此后
+  // prevPhase 由 flush 比较推进，同任务中间态突变 coalesce（redundant-change
+  // 族零事件；cancel 与 finished 置负 rate 两类按 §5.1 语义突变点直排）。
+  // elapsed 三律（§5.1 interval 公式，一律秒）：intervalStart =
+  // max(min(−delay, activeDuration), 0)；intervalEnd = activeDuration；
+  // iteration boundary = new>prev ? new : new+1，elapsed = boundary × duration；
+  // cancel elapsed = clamp(holdTime − delay, 0, activeDuration)。相位比较用锚点
+  // ct（anchorCt，无墙钟漂移——seek 后 cancel elapsed 恒等断言 0.1/0.05 精确）。
+  // timeline=null → idle 恒 cancel；effect=null → 相位按 ct（after → end），
+  // cancel 只在 before/active→idle 排队（after→idle 静默）。
+  // FIXME(css-animations-2): finished 槽 play() 重播相位近似（after→before 按表
+  // 派发 [start(iE), end(iS)]，真浏览器 rewind 后域静默至推进）；引擎 finish 后
+  // mark_finished/移除同步未接线（引擎对已 finish 槽仍按活跃条目墙钟计时）。
+  // https://drafts.csswg.org/css-animations-2/#event-dispatch
+  var _zwCssAnimEngineMark = {};
+  var _zwCssAnimFlushScheduled = false;
+  // 引擎派发 consult（script_gen 派发模板在 dispatchEvent 前调用；返回 true = 抑制
+  // 该引擎事件，模板跳过派发与前缀别名）。elOpt = 模板已解析的目标元素包装
+  //（querySelector + _zwQueryWrapIdentity 同源），传入则免重复扫描（刀75 全表扫描
+  // 同族页预算陷阱——Element-getAnimations 事件密集页每事件双解析超页预算实证）。
+  // 双重职责：
+  // 1) marker：animationstart 回写「引擎已派发」标记，shim 下一个 API 突变点以
+  //    「引擎已启动」定 prevPhase 初始值（arm-once），避免 shim 对引擎已派发事件
+  //    重复排队；
+  // 2) 抑制面：已接管槽（armed）对迟到/重复引擎事件按槽相位裁决——引擎 reparse
+  //    重启（rescue/restore 后条目重建）迟到的 animationstart 在槽已过 before 相位
+  //    时丢弃（display:none 序列实证的串扰源）；槽已 canceled/idle 时引擎迟到
+  //    cancel 丢弃。未接管槽（phase null，纯 CSS 面）恒放行——引擎仍是其唯一派发者。
+  globalThis.__zw_anim_engine_fired = function (sel, type, name, elOpt) {
+    var supp = false;
+    try {
+      var keyM = String(sel);
+      try {
+        var elM = (elOpt && typeof elOpt === 'object') ? elOpt
+          : ((typeof document !== 'undefined' && document.querySelector)
+            ? document.querySelector(String(sel)) : null);
+        if (elM) {
+          if (elM.__zwHandle != null) keyM = '@' + elM.__zwHandle;
+          else if (elM.__zwSelector != null) keyM = String(elM.__zwSelector);
+        }
+      } catch (_eMk) {}
+      if (type === 'animationstart') {
+        _zwCssAnimEngineMark[keyM + '\u0000' + String(name)] = true;
+      }
+      var slotsM = _zwCssAnimSlots[keyM];
+      if (slotsM && slotsM.length) {
+        for (var iM = 0; iM < slotsM.length; iM++) {
+          if (slotsM[iM].name === name && slotsM[iM].phase != null) {
+            var phM = slotsM[iM].phase;
+            if (type === 'animationstart') {
+              supp = phM !== 'before';
+            } else if (type === 'animationcancel') {
+              // §5.1 事件表 cancel 行仅覆盖「not idle and not after → idle」——
+              // after/idle 相位取消静默（display:none after 相位实证的重复串扰源）。
+              supp = slotsM[iM].canceled || phM === 'idle' || phM === 'after';
+            }
+            break;
+          }
+        }
+      }
+    } catch (_eMk2) {}
+    return supp;
+  };
+  // 接管槽当前时间（ms）：hold 面 anchorCt；运行面 anchorCt + rate × 墙钟；
+  // 未接管槽维持咨询口径（startTime 锚 + 墙钟，与既有 currentTime 覆写同值）。
+  // api 面不截负——currentTime 可为负（§before 相位 seek，web-animations-1 §5.4.2
+  // hold time 无下限；getComputedTiming before 相位 currentIteration 断言依赖）。
+  function _zwCssAnimCtMs(slot, nowS) {
+    if (!slot.api) {
+      if (slot.startTime == null) return 0;
+      return Math.max(0, (nowS - slot.startTime) * 1000);
+    }
+    if (slot.hold) return slot.anchorCt;
+    if (slot.anchorAt == null) return 0;
+    return slot.anchorCt + slot.rate * (nowS - slot.anchorAt) * 1000;
+  }
+  // 相位（css-animations-2 §5.1）：canceled/timeline-null → idle；effect-null →
+  // ct<0 before 否则 after；其余按 ct 对 delay/totalMs。
+  function _zwCssAnimPhaseOf(slot, t, ct) {
+    if (slot.canceled || slot.noTl) return 'idle';
+    if (slot.noFx) return ct < 0 ? 'before' : 'after';
+    if (ct < t.delayMs) return 'before';
+    if (t.iterV !== Infinity && ct >= t.totalMs) return 'after';
+    return 'active';
+  }
+  // 相位迭代索引：after → ceil(iterations)−1（§5.4.15 currentIteration ceil 律），
+  // active → floor((ct−delay)/duration)，before/idle → 0。
+  function _zwCssAnimIterAt(slot, t, phase, ct) {
+    if (phase === 'after') return Math.max(0, Math.ceil(t.iterV) - 1);
+    if (phase === 'active') {
+      var it = Math.floor((ct - t.delayMs) / t.durMs);
+      return (it >= 0 && it === it) ? it : 0;
+    }
+    return 0;
+  }
+  // arm-once：首个 API 突变点定 prevPhase（marker → 现相位，否则 before）与
+  // prevIter；此后 slot.phase 恒非 null，flush 比较推进，arm 退化为空转。
+  function _zwCssAnimArmPhase(slot, nowS) {
+    if (slot.phase != null) return;
+    var marked = _zwCssAnimEngineMark[(slot.key || '') + '\u0000' + slot.name];
+    var t = slot.t;
+    if (!t) return;
+    var ctA = _zwCssAnimCtMs(slot, nowS);
+    slot.phase = marked ? _zwCssAnimPhaseOf(slot, t, ctA) : 'before';
+    slot.prevIter = _zwCssAnimIterAt(slot, t, slot.phase, ctA);
+  }
+  // 相位转移事件表（coalesced：flush 时一次 prev→new 比较；ct 取锚点 anchorCt
+  // 排除墙钟漂移——自然推进面的 start/end/iteration 归引擎派发）。cancel
+  //（before/active→idle）与 finished 置负 rate 的 start 由突变点直排入队。
+  function _zwCssAnimQueueTransition(slot) {
+    var t = slot.t;
+    if (!t) return;
+    var ct = slot.anchorCt || 0;
+    var newPhase = _zwCssAnimPhaseOf(slot, t, ct);
+    var newIter = _zwCssAnimIterAt(slot, t, newPhase, ct);
+    var prev = slot.phase;
+    var prevIter = slot.prevIter;
+    var actDur = t.durMs * t.iterV;
+    var iS = Math.max(Math.min(-t.delayMs, actDur), 0);
+    var iE = Math.max(Math.min(t.totalMs - t.delayMs, actDur), 0);
+    var q = slot.q;
+    if ((prev === 'idle' || prev === 'before') && newPhase === 'active') {
+      q.push({ ty: 'animationstart', el: iS / 1000 });
+    } else if ((prev === 'idle' || prev === 'before') && newPhase === 'after') {
+      q.push({ ty: 'animationstart', el: iS / 1000 });
+      q.push({ ty: 'animationend', el: iE / 1000 });
+    } else if (prev === 'active' && newPhase === 'before') {
+      q.push({ ty: 'animationend', el: iS / 1000 });
+    } else if (prev === 'active' && newPhase === 'active' && newIter !== prevIter) {
+      var boundary = newIter > prevIter ? newIter : newIter + 1;
+      q.push({ ty: 'animationiteration', el: boundary * t.durMs / 1000 });
+    } else if (prev === 'active' && newPhase === 'after') {
+      q.push({ ty: 'animationend', el: iE / 1000 });
+    } else if (prev === 'after' && newPhase === 'active') {
+      q.push({ ty: 'animationstart', el: iE / 1000 });
+    } else if (prev === 'after' && newPhase === 'before') {
+      q.push({ ty: 'animationstart', el: iE / 1000 });
+      q.push({ ty: 'animationend', el: iS / 1000 });
+    } else if ((prev === 'before' || prev === 'active') && newPhase === 'idle') {
+      q.push({ ty: 'animationcancel', el: Math.max(Math.min(ct - t.delayMs, actDur), 0) / 1000 });
+    }
+    slot.phase = newPhase;
+    slot.prevIter = newIter;
+    if (q.length) _zwCssAnimScheduleFlush();
+  }
+  // 接管槽 playState（css-animations-2 §2 API 覆盖 style play-state——styleOvr
+  // 臂；rate 感知墙钟完成；canceled/timeline-null → idle）。
+  function _zwCssAnimPlayStateApi(slot, ct) {
+    if (slot.canceled || slot.noTl) return 'idle';
+    if (slot.finishedX) return 'finished';
+    if (slot.paused || (slot.stylePaused && !slot.styleOvr)) return 'paused';
+    var t = slot.t;
+    if (t && t.iterV !== Infinity) {
+      if (slot.rate >= 0 && ct >= t.totalMs) return 'finished';
+      if (slot.rate < 0 && ct <= 0) return 'finished';
+    }
+    return 'running';
+  }
+  // 派发单事件（AnimationEvent + webkit 前缀别名补发——script_gen 引擎派发同构）。
+  function _zwCssAnimEmit(slot, ev) {
+    try {
+      var w = slot.target;
+      if (!w) return;
+      var e = new AnimationEvent(ev.ty, { animationName: slot.name, elapsedTime: ev.el, bubbles: true });
+      w.dispatchEvent(e);
+      if (typeof __zw_dispatch_prefixed_alias === 'function') {
+        try { __zw_dispatch_prefixed_alias(w, ev.ty, slot.name, ev.el); } catch (_ePx) {}
+      }
+    } catch (_eEmit) {}
+  }
+  // flush：microtask 合并面——pendingPlay 播放任务解析（fresh anchor）→ 逐槽
+  // 相位比较排队 → 按队列序派发（突变点直排事件与 flush 派生事件同队保序，
+  // 「cancel 先于 restart start」序依赖此）。
+  function _zwCssAnimFlush() {
+    _zwCssAnimFlushScheduled = false;
+    try {
+      for (var keyF in _zwCssAnimSlots) {
+        var slotsF = _zwCssAnimSlots[keyF];
+        if (!slotsF || !slotsF.length) continue;
+        for (var iF = 0; iF < slotsF.length; iF++) {
+          var slotF = slotsF[iF];
+          if (!slotF || !slotF.api) continue;
+          var nSF = (typeof _perfNow === 'function') ? _perfNow() : 0;
+          if (slotF.pendingPlay) {
+            slotF.pendingPlay = false;
+            slotF.hold = false;
+            slotF.anchorCt = 0;
+            slotF.anchorAt = nSF;
+          }
+          if (slotF.skipCompare) {
+            // 突变点已直排该轮事件（finished 置负 rate 的 start(iE)）——本轮相位
+            // 比较跳过一次（锚 ct 仍在端点，照常比较会误派 after→spurious end）。
+            slotF.skipCompare = false;
+          } else if (slotF.phase != null) _zwCssAnimQueueTransition(slotF);
+          while (slotF.q.length) _zwCssAnimEmit(slotF, slotF.q.shift());
+        }
+      }
+    } catch (_eFl) { /* 事件面异常吞并（watcher 超时兜底语义） */ }
+  }
+  function _zwCssAnimScheduleFlush() {
+    if (_zwCssAnimFlushScheduled) return;
+    _zwCssAnimFlushScheduled = true;
+    try { _defer(_zwCssAnimFlush); } catch (_eSf) { _zwCssAnimFlushScheduled = false; }
+  }
   // 逗号列表切分（括号深度感知——cubic-bezier(a, b, c, d) 函数内逗号不切）。
   function _zwCssSplitList(v) {
     var s = String(v), out = [], depth = 0, cur = '', i, c;
@@ -18913,7 +19124,11 @@
         // 清 canceled 才回归（canceling ④ re-used）。
         if (slot.canceled) continue;
       } else {
-        slot = { name: ent.name, occ: ent.r, startTime: null, paused: false, finishedX: false, canceled: false, anim: null, _m: true };
+        // 刀76：事件状态机字段（api 接管门/phase/prevIter/rate/hold 锚点/
+        // pendingPlay/noTl/noFx/styleOvr/q 队列；t/target/key 每咨询刷新）。
+        slot = { name: ent.name, occ: ent.r, startTime: null, paused: false, finishedX: false, canceled: false, anim: null, _m: true,
+          api: false, phase: null, prevIter: 0, rate: 1, hold: false, anchorCt: 0, anchorAt: null, pendingPlay: false,
+          noTl: false, noFx: false, styleOvr: false, stylePaused: false, skipCompare: false, q: [], t: null, target: null, key: '' };
         news.push(slot);
       }
       slot.idx = ent.idx;
@@ -18980,9 +19195,18 @@
             aset('iterations', (String(ir4).replace(/^\s+|\s+$/g, '') === 'infinite') ? Infinity : (parseFloat(ir4) || 0));
             aset('direction', pick(_zwCssSplitList(gcs('animation-direction')), i4, 'normal'));
           };
-          // 槽位状态写回（pause/finish/cancel 显式面——play 走 headless 瞬间
-          // 完成语义外的自有路径，CSS 动画时长由样式驱动不 auto-finish）。
+          // 刀76：槽位状态写回 + API 突变事件面（css-animations-2 §5.1——相位
+          // 状态机 helpers 见 _zwCssAnim* 族；闭包只持 slot，timing 经 slot.t
+          // 每咨询刷新恒现值）。slot.internal 包裹原型内部写（prototype.finish/
+          // cancel 的 currentTime 路由不得触发 seek/arm/接管）。
           anim.pause = function () {
+            slot.api = true;
+            if (!slot.hold) {
+              var nSp = (typeof _perfNow === 'function') ? _perfNow() : 0;
+              slot.anchorCt = _zwCssAnimCtMs(slot, nSp);
+              slot.anchorAt = nSp;
+              slot.hold = true;
+            }
             slot.paused = true;
             this._playState = 'paused';
             if (this._zwRegId != null && typeof __zw_js_anim_playpause === 'function') {
@@ -18990,26 +19214,176 @@
             }
           };
           anim.play = function () {
+            slot.api = true;
+            var nSl = (typeof _perfNow === 'function') ? _perfNow() : 0;
+            if (slot.canceled || slot.finishedX || slot.anchorAt == null) {
+              // cancel 复活 / finished 重播 / 未锚定：fresh anchor（web-animations-1
+              // §5.5 play 步骤 seek-to-start；FIXME: finished 重播相位近似——
+              // rewind 后按表派发，真浏览器域静默至推进，见 _zwCssAnim 块注记）。
+              slot.anchorCt = 0;
+              slot.anchorAt = nSl;
+              slot.hold = false;
+              slot.pendingPlay = true;
+            } else if (slot.hold) {
+              // hold 恢复：anchorCt 保持（暂停点续播），仅解冻。
+              slot.anchorAt = nSl;
+              slot.hold = false;
+              slot.pendingPlay = true;
+            }
             slot.paused = false;
             slot.finishedX = false;
             slot.canceled = false; // canceling ④：play() 显式复活 cancel 占位槽
+            slot.noTl = false;     // Set timeline and play：恢复 timeline 播放
+            slot.styleOvr = true;
             this._cancelled = false;
             this._playState = 'running';
             this._pending = false;
+            _zwCssAnimArmPhase(slot, nSl);
+            _zwCssAnimScheduleFlush();
           };
           anim.finish = function () {
-            slot.finishedX = true;
-            Animation.prototype.finish.call(this);
-            // spec finish()：seek 活跃期末（localTime = delay + activeDuration——
-            // 非 integral 迭代数 after 相位 currentIteration ceil 律依赖）。
-            if (iterV !== Infinity) {
-              try { this.currentTime = delayMs + durMs * iterV; } catch (_eFs) {}
+            if ((slot.rate != null ? slot.rate : 1) < 0) {
+              throw new (globalThis.DOMException || DOMException || Error)('Cannot finish Animation with a negative playbackRate', 'InvalidStateError');
+            }
+            slot.api = true;
+            var nSf = (typeof _perfNow === 'function') ? _perfNow() : 0;
+            _zwCssAnimArmPhase(slot, nSf);
+            var tF = slot.t;
+            if (tF && tF.iterV !== Infinity) {
+              slot.finishedX = true;
+              slot.hold = true;
+              slot.pendingPlay = false;
+              slot.styleOvr = true;
+              slot.anchorCt = tF.totalMs;
+              slot.anchorAt = nSf;
+              // spec finish()：seek 活跃期末（localTime = delay + activeDuration——
+              // 非 integral 迭代数 after 相位 currentIteration ceil 律依赖）。
+              slot.internal = true;
+              try { Animation.prototype.finish.call(this); } finally { slot.internal = false; }
+              this._currentTime = tF.totalMs;
+              _zwCssAnimScheduleFlush();
+            } else {
+              slot.finishedX = true;
+              slot.hold = true;
+              slot.styleOvr = true;
+              slot.internal = true;
+              try { Animation.prototype.finish.call(this); } finally { slot.internal = false; }
+              _zwCssAnimScheduleFlush();
             }
           };
           anim.cancel = function () {
+            slot.api = true;
+            var nSc = (typeof _perfNow === 'function') ? _perfNow() : 0;
+            _zwCssAnimArmPhase(slot, nSc);
+            if (slot.phase === 'before' || slot.phase === 'active') {
+              // cancel 只在 before/active→idle 排队（§5.1；after→idle 静默），
+              // elapsed = clamp(holdTime − delay, 0, activeDuration)（秒，锚点 ct）。
+              var tC = slot.t;
+              var actDurC = tC.durMs * tC.iterV;
+              slot.q.push({ ty: 'animationcancel', el: Math.max(Math.min(slot.anchorCt - tC.delayMs, actDurC), 0) / 1000 });
+            }
             slot.canceled = true;
-            Animation.prototype.cancel.call(this);
+            slot.phase = 'idle';
+            slot.prevIter = 0;
+            slot.pendingPlay = false;
+            slot.hold = false;
+            slot.internal = true;
+            try { Animation.prototype.cancel.call(this); } finally { slot.internal = false; }
+            _zwCssAnimScheduleFlush();
           };
+          // 接管面访问器（实例 defineProperty 影子原型）：currentTime seek（arm +
+          // 锚点写入 + flush 排队）、playbackRate（finished 域置负 → 立即排队
+          // animationstart(intervalEnd)——web-animations-1 §5.7.6 离开 finished
+          // 播放态）、effect/timeline（null effect → 相位按 ct；null timeline →
+          // idle 恒 cancel）。
+          Object.defineProperty(anim, 'currentTime', {
+            get: function () {
+              if (!slot.api) return this._currentTime;
+              if (slot.canceled) return null;
+              return _zwCssAnimCtMs(slot, (typeof _perfNow === 'function') ? _perfNow() : 0);
+            },
+            set: function (v) {
+              var nv = (v == null) ? null : Number(v);
+              if (slot.internal || nv == null) { this._currentTime = nv; return; }
+              slot.api = true;
+              var nSs = (typeof _perfNow === 'function') ? _perfNow() : 0;
+              _zwCssAnimArmPhase(slot, nSs);
+              slot.anchorCt = nv;
+              if (slot.hold || slot.paused || slot.stylePaused || slot.finishedX || slot.canceled) {
+                slot.hold = true;    // 冻结域 seek：holdTime 直写（anchorAt 退役）
+                slot.anchorAt = null;
+              } else {
+                slot.anchorAt = nSs; // 运行域 seek：重锚续走墙钟
+              }
+              this._currentTime = nv;
+              _zwCssAnimScheduleFlush();
+            },
+            enumerable: true, configurable: true,
+          });
+          Object.defineProperty(anim, 'playbackRate', {
+            get: function () { return slot.rate; },
+            set: function (v) {
+              var nv = Number(v);
+              if (nv !== nv) nv = 1;
+              slot.api = true;
+              var nSr = (typeof _perfNow === 'function') ? _perfNow() : 0;
+              _zwCssAnimArmPhase(slot, nSr);
+              var tR = slot.t;
+              var liveCt = _zwCssAnimCtMs(slot, nSr);
+              var wasFinished = slot.finishedX || (tR && tR.iterV !== Infinity && liveCt >= tR.totalMs);
+              slot.anchorCt = liveCt;
+              slot.anchorAt = nSr;
+              slot.rate = nv;
+              this._playbackRate = nv;
+              if (wasFinished && nv < 0 && tR) {
+                // finished 域置负：离开 finished 播放态自端点倒放——立即排队
+                // animationstart(intervalEnd)（§5.1 after→active 行）。
+                slot.finishedX = false;
+                slot.paused = false;
+                slot.styleOvr = true;
+                slot.hold = false;
+                slot.phase = 'active';
+                slot.prevIter = Math.max(0, Math.ceil(tR.iterV) - 1);
+                var iEr = Math.max(Math.min(tR.totalMs - tR.delayMs, tR.durMs * tR.iterV), 0);
+                slot.q.push({ ty: 'animationstart', el: iEr / 1000 });
+                slot.skipCompare = true;
+              }
+              // playState 读面同步（置负离开 finished 域后 running 断言依赖）。
+              this._playState = _zwCssAnimPlayStateApi(slot, _zwCssAnimCtMs(slot, nSr));
+              _zwCssAnimScheduleFlush();
+            },
+            configurable: true,
+          });
+          Object.defineProperty(anim, 'effect', {
+            get: function () { return this._effect; },
+            set: function (v) {
+              slot.api = true;
+              var nSe = (typeof _perfNow === 'function') ? _perfNow() : 0;
+              _zwCssAnimArmPhase(slot, nSe);
+              if (this._effect && typeof this._effect === 'object' && this._effect._timing) {
+                this._effect._timing._animation = null;
+              }
+              this._effect = (v === undefined) ? null : v;
+              if (this._effect && typeof this._effect === 'object' && this._effect._timing) {
+                this._effect._timing._animation = this;
+              }
+              slot.noFx = (v == null || v === undefined);
+              _zwCssAnimQueueTransition(slot);
+            },
+            configurable: true,
+          });
+          Object.defineProperty(anim, 'timeline', {
+            get: function () { return slot.noTl ? null : (this._timeline || _zwGetDocumentTimeline()); },
+            set: function (v) {
+              slot.api = true;
+              var nSt = (typeof _perfNow === 'function') ? _perfNow() : 0;
+              _zwCssAnimArmPhase(slot, nSt);
+              this._timeline = v;
+              slot.noTl = (v == null);
+              _zwCssAnimQueueTransition(slot);
+            },
+            configurable: true,
+          });
           // 新槽 play-pending：startTime=null，ready 微任务内赋冻结时间戳
           //（同调用共享 nowS——「老动画 startTime 相等」断言）后 resolve；
           // currentTime 与之对齐（§5.4.1 play-pending hold time 0——
@@ -19017,10 +19391,13 @@
           if (slot.startTime == null) {
             _defer(function () {
               if (slot.canceled) return;
-              if (slot.startTime == null) {
+              // 刀76：API 接管槽（slot.api）锚点由状态机管理——跳过 startTime/
+              // currentTime 咨询锚（currentTime 写经 internal 包裹不触发接管）。
+              if (!slot.api && slot.startTime == null) {
                 slot.startTime = nowS;
                 anim.startTime = slot.startTime;
-                anim.currentTime = 0;
+                slot.internal = true;
+                try { anim.currentTime = 0; } finally { slot.internal = false; }
               }
               try { anim._resolveReady(anim); } catch (_eRdy) {}
             });
@@ -19039,36 +19416,51 @@
           if (slot.startTime == null) {
             _defer(function () {
               if (slot.canceled) return;
-              if (slot.startTime == null) {
+              // 刀76：API 接管槽锚点由状态机管理（同创建分支守卫）。
+              if (!slot.api && slot.startTime == null) {
                 slot.startTime = nowS;
                 anim.startTime = slot.startTime;
-                anim.currentTime = 0;
+                slot.internal = true;
+                try { anim.currentTime = 0; } finally { slot.internal = false; }
               }
               try { anim._resolveReady(anim); } catch (_eRdy3) {}
             });
           }
         }
-        // playState 判定：显式 paused/finished > play-state 属性 > 墙钟 finished。
+        // playState 判定：API 接管槽（刀76——任一显式 API 调用后）走独立判定
+        //（canceled/timeline-null → idle，rate 感知墙钟完成，styleOvr 臂
+        // css-animations-2 §2 API 覆盖 style play-state）；非接管槽维持既有判定
+        // 链（显式 finished/paused > play-state 属性 > 墙钟 finished），静态面
+        // 零漂移。currentTime 覆写仅非接管槽（接管面由实例访问器按锚点计算；
+        // 写经 internal 包裹不触发接管门）。
         var totalMs = delayMs + durMs * iterV;
+        slot.t = { delayMs: delayMs, durMs: durMs, iterV: iterV, totalMs: totalMs };
+        slot.stylePaused = String(psV).replace(/^\s+|\s+$/g, '') === 'paused';
+        slot.target = targetWrap;
+        slot.key = key;
         var localMs = slot.startTime != null ? (nowS - slot.startTime) * 1000 : 0;
         var ps;
-        if (slot.finishedX) ps = 'finished';
+        if (slot.api) {
+          ps = _zwCssAnimPlayStateApi(slot, _zwCssAnimCtMs(slot, nowS));
+        } else if (slot.finishedX) ps = 'finished';
         else if (slot.paused) ps = 'paused';
-        else if (String(psV).replace(/^\s+|\s+$/g, '') === 'paused') ps = 'paused';
+        else if (slot.stylePaused) ps = 'paused';
         else if (localMs > totalMs) ps = 'finished';
         else ps = 'running';
         anim._playState = ps;
         // currentTime（毫秒，shim WAAPI 惯例；startTime 为 timeline 秒——
         // localTime 混单位为 shim 既有约定，getComputedTiming 静态面不触及）。
-        if (!slot.finishedX && ps === 'running') {
+        if (!slot.api && !slot.finishedX && ps === 'running') {
           if (slot.startTime != null) {
             var ct = Math.max(0, localMs);
             if (iterV !== Infinity && ct > totalMs - delayMs) ct = Math.max(0, totalMs - delayMs);
-            anim.currentTime = ct;
+            slot.internal = true;
+            try { anim.currentTime = ct; } finally { slot.internal = false; }
           } else {
             // play-pending hold time 0（web-animations §5.4.1：startTime 未 resolve
             // 时 hold time 0——getComputedTiming localTime=0 初始断言依赖）。
-            anim.currentTime = 0;
+            slot.internal = true;
+            try { anim.currentTime = 0; } finally { slot.internal = false; }
           }
         }
         // finished 且非填充（forwards/both）→ 移出 getAnimations 面

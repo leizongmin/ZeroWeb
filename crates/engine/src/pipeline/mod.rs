@@ -4884,8 +4884,12 @@ pub(crate) fn apply_animation_overrides(
         })
         .collect();
 
-    // elem_key(u64) → NodeId 索引（drain_just_finished 返 element_key:u64，须映射回 NodeId）。
-    let key_to_nid: HashMap<u64, NodeId> = animated_ids.iter().cloned().collect();
+    // elem_key(u64) → NodeId 索引。刀76：以全样式集为域（name 移除取消面的元素
+    // 已退出 animated 过滤集——animation-name 清空后 filter 不再命中，但 NodeId
+    // 仍在 styles，须可映射回元素派发 animationcancel）。
+    let key_to_nid: HashMap<u64, NodeId> = styles.keys().map(|id| (id.data().as_ffi(), *id)).collect();
+    // 刀76：本轮 processed 元素集（name 移除对账的缺席元素判定域）。
+    let processed_keys: std::collections::HashSet<u64> = animated_ids.iter().map(|(k, _)| *k).collect();
 
     for (elem_key, node_id) in animated_ids {
         let Some(style) = styles.get(&node_id) else {
@@ -4898,6 +4902,17 @@ pub(crate) fn apply_animation_overrides(
             .and_then(|d| d.parent_node(node_id))
             .and_then(|pid| styles.get(&pid));
         clock.start_from_computed_style(elem_key, style, current_time, parent_style);
+
+        // 刀76（css-animations-2 §animations）：computed animation-name 列表对账——
+        // 上一轮列表中本轮不再出现的名字使动画失联 → 取消（animationcancel，
+        // 排序见 drain 处注）。过滤口径与 start_from_computed_style 一致。
+        let current_names: Vec<String> = style
+            .animation_name
+            .iter()
+            .filter(|n| !n.is_empty() && *n != "none")
+            .cloned()
+            .collect();
+        clock.reconcile_name_list(elem_key, &current_names, current_time);
 
         // R342：animation-delay 变更的 seek 语义——运行中的动画按当前 computed delay
         // 更新（WPT 在 animationstart 回调里改 delay 负值 seek 迭代边界）。
@@ -4933,18 +4948,30 @@ pub(crate) fn apply_animation_overrides(
         }
     }
 
+    // 刀76：先对账缺席元素（name 全移除/文档移除的已登记元素以空列表对账 →
+    // animationcancel；须在 tick 后调用以捕获本轮所有移除形态）。
+    clock.reconcile_absent_elements(&processed_keys, current_time);
+    // 刀76（css-animations-2 §animation-composite-order）：drain 本轮 name 移除取消
+    // → 置于 start 之前（cancel 事件按取消时刻排序且排在未取消位置之前——同一
+    // style tick 的替换形「旧名 cancel + 新名 start」cancel 先派，event-dispatch
+    // 「Replacing a running animation」族断言序）。
+    let mut events: Vec<(NodeId, AnimationEventKind, String, f64)> = clock
+        .drain_just_cancelled()
+        .into_iter()
+        .filter_map(|c| {
+            key_to_nid
+                .get(&c.element_key)
+                .map(|nid| (*nid, AnimationEventKind::Cancel, c.name, c.elapsed))
+        })
+        .collect();
     // R3251（CSS Animations §animationstart）：drain 本轮新启动动画 → 映射 element_key→NodeId，返
     // (NodeId, Start, name, elapsedTime=0)。置首（spec：animationstart 先于 animationend/animationiteration
     // 派发，即使同帧——瞬时动画先 start 再 end）。
-    let mut events: Vec<(NodeId, AnimationEventKind, String, f64)> = clock
-        .drain_just_started()
-        .into_iter()
-        .filter_map(|s| {
-            key_to_nid
-                .get(&s.element_key)
-                .map(|nid| (*nid, AnimationEventKind::Start, s.name, 0.0))
-        })
-        .collect();
+    events.extend(clock.drain_just_started().into_iter().filter_map(|s| {
+        key_to_nid
+            .get(&s.element_key)
+            .map(|nid| (*nid, AnimationEventKind::Start, s.name, 0.0))
+    }));
     // R3249：drain 本轮新完成动画 → 映射 element_key→NodeId，返 (NodeId, End, name, elapsedTime) 供调用方派发。
     events.extend(clock.drain_just_finished().into_iter().filter_map(|fin| {
         key_to_nid

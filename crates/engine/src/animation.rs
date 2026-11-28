@@ -175,6 +175,29 @@ pub struct AnimationClock {
     /// 进入活跃间隔）的帧推入，供宿主经 `drain_just_started()` 取出后派发 `animationstart`
     /// （CSS Animations §animationstart，elapsedTime=0）。
     just_started: Vec<StartedAnimation>,
+    /// 刀76：元素上一轮 computed animation-name 列表（元素 key → 名称列表）——name
+    /// 移除检测的比较基线（css-animations-2 §animations：computed animation-name
+    /// 更新后不再出现的名字使动画与其 owning element 失联 → 取消）。
+    prev_name_lists: HashMap<u64, Vec<String>>,
+    /// 刀76：「本轮因 name 移除被取消」的记录——`reconcile_name_list()` 检测 computed
+    /// animation-name 移除时移除时钟条目并推入，供宿主经 `drain_just_cancelled()`
+    /// 派发 `animationcancel`（css-animations-2 §event-dispatch 事件表
+    /// 「not idle and not after → idle」行）。
+    just_cancelled: Vec<CancelledAnimation>,
+}
+
+/// 刀76：「本轮因 animation-name 移除被取消」的动画记录——`reconcile_name_list()`
+/// 推入 `just_cancelled`，供宿主经 `drain_just_cancelled()` 映射元素后派发
+/// `animationcancel`。`elapsed` = 取消时刻活跃时长（css-animations-2 §event-dispatch
+/// elapsedTime 定义：取消时刻的 active time，fill mode both 口径）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct CancelledAnimation {
+    /// 元素 key（= NodeId::as_ffi()，调用方据此映射回 NodeId）。
+    pub element_key: u64,
+    /// 动画名（animationcancel.animationName）。
+    pub name: String,
+    /// 取消时刻活跃时长（秒，clamp(local_time − delay, 0, 活跃时长)）。
+    pub elapsed: f64,
 }
 
 /// 「本轮新完成」的动画记录（R3249）——`tick()` 在 `finished` 由 false→true 的帧推入 `just_finished`，
@@ -4002,6 +4025,18 @@ impl AnimationClock {
     /// 不再 tick 也不再阻止同名动画的新实例）。
     pub fn restore_animations(&mut self, entries: Vec<(u64, Vec<AnimationState>)>) {
         self.active_animations = entries.into_iter().collect();
+        // 刀76：name 基线按抢救条目重建（键 = 新文档 NodeId 域，名字 = 被抢救实例
+        // 的名字）——整表清空会使「style mutation（animation-name 变更）与 reparse
+        // 同帧」的移除信号对活泵不可见：静态渲染臂 `apply_animation_overrides` 在
+        // `animation_clock.clone()` 上代为检出变更，但该臂事件按设计丢弃（t=0 渲染
+        // 近似），活泵下轮只见首见登记、animationcancel 两头落空（探针实证）。重建
+        // 基线使下轮 tick 对账检出移除；未抢救元素不建基线（首见登记，无假阳面）。
+        // finished 条目入基线无害：其名移除时移除分支按 finished 跳过（silent）。
+        self.prev_name_lists = self
+            .active_animations
+            .iter()
+            .map(|(k, anims)| (*k, anims.iter().map(|a| a.name.clone()).collect::<Vec<_>>()))
+            .collect();
     }
 
     /// 注册 @keyframes 规则。
@@ -4788,6 +4823,74 @@ impl AnimationClock {
         std::mem::take(&mut self.just_started)
     }
 
+    /// 刀76：computed animation-name 列表对账（css-animations-2 §animations：动画由
+    /// animation-name 绑定 owning element，computed 值更新后不再出现的名字使动画失联
+    /// → 取消并派 animationcancel。未完成条目移除并推 [`Self::just_cancelled`]；
+    /// finished 条目静默移除（after 相位 → idle 无 cancel 事件——css-animations-2
+    /// §event-dispatch 事件表仅有「not idle and not after → idle」行）。
+    /// `elapsed` = clamp(local_time − delay, 0, 活跃时长)（css-animations-2 §event-dispatch
+    /// elapsedTime 定义，fill mode both 口径；infinite 活跃时长无界 → clamp 不生效）。
+    /// 取消顺序 = 上一轮列表序（取消时刻的名字位置序），满足 css-animations-2
+    /// §animation-composite-order 的 cancel 事件排序（取消位置在未取消之前、同批取消
+    /// 按取消时刻列表序）。首见元素仅登记基线无取消面。
+    /// FIXME(css-animations-2 §animation-composite-order)：同任务连续 style 写的
+    /// 合并应用（mutation 批一次 apply）使中间序不可观测——swap 两名后同任务移除
+    /// 时，取消序按合并前基线（原列表序）而非取消时刻列表序
+    ///（event-dispatch「The order of the cancel events follows the relative positions」
+    /// 一测；修复需 per-mutation 中间样式对账，挂账）。
+    /// https://drafts.csswg.org/css-animations-2/#event-dispatch
+    pub fn reconcile_name_list(&mut self, element_id: u64, names: &[String], current_time: f64) {
+        let Some(prev) = self.prev_name_lists.get(&element_id).cloned() else {
+            self.prev_name_lists.insert(element_id, names.to_vec());
+            return;
+        };
+        for name in &prev {
+            if names.iter().any(|n| n == name) {
+                continue;
+            }
+            let Some(animations) = self.active_animations.get_mut(&element_id) else {
+                continue;
+            };
+            let Some(pos) = animations.iter().position(|a| a.name == *name) else {
+                continue;
+            };
+            let anim = animations.remove(pos);
+            if anim.finished {
+                continue;
+            }
+            let local = anim.paused_at.unwrap_or(current_time) - anim.start_time;
+            let active_dur = anim.iteration_count.unwrap_or(f64::INFINITY) * anim.duration;
+            let elapsed = (local - anim.delay).clamp(0.0, active_dur);
+            if elapsed.is_finite() {
+                self.just_cancelled.push(CancelledAnimation {
+                    element_key: element_id,
+                    name: name.clone(),
+                    elapsed,
+                });
+            }
+        }
+        self.prev_name_lists.insert(element_id, names.to_vec());
+    }
+
+    /// 刀76：对账「本轮不在样式集的已登记元素」——name 全移除（简写清空）的元素
+    /// 与文档移除的元素均不入 `apply_animation_overrides` 的 animated 过滤集，
+    /// 调用方以空列表对账（元素已移除时映射选择器失败，派发侧静默丢弃）。
+    pub fn reconcile_absent_elements(&mut self, processed: &std::collections::HashSet<u64>, current_time: f64) {
+        let keys: Vec<u64> = self.prev_name_lists.keys().copied().collect();
+        for key in keys {
+            if processed.contains(&key) {
+                continue;
+            }
+            self.reconcile_name_list(key, &[], current_time);
+        }
+    }
+
+    /// 刀76：取出「本轮因 name 移除被取消」的记录——宿主映射元素后派发
+    /// `animationcancel`（css-animations-2 §event-dispatch）。每次调用清空缓冲。
+    pub fn drain_just_cancelled(&mut self) -> Vec<CancelledAnimation> {
+        std::mem::take(&mut self.just_cancelled)
+    }
+
     /// 移除已完成动画。
     pub fn cleanup_finished(&mut self) {
         self.active_animations.retain(|_, anims| {
@@ -4800,6 +4903,7 @@ impl AnimationClock {
     pub fn clear(&mut self) {
         self.keyframes_registry.clear();
         self.active_animations.clear();
+        self.prev_name_lists.clear();
     }
 
     /// 查询已注册的 @keyframes 名称列表。
@@ -10009,5 +10113,192 @@ mod tests {
             0.0,
         );
         assert!(ok, "空关键帧动画应可启动（registry miss 则事件永不派发＝刀72 前形态）");
+    }
+
+    /// 刀76（css-animations-2 §event-dispatch）：animation-name 移除对账——
+    /// start('anim') → reconcile(['anim2']) 应移除 'anim' 条目并推
+    /// just_cancelled（elapsed = clamp(local − delay, 0, activeDur)）；'anim2'
+    /// 为新名走 start 面。取消序 = 上一轮列表序。
+    #[test]
+    fn test_reconcile_name_list_cancel_on_removal() {
+        let mut clock = AnimationClock::new();
+        let rule = make_keyframes(
+            "anim",
+            vec![
+                (0.0, vec![("margin-left", "0px")]),
+                (100.0, vec![("margin-left", "100px")]),
+            ],
+        );
+        clock.register_keyframes(&rule);
+        let rule2 = make_keyframes(
+            "anim2",
+            vec![
+                (0.0, vec![("margin-left", "0px")]),
+                (100.0, vec![("margin-left", "100px")]),
+            ],
+        );
+        clock.register_keyframes(&rule2);
+
+        assert!(clock.start_animation_with_underlying(
+            1,
+            &AnimationConfig {
+                name: "anim".to_string(),
+                duration: 100.0,
+                delay: 0.0,
+                timing_function: TimingFunctionValue::Linear,
+                iteration_count: Some(1.0),
+                direction: AnimationDirectionValue::Normal,
+                fill_mode: AnimationFillModeValue::None,
+                current_time: 0.0,
+                composition: AnimationCompositionValue::Replace,
+                underlying_values: HashMap::new(),
+            },
+            None,
+            None,
+        ));
+        // 首 tick 对账登记基线（apply_animation_overrides 逐元素首调用形态）。
+        clock.reconcile_name_list(1, &["anim".to_string()], 0.0);
+        assert!(clock.drain_just_cancelled().is_empty(), "首见登记无取消面");
+
+        // 替换形：computed 名单变 ['anim2'] → 'anim' 取消（elapsed ≈ 2s 墙钟）。
+        assert!(clock.start_animation_with_underlying(
+            1,
+            &AnimationConfig {
+                name: "anim2".to_string(),
+                duration: 100.0,
+                delay: 0.0,
+                timing_function: TimingFunctionValue::Linear,
+                iteration_count: Some(1.0),
+                direction: AnimationDirectionValue::Normal,
+                fill_mode: AnimationFillModeValue::None,
+                current_time: 5.0,
+                composition: AnimationCompositionValue::Replace,
+                underlying_values: HashMap::new(),
+            },
+            None,
+            None,
+        ));
+        clock.reconcile_name_list(1, &["anim2".to_string()], 2.0);
+        let cancelled = clock.drain_just_cancelled();
+        assert_eq!(cancelled.len(), 1, "name 移除恰一次 animationcancel");
+        assert_eq!(cancelled[0].name, "anim");
+        assert_eq!(cancelled[0].element_key, 1);
+        assert!(
+            (cancelled[0].elapsed - 2.0).abs() < 1e-9,
+            "elapsed = clamp(2−0, 0, 100) = 2"
+        );
+        // 对账后基线换代：再 reconcile 同名单无新增取消。
+        clock.reconcile_name_list(1, &["anim2".to_string()], 3.0);
+        assert!(clock.drain_just_cancelled().is_empty(), "基线已换代无重复取消");
+
+        // 全移除形：空名单 → 余下 'anim2' 取消；元素缺席对账同路径。
+        clock.reconcile_name_list(1, &[], 4.0);
+        let cancelled2 = clock.drain_just_cancelled();
+        assert_eq!(cancelled2.len(), 1);
+        assert_eq!(cancelled2[0].name, "anim2");
+
+        // finished 条目移除静默（after → idle 无 cancel 事件）。
+        assert!(clock.start_animation_with_underlying(
+            1,
+            &AnimationConfig {
+                name: "anim".to_string(),
+                duration: 1.0,
+                delay: 0.0,
+                timing_function: TimingFunctionValue::Linear,
+                iteration_count: Some(1.0),
+                direction: AnimationDirectionValue::Normal,
+                fill_mode: AnimationFillModeValue::Forwards,
+                current_time: 0.0,
+                composition: AnimationCompositionValue::Replace,
+                underlying_values: HashMap::new(),
+            },
+            None,
+            None,
+        ));
+        clock.reconcile_name_list(1, &["anim".to_string()], 0.0);
+        clock.tick(1, 5.0); // 1s × 1 迭代已完成 → finished
+        clock.reconcile_name_list(1, &[], 5.0);
+        assert!(
+            clock.drain_just_cancelled().is_empty(),
+            "finished 条目移除静默（css-animations-2 §event-dispatch 事件表无 after→idle 行）"
+        );
+    }
+
+    /// 刀76（css-animations-2 §event-dispatch）：reparse 抢救恢复后 name 基线按
+    /// 抢救条目重建——「style mutation（animation-name 变更）与 reparse 同帧」
+    /// 的移除信号对活泵可见（基线整表清空时 static 渲染臂在 clone 上代为检出
+    /// 但事件按设计丢弃，活泵只见首见登记 → animationcancel 两头落空，探针实证）。
+    /// 重建后下轮 reconcile 检出移除；未恢复元素不建基线（首见登记无假阳面）。
+    #[test]
+    fn test_restore_animations_rebuilds_name_baseline() {
+        let mut clock = AnimationClock::new();
+        let rule = make_keyframes(
+            "anim",
+            vec![
+                (0.0, vec![("margin-left", "0px")]),
+                (100.0, vec![("margin-left", "100px")]),
+            ],
+        );
+        clock.register_keyframes(&rule);
+        assert!(clock.start_animation_with_underlying(
+            1,
+            &AnimationConfig {
+                name: "anim".to_string(),
+                duration: 100.0,
+                delay: 0.0,
+                timing_function: TimingFunctionValue::Linear,
+                iteration_count: Some(1.0),
+                direction: AnimationDirectionValue::Normal,
+                fill_mode: AnimationFillModeValue::None,
+                current_time: 0.0,
+                composition: AnimationCompositionValue::Replace,
+                underlying_values: HashMap::new(),
+            },
+            None,
+            None,
+        ));
+        clock.reconcile_name_list(1, &["anim".to_string()], 0.0);
+
+        // reparse 换代：抢救恢复（新文档域键 7，原名字）。恢复后基线须含 ['anim']。
+        let entries: Vec<(u64, Vec<AnimationState>)> = clock
+            .export_animations()
+            .into_iter()
+            .map(|(_, anims)| (7u64, anims))
+            .collect();
+        clock.restore_animations(entries);
+        clock.reconcile_name_list(7, &["anim".to_string()], 1.0);
+        assert!(clock.drain_just_cancelled().is_empty(), "恢复基线与名单一致无取消");
+
+        // 同帧 style mutation 形：名单变 ['anim2'] → 活泵对账检出 'anim' 移除。
+        let rule2 = make_keyframes(
+            "anim2",
+            vec![
+                (0.0, vec![("margin-left", "0px")]),
+                (100.0, vec![("margin-left", "100px")]),
+            ],
+        );
+        clock.register_keyframes(&rule2);
+        assert!(clock.start_animation_with_underlying(
+            7,
+            &AnimationConfig {
+                name: "anim2".to_string(),
+                duration: 100.0,
+                delay: 0.0,
+                timing_function: TimingFunctionValue::Linear,
+                iteration_count: Some(1.0),
+                direction: AnimationDirectionValue::Normal,
+                fill_mode: AnimationFillModeValue::None,
+                current_time: 5.0,
+                composition: AnimationCompositionValue::Replace,
+                underlying_values: HashMap::new(),
+            },
+            None,
+            None,
+        ));
+        clock.reconcile_name_list(7, &["anim2".to_string()], 2.0);
+        let cancelled = clock.drain_just_cancelled();
+        assert_eq!(cancelled.len(), 1, "reparse 恢复后 name 移除仍被对账检出");
+        assert_eq!(cancelled[0].name, "anim");
+        assert_eq!(cancelled[0].element_key, 7);
     }
 }
