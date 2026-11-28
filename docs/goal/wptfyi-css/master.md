@@ -1,3 +1,20 @@
+**2026-11-29 01:4x · k157 shadow @keyframes 注册站字面化＋动画 custom property 写达臂——收账（Active）**
+刀157 fix(css)（face 33b83e114）
+
+- 下刀候选勘形产出（k156 收账首序）：shadow-animations ×3 收口（残 8F→5F）
+- 根因定谳（全链四断点代码级证据，NOTES-k157-judge.md）：①注册站 shadow @keyframes 零注册（collect_by_tag_name 跳 shadow 子树→文档级 sheets 不含 shadow 内 <style>；gCS 三通道共汇点 compute_styles_for_doc 内 collect_all_shadow_scopes 供级联但喂 cssa note_stylesheets 的 sheets 仅文档级→--anim 不在 CLOCK→ensure_anchored false 全回落级联）；②求值站关键帧值原始文本（block_to_points 存 d.value.clone()，求值站只在级联站 substitute_dashed_functions）；③per-scope 函数表无装链站（k131 scope_fn_tables）；④写达站 apply_single_property 无 --* 臂（canonicalize clone→apply→串化往返恒等返 None 全回落；插值站通道既有零改）
+- face＝gCS 咨询面窄刀四件：A style-system literalize_keyframes_rule（feed-time 字面化：merged_fn_chain(scope_root) scope 优先遮蔽 decoy→substitute_dashed_functions 空语境→Value≠原值原位替换）；B compute_styles_for_doc 尾站逐 scope 抽 Keyframes 字面化聚合＋**同名按块序对齐声明并集**（solo 首轮驱动修正：cssa registry 全局单名塌缩——三 shadow 同名 --anim 属性集互异 last-wins 仅末位 scope 存活，勘形「同名值恒等无害」误判实证＝同名属性集不同非同值）；C cssa note_keyframes_literalized（CLOCK register_keyframes 按名幂等＋ENTRIES 清表换代重锚）；D apply_single_property 首臂 --* →Arc::make_mut custom_properties insert（级联 fn_custom_writes 同式）
+- 钉测 part186 五向 3 passed（k157-pins1.log 已重采 3-passed 形证据一致）：P1 字面化直证＋恒等守卫（--pf()→'0px'／未知函数名原字面）／P2 cssa 咨询链 width t=0.4 '40px'／P3 typed '--length' 分型 '40px'＋untyped 离散 flip 0.4→'0px' 0.6→'100px'／P4 无动画 None 回落／P5 同名并集双属性命中
+- clippy exit 0（k157-clippy1.log）；fmt FMT-CLEAN（animation.rs 一处链式折行归位）；cargo check 绿
+- bin k157 代 md5 4398e846（≠k156 97e694a0；首建 85058fb5＝并集修正前代，solo 半翻后 face B 修正重建）
+- 电池净跑（k157-battery1.log EXIT 0）：**P=517 F=5 TO=0**（b0＝k156 514/8/0；恰预注册 P514→517/F8→5/TO0→0）；发射前 census 47 页/probe 0
+- 键级差分（k157-battery1-keys.log 程序化）：**F2P=3 恰三靶键／P2F=0 红线恒立** T2P/P2T=0 GONE/NEW=0；恒等式双侧真（522=514+8+0；522=517+5+0）；F2P 逐键＝function-shadow-animations 三键（standard/typed/untyped animate in shadow）；残 5F 两挂账域（@container ×3＝function-container-dynamic ×1＋function-container-style ×2；dashed revert ×2＝级联次胜者查询域）
+- 域门禁：style-system 全套 2760P/0F＋engine lib 4383P/0F（k154-156 刀序列清零后净面）
+- judge 预注册＋腿证据＋solo 两轮定谳（首轮半翻归因→并集修正→二轮三键全翻）：.acceptance/wptfyi-css/NOTES-k157-judge.md（VERDICT PASS）
+- FIXME(k157+) 挂账：管线渲染 stamping 面（clock 四喂点仍文档级，gCS 与 paint 短暂分叉——cssa 刀 E 先例同型）／同名同属性冲突真树名采样站宽刀＋块数不等形／元素依赖函数体（attr()/random()/var() feed-time 冻结语义）／文档级 function 值 keyframes（语料零页）
+
+**下一步候选**：①@container ×3（function-container-dynamic/style-style 容器联动域勘形）；②dashed revert ×2（级联次胜者 winner/loser 查询域）
+
 **2026-11-29 00:5x · k156 @apply 展开体顶层交错序——收账（Active）**
 刀156 fix(css)（face 9006bec49）
 
