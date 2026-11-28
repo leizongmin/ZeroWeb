@@ -1236,6 +1236,9 @@ fn ensure_handle_view_slot(
                 // [`computed_style_by_handle`] 头注「跨批 handle」段，已接受近似）；
                 // forward 未发布（fw=0）时零种入，行为同旧（'' → shim inline 回落链）。
                 // s402 shadow 森林臂自携切片重放补面，不在本刀域。
+                // 无 script-runtime 构建（zero-browser single-package 特性组合）不编译
+                // callbacks 模块，且无 JS 桥即无 OnHandle 突变——整块跳过＝刀75 前行为。
+                #[cfg(feature = "script-runtime")]
                 {
                     let mut need: Vec<&str> = Vec::new();
                     for mm in &m[start.min(m.len())..] {
