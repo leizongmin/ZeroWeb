@@ -794,6 +794,116 @@ pub fn substitute_attr_values_readjudicate<'a>(
     substitute_attr_values_impl(value, reader, Mode::Readjudicate(expected_parts)).map(|(v, t, _)| (v, t))
 }
 
+/// k151：值尾帧链尾注提取（css-parser mixins.rs `append_attr_frame_marker`
+/// 写入形——`/* zwmx{n[,m…] */`，尾注释器显示态含两侧空格；容忍紧凑形）。
+/// 返回展开链（内层实例序号在前），无尾注 → None。
+/// <https://drafts.csswg.org/css-mixins-1/#mixin-arguments>
+pub fn mixin_attr_chain(value: &str) -> Option<Vec<u32>> {
+    let open = value.rfind("/*")?;
+    let body = &value[open + 2..];
+    let close = body.find("*/")?;
+    let body = body[..close].trim();
+    let rest = body.strip_prefix("zwmx")?;
+    if rest.is_empty() {
+        return None;
+    }
+    let mut chain = Vec::new();
+    for seg in rest.split(',') {
+        let seg = seg.trim();
+        if seg.is_empty() || !seg.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        chain.push(seg.parse::<u32>().ok()?);
+    }
+    Some(chain)
+}
+
+/// k151：剥离值尾帧链尾注（[`mixin_attr_chain`] 命中形）——尾注是站间信道
+/// 非值文本，替换完成后不得流入级联/文法门。无尾注恒等返回。
+pub fn strip_mixin_attr_marker(value: &str) -> Cow<'_, str> {
+    match mixin_attr_chain(value) {
+        Some(_) => {
+            let open = value.rfind("/*").expect("chain hit implies open");
+            Cow::Owned(value[..open].trim_end().to_string())
+        }
+        None => Cow::Borrowed(value),
+    }
+}
+
+/// k151：文本内 var()/env() 首实参 dashed-ident 引用按回调改名（mixins.rs
+/// `rename_var_env_refs` 的 compute 期镜像——帧键改名、非帧键回落）。仅函数
+/// 实参位 Ident；字符串字面内不识别（同代名词站口径）。
+fn rename_substitution_words<'a>(value: &'a str, rename: &dyn Fn(&str) -> Option<String>) -> Cow<'a, str> {
+    let lower = value.to_ascii_lowercase();
+    let mut out = String::new();
+    let mut last = 0usize;
+    let mut changed = false;
+    let mut in_string: Option<char> = None;
+    let mut i = 0usize;
+    while i < value.len() {
+        let ch = value[i..].chars().next().expect("char boundary");
+        if let Some(q) = in_string {
+            if ch == '\\' {
+                i += ch.len_utf8();
+                if let Some(next) = value[i..].chars().next() {
+                    i += next.len_utf8();
+                }
+            } else {
+                if ch == q {
+                    in_string = None;
+                }
+                i += ch.len_utf8();
+            }
+            continue;
+        }
+        if ch == '"' || ch == '\'' {
+            in_string = Some(ch);
+            i += ch.len_utf8();
+            continue;
+        }
+        if !attr_word_boundary(&lower, i) || (!lower[i..].starts_with("var(") && !lower[i..].starts_with("env(")) {
+            i += ch.len_utf8();
+            continue;
+        }
+        let mut j = i + 4;
+        while matches!(value[j..].chars().next(), Some(c) if c.is_whitespace()) {
+            j += 1;
+        }
+        let rest = &value[j..];
+        let ident_end = rest
+            .find(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'))
+            .unwrap_or(rest.len());
+        let name = &rest[..ident_end];
+        if name.starts_with("--") {
+            if let Some(new) = rename(name) {
+                out.push_str(&value[last..j]);
+                out.push_str(&new);
+                last = j + ident_end;
+                changed = true;
+            }
+        }
+        i = j + ident_end.max(1);
+    }
+    if !changed {
+        return Cow::Borrowed(value);
+    }
+    out.push_str(&value[last..]);
+    Cow::Owned(out)
+}
+
+/// [`substitute_attr_values_deferring`] 的 mixin 帧域变体（k151）：带帧尾注
+/// 展开声明的 pre-cascade 站通道——实参替换形延迟同 Defer；Syntax 型别调用
+/// 属性值含替换函数词 → splice 属性值原文（帧改名回调先行）＋文法裁决延迟
+///（spec 续解由调用方先置值走 4.5 var 站承担）。其余同 Strict 求值。
+/// <https://drafts.csswg.org/css-values-5/#attr-notations>
+pub fn substitute_attr_values_mixin<'a>(
+    value: &'a str,
+    reader: &dyn Fn(&str) -> Option<String>,
+    rename: &dyn Fn(&str) -> Option<String>,
+) -> Option<(Cow<'a, str>, bool, Vec<usize>)> {
+    substitute_attr_values_impl(value, reader, Mode::Mixin(rename))
+}
+
 enum Mode<'m> {
     /// 写面/后置站：deferred 即 IACVT。
     Strict,
@@ -805,6 +915,13 @@ enum Mode<'m> {
     Defer,
     /// var 代入后重裁：档案部数结构冻结 + 严格求值。
     Readjudicate(&'m [usize]),
+    /// k151 mixin 帧 expand 域（style-system pre-cascade attr 站——带帧尾注
+    /// 的展开声明）：Defer 的实参替换形延迟语义 ＋ FnDomain 的 Syntax 型别
+    /// 属性值 splice 臂；splice 片段先经帧改名回调改写 var()/env() 引用
+    ///（css-mixins-1 §mixin-args：attr() 代入产物续解见 mixin 参数作用域）。
+    /// 回调参数＝引用原名，返回 Some(帧改名) / None（非帧键不改）。
+    /// <https://drafts.csswg.org/css-values-5/#attr-notations>
+    Mixin(&'m dyn Fn(&str) -> Option<String>),
 }
 
 fn substitute_attr_values_impl<'a>(
@@ -854,7 +971,7 @@ fn substitute_attr_values_impl<'a>(
         call_ordinal += 1;
         match mode {
             Mode::Strict | Mode::FnDomain => {}
-            Mode::Defer => {
+            Mode::Defer | Mode::Mixin(_) => {
                 if call.has_substitution {
                     // 延迟形：原文保留（last 不推进，span 由下轮/收尾拷贝
                     // ——嵌套具体 attr 调用仍会被扫描替换，替换序递归语义）
@@ -880,13 +997,21 @@ fn substitute_attr_values_impl<'a>(
         // 不替换（step 4）、`raw-string`/缺省形字面（step 5），均不走本臂）。
         // var()/attr() 续解由调用方不动点循环承担；typed result 由 returns
         // 强制收口；untyped 域型别终裁缺位（FIXME——判据域无此形）。
-        if matches!(mode, Mode::FnDomain)
+        if matches!(mode, Mode::FnDomain | Mode::Mixin(_))
             && !call.head_substitution
             && matches!(call.type_sel, AttrTypeSelector::Syntax(_))
         {
             if let Some(raw) = reader(&call.name).filter(|v| tok_contains_substitution(v)) {
                 out.push_str(&value[last..pos]);
-                out.push_str(raw.trim());
+                // k151 Mixin 臂：splice 片段（属性值原文）内 var()/env() 引用
+                // 经帧改名回调改写（帧键 → 实例卫生名，元素级解析经改名绑定；
+                // 非帧键回落原名＝元素级直解）——spec 续解序（attr 代入产物
+                // 仍走替换站循环）由调用方 pre-cascade 先置＋4.5 var 站承担。
+                if let Mode::Mixin(rename) = mode {
+                    out.push_str(&rename_substitution_words(raw.trim(), rename));
+                } else {
+                    out.push_str(raw.trim());
+                }
                 last = span_end;
                 replaced = true;
                 tainted |= replaced_fragment_is_url(&raw);

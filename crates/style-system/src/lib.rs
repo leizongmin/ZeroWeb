@@ -3205,6 +3205,51 @@ impl StyleSystem {
         let mut attr_deferred_parts: HashMap<String, Vec<usize>> = HashMap::new();
         if author_attr_active {
             let reader = |name: &str| doc.get_attribute(element, name);
+            // k151：mixin 帧尾注（css-parser 展开站写入 `/* zwmx{n[,m…] */`）
+            // 展开 frames 键名集——seq → 改名全名集（`--zwmx{seq}{orig}`，含
+            // 参数绑定与体级局部）。带尾注声明的 attr() 代入属性值文本经
+            // [`substitute_attr_values_mixin`] 按链改写（内层实例优先遮蔽，
+            // mixins.rs lookup_rename 链序同构）；尾注为站间信道，替换完成后
+            // 剥除（不入级联/文法门）。非 attr 页零尾注零扫描＝零漂移。
+            // <https://drafts.csswg.org/css-mixins-1/#mixin-arguments>
+            let any_mixin_marker = hints
+                .iter()
+                .map(|(p, v)| (p, v))
+                .chain(matching.iter().map(|(p, v, ..)| (p, v)))
+                .chain(host_matching.iter().map(|(p, v, ..)| (p, v)))
+                .chain(slotted_matching.iter().map(|(p, v, ..)| (p, v)))
+                .chain(inline_decls.iter().map(|(p, v, _)| (p, v)))
+                .any(|(_, v)| zero_css_parser::values::mixin_attr_chain(v.as_str()).is_some());
+            let mut mixin_names: HashMap<u32, std::collections::HashSet<String>> = HashMap::new();
+            if any_mixin_marker {
+                let mut collect = |name: &str| {
+                    let Some(rest) = name.strip_prefix("--zwmx") else {
+                        return;
+                    };
+                    let seq_end = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+                    if seq_end == 0 {
+                        return;
+                    }
+                    if let Ok(seq) = rest[..seq_end].parse::<u32>() {
+                        mixin_names.entry(seq).or_default().insert(name.to_string());
+                    }
+                };
+                for (p, ..) in matching.iter() {
+                    collect(p);
+                }
+                for (p, ..) in hints.iter() {
+                    collect(p);
+                }
+                for (p, ..) in host_matching.iter() {
+                    collect(p);
+                }
+                for (p, ..) in slotted_matching.iter() {
+                    collect(p);
+                }
+                for (p, _, _) in inline_decls.iter() {
+                    collect(p);
+                }
+            }
             // 取 URL 属性集收口 [`attr_target_fetches_url`]（css-values-5 §attr
             // security 共享清单——写面门同源）。content 的 attr() 为标准字符串
             // 形态不取 URL，不在集合；FIXME: 集合随 ZW 取 URL 面扩展
@@ -3219,29 +3264,56 @@ impl StyleSystem {
                 if !zero_css_parser::values::has_attr_word(v) {
                     return true;
                 }
-                // 替换函数序 var→attr（css-values-5 §substitution）：实参含
-                // var()/env() 的 deferred 形不求值不拒——原文保留至 4.75 重裁站
-                //（var 代入后 attr 调用具体化重评）。具体形照常求值。
-                // https://drafts.csswg.org/css-values-5/#attr-notations
-                match zero_css_parser::values::substitute_attr_values_deferring(v, &reader) {
-                    // 无 attr 词误扫或替换无变化（attr 词在注释/字符串内、
-                    // 全 deferred 调用等）→ 原值保留。
-                    Some((std::borrow::Cow::Borrowed(_), _, deferred)) => {
+                // k151：带帧尾注展开声明 → mixin 帧域通道（实参替换形延迟同
+                // Defer；Syntax 型别属性值 splice＋帧改名——attr 代入产物续解
+                // 经本站先置值走 4.5 var 站，css-mixins-1 §mixin-args）。
+                let chain = zero_css_parser::values::mixin_attr_chain(v.as_str());
+                let checked = if let Some(chain) = &chain {
+                    let rename = |name: &str| {
+                        chain.iter().find_map(|&seq| {
+                            let cand = format!("--zwmx{}{}", seq, name);
+                            if mixin_names.get(&seq).is_some_and(|s| s.contains(&cand)) {
+                                Some(cand)
+                            } else {
+                                None
+                            }
+                        })
+                    };
+                    zero_css_parser::values::substitute_attr_values_mixin(v.as_str(), &reader, &rename)
+                } else {
+                    // 替换函数序 var→attr（css-values-5 §substitution）：实参含
+                    // var()/env() 的 deferred 形不求值不拒——原文保留至 4.75 重裁站
+                    //（var 代入后 attr 调用具体化重评）。具体形照常求值。
+                    // https://drafts.csswg.org/css-values-5/#attr-notations
+                    zero_css_parser::values::substitute_attr_values_deferring(v.as_str(), &reader)
+                };
+                match checked {
+                    Some((cow, tainted, deferred)) => {
                         if !deferred.is_empty() {
                             attr_deferred_parts
                                 .entry(prop.to_string())
                                 .or_default()
                                 .extend(deferred);
                         }
-                        true
-                    }
-                    Some((std::borrow::Cow::Owned(sub), tainted, deferred)) => {
-                        if !deferred.is_empty() {
-                            attr_deferred_parts
-                                .entry(prop.to_string())
-                                .or_default()
-                                .extend(deferred);
-                        }
+                        // k151：尾注是站间信道非值文本——Borrowed/Owned 两形
+                        // 均在写回前剥除（延迟调用按档案于 4.75 重裁）。
+                        let sub = match cow {
+                            // 无 attr 词误扫或替换无变化（attr 词在注释/字符串内、
+                            // 全 deferred 调用等）→ 原值保留（零分配快路径）。
+                            std::borrow::Cow::Borrowed(_) if chain.is_none() => return true,
+                            std::borrow::Cow::Borrowed(b) => {
+                                zero_css_parser::values::strip_mixin_attr_marker(b).into_owned()
+                            }
+                            std::borrow::Cow::Owned(s) => {
+                                if chain.is_some() {
+                                    // 替换产物携带尾注（attr 调用 span 外的尾部
+                                    // 注释透传）——剥除后落值。
+                                    zero_css_parser::values::strip_mixin_attr_marker(&s).into_owned()
+                                } else {
+                                    s
+                                }
+                            }
+                        };
                         // 污染替换进取 URL 属性 → 声明 invalid（initial 即 none 形，
                         // attr-security 语料钉面）。
                         // https://drafts.csswg.org/css-values-5/#attr-security

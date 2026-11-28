@@ -69,6 +69,12 @@ pub(super) struct MixinParam {
 #[derive(Clone)]
 pub(super) struct MixinFrame {
     pub(super) map: HashMap<String, String>,
+    /// 本实例展开序号（卫生改名前缀源；k151 attr 帧标记链承载——体含 attr()
+    /// 调用的展开声明带 `/* zwmx{n[,m…] */` 尾注，style-system pre-cascade
+    /// attr 站按链重构帧键（元素级声明扫描 `--zwmx{n}*` 名集）改写运行时
+    /// 来源（属性值）var()/env() 引用——css-mixins-1 §mixin-args 参数作用域
+    /// 对 attr() 代入产物的续解语义。
+    pub(super) seq: usize,
 }
 
 /// 样式表级 `@mixin` 注册表＋展开簿记。k116 起注册表可携全文档聚合（跨样式表/
@@ -282,7 +288,10 @@ pub(super) fn expand_apply(
     // 实例帧：参数绑定先入（同名局部被参数遮蔽——entry 不覆盖）；局部随体变换补入。
     let seq = registry.seq.get();
     registry.seq.set(seq + 1);
-    let mut child = MixinFrame { map: HashMap::new() };
+    let mut child = MixinFrame {
+        map: HashMap::new(),
+        seq,
+    };
     let mut renamed: Vec<String> = Vec::with_capacity(bindings.len());
     for (orig, _) in &bindings {
         let new = format!("--zwmx{}{}", seq, orig);
@@ -314,6 +323,17 @@ pub(super) fn expand_apply(
     transform_mixin_body(&def.body, Ctx::Body, contents, seq, &mut frames_child, &mut body_toks);
     // 全量 var()/env() 引用改名（子帧链；已改名引用非帧键 → 恒等回落，幂等安全）。
     rename_var_env_refs(&mut body_toks, &frames_child);
+    // k151：体含 attr() 调用的展开声明带帧链尾注（`/* zwmx{n[,m…] */`，内层
+    // 实例在前）——attr() 代入读属性值发生在 compute 期，属性值文本里的
+    // var()/env() 引用逃过上方改名站；style-system pre-cascade attr 站按尾注
+    // 链重构帧键改写（css-mixins-1 §mixin-args：attr() 产物续解见 mixin 参数
+    // 作用域——mixin-parameters m7『var() can be accessed from attributes』）。
+    // 非帧键（元素级同名引用）不改——作用域遮蔽仅限帧键。
+    // <https://drafts.csswg.org/css-mixins-1/#mixin-arguments>
+    let chain: Vec<u32> = std::iter::once(seq as u32)
+        .chain(frames.iter().rev().map(|f| f.seq as u32))
+        .collect();
+    append_attr_frame_marker(&mut body_toks, &chain);
     let mut toks = bind_toks;
     toks.extend(body_toks);
 
@@ -623,6 +643,76 @@ fn rename_var_env_refs(toks: &mut [Token], frames: &[MixinFrame]) {
         }
         i += 1;
     }
+}
+
+/// k151：展开体内含 attr() 调用的声明值尾部插入帧链尾注 token（`Comment(
+/// "zwmx{n[,m…]})"`，串形 `/* zwmx0 */`）。递归面：条件外壳/嵌套样式规则块体
+///（同一展开实例帧）；内层 `@apply` extent 跳过（子编译展开自带其链尾注）。
+/// 值无 attr 调用零插入＝非 attr 页逐字节零漂移（mixin-parsing CSSOM 红线保持）。
+fn append_attr_frame_marker(toks: &mut Vec<Token>, chain: &[u32]) {
+    let marker = Token::Comment(format!(
+        "zwmx{}",
+        chain.iter().map(|s| s.to_string()).collect::<Vec<_>>().join(",")
+    ));
+    // 游标平移约定：界（extent_end/next）相对扫描时向量态；块体抽临时向量
+    // 递归后 splice 回写（插入只落在向量操作上），k＝块体 token 增量，原界
+    // 按 + k 前进。
+    fn walk(toks: &mut Vec<Token>, marker: &Token) {
+        let mut i = 0usize;
+        while i < toks.len() {
+            if matches!(toks[i], Token::Whitespace | Token::Comment(_) | Token::Semicolon) {
+                i += 1;
+                continue;
+            }
+            if let Token::AtKeyword(name) = &toks[i] {
+                let is_apply = name.eq_ignore_ascii_case("apply");
+                let (prelude_end, block) = scan_at_extent(toks, i);
+                if is_apply {
+                    // 内层 @apply：整个 extent 留给子编译（其展开自带链尾注）。
+                    i = extent_end(prelude_end, block);
+                    continue;
+                }
+                if let Some((bs, be)) = block {
+                    // 条件外壳：跳过 prelude 递归块体（同一实例帧）。
+                    let mut inner: Vec<Token> = toks[bs..be].to_vec();
+                    walk(&mut inner, marker);
+                    let k = inner.len() - (be - bs);
+                    toks.splice(bs..be, inner);
+                    i = extent_end(prelude_end, block) + k;
+                } else {
+                    i = extent_end(prelude_end, block);
+                }
+                continue;
+            }
+            let (content_end, next, block_lb) = scan_decl_or_rule(toks, i);
+            if let Some(lb) = block_lb {
+                // 嵌套样式规则：块体递归（Result 保留形——选择器原样）。
+                if lb < content_end {
+                    let mut inner: Vec<Token> = toks[lb + 1..content_end].to_vec();
+                    walk(&mut inner, marker);
+                    let k = inner.len() - (content_end - lb - 1);
+                    toks.splice(lb + 1..content_end, inner);
+                    i = next + k;
+                } else {
+                    i = next;
+                }
+                continue;
+            }
+            if content_end > i {
+                let has_attr = toks[i..content_end]
+                    .iter()
+                    .any(|t| matches!(t, Token::Function(f) if f.eq_ignore_ascii_case("attr")));
+                if has_attr {
+                    toks.insert(content_end.min(toks.len()), marker.clone());
+                    // 插入位后移：next 相对原序 + 1。
+                    i = next + 1;
+                    continue;
+                }
+            }
+            i = next;
+        }
+    }
+    walk(toks, &marker);
 }
 
 /// 帧链引用改名：尾→首（最近展开实例优先），未命中回落原名。

@@ -420,3 +420,8 @@ include!("js_dom_bridge_tests/part178_k149_mixin_invalidation_pins.rs");
 // 追加（@apply at-decl 臂＋hasApply 分流重建＋错误臂＋index 头插＋at 条目
 // rebuild 保形）。
 include!("js_dom_bridge_tests/part179_k150_style_rule_insert_rule_pins.rs");
+
+// wptfyi-css k151 刀 常驻钉测（2026-11-28）：@mixin 体 attr() 帧作用域——
+// attr() 代入属性值文本 var()/env() 引用帧链改名续解（m7 判据形绿）＋元素级
+// 直解＋属性缺失 IACVT＋参数遮蔽元素级同名＋字面内容不受扰。
+include!("js_dom_bridge_tests/part180_k151_mixin_attr_frame_pins.rs");
