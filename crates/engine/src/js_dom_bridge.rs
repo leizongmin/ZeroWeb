@@ -7115,6 +7115,24 @@ pub fn generate_js_dom_shim() -> &'static str {
         // __zwSanBridge.fragmentAddedUnsafe）。
         // https://github.com/WICG/declarative-partial-updates
         s.push_str(include_str!("js_dom_shim/part15-positional.js"));
+        // part16（2026-11-29 wptfyi-dom DC-2 刀80）：IDL 接口原型面系统性挂载——
+        // 成员表（part16-idl-table.js，pinned dom.idl+fullscreen.idl 一次性生成）
+        // 驱动常量形覆写（构造器 face {w:false,e:true,c:false}）＋缺席接口最小
+        // 构造＋prototype 槽三 false 冻结＋静态操作＋属性/操作路由转发挂原型＋
+        // inheritance 原型链/接口对象链 relink＋__zwHasIdlProtoFace 链走查钩
+        //（part05 has trap 迟绑钩消费）。enumerable:false（R3042/R3046 枚举契约
+        // 页钉；idlharness enumerable 断言 206F 留档已知偏差）。链尾 globalThis
+        // 契约（part12-15 同制）；须在全部 part 原型 population 之后求值（只装
+        // 缺席面，不替换既有实现供给）。
+        s.push_str(include_str!("js_dom_shim/part16-idl-table.js"));
+        s.push_str(include_str!("js_dom_shim/part16-idl-proto.js"));
+        // part16（2026-11-29 wptfyi-dom DC-2 刀80）：接口原型结构合规——接口对象
+        // prototype 槽三 false 冻结（trial2 writable 槽 60F）＋Node/Event/
+        // NodeIterator/NodeList 原型成员路由转发挂载（原型缺席 223/188 族）＋
+        // NodeFilter/XPathResult 构造器常量面。enumerable:false（R3042/R3046 枚举
+        // 契约页钉；idlharness enumerable 断言 206F 留档为已知偏差，注释详证）。
+        // 自包含 IIFE 同 part12-15 先例，仅消费 globalThis 公开接口面。
+        s.push_str(include_str!("js_dom_shim/part16-interface-proto.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

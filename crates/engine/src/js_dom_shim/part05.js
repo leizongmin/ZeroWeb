@@ -1713,6 +1713,12 @@
             }
           } catch (_eB7h) {}
         }
+        // 刀80（wptfyi-dom DC-2）：IDL 接口原型面 `in` 落查（R129/R317 白名单族的
+        // 系统性替代）——成员名沿实例原型链任一层 gOPD own 命中即 true（含 part16
+        // 两文件挂载面，无需标记表）。B7 SVG 原型走查同款形态；迟绑钩（part16
+        // 链尾回填，未挂载时恒 false 行为不变）。
+        if (typeof globalThis.__zwHasIdlProtoFace === 'function'
+            && globalThis.__zwHasIdlProtoFace(proxy, prop)) return true;
         return prop in _t;
       },
       ownKeys: function() {
