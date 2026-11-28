@@ -446,3 +446,8 @@ include!("js_dom_bridge_tests/part183_k154_if_s5_gate_pins.rs");
 // 函数实例（表内规则引用地址）——同名异 scope 定义互调非环（词法链）＝
 // function-shadow same name 判据形绿＋同表真环重入照判保持。
 include!("js_dom_bridge_tests/part184_k155_fn_scope_cycle_pins.rs");
+
+// wptfyi-css k156 刀 常驻钉测（2026-11-29）：@apply 展开体顶层按源序切段
+// 逐段编译——裸局部居条件组后交错形 last-wins（m5 判据形绿）＝声明前置
+// 恒等形零漂移＋@result 多臂＋@apply 语句形尾段守卫。
+include!("js_dom_bridge_tests/part185_k156_mixin_order_pins.rs");

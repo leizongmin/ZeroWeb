@@ -357,8 +357,26 @@ pub(super) fn expand_apply(
     toks.extend(body_toks);
 
     // 环栈压栈 → 子编译（嵌套 @apply 经展开站递归）→ 弹栈。
+    // k156：体顶层按源序切段（声明 run／@-规则项交替）逐段编译按序拼接。
+    // 整段编译走 `consume_style_block_with_nesting` 桶化（declarations/
+    // nested/nested_at 三桶无交错位），`compile_parsed_style_rule` 声明桶
+    // 先、条件组桶后发射——裸局部居条件组**后**的交错形（mixin-conditionals
+    // m5）被桶序破坏（fuchsia 胜 green）。css-mixins-1 §4.1：条件组内容
+    // 「present at the conditional group rule's location」就地生效；§4：
+    // 「declarations appearing later win over earlier ones」。声明全前置形
+    //（m1/m3/m4/m6 及全域其余 @apply 页）切段后拼接序与桶序逐位恒等。
+    // FIXME(k117+): 条件组体内更深层交错及一般 nesting 交错序（css-nesting-1
+    // source order）仍待 AST 交错位重构——本刀仅限 @apply 展开产物顶层。
+    // <https://drafts.csswg.org/css-mixins-1/#conditional-rules>
     registry.stack.borrow_mut().push(name);
-    let rules = Parser::compile_at_body(toks, Some(parent), Some((registry, &frames_child)));
+    let mut rules = Vec::new();
+    for seg in split_top_level_segments(&toks) {
+        rules.extend(Parser::compile_at_body(
+            seg,
+            Some(parent),
+            Some((registry, &frames_child)),
+        ));
+    }
     registry.stack.borrow_mut().pop();
     Some(rules)
 }
@@ -775,6 +793,34 @@ fn lookup_or_insert_local(frames: &mut [MixinFrame], orig: &str, seq: usize) -> 
     let new = format!("--zwmx{}{}", seq, orig);
     frame.map.insert(orig.to_string(), new.clone());
     new
+}
+
+/// k156：展开体顶层按源序切段——顶层 `AtKeyword` 项为段界（extent 扫描
+/// 与 transform 同 helper，语义恒等），其余 token（含声明 run 内嵌样式
+/// 规则——@result 内容物化形）归所在声明 run。段序列＝源序；段界间仅
+/// 分隔符的空 run 不产段。终点截到 len（未闭合 prelude 形防越界）。
+fn split_top_level_segments(toks: &[Token]) -> Vec<Vec<Token>> {
+    let mut segments: Vec<Vec<Token>> = Vec::new();
+    let mut cur: Vec<Token> = Vec::new();
+    let mut i = 0usize;
+    while i < toks.len() {
+        if matches!(toks[i], Token::AtKeyword(_)) {
+            let (prelude_end, block) = scan_at_extent(toks, i);
+            let end = extent_end(prelude_end, block).min(toks.len()).max(i + 1);
+            if !cur.is_empty() {
+                segments.push(std::mem::take(&mut cur));
+            }
+            segments.push(toks[i..end].to_vec());
+            i = end;
+        } else {
+            cur.push(toks[i].clone());
+            i += 1;
+        }
+    }
+    if !cur.is_empty() {
+        segments.push(cur);
+    }
+    segments
 }
 
 /// @规则 extent 扫描（游标 i 在 AtKeyword 上）：返回 (prelude 终点, Option<块体
