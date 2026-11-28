@@ -20292,11 +20292,11 @@
   // WebIDL es-double：ToNumber（'' → 0、[] → 0、[0.5] → 0.5、valueOf 对象生效）；
   // `double` 非 unrestricted——NaN/±Infinity 转换 TypeError（css-transitions-2
   // elapsedTime 属性，WPT 'elapsedTime cannot be set to …' 断言族）。
-  function _tevElapsedTime(v) {
+  function _tevElapsedTime(v, iface) {
     if (v === undefined) return 0;
     var n = Number(v);
     if (n !== n || n === Infinity || n === -Infinity) {
-      throw new TypeError("Failed to construct 'TransitionEvent': Failed to read the 'elapsedTime' property from 'TransitionEventInit': The provided double value is non-finite.");
+      throw new TypeError("Failed to construct '" + (iface || 'TransitionEvent') + "': Failed to read the 'elapsedTime' property from '" + (iface || 'TransitionEvent') + "Init': The provided double value is non-finite.");
     }
     return n;
   }
@@ -20341,6 +20341,33 @@
     ['animationName', 'animationName', ''], ['elapsedTime', 'elapsedTime', 0], ['pseudoElement', 'pseudoElement', ''],
     ['animation', 'animation', null],
   ]);
+  // css-animations-1 §interface-dom AnimationEvent 专设包装（承 TransitionEvent
+  // _tevWrap 先例——不动共享工厂，波及面仅本类）：type 必填 TypeError +
+  // animationName DOMString 转换（es-dictionary：undefined 成员＝缺省 → 默认值；
+  // 显式 null → "null"，WPT animationevent-interface「set to null」断言面）+
+  // elapsedTime double 转换（_tevElapsedTime NaN/±Infinity TypeError 复用）+
+  // 只读印制（工厂直赋为 writable:true，构造后重定义 writable:false——
+  // assert_readonly own-first descriptor walk 断言面）。
+  // https://drafts.csswg.org/css-animations-1/#interface-dom
+  var _animEvBase = globalThis.AnimationEvent;
+  var _animEvWrap = function AnimationEvent(type) {
+    if (arguments.length < 1) {
+      throw new TypeError("Failed to construct 'AnimationEvent': 1 argument required, but only 0 present.");
+    }
+    var options = arguments.length > 1 ? arguments[1] : undefined;
+    var o = (options == null || typeof options !== 'object') ? {} : options;
+    var init = Object.assign({}, o);
+    init.animationName = o.animationName === undefined ? '' : String(o.animationName);
+    init.elapsedTime = _tevElapsedTime(o.elapsedTime, 'AnimationEvent');
+    init.pseudoElement = o.pseudoElement === undefined ? '' : String(o.pseudoElement);
+    var ev = Reflect.construct(_animEvBase, [type, init], new.target || AnimationEvent);
+    Object.defineProperty(ev, 'animationName', { value: ev.animationName, writable: false, configurable: true });
+    Object.defineProperty(ev, 'elapsedTime', { value: ev.elapsedTime, writable: false, configurable: true });
+    return ev;
+  };
+  _animEvWrap.prototype = _animEvBase.prototype;
+  _animEvBase.prototype.constructor = _animEvWrap;
+  globalThis.AnimationEvent = _animEvWrap;
   // R150（js-dom M4）：GamepadEvent（spec Gamepad §gamepadevent——Gamepad API 的连接/
   // 断开/按键事件）。构造面 + gamepad 属性（init dict 近似，headless 无真 gamepad
   // 数据——WPT Event-timestamp-high-resolution.https 只断言构造 + timeStamp 单调）。
