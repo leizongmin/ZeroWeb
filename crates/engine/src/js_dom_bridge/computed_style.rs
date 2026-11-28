@@ -111,6 +111,46 @@ pub(super) fn compute_styles_for_doc(
     } else {
         sys.compute_styles_with_shadow(doc, &sheets, &scopes)
     };
+    // k157：shadow 作用域 @keyframes 喂入 cssa 咨询面（注册站字面化）——
+    // 断点1 gCS 面：shadow `<style>` 只入级联 scopes，文档级 sheets 喂点
+    //（computed_style_cache note_stylesheets 三处）不含 shadow keyframes →
+    // `--anim` 名不在 cssa CLOCK → 声明式动画对 shadow 元素咨询 None 全回落
+    // 级联（function-shadow-animations 判据页三键根因）。compute 后置＝
+    // scope_fn_tables/custom_functions 双表新鲜（style-system lib.rs gather
+    // 站）；逐 scope 字面化（tree-scoped 函数遮蔽文档同名 decoy）后注册。
+    // 静态/handle 视图/全量兜底三通道共汇本函数（s168）——一处喂入全覆盖。
+    // 渲染管线 clock 喂点不在本刀域（FIXME(k157+)：管线渲染 stamping 面）。
+    // <https://drafts.csswg.org/css-shadow-1/#css-tree-scoped-reference>
+    if !scopes.is_empty() {
+        let media_ctx = zero_css_parser::media_query::MediaContext::new(vw, vh);
+        // tree-scoped 同名 keyframes 合并（css-shadow-1 §css-tree-scoped-name）：
+        // cssa registry 全局单名——多 scope 同名规则按块序对齐做**声明并集**
+        //（各 scope 值已按本 scope 函数表字面化，并集后逐属性值正确；同名同
+        // 属性冲突 last-wins；块数不等不合并回退 last-wins）。判据页三 shadow
+        // 同名 --anim 属性集互异（width／--length／--untyped），无并集则单名
+        // 注册互相覆盖＝仅末位 scope 属性集存活（solo 实证）。FIXME(k157+)：
+        // per-scope 采样站装链求值宽刀（同名同属性冲突的真树名语义）。
+        let mut merged: Vec<zero_css_parser::ast::KeyframesRule> = Vec::new();
+        for scope in &scopes {
+            for rule in crate::pipeline::flatten_conditional_rules(&scope.sheets, &media_ctx) {
+                if let zero_css_parser::ast::Rule::Keyframes(mut kf) = rule {
+                    sys.literalize_keyframes_rule(doc, Some(scope.root), &mut kf);
+                    if let Some(base) = merged.iter_mut().find(|m| m.name == kf.name)
+                        && base.keyframes.len() == kf.keyframes.len()
+                    {
+                        for (b, s) in base.keyframes.iter_mut().zip(kf.keyframes.iter()) {
+                            b.declarations.extend(s.declarations.iter().cloned());
+                        }
+                        continue;
+                    }
+                    merged.push(kf);
+                }
+            }
+        }
+        if !merged.is_empty() {
+            super::cssa_registry::note_keyframes_literalized(&merged);
+        }
+    }
     (styles, sheets)
 }
 

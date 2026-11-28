@@ -5100,6 +5100,17 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
     use zero_css_parser::values::LengthValue;
 
     match name {
+        // k157（css-mixins shadow-animations × css-properties-values-api-1
+        // §animation-of-custom-properties）：custom property 动画写达臂——
+        // 插值产物落 ComputedStyle custom_properties（此前无臂：apply 静默
+        // 丢弃 → canonicalize 串化往返恒等返 None → gCS 恒回落级联静态值；
+        // 插值站 `--` 臂 animation.rs:808 既有）。串化面零改：注册名 gCS
+        // 读点按 syntax 分型串化（registered_properties::computed_value），
+        // 未注册名 raw token 直读（css-variables-1）。
+        // <https://drafts.css-houdini.org/css-properties-values-api-1/#animation-of-custom-properties>
+        _ if name.starts_with("--") => {
+            std::sync::Arc::make_mut(&mut style.custom_properties).insert(name.to_string(), value.to_string());
+        }
         "opacity" => {
             if let Some(v) = parse_f64(value) {
                 style.opacity = v.clamp(0.0, 1.0);

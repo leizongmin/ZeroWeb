@@ -2170,6 +2170,63 @@ impl StyleSystem {
         custom_function::FnChain::new(tables)
     }
 
+    /// k157（css-mixins shadow-animations × css-shadow-1 tree-scoped）：
+    /// `@keyframes` 声明值 custom function 调用**注册站字面化**——动画注册/
+    /// 采样站无求值接入（求值站只在级联站 4.755），shadow keyframes 进注册
+    /// 表前按 scope 链就地求值成纯字面端点（feed-time evaluation）。链查
+    /// [`Self::merged_fn_chain`]（scope 表→宿主链→文档表；scope 优先＝
+    /// tree-scoped 遮蔽文档同名——判据页 shadow `--from(){0px}` 遮蔽文档
+    /// decoy `1000px`）。元素依赖语境缺位：var()/attr() 元素值、random()
+    /// 种子均空/None（常量函数体语料面零依赖；FIXME(k157+)：元素依赖/
+    /// 动态函数体的采样站装链求值宽刀）。Cycle/Invalid（调用环/缺 result
+    /// 等）保原字面——注册面保守零回归，插值端回落离散语义。
+    /// <https://drafts.csswg.org/css-mixins-1/#using-custom-functions>
+    pub fn literalize_keyframes_rule(
+        &self,
+        doc: &Document,
+        scope_root: Option<NodeId>,
+        rule: &mut zero_css_parser::ast::KeyframesRule,
+    ) {
+        let empty_env: HashMap<String, String> = HashMap::new();
+        let fn_types: HashMap<String, String> = HashMap::new();
+        let fn_random_ctx = zero_css_parser::values::RandomEvalContext {
+            element_seed: None,
+            pct_typed: false,
+            font_base_px: None,
+        };
+        let fn_cond_ctx = custom_function::CondEvalCtx {
+            media: self.media_ctx_for(),
+            container: None,
+        };
+        let noop_attr = |_name: &str| -> Option<String> { None };
+        let mut call_stack: Vec<usize> = Vec::new();
+        let chain = self.merged_fn_chain(doc, scope_root);
+        for block in &mut rule.keyframes {
+            for d in &mut block.declarations {
+                if !has_dashed_function_call(&d.value) {
+                    continue;
+                }
+                match substitute_dashed_functions(
+                    &d.value,
+                    &d.property,
+                    &chain,
+                    &empty_env,
+                    None,
+                    None,
+                    0,
+                    &mut call_stack,
+                    &noop_attr,
+                    &fn_random_ctx,
+                    &fn_types,
+                    &fn_cond_ctx,
+                ) {
+                    DashOutcome::Value(sub, _) if sub != d.value => d.value = sub,
+                    _ => {}
+                }
+            }
+        }
+    }
+
     /// 内部实现：计算单个元素的样式。
     ///
     /// `pseudo` 为 `Some(name)` 时计算指定伪元素（`::before`/`::after`）的样式：

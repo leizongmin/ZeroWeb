@@ -85,6 +85,21 @@ pub fn note_stylesheets(stylesheets: &[zero_css_parser::Stylesheet]) {
     ENTRIES.with(|cell| cell.borrow_mut().clear());
 }
 
+/// k157：shadow 作用域 `@keyframes` 喂入——声明值已由 style-system 注册站
+/// 字面化（[compute_styles_for_doc 共汇点] 逐 scope 求值），此处只注册。
+/// registry.insert 按名幂等（同内容重复喂零扰）；ENTRIES 清表换代重锚
+/// 与 [`note_stylesheets`] 同语义。文档级表喂点（`note_stylesheets`）不
+/// 含 shadow 表——shadow keyframes 唯本入口（断点1 gCS 面修复）。
+pub fn note_keyframes_literalized(rules: &[zero_css_parser::ast::KeyframesRule]) {
+    CLOCK.with(|cell| {
+        let mut clock = cell.borrow_mut();
+        for kf in rules {
+            clock.register_keyframes(kf);
+        }
+    });
+    ENTRIES.with(|cell| cell.borrow_mut().clear());
+}
+
 /// selector 通道咨询（callbacks.rs gCS per-selector 命中/重算两路径）。
 /// `parent`：父元素 computed（刀 K1——关键帧 'inherit' 端点解析源，
 /// css-cascade-4 §inheritance；None 回落 initial 同式解析）。

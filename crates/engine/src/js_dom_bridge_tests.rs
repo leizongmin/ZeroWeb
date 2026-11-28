@@ -451,3 +451,8 @@ include!("js_dom_bridge_tests/part184_k155_fn_scope_cycle_pins.rs");
 // 逐段编译——裸局部居条件组后交错形 last-wins（m5 判据形绿）＝声明前置
 // 恒等形零漂移＋@result 多臂＋@apply 语句形尾段守卫。
 include!("js_dom_bridge_tests/part185_k156_mixin_order_pins.rs");
+
+// wptfyi-css k157 刀 常驻钉测（2026-11-29）：shadow @keyframes 注册站字面化
+// ＋动画 custom property 写达臂——function-shadow-animations 三键判据链：
+// literalize scope 链查表＋cssa 咨询 width/typed/untyped 三面＋无动画回落守卫。
+include!("js_dom_bridge_tests/part186_k157_shadow_anim_pins.rs");
