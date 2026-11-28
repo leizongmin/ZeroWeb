@@ -7258,22 +7258,58 @@
         }
       }
       // 刀 WA：CSS animation 浮出面（css-animations-2 §getAnimations on
-      // Document——全文档枚举 `__zw_query_all('*')` 逐元素收集 CSSAnimation；
-      // 文档序。伪元素动画不浮出。详 part03 _zwCssAnimationsForElement）。
+      // Document——全文档走 `getElementsByTagName('*')` 元素 proxy 视图逐元素
+      // 收集 CSSAnimation；文档序。伪元素动画不浮出。详 part03
+      // _zwCssAnimationsForElement）。刀77：query_all('*') 选择器串视图对
+      // createElement 动态元素盲，gETN 文档序＝§composite-order 跨元素序。
       try {
-        if (typeof _zwCssAnimationsForElement === 'function'
-            && typeof __zw_query_all === 'function' && typeof _wrapSelector === 'function') {
-          var _wire = __zw_query_all('*');
-          if (_wire) {
-            var _sels = String(_wire).split('|');
-            for (var _wi = 0; _wi < _sels.length; _wi++) {
-              if (!_sels[_wi]) continue;
-              var _cAnims = _zwCssAnimationsForElement(_sels[_wi], null);
+        if (typeof _zwCssAnimationsForElement === 'function') {
+          var _allEls = (typeof globalThis.document.getElementsByTagName === 'function')
+            ? globalThis.document.getElementsByTagName('*') : null;
+          var _seenEls = {};
+          if (_allEls && _allEls.length) {
+            for (var _ei = 0; _ei < _allEls.length; _ei++) {
+              var _pe = _allEls[_ei];
+              if (!_pe || _pe.nodeType !== 1) continue;
+              var _ps = _pe.__zwSelector || null;
+              var _ph = _pe.__zwHandle || null;
+              if (!_ps && !_ph) continue;
+              if (_ps) _seenEls[_ps] = 1;
+              if (_ph) _seenEls[_ph] = 1;
+              // 刀78：doc 走档 transitions 段（css-transitions-1 §getAnimations on
+              // Document）——经元素路由 getAnimations() 抽 CSSTransition 标记对象
+              //（transitionProperty 仅工厂产物持有），同元素内 transitions 先于
+              // CSS 动画＝§animation-composite-order；工厂/缓存/cancel 摘除集全
+              // 复用 part04 原路零触碰。
+              try {
+                if (typeof _pe.getAnimations === 'function') {
+                  var _elAll = _pe.getAnimations();
+                  for (var _ti = 0; _ti < _elAll.length; _ti++) {
+                    var _ta = _elAll[_ti];
+                    if (_ta && _ta.transitionProperty !== undefined && _ta._playState !== 'idle') out.push(_ta);
+                  }
+                }
+              } catch (_eTsDoc) {}
+              var _cAnims = _zwCssAnimationsForElement(_ps, _ph);
               for (var _ci = 0; _ci < _cAnims.length; _ci++) out.push(_cAnims[_ci]);
             }
           }
         }
       } catch (_eCssAnimsDoc) {}
+      // 刀78：free 动画段（css-animations-2 §disassociation）——孤儿槽 play()
+      // 注册产物按启动序浮出（markup 绑定动画之后），idle（cancel）过滤；
+      // 目标离树（harness addDiv cleanup 等价面）不再浮出防跨用例污染。
+      try {
+        if (typeof _zwCssFreeAnims !== 'undefined' && _zwCssFreeAnims.length) {
+          for (var _fi = 0; _fi < _zwCssFreeAnims.length; _fi++) {
+            var _fa = _zwCssFreeAnims[_fi];
+            if (!_fa || _fa._playState === 'idle') continue;
+            var _tgtF = (_fa._effect && _fa._effect._timing) ? _fa._effect._timing.target : null;
+            var _tkF = _tgtF ? (_tgtF.__zwHandle || _tgtF.__zwSelector || null) : null;
+            if (_tkF && _seenEls[_tkF]) out.push(_fa);
+          }
+        }
+      } catch (_eFreeDoc) {}
       return out;
     },
     // M3-S1（Web Animations §6.2）：document.timeline 默认 DocumentTimeline 实例

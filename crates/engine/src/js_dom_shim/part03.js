@@ -18541,6 +18541,11 @@
   // https://drafts.csswg.org/css-animations-2/#cssanimation
   var _zwCssAnimSlots = {};
   var _zwCssAnimProbe = null;
+  // 刀78（css-animations-2 §disassociation）：free 动画注册表——槽产物被样式
+  // 解除关联（animation-name 列表收缩/清空 → 槽回写丢弃）后 play() 重启即转
+  // free 动画：文档枚举在 markup 绑定动画之后按启动序浮出；cancel 置 idle 由
+  // 枚举过滤（复播 indexOf 保位——free animations「重启不变序」断言依赖）。
+  var _zwCssFreeAnims = [];
   // ── 刀76（2026-11-28，wptfyi-dom）：shim 侧 CSS Animation 生命周期事件状态机 ──
   // css-animations-2 §5.1 event dispatch：API 突变面（currentTime/finish/cancel/
   // play/pause/playbackRate/effect/timeline）驱动 idle/before/active/after 相位
@@ -19119,6 +19124,13 @@
       if (slot) {
         delete oldMap[skE];
         slot._m = true;
+        // 刀78：重认领＝回归 markup 绑定（回摆面）——清解除标记并从 free
+        // 注册表摘除，防同对象 CSS 段/free 段双计。
+        if (slot.disassociated && slot.anim) {
+          var _fiR = _zwCssFreeAnims.indexOf(slot.anim);
+          if (_fiR !== -1) _zwCssFreeAnims.splice(_fiR, 1);
+        }
+        slot.disassociated = false;
         // cancel 占位（CSSAnimation-canceling ⑤⑥定谳）：canceled 槽占据该
         // (name, r)——改 duration/play-state 不复活不重启不浮出；play() 显式
         // 清 canceled 才回归（canceling ④ re-used）。
@@ -19235,6 +19247,15 @@
             slot.canceled = false; // canceling ④：play() 显式复活 cancel 占位槽
             slot.noTl = false;     // Set timeline and play：恢复 timeline 播放
             slot.styleOvr = true;
+            // 刀78：孤儿槽 play()＝free 动画注册（css-animations-2 §disassociation
+            // ——样式解除关联（收缩型回摆保留槽带 disassociated 标记、清空型键
+            // 删除槽不在数组）后 play() 重启仍应入文档枚举面，markup 绑定动画
+            // 之后按启动序；indexOf 保位使 cancel→play 重启不换序）。
+            var _arrF = slot.key ? _zwCssAnimSlots[slot.key] : null;
+            if ((slot.disassociated || !_arrF || _arrF.indexOf(slot) === -1)
+                && _zwCssFreeAnims.indexOf(this) === -1) {
+              _zwCssFreeAnims.push(this);
+            }
             this._cancelled = false;
             this._playState = 'running';
             this._pending = false;
@@ -19475,8 +19496,12 @@
     for (s2 = 0; s2 < slots.length; s2++) { if (slots[s2]._m) { anyMatch = true; break; } }
     if (anyMatch) {
       // news 槽起头保持 prepend 输出序，再接旧保留槽（含 canceled 占位）。
+      // 刀78：未认领未取消的保留槽＝样式解除关联（§disassociation）——标记
+      // disassociated，play() 重启即转 free 动画注册（回摆保留语义不冲突：
+      // 标记只在 play 注册门消费）。
       var keep = news.slice();
       for (s2 = 0; s2 < slots.length; s2++) {
+        if (!slots[s2]._m && !slots[s2].canceled) slots[s2].disassociated = true;
         if (slots[s2]._m || !slots[s2].canceled) keep.push(slots[s2]);
       }
       _zwCssAnimSlots[key] = keep;
