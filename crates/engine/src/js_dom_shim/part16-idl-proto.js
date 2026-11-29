@@ -108,10 +108,15 @@
   // 非实例 this 一律 TypeError（`desc.get.call({})` wrong-object throw 断言；
   // instanceof 判定与刀88 DocumentType 段同构——A 档实例全 own 字面量面，原型
   // getter 实际只被 idlharness 异型 receiver 触发；19 接口 instanceof 探针矩阵
-  // 实证过）；③getter 命名 "get <name>"；④readonly setter undefined（assert
-  // desc.set===undefined）；⑤writable setter 保留委托落 own 槽＋命名 "set <name>"
-  //＋length 1。B 档保持现形（enumerable:false 的 test 死于枚举断言，后续断言层
-  // 从不执行——升级形对 B 档合法实例的 instanceof 风险不必要）。
+  // 实证过）；③getter 命名 "get <name>"；④**A 档** readonly setter undefined
+  //（assert desc.set===undefined）——B 档 readonly setter **保留 legacy 落 own
+  // 槽语义**（刀81「readonly 在旧 own 数据属性形态一直可写」——shim 内部 plain
+  // 节点创建/重置路径依赖原型 setter 落槽：_zwMEl classList、XML 文档元素
+  // prefix/localName/namespaceURI、contentType、initEvent 重置面；B 档 test 死于
+  // 枚举断言先短路，desc.set 断言从不执行）；⑤writable setter 保留委托落 own
+  // 槽＋命名 "set <name>"＋length 1。B 档其余保持现形（enumerable:false 的 test
+  // 死于枚举断言，后续断言层从不执行——升级形对 B 档合法实例的 instanceof
+  // 风险不必要）。
   function _defAcc(proto, name, writable, iface, I) {
     if (!proto || typeof proto !== 'object') return;
     if (name in proto) return;
@@ -140,12 +145,15 @@
         }
         return _v;
       },
-      set: writable ? function (v) {
+      set: (writable || !_upgrade) ? function (v) {
         var _o = this;
         if (_upgrade && I && !(_o instanceof I)) {
           throw new TypeError('Illegal invocation');
         }
         if (_o === proto || _o == null || _o !== Object(_o)) return;
+        // 刀81：Event 内部槽域——槽内成员一律回写槽（IDL readonly 在旧 own 数据
+        // 属性形态一直可写，initEvent/initCustomEvent 重置面依赖；派生面无槽键
+        // 静默＝sloppy readonly 语义）。
         var _d = _o._zwEvD;
         if (_d) {
           if (name in _d) { _d[name] = v; return; }
@@ -153,6 +161,7 @@
         }
         var _lg = _deleg.get(_o);
         if (_lg && _lg[name]) { _slot(_o, name, v); return; }
+        if (!writable) { _slot(_o, name, v); return; }
         if (!_lg) { _lg = {}; _deleg.set(_o, _lg); }
         _lg[name] = true;
         try { _o[name] = v; } finally { _lg[name] = false; }
