@@ -1379,6 +1379,24 @@ pub(crate) fn gcs_viewport_dims() -> (f64, f64) {
 
 // ── gCS width/height used-value echo（CALC-SIZE-RESOLVED-S1，2026-11-21）──────
 
+/// 刀173：静态桥区重建布局统一入口——带 img 固有尺寸注入（读主布局发布的
+/// [`crate::pipeline::ImgResourceSnapshot`] 槽快照，经
+/// [`crate::pipeline::build_img_intrinsic_tables`] 构造 per-node 表），与主布局
+/// 同源。此前本文件各重建臂裸 `engine.compute` 无解码固有尺寸，img/grid 页面
+/// 的 gCS width/height used echo 与 pending 视图 rect 全部塌 0
+///（grid-minimum-size-grid-items-021：offsetHeight 200 对、gCS.height 0px 的
+/// 双通道分歧勘根 90F）。无主布局发布过（空槽）→ 空表回落＝旧行为。
+fn compute_bridge_layout(
+    doc: &Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    viewport: (f32, f32),
+) -> zero_layout_engine::LayoutResult {
+    let snap = crate::pipeline::active_img_resource_snapshot();
+    let (sizes, ratios, no_ratio) = crate::pipeline::build_img_intrinsic_tables(doc, &snap);
+    let mut engine = zero_layout_engine::LayoutEngine::new(viewport.0, viewport.1);
+    engine.compute_with_img_intrinsic(doc, styles, sizes, ratios, no_ratio)
+}
+
 /// CSSOM-1 §resolved value：非 inline、非 display:none 元素的 width/height
 /// resolved value = used value（布局 used px）——此前静态级联串化（"auto"/"31%"/
 /// calc-size 原文）是引擎级缺口，calc-size 触发面（css-values calc-size 族 128F）
@@ -1580,8 +1598,7 @@ fn gen_rect_for_selector(
             return;
         }
         // miss → 布局（渲染管线同相位）+ rect 填表（生产渲染同语义，s421 同形）。
-        let mut engine = zero_layout_engine::LayoutEngine::new(vw_raw as f32, vh_raw as f32);
-        let layout = engine.compute(doc, styles);
+        let layout = compute_bridge_layout(doc, styles, (vw_raw as f32, vh_raw as f32));
         let cache = crate::hit_test::HitTestCache::from_document(doc, &layout.root, styles);
         let store = crate::rect_bridge::new_layout_rect_snapshot();
         cache.fill_layout_rect_snapshot(&store);
@@ -1651,8 +1668,7 @@ pub(crate) fn with_generation_rects_for_selector<T>(
             Some(map) => map,
             None => {
                 // miss → 布局（渲染管线同相位）+ rect 填表（生产渲染同语义，s421 同形）。
-                let mut engine = zero_layout_engine::LayoutEngine::new(vw_raw as f32, vh_raw as f32);
-                let layout = engine.compute(doc, styles);
+                let layout = compute_bridge_layout(doc, styles, (vw_raw as f32, vh_raw as f32));
                 let cache = crate::hit_test::HitTestCache::from_document(doc, &layout.root, styles);
                 let store = crate::rect_bridge::new_layout_rect_snapshot();
                 cache.fill_layout_rect_snapshot(&store);
@@ -1886,8 +1902,7 @@ fn fold_sizing_keyword_core(
     let (vw_raw, vh_raw) = PENDING_VIEWPORT.with(|slot| *slot.borrow());
     let mut modified = styles.clone();
     modified.insert(nid, st.clone());
-    let mut engine = zero_layout_engine::LayoutEngine::new(vw_raw as f32, vh_raw as f32);
-    let layout = engine.compute(doc, &modified);
+    let layout = compute_bridge_layout(doc, &modified, (vw_raw as f32, vh_raw as f32));
     let cache = crate::hit_test::HitTestCache::from_document(doc, &layout.root, &modified);
     let store = crate::rect_bridge::new_layout_rect_snapshot();
     cache.fill_layout_rect_snapshot(&store);
@@ -2008,8 +2023,7 @@ pub(super) fn pending_view_handle_rect(
             return cached;
         }
         // miss → 视图布局（渲染管线同相位）+ rect 填表（生产渲染同语义）。
-        let mut engine = zero_layout_engine::LayoutEngine::new(vw, vh);
-        let layout = engine.compute(doc, styles);
+        let layout = compute_bridge_layout(doc, styles, (vw, vh));
         let cache = crate::hit_test::HitTestCache::from_document(doc, &layout.root, styles);
         let store = crate::rect_bridge::new_layout_rect_snapshot();
         cache.fill_layout_rect_snapshot(&store);
@@ -2133,8 +2147,7 @@ pub(super) fn pending_view_selector_rect(
             return cached;
         }
         // miss → 视图布局（渲染管线同相位）+ rect 填表（生产渲染同语义）。
-        let mut engine = zero_layout_engine::LayoutEngine::new(vw, vh);
-        let layout = engine.compute(doc, styles);
+        let layout = compute_bridge_layout(doc, styles, (vw, vh));
         let cache = crate::hit_test::HitTestCache::from_document(doc, &layout.root, styles);
         let store = crate::rect_bridge::new_layout_rect_snapshot();
         cache.fill_layout_rect_snapshot(&store);

@@ -809,126 +809,20 @@ impl RenderPipeline {
         HashMap<NodeId, f32>,
         HashMap<NodeId, (Option<f32>, Option<f32>)>,
     ) {
-        let mut sizes = HashMap::new();
-        let mut ratios = HashMap::new();
-        let mut no_ratio = HashMap::new();
-        for img_id in doc.get_elements_by_tag_name("img") {
-            // s306：src → srcset → picture/source 有效图源，paint 键与 shim
-            // select-an-image-source 选源同口径（R4162 首候选近似 → 密度择优）。
-            // 选源 None 时回落旧首候选近似取键——全候选 invalid 且无 src 的
-            // broken 形态（r5386 '9e999…x'）密度折算面恒 +Inf → dim 0，键
-            // 缺席会把该面从 dim 0 退化成无条目 NaN（shim naturalWidth 0 面）。
-            let src =
-                crate::img_selected_source_url(doc, img_id, self.viewport_width as f64, self.viewport_height as f64)
-                    .or_else(|| crate::effective_img_src(doc, img_id));
-            if let Some(src) = src {
-                let key = crate::paint::image_resource_key(&src, self.document_url.as_deref());
-                if let Some(&size) = self.image_sizes.get(&key) {
-                    sizes.insert(img_id, size);
-                }
-                if let Some(&ratio) = self.image_ratios.get(&key) {
-                    ratios.insert(img_id, ratio);
-                }
-                if let Some(&dims) = self.image_no_ratio.get(&key) {
-                    no_ratio.insert(img_id, dims);
-                }
-                // s219：密度折算（spec density-corrected intrinsic dimensions
-                // https://html.spec.whatwg.org/multipage/images.html#density-corrected-intrinsic-width-and-height
-                // ——选中像素密度作用 layout 固有尺寸，布局盒/clientWidth 同源
-                // ；与 shim naturalWidth 密度校正同语义面。比率不折（(w/d)/
-                // (h/d) = w/h）；picture `source` 分支不在本面）。
-                if (sizes.contains_key(&img_id) || no_ratio.contains_key(&img_id))
-                    && let Some(d) = extract::img_selected_pixel_density(
-                        doc,
-                        img_id,
-                        self.viewport_width as f64,
-                        self.viewport_height as f64,
-                    )
-                {
-                    let ds = d as f32;
-                    if let Some(s) = sizes.get_mut(&img_id) {
-                        *s = (s.0 / ds, s.1 / ds);
-                    }
-                    if let Some(nr) = no_ratio.get_mut(&img_id) {
-                        nr.0 = nr.0.map(|v| v / ds);
-                        nr.1 = nr.1.map(|v| v / ds);
-                    }
-                }
-            }
-        }
-        // R34xx：canvas 固有尺寸 = width/height 内容属性（HTML spec §4.8.11——
-        // "rules for parsing non-negative integers" 前导数字；缺省 300/150）。
-        // getComputedStyle(canvas).width === "100px" 断言
-        //（2d.canvas.host.size.attributes.parse.*——'100.999' → 100、'0x100' → 0）。
-        for canvas_id in doc.get_elements_by_tag_name("canvas") {
-            let w = Self::parse_nonnegative_int_attr(doc.get_attribute(canvas_id, "width")).unwrap_or(300.0);
-            let h = Self::parse_nonnegative_int_attr(doc.get_attribute(canvas_id, "height")).unwrap_or(150.0);
-            sizes.insert(canvas_id, (w, h));
-        }
-        // media-playback M1b：video 固有尺寸 = 解码首帧尺寸（image_sizes 键 =
-        // image_resource_key(src)）。仅当调用方注入了解码尺寸时生效——生产侧尚未
-        // 接解码器时 map 为空，video 布局保持占位行为（零回归）。
-        // https://html.spec.whatwg.org/multipage/media.html#video-media-elements
-        //（videoWidth/videoHeight = 媒体资源的固有尺寸）。
-        for video_id in doc.get_elements_by_tag_name("video") {
-            if let Some(src) = doc.get_attribute(video_id, "src").filter(|s| !s.trim().is_empty()) {
-                let key = crate::paint::image_resource_key(&src, self.document_url.as_deref());
-                if let Some(&size) = self.image_sizes.get(&key) {
-                    sizes.insert(video_id, size);
-                }
-            }
-        }
-        // R4159：object/embed/applet 位图资源的固有尺寸桥接（HTML §4.8 embedded
-        // content）。R3995 已把三元素的资源接入解码（harness extract_replaced_resource_srcs
-        // / webview extract）与 paint（paint_img_element 发 ImagePrimitive），但本函数此前
-        // 只遍历 img/canvas/video——解码出的固有尺寸从不落到 NodeId，tree.rs 的
-        // apply_replaced_element_sizing（`img_intrinsic_sizes.get`）查不到 → 无 width/height
-        // 属性的 `<object data=png>` 布局塌 0×0（margin-border-padding-003 的 div3 应
-        // 48×16 内容盒实塌 0；replaced-intrinsic-005 同链）。仅当解码尺寸已在 image_sizes
-        // 且为**真实固有尺寸**时注入：ratio-only SVG（无确定固有维，usvg pixmap
-        // 是 default-size bogus）不注入——其替换元素固有语义归 R3995 余账
-        //（replaced-element-020 保持归档态）。no-ratio SVG 一维 abs 时按真实维注入
-        // no_ratio map（005 → 60×150）；双维全缺失（002 的隐式 100%×100%）不注入保持
-        // 基线塌 0。无解码保持占位行为（零回归）。
-        // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-object-element
-        for replaced_id in doc.get_elements_by_tag_names(&["object", "embed", "applet"]) {
-            let attr = match doc.get(replaced_id) {
-                Some(n) => match &n.kind {
-                    NodeKind::Element(e) => match e.local_name() {
-                        "object" => "data",
-                        _ => "src",
-                    },
-                    _ => continue,
-                },
-                None => continue,
-            };
-            if let Some(src) = doc.get_attribute(replaced_id, attr).filter(|s| !s.trim().is_empty()) {
-                let key = crate::paint::image_resource_key(&src, self.document_url.as_deref());
-                // no-ratio SVG（一维 abs + 另一维缺失 + 无 viewBox，如 005 的 width=60px）：
-                // 真实固有维走 no_ratio map（tree.rs no-ratio 分支对缺失维回退 default
-                // object size 300/150——005 应 60×150）。双维全缺失（002 的隐式 100%×100%）
-                // 不注入——default 300×150 会把红 rect 放大可见，保持基线塌 0 行为。
-                if let Some(&dims) = self.image_no_ratio.get(&key) {
-                    if dims.0.is_some() || dims.1.is_some() {
-                        no_ratio.insert(replaced_id, dims);
-                    }
-                    continue;
-                }
-                // R4160：ratio-only SVG（viewBox 比、无确定固有维）桥 ratios map——
-                // tree.rs R2440 的 `aspect-ratio: auto <ratio>` 固有比优先 +
-                // ratio-only 分支消费（replaced-element-020：viewBox 1:1 + `auto 5/1`
-                // + width:100px 应 100×100）。仅比无确定维，sizes/no_ratio 不注入
-                //（防 default-size bogus pixmap 参与替换元素 sizing，R4159 教训）。
-                if let Some(&ratio) = self.image_ratios.get(&key) {
-                    ratios.insert(replaced_id, ratio);
-                    continue;
-                }
-                if let Some(&size) = self.image_sizes.get(&key) {
-                    sizes.insert(replaced_id, size);
-                }
-            }
-        }
-        (sizes, ratios, no_ratio)
+        let snapshot = ImgResourceSnapshot {
+            sizes: self.image_sizes.clone(),
+            ratios: self.image_ratios.clone(),
+            no_ratio: self.image_no_ratio.clone(),
+            document_url: self.document_url.clone(),
+            viewport: (self.viewport_width, self.viewport_height),
+        };
+        // 刀173：主布局构造产物同步发布静态桥区槽——js_dom_bridge 的重建布局
+        //（gCS used echo / pending 视图 rect）经 [`build_img_intrinsic_tables`]
+        // 读同一快照构造 per-node 表，与主布局同源（此前桥区裸 compute 无解码
+        // 固有尺寸，img/grid 页面 used 值塌 0——grid-minimum-size-grid-items-021
+        // 90F 勘根）。
+        set_active_img_resource(std::sync::Arc::new(snapshot));
+        build_img_intrinsic_tables(doc, &active_img_resource_snapshot())
     }
 
     /// R2439：`content:url()` 普通元素 element-becomes-replaced 的 sizing pass。
@@ -1750,6 +1644,171 @@ impl RenderPipeline {
     pub fn clear_sel_renames(&mut self) {
         self.sel_renames.clear();
     }
+}
+
+/// 刀173：主布局 img 资源状态快照（resource 表 + 文档 URL + viewport）——
+/// [`Pipeline::build_img_intrinsic_all`] 每次构造时发布到线程内槽
+/// （[`ACTIVE_IMG_RESOURCE`]），静态桥区重建布局读同槽构造 per-node 表。
+#[derive(Clone)]
+pub(crate) struct ImgResourceSnapshot {
+    pub sizes: HashMap<u64, (f32, f32)>,
+    pub ratios: HashMap<u64, f32>,
+    pub no_ratio: HashMap<u64, (Option<f32>, Option<f32>)>,
+    pub document_url: Option<String>,
+    pub viewport: (f32, f32),
+}
+
+thread_local! {
+    static ACTIVE_IMG_RESOURCE: std::cell::RefCell<Option<std::sync::Arc<ImgResourceSnapshot>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// 发布主布局资源快照（线程内最新者胜——同线程同步布局序，无并发覆盖面）。
+pub(crate) fn set_active_img_resource(snapshot: std::sync::Arc<ImgResourceSnapshot>) {
+    ACTIVE_IMG_RESOURCE.with(|cell| *cell.borrow_mut() = Some(snapshot));
+}
+
+/// 取当前快照（无主布局发生过 → None，桥区重建臂按空表回落＝旧行为）。
+pub(crate) fn active_img_resource_snapshot() -> std::sync::Arc<ImgResourceSnapshot> {
+    ACTIVE_IMG_RESOURCE.with(|cell| {
+        cell.borrow().clone().unwrap_or_else(|| {
+            std::sync::Arc::new(ImgResourceSnapshot {
+                sizes: HashMap::new(),
+                ratios: HashMap::new(),
+                no_ratio: HashMap::new(),
+                document_url: None,
+                viewport: (0.0, 0.0),
+            })
+        })
+    })
+}
+/// 刀173：img/canvas/video/object/embed/applet 固有尺寸表构造——主布局与静态桥区
+/// 重建布局（js_dom_bridge gCS used echo / pending 视图 rect / sizing 关键字折算）
+/// 共用的单点实现（各分支语义注释保留原样）。`snap` 为主布局发布的
+/// [`ImgResourceSnapshot`]（resource 表 + document_url + viewport）。
+pub(crate) fn build_img_intrinsic_tables(
+    doc: &Document,
+    snap: &ImgResourceSnapshot,
+) -> (
+    HashMap<NodeId, (f32, f32)>,
+    HashMap<NodeId, f32>,
+    HashMap<NodeId, (Option<f32>, Option<f32>)>,
+) {
+    let mut sizes = HashMap::new();
+    let mut ratios = HashMap::new();
+    let mut no_ratio = HashMap::new();
+    for img_id in doc.get_elements_by_tag_name("img") {
+        // s306：src → srcset → picture/source 有效图源，paint 键与 shim
+        // select-an-image-source 选源同口径（R4162 首候选近似 → 密度择优）。
+        // 选源 None 时回落旧首候选近似取键——全候选 invalid 且无 src 的
+        // broken 形态（r5386 '9e999…x'）密度折算面恒 +Inf → dim 0，键
+        // 缺席会把该面从 dim 0 退化成无条目 NaN（shim naturalWidth 0 面）。
+        let src = crate::img_selected_source_url(doc, img_id, snap.viewport.0 as f64, snap.viewport.1 as f64)
+            .or_else(|| crate::effective_img_src(doc, img_id));
+        if let Some(src) = src {
+            let key = crate::paint::image_resource_key(&src, snap.document_url.as_deref());
+            if let Some(&size) = snap.sizes.get(&key) {
+                sizes.insert(img_id, size);
+            }
+            if let Some(&ratio) = snap.ratios.get(&key) {
+                ratios.insert(img_id, ratio);
+            }
+            if let Some(&dims) = snap.no_ratio.get(&key) {
+                no_ratio.insert(img_id, dims);
+            }
+            // s219：密度折算（spec density-corrected intrinsic dimensions
+            // https://html.spec.whatwg.org/multipage/images.html#density-corrected-intrinsic-width-and-height
+            // ——选中像素密度作用 layout 固有尺寸，布局盒/clientWidth 同源
+            // ；与 shim naturalWidth 密度校正同语义面。比率不折（(w/d)/
+            // (h/d) = w/h）；picture `source` 分支不在本面）。
+            if (sizes.contains_key(&img_id) || no_ratio.contains_key(&img_id))
+                && let Some(d) =
+                    extract::img_selected_pixel_density(doc, img_id, snap.viewport.0 as f64, snap.viewport.1 as f64)
+            {
+                let ds = d as f32;
+                if let Some(s) = sizes.get_mut(&img_id) {
+                    *s = (s.0 / ds, s.1 / ds);
+                }
+                if let Some(nr) = no_ratio.get_mut(&img_id) {
+                    nr.0 = nr.0.map(|v| v / ds);
+                    nr.1 = nr.1.map(|v| v / ds);
+                }
+            }
+        }
+    }
+    // R34xx：canvas 固有尺寸 = width/height 内容属性（HTML spec §4.8.11——
+    // "rules for parsing non-negative integers" 前导数字；缺省 300/150）。
+    // getComputedStyle(canvas).width === "100px" 断言
+    //（2d.canvas.host.size.attributes.parse.*——'100.999' → 100、'0x100' → 0）。
+    for canvas_id in doc.get_elements_by_tag_name("canvas") {
+        let w = RenderPipeline::parse_nonnegative_int_attr(doc.get_attribute(canvas_id, "width")).unwrap_or(300.0);
+        let h = RenderPipeline::parse_nonnegative_int_attr(doc.get_attribute(canvas_id, "height")).unwrap_or(150.0);
+        sizes.insert(canvas_id, (w, h));
+    }
+    // media-playback M1b：video 固有尺寸 = 解码首帧尺寸（image_sizes 键 =
+    // image_resource_key(src)）。仅当调用方注入了解码尺寸时生效——生产侧尚未
+    // 接解码器时 map 为空，video 布局保持占位行为（零回归）。
+    // https://html.spec.whatwg.org/multipage/media.html#video-media-elements
+    //（videoWidth/videoHeight = 媒体资源的固有尺寸）。
+    for video_id in doc.get_elements_by_tag_name("video") {
+        if let Some(src) = doc.get_attribute(video_id, "src").filter(|s| !s.trim().is_empty()) {
+            let key = crate::paint::image_resource_key(&src, snap.document_url.as_deref());
+            if let Some(&size) = snap.sizes.get(&key) {
+                sizes.insert(video_id, size);
+            }
+        }
+    }
+    // R4159：object/embed/applet 位图资源的固有尺寸桥接（HTML §4.8 embedded
+    // content）。R3995 已把三元素的资源接入解码（harness extract_replaced_resource_srcs
+    // / webview extract）与 paint（paint_img_element 发 ImagePrimitive），但本函数此前
+    // 只遍历 img/canvas/video——解码出的固有尺寸从不落到 NodeId，tree.rs 的
+    // apply_replaced_element_sizing（`img_intrinsic_sizes.get`）查不到 → 无 width/height
+    // 属性的 `<object data=png>` 布局塌 0×0（margin-border-padding-003 的 div3 应
+    // 48×16 内容盒实塌 0；replaced-intrinsic-005 同链）。仅当解码尺寸已在 image_sizes
+    // 且为**真实固有尺寸**时注入：ratio-only SVG（无确定固有维，usvg pixmap
+    // 是 default-size bogus）不注入——其替换元素固有语义归 R3995 余账
+    //（replaced-element-020 保持归档态）。no-ratio SVG 一维 abs 时按真实维注入
+    // no_ratio map（005 → 60×150）；双维全缺失（002 的隐式 100%×100%）不注入保持
+    // 基线塌 0。无解码保持占位行为（零回归）。
+    // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-object-element
+    for replaced_id in doc.get_elements_by_tag_names(&["object", "embed", "applet"]) {
+        let attr = match doc.get(replaced_id) {
+            Some(n) => match &n.kind {
+                NodeKind::Element(e) => match e.local_name() {
+                    "object" => "data",
+                    _ => "src",
+                },
+                _ => continue,
+            },
+            None => continue,
+        };
+        if let Some(src) = doc.get_attribute(replaced_id, attr).filter(|s| !s.trim().is_empty()) {
+            let key = crate::paint::image_resource_key(&src, snap.document_url.as_deref());
+            // no-ratio SVG（一维 abs + 另一维缺失 + 无 viewBox，如 005 的 width=60px）：
+            // 真实固有维走 no_ratio map（tree.rs no-ratio 分支对缺失维回退 default
+            // object size 300/150——005 应 60×150）。双维全缺失（002 的隐式 100%×100%）
+            // 不注入——default 300×150 会把红 rect 放大可见，保持基线塌 0 行为。
+            if let Some(&dims) = snap.no_ratio.get(&key) {
+                if dims.0.is_some() || dims.1.is_some() {
+                    no_ratio.insert(replaced_id, dims);
+                }
+                continue;
+            }
+            // R4160：ratio-only SVG（viewBox 比、无确定固有维）桥 ratios map——
+            // tree.rs R2440 的 `aspect-ratio: auto <ratio>` 固有比优先 +
+            // ratio-only 分支消费（replaced-element-020：viewBox 1:1 + `auto 5/1`
+            // + width:100px 应 100×100）。仅比无确定维，sizes/no_ratio 不注入
+            //（防 default-size bogus pixmap 参与替换元素 sizing，R4159 教训）。
+            if let Some(&ratio) = snap.ratios.get(&key) {
+                ratios.insert(replaced_id, ratio);
+                continue;
+            }
+            if let Some(&size) = snap.sizes.get(&key) {
+                sizes.insert(replaced_id, size);
+            }
+        }
+    }
+    (sizes, ratios, no_ratio)
 }
 
 /// T71 返修（DF-1 根修）：[`RenderPipeline::rebind_handle_node`] 的结果分类——
