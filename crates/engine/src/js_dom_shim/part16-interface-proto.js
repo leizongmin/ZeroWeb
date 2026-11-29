@@ -581,4 +581,88 @@
       }
     }
   }
+
+  // 刀88（2026-11-29 wptfyi-dom）：DocumentType.prototype 接口成员挂载（spec dom —
+  // DocumentType : Node implements ChildNode）。R128 占位 prototype 是空壳
+  //（Object.create(Node.prototype)），刀87 mask 后 idlharness attribute/operation
+  // 面的第三段断言在原型链上找不到 enumerable desc（DocumentType 残 14 行
+  //「property should be enumerable」）。挂载形按 WebIDL 原型成员规范形：
+  // readonly attribute（name/publicId/systemId）＝{get, enumerable:true,
+  // configurable:true}（proto 自取值 throw TypeError——idlharness
+  // test_member_attribute 断言「getting property on prototype object must throw
+  // TypeError」；实例经 mask proxy/裸域 own 直读）；ChildNode mixin 操作
+  //（before/after/replaceWith/remove）＝data function {writable:true,
+  // enumerable:true, configurable:true}（无必选参 minOverloadLength 0），体内
+  // 转发实例 own 实现——属性查找 own 优先于原型且 mask 只遮
+  // getOwnPropertyDescriptor 不遮 get，真实调用仍走实例闭包，原型函数仅在
+  // own 缺席时可见。https://webidl.spec.whatwg.org/#es-interfaces
+  (function () {
+    var _k88Dt = globalThis.DocumentType;
+    var _k88p = _k88Dt && _k88Dt.prototype;
+    if (!_k88p || typeof _k88p !== 'object') return;
+    var _k88Attrs = ['name', 'publicId', 'systemId'];
+    for (var _k88i = 0; _k88i < _k88Attrs.length; _k88i++) {
+      (function (nm) {
+        var getter = function () {
+          // WebIDL this 校验：非接口实例（含 proto 自身、原始值、任意异型对象）
+          // 一律 TypeError——idlharness「calling getter on wrong object type
+          // must throw TypeError」以异型对象 call getter 断言。
+          if (!(this instanceof _k88Dt)) {
+            throw new TypeError('Illegal invocation');
+          }
+          return this[nm];
+        };
+        // getter 命名规范形 "get <name>"（idlharness「getter must have the
+        // name 'get name'」断言；匿名 value 槽不推断，显式定义）。
+        try { Object.defineProperty(getter, 'name', { value: 'get ' + nm, configurable: true }); } catch (_eK88gn) {}
+        Object.defineProperty(_k88p, nm, {
+          get: getter,
+          set: undefined,
+          enumerable: true, configurable: true,
+        });
+      })(_k88Attrs[_k88i]);
+    }
+    var _k88Ops = ['before', 'after', 'replaceWith', 'remove'];
+    for (var _k88j = 0; _k88j < _k88Ops.length; _k88j++) {
+      (function (op) {
+        // 命名形——idlharness do_member_operation_asserts 断言「property has
+        // wrong .name」取函数 .name 比成员名（匿名 value 槽不做 name 推断），须
+        // 显式 defineProperty name；length 恒 0＝minOverloadLength（可变参表）。
+        var fn = function () {
+          if (!(this instanceof _k88Dt)) {
+            throw new TypeError('Illegal invocation');
+          }
+          return this[op].apply(this, arguments);
+        };
+        try { Object.defineProperty(fn, 'name', { value: op, configurable: true }); } catch (_eK88n) {}
+        Object.defineProperty(_k88p, op, {
+          value: fn,
+          writable: true, enumerable: true, configurable: true,
+        });
+      })(_k88Ops[_k88j]);
+    }
+    // 刀80 原型 accessor 的 set 落槽形（_k80DefAcc desc.set 恒函数）与 idlharness
+    // assert_readonly「accessor with a [[Set]] attribute cannot test readonly-ness」
+    // 冲突——实例写路径由 own accessor（walker defineProperty get-only）承担
+    //（sloppy 静默丢弃＝spec readonly），原型 set 必须为 undefined。configurable
+    // 可重定义，保留原 get。
+    var _k88Itf = [
+      globalThis.TreeWalker && globalThis.TreeWalker.prototype,
+      globalThis.NodeIterator && globalThis.NodeIterator.prototype,
+    ];
+    var _k88Ro = ['root', 'whatToShow', 'filter', 'referenceNode', 'pointerBeforeReferenceNode'];
+    for (var _k88k = 0; _k88k < _k88Itf.length; _k88k++) {
+      var _k88tp = _k88Itf[_k88k];
+      if (!_k88tp || typeof _k88tp !== 'object') continue;
+      for (var _k88l = 0; _k88l < _k88Ro.length; _k88l++) {
+        var _k88d = Object.getOwnPropertyDescriptor(_k88tp, _k88Ro[_k88l]);
+        if (_k88d && _k88d.get && _k88d.set) {
+          Object.defineProperty(_k88tp, _k88Ro[_k88l], {
+            get: _k88d.get, set: undefined,
+            enumerable: _k88d.enumerable, configurable: true });
+        }
+      }
+    }
+  })();
+
 })();

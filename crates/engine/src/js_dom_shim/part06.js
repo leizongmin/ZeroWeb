@@ -1531,6 +1531,19 @@
         dead: false,
       });
     }
+    // 刀88（wptfyi-dom）：实例原型接线（spec dom — TreeWalker : NodeIterator 都以
+    // 接口 prototype 为原型）——walker 字面量此前原型恒 Object.prototype，刀87 mask
+    // 后 assert_readonly（idlharness）沿原型链找不到 accessor desc 报「could not
+    // find a descriptor」（battery chain87 ADDED=6）。刀80 已在两接口 prototype 挂
+    // root/whatToShow/filter（ni 另有 referenceNode/pointerBeforeReferenceNode）
+    // get-only accessor——接线后沿链命中。包装（下方 mask 重指）无 getPrototypeOf
+    // trap，原型透传。https://webidl.spec.whatwg.org/#es-interfaces
+    try {
+      var _k88Iface = isTreeWalker ? globalThis.TreeWalker : globalThis.NodeIterator;
+      if (_k88Iface && _k88Iface.prototype) {
+        Object.setPrototypeOf(walker, _k88Iface.prototype);
+      }
+    } catch (_eK88wp) {}
     // 刀87（wptfyi-dom must-inherit）：TreeWalker/NodeIterator 实例 own 遮蔽伪装
     //（tw 11 + ni 8 行 F——assert_inherits 要求成员在原型链）。迭代注册表存闭包
     // 记录（refNodeVal 等）非 walker 本体，包装不影响 live 迭代语义。重指闭包
