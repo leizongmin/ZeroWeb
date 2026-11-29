@@ -27,7 +27,7 @@
 
 ## workspace 测试腿
 
-（make test 全量门在飞：2026-11-29 04:2xZ 发射，日志 /tmp/s10k81-make-test.log；target/ 被 san 腿 target-disk-guard 全清后从头编译。上轮 webdriver 伪红已定性环境缺件非刀面——见下节存档，本轮走 make test 完整 recipe 自带预建步规避。结果待腿毕后补。）
+make test 全量门（2026-11-29 04:2xZ 发射，日志 /tmp/s10k81-make-test.log；target/ 被 san 腿 target-disk-guard 全清后从头编译）：webdriver 腿过（预建步自带后 driver 2.5s 就绪，前轮伪红不再现）；t84_overlay_cache_regression 两 perf-ceiling 测试 FAILED（`t84_named_register_backlog_perf_ceiling` 14740.5ms 超上限 700ms、`t84_pending_overlay_append_superlinearity_ceiling` 总 1630ms 超上限 1200ms〔首 137.7＋中 1207.7＋末 284.6〕，cargo 在 FAILED 二进制后中止，renderer/browser/cdp/quickjs clippy 腿未跑）。**归因四臂**：①solo 近空闲复跑（test-guard `--compile-first --per-proc-mem 4 --total-mem 8 --time-limit 900`，73.70s）同签名双 FAILED＝非并发争抢；②A/B shim 换 157ca1c84（刀80c 域）重建复跑 75.11s 同双 FAILED＝非刀81 回归；③时钟粒度假象算术排除（粒度虚增上限 ~3s ≪ 14.7s，且 append 中窗/首窗 per-op 比 8.8× 为真超线性形状）；④符号考古：`_ocSerWalk`/`_ocSeedTok`/`_zwPANamedPending` 全部触碰史收敛于 11-20 修复家族（c503a585e＋三补登），机械零改＝判**刀62-80 逐步累积的 per-op 钩子税**（proxy/pending 热路径陆续叠加派发 consult/animation 清理/IDL 路由钩，11-20 校准预算 0.26ms/op・205ms NA 被通胀击穿；t84 自 11-20 后本 clone 无全绿记录）。判读：独立刀位（刀84 候选：per-op 热路径税 profiling＋预算重校准），不入刀81 判读域。
 
 ### webdriver 伪红归因（环境缺件非刀面，前轮存档）
 
