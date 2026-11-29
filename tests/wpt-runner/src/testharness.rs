@@ -5652,11 +5652,14 @@ pub const HTML_SYNTAX_CORPUS_SUBDIRS: &[&str] = &[
     // 3 键 3 subs（checkpoint-importScripts + nothrow/throw-importScripts；
     // -module 形 4 源腿级 [`workers_any_js_lane`] Skip＝分母外同形）+ canvas 根
     // 7 键 66 subs（historical 双源 3 + canvas-css-random 1 + color.window 15 +
-    // createImageBitmap-resolves-in-task 双腿 47）+ canvas-context 16 键 16 subs
-    // （2d.canvas.context.*.html 14 页 + 2d.getContext.options 双腿；crash 页
-    // 0 subs 不拉）+ refresh/subresource 双腿 2 键 5 subs＝28 键 90 subs。
+    // createImageBitmap-resolves-in-task 双腿 47）+ canvas-context 2 键 2 subs
+    // （2d.getContext.options 双腿；**2d.canvas.context.*.html 14 页归 canvas 套件**
+    // ——run_canvas_cases 批七链先 claim，本通道谓词目录门排除）+ refresh/
+    // subresource 双腿 2 键 5 subs＝本通道 14 键 76 subs（域分母 28 键 90 subs 中
+    // canvas 套件认领 14 键 14 subs）。
     // 防跨套件重复计账（批六/批十八先例）：microtasks .html 计分页归
-    // html-semantics 套件（scripting-1 根递归，skip 谓词目录门排除）；import-
+    // html-semantics 套件（scripting-1 根递归，skip 谓词目录门排除）；canvas-
+    // context .html 归 canvas 套件（批七链先 claim，谓词目录门同款）；import-
     // attributes 源 window token 与 html-sem claim 面重叠（25 脚本语料在盘、
     // 腿级 AnyJsLane::Window 与 worker variant 并存无单腿放行机制）整目录挂账
     // 不列根；imagebitmap 目录整域推迟仅白名单单文件；refresh .html/.window.js
@@ -5713,6 +5716,11 @@ fn html_syntax_case_skipped(relative: &str, source: &str) -> bool {
     // - microtasks .html 计分页归 html-semantics 套件（HTML_SEMANTICS_TEST_
     //   SUBDIRS scripting-1 根递归；批十八「.html 形不入本通道」防重口径同款）——
     //   本通道只收其 .any.js classic worker 腿（批十八挂账兑现）。
+    // - canvas-context .html 计分页归 canvas 套件（run_canvas_cases 批七链
+    //   CANVAS_OFFSCREEN_SUBDIRS 主线程 .html 面——批七列根时语料不在盘零实际
+    //   跑，本批拉取后定向腿实证 14 键已在 canvas 套件账全过＝先 claim；批十八
+    //   口径同款本通道只收 2d.getContext.options.any.js 双腿，canvas 套件不跑
+    //   .any.js 变体）。
     // - imagebitmap 目录整域 .html 推迟（canvas 绘制面单独评估），白名单仅放
     //   createImageBitmap-resolves-in-task.any.js（window+dedicated 双腿）——
     //   余文件语料零在盘，白名单门防 re-pin 补拉静默错跑（批四 worker 门先例）。
@@ -5721,6 +5729,9 @@ fn html_syntax_case_skipped(relative: &str, source: &str) -> bool {
     //   白名单仅放 subresource.any.js（子资源加载计时，navigation 无关）。
     if relative.starts_with("html/semantics/scripting-1/the-script-element/microtasks/") && relative.ends_with(".html")
     {
+        return true;
+    }
+    if relative.starts_with("html/canvas/offscreen/canvas-context/") && relative.ends_with(".html") {
         return true;
     }
     if relative.starts_with("html/canvas/element/manual/imagebitmap/")

@@ -13,7 +13,11 @@
 # - html/canvas/offscreen/canvas-context 15 源（2d.canvas.context.*.html 14 页
 #   各 1 sub + 2d.getContext.options.any.js 双腿 2；chrome-567611695-crash.html
 #   0 subs crash 页不拉；14 页页内 helper 仅 /html/canvas/resources/canvas-tests.js
-#   在盘）
+#   在盘）。**防双计勘误（接线后定向腿实证）**：2d.canvas.context.*.html 14 键归
+#   canvas 套件（run_canvas_cases 批七链 CANVAS_OFFSCREEN_SUBDIRS 主线程 .html
+#   面先 claim——批七列根时语料不在盘零实际跑，本批拉取即为其供料，canvas 套件
+#   腿 14 键全过实证）；本通道谓词目录门排除该 14 键，仅收 options 双腿（canvas
+#   套件不跑 .any.js 变体）。
 # - refresh/subresource.any.js 双腿 2 键 5 subs（.html/.window.js navigation 面
 #   单页模型挂账不拉）
 # - microtasks 7 源已在盘（25 脚本 11-22 拉取），classic worker 腿 3 键 3 subs
