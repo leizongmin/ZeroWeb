@@ -59,3 +59,13 @@
 
 - v2.0：EventTarget wrapper 形态证明生效（pctor===v/prototype 三 false/new-ok）→ 反转定位到 globalThis instanceof 恒真。
 - v3.0：18 接口 bare-call 全验证 → 反转定位到「as a constructor」断言（1546 行）。
+
+## 电池 chain85（09:23:57–09:40:37Z，判读 bin `13ec6d4da23a8ff5b474e475af59f89b`＝已推 3599015e4 域树净重建〔rebase a13c80cac→3599015e4 并入 html 流 2328a95b0，≠solo 域 4ca007cd＝先例同款两形〕；四腿 md5_pre==md5_post 恒等；CHAIN85-EXIT=0）
+
+- san 773P/5F/0T：计数与基线恒等（5F＝既有挂账面）。
+- dom **59,202P/1,396F/3T**：F 名册 comm **ADDED=0 / REMOVED=154**——REMOVED 集**与 solo 域逐字节恒等**（diff rc=0）＝电池域零额外回归（no-ctor throw＋ctor 转发守卫＋unscopables＋relink 全链零语料伤，`new Node()` 类用法电池兜底过）；T 名册逐页恒等（3 页集）；ΔP+95 逐页闭合＝any +67＋exclude +86＋include +1（＝154 翻面）− Range-mutations-replaceData −59（截断振荡带，刀83 −362/刀84 +267/+606 同族）＝**+95 精确闭合，零未知页**。
+- tt 2,288P/14F/18T：计数与 F/T 名册恒等。
+- ref：Layout 521/521＋Text 204/204＝725/725 恒等。
+- rc=2 三腿＝既有 Fail 行 make Error 1 常态（memory：rc 只留痕计数为准）；san 腿 9 秒＝全缓存热常态。
+
+census：**+154 → 86,397，距 DC-3 ≥94,093＝7,696**（ΔF=−154 全为真翻面；截断带 ±59 不入，刀79/81 惯例）。
