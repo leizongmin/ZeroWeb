@@ -20,7 +20,9 @@
 // ⑦属性/操作成员路由转发挂原型（lead 同形——读 this[name] 落既有供给面：proxy
 //   trap 分支先于原型命中、plain own 先命中；(o,name) 委托回环检测截断 plain 域
 //   委托自环——回环即裸域无更近供给，getter 返 undefined、setter 落 own 槽，
-//   readonly setter 落 own 槽保 detached/XML face own 写契约，lead 注释详证）。
+//   readonly setter 落 own 槽保 detached/XML face own 写契约，lead 注释详证。
+//   刀81：Event 实例内部槽 `_zwEvD` 真实现优先——槽域直读/回写，非 Event 产物
+//   路由转发不变）。
 // ⑧enumerable 一律 false（R3042/R3046 枚举契约钉：原型面 for-in 零进；
 //   idlharness enumerable 断言 206F 留档已知偏差）。
 // ⑨__zwHasIdlProtoFace 链走查钩供 part05 has trap 迟绑落查（`in` 原型面，B7 SVG
@@ -75,13 +77,22 @@
   }
   // 属性路由转发访问器（e:false 防原型面进 for-in）。委托回环（同 (o,name) 经
   // 原型链回到自身）＝裸域无更近供给：getter 返 undefined（缺席语义）、writable
-  // setter 落 own 槽（proxy 域 get/set trap 先行永不进入路由函数）。
+  // setter 落 own 槽（proxy 域 get/set trap 先行永不进入路由函数）。刀81：Event
+  // 实例内部槽真实现优先——`_makeEvent` 产物公开成员数据在 own 内部槽 `_zwEvD`
+  //（part03 own 物化降级面），槽域 getter/setter 直读/回写（CustomEvent.detail
+  // 经此读槽）；非 Event 产物无此槽，走既有路由转发。
   function _defAcc(proto, name, writable, iface) {
     if (!proto || typeof proto !== 'object') return;
     if (name in proto) return;
     var desc = {
       get: function () {
         var _o = this;
+        var _d = _o._zwEvD;
+        if (_d) {
+          if (name === 'defaultPrevented') return !!_o._defaultPrevented;
+          if (name === 'srcElement') return _d.target;
+          if (name in _d) return _d[name];
+        }
         var _lg = _deleg.get(_o);
         if (_lg && _lg[name]) return undefined;
         _guard(_o, proto);
@@ -94,30 +105,27 @@
         }
         return _v;
       },
-      set: undefined,
-      enumerable: false,
-      configurable: true,
-    };
-    if (writable) {
-      desc.set = function (v) {
+      set: function (v) {
         var _o = this;
-        if (_o === proto || _o == null) return;
+        if (_o === proto || _o == null || _o !== Object(_o)) return;
+        // 刀81：Event 内部槽域——槽内成员一律回写槽（IDL readonly 在旧 own 数据
+        // 属性形态一直可写，initEvent/initCustomEvent 重置面依赖；派生面无槽键
+        // 静默＝sloppy readonly 语义）。
+        var _d = _o._zwEvD;
+        if (_d) {
+          if (name in _d) { _d[name] = v; return; }
+          return;
+        }
         var _lg = _deleg.get(_o);
         if (_lg && _lg[name]) { _slot(_o, name, v); return; }
+        if (!writable) { _slot(_o, name, v); return; }
         if (!_lg) { _lg = {}; _deleg.set(_o, _lg); }
         _lg[name] = true;
         try { _o[name] = v; } finally { _lg[name] = false; }
-      };
-    } else {
-      // readonly routed：裸树域赋值落 own 槽（shim detached/XML face own 写契约，
-      // part03 createElementNS 起）；proxy 域 set trap 先行永不到此；原型面/null
-      // 静默忽略（sloppy 赋值刀79 前语义）。
-      desc.set = function (v) {
-        var _o = this;
-        if (_o === proto || _o == null || _o !== Object(_o)) return;
-        _slot(_o, name, v);
-      };
-    }
+      },
+      enumerable: false,
+      configurable: true,
+    };
     try { Object.defineProperty(proto, name, desc); } catch (eAc) {}
   }
 

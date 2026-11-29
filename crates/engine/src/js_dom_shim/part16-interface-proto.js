@@ -85,12 +85,22 @@
 
   // 属性：访问器形（getter 路由读；setter 见下）。原型自取值
   //（idlharness assert_throws_js 面）由 _k80Guard 的 proto 同一性分支抛 TypeError。
+  // 刀81：Event 实例内部槽真实现优先——`_makeEvent` 产物（part03）公开成员数据在
+  // own 内部槽 `_zwEvD`（own 物化降级面，idlharness assert_inherits 要求成员在原型
+  // 不在实例）；`defaultPrevented`/`srcElement` 为派生面（flag 镜像/target 别名）。
+  // 非 `_makeEvent` 产物无此槽，走既有路由转发（裸树域语义不变）。
   function _k80DefAcc(proto, name, writable) {
     if (typeof proto !== 'object' || proto === null) return;
     if (name in proto) return;
     var desc = {
       get: function () {
         var _o = this;
+        var _d = _o._zwEvD;
+        if (_d) {
+          if (name === 'defaultPrevented') return !!_o._defaultPrevented;
+          if (name === 'srcElement') return _d.target;
+          if (name in _d) return _d[name];
+        }
         var _lg = _k80Deleg.get(_o);
         // 委托回环＝裸域无更近供给——返 undefined（刀79 前缺席语义）。
         if (_lg && _lg[name]) return undefined;
@@ -108,26 +118,27 @@
       enumerable: false,
       configurable: true,
     };
-    if (writable) {
-      desc.set = function (v) {
-        var _o = this;
-        if (_o === proto || _o == null) return;
-        var _lg = _k80Deleg.get(_o);
-        if (_lg && _lg[name]) { _k80Slot(_o, name, v); return; }
-        if (!_lg) { _lg = {}; _k80Deleg.set(_o, _lg); }
-        _lg[name] = true;
-        try { _o[name] = v; } finally { _lg[name] = false; }
-      };
-    } else {
-      // readonly routed：裸树域赋值落 own 槽（shim detached/XML face 对裸元素
-      // 的 own 写契约，part03 createElementNS 起）；proxy 域 set trap 先行永不
-      // 到此；原型面/null 静默忽略（sloppy 赋值刀79 前语义）。
-      desc.set = function (v) {
-        var _o = this;
-        if (_o === proto || _o == null || _o !== Object(_o)) return;
-        _k80Slot(_o, name, v);
-      };
-    }
+    // setter（刀81 统一形）：Event 内部槽域（`_zwEvD`）——槽内成员一律回写槽（IDL
+    // readonly 成员在旧 own 数据属性形态一直可写，initEvent/initCustomEvent 重置面
+    // 依赖；srcElement/defaultPrevented 派生面无槽键，静默丢弃＝sloppy readonly
+    // spec 语义，R138 preventDefault 与 initEvent 同步写 flag 行自愈）；非 Event
+    // 产物——writable 走既有委托（回环落 own 槽），readonly 落 own 槽（detached/
+    // XML face own 写契约，part03 createElementNS 起）。
+    desc.set = function (v) {
+      var _o = this;
+      if (_o === proto || _o == null || _o !== Object(_o)) return;
+      var _d = _o._zwEvD;
+      if (_d) {
+        if (name in _d) { _d[name] = v; return; }
+        return;
+      }
+      var _lg = _k80Deleg.get(_o);
+      if (_lg && _lg[name]) { _k80Slot(_o, name, v); return; }
+      if (!writable) { _k80Slot(_o, name, v); return; }
+      if (!_lg) { _lg = {}; _k80Deleg.set(_o, _lg); }
+      _lg[name] = true;
+      try { _o[name] = v; } finally { _lg[name] = false; }
+    };
     try { Object.defineProperty(proto, name, desc); } catch (_k80eAc) {}
   }
 

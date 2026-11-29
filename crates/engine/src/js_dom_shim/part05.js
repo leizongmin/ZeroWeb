@@ -19302,6 +19302,25 @@
         });
       } catch (_e138se) {}
     }
+    // 刀81（wptfyi-dom DC-2，2026-11-29）：cancelBubble accessor 上原型（spec
+    // `dom-event-cancelbubble`，legacy IE 别名 = stop propagation flag）。R29 旧
+    // own defineProperty（_makeEvent）随实例 own 物化降级移除——原型版为唯一供给
+    //（R26/R29 语义逐字保留：getter 返 flag；setter true 置 flag＝stopPropagation
+    // 等效；false no-op——flag 只能 initEvent 清，_dispatchWithBubble finally 重置）。
+    if (!Object.prototype.hasOwnProperty.call(_r138EP, 'cancelBubble')) {
+      try {
+        Object.defineProperty(_r138EP, 'cancelBubble', {
+          get: function() { return this._propagationStopped; },
+          set: function(v) {
+            // 设 true → 置 stop propagation flag（spec cancelBubble setter：true 时
+            // 「set this's stop propagation flag」，等同 stopPropagation）。设 false →
+            // no-op（flag 不可被 setter 清，只能 initEvent 重置）。
+            if (v) { this._propagationStopped = true; }
+          },
+          configurable: true, enumerable: false,
+        });
+      } catch (_e138cb) {}
+    }
     for (var _r138k in _r138Defs) {
       if (Object.prototype.hasOwnProperty.call(_r138Defs, _r138k)
           && !_r138EP.hasOwnProperty(_r138k)) {
@@ -19331,11 +19350,14 @@
 
   globalThis.CustomEvent = function CustomEvent(type, options) {
     var ev = _makeEvent(type, options);
+    Object.setPrototypeOf(ev, globalThis.CustomEvent.prototype);
     // js-dom M4 R110：spec CustomEventInit.detail 缺省 **null**（`detail: any = null`）——
     // `_makeEvent` 落 undefined（Event 语义），CustomEvent 构造路径补 null（WPT
     // Event-init-while-dispatching "detail setter should short-circuit" 期望 null）。
+    // 刀81：detail 赋值须在 setPrototypeOf **之后**——detail accessor（泛化臂）在
+    // CustomEvent.prototype；先写后换链则 [[Set]] 落 Event.prototype 链无 setter
+    // ＝直建 own，遮蔽原型继承面（idlharness must-inherit "detail" 假败）。
     if (ev.detail === undefined) ev.detail = null;
-    Object.setPrototypeOf(ev, globalThis.CustomEvent.prototype);
     return ev;
   };
   globalThis.CustomEvent.prototype = Object.create(globalThis.Event.prototype);

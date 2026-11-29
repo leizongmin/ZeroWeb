@@ -22105,7 +22105,40 @@
 
   function _makeEvent(type, options) {
     options = options || {};
+    // 刀81（wptfyi-dom DC-2，2026-11-29）：Event 实例公开 IDL 成员从 own 物化降级为
+    // 内部槽 `_zwEvD` ＋ Event.prototype accessor 真实现（part05 R138 事件方法族/
+    // returnValue/srcElement accessor＋part16 lead 属性 accessor）——idlharness
+    // assert_inherits 判据首步 `hasOwnProperty` 查 own：own 物化使「Event/CustomEvent
+    // interface: new XxxEvent(...) must inherit property X with the proper type」
+    // 33 行全簇假败（own 遮蔽原型继承面）。降级后实例 own 只剩：isTrusted
+    //（[LegacyUnforgeable]——idlharness assert_own_property 分支要求实例 own，
+    // R312 redispatch defineProperty 翻 false 同面）、`_` 私字段（dispatch 引擎
+    // 后端，勿删）与内部槽 `_zwEvD`。composedPath/preventDefault/stopPropagation/
+    // stopImmediatePropagation/returnValue/srcElement 供给面在 part05 R138 原型族
+    //（旧 own 版与原型版语义逐字相同，own 遮蔽解除后原型版即唯一供给）；
+    // cancelBubble accessor 亦上原型（R138 同 IIFE 补挂）。
+    // https://webidl.spec.whatwg.org/#interface-prototype-object
     var ev = {
+      // spec canceled/stopped dispatch flags——公开成员后端（勿删私字段；
+      // R105 passive 面 `_zwInPassive`、R3244 派发路径 `_composedPath` 由
+      // _dispatchWithBubble 维护）。
+      _defaultPrevented: false,
+      _propagationStopped: false,
+      _immediateStopped: false,
+      _composedPath: null,
+      _composedPathFlags: null,
+      // spec（合成事件恒 false）。R312（js-dom M4）：`__zwTrusted` 内部口——宿主
+      // （runner/wpt-runner 注入的 DOMContentLoaded/load 等页面生命周期事件）合成
+      // 的事件按 UA 派发语义 isTrusted=true（WPT Event-dispatch-redispatch 断言
+      // 「Received DOMContentLoaded event should be trusted」——页面脚本无法经
+      // Event 构造器置位（spec），只有 UA 侧（本注入点）可trusted）。
+      isTrusted: !!options.__zwTrusted,
+    };
+    // 内部槽：公开 IDL 成员数据——Event.prototype accessor 真实现读取；writable
+    // 通道经同 accessor setter 回写（initEvent/initCustomEvent/initXxxEvent 与
+    // dispatch 引擎 `ev.target = x`/`ev.eventPhase = p` 等写面透明；子类构造器
+    //（_defineEventSubclass）父链 props 写面走 own 直写不受影响）。
+    ev._zwEvD = {
       // net-api M3-S2：type 为 DOMString（`new ProgressEvent(null)` → 'null'——
       // progressevent-constructor 转换面）。
       type: String(type),
@@ -22116,19 +22149,8 @@
       // 使 composed 事件（shadow 边界穿越派发）永不生效（WPT event-global shadow 用例）。
       composed: !!options.composed,
       eventPhase: 0, // spec NONE=0
-      // spec（合成事件恒 false）。R312（js-dom M4）：`__zwTrusted` 内部口——宿主
-      // （runner/wpt-runner 注入的 DOMContentLoaded/load 等页面生命周期事件）合成
-      // 的事件按 UA 派发语义 isTrusted=true（WPT Event-dispatch-redispatch 断言
-      // 「Received DOMContentLoaded event should be trusted」——页面脚本无法经
-      // Event 构造器置位（spec），只有 UA 侧（本注入点）可trusted）。
-      isTrusted: !!options.__zwTrusted,
       target: null,
       currentTarget: null,
-      // srcElement（js-dom M4 R32，spec `dom-event-srcelement`）：Event.target 的 legacy IE 别名（IDL
-      // [LegacyLenientThis] getter 返 target）。初始 null（dispatch 前 target 未设），dispatch 期返 target。
-      // 与 defaultPrevented/cancelBubble 同款「公开镜像」——此处占位 null，真正的 getter 经下方
-      // defineProperty 定义（读 this.target，dispatch 时 target 更新即反映）。
-      srcElement: null,
       // R150（js-dom M4）：timeStamp 量化——定时侧信道缓解（WPT
       // Event-timestamp-safe-resolution：千样本 GCD ≥ 5µs——真实浏览器对 Event
       // timeStamp 施加 coarse 粒度防 timing attack；高分辨率原值使相邻构造事件的
@@ -22145,87 +22167,7 @@
         return Math.ceil(t * 10) / 10;
       })(),
       detail: options.detail, // CustomEvent 用；Event 读得 undefined（spec 一致）
-      defaultPrevented: false, // 公开镜像（dispatch 读 _defaultPrevented，勿删私字段）
-      _defaultPrevented: false,
-      _propagationStopped: false,
-      _immediateStopped: false,
-      // cancelBubble（js-dom M4 R26/R29，spec `dom-event-cancelbubble`）：stop propagation flag 的公开别名
-      //（legacy IE）。R26 为普通 data 属性（值镜像，stopPropagation 同步设 true），但 setter 无副作用——
-      // 外部 `ev.cancelBubble = true` 不止上溯。R29 改 defineProperty getter/setter 直接以 _propagationStopped
-      //（= stop propagation flag）为后端：getter 返 flag；setter 设 true→置 flag（等同 stopPropagation，dispatch
-      // bubble/capture 循环读 flag 止上溯），设 false→no-op（spec：flag 一旦设除非 initEvent 否则不可清）。
-      // _dispatchWithBubble finally 重置 flag（spec concept-event-dispatch 步骤14，dispatch 后 cancelBubble=false）。
-      // 与 R28 returnValue 同款「defineProperty getter/setter + 私 flag 后端」模式。
-      // composedPath（R3244）：DOM §4.3——dispatch 期间返事件路径（target→祖先→document→window），
-      // 非 dispatch（前后）返 []。`_composedPath` 由 _dispatchWithBubble / globalThis.dispatchEvent 在派发期
-      // 填充、finally 清空（spec：dispatch flag unset 时返空）。事件委托（e.composedPath()[0] === target）
-      // + 祖先匹配（path.includes(ancestor)）高频。
-      _composedPath: null,
-      _composedPathFlags: null,
-      composedPath: function() {
-        if (!this._composedPath) return [];
-        // WC-M3 切片 8 第二增量：closed shadow tree 隐藏（spec dom-event-composedpath
-        // ——per-item 预计算 flags + level 计数；mutation 稳定）。
-        return globalThis.__zwCpClosedFilter
-          ? globalThis.__zwCpClosedFilter(this._composedPath, this._composedPathFlags, this.currentTarget)
-          : this._composedPath.slice();
-      },
-      preventDefault: function() {
-        // R105：in passive listener flag 期间 no-op（spec：passive listener 的 preventDefault
-        // 不设 canceled flag）。`_zwInPassive` 由 _dispatchToListeners 的 fire 包裹维护。
-        if (this._zwInPassive) return;
-        if (this.cancelable) { this.defaultPrevented = true; this._defaultPrevented = true; }
-      },
-      stopPropagation: function() { this._propagationStopped = true; },
-      stopImmediatePropagation: function() {
-        this._immediateStopped = true;
-        this._propagationStopped = true;
-      }
     };
-    // js-dom M4 R28：`Event.returnValue`（spec `dom-event-returnvalue`，legacy IE 别名 = !canceled flag）。
-    // getter 返 `!_defaultPrevented`（canceled flag 的反向镜像）；setter：设 false 仅当 cancelable 时触发
-    // preventDefault（设 canceled），cancelable=false 或已 canceled 后设 true 均 no-op。WPT Event-returnValue：
-    // 初始 true / preventDefault(cancelable)→false / returnValue=false(cancelable)→prevent / initEvent 重置 /
-    // returnValue=true 已 canceled 后 no-op。用 defineProperty（getter/setter，非普通 data 属性——setter 需
-    // 触发 prevent 副作用）。
-    Object.defineProperty(ev, 'returnValue', {
-      enumerable: false,
-      configurable: true,
-      get: function() { return !this._defaultPrevented; },
-      set: function(v) {
-        // 仅 cancelable 且设 false 时触发 preventDefault（设 canceled flag）。设 true 永远 no-op（spec：canceled
-        // flag 一旦设不可清）。cancelable=false 时任何设值 no-op（WPT "no effect if cancelable is false"）。
-        // R105：passive listener 内同 preventDefault 语义（no-op，spec invoke 步骤 8）。
-        if (!v && this.cancelable && !this._zwInPassive) { this.defaultPrevented = true; this._defaultPrevented = true; }
-      }
-    });
-    // js-dom M4 R29：`Event.cancelBubble` setter dispatch 副作用（spec `dom-event-cancelbubble`）。R26 用普通 data
-    // 属性镜像 stopPropagation 设值，但 `ev.cancelBubble = true` 无副作用不止上溯。R29 改 defineProperty，后端直
-    // 接复用 stop propagation flag `_propagationStopped`：getter 返 flag；setter 设 true→置 flag（等同 stopPropagation，
-    // _dispatchWithBubble capture/target/bubble 三循环均读此 flag 止上溯），设 false→no-op（spec：stop propagation
-    // flag 一旦设除非 initEvent 重新初始化否则不可清——WPT "cancelBubble=false must have no effect"）。WPT 覆盖：
-    // 初始 false / stopPropagation→true / cancelBubble=false no-op / dispatch bubble 循环止上溯 / dispatch 后 flag
-    // 清（_dispatchWithBubble finally 重置 _propagationStopped）→ cancelBubble=false。
-    Object.defineProperty(ev, 'cancelBubble', {
-      enumerable: false,
-      configurable: true,
-      get: function() { return this._propagationStopped; },
-      set: function(v) {
-        // 设 true → 置 stop propagation flag（spec cancelBubble setter：true 时「set this's stop propagation flag」，
-        // 等同 stopPropagation）。设 false → no-op（flag 不可被 setter 清，只能 initEvent 重置）。
-        if (v) { this._propagationStopped = true; }
-      }
-    });
-    // js-dom M4 R32：`Event.srcElement`（spec `dom-event-srcelement`，legacy IE 别名 = target）。IDL getter
-    // [LegacyLenientThis] 返 target——dispatch 前 target=null 故 srcElement=null；dispatch 期 target 已设故
-    // srcElement=target。用 defineProperty getter 读 this.target（dispatch 时 target 更新即反映，与普通 data 属性
-    // 占位 null 不同——占位会在 dispatch 后读 null 而非 target）。WPT event-src-element-nullable：new Event 读
-    // null + dispatch 后 listener 读非 null。setter 不定义（spec 只读，赋值静默丢弃，JS 默认行为）。
-    Object.defineProperty(ev, 'srcElement', {
-      enumerable: false,
-      configurable: true,
-      get: function() { return this.target; }
-    });
     // uievents-compat M3（2026-10-03）：Event.prototype 原型链挂接——_makeEvent 产物
     // 此前是裸对象，泛型派发事件（click 等 `__zw_dispatch_event` 泛型分支、UA trusted
     // 生命周期事件）缺 Event 常量（AT_TARGET/BUBBLING_PHASE——WPT
