@@ -6102,6 +6102,11 @@ fn indexeddb_window_wrapper(path: &str, support: &[(&str, &str)], case_source: &
 }
 
 pub(crate) fn any_js_window_wrapper(path: &str, support: &[(&str, &str)], case_source: &str) -> String {
+    // 刀86（wptfyi-dom）：骨架补 `<div id=log></div>` 对齐 wptserve 对 .any.js /
+    // .window.js 的标准页面包装（上游 wptserve handler 生成同款 log 容器）——
+    // idlharness 接口成员测试的 obj 表达式依赖它（如 dom.idl Node 面的
+    // `document.querySelector("[id]").attributes[0]`，缺元素时求值抛
+    // "Cannot read properties of null"＝75 行 obj-eval 集中假败）。
     let mut source = String::new();
     for (name, script) in support {
         let script = apply_wpt_substitutions(script);
@@ -6119,6 +6124,7 @@ pub(crate) fn any_js_window_wrapper(path: &str, support: &[(&str, &str)], case_s
         "<!doctype html><meta charset=\"utf-8\">{timeout_meta}\
          <script src=\"/resources/testharness.js\"></script>\
          <script src=\"/resources/testharnessreport.js\"></script>\
+         <div id=log></div>\
          <script>{source}</script>"
     )
 }
