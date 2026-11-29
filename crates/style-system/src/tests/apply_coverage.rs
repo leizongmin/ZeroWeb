@@ -198,8 +198,10 @@ fn test_apply_aspect_ratio() {
 
     let (ok, _) = apply("aspect-ratio", "invalid");
     assert!(!ok);
-    let (ok, _) = apply("aspect-ratio", "1 / 0");
-    assert!(!ok);
+    // 零分量退化比（k177）：合法语法受理落 no-ratio 槽
+    let (ok, s) = apply("aspect-ratio", "1 / 0");
+    assert!(ok);
+    assert_eq!(s.aspect_ratio, None);
 }
 
 // === Margin / Padding ===

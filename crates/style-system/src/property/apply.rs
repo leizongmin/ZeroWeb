@@ -2093,12 +2093,23 @@ pub fn apply_property_value_with_quirks(
                     Ok(v) => v,
                     Err(_) => return false,
                 };
-                if !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0 {
-                    // R3797：w==0 退化比（aspect-ratio:0/1，csswg #4572）——transferred
-                    // height = width/0 = inf，taffy 全链 NaN 污染（zero-or-infinity-001：
-                    // 红盒 100×inf，绿方块 y=NaN 不绘制）。css-sizing-4 §4.2 退化比按
-                    // 无 ratio 处理（content-based sizing）——解析拒绝 = aspect_ratio None。
+                if !w.is_finite() || !h.is_finite() || w < 0.0 || h < 0.0 {
+                    // 负值（`<number [0,∞]>` 语法拒负）与 inf/NaN（css-values-4
+                    // inf/-inf/NaN 仅 math function 内合法，裸 token 无效）拒收。
                     return false;
+                }
+                if w == 0.0 || h == 0.0 {
+                    // 刀 k177 勘形（css-values-4 §combine-ratio note + css-sizing-4
+                    // §4.2）：零分量退化比是**合法语法**（`<number [0,∞]>` 含 0），
+                    // 仅禁插值——解析拒绝使 CSS.supports('aspect-ratio','1 / 0') 恒
+                    // false（interpolation-testcommon `from [1 / 0]` assert_true 前置
+                    // 门全灭，21 键勘形）。受理落 no-ratio 槽：R3797 防线（taffy
+                    // transferred NaN 污染，zero-or-infinity-001）保留——None =
+                    // content-based sizing，gCS 折叠 'auto' 双侧同通道一致。
+                    style.aspect_ratio = None;
+                    style.aspect_ratio_wh = None;
+                    style.aspect_ratio_auto = has_auto;
+                    return true;
                 }
                 (w / h, Some((w, h)))
             } else {

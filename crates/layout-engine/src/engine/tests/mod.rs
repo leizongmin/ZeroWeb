@@ -1098,3 +1098,4 @@ mod r5513_flex_calc_margin_intrinsic_tests;
 /// plain 无壳形与 inline-block 块容器语义回归守卫。
 mod r5514_inline_cb_transparent_tests;
 mod r5515_grid_replaced_specified_pct_contribution_tests;
+mod r5518_inherit_fold_probe_tests;

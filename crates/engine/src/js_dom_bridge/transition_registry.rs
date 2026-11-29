@@ -305,7 +305,7 @@ fn cancel_disqualified_entries(
 /// [`register_property_if_changed`] strict 门，清单内属性若 strict 臂缺席恒
 /// REG-STRICT 拒（不启动），但显式声明位仍会进管辖（无害冗余）；新增名须与
 /// animation.rs strict 臂同批核对（r80 刀 R2 八名同批）。
-const TRANSITIONABLE_PROPERTIES: [&str; 102] = [
+const TRANSITIONABLE_PROPERTIES: [&str; 107] = [
     // 刀 k175（wptfyi-css，2026-11-29）：grid-template-columns/rows plain 面
     // 登记——css-grid-1 §7.4 by computed value（同构轨列表真插值 strict 臂
     // [`crate::animation::interpolate_track_lists_strict`]；异构对 strict None
@@ -453,6 +453,20 @@ const TRANSITIONABLE_PROPERTIES: [&str; 102] = [
     // 刀 Z：z-index as <integer>（css-transitions-1 §animations；strict 门
     // auto/小数端点 None 不登记，静态跳终值）。
     "z-index",
+    // 刀 k177（wptfyi-css，2026-11-30）：flexbox 数值族登记——css-flexbox-1
+    // §flex-grow/§flex-shrink <number [0,∞]>（负外推钳 0）、§order <integer>
+    //（css-values-4 §8.1.2 half towards +∞ 取整）、§flex-basis
+    // <length-percentage>（auto/content 关键字端点 strict None 不登记＝静态跳
+    // 终值，transition-start 咨询 [`interpolate_property_value_strict`]；值臂
+    // animation.rs 刀 k177 同批——清单 ⊆ strict 臂全集不变量）。
+    "flex-grow",
+    "flex-shrink",
+    "flex-basis",
+    "order",
+    // 刀 k177：aspect-ratio <ratio> 登记（css-sizing-4 §aspect-ratio；
+    // css-values-4 §combine-ratio 幂律——lenient 臂刀 FAM-F 已在位，本刀补
+    // strict 门：简并(0/∞ 分量)/auto 混形 None 不登记＝静态跳终值）。
+    "aspect-ratio",
 ];
 
 /// 离散型可过渡属性补充面——仅在本位 `transition-behavior: allow-discrete` 时并入

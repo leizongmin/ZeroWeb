@@ -962,6 +962,9 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         | "border-top-right-radius"
         | "border-bottom-left-radius"
         | "border-bottom-right-radius"
+        // 刀 k177：flex-basis（css-flexbox-1 §flex-basis-property <length-percentage>
+        // ——px/%/calc 混合臂同门，auto/content 关键字端点离散回落）。
+        | "flex-basis"
         | "transform-origin" => {
             // 刀 K1：端点严格解析（parse_px_strict，composite-add 同法）——非
             // <length> 端点（auto/min-content/全局关键字）不可插值 → 离散切换
@@ -1017,6 +1020,25 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         //（-0.5→-1）不符，用 `(v+0.5).floor()`）。auto 或非整数端点任一 →
         // 离散回落（css-values-4 §8.5.6 by computed value type）。
         "z-index" => match (parse_z_index_endpoint(from), parse_z_index_endpoint(to)) {
+            (Some(f), Some(s)) => {
+                format!("{}", (lerp(f as f64, s as f64, t) + 0.5).floor() as i64)
+            }
+            _ if t >= 0.5 => to.to_string(),
+            _ => from.to_string(),
+        },
+        // 刀 k177（wptfyi-css，2026-11-30）：flex-grow/flex-shrink 数值插值
+        //（css-flexbox-1 §flex-grow/§flex-shrink <number [0,∞]>——lerp 后钳 0，
+        // 负外推落 0；emission 与 gCS [`format_num`] 同形）；order 整数插值
+        //（css-values-4 §8.1.2 round half towards +∞，css-flexbox-1 §order-property
+        // 负值域合法无非负钳）。非数值/非整数端点任一 → 离散回落（css-values-4
+        // §8.5.6 by computed value type，z-index 臂门形镜像）。strict 臂同批在位
+        //（transition-start 咨询门）。
+        "flex-grow" | "flex-shrink" => match (parse_f64(from), parse_f64(to)) {
+            (Some(f), Some(s)) => crate::js_dom_bridge::computed_style::format_num(lerp(f, s, t).max(0.0), ""),
+            _ if t >= 0.5 => to.to_string(),
+            _ => from.to_string(),
+        },
+        "order" => match (parse_z_index_endpoint(from), parse_z_index_endpoint(to)) {
             (Some(f), Some(s)) => {
                 format!("{}", (lerp(f as f64, s as f64, t) + 0.5).floor() as i64)
             }
@@ -2250,6 +2272,10 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
         | "border-top-right-radius"
         | "border-bottom-left-radius"
         | "border-bottom-right-radius"
+        // 刀 k177：flex-basis <length-percentage>（css-flexbox-1 §flex-basis-property
+        // by computed value——auto/content/min-* /fit-content 关键字端点经
+        // [`parse_lp_terms`] 拒 → None 不启动过渡，静态跳终值）。
+        | "flex-basis"
         | "transform-origin" => interpolate_lp_token_strict(from, to, t),
         // wptfyi-css mask-border 刀：严格通道委托宽松臂（端点解析失败已在其内落
         // 离散翻转=保守基线；全局关键字端点的父链/initial 解析在通道进臂前完成
@@ -2316,6 +2342,28 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
         // （harness transitions 通道 expectFlip(from, to, -Infinity) 恒 to 形）；
         // CSSA/WAAPI 通道不经本门，lenient 50% 离散翻转（expectFlip 0.5 形）不变。
         "vertical-align" => None,
+        // 刀 k177（wptfyi-css，2026-11-30）：flexbox 数值族严格臂——
+        // flex-grow/flex-shrink <number [0,∞]>（css-flexbox-1 §flex-grow-property：
+        // 负外推钳 0，非数值端点 None＝不启动过渡）；order <integer>（css-values-4
+        // §8.1.2 整数插值 round half towards +∞，z-index 先例同形，负值域合法——
+        // css-flexbox-1 §order-property 无非负钳）；emission 与 gCS 串化同形
+        //（[`crate::js_dom_bridge::computed_style::format_num`] / 整数串）。
+        "flex-grow" | "flex-shrink" => {
+            let fa = parse_f64(from)?;
+            let ta = parse_f64(to)?;
+            Some(crate::js_dom_bridge::computed_style::format_num(
+                lerp(fa, ta, t).max(0.0),
+                "",
+            ))
+        }
+        "order" => {
+            let fa = parse_z_index_endpoint(from)?;
+            let ta = parse_z_index_endpoint(to)?;
+            Some(format!("{}", (lerp(fa as f64, ta as f64, t) + 0.5).floor() as i64))
+        }
+        // 刀 k177：aspect-ratio 严格门——委托刀 FAM-F 几何插值（css-values-4
+        // §combine-ratio 幂律，简并/auto 混形 None＝静态跳终值）。
+        "aspect-ratio" => interpolate_aspect_ratio(from, to, t),
         // wptfyi-css 刀 A3：text-shadow 严格门——两端点均为阴影列表（含 none=空表）
         // 即真实可插值（css-text-decor-3 §text-shadow interpolation：层差零阴影
         // 补齐，语料无关键字 no-interp 对形）；委托宽松臂。端点解析失败 None =
@@ -5259,6 +5307,7 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
     }
     use zero_css_parser::values::ColorValue;
     use zero_css_parser::values::LengthValue;
+    use zero_style_system::property::types::FlexBasisValue;
 
     match name {
         // k157（css-mixins shadow-animations × css-properties-values-api-1
@@ -5271,6 +5320,36 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         // <https://drafts.css-houdini.org/css-properties-values-api-1/#animation-of-custom-properties>
         _ if name.starts_with("--") => {
             std::sync::Arc::make_mut(&mut style.custom_properties).insert(name.to_string(), value.to_string());
+        }
+        // 刀 k177（wptfyi-css，2026-11-30）：flexbox 数值族动画写达臂——委托
+        // style-system 既有 static apply（apply.rs flex-grow/flex-shrink/flex-basis/
+        // order/aspect-ratio 臂全表受理：f64 非负/math、FlexBasisValue、i64、ratio
+        // 分量形）。此前无臂＝canonicalize apply+串化往返 ser1==ser0 恒 None——
+        // 插值产出静默丢弃、gCS/渲染恒回落级联静态值（CT/CSSA/WAAPI 全通道
+        // got=终值，flex-grow-interpolation 152F 勘形）。拒收（畸形串）槽位不动
+        // ＝宁缺勿错，k175 grid 臂同契约。
+        "flex-grow" | "flex-shrink" | "order" | "aspect-ratio" => {
+            zero_style_system::property::apply::apply_property_value(style, name, value);
+        }
+        // 刀 k177 追刀：flex-basis 值域非负（css-flexbox-1 §7.2.2
+        // `<length-percentage>`，负值无效）——负外推产物（at(-0.3) '-30.00px'）
+        // 被 parse_flex_basis 拒 → 槽位不动 → 级联显终值（flex-basis-interpolation
+        // at(-0.3) expected '0px' got '100px' 勘形）。同族 flex-grow/shrink 的
+        // `.max(0.0)` 插值钳在解析侧被 LP 语法层挡住，这里在写槽侧补钳：委托
+        // 既有 apply 拒收时 parse_lp_terms 重提 + 钳 0 落 Px/Percentage（r72
+        // Delta C width/height 写槽钳先例形；auto/content 走委托臂不受影响）。
+        // <https://drafts.csswg.org/css-flexbox-1/#flex-basis-property>
+        "flex-basis" => {
+            if let Some((px, pct)) = (!zero_style_system::property::apply::apply_property_value(style, name, value))
+                .then(|| parse_lp_terms(value))
+                .flatten()
+            {
+                style.flex_basis = FlexBasisValue::Length(if pct != 0.0 {
+                    LengthValue::Percentage(pct.max(0.0))
+                } else {
+                    LengthValue::Px(px.max(0.0))
+                });
+            }
         }
         "opacity" => {
             if let Some(v) = parse_f64(value) {
@@ -6183,23 +6262,9 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
                 _ => zero_style_system::FontVariantCapsValue::Normal,
             };
         }
-        // 刀 FAM-F：aspect-ratio 采样值落盘（css-sizing-4 §aspect-ratio）——
-        // `auto` → 槽位 (None, auto=true)；`auto w / h`／`w / h`／bare `N` →
-        // (Some(w/h 合并值), auto?)。解析失败（简并/非数形）不动样式 =
-        // canonicalize None 回落级联（零回归方向）。
-        "aspect-ratio" => {
-            if value.trim().eq_ignore_ascii_case("auto") {
-                style.aspect_ratio = None;
-                style.aspect_ratio_auto = true;
-                style.aspect_ratio_wh = None;
-            } else if let Some((auto, w, h)) = parse_aspect_ratio_decl(value) {
-                style.aspect_ratio = Some((w / h) as f32);
-                style.aspect_ratio_auto = auto;
-                // 插值采样产物为合并比值——分量原形清空，串化回落 `r / 1`
-                // 规范形（刀 FAM-F `0.25 / 1` 形不变）。
-                style.aspect_ratio_wh = None;
-            }
-        }
+        // 刀 FAM-F aspect-ratio 采样值落盘臂已并入刀 k177 flexbox 数值族委托臂
+        //（apply.rs aspect-ratio 臂超集：auto 前缀/保形 wh/零分量 no-ratio 折叠
+        // 同拒收契约），勿在下方重复登记（unreachable pattern）。
         _ => {
             // 其他属性暂不支持动画覆盖
         }
@@ -8930,6 +8995,77 @@ mod tests {
             "1 / 1"
         );
         assert_eq!(interpolate_property_value("aspect-ratio", "auto", "2 / 1", 0.3), "auto");
+    }
+
+    // 刀 k177 钉测：flexbox 数值族 lenient/strict 双臂——flex-grow/flex-shrink
+    // <number [0,∞]> 负外推钳 0、order <integer> round half towards +∞、
+    // flex-basis <length-percentage> px/% 域插值与关键字端点离散回落
+    //（css-flexbox-1 §flex-grow/§flex-shrink/§order/§flex-basis）。
+    #[test]
+    fn test_k177_flex_number_interp() {
+        // flex-grow：1→2 线性（语料 at(-0.3) 期望 '0.7'、at(0.5) '1.5'）。
+        assert_eq!(interpolate_property_value("flex-grow", "1", "2", -0.3), "0.7");
+        assert_eq!(interpolate_property_value("flex-grow", "1", "2", 0.5), "1.5");
+        // 负外推钳 0（语料 at(-5) 期望 '0'）。
+        assert_eq!(interpolate_property_value("flex-grow", "1", "2", -5.0), "0");
+        // flex-shrink 0→1 负外推钳 0（语料 at(-0.3) 期望 '0'）。
+        assert_eq!(interpolate_property_value("flex-shrink", "0", "1", -0.3), "0");
+        // 非数值端点 → 离散回落（t<0.5 from 原文、t≥0.5 to）。
+        assert_eq!(interpolate_property_value("flex-grow", "initial", "2", 0.3), "initial");
+        assert_eq!(interpolate_property_value("flex-grow", "initial", "2", 0.6), "2");
+        // strict 门：数值对 Some、关键字端点 None（transition 不启动＝静态跳终值）。
+        assert_eq!(
+            interpolate_property_value_strict("flex-grow", "1", "2", 0.5),
+            Some("1.5".to_string())
+        );
+        assert_eq!(interpolate_property_value_strict("flex-grow", "auto", "2", 0.5), None);
+    }
+
+    #[test]
+    fn test_k177_order_integer_interp() {
+        // order：10→20（语料 at(-0.5) 期望 '5'、at(0.6) '16'、at(1.5) '25'）。
+        assert_eq!(interpolate_property_value("order", "10", "20", -0.5), "5");
+        assert_eq!(interpolate_property_value("order", "10", "20", 0.6), "16");
+        assert_eq!(interpolate_property_value("order", "10", "20", 1.5), "25");
+        // 负值域合法（css-flexbox-1 §order-property <integer> 无非负钳）。
+        assert_eq!(interpolate_property_value("order", "-10", "10", 0.5), "0");
+        // 非整数端点 → 离散回落。
+        assert_eq!(interpolate_property_value("order", "10.5", "20", 0.3), "10.5");
+        assert_eq!(
+            interpolate_property_value_strict("order", "10", "20", 0.5),
+            Some("15".to_string())
+        );
+        assert_eq!(interpolate_property_value_strict("order", "auto", "20", 0.5), None);
+    }
+
+    #[test]
+    fn test_k177_flex_basis_lp_interp() {
+        // %↔%（语料 neutral→2% at(-0.3) 期望 '0.7%'；emission {:.2} 形，harness
+        // roundNumbers 双侧归一）。
+        assert_eq!(interpolate_property_value("flex-basis", "1%", "2%", -0.3), "0.70%");
+        // px↔px（语料 0px→100px at(0.4) 期望 '40px'）。
+        assert_eq!(interpolate_property_value("flex-basis", "0px", "100px", 0.4), "40.00px");
+        // 关键字端点 → 离散回落；strict None＝transition 不启动。
+        assert_eq!(interpolate_property_value("flex-basis", "auto", "2%", 0.3), "auto");
+        assert_eq!(interpolate_property_value("flex-basis", "auto", "2%", 0.6), "2%");
+        assert_eq!(
+            interpolate_property_value_strict("flex-basis", "1%", "2%", 0.5),
+            Some("1.50%".to_string())
+        );
+        assert_eq!(interpolate_property_value_strict("flex-basis", "auto", "2%", 0.5), None);
+        // aspect-ratio strict 门：简并/auto 混形 None、合法对幂律 Some。
+        assert_eq!(
+            interpolate_property_value_strict("aspect-ratio", "0.5", "2", 0.5),
+            Some("1 / 1".to_string())
+        );
+        assert_eq!(
+            interpolate_property_value_strict("aspect-ratio", "auto", "2 / 1", 0.5),
+            None
+        );
+        assert_eq!(
+            interpolate_property_value_strict("aspect-ratio", "1 / 0", "1 / 1", 0.5),
+            None
+        );
     }
 
     // 刀 FAM-F 钉测（r3 fail-stop 修）：不可加 add 帧预合成＝有效值取 underlying

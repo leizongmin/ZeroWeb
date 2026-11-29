@@ -18262,16 +18262,27 @@
         // v3 端点预合成臂）；spec 分类面（css-masking-1 §3.5–3.9）同影族一致。
         var _zwIsMb = _zp === 'mask-border-slice' || _zp === 'mask-border-width' ||
           _zp === 'mask-border-outset';
+        // 刀 k177（wptfyi-css，2026-11-30）：aspect-ratio 入引擎合成分类——
+        // css-values-4 §combine-ratio not-additive（add 帧 Vresult=Va），引擎
+        // compose_animation_value FAM-F 臂恒返 underlying；混合 op 帧族
+        //（replace 0% + add 100%，compositing 页 oracle）走 _zwMbMixed 帧级
+        // composite 保形透传（WAC 刀 mask-border 同形），Rust 侧合成
+        // animation-composition 帧内声明，引擎 ② 混合臂端点预合成（add 帧
+        // endpoint'=underlying ⊕ endpoint = underlying）→ replace lerp 幂律。
+        // shim 分类面此前不含 → _zwComposeAddKeyframes 白名单拒 → unsafe 不注册
+        // → WAAPI compositing 残 2F got 恒 underlying '2 / 1 '（CSSA 同形全
+        // Pass＝引擎链无恙唯 shim 门独病法证形）。
+        var _zwIsAr = _zp === 'aspect-ratio';
         // fame2b（wptfyi-css，2026-11-22）：sizing 六长手 LP 同 mask-border 门形——
         // 引擎合成域门已收（animation.rs 域门＋compose LP 臂＋插值 LP 臂），spec
         // 分类面（web-animations-1 §5.4.4）同影族一致；混合 op 帧级 composite
         // 保形透传（_zwMbMixed 同语义，引擎 ② 混合臂端点预合成消费）。
         var _zwIsLp = _zp === 'width' || _zp === 'height' || _zp === 'max-width' ||
           _zp === 'max-height' || _zp === 'min-width' || _zp === 'min-height';
-        if (!_zwIsMb && !_zwIsLp && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
+        if (!_zwIsMb && !_zwIsLp && !_zwIsAr && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
         var _u = _ops[0];
         for (var _oi = 1; _oi < _ops.length; _oi++) { if (_ops[_oi] !== _u) { _u = ''; break; } }
-        if ((_zwIsMb || _zwIsLp) && _u === '') { _zwMbMixed = true; continue; }
+        if ((_zwIsMb || _zwIsLp || _zwIsAr) && _u === '') { _zwMbMixed = true; continue; }
         if (_u !== 'add' && _u !== 'accumulate') { _zwEngOk = false; break; }
         if (_zwUniOp === '') { _zwUniOp = _u; }
         else if (_zwUniOp !== _u) { _zwEngOk = false; break; }
@@ -18345,13 +18356,24 @@
           // §8.5.6）＋apply 写臂（parse_content_visibility 三关键字受理 auto）
           // ＋flip_eased_adopts §4.1 臂＋canonicalize 串化（content_visibility_str
           // 'auto' 恒等）＝ZW-BOUNDARY-Q A/B 组 raw 逐 at 正确实证。
+          // 刀 k177（wptfyi-css，2026-11-30，zw-ar-autoshim-k177）：aspect-ratio
+          // 裸 'auto' 端点豁免——③ 门对 auto→2/1 端点对置 unsafe 不注册
+          //（本页 WAAPI 残 7F：at(-0.3)/(0)/(0.3) 期望 'auto'、at(0.5)+ 期望
+          // '2 / 1'，got 恒 underlying '0.5 / 1 '＝shim 门独病法证形；CSSA 通道
+          // 同端点组全 Pass＝引擎离散链无恙）。引擎链在位：interpolate_property_value
+          // aspect-ratio 臂（刀 FAM-F，parse_aspect_ratio_decl('auto')=None →
+          // 离散翻转 css-values-4 §8.5.6）＋apply 写臂（刀 k177 委托臂 'auto'
+          // 受理 aspect_ratio_auto 槽）＋canonicalize（aspect_ratio_str(None,
+          // None,true)='auto' 恒等）。零分量退化端点（'1 / 0'）非裸关键字不中
+          // regex；auto 混形对（'auto 1 / 1'→'2 / 1'）端点非裸关键字亦不中。
           // https://drafts.csswg.org/web-animations-1/#processing-a-keyframes-argument
           if (_zgvT.indexOf('calc-size(') >= 0 || _zgvT.indexOf('random(') >= 0 ||
               (/^(auto|fit-content|min-content|max-content|stretch|normal|neutral)$/.test(_zgvT) &&
                !(_zwWaapiPropKebab(_zgk) === 'columns' || _zwWaapiPropKebab(_zgk) === 'column-count' ||
                  _zwWaapiPropKebab(_zgk) === 'column-width' || _zwWaapiPropKebab(_zgk) === 'column-height' ||
                  _zwWaapiPropKebab(_zgk) === 'column-fill' ||
-                 _zwWaapiPropKebab(_zgk) === 'content-visibility'))) {
+                 _zwWaapiPropKebab(_zgk) === 'content-visibility' ||
+                 _zwWaapiPropKebab(_zgk) === 'aspect-ratio'))) {
             _zwUnsafe = true; break;
           }
         }

@@ -421,10 +421,16 @@ fn test_apply_property_aspect_ratio_number() {
 }
 
 #[test]
-/// apply_property_value 对 aspect-ratio: 除零返回 false
+/// apply_property_value 对 aspect-ratio: 零分量退化比（刀 k177 订正）——
+/// 合法语法（css-values-4 `<number [0,∞]>` 含 0，CSS.supports('1 / 0')=true，
+/// css-sizing/animation/aspect-ratio-interpolation.html `from [1 / 0]` 前置门），
+/// 受理落 no-ratio 槽（css-sizing-4 §4.2 退化按 content-based sizing；
+/// css-values-4 §combine-ratio 零分量禁插值）。
 fn test_apply_property_aspect_ratio_divide_by_zero() {
     let mut style = ComputedStyle::default();
-    assert!(!apply_property_value(&mut style, "aspect-ratio", "1 / 0"));
+    assert!(apply_property_value(&mut style, "aspect-ratio", "1 / 0"));
+    assert_eq!(style.aspect_ratio, None);
+    assert_eq!(style.aspect_ratio_wh, None);
 }
 
 #[test]

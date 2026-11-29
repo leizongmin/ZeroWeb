@@ -834,6 +834,35 @@ pub fn inherit_property(parent: &ComputedStyle, child: &mut ComputedStyle, prope
             child.transform_origin_declared = parent.transform_origin_declared;
             true
         }
+        // 刀 k177（wptfyi-css，2026-11-30）：flexbox 数值族显式 `inherit` 折叠——
+        // css-flexbox-1 §flex-grow/§flex-shrink/§order/§flex-basis + css-sizing-4
+        // §aspect-ratio（均 Inherited: no——本臂只服务显式 `inherit` 关键字声明，
+        // css-cascade-4 §default-keywords inherit = 父 computed value，与继承性质
+        // 无关）。此前缺席＝inherit_property no-op（_ => false）→ 子槽保持
+        // ComputedStyle::default() 初值（flex-grow-interpolation `inherit→2` 全
+        // 通道 got 插值自 0 实证；探针 r5518 双属性定谳）。
+        "flex-grow" => {
+            child.flex_grow = parent.flex_grow;
+            true
+        }
+        "flex-shrink" => {
+            child.flex_shrink = parent.flex_shrink;
+            true
+        }
+        "flex-basis" => {
+            child.flex_basis = parent.flex_basis.clone();
+            true
+        }
+        "order" => {
+            child.order = parent.order;
+            true
+        }
+        "aspect-ratio" => {
+            child.aspect_ratio = parent.aspect_ratio;
+            child.aspect_ratio_wh = parent.aspect_ratio_wh;
+            child.aspect_ratio_auto = parent.aspect_ratio_auto;
+            true
+        }
         _ => false,
     }
 }
