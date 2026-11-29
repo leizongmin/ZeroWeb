@@ -15407,17 +15407,20 @@
       var _hp = globalThis.HTMLCollection && globalThis.HTMLCollection.prototype;
       if (_hp && !_hp.__zwHCWired) {
         Object.defineProperty(_hp, '__zwHCWired', { value: true, enumerable: false, configurable: false });
+        var _zwHCLenGet = function () {
+          if (!this || !this.__zwHC) throw new TypeError('Illegal invocation');
+          return this.__zwHC().length;
+        };
+        try { Object.defineProperty(_zwHCLenGet, 'name', { value: 'get length', writable: false, enumerable: false, configurable: true }); } catch (_eHCLn) {}
         Object.defineProperty(_hp, 'length', {
-          get: function () {
-            if (!this || !this.__zwHC) throw new TypeError('Illegal invocation');
-            return this.__zwHC().length;
-          },
+          get: _zwHCLenGet,
           // WebIDL 属性/操作在接口 prototype 上 enumerable:true（for-in 可见——
           // document.forms iteration 期望 ["0","1","2","item","namedItem","length"]）。
-          set: function () {}, enumerable: true, configurable: true,
+          // readonly 属性无 set 键（idlharness「property should not have a setter」）。
+          enumerable: true, configurable: true,
         });
         Object.defineProperty(_hp, 'item', {
-          value: function (i) {
+          value: function item(i) {
             if (!this || !this.__zwHC) throw new TypeError('Illegal invocation');
             var n = this.__zwHC(), u = _zwToUint32(i);
             return u < n.length ? n[u] : null;
@@ -15425,7 +15428,7 @@
           writable: true, enumerable: true, configurable: true,
         });
         Object.defineProperty(_hp, 'namedItem', {
-          value: function (name) {
+          value: function namedItem(name) {
             if (!this || !this.__zwHC) throw new TypeError('Illegal invocation');
             var els = this.__zwHC();
             var s = String(name);
@@ -19273,7 +19276,9 @@
     return ev;
   };
   if (typeof globalThis.Event.prototype.initEvent !== 'function') {
-    globalThis.Event.prototype.initEvent = function (type, bubbles, cancelable) {
+    globalThis.Event.prototype.initEvent = function initEvent(type) {
+      // WebIDL 原型操作错误 receiver 须 TypeError（idlharness this=null/{} throwOrReject）。
+      if (!this || !(this instanceof globalThis.Event)) throw new TypeError('Illegal invocation');
       // js-dom M4 R110：spec `dom-event-initevent`「If this's dispatch flag is set, then
       // return」——派发中 initEvent 是 no-op（WPT Event-init-while-dispatching "Calling
       // initEvent while dispatching"）。`_zwDispatching` 由 _dispatchWithBubble 维护
@@ -19284,6 +19289,10 @@
       if (arguments.length < 1) {
         throw new globalThis.TypeError("Failed to execute 'initEvent' on 'Event': 1 argument required, but only 0 present.");
       }
+      // minOverloadLength：optional 参数不计 .length——形参收 1，可选参从 arguments 取
+      //（idlharness「property has wrong .length expected 1」）。
+      var bubbles = arguments[1];
+      var cancelable = arguments[2];
       // js-dom M4 R106：spec `dom-eventtarget-dispatchevent` 步骤 1——event 的 initialized
       // flag 未设时 dispatchEvent 抛 InvalidStateError。createEvent 返回的事件带
       // `_zwUninitialized`（构造器路径不设——new Event() 即已初始化），initEvent 清除。
@@ -19453,7 +19462,9 @@
   // initCustomEvent——legacy 合成事件初始化（与 createEvent('CustomEvent') + initEvent 配对，spec）。
   // 镜像 initEvent 设 type/bubbles/cancelable + 设 detail。guard 幂等（不覆盖既有定义）。
   if (typeof globalThis.CustomEvent.prototype.initCustomEvent !== 'function') {
-    globalThis.CustomEvent.prototype.initCustomEvent = function (type, bubbles, cancelable, detail) {
+    globalThis.CustomEvent.prototype.initCustomEvent = function initCustomEvent(type) {
+      // WebIDL 原型操作错误 receiver 须 TypeError（idlharness this=null/{} throwOrReject）。
+      if (!this || !(this instanceof globalThis.CustomEvent)) throw new TypeError('Illegal invocation');
       // js-dom M4 R110：spec `dom-customevent-initcustomevent`「dispatch flag set → return」
       //（WPT Event-init-while-dispatching "Calling initCustomEvent while dispatching"——
       // detail setter 须 short-circuit）。复用 R106 `_zwDispatching` 计数。
@@ -19464,6 +19475,10 @@
       if (arguments.length < 1) {
         throw new globalThis.TypeError("Failed to execute 'initCustomEvent' on 'CustomEvent': 1 argument required, but only 0 present.");
       }
+      // minOverloadLength：optional 参数不计 .length——形参收 1，可选参从 arguments 取。
+      var bubbles = arguments[1];
+      var cancelable = arguments[2];
+      var detail = arguments[3];
       this.type = type;
       this.bubbles = !!bubbles;
       this.cancelable = !!cancelable;

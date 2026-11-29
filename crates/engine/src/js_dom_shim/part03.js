@@ -1790,13 +1790,26 @@
   globalThis.NamedNodeMap = globalThis.NamedNodeMap || function NamedNodeMap() {};
   // js-dom M4 R122：原型方法占位——WPT attributes-namednodemap「should not interfere with
   // existing method names」断言 `map.item === NamedNodeMap.prototype.item`（**同一函数对象**，
-  // named getter 'item' 不得遮蔽方法）。本桥 NamedNodeMap 是 Proxy 非真实例（方法在 get
-  // trap 分支）——把原型方法直接置为 trap 分支返回的同一实现函数（_zwNNMItemImpl 等，
-  // _attributesProxy 定义处赋值），两侧 identity 相等。
-  globalThis.NamedNodeMap.prototype.item = function () { return null; };
-  globalThis.NamedNodeMap.prototype.getNamedItem = function () { return null; };
-  globalThis.NamedNodeMap.prototype.setNamedItem = function () { return null; };
-  globalThis.NamedNodeMap.prototype.removeNamedItem = function () { return null; };
+  // named getter 'item' 不得遮蔽方法）。本桥 NamedNodeMap 实例是 Proxy（方法在 get trap
+  // 分支返回真实现）——原型占位仅作 spec 形托底（具名＋arity＋错误 receiver TypeError，
+  // idlharness interface: operation 断言）；真实现由 R122 同步（_nnmItemFn/_nnmGetFn，
+  // _attributesProxy 定义处赋值到原型）与 trap 分支提供。
+  globalThis.NamedNodeMap.prototype.item = function item(i) {
+    if (!this || !(this instanceof globalThis.NamedNodeMap)) throw new TypeError('Illegal invocation');
+    return null;
+  };
+  globalThis.NamedNodeMap.prototype.getNamedItem = function getNamedItem(name) {
+    if (!this || !(this instanceof globalThis.NamedNodeMap)) throw new TypeError('Illegal invocation');
+    return null;
+  };
+  globalThis.NamedNodeMap.prototype.setNamedItem = function setNamedItem(attr) {
+    if (!this || !(this instanceof globalThis.NamedNodeMap)) throw new TypeError('Illegal invocation');
+    return null;
+  };
+  globalThis.NamedNodeMap.prototype.removeNamedItem = function removeNamedItem(name) {
+    if (!this || !(this instanceof globalThis.NamedNodeMap)) throw new TypeError('Illegal invocation');
+    return null;
+  };
   // js-dom M4 R120：NodeList / HTMLCollection 构造器占位——WPT Document-Element-getElementsByTagName
   // 「Interfaces」断言 `!(x instanceof NodeList) && x instanceof HTMLCollection`（构造器缺失 →
   // ReferenceError 崩整簇）；expando 用例读 HTMLCollection.prototype.item / .namedItem（可被
@@ -2614,7 +2627,10 @@
   // 恒 null（id 缓存只索引非空 id）。实例实现走 DFS 后代首命中（spec tree order），
   // 与 handle 容器分支（`_handleQueryFirst`）互补——本原型方法覆盖 registry/plain
   // 子树（template.content 的 fragment 产物）。
-  globalThis.DocumentFragment.prototype.getElementById = function (id) {
+  globalThis.DocumentFragment.prototype.getElementById = function getElementById(id) {
+    // WebIDL 原型操作错误 receiver 须 TypeError（idlharness this=null/{} throwOrReject）；
+    // nodeType 11 覆盖全 fragment 产物（document.createDocumentFragment/template.content）。
+    if (!this || this.nodeType !== 11) throw new TypeError('Illegal invocation');
     var idText = String(id == null ? '' : id);
     if (idText === '') return null;
     var found = null;
@@ -2898,18 +2914,27 @@
   //（方法经 prototype 转发到 this——同 Document 工厂转发语义）。
   globalThis.DOMImplementation = globalThis.DOMImplementation || function DOMImplementation() {};
   try { globalThis.DOMImplementation.prototype = Object.create(globalThis.Object.prototype); } catch (_e179di) {}
+  // 刀89-A：规范形挂载——enumerable:true（spec interface-prototype-object）＋
+  // .name/.length（idlharness do_member_operation_asserts 断言 op.name === 成员名、
+  // op.length === minOverloadLength；泛化臂 `typeof proto[name] === 'function'`
+  // 守卫对本段既有挂载跳过，升级须就地完成）。wrong-object 已合规（incompatible
+  // receiver TypeError）。
+  var _r179MinLen = { hasFeature: 0, createDocumentType: 3, createDocument: 2, createHTMLDocument: 0 };
   ['hasFeature', 'createDocumentType', 'createDocument', 'createHTMLDocument'].forEach(function (_r179i) {
     try {
       if (globalThis.DOMImplementation.prototype && !globalThis.DOMImplementation.prototype[_r179i]) {
+        var _r179fn = function () {
+          if (this == null || typeof this[_r179i] !== 'function') {
+            throw new globalThis.TypeError(
+              "Illegal invocation - method '" + _r179i + "' called on incompatible receiver");
+          }
+          return this[_r179i].apply(this, arguments);
+        };
+        try { Object.defineProperty(_r179fn, 'name', { value: _r179i, configurable: true }); } catch (_k89n3) {}
+        try { Object.defineProperty(_r179fn, 'length', { value: _r179MinLen[_r179i], configurable: true }); } catch (_k89l3) {}
         Object.defineProperty(globalThis.DOMImplementation.prototype, _r179i, {
-          value: function () {
-            if (this == null || typeof this[_r179i] !== 'function') {
-              throw new globalThis.TypeError(
-                "Illegal invocation - method '" + _r179i + "' called on incompatible receiver");
-            }
-            return this[_r179i].apply(this, arguments);
-          },
-          writable: true, configurable: true, enumerable: false,
+          value: _r179fn,
+          writable: true, configurable: true, enumerable: true,
         });
       }
     } catch (_e179i2) {}
@@ -29638,15 +29663,17 @@
         var ob370 = globalThis.__zw_mo_observers[oj370];
         if (!ob370._targets || !(ob370._targets['h:' + key370] || ob370._targets[key370])) continue;
         var rec370 = Object.create(globalThis.MutationRecord.prototype);
-        rec370.type = 'childList';
-        rec370.target = target != null ? target : container;
-        rec370.addedNodes = added || [];
-        rec370.removedNodes = removed || [];
-        rec370.previousSibling = null;
-        rec370.nextSibling = null;
-        rec370.attributeName = null;
-        rec370.attributeNamespace = null;
-        rec370.oldValue = null;
+        // 刀89-A：IDL 成员字段 defineProperty own 直落（原型 accessor readonly
+        // set undefined——赋值形静默丢，_zwMakeAttr 同修）。
+        Object.defineProperty(rec370, 'type', { value: 'childList', writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(rec370, 'target', { value: target != null ? target : container, writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(rec370, 'addedNodes', { value: added || [], writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(rec370, 'removedNodes', { value: removed || [], writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(rec370, 'previousSibling', { value: null, writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(rec370, 'nextSibling', { value: null, writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(rec370, 'attributeName', { value: null, writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(rec370, 'attributeNamespace', { value: null, writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(rec370, 'oldValue', { value: null, writable: true, enumerable: true, configurable: true });
         ob370._records.push(rec370);
       }
       if (typeof globalThis.__zw_mo_flush_lite === 'function') {
@@ -34662,24 +34689,27 @@ return e;
     var n = String(name);
     var v = value != null ? String(value) : '';
     // R3024：经 Object.create(Attr.prototype) 建真实例（`instanceof Attr` true），非 plain object。
+    // 刀89-A：IDL 成员字段走 defineProperty own 直落（泛化臂升级形后原型 accessor
+    // readonly set 为 undefined——赋值形会沿链找 setter 静默丢＝刀80b 第二处回归同款；
+    // own 数据属性优先，getter/setter 不触发）。
     var a = Object.create(globalThis.Attr.prototype);
     a.nodeType = 2;
-    a.name = n;
     a.nodeName = n;
     // R122：value/nodeValue 走原型 accessor（_r122V 存储 + setter 写回 ownerElement），
     // 不再建 own 数据属性（own writable 会拦截赋值使传播失效）。
     a._r122V = v;
-    a.localName = n;
-    a.prefix = null;
-    a.namespaceURI = null;
-    a.specified = true;
+    Object.defineProperty(a, 'name', { value: n, writable: true, enumerable: true, configurable: true });
+    Object.defineProperty(a, 'localName', { value: n, writable: true, enumerable: true, configurable: true });
+    Object.defineProperty(a, 'prefix', { value: null, writable: true, enumerable: true, configurable: true });
+    Object.defineProperty(a, 'namespaceURI', { value: null, writable: true, enumerable: true, configurable: true });
+    Object.defineProperty(a, 'specified', { value: true, writable: true, enumerable: true, configurable: true });
     // R116：textContent/data（WPT attributes.js attr_is 读 attr.textContent——Attr 的 textContent
     // 即 value，spec dom-attr `get value` 同源）。刀③b：textContent 不建 own 数据属性——
     // 原型 accessor（下方 R122 IIFE 补挂）getter 取 _r122V 派生、setter 走传播臂；
     // own writable 会拦截外部 `attr.textContent=` 使传播/enforcement 失效（value/
     // nodeValue 同款约束）。
     a.data = v;
-    a.ownerElement = ownerEl || null;
+    Object.defineProperty(a, 'ownerElement', { value: ownerEl || null, writable: true, enumerable: true, configurable: true });
     // R327（M4/L2）：Attr 的 ownerDocument（spec `dom-node-ownerdocument`——Attr 随
     // ownerElement 的 node document；WPT Node-mutation-adoptNode "the owner docs of
     // it's attributes"）。动态沿 ownerElement 读——跨文档 adopt 落表重指元素的
@@ -34974,12 +35004,12 @@ return e;
     //（`map.item === NamedNodeMap.prototype.item`，WPT namednodemap method-names 断言。
     // 多元素的 attributes 各自刷新原型方法——named property 冲突场景（attr 名 'item'）
     // 由 get trap 分支序保证方法优先，原型值仅供 strict-equality identity 对照）。
-    var _nnmItemFn = function(i) {
+    var _nnmItemFn = function item(i) {
       var names = readNames();
       var idx = i | 0;
       return idx >= 0 && idx < names.length ? attrObj(names[idx]) : null;
     };
-    var _nnmGetFn = function(name) {
+    var _nnmGetFn = function getNamedItem(name) {
       var names = readNames();
       var n = String(name);
       if (names.indexOf(n) >= 0) return attrObj(n);

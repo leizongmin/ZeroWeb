@@ -55,6 +55,21 @@
       { value: v, writable: true, enumerable: true, configurable: true });
   }
 
+  // 刀89-A（wptfyi-dom）：原型成员 enumerable 按档开放。spec
+  // https://webidl.spec.whatwg.org/#interface-prototype-object 原型成员
+  // [[Enumerable]]: true；part16-interface-proto 头注 R3046/R3042 for-in 契约钉
+  //（scrollTop/scrollLeft enumerable:true 先例回滚在档）只对**真实页面 for-in
+  // 高频实例域**保持——for-in 是唯一沿原型链枚举的操作（Object.keys/assign/
+  // spread 只 own 不受影响），工厂域实例（Range/TreeWalker/Attr/…）页面遍历面
+  // 可忽略（M3 HTMLCollection enumerable:true 先例 enginelib 域零回归在档）。
+  // 高危档保持 e:false 留 B 档（语料 for-in 回归证据先行）。NamedNodeMap 排除
+  // 另有因：el.attributes instanceof NamedNodeMap 为 false（实例原型链未接线，
+  // zz-k89 探针实证），getter instanceof 判定会断合法实例读面。
+  var _k89EnumFalse = {
+    Node: 1, Element: 1, Document: 1, XMLDocument: 1, CharacterData: 1,
+    EventTarget: 1, Event: 1, CustomEvent: 1, NodeList: 1, HTMLCollection: 1,
+    NamedNodeMap: 1,
+  };
   // 操作路由转发（lead _k80DefOp 同形：读 this[name] 落既有供给面后 apply；产物
   // 为路由函数自身（值属性读不重入，route 标记判）或缺席抛 Illegal invocation
   // ——WebIDL 非平台对象 this 同形 TypeError）。
@@ -73,20 +88,40 @@
     fn.__zwK80Route = true;
     try { Object.defineProperty(fn, 'name', { value: name, configurable: true }); } catch (eN) {}
     try { Object.defineProperty(fn, 'length', { value: arity, configurable: true }); } catch (eL) {}
-    try { Object.defineProperty(proto, name, { value: fn, writable: true, enumerable: false, configurable: true }); } catch (eP) {}
+    // 刀89-A：enumerable 按档开放（spec https://webidl.spec.whatwg.org/#interface-prototype-object
+    // 原型成员 [[Enumerable]]: true）——R3046 for-in 契约钉只对真实页面 for-in
+    // 高频实例域保持（见 _k89EnumFalse 注）；工厂域实例页面遍历面可忽略
+    //（M3 HTMLCollection enumerable:true 先例 enginelib 域零回归在档）。
+    try { Object.defineProperty(proto, name, { value: fn, writable: true, enumerable: !_k89EnumFalse[iface], configurable: true }); } catch (eP) {}
   }
-  // 属性路由转发访问器（e:false 防原型面进 for-in）。委托回环（同 (o,name) 经
-  // 原型链回到自身）＝裸域无更近供给：getter 返 undefined（缺席语义）、writable
-  // setter 落 own 槽（proxy 域 get/set trap 先行永不进入路由函数）。刀81：Event
-  // 实例内部槽真实现优先——`_makeEvent` 产物公开成员数据在 own 内部槽 `_zwEvD`
-  //（part03 own 物化降级面），槽域 getter/setter 直读/回写（CustomEvent.detail
-  // 经此读槽）；非 Event 产物无此槽，走既有路由转发。
-  function _defAcc(proto, name, writable, iface) {
+  // 属性路由转发访问器。委托回环（同 (o,name) 经原型链回到自身）＝裸域无更近
+  // 供给：getter 返 undefined（缺席语义）、writable setter 落 own 槽（proxy 域
+  // get/set trap 先行永不进入路由函数）。刀81：Event 实例内部槽真实现优先——
+  // `_makeEvent` 产物公开成员数据在 own 内部槽 `_zwEvD`（part03 own 物化降级面），
+  // 槽域 getter/setter 直读/回写（CustomEvent.detail 经此读槽）；非 Event 产物
+  // 无此槽，走既有路由转发。
+  //
+  // 刀89-A：A 档（非 _k89EnumFalse）升级规范形——idlharness
+  // do_interface_attribute_asserts 断言链（resources/idlharness.js 3040-3145）
+  // 顺序短路，enumerable:true 翻面后同 test 推进到下一断言层，须一次到位：
+  // ①desc [[Enumerable]]: true（spec interface-prototype-object）；②getter 对
+  // 非实例 this 一律 TypeError（`desc.get.call({})` wrong-object throw 断言；
+  // instanceof 判定与刀88 DocumentType 段同构——A 档实例全 own 字面量面，原型
+  // getter 实际只被 idlharness 异型 receiver 触发；19 接口 instanceof 探针矩阵
+  // 实证过）；③getter 命名 "get <name>"；④readonly setter undefined（assert
+  // desc.set===undefined）；⑤writable setter 保留委托落 own 槽＋命名 "set <name>"
+  //＋length 1。B 档保持现形（enumerable:false 的 test 死于枚举断言，后续断言层
+  // 从不执行——升级形对 B 档合法实例的 instanceof 风险不必要）。
+  function _defAcc(proto, name, writable, iface, I) {
     if (!proto || typeof proto !== 'object') return;
     if (name in proto) return;
+    var _upgrade = !_k89EnumFalse[iface];
     var desc = {
       get: function () {
         var _o = this;
+        if (_upgrade && I && !(_o instanceof I)) {
+          throw new TypeError('Illegal invocation');
+        }
         var _d = _o._zwEvD;
         if (_d) {
           if (name === 'defaultPrevented') return !!_o._defaultPrevented;
@@ -105,12 +140,12 @@
         }
         return _v;
       },
-      set: function (v) {
+      set: writable ? function (v) {
         var _o = this;
+        if (_upgrade && I && !(_o instanceof I)) {
+          throw new TypeError('Illegal invocation');
+        }
         if (_o === proto || _o == null || _o !== Object(_o)) return;
-        // 刀81：Event 内部槽域——槽内成员一律回写槽（IDL readonly 在旧 own 数据
-        // 属性形态一直可写，initEvent/initCustomEvent 重置面依赖；派生面无槽键
-        // 静默＝sloppy readonly 语义）。
         var _d = _o._zwEvD;
         if (_d) {
           if (name in _d) { _d[name] = v; return; }
@@ -118,14 +153,21 @@
         }
         var _lg = _deleg.get(_o);
         if (_lg && _lg[name]) { _slot(_o, name, v); return; }
-        if (!writable) { _slot(_o, name, v); return; }
         if (!_lg) { _lg = {}; _deleg.set(_o, _lg); }
         _lg[name] = true;
         try { _o[name] = v; } finally { _lg[name] = false; }
-      },
-      enumerable: false,
+      } : undefined,
+      enumerable: _upgrade,
       configurable: true,
     };
+    if (_upgrade) {
+      // getter/setter 命名（SetFunctionName 规范形；idlharness 断言
+      // desc.get.name === "get <name>" / desc.set.name === "set <name>"）。
+      try { Object.defineProperty(desc.get, 'name', { value: 'get ' + name, configurable: true }); } catch (eGN) {}
+      if (desc.set) {
+        try { Object.defineProperty(desc.set, 'name', { value: 'set ' + name, configurable: true }); } catch (eSN2) {}
+      }
+    }
     try { Object.defineProperty(proto, name, desc); } catch (eAc) {}
   }
 
@@ -223,7 +265,7 @@
       if (_handled[_name] !== 1) {
         for (_ci = 0; _ci < _t.a.length; _ci++) {
           _k = _t.a[_ci][0];
-          try { _defAcc(_P, _k, _t.a[_ci][1] !== 1, _name); } catch (eAttr) {}
+          try { _defAcc(_P, _k, _t.a[_ci][1] !== 1, _name, _I); } catch (eAttr) {}
         }
         for (_ci = 0; _ci < _t.o.length; _ci++) {
           _k = _t.o[_ci][0];

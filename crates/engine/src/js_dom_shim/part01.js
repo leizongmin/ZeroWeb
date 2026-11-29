@@ -8880,7 +8880,9 @@
       if (baseRecord.type === 'childList' && !opts.childList) continue;
       if (baseRecord.type === 'characterData' && !opts.characterData) continue;
       var rec = Object.create(globalThis.MutationRecord.prototype);
-      rec.type = baseRecord.type;
+      // 刀89-A：IDL 成员字段 defineProperty own 直落（泛化臂升级形后原型 accessor
+      // readonly set undefined——赋值形沿链找 setter 静默丢，Attr 工厂同修）。
+      Object.defineProperty(rec, 'type', { value: baseRecord.type, writable: true, enumerable: true, configurable: true });
       // R49：characterData record 的 target 是**文本节点自身**（spec；call site baseRecord.target
       // 携带——R48 parsed 文本编辑 / R49 textContent= 后 firstChild.data= 场景）。
       // R188/R311：record.target = **mutation 目标**自身（spec `dom-mutationrecord-target`——
@@ -8891,24 +8893,25 @@
       // obs._targetProxies[id]＝被观察元素——observe(html,{subtree}) 下深层变更 target
       // 恒报 html。_r188Target 由 _mo_notify 入口统一按 sel/handle 派生（mutation 容器/
       // 属性属主 proxy），未派生时（极早初始化）回落观察 proxy 旧语义。
-      rec.target = baseRecord.type === 'characterData' && baseRecord.target != null
+      var _r188t = baseRecord.type === 'characterData' && baseRecord.target != null
         ? baseRecord.target
         : (baseRecord._r188Target !== undefined
             ? baseRecord._r188Target
             : obs._targetProxies[id]);
+      Object.defineProperty(rec, 'target', { value: _r188t, writable: true, enumerable: true, configurable: true });
       // spec 字段：addedNodes/removedNodes 缺省 []（类数组），sibling/attributeNamespace/oldValue 缺省 null。
-      rec.addedNodes = baseRecord.addedNodes || [];
-      rec.removedNodes = baseRecord.removedNodes || [];
-      rec.previousSibling = baseRecord.previousSibling || null;
-      rec.nextSibling = baseRecord.nextSibling || null;
-      rec.attributeName = baseRecord.attributeName || null;
-      rec.attributeNamespace = baseRecord.attributeNamespace || null;
+      Object.defineProperty(rec, 'addedNodes', { value: baseRecord.addedNodes || [], writable: true, enumerable: true, configurable: true });
+      Object.defineProperty(rec, 'removedNodes', { value: baseRecord.removedNodes || [], writable: true, enumerable: true, configurable: true });
+      Object.defineProperty(rec, 'previousSibling', { value: baseRecord.previousSibling || null, writable: true, enumerable: true, configurable: true });
+      Object.defineProperty(rec, 'nextSibling', { value: baseRecord.nextSibling || null, writable: true, enumerable: true, configurable: true });
+      Object.defineProperty(rec, 'attributeName', { value: baseRecord.attributeName || null, writable: true, enumerable: true, configurable: true });
+      Object.defineProperty(rec, 'attributeNamespace', { value: baseRecord.attributeNamespace || null, writable: true, enumerable: true, configurable: true });
       // R3025/R3028：oldValue 仅当 observer 请求时填——attributes: attributeOldValue 或 attributeFilter 命中；
       // characterData: characterDataOldValue；childList 恒 null。call site 已按 observer 需求捕获 baseRecord.oldValue。
       var _wantsOld = baseRecord.type === 'attributes'
         ? _mo_obs_wants_attr_old(opts, baseRecord.attributeName)
         : (baseRecord.type === 'characterData' ? _mo_obs_wants_char_old(opts) : false);
-      rec.oldValue = _wantsOld ? (baseRecord.oldValue != null ? baseRecord.oldValue : null) : null;
+      Object.defineProperty(rec, 'oldValue', { value: _wantsOld ? (baseRecord.oldValue != null ? baseRecord.oldValue : null) : null, writable: true, enumerable: true, configurable: true });
       obs._records.push(rec);
       _mo_scheduleFlush();
     }
@@ -9620,7 +9623,10 @@
     this._records = [];
     globalThis.__zw_mo_observers.push(this);
   };
-  globalThis.MutationObserver.prototype.observe = function(target, options) {
+  // 刀89-A：具名形＋length 1（observe(Node, optional MutationObserverInit)
+  // minOverloadLength 1——options 改 arguments 取，idlharness .name/.length 断言）。
+  globalThis.MutationObserver.prototype.observe = function observe(target) {
+    var options = arguments[1];
     // js-dom M4 R49：spec `dom-mutationobserver-observe` 步骤 3-6 options 校验——①
     // childList/attributes/characterData 全 falsy 抛 TypeError；② attributeOldValue=true 而
     // attributes 非 true 抛；③ attributeFilter 存在而 attributes 非 true 抛（WPT
@@ -9713,7 +9719,7 @@
       _moReplayParseBacklog();
     }
   };
-  globalThis.MutationObserver.prototype.disconnect = function() {
+  globalThis.MutationObserver.prototype.disconnect = function disconnect() {
     this._targets = {};
     this._targetProxies = {};
     // R303（js-dom M4）：spec `dom-mutationobserver-disconnect` 步骤 2——
@@ -9724,7 +9730,7 @@
     // https://dom.spec.whatwg.org/#dom-mutationobserver-disconnect
     this._records = [];
   };
-  globalThis.MutationObserver.prototype.takeRecords = function() {
+  globalThis.MutationObserver.prototype.takeRecords = function takeRecords() {
     var r = this._records;
     this._records = [];
     return r;

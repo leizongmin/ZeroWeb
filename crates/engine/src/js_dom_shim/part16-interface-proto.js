@@ -199,17 +199,105 @@
   }
 
   // NodeIterator 原型（dom.idl interface NodeIterator——trial2 缺席面 5 属性 +
-  // 3 操作）。
+  // 3 操作）。刀89-A：覆盖重定义升级规范形（泛化臂 _handled 跳过本接口，与刀88
+  // DocumentType 段同构）——5 accessor readonly：getter `instanceof NodeIterator`
+  // 判定 throw＋命名 "get <name>"（wrong-object/getter-name 断言层）、set undefined
+  //（assert_readonly）、enumerable:true（spec interface-prototype-object；实例
+  // 为 mask proxy 工厂域——真实页面 for-in 面可忽略）；3 操作保既有 fn（name/
+  // length/wrong-object 已合规）重定义 enumerable:true。实例原型接线（刀88）后
+  // instanceof 断链已修（zz-k89 探针 ni => yes）。
   var _k80Ni = globalThis.NodeIterator && globalThis.NodeIterator.prototype;
-  if (_k80Ni) {
-    _k80DefAcc(_k80Ni, 'root', false);
-    _k80DefAcc(_k80Ni, 'referenceNode', false);
-    _k80DefAcc(_k80Ni, 'pointerBeforeReferenceNode', false);
-    _k80DefAcc(_k80Ni, 'filter', false);
-    _k80DefAcc(_k80Ni, 'whatToShow', false);
-    _k80DefOp(_k80Ni, 'detach', 0);
-    _k80DefOp(_k80Ni, 'nextNode', 0);
-    _k80DefOp(_k80Ni, 'previousNode', 0);
+  var _k89NiI = globalThis.NodeIterator;
+  if (_k80Ni && _k89NiI) {
+    var _k89NiAcc = ['root', 'referenceNode', 'pointerBeforeReferenceNode', 'filter', 'whatToShow'];
+    for (var _k89ni = 0; _k89ni < _k89NiAcc.length; _k89ni++) {
+      (function (nm) {
+        var old = Object.getOwnPropertyDescriptor(_k80Ni, nm);
+        var getter = function () {
+          if (!(this instanceof _k89NiI)) {
+            throw new TypeError('Illegal invocation');
+          }
+          return old.get.call(this);
+        };
+        try { Object.defineProperty(getter, 'name', { value: 'get ' + nm, configurable: true }); } catch (_k89gn2) {}
+        Object.defineProperty(_k80Ni, nm, {
+          get: getter, set: undefined,
+          enumerable: true, configurable: true,
+        });
+      })(_k89NiAcc[_k89ni]);
+    }
+    var _k89NiOps = ['nextNode', 'previousNode', 'detach'];
+    for (var _k89no = 0; _k89no < _k89NiOps.length; _k89no++) {
+      (function (op) {
+        var old2 = Object.getOwnPropertyDescriptor(_k80Ni, op);
+        if (!old2 || typeof old2.value !== 'function') return;
+        Object.defineProperty(_k80Ni, op, {
+          value: old2.value,
+          writable: true, enumerable: true, configurable: true,
+        });
+      })(_k89NiOps[_k89no]);
+    }
+  }
+
+  // TreeWalker 原型（刀89-A 覆盖重定义，同 NodeIterator 段）：成员已被刀80 挂载
+  //（泛化臂 `name in proto` 跳过既有），此处覆盖升级——3 readonly accessor
+  //（root/whatToShow/filter；set 已由刀88 段清 undefined）getter 升级＋e:true；
+  // writable accessor currentNode（set 委托落 own 槽保留）升级 instanceof 判定
+  //＋"set currentNode" 命名；7 操作重定义 e:true。实例为 mask proxy 工厂域。
+  var _k80Tw = globalThis.TreeWalker && globalThis.TreeWalker.prototype;
+  var _k89TwI = globalThis.TreeWalker;
+  if (_k80Tw && _k89TwI) {
+    var _k89TwRo = ['root', 'whatToShow', 'filter'];
+    for (var _k89tr = 0; _k89tr < _k89TwRo.length; _k89tr++) {
+      (function (nm) {
+        var old = Object.getOwnPropertyDescriptor(_k80Tw, nm);
+        var getter = function () {
+          if (!(this instanceof _k89TwI)) {
+            throw new TypeError('Illegal invocation');
+          }
+          return old.get.call(this);
+        };
+        try { Object.defineProperty(getter, 'name', { value: 'get ' + nm, configurable: true }); } catch (_k89gn3) {}
+        Object.defineProperty(_k80Tw, nm, {
+          get: getter, set: undefined,
+          enumerable: true, configurable: true,
+        });
+      })(_k89TwRo[_k89tr]);
+    }
+    (function _k89TwCur() {
+      var nm = 'currentNode';
+      var old = Object.getOwnPropertyDescriptor(_k80Tw, nm);
+      var getter = function () {
+        if (!(this instanceof _k89TwI)) {
+          throw new TypeError('Illegal invocation');
+        }
+        return old.get.call(this);
+      };
+      var setter = function (v) {
+        if (!(this instanceof _k89TwI)) {
+          throw new TypeError('Illegal invocation');
+        }
+        return old.set.call(this, v);
+      };
+      try { Object.defineProperty(getter, 'name', { value: 'get ' + nm, configurable: true }); } catch (_k89gn4) {}
+      try { Object.defineProperty(setter, 'name', { value: 'set ' + nm, configurable: true }); } catch (_k89sn1) {}
+      Object.defineProperty(_k80Tw, nm, {
+        get: getter, set: setter,
+        enumerable: true, configurable: true,
+      });
+    })();
+    var _k89TwOps = ['parentNode', 'firstChild', 'lastChild', 'previousSibling',
+      'nextSibling', 'previousNode', 'nextNode'];
+    for (var _k89to = 0; _k89to < _k89TwOps.length; _k89to++) {
+      (function (op) {
+        var old3 = Object.getOwnPropertyDescriptor(_k80Tw, op);
+        if (!old3 || typeof old3.value !== 'function') return;
+        Object.defineProperty(_k80Tw, op, {
+          value: old3.value,
+          writable: true, enumerable: true, configurable: true,
+        });
+      })(_k89TwOps[_k89to]);
+    }
   }
 
   // NodeList 原型（trial2 缺席面 item 操作；length 属性既有供给跳过）。
@@ -417,22 +505,31 @@
     for (var an in _k85acc) {
       if (!Object.prototype.hasOwnProperty.call(_k85acc, an)) continue;
       (function (name, read) {
+        // 刀89-A：getter 命名 "get <name>"（idlharness 断言 desc.get.name；
+        // wrong-object 已由 _xpSlot 槽缺席 throw 覆盖）。
+        var getter = function () { return read(_xpSlot(this)); };
+        try { Object.defineProperty(getter, 'name', { value: 'get ' + name, configurable: true }); } catch (_k89xn) {}
         Object.defineProperty(proto, name, {
-          get: function () { return read(_xpSlot(this)); },
+          get: getter,
           enumerable: true, configurable: true });
       })(an, _k85acc[an]);
     }
+    // 刀89-A：操作命名（idlharness 断言 memberHolderObject[name].name === 成员名）。
+    var _k89in = function () {
+      var s = _xpSlot(this);
+      return s.idx < s.snap.length ? s.snap[s.idx++] : null;
+    };
+    try { Object.defineProperty(_k89in, 'name', { value: 'iterateNext', configurable: true }); } catch (_k89xn2) {}
     Object.defineProperty(proto, 'iterateNext', {
-      value: function () {
-        var s = _xpSlot(this);
-        return s.idx < s.snap.length ? s.snap[s.idx++] : null;
-      }, writable: true, enumerable: true, configurable: true });
+      value: _k89in, writable: true, enumerable: true, configurable: true });
+    var _k89si = function (i) {
+      var s = _xpSlot(this);
+      i = i | 0;
+      return (i >= 0 && i < s.snap.length) ? s.snap[i] : null;
+    };
+    try { Object.defineProperty(_k89si, 'name', { value: 'snapshotItem', configurable: true }); } catch (_k89xn3) {}
     Object.defineProperty(proto, 'snapshotItem', {
-      value: function (i) {
-        var s = _xpSlot(this);
-        i = i | 0;
-        return (i >= 0 && i < s.snap.length) ? s.snap[i] : null;
-      }, writable: true, enumerable: true, configurable: true });
+      value: _k89si, writable: true, enumerable: true, configurable: true });
     Object.defineProperty(fn, 'prototype',
       { value: proto, writable: false, enumerable: false, configurable: false });
     try {

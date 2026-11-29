@@ -1320,7 +1320,9 @@
     if (i >= 0) this._listeners.splice(i, 1);
   };
   AbortSignal.prototype.dispatchEvent = function () { return true; };
-  AbortSignal.prototype.throwIfAborted = function () {
+  AbortSignal.prototype.throwIfAborted = function throwIfAborted() {
+    // WebIDL 原型操作错误 receiver 须 TypeError（idlharness this=null/{} throwOrReject）。
+    if (!this || !(this instanceof globalThis.AbortSignal)) throw new TypeError('Illegal invocation');
     if (this._aborted) {
       // R384（js-dom M5）：**globalThis 优先**（R9/R382 wrong-global 先例）——M5 flip 后
       // globalThis.DOMException = 原生构造器，词法 `new DOMException` 落 shim 闭包内
@@ -1383,7 +1385,10 @@
       } catch (_) {}
     }
   }
-  AbortSignal.abort = function (reason) {
+  // 刀89-A：具名形（idlharness 断言 op.name === 成员名、op.length ===
+  // minOverloadLength——abort(optional any) minLen 0，形参空＋arguments 取值）。
+  AbortSignal.abort = function abort() {
+    var reason = arguments[0];
     var s = new AbortSignal();
     _zw_abort_signal(s, reason);
     return s;
@@ -1408,7 +1413,7 @@
     }
     return s;
   }
-  AbortSignal.timeout = function (ms) {
+  AbortSignal.timeout = function timeout(ms) {
     var s = new AbortSignal();
     if (typeof setTimeout === 'function') {
       var handle = setTimeout(function () { _zw_abort_signal(s, undefined); }, Number(ms) || 0);
@@ -1450,7 +1455,7 @@
   // 处理（spec sequence<AbortSignal> 转换步）；首个已 abort 源以自身 abort reason
   // 同步 abort 结果并返回；空 iterable → 永不 abort 的裸 signal。
   // https://dom.spec.whatwg.org/#dom-abortsignal-any
-  AbortSignal.any = function (iterable) {
+  AbortSignal.any = function any(iterable) {
     var _zwAnyList = [];
     try {
       for (var _zwAnyIt of iterable) _zwAnyList.push(_zwAnyIt);
@@ -6910,15 +6915,17 @@
                 var _r189obs = globalThis.__zw_mo_observers[_r189oi];
                 if (_r189obs._targets && (_r189obs._targets['h:' + _r189key] || _r189obs._targets[_r189key])) {
                   var _r189rec = Object.create(globalThis.MutationRecord.prototype);
-                  _r189rec.type = 'childList';
-                  _r189rec.target = n;
-                  _r189rec.addedNodes = n.childNodes.slice();
-                  _r189rec.removedNodes = _r189old;
-                  _r189rec.previousSibling = null;
-                  _r189rec.nextSibling = null;
-                  _r189rec.attributeName = null;
-                  _r189rec.attributeNamespace = null;
-                  _r189rec.oldValue = null;
+                  // 刀89-A：IDL 成员字段 defineProperty own 直落（原型 accessor
+                  // readonly set undefined——赋值形静默丢，_zwMakeAttr 同修）。
+                  Object.defineProperty(_r189rec, 'type', { value: 'childList', writable: true, enumerable: true, configurable: true });
+                  Object.defineProperty(_r189rec, 'target', { value: n, writable: true, enumerable: true, configurable: true });
+                  Object.defineProperty(_r189rec, 'addedNodes', { value: n.childNodes.slice(), writable: true, enumerable: true, configurable: true });
+                  Object.defineProperty(_r189rec, 'removedNodes', { value: _r189old, writable: true, enumerable: true, configurable: true });
+                  Object.defineProperty(_r189rec, 'previousSibling', { value: null, writable: true, enumerable: true, configurable: true });
+                  Object.defineProperty(_r189rec, 'nextSibling', { value: null, writable: true, enumerable: true, configurable: true });
+                  Object.defineProperty(_r189rec, 'attributeName', { value: null, writable: true, enumerable: true, configurable: true });
+                  Object.defineProperty(_r189rec, 'attributeNamespace', { value: null, writable: true, enumerable: true, configurable: true });
+                  Object.defineProperty(_r189rec, 'oldValue', { value: null, writable: true, enumerable: true, configurable: true });
                   _r189obs._records.push(_r189rec);
                 }
               }
