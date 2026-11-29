@@ -58,4 +58,10 @@
 
 ## 电池
 
-chain84 四腿（san/dom/tt/ref）收账见 master.md 刀84 行续记（F/T 名册 comm＋ΔP 算术闭合判读）。
+chain84 四腿（08:14:18–08:30:52Z，EXPECT bin `aba7b2e8c0b388edbf442c07d3c8330f`＝已推 aa526e33a 域树净重建〔含 css 流刀169 差量〕；四腿 md5_pre==md5_post 恒等；CHAIN84-EXIT=0）：
+
+- san 773P/5F/0T：计数恒等（5F＝既有挂账面 parseHTML 2＋inert 2＋SMIL 1）。
+- dom 59,107P/1,550F/3T：F 多重集 comm **ADDED=0**（负过滤＋trap 豁免零语义伤）／REMOVED=4 恰为刀83 已删 zz-k83 探针 Fail 行；T 名册逐行恒等（Range-mutations 双页截断族＋cross-origin-named-access 挂账页）；ΔP+586 逐页闭合＝Range-mutations 截断带 +606（dataChange +339／replaceData +267，刀83 同族 −362 振荡带内）− 刀83 探针 Pass 行 −20＝**+586 精确闭合**，22 个差分页全部归因、零未知页。
+- tt 2,288P/14F/18T：计数与 F/T 名册逐行恒等。
+- ref：Layout 521/521＋Text 204/204＝725/725 恒等。
+
