@@ -798,6 +798,32 @@ pub fn interpolate_between_with_timing(
     result
 }
 
+/// content-visibility 插值值（刀 k169，css-contain-2 §4.1 Animating and
+/// Interpolating content-visibility）：hidden↔其他值（visible/auto）跨界对在
+/// 开区间 (0,1) 的进度恒取**非 hidden** 端点值，端点域（t≤0/t≥1）钳回对应端点
+/// ——与 visibility 的连续性插值同构；同侧对（auto↔visible 双非 hidden）维持
+/// css-values-4 §8.5.6 离散翻转（≥0.5 → to）。t 为 eased 进度（可为 overshoot
+/// bezier 外推出域，端点臂按 ≤0/≥1 截断）。
+/// <https://drafts.csswg.org/css-contain-2/#content-visibility-animation>
+pub fn content_visibility_interp_value(from: &str, to: &str, t: f64) -> String {
+    let f = from.trim();
+    let tval = to.trim();
+    if (f == "hidden") != (tval == "hidden") {
+        if t <= 0.0 {
+            return from.to_string();
+        }
+        if t >= 1.0 {
+            return to.to_string();
+        }
+        return if f == "hidden" {
+            to.to_string()
+        } else {
+            from.to_string()
+        };
+    }
+    if t >= 0.5 { to.to_string() } else { from.to_string() }
+}
+
 /// 插值单个属性值。
 pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) -> String {
     // wptfyi-css css-properties-values-api-1 刀（2026-11-17）：注册自定义属性按
@@ -846,6 +872,15 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
             None if t >= 0.5 => to.to_string(),
             None => from.to_string(),
         },
+        // 刀 k169（wptfyi-css，2026-11-29）：content-visibility 动画插值——
+        // css-contain-2 §4.1：animation type 一般 discrete，例外是 hidden↔其他
+        // 值对在开区间 (0,1) 的进度恒映射非 hidden 值（p=0/1 端点钳回端点值）；
+        // 同侧对（auto↔visible）保持 css-values-4 §8.5.6 离散翻转。transition
+        // 咨询离散臂与 CSSA/WAAPI tick 通道同源单点（[`content_visibility_interp_value`]）。
+        // driving: content-visibility-interpolation.html 42F 勘形（harness
+        // easing 编码 at，eased(0.5)=at；四引擎上游 130/130 全绿锚定）。
+        // <https://drafts.csswg.org/css-contain-2/#content-visibility-animation>
+        "content-visibility" => content_visibility_interp_value(from, to, t),
         "opacity" => {
             let from_f = parse_f64(from).unwrap_or(1.0);
             let to_f = parse_f64(to).unwrap_or(1.0);
@@ -5116,6 +5151,14 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
                 style.opacity = v.clamp(0.0, 1.0);
             }
         }
+        // 刀 k169（wptfyi-css，2026-11-29）：content-visibility 动画写达臂——
+        // canonicalize 的 apply+串化往返落盘依赖（此前无臂：动画值静默丢弃、
+        // ser1==ser0 恒 None 回落级联静态值；css-contain-2 §4.1 插值语义臂在
+        // [`content_visibility_interp_value`]）。委托 style-system 既有解析
+        //（apply.rs content-visibility 臂 parse_content_visibility）。
+        "content-visibility" => {
+            zero_style_system::property::apply::apply_property_value(style, name, value);
+        }
         // R3882：`background` 简写（@keyframes 常见形）取其颜色分量——只覆盖
         // background_color，图片分量另行处理（与 background-image 独立属性一致）。
         "background-color" | "background" => {
@@ -6032,6 +6075,47 @@ mod tests {
     // ── wptfyi-css css-ui OA 刀钉测 ────────────────────────────────────
     // 期望表取 corpusexp r3 css-ui interpolation 四页失败消息 expected 列
     //（results-corpusexp-probe-102144/css-ui.json，CSS Animations 通道权威行）。
+
+    // ── 刀 k169：content-visibility css-contain-2 §4.1 插值语义 ─────────
+    // 期望表取 content-visibility-interpolation.html 上游四引擎全绿期望列。
+
+    /// hidden↔visible 跨界对：开区间 (0,1) 恒非 hidden 值，端点域（t≤0/t≥1）
+    /// 钳回端点——at=-1/0 → from、0.1/0.9 → 非 hidden、1/1.5 → to。
+    #[test]
+    fn test_content_visibility_cross_pair_open_interval() {
+        assert_eq!(content_visibility_interp_value("visible", "hidden", -1.0), "visible");
+        assert_eq!(content_visibility_interp_value("visible", "hidden", 0.0), "visible");
+        assert_eq!(content_visibility_interp_value("visible", "hidden", 0.1), "visible");
+        assert_eq!(content_visibility_interp_value("visible", "hidden", 0.9), "visible");
+        assert_eq!(content_visibility_interp_value("visible", "hidden", 1.0), "hidden");
+        assert_eq!(content_visibility_interp_value("visible", "hidden", 1.5), "hidden");
+        assert_eq!(content_visibility_interp_value("hidden", "visible", -1.0), "hidden");
+        assert_eq!(content_visibility_interp_value("hidden", "visible", 0.0), "hidden");
+        assert_eq!(content_visibility_interp_value("hidden", "visible", 0.1), "visible");
+        assert_eq!(content_visibility_interp_value("hidden", "visible", 0.9), "visible");
+        assert_eq!(content_visibility_interp_value("hidden", "visible", 1.5), "visible");
+    }
+
+    /// auto↔visible 同侧对（双非 hidden）维持离散翻转（css-values-4 §8.5.6
+    /// ≥0.5 → to）；hidden↔auto 跨界对同 visible 面。lenient 分派臂同源。
+    #[test]
+    fn test_content_visibility_same_side_discrete_flip() {
+        assert_eq!(content_visibility_interp_value("auto", "visible", 0.3), "auto");
+        assert_eq!(content_visibility_interp_value("auto", "visible", 0.5), "visible");
+        assert_eq!(content_visibility_interp_value("auto", "visible", 0.6), "visible");
+        assert_eq!(
+            interpolate_property_value("content-visibility", "auto", "visible", 0.3),
+            "auto"
+        );
+        assert_eq!(
+            interpolate_property_value("content-visibility", "auto", "visible", 0.6),
+            "visible"
+        );
+        assert_eq!(
+            interpolate_property_value("content-visibility", "auto", "hidden", 0.9),
+            "auto"
+        );
+    }
 
     #[test]
     /// outline-width 非负钳 + 关键字折叠（[0px]→[10px] at(-0.3)=0px、

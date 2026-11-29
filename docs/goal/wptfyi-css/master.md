@@ -1,3 +1,16 @@
+**2026-11-29 16:3x · 刀169 content-visibility 离散插值 css-contain-2 §4.1 例外臂——css-contain F2P=43/P2F=0——interpolation 页 88P/42F→130P/0F 全绿收页——收账（Active）**
+刀169 fix(engine)（face animation.rs `content_visibility_interp_value`＋interpolate cv 臂＋apply_single_property 写臂＋transition_registry.rs DISCRETE_TRANSITIONABLE 第 18 名＋query_core cv 专用臂＋js_anim_registry.rs flip_eased_adopts §4.1 臂＋shim part03.js ③ 门 cv 豁免；6 钉测）＝css-contain 域单刀 **F2P=43 / P2F=0**（键级差分恒等式三腿双真 2703/522/456 键）＝content-visibility-interpolation **88P/42F→130P/0F 全绿收页**＋content-visibility-077.html is-animatable 1 键同刀受益
+
+- 勘形链：42F 全 content-visibility 插值——css-contain-2 §4.1「animation type 一般 discrete；例外：hidden↔其他值对在开区间 (0,1) 进度恒映射非 hidden 值（p=0/1 端点钳回端点）」精确解释全部期望（A visible→hidden@0.9 期望 visible／B hidden→visible@0.1 期望 visible／C auto→visible 同侧对 0.5 翻转）＝四引擎上游 130/130 互操作语义；判据是 eased（transformed progress，A@1/1.5 期望 hidden 排除 raw 恒 0.5 假说）
+- 通道根因三段：transitions 26 键＝content-visibility 不在 DISCRETE_TRANSITIONABLE（all+AD 不登记）＋显式+AD 登记但 naive 翻转语义错；CSSA/WAAPI 16 键＝apply_single_property 无 cv 臂→canonicalize 往返恒等→None→回落级联（interpolation-testcommon setup 空→underlying 初值 visible，E 组 hidden→hidden got visible 是无臂铁证）；solo 后残 WAAPI C 组 3F（at -0.3/0/0.3 期望 auto）＝shim ③ 门裸 `auto` 端点置 unsafe 不注册（ZW-ANIM-BUILD-ENTRY 缺席法证形，同 k168 刀 C/D/E 门独病）→cv 豁免归位
+- face 语义：hidden 跨界对开区间恒非 hidden 值/端点钳回（专用臂，不经 0.5 半边界）；同侧对维持离散翻转（t≥0.5→to）；transitions query_core cv 专用臂同理；flip_eased_adopts §4.1 臂全域一致性采纳；终值巧合腿 canonicalize 按设计返 None（echo 池语义，clip-rule 先例同）——钉测以 None-or-值 双臂接受
+- 门禁：k169 钉测 6 passed（transition 端到端 3＋interp 单测 2＋WAAPI 采纳门 1）＋engine lib 4394P/4F（k162 账面 pre-existing 逐名对号零回归）＋fmt clean＋clippy 0
+- solo（bin 596751cf）：interpolation 页 **130P/0F** rc=0＝F2P=42/P2F=0 键级恒等（42 基线 F 全转 P）
+- 电池三腿（bin 596751cf 恒，flock 防双发，逐腿 md5_pre=post 无漂移）：conditional 2132P/496F/75TO＋mixins 522/0/0 逐键恒等 F2P=P2F=0；contain 202P/249F/5TO→**245P/206F/5TO**＝F2P=43/P2F=0/GONE=NEW=0（43＝interpolation 页 42＋077 页 is-animatable 1，全 content-visibility 域零外溢）
+- bin 代际：ca101420（k168）→ **596751cfbc05d439bcb679fc0d7de6a6**（k169）
+- FIXME(k170+) 挂账：shim ③ 门豁免清单逐属性维护（columns 族/k169 cv，属性域扩大时考虑改为引擎能力查询）；@starting-style 引擎侧 at-rule 域（k167 承前）；dom 域 insertAdjacentHTML trap（k166 承前）
+- 下一步：master 计分面高贡献目录（残池地图）或 css-contain 余链或 engine lib 4F 红勘形
+
 **2026-11-29 15:3x · 刀168 container 简写 CSSOM 写面文法校验＋canonical 序列化——css-conditional F2P=32/P2F=0——container-parsing 165P/0F 全绿收页——收账（Active）**
 刀168 fix(css)（face parse.rs container_shorthand_canonical 单源＋callbacks.rs __zw_container_normalize_decl＋shim part06.js hub container 臂＋part190 钉测；NOTES-k168-judge.md）＝css-conditional 域单刀 **F2P=32 / P2F=0**（键级差分恒等式双真 2703 键双侧）＝container-parsing **133P/32F→165P/0F 全绿收页**
 

@@ -499,7 +499,16 @@ fn query_core(
 /// from ≡ to 恒值动画两侧一致恒采纳。非 from 非 to 的值拒（防御：端点对与
 /// 命中值失配的形态保持回落）。NaN eased（退化 bezier 参数）双臂皆 false →
 /// 拒（保持回落零回归方向）。
+/// 刀 k169：content-visibility hidden 跨界对按 css-contain-2 §4.1 例外全域
+/// 一致性采纳——tick 输出（开区间恒非 hidden 值、端点域钳回端点）与
+/// [`crate::animation::content_visibility_interp_value`] 恒等即采纳，不经
+/// 0.5 半边界。同侧对（auto↔visible）不入门，维持下方离散翻转判定。
+/// <https://drafts.csswg.org/css-contain-2/#content-visibility-animation>
 fn flip_eased_adopts(from: &str, to: &str, value: &str, prog: f64, timing: &TimingFunctionValue) -> bool {
+    if (from.trim() == "hidden") != (to.trim() == "hidden") {
+        let eased = apply_timing_function(prog, timing);
+        return value.trim() == crate::animation::content_visibility_interp_value(from, to, eased).trim();
+    }
     if value == to {
         if to == from {
             // 恒值动画：任何进度期望值恒同（spec 常值），无条件采纳。
@@ -713,6 +722,78 @@ mod tests {
     fn test_boundary_half_to_side() {
         assert!(!flip_eased_adopts("a", "b", "a", 0.5, &TimingFunctionValue::Linear));
         assert!(flip_eased_adopts("a", "b", "b", 0.5, &TimingFunctionValue::Linear));
+    }
+
+    /// 刀 k169（css-contain-2 §4.1）：content-visibility hidden 跨界对全域按
+    /// 非 hidden 值一致性采纳——开区间两侧（eased 0.9 命 from 侧 'visible'、
+    /// eased 0.1 命 to 侧 'visible'）皆采纳；端点域（eased 0 命 from、eased 1
+    /// 命 to）采纳；非端点值拒。同侧对（auto↔visible）不入门维持离散判定。
+    #[test]
+    fn test_content_visibility_cross_pair_full_domain_adoption() {
+        use crate::animation::content_visibility_interp_value;
+        // 开区间恒非 hidden（页 A@0.9 / B@0.1 异形键）。
+        assert!(flip_eased_adopts(
+            "visible",
+            "hidden",
+            "visible",
+            0.9,
+            &TimingFunctionValue::Linear
+        ));
+        assert!(flip_eased_adopts(
+            "hidden",
+            "visible",
+            "visible",
+            0.1,
+            &TimingFunctionValue::Linear
+        ));
+        // 端点域钳回端点。
+        assert!(flip_eased_adopts(
+            "hidden",
+            "visible",
+            "hidden",
+            0.0,
+            &TimingFunctionValue::Linear
+        ));
+        assert!(flip_eased_adopts(
+            "visible",
+            "hidden",
+            "hidden",
+            1.0,
+            &TimingFunctionValue::Linear
+        ));
+        // 非端点值拒（防御面）。
+        assert!(!flip_eased_adopts(
+            "visible",
+            "hidden",
+            "auto",
+            0.9,
+            &TimingFunctionValue::Linear
+        ));
+        // 同侧对不入门（auto↔visible 维持 0.5 翻转：0.9 命 'auto' 拒）。
+        assert!(!flip_eased_adopts(
+            "auto",
+            "visible",
+            "auto",
+            0.9,
+            &TimingFunctionValue::Linear
+        ));
+        assert!(flip_eased_adopts(
+            "auto",
+            "visible",
+            "visible",
+            0.9,
+            &TimingFunctionValue::Linear
+        ));
+        // 恒值 hidden 动画两侧一致恒采纳（既有恒值门不因新臂改变）。
+        assert!(flip_eased_adopts(
+            "hidden",
+            "hidden",
+            "hidden",
+            0.5,
+            &TimingFunctionValue::Linear
+        ));
+        // 期望值单源对账（与 interpolate 臂恒等）。
+        assert_eq!(content_visibility_interp_value("visible", "hidden", 0.9), "visible");
     }
 
     /// step-end：开区间 eased 钳 0 → 只认 from；step-start 钳 1 → 只认 to。

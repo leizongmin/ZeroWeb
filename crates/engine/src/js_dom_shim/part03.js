@@ -18292,11 +18292,24 @@
           // 置 unsafe 不注册（同页 rule-style 'dashed'/span 'all' 不中 regex 全
           // Pass＝门独病同刀 C/D 法证形；CSSA/CT 同端点组全 Pass＝引擎离散链无恙）；
           // 委托臂（r82）受理 'auto'、拒 CSS-wide 'initial' → underlying 两侧恒等。
+          // 刀 k169（wptfyi-css，2026-11-29，zw-cv-openinterval-k169-2026-11-29）：
+          // content-visibility 裸 'auto' 端点豁免——③ 门对 auto→visible 端点对
+          // 置 unsafe 不注册（本页 WAAPI C 组残 3F：at(-0.3)/(0)/(0.3) 期望
+          // 'auto' got 恒 underlying 'visible '，ZW-ANIM-BUILD-ENTRY 缺席＝
+          // shim 门独病法证形；A/B/D/E 组 hidden/visible 端点不中 regex 全
+          // Pass），CSSA 通道同端点组 7 键全 Pass＝引擎离散链无恙唯 shim 门。
+          // 引擎链在位：interpolate_property_value cv 臂（css-contain-2 §4.1
+          // hidden 跨界对开区间恒非 hidden 值＋同侧对离散翻转 css-values-4
+          // §8.5.6）＋apply 写臂（parse_content_visibility 三关键字受理 auto）
+          // ＋flip_eased_adopts §4.1 臂＋canonicalize 串化（content_visibility_str
+          // 'auto' 恒等）＝ZW-BOUNDARY-Q A/B 组 raw 逐 at 正确实证。
+          // https://drafts.csswg.org/web-animations-1/#processing-a-keyframes-argument
           if (_zgvT.indexOf('calc-size(') >= 0 || _zgvT.indexOf('random(') >= 0 ||
               (/^(auto|fit-content|min-content|max-content|stretch|normal|neutral)$/.test(_zgvT) &&
                !(_zwWaapiPropKebab(_zgk) === 'columns' || _zwWaapiPropKebab(_zgk) === 'column-count' ||
                  _zwWaapiPropKebab(_zgk) === 'column-width' || _zwWaapiPropKebab(_zgk) === 'column-height' ||
-                 _zwWaapiPropKebab(_zgk) === 'column-fill'))) {
+                 _zwWaapiPropKebab(_zgk) === 'column-fill' ||
+                 _zwWaapiPropKebab(_zgk) === 'content-visibility'))) {
             _zwUnsafe = true; break;
           }
         }

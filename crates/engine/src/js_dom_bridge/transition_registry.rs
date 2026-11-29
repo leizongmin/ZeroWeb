@@ -455,7 +455,7 @@ const TRANSITIONABLE_PROPERTIES: [&str; 100] = [
 /// mask-image 此前 A/B 定谳不入 [`TRANSITIONABLE_PROPERTIES`]（plain 面端点跨块
 /// 陈旧），allow-discrete 面按本表显式接入——plain 面清单不变。
 /// <https://drafts.fxtf.org/css-masking-1/#the-mask-image>
-const DISCRETE_TRANSITIONABLE: [&str; 17] = [
+const DISCRETE_TRANSITIONABLE: [&str; 18] = [
     "mask",
     "mask-image",
     "font-size-adjust",
@@ -496,6 +496,14 @@ const DISCRETE_TRANSITIONABLE: [&str; 17] = [
     // allow-discrete 通道（plain 通道清单外不启动＝静态跳终值，与本表无涉）。
     // https://drafts.fxtf.org/css-masking-1/#the-clip-rule
     "clip-rule",
+    // 刀 k169（2026-11-29）：css-contain-2 §content-visibility-property 的
+    // animation type 指派 §4.1（一般 discrete、hidden 跨界对开区间例外）——
+    // 仅 allow-discrete 可过渡（css-transitions-2 §transition-behavior-property）。
+    // 求值端例外臂见 [`query_core`]（hidden↔其他值对开区间恒非 hidden 值）。
+    // driving: content-visibility-interpolation.html 42F 勘形（四引擎上游
+    // 130/130 全绿锚定期望即互操作语义）。
+    // <https://drafts.csswg.org/css-contain-2/#content-visibility-animation>
+    "content-visibility",
 ];
 
 /// 单属性登记（显式声明与 `all` 通配展开共用）：duration≤0 / 端点空串同值 /
@@ -856,8 +864,18 @@ fn query_core(
         // §8.5.6 离散语义 eased≥0.5 → to）。strict 探针 Some 对仍走 lenient
         // 真插值（allow-discrete 不改变可插值对语义——探针证 30px/25px 中点）。
         // <https://drafts.csswg.org/css-transitions-2/#transition-behavior-property>
+        // 刀 k169 例外：content-visibility 按 css-contain-2 §4.1 专用臂求值
+        //（hidden↔其他值对开区间 (0,1) 恒非 hidden 值，端点域钳回端点；同侧对
+        // auto↔visible 维持离散翻转）——lenient 分派器同源单点。
+        // <https://drafts.csswg.org/css-contain-2/#content-visibility-animation>
         let mut raw = if e.discrete {
-            if eased >= 0.5 { e.to.clone() } else { e.from.clone() }
+            if e.property == "content-visibility" {
+                interpolate_property_value(&e.property, &e.from, &e.to, eased)
+            } else if eased >= 0.5 {
+                e.to.clone()
+            } else {
+                e.from.clone()
+            }
         } else {
             interpolate_property_value(&e.property, &e.from, &e.to, eased)
         };
@@ -975,6 +993,114 @@ mod tests {
         assert!(
             v.is_none() || v.as_deref() == Some("evenodd"),
             "eased(0.5)=0.6≥0.5 → 离散 to 或终值巧合回落级联，got {v:?}"
+        );
+        clear_all();
+    }
+
+    /// content-visibility 对构造（刀 k169，css-contain-2 §4.1；harness seek 形
+    /// duration=100s + delay=-50s + createEasing(at)=bezier(0,(8at−1)/6,1,·) +
+    /// allow-discrete 位——离散对登记豁免）。
+    fn make_cv_pair(
+        at: f64,
+        from: zero_css_parser::values::ContentVisibilityValue,
+        to: zero_css_parser::values::ContentVisibilityValue,
+    ) -> (ComputedStyle, ComputedStyle) {
+        let mut prev = ComputedStyle::default();
+        prev.content_visibility = from;
+        let mut new = ComputedStyle::default();
+        new.content_visibility = to;
+        new.transition_property = vec!["content-visibility".to_string()];
+        new.transition_behavior = vec!["allow-discrete".to_string()];
+        new.transition_duration = vec![100.0];
+        new.transition_delay = vec![-50.0];
+        let c = (8.0 * at - 1.0) / 6.0;
+        new.transition_timing_function = vec![TimingFunctionValue::CubicBezier(0.0, c, 1.0, c)];
+        (prev, new)
+    }
+
+    /// 刀 k169 端到端钉（css-contain-2 §4.1 例外臂）：visible→hidden 跨界对在
+    /// 开区间恒非 hidden 值——at=0.9 eased∈(0,1) → 'visible'（页 A@0.9 异形键，
+    /// 纯 0.5 翻转会误出 'hidden'）；at=1.2 eased>1 端点钳回 to='hidden'（终值
+    /// 巧合 ≡ 级联值时 canonicalize 按设计返 None 回落 echo 同串——clip-rule
+    /// 钉同语义，两形态皆合法）。
+    /// driving: content-visibility-interpolation.html allow-discrete 通道。
+    #[test]
+    fn test_content_visibility_cross_pair_open_interval_non_hidden() {
+        use zero_css_parser::values::ContentVisibilityValue;
+        let html = r#"<html><body><div id="t"></div></body></html>"#;
+        let doc = parse_html(html);
+        let nid = crate::find_by_selector(&doc, "#t").expect("target");
+        clear_all();
+        let (prev, new) = make_cv_pair(0.9, ContentVisibilityValue::Visible, ContentVisibilityValue::Hidden);
+        register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
+        let base = new.clone();
+        let v = query_override_for_sel("#t", "content-visibility", &base, None).expect("override");
+        assert_eq!(v, "visible", "eased(0.5)=0.9∈(0,1) → 非 hidden 值 'visible'，got {v}");
+        clear_all();
+        let (prev, new) = make_cv_pair(1.2, ContentVisibilityValue::Visible, ContentVisibilityValue::Hidden);
+        register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
+        let base = new.clone();
+        let v = query_override_for_sel("#t", "content-visibility", &base, None);
+        assert!(
+            v.is_none() || v.as_deref() == Some("hidden"),
+            "eased(0.5)=1.2≥1 → 端点钳回 to='hidden' 或终值巧合回落级联，got {v:?}"
+        );
+        clear_all();
+    }
+
+    /// 刀 k169 端到端钉：hidden→visible 跨界对 at=-0.3（eased<0 端点钳回
+    /// from='hidden'——与 after-change 级联值同串时 echo 合法）与 at=0.1
+    ///（开区间 → 非 hidden 值 'visible'，页 B@0.1 异形键）。
+    #[test]
+    fn test_content_visibility_reverse_cross_pair_endpoints() {
+        use zero_css_parser::values::ContentVisibilityValue;
+        let html = r#"<html><body><div id="t"></div></body></html>"#;
+        let doc = parse_html(html);
+        let nid = crate::find_by_selector(&doc, "#t").expect("target");
+        clear_all();
+        let (prev, new) = make_cv_pair(-0.3, ContentVisibilityValue::Hidden, ContentVisibilityValue::Visible);
+        register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
+        let base = new.clone();
+        let v = query_override_for_sel("#t", "content-visibility", &base, None);
+        assert!(
+            v.is_none() || v.as_deref() == Some("hidden"),
+            "eased(0.5)=-0.3≤0 → 端点钳回 from='hidden' 或终值巧合回落级联，got {v:?}"
+        );
+        clear_all();
+        let (prev, new) = make_cv_pair(0.1, ContentVisibilityValue::Hidden, ContentVisibilityValue::Visible);
+        register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
+        let base = new.clone();
+        let v = query_override_for_sel("#t", "content-visibility", &base, None);
+        assert!(
+            v.is_none() || v.as_deref() == Some("visible"),
+            "eased(0.5)=0.1∈(0,1) → 非 hidden 值 'visible' 或终值巧合回落级联，got {v:?}"
+        );
+        clear_all();
+    }
+
+    /// 刀 k169 端到端钉：auto→visible 同侧对（双非 hidden）维持离散 0.5 翻转
+    /// ——at=0.3 → 'auto'（from）、at=0.6 → 'visible'（to；终值巧合回落级联
+    /// 合法）。
+    #[test]
+    fn test_content_visibility_same_side_pair_discrete_flip() {
+        use zero_css_parser::values::ContentVisibilityValue;
+        let html = r#"<html><body><div id="t"></div></body></html>"#;
+        let doc = parse_html(html);
+        let nid = crate::find_by_selector(&doc, "#t").expect("target");
+        clear_all();
+        let (prev, new) = make_cv_pair(0.3, ContentVisibilityValue::Auto, ContentVisibilityValue::Visible);
+        register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
+        let base = new.clone();
+        let v = query_override_for_sel("#t", "content-visibility", &base, None).expect("override");
+        assert_eq!(v, "auto", "eased(0.5)=0.3<0.5 → 离散 from='auto'，got {v}");
+        clear_all();
+        let (prev, new) = make_cv_pair(0.6, ContentVisibilityValue::Auto, ContentVisibilityValue::Visible);
+        register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
+        let base = new.clone();
+        let v = query_override_for_sel("#t", "content-visibility", &base, None);
+        assert!(
+            v.is_none() || v.as_deref() == Some("visible"),
+            "eased(0.5)=0.6≥0.5 → 离散 to='visible' 或终值巧合回落级联，got {v:?}"
         );
         clear_all();
     }
