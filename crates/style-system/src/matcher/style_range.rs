@@ -5,8 +5,8 @@
 //! 操作数廉价子切片（`<mf-value>`）：字面量 dimension/number/percentage、
 //! `--custom`（快照 raw 直读）、`var(--p)`/`var(--p, default)`（一层查表）、
 //! `calc()`（var substitution 后求值）、`env(safe-area-inset-*)`（0px 缺省——
-//! 无 viewport insets 模型）。`attr()` 求值域挂 FIXME(k165)（需 ContainerContext
-//! 元素属性快照通道）——落 invalid → false。
+//! 无 viewport insets 模型）、`attr(name type(<syntax>)?, fallback?)`（k165，
+//! 容器元素属性快照通道；math 通道 untyped 回退语义见 [`eval_attr_operand`]）。
 //!
 //! kind 可比性（WPT query-evaluation-style 判据实证归纳）：
 //!   - 同 kind 标量比较（Length→px / Angle→deg / Time→ms / Resolution→dpi 换算）；
@@ -130,8 +130,12 @@ fn substitute_var_shallow(expr: &str, custom: Option<&HashMap<String, String>>) 
 }
 
 /// 数学操作数求值（`<mf-value>` 廉价子切片）——(kind, 标量)。
-/// `attr()` 落 None（FIXME(k165)：需 ContainerContext 元素属性快照通道）。
-pub(crate) fn eval_style_range_operand(op: &str, custom: Option<&HashMap<String, String>>) -> Option<(MfKind, f64)> {
+/// `attr()` 走容器元素属性快照通道（k165，[`eval_attr_operand`]）。
+pub(crate) fn eval_style_range_operand(
+    op: &str,
+    custom: Option<&HashMap<String, String>>,
+    attrs: Option<&HashMap<String, String>>,
+) -> Option<(MfKind, f64)> {
     use zero_css_parser::values::{eval_calc_with_default_font, parse_calc, parse_math_function};
     let t = op.trim();
     if t.starts_with("--") {
@@ -171,13 +175,86 @@ pub(crate) fn eval_style_range_operand(op: &str, custom: Option<&HashMap<String,
         }
         return None;
     }
-    if t.starts_with("attr(") {
-        // FIXME(k165)：attr() substitution 域（typed attr → length 等）——需
-        // 容器元素属性快照通道，落 invalid → false（`1px < attr(xyzzy type
-        // (<length>)) < 10px` 组）。
-        return None;
+    if let Some(inner) = strip_fn(t, "attr") {
+        return eval_attr_operand(inner, attrs);
     }
     parse_mf_literal(t)
+}
+
+/// 顶层逗号切分（引号/括号感知）——`(head, Some(fallback))`；无逗号
+/// `(inner, None)`。`attr(x, "a,b")` 引号内逗号、`type(<length>)` 括号内
+/// 字符不切分。
+fn split_attr_fallback(inner: &str) -> (&str, Option<&str>) {
+    let bytes = inner.as_bytes();
+    let mut depth = 0usize;
+    let mut quote: Option<u8> = None;
+    for (i, &b) in bytes.iter().enumerate() {
+        match quote {
+            Some(q) => {
+                if b == q {
+                    quote = None;
+                }
+            }
+            None => match b {
+                b'"' | b'\'' => quote = Some(b),
+                b'(' => depth += 1,
+                b')' => depth = depth.saturating_sub(1),
+                b',' if depth == 0 => return (&inner[..i], Some(&inner[i + 1..])),
+                _ => {}
+            },
+        }
+    }
+    (inner, None)
+}
+
+/// `type(<syntax>)` 选择子解析——六类 math 可比型别（无逗号嵌套形，廉价
+/// 子切片）。`<string>` 等非 math 型别与单位词形 = None（invalid 保形；
+/// 单位形 `attr(name px)` 挂 FIXME(k165+)：页判据无此形）。
+fn parse_attr_type(tok: &str) -> Option<MfKind> {
+    let t = tok.trim();
+    let inner = t.strip_prefix("type(")?.strip_suffix(')')?.trim();
+    let inner = inner.strip_prefix('<')?.strip_suffix('>')?;
+    match inner.to_ascii_lowercase().as_str() {
+        "length" => Some(MfKind::Length),
+        "number" => Some(MfKind::Number),
+        "percentage" => Some(MfKind::Percentage),
+        "angle" => Some(MfKind::Angle),
+        "time" => Some(MfKind::Time),
+        "resolution" => Some(MfKind::Resolution),
+        _ => None,
+    }
+}
+
+/// attr() 操作数（k165，style-test range math 通道）——css-values-4 §10.3
+/// math 形 `attr(name type(<syntax>)?, fallback?)`，读取自容器元素属性快照。
+/// 语义与属性值 attr() 通道（css-parser values/attr.rs eval_attr_call）在
+/// math 语境分叉：typed 形 attr 值与回退都按目标型别解析（kind 不符 =
+/// invalid）；untyped 形**有属性** = string 查询 invalid → false，无属性带
+/// token 回退 = 按回退自身字面量型别解析（判据页 `attr(xyzzy type(<length>))`
+/// true／`attr(plugh, 5px)` true／`attr(xyzzy)` false／`attr(plugh, "5px")`
+/// false）。
+/// <https://drafts.csswg.org/css-values-4/#math-function-attr>
+fn eval_attr_operand(inner: &str, attrs: Option<&HashMap<String, String>>) -> Option<(MfKind, f64)> {
+    let (head, fallback) = split_attr_fallback(inner);
+    let mut parts = head.split_ascii_whitespace();
+    let name = parts.next()?.to_ascii_lowercase();
+    let target = parts.next().and_then(parse_attr_type);
+    let raw = attrs.and_then(|m| m.get(&name));
+    match target {
+        // typed 形：attr 值/回退都按目标型别解析（kind 不符 = invalid）。
+        Some(target) => {
+            let v = match raw {
+                Some(raw) => parse_mf_literal(raw)?,
+                None => parse_mf_literal(fallback?.trim())?,
+            };
+            (v.0 == target).then_some(v)
+        }
+        // untyped 形：有属性 = string → invalid；无属性 → 回退按自身型别。
+        None => match raw {
+            Some(_) => None,
+            None => parse_mf_literal(fallback?.trim()),
+        },
+    }
 }
 
 /// kind 可比性门（见模块注）。
@@ -213,13 +290,14 @@ pub(crate) fn eval_style_range_chain(
     ops: &[String],
     rights: &[String],
     custom: Option<&Arc<HashMap<String, String>>>,
+    attrs: Option<&Arc<HashMap<String, String>>>,
 ) -> bool {
-    let mut lhs = match eval_style_range_operand(left, custom.map(|m| m.as_ref())) {
+    let mut lhs = match eval_style_range_operand(left, custom.map(|m| m.as_ref()), attrs.map(|m| m.as_ref())) {
         Some(v) => v,
         None => return false,
     };
     for (op, r) in ops.iter().zip(rights.iter()) {
-        let rhs = match eval_style_range_operand(r, custom.map(|m| m.as_ref())) {
+        let rhs = match eval_style_range_operand(r, custom.map(|m| m.as_ref()), attrs.map(|m| m.as_ref())) {
             Some(v) => v,
             None => return false,
         };

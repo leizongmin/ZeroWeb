@@ -1263,6 +1263,7 @@ fn test_k160_container_vertical_axis_mapping() {
         container_height: Some(200.0),
         style_named: Vec::new(),
         nearest_custom: None,
+        nearest_attrs: None,
         container_vertical: true,
     };
     // (inline-size >= 200px)：inline=h=200 → true（horizontal 下为 w=100 → false）

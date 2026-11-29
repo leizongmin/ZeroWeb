@@ -1046,6 +1046,9 @@ pub struct ContainerContext {
     /// R4582：链顶（最近容器，含 style-only 容器）custom properties 快照——
     /// 无名 `style(...)` 条件的求值对象。
     pub nearest_custom: Option<std::sync::Arc<HashMap<String, String>>>,
+    /// k165：链顶容器元素属性快照（小写名→值）——style() Range 条件 attr()
+    /// 操作数读取（无名条件取链顶；具名容器不走此通道）。
+    pub nearest_attrs: Option<std::sync::Arc<HashMap<String, String>>>,
     /// k160：被查询尺寸容器的块流方向（vertical-rl/lr = true）——inline/block
     /// 尺寸特征轴换轴判定（装配自链上最近 is_size 条目的 vertical_flow）。
     pub container_vertical: bool,
@@ -1073,6 +1076,10 @@ pub struct ContainerEntry {
     /// 求值对象）。None = 压链处不可得（如伪元素 originating 入链路径），style 条件
     /// unknown → false。
     pub custom: Option<std::sync::Arc<HashMap<String, String>>>,
+    /// k165：该容器的元素属性快照（小写名→值）——style() Range 条件 attr()
+    /// 操作数读取。None = 无属性元素或压链处不可得（attr() 查缺席属性同
+    /// invalid → false，观察等价零开销）。
+    pub attrs: Option<std::sync::Arc<HashMap<String, String>>>,
     /// k160：容器块流是否垂直（writing-mode vertical-rl/lr）——css-contain-3
     /// `inline-size`/`block-size` 特征轴随书写模式换轴（vertical 容器 inline 轴＝高、
     /// block 轴＝宽）；width/height/aspect-ratio/orientation 恒物理轴。
@@ -1087,6 +1094,7 @@ impl ContainerContext {
             container_height: None,
             style_named: Vec::new(),
             nearest_custom: None,
+            nearest_attrs: None,
             container_vertical: false,
         }
     }
@@ -1098,6 +1106,7 @@ impl ContainerContext {
             container_height: Some(height),
             style_named: Vec::new(),
             nearest_custom: None,
+            nearest_attrs: None,
             container_vertical: false,
         }
     }
@@ -1396,10 +1405,10 @@ fn eval_container_cond_one(
         }
 
         // k164（css-conditional-5 style range / css-values-4 §10.3 数学比较）：
-        // Range 叶——操作数求值（字面量/--custom/var()/calc()/env()；attr()
-        // invalid 挂 FIXME(k165)）→ kind 可比性门 → 链形源序两两比较 AND。
-        // invalid = false（查询不应用，规范行为）；快照缺席同 Style 臂 false。
-        // 求值设施在 [`style_range`]（本文件超限拆出）。
+        // Range 叶——操作数求值（字面量/--custom/var()/calc()/env()；k165：
+        // attr() 走链顶元素属性快照通道）→ kind 可比性门 → 链形源序两两比较
+        // AND。invalid = false（查询不应用，规范行为）；快照缺席同 Style 臂
+        // false。求值设施在 [`style_range`]（本文件超限拆出）。
         if let zero_css_parser::ast::ContainerCondition::StyleRange {
             left,
             ops,
@@ -1416,7 +1425,8 @@ fn eval_container_cond_one(
             } else {
                 ctx.nearest_custom.clone()
             };
-            let matched = style_range::eval_style_range_chain(left, ops, rights, custom.as_ref());
+            let attrs = ctx.nearest_attrs.clone();
+            let matched = style_range::eval_style_range_chain(left, ops, rights, custom.as_ref(), attrs.as_ref());
             return (matched != *negated) != negated_outer;
         }
 

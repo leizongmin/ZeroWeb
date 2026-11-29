@@ -1005,8 +1005,11 @@ impl StyleSystem {
                 // 反例 C 修复：≡ 全量递归下行语义（R4124/k158 style query 全祖先
                 // 资格）——全元素压链（is_size 尺寸语义资格不变，见全量递归位注），
                 // 更深祖先与变更子树的 @container / cq 单位按真实祖先容器求值。
-                self.container_chain
-                    .push(container_entry_for(&s, Some(std::sync::Arc::clone(&parent_custom))));
+                self.container_chain.push(container_entry_for(
+                    &s,
+                    Some(std::sync::Arc::clone(&parent_custom)),
+                    element_attrs_snapshot(doc, cid),
+                ));
                 pushed_containers += 1;
                 parent_style = Some(s.clone());
                 styles.insert(cid, s);
@@ -1151,6 +1154,7 @@ impl StyleSystem {
             self.container_chain.push(container_entry_for(
                 &elem_style,
                 Some(std::sync::Arc::clone(&elem_style.custom_properties)),
+                element_attrs_snapshot(doc, node),
             ));
             let before = *self.compute_element_style_internal(
                 doc,
@@ -1820,6 +1824,7 @@ impl StyleSystem {
                     elem_style,
                     // R5114：current_custom 已是共享 Arc，直传（旧径在此处克隆全量 map）。
                     Some(std::sync::Arc::clone(&current_custom)),
+                    element_attrs_snapshot(doc, node),
                 ))
             })
             .flatten();
@@ -5761,6 +5766,7 @@ fn stylesheet_cache_safe(stylesheets: &[Stylesheet]) -> bool {
 fn container_entry_for(
     style: &ComputedStyle,
     custom: Option<std::sync::Arc<HashMap<String, String>>>,
+    attrs: Option<std::sync::Arc<HashMap<String, String>>>,
 ) -> matcher::ContainerEntry {
     let resolve_axis = |v: &zero_css_parser::values::LengthValue| -> Option<f64> {
         match v {
@@ -5806,9 +5812,27 @@ fn container_entry_for(
         // 的 style-only 容器对尺寸查询恒 unknown（无尺寸遏制）。
         is_size: !matches!(style.container_type, property::types::ContainerType::Normal),
         custom,
+        // k165：元素属性快照（style() Range attr() 操作数通道）。
+        attrs,
         // k160：容器块流方向——inline/block 尺寸特征轴换轴判定。
         vertical_flow,
     }
+}
+
+/// k165：元素属性快照（小写名→值）——style() Range 条件 attr() 操作数读取。
+/// 无属性元素 None（attr() 查缺席属性同 invalid → false，观察等价零开销）。
+fn element_attrs_snapshot(doc: &Document, node: zero_dom::NodeId) -> Option<std::sync::Arc<HashMap<String, String>>> {
+    let names = doc.attribute_names(node);
+    if names.is_empty() {
+        return None;
+    }
+    let mut m = HashMap::new();
+    for name in names {
+        if let Some(v) = doc.get_attribute(node, &name) {
+            m.insert(name.to_ascii_lowercase(), v);
+        }
+    }
+    Some(std::sync::Arc::new(m))
 }
 
 /// R4582：由容器链构造 ContainerContext——尺寸维度取链上**最近的 is_size 条目**
@@ -5827,6 +5851,8 @@ pub(crate) fn container_context_from_chain(chain: &[matcher::ContainerEntry]) ->
         container_height: size_entry.and_then(|e| e.height),
         style_named,
         nearest_custom: top.custom.clone(),
+        // k165：链顶元素属性快照（style() Range attr() 操作数通道）。
+        nearest_attrs: top.attrs.clone(),
         // k160：尺寸特征 inline/block 轴换轴判定取被查询尺寸容器的块流方向。
         container_vertical: size_entry.is_some_and(|e| e.vertical_flow),
     })

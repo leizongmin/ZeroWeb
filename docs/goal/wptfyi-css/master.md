@@ -1,3 +1,16 @@
+**2026-11-29 14:0x · 刀165 style() Range attr() 操作数域（typed kind 门/untyped string invalid/token 回退）——css-conditional F2P=3/P2F=0——query-evaluation-style 91P/0F 全绿收页——收账（Active）**
+刀165 fix(css)（face mod.rs/lib.rs attrs 快照通道＋style_range.rs eval_attr_operand＋k165 钉测；NOTES-k165-judge.md）＝css-conditional 域单刀 **F2P=3 / P2F=0**（键级差分恒等式双真 2703 键双侧，全名键）＝query-evaluation-style 页 **pass=88→91 fail=3→0 全绿收页**
+
+- 勘形链（k164 FIXME 挂账承前）：残 3F 全 attr 组——eval_style_range_operand attr 臂落 None（无容器元素属性读取通道）；页判据（容器 xyzzy="5px"）：typed present=true／plugh 缺席 token 回退=true／typed 缺席回退=true／untyped 有属性=string invalid=false／引号字符串回退=false
+- 根因：ContainerContext 只有 custom properties 快照（nearest_custom）无元素属性快照——attr() 操作数恒 invalid → false
+- face：ContainerEntry.attrs＋ContainerContext.nearest_attrs 新字段（无属性元素 None＝attr 查缺席同 invalid 观察等价零开销）；lib.rs element_attrs_snapshot（attribute_names+get_attribute 小写名键）；container_entry_for 加参＋三处入链点（增量/伪元素 originating/全量递归）取快照＋container_context_from_chain 装配链顶；style_range.rs eval_attr_operand（split_attr_fallback 顶层逗号引号/括号感知＋parse_attr_type 六类 math 型别＋typed kind 门/untyped 分叉语义——math 通道分叉自属性值 attr() 通道 eval_attr_call，自裁廉价子切片免导出弯语义）＋chain/operand attrs 参数＋eval 臂穿线
+- 调试插曲：parse_attr_type 剥尖括号后 match 臂残留 `<>` 前缀比对恒 None（typed 全落 untyped 假 false）——R1a 钉测即暴露即修
+- 门禁：k165 钉测 3 passed（R1 页判据五键/R2-R4 kind 门/R5 名 ci/R6 angle 换算/R7 链形复合）＋css-parser 3437P/0F＋style-system 2783P/0F＋clippy 三 crate 0e0w＋fmt clean＋定向 bench-gate PASS（form-input 绝对预算）
+- 电池三腿：conditional P2059→**2062** F569→**566** TO75 恒＝**F2P=3/P2F=0/GONE=NEW=0**（k165-b1-diff-conditional.txt；F2P 全落 attr 组零外溢）；mixins P522/F0 恒等；contain P202/F249/TO5 恒等
+- bin 代际：9877bfea6459f6703548d7b1d1870926（k164）→ 849220812a99c3524d92034b0fda2859（k165）
+- FIXME(k165+) 挂账：attr 单位形 `attr(name px)`（页判据无此形）；具名容器 style_named attrs 通道（页判据无名形）；attr 值 calc() 形
+- 下一步：master 计分面高贡献目录（残池地图）或 prelude or any unknown 泄漏面核或 engine lib 4F 红勘形
+
 **2026-11-29 13:3x · 刀164 style() Range 数学比较域（单位换算/零 number 跨类/var-calc-env/链）——css-conditional F2P=41/P2F=0——收账（Active）**
 刀164 fix(css)（face ast.rs StyleRange 变体＋helpers 顶层比较符扫描＋style_range.rs 新模块求值设施＋matcher 接线＋k164 钉测；NOTES-k164-judge.md）＝css-conditional 域单刀 **F2P=41 / P2F=0**（键级差分恒等式双真 2703 键双侧，全名键 page::assertion——仅断言名键跨页同名折叠 2655 为 artifact）＝query-evaluation-style Range 组单根因收口（页 P46→88/F45→3）
 
