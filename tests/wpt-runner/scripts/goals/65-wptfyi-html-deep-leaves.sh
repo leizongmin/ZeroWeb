@@ -5,7 +5,7 @@
 # flat read_dir 非递归（testharness.rs HTML_SYNTAX_CORPUS_SUBDIRS 头注），深层
 # 叶子须显式列根——批八「depth-2 叶子整枝漏扫」同形勘误。
 #
-# 拉取面（21 文件，summary-chrome @pin 31597693 逐键分母 28 键 90 subs）：
+# 拉取面（22 文件，summary-chrome @pin 31597693 逐键分母 28 键 90 subs）：
 # - html/canvas 根 4 源（historical 双源 3 键 3 subs + canvas-css-random.html
 #   1 + color.window.js 15 subs）+ createImageBitmap-resolves-in-task.any.js
 #   （element/manual/imagebitmap 白名单单文件，window 34 + worker 13 = 47 subs；
@@ -49,8 +49,11 @@ fetch_raw "html/canvas/historical.any.js"
 fetch_raw "html/canvas/historical.window.js"
 fetch_raw "html/canvas/canvas-css-random.html"
 fetch_raw "html/canvas/color.window.js"
-# imagebitmap 白名单单文件（目录整域推迟，见头注释）
+# imagebitmap 白名单单文件（目录整域推迟，见头注释）+ 其 META script 合成期
+# helper（./common.sub.js 相对路径——首版漏拉致双腿 tests:0 setup 抛，定向腿
+# 实证后补）；/common/media.js 已在盘
 fetch_raw "html/canvas/element/manual/imagebitmap/createImageBitmap-resolves-in-task.any.js"
+fetch_raw "html/canvas/element/manual/imagebitmap/common.sub.js"
 # canvas-context：14 页 + options 双腿源（crash 页 0 subs 不拉）
 fetch_raw "html/canvas/offscreen/canvas-context/2d.canvas.context.arguments.missing.html"
 fetch_raw "html/canvas/offscreen/canvas-context/2d.canvas.context.casesensitive.html"
