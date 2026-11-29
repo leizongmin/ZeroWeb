@@ -345,8 +345,8 @@ fn npo_enumerable_faces_s37() {
             .execute("globalThis.__r_et_nonenum")
             .unwrap()
             .value,
-        "",
-        "EventTarget.prototype 三方法 enumerable:false（接线前重定义面）"
+        "addEventListener,removeEventListener,dispatchEvent",
+        "EventTarget.prototype 三方法 enumerable（WebIDL 原型操作 [[Enumerable]]:true，刀90 规范形开放——旧 enumerable:false 决策被 s10k100 审计推翻，钉过时订正循 r3046 先例；本钉 NPO named-prop 两断言面不变）"
     );
 }
 
