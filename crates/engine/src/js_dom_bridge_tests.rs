@@ -462,3 +462,8 @@ include!("js_dom_bridge_tests/part186_k157_shadow_anim_pins.rs");
 // known_properties()（registry 单源）收口 CSS-supports-CSSStyleDeclaration
 // 全谱 366 键：扩面代表集＋窄清单保持＋vendor 双 false＋面板语义哨。
 include!("js_dom_bridge_tests/part187_k162_style_supported_pins.rs");
+
+// wptfyi-css k166 刀 常驻钉测（2026-11-29）：getComputedStyle border-style
+// 四边聚合读出——CSSOM 简写最短形去重（1/2/3/4 值）＋初始 none＋camelCase
+// gCS 通道。收口 nested-query-containers 页 cs.borderStyle 空串 32F。
+include!("js_dom_bridge_tests/part188_k166_border_style_gcs_pins.rs");

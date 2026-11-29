@@ -754,8 +754,13 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str) -> String
         // outline-width：real browser getComputedStyle 返 computed 值（medium→3px），
         // 与 border-width 不同——outline-width 的 used 值不因 outline-style:none 归零
         // （outline 不绘制但宽度保留）。旧实现误套 border-width 的 none→0px 规则致 default
-        // 返 "0px" 与 Chromium "3px" diverge（R2754 oracle 核实）。
-        "outline-width" => length(&style.outline_width),
+        // 返 "0px" 与 Chromium "3px" diverge（R2754 oracle 核实）。正宽 used 取整同
+        // border-width（floor＋(0,1) 钳 1px——k166 border-width-rounding oracle；
+        // none 归零门不套，medium 3px floor 恒等不受扰）。
+        "outline-width" => match &style.outline_width {
+            LengthValue::Px(v) => floor_used_width_to_css(*v),
+            other => length(other),
+        },
         "font-size" => length(&style.font_size),
         "top" => length(&style.top),
         "right" => length(&style.right),
@@ -917,6 +922,33 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str) -> String
         "border-right-style" => border_style_str(&style.border_right_style),
         "border-bottom-style" => border_style_str(&style.border_bottom_style),
         "border-left-style" => border_style_str(&style.border_left_style),
+        // ── border-style 简写 gCS 读出 ── 四边聚合（此前读数缺位返 ''，
+        // nested-query-containers 页 cs.borderStyle 空串 32F——display/border
+        // 规则链与 @container 求值全通，唯聚合读数缺位）。序列化同 border-color
+        // 聚合通道：CSSOM 简写最短形去重 l==r 时 b==t 且 r==t → 1 值，b==t →
+        // 2 值「top right」，否则 3 值；l≠r → 4 值（top right bottom left 序）。
+        // https://drafts.csswg.org/cssom-1/#serialize-a-css-value
+        "border-style" => {
+            let sides = [
+                border_style_str(&style.border_top_style),
+                border_style_str(&style.border_right_style),
+                border_style_str(&style.border_bottom_style),
+                border_style_str(&style.border_left_style),
+            ];
+            if sides[3] == sides[1] {
+                if sides[2] == sides[0] {
+                    if sides[1] == sides[0] {
+                        sides[0].clone()
+                    } else {
+                        format!("{} {}", sides[0], sides[1])
+                    }
+                } else {
+                    format!("{} {} {}", sides[0], sides[1], sides[2])
+                }
+            } else {
+                sides.join(" ")
+            }
+        }
         "outline-style" => outline_style_str(&style.outline_style),
         // ── 复合枚举/列表族（R2710）──
         "font-family" => font_family_to_css(&style.font_family),
@@ -1471,6 +1503,32 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str) -> String
             font_size_px,
         ),
         "border" => border_shorthand(style, element_color, font_size_px),
+        // ── border-width 简写 gCS 读出（k166）── 四边聚合（此前读数缺位返 ''，
+        // border-width-rounding 页 borderWidth 空串 11F）。各边 used 值经
+        // [`border_width_to_css`]（none/hidden 归零＋正宽 floor 取整钳 1px）；
+        // 序列化同 border-color 聚合通道：CSSOM 简写最短形去重（1/2/3/4 值）。
+        // https://drafts.csswg.org/cssom-1/#serialize-a-css-value
+        "border-width" => {
+            let sides = [
+                border_width_to_css(&style.border_top_width, &style.border_top_style, font_size_px),
+                border_width_to_css(&style.border_right_width, &style.border_right_style, font_size_px),
+                border_width_to_css(&style.border_bottom_width, &style.border_bottom_style, font_size_px),
+                border_width_to_css(&style.border_left_width, &style.border_left_style, font_size_px),
+            ];
+            if sides[3] == sides[1] {
+                if sides[2] == sides[0] {
+                    if sides[1] == sides[0] {
+                        sides[0].clone()
+                    } else {
+                        format!("{} {}", sides[0], sides[1])
+                    }
+                } else {
+                    format!("{} {} {}", sides[0], sides[1], sides[2])
+                }
+            } else {
+                sides.join(" ")
+            }
+        }
         // ── outline 简写（R2754）── "<color> <style> <width>"（与 border 的 width-style-color
         // 顺序相反！恒 3 段含 none/0px；Chromium oracle：default "rgb(0,0,0) none 3px"）。
         "outline" => format!(
@@ -3021,11 +3079,29 @@ fn mix_terms(items: &[CalcMixItem], ctx: &CalcContext) -> Option<Vec<CompTerm>> 
 /// 序列化 `border-*-width` 的计算值。real browser getComputedStyle 对 border-width 返 used 值：
 /// `border-style: none/hidden` → `"0px"`（ZeroWeb computed 值保留 specified 宽度供 inherit，
 /// 见 `computed.rs` csswg #2768 注；gCS 须对齐 Chromium 的 used 行为，故 none/hidden 归零）。
+/// used 值取整：正宽 floor 到整数 device px，(0,1) 域钳 min 1px——0.1px→"1px"、1.5px→"1px"、
+/// 2.999px→"2px"、0px 保持 "0px"（css-backgrounds-3 §border-width；border-width-rounding
+/// 页全表 Chromium oracle 锚，k166）。
 fn border_width_to_css(width: &LengthValue, style: &BorderStyleValue, font_size_px: f64) -> String {
     match style {
         BorderStyleValue::None | BorderStyleValue::Hidden => "0px".to_string(),
-        _ => length_to_css(width, font_size_px),
+        _ => match width {
+            LengthValue::Px(v) => floor_used_width_to_css(*v),
+            other => length_to_css(other, font_size_px),
+        },
     }
+}
+
+/// border/outline 宽 used 值取整串化：正宽 floor 整数 px、(0,1) 域钳 min 1px、
+/// ≤0 归 "0px"（k166——border-width-rounding 页 oracle：可见样式下 0.1px→"1px"／
+/// 1.5px→"1px"／2.999px→"2px"／0px→"0px"）。outline 同取整但不套 none→0px 门
+///（R2754 oracle：outline 宽不因 style:none 归零）。
+fn floor_used_width_to_css(v: f64) -> String {
+    if v <= 0.0 {
+        return "0px".to_string();
+    }
+    let floored = v.floor();
+    format_num(if floored < 1.0 { 1.0 } else { floored }, "px")
 }
 
 /// 序列化 `min-width`/`min-height`/`max-width`/`max-height` 的计算值。

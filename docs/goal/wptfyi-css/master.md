@@ -1,3 +1,16 @@
+**2026-11-29 15:0x · 刀166 gCS border 家族聚合读出＋used 宽取整——css-borders F2P=19/P2F=0——border-width-rounding 22P/0F 全绿收页——收账（Active）**
+刀166 fix(css)（face computed_style.rs border-style/border-width 聚合臂＋border_width_to_css 重写＋floor helper＋outline-width 取整＋part188 钉测；NOTES-k166-judge.md）＝css-borders 域单刀 **F2P=19 / P2F=0**＝border-width-rounding.tentative **3P/19F→22P/0F 全绿收页**＋outline-width-rounding 12P/0F 全绿
+
+- 勘形链：nested-query-containers 32F 全挂 `cs.borderStyle === ''`（display 断言先过＝容器链/:where/.run 动态全通）→ gCS border-style 聚合臂缺位；页深勘另挂 clientWidth=undefined（探针页四探测定谳＝insertAdjacentHTML handle 容器产物 JS 侧裸节点，跨 dom 域挂账另刀，探针已删）；转向 css-borders border-width-rounding F19 簇并刀（b0 探针 3P/19F 失败消息全 `got ""`＝聚合臂缺位直证＋页 oracle floor＋(0,1) min1 钳语义锚）
+- 根因三段：gCS 无 border-style 聚合臂（恒 ''）；无 border-width 聚合臂（恒 ''）；used 宽未取整（页 oracle：0.1px→1px 钳/1.5px→1px floor/2.999px→2px floor/0px 保持）
+- face 五件（computed_style.rs）：`border-style` 聚合臂（四边 CSSOM 简写最短形去重 1/2/3/4 值）；`border-width` 聚合臂（同款）；`border_width_to_css` 重写（None/Hidden→0px 门）；`floor_used_width_to_css` helper（≤0→0px、floor 后 (0,1) 钳 1px）；`outline-width` 臂取整不套门（R2754 medium 3px 保持）；钉测 part188 三枚（聚合值形＋缺省 none＋camel 通道页同构＋width/outline 取整全表）
+- 门禁：k166 钉测 3 passed＋engine lib 4384P/4F（4F=k162 账面 pre-existing 逐名对号零回归）＋fmt clean＋clippy 0
+- solo 四页（bin 291f8cce）：BWR 3P/19F→**22P/0F**；OWR **12P/0F**；BSC 4P/4F 恒等（4F=supports 通道 pre-existing）；NQC 0P/32F 恒等（clientWidth 域未动无回归）
+- 电池四腿（flock 防双发，逐腿 md5_pre=post 无漂移）：conditional 2062P/566F/75TO＋mixins 522P/0F＋contain 202P/249F/5TO——键级差分（b0=k165-b1）三腿 **F2P=0/P2F=0/GONE=NEW=0 恒等式双真**（2703/522/456 键）；css-borders 加腿 886P/667F（246 页全量，无 b0 不做键级差分）——Fail 行 border gCS 关键词靶向扫描唯一命中 hairline `got 3`＝关键词未实现落 medium 回退（引擎零 hairline 支持），pre-existing 域外红；零 face 形失败
+- bin 代际：849220812a99c3524d92034b0fda2859（k165）→ 291f8cce35076f7c4b5d6d8d89631d99（k166）
+- FIXME(k166+) 挂账：nested-query-containers 32F 余链＝insertAdjacentHTML handle 容器节点晋升 element trap 缺位（dom 域）＋布局匿名 table 盒精度；outline 简写 cssText 宽度原始形未取整；hairline 关键词未实现（css-borders-4 tentative）
+- 下一步：at-supports-at-rule-serialization 26F／container-parsing 32F／css-contain content-visibility-interpolation 42F 勘形或 dom 域 trap 挂账移交
+
 **2026-11-29 14:0x · 刀165 style() Range attr() 操作数域（typed kind 门/untyped string invalid/token 回退）——css-conditional F2P=3/P2F=0——query-evaluation-style 91P/0F 全绿收页——收账（Active）**
 刀165 fix(css)（face mod.rs/lib.rs attrs 快照通道＋style_range.rs eval_attr_operand＋k165 钉测；NOTES-k165-judge.md）＝css-conditional 域单刀 **F2P=3 / P2F=0**（键级差分恒等式双真 2703 键双侧，全名键）＝query-evaluation-style 页 **pass=88→91 fail=3→0 全绿收页**
 
