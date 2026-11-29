@@ -1204,6 +1204,15 @@ fn apply_replaced_element_sizing(
         return;
     }
 
+    // css-grid-1 §6.6：replaced 元素参与 grid automatic minimum 的 size suggestion
+    // 钳制（taffy item_is_replaced / is_compressible_replaced）。此前引擎从未置位，
+    // taffy grid 的 size suggestion 钳与 replaced 指定 % 贡献钳（track_sizing clamp）
+    // 对 img 均不生效——width:100% img 在 200px auto 轨道贡献 500 而非
+    // min(200, 500) = 200（grid-minimum-size-grid-items-021）。
+    if tag == "img" {
+        taffy_style.item_is_replaced = true;
+    }
+
     // R4005 Slice 1（css-flexbox §9.9.1.1 specified size suggestion + §9.9.2
     // automatic minimum）：replaced flex item 的 CSS main/cross size 为**可解析
     // 百分比**（flex 容器同轴尺寸 definite Px）时，specified size suggestion =
