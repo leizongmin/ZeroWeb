@@ -18283,10 +18283,19 @@
         // 保形透传（_zwMbMixed 同语义，引擎 ② 混合臂端点预合成消费）。
         var _zwIsLp = _zp === 'width' || _zp === 'height' || _zp === 'max-width' ||
           _zp === 'max-height' || _zp === 'min-width' || _zp === 'min-height';
-        if (!_zwIsMb && !_zwIsLp && !_zwIsAr && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
+        // 刀 k179（wptfyi-css，2026-11-30）：grid-template-columns/rows 入引擎合成
+        // 分类——引擎域门已收（animation.rs :4451 名单）＋加法走 post-compose 泳道
+        //（compose_animation_value add_track_lists 臂，**不在** :4495 预合成名单——
+        // flip 先于加法的泳道序）。uniform add 帧：underlying gCS 预读＋_zwEngComp
+        // uniform 臂；混合 op 帧族走 _zwMbMixed 帧级 composite 保形透传（WAC 同形）。
+        // shim 分类面此前不含 → _zwComposeAddKeyframes 白名单拒 → unsafe 不注册 →
+        // WAAPI composition 残 90F got 恒 underlying（CSSA 同形 65P＝引擎链无恙唯
+        // shim 门独病法证形）。
+        var _zwIsTl = _zp === 'grid-template-columns' || _zp === 'grid-template-rows';
+        if (!_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
         var _u = _ops[0];
         for (var _oi = 1; _oi < _ops.length; _oi++) { if (_ops[_oi] !== _u) { _u = ''; break; } }
-        if ((_zwIsMb || _zwIsLp || _zwIsAr) && _u === '') { _zwMbMixed = true; continue; }
+        if ((_zwIsMb || _zwIsLp || _zwIsAr || _zwIsTl) && _u === '') { _zwMbMixed = true; continue; }
         if (_u !== 'add' && _u !== 'accumulate') { _zwEngOk = false; break; }
         if (_zwUniOp === '') { _zwUniOp = _u; }
         else if (_zwUniOp !== _u) { _zwEngOk = false; break; }
@@ -18417,7 +18426,14 @@
           //（活行 20px 40px→30px 50px、auto 0px 0px→auto 10px 10px 实证消费），
           // css-sizing-4 §8 简写轴数归一为 spec 行为非噪声回落。
           var _zwMixable = _zwIsRuleInsetLonghand(_zup) || _zup.indexOf('contain-intrinsic-') === 0 ||
-            _zwIsSizingLp(_zup);
+            _zwIsSizingLp(_zup) ||
+            // 刀 k179（wptfyi-css，2026-11-30）：grid-template-columns/rows
+            // 轨道列表 multiset 误杀（'10px 20px 30px' px×3 ≠ '20% 30% 40px'
+            // %×2px×1；轨数失配 px×3≠px×2 同拦）——该族引擎逐轨混合插值域
+            //（同型 lerp/跨型 calc/异型轨级 flip/结构失配整列表离散），帧间
+            // 单位串不约束插值性，WAAPI 登记放行（css-grid-1
+            // #interpolation-of-grid-template-columns-and-rows）。
+            _zup === 'grid-template-columns' || _zup === 'grid-template-rows';
           // 刀 A1b（css-masking/animations R3，2026-11-18）：position 族逗号列表
           //（mask/background/object-position，css-masking-1 §5.3 文法同 bg-position）
           // 帧间**层数失配**（2 层→1/3 层）被 ④ 整串单位 multiset 误杀——

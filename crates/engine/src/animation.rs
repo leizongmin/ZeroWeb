@@ -626,6 +626,13 @@ pub(crate) fn compose_animation_value(
                 _ => animated.to_string(),
             }
         }
+        // 刀 k179：grid-template-* 轨道列表逐轨加法（web-animations-1 §5.4.4；
+        // 异型轨回落 addend、结构性失配整值回落 animated——见
+        // [`add_track_lists`]）。post-compose 泳道依赖：addend 侧轨级 flip
+        // （auto↔fr）须先于加法解析，预合成会把 flip 折进端点错轨。
+        "grid-template-columns" | "grid-template-rows" => {
+            add_track_lists(u, animated).unwrap_or_else(|| animated.to_string())
+        }
         // 刀 MB：mask-border 三长手逐槽同型求和（web-animations-1 §5.4.4
         // addition + css-masking-1 §3.5–3.9——四槽 box4 展开后逐槽 Number+Number /
         // Percent+Percent / px+Px 同型相加，值域非负钳 0；任一槽型失配或端点
@@ -2104,25 +2111,67 @@ fn outset_same_type(a: &BorderImageOutsetComponent, b: &BorderImageOutsetCompone
         )
 }
 
-/// 刀 k175（wptfyi-css，2026-11-29）：grid-template-columns/rows 轨道列表
-/// 严格插值——css-grid-1 §7.4 grid-template-columns propdef「Animation type:
-/// by computed value」＋#interpolation-of-grid-template-columns-and-rows：
-/// 两端点显式轨序列逐轨同构时按轨插值（<length>/<percentage>/<flex> 逐轨
-/// lerp、同构 minmax()/fit-content() 参数递归、恒等 token（auto/max-content/
-/// 线名 [a]/repeat()/none）verbatim 保留）；轨数不等、线名错位、异型轨
-/// （px↔%↔fr 跨型）、不可解析 token 任一 → None＝不可插值对（transitions
-/// strict 门不登记静态跳终值；allow-discrete 门启动离散翻转）。跨型 px↔%
-/// calc 混合形（css-values-4 §8.5.6）未接 FIXME(grid-track-cross-type)。
+/// 轨列表结构：线名组 `[..]` 与轨道值分离——css-grid-1
+/// #interpolation-of-grid-template-columns-and-rows：轨道逐轨插值，线名组
+/// **整组离散翻转**（t<0.5 取 from 全组、t≥0.5 取 to 全组，两侧组数不等
+/// 合法——`1fr [a b] 1fr [d] 1fr`↔`2fr [c] auto 2fr` 页实证）；`groups_before[k]`
+/// 为轨道 k 前的组串，k==tracks.len() 为尾组。
+struct TrackList {
+    groups_before: Vec<Vec<String>>,
+    tracks: Vec<String>,
+}
+
+fn parse_track_list_entries(s: &str) -> Option<TrackList> {
+    let tokens = tokenize_track_list(s)?;
+    let mut groups_before: Vec<Vec<String>> = vec![Vec::new()];
+    let mut tracks: Vec<String> = Vec::new();
+    for tok in tokens {
+        if tok.starts_with('[') {
+            groups_before.last_mut()?.push(tok);
+        } else {
+            tracks.push(tok);
+            groups_before.push(Vec::new());
+        }
+    }
+    Some(TrackList { groups_before, tracks })
+}
+
+/// 刀 k179（wptfyi-css，2026-11-30）：grid-template-columns/rows 轨道列表
+/// **逐轨混合语义**插值（css-grid-1 §7.4 propdef「Animation type: by computed
+/// value」＋#interpolation-of-grid-template-columns-and-rows）——k175 整列表
+/// 离散欠精确（页期望表实证同列表内逐轨独立语义）：
+/// - 同型轨对（px/%/fr 同单位、恒等 token、同构 minmax()/fit-content() 递归、
+///   同计数 repeat() 体递归）→ 逐轨真插值；
+/// - 跨型 LP 轨对（px↔%、px↔calc、裸 0↔%）→ 双 term 独立 lerp，calc
+///   canonical 形（css-values-4 §8.5.6）——FIXME(grid-track-cross-type) 清偿；
+/// - 值级异型轨对（fr↔auto、px↔fr、函数名异型）→ **轨级离散 flip(0.5)**
+///   （t<0.5 取 from 轨、t≥0.5 取 to 轨）；
+/// - 线名组整组离散翻转（0.5 同阈）；
+/// - 结构性失配（轨数不等、repeat 计数不等/体轨数不等、auto-fill/auto-fit
+///   不定轨数）→ None＝整列表离散（transitions strict 门静态跳终值；
+///   allow-discrete/WAAPI 门离散翻转）。
+///
 /// <https://drafts.csswg.org/css-grid-1/#interpolation-of-grid-template-columns-and-rows>
 pub(crate) fn interpolate_track_lists_strict(from: &str, to: &str, t: f64) -> Option<String> {
-    let ft = tokenize_track_list(from)?;
-    let tt = tokenize_track_list(to)?;
-    if ft.len() != tt.len() {
+    let fl = parse_track_list_entries(from)?;
+    let tl = parse_track_list_entries(to)?;
+    if fl.tracks.len() != tl.tracks.len() {
         return None;
     }
-    let mut out = Vec::with_capacity(ft.len());
-    for (f, tv) in ft.iter().zip(tt.iter()) {
-        out.push(interpolate_track_token(f, tv, t)?);
+    let groups = if fl.groups_before == tl.groups_before || t < 0.5 {
+        &fl.groups_before
+    } else {
+        &tl.groups_before
+    };
+    let mut out = Vec::with_capacity(fl.tracks.len());
+    for (k, (f_tok, t_tok)) in fl.tracks.iter().zip(tl.tracks.iter()).enumerate() {
+        if !groups[k].is_empty() {
+            out.push(groups[k].join(" "));
+        }
+        out.push(interpolate_track_token(f_tok, t_tok, t)?);
+    }
+    if !groups[fl.tracks.len()].is_empty() {
+        out.push(groups[fl.tracks.len()].join(" "));
     }
     Some(out.join(" "))
 }
@@ -2164,7 +2213,8 @@ fn tokenize_track_list(s: &str) -> Option<Vec<String>> {
 }
 
 /// 单轨 token 插值：恒等 verbatim；同构 minmax()/fit-content() 参数逐项递归；
-/// 其余按 <length>/<percentage>/<flex> 同单位数值 lerp（异型/不可解析 None）。
+/// 同整数计数 repeat() 体逐内轨递归（计数不等/auto-fill → None 结构性离散）；
+/// 其余按值级三分：同单位数值 lerp → 跨型 LP calc 合成 → 异型轨级 flip(0.5)。
 fn interpolate_track_token(f: &str, tv: &str, t: f64) -> Option<String> {
     if f == tv {
         return Some(f.to_string());
@@ -2173,7 +2223,8 @@ fn interpolate_track_token(f: &str, tv: &str, t: f64) -> Option<String> {
     let tfn = tv.split('(').next()?;
     if ffn == tfn && matches!(ffn, "minmax" | "fit-content") && f.ends_with(')') && tv.ends_with(')') {
         // 函数实参逗号分隔（minmax(min, max)/fit-content(len)——arg 域无逗号
-        // 嵌套，depth-0 split 安全），逐项 trim 后按单轨递归。
+        // 嵌套，depth-0 split 安全），逐项 trim 后按单轨递归（实参级值失配
+        // → 轨级 flip，页 minmax(20px, 2fr)↔minmax(30px, auto) 实证）。
         let fin: Vec<&str> = f
             .rsplit_once('(')?
             .1
@@ -2197,14 +2248,116 @@ fn interpolate_track_token(f: &str, tv: &str, t: f64) -> Option<String> {
         }
         return Some(format!("{ffn}({})", out.join(", ")));
     }
-    let (fv, fu) = parse_track_num(f)?;
-    let (tvv, tu) = parse_track_num(tv)?;
-    (fu == tu).then(|| format!("{}{}", format_interp_num(lerp(fv, tvv, t)), fu))
+    if ffn == tfn && ffn == "repeat" && f.ends_with(')') && tv.ends_with(')') {
+        return interpolate_repeat_token(f, tv, t);
+    }
+    // 值级：同单位数值 lerp（px/%/fr/裸 0）。
+    if let (Some((fv, fu)), Some((tvv, tu))) = (parse_track_num(f), parse_track_num(tv))
+        && fu == tu
+    {
+        return Some(format!("{}{}", format_interp_num(lerp(fv, tvv, t)), fu));
+    }
+    // 值级：跨型 <length-percentage> 对——双 term 独立 lerp（css-values-4
+    // §8.5.6 interpolation-calc），页期望 `calc(10px + 0%)`（t=0 零 % 项
+    // 不约简）/`20%`（t=1 零 px 项约简）双形实证。
+    if let (Some((fpx, fpct)), Some((tpx, tpct))) = (parse_lp_terms(f), parse_lp_terms(tv)) {
+        let px = lerp(fpx, tpx, t);
+        let pct = lerp(fpct, tpct, t);
+        return Some(render_track_lp(px, pct));
+    }
+    // 值级异型（fr↔auto、px↔fr、关键字异型、函数名异型）→ 轨级离散 flip(0.5)
+    //（页 `1fr 1fr 1fr`↔`2fr auto 2fr` at 0.4 中轨取 from / at 0.6 取 to 实证）。
+    // 结构合格门：任一侧含 repeat() 票面（与既有轨结构错位——solo 勘形
+    // P2F 实证：`repeat(auto-fill,…)`↔`20px` 错位轨对 k177 整列表 None→CT
+    // 静跳/allow-discrete 翻转双通道过，轨级 flip 会把结构性离散误登记为
+    // 可插值）或任一侧不可解析（k175 保守域）→ None＝整列表离散。
+    if f.starts_with("repeat(")
+        || tv.starts_with("repeat(")
+        || !is_flip_eligible_track(f)
+        || !is_flip_eligible_track(tv)
+    {
+        return None;
+    }
+    Some(if t < 0.5 { f.to_string() } else { tv.to_string() })
 }
 
-/// 轨尺寸数值解析：仅接受 px/%/fr 三单位终缀（computed/gCS 串化域）。
+/// flip 合格票面：可解析数值（px/%/fr/LP/calc）或已知关键字或良构
+/// minmax()/fit-content()。垃圾 token / auto-fill repeat 头（不计——
+/// repeat 票面已在前置门整对排除）→ false＝结构性离散。
+fn is_flip_eligible_track(s: &str) -> bool {
+    if parse_track_num(s).is_some() || parse_lp_terms(s).is_some() {
+        return true;
+    }
+    matches!(s, "auto" | "max-content" | "min-content" | "fit-content")
+        || (s.starts_with("minmax(") && s.ends_with(')'))
+        || (s.starts_with("fit-content(") && s.ends_with(')'))
+}
+
+/// repeat() 轨对：整数计数相等 → 体逐内轨递归（体重分词）；auto-fill/
+/// auto-fit（不定轨数，css-grid-1 #repeat-interpolation 禁插）或计数/体轨数
+/// 不等 → None＝结构性整列表离散。
+fn interpolate_repeat_token(f: &str, tv: &str, t: f64) -> Option<String> {
+    let (fc, fbody) = parse_repeat_token(f)?;
+    let (tc, tbody) = parse_repeat_token(tv)?;
+    let fc = fc?;
+    if Some(fc) != tc {
+        return None;
+    }
+    let fint = tokenize_track_list(fbody)?;
+    let tint = tokenize_track_list(tbody)?;
+    if fint.len() != tint.len() {
+        return None;
+    }
+    let mut out = Vec::with_capacity(fint.len());
+    for (a, b) in fint.iter().zip(tint.iter()) {
+        out.push(interpolate_track_token(a, b, t)?);
+    }
+    Some(format!("repeat({fc}, {})", out.join(" ")))
+}
+
+/// repeat 头解析：`(Some(整数计数), 体串)`；auto-fill/auto-fit 或头不可解析
+/// → None（结构性离散）。
+fn parse_repeat_token(s: &str) -> Option<(Option<usize>, &str)> {
+    let inner = s.strip_prefix("repeat(")?.strip_suffix(')')?;
+    let comma = inner.find(',')?;
+    let head = inner[..comma].trim();
+    let body = inner[comma + 1..].trim();
+    match head {
+        "auto-fill" | "auto-fit" => None,
+        _ => Some((head.parse::<usize>().ok(), body)),
+    }
+}
+
+/// 轨域跨型 LP 串化：px 项为零 → 裸 % 形；否则恒 calc 形（% 项含符号保留、
+/// 零项不约简——插值通道 Chrome canonical 双形实证，见
+/// [`interpolate_track_token`] LP 臂注）。
+fn render_track_lp(px: f64, pct: f64) -> String {
+    if px == 0.0 {
+        return format!("{}%", format_interp_num(pct));
+    }
+    format!("calc({}px + {}%)", format_interp_num(px), format_interp_num(pct))
+}
+
+/// 轨域加法 LP 串化：双 term 合并后零项双侧约简（`30%`/`150px` 裸形，
+/// 与插值通道 [`render_track_lp`] 的 t=0 零 % 项保留不同——加法语义 calc
+/// 简化，composition 页 at(1) 期望 `30%` 实证）。
+fn render_track_lp_sum(px: f64, pct: f64) -> String {
+    if px.abs() < 1e-9 {
+        return format!("{}%", format_interp_num(pct));
+    }
+    if pct.abs() < 1e-9 {
+        return format!("{}px", format_interp_num(px));
+    }
+    format!("calc({}px + {}%)", format_interp_num(px), format_interp_num(pct))
+}
+
+/// 轨尺寸数值解析：仅接受 px/%/fr 三单位终缀＋裸 `0`（px 型零长度，computed/
+/// gCS 串化域）。
 fn parse_track_num(s: &str) -> Option<(f64, &'static str)> {
     let s = s.trim();
+    if s == "0" {
+        return Some((0.0, "px"));
+    }
     let idx = s.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-' || c == '+' || c == 'e'))?;
     if idx == 0 {
         return None;
@@ -2216,6 +2369,92 @@ fn parse_track_num(s: &str) -> Option<(f64, &'static str)> {
         "fr" => Some((v, "fr")),
         _ => None,
     }
+}
+
+/// 刀 k179：grid-template-columns/rows 轨道列表加法（web-animations-1 §5.4.4
+/// addition，composition 页实证语义）：轨数相等时逐轨求和——同型数值轨
+/// （fr/fr、px/px、%/%、裸 0）直接相加；跨型 LP 轨双 term 合并 calc
+///（[`render_track_lp_sum`] 零项约简形）；minmax()/fit-content() 同名逐实参
+/// 递归；repeat 同整数计数逐内轨递归；**异型轨不可加 → 该轨取 addend**
+///（underlying 丢弃——`1fr + auto` = `auto`、`auto + 0fr` = `0fr` 页实证）。
+/// 线名组集失配不 bail：组取 addend 侧（underlying 侧组仅在 addend 该槽无组
+/// 时保留，页 `1fr 1fr ⊕ 1fr [a b] 1fr [d]` 期望 `2fr [ a b ] 2fr [d]` 实证）。
+/// 结构性失配（轨数不等）→ None＝整值回落 addend（caller 侧 replace 退化语义）。
+fn add_track_lists(u: &str, animated: &str) -> Option<String> {
+    let fu = parse_track_list_entries(u)?;
+    let fa = parse_track_list_entries(animated)?;
+    if fu.tracks.len() != fa.tracks.len() {
+        return None;
+    }
+    let mut out = Vec::with_capacity(fu.tracks.len());
+    for k in 0..fu.tracks.len() {
+        let g = if fa.groups_before[k].is_empty() {
+            &fu.groups_before[k]
+        } else {
+            &fa.groups_before[k]
+        };
+        if !g.is_empty() {
+            out.push(g.join(" "));
+        }
+        out.push(add_track_token(&fu.tracks[k], &fa.tracks[k]));
+    }
+    let g = if fa.groups_before[fu.tracks.len()].is_empty() {
+        &fu.groups_before[fu.tracks.len()]
+    } else {
+        &fa.groups_before[fu.tracks.len()]
+    };
+    if !g.is_empty() {
+        out.push(g.join(" "));
+    }
+    Some(out.join(" "))
+}
+
+/// 单轨加法：同型求和 / 跨型 LP 合并 / 函数递归 / 异型回落 addend（恒 Some）。
+/// 相等可加 token 仍求和（`1fr + 1fr = 2fr`，composition 页 at(0) 期望
+/// `2fr 2fr` 实证——恒等短路只对不可加关键字成立，由末尾 addend 回落承载）。
+fn add_track_token(u: &str, a: &str) -> String {
+    if let (Some((uv, uu)), Some((av, au))) = (parse_track_num(u), parse_track_num(a))
+        && uu == au
+    {
+        return format!("{}{}", format_interp_num(uv + av), uu);
+    }
+    if let (Some((upx, upct)), Some((apx, apct))) = (parse_lp_terms(u), parse_lp_terms(a)) {
+        return render_track_lp_sum(upx + apx, upct + apct);
+    }
+    let ufn = u.split('(').next().unwrap_or("");
+    let afn = a.split('(').next().unwrap_or("");
+    if ufn == afn && matches!(ufn, "minmax" | "fit-content") && u.ends_with(')') && a.ends_with(')') {
+        let uin: Vec<&str> = u
+            .rsplit_once('(')
+            .map(|(_, b)| b)
+            .and_then(|b| b.strip_suffix(')'))
+            .map(|b| b.split(',').map(str::trim).collect::<Vec<_>>())
+            .unwrap_or_default();
+        let ain: Vec<&str> = a
+            .rsplit_once('(')
+            .map(|(_, b)| b)
+            .and_then(|b| b.strip_suffix(')'))
+            .map(|b| b.split(',').map(str::trim).collect::<Vec<_>>())
+            .unwrap_or_default();
+        if uin.len() == ain.len() && !uin.is_empty() {
+            let merged: Vec<String> = uin.iter().zip(ain.iter()).map(|(x, y)| add_track_token(x, y)).collect();
+            return format!("{ufn}({})", merged.join(", "));
+        }
+        return a.to_string();
+    }
+    if ufn == afn && ufn == "repeat" && u.ends_with(')') && a.ends_with(')') {
+        if let (Some((Some(uc), ubody)), Some((Some(ac), abody))) = (parse_repeat_token(u), parse_repeat_token(a))
+            && uc == ac
+            && let (Some(ut), Some(at)) = (tokenize_track_list(ubody), tokenize_track_list(abody))
+            && ut.len() == at.len()
+        {
+            let merged: Vec<String> = ut.iter().zip(at.iter()).map(|(x, y)| add_track_token(x, y)).collect();
+            return format!("repeat({uc}, {})", merged.join(" "));
+        }
+        return a.to_string();
+    }
+    // 异型轨不可加 → addend（underlying 丢弃，页实证语义）。
+    a.to_string()
 }
 
 pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: &str, t: f64) -> Option<String> {
@@ -4466,6 +4705,11 @@ impl AnimationClock {
                         | "max-height"
                         | "min-width"
                         | "min-height"
+                        // 刀 k179：grid-template-* 轨道列表逐轨加法（css-grid-1
+                        // #interpolation-of-grid-template-columns-and-rows addition；
+                        // 异型轨 addend 回落由 [`compose_animation_value`] 臂承载）。
+                        | "grid-template-columns"
+                        | "grid-template-rows"
                 ) {
                     continue; // 域外：无定义加法 → replace 回落（规范退化语义）
                 }
@@ -6444,6 +6688,269 @@ mod tests {
             Some("auto calc(90deg - 0.5turn - 300grad + 0rad)")
         );
         assert!(interpolate_property_value_strict("offset-rotate", "auto 200deg", "300deg", 0.5).is_none());
+    }
+
+    #[test]
+    /// 刀 k179：grid-template 轨道列表逐轨混合插值——同型 lerp（k175 保形）、
+    /// 跨型 LP calc 双形（t=0 零 % 项保留 `calc(10px + 0%)` / t=1 零 px 项
+    /// 约简 `20%`）、异型轨级 flip(0.5)、线名组整组翻转、结构性失配整列表
+    /// None（轨数/repeat 计数/auto-fill）、repeat 同计数体递归、minmax 实参
+    /// 级 flip。期望值逐字对齐 WPT css-grid/animation/grid-template-*-interpolation
+    /// 页期望表（chrome canonical 串化域）。
+    fn test_k179_track_list_per_track_interp() {
+        // 同型 px 逐轨 lerp（k175 保形）。
+        assert_eq!(
+            interpolate_track_lists_strict("10px 20px 30px", "20px 30px 40px", 0.4).as_deref(),
+            Some("14px 24px 34px")
+        );
+        // 跨型 px↔% calc canonical：零 % 项 t=0 保留、零 px 项 t=1 约简。
+        assert_eq!(
+            interpolate_track_lists_strict("10px 20px 30px", "20% 30% 40px", 0.0).as_deref(),
+            Some("calc(10px + 0%) calc(20px + 0%) 30px")
+        );
+        assert_eq!(
+            interpolate_track_lists_strict("10px 20px 30px", "20% 30% 40px", 0.4).as_deref(),
+            Some("calc(6px + 8%) calc(12px + 12%) 34px")
+        );
+        assert_eq!(
+            interpolate_track_lists_strict("10px 20px 30px", "20% 30% 40px", 1.0).as_deref(),
+            Some("20% 30% 40px")
+        );
+        assert_eq!(
+            interpolate_track_lists_strict("10px 20px 30px", "20% 30% 40px", -1.0).as_deref(),
+            Some("calc(20px + -20%) calc(40px + -30%) 20px")
+        );
+        assert_eq!(
+            interpolate_track_lists_strict("10px 20px 30px", "20% 30% 40px", 2.0).as_deref(),
+            Some("calc(-10px + 40%) calc(-20px + 60%) 50px")
+        );
+        // 异型轨（fr↔auto）轨级 flip(0.5)，同型轨并行 lerp。
+        assert_eq!(
+            interpolate_track_lists_strict("1fr 1fr 1fr", "2fr auto 2fr", 0.4).as_deref(),
+            Some("1.4fr 1fr 1.4fr")
+        );
+        assert_eq!(
+            interpolate_track_lists_strict("1fr 1fr 1fr", "2fr auto 2fr", 0.6).as_deref(),
+            Some("1.6fr auto 1.6fr")
+        );
+        // 线名组整组翻转（t<0.5 取 from 组、t≥0.5 取 to 组），轨道照常插值/flip。
+        assert_eq!(
+            interpolate_track_lists_strict("1fr [a b] 1fr [d] 1fr", "2fr [c] auto 2fr", 0.4).as_deref(),
+            Some("1.4fr [a b] 1fr [d] 1.4fr")
+        );
+        assert_eq!(
+            interpolate_track_lists_strict("1fr [a b] 1fr [d] 1fr", "2fr [c] auto 2fr", 0.6).as_deref(),
+            Some("1.6fr [c] auto 1.6fr")
+        );
+        // fit-content 递归 + fit-content↔max-content 轨级 flip。
+        assert_eq!(
+            interpolate_track_lists_strict(
+                "fit-content(10px) fit-content(20px)",
+                "fit-content(20px) max-content",
+                0.4
+            )
+            .as_deref(),
+            Some("fit-content(14px) fit-content(20px)")
+        );
+        assert_eq!(
+            interpolate_track_lists_strict(
+                "fit-content(10px) fit-content(20px)",
+                "fit-content(20px) max-content",
+                0.6
+            )
+            .as_deref(),
+            Some("fit-content(16px) max-content")
+        );
+        // minmax 实参级 lerp + 实参级 flip（2fr↔auto）。
+        assert_eq!(
+            interpolate_track_lists_strict(
+                "minmax(10px, 1fr) minmax(20px, 2fr)",
+                "minmax(20px, 2fr) minmax(30px, auto)",
+                0.4
+            )
+            .as_deref(),
+            Some("minmax(14px, 1.4fr) minmax(24px, 2fr)")
+        );
+        assert_eq!(
+            interpolate_track_lists_strict(
+                "minmax(10px, 1fr) minmax(20px, 2fr)",
+                "minmax(20px, 2fr) minmax(30px, auto)",
+                0.6
+            )
+            .as_deref(),
+            Some("minmax(16px, 1.6fr) minmax(26px, auto)")
+        );
+        // 全轨值级异型 → 逐轨 flip（t<0.5 全 from / t≥0.5 全 to）。
+        assert_eq!(
+            interpolate_track_lists_strict("10px 10px 10px", "1fr fit-content(20px) minmax(20px, 2fr)", 0.4).as_deref(),
+            Some("10px 10px 10px")
+        );
+        assert_eq!(
+            interpolate_track_lists_strict("10px 10px 10px", "1fr fit-content(20px) minmax(20px, 2fr)", 0.6).as_deref(),
+            Some("1fr fit-content(20px) minmax(20px, 2fr)")
+        );
+        // repeat 同计数体递归（体含异型轨 flip）。
+        assert_eq!(
+            interpolate_track_lists_strict(
+                "1fr repeat(2, 2fr auto 30px) 1fr",
+                "2fr repeat(2, 3fr 30px 40px) 2fr",
+                0.4
+            )
+            .as_deref(),
+            Some("1.4fr repeat(2, 2.4fr auto 34px) 1.4fr")
+        );
+        assert_eq!(
+            interpolate_track_lists_strict(
+                "1fr repeat(2, 2fr auto 30px) 1fr",
+                "2fr repeat(2, 3fr 30px 40px) 2fr",
+                0.6
+            )
+            .as_deref(),
+            Some("1.6fr repeat(2, 2.6fr 30px 36px) 1.6fr")
+        );
+        // 结构性失配 → 整列表 None（repeat 计数不等 / 体轨数不等 / 轨数不等 /
+        // auto-fill 不定轨数）。
+        assert!(
+            interpolate_track_lists_strict("1fr repeat(2, 2fr 30px) 1fr", "2fr repeat(2, 3fr 40px 50px) 2fr", 0.5)
+                .is_none()
+        );
+        assert!(
+            interpolate_track_lists_strict("1fr repeat(2, 2fr 30px) 1fr", "2fr repeat(3, 3fr 40px) 2fr", 0.5).is_none()
+        );
+        assert!(interpolate_track_lists_strict("10px 20px 30px", "20px 30px", 0.5).is_none());
+        assert!(interpolate_track_lists_strict("1fr 1fr 1fr", "none", 0.5).is_none());
+        assert!(
+            interpolate_track_lists_strict(
+                "10px repeat(auto-fill, minmax(25px, 1fr)) 10px",
+                "20px repeat(auto-fill, minmax(30px, 1fr))",
+                0.5
+            )
+            .is_none()
+        );
+        // 结构合格门回归钉（solo P2F 勘形）：轨错位含 repeat 票面（auto-fill
+        // 对侧普通轨 / 定数 repeat↔普通轨）→ 整列表 None（k177 结构性离散
+        // 保形——CT 静跳/allow-discrete 翻转双通道依赖 None 回落）。
+        assert!(
+            interpolate_track_lists_strict(
+                "10px repeat(auto-fill, minmax(25px, 1fr)) 10px",
+                "20px 20px repeat(auto-fill, minmax(30px, 1fr))",
+                0.5
+            )
+            .is_none()
+        );
+        assert!(interpolate_track_lists_strict("repeat(2, 10px) 1fr", "20px 20px", 0.5).is_none());
+        // lenient 通道同语义（interpolate_property_value 同函数）。
+        assert_eq!(
+            interpolate_property_value("grid-template-columns", "1fr 1fr 1fr", "2fr auto 2fr", 0.6),
+            "1.6fr auto 1.6fr"
+        );
+        // strict 通道同语义（transition registry 臂）。
+        assert_eq!(
+            interpolate_property_value_strict("grid-template-columns", "10px 20px 30px", "20% 30% 40px", 0.4)
+                .as_deref(),
+            Some("calc(6px + 8%) calc(12px + 12%) 34px")
+        );
+        assert!(
+            interpolate_property_value_strict("grid-template-columns", "10px 20px 30px", "20px 30px", 0.5).is_none()
+        );
+    }
+
+    #[test]
+    /// 刀 k179：grid-template 轨道列表加法（compose post-compose 泳道）——
+    /// 同型求和、跨型 LP 合并 calc（零项双侧约简）、异型轨 addend 回落、
+    /// repeat 同计数体递归、结构性失配整值回落。期望值逐字对齐 WPT
+    /// css-grid/animation/grid-template-columns-composition 页期望表。
+    fn test_k179_track_list_addition() {
+        // fr 同型求和（underlying ⊕ lerp(addFrom, addTo)）。
+        assert_eq!(
+            compose_animation_value(
+                "grid-template-columns",
+                &AnimationCompositionValue::Add,
+                Some("1fr 1fr"),
+                "2fr 3fr"
+            ),
+            "3fr 4fr"
+        );
+        // px 同型求和 + px+% 跨型合并 calc（零项约简）。
+        assert_eq!(
+            compose_animation_value(
+                "grid-template-columns",
+                &AnimationCompositionValue::Add,
+                Some("50px 10%"),
+                "100px 100px"
+            ),
+            "150px calc(100px + 10%)"
+        );
+        assert_eq!(
+            compose_animation_value(
+                "grid-template-columns",
+                &AnimationCompositionValue::Add,
+                Some("50px 10%"),
+                "200px 20%"
+            ),
+            "250px 30%"
+        );
+        // 异型轨不可加 → 该轨 addend（underlying 丢弃）。
+        assert_eq!(
+            compose_animation_value(
+                "grid-template-columns",
+                &AnimationCompositionValue::Add,
+                Some("1fr 1fr"),
+                "2fr auto"
+            ),
+            "3fr auto"
+        );
+        assert_eq!(
+            compose_animation_value(
+                "grid-template-columns",
+                &AnimationCompositionValue::Add,
+                Some("1fr auto"),
+                "0fr 0fr"
+            ),
+            "1fr 0fr"
+        );
+        // repeat 同计数体递归求和。
+        assert_eq!(
+            compose_animation_value(
+                "grid-template-columns",
+                &AnimationCompositionValue::Add,
+                Some("0fr repeat(2, 0fr 10px) 1fr"),
+                "0.7fr repeat(2, 0.4fr 14px) 0.4fr"
+            ),
+            "0.7fr repeat(2, 0.4fr 24px) 1.4fr"
+        );
+        // 结构性失配（轨数不等）→ 整值回落 addend。
+        assert_eq!(
+            compose_animation_value(
+                "grid-template-columns",
+                &AnimationCompositionValue::Add,
+                Some("1fr"),
+                "2fr 2fr"
+            ),
+            "2fr 2fr"
+        );
+        // 相等可加 token 仍求和（恒等短路毒回归钉：composition 页 at(0) 期望
+        // `2fr 2fr`，恒等臂曾产出 `1fr 1fr`）。
+        assert_eq!(
+            compose_animation_value(
+                "grid-template-columns",
+                &AnimationCompositionValue::Add,
+                Some("1fr 1fr"),
+                "1fr 1fr"
+            ),
+            "2fr 2fr"
+        );
+        // 线名组集失配不 bail：组取 addend 侧、轨道仍逐轨求和（composition 页
+        // [a b] 家族 at(0) 期望 `2fr [ a b ] 2fr [d]`，组 bail 曾整值回落 addend）。
+        assert_eq!(
+            compose_animation_value(
+                "grid-template-columns",
+                &AnimationCompositionValue::Add,
+                Some("1fr 1fr"),
+                "1fr [a b] 1fr [d]"
+            ),
+            "2fr [a b] 2fr [d]"
+        );
     }
 
     #[test]

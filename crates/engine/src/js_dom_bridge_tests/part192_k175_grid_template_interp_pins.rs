@@ -1,8 +1,11 @@
-// wptfyi-css 刀 k175 常驻钉测（2026-11-29）：grid-template-columns/rows 轨道列表
-// 动画插值（css-grid-1 §7.4 by computed value）——同构轨序列逐轨 lerp
-// （<length>/<percentage>/<flex>、同构 minmax() 递归、恒等 token verbatim）；
-// 异构对（轨数不等/线名错位/跨型 px↔%↔fr）None＝不可插值对，transitions
-// strict 门不登记静态跳终值、allow-discrete 门启动离散翻转（eased≥0.5 → to）。
+// wptfyi-css 刀 k175 常驻钉测（2026-11-29；k179 语义升级 2026-11-30）：
+// grid-template-columns/rows 轨道列表动画插值（css-grid-1 §7.4 by computed
+// value）——同构轨序列逐轨 lerp（<length>/<percentage>/<flex>、同构 minmax()
+// 递归、恒等 token verbatim）；k179 逐轨混合插值：跨型 LP 轨对（px↔%/calc）
+// 双 term 独立 lerp → calc canonical、线名组整组离散翻转（组内不拆）、fr↔auto
+// 值级异型轨对轨级离散 flip（t≥0.5 → to）；结构性失配（轨数不等/repeat 票面
+// 错位/不可解析 token）None＝transitions strict 门不登记静态跳终值、
+// allow-discrete 门启动离散翻转（eased≥0.5 → to）。
 // https://drafts.csswg.org/css-grid-1/#interpolation-of-grid-template-columns-and-rows
 
 #[test]
@@ -26,21 +29,31 @@ fn test_k175_grid_track_list_strict_interp() {
         None,
         "轨数不等离散"
     );
-    // ④ 跨型 px↔% → None（FIXME(grid-track-cross-type) calc 混合未接）。
-    assert_eq!(interpolate_track_lists_strict("100px 50px", "10% 5%", 0.5), None, "跨型离散");
+    // ④ 跨型 px↔%（k179：LP 双 term 独立 lerp → calc canonical，px 项非零恒
+    // calc 形、零 % 项不约简；FIXME(grid-track-cross-type) 由 k179 清偿）。
+    assert_eq!(
+        interpolate_track_lists_strict("100px 50px", "10% 5%", 0.5).as_deref(),
+        Some("calc(50px + 5%) calc(25px + 2.5%)"),
+        "跨型 LP 轨对 calc 合并"
+    );
     // ⑤ 恒等 token verbatim：auto/max-content 轨逐位恒等保留。
     assert_eq!(
         interpolate_track_lists_strict("auto max-content", "auto max-content", 0.7).as_deref(),
         Some("auto max-content"),
         "恒等 token verbatim"
     );
-    // ⑥ 线名插显式区边界：同位线名恒等＋轨 lerp；线名错位 → None。
+    // ⑥ 线名插显式区边界：同位线名恒等＋轨 lerp；k179 线名错位＝整组离散翻转
+    //（组内不拆，t≥0.5 取 to 全组；组数不等合法）。
     assert_eq!(
         interpolate_track_lists_strict("[a] 100px [b] 1fr", "[a] 300px [b] 3fr", 0.5).as_deref(),
         Some("[a] 200px [b] 2fr"),
         "线名恒等轨 lerp"
     );
-    assert_eq!(interpolate_track_lists_strict("[a] 100px", "[b] 300px", 0.5), None, "线名错位离散");
+    assert_eq!(
+        interpolate_track_lists_strict("[a] 100px", "[b] 300px", 0.5).as_deref(),
+        Some("[b] 200px"),
+        "线名错位整组翻转"
+    );
     // ⑦ minmax() 同构递归（参数逐项 lerp）。
     assert_eq!(
         interpolate_track_lists_strict("minmax(0px, 100px)", "minmax(100px, 300px)", 0.5).as_deref(),
