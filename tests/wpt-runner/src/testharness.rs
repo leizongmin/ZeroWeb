@@ -5669,6 +5669,30 @@ pub const HTML_SYNTAX_CORPUS_SUBDIRS: &[&str] = &[
     "html/canvas/offscreen/canvas-context",
     "html/canvas/element/manual/imagebitmap",
     "html/browsers/browsing-the-web/navigating-across-documents/refresh",
+    // wptfyi-html DC-2 批三十四（docs/goal/wptfyi-html.md）：html/interaction/
+    // focus 域非 tentative 计分面首接入——批三十四候选笔（分母全域差集三分类）
+    // 第一落地批。域全分母 210 键 842 subs（summary-chrome @pin 31597693 逐键，
+    // chrome 全过）：本批接 6 根非 tentative 面（根直下 17 键 82 含 composed.
+    // window 腿＋sequential 7 键 134＋the-autofocus-attribute 27 键 38＋
+    // processing-model 10 键 35＋focus-management 3 键 8＋document-level-focus-
+    // apis 2 键 5）；让渡 1 键＝sequential/focus-tabindex-default-value.html
+    // （HTML_INTERACTION_CASES DC-1 时代 testharness-html 套件既有账，
+    // run_html_interaction_cases 实证）；focusgroup（含 focusreset/optional，
+    // 138 键 476 subs）与域内 .tentative 形推迟挂账＝spec 未定域零分子价值，
+    // 语料随树在盘备用。语法通道 flat read_dir 非递归：support//resources/
+    // helper 子目录不落扫描面（document-level support 2、processing-model
+    // support 1、sequential resources 1、autofocus resources 10 均不入账）。
+    // 防跨套件重复计账（learnings 2026-11-29 全源码根集前缀匹配流程）：grep 全
+    // testharness*.rs 根集——html/interaction 零根覆盖（206 根差集实证）＝零
+    // claim 冲突，唯一命中 HTML_INTERACTION_CASES 单文件数组即上述让渡键
+    // （skip 谓词门排除）；autofocus resources/utils.js 为 25 脚本既有拉取
+    // （幂等）。
+    "html/interaction/focus",
+    "html/interaction/focus/sequential-focus-navigation-and-the-tabindex-attribute",
+    "html/interaction/focus/the-autofocus-attribute",
+    "html/interaction/focus/processing-model",
+    "html/interaction/focus/focus-management",
+    "html/interaction/focus/document-level-focus-apis",
 ];
 
 /// html-syntax corpus 共用运行面筛减规则（fetch 脚本头注释同域，双保险）：
@@ -5742,6 +5766,23 @@ fn html_syntax_case_skipped(relative: &str, source: &str) -> bool {
     if relative.starts_with("html/browsers/browsing-the-web/navigating-across-documents/refresh/")
         && name != "subresource.any.js"
     {
+        return true;
+    }
+    // wptfyi-html DC-2 批三十四（interaction focus 域，fetch 脚本 66 头注释同域
+    // 双保险）：
+    // - sequential/focus-tabindex-default-value.html 让渡 testharness-html 套件
+    //   （HTML_INTERACTION_CASES DC-1 时代既有账，run_html_interaction_cases 实
+    //   证在跑）——防双计让渡门（批十八「.html 形不入本通道」口径同款）。
+    // - 域内 .tentative.html 推迟挂账（spec 未定域零分子价值）：@pin 树实证
+    //   2 键均在根直下（sequential-focus-navigation-starting-point /
+    //   setSequentialFocusStartingPoint）；域限定前缀门防 re-pin 新增 tentative
+    //   静默错跑（批四 worker 门先例）。
+    if relative
+        == "html/interaction/focus/sequential-focus-navigation-and-the-tabindex-attribute/focus-tabindex-default-value.html"
+    {
+        return true;
+    }
+    if relative.starts_with("html/interaction/focus/") && relative.ends_with(".tentative.html") {
         return true;
     }
     // wptfyi-html DC-2 批四/批五/批六（docs/goal/wptfyi-html.md）：html/webappapis、
