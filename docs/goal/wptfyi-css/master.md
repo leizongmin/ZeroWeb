@@ -1,3 +1,15 @@
+**2026-11-29 13:1x · 刀163 style-query 内层组合域（括号等值/not/and-or/unknown 整树守卫）——css-conditional F2P=11/P2F=0——收账（Active）**
+刀163 fix(css)（face css-parser helpers.rs parse_style_condition 单点＋k163 钉测；NOTES-k163-judge.md）＝css-conditional 域单刀 **F2P=11 / P2F=0**（键级差分恒等式双真 2703=2007+621+75=2018+610+75）＝query-evaluation-style 布尔组合组单根因收口
+
+- 勘形链（k162 让位窗残池地图头部承前）：query-evaluation-style.html 单页 55F（solo 91 键 36P/55F）→ **36P 全是「期望 false」键、55F 全是「期望 true」键**＝恒 false 单根因谱；55F 四组（布尔组合 ~19／Range 字面量 16／custom 数值+var/attr/env ~13／typed+多操作符链 ~7）
+- 根因：`parse_style_condition` 仅认 `--p`/`--p: v` 两叶形——内层括号 `(--foo: bar)` find(':') 落括号内 property=`(--foo` 快照 miss／内层 not/and/or 整串落 property miss／Range 形走「属性已设置即真」miss——三形全恒 false；unknown 语义与 k160 size 域同构（`(unknown) or true → unknown → false`，not 不解救）
+- face：parse_style_condition 重写递归 style-query 解析（not 前缀 Style 叶走 negated 字段/组合树 Not 包裹/剥壳/or-and 左结合 find_top_level_word 复用/叶端等值形保持/其余 Unknown 保形）；求值端零改动（And/Or/Not/Style/Unknown 五臂既有）
+- FIXME(k163→k164) 挂账：Range 数学比较域（AST 新叶型+求值端单位换算/跨类型 invalid/typed computed/var-attr-env-calc substitution/双操作符链——44 残 F 构成 Range 16+custom 16+typed ~7+链 3）；prelude or any 循环 unknown 泄漏面顺带核
+- 门禁：钉测 2 passed＋css-parser 3437P/0F＋style-system 2776P/0F（+2 新钉）＋clippy 双 crate 0e0w＋fmt clean
+- 电池 conditional 腿：P2007→**2018** F621→**610** TO75 恒＝**F2P=11/P2F=0/GONE=NEW=0**（k163-b1-diff-conditional.txt；F2P 全落 query-evaluation-style 布尔组合组零外溢）；mixins/contain 腿恒等验证（k163-b1-mixins/contain transcript）
+- bin 代际：9ffc2084eae4ca72（k162）→ 42f3aba7d8f0794f（k163）
+- 下一步：k164 Range 数学比较域（本刀挂账）或 master 计分面高贡献目录或 engine lib 4F 红勘形
+
 **2026-11-29 13:0x · 刀162 CSSStyleDeclaration supported property names 与 CSS.supports 同源一致性——css-conditional F2P=344/P2F=0——收账（Active）**
 刀162 fix(css)（face callbacks.rs 单点＋part187 钉测；NOTES-k162-judge.md）＝css-conditional 域单刀 **F2P=344 / P2F=0**（键级差分恒等式双真 2703=1663+965+75=2007+621+75）＝supports JS API 族单根因收口
 

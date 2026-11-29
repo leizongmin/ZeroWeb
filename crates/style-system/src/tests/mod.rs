@@ -28,6 +28,8 @@ mod k158_container_cond_pins;
 /// k159：@function result descriptor 域 revert-layer/revert-rule 关键字回退钉测
 ///（csswg-drafts#10443 判据页端到端）。
 mod k159_revert_result_pins;
+/// k163：style-query 内层组合域钉测（括号等值/not/and-or/unknown 守卫）。
+mod k163_style_query_pins;
 /// k135：伪元素存储槽 background 判据扩面（CSS Shadow Parts §3.2.2）。
 mod kc5r135_slot_gate;
 /// k136：异种伪元素槽表＋first-line/first-letter part 通道 plumbing。

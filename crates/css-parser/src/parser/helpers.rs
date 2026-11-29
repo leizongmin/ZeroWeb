@@ -171,28 +171,94 @@ fn find_top_level_word(text: &str, word: &'static str) -> Option<usize> {
 
 /// 解析 style-query 条件内容（`style(` 之内、`)` 之前的文本）。
 ///
-/// 支持形式（css-conditional-5 §container style queries，R4582 廉价子切片）：
+/// `<style-query>`（css-conditional-5 §container style queries）：not 前缀／
+/// 整体包裹括号／`or`/`and` 顶层组合／叶。叶形（R4582 廉价子切片）：
 ///   - `--bar`（无值：属性已设置即真）
 ///   - `--bar: baz`（值串等值：token 序列空白折叠比较）
-///   - 注册属性名（非 `--` 前缀）：AST 可表达，求值端恒 false（计算值等值 = 深域）。
+///   - 其余（Range 数学比较、注册属性名、general-enclosed `unknown`/`foo(...)`
+///     形）路由 Unknown 保形（合法保留、求值恒 false；unknown 与 `or true`
+///     组合按整树污染守卫不泄漏——与尺寸域 [`cond_has_unknown`] 同语义）。
+///
+/// k163：此前仅认两叶形——内层括号 `(--foo: bar)`/内层 not `not (--baz: qux)`/
+/// and/or 组合整串落 property（find(':') 落括号内 → property `(--foo` 快照
+/// miss）恒 false（query-evaluation-style 布尔组合组 true 期望侧全挂根因）。
+/// Range 数学比较叶挂 FIXME(k163+)：query-evaluation-style Range 组
+///（`5 >= calc(3 + 1)`/`--x >= 3`/`10px <= 10px < 11px` 等单位换算+var()/attr()/
+/// env() substitution 域，AST 承载+求值端比较双深域）。
 pub(super) fn parse_style_condition(inner: &str) -> Option<ContainerCondition> {
-    let inner = inner.trim();
-    let (property, value) = match inner.find(':') {
-        Some(idx) => {
-            let prop = inner[..idx].trim();
-            let val: String = inner[idx + 1..].split_whitespace().collect::<Vec<_>>().join(" ");
-            (prop, Some(val))
+    let text = inner.trim();
+
+    // `not` 前缀否定（`not <style-query>`）。词界＝后随空白或 `(`（`not(...)`
+    // 紧贴形防御）。Style 叶 not 走 negated 字段（与 token 级 `not style(...)`
+    // 通道一致）；组合树走 Not 包裹（cond_has_unknown 递归传播——`not unknown`
+    // 仍不匹配非取反 true）。递归天然覆盖多层 not 叠加（翻转抵消）。
+    let lower = text.to_ascii_lowercase();
+    if lower.starts_with("not ") || lower.starts_with("not(") {
+        let tail = if text.as_bytes()[3] == b'(' {
+            &text[3..]
+        } else {
+            text[4..].trim_start()
+        };
+        return parse_style_condition(tail).map(|c| match c {
+            mut leaf @ ContainerCondition::Style { .. } => {
+                if let ContainerCondition::Style { ref mut negated, .. } = leaf {
+                    *negated = !*negated;
+                }
+                leaf
+            }
+            other => ContainerCondition::Not(Box::new(other)),
+        });
+    }
+
+    // 整体包裹括号形剥壳递归（strip_outer_parens：配对不提前归零才剥——
+    // `(--foo: bar)` 剥后叶解析；`((a) or (b))` 剥后进组合臂）。
+    if text.starts_with('(') && text.ends_with(')') {
+        let stripped = strip_outer_parens(text);
+        if stripped != text {
+            return parse_style_condition(stripped);
         }
-        None => (inner, None),
-    };
-    if property.is_empty() {
+    }
+
+    // 逻辑组合（优先级 or < and——or 为顶层组合符先拆，半段递归承接 and/嵌套
+    // not/括号；find_top_level_word 括号/引号感知，左结合）。
+    if let Some(idx) = find_top_level_word(text, "or") {
+        let left = parse_style_condition(&text[..idx])?;
+        let right = parse_style_condition(&text[idx + 3..])?;
+        return Some(ContainerCondition::Or(Box::new(left), Box::new(right)));
+    }
+    if let Some(idx) = find_top_level_word(text, "and") {
+        let left = parse_style_condition(&text[..idx])?;
+        let right = parse_style_condition(&text[idx + 4..])?;
+        return Some(ContainerCondition::And(Box::new(left), Box::new(right)));
+    }
+
+    // 叶：`--` 开头等值形（无值＝属性已设置即真；有值＝token 序列空白折叠
+    // 比较）。Range 数学比较形（`--x >= 3` 等，`--` 开头但含比较符）k163 先按
+    // 等值叶 miss（property 含比较符快照必 miss＝false，与旧实现恒等——
+    // FIXME(k163+) k164 扩叶型）。
+    if text.starts_with("--") {
+        let (property, value) = match text.find(':') {
+            Some(idx) => {
+                let val: String = text[idx + 1..].split_whitespace().collect::<Vec<_>>().join(" ");
+                (text[..idx].trim(), Some(val))
+            }
+            None => (text, None),
+        };
+        if !property.is_empty() {
+            return Some(ContainerCondition::Style {
+                property: property.to_string(),
+                value,
+                negated: false,
+            });
+        }
+    }
+
+    // 其余（Range 字面量形、注册属性名、general-enclosed `unknown`/`foo(...)`
+    // 形）落 Unknown 保形（合法保留、求值恒 false）。空文本仍拒绝。
+    if text.is_empty() {
         return None;
     }
-    Some(ContainerCondition::Style {
-        property: property.to_string(),
-        value,
-        negated: false,
-    })
+    Some(ContainerCondition::Unknown(text.to_string()))
 }
 
 fn strip_container_function_prefix<'a>(input: &'a str, name: &str) -> Option<&'a str> {
