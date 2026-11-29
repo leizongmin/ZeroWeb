@@ -17265,6 +17265,58 @@
       return !!(root36 && root36.contains(el));
     } catch (_e36dc) { return false; }
   }
+  // 刀84-b（wptfyi-dom t84 NA 门）：named 载体账本（候选值 → 载体元素集合），供
+  // `_zwNACollectMatches` 对 gEBI 走查做负过滤。病 B 实测：树内元素每次得名
+  //（setAttribute('id') / 带 id 插入）经 `_zwNARegisterName` 缺席臂 collect 付一次
+  // `querySelector('[id="…"]')` 全树走查（prof14 idBefore/idAfter ≈7.5ms/op @3200
+  // 节点，t84 na-perf 修 doc-trap 后 14563→4337.5ms 仍超门）；过滤判据成立时 gEBI
+  // 走查对命中集零贡献（唯一载体可由既有 pending 扫描/extra 通道采得，走查命中
+  // 必为同元被 push36 去重），整树走查省略。生命周期：普通模块 var——账本缓存
+  // host 视图 id 载体，换代/换文档必过期，随 shim 重执行重置重播种，与
+  // `_zwNAInstalledStore` 的跨重执行持久语义相反。三态：null=未播种（首收集时
+  // 全量播种）、false=超限弃用（恒走查保守回退）、Map=在册。
+  var _zwNAIdOwners = null;
+  // 播种：host 视图全量 `[id]` 枚举 + R125 pending id 表预记（pending 载体不在
+  // host 视图、apply 后才可见——预记保增量期完备）。播种每执行期至多一次；
+  // unique 候选值超 8192 弃用（极端页回退恒走查，不做增量重播种防 O(注册×树)）。
+  function _zwNAIdOwnersSeed() {
+    var map36 = null;
+    try {
+      map36 = new Map();
+      var all36 = globalThis.document.querySelectorAll('[id]');
+      for (var i36 = 0; i36 < all36.length; i36++) {
+        var e36 = all36[i36];
+        var v36 = null;
+        try { v36 = e36.getAttribute('id'); } catch (_e36sv) { v36 = null; }
+        if (!v36) continue;
+        var s36 = map36.get(v36);
+        if (!s36) { s36 = new Set(); map36.set(v36, s36); }
+        s36.add(e36);
+      }
+      _zwPendingAddedById.forEach(function (arr36, pid36) {
+        if (!arr36 || !arr36.length) return;
+        var s36p = map36.get(pid36);
+        if (!s36p) { s36p = new Set(); map36.set(pid36, s36p); }
+        for (var j36 = 0; j36 < arr36.length; j36++) if (arr36[j36]) s36p.add(arr36[j36]);
+      });
+    } catch (_e36seed) { map36 = null; }
+    if (map36 && map36.size > 8192) map36 = false; // 容量保守：弃用即恒走查
+    _zwNAIdOwners = map36;
+  }
+  // 增量入账：挂既有两挂点（attr 面 `_zwNAAttrDynamicSync` 注册门、childList
+  // addFlat `_zwNADynamicSync` 候选名收集处）的候选名计算点，零新增属性读。
+  // 只增不减：失真条目（移除/改名载体）使 size===1 判不成立 → 回退走查，保守
+  // 方向不破语义（对照 `_zwPANamedPending` 同款不做定点注销的取舍）。
+  function _zwNAIdOwnersAdd(el36, nm36) {
+    if (_zwNAIdOwners === null) _zwNAIdOwnersSeed();
+    if (!_zwNAIdOwners || !el36 || !nm36) return;
+    try {
+      var s36a = _zwNAIdOwners.get(nm36);
+      if (!s36a) { s36a = new Set(); _zwNAIdOwners.set(nm36, s36a); }
+      s36a.add(el36);
+      if (_zwNAIdOwners.size > 8192) _zwNAIdOwners = false;
+    } catch (_e36oa) { _zwNAIdOwners = false; }
+  }
   // 候选名推导（与 `_zwNAElemMatches` 安装口径同源）：id 面全元素、name 面仅
   // embed/form/img/object（空值不取；iframe 不入面）。
   function _zwNACandidateName(el) {
@@ -17291,7 +17343,26 @@
       if (!_zwDocContains36(e36)) return;
       els36.push(e36);
     };
-    try { push36(globalThis.document.getElementById(name)); } catch (_e36ge) {}
+    // 刀84-b：gEBI 走查负过滤——账本示唯一载体且该载体必由既有通道采得
+    //（extra 直传，或仍在 pending 集——pending 扫描谓词 `_zwNAElemMatches` 与
+    // 入账候选名同源必命中）时，走查命中只可能是该载体自身（host 视图 id 载体
+    // 已全量入账：parsed 面播种、script 面两挂点增量）→ push36 去重使走查零
+    // 贡献，省略整树走查。载体失真（移除/改名/未入账）任一不成立即回退走查，
+    // 命中判定语义不变。
+    var _owSkip36 = false;
+    if (_zwNAIdOwners === null) _zwNAIdOwnersSeed();
+    if (_zwNAIdOwners) {
+      var _ow36 = _zwNAIdOwners.get(name);
+      if (_ow36 && _ow36.size === 1) {
+        var _owEl36 = null;
+        _ow36.forEach(function (o36) { _owEl36 = o36; });
+        if (_owEl36 && (extra === _owEl36
+            || (_zwPANamedPending.has(_owEl36) && _zwPASet().has(_owEl36)))) {
+          _owSkip36 = true;
+        }
+      }
+    }
+    if (!_owSkip36) { try { push36(globalThis.document.getElementById(name)); } catch (_e36ge) {} }
     // OPTIMIZATION（T84 归因轮）：pending 命中采集收窄到 named 候选集（`_zwPANamedPending`，
     // 登记点契约见其声明）——全量 `_zwPendingAdded` 逐条 `_zwNAElemMatches` 在 pending
     // 千级时每次注册 O(pending)，候选集只含 id/name 非空条目，扫描面等价（未得名条目
@@ -17473,7 +17544,10 @@
     _zwNAUnregisterEl(el);
     var cn36 = null;
     try { cn36 = _zwNACandidateName(el); } catch (_e36cc) { cn36 = null; }
-    if (cn36 !== null && _zwDocContains36(el)) _zwNARegisterName(cn36, el);
+    if (cn36 !== null && _zwDocContains36(el)) {
+      _zwNAIdOwnersAdd(el, cn36); // 刀84-b：载体入账（注册门同款文档树口径）
+      _zwNARegisterName(cn36, el);
+    }
     // T79：树内得名挂点（iframe setAttribute/removeAttribute('name')、host 原生侧
     // __zw_mo_notify_native id/name 臂均汇入本函数——JS/host 两路全覆盖）。
     _zwNPONoteIfr(el);
@@ -17524,7 +17598,10 @@
         _zwNPONoteIfr(an36);
         var cnA36 = null;
         try { cnA36 = _zwNACandidateName(an36); } catch (_e36ca) { cnA36 = null; }
-        if (cnA36 !== null && names36.indexOf(cnA36) < 0) names36.push(cnA36);
+        if (cnA36 !== null) {
+          _zwNAIdOwnersAdd(an36, cnA36); // 刀84-b：载体入账（候选名零新增读）
+          if (names36.indexOf(cnA36) < 0) names36.push(cnA36);
+        }
       }
       for (i36 = 0; i36 < names36.length; i36++) {
         try { _zwNARegisterName(names36[i36], null); } catch (_e36rg) {}

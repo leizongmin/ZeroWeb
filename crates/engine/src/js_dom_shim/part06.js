@@ -12195,8 +12195,16 @@
         //（`document.__zwHandle` 等），每次走 `_namedSnapshot` 全树扫描 ~100µs，
         // Range-mutations 族注册表 × 行变更数二径累积是其 90s 截断的根因
         //（2026-11-05 分相探针实证 remMs=732ms/60 行，见 m3-documents evidence）。
+        // 刀84（wptfyi-dom）：`_zw` 前缀姊妹命名空间同款豁免——内部 CE 槽键
+        // `_zwCERegistry`（_zwCeDocDefault 文档域默认解析首读）不落在 target own，
+        // 每读付一次全树扫描（探针 prof12 实证 19.4ms/读 @3000 节点＝createElement
+        // per-op 税的主体，t84 两 perf-ceiling 超时根因）。主文档从不被盖
+        // `_zwCERegistry` own 槽（写点全在 iframe doc/shadow root 包装），豁免后
+        // 读走 `t[prop]` 返 undefined，_zwCeDocDefault 落 `doc === globalThis.document
+        // → globalThis.customElements` 既有分支，解析结果不变。
         if (typeof prop === 'string' && prop !== '' && !(prop in t)
-            && !(prop.length >= 4 && prop.slice(0, 4) === '__zw')) {
+            && !(prop.length >= 4 && prop.slice(0, 4) === '__zw')
+            && !(prop.length >= 3 && prop.slice(0, 3) === '_zw')) {
           var m = _namedSnapshot(prop);
           if (m.length === 1) return m[0];
           if (m.length > 1) {
@@ -12212,8 +12220,11 @@
       has: function (t, prop) {
         // `remove` 真缺席（同 get trap 顶注——ChildNode mixin 不含 Document）。
         if (prop === 'remove') return false;
+        // 刀84：`_zw` 前缀内部命名空间豁免同 get trap（has 与 get 命名查找口径一致，
+        // `'prop' in document` 不做全树 named 扫描）。
         if (typeof prop === 'string' && prop !== '' && !(prop in t)
-            && !(prop.length >= 4 && prop.slice(0, 4) === '__zw')) {
+            && !(prop.length >= 4 && prop.slice(0, 4) === '__zw')
+            && !(prop.length >= 3 && prop.slice(0, 3) === '_zw')) {
           if (_namedSnapshot(prop).length > 0) return true;
         }
         return prop in t;
