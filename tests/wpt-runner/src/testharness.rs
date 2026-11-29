@@ -5605,6 +5605,15 @@ pub const HTML_SYNTAX_CORPUS_SUBDIRS: &[&str] = &[
     "html/semantics/scripting-1/the-script-element/module/dynamic-import/microtasks",
     "html/semantics/scripting-1/the-script-element/module/top-level-await",
     "html/semantics/scripting-1/the-script-element/text-module",
+    // wptfyi-html DC-2 批三十一（docs/goal/wptfyi-html.md）：html/semantics 根级
+    // 两键——interfaces.html（438 子测试，elements.forEach × createElementNS/
+    // createElement/DOMParser 三变体断言接口链）与 rellist-feature-detection.html
+    // （4 子测试，link/a/area/form relList）。html-semantics 套件 9 扫描根与本表
+    // 补簇目录均不覆盖根级文件（fetch 25/59 只拉子目录），分母中从未入账；flat
+    // 扫描仅取根下 .html（interfaces.js 非 .any.js/.window.js 不入账，helper 由
+    // 页内 script src 引用）。fetch 脚本 64 显式单文件拉取；防跨套件重复计账：
+    // 根级两键此前零认领，收之不与 html-semantics 套件重叠。
+    "html/semantics",
 ];
 
 /// html-syntax corpus 共用运行面筛减规则（fetch 脚本头注释同域，双保险）：
