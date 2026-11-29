@@ -5,8 +5,9 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（320）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（321）
 
+- 2026-11-29 [WPT 语料接线防双计核证必须对全源码根集做前缀匹配](bugs/2026-11/2026-11-29-wpt-corpus-claim-audit-full-root-set.md) — zero-wpt-runner
 - 2026-11-27 [运行时全局包装是车道无关的，文本级门变换是车道特定的——每条执行车道都要独立落点](bugs/2026-11/2026-11-27-eval-gate-lane-specific-transform.md) — engine,webview
 - 2026-11-25 [mock 属性 ns 保真必须走 R190 印记约定，写 DOM 字段名被读面静默忽略](bugs/2026-11/2026-11-25-mock-attr-ns-r190-stamp-convention.md) — engine, dom
 - 2026-11-24 [WPT interp 断言名内嵌的 from/to 声明串不是期望形——按名字形状分类期望值产生系统性假锚](bugs/2026-11/2026-11-24-wpt-interp-subtest-name-shapes-are-not-expected-forms.md) — engine, style-system, wpt-runner
@@ -328,8 +329,11 @@
 - 2026-07-29 [reftest-upstream 大目录触发 test-guard OOM 杀进程（fail-list 捕获空致误判）](bugs/2026-07/2026-07-29-reftest-upstream-large-dir-testguard-oom.md) — tests/wpt-runner（cmd_reftest_upstream）, scripts/test-guard.rs（OOM 包裹器）
 - 2026-07-25 [product-smoke 输出 PNG 路径陷阱（stale 文件致假 bug 误判）](bugs/2026-07/2026-07-25-product-smoke-png-stale-trap.md) — tests/wpt-runner（cmd_product_smoke）, legacy/product smoke 诊断流程
 
-## Patterns — 可复用代码模式与最佳实践（51）
+## Patterns — 可复用代码模式与最佳实践（54）
 
+- 2026-11-29 [工厂闭包捕获变量槽：Proxy 包装必须重指派形](patterns/2026-11/2026-11-29-proxy-wrap-must-rebind-factory-closure.md) — zero-engine
+- 2026-11-29 [JS 查找表对象必须用 Object.create(null)](patterns/2026-11/2026-11-29-js-lookup-table-null-prototype.md) — zero-engine
+- 2026-11-29 [语料缺口分析先核 pin 存在性——「本地缺失且分母存在」≠「可拉缺口」](patterns/2026-11/2026-11-29-corpus-gap-analysis-pin-existence-first.md) — tests/wpt-runner,wptfyi-html
 - 2026-11-22 [幂律插值的 fp 残差必须走 CSSOM 序列化口径——裸 Display 破坏规范形比较](patterns/2026-11/2026-11-22-interpolated-fp-serialize-via-canon-formatter.md) — engine
 - 2026-11-21 [通道活性基线页实证：已落刀同通道页全绿即免引擎接线](patterns/2026-11/2026-11-21-channel-liveness-baseline-proof.md) — css-parser, engine
 - 2026-11-20 [电池中断后用冻结二进制补腿，不重跑整批](patterns/2026-11/2026-11-20-frozen-binary-battery-completion.md) — wpt-runner
