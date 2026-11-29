@@ -811,7 +811,23 @@ pub(crate) fn shrink_vertical_blocks_to_content(
             let frame_bb =
                 box_node.border_left + box_node.border_right + box_node.padding_left + box_node.padding_right;
             let frame_delta = if container_is_float { 0.0 } else { frame_bb };
-            let new_width = (content_extent + frame_delta).max(min_w).min(max_w);
+            // min/max-width 是 content 约束（css-sizing-3 §5.2 + css-box-sizing：默认
+            // content-box）：钳制对象为内容宽，border-box 宽的地板/帽须加 frame
+            //（grid-items-minimum-width-orthogonal-002：min-width:60 + padding-left:6 →
+            // 66 而非 60）；box-sizing:border-box 时值已含 frame 原样钳（与
+            // intrinsic_sizing clamp 同口径）。
+            let border_box_sizing = box_node.node_id.and_then(|id| styles.get(&id)).is_some_and(|s| {
+                matches!(
+                    s.box_sizing,
+                    zero_style_system::property::types::BoxSizingValue::BorderBox
+                )
+            });
+            let (floor_w, cap_w) = if border_box_sizing {
+                (min_w, max_w)
+            } else {
+                (min_w + frame_bb, max_w + frame_bb)
+            };
+            let new_width = (content_extent + frame_delta).max(floor_w).min(cap_w);
             // R4997：ar 盒传递建议地板——max(内容跨度, taffy ratio 传递宽)（§4.1 双向语义，
             // 见上方 has_ar 注）。非 ar 盒维持既有单向 content-based 语义（R4450）。
             let new_width = if has_ar {

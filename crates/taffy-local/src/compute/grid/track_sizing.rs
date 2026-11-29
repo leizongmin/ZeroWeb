@@ -297,7 +297,12 @@ pub(super) fn track_sizing_algorithm<Tree: LayoutPartialTree>(
 
     // If all tracks have base_size = growth_limit, then skip the rest of this function.
     // Note: this can only happen both track sizing function have the same fixed track sizing function
-    if axis_tracks.iter().all(|track| track.base_size == track.growth_limit) {
+    // ZW k171（css-grid-1 §12.5）：intrinsic min 函数（auto/min-content 等）的 base 初始化
+    // 为 0，与 0px growth limit 相等时不可走此 fast-path——item 最小贡献仍须经 §12.5
+    // 进入 base（grid-items-minimum-width-002：minmax(auto, 0px) 轨道应从 item 贡献取尺）。
+    if axis_tracks.iter().all(|track| track.base_size == track.growth_limit)
+        && axis_tracks.iter().all(|track| !track.has_intrinsic_sizing_function())
+    {
         return;
     }
 

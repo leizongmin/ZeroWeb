@@ -3601,13 +3601,26 @@ pub(crate) fn grid_intrinsic_width_ex(
             // 超 max-width 收窄（024 item2：transfer 100 超 25 → 列 25）、不足 min-width
             // 抬升（024 item3：transfer 10 不足 25 → 列 25）。fit-content()/content
             // 关键字 min/max-width 有独立接线域，不在此重复处理。
+            // k171（css-sizing-3 §5.2 + css-grid-1 §6.6）：content-box 子项的 min/max-width
+            // 钳**内容部分**，frame（padding+border）随后原样加入——此前 base.max(min_w) 把
+            // 地板套在含 frame 的外尺寸上，min-width:60px + pad/border item 测 60 而非
+            // 88（grid-items-minimum-width-002 case44 形，60+9pad+4border+15margin）。
+            // box-sizing:border-box 子项按外尺寸口径钳（同现行）。
             let clamped_base = child
                 .node_id
                 .and_then(|id| styles.get(&id))
                 .map(|cs| {
                     let min_w = resolve_intrinsic_real_length(&cs.min_width, cs);
                     let max_w_def = resolve_intrinsic_real_length(&cs.max_width, cs);
-                    base.max(min_w.unwrap_or(0.0)).min(max_w_def.unwrap_or(f32::MAX))
+                    let frame = child.padding_left + child.padding_right + child.border_left + child.border_right;
+                    let margins = child.margin_left + child.margin_right;
+                    if matches!(cs.box_sizing, BoxSizingValue::BorderBox) {
+                        base.max(min_w.unwrap_or(0.0)).min(max_w_def.unwrap_or(f32::MAX))
+                    } else {
+                        let content = (base - frame - margins).max(0.0);
+                        (content.max(min_w.unwrap_or(0.0)).min(max_w_def.unwrap_or(f32::MAX)) + frame + margins)
+                            .max(0.0)
+                    }
                 })
                 .unwrap_or(base);
             sum += clamped_base;
