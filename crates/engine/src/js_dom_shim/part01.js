@@ -32,14 +32,72 @@
   // 缺位/异常/分离节点）时保守包含，不退化为旧全含语义。定义在外层 IIFE（shim 加载即执行），
   // 供 part04 内 textContent/innerText 分支与 dom_bridge createElement 句柄共用。
   globalThis._zwGetInnerText = globalThis._zwGetInnerText || function (root) {
-    var _out = [];
-    (function collect(node) {
+    // —— 刀94（wptfyi-html，2026-11-30）：CSS white-space 处理＋spec 标记项装配 ——
+    // 刀92b 仅 raw push（无折叠），innertext-with-white-spaces 12 变体页 normal
+    // 只 12/79、pre-line 32/79。本刀按 spec 重排 getter 管线：
+    //  ① 块界 required line break 改计数项且**前、后各一**（begin+end；刀92b 只
+    //     推前者——`abc<div>X</div>def` 形丢块尾换行）。inline-block 沿刀92b
+    //     单边推（spec 位 inline-level 本无换行，留专项刀，此处不为扩面扰动）。
+    //  ② 文本按 effective white-space 三型馈入行装配：normal/nowrap（含文本 \n）
+    //     折叠空白串为单空格、行首不落；pre-line 折叠空格、保留 \n＝硬断行；
+    //     pre/break-spaces 逐字保留（pre/pre-wrap 79/79 面零扰动）。
+    //  ③ 装配按 get the text steps ④⑤⑥：空串项移除＝空行且两侧皆块界/序列边才
+    //     弃行（br 与文本 \n 分隔的空行保留——`abc<br> <br>def`→"abc\n\ndef"）；
+    //     相邻块界计数项 max 收敛（本实现计数恒 1，等价单 \n）；首末计数项连串
+    //     移除（<div></div><div></div>abc→"abc"，刀92b 会余 "\nabc"）。
+    // p 元素 spec 要求计数 2（双换行），本实现随 block 计 1——FIXME。
+    // white-space 生效值：computed（级联面若含继承值即是）→ style attr → pre 族
+    // UA 默认，全缺沿父链继承；级联面 white-space 计算值未接通（part01c
+    // _zwJusWhiteSpaceOf 同款缺口）——style attr/继承链为过渡臂，FIXME。
+    // https://html.spec.whatwg.org/multipage/dom.html#the-innertext-idl-attribute
+    // https://drafts.csswg.org/css-text-3/#white-space-processing
+    var _lines = [];
+    var _seps = [];
+    var _cur = '';
+    var _pend = false;
+    function _flush(_kind) {
+      _lines.push(_cur); _seps.push(_kind); _cur = ''; _pend = false;
+    }
+    // white-space 模式编码：0＝normal/nowrap/未知（空白与 \n 全折叠——CSS 初始值
+    // normal，未知声明值按解析无效回落）、1＝pre-line、2＝pre/pre-wrap/break-spaces。
+    function _mode(_ws) {
+      if (_ws === 'pre' || _ws === 'pre-wrap' || _ws === 'break-spaces') return 2;
+      if (_ws === 'pre-line') return 1;
+      return 0;
+    }
+    // 逐字馈入。_m：0＝折叠（空白含 \n 归并为挂起单空格、行首不落）、
+    // 1＝pre-line（空格/Tab 折叠、\n 硬断行）、2＝逐字（\n 硬断行）。
+    function _feed(_s, _m) {
+      for (var _i = 0; _i < _s.length; _i++) {
+        var _ch = _s.charAt(_i);
+        if (_m === 2) { if (_ch === '\n') _flush('char'); else _cur += _ch; continue; }
+        if (_ch === ' ' || _ch === '\t' || (_m === 0 && _ch === '\n')) { _pend = true; continue; }
+        if (_ch === '\n') { _flush('char'); continue; }
+        if (_pend) { if (_cur !== '') _cur += ' '; _pend = false; }
+        _cur += _ch;
+      }
+    }
+    // white-space 自身声明读数（style attr → pre 族 UA 默认；无返 '' 交父链继承）。
+    function _wsOwn(_el) {
+      var _v = '';
+      var _own = _el.getAttribute ? _el.getAttribute('style') : null;
+      if (_own) {
+        var _m = /(?:^|;)\s*white-space\s*:\s*([^;\s]+)/i.exec(String(_own));
+        if (_m) _v = _m[1].toLowerCase();
+      }
+      if (!_v) {
+        var _t = _el.tagName ? String(_el.tagName).toLowerCase() : '';
+        if (_t === 'pre' || _t === 'xmp' || _t === 'listing' || _t === 'plaintext' || _t === 'textarea') _v = 'pre';
+      }
+      return _v;
+    }
+    (function collect(node, ws) {
       if (!node) return;
       var t = node.nodeType;
       if (t === 3 || t === 4) {
         var _txt = node.nodeValue != null ? node.nodeValue
           : (node.data != null ? node.data : (node.textContent != null ? node.textContent : ''));
-        _out.push(String(_txt)); return;
+        _feed(String(_txt), _mode(ws)); return;
       }
       if (t === 9) t = 1; // Document 子列表按元素遍历
       if (t !== 1) return;
@@ -47,6 +105,12 @@
       var _rCs = null;
       try { _rCs = globalThis.getComputedStyle ? globalThis.getComputedStyle(node) : null; } catch (_eR) {}
       if (_rCs && (_rCs.display === 'none' || _rCs.visibility === 'hidden' || _rCs.visibility === 'collapse')) return;
+      // white-space 生效值：computed（含继承）→ 自身 style attr / pre 族 → 父链继承。
+      if (_rCs && _rCs.whiteSpace) ws = String(_rCs.whiteSpace);
+      else {
+        var _oWs = _wsOwn(node);
+        if (_oWs) ws = _oWs;
+      }
       var kids = (Array.isArray(node.childNodes)) ? node.childNodes
         : (Array.isArray(node.children) ? node.children : null);
       if (!kids) return;
@@ -56,43 +120,47 @@
         if (ct === 3 || ct === 4) {
           var ctxt = c.nodeValue != null ? c.nodeValue
             : (c.data != null ? c.data : (c.textContent != null ? c.textContent : ''));
-          _out.push(String(ctxt)); continue;
+          _feed(String(ctxt), _mode(ws)); continue;
         }
         if (ct !== 1) continue;
         var tag = c.tagName ? String(c.tagName).toLowerCase() : '';
         if (tag === 'script' || tag === 'style' || tag === 'noscript' || tag === 'template' || tag === 'head' || tag === 'title') continue;
-        if (tag === 'br') { _out.push('\n'); continue; }
+        if (tag === 'br') { _flush('br'); continue; }
         if (tag === 'textarea' || tag === 'select' || tag === 'input') {
-          var iv = c.value; _out.push(iv != null ? String(iv) : ''); continue;
+          var iv = c.value; _feed(iv != null ? String(iv) : '', 2); continue;
         }
         var cs = null;
         try { cs = globalThis.getComputedStyle ? globalThis.getComputedStyle(c) : null; } catch (_e) {}
         if (cs) {
           if (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse') continue;
           var d = cs.display;
-          // 刀92（wptfyi-html，2026-11-30）：块界 required line break 恢复无条件下
-          // 推＋首末裁剪。dc2-s10k33（刀㉝ 9413c0f16）的空贡献门使空 hr/空 div
-          // 夹心案例丢块界换行——innertext-with-white-spaces 12 变体页
-          // pre/pre-wrap −30、pre-line −12 翻面（11-29 周跑 html/dom −173 主因，
-          // 本地 bisect 8 commit 定谳 9413c0f16）。块界换行以 {b:1} 标记项下推
-          //（字节序与刀㉝ 前恒等：'\n' 仍插在子内容之前），收集完成后按 spec
-          // rendered text collection steps 移除首末 required line break——刀㉝
-          // 证据两面恒保持：[空div]→"" 与 <div><div></div></div>→""。
-          // https://html.spec.whatwg.org/multipage/dom.html#the-innertext-idl-attribute
-          if (d === 'block' || d === 'flex' || d === 'grid' || d === 'table' || d === 'list-item' || d === 'table-row' || d === 'inline-block' || /^block/.test(d)) {
-            _out.push({ b: 1 });
-            collect(c);
+          if (d === 'block' || d === 'flex' || d === 'grid' || d === 'table' || d === 'list-item' || d === 'table-row' || /^block/.test(d)) {
+            _flush('block'); collect(c, ws); _flush('block');
+            continue;
+          }
+          // inline-block：沿刀92b 单边下推（块界 \n 仍插在子内容之前），不计块尾。
+          if (d === 'inline-block') {
+            _flush('block'); collect(c, ws);
             continue;
           }
         }
-        collect(c);
+        collect(c, ws);
       }
-    })(root);
-    // 刀92：首末 required line break（块界标记项）各移除一个——br 与文本内
-    // 换行是字符串项，不受裁剪影响。
-    if (_out.length && typeof _out[0] === 'object') _out.shift();
-    if (_out.length && typeof _out[_out.length - 1] === 'object') _out.pop();
-    return _out.map(function (_it92) { return typeof _it92 === 'string' ? _it92 : '\n'; }).join('');
+    })(root, 'normal');
+    _flush('edge');
+    // get the text steps ④⑤⑥（函数头注释③）：空行弃行＝两侧皆块界/序列边。
+    var _out = '';
+    var _prev = false;
+    for (var _li = 0; _li < _lines.length; _li++) {
+      var _lt = _lines[_li];
+      var _ls = _li === 0 ? 'edge' : _seps[_li - 1];
+      var _rs = _seps[_li];
+      if (_lt === '' && (_ls === 'block' || _ls === 'edge') && (_rs === 'block' || _rs === 'edge')) continue;
+      if (_prev) _out += '\n';
+      _out += _lt;
+      _prev = true;
+    }
+    return _out;
   };
   var _listenerStore = {};
   // d56r（input-events ①(b) 刀，2026-11-19）：节点 id 桶——监听器跨 wrapper 家族调和
