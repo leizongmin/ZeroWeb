@@ -70,22 +70,29 @@
         if (cs) {
           if (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse') continue;
           var d = cs.display;
-          // dc2-s10k33（刀㉝）：块级换行延迟到收集后——空贡献块（如空 div）无
-          // line box，不产换行（Chrome `<div><div></div></div>` innerText ===
-          // ""；WPT trusted-types block-string-assignment-to-Element-outerHTML
-          // 3/5 期望 TypeError 写残留 [空div] 的 innerText ""）。非空贡献的
-          // 字节序不变（'\n' 仍插在子内容之前）。
+          // 刀92（wptfyi-html，2026-11-30）：块界 required line break 恢复无条件下
+          // 推＋首末裁剪。dc2-s10k33（刀㉝ 9413c0f16）的空贡献门使空 hr/空 div
+          // 夹心案例丢块界换行——innertext-with-white-spaces 12 变体页
+          // pre/pre-wrap −30、pre-line −12 翻面（11-29 周跑 html/dom −173 主因，
+          // 本地 bisect 8 commit 定谳 9413c0f16）。块界换行以 {b:1} 标记项下推
+          //（字节序与刀㉝ 前恒等：'\n' 仍插在子内容之前），收集完成后按 spec
+          // rendered text collection steps 移除首末 required line break——刀㉝
+          // 证据两面恒保持：[空div]→"" 与 <div><div></div></div>→""。
+          // https://html.spec.whatwg.org/multipage/dom.html#the-innertext-idl-attribute
           if (d === 'block' || d === 'flex' || d === 'grid' || d === 'table' || d === 'list-item' || d === 'table-row' || d === 'inline-block' || /^block/.test(d)) {
-            var _blMark = _out.length;
+            _out.push({ b: 1 });
             collect(c);
-            if (_out.length > _blMark) _out.splice(_blMark, 0, '\n');
             continue;
           }
         }
         collect(c);
       }
     })(root);
-    return _out.join('');
+    // 刀92：首末 required line break（块界标记项）各移除一个——br 与文本内
+    // 换行是字符串项，不受裁剪影响。
+    if (_out.length && typeof _out[0] === 'object') _out.shift();
+    if (_out.length && typeof _out[_out.length - 1] === 'object') _out.pop();
+    return _out.map(function (_it92) { return typeof _it92 === 'string' ? _it92 : '\n'; }).join('');
   };
   var _listenerStore = {};
   // d56r（input-events ①(b) 刀，2026-11-19）：节点 id 桶——监听器跨 wrapper 家族调和
