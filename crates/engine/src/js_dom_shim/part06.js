@@ -1926,6 +1926,24 @@
     var idx = 0;
     var rt = type;
     if (rt === 0) rt = 6; // ANY_TYPE → 按节点集（无序快照语义）报告。
+    // 刀85：XPathResult.prototype 全语义（part16 刀85-D 挂载）——成员走 prototype
+    // 访问器读实例槽 `_zwXp`（idlharness assert_inherits 要求成员在原型不在实例
+    // own；槽不可枚举——R3042/R3046 for-in 契约）。槽缺席时回退既有 own 成员面。
+    var _xp85p = null;
+    try { _xp85p = globalThis.XPathResult && globalThis.XPathResult.prototype; } catch (_e85x0) {}
+    if (_xp85p && typeof _xp85p === 'object') {
+      var _first = snap.length ? snap[0] : null;
+      var _s = _first ? _xpathNodeStr(_first) : '';
+      var _n = parseFloat(_s);
+      var res = {};
+      Object.defineProperty(res, '_zwXp', {
+        value: { type: rt, snap: snap, idx: 0, snapLen: snap.length,
+          single: _first, number: isNaN(_n) ? NaN : _n, string: _s,
+          boolean: snap.length > 0 },
+        writable: true, enumerable: false, configurable: true });
+      try { Object.setPrototypeOf(res, _xp85p); } catch (_e85x1) {}
+      return res;
+    }
     return {
       resultType: rt,
       get snapshotLength() { return snap.length; },

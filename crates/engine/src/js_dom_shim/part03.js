@@ -12143,9 +12143,15 @@
   // before/after/replaceWith/remove + ParentNode prepend/append 均 [Unscopable]——
   // with(element) 词法域不可见。WPT remove-unscopable 六断言 + inline handler 双向
   // 语义：this.remove 是 function、裸 remove 解析 window）。
+  // 刀85：值对象须 null 原型（idlharness assert_equals getPrototypeOf===null）且键
+  // 恰为 dom.idl [Unscopable] 全表（ParentNode prepend/append/replaceChildren＋
+  // ChildNode before/after/replaceWith/remove＋Slotable slot——extra-key 断言）。
   try {
+    var _u134 = Object.create(null);
+    _u134.before = true; _u134.after = true; _u134.replaceWith = true; _u134.remove = true;
+    _u134.prepend = true; _u134.append = true; _u134.replaceChildren = true; _u134.slot = true;
     Object.defineProperty(globalThis.Element.prototype, Symbol.unscopables, {
-      value: { before: true, after: true, replaceWith: true, remove: true, prepend: true, append: true },
+      value: _u134,
       writable: false, enumerable: false, configurable: true,
     });
   } catch (_e134sd) {}

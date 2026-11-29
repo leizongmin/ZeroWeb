@@ -249,4 +249,336 @@
       } catch (_k80eC) {}
     }
   }
+
+  // --- 刀85（2026-11-29 wptfyi-dom）：接口对象结构合规。池 1,540F 中 ~146 行四簇：
+  // ①globalThis own enumerable（9 接口 plain 赋值遗留——idlharness test_self 断言
+  // {writable:true, enumerable:false, configurable:true}）；②prototype.constructor
+  // enumerable（10 接口）；③@@unscopables 缺席/非 null-proto（4 接口——dom.idl
+  // [Unscopable] 成员须在 prototype 挂 @@unscopables：值 null-proto、键恰为成员
+  // 全表、{writable:false, enumerable:false, configurable:true}）；④NodeFilter/
+  // XPathResult 接口对象 plain-object 形态——callback interface（NodeFilter）与
+  // 普通接口（XPathResult）的接口对象均为 function（原型 Function.prototype；
+  // idlharness test_self callback 分支断言 getPrototypeOf===Function.prototype，
+  // 消息文本「is not Object.prototype」为 harness 陈旧文案），且 XPathResult 需要
+  // prototype 全语义（常量/成员/constructor——刀80-C 的 typeof 函数守卫使常量从未
+  // 挂载，「prototype has no own property」45F 根因）。⑤21 接口对象裸调用不抛
+  //（WebIDL：接口对象仅 [[Construct]] 可达，无 new 调用 throw TypeError，42F）。
+  // spec https://webidl.spec.whatwg.org/#interface-object 。
+  // （刀80-C 表 XPathResult ANY_UNORDERED=9/FIRST_ORDERED=8 与 dom.idl 8/9 对调、
+  // 另含死键 FIRST_UNORDERED——因 typeof 守卫跳过从未生效；本刀常量直接复制
+  // part06 定义点字面量（值正确），不经该表。）
+
+  // 刀85-A：globalThis own 描述符（值恒等重定义）。XPathResult 归刀85-D 函数化。
+  var _k85Enum = ['MutationObserver', 'MutationRecord', 'XMLDocument', 'ShadowRoot',
+    'NamedNodeMap', 'CDATASection', 'AbstractRange', 'StaticRange', 'Range'];
+  for (var _k85i = 0; _k85i < _k85Enum.length; _k85i++) {
+    var _k85n = _k85Enum[_k85i];
+    var _k85v = globalThis[_k85n];
+    if (_k85v === undefined) continue;
+    try {
+      var _k85d = Object.getOwnPropertyDescriptor(globalThis, _k85n);
+      if (_k85d && _k85d.configurable && _k85d.enumerable) {
+        Object.defineProperty(globalThis, _k85n,
+          { value: _k85v, writable: true, enumerable: false, configurable: true });
+      }
+    } catch (_k85eA) {}
+  }
+
+  // 刀85-B：prototype.constructor 描述符（值恒等重定义；无 own 时补挂——8 接口
+  // prototype 被 Object.create 替换过〔part03 ProcessingInstruction 形〕，constructor
+  // 仅在原型链，assert_own_property 败；补挂值取接口对象自身）。
+  var _k85Constr = ['AbortSignal', 'CDATASection', 'CharacterData', 'Comment',
+    'CustomEvent', 'DOMImplementation', 'DocumentFragment', 'DocumentType',
+    'ProcessingInstruction', 'XMLDocument'];
+  for (var _k85j = 0; _k85j < _k85Constr.length; _k85j++) {
+    var _k85cn = _k85Constr[_k85j];
+    var _k85c = globalThis[_k85cn];
+    var _k85cp = _k85c && _k85c.prototype;
+    if (!_k85cp || typeof _k85cp !== 'object') continue;
+    try {
+      var _k85cd = Object.getOwnPropertyDescriptor(_k85cp, 'constructor');
+      if (_k85cd && _k85cd.writable === true && _k85cd.enumerable === false
+        && _k85cd.configurable === true) continue; // 已合规幂等跳过
+      Object.defineProperty(_k85cp, 'constructor', {
+        value: _k85cd ? _k85cd.value : _k85c,
+        writable: true, enumerable: false, configurable: true });
+    } catch (_k85eB) {}
+  }
+
+  // 刀85-C：@@unscopables 挂载（Element 侧 R134 定义点在 part03 就地修 null-proto
+  // 与全表，不在此重定义）。键集取 dom.idl [Unscopable] 成员全表：ParentNode mixin
+  // prepend/append/replaceChildren（Document/DocumentFragment implements）＋
+  // ChildNode mixin before/after/replaceWith/remove（DocumentType/
+  // DocumentFragment/CharacterData implements）。
+  function _k85Unscopables(keys) {
+    var o = Object.create(null);
+    for (var i = 0; i < keys.length; i++) o[keys[i]] = true;
+    return o;
+  }
+  var _k85Uns = {
+    Document: ['prepend', 'append', 'replaceChildren'],
+    // DocumentFragment 无 ChildNode（dom.idl 仅 ParentNode include——ChildNode
+    // before/after/replaceWith/remove 不在其成员表，多挂即「unexpected property」败）。
+    DocumentFragment: ['prepend', 'append', 'replaceChildren'],
+    DocumentType: ['before', 'after', 'replaceWith', 'remove'],
+    CharacterData: ['before', 'after', 'replaceWith', 'remove'],
+  };
+  for (var _k85u in _k85Uns) {
+    if (!Object.prototype.hasOwnProperty.call(_k85Uns, _k85u)) continue;
+    var _k85ui = globalThis[_k85u];
+    var _k85up = _k85ui && _k85ui.prototype;
+    if (!_k85up || typeof _k85up !== 'object') continue;
+    try {
+      Object.defineProperty(_k85up, Symbol.unscopables, {
+        value: _k85Unscopables(_k85Uns[_k85u]),
+        writable: false, enumerable: false, configurable: true });
+    } catch (_k85eU) {}
+  }
+
+  // 刀85-D：NodeFilter/XPathResult 接口对象函数化。NodeFilter＝callback interface
+  //（无 prototype 对象——idlharness「on interface prototype object」callback 分支
+  // 断言 "prototype" 不在接口对象上，函数自带槽须删除）；XPathResult＝普通接口
+  //（prototype 全语义）。常量复制**保描述符三属性**（泛化臂 part16-idl-proto 已把
+  // 旧对象常量覆写为规范形 {writable:false, enumerable:true, configurable:false}，
+  // test_member_constant 按此断言）；globalThis own 重定义为 enumerable:false
+  //（同簇 18 行）。XPathResult.prototype：原型 Object.prototype（无父接口）、
+  // constructor 非 enumerable、常量缺装 enumerable:false（泛化臂原型常量同形——
+  // R3046 原型面 for-in 零进；原型常量 enumerable 不被 idlharness 断言）、成员按
+  // 槽路由（实例槽 `_zwXp`——part06 _xpathMakeResult 落槽，idlharness
+  // assert_inherits 要求成员在 prototype 不在实例 own；成员 enumerable:true 与
+  // 旧对象字面量 own 形态 for-in 键集一致，prototype 为全新对象不触 R3046 元素钉）。
+  function _k85FunifyCallback(name) {
+    var old = globalThis[name];
+    if (!old || typeof old === 'function') return;
+    // arrow 函数形——无 prototype 槽（普通函数槽 configurable:false 不可 delete；
+    // Chrome callback 接口对象同为无 prototype 的 callable，proto=Function.prototype，
+    // 调用/构造均 TypeError）。arrow name 经 defineProperty 修正为接口名。
+    var fn = () => { throw new TypeError('Illegal constructor'); };
+    try { Object.defineProperty(fn, 'name', { value: name, configurable: true }); } catch (_e85f4) {}
+    var _names = Object.getOwnPropertyNames(old);
+    for (var i = 0; i < _names.length; i++) {
+      var k = _names[i];
+      var d = Object.getOwnPropertyDescriptor(old, k);
+      if (d && 'value' in d) {
+        try {
+          Object.defineProperty(fn, k, {
+            value: d.value,
+            writable: d.writable === true, enumerable: d.enumerable === true,
+            configurable: d.configurable === true });
+        } catch (_e85f1) {}
+      }
+    }
+    try {
+      Object.defineProperty(globalThis, name, {
+        value: fn, writable: true, enumerable: false, configurable: true });
+    } catch (_e85f2) {}
+  }
+  _k85FunifyCallback('NodeFilter');
+  (function _k85XPathResult() {
+    var old = globalThis.XPathResult;
+    if (!old || typeof old === 'function') return;
+    var fn = function () { throw new TypeError('Illegal constructor'); };
+    try { Object.defineProperty(fn, 'name', { value: 'XPathResult', configurable: true }); } catch (_e85x3) {}
+    var proto = Object.create(Object.prototype);
+    var _names = Object.getOwnPropertyNames(old);
+    for (var i = 0; i < _names.length; i++) {
+      var k = _names[i];
+      var d = Object.getOwnPropertyDescriptor(old, k);
+      if (!d || !('value' in d)) continue;
+      try {
+        // 接口对象 face：描述符三属性沿旧对象（泛化臂规范覆写形）。原型 face：
+        // 值同源、enumerable:false（R3046 原型面 for-in 零进，泛化臂原型常量同形）。
+        Object.defineProperty(fn, k, {
+          value: d.value,
+          writable: d.writable === true, enumerable: d.enumerable === true,
+          configurable: d.configurable === true });
+        Object.defineProperty(proto, k,
+          { value: d.value, writable: false, enumerable: false, configurable: false });
+      } catch (_e85x1) {}
+    }
+    Object.defineProperty(proto, 'constructor',
+      { value: fn, writable: true, enumerable: false, configurable: true });
+    // 成员访问器/操作——读实例槽 `_zwXp`（{type,snap,idx,snapLen,single,number,
+    // string,boolean}，part06 工厂落槽）。槽缺席（非实例自取值）抛 TypeError。
+    function _xpSlot(o) {
+      var s = o && o._zwXp;
+      if (!s) throw new TypeError('Illegal invocation');
+      return s;
+    }
+    var _k85acc = {
+      resultType: function (s) { return s.type; },
+      snapshotLength: function (s) { return s.snapLen; },
+      singleNodeValue: function (s) { return s.single; },
+      numberValue: function (s) { return s.number; },
+      stringValue: function (s) { return s.string; },
+      booleanValue: function (s) { return s.boolean; },
+      invalidIteratorState: function (s) { return false; },
+    };
+    for (var an in _k85acc) {
+      if (!Object.prototype.hasOwnProperty.call(_k85acc, an)) continue;
+      (function (name, read) {
+        Object.defineProperty(proto, name, {
+          get: function () { return read(_xpSlot(this)); },
+          enumerable: true, configurable: true });
+      })(an, _k85acc[an]);
+    }
+    Object.defineProperty(proto, 'iterateNext', {
+      value: function () {
+        var s = _xpSlot(this);
+        return s.idx < s.snap.length ? s.snap[s.idx++] : null;
+      }, writable: true, enumerable: true, configurable: true });
+    Object.defineProperty(proto, 'snapshotItem', {
+      value: function (i) {
+        var s = _xpSlot(this);
+        i = i | 0;
+        return (i >= 0 && i < s.snap.length) ? s.snap[i] : null;
+      }, writable: true, enumerable: true, configurable: true });
+    Object.defineProperty(fn, 'prototype',
+      { value: proto, writable: false, enumerable: false, configurable: false });
+    try {
+      Object.defineProperty(globalThis, 'XPathResult',
+        { value: fn, writable: true, enumerable: false, configurable: true });
+    } catch (_e85x2) {}
+  })();
+
+  // 刀85-E：接口对象裸调用 throw-on-call（42F「didn't throw TypeError when called
+  // as a function」）。包装替换：构造路径转发原构造器（new 语义不变——this 经
+  // instanceof 判定入链即 apply；class extends 派生构造 this.proto 链含
+  // w.prototype 同样入链），裸调用（sloppy this=globalThis / strict
+  // this=undefined）抛 TypeError。**EventTarget 特例**：shim Window face 布线使
+  // globalThis 原型链含 EventTarget.prototype（part05 「window.addEventListener ===
+  // EventTarget.prototype.addEventListener」多态路由）——`this instanceof w` 对
+  // sloppy 裸调用恒真，须显式排除 globalThis 形。prototype 槽冻结（刀80-A
+  // 同形——新函数自带 writable 槽）、函数 [[Prototype]]/name/length/静态 own
+  //（含 NodeList[Symbol.hasInstance]）逐项复制，globalThis 描述符保现状替换。
+  // 列表含刀85-A enumerable 修复后 throw 断言显形的 9 接口（该簇此前败于
+  // enumerable 先行断言，throw 面从未执行）。
+  var _k85Call = ['Event', 'CustomEvent', 'EventTarget', 'AbortController',
+    'AbortSignal', 'NodeList', 'HTMLCollection', 'Node', 'Document',
+    'DOMImplementation', 'DocumentType', 'DocumentFragment', 'Element', 'Attr',
+    'CharacterData', 'Text', 'ProcessingInstruction', 'Comment', 'NodeIterator',
+    'TreeWalker', 'DOMTokenList',
+    'MutationObserver', 'MutationRecord', 'XMLDocument', 'ShadowRoot',
+    'NamedNodeMap', 'CDATASection', 'AbstractRange', 'StaticRange', 'Range'];
+  // 无 [Constructor] 接口（dom.idl 无 constructor 伪成员——idlharness
+  // 「didn't throw TypeError when called as a constructor」断言 new 亦须 throw；
+  // shim 内部造实例走词法 stub/native 工厂不经 globalThis 包装）。其余 11 接口
+  //（Event/CustomEvent/EventTarget/AbortController/Document/DocumentFragment/
+  // MutationObserver/Range/StaticRange/Text/Comment）有 constructor，new 转发。
+  var _k85NoCtor = { AbortSignal: 1, AbstractRange: 1, Attr: 1, CDATASection: 1,
+    CharacterData: 1, DOMImplementation: 1, DOMTokenList: 1, DocumentType: 1,
+    Element: 1, HTMLCollection: 1, MutationRecord: 1, NamedNodeMap: 1, Node: 1,
+    NodeList: 1, NodeIterator: 1, ProcessingInstruction: 1, ShadowRoot: 1,
+    TreeWalker: 1, XMLDocument: 1 };
+  for (var _k85e = 0; _k85e < _k85Call.length; _k85e++) {
+    (function (name) {
+      var orig = globalThis[name];
+      if (typeof orig !== 'function' || typeof orig.prototype !== 'object') return;
+      var w;
+      if (_k85NoCtor[name]) {
+        // 无构造器接口：调用与构造均 TypeError（class 语义）；prototype 槽保留
+        //（成员挂载面）。shim 内部词法 stub 引用不经 globalThis，不受影响。
+        w = function () { throw new TypeError('Illegal constructor'); };
+        try { Object.defineProperty(w, 'name', { value: name, configurable: true }); } catch (_e85c9) {}
+        try { Object.defineProperty(w, 'length', { value: 0, configurable: true }); } catch (_e85c10) {}
+        w.prototype = orig.prototype;
+        try { Object.setPrototypeOf(w, Object.getPrototypeOf(orig)); } catch (_e85c11) {}
+        var _names3 = Object.getOwnPropertyNames(orig);
+        for (var i4 = 0; i4 < _names3.length; i4++) {
+          var k4 = _names3[i4];
+          if (k4 === 'name' || k4 === 'length' || k4 === 'prototype'
+            || k4 === 'arguments' || k4 === 'caller') continue;
+          var d4 = Object.getOwnPropertyDescriptor(orig, k4);
+          try { Object.defineProperty(w, k4, d4); } catch (_e85c12) {}
+        }
+        var _syms2 = Object.getOwnPropertySymbols(orig);
+        for (var si2 = 0; si2 < _syms2.length; si2++) {
+          var sd2 = Object.getOwnPropertyDescriptor(orig, _syms2[si2]);
+          try { Object.defineProperty(w, _syms2[si2], sd2); } catch (_e85c13) {}
+        }
+        try {
+          Object.defineProperty(w, 'prototype',
+            { value: orig.prototype, writable: false, enumerable: false, configurable: false });
+        } catch (_e85c14) {}
+        try {
+          Object.defineProperty(orig.prototype, 'constructor',
+            { value: w, writable: true, enumerable: false, configurable: true });
+        } catch (_e85c15) {}
+        var gd2 = Object.getOwnPropertyDescriptor(globalThis, name);
+        if (gd2 && gd2.configurable) {
+          try {
+            Object.defineProperty(globalThis, name, {
+              value: w, writable: !!gd2.writable, enumerable: !!gd2.enumerable,
+              configurable: true });
+          } catch (_e85c16) {}
+        }
+        return;
+      }
+      w = function () {
+        if (this === undefined || this === null || this === globalThis
+          || !(this instanceof w)) {
+          throw new TypeError('Illegal constructor');
+        }
+        return orig.apply(this, arguments);
+      };
+      // length 规范值（idlharness ctorLength＝constructor 必选参个数——Event/
+      // CustomEvent 必参 type→1，Text data optional→0，Comment constructor()→0；
+      // 其余取 orig.length 不动已过面）。
+      var _k85Len = { Event: 1, CustomEvent: 1, Text: 0, Comment: 0 };
+      try { Object.defineProperty(w, 'name', { value: name, configurable: true }); } catch (_e85c1) {}
+      try { Object.defineProperty(w, 'length', { value: (_k85Len[name] !== undefined) ? _k85Len[name] : orig.length, configurable: true }); } catch (_e85c2) {}
+      w.prototype = orig.prototype;
+      try { Object.setPrototypeOf(w, Object.getPrototypeOf(orig)); } catch (_e85c3) {}
+      var _names = Object.getOwnPropertyNames(orig);
+      for (var i = 0; i < _names.length; i++) {
+        var k = _names[i];
+        if (k === 'name' || k === 'length' || k === 'prototype'
+          || k === 'arguments' || k === 'caller') continue;
+        var d = Object.getOwnPropertyDescriptor(orig, k);
+        try { Object.defineProperty(w, k, d); } catch (_e85c4) {}
+      }
+      var _syms = Object.getOwnPropertySymbols(orig);
+      for (var si = 0; si < _syms.length; si++) {
+        var sd = Object.getOwnPropertyDescriptor(orig, _syms[si]);
+        try { Object.defineProperty(w, _syms[si], sd); } catch (_e85c5) {}
+      }
+      try {
+        Object.defineProperty(w, 'prototype',
+          { value: orig.prototype, writable: false, enumerable: false, configurable: false });
+      } catch (_e85c6) {}
+      // constructor 重指 wrapper（idlharness 断言 proto.constructor === 接口对象；
+      // 描述符沿标准 {writable:true, enumerable:false, configurable:true}）。
+      try {
+        Object.defineProperty(orig.prototype, 'constructor',
+          { value: w, writable: true, enumerable: false, configurable: true });
+      } catch (_e85c8) {}
+      var gd = Object.getOwnPropertyDescriptor(globalThis, name);
+      if (gd && gd.configurable) {
+        try {
+          Object.defineProperty(globalThis, name, {
+            value: w, writable: !!gd.writable, enumerable: !!gd.enumerable,
+            configurable: true });
+        } catch (_e85c7) {}
+      }
+    })(_k85Call[_k85e]);
+  }
+
+  // 刀85-F：接口对象 ctor 链收尾 relink（表驱动全接口）。泛化臂 relink 绑定的
+  // 父引用在刀85-E wrapper 替换后指向 orig 函数——idlharness base 分支断言
+  // getPrototypeOf(子接口对象) === globalThis[父]（wrapper），按 __zwIdlTable.i
+  // 对终态对象重解一遍（收尾相全局已齐，泛化臂同注）。
+  var _k85T = globalThis.__zwIdlTable;
+  if (_k85T) {
+    var _k85tn = Object.keys(_k85T);
+    for (var _k85ti = 0; _k85ti < _k85tn.length; _k85ti++) {
+      var _k85pn = _k85T[_k85tn[_k85ti]] && _k85T[_k85tn[_k85ti]].i;
+      if (!_k85pn) continue;
+      var _k85c2 = globalThis[_k85tn[_k85ti]];
+      var _k85p2 = globalThis[_k85pn];
+      if (typeof _k85c2 === 'function' && typeof _k85p2 === 'function'
+        && Object.getPrototypeOf(_k85c2) !== _k85p2) {
+        try { Object.setPrototypeOf(_k85c2, _k85p2); } catch (_e85r) {}
+      }
+    }
+  }
 })();
