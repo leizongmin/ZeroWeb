@@ -85,8 +85,15 @@
   // explicit 形升级；EventTarget a:[] 零访问器）；引擎写点 83 处迁移 _zwEvSetM
   //（part03 _makeEvent 旁，readonly 成员 [[Set]] 面）。NodeList/HTMLCollection/
   // NamedNodeMap 留档不变（工厂 length 写点面未全谱）。
+  // 刀92（wptfyi-dom DC-3，2026-11-30）：NamedNodeMap 出档——刀89 两排除理由在
+  // 当前态均不成立：①实例读面永不达原型 getter（engine NNM 实例 own 模板 accessor
+  // 先行、JS _attributesProxy get trap 直答 length，`map.length === NNM.prototype.length`
+  // 反射调用语料零命中）；②readonly 写点审计零 `.length =` 落槽面（legacy set 无内部
+  // 消费方）。升级形满足 do_interface_attribute_asserts 四断言（e:true/set:undefined/
+  // get name/{} throw TypeError——instanceof 守卫 {} 恒 false），`NamedNodeMap interface:
+  // attribute length` ×2 页翻绿。
   var _k89EnumFalse = {
-    NodeList: 1, HTMLCollection: 1, NamedNodeMap: 1,
+    NodeList: 1, HTMLCollection: 1,
   };
   // 操作路由转发（lead _k80DefOp 同形：读 this[name] 落既有供给面后 apply；产物
   // 为路由函数自身（值属性读不重入，route 标记判）或缺席抛 Illegal invocation

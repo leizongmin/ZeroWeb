@@ -31310,6 +31310,10 @@ return e;
       childNodes: (function () {
         var _a = [];
         _a.item = function (i) { i = Number(i) >>> 0; return i < this.length ? this[i] : null; };
+        // 刀92（wptfyi-dom DC-3，2026-11-30）：live 印记——assert_type_is 面（Node
+        // interface: xmlDoc/newDocument childNodes 须 instanceof NodeList；R140
+        // Symbol.hasInstance 认 __zwLiveNL 数组）。append push 本数组原地维护，印记存活。
+        _a.__zwLiveNL = true;
         return _a;
       })(),
       children: (function () {
@@ -31337,6 +31341,9 @@ return e;
       // 设槽 → 'about:blank' 缺省语义不变（spec 非浏览上下文文档 URL）。
       get URL() { try { if (doc._zwURL) return String(doc._zwURL); } catch (_e360u) {} return 'about:blank'; },
       get documentURI() { try { if (doc._zwURL) return String(doc._zwURL); } catch (_e360u2) {} return 'about:blank'; },
+      // 刀92：baseURI 供值（spec https://dom.spec.whatwg.org/#dom-node-baseuri——Document
+      // baseURI 即文档 URL；assert_type_is 面须 string 非 undefined，R360 同 _zwURL 槽源）。
+      get baseURI() { try { if (doc._zwURL) return String(doc._zwURL); } catch (_eK92bu) {} return 'about:blank'; },
       // https://html.spec.whatwg.org/multipage/dom.html#dom-document-referrer
       get referrer() { try { return doc._zwReferrer ? String(doc._zwReferrer) : ''; } catch (_eReferrer) { return ''; } },
       // R130（js-dom M4）：`doc.location`（WPT createHTMLDocument "document location getter
@@ -32151,6 +32158,20 @@ return e;
           throw new (globalThis.DOMException || Error)("Local name 'xmlns' requires the XMLNS namespace.", 'NamespaceError');
         }
         var e2 = _zwMEl({ tag: _loc, preserveCase: true }, null);
+        // 刀92：baseURI 供值 + childNodes live 印记（assert_type_is 面——元素 baseURI
+        // 须 string：spec 沿 ownerDocument URL，detached 恒 about:blank；childNodes 须
+        // instanceof NodeList，R140 印记同 doc 字面量）。
+        try {
+          Object.defineProperty(e2, 'baseURI', {
+            get: function () {
+              var d = e2.ownerDocument;
+              var u = d && d._zwURL;
+              return (typeof u === 'string' && u) ? u : 'about:blank';
+            },
+            configurable: true, enumerable: true,
+          });
+          if (e2.childNodes && !e2.childNodes.__zwLiveNL) e2.childNodes.__zwLiveNL = true;
+        } catch (_eK92el) {}
         _zwK91Set(e2, 'ownerDocument',  doc);
         // 刀89-B：_zwMEl 产物已接线 Element.prototype（R125 建链），IDL stamping 走
         // 原型 readonly accessor（set:undefined）＝赋值形静默丢（89A v1 事故 221 行
@@ -32171,6 +32192,11 @@ return e;
             ? _zwCeExtractRegistryOption(arguments[2]) : null;
           try { _zwCeBindRegistry(e2, _ceOptNs); } catch (_eCeBindNs) {}
         }
+        // 刀92：XML face 元素 own 遮蔽伪装（doc 同刀位，刀87 _zwIdlOwnMask 复用）——
+        // element Node face 11 行＋Element face 池的「property X found on object expected
+        // in prototype chain」。置工厂尾单点重指形（_zwMEl 共享厂不包——HTML 主路径热面），
+        // 闭包身份统一（刀87 修正 2 先例）。
+        e2 = _zwIdlOwnMask(e2);
         return e2;
       },
       // R51：spec `dom-document` CDATASection 工厂（XML 文档专有；WPT dom/common.js
@@ -32259,7 +32285,25 @@ return e;
           parentNode: null,
           ownerDocument: doc,
         };
+        // 刀92：baseURI 供值 + childNodes live 印记（assert_type_is 面；doc/element
+        // 同刀位——PI baseURI 沿 ownerDocument URL，detached 恒 about:blank）。
+        try {
+          Object.defineProperty(n7, 'baseURI', {
+            get: function () {
+              var u = n7.ownerDocument && n7.ownerDocument._zwURL;
+              return (typeof u === 'string' && u) ? u : 'about:blank';
+            },
+            configurable: true, enumerable: true,
+          });
+          if (n7.childNodes && !n7.childNodes.__zwLiveNL) n7.childNodes.__zwLiveNL = true;
+        } catch (_eK92pi) {}
         _zwMDefineSiblings(n7);
+        // 刀92：own 遮蔽伪装（doc/n8 同刀位）——重指置于 CharacterData 方法 attach
+        // **之前**：`_zwAttachCharacterDataMethods` 闭包捕**形参值**（appendData/
+        // deleteData 族的 mutation 通知以捕获身份比对 Range 容器——raw 捕获＝边界
+        // 调整失同步，Range-deleteContents/extractContents cursor 10 行实证）；
+        // baseURI accessor/childNodes 印记/sibling getter 已先行落表。
+        n7 = _zwIdlOwnMask(n7);
         // R209（js-dom M4）：CharacterData 方法面 + 叶子 mutation 抛（appendData 族/
         // substringData/splitText 同源 `_zwAttachCharacterDataMethods`——common.js
         // mega-case 对 xmlDoc 域 PI 的 myExtractContents substringData 与
@@ -32289,6 +32333,11 @@ return e;
           ownerDocument: doc,
         };
         try { Object.setPrototypeOf(n8, (globalThis.Comment && globalThis.Comment.prototype) || (globalThis.Node ? globalThis.Node.prototype : Object.prototype)); } catch (_eR117x) {}
+        // 刀92：own 遮蔽伪装（doc/n7 同刀位）——重指置于 CharacterData 方法 attach
+        // **之前**（`_zwAttachCharacterDataMethods` 闭包捕形参值，raw 捕获＝mutation
+        // 通知身份分裂——Range cursor 边界调整失同步实证；contains/cDP/length/
+        // parentElement 字面量闭包捕 `n8` 变量槽，重指后统一 proxy 身份）。
+        n8 = _zwIdlOwnMask(n8);
         // R202：CharacterData 方法面（_zwMComment 同款——WPT Range mega-case 的
         // foreignComment.appendData 族）。原型链同 _zwMComment R179：Comment.
         // prototype（Comment:CharacterData:Node——domparsing 位置方法族 impl-doc
@@ -32598,6 +32647,14 @@ return e;
       doc.createComment = wire(doc.createComment);
       doc.createProcessingInstruction = wire(doc.createProcessingInstruction);
     })();
+    // 刀92：doc IDL own 遮蔽伪装（刀87 同形扩展至 detached 巨厂——xmlDoc/newDocument
+    // Node face 各 11 行＋Document face 池的 assert_inherits 首断言恒红）。置 wire IIFE
+    // 后（createComment/createProcessingInstruction 重指形完成，方法名入表）、
+    // body/headEl/docEl wiring 前（ownerDocument/parentNode 值捕获统一 proxy 身份——
+    // 刀87 修正 2 闭包身份分裂先例）。constructor（R128 惰性 getter，此点之后
+    // defineProperty）不 mask——刀87 同排除；instanceof Document/XMLDocument 经
+    // setPrototypeOf(proxy)→target 走默认 trap 恒真。
+    doc = _zwIdlOwnMask(doc);
     _zwK91Set(body, 'ownerDocument',  doc);
     _zwK91Set(headEl, 'ownerDocument',  doc);
     _zwK91Set(docEl, 'ownerDocument',  doc);
