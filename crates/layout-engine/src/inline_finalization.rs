@@ -3259,12 +3259,33 @@ fn measure_text_content_with_baseline_inner(
     // extent（物理高，auto 时）= 最深列深（单列 = 全文本 inline 长度）。auto 高走
     // INFINITY 深度（单列，max-content 语义）。**InlineBlock 收窄**（块级正交子宽度
     // = fill 语义不变；float 正交域后续轮 A/B）；ZW_ORTHO_MEASURE=0 kill-switch。
+    // k172（css-writing-modes-4 §7.1 交换帧 + css-grid-1 §6.6 轨道固有贡献）：块级
+    // 正交 grid/flex item 的**轨道固有测量**（available_space.height = Min/MaxContent）
+    // 同门放开——旧路径横排 IFC 返回物理高 = 行数×行高，竖排 extent 不进轨道基：
+    // auto 轨道基 = line-height 10 被 definite 容器 align-content stretch 拉伸
+    //（grid-minimum-size-grid-items-025 g1 expected 100 got 50 实证）；minmax(auto,0px)
+    // 轨道 min 贡献塌 line-height → definite-height item 的 §6.5 min(specified, content)
+    // 钳错收 sibling span-2 拉伸 0（同页 g6 expected 10 got 0 实证）。仅 intrinsic 测量
+    // 进门；final Definite 测量维持旧路径（块级 fill 语义零回归）。
+    // FIXME: MinContent 高目前同走 INFINITY 深度（max-content 口径），竖排 min-content
+    //（最长不可拆单元列断）未接——多词文本 minmax(auto) 轨道基偏大，有驱动案再切。
+    let ortho_intrinsic_track_measure = matches!(
+        available_space.height,
+        AvailableSpace::MinContent | AvailableSpace::MaxContent
+    );
+    let own_display_block_level = styles.get(&dom_id).is_some_and(|s| {
+        !matches!(
+            s.display,
+            DisplayValue::Inline | DisplayValue::None | DisplayValue::InlineBlock
+        )
+    });
     if own_vertical
         && !is_vertical
         && std::env::var("ZW_ORTHO_MEASURE").as_deref() != Ok("0")
-        && styles
+        && (styles
             .get(&dom_id)
             .is_some_and(|s| matches!(s.display, DisplayValue::InlineBlock))
+            || (ortho_intrinsic_track_measure && own_display_block_level))
     {
         let css_height = styles.get(&dom_id).and_then(|s| match &s.height {
             zero_css_parser::values::LengthValue::Px(v) if v.is_finite() && *v > 0.0 => Some(*v as f32),

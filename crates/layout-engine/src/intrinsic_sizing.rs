@@ -4164,6 +4164,51 @@ AAAA</div></body></html>"#,
         (doc, styles, box_)
     }
 
+    /// k172（css-writing-modes-4 §7.1 交换帧 + css-grid-1 §6.6）：块级正交竖排 grid
+    /// item 的轨道固有贡献——竖排 item 文本 extent 进 rows 轨道基（grid-minimum-size
+    /// -grid-items-025 g1 形：auto auto 轨道、definite grid 50×50、span-2 竖排文本
+    /// item 应 100＝10 字×10px，兄弟空 item 同 100）。修复前测量走横排 IFC 物理高
+    /// =行高 10 → definite 高 align-content stretch 拉伸成 50。
+    #[test]
+    fn k172_vertical_grid_item_track_contribution() {
+        let (_, _, b) = layout_case(
+            r#"<html><body style="margin:0"><div id="t" style="display:grid; width:50px; height:50px; grid-template-columns:25px 25px; grid-template-rows:auto auto; font:10px/1 Ahem"><div style="grid-row:span 2; writing-mode:vertical-lr">XXXXXXXXXX</div><div style="grid-row:span 2"></div></div></body></html>"#,
+        );
+        let kids: Vec<(f32, f32)> = b.children.iter().map(|c| (c.width, c.height)).collect();
+        assert_eq!(kids.len(), 2);
+        assert!(
+            (kids[0].1 - 100.0).abs() < 0.5,
+            "竖排文本 item 高应 100（文本 extent 进轨道基），实际 {kids:?}"
+        );
+        assert!(
+            (kids[1].1 - 100.0).abs() < 0.5,
+            "空 span-2 兄弟应拉伸同和 100，实际 {kids:?}"
+        );
+        let _ = b.width;
+    }
+
+    /// k172（css-grid-1 §12.4/§12.5）：跨轨 item 的 minimum contribution 分配不被
+    /// definite growth limit 钳——minmax(auto,0px)×2 轨道 + span-2 definite height:10px
+    /// item，贡献 10 均分两轨道（5/5），两 item 均应 10（grid-minimum-size-grid-items
+    /// -025 g6 形）。修复前分布被 growth_limit=0 硬 cap → bases 0/0 → 空 span-2 兄弟塌 0。
+    #[test]
+    fn k172_span2_minimum_contribution_uncapped_by_growth_limit() {
+        let (_, _, b) = layout_case(
+            r#"<html><body style="margin:0"><div id="t" style="display:grid; width:50px; height:50px; grid-template-columns:25px 25px; grid-template-rows:minmax(auto,0px) minmax(auto,0px)"><div style="grid-row:span 2; height:10px">XXXX</div><div style="grid-row:span 2"></div></div></body></html>"#,
+        );
+        let kids: Vec<(f32, f32)> = b.children.iter().map(|c| (c.width, c.height)).collect();
+        assert_eq!(kids.len(), 2);
+        assert!(
+            (kids[0].1 - 10.0).abs() < 0.5,
+            "definite height item 应 10，实际 {kids:?}"
+        );
+        assert!(
+            (kids[1].1 - 10.0).abs() < 0.5,
+            "空 span-2 兄弟应 10（最小贡献均分轨道 5/5 拉伸），实际 {kids:?}"
+        );
+        let _ = b.width;
+    }
+
     /// 显式 track 串解析：definite px 计入和，auto/fr/minmax 各计 1 个贡献 0，line-name 不计。
     #[test]
     fn r5157_parse_grid_track_extent_definite_and_counts() {

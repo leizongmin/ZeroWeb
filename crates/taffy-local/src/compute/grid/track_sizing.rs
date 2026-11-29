@@ -736,13 +736,22 @@ fn resolve_intrinsic_track_sizes<Tree: LayoutPartialTree>(
                         IntrinsicContributionType::Minimum,
                     );
                 } else {
+                    // ZW k172（css-grid-1 §12.4/§12.5 跨轨最小贡献不被 definite growth
+                    // limit 钳）：span-2 item 的 minimum contribution 分配不再以
+                    // growth_limit 为硬 cap——minmax(auto, 0px)×2 + span-2 definite
+                    // height item 上游轨道 5/5（grid-minimum-size-grid-items-025 g6
+                    // 两 item 均 10 实证），taffy 两段 distribute_space_up_to_limits
+                    // 皆 cap 到 limit 0 → bases 0/0 → 空 span-2 兄弟塌 0。§12.4 末
+                    // 「growth limit < base 则升 limit 到 base」＝base 侧语义优先；
+                    // content 侧钳制已由 k171 前置在 minimum_contribution（022/023
+                    // oracle），此处对 Minimum 类解除 cap 不回退该域。
                     distribute_item_space_to_base_size(
                         is_flex,
                         use_flex_factor_for_distribution,
                         space,
                         tracks,
                         has_intrinsic_min_track_sizing_function,
-                        |track| track.growth_limit,
+                        |_| f32::INFINITY,
                         IntrinsicContributionType::Minimum,
                     );
                 }
