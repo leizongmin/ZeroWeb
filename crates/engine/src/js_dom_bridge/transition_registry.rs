@@ -305,7 +305,14 @@ fn cancel_disqualified_entries(
 /// [`register_property_if_changed`] strict 门，清单内属性若 strict 臂缺席恒
 /// REG-STRICT 拒（不启动），但显式声明位仍会进管辖（无害冗余）；新增名须与
 /// animation.rs strict 臂同批核对（r80 刀 R2 八名同批）。
-const TRANSITIONABLE_PROPERTIES: [&str; 100] = [
+const TRANSITIONABLE_PROPERTIES: [&str; 102] = [
+    // 刀 k175（wptfyi-css，2026-11-29）：grid-template-columns/rows plain 面
+    // 登记——css-grid-1 §7.4 by computed value（同构轨列表真插值 strict 臂
+    // [`crate::animation::interpolate_track_lists_strict`]；异构对 strict None
+    // ＝不登记静态跳终值，css-transitions §starting-of-transitions）。
+    // <https://drafts.csswg.org/css-grid-1/#interpolation-of-grid-template-columns-and-rows>
+    "grid-template-columns",
+    "grid-template-rows",
     // wptfyi-css css-ui OA 刀：outline-width/offset/color + accent-color 可过渡
     // 登记（css-ui-4；值臂见 animation.rs OA 刀——Transitions 通道 got=终值
     // 根因＝本清单缺席 203 门不登记静态跳终值）。
@@ -455,7 +462,7 @@ const TRANSITIONABLE_PROPERTIES: [&str; 100] = [
 /// mask-image 此前 A/B 定谳不入 [`TRANSITIONABLE_PROPERTIES`]（plain 面端点跨块
 /// 陈旧），allow-discrete 面按本表显式接入——plain 面清单不变。
 /// <https://drafts.fxtf.org/css-masking-1/#the-mask-image>
-const DISCRETE_TRANSITIONABLE: [&str; 18] = [
+const DISCRETE_TRANSITIONABLE: [&str; 28] = [
     "mask",
     "mask-image",
     "font-size-adjust",
@@ -504,6 +511,26 @@ const DISCRETE_TRANSITIONABLE: [&str; 18] = [
     // 130/130 全绿锚定期望即互操作语义）。
     // <https://drafts.csswg.org/css-contain-2/#content-visibility-animation>
     "content-visibility",
+    // 刀 k175（wptfyi-css，2026-11-29）：grid 轨道/网格描述性属性 allow-discrete
+    // 面——grid-template-columns/rows 异构轨对离散（css-grid-1 §7.4「if the
+    // specified values are not interpolable → discrete」）；grid-auto-columns/
+    // rows/flow、grid-row/col-start/end、grid-template-areas 非 animatable
+    // （css-grid-1 propdef animation type: discrete / see prose 离散面），仅
+    // allow-discrete 可过渡（css-transitions-2 §transition-behavior-property）。
+    // 求值端 eased≥0.5 翻转通用臂在位（k169 cv 同构）。驱动：grid-no-interpolation
+    // 112F（8 性 × 4 通道）＋grid-template-*-interpolation.html 异构轨对
+    // allow-discrete 通道。
+    // <https://drafts.csswg.org/css-grid-1/#common-values-areas>
+    "grid-template-columns",
+    "grid-template-rows",
+    "grid-auto-columns",
+    "grid-auto-rows",
+    "grid-auto-flow",
+    "grid-row-start",
+    "grid-row-end",
+    "grid-column-start",
+    "grid-column-end",
+    "grid-template-areas",
 ];
 
 /// 单属性登记（显式声明与 `all` 通配展开共用）：duration≤0 / 端点空串同值 /

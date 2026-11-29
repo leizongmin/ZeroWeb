@@ -488,3 +488,8 @@ include!("js_dom_bridge_tests/part190_k168_container_shorthand_pins.rs");
 // display:none 回落 computed specified echo。收口 css-grid grid-definition
 // /grid-items gCS 断言族（021 页 48 键等）。
 include!("js_dom_bridge_tests/part191_k174_grid_resolved_gcs_pins.rs");
+// 刀 k175（2026-11-29）：grid-template-columns/rows 轨道列表动画插值
+// （css-grid-1 §7.4）——同构轨序列逐轨 lerp（px/%/fr、minmax() 递归、恒等
+// token verbatim、线名恒等）、异构对 None＝离散对；transitions strict 门
+// 真插值 + allow-discrete 门离散翻转端到端钉。
+include!("js_dom_bridge_tests/part192_k175_grid_template_interp_pins.rs");

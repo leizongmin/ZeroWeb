@@ -881,6 +881,14 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         // easing 编码 at，eased(0.5)=at；四引擎上游 130/130 全绿锚定）。
         // <https://drafts.csswg.org/css-contain-2/#content-visibility-animation>
         "content-visibility" => content_visibility_interp_value(from, to, t),
+        // 刀 k175：grid-template-columns/rows 动画车道（CSSA @keyframes 采样与
+        // WAAPI sample 通道共用）——同构轨列表真插值（strict 臂委托），不可
+        // 插值对回落 css-values-4 §8.5.6 离散翻转（≥0.5 → to）。
+        "grid-template-columns" | "grid-template-rows" => match interpolate_track_lists_strict(from, to, t) {
+            Some(v) => v,
+            None if t >= 0.5 => to.to_string(),
+            None => from.to_string(),
+        },
         "opacity" => {
             let from_f = parse_f64(from).unwrap_or(1.0);
             let to_f = parse_f64(to).unwrap_or(1.0);
@@ -2074,6 +2082,120 @@ fn outset_same_type(a: &BorderImageOutsetComponent, b: &BorderImageOutsetCompone
         )
 }
 
+/// 刀 k175（wptfyi-css，2026-11-29）：grid-template-columns/rows 轨道列表
+/// 严格插值——css-grid-1 §7.4 grid-template-columns propdef「Animation type:
+/// by computed value」＋#interpolation-of-grid-template-columns-and-rows：
+/// 两端点显式轨序列逐轨同构时按轨插值（<length>/<percentage>/<flex> 逐轨
+/// lerp、同构 minmax()/fit-content() 参数递归、恒等 token（auto/max-content/
+/// 线名 [a]/repeat()/none）verbatim 保留）；轨数不等、线名错位、异型轨
+/// （px↔%↔fr 跨型）、不可解析 token 任一 → None＝不可插值对（transitions
+/// strict 门不登记静态跳终值；allow-discrete 门启动离散翻转）。跨型 px↔%
+/// calc 混合形（css-values-4 §8.5.6）未接 FIXME(grid-track-cross-type)。
+/// <https://drafts.csswg.org/css-grid-1/#interpolation-of-grid-template-columns-and-rows>
+pub(crate) fn interpolate_track_lists_strict(from: &str, to: &str, t: f64) -> Option<String> {
+    let ft = tokenize_track_list(from)?;
+    let tt = tokenize_track_list(to)?;
+    if ft.len() != tt.len() {
+        return None;
+    }
+    let mut out = Vec::with_capacity(ft.len());
+    for (f, tv) in ft.iter().zip(tt.iter()) {
+        out.push(interpolate_track_token(f, tv, t)?);
+    }
+    Some(out.join(" "))
+}
+
+/// 轨列表 top-level 分词：空白切分，`[`…`]` 线名组与 `(`…`)` 函数体并入当前
+/// token（深度计数防嵌套 minmax(calc()) 撕裂）；括号不平衡 → None。
+fn tokenize_track_list(s: &str) -> Option<Vec<String>> {
+    let mut tokens: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut depth = 0usize;
+    for ch in s.trim().chars() {
+        match ch {
+            '[' | '(' => {
+                depth += 1;
+                cur.push(ch);
+            }
+            ']' | ')' => {
+                depth = depth.checked_sub(1)?;
+                cur.push(ch);
+                if depth == 0 && !cur.is_empty() {
+                    tokens.push(std::mem::take(&mut cur));
+                }
+            }
+            c if c.is_whitespace() && depth == 0 => {
+                if !cur.is_empty() {
+                    tokens.push(std::mem::take(&mut cur));
+                }
+            }
+            c => cur.push(c),
+        }
+    }
+    if depth != 0 {
+        return None;
+    }
+    if !cur.is_empty() {
+        tokens.push(cur);
+    }
+    Some(tokens)
+}
+
+/// 单轨 token 插值：恒等 verbatim；同构 minmax()/fit-content() 参数逐项递归；
+/// 其余按 <length>/<percentage>/<flex> 同单位数值 lerp（异型/不可解析 None）。
+fn interpolate_track_token(f: &str, tv: &str, t: f64) -> Option<String> {
+    if f == tv {
+        return Some(f.to_string());
+    }
+    let ffn = f.split('(').next()?;
+    let tfn = tv.split('(').next()?;
+    if ffn == tfn && matches!(ffn, "minmax" | "fit-content") && f.ends_with(')') && tv.ends_with(')') {
+        // 函数实参逗号分隔（minmax(min, max)/fit-content(len)——arg 域无逗号
+        // 嵌套，depth-0 split 安全），逐项 trim 后按单轨递归。
+        let fin: Vec<&str> = f
+            .rsplit_once('(')?
+            .1
+            .strip_suffix(')')?
+            .split(',')
+            .map(str::trim)
+            .collect();
+        let tin: Vec<&str> = tv
+            .rsplit_once('(')?
+            .1
+            .strip_suffix(')')?
+            .split(',')
+            .map(str::trim)
+            .collect();
+        if fin.len() != tin.len() {
+            return None;
+        }
+        let mut out = Vec::with_capacity(fin.len());
+        for (a, b) in fin.iter().zip(tin.iter()) {
+            out.push(interpolate_track_token(a, b, t)?);
+        }
+        return Some(format!("{ffn}({})", out.join(", ")));
+    }
+    let (fv, fu) = parse_track_num(f)?;
+    let (tvv, tu) = parse_track_num(tv)?;
+    (fu == tu).then(|| format!("{}{}", format_interp_num(lerp(fv, tvv, t)), fu))
+}
+
+/// 轨尺寸数值解析：仅接受 px/%/fr 三单位终缀（computed/gCS 串化域）。
+fn parse_track_num(s: &str) -> Option<(f64, &'static str)> {
+    let s = s.trim();
+    let idx = s.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-' || c == '+' || c == 'e'))?;
+    if idx == 0 {
+        return None;
+    }
+    let v: f64 = s[..idx].parse().ok()?;
+    match &s[idx..] {
+        "px" => Some((v, "px")),
+        "%" => Some((v, "%")),
+        "fr" => Some((v, "fr")),
+        _ => None,
+    }
+}
+
 pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: &str, t: f64) -> Option<String> {
     match property {
         "opacity" => {
@@ -2365,6 +2487,10 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
             };
             Some(serialize_columns_components(w, c, h))
         }
+        // 刀 k175：grid-template-columns/rows 轨道列表严格插值（css-grid-1 §7.4
+        // by computed value；同构逐轨 lerp 臂 [`interpolate_track_lists_strict`]，
+        // 异构对 None＝transitions strict 门不登记静态跳终值）。
+        "grid-template-columns" | "grid-template-rows" => interpolate_track_lists_strict(from, to, t),
         // shape-image-threshold：number 严格插值，外推钳 [0,1]（computed 域）。
         "shape-image-threshold" => {
             let fa = parse_f64(from)?;
@@ -5157,6 +5283,22 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         // [`content_visibility_interp_value`]）。委托 style-system 既有解析
         //（apply.rs content-visibility 臂 parse_content_visibility）。
         "content-visibility" => {
+            zero_style_system::property::apply::apply_property_value(style, name, value);
+        }
+        // 刀 k175：grid 轨道/网格描述性属性动画写达臂——委托 style-system 既有
+        // 解析 apply（apply.rs grid-* 臂全表受理：轨道列表/areas/auto 族/
+        // grid-line），CSSA @keyframes 通道 apply+串化往返落盘依赖（canonicalize
+        // 契约同 k169 content-visibility 臂——此前无臂动画值静默丢弃恒 "none"）。
+        "grid-template-columns"
+        | "grid-template-rows"
+        | "grid-template-areas"
+        | "grid-auto-columns"
+        | "grid-auto-rows"
+        | "grid-auto-flow"
+        | "grid-row-start"
+        | "grid-row-end"
+        | "grid-column-start"
+        | "grid-column-end" => {
             zero_style_system::property::apply::apply_property_value(style, name, value);
         }
         // R3882：`background` 简写（@keyframes 常见形）取其颜色分量——只覆盖
