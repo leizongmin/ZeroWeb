@@ -1440,6 +1440,43 @@
     }
     return s;
   };
+  // 刀83（wptfyi-dom）：AbortSignal.any 静态——组合源 signal 的依赖 abort 面。
+  // 此前仅 part16 idl 表声明（刀80 挂载可调用 stub，调用即 Illegal invocation）→
+  // dom/abort/abort-signal-any-crash.html 页脚本首行 `AbortSignal.any(...)` 抛
+  // TypeError → async 函数中断 → `classList.remove('test-wait')` 不可达 →
+  // runner 完成探测被 test-wait 恒扣（pending:0 phase:4 tests:0 test_wait:true）
+  // → 页 Timeout。订阅复用 `_zwDependents` 级联（abort steps 源先依赖后 BFS 序，
+  // 与 M2-S8 Request-clone 同通道）；迭代器逐项 AbortSignal 校验先于任何 abort
+  // 处理（spec sequence<AbortSignal> 转换步）；首个已 abort 源以自身 abort reason
+  // 同步 abort 结果并返回；空 iterable → 永不 abort 的裸 signal。
+  // https://dom.spec.whatwg.org/#dom-abortsignal-any
+  AbortSignal.any = function (iterable) {
+    var _zwAnyList = [];
+    try {
+      for (var _zwAnyIt of iterable) _zwAnyList.push(_zwAnyIt);
+    } catch (_zwAnyE) {
+      throw new TypeError('AbortSignal.any: the argument is not iterable');
+    }
+    for (var _zwAnyI = 0; _zwAnyI < _zwAnyList.length; _zwAnyI++) {
+      if (!(_zwAnyList[_zwAnyI] instanceof AbortSignal)) {
+        throw new TypeError('AbortSignal.any: item ' + _zwAnyI + ' is not an AbortSignal');
+      }
+    }
+    var s = new AbortSignal();
+    for (var _zwAnyJ = 0; _zwAnyJ < _zwAnyList.length; _zwAnyJ++) {
+      var _zwAnyAborted = _zwAnyList[_zwAnyJ];
+      if (_zwAnyAborted._aborted) {
+        _zw_abort_signal(s, _zwAnyAborted._reason);
+        return s;
+      }
+    }
+    for (var _zwAnyK = 0; _zwAnyK < _zwAnyList.length; _zwAnyK++) {
+      var _zwAnySrc = _zwAnyList[_zwAnyK];
+      if (!_zwAnySrc._zwDependents) _zwAnySrc._zwDependents = [];
+      _zwAnySrc._zwDependents.push(s);
+    }
+    return s;
+  };
   function AbortController() {
     var signal = new AbortSignal();
     this._signal = signal;

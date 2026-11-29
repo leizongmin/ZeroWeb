@@ -1652,7 +1652,15 @@ pub fn run_dom_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<
             }
             let variants = case_variants(&source);
             if variants.is_empty() {
-                let results = run_testharness_html(wpt_root, &relative, &source, &harness_source, CASE_TIMEOUT);
+                // 刀83（wptfyi-dom）：dom 案面 wptserve substitution 补齐——dom 路径
+                // 此前零页面级替换（token 案仅 incumbent 链五页），`{{location[...]}}`
+                // 等字面残留令 iframe src URL 解析失败（挂死根因，见
+                // apply_wpt_substitutions_for_page 注）。替换只动行内 token 不动行数
+                //（CSP 位置表按原始 source 预计算，行号稳定）。
+                let (page_scheme, page_authority) = testharness_page_anchor(&relative);
+                let substituted =
+                    apply_wpt_substitutions_for_page(&source, page_scheme, page_authority, &format!("/{relative}"));
+                let results = run_testharness_html(wpt_root, &relative, &substituted, &harness_source, CASE_TIMEOUT);
                 cases.push((relative, results));
                 continue;
             }
@@ -1660,7 +1668,12 @@ pub fn run_dom_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<
             // 0 subtest 空转，跳过防超时伪败；case 名带 query 区分，与上游 dashboard 对齐）。
             for variant in variants {
                 let case_name = format!("{relative}{variant}");
-                let results = run_testharness_html(wpt_root, &case_name, &source, &harness_source, CASE_TIMEOUT);
+                // 刀83：variant 分支同款页面级替换（location[path] 取无 query 页路径，
+                // 锚点判定用 relative 防 query 尾干扰 ends_with 谓词）。
+                let (page_scheme, page_authority) = testharness_page_anchor(&relative);
+                let substituted =
+                    apply_wpt_substitutions_for_page(&source, page_scheme, page_authority, &format!("/{relative}"));
+                let results = run_testharness_html(wpt_root, &case_name, &substituted, &harness_source, CASE_TIMEOUT);
                 cases.push((case_name, results));
             }
         }
@@ -6130,6 +6143,80 @@ pub(crate) fn wpt_js_has_long_timeout(source: &str) -> bool {
         .any(|line| line.trim().eq_ignore_ascii_case("// META: timeout=long"))
 }
 
+/// testharness 页面锚点（scheme/authority）单一判定源——run 路径
+/// `prepare_document_state` 页 URL 与 wptserve substitution `{{location[...]}}`
+/// token 值共用（刀83：token 面此前仅静态集 {{host}}/{{domains}}/{{ports}}，dom
+/// 语料 incumbent 链页 `{{location[scheme]}}/{{location[path]}}` 字面残留 →
+/// iframe src URL 解析失败 → load 永不派发 → 父页 onload 不触发 → pending:1
+/// 恒 Timeout）。谓词语义与原内联块逐字保留，仅抽函数。
+fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
+    // net-api M5-S1：websockets 用例页面走 http origin——上游 `?default` 变体语义
+    // 即 http 页面 + ws 连接（constants.sub.js 判 `location.protocol === 'https:'`
+    // 翻 wss 分支；runner 无 TLS fixture，wss 变体不在度量面）。通道级 scheme 翻转
+    // 是 P3 挂账另案（两前置审计），此处仅 websockets 用例局部生效。
+    // net-api M5-S5（M4-S27 记账翻转）：net-api 六 corpus 页锚 http（上游 ?default
+    // 变体语义——access-control/cors-origin/integrity/response-url/url a-element 的
+    // http: 形态期望面解锁）；其余通道维持 https（service-workers 等 secure-context
+    // 面 scheme 门不动）。websockets 先行特例被本判定覆盖（同 http）。
+    // webcrypto-compat 残留收口：WebCryptoAPI 无 `.https.` 中缀案同 http（上游
+    // 文件名双态语义，historical.any.js 断言非安全上下文面；webcrypto_case_uses_http_page）。
+    let page_scheme = if net_api_case_uses_http_page(case_name)
+        || crate::testharness_webcrypto::webcrypto_case_uses_http_page(case_name)
+        || referrer_case_uses_http_page(case_name)
+        || link_style_error_case_uses_http_page(case_name)
+        || crate::testharness_page_state::page_state_case_uses_http_page(case_name)
+    {
+        "http"
+    } else {
+        "https"
+    };
+    // navigation-compat M2-S10：location_port 单案 origin 端口化（https 案锚上游
+    // :9443 形态；谓词注释见 navigation_case_uses_ported_origin）。
+    let page_authority = if navigation_case_uses_ported_origin(case_name) {
+        "wpt.test:9443"
+    } else if net_api_case_uses_http_page(case_name) {
+        // net-api 二期 M2-S3b：net-api 页锚端口化 wpt.test:8000——上游 wptserve
+        // 形态下 get_host_info().HTTP_ORIGIN = http://wpt.test:8000（{{ports[http][0]}}
+        // 替换值）与页锚 origin 全等，同源判定不再撕裂（access-control-and-redirects
+        // 「same-origin redirect」面：:8000 端点此前被按跨源预检、无 ACAO 即翻红）。
+        // 非默认端口替换形与 `new URL().origin` 序列化形一致（:8000 保留），s116
+        // :80 默认端口两形撕裂面不复现。ref/page-state http 家族维持无端口锚不动。
+        "wpt.test:8000"
+    } else {
+        "wpt.test"
+    };
+    (page_scheme, page_authority)
+}
+
+/// wptserve substitution 页面上下文层——`{{location[...]}}` 五 token（上游
+/// wptserve per-request location dict；值取自页面锚点）。host 取 authority 全形
+/// （Host 头语义，非默认端口保留——self-origin.sub.html `self.origin` 对
+/// `{{location[scheme]}}://{{location[host]}}` 断言即此形）；server 恒 host:port
+/// 形（上游无默认端口绑定，缺省补 scheme 默认端口——值仅参与 URL 构造，fetch
+/// 通道按路径分发与端口无关）；port 显式优先、缺省回落 scheme 默认；path 含前导
+/// `/`、query 剥离（上游 location[path] = request_path 无 query）。静态 token 集
+/// 委托 [`apply_wpt_substitutions`]（先 location 层后静态表——静态表不含
+/// location token，序不敏感）。
+pub(crate) fn apply_wpt_substitutions_for_page(source: &str, scheme: &str, authority: &str, path: &str) -> String {
+    let path = path.split(['?', '#']).next().unwrap_or(path);
+    let hostname = authority.split(':').next().unwrap_or(authority);
+    let explicit_port = authority.split_once(':').map(|(_, port)| port.to_string());
+    let default_port = if scheme == "https" { "443" } else { "80" };
+    let port = explicit_port.clone().unwrap_or_else(|| default_port.to_string());
+    let server = match &explicit_port {
+        Some(explicit) => format!("{hostname}:{explicit}"),
+        None => format!("{hostname}:{default_port}"),
+    };
+    apply_wpt_substitutions(
+        &source
+            .replace("{{location[scheme]}}", scheme)
+            .replace("{{location[path]}}", path)
+            .replace("{{location[host]}}", authority)
+            .replace("{{location[port]}}", &port)
+            .replace("{{location[server]}}", &server),
+    )
+}
+
 pub(crate) fn apply_wpt_substitutions(source: &str) -> String {
     source
         .replace("{{host}}", "wpt.test")
@@ -9876,41 +9963,7 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
         ..WebViewConfig::default()
     });
     case_timer.done("new");
-    // net-api M5-S1：websockets 用例页面走 http origin——上游 `?default` 变体语义
-    // 即 http 页面 + ws 连接（constants.sub.js 判 `location.protocol === 'https:'`
-    // 翻 wss 分支；runner 无 TLS fixture，wss 变体不在度量面）。通道级 scheme 翻转
-    // 是 P3 挂账另案（两前置审计），此处仅 websockets 用例局部生效。
-    // net-api M5-S5（M4-S27 记账翻转）：net-api 六 corpus 页锚 http（上游 ?default
-    // 变体语义——access-control/cors-origin/integrity/response-url/url a-element 的
-    // http: 形态期望面解锁）；其余通道维持 https（service-workers 等 secure-context
-    // 面 scheme 门不动）。websockets 先行特例被本判定覆盖（同 http）。
-    // webcrypto-compat 残留收口：WebCryptoAPI 无 `.https.` 中缀案同 http（上游
-    // 文件名双态语义，historical.any.js 断言非安全上下文面；webcrypto_case_uses_http_page）。
-    let page_scheme = if net_api_case_uses_http_page(case_name)
-        || crate::testharness_webcrypto::webcrypto_case_uses_http_page(case_name)
-        || referrer_case_uses_http_page(case_name)
-        || link_style_error_case_uses_http_page(case_name)
-        || crate::testharness_page_state::page_state_case_uses_http_page(case_name)
-    {
-        "http"
-    } else {
-        "https"
-    };
-    // navigation-compat M2-S10：location_port 单案 origin 端口化（https 案锚上游
-    // :9443 形态；谓词注释见 navigation_case_uses_ported_origin）。
-    let page_authority = if navigation_case_uses_ported_origin(case_name) {
-        "wpt.test:9443"
-    } else if net_api_case_uses_http_page(case_name) {
-        // net-api 二期 M2-S3b：net-api 页锚端口化 wpt.test:8000——上游 wptserve
-        // 形态下 get_host_info().HTTP_ORIGIN = http://wpt.test:8000（{{ports[http][0]}}
-        // 替换值）与页锚 origin 全等，同源判定不再撕裂（access-control-and-redirects
-        // 「same-origin redirect」面：:8000 端点此前被按跨源预检、无 ACAO 即翻红）。
-        // 非默认端口替换形与 `new URL().origin` 序列化形一致（:8000 保留），s116
-        // :80 默认端口两形撕裂面不复现。ref/page-state http 家族维持无端口锚不动。
-        "wpt.test:8000"
-    } else {
-        "wpt.test"
-    };
+    let (page_scheme, page_authority) = testharness_page_anchor(case_name);
     webview.prepare_document_state(&format!("{page_scheme}://{page_authority}/{case_name}"));
     let page_url = format!("{page_scheme}://{page_authority}/{case_name}");
     // M3 扩批：播放泵时钟原点（tab_worker pump_epoch 同款——registry play/tick 共用

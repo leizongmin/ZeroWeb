@@ -5536,6 +5536,14 @@
       },
       parent: globalThis,
       top: globalThis.top || globalThis,
+      // 刀83（wptfyi-dom）：per-frame `frames`——帧域枚举自身 document 的 iframe
+      //（spec window.frames === window 别名；R177 顶层代理的帧域对应物，经
+      // _zwMakeFramesProxy getDoc 闭包）。lazy 单例保 identity 稳定
+      //（win.frames === win.frames；R206 形参表裸 `frames` 同源取值）。
+      get frames() {
+        return (this.__zwFramesProxy83 ||
+          (this.__zwFramesProxy83 = _zwMakeFramesProxy(function () { return doc; })));
+      },
       location: iframeLocation(),
       // navigation-compat M3-S5：onmessage 槽位——with(window){ onmessage = fn }
       // 裸赋值仅在属性**已在场**时落 with 对象（否则穿透落父窗 global），预置
@@ -6745,6 +6753,9 @@
             ? main373._zwTimeoutFor(win, ms)
             : main373.timeout(ms);
         };
+        // 刀83：any 组合源面 realm 转发（同 abort/timeout 显式转发口径——主构造器
+        // 真实现统一持有，帧域零状态）。
+        IframeAbortSignal.any = function (iterable) { return main373.any(iterable); };
         IframeAbortSignal._zwTimeoutFor = main373._zwTimeoutFor;
         return IframeAbortSignal;
       })(),

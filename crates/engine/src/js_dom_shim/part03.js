@@ -32532,6 +32532,24 @@ return e;
         event.target = node;
         return _zwDispatchLocalDoc(doc, event);
       };
+      // 刀83（wptfyi-dom）：HTMLElement.click() 合成节点面——markup 印章 subdoc 的
+      // docEl/body 走本合成路径（解析树元素有 part04 proxy click trap R313 disabled
+      // 门；合成体此前全缺 click → incumbent 链 subsub `document.body.click()`
+      // TypeError——listener 已注册不执行，三跳链尾断，incumbent-1/2 双页文件级
+      // Timeout，m2 探针 stage:click-throw 实证）。spec synthetic click activation：
+      // fire click（MouseEvent bubbles+cancelable）经本节点 dispatchEvent（listener
+      // 面复用 _zwDispatchLocalDoc；合成 body/docEl 无 activation 语义面——默认动作
+      // 缺省，FIXME：表单控件激活行为在 proxy 面，合成体不涉）。
+      // https://html.spec.whatwg.org/multipage/interaction.html#dom-htmlelement-click
+      node.click = function () {
+        var ev;
+        try {
+          ev = new globalThis.MouseEvent('click', { bubbles: true, cancelable: true });
+        } catch (_e83c) {
+          ev = { type: 'click', bubbles: true, cancelable: true, _defaultPrevented: false };
+        }
+        return node.dispatchEvent(ev);
+      };
     };
     _zwWireLocalEvents(docEl, 'HTML');
     _zwWireLocalEvents(body, 'BODY');

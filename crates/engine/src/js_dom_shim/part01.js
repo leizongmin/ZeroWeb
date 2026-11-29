@@ -3685,7 +3685,11 @@
       var _zwAuxVals206 = _zwAuxNames206.length ? [win.opener, win.close] : [];
       var fn = new __zwNativeFunction(
         ['window', 'self', 'parent', 'top', 'document', 'location',
-         'navigator', 'XMLHttpRequest', 'fetch', 'Headers', 'Request', 'Response', 'URL', 'caches', 'history']
+         'navigator', 'XMLHttpRequest', 'fetch', 'Headers', 'Request', 'Response', 'URL', 'caches', 'history',
+         // 刀83：裸 `frames` 形参——子文档脚本裸名须解析到**本帧** frame 集
+         // （无形参时落穿 globalThis.frames＝顶层集，incumbent 链二跳错投根因；
+         // 帧域对应物 = win.frames own getter，part05 win 工厂同刀装配）。
+        'frames']
           .concat(_zwAuxNames206).join(','),
         _omWrapped);
       // s339：上方注入段的注册包装对**宿主全局** `promise_test`/`test`/`async_test`
@@ -3720,7 +3724,9 @@
           win,
           [win, win, globalThis, globalThis, doc, loc,
            win.navigator, win.XMLHttpRequest, win.fetch, win.Headers, win.Request,
-           win.Response, win.URL, win.caches, win.history].concat(_zwAuxVals206)
+           win.Response, win.URL, win.caches, win.history,
+           // 刀83：本帧 frames（win.frames own getter，lazy 单例代理）。
+           win.frames].concat(_zwAuxVals206)
         );
       } finally {
         if (_zwSlotW382 === undefined) delete globalThis.__zwActiveIframeWin;
@@ -16834,11 +16840,17 @@
   // 现查 iframe 列表（iframe contentWindow 是 lazy 物化——建 frames 时 iframe 可能
   // 尚未注册，快照形态会 miss；Proxy 动态读保证任意时刻拿到已注册 iframe）。
   // https://html.spec.whatwg.org/multipage/window-object.html#dom-frames
-  globalThis.frames = (function () {
+  // 刀83（wptfyi-dom）：代理工厂参数化（getDoc 闭包）——R177 原形闭包定死
+  // globalThis.document（顶层），嵌套合成 win 的裸 `frames`（R206 形参表无名）落穿
+  // 顶层 frame 集：incumbent 链 subframe `frames[0]` 恒解析到 subframe 自身 win，
+  // 三跳链二跳错投（chain-1 旧 Pass 实为 assert_equals(undefined,undefined) 假绿）。
+  // get 现查语义逐字保留。embed/object named access 臂走 _zwObjectNavCache 全局
+  // 缓存原样保留（spec named access 跨文档缓存序；帧域无独立 object 缓存面）。
+  function _zwMakeFramesProxy(getDoc) {
     function frameWins177() {
       var wins = [];
       try {
-        var ifr = globalThis.document.querySelectorAll('iframe');
+        var ifr = getDoc().querySelectorAll('iframe');
         for (var i = 0; i < ifr.length; i++) {
           try { wins.push(ifr[i].contentWindow); } catch (_e177c) { wins.push(null); }
         }
@@ -16858,7 +16870,7 @@
         // iframe-network-error「frames.existingIframe1.location.href」断言入口）。
         if (typeof prop === 'string' && prop !== 'then') {
           try {
-            var ifrNamed = globalThis.document.querySelectorAll('iframe');
+            var ifrNamed = getDoc().querySelectorAll('iframe');
             for (var nIdx = 0; nIdx < ifrNamed.length; nIdx++) {
               var nm177 = String(ifrNamed[nIdx].getAttribute('name') || '');
               if (nm177 === prop) return ifrNamed[nIdx].contentWindow;
@@ -16895,7 +16907,8 @@
         return undefined;
       },
     });
-  })();
+  }
+  globalThis.frames = _zwMakeFramesProxy(function () { return globalThis.document; });
   // html-semantics M2 切片 400：`window.length`（HTML spec Window 的
   // [Replaceable] 属性——当前文档树内嵌套浏览上下文计数）。计数面：iframe
   //（_iframeDocCache——win 已物化且未被 removeChild 移除，_zwSwDestroyed 印记）+
