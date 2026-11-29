@@ -1,3 +1,17 @@
+**2026-11-29 17:0x · 刀170 contain:size grid 显式轨道尺寸化＋grid 简写展开——css-contain F2P=47/P2F=0＋css-grid F2P=79/P2F=48 净+31＝总净+78——收账（Active）**
+刀170 fix(layout,style-system)（face 4 文件 commit a386a0767：style-system shorthand/mod.rs `grid` 简写臂（css-grid-2 §8.6 template 形 rows[/cols] 复用 expand_grid_template 展开；auto-flow 形与长手复位清单 FIXME 置空）＋layout-engine intrinsic_sizing.rs R5535（grid_intrinsic_width_ex R4008 CIS 臂后新增 containment 臂：contain:size＋display:grid/inline-grid＋definite CIS→按显式轨道尺寸化（R5157 判例：gap/模板是尺寸声明仍参与、内容不计）＋parse_grid_track_extent repeat 展开＝auto-fill 1 rep／auto-fit 全坍缩（css-grid-1 §7.2.3.2＋containment「无内容」口径）＋contained_grid_track_extent_style 供 converter 复用）＋converter/mod.rs height 臂 contained_grid_height（border-box frame 加算；R5153 aspect-ratio 转移臂保持先行）＋钉测 6（shorthand 3＋intrinsic_sizing 3））＝双域单刀 **css-contain F2P=47 / P2F=0＋css-grid F2P=79 / P2F=48 净+31＝总净 +78**（键级差分恒等式 residual=0 双域双真）
+
+- 勘形链：css-contain contain-size-grid-00{3,4,6} 三页 47F 全「grid: 简写页」——简写无展开入口→模板轨道缺失→containment 臂无从取 definite 尺寸；R5157 判例＋「无内容」口径（case 38 有子元素仍 expected 0×0）解释 auto-fit 全坍缩
+- face 语义：宽度 grid_intrinsic_width_ex 新 R5535 臂（definite CIS 门，R4008 臂先行返回零重叠）；repeat() 递归展开＋line-name 跳过＋非法 reps fail-closed (0.0,1)；纯 auto-fit 返 (0,0) 区别于 none/空→None
+- 中途 P2F=4 窗未落库即修复：首版 auto-fit 误按 auto-fill 1 rep（003 case 23/24/36/38）→页面证据定谳 containment「无内容」全坍缩→改 (0.0,0) 重建 bin 复跑归零
+- css-grid P2F=48 带归因 descope：grid-items-minimum-width-002／orthogonal-002 各 24——页 `grid: 10px 10px / minmax(auto, 0px)` 显式模板 runner 端 item got 0（页 24P→0P）；layout_case 单测三变体全过＋zz-k170-probe 探针页 runner 三来源（inline/stylesheet/longhand）全挂＝既有 runner 显式模板 track sizing 缺口（minmax auto-min floor＋shrink-to-fit 拉伸到 800）被简写展开暴露，非本 face 路径（探针页已删）
+- 门禁：fmt clean＋clippy 0＋钉测 6 passed＋电池双腿 flock 防双发逐腿 md5 pre=post 恒等＋键级差分恒等式双真（LC_ALL=C＋sort -u 修正首版 locale 假象 P2F=7832）
+- 电池账：css-contain P 245→292＝F2P 47（003 +24／004 +15／006 +8 零外溢）P2F=0；css-grid P 3497→3528＝F2P 79／P2F 48 净+31
+- bin 代际：aba7b2e8（k169 域 b0）→ **101223b7**（k170 b1r2）
+- 残面挂账：003 4F（percent/calc/minmax 收缩语境域）／004 22F（百分比 track 深水）／006 8F（case 14 min-size auto-repeat expected 90 现有模型不可推导 FIXME(k170)）
+- 后续刀位：runner 显式模板 track sizing 缺口（归还 css-grid 48 P2F）＝engine 域独立刀；证据 .acceptance/wptfyi-css/k170-b1-diff-r2{contain,grid}.txt（本地不入库）
+- 下一步：runner 模板缺口刀位认领或 master 计分面残池地图选目标
+
 **2026-11-29 16:3x · 刀169 content-visibility 离散插值 css-contain-2 §4.1 例外臂——css-contain F2P=43/P2F=0——interpolation 页 88P/42F→130P/0F 全绿收页——收账（Active）**
 刀169 fix(engine)（face animation.rs `content_visibility_interp_value`＋interpolate cv 臂＋apply_single_property 写臂＋transition_registry.rs DISCRETE_TRANSITIONABLE 第 18 名＋query_core cv 专用臂＋js_anim_registry.rs flip_eased_adopts §4.1 臂＋shim part03.js ③ 门 cv 豁免；6 钉测）＝css-contain 域单刀 **F2P=43 / P2F=0**（键级差分恒等式三腿双真 2703/522/456 键）＝content-visibility-interpolation **88P/42F→130P/0F 全绿收页**＋content-visibility-077.html is-animatable 1 键同刀受益
 
