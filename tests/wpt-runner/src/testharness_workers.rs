@@ -31,7 +31,7 @@
 //! 面按 goal 契约排除。
 
 use crate::testharness::{
-    HarnessStatus, HarnessSubtestResult, corpus_case_timeout, normalize_relative, run_any_js_window_case,
+    HarnessStatus, HarnessSubtestResult, apply_wpt_substitutions, corpus_case_timeout, run_any_js_window_case,
     run_testharness_html_inner, wpt_meta_scripts,
 };
 use crate::wpt_file_loader::read_corpus_to_string;
@@ -164,30 +164,64 @@ pub(crate) fn dedicated_worker_variant(source: &str) -> bool {
 /// 相①整脚本中止 → dedicated 通道 importScripts 族全灭 `tests:0`）。
 /// `done()` 显式收尾（DedicatedWorkerTestEnvironment `wait_for_finish = true`
 /// ——worker 内 harness 无 load 事件，必须显式信号）。
-pub(crate) fn synthesize_any_worker_source(relative: &str, source: &str) -> String {
-    // META script 依赖（`wpt_meta_scripts` 相对形态归一为 wpt-data 根绝对）。
-    let case_dir = Path::new(relative).parent().unwrap_or_else(|| Path::new(""));
-    let mut imports = vec!["'/resources/testharness.js'".to_string()];
-    for script in wpt_meta_scripts(relative, source) {
-        let resolved = if let Some(root_relative) = script.strip_prefix('/') {
-            root_relative.to_string()
-        } else {
-            normalize_relative(&format!("{}/{script}", case_dir.to_string_lossy()))
-        };
-        imports.push(format!("'/{}'", resolved));
+// FIXME(inline-strict)：正文以 "use strict" 开头时内嵌于非指令位、strict 语义失效
+// （upstream importScripts 独立脚本指令位生效——corpus 边缘）。
+pub(crate) fn synthesize_any_worker_source(relative: &str, source: &str, wpt_root: &std::path::Path) -> String {
+    // wptfyi-html DC-2 批三十二（html worker lane）：META script 依赖**内联**（勘误
+    // ——此前 importScripts 运行时供源）。引擎 importScripts eval 经 `new Function`
+    // 编译（part05 `_zwImportBodyPrefix` + `with(self)`），顶层 `function` 声明按
+    // Annex B 落该 eval 函数作用域、不落 worker 全局——主脚本有
+    // `_zwCollectTopLevelFunctionNames` 同款自挂补丁（Timer.js 面型）、importScripts
+    // 没有（引擎缺口，归 workers-compat 流移交）。实证案：html/dom/idlharness.any.js
+    // worker 腿 `idl_test setup` 全案塌单 Fail——idlharness.js
+    // `Promise.all(srcs.concat(deps).map(globalThis.fetch_spec))` 中 `fetch_spec`
+    // 函数声明留 eval 局部、`globalThis.fetch_spec` 落 undefined → `.map(undefined)`
+    // TypeError（探针 self !== globalThis / fetch_spec=undefined 双证）。内联 =
+    // importScripts「顺序全局求值、声明跨脚本可见」语义的 runner 对齐
+    //（https://html.spec.whatwg.org/multipage/workers.html#dom-workerglobalscope-importscripts
+    // 步骤 3 各 classic script 以全局求值）；读盘失败内联 throw（harness setup
+    // 失败记账，同 importScripts NetworkError 面）。`{{host}}` 等模板替换与 fetcher
+    // 运行时路径同源（[`crate::testharness::apply_wpt_substitutions`]）；
+    // `{{GET[...]}}` 查询模板不实现——wrapper 路由各通道（html/infra/workers/
+    // dedicated-workers/encoding/wasm）META script 带查询串为零（2026-11-29 扫描）。
+    let mut body = String::from(
+        "self.GLOBAL = {\n\
+         \x20 isWindow: function() { return false; },\n\
+         \x20 isWorker: function() { return true; },\n\
+         \x20 isShadowRealm: function() { return false; },\n\
+         };\n",
+    );
+    // `globalThis` 影子（spec：worker 内 `globalThis === self`，ECMAScript
+    // https://tc39.es/ecma262/#sec-globalthis 的 intrinsic global 随 worker 全局
+    // 换道）——shim worker 脚本经 `with(self)` 包装求值，bare `globalThis` 透传
+    // 页面全局（探针实证）；非枚举（interface-objects own property 面不搅）。
+    // 引擎原生影子（part05 `_zwImportBodyPrefix` 加 `var globalThis=self;`，覆盖
+    // 真实 `.worker.js` 源）同归 workers-compat 流移交。
+    body.push_str(
+        "Object.defineProperty(self, 'globalThis', {\n\
+         \x20 value: self, writable: true, enumerable: false, configurable: true });\n",
+    );
+    let mut scripts = vec!["/resources/testharness.js".to_string()];
+    scripts.extend(wpt_meta_scripts(relative, source));
+    for script in scripts {
+        let disk_path = wpt_root.join(script.trim_start_matches('/'));
+        match std::fs::read(&disk_path) {
+            Ok(bytes) => {
+                body.push_str(&apply_wpt_substitutions(&String::from_utf8_lossy(&bytes)));
+                body.push('\n');
+            }
+            Err(error) => {
+                // 读盘失败 → 同 importScripts fetch 失败面：中止后续脚本与正文
+                //（harness setup Fail 记账）。
+                body.push_str(&format!(
+                    "throw new Error(\"load worker script {script} failed: {error}\");\n"
+                ));
+            }
+        }
     }
-    let import_calls = imports
-        .iter()
-        .map(|import| format!("importScripts({import})"))
-        .collect::<Vec<_>>()
-        .join(";\n");
-    format!(
-        "self.GLOBAL = {{\n\
-         \x20 isWindow: function() {{ return false; }},\n\
-         \x20 isWorker: function() {{ return true; }},\n\
-         \x20 isShadowRealm: function() {{ return false; }},\n\
-         }};\n{import_calls};\n{source}\ndone();\n"
-    )
+    body.push_str(source);
+    body.push_str("\ndone();\n");
+    body
 }
 
 /// `.worker.js` in-worker harness 形态执行（M2 重入）：原样作 worker 脚本外链

@@ -5139,6 +5139,13 @@ struct CorpusRunOptions {
     /// 腿，上报 `.any.worker.js` 键（gap 对账映射 `.any.worker.html` 分母变体）——
     /// 默认关，各通道既有账分母不动。
     worker_variants: bool,
+    /// wptfyi-html DC-2 批三十二（html worker lane）：`.any.js` window 腿按
+    /// `META: global=` 分道（[`crate::testharness_workers::workers_any_js_lane`]
+    /// 同判定）——dedicatedworker-only/sharedworker/serviceworker-only 源不跑
+    /// window 腿（wpt.fyi 分母无该源 .any.html 键；批四 META 门自 skip 谓词迁来
+    /// 的腿级形态，判定按多行 META 并集比批四首行版更全）。默认关（各通道既有账
+    /// 分母不动；`worker_variants` 需与它同开，否则 worker-only 源两头都不跑）。
+    window_lane_by_meta: bool,
     /// runner-net-infra M2（D4）：websockets 子树 wss 变体枚举（追加键，
     /// 仅 net-api 通道——最小分母）。
     ws_wss_variants: bool,
@@ -5210,8 +5217,18 @@ fn run_any_js_corpus_subdirs_with_helpers_variants(
             // （runner 无 HTTP/2 WS 栈，`.h2.` 口径延伸，M0 审计 92 实例记账）。
             let ws_wss_enumeration = options.ws_wss_variants && relative.starts_with("websockets/");
             if is_any_js {
-                let results = run_any_js_window_case(wpt_root, &relative, &source, &harness_source);
-                cases.push((relative.clone(), results));
+                // wptfyi-html DC-2 批三十二（html worker lane）：window 腿按 META
+                // 分道——`window_lane_by_meta` 开时 worker-only 源（global= 缺
+                // window token）不跑 window 腿（批四 META 门自 skip 谓词迁来的腿级
+                // 形态，[`workers_any_js_lane`] 多行并集判定）；缺省源（无 META）lane
+                // 判 Window，与批四「缺省保持全全局语义」一致。默认关。
+                let window_lane = !options.window_lane_by_meta
+                    || crate::testharness_workers::workers_any_js_lane(&source)
+                        == crate::testharness_workers::AnyJsLane::Window;
+                if window_lane {
+                    let results = run_any_js_window_case(wpt_root, &relative, &source, &harness_source);
+                    cases.push((relative.clone(), results));
+                }
                 // wptfyi-runtime DC-2（encoding worker 变体面）：`.any.js` 源追加
                 // dedicated worker 腿，上报 `.any.worker.js` 键（对账映射
                 // `.any.worker.html` 分母变体）。分道判定（缺省双变体 /
@@ -5661,6 +5678,14 @@ fn html_syntax_case_skipped(relative: &str, source: &str) -> bool {
     if relative == "html/dom/idlharness.https.html" {
         return false;
     }
+    // 批三十二（html worker lane）：idlharness.any.js worker 形解锁——
+    // `META: global=dedicatedworker` 单腿源（wpt.fyi 分母仅 .any.worker.html 单键
+    // 808 子测试），window 腿由腿级 META 分道自然不跑；此处只放行 skip 谓词（
+    // `idlharness.` 命名门原批四先收）。资产 WebIDLParser.js/idlharness.js/
+    // interfaces/html.idl 已在 corpus（对端刀79 fetch-dom-subset 常驻化承）。
+    if relative == "html/dom/idlharness.any.js" {
+        return false;
+    }
     // wptfyi-html DC-2 批四/批五/批六（docs/goal/wptfyi-html.md）：html/webappapis、
     // html/browsers 与 html/semantics 补簇 .https 命名面解锁——runner 恒
     // https://wpt.test、isSecureContext 恒真（idlharness carveout 同前提），
@@ -5699,15 +5724,10 @@ fn html_syntax_case_skipped(relative: &str, source: &str) -> bool {
     // requires-success.any.js = dedicatedworker,sharedworker）无 window 全局，
     // 不生成 window 形键（wpt.fyi 分母同形无 .any.html 键，window 形跑 Atomics.wait
     // 假阳性 Pass）；缺省（无 META 行）保持全全局语义（atob 23 源先例）。
-    if relative.ends_with(".js")
-        && let Some((_, globals)) = source.split_once("META: global=")
-        && !globals
-            .split(['\n', '\r'])
-            .next()
-            .is_some_and(|line| line.split(',').any(|token| token.trim() == "window"))
-    {
-        return true;
-    }
+    // 批三十二勘误：此门本体删除、语义迁至腿级（枚举器 `window_lane_by_meta`，
+    // [`workers_any_js_lane`] 多行并集判定）——skip 谓词在腿分派前执行，留在这里会
+    // 连 worker 腿一并挡掉（dedicatedworker-only 源 = .any.worker.html 分母主形）；
+    // `.window.js` 语料 156 源零非 window META（2026-11-29 扫描实证），迁移零既有键漂移。
     source.contains("rel=match")
         || source.contains("rel=\"match\"")
         || source.contains("content='http'")
@@ -5743,6 +5763,15 @@ pub fn run_html_syntax_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(Stri
             // dir-*/lang-*/dataset 95 子测试 + innertext multiple-text-nodes 1）——
             // corpus 在盘（40-html-syntax-compat.sh 拉取面），此前通道只收 .html 形。
             window_forms: true,
+            // wptfyi-html DC-2 批三十二（html worker lane）：`.any.js` dedicated
+            // 变体腿接入——47 键 1,728 子测试 worker 面（dom idlharness.any.worker
+            // 808 最大单面 + atob 380 + structured-clone 137 + scripting-1 module
+            // 形 267 + origin/api 94；summary-chrome 对齐口径）。window 腿 META
+            // 分道同开（批四 META 门自 skip 谓词迁来；worker-only 源不再两头落空）。
+            // infra 通道三车道 collector 先例（messagechannel.any.worker 115P 在账
+            // 批四十九实证）；CI 墙钟增量以批三十二本地 probe 实测入账。
+            worker_variants: true,
+            window_lane_by_meta: true,
             ..CorpusRunOptions::default()
         },
     )
@@ -7030,9 +7059,12 @@ fn wpt_data_script_fetcher_with_stash(
             // .sub 模板替换与主读路径同全集（{{hosts[alt][]}} 字面残留会使 URL 解析
             // 抛 SyntaxError，跨源 muted-errors 案期望的 NetworkError 前置走样）。
             let case_source = apply_wpt_substitutions(&case_source);
+            // 批三十二：META script 内联（读盘在合成期完成——importScripts 引擎 eval
+            // 函数作用域缺口，见 [`crate::testharness_workers::synthesize_any_worker_source`] 注）。
             return Ok(crate::testharness_workers::synthesize_any_worker_source(
                 worker_relative,
                 &case_source,
+                &root,
             ));
         }
         let full = root.join(clean);
@@ -14273,6 +14305,17 @@ mod tests {
         // 形、secure-context 命名页仍排除。
         assert!(html_syntax_case_skipped("html/dom/idlharness.any.worker.html", ""));
         assert!(html_syntax_case_skipped("html/dom/usvstring-reflection.https.html", ""));
+        // 批三十二（html worker lane）：worker 形源解锁——skip 谓词放行
+        // `.any.js` 主形（dedicatedworker-only，.any.worker.html 分母单键）；
+        // window/worker 腿分派归枚举器 `window_lane_by_meta`（批四 META 门迁腿级，
+        // 见函数体勘误注），skip 谓词不再挡 worker 主形。
+        assert!(!html_syntax_case_skipped(
+            "html/dom/idlharness.any.js",
+            "// META: global=dedicatedworker\n\
+             // META: script=/resources/WebIDLParser.js\n\
+             // META: script=/resources/idlharness.js\n\
+             idl_test(['html'], [], () => {});",
+        ));
         // DC-2 批四：webappapis 簇 .https 命名面解锁（secure-context 执行前提同上），
         // 但簇内 -manual 命名门（含 `-manual.https.html` 复合形——空源断言会走
         // testharness 引用门造成假阳性，须带真实 harness 引用）与簇外 .https 仍
@@ -14299,7 +14342,12 @@ mod tests {
             "html/webappapis/microtask-queuing/queue-microtask.any.js",
             "test(() => {});",
         ));
-        assert!(html_syntax_case_skipped(
+        // 批三十二勘误：worker-only 源不再由本谓词排除（批四 META 门本体迁移腿级
+        // ——skip 谓词先于腿分派执行，留在谓词会连 worker 腿一并挡掉）。window 腿
+        // 缺席由枚举器 `window_lane_by_meta` 判定（dedicatedworker,sharedworker 无
+        // window token → 不跑 window 腿），worker 腿照常（dedicatedworker token
+        // 在列，`.any.worker.html` 分母有键）。
+        assert!(!html_syntax_case_skipped(
             "html/webappapis/scripting/processing-model-2/integration-with-the-javascript-agent-formalism/requires-success.any.js",
             "// META: global=dedicatedworker,sharedworker\ntest(() => {});",
         ));
