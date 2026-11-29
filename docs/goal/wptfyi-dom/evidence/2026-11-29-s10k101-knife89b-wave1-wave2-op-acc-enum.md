@@ -162,4 +162,4 @@ v5 首射 `could not compile zero-engine`＝`js_dom_bridge_tests.rs` 处于 stas
 - Node 覆盖重定义刀位（~126 行电池域）：旧挂载 accessor 就地替换＋写点全谱
 - NodeList/HTMLCollection length 面（~7 行）
 - 89A 活虫模式挂账：**写点全谱审计必须跨全 shim 文件**（本刀 part04 第 4 例＝part03 单文件审计漏检实证）；shadowRoot 全谱已闭合（第 5/6/7/8 例，第 8 例＝复核轮自身漏检复盘勘误），**其余升级成员造后赋值形同法复核**（`.assignedSlots =`／`.host =` 等升级接口成员写点待扫）
-- r3046 钉期望订正刀位（1 行，见上节定谳）；其余 5 既有红归因挂他刀域（xpath/event proto overlay/t8g iframe collection/treewalker/wc_m1_ce）
+- r3046 钉期望订正刀位 **已落库**（期望 true＋注释更新，单钉 1P/0F、全 crate 4397P/5F 零新增）；其余 5 既有红归因挂他刀域（xpath/event proto overlay/t8g iframe collection/treewalker/wc_m1_ce）

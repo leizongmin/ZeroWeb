@@ -1842,15 +1842,18 @@ fn test_expando_enumeration_r3046() {
     assert_eq!(sandbox.execute("globalThis.__copyHandler").unwrap().value, "function", "Object.assign 复制 handler=function");
     assert_eq!(sandbox.execute("globalThis.__copyTagsLen").unwrap().value, "2", "Object.assign 复制 tags.length=2（array 保真）");
 
-    // ⑦ 回归守卫：reflected 属性（id）经 get trap 读但非 own → Object.keys 不含、'id' in el 仍 false（pre-existing）。
+    // ⑦ 回归守卫：reflected 属性（id）——刀89-B Wave2 后为 Element.prototype IDL
+    // accessor（升级形，Chrome 对齐；WPT idlharness 电池已接受）：读面沿原型
+    // accessor getter（reflected 仍工作）；`'id' in el` 沿原型链命中 true，own 面
+    // 仍不含（Object.keys 只列 own）＝枚举语义不变。
     sandbox
         .execute(
             "globalThis.__idGet = document.getElementById('d').id;\
              globalThis.__idIn = String('id' in document.getElementById('d'));",
         )
         .unwrap();
-    assert_eq!(sandbox.execute("globalThis.__idGet").unwrap().value, "d", "el.id 经 get trap 读='d'（reflected 仍工作）");
-    assert_eq!(sandbox.execute("globalThis.__idIn").unwrap().value, "false", "'id' in el=false（reflected 非 own，pre-existing 不变）");
+    assert_eq!(sandbox.execute("globalThis.__idGet").unwrap().value, "d", "el.id 经原型 accessor 读='d'（reflected 仍工作）");
+    assert_eq!(sandbox.execute("globalThis.__idIn").unwrap().value, "true", "'id' in el=true（89B Wave2 id 升 Element.prototype IDL accessor，in 沿链命中＝Chrome 对齐；own 面 Object.keys 仍不含）");
 }
 
 #[test]
