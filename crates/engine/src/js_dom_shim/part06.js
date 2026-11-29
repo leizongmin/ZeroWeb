@@ -1533,8 +1533,10 @@
     }
     // 刀87（wptfyi-dom must-inherit）：TreeWalker/NodeIterator 实例 own 遮蔽伪装
     //（tw 11 + ni 8 行 F——assert_inherits 要求成员在原型链）。迭代注册表存闭包
-    // 记录（refNodeVal 等）非 walker 本体，包装不影响 live 迭代语义。
-    return _zwIdlOwnMask(walker);
+    // 记录（refNodeVal 等）非 walker 本体，包装不影响 live 迭代语义。重指闭包
+    // 变量使工厂内后续引用与返回值同身份。
+    walker = _zwIdlOwnMask(walker);
+    return walker;
   }
   // R86：全局迭代器注册表 + 移除通知（512 软上限防泄漏——迭代器随 GC 语义上失效，
   // 这里无 finalizer，靠容量压实的近似；retarget 对已耗尽/无关迭代器幂等 no-op）。
@@ -10006,7 +10008,11 @@
             }
           } catch (_e128dt2) {}
         // 刀87（wptfyi-dom must-inherit）：DocumentType 实例 own 遮蔽伪装（23 行 F）。
-        return _zwIdlOwnMask(dt);
+        // 重指闭包变量——字面量方法（remove/contains/isSameNode/compareDocument-
+        // Position）闭包读裸 dt，树里存的是工厂返回值：不重指则 indexOf/恒等比较
+        // 双身份分裂（battery 实证 DocumentType-remove/Node-contains/isSameNode 7 行）。
+        dt = _zwIdlOwnMask(dt);
+        return dt;
       },
     },
     documentElement: _wrapSelector('html'),
@@ -11114,8 +11120,10 @@
         }
       } catch (_e317dt) {}
       // 刀87（wptfyi-dom must-inherit）：主文档 doctype 同款 own 遮蔽伪装
-      //（idlharness DocumentType 面 obj = document.doctype）。
-      return _zwIdlOwnMask(dt);
+      //（idlharness DocumentType 面 obj = document.doctype）。重指同上——闭包
+      // 方法与挂树对象身份统一。
+      dt = _zwIdlOwnMask(dt);
+      return dt;
     })(),
     // node-level 身份与连入态（Document 节点恒 connected + 恒有 documentElement 子）。`document.nodeType`
     // =9 / nodeName='#document'（Node 接口常查 `node.nodeType === 9` / `=== Node.DOCUMENT_NODE`）。
@@ -16232,9 +16240,12 @@
       globalThis.__zwLiveRanges.push(r183);
       if (globalThis.__zwLiveRanges.length > 8192) globalThis.__zwLiveRanges.shift();
     } catch (_eR260lr) {}
-    // 刀87（wptfyi-dom must-inherit）：Range 实例 own 遮蔽伪装（52 行 F）。R260
-    // live-range 注册表存裸 r183（消费者读数据槽非身份），包装不影响边界同步。
-    return _zwIdlOwnMask(r183);
+    // 刀87（wptfyi-dom must-inherit）：Range 实例 own 遮蔽伪装（52 行 F）。重指闭包
+    // 变量——R183 活性 getter/方法闭包读 r183，重指后经 proxy 透传读同一数据槽。
+    // R260 live-range 注册表 push 发生在本行之前、存裸 r183（消费者读数据槽非身份，
+    // battery 实证 Range 面零新增），包装不影响边界同步。
+    r183 = _zwIdlOwnMask(r183);
+    return r183;
   }
 
   // Selection 单例工厂。addRange 简化为单 range（多 range 仅 Firefox，主流单 range）。
