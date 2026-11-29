@@ -99,6 +99,7 @@ fn test_container_condition_with_min_max_prefix() {
         rules: vec![Rule::Container(zero_css_parser::ast::ContainerRule {
             name: None,
             condition: zero_css_parser::ast::ContainerCondition::Size(zero_css_parser::ast::ContainerSizeCondition {
+                range_text: None,
                 feature: "min-width".to_string(),
                 value: "500px".to_string(),
                 operator: None,
@@ -147,6 +148,7 @@ fn test_container_condition_range_syntax() {
         rules: vec![Rule::Container(zero_css_parser::ast::ContainerRule {
             name: None,
             condition: zero_css_parser::ast::ContainerCondition::Size(zero_css_parser::ast::ContainerSizeCondition {
+                range_text: None,
                 feature: "width".to_string(),
                 value: "400px".to_string(),
                 operator: None,

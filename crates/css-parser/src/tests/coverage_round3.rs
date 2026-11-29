@@ -166,10 +166,13 @@ fn test_parser_uncovered_cases() {
         }
     }
 
-    // Line 871: return None in consume_container_rule
+    // k160：`@container <ident> {}`＝name-only 形（css-contain-3：名后无 query
+    // ＝恒真条件，规则合法）——旧实现因名回退逻辑把裸 ident 段整条拒绝（0 规
+    // 则）；wptfyi at-container-parsing `test_cq_rule_valid('container')` 钉同
+    // 一行为。非法空名形（`@container {}`）仍拒绝（下方单测）。
     let css = "@container invalid { color: red; }";
     let stylesheet = Parser::parse_stylesheet(css);
-    assert_eq!(stylesheet.rules.len(), 0);
+    assert_eq!(stylesheet.rules.len(), 1);
 }
 
 // ── tokenizer.rs 覆盖率测试 ───────────────────────────────────────────

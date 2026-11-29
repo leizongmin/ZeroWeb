@@ -700,13 +700,35 @@ pub enum ContainerCondition {
     /// 嵌套括号形天然支持）。同型禁混（size-and-style）由解析端拆分臂保证。
     /// （driving: css-mixins @function 体条件组复合尺寸臂。）
     And(Box<ContainerCondition>, Box<ContainerCondition>),
+    /// 逻辑组合 `(<a> or <b>)`（css-contain-3 §container queries：条件级 `or`
+    /// 关键字连接——优先级低于 `and`（or 为顶层组合符，and 绑定更紧），两半
+    /// 递归容器条件。规则级逗号形/OR 已由 `extra_conditions` 承载，本变体承载
+    /// 括号内嵌套 `or`（driving: at-container-parsing `((a)) or (not ((a)))`
+    /// 恒真对与 `((a) or (b))` 嵌套形）。k160。
+    Or(Box<ContainerCondition>, Box<ContainerCondition>),
+    /// 带段名条件（css-conditional-5 §container-queries：逗号列表每段可带独立
+    /// `<container-name>`——`(width), name (height)` 的第二段。规则级 `name`
+    /// 字段恒持首段名（CSSContainerRule.containerName 读面），非首段段名由本
+    /// 变体承载：求值端以段名覆盖 rule_name 递归（style() 域按段名查链上具名
+    /// 容器），序列化段名直排条件文本。k160 修订。
+    Named(String, Box<ContainerCondition>),
+    /// 恒真条件——name-only 形 `@container name {}`（css-contain-3：
+    /// `<container-name>` 后无条件 = 恒真查询，仅要求该名容器存在——存在性由
+    /// 求值端 ctx 装配门承载）。k160。
+    True,
+    /// general-enclosed 未知条件（css-conditional-5 §container-queries：
+    /// `<general-enclosed>` = 语法可保留但语义未知的括号块/函数块，如
+    /// `(asdf)`、`(color)`、`foo(width)`、`size(grid)`——规则**合法保留**，
+    /// 求值恒 false（unknown 永不匹配，`not unknown` 亦然）。存原文（无外层
+    /// 括号）供序列化回卷。k160。
+    Unknown(String),
 }
 
 /// 容器尺寸条件。
 ///
 /// 支持格式如 `(min-width: 400px)`、`(width > 300px)`、`(max-width: 800px)`。
 /// 也支持范围语法如 `(200px <= width <= 500px)`。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct ContainerSizeCondition {
     /// 查询的特征名（如 `min-width`、`width`、`max-width`、`inline-size`、`block-size`）。
     pub feature: String,
@@ -718,6 +740,11 @@ pub struct ContainerSizeCondition {
     pub range_min: Option<String>,
     /// 范围查询的上界（如 `200px <= width <= 500px` 中的 `500px`）。
     pub range_max: Option<String>,
+    /// 双比较符链的规范源序文本（k160 修订：`100px < width < 200px` 源序保形——
+    /// 上游 conditionText 序列化保留**原方向原操作符**（仅空白规范化＋特征名
+    /// 小写），升/降链均不换 min/max 回卷。空 = 非 2-op 链形。driving:
+    /// at-container-serialization `(10px < width < 100px)`/`(100px>WIDTH>10px)`。
+    pub range_text: Option<String>,
 }
 
 /// @position-try 规则（CSS Anchor Positioning §position-try-fallbacks）。

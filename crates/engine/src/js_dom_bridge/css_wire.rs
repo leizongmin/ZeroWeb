@@ -765,18 +765,49 @@ fn container_condition_css_text(cond: &zero_css_parser::ContainerCondition) -> S
             container_condition_css_text(l),
             container_condition_css_text(r)
         ),
+        // k160（css-contain-3）：`or` 逻辑组合——两半条件文本（各自带括号形）
+        // ` or ` 直排，与解析端顶层拆分形恒等回卷（or 优先级低于 and，两半
+        // 已按 and 折叠，回卷不歧义）。
+        zero_css_parser::ContainerCondition::Or(l, r) => format!(
+            "{} or {}",
+            container_condition_css_text(l),
+            container_condition_css_text(r)
+        ),
+        // k160 修订（css-conditional-5 §container-queries）：带段名条件——段名
+        // 空格直排内层条件文本（`(width), name (height)` 回卷）；name-only 段
+        //（内层 True＝空文本）输出裸名——逗号 join 不残留段内尾随空格（driving:
+        // at-container-serialization multi-name 键 `--foo ,--bar` → 期望
+        // `--foo, --bar`）。
+        zero_css_parser::ContainerCondition::Named(name, inner) => match container_condition_css_text(inner) {
+            inner_text if inner_text.is_empty() => name.clone(),
+            inner_text => format!("{} {}", name, inner_text),
+        },
+        // k160：name-only 恒真形（`@container name {}`）——条件文本空串。
+        zero_css_parser::ContainerCondition::True => String::new(),
+        // k160（css-conditional-5）：general-enclosed 未知条件——原文（无外层
+        // 括号）括号回卷（storage 丢括号与 Size 形同口径）。
+        zero_css_parser::ContainerCondition::Unknown(text) => format!("({})", text),
     }
 }
 
-/// ContainerSizeCondition → 条件文本：range 形 `{min} <= {feature} <= {max}`；
-/// op 形 `{feature} {op} {value}`；colon 形 `{feature}: {value}`（storage 形
-/// 直排＝random/not garbage-parse 形恒等回卷——钉测三形实证）。
+/// ContainerSizeCondition → 条件文本：2-op 链形（k160 修订）优先回卷
+/// `range_text` 规范源序（原方向原操作符＋空白规范化＋特征小写——上游
+/// conditionText 序列化保源序，driving: at-container-serialization
+/// `(10px < width < 100px)` 保 `<`/`(100px>WIDTH>10px)` → `(100px > width >
+/// 10px)`；缺省回落 `{min} <= {feature} <= {max}` 升序形——手工构造 AST 兼容）；
+/// op 形 `{feature} {op} {value}`；colon 形 `{feature}: {value}`；boolean 形
+///（value 空串标记，k160）＝裸特征无冒号（storage 形直排＝random/not garbage-
+/// parse 形恒等回卷——钉测三形实证）。
 fn container_size_condition_css_text(sc: &zero_css_parser::ContainerSizeCondition) -> String {
     if let (Some(min), Some(max)) = (&sc.range_min, &sc.range_max) {
-        return format!("{} <= {} <= {}", min, sc.feature, max);
+        return sc
+            .range_text
+            .clone()
+            .unwrap_or(format!("{} <= {} <= {}", min, sc.feature, max));
     }
     match &sc.operator {
         Some(op) => format!("{} {} {}", sc.feature, op, sc.value),
+        None if sc.value.is_empty() => sc.feature.clone(),
         None => format!("{}: {}", sc.feature, sc.value),
     }
 }
@@ -909,16 +940,18 @@ mod cqmq_wire_tests {
 
     #[test]
     /// @container `or` 复合形（test_cq_condition_valid 第二规则形）：解析臂
-    /// `or` 关键字入 extra_conditions（OR 语义同逗号形）；两段 garbage-parse
-    /// String 保形＋括号回卷恒等（首段双括号形、次段 not 嵌套形原样）；
-    /// `or` → `,` 规范化（AST 无 or/comma 区分，canonical OR 序列化）——
-    /// 规则级存活（rules.length==2 门）不依赖条件语义。
+    /// `or` 关键字入 extra_conditions（OR 语义同逗号形）。k160：剥壳递归修复
+    /// 后首段双括号形 canonical 化为单括号（AST 存储 Size{width, random(...)}
+    /// ——旧 garbage-parse 把内层括号残留在 feature 串、回卷双括号）；random()
+    /// 值仍不可解析＝unknown 恒 false（ζ 刀红线保持）；`or` → `,` 规范化
+    ///（AST 无 or/comma 区分，canonical OR 序列化）——规则级存活
+    ///（rules.length==2 门）不依赖条件语义。
     fn wire_container_compound_or_condition_roundtrip() {
         let src = "@container name ((width: random(--foo, 10px, 30px))) or (not ((width: random(--foo, 10px, 30px)))) { main { --match: true; } }";
         let w = style_rules_text(src);
         assert_eq!(
             w,
-            "@container\x1e@container name ((width: random(--foo, 10px, 30px))), (not ((width: random(--foo, 10px, 30px)))) { main { --match: true; } }"
+            "@container\x1e@container name (width: random(--foo, 10px, 30px)), (not (width: random(--foo, 10px, 30px))) { main { --match: true; } }"
         );
     }
 

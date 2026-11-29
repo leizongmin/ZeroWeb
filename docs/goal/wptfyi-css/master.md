@@ -1,3 +1,19 @@
+**2026-11-29 12:5x · 刀160 @container or/boolean/name-only/general-enclosed 解析＋vertical 轴求值＋修订轮六件（tri-state/Named/True 名字门/range_text/ci 特征表/shim conditionText）——收账（Active）**
+刀160 fix(css)（双化身让位接管后单刀两轮：k160 初版 13 文件＋P2F 修复轮 8 文件；NOTES-k160-judge.md VERDICT PASS）＝**css-conditional 域单刀 F2P=114 / P2F=0**（键级差分恒等式双真）
+
+- 双化身让位战实录：03:54 前化身（6c73b67f 会话）b1 电池残骸（0 字节/截断日志）+ PID 234556 死 8h → census 空 → 本化身按协议接管（NOTES-k160-twin-yield-6c73b67f.md），b2 全换唯一名重跑
+- k160 初版 face（13 文件 ~1090+/185-）：@container prelude 四臂（or 顶层组合/and 折叠/段名候选 not·and·or 永不提名/Function token=general-enclosed Unknown 保形）＋name-only True＋boolean 裸特征形＋size()/inline-size() 函数形归 Unknown；求值端 or/True/Unknown 臂＋vertical 轴换轴（inline/block 随书写模式）＋aspect-ratio/orientation 统一入口 cond_value_px＋ContainerEntry.vertical_flow/ContainerContext.container_vertical
+- b2 电池：conditional P1645/F983（b0 P1549/F1079）F2P=107 但 **P2F=11 红线违反**——11 键三类勘形（serialization 3/unsupported-axis 5/container-name 2+comma 1）
+- 修订轮六件（solo ground truth 驱动，got 对照直接指认元凶层）：①tri-state ctx 级 unknown（cond_has_unknown+size_cond_unknown——尺寸叶轴缺席/界不可解析/双轴特征缺＝段级 unknown，Or/And/Not 病毒传播；规则级逗号 OR 保持 bool-any 不跨段毒化保 b2 绿态）；②Named(String,Box) 变体全套（parse 包裹/eval 段名覆盖递归/wire/守卫/exhaustive——非首段段名此前丢弃，nearest-custom 错配根因）；③True 臂名字存在性门（style_named 含名才真；无名＝unknown 恒 false 不带取反——css-contain-3 §3.2）；④range_text 源序保形（2-op 链存 `left op1 feature op2 right` 原方向原操作符，wire 优先回卷）；⑤is_known_size_feature ASCII ci＋mk 特征小写化（`WIDTH`/`inline-sizE` 落 Unknown 原文回卷根因）；⑥shim _makeContainerRule conditionText 不剥 name（上游含名形）＋boolean orientation 臂双轴齐恒 true（钉测自证抓出）
+- 钉测：desc/asc 链 range_text 双形＋Named parse+style 通道+tri-state 病毒+True 名字前提/unknown 语义（style-system 2774P/0F 含新钉 test_k160_size_leaf_unknown_viral+test_k160_named_segment_style_lookup；css-parser 3436P/1F 唯一红=pre-existing mixin 挂账）
+- 门禁：clippy 三 crate 0e0w＋fmt FMT-CLEAN；engine lib 4171P/213F——**213F 全 pre-existing**（全 face stash 后 HEAD 态同 213F 实锤，独立勘形刀候选）
+- b3 电池主域 conditional：P1549→**1663** F1079→**965** TO 恒 75＝**F2P=114 / P2F=0**（k160-b3-diff-conditional.txt；11 P2F 全回绿＋107 红利保持；serialization 组 17 键全 Pass、unsupported-axis 16/16、query-container-name 5/5、query-container-name-dynamic 3/3）
+- 电池回归域：css-mixins P522/F0 恒等（k159 收账态）；css-contain P202/F249 恒等零差
+- bin 代际：bbb8f10258（b2）→ 3db2a97efdfcd03f（修订终代）
+- pre-existing 红挂账：css-parser mixin_apply forward_reference 1 红（k146-k159 窗，嫌疑 k151 4690b7f75/k153 6d57aa75c/k156 9006bec49 bisect 候选）；engine lib 213 红（域未勘形）；零源码编辑于电池窗（ ZeroWeb-3 trusted-types 腿并行全程不涉本树）
+- FIXME(k160+) 挂账：comma-separated-invalidation "Second @container rule"（无显式尺寸声明容器静态几何推不出 w/h——布局尺寸回填 ContainerContext 深域，b0/b2/b3 恒等）；serialization 顶层 3 键（shim CSSContainerRule.cssRules 嵌套物化+多行 cssText）；Named 段名 Size 域按名选容器近似（nearest is_size，corpus 无带名尺寸形键）
+- 下一步：mixin 两程 bisect 或 engine lib 213 红勘形或 master 计分面高贡献目录
+
 **2026-11-29 03:3x · 刀159 @function result descriptor 域 revert-layer/revert-rule 关键字回退臂——收账（Active）**
 刀159 fix(css)（face 58512815e；NOTES-k159-judge.md VERDICT PASS）＝css-mixins 域 **F 清零**（残 F 全收口）
 

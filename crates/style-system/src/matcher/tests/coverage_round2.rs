@@ -885,6 +885,7 @@ fn test_container_condition_no_context() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "width".to_string(),
             value: "100px".to_string(),
             operator: None,
@@ -906,6 +907,7 @@ fn test_container_comparison_gte() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "width".to_string(),
             value: "300px".to_string(),
             operator: Some(">=".to_string()),
@@ -928,6 +930,7 @@ fn test_container_comparison_lt() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "width".to_string(),
             value: "300px".to_string(),
             operator: Some("<".to_string()),
@@ -948,6 +951,7 @@ fn test_container_comparison_lte() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "height".to_string(),
             value: "500px".to_string(),
             operator: Some("<=".to_string()),
@@ -970,6 +974,7 @@ fn test_container_inline_size_feature() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "min-inline-size".to_string(),
             value: "300px".to_string(),
             operator: None,
@@ -988,6 +993,7 @@ fn test_container_block_size_feature() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "min-block-size".to_string(),
             value: "400px".to_string(),
             operator: None,
@@ -1006,6 +1012,7 @@ fn test_container_unknown_feature() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "unknown-feature".to_string(),
             value: "300px".to_string(),
             operator: None,
@@ -1024,6 +1031,7 @@ fn test_container_invalid_length_value() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "width".to_string(),
             value: "not-a-length".to_string(),
             operator: None,
@@ -1139,6 +1147,7 @@ fn test_container_rule_matching() {
     let container_rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "min-width".to_string(),
             value: "400px".to_string(),
             operator: None,

@@ -1257,51 +1257,28 @@ impl<'a> Parser<'a> {
         })
     }
 
-    /// 解析 @container prelude：`<name>? <condition>[, <condition>]*`（停在 `{` 前）。
-    /// 顶层 `consume_container_rule` 与嵌套 @container（`build_parsed_at_rule` 的
-    /// prelude 重解析，R4582）共用。
+    /// 解析 @container prelude：`<container-condition>#`（css-contain-3，停在 `{`
+    /// 前）。顶层 `consume_container_rule` 与嵌套 @container（`build_parsed_at_rule`
+    /// 的 prelude 重解析，R4582）共用。
     ///
+    /// 段形式（`parse_container_segment`）：`<container-name>? <query>?`——query
+    /// 缺席＝name-only 恒真形（`@container name {}`）；每段可带独立名（`(width),
+    /// name (height)`，AST 只承载规则级单 name，段名读取后丢弃）。
     /// 条件形式：
-    ///   (1) `(...)` 普通条件；
-    ///   (2) `size(...)` / `inline-size(...)` 尺寸函数条件（CSS Contain 3）——tokenizer
-    ///       把 `size(` 产成 `Function("size")`（ident 紧跟 `(`），Function token 已含 `(`，
-    ///       须单独处理，否则 `size` 被跳过、条件丢失 `size(` 包装致 parse_container_condition
-    ///       解析为裸 width 条件（driving: `@container size(width > 300px)`）；
-    ///   (3) `style(...)` / `not style(...)`（css-conditional-5 §container style queries，
-    ///       R4582）——tokenizer 同理把 `style(` 产成 `Function("style")`。
+    ///   (1) `(...)` 普通条件（collect 后走 string 级 parse_container_condition）；
+    ///   (2) `size(...)` / `inline-size(...)` 函数形——tokenizer 把 `size(` 产成
+    ///       `Function("size")`（ident 紧跟 `(`），Function token 已含 `(`；rebuild
+    ///       交 parse_container_condition 路由 general-enclosed Unknown（k160）；
+    ///   (3) `style(...)` / `not style(...)` / `not (...)`（css-conditional-5，
+    ///       R4582；`not (...)` 括号形 k160）。
     /// R4126（css-conditional-5 §container-queries）：条件可逗号分隔多段 = OR
-    ///（`@container (width < 75px), (width > 150px)`，任一为真即应用）。旧实现只收
-    /// 第一段，逗号后遇非 `{` 整条规则丢弃（multiple-conditions-001 全败根因）。
-    /// 首段入 `condition`，后续段入 `extra_conditions`（求值端 OR）。
+    ///（任一为真即应用）。旧实现只收第一段，逗号后遇非 `{` 整条规则丢弃
+    ///（multiple-conditions-001 全败根因）。首段入 `condition`，后续段入
+    /// `extra_conditions`（求值端 OR）。`or` 关键字复合与逗号形同语义（刀 ζ）；
+    /// `and` 关键字折入当前段 And 链（绑定紧于 or，保序旋转）。k160。
     pub(super) fn parse_container_prelude(
         &mut self,
     ) -> Option<(Option<String>, ContainerCondition, Vec<ContainerCondition>)> {
-        self.skip_whitespace();
-
-        // 读取可选的容器名称（标识符，在条件之前）
-        // 名称后面跟条件起始 token：`(` / `not` / `style(`（R4582）；否则回退不是名称。
-        let name = if let Token::Ident(s) = self.peek().clone() {
-            // 保存位置，前进查看下一个非空白 token
-            let pos_before = self.pos;
-            self.advance();
-            self.skip_whitespace();
-            let next_is_condition_start = match self.peek() {
-                Token::LParen => true,
-                Token::Ident(n) => n.eq_ignore_ascii_case("not"),
-                Token::Function(f) => f.eq_ignore_ascii_case("style"),
-                _ => false,
-            };
-            if next_is_condition_start {
-                Some(s)
-            } else {
-                // 后面不是条件起始 → 回退，这不是名称
-                self.pos = pos_before;
-                None
-            }
-        } else {
-            None
-        };
-
         self.skip_whitespace();
 
         let parse_one_condition = |parser: &mut Self| -> Option<ContainerCondition> {
@@ -1317,14 +1294,20 @@ impl<'a> Parser<'a> {
                     return parse_style_condition(&inner);
                 }
                 if !func.eq_ignore_ascii_case("size") && !func.eq_ignore_ascii_case("inline-size") {
-                    return None;
+                    // k160：任意其他函数 token＝general-enclosed 函数形
+                    //（css-conditional-5 `<general-enclosed>`）——合法保留、求值
+                    // 恒 false；原拼写保形。此前 None → 整规则拒绝（`@container
+                    // name foo(width)` unknown 组 rules.length 2→1 根因）。
+                    parser.advance(); // Function token（已含 `(`）
+                    let inner = parser.collect_paren_content()?;
+                    return Some(ContainerCondition::Unknown(format!("{func}({inner})")));
                 }
                 let func = func.to_ascii_lowercase();
                 parser.advance(); // Function token（已含 `(`）
                 let inner = parser.collect_paren_content()?;
                 parse_container_condition(&format!("{func}({inner})"))
             } else if let Token::Ident(word) = parser.peek().clone() {
-                // `not style(...)`：style-query 前缀否定（css-conditional-5）
+                // `not style(...)` / `not (...)`：条件前缀否定（css-conditional-5）
                 if !word.eq_ignore_ascii_case("not") {
                     return None;
                 }
@@ -1341,38 +1324,120 @@ impl<'a> Parser<'a> {
                             c
                         })
                     }
+                    // k160：`not (...)` 括号形——collect 后走 string 级递归（Not
+                    // 包裹；内层 size/style/复合形由 parse_container_condition 承
+                    // 载）。此前仅 style( 被接受——`not (width)`/`name not (width
+                    // <= 500px)` 整 prelude None（at-container-parsing rule_valid
+                    // not 形 got-1 根因）。
+                    Token::LParen => {
+                        parser.advance();
+                        let inner = parser.collect_paren_content()?;
+                        parse_container_condition(inner.trim()).map(|c| ContainerCondition::Not(Box::new(c)))
+                    }
                     _ => None,
                 }
             } else {
                 None
             }
         };
-        let condition = parse_one_condition(self)?;
+        let parse_one_segment = |parser: &mut Self| -> Option<(Option<String>, ContainerCondition)> {
+            parser.skip_whitespace();
+            let seg_name = parser.read_container_name_candidate();
+            if let Some(ref n) = seg_name {
+                if container_name_reserved(n) {
+                    return None;
+                }
+            }
+            parser.skip_whitespace();
+            match parser.peek() {
+                // name-only 形＝恒真条件（css-contain-3 `<container-name>` 后无
+                // query；段终 `{` 或逗号列表的 `,`——`@container container,
+                // container2`）。无名空 prelude（`@container {}`）非法——name=None
+                // 落 parse_one_condition 拒绝（test_cq_rule_invalid('')）。k160。
+                Token::LBrace | Token::Comma if seg_name.is_some() => Some((seg_name, ContainerCondition::True)),
+                _ => parse_one_condition(parser).map(|c| (seg_name, c)),
+            }
+        };
 
-        let mut extra_conditions = Vec::new();
+        let (name, mut condition) = parse_one_segment(self)?;
+
+        let mut extra_conditions: Vec<ContainerCondition> = Vec::new();
         loop {
             self.skip_whitespace();
-            if matches!(self.peek(), Token::Comma) {
+            let is_or = matches!(self.peek(), Token::Comma)
+                || matches!(self.peek(), Token::Ident(w) if w.eq_ignore_ascii_case("or"));
+            let is_and = matches!(self.peek(), Token::Ident(w) if w.eq_ignore_ascii_case("and"));
+            if is_or {
+                // 逗号/or＝规则级 OR（任一段为真即应用；刀 ζ or-复合形）——段条件
+                // 轮转入 extra_conditions 保序（condition 恒持最末段，收尾旋转回首，
+                // 求值端 OR 语义零改动）。随机函数形条件 garbage-parse 为 String
+                // 保形 Size 条件 → 求值恒 false ＝ unknown。k160 修订：非首段段名
+                // 由 Named 变体承载（css-conditional-5：每段可带独立名，`(width),
+                // name (height)`/`--foo ,--bar`——此前段名读取后丢弃，求值端
+                // nearest-custom 通道错配 + conditionText 回卷丢名，driving:
+                // comma-separated-invalidation 初始态/at-container-serialization
+                // multi-name 键）。
                 self.advance();
-                extra_conditions.push(parse_one_condition(self)?);
-            } else if let Token::Ident(word) = self.peek().clone() {
-                // `or` 关键字复合（css-conditional-5 §container-queries or-复合形；
-                // wptfyi-css 刀 ζ：random-in-container-query tentative
-                // `(cond) or (not (cond))`）——OR 语义与逗号形同（任一为真即应用），
-                // storage 复用 extra_conditions（求值端零改动）。随机函数形条件
-                // garbage-parse 为 String 保形 Size 条件 → 求值恒 false ＝ unknown。
-                if word.eq_ignore_ascii_case("or") {
-                    self.advance();
-                    extra_conditions.push(parse_one_condition(self)?);
-                } else {
-                    break;
-                }
+                let (seg_name, seg) = parse_one_segment(self)?;
+                let seg = match seg_name {
+                    Some(n) => ContainerCondition::Named(n, Box::new(seg)),
+                    None => seg,
+                };
+                extra_conditions.push(std::mem::replace(&mut condition, seg));
+            } else if is_and {
+                // `and` 关键字复合（css-contain-3：and 绑定紧于 or——折入当前段
+                // And 链，逗号/or 段界不受扰；`(a) or (b) and (c)` ＝ a or (b and c)）。
+                // k160：此前 token 级无 and 臂——`(a) and (b)` 段后遇 Ident 断
+                // loop、期望 `{` 落空整规则丢弃（at-container-parsing and 复合
+                // got-1 根因）。右段段名同 Named 承载。
+                self.advance();
+                let (seg_name, right) = parse_one_segment(self)?;
+                let right = match seg_name {
+                    Some(n) => ContainerCondition::Named(n, Box::new(right)),
+                    None => right,
+                };
+                condition = ContainerCondition::And(Box::new(condition), Box::new(right));
             } else {
                 break;
             }
         }
+        if !extra_conditions.is_empty() {
+            extra_conditions.push(condition);
+            condition = extra_conditions.remove(0);
+        }
 
         Some((name, condition, extra_conditions))
+    }
+
+    /// 读取可选容器名候选（k160 自 parse_container_prelude 抽出）：ident 后随
+    /// 条件起始（`(` / `not` / 任意函数 token）或段终（`{` / `,`）时为名，否则
+    /// 回退位置（`screen` 等媒体型 ident 非名）。`not`/`and`/`or`（ASCII ci）
+    /// 永不作为名——语法关键字（`(not (X))` 的 not 若被吃成名，保留字校验会
+    /// 整段拒绝；`@container not (width)` rule_valid 形同理）。
+    fn read_container_name_candidate(&mut self) -> Option<String> {
+        if let Token::Ident(s) = self.peek().clone() {
+            if s.eq_ignore_ascii_case("not") || s.eq_ignore_ascii_case("and") || s.eq_ignore_ascii_case("or") {
+                return None;
+            }
+            let pos_before = self.pos;
+            self.advance();
+            self.skip_whitespace();
+            let next_ok = match self.peek() {
+                Token::LParen => true,
+                Token::Ident(n) => n.eq_ignore_ascii_case("not"),
+                // 任意函数 token＝potential general-enclosed 条件起始
+                //（css-conditional-5 `<general-enclosed>` 函数形，`foo(width)`）
+                Token::Function(_) => true,
+                Token::LBrace | Token::Comma => true,
+                _ => false,
+            };
+            if next_ok {
+                return Some(s);
+            }
+            // 后面不是条件起始/段终 → 回退，这不是名称
+            self.pos = pos_before;
+        }
+        None
     }
 
     /// 收集已消耗 `(` 后的括号内容文本，直到匹配 `)`（嵌套 `()` 保留）。
@@ -1677,6 +1742,28 @@ fn starts_with_oblique_token(value: &str) -> bool {
         return false;
     };
     rest.is_empty() || rest.starts_with(char::is_whitespace) || rest.starts_with('(')
+}
+
+/// 容器名保留字（css-contain-3 `<container-name>` 排除：CSS-wide 关键字
+/// inherit/initial/unset/revert/revert-layer/revert-rule + default + none +
+/// 组合词 and/or/not——ASCII case-insensitive；k160，driving: at-container-
+/// parsing 名验证组 INITIAL/Unset/deFAULT/None/And/oR/nOt 各形——此前名仅作
+/// 求值键不过滤，not 括号臂修复后保留字须显式拒绝防翻红）。
+fn container_name_reserved(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "inherit"
+            | "initial"
+            | "unset"
+            | "revert"
+            | "revert-layer"
+            | "revert-rule"
+            | "default"
+            | "none"
+            | "and"
+            | "or"
+            | "not"
+    )
 }
 
 /// 顶层逗号切分（css-parser 单源，求值侧实参切分复用）：`()` 函数/嵌套

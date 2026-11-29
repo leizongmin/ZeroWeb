@@ -11,9 +11,12 @@ use crate::values::{
     parse_math_function,
 };
 
-/// 解析容器条件文本。
+/// 解析容器条件文本（括号内文本）。
 ///
-/// 支持格式如 `min-width: 400px`、`width > 300px`、`max-width: 800px`。
+/// 支持格式如 `min-width: 400px`、`width > 300px`、`200px <= width <= 500px`、
+/// `not (...)`、整体包裹括号形、`(<a> and/or <b>)` 复合、`style(...)`；
+/// 其余（`foo(...)`/`(asdf)`/`size(...)` 等函数/裸 ident 形）路由 general-enclosed
+/// Unknown（合法保留、求值恒 false）。
 pub(super) fn parse_container_condition(text: &str) -> Option<ContainerCondition> {
     let text = text.trim();
 
@@ -34,31 +37,68 @@ pub(super) fn parse_container_condition(text: &str) -> Option<ContainerCondition
         }
     }
 
-    if let Some(inner) = strip_container_function_prefix(text, "size").and_then(|s| s.strip_suffix(')')) {
-        return Some(ContainerCondition::Size(parse_size_condition(inner.trim())?));
+    // 整体包裹括号形剥壳递归——`((width: 100px))`/`((a) or (b))`（collect_
+    // paren_content 保留嵌套括号；剥壳判定交 strip_outer_parens：配对不提前
+    // 归零才剥）。k160：此前无此臂——`((min-width: 0px))` 落默认臂 garbage-
+    // parse 成 `Size{feature:"(min-width"}` 求值恒 false（at-container-parsing
+    // 恒真对 44 键 got-'' 根因；`(not (X))` 内层经递归由此臂承接）。
+    if text.starts_with('(') && text.ends_with(')') {
+        let inner = strip_outer_parens(text);
+        if inner != text {
+            return parse_container_condition(inner);
+        }
     }
-    if let Some(inner) = strip_container_function_prefix(text, "inline-size").and_then(|s| s.strip_suffix(')')) {
-        return Some(ContainerCondition::InlineSize(parse_size_condition(inner.trim())?));
-    }
+
     // 括号包裹 style 形 `(style(--x: v))`（css-contain-3 §container queries：
     // `<container-query>` 括号递归——LParen 臂 collect 后文本以 style( 开头；
     // 无外层括号形 `@container style(...)` 由 token 级 parse_one_condition
-    // Function 臂承载，不经此处）。k158。
+    // Function 臂承载，不经此处）。k158。style() 空形仍拒绝（`?` 早退）。
     if let Some(inner) = strip_container_function_prefix(text, "style").and_then(|s| s.strip_suffix(')')) {
         return parse_style_condition(inner.trim());
+    }
+
+    // 逻辑组合 `(<a> or <b>)`（css-contain-3：条件级 `or` 关键字，优先级低于
+    // `and`——or 为顶层组合符先拆，半段递归承接 and；括号/引号感知扫描）。规则
+    // 级 or/逗号由 token 级 prelude 承载（extra_conditions），本臂承接括号内
+    // 嵌套 or。k160：此前 string 级无 or 臂——`((a) or (b))` 落默认臂 garbage。
+    if let Some(idx) = find_top_level_word(text, "or") {
+        let left = parse_container_condition(strip_outer_parens(&text[..idx]))?;
+        let right = parse_container_condition(strip_outer_parens(&text[idx + 3..]))?;
+        return Some(ContainerCondition::Or(Box::new(left), Box::new(right)));
     }
 
     // 逻辑组合 `(<a> and <b>)`（css-contain-3：size/style 条件 `and` 连接，
     // 左结合拆 Pair，两半递归——嵌套括号/引号串感知）。k158，driving:
     // css-mixins @function 体复合尺寸臂 `((width >= 110px) and (width <= 140px))`。
-    if let Some(idx) = find_top_level_and(text) {
+    if let Some(idx) = find_top_level_word(text, "and") {
         let left = parse_container_condition(strip_outer_parens(&text[..idx]))?;
         let right = parse_container_condition(strip_outer_parens(&text[idx + 4..]))?;
         return Some(ContainerCondition::And(Box::new(left), Box::new(right)));
     }
 
-    // 默认为 Size 条件（裸条件如 `min-width: 400px`）
-    Some(ContainerCondition::Size(parse_size_condition(text)?))
+    // size()/inline-size() 函数形——css-contain-3 `<container-query>` 终语法无
+    // size() 函数（早期草案遗留）→ 函数 token 落 `<general-enclosed>`：合法
+    // 保留、求值恒 false。k160：此前解析内层为 Size/InlineSize——`size(width)`
+    // 内层 boolean 劫持求值 true 与 unknown 语义相抵（driving: at-container-
+    // parsing unknown 组 size(width)/size(grid) 双键；裸形与包装形 `(size(...))`
+    // 均落此臂，语义一致）。
+    if strip_container_function_prefix(text, "size").is_some()
+        || strip_container_function_prefix(text, "inline-size").is_some()
+    {
+        return Some(ContainerCondition::Unknown(text.to_string()));
+    }
+
+    // 默认为 Size 条件（裸条件如 `min-width: 400px`）；Size 语法解析失败路由
+    // general-enclosed Unknown（css-conditional-5：未知条件**合法保留**、求值
+    // 恒 false，`not unknown` 亦不匹配——`(asdf)`/`(color)`/`foo(width)`、方向
+    // 翻转范围链、`==`/链式 `=` 形等；空文本仍拒绝）。k160：此前一律 None →
+    // 整规则拒绝（unknown 组 16 键 got-0 根因）。
+    parse_size_condition(text).map(ContainerCondition::Size).or_else(|| {
+        if text.is_empty() {
+            return None;
+        }
+        Some(ContainerCondition::Unknown(text.to_string()))
+    })
 }
 
 /// 剥整体包裹的外层括号（首尾 `(`/`)` 配对且配对不提前归零才剥——and 拆分
@@ -86,10 +126,14 @@ fn strip_outer_parens(s: &str) -> &str {
     &s[1..s.len() - 1]
 }
 
-/// 找最外层（括号深度 0 且不在引号串内）的 ` and ` 连接词位置（ASCII
-/// case-insensitive）。返回首个命中索引（左结合拆分锚）。
-fn find_top_level_and(text: &str) -> Option<usize> {
+/// 找最外层（括号深度 0 且不在引号串内）的逻辑连接词（`and`/`or`，ASCII
+/// case-insensitive）位置。返回首个命中索引（左结合拆分锚：词首索引，右半自
+/// `词长+1` 起；左半 trim 收尾空白）。k160 自 find_top_level_and 参数化
+///（or 臂复用同一扫描器——or 为顶层组合符先于 and 拆分）。
+fn find_top_level_word(text: &str, word: &'static str) -> Option<usize> {
     let bytes = text.as_bytes();
+    let win = word.len() + 1; // 锚窗口＝连接词＋后随空白（词后必有操作数）
+    let first = word.as_bytes()[0];
     let mut depth = 0i32;
     let mut quote: Option<u8> = None;
     let mut i = 0;
@@ -105,14 +149,14 @@ fn find_top_level_and(text: &str) -> Option<usize> {
                 b'\'' | b'"' => quote = Some(b),
                 b'(' => depth += 1,
                 b')' => depth -= 1,
-                b'A' | b'a' if depth == 0 && text.len() - i >= 4 => {
-                    // 锚＝连接词词首 `and`（4 字节）＋词前一空白字节为词界
-                    //（拆分索引 i 指词首，右半自 i+4 起；左半 trim 收尾空白）。
-                    let w = &text[i..i + 4];
-                    if w.eq_ignore_ascii_case("and ")
+                _ if depth == 0 && text.len() - i > win && (b == first || b == first.to_ascii_uppercase()) => {
+                    // 锚＝连接词＋后随空白＋词前一空白字节为词界（防 `border`
+                    // 类词内命中）。
+                    let w = &text[i..i + win];
+                    if w[..win - 1].eq_ignore_ascii_case(word)
+                        && w.as_bytes()[win - 1] == b' '
                         && i > 0
                         && bytes[i - 1].is_ascii_whitespace()
-                        && i + 4 < bytes.len()
                     {
                         return Some(i);
                     }
@@ -165,84 +209,216 @@ fn strip_container_function_prefix<'a>(input: &'a str, name: &str) -> Option<&'a
     None
 }
 
+/// 容器尺寸特征已知名集合（css-contain-3 §size queries 尺寸特征轴：width/
+/// height/inline-size/block-size/aspect-ratio，含 min-/max- 前缀形）。特征名
+/// ASCII ci（css-conditional-5 mf-name 大小写不敏感——k160 修订：`WIDTH`/
+/// `inline-sizE` 此前大小写敏感不匹配 → 降序链/带名形整条件落 general-enclosed
+/// Unknown（driving: at-container-serialization `(100px>WIDTH>10px)`/
+/// `NAMe (inline-sizE < 1300px)` got 原文回卷根因）。
+fn is_known_size_feature(name: &str) -> bool {
+    let base = name
+        .trim()
+        .trim_start_matches("min-")
+        .trim_start_matches("max-")
+        .to_ascii_lowercase();
+    matches!(
+        base.as_str(),
+        "width" | "height" | "inline-size" | "block-size" | "aspect-ratio" | "orientation"
+    )
+}
+
+/// 裸 token 是否合法 CSS ident 形（css-syntax-3 ident-token 简化判定：首字节
+/// 字母/`-`/`_`/非 ASCII，续字节加数字，不含空白/括号/冒号）。boolean 特征形
+/// 守卫（未知 ident 不落 boolean → 上层路由 Unknown）。
+fn is_ident_text(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    if bytes.is_empty() {
+        return false;
+    }
+    let ident_start = |b: u8| b.is_ascii_alphabetic() || b == b'_' || b == b'-' || b >= 0x80;
+    let ident_cont = |b: u8| ident_start(b) || b.is_ascii_digit();
+    ident_start(bytes[0]) && bytes[1..].iter().all(|&b| ident_cont(b))
+}
+
+/// 顶层比较符扫描（k160）——括号/引号感知（`calc()`/`max()` 值内比较符不计；
+/// 此前仅盲扫 `<=` 对——`(100px < width < 200px)` mixed-op 落 op-loop 变
+/// garbage）。返回（索引，操作符）升序表。
+fn scan_top_level_cmp_ops(text: &str) -> Vec<(usize, &'static str)> {
+    let bytes = text.as_bytes();
+    let mut ops = Vec::new();
+    let mut depth = 0i32;
+    let mut quote: Option<u8> = None;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        match quote {
+            Some(q) => {
+                if b == q {
+                    quote = None;
+                }
+            }
+            None => match b {
+                b'\'' | b'"' => quote = Some(b),
+                b'(' => depth += 1,
+                b')' => depth -= 1,
+                _ if depth == 0 => {
+                    if (b == b'<' || b == b'>') && bytes.get(i + 1) == Some(&b'=') {
+                        ops.push((i, if b == b'<' { "<=" } else { ">=" }));
+                        i += 1; // 外层循环再 +1＝跳过双字节操作符
+                    } else if b == b'<' || b == b'>' || b == b'=' {
+                        ops.push((
+                            i,
+                            if b == b'<' {
+                                "<"
+                            } else if b == b'>' {
+                                ">"
+                            } else {
+                                "="
+                            },
+                        ));
+                    }
+                }
+                _ => {}
+            },
+        }
+        i += 1;
+    }
+    ops
+}
+
+/// 反向操作符归一（css-conditional-5 mf-range reversed form：`v < f` ≡ `f > v`；
+/// `=` 对称恒等）。
+fn reverse_cmp_op(op: &str) -> &'static str {
+    match op {
+        "<" => ">",
+        "<=" => ">=",
+        ">" => "<",
+        ">=" => "<=",
+        _ => "=",
+    }
+}
+
 /// 解析尺寸条件。
 ///
-/// 支持格式如 `min-width: 400px`、`width > 300px`、`200px <= width <= 500px`。
+/// 支持格式如 `min-width: 400px`、`width > 300px`、`200px <= width <= 500px`、
+/// 反向形 `100px < width`（归一化 feature 右置）、降序链 `100px > width > 200px`
+///（min/max 互换）、boolean 裸特征形 `width`（value 空串标记）。None＝非 Size
+/// 语法（调用方路由 general-enclosed Unknown）；方向翻转链/`==`/三链以上亦 None
+///（css-conditional-5：unknown-accept 形，规则合法保留求值恒 false）。
 fn parse_size_condition(text: &str) -> Option<ContainerSizeCondition> {
     let text = text.trim();
 
-    // 尝试范围语法：`200px <= width <= 500px`
-    // 找到 "<=" ... "<=" 模式
-    let mut first_le = None;
-    let mut second_le = None;
-    let bytes = text.as_bytes();
-    let mut i = 0;
-    while i + 1 < bytes.len() {
-        if bytes[i] == b'<' && bytes[i + 1] == b'=' {
-            if first_le.is_none() {
-                first_le = Some(i);
-            } else {
-                second_le = Some(i);
-            }
-            i += 2;
-        } else {
-            i += 1;
-        }
-    }
-
-    if let (Some(pos1), Some(pos2)) = (first_le, second_le) {
-        let min_val = text[..pos1].trim().to_string();
-        let feature = text[pos1 + 2..pos2].trim().to_string();
-        let max_val = text[pos2 + 2..].trim().to_string();
-        if !min_val.is_empty() && !feature.is_empty() && !max_val.is_empty() {
-            return Some(ContainerSizeCondition {
-                feature,
-                value: String::new(),
-                operator: None,
-                range_min: Some(min_val),
-                range_max: Some(max_val),
-            });
-        }
-    }
-
-    // 尝试冒号分隔格式：`min-width: 400px`
-    if let Some(colon_pos) = text.find(':') {
-        let feature = text[..colon_pos].trim().to_string();
-        let value = text[colon_pos + 1..].trim().to_string();
-        if feature.is_empty() || value.is_empty() {
-            return None;
-        }
-        return Some(ContainerSizeCondition {
-            feature,
+    let ops = scan_top_level_cmp_ops(text);
+    // 特征名小写化（css-conditional-5 mf-name 序列化规范形——`(MAX-WIDTH:100px)`
+    // → `max-width`；求值端此前已独立 to_ascii_lowercase，解析端正形化单源）。
+    let mk = |feature: String,
+              value: String,
+              operator: Option<&str>,
+              range_min: Option<String>,
+              range_max: Option<String>| {
+        Some(ContainerSizeCondition {
+            feature: feature.to_ascii_lowercase(),
             value,
-            operator: None,
-            range_min: None,
-            range_max: None,
-        });
-    }
+            operator: operator.map(str::to_string),
+            range_min,
+            range_max,
+            range_text: None,
+        })
+    };
 
-    // 尝试比较运算符格式：`width > 300px`、`width >= 300px`、`width < 300px`、`width <= 300px`、
-    // `width = 300px`（css-conditional-5/ css-values-4 §media-queries：= 等式比较符合法，
-    // driving: multiple-conditions-001 `(width = 200px)`——旧实现不支持 → 段 parse 失败
-    // → 整条 @container 规则被丢弃）。
-    for op in [">=", "<=", ">", "<", "="] {
-        if let Some(op_pos) = text.find(op) {
-            let feature = text[..op_pos].trim().to_string();
-            let value = text[op_pos + op.len()..].trim().to_string();
-            if feature.is_empty() || value.is_empty() {
+    match ops.len() {
+        // 无比较符：冒号形 `min-width: 400px` 或 boolean 裸特征形 `(width)`
+        0 => {
+            if let Some(colon_pos) = text.find(':') {
+                let feature = text[..colon_pos].trim().to_string();
+                let value = text[colon_pos + 1..].trim().to_string();
+                if feature.is_empty() || value.is_empty() {
+                    return None;
+                }
+                return mk(feature, value, None, None, None);
+            }
+            // boolean 特征形（css-conditional-5：无值＝轴/比率 > 0 存在性查询；
+            // value 空串标记 boolean）。仅已知特征且 ident 形——未知裸 ident 返回
+            // None → 上层路由 Unknown。k160：此前 None → 整条件拒绝（boolean 组
+            // got-0 根因）。
+            if is_known_size_feature(text) && is_ident_text(text) {
+                return mk(text.to_string(), String::new(), None, None, None);
+            }
+            None
+        }
+        // 单比较符：正向 `width > 300px`／反向 `100px < width` 归一
+        1 => {
+            let (pos, op) = ops[0];
+            let left = text[..pos].trim();
+            let right = text[pos + op.len()..].trim();
+            if left.is_empty() || right.is_empty() {
                 return None;
             }
-            return Some(ContainerSizeCondition {
-                feature,
-                value,
-                operator: Some(op.to_string()),
-                range_min: None,
-                range_max: None,
-            });
+            // 反向形（reversed range，css-conditional-5）：右操作数为已知尺寸特征
+            // → 归一化 feature 右置。k160：此前盲目以左为 feature——`(100px <
+            // width)` 落 feature="100px" garbage 恒 false（at-container-parsing
+            // 反向 13 键根因）。
+            if is_known_size_feature(right) {
+                return mk(
+                    right.to_string(),
+                    left.to_string(),
+                    Some(reverse_cmp_op(op)),
+                    None,
+                    None,
+                );
+            }
+            mk(left.to_string(), right.to_string(), Some(op), None, None)
         }
+        // 双比较符：mf-range 方向一致链。升序 min/max 直取；降序链 min/max 互换
+        //（`100px > width > 200px`＝语法合法语义空集，求值端恒 false→tautology
+        // 对承真）。方向翻转（`<` 后 `>`）或含 `=` → None → 上层 Unknown
+        //（unknown-accept 列 4 键）。k160。
+        2 => {
+            let (p1, o1) = ops[0];
+            let (p2, o2) = ops[1];
+            let left = text[..p1].trim();
+            let feature = text[p1 + o1.len()..p2].trim();
+            let right = text[p2 + o2.len()..].trim();
+            if left.is_empty() || feature.is_empty() || right.is_empty() || !is_known_size_feature(feature) {
+                return None;
+            }
+            let asc = |o: &str| o == "<" || o == "<=";
+            let desc = |o: &str| o == ">" || o == ">=";
+            let (min_val, max_val) = if asc(o1) && asc(o2) {
+                (left, right)
+            } else if desc(o1) && desc(o2) {
+                (right, left)
+            } else {
+                return None;
+            };
+            // k160 修订：2-op 链存规范源序文本（原方向原操作符＋空白规范化＋特征
+            // 小写）——上游 conditionText 序列化保源序（css-conditional-5
+            // mf-range serialization：升/降链均不换 min/max 回卷；driving:
+            // at-container-serialization `(10px < width < 100px)` 保 `<`、
+            // `(100px>WIDTH>10px)` → `(100px > width > 10px)`）。
+            let range_text = Some(format!(
+                "{} {} {} {} {}",
+                left,
+                o1,
+                feature.to_ascii_lowercase(),
+                o2,
+                right
+            ));
+            let mut cond = mk(
+                feature.to_string(),
+                String::new(),
+                None,
+                Some(min_val.to_string()),
+                Some(max_val.to_string()),
+            );
+            if let Some(c) = cond.as_mut() {
+                c.range_text = range_text;
+            }
+            cond
+        }
+        // 三比较符以上（链式 `=` 等非 mf-range 形）→ None → 上层 Unknown
+        _ => None,
     }
-
-    None
 }
 
 /// 去掉 CSS 字符串值两端的引号（单引号或双引号）。

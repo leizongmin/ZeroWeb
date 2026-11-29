@@ -5785,10 +5785,18 @@ fn container_entry_for(
             p + bt + bb
         })
         .unwrap_or(0.0);
-    let w = resolve_axis(&style.width).map(|w| if border_box { w - frame_x } else { w });
+    let mut w = resolve_axis(&style.width).map(|w| if border_box { w - frame_x } else { w });
     let mut h = resolve_axis(&style.height).map(|h| if border_box { h - frame_y } else { h });
+    // k160（css-contain-3 §inline-size containment）：inline-size 遏制仅 inline 轴
+    // 已知、block 轴恒 unknown——vertical 容器（vertical-rl/lr）inline 轴＝高，
+    // 故遏制轴随书写模式（horizontal 封高度、vertical 封宽度）。
+    let vertical_flow = style.writing_mode.is_vertical_block_flow();
     if matches!(style.container_type, property::types::ContainerType::InlineSize) {
-        h = None;
+        if vertical_flow {
+            w = None;
+        } else {
+            h = None;
+        }
     }
     matcher::ContainerEntry {
         name: style.container_name.clone(),
@@ -5798,6 +5806,8 @@ fn container_entry_for(
         // 的 style-only 容器对尺寸查询恒 unknown（无尺寸遏制）。
         is_size: !matches!(style.container_type, property::types::ContainerType::Normal),
         custom,
+        // k160：容器块流方向——inline/block 尺寸特征轴换轴判定。
+        vertical_flow,
     }
 }
 
@@ -5817,6 +5827,8 @@ pub(crate) fn container_context_from_chain(chain: &[matcher::ContainerEntry]) ->
         container_height: size_entry.and_then(|e| e.height),
         style_named,
         nearest_custom: top.custom.clone(),
+        // k160：尺寸特征 inline/block 轴换轴判定取被查询尺寸容器的块流方向。
+        container_vertical: size_entry.is_some_and(|e| e.vertical_flow),
     })
 }
 

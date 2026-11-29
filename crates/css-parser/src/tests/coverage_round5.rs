@@ -798,9 +798,14 @@ fn test_parse_container_inline_size() {
                 cont.name.is_none(),
                 "inline-size() is a condition function, not a container name"
             );
-            assert!(
-                matches!(cont.condition, ContainerCondition::InlineSize(_)),
-                "condition should be InlineSize: {:?}",
+            // k160：inline-size() 不在 css-contain-3 `<container-query>` 终语法
+            //（早期草案遗留）→ 函数 token 落 `<general-enclosed>`：规则合法保留、
+            // 求值恒 false（wptfyi at-container-parsing unknown 组
+            // `size(width)`/`size(grid)` 双键钉同一行为）。
+            assert_eq!(
+                cont.condition,
+                ContainerCondition::Unknown("inline-size(min-width: 400px)".to_string()),
+                "condition should be general-enclosed Unknown: {:?}",
                 cont.condition
             );
         }

@@ -135,6 +135,9 @@ fn test_container_nested_size_function_name_is_case_insensitive() {
     // CSS Syntax 3: function-token values preserve source spelling, while CSS ASCII case-insensitive
     // matching applies to CSS-defined function names.
     // https://www.w3.org/TR/css-syntax-3/#function-token-diagram
+    // k160：size() 不在 css-contain-3 `<container-query>` 终语法 → 函数 token 落
+    // `<general-enclosed>` Unknown：ASCII ci 识别（SIZE 也命中）＋原拼写保形，
+    // 规则合法保留求值恒 false（wptfyi at-container-parsing unknown 组同行为）。
     let css = "@container (SIZE(width > 300px)) { div { color: blue; } }";
     let sheet = Parser::parse_stylesheet(css);
     assert_eq!(sheet.rules.len(), 1);
@@ -143,13 +146,7 @@ fn test_container_nested_size_function_name_is_case_insensitive() {
     };
     assert_eq!(
         container.condition,
-        ContainerCondition::Size(ContainerSizeCondition {
-            feature: "width".to_string(),
-            value: "300px".to_string(),
-            operator: Some(">".to_string()),
-            range_min: None,
-            range_max: None,
-        })
+        ContainerCondition::Unknown("SIZE(width > 300px)".to_string())
     );
 }
 
@@ -164,15 +161,11 @@ fn test_container_nested_inline_size_function_name_is_case_insensitive() {
     let Rule::Container(container) = &sheet.rules[0] else {
         panic!("expected @container rule");
     };
+    // k160：inline-size() 落 `<general-enclosed>` Unknown（ASCII ci 识别＋原拼写
+    // 保形，见上方 SIZE 形注）。
     assert_eq!(
         container.condition,
-        ContainerCondition::InlineSize(ContainerSizeCondition {
-            feature: "width".to_string(),
-            value: "400px".to_string(),
-            operator: Some(">=".to_string()),
-            range_min: None,
-            range_max: None,
-        })
+        ContainerCondition::Unknown("InLiNe-SiZe(width >= 400px)".to_string())
     );
 }
 

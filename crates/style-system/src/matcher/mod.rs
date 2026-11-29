@@ -1043,6 +1043,9 @@ pub struct ContainerContext {
     /// R4582：链顶（最近容器，含 style-only 容器）custom properties 快照——
     /// 无名 `style(...)` 条件的求值对象。
     pub nearest_custom: Option<std::sync::Arc<HashMap<String, String>>>,
+    /// k160：被查询尺寸容器的块流方向（vertical-rl/lr = true）——inline/block
+    /// 尺寸特征轴换轴判定（装配自链上最近 is_size 条目的 vertical_flow）。
+    pub container_vertical: bool,
 }
 
 /// R4124：容器链条目——一个查询容器祖先的可用信息。
@@ -1067,6 +1070,10 @@ pub struct ContainerEntry {
     /// 求值对象）。None = 压链处不可得（如伪元素 originating 入链路径），style 条件
     /// unknown → false。
     pub custom: Option<std::sync::Arc<HashMap<String, String>>>,
+    /// k160：容器块流是否垂直（writing-mode vertical-rl/lr）——css-contain-3
+    /// `inline-size`/`block-size` 特征轴随书写模式换轴（vertical 容器 inline 轴＝高、
+    /// block 轴＝宽）；width/height/aspect-ratio/orientation 恒物理轴。
+    pub vertical_flow: bool,
 }
 
 impl ContainerContext {
@@ -1077,6 +1084,7 @@ impl ContainerContext {
             container_height: None,
             style_named: Vec::new(),
             nearest_custom: None,
+            container_vertical: false,
         }
     }
 
@@ -1087,6 +1095,7 @@ impl ContainerContext {
             container_height: Some(height),
             style_named: Vec::new(),
             nearest_custom: None,
+            container_vertical: false,
         }
     }
 }
@@ -1115,13 +1124,88 @@ fn length_to_px(value_str: &str) -> Option<f64> {
 }
 
 /// 根据特性名获取用于比较的容器尺寸（忽略 min-/max- 前缀）。
+///
+/// k160（css-contain-3 §container size features）：`inline-size`/`block-size`
+/// 特征轴随容器书写模式——vertical-rl/lr 容器 inline 轴＝高、block 轴＝宽
+/// （horizontal-tb 反之）；`width`/`height`/`aspect-ratio`/`orientation`
+/// 恒物理轴（driving: size-feature-evaluation .vertical 六键）。
 fn get_axis_size(ctx: &ContainerContext, feature: &str) -> Option<f64> {
     let base = feature.trim_start_matches("min-").trim_start_matches("max-");
     match base {
-        "width" | "inline-size" => ctx.container_width,
-        "height" | "block-size" => ctx.container_height,
+        "inline-size" => {
+            if ctx.container_vertical {
+                ctx.container_height
+            } else {
+                ctx.container_width
+            }
+        }
+        "block-size" => {
+            if ctx.container_vertical {
+                ctx.container_width
+            } else {
+                ctx.container_height
+            }
+        }
+        "width" => ctx.container_width,
+        "height" => ctx.container_height,
         _ => None,
     }
+}
+
+/// 容器宽高比 w/h（css-contain-3 aspect-ratio 特征轴；高缺席或 ≤ 0 → None）。
+fn container_aspect_ratio(ctx: &ContainerContext) -> Option<f64> {
+    let w = ctx.container_width?;
+    let h = ctx.container_height?;
+    if h <= 0.0 {
+        return None;
+    }
+    Some(w / h)
+}
+
+/// 比率值解析（css-values-4 `<ratio>`：`a/b` 或单数值，unitless）。
+fn parse_ratio_value(v: &str) -> Option<f64> {
+    let v = v.trim();
+    if let Some((a, b)) = v.split_once('/') {
+        let a = a.trim().parse::<f64>().ok()?;
+        let b = b.trim().parse::<f64>().ok()?;
+        (b != 0.0).then_some(a / b)
+    } else {
+        v.parse::<f64>().ok()
+    }
+}
+
+/// 容器条件值解析（k160）——长度/计算值/比率/orientation 关键字统一入口。
+/// 此前仅 parse_length：`calc()`/`max()` 值与 `1/2` 比率、`portrait` 关键字均
+/// 不可解析＝unknown。`calc()`/`max()`/`min()`/`clamp()` 无元素语境按根 16px
+/// 回落（k153 `eval_calc_with_default_font` 先例；% 无基准 fail-closed）；
+/// `a/b` 比率仅 aspect-ratio 族特征接受；orientation 关键字返回判别哨
+///（portrait=1.0/landscape=0.0，供 unknown-guard 放行，orientation 臂独立求值）。
+fn cond_value_px(value: &str, feature: &str) -> Option<f64> {
+    use zero_css_parser::values::{parse_calc, parse_math_function};
+    let v = value.trim();
+    if v.is_empty() {
+        return None;
+    }
+    let base = feature.trim_start_matches("min-").trim_start_matches("max-");
+    if base == "aspect-ratio" {
+        if let Some(r) = parse_ratio_value(v) {
+            return Some(r);
+        }
+    }
+    if base == "orientation" {
+        return match v.to_ascii_lowercase().as_str() {
+            "portrait" => Some(1.0),
+            "landscape" => Some(0.0),
+            _ => None,
+        };
+    }
+    // 计算值优先于 length_to_px——parse_length 会把 max()/min() 包成不透明
+    // LengthValue::Calc 变体，length_to_px 非 Px 折 0.0 毒化比较（k160 钉测
+    // `max(10px, 10em)` 实证）；求值失败（% 无基准 fail-closed）＝unknown。
+    if let Some(expr) = parse_calc(v).or_else(|| parse_math_function(v)) {
+        return zero_css_parser::values::eval_calc_with_default_font(&expr);
+    }
+    length_to_px(v)
 }
 
 /// 评估 @container 条件。
@@ -1155,6 +1239,59 @@ pub(crate) fn evaluate_container_condition(
     container_rule.extra_conditions.iter().any(&eval_one)
 }
 
+/// 条件树是否含 unknown 节点（css-contain-3 unknown 污染语义的整树判定——
+/// k160 入口守卫 [`eval_container_cond_one`] 的谓词；Not/And/Or 递归下钻）。
+/// unknown 源两类：AST Unknown 变体（general-enclosed，语法保留语义未知）＋
+/// 尺寸叶在**当前容器语境**下不可求值（k160 修订 [`size_cond_unknown`]——轴
+/// 未受支持/界值不可解析，or/and/not 组合内病毒传播）。Style/True 为已知叶。
+fn cond_has_unknown(condition: &zero_css_parser::ast::ContainerCondition, ctx: &ContainerContext) -> bool {
+    use zero_css_parser::ast::ContainerCondition as CC;
+    match condition {
+        CC::Unknown(_) => true,
+        CC::Not(inner) => cond_has_unknown(inner, ctx),
+        CC::And(l, r) | CC::Or(l, r) => cond_has_unknown(l, ctx) || cond_has_unknown(r, ctx),
+        CC::Named(_, inner) => cond_has_unknown(inner, ctx),
+        CC::Size(sc) | CC::InlineSize(sc) => size_cond_unknown(sc, ctx),
+        CC::Style { .. } | CC::True => false,
+    }
+}
+
+/// 尺寸叶条件在当前容器语境下是否 unknown（css-contain-3：轴未受支持的特征/
+/// 界值不可解析＝查询 unknown——`or`/`and`/`not` 组合内病毒传播，整查询不匹配。
+/// k160 修订：此前尺寸叶仅 AST Unknown 变体入守卫，轴缺席（inline-size 容器查
+/// block 轴）/orientation·aspect-ratio 双轴缺/值不可解析仅在 negated 前缀守卫
+/// 早退——`or` 半段短路泄漏（`((height > 0px) or (width > 0px))` inline-size
+/// 容器错判 true）与 `not (orientation)` 取反泄漏。driving: unsupported-axis
+/// 5 键。
+fn size_cond_unknown(sc: &zero_css_parser::ast::ContainerSizeCondition, ctx: &ContainerContext) -> bool {
+    let feature = sc.feature.to_ascii_lowercase();
+    let base = feature.trim_start_matches("min-").trim_start_matches("max-");
+    let boolean_form = sc.operator.is_none() && sc.value.is_empty() && sc.range_min.is_none();
+    if matches!(base, "aspect-ratio" | "orientation") {
+        // 双轴特征：任一轴缺席（inline-size 容器 block 轴 unknown）＝unknown
+        //（css-contain-3：orientation/aspect-ratio 需双轴可求值）。
+        if ctx.container_width.is_none() || ctx.container_height.is_none() {
+            return true;
+        }
+        if boolean_form {
+            return false;
+        }
+        // 值域（比率/方向关键字）解析失败＝unknown（cond_value_px 统一入口）
+        return cond_value_px(&sc.value, &feature).is_none();
+    }
+    let axis_known = get_axis_size(ctx, &feature).is_some();
+    if boolean_form {
+        return !axis_known;
+    }
+    if !axis_known {
+        return true;
+    }
+    if let (Some(mn), Some(mx)) = (&sc.range_min, &sc.range_max) {
+        return cond_value_px(mn, &feature).is_none() || cond_value_px(mx, &feature).is_none();
+    }
+    cond_value_px(&sc.value, &feature).is_none()
+}
+
 /// 单条件段求值（k158 自闭包提取为独立 fn——And 臂需递归调用本函数，闭包
 /// 无法自引用）。语义与原 eval_one 闭包逐位恒等：Not 解包／Style 串等值／
 /// And 递归 and／Size 尺寸三形（range/op/colon）。
@@ -1163,6 +1300,26 @@ fn eval_container_cond_one(
     rule_name: &Option<String>,
     ctx: &ContainerContext,
 ) -> bool {
+    // k160（css-contain-3 §container size queries）：unknown 污染语义——条件树
+    // 任意位置出现 unknown（general-enclosed/未知特性/轴未受支持/值不可解析）
+    // 即整查询 unknown → 不匹配；`or` 链含 unknown 亦整体不应用（`((width) or
+    // (unknown))` ≠ true），`not` 包裹不解救（`not unknown` 仍不匹配）。
+    // 既有 Unknown/And/Not 臂 false 传播天然兼容本守卫；Or 短路（false or
+    // true = true）是唯一泄漏面，由整树守卫封堵。driving:
+    // query-evaluation.html unknown×or 四键（((unknown) or (width) or
+    // (width)) 等，上游期望 false）＋k160 修订 unsupported-axis 5 键
+    //（尺寸叶 ctx 级 unknown 经 [`size_cond_unknown`] 入本守卫）。
+    if cond_has_unknown(condition, ctx) {
+        return false;
+    }
+    // k160 修订（css-conditional-5 §container-queries）：带段名条件——段名覆盖
+    // rule_name 递归（style() 域按段名查链上具名容器；comma-separated-invalidation
+    // `--container style(--container: yes)` 第二段此前按 rule_name=None 走
+    // nearest-custom 通道错配容器）。其余维度（unknown/段内组合）由递归重入
+    // 入口守卫/各臂承载。
+    if let zero_css_parser::ast::ContainerCondition::Named(seg_name, inner) = condition {
+        return eval_container_cond_one(inner, &Some(seg_name.clone()), ctx);
+    }
     {
         // css-contain-3 §container queries：`not (...)` 前缀否定——解包计数取反
         // 后按内层求值（style() 域 not 由 Style 变体自带 negated 承载，解析端
@@ -1172,6 +1329,30 @@ fn eval_container_cond_one(
         while let zero_css_parser::ast::ContainerCondition::Not(inner) = condition {
             negated_outer = !negated_outer;
             condition = &**inner;
+        }
+        // k160（css-conditional-5 §container-queries）：general-enclosed 未知条件
+        // ——规则合法保留、求值恒 false（`not unknown` 亦不匹配，negated_outer
+        // 无视——与 style 域 unknown 同语义）。driving: at-container-parsing
+        // unknown 组 16 键（asdf/color/foo(width)/size(width)/方向翻转链等）。
+        if let zero_css_parser::ast::ContainerCondition::Unknown(_) = condition {
+            return false;
+        }
+        // k160（css-contain-3）：name-only 恒真形（`@container name {}`）——
+        // k160 修订：恒真有名字存在性前提——调用方 ctx 装配不按名门控（链上
+        // 最近任意尺寸容器），段名未命中链上任何具名容器（style_named）＝无
+        // 该名容器 → **unknown**（css-contain-3 §3.2：无匹配容器查询 unknown
+        // ——`not unknown` 仍不匹配非取反 true，与 Unknown 臂同语义；
+        // query-container-name `--baz` 未用名/query-container-name-dynamic
+        // 移除名后 none match 两键根因：此前无条件 true）。名字命中＝恒真
+        //（`not` 包裹取反）。
+        if matches!(condition, zero_css_parser::ast::ContainerCondition::True) {
+            let exists = rule_name
+                .as_ref()
+                .is_some_and(|n| ctx.style_named.iter().any(|(nm, _)| nm == n));
+            if !exists {
+                return false;
+            }
+            return !negated_outer;
         }
         // R4582（css-conditional-5 §container style queries）：style() 条件——廉价子
         // 切片仅支持非注册自定义属性的串等值。求值语义：
@@ -1219,32 +1400,33 @@ fn eval_container_cond_one(
             return both != negated_outer;
         }
 
+        // k160（css-contain-3）：`or` 逻辑组合——任一半真即真；unknown 半经
+        // 入口污染守卫整体 false（见 cond_has_unknown）；not 包裹形经
+        // negated_outer 尾取反。
+        if let zero_css_parser::ast::ContainerCondition::Or(l, r) = condition {
+            let any = eval_container_cond_one(l, rule_name, ctx) || eval_container_cond_one(r, rule_name, ctx);
+            return any != negated_outer;
+        }
+
         let size_cond = match condition {
             zero_css_parser::ast::ContainerCondition::Size(s)
             | zero_css_parser::ast::ContainerCondition::InlineSize(s) => s,
             zero_css_parser::ast::ContainerCondition::Style { .. } => unreachable!("已在上方处理"),
             zero_css_parser::ast::ContainerCondition::Not(_) => unreachable!("已在上方解包"),
             zero_css_parser::ast::ContainerCondition::And(..) => unreachable!("已在上方处理"),
+            zero_css_parser::ast::ContainerCondition::Or(..) => unreachable!("已在上方处理"),
+            zero_css_parser::ast::ContainerCondition::Named(..) => unreachable!("已在上方处理"),
+            zero_css_parser::ast::ContainerCondition::True => unreachable!("已在上方处理"),
+            zero_css_parser::ast::ContainerCondition::Unknown(_) => unreachable!("已在上方处理"),
         };
 
         let feature = size_cond.feature.to_ascii_lowercase();
 
-        // Not 域 unknown 传播（css-contain-3：unknown 条件不匹配——`not
-        // unknown` 仍不应用，非取反 true。driving: wire_container_compound_or_
-        // condition_roundtrip ＋ random-in-container ζ 刀恒不应用红线）：值
-        // garbage（random() 函数形 px 不可解析）与轴值缺席（特性未知/静态几何
-        // 推不出）＝unknown → 整体 false；范围形界 garbage 已由下方 range 臂
-        // 早退 false 承载（早退不走尾取反＝unknown 语义天然保持）。
-        if negated_outer && size_cond.range_min.is_none() && length_to_px(&size_cond.value).is_none() {
-            return false;
-        }
-        if negated_outer && get_axis_size(ctx, &feature).is_none() {
-            return false;
-        }
-
-        // 范围语法：200px <= width <= 500px
+        // 范围语法：200px <= width <= 500px（k160：界值解析升级 cond_value_px
+        // ——`calc(10px + 10em) < width < max(30px, 30em)` calc/max 界）
         if let (Some(min_str), Some(max_str)) = (&size_cond.range_min, &size_cond.range_max) {
-            let (Some(min_px), Some(max_px)) = (length_to_px(min_str), length_to_px(max_str)) else {
+            let (Some(min_px), Some(max_px)) = (cond_value_px(min_str, &feature), cond_value_px(max_str, &feature))
+            else {
                 return false;
             };
             let Some(actual) = get_axis_size(ctx, &feature) else {
@@ -1259,14 +1441,52 @@ fn eval_container_cond_one(
 }
 
 /// 评估单个尺寸条件（比较运算符与冒号语法；范围语法已由调用方处理）。
+/// k160：boolean 形/`orientation`/`aspect-ratio` 族/`calc()` 等计算值臂。
 fn evaluate_size_condition(
     size_cond: &zero_css_parser::ast::ContainerSizeCondition,
     ctx: &ContainerContext,
     feature: &str,
 ) -> bool {
+    // boolean 特征形（css-conditional-5 size features：无值＝轴/比率 > 0 存在性
+    // 查询；value 空串标记由解析端承载）。未知特征解析端已不落 boolean 形
+    //（→ Unknown），此处防御式 false。k160。
+    if size_cond.operator.is_none() && size_cond.value.is_empty() && size_cond.range_min.is_none() {
+        let base = feature.trim_start_matches("min-").trim_start_matches("max-");
+        return match base {
+            "aspect-ratio" => container_aspect_ratio(ctx).is_some_and(|r| r > 0.0),
+            // k160 修订：orientation boolean 形＝双轴齐即 true（方向恒可求值，
+            // 无方向存在性概念；此前防御式 false 使 `not (orientation)` 在
+            // size 容器误 true）
+            "orientation" => ctx.container_width.is_some() && ctx.container_height.is_some(),
+            // k160：轴特征经 get_axis_size（vertical 容器 inline/block 换轴）
+            "width" | "height" | "inline-size" | "block-size" => get_axis_size(ctx, base).is_some_and(|v| v > 0.0),
+            _ => false,
+        };
+    }
+
+    let base = feature.trim_start_matches("min-").trim_start_matches("max-");
+
+    // orientation 特征（css-contain-3/(css-mediaqueries)：portrait = h >= w；
+    // landscape = w > h）。关键字值非长度——先于 length 解析臂。k160。
+    if base == "orientation" {
+        let Some(w) = ctx.container_width else {
+            return false;
+        };
+        let Some(h) = ctx.container_height else {
+            return false;
+        };
+        return match size_cond.value.to_ascii_lowercase().as_str() {
+            "portrait" => h >= w,
+            "landscape" => w > h,
+            _ => false,
+        };
+    }
+
     // 比较运算符语法：width > 300px
     if let Some(ref op) = size_cond.operator {
-        let cond_px = match length_to_px(&size_cond.value) {
+        // k160：值解析升级 cond_value_px——`(width < calc(10px + 10em))`/
+        // `(width < max(10px, 10em))` 计算值形（此前恒 None＝unknown）
+        let cond_px = match cond_value_px(&size_cond.value, feature) {
             Some(v) => v,
             None => return false,
         };
@@ -1286,20 +1506,24 @@ fn evaluate_size_condition(
         };
     }
 
-    // 冒号语法：min-width: 400px
-    let cond_px = match length_to_px(&size_cond.value) {
+    // 冒号语法：min-width: 400px（k160：值解析升级 cond_value_px——`(width:
+    // calc(10px))`/`(min-aspect-ratio: 1/2)` 计算值/比率形）
+    let cond_px = match cond_value_px(&size_cond.value, feature) {
         Some(v) => v,
         None => return false,
     };
 
-    // 根据特性名称评估条件
+    // 根据特性名称评估条件（k160：尺寸轴统一经 get_axis_size——vertical 容器
+    // inline/block 特征换轴；aspect-ratio 族物理轴独立臂，先于通用 min-/max-
+    // 前缀臂匹配）
+    let axis = get_axis_size(ctx, feature);
     let result = match feature {
-        "min-width" | "min-inline-size" => ctx.container_width.map(|w| w >= cond_px),
-        "max-width" | "max-inline-size" => ctx.container_width.map(|w| w <= cond_px),
-        "width" | "inline-size" => ctx.container_width.map(|w| (w - cond_px).abs() < f64::EPSILON),
-        "min-height" | "min-block-size" => ctx.container_height.map(|h| h >= cond_px),
-        "max-height" | "max-block-size" => ctx.container_height.map(|h| h <= cond_px),
-        "height" | "block-size" => ctx.container_height.map(|h| (h - cond_px).abs() < f64::EPSILON),
+        "aspect-ratio" => container_aspect_ratio(ctx).map(|r| (r - cond_px).abs() < f64::EPSILON),
+        "min-aspect-ratio" => container_aspect_ratio(ctx).map(|r| r >= cond_px),
+        "max-aspect-ratio" => container_aspect_ratio(ctx).map(|r| r <= cond_px),
+        f if f.starts_with("min-") => axis.map(|v| v >= cond_px),
+        f if f.starts_with("max-") => axis.map(|v| v <= cond_px),
+        "width" | "height" | "inline-size" | "block-size" => axis.map(|v| (v - cond_px).abs() < f64::EPSILON),
         _ => None,
     };
 

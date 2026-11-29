@@ -579,3 +579,237 @@ fn test_lang_with_string_argument() {
     let ss = Parser::parse_stylesheet(css);
     assert!(ss.rules.len() <= 1);
 }
+
+// ── 20. k160 容器条件解析矩阵（driving: at-container-parsing 70 键 solo 迭代）
+// ── boolean 形/剥壳递归/or 嵌套/反向归一/方向翻转链/general-enclosed/name-only/
+// 段名/保留字/token 级 and 折叠与 not 括号形。 ──
+
+fn k160_container_condition(css: &str) -> Option<ContainerCondition> {
+    let ss = Parser::parse_stylesheet(css);
+    assert_eq!(ss.rules.len(), 1, "one container rule: {css}");
+    match &ss.rules[0] {
+        Rule::Container(c) => Some(c.condition.clone()),
+        other => panic!("expected Container rule, got {other:?}"),
+    }
+}
+
+/// boolean 特征形 `(width)`＝Size{feature, value 空}。
+#[test]
+fn test_k160_boolean_feature_parse() {
+    assert_eq!(
+        k160_container_condition("@container (width) { div { color: red; } }"),
+        Some(ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
+            feature: "width".to_string(),
+            value: String::new(),
+            operator: None,
+            range_min: None,
+            range_max: None,
+        }))
+    );
+}
+
+/// 整体包裹括号形剥壳递归：`((width: 100px))`＝colon Size（此前 garbage-parse
+/// 恒 false＝44 键根因）。
+#[test]
+fn test_k160_double_paren_strip() {
+    assert_eq!(
+        k160_container_condition("@container ((width: 100px)) { div { color: red; } }"),
+        Some(ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
+            feature: "width".to_string(),
+            value: "100px".to_string(),
+            operator: None,
+            range_min: None,
+            range_max: None,
+        }))
+    );
+}
+
+/// 嵌套 or：`((width) or (height))`＝Or 两半 boolean。
+#[test]
+fn test_k160_nested_or_parse() {
+    let cond = k160_container_condition("@container ((width) or (height)) { div { color: red; } }");
+    assert!(
+        matches!(
+            &cond,
+            Some(ContainerCondition::Or(l, r))
+                if matches!(l.as_ref(), ContainerCondition::Size(_)) && matches!(r.as_ref(), ContainerCondition::Size(_))
+        ),
+        "Or of two Size: {cond:?}"
+    );
+}
+
+/// 反向形归一：`(100px < width)`＝feature 右置、op 翻转。
+#[test]
+fn test_k160_reversed_range_normalize() {
+    assert_eq!(
+        k160_container_condition("@container (100px < width) { div { color: red; } }"),
+        Some(ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
+            feature: "width".to_string(),
+            value: "100px".to_string(),
+            operator: Some(">".to_string()),
+            range_min: None,
+            range_max: None,
+        }))
+    );
+}
+
+/// 降序链：`(100px > width > 200px)`＝min/max 互换 range（语法合法语义空集）＋
+/// k160 修订 range_text 规范源序（原方向原操作符——conditionText 序列化保形，
+/// driving: at-container-serialization `(100px>WIDTH>10px)` → `(100px > width >
+/// 10px)`）。
+#[test]
+fn test_k160_descending_chain_parse() {
+    assert_eq!(
+        k160_container_condition("@container (100px > width > 200px) { div { color: red; } }"),
+        Some(ContainerCondition::Size(ContainerSizeCondition {
+            range_text: Some("100px > width > 200px".to_string()),
+            feature: "width".to_string(),
+            value: String::new(),
+            operator: None,
+            range_min: Some("200px".to_string()),
+            range_max: Some("100px".to_string()),
+        }))
+    );
+    // 升序链 `<` 形同样保源序（此前 wire 硬编码 `<=` 回卷丢操作符）
+    assert_eq!(
+        k160_container_condition("@container (10px < width < 100px) { div { color: red; } }"),
+        Some(ContainerCondition::Size(ContainerSizeCondition {
+            range_text: Some("10px < width < 100px".to_string()),
+            feature: "width".to_string(),
+            value: String::new(),
+            operator: None,
+            range_min: Some("10px".to_string()),
+            range_max: Some("100px".to_string()),
+        }))
+    );
+}
+
+/// 方向翻转链 unknown-accept：`(100px < width > 200px)`＝Unknown（规则合法保留）。
+#[test]
+fn test_k160_mixed_direction_unknown() {
+    assert_eq!(
+        k160_container_condition("@container (100px < width > 200px) { div { color: red; } }"),
+        Some(ContainerCondition::Unknown("100px < width > 200px".to_string()))
+    );
+}
+
+/// 链式 `=`／`==`／三链 unknown-accept。
+#[test]
+fn test_k160_chained_eq_unknown() {
+    assert_eq!(
+        k160_container_condition("@container (100px = width = 200px) { div { color: red; } }"),
+        Some(ContainerCondition::Unknown("100px = width = 200px".to_string()))
+    );
+    assert_eq!(
+        k160_container_condition("@container (width == 100px) { div { color: red; } }"),
+        Some(ContainerCondition::Unknown("width == 100px".to_string()))
+    );
+}
+
+/// general-enclosed：`(asdf)`/`foo(width)`/`size(width)`＝Unknown（原拼写保形）。
+#[test]
+fn test_k160_general_enclosed_unknown() {
+    assert_eq!(
+        k160_container_condition("@container (asdf) { div { color: red; } }"),
+        Some(ContainerCondition::Unknown("asdf".to_string()))
+    );
+    assert_eq!(
+        k160_container_condition("@container foo(width) { div { color: red; } }"),
+        Some(ContainerCondition::Unknown("foo(width)".to_string()))
+    );
+    assert_eq!(
+        k160_container_condition("@container size(width) { div { color: red; } }"),
+        Some(ContainerCondition::Unknown("size(width)".to_string()))
+    );
+}
+
+/// name-only 形：`@container container {}`＝True＋名保留（规则合法恒真条件）。
+#[test]
+fn test_k160_name_only_true() {
+    let ss = Parser::parse_stylesheet("@container container { div { color: red; } }");
+    assert_eq!(ss.rules.len(), 1);
+    match &ss.rules[0] {
+        Rule::Container(c) => {
+            assert_eq!(c.name.as_deref(), Some("container"));
+            assert_eq!(c.condition, ContainerCondition::True);
+        }
+        other => panic!("expected Container rule, got {other:?}"),
+    }
+    // 空名段列表形：`container, container2` 双段均 True
+    let ss2 = Parser::parse_stylesheet("@container container, container2 { div { color: red; } }");
+    assert_eq!(ss2.rules.len(), 1);
+    let Rule::Container(c2) = &ss2.rules[0] else {
+        panic!("expected Container rule");
+    };
+    assert_eq!(c2.condition, ContainerCondition::True);
+    assert_eq!(c2.extra_conditions.len(), 1);
+    // k160 修订：非首段名经 Named 变体承载（段名此前读取后丢弃）
+    assert_eq!(
+        c2.extra_conditions[0],
+        ContainerCondition::Named("container2".to_string(), Box::new(ContainerCondition::True))
+    );
+}
+
+/// 保留字名拒绝（css-contain-3 `<container-name>` 排除，ASCII ci）。
+#[test]
+fn test_k160_reserved_name_rejected() {
+    for name in ["inherit", "INITIAL", "Unset", "none", "None", "and", "oR", "not"] {
+        let css = format!("@container {name} not (width) {{ }}");
+        let ss = Parser::parse_stylesheet(&css);
+        assert_eq!(ss.rules.len(), 0, "reserved name rejected: {name}");
+    }
+    // 普通名 not-复合形仍合法
+    let ss = Parser::parse_stylesheet("@container foo not (width) { }");
+    assert_eq!(ss.rules.len(), 1);
+}
+
+/// token 级 not 括号形：`@container name not (width <= 500px)` 规则合法。
+#[test]
+fn test_k160_token_not_paren_form() {
+    let ss = Parser::parse_stylesheet("@container name not (width <= 500px) { div { color: red; } }");
+    assert_eq!(ss.rules.len(), 1);
+    let Rule::Container(c) = &ss.rules[0] else {
+        panic!("expected Container rule");
+    };
+    assert_eq!(c.name.as_deref(), Some("name"));
+    assert!(
+        matches!(&c.condition, ContainerCondition::Not(_)),
+        "Not wrap: {:?}",
+        c.condition
+    );
+}
+
+/// token 级 and 折叠：`(width) and (height)` 规则合法＝And（此前段后 Ident 断
+/// loop 整规则丢弃）。
+#[test]
+fn test_k160_token_and_fold() {
+    let cond = k160_container_condition("@container (width) and (height) { div { color: red; } }");
+    assert!(matches!(cond, Some(ContainerCondition::And(..))), "And fold: {cond:?}");
+}
+
+/// 段级独立名：`(width), name (height)` 规则合法（段名读取后丢弃）。
+#[test]
+fn test_k160_segment_names() {
+    let ss = Parser::parse_stylesheet("@container (width), name (height) { div { color: red; } }");
+    assert_eq!(ss.rules.len(), 1);
+    // 三段 comma 列表
+    let ss2 = Parser::parse_stylesheet("@container (width),(height)  , (inline-size > 20px) { div { color: red; } }");
+    assert_eq!(ss2.rules.len(), 1);
+}
+
+/// 畸形段仍拒绝：尾逗号/前导逗号/双逗号/空 prelude。
+#[test]
+fn test_k160_malformed_segments_rejected() {
+    for css in [
+        "@container (width), { }",
+        "@container ,(width) { }",
+        "@container (width),,(height) { }",
+        "@container { }",
+    ] {
+        let ss = Parser::parse_stylesheet(css);
+        assert_eq!(ss.rules.len(), 0, "malformed rejected: {css}");
+    }
+}

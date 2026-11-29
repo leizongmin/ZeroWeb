@@ -3168,7 +3168,10 @@
 
   // @container：containerName = leading 非保留词 ident（`not`/`style`/`size`/
   // `inline-size` 起头 = 无 name 形）；containerQuery = 全头部；conditionText
-  // = 去 name 形（css-conditional-5 §interfaces）。
+  // = 全头部（k160 修订：含 container name——css-conditional-5 §interfaces
+  // conditionText 返回规则代表的**整个查询条件**，上游 Chrome 具名形
+  // `name (condition)` 同含名；此前剥 name 形 driving:
+  // at-container-serialization `NAMe (inline-sizE < 1300px)` 期望串恒缺名根因）。
   function _makeContainerRule(cssText, parentSheet) {
     var rule = Object.create((globalThis.CSSContainerRule &&
       globalThis.CSSContainerRule.prototype) || Object.prototype);
@@ -3181,7 +3184,7 @@
     var hasName = !!(nm && !reserved.test(nm[1]));
     rule.containerName = hasName ? nm[1] : '';
     rule.containerQuery = head;
-    rule.conditionText = hasName ? head.slice(nm[1].length).trim() : head;
+    rule.conditionText = head;
     rule.parentStyleSheet = parentSheet;
     return rule;
   }

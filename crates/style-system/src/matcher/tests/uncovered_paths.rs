@@ -563,6 +563,7 @@ fn test_container_feature_name_processing() {
     let rule = ContainerRule {
         name: None,
         condition: zero_css_parser::ast::ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "min-width".to_string(),
             range_min: None,
             range_max: None,
@@ -578,6 +579,7 @@ fn test_container_feature_name_processing() {
     let rule_max = ContainerRule {
         name: None,
         condition: zero_css_parser::ast::ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "max-height".to_string(),
             range_min: None,
             range_max: None,
@@ -594,6 +596,7 @@ fn test_container_feature_name_processing() {
     let rule_inline = ContainerRule {
         name: None,
         condition: zero_css_parser::ast::ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "width".to_string(),
             range_min: None,
             range_max: None,
@@ -609,6 +612,7 @@ fn test_container_feature_name_processing() {
     let rule_block = ContainerRule {
         name: None,
         condition: zero_css_parser::ast::ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "height".to_string(),
             range_min: None,
             range_max: None,
@@ -624,6 +628,7 @@ fn test_container_feature_name_processing() {
     let rule_no = ContainerRule {
         name: None,
         condition: zero_css_parser::ast::ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "width".to_string(),
             range_min: None,
             range_max: None,
@@ -1178,6 +1183,7 @@ fn test_container_condition_range_syntax() {
     let rule = ContainerRule {
         name: None,
         condition: zero_css_parser::ast::ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "width".to_string(),
             range_min: Some("200px".to_string()),
             range_max: Some("500px".to_string()),
@@ -1207,6 +1213,7 @@ fn test_container_condition_comparison_operator() {
     let rule = ContainerRule {
         name: None,
         condition: zero_css_parser::ast::ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "width".to_string(),
             range_min: None,
             range_max: None,
@@ -1224,6 +1231,315 @@ fn test_container_condition_comparison_operator() {
     // 不匹配的情况：width = 300px
     let ctx_equal = ContainerContext::with_size(300.0, 600.0);
     assert!(!evaluate_container_condition(&rule, Some(&ctx_equal)));
+}
+
+// ── k160 容器条件 eval 矩阵（driving: at-container-parsing 70 键 solo 迭代）
+// —— boolean 形/general-enclosed Unknown（含 not 下）/True（name-only）/Or/
+// orientation/aspect-ratio/calc 值/降序范围链。 ──
+
+use zero_css_parser::ast::ContainerCondition as CC;
+
+fn size_cond(feature: &str, value: &str, operator: Option<&str>) -> CC {
+    CC::Size(ContainerSizeCondition {
+        range_text: None,
+        feature: feature.to_string(),
+        value: value.to_string(),
+        operator: operator.map(str::to_string),
+        range_min: None,
+        range_max: None,
+    })
+}
+
+/// vertical 块流容器（k160 css-contain-3 §size features：inline/block 特征轴
+/// 随书写模式换轴——vertical 容器 inline 轴＝高、block 轴＝宽）；width/
+/// height/orientation/aspect-ratio 恒物理轴。driving:
+/// size-feature-evaluation .vertical 六键（min/max-inline/block-size +
+/// inline-size range）。
+#[test]
+fn test_k160_container_vertical_axis_mapping() {
+    // 100×200 容器、vertical 块流：inline 轴＝h=200、block 轴＝w=100
+    let vctx = ContainerContext {
+        container_width: Some(100.0),
+        container_height: Some(200.0),
+        style_named: Vec::new(),
+        nearest_custom: None,
+        container_vertical: true,
+    };
+    // (inline-size >= 200px)：inline=h=200 → true（horizontal 下为 w=100 → false）
+    let inline_ge = one_rule(size_cond("inline-size", "200px", Some(">=")));
+    assert!(evaluate_container_condition(&inline_ge, Some(&vctx)));
+    // (block-size < 150px)：block=w=100 → true
+    let block_lt = one_rule(size_cond("block-size", "150px", Some("<")));
+    assert!(evaluate_container_condition(&block_lt, Some(&vctx)));
+    // (min-inline-size: 200px)：200 >= 200 → true
+    let min_inline = one_rule(size_cond("min-inline-size", "200px", None));
+    assert!(evaluate_container_condition(&min_inline, Some(&vctx)));
+    // (max-block-size: 100px)：100 <= 100 → true
+    let max_block = one_rule(size_cond("max-block-size", "100px", None));
+    assert!(evaluate_container_condition(&max_block, Some(&vctx)));
+    // (min-block-size: 101px)：100 >= 101 → false
+    let min_block_101 = one_rule(size_cond("min-block-size", "101px", None));
+    assert!(!evaluate_container_condition(&min_block_101, Some(&vctx)));
+    // 物理轴恒定：(width >= 100px)/(height >= 200px) 不随 vertical 换轴
+    let width_ge = one_rule(size_cond("width", "100px", Some(">=")));
+    let height_ge = one_rule(size_cond("height", "200px", Some(">=")));
+    assert!(evaluate_container_condition(&width_ge, Some(&vctx)));
+    assert!(evaluate_container_condition(&height_ge, Some(&vctx)));
+    // boolean 形：(inline-size)/(block-size) = 换轴后存在性查询
+    let inline_bool = one_rule(size_cond("inline-size", "", None));
+    let block_bool = one_rule(size_cond("block-size", "", None));
+    assert!(evaluate_container_condition(&inline_bool, Some(&vctx)));
+    assert!(evaluate_container_condition(&block_bool, Some(&vctx)));
+}
+
+fn one_rule(condition: CC) -> ContainerRule {
+    ContainerRule {
+        name: None,
+        condition,
+        extra_conditions: Vec::new(),
+        rules: vec![],
+    }
+}
+
+/// k160 修订：带规则名变体（name-only True 形求值锚）。
+fn one_rule_named(condition: CC, name: Option<String>) -> ContainerRule {
+    ContainerRule {
+        name,
+        condition,
+        extra_conditions: Vec::new(),
+        rules: vec![],
+    }
+}
+
+/// boolean 特征形：`(width)`＝轴 > 0；`min-width` 前缀形同语义。
+#[test]
+fn test_k160_container_boolean_feature() {
+    let rule = one_rule(size_cond("width", "", None));
+    let ctx = ContainerContext::with_size(100.0, 100.0);
+    assert!(evaluate_container_condition(&rule, Some(&ctx)));
+    let ctx_zero = ContainerContext::with_size(0.0, 100.0);
+    assert!(!evaluate_container_condition(&rule, Some(&ctx_zero)));
+
+    // `(aspect-ratio)`＝比率 > 0（高 0 → unknown → false）
+    let ar_rule = one_rule(size_cond("aspect-ratio", "", None));
+    assert!(evaluate_container_condition(&ar_rule, Some(&ctx)));
+    assert!(!evaluate_container_condition(
+        &ar_rule,
+        Some(&ContainerContext::with_size(100.0, 0.0))
+    ));
+}
+
+/// general-enclosed Unknown 恒 false——`not unknown` 亦不匹配（非取反 true）。
+#[test]
+fn test_k160_container_unknown_and_not_unknown() {
+    let rule = one_rule(CC::Unknown("asdf".to_string()));
+    let ctx = ContainerContext::with_size(100.0, 100.0);
+    assert!(!evaluate_container_condition(&rule, Some(&ctx)));
+
+    let not_rule = one_rule(CC::Not(Box::new(CC::Unknown("asdf".to_string()))));
+    assert!(!evaluate_container_condition(&not_rule, Some(&ctx)));
+}
+
+/// name-only True＝名字存在前提下的恒真（k160 修订：段名未命中链上具名容器
+/// ＝unknown 恒 false——`not` 亦不匹配非取反 true）；`not True` 取反 false。
+#[test]
+fn test_k160_container_true_and_not_true() {
+    let mut ctx = ContainerContext::with_size(100.0, 100.0);
+    let rule = one_rule_named(CC::True, Some("c".to_string()));
+    // 名字未上链＝unknown → false（此前无条件 true）
+    assert!(!evaluate_container_condition(&rule, Some(&ctx)));
+    // 名字命中链上具名容器 → 恒真
+    ctx.style_named.push(("c".to_string(), None));
+    assert!(evaluate_container_condition(&rule, Some(&ctx)));
+    // `not True` 有名取反 false；无名 unknown 仍 false
+    let not_rule = one_rule_named(CC::Not(Box::new(CC::True)), Some("c".to_string()));
+    assert!(!evaluate_container_condition(&not_rule, Some(&ctx)));
+    let empty_ctx = ContainerContext::with_size(100.0, 100.0);
+    assert!(!evaluate_container_condition(&not_rule, Some(&empty_ctx)));
+}
+
+/// k160 修订 tri-state：尺寸叶 ctx 级 unknown 经 or/not 病毒传播（css-contain-3：
+/// 轴未受支持＝查询 unknown——inline-size 容器 block 轴缺席，`or` 半段短路不再
+/// 泄漏、`not` 包裹不解救；driving: unsupported-axis 5 键）。
+#[test]
+fn test_k160_size_leaf_unknown_viral() {
+    let or_rule = one_rule(CC::Or(
+        Box::new(size_cond("height", "0px", Some(">"))),
+        Box::new(size_cond("width", "0px", Some(">"))),
+    ));
+    // inline-size 容器：w=200 已知、block 轴（h）缺席
+    let mut ctx_inline = ContainerContext::with_size(200.0, 100.0);
+    ctx_inline.container_height = None;
+    assert!(!evaluate_container_condition(&or_rule, Some(&ctx_inline)));
+
+    // `not (orientation)`：双轴缺＝unknown（非取反 true）
+    let not_rule = one_rule(CC::Not(Box::new(size_cond("orientation", "", None))));
+    assert!(!evaluate_container_condition(&not_rule, Some(&ctx_inline)));
+    // 双轴齐：`(orientation)` boolean 形恒 true（方向恒可求值）→ not 恒 false
+    let ctx_landscape = ContainerContext::with_size(200.0, 100.0);
+    assert!(!evaluate_container_condition(&not_rule, Some(&ctx_landscape)));
+    assert!(!evaluate_container_condition(
+        &not_rule,
+        Some(&ContainerContext::with_size(100.0, 200.0))
+    ));
+}
+
+/// k160 修订：Named 段名覆盖 rule_name 的 style 通道——段名容器 custom 快照
+/// 求值（此前 nearest-custom 错配链顶）。driving: comma-separated-invalidation
+/// 初始态 `--container style(--container: yes)` 段。
+#[test]
+fn test_k160_named_segment_style_lookup() {
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    let mut custom = HashMap::new();
+    custom.insert("--container".to_string(), "no".to_string());
+    let rule = one_rule_named(
+        CC::Named(
+            "--container".to_string(),
+            Box::new(CC::Style {
+                property: "--container".to_string(),
+                value: Some("yes".to_string()),
+                negated: false,
+            }),
+        ),
+        None,
+    );
+    // 段名容器 --container 有 custom（值 no ≠ yes）→ false；无名表 → 容器缺席
+    // ＝unknown → false（nearest_custom 空不再错配链顶）
+    let mut ctx = ContainerContext::with_size(100.0, 100.0);
+    ctx.style_named
+        .push(("--container".to_string(), Some(Arc::new(custom))));
+    assert!(!evaluate_container_condition(&rule, Some(&ctx)));
+    let mut ctx_yes = ContainerContext::with_size(100.0, 100.0);
+    let mut custom_yes = HashMap::new();
+    custom_yes.insert("--container".to_string(), "yes".to_string());
+    ctx_yes
+        .style_named
+        .push(("--container".to_string(), Some(Arc::new(custom_yes))));
+    assert!(evaluate_container_condition(&rule, Some(&ctx_yes)));
+}
+
+/// Or 任一真即真；unknown 半 false 传播；`not (a or b)` 两半 and 后取反。
+#[test]
+fn test_k160_container_or_semantics() {
+    let ctx = ContainerContext::with_size(100.0, 100.0);
+    let rule = one_rule(CC::Or(
+        Box::new(size_cond("width", "50px", Some("="))),
+        Box::new(size_cond("height", "100px", Some("="))),
+    ));
+    assert!(evaluate_container_condition(&rule, Some(&ctx)));
+
+    let all_false = one_rule(CC::Or(
+        Box::new(size_cond("width", "50px", Some("="))),
+        Box::new(size_cond("height", "50px", Some("="))),
+    ));
+    assert!(!evaluate_container_condition(&all_false, Some(&ctx)));
+
+    // tautology 形：`(X) or (not (X))`——Unknown X 双假
+    let taut = one_rule(CC::Or(
+        Box::new(CC::Unknown("asdf".to_string())),
+        Box::new(CC::Not(Box::new(CC::Unknown("asdf".to_string())))),
+    ));
+    assert!(!evaluate_container_condition(&taut, Some(&ctx)));
+}
+
+/// k160 unknown 污染语义：or 链含 unknown 整体不匹配——`((width) or
+/// (unknown))` ≠ true（非 Kleene 三值）；`not` 包裹不解救；unknown 藏于
+/// 深嵌套 and 半仍整体不应用。driving: query-evaluation.html unknown×or
+/// 四键（上游硬编码 expect false）。
+#[test]
+fn test_k160_container_or_unknown_contamination() {
+    let ctx = ContainerContext::with_size(100.0, 100.0);
+    // 真半 + unknown 半：整体不应用
+    let mixed = one_rule(CC::Or(
+        Box::new(size_cond("width", "50px", Some("="))),
+        Box::new(CC::Unknown("asdf".to_string())),
+    ));
+    assert!(!evaluate_container_condition(&mixed, Some(&ctx)));
+    // not 包裹不解救：`(not ((width) or (unknown)))` 仍不应用
+    let not_mixed = one_rule(CC::Not(Box::new(CC::Or(
+        Box::new(size_cond("width", "50px", Some("="))),
+        Box::new(CC::Unknown("asdf".to_string())),
+    ))));
+    assert!(!evaluate_container_condition(&not_mixed, Some(&ctx)));
+    // 深嵌套：unknown 藏 and 半——((width) or ((height) and (unknown)))
+    let deep = one_rule(CC::Or(
+        Box::new(size_cond("width", "50px", Some("="))),
+        Box::new(CC::And(
+            Box::new(size_cond("height", "100px", Some("="))),
+            Box::new(CC::Unknown("asdf".to_string())),
+        )),
+    ));
+    assert!(!evaluate_container_condition(&deep, Some(&ctx)));
+}
+
+/// orientation：portrait = h >= w；landscape = w > h。
+#[test]
+fn test_k160_container_orientation() {
+    let portrait = one_rule(size_cond("orientation", "portrait", None));
+    let landscape = one_rule(size_cond("orientation", "landscape", None));
+    let square = ContainerContext::with_size(100.0, 100.0);
+    assert!(evaluate_container_condition(&portrait, Some(&square)));
+    assert!(!evaluate_container_condition(&landscape, Some(&square)));
+    let tall = ContainerContext::with_size(50.0, 100.0);
+    assert!(evaluate_container_condition(&portrait, Some(&tall)));
+    // not 下：`(not (orientation: landscape))` 于方形容器＝true
+    let not_landscape = one_rule(CC::Not(Box::new(size_cond("orientation", "landscape", None))));
+    assert!(evaluate_container_condition(&not_landscape, Some(&square)));
+}
+
+/// aspect-ratio 族：`min-aspect-ratio: 1/2`＝w/h ≥ 比率。
+#[test]
+fn test_k160_container_aspect_ratio() {
+    let rule = one_rule(size_cond("min-aspect-ratio", "1/2", None));
+    let wide = ContainerContext::with_size(200.0, 100.0);
+    let narrow = ContainerContext::with_size(40.0, 100.0);
+    assert!(evaluate_container_condition(&rule, Some(&wide)));
+    assert!(!evaluate_container_condition(&rule, Some(&narrow)));
+    // not 下不误杀：比率可解析＝已知 → `(not (min-aspect-ratio: 1/2))` 窄容器 true
+    let not_rule = one_rule(CC::Not(Box::new(size_cond("min-aspect-ratio", "1/2", None))));
+    assert!(evaluate_container_condition(&not_rule, Some(&narrow)));
+}
+
+/// calc()/max() 计算值：`(width = calc(100px))` eq＋`(width < max(10px, 10em))` op 形。
+#[test]
+fn test_k160_container_calc_values() {
+    let ctx = ContainerContext::with_size(100.0, 100.0);
+    let eq = one_rule(size_cond("width", "calc(100px)", Some("=")));
+    assert!(evaluate_container_condition(&eq, Some(&ctx)));
+    // em 按根 16px 回落：calc(10px + 10em) = 170px > 100px
+    let lt = one_rule(size_cond("width", "calc(10px + 10em)", Some("<")));
+    assert!(evaluate_container_condition(&lt, Some(&ctx)));
+    let maxv = one_rule(size_cond("width", "max(10px, 10em)", Some("<")));
+    assert!(evaluate_container_condition(&maxv, Some(&ctx)));
+    // not 下不误杀（calc 可解析＝已知）：`(not (width = calc(10px)))`＝not(false)=true
+    let not_eq = one_rule(CC::Not(Box::new(size_cond("width", "calc(10px)", Some("=")))));
+    assert!(evaluate_container_condition(&not_eq, Some(&ctx)));
+}
+
+/// 降序范围链 `100px > width > 200px`＝min/max 互换（语义空集恒 false）；
+/// tautology 对 `not` 半＝true。calc 界范围 `calc(170px) < width`（归一后）。
+#[test]
+fn test_k160_container_descending_range() {
+    let ctx = ContainerContext::with_size(100.0, 100.0);
+    let rule = one_rule(CC::Size(ContainerSizeCondition {
+        range_text: None,
+        feature: "width".to_string(),
+        value: String::new(),
+        operator: None,
+        range_min: Some("200px".to_string()),
+        range_max: Some("100px".to_string()),
+    }));
+    assert!(!evaluate_container_condition(&rule, Some(&ctx)));
+    let not_rule = one_rule(CC::Not(Box::new(CC::Size(ContainerSizeCondition {
+        range_text: None,
+        feature: "width".to_string(),
+        value: String::new(),
+        operator: None,
+        range_min: Some("200px".to_string()),
+        range_max: Some("100px".to_string()),
+    }))));
+    assert!(evaluate_container_condition(&not_rule, Some(&ctx)));
 }
 
 // ── collect_from_rules @keyframes 和 @import 测试 ──

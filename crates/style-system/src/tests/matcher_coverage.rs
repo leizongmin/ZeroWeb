@@ -97,6 +97,7 @@ fn test_container_condition_invalid_length() {
         rules: vec![Rule::Container(zero_css_parser::ast::ContainerRule {
             name: None,
             condition: zero_css_parser::ast::ContainerCondition::Size(zero_css_parser::ast::ContainerSizeCondition {
+                range_text: None,
                 feature: "width".to_string(),
                 value: "invalid-length".to_string(), // 无效长度
                 operator: None,

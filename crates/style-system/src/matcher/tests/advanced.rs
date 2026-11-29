@@ -326,6 +326,7 @@ fn test_container_rule_collects_declarations() {
     let container_rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "min-width".to_string(),
             value: "400px".to_string(),
             operator: None,

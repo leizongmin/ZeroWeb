@@ -206,6 +206,7 @@ fn test_container_range_width() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "width".to_string(),
             value: String::new(),
             operator: None,
@@ -225,6 +226,7 @@ fn test_container_range_too_narrow() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "width".to_string(),
             value: String::new(),
             operator: None,
@@ -244,6 +246,7 @@ fn test_container_range_too_wide() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "width".to_string(),
             value: String::new(),
             operator: None,
@@ -263,6 +266,7 @@ fn test_container_range_invalid_min() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "width".to_string(),
             value: String::new(),
             operator: None,
@@ -285,6 +289,7 @@ fn test_container_gt() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "width".to_string(),
             value: "300px".to_string(),
             operator: Some(">".to_string()),
@@ -303,6 +308,7 @@ fn test_container_gt_fail() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "width".to_string(),
             value: "300px".to_string(),
             operator: Some(">".to_string()),
@@ -321,6 +327,7 @@ fn test_container_lt() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "height".to_string(),
             value: "800px".to_string(),
             operator: Some("<".to_string()),
@@ -339,6 +346,7 @@ fn test_container_lte() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "width".to_string(),
             value: "400px".to_string(),
             operator: Some("<=".to_string()),
@@ -357,6 +365,7 @@ fn test_container_gte() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "width".to_string(),
             value: "400px".to_string(),
             operator: Some(">=".to_string()),
@@ -375,6 +384,7 @@ fn test_container_unknown_operator() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "width".to_string(),
             value: "400px".to_string(),
             operator: Some("!=".to_string()),
@@ -397,6 +407,7 @@ fn test_container_min_width_colon() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "min-width".to_string(),
             value: "400px".to_string(),
             operator: None,
@@ -415,6 +426,7 @@ fn test_container_min_width_colon_fail() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "min-width".to_string(),
             value: "400px".to_string(),
             operator: None,
@@ -433,6 +445,7 @@ fn test_container_max_height_colon() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "max-height".to_string(),
             value: "600px".to_string(),
             operator: None,
@@ -451,6 +464,7 @@ fn test_container_exact_width_colon() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "width".to_string(),
             value: "800px".to_string(),
             operator: None,
@@ -469,6 +483,7 @@ fn test_container_exact_width_colon_fail() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "width".to_string(),
             value: "800px".to_string(),
             operator: None,
@@ -487,6 +502,7 @@ fn test_container_no_context() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "min-width".to_string(),
             value: "400px".to_string(),
             operator: None,
@@ -505,6 +521,7 @@ fn test_container_context_missing_axis() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "min-width".to_string(),
             value: "400px".to_string(),
             operator: None,
@@ -810,6 +827,7 @@ fn test_collect_from_container_rule_matching() {
     let container_rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "min-width".to_string(),
             value: "400px".to_string(),
             operator: None,
@@ -865,6 +883,7 @@ fn test_collect_from_container_rule_not_matching() {
     let container_rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "min-width".to_string(),
             value: "800px".to_string(),
             operator: None,
@@ -922,6 +941,7 @@ fn test_collect_from_container_rule_no_context() {
     let container_rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "min-width".to_string(),
             value: "400px".to_string(),
             operator: None,
@@ -1107,6 +1127,7 @@ fn test_style_query_negation_with_container_name() {
     let ctx = ContainerContext {
         style_named: vec![("--foo".to_string(), Some(std::sync::Arc::new(HashMap::new())))],
         nearest_custom: None,
+        container_vertical: false,
         ..ContainerContext::default()
     };
     assert!(evaluate_container_condition(&rule, Some(&ctx)));
@@ -1121,6 +1142,7 @@ fn test_style_query_named_match_value_equal() {
     let ctx = ContainerContext {
         style_named: vec![("--bar".to_string(), Some(std::sync::Arc::new(custom)))],
         nearest_custom: None,
+        container_vertical: false,
         ..ContainerContext::default()
     };
     assert!(!evaluate_container_condition(&rule, Some(&ctx)));
@@ -1142,11 +1164,13 @@ fn test_style_query_no_value_means_set() {
     custom.insert("--x".to_string(), "anything".to_string());
     let ctx_set = ContainerContext {
         nearest_custom: Some(std::sync::Arc::new(custom)),
+        container_vertical: false,
         ..ContainerContext::default()
     };
     assert!(evaluate_container_condition(&plain, Some(&ctx_set)));
     let ctx_empty = ContainerContext {
         nearest_custom: Some(std::sync::Arc::new(HashMap::new())),
+        container_vertical: false,
         ..ContainerContext::default()
     };
     assert!(!evaluate_container_condition(&plain, Some(&ctx_empty)));
@@ -1160,6 +1184,7 @@ fn test_style_query_value_whitespace_collapsed() {
     custom.insert("--x".to_string(), "1px   2px".to_string());
     let ctx = ContainerContext {
         nearest_custom: Some(std::sync::Arc::new(custom)),
+        container_vertical: false,
         ..ContainerContext::default()
     };
     assert!(evaluate_container_condition(&rule, Some(&ctx)));
@@ -1173,6 +1198,7 @@ fn test_style_query_non_custom_property_unknown_false() {
     custom.insert("width".to_string(), "auto".to_string());
     let ctx = ContainerContext {
         nearest_custom: Some(std::sync::Arc::new(custom)),
+        container_vertical: false,
         ..ContainerContext::default()
     };
     assert!(!evaluate_container_condition(&rule, Some(&ctx)));
