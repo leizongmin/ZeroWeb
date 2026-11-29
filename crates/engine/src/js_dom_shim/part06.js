@@ -2882,6 +2882,34 @@
         return mqRule;
       }
     }
+    // @supports 插入面（css-conditional-5 §support-definition-at-rules＋cssom-1
+    // CSSSupportsRule；wptfyi-css k167 at-supports-at-rule-serialization 26F）。
+    // prelude 条件 canonical 化 host `__zw_parse_supports_rule` 单源回调
+    //（at-rule() 特征＋and/or/not 树＋at-keyword escape 重编码），空返/回调缺席
+    // = 落通用 type-1 保形臂（今日语义零漂移，写面不新增校验拒绝）。合法 →
+    // CSSSupportsRule 物化（type 12＋cssRules 空组＋canonical conditionText）。
+    // https://drafts.csswg.org/css-conditional-5/#supports-at-rule
+    if (/^@supports(?![\w-])/.test(t)) {
+      var spLo = t.indexOf('{');
+      if (spLo >= 0) {
+        var spPrelude = t.slice(9, spLo).trim();
+        var spInner = t.slice(spLo + 1).replace(/}\s*$/, '').trim();
+        var spCond = null;
+        if (typeof __zw_parse_supports_rule === 'function') {
+          try { spCond = JSON.parse(__zw_parse_supports_rule(spPrelude) || '').condition || null; } catch (_eSp) { spCond = null; }
+        }
+        if (spCond) {
+          var spRule = Object.create((globalThis.CSSSupportsRule &&
+            globalThis.CSSSupportsRule.prototype) || Object.prototype);
+          spRule.type = 12; // CSSRule.SUPPORTS_RULE
+          spRule.conditionText = spCond;
+          spRule.cssText = '@supports ' + spCond + ' { ' + spInner + ' }';
+          spRule.cssRules = [];
+          spRule.parentStyleSheet = parentSheet;
+          return spRule;
+        }
+      }
+    }
     // @function 插入面（css-mixins-1 §2.1.1 `<function-parameter-list>` 严格
     // 文法；wptfyi-css 刀 k114＋k115）——prelude 文法门 host 单源回调裁决
     //（参数列表/类型分量/default 类型核验/returns 单源），空返 = 整条非法 →
@@ -4415,6 +4443,18 @@
           }
           if (!mxGate) continue;
           rulesCache.push(_makeMixinRule(mxGate, sheet, _zwAdoptedPush));
+          continue;
+        } else if (!body && /^@supports(?![\w-])/.test(pre)) {
+          // k167：`@supports <cond> { }` 空体合法（CSSSupportsRule 空组）——
+          // at-supports-at-rule-serialization 页整页形（此前空体丢弃恒 0 规则
+          // ＝cssRules[0] undefined 26F）。canonical/合法性先门后推：非法
+          // continue 今日空体丢弃形恒同；合法 _ruleFromText @supports 臂单源。
+          var spGate = null;
+          if (typeof __zw_parse_supports_rule === 'function') {
+            try { spGate = JSON.parse(__zw_parse_supports_rule(pre.slice(9).trim()) || '').condition || null; } catch (_eSpG) { spGate = null; }
+          }
+          if (!spGate) continue;
+          rulesCache.push(_ruleFromText(pre + ' { }', sheet, _zwAdoptedPush));
           continue;
         } else if (!body) {
           continue;

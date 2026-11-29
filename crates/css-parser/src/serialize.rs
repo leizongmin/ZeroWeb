@@ -363,3 +363,33 @@ pub fn serialize_font_palette_values_css_text(rule: &crate::ast::FontPaletteValu
     out.push_str(" }");
     out
 }
+
+/// @supports 条件 canonical 序列化单源（css-conditional-3 §serialization of
+/// supports-conditions + css-conditional-5 at-rule() 特征；wptfyi-css k167
+/// at-supports-at-rule-serialization 26F）。引擎侧共用两通道：`__zw_parse_...`
+/// 回调轻序列化（k146 `@function` body 条件树＋k167 `@supports` prelude
+/// canonical）与条件求值不相关。特征形恒括号/函数自饰（`and`/`or`/`not`
+/// 组合不外加括号）；`at-rule(@name)` 的 name 经 css-syntax
+/// #serialize-an-identifier 重编码（decode 后 `--123` 无需转义直写、`a b` →
+/// `a\ b`、前导数字 `123` → `\31 23`——页判据三转义形）。
+/// https://drafts.csswg.org/css-conditional-5/#supports-at-rule
+pub fn supports_condition_canon(c: &crate::ast::SupportsCondition) -> String {
+    use crate::ast::SupportsCondition;
+    match c {
+        SupportsCondition::Property(p, v) => format!("({p}: {v})"),
+        SupportsCondition::Selector(s) => format!("selector({s})"),
+        SupportsCondition::FontFormat(f) => format!("font-format({f})"),
+        SupportsCondition::FontTech(t) => format!("font-tech({t})"),
+        SupportsCondition::AtRule(name) => {
+            format!("at-rule(@{})", crate::tokenizer::escape_css_ident(name))
+        }
+        SupportsCondition::And(cs) => cs
+            .iter()
+            .map(supports_condition_canon)
+            .collect::<Vec<_>>()
+            .join(" and "),
+        SupportsCondition::Or(cs) => cs.iter().map(supports_condition_canon).collect::<Vec<_>>().join(" or "),
+        SupportsCondition::Not(c) => format!("not {}", supports_condition_canon(c)),
+        SupportsCondition::GeneralEnclosed(s) => format!("({s})"),
+    }
+}

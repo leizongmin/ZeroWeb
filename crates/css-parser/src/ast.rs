@@ -640,6 +640,11 @@ pub enum SupportsCondition {
     FontFormat(String),
     /// 字体技术测试：`font-tech(<font-tech>)`（CSS Fonts 4 §11.2）。
     FontTech(String),
+    /// at-rule 测试：`at-rule(@name)`（CSS Conditional 5 §supports-at-rule）。
+    /// 存 decoded at-keyword 标识符（转义已解码、不含 `@`）——canonical 序列化
+    /// 经 [`crate::tokenizer::escape_css_ident`] 重编码。
+    /// driving: wptfyi-css at-supports-at-rule-serialization 26F。
+    AtRule(String),
     /// 逻辑与：`<cond1> and <cond2>`。
     And(Vec<SupportsCondition>),
     /// 逻辑或：`<cond1> or <cond2>`。

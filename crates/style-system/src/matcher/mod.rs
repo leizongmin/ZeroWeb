@@ -1609,6 +1609,10 @@ pub fn evaluate_supports_condition(condition: &zero_css_parser::ast::SupportsCon
         SupportsCondition::And(conditions) => conditions.iter().all(evaluate_supports_condition),
         SupportsCondition::Or(conditions) => conditions.iter().any(evaluate_supports_condition),
         SupportsCondition::Not(inner) => !evaluate_supports_condition(inner),
+        // k167：at-rule() 特征求值（css-conditional-5 §supports-at-rule）——
+        // at-rule 名为引擎已识别集合即真（is_known_at_rule 单源）。
+        // https://drafts.csswg.org/css-conditional-5/#supports-at-rule
+        SupportsCondition::AtRule(name) => zero_css_parser::supports_condition::is_known_at_rule(name),
         // general-enclosed（`(@page)` / `()` 等）恒求值为 false（CSS Conditional §7）。
         SupportsCondition::GeneralEnclosed(_) => false,
     }

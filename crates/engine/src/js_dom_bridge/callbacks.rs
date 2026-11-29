@@ -4897,35 +4897,11 @@ pub fn register_dom_callbacks(
             // 同源（cssText canonical 形 WPT at-function-cssom 键域：联合形保壳/
             // 单分量形剥壳/`*` 整段略去；getParameters/returnType 接口面恒剥壳）。
             // k146：@supports 条件轻序列化（css-conditional-4 §support-definition
-            // ——WPT at-function-cssom 不钉 conditionText 形，白空格 canonical
-            // 归一 FIXME(k146+)；Property 臂保AST decoded 原文直拼）。
+            // ——WPT at-function-cssom 不钉 conditionText 形）。k167：委托
+            // css-parser serialize 单源 supports_condition_canon（at-rule() 特征
+            // canonical ＋ at-keyword escape 重编码同源）。
             fn supports_cond_text(c: &zero_css_parser::ast::SupportsCondition) -> String {
-                match c {
-                    zero_css_parser::ast::SupportsCondition::Property(p, v) => {
-                        format!("({}: {})", p, v)
-                    }
-                    zero_css_parser::ast::SupportsCondition::Selector(s) => {
-                        format!("selector({})", s)
-                    }
-                    zero_css_parser::ast::SupportsCondition::FontFormat(f) => {
-                        format!("font-format({})", f)
-                    }
-                    zero_css_parser::ast::SupportsCondition::FontTech(t) => {
-                        format!("font-tech({})", t)
-                    }
-                    zero_css_parser::ast::SupportsCondition::And(cs) => {
-                        cs.iter().map(supports_cond_text).collect::<Vec<_>>().join(" and ")
-                    }
-                    zero_css_parser::ast::SupportsCondition::Or(cs) => {
-                        cs.iter().map(supports_cond_text).collect::<Vec<_>>().join(" or ")
-                    }
-                    zero_css_parser::ast::SupportsCondition::Not(c) => {
-                        format!("not {}", supports_cond_text(c))
-                    }
-                    zero_css_parser::ast::SupportsCondition::GeneralEnclosed(s) => {
-                        format!("({})", s)
-                    }
-                }
+                zero_css_parser::serialize::supports_condition_canon(c)
             }
             // k146：body 条目树节点序列化（css-mixins-1 §conditional-rules CSSOM
             // 物化——shim `_makeFnBodyTree` 树形物化臂共用单源）。折叠面
@@ -4999,6 +4975,28 @@ pub fn register_dom_callbacks(
                 "prelude": canon.prelude,
                 "styleText": canon.style_text,
                 "cssText": format!("{} {}", canon.prelude, body),
+            })
+            .to_string()
+        }),
+    );
+
+    // wptfyi-css 刀 k167：@supports 条件 canonical 化单源回调（css-conditional-5
+    // §supports-at-rule＋cssom-1 CSSSupportsRule；shim replaceSync 空体保留门＋
+    // insertRule 写面共用——`__zw_parse_function_rule` 单实现双通道同型）。
+    // prelude 交 [`parse_supports_condition`]（at-rule() 特征已入 AST）＋
+    // serialize `supports_condition_canon` 单源（at-keyword escape 重编码）。
+    // 非法返空串（调用方裁决语义：replaceSync 空体丢弃形恒同 / insertRule 落
+    // 通用保形臂不抛——写面校验语义不变零回归）。纯函数，无 DOM 状态。
+    // https://drafts.csswg.org/css-conditional-5/#supports-at-rule
+    sandbox.register_callback(
+        "__zw_parse_supports_rule",
+        Box::new(|args: &[String]| -> String {
+            let prelude = args.first().map(String::as_str).unwrap_or("");
+            let Some(cond) = zero_css_parser::parse_supports_condition(prelude) else {
+                return String::new();
+            };
+            serde_json::json!({
+                "condition": zero_css_parser::serialize::supports_condition_canon(&cond),
             })
             .to_string()
         }),

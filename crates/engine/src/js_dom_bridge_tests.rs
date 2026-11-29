@@ -467,3 +467,10 @@ include!("js_dom_bridge_tests/part187_k162_style_supported_pins.rs");
 // 四边聚合读出——CSSOM 简写最短形去重（1/2/3/4 值）＋初始 none＋camelCase
 // gCS 通道。收口 nested-query-containers 页 cs.borderStyle 空串 32F。
 include!("js_dom_bridge_tests/part188_k166_border_style_gcs_pins.rs");
+
+// wptfyi-css k167 刀 常驻钉测（2026-11-29）：@supports at-rule() 特征
+//（css-conditional-5 §supports-at-rule）——replaceSync 空体保留门＋
+// CSSSupportsRule conditionText canonical（at-keyword escape 重编码）＋
+// CSS.supports at-rule() 求值（已知名集合单源）。收口
+// at-supports-at-rule-serialization 页 26F。
+include!("js_dom_bridge_tests/part189_k167_supports_at_rule_pins.rs");

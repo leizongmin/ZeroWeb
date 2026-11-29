@@ -6926,6 +6926,11 @@ fn eval_supports_cond_ast(
         SupportsCondition::And(conds) => conds.iter().all(|c| eval_supports_cond_ast(c, style)),
         SupportsCondition::Or(conds) => conds.iter().any(|c| eval_supports_cond_ast(c, style)),
         SupportsCondition::Not(c) => !eval_supports_cond_ast(c, style),
+        // k167：at-rule() 特征求值（css-conditional-5 §supports-at-rule）——
+        // at-rule 名为引擎已识别集合即真（is_known_at_rule 单源；未实现名如
+        // @starting-style/@doesnotexist 形诚实 false）。
+        // https://drafts.csswg.org/css-conditional-5/#supports-at-rule
+        SupportsCondition::AtRule(name) => zero_css_parser::supports_condition::is_known_at_rule(name),
         SupportsCondition::GeneralEnclosed(_) => false,
     }
 }

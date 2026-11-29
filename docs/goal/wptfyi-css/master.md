@@ -1,3 +1,17 @@
+**2026-11-29 15:1x · 刀167 @supports at-rule() 特征全链（css-conditional-5 解析＋canonical 序列化＋CSSSupportsRule CSSOM＋求值）——css-conditional F2P=38/P2F=0——at-supports-at-rule-serialization 26P/0F 全绿收页——收账（Active）**
+刀167 fix(css)（face ast.rs AtRule 变体＋supports_condition.rs at-rule 臂/decode_at_keyword_ident/is_known_at_rule＋serialize.rs supports_condition_canon＋callbacks.rs __zw_parse_supports_rule 回调＋shim part06.js @supports 臂/replaceSync 空体门＋matcher/bridge 求值臂＋part189 钉测；NOTES-k167-judge.md）＝css-conditional 域单刀 **F2P=38 / P2F=0**（键级差分恒等式双真 2703 键双侧）＝at-supports-at-rule-serialization.tentative **0P/26F→26P/0F 全绿收页**＋js/supports-at-rule.html 13P/12F→24P/1F（残 1F=@starting-style 引擎未接受诚实 false）
+
+- 勘形链：ASARS 26F 全挂 `sheet.cssRules[0].conditionText` undefined→replaceSync 空体 @supports 被丢弃（cssRules 空）＋AST 无 AtRule 变体（`at-rule(...)` 落 GeneralEnclosed 恒 false）→单点 parse_supports_condition 覆盖全部解析面（真样式表/CSS.supports/@function 体/extract）；canonical 序列化＝decode（parse 侧 css-syntax 转义解码：1-6 hex＋终止空白/字面/EOF→U+FFFD）＋escape_css_ident（serialize-an-identifier）配对，页判据三转义形（`@a\ b` 恒等重编码/`\31 23` 前导 digit/`@--\31 23`→`--123` 直写）全对上
+- 求值集合诚实原则：css-conditional-5 §2.1.2「任何上下文会接受该 at-keyword 即 supported」；集合＝引擎已知名 18 个；**@charset 不在集合（规范明注非合法 at-rule）**；@starting-style 引擎未接受→诚实 false
+- P2F 窗口未落库即修复：首代 bin 误收 charset→js 页 key 9 `at-rule(@charset)` expected false got true P2F（k167-b1-diff 捕获）→§2.1.2 注＋页注释双证移除→k167b 代归位 Pass
+- replaceSync 空体门＝先门后推（`__zw_parse_supports_rule` 非法→continue 保持丢弃恒同＝零 P2F 风险）；嵌套 supports_cond_text 委托 canon 单源
+- 门禁：k167 钉测 2 passed（canon 13 形＋eval 9 形含 charset 负例）＋css-parser 3440P/0F（3 钉含）＋style-system 2783P/0F＋engine lib 4386P/4F（k162 账面 pre-existing）＋fmt clean＋clippy 0
+- solo（bin 0c5b41da）：ASARS **26P/0F**＋js 页 **24P/1F**（唯 key 8 starting-style）
+- 电池三腿（bin 0c5b41da 恒，flock 防双发，逐腿 md5_pre=post 无漂移）：conditional 2062P/566F/75TO→**2100P/528F/75TO**＝F2P=38/P2F=0/GONE=NEW=0（F2P 全落 at-rule() 域：ASARS 26＋js 页 12）；mixins 522/0/0 恒等；contain 202/249/5TO 恒等
+- bin 代际：291f8cce（k166）→ c4643481（首代含 charset 误收）→ **0c5b41dad4d06ff7e39d979f4b819c23**（终代）
+- FIXME(k168+) 挂账：@starting-style at-rule 未接受（js 页 key 8）＝引擎侧新 at-rule 域另刀；wire 侧 @supports 分组面 FIXME(compat) 保持；reftest at-supports-at-rule-001..006 为求值臂域外受益页待 make reftest 佐证
+- 下一步：container-parsing.html 32F／css-contain content-visibility-interpolation 42F／nested-query-containers 32F 余链 dom 域 insertAdjacentHTML trap 挂账移交
+
 **2026-11-29 15:0x · 刀166 gCS border 家族聚合读出＋used 宽取整——css-borders F2P=19/P2F=0——border-width-rounding 22P/0F 全绿收页——收账（Active）**
 刀166 fix(css)（face computed_style.rs border-style/border-width 聚合臂＋border_width_to_css 重写＋floor helper＋outline-width 取整＋part188 钉测；NOTES-k166-judge.md）＝css-borders 域单刀 **F2P=19 / P2F=0**＝border-width-rounding.tentative **3P/19F→22P/0F 全绿收页**＋outline-width-rounding 12P/0F 全绿
 
