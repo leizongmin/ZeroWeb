@@ -1,5 +1,5 @@
 **2026-11-29 13:3x · 刀164 style() Range 数学比较域（单位换算/零 number 跨类/var-calc-env/链）——css-conditional F2P=41/P2F=0——收账（Active）**
-刀164 fix(css)（face ast.rs StyleRange 变体＋helpers 顶层比较符扫描＋style_range.rs 新模块求值设施＋matcher 接线＋k164 钉测；NOTES-k164-judge.md）＝css-conditional 域单刀 **F2P=41 / P2F=0**（键级差分恒等式双真 2655 键双侧）＝query-evaluation-style Range 组单根因收口（页 P46→88/F45→3）
+刀164 fix(css)（face ast.rs StyleRange 变体＋helpers 顶层比较符扫描＋style_range.rs 新模块求值设施＋matcher 接线＋k164 钉测；NOTES-k164-judge.md）＝css-conditional 域单刀 **F2P=41 / P2F=0**（键级差分恒等式双真 2703 键双侧，全名键 page::assertion——仅断言名键跨页同名折叠 2655 为 artifact）＝query-evaluation-style Range 组单根因收口（页 P46→88/F45→3）
 
 - 勘形链（k163 FIXME 挂账承前）：k163 后 Range 形（`5 >= 3`/`10px <= 10px < 11px` 链）落 Unknown 恒 false＝query-evaluation-style 残 44F 头部构成；solo 91 键 F2P=41/P2F=0 预验（k164-solo-style-eval-transcript.log）
 - 根因两段：parse 侧 parse_style_condition 叶端无比较符扫描（Range 形整体落 Unknown）；eval 侧无 `<mf-value>` 求值设施（kind 换算/可比性门/链形两两比较全缺）
