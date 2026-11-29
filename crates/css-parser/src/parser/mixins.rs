@@ -796,9 +796,10 @@ fn lookup_or_insert_local(frames: &mut [MixinFrame], orig: &str, seq: usize) -> 
 }
 
 /// k156：展开体顶层按源序切段——顶层 `AtKeyword` 项为段界（extent 扫描
-/// 与 transform 同 helper，语义恒等），其余 token（含声明 run 内嵌样式
-/// 规则——@result 内容物化形）归所在声明 run。段序列＝源序；段界间仅
-/// 分隔符的空 run 不产段。终点截到 len（未闭合 prelude 形防越界）。
+/// 与 transform 同 helper，语义恒等），其余项经 scan_decl_or_rule 整 extent
+/// 归所在声明 run（k161：深度感知——嵌套样式规则块**内部**的 AtKeyword
+/// 非段界，块体不切）。段序列＝源序；段界间仅分隔符的空 run 不产段。
+/// 终点截到 len（未闭合 prelude 形防越界）。
 fn split_top_level_segments(toks: &[Token]) -> Vec<Vec<Token>> {
     let mut segments: Vec<Vec<Token>> = Vec::new();
     let mut cur: Vec<Token> = Vec::new();
@@ -813,8 +814,23 @@ fn split_top_level_segments(toks: &[Token]) -> Vec<Vec<Token>> {
             segments.push(toks[i..end].to_vec());
             i = end;
         } else {
-            cur.push(toks[i].clone());
-            i += 1;
+            // k161：非段界项整 extent 归当前段（scan_decl_or_rule 深度感知——
+            // 块形含配对 `}`、声明形含 `;`）。平扫版在嵌套规则块**内部**遇
+            // AtKeyword 误切段界：`&.a { @apply --m2; }` 被肢解为 `&.a {`（未
+            // 闭合块→选择器空体）/`@apply --m2;`（冒泡隐式 `&` 重父化为顶层
+            // parent）/孤立 `}` 三段——apply-within-mixin 两程捕获展开基错
+            //（.c.b ≠ .c.a.b）。顶层形（声明 run／条件组交错）项序列拼接与
+            // 平扫逐 token 恒等，m5 判据形不变。
+            let (_, next, _) = scan_decl_or_rule(toks, i);
+            let end = next.min(toks.len());
+            if end > i {
+                cur.extend_from_slice(&toks[i..end]);
+                i = end;
+            } else {
+                // depth-0 孤立 `}` 止形（项=单 token，不消耗）——与平扫恒等归段。
+                cur.push(toks[i].clone());
+                i += 1;
+            }
         }
     }
     if !cur.is_empty() {

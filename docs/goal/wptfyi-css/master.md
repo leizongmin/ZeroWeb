@@ -1,3 +1,16 @@
+**2026-11-29 13:0x · 刀161 mixin 挂账红勘形收口——k156 切段假顶层肢解嵌套规则块——收账（Active）**
+刀161 fix(css)（face parser/mixins.rs 切段单点；NOTES-k161-judge.md）＝css-parser 挂账 1 红清零（3437P/0F 全绿）＝css-mixins 电池 P522/F0 恒等
+
+- 挂账勘形：test_apply_within_mixin_forward_reference（k113 e29f73a93 落库，mixin_apply.rs:262）solo got 七产物三异常：`.c.a` 空体＋`@apply --m2` 冒泡落 `.c`＋m2 展开基错 `.c.b`（应 `.c.a.b`）
+- bisect 定谳（姊妹 clone zw-css-bisect-k161 四点串行）：k151 前 9ba8df78a 绿／k151 后 4690b7f75 绿／k153 后 6d57aa75c 绿／**k156 后 9006bec49 红**——k156 中标，k151/k153 排除
+- 根因：k156 `split_top_level_segments` 逐 token 平扫无块深度——嵌套样式规则块**内部** AtKeyword 误当顶层段界，`& .a { @apply --m2; }` 被肢解三段：`& .a {`（未闭合块→`.c.a` 空体）／`@apply --m2;`（冒泡隐式 `&` 重父化顶层 parent→m2 以 `.c` 为基展开→`.c.b` 错基＋`.c` @apply 条目）／孤立 `}`（残段）——got 七条产物逐条吻合
+- 判读巧合（电池域为何恒绿）：apply-within-mixin.html 判读 target `class="a b c"` 全有——烂产物 `.c.b` 与正确 `.c.a.b` 同命中 → b3 P522/F0 无法区分；单测精确选择器形断言抓到（两域差异实证）
+- face：切段 else 分支平扫改 `scan_decl_or_rule` 整 extent 归段（深度感知——块形含配对 `}`、块内 AtKeyword 非段界；顶层形项序列拼接与平扫逐 token 恒等；depth-0 孤立 `}` 止形单 token 归段防游标死循环）
+- 恒等证据：part185 四向钉测全顶层形（m5/m3/m1/@apply 语句形尾段）不受影响；css-parser 3437P/0F（挂账红清零＋零回归）＋style-system 2774P/0F＋clippy 三 crate 0e0w＋fmt clean
+- 电池 css-mixins 腿恒等：cases=43 pass=522 fail=0 timeout=0 unsupported=0（k161-b1-mixins.log，LEG-EXIT=0，transcript 落档 573 行）＝k159/k160 收账态恒等；apply-within-mixin 键 Pass 复核；bin 代际 3db2a97efd → **c407c28dd57b2cdf**
+- 共享树协作：兄弟流两 docs（html-semantics-compat/wptfyi-html master）staged OID 恒等保护全程（OID 备份→restore 对齐→rebase→update-index 回写→checkout-index 还原→ls-files 双证）；bisect 走独立 clone 零树操作（兄弟流 pid 4450 活跃窗）
+- 下一步：engine lib 213 红勘形或 master 计分面高贡献目录或 FIXME(k160+) 挂账面（comma-separated 静态几何/serialization 顶层 3 键/Named Size 域近似）
+
 **2026-11-29 12:5x · 刀160 @container or/boolean/name-only/general-enclosed 解析＋vertical 轴求值＋修订轮六件（tri-state/Named/True 名字门/range_text/ci 特征表/shim conditionText）——收账（Active）**
 刀160 fix(css)（双化身让位接管后单刀两轮：k160 初版 13 文件＋P2F 修复轮 8 文件；NOTES-k160-judge.md VERDICT PASS）＝**css-conditional 域单刀 F2P=114 / P2F=0**（键级差分恒等式双真）
 
