@@ -16233,6 +16233,14 @@
     var pseudoElt = (function (p) {
       if (!p) return '';
       var lc = String(p).toLowerCase();
+      // k178（CSSOM-1 第二参语法门）：无冒号裸名非伪元素选择器——
+      // `<pseudo-element-selector>` 语法以冒号起始，裸名（`getComputedStyle(div,
+      // "before")`）按参数被忽略处理（回落宿主样式）。此前裸名已知形（"before"）
+      // 原样透传投影；投影前移后暴露为 P2F（getComputedStyle-pseudo "no colon" 案
+      // expected 宿主 100px got ::before 槽 50%——b0 echo 门序宿主 used 值恰好同
+      // 期望一致＝双重巧合伪绿）。
+      // https://drafts.csswg.org/cssom-1/#dom-window-getcomputedstyle
+      if (lc.slice(0, 1) !== ':') return '';
       var name = lc.slice(0, 2) === '::' ? lc.slice(2) : lc.slice(0, 1) === ':' ? lc.slice(1) : lc;
       var known = name === 'before' || name === 'after' || name === 'marker' || name === 'placeholder' || name === 'selection'
         || name === 'first-line' || name === 'first-letter' || name === 'backdrop' || name === 'details-content'
