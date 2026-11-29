@@ -787,6 +787,29 @@ fn container_condition_css_text(cond: &zero_css_parser::ContainerCondition) -> S
         // k160（css-conditional-5）：general-enclosed 未知条件——原文（无外层
         // 括号）括号回卷（storage 丢括号与 Size 形同口径）。
         zero_css_parser::ContainerCondition::Unknown(text) => format!("({})", text),
+        // k164（css-conditional-5 style range）：数学比较叶——源序直排
+        // `{left}{op}{right}...`（片段原文保形，空白规范化与 Size range_text
+        // 同口径——op 两侧单空格）；negated 形 `not style(...)` 外卷（Style 叶
+        // 同口径）。driving: query-evaluation-style Range 组 conditionText 面。
+        zero_css_parser::ContainerCondition::StyleRange {
+            left,
+            ops,
+            rights,
+            negated,
+        } => {
+            let mut inner = left.clone();
+            for (op, right) in ops.iter().zip(rights.iter()) {
+                inner.push(' ');
+                inner.push_str(op);
+                inner.push(' ');
+                inner.push_str(right);
+            }
+            if *negated {
+                format!("not style({})", inner)
+            } else {
+                format!("style({})", inner)
+            }
+        }
     }
 }
 

@@ -1,3 +1,17 @@
+**2026-11-29 13:3x · 刀164 style() Range 数学比较域（单位换算/零 number 跨类/var-calc-env/链）——css-conditional F2P=41/P2F=0——收账（Active）**
+刀164 fix(css)（face ast.rs StyleRange 变体＋helpers 顶层比较符扫描＋style_range.rs 新模块求值设施＋matcher 接线＋k164 钉测；NOTES-k164-judge.md）＝css-conditional 域单刀 **F2P=41 / P2F=0**（键级差分恒等式双真 2655 键双侧）＝query-evaluation-style Range 组单根因收口（页 P46→88/F45→3）
+
+- 勘形链（k163 FIXME 挂账承前）：k163 后 Range 形（`5 >= 3`/`10px <= 10px < 11px` 链）落 Unknown 恒 false＝query-evaluation-style 残 44F 头部构成；solo 91 键 F2P=41/P2F=0 预验（k164-solo-style-eval-transcript.log）
+- 根因两段：parse 侧 parse_style_condition 叶端无比较符扫描（Range 形整体落 Unknown）；eval 侧无 `<mf-value>` 求值设施（kind 换算/可比性门/链形两两比较全缺）
+- face 五件：ast.rs `ContainerCondition::StyleRange { left, ops, rights, negated }` 链形保源序；helpers.rs `find_top_level_cmp_ops` 顶层比较符扫描（`>=`/`<=` 最长匹配/`==` 返空保形/引号括号深度感知——attr(...) 括号内 `<` 跳过）＋parse 叶比较符优先＋not 臂翻转；css_wire.rs conditionText StyleRange 臂；matcher/style_range.rs 新模块（mod.rs 超限拆出）——`MfKind` 六类＋`parse_mf_literal` 单位换算＋`eval_style_range_operand`（-- 直读/var 一层查表+缺省/calc substitution+kind 判定/env safe-area 0px 缺省/attr FIXME(k165)）＋`mf_comparable`（同 kind；零 number 仅与 length 跨类——`0 = 0px` true `0 = 0deg` false）＋`eval_style_range_chain` 源序两两 AND；matcher/mod.rs eval 臂接线＋cond_has_unknown StyleRange→false
+- kind 可比性页判据归纳：同 kind 标量（Length→px/Angle→deg/Time→ms/Resolution→dpi）；零 number×length 跨类可比；非零 number×dimension 与 Percentage×Length 不可比；invalid=false
+- 调试插曲：strip_fn 初版只剥尾括号未剥 `name(` 前缀（calc inner 带前缀字母误判 Length/var-env 查表 miss）——临时探针 --nocapture 定谳后修复，探针已删；R2 钉测笔误 `3px >= 3px`（恒 true）改 `3px > 3px` 锚严格大于
+- 门禁：k164 钉测 4 passed（R1 树形/R2 字面量单位换算/R3 零 number 跨类/R4 跨类 invalid/R5 custom 直读/R6 var+calc/R7 calc 裸 --x invalid/R8 双操作符链/R9 env/R10 attr 保形锚）＋k163 两挂账锚按计划换锚（S1d Unknown→StyleRange/S13 false→true）＋css-parser 3437P/0F＋style-system 2780P/0F＋clippy 三 crate 0e0w＋fmt clean
+- 电池三腿：conditional P2018→**2059** F610→**569** TO75 恒＝**F2P=41/P2F=0/GONE=NEW=0**（k164-b1-diff-conditional.txt；41 F2P 全落 style() Range 组零外溢，页残 3F＝attr 组）；mixins P522/F0 恒等；contain P202/F249/TO5 恒等
+- bin 代际：42f3aba7d8f0794f（k163）→ 9877bfea6459f6703548d7b1d1870926（k164）
+- FIXME(k165) 挂账：attr() substitution 域（typed attr → length 需 ContainerContext 元素属性快照通道；query-evaluation-style 残 3F 全为此域）；prelude or any 循环 unknown 泄漏面顺带核
+- 下一步：k165 attr() substitution 域或 master 计分面高贡献目录或 engine lib 4F 红勘形
+
 **2026-11-29 13:1x · 刀163 style-query 内层组合域（括号等值/not/and-or/unknown 整树守卫）——css-conditional F2P=11/P2F=0——收账（Active）**
 刀163 fix(css)（face css-parser helpers.rs parse_style_condition 单点＋k163 钉测；NOTES-k163-judge.md）＝css-conditional 域单刀 **F2P=11 / P2F=0**（键级差分恒等式双真 2703=2007+621+75=2018+610+75）＝query-evaluation-style 布尔组合组单根因收口
 

@@ -30,6 +30,8 @@ mod k158_container_cond_pins;
 mod k159_revert_result_pins;
 /// k163：style-query 内层组合域钉测（括号等值/not/and-or/unknown 守卫）。
 mod k163_style_query_pins;
+/// k164：style() Range 数学比较域钉测（单位换算/零 number 跨类/var-calc-env/链）。
+mod k164_style_range_pins;
 /// k135：伪元素存储槽 background 判据扩面（CSS Shadow Parts §3.2.2）。
 mod kc5r135_slot_gate;
 /// k136：异种伪元素槽表＋first-line/first-letter part 通道 plumbing。

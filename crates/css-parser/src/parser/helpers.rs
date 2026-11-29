@@ -169,6 +169,52 @@ fn find_top_level_word(text: &str, word: &'static str) -> Option<usize> {
     None
 }
 
+/// 找顶层（括号深度 0 且不在引号串内）数学比较操作符（css-values-4 §10.3
+/// `<mf-lt>|<mf-gt>|<mf-eq>`：`<`/`>`/`<=`/`>=`/`=`，两字节形最长匹配），
+/// 返回 (op, 字节起点) 源序列表。`==` 双等形不属 mf 比较（返回空——调用方
+/// 落 Unknown 保形，k160 收账注先例）；attr()/calc() 括号内比较符由深度感知
+/// 跳过。k164。
+fn find_top_level_cmp_ops(text: &str) -> Vec<(String, usize)> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    let mut quote: Option<u8> = None;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        match quote {
+            Some(q) => {
+                if b == q {
+                    quote = None;
+                }
+            }
+            None => match b {
+                b'\'' | b'"' => quote = Some(b),
+                b'(' => depth += 1,
+                b')' => depth -= 1,
+                b'<' | b'>' | b'=' if depth == 0 => {
+                    // `==` 双等形＝非 mf 比较（保形落 Unknown 通道）。
+                    if b == b'=' && i + 1 < bytes.len() && bytes[i + 1] == b'=' {
+                        return Vec::new();
+                    }
+                    let two = i + 1 < bytes.len() && bytes[i + 1] == b'=';
+                    let op = if two {
+                        format!("{}=", b as char)
+                    } else {
+                        (b as char).to_string()
+                    };
+                    out.push((op, i));
+                    i += if two { 2 } else { 1 };
+                    continue;
+                }
+                _ => {}
+            },
+        }
+        i += 1;
+    }
+    out
+}
+
 /// 解析 style-query 条件内容（`style(` 之内、`)` 之前的文本）。
 ///
 /// `<style-query>`（css-conditional-5 §container style queries）：not 前缀／
@@ -206,6 +252,12 @@ pub(super) fn parse_style_condition(inner: &str) -> Option<ContainerCondition> {
                 }
                 leaf
             }
+            mut leaf @ ContainerCondition::StyleRange { .. } => {
+                if let ContainerCondition::StyleRange { ref mut negated, .. } = leaf {
+                    *negated = !*negated;
+                }
+                leaf
+            }
             other => ContainerCondition::Not(Box::new(other)),
         });
     }
@@ -232,10 +284,38 @@ pub(super) fn parse_style_condition(inner: &str) -> Option<ContainerCondition> {
         return Some(ContainerCondition::And(Box::new(left), Box::new(right)));
     }
 
+    // 叶：Range 数学比较形优先（css-values-4 §10.3 `<mf-lt>|<mf-gt>|<mf-eq>`——
+    // 顶层比较符存在即 Range 叶，`--x >= 3` 等以 `--` 开头的自定义属性比较形
+    // 同样进此臂；attr(xyzzy type(<length>)) 括号内 `<` 由深度感知跳过）。链形
+    // 至多双 op（css-values-4 mf comparison 语法上界）；操作数空/`==` 形/越界
+    // 链落 Unknown 保形。k164：此前 Range 形按等值叶 miss 或 Unknown（恒 false）。
+    let cmp_ops = find_top_level_cmp_ops(text);
+    if !cmp_ops.is_empty() {
+        let left = text[..cmp_ops[0].1].trim().to_string();
+        let mut op_names = Vec::new();
+        let mut rights = Vec::new();
+        for (i, (op, pos)) in cmp_ops.iter().enumerate() {
+            let start = pos + op.len();
+            let end = cmp_ops.get(i + 1).map(|(_, p)| *p).unwrap_or(text.len());
+            op_names.push(op.clone());
+            rights.push(text[start..end].trim().to_string());
+        }
+        if left.is_empty() || rights.iter().any(|r| r.is_empty()) || op_names.len() > 2 {
+            if !text.is_empty() {
+                return Some(ContainerCondition::Unknown(text.to_string()));
+            }
+            return None;
+        }
+        return Some(ContainerCondition::StyleRange {
+            left,
+            ops: op_names,
+            rights,
+            negated: false,
+        });
+    }
+
     // 叶：`--` 开头等值形（无值＝属性已设置即真；有值＝token 序列空白折叠
-    // 比较）。Range 数学比较形（`--x >= 3` 等，`--` 开头但含比较符）k163 先按
-    // 等值叶 miss（property 含比较符快照必 miss＝false，与旧实现恒等——
-    // FIXME(k163+) k164 扩叶型）。
+    // 比较）。
     if text.starts_with("--") {
         let (property, value) = match text.find(':') {
             Some(idx) => {

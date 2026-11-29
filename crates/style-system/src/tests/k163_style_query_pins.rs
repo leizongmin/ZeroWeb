@@ -75,12 +75,12 @@ fn test_k163_style_query_parse_pins() {
     assert!(matches!(&**l, ContainerCondition::Style { .. }), "S1c left style");
     assert!(matches!(&**r, ContainerCondition::And(_, _)), "S1c right nested and");
 
-    // S1d：Range 数学比较形落 Unknown 保形（FIXME(k163+) k164 扩叶型锚——
-    // query-evaluation-style Range 组恒 false 现状保持）。
+    // S1d：Range 数学比较形落 StyleRange 叶（k164 已接管扩叶——k163 时锚
+    // Unknown 现状，域交接后换锚新树形）。
     let cond = k163_style_cond("@container style(5 >= 3) { #inner { --x: 1; } }");
     assert!(
-        matches!(&cond, ContainerCondition::Unknown(_)),
-        "S1d range unknown, got {:?}",
+        matches!(&cond, ContainerCondition::StyleRange { .. }),
+        "S1d range StyleRange, got {:?}",
         cond
     );
 }
@@ -122,6 +122,7 @@ fn test_k163_style_query_eval_pins() {
     );
     // S12：general-enclosed 函数形 unknown。
     assert_eq!(k163_applied("unknown((--foo: bar))"), "false", "S12 unknown function");
-    // S13：Range 数学比较形恒 false 保形（k164 挂账锚）。
-    assert_eq!(k163_applied("5 >= 3"), "false", "S13 range form false anchor");
+    // S13：Range 数学比较形求值（k164 已接管——k163 时锚恒 false 现状，
+    // 域交接后换锚求值真值）。
+    assert_eq!(k163_applied("5 >= 3"), "true", "S13 range form eval true");
 }

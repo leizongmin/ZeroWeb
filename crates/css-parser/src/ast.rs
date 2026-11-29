@@ -722,6 +722,23 @@ pub enum ContainerCondition {
     /// 求值恒 false（unknown 永不匹配，`not unknown` 亦然）。存原文（无外层
     /// 括号）供序列化回卷。k160。
     Unknown(String),
+    /// style() Range 数学比较叶（css-conditional-5 `<style-test>` range 形，
+    /// css-values-4 §10.3 数学比较——`style(5 >= 3)`/`style(--x >= --y)`/
+    /// `style(10px <= 10px < 11px)` 双操作符链。片段存原文供序列化回卷；
+    /// 操作数求值（字面量/`--custom`/`var()`/`calc()`/`env()`）在求值端。
+    /// k164。
+    StyleRange {
+        /// 左操作数原文（dimension/number 字面量、`--custom`、`var(...)`、
+        /// `calc(...)`、`env(...)`）。
+        left: String,
+        /// 操作符链（1 或 2 个——css-values-4 数学比较至多双 op 源序链：
+        /// `<`/`>`/`<=`/`>=`/`=`）。
+        ops: Vec<String>,
+        /// 右操作数原文（与 ops 等长——单 op 1 个、双 op 链 2 个）。
+        rights: Vec<String>,
+        /// `not` 前缀否定（style-query not 形经 parse 递归下翻）。
+        negated: bool,
+    },
 }
 
 /// 容器尺寸条件。

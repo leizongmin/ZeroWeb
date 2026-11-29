@@ -3,6 +3,9 @@
 //! 实现选择器与 DOM 元素的匹配逻辑，从右到左遍历选择器部分，
 //! 检查标签名、ID、类、属性和伪类。
 
+/// k164：style() Range 数学比较求值（独立模块——本文件超 2000 行上限不再扩）。
+pub(crate) mod style_range;
+
 /// 匹配声明结果类型：(属性名, 属性值, 是否important, 特异性, 层索引)
 pub(crate) type MatchingDecl = (String, String, bool, (u32, u32, u32), Option<usize>);
 
@@ -1252,7 +1255,7 @@ fn cond_has_unknown(condition: &zero_css_parser::ast::ContainerCondition, ctx: &
         CC::And(l, r) | CC::Or(l, r) => cond_has_unknown(l, ctx) || cond_has_unknown(r, ctx),
         CC::Named(_, inner) => cond_has_unknown(inner, ctx),
         CC::Size(sc) | CC::InlineSize(sc) => size_cond_unknown(sc, ctx),
-        CC::Style { .. } | CC::True => false,
+        CC::Style { .. } | CC::StyleRange { .. } | CC::True => false,
     }
 }
 
@@ -1392,6 +1395,31 @@ fn eval_container_cond_one(
             return (matched != *negated) != negated_outer;
         }
 
+        // k164（css-conditional-5 style range / css-values-4 §10.3 数学比较）：
+        // Range 叶——操作数求值（字面量/--custom/var()/calc()/env()；attr()
+        // invalid 挂 FIXME(k165)）→ kind 可比性门 → 链形源序两两比较 AND。
+        // invalid = false（查询不应用，规范行为）；快照缺席同 Style 臂 false。
+        // 求值设施在 [`style_range`]（本文件超限拆出）。
+        if let zero_css_parser::ast::ContainerCondition::StyleRange {
+            left,
+            ops,
+            rights,
+            negated,
+        } = condition
+        {
+            let custom = if let Some(name) = rule_name {
+                ctx.style_named
+                    .iter()
+                    .rev()
+                    .find(|(n, _)| n == name)
+                    .and_then(|(_, c)| c.clone())
+            } else {
+                ctx.nearest_custom.clone()
+            };
+            let matched = style_range::eval_style_range_chain(left, ops, rights, custom.as_ref());
+            return (matched != *negated) != negated_outer;
+        }
+
         // k158（css-contain-3）：`and` 逻辑组合——两半递归 eval_one 布尔化
         // and；unknown 半按既有惯例 false 传播（1205 区同语义）；not 包裹形
         // 经 negated_outer 尾取反（`not (a and b)` ＝ 两半 and 后取反）。
@@ -1412,6 +1440,7 @@ fn eval_container_cond_one(
             zero_css_parser::ast::ContainerCondition::Size(s)
             | zero_css_parser::ast::ContainerCondition::InlineSize(s) => s,
             zero_css_parser::ast::ContainerCondition::Style { .. } => unreachable!("已在上方处理"),
+            zero_css_parser::ast::ContainerCondition::StyleRange { .. } => unreachable!("已在上方处理"),
             zero_css_parser::ast::ContainerCondition::Not(_) => unreachable!("已在上方解包"),
             zero_css_parser::ast::ContainerCondition::And(..) => unreachable!("已在上方处理"),
             zero_css_parser::ast::ContainerCondition::Or(..) => unreachable!("已在上方处理"),
