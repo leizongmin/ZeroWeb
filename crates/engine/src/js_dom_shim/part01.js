@@ -9304,7 +9304,7 @@
                 var _t84rn = baseRecord.nextSibling || null;
                 // T84：锚重定向写出新值 → 桶增量缓存作废（同 `added` 臂锚改写检出）。
                 if (_npLn.nextSibling !== _t84rn) {
-                  _npLn.nextSibling = _t84rn;
+                  _zwK91Set(_npLn, 'nextSibling',  _t84rn);
                   if (typeof _zwOcInvalidateAnchorKey === 'function') {
                     _zwOcInvalidateAnchorKey(sel != null ? sel : (handle != null ? '_h:' + handle : null), _npE);
                   }
@@ -9530,10 +9530,10 @@
       record.removedNodes = toProxies(removedSels);
       if (typeof _makeProxy === 'function') {
         if (prevSel) {
-          try { record.previousSibling = _makeProxy(prevSel, null); } catch (_eMoNps) {}
+          try { _zwK91Set(record, 'previousSibling',  _makeProxy(prevSel, null)); } catch (_eMoNps) {}
         }
         if (nextSel) {
-          try { record.nextSibling = _makeProxy(nextSel, null); } catch (_eMoNns) {}
+          try { _zwK91Set(record, 'nextSibling',  _makeProxy(nextSel, null)); } catch (_eMoNns) {}
         }
       }
     }

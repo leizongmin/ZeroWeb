@@ -5474,9 +5474,9 @@
   function _zwParseEl(info) {
     info = info || {};
     var tag = info.tag || '';
-    this.nodeType = 1;
+    _zwK91Set(this, 'nodeType',  1);
     this.tagName = tag.toUpperCase();
-    this.nodeName = this.tagName;
+    _zwK91Set(this, 'nodeName',  this.tagName);
     this.localName = tag;
     this.id = info.id || '';
     this.className = info.cls || '';
@@ -5985,7 +5985,7 @@
       // runInvalidSelectorTestMatches 的 `root.ownerDocument.defaultView.DOMException`
       // 对 clone 产物读，缺字段 'reading defaultView' TypeError 整簇崩）。
       if (cloned && this._zwOwnerDoc) {
-        try { cloned.ownerDocument = this._zwOwnerDoc; } catch (_e156od2) {}
+        try { _zwK91Set(cloned, 'ownerDocument',  this._zwOwnerDoc); } catch (_e156od2) {}
       }
       return cloned;
     }
@@ -6215,8 +6215,8 @@
   // DOMParser 解析出的 Document（只读）。querySelector/getElementById/body 经 host 回调重解析。
   function _zwParsedDoc(html) {
     this._html = html;
-    this.nodeType = 9;
-    this.nodeName = '#document';
+    _zwK91Set(this, 'nodeType',  9);
+    _zwK91Set(this, 'nodeName',  '#document');
     this.documentElement = this.querySelector('html');
     this.head = this.querySelector('head');
     this.body = this.querySelector('body');
@@ -6444,12 +6444,12 @@
     });
   }
   function _zwXmlNode(type, name) {
-    this.nodeType = type;
-    this.nodeName = name;
+    _zwK91Set(this, 'nodeType',  type);
+    _zwK91Set(this, 'nodeName',  name);
     var ci = name.indexOf(':');
     this.localName = ci >= 0 ? name.slice(ci + 1) : name;
-    this.childNodes = [];
-    this.parentNode = null;
+    _zwK91Set(this, 'childNodes',  []);
+    _zwK91Set(this, 'parentNode',  null);
     this.namespaceURI = null;
     this.nodeValue = type === 3 ? '' : null;
     this._attrs = {};
@@ -6474,7 +6474,7 @@
     if (c && c.parentNode && c.parentNode.removeChild) {
       try { c.parentNode.removeChild(c); } catch (_k30xr) {}
     }
-    c.parentNode = this;
+    _zwK91Set(c, 'parentNode',  this);
     this.childNodes.push(c);
     // s10k30 刀㉚（wptfyi-dom）：运行时 handle 元素插入 _zwXmlNode 文档树（XML/
     // XHR responseXML doc——WPT adopted-callback XHR 类 `doc.documentElement
@@ -6525,7 +6525,7 @@
         'NotFoundError');
     }
     this.childNodes.splice(_k35xi, 1);
-    try { c.parentNode = null; } catch (_e35xp) {}
+    try { _zwK91Set(c, 'parentNode',  null); } catch (_e35xp) {}
     try {
       if (c.nodeType === 1 && typeof _ceApplyConn === 'function') _ceApplyConn(c, false);
     } catch (_e35xrc) {}
@@ -6575,7 +6575,7 @@
     var name = String(qname == null ? '' : qname);
     var el = new _zwXmlNode(1, name);
     try { el.namespaceURI = ns == null ? null : String(ns); } catch (_k30nse) {}
-    el.ownerDocument = this;
+    _zwK91Set(el, 'ownerDocument',  this);
     var _k30self = el;
     el.attachShadow = function (init) {
       return globalThis.Element.prototype.attachShadow.call(_k30self, init);
@@ -6746,7 +6746,7 @@
           if (_r186Open) {
             var _r186Name = _r186Open[0].slice(1, -1).split(/[\s/>]/)[0] || _r186Tag;
             _r186root.tagName = _r186Name;
-            _r186root.nodeName = _r186Name;
+            _zwK91Set(_r186root, 'nodeName',  _r186Name);
           }
           // namespaceURI：默认 xmlns 声明读源串根标签（XML ns 语义最小面——
           // importNode adopt 大写化按 HTML ns 判定，见 part06 R186）。
@@ -6849,13 +6849,13 @@
       // 记录；旧产物无 appendChild 直接 not-a-function 整用例中断）。子存 childNodes
       // 数组（spec reparent 语义：先从旧父摘除）；textContent setter 走 replace-all
       //（removed=旧子快照，added=[新文本节点]——与主文档 R189 语义同款）。
-      n.childNodes = [];
+      _zwK91Set(n, 'childNodes',  []);
       n.children = [];
       n.appendChild = function (c) {
         if (!c) return c;
         if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_e189rp) {} }
         n.childNodes.push(c);
-        try { c.parentNode = n; } catch (_e189pp) {}
+        try { _zwK91Set(c, 'parentNode',  n); } catch (_e189pp) {}
         if (c.nodeType === 1) n.children.push(c);
         return c;
       };
@@ -6863,7 +6863,7 @@
         for (var _r189i = 0; _r189i < n.childNodes.length; _r189i++) {
           if (n.childNodes[_r189i] === c) {
             n.childNodes.splice(_r189i, 1);
-            try { c.parentNode = null; } catch (_e189pn) {}
+            try { _zwK91Set(c, 'parentNode',  null); } catch (_e189pn) {}
             var _r189ci = n.children.indexOf(c);
             if (_r189ci >= 0) n.children.splice(_r189ci, 1);
             return c;
@@ -6899,7 +6899,7 @@
         set: function (v) {
           var _r189val = (v === null || v === undefined) ? '' : String(v);
           var _r189old = n.childNodes.slice();
-          n.childNodes = [];
+          _zwK91Set(n, 'childNodes',  []);
           n.children = [];
           if (_r189val !== '') {
             var _r189t = d.createTextNode(_r189val);
@@ -6945,7 +6945,7 @@
       var _nsStr = (ns == null) ? '' : String(ns);
       n.namespaceURI = _nsStr || null;
       var c = String(q).indexOf(':');
-      if (c > 0) { n.prefix = String(q).slice(0, c); n.localName = String(q).slice(c + 1); n.tagName = String(q); n.nodeName = String(q); }
+      if (c > 0) { n.prefix = String(q).slice(0, c); n.localName = String(q).slice(c + 1); n.tagName = String(q); _zwK91Set(n, 'nodeName',  String(q)); }
       return n;
     };
     // R189（js-dom M4）：DOMParser 文档可变面三工厂——createTextNode/createComment/
@@ -7002,7 +7002,7 @@
         throw new (globalThis.DOMException || Error)("The data provided contains '?>'.", 'InvalidCharacterError');
       }
       var pi = _zwMPiFromBogus('?' + t + ' ' + dd2 + '?', null);
-      pi.ownerDocument = d;
+      _zwK91Set(pi, 'ownerDocument',  d);
       // R123：自观测键（observe(pi) 直接命中，无祖先可回落——xml-dom source 的
       // MutationObserver observe/takeRecords 簇）。
       pi.__zwMoSelfKey = 'zwpi:' + (d._zwPiSeq = (d._zwPiSeq || 0) + 1);

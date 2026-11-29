@@ -3509,8 +3509,8 @@ fn r271_removechild_plain_child_in_registry() {
     ].join("\n");
     let out = sandbox.execute(&js).unwrap().value;
     assert_eq!(
-        out, "kids=#cdata-section:1234;#text:9012; c2parent=live|range6=#cdata-section:12;#text:; so=1",
-        "R271 removeChild plain-child registry splice: CDATA mid removed from normal element parent (childNodes contract); parentNode slot of the XML-realm wrapper is a closure (documented limitation); range-6 shape deleteContents trims both ends + removes middle + collapses to (p,1)"
+        out, "kids=#cdata-section:1234;#text:9012; c2parent=null|range6=#cdata-section:12;#text:; so=1",
+        "R271 removeChild plain-child registry splice: CDATA mid removed from normal element parent (childNodes contract); c2.parentNode===null post-removal is the spec outcome (DOM #concept-node-remove) - knife-91 _zwK91Set defineProperty writes through the XML-realm wrapper closure that swallowed plain assignment (base pinned the old swallow as 'live'); range-6 shape deleteContents trims both ends + removes middle + collapses to (p,1)"
     );
 }
 

@@ -1464,7 +1464,7 @@
         } while (guard++ < 100000);
         return null;
       }
-      walker.parentNode = _guarded(function () {
+      _zwK91Set(walker, 'parentNode',  _guarded(function () { // 刀91 写点迁移
         materialize();
         var node = currentNodeVal;
         var guard = 0;
@@ -1475,11 +1475,11 @@
           }
         }
         return null;
-      });
-      walker.firstChild = _guarded(function () { materialize(); return navKids('first'); });
-      walker.lastChild = _guarded(function () { materialize(); return navKids('last'); });
-      walker.nextSibling = _guarded(function () { materialize(); return navSiblings('next'); });
-      walker.previousSibling = _guarded(function () { materialize(); return navSiblings('previous'); });
+      }));
+      _zwK91Set(walker, 'firstChild',  _guarded(function () { materialize(); return navKids('first'); }));
+      _zwK91Set(walker, 'lastChild',  _guarded(function () { materialize(); return navKids('last'); }));
+      _zwK91Set(walker, 'nextSibling',  _guarded(function () { materialize(); return navSiblings('next'); }));
+      _zwK91Set(walker, 'previousSibling',  _guarded(function () { materialize(); return navSiblings('previous'); }));
     }
     // R82：NodeIterator 的 referenceNode/pointerBeforeReferenceNode 同步钩子——**必须在
     // lazy nextNode/previousNode 定义之后**包装（R51 重赋值覆盖了 R2981 前的旧 wrapper，
@@ -9697,7 +9697,7 @@
       // 恒深复制 childNodes；importNode 浅变体 spec 期望 childNodes 空 + firstChild
       // null。深变体不受影响）。
       if (!isDeep && copy && copy.nodeType === 1 && copy.childNodes && copy.childNodes.length) {
-        copy.childNodes = [];
+        _zwK91Set(copy, 'childNodes',  []);
         copy.children = [];
       }
       // adopt：副本子树 ownerDocument 全指本文档（spec concept-node-adopt 递归）。
@@ -9712,7 +9712,7 @@
               get: function () { return globalThis.document; },
               configurable: true,
             });
-          } catch (_eOd) { n.ownerDocument = globalThis.document; }
+          } catch (_eOd) { _zwK91Set(n, 'ownerDocument',  globalThis.document); }
           // R186（js-dom M4）：HTML 文档 adopt 的**HTML ns 元素** tagName/nodeName ASCII
           // 大写（spec `dom-element-tagname`——HTML-uppercased local name 随文档 HTML-ness
           // 重算；WPT Element-tagName "tagName should be updated when changing
@@ -9728,7 +9728,7 @@
             }
             try {
               n.tagName = _r186Up;
-              n.nodeName = _r186Up;
+              _zwK91Set(n, 'nodeName',  _r186Up);
             } catch (_e186u) {}
           }
           if (n.nodeType === 1 && !(Object.getOwnPropertyDescriptor(n, 'firstChild') || {}).get) {
@@ -10016,7 +10016,7 @@
               var k = p.childNodes || [];
               var ix = k.indexOf(dt);
               if (ix >= 0) k.splice(ix, 1);
-              dt.parentNode = null;
+              _zwK91Set(dt, 'parentNode',  null);
             } catch (_e192r2) {}
           },
         };
@@ -11271,7 +11271,7 @@
           if (_r192di >= 0) _r192dk.splice(_r192di, 1);
         } catch (_e192ds) {}
         try {
-          c.parentNode = null;
+          _zwK91Set(c, 'parentNode',  null);
           // getter-only accessor 时赋值静默 no-op——defineProperty 兜底（R191 同款教训）。
           if (c.parentNode !== null && c.parentNode !== undefined) {
             Object.defineProperty(c, 'parentNode', { value: null, writable: true, configurable: true });
@@ -11310,7 +11310,7 @@
         //（host 快照无 sel-based comment API，走 _zwNodeParent 反链 + doc 子视图近似）。
         if (_nt152 === 8 || _nt152 === 7 || _nt152 === 10) {
           try {
-            var _dc152 = this.childNodes || (this.childNodes = []);
+            var _dc152 = this.childNodes || (_zwK91Set(this, 'childNodes',  []));
             if (_dc152.indexOf(c) < 0) _dc152.push(c);
             if (typeof c.__zwHandle === 'string' && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
               _zwNodeParent[c.__zwHandle] = { parentHandle: null, parentSel: null, nextSibling: null };
@@ -11328,7 +11328,7 @@
               'A Document cannot contain more than one Element.', 'HierarchyRequestError');
           }
           try {
-            if (!(this.childNodes)) this.childNodes = [];
+            if (!(this.childNodes)) _zwK91Set(this, 'childNodes',  []);
             this.childNodes.push(c);
           } catch (_e152b) {}
         }
@@ -13272,7 +13272,7 @@
             })(frag);
             return out;
           },
-          appendChild: function (c) { frag.childNodes.push(c); try { c.parentNode = frag; } catch (_eCcfAp) {} return c; },
+          appendChild: function (c) { frag.childNodes.push(c); try { _zwK91Set(c, 'parentNode',  frag); } catch (_eCcfAp) {} return c; },
           // dc2-s10k9（刀⑨）：spec #dom-range-createcontextualfragment 返回的
           // DocumentFragment 须有 isEqualNode（Node 接口成员；WPT
           // createContextualFragment.html testEquivalence 9 脸
@@ -13301,7 +13301,7 @@
                   for (var j5c = 0; j5c < k5c.length; j5c++) stampCcf(k5c[j5c]);
                 })(built);
               }
-              try { if (!built.ownerDocument) built.ownerDocument = doc; } catch (_eCcfOd) {}
+              try { if (!built.ownerDocument) _zwK91Set(built, 'ownerDocument',  doc); } catch (_eCcfOd) {}
               frag.childNodes.push(built);
             }
           } catch (_eCcf) {}
@@ -13442,7 +13442,7 @@
                 var _r3kIdx = _r3kArr.indexOf(_r3kc);
                 if (_r3kIdx >= 0) {
                   _r3kArr.splice(_r3kIdx, 1);
-                  _r3kc.parentNode = null;
+                  _zwK91Set(_r3kc, 'parentNode',  null);
                   _mo_notify(_r3kCSel, _r3kCHdl, { type: 'childList', addedNodes: [], removedNodes: [_r3kc] });
                 }
               } catch (_eR3kLr) {}
@@ -14567,7 +14567,7 @@
             try {
               if (kids[j] && typeof kids[j].__zwHandle !== 'string'
                 && kids[j].parentNode == null) {
-                kids[j].parentNode = f;
+                _zwK91Set(kids[j], 'parentNode',  f);
               }
             } catch (_eR234p) {}
           }
@@ -26155,10 +26155,10 @@ function _zwRegisterTextEl(el, handle, sel, text) {
       try { Object.setPrototypeOf(nt, globalThis.Text.prototype); } catch (_eK19tp) {}
     }
     var _k19old = node.nextSibling;
-    node.nextSibling = nt;
-    nt.previousSibling = node;
-    nt.nextSibling = _k19old;
-    if (_k19old) { try { _k19old.previousSibling = nt; } catch (_eK19pb) {} }
+    _zwK91Set(node, 'nextSibling',  nt);
+    _zwK91Set(nt, 'previousSibling',  node);
+    _zwK91Set(nt, 'nextSibling',  _k19old);
+    if (_k19old) { try { _zwK91Set(_k19old, 'previousSibling',  nt); } catch (_eK19pb) {} }
     if (!entry.nodes) entry.nodes = [node];
     var _k19i = entry.nodes.indexOf(node);
     if (_k19i >= 0) entry.nodes.splice(_k19i + 1, 0, nt);
@@ -26279,10 +26279,10 @@ function _zwRegisterTextEl(el, handle, sel, text) {
     if (_k19r >= 0) entry.nodes.splice(_k19r, 1);
     node.__zwDetached = true;
     var _k19pv = node.previousSibling, _k19nx = node.nextSibling;
-    if (_k19pv) { try { _k19pv.nextSibling = _k19nx; } catch (_eK19rs) {} }
-    if (_k19nx) { try { _k19nx.previousSibling = _k19pv; } catch (_eK19rp) {} }
-    node.previousSibling = null;
-    node.nextSibling = null;
+    if (_k19pv) { try { _zwK91Set(_k19pv, 'nextSibling',  _k19nx); } catch (_eK19rs) {} }
+    if (_k19nx) { try { _zwK91Set(_k19nx, 'previousSibling',  _k19pv); } catch (_eK19rp) {} }
+    _zwK91Set(node, 'previousSibling',  null);
+    _zwK91Set(node, 'nextSibling',  null);
     _k19SyncWritten();
   };
   // remove 后 head parentNode 读 null（spec ChildNode.remove——脱挂语义；未脱挂

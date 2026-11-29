@@ -2419,9 +2419,9 @@
             : (function () { try { return _r366EffDoc._zwCERegistry || null; } catch (_e366r) { return null; } })();
           var _r366kids = [];
           try { _r366kids = _zwMBuildBodyTree(String(v == null ? '' : v)).childNodes; } catch (_e366s) { _r366kids = []; }
-          this.childNodes = _r366kids;
+          _zwK91Set(this, 'childNodes',  _r366kids);
           for (var _r366j = 0; _r366j < _r366kids.length; _r366j++) {
-            try { _r366kids[_r366j].parentNode = this; } catch (_r366p) {}
+            try { _zwK91Set(_r366kids[_r366j], 'parentNode',  this); } catch (_r366p) {}
             try {
               var _r366fod = _r366EffDoc;
               Object.defineProperty(_r366kids[_r366j], 'ownerDocument', {
@@ -11898,7 +11898,7 @@
     if (!node || typeof node !== 'object') return;
     try {
       Object.defineProperty(node, 'parentNode', { value: parent, writable: true, configurable: true });
-    } catch (_eFpl) { try { node.parentNode = parent; } catch (_eFpl2) {} }
+    } catch (_eFpl) { try { _zwK91Set(node, 'parentNode',  parent); } catch (_eFpl2) {} }
   }
   // t7（js-dom P15 修复，对偶面）：plain 父摘除 handle 子时同步摘 host——append 侧
   // （plain appendChild 的 t7 段）已把该子树落 host，摘除不发 wire 会在 live Document
@@ -12515,7 +12515,7 @@
         // `root.ownerDocument.defaultView.DOMException`——clone 产物缺此字段直接
         // 'reading defaultView' TypeError 整簇 subtest 崩）。
         if (n.ownerDocument !== undefined) {
-          try { o2.ownerDocument = n.ownerDocument; } catch (_e156od) {}
+          try { _zwK91Set(o2, 'ownerDocument',  n.ownerDocument); } catch (_e156od) {}
         }
         // s9-registries 刀①：克隆件继承源 registry 槽位（whatwg/html#10854 克隆步骤
         // ——registry 随元素克隆；attribute 页 "Cloning ... null registry" 断言面，
@@ -12534,7 +12534,7 @@
             var cc = _zwDeepCloneEl(cs[j], true);
             if (cc) {
               if (_r156OD !== undefined && cc.ownerDocument === undefined) {
-                try { cc.ownerDocument = _r156OD; } catch (_e156od3) {}
+                try { _zwK91Set(cc, 'ownerDocument',  _r156OD); } catch (_e156od3) {}
               }
               o2.appendChild(cc);
             }
@@ -12816,7 +12816,7 @@
     if (element.__zwHandle && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
       _zwNodeParent[element.__zwHandle] = { parentSel: null, parentHandle: null, plainParent: this, nextSibling: null };
     } else {
-      try { element.parentNode = this; } catch (_e293pp) {}
+      try { _zwK91Set(element, 'parentNode',  this); } catch (_e293pp) {}
     }
     if (pos293 === 'afterbegin') this.childNodes.unshift(element);
     else if (pos293 === 'beforeend') this.childNodes.push(element);
@@ -12850,7 +12850,7 @@
     var doc293 = (this.ownerDocument && typeof this.ownerDocument.createTextNode === 'function')
       ? this.ownerDocument : globalThis.document;
     var tn293 = doc293.createTextNode(String(text == null ? '' : text));
-    try { tn293.parentNode = this; } catch (_e293tp) {}
+    try { _zwK91Set(tn293, 'parentNode',  this); } catch (_e293tp) {}
     if (pos293t === 'afterbegin') this.childNodes.unshift(tn293);
     else if (pos293t === 'beforeend') this.childNodes.push(tn293);
     else if (p293t) {
@@ -13600,8 +13600,8 @@
     // replace-with-self：new === old 时不动（spec「node is child」短路）。
     if (newChild === oldChild) return oldChild;
     this.childNodes[_r127Idx] = newChild;
-    try { newChild.parentNode = this; } catch (_e127e) {}
-    try { oldChild.parentNode = null; } catch (_e127f) {}
+    try { _zwK91Set(newChild, 'parentNode',  this); } catch (_e127e) {}
+    try { _zwK91Set(oldChild, 'parentNode',  null); } catch (_e127f) {}
     // R263：insert 段调整（原位替换后调用——newParent/newIndex 读替换后形态）。
     try { if (globalThis.__zwAdjustRangesForInsert) globalThis.__zwAdjustRangesForInsert(newChild); } catch (_eR263gi) {}
     return oldChild;
@@ -13842,7 +13842,7 @@
           'NotFoundError');
       }
       this.childNodes.splice(this.childNodes.indexOf(child), 1);
-      if (child.parentNode === this) child.parentNode = null;
+      if (child.parentNode === this) _zwK91Set(child, 'parentNode',  null);
       return child;
     }
     return child;
@@ -22299,6 +22299,14 @@
   // IIFE 假设被实测推翻）。经 globalThis 暴露为唯一供给（__zwMakeTrustedEvent 同款先例），
   // 覆盖全部跨域写点；_zw 前缀保持 shim 内部约定。
   globalThis._zwEvSetM = _zwEvSetM;
+  // 刀91（wptfyi-dom DC-2，2026-11-30）：Node readonly attr 11 个升级 set:undefined
+  // 规范形（part16 刀91 段）配套写点迁移 helper——引擎树构建/变动对 11 attr 的
+  // [[Set]] 写点直落 own 数据属性（描述符同 part16 _k80Slot：w/e/c 全 true＝升级前
+  // `!writable` 落槽臂终态逐字节同形）。跨域供给同 _zwEvSetM 先例（globalThis 暴露）。
+  function _zwK91Set(o, name, v) {
+    try { Object.defineProperty(o, name, { value: v, writable: true, enumerable: true, configurable: true }); } catch (_e91s) {}
+  }
+  globalThis._zwK91Set = _zwK91Set;
   // R312（js-dom M4）：UA 合成 trusted 事件的出口——runner 注入的 DOMContentLoaded/
   // load 等页面生命周期事件按 spec 由 UA 置 isTrusted=true（页面脚本的 Event 构造器
   // 恒 false，spec 保证只有 UA 能造 trusted 事件——本出口只在宿主注入脚本里调用）。
@@ -24558,7 +24566,7 @@
     for (var a = 0; a < arguments.length; a++) _zwMElR117MVal(node, arguments[a]);
     for (var b = arguments.length - 1; b >= 0; b--) {
       var nb = arguments[b];
-      if (nb && typeof nb === 'object') { nb.parentNode = node; node.childNodes.unshift(nb); }
+      if (nb && typeof nb === 'object') { _zwK91Set(nb, 'parentNode',  node); node.childNodes.unshift(nb); }
       else { var tb = { nodeType: 3, nodeName: '#text', data: String(nb), parentNode: node, get textContent() { return this.data; } }; node.childNodes.unshift(tb); }
     }
   }
@@ -24567,7 +24575,7 @@
     for (var c = 0; c < arguments.length; c++) _zwMElR117MVal(node, arguments[c]);
     for (var d = 0; d < arguments.length; d++) {
       var nd = arguments[d];
-      if (nd && typeof nd === 'object') { nd.parentNode = node; node.childNodes.push(nd); }
+      if (nd && typeof nd === 'object') { _zwK91Set(nd, 'parentNode',  node); node.childNodes.push(nd); }
       else { var td = { nodeType: 3, nodeName: '#text', data: String(nd), parentNode: node, get textContent() { return this.data; } }; node.childNodes.push(td); }
     }
   }
@@ -25147,7 +25155,7 @@
       Object.defineProperty(c, 'parentNode', {
         value: node, writable: true, configurable: true,
       });
-    } catch (_eR245dp) { try { c.parentNode = node; } catch (_eR245as) {} }
+    } catch (_eR245dp) { try { _zwK91Set(c, 'parentNode',  node); } catch (_eR245as) {} }
     // R263：live-range 边界补偿（同 _zwMElInsertBefore 缺装面注；parentNode 落
     // 位后调用，R225 fragment 展平臂经递归逐子覆盖）。
     try { if (globalThis.__zwAdjustRangesForInsert) globalThis.__zwAdjustRangesForInsert(c); } catch (_eR263meA) {}
@@ -25591,7 +25599,7 @@
     if (_r5241Idx >= 0) {
       for (var h5241 = 0; h5241 < arguments.length; h5241++) {
         var nw5241 = arguments[h5241];
-        if (nw5241 && typeof nw5241 === 'object') { nw5241.parentNode = _r5241P; }
+        if (nw5241 && typeof nw5241 === 'object') { _zwK91Set(nw5241, 'parentNode',  _r5241P); }
         else { nw5241 = { nodeType: 3, nodeName: '#text', data: String(nw5241), parentNode: _r5241P, get textContent() { return this.data; } }; }
         _r5241Kids.splice(_r5241Idx + h5241, 0, nw5241);
       }
@@ -26527,11 +26535,11 @@
     // t7（js-dom P15）：被整体替换的旧 handle 子同步摘 host——与 R181 innerHTML
     // setter 的替换面同款，防只清 JS 世界残留幽灵。
     for (var _t7t = 0; _t7t < node.childNodes.length; _t7t++) _zwT7EmitHostRemove(node.childNodes[_t7t], null, null);
-    node.childNodes = s === '' ? [] : [_zwMText(s, node)];
+    _zwK91Set(node, 'childNodes',  s === '' ? [] : [_zwMText(s, node)]);
     // R310：Text 子继承创建域（spec：replace-all 的新节点属 node 的 node
     // document）——镜像 R181 解析子的 ownerDocument accessor。
     if (node.childNodes.length) {
-      try { node.childNodes[0].parentNode = node; } catch (_e310tp) {}
+      try { _zwK91Set(node.childNodes[0], 'parentNode',  node); } catch (_e310tp) {}
       try {
         var _310od = node.ownerDocument;
         if (_310od) {
@@ -26562,9 +26570,9 @@
     // 侧已落 host 的子若只清 JS 世界会残留幽灵。新解析子仍为 plain 视图（host 落地
     // 属 insertBefore 对偶后续切片，与修复前一致）。
     for (var _t7o = 0; _t7o < node.childNodes.length; _t7o++) _zwT7EmitHostRemove(node.childNodes[_t7o], null, null);
-    node.childNodes = kids;
+    _zwK91Set(node, 'childNodes',  kids);
     for (var _r181i = 0; _r181i < kids.length; _r181i++) {
-      try { kids[_r181i].parentNode = node; } catch (_e181pp) {}
+      try { _zwK91Set(kids[_r181i], 'parentNode',  node); } catch (_e181pp) {}
       // R181（js-dom M4）：解析子继承创建域（本节点的 ownerDocument——
       // `_zwMEl` 的 accessor / 显式赋值槽），spec「innerHTML 解析子属本 doc」。
       try {
@@ -27588,7 +27596,7 @@
               }
               if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_wcRm) {} }
               node.childNodes.push(c);
-              c.parentNode = node;
+              _zwK91Set(c, 'parentNode',  node);
               return c;
             },
             insertBefore: function (c, ref) {
@@ -27597,7 +27605,7 @@
               if (_wcIdx < 0) return frag.appendChild(c);
               if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_wcRm2) {} }
               node.childNodes.splice(_wcIdx, 0, c);
-              c.parentNode = node;
+              _zwK91Set(c, 'parentNode',  node);
               return c;
             },
             removeChild: function (c) {
@@ -27608,7 +27616,7 @@
                   'NotFoundError');
               }
               node.childNodes.splice(_wcIdx2, 1);
-              c.parentNode = null;
+              _zwK91Set(c, 'parentNode',  null);
               return c;
             },
             // 查询面——子树 DFS（tag/id/class 简单选择器 + compound；镜像 R366 walk）。
@@ -28973,13 +28981,13 @@
     var target = sp >= 0 ? inner.slice(0, sp) : inner;
     var data = sp >= 0 ? inner.slice(sp + 1) : '';
     var n = _zwMComment(data, parent);
-    n.nodeType = 7;
-    n.nodeName = target;
+    _zwK91Set(n, 'nodeType',  7);
+    _zwK91Set(n, 'nodeName',  target);
     n.target = target;
     // R123：ownerDocument（WPT check-attribute-value 簇 `pi.ownerDocument.createElement`）+
     // __zwIsText 标记（MutationObserver.observe 对无 sel/handle 节点回落父元素 id 的
     // 既有路径——record.target 仍是 PI 视图节点）。
-    n.ownerDocument = globalThis.document;
+    _zwK91Set(n, 'ownerDocument',  globalThis.document);
     n.__zwIsText = true;
     var attrsOf = function () { return _zwPiParseAttrs(n.data) || []; };
     // R123：属性写后发 characterData record 到父 id（WPT mutation-from html-parser 簇——
@@ -29498,7 +29506,7 @@
           if (kids[i]) {
             kids[i].__zwFragHostHandle = hostHandle;
             if (_r136HostProxy) {
-              try { kids[i].parentNode = _r136HostProxy; } catch (_e136pp) {}
+              try { _zwK91Set(kids[i], 'parentNode',  _r136HostProxy); } catch (_e136pp) {}
             }
           }
         }
@@ -29673,7 +29681,7 @@
         try { p.removeChild(node); } catch (_eSp4) {}
       }
       node.__zwSelPathWrite = false;
-      try { node.parentNode = null; } catch (_eSp5) {}
+      try { _zwK91Set(node, 'parentNode',  null); } catch (_eSp5) {}
       if (path) {
         try { __zw_remove_child_at_path(sel, path.join(',')); } catch (_eSp6) {}
       }
@@ -29794,7 +29802,7 @@
           && doc.contentType !== 'application/xhtml+xml';
         var _tagIn = String(t);
         var e = _zwMEl({ tag: _isHtmlDoc ? _tagIn.toLowerCase() : _tagIn, preserveCase: !_isHtmlDoc }, null);
-        e.ownerDocument = doc;
+        _zwK91Set(e, 'ownerDocument',  doc);
         // R181（js-dom M4）：创建域印章（`_zwCreatorDoc`）——spec concept-node-adopt 的
         // 对偶信息：节点创建时所属 doc（adoption 改 ownerDocument 但创建域 instanceof
         // 断言族仍循创建原型链）。子树随容器 adoption 时被清（R177 跨文档 adopt 的
@@ -30371,7 +30379,7 @@ return e;
           value: parent223, writable: true, configurable: true,
         });
       } catch (_eR223a) {
-        try { node223.parentNode = parent223; } catch (_eR223b) {}
+        try { _zwK91Set(node223, 'parentNode',  parent223); } catch (_eR223b) {}
       }
     }
     // R132：body 属性 NS 元数据（限定名→{ns,prefix,local}）——setAttributeNS 登记，
@@ -30536,7 +30544,7 @@ return e;
           var _r369si = _r369Serial.indexOf(c);
           if (_r369si >= 0) {
             _r369Serial.splice(_r369si, 1);
-            try { if (c.parentNode === body) c.parentNode = null; } catch (_e369pc) {}
+            try { if (c.parentNode === body) _zwK91Set(c, 'parentNode',  null); } catch (_e369pc) {}
             try {
               if (c.__zwHandle && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
                 var _r369lnk = _zwNodeParent[String(c.__zwHandle)];
@@ -30547,7 +30555,7 @@ return e;
           }
         }
         var r = _tree.removeChild(c);
-        if (c && c.parentNode === _tree) c.parentNode = null;
+        if (c && c.parentNode === _tree) _zwK91Set(c, 'parentNode',  null);
         if (c && c.nodeType === 1) { _zwQWrapGen++; _zwQWrapCache.clear(); _tree._zwNodeIdx = null; }
         return r;
       },
@@ -30586,7 +30594,7 @@ return e;
             // 爬升遇 innerBody 记录时做**容器身份包含判定**（body.childNodes 含子 ⇒ 子的
             // 根是本 doc ⇒ connected；body.removeChild/子 remove 后数组失含 ⇒ 自动断开，
             // 无需额外清除钩子）。
-            try { c.parentNode = body; } catch (_e369p) {}
+            try { _zwK91Set(c, 'parentNode',  body); } catch (_e369p) {}
             // s10k30 刀㉚（wptfyi-dom）：串行合并分支的 CE 连接派发——早于此分支的
             // R327/R368 adopt 落表（spec `concept-node-adopt` pre-insert 步，adopted
             // 的 oldDocument 须为 adopt 前文档；落表后 ownerDocument 读数已变，
@@ -30658,7 +30666,7 @@ return e;
         // 展平后逐直子补 stamp（跨文档域限定——同文档 frag 搬移无 adopt 步，旧语义零移）。
         var _zwCeFragKids = (c && c.nodeType === 11 && c.childNodes && c.childNodes.length)
           ? Array.prototype.slice.call(c.childNodes) : null;
-        ensureTree(); var r = _tree.appendChild(c); if (c && c.parentNode === _tree) c.parentNode = body;
+        ensureTree(); var r = _tree.appendChild(c); if (c && c.parentNode === _tree) _zwK91Set(c, 'parentNode',  body);
         // M3 扩批 XLIII（2026-09-04）：**sel-only 子入 iframe 子文档 body 的移除标记清除**
         //（spec「pause on removal」的 related 判定——元素获新父（含跨文档 move）即脱离
         // 「removed」态；此前标记残留使 removal-pause 两段 defer 的 tick1 `_zwIsRemovedNode`
@@ -30741,7 +30749,7 @@ return e;
         // `_r117GenValParentAncestor` + 本地 ref 判定 + `_r117GenVal`）。
         _r117GenValParentAncestor(body, c);
         _r117GenVal(body, c, 'insertBefore');
-        ensureTree(); var r = _tree.insertBefore(c, ref); if (c && c.parentNode === _tree) c.parentNode = body; return r;
+        ensureTree(); var r = _tree.insertBefore(c, ref); if (c && c.parentNode === _tree) _zwK91Set(c, 'parentNode',  body); return r;
       },
       // R81：body 的 firstChild/lastChild getter 补齐（WPT Node-properties 经 body 子导航；
       // 旧只有 firstChild）。lastChild 同 childNodes 末端。
@@ -30848,7 +30856,7 @@ return e;
             try {
               if (c.nodeType === 1 && typeof _ceApplyConn === 'function') _ceApplyConn(c, false);
             } catch (_e35ddrc) {}
-            if (c.parentNode === docEl) c.parentNode = null;
+            if (c.parentNode === docEl) _zwK91Set(c, 'parentNode',  null);
             _r130WireSiblings(this.childNodes);
             return c;
           }
@@ -30934,7 +30942,7 @@ return e;
           }
           try { if (globalThis.__zwAdjustRangesForRemove) globalThis.__zwAdjustRangesForRemove(c); } catch (_e408hc) {}
           this.childNodes.splice(i, 1);
-          if (c.parentNode === headEl) c.parentNode = null;
+          if (c.parentNode === headEl) _zwK91Set(c, 'parentNode',  null);
           _r130WireSiblings(this.childNodes);
           return c;
         }
@@ -31002,8 +31010,8 @@ return e;
       Object.defineProperty(body, 'previousSibling', { get: function () { return headEl; }, configurable: true });
       Object.defineProperty(body, 'parentNode', { get: function () { return docEl; }, configurable: true });
       docEl.childNodes.push(headEl, body);
-      headEl.parentNode = docEl;
-      body.parentNode = docEl;
+      _zwK91Set(headEl, 'parentNode',  docEl);
+      _zwK91Set(body, 'parentNode',  docEl);
       var _r130Kids = [headEl, body];
       for (var _r130si = 0; _r130si < _r130Kids.length; _r130si++) {
         (function (idx) {
@@ -31062,7 +31070,7 @@ return e;
         contains: function (other) { return _zwNodeContains(_r130TitleEl, other); },
         compareDocumentPosition: function (other) { return _zwCompareDocumentPosition(_r130TitleEl, other); },
       };
-      _r130TitleText.parentNode = _r130TitleEl;
+      _zwK91Set(_r130TitleText, 'parentNode',  _r130TitleEl);
       try {
         if (globalThis.HTMLTitleElement && globalThis.HTMLTitleElement.prototype) {
           Object.setPrototypeOf(_r130TitleEl, globalThis.HTMLTitleElement.prototype);
@@ -31471,7 +31479,7 @@ return e;
             if (c.nodeType === 1) doc.__zwDetRootRemoved = true;
             var ci = this.children.indexOf(c);
             if (ci >= 0) this.children.splice(ci, 1);
-            c.parentNode = null;
+            _zwK91Set(c, 'parentNode',  null);
             // R208（js-dom M4）：doc 级移除（restoreIframe 清首/末子）同款缓存失效
             //（body.removeChild 注释同源——同键 cache-hit 返已移除节点）。
             if (c.nodeType === 1) { _zwQWrapGen++; _zwQWrapCache.clear(); if (_tree) _tree._zwNodeIdx = null; }
@@ -31817,7 +31825,7 @@ return e;
           doc.childNodes.splice(idx, 1);
           for (var q = 0; q < fc.length; q++) {
             doc.childNodes.splice(idx + q, 0, fc[q]);
-            fc[q].parentNode = doc;
+            _zwK91Set(fc[q], 'parentNode',  doc);
             if (fc[q].nodeType === 1) {
               var qi = doc.children.indexOf(fc[q]);
               if (qi < 0) doc.children.push(fc[q]);
@@ -31826,7 +31834,7 @@ return e;
           fk.length = 0;
         } else {
           doc.childNodes.splice(idx, 1, newChild);
-          newChild.parentNode = doc;
+          _zwK91Set(newChild, 'parentNode',  doc);
           // R127：spec `concept-node-adopt`——replace 入 doc 的节点 ownerDocument
           // 重指本 doc（WPT Node-replaceChild "inserting a new doctype should work"
           // `doctype2.ownerDocument === doc` 断言——跨 detached doc 移动后归属变更）。
@@ -31839,7 +31847,7 @@ return e;
               configurable: true,
             });
           } catch (_e127h) {
-            try { newChild.ownerDocument = doc; } catch (_e127h2) {}
+            try { _zwK91Set(newChild, 'ownerDocument',  doc); } catch (_e127h2) {}
           }
           if (nnt === 1) {
             var ni = doc.children.indexOf(newChild);
@@ -31848,7 +31856,7 @@ return e;
             if (oi >= 0) doc.children.splice(oi, 1);
           }
         }
-        oldChild.parentNode = null;
+        _zwK91Set(oldChild, 'parentNode',  null);
         // R263：insert 段调整（splice 后调用——newParent/newIndex 读替换后形态；
         // fragment 形态逐子调整）。
         try {
@@ -32085,7 +32093,7 @@ return e;
         // defineProperty 是 own 槽创建语义（不查原型 setter），own 优先于原型 accessor。
         try {
           Object.defineProperty(n, 'ownerDocument', { value: doc, writable: true, enumerable: true, configurable: true });
-        } catch (_e60od) { n.ownerDocument = doc; }
+        } catch (_e60od) { _zwK91Set(n, 'ownerDocument',  doc); }
         return n;
       },
       // js-dom M4 R81：detached doc 的 createElementNS（WPT createElementNS_tests 经
@@ -32143,7 +32151,7 @@ return e;
           throw new (globalThis.DOMException || Error)("Local name 'xmlns' requires the XMLNS namespace.", 'NamespaceError');
         }
         var e2 = _zwMEl({ tag: _loc, preserveCase: true }, null);
-        e2.ownerDocument = doc;
+        _zwK91Set(e2, 'ownerDocument',  doc);
         // 刀89-B：_zwMEl 产物已接线 Element.prototype（R125 建链），IDL stamping 走
         // 原型 readonly accessor（set:undefined）＝赋值形静默丢（89A v1 事故 221 行
         // 同根因）——defineProperty 直建 own 槽。nodeValue 为 writable（setter 保留
@@ -32426,7 +32434,7 @@ return e;
           appendChild: function (c) {
             if (c && c.nodeType === 11 && c !== this) {
               for (var i = 0; i < c.childNodes.length; i++) this.appendChild(c.childNodes[i]);
-              c.childNodes = [];
+              _zwK91Set(c, 'childNodes',  []);
               return c;
             }
             if (c && c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_e) {} }
@@ -32439,7 +32447,7 @@ return e;
                 Object.defineProperty(c, 'parentNode', {
                   value: this, writable: true, configurable: true,
                 });
-              } catch (_eR245f) { try { c.parentNode = this; } catch (_eR245f2) {} }
+              } catch (_eR245f) { try { _zwK91Set(c, 'parentNode',  this); } catch (_eR245f2) {} }
               this.childNodes.push(c); if (c.nodeType === 1) this.children.push(c);
               // R307：fragment 查询索引失效（同 _zwMEl appendChild 的 R307 注释——
               // append 后 `_zwNodeIdx`/`_zwQWrapMap` 需重建才含新子）。
@@ -32460,10 +32468,10 @@ return e;
             }
             if (c && c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_eR218) {} }
             if (!c) return c;
-            if (ref == null) { c.parentNode = this; this.childNodes.push(c); if (c.nodeType === 1) this.children.push(c); return c; }
+            if (ref == null) { _zwK91Set(c, 'parentNode',  this); this.childNodes.push(c); if (c.nodeType === 1) this.children.push(c); return c; }
             var _r218ri = this.childNodes.indexOf(ref);
-            if (_r218ri < 0) { c.parentNode = this; this.childNodes.push(c); if (c.nodeType === 1) this.children.push(c); return c; }
-            c.parentNode = this;
+            if (_r218ri < 0) { _zwK91Set(c, 'parentNode',  this); this.childNodes.push(c); if (c.nodeType === 1) this.children.push(c); return c; }
+            _zwK91Set(c, 'parentNode',  this);
             this.childNodes.splice(_r218ri, 0, c);
             if (c.nodeType === 1) {
               var _r218ci = this.children.indexOf(ref);
@@ -32481,7 +32489,7 @@ return e;
                 this.childNodes.splice(i, 1);
                 var ci = this.children.indexOf(c);
                 if (ci >= 0) this.children.splice(ci, 1);
-                c.parentNode = null;
+                _zwK91Set(c, 'parentNode',  null);
                 return c;
               }
             }
@@ -32590,9 +32598,9 @@ return e;
       doc.createComment = wire(doc.createComment);
       doc.createProcessingInstruction = wire(doc.createProcessingInstruction);
     })();
-    body.ownerDocument = doc;
-    headEl.ownerDocument = doc;
-    docEl.ownerDocument = doc;
+    _zwK91Set(body, 'ownerDocument',  doc);
+    _zwK91Set(headEl, 'ownerDocument',  doc);
+    _zwK91Set(docEl, 'ownerDocument',  doc);
     // js-dom M4 R79：html/head/body 树链接（spec Document 结构：documentElement 含 head+body，
     // 其父为 doc）。WPT common.js `foreignDoc.body.appendChild(foreignPara1)` 后
     // `foreignDoc.contains(foreignPara1)` 沿 parentNode 链上行须命中 foreignDoc。body.parentNode
@@ -32609,7 +32617,7 @@ return e;
     // https://dom.spec.whatwg.org/#dom-node-parentnode。
     Object.defineProperty(headEl, 'parentNode', { value: docEl, writable: true, configurable: true });
     // R81：body.parentNode 已由上方 getter 承载（docEl），此处不再赋值（赋值会覆盖 getter 报错或失效）。
-    docEl.childNodes = [headEl, body];
+    _zwK91Set(docEl, 'childNodes',  [headEl, body]);
     docEl.children = [headEl, body];
     // js-dom M4 R84：headEl/docEl 兄弟导航 getter（R3018 _zwMDefineSiblings 同款）——
     // WPT dom/traversal oracle nextNode() 树序遍历经 nextNodeDescendants climb 依赖
@@ -34782,8 +34790,8 @@ return e;
     // readonly set 为 undefined——赋值形会沿链找 setter 静默丢＝刀80b 第二处回归同款；
     // own 数据属性优先，getter/setter 不触发）。
     var a = Object.create(globalThis.Attr.prototype);
-    a.nodeType = 2;
-    a.nodeName = n;
+    _zwK91Set(a, 'nodeType',  2);
+    _zwK91Set(a, 'nodeName',  n);
     // R122：value/nodeValue 走原型 accessor（_r122V 存储 + setter 写回 ownerElement），
     // 不再建 own 数据属性（own writable 会拦截赋值使传播失效）。
     a._r122V = v;

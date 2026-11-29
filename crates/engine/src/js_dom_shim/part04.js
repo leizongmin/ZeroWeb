@@ -2398,7 +2398,7 @@
               }
               if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_tcrm) {} }
               _r145SelKids().push(c);
-              c.parentNode = _tplContent;
+              _zwK91Set(c, 'parentNode',  _tplContent);
               // s10k30 刀㉚（wptfyi-dom）：**adopt-only**——插入 template contents 只
               // adopt 进 contents owner document（adoptedCallback 派，node document
               // 变更），**不派 connected**（spec：template contents 是 inert 片段，
@@ -2430,7 +2430,7 @@
               }
               if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_tibr) {} }
               if (ref == null || _tidx < 0) _tkids.push(c); else _tkids.splice(_tidx, 0, c);
-              c.parentNode = _tplContent;
+              _zwK91Set(c, 'parentNode',  _tplContent);
               // s10k30 刀㉚：同 appendChild adopt-only 臂注（contents inert，不派 connected）。
               try { if (typeof _ceApplyConn === 'function') _ceApplyConn(c, true, proxy._zwTplOwnerDoc, true); } catch (_tibce) {}
               return c;
@@ -2444,7 +2444,7 @@
               // 派发先于拆链（root walk 断开记账要读**当下**树文档）。
               try { if (typeof _ceApplyConn === 'function') _ceApplyConn(c, false); } catch (_trce) {}
               _trkids.splice(_tridx, 1);
-              c.parentNode = null;
+              _zwK91Set(c, 'parentNode',  null);
               return c;
             },
             // DC-2 切片 7（wptfyi-dom，2026-11-23）：declarative-partial-updates
@@ -8366,7 +8366,7 @@
                               configurable: true,
                             });
                             var _r190Low = String(node.nodeName || node.tagName || '').toLowerCase();
-                            try { node.tagName = _r190Low; node.nodeName = _r190Low; } catch (_e190t) {}
+                            try { node.tagName = _r190Low; _zwK91Set(node, 'nodeName',  _r190Low); } catch (_e190t) {}
                             // R190：prefix/localName 补齐（_zwMEl 子无这些字段——读
                             // undefined ≠ spec null；WPT 断言 use.prefix === null）。
                             // 刀89-B：赋值形被升级档 Element.prototype accessor
@@ -9217,7 +9217,7 @@
                   try { if (globalThis.__zwAdjustRangesForRemove) globalThis.__zwAdjustRangesForRemove(child); } catch (_eMvR) {}
                   var _mvPv = _mvIdx > 0 ? (_mvKids[_mvIdx - 1] || null) : null;
                   var _mvNx = _mvIdx + 1 < _mvKids.length ? (_mvKids[_mvIdx + 1] || null) : null;
-                  try { child.parentNode = null; } catch (_eMvP) {}
+                  try { _zwK91Set(child, 'parentNode',  null); } catch (_eMvP) {}
                   if (child._zwSelPendingParent) {
                     try { delete child._zwSelPendingParent; } catch (_eMvS) {}
                   }
@@ -10121,7 +10121,7 @@
               } catch (_eRdS) {}
               // R5450：注销 tombstone（同上方 R87 分支——跨父移动判别信号）。
               child.__zwUnregFromSel = sel;
-              try { child.parentNode = null; } catch (_eRdP) {}
+              try { _zwK91Set(child, 'parentNode',  null); } catch (_eRdP) {}
               _mo_notify(sel, handle, { type: 'childList', addedNodes: [], removedNodes: [child], previousSibling: _rdPv, nextSibling: _rdNx });
               // R140 同款：live childNodes 同步（sel 路径）。
               try {
@@ -10206,7 +10206,7 @@
                 try { if (globalThis._zwOpaqueRangeDisconnectSubtree) globalThis._zwOpaqueRangeDisconnectSubtree(child); } catch (_eK62or) {}
                 var _pvPv = _pvIdx > 0 ? _pvKids[_pvIdx - 1] : null;
                 var _pvNx = _pvIdx + 1 < _pvKids.length ? _pvKids[_pvIdx + 1] : null;
-                try { child.parentNode = null; } catch (_ePvP) {}
+                try { _zwK91Set(child, 'parentNode',  null); } catch (_ePvP) {}
                 if (child._zwSelPendingParent) {
                   try { delete child._zwSelPendingParent; } catch (_ePvS) {}
                 }
@@ -10403,7 +10403,7 @@
                 }
               } catch (_e195n) {}
               _unrecordHandleChild(handle, child);
-              try { child.parentNode = null; } catch (_e195p) {}
+              try { _zwK91Set(child, 'parentNode',  null); } catch (_e195p) {}
               _mo_notify(sel, handle, { type: 'childList', addedNodes: [], removedNodes: [child] });
               // s70：img/source 自 picture 移除 → relevant mutation（helper 内旧父
               // picture 门——img 自身重验、source 其后 img 兄弟重验）。
@@ -12722,12 +12722,12 @@
                             && _zwNodeParent[_r371m.__zwHandle].parentSel === sel) {
                           _zwNodeParent[_r371m.__zwHandle].parentSel = _r371ParentSel;
                           // R4600：后继改指被替换者的原后继（见上 _r371Next 快照注）。
-                          _zwNodeParent[_r371m.__zwHandle].nextSibling = _r371Next || null;
+                          _zwK91Set(_zwNodeParent[_r371m.__zwHandle], 'nextSibling',  _r371Next || null);
                         }
                         if (_r371m && !_r371m.__zwHandle && _r371m._zwSelPendingParent
                             && _r371m._zwSelPendingParent.parentSel === sel) {
                           _r371m._zwSelPendingParent.parentSel = _r371ParentSel;
-                          _r371m._zwSelPendingParent.nextSibling = _r371Next || null;
+                          _zwK91Set(_r371m._zwSelPendingParent, 'nextSibling',  _r371Next || null);
                         }
                       }
                     }
@@ -13235,7 +13235,7 @@
                           inViewReplay: !!(_iahParentSel)
                         };
                         if (_iahHostProxy) {
-                          try { _iahN.parentNode = _iahHostProxy; } catch (_eiahpp) {}
+                          try { _zwK91Set(_iahN, 'parentNode',  _iahHostProxy); } catch (_eiahpp) {}
                         }
                       }
                     }
@@ -13334,11 +13334,11 @@
                       inViewReplay: !!(_iahHPSel)
                     };
                     try {
-                      if (_iahHPSel && typeof _wrapSelector === 'function') _iahHn.parentNode = _wrapSelector(_iahHPSel);
+                      if (_iahHPSel && typeof _wrapSelector === 'function') _zwK91Set(_iahHn, 'parentNode',  _wrapSelector(_iahHPSel));
                     } catch (_eIahHpp) {}
                   } else if (typeof _zwForceParentLink === 'function') {
                     // 父既无 sel 也无 handle 视图锚（罕见）——退 parentNode 直挂。
-                    try { _iahHn.parentNode = _iahHParent; } catch (_eIahHpp2) {}
+                    try { _zwK91Set(_iahHn, 'parentNode',  _iahHParent); } catch (_eIahHpp2) {}
                   }
                 }
                 if (globalThis._zwSiblingBaseInvalidateAll) globalThis._zwSiblingBaseInvalidateAll();
@@ -17241,7 +17241,7 @@
                     // + IAH latest-wins），打标供 part05 剔除。
                     _ihAdded[_r304a]._zwSelPendingParent = { parentSel: sel || null, parentHandle: handle || null, nextSibling: null, inViewReplay: globalThis.__zwDocWriteReplay === true };
                     if (_r304HostProxy) {
-                      try { _ihAdded[_r304a].parentNode = _r304HostProxy; } catch (_e304pp) {}
+                      try { _zwK91Set(_ihAdded[_r304a], 'parentNode',  _r304HostProxy); } catch (_e304pp) {}
                     }
                   }
                 }
@@ -17774,7 +17774,7 @@
                   nextSibling: null
                 };
                 try {
-                  if (_ohParentSel && typeof _wrapSelector === 'function') _ohHn.parentNode = _wrapSelector(_ohParentSel);
+                  if (_ohParentSel && typeof _wrapSelector === 'function') _zwK91Set(_ohHn, 'parentNode',  _wrapSelector(_ohParentSel));
                 } catch (_eOhHpp) {}
               }
               // R3031 兼容：自身 target 的 record 保留（added-only），父桶记对冲。

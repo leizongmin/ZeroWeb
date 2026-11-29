@@ -1071,6 +1071,77 @@
         })(_k90dt[_k90dj][0], _k90dt[_k90dj][1], _k90dg);
       }
     }
+
+    // --- 刀91：Node readonly attr 11 个规范形升级（s10k104）。_k80DefAcc 挂载形
+    // （enumerable:false＋set 落 own 槽函数）不满足 idlharness
+    // do_interface_attribute_asserts（webidl.idl → idlharness.js:3033）断言链：
+    // enumerable:true／readonly 成员 desc.set === undefined 硬比较／get.name ===
+    // 'get X'／desc.get.call({}) throw TypeError。升级形＝包壳委托原 getter
+    //（90-C 同构：回环/槽读逻辑全保留）＋弱品牌守卫＋set:undefined。守卫禁用
+    // _k90BrandN（读 o.nodeType 判品牌）——k91-v2 实证：本 getter 挂上 nodeType
+    // 后，Node.prototype 自取值路径（idlharness prototype-throw 断言、90-C _k90Brand
+    // 读 this.nodeType）经 _k90BrandN 重入自身→无限递归→RangeError 替代 TypeError。
+    // v3 守卫＝引用判在先（this===Node.prototype 不读属性）＋hasOwnProperty own
+    // 槽判（不触发 getter；全部节点类 own nodeType 槽由构造器/工厂直落，proxy
+    // 经 target 记录 own 面回答）——两判皆不进入任何访问器，递归结构上断根。
+    // （v4/v5 订正：proxy gOPD trap 实测不回 own 面（探针 desc:false），realm/
+    // factory deleg 节点 own 槽亦非恒在——v3 own 判两面误杀；终形守卫＝链判
+    // OR own＋og 委托、不归一 undefined（v4 归一形被钉门证伪），见下方 v5 注。）
+    // 写点全谱迁移 _zwK91Set（part03
+    // helper，89-C _zwEvSetM 跨文件同形先例；_k80Slot 定义于本 IIFE 不可跨文件）。
+    // Event 12 访问器同走 _k80DefAcc（:186-197，89-C 已按 R138 形另升）——不动
+    // 其函数体，11 attr 换挂载点后重挂（delete 后 defineProperty，保 configurable）。
+    var _k91np = globalThis.Node && globalThis.Node.prototype;
+    if (_k91np && typeof _k91np === 'object') {
+      var _k91Attrs = ['nodeType', 'nodeName', 'baseURI', 'ownerDocument',
+        'parentNode', 'parentElement', 'childNodes', 'firstChild', 'lastChild',
+        'previousSibling', 'nextSibling'];
+      for (var _k91i = 0; _k91i < _k91Attrs.length; _k91i++) {
+        (function (nm) {
+          var d = null;
+          try { d = Object.getOwnPropertyDescriptor(_k91np, nm); } catch (_e91g1) {}
+          if (!d || typeof d.get !== 'function') return;
+          var og = d.get;
+          // v3 首版守卫（引用判＋hasOwnProperty own 槽判）被 dom 电池证伪：
+          // realm/factory 节点 own 槽非恒在（deleg/_zwEvD 槽机制供值，own 判误杀
+          // →Illegal invocation ×3 realm 页）。v5 守卫＝身份判（null/原始值/proto
+          // 自身）＋「Node.prototype 链上 OR own nodeType 槽」二选一（原型对象与
+          // {} 双双落网且不触发任何属性 getter，无递归）＋og 委托（og 内置
+          // _zwEvD 槽→_k80Deleg 回环防递归→this[name] 读序，deleg 节点经由
+          // og 解析不经本 getter 重入）。v4 曾加 undefined 归一 throw（og 对 {}
+          // 返回 undefined 的刀位缺口）——被钉门证伪：deleg 自环臂（_k80Deleg
+          // (o,name) 二次进入）og 合法返 undefined 且 TreeWalker/Range/innerHTML
+          // 解析核心路径依赖该基线契约（v4 钉门 10F：r2803/r42/img/ihtml/R366
+          // 五红栈全落归一行 183812:40）——v5 去归一；{} 缺口由守卫链判 OR own
+          // 在 og 之前封死。FIXME: 域外原型直读（若未来 realm 克隆原型不挂主链）
+          // 经 og 回环返回 undefined，基线契约语义。
+          var g = function () {
+            if (this == null || this !== Object(this) || this === _k91np) {
+              throw new TypeError('Illegal invocation');
+            }
+            if (!(_k91np.isPrototypeOf(this)
+                  || Object.prototype.hasOwnProperty.call(this, 'nodeType'))) {
+              throw new TypeError('Illegal invocation');
+            }
+            var v = og.apply(this, arguments);
+            // v5 订正：不归一 undefined——og 对 deleg 自环臂（_k80Deleg (o,name)
+            // 二次进入）合法返回 undefined 且核心路径（TreeWalker previousNode、
+            // Range setStart 边界比较、img/ihtml innerHTML 解析钉、R366 innerHTML
+            // realm 解析）依赖该基线契约（v4 归一形钉门 10F 实证，栈 183812:40
+            // 全部落归一行）。{} 刀位缺口由守卫链判 OR own 在 og 之前封死，
+            // idlharness {} throw 断言不依赖本层。
+            return v;
+          };
+          try { Object.defineProperty(g, 'name', { value: 'get ' + nm, configurable: true }); } catch (_e91gn) {}
+          try { Object.defineProperty(g, 'length', { value: 0, configurable: true }); } catch (_e91gl) {}
+          try {
+            delete _k91np[nm];
+            Object.defineProperty(_k91np, nm,
+              { get: g, set: undefined, enumerable: true, configurable: true });
+          } catch (_e91dp) {}
+        })(_k91Attrs[_k91i]);
+      }
+    }
   })();
 
 })();
