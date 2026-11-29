@@ -7,6 +7,7 @@
 - 归因：css-grid 605＝flex-track-intrinsic-sizes-003 78＋support-flexible-lengths 43+43＋named-grid-lines 34+34＋minimum-size-grid-items-021 32＋**非 tentative resolved-values 26+26**＋support-template 24+24＋intrinsic-track 23＋parsing/content-sized 22＋grid-layout-properties 20＋repeat 19＋同族散布；P2F=48＝tentative 两页 gCS 子测（争议损失如上）
 - 门禁：fmt clean＋clippy 0（zero-layout-engine/zero-engine）＋双层钉测全绿＋电池八腿 flock（/tmp/.zw-k174-battery.lock）逐腿 md5 pre=post 恒等＋恒等式 comm+python 集合运算双证＋探针页已备未用即删（0 残留）
 - 电池账：css-grid P 3937→4494＝F2P 605/P2F 48；css-writing-modes 0/0＋css-flexbox 0/0＋css-sizing 0/0＝三外溢语料零变化；总净 **+557**
+- 勘补（22:1x 孪生复核化身后补记）：css-sizing b1 首腿 `animation/max-height-interpolation.html` 单页空块一次性事件（b0 该页 366 键→b1 零行零 Timeout 行；同版 bin corpus 通道 6/6 复现全产出）＝**r2 全腿重跑 168/3971/1738 与 b0 逐值恒等、键级差分 0/0 双证**；.acceptance 首版 sizing 差分（GONEP=338 伪差）已以 r2 重算覆盖；门禁推后独立复核同绿（fmt clean＋clippy 两 crate 0＋钉测 engine k174 1 passed＋layout converter::grid 5 passed）
 - bin 代际：b0=0d7ba883（刀173 已提交态恒同双证）→ **b1=a734a174**（k174 face 电池代）
 - 坑录：同 session id 孪生化身改写 /tmp commit 草稿主张相反结论（保持全轨）且数字自相矛盾（32+52≠605）——按证据仲裁协议：规范原文＋非 tentative 页原文＋solo got 定谳，孪生结论恰与证据一致故实现走向不受影响，但其草稿叙事未提「Children of」既有失败归因，收账以本笔为准
 - 残面挂账：tentative 48 P2F＝争议损失（#4475 决议落地时可能反向兑现，持续观察）；auto-repeat+线名名集展开 FIXME（converter 挂账）；width/height 与 grid 查询双重建合并（021 型页同代 2 次重建，OPTIMIZATION 注释挂账）；轨贡献/盒测量字体分裂（100 vs 110）既有域；percentage img 刀位（021 残 20 键＋k173 挂账 4）；htb-in-vlr grid 帧转置（025 残 10 键）
