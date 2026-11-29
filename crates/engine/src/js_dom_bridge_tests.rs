@@ -456,3 +456,9 @@ include!("js_dom_bridge_tests/part185_k156_mixin_order_pins.rs");
 // ＋动画 custom property 写达臂——function-shadow-animations 三键判据链：
 // literalize scope 链查表＋cssa 咨询 width/typed/untyped 三面＋无动画回落守卫。
 include!("js_dom_bridge_tests/part186_k157_shadow_anim_pins.rs");
+
+// wptfyi-css k162 刀 常驻钉测（2026-11-29）：CSSStyleDeclaration supported
+// property names 与 CSS.supports css-wide 臂同源一致性——has 面并集
+// known_properties()（registry 单源）收口 CSS-supports-CSSStyleDeclaration
+// 全谱 366 键：扩面代表集＋窄清单保持＋vendor 双 false＋面板语义哨。
+include!("js_dom_bridge_tests/part187_k162_style_supported_pins.rs");

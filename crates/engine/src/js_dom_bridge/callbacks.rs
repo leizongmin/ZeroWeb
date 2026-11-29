@@ -5475,7 +5475,21 @@ pub fn register_dom_callbacks(
             // 同 normalize 回调回落口径。
             #[cfg(feature = "v8")]
             {
-                if crate::dom_bindings::grid_cssom::SUPPORTED_STYLE_PROPS.contains(&camel_to_kebab_name(name).as_str())
+                // k162：并集引擎全量支持面 [`zero_style_system::PropertyRegistry::
+                // known_properties`]（registry 单源——与 `CSS.supports(prop,
+                // css-wide keyword)` 置顶臂 [`decl_supported`] 同清单），收口两
+                // 通道支持性一致性：CSS-supports-CSSStyleDeclaration 语料全谱
+                // `assert_equals(CSS.supports(p, "inherit"), p in style)` 依赖
+                // 两侧同源，此前本回调仅窄清单（grid 家族+核心簇，DC-2 grid
+                // 批次），`in` 对清单外引擎支持属性恒 false → supports true ≠
+                // in false 全谱挂。camelCase→kebab 折叠后双清单并集比对（窄
+                // 清单补充面保持——known_properties 表外项）。vendor 前缀属性
+                // 双清单皆不含 → in false = supports false 恒等（页
+                // `_webkit_cased` assert_false 键语义保持）。
+                // <https://www.w3.org/TR/cssom-1/#cssstyledeclaration-supported-property-names>
+                let kebab = camel_to_kebab_name(name);
+                if crate::dom_bindings::grid_cssom::SUPPORTED_STYLE_PROPS.contains(&kebab.as_str())
+                    || zero_style_system::PropertyRegistry::known_properties().contains(&kebab.as_str())
                 {
                     "true".to_string()
                 } else {

@@ -1,3 +1,16 @@
+**2026-11-29 13:0x · 刀162 CSSStyleDeclaration supported property names 与 CSS.supports 同源一致性——css-conditional F2P=344/P2F=0——收账（Active）**
+刀162 fix(css)（face callbacks.rs 单点＋part187 钉测；NOTES-k162-judge.md）＝css-conditional 域单刀 **F2P=344 / P2F=0**（键级差分恒等式双真 2703=1663+965+75=2007+621+75）＝supports JS API 族单根因收口
+
+- 勘形链（k161 让位窗候选外增量承前）：残池分类 census（k162-probe-fpool-census.log）→ supports JS API 族 ≈420F 全键同构 → solo 探针 got（`sup=true in=false`——animationName/y IDL 属性不在 style `in` 面）
+- 根因：shim `_zwStyleHas` has trap（part03 两 style 面板共用）宿主清单回调 `__zw_style_supported_prop` 仅查 `SUPPORTED_STYLE_PROPS`（DC-2 grid 批次窄清单）vs `CSS.supports(p,"inherit")` css-wide 置顶臂查全量 `known_properties()`（176 项）——两通道不同源，清单外引擎支持属性全谱挂；vendor 前缀双清单皆不含＝双 false 恒等（页 `_webkit_cased` assert_false 键语义正确侧保持）
+- face：callbacks.rs 单点——camel_to_kebab 折叠后窄清单 ∪ known_properties() 并集比对（registry 单源与置顶臂同清单；窄清单补充面保持）；钉测 part187（一致性代表集 11 属性三通道恒等＋面板语义哨 5 臂）
+- 4 红 stash 定谳：face stash 后 HEAD 态 engine lib 同 4F（expando_enumeration/event_proto_native_overlay/t8g_npo_iframe/ce_reactions）＝全 pre-existing 零回归；k160 时 213F→今 4F 之差＝兄弟流 engine 修复合流清账（刀81 等），另案
+- 门禁：engine lib 4381P/4F（4F pre-existing）＋clippy engine 0e0w＋fmt clean＋钉测 1 passed
+- 电池三腿（b0=k160-b3 复用）：conditional P1663→**2007** F965→**621** TO75 恒＝**F2P=344/P2F=0**（CSS-supports-CSSStyleDeclaration ~330 键翻绿＋supports 族＋at-supports-named-feature 域外红利）；css-mixins P522/F0 恒等；css-contain P202/F249/TO5 恒等
+- bin 代际：c407c28dd57b2cdf（k161）→ 9ffc2084eae4ca72（k162）
+- FIXME(k162+) 挂账：`in style` 扩真全谱面——cssom/css-values 等域消费面待全域电池扫；残池头部 query-evaluation-style 55F（style() 求值）/nested-query-containers 32F/container-parsing 32F；contain 头部 content-visibility-interpolation 42F/contain-size-grid 三页 81F（census.log 地图）；engine lib 4F 红勘形候选
+- 下一步：master 计分面高贡献目录（残池地图在案）或 engine 4F 红勘形或 FIXME(k160+) 挂账面（comma-separated 静态几何/serialization 顶层 3 键/Named Size 域近似）
+
 **2026-11-29 13:0x · 刀161 mixin 挂账红勘形收口——k156 切段假顶层肢解嵌套规则块——收账（Active）**
 刀161 fix(css)（face parser/mixins.rs 切段单点；NOTES-k161-judge.md）＝css-parser 挂账 1 红清零（3437P/0F 全绿）＝css-mixins 电池 P522/F0 恒等
 
