@@ -626,6 +626,20 @@ pub(crate) fn parse_comma_separated_timing_functions(
 
 /// 解析 CSS line-height 值。
 pub fn parse_line_height(value: &str) -> Option<LineHeightValue> {
+    parse_line_height_with_font(value, None)
+}
+
+/// [`parse_line_height`] 字体 ctx 变体：math 函数形（css-values-4
+/// §calc-syntax：`line-height = normal | <number [0,∞]> |
+/// <length-percentage [0,∞]>`，两型皆可含 calc；css-fonts-4 §font-prop
+/// "Negative <line-height> values are invalid"）以元素 font-size 为基准
+/// eval——`calc(120% + 1.2em)` 的 % 与 em 叶按元素字体解析，存解析后
+/// Number/Px 使 gCS line-height 与 font 简写序列化经共享 line_height_str
+/// 自洽（WPT css-fonts/parsing/font-computed.html ~77 案 canonical/往返
+/// 双断言驱动；k181 勘形修正：77F 真根因 = line-height math 函数受理缺臂，
+/// 非 font 简写位语义）。`font_size = None` 时 math 形 fail-closed 拒收
+///（font-size-adjust 同口径），普通形不受影响。
+pub fn parse_line_height_with_font(value: &str, font_size: Option<f64>) -> Option<LineHeightValue> {
     let value = value.trim();
     if value.eq_ignore_ascii_case("normal") {
         return Some(LineHeightValue::Normal);
@@ -655,6 +669,24 @@ pub fn parse_line_height(value: &str) -> Option<LineHeightValue> {
             return None;
         }
         return Some(LineHeightValue::Length(length));
+    }
+    // math 函数臂：number 型 → 倍数，length-percentage 型 → 按 ctx 解析为 px。
+    // % 叶经 ctx.parent_length 解析——line-height 百分比基准 = 元素自身
+    // font-size（css-fonts-4 §font-prop），与 font 槽 parent_length = 父字号
+    // 不同，故覆设。负值/非 finite 拒收；ctx 缺失直接拒（fail-closed）。
+    if let Some(expr) = values::parse_math_function(value) {
+        let fs = font_size?;
+        let mut ctx = font_slot_calc_context(fs);
+        ctx.parent_length = Some(fs);
+        if values::calc_expr_is_number(&expr) {
+            let v = values::eval_calc_with_context(&expr, &ctx)?;
+            return (v.is_finite() && v >= 0.0).then_some(LineHeightValue::Number(v));
+        }
+        if values::calc_expr_is_length_percentage(&expr) {
+            let v = values::eval_calc_with_context(&expr, &ctx)?;
+            return (v.is_finite() && v >= 0.0).then_some(LineHeightValue::Length(LengthValue::Px(v)));
+        }
+        return None;
     }
     None
 }

@@ -1323,7 +1323,18 @@ pub fn apply_property_value_with_quirks(
             }
         }
         "line-height" => {
-            if let Some(v) = parse_line_height(value) {
+            // math 函数形按元素**自身** font-size 解析（k181：font-computed.html
+            // `calc(120% + 1.2em)` lh 位 ~77 案）——line-height 百分比与 em 以
+            // 元素自身字号为基准（css-fonts-4 §font-prop / css-inline-3
+            // §line-height computed：percentage → length 乘元素字号），非 font
+            // 槽 parent_font_size 口径。font 简写展开 size 先于 lh 落槽，此处
+            // 读 style.font_size 即简写新值；存解析后 Px 保 gCS line-height 与
+            // font 简写序列化经共享 line_height_str 自洽（canonical + 往返）。
+            let own_px = match style.font_size {
+                LengthValue::Px(v) => v,
+                _ => font_slot_font_px(style),
+            };
+            if let Some(v) = parse_line_height_with_font(value, Some(own_px)) {
                 style.line_height = v;
                 return true;
             }
