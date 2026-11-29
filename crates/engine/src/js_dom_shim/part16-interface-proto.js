@@ -1144,4 +1144,161 @@
     }
   })();
 
+  // 刀93（wptfyi-dom DC-2，2026-11-30）：op WebIDL 最短重载长度 arity 门
+  //（s10k106）。刀92 后 solo idlharness 残 358F 中 too-few-args 族 185 行
+  //（52%）：idlharness.js do_member_operation_asserts 对 arguments.length>0 的
+  // operation 逐 i∈[0,minOverloadLength) 调 fn（i 个 suitable object）断言
+  // throw TypeError（idlharness.js:2958-2996，前置 assert_inherits——own 遮蔽
+  // 接收者的行不归本刀，仍属 mask 刀位）。shim op 为普通 JS 函数，少参静默
+  // 走 undefined 形参＝不 throw＝恒红。刀面＝表驱动包壳：读现行 desc.value
+  // 为 old，新壳 `arguments.length < req` 先 throw TypeError（Chrome 消息形）
+  // 再 old.apply（90-D 已包壳 op 的守卫壳作为 old 自然叠层——null-this 层行
+  // 为零变化）；fn.name/length 按 req 保留（90-A 断言 length 恒等）；重挂**原
+  // desc 旗标**（routed op enumerable:false 面不翻，k80 路由面旗标保真）；
+  // window own 面下行重指（90-D 同循环，window.addEventListener ===
+  // EventTarget.prototype.addEventListener 恒等保持）。req 逐 op 对齐
+  // minOverloadLength（leading 非 optional 非 variadic 参数数——
+  // createDocument=2（doctype optional）、prepend/append/before/after/
+  // replaceWith/replaceChildren/add/remove variadic req=0 不设门）。表域＝
+  // 刀92 solo 残谱 78 签名全集（/tmp/k93-sigs.txt），含 AbortSignal 独立原型
+  //（part02 自带 add/remove/dispatchEvent，不走 EventTarget 链）与
+  // AbortSignal.timeout static own 面。包壳安全审计：shim 内部对全部表 op
+  // 零少参调用（危险形状 grep 全零——appendData()/setAttribute()/
+  // insertBefore(单参) 等形态零命中；90-D 包壳电池先例＋本刀电池 ADDED=0
+  // 门双兜底）。WebIDL 最短重载长度 https://webidl.spec.whatwg.org/#es-operations
+  (function () {
+    var _k93Ops = [
+      [globalThis.Node && globalThis.Node.prototype, 'Node', [
+        ['insertBefore', 2], ['replaceChild', 2], ['removeChild', 1],
+        ['appendChild', 1], ['isEqualNode', 1], ['isSameNode', 1],
+        ['contains', 1], ['lookupNamespaceURI', 1], ['isDefaultNamespace', 1]]],
+      [globalThis.Document && globalThis.Document.prototype, 'Document', [
+        ['createCDATASection', 1], ['createTextNode', 1], ['createComment', 1],
+        ['createProcessingInstruction', 2], ['createElement', 1],
+        ['createElementNS', 2], ['createAttribute', 1], ['createAttributeNS', 2],
+        ['createEvent', 1], ['importNode', 1], ['adoptNode', 1],
+        ['getElementById', 1], ['getElementsByClassName', 1],
+        ['getElementsByTagName', 1]]],
+      [globalThis.DOMImplementation && globalThis.DOMImplementation.prototype,
+        'DOMImplementation', [
+        ['createDocument', 2], ['createDocumentType', 3]]],
+      [globalThis.Element && globalThis.Element.prototype, 'Element', [
+        ['attachShadow', 1], ['getAttribute', 1], ['getAttributeNS', 2],
+        ['getAttributeNode', 1], ['getAttributeNodeNS', 2],
+        ['setAttribute', 2], ['setAttributeNS', 3], ['removeAttribute', 1],
+        ['removeAttributeNS', 2], ['hasAttribute', 1], ['hasAttributeNS', 2],
+        ['getElementsByClassName', 1], ['getElementsByTagName', 1],
+        ['insertAdjacentElement', 2], ['insertAdjacentText', 2]]],
+      [globalThis.CharacterData && globalThis.CharacterData.prototype,
+        'CharacterData', [
+        ['substringData', 2], ['deleteData', 2], ['insertData', 2],
+        ['replaceData', 3], ['appendData', 1]]],
+      [globalThis.Text && globalThis.Text.prototype, 'Text', [
+        ['splitText', 1]]],
+      [globalThis.Range && globalThis.Range.prototype, 'Range', [
+        ['setStart', 2], ['setEnd', 2], ['setStartBefore', 1],
+        ['setStartAfter', 1], ['setEndBefore', 1], ['setEndAfter', 1],
+        ['selectNode', 1], ['selectNodeContents', 1], ['surroundContents', 1],
+        ['compareBoundaryPoints', 2], ['comparePoint', 2],
+        ['isPointInRange', 2]]],
+      [globalThis.EventTarget && globalThis.EventTarget.prototype,
+        'EventTarget', [
+        ['addEventListener', 2], ['removeEventListener', 2],
+        ['dispatchEvent', 1]]],
+      [globalThis.AbortSignal && globalThis.AbortSignal.prototype,
+        'AbortSignal', [
+        ['addEventListener', 2], ['removeEventListener', 2],
+        ['dispatchEvent', 1]]],
+      [globalThis.DOMTokenList && globalThis.DOMTokenList.prototype,
+        'DOMTokenList', [
+        ['toggle', 1], ['supports', 1], ['contains', 1], ['replace', 2]]],
+      [globalThis.HTMLCollection && globalThis.HTMLCollection.prototype,
+        'HTMLCollection', [
+        ['item', 1], ['namedItem', 1]]],
+      [globalThis.NodeList && globalThis.NodeList.prototype, 'NodeList', [
+        ['item', 1]]],
+      [globalThis.XPathExpression && globalThis.XPathExpression.prototype,
+        'XPathExpression', [
+        ['evaluate', 1]]],
+      [globalThis.XPathResult && globalThis.XPathResult.prototype,
+        'XPathResult', [
+        ['snapshotItem', 1]]],
+    ];
+    for (var _k93i = 0; _k93i < _k93Ops.length; _k93i++) {
+      var _k93p = _k93Ops[_k93i][0];
+      if (!_k93p || typeof _k93p !== 'object') continue;
+      var _k93in = _k93Ops[_k93i][1];
+      var _k93t = _k93Ops[_k93i][2];
+      for (var _k93j = 0; _k93j < _k93t.length; _k93j++) {
+        (function (nm, req, iface) {
+          var d = null;
+          try { d = Object.getOwnPropertyDescriptor(_k93p, nm); } catch (_e93a) {}
+          if (!d || d.get || d.set || typeof d.value !== 'function') return;
+          var old = d.value;
+          if (old._zwK93Arity === req) return; // 幂等（重射防叠壳）
+          var fn = function () {
+            if (arguments.length < req) {
+              throw new TypeError('Failed to execute \'' + nm + '\' on \'' +
+                iface + '\': ' + req + ' argument' + (req > 1 ? 's' : '') +
+                ' required, but only ' + arguments.length + ' present');
+            }
+            return old.apply(this, arguments);
+          };
+          fn._zwK93Arity = req;
+          try { Object.defineProperty(fn, 'name', { value: nm, configurable: true }); } catch (_e93n) {}
+          try { Object.defineProperty(fn, 'length', { value: req, configurable: true }); } catch (_e93l) {}
+          try {
+            Object.defineProperty(_k93p, nm, {
+              value: fn,
+              writable: d.writable !== false, enumerable: !!d.enumerable,
+              configurable: d.configurable !== false });
+          } catch (_e93p2) {}
+          // window own 面下行重指（90-D 同循环）：找首个 value===old 的 own
+          // 描述符换壳 fn，旗标原样保留。
+          var _k93wo = globalThis;
+          for (var _k93wd = 0; _k93wo && _k93wd < 8; _k93wd++) {
+            var _k93wdesc = null;
+            try { _k93wdesc = Object.getOwnPropertyDescriptor(_k93wo, nm); } catch (_e93wd2) {}
+            if (_k93wdesc && _k93wdesc.value === old) {
+              try {
+                Object.defineProperty(_k93wo, nm, {
+                  value: fn, writable: !!_k93wdesc.writable,
+                  enumerable: !!_k93wdesc.enumerable,
+                  configurable: !!_k93wdesc.configurable });
+              } catch (_e93wd3) {}
+              break;
+            }
+            try { _k93wo = Object.getPrototypeOf(_k93wo); } catch (_e93wd4) { break; }
+          }
+        })(_k93t[_k93j][0], _k93t[_k93j][1], _k93in);
+      }
+    }
+    // AbortSignal.timeout static own 面（idlharness static op 断言链：
+    // assert_own_property(obj.constructor, name) → fn = constructor[name]）。
+    var _k93as = globalThis.AbortSignal;
+    if (_k93as && typeof _k93as.timeout === 'function') {
+      var _k93ad = null;
+      try { _k93ad = Object.getOwnPropertyDescriptor(_k93as, 'timeout'); } catch (_e93sa) {}
+      if (_k93ad && typeof _k93ad.value === 'function' && _k93ad.value._zwK93Arity !== 1) {
+        var _k93old = _k93ad.value;
+        var _k93fn = function () {
+          if (arguments.length < 1) {
+            throw new TypeError('Failed to execute \'timeout\' on \'AbortSignal\': ' +
+              '1 argument required, but only ' + arguments.length + ' present');
+          }
+          return _k93old.apply(this, arguments);
+        };
+        _k93fn._zwK93Arity = 1;
+        try { Object.defineProperty(_k93fn, 'name', { value: 'timeout', configurable: true }); } catch (_e93sn) {}
+        try { Object.defineProperty(_k93fn, 'length', { value: 1, configurable: true }); } catch (_e93sl) {}
+        try {
+          Object.defineProperty(_k93as, 'timeout', {
+            value: _k93fn,
+            writable: _k93ad.writable !== false, enumerable: !!_k93ad.enumerable,
+            configurable: _k93ad.configurable !== false });
+        } catch (_e93sp) {}
+      }
+    }
+  })();
+
 })();
