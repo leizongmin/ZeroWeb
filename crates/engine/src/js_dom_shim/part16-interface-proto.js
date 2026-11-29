@@ -198,6 +198,66 @@
     _k80DefOp(_k80Event, 'preventDefault', 0);
   }
 
+  // 刀89-C（wptfyi-dom DC-2，2026-11-30）：Event 访问器升级规范形（覆盖重定义，
+  // 刀89-A NodeIterator 段同构）。Event 在 _handled 名单（泛化臂 _defAcc 跳过），
+  // _k89EnumFalse 出档对之惰性——升级必须就地覆盖本块挂载面。cancelBubble/
+  // returnValue/srcElement 三名已由 part05 R138 升级规范形供给（name-in-proto
+  // 跳过本段重定义），本段 9 访问器按 dom.idl 全 readonly attribute：getter 包旧
+  // get ＋ instanceof 守卫（idlharness desc.get.call({}) throw 断言）＋命名
+  // "get <name>"＋length 0；setter 恒 set:undefined（assert_readonly「setter must
+  // be undefined for readonly attributes」——旧 desc.set 恒函数形与 idlharness
+  // 「accessor with a [[Set]] attribute cannot test readonly-ness」冲突，刀88
+  // TreeWalker/NodeIterator 段同款修正）；enumerable:true（spec
+  // interface-prototype-object）。引擎内部写点迁移 _zwEvSetM（part03）：readonly
+  // 83 处（首迁）＋type/bubbles/cancelable/detail 写点 22 处（set:undefined 后
+  // plain 写静默丢——part05 initEvent 族/initCustomEvent/initStorageEvent/
+  // initMessageEvent/initTextEvent/CustomEvent ctor、part02 IDB factory/dispatch
+  // 域补迁）。isTrusted 为 [LegacyUnforgeable] 实例 own 面（_k80Event 块本就不挂
+  // 原型）不在升级域。
+  (function () {
+    var _k89EvP = globalThis.Event && globalThis.Event.prototype;
+    var _k89EvI = globalThis.Event;
+    if (!_k89EvP || typeof _k89EvI !== 'function') return;
+    var _k89EvAcc = [
+      // dom.idl Event：9 accessor 全 readonly attribute（flag1=1）；writable 面
+      //（cancelBubble/returnValue）由 R138 段供给 setter，本段全部 set:undefined。
+      ['type', false], ['target', false], ['currentTarget', false],
+      ['eventPhase', false], ['bubbles', false], ['cancelable', false],
+      ['defaultPrevented', false], ['composed', false], ['timeStamp', false],
+    ];
+    for (var _k89ev = 0; _k89ev < _k89EvAcc.length; _k89ev++) {
+      (function (nm, writable) {
+        var old = Object.getOwnPropertyDescriptor(_k89EvP, nm);
+        if (!old || !old.get) return;
+        if (old.enumerable === true) return; // 已升级（R138 三名重入幂等）
+        var getter = function () {
+          if (!(this instanceof _k89EvI)) {
+            throw new TypeError('Illegal invocation');
+          }
+          return old.get.call(this);
+        };
+        try { Object.defineProperty(getter, 'name', { value: 'get ' + nm, configurable: true }); } catch (_k89egn) {}
+        try { Object.defineProperty(getter, 'length', { value: 0, configurable: true }); } catch (_k89egl) {}
+        var desc = { get: getter, enumerable: true, configurable: true };
+        if (writable && typeof old.set === 'function') {
+          var oldSet = old.set;
+          var setter = function (v) {
+            if (!(this instanceof _k89EvI)) {
+              throw new TypeError('Illegal invocation');
+            }
+            oldSet.call(this, v);
+          };
+          try { Object.defineProperty(setter, 'name', { value: 'set ' + nm, configurable: true }); } catch (_k89esn) {}
+          try { Object.defineProperty(setter, 'length', { value: 1, configurable: true }); } catch (_k89esl) {}
+          desc.set = setter;
+        } else {
+          desc.set = undefined;
+        }
+        Object.defineProperty(_k89EvP, nm, desc);
+      })(_k89EvAcc[_k89ev][0], _k89EvAcc[_k89ev][1]);
+    }
+  })();
+
   // NodeIterator 原型（dom.idl interface NodeIterator——trial2 缺席面 5 属性 +
   // 3 操作）。刀89-A：覆盖重定义升级规范形（泛化臂 _handled 跳过本接口，与刀88
   // DocumentType 段同构）——5 accessor readonly：getter `instanceof NodeIterator`

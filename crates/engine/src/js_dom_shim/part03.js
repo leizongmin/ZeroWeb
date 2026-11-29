@@ -1424,8 +1424,8 @@
     if (i >= 0) arr.splice(i, 1);
   };
   XMLHttpRequestUpload.prototype.dispatchEvent = function (ev) {
-    ev.target = this;
-    ev.currentTarget = this;
+    _zwEvSetM(ev, 'target', this);
+    _zwEvSetM(ev, 'currentTarget', this);
     var arr = (this._et_listeners[ev.type] || []).slice();
     for (var i = 0; i < arr.length; i++) {
       if (typeof arr[i] === 'function') { try { arr[i].call(this, ev); } catch (_eUd2) {} }
@@ -20328,7 +20328,7 @@
       }
     }
     var ctx = thisObj || event.target;
-    event.currentTarget = ctx;
+    _zwEvSetM(event, 'currentTarget', ctx);
     // js-dom M4 R35：spec `concept-event-dispatch`——派发期 event.eventPhase 反映当前阶段：capture 祖先→
     // CAPTURING_PHASE(1)、target（'all'）→ AT_TARGET(2)、bubble 祖先→ BUBBLING_PHASE(3)。target 阶段的 capture
     // 与 non-capture listener 都为 AT_TARGET（WPT Event-dispatch-order-at-target）。dispatch 后由调用方
@@ -20338,8 +20338,8 @@
     // 「item's shadow-adjusted target is non-null → eventPhase = AT_TARGET」，WPT
     // capturing-and-bubbling 的 host 站 capture 条目期望 2）。标记由 _r114ApplyAdj 逐站刷新，
     // 其余派发路径不受影响。
-    event.eventPhase = event._zwAdjStation === true ? 2
-      : (phase === 'capture' ? 1 : (phase === 'bubble' ? 3 : 2));
+    _zwEvSetM(event, 'eventPhase', event._zwAdjStation === true ? 2
+      : (phase === 'capture' ? 1 : (phase === 'bubble' ? 3 : 2)));
     // js-dom M4 R331：spec `concept-event-dispatch` 步骤 4「let listeners be a **clone** of
     // event's currentTarget's event listener list」是**每站**（每结构遍历步）重新克隆——
     // 不再是整次 dispatch 一次快照。WPT Event-dispatch-handlers-changed：target 站
@@ -21258,7 +21258,7 @@
       // keep pre-set target
     } else {
       globalThis.__zwDwbOverrideHit = 'no';
-      event.target = target;
+      _zwEvSetM(event, 'target', target);
     }
     // uievents-compat 尾簇 19（2026-10-05）：coalesced 克隆的 target 回填（克隆构造期
     // 容器 target 未定；listener 于派发期读 clone.target——WPT coalesced 属性面
@@ -21272,7 +21272,7 @@
         for (var _ci19 = 0; _ci19 < _clA19.length; _ci19++) {
           if (!_clA19[_ci19] || !_clA19[_ci19]._zw19Clone) continue;
           if (_clA19[_ci19].target != null) continue;
-          try { _clA19[_ci19].target = target; } catch (_e19ci) {
+          try { _zwEvSetM(_clA19[_ci19], 'target', target); } catch (_e19ci) {
             try { Object.defineProperty(_clA19[_ci19], 'target', { value: target, configurable: true }); } catch (_e19ci2) {}
           }
         }
@@ -21302,7 +21302,7 @@
     // own data 属性 srcElement=null（构造器 set_event_init 设）遮蔽原型 getter →
     // dispatch 后读仍 null（WPT Event-dispatch-click "event state during post-click
     // handling" native 1F 根因）。own-set 覆盖 data 属性，两种形态统一。
-    try { event.srcElement = target; } catch (_e138s) {}
+    try { _zwEvSetM(event, 'srcElement', target); } catch (_e138s) {}
     // js-dom M4 R106：spec dispatch flag——派发进行中的 event 再 dispatchEvent 抛
     // InvalidStateError（WPT EventTarget-dispatchEvent "If the event's dispatch flag
     // is set"）。嵌套安全计数（listener 内派发其他 event 合法；finally 复位）。
@@ -21702,8 +21702,8 @@
       }
       // R5000 片 d：`_zwTargetOverride` 事件（UA 生命周期尾）不逐站 retarget——
       // 预写 target（Document）全程保持。
-      if (!event || event._zwTargetOverride === undefined) { try { event.target = _adjT; } catch (_e8t1) {} }
-      try { event.srcElement = _adjT; } catch (_e8t2) {}
+      if (!event || event._zwTargetOverride === undefined) { try { _zwEvSetM(event, 'target', _adjT); } catch (_e8t1) {} }
+      try { _zwEvSetM(event, 'srcElement', _adjT); } catch (_e8t2) {}
       if (entry.rel) {
         try { event.relatedTarget = entry.rel; } catch (_e8rel) {}
       }
@@ -21800,10 +21800,10 @@
       if (isDocTarget || isWinTarget) {
         var tgtObj = isDocTarget ? globalThis.document : globalThis;
         // R5000 片 d：override 事件保持预写 target（Document）。
-        if (event._zwTargetOverride === undefined) event.target = tgtObj;
+        if (event._zwTargetOverride === undefined) _zwEvSetM(event, 'target', tgtObj);
         target = tgtObj;
       }
-      event.currentTarget = target;
+      _zwEvSetM(event, 'currentTarget', target);
       // s328（html-semantics M2）：采纳对象 IDL on* own 属性臂——真实 proxy 的 on*
       // IDL setter 经 set trap 登记 _listenerStore，采纳对象（td registry 页面可见
       // 对象，_zwMEl 形无 trap）的 own 数据属性即处理器；且按 spec IDL 设值覆盖
@@ -21909,8 +21909,8 @@
       try { event._composedPathFlags = null; } catch (_e8cpf2) {}
       // js-dom M4 R35：spec `concept-event-dispatch` 末尾——dispatch 结束 eventPhase→NONE(0)、currentTarget→null
       //（WPT Event-dispatch-order-at-target 等读 dispatch 后 eventPhase；event-global "currentTarget null after dispatch"）。
-      event.eventPhase = 0;
-      event.currentTarget = null;
+      _zwEvSetM(event, 'eventPhase', 0);
+      _zwEvSetM(event, 'currentTarget', null);
       // WC-M3 切片 8 第二增量：post-dispatch target（spec dispatch 末步）——路径最外
       // 站的 shadow-adjusted target；非 composed 止于 shadow root → null（无 shadow
       // 跨界时 = 原始 target，旧行为不变）。per-station retarget 的逐站改写不外溢。
@@ -21918,8 +21918,8 @@
       try {
         var _r114Post = (_r114PostRootEnd || _r114ClearTargets) ? null : (_r114PostAdj || target);
         // R5000 片 d：override 事件 dispatch 末段同样保持预写 target。
-        if (!event || event._zwTargetOverride === undefined) { event.target = _r114Post; }
-        try { event.srcElement = _r114Post; } catch (_e8sr) {}
+        if (!event || event._zwTargetOverride === undefined) { _zwEvSetM(event, 'target', _r114Post); }
+        try { _zwEvSetM(event, 'srcElement', _r114Post); } catch (_e8sr) {}
         if (_r114PostRootEnd || _r114ClearTargets) {
           try { event.relatedTarget = null; } catch (_e8relC) {}
         }
@@ -22236,6 +22236,27 @@
     } catch (_eM3ep) {}
     return ev;
   }
+  // 刀89-C（wptfyi-dom DC-2，2026-11-30）：Event 家族访问器升级（_k89EnumFalse 移除
+  // Event/CustomEvent/EventTarget）配套写点迁移——引擎侧对升级 readonly 成员
+  //（target/currentTarget/eventPhase/srcElement/composed/defaultPrevented）的 [[Set]]
+  // 写点统一走本 helper（刀89-B defineProperty own 直落模式的泛化）。语义 ＝ 升级前
+  // legacy setter 逐分支同形：有槽（_zwEvD）→ 键在槽回写槽／键不在槽丢弃（升级前
+  // sloppy readonly 静默语义）；无槽（native 实例/plain 事件对象）→ defineProperty
+  // own 直落（描述符同 part16 _slot：w/e/c 全 true——升级前 `!writable` 落槽臂终态
+  // 逐字节同形）。writable 成员（type/bubbles/cancelable/detail）引擎写点不迁移：
+  // 升级前后 setter 均为 writable 形（槽回写／无槽 own 落），[[Set]] 路径恒等。
+  function _zwEvSetM(ev, name, v) {
+    if (ev == null || typeof ev !== 'object') return;
+    var _d = ev._zwEvD;
+    if (_d) { if (name in _d) _d[name] = v; return; }
+    try { Object.defineProperty(ev, name, { value: v, writable: true, enumerable: true, configurable: true }); } catch (_eEvW) {}
+  }
+  // 刀89-C（wptfyi-dom DC-2，2026-11-30）：helper 是本 IIFE 局部——part06（WS/SSE/MSE/
+  // fullscreen/visibilitychange）与 part01b（script-event 派发）的调用点位于**别的嵌套域**，
+  // 词法不可见（t8k_websocket_* 五测试 "_zwEvSetM is not defined" 泵吞异常实证——同包大
+  // IIFE 假设被实测推翻）。经 globalThis 暴露为唯一供给（__zwMakeTrustedEvent 同款先例），
+  // 覆盖全部跨域写点；_zw 前缀保持 shim 内部约定。
+  globalThis._zwEvSetM = _zwEvSetM;
   // R312（js-dom M4）：UA 合成 trusted 事件的出口——runner 注入的 DOMContentLoaded/
   // load 等页面生命周期事件按 spec 由 UA 置 isTrusted=true（页面脚本的 Event 构造器
   // 恒 false，spec 保证只有 UA 能造 trusted 事件——本出口只在宿主注入脚本里调用）。
@@ -25809,8 +25830,8 @@
     // dispatchEvent 后 ev.target === element / ev.srcElement === element，旧未设
     // 均为 null）。own-set 覆盖构造器 data 属性（native 形态同 R138 srcElement 手法）。
     try {
-      ev.target = node;
-      ev.srcElement = node;
+      _zwEvSetM(ev, 'target', node);
+      _zwEvSetM(ev, 'srcElement', node);
     } catch (_e146t) {}
     // R167（js-dom M1 L2-d3b）：**祖先链三阶段派发**（spec
     // https://dom.spec.whatwg.org/#concept-event-dispatch——capture 远→近 /
@@ -26088,13 +26109,13 @@
         var _s8AdjT = node;
         if (_s8fi >= 0 && _s8Adj167[_s8fi]) _s8AdjT = _s8Adj167[_s8fi];
         else if (_s8HostStation && _s8RootIdx >= 0 && _s8fi > _s8RootIdx) _s8AdjT = _s8HostStation;
-        ev.target = _s8AdjT;
+        _zwEvSetM(ev, 'target', _s8AdjT);
         // 切片 8 第二增量三小步（spec invoke）：adjusted target 非空的站（target 本体 +
         // 跨界 host）在 capture/bubble 两阶段均报 AT_TARGET(2)（WPT
         // capturing-and-bubbling 的 host 站 capture 条目 phase 期望 2）。
         var _s8EffPhase = ((_s8fi >= 0 && _s8AdjStation167[_s8fi])
           || (_s8HostStation && _s8RootIdx >= 0 && _s8fi === _s8RootIdx + 1)) ? 2 : phase;
-        try { ev.srcElement = _s8AdjT; } catch (_e8se) {}
+        try { _zwEvSetM(ev, 'srcElement', _s8AdjT); } catch (_e8se) {}
         // spec invoke：每站 event.relatedTarget = 该站的 retargeted relatedTarget
         //（WPT event-composed-path-with-related-target 第三列断言）。
         if (_s8RelOrig && _s8fi >= 0 && _s8Rel167[_s8fi] !== undefined) {
@@ -26108,8 +26129,8 @@
           var l = _mEvListeners[idx[j]];
           if (captureOnly !== null && captureOnly !== l.capture) continue;
           if (_mEvListeners.indexOf(l) < 0) continue;
-          ev.currentTarget = station;
-          ev.eventPhase = _s8EffPhase;
+          _zwEvSetM(ev, 'currentTarget', station);
+          _zwEvSetM(ev, 'eventPhase', _s8EffPhase);
           try {
             if (typeof l.fn === 'function') l.fn.call(node, ev);
             else if (l.fn && typeof l.fn.handleEvent === 'function') l.fn.handleEvent(ev);
@@ -26131,8 +26152,8 @@
           var _h186 = node['on' + t];
           if (typeof _h186 === 'function') {
             try {
-              ev.currentTarget = node;
-              ev.eventPhase = _s8EffPhase;
+              _zwEvSetM(ev, 'currentTarget', node);
+              _zwEvSetM(ev, 'eventPhase', _s8EffPhase);
               _h186.call(node, ev);
             } catch (_e186h) {}
           } else if (t !== 'click' && t !== 'input' && t !== 'change') {
@@ -26152,8 +26173,8 @@
               var _r519Ok = (typeof __zwCspAttrAllowed !== 'function') || __zwCspAttrAllowed(_r519Code) === '1';
               if (_r519Ok) {
                 try {
-                  ev.currentTarget = node;
-                  ev.eventPhase = _s8EffPhase;
+                  _zwEvSetM(ev, 'currentTarget', node);
+                  _zwEvSetM(ev, 'eventPhase', _s8EffPhase);
                   globalThis.__zwAttrClear = true;
                   var _f519 = new __zwNativeFunction('event', 'with(document) { with(this) { ' + _r519Code + ' } }');
                   try { _zwCallHandlerDocBase(_f519, node, ev); } catch (_e519i) {}
@@ -26179,8 +26200,8 @@
             station._zwEvLs[t] = ls167.filter(function (x) { return x !== e167; });
             ls167 = station._zwEvLs[t];
           }
-          ev.currentTarget = station;
-          ev.eventPhase = _s8EffPhase;
+          _zwEvSetM(ev, 'currentTarget', station);
+          _zwEvSetM(ev, 'eventPhase', _s8EffPhase);
           var callable167 = typeof e167.fn === 'function' ? e167.fn : (e167.fn && e167.fn.handleEvent);
           if (typeof callable167 === 'function') {
             try { callable167.call(typeof e167.fn === 'function' ? station : e167.fn, ev); } catch (_e167f) {}
@@ -26196,8 +26217,8 @@
           if (me167.type !== t) continue;
           if (captureOnly !== null && captureOnly !== me167.capture) continue;
           if (ml167.indexOf(me167) < 0) continue;
-          ev.currentTarget = station;
-          ev.eventPhase = _s8EffPhase;
+          _zwEvSetM(ev, 'currentTarget', station);
+          _zwEvSetM(ev, 'eventPhase', _s8EffPhase);
           var mcall167 = typeof me167.fn === 'function' ? me167.fn : (me167.fn && me167.fn.handleEvent);
           if (typeof mcall167 === 'function') {
             try { mcall167.call(typeof me167.fn === 'function' ? station : me167.fn, ev); } catch (_e167mf) {}
@@ -26219,8 +26240,8 @@
             for (var tv167i = 0; tv167i < tv167.length; tv167i++) {
               var tve167 = tv167[tv167i];
               if (captureOnly !== null && captureOnly !== tve167.capture) continue;
-              ev.currentTarget = v167;
-              ev.eventPhase = _s8EffPhase;
+              _zwEvSetM(ev, 'currentTarget', v167);
+              _zwEvSetM(ev, 'eventPhase', _s8EffPhase);
               var tvcall167 = typeof tve167.fn === 'function' ? tve167.fn : (tve167.fn && tve167.fn.handleEvent);
               if (typeof tvcall167 === 'function') {
                 try { tvcall167.call(typeof tve167.fn === 'function' ? v167 : tve167.fn, ev); } catch (_e167tv) {}
@@ -26243,8 +26264,8 @@
             if (pe167.once) {
               _listenerStore[pk167][t] = pl167.filter(function (x) { return x !== pe167; });
             }
-            ev.currentTarget = station;
-            ev.eventPhase = _s8EffPhase;
+            _zwEvSetM(ev, 'currentTarget', station);
+            _zwEvSetM(ev, 'eventPhase', _s8EffPhase);
             var pcall167 = typeof pe167.fn === 'function' ? pe167.fn : (pe167.fn && pe167.fn.handleEvent);
             if (typeof pcall167 === 'function') {
               try { pcall167.call(typeof pe167.fn === 'function' ? station : pe167.fn, ev); } catch (_e167pf) {}
@@ -26263,8 +26284,8 @@
         if (entry.once) {
           station._zwLocalListeners[t] = curL.filter(function (x) { return x !== entry; });
         }
-        ev.currentTarget = station;
-        ev.eventPhase = _s8EffPhase;
+        _zwEvSetM(ev, 'currentTarget', station);
+        _zwEvSetM(ev, 'eventPhase', _s8EffPhase);
         var callD = typeof entry.fn === 'function' ? entry.fn : (entry.fn && entry.fn.handleEvent);
         if (typeof callD === 'function') {
           try { callD.call(typeof entry.fn === 'function' ? station : entry.fn, ev); } catch (_e167df) {}
@@ -26285,8 +26306,8 @@
     if (ev && ev.bubbles && !_s8EmptyPath) {
       for (var bi = 1; bi < chain167.length; bi++) fireStation(chain167[bi], 3, false);
     }
-    ev.eventPhase = 0;
-    ev.currentTarget = null;
+    _zwEvSetM(ev, 'eventPhase', 0);
+    _zwEvSetM(ev, 'currentTarget', null);
     // WC-M3 切片 8：dispatch 结束恢复 ev.target（spec dispatch 末步——路径最外站的
     // shadow-adjusted target；clearTargets / 非 composed 止于 shadow root → null；
     // 无跨界 = 原始 target；guard 空路径 = 原始 target）。切片 8 第二增量：srcElement
@@ -26294,8 +26315,8 @@
     // 时 relatedTarget 同置 null（spec）。
     try {
       var _s8Post = _s8EmptyPath ? node : ((_s8ClearTargets || _s8PostRootEnd) ? null : (_s8PostAdj || node));
-      ev.target = _s8Post;
-      try { ev.srcElement = _s8Post; } catch (_e8sr167) {}
+      _zwEvSetM(ev, 'target', _s8Post);
+      try { _zwEvSetM(ev, 'srcElement', _s8Post); } catch (_e8sr167) {}
       if (_s8ClearTargets) { try { ev.relatedTarget = null; } catch (_e8rr167) {} }
     } catch (_e8tr) {}
     // WC-M3 切片 8：dispatch 结束清 composedPath（spec：非 dispatch 态返 []——与
@@ -29453,7 +29474,7 @@
     var chain = [doc, docEl, body]; // 祖先序（浅结构）
     var target = event.target;
     if (!target || (target !== doc && target !== docEl && target !== body)) target = doc;
-    event.target = target;
+    _zwEvSetM(event, 'target', target);
     var idx = chain.indexOf(target);
     // R112：doc 入口注册在 doc._zwLocalListeners（entry.on 区分节点）；docEl/body 入口注册
     // 在各自 _zwEvLs（view 形态，与 _zwParseEl path 派发共享 fire 语义）。两存储都派。
@@ -29466,8 +29487,8 @@
         ls = doc._zwLocalListeners[String(event.type)];
         snap = ls.slice();
       }
-      event.currentTarget = cur;
-      event.eventPhase = phase;
+      _zwEvSetM(event, 'currentTarget', cur);
+      _zwEvSetM(event, 'eventPhase', phase);
       var callable = typeof entry.fn === 'function' ? entry.fn : (entry.fn && entry.fn.handleEvent);
       if (typeof callable === 'function') {
         try { callable.call(typeof entry.fn === 'function' ? cur : entry.fn, event); } catch (_e) {}
@@ -29489,8 +29510,8 @@
         if (entry.once) {
           view._zwEvLs[t] = cur2.filter(function (e) { return e !== entry; });
         }
-        event.currentTarget = view;
-        event.eventPhase = phase;
+        _zwEvSetM(event, 'currentTarget', view);
+        _zwEvSetM(event, 'eventPhase', phase);
         var callable2 = typeof entry.fn === 'function' ? entry.fn : (entry.fn && entry.fn.handleEvent);
         if (typeof callable2 === 'function') {
           try { callable2.call(typeof entry.fn === 'function' ? view : entry.fn, event); } catch (_e2) {}
@@ -29523,8 +29544,8 @@
     if (event.bubbles) {
       for (var bi = idx - 1; bi >= 0; bi--) stationFire(bi, 3, false);
     }
-    event.eventPhase = 0;
-    event.currentTarget = null;
+    _zwEvSetM(event, 'eventPhase', 0);
+    _zwEvSetM(event, 'currentTarget', null);
     return !event._defaultPrevented;
   }
 
@@ -32601,7 +32622,7 @@ return e;
       };
       node.dispatchEvent = function (event) {
         globalThis._zwDispatchGuard(event);
-        event.target = node;
+        _zwEvSetM(event, 'target', node);
         return _zwDispatchLocalDoc(doc, event);
       };
       // 刀83（wptfyi-dom）：HTMLElement.click() 合成节点面——markup 印章 subdoc 的

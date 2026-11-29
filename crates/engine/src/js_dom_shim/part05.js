@@ -5142,8 +5142,8 @@
             if (!event && typeof globalThis.Event === 'function') {
               event = new globalThis.Event('controllerchange');
               try {
-                event.target = serviceWorker;
-                event.currentTarget = serviceWorker;
+                _zwEvSetM(event, 'target', serviceWorker);
+                _zwEvSetM(event, 'currentTarget', serviceWorker);
               } catch (_eIframeControllerEventTarget) {}
             }
             try { handler.call(serviceWorker, event || { type: 'controllerchange' }); } catch (_eIframeControllerHandler) {}
@@ -7062,8 +7062,8 @@
     win.dispatchEvent = function (event) {
       if (!event || !event.type) throw new TypeError('Invalid event');
       var previousEvent = globalThis.event;
-      event.target = win;
-      event.currentTarget = win;
+      _zwEvSetM(event, 'target', win);
+      _zwEvSetM(event, 'currentTarget', win);
       // R372（js-dom M4）：**不覆盖外层 in-flight**——嵌套上报（listener 异常的 report
       // 在一级 dispatch 的 per-realm 窗口内）时主槽保持外层 in-flight（WPT
       // event-global-is-still-set-when-reporting-exception-onerror 的 d 断言
@@ -19308,10 +19308,10 @@
       // flag 未设时 dispatchEvent 抛 InvalidStateError。createEvent 返回的事件带
       // `_zwUninitialized`（构造器路径不设——new Event() 即已初始化），initEvent 清除。
       this._zwUninitialized = false;
-      this.type = type;
-      this.bubbles = !!bubbles;
-      this.cancelable = !!cancelable;
-      this.defaultPrevented = false;
+      _zwEvSetM(this, 'type', type);
+      _zwEvSetM(this, 'bubbles', !!bubbles);
+      _zwEvSetM(this, 'cancelable', !!cancelable);
+      _zwEvSetM(this, 'defaultPrevented', false);
       this._defaultPrevented = false;
       // js-dom M4 R26/R29：spec `concept-event-initialize` 重置 dispatch flags——initEvent 把 stop propagation
       // flag 归零。R26 显式 `this.cancelBubble = false`（旧 data 属性）；R29 cancelBubble 改 defineProperty
@@ -19380,7 +19380,7 @@
       },
       preventDefault: function() {
         if (this._zwInPassive) return;
-        if (this.cancelable) { this.defaultPrevented = true; this._defaultPrevented = true; }
+        if (this.cancelable) { _zwEvSetM(this, 'defaultPrevented', true); this._defaultPrevented = true; }
       },
       stopPropagation: function() { this._propagationStopped = true; },
       stopImmediatePropagation: function() {
@@ -19391,23 +19391,53 @@
     // R138 续：returnValue / srcElement accessor 上原型（native 实例无 own 版——
     // shim 工厂 own accessor 在先，原型版对 shim 产物冗余、对 native 实例补位）。
     // returnValue（R28）：getter = !canceled；srcElement（R32）：getter 读 target。
+    // 刀89-C（wptfyi-dom DC-2，2026-11-30）：Event 家族升级档——三访问器升级规范形
+    //（enumerable:true ＋ instanceof 守卫——idlharness do_interface_attribute_asserts
+    //「desc.get.call({}) throw TypeError」＋"get X"/"set X" 命名）。**explicit
+    // function 形＋事后 defineProperty 命名**——本引擎 object literal 内 accessor
+    // shorthand（get X(){}）解析静默丢成员、描述符退数据形 {value:undefined,
+    // writable:false}（zz-k89c probe4 实证），与 _defAcc/刀88 同一 explicit 形先例。
+    // 语义保持 R28/R32/R29 逐字不变（preventDefault/returnValue set 体内
+    // defaultPrevented 写点已迁移 _zwEvSetM——见 part03 helper 注）。name in proto
+    // 已在 → part16 _defAcc/_k80DefAcc 对此三名跳过，本形即唯一供给。
     if (!Object.prototype.hasOwnProperty.call(_r138EP, 'returnValue')) {
       try {
         Object.defineProperty(_r138EP, 'returnValue', {
-          get: function() { return !this._defaultPrevented && this.defaultPrevented !== true; },
-          set: function(v) {
-            if (!v && this.cancelable && !this._zwInPassive) { this.defaultPrevented = true; this._defaultPrevented = true; }
+          get: function () {
+            if (!(this instanceof globalThis.Event)) throw new TypeError('Illegal invocation');
+            return !this._defaultPrevented && this.defaultPrevented !== true;
           },
-          configurable: true, enumerable: false,
+          set: function (v) {
+            if (!(this instanceof globalThis.Event)) throw new TypeError('Illegal invocation');
+            if (!v && this.cancelable && !this._zwInPassive) { _zwEvSetM(this, 'defaultPrevented', true); this._defaultPrevented = true; }
+          },
+          configurable: true, enumerable: true,
         });
+        var _d138rv = Object.getOwnPropertyDescriptor(_r138EP, 'returnValue');
+        if (_d138rv && _d138rv.get) {
+          try { Object.defineProperty(_d138rv.get, 'name', { value: 'get returnValue', configurable: true }); } catch (_e138rvn) {}
+          try { Object.defineProperty(_d138rv.get, 'length', { value: 0, configurable: true }); } catch (_e138rvl) {}
+        }
+        if (_d138rv && _d138rv.set) {
+          try { Object.defineProperty(_d138rv.set, 'name', { value: 'set returnValue', configurable: true }); } catch (_e138rvn2) {}
+          try { Object.defineProperty(_d138rv.set, 'length', { value: 1, configurable: true }); } catch (_e138rvl2) {}
+        }
       } catch (_e138rv) {}
     }
     if (!Object.prototype.hasOwnProperty.call(_r138EP, 'srcElement')) {
       try {
         Object.defineProperty(_r138EP, 'srcElement', {
-          get: function() { return this.target; },
-          configurable: true, enumerable: false,
+          get: function () {
+            if (!(this instanceof globalThis.Event)) throw new TypeError('Illegal invocation');
+            return this.target;
+          },
+          configurable: true, enumerable: true,
         });
+        var _d138se = Object.getOwnPropertyDescriptor(_r138EP, 'srcElement');
+        if (_d138se && _d138se.get) {
+          try { Object.defineProperty(_d138se.get, 'name', { value: 'get srcElement', configurable: true }); } catch (_e138sen) {}
+          try { Object.defineProperty(_d138se.get, 'length', { value: 0, configurable: true }); } catch (_e138sel) {}
+        }
       } catch (_e138se) {}
     }
     // 刀81（wptfyi-dom DC-2，2026-11-29）：cancelBubble accessor 上原型（spec
@@ -19415,18 +19445,33 @@
     // own defineProperty（_makeEvent）随实例 own 物化降级移除——原型版为唯一供给
     //（R26/R29 语义逐字保留：getter 返 flag；setter true 置 flag＝stopPropagation
     // 等效；false no-op——flag 只能 initEvent 清，_dispatchWithBubble finally 重置）。
+    // 刀89-C：升级规范形（enumerable:true ＋ instanceof 守卫 ＋ explicit function
+    // 形事后命名——shorthand 缺陷见 returnValue 段注），语义不变。
     if (!Object.prototype.hasOwnProperty.call(_r138EP, 'cancelBubble')) {
       try {
         Object.defineProperty(_r138EP, 'cancelBubble', {
-          get: function() { return this._propagationStopped; },
-          set: function(v) {
+          get: function () {
+            if (!(this instanceof globalThis.Event)) throw new TypeError('Illegal invocation');
+            return this._propagationStopped;
+          },
+          set: function (v) {
+            if (!(this instanceof globalThis.Event)) throw new TypeError('Illegal invocation');
             // 设 true → 置 stop propagation flag（spec cancelBubble setter：true 时
             // 「set this's stop propagation flag」，等同 stopPropagation）。设 false →
             // no-op（flag 不可被 setter 清，只能 initEvent 重置）。
             if (v) { this._propagationStopped = true; }
           },
-          configurable: true, enumerable: false,
+          configurable: true, enumerable: true,
         });
+        var _d138cb = Object.getOwnPropertyDescriptor(_r138EP, 'cancelBubble');
+        if (_d138cb && _d138cb.get) {
+          try { Object.defineProperty(_d138cb.get, 'name', { value: 'get cancelBubble', configurable: true }); } catch (_e138cbn) {}
+          try { Object.defineProperty(_d138cb.get, 'length', { value: 0, configurable: true }); } catch (_e138cbl) {}
+        }
+        if (_d138cb && _d138cb.set) {
+          try { Object.defineProperty(_d138cb.set, 'name', { value: 'set cancelBubble', configurable: true }); } catch (_e138cbn2) {}
+          try { Object.defineProperty(_d138cb.set, 'length', { value: 1, configurable: true }); } catch (_e138cbl2) {}
+        }
       } catch (_e138cb) {}
     }
     for (var _r138k in _r138Defs) {
@@ -19465,7 +19510,7 @@
     // 刀81：detail 赋值须在 setPrototypeOf **之后**——detail accessor（泛化臂）在
     // CustomEvent.prototype；先写后换链则 [[Set]] 落 Event.prototype 链无 setter
     // ＝直建 own，遮蔽原型继承面（idlharness must-inherit "detail" 假败）。
-    if (ev.detail === undefined) ev.detail = null;
+    if (ev.detail === undefined) _zwEvSetM(ev, 'detail', null);
     return ev;
   };
   globalThis.CustomEvent.prototype = Object.create(globalThis.Event.prototype);
@@ -19490,13 +19535,13 @@
       var bubbles = arguments[1];
       var cancelable = arguments[2];
       var detail = arguments[3];
-      this.type = type;
-      this.bubbles = !!bubbles;
-      this.cancelable = !!cancelable;
+      _zwEvSetM(this, 'type', type);
+      _zwEvSetM(this, 'bubbles', !!bubbles);
+      _zwEvSetM(this, 'cancelable', !!cancelable);
       // R110：detail 缺省 null（spec CustomEventInit.detail = null；WPT "default parameter
       // values"——undefined 直设会读回 undefined）。
-      this.detail = detail == null ? null : detail;
-      this.defaultPrevented = false;
+      _zwEvSetM(this, 'detail', detail == null ? null : detail);
+      _zwEvSetM(this, 'defaultPrevented', false);
       this._defaultPrevented = false;
     };
   }
@@ -19829,7 +19874,7 @@
         // 尾簇 14：options 经 arguments[1] 运行时读取（length=1）。
         var oC = (arguments[1] == null || typeof arguments[1] !== 'object') ? {} : arguments[1];
         if (oC.composed == null) {
-          try { inst.composed = true; } catch (_eKc) {}
+          try { _zwEvSetM(inst, 'composed', true); } catch (_eKc) {}
         }
         return r !== undefined ? r : inst;
       };
@@ -19851,7 +19896,7 @@
         // 尾簇 14：options 经 arguments[1] 运行时读取（length=1，见 _defineEventSubclass 注记）。
         var oM = (arguments[1] == null || typeof arguments[1] !== 'object') ? {} : arguments[1];
         if (oM.composed != null) {
-          try { inst.composed = !!oM.composed; } catch (_eMc) {}
+          try { _zwEvSetM(inst, 'composed', !!oM.composed); } catch (_eMc) {}
         }
         // uievents-compat 尾簇 39：constructor 身份统一（tail-11 PEM3Wrapped 同款）
         // ——R109 包装接管 globalThis.MouseEvent 后，native 模板产物 `.constructor`
@@ -20233,7 +20278,7 @@
       this._zwIntercepted = true;
       // spec：intercept() 后 preventDefault 失效（事件已"处理"）——派发器按 _zwIntercepted 分支。
       this._defaultPrevented = false;
-      this.defaultPrevented = false;
+      _zwEvSetM(this, 'defaultPrevented', false);
     };
     NavigateEventBase.prototype.scroll = function () {
       // spec：synthetic（非 UA 派发）事件 scroll() 抛 SecurityError（WPT scroll-on-synthetic-event）；
@@ -20333,9 +20378,9 @@
       // bubbles/cancelable Boolean 化（null/undefined → false）；key/oldValue/newValue/
       // storageArea 可空（undefined → 缺省 null，显式 null → null）；url 非空
       // USVString（undefined → 缺省 ''，null → 'null'），不解析相对 URL。
-      this.type = String(type);
-      this.bubbles = Boolean(arguments.length > 1 ? arguments[1] : undefined);
-      this.cancelable = Boolean(arguments.length > 2 ? arguments[2] : undefined);
+      _zwEvSetM(this, 'type', String(type));
+      _zwEvSetM(this, 'bubbles', Boolean(arguments.length > 1 ? arguments[1] : undefined));
+      _zwEvSetM(this, 'cancelable', Boolean(arguments.length > 2 ? arguments[2] : undefined));
       this.key = (arguments.length > 3 && arguments[3] !== undefined) ? arguments[3] : null;
       this.oldValue = (arguments.length > 4 && arguments[4] !== undefined) ? arguments[4] : null;
       this.newValue = (arguments.length > 5 && arguments[5] !== undefined) ? arguments[5] : null;
@@ -20593,10 +20638,10 @@
     }
     // 字段填充同 Event.prototype.initEvent（R106 initialized flag / R110 mandatory 面）。
     this._zwUninitialized = false;
-    this.type = type;
-    this.bubbles = !!bubbles;
-    this.cancelable = !!cancelable;
-    this.defaultPrevented = false;
+    _zwEvSetM(this, 'type', type);
+    _zwEvSetM(this, 'bubbles', !!bubbles);
+    _zwEvSetM(this, 'cancelable', !!cancelable);
+    _zwEvSetM(this, 'defaultPrevented', false);
     this._defaultPrevented = false;
     this.view = (view === undefined) ? null : view;
     this.data = (arguments.length < 5 || data === undefined) ? 'undefined' : String(data);
@@ -21042,8 +21087,8 @@
     // 步骤 1（WPT EventTarget-dispatchEvent "Calling dispatchEvent(null)" 抛 TypeError）。
     globalThis._zwDispatchGuard(event);
     var target = this;
-    event.target = target;
-    event.currentTarget = target;
+    _zwEvSetM(event, 'target', target);
+    _zwEvSetM(event, 'currentTarget', target);
     // js-dom M4 R114：`window.event`（HTML current event）对非 DOM EventTarget 同样生效
     //（WPT event-global "current event … (2)"——XHR dispatch 期 e === window.event）。
     var _r114Prev = globalThis.event;

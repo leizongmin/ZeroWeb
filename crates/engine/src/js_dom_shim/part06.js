@@ -19,8 +19,8 @@
       // UA 派发（spec announce/fail/reestablish）→ isTrusted=true（__zwTrusted 内部口，
       // 页面脚本不可经构造器置位）。
       var ev = event || new Event(type, { __zwTrusted: true });
-      ev.type = type;
-      ev.target = this;
+      _zwEvSetM(ev, 'type', type);
+      _zwEvSetM(ev, 'target', this);
       var handler = this['on' + type];
       if (typeof handler === 'function') { try { handler.call(this, ev); } catch (_e) {} }
       var arr = this._listeners[type];
@@ -697,7 +697,7 @@
       }
       // document 回落：显式设 target=document（_dispatchToListeners 第四参是 currentTarget，
       // 不写 target；WPT remove-parent/remove-first 移除事件 `target === document` 断言）。
-      try { ev.target = globalThis.document; ev.srcElement = globalThis.document; } catch (_eT) {}
+      try { _zwEvSetM(ev, 'target', globalThis.document); _zwEvSetM(ev, 'srcElement', globalThis.document); } catch (_eT) {}
       _dispatchToListeners(_elKey('html', null), ev, 'all', globalThis.document);
     } catch (_eD) {}
   }
@@ -759,7 +759,7 @@
     } catch (_eC) {
       ev = _makeEvent(type, { bubbles: false, cancelable: false, __zwTrusted: true });
     }
-    try { ev.target = globalThis.document; ev.srcElement = globalThis.document; } catch (_eT) {}
+    try { _zwEvSetM(ev, 'target', globalThis.document); _zwEvSetM(ev, 'srcElement', globalThis.document); } catch (_eT) {}
     try {
       _dispatchToListeners(_elKey('html', null), ev, 'all', globalThis.document);
     } catch (_e) {}
@@ -779,7 +779,7 @@
     } catch (_eC) {
       ev = _makeEvent('visibilitychange', { bubbles: false, cancelable: false, __zwTrusted: true });
     }
-    try { ev.target = globalThis.document; ev.srcElement = globalThis.document; } catch (_eT) {}
+    try { _zwEvSetM(ev, 'target', globalThis.document); _zwEvSetM(ev, 'srcElement', globalThis.document); } catch (_eT) {}
     try {
       _dispatchToListeners(_elKey('html', null), ev, 'all', globalThis.document);
     } catch (_e) {}
@@ -18633,8 +18633,8 @@
     if (i >= 0) arr.splice(i, 1);
   };
   _zwMseEt.prototype.dispatchEvent = function (ev) {
-    ev.target = this;
-    ev.currentTarget = this;
+    _zwEvSetM(ev, 'target', this);
+    _zwEvSetM(ev, 'currentTarget', this);
     var type = String((ev && ev.type) || '');
     var arr = (this._zwEtL[type] || []).slice();
     for (var i = 0; i < arr.length; i++) {
@@ -26922,8 +26922,8 @@ function _zwCaretFromSelText(sel, end) {
     var arr = ws._listeners[ev.type];
     if (!arr || !arr.length) return;
     var snapshot = arr.slice();
-    ev.currentTarget = ws;
-    ev.eventPhase = 2; // AT_TARGET
+    _zwEvSetM(ev, 'currentTarget', ws);
+    _zwEvSetM(ev, 'eventPhase', 2); // AT_TARGET
     for (var i = 0; i < snapshot.length; i++) {
       var l = snapshot[i];
       try {
@@ -26931,8 +26931,8 @@ function _zwCaretFromSelText(sel, end) {
         else if (l && typeof l.handleEvent === 'function') l.handleEvent.call(l, ev);
       } catch (_e) {}
     }
-    ev.currentTarget = null;
-    ev.eventPhase = 0;
+    _zwEvSetM(ev, 'currentTarget', null);
+    _zwEvSetM(ev, 'eventPhase', 0);
   }
 
   // net-api M3：on* setter 双语义——(a) 值存取：函数或 {handleEvent: fn} 形**原样存**
@@ -27095,8 +27095,8 @@ function _zwCaretFromSelText(sel, end) {
     // _listeners 即完整序；target/AT_TARGET 标记在共享遍历内（events/017）。
     this._dispatch = function (type, event) {
       var ev = event || new Event(type, { __zwTrusted: true });
-      ev.type = type;
-      ev.target = self;
+      _zwEvSetM(ev, 'type', type);
+      _zwEvSetM(ev, 'target', self);
       _zwWsInvokeListeners(self, ev);
     };
 
@@ -27298,7 +27298,7 @@ function _zwCaretFromSelText(sel, end) {
     dispatchEvent: function (ev) {
       if (!ev || typeof ev.type !== 'string') return true;
       if (ev.target == null) {
-        try { ev.target = this; } catch (_eT) {}
+        try { _zwEvSetM(ev, 'target', this); } catch (_eT) {}
       }
       _zwWsInvokeListeners(this, ev);
       return true;

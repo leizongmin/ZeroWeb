@@ -162,14 +162,14 @@
       var _exposed = (target._zwHolder && target._zwHolder.self) || target;
       var _oldTarget = ev.target, _oldCur = ev.currentTarget, _oldPhase = ev.eventPhase;
       try {
-        if (ev) { ev.target = _exposed; ev.currentTarget = _exposed; ev.eventPhase = 2; }
+        if (ev) { _zwEvSetM(ev, 'target', _exposed); _zwEvSetM(ev, 'currentTarget', _exposed); _zwEvSetM(ev, 'eventPhase', 2); }
         for (var j = 0; j < snapshot.length; j++) {
           if (typeof snapshot[j] === 'function') { try { snapshot[j].call(target, ev); } catch (_eCe) {} }
         }
         var h = target['on' + type];
         if (typeof h === 'function') { try { h.call(target, ev); } catch (_eCh) {} }
       } finally {
-        if (ev) { ev.target = _oldTarget; ev.currentTarget = _oldCur; ev.eventPhase = _oldPhase; }
+        if (ev) { _zwEvSetM(ev, 'target', _oldTarget); _zwEvSetM(ev, 'currentTarget', _oldCur); _zwEvSetM(ev, 'eventPhase', _oldPhase); }
       }
       return true;
     };

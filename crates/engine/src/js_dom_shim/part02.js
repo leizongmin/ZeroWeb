@@ -6145,15 +6145,15 @@
         if (entry.once) {
           view._zwEvLs[t] = cur.filter(function (e) { return e !== entry; });
         }
-        event.currentTarget = view;
-        event.eventPhase = phase;
+        _zwEvSetM(event, 'currentTarget', view);
+        _zwEvSetM(event, 'eventPhase', phase);
         var callable = typeof entry.fn === 'function' ? entry.fn : (entry.fn && entry.fn.handleEvent);
         if (typeof callable === 'function') {
           try { callable.call(typeof entry.fn === 'function' ? view : entry.fn, event); } catch (_e) {}
         }
       }
     };
-    event.target = self;
+    _zwEvSetM(event, 'target', self);
     // 祖先链：`_zwPath`（host path 字段——身份键数组，根→父）。每层反查注册视图；
     // 直查 miss 时按 tag 兜底（path 键 sig:TAG|... → tag:<TAG> 表——detached doc 的
     // docEl/body 普通对象经 tag 键注册，其 outerHTML 与解析视图不同源无法 sig 匹配）。
@@ -6183,8 +6183,8 @@
         if (entry.once) {
           docChain.doc._zwLocalListeners[String(event.type)] = cur.filter(function (e) { return e !== entry; });
         }
-        event.currentTarget = docChain.doc;
-        event.eventPhase = phase;
+        _zwEvSetM(event, 'currentTarget', docChain.doc);
+        _zwEvSetM(event, 'eventPhase', phase);
         var callable = typeof entry.fn === 'function' ? entry.fn : (entry.fn && entry.fn.handleEvent);
         if (typeof callable === 'function') {
           try { callable.call(typeof entry.fn === 'function' ? docChain.doc : entry.fn, event); } catch (_eD) {}
@@ -6208,8 +6208,8 @@
       }
       fireDoc(3);
     }
-    event.eventPhase = 0;
-    event.currentTarget = null;
+    _zwEvSetM(event, 'eventPhase', 0);
+    _zwEvSetM(event, 'currentTarget', null);
     return !event._defaultPrevented;
   };
   // DOMParser 解析出的 Document（只读）。querySelector/getElementById/body 经 host 回调重解析。
@@ -7074,7 +7074,7 @@
                     _r254ev = { type: 'toggle', oldState: 'closed', newState: 'open', source: null, bubbles: false, cancelable: false };
                   }
                   try { _r254ev.isTrusted = true; } catch (_eR254t) {}
-                  try { _r254ev.target = _r254el; } catch (_eR254t2) {}
+                  try { _zwEvSetM(_r254ev, 'target', _r254el); } catch (_eR254t2) {}
                   _r254fn(_r254ev);
                 } catch (_eR254f) {}
               }, 0);
@@ -7612,7 +7612,7 @@
       // → isTrusted true（spec：traverse 步骤 fire 的事件非合成；WPT popstate_event/
       // hashchange_event 'assert_true(e.isTrusted)'）。经 R312 `__zwTrusted` 内部口置位。
       var ev = new PopStateEvent('popstate', { state: st, __zwTrusted: true });
-      ev.target = globalThis;
+      _zwEvSetM(ev, 'target', globalThis);
       _dispatchToListeners(_elKey('html', null), ev, 'all', globalThis);
       // 2026-10-20：hash-only traverse 的保存滚动位恢复——spec apply-the-history 的
       // restore scroll position 步在 fire popstate 之后、fire hashchange 之前
@@ -7625,7 +7625,7 @@
       }
       if (hashChanged) {
         var hev = new HashChangeEvent('hashchange', { oldURL: oldHrefBefore, newURL: newHref, __zwTrusted: true });
-        hev.target = globalThis;
+        _zwEvSetM(hev, 'target', globalThis);
         _dispatchToListeners(_elKey('html', null), hev, 'all', globalThis);
       }
     });
@@ -7650,7 +7650,7 @@
     _pageshowFired = true;
     _defer(function () {
       var ev = new PageTransitionEvent('pageshow', { persisted: false });
-      ev.target = globalThis;
+      _zwEvSetM(ev, 'target', globalThis);
       _dispatchToListeners(_elKey('html', null), ev, 'all', globalThis);
     });
   }
@@ -7914,7 +7914,7 @@
     _defer(function () {
       try {
         var hev = new HashChangeEvent('hashchange', { oldURL: oldHref, newURL: String(url), __zwTrusted: true });
-        hev.target = w || d;
+        _zwEvSetM(hev, 'target', w || d);
         if (w && typeof w.onhashchange === 'function') w.onhashchange(hev);
       } catch (_eJf5) {}
     });
@@ -8263,7 +8263,7 @@
       });
       rec._zwFireDispose = function () {
         var dEv = new Event('dispose');
-        dEv.target = e;
+        _zwEvSetM(dEv, 'target', e);
         var on = e._zwOnDispose;
         if (typeof on === 'function') { try { on.call(e, dEv); } catch (_eD0) {} }
         for (var di = 0; di < disposeListeners.length; di++) { try { disposeListeners[di].call(e, dEv); } catch (_eD1) {} }
@@ -8285,7 +8285,7 @@
       from: _navPub(fromRec),
       __zwTrusted: true,
     });
-    ev.target = globalThis.navigation;
+    _zwEvSetM(ev, 'target', globalThis.navigation);
     var list = (_navListeners.currententrychange || []).slice();
     var on = _navOnHandlers.currententrychange;
     if (typeof on === 'function') list.push({ fn: on });
@@ -8679,7 +8679,7 @@
   // navigatesuccess/navigateerror——WPT intercept-resolve / intercept-handler-throws /
   // intercept-history-pushState）。traverse（back/forward/go）不派 navigate（④-B 后续）。
   function _navDispatchAny(ev) {
-    ev.target = globalThis.navigation;
+    _zwEvSetM(ev, 'target', globalThis.navigation);
     var type = ev.type;
     var list = (_navListeners[type] || []).slice();
     var on = _navOnHandlers[type];
@@ -8930,7 +8930,7 @@
       if (ev._zwDispatching) {
         // dispatch 期中止 = 取消（spec「set event's canceled flag」）——调用方 cancel 分支
         // 走 no-commit 路径（_zwErrored 已置 → 不再派 navigateerror）。
-        try { ev._defaultPrevented = true; ev.defaultPrevented = true; } catch (_eAo2) {}
+        try { ev._defaultPrevented = true; _zwEvSetM(ev, 'defaultPrevented', true); } catch (_eAo2) {}
       }
       _navFireNavigateerror(reason, ev);
       if (typeof ev._zwFinishTransition === 'function') ev._zwFinishTransition(reason);
@@ -9243,7 +9243,7 @@
         // M2-S2：hash setter 触发的 fragment navigation 派发的 hashchange 为 UA 生成 → isTrusted
         // true（R312 `__zwTrusted` 内部口；WPT hashchange_event 'assert_true(e.isTrusted)'）。
         var ev = new HashChangeEvent('hashchange', { oldURL: oldU, newURL: newU, __zwTrusted: true });
-        ev.target = globalThis;
+        _zwEvSetM(ev, 'target', globalThis);
         _dispatchToListeners(_elKey('html', null), ev, 'all', globalThis);
       });
     }
@@ -9441,7 +9441,7 @@
     // pushState-inside-popstate「location.hash='#1' 后同步断言 onpopstate 已跑」）。UA 生成 →
     // isTrusted true（R312 `__zwTrusted` 口）。state 取新 entry state（fragment 克隆导航不换 state）。
     var _zwPsEv = new PopStateEvent('popstate', { state: _hist_current().state, __zwTrusted: true });
-    _zwPsEv.target = globalThis;
+    _zwEvSetM(_zwPsEv, 'target', globalThis);
     _dispatchToListeners(_elKey('html', null), _zwPsEv, 'all', globalThis);
     // M2-S4：Navigation API hash-setter 面——replace 语义（保 key 新 id、旧 entry detach；
     // WPT location-api navigationType='replace' + from.index===-1 + current-basic sixth 保 key）。
@@ -9550,7 +9550,7 @@
         // M2-S2：location.replace 触发的 fragment 导航 hashchange 为 UA 生成 → isTrusted true
         //（R312 `__zwTrusted` 口，同 _pushHistNav）。
         var ev = new HashChangeEvent('hashchange', { oldURL: oldU, newURL: newU, __zwTrusted: true });
-        ev.target = globalThis;
+        _zwEvSetM(ev, 'target', globalThis);
         _dispatchToListeners(_elKey('html', null), ev, 'all', globalThis);
       });
     }
@@ -10930,7 +10930,7 @@
         try { ev = new Event('change'); } catch (_eE) {
           ev = { type: 'change', bubbles: false, cancelable: false, defaultPrevented: false };
         }
-        ev.target = s;
+        _zwEvSetM(ev, 'target', s);
         var ls = s._zwPermListeners && s._zwPermListeners.change;
         if (ls) {
           for (var i = 0; i < ls.length; i++) { try { ls[i].call(s, ev); } catch (_eL) {} }
@@ -13069,8 +13069,8 @@
   function _zwIDBRequestHostError(request, error) {
     request.error = error;
     var event = new _zwIDBEvent('error', request);
-    event.bubbles = true;
-    event.cancelable = true;
+    _zwEvSetM(event, 'bubbles', true);
+    _zwEvSetM(event, 'cancelable', true);
     event._requestError = error;
     _zwIDBDispatch(request, 'error', undefined, event);
     return request;
@@ -13137,12 +13137,12 @@
         && Object.getPrototypeOf(_zwIDBEvent.prototype) !== globalThis.Event.prototype) {
       Object.setPrototypeOf(_zwIDBEvent.prototype, globalThis.Event.prototype);
     }
-    this.type = type;
-    this.target = target;
-    this.currentTarget = target;
-    this.bubbles = false;
-    this.cancelable = false;
-    this.defaultPrevented = false;
+    _zwEvSetM(this, 'type', type);
+    _zwEvSetM(this, 'target', target);
+    _zwEvSetM(this, 'currentTarget', target);
+    _zwEvSetM(this, 'bubbles', false);
+    _zwEvSetM(this, 'cancelable', false);
+    _zwEvSetM(this, 'defaultPrevented', false);
     this._propagationStopped = false;
     this._immediatePropagationStopped = false;
     this.timestamp = 0;
@@ -13150,7 +13150,7 @@
   _zwIDBEvent.prototype = Object.create((globalThis.Event || Object).prototype);
   _zwIDBEvent.prototype.constructor = _zwIDBEvent;
   _zwIDBEvent.prototype.preventDefault = function () {
-    if (this.cancelable) this.defaultPrevented = true;
+    if (this.cancelable) _zwEvSetM(this, 'defaultPrevented', true);
   };
   _zwIDBEvent.prototype.stopPropagation = function () { this._propagationStopped = true; };
   _zwIDBEvent.prototype.stopImmediatePropagation = function () {
@@ -13230,8 +13230,8 @@
     if (!event || typeof event.type === 'undefined') {
       throw new TypeError('IDBRequest.dispatchEvent requires an event');
     }
-    event.target = this;
-    event.currentTarget = this;
+    _zwEvSetM(event, 'target', this);
+    _zwEvSetM(event, 'currentTarget', this);
     _zwIDBEmit(this, String(event.type), event);
     return !event.defaultPrevented;
   };
@@ -13280,7 +13280,7 @@
   }
 
   function _zwIDBEmit(target, type, event) {
-    event.currentTarget = target;
+    _zwEvSetM(event, 'currentTarget', target);
     var exceptionThrown = _zwIDBInvoke(target, type, event, true);
     exceptionThrown = _zwIDBInvoke(target, type, event, false) || exceptionThrown;
     return exceptionThrown;
@@ -13322,7 +13322,7 @@
     var currentGroup = -1;
     var invoked = false;
     var exceptionThrown = false;
-    event.target = request;
+    _zwEvSetM(event, 'target', request);
     function next() {
       if (invoked) _zwIDBDeactivateTransactions(transaction);
       while (position < steps.length) {
@@ -13330,11 +13330,11 @@
         if (event._immediatePropagationStopped) break;
         if (event._propagationStopped && step.group !== currentGroup) break;
         currentGroup = step.group;
-        event.currentTarget = step.target;
+        _zwEvSetM(event, 'currentTarget', step.target);
         exceptionThrown = _zwIDBCallListener(step.target, step.callback, event)
           || exceptionThrown;
         invoked = true;
-        event.currentTarget = null;
+        _zwEvSetM(event, 'currentTarget', null);
         queueMicrotask(next);
         return;
       }
@@ -13345,19 +13345,19 @@
 
   function _zwIDBEmitTransactionEvent(transaction, type, bubbles) {
     var event = new _zwIDBEvent(type, transaction);
-    event.bubbles = !!bubbles;
-    event.target = transaction;
+    _zwEvSetM(event, 'bubbles', !!bubbles);
+    _zwEvSetM(event, 'target', transaction);
     if (transaction.db) {
-      event.currentTarget = transaction.db;
+      _zwEvSetM(event, 'currentTarget', transaction.db);
       _zwIDBInvoke(transaction.db, type, event, true);
     }
     if (!event._propagationStopped) {
-      event.currentTarget = transaction;
+      _zwEvSetM(event, 'currentTarget', transaction);
       _zwIDBInvoke(transaction, type, event, true);
       _zwIDBInvoke(transaction, type, event, false);
     }
     if (bubbles && transaction.db && !event._propagationStopped) {
-      event.currentTarget = transaction.db;
+      _zwEvSetM(event, 'currentTarget', transaction.db);
       _zwIDBInvoke(transaction.db, type, event, false);
     }
   }
@@ -13694,8 +13694,8 @@
       'ConstraintError'
     );
     var event = new _zwIDBEvent('error', request);
-    event.bubbles = true;
-    event.cancelable = true;
+    _zwEvSetM(event, 'bubbles', true);
+    _zwEvSetM(event, 'cancelable', true);
     event._requestError = error;
     _zwIDBDispatch(request, 'error', undefined, event);
     return request;
@@ -14948,8 +14948,8 @@
     transaction._aborted = true;
     _zwIDBRestoreTransactionSnapshot(transaction);
     var errorEvent = new _zwIDBEvent('error', transaction);
-    errorEvent.bubbles = true;
-    errorEvent.cancelable = true;
+    _zwEvSetM(errorEvent, 'bubbles', true);
+    _zwEvSetM(errorEvent, 'cancelable', true);
     _zwIDBEmit(transaction, 'error', errorEvent);
     _zwIDBEmit(transaction, 'abort', new _zwIDBEvent('abort', transaction));
   }
@@ -15188,8 +15188,8 @@
       if (dispatch.settled || dispatch.firing) return;
       var requestError = new globalThis.DOMException('The transaction was aborted.', 'AbortError');
       var requestEvent = new _zwIDBEvent('error', dispatch.request);
-      requestEvent.bubbles = true;
-      requestEvent.cancelable = true;
+      _zwEvSetM(requestEvent, 'bubbles', true);
+      _zwEvSetM(requestEvent, 'cancelable', true);
       requestEvent._requestError = requestError;
       dispatch.type = 'error';
       dispatch.result = undefined;
@@ -15389,8 +15389,8 @@
 
   function _zwIDBVersionEvent(type, target, oldVersion, newVersion) {
     var event = new IDBVersionChangeEvent(type, { oldVersion: oldVersion, newVersion: newVersion });
-    event.target = target;
-    event.currentTarget = target;
+    _zwEvSetM(event, 'target', target);
+    _zwEvSetM(event, 'currentTarget', target);
     return event;
   }
 
@@ -15561,8 +15561,8 @@
       );
       req.transaction = null;
       var errorEvent = new _zwIDBEvent('error', req);
-      errorEvent.bubbles = true;
-      errorEvent.cancelable = true;
+      _zwEvSetM(errorEvent, 'bubbles', true);
+      _zwEvSetM(errorEvent, 'cancelable', true);
       _zwIDBEmit(req, 'error', errorEvent);
       done();
       return;
@@ -15584,8 +15584,8 @@
         'AbortError'
       );
       var closeErrorEvent = new _zwIDBEvent('error', req);
-      closeErrorEvent.bubbles = true;
-      closeErrorEvent.cancelable = true;
+      _zwEvSetM(closeErrorEvent, 'bubbles', true);
+      _zwEvSetM(closeErrorEvent, 'cancelable', true);
       _zwIDBEmit(req, 'error', closeErrorEvent);
       done();
       return;
@@ -15762,8 +15762,8 @@
           } catch (refreshError) {
             req.error = refreshError;
             var refreshErrorEvent = new _zwIDBEvent('error', req);
-            refreshErrorEvent.bubbles = true;
-            refreshErrorEvent.cancelable = true;
+            _zwEvSetM(refreshErrorEvent, 'bubbles', true);
+            _zwEvSetM(refreshErrorEvent, 'cancelable', true);
             _zwIDBDispatch(req, 'error', undefined, refreshErrorEvent);
             _zwInternalTask(done);
             return;
@@ -15779,8 +15779,8 @@
           } catch (hostError) {
             req.error = hostError;
             var hostErrorEvent = new _zwIDBEvent('error', req);
-            hostErrorEvent.bubbles = true;
-            hostErrorEvent.cancelable = true;
+            _zwEvSetM(hostErrorEvent, 'bubbles', true);
+            _zwEvSetM(hostErrorEvent, 'cancelable', true);
             _zwIDBDispatch(req, 'error', undefined, hostErrorEvent);
             _zwInternalTask(done);
             return;
@@ -15795,8 +15795,8 @@
             'VersionError'
           );
           var errorEvent = new _zwIDBEvent('error', req);
-          errorEvent.bubbles = true;
-          errorEvent.cancelable = true;
+          _zwEvSetM(errorEvent, 'bubbles', true);
+          _zwEvSetM(errorEvent, 'cancelable', true);
           _zwIDBDispatch(req, 'error', undefined, errorEvent);
           _zwInternalTask(done);
           return;
@@ -15902,8 +15902,8 @@
           } catch (hostError) {
             req.error = hostError;
             var hostErrorEvent = new _zwIDBEvent('error', req);
-            hostErrorEvent.bubbles = true;
-            hostErrorEvent.cancelable = true;
+            _zwEvSetM(hostErrorEvent, 'bubbles', true);
+            _zwEvSetM(hostErrorEvent, 'cancelable', true);
             _zwIDBDispatch(req, 'error', undefined, hostErrorEvent);
             _zwInternalTask(done);
             return;
@@ -15943,8 +15943,8 @@
         } catch (setupError) {
           req.error = setupError;
           var setupErrorEvent = new _zwIDBEvent('error', req);
-          setupErrorEvent.bubbles = true;
-          setupErrorEvent.cancelable = true;
+          _zwEvSetM(setupErrorEvent, 'bubbles', true);
+          _zwEvSetM(setupErrorEvent, 'cancelable', true);
           _zwIDBDispatch(req, 'error', undefined, setupErrorEvent);
           _zwInternalTask(done);
         }

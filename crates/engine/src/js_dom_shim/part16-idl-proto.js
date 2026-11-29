@@ -77,8 +77,15 @@
   // 全谱（asNodeList proxy trap 形安全已证，余面未核）。NamedNodeMap 排除另有因：
   // el.attributes instanceof NamedNodeMap 为 false（实例原型链未接线，zz-k89 探针
   // 实证），getter instanceof 判定会断合法实例读面。
+  // 刀89-C（wptfyi-dom DC-2，2026-11-30）：Event/CustomEvent/EventTarget 升级出档。
+  // **CustomEvent 承重**：非 handled → _defAcc 升级形挂载（detail e:true+set:undefined
+  // 探针实证）。**Event/EventTarget 出档为语义归位**（两接口在 _handled 四接口名单，
+  // 泛化臂 _defAcc 从不执行——Event 9 访问器升级由 lead 文件 part16-interface-proto
+  // 刀89-C 覆盖重定义段承担；R138 预挂 returnValue/srcElement/cancelBubble 由 part05
+  // explicit 形升级；EventTarget a:[] 零访问器）；引擎写点 83 处迁移 _zwEvSetM
+  //（part03 _makeEvent 旁，readonly 成员 [[Set]] 面）。NodeList/HTMLCollection/
+  // NamedNodeMap 留档不变（工厂 length 写点面未全谱）。
   var _k89EnumFalse = {
-    EventTarget: 1, Event: 1, CustomEvent: 1,
     NodeList: 1, HTMLCollection: 1, NamedNodeMap: 1,
   };
   // 操作路由转发（lead _k80DefOp 同形：读 this[name] 落既有供给面后 apply；产物
