@@ -811,6 +811,7 @@ pub fn clear_generation_cache() {
     HANDLE_VIEW_CACHE.with(|cell| *cell.borrow_mut() = None);
     HANDLE_RECT_CACHE.with(|cell| *cell.borrow_mut() = None);
     GEN_RECT_CACHE.with(|cell| *cell.borrow_mut() = None);
+    GRID_RESOLVED_CACHE.with(|cell| *cell.borrow_mut() = None);
     if let Ok(mut r) = DRAIN_RECORD.lock() {
         *r = None;
     }
@@ -1351,6 +1352,27 @@ thread_local! {
             HashMap<u64, (f32, f32, f32, f32)>,
         )>,
     > = const { RefCell::new(None) };
+
+    /// gCS grid-template-* resolved used-value echo（刀 A'，css-grid 81 页盘子）：
+    /// selector 通道 grid 轨道串表——代际槽 doc 的 `NodeId(u64) → (columns, rows)`
+    /// resolved used 串（layout-engine `LayoutResult::grid_resolved_tracks` 直出）。
+    /// 键形与 [`GEN_RECT_CACHE`] 同理由（级联源分量 + 视口）；表值随轨道布局走
+    ///（auto/1fr/% 轨道 used 尺寸随容器/内容），换代经 [`clear_generation_cache`]
+    /// 清空。
+    static GRID_RESOLVED_CACHE: RefCell<
+        Option<(
+            String,
+            usize,
+            usize,
+            u32,
+            u32,
+            Arc<str>,
+            Arc<str>,
+            Arc<Vec<(String, String)>>,
+            Arc<Vec<(String, String, String)>>,
+            HashMap<u64, (Option<String>, Option<String>)>,
+        )>,
+    > = const { RefCell::new(None) };
 }
 
 /// s421：进程内 webview 布局 viewport 真值装填——pending 视图布局与渲染管线同视口
@@ -1694,6 +1716,140 @@ pub(crate) fn with_generation_rects_for_selector<T>(
             }
         };
         result = f(doc, styles, nid, map);
+    });
+    result
+}
+
+// ── gCS grid-template-columns/rows resolved used-value echo（刀 A'，css-grid
+// 81 页盘子）──
+
+/// CSSOM + CSS Grid §7.2.6：生成 grid 容器盒的元素，grid-template-columns/rows
+/// resolved value = used value（全轨道 px 串，隐式轨在内；序列化形见 layout-engine
+/// `serialize_grid_resolved_axis`）；不生成盒（display:none/非 grid）resolved =
+/// computed。此前静态级联串化回显 specified 形（"auto"/"1fr"/"[a] auto"），grid
+/// 断言面（grid-definition/grid-items gCS 族）系统性失配。
+/// https://drafts.csswg.org/cssom-1/#resolved-value-special-case-property-like-top
+/// https://drafts.csswg.org/css-grid-1/#resolved-track-list
+///
+/// 几何 = [`GENERATION_CACHE`] 代际 doc + [`compute_bridge_layout`]（渲染管线同
+/// 相位，刀173 img 固有注入同源），per 代际缓存 O(1) 查表（[`GRID_RESOLVED_CACHE`]）。
+///
+/// 门集（任一不满足返 None 回落静态串化零漂移）：
+/// - prop ∈ {grid-template-columns, grid-template-rows}
+/// - display grid/inline-grid（生成 grid 容器盒；§7.2.6 否则 resolved = computed）
+/// - 元素在本代表内有已布局轨道串（cached doc miss / 未建盒 / 非 grid → None）
+///
+/// OPTIMIZATION: 与 width/height 查询同页并存时各自 miss 臂各触发一次
+/// [`compute_bridge_layout`]（021 型页 width/height + gridTemplate 同代共 2 次重
+/// 建布局）；两表合一挂账后续刀。
+pub(crate) fn grid_resolved_for_selector(
+    sel: &str,
+    prop: &str,
+    style: &ComputedStyle,
+    html: &str,
+    drain_gen: usize,
+    style_version: usize,
+    mutations: impl FnOnce() -> Vec<DomMutation>,
+) -> Option<String> {
+    if prop != "grid-template-columns" && prop != "grid-template-rows" {
+        return None;
+    }
+    if !matches!(style.display, DisplayValue::Grid | DisplayValue::InlineGrid) {
+        return None;
+    }
+    let css = active_external_css();
+    let adopted = active_adopted_css();
+    let entries = active_external_css_entries();
+    let shadow_entries = active_shadow_css_entries();
+    let (vw_raw, vh_raw) = PENDING_VIEWPORT.with(|slot| *slot.borrow());
+    let mut result = None;
+    with_cached_document_styles_lazy(html, drain_gen, style_version, mutations, |doc, styles| {
+        let Some(nid) = super::find_by_selector(doc, sel) else {
+            return;
+        };
+        let key = crate::hit_test::node_id_to_u64(nid);
+        let cached = GRID_RESOLVED_CACHE.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .filter(|(h, g, v, w, ht, c, a, e, se, _)| {
+                    h == html
+                        && *g == drain_gen
+                        && *v == style_version
+                        && *w == vw_raw
+                        && *ht == vh_raw
+                        && **c == *css
+                        && **a == *adopted
+                        && **e == *entries
+                        && **se == *shadow_entries
+                })
+                .and_then(|(_, _, _, _, _, _, _, _, _, map)| map.get(&key).cloned())
+        });
+        if let Some(pair) = cached {
+            // 表内有该元素（本代已布局 grid 容器）——轴串取值；轴 None（未布局出
+            // 轨道信息）回落静态串化。
+            result = if prop == "grid-template-columns" {
+                pair.0
+            } else {
+                pair.1
+            };
+            return;
+        }
+        // 表内无该元素：本代该元素非已布局 grid 容器 → resolved = computed，回落
+        // 静态串化（不建表——零轨道容器同样 absent）。
+        if GRID_RESOLVED_CACHE.with(|cell| {
+            cell.borrow().as_ref().is_some_and(|(h, g, v, w, ht, c, a, e, se, _)| {
+                h == html
+                    && *g == drain_gen
+                    && *v == style_version
+                    && *w == vw_raw
+                    && *ht == vh_raw
+                    && **c == *css
+                    && **a == *adopted
+                    && **e == *entries
+                    && **se == *shadow_entries
+            })
+        }) {
+            return;
+        }
+        // 键失配（本代首查）→ 布局 + 全 grid 容器串表填充。
+        let layout = compute_bridge_layout(doc, styles, (vw_raw as f32, vh_raw as f32));
+        let map = layout
+            .grid_resolved_tracks
+            .iter()
+            .map(|(&nid, t)| {
+                (
+                    crate::hit_test::node_id_to_u64(nid),
+                    (t.columns.clone(), t.rows.clone()),
+                )
+            })
+            .collect::<HashMap<u64, (Option<String>, Option<String>)>>();
+        GRID_RESOLVED_CACHE.with(|cell| {
+            *cell.borrow_mut() = Some((
+                html.to_string(),
+                drain_gen,
+                style_version,
+                vw_raw,
+                vh_raw,
+                Arc::clone(&css),
+                Arc::clone(&adopted),
+                Arc::clone(&entries),
+                Arc::clone(&shadow_entries),
+                map,
+            ));
+        });
+        // 建表后重查（本元素有则取值，无则回落）。
+        let entry = GRID_RESOLVED_CACHE.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .and_then(|(_, _, _, _, _, _, _, _, _, map)| map.get(&key).cloned())
+        });
+        if let Some(pair) = entry {
+            result = if prop == "grid-template-columns" {
+                pair.0
+            } else {
+                pair.1
+            };
+        }
     });
     result
 }

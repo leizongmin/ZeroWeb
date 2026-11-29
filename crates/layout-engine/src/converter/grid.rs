@@ -679,3 +679,128 @@ pub(super) fn convert_grid_line(value: &GridLineValue) -> taffy::style::GridPlac
         GridLineValue::Name(name) => taffy::style::GridPlacement::NamedLine(name.clone(), 0),
     }
 }
+
+// ── 刀 A'：grid-template-columns/rows resolved used 值串化 ──────────────────
+//
+// CSS Grid §7.2.6（resolved value special case property）：元素生成 grid 容器盒
+// 时 resolved value = used value——全部轨道（隐式+显式）逐条 px 列出、不用
+// repeat() 记法、线名按显式模板边界插名；不生成盒（display:none/非 grid）时
+// resolved = computed（engine gCS 通道 None 回落静态串化承接）。
+// https://drafts.csswg.org/css-grid-1/#resolved-track-list
+
+/// 单轴 used 轨道串化。入参：`sizes` = taffy DetailedGridTracksInfo::sizes
+///（[负隐式, 显式, 正隐式] 原序，gutter 不含）；`neg`/`exp` = 负隐式/显式轨道数；
+/// `outer_names` = taffy Style `grid_template_*_names` 名集（converter 固定
+/// repeat 已展开 → 显式轨道 N+1 集形）。
+///
+/// 名集拼接快速路径：`outer_names.len() == exp+1` 时按显式区边界插名（空集跳过
+///——`[] auto [ ]` 的空名集不产空括号）。auto-repeat 模板名集未展开（len 不符）
+/// → 退纯尺寸串。
+/// FIXME(css-grid §7.2.6): auto-repeat + 线名模板的名集展开挂账后续刀。
+///
+/// px 整数串化沿 gCS 串通道 half-down 契约（kc5r105 刀 ε 双通道双形——used
+/// width 同形；frac>0.5 上取整、≤0.5 下取整）。
+pub(crate) fn serialize_grid_resolved_axis(
+    sizes: &[f32],
+    neg: u16,
+    exp: u16,
+    outer_names: &[Vec<String>],
+) -> Option<String> {
+    // 零轨道（模板 none/invalid 且无 item 隐式轨）→ "none"（named-lines 无效值
+    // 用例期望形：emptyGrid + 无效模板 → "none"）。
+    if sizes.is_empty() {
+        return Some("none".to_string());
+    }
+    let exp_us = exp as usize;
+    let neg_us = neg as usize;
+    let names = (outer_names.len() == exp_us + 1).then_some(outer_names);
+    let mut out = String::new();
+    for (i, &s) in sizes.iter().enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        // 线名仅插显式区边界（names[j] 在显式轨 j 前缘，j∈0..=exp；j=exp 落在
+        // 首条正隐式轨前缘或串尾）。集内空名与空集同跳（`[] auto [ ]` 期望 "0px"）。
+        if let Some(n) = names {
+            if (neg_us..=neg_us + exp_us).contains(&i) {
+                let joined = n[i - neg_us].join(" ");
+                if !joined.is_empty() {
+                    out.push('[');
+                    out.push_str(&joined);
+                    out.push_str("] ");
+                }
+            }
+        }
+        let fl = s.floor();
+        let q = if s - fl > 0.5 { fl + 1.0 } else { fl };
+        out.push_str(&format!("{}px", q as i64));
+    }
+    // 尾名集 names[exp]：无正隐式轨时贴串尾（`[a] 90px [b] 0px [c]` 形）。
+    if let Some(n) = names {
+        if sizes.len() == neg_us + exp_us {
+            let joined = n[exp_us].join(" ");
+            if !joined.is_empty() {
+                out.push(' ');
+                out.push('[');
+                out.push_str(&joined);
+                out.push(']');
+            }
+        }
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod grid_resolved_tests {
+    use super::serialize_grid_resolved_axis;
+
+    fn names(sets: &[&[&str]]) -> Vec<Vec<String>> {
+        sets.iter().map(|s| s.iter().map(|n| n.to_string()).collect()).collect()
+    }
+
+    #[test]
+    fn named_sets_interleave_at_explicit_boundaries() {
+        // CSS Grid §7.2.6：used 串在显式区边界插名集；空名集跳过（`[] auto [ ]`
+        // named-lines 无效名用例形）。
+        let n = names(&[&["a"], &[], &["c"]]);
+        assert_eq!(
+            serialize_grid_resolved_axis(&[90.0, 0.0], 0, 2, &n).unwrap(),
+            "[a] 90px 0px [c]"
+        );
+    }
+
+    #[test]
+    fn implicit_tracks_omit_names() {
+        // [负隐式, 显式, 正隐式] 原序全轨入串；names[exp] 落首条正隐式轨前缘。
+        let n = names(&[&["x"], &["y"]]);
+        assert_eq!(
+            serialize_grid_resolved_axis(&[5.0, 90.0, 10.0], 1, 1, &n).unwrap(),
+            "5px [x] 90px [y] 10px"
+        );
+    }
+
+    #[test]
+    fn zero_tracks_serialize_none() {
+        // 无效模板 + 无 item → 零轨道 → "none"（named-lines emptyGrid 无效值期望形）。
+        assert_eq!(serialize_grid_resolved_axis(&[], 0, 0, &[]).unwrap(), "none");
+    }
+
+    #[test]
+    fn name_count_mismatch_falls_back_to_plain_sizes() {
+        // auto-repeat 模板名集未展开（len != exp+1）→ 纯尺寸串（FIXME 挂账面）。
+        let n = names(&[&["a"], &["b"]]);
+        assert_eq!(
+            serialize_grid_resolved_axis(&[100.0, 100.0], 0, 2, &n).unwrap(),
+            "100px 100px"
+        );
+    }
+
+    #[test]
+    fn half_down_integer_px() {
+        // gCS 串通道 half-down（kc5r105 契约）：90.5 → 90、90.6 → 91。
+        assert_eq!(
+            serialize_grid_resolved_axis(&[90.5, 90.6], 0, 2, &[]).unwrap(),
+            "90px 91px"
+        );
+    }
+}

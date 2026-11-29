@@ -117,6 +117,44 @@ fn resolve_definite_width_border_box(style: &ComputedStyle, padding_border_w: f3
     })
 }
 
+/// 刀 A'（CSS Grid §7.2.6 resolved value）：遍历 taffy 树收集 grid 容器两轴
+/// used 轨道串。门 = taffy Display::Grid/InlineGrid 且 detailed info 非 None。
+/// 名集取容器 Style `grid_template_*_names`（converter 侧固定 repeat 已展开）。
+/// https://drafts.csswg.org/css-grid-1/#resolved-track-list
+fn collect_grid_resolved_tracks(
+    tree: &TaffyTree<NodeId>,
+    taffy_to_dom: &HashMap<taffy::NodeId, NodeId>,
+) -> HashMap<NodeId, GridResolvedTracks> {
+    let mut map = HashMap::new();
+    for (t_id, &d_id) in taffy_to_dom {
+        let Ok(style) = tree.style(*t_id) else {
+            continue;
+        };
+        // taffy-local Display 无 inline 变体（inline-grid 经 converter 折叠为 Grid）
+        // ——engine 侧 inline-grid 门在 ComputedStyle 上（grid_resolved_for_selector）。
+        if style.display != taffy::style::Display::Grid {
+            continue;
+        }
+        let taffy::DetailedLayoutInfo::Grid(info) = tree.detailed_layout_info(*t_id) else {
+            continue;
+        };
+        let columns = crate::converter::serialize_grid_resolved_axis(
+            info.columns.sizes.as_slice(),
+            info.columns.negative_implicit_tracks,
+            info.columns.explicit_tracks,
+            style.grid_template_column_names.as_slice(),
+        );
+        let rows = crate::converter::serialize_grid_resolved_axis(
+            info.rows.sizes.as_slice(),
+            info.rows.negative_implicit_tracks,
+            info.rows.explicit_tracks,
+            style.grid_template_row_names.as_slice(),
+        );
+        map.insert(d_id, GridResolvedTracks { columns, rows });
+    }
+    map
+}
+
 fn resolve_definite_real_length_for_style(value: &LengthValue, style: &ComputedStyle) -> Option<f32> {
     match value {
         LengthValue::Auto
@@ -162,7 +200,7 @@ use crate::dirty::LayoutDirtyTracker;
 use crate::layout_probe;
 use crate::tree::{R109Wiring, build_layout_tree_with_r109};
 
-use crate::types::{LayoutBox, LayoutResult, OverflowClip};
+use crate::types::{GridResolvedTracks, LayoutBox, LayoutResult, OverflowClip};
 
 use zero_style_system::WritingModeValue;
 
@@ -1929,6 +1967,14 @@ impl LayoutEngine {
             );
         }
 
+        // 刀 A'（CSS Grid §7.2.6）：grid 容器轨道 resolved used 值收集——taffy 树
+        // move 进 cached_state 前逐容器读 detailed_layout_info（导出点在双轴 track
+        // sizing 之后）+ Style 名集串化。display:none/未建盒容器无 detailed info →
+        // 不入表，engine gCS 通道回落 computed 串化＝spec「不生成 grid 容器盒 →
+        // resolved = computed」。
+        // https://drafts.csswg.org/css-grid-1/#resolved-track-list
+        let grid_resolved_tracks = collect_grid_resolved_tracks(&taffy_tree, &taffy_to_dom);
+
         // 缓存 taffy 状态用于后续增量计算
         self.cached_state = Some(CachedLayoutState {
             taffy: taffy_tree,
@@ -1963,6 +2009,7 @@ impl LayoutEngine {
             viewport_width: self.viewport_width,
             viewport_height: self.viewport_height,
             paint_skip_node_ids: paint_skip_set,
+            grid_resolved_tracks,
         }
     }
 
@@ -2122,6 +2169,8 @@ impl LayoutEngine {
             viewport_height: self.viewport_height,
             // 增量路径不重跑 compute_final（无 Phase A orphan 回填），paint_skip 恒空。
             paint_skip_node_ids: HashSet::new(),
+            // 刀 A' 表仅全量 compute 刷新（消费面＝gCS 静态桥重建臂恒走全量路径）。
+            grid_resolved_tracks: HashMap::new(),
         };
 
         (

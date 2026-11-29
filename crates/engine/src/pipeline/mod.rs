@@ -1517,6 +1517,7 @@ impl RenderPipeline {
             viewport_width: layout_result.viewport_width,
             viewport_height: layout_result.viewport_height,
             paint_skip_node_ids: layout_result.paint_skip_node_ids.clone(),
+            grid_resolved_tracks: layout_result.grid_resolved_tracks.clone(),
         };
         self.cached_layout = Some(layout_result);
         self.invalidate_hit_test_cache();
@@ -2199,6 +2200,7 @@ impl RenderPipeline {
             viewport_width: layout_result.viewport_width,
             viewport_height: layout_result.viewport_height,
             paint_skip_node_ids: layout_result.paint_skip_node_ids.clone(),
+            grid_resolved_tracks: layout_result.grid_resolved_tracks.clone(),
         };
         self.cached_layout = Some(layout_result);
         self.invalidate_hit_test_cache();
@@ -2267,6 +2269,7 @@ impl RenderPipeline {
             viewport_width: layout_result.viewport_width,
             viewport_height: layout_result.viewport_height,
             paint_skip_node_ids: layout_result.paint_skip_node_ids.clone(),
+            grid_resolved_tracks: layout_result.grid_resolved_tracks.clone(),
         };
         self.cached_layout = Some(layout_result);
         self.invalidate_hit_test_cache();
@@ -2349,6 +2352,7 @@ impl RenderPipeline {
             viewport_width: layout_result.viewport_width,
             viewport_height: layout_result.viewport_height,
             paint_skip_node_ids: layout_result.paint_skip_node_ids.clone(),
+            grid_resolved_tracks: layout_result.grid_resolved_tracks.clone(),
         });
         self.invalidate_hit_test_cache();
 
@@ -2429,6 +2433,7 @@ impl RenderPipeline {
             viewport_width: layout_ref.viewport_width,
             viewport_height: layout_ref.viewport_height,
             paint_skip_node_ids: layout_ref.paint_skip_node_ids.clone(),
+            grid_resolved_tracks: layout_ref.grid_resolved_tracks.clone(),
         };
         let dirty_rects = vec![(0.0, 0.0, self.viewport_width, self.viewport_height)];
         // M2-S1b：声明携带最近全量帧导出（本路径不重导出；None → 空）；作用域为
@@ -2906,6 +2911,7 @@ impl RenderPipeline {
                 viewport_width: layout.viewport_width,
                 viewport_height: layout.viewport_height,
                 paint_skip_node_ids: layout.paint_skip_node_ids.clone(),
+                grid_resolved_tracks: layout.grid_resolved_tracks.clone(),
             },
             PipelineTimings {
                 paint_ms,
@@ -3045,6 +3051,7 @@ impl RenderPipeline {
                 viewport_width: layout.viewport_width,
                 viewport_height: layout.viewport_height,
                 paint_skip_node_ids: layout.paint_skip_node_ids.clone(),
+                grid_resolved_tracks: layout.grid_resolved_tracks.clone(),
             },
             PipelineTimings {
                 style_count: 1,

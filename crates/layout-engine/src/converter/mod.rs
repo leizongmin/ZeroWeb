@@ -19,6 +19,7 @@ use taffy::prelude::*;
 use zero_style_system::property::types::ContainerType;
 
 mod grid;
+pub(crate) use grid::serialize_grid_resolved_axis;
 use grid::*;
 
 /// R5153 kill-switch 读取（进程级缓存）：`ZW_CONTAINER_TYPE_CONTAIN=0` 回退

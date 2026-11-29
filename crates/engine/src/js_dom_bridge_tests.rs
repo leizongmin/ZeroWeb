@@ -480,3 +480,11 @@ include!("js_dom_bridge_tests/part189_k167_supports_at_rule_pins.rs");
 // 剥 ` / normal` 默认＋`/` 空白规范化＋keyword 小写＋27 非法形拒（赋值
 // 忽略保留原值）。收口 container-parsing 页 32F。
 include!("js_dom_bridge_tests/part190_k168_container_shorthand_pins.rs");
+
+// wptfyi-css 刀 A' 常驻钉测（2026-11-29）：getComputedStyle
+// grid-template-columns/rows resolved used-value echo（CSS Grid §7.2.6
+// #resolved-track-list）——grid 容器盒 used 全轨道 px 串（隐式轨入串、fr
+// 展开、fixed repeat 展开、线名插显式边界）＋零轨道 "none"＋非 grid 容器 /
+// display:none 回落 computed specified echo。收口 css-grid grid-definition
+// /grid-items gCS 断言族（021 页 48 键等）。
+include!("js_dom_bridge_tests/part191_k174_grid_resolved_gcs_pins.rs");

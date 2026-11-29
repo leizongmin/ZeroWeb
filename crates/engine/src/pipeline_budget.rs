@@ -375,12 +375,14 @@ impl RenderPipeline {
                         viewport_width: layout.viewport_width,
                         viewport_height: layout.viewport_height,
                         paint_skip_node_ids: layout.paint_skip_node_ids.clone(),
+                        grid_resolved_tracks: layout.grid_resolved_tracks.clone(),
                     };
                     self.cached_layout = Some(LayoutResult {
                         root: layout.root.clone(),
                         viewport_width: layout.viewport_width,
                         viewport_height: layout.viewport_height,
                         paint_skip_node_ids: layout.paint_skip_node_ids.clone(),
+                        grid_resolved_tracks: layout.grid_resolved_tracks.clone(),
                     });
                     // T102 审查修复（tv F1/df D1）：Complete 臂三输入已换代即置脏
                     // hit_test 复用槽（生产导航主路径，同指纹命中臂语义）。
@@ -529,6 +531,7 @@ impl RenderPipeline {
             viewport_width: layout_result.viewport_width,
             viewport_height: layout_result.viewport_height,
             paint_skip_node_ids: layout_result.paint_skip_node_ids.clone(),
+            grid_resolved_tracks: layout_result.grid_resolved_tracks.clone(),
         };
         self.cached_layout = Some(layout_result);
         // T102 审查修复：本函数换 cached_doc/cached_layout 即置脏 hit_test 复用槽
