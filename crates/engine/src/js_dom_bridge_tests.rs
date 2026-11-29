@@ -474,3 +474,9 @@ include!("js_dom_bridge_tests/part188_k166_border_style_gcs_pins.rs");
 // CSS.supports at-rule() 求值（已知名集合单源）。收口
 // at-supports-at-rule-serialization 页 26F。
 include!("js_dom_bridge_tests/part189_k167_supports_at_rule_pins.rs");
+
+// wptfyi-css k168 刀 常驻钉测（2026-11-29）：container 简写 CSSOM 写面
+// 文法校验＋canonical 序列化（css-contain-3 §container-shorthand）——
+// 剥 ` / normal` 默认＋`/` 空白规范化＋keyword 小写＋27 非法形拒（赋值
+// 忽略保留原值）。收口 container-parsing 页 32F。
+include!("js_dom_bridge_tests/part190_k168_container_shorthand_pins.rs");

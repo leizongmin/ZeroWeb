@@ -5282,6 +5282,34 @@ pub fn register_dom_callbacks(
         }),
     );
 
+    // wptfyi-css 刀 k168（css-contain-3 §container-shorthand + CSSOM-1
+    // §setproperty）：container 简写声明门（shim `_zwNormalizeDeclValue`
+    // container 臂消费）——文法校验＋canonical 序列化整值委托（grid/
+    // position_area G1 单实现双通道同型）。单源
+    // [`zero_style_system::container_shorthand_canonical`]（parse_container_name/
+    // parse_container_type_computed 双 oracle 复用，与样式表 expand 简写展开
+    // 同判据）；非法整值返 'null' 拒（赋值忽略保留原值，T47 DF-3 同语义）；
+    // CSS-wide keyword echo 小写在 Rust 侧收口。回调未注册（兜底链）不校验
+    // 零漂移。纯函数，无 DOM 状态。
+    sandbox.register_callback(
+        "__zw_container_normalize_decl",
+        Box::new(|args: &[String]| -> String {
+            let value = args.first().map(String::as_str).unwrap_or("");
+            #[cfg(feature = "v8")]
+            {
+                match zero_style_system::container_shorthand_canonical(value) {
+                    Some(v) => v,
+                    None => "null".to_string(),
+                }
+            }
+            #[cfg(not(feature = "v8"))]
+            {
+                let _ = value;
+                "null".to_string()
+            }
+        }),
+    );
+
     // 组 F 批：`position-area` computed 值折叠委托（shim part01 gCS plain 臂消费——
     // declared canonical 串 → computed 串：逻辑 long→short、span-all 轴消解、center
     // 槽位归位；输入非法 echo 防御）。实现

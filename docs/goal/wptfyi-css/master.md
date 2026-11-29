@@ -1,3 +1,15 @@
+**2026-11-29 15:3x · 刀168 container 简写 CSSOM 写面文法校验＋canonical 序列化——css-conditional F2P=32/P2F=0——container-parsing 165P/0F 全绿收页——收账（Active）**
+刀168 fix(css)（face parse.rs container_shorthand_canonical 单源＋callbacks.rs __zw_container_normalize_decl＋shim part06.js hub container 臂＋part190 钉测；NOTES-k168-judge.md）＝css-conditional 域单刀 **F2P=32 / P2F=0**（键级差分恒等式双真 2703 键双侧）＝container-parsing **133P/32F→165P/0F 全绿收页**
+
+- 勘形链：32F 全 `e.style['container']` 简写——5 合法形缺 canonical（`none / normal` 未剥默认/`FOO/size` 未加 `/` 空白）＋27 非法形未拒整值回显→写面 hub 无 container 臂 echo-only（Rust 侧样式表简写展开 k131 刀已有双 oracle 校验，CSSOM 通道未接）
+- face：`container_shorthand_canonical`（文法 `<'container-name'> [ / <'container-type'> ]?`；type 位单 keyword 门；type=normal 整段剥离；名多 ident 单空格 join/ident 大小写保形/keyword 小写；CSS-wide echo 小写；**空串 echo 空串＝remove 语义**；非法返 None）＋回调＋hub 臂（CSS-wide 收口 Rust 侧故置通用 token 臂前零漂移）
+- 中途 P2F 窗口未落库即修复：首版 host 对 `''` 返拒砍掉 setProp 空串 remove——parsing-testcommon `div.style[p]=''` 清除步失效致跨测残留泄漏（solo got=上一测 `auto / size` 直证；position_area 臂注释明言空串 echo 先例）；钉测拒列表含 `""` 同窗暴露同形；补空串 echo＋清除通道页同构复现钉（设值→''清除→非法赋值→getPropertyValue 恒 ''）
+- 门禁：style-system 2784P/0F＋engine lib 4388P/4F（k162 账面 pre-existing）＋k168 钉测 2 passed＋fmt clean＋clippy 0
+- solo（bin ca101420）：container-parsing **165P/0F**；电池三腿（bin 恒，flock 防双发）：conditional 2100P/528F/75TO→**2132P/496F/75TO**＝F2P=32/P2F=0/GONE=NEW=0（32 F2P 全落 container-parsing 单页）；mixins 522/0/0 恒等；contain 202/249/5TO 恒等
+- bin 代际：0c5b41da（k167b）→ 77f0c292（首代含空串缺口）→ **ca1014209730076434a9dadb366303f3**（终代）
+- FIXME(k169+) 挂账：container-type 值域无 scroll-state（css-conditional-5 扩展另刀）；@container 分组面未建模（k146+ 承前）；样式表通道 canonical 串形与 CSSOM 通道未统一（页判据未涉挂账）
+- 下一步：css-contain content-visibility-interpolation 42F 勘形或 master 计分面高贡献目录
+
 **2026-11-29 15:1x · 刀167 @supports at-rule() 特征全链（css-conditional-5 解析＋canonical 序列化＋CSSSupportsRule CSSOM＋求值）——css-conditional F2P=38/P2F=0——at-supports-at-rule-serialization 26P/0F 全绿收页——收账（Active）**
 刀167 fix(css)（face ast.rs AtRule 变体＋supports_condition.rs at-rule 臂/decode_at_keyword_ident/is_known_at_rule＋serialize.rs supports_condition_canon＋callbacks.rs __zw_parse_supports_rule 回调＋shim part06.js @supports 臂/replaceSync 空体门＋matcher/bridge 求值臂＋part189 钉测；NOTES-k167-judge.md）＝css-conditional 域单刀 **F2P=38 / P2F=0**（键级差分恒等式双真 2703 键双侧）＝at-supports-at-rule-serialization.tentative **0P/26F→26P/0F 全绿收页**＋js/supports-at-rule.html 13P/12F→24P/1F（残 1F=@starting-style 引擎未接受诚实 false）
 

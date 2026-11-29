@@ -1447,6 +1447,64 @@ fn container_name_ident_supported(value: &str) -> bool {
     )
 }
 
+/// container 简写 CSSOM 写面 canonical 序列化单源（k168）。
+///
+/// 文法 `<'container-name'> [ / <'container-type'> ]?`
+///（<https://drafts.csswg.org/css-contain-3/#container-shorthand>）：slash 形
+/// 左名右型；type 为初值 `normal` 时整段剥离（`none / normal` → `none`）；
+/// 名多 ident 单空格 join（[`parse_container_name`] 已保证）、ident 大小写
+/// 保形、keyword 小写（`SIZE` → `size`）；CSS-wide keyword echo 小写（与写面
+/// 通用 token 臂现行行为一致）；空串 echo 空串（remove 语义归 setProp 空串臂
+/// ——position_area 同款；返拒会砍掉 `e.style[p] = ''` 清除步致残留值泄漏，
+/// k168 solo 已踩）；非法整值返 `None`（调用方拒＝赋值忽略保留原值，T47
+/// DF-3 同语义）。
+pub fn container_shorthand_canonical(value: &str) -> Option<String> {
+    let v = value.trim();
+    if v.is_empty() {
+        return Some(String::new());
+    }
+    if matches!(
+        v.to_ascii_lowercase().as_str(),
+        "inherit" | "initial" | "unset" | "revert" | "revert-layer"
+    ) {
+        return Some(v.to_ascii_lowercase());
+    }
+    if let Some((name_part, type_part)) = v.split_once('/') {
+        let name_raw = name_part.trim();
+        let type_raw = type_part.trim();
+        // type 位单 keyword：缺位或内含空白（`inline-size none`/`size style`）→ 拒。
+        if type_raw.is_empty() || type_raw.split_whitespace().count() != 1 {
+            return None;
+        }
+        let t = parse_container_type_computed(type_raw)?;
+        let name = match parse_container_name(name_raw)? {
+            None => "none".to_string(),
+            Some(names) => names,
+        };
+        return Some(if t == ContainerType::Normal {
+            name
+        } else {
+            format!("{name} / {}", container_type_keyword(t))
+        });
+    }
+    if let Some(t) = parse_container_type_computed(v) {
+        return Some(container_type_keyword(t).to_string());
+    }
+    match parse_container_name(v)? {
+        None => Some("none".to_string()),
+        Some(names) => Some(names),
+    }
+}
+
+/// [`ContainerType`] canonical keyword（小写）。
+fn container_type_keyword(t: ContainerType) -> &'static str {
+    match t {
+        ContainerType::Normal => "normal",
+        ContainerType::Size => "size",
+        ContainerType::InlineSize => "inline-size",
+    }
+}
+
 /// 解析 font-family 值。
 ///
 /// 按顶层逗号分割 font-family 值，保留 quoted 名的引号以区分 generic family。
@@ -1854,5 +1912,75 @@ mod tests {
         assert_eq!(parse_hyphenate_limit_chars("calc(1px)"), None);
         assert_eq!(parse_hyphenate_limit_chars("calc(50%)"), None);
         assert_eq!(parse_hyphenate_limit_chars("calc(nonsense)"), None);
+    }
+
+    // k168：container 简写 CSSOM 写面 canonical 单源——页判据全形
+    //（container-parsing.html：合法 canonical 剥 ` / normal`＋`/` 空白规范化
+    // ＋keyword 小写；非法 27 形整值拒）。
+    // https://drafts.csswg.org/css-contain-3/#container-shorthand
+    #[test]
+    fn test_container_shorthand_canonical() {
+        for (input, expect) in [
+            ("none", "none"),
+            ("none / normal", "none"),
+            ("inline-size", "inline-size"),
+            ("none / inline-size", "none / inline-size"),
+            ("size", "size"),
+            ("block-size / size", "block-size / size"),
+            ("inline-size / inline-size", "inline-size / inline-size"),
+            ("size / size", "size / size"),
+            ("foo", "foo"),
+            ("foo / normal", "foo"),
+            ("foo bar / size", "foo bar / size"),
+            ("foo bar / normal", "foo bar"),
+            ("FOO / size", "FOO / size"),
+            ("FOO/size", "FOO / size"),
+            ("  FOO  /size", "FOO / size"),
+            ("normal / size", "normal / size"),
+            ("auto / size", "auto / size"),
+            ("foo / SIZE", "foo / size"),
+            ("initial", "initial"),
+            ("INHERIT", "inherit"),
+        ] {
+            assert_eq!(
+                container_shorthand_canonical(input),
+                Some(expect.to_string()),
+                "canonical: {input}"
+            );
+        }
+        for bad in [
+            "none none",
+            "none inline-size",
+            "none / inline-size none",
+            "none / inline-size normal",
+            "none / inline-size inline-size",
+            "none / inline-size block-size unknown",
+            "none / inline-size block-size",
+            "none / size block-size",
+            "none, none",
+            "none, normal",
+            "none / none",
+            "none / auto",
+            "none / foo",
+            "none / foo, bar",
+            "#fff",
+            "1px",
+            "default",
+            "10px / inline-size",
+            "#fefefe / inline-size",
+            "calc(3px) / inline-size",
+            "size 1 / name",
+            "none / block-size",
+            "name / block-size",
+            " NAME  / block-size",
+            "NAME/block-size",
+            "block-size / block-size",
+            "none / size style",
+        ] {
+            assert_eq!(container_shorthand_canonical(bad), None, "invalid 拒: {bad}");
+        }
+        // 空串（含纯空白）echo 空串＝remove 语义（setProp 空串臂），非拒。
+        assert_eq!(container_shorthand_canonical(""), Some(String::new()));
+        assert_eq!(container_shorthand_canonical("   "), Some(String::new()));
     }
 }

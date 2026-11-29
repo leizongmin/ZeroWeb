@@ -2334,6 +2334,22 @@
       if (_anv === 'null') return null;
       return _anv;
     }
+    // wptfyi-css 刀 k168（css-contain-3 §container-shorthand + CSSOM-1
+    // §setproperty）：container 简写声明门——文法校验＋canonical 序列化整值
+    // 委托（grid/position_area G1 单实现双通道同型）。<'container-name'> [
+    // / <'container-type'> ]?；type 为初值 normal 整段剥离（'none / normal' →
+    // 'none'）；名多 ident 单空格 join、ident 大小写保形、keyword 小写；非法
+    // 整值 'null' 拒（T47 DF-3 同语义：赋值忽略保留原值——此前整值原文回显
+    // 32F：5 canonical 形＋27 非法形未拒）。CSS-wide keyword echo 小写在
+    // Rust 侧收口（本臂置通用 token 臂前，不落词法循环）。回调未注册（兜底
+    // 链）不校验零漂移。
+    // https://drafts.csswg.org/css-contain-3/#container-shorthand
+    if (propName === 'container'
+        && typeof globalThis.__zw_container_normalize_decl === 'function') {
+      var _cv = globalThis.__zw_container_normalize_decl(raw);
+      if (_cv === 'null') return null;
+      return _cv;
+    }
     // 组 F：通用 inset/size/margin 属性域值含 anchor()/anchor-size() 调用时的
     // 属性域 + 参数文法拒面（anchor-parse-invalid/anchor-size-parse-invalid 语料
     // 钉）。var() 混合形 parse 期不校验（替换后校验语义，保形放行先于本臂）。
