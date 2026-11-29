@@ -5644,6 +5644,28 @@ pub const HTML_SYNTAX_CORPUS_SUBDIRS: &[&str] = &[
     // 页内 script src 引用）。fetch 脚本 64 显式单文件拉取；防跨套件重复计账：
     // 根级两键此前零认领，收之不与 html-semantics 套件重叠。
     "html/semantics",
+    // wptfyi-html DC-2 批三十三（docs/goal/wptfyi-html.md）：deep leaves worker
+    // lane 收口——批十八挂账「microtasks 7 源 worker-lane 批次随 .worker.html 形
+    // 整批议」兑现 + canvas/refresh 深 leaf 首接入（syntax 通道 flat read_dir 非
+    // 递归，深层叶子须显式列根——批八「depth-2 叶子整枝漏扫」同形勘误）。
+    // 分母对齐（summary-chrome @pin 31597693 逐键）：microtasks classic worker 腿
+    // 3 键 3 subs（checkpoint-importScripts + nothrow/throw-importScripts；
+    // -module 形 4 源腿级 [`workers_any_js_lane`] Skip＝分母外同形）+ canvas 根
+    // 7 键 66 subs（historical 双源 3 + canvas-css-random 1 + color.window 15 +
+    // createImageBitmap-resolves-in-task 双腿 47）+ canvas-context 16 键 16 subs
+    // （2d.canvas.context.*.html 14 页 + 2d.getContext.options 双腿；crash 页
+    // 0 subs 不拉）+ refresh/subresource 双腿 2 键 5 subs＝28 键 90 subs。
+    // 防跨套件重复计账（批六/批十八先例）：microtasks .html 计分页归
+    // html-semantics 套件（scripting-1 根递归，skip 谓词目录门排除）；import-
+    // attributes 源 window token 与 html-sem claim 面重叠（25 脚本语料在盘、
+    // 腿级 AnyJsLane::Window 与 worker variant 并存无单腿放行机制）整目录挂账
+    // 不列根；imagebitmap 目录整域推迟仅白名单单文件；refresh .html/.window.js
+    // navigation 面单页模型挂账（谓词白名单同域）。
+    "html/semantics/scripting-1/the-script-element/microtasks",
+    "html/canvas",
+    "html/canvas/offscreen/canvas-context",
+    "html/canvas/element/manual/imagebitmap",
+    "html/browsers/browsing-the-web/navigating-across-documents/refresh",
 ];
 
 /// html-syntax corpus 共用运行面筛减规则（fetch 脚本头注释同域，双保险）：
@@ -5685,6 +5707,31 @@ fn html_syntax_case_skipped(relative: &str, source: &str) -> bool {
     // interfaces/html.idl 已在 corpus（对端刀79 fetch-dom-subset 常驻化承）。
     if relative == "html/dom/idlharness.any.js" {
         return false;
+    }
+    // wptfyi-html DC-2 批三十三（deep leaves worker lane）新根防跨套件重复
+    // 计账与挂账面（fetch 脚本 65 头注释同域双保险）：
+    // - microtasks .html 计分页归 html-semantics 套件（HTML_SEMANTICS_TEST_
+    //   SUBDIRS scripting-1 根递归；批十八「.html 形不入本通道」防重口径同款）——
+    //   本通道只收其 .any.js classic worker 腿（批十八挂账兑现）。
+    // - imagebitmap 目录整域 .html 推迟（canvas 绘制面单独评估），白名单仅放
+    //   createImageBitmap-resolves-in-task.any.js（window+dedicated 双腿）——
+    //   余文件语料零在盘，白名单门防 re-pin 补拉静默错跑（批四 worker 门先例）。
+    // - refresh 根 .html/.window.js 为 navigation 面（meta refresh / location
+    //   reload / javascript: URL——跨 navigation 管道，runner 单页模型挂账），
+    //   白名单仅放 subresource.any.js（子资源加载计时，navigation 无关）。
+    if relative.starts_with("html/semantics/scripting-1/the-script-element/microtasks/") && relative.ends_with(".html")
+    {
+        return true;
+    }
+    if relative.starts_with("html/canvas/element/manual/imagebitmap/")
+        && name != "createImageBitmap-resolves-in-task.any.js"
+    {
+        return true;
+    }
+    if relative.starts_with("html/browsers/browsing-the-web/navigating-across-documents/refresh/")
+        && name != "subresource.any.js"
+    {
+        return true;
     }
     // wptfyi-html DC-2 批四/批五/批六（docs/goal/wptfyi-html.md）：html/webappapis、
     // html/browsers 与 html/semantics 补簇 .https 命名面解锁——runner 恒

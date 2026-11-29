@@ -14,7 +14,7 @@ shards:
   # aggregate 连带 skip）→ 拆 sec/render 两分片（run 40505731836）。
   - name: syntax-dom
     suites: "html-syntax dom"
-    fetch: "fetch-wpt-html-syntax fetch-wpt-html-webappapis fetch-wpt-html-browsers-window fetch-wpt-html-semantics-complement fetch-wpt-html-semantics-root fetch-wpt-html-syntax-dat fetch-wpt-dom"
+    fetch: "fetch-wpt-html-syntax fetch-wpt-html-webappapis fetch-wpt-html-browsers-window fetch-wpt-html-semantics-complement fetch-wpt-html-semantics-root fetch-wpt-html-deep-leaves fetch-wpt-html-syntax-dat fetch-wpt-dom"
     fetch_scripts: ""
     # 2026-11-22：html5lib dat（批八）与 template 子树（批十一）入语料后本地
     # 实测 93 min（批十 preflight syntax 腿，1,049 键），3600 截断在 CI 实证
