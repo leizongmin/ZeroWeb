@@ -8039,14 +8039,16 @@
           'InvalidCharacterError');
       }
       var a = _zwMakeAttr(q, '', null);
-      a.namespaceURI = ns != null ? String(ns) : null;
+      // 刀89-B 顺修（89A 漏网）：Attr.prototype A 档 accessor set:undefined＝造后
+      // 重赋静默丢（createAttributeNS 产物 NS 元数据丢失）——defineProperty own 直落。
+      Object.defineProperty(a, 'namespaceURI', { value: ns != null ? String(ns) : null, writable: true, enumerable: true, configurable: true });
       var colon = q.indexOf(':');
       if (colon > 0) {
-        a.prefix = q.slice(0, colon);
-        a.localName = q.slice(colon + 1);
+        Object.defineProperty(a, 'prefix', { value: q.slice(0, colon), writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(a, 'localName', { value: q.slice(colon + 1), writable: true, enumerable: true, configurable: true });
       } else {
-        a.prefix = null;
-        a.localName = q;
+        Object.defineProperty(a, 'prefix', { value: null, writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(a, 'localName', { value: q, writable: true, enumerable: true, configurable: true });
       }
       return a;
     },
@@ -9806,9 +9808,15 @@
         // XHTML ns 调用 → HTML ns）；WPT Document-createElement-namespace 期望 'application/xhtml+xml'
         //（XHTML ns 调用）→ HTML ns，SVG/MathML/XML → null。
         var nsStr = (_ns == null) ? '' : String(_ns);
-        d.contentType = nsStr === 'http://www.w3.org/1999/xhtml'
-          ? 'application/xhtml+xml'
-          : (nsStr === 'http://www.w3.org/2000/svg' ? 'image/svg+xml' : 'application/xml');
+        // 刀89-B：d 已在 _makeDetachedDocument 工厂尾接线 Document.prototype（R79），
+        // contentType 升级形 readonly accessor set:undefined＝赋值静默丢（89A v1
+        // metadata 族断因，v2 legacy set 曾修）——defineProperty own 直落。
+        Object.defineProperty(d, 'contentType', {
+          value: nsStr === 'http://www.w3.org/1999/xhtml'
+            ? 'application/xhtml+xml'
+            : (nsStr === 'http://www.w3.org/2000/svg' ? 'image/svg+xml' : 'application/xml'),
+          writable: true, enumerable: true, configurable: true,
+        });
         d._docNS = nsStr === 'http://www.w3.org/1999/xhtml' ? 'http://www.w3.org/1999/xhtml' : null;
         // R130（js-dom M4）：XML 文档原型接线 XMLDocument.prototype（WPT
         // DOMImplementation-createDocument `Object.getPrototypeOf(doc) ===
@@ -9915,7 +9923,8 @@
         // R130：contentType **先于** documentElement append 设置（documentElement getter 的
         // HTML 回落按 contentType 判——未设时 getter 返 null 使 appendChild(null) no-op，
         // doc.childNodes 缺 html 子）。
-        d.contentType = 'text/html';
+        // 刀89-B：工厂尾已接线 Document.prototype——own 直落（同 createDocument）。
+        Object.defineProperty(d, 'contentType', { value: 'text/html', writable: true, enumerable: true, configurable: true });
         d._docNS = 'http://www.w3.org/1999/xhtml';
         // R81：spec —— createHTMLDocument 的树 = [doctype, html(含 head+body)]。documentElement
         // 须入 doc.childNodes（WPT Node-properties foreignDoc.childNodes.length 期望 3 =

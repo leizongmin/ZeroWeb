@@ -218,7 +218,10 @@
    'onbeforecut onbeforepaste onblur oncancel oncanplay oncanplaythrough onchange ' +
    'onclick onclose oncontextlost oncontextmenu oncontextrestored oncopy oncuechange ' +
    'oncut ondblclick ondrag ondragend ondragenter ondragleave ondragover ondragstart ' +
-   'ondrop ondurationchange onemptied onended onerror onfocus onformdata oninput ' +
+   'ondrop ondurationchange onemptied onended onerror onfocus onformdata ' +
+   // Fullscreen API #api：Document/Element 事件处理器内容属性（onfullscreen*）——
+   // s10k101：升级面 enumerable 后 TT 枚举域暴露缺口，getAttributeType 须同判。
+   'onfullscreenchange onfullscreenerror oninput ' +
    'oninvalid onkeydown onkeypress onkeyup onload onloadeddata onloadedmetadata ' +
    'onloadstart onmousedown onmouseenter onmouseleave onmousemove onmouseout ' +
    'onmouseover onmouseup onmousewheel onpaste onpause onplay onplaying onprogress ' +

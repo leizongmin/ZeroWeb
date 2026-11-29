@@ -72,11 +72,15 @@
    'onbeforecut onbeforepaste onblur oncancel oncanplay oncanplaythrough onchange ' +
    'onclick onclose oncontextlost oncontextmenu oncontextrestored oncopy oncuechange ' +
    'oncut ondblclick ondrag ondragend ondragenter ondragleave ondragover ondragstart ' +
-   'ondrop ondurationchange onemptied onended onerror onfocus onformdata oninput ' +
+   'ondrop ondurationchange onemptied onended onerror onfocus onformdata ' +
+   'onfullscreenchange onfullscreenerror oninput ' +
    'oninvalid onkeydown onkeypress onkeyup onload onloadeddata onloadedmetadata ' +
    'onloadstart onmousedown onmouseenter onmouseleave onmousemove onmouseout ' +
    'onmouseover onmouseup onmousewheel onpaste onpause onplay onplaying onprogress ' +
    'onratechange onreset onresize onscroll onscrollend onsecuritypolicyviolation ' +
+   // Fullscreen API #api：Document/Element 事件处理器内容属性（onfullscreen*）——
+   // s10k101：TT 页 for-in 枚举 div 原型链后升级面暴露 sink 缺口，setAttribute
+   // 强制域（part14 __zwTtAttrSinkData 消费本表）与 sanitizer 删面须同拦。
    'onseeked onseeking onselect onslotchange onstalled onsuspend onsubmit ' +
    'ontimeupdate ontoggle onvolumechange onwaiting onwebkitanimationend ' +
    'onwebkitanimationiteration onwebkitanimationstart onwebkittransitionend onwheel')
@@ -1464,7 +1468,9 @@
           var _k14dt = (typeof globalThis.__zwK14ExtractDoctype === 'function')
             ? globalThis.__zwK14ExtractDoctype(String(html)) : null;
           if (_k14dt) {
-            _k14dt.parentNode = doc;
+            // 刀89-B：doctype 产物 R128 已接线 DocumentType.prototype（→Node 链），
+            // parentNode 升级形 set:undefined＝赋值静默丢——own 直落。
+            Object.defineProperty(_k14dt, 'parentNode', { value: doc, writable: true, enumerable: true, configurable: true });
             doc.childNodes.unshift(_k14dt);
           }
         }

@@ -2245,7 +2245,11 @@
           if (typeof globalThis.__zwManualMutationRemoved === 'function') globalThis.__zwManualMutationRemoved(shadow, c);
           return c;
         };
-        try { el194.shadowRoot = shadow; } catch (_e194h3) {}
+        // 刀89-B：造后 shadowRoot 赋值被升级档 Element.prototype accessor
+        // set:undefined 静默丢（Rust 钉 wc_m1_factory_shadow…「inShadow:no」
+        // 根因）——defineProperty own 直落（刀89-A/89-B 造后重赋迁移模式
+        // 第 5 例；描述符对齐 part16 _slot own 形态）。
+        try { Object.defineProperty(el194, 'shadowRoot', { value: shadow, writable: true, enumerable: true, configurable: true }); } catch (_e194h3) {}
           return shadow;
         },
         writable: true, configurable: true, enumerable: false,
@@ -2775,8 +2779,10 @@
   globalThis.Document = globalThis.Document || function Document() {
     var d = _makeDetachedDocument('');
     // R81：spec `new Document()` 返 **XML** Document（contentType 'application/xml'，createElement
-    // 的元素 ns 恒 null）。
-    d.contentType = 'application/xml';
+    // 的元素 ns 恒 null）。刀89-B：_makeDetachedDocument 函数尾已接线
+    // Document.prototype（R2815），contentType 升级形 accessor set:undefined＝赋值
+    // 静默丢——defineProperty own 直落。
+    Object.defineProperty(d, 'contentType', { value: 'application/xml', writable: true, enumerable: true, configurable: true });
     d._docNS = null;
     // M2-S1：共享身份的 location own accessor 覆盖 detached 模板的 per-instance 闭包 getter
     //（dedup 断言 desc1.get === desc2.get + typeof desc.set === 'function'——旧模板无 setter）。
@@ -2853,7 +2859,9 @@
     try {
       var _k14dt = _zwK14ExtractDoctype(s);
       if (_k14dt) {
-        _k14dt.parentNode = d;
+        // 刀89-B：doctype 产物 R128 已接线 DocumentType.prototype（→Node 链），
+        // parentNode 升级形 set:undefined＝赋值静默丢——own 直落。
+        Object.defineProperty(_k14dt, 'parentNode', { value: d, writable: true, enumerable: true, configurable: true });
         d.childNodes.push(_k14dt);
       }
       d.appendChild(d.documentElement);
@@ -12497,7 +12505,8 @@
         // on-clone 语料面：fragment 解析 script 克隆再插入不得执行；deepKids 递归
         // 使子树内 script 逐层继承）。
         try { if (n.__zwFragNoExec) o2.__zwFragNoExec = true; } catch (_eS120fc) {}
-        if (n.namespaceURI !== undefined) o2.namespaceURI = n.namespaceURI;
+        // 刀89-B：克隆件同走 Element.prototype readonly accessor——own 直落。
+        if (n.namespaceURI !== undefined) Object.defineProperty(o2, 'namespaceURI', { value: n.namespaceURI, writable: true, enumerable: true, configurable: true });
         // R156：ownerDocument 继承源元素（WPT runInvalidSelectorTestMatches 的
         // `root.ownerDocument.defaultView.DOMException`——clone 产物缺此字段直接
         // 'reading defaultView' TypeError 整簇 subtest 崩）。
@@ -13186,10 +13195,12 @@
       var _r128A = _zwMakeAttr(
         n.name != null ? String(n.name) : String(n.nodeName || ''),
         n.value != null ? String(n.value) : '', null);
+      // 刀89-B 顺修（89A 漏网）：Attr.prototype A 档 accessor set:undefined＝造后
+      // 重赋静默丢——NS 三联 defineProperty own 直落（同 89A 工厂 6 字段形）。
       try {
-        _r128A.namespaceURI = n.namespaceURI != null ? n.namespaceURI : null;
-        _r128A.prefix = n.prefix != null ? n.prefix : null;
-        if (n.localName != null) _r128A.localName = String(n.localName);
+        Object.defineProperty(_r128A, 'namespaceURI', { value: n.namespaceURI != null ? n.namespaceURI : null, writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(_r128A, 'prefix', { value: n.prefix != null ? n.prefix : null, writable: true, enumerable: true, configurable: true });
+        if (n.localName != null) Object.defineProperty(_r128A, 'localName', { value: String(n.localName), writable: true, enumerable: true, configurable: true });
       } catch (_e128b) {}
       return _r128A;
     }
@@ -27642,7 +27653,10 @@
     // 子树）无 trap 也没原型 accessor → undefined（WPT Event-dispatch-single-activation
     // 的 `e.classList.add('test'+i)` TypeError）。本地实现：读 attrs 'class'，写经
     // setAttribute（与 proxy 侧 token 校验语义的最小子集——add/contains/remove够用）。
-    node.classList = _zwMClassListFor(node);
+    // 刀89-B：Element.prototype.classList 升级为 readonly accessor（set:undefined）后，
+    // 「赋值沿链找 setter」静默丢（89A v1 事故 132 行同根因）——defineProperty 直建
+    // own 槽（不查原型 setter）。
+    Object.defineProperty(node, 'classList', { value: _zwMClassListFor(node), writable: true, enumerable: true, configurable: true });
     // R516（s10k16）：元素级 getElementsByClassName（ParentNode 子树类名查询——
     // spec dom-element-getelementsbyclassname，token 全含匹配，不含 self）。
     // R151 fragment face 只挂 content fragment（part04），_zwMEl 元素本体缺方法
@@ -29691,7 +29705,9 @@
       var key = srcDoc ? (srcDoc.__zwTplDocId || (srcDoc.__zwTplDocId = 'd' + (map.__seq = (map.__seq || 0) + 1))) : 'main';
       if (map[key]) return map[key];
       var od = _makeDetachedDocument('');
-      try { od.contentType = 'text/html'; } catch (_eTocT) {}
+      // 刀89-B：工厂尾已接线 Document.prototype（R2815）——contentType 升级形
+      // accessor set:undefined＝赋值静默丢——defineProperty own 直落。
+      try { Object.defineProperty(od, 'contentType', { value: 'text/html', writable: true, enumerable: true, configurable: true }); } catch (_eTocT) {}
       map[key] = od;
       return od;
     } catch (_eTofE) {
@@ -29722,8 +29738,11 @@
         // 子树传播点），使 ownerDocument 读回新 doc。与 `_zwOwnerTree`（查询树溯源）
         // 解耦：本槽只服务 createElement 直产物 + innerHTML 解析子的 adoption 传播。
         try { e._zwCreatorDoc = doc; } catch (_e181c) {}
-        e.namespaceURI = (doc._docNS !== undefined) ? doc._docNS : 'http://www.w3.org/1999/xhtml';
-        e.prefix = null;
+        // 刀89-B：_zwMEl 产物已接线 Element.prototype，readonly IDL stamping 走
+        // defineProperty own 直落（赋值形被升级形 accessor set:undefined 静默丢——
+        // detached doc createElement 产品 foreignPara1/2.prefix 断言面）。
+        Object.defineProperty(e, 'namespaceURI', { value: (doc._docNS !== undefined) ? doc._docNS : 'http://www.w3.org/1999/xhtml', writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(e, 'prefix', { value: null, writable: true, enumerable: true, configurable: true });
         e.nodeValue = null;
         // R290（js-dom M4）：XML 文档的 createElement 产物原型回落 **Element.prototype**
         //（spec：HTML 元素接口（HTMLDivElement 等）只对 HTML-namespace 元素生效——
@@ -30395,9 +30414,12 @@ return e;
         var v = _tree.getAttribute(qn);
         if (v === null || v === undefined) return null;
         var a = _zwMakeAttr(qn, v, body);
-        a.prefix = _r132BodyAttrNS[qn].prefix;
-        a.namespaceURI = _r132BodyAttrNS[qn].ns;
-        a.localName = _r132BodyAttrNS[qn].local;
+        // 刀89-B 顺修（89A 漏网）：_zwMakeAttr 产物经 Object.create(Attr.prototype)，
+        // A 档 readonly accessor set:undefined＝造后重赋静默丢（NS 元数据三联）——
+        // defineProperty own 直落（刀89-A _zwMakeAttr 工厂 6 字段同形）。
+        Object.defineProperty(a, 'prefix', { value: _r132BodyAttrNS[qn].prefix, writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(a, 'namespaceURI', { value: _r132BodyAttrNS[qn].ns, writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(a, 'localName', { value: _r132BodyAttrNS[qn].local, writable: true, enumerable: true, configurable: true });
         return a;
       },
       //——detached/foreign document 此前缺 → Range-isPointInRange 等 mega-case 5700+ subtest
@@ -32059,13 +32081,17 @@ return e;
         }
         var e2 = _zwMEl({ tag: _loc, preserveCase: true }, null);
         e2.ownerDocument = doc;
+        // 刀89-B：_zwMEl 产物已接线 Element.prototype（R125 建链），IDL stamping 走
+        // 原型 readonly accessor（set:undefined）＝赋值形静默丢（89A v1 事故 221 行
+        // 同根因）——defineProperty 直建 own 槽。nodeValue 为 writable（setter 保留
+        // legacy 落槽）不迁；ownerDocument 在 Element 原型链无 accessor 不迁（R51 注释）。
         // R174 修正：WebIDL 空串 ns → namespaceURI null（WPT 断言 `=== null`，
         // 同 part05；EmptyNs 匹配经序列化标记协议覆盖）。
-        e2.namespaceURI = _nsStr || null;
-        e2.prefix = _pre;
-        e2.tagName = _qn;
-        e2.nodeName = _qn;
-        e2.localName = _loc;
+        Object.defineProperty(e2, 'namespaceURI', { value: _nsStr || null, writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(e2, 'prefix', { value: _pre, writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(e2, 'tagName', { value: _qn, writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(e2, 'nodeName', { value: _qn, writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(e2, 'localName', { value: _loc, writable: true, enumerable: true, configurable: true });
         e2.nodeValue = null;
         // s9-registries 刀①：createElementNS 第三参 options 关联 slot（getter 断言面；
         // HTML ns + scoped 定义名的升级走查留刀②——XML/非 HTML ns 元素按 spec 不升级）。

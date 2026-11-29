@@ -8369,9 +8369,13 @@
                             try { node.tagName = _r190Low; node.nodeName = _r190Low; } catch (_e190t) {}
                             // R190：prefix/localName 补齐（_zwMEl 子无这些字段——读
                             // undefined ≠ spec null；WPT 断言 use.prefix === null）。
+                            // 刀89-B：赋值形被升级档 Element.prototype accessor
+                            // set:undefined 静默丢（WPT Node-cloneNode-svg「cloned
+                            // <use>」prefix undefined F 根因）——defineProperty own
+                            // 直落（刀89-A/89-B 造后重赋迁移模式第 4 例）。
                             try {
-                              if (node.prefix === undefined) node.prefix = null;
-                              if (node.localName === undefined) node.localName = _r190Low;
+                              if (node.prefix === undefined) Object.defineProperty(node, 'prefix', { value: null, writable: true, enumerable: true, configurable: true });
+                              if (node.localName === undefined) Object.defineProperty(node, 'localName', { value: _r190Low, writable: true, enumerable: true, configurable: true });
                             } catch (_e190pl) {}
                           } catch (_e190n) {}
                           try {

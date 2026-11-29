@@ -65,10 +65,21 @@
   // 高危档保持 e:false 留 B 档（语料 for-in 回归证据先行）。NamedNodeMap 排除
   // 另有因：el.attributes instanceof NamedNodeMap 为 false（实例原型链未接线，
   // zz-k89 探针实证），getter instanceof 判定会断合法实例读面。
+  // 刀89-B Wave2：Node/Element/Document/XMLDocument/CharacterData 升级（访问器域
+  // e:true＋readonly set:undefined），配套写点迁移 10 处（_zwMEl classList、detached
+  // createElementNS stamping ×5、_zwDocCreateElementFor ×2、deepClone namespaceURI、
+  // _zwMText 域 parentNode）＋89A 活虫顺修 3 处（Attr 造后重赋：R132 getAttributeNS/
+  // cloneNode/createAttributeNS）。Event/CustomEvent/EventTarget 留档：接线工厂
+  //（_makeEvent M3 接线／_zwIDBEvent）＋initEvent/initCustomEvent 重置面＋dispatch
+  // 热路径 ev.target 写点 30+ 处未全谱判接收者，solo 死形实证 Event.target 在
+  // _defAcc 挂载面（"property should be enumerable"），升级即断（另立独立刀位）。
+  // NodeList/HTMLCollection 留档：querySelectorAll/HC 工厂众多，length 写点面未
+  // 全谱（asNodeList proxy trap 形安全已证，余面未核）。NamedNodeMap 排除另有因：
+  // el.attributes instanceof NamedNodeMap 为 false（实例原型链未接线，zz-k89 探针
+  // 实证），getter instanceof 判定会断合法实例读面。
   var _k89EnumFalse = {
-    Node: 1, Element: 1, Document: 1, XMLDocument: 1, CharacterData: 1,
-    EventTarget: 1, Event: 1, CustomEvent: 1, NodeList: 1, HTMLCollection: 1,
-    NamedNodeMap: 1,
+    EventTarget: 1, Event: 1, CustomEvent: 1,
+    NodeList: 1, HTMLCollection: 1, NamedNodeMap: 1,
   };
   // 操作路由转发（lead _k80DefOp 同形：读 this[name] 落既有供给面后 apply；产物
   // 为路由函数自身（值属性读不重入，route 标记判）或缺席抛 Illegal invocation
@@ -88,11 +99,16 @@
     fn.__zwK80Route = true;
     try { Object.defineProperty(fn, 'name', { value: name, configurable: true }); } catch (eN) {}
     try { Object.defineProperty(fn, 'length', { value: arity, configurable: true }); } catch (eL) {}
-    // 刀89-A：enumerable 按档开放（spec https://webidl.spec.whatwg.org/#interface-prototype-object
-    // 原型成员 [[Enumerable]]: true）——R3046 for-in 契约钉只对真实页面 for-in
-    // 高频实例域保持（见 _k89EnumFalse 注）；工厂域实例页面遍历面可忽略
-    //（M3 HTMLCollection enumerable:true 先例 enginelib 域零回归在档）。
-    try { Object.defineProperty(proto, name, { value: fn, writable: true, enumerable: !_k89EnumFalse[iface], configurable: true }); } catch (eP) {}
+    // 刀89-B：操作成员 enumerable 全量开放（含 B 档 11 接口）。操作路由函数无
+    // instanceof 依赖（wrong-object 走 _guard＋缺席供给抛错路径），且 readonly
+    // 落槽语义与操作无关——B 档 s10k100 前置审计定谳：语料 for-in 全谱幸存形态
+    //（无过滤形均为正断言/名称碰撞负断言，hasOwnProperty 过滤形免疫），shim
+    // 内部 208 处 for-in 零活 DOM 实例，Rust 钉零破坏。访问器成员仍按档
+    //（_k89EnumFalse）——B 档 accessor 升级形待写点迁移（刀89-B Wave2）。
+    // spec https://webidl.spec.whatwg.org/#interface-prototype-object 原型成员
+    // [[Enumerable]]: true；R3046 for-in 契约钉的沿链枚举面见 s10k100 审计
+    //（evidence/2026-11-29-s10k100-knife89b-prereq-forin-risk-audit.md）。
+    try { Object.defineProperty(proto, name, { value: fn, writable: true, enumerable: true, configurable: true }); } catch (eP) {}
   }
   // 属性路由转发访问器。委托回环（同 (o,name) 经原型链回到自身）＝裸域无更近
   // 供给：getter 返 undefined（缺席语义）、writable setter 落 own 槽（proxy 域
@@ -108,15 +124,18 @@
   // 非实例 this 一律 TypeError（`desc.get.call({})` wrong-object throw 断言；
   // instanceof 判定与刀88 DocumentType 段同构——A 档实例全 own 字面量面，原型
   // getter 实际只被 idlharness 异型 receiver 触发；19 接口 instanceof 探针矩阵
-  // 实证过）；③getter 命名 "get <name>"；④**A 档** readonly setter undefined
-  //（assert desc.set===undefined）——B 档 readonly setter **保留 legacy 落 own
-  // 槽语义**（刀81「readonly 在旧 own 数据属性形态一直可写」——shim 内部 plain
-  // 节点创建/重置路径依赖原型 setter 落槽：_zwMEl classList、XML 文档元素
-  // prefix/localName/namespaceURI、contentType、initEvent 重置面；B 档 test 死于
-  // 枚举断言先短路，desc.set 断言从不执行）；⑤writable setter 保留委托落 own
-  // 槽＋命名 "set <name>"＋length 1。B 档其余保持现形（enumerable:false 的 test
-  // 死于枚举断言，后续断言层从不执行——升级形对 B 档合法实例的 instanceof
-  // 风险不必要）。
+  // 实证过）；③getter 命名 "get <name>"；④**A 档＋刀89-B Wave2 升级档**
+  //（Node/Element/Document/XMLDocument/CharacterData）readonly setter undefined
+  //（assert desc.set===undefined），升级档写点全迁移 defineProperty own 直落
+  //（表头注清单——_zwMEl classList、detached createElementNS stamping、
+  // _zwDocCreateElementFor、deepClone、_zwMText 域 parentNode）——其余留档接口
+  // readonly setter **保留 legacy 落 own 槽语义**（刀81「readonly 在旧 own 数据属性
+  // 形态一直可写」——shim 内部 plain 节点创建/重置路径依赖原型 setter 落槽：
+  // initEvent/initCustomEvent 重置面、dispatch ev.target 域、CustomEvent detail 补
+  // null；留档接口 test 死于枚举断言先短路，desc.set 断言从不执行）；⑤writable
+  // setter 保留委托落 own 槽＋命名 "set <name>"＋length 1。留档其余保持现形
+  //（enumerable:false 的 test 死于枚举断言，后续断言层从不执行——升级形对留档
+  // 合法实例的 instanceof 风险不必要）。
   function _defAcc(proto, name, writable, iface, I) {
     if (!proto || typeof proto !== 'object') return;
     if (name in proto) return;

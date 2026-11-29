@@ -2652,23 +2652,26 @@
       Object.defineProperty(doc, 'charset', { configurable: true, get: function () { return _r141Name; } });
       Object.defineProperty(doc, 'inputEncoding', { configurable: true, get: function () { return _r141Name; } });
     } catch (_e141m) {}
+    // 刀89-B：doc 基于 _makeDetachedDocument（工厂尾已接线 Document.prototype），
+    // contentType 升级形 readonly accessor set:undefined＝赋值静默丢——defineProperty
+    // own 直落（四分支同迁）。
     if (kind === 'xml') {
-      doc.contentType = 'application/xml';
+      Object.defineProperty(doc, 'contentType', { value: 'application/xml', writable: true, enumerable: true, configurable: true });
       doc._docNS = null;
     } else if (kind === 'html') {
       // R175：HTML 子文档（.html 扩展）——contentType 'text/html'（真浏览器按
       // 扩展/Content-Type 判 HTML 解析；createElement tagName 大写 / localName
       // 小写——_zwIframeCreateElement 的 isHtml 分支）。
-      doc.contentType = 'text/html';
+      Object.defineProperty(doc, 'contentType', { value: 'text/html', writable: true, enumerable: true, configurable: true });
       doc._docNS = 'http://www.w3.org/1999/xhtml';
     } else if (kind === 'svg') {
       // R176：SVG 子文档（.svg 扩展）——contentType 'image/svg+xml'（真浏览器
       // 判 SVG 文档；WPT Document-createElement-namespace 的 .svg fixture 族
       // sanity 断言。createElement 语义与 XML 同——ns 按文档派生 null）。
-      doc.contentType = 'image/svg+xml';
+      Object.defineProperty(doc, 'contentType', { value: 'image/svg+xml', writable: true, enumerable: true, configurable: true });
       doc._docNS = null;
     } else {
-      doc.contentType = 'application/xhtml+xml';
+      Object.defineProperty(doc, 'contentType', { value: 'application/xhtml+xml', writable: true, enumerable: true, configurable: true });
       doc._docNS = 'http://www.w3.org/1999/xhtml';
     }
     // 文档体：dummy 文档只有一个根元素（<foo>text</foo> / <html>…）。detached doc 的主体
@@ -4093,7 +4096,10 @@
             }
           },
         });
-        try { el.shadowRoot = shadow.mode === 'open' ? shadow : null; } catch (_e179h) {}
+        // 刀89-B：轻量 attachShadow 造后赋值被升级档 Element.prototype.shadowRoot
+        // accessor set:undefined 静默丢（open 臂 shadowRoot 读null、closed 写 null
+        // 面同丢）——own 直落（迁移模式第 8 例；描述符对齐 part16 _slot own 形态）。
+        try { Object.defineProperty(el, 'shadowRoot', { value: shadow.mode === 'open' ? shadow : null, writable: true, enumerable: true, configurable: true }); } catch (_e179h) {}
         return shadow;
       },
       appendChild: function (c) {
@@ -4648,7 +4654,9 @@
             if (!el._zwContentsOwnerDoc) {
               el._zwContentsOwnerDoc = (typeof _makeDetachedDocument === 'function')
                 ? _makeDetachedDocument('') : {};
-              try { el._zwContentsOwnerDoc.contentType = 'text/html'; } catch (_eTocF) {}
+              // 刀89-B：工厂产物已接线 Document.prototype，contentType 升级形
+              // set:undefined＝赋值静默丢——own 直落。
+              try { Object.defineProperty(el._zwContentsOwnerDoc, 'contentType', { value: 'text/html', writable: true, enumerable: true, configurable: true }); } catch (_eTocF) {}
             }
             var frag = {
               nodeType: 11,
@@ -7305,7 +7313,9 @@
       if (_dsrC) root.childNodes.push(_dsrC);
     }
     try { host.__zwDeclarativeSR = root; } catch (_eDsrA) {}
-    try { host.shadowRoot = root; } catch (_eDsrB) {}
+    // 刀89-B：DSR 物化造后赋值被升级档 accessor set:undefined 静默丢（Rust 钉
+    // test_s10k2_dsr_contents_pins「nosr」根因）——own 直落（迁移模式第 6 例）。
+    try { Object.defineProperty(host, 'shadowRoot', { value: root, writable: true, enumerable: true, configurable: true }); } catch (_eDsrB) {}
     return root;
   }
   // s180/gethtml（M3 Batch 2）：声明式根注册转移——setHTMLUnsafe handle 容器的
@@ -7341,7 +7351,8 @@
     if (_zwCeIsRegNullMark(_tdSrOwn)) {
       try { _wrapHandle(rootHandle)._zwCERegistry = _tdSrOwn; } catch (_eTdcer3) {}
     }
-    try { dstProxy.shadowRoot = _wrapHandle(rootHandle); } catch (_eTdwrap) {}
+    // 刀89-B：转登 wrap 造后赋值同模式静默丢——own 直落（迁移模式第 7 例）。
+    try { Object.defineProperty(dstProxy, 'shadowRoot', { value: _wrapHandle(rootHandle), writable: true, enumerable: true, configurable: true }); } catch (_eTdwrap) {}
   }
   function _zwDeclarativeShadowHydrate(key, sel, handle) {
     if (_shadowRoots[key]) return true;

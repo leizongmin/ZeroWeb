@@ -6904,7 +6904,9 @@
           if (_r189val !== '') {
             var _r189t = d.createTextNode(_r189val);
             n.childNodes.push(_r189t);
-            try { _r189t.parentNode = n; } catch (_e189tp) {}
+            // 刀89-B：_zwMText 产物接线 Text.prototype→CharacterData→Node，parentNode
+            // 升级形 accessor set:undefined＝赋值静默丢——own 直落。
+            try { Object.defineProperty(_r189t, 'parentNode', { value: n, writable: true, enumerable: true, configurable: true }); } catch (_e189tp) {}
           }
           // childList 记录（observe 经 _zwMEl 系注册的 MutationObserver 不覆盖此形态
           //——轻量元素独立派发：有 observer 时入列）。
