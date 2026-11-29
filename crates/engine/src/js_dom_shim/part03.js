@@ -1712,12 +1712,8 @@
     };
     for (var _zwnc in _zwNodeConsts) {
       if (Object.prototype.hasOwnProperty.call(_zwNodeConsts, _zwnc)) {
-        // WebIDL 常量规范形 {[[Writable]]:false, [[Enumerable]]:true,
-        // [[Configurable]]:false}——defineProperty 缺省即 w:false c:false；
-        // enumerable:true 循刀90（s10k100 审计推翻刀前 for-in 卫生决策）。
-        // https://webidl.spec.whatwg.org/#es-interfaces
-        Object.defineProperty(globalThis.Node.prototype, _zwnc, { value: _zwNodeConsts[_zwnc], enumerable: true });
-        Object.defineProperty(globalThis.Node, _zwnc, { value: _zwNodeConsts[_zwnc], enumerable: true });
+        Object.defineProperty(globalThis.Node.prototype, _zwnc, { value: _zwNodeConsts[_zwnc], enumerable: false });
+        Object.defineProperty(globalThis.Node, _zwnc, { value: _zwNodeConsts[_zwnc], enumerable: false });
       }
     }
   }

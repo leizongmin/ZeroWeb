@@ -2591,8 +2591,12 @@ pub fn register_dom_callbacks(
                 .and_then(super::computed_style::normalize_pseudo_element_arg);
             // M2-S2a：动画查询覆盖先于级联与缓存（整体替代——与 compositor「干净基线上
             // 采样」镜像，RFC §2.1）。命中即返回采样值（动画属性零底层计算）；未命中
-            // （flag 关 / 属性未导出）回落既有级联路径零干扰。
-            if let Some(value) = super::computed_style_cache::query_style_override(sel, prop) {
+            // （flag 关 / 属性未导出）回落既有级联路径零干扰。k178：伪元素读形跳过
+            //（伪样式不参与宿主动画采样导出——k134 handle 通道同口径，伪元素投影
+            // 先于元素级通道）。
+            if pseudo_elt.is_none()
+                && let Some(value) = super::computed_style_cache::query_style_override(sel, prop)
+            {
                 return value;
             }
             let snap = html.lock().unwrap_or_else(|e| e.into_inner());
@@ -2643,6 +2647,19 @@ pub fn register_dom_callbacks(
             // 同 selector 命中 → 直接 serialize（O(1)）——g19：带 populate 时缓存的
             // sibling 位（同元素多次查询逐次带 ctx，tree-counting 叶不 fail-soft）。
             if let Some((style, sibling)) = map.get(sel) {
+                // k178（CSSOM-1 §dom-window-getcomputedstyle 第二参）：伪元素读形
+                // 先于动画/echo 元素级通道投影——伪样式不参与 WAAPI/transition/
+                // CSSA 咨询、used-value echo、min-auto、insets、grid resolved 等
+                // 元素级通道（k134 handle 通道同口径，其投影位在 consult 前实证）。
+                // 此前投影位在 echo 门后：伪元素 width/height 读形被宿主 used
+                // echo 拦截恒返宿主 rect 值（勘形四探针实证 `::before` height
+                // 恒宿主 used 0px 而 display 落投影 'block'——门序违本通道
+                // k133 注释声明口径）。伪元素无布局 rect（view 通道无伪盒），
+                // 槽计算值串化即正确投影。
+                // https://drafts.csswg.org/cssom-1/#dom-window-getcomputedstyle
+                if let Some(pseudo) = &pseudo_elt {
+                    return serialize_pseudo_element_property(style, pseudo, prop, *sibling).unwrap_or_default();
+                }
                 // WAAPI JS 动画注册表咨询（wptfyi-css 动画值进 gCS 刀，2026-11-15）
                 // ——命中返回插值覆盖值（缓存基样式零污染）；表空 O(1) None 落
                 // 既有级联序列化零干扰。位置同 M2-S2a query_style_override 镜像：
@@ -2742,12 +2759,8 @@ pub fn register_dom_callbacks(
                 ) {
                     return v;
                 }
-                // k133：伪元素读取投影先于本体 serialize（伪样式不参与动画/insets
-                // 等元素级 resolved-value 通道；槽缺省 → ''，cssom 无规则伪元素
-                // 面——has_pseudo_rules 门跳过计算页 before_pseudo=None）。
-                if let Some(pseudo) = &pseudo_elt {
-                    return serialize_pseudo_element_property(style, pseudo, prop, *sibling).unwrap_or_default();
-                }
+                // k133：伪元素读取投影已前移至命中臂首（k178——echo 门序修正，
+                // 此处仅剩本体 serialize）。
                 return serialize_computed_property_with_sibling(style, prop, *sibling);
             }
             // 未命中：E14 per-generation 缓存（parsed doc + 全文档样式按 (html, drain_gen,
@@ -2901,6 +2914,12 @@ pub fn register_dom_callbacks(
                 || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
             );
             map.insert((*sel).clone(), entry);
+            // k178（同 cache-hit 臂口径）：伪元素读形闭包内已投影终值，宿主级
+            // consult/echo 通道（动画/transition/CSSA/used/min-auto/insets/grid）
+            // 全部以宿主 style/rect 为源——不消费，防宿主 used 值截胡投影。
+            if pseudo_elt.is_some() {
+                return value;
+            }
             if let Some(v) = consult {
                 return v;
             }

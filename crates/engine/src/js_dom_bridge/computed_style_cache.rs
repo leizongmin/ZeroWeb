@@ -1276,6 +1276,18 @@ fn ensure_handle_view_slot(
             }
             // s168：compute_styles_for_doc 为三通道共汇点——shadow 条目融合在其内部。
             let (mut styles, sheets) = compute_styles_for_doc(&doc, &css);
+            // k178（css-pseudo-1 §2.1 盒生成 × CSSOM resolved value）：handle 视图槽
+            // 同相伪元素盒注入——生产渲染管线每帧 inject_pseudo_text_nodes（渲染前同
+            // 相位），本槽此前缺同相注入 → used-value echo/gen rect 的布局面无
+            // ::before/::after 盒。interpolation corpus 勘形页（calc-size/interpolate-
+            // size 动画族）target 全是 createElement 动态元素（handle 身份）走本槽，
+            // selector 槽（with_cached_document_styles）已同修而本槽漏网 = ::before
+            // content 高锚在 handle 通道全盘 0px（勘形页残 725F 根因；探针页
+            // k178-probe.html 静态臂 selector 通道已翻绿实证双槽分治）。styles 同步入
+            // 槽（zw-pseudo 样式条目 = 伪元素槽 clone）；serializer/handle 面按
+            // synthetic 标记排除（R1307 既有排除面，JS 零泄漏）。
+            let mut doc = doc;
+            crate::pipeline::inject_pseudo_text_nodes(&mut doc, &mut styles, &sheets);
             apply_intrinsic_size_overrides(&doc, &mut styles);
             // CSSA 声明式 keyframes 喂入（wptfyi-css 刀 E，2026-11-17）——视图槽
             // 重建与代际槽同口径（handle 通道 createElement 动态元素 gCS 走本槽，
@@ -2568,6 +2580,16 @@ pub fn with_cached_document_styles<T>(
                         // k131：scopes 全集 = 外链条目 + 内联表（同 :740 换代臂）。
                         let shadow_scopes =
                             crate::pipeline::collect_all_shadow_scopes(&doc, &shadow_entries, &css);
+                        // k178（css-pseudo-1 §2.1 盒生成 × CSSOM resolved value）：view
+                        // 槽 doc 伪元素盒注入——生产渲染管线每帧 inject_pseudo_text_nodes
+                        //（渲染前同相位），本槽此前缺同相注入 → used-value echo/gen rect
+                        // 的布局面无 ::before/::after 盒（`content:""` + display:block +
+                        // height 锚形的宿主 used 高恒 0——interpolate-size/calc-size 勘形
+                        // 族 ::before content 高锚全盘 0px 根因）。styles 同步入槽
+                        //（zw-pseudo 样式条目 = 伪元素槽 clone）；serializer/handle 面
+                        // 按 synthetic 标记排除（R1307 既有排除面，JS 零泄漏）。
+                        let (mut doc, mut styles, sheets) = (doc, styles, sheets);
+                        crate::pipeline::inject_pseudo_text_nodes(&mut doc, &mut styles, &sheets);
                         // css/adopted/entries/shadow entries Arc 克隆进槽（Arc 增引用廉价）——外层
                         // 后续全量兜底分支仍需移入原值。
                         *s = (
@@ -2616,8 +2638,11 @@ pub fn with_cached_document_styles<T>(
                     GENERATION_FULL_PARSE_COUNT.with(|c| c.set(c.get() + 1));
                     // P9-9：css 变体一次 parse 同时产出级联与代际槽 sheets（s168：
                     // compute_styles_for_doc 汇点内融合 shadow 条目）。
-                    let (doc, styles, sheets) =
+                    let (mut doc, mut styles, sheets) =
                         compute_document_styles_with_inline_overrides_css(html, mutations, &css);
+                    // k178（css-pseudo-1 §2.1 盒生成 × CSSOM resolved value）：view 槽 doc
+                    // 伪元素盒注入——同 tree_dirty 分支（生产渲染管线同相位缺口）。
+                    crate::pipeline::inject_pseudo_text_nodes(&mut doc, &mut styles, &sheets);
                     // CSSA 声明式 keyframes 喂入（刀 E，同 tree_dirty 分支）。
                     super::cssa_registry::note_stylesheets(&sheets);
                     // `@property` at-rule 注册喂入（刀 ATP R2，同上）。
