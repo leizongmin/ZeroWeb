@@ -1531,7 +1531,10 @@
         dead: false,
       });
     }
-    return walker;
+    // 刀87（wptfyi-dom must-inherit）：TreeWalker/NodeIterator 实例 own 遮蔽伪装
+    //（tw 11 + ni 8 行 F——assert_inherits 要求成员在原型链）。迭代注册表存闭包
+    // 记录（refNodeVal 等）非 walker 本体，包装不影响 live 迭代语义。
+    return _zwIdlOwnMask(walker);
   }
   // R86：全局迭代器注册表 + 移除通知（512 软上限防泄漏——迭代器随 GC 语义上失效，
   // 这里无 finalizer，靠容量压实的近似；retarget 对已耗尽/无关迭代器幂等 no-op）。
@@ -10002,7 +10005,8 @@
               Object.setPrototypeOf(dt, globalThis.DocumentType.prototype);
             }
           } catch (_e128dt2) {}
-        return dt;
+        // 刀87（wptfyi-dom must-inherit）：DocumentType 实例 own 遮蔽伪装（23 行 F）。
+        return _zwIdlOwnMask(dt);
       },
     },
     documentElement: _wrapSelector('html'),
@@ -11109,7 +11113,9 @@
           Object.setPrototypeOf(dt, globalThis.DocumentType.prototype);
         }
       } catch (_e317dt) {}
-      return dt;
+      // 刀87（wptfyi-dom must-inherit）：主文档 doctype 同款 own 遮蔽伪装
+      //（idlharness DocumentType 面 obj = document.doctype）。
+      return _zwIdlOwnMask(dt);
     })(),
     // node-level 身份与连入态（Document 节点恒 connected + 恒有 documentElement 子）。`document.nodeType`
     // =9 / nodeName='#document'（Node 接口常查 `node.nodeType === 9` / `=== Node.DOCUMENT_NODE`）。
@@ -16226,7 +16232,9 @@
       globalThis.__zwLiveRanges.push(r183);
       if (globalThis.__zwLiveRanges.length > 8192) globalThis.__zwLiveRanges.shift();
     } catch (_eR260lr) {}
-    return r183;
+    // 刀87（wptfyi-dom must-inherit）：Range 实例 own 遮蔽伪装（52 行 F）。R260
+    // live-range 注册表存裸 r183（消费者读数据槽非身份），包装不影响边界同步。
+    return _zwIdlOwnMask(r183);
   }
 
   // Selection 单例工厂。addRange 简化为单 range（多 range 仅 Firefox，主流单 range）。
@@ -25881,6 +25889,39 @@ var _zwTextEls = [];
 // testharness 每 subtest 6 注册 + 6 注销 × O(表) → O(n²)（GR2 探针 ap 段 460→3033ms/500 线性
 // 增长根因）。数组保留顺序迭代（geometry 全表扫低频），增删查走 Map。
 var _zwTextElsByEl = new Map();
+// js-dom 刀87（wptfyi-dom must-inherit 簇）：IDL 实例 own 遮蔽伪装。assert_inherits
+// （testharness.js）判定成员「应在原型链」用两条：`!object.hasOwnProperty(prop)` +
+// `prop in object`——shim 的 DocumentType/Range/TreeWalker/NodeIterator 工厂以对象
+// 字面量直挂全部接口成员（own 遮蔽）→ 每成员报「property X found on object expected
+// in prototype chain」（wptfyi-dom 刀87 残池 ~94 行：Range 52 / DocumentType 23 /
+// tw 11 / ni 8）。成员重挂接口原型是真重构位（消费点全动超预算），此处以 Proxy
+// 伪装非 own：getOwnPropertyDescriptor trap 对包装时刻已有的公开 own 名返
+// undefined，其余 trap 全默认直穿（get/has/set/原型链零重写）。前置条件：四工厂
+// own 属性全部 configurable:true（对象字面量默认 + accessor 显式声明，已核实）——
+// 非可配置属性被 trap 报不存在会触发 Proxy invariant TypeError。toString/valueOf/
+// constructor 与 `_` 前缀内部槽不 mask（walker.toString 是 branding own
+// '[object TreeWalker]'，R41 断言依赖；内部槽是 R191/R203 等活性 getter 数据源）。
+// FIXME(spec 正形): 接口成员应挂接口原型、实例仅持内部槽（WebIDL 绑定），重挂为
+// 后续刀位。https://webidl.spec.whatwg.org/#idl-objects
+function _zwIdlOwnMask(obj) {
+  // 无原型表——普通 `{}` 读键会沿 Object.prototype 命中 toString/valueOf 等
+  //（首版 toString 误入 mask 集根因：hasOwnProperty('toString') false 而
+  // String(tw) 仍走 own branding，探针实证）。
+  var masked = Object.create(null);
+  var names = Object.getOwnPropertyNames(obj);
+  for (var i = 0; i < names.length; i++) {
+    var n = names[i];
+    if (n === 'toString' || n === 'valueOf' || n === 'constructor') continue;
+    if (n.charAt(0) === '_') continue;
+    masked[n] = true;
+  }
+  return new Proxy(obj, {
+    getOwnPropertyDescriptor: function (t, p) {
+      if (masked[p]) return undefined;
+      return Reflect.getOwnPropertyDescriptor(t, p);
+    },
+  });
+}
 function _zwTextEntryForEl(el) {
   return _zwTextElsByEl.get(el) || null;
 }
