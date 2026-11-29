@@ -902,6 +902,19 @@ fn expand_one(property: &str, value: &str, important: bool, specificity: (u32, u
         // ── Grid template 简写 ──
         "grid-template" => expand_grid_template(value, important, specificity),
 
+        // ── Grid 简写（css-grid-2 §8.6）──
+        // grid: <'grid-template'> 形（rows[/cols] 轨道列表/areas）复用 grid-template 展开
+        //（contain-size-grid-003 等页 `grid: 50px / 100px` 模板串可达性依赖本展开）。
+        // 值含 `auto-flow` 关键字为 §8.6 auto-flow 形，与跨长手复位语义未受理，维持丢弃。
+        // FIXME(css-grid-2 §8.6): grid 简写的 auto-flow 形与长手复位清单未实现。
+        "grid" => {
+            if value.split_whitespace().any(|t| t.eq_ignore_ascii_case("auto-flow")) {
+                vec![]
+            } else {
+                expand_grid_template(value, important, specificity)
+            }
+        }
+
         // ── background 简写 ──
         "background" => expand_background(value, important, specificity),
 

@@ -3549,6 +3549,16 @@ pub(crate) fn grid_intrinsic_width_ex(
         let frame = box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
         return Some(cis + frame);
     }
+    // R5535（css-contain-1 §containment-size + R5157 判例）：contain:size 网格无
+    // definite CIS 时固有宽 = 显式列 track 几何（grid-gap/grid-template 是尺寸声明
+    // 非内容，"even with size containment" 仍参与）。helper 自门：kill-switch、
+    // containment、grid 显示、definite CIS（R4008 已先行返回）。repeat(auto-fill) 按
+    // 1 次重复、auto-fit 全坍缩（css-grid-1 §7.2.3.2 + containment「无内容」口径）。
+    // contain-size-grid-003/006。
+    if let Some(ext) = contained_grid_track_extent(box_node, styles, false) {
+        let frame = box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
+        return Some(ext + frame);
+    }
     let mut sum = 0.0f32;
     let mut max_w = 0.0f32;
     let mut count = 0usize;
@@ -3736,10 +3746,13 @@ pub(crate) fn grid_contain_size_tracks_enabled() -> bool {
 }
 
 /// 解析显式 grid-template track 串为 `(definite px 和, 总 track 数)`：definite px
-/// track 计入和；auto/fr/百分比/minmax()/repeat()/fit-content() track 各计 1 个、
-/// 贡献 0（containment 抑制内容贡献 → auto track 0；fr/% 在收缩语境自由空间/基准
-/// 为 0；repeat() 保守计 1，同 [`count_explicit_grid_columns`] 口径）。
-/// line-name `[a]` 跳过不计。返回 `None` = 无显式 track 定义（none/空）。
+/// track 计入和；auto/fr/百分比/minmax()/fit-content() track 各计 1 个、贡献 0
+///（containment 抑制内容贡献 → auto track 0；fr/% 在收缩语境自由空间/基准为 0）。
+/// repeat() 展开：整数 reps 乘内层；auto-fill 无 definite 可用空间按 1 次重复，
+/// auto-fit 按 0 次全坍缩（css-grid-1 §7.2.3.2 + containment「无内容」口径；
+/// contain-size-grid-003 case 38 有子元素仍 0×0、006 auto-fill 变体 1 rep 40px）。
+/// line-name `[a]` 跳过不计。返回 `None` = 无显式 track 定义（none/空）；
+/// 纯 auto-fit 模板可返回 (0,0)（有定义但全坍缩，区别于无定义的 None）。
 fn parse_grid_track_extent(template: &str) -> Option<(f32, usize)> {
     let template = template.trim();
     if template.is_empty() || template.eq_ignore_ascii_case("none") {
@@ -3768,23 +3781,85 @@ fn parse_grid_track_extent(template: &str) -> Option<(f32, usize)> {
     let mut sum = 0.0f32;
     let mut n = 0usize;
     for t in &tokens {
-        // line-name 片段（"[a]"、"['a" 与 "b']" 皆可能跨 token）不计 track 数——
-        // track 词法不会以 '[' 开头或 ']' 结尾。
-        if t.starts_with('[') || t.ends_with(']') {
-            continue;
+        let (t_sum, t_n) = grid_track_token_extent(t);
+        sum += t_sum;
+        n += t_n;
+    }
+    Some((sum, n))
+}
+
+/// 单个 track token 的 `(definite px 和, track 数)` 分类（[`parse_grid_track_extent`] 口径）。
+/// repeat( <integer | auto-fill | auto-fit> , <track-list> )：整数 reps 乘内层结果；
+/// auto-fill 无 definite 可用空间 → 1 次重复（css-grid-1 §7.2.3.2）；auto-fit 在本
+/// containment 口径下按 0 次重复全坍缩——contain:size 按「无内容」尺寸化，无 item
+/// 占用重复轨道 → 空 repeat 轨道全坍缩（css-grid-1 §7.2.3.2 auto-fit collapse；
+/// contain-size-grid-003 case 38：有子元素仍 0×0）。
+/// repeat() 不可嵌套（css-grid-2 §repeat-must-not-nest），内层递归安全。
+fn grid_track_token_extent(t: &str) -> (f32, usize) {
+    // line-name 片段（"[a]"、"['a" 与 "b']" 皆可能跨 token）不计 track 数——
+    // track 词法不会以 '[' 开头或 ']' 结尾。
+    if t.starts_with('[') || t.ends_with(']') {
+        return (0.0, 0);
+    }
+    if t.len() > 7 && t[..7].eq_ignore_ascii_case("repeat(") && t.ends_with(')') {
+        let inner = &t[7..t.len() - 1];
+        let Some((reps_part, tracks_part)) = inner.split_once(',') else {
+            return (0.0, 1);
+        };
+        let reps = match reps_part.trim().to_ascii_lowercase().as_str() {
+            "auto-fill" => Some(1usize),
+            "auto-fit" => Some(0usize), // containment「无内容」口径：空 repeat 全坍缩
+            r => r.parse::<usize>().ok().filter(|v| *v >= 1),
+        };
+        let Some(reps) = reps else {
+            return (0.0, 1); // 非法 reps：保守按 1 个非 definite track
+        };
+        if reps == 0 {
+            return (0.0, 0); // auto-fit：轨道全坍缩（无 track 亦无 gap）
         }
-        n += 1;
-        if let Some(v) = t
-            .strip_suffix("px")
-            .map(str::trim)
-            .filter(|x| !x.is_empty())
-            .and_then(|x| x.parse::<f32>().ok())
-            .filter(|v| *v >= 0.0)
-        {
-            sum += v;
+        let mut acc = (0.0f32, 0usize);
+        for it in tokenize_grid_tracks(tracks_part) {
+            let (t_sum, t_n) = grid_track_token_extent(&it);
+            acc.0 += t_sum;
+            acc.1 += t_n;
+        }
+        return (acc.0 * reps as f32, acc.1 * reps);
+    }
+    let px = t
+        .strip_suffix("px")
+        .map(str::trim)
+        .filter(|x| !x.is_empty())
+        .and_then(|x| x.parse::<f32>().ok())
+        .filter(|v| *v >= 0.0);
+    match px {
+        Some(v) => (v, 1),
+        None => (0.0, 1),
+    }
+}
+
+/// 括号感知按空白切分 track 串（[`parse_grid_track_extent`] 分词复用）。
+fn tokenize_grid_tracks(template: &str) -> Vec<String> {
+    let mut tokens: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut depth = 0i32;
+    for ch in template.chars() {
+        match ch {
+            '(' | ')' => {
+                depth += if ch == '(' { 1 } else { -1 };
+                cur.push(ch);
+            }
+            c if c.is_whitespace() && depth == 0 => {
+                if !cur.is_empty() {
+                    tokens.push(std::mem::take(&mut cur));
+                }
+            }
+            c => cur.push(c),
         }
     }
-    (n > 0).then_some((sum, n))
+    if !cur.is_empty() {
+        tokens.push(cur);
+    }
+    tokens
 }
 
 /// R5157（css-contain-1 §3.1）：contain:size 的 grid 按「无内容」尺寸化时 track 几何
@@ -3799,10 +3874,16 @@ pub(crate) fn contained_grid_track_extent(
     styles: &HashMap<NodeId, ComputedStyle>,
     rows: bool,
 ) -> Option<f32> {
+    let s = box_node.node_id.and_then(|id| styles.get(&id))?;
+    contained_grid_track_extent_style(s, rows)
+}
+
+/// 样式级核心（[`contained_grid_track_extent`]）：contain:size 的 grid 显式 track 几何。
+/// converter height 臂（R5535）无 LayoutBox 可用，直接吃 `&ComputedStyle`。
+pub(crate) fn contained_grid_track_extent_style(s: &ComputedStyle, rows: bool) -> Option<f32> {
     if !grid_contain_size_tracks_enabled() {
         return None;
     }
-    let s = box_node.node_id.and_then(|id| styles.get(&id))?;
     if !s.contain.has_size() || !matches!(s.display, DisplayValue::Grid | DisplayValue::InlineGrid) {
         return None;
     }
@@ -4124,6 +4205,97 @@ AAAA</div></body></html>"#,
             None,
             "非 grid 容器不落本 helper"
         );
+    }
+
+    /// R5535：repeat() 展开（css-grid-1 §7.2.3.2）——整数 reps 乘内层，auto-fill 无
+    /// definite 可用空间按 1 次重复、auto-fit 按 containment「无内容」口径全坍缩；
+    /// paren 内空白保留由外层分词已合并。
+    #[test]
+    fn r5535_parse_grid_track_extent_repeat() {
+        assert_eq!(parse_grid_track_extent("repeat(auto-fill, 40px)"), Some((40.0, 1)));
+        assert_eq!(parse_grid_track_extent("repeat(auto-fit,40px)"), Some((0.0, 0)));
+        assert_eq!(parse_grid_track_extent("repeat(3, 40px 10px)"), Some((150.0, 6)));
+        assert_eq!(parse_grid_track_extent("repeat(auto-fit, 1fr) 20px"), Some((20.0, 1)));
+        // repeat(0,...) 非法 reps（css-grid-1 §7.2.3.2 integer ≥1）：保守按 1 个非 definite。
+        assert_eq!(parse_grid_track_extent("repeat(0, 40px)"), Some((0.0, 1)));
+    }
+
+    /// R5535 全栈：contain:size inline-grid + `grid: 50px / 100px`（grid 简写经
+    /// shorthand 展开成 grid-template-rows/columns）→ 固有宽 = 列 track 100、
+    /// 布局高 = 行 track 50（converter R5535 臂）；repeat(auto-fill) 形同链。
+    #[test]
+    fn r5535_contained_grid_shorthand_track_extent_layout() {
+        let (doc, styles, box_) = layout_case(
+            r#"<html><body style="margin:0"><div id="t" style="contain:size; display:inline-grid; grid: 50px / 100px"></div></body></html>"#,
+        );
+        assert_eq!(
+            contained_grid_track_extent_style(styles.get(&box_.node_id.unwrap()).unwrap(), false),
+            Some(100.0),
+            "列 track 几何 100"
+        );
+        assert!(
+            (box_.width - 100.0).abs() < 0.5,
+            "inline-grid 固有宽应 100，实际 {}",
+            box_.width
+        );
+        assert!(
+            (box_.height - 50.0).abs() < 0.5,
+            "contained grid 布局高应 50，实际 {}",
+            box_.height
+        );
+        let _ = doc;
+        let (_, _styles2, box2) = layout_case(
+            r#"<html><body style="margin:0"><div id="t" style="contain:size; display:inline-grid; grid-template-columns:repeat(auto-fill, 40px); grid-template-rows:30px"></div></body></html>"#,
+        );
+        assert!(
+            (box2.width - 40.0).abs() < 0.5,
+            "auto-repeat 1 rep 宽应 40，实际 {}",
+            box2.width
+        );
+        assert!((box2.height - 30.0).abs() < 0.5, "行高应 30，实际 {}", box2.height);
+        // auto-fit 全坍缩：纯 repeat(auto-fit) 无 track 无 gap → 0（003 case 38 有子元素仍 0）。
+        let (_, _styles3, box3) = layout_case(
+            r#"<html><body style="margin:0"><div id="t" style="contain:size; display:inline-grid; grid: repeat(auto-fit, 75px) / repeat(auto-fit, 100px); border: 5px solid"><div></div></div></body></html>"#,
+        );
+        assert!(
+            (box3.width - 10.0).abs() < 0.5,
+            "auto-fit 坍缩宽应纯 frame 10，实际 {}",
+            box3.width
+        );
+        assert!(
+            (box3.height - 10.0).abs() < 0.5,
+            "auto-fit 坍缩高应纯 frame 10，实际 {}",
+            box3.height
+        );
+    }
+
+    /// R5535 探针：grid-items-minimum-width-002 形——非 containment inline-grid +
+    /// `grid: 10px 10px / minmax(auto, 0px)`：auto min ≥ item min-content（60）压过
+    /// 0px growth limit（css-grid-1 §12.3/§12.5 min-wins-over-max），轨道 60、
+    /// 网格 70（含 5px×2 border）。
+    #[test]
+    fn r5535_grid_shorthand_minmax_auto_zero_min_floor() {
+        // 变体 1：无模板（b0 形态，模板缺席）→ 既有 item 测量路径 → 70。
+        let (_, _, b0) = layout_case(
+            r#"<html><body style="margin:0"><div id="t" style="display:inline-grid; border:solid 5px"><div style="width:60px"></div><div></div></div></body></html>"#,
+        );
+        assert!((b0.width - 70.0).abs() < 0.5, "无模板 grid 宽应 70，实际 {}", b0.width);
+        // 变体 2：longhand 显式模板（不经简写）——同一形态，定位缺口归属。
+        let (_, _, b2) = layout_case(
+            r#"<html><body style="margin:0"><div id="t" style="display:inline-grid; border:solid 5px; grid-template-rows:10px 10px; grid-template-columns:minmax(auto, 0px)"><div style="width:60px"></div><div></div></div></body></html>"#,
+        );
+        assert!(
+            (b2.width - 70.0).abs() < 0.5,
+            "longhand 模板 grid 宽应 70，实际 {}",
+            b2.width
+        );
+        // 变体 3：grid 简写展开形态。
+        let (_, _, box_) = layout_case(
+            r#"<html><body style="margin:0"><div id="t" style="display:inline-grid; border:solid 5px; grid:10px 10px / minmax(auto, 0px)"><div style="width:60px"></div><div></div></div></body></html>"#,
+        );
+        assert!((box_.width - 70.0).abs() < 0.5, "grid 宽应 70，实际 {}", box_.width);
+        let item = box_.children.first().expect("item 应存在");
+        assert!((item.width - 60.0).abs() < 0.5, "item 宽应 60，实际 {}", item.width);
     }
 
     // ── R1431 L3② spanner-aware multicol intrinsic sizing（multicol-width-005 6 case）──

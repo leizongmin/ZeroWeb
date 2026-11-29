@@ -956,3 +956,35 @@ fn test_shorthand_overscroll_behavior_double_value() {
     assert_eq!(result[1].0, "overscroll-behavior-y");
     assert_eq!(result[1].1, "none");
 }
+
+// ── grid 简写（css-grid-2 §8.6）测试 ──
+
+#[test]
+/// grid: <'grid-template'> 形——rows / columns 展开同 grid-template。
+fn test_grid_shorthand_template_form() {
+    let result = expand_one("grid", "50px / 100px", false, (0, 0, 1));
+    assert_eq!(result.len(), 2);
+    assert_eq!(result[0].0, "grid-template-rows");
+    assert_eq!(result[0].1, "50px");
+    assert_eq!(result[1].0, "grid-template-columns");
+    assert_eq!(result[1].1, "100px");
+}
+
+#[test]
+/// grid 单值形：只有 rows；none 展开三 longhand。
+fn test_grid_shorthand_rows_only_and_none() {
+    let result = expand_one("grid", "100px 200px", false, (0, 0, 1));
+    assert_eq!(result.len(), 1);
+    assert_eq!(result[0].0, "grid-template-rows");
+    assert_eq!(result[0].1, "100px 200px");
+    let none = expand_one("grid", "none", false, (0, 0, 1));
+    assert_eq!(none.len(), 3);
+    assert!(none.iter().all(|d| d.1 == "none"));
+}
+
+#[test]
+/// grid auto-flow 形未受理（§8.6 FIXME），维持丢弃。
+fn test_grid_shorthand_auto_flow_form_dropped() {
+    assert!(expand_one("grid", "auto-flow / 1fr", false, (0, 0, 1)).is_empty());
+    assert!(expand_one("grid", "dense auto-flow 40px / 2fr", false, (0, 0, 1)).is_empty());
+}

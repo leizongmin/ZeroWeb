@@ -346,6 +346,20 @@ pub fn computed_style_to_taffy(
                     _ => taffy::style::Dimension::length(0.0),
                 },
             };
+            // R5535（css-contain-1 §containment-size + R5157 判例）：contain:size 网格
+            // 无 definite CIS 的高 = 显式行 track 几何（行 track 与 row-gap 是尺寸声明
+            // 非内容，"even with size containment" 仍参与；definite px 计入，
+            // repeat(auto-fill, Xpx) 无 definite 可用空间按 1 次重复、auto-fit 全坍缩
+            // （css-grid-1 §7.2.3.2 + containment「无内容」口径）。
+            // helper 自门 kill-switch/containment/grid 显示/definite CIS，None 回落
+            // CIS-or-0。BorderBox 语义同 R4060。contain-size-grid-003/004/006。
+            let contained_grid_height = || {
+                let ext = crate::intrinsic_sizing::contained_grid_track_extent_style(style, true)?;
+                Some(match (border_box, frame_y) {
+                    (true, Some(f)) => taffy::style::Dimension::length(ext + f),
+                    _ => taffy::style::Dimension::length(ext),
+                })
+            };
             // R5163：table-caption 的 auto 宽按 block box 语义解析（CSS 2.2 §17.4.1
             // 「determined as if the caption were a block box child of the table
             // wrapper」）——caption 填满表宽，size containment 只折叠 content 贡献、
@@ -460,9 +474,11 @@ pub fn computed_style_to_taffy(
                                 cis_dim_boxed(&style.contain_intrinsic_height, frame_y)
                             }
                         }
-                        LengthValue::Auto => cis_dim_boxed(&style.contain_intrinsic_height, frame_y),
+                        LengthValue::Auto => contained_grid_height()
+                            .unwrap_or_else(|| cis_dim_boxed(&style.contain_intrinsic_height, frame_y)),
                         LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_) => {
-                            cis_dim_boxed(&style.contain_intrinsic_height, frame_y)
+                            contained_grid_height()
+                                .unwrap_or_else(|| cis_dim_boxed(&style.contain_intrinsic_height, frame_y))
                         }
                         _ => convert_length_to_dimension(&style.height, vw, vh),
                     }
