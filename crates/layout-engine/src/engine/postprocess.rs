@@ -1364,10 +1364,24 @@ struct StretchChildCtx {
     cb_h: Option<f32>,
     margin_counted_y: bool,
     parent_is_flex_grid: bool,
+    /// CB 块轴为物理水平且块轴尺寸 definite（vertical WM CB + 声明 px 宽）——
+    /// 子 width:stretch 落 CB 块轴，走块轴填充臂。
+    cb_block_axis_x: bool,
+    /// CB 块流方向 rl（vertical-rl/sideways-rl；R1785 sideways 已规范化）——
+    /// 块轴 start 端映射物理 right。
+    cb_block_axis_rl: bool,
+    /// CB 块轴 start 端（rl=物理 right / lr=物理 left）有 border/padding。
+    cb_x_start_decorated: bool,
+    /// CB 块轴 end 端有 border/padding。
+    cb_x_end_decorated: bool,
+    /// CB 是独立格式化上下文（BFC root）——视零失效、两端 margin 全计。
+    cb_is_ifc: bool,
 }
 
 pub(super) fn apply_stretch_fit_adjustments(root: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
-    apply_stretch_fit_adjustments_inner(root, styles, None, None, false, false);
+    apply_stretch_fit_adjustments_inner(
+        root, styles, None, None, false, false, false, false, false, false, false,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1385,6 +1399,12 @@ fn apply_stretch_fit_adjustments_inner(
     // 父是否 flex/grid 容器——flex item 的 height:stretch 由 taffy flex 原生解析
     //（stretch-block-size-001 flex 行案期望 55 = flex line 语义），本 pass 不碰。
     parent_is_flex_grid: bool,
+    // R-k190 块轴上下文（传播端计算，见 StretchChildCtx 文档）。
+    cb_block_axis_x: bool,
+    cb_block_axis_rl: bool,
+    cb_x_start_decorated: bool,
+    cb_x_end_decorated: bool,
+    cb_is_ifc: bool,
 ) {
     // 子的包含块 = 本盒 content 尺寸；abspos/fixed 脱流断链（同 calc 修正口径）。
     // 传播前先取本盒（= 子的 CB）的轴装饰/BFC 判定——借 children 枚举只读一次。
@@ -1400,6 +1420,11 @@ fn apply_stretch_fit_adjustments_inner(
                     cb_h: None,
                     margin_counted_y: false,
                     parent_is_flex_grid: false,
+                    cb_block_axis_x: false,
+                    cb_block_axis_rl: false,
+                    cb_x_start_decorated: false,
+                    cb_x_end_decorated: false,
+                    cb_is_ifc: false,
                 }
             } else {
                 let cb_style = root.node_id.and_then(|id| styles.get(&id));
@@ -1429,12 +1454,35 @@ fn apply_stretch_fit_adjustments_inner(
                 // containment 缺口下 auto 高 wrapper 布局值可能为 0（keyword-sizes-
                 // on-floated indefinite 段 P2F 实证），一律 None 跳过 height 修正。
                 let cb_h_definite = cb_style.is_some_and(|cs| matches!(cs.height, LengthValue::Px(_)));
+                // R-k190（css-sizing-4 §6.1）块轴上下文：CB 垂直 WM → 块轴 = 物理水平
+                //（width 属性）；定值性门同 cb_h_definite（auto 块轴布局值依赖内容，
+                // 不作 stretch 基——auto 高 CB P2F 教训同形）。start/end 物理边按块流
+                // 方向映射（rl: start=right；lr: start=left；sideways-* 已规范化）。
+                let cb_rl = cb_style.is_some_and(|cs| cs.writing_mode.is_block_flow_rl());
+                let cb_block_axis_x = cb_style.is_some_and(|cs| cs.writing_mode.is_vertical_block_flow())
+                    && cb_style.is_some_and(|cs| matches!(cs.width, LengthValue::Px(_)));
+                let (cb_x_start_dec, cb_x_end_dec) = if cb_rl {
+                    (
+                        root.padding_right + root.border_right > 0.01,
+                        root.padding_left + root.border_left > 0.01,
+                    )
+                } else {
+                    (
+                        root.padding_left + root.border_left > 0.01,
+                        root.padding_right + root.border_right > 0.01,
+                    )
+                };
                 StretchChildCtx {
                     idx: i,
                     cb_w: Some(root.content_width),
                     cb_h: cb_h_definite.then_some(root.content_height),
                     margin_counted_y: deco_y || bfc_root,
                     parent_is_flex_grid: flex_grid,
+                    cb_block_axis_x,
+                    cb_block_axis_rl: cb_rl,
+                    cb_x_start_decorated: cb_x_start_dec,
+                    cb_x_end_decorated: cb_x_end_dec,
+                    cb_is_ifc: bfc_root,
                 }
             }
         })
@@ -1448,12 +1496,59 @@ fn apply_stretch_fit_adjustments_inner(
                 ctx.cb_h,
                 ctx.margin_counted_y,
                 ctx.parent_is_flex_grid,
+                ctx.cb_block_axis_x,
+                ctx.cb_block_axis_rl,
+                ctx.cb_x_start_decorated,
+                ctx.cb_x_end_decorated,
+                ctx.cb_is_ifc,
             );
         }
     }
 
     let Some(node_id) = root.node_id else { return };
     let Some(style) = styles.get(&node_id) else { return };
+
+    const EPS: f32 = 0.01;
+
+    // R-k190（css-sizing-4 §6.1 stretch-fit，Issue 11044 改写）：CB 块轴为物理水平
+    //（vertical WM 包含块）时，子 width:stretch = CB 块轴 content 的 margin-box
+    // 填充——「block axis size」按 CB 轴判，正交子（horizontal-tb）与同 WM 子同式。
+    // converter R4240 对该形 width:stretch → auto 回落 shrink-to-fit（WPT
+    // block-height-008 got 11 = 文本固有宽），taffy 无正交块轴填充解析，需上调
+    // 修正（只上调不下调：顶过头形 gate 不触发，不引 P2F）。块轴 start/end margin
+    // 分别视零：CB 对应逻辑边无 border/padding 且 CB 非独立 FC → 该端 margin 视零
+    //（模拟折叠穿出）；有装饰或 IFC → 计入（border-top 版期望 50 全零、border-right
+    // 版 47 = 50 − start margin 3 实证）。flex/grid item 与 float 各归原生域；
+    // min/max 块轴槽无证据页，挂账。声明直查 style.width——declared_width_stretch
+    // 盒级 flag 仅水平 CB 置位（engine.rs R4086 门），垂直 CB 域不可依赖。
+    if cb_block_axis_x {
+        if let Some(cb_block) = cb_width {
+            if matches!(style.width, LengthValue::Stretch)
+                && matches!(root.float, FloatValue::None)
+                && !parent_is_flex_grid
+            {
+                let (m_start, m_end) = if cb_block_axis_rl {
+                    (root.margin_right, root.margin_left)
+                } else {
+                    (root.margin_left, root.margin_right)
+                };
+                let m_start = if !cb_is_ifc && !cb_x_start_decorated {
+                    0.0
+                } else {
+                    m_start
+                };
+                let m_end = if !cb_is_ifc && !cb_x_end_decorated { 0.0 } else { m_end };
+                let frame_w = (root.width - root.content_width).max(0.0);
+                // content ≥ 0 防线同 width 侧（css-sizing-4 #stretch-negative）。
+                let target = (cb_block - m_start - m_end).max(frame_w);
+                if root.width < target - EPS {
+                    root.width = target;
+                    root.content_width = (target - frame_w).max(0.0);
+                }
+            }
+        }
+    }
+
     if style.writing_mode.is_vertical_block_flow() {
         return;
     }
@@ -1470,7 +1565,6 @@ fn apply_stretch_fit_adjustments_inner(
         return;
     }
 
-    const EPS: f32 = 0.01;
     // taffy clamp/fill 主导形佐证：converter percent(1.0) 已把 content 顶/钳到
     // CB content（content ≈ CB）——此时差值全部来自 margin 未扣；需求主导形
     //（content 明显偏离 CB）保持 taffy 结果。
@@ -5361,5 +5455,333 @@ mod stretch_fit_tests {
 
         let abs = &cb_box.children[0];
         assert_eq!(abs.width, 55.0, "abspos 断链：宽度不被 CB 修正");
+    }
+
+    /// R-k190（css-sizing-4 §6.1）：vertical-rl CB 块轴无装饰非 IFC——正交子
+    /// width:stretch 两端 margin 视零，上调至 CB 块轴 content 全量（WPT
+    /// block-height-008 border-top 版期望 50；converter auto 回落塌 11 形）。
+    #[test]
+    fn k190_block_axis_width_stretch_undecorated_full_fill() {
+        let mut doc = Document::new();
+        let root_id = doc.root();
+        let cb_id = doc.create_element("div");
+        let test_id = doc.create_element("div");
+        doc.append_child(root_id, cb_id).unwrap();
+        doc.append_child(cb_id, test_id).unwrap();
+
+        let mut styles = HashMap::new();
+        styles.insert(root_id, ComputedStyle::default());
+        let mut cb_style = ComputedStyle::default();
+        cb_style.width = LengthValue::Px(50.0);
+        cb_style.writing_mode = WritingModeValue::VerticalRl;
+        styles.insert(cb_id, cb_style);
+        let mut test_style = ComputedStyle::default();
+        test_style.width = LengthValue::Stretch;
+        test_style.margin_left = LengthValue::Px(7.0);
+        test_style.margin_right = LengthValue::Px(3.0);
+        styles.insert(test_id, test_style);
+
+        // converter auto 回落塌小形：width 11 = 文本固有宽。
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb_id),
+            width: 50.0,
+            content_width: 50.0,
+            height: 50.0,
+            content_height: 50.0,
+            ..Default::default()
+        };
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(test_id),
+            width: 11.0,
+            content_width: 11.0,
+            margin_left: 7.0,
+            margin_right: 3.0,
+            ..Default::default()
+        }];
+
+        apply_stretch_fit_adjustments(&mut cb_box, &styles);
+
+        let test = &cb_box.children[0];
+        assert_eq!(
+            test.width, 50.0,
+            "块轴无装饰：两端 margin 视零，width 上调至 CB 块轴 content"
+        );
+    }
+
+    /// R-k190：vertical-rl CB 有 border-right（块轴 start = 物理 right 有装饰）——
+    /// start margin 计入、end 视零（block-height-008 border-right 版期望 47 = 50 − 3）。
+    #[test]
+    fn k190_block_axis_start_decorated_counts_start_margin() {
+        let mut doc = Document::new();
+        let root_id = doc.root();
+        let cb_id = doc.create_element("div");
+        let test_id = doc.create_element("div");
+        doc.append_child(root_id, cb_id).unwrap();
+        doc.append_child(cb_id, test_id).unwrap();
+
+        let mut styles = HashMap::new();
+        styles.insert(root_id, ComputedStyle::default());
+        let mut cb_style = ComputedStyle::default();
+        cb_style.width = LengthValue::Px(50.0);
+        cb_style.writing_mode = WritingModeValue::VerticalRl;
+        styles.insert(cb_id, cb_style);
+        let mut test_style = ComputedStyle::default();
+        test_style.width = LengthValue::Stretch;
+        test_style.margin_left = LengthValue::Px(7.0);
+        test_style.margin_right = LengthValue::Px(3.0);
+        styles.insert(test_id, test_style);
+
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb_id),
+            width: 55.0,
+            content_width: 50.0,
+            height: 50.0,
+            content_height: 50.0,
+            border_right: 5.0,
+            ..Default::default()
+        };
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(test_id),
+            width: 11.0,
+            content_width: 11.0,
+            margin_left: 7.0,
+            margin_right: 3.0,
+            ..Default::default()
+        }];
+
+        apply_stretch_fit_adjustments(&mut cb_box, &styles);
+
+        let test = &cb_box.children[0];
+        assert_eq!(test.width, 47.0, "start 装饰计入 margin-right 3，end 视零不扣 7");
+    }
+
+    /// R-k190：vertical-lr CB 块轴 start = 物理 left——border-left 装饰扣
+    /// margin-left（lr 映射与 rl 不反），end（物理 right）margin 视零。
+    #[test]
+    fn k190_block_axis_lr_start_is_physical_left() {
+        let mut doc = Document::new();
+        let root_id = doc.root();
+        let cb_id = doc.create_element("div");
+        let test_id = doc.create_element("div");
+        doc.append_child(root_id, cb_id).unwrap();
+        doc.append_child(cb_id, test_id).unwrap();
+
+        let mut styles = HashMap::new();
+        styles.insert(root_id, ComputedStyle::default());
+        let mut cb_style = ComputedStyle::default();
+        cb_style.width = LengthValue::Px(50.0);
+        cb_style.writing_mode = WritingModeValue::VerticalLr;
+        styles.insert(cb_id, cb_style);
+        let mut test_style = ComputedStyle::default();
+        test_style.width = LengthValue::Stretch;
+        test_style.margin_left = LengthValue::Px(7.0);
+        test_style.margin_right = LengthValue::Px(3.0);
+        styles.insert(test_id, test_style);
+
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb_id),
+            width: 55.0,
+            content_width: 50.0,
+            height: 50.0,
+            content_height: 50.0,
+            border_left: 5.0,
+            ..Default::default()
+        };
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(test_id),
+            width: 11.0,
+            content_width: 11.0,
+            margin_left: 7.0,
+            margin_right: 3.0,
+            ..Default::default()
+        }];
+
+        apply_stretch_fit_adjustments(&mut cb_box, &styles);
+
+        let test = &cb_box.children[0];
+        assert_eq!(
+            test.width, 43.0,
+            "lr：start = 物理 left，扣 margin-left 7；end 视零不扣 3"
+        );
+    }
+
+    /// R-k190：CB 是独立 FC（inline-block）——视零失效，两端 margin 全计
+    ///（50 − 3 − 7 = 40）。
+    #[test]
+    fn k190_ifc_cb_counts_both_margins() {
+        let mut doc = Document::new();
+        let root_id = doc.root();
+        let cb_id = doc.create_element("div");
+        let test_id = doc.create_element("div");
+        doc.append_child(root_id, cb_id).unwrap();
+        doc.append_child(cb_id, test_id).unwrap();
+
+        let mut styles = HashMap::new();
+        styles.insert(root_id, ComputedStyle::default());
+        let mut cb_style = ComputedStyle::default();
+        cb_style.width = LengthValue::Px(50.0);
+        cb_style.writing_mode = WritingModeValue::VerticalRl;
+        cb_style.display = DisplayValue::InlineBlock;
+        styles.insert(cb_id, cb_style);
+        let mut test_style = ComputedStyle::default();
+        test_style.width = LengthValue::Stretch;
+        test_style.margin_left = LengthValue::Px(7.0);
+        test_style.margin_right = LengthValue::Px(3.0);
+        styles.insert(test_id, test_style);
+
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb_id),
+            width: 50.0,
+            content_width: 50.0,
+            height: 50.0,
+            content_height: 50.0,
+            ..Default::default()
+        };
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(test_id),
+            width: 11.0,
+            content_width: 11.0,
+            margin_left: 7.0,
+            margin_right: 3.0,
+            ..Default::default()
+        }];
+
+        apply_stretch_fit_adjustments(&mut cb_box, &styles);
+
+        let test = &cb_box.children[0];
+        assert_eq!(test.width, 40.0, "IFC CB：两端 margin 全计");
+    }
+
+    /// R-k190：float 子不入块轴臂（float shrink-to-fit 各归 R1015/R4237 域）。
+    #[test]
+    fn k190_float_child_block_axis_not_touched() {
+        let mut doc = Document::new();
+        let root_id = doc.root();
+        let cb_id = doc.create_element("div");
+        let test_id = doc.create_element("div");
+        doc.append_child(root_id, cb_id).unwrap();
+        doc.append_child(cb_id, test_id).unwrap();
+
+        let mut styles = HashMap::new();
+        styles.insert(root_id, ComputedStyle::default());
+        let mut cb_style = ComputedStyle::default();
+        cb_style.width = LengthValue::Px(50.0);
+        cb_style.writing_mode = WritingModeValue::VerticalRl;
+        styles.insert(cb_id, cb_style);
+        let mut test_style = ComputedStyle::default();
+        test_style.width = LengthValue::Stretch;
+        styles.insert(test_id, test_style);
+
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb_id),
+            width: 50.0,
+            content_width: 50.0,
+            height: 50.0,
+            content_height: 50.0,
+            ..Default::default()
+        };
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(test_id),
+            width: 11.0,
+            content_width: 11.0,
+            float: FloatValue::Left,
+            ..Default::default()
+        }];
+
+        apply_stretch_fit_adjustments(&mut cb_box, &styles);
+
+        let test = &cb_box.children[0];
+        assert_eq!(test.width, 11.0, "float 子保持塌小形，不入块轴臂");
+    }
+
+    /// R-k190：只上调不下调——顶过头形（width 已 > target）gate 不触发，
+    /// 不引 P2F。
+    #[test]
+    fn k190_overshoot_form_not_reduced() {
+        let mut doc = Document::new();
+        let root_id = doc.root();
+        let cb_id = doc.create_element("div");
+        let test_id = doc.create_element("div");
+        doc.append_child(root_id, cb_id).unwrap();
+        doc.append_child(cb_id, test_id).unwrap();
+
+        let mut styles = HashMap::new();
+        styles.insert(root_id, ComputedStyle::default());
+        let mut cb_style = ComputedStyle::default();
+        cb_style.width = LengthValue::Px(50.0);
+        cb_style.writing_mode = WritingModeValue::VerticalRl;
+        styles.insert(cb_id, cb_style);
+        let mut test_style = ComputedStyle::default();
+        test_style.width = LengthValue::Stretch;
+        test_style.margin_left = LengthValue::Px(7.0);
+        test_style.margin_right = LengthValue::Px(3.0);
+        styles.insert(test_id, test_style);
+
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb_id),
+            width: 55.0,
+            content_width: 50.0,
+            height: 50.0,
+            content_height: 50.0,
+            border_right: 5.0,
+            ..Default::default()
+        };
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(test_id),
+            width: 50.0,
+            content_width: 50.0,
+            margin_left: 7.0,
+            margin_right: 3.0,
+            ..Default::default()
+        }];
+
+        apply_stretch_fit_adjustments(&mut cb_box, &styles);
+
+        let test = &cb_box.children[0];
+        assert_eq!(test.width, 50.0, "顶过头形（50 > target 47）保持，不下调");
+    }
+
+    /// R-k190：CB 块轴 auto（width 非 px 声明）不定值——不传播块轴臂
+    ///（css-sizing-3 §5 definite；auto 高 CB P2F 教训同形）。
+    #[test]
+    fn k190_auto_block_axis_cb_not_propagated() {
+        let mut doc = Document::new();
+        let root_id = doc.root();
+        let cb_id = doc.create_element("div");
+        let test_id = doc.create_element("div");
+        doc.append_child(root_id, cb_id).unwrap();
+        doc.append_child(cb_id, test_id).unwrap();
+
+        let mut styles = HashMap::new();
+        styles.insert(root_id, ComputedStyle::default());
+        let mut cb_style = ComputedStyle::default();
+        cb_style.width = LengthValue::Auto;
+        cb_style.writing_mode = WritingModeValue::VerticalRl;
+        styles.insert(cb_id, cb_style);
+        let mut test_style = ComputedStyle::default();
+        test_style.width = LengthValue::Stretch;
+        styles.insert(test_id, test_style);
+
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb_id),
+            width: 50.0,
+            content_width: 50.0,
+            height: 50.0,
+            content_height: 50.0,
+            ..Default::default()
+        };
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(test_id),
+            width: 11.0,
+            content_width: 11.0,
+            margin_left: 7.0,
+            margin_right: 3.0,
+            ..Default::default()
+        }];
+
+        apply_stretch_fit_adjustments(&mut cb_box, &styles);
+
+        let test = &cb_box.children[0];
+        assert_eq!(test.width, 11.0, "auto 块轴 CB：不定值不传播，保持塌小形");
     }
 }
