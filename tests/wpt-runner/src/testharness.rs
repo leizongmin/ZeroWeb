@@ -12629,11 +12629,11 @@ return (_zwPw109?'@zwpw='+_zwPw109+'|':'')+(best?((best.__zwSelector||(best.id?'
     // up 解析即空 → click 槽显式 null）。
     let mut out = out.trim().to_string();
     let mut pseudo_name = String::new();
-    if let Some(rest) = out.strip_prefix("@zwpw=") {
-        if let Some(sep) = rest.find('|') {
-            pseudo_name = rest[..sep].to_string();
-            out = rest[sep + 1..].to_string();
-        }
+    if let Some(rest) = out.strip_prefix("@zwpw=")
+        && let Some(sep) = rest.find('|')
+    {
+        pseudo_name = rest[..sep].to_string();
+        out = rest[sep + 1..].to_string();
     }
     if runner_flags().td_debug {
         eprintln!(
