@@ -1126,7 +1126,9 @@ mod r2062_tests {
             &mut mid_box,
             0.0,
             0.0,
-            Some((10.0, 10.0, 100.0, 100.0, false)),
+            // 末位 = R-k191 域标记（CB 声明全 Px）——本测试 CB 无样式条目 → false
+            //（R4155 静态臂保留）。
+            Some((10.0, 10.0, 100.0, 100.0, false, false)),
             None,
             &styles,
             true,
@@ -1181,5 +1183,84 @@ mod r2062_tests {
         s.display = zero_css_parser::values::DisplayValue::Block;
         s.contain = zero_style_system::property::types::ContainComputedValue::Layout;
         assert!(is_fixed_cb_ancestor(&s));
+    }
+}
+
+/// 刀 k191 常驻钉测（2026-12-01）：11.7a R4155 nested stretch 静态臂的 5a.1.7 域
+/// gate——CB 元组末位（spec_cb_all_px）为真时臂让位（5a.1.7 已按 css-sizing-4 约束式
+/// 写过，臂的静态口径少扣 margin/end 侧且 WM 盲，stretch-inline-size-003 55→43 覆写
+/// 实证）；为假时保留旧臂（positioned-replaced canvas 域）。
+#[cfg(test)]
+mod k191_nested_cb_stretch_gate_tests {
+    use super::*;
+    use crate::engine::abspos::*;
+    use zero_css_parser::values::LengthValue;
+
+    /// 构造 static 中间层父 + abspos 子（width/height:stretch，双 auto inset），分别以
+    /// 域标记真/假调用 walk：真 = 子尺寸保持（臂让位）；假 = 旧臂覆写（static_offset=0
+    /// → new = cb 全轴）。
+    #[test]
+    fn k191_stretch_arm_yields_to_5a17_domain() {
+        let mut doc = zero_dom::Document::new();
+        let mid = doc.create_element("div");
+        let abs = doc.create_element("div");
+        let mut styles = HashMap::new();
+        let mut sa = ComputedStyle::default();
+        sa.position = zero_style_system::property::types::PositionValue::Absolute;
+        sa.width = LengthValue::Stretch;
+        sa.height = LengthValue::Stretch;
+        styles.insert(abs, sa);
+
+        let make_tree = |x: f32| LayoutBox {
+            node_id: Some(abs),
+            is_absolute: true,
+            x,
+            width: 30.0,
+            content_width: 30.0,
+            height: 40.0,
+            content_height: 40.0,
+            ..Default::default()
+        };
+
+        // 域标记真：臂让位——walker 值（30×40）不被覆写。mid 为 static 中间层
+        //（不可带 is_abspos_cb——R3902：带 flag 时 child_cb_ctx 在传播门即置 None，
+        // 两案例皆跳臂，测不到 spec gate 本体）。
+        let mut mid_box = LayoutBox {
+            node_id: Some(mid),
+            width: 100.0,
+            height: 100.0,
+            children: vec![make_tree(0.0)],
+            ..Default::default()
+        };
+        resolve_abspos_against_nested_cb_inner(
+            &mut mid_box,
+            0.0,
+            0.0,
+            Some((0.0, 0.0, 100.0, 100.0, false, true)),
+            None,
+            &styles,
+            true,
+        );
+        assert_eq!(mid_box.children[0].width, 30.0, "域内：R4155 臂让位，width 保持");
+        assert_eq!(mid_box.children[0].height, 40.0, "域内：R4155 臂让位，height 保持");
+
+        // 域标记假（旧臂保留）：static_offset = x(0) = 0 → new = cb 轴全值 100。
+        let mut mid_box2 = LayoutBox {
+            node_id: Some(mid),
+            width: 100.0,
+            height: 100.0,
+            children: vec![make_tree(0.0)],
+            ..Default::default()
+        };
+        resolve_abspos_against_nested_cb_inner(
+            &mut mid_box2,
+            0.0,
+            0.0,
+            Some((0.0, 0.0, 100.0, 100.0, false, false)),
+            None,
+            &styles,
+            true,
+        );
+        assert_eq!(mid_box2.children[0].width, 100.0, "域外：旧臂覆写（static_offset=0）");
     }
 }

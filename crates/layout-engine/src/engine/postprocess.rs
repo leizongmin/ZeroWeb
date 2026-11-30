@@ -1649,6 +1649,253 @@ fn apply_stretch_fit_adjustments_inner(
     }
 }
 
+/// R-k191（css-sizing-4 #sizing-values abspos 域）：abspos 盒 width/height 槽 stretch
+/// 声明的声明驱动补差。首段 walk（[`apply_stretch_fit_adjustments`]）对 abspos/fixed
+/// 断链跳过——包含块是 positioned 祖先，其 ctx 尺寸不可用；R4238（sizing walk）把
+/// abspos 的 stretch 转 taffy auto → 塌缩 shrink-to-fit（stretch-inline-size-002 系
+/// 18 案全红实证）。本 walk 独立携带 CB 上下文：
+/// - CB padding-box 物理两轴按 CB 声明 Px 重算（abspos 的包含块 = CB padding box，
+///   CSS2 §10.1；垂直 CB 盒树 bw/bh 轴转置缺陷——trace vlr cb bw=60/bh=50 应为
+///   46/60——taffy 往返值不可作 stretch 基）；
+/// - 元素 style.width/height 槽保持逻辑值（trace：垂直盒 width=Stretch
+///   h=Px(20)），物理轴按元素 WM 映射：inline 槽 = 垂直盒的物理高度轴；
+/// - margin/inset 槽已物理规范化，直读物理轴分量；
+/// - 单 definite inset（含端侧形：改尺寸后保边同步位移）与双 auto 形可修正；
+///   双 definite（过约束，taffy 已解）与 fixed（视口 CB 域）跳过挂账；
+/// - CB 任一分量（width/height/四 padding）非 Px → ctx None → 保留
+///   indefinite-CB 的 auto 回落（abspos-stretch-indefinite-cb 口径）。
+#[derive(Clone, Copy)]
+pub(super) struct AbsposSpecCbCtx {
+    /// CB padding-box 物理宽（声明计算）。
+    pad_w: f32,
+    /// CB padding-box 物理高（声明计算）。
+    pad_h: f32,
+    /// CB 物理 start 侧 border（x/y 轴）——taffy 把 CB border 计入 abspos loc（R1398
+    /// 事后减除同一污染），本 pass 在 R1398 之前运行，双 auto inset 静态位基（rel）
+    /// 须自行扣除。
+    cb_bl: f32,
+    cb_bt: f32,
+}
+
+pub(super) fn apply_abspos_stretch_fit_adjustments(root: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
+    apply_abspos_stretch_fit_adjustments_inner(root, styles, None, 0.0, 0.0, 0.0, 0.0, true);
+}
+
+// 几何元组束参数（rel/base 双对 + ctx）——打包反失可读性，allow 同 abspos.rs
+// inner_m 先例。
+#[allow(clippy::too_many_arguments)]
+fn apply_abspos_stretch_fit_adjustments_inner(
+    root: &mut LayoutBox,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    spec_cb: Option<AbsposSpecCbCtx>,
+    // 本盒 border-box 原点相对「当前 CB padding-box 原点」的偏移（双 auto inset
+    // 的静态位基）。盒坐标约定：child.x/y = 相对父 padding-box 原点
+    //（hit_test child_origin 同口径）。
+    rel_x: f32,
+    rel_y: f32,
+    // 本盒**父容器 content 原点**相对当前 CB padding-box 原点的偏移（物理轴，纯
+    // 布局值累积——无 taffy loc 污染）。首流位双 auto inset 的静态位基（first-
+    // in-flow 注）。
+    base_x: f32,
+    base_y: f32,
+    // 本盒是父容器首个 in-flow 位（前置无 in-flow 兄弟）——双 auto inset 静态位
+    // 按 content 流原点解（css-position-3 §static-position，块方向无关）。
+    first_in_flow: bool,
+) {
+    if root.is_absolute && !root.is_fixed {
+        let style = root.node_id.and_then(|id| styles.get(&id));
+        if let (Some(cb), Some(style)) = (spec_cb, style) {
+            apply_abspos_stretch_arm(root, style, cb, rel_x, rel_y, base_x, base_y, first_in_flow);
+        }
+    }
+    // 子级 ctx 传播：本盒 positioned（fixed/absolute/relative/sticky）→ 成为 abspos
+    // 子树的新 CB，ctx 按本盒声明重算；static 盒沿继承外层 ctx。
+    let cb_here = root
+        .node_id
+        .and_then(|id| styles.get(&id))
+        .filter(|cs| !matches!(cs.position, PositionValue::Static))
+        .and_then(abspos_spec_cb_ctx);
+    let child_cb = cb_here.or(spec_cb);
+    // 子偏移：本盒成为新 CB 时子坐标已是相对新 CB padding-box 原点（child.x/y
+    // 语义），归零重计；否则沿累加（父 border+padding + child.x/y）。
+    let dx = root.border_left + root.padding_left;
+    let dy = root.border_top + root.padding_top;
+    // 首流位扫描：前置兄弟全 OOF（absolute/fixed）→ 本盒静态位在 content 流原点。
+    // float 占位计入（静态位随 float 避让），视作 in-flow 保守处理。
+    let mut seen_in_flow = false;
+    for child in &mut root.children {
+        let child_first_in_flow = !seen_in_flow;
+        if !(child.is_absolute || child.is_fixed) {
+            seen_in_flow = true;
+        }
+        // base：CB 本身（cb_here）→ content 原点 = 自 padding（其 padding 盒基为 0，
+        // 坐标系切换点——CB 自身 margin/border 在坐标空间外）；static 盒 → 沿链累
+        // start 侧 margin+border+padding（margin 同计：taffy loc 经 margin 盒携带，
+        // content 原点在 margin+border+padding 之后）。
+        let (crx, cry, cbx, cby) = if cb_here.is_some() {
+            (child.x, child.y, root.padding_left, root.padding_top)
+        } else {
+            (
+                rel_x + dx + child.x,
+                rel_y + dy + child.y,
+                base_x + root.margin_left + dx,
+                base_y + root.margin_top + dy,
+            )
+        };
+        apply_abspos_stretch_fit_adjustments_inner(child, styles, child_cb, crx, cry, cbx, cby, child_first_in_flow);
+    }
+}
+
+/// 按声明 Px 计算 CB padding-box 物理尺寸。任一分量（width/height/四 padding）非
+/// definite Px → None（保守跳过该 CB 域）。style.width/height 槽为逻辑值：水平 CB
+/// 物理宽 = inline-size（width 槽）；垂直 CB 块轴 = 物理水平，物理宽 = block-size
+///（height 槽）。padding 槽已物理规范化，直读。
+pub(super) fn abspos_spec_cb_ctx(cs: &ComputedStyle) -> Option<AbsposSpecCbCtx> {
+    fn px(v: &LengthValue) -> Option<f32> {
+        if let LengthValue::Px(v) = v {
+            Some(*v as f32)
+        } else {
+            None
+        }
+    }
+    let w = px(&cs.width)?;
+    let h = px(&cs.height)?;
+    let pt = px(&cs.padding_top)?;
+    let pr = px(&cs.padding_right)?;
+    let pb = px(&cs.padding_bottom)?;
+    let pl = px(&cs.padding_left)?;
+    let (pad_w, pad_h) = if cs.writing_mode.is_vertical_block_flow() {
+        (h + pl + pr, w + pt + pb)
+    } else {
+        (w + pl + pr, h + pt + pb)
+    };
+    // border 非 Px（em/%）→ 0 回退：静态位基少扣该分量。FIXME: 非 Px border CB
+    // 域的污染量按使用值解析。
+    let cb_bl = px(&cs.border_left_width).unwrap_or(0.0);
+    let cb_bt = px(&cs.border_top_width).unwrap_or(0.0);
+    Some(AbsposSpecCbCtx {
+        pad_w,
+        pad_h,
+        cb_bl,
+        cb_bt,
+    })
+}
+
+/// R-k191 补差臂（css-sizing-4 #sizing-values + CSS2 §10.3.7/§10.6.5 约束式）：
+/// abspos 盒 stretch 轴的 border-box = CB padding-box 物理轴 − 该轴 definite inset
+/// − 两物理 margin（left + ml + border-box + mr + right = padding-box 的填充解；
+/// inset 起点为 padding-box 边）。元素自身 frame（border+padding）不减——约束式
+/// 作用在 border-box（stretch-inline-size-002 assert：55 = 60 − margin 5 直证）；
+/// content 下限 max(frame) 同 #stretch-negative（「stretch sizes can't result in a
+/// negative content size」）。端侧 definite inset：taffy 以旧尺寸定位的右/下锚边
+/// 需保边同步位移（x/y += old − new）。双 auto inset：静态位伸到 padding-box
+/// 远端——基按首流位二分：前置无 in-flow 兄弟 → 父链 content 原点（base，纯
+/// 布局值无污染，块方向无关——taffy 对垂直-rl 容器静态位物理左缘锚定盲区，同
+/// R4155b static 臂口径；stretch-alias-inline-size-001 电池验证形）；否则沿旧
+/// rel − CB border 口径（FIXME 见臂内注）。仅写与 taffy 结果差超 EPS 的轴。
+#[allow(clippy::too_many_arguments)]
+fn apply_abspos_stretch_arm(
+    root: &mut LayoutBox,
+    style: &ComputedStyle,
+    cb: AbsposSpecCbCtx,
+    rel_x: f32,
+    rel_y: f32,
+    base_x: f32,
+    base_y: f32,
+    first_in_flow: bool,
+) {
+    const EPS: f32 = 0.01;
+    let px = |v: &LengthValue| -> Option<f32> {
+        if let LengthValue::Px(v) = v {
+            Some(*v as f32)
+        } else {
+            None
+        }
+    };
+    let vert = style.writing_mode.is_vertical_block_flow();
+    // 槽序 [width 槽=inline, height 槽=block]；物理轴映射：inline = 水平盒 X /
+    // 垂直盒 Y，block 相反。
+    for (inline_slot, declared) in [
+        (true, matches!(style.width, LengthValue::Stretch)),
+        (false, matches!(style.height, LengthValue::Stretch)),
+    ] {
+        if !declared {
+            continue;
+        }
+        let phys_x = if inline_slot { !vert } else { vert };
+        // 该物理轴的 definite inset（Px 门：% / calc → 保守跳过）；双 definite =
+        // 过约束（taffy 已解域）跳过。
+        let (neg, pos) = if phys_x {
+            (px(&style.left), px(&style.right))
+        } else {
+            (px(&style.top), px(&style.bottom))
+        };
+        // 双 auto inset：stretch 从静态位伸到 padding-box 远端（CSS2 §10.3.7
+        // 静态位解）——基 = 本盒静态位偏移（rel，原点相对 CB padding-box），
+        // 同 R4155b static 臂口径（far − 静态位 − 两 margin）。
+        let mut inset_px = 0.0;
+        let mut inset_at_end = false;
+        let mut inset_static = false;
+        match (neg, pos) {
+            (None, None) => inset_static = true,
+            (Some(v), None) => inset_px = v,
+            (None, Some(v)) => {
+                inset_px = v;
+                inset_at_end = true;
+            }
+            (Some(_), Some(_)) => continue,
+        }
+        // 物理 margin 直读盒布局值（abspos 无折叠；converter 已物理规范化）。
+        let (m_sum, pad, old, frame) = if phys_x {
+            (
+                root.margin_left + root.margin_right,
+                cb.pad_w,
+                root.width,
+                (root.width - root.content_width).max(0.0),
+            )
+        } else {
+            (
+                root.margin_top + root.margin_bottom,
+                cb.pad_h,
+                root.height,
+                (root.height - root.content_height).max(0.0),
+            )
+        };
+        // 静态位基扣 CB start 侧 border（taffy loc 污染，R1398 同源；见 ctx 字段注）。
+        // 首流位（css-position-3 §static-position）：前置无 in-flow 兄弟的盒，静态位 =
+        // 容器 content 流原点（双边距缘贴 content 缘，块方向/书写模式无关）——基取父链
+        // content 原点（base，纯布局值无污染）。taffy 对垂直-rl 容器的 abspos 静态位按
+        // 物理左缘 + margin-left 锚定（块方向盲），child.x 不再可靠
+        //（stretch-block-size-003 vrl：ml−bl=1 幢基，vlr 仅因 ml==bl 巧合绿）。
+        // FIXME: 非首流位盒仍用 child.x 近似——前置 in-flow 兄弟的块向占位未按书写
+        // 模式方向重放（taffy 同源盲区）。
+        let static_rel = if inset_static && first_in_flow {
+            if phys_x { base_x } else { base_y }
+        } else if phys_x {
+            rel_x - cb.cb_bl
+        } else {
+            rel_y - cb.cb_bt
+        };
+        let target = (pad - inset_px - if inset_static { static_rel } else { 0.0 } - m_sum).max(frame);
+        if (old - target).abs() <= EPS {
+            continue;
+        }
+        if phys_x {
+            root.width = target;
+            root.content_width = (target - frame).max(0.0);
+            if inset_at_end {
+                root.x += old - target;
+            }
+        } else {
+            root.height = target;
+            root.content_height = (target - frame).max(0.0);
+            if inset_at_end {
+                root.y += old - target;
+            }
+        }
+    }
+}
+
 /// R4136（css-values-4 §calc + css-sizing-3 #intrinsic-sizes）：calc(P% ± Npx) margin
 /// 的 px 部分补齐。
 ///
@@ -5783,5 +6030,240 @@ mod stretch_fit_tests {
 
         let test = &cb_box.children[0];
         assert_eq!(test.width, 11.0, "auto 块轴 CB：不定值不传播，保持塌小形");
+    }
+}
+
+/// 刀 k191 常驻钉测（2026-12-01）：css-sizing-4 #sizing-values abspos stretch 域——
+/// 5a.1.7 补差臂公式（002 assert：border-box = CB padding-box − 两物理 margin）与
+/// 双 auto inset 首流位静态基（块方向无关——taffy 对垂直-rl 容器静态位物理左缘锚定
+/// 盲区，stretch-block-size-003 vrl 12F 实证）。WPT 页常驻于
+/// tests/wpt-runner/wpt-data/css/css-sizing/stretch/（电池腿覆盖），此处钉单点公式。
+#[cfg(test)]
+mod abspos_stretch_pin_tests {
+    use super::*;
+
+    fn cb_styles(
+        root_id: NodeId,
+        cb_id: NodeId,
+        test_id: NodeId,
+        w: f64,
+        h: f64,
+        test_slot: bool,
+    ) -> HashMap<NodeId, ComputedStyle> {
+        let mut styles = HashMap::new();
+        styles.insert(root_id, ComputedStyle::default());
+        let mut cb_style = ComputedStyle::default();
+        cb_style.position = PositionValue::Relative;
+        cb_style.width = LengthValue::Px(w);
+        cb_style.height = LengthValue::Px(h);
+        styles.insert(cb_id, cb_style);
+        let mut test_style = ComputedStyle::default();
+        test_style.position = PositionValue::Absolute;
+        if test_slot {
+            test_style.width = LengthValue::Stretch;
+        } else {
+            test_style.height = LengthValue::Stretch;
+        }
+        styles.insert(test_id, test_style);
+        styles
+    }
+
+    /// 002 assert（css-sizing-4 §6.2 约束式）：width:stretch + 双 auto inset，静态位
+    /// 在 CB content 原点（首流位）→ border-box = pad − 两物理 margin（60 − 5 = 55）。
+    #[test]
+    fn k191_stretch_inline_margin_formula() {
+        let mut doc = Document::new();
+        let root_id = doc.root();
+        let cb_id = doc.create_element("div");
+        let test_id = doc.create_element("div");
+        doc.append_child(root_id, cb_id).unwrap();
+        doc.append_child(cb_id, test_id).unwrap();
+        let styles = cb_styles(root_id, cb_id, test_id, 60.0, 30.0, true);
+
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb_id),
+            width: 60.0,
+            content_width: 60.0,
+            height: 30.0,
+            content_height: 30.0,
+            ..Default::default()
+        };
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(test_id),
+            is_absolute: true,
+            width: 30.0,
+            content_width: 20.0,
+            height: 30.0,
+            content_height: 20.0,
+            margin_left: 5.0,
+            ..Default::default()
+        }];
+
+        apply_abspos_stretch_fit_adjustments(&mut cb_box, &styles);
+        assert_eq!(cb_box.children[0].width, 55.0, "pad 60 − margin 5 = 55");
+    }
+
+    /// 首流位静态基与 taffy loc 解耦：vrl abspos（block-size:stretch → height 槽 →
+    /// 物理 X 轴）在 htb CB 内经 static wrapper，child.x=1 为 taffy 物理左缘锚定伪迹
+    ///（block-size-003 vrl 12F 形）——首流位基取父链 content 原点（base=0），不受伪迹
+    /// 影响：46 − margin 5 = 41。
+    #[test]
+    fn k191_first_in_flow_base_ignores_taffy_loc_artifact() {
+        let mut doc = Document::new();
+        let root_id = doc.root();
+        let cb_id = doc.create_element("div");
+        let wrap_id = doc.create_element("div");
+        let test_id = doc.create_element("div");
+        doc.append_child(root_id, cb_id).unwrap();
+        doc.append_child(cb_id, wrap_id).unwrap();
+        doc.append_child(wrap_id, test_id).unwrap();
+        let mut styles = cb_styles(root_id, cb_id, test_id, 46.0, 60.0, false);
+        let mut wrap_style = ComputedStyle::default();
+        wrap_style.writing_mode = WritingModeValue::VerticalRl;
+        styles.insert(wrap_id, wrap_style);
+        let test_style = styles.get_mut(&test_id).unwrap();
+        test_style.writing_mode = WritingModeValue::VerticalRl;
+
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb_id),
+            width: 46.0,
+            content_width: 46.0,
+            height: 60.0,
+            content_height: 60.0,
+            ..Default::default()
+        };
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(wrap_id),
+            width: 46.0,
+            content_width: 46.0,
+            height: 60.0,
+            content_height: 60.0,
+            ..Default::default()
+        }];
+        cb_box.children[0].children = vec![LayoutBox {
+            node_id: Some(test_id),
+            is_absolute: true,
+            // taffy 物理左缘 + margin-left 锚定伪迹（真静态基 = 0）。
+            x: 1.0,
+            width: 30.0,
+            content_width: 20.0,
+            height: 30.0,
+            content_height: 20.0,
+            margin_left: 3.0,
+            margin_right: 2.0,
+            ..Default::default()
+        }];
+
+        apply_abspos_stretch_fit_adjustments(&mut cb_box, &styles);
+        assert_eq!(cb_box.children[0].children[0].width, 41.0, "46 − 5 = 41（vrl 块轴）");
+    }
+
+    /// 非首流位（前置 in-flow 兄弟）回落 rel − CB border 近似口径：child.x 伪迹计入
+    ///（FIXME 域，taffy 同源盲区）——钉当前行为防无意识漂移。
+    #[test]
+    fn k191_non_first_in_flow_rel_approximation() {
+        let mut doc = Document::new();
+        let root_id = doc.root();
+        let cb_id = doc.create_element("div");
+        let wrap_id = doc.create_element("div");
+        let sib_id = doc.create_element("div");
+        let test_id = doc.create_element("div");
+        doc.append_child(root_id, cb_id).unwrap();
+        doc.append_child(cb_id, wrap_id).unwrap();
+        doc.append_child(wrap_id, sib_id).unwrap();
+        doc.append_child(wrap_id, test_id).unwrap();
+        let mut styles = cb_styles(root_id, cb_id, test_id, 46.0, 60.0, false);
+        let test_style = styles.get_mut(&test_id).unwrap();
+        test_style.writing_mode = WritingModeValue::VerticalRl;
+
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb_id),
+            width: 46.0,
+            content_width: 46.0,
+            height: 60.0,
+            content_height: 60.0,
+            ..Default::default()
+        };
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(wrap_id),
+            width: 46.0,
+            content_width: 46.0,
+            height: 60.0,
+            content_height: 60.0,
+            children: vec![
+                LayoutBox {
+                    node_id: Some(sib_id),
+                    width: 10.0,
+                    height: 10.0,
+                    ..Default::default()
+                },
+                LayoutBox {
+                    node_id: Some(test_id),
+                    is_absolute: true,
+                    // child.x 按 taffy 口径含 CB border 污染（cb_bl=3，ComputedStyle
+                    // 默认 medium=3px）：真静态位 1 + 3 = 4，臂减 cb_bl 还原。
+                    x: 4.0,
+                    width: 30.0,
+                    content_width: 20.0,
+                    height: 30.0,
+                    content_height: 20.0,
+                    margin_left: 3.0,
+                    margin_right: 2.0,
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        }];
+
+        apply_abspos_stretch_fit_adjustments(&mut cb_box, &styles);
+        assert_eq!(
+            cb_box.children[0].children[1].width, 40.0,
+            "近似口径：46 − rel(4−cb_bl 3=1) − 5 = 40"
+        );
+    }
+
+    /// CB border 污染（R1398 同源）：首流位基为纯布局值累积（base），child.x 的 CB
+    /// border 伪迹不入账——002/003 实页 border CB 形（ctx cb_bl=2，test.x=2）。
+    #[test]
+    fn k191_cb_border_pollution_not_in_first_flow_base() {
+        let mut doc = Document::new();
+        let root_id = doc.root();
+        let cb_id = doc.create_element("div");
+        let test_id = doc.create_element("div");
+        doc.append_child(root_id, cb_id).unwrap();
+        doc.append_child(cb_id, test_id).unwrap();
+        let mut styles = cb_styles(root_id, cb_id, test_id, 60.0, 30.0, true);
+        let cb_style = styles.get_mut(&cb_id).unwrap();
+        cb_style.border_left_width = LengthValue::Px(2.0);
+        cb_style.border_top_width = LengthValue::Px(2.0);
+
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb_id),
+            width: 64.0,
+            content_width: 64.0,
+            height: 34.0,
+            content_height: 34.0,
+            border_left: 2.0,
+            border_top: 2.0,
+            border_right: 2.0,
+            border_bottom: 2.0,
+            ..Default::default()
+        };
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(test_id),
+            is_absolute: true,
+            // taffy loc 含 CB border 污染（直挂子，R5378 未剥域）。
+            x: 2.0,
+            y: 2.0,
+            width: 30.0,
+            content_width: 20.0,
+            height: 30.0,
+            content_height: 20.0,
+            margin_left: 5.0,
+            ..Default::default()
+        }];
+
+        apply_abspos_stretch_fit_adjustments(&mut cb_box, &styles);
+        assert_eq!(cb_box.children[0].width, 55.0, "pad 60 − margin 5 = 55（污染不入账）");
     }
 }

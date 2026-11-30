@@ -14,6 +14,8 @@ use zero_style_system::ComputedStyle;
 
 use crate::types::LayoutBox;
 
+use super::postprocess::abspos_spec_cb_ctx;
+
 /// R5465 kill-switch：abspos inset calc() 百分比基准求值（`ZW_ABSPOS_CALC_INSET=0`
 /// 回退塌缩旧行为）。LazyLock 进程级读一次（递归 pass 热路径不逐节点读 env）。
 static CALC_INSET_ENABLED: LazyLock<bool> =
@@ -1041,7 +1043,7 @@ pub(super) fn resolve_abspos_against_nested_cb(
     box_node: &mut LayoutBox,
     current_box_origin_x: f32,
     current_box_origin_y: f32,
-    cb: Option<(f32, f32, f32, f32, bool)>,
+    cb: Option<(f32, f32, f32, f32, bool, bool)>,
     styles: &HashMap<NodeId, ComputedStyle>,
 ) {
     let enabled = std::env::var("ZW_ABSPOS_NESTED_CB").as_deref() != Ok("0");
@@ -1172,6 +1174,16 @@ pub(super) fn stretch_abspos_direct_cb(box_node: &mut LayoutBox, styles: &HashMa
     }
     fn walk(box_node: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) -> bool {
         use zero_css_parser::values::LengthValue;
+        // R-k191 门一：本 pass 语义是「parent 即 CB」（直挂 abspos）——box_node 非
+        // positioned 时其 abspos 子的 spec CB 在别处（嵌套形：positioned 祖先隔
+        // static 中间层，或 ICB），按本盒尺寸套公式会把 static 父当 CB 覆写错值
+        //（stretch-inline-size-002 系：.cb(relative) > div.vlr(static) > .test(abspos)，
+        // wrapper 宽 50 被当 CB → 恒 45/50 覆写，嵌套域归
+        // apply_abspos_stretch_fit_adjustments（5a.1.7，声明计算 CB）所有）。
+        let parent_positioned = box_node
+            .node_id
+            .and_then(|id| styles.get(&id))
+            .is_some_and(|cs| !matches!(cs.position, zero_css_parser::values::PositionValue::Static));
         let cb_w = (box_node.width - box_node.border_left - box_node.border_right).max(0.0);
         let cb_h = (box_node.height - box_node.border_top - box_node.border_bottom).max(0.0);
         let mut changed = false;
@@ -1182,6 +1194,17 @@ pub(super) fn stretch_abspos_direct_cb(box_node: &mut LayoutBox, styles: &HashMa
             let Some(style) = child.node_id.and_then(|nid| styles.get(&nid)) else {
                 continue;
             };
+            // R-k191 门二：垂直书写子跳过——style.width/height 槽是逻辑值
+            //（width 槽 = inline-size，垂直盒的物理轴 = 高度轴），本 pass 按物理轴
+            // 直写会写错轴；垂直子的两轴 stretch 由 5a.1.7 声明驱动 walk
+            //（apply_abspos_stretch_fit_adjustments）按元素 WM 映射物理轴处理。
+            if parent_positioned && style.writing_mode.is_vertical_block_flow() {
+                continue;
+            }
+            if !parent_positioned {
+                // 嵌套/static 父域：stretch 修正不在本 pass 职责内（门一注）。
+                continue;
+            }
             // css-sizing-4 §6.2 / CSS2 §10.3.7：abspos stretch 端 margin-box 填充
             // CB padding-box——width 求值须扣自身 inline 轴 margin
             //（stretch-alias-inline-size-001：inset-inline:0 期望 55=padding-box
@@ -1302,8 +1325,8 @@ pub(super) fn resolve_abspos_against_nested_cb_inner(
     box_node: &mut LayoutBox,
     current_box_origin_x: f32,
     current_box_origin_y: f32,
-    cb: Option<(f32, f32, f32, f32, bool)>,
-    fixed_cb: Option<(f32, f32, f32, f32, bool)>,
+    cb: Option<(f32, f32, f32, f32, bool, bool)>,
+    fixed_cb: Option<(f32, f32, f32, f32, bool, bool)>,
     styles: &HashMap<NodeId, ComputedStyle>,
     enabled: bool,
 ) {
@@ -1330,8 +1353,8 @@ fn resolve_abspos_against_nested_cb_inner_m(
     current_box_origin_x: f32,
     current_box_origin_y: f32,
     margin_chain: (f32, f32),
-    cb: Option<(f32, f32, f32, f32, bool)>,
-    fixed_cb: Option<(f32, f32, f32, f32, bool)>,
+    cb: Option<(f32, f32, f32, f32, bool, bool)>,
+    fixed_cb: Option<(f32, f32, f32, f32, bool, bool)>,
     styles: &HashMap<NodeId, ComputedStyle>,
     enabled: bool,
 ) {
@@ -1383,7 +1406,7 @@ fn resolve_abspos_against_nested_cb_inner_m(
         } else {
             None
         };
-        if let Some((cb_origin_x, cb_origin_y, cb_width, cb_height, cb_is_rtl)) = child_cb_ctx
+        if let Some((cb_origin_x, cb_origin_y, cb_width, cb_height, cb_is_rtl, cb_spec_all_px)) = child_cb_ctx
             && (child.is_absolute || child.is_fixed)
             && let Some(style) = child.node_id.and_then(|nid| styles.get(&nid))
         {
@@ -1516,9 +1539,15 @@ fn resolve_abspos_against_nested_cb_inner_m(
             // 后此处补解：positioned-replaced-1/2 canvas `width:stretch; height:stretch`
             // 在 150×150 CB 内静态位 (50,50) → 100×100（旧 0×0——replaced 的 auto-size
             // stretch 臂被 `!is_replaced` 排除，converter 又塌 attr 50×25 为 0）。
+            // R-k191 域 gate：CB 声明全 Px 时 5a.1.7（apply_abspos_stretch_arm）已按
+            // css-sizing-4 约束式（CB padding-box − inset − 两物理 margin，含 CB
+            // border 静态位修正）写过——本臂静态口径少扣 margin/end 侧、WM 盲，让位防覆写
+            //（stretch-inline-size-003：55 被覆写为 43）。fixed_cb 链恒 false（fixed
+            // 不在 5a.1.7 域，保留本臂）。
             if matches!(style.width, LengthValue::Stretch)
                 && matches!(style.left, LengthValue::Auto)
                 && matches!(style.right, LengthValue::Auto)
+                && !cb_spec_all_px
             {
                 let child_abs_x = current_box_origin_x
                     + margin_chain_x
@@ -1538,6 +1567,7 @@ fn resolve_abspos_against_nested_cb_inner_m(
             if matches!(style.height, LengthValue::Stretch)
                 && matches!(style.top, LengthValue::Auto)
                 && matches!(style.bottom, LengthValue::Auto)
+                && !cb_spec_all_px
             {
                 let child_abs_y = current_box_origin_y
                     + margin_chain_y
@@ -1567,19 +1597,28 @@ fn resolve_abspos_against_nested_cb_inner_m(
                 .node_id
                 .and_then(|nid| styles.get(&nid))
                 .is_some_and(|s| matches!(s.direction, zero_style_system::property::types::DirectionValue::Rtl));
+            // R-k191 域标记：CB 声明全 Px → 5a.1.7 已按声明精确重解 stretch，本 walk
+            // 的 R4155 静态臂须让位（gate 见 stretch 臂注）。
+            let child_cb_spec_all_px = child
+                .node_id
+                .and_then(|nid| styles.get(&nid))
+                .and_then(abspos_spec_cb_ctx)
+                .is_some();
             Some((
                 child_box_origin_x + child.border_left,
                 child_box_origin_y + child.border_top,
                 (child.width - child.border_left - child.border_right).max(0.0),
                 (child.height - child.border_top - child.border_bottom).max(0.0),
                 child_cb_is_rtl,
+                child_cb_spec_all_px,
             ))
         } else {
             cb
         };
         // fixed-CB 链（census 根因④）：本盒为 fixed-CB → 其 padding 盒成为子树内
         // fixed 后代的 CB（origin=本盒 border-box 原点+border，尺寸=padding 盒，
-        // direction 取本盒——R5377 同款 rtl 穿线）；否则继承传入 fixed_cb。
+        // direction 取本盒——R5377 同款 rtl 穿线）；否则继承传入 fixed_cb。域标记恒
+        // false：fixed 不在 5a.1.7 域（is_fixed 排除），R4155 臂保留。
         let child_fixed_cb = if box_self_is_fixed_cb {
             let is_rtl = box_node
                 .node_id
@@ -1591,6 +1630,7 @@ fn resolve_abspos_against_nested_cb_inner_m(
                 (box_node.width - box_node.border_left - box_node.border_right).max(0.0),
                 (box_node.height - box_node.border_top - box_node.border_bottom).max(0.0),
                 is_rtl,
+                false,
             ))
         } else {
             fixed_cb

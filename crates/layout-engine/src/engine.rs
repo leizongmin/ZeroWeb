@@ -1376,6 +1376,11 @@ impl LayoutEngine {
         // 定位（float 摆位按修正后宽度；与上方 calc 修正同序理由）。
         apply_stretch_fit_adjustments(&mut root_box, styles);
 
+        // 5a.1.7（R-k191，css-sizing-4 #sizing-values abspos 域）：abspos width/height
+        // 槽 stretch 按 CB padding-box − insets − margin 声明补差（taffy auto 回落
+        // 塌缩；首段 walk 对 abspos 断链）。abspos 脱流，与 float 定位无序依赖。
+        apply_abspos_stretch_fit_adjustments(&mut root_box, styles);
+
         // T112 探针量测面④：float 家族 walk 分组计时（预扫描 → exclude_floats）。
         let __probe_wf = layout_probe::stage_start();
         let page_has_float = styles.values().any(|s| !matches!(s.float, FloatValue::None));
