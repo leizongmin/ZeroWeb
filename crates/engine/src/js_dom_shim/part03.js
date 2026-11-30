@@ -16195,7 +16195,21 @@
   // 严格 === 即可；document（part06 单例对象）/detached document（_makeDetachedDocument）
   // 亦为稳定单例。null/undefined（contains(null) 用例）恒 false。
   function _zwSameNode(a, b) {
-    return a === b;
+    // 刀95：mask 配对归一（v6 sameNode260Verified 同构）——工厂出口 mask proxy 每次
+    // `_zwIdlOwnMask` 产**新 Proxy**（无 sel 域的 proxy 缓存），闭包持裸对象（工厂 own
+    // 方法捕 target）而页面持 proxy 的跨形 identity 失配（detachedTextNode.contains(
+    // detachedTextNode) 自含族）。rawOf 双向归一到裸身份；`_zwIdlMaskRev` 未初始化
+    // （part03 顶层先于 part06 eval）时 `_zwMaskRawOf` 恒 undefined＝零成本快道。
+    if (a === b) return true;
+    // 双向归一：rawOf 仅对 proxy 有值（WeakMap proxy→raw），裸对象侧恒 undefined——
+    // cDP own 入口捕裸 ref 而传 proxy arg，必须两侧各自归一后比较（首版单侧短路漏
+    // 裸↔proxy 方向，cDP 自比 3 行未翻面）。
+    var _snRawA = _zwMaskRawOf(a);
+    var _snRawB = _zwMaskRawOf(b);
+    if (_snRawA === undefined && _snRawB === undefined) return false;
+    var _snA = _snRawA !== undefined ? _snRawA : a;
+    var _snB = _snRawB !== undefined ? _snRawB : b;
+    return _snA === _snB;
   }
   // R131（js-dom M4）：`isEqualNode`——spec dom-node-isequalnode 逐类型字段比较 + 子节点
   // 递归（同一算法步骤：nodeType 不同 → false；各类型字段族不同 → false；childNodes 数量/
