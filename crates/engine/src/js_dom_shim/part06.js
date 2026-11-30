@@ -26195,6 +26195,15 @@ function _zwIdlOwnMask(obj) {
             return v.apply(this, arguments);
           };
           w._zwK93Arity = req;
+          // 刀97：name/length 双钉（刀93 壳同款）——WPT
+          // pre-insertion-validation-hierarchy helper 按
+          // `parent[methodName].length > 1` 分支调用形（insertBefore req=2 须走双参
+          // `insertBefore(node, null)`），裸壳 length=0 致误入单参分支被本 arity 门拒
+          // （"2 arguments required"）——HierarchyRequestError 断言族从未走到
+          // R296 step-6 校验。WebIDL：operation 的 length＝必选参数个数。
+          // https://webidl.spec.whatwg.org/#es-operation
+          try { Object.defineProperty(w, 'name', { value: nm, configurable: true }); } catch (_e97n) {}
+          try { Object.defineProperty(w, 'length', { value: req, configurable: true }); } catch (_e97l) {}
           _k94Gated.set(v, w);
           return w;
         }
