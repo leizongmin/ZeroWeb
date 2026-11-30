@@ -8215,6 +8215,10 @@
         event: globalThis.Event, events: globalThis.Event, htmlevents: globalThis.Event, svgevents: globalThis.Event,
         customevent: globalThis.CustomEvent, custom: globalThis.CustomEvent,
         keyboardevent: globalThis.KeyboardEvent,
+        // 'KeyboardEvents' 等表外复数形**不入表**（DOM spec legacy 别名表复数仅
+        // Events/HTMLEvents/SVGEvents/MouseEvents/UIEvents 五条）——Document-createEvent
+        // 对表外复数断言 NOT_SUPPORTED_ERR；keypress-dispatch-crash 页（零子测）script
+        // error＝runner 政策 1F，census 零权重，不为翻面破 spec 表（刀108'v 复案定谳）。
         mouseevent: globalThis.MouseEvent, mouseevents: globalThis.MouseEvent,
         uievent: globalThis.UIEvent, uievents: globalThis.UIEvent,
         focusevent: globalThis.FocusEvent,
@@ -11953,6 +11957,13 @@
       //（那是 html 元素槽位，无标记）。
       var key = _elKey('html', null);
       var t = String(type);
+      // 刀108'v（wptfyi-dom s10k118，EventListenerOptions-capture「Supports capture option」）：
+      // spec 步骤序——options 的 WebIDL 字典转换发生在 callback null 早退**之前**
+      //（字典成员读取＝capture getter 触达；corpus 以 getter 探针断言 capture 面被
+      // 读取，null 回调不豁免转换）。R5301 null 早退保留；once/passive/signal 仅
+      // 真正入表时读（null 回调不入表，无成员读取面）。
+      // https://dom.spec.whatwg.org/#add-an-event-listener
+      var _r143Cap = _optCapture(opts);
       // R5301（site-opt p118）：spec「add an event listener」步骤 3——callback 为 null 则直接
       // 返回，listener 不入表（github.com 实站 document.addEventListener('DOMContentLoaded',
       // undefined) 在此入表后派发点误报，Chrome 同参静默）。
@@ -11964,7 +11975,6 @@
       if (!_listenerStore[key][t]) _listenerStore[key][t] = [];
       // R143（js-dom M4）：spec「add an event listener」步骤 4——重复 listener（同 type/callback/
       // capture/槽位）静默丢弃（WPT handler-count document 变体）。
-      var _r143Cap = _optCapture(opts);
       var _r143List = _listenerStore[key][t];
       for (var _r143d = 0; _r143d < _r143List.length; _r143d++) {
         if (_r143List[_r143d].fn === fn && _r143List[_r143d].capture === _r143Cap
@@ -11978,8 +11988,10 @@
     removeEventListener: function(type, fn, opts) {
       var key = _elKey('html', null);
       var t = String(type);
-      if (!_listenerStore[key] || !_listenerStore[key][t]) return;
+      // 刀108'v：capture 提取前移——store 空早退前仍须读 options 字典（与
+      // addEventListener 同 spec 步骤序：字典转换先于 callback/表检查早退）。
       var cap = _optCapture(opts);
+      if (!_listenerStore[key] || !_listenerStore[key][t]) return;
       _listenerStore[key][t] = _listenerStore[key][t].filter(function(l) {
         return !(l.fn === fn && l.capture === cap && l.tgt === 'doc');
       });
