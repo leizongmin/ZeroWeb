@@ -5,8 +5,9 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（321）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（322）
 
+- 2026-11-30 [composition-add 组合代数必须按 interpolate-size:allow-keywords 分域——两代 WPT 页族同形臂反期语义](bugs/2026-11/2026-11-30-composite-algebra-interpolate-size-domain-gate.md) — zero-engine
 - 2026-11-29 [WPT 语料接线防双计核证必须对全源码根集做前缀匹配](bugs/2026-11/2026-11-29-wpt-corpus-claim-audit-full-root-set.md) — zero-wpt-runner
 - 2026-11-27 [运行时全局包装是车道无关的，文本级门变换是车道特定的——每条执行车道都要独立落点](bugs/2026-11/2026-11-27-eval-gate-lane-specific-transform.md) — engine,webview
 - 2026-11-25 [mock 属性 ns 保真必须走 R190 印记约定，写 DOM 字段名被读面静默忽略](bugs/2026-11/2026-11-25-mock-attr-ns-r190-stamp-convention.md) — engine, dom
