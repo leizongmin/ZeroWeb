@@ -2832,7 +2832,12 @@
     // 的元素 ns 恒 null）。刀89-B：_makeDetachedDocument 函数尾已接线
     // Document.prototype（R2815），contentType 升级形 accessor set:undefined＝赋值
     // 静默丢——defineProperty own 直落。
-    Object.defineProperty(d, 'contentType', { value: 'application/xml', writable: true, enumerable: true, configurable: true });
+    // 刀105'：own defineProperty 撤——mask（_zwIdlOwnMask）后写入的 own 键不在快照、
+    // gOPD 直通可见，assert_inherits hasOwnProperty 恒红（「property contentType found
+    // on object」探针实证）。改 `_zwContentType` 槽（underscore 键 mask 快照排除）＋
+    // Document.prototype.contentType 真 getter 读槽（part16-interface-proto 尾块）。
+    // 消费面（_isHtmlDoc 族 typeof 读）语义不变：undefined → 'text/html' 缺省真值面。
+    d.__zwContentType = 'application/xml';
     d._docNS = null;
     // M2-S1：共享身份的 location own accessor 覆盖 detached 模板的 per-instance 闭包 getter
     //（dedup 断言 desc1.get === desc2.get + typeof desc.set === 'function'——旧模板无 setter）。
@@ -11906,6 +11911,9 @@
   Object.defineProperty(globalThis.Element.prototype, 'nextSibling', { get: _zwProtoOwnGetter('nextSibling'), configurable: true });
   // remove()（Node 方法）：DOMPurify _forceRemove catch 分支。_zwMEl 节点无 own remove → 走原型。
   Object.defineProperty(globalThis.Element.prototype, 'remove', { value: function () {
+    // 刀105'：brand check（idlharness operation 行 invalid-this 三臂 throw TypeError）。
+    // 函数引用不变（刀90 红线），name/length 钉保留于下方。
+    if (this == null || this !== Object(this) || (this.nodeType | 0) !== 1) throw new TypeError('Illegal invocation');
     var p = this.parentNode;
     if (p && typeof p.removeChild === 'function') p.removeChild(this);
   }, writable: true, enumerable: true, configurable: true });
@@ -22287,6 +22295,21 @@
     }
   }
 
+  // 刀105'（wptfyi-dom DC-2，2026-11-30）：isTrusted [LegacyUnforgeable] own accessor
+  // 形 getter（idlharness do_interface_attribute_asserts——unforgeable 属性实例 own
+  // desc 须无 value 字段的 accessor＋enumerable:true＋configurable:false＋
+  // get.call(非 Event) throw TypeError＋length 0＋name 'get isTrusted'＋readonly
+  // set undefined）。trusted 状态改走 `_zwTrustedV` 内部槽（R312 写点谱同步：
+  // part01:2189/part02:7112/本文件 4009 toggle/part05 dispatch 翻 false guard/
+  // part06 九处 defineProperty——c:false 后 defineProperty 写形会 throw，全谱槽写）。
+  // https://webidl.spec.whatwg.org/#LegacyUnforgeable
+  function _zwEvIsTrustedGet() {
+    if (!(this instanceof globalThis.Event)) throw new TypeError('Illegal invocation');
+    return this._zwTrustedV === true;
+  }
+  try { Object.defineProperty(_zwEvIsTrustedGet, 'name', { value: 'get isTrusted', configurable: true }); } catch (_eK105itn) {}
+  try { Object.defineProperty(_zwEvIsTrustedGet, 'length', { value: 0, configurable: true }); } catch (_eK105itl) {}
+
   function _makeEvent(type, options) {
     options = options || {};
     // 刀81（wptfyi-dom DC-2，2026-11-29）：Event 实例公开 IDL 成员从 own 物化降级为
@@ -22316,8 +22339,18 @@
       // 的事件按 UA 派发语义 isTrusted=true（WPT Event-dispatch-redispatch 断言
       // 「Received DOMContentLoaded event should be trusted」——页面脚本无法经
       // Event 构造器置位（spec），只有 UA 侧（本注入点）可trusted）。
-      isTrusted: !!options.__zwTrusted,
+      // 刀105'：公开名 `isTrusted` 改 own accessor（_makeEvent 函数尾 defineProperty），
+      // 槽 `_zwTrustedV` 承值——idlharness unforgeable 属性断言 value 字段禁带。
+      _zwTrustedV: !!options.__zwTrusted,
     };
+    // 刀105'：isTrusted own accessor（[LegacyUnforgeable]——实例 own 面不可配置；
+    // enumerable:true。setter 恒 undefined（readonly——赋值静默丢，与升级形 accessor
+    // 语义一致）。getter 见 `_zwEvIsTrustedGet`（wrong-this throw＋槽读）。
+    try {
+      Object.defineProperty(ev, 'isTrusted', {
+        get: _zwEvIsTrustedGet, set: undefined, enumerable: true, configurable: false,
+      });
+    } catch (_eK105itd) {}
     // 内部槽：公开 IDL 成员数据——Event.prototype accessor 真实现读取；writable
     // 通道经同 accessor setter 回写（initEvent/initCustomEvent/initXxxEvent 与
     // dispatch 引擎 `ev.target = x`/`ev.eventPhase = p` 等写面透明；子类构造器
@@ -22457,7 +22490,7 @@
     var ev;
     if (typeof globalThis.ToggleEvent === 'function') {
       ev = new globalThis.ToggleEvent('toggle', { oldState: oldState, newState: newState, source: source == null ? null : source, bubbles: false, cancelable: false });
-      try { ev.isTrusted = true; } catch (_eT4009) {}
+      try { ev._zwTrustedV = true; Object.defineProperty(ev, 'isTrusted', { value: true, writable: true, configurable: true, enumerable: true }); } catch (_eT4009) {} // 刀105'b：槽写（shim accessor c:false）＋native own data 形兜底
       try { ev._zwUaDispatch = true; } catch (_eT4009b) {}
     } else {
       ev = (typeof globalThis.__zwMakeTrustedEvent === 'function')
@@ -25002,7 +25035,26 @@
   function _zwDescLastChildGet() { var k = this.childNodes; return k.length ? k[k.length - 1] : null; }
   var _zwDescFirstChild = { get: _zwDescFirstChildGet, configurable: true };
   var _zwDescLastChild = { get: _zwDescLastChildGet, configurable: true };
-  function _zwDescChildrenGet() { return this.childNodes.filter(function (c) { return c.nodeType === 1; }); }
+  function _zwDescChildrenGet() {
+    var _k105c = this.childNodes.filter(function (c) { return c.nodeType === 1; });
+    // 刀105'：element children 须 instanceof HTMLCollection（idlharness Element interface:
+    // element must inherit property "children"——assert_type_is 走 mask get trap own
+    // accessor 直读，原型 accessor 救不了 own 值面；_zwDescChildren 为 _zwMEl 产物
+    // 共享描述符，引擎 proxy 元素 children 走 trap 面不经此）。数组态转 HC 视图：
+    // Array.isArray 恒真，消费面索引循环零回归。
+    try {
+      if (globalThis.HTMLCollection && globalThis.HTMLCollection.prototype) {
+        Object.setPrototypeOf(_k105c, globalThis.HTMLCollection.prototype);
+        // 刀105'b：HC.prototype @@iterator 带 `__zwHC` 实例印记 brand check（本 fresh
+        // 数组无）——own @@iterator 直落 Array 值函数（同 doc literal children 站，
+        // Array.from/for-of/spread 消费面）。
+        if (typeof Symbol === 'function' && Symbol.iterator && Array.prototype[Symbol.iterator]) {
+          Object.defineProperty(_k105c, Symbol.iterator, { value: Array.prototype[Symbol.iterator], writable: true, enumerable: false, configurable: true });
+        }
+      }
+    } catch (_eK105hc) {}
+    return _k105c;
+  }
   function _zwDescFirstElementChildGet() { var k = this.childNodes.filter(function (c) { return c.nodeType === 1; }); return k.length ? k[0] : null; }
   function _zwDescLastElementChildGet() { var k = this.childNodes.filter(function (c) { return c.nodeType === 1; }); return k.length ? k[k.length - 1] : null; }
   function _zwDescChildElementCountGet() { var k = 0; for (var i = 0; i < this.childNodes.length; i++) if (this.childNodes[i].nodeType === 1) k++; return k; }
@@ -25058,6 +25110,24 @@
     };
     try { Object.defineProperty(cl, '__zwOwnerNode', { value: node, enumerable: false, configurable: true }); } catch (_eClOwn) {}
     try { Object.defineProperty(cl, 'length', { get: _zwCLLengthGet, enumerable: true, configurable: true }); } catch (_eClLen) {}
+    // 刀105'：`value` 访问器（PutForwards 转发面——Element.prototype.classList set 落
+    // `classList.value = v`；getter 按 spec 序列化形 token join 非 raw 属性串）。
+    try {
+      Object.defineProperty(cl, 'value', {
+        get: function () { return _zwCLTokens(this.__zwOwnerNode).join(' '); },
+        set: function (v) { _zwCLWrite(this.__zwOwnerNode, String(v).split(/[\t\n\f\r ]+/).filter(function (t) { return t.length > 0; })); },
+        enumerable: true, configurable: true,
+      });
+    } catch (_eK105clv) {}
+    // 刀105'：classList 须 instanceof DOMTokenList（idlharness Element interface: element
+    // must inherit property "classList"——_zwMEl 产物 own stamp 直读面。引擎 proxy 元素
+    // classList 走 _classListProxy trap 面不经此）。own 方法胜原型分派零回归；
+    // DOMTokenList.prototype 增益成员（iterable 五件套，part16-interface-proto 尾块）可达。
+    try {
+      if (globalThis.DOMTokenList && globalThis.DOMTokenList.prototype) {
+        Object.setPrototypeOf(cl, globalThis.DOMTokenList.prototype);
+      }
+    } catch (_eK105cl) {}
     return cl;
   }
   // dataset Proxy 共享 trap：target 带 owner 槽（traps 自 target 取 node——ownKeys/gOPD
@@ -25594,7 +25664,17 @@
   function _zwAttributesGet() {
     var node = this;
     var attrs = this[_zwAttrsSlotKey];
-    return new Proxy({}, {
+    // 刀105'：attributes 须 instanceof NamedNodeMap（idlharness Element interface:
+    // element must inherit property "attributes"）。instanceof 走 proxy 目标原型链，
+    // 装独立 target 接 NNM.prototype；get trap 拦截全部读取（未知键仍返 undefined），
+    // 原型成员不经 trap 泄漏，行为零变化。
+    var _k105nnmt = {};
+    try {
+      if (globalThis.NamedNodeMap && globalThis.NamedNodeMap.prototype) {
+        Object.setPrototypeOf(_k105nnmt, globalThis.NamedNodeMap.prototype);
+      }
+    } catch (_eK105nnm) {}
+    return new Proxy(_k105nnmt, {
       get: function (_t, p) {
         if (p === 'length') return attrs.length;
         if (p === 'item') return function (i) { var k = i | 0; return k >= 0 && k < attrs.length ? _zwMAttrNS(attrs[k], node) : null; };
@@ -31585,6 +31665,30 @@ return e;
       children: (function () {
         var _c = [];
         _c.item = function (i) { i = Number(i) >>> 0; return i < this.length ? this[i] : null; };
+        // 刀105'：children 须 instanceof HTMLCollection（idlharness Document interface:
+        // new Document()/xmlDoc must inherit property "children"——assert_type_is 走
+        // mask get trap own 直读，原型链 accessor 救不了 own 值面）。数组态转 HC 视图：
+        // Array.isArray 恒真（isArray 查内部槽不查原型），length/item 面本数组自带，
+        // HC.prototype 成员（namedItem）作增益可达。追补：HC.prototype 链面
+        // Object.prototype（part05 刀105' unchain 同步）——本数组是 doc append/
+        // removeChild 维护写点（push/splice/indexOf 八处），三方法 own 非枚举直落保
+        // 维护语义（for-in/Object.keys 零进）。
+        try {
+          if (globalThis.HTMLCollection && globalThis.HTMLCollection.prototype) {
+            Object.setPrototypeOf(_c, globalThis.HTMLCollection.prototype);
+            Object.defineProperty(_c, 'push', { value: Array.prototype.push, writable: true, enumerable: false, configurable: true });
+            Object.defineProperty(_c, 'splice', { value: Array.prototype.splice, writable: true, enumerable: false, configurable: true });
+            Object.defineProperty(_c, 'indexOf', { value: Array.prototype.indexOf, writable: true, enumerable: false, configurable: true });
+            // 刀105'b：HC.prototype @@iterator 带 `__zwHC` 实例印记 brand check（本数组
+            // 无）——relink 后 Array.from/for-of/spread 落 HC 迭代器即 Illegal invocation
+            //（WPT Event-dispatch-single-activation-behavior Array.from(e.children) 面）。
+            // own @@iterator 直落 Array 值函数（本数组即活存储，索引迭代语义同原生 HC
+            // live 面）。非枚举防 for-in/Object.keys 进。
+            if (typeof Symbol === 'function' && Symbol.iterator && Array.prototype[Symbol.iterator]) {
+              Object.defineProperty(_c, Symbol.iterator, { value: Array.prototype[Symbol.iterator], writable: true, enumerable: false, configurable: true });
+            }
+          }
+        } catch (_eK105dc) {}
         return _c;
       })(),
       get firstChild() { return this.childNodes.length ? this.childNodes[0] : null; },
@@ -32467,6 +32571,17 @@ return e;
         // element Node face 11 行＋Element face 池的「property X found on object expected
         // in prototype chain」。置工厂尾单点重指形（_zwMEl 共享厂不包——HTML 主路径热面），
         // 闭包身份统一（刀87 修正 2 先例）。
+        // 刀105'：primary interface identity（idlharness「Element must be primary interface
+        // of element」getPrototypeOf(element) === Element.prototype）——R125 原型 fallback
+        // HTMLElement.prototype（tag 'test' 不在 __zwHtmlTagIface 表）恒红。spec：
+        // XML 文档非 HTML ns 元素最近接口 = Element（R290 主文档 createElementNS 同形
+        // 先例；XHTML ns 保持 HTMLElement 链——Document-createElement-namespace 期望面）。
+        try {
+          if (_nsStr !== 'http://www.w3.org/1999/xhtml'
+              && globalThis.Element && globalThis.Element.prototype) {
+            Object.setPrototypeOf(e2, globalThis.Element.prototype);
+          }
+        } catch (_eK105xpi) {}
         e2 = _zwIdlOwnMask(e2);
         return e2;
       },
@@ -32948,6 +33063,19 @@ return e;
     // 刀87 修正 2 闭包身份分裂先例）。constructor（R128 惰性 getter，此点之后
     // defineProperty）不 mask——刀87 同排除；instanceof Document/XMLDocument 经
     // setPrototypeOf(proxy)→target 走默认 trap 恒真。
+    // 刀105'：implementation 原型接线 DOMImplementation.prototype（idlharness
+    // 「new Document()/xmlDoc must inherit property "implementation"」assert_type_is
+    // instanceof 分支——本地厂 plain obj 非 DOMImplementation 实例。接线零行为变化：
+    // 方法族仍本厂 own 实现（createDocumentType ownerDocument=doc 本体、R209 叶
+    // mutation 抛、R117 cloneNode 全保留），own 胜原型分派；原型方法（hasFeature 族）
+    // 作缺口增益可达。mask 前置——mask 后 gOPD 快照不含 implementation 会保持 own
+    // 直读（get trap t[p]），接线时机不受 mask 影响，放 mask 前为便于 own 直读）。
+    try {
+      if (doc.implementation && globalThis.DOMImplementation && globalThis.DOMImplementation.prototype
+          && Object.getPrototypeOf(doc.implementation) === Object.prototype) {
+        Object.setPrototypeOf(doc.implementation, globalThis.DOMImplementation.prototype);
+      }
+    } catch (_eK105di) {}
     doc = _zwIdlOwnMask(doc);
     _zwK91Set(body, 'ownerDocument',  doc);
     _zwK91Set(headEl, 'ownerDocument',  doc);

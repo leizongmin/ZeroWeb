@@ -15360,12 +15360,19 @@
     var _r198Expando = null; // own defineProperty 劫持描述符（① 形态）
     var _r198Target = { __zwNL: true };
     for (var _r198i = 0; _r198i < _elems.length; _r198i++) _r198Target[_r198i] = _elems[_r198i];
+    // 刀105'（wptfyi-dom DC-2，2026-11-30）：NodeList.prototype 链面归一 Object.prototype
+    //（spec interface-prototype-object——NodeList 无继承接口，原型链须 Object.prototype；
+    // idlharness「prototype of NodeList.prototype is not Object.prototype」＋Array 链
+    // toString 混面）。五件套成员（item/length/forEach/entries/keys/values/@@iterator/
+    // @@toStringTag）由 part06 供值簇显式挂原型（刀90 簇 item＋本刀 length/iterable），
+    // 消费面语料核对：tamper 六页显式 Array.prototype.indexOf.call、dom 语料零
+    // qSA(...).map 形（grep 定谳）——链面收窄零回归。target 链随 NL.prototype。
     try {
       if (globalThis.NodeList && globalThis.NodeList.prototype
-          && Object.getPrototypeOf(globalThis.NodeList.prototype) !== Array.prototype) {
-        Object.setPrototypeOf(globalThis.NodeList.prototype, Array.prototype);
+          && Object.getPrototypeOf(globalThis.NodeList.prototype) === Array.prototype) {
+        Object.setPrototypeOf(globalThis.NodeList.prototype, Object.prototype);
       }
-      Object.setPrototypeOf(_r198Target, globalThis.NodeList ? globalThis.NodeList.prototype : Array.prototype);
+      Object.setPrototypeOf(_r198Target, globalThis.NodeList ? globalThis.NodeList.prototype : Object.prototype);
     } catch (_e198p) {}
     var _r198Count = _elems.length;
     var _r198HasLengthGetter = function (obj) {
@@ -15374,6 +15381,10 @@
         var cur = Object.getPrototypeOf(obj);
         for (var _r198d = 0; cur && _r198d < 8; _r198d++) {
           var d = Object.getOwnPropertyDescriptor(cur, 'length');
+          // 刀105'：NL.prototype 常驻 length accessor（part06 供值）命中即按真实计数
+          // 回落——它自身以 `this.length` 读值，经 proxy receiver 重入本 trap 恒环。
+          // 篡改形（tamper 六页 defineProperty 换 getter）无标记，仍走 getter 转发。
+          if (d && typeof d.get === 'function' && d.get._zwNlLen105 === true) return null;
           if (d && (typeof d.get === 'function' || typeof d.set === 'function')) return d;
           cur = Object.getPrototypeOf(cur);
         }
@@ -15425,12 +15436,11 @@
         return p in t;
       },
     });
-    // item 方法落 target（get trap 直通；receiver 校验——proxy 归一后合法）。
+    // item 方法面：刀105' 起 **不再落 target own**（idlharness「must inherit item」
+    // assert_inherits——own item 使 hasOwnProperty 恒红；get trap `p==='item'` 走
+    // t.item 链面解析到 NodeList.prototype.item（part06 供值，brand 认 __zwNL proxy
+    // 接收者＋0 参 arity 门）。ownKeys 过滤的 'item' 名单保留防旧产物。
     try {
-      Object.defineProperty(_r198Target, 'item', {
-        value: a.item || function (i) { i = _zwToUint32(i); return i < _r198Count ? _r198Target[i] : null; },
-        enumerable: false, configurable: true, writable: true,
-      });
       // 旧 __zwQSA 印记（R159 instanceof 标记）兼容：target 同步携带（hasInstance 新逻辑
       // 认 __zwNL，但既有消费者可能直接读 __zwQSA）。
       if (a.__zwQSA) _r198Target.__zwQSA = true;
@@ -15461,112 +15471,103 @@
   var _hcProto = null;
   function _zwHCPrototype() {
     if (_hcProto) return _hcProto;
-    // 原型链：HC prototype → HTMLCollection.prototype → Object.prototype（保留
-    // hasOwnProperty/valueOf/toString 等 standard 内建——assert_array_equals 等测试设施依赖
-    // `collection.hasOwnProperty(...)`；WPT Document-Element-getElementsByTagName.js 直接断言
-    // list.hasOwnProperty + `x instanceof HTMLCollection`）。
-    var p = Object.create(globalThis.HTMLCollection ? globalThis.HTMLCollection.prototype : Object.prototype);
-    // R120：HTMLCollection.prototype 上的 item/namedItem 须可见（WPT「expando shadowing a
-    // proto prop」：`var fn = l.item; assert_equals(fn, HTMLCollection.prototype.item)`——
-    // 构造器占位的 prototype 原为空对象，方法只定义在 HC prototype 实例上 → 断言两侧
-    // undefined≠function。此处把同款方法同步定义到构造器 prototype（assert 两边同一函数）。
-    try {
-      var _hp = globalThis.HTMLCollection && globalThis.HTMLCollection.prototype;
-      if (_hp && !_hp.__zwHCWired) {
-        Object.defineProperty(_hp, '__zwHCWired', { value: true, enumerable: false, configurable: false });
-        var _zwHCLenGet = function () {
-          if (!this || !this.__zwHC) throw new TypeError('Illegal invocation');
-          return this.__zwHC().length;
-        };
-        try { Object.defineProperty(_zwHCLenGet, 'name', { value: 'get length', writable: false, enumerable: false, configurable: true }); } catch (_eHCLn) {}
-        Object.defineProperty(_hp, 'length', {
-          get: _zwHCLenGet,
-          // WebIDL 属性/操作在接口 prototype 上 enumerable:true（for-in 可见——
-          // document.forms iteration 期望 ["0","1","2","item","namedItem","length"]）。
-          // readonly 属性无 set 键（idlharness「property should not have a setter」）。
-          enumerable: true, configurable: true,
-        });
-        Object.defineProperty(_hp, 'item', {
-          value: function item(i) {
+    // 刀105'（wptfyi-dom DC-2，2026-11-30）：单例空壳 p（Object.create(HTMLCollection
+    // .prototype)）退役——HC 产物原型直接接 **HTMLCollection.prototype 本体**。idlharness
+    // primary interface identity（「HTMLCollection must be primary interface of
+    // document.body.children」）断言 getPrototypeOf(集合) === HTMLCollection.prototype，
+    // 空壳 p 使恒红；R50 空壳的本意隔离（成员挂 p 不污染接口原型）在 R120 同步后已无
+    // 实义——length/item/namedItem 本就镜像在接口原型上（marker 幂等），p 上只是转发
+    // 同一函数引用。成员/迭代器/toStringTag 全部落接口原型（marker 守卫一次性接线），
+    // receiver 校验语义逐字保留（作 prototype 用时 base object 无 __zwHC → throw）。
+    // 旧 p 上 `Symbol.toPrimitive = String` 面撤除——hint 转发使 String(coll) 返
+    // hint 串（'string'/'default'），assert_class_string 期望 '[object HTMLCollection]'
+    //（spec HTMLCollection 无 @@toPrimitive；toStringTag 提供 class string）。
+    var _hp = globalThis.HTMLCollection ? globalThis.HTMLCollection.prototype : Object.prototype;
+    if (_hcProto === null) {
+      try {
+        // R120：HTMLCollection.prototype 上的 item/namedItem 须可见（WPT「expando shadowing a
+        // proto prop」：`var fn = l.item; assert_equals(fn, HTMLCollection.prototype.item)`——
+        // 构造器占位的 prototype 原为空对象，方法只定义在 HC prototype 实例上 → 断言两侧
+        // undefined≠function。此处把同款方法同步定义到构造器 prototype（assert 两边同一函数）。
+        if (_hp && !_hp.__zwHCWired) {
+          Object.defineProperty(_hp, '__zwHCWired', { value: true, enumerable: false, configurable: false });
+          var _zwHCLenGet = function () {
             if (!this || !this.__zwHC) throw new TypeError('Illegal invocation');
-            var n = this.__zwHC(), u = _zwToUint32(i);
-            return u < n.length ? n[u] : null;
-          },
-          writable: true, enumerable: true, configurable: true,
-        });
-        Object.defineProperty(_hp, 'namedItem', {
-          value: function namedItem(name) {
-            if (!this || !this.__zwHC) throw new TypeError('Illegal invocation');
-            var els = this.__zwHC();
-            var s = String(name);
-            if (s === '') return null; // R38：空串非 supported name（namedFor 同款早退）
-            for (var k2 = 0; k2 < els.length; k2++) {
-              var e2 = els[k2];
-              if (!e2) continue;
-              // R120：id/name 不对称暴露（同 namedFor——name 仅 HTML ns 元素）。
-              var _h2 = _zwIsHTMLNamespace(e2);
-              try {
-                if (e2.getAttribute) {
-                  if (e2.getAttribute('id') === s) return e2;
-                  if (_h2 && e2.getAttribute('name') === s) return e2;
-                }
-              } catch (_e2n) {}
-            }
-            return null;
-          },
-          writable: true, enumerable: true, configurable: true,
-        });
-      }
-    } catch (_eHP) {}
-    // spec HTMLCollection length getter——receiver 须为本集合（Proxy 归一后 this===proxy）。
-    // 作 prototype 用（Object.create(collection)）时 receiver 是 base object：无 __zwHC 标记
-    // → illegal invocation TypeError（WPT HTMLCollection-as-prototype）。
-    Object.defineProperty(p, 'length', {
-      get: function () {
-        if (!this || !this.__zwHC) throw new TypeError('Illegal invocation');
-        return this.__zwHC().length;
-      },
-      // WebIDL regular attribute enumerable:true（for-in 面同 _hp 层注释）。
-      set: function () {}, enumerable: true, configurable: true,
-    });
-    // WebIDL（M3 documents 簇修正）：接口 prototype 上属性与操作均 enumerable:true
-    //（for-in 可见——document.forms iteration 期望 ["item","namedItem","length"]；
-    // **own 层** named 属性仍 LegacyUnenumerableNamedProperties enumerable:false，
-    // for-in/gOPN 期望仅 indexed 的案在 own 层不受此影响）。
-    // R120：item/namedItem 直接转发构造器 prototype 的同一函数（WPT expando 断言
-    // `fn === HTMLCollection.prototype.item` 要求 identity 相同——p 层不再定义副本）。
-    try {
-      var _hp2 = globalThis.HTMLCollection && globalThis.HTMLCollection.prototype;
-      if (_hp2 && _hp2.item) {
-        Object.defineProperty(p, 'item', { value: _hp2.item, writable: true, enumerable: true, configurable: true });
-        Object.defineProperty(p, 'namedItem', { value: _hp2.namedItem, writable: true, enumerable: true, configurable: true });
-      }
-    } catch (_eHP2) {}
-    // 恢复被 R120 段误删的原有定义（@@iterator value iterator——for-of 消费路径 +
-    // WPT HTMLCollection-iterator；Symbol.toPrimitive）。
-    // fileapi-compat 残余（2026-10-11）：spec value iterator **每步重读 length**
-    //（HTMLCollection #iterable declaration 的 value iterator 语义——旧实现迭代创建期
-    // 快照恒读 els.length，`Object.defineProperty(list, 'length', {get: throws})` 劫持
-    // 不生效——dom.window「overwritten 'length'」期望 getter 异常原样传播）。
-    if (typeof Symbol === 'function' && Symbol.iterator) {
-      Object.defineProperty(p, Symbol.iterator, {
-        value: function () {
-          if (!this || !this.__zwHC) throw new TypeError('Illegal invocation');
-          var coll = this, idx = 0;
-          return {
-            next: function () {
-              // 每步经 getter 重读 length（劫持/抛错原样传播）；元素走 live 集合。
-              var els = coll.__zwHC();
-              var len = coll.length;
-              return idx < len ? { value: els[idx++], done: false } : { value: undefined, done: true };
-            },
+            return this.__zwHC().length;
           };
-        },
-        writable: true, enumerable: false, configurable: true,
-      });
+          try { Object.defineProperty(_zwHCLenGet, 'name', { value: 'get length', writable: false, enumerable: false, configurable: true }); } catch (_eHCLn) {}
+          Object.defineProperty(_hp, 'length', {
+            get: _zwHCLenGet,
+            // WebIDL 属性/操作在接口 prototype 上 enumerable:true（for-in 可见——
+            // document.forms iteration 期望 ["0","1","2","item","namedItem","length"]）。
+            // readonly 属性无 set 键（idlharness「property should not have a setter」）。
+            enumerable: true, configurable: true,
+          });
+          Object.defineProperty(_hp, 'item', {
+            value: function item(i) {
+              if (!this || !this.__zwHC) throw new TypeError('Illegal invocation');
+              var n = this.__zwHC(), u = _zwToUint32(i);
+              return u < n.length ? n[u] : null;
+            },
+            writable: true, enumerable: true, configurable: true,
+          });
+          Object.defineProperty(_hp, 'namedItem', {
+            value: function namedItem(name) {
+              if (!this || !this.__zwHC) throw new TypeError('Illegal invocation');
+              var els = this.__zwHC();
+              var s = String(name);
+              if (s === '') return null; // R38：空串非 supported name（namedFor 同款早退）
+              for (var k2 = 0; k2 < els.length; k2++) {
+                var e2 = els[k2];
+                if (!e2) continue;
+                // R120：id/name 不对称暴露（同 namedFor——name 仅 HTML ns 元素）。
+                var _h2 = _zwIsHTMLNamespace(e2);
+                try {
+                  if (e2.getAttribute) {
+                    if (e2.getAttribute('id') === s) return e2;
+                    if (_h2 && e2.getAttribute('name') === s) return e2;
+                  }
+                } catch (_e2n) {}
+              }
+              return null;
+            },
+            writable: true, enumerable: true, configurable: true,
+          });
+          // 恢复被 R120 段误删的原有定义（@@iterator value iterator——for-of 消费路径 +
+          // WPT HTMLCollection-iterator）。原 p 层挂点随空壳退役迁此。
+          // fileapi-compat 残余（2026-10-11）：spec value iterator **每步重读 length**
+          //（HTMLCollection #iterable declaration 的 value iterator 语义——旧实现迭代创建期
+          // 快照恒读 els.length，`Object.defineProperty(list, 'length', {get: throws})` 劫持
+          // 不生效——dom.window「overwritten 'length'」期望 getter 异常原样传播）。
+          if (typeof Symbol === 'function' && Symbol.iterator) {
+            Object.defineProperty(_hp, Symbol.iterator, {
+              value: function () {
+                if (!this || !this.__zwHC) throw new TypeError('Illegal invocation');
+                var coll = this, idx = 0;
+                return {
+                  next: function () {
+                    // 每步经 getter 重读 length（劫持/抛错原样传播）；元素走 live 集合。
+                    var els = coll.__zwHC();
+                    var len = coll.length;
+                    return idx < len ? { value: els[idx++], done: false } : { value: undefined, done: true };
+                  },
+                };
+              },
+              writable: true, enumerable: false, configurable: true,
+            });
+          }
+          // 刀105'：class string（assert_class_string 期望 '[object HTMLCollection]'；
+          // WebIDL interface prototype object @@toStringTag {w:false,e:false,c:true}）。
+          if (typeof Symbol === 'function' && Symbol.toStringTag) {
+            Object.defineProperty(_hp, Symbol.toStringTag, {
+              value: 'HTMLCollection', writable: false, enumerable: false, configurable: true,
+            });
+          }
+        }
+      } catch (_eHP) {}
+      _hcProto = _hp;
     }
-    Object.defineProperty(p, Symbol.toPrimitive, { value: String, writable: true, enumerable: false, configurable: true });
-    return p;
+    return _hcProto;
   }
 
   // spec HTMLCollection supported property names：仅 HTML namespace 元素的 id/name 计入
@@ -19402,9 +19403,14 @@
       // UA 通道印记（__zwMakeTrustedEvent / __zw_dispatch_event 置位）：宿主注入的
       // 首次 dispatch 保持 trusted；印记消费后同一事件对象再经脚本 dispatch 即翻
       // false（WPT redispatch 语义——「Received ... trusted before, shouldn't be
-      // trusted after redispatching」）。
-      if (event.isTrusted && !event._zwUaDispatch) {
-        Object.defineProperty(event, 'isTrusted', { value: false, writable: true, configurable: true, enumerable: true });
+      // trusted after redispatching」）。刀105'：isTrusted own accessor（c:false）
+      // 后 defineProperty 写形会 throw——读改走 `_zwTrustedV` 槽（part03 _makeEvent
+      // 同刀位）。
+      if ((event._zwTrustedV === true || event.isTrusted === true) && !event._zwUaDispatch) {
+        event._zwTrustedV = false;
+        // 刀105'b：native 模板产物 own data isTrusted（c:true）——公开面同步翻 false
+        //（shim accessor c:false 面必 throw 静默，槽写已承）。
+        try { Object.defineProperty(event, 'isTrusted', { value: false, writable: true, configurable: true, enumerable: true }); } catch (_eK105d) {}
       }
       event._zwUaDispatch = false;
     } catch (_e312t) {}

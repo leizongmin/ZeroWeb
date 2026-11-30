@@ -2186,7 +2186,7 @@
             bubbles: false, cancelable: true, composed: true,
             command: cmdCustom, source: invokerProxy,
           });
-          try { cmdEvt.isTrusted = true; } catch (_e5243t) {}
+          try { cmdEvt._zwTrustedV = true; Object.defineProperty(cmdEvt, 'isTrusted', { value: true, writable: true, configurable: true, enumerable: true }); } catch (_e5243t) {} // 刀105'b：槽写（shim accessor c:false）＋native own data 形兜底
           try { cmdEvt._zwUaDispatch = true; } catch (_e5243u) {}
         }
       } catch (_e5243c) { cmdEvt = null; }

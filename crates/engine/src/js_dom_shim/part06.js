@@ -4819,9 +4819,14 @@
         inputType: _zwExecCmdInputType[cmd], isComposing: false
       });
       // R312 UA 通道印记（与正常臂 input2 同款）：isTrusted=true 一次性。
+      // 刀105'：isTrusted 已是 own accessor（c:false）——defineProperty 会 throw，
+      // 写槽位 `_zwTrustedV`（getter 读面），同 try 的 `_zwUaDispatch` 印记不再被跳过。
+      // 刀105'b：native 模板产物 own data isTrusted（c:true，V8Sandbox 通道）槽写
+      // 不达公开面——defineProperty 承真兜底（shim accessor 面此形必 throw 静默）。
       try {
-        Object.defineProperty(inputR, 'isTrusted', { value: true, writable: true, configurable: true, enumerable: true });
+        inputR._zwTrustedV = true;
         inputR._zwUaDispatch = true;
+        Object.defineProperty(inputR, 'isTrusted', { value: true, writable: true, configurable: true, enumerable: true });
       } catch (_eTrr) {}
       host.dispatchEvent(inputR);
       try { inputR._zwUaDispatch = false; } catch (_eTrr2) {}
@@ -6426,9 +6431,10 @@
           altKey: !!(detail && detail.altKey),
           metaKey: !!(detail && detail.metaKey)
         });
-        if (!ev.isTrusted) {
-          Object.defineProperty(ev, 'isTrusted', { value: true, writable: true, configurable: true, enumerable: true });
+        if (ev._zwTrustedV !== true) {
+          ev._zwTrustedV = true;
           ev._zwUaDispatch = true;
+          try { Object.defineProperty(ev, 'isTrusted', { value: true, writable: true, configurable: true, enumerable: true }); } catch (_eK105d) {} // 刀105'b：native own data 形承真（shim accessor 面静默）
         }
         var ok = el.dispatchEvent(ev);
         // M2-S196：键盘 Space 按压面（wrapper 直派分支——R148 解析节点形态的
@@ -8390,8 +8396,9 @@
               bubbles: true, cancelable: true, composed: true, data: ins, inputType: 'insertText', isComposing: false
             });
             try {
-              Object.defineProperty(before57, 'isTrusted', { value: true, writable: true, configurable: true, enumerable: true });
+              before57._zwTrustedV = true;
               before57._zwUaDispatch = true;
+              Object.defineProperty(before57, 'isTrusted', { value: true, writable: true, configurable: true, enumerable: true }); // 刀105'b：native own data 形承真
             } catch (_eTb57) {}
             if (tgt.dispatchEvent(before57) === false) {
               try { before57._zwUaDispatch = false; } catch (_eTb57b) {}
@@ -8406,8 +8413,9 @@
               bubbles: true, cancelable: false, composed: true, data: ins, inputType: 'insertText', isComposing: false
             });
             try {
-              Object.defineProperty(input57, 'isTrusted', { value: true, writable: true, configurable: true, enumerable: true });
+              input57._zwTrustedV = true;
               input57._zwUaDispatch = true;
+              Object.defineProperty(input57, 'isTrusted', { value: true, writable: true, configurable: true, enumerable: true }); // 刀105'b：native own data 形承真
             } catch (_eTb57d) {}
             tgt.dispatchEvent(input57);
             try { input57._zwUaDispatch = false; } catch (_eTb57e) {}
@@ -8565,8 +8573,9 @@
               // 页面脚本再 dispatch 同一对象翻 false（redispatch 语义，与
               // __zw_dispatch_event 同款）。
               try {
-                Object.defineProperty(before2, 'isTrusted', { value: true, writable: true, configurable: true, enumerable: true });
+                before2._zwTrustedV = true;
                 before2._zwUaDispatch = true;
+                Object.defineProperty(before2, 'isTrusted', { value: true, writable: true, configurable: true, enumerable: true }); // 刀105'b：native own data 形承真
               } catch (_eTb) {}
               notCanceled = host2.dispatchEvent(before2) !== false;
               try { before2._zwUaDispatch = false; } catch (_eTb2) {}
@@ -9320,8 +9329,9 @@
                 isComposing: false
               });
               try {
-                Object.defineProperty(input2, 'isTrusted', { value: true, writable: true, configurable: true, enumerable: true });
+                input2._zwTrustedV = true;
                 input2._zwUaDispatch = true;
+                Object.defineProperty(input2, 'isTrusted', { value: true, writable: true, configurable: true, enumerable: true }); // 刀105'b：native own data 形承真
               } catch (_eTi) {}
               inputHost2.dispatchEvent(input2);
               try { input2._zwUaDispatch = false; } catch (_eTi2) {}
@@ -9858,15 +9868,13 @@
         // XHTML ns 调用 → HTML ns）；WPT Document-createElement-namespace 期望 'application/xhtml+xml'
         //（XHTML ns 调用）→ HTML ns，SVG/MathML/XML → null。
         var nsStr = (_ns == null) ? '' : String(_ns);
-        // 刀89-B：d 已在 _makeDetachedDocument 工厂尾接线 Document.prototype（R79），
-        // contentType 升级形 readonly accessor set:undefined＝赋值静默丢（89A v1
-        // metadata 族断因，v2 legacy set 曾修）——defineProperty own 直落。
-        Object.defineProperty(d, 'contentType', {
-          value: nsStr === 'http://www.w3.org/1999/xhtml'
-            ? 'application/xhtml+xml'
-            : (nsStr === 'http://www.w3.org/2000/svg' ? 'image/svg+xml' : 'application/xml'),
-          writable: true, enumerable: true, configurable: true,
-        });
+        // 刀89-B：d 已在 _makeDetachedDocument 工厂尾接线 Document.prototype（R79）。
+        // 刀105'：own 数据属性 contentType 使 assert_inherits 红（hasOwnProperty true）——
+        // 改槽位 `__zwContentType`（下划线键不入 mask 快照），读面走 Document.prototype
+        // 真 getter（part16-interface-proto 尾块）。
+        d.__zwContentType = nsStr === 'http://www.w3.org/1999/xhtml'
+          ? 'application/xhtml+xml'
+          : (nsStr === 'http://www.w3.org/2000/svg' ? 'image/svg+xml' : 'application/xml');
         d._docNS = nsStr === 'http://www.w3.org/1999/xhtml' ? 'http://www.w3.org/1999/xhtml' : null;
         // R130（js-dom M4）：XML 文档原型接线 XMLDocument.prototype（WPT
         // DOMImplementation-createDocument `Object.getPrototypeOf(doc) ===
@@ -9974,7 +9982,8 @@
         // HTML 回落按 contentType 判——未设时 getter 返 null 使 appendChild(null) no-op，
         // doc.childNodes 缺 html 子）。
         // 刀89-B：工厂尾已接线 Document.prototype——own 直落（同 createDocument）。
-        Object.defineProperty(d, 'contentType', { value: 'text/html', writable: true, enumerable: true, configurable: true });
+        // 刀105'：同 createDocument——contentType 槽位写（读面 Document.prototype 真 getter）。
+        d.__zwContentType = 'text/html';
         d._docNS = 'http://www.w3.org/1999/xhtml';
         // R81：spec —— createHTMLDocument 的树 = [doctype, html(含 head+body)]。documentElement
         // 须入 doc.childNodes（WPT Node-properties foreignDoc.childNodes.length 期望 3 =
@@ -12031,6 +12040,58 @@
       });
     }
   } catch (_e94nl) {}
+  // 刀105'：NodeList.prototype spec 面补全——链面收窄（proto=Object.prototype，part05
+  // R198 unchain）后接口原型须自带 iterable 契约成员（idlharness「NodeList interface:
+  // attribute length / iterable」）：
+  // - length：readonly accessor（WebIDL）。get 带 brand 门（__zwNL/__zwLiveNL/__zwQSA
+  //   三印记；qSA proxy/RadioNodeList target/childNodes live 数组皆盖章）＋
+  //   `_zwNlLen105` 标记（part05 R198 trap length walk 命中即按真实计数回落——getter
+  //   若经 proxy receiver 读 this.length 恒重入本 walk 成环）。get 体按 own 数字索引
+  //   计数（不读 this.length：live RNL target 无 own 索引且非本 walk 面时避免潜在
+  //   自环；常规读走各 trap 面，此 direct get.call 仅 idlharness 断言路径）。
+  // - iterable 五件套：forEach/entries/keys/values 与 Array.prototype 同名恒等、
+  //   @@iterator 同恒等（e:false，spec symbol 键不可枚举）。
+  // - @@toStringTag 'NodeList'（interface prototype object 测试只查原型链 link，
+  //   toStringTag 断言已注释——安全）。
+  try {
+    if (globalThis.NodeList && globalThis.NodeList.prototype) {
+      var _nl105P = globalThis.NodeList.prototype;
+      var _nl105LenGet = function () {
+        if (this == null || this !== Object(this)) throw new TypeError('Illegal invocation');
+        if (this.__zwNL !== true && this.__zwLiveNL !== true && this.__zwQSA !== true) {
+          throw new TypeError('Illegal invocation');
+        }
+        var _nl105n = 0;
+        while (Object.prototype.hasOwnProperty.call(this, String(_nl105n))) _nl105n++;
+        return _nl105n;
+      };
+      _nl105LenGet._zwNlLen105 = true;
+      try { Object.defineProperty(_nl105LenGet, 'name', { value: 'get length', configurable: true }); } catch (_eK105nln) {}
+      try { Object.defineProperty(_nl105LenGet, 'length', { value: 0, configurable: true }); } catch (_eK105nll) {}
+      Object.defineProperty(_nl105P, 'length', {
+        get: _nl105LenGet, set: undefined, enumerable: true, configurable: true,
+      });
+      var _nl105It = [
+        ['forEach', Array.prototype.forEach],
+        ['entries', Array.prototype.entries],
+        ['keys', Array.prototype.keys],
+        ['values', Array.prototype.values],
+      ];
+      for (var _nl105i = 0; _nl105i < _nl105It.length; _nl105i++) {
+        Object.defineProperty(_nl105P, _nl105It[_nl105i][0], {
+          value: _nl105It[_nl105i][1], writable: true, enumerable: true, configurable: true,
+        });
+      }
+      if (Array.prototype[Symbol.iterator]) {
+        Object.defineProperty(_nl105P, Symbol.iterator, {
+          value: Array.prototype[Symbol.iterator], writable: true, enumerable: false, configurable: true,
+        });
+      }
+      Object.defineProperty(_nl105P, Symbol.toStringTag, {
+        value: 'NodeList', writable: false, enumerable: false, configurable: true,
+      });
+    }
+  } catch (_eK105nl) {}
   // CharacterData/Document 的 variadic 六 op（before/after/replaceWith/append/
   // prepend/replaceChildren）**不在此供值**：v1 实证 part16 泛化臂/k80 段已挂
   // 规范形成员（name/length/品牌合规，operation 行基线绿）——本簇匿名 delegate
@@ -23035,7 +23096,7 @@
             button: ev.button, buttons: ev.buttons,
             shiftKey: ev.shiftKey, ctrlKey: ev.ctrlKey, altKey: ev.altKey, metaKey: ev.metaKey
           });
-          try { Object.defineProperty(_cl19, 'isTrusted', { value: true }); } catch (_e19t) {}
+          try { _cl19._zwTrustedV = true; Object.defineProperty(_cl19, 'isTrusted', { value: true, writable: true, configurable: true, enumerable: true }); } catch (_e19t) {} // 刀105'b：native own data 形承真
           // UA 克隆印章（构造注入序列的元素不参与 target 回填——pointerevent_constructor
           // 「注入 coalesced 事件 target 恒 null」断言面）。
           try { _cl19._zw19Clone = true; } catch (_e19mk) {}
@@ -23207,9 +23268,12 @@
     // script_gen 宿主脚本调用，页面脚本不可达——无越权面）。经 `_zwUaDispatch`
     // 印记走 UA 通道（脚本再 dispatch 同一对象时 guard 翻 false，redispatch 语义）。
     try {
-      if (ev && typeof ev === 'object' && !ev.isTrusted) {
-        Object.defineProperty(ev, 'isTrusted', { value: true, writable: true, configurable: true, enumerable: true });
+      if (ev && typeof ev === 'object' && ev._zwTrustedV !== true) {
+        ev._zwTrustedV = true;
         ev._zwUaDispatch = true;
+        // 刀105'b：native 模板产物 own data isTrusted（c:true）槽写不达公开面——
+        // defineProperty 承真兜底（shim accessor c:false 面必 throw 静默，槽写已承）。
+        Object.defineProperty(ev, 'isTrusted', { value: true, writable: true, configurable: true, enumerable: true });
       }
     } catch (_e312h) {}
     // M2 RFC s1 §6.2（FR-1 完整性）：宿主派发**输入族**事件 → 置瞬态激活（HTML spec
@@ -24482,8 +24546,9 @@
         button: 0, buttons: 0, view: globalThis, detail: 0
       });
       try {
-        Object.defineProperty(ev, 'isTrusted', { value: true, writable: true, configurable: true, enumerable: true });
+        ev._zwTrustedV = true;
         ev._zwUaDispatch = true;
+        Object.defineProperty(ev, 'isTrusted', { value: true, writable: true, configurable: true, enumerable: true }); // 刀105'b：native own data 形承真
       } catch (_eWt35) {}
       hit.dispatchEvent(ev);
       try { ev._zwUaDispatch = false; } catch (_eWt35b) {}

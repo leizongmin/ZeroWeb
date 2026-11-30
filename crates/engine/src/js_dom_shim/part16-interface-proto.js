@@ -1411,4 +1411,247 @@
     }
   })();
 
+  // ================== 刀105'（wptfyi-dom DC-2/DC-3，2026-11-30）==================
+  // 核心接口原型规范面补全——泛化臂路由访问器/操作的覆盖重定义（刀88/89-A 同构：
+  // 路由形 getter 对 mask 实例经委托回环返 undefined，类型断言面红）。断言形据
+  // resources/idlharness.js do_interface_attribute_asserts（3036-3150）＋
+  // fullscreen.idl @ WPT_REV 31597693（LegacyLenientSetter/Unscopable/PutForwards
+  // 扩展属性逐字面）。实例侧（test_interface_of）assert_inherits 对 mask 对象恒过
+  //（gOPD trap 隐 own），失败在类型阶段读值面——真 getter 供规范值。
+  (function () {
+    function _setFn(f, name, len) {
+      try { Object.defineProperty(f, 'name', { value: name, configurable: true }); } catch (_e105n) {}
+      try { Object.defineProperty(f, 'length', { value: len, configurable: true }); } catch (_e105l) {}
+      return f;
+    }
+    // [LegacyLenientSetter] readonly setter：validThis throw（idlharness 3129-3132），
+    // 真 receiver no-op（readonly 静默丢——spec WebIDL §LegacyLenientSetter）。名字按
+    // 成员（3145 'set <name>' 断言）。
+    function _lenientSet(I, nm) {
+      return _setFn(function (v) {
+        if (!(this instanceof I)) throw new TypeError('Illegal invocation');
+        /* readonly：LegacyLenientSetter 真 receiver no-op */
+      }, 'set ' + nm, 1);
+    }
+
+    // ---- Document.prototype ----
+    var _k105Dp = globalThis.Document && globalThis.Document.prototype;
+    if (_k105Dp) {
+      // contentType：真 getter（slot `__zwContentType`——part06 createDocument/
+      // createHTMLDocument 与 part03 Document ctor 槽写点；缺省 'text/html'）。
+      var _k105DctGet = _setFn(function () {
+        if (!(this instanceof globalThis.Document)) throw new TypeError('Illegal invocation');
+        var _v = this.__zwContentType;
+        return typeof _v === 'string' ? _v : 'text/html';
+      }, 'get contentType', 0);
+      try {
+        Object.defineProperty(_k105Dp, 'contentType', {
+          get: _k105DctGet, set: undefined, enumerable: true, configurable: true });
+      } catch (_eK105ct) {}
+      // ParentNode 子面三 accessor（childNodes 现算；mask 实例链面 getter this=raw
+      // target，own childNodes 数组权威）。
+      var _k105ElOnly = function (n) { return n && n.nodeType === 1; };
+      var _k105FecGet = _setFn(function () {
+        if (!(this instanceof globalThis.Document)) throw new TypeError('Illegal invocation');
+        var _c = this.childNodes;
+        for (var _i = 0; _c && _i < _c.length; _i++) if (_k105ElOnly(_c[_i])) return _c[_i];
+        return null;
+      }, 'get firstElementChild', 0);
+      var _k105LecGet = _setFn(function () {
+        if (!(this instanceof globalThis.Document)) throw new TypeError('Illegal invocation');
+        var _c = this.childNodes;
+        for (var _i = (_c ? _c.length : 0) - 1; _i >= 0; _i--) if (_k105ElOnly(_c[_i])) return _c[_i];
+        return null;
+      }, 'get lastElementChild', 0);
+      var _k105CecGet = _setFn(function () {
+        if (!(this instanceof globalThis.Document)) throw new TypeError('Illegal invocation');
+        var _n = 0;
+        var _c = this.childNodes;
+        for (var _i = 0; _c && _i < _c.length; _i++) if (_k105ElOnly(_c[_i])) _n++;
+        return _n;
+      }, 'get childElementCount', 0);
+      try { Object.defineProperty(_k105Dp, 'firstElementChild', { get: _k105FecGet, set: undefined, enumerable: true, configurable: true }); } catch (_eK105fe) {}
+      try { Object.defineProperty(_k105Dp, 'lastElementChild', { get: _k105LecGet, set: undefined, enumerable: true, configurable: true }); } catch (_eK105le) {}
+      try { Object.defineProperty(_k105Dp, 'childElementCount', { get: _k105CecGet, set: undefined, enumerable: true, configurable: true }); } catch (_eK105ce) {}
+      // fullscreen/fullscreenEnabled（boolean false）＋fullscreenElement（null，
+      // DocumentOrShadowRoot mixin 拍平）——均 [LegacyLenientSetter] readonly。
+      try { Object.defineProperty(_k105Dp, 'fullscreen', { get: _setFn(function () {
+        if (!(this instanceof globalThis.Document)) throw new TypeError('Illegal invocation');
+        return false;
+      }, 'get fullscreen', 0), set: _lenientSet(globalThis.Document, 'fullscreen'), enumerable: true, configurable: true }); } catch (_eK105fs) {}
+      try { Object.defineProperty(_k105Dp, 'fullscreenEnabled', { get: _setFn(function () {
+        if (!(this instanceof globalThis.Document)) throw new TypeError('Illegal invocation');
+        return false;
+      }, 'get fullscreenEnabled', 0), set: _setFn(function (v) {
+        if (!(this instanceof globalThis.Document)) throw new TypeError('Illegal invocation');
+        /* LegacyLenientSetter no-op */
+      }, 'set fullscreenEnabled', 1), enumerable: true, configurable: true }); } catch (_eK105fse) {}
+      try { Object.defineProperty(_k105Dp, 'fullscreenElement', { get: _setFn(function () {
+        if (!(this instanceof globalThis.Document)) throw new TypeError('Illegal invocation');
+        return null;
+      }, 'get fullscreenElement', 0), set: _lenientSet(globalThis.Document, 'fullscreenElement'), enumerable: true, configurable: true }); } catch (_eK105fsel) {}
+      // exitFullscreen（Promise<undefined> op——throwOrReject：promise 拒因须 TypeError；
+      // 路由形对真 receiver 同步 throw/自环 undefined 双红）。主文档 own 面遮原型，
+      // 引擎 fullscreen 流零影响。
+      try { Object.defineProperty(_k105Dp, 'exitFullscreen', { value: _setFn(function () {
+        if (!(this instanceof globalThis.Document)) return Promise.reject(new TypeError('Illegal invocation'));
+        return Promise.reject(new TypeError('Failed to execute \'exitFullscreen\' on \'Document\': document is not focus enabled'));
+      }, 'exitFullscreen', 0), writable: true, enumerable: true, configurable: true }); } catch (_eK105ex) {}
+      // EventHandler 对（非 readonly——set 函数形；值面 null 过 assert_type_is
+      // nullable 分支——EventHandlerNonNull 不入 all_deps，非 null 值必红）。
+      var _k105DocEv = [
+        ['onfullscreenchange', '__zwDocOnFsc105'],
+        ['onfullscreenerror', '__zwDocOnFse105'],
+      ];
+      for (var _k105di = 0; _k105di < _k105DocEv.length; _k105di++) {
+        (function (nm, slot) {
+          try {
+            Object.defineProperty(_k105Dp, nm, {
+              get: _setFn(function () {
+                if (!(this instanceof globalThis.Document)) throw new TypeError('Illegal invocation');
+                var _v = this[slot];
+                return _v === undefined ? null : _v;
+              }, 'get ' + nm, 0),
+              set: _setFn(function (v) {
+                if (!(this instanceof globalThis.Document)) throw new TypeError('Illegal invocation');
+                this[slot] = v;
+              }, 'set ' + nm, 1),
+              enumerable: true, configurable: true });
+          } catch (_eK105de) {}
+        })(_k105DocEv[_k105di][0], _k105DocEv[_k105di][1]);
+      }
+      // @@unscopables：fullscreen（fullscreen.idl partial）并入刀85 三键——
+      // idlharness 1974-1981 禁多余键（已装 prepend/append/replaceChildren 恰为
+      // ParentNode 声明集），整体重定义四键。
+      try {
+        Object.defineProperty(_k105Dp, Symbol.unscopables, {
+          value: _k85Unscopables(['prepend', 'append', 'replaceChildren', 'fullscreen']),
+          writable: false, enumerable: false, configurable: true });
+      } catch (_eK105us) {}
+    }
+
+    // ---- ShadowRoot.prototype ----（DocumentOrShadowRoot mixin 拍平 fullscreenElement）
+    var _k105Sp = globalThis.ShadowRoot && globalThis.ShadowRoot.prototype;
+    if (_k105Sp) {
+      try { Object.defineProperty(_k105Sp, 'fullscreenElement', { get: _setFn(function () {
+        if (!(this instanceof globalThis.ShadowRoot)) throw new TypeError('Illegal invocation');
+        return null;
+      }, 'get fullscreenElement', 0), set: _lenientSet(globalThis.ShadowRoot, 'fullscreenElement'), enumerable: true, configurable: true }); } catch (_eK105sfe) {}
+    }
+
+    // ---- Element.prototype ----
+    var _k105Ep = globalThis.Element && globalThis.Element.prototype;
+    if (_k105Ep) {
+      // shadowRoot：真 getter（无 shadow attach → null；attachShadow 写点 own 面
+      // part05:4121 遮原型；引擎 proxy 元素 part04 trap 先行不经此）。
+      try { Object.defineProperty(_k105Ep, 'shadowRoot', { get: _setFn(function () {
+        if (!(this instanceof globalThis.Element)) throw new TypeError('Illegal invocation');
+        return null;
+      }, 'get shadowRoot', 0), set: undefined, enumerable: true, configurable: true }); } catch (_eK105sr) {}
+      // classList：[PutForwards=value]——set 函数形（保留既有 getter，其 instanceof
+      // 守卫已供 get.call({}) throw）。转发 `this.classList.value = v`——wrong-this
+      // 经 getter throw；plain 元素 stamp value 访问器同步 class 属性（part03
+      // _zwMClassListFor 本刀配套）。
+      var _k105ClD = null;
+      try { _k105ClD = Object.getOwnPropertyDescriptor(_k105Ep, 'classList'); } catch (_eK105clg) {}
+      if (_k105ClD && _k105ClD.get) {
+        try {
+          Object.defineProperty(_k105Ep, 'classList', {
+            get: _k105ClD.get,
+            set: _setFn(function (v) {
+              if (!(this instanceof globalThis.Element)) throw new TypeError('Illegal invocation');
+              this.classList.value = v;
+            }, 'set classList', 1),
+            enumerable: true, configurable: true });
+        } catch (_eK105cls) {}
+      }
+      // onfullscreenchange/onfullscreenerror（EventHandler 对，Element partial）。
+      var _k105ElEv = [
+        ['onfullscreenchange', '__zwElOnFsc105'],
+        ['onfullscreenerror', '__zwElOnFse105'],
+      ];
+      for (var _k105ei = 0; _k105ei < _k105ElEv.length; _k105ei++) {
+        (function (nm, slot) {
+          try {
+            Object.defineProperty(_k105Ep, nm, {
+              get: _setFn(function () {
+                if (!(this instanceof globalThis.Element)) throw new TypeError('Illegal invocation');
+                var _v = this[slot];
+                return _v === undefined ? null : _v;
+              }, 'get ' + nm, 0),
+              set: _setFn(function (v) {
+                if (!(this instanceof globalThis.Element)) throw new TypeError('Illegal invocation');
+                this[slot] = v;
+              }, 'set ' + nm, 1),
+              enumerable: true, configurable: true });
+          } catch (_eK105ee) {}
+        })(_k105ElEv[_k105ei][0], _k105ElEv[_k105ei][1]);
+      }
+      // requestFullscreen（Promise op——promise 拒因 TypeError；引擎 proxy 元素
+      // part04 trap（bridge 全实现）先行不经此）。
+      try { Object.defineProperty(_k105Ep, 'requestFullscreen', { value: _setFn(function () {
+        if (!(this instanceof globalThis.Element)) return Promise.reject(new TypeError('Illegal invocation'));
+        return Promise.reject(new TypeError('Failed to execute \'requestFullscreen\' on \'Element\': API can only be initiated from a user gesture'));
+      }, 'requestFullscreen', 0), writable: true, enumerable: true, configurable: true }); } catch (_eK105rf) {}
+      // @@unscopables：ChildNode 4＋ParentNode 3＋slot（dom.idl 145-148/124-126/371
+      // ＋Element includes 151/135）——原型缺席使 prototype-object unscopables 测试
+      // 与 8 成员 unscopable 断言双红。
+      try {
+        Object.defineProperty(_k105Ep, Symbol.unscopables, {
+          value: _k85Unscopables(['before', 'after', 'replaceWith', 'remove',
+            'prepend', 'append', 'replaceChildren', 'slot']),
+          writable: false, enumerable: false, configurable: true });
+      } catch (_eK105eus) {}
+    }
+
+    // ---- AbortSignal.prototype.onabort ----（EventHandler 对；值面 null 归一）
+    var _k105Ap = globalThis.AbortSignal && globalThis.AbortSignal.prototype;
+    if (_k105Ap) {
+      try {
+        Object.defineProperty(_k105Ap, 'onabort', {
+          get: _setFn(function () {
+            if (!(this instanceof globalThis.AbortSignal)) throw new TypeError('Illegal invocation');
+            var _v = this.__zwOnAbort105;
+            return _v === undefined ? null : _v;
+          }, 'get onabort', 0),
+          set: _setFn(function (v) {
+            if (!(this instanceof globalThis.AbortSignal)) throw new TypeError('Illegal invocation');
+            this.__zwOnAbort105 = v;
+          }, 'set onabort', 1),
+          enumerable: true, configurable: true });
+      } catch (_eK105oa) {}
+    }
+
+    // ---- DOMTokenList.prototype iterable 五件套 ----（dom.idl iterable<DOMString>；
+    // 链面为 Object.prototype 泛化臂形，spec 成员显式挂原型——NodeList 同构）
+    var _k105Tp = globalThis.DOMTokenList && globalThis.DOMTokenList.prototype;
+    if (_k105Tp) {
+      var _k105DtlIt = [
+        ['forEach', Array.prototype.forEach],
+        ['entries', Array.prototype.entries],
+        ['keys', Array.prototype.keys],
+        ['values', Array.prototype.values],
+      ];
+      for (var _k105ti = 0; _k105ti < _k105DtlIt.length; _k105ti++) {
+        try {
+          Object.defineProperty(_k105Tp, _k105DtlIt[_k105ti][0], {
+            value: _k105DtlIt[_k105ti][1], writable: true, enumerable: true, configurable: true });
+        } catch (_eK105dtl) {}
+      }
+      if (Array.prototype[Symbol.iterator]) {
+        try {
+          Object.defineProperty(_k105Tp, Symbol.iterator, {
+            value: Array.prototype[Symbol.iterator], writable: true, enumerable: false, configurable: true });
+        } catch (_eK105dti) {}
+      }
+      // stringifier 兼容的 @@toStringTag（刀101' 名单无 DOMTokenList）。
+      try {
+        var _k105Ttg = Object.getOwnPropertyDescriptor(_k105Tp, Symbol.toStringTag);
+        if (!_k105Ttg || _k105Ttg.value !== 'DOMTokenList') {
+          Object.defineProperty(_k105Tp, Symbol.toStringTag, { value: 'DOMTokenList', configurable: true });
+        }
+      } catch (_eK105ttg) {}
+    }
+  })();
+
 })();

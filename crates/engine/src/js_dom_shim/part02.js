@@ -7109,7 +7109,7 @@
                   } else {
                     _r254ev = { type: 'toggle', oldState: 'closed', newState: 'open', source: null, bubbles: false, cancelable: false };
                   }
-                  try { _r254ev.isTrusted = true; } catch (_eR254t) {}
+                  try { _r254ev._zwTrustedV = true; Object.defineProperty(_r254ev, 'isTrusted', { value: true, writable: true, configurable: true, enumerable: true }); } catch (_eR254t) {} // 刀105'b：槽写＋native own data 形兜底
                   try { _zwEvSetM(_r254ev, 'target', _r254el); } catch (_eR254t2) {}
                   _r254fn(_r254ev);
                 } catch (_eR254f) {}
