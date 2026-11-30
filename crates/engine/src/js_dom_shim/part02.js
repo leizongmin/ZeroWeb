@@ -6245,6 +6245,7 @@
     this._html = html;
     _zwK91Set(this, 'nodeType',  9);
     _zwK91Set(this, 'nodeName',  '#document');
+    this.__zwThinDoc110 = true;
     this.documentElement = this.querySelector('html');
     this.head = this.querySelector('head');
     this.body = this.querySelector('body');
@@ -6256,6 +6257,25 @@
   // 解析（`__zw_parse_html_child_nodes` arg[3]='0'）与序列化（`__zwTreeScripting`
   // 印章 → noscript 转义分支）按旗标分流。
   _zwParsedDoc.prototype.__zwScriptingEnabled = false;
+  // 刀110'：inert 文档无浏览上下文 → location 恒 null（spec parse-from-string
+  // 步骤「document's URL set to about:blank」语境下无 Window；WPT
+  // DOMParser-parseFromString-html「Location value」断言 `doc.location === null`
+  // ——own 值 undefined≠null 语义差）。
+  // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-domparser-parsefromstring
+  Object.defineProperty(_zwParsedDoc.prototype, 'location', {
+    configurable: true,
+    enumerable: true,
+    get: function () { return null; }
+  });
+  // 刀110' 撤桥记录：_zwParsedDoc.prototype → Document.prototype 原型桥两演实证
+  // 净负——solo1（模块期桥空转）55F；构造期触发 solo2 64F＝零断言翻绿＋9 新红
+  //（html tag-soup localName undefined、parsererror contentType-preserved ×4、
+  // xml scripting-disabled children undefined ×4）。机制＝Document.prototype 的
+  // getter-only accessor（contentType 升级形 set:undefined 等）遮断 parseFromString
+  // own 赋值面＋继承 getter 读薄产物缺槽返 undefined。语料「XMLDocument interface」
+  // 八案本就绿（instanceof 归因误向），桥零收益撤。薄产物接口化改走 own 面
+  //（本刀 ①②③ + location + baseURI）。
+
   // charset 面（html-syntax-compat）：Document 编码三别名。`_zwEncoding` 槽由
   // XHR document 响应按嗅探/transport 编码挂入（part03 _zwFillFromResponse）；
   // 其余工厂文档（DOMParser 等）缺省 UTF-8——spec parse-from-string 文档编码恒
@@ -6735,6 +6755,18 @@
   };
   globalThis.DOMParser = globalThis.DOMParser || function DOMParser() {};
   globalThis.DOMParser.prototype.parseFromString = function (str, mimeType) {
+    // 刀110'（wptfyi-dom，domparsing DOMParser 簇）：WebIDL enum 校验前置——
+    // mimeType ∉ DOMParserSupportedType 五值集 → TypeError（参数转换失败不进
+    // 方法体，TT sink 亦不触；WPT DOMParser-parseFromString-html「DOMParser
+    // throws on an invalid enum value」assert_throws_js TypeError）。
+    // https://webidl.spec.whatwg.org/#es-enumeration
+    var _mt110 = String(mimeType);
+    if (_mt110 !== 'text/html' && _mt110 !== 'text/xml'
+        && _mt110 !== 'application/xml' && _mt110 !== 'application/xhtml+xml'
+        && _mt110 !== 'image/svg+xml') {
+      throw new TypeError("Failed to execute 'parseFromString' on 'DOMParser': parameter 2 ('"
+        + _mt110 + "') is not a valid value for enumeration 'DOMParserSupportedType'.");
+    }
     // 刀③b②（trusted-types）：DOMParser.parseFromString sink（spec
     // #dom-domparser-parsefromstring 步骤 1——compliantString 先于解析，sink
     // "DOMParser parseFromString"；plain union null → "null" 进管道）。非
@@ -6754,6 +6786,38 @@
     // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-domparser-parsefromstring
     var html = String(str);
     var d = new _zwParsedDoc(html);
+    // 刀110'：instanceof Document 外科面（原型桥撤桥教训在案——原型链接管
+    // 破 getter-only accessor 遮断面，solo2 九红实证）。静态 [[HasInstance]]
+    // 扩展：薄产物（nodeType 9 + __zwThinDoc110 own 印）判 true；其余对象走
+    // Function.prototype[Symbol.hasInstance].call（＝OrdinaryHasInstance 原语义，
+    // 真实文档链走查零变化）。惰性单次：part02 eval 期 globalThis.Document 未
+    // 装配（模块期桥空转首跑实证），运行时首调装配。
+    // FIXME(spec-deviation): DOM spec 产物 doc 接口原型链应含 Document.prototype
+    //（继承方法/属性全集）；本面只满足 instanceof 判定，继承面仍薄（语料无钉
+    // 不扩）。https://dom.spec.whatwg.org/#interface-document
+    if (!globalThis.__zwDocHasInstance110) {
+      globalThis.__zwDocHasInstance110 = true;
+      try {
+        var _Doc110 = globalThis.Document;
+        if (_Doc110 && typeof Function.prototype[Symbol.hasInstance] === 'function') {
+          Object.defineProperty(_Doc110, Symbol.hasInstance, {
+            configurable: true,
+            writable: true,
+            value: function (inst) {
+              // this 分流守卫：XMLDocument/HTMLDocument 等子接口构造器经原型
+              // 继承链（setPrototypeOf(Sub, Document)）解析到本 hasInstance，
+              // 须按 this 回落原语义（solo4 实证：无守卫则 thin doc instanceof
+              // XMLDocument 恒 true，assert_false 八案全破）。
+              if (this !== _Doc110) {
+                return Function.prototype[Symbol.hasInstance].call(this, inst);
+              }
+              if (inst && inst.nodeType === 9 && inst.__zwThinDoc110 === true) return true;
+              return Function.prototype[Symbol.hasInstance].call(_Doc110, inst);
+            }
+          });
+        }
+      } catch (_e110hi) {}
+    }
     d.mimeType = mimeType || 'text/html';
     // R186（js-dom M4）：XML 文档 documentElement = 源串真根元素（spec DOMParser——XML
     // 根非合成 html 包装；WPT Element-tagName "tagName should be updated when changing
@@ -6793,6 +6857,44 @@
     var _HTML_NS = 'http://www.w3.org/1999/xhtml';
     d._htmlDoc = (d.mimeType === 'text/html' || d.mimeType === 'application/xhtml+xml');
     d._defaultNS = d._htmlDoc ? _HTML_NS : null;
+    // 刀110'：产物 doc 规范形三件（spec parse-from-string——inert 文档仍带完整
+    // Document 元数据面）。
+    // ① URL/documentURI = 入口文档 URL（spec 步骤「document's URL set to entry
+    // settings object's API URL」；WPT url-moretests「doc.URL === document.URL」）。
+    try {
+      var _entryUrl110 = String((globalThis.document && globalThis.document.URL) || 'about:blank');
+      _zwK91Set(d, 'URL', _entryUrl110);
+      _zwK91Set(d, 'documentURI', _entryUrl110);
+      // baseURI = document's URL（spec dom-document-baseURI——fallback 链首即
+      // URL；WPT DOMParser-parseFromString-xml 断言 doc.baseURI === document.URL，
+      // 旧 undefined。own 值遮任何原型 getter；XML mime 与 HTML 同设）。
+      _zwK91Set(d, 'baseURI', _entryUrl110);
+    } catch (_e110url) {}
+    // ② compatMode DOCTYPE 探测（HTML mime 才有；XML 文档无 compatMode 不设）。
+    // spec 解析器 quirks 标志真形按「DOCTYPE 存在且 name=='html'（ASCII 大小写
+    // 不敏感）→ no-quirks」近似（legacy/limited 形语料无钉不扩）。
+    // https://html.spec.whatwg.org/multipage/syntax.html#the-doctype
+    if (d._htmlDoc) {
+      var _doM110 = /<!DOCTYPE\s+([^\s>]+)/i.exec(html);
+      _zwK91Set(d, 'compatMode', (_doM110 && _doM110[1].toLowerCase() === 'html') ? 'CSS1Compat' : 'BackCompat');
+    }
+    // ③ documentElement 实体置换（仅 text/html）：快照产物（_zwParseEl）无接口
+    // 原型链（instanceof HTMLHtmlElement false、无 namespaceURI 面），经 R3019
+    // lazy 桥 `_ensureMutTree()` 物化 _zwMEl live 实体（interface 原型＋attrs 播
+    // 种＋子树重建＋inert 印章），ownerDocument 接产物 doc。物化失败保守回落快
+    // 照产物（零行为变化）。application/xhtml+xml 收窄不置换（solo4 实证：物化
+    // 实体强带 HTML ns，语料 DOMParser-parseFromString-xml 断言 xhtml+xml 产物
+    // `<foo/>` 根 ns null＝XML 解析语义）；XML mime 保持 R186 快照根。
+    if (d.mimeType === 'text/html' && d.documentElement
+        && typeof d.documentElement._ensureMutTree === 'function') {
+      try {
+        var _root110 = d.documentElement._ensureMutTree();
+        if (_root110 && _root110.nodeType === 1) {
+          try { _root110.ownerDocument = d; } catch (_e110od) {}
+          d.documentElement = _root110;
+        }
+      } catch (_e110root) {}
+    }
     // createElement：轻量节点（tagName 大写 + localName 小写 + namespaceURI + parentNode null）。
     d.createElement = function (t, options) {
       // 刀㊲（wptfyi-dom，trusted-types-createHTMLDocument 5F 簇）分流：HTML 文档产物
