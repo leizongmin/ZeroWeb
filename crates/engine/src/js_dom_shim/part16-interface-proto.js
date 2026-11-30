@@ -293,9 +293,35 @@
     for (var _k89no = 0; _k89no < _k89NiOps.length; _k89no++) {
       (function (op) {
         var old2 = Object.getOwnPropertyDescriptor(_k80Ni, op);
-        if (!old2 || typeof old2.value !== 'function') return;
+        if (old2 && typeof old2.value === 'function') {
+          Object.defineProperty(_k80Ni, op, {
+            value: old2.value,
+            writable: true, enumerable: true, configurable: true,
+          });
+          return;
+        }
+        // 刀104'（wptfyi-dom DC-2，2026-11-30）：原型 3 op 槽实现——刀89 循环对
+        // 原型缺席 op 直接跳过（idlharness do_interface_member_asserts
+        // assert_own_property 首断「NodeIterator interface: operation
+        // nextNode/previousNode/detach()」×2 页红）。工厂产物（part06
+        // _makeNodeWalker own 闭包）经刀87/94 mask 隐藏 own（assert_inherits 链面
+        // 要求原型持有），故在原型补 brand check 包装器（do_member_operation_asserts
+        // this=null/{} throw TypeError 面，同上 5 accessor instanceof 判形）委托
+        // _zwMaskRawOf(this)[op] own 实现体（闭包状态 refNodeVal/active 语义零
+        // 变化；无参操作 req=0 不装 arity 门壳）。name/length 钉（.length===
+        // minOverloadLength=0、.name===op 断言）；w/e/c:true 规范形（spec
+        // interface-prototype-object）。
+        var fn = function () {
+          if (!(this instanceof _k89NiI)) throw new TypeError('Illegal invocation');
+          var raw = (typeof _zwMaskRawOf === 'function') ? _zwMaskRawOf(this) : undefined;
+          var impl = raw ? raw[op] : undefined;
+          if (typeof impl !== 'function') return undefined;
+          return impl.apply(this, arguments);
+        };
+        try { Object.defineProperty(fn, 'name', { value: op, configurable: true }); } catch (_k104nn) {}
+        try { Object.defineProperty(fn, 'length', { value: 0, configurable: true }); } catch (_k104nl) {}
         Object.defineProperty(_k80Ni, op, {
-          value: old2.value,
+          value: fn,
           writable: true, enumerable: true, configurable: true,
         });
       })(_k89NiOps[_k89no]);

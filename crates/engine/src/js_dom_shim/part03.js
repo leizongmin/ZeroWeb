@@ -2026,12 +2026,27 @@
       // property on prototype object must throw TypeError」；k88 getter 同形）。
       // enumerable:true＋getter name 规范形「get X」（idlharness enumerable/name
       // 断言链——k90 attr accessor enumerable 先例 ADDED=0）。
-      Object.defineProperty(globalThis.Attr.prototype, 'value', { set: _r122Set, get: function () {
+      // 刀104'（链式揭示③）：setter brand check（WebIDL attribute setter 对非平台
+      // 对象 this 抛 TypeError，https://webidl.spec.whatwg.org/#es-attributes——
+      // idlharness「calling setter on wrong object type must throw TypeError」；
+      // 刀103' getter 同形 instanceof 判）。共享 _r122Set 无法按 accessor 命名
+      //（desc.set.name 断言 "set <name>"），逐 accessor 包层（length 1 天然、
+      // name 钉；内部写点仅实例接收者——part05:3863 setAttribute 同步臂等经
+      // _zwMakeAttr 产物 instanceof Attr 恒真，零行为变化）。
+      var _k104BrandSet = function (nm) {
+        var fn = function (v) {
+          if (!(this instanceof globalThis.Attr)) throw new TypeError('Illegal invocation');
+          return _r122Set.call(this, v);
+        };
+        try { Object.defineProperty(fn, 'name', { value: 'set ' + nm, configurable: true }); } catch (_eK104sn) {}
+        return fn;
+      };
+      Object.defineProperty(globalThis.Attr.prototype, 'value', { set: _k104BrandSet('value'), get: function () {
         if (!(this instanceof globalThis.Attr)) throw new TypeError('Illegal invocation');
         return this._r122V != null ? this._r122V : '';
       }, enumerable: true, configurable: true });
       try { Object.defineProperty(Object.getOwnPropertyDescriptor(globalThis.Attr.prototype, 'value').get, 'name', { value: 'get value', configurable: true }); } catch (_eK103avn) {}
-      Object.defineProperty(globalThis.Attr.prototype, 'nodeValue', { set: _r122Set, get: function () {
+      Object.defineProperty(globalThis.Attr.prototype, 'nodeValue', { set: _k104BrandSet('nodeValue'), get: function () {
         if (!(this instanceof globalThis.Attr)) throw new TypeError('Illegal invocation');
         return this._r122V != null ? this._r122V : '';
       }, enumerable: true, configurable: true });
@@ -2040,7 +2055,7 @@
       // attribute, then set an attribute value」https://dom.spec.whatwg.org/
       // #dom-node-textcontent ）：与 value/nodeValue 同源 accessor——WPT
       // set-attributes-require-* Node.textContent 行（sink 抛 + 非sink 写传播）。
-      Object.defineProperty(globalThis.Attr.prototype, 'textContent', { set: _r122Set, get: function () { return this._r122V != null ? this._r122V : ''; }, configurable: true });
+      Object.defineProperty(globalThis.Attr.prototype, 'textContent', { set: _k104BrandSet('textContent'), get: function () { return this._r122V != null ? this._r122V : ''; }, configurable: true });
     } catch (_eD122) {}
   })();
   // R194（js-dom M4）：ShadowRoot 构造器占位（WPT attach-shadow-realm-after-adoption
@@ -32554,6 +32569,17 @@ return e;
           if (n7.childNodes && !n7.childNodes.__zwLiveNL) n7.childNodes.__zwLiveNL = true;
         } catch (_eK92pi) {}
         _zwMDefineSiblings(n7);
+        // 刀104'（wptfyi-dom DC-2，2026-11-30）：PI 补 NonDocumentTypeChildNode 兄弟
+        // accessor（spec https://dom.spec.whatwg.org/#nondocumenttypechildnode）——
+        // _zwMDefineSiblings 无父臂不装 previousElementSibling/nextElementSibling
+        //（实例 own 无供值 → CharacterData.prototype deleg getter `_o[name]` 重入读
+        // 自环返 undefined ≠ spec null）。复用模块级共享描述符（Text/Element 同款
+        // this 形闭包，无父臂返 null），装在 mask 前入快照（assert_inherits：own 被
+        // 遮蔽 hasOwnProperty false＋in 链 true）。
+        try {
+          Object.defineProperty(n7, 'previousElementSibling', _zwDescPrevElementSibling);
+          Object.defineProperty(n7, 'nextElementSibling', _zwDescNextElementSibling);
+        } catch (_eK104pi) {}
         // 刀92：own 遮蔽伪装（doc/n8 同刀位）——重指置于 CharacterData 方法 attach
         // **之前**：`_zwAttachCharacterDataMethods` 闭包捕**形参值**（appendData/
         // deleteData 族的 mutation 通知以捕获身份比对 Range 容器——raw 捕获＝边界
@@ -35156,6 +35182,33 @@ return e;
       },
       configurable: true, enumerable: true,
     });
+    // 刀104'（wptfyi-dom DC-2，2026-11-30）：Attr Node-tree 槽供值——spec Attr 无子
+    // （https://dom.spec.whatwg.org/#interface-attr 父/兄弟/子恒空）。_zwMakeAttr 旧无
+    // 供值 → Node.prototype k91 accessor 族 deleg `_o[name]` 重入读自环返 undefined
+    //（og v5 基线契约不可动，修槽供值侧）——idlharness do_interface_attribute_asserts
+    // assert_type_is「expected null got undefined」×6＋childNodes「instanceof
+    // NodeList expected true」×1（attributes[0] 少参簇）。childNodes 空数组盖
+    // __zwLiveNL 印（Symbol.hasInstance 判——doctype childNodes [] 缺印同形）。
+    _zwK91Set(a, 'parentNode', null);
+    _zwK91Set(a, 'parentElement', null);
+    _zwK91Set(a, 'previousSibling', null);
+    _zwK91Set(a, 'nextSibling', null);
+    _zwK91Set(a, 'firstChild', null);
+    _zwK91Set(a, 'lastChild', null);
+    try {
+      var _k104Acn = [];
+      _k104Acn.__zwLiveNL = true;
+      _zwK91Set(a, 'childNodes', _k104Acn);
+    } catch (_eK104acn) {}
+    // 刀104' 追补（k104b1 回归定谳）：Attr raw 补 own hasChildNodes——Node.prototype
+    // hasChildNodes 是 k80 路由形（_k80DefOp 读 this[name] 找真实现），Attr 无 own
+    // → 重入读自环（__zwK80Route 命中）抛 TypeError('Illegal invocation')。childNodes
+    // 槽供值后 Range surroundContents R210 partial check 的 `!cac.childNodes` 早退臂
+    // 对 Attr-rooted range 不再命中 → 遍历真调 hasChildNodes() → 期望
+    // HierarchyRequestError 前先 TypeError（WPT Range-attribute-nodes
+    // "surroundContents() on an Attr-rooted range throws" 1F 回归）。spec：Attr
+    // 无子恒 false（https://dom.spec.whatwg.org/#dom-node-haschildnodes）。
+    a.hasChildNodes = function () { return false; };
     // R152（js-dom M4）：Attr 的 namespace 查找经 **ownerElement**（spec
     // `dom-node-lookupnamespaceuri`——Attr 沿其 owner 元素的上下文查找；disconnected
     // （ownerElement null）恒 null——WPT "Disconnected Attr"；挂接后命中宿主声明

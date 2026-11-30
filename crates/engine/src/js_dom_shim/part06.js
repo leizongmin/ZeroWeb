@@ -11191,6 +11191,25 @@
           Object.setPrototypeOf(dt, globalThis.DocumentType.prototype);
         }
       } catch (_e317dt) {}
+      // 刀104'（wptfyi-dom DC-2，2026-11-30）：doctype 槽供值侧补齐——①childNodes
+      // 空数组盖 __zwLiveNL 印（assert_type_is 经 NodeList Symbol.hasInstance 判，
+      // [] 无印 instanceof false——idlharness「DocumentType interface: attribute
+      // childNodes」×1）；②baseURI accessor（Node k91 deleg 自环返 undefined，
+      // og v5 基线契约不可动——与 _zwMakeAttr R130 同形：文档基 URL 优先、
+      // location.href、about:blank 回落）。装在 mask 前入快照。
+      try {
+        if (dt.childNodes && !dt.childNodes.__zwLiveNL) dt.childNodes.__zwLiveNL = true;
+        Object.defineProperty(dt, 'baseURI', {
+          get: function () {
+            try {
+              if (typeof globalThis._zwDocBaseURL === 'function') return globalThis._zwDocBaseURL();
+              return globalThis.location ? String(globalThis.location.href) : 'about:blank';
+            }
+            catch (_eK104dtu) { return 'about:blank'; }
+          },
+          configurable: true, enumerable: true,
+        });
+      } catch (_eK104dt) {}
       // 刀87（wptfyi-dom must-inherit）：主文档 doctype 同款 own 遮蔽伪装
       //（idlharness DocumentType 面 obj = document.doctype）。重指同上——闭包
       // 方法与挂树对象身份统一。
