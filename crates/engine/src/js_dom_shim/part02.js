@@ -7086,18 +7086,87 @@
     return d;
   };
 
-  // XMLSerializer（R2818）——节点 → HTML/XML 字符串（serializeToString，SVG 导出 / XML utils / 序列化对比高频）。
-  // 委托节点既有 outerHTML（sel-based 经 __zw_get_outer_html / handle 经 innerHTML 回落）+ text/comment nodeValue。
-  // **已知限制**：与 DOMParser 对称——仅 HTML 序列化（无真 XML namespace 声明），document 节点取 documentElement。
+  // XMLSerializer（R2818）——serializeToString 节点 → XML 模式字符串（SVG 导出 / XML utils / 序列化对比高频）。
+  // 刀98 起按 DOM Parsing and Serialization §XML serialization 实装（此前委托 outerHTML＝HTML 序列化）：
+  // 元素递归（无子自闭合 `<a/>`、属性 XML 转义）、text（& < > 转义）、CDATA `<![CDATA[...]]>`、
+  // PI `<?target data?>`（空 data 亦留空格＝spec 拼接序）、comment `<!--...-->`、
+  // DocumentType `<!DOCTYPE name [PUBLIC "p"] [SYSTEM "s"]>`（id 段原样拼接不转义，spec serialize a
+  // DocumentType）、fragment 子项拼接。document 节点取 documentElement。
+  // **已知限制**：无 namespace prefix 机——不产 xmlns 声明、不做前缀解析/生成（DOM-Parsing #47/#45
+  // 等 prefix 案未覆，WPT XMLSerializer-serializeToString 大半钉面在此）；属性名原样输出
+  // （xmlns:* 冗余剔除未做）；document 不序列化自身 doctype 子节点。
   globalThis.XMLSerializer = globalThis.XMLSerializer || function XMLSerializer() {};
+  // 属性值转义（spec https://w3c.github.io/DOM-Parsing/#dfn-serializing-an-attribute-value）：
+  // `&`→`&amp;`、`<`→`&lt;`、`>`→`&gt;`、`"`→`&quot;`、\t\n\r→数值实体（roundtrip 必需）。
+  function _zwXmlEscAttr(v) {
+    return String(v)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/\t/g, '&#9;').replace(/\n/g, '&#xA;')
+      .replace(/\r/g, '&#xD;');
+  }
+  // text 转义：仅 `&`/`<`/`>`（spec serialize a Text 节点最小集）。
+  function _zwXmlEscText(v) {
+    return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  // XML 模式节点序列化核心（spec https://w3c.github.io/DOM-Parsing/#xml-serialization）。
+  // tag 源取 localName（探针定谳：DOMParser 代理世界 nodeName 大写化而 localName 保原样；
+  // SVG 两世界 createElementNS/parse 修正表三读全保 camelCase——localName 处处保形）。
+  function _zwXmlSerializeNode(n) {
+    var t = n.nodeType;
+    if (t === 1) { // Element：无子自闭合 `<a/>`（XML 模式，void 元素同样按子树有无判定）
+      var tag = (n.localName != null && n.localName !== '') ? n.localName : n.nodeName;
+      var out = '<' + tag;
+      var as = n.attributes;
+      if (as && as.length) { // 活属性集（M-world 标准面；DOMParser 代理 setAttribute 后物化且从 _attrs 播种）
+        for (var i = 0; i < as.length; i++) {
+          var a = as[i];
+          if (a == null) continue;
+          var av = a.value != null ? a.value : (a.nodeValue != null ? a.nodeValue : '');
+          out += ' ' + (a.name != null ? a.name : a.nodeName) + '="' + _zwXmlEscAttr(av) + '"';
+        }
+      } else if (n._attrs) { // DOMParser 代理世界（_zwParseEl）：解析树属性存 _attrs 平面 map（.attributes 未物化）
+        for (var an in n._attrs) {
+          if (!Object.prototype.hasOwnProperty.call(n._attrs, an)) continue;
+          out += ' ' + an + '="' + _zwXmlEscAttr(n._attrs[an]) + '"';
+        }
+      }
+      var kids = n.childNodes;
+      if (!kids || !kids.length) return out + '/>';
+      out += '>';
+      for (var j = 0; j < kids.length; j++) {
+        if (kids[j] != null) out += _zwXmlSerializeNode(kids[j]);
+      }
+      return out + '</' + tag + '>';
+    }
+    if (t === 3) return _zwXmlEscText(n.data != null ? n.data : (n.nodeValue != null ? n.nodeValue : '')); // Text
+    if (t === 4) return '<![CDATA[' + String(n.data != null ? n.data : '') + ']]>'; // CDATASection
+    if (t === 7) return '<?' + n.target + ' ' + String(n.data != null ? n.data : '') + '?>'; // ProcessingInstruction
+    if (t === 8) return '<!--' + String(n.data != null ? n.data : '') + '-->'; // Comment
+    if (t === 10) { // DocumentType：publicId 有→PUBLIC 段；systemId 有→（无 public 时 SYSTEM）段；id 不转义
+      var dt = '<!DOCTYPE ' + n.name;
+      var pid = String(n.publicId != null ? n.publicId : '');
+      var sid = String(n.systemId != null ? n.systemId : '');
+      if (pid !== '') dt += ' PUBLIC "' + pid + '"';
+      if (sid !== '') dt += (pid !== '' ? ' "' : ' SYSTEM "') + sid + '"';
+      return dt + '>';
+    }
+    if (t === 11) { // DocumentFragment：子项拼接（无 xmlns 声明机，见已知限制）
+      var fOut = '';
+      var fKids = n.childNodes;
+      if (fKids) {
+        for (var k = 0; k < fKids.length; k++) {
+          if (fKids[k] != null) fOut += _zwXmlSerializeNode(fKids[k]);
+        }
+      }
+      return fOut;
+    }
+    return ''; // 其余（Attr nodeType 2 / 不识别）→ 空串
+  }
   globalThis.XMLSerializer.prototype.serializeToString = function (node) {
     if (node == null) return '';
     var n = node.nodeType === 9 ? node.documentElement : node; // Document → documentElement
     if (n == null) return '';
-    // 元素（nodeType 1）→ outerHTML；text/comment（3/8）→ nodeValue/data；其余 best-effort outerHTML。
-    if (n.nodeType === 3 || n.nodeType === 8) return String(n.nodeValue != null ? n.nodeValue : n.data || '');
-    var oh = n.outerHTML;
-    return oh != null ? String(oh) : '';
+    return _zwXmlSerializeNode(n);
   };
 
   // URL——WHATWG URL 解析 + 组件 setter（R2778 解析 + R2780 setter/双向 searchParams 同步）。委托 host
