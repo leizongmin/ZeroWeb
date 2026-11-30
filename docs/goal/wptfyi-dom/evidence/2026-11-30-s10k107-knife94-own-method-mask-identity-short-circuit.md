@@ -2,7 +2,7 @@
 
 **日期** 2026-11-30\
 **刀位** own 方法副本域——工厂产物 own 面补齐（idlharness `assert_own_property`/`assert_inherits` 接收者解析到工厂 own 方法副本时前置红）\
-**刀体提交** `55848b7cd`（part02 +21 / part03 +40 / part05 +5 / part06 +257 / part16-interface-proto 2，共 +310/−15）\
+**刀体提交** `158c02594`（rebase 后定锚；rebase 前本地号 `55848b7cd`，patch-id `a272a7e4a37b` 重放保真。part02 +21 / part03 +40 / part05 +5 / part06 +257 / part16-interface-proto 2，共 +310/−15）\
 **判读二进制** BIN_MD5 `4cc6da06d4f427e703cbe333ba591266`（v6 终形）\
 **基线锚** k93（刀93 收编形，solo F 325 / dom F 335 / TT F 14 / SAN F 5）
 
@@ -64,3 +64,13 @@ zz-k94diag-probe.html（createTextNode→createRange→setStart/setEnd→deleteD
 ## census
 
 **+185 → 87,646，距 DC-3 ≥94,093 余 6,447**。残面挂账：五族 27 行（上文）＋too-few-args 余 152 行之 own 副本域部分＋proper-type 90＋other 83。
+
+## rebase 与 HEAD 复验（bin `a13441714ec2eb3fb850e28df1a6ec5b`）
+
+推送前 `pull --rebase` 并入上游 05 html 流刀94-99 与 06 css 流 k180（12 提交，shim 面 part01 +263/part02 +162/part03 +9/part04 +99/part14-trusted-sinks +118）。三项闭合后重放有效：
+
+1. **patch-id 恒等**（`a272a7e4a37b`）＝刀94 patch 重放字节保真；
+2. **hunk 域不相交**：part03 上游 @18199/@18380 vs 本刀 @20162/@28245/@28262/@28440/@34904；part02 上游 @7086/@9877 vs 本刀 @1482；
+3. **HEAD 五腿复验**（bin `a13441714`）：solo 140F 对 v6 R=0/A=0、dom 177F 对 v6 R=0/A=0（对 k93 REMOVED=185/ADDED=27 恒等）、san 5F 恒等、ref 0 Fail——上游兄弟刀零本流面影响。
+
+**可归因回退一笔**：TT 腿 14→15，新增 1 行 `block-string-assignment-to-text-and-url-sinks.html :: Setting SVGScriptElement.innerText to a plain string`——归因上游刀95 `c48b4456e`（innerText setter 重写触碰 TT sink 块赋值路径），非刀94 机制（v6 与 k93 TT 14F 恒等）。留账跨流协调（innerText setter 归 html 流刀95 写面），待下轮修复或上游收编。
