@@ -2245,7 +2245,9 @@ pub fn apply_property_value_with_quirks(
         // G1A marker（电池 FM 门）＋interpolate-size 计算值存储站
         // （css-values-5 §interpolate-size：`numeric-only | allow-keywords`）：
         // 写面文法门 validate 臂已拒 invalid 形，此处存计算值供 gCS 回读；
-        // 非继承。动画插值消费未接线——FIXME: 随 S2-symbolic/K-B 接通道。
+        // Inherited: yes（隐式继承臂在 inheritance.rs，显式 inherit/unset 在
+        // inherit.rs——k182 刀接线）。动画插值消费未接线——FIXME: 随
+        // S2-symbolic/K-B 接通道。
         // https://drafts.csswg.org/css-values-5/#interpolate-size
         "interpolate-size" => {
             style.interpolate_size = if value.trim().eq_ignore_ascii_case("allow-keywords") {

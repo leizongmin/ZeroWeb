@@ -35,6 +35,9 @@ use crate::animation::{AnimationClock, AnimationConfig, InterpolatedProperty, ap
 
 // k180：pipeline 泵槽污染门消费（模块私有边界内转发，pipeline 不触
 // computed_style_cache 私有模块）。
+/// k182 泵槽污染过滤消费（pipeline apply_animation_overrides width/height
+/// bare sizing 关键字插值不落样式槽——同 is_calc_size_form 模块边界转发）。
+pub(crate) use super::computed_style_cache::is_bare_sizing_keyword;
 pub(crate) use super::computed_style_cache::is_calc_size_form;
 
 /// 进程起点（单调墙钟锚——running 动画的求值时基；corpus 的 WAAPI 面全为

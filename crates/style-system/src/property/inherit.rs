@@ -27,6 +27,15 @@ pub fn inherit_property(parent: &ComputedStyle, child: &mut ComputedStyle, prope
             child.font_palette = parent.font_palette.clone();
             true
         }
+        // css-values-5 §interpolate-size Inherited: yes（wptfyi-css k182 刀）。
+        // 隐式继承（无级联值拷父链）在 inheritance.rs 补臂——本属性不在
+        // known_properties 白名单，上方填充循环不可达；本臂服务显式
+        // `inherit`/`unset` 关键字声明。
+        // <https://drafts.csswg.org/css-values-5/#interpolate-size>
+        "interpolate-size" => {
+            child.interpolate_size = parent.interpolate_size;
+            true
+        }
         "fill" | "stroke" => {
             // SVG2 presentation 属性（R4280/R5187 存储）：fill/stroke 均为继承属性
             //（SVG2 §fill-stroke Inherited: yes；apply.rs 注的「继承由后续切片补」

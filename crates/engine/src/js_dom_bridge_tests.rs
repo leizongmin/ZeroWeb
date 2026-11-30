@@ -497,3 +497,4 @@ include!("js_dom_bridge_tests/part192_k175_grid_template_interp_pins.rs");
 // 矩阵、WAAPI lane calc-size 端点对 consult＋bezier 超程 eased 透出、
 // fold_sizing_pair_px 双端布局折叠 lerp/负钳/外插（0*size 端点回填守卫钉）。
 include!("js_dom_bridge_tests/part193_k180_calc_size_anim_fold_pins.rs");
+include!("js_dom_bridge_tests/part194_k182_sizing_kw_interp_pins.rs");

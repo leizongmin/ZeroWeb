@@ -330,6 +330,20 @@ pub fn compute_inherited_style_with_quirks(
         }
     }
 
+    // interpolate-size 隐式继承（css-values-5 §interpolate-size：Inherited: yes，
+    // k182 刀）。该属性不在 known_properties 注册面（G1a 刀边界——apply/gCS/
+    // validate 通道直连 ComputedStyle 槽），上方填充循环不可达：非级联时在此
+    // 拷父链值。级联胜者（含 explicit initial）由主循环 apply 臂全权处理，
+    // 不进本块；显式 inherit/unset 关键字经 inherit_property 臂拷父。
+    // driving: calc-size animation 页 `:root{interpolate-size:allow-keywords}`
+    // 后代 .target——折叠门 kw×intrinsic-calc-size 族全 Fail 根因。
+    // https://drafts.csswg.org/css-values-5/#interpolate-size
+    if !cascaded.contains_key("interpolate-size")
+        && let Some(parent) = parent_style
+    {
+        style.interpolate_size = parent.interpolate_size;
+    }
+
     // R4448：延迟逻辑属性应用（见主循环处注释）——writing-mode/sideways 标记此时已定态
     //（显式声明主循环已应用、未声明则继承完成），物理映射不再依赖胜者 map 迭代序。
     // R4449：overlapping aliases 消解（css-cascade）——逻辑属性按**最终** writing-mode

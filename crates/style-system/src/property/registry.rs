@@ -692,6 +692,12 @@ impl PropertyRegistry {
                 | "border-spacing"
                 | "writing-mode"
                 | "color-scheme"
+                // css-values-5 §interpolate-size Inherited: yes（wptfyi-css k182 刀）——
+                // :root allow-keywords 祖先声明下传；unset/revert 关键字与关键帧
+                // unset 解析同表（隐式继承拷父在 inheritance.rs 补臂，属性不在
+                // known_properties 注册面）。
+                // <https://drafts.csswg.org/css-values-5/#interpolate-size>
+                | "interpolate-size"
         )
     }
 

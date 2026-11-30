@@ -5004,9 +5004,14 @@ pub(crate) fn apply_animation_overrides(
         // 插值不落样式槽——共享 applier 对嵌套/复杂表达式形部分解错值，槽污染
         // 顶掉 consult 链（canonicalize 字面域门 / fold 消费端门 / echo 静态）
         // 按形分信的服务（r6 切片嵌套臂 got 100px vs 级联静态 400px 实证）。
+        // k182（2026-11-30）：bare sizing 关键字形同域排除——kw 端点对的离散
+        // 翻转/连续 lerp 服务在 gCS consult 链按 interpolate-size 分域，泵槽
+        // 离散翻转值先写会顶掉 allow-keywords 页连续 lerp（css-values-5
+        // §interpolate-size）。普通 px 插值产出不受影响（引擎 tick 数值域）。
         props.retain(|p| {
             !matches!(p.name.as_str(), "width" | "height")
-                || !crate::js_dom_bridge::js_anim_registry::is_calc_size_form(&p.value)
+                || !(crate::js_dom_bridge::js_anim_registry::is_calc_size_form(&p.value)
+                    || crate::js_dom_bridge::js_anim_registry::is_bare_sizing_keyword(&p.value))
         });
         // M2-S1b：已导出通道的插值不落样式——paint 中性化基线 + compositor 采样
         // 承担该属性的可见值（RFC §2.3-1/3）。

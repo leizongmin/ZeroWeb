@@ -2056,6 +2056,39 @@ pub(crate) fn is_calc_size_intrinsic_basis(v: &str) -> bool {
     false
 }
 
+/// 非内嵌基单层 calc-size 静态字面解析（k182 消费端门③ 可行域，2026-11-30）：
+/// 基 ∈ {`any`, px 字面}（% 基出域由 [`is_fold_pair_domain`] % 门承载）、表达式
+/// ∈ {纯 px 字面, 恰为 `size`（px 基代入基值——b0 canonicalize 链同域实证）}
+/// → Some(px)；其余（any+size 项、`size * 2` 型复杂表达式、含 calc( 或嵌套、
+/// fit-content() 基、LP 基非 size 表达式）None 保持拒收。css-values-5 §8.2：
+/// 纯字面表达式与基无关（any 基同值）；`size` 项在 any 基不解析。返回未取整
+/// px f64（调用方 lerp 承接）。
+fn resolve_calc_size_non_intrinsic_literal_px(v: &str) -> Option<f64> {
+    let s = v.trim().to_ascii_lowercase();
+    let rest = s.strip_prefix("calc-size(")?;
+    if !rest.ends_with(')') {
+        return None;
+    }
+    let inner = &rest[..rest.len() - 1];
+    // 嵌套/函数基（含任何内层括号）一律不进字面域。
+    if inner.contains('(') {
+        return None;
+    }
+    let (basis, expr) = inner.split_once(',')?;
+    let basis = basis.trim();
+    let expr = expr.trim();
+    let px = |t: &str| t.strip_suffix("px").and_then(|n| n.trim().parse::<f64>().ok());
+    if let Some(b) = px(basis) {
+        // px 基：`size` 字面表达式代入基值；纯字面表达式与基无关。
+        return if expr == "size" { Some(b) } else { px(expr) };
+    }
+    if basis == "any" {
+        // any 基：纯字面表达式照常解析；size 项不可解析（None）。
+        return px(expr);
+    }
+    None
+}
+
 /// k180 端点对折叠域判定（r74 K-FOLD-EXIT）：端点对进「双端布局折叠 → px
 /// lerp」的域。r73 判读承继——GT-89 硬锚期望形全折叠 px（MIX 串合成全红
 /// 复演证伪），折叠 px 形即锚形。
@@ -2092,32 +2125,39 @@ pub(crate) fn fold_sizing_pair_px(
     to: &str,
     eased: f64,
 ) -> Option<String> {
-    // k180 双腿电池子测级差分定谳（2026-11-30）两类不进 lerp 的端点对，一律
-    // None 回落级联静态解（探针实证级联链 stretch/嵌套/any/LP 全解正确）：
-    // ① bare sizing 关键字端点——stretch↔calc-size 等为 spec 离散对
-    //（css-values-4 §8.5.6，allow-discrete 臂期望终值字面），连续 lerp 供
-    // 0→to 错值（b1 got 50/60/150px 序列实证 from 塌 0）；离散语义交级联
-    //（transition 已起则指定值=终值）与关键字折叠通道。
+    // ① bare sizing 关键字端点——无 interpolate-size:allow-keywords 时为 spec
+    // 离散对（css-values-4 §8.5.6，allow-discrete 臂期望终值字面），连续 lerp
+    // 供错值（k180 b1 got 50/60/150px 序列实证 from 塌 0）；allow-keywords 页
+    // 端点按静态折叠 used px 连续 lerp（css-values-5 §interpolate-size，
+    // 2026-11-30 k182 族谱实证 exp=lerp(端点静态折叠值) 连续形，插值页 300+
+    // 键域）；离散语义交级联（transition 已起则指定值=终值）与关键字折叠通道。
     // ② 嵌套 calc-size（`calc-size(` 出现 >1 次）——布局折叠链不解嵌套，部分
     // 解析产出错值 px（20 层嵌套臂 got 200/220px vs 级联静态 300px 实证）；
     // 深嵌套解析为独立 FIXME(nested-calc-size-resolve) 挂账。
-    if is_bare_sizing_keyword(from) || is_bare_sizing_keyword(to) {
+    let allow_kw = styles
+        .get(&nid)
+        .is_some_and(|s| s.interpolate_size == zero_style_system::property::InterpolateSize::AllowKeywords);
+    if (is_bare_sizing_keyword(from) || is_bare_sizing_keyword(to)) && !allow_kw {
         return None;
     }
     if from.matches("calc-size(").count() > 1 || to.matches("calc-size(").count() > 1 {
         return None;
     }
-    // ③ any/LP 基单层 calc-size 端点——布局折叠链对非内嵌基解析塌 0（k180
-    // 诊断针实证 `calc-size(any, 50px)` fold=Some(0.0) vs 级联静态 50px；LP 基
-    // `size` 代入同链未实现）→ None 回落 echo 静态（b0 行为：端点臂级联正确，
-    // 中程臂保持既有离散通道）。内嵌 sizing 关键字基（auto/min-content 等）
-    // 折叠链已实证正确，保留折叠 lerp 增益面。
-    let bad = |v: &str| is_calc_size_form(v) && !is_calc_size_intrinsic_basis(v);
-    if bad(from) || bad(to) {
-        return None;
-    }
-    let f = fold_sizing_value_layout_px(doc, nid, styles, prop, from);
-    let t = fold_sizing_value_layout_px(doc, nid, styles, prop, to);
+    // ③ 非内嵌基单层 calc-size 端点——布局折叠链对非内嵌基解析塌 0（k180
+    // 诊断针实证 `calc-size(any, 50px)` fold=Some(0.0) vs 级联静态 50px）；
+    // k182 起静态字面解析可行域放行（基 ∈ {any, px 字面} × 表达式 ∈ {纯 px
+    // 字面, `size` 字面（LP 基代入基值）}，与 canonicalize 字面域门同域同源），
+    // 不可行（any+size 项/复杂表达式/fit-content() 基）None 回落级联。内嵌
+    // sizing 关键字基折叠 lerp 增益面保持布局折叠通道。
+    let fold_ep = |v: &str| -> Option<f64> {
+        if is_calc_size_form(v) && !is_calc_size_intrinsic_basis(v) {
+            resolve_calc_size_non_intrinsic_literal_px(v)
+        } else {
+            fold_sizing_value_layout_px(doc, nid, styles, prop, v)
+        }
+    };
+    let f = fold_ep(from);
+    let t = fold_ep(to);
     let (f, t) = (f?, t?);
     let v = (f + (t - f) * eased).max(0.0);
     Some(format!("{}px", format_num_short(v)))

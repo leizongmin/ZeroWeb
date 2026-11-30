@@ -18383,13 +18383,20 @@
           // https://drafts.csswg.org/web-animations-1/#processing-a-keyframes-argument
           // k180（2026-11-30）重开放：calc-size() 自本门移除——引擎侧 sizing 折叠域
           // 端点对 consult（fold_sizing_pair_px / K-FOLD-EXIT）接住登记面；random() 仍拒。
+          // 刀 k182（wptfyi-css，2026-11-30）：width/height 裸 sizing 关键字端点豁免
+          // ——③ 门对 sizing 关键字端点动画置 unsafe 不注册（css-values calc-size/
+          // interpolate-size 插值页 WAAPI 残 kw×calc-size/kw×LP 族 got 恒 to 静态
+          // 回声＝门独病法证形；CSSA/CT 通道同端点组引擎链承接）。消费端按
+          // interpolate-size 分域：allow-keywords 页 fold_sizing_pair_px 连续 lerp
+          //（css-values-5 §interpolate-size）；无该值页 pair 域门拒 → tick 离散
+          // 翻转链（css-values-4 §8.5.6）——同 k169/k177 豁免形「CSSA/CT 全 Pass
+          // ＝引擎链无恙唯 shim 门」。normal/neutral 非 sizing 语法 width/height
+          // 维持拦截；其余属性维持原拦截。
           if (_zgvT.indexOf('random(') >= 0 ||
               (/^(auto|fit-content|min-content|max-content|stretch|normal|neutral)$/.test(_zgvT) &&
-               !(_zwWaapiPropKebab(_zgk) === 'columns' || _zwWaapiPropKebab(_zgk) === 'column-count' ||
-                 _zwWaapiPropKebab(_zgk) === 'column-width' || _zwWaapiPropKebab(_zgk) === 'column-height' ||
-                 _zwWaapiPropKebab(_zgk) === 'column-fill' ||
-                 _zwWaapiPropKebab(_zgk) === 'content-visibility' ||
-                 _zwWaapiPropKebab(_zgk) === 'aspect-ratio'))) {
+               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio)$/.test(_zwWaapiPropKebab(_zgk)) ||
+                 (/^(width|height)$/.test(_zwWaapiPropKebab(_zgk)) &&
+                  /^(auto|fit-content|min-content|max-content|stretch)$/.test(_zgvT))))) {
             _zwUnsafe = true; break;
           }
         }

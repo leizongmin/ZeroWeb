@@ -105,27 +105,30 @@ fn test_k180_fold_sizing_pair_px_layout_lerp() {
 
 #[test]
 fn test_k180_fold_consumer_rejects_discrete_and_nested() {
-    // k180 双腿电池定谳钉（2026-11-30）：消费端两类拒绝回落级联——
-    // ① bare sizing 关键字端点（stretch↔calc-size spec 离散对，css-values-4
-    //    §8.5.6；连续 lerp from 塌 0 供 50/60/150px 错值序）；
+    // k180 双腿电池定谳钉（2026-11-30，k182 语义更新）：消费端拒绝回落级联——
+    // ① bare sizing 关键字端点默认样式（无 interpolate-size:allow-keywords）
+    //    为 spec 离散对（css-values-4 §8.5.6；连续 lerp from 塌 0 供
+    //    50/60/150px 错值序）；allow-keywords 域见 part194 k182 钉。
     // ② 嵌套 calc-size（布局折叠链不解嵌套，20 层臂 got 200/220px vs 级联
     //    静态 300px）。单层 calc-size 对不受影响（上测回归钉）。
-    // ③ any/LP 基单层 calc-size 端点——布局折叠链对非内嵌基解析塌 0（诊断针
-    //    实证 `calc-size(any, 50px)` fold=0px vs 级联静态 50px，css-values-5
-    //    §8.2 any 基使用值期解析未入折叠链）。
+    // ③ any 基纯字面/LP 基 `size` 字面表达式——k182 起静态字面解析放行
+    //    （50px/20px 端点真值 lerp，前 k180 版一刀拒）；any+size 项与复杂
+    //    表达式仍拒（part194 覆盖）。
     let html = "<html><body><div id=\"t\"><div style=\"height:100px\"></div></div></body></html>";
     let (doc, styles) = compute_document_styles(html);
     let nid = find_by_selector(&doc, "#t").expect("目标元素在树");
     let fold = |from: &str, to: &str| fold_sizing_pair_px(&doc, nid, &styles, "height", from, to, 0.5);
-    assert!(fold("stretch", "calc-size(auto, size)").is_none(), "bare KW 端点拒");
+    assert!(fold("stretch", "calc-size(auto, size)").is_none(), "bare KW 端点拒（默认样式）");
     assert!(fold("calc-size(any, 50px)", "stretch").is_none(), "bare KW 对侧拒");
-    assert!(
-        fold("calc-size(any, 50px)", "calc-size(auto, size * 2)").is_none(),
-        "any 基端点拒"
+    assert_eq!(
+        fold("calc-size(any, 50px)", "calc-size(auto, size * 2)").as_deref(),
+        Some("125px"),
+        "any 基纯字面 50px × 内嵌基折叠 200px：k182 字面解析放行 lerp"
     );
-    assert!(
-        fold("calc-size(20px, size)", "calc-size(min-content, size)").is_none(),
-        "LP 基端点拒"
+    assert_eq!(
+        fold("calc-size(20px, size)", "calc-size(min-content, size)").as_deref(),
+        Some("60px"),
+        "LP 基 size 字面 20px × 内嵌基折叠 100px：k182 放行 lerp"
     );
     assert!(
         fold(
