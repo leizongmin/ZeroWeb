@@ -4096,6 +4096,25 @@
             }
           },
         });
+        // 刀101（wptfyi-html，2026-11-30）：own textContent/nodeValue 遮蔽——R194
+        // 原型接 ShadowRoot.prototype 后链上有刀90-C 品牌包装的 Node.prototype
+        // textContent/nodeValue accessor（part16-interface-proto）；轻量 shadow 无
+        // own 遮蔽时 plain 赋值 `shadow.textContent = v` 走原型链 accessor →
+        // part14 setter 经 `__zwTtAccBypass` 旗 `Reflect.set(this,…)` 委托（trap
+        // 世界该写回 trap 让位落通用写臂）——plain 接收者 Reflect.set 再解析
+        // **同一原型 accessor**＝无限递归（RangeError Maximum call stack size
+        // exceeded，getter.html Shadow DOM ×2 实证）。own accessor 消费 this
+        // （shadow）直落 M-world 通用读写（_zwTextContentGet/Set——TT sink 门对
+        // tagName undefined 零命中）；nodeValue spec：非 Text/PI/Comment 的 Node
+        // getter null / setter no-op——own writable null 数据属性同语义断链。
+        // https://dom.spec.whatwg.org/#dom-node-textcontent
+        try {
+          Object.defineProperty(shadow, 'textContent', {
+            configurable: true, enumerable: true,
+            get: _zwTextContentGet, set: _zwTextContentSet,
+          });
+          Object.defineProperty(shadow, 'nodeValue', { value: null, writable: true, enumerable: true, configurable: true });
+        } catch (_eK101t5) {}
         // 刀89-B：轻量 attachShadow 造后赋值被升级档 Element.prototype.shadowRoot
         // accessor set:undefined 静默丢（open 臂 shadowRoot 读null、closed 写 null
         // 面同丢）——own 直落（迁移模式第 8 例；描述符对齐 part16 _slot own 形态）。

@@ -2132,6 +2132,25 @@
             Object.setPrototypeOf(shadow, globalThis.ShadowRoot.prototype);
           }
         } catch (_e194sp3) {}
+        // 刀101（wptfyi-html，2026-11-30）：own textContent/nodeValue 遮蔽——R194
+        // 原型接 ShadowRoot.prototype 后链上有刀90-C 品牌包装的 Node.prototype
+        // textContent/nodeValue accessor（part16-interface-proto）；轻量 shadow 无
+        // own 遮蔽时 plain 赋值 `shadow.textContent = v` 走原型链 accessor →
+        // part14 setter 经 `__zwTtAccBypass` 旗 `Reflect.set(this,…)` 委托（trap
+        // 世界该写回 trap 让位落通用写臂）——plain 接收者 Reflect.set 再解析
+        // **同一原型 accessor**＝无限递归（RangeError Maximum call stack size
+        // exceeded，getter.html Shadow DOM ×2 实证）。own accessor 消费 this
+        // （shadow）直落 M-world 通用读写（_zwTextContentGet/Set——TT sink 门对
+        // tagName undefined 零命中）；nodeValue spec：非 Text/PI/Comment 的 Node
+        // getter null / setter no-op——own writable null 数据属性同语义断链。
+        // https://dom.spec.whatwg.org/#dom-node-textcontent
+        try {
+          Object.defineProperty(shadow, 'textContent', {
+            configurable: true, enumerable: true,
+            get: _zwTextContentGet, set: _zwTextContentSet,
+          });
+          Object.defineProperty(shadow, 'nodeValue', { value: null, writable: true, enumerable: true, configurable: true });
+        } catch (_eK101t3) {}
         // WC-M1（web-components goal，2026-09-10）：mutation 面——WPT shadow-dom
         // createTestTree 惯例（`shadowRoot.appendChild(document.importNode(
         // template.content, true))`）在 detached 克隆宿主（本轻量路径）上抛
