@@ -19861,7 +19861,11 @@
     val = o[p[1]] != null ? (p.length > 3 ? p[3](o[p[1]]) : o[p[1]]) : p[2];
     obj[p[0]] = val;
   }
-  function _defineEventSubclass(name, parentName, props) {
+  // 刀108：第 4 参 requireType——type 必填门（WebIDL constructor(DOMString type) 0 参
+  // TypeError，toggleevent-interface「Missing type argument」断言面）。逐构造器 opt-in
+  //（Mouse/Keyboard 等既有子类调用点零变化）；super() 反射路径不设门（R109 真构造器
+  // 化语义保真——子类 super() 无参沿用父构造器既有行为）。
+  function _defineEventSubclass(name, parentName, props, requireType) {
     if (globalThis[name]) {
       // js-dom M4 R109：native 叠加路径——native bindings 先装（MouseEvent/KeyboardEvent 为
       // V8 FunctionTemplate），guard 早退会漏登 `_eventSubclassProps` 注册表 → 下游子类
@@ -19877,7 +19881,11 @@
     // eventInitDict 可选——WPT Event-subclasses-init `eventType.length === 1` 断言面；
     // 旧 `(type, options)` 双形参 length=2）。options 经 arguments[1] 运行时读取。
     var Ctor = function (type) {
-        var options = arguments.length > 1 ? arguments[1] : undefined;
+      // 刀108：0 参 TypeError（仅 requireType 构造器；normal construct 路径）。
+      if (requireType && arguments.length === 0) {
+        throw new globalThis.TypeError("Failed to construct '" + name + "': 1 argument required, but only 0 present.");
+      }
+      var options = arguments.length > 1 ? arguments[1] : undefined;
       // R109：真构造器化（同 Event 修复）——`class X extends MouseEvent` 的 super() 要求本 ctor
       // 以 [[Construct]] 语义填充 new.target 的 this；工厂返对象会致子类 this 未初始化。
       var o = (options == null || typeof options !== 'object') ? {} : options;
@@ -20150,11 +20158,26 @@
   // 的 popover 同步派发面维持 plain 对象不动（本切片精准修改纪律；R3071 面语料不查
   // 原型身份）。
   // https://html.spec.whatwg.org/multipage/interactive-elements.html#toggleevent
+  // 刀108：IDL 保真对齐刀106 CommandEvent 形（toggleevent-interface 19 案红面）——
+  // ①oldState/newState DOMString 转换（String 强转：null→"null"、false→"false"、
+  //   true→"true"、0.5→"0.5"、[]→""、[1,2,3]→"1,2,3"、对象→"[object Object]"——
+  //   含 valueOf 对象 ToPrimitive(hint string) 落 toString）＋readonly getter-only
+  //   accessor（assert_readonly 面）；②source nullable Element 校验（false/true/{}/
+  //   非 Element EventTarget → TypeError）＋readonly；③type 必填（0 参 TypeError）。
+  // 旧 plain 数据属性形：null→''（`!= null` 缺省门吞 null）、布尔/数组原样存储。
+  // 派发面三处既有调用（part02 R254/part03 R4400/part01 popover plain 对象）全兼容：
+  // 传参恒字符串/元素/null，plain 对象面不经本构造器。
   _defineEventSubclass('ToggleEvent', 'Event', [
-    ['oldState', 'oldState', ''],
-    ['newState', 'newState', ''],
-    ['source', 'source', null],
-  ]);
+    ['oldState', 'oldState', '', function (v) { return String(v); }, true],
+    ['newState', 'newState', '', function (v) { return String(v); }, true],
+    ['source', 'source', null, function (v) {
+      if (v == null) return null;
+      if (typeof v !== 'object' || v.nodeType !== 1) {
+        throw new globalThis.TypeError("Failed to construct 'ToggleEvent': Failed to read the 'source' property from 'ToggleEventInit': The provided value is not of type 'Element'.");
+      }
+      return v;
+    }, true],
+  ], true);
   // R5243（html-semantics M2 切片 40）：CommandEvent（Event 子类）——invoker command
   // 激活（`--` 前缀 custom command）在 target 上派发的 command 事件接口。command 默认
   // ''（DOMString）、source 默认 null（CommandEventInit 缺省）；无 relatedTarget 字段
@@ -20175,7 +20198,22 @@
       }
       return v;
     }, true],
-  ]);
+  ], true);
+  // 刀108：InterestEvent（Event 子类，tentative）——interest invoker 接口。
+  // interestevent-interface 10 案全构造器级（旧 InterestEvent 未定义全页 ReferenceError）：
+  // source readonly 缺省 null、init 元素赋值（manual/beforetoggle/toggle）、nullable
+  // Element 校验（undefined/null → null；false/true/{}/XMLHttpRequest → TypeError）、
+  // type 必填。interest 触发行为面（hover/focus delay）不在本刀。
+  // https://open-ui.org/components/interest-invokers.explainer/
+  _defineEventSubclass('InterestEvent', 'Event', [
+    ['source', 'source', null, function (v) {
+      if (v == null) return null;
+      if (typeof v !== 'object' || v.nodeType !== 1) {
+        throw new globalThis.TypeError("Failed to construct 'InterestEvent': Failed to read the 'source' property from 'InterestEventInit': The provided value is not of type 'Element'.");
+      }
+      return v;
+    }, true],
+  ], true);
   // js-dom M4 R110（WPT Event-init-while-dispatching）：legacy initXxxEvent 族补齐——
   // initUIEvent / initMouseEvent / initKeyboardEvent。共同语义（spec 各接口 init 方法步骤 1）：
   // ① **dispatch flag set → return**（派发中 no-op，用 R106 `_zwDispatching` 计数）；

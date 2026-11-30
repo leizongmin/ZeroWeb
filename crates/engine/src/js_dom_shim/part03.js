@@ -21511,13 +21511,34 @@
     // → post target/relatedTarget 置 null；WPT event-post-dispatch 'moved out of the
     // shadow tree' 的 relatedTarget 清空断言）。
     var _r114ClearTargets = false;
+    // 刀108：sel 域跨界旗——链中任一站挂有 shadow root 即 true（件 A 清源判定，
+    // 与 handle 分支 `_r114PostAdj` 同位消费）。
+    var _r114SelCrossed = false;
     if (targetSel && typeof __zw_parent === 'function') {
       var cur = targetSel;
       while (true) {
         var p;
         try { p = __zw_parent(cur); } catch (_e) { p = ''; }
         if (!p) break;
-        chain.push(p);
+        // 刀108：sel 域跨界站标记——站 sel 挂有 shadow root（imperative `_shadowRoots`
+        // 直查 / declarative hydrate 兜底，负缓存 `_zwDsRegMiss` 防重复 wire）＝该站是
+        // shadow-adjusted target 非空的 AT_TARGET 站（spec DOM §2.9 path 构造
+        // Otherwise 臂：跨出 shadow 树的 host 站 sat=host；sel 域链无 root 本体站，
+        // 首个含根站即首边界）。物化声明式 shadow（sel 域 `zwsh:` 地址）链走本分支，
+        // 此前无站标记＝bubbles:false 整段 continue（T2 语料 innerhost 站 miss 根因）。
+        var _r114SelHost = false;
+        try {
+          var _r114SKey = _elKey(p, null);
+          if (_shadowRoots[_r114SKey]) _r114SelHost = true;
+          else if (typeof _zwDeclarativeShadowHydrate === 'function'
+              && _zwDeclarativeShadowHydrate(_r114SKey, p, null)) _r114SelHost = true;
+        } catch (_e108sx) {}
+        if (_r114SelHost) {
+          _r114SelCrossed = true;
+          chain.push({ sel: p, adjStation: true });
+        } else {
+          chain.push(p);
+        }
         cur = p;
       }
     } else if (targetHandle && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
@@ -21995,12 +22016,20 @@
       if (_r114Suppress) globalThis.event = event;
       if (bubbleStopped()) return !event._defaultPrevented;
 
-      // ③ bubble 阶段：target→root 方向（chain 正序 → document → window），祖先派发非 capture（仅 event.bubbles）。
-      if (event.bubbles && !globalThis.__zw_no_bubble) {
+      // ③ bubble 阶段：target→root 方向（chain 正序 → document → window），祖先派发非 capture。
+      // 刀108：spec DOM §2.9 bubble 相位逐站门——「If item's shadow-adjusted target is
+      // non-null, then set eventPhase AT_TARGET [invoke]. Otherwise: if bubbles false,
+      // continue」——bubbles:false 时 adjStation 站（shadow-adjusted target 非空的跨界
+      // host 站，adjStation=true）仍 invoke；仅 sat 空站 continue。此前整段被
+      // event.bubbles 门死＝T2 语料（manual composed bubbles:false 跨 shadow）innerhost
+      // 站 bubble listener 恒不 fire。doc/win 虚站 sat 恒空 → 仍以 event.bubbles 门。
+      if (!globalThis.__zw_no_bubble) {
         if (elemChain.length > 0) {
           for (var k = 0; k < elemChain.length; k++) {
             // R114：链元素统一 {sel, handle} 解析（旧字符串 sel 与新 handle 对象两形态）。
             var _r114B = _r114Entry(elemChain[k]);
+            // 刀108：bubbles:false 跳过 sat 空站；跨界 AT_TARGET 站继续 invoke。
+            if (!event.bubbles && _r114B.adjStation !== true) continue;
             _r114ApplyAdj(_r114B); // 切片 8 第二增量：per-station shadow-adjusted target
             var bKey = _elKey(_r114B.sel, _r114B.handle);
             // svg-compat-v2 B5：保留事件名（裸 begin/end/repeat）跳过 on* 编译。
@@ -22018,7 +22047,7 @@
             //（spec the-label-element activation behavior；后代 target 面。label 自身
             // 为目标走 proxy click() 的 R155；preventDefault 后不再转发——spec 取消
             // 面默认动作不跑）。
-            if (event.type === 'click' && !event._defaultPrevented
+            if (event.bubbles && event.type === 'click' && !event._defaultPrevented
                 && typeof _zwLabelActivationForward === 'function') {
               var _r4004Stag = '';
               try { _r4004Stag = _realTag(_r114B.sel, _r114B.handle); } catch (_e4004st) { _r4004Stag = ''; }
@@ -22030,7 +22059,7 @@
             // `_zwIsInteractiveContentEl`——anchor-without-link 语料：无 href a 及
             // 其后代 click() → details 开合，a[href] target 豁免）。summary 本身为
             // click target 的面走 part04 click() post 分支（target 不进冒泡链）。
-            if (event.type === 'click' && !event._defaultPrevented
+            if (event.bubbles && event.type === 'click' && !event._defaultPrevented
                 && typeof _zwSummaryActivationForward4009 === 'function') {
               var _r4009Stag = '';
               try { _r4009Stag = _realTag(_r114B.sel, _r114B.handle); } catch (_e4009st) { _r4009Stag = ''; }
@@ -22042,7 +22071,8 @@
         // R40：document / window 虚站冒泡。元素链 html 站被 stopPropagation 止住时（上面 break），
         // spec 语义后续节点（document/window）也不再触发——用同一 bubbleStopped 检查统一处理。
         // document 为 target 时链空但 window 仍冒泡（path = [document, window]）；window 为 target 无更高站。
-        if (!bubbleStopped()) {
+        // 刀108：doc/win 站 shadow-adjusted target 恒 null——bubbles:false 不 invoke（spec continue）。
+        if (event.bubbles && !bubbleStopped()) {
           if (passDoc && docObj) {
             _dispatchToListeners(htmlKey, event, 'bubble', docObj, 'doc', asyncDrain);
           }
@@ -22070,6 +22100,21 @@
         try { _zwEvSetM(event, 'srcElement', _r114Post); } catch (_e8sr) {}
         if (_r114PostRootEnd || _r114ClearTargets) {
           try { event.relatedTarget = null; } catch (_e8relC) {}
+        }
+        // 刀108：invoker source 派发末清理（source-attribute/toggleevent-source T2 语料
+        // 「event.source after dispatch === null」）——手动 dispatchEvent（无 _zwUaDispatch
+        // 印记）且路径跨界 shadow（handle 分支 `_r114PostAdj` 非空＝adjusted 曾 retarget
+        // 到 host；sel 分支 `_r114SelCrossed`＝链含挂根站）时把 CommandEvent/ToggleEvent
+        // 的 source 槽置 null；trusted UA 派发（T1/T3 印记）与未跨界（无 ShadowDOM，
+        // T3 语义）保持。readonly accessor 形写 backing `_zw_sourceRO`（刀106
+        // _zwSubclassPropSet 第 5 元），数据属性形直写。
+        if ((_r114PostAdj || _r114SelCrossed) && event && !event._zwUaDispatch
+            && globalThis.ToggleEvent && globalThis.CommandEvent
+            && (event instanceof globalThis.ToggleEvent || event instanceof globalThis.CommandEvent)) {
+          try {
+            if ('_zw_sourceRO' in event) event._zw_sourceRO = null;
+            else event.source = null;
+          } catch (_e108src) {}
         }
       } catch (_e8tr) {}
       // js-dom M4 R33：dispatch 结束 restore 外层 event（嵌套 dispatch 正确）；顶层 dispatch 后回 undefined
