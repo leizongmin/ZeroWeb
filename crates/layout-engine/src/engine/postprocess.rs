@@ -1340,6 +1340,221 @@ fn apply_calc_size_adjustments_inner(
     }
 }
 
+/// R4224/R4237 返修（css-sizing-4 §7 #stretch-fit-sizing）：min/max 槽与 float
+/// `stretch` 的 clamp/fill 值 = 包含块 content 尺寸 − 自身同轴 margin（stretch-fit
+/// 恒等式：margin-box 填满 CB——WPT stretch-min/max-{inline,block}-size-001 系：
+/// CB content 50 + 自身 margin 5 → 地板 border-box 45）。converter 层
+/// stretch → percent(1.0) 由 taffy 按父 content 解析，margin 未扣——无 margin 页
+///（min-width-1）恒等恰过，带 margin 页 clamp 偏大（got 60 vs 期望 45）。
+/// 本 pass 布局后按最终 CB content 尺寸补差（与 [`apply_calc_size_adjustments`]
+/// 的 calc(P%±Npx) 修正同型）。min/max 同为**下调**修正：taffy percent clamp 把
+/// content 顶/钳到 CB content（margin 未扣＝顶过头），仅在 clamp 主导形
+///（content ≈ CB content）下调至 target；需求主导形（content 明显偏离 CB）
+/// gate 不成立保持 taffy 结果（min 不缩内容需求 / max 上限不扩）。
+/// float width:stretch 本体（R4237 percent fill）同公式修正。非 float
+/// width:stretch 走 R4240 float 避让 walk，不动。
+/// abspos/fixed 断链跳过（包含块 = positioned 祖先，本 walk 不可见；abspos
+/// stretch 基为 padding-box − insets，公式不同，独立挂账）。垂直书写盒跳过
+///（width 落块轴，R4197 同口径）。
+/// 子级递归传播上下文：CB content 尺寸（abspos/fixed 或非 definite 为 None）、
+/// 垂直 margin 计入旗、父 flex/grid 旗。
+struct StretchChildCtx {
+    idx: usize,
+    cb_w: Option<f32>,
+    cb_h: Option<f32>,
+    margin_counted_y: bool,
+    parent_is_flex_grid: bool,
+}
+
+pub(super) fn apply_stretch_fit_adjustments(root: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
+    apply_stretch_fit_adjustments_inner(root, styles, None, None, false, false);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_stretch_fit_adjustments_inner(
+    root: &mut LayoutBox,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    cb_width: Option<f32>,
+    cb_height: Option<f32>,
+    // css-sizing-4 §5.3（WPT block-height-011 assert）：包含块无 border/padding 且
+    // 非 BFC root 时 margin 视零（垂直 margin 折叠穿出——block-height-007/011 系
+    // 期望 = CB 全量）；有轴装饰或是 BFC root（inline-block/float/abspos/table/
+    // flex/grid）时 margin 计入（min/max-inline-size-001 系 .cb 有 padding+border
+    // → 45 = CB content − margin）。width 轴水平 margin 恒不折叠，无此条件。
+    cb_margin_counted_y: bool,
+    // 父是否 flex/grid 容器——flex item 的 height:stretch 由 taffy flex 原生解析
+    //（stretch-block-size-001 flex 行案期望 55 = flex line 语义），本 pass 不碰。
+    parent_is_flex_grid: bool,
+) {
+    // 子的包含块 = 本盒 content 尺寸；abspos/fixed 脱流断链（同 calc 修正口径）。
+    // 传播前先取本盒（= 子的 CB）的轴装饰/BFC 判定——借 children 枚举只读一次。
+    let children: Vec<StretchChildCtx> = root
+        .children
+        .iter()
+        .enumerate()
+        .map(|(i, child)| {
+            if child.is_absolute || child.is_fixed {
+                StretchChildCtx {
+                    idx: i,
+                    cb_w: None,
+                    cb_h: None,
+                    margin_counted_y: false,
+                    parent_is_flex_grid: false,
+                }
+            } else {
+                let cb_style = root.node_id.and_then(|id| styles.get(&id));
+                let deco_y = root.padding_top + root.padding_bottom + root.border_top + root.border_bottom > 0.01;
+                let bfc_root = root.is_absolute
+                    || root.is_fixed
+                    || !matches!(root.float, FloatValue::None)
+                    || cb_style.is_some_and(|cs| {
+                        matches!(
+                            cs.display,
+                            DisplayValue::InlineBlock
+                                | DisplayValue::TableCell
+                                | DisplayValue::Flex
+                                | DisplayValue::InlineFlex
+                                | DisplayValue::Grid
+                                | DisplayValue::InlineGrid
+                        ) || !matches!(cs.overflow_x, OverflowValue::Visible)
+                    });
+                let flex_grid = cb_style.is_some_and(|cs| {
+                    matches!(
+                        cs.display,
+                        DisplayValue::Flex | DisplayValue::InlineFlex | DisplayValue::Grid | DisplayValue::InlineGrid
+                    )
+                });
+                // 垂直定值性门（css-sizing-3 §5）：仅声明 px 高度的 CB 高度 definite；
+                // auto 高度盒布局后值依赖内容、不作 stretch 的 CB 高度——本引擎 float
+                // containment 缺口下 auto 高 wrapper 布局值可能为 0（keyword-sizes-
+                // on-floated indefinite 段 P2F 实证），一律 None 跳过 height 修正。
+                let cb_h_definite = cb_style.is_some_and(|cs| matches!(cs.height, LengthValue::Px(_)));
+                StretchChildCtx {
+                    idx: i,
+                    cb_w: Some(root.content_width),
+                    cb_h: cb_h_definite.then_some(root.content_height),
+                    margin_counted_y: deco_y || bfc_root,
+                    parent_is_flex_grid: flex_grid,
+                }
+            }
+        })
+        .collect();
+    for ctx in children {
+        if let Some(child) = root.children.get_mut(ctx.idx) {
+            apply_stretch_fit_adjustments_inner(
+                child,
+                styles,
+                ctx.cb_w,
+                ctx.cb_h,
+                ctx.margin_counted_y,
+                ctx.parent_is_flex_grid,
+            );
+        }
+    }
+
+    let Some(node_id) = root.node_id else { return };
+    let Some(style) = styles.get(&node_id) else { return };
+    if style.writing_mode.is_vertical_block_flow() {
+        return;
+    }
+    // 声明主导 gate：任一相关槽有 stretch 声明才入修正（无声明零开销）。
+    // 不设盒级 flag 门（form control 盒 is_block_level/is_replaced 双 false，
+    // WPT min/max-inline-size 页 input/textarea/button 与 canvas 并列同期望）。
+    let has_stretch_decl = matches!(style.min_width, LengthValue::Stretch)
+        || matches!(style.max_width, LengthValue::Stretch)
+        || matches!(style.min_height, LengthValue::Stretch)
+        || matches!(style.max_height, LengthValue::Stretch)
+        || (root.declared_width_stretch && !matches!(root.float, FloatValue::None))
+        || matches!(style.height, LengthValue::Stretch);
+    if !has_stretch_decl {
+        return;
+    }
+
+    const EPS: f32 = 0.01;
+    // taffy clamp/fill 主导形佐证：converter percent(1.0) 已把 content 顶/钳到
+    // CB content（content ≈ CB）——此时差值全部来自 margin 未扣；需求主导形
+    //（content 明显偏离 CB）保持 taffy 结果。
+    let width_clamp_dominant = cb_width.is_some_and(|cb| (root.content_width - cb).abs() < EPS);
+    let height_clamp_dominant = cb_height.is_some_and(|cb| (root.content_height - cb).abs() < EPS);
+
+    if let Some(cb_w) = cb_width {
+        // 水平 margin 无折叠，taffy 布局结果即声明值。content ≥ 0 防线
+        //（css-sizing-4 #stretch-negative：「stretch sizes can't result in a
+        // negative content size」——keyword-sizes-* wrapper 0×0 段：CB 0 − margin 10
+        // 负解 clamp 到 frame，border-box = frame 即期望 10）。
+        let frame_w = (root.width - root.content_width).max(0.0);
+        let target_border = (cb_w - root.margin_left - root.margin_right).max(frame_w);
+        // min/max 同为下调修正：converter percent(1.0) 的 taffy clamp 把 content
+        // 顶/钳到 CB content（margin 未扣=顶过头），正确地板/上限是 CB − margin。
+        // 需求主导形（content 明显偏离 CB）gate 不成立，保持 taffy 结果。
+        if matches!(style.min_width, LengthValue::Stretch) && width_clamp_dominant && root.width > target_border + EPS {
+            let frame = (root.width - root.content_width).max(0.0);
+            root.width = target_border;
+            root.content_width = (target_border - frame).max(0.0);
+        }
+        if matches!(style.max_width, LengthValue::Stretch) && width_clamp_dominant && root.width > target_border + EPS {
+            let frame = (root.width - root.content_width).max(0.0);
+            root.width = target_border;
+            root.content_width = (target_border - frame).max(0.0);
+        }
+        // R4237 float fill 修正：float 的 width:stretch percent(1.0) 同样未扣 margin。
+        if root.declared_width_stretch
+            && !matches!(root.float, FloatValue::None)
+            && width_clamp_dominant
+            && root.width > target_border + EPS
+        {
+            let frame = (root.width - root.content_width).max(0.0);
+            root.width = target_border;
+            root.content_width = (target_border - frame).max(0.0);
+        }
+    }
+
+    if let Some(cb_h) = cb_height {
+        // cb_height 传播端已过滤 auto 高度 CB（css-sizing-3 §5 indefinite）——到此
+        // 只有声明 px 高度的 CB。垂直 margin 用声明值（taffy margin_top 折叠后可能
+        // 放大——CSS §8.3.1）。margin 视零条件（css-sizing-4 §5.3）：CB 无轴装饰非
+        // BFC → margin 折叠穿出、不扣——本 pass 整段跳过（保持 sizing walk / taffy
+        // 语义； indefinite wrapper 内容主导形 root.height > cb_h 非修正域）。
+        if cb_margin_counted_y {
+            let mt = if let LengthValue::Px(v) = style.margin_top {
+                v as f32
+            } else {
+                root.margin_top
+            };
+            let mb = if let LengthValue::Px(v) = style.margin_bottom {
+                v as f32
+            } else {
+                root.margin_bottom
+            };
+            let frame_h = (root.height - root.content_height).max(0.0);
+            // content ≥ 0 防线同 width 侧（#stretch-negative）。
+            let target_border = (cb_h - mt - mb).max(frame_h);
+            if matches!(style.height, LengthValue::Stretch) && !parent_is_flex_grid && root.height > target_border + EPS
+            {
+                // height 本体（sizing walk R4086 臂写 resolved=cbh → border=cbh+pb）：
+                // 带装饰 CB 下 stretch = CB content − margin，pb 不再加回（taffy content
+                // 已被 sizing 臂顶到 cbh——这里直接改写最终 border）。
+                root.height = target_border;
+                root.content_height = (target_border - frame_h).max(0.0);
+            }
+            if matches!(style.min_height, LengthValue::Stretch)
+                && height_clamp_dominant
+                && root.height > target_border + EPS
+            {
+                root.height = target_border;
+                root.content_height = (target_border - frame_h).max(0.0);
+            }
+            if matches!(style.max_height, LengthValue::Stretch)
+                && height_clamp_dominant
+                && root.height > target_border + EPS
+            {
+                root.height = target_border;
+                root.content_height = (target_border - frame_h).max(0.0);
+            }
+        }
+    }
+}
+
 /// R4136（css-values-4 §calc + css-sizing-3 #intrinsic-sizes）：calc(P% ± Npx) margin
 /// 的 px 部分补齐。
 ///
@@ -4802,5 +5017,349 @@ mod runtime_flag_tests {
         // 乘除/非 px-非 % 叶保守域外
         assert_eq!(extract("calc(50% * 2)"), None, "乘法域外");
         assert_eq!(extract("calc(1em + 10px)"), None, "em 叶域外");
+    }
+}
+
+/// wptfyi-css 刀 k189 常驻钉测（2026-12-01）：min/max 槽与 float `stretch` 的
+/// margin-box 填充修正（css-sizing-4 §7 stretch-fit）。converter R4224/R4237 把
+/// min/max 槽 Stretch 转 taffy percent(1.0)，按父 content 解析未扣自身 margin
+///（WPT stretch-min-inline-size-001：期望 45 = CB content 50 − margin 5，got 60）。
+/// 钉四类语义：margin 扣减、#stretch-negative frame 防线、§5.3 margin 视零跳过、
+/// auto 高度 CB 不传播（css-sizing-3 §5 definite；本引擎 float containment 缺口
+/// 下 auto 高 wrapper 布局值可为 0——keyword-sizes-on-floated indefinite 段）。
+#[cfg(test)]
+mod stretch_fit_tests {
+    use super::*;
+
+    /// min-width:stretch 带 margin：taffy percent(1.0) 顶到 CB content（60），
+    /// 修正下调至 CB − margin（45）。
+    #[test]
+    fn k189_min_width_stretch_subtracts_own_margins() {
+        let mut doc = Document::new();
+        let root_id = doc.root();
+        let cb_id = doc.create_element("div");
+        let test_id = doc.create_element("div");
+        doc.append_child(root_id, cb_id).unwrap();
+        doc.append_child(cb_id, test_id).unwrap();
+
+        let mut styles = HashMap::new();
+        styles.insert(root_id, ComputedStyle::default());
+        let mut cb_style = ComputedStyle::default();
+        cb_style.width = LengthValue::Px(50.0);
+        styles.insert(cb_id, cb_style);
+        let mut test_style = ComputedStyle::default();
+        test_style.width = LengthValue::Px(0.0);
+        test_style.min_width = LengthValue::Stretch;
+        test_style.margin_left = LengthValue::Px(2.0);
+        test_style.margin_right = LengthValue::Px(3.0);
+        styles.insert(test_id, test_style);
+
+        // taffy clamp 形：content 顶到 CB content 50，frame（border+padding）10。
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb_id),
+            width: 50.0,
+            content_width: 50.0,
+            height: 30.0,
+            content_height: 30.0,
+            ..Default::default()
+        };
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(test_id),
+            width: 60.0,
+            content_width: 50.0,
+            height: 30.0,
+            content_height: 30.0,
+            margin_left: 2.0,
+            margin_right: 3.0,
+            ..Default::default()
+        }];
+
+        apply_stretch_fit_adjustments(&mut cb_box, &styles);
+
+        let test = &cb_box.children[0];
+        assert_eq!(test.width, 45.0, "min-width:stretch = CB content − 自身 margin");
+        assert_eq!(test.content_width, 35.0, "content = target − frame（frame 10 保持）");
+    }
+
+    /// #stretch-negative（css-sizing-4）：CB 0 − margin 10 负解 clamp 到 frame，
+    /// content 不为负（keyword-sizes wrapper 0×0 段期望 10 = border 6 + padding 4）。
+    #[test]
+    fn k189_stretch_negative_clamps_to_frame_not_zero() {
+        let mut doc = Document::new();
+        let root_id = doc.root();
+        let cb_id = doc.create_element("div");
+        let test_id = doc.create_element("div");
+        doc.append_child(root_id, cb_id).unwrap();
+        doc.append_child(cb_id, test_id).unwrap();
+
+        let mut styles = HashMap::new();
+        styles.insert(root_id, ComputedStyle::default());
+        let mut cb_style = ComputedStyle::default();
+        cb_style.width = LengthValue::Px(0.0);
+        cb_style.height = LengthValue::Px(0.0);
+        styles.insert(cb_id, cb_style);
+        let mut test_style = ComputedStyle::default();
+        test_style.min_width = LengthValue::Stretch;
+        test_style.min_height = LengthValue::Stretch;
+        test_style.margin_top = LengthValue::Px(5.0);
+        test_style.margin_bottom = LengthValue::Px(5.0);
+        styles.insert(test_id, test_style);
+
+        // 无装饰非 BFC CB：height 轴 margin 视零段跳过；width 轴修正生效。
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb_id),
+            width: 0.0,
+            content_width: 0.0,
+            height: 0.0,
+            content_height: 0.0,
+            ..Default::default()
+        };
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(test_id),
+            width: 10.0,
+            content_width: 0.0,
+            height: 10.0,
+            content_height: 0.0,
+            ..Default::default()
+        }];
+
+        apply_stretch_fit_adjustments(&mut cb_box, &styles);
+
+        let test = &cb_box.children[0];
+        assert_eq!(test.width, 10.0, "负解 clamp 到 frame，不清零");
+    }
+
+    /// §5.3 margin 视零：声明 px 高度但无轴装饰非 BFC 的 CB——height 修正整段
+    /// 跳过（block-height-007/011 系期望 = CB 全量，margin 折叠穿出）。
+    #[test]
+    fn k189_margin_treated_as_zero_skips_height_correction() {
+        let mut doc = Document::new();
+        let root_id = doc.root();
+        let cb_id = doc.create_element("div");
+        let test_id = doc.create_element("div");
+        doc.append_child(root_id, cb_id).unwrap();
+        doc.append_child(cb_id, test_id).unwrap();
+
+        let mut styles = HashMap::new();
+        styles.insert(root_id, ComputedStyle::default());
+        let mut cb_style = ComputedStyle::default();
+        cb_style.height = LengthValue::Px(100.0);
+        styles.insert(cb_id, cb_style);
+        let mut test_style = ComputedStyle::default();
+        test_style.height = LengthValue::Stretch;
+        test_style.margin_top = LengthValue::Px(5.0);
+        test_style.margin_bottom = LengthValue::Px(5.0);
+        styles.insert(test_id, test_style);
+
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb_id),
+            width: 100.0,
+            content_width: 100.0,
+            height: 100.0,
+            content_height: 100.0,
+            ..Default::default()
+        };
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(test_id),
+            width: 100.0,
+            content_width: 100.0,
+            height: 100.0,
+            content_height: 100.0,
+            ..Default::default()
+        }];
+
+        apply_stretch_fit_adjustments(&mut cb_box, &styles);
+
+        let test = &cb_box.children[0];
+        assert_eq!(test.height, 100.0, "margin 视零 CB：height 修正跳过保持 CB 全量");
+    }
+
+    /// auto 高度 CB 不传播（css-sizing-3 §5 indefinite）：BFC wrapper（inline-block）
+    /// height auto——布局值不作 CB 高度，height:stretch 保持内容主导值
+    ///（keyword-sizes-on-floated indefinite 段期望 30，P2F got 10 根因回归锚）。
+    #[test]
+    fn k189_auto_height_cb_propagates_none() {
+        let mut doc = Document::new();
+        let root_id = doc.root();
+        let cb_id = doc.create_element("div");
+        let test_id = doc.create_element("div");
+        doc.append_child(root_id, cb_id).unwrap();
+        doc.append_child(cb_id, test_id).unwrap();
+
+        let mut styles = HashMap::new();
+        styles.insert(root_id, ComputedStyle::default());
+        let mut cb_style = ComputedStyle::default();
+        cb_style.display = DisplayValue::InlineBlock;
+        cb_style.width = LengthValue::Px(100.0);
+        cb_style.height = LengthValue::Auto;
+        styles.insert(cb_id, cb_style);
+        let mut test_style = ComputedStyle::default();
+        test_style.height = LengthValue::Stretch;
+        test_style.margin_top = LengthValue::Px(5.0);
+        test_style.margin_bottom = LengthValue::Px(5.0);
+        styles.insert(test_id, test_style);
+
+        // float containment 缺口形：wrapper 布局 content_height = 0。
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb_id),
+            width: 100.0,
+            content_width: 100.0,
+            height: 0.0,
+            content_height: 0.0,
+            ..Default::default()
+        };
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(test_id),
+            width: 100.0,
+            content_width: 100.0,
+            height: 30.0,
+            content_height: 20.0,
+            margin_top: 5.0,
+            margin_bottom: 5.0,
+            ..Default::default()
+        }];
+
+        apply_stretch_fit_adjustments(&mut cb_box, &styles);
+
+        let test = &cb_box.children[0];
+        assert_eq!(test.height, 30.0, "auto 高度 CB：stretch 保持内容主导值不被清零");
+    }
+
+    /// 声明 px 高度 + 轴装饰 CB：height 本体 stretch 修正为 CB − margin
+    ///（带 padding-block CB 下 pb 不再加回）。
+    #[test]
+    fn k189_definite_decorated_cb_height_stretch_subtracts_margin() {
+        let mut doc = Document::new();
+        let root_id = doc.root();
+        let cb_id = doc.create_element("div");
+        let test_id = doc.create_element("div");
+        doc.append_child(root_id, cb_id).unwrap();
+        doc.append_child(cb_id, test_id).unwrap();
+
+        let mut styles = HashMap::new();
+        styles.insert(root_id, ComputedStyle::default());
+        let mut cb_style = ComputedStyle::default();
+        cb_style.height = LengthValue::Px(100.0);
+        styles.insert(cb_id, cb_style);
+        let mut test_style = ComputedStyle::default();
+        test_style.height = LengthValue::Stretch;
+        test_style.margin_top = LengthValue::Px(5.0);
+        test_style.margin_bottom = LengthValue::Px(5.0);
+        styles.insert(test_id, test_style);
+
+        // CB 布局值带 padding-block 3+3（装饰 → margin 计入）；test 被 sizing 臂
+        // 顶到 100 + frame 10。
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb_id),
+            width: 100.0,
+            content_width: 100.0,
+            height: 106.0,
+            content_height: 100.0,
+            padding_top: 3.0,
+            padding_bottom: 3.0,
+            ..Default::default()
+        };
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(test_id),
+            width: 100.0,
+            content_width: 100.0,
+            height: 110.0,
+            content_height: 100.0,
+            ..Default::default()
+        }];
+
+        apply_stretch_fit_adjustments(&mut cb_box, &styles);
+
+        let test = &cb_box.children[0];
+        assert_eq!(test.height, 90.0, "height:stretch = CB content − margin 10");
+        assert_eq!(test.content_height, 80.0, "content = target − frame 10");
+    }
+
+    /// flex item height:stretch 归 taffy flex 原生解析，本 pass 不碰
+    ///（stretch-block-size-001 flex 行案期望 55 = flex line 语义）。
+    #[test]
+    fn k189_flex_item_height_stretch_not_touched() {
+        let mut doc = Document::new();
+        let root_id = doc.root();
+        let flex_id = doc.create_element("div");
+        let item_id = doc.create_element("div");
+        doc.append_child(root_id, flex_id).unwrap();
+        doc.append_child(flex_id, item_id).unwrap();
+
+        let mut styles = HashMap::new();
+        styles.insert(root_id, ComputedStyle::default());
+        let mut flex_style = ComputedStyle::default();
+        flex_style.display = DisplayValue::Flex;
+        flex_style.height = LengthValue::Px(100.0);
+        styles.insert(flex_id, flex_style);
+        let mut item_style = ComputedStyle::default();
+        item_style.height = LengthValue::Stretch;
+        styles.insert(item_id, item_style);
+
+        let mut flex_box = LayoutBox {
+            node_id: Some(flex_id),
+            width: 100.0,
+            content_width: 100.0,
+            height: 100.0,
+            content_height: 100.0,
+            ..Default::default()
+        };
+        flex_box.children = vec![LayoutBox {
+            node_id: Some(item_id),
+            width: 100.0,
+            content_width: 100.0,
+            height: 55.0,
+            content_height: 55.0,
+            ..Default::default()
+        }];
+
+        apply_stretch_fit_adjustments(&mut flex_box, &styles);
+
+        let item = &flex_box.children[0];
+        assert_eq!(item.height, 55.0, "flex item stretch 保持 taffy flex line 语义");
+    }
+
+    /// abspos 断链：absolute 子不传播 CB 尺寸（包含块为 positioned 祖先，本 walk
+    /// 不可见；abspos stretch 基 = padding-box − insets，独立域）。
+    #[test]
+    fn k189_abspos_child_chain_broken() {
+        let mut doc = Document::new();
+        let root_id = doc.root();
+        let cb_id = doc.create_element("div");
+        let abs_id = doc.create_element("div");
+        doc.append_child(root_id, cb_id).unwrap();
+        doc.append_child(cb_id, abs_id).unwrap();
+
+        let mut styles = HashMap::new();
+        styles.insert(root_id, ComputedStyle::default());
+        let mut cb_style = ComputedStyle::default();
+        cb_style.width = LengthValue::Px(50.0);
+        styles.insert(cb_id, cb_style);
+        let mut abs_style = ComputedStyle::default();
+        abs_style.min_width = LengthValue::Stretch;
+        styles.insert(abs_id, abs_style);
+
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb_id),
+            width: 50.0,
+            content_width: 50.0,
+            height: 50.0,
+            content_height: 50.0,
+            ..Default::default()
+        };
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(abs_id),
+            is_absolute: true,
+            width: 55.0,
+            content_width: 55.0,
+            height: 20.0,
+            content_height: 20.0,
+            ..Default::default()
+        }];
+
+        apply_stretch_fit_adjustments(&mut cb_box, &styles);
+
+        let abs = &cb_box.children[0];
+        assert_eq!(abs.width, 55.0, "abspos 断链：宽度不被 CB 修正");
     }
 }

@@ -1371,6 +1371,11 @@ impl LayoutEngine {
         // 保持旧基（包含块为 positioned 祖先，本 walk 不可见）。
         apply_calc_size_adjustments(&mut root_box, styles);
 
+        // 5a.1.6（R4224/R4237 返修，css-sizing-4 §7 stretch-fit）：min/max 槽与 float
+        // `stretch` 的 clamp/fill 值按 CB content − 自身 margin 补差——须先于 float
+        // 定位（float 摆位按修正后宽度；与上方 calc 修正同序理由）。
+        apply_stretch_fit_adjustments(&mut root_box, styles);
+
         // T112 探针量测面④：float 家族 walk 分组计时（预扫描 → exclude_floats）。
         let __probe_wf = layout_probe::stage_start();
         let page_has_float = styles.values().any(|s| !matches!(s.float, FloatValue::None));
