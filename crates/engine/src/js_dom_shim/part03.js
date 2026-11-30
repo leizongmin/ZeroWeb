@@ -16018,6 +16018,14 @@
     // 非媒体元素 defaultMuted 分支 tag 门内不写零派发。
     if (p === 'preload') return 'preload';
     if (p === 'defaultMuted') return 'muted';
+    // 刀115（reactions AriaMixin 簇）：ARIA Element 反射 IDL 名经 _ZW_ARIA_EL_ATTRS
+    // 表映射真实内容属性名——通用 ^aria[A-Z] 臂对 ariaActiveDescendantElement/
+    // *Elements 尾名产出 'aria-activedescendantelement' 假名，observedAttributes
+    // 不命中 → set trap sink attributeChanged 零派发（WPT reactions
+    // AriaMixin-element-attributes 16F）。
+    if (typeof _ZW_ARIA_EL_ATTRS === 'object' && Object.prototype.hasOwnProperty.call(_ZW_ARIA_EL_ATTRS, p)) {
+      return _ZW_ARIA_EL_ATTRS[p].attr;
+    }
     // AriaMixin IDL（ariaLabel → aria-label / ariaValueNow → aria-value-now）。
     if (/^aria[A-Z]/.test(p)) {
       var out = 'aria-' + p.slice(4).toLowerCase();
@@ -16032,7 +16040,7 @@
   // WC-M1 切片 3：第 4 参 namespace（spec `attributeChangedCallback` 签名
   //（localName, oldValue, newValue, namespace）——NS 变体传真 ns，无 ns 恒 null；
   // WPT assert_attribute_log_entry 断言 log.namespace === null（缺参 = undefined）。）
-  function _ce_dispatchAttrChange(entry, proxy, name, oldVal, newVal, namespace) {
+  function _ce_dispatchAttrChange(entry, proxy, name, oldVal, newVal, namespace, force) {
     var ctor = entry.ctor;
     var obs;
     try { obs = ctor && ctor.observedAttributes; } catch (_e) { return; }
@@ -16052,7 +16060,10 @@
     // 同态同值仍不回调（同值 set/remove 无 change，spec 一致）。
     var o = oldVal == null ? '' : String(oldVal);
     var nv = newVal == null ? '' : String(newVal);
-    if (o === nv && (oldVal == null) === (newVal == null)) return;
+    // 刀115：force 臂——ARIA Element 反射 IDL set 同值（''→''）仍派发（显式引用
+    // 态变更即 reaction，WPT AriaMixin-element-attributes 'replacing' 子测期望
+    // {oldValue:'', newValue:''}）。
+    if (o === nv && (oldVal == null) === (newVal == null) && !force) return;
     var cb = ctor.prototype && ctor.prototype.attributeChangedCallback;
     if (typeof cb === 'function') {
       // WC-M1 切片 3（web-components goal）：spec `attributeChangedCallback` 签名 4 参

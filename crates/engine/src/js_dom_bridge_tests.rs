@@ -528,3 +528,8 @@ include!("js_dom_bridge_tests/part200_k188_logical_size_supports_pins.rs");
 // PI-only firstChild/CDATA 代理归一化/内部子集 doctype face＋实体展开/
 // HTML mime 零变化守卫）。
 include!("js_dom_bridge_tests/part201_k114_parsererror_pins.rs");
+
+// 刀 k115（2026-12-01）：aria* IDL setter CEReactions attributeChanged reaction
+// 常驻钉（枚举族早退补派发/Element 反射假名映射/同值仍派发 force 门/null 移除
+// 单派/plain 存量零回归/错型零派发/非 observed 过滤守卫）。
+include!("js_dom_bridge_tests/part202_k115_aria_reaction_pins.rs");

@@ -16709,6 +16709,7 @@
         var _ceSetEntry = _ce_registry_gen ? _ceEntryFor(key, sel, handle) : null;
         var _ceSetAttr = _ceSetEntry ? _zwCeReflectionAttr(p) : null;
         var _ceSetOld = (_ceSetEntry && _ceSetAttr) ? _ce_attrValue(sel, handle, _ceSetAttr) : null;
+        var _ceSetForceEl = false; // 刀115：ARIA Element 反射 set——显式引用态变更，''→'' 同值仍派发
         var _moIdVal = _mo_id(handle, sel);
         var _moOldVal;
         {
@@ -18295,6 +18296,8 @@
             if (_zwAriaElExplicit[key]) delete _zwAriaElExplicit[key][_aeS.attr];
             if (_zwAriaElCache[key]) delete _zwAriaElCache[key][_aeS.attr];
             moAttr = _aeS.attr;
+            // 刀115：落尾汇流点派 attributeChanged（''→null 移除态；_zwRemoveAttr
+            // 无内部派发，sink 为唯一派发点）。
           } else if (_aeS.single) {
             if (!_aeIsEl(value)) {
               throw new TypeError('Failed to set the aria element reference: the value is not an Element.');
@@ -18304,6 +18307,9 @@
             if (_zwAriaElCache[key]) delete _zwAriaElCache[key][_aeS.attr];
             if (handle) __zw_set_attr_handle(handle, _aeS.attr, '');
             else { __zw_set_attr(sel, _aeS.attr, ''); }
+            // 刀115：Element 反射 set 同值（''→''）仍须派发（显式引用态变更即
+            // reaction）——置 force 旗标，sink 派发绕过同值门。
+            _ceSetForceEl = true;
             moAttr = _aeS.attr;
           } else {
             if (!Array.isArray(value)) {
@@ -18319,6 +18325,7 @@
             if (_zwAriaElCache[key]) delete _zwAriaElCache[key][_aeS.attr];
             if (handle) __zw_set_attr_handle(handle, _aeS.attr, '');
             else { __zw_set_attr(sel, _aeS.attr, ''); }
+            _ceSetForceEl = true;
             moAttr = _aeS.attr;
           }
         } else if (p === 'role') {
@@ -18352,6 +18359,7 @@
           // 可空语义——String(value) 曾写 "null"，WPT aria-attribute-reflection
           // 'aria-braillelabel/aria-colcount/... attribute reflects.' 全族）。
           var ariaAttr = _ariaAttrName(p);
+          var _ariaEnum115 = false;
           if (value === null || value === undefined) {
             _zwRemoveAttr(key, sel, handle, ariaAttr);
             if (typeof _zwAttrInstanceRemoveKey === 'function') _zwAttrInstanceRemoveKey(key, ariaAttr);
@@ -18365,35 +18373,30 @@
               _ariaNx.add(ariaAttr);
             } catch (_eAriaNx) {}
             moAttr = ariaAttr;
-            return true;
-          }
-          // R5009 片 e（M4 片 a）：ARIA enumerated setter（_ZW_ARIA_ENUMS 名单）——
-          // null/undefined → removeAttribute（isNullable，WPT 'IDL set to null'
-          // getAttribute 期望 null）；余逐字写（getter 侧枚举归一）。置于 plain 面前
-          // （String(value) 曾把 null 写成 "null"）。
-          if (typeof _ZW_ARIA_ENUMS === 'object' && _ZW_ARIA_ENUMS.hasOwnProperty(p)) {
-            if (value === null || value === undefined) {
-              if (handle && typeof __zw_remove_attr_handle === 'function') {
-                __zw_remove_attr_handle(handle, ariaAttr);
-                if (typeof _zwAttrInstanceRemoveKey === 'function') _zwAttrInstanceRemoveKey(key, ariaAttr);
-              } else if (!handle && typeof __zw_remove_attr === 'function') {
-                __zw_remove_attr(sel, ariaAttr);
-              } else if (handle) {
-                try { __zw_remove_attr_handle(handle, ariaAttr); } catch (_eArRm2) {}
-              }
-              moAttr = ariaAttr;
-              return true;
-            }
+            // 刀115：撤早退——落尾汇流点派 attributeChanged（_zwRemoveAttr 是
+            // part01:2078 三行 host-remove helper，无内部 CE/MO 派发，sink 为唯一
+            // 派发点；sink new 值回读 absent → null，absent→absent 同态由
+            // _ce_dispatchAttrChange 门吞，无假派发）。
+          } else if (typeof _ZW_ARIA_ENUMS === 'object' && _ZW_ARIA_ENUMS.hasOwnProperty(p)) {
+            // R5009 片 e（M4 片 a）：ARIA enumerated setter（_ZW_ARIA_ENUMS 名单）——
+            // 逐字写（getter 侧枚举归一；null/undefined 已由上臂移除接管）。置于
+            // plain 面前（String(value) 曾把 null 写成 "null"）。
             if (handle) __zw_set_attr_handle(handle, ariaAttr, String(value));
             else __zw_set_attr(sel, ariaAttr, String(value));
             moAttr = ariaAttr;
-            return true;
+            // 刀115：撤 set 臂早退——落 set trap 尾汇流点（part05 `if (moAttr)`）派
+            // attributeChanged reaction（return true 曾跳过 sink：WPT reactions
+            // AriaMixin-string-attributes 枚举族 adding/replacing 40F）。写面语义
+            // 不变（逐字写 + moAttr 汇流），仅补派发。
+            _ariaEnum115 = true;
           }
-          var arc2 = _reflectedAttrs[key] || (_reflectedAttrs[key] = {});
-          arc2[ariaAttr] = String(value);
-          if (handle) __zw_set_attr_handle(handle, ariaAttr, String(value));
-          else __zw_set_attr(sel, ariaAttr, String(value));
-          moAttr = ariaAttr;
+          if (!_ariaEnum115 && value !== null && value !== undefined) {
+            var arc2 = _reflectedAttrs[key] || (_reflectedAttrs[key] = {});
+            arc2[ariaAttr] = String(value);
+            if (handle) __zw_set_attr_handle(handle, ariaAttr, String(value));
+            else __zw_set_attr(sel, ariaAttr, String(value));
+            moAttr = ariaAttr;
+          }
         } else if (p === 'max' && _realTag(sel, handle) === 'PROGRESS') {
           // R5009 片 d（M4 片 d）：progress.max「limited double」setter——值 > 0 →
           // String(Number) 写 attr（1e-10 → "1e-10"、1e25 → "1e+25"）；≤ 0（含 -0/

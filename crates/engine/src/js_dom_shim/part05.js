@@ -1437,8 +1437,13 @@
             // 新值：handle 路径回读（__zw_get_attr_handle 读 pending mutations，同 turn
             // latest-wins——set 得新串 / 布尔移除得 null = spec 移除语义 / presence 空值得
             // ''）；sel 路径快照同 turn stale，回落写串（parsed 自定义标签 best-effort）。
-            var _ceNewVal = handle ? _ce_attrValue(sel, handle, _ceSetAttr) : String(value == null ? '' : value);
-            _ce_dispatchAttrChange(_ceSetEntry, proxy, _ceSetAttr, _ceSetOld, _ceNewVal, null);
+            // 刀115：Element 反射 set（force 旗标）与 IDL null 移除（value == null，
+            // absent → null）双路径都回读（sel latest-wins 同样读得到本批写入——
+            // IDL Element 值不可 String() 化、移除须读出 null 非 ''）。
+            var _ceNewVal = (_ceSetForceEl || handle || value == null)
+              ? _ce_attrValue(sel, handle, _ceSetAttr)
+              : String(value == null ? '' : value);
+            _ce_dispatchAttrChange(_ceSetEntry, proxy, _ceSetAttr, _ceSetOld, _ceNewVal, null, _ceSetForceEl === true);
           }
           // s70（html-semantics M2）：IMG/SOURCE 相关属性 IDL set 的 relevant mutation
           // 汇流点（spec relevant mutations：src/srcset/sizes 变更 → 重新选源；crossorigin/
