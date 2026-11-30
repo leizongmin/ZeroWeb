@@ -717,6 +717,22 @@ impl PropertyRegistry {
             "min-height",
             "max-width",
             "max-height",
+            // 逻辑尺寸属性（css-logical-1 §5 size props；写面 apply 臂
+            // apply.rs R5128 writing-mode 定轴在先，本表只补支持性注册面——
+            // decl_supported 尾门 `known_properties().contains` 此前对族恒
+            // false，interpolation-testcommon 每 test 以
+            // `CSS.supports(prop, from/to)` 前置门（interpolate-size-logical-
+            // properties 页 144F 全灭于门）。文法面 intrinsic 关键字
+            // （min/max-content/fit-content、calc-size()）由 apply 臂
+            // parse_length_fn 承接。尺寸不继承（is_inherited 白名单表不含，
+            // 语义正确）。
+            // <https://drafts.csswg.org/css-logical-1/#dimension-properties>
+            "block-size",
+            "inline-size",
+            "min-block-size",
+            "min-inline-size",
+            "max-block-size",
+            "max-inline-size",
             "margin-top",
             "margin-right",
             "margin-bottom",

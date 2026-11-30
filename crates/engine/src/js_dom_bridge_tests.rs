@@ -518,3 +518,7 @@ include!("js_dom_bridge_tests/part198_k186_calc_size_matrix_pins.rs");
 // 槽原文端到端、fit-content 基同基承接、裸 % 端点 auto 父轴 0px、width/height
 // AD 离散条目入 pair 域、epsilon 折断先于 half-down。
 include!("js_dom_bridge_tests/part199_k187_calc_size_endpoint_pins.rs");
+
+// 刀 k188（2026-11-30）：逻辑尺寸属性支持性注册面——known_properties 补六
+// 属性，CSS.supports(prop, val) 前置门解锁（css-logical-1 §5）。
+include!("js_dom_bridge_tests/part200_k188_logical_size_supports_pins.rs");
