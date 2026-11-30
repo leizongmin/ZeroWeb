@@ -45,8 +45,8 @@ fn test_document_evaluate_xpath_r2981() {
     );
     assert_eq!(
         sandbox.execute("typeof XPathResult").unwrap().value,
-        "object",
-        "XPathResult 是 object"
+        "function",
+        "XPathResult 是 function（刀85 接口函数化收编常量容器，Chrome 同形；R2981 时代旧断言 object 已过时）"
     );
     assert_eq!(
         sandbox

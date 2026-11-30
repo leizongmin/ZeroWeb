@@ -589,7 +589,9 @@
       numberValue: function (s) { return s.number; },
       stringValue: function (s) { return s.string; },
       booleanValue: function (s) { return s.boolean; },
-      invalidIteratorState: function (s) { return false; },
+      // 刀111：iterator rev 失效（_zwXPathDocRev 全 mutation 汇流 bump——part01
+      // _mo_notify）。非迭代型（scalar/snapshot）恒 false。
+      invalidIteratorState: function (s) { return !!s.it && (s.rev !== globalThis.__zwXPathDocRev); },
     };
     for (var an in _k85acc) {
       if (!Object.prototype.hasOwnProperty.call(_k85acc, an)) continue;
@@ -604,8 +606,14 @@
       })(an, _k85acc[an]);
     }
     // 刀89-A：操作命名（idlharness 断言 memberHolderObject[name].name === 成员名）。
+    // 刀111：非迭代型 iterateNext → TypeError（spec ANY_UNORDERED... 以外标量型）；
+    // 文档突变后（rev 漂移）→ InvalidStateError DOMException。
     var _k89in = function () {
       var s = _xpSlot(this);
+      if (!s.it) throw new TypeError('iterateNext called on non-iterable XPathResult');
+      if (s.rev !== globalThis.__zwXPathDocRev) {
+        throw new (globalThis.DOMException || Error)('iterateNext on invalidated iterator', 'InvalidStateError');
+      }
       return s.idx < s.snap.length ? s.snap[s.idx++] : null;
     };
     try { Object.defineProperty(_k89in, 'name', { value: 'iterateNext', configurable: true }); } catch (_k89xn2) {}

@@ -1702,262 +1702,410 @@
     }
   };
 
-  // ── XPath（document.evaluate，R2981）─────────────────────────────────────
-  // 实用 XPath 1.0 子集求值器。headless 测试/抓取/遗留代码经 `document.evaluate('//div[@id]',
-  // document, null, XPathResult.ANY_TYPE, null).iterateNext()` 查询——此前全缺（document.evaluate /
-  // XPathResult 零定义）→ ReferenceError 中断脚本。本子集覆盖真实页面最常见的查询模式：
-  //   路径：`//tag`（descendant）、`/abs/path`（绝对 child 链）、`rel/rel`（相对 child）、`//a//b`、`.//x`、`../x`
-  //   节点测试：tag、`*`、`text()`、`node()`、`comment()`
-  //   谓词：`[n]`、`[last()]`、`[last()-n]`、`[@a]`、`[@a='v']`、`[@a!="v"]`、`[text()='v']`、`[text()!='v']`、
-  //          `[contains(@a,'s')]`、`[contains(text(),'s')]`、`[contains(.,'s')]`、`[.='v']`、`[.!='v']`、
-  //          `[position() op n]`（op = == != < > <= >=）
-  //   属性轴结果：`//a/@href` → 伪 Attr 节点（nodeType 2，nodeValue/.value = 属性值）
-  // **已知限制 / 近似**：① child 轴谓词 position 严格 per-parent（spec 一致）；descendant 轴（`//`）谓词
-  //   position 取「整候选集文档序」位置（= `(//tag)[n]` 语义，多数人预期，非严格 XPath per-ancestor 分组）；
-  // ② namespace resolver 忽略；③ 不支持的构造（命名轴 `axis::`、sum/floor 等函数、变量引用）→ 抛 SyntaxError
-  //   （honest failure，spec INVALID_EXPRESSION_ERR 语义；优于静默错结果）；④ live 更新无（快照语义）。
-  function _xpathAllDesc(node, out) {
+  // ── XPath 1.0 完整求值器（刀111，R2981 子集升级）───────────────────────────
+  // 旧「实用子集」（正则拼装，R2981/R2990 两代）升级为 XPath 1.0 规范求值器：
+  // 词法 §3.7（含歧义消解表）/ 文法 §3 递归下降 / 数据模型 §5 / 求值 §2-4（四型
+  // 强转、节点集比较存在量词）/ 核心函数库 §4 全 26 函数 / 13 轴全（反向轴近→远
+  // 自然序、谓词按轴方向 proximity position）/ `//` ≡ descendant-or-self::node()
+  // 展开 / XPathResult 九型状态机（iterator rev 失效＋iterateNext TypeError/
+  // InvalidStateError 守卫，part16 槽路由同步）/ resolver 协议（callable 直调不查
+  // lookupNamespaceURI 属性；object 查一次 this=resolver；WebIDL DOMString? 返回值
+  // 转换；非字符串原值 null/undefined → NAMESPACE_ERR；abrupt 原样传播）。
+  // 求值目标完全由 context node 驱动（absolute 起点沿 ctx 父链上溯到树根）——
+  // 跨文档 ctx（different-document/cross-realm tentative 族、XML 产物 doc
+  // evaluate）不再捕获 globalThis.document。语法错误抛 SyntaxError DOMException
+  //（旧 TypeError 形升级，WPT lexical-structure assert_throws_dom('SyntaxError')）。
+  // https://www.w3.org/TR/1999/REC-xpath-19991116
+  function _zxSyntaxError(expr) {
+    throw new (globalThis.DOMException || Error)(
+      "Failed to execute 'evaluate' on 'Document': The string '" + expr + "' is not a valid XPath expression.",
+      'SyntaxError');
+  }
+  function _zxNsError(prefix) {
+    throw new (globalThis.DOMException || Error)(
+      "Failed to execute 'evaluate' on 'Document': The prefix '" + prefix + "' cannot be resolved.",
+      'NAMESPACE_ERR');
+  }
+  // iterator 失效版号（全 mutation 汇流点 _mo_notify 入口 bump——part01）。
+  // iterator 失效版号经 globalThis 单一真源共享（part01 _mo_notify bump / part16
+  // 槽守卫读——part16 自带 IIFE 作用域，闭包 var 不可见）。
+  globalThis.__zwXPathDocRev = globalThis.__zwXPathDocRev | 0;
+  // ── 词法（§3.7）──────────────────────────────────────────────────────────
+  // token {t, v}：t∈'num'|'lit'|'name'|'var'|'op'（v 为符号或 and/or/div/mod）|
+  // 'p'（标点：() [] . .. @ , :: / // | + - = != < <= > >= *）。
+  var _zxWsRx = /^[\x20\x09\x0D\x0A]+/;
+  function _zxIsNameStartChar(c) {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c === '_' ||
+      (c >= '\u00C0' && c <= '\u1FFF') || (c >= '\u3040' && c <= '\uD7FF') ||
+      (c >= '\uF900' && c <= '\uFFFF');  // XML NCName 近似——排除 General Punctuation 块（U+2019/U+2029/U+3000 非 NameStart）。
+  }
+  function _zxIsNameChar(c) {
+    return _zxIsNameStartChar(c) || (c >= '0' && c <= '9') || c === '-' || c === '.' ||
+      c === '·' || (c >= '̀' && c <= 'ͯ') || c === '‿' || c === '⁀';
+  }
+  function _zxScanNCName(s, i) {
+    var j = i;
+    while (j < s.length && _zxIsNameChar(s.charAt(j))) j++;
+    return j;
+  }
+  function _zxTokenize(expr) {
+    var s = String(expr == null ? '' : expr);
+    var toks = [], i = 0, n = s.length;
+    var m;
+    while (i < n) {
+      m = _zxWsRx.exec(s.slice(i));
+      if (m) { i += m[0].length; continue; }
+      var c = s.charAt(i);
+      // Number（§3.7）：Digits ('.' Digits?)? | '.' Digits——'5.' 与 '.5' 均合法。
+      if (c >= '0' && c <= '9') {
+        var j = i;
+        while (j < n && s.charAt(j) >= '0' && s.charAt(j) <= '9') j++;
+        if (s.charAt(j) === '.') { j++; while (j < n && s.charAt(j) >= '0' && s.charAt(j) <= '9') j++; }
+        toks.push({ t: 'num', v: s.slice(i, j) }); i = j; continue;
+      }
+      if (c === '.') {
+        if (s.charAt(i + 1) >= '0' && s.charAt(i + 1) <= '9') {
+          var k = i + 1;
+          while (k < n && s.charAt(k) >= '0' && s.charAt(k) <= '9') k++;
+          toks.push({ t: 'num', v: s.slice(i, k) }); i = k; continue;
+        }
+        if (s.charAt(i + 1) === '.') { toks.push({ t: 'p', v: '..' }); i += 2; continue; }
+        toks.push({ t: 'p', v: '.' }); i++; continue;
+      }
+      if (c === '"' || c === "'") {
+        var e = s.indexOf(c, i + 1);
+        if (e < 0) _zxSyntaxError(expr);
+        toks.push({ t: 'lit', v: s.slice(i + 1, e) }); i = e + 1; continue;
+      }
+      if (c === '$') {
+        var vi = _zxScanNCName(s, i + 1);
+        if (vi === i + 1) _zxSyntaxError(expr);
+        toks.push({ t: 'var', v: s.slice(i + 1, vi) }); i = vi; continue;
+      }
+      if (c === '/' && s.charAt(i + 1) === '/') { toks.push({ t: 'p', v: '//' }); i += 2; continue; }
+      if (c === ':' && s.charAt(i + 1) === ':') { toks.push({ t: 'p', v: '::' }); i += 2; continue; }
+      if (c === ':') { toks.push({ t: 'op', v: ':' }); i++; continue; } // QName 组合（parser 层 p:*）。
+      if (c === '/') { toks.push({ t: 'p', v: '/' }); i++; continue; }
+      if (c === '<' || c === '>') {
+        if (s.charAt(i + 1) === '=') { toks.push({ t: 'op', v: c + '=' }); i += 2; continue; }
+        toks.push({ t: 'op', v: c }); i++; continue;
+      }
+      if (c === '!' && s.charAt(i + 1) === '=') { toks.push({ t: 'op', v: '!=' }); i += 2; continue; }
+      // NCName：扫描后按 prev token 歧义消解（spec §3.7 末表）。
+      if (_zxIsNameStartChar(c)) {
+        var ni = _zxScanNCName(s, i);
+        var nm = s.slice(i, ni);
+        var prev = toks.length ? toks[toks.length - 1] : null;
+        var prevOperand = !!prev && (prev.t === 'num' || prev.t === 'lit' || prev.t === 'name' || prev.t === 'var' ||
+          (prev.t === 'p' && (prev.v === ')' || prev.v === ']' || prev.v === '*' || prev.v === '.' || prev.v === '..')));
+        // NCName 后跟 '(' → NodeType/FunctionName（优先于 OperatorName 判定）。
+        var la = ni;
+        while (la < n && /[\x20\x09\x0D\x0A]/.test(s.charAt(la))) la++;
+        var nextParen = s.charAt(la) === '(';
+        if (!nextParen && prevOperand && (nm === 'and' || nm === 'or' || nm === 'div' || nm === 'mod')) {
+          toks.push({ t: 'op', v: nm });
+        } else {
+          toks.push({ t: 'name', v: nm });
+        }
+        i = ni; continue;
+      }
+      if (c === '*') {
+        var pv = toks.length ? toks[toks.length - 1] : null;
+        var pvOperand = !!pv && (pv.t === 'num' || pv.t === 'lit' || pv.t === 'name' || pv.t === 'var' ||
+          (pv.t === 'p' && (pv.v === ')' || pv.v === ']' || pv.v === '*' || pv.v === '.' || pv.v === '..')));
+        if (pvOperand) toks.push({ t: 'op', v: '*' });
+        else toks.push({ t: 'p', v: '*' });
+        i++; continue;
+      }
+      if ('()[],@'.indexOf(c) >= 0) {
+        // 纯标点归 'p' 面（文法层 parseStep/parseNodeTest/parseRelTail 按 p 面检查）。
+        toks.push({ t: 'p', v: c }); i++; continue;
+      }
+      if ('+-=|'.indexOf(c) >= 0) {
+        // 运算符统一 'op' 面（isOp 双检兼容）。
+        toks.push({ t: 'op', v: c }); i++; continue;
+      }
+      _zxSyntaxError(expr); // 非法字符（lexical-structure 簇钉面：U+2019/U+000B/U+000C/U+000E/U+000F/U+3000/U+2029 形等）。
+    }
+    return toks;
+  }
+  // ── 文法（§3，递归下降）──────────────────────────────────────────────────
+  function _zxParser(expr) {
+    var toks = _zxTokenize(expr);
+    var pos = 0;
+    function peek() { return pos < toks.length ? toks[pos] : null; }
+    function isOp(v) { var t = peek(); return !!t && ((t.t === 'op' && t.v === v) || (t.t === 'p' && t.v === v)); }
+    function isName(v) { var t = peek(); return !!t && t.t === 'name' && t.v === v; }
+    function eat() { var t = peek(); if (t) pos++; return t; }
+    function expectP(v) { if (!isOp(v)) _zxSyntaxError(expr); pos++; }
+    function parseExpr() { return parseOr(); }
+    function parseOr() {
+      var l = parseAnd();
+      while (isOp('or')) { pos++; l = { op: 'or', l: l, r: parseAnd() }; }
+      return l;
+    }
+    function parseAnd() {
+      var l = parseEquality();
+      while (isOp('and')) { pos++; l = { op: 'and', l: l, r: parseEquality() }; }
+      return l;
+    }
+    function parseEquality() {
+      var l = parseRelational();
+      while (isOp('=') || isOp('!=')) { var o = eat().v; l = { op: 'cmp', cmp: o, l: l, r: parseRelational() }; }
+      return l;
+    }
+    function parseRelational() {
+      var l = parseAdditive();
+      while (isOp('<') || isOp('<=') || isOp('>') || isOp('>=')) { var o = eat().v; l = { op: 'cmp', cmp: o, l: l, r: parseAdditive() }; }
+      return l;
+    }
+    function parseAdditive() {
+      var l = parseMultiplicative();
+      while (isOp('+') || isOp('-')) { var o = eat().v; l = { op: 'arith', aop: o, l: l, r: parseMultiplicative() }; }
+      return l;
+    }
+    function parseMultiplicative() {
+      var l = parseUnary();
+      while (isOp('*') || isOp('div') || isOp('mod')) { var o = eat().v; l = { op: 'arith', aop: o, l: l, r: parseUnary() }; }
+      return l;
+    }
+    function parseUnary() {
+      if (isOp('-')) { pos++; return { op: 'neg', l: parseUnary() }; }
+      return parseUnion();
+    }
+    function parseUnion() {
+      var l = parsePathExpr();
+      while (isOp('|')) { pos++; l = { op: 'union', l: l, r: parsePathExpr() }; }
+      return l;
+    }
+    // NodeTest 消费（step 内）：name 已分拣（node/text/comment/processing-instruction
+    // 带括号形为 NodeType；'p:*'/'*'/'qname' 为 NameTest）。
+    function parseNodeTest(nameTok) {
+      var la = pos + 1; // 括号看 name token 的下一 token（pos 尚在 name 上）。
+      if (toks[la] && toks[la].t === 'p' && toks[la].v === '(') {
+        var nt = nameTok.v;
+        if (nt === 'node' || nt === 'text' || nt === 'comment' || nt === 'processing-instruction') {
+          pos += 2; // 吞 name 与 '('（la 检查未消费）。
+          if (nt === 'processing-instruction') {
+            // Literal? 可选（processing-instruction() 无参＝任意 PI）。
+            var litT = peek();
+            if (litT && litT.t === 'lit') { pos++; expectP(')'); return { kind: 'pi', arg: litT.v }; }
+            expectP(')');
+            return { kind: 'pi', arg: null };
+          }
+          expectP(')');
+          return { kind: nt };
+        }
+        // name( 非 NodeType → FilterExpr 位（由 parsePathExpr 分拣，step 位报语法错）。
+        return null;
+      }
+      if (nameTok.v === '*') return { kind: 'star' };
+      // 'p:*' 形：name ':' '*'（词法切三 token）。
+      if (toks[pos + 1] && toks[pos + 1].t === 'op' && toks[pos + 1].v === ':' &&
+          toks[pos + 2] && toks[pos + 2].t === 'p' && toks[pos + 2].v === '*') {
+        var pfx = nameTok.v; pos += 3;
+        return { kind: 'pstar', pfx: pfx };
+      }
+      var v = nameTok.v; pos++;
+      // QName 组合：name ':' name（词法 ':' 单切，parser 组合）。
+      if (toks[pos] && toks[pos].t === 'op' && toks[pos].v === ':' &&
+          toks[pos + 1] && toks[pos + 1].t === 'name') {
+        var localPart = toks[pos + 1].v; pos += 2;
+        return { kind: 'qname', pfx: v, local: localPart };
+      }
+      return { kind: 'qname', pfx: null, local: v };
+    }
+    function parsePredicates() {
+      var preds = [];
+      while (isOp('[')) { pos++; preds.push(parseExpr()); expectP(']'); }
+      return preds;
+    }
+    function parseStep() {
+      var t = peek();
+      if (t && t.t === 'p' && t.v === '.') { pos++; return { axis: 'self', test: { kind: 'node' }, preds: [] }; }
+      if (t && t.t === 'p' && t.v === '..') { pos++; return { axis: 'parent', test: { kind: 'node' }, preds: [] }; }
+      var axis = 'child';
+      if (t && t.t === 'p' && t.v === '@') { pos++; axis = 'attribute'; }
+      else if (t && t.t === 'name' && toks[pos + 1] && toks[pos + 1].t === 'p' && toks[pos + 1].v === '::') {
+        axis = t.v; pos += 2;
+        var ax = _zxAxisSet[axis];
+        if (!ax) _zxSyntaxError(expr); // 未知 AxisName（spec AxisName 表外）→ 语法错。
+      }
+      var nt = peek();
+      if (!nt) _zxSyntaxError(expr);
+      if (nt.t === 'p' && nt.v === '*') { pos++; return { axis: axis, test: { kind: 'star' }, preds: parsePredicates() }; }
+      if (nt.t !== 'name') _zxSyntaxError(expr);
+      var test = parseNodeTest(nt);
+      if (!test) _zxSyntaxError(expr); // step 位出现 FunctionCall 形。
+      return { axis: axis, test: test, preds: parsePredicates() };
+    }
+    // PathExpr：LocationPath | FilterExpr (('/'|'//') RelativeLocationPath?)?
+    function parsePathExpr() {
+      var t = peek();
+      if (!t) _zxSyntaxError(expr);
+      // AbbreviatedStep 起步（'.'/'..'——RelativeLocationPath 形）。
+      if (t.t === 'p' && (t.v === '.' || t.v === '..')) {
+        var steps0 = [{ step: parseStep(), sep: undefined }];
+        var rest0 = parseRelTail();
+        for (var r0 = 0; r0 < rest0.length; r0++) steps0.push(rest0[r0]);
+        return { op: 'path', abs: false, steps: steps0 };
+      }
+      // AbsoluteLocationPath。
+      if (t.t === 'p' && (t.v === '/' || t.v === '//')) {
+        var sep = t.v; pos++;
+        var st = peek();
+        if (st && (st.t === 'p' ? (st.v === '.' || st.v === '..' || st.v === '@' || st.v === '*' || st.v === '/' || st.v === '//')
+                               : (st.t === 'name'))) {
+          // 首步 sep 记录起点分隔符（'//' → 求值层前置 descendant-or-self::node() 展开）。
+          var steps = [{ step: parseStep(), sep: sep }];
+          var rest = parseRelTail();
+          for (var ri = 0; ri < rest.length; ri++) steps.push(rest[ri]);
+          return { op: 'path', abs: true, steps: steps };
+        }
+        return { op: 'path', abs: true, seps: [], steps: [] }; // '/' 自身＝root node。
+      }
+      // PrimaryExpr 起步：$var / '(' / Literal / Number / FunctionName(。
+      if (t.t === 'var') { pos++; return _zxParseFilterTail({ op: 'var', name: t.v }); }
+      if (t.t === 'lit') { pos++; return _zxParseFilterTail({ op: 'lit', v: t.v }); }
+      if (t.t === 'num') { pos++; return _zxParseFilterTail({ op: 'num', v: parseFloat(t.v) }); }
+      if (t.t === 'p' && t.v === '(') {
+        pos++;
+        var inner = parseExpr();
+        expectP(')');
+        return _zxParseFilterTail(inner);
+      }
+      if (t.t === 'name') {
+        var la = pos + 1;
+        if (toks[la] && toks[la].t === 'p' && toks[la].v === '(') {
+          // NodeType( 形（node/text/comment/processing-instruction）＝ Step 起步
+          //（spec PathExpr：NodeType '(' ')' 是 NodeTest 位文法；其余 name( 是
+          // FunctionCall——spec §3.7 词法消解）。
+          if (t.v === 'node' || t.v === 'text' || t.v === 'comment' || t.v === 'processing-instruction') {
+            var stepsN = [{ step: parseStep(), sep: undefined }];
+            var restN = parseRelTail();
+            for (var riN = 0; riN < restN.length; riN++) stepsN.push(restN[riN]);
+            return { op: 'path', abs: false, steps: stepsN };
+          }
+          // FunctionCall。
+          var fname = t.v; pos += 2;
+          var args = [];
+          if (!isOp(')')) {
+            args.push(parseExpr());
+            while (isOp(',')) { pos++; args.push(parseExpr()); }
+          }
+          expectP(')');
+          return _zxParseFilterTail({ op: 'call', fn: fname, args: args });
+        }
+        // NameTest 起步。
+        var steps2 = [{ step: parseStep(), sep: undefined }];
+        var rest2 = parseRelTail();
+        for (var ri2 = 0; ri2 < rest2.length; ri2++) steps2.push(rest2[ri2]);
+        return { op: 'path', abs: false, steps: steps2 };
+      }
+      // RelativeLocationPath 起步（'*' / '@'——AbbreviatedStep '.'/'..' 已在入口提前分支）。
+      if (t.t === 'p' && (t.v === '@' || t.v === '*')) {
+        var steps3 = [{ step: parseStep(), sep: undefined }];
+        var rest3 = parseRelTail();
+        for (var ri3 = 0; ri3 < rest3.length; ri3++) steps3.push(rest3[ri3]);
+        return { op: 'path', abs: false, steps: steps3 };
+      }
+      _zxSyntaxError(expr);
+    }
+    // FilterExpr 谓词＋'/rel-path'/'//rel-path' 尾部折叠为 path 形。
+    function _zxParseFilterTail(primary) {
+      var preds = parsePredicates();
+      var t = peek();
+      if (t && t.t === 'p' && (t.v === '/' || t.v === '//')) {
+        var sep0 = t.v; pos++;
+        var steps = [{ step: parseStep(), sep: sep0 }];
+        var rest = parseRelTail();
+        for (var ri = 0; ri < rest.length; ri++) steps.push(rest[ri]);
+        return { op: 'fpath', base: primary, basePreds: preds, steps: steps };
+      }
+      if (preds.length) return { op: 'filter', base: primary, preds: preds };
+      return primary;
+    }
+    // RelativeLocationPath 尾步序列（'/step' 或 '//step' 循环；seps 记分隔符）。
+    function parseRelTail() {
+      var steps = [], seps = [];
+      while (true) {
+        var t = peek();
+        if (!t) break;
+        if (t.t === 'p' && t.v === '/') {
+          pos++;
+          var nx = peek();
+          if (!nx) _zxSyntaxError(expr);
+          if (nx.t === 'p' && (nx.v === '/' || nx.v === '|')) _zxSyntaxError(expr);
+          steps.push(parseStep()); seps.push('/');
+        } else if (t.t === 'p' && t.v === '//') {
+          pos++;
+          steps.push(parseStep()); seps.push('//');
+        } else break;
+      }
+      // out[i].sep＝steps[i] 的**前置**分隔符（循环内 '/'|'//' 与 step 逐一对应）。
+      var out = [];
+      for (var i = 0; i < steps.length; i++) {
+        out.push({ step: steps[i], sep: seps[i] });
+      }
+      return out;
+    }
+    var ast = parseExpr();
+    if (pos < toks.length) _zxSyntaxError(expr); // 尾部多余 token。
+    return ast;
+  }
+  // AxisName 合法集（spec §2.2 AxisName 表）。
+  var _zxAxisSet = { child: 1, descendant: 1, parent: 1, ancestor: 1, 'following-sibling': 1,
+    'preceding-sibling': 1, following: 1, preceding: 1, attribute: 1, 'namespace': 1, self: 1,
+    'descendant-or-self': 1, 'ancestor-or-self': 1 };
+  // ── 数据模型 helpers（§5）─────────────────────────────────────────────────
+  function _zxParent(n) {
+    if (!n) return null;
+    try { return n.parentNode || null; } catch (_e) { return null; }
+  }
+  function _zxAllDesc(node, out) {
     var kids = (node && node.childNodes) || [];
     for (var i = 0; i < kids.length; i++) {
       var k = kids[i];
       out.push(k);
-      if (k && k.nodeType === 1) _xpathAllDesc(k, out);
+      if (k && (k.nodeType === 1 || k.nodeType === 9 || k.nodeType === 11)) _zxAllDesc(k, out);
     }
   }
-  function _xpathParent(node) {
-    if (!node) return null;
-    try { return node.parentNode || node.parentElement || null; } catch (_e) { return null; }
+  // 树根上溯（absolute 起点＝ctx 所在树 root node——document/shadow root/fragment）。
+  function _zxRootOf(n) {
+    var c = n, g = 0;
+    while (c && g < 64) {
+      var p = _zxParent(c);
+      if (!p) return c;
+      c = p; g++;
+    }
+    return c;
   }
-  // 节点稳定身份键（dedup）：元素用 __zwSelector；文本/注释用 parent 选择器 + 索引 + 值；属性用 owner + 名。
-  function _xpathKey(n) {
+  // 节点稳定身份键（dedup；沿旧 _xpathKey 形）。
+  function _zxKey(n) {
     if (!n) return '';
     var nt = n.nodeType;
     if (nt === 1) return 'e:' + (n.__zwSelector || '');
     if (nt === 2) return 'a:' + (n.ownerElement && n.ownerElement.__zwSelector || '') + ':' + (n.name || '');
-    if (nt === 3 || nt === 8) {
-      var p = _xpathParent(n), pi = -1;
+    if (nt === 3 || nt === 8 || nt === 7) {
+      var p = _zxParent(n), pi = -1;
       if (p && p.childNodes) { for (var i = 0; i < p.childNodes.length; i++) { if (p.childNodes[i] === n) { pi = i; break; } } }
       return 't:' + (p && p.__zwSelector || '?') + ':' + pi + ':' + String(n.nodeValue == null ? '' : n.nodeValue);
     }
-    return 'x:' + nt;
+    return 'x:' + nt + ':' + (n && n.__zwSelector || '?');
   }
-  function _xpathTest(node, test) {
-    if (!node) return false;
-    var nt = node.nodeType;
-    if (test === 'node') return true;
-    if (test === 'text') return nt === 3;
-    if (test === 'comment') return nt === 8;
-    if (test === 'attr') return nt === 2;
-    if (nt !== 1) return false;
-    if (test === '*' || test === 'element') return true;
-    try { return String(node.tagName).toUpperCase() === String(test).toUpperCase(); } catch (_e) { return false; }
-  }
-  function _xpathAxisCandidates(ctx, axis) {
-    var out = [];
-    if (axis === 'self') { out.push(ctx); }
-    else if (axis === 'parent') { var p = _xpathParent(ctx); if (p) out.push(p); }
-    else if (axis === 'child') { var kids = (ctx && ctx.childNodes) || []; for (var i = 0; i < kids.length; i++) out.push(kids[i]); }
-    else if (axis === 'descendant') { _xpathAllDesc(ctx, out); }
-    // attribute 轴在 _xpathApplyStep 内特判（产出伪 Attr 节点）。
-    return out;
-  }
-  // 节点 string-value：元素 textContent；文本/注释 nodeValue；属性 value。
-  function _xpathNodeStr(n) {
+  // string-value（§5.1.1-5.1.5）：root/element＝后代 text 连接（textContent 近似）；
+  // text/comment/PI＝nodeValue；attr＝value。
+  function _zxStrVal(n) {
     if (!n) return '';
     if (n.nodeType === 2) return String(n.value == null ? '' : n.value);
-    if (n.nodeType === 3 || n.nodeType === 8) return String(n.nodeValue == null ? '' : n.nodeValue);
+    if (n.nodeType === 3 || n.nodeType === 8 || n.nodeType === 7 || n.nodeType === 4) {
+      return String(n.nodeValue == null ? '' : n.nodeValue);
+    }
     try { return String(n.textContent == null ? '' : n.textContent); } catch (_e) { return ''; }
   }
-  function _xpathLit(raw) {
-    var s = String(raw == null ? '' : raw).trim();
-    if ((s[0] === '"' && s[s.length - 1] === '"') || (s[0] === "'" && s[s.length - 1] === "'")) return s.slice(1, -1);
-    return s;
-  }
-  function _xpathAttrVal(node, name) {
-    if (!node || node.nodeType !== 1) return null;
-    try { var h = node.hasAttribute(name); return h ? node.getAttribute(name) : null; } catch (_e) { return null; }
-  }
-  // 谓词求值（pos/last = 当前候选集 1-based 位置/大小）。
-  function _xpathPred(node, p, pos, last) {
-    p = String(p == null ? '' : p).trim();
-    if (!p) return true;
-    // last() / last()-N → 数值位置比较。
-    var mL = p.match(/^last\(\)\s*(?:([+-])\s*(\d+))?$/);
-    if (mL) { var target = last; if (mL[1]) target = last + (parseInt(mL[2], 10) * (mL[1] === '-' ? -1 : 1)); return pos === target; }
-    // 裸整数 → position == n。
-    if (/^\d+$/.test(p)) return pos === parseInt(p, 10);
-    // position() op N。
-    var mP = p.match(/^position\(\)\s*(==|!=|<=|>=|<|>)\s*(\d+)$/);
-    if (mP) return _xpathNumCmp(pos, mP[1], parseInt(mP[2], 10));
-    if (p === 'position()') return true;
-    // not(...)。
-    var mNot = p.match(/^not\(\s*(.*)\)\s*$/);
-    if (mNot) return !_xpathPred(node, mNot[1], pos, last);
-    // contains(A, B)。
-    var mC = p.match(/^contains\(\s*(.*?),\s*(.*)\)$/);
-    if (mC) {
-      var a = _xpathPredOperand(node, mC[1].trim());
-      var b = _xpathLit(mC[2]);
-      return String(a).indexOf(String(b)) >= 0;
-    }
-    // @name [op val]。
-    var mA = p.match(/^@([\w:.-]+)\s*(?:(!=|==|=)\s*(.*))?$/);
-    if (mA) {
-      var av = _xpathAttrVal(node, mA[1]);
-      if (!mA[2]) return av != null; // [attr] → 存在性
-      // https://www.w3.org/TR/xpath-10/#section-BooleanExpressions：@name 是节点集，属性缺失时节点集为空，
-      // `=`/`!=` 的存在量词对空集恒为 false（不存在满足的节点）。旧实现把缺失值归一为 '' 再比较，
-      // 致 `@a!='v'` 错误命中无该属性的节点（R2990 修复）。
-      if (av == null) return false;
-      return _xpathStrCmp(av, mA[2], _xpathLit(mA[3]));
-    }
-    // text() [op val]。
-    var mT = p.match(/^text\(\)\s*(?:(!=|==|=)\s*(.*))?$/);
-    if (mT) {
-      var tv = node.nodeType === 3 ? String(node.nodeValue == null ? '' : node.nodeValue) : _xpathNodeStr(node);
-      if (!mT[1]) return node.nodeType === 3;
-      return _xpathStrCmp(tv, mT[1], _xpathLit(mT[2]));
-    }
-    // . op val（节点 string-value 比较）。
-    var mD = p.match(/^\.\s*(!=|==|=)\s*(.*)$/);
-    if (mD) return _xpathStrCmp(_xpathNodeStr(node), mD[1], _xpathLit(mD[2]));
-    return false; // 未知谓词 → 过滤掉（保守）。
-  }
-  function _xpathPredOperand(node, expr) {
-    expr = String(expr || '').trim();
-    if (expr === '.') return _xpathNodeStr(node);
-    if (expr === 'text()') return node.nodeType === 3 ? String(node.nodeValue == null ? '' : node.nodeValue) : _xpathNodeStr(node);
-    var mA = expr.match(/^@([\w:.-]+)$/);
-    if (mA) { var v = _xpathAttrVal(node, mA[1]); return v == null ? '' : v; }
-    return _xpathLit(expr);
-  }
-  function _xpathStrCmp(left, op, right) {
-    if (op === '=' || op === '==') return String(left) === String(right);
-    if (op === '!=') return String(left) !== String(right);
-    return false;
-  }
-  function _xpathNumCmp(left, op, right) {
-    if (op === '==' || op === '=') return left === right;
-    if (op === '!=') return left !== right;
-    if (op === '<') return left < right;
-    if (op === '>') return left > right;
-    if (op === '<=') return left <= right;
-    if (op === '>=') return left >= right;
-    return false;
-  }
-  // 单步：解析 head + 谓词组。
-  function _xpathParseStep(tok, axis) {
-    if (!tok) return null;
-    if (tok === '.') return { axis: 'self', test: 'node', preds: [] };
-    if (tok === '..') return { axis: 'parent', test: 'node', preds: [] };
-    if (tok.charCodeAt(0) === 64) { // '@' 开头 → 属性轴
-      var an = tok.slice(1);
-      // 记录是否经 `//`（descendant）前置到达——属性轴默认仅查 ctx 自身属性，`//@name` 需展开到
-      // ctx + 全部后代元素（R2990 修复：旧实现丢弃 'descendant' 轴致 `//@name` 恒返空）。
-      return { axis: 'attribute', test: 'attr', arg: an, preds: [], fromDesc: axis === 'descendant' };
-    }
-    var m = tok.match(/^([^\[]+)([\s\S]*)$/);
-    if (!m) return null;
-    var head = m[1].trim();
-    var rest = m[2];
-    var preds = [];
-    while (rest.length && rest[0] === '[') {
-      var d = 0, q = null, j;
-      for (j = 0; j < rest.length; j++) {
-        var ch = rest[j];
-        if (q) { if (ch === q) q = null; }
-        else if (ch === '"' || ch === "'") q = ch;
-        else if (ch === '[') d++;
-        else if (ch === ']') { d--; if (d === 0) break; }
-      }
-      if (d !== 0) return null; // 括号不闭合
-      preds.push(rest.slice(1, j));
-      rest = rest.slice(j + 1);
-    }
-    if (rest.trim()) return null;
-    var test;
-    var mh = head.match(/^(text|node|comment)\(\)$/);
-    if (mh) test = mh[1];
-    else if (head === '*') test = '*';
-    else if (/^[A-Za-z_][\w:.-]*$/.test(head)) test = head;
-    else return null;
-    return { axis: axis, test: test, preds: preds };
-  }
-  // 路径解析 → {absolute, list:[step]}。sep '/' → child 轴，'//' → descendant 轴。
-  function _xpathParsePath(expr) {
-    var s = String(expr == null ? '' : expr).trim();
-    if (!s) return null;
-    var absolute = false, i = 0, len = s.length, nextAxis = 'child';
-    if (s.charCodeAt(0) === 47) { absolute = true; i = 1; if (s.charCodeAt(1) === 47) { nextAxis = 'descendant'; i = 2; } }
-    var steps = [];
-    while (i < len) {
-      var startTok = i, depth = 0, q = null;
-      while (i < len) {
-        var ch = s[i];
-        if (q) { if (ch === q) q = null; }
-        else if (ch === '"' || ch === "'") q = ch;
-        else if (ch === '[') depth++;
-        else if (ch === ']') depth--;
-        else if (ch === '/' && depth === 0) break;
-        i++;
-      }
-      var tok = s.slice(startTok, i).trim();
-      var sep = '';
-      if (i < len && s[i] === '/') sep = (s[i + 1] === '/') ? '//' : '/';
-      var step = _xpathParseStep(tok, nextAxis);
-      if (!step) return null;
-      steps.push(step);
-      if (sep === '//') { i += 2; nextAxis = 'descendant'; }
-      else if (sep === '/') { i += 1; nextAxis = 'child'; }
-      else break;
-    }
-    if (!steps.length) return null;
-    return { absolute: absolute, list: steps };
-  }
-  function _xpathApplyStep(contextNodes, step) {
-    var survivors = [];
-    var seen = {};
-    for (var ci = 0; ci < contextNodes.length; ci++) {
-      var ctx = contextNodes[ci];
-      var matched = [];
-      if (step.axis === 'attribute') {
-        // 属性轴：对每个元素 ctx 产出伪 Attr 节点（nodeType 2）。
-        // fromDesc（`//@name` 经 `//` 前置）：扩展到 ctx + 全部后代元素（descendant-or-self 语义，R2990）。
-        var owners = [ctx];
-        if (step.fromDesc) _xpathAllDesc(ctx, owners);
-        for (var oi = 0; oi < owners.length; oi++) {
-          var owner = owners[oi];
-          if (owner && owner.nodeType === 1) {
-            var names = [];
-            if (step.arg === '*') {
-              try { names = (typeof owner.getAttributeNames === 'function') ? owner.getAttributeNames() : []; } catch (_e) { names = []; }
-            } else names = [step.arg];
-            for (var ai = 0; ai < names.length; ai++) {
-              var v = _xpathAttrVal(owner, names[ai]);
-              if (v != null) matched.push({ nodeType: 2, name: names[ai], nodeName: names[ai], value: v, nodeValue: v, ownerElement: owner });
-            }
-          }
-        }
-      } else {
-        var cands = _xpathAxisCandidates(ctx, step.axis);
-        for (var k = 0; k < cands.length; k++) if (_xpathTest(cands[k], step.test)) matched.push(cands[k]);
-      }
-      var size = matched.length;
-      for (var pi = 0; pi < step.preds.length; pi++) {
-        var narrowed = [];
-        for (var n = 0; n < matched.length; n++) if (_xpathPred(matched[n], step.preds[pi], n + 1, size)) narrowed.push(matched[n]);
-        matched = narrowed;
-        size = matched.length;
-      }
-      for (var s = 0; s < matched.length; s++) {
-        var key = _xpathKey(matched[s]);
-        if (!Object.prototype.hasOwnProperty.call(seen, key)) { seen[key] = 1; survivors.push(matched[s]); }
-      }
-    }
-    return survivors;
-  }
-  // 文档序排序（多上下文 descendant 后保险；compareDocumentPosition 不可用时保持原序）。
-  function _xpathSortDocOrder(nodes) {
+  // 文档序排序（pre-order；attr 在 owner children 前——§5.3）。compareDocumentPosition
+  // 不可用时保持原序（handle DOM 兜底，沿旧形）。
+  function _zxSortDocOrder(nodes) {
     try {
       nodes.sort(function (a, b) {
         if (a === b) return 0;
@@ -1972,47 +2120,634 @@
     } catch (_e) {}
     return nodes;
   }
-  function _xpathRun(expr, contextNode) {
-    var parsed = _xpathParsePath(expr);
-    if (!parsed) throw new TypeError("Failed to execute 'evaluate' on 'Document': The string '" + expr + "' is not a valid XPath expression.");
-    var ctx = parsed.absolute ? [globalThis.document.documentElement] : [contextNode];
-    for (var i = 0; i < parsed.list.length; i++) ctx = _xpathApplyStep(ctx, parsed.list[i]);
-    _xpathSortDocOrder(ctx);
-    return ctx;
+  // 属性节点（伪 Attr，沿旧形：nodeType 2 / name / value / ownerElement）。
+  function _zxAttrNodes(el, nameOrStar) {
+    var out = [];
+    if (!el || el.nodeType !== 1) return out;
+    try {
+      var names = nameOrStar === '*'
+        ? (typeof el.getAttributeNames === 'function' ? el.getAttributeNames() : [])
+        : [nameOrStar];
+      for (var i = 0; i < names.length; i++) {
+        var v = nameOrStar === '*'
+          ? (el.getAttribute(names[i]))
+          : (el.hasAttribute(names[i]) ? el.getAttribute(names[i]) : null);
+        if (v == null) continue;
+        out.push({ nodeType: 2, name: names[i], nodeName: names[i], value: v, nodeValue: v, ownerElement: el, localName: String(names[i]).replace(/^.*:/, ''), namespaceURI: '' });
+      }
+    } catch (_e) {}
+    return out;
   }
-  function _xpathMakeResult(nodes, type) {
-    var snap = nodes.slice();
-    var idx = 0;
-    var rt = type;
-    if (rt === 0) rt = 6; // ANY_TYPE → 按节点集（无序快照语义）报告。
-    // 刀85：XPathResult.prototype 全语义（part16 刀85-D 挂载）——成员走 prototype
-    // 访问器读实例槽 `_zwXp`（idlharness assert_inherits 要求成员在原型不在实例
-    // own；槽不可枚举——R3042/R3046 for-in 契约）。槽缺席时回退既有 own 成员面。
+  // 轴产节点（自然序：正向＝文档序；反向＝近→远——谓词 proximity position 按
+  // 轴方向，spec §2.4/§3.3）。attribute 轴声明序。namespace 轴近似空集（FIXME：
+  // XPath 1.0 namespace 轴挂账，语料无钉）。
+  function _zxAxis(ctx, axis, isAttrTest) {
+    var out = [];
+    var i;
+    if (axis === 'self') { out.push(ctx); }
+    else if (axis === 'child') { var kids = (ctx && ctx.childNodes) || []; for (i = 0; i < kids.length; i++) out.push(kids[i]); }
+    else if (axis === 'descendant') { _zxAllDesc(ctx, out); }
+    else if (axis === 'descendant-or-self') { out.push(ctx); _zxAllDesc(ctx, out); }
+    else if (axis === 'parent') { var p = _zxParent(ctx); if (p) out.push(p); }
+    else if (axis === 'ancestor') { var a = _zxParent(ctx); while (a) { out.push(a); a = _zxParent(a); } }
+    else if (axis === 'ancestor-or-self') { var c = ctx; while (c) { out.push(c); c = _zxParent(c); } }
+    else if (axis === 'attribute') { return _zxAttrNodes(ctx, '*'); }
+    else if (axis === 'namespace') { return []; }
+    else if (axis === 'following-sibling') {
+      var pp = _zxParent(ctx);
+      if (pp && pp.childNodes) {
+        var seen = false;
+        for (i = 0; i < pp.childNodes.length; i++) {
+          if (pp.childNodes[i] === ctx) { seen = true; continue; }
+          if (seen) out.push(pp.childNodes[i]);
+        }
+      }
+    } else if (axis === 'preceding-sibling') {
+      var pp2 = _zxParent(ctx);
+      if (pp2 && pp2.childNodes) {
+        for (i = 0; i < pp2.childNodes.length; i++) { if (pp2.childNodes[i] === ctx) break; out.push(pp2.childNodes[i]); }
+        out.reverse(); // 反向轴近→远。
+      }
+    } else if (axis === 'following' || axis === 'preceding') {
+      // 全树先序扫描后按文档序过滤（排除祖先/后代）。
+      var root = _zxRootOf(ctx);
+      var all = [];
+      _zxAllDesc(root, all);
+      all.unshift(root);
+      var ancSelf = [], c = ctx;
+      while (c) { ancSelf.push(c); c = _zxParent(c); }
+      var descSelf = [ctx]; _zxAllDesc(ctx, descSelf);
+      var excl = {};
+      var ki;
+      for (ki = 0; ki < ancSelf.length; ki++) excl[_zxKey(ancSelf[ki])] = 1;
+      for (ki = 0; ki < descSelf.length; ki++) excl[_zxKey(descSelf[ki])] = 1;
+      var hit = false;
+      for (ki = 0; ki < all.length; ki++) {
+        if (all[ki] === ctx) { hit = true; continue; }
+        if (axis === 'following' && !hit) continue;
+        if (axis === 'preceding' && hit) break;
+        if (!excl[_zxKey(all[ki])]) out.push(all[ki]);
+      }
+      // following 产文档序（先序序）；preceding 前序即文档序，保持。
+    }
+    return out;
+  }
+  // node test（§2.3）：star / pstar / qname / node / text / comment / pi。
+  function _zxTest(node, test, ctx) {
+    var nt = node && node.nodeType;
+    if (test.kind === 'node') return true;
+    if (test.kind === 'text') return nt === 3;
+    if (test.kind === 'comment') return nt === 8;
+    if (test.kind === 'pi') return nt === 7 && (test.arg == null || node.target === test.arg);
+    if (test.kind === 'star') return nt === 1 || (testAxisIsAttr(ctx) && nt === 2);
+    if (test.kind === 'pstar' || test.kind === 'qname') {
+      // qname/pstar 对元素（nt 1）与属性节点（nt 2）两形（@pfx:local 属性 test）。
+      if (nt !== 1 && nt !== 2) return false;
+      var isAttrNode = nt === 2;
+      var name = isAttrNode ? String(node.name == null ? '' : node.name)
+                            : String(node.tagName == null ? '' : node.tagName);
+      var lname = name;
+      if (isAttrNode) {
+        try { if (typeof node.localName === 'string' && node.localName) lname = node.localName; } catch (_e4) { lname = name.replace(/^.*:/, ''); }
+      } else {
+        try { if (typeof node.localName === 'string' && node.localName) lname = node.localName; } catch (_e) { lname = name.toLowerCase(); }
+      }
+      if (test.kind === 'pstar') {
+        // prefix:*：ns 展开经 resolver（求值层缓存 test._zxNs）。
+        var pfxUri = test._zxNs != null ? test._zxNs : _zxResolveNsThrowing(ctx, test.pfx);
+        test._zxNs = pfxUri;
+        var uns;
+        try { uns = node.namespaceURI || null; } catch (_e2) { uns = null; }
+        return uns === pfxUri;
+      }
+      if (test.pfx != null) {
+        var qUri = test._zxNs != null ? test._zxNs : _zxResolveNsThrowing(ctx, test.pfx);
+        test._zxNs = qUri;
+        var qNs;
+        try { qNs = node.namespaceURI || null; } catch (_e3) { qNs = null; }
+        return qNs === qUri && lname === test.local;
+      }
+      // 无前缀 NameTest：精确（localName/tag 原名）优先；HTML 大写形归一兜底。
+      return lname === test.local || name === test.local ||
+        lname.toLowerCase() === String(test.local).toLowerCase();
+    }
+    return false;
+  }
+  function testAxisIsAttr(ctx) { return ctx && ctx._zxAxisName === 'attribute'; }
+  // ── 四型强转（§3 语料层 + §4.2 数字文法）─────────────────────────────────
+  function _zxToBool(v) {
+    if (v.t === 'ns') return v.v.length > 0;
+    if (v.t === 's') return v.v.length > 0;
+    if (v.t === 'n') return !(v.v === 0 || (typeof v.v === 'number' && isNaN(v.v)));
+    return !!v.v;
+  }
+  function _zxNumToStr(x) {
+    if (typeof x !== 'number') x = Number(x);
+    if (isNaN(x)) return 'NaN';
+    if (x === Infinity) return 'Infinity';
+    if (x === -Infinity) return '-Infinity';
+    if (x === 0) return '0';
+    if (x === Math.floor(x) && Math.abs(x) < 1e21) return String(x);
+    return String(x);
+  }
+  function _zxStrToNum(s) {
+    // XPath 1.0 数字文法：可选 '-'，Digits ('.' Digits?)? 或 '.' Digits——无科学计数。
+    var t = String(s).replace(/^[\x20\x09\x0D\x0A]+/, '').replace(/[\x20\x09\x0D\x0A]+$/, '');
+    var m = /^(-)?((\d+(\.\d*)?)|(\.\d+))$/.exec(t);
+    if (!m) return NaN;
+    return parseFloat(t);
+  }
+  function _zxToNum(v) {
+    if (v.t === 'n') return v.v;
+    if (v.t === 'b') return v.v ? 1 : 0;
+    if (v.t === 's') return _zxStrToNum(v.v);
+    return _zxStrToNum(_zxStrVal(v.v.length ? _zxFirstDocOrder(v.v) : null));
+  }
+  function _zxToStr(v, ctx) {
+    if (v.t === 's') return v.v;
+    if (v.t === 'n') return _zxNumToStr(v.v);
+    if (v.t === 'b') return v.v ? 'true' : 'false';
+    return _zxStrVal(v.v.length ? _zxFirstDocOrder(v.v) : null);
+  }
+  // 节点集文档序首节点（string()/number() 强转面）。
+  function _zxFirstDocOrder(nodes) {
+    return _zxSortDocOrder(nodes.slice())[0] || null;
+  }
+  // ── 比较运算（§3.4 精确语义）─────────────────────────────────────────────
+  function _zxCompare(op, l, r) {
+    var ln = l.t === 'ns', rn = r.t === 'ns';
+    var i, j;
+    if (op === '=' || op === '!=') {
+      if (ln && rn) {
+        for (i = 0; i < l.v.length; i++) for (j = 0; j < r.v.length; j++) {
+          var eq = _zxStrVal(l.v[i]) === _zxStrVal(r.v[j]);
+          if (op === '=' ? eq : !eq) return true;
+        }
+        return false;
+      }
+      if (ln || rn) {
+        var ns = ln ? l : r, other = ln ? r : l;
+        if (other.t === 'b') {
+          var nb = ns.v.length > 0;
+          return op === '=' ? nb === other.v : nb !== other.v;
+        }
+        for (i = 0; i < ns.v.length; i++) {
+          var sv = _zxStrVal(ns.v[i]);
+          var hit;
+          if (other.t === 'n') {
+            // §3.4：∃a: number(string(a)) = n；NaN 不与任何数相等（= 恒 false），
+            // != 取数值等值否定（NaN != n 恒 true）。
+            var av2 = _zxStrToNum(sv);
+            hit = (op === '=') ? (av2 === other.v && !isNaN(av2) && !isNaN(other.v)) : !(av2 === other.v);
+          } else hit = (op === '=') ? (sv === other.v) : (sv !== other.v);
+          if (hit) return true;
+        }
+        return false;
+      }
+      if (l.t === 'b' || r.t === 'b') {
+        var lb = _zxToBool(l), rb = _zxToBool(r);
+        return op === '=' ? lb === rb : lb !== rb;
+      }
+      if (l.t === 'n' || r.t === 'n') {
+        // §3.4：= 对 NaN 恒 false（NaN !== NaN）；!= 取等值否定（NaN != NaN true）。
+        var lnv = _zxToNum(l), rnv = _zxToNum(r);
+        if (op === '=') return lnv === rnv;
+        return !(lnv === rnv);
+      }
+      return op === '=' ? _zxToStr(l) === _zxToStr(r) : _zxToStr(l) !== _zxToStr(r);
+    }
+    // < <= > >=：节点集参与→存在量词（number(string(a)) op number(other)）；
+    // 无节点集→number 强转比较；NaN 参与→false。
+    if (ln || rn) {
+      var nsL = ln ? l.v : [r && r.t === 'ns' ? null : null];
+      // 归一：ns 侧与 scalar 侧。
+      var nsv = ln ? l : r;
+      var sc = ln ? r : l;
+      for (i = 0; i < nsv.v.length; i++) {
+        var a = _zxStrToNum(_zxStrVal(nsv.v[i]));
+        if (isNaN(a)) continue;
+        if (sc.t === 'ns') {
+          for (j = 0; j < sc.v.length; j++) {
+            var b = _zxStrToNum(_zxStrVal(sc.v[j]));
+            if (isNaN(b)) continue;
+            if (_zxRelCmp(op, ln ? a : b, ln ? b : a)) return true;
+          }
+        } else {
+          var sv2 = _zxToNum(sc);
+          if (isNaN(sv2)) continue;
+          if (_zxRelCmp(op, ln ? a : sv2, ln ? sv2 : a)) return true;
+        }
+      }
+      return false;
+    }
+    var lv = _zxToNum(l), rv = _zxToNum(r);
+    if (isNaN(lv) || isNaN(rv)) return false;
+    return _zxRelCmp(op, lv, rv);
+  }
+  function _zxRelCmp(op, a, b) {
+    if (op === '<') return a < b;
+    if (op === '<=') return a <= b;
+    if (op === '>') return a > b;
+    return a >= b;
+  }
+  // ── resolver 协议 ────────────────────────────────────────────────────────
+  // callable（function）直调不查 lookupNamespaceURI 属性（getter 计数 0 断言）；
+  // object 访问一次 lookupNamespaceURI（this=resolver）调用。返回值 WebIDL
+  // DOMString? 转换：undefined/null→null（前缀不可解析→NAMESPACE_ERR）；其余
+  // String() 化（number 0→"0"、false→"false" 合法绑定）。abrupt 原样传播。
+  function _zxResolveNs(ctx, prefix) {
+    // xml 前缀内置绑定（DOM Level 3：xml prefix 恒绑定 XML ns，不经 resolver）。
+    if (prefix === 'xml') return 'http://www.w3.org/XML/1998/namespace';
+    var r = ctx.resolver;
+    if (r == null) return null;
+    var ret;
+    if (typeof r === 'function') {
+      ret = r(prefix);
+    } else {
+      var f = r.lookupNamespaceURI;
+      if (typeof f !== 'function') return null;
+      ret = f.call(r, prefix);
+    }
+    if (ret == null) return undefined; // 未绑定（→NAMESPACE_ERR by caller）。
+    return String(ret);
+  }
+  function _zxResolveNsThrowing(ctx, prefix) {
+    var v = _zxResolveNs(ctx, prefix);
+    if (v === undefined) _zxNsError(prefix);
+    return v;
+  }
+  // ── 求值（§2-4）──────────────────────────────────────────────────────────
+  // ctx：{node, pos, size, resolver}。值形 {t:'ns'|'s'|'b'|'n', v}。
+  function _zxEval(ast, ctx) {
+    var i;
+    switch (ast.op) {
+      case 'or': return { t: 'b', v: _zxToBool(_zxEval(ast.l, ctx)) || _zxToBool(_zxEval(ast.r, ctx)) };
+      case 'and': return { t: 'b', v: _zxToBool(_zxEval(ast.l, ctx)) && _zxToBool(_zxEval(ast.r, ctx)) };
+      case 'cmp': return { t: 'b', v: _zxCompare(ast.cmp, _zxEval(ast.l, ctx), _zxEval(ast.r, ctx)) };
+      case 'arith': {
+        var la = _zxToNum(_zxEval(ast.l, ctx)), ra = _zxToNum(_zxEval(ast.r, ctx));
+        if (ast.aop === '+') return { t: 'n', v: la + ra };
+        if (ast.aop === '-') return { t: 'n', v: la - ra };
+        if (ast.aop === '*') return { t: 'n', v: la * ra };
+        if (ast.aop === 'div') return { t: 'n', v: ra === 0 ? (isNaN(la) || la === 0 ? NaN : (la < 0 ? -Infinity : Infinity)) : la / ra };
+        // mod：truncated（Java %——与 JS % 同形）。
+        return { t: 'n', v: la % ra };
+      }
+      case 'neg': { var nv = _zxToNum(_zxEval(ast.l, ctx)); return { t: 'n', v: -nv }; }
+      case 'union': {
+        var lu = _zxEval(ast.l, ctx), ru = _zxEval(ast.r, ctx);
+        if (lu.t !== 'ns' || ru.t !== 'ns') _zxSyntaxError(String(ctx.expr || ''));
+        var m = lu.v.slice();
+        var seen = {};
+        for (i = 0; i < m.length; i++) seen[_zxKey(m[i])] = 1;
+        for (i = 0; i < ru.v.length; i++) { var k = _zxKey(ru.v[i]); if (!Object.prototype.hasOwnProperty.call(seen, k)) { seen[k] = 1; m.push(ru.v[i]); } }
+        return { t: 'ns', v: _zxSortDocOrder(m) };
+      }
+      case 'lit': return { t: 's', v: ast.v };
+      case 'num': return { t: 'n', v: ast.v };
+      case 'var': _zxSyntaxError(String(ctx.expr || '')); break; // 变量未支持（spec 未绑定变量＝错误）。
+      case 'call': return _zxCall(ast, ctx);
+      case 'path': return _zxEvalPath(ast, ctx);
+      case 'filter': {
+        var bf = _zxEval(ast.base, ctx);
+        if (bf.t !== 'ns') _zxSyntaxError(String(ctx.expr || ''));
+        return { t: 'ns', v: _zxFilterNodes(bf.v, ast.preds, ctx) };
+      }
+      case 'fpath': {
+        var bb = _zxEval(ast.base, ctx);
+        if (bb.t !== 'ns') _zxSyntaxError(String(ctx.expr || ''));
+        var base2 = { t: 'ns', v: _zxFilterNodes(bb.v, ast.basePreds, ctx) };
+        // base 之后按首个 sep 接相对步（'//' 展开）。
+        var cur = [base2.v];
+        for (var fi = 0; fi < ast.steps.length; fi++) {
+          var stp = ast.steps[fi];
+          var exp = _zxExpandStep(stp.step, stp.sep);
+          cur = _zxApplySteps(cur, exp, ctx);
+        }
+        return { t: 'ns', v: cur[0] };
+      }
+    }
+    _zxSyntaxError(String(ctx.expr || ''));
+  }
+  // step 展开数组：'//' 前置→{axis:'descendant-or-self', test:node} 插入步。
+  function _zxExpandStep(stp, sep) {
+    if (sep === '//') return [{ axis: 'descendant-or-self', test: { kind: 'node' }, preds: [] }, stp];
+    return [stp];
+  }
+  // 路径求值（ctx node 起点；abs→树根）。
+  function _zxEvalPath(ast, ctx) {
+    var start;
+    if (ast.abs) {
+      start = _zxRootOf(ctx.node);
+    } else {
+      start = ctx.node;
+    }
+    var cur = [[start]];
+    for (var si = 0; si < ast.steps.length; si++) {
+      var item = ast.steps[si];
+      var exps = _zxExpandStep(item.step, item.sep);
+      cur = _zxApplySteps(cur, exps, ctx);
+    }
+    return { t: 'ns', v: cur[0] };
+  }
+  // 步序列应用（ctxNodes 数组迭代；产出单节点集数组［已排序去重］）。谓词按
+  // **per-context 分组**求 proximity position（spec §2.4 NOTE：//para[1]＝每 parent
+  // 首个 para child——与 (//para)[1] 整候选集形相反）。
+  function _zxApplySteps(ctxNodeSets, steps, ctx) {
+    var nodes = ctxNodeSets[0];
+    for (var si = 0; si < steps.length; si++) {
+      var stp = steps[si];
+      var survivors = [], seen = {};
+      for (var ci = 0; ci < nodes.length; ci++) {
+        var cn = nodes[ci];
+        var cands = _zxAxis(cn, stp.axis);
+        var matched = [];
+        for (var k = 0; k < cands.length; k++) {
+          var sub = { node: cands[k], pos: k + 1, size: cands.length, resolver: ctx.resolver, expr: ctx.expr, _zxAxisName: stp.axis };
+          if (_zxTest(cands[k], stp.test, sub)) matched.push(cands[k]);
+        }
+        matched = _zxFilterNodes(matched, stp.preds, ctx);
+        for (var s2 = 0; s2 < matched.length; s2++) {
+          var key = _zxKey(matched[s2]);
+          if (!Object.prototype.hasOwnProperty.call(seen, key)) { seen[key] = 1; survivors.push(matched[s2]); }
+        }
+      }
+      _zxSortDocOrder(survivors);
+      nodes = survivors;
+    }
+    return [nodes];
+  }
+  // 谓词过滤（§3.3）：数字结果→pos==round(v)；否则 boolean。
+  function _zxFilterNodes(cands, preds, ctx) {
+    var matched = cands;
+    for (var pi = 0; pi < preds.length; pi++) {
+      var size = matched.length, narrowed = [];
+      for (var i = 0; i < matched.length; i++) {
+        var pctx = { node: matched[i], pos: i + 1, size: size, resolver: ctx.resolver, expr: ctx.expr };
+        var pv = _zxEval(preds[pi], pctx);
+        var keep;
+        if (pv.t === 'n') keep = (i + 1) === Math.round(pv.v);
+        else keep = _zxToBool(pv);
+        if (keep) narrowed.push(matched[i]);
+      }
+      matched = narrowed;
+    }
+    return matched;
+  }
+  // ── 核心函数库（§4，26 函数全）────────────────────────────────────────────
+  function _zxCall(ast, ctx) {
+    var fn = ast.fn, args = ast.args;
+    function argVal(i) { return _zxEval(args[i], ctx); }
+    function nodesetArg(i) {
+      var v = argVal(i);
+      if (v.t !== 'ns') _zxSyntaxError(String(ctx.expr || ''));
+      return v.v;
+    }
+    function strArg(i) { return _zxToStr(argVal(i), ctx); }
+    function numArg(i) { return _zxToNum(argVal(i)); }
+    switch (fn) {
+      // §4.1 节点集函数。
+      case 'last': return { t: 'n', v: ctx.size };
+      case 'position': return { t: 'n', v: ctx.pos };
+      case 'count': return { t: 'n', v: nodesetArg(0).length };
+      case 'id': {
+        var ids = [];
+        var v0 = argVal(0);
+        if (v0.t === 'ns') {
+          for (var ii = 0; ii < v0.v.length; ii++) ids = ids.concat(_zxStrVal(v0.v[ii]).split(/[\x20\x09\x0D\x0A]+/));
+        } else ids = _zxToStr(v0, ctx).split(/[\x20\x09\x0D\x0A]+/);
+        // HTML 语境实现定义：按 id 属性查（spec 无 DTD 面）。
+        var rootDoc = _zxRootOf(ctx.node);
+        var hits = [];
+        var seenId = {};
+        for (var jj = 0; jj < ids.length; jj++) {
+          var one = ids[jj];
+          if (!one || Object.prototype.hasOwnProperty.call(seenId, one)) continue;
+          seenId[one] = 1;
+          var found = null;
+          try { found = rootDoc.getElementById ? rootDoc.getElementById(one) : null; } catch (_eI) {}
+          // XML 产物 doc / fragment 语境：getElementById 缺席时全树 id 属性扫描。
+          if (!found) {
+            var all = [];
+            _zxAllDesc(rootDoc, all);
+            all.unshift(rootDoc);
+            for (var ai = 0; ai < all.length; ai++) {
+              var an = all[ai];
+              if (an && an.nodeType === 1) {
+                try { if (an.getAttribute && an.getAttribute('id') === one) { found = an; break; } } catch (_eI2) {}
+              }
+            }
+          }
+          if (found) hits.push(found);
+        }
+        return { t: 'ns', v: _zxSortDocOrder(hits) };
+      }
+      case 'local-name': case 'name': case 'namespace-uri': {
+        var nArg = args.length ? nodesetArg(0) : null;
+        var node = nArg ? _zxFirstDocOrder(nArg) : (ctx.node || null);
+        if (!node) return { t: 's', v: '' };
+        var nt = node.nodeType;
+        if (fn === 'namespace-uri') {
+          if (nt !== 1) return { t: 's', v: '' };
+          try { return { t: 's', v: String(node.namespaceURI || '') }; } catch (_eU) { return { t: 's', v: '' }; }
+        }
+        if (nt === 2) {
+          if (fn === 'name') return { t: 's', v: String(node.name || '') };
+          return { t: 's', v: String(node.localName || String(node.name || '').replace(/^.*:/, '')) };
+        }
+        if (nt !== 1) return { t: 's', v: '' };
+        if (fn === 'name') {
+          var tn;
+          try { tn = String(node.tagName); } catch (_eN1) { tn = ''; }
+          return { t: 's', v: tn };
+        }
+        var ln2;
+        try { ln2 = (typeof node.localName === 'string' && node.localName) ? node.localName : String(node.tagName || '').toLowerCase(); } catch (_eN2) { ln2 = ''; }
+        return { t: 's', v: ln2 };
+      }
+      // §4.2 字符串函数。
+      case 'string': return { t: 's', v: args.length ? _zxToStr(argVal(0), ctx) : _zxStrVal(ctx.node) };
+      case 'concat': {
+        var cs = '';
+        for (var ci2 = 0; ci2 < args.length; ci2++) cs += strArg(ci2);
+        return { t: 's', v: cs };
+      }
+      case 'starts-with': return { t: 'b', v: strArg(0).indexOf(strArg(1)) === 0 };
+      case 'contains': return { t: 'b', v: strArg(0).indexOf(strArg(1)) >= 0 };
+      case 'substring-before': {
+        var s1 = strArg(0), t1 = strArg(1);
+        if (t1 === '') return { t: 's', v: '' };
+        var p1 = s1.indexOf(t1);
+        return { t: 's', v: p1 < 0 ? '' : s1.slice(0, p1) };
+      }
+      case 'substring-after': {
+        var s2 = strArg(0), t2 = strArg(1);
+        if (t2 === '') return { t: 's', v: s2 };
+        var p2 = s2.indexOf(t2);
+        return { t: 's', v: p2 < 0 ? '' : s2.slice(p2 + t2.length) };
+      }
+      case 'substring': {
+        // spec §4.2：第三参为 length 非 end——返回字符 p 满足
+        // round(a) <= p < round(a) + round(b)（clamp 到 [1, len]）。
+        // 例：substring("12345",2,3)="234"；("12345",0,3)="12"（start 0→1，
+        // p<0+3=3→{1,2}）；("12345",1.5,2.6)="234"（p>=2 且 p<2+3）；
+        // NaN 参数→''；±Inf 边界按 Infinity 臂处理。
+        var ss = strArg(0), aR = Math.round(numArg(1));
+        var nLen = ss.length;
+        if (isNaN(aR)) return { t: 's', v: '' };
+        if (args.length < 3) {
+          if (aR === Infinity) return { t: 's', v: '' };
+          var st2 = aR < 1 ? 1 : aR;
+          if (st2 > nLen) return { t: 's', v: '' };
+          return { t: 's', v: ss.slice(st2 - 1) };
+        }
+        var bR = Math.round(numArg(2));
+        if (isNaN(bR)) return { t: 's', v: '' };
+        if (aR === Infinity || bR === -Infinity) return { t: 's', v: '' };
+        var p1 = aR < 1 ? 1 : aR;
+        var p2 = (bR === Infinity) ? nLen : (aR + bR - 1);
+        if (p2 > nLen) p2 = nLen;
+        if (p1 > p2) return { t: 's', v: '' };
+        return { t: 's', v: ss.slice(p1 - 1, p2) };
+      }
+      case 'string-length': return { t: 'n', v: (args.length ? strArg(0) : _zxStrVal(ctx.node)).length };
+      case 'normalize-space': {
+        var raw = args.length ? strArg(0) : _zxStrVal(ctx.node);
+        // whitespace 集恰 #x20 #x9 #xD #xA（其余 Unicode 空白不归一——fn-normalize-space 页钉）。
+        var trimmed = raw.replace(/^[\x20\x09\x0D\x0A]+/, '').replace(/[\x20\x09\x0D\x0A]+$/, '');
+        return { t: 's', v: trimmed.replace(/[\x20\x09\x0D\x0A]+/g, ' ') };
+      }
+      case 'translate': {
+        var ts = strArg(0), tf = strArg(1), tt = strArg(2);
+        var map = {}, used = {};
+        for (var ti = 0; ti < tf.length; ti++) {
+          var fc = tf.charAt(ti);
+          if (!Object.prototype.hasOwnProperty.call(used, fc)) { used[fc] = 1; map[fc] = ti < tt.length ? tt.charAt(ti) : ''; }
+        }
+        var outS = '';
+        for (var si2 = 0; si2 < ts.length; si2++) {
+          var c2 = ts.charAt(si2);
+          outS += Object.prototype.hasOwnProperty.call(map, c2) ? map[c2] : c2;
+        }
+        return { t: 's', v: outS };
+      }
+      // §4.3 布尔函数。
+      case 'boolean': return { t: 'b', v: _zxToBool(argVal(0)) };
+      case 'not': return { t: 'b', v: !_zxToBool(argVal(0)) };
+      case 'true': return { t: 'b', v: true };
+      case 'false': return { t: 'b', v: false };
+      case 'lang': {
+        // xml:lang 于 ctx 或最近祖先（spec §4.3）；比较大小写不敏感＋'-' 前缀族。
+        var want = strArg(0).toLowerCase();
+        var cur = ctx.node;
+        while (cur) {
+          var lv = null;
+          try { if (cur.nodeType === 1 && cur.hasAttribute('xml:lang')) lv = cur.getAttribute('xml:lang'); } catch (_eL) {}
+          if (lv != null) {
+            lv = String(lv).toLowerCase();
+            return { t: 'b', v: lv === want || lv.indexOf(want + '-') === 0 };
+          }
+          cur = _zxParent(cur);
+        }
+        return { t: 'b', v: false };
+      }
+      // §4.4 数字函数。
+      case 'number': return { t: 'n', v: args.length ? _zxToNum(argVal(0)) : _zxStrToNum(_zxStrVal(ctx.node)) };
+      case 'sum': {
+        var nsum = nodesetArg(0), tot = 0;
+        for (var fi2 = 0; fi2 < nsum.length; fi2++) tot += _zxStrToNum(_zxStrVal(nsum[fi2]));
+        return { t: 'n', v: tot };
+      }
+      case 'floor': {
+        var fv = numArg(0);
+        if (isNaN(fv) || fv === Infinity || fv === -Infinity) return { t: 'n', v: fv };
+        return { t: 'n', v: Math.floor(fv) };
+      }
+      case 'ceiling': {
+        var cv = numArg(0);
+        if (isNaN(cv) || cv === Infinity || cv === -Infinity) return { t: 'n', v: cv };
+        return { t: 'n', v: Math.ceil(cv) };
+      }
+      case 'round': {
+        var rv = numArg(0);
+        if (isNaN(rv) || rv === Infinity || rv === -Infinity) return { t: 'n', v: rv };
+        // round(-0.5) = -0（floor(-0.5+0.5) = floor(0) = +0？spec：round(-0.5)=-0——
+        // floor(0)=+0 与 spec -0 数值同值（+0 === -0），数值语义等价。
+        return { t: 'n', v: Math.floor(rv + 0.5) };
+      }
+    }
+    _zxSyntaxError(String(ctx.expr || '')); // 未知函数。
+  }
+  // ── 兼容包装＋完整 evaluate 通道 ──────────────────────────────────────────
+  // _xpathRun(expr, ctxNode, resolver?)：节点集结果（旧子集签名守恒——createExpression
+  // /XPathEvaluator/doc.evaluate 全通道经 _xpathEvaluateFull；本包装供泛用调用面）。
+  function _xpathRun(expr, contextNode, resolver) {
+    var val = _xpathEvalValue(expr, contextNode, resolver);
+    if (val.t !== 'ns') return [];
+    return val.v;
+  }
+  function _xpathEvalValue(expr, contextNode, resolver) {
+    var raw = String(expr == null ? '' : expr);
+    var ast = _zxParser(raw);
+    return _zxEval(ast, { node: contextNode, pos: 1, size: 1, resolver: resolver || null, expr: raw });
+  }
+  // 完整 evaluate（spec DOM Level 3 XPath resultType 强转语义）。
+  function _xpathEvaluateFull(expr, contextNode, resolver, type) {
+    var raw = String(expr == null ? '' : expr);
+    var val = _xpathEvalValue(raw, contextNode, resolver);
+    var t = (type == null) ? 0 : (type | 0);
+    if (t === 0) {
+      // ANY_TYPE → 自然类型报告：ns→4（UNORDERED_NODE_ITERATOR——iterateNext 可用，
+      // document.tentative toArray 形；旧子集报 6 无守卫形升级）；scalar 各归其型。
+      t = val.t === 'ns' ? 4 : (val.t === 'n' ? 1 : (val.t === 's' ? 2 : 3));
+    }
+    var snap = [], single = null, numv = NaN, strv = '', boolv = false;
+    if (val.t === 'ns') {
+      snap = _zxSortDocOrder(val.v.slice());
+      snap = snap.filter(function (x) { return !!x; });
+      single = snap.length ? snap[0] : null;
+      strv = snap.length ? _zxStrVal(snap[0]) : '';
+      numv = _zxStrToNum(strv);
+      boolv = snap.length > 0;
+    } else {
+      // scalar 结果请求迭代/快照型：0 长节点集面（语料无钉，honest 近似）。
+      numv = _zxToNum(val);
+      strv = _zxToStr(val);
+      boolv = _zxToBool(val);
+    }
+    var it = (t === 4 || t === 5);
     var _xp85p = null;
     try { _xp85p = globalThis.XPathResult && globalThis.XPathResult.prototype; } catch (_e85x0) {}
     if (_xp85p && typeof _xp85p === 'object') {
-      var _first = snap.length ? snap[0] : null;
-      var _s = _first ? _xpathNodeStr(_first) : '';
-      var _n = parseFloat(_s);
       var res = {};
       Object.defineProperty(res, '_zwXp', {
-        value: { type: rt, snap: snap, idx: 0, snapLen: snap.length,
-          single: _first, number: isNaN(_n) ? NaN : _n, string: _s,
-          boolean: snap.length > 0 },
+        value: { type: t, snap: snap, idx: 0, snapLen: snap.length,
+          single: single, number: numv, string: strv, boolean: boolv,
+          it: it, rev: globalThis.__zwXPathDocRev },
         writable: true, enumerable: false, configurable: true });
       try { Object.setPrototypeOf(res, _xp85p); } catch (_e85x1) {}
       return res;
     }
+    // prototype 缺席兜底（极老路径；守卫面同 part16 形）。
+    var idx = 0;
+    var revSnap = globalThis.__zwXPathDocRev;
     return {
-      resultType: rt,
+      resultType: t,
       get snapshotLength() { return snap.length; },
       snapshotItem: function (i) { i = i | 0; return (i >= 0 && i < snap.length) ? snap[i] : null; },
-      get singleNodeValue() { return snap.length ? snap[0] : null; },
-      iterateNext: function () { if (idx < snap.length) return snap[idx++]; return null; },
-      get numberValue() { var s = snap.length ? _xpathNodeStr(snap[0]) : ''; var n = parseFloat(s); return isNaN(n) ? NaN : n; },
-      get stringValue() { return snap.length ? _xpathNodeStr(snap[0]) : ''; },
-      get booleanValue() { return snap.length > 0; },
-      invalidIteratorState: false
+      get singleNodeValue() { return single; },
+      iterateNext: function () {
+        if (!it) throw new TypeError('iterateNext called on non-iterable XPathResult');
+        if (globalThis.__zwXPathDocRev !== revSnap) {
+          throw new (globalThis.DOMException || Error)('iterateNext on invalidated iterator', 'InvalidStateError');
+        }
+        if (idx < snap.length) return snap[idx++];
+        return null;
+      },
+      get numberValue() { return numv; },
+      get stringValue() { return strv; },
+      get booleanValue() { return boolv; },
+      get invalidIteratorState() { return it ? (globalThis.__zwXPathDocRev !== revSnap) : false; }
     };
   }
 
@@ -7786,13 +8521,14 @@
       try { r.__zwNL = true; } catch (_eNbs) {}
       return r;
     },
-    // `document.evaluate(expr, ctx, resolver, type, result)`（R2981）——XPath 1.0 实用子集求值。
-    // 见 _xpathParsePath / _xpathRun 子集说明。返 XPathResult（snapshot/iterator/singleNode/scalar）。
-    // type=null/0 → ANY_TYPE（按节点集报告）；不支持的构造抛 TypeError（spec INVALID_EXPRESSION_ERR）。
-    evaluate: function(expr, contextNode, _resolver, type, _result) {
+    // `document.evaluate(expr, ctx, resolver, type, result)`（R2981→刀111 完整求值器）。
+    // 见 _xpathEvaluateFull（XPath 1.0 规范求值）。返 XPathResult（九型状态机）；
+    // type=null/0 → ANY_TYPE（按结果自然类型报告）；非法表达式抛 SyntaxError。
+    // resolver 贯通（刀111 resolver 协议：callable 直调 / object lookupNamespaceURI /
+    // WebIDL DOMString? 返回转换，见 _zxResolveNs）。
+    evaluate: function(expr, contextNode, resolver, type, _result) {
       var ctx = contextNode || globalThis.document.documentElement;
-      var nodes = _xpathRun(expr, ctx);
-      return _xpathMakeResult(nodes, (type == null) ? 0 : (type | 0));
+      return _xpathEvaluateFull(expr, ctx, resolver, (type == null) ? 0 : (type | 0));
     },
     // 刀94（wptfyi-dom idlharness 残面）：`document.createExpression(expression, resolver?)`
     //——预编译 XPathExpression（XPathExpression idl_test setup 的接收者构造式；
@@ -12198,7 +12934,7 @@
     } catch (_e94xpt) {}
     _k94Xpe.prototype.evaluate = function (contextNode, type) {
       var ctx = contextNode || globalThis.document.documentElement;
-      return _xpathMakeResult(_xpathRun(this._zwExpr, ctx), (type == null) ? 0 : (type | 0));
+      return _xpathEvaluateFull(this._zwExpr, ctx, this._zwResolver, (type == null) ? 0 : (type | 0));
     };
     // 非枚举安装（WebIDL 全局接口属性 enumerable:false——v1 枚举赋值被
     // idlharness interface-object 面 "should not be enumerable" 打红）。
@@ -12248,7 +12984,7 @@
       }
       return nodeResolver || null;
     };
-    var _k102Xev = function evaluate (expression, contextNode, _resolver, type, _result) {
+    var _k102Xev = function evaluate (expression, contextNode, resolver, type, _result) {
       if (!(this instanceof _k102Xpev)) {
         throw new TypeError('Illegal invocation');
       }
@@ -12256,7 +12992,7 @@
         throw new TypeError('Failed to execute \'evaluate\': 2 arguments required, but only ' + arguments.length + ' present');
       }
       var ctx = contextNode || globalThis.document.documentElement;
-      return _xpathMakeResult(_xpathRun(expression, ctx), (type == null) ? 0 : (type | 0));
+      return _xpathEvaluateFull(expression, ctx, resolver, (type == null) ? 0 : (type | 0));
     };
     // .length 覆写＝IDL 最小重载数（createExpression required 1 / evaluate
     // required 2——do_member_operation_asserts「property has wrong .length」）。

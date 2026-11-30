@@ -9792,6 +9792,10 @@
   }
 
   function _mo_notify(sel, handle, baseRecord) {
+    // 刀111：XPathResult iterator 失效版号 bump（全 mutation 汇流点——spec
+    //「Document mutation invalidates iterators」，变量声明在 part06 内核，var 提升
+    // 全拼接文件有效）。任何类型 mutation 均失效（Chrome 语义含 attr/characterData）。
+    globalThis.__zwXPathDocRev = (globalThis.__zwXPathDocRev | 0) + 1;
     // t8：childList mutation 先行作废 parent 关系缓存——本 mutation 自身的 subtree
     // 冒泡（下方）必须按**变更后**的树爬链；attr/characterData 不改树不 bump。
     if (baseRecord && baseRecord.type === 'childList') _zwParentLinkBump();
