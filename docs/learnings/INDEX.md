@@ -5,8 +5,9 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（324）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（325）
 
+- 2026-11-30 [wrapper 替换导出函数身份时 realm 归属必须双路镜像——属性印记＋Map 登记是独立世界](bugs/2026-11/2026-11-30-wrapper-realm-dual-path-mirror.md) — engine
 - 2026-11-30 [WPT composition % 对：整值折叠 by construction，勿拆组件、勿信巧合 Pass](bugs/2026-11/2026-11-30-wpt-pct-pair-whole-value-fold.md) — engine
 - 2026-11-30 [sizing 符号插值串化：gCS resolved-value 二分与符号基判序](bugs/2026-11/2026-11-30-sizing-symbolic-interp-resolved-value-split.md) — engine, style-system
 - 2026-11-30 [composition-add 组合代数必须按 interpolate-size:allow-keywords 分域——两代 WPT 页族同形臂反期语义](bugs/2026-11/2026-11-30-composite-algebra-interpolate-size-domain-gate.md) — zero-engine
@@ -332,9 +333,10 @@
 - 2026-07-29 [reftest-upstream 大目录触发 test-guard OOM 杀进程（fail-list 捕获空致误判）](bugs/2026-07/2026-07-29-reftest-upstream-large-dir-testguard-oom.md) — tests/wpt-runner（cmd_reftest_upstream）, scripts/test-guard.rs（OOM 包裹器）
 - 2026-07-25 [product-smoke 输出 PNG 路径陷阱（stale 文件致假 bug 误判）](bugs/2026-07/2026-07-25-product-smoke-png-stale-trap.md) — tests/wpt-runner（cmd_product_smoke）, legacy/product smoke 诊断流程
 
-## Patterns — 可复用代码模式与最佳实践（55）
+## Patterns — 可复用代码模式与最佳实践（56）
 
 - 2026-11-30 [注册面外 CSS 属性的继承接线三点](patterns/2026-11/2026-11-30-outside-registry-property-inheritance-wiring.md) — zero-style-system
+- 2026-11-30 [电池窗内 pull/rebase 使判读域漂移——双臂 A/B 对现 HEAD 基线收口](patterns/2026-11/2026-11-30-battery-judge-domain-drift-dual-arm-ab.md) — tests/wpt-runner
 - 2026-11-29 [工厂闭包捕获变量槽：Proxy 包装必须重指派形](patterns/2026-11/2026-11-29-proxy-wrap-must-rebind-factory-closure.md) — zero-engine
 - 2026-11-29 [JS 查找表对象必须用 Object.create(null)](patterns/2026-11/2026-11-29-js-lookup-table-null-prototype.md) — zero-engine
 - 2026-11-29 [语料缺口分析先核 pin 存在性——「本地缺失且分母存在」≠「可拉缺口」](patterns/2026-11/2026-11-29-corpus-gap-analysis-pin-existence-first.md) — tests/wpt-runner,wptfyi-html
