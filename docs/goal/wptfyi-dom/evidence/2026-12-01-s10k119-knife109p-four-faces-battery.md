@@ -2,7 +2,7 @@
 
 ## 刀体
 
-- 提交 `e30bfdbf6`（rebase 后，基 `a0dae8b39`＝origin/main；commit-first＋lei-pre-commit-guard 子执行体扫描 6 文件 245 新增行 0 发现 0 提醒 PASS）
+- 提交 `aacde74bc`（发射/判读号 `e30bfdbf6`，基 `a0dae8b39`＝origin/main；commit-first＋lei-pre-commit-guard 子执行体扫描 6 文件 245 新增行 0 发现 0 提醒 PASS）。**rebase 号变补注**：判读后上游 `b4c3126e6`（刀106 command/commandfor）并入致 pull --rebase 号变 `aacde74bc`——六刀面文件中仅 part01.js blob 变（`88e981783c`→`a5118d1fce`，上游 command 激活 hunks ~2105-2340 与 Face A ~3163/4616 域不相交），HEAD 复验 bin `dc0df88205a6` 四靶页 solo `Document-URL` 1P／`remove-and-adopt-thcrash` 1P／`no-focus-events` 2P／`click-on-absolute-pseudo` 1P 全 0F rc=0×4＝判读自动闭合（刀107' 补注先例）
 - 六文件：`part01.js`（Face A）/`part01b.js`（Face C）/`part06.js`（Face B＋Face D）/`script_gen.rs`/`pipeline/mod.rs`（Face D 引擎侧）/`testharness.rs`（Face D runner 侧）
 
 ## 双臂 bin 与字节绑定
@@ -55,7 +55,7 @@
 
 ## census 口径
 
-DC-3 census 87,646（快照口径未重跑）；本轮方向增益 **+9 行**（4 目标＋2 探针页 5 行——探针行不入上游语料口径，入快照口径的真实增益以 4 目标页 +4 行计；距验收线 ≥94,093 余 ~6,438）。tt 上游 1 行跨流挂账不变。
+DC-3 census 87,646（快照口径未重跑）；本轮方向增益 **+9 行**（4 目标＋2 探针页 5 行——探针行不入上游语料口径，入快照口径的真实增益以 4 目标页 +4 行计＝census 87,646+4→**87,650**；距验收线 ≥94,093 余 6,443〔＝94,093−87,650〕）。tt 上游 1 行跨流挂账不变。
 
 ## 附：电池日志（/tmp，易失）
 
