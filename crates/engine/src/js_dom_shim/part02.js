@@ -6753,7 +6753,16 @@
     var ess = e ? e[1] : '';
     return ess === 'text/xml' || ess === 'application/xml' || /\/[a-z0-9._-]+\+xml$/.test(ess);
   };
-  globalThis.DOMParser = globalThis.DOMParser || function DOMParser() {};
+  // 刀112'：构造器实例化时标记创建窗 URL（spec DOMParser 构造——parseFromString
+  // 产物 URL＝构造器关联 realm 的 document URL；url-moretests「Parent/Child window」
+  // 「crossing navigation」族断言实例创建窗归属，跨窗 prototype 借用不改变实例
+  // tag。主窗构造 tag＝主 doc URL（与既有 fallback 同值零变化）；iframe per-realm
+  // 包装（part05）覆写本帧 doc URL）。
+  globalThis.DOMParser = globalThis.DOMParser || function DOMParser() {
+    try {
+      this.__zwOwnerDocUrl112 = String((globalThis.document && globalThis.document.URL) || 'about:blank');
+    } catch (_e112dp) {}
+  };
   globalThis.DOMParser.prototype.parseFromString = function (str, mimeType) {
     // 刀110'（wptfyi-dom，domparsing DOMParser 簇）：WebIDL enum 校验前置——
     // mimeType ∉ DOMParserSupportedType 五值集 → TypeError（参数转换失败不进
@@ -6862,7 +6871,13 @@
     // ① URL/documentURI = 入口文档 URL（spec 步骤「document's URL set to entry
     // settings object's API URL」；WPT url-moretests「doc.URL === document.URL」）。
     try {
-      var _entryUrl110 = String((globalThis.document && globalThis.document.URL) || 'about:blank');
+      // 刀112'：URL 优先取解析器实例创建窗 tag（__zwOwnerDocUrl112——主窗构造
+      // 与 fallback 同值零变化；iframe per-realm 实例 tag＝本帧 doc URL，
+      // url-moretests Child window/crossing navigation 族断言面）。
+      var _entryUrl110 = String(
+        (this && this.__zwOwnerDocUrl112)
+          || (globalThis.document && globalThis.document.URL)
+          || 'about:blank');
       _zwK91Set(d, 'URL', _entryUrl110);
       _zwK91Set(d, 'documentURI', _entryUrl110);
       // baseURI = document's URL（spec dom-document-baseURI——fallback 链首即

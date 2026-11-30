@@ -6802,6 +6802,31 @@
         } catch (_e295p2) {}
         return IframeComment;
       })(),
+      // 刀112'（wptfyi-dom s10k124，domparsing url-moretests 残 16F 簇）：DOMParser
+      // **per-realm 包装**（R295 Text/Comment 同构）——iframe win 字面量旧无此名
+      //（child.DOMParser undefined＝「child.DOMParser is not a constructor」16F
+      // 根因）。实例经主构造器建（完整方法面）＋ owner URL tag 覆写本帧 doc URL
+      //（spec parse-from-string 产物 URL＝构造器关联 realm 的 document URL；
+      // 「Child window」「crossing navigation」族断言实例创建窗归属，跨窗
+      // prototype 借用不改变实例 tag）。prototype 链接主构造器 prototype
+      //（「Parent/Child window with X method」DOMParser.prototype.parseFromString
+      // .call 两案可用）。导航重建走 _zwMakeIframeWin 重建闭包取新 doc。
+      // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-domparser-parsefromstring
+      DOMParser: (function () {
+        var doc112 = doc;
+        function IframeDOMParser() {
+          var inst112 = new globalThis.DOMParser();
+          try {
+            inst112.__zwOwnerDocUrl112 = String(doc112.URL || 'about:blank');
+          } catch (_e112iw) {}
+          return inst112;
+        }
+        try {
+          IframeDOMParser.prototype = globalThis.DOMParser.prototype;
+          Object.defineProperty(IframeDOMParser, 'prototype', { writable: false, configurable: false });
+        } catch (_e112ip) {}
+        return IframeDOMParser;
+      })(),
       CharacterData: globalThis.CharacterData,
       Event: globalThis.Event,
       DOMException: globalThis.DOMException,
