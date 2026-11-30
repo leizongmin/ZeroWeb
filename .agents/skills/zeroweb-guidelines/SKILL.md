@@ -16,7 +16,7 @@ description: 从 docs/learnings 提炼 ZeroWeb 工程不变式。在本仓编写
 
 | 改动入口 | 必读条目 |
 |---|---|
-| CSS parser / shorthand | #1–2、#10、#21、#41；触碰热路径加 #23 |
+| CSS parser / shorthand | #1–2、#10、#21、#41、#43；触碰热路径加 #23 |
 | 字体 / shaping / 缓存 | #3–5、#8；性能改动加 #11 |
 | 绘制 / 合成 / 帧复用 | #6–8、#12–14、#17、#36 |
 | 布局 / 后处理 pass | #18、#29、#34、#36 |
@@ -32,7 +32,7 @@ ZeroWeb 中一切来自网页的输入（HTML/CSS/JS 传值）都是**不可信�
 
 以下场景可临时放宽（合入 main 前必须恢复，放宽结束自动恢复全部）：
 
-- 原型 / spike：#7 像素等价、#11 性能三件套、#23 定向性能门禁、#26 trap 域成本模型、#27 产物目录隔离、#28 执行体证据核验、#29 pass 归因与臂覆盖审计、#33 双侧影响预核对、#34 Path B 信号镜像臂、#35 归因采样协议、#36 代理判据阈值校准与多门成对改、#37 切片伪影与真债判别、#39 判读恰集化可先单跑看方向、#41 通道探查与挂点核对可先单跑看方向、#42 期望形折叠通道探查与期望形分类可先单跑看方向，合入前补全验证
+- 原型 / spike：#7 像素等价、#11 性能三件套、#23 定向性能门禁、#26 trap 域成本模型、#27 产物目录隔离、#28 执行体证据核验、#29 pass 归因与臂覆盖审计、#33 双侧影响预核对、#34 Path B 信号镜像臂、#35 归因采样协议、#36 代理判据阈值校准与多门成对改、#37 切片伪影与真债判别、#39 判读恰集化可先单跑看方向、#41 通道探查与挂点核对可先单跑看方向、#42 期望形折叠通道探查与期望形分类可先单跑看方向、#43 域普查与分域门可先单域看方向（合入前全谱双域跑），合入前补全验证
 - 紧急热修复且用户确认：#11 可先单跑，事后补同条件配对对照
 
 任何场景下不可放宽：#1、#2、#16、#21、#31（信任边界与数据丢失）。
@@ -269,3 +269,9 @@ setProperty shim 写面（宽收落库、回显即断言面）、CSS.supports（
 WPT 插值族 harness 把 expected 串 setProperty 到参考元素再静态 gCS 读回作比较值，静态 apply 拒收的串落 underlying 折叠形；断言文本 `should be [...]` 与 subtest 名内嵌的 from/to 声明串都是折叠前原串/输入声明，不是比较目标。期望形分类、合成串设计、通道绕开判定必须落在折叠域：合成串 ∈ 声明形域、expected ∈ 折叠形域，两域零交集时发射越多损失越大；b0 对折叠伪影键的 Pass 常由巧合对称承载（宽松 parse 塌 0px／echo 通道产折叠形），「某通道可否绕开」的判据是 expected 侧从哪条链折叠而来，不是产出语义是否更正确。判读矛盾先查分类/解析层：未知句式独立成桶、兜底桶可观测，禁止静默并入值形桶。本条属判读/探查类验证纪律，原型阶段可先单跑看方向。
 
 依据：[expected 串经参考元素静态 gCS 折叠](../../../docs/learnings/bugs/2026-11/2026-11-23-wpt-interp-harness-expected-folds-via-static-gcs.md)、[名内声明串不是期望形——形状分类假锚](../../../docs/learnings/bugs/2026-11/2026-11-24-wpt-interp-subtest-name-shapes-are-not-expected-forms.md) 两篇独立印证；同窗 [形态普查正则漏配伪桶](../../../docs/learnings/bugs/2026-11/2026-11-23-wpt-shape-census-regex-miss-phantom-bucket.md) 佐证分类层假源同族。
+
+### 43. 动画/合成代数的连续/离散判据必须按能力开关与端点域分域——一套矩阵判两域必错半边
+
+动画插值与 composition-add 的兼容代数（连续 lerp vs 离散翻转、合成受理 vs 回退）落实现前必须先普查语料页族的**能力开关与域**：`interpolate-size: allow-keywords` 全带（css-values 页族）与全缺（css-sizing 页族）的两代页族对同一形状臂期望相反；composition-add（underlying 在场、端点已预合成 px）与 replace 插值（无 underlying）两域对同一端点对的连续/离散判定可以相反——裸 intrinsic⊕plain 在前者离散跳变、在后者连续符号形；auto 基在 min/max 串化域是合法符号基、在 width/height fold 域恒离散，域分治优于全域统一。一套 compatible 矩阵判两域必错半边，症状是 solo 页全绿、全谱电池大面积 P2F 且首跑 P2F 往往是刀自身的越域（27 P2F 全部消失于分域门），别急着归因 flake。离散判据挂组合失败形而非端点类型；判腿值形先做线性拟合（got 序列对某 lerp(a,b) 拟合吻合＝连续通道在跑），一测即分。
+
+依据：[composition-add 组合代数按 allow-keywords 分域——两代页族同形臂反期](../../../docs/learnings/bugs/2026-11/2026-11-30-composite-algebra-interpolate-size-domain-gate.md)、[sizing 符号插值串化——add 组合域 vs replace 插值域判据分域](../../../docs/learnings/bugs/2026-11/2026-11-30-sizing-symbolic-interp-resolved-value-split.md) 两篇独立印证，后者同日三轮追修同母题复现。
