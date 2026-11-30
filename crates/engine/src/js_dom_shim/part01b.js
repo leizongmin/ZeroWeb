@@ -2204,17 +2204,31 @@
 
   // atob/btoa——Base64 编解码（Web 平台高频：data: URL / JWT / 二进制载荷）。纯 JS（ZW 无 base64
   // crate 在 engine，复用 fetch _b64decode 同款算法）。btoa 对 >255（非 Latin-1）抛 InvalidCharacterError
-  // DOMException（spec，R2776 升级自裸 Error）；atob 容错（忽略空白/padding，best-effort）。多字节 UTF-8
-  // base64 为已知限制（返 Latin-1）。
+  // DOMException（spec，R2776 升级自裸 Error）；刀104（wptfyi-html，2026-11-30）：globalThis 优先
+  //（R126/R384 wrong-global 同款教训——native 叠加路径下词法裸名落 shim 闭包构造器，
+  // assert_throws_dom 按 e.constructor === self.DOMException 比对，base64.any >255 案全 wrong-global）。
+  // atob＝forgiving-base64 decode 严格化（刀104；infra spec
+  // https://infra.spec.whatwg.org/#forgiving-base64-decode，替换旧 best-effort——WPT base64.any
+  // 380T 语料钉面：① ASCII 空白剥离仅 \t\n\f\r 空格（\v/　/\xa0 等不剥＝字母表外 failure）；
+  // ② 末尾恰 1-2 个 '=' 且剥离后长度为 4 的倍数才去除（≥3 个 '=' 不去，经字母表校验 failure）；
+  // ③ 长度 mod 4 == 1 failure；④ 字母表外字符（含任何残留 '='）failure；⑤ 末位量子多余位丢弃
+  //（'YR' 解出 'a'）。内部调用面（SRI/base64url/data: 解码）全 try/catch 包裹＝严格化零回归。
+  // 多字节 UTF-8 base64 为已知限制（返 Latin-1）。
   var _b64ch = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
   var _b64lut = (function () { var l = {}; for (var i = 0; i < 64; i++) l[_b64ch[i]] = i; return l; })();
+  // DOMException 构造器取用（刀104）：globalThis 优先（native 叠加路径 = 原生构造器），
+  // 裸名仅作 globalThis 未装时的回落（part02 R384 / part05 _throwDom 同款）。
+  function _zwB64DomException(msg) {
+    var Ctor = globalThis.DOMException || DOMException;
+    return new Ctor(msg, 'InvalidCharacterError');
+  }
   globalThis.btoa = function (s) {
     s = String(s);
     var out = '';
     for (var i = 0; i < s.length; i += 3) {
       var b1 = s.charCodeAt(i), b2 = s.charCodeAt(i + 1), b3 = s.charCodeAt(i + 2);
       if (b1 > 255 || b2 > 255 || b3 > 255)
-        throw new DOMException('The string to be encoded contains characters outside of the Latin1 range.', 'InvalidCharacterError');
+        throw _zwB64DomException('The string to be encoded contains characters outside of the Latin1 range.');
       out += _b64ch[b1 >> 2];
       out += _b64ch[((b1 & 3) << 4) | (isNaN(b2) ? 0 : b2 >> 4)];
       out += isNaN(b2) ? '=' : _b64ch[((b2 & 15) << 2) | (isNaN(b3) ? 0 : b3 >> 6)];
@@ -2223,14 +2237,22 @@
     return out;
   };
   globalThis.atob = function (s) {
-    s = String(s).replace(/\s+/g, '').replace(/=+$/, '');
-    var out = '';
-    for (var i = 0; i < s.length; i += 4) {
-      var b0 = _b64lut[s[i]] || 0, b1 = _b64lut[s[i + 1]] || 0;
-      var b2 = _b64lut[s[i + 2]], b3 = _b64lut[s[i + 3]];
-      out += String.fromCharCode((b0 << 2) | (b1 >> 4));
-      if (s[i + 2] !== undefined) out += String.fromCharCode(((b1 & 15) << 4) | ((b2 || 0) >> 2));
-      if (s[i + 3] !== undefined) out += String.fromCharCode((((b2 || 0) & 3) << 6) | (b3 || 0));
+    // ① 剥 ASCII 空白（spec 集合＝TAB/LF/FF/CR/SPACE；JS \s 含 \v 与 Unicode 空白，不可用）。
+    s = String(s).replace(/[\t\n\f\r ]/g, '');
+    // ② 末尾恰 1-2 个 '=' 且长度为 4 的倍数才去除。
+    var n = s.length, pad = 0;
+    if (n % 4 === 0 && s.charAt(n - 1) === '=') pad = (s.charAt(n - 2) === '=') ? 2 : 1;
+    if (pad) s = s.slice(0, n - pad);
+    // ③ 长度 mod 4 == 1 failure。
+    if (s.length % 4 === 1) throw _zwB64DomException('Invalid base64 input.');
+    // ④⑤ 逐 6 位累积解码：字母表外字符（含残留 '='）failure；末位量子多余位丢弃。
+    var out = '', buf = 0, bits = 0;
+    for (var i = 0; i < s.length; i++) {
+      var v = _b64lut[s[i]];
+      if (v === undefined) throw _zwB64DomException('Invalid base64 input.');
+      buf = (buf << 6) | v;
+      bits += 6;
+      if (bits >= 8) { bits -= 8; out += String.fromCharCode((buf >> bits) & 0xff); }
     }
     return out;
   };
