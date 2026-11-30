@@ -36,8 +36,8 @@
     // 刀92b 仅 raw push（无折叠），innertext-with-white-spaces 12 变体页 normal
     // 只 12/79、pre-line 32/79。本刀按 spec 重排 getter 管线：
     //  ① 块界 required line break 改计数项且**前、后各一**（begin+end；刀92b 只
-    //     推前者——`abc<div>X</div>def` 形丢块尾换行）。inline-block 沿刀92b
-    //     单边推（spec 位 inline-level 本无换行，留专项刀，此处不为扩面扰动）。
+    //     推前者——`abc<div>X</div>def` 形丢块尾换行）。inline-block 自刀96 起
+    //     按原子行内段边界处理（不发块界换行——getter.html 钉面，见下方原子臂）。
     //  ② 文本按 effective white-space 三型馈入行装配：normal/nowrap（含文本 \n）
     //     折叠空白串为单空格、行首不落；pre-line 折叠空格、保留 \n＝硬断行；
     //     pre/break-spaces 逐字保留（pre/pre-wrap 79/79 面零扰动）。
@@ -51,12 +51,29 @@
     // _zwJusWhiteSpaceOf 同款缺口）——style attr/继承链为过渡臂，FIXME。
     // https://html.spec.whatwg.org/multipage/dom.html#the-innertext-idl-attribute
     // https://drafts.csswg.org/css-text-3/#white-space-processing
+    // —— 刀96（wptfyi-html，2026-11-30）：根不渲染回落 textContent ——
+    // get the text steps 首步：元素「not being rendered」时直接返回 textContent
+    //（无折叠、无 trim——getter.html "display:none container" 三案钉面：
+    // "abc  def"/" abc def " 原样保留，旧实现收集器剔除自身得 ""）。仅判定根自身
+    // display:none；visibility:hidden 仍属渲染中（盒在、不可见）走正常收集＝空文本；
+    // 子树隐藏由父循环逐点剔除不受此影响。
+    try {
+      var _nrrCs = globalThis.getComputedStyle ? globalThis.getComputedStyle(root) : null;
+      if (_nrrCs && _nrrCs.display === 'none') {
+        var _nrrTc = root.textContent;
+        return _nrrTc != null ? String(_nrrTc) : '';
+      }
+    } catch (_eNrr) {}
     var _lines = [];
     var _seps = [];
     var _cur = '';
     var _pend = false;
+    // 刀96 段边界状态：原子行内（replaced/inline-block 族）后随段行首空格不 trim
+    //（"<img> abc"→" abc"）；_interiorSkip＝原子内部首段挂起空格吞一次（段首 trim）。
+    var _afterAtomic = false;
+    var _interiorSkip = false;
     function _flush(_kind) {
-      _lines.push(_cur); _seps.push(_kind); _cur = ''; _pend = false;
+      _lines.push(_cur); _seps.push(_kind); _cur = ''; _pend = false; _afterAtomic = false;
     }
     // white-space 模式编码：0＝normal/nowrap/未知（空白与 \n 全折叠——CSS 初始值
     // normal，未知声明值按解析无效回落）、1＝pre-line、2＝pre/pre-wrap/break-spaces。
@@ -73,7 +90,15 @@
         if (_m === 2) { if (_ch === '\n') _flush('char'); else _cur += _ch; continue; }
         if (_ch === ' ' || _ch === '\t' || (_m === 0 && _ch === '\n')) { _pend = true; continue; }
         if (_ch === '\n') { _flush('char'); continue; }
-        if (_pend) { if (_cur !== '') _cur += ' '; _pend = false; }
+        if (_pend) {
+          // 刀96：_afterAtomic＝原子行内后随段（行首空格兑现——"<img> abc"→" abc"）；
+          // _interiorSkip＝原子内部首段空格吞一次（inline-block 内容 " def "→"def"）。
+          if (_cur !== '' || _afterAtomic) {
+            if (_interiorSkip) { _interiorSkip = false; } else { _cur += ' '; }
+            _afterAtomic = false;
+          }
+          _pend = false;
+        }
         _cur += _ch;
       }
     }
@@ -178,8 +203,17 @@
         if (tag === 'script' || tag === 'style' || tag === 'noscript' || tag === 'template' || tag === 'head' || tag === 'title') continue;
         if (tag === 'br') { _flush('br'); continue; }
         if (tag === 'textarea' || tag === 'select' || tag === 'input') {
-          var iv = c.value; _feed(iv != null ? String(iv) : '', 2); continue;
+          // input 系 replaced 原子行内（刀96 段边界：挂起空格先兑现——"abc <input>"
+          // 端界不吞、后随段行首空格保留）；textarea/select 值馈入维持旧合并形态
+          // 零扰动（无钉面不扩面）。
+          if (tag === 'input' && _pend && _cur !== '') { _cur += ' '; }
+          var iv = c.value; _feed(iv != null ? String(iv) : '', 2);
+          if (tag === 'input') { _pend = false; _afterAtomic = true; }
+          continue;
         }
+        // 刀96：replaced 原子行内按标签先行判定（UA 表 img/canvas 落 'inline' 兜底、
+        // display 通道不可辨原子性）。
+        var _atomic = (tag === 'img' || tag === 'canvas');
         var cs = null;
         try { cs = globalThis.getComputedStyle ? globalThis.getComputedStyle(c) : null; } catch (_e) {}
         // 子元素 text-transform 生效值（刀95）：computed → 自身 style accessor/attr
@@ -193,15 +227,29 @@
         if (cs) {
           if (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse') continue;
           var d = cs.display;
+          // 块级判定优先于标签原子性（getter.html：replaced 元素显式 display:block
+          // 仍发块界换行 "abc\ndef"——原子性只对非块级 display 生效）。
           if (d === 'block' || d === 'flex' || d === 'grid' || d === 'table' || d === 'list-item' || d === 'table-row' || /^block/.test(d)) {
             _flush('block'); collect(c, ws, ctt); _flush('block');
             continue;
           }
-          // inline-block：沿刀92b 单边下推（块界 \n 仍插在子内容之前），不计块尾。
-          if (d === 'inline-block') {
-            _flush('block'); collect(c, ws, ctt);
-            continue;
-          }
+        }
+        // 原子行内段边界（刀96，getter.html 钉面）——replaced（img/canvas）与
+        // inline-block/flex/grid/table 不发块界换行（废刀92b 单边下推；inline-level
+        // 盒 spec 位本无换行），两侧空白段互不合并（"abc <img> def"→"abc  def" 双
+        // 空格＝两侧各兑现一空格）、端界空格兑现存活（"abc <img>"→"abc "）、内部
+        // 独立段首末 trim（inline-block 内容 " def "→"def"，"abc <span ib> def </span>
+        // ghi"→"abc def ghi"）。无 cs 的 replaced 兜底同臂。
+        if (_atomic || (cs && (d === 'inline-block' || d === 'inline-flex' || d === 'inline-grid' || d === 'inline-table'))) {
+          if (_pend && _cur !== '') { _cur += ' '; }
+          _pend = false;
+          _afterAtomic = false;
+          _interiorSkip = true;
+          collect(c, ws, ctt);
+          _interiorSkip = false;
+          if (_pend) _pend = false; // 内部段末挂起空格 trim
+          _afterAtomic = true;
+          continue;
         }
         collect(c, ws, ctt);
       }
