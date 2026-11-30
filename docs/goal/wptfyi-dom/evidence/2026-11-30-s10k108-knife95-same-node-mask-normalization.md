@@ -2,7 +2,7 @@
 
 **日期** 2026-11-30\
 **刀位** 刀94 次生面第一族收编——Node 身份判定原语的 mask 感知\
-**刀体提交** `027e4b9ee`（part03 +15/−1，`_zwSameNode` 单点）\
+**刀体提交** `f0a40e11b`（rebase 后定锚；rebase 前本地号 `027e4b9ee`，patch-id `b386468e21a2` 重放保真。part03 +15/−1，`_zwSameNode` 单点。rebase 并入上游 06 css 流 k182 `b2b3bed4a`——part03 @18383 +12/−5 与本刀 @16195 hunk 不相交；HEAD 复验 bin `93c7abb7e8fbff3773b421f7b8b2ffd1` solo 140F 与 k95 恒等 R=0/A=0，REMOVED=185/ADDED=0 不动）\
 **判读二进制** BIN_MD5 `d7af539e57310131a8dac602ddbd9ab5`\
 **基线锚** 刀94 定锚形（v6，solo F 140 / dom F 177）
 
