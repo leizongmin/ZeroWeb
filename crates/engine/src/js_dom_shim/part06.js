@@ -26265,6 +26265,16 @@ function _zwRegisterTextEl(el, handle, sel, text) {
   if (globalThis.Text && globalThis.Text.prototype) {
     try { Object.setPrototypeOf(node, globalThis.Text.prototype); } catch (_eTextProto) {}
   }
+  // 刀99：兄弟导航接线——own `previousSibling: null`/`nextSibling: null` 字面量字段恒
+  // null（兄弟关系随插入/移动动态变化，静态字段永不更新；k99diag 探针 ps=null＋
+  // kid1PS=null 定谳＝MutationObserver-childList "Node.normalize mutations" expected
+  // n21.lastChild.previousSibling 注册时求值落 null 的根因）。换 R3018 共享 getter
+  // （part03 `_zwDescPrevSibling`，parentNode.childNodes 归一匹配——子列表存本 node
+  // 形时快道 indexOf 直命中零开销）。
+  try {
+    Object.defineProperty(node, 'previousSibling', { get: _zwDescPrevSibling.get, configurable: true });
+    Object.defineProperty(node, 'nextSibling', { get: _zwDescNextSibling.get, configurable: true });
+  } catch (_e99reg) {}
   // js-dom M4 R49：data/nodeValue 可写 + CharacterData 方法——textContent=/innerHTML= 建的本地
   // 文本节点须可继续编辑（WPT takeRecords `n.firstChild.data='new data'` 发 characterData record，
   // spec target=文本节点）。写经「父 sel + child 索引 0」（SetChildText，同 R48 _wrapNodeEntry 模式）；

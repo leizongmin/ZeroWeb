@@ -3393,11 +3393,27 @@
               try {
                 var _r79kids = _r79parent.childNodes;
                 var _r79self = _makeProxy(sel, handle);
+                var _r79hit = -1;
+                // 刀99 返修（k99diag 探针定谳）：归一基元＝self 的 rawOf——mask kid 的
+                // rawOf 是其 wrapper 形，wrapper self 自身 rawOf=undefined 回落原形
+                // （kids 存 mask 形时 rawOf(maskGED)=wrapperGED === self 直命中）。
+                var _k99r79s = (typeof _zwMaskRawOf === 'function') ? _zwMaskRawOf(_r79self) : undefined;
+                if (_k99r79s === undefined) _k99r79s = _r79self;
                 for (var _r79i = 0; _r79i < _r79kids.length; _r79i++) {
                   if (_r79kids[_r79i] === _r79self) {
                     if (prop === 'previousSibling') return _r79i > 0 ? _r79kids[_r79i - 1] : null;
                     return _r79i + 1 < _r79kids.length ? _r79kids[_r79i + 1] : null;
                   }
+                  // 刀99：mask 形域归一（刀95 _zwSameNode 同构）——工厂产物 kid 与
+                  // wrapper self 跨形 === miss，记归一命中位 fallback（快道命中零成本）。
+                  if (_r79hit === -1 && typeof _zwMaskRawOf === 'function') {
+                    var _k99r79k = _zwMaskRawOf(_r79kids[_r79i]);
+                    if ((_k99r79k !== undefined ? _k99r79k : _r79kids[_r79i]) === _k99r79s) _r79hit = _r79i;
+                  }
+                }
+                if (_r79hit !== -1) {
+                  if (prop === 'previousSibling') return _r79hit > 0 ? _r79kids[_r79hit - 1] : null;
+                  return _r79hit + 1 < _r79kids.length ? _r79kids[_r79hit + 1] : null;
                 }
               } catch (_e79) {}
             }

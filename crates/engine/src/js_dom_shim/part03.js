@@ -24901,15 +24901,43 @@
     var node = this;
     var p = node.parentNode;
     if (!p) return null;
-    var i = p.childNodes.indexOf(node);
-    return i > 0 ? p.childNodes[i - 1] : null;
+    var k = p.childNodes;
+    var i = k.indexOf(node);
+    // 刀99：mask 形域归一（刀95 _zwSameNode 同构）——工厂产物 kid（刀94 出口 mask）
+    // 与 raw self 跨形使 indexOf（===）miss → previousSibling 恒 null（WPT
+    // MutationObserver-childList "Node.normalize mutations" 的 expected
+    // n21.lastChild.previousSibling 注册时刻求值落 null）。快道命中零成本，
+    // _zwMaskRawOf 未初始化（part03 顶层先于 part06 eval）恒 miss 跳过。
+    if (i === -1 && typeof _zwMaskRawOf === 'function') {
+      // 刀99 返修（k99diag 探针定谳）：self 侧常为 **raw**（mask trap 的 t[p] 以
+      // this=raw 调 getter）——rawOf(raw)=undefined，整臂跳过使归一死码；kid 侧
+      // rawOf miss（wrapper 形）也须回落原值。两侧各自归一后 === 比较
+      // （刀95 _zwSameNode 双向归一同构）。
+      var _k99self = _zwMaskRawOf(node);
+      if (_k99self === undefined) _k99self = node;
+      for (var j = 0; j < k.length; j++) {
+        var _k99kv = _zwMaskRawOf(k[j]);
+        if ((_k99kv !== undefined ? _k99kv : k[j]) === _k99self) { i = j; break; }
+      }
+    }
+    return i > 0 ? k[i - 1] : null;
   }
   function _zwDescNextSiblingGet() {
     var node = this;
     var p = node.parentNode;
     if (!p) return null;
-    var i = p.childNodes.indexOf(node);
-    return i >= 0 && i < p.childNodes.length - 1 ? p.childNodes[i + 1] : null;
+    var k = p.childNodes;
+    var i = k.indexOf(node);
+    // 刀99：同 previousSibling——mask 形域归一，快道命中零成本。
+    if (i === -1 && typeof _zwMaskRawOf === 'function') {
+      var _k99self = _zwMaskRawOf(node);
+      if (_k99self === undefined) _k99self = node;
+      for (var j = 0; j < k.length; j++) {
+        var _k99kv = _zwMaskRawOf(k[j]);
+        if ((_k99kv !== undefined ? _k99kv : k[j]) === _k99self) { i = j; break; }
+      }
+    }
+    return i >= 0 && i < k.length - 1 ? k[i + 1] : null;
   }
   var _zwDescPrevSibling = { get: _zwDescPrevSiblingGet, configurable: true };
   var _zwDescNextSibling = { get: _zwDescNextSiblingGet, configurable: true };
