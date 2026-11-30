@@ -2719,6 +2719,15 @@ impl LayoutEngine {
         });
         let declared_height_auto =
             computed.is_some_and(|c| matches!(c.height, zero_css_parser::values::LengthValue::Auto));
+        // k180（css-values-5 §8）：height 槽 calc-size 承载且 taffy style 高已被
+        // 布局期解析写定（definite Length——槽 capture 留 Auto，唯 S2b pass 写
+        // definite）→ 盒高即解析值。供 BFC auto-height 内容回填守卫排除。
+        let calc_size_slot_height = computed
+            .is_some_and(|c| c.calc_size_slots.as_ref().is_some_and(|sl| sl.height.is_some()))
+            && taffy
+                .style(taffy_id)
+                .ok()
+                .is_some_and(|ts| ts.size.height.tag() == taffy::style::Dimension::length(0.0).tag());
         // R1730 Slice 5 续：记录 margin-left/right:auto（仅水平书写模式）供多-float BFC 协调
         // 「margin-auto 右对齐到最左 obstructing float 左缘」特化（floats-wrap-top-below-bfc-001r）。
         // 垂直书写模式下物理 left/right 对应逻辑 top/bottom，协调路径水平 only，故 vertical 默认 false。
@@ -3161,6 +3170,7 @@ impl LayoutEngine {
             declared_width_stretch,
             declared_width_px,
             declared_height_auto,
+            calc_size_slot_height,
             has_size_containment,
             margin_left_auto,
             margin_right_auto,

@@ -33,6 +33,10 @@ use zero_style_system::ComputedStyle;
 use super::computed_style::serialize_computed_property_with_sibling;
 use crate::animation::{AnimationClock, AnimationConfig, InterpolatedProperty, apply_timing_function};
 
+// k180：pipeline 泵槽污染门消费（模块私有边界内转发，pipeline 不触
+// computed_style_cache 私有模块）。
+pub(crate) use super::computed_style_cache::is_calc_size_form;
+
 /// 进程起点（单调墙钟锚——running 动画的求值时基；corpus 的 WAAPI 面全为
 /// paused+seek 形态，running 精度仅服务真实页面近似）。
 static MONOTONIC_START: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
@@ -342,12 +346,26 @@ pub fn query_override_for_handle(
 /// [`query_core`] 恒等（`set_hold`/`set_start_time` 幂等，后续单值链 tick 净态
 /// 不变）。端点对自 clock 注册态纯读（[`AnimationClock::peek_sizing_interp_pair`]）。
 ///
-/// 折叠需求门（r72 领域收窄）：两端皆 LP 数值形（px/%/calc 家族）→ None——
-/// 既有 tick+roundtrip 通道已正确，经布局折叠反引入 border-box 膨胀回归面；
-/// 裸关键字↔裸关键字对 → None——spec 离散交既有 flip 通道（css-values-4
-/// §8.5.6）。r71 证据域（got=静态回声）= 关键字涉入混形对，唯此域入 fold。
+/// 折叠需求门（r72 领域收窄；k180 放行域扩）：两端皆纯 LP 数值形（px/%/calc
+/// 家族，k180 起 calc-size() 形不算「已受理」——basis 依赖布局语境，tick 数值
+/// 插值失效）→ None——既有 tick+roundtrip 通道已正确，经布局折叠反引入
+/// border-box 膨胀回归面；裸关键字↔裸关键字对 → None——spec 离散交既有 flip
+/// 通道（css-values-4 §8.5.6）。calc-size 涉入对 / 关键字混形对放行，消费端
+/// [`is_fold_pair_domain`] 域门裁决。
 pub fn query_sizing_interp_pair_for_handle(hnd: &str, prop: &str) -> Option<(String, String, f64)> {
-    use super::computed_style_cache::{is_bare_sizing_keyword, is_plain_lp_form};
+    pair_core(prop, |e| e.hnd.as_deref() == Some(hnd))
+}
+
+/// KC-5-r72 pair 端点对咨询（selector 通道，k180 镜像）：静态 HTML fixture
+/// 元素（selector 身份）gCS 命中路径同源端点对。t-math 与门集同 handle 通道。
+pub fn query_sizing_interp_pair_for_sel(sel: &str, prop: &str) -> Option<(String, String, f64)> {
+    pair_core(prop, |e| e.sel.as_deref() == Some(sel))
+}
+
+/// pair 求值核（k180 抽取，handle/sel 双通道共享）：匹配条目按注册序逐个
+/// tick（后值覆盖先值，query_core latest 同序）。
+fn pair_core(prop: &str, matching: impl Fn(&JsAnimEntry) -> bool) -> Option<(String, String, f64)> {
+    use super::computed_style_cache::{is_bare_sizing_keyword, is_calc_size_form, is_plain_lp_form};
     if !ENTRIES.with(|cell| !cell.borrow().is_empty()) {
         return None;
     }
@@ -357,7 +375,7 @@ pub fn query_sizing_interp_pair_for_handle(hnd: &str, prop: &str) -> Option<(Str
         CLOCK.with(|clock_cell| {
             let mut clock = clock_cell.borrow_mut();
             for e in entries.borrow().iter() {
-                if e.hnd.as_deref() != Some(hnd) {
+                if !matching(e) {
                     continue;
                 }
                 // 求值时间 t-math 同 query_core（hold 冻结 / paused 零点 / running 墙钟）。
@@ -382,7 +400,13 @@ pub fn query_sizing_interp_pair_for_handle(hnd: &str, prop: &str) -> Option<(Str
                     continue;
                 };
                 // 后值覆盖先值（注册序，query_core latest 同序）。
-                if is_plain_lp_form(&from) && is_plain_lp_form(&to) {
+                // k180：纯 LP 对跳过收窄——calc-size( 形端点不再视作「tick 已
+                // 受理」（basis 依赖布局语境），涉入对放行交消费端域门。
+                if is_plain_lp_form(&from)
+                    && !is_calc_size_form(&from)
+                    && is_plain_lp_form(&to)
+                    && !is_calc_size_form(&to)
+                {
                     continue;
                 }
                 if is_bare_sizing_keyword(&from) && is_bare_sizing_keyword(&to) {
@@ -545,7 +569,7 @@ static FLIP_ORDERLESS_R86_MARKER: [u8; 28] = *b"zw-flip-orderless-2026-11-24";
 ///    font-variant-ligatures 期望 "" 对 raw 透传裸串 = REGRESSED 伪源）；
 /// ② 施加后序列化恒等（动画值 ≡ 基值，回落同一序列化结果语义不变）。
 /// A/B 定谳 2026-11-15：raw 透传臂在端点钳制形态（p≥1）撞空串期望。
-pub(super) fn canonicalize(prop: &str, raw: &str, base: &ComputedStyle, sibling: Option<(u64, u64)>) -> Option<String> {
+pub(crate) fn canonicalize(prop: &str, raw: &str, base: &ComputedStyle, sibling: Option<(u64, u64)>) -> Option<String> {
     // KC-5-r5 K-fold（wptfyi-css，2026-11-23）：sizing 关键字端点透传——width/
     // height 套 apply+串化往返产错值串（Stretch 槽串化塌 "0px"、bare fit-content
     // 落 MaxContent 槽错映射），而 expected 侧为参考元素静态 used-value 折叠 px
@@ -557,6 +581,37 @@ pub(super) fn canonicalize(prop: &str, raw: &str, base: &ComputedStyle, sibling:
     // https://drafts.csswg.org/css-sizing-3/#width-resolution
     if matches!(prop, "width" | "height") && super::computed_style_cache::is_foldable_sizing_keyword(raw) {
         return Some(raw.trim().to_ascii_lowercase());
+    }
+    // k180 定谳（r2/r3 电池 + 切片 r4/r5/r6 家族账五证，2026-11-30）：calc-size
+    // 的 apply+串化路径可信域 = 单层 + 基 ∈ {any, 纯 px/% 字面} + 表达式 ∈
+    // {`size` 字面, 纯字面}——r2 (kw/lp→any) 族 PF=0、probe2 at(1) 50px、b0
+    // `calc-size(50px, size)`→50px 实证；kw 基依赖布局语境串化错值（切片 36
+    // 条 stretch→calc-size(auto,size) got 0px/50px/150px）、复杂表达式串化产
+    // 碎片串（r5 WAAPI at(1) got "calc ( 3 % + 74px + 17px )"）、嵌套形（r2
+    // 嵌套族 PF=22）→ None 回落级联静态。fold 端点对消费端三门另见
+    // [`super::computed_style_cache::fold_sizing_pair_px`]。
+    // https://drafts.csswg.org/css-values-5/#calc-size
+    if matches!(prop, "width" | "height") && super::computed_style_cache::is_calc_size_form(raw) {
+        let s = raw.trim().to_ascii_lowercase();
+        let literal_ok = s.is_ascii()
+            && s.matches("calc-size(").count() == 1
+            && s.ends_with(')')
+            && !s.contains("calc(")
+            && s["calc-size(".len()..s.len() - 1]
+                .split_once(',')
+                .is_some_and(|(basis, expr)| {
+                    let basis = basis.trim();
+                    let basis_ok = basis == "any"
+                        || basis
+                            .strip_suffix("px")
+                            .is_some_and(|n| n.trim().parse::<f64>().is_ok())
+                        || basis.strip_suffix('%').is_some_and(|n| n.trim().parse::<f64>().is_ok());
+                    let expr = expr.trim();
+                    basis_ok && (expr == "size" || (!expr.contains("size") && !expr.contains("calc(")))
+                });
+        if !literal_ok {
+            return None;
+        }
     }
     let mut tmp = base.clone();
     let ser0 = serialize_computed_property_with_sibling(&tmp, prop, sibling);

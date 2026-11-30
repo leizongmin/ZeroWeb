@@ -253,7 +253,30 @@ pub(crate) fn query_sizing_interp_pair_for_handle(
     style: &ComputedStyle,
     parent: Option<&ComputedStyle>,
 ) -> Option<(String, String, f64)> {
-    use super::computed_style_cache::{is_bare_sizing_keyword, is_plain_lp_form};
+    pair_core(World::View, handle, prop, style, parent)
+}
+
+/// KC-5-r72 pair 端点对咨询（selector 通道，k180 镜像）：静态 HTML fixture
+/// 元素（Gen 世界 selector 身份）gCS 命中路径同源端点对。锚定/t-math 与门集
+/// 同 handle 通道。
+pub(crate) fn query_sizing_interp_pair_for_sel(
+    sel: &str,
+    prop: &str,
+    style: &ComputedStyle,
+    parent: Option<&ComputedStyle>,
+) -> Option<(String, String, f64)> {
+    pair_core(World::Gen, sel, prop, style, parent)
+}
+
+/// pair 求值核（k180 抽取，View/Gen 双世界共享）。
+fn pair_core(
+    world: World,
+    identity: &str,
+    prop: &str,
+    style: &ComputedStyle,
+    parent: Option<&ComputedStyle>,
+) -> Option<(String, String, f64)> {
+    use super::computed_style_cache::{is_bare_sizing_keyword, is_calc_size_form, is_plain_lp_form};
     if style.animation_name.is_empty() {
         return None;
     }
@@ -268,15 +291,19 @@ pub(crate) fn query_sizing_interp_pair_for_handle(
             ENTRIES.with(|entries| {
                 let mut clock = clock_cell.borrow_mut();
                 let mut entries = entries.borrow_mut();
-                let clock_id =
-                    ensure_anchored(&mut clock, &mut entries, World::View, handle, &name, style, parent, now)?;
+                let anchored = ensure_anchored(&mut clock, &mut entries, world, identity, &name, style, parent, now);
+                let clock_id = anchored?;
                 clock.peek_sizing_interp_pair(clock_id, prop, now)
             })
         })
         .and_then(|(from, to, eased)| {
-            if (is_plain_lp_form(&from) && is_plain_lp_form(&to))
-                || (is_bare_sizing_keyword(&from) && is_bare_sizing_keyword(&to))
-            {
+            // k180：纯 LP 对跳过收窄——calc-size( 形端点不再视作「tick 已受理」
+            // （basis 依赖布局语境），涉入对放行交消费端域门。
+            let both_plain_lp = is_plain_lp_form(&from)
+                && !is_calc_size_form(&from)
+                && is_plain_lp_form(&to)
+                && !is_calc_size_form(&to);
+            if both_plain_lp || (is_bare_sizing_keyword(&from) && is_bare_sizing_keyword(&to)) {
                 None
             } else {
                 Some((from, to, eased))

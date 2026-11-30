@@ -223,6 +223,12 @@ pub struct LayoutBox {
     /// 上提后 content_bottom 降到 100 而被错误塌缩到 100（R1273 实证）。此标记让
     /// 收缩守卫跳过 definite-height 容器。
     pub declared_height_auto: bool,
+    /// height 槽为 calc-size 承载槽且布局期解析（S2b）已把 used 高写定（taffy
+    /// style 高 definite Length）——css-values-5 §8：calc-size() 声明的 used 高
+    /// 即解析值，BFC auto-height 内容回填不得覆写（k180 勘形：calc-size(min-content,
+    /// 0*size) 解析 0px 被 ::before 内容高 100px 回填覆盖，端点钳臂读回 100）。
+    /// 同 [`Self::has_size_containment`] R4060「definite used size 胜内容回填」口径。
+    pub calc_size_slot_height: bool,
     /// `margin-left:auto` 标记（R1730 Slice 5，仅水平书写模式）。
     ///
     /// 多-float BFC 协调路径用此判「margin-auto 右对齐」——margin-left:auto 的 BFC 旁 float 时
@@ -857,6 +863,7 @@ impl Default for LayoutBox {
             declared_width_stretch: false,
             declared_width_px: None,
             declared_height_auto: false,
+            calc_size_slot_height: false,
             margin_left_auto: false,
             margin_right_auto: false,
             children: Vec::new(),

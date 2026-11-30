@@ -567,8 +567,46 @@ fn register_property_if_changed(
         return false;
     }
     // 端点取 gCS 序列化形（与断言读同序列化器——格式一致由构造保证）。
-    let from = serialize_computed_property_with_sibling(prev, property, sibling);
-    let to = serialize_computed_property_with_sibling(new, property, sibling);
+    // k180（css-values-5 §8）：calc-size 槽承载形端点取**声明原文**——§8 计算值
+    // 保留 calc-size()（使用值期才解析），共享串化器对槽形输出解析态
+    //（"auto"/"0px"——勘形实证锚 from="0px" to="auto" 恒 fold=false 拒登记）。
+    // 槽原文 = pair lane（js_anim/cssa keyframe spec）同形 raw，fold 域门与折叠
+    // lerp 两端一致。非槽形原串化零漂移。
+    // k180 修订（切片 r5 家族账，2026-11-30）：sizing 关键字槽端点同取**关键字
+    // 字面**——KC-5-r5 实证共享串化器对 Stretch 槽塌 "0px"（canonicalize KW
+    // 透传门同病理），"0px" 字面捕获把 stretch↔calc-size 对伪造成纯数值对
+    //（r5 切片 18 条 CT 臂 got=lerp(0,100,t) 实证）；关键字字面入 strict 探针
+    // None → 非离散对拒登记回级联（css-transitions §starting-of-transitions），
+    // allow-discrete 对走离散翻转 + canonicalize KW 透传/fold_consult 关键字
+    // 折叠——与 cssa/js_anim keyframe 原文通道同形。
+    let slot_raw = |st: &ComputedStyle| -> Option<String> {
+        let sl = st.calc_size_slots.as_ref()?;
+        match property {
+            "width" => sl.width.as_deref(),
+            "height" => sl.height.as_deref(),
+            _ => None,
+        }
+        .map(str::to_string)
+    };
+    let kw_slot = |st: &ComputedStyle| -> Option<String> {
+        if property != "width" && property != "height" {
+            return None;
+        }
+        let v = if property == "width" { &st.width } else { &st.height };
+        match v {
+            zero_css_parser::values::LengthValue::Auto => Some("auto".into()),
+            zero_css_parser::values::LengthValue::Stretch => Some("stretch".into()),
+            zero_css_parser::values::LengthValue::MinContent => Some("min-content".into()),
+            zero_css_parser::values::LengthValue::MaxContent => Some("max-content".into()),
+            _ => None,
+        }
+    };
+    let from = slot_raw(prev)
+        .or_else(|| kw_slot(prev))
+        .unwrap_or_else(|| serialize_computed_property_with_sibling(prev, property, sibling));
+    let to = slot_raw(new)
+        .or_else(|| kw_slot(new))
+        .unwrap_or_else(|| serialize_computed_property_with_sibling(new, property, sibling));
     if from.is_empty() || to.is_empty() || from == to {
         return false;
     }
@@ -576,8 +614,16 @@ fn register_property_if_changed(
     // animatable 对不启动过渡；t=0.5 仅作端点解析探针，进度无关）。
     // allow-discrete 例外（css-transitions-2 §transition-behavior-property）：
     // 离散对启动过渡，求值端按 [`TransitionEntry::discrete`] 纯翻转终值。
+    // k180 折叠域例外（css-values-5 §calc-size）：calc-size 涉入对引擎 strict
+    // 探针不可插值，但消费端 gCS pair 咨询经 [`is_fold_pair_domain`] 域门 +
+    // [`fold_sizing_pair_px`] 双端布局折叠 lerp 承载插值（k180 勘形：拒登记
+    // ＝pair raw=None＝gCS 回落静态终值，transitions/animations 全 F）。
+    // 域门含 % 排除与 interpolate-size 关键字门——% 对与纯关键字对维持
+    // strict/discrete 既有语义零漂移。
+    let fold_domain = (property == "width" || property == "height")
+        && super::computed_style_cache::is_fold_pair_domain(&from, &to, new);
     let strict_ok = interpolate_property_value_strict(property, &from, &to, 0.5).is_some();
-    if !allow_discrete && !strict_ok {
+    if !allow_discrete && !strict_ok && !fold_domain {
         return false;
     }
     let entry = TransitionEntry {
@@ -590,7 +636,11 @@ fn register_property_if_changed(
         delay_s: delay,
         timing,
         start_s: MONOTONIC_START.elapsed().as_secs_f64(),
-        discrete: !strict_ok,
+        // k180：fold 域对（引擎 strict 探针不可插值、消费端 fold lerp 可插值）
+        // 非离散——discrete 翻转语义不适用，且置位即被
+        // [`cancel_disqualified_entries`] 按「behavior normal 位不容离散条目」
+        // 摘除（勘形实证：push n=1 → 同流程 cancel 摘除 → 咨询恒空表 raw=None）。
+        discrete: !strict_ok && !fold_domain,
     };
     ENTRIES.with(|cell| {
         let mut entries = cell.borrow_mut();
@@ -679,14 +729,26 @@ pub fn query_override_for_handle(
 /// 探针拒收（引擎不可插值），对关键字涉入混形对不等于 spec 离散——pair 域
 /// 不采纳翻转（css-transitions §transition-behavior 语义由登记探针域外判定）。
 pub fn query_sizing_interp_pair_for_handle(hnd: &str, prop: &str) -> Option<(String, String, f64)> {
-    use super::computed_style_cache::{is_bare_sizing_keyword, is_plain_lp_form};
+    pair_core(World::View, hnd, prop)
+}
+
+/// KC-5-r72 pair 端点对咨询（selector 通道，k180 镜像）：静态 HTML fixture
+/// 元素（Gen 世界 selector 身份）gCS 命中路径同源端点对。进度/eased 数学与
+/// 门集同 handle 通道。
+pub fn query_sizing_interp_pair_for_sel(sel: &str, prop: &str) -> Option<(String, String, f64)> {
+    pair_core(World::Gen, sel, prop)
+}
+
+/// pair 求值核（k180 抽取，View/Gen 双世界共享）。
+fn pair_core(world: World, identity: &str, prop: &str) -> Option<(String, String, f64)> {
+    use super::computed_style_cache::{is_bare_sizing_keyword, is_calc_size_form, is_plain_lp_form};
     if !ENTRIES.with(|cell| !cell.borrow().is_empty()) {
         return None;
     }
     let now = MONOTONIC_START.elapsed().as_secs_f64();
     let entries = ENTRIES.with(|cell| cell.borrow().clone());
     for e in entries.iter() {
-        if e.world != World::View || e.identity != hnd || e.property != prop {
+        if e.world != world || e.identity != identity || e.property != prop {
             continue;
         }
         // 首帧量子守卫同 query_core（bezier 对称中点解析臂输入契约 progress 精确）。
@@ -708,10 +770,16 @@ pub fn query_sizing_interp_pair_for_handle(hnd: &str, prop: &str) -> Option<(Str
             continue;
         }
         let eased = entry_eased(progress, &e.timing);
-        if !(eased > 0.0 && eased < 1.0) {
-            continue;
-        }
-        if is_plain_lp_form(&e.from) && is_plain_lp_form(&e.to) {
+        // k180：eased 开区间门取消（css-easing-1 超程输出语义；r72 flip 域对
+        // 已被下方形门先行跳过不可达，calc-size 折叠域对端点钳/外插由消费端
+        // [`is_fold_pair_domain`]＋[`fold_sizing_pair_px`] lerp 承接）。
+        // k180：纯 LP 对跳过收窄——calc-size( 形端点不再视作「tick 已受理」
+        // （basis 依赖布局语境），涉入对放行交消费端域门。
+        if is_plain_lp_form(&e.from)
+            && !is_calc_size_form(&e.from)
+            && is_plain_lp_form(&e.to)
+            && !is_calc_size_form(&e.to)
+        {
             continue;
         }
         if is_bare_sizing_keyword(&e.from) && is_bare_sizing_keyword(&e.to) {

@@ -2666,6 +2666,19 @@ pub fn register_dom_callbacks(
                 // 动画值整体替代该属性，不与底层级联混合。KC-5-r5 K-fold：命中串
                 // 为折叠集关键字 ∩ width/height → 假想值折叠 used px（序不变，
                 // 折叠 None 回落下方 echo 静态通道）。
+                // k180 端点对折叠（r74 K-FOLD-EXIT，selector 通道前置）：三 lane
+                // 端点对 → 域门 → 双端布局折叠 px lerp；开区间中点值归本臂，
+                // 端点钳（t≤0/t≥1 单值链 raw calc-size 串）由下方单值 post-fold
+                // 折叠域臂承责。域外/折叠 None 回落单值链零漂移。
+                let pair_px = super::computed_style_cache::fold_sizing_pair_for_selector(
+                    sel,
+                    prop,
+                    style,
+                    snap.as_str(),
+                    doc_drain_gen,
+                    style_version,
+                    || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                );
                 let consult = super::js_anim_registry::query_override_for_sel(sel, prop, style, *sibling)
                     .or_else(|| {
                         // CSS Transition 咨询（wptfyi-css Transition 通道刀，2026-11-16）——同
@@ -2681,16 +2694,19 @@ pub fn register_dom_callbacks(
                         // 臂 ENTRIES 已锚 start 不再消费 parent。
                         super::cssa_registry::query_override_for_sel(sel, prop, style, None)
                     });
-                if let Some(v) = super::computed_style_cache::fold_consult_for_selector(
-                    consult,
-                    sel,
-                    prop,
-                    style,
-                    snap.as_str(),
-                    doc_drain_gen,
-                    style_version,
-                    || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
-                ) {
+                let chosen = pair_px.or_else(|| {
+                    super::computed_style_cache::fold_consult_for_selector(
+                        consult,
+                        sel,
+                        prop,
+                        style,
+                        snap.as_str(),
+                        doc_drain_gen,
+                        style_version,
+                        || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                    )
+                });
+                if let Some(v) = chosen {
                     return v;
                 }
                 // gCS width/height used-value echo（CALC-SIZE-RESOLVED-S1，
@@ -2851,8 +2867,10 @@ pub fn register_dom_callbacks(
             // KC-5-r5 K-fold（2026-11-23）：三咨询首命中折叠集关键字 ∩ width/height
             // → 假想值折叠 used px（entry move 前消费基样式；序=原三臂返回序）。
             // 折叠 None 回落下方 used-size echo 静态通道。
-            let consult = super::computed_style_cache::fold_consult_for_selector(
-                anim_override.or(trans_override).or(cssa_override),
+            // k180 端点对折叠（同 cache-hit 臂镜像，selector 通道前置）：三 lane
+            // 端点对 → 域门 → 双端布局折叠 px lerp；开区间中点值归本臂，端点钳由
+            // 下方单值 post-fold 折叠域臂承责。域外/折叠 None 回落单值链零漂移。
+            let pair_px = super::computed_style_cache::fold_sizing_pair_for_selector(
                 sel,
                 prop,
                 &entry.0,
@@ -2861,6 +2879,18 @@ pub fn register_dom_callbacks(
                 style_version,
                 || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
             );
+            let consult = pair_px.or_else(|| {
+                super::computed_style_cache::fold_consult_for_selector(
+                    anim_override.or(trans_override).or(cssa_override),
+                    sel,
+                    prop,
+                    &entry.0,
+                    snap.as_str(),
+                    doc_drain_gen,
+                    style_version,
+                    || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                )
+            });
             // gCS width/height used-value echo（CALC-SIZE-RESOLVED-S1，同 cache-hit
             // 臂镜像）——静态串化 `value` 返回前按布局 rect 回填 used px。先算后
             // 返：entry 在 map.insert 被 move，echo 咨询须在 move 前消费 &entry.0；

@@ -493,3 +493,7 @@ include!("js_dom_bridge_tests/part191_k174_grid_resolved_gcs_pins.rs");
 // token verbatim、线名恒等）、异构对 None＝离散对；transitions strict 门
 // 真插值 + allow-discrete 门离散翻转端到端钉。
 include!("js_dom_bridge_tests/part192_k175_grid_template_interp_pins.rs");
+// 刀 k180（2026-11-30）：calc-size() 尺寸动画折叠域——is_fold_pair_domain 域门
+// 矩阵、WAAPI lane calc-size 端点对 consult＋bezier 超程 eased 透出、
+// fold_sizing_pair_px 双端布局折叠 lerp/负钳/外插（0*size 端点回填守卫钉）。
+include!("js_dom_bridge_tests/part193_k180_calc_size_anim_fold_pins.rs");

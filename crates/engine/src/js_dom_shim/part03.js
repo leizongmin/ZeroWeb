@@ -18199,8 +18199,9 @@
     // 形态不登记——读值回落级联/B0 通道，避免把既有通过面换成离散 fallback 裸串。
     // ① composite add/accumulate → 预合成改写（composite-add 刀 2026-11-15：v1
     //    整体不登记折损合成插值面 A/B -80/-21，现按 underlying ⊕ 端点预合成后
-    //    replace 登记；不可加/无身份维持不登记）；② calc-size()/random() 值
-    //    （peer calc-size 域，A/B -66/-1）；③ 尺寸/离散关键字端点（auto/
+    //    replace 登记；不可加/无身份维持不登记）；② random() 值（保持不登记
+    //    A/B -66/-1；calc-size() 已由 k180 2026-11-30 重开放——引擎 sizing 折叠
+    //    域端点对 consult 接住登记面，K-FOLD-EXIT 折叠 px 通道）；③ 尺寸/离散关键字端点（auto/
     //    fit-content/min-content/max-content/stretch/normal——引擎关键字端点走
     //    离散 fallback 裸串）。
     var _zwUnsafe = false;
@@ -18380,7 +18381,9 @@
           // None,true)='auto' 恒等）。零分量退化端点（'1 / 0'）非裸关键字不中
           // regex；auto 混形对（'auto 1 / 1'→'2 / 1'）端点非裸关键字亦不中。
           // https://drafts.csswg.org/web-animations-1/#processing-a-keyframes-argument
-          if (_zgvT.indexOf('calc-size(') >= 0 || _zgvT.indexOf('random(') >= 0 ||
+          // k180（2026-11-30）重开放：calc-size() 自本门移除——引擎侧 sizing 折叠域
+          // 端点对 consult（fold_sizing_pair_px / K-FOLD-EXIT）接住登记面；random() 仍拒。
+          if (_zgvT.indexOf('random(') >= 0 ||
               (/^(auto|fit-content|min-content|max-content|stretch|normal|neutral)$/.test(_zgvT) &&
                !(_zwWaapiPropKebab(_zgk) === 'columns' || _zwWaapiPropKebab(_zgk) === 'column-count' ||
                  _zwWaapiPropKebab(_zgk) === 'column-width' || _zwWaapiPropKebab(_zgk) === 'column-height' ||

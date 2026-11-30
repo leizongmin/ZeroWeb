@@ -4374,6 +4374,10 @@ pub(crate) fn adjust_float_positions_with_context(
         // 不适用——重算把 definite-0 撑回子底边（contain-size-button-002：contained
         // button 34 被撑到 117）。同 R4057 R1743 豁免：definite used size 胜内容回填。
         && !box_node.has_size_containment
+        // k180（css-values-5 §8）：calc-size height 槽已由布局期解析写定 used 高
+        //（taffy definite）——内容回填把 calc-size(min-content, 0*size) 的 0px
+        // 覆写回 ::before 内容高 100px，同 definite-used-size 胜内容回填口径。
+        && !box_node.calc_size_slot_height
         && (box_node.is_flow_root || matches!(box_node.float, FloatValue::Left | FloatValue::Right))
     {
         // 本重算的语义是「BFC 的 auto height 包含其浮动后代」，仅适用于参与文档流的
@@ -4509,6 +4513,9 @@ fn adjust_no_float_page_inner(box_node: &mut LayoutBox, prev_sibling_mb: f32) {
         && !box_node.is_replaced
         && !box_node.is_flex_grid_item
         && !box_node.has_size_containment
+        // k180（css-values-5 §8）：calc-size height 槽 S2b 已写定 used 高——内容
+        // 回填覆写之（0*size 端点 0px 被 ::before 内容高回填），同上 definite 口径。
+        && !box_node.calc_size_slot_height
         && (box_node.is_flow_root || matches!(box_node.float, FloatValue::Left | FloatValue::Right))
     {
         recompute_bfc_auto_height(box_node, content_y_offset);

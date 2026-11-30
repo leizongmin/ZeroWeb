@@ -5157,9 +5157,13 @@ impl AnimationClock {
             let normalized = ((directed - from_kf.offset) / span).clamp(0.0, 1.0);
             let timing = from_kf.timing.as_ref().unwrap_or(&anim.timing_function);
             let eased = apply_timing_function(normalized, timing);
-            if !(eased > 0.0 && eased < 1.0) {
-                continue;
-            }
+            // k180（css-easing-1 §easing-functions 输出超程）：bezier 输出可越
+            // (0,1)（harness createEasing(at) 以 eased 编码目标进度——at∈(-0.25,
+            // 1.25) 探针实证 eased=-0.25/1.25 合法）。开区间门取消：r72 既有
+            // flip 域对（纯 LP×纯 LP、裸关键字×裸关键字）由消费端 pair_core 形
+            // 门先行跳过不可达；k180 折叠域对（calc-size 涉入）端点钳/超程由
+            // [`fold_sizing_pair_px`] lerp+max(0) 语义承接（css-sizing-3 尺寸
+            // 负值钳 0、超程线性外插）。
             let (Some(from_v), Some(to_v)) = (from_kf.properties.get(prop), to_kf.properties.get(prop)) else {
                 continue;
             };

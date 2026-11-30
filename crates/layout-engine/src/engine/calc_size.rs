@@ -131,7 +131,7 @@ impl LayoutEngine {
             ] {
                 let Some(raw) = raw else { continue };
                 let cb = if axis_h { cb_h } else { cb_w };
-                let Some(px) = resolve_slot_px(
+                let resolved = resolve_slot_px(
                     b,
                     doc,
                     styles,
@@ -144,7 +144,8 @@ impl LayoutEngine {
                     parent_cb_definite_h(parent_style, font_px),
                     viewport_width as f64,
                     viewport_height as f64,
-                ) else {
+                );
+                let Some(px) = resolved else {
                     continue;
                 };
                 set(px, field, &mut st);
@@ -161,7 +162,7 @@ impl LayoutEngine {
 }
 
 /// taffy 尺寸字段槽位（写面物理属性名一一对应）。
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum SlotField {
     FlexBasis,
     SizeW,

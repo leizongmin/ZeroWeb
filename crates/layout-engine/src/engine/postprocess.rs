@@ -2074,6 +2074,12 @@ fn shift_siblings_after_ifc_grow_inner(
     let parent_backfill_active = shift_active
         && auto_parent_height
         && !ar_transferred_block_size
+        // k180（css-values-5 §8）：height 槽 calc-size 承载且 S2b 已把 used 高写定
+        //（taffy style 高 definite，extract 期 [`LayoutBox::calc_size_slot_height`] 旗标）
+        // ——内容底边回填不得覆写（勘形实证：`calc-size(min-content, 0 * size)` 解析
+        // 0px 盒被 ::before 内容底边 100px 撑回，动画折叠端点读错值 P2F）。同上方
+        // R4057/R3754「definite used size 胜内容回填」口径。
+        && !box_node.calc_size_slot_height
         // R4057（CSS Containment 1 §3）：contain:size 容器的 taffy 高度已是 **definite**
         //（converter 折 CIS-or-0，css-sizing-4 §intrinsic-size-override）——非「内容决定型
         // auto 高」，内容底边回填不得扩展（contain-size-block-001：div.contain 32 纯边框被
