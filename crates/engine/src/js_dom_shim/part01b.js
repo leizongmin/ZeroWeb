@@ -937,7 +937,41 @@
   globalThis.alert = globalThis.alert || function alert(_message) { _zwEvtModalAt = _perfNow(); };
   globalThis.confirm = globalThis.confirm || function confirm(_message) { _zwEvtModalAt = _perfNow(); return false; };
   globalThis.prompt = globalThis.prompt || function prompt(_message, _defaultValue) { _zwEvtModalAt = _perfNow(); return null; };
-  globalThis.open = globalThis.open || function open(_url, _target, _features) { return null; };
+  // 刀109' Face C（wptfyi-dom，remove-and-adopt-thcrash）：window.open() headless
+  // 近似升级——about:blank 伴生窗口最小面替代 R2979 的纯 null（popup-blocked 语义
+  // 使 open() 返 null，用例断言 `popup.document` 面直接 TypeError）。文档取
+  // createHTMLDocument（R81 工厂自带 head+body，跨文档 appendChild 采纳链把主文档
+  // body 移入——ownerDocument 翻转断言面）；opener/closed/close/focus/blur 最小面。
+  // target/features/导航/location/视觉视口均缺（FIXME：按语料消费面渐进补齐——
+  // 惰性工厂运行时取，本段装载序早于 document 全量面）。headless 无用户手势 →
+  // 无真窗口系统面，弹窗不装载 URL（url 参数忽略——about:blank 语义）。
+  // https://html.spec.whatwg.org/multipage/#api-for-created-windows
+  globalThis.open = globalThis.open || function open(_url, _target, _features) {
+    try {
+      var _zwOpenDoc = null;
+      var _zwOpenImpl = globalThis.document && globalThis.document.implementation;
+      if (_zwOpenImpl && typeof _zwOpenImpl.createHTMLDocument === 'function') {
+        _zwOpenDoc = _zwOpenImpl.createHTMLDocument('');
+        if (_zwOpenDoc && !_zwOpenDoc.body) {
+          var _zwOpenBody = _zwOpenDoc.createElement('body');
+          if (_zwOpenBody && _zwOpenDoc.documentElement) _zwOpenDoc.documentElement.appendChild(_zwOpenBody);
+        }
+      }
+      if (!_zwOpenDoc) return null;
+      var _zwOpenWin = {
+        document: _zwOpenDoc,
+        opener: globalThis,
+        closed: false,
+        close: function () { this.closed = true; },
+        focus: function () {},
+        blur: function () {}
+      };
+      try { _zwOpenDoc.defaultView = _zwOpenWin; } catch (_eOpenDv) {}
+      return _zwOpenWin;
+    } catch (_eOpen) {
+      return null;
+    }
+  };
   // window.print() / window.stop()（R3246）—— HTML §4.5.6 / Window 接口
   //（https://html.spec.whatwg.org/multipage/window-object.html#dom-print / #dom-stop）。
   // print：提示用户打印页面（headless 无打印机 → no-op；不抛）。stop：中止文档加载（headless JS 执行时

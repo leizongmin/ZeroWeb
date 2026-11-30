@@ -23449,6 +23449,14 @@
       if (typeof __zw_handle_for_selector === 'function') r145Handle = __zw_handle_for_selector(sel) || '';
     } catch (_e145h) {}
     var r145Key = r145Handle ? _elKey(null, r145Handle) : _elKey(sel, null);
+    // 刀109' Face D（wptfyi-dom，click-on-absolute-pseudo）：pseudoTarget 槽透传——
+    // UA 指针序列命中伪元素替身时调用方经 detail._zwPseudoTarget 携 CSSPseudoElement
+    //（普通元素命中显式 null；getter 回落 this.target 仅保 synthetic 构造事件面兼容
+    // ——ui_event_pseudo_target prototype 断言不涉实例槽）。ev 全分支构造后、派发前
+    // 统一注入（mousedown/mouseup/click 分支各异，单点覆盖）。
+    if (ev && detail && detail._zwPseudoTarget !== undefined) {
+      try { ev._zwPseudoTarget = detail._zwPseudoTarget; } catch (_ePtD109) {}
+    }
     // t8m：readystatechange 的 spec target 是 Document 本体（非 html 元素）——R40 targetSlot
     // 'doc'：target 站触发 doc 槽位（document.addEventListener + document.onreadystatechange），
     // bubbles:false（上方分支）不向 window 虚站冒泡。sel='html' 仅为 doc 槽位的三合一 key 入口。
@@ -24977,7 +24985,7 @@
   // events_on_click 断言面）。touch 隐式捕获：pointerType==='touch' 时 pointerdown
   // 目标即 pending 捕获目标（spec §9.3 direct manipulation 设备隐式捕获；WPT
   // pointerevent_element_haspointercapture ?touch expected_default_capture 面）。
-  globalThis.__zw_pointer_down_sequence = function (sel, x, y, pointerType, button) {
+  globalThis.__zw_pointer_down_sequence = function (sel, x, y, pointerType, button, pseudoName) {
     // R4300（M2 切片 23，2026-10-22）/ R5263（M2 切片 56，2026-10-24）：light
     // dismiss down 腿——pointerdown 只记 nearest clicked dialog 祖先分类（槽），
     // 关判定移 up 腿（__zw_dialog_light_dismiss_up，sameTarget 同态比对后才关；
@@ -25085,7 +25093,16 @@
       }
       downEff = reDown;
     }
-    var mdownPrevented = __zw_dispatch_event(downEff, 'mousedown', { clientX: x || 0, clientY: y || 0, button: button, buttons: _zwButtonMask(button) }) === 'prevented';
+    // 刀109' Face D：伪元素命中 → mousedown 携 CSSPseudoElement 单例（runner 扫描
+    // 已把替身重定目标到宿主 sel 并透传伪类名）；普通命中显式 null（getter 不回落）。
+    var _zwMdPseudo = null;
+    if (pseudoName) {
+      try {
+        var _zwMdHost = document.querySelector(downEff);
+        if (_zwMdHost && typeof _zwMdHost.pseudo === 'function') _zwMdPseudo = _zwMdHost.pseudo(pseudoName);
+      } catch (_eMdPs109) {}
+    }
+    var mdownPrevented = __zw_dispatch_event(downEff, 'mousedown', { clientX: x || 0, clientY: y || 0, button: button, buttons: _zwButtonMask(button), _zwPseudoTarget: _zwMdPseudo }) === 'prevented';
     // 尾簇 18：range input 按下取值默认动作（未被页面取消时）。
     if (!mdownPrevented && _zwIsRangeInput(downEff, null)) {
       _zwRangeApplyFromPoint(downEff, null, x, y);
@@ -25179,9 +25196,19 @@
   // ——同目标连击 detail 递增 + dblclick；跨目标 click@最近公共祖先；非主键无 click、
   // auxclick{button} 连击计数）。捕获生效期 down/up 逻辑目标随重定向——组合目标以
   // pointerup 结算后的有效落点为准。
-  globalThis.__zw_pointer_up_sequence = function (upSel, downSel, x, y, pointerType, button, ancestorChain) {
+  globalThis.__zw_pointer_up_sequence = function (upSel, downSel, x, y, pointerType, button, ancestorChain, pseudoName) {
     button = button | 0;
     var st = _zwPtrState;
+    // 刀109' Face D：up 时点伪元素存在性重判（runner 已在 up 解析点重扫——mousedown
+    // listener 移除伪元素（如 click-on-absolute-pseudo 的 hide 类）后此处 pseudoName
+    // 为空 → mouseup/click 槽显式 null；仍存在则携单例，与 down 侧同对象身份）。
+    var _zwUpPseudo = null;
+    if (pseudoName) {
+      try {
+        var _zwUpHost = document.querySelector(upSel);
+        if (_zwUpHost && typeof _zwUpHost.pseudo === 'function') _zwUpPseudo = _zwUpHost.pseudo(pseudoName);
+      } catch (_eUpPs109) {}
+    }
     // M2-S196：`:active` 终结（pointer 释放即出按压态——inert-svg-hittest 族
     // 「click 完成后无残留」面；portal/hold 早返路径同清，故置于函数头）。
     if (typeof __zwSetActiveFromSel === 'function') __zwSetActiveFromSel('', false);
@@ -25387,7 +25414,7 @@
     // upPrevented 门为过泛化，撤销；该门源自 suppress_compat 族 pointerdown 面
     // 的误推广）。
     if (!st.compatSuppressed) {
-      __zw_dispatch_event(pointerType === 'touch' ? upSel : upEff, 'mouseup', { clientX: x || 0, clientY: y || 0, button: button, buttons: 0 });
+      __zw_dispatch_event(pointerType === 'touch' ? upSel : upEff, 'mouseup', { clientX: x || 0, clientY: y || 0, button: button, buttons: 0, _zwPseudoTarget: _zwUpPseudo });
     }
     // 尾簇 18：range input release → change 事件（spec——拖拽取值提交面）。
     if (_zwIsRangeInput(upEff, null)) {
@@ -25465,7 +25492,7 @@
     // mouseup/contextmenu 均已携带，click 族漏网。WPT layer-coords-transform
     // outside 案 pageX 面 + DC-2 坐标域；键盘激活 / element.click() 的无坐标
     // click 走各自路径不受影响——spec 无指针交互坐标恒 0）。
-    __zw_dispatch_event(target, 'click', { clientX: x || 0, clientY: y || 0, detail: st.streakCount, buttons: st.buttons, pointerType: pointerType || 'mouse', pointerId: 1 });
+    __zw_dispatch_event(target, 'click', { clientX: x || 0, clientY: y || 0, detail: st.streakCount, buttons: st.buttons, pointerType: pointerType || 'mouse', pointerId: 1, _zwPseudoTarget: _zwUpPseudo });
     if (st.streakCount >= 2) {
       __zw_dispatch_event(target, 'dblclick', { clientX: x || 0, clientY: y || 0, detail: 2 });
     }
@@ -25817,8 +25844,54 @@
       return true;
     } catch (_eFag) { return undefined; }
   }
+  // 刀109' Face D（wptfyi-dom，click-on-absolute-pseudo）：Element.pseudo(name)——
+  // css-pseudo-4 §CSSPseudoElement 对象身份面（断言 mousedown.pseudoTarget ===
+  // target.pseudo("::after")）。每元素每伪名缓存单例（WeakMap——跨时间点同对象）。
+  // 仅 ::before/::after 两名（引擎渲染替身面）；未知名返 null（spec：无匹配伪元素
+  // 返 null）。CSSPseudoElement 极小面（FIXME：Element 继承/树遍历面按语料渐进）。
+  // https://drafts.csswg.org/css-pseudo-4/#csspseudoelement
+  try {
+    if (globalThis.Element && globalThis.Element.prototype && !globalThis.Element.prototype.pseudo) {
+      var _zwPseudoElSingle = typeof WeakMap === 'function' ? new WeakMap() : null;
+      globalThis.CSSPseudoElement = globalThis.CSSPseudoElement || function CSSPseudoElement(host, name) {
+        this._zwHost = host;
+        this._zwPseudoName = name;
+      };
+      globalThis.Element.prototype.pseudo = function (name) {
+        var n = String(name || '');
+        if (n !== '::before' && n !== '::after') return null;
+        var m = _zwPseudoElSingle && _zwPseudoElSingle.get(this);
+        if (!m) { m = {}; if (_zwPseudoElSingle) _zwPseudoElSingle.set(this, m); }
+        if (!m[n]) m[n] = new globalThis.CSSPseudoElement(this, n);
+        return m[n];
+      };
+    }
+  } catch (_ePseudoApi109) {}
+
   globalThis._zwFocusSel = function (sel) {
-    if (!_zwIsFocusableSel(sel)) return;
+    if (!_zwIsFocusableSel(sel)) {
+      // 刀109' Face B（wptfyi-dom，no-focus-events-at-clicking-editable-content-in-link
+      // "Click editable link" 2F）：合成指针命中元素不可聚焦时按 Chromium mousedown
+      // 默认动作语义上溯最近可聚焦祖先（≤64 深度防环）——hit 扫描选中
+      // A[contenteditable] 内的 SPAN（非 focusable area），真实浏览器焦点迁移落
+      // 最近 focusable area 祖先。祖先链无可聚焦面则维持静默 no-op（点击 html/body
+      // 不偷焦点——R4600 门语义不变）。
+      // https://html.spec.whatwg.org/multipage/#focusable-area
+      // https://w3c.github.io/uievents/#event-type-mousedown
+      var _fzAnc = null;
+      try {
+        var _fzEl = document.querySelector(sel);
+        var _fzGuard = 0;
+        while (_fzEl && _fzGuard++ < 64) {
+          _fzEl = _fzEl.parentElement;
+          if (!_fzEl) break;
+          var _fzAncSel = _fzEl.__zwSelector || null;
+          if (_fzAncSel && _zwIsFocusableSel(_fzAncSel)) { _fzAnc = _fzAncSel; break; }
+        }
+      } catch (_eFzW) {}
+      if (!_fzAnc) return;
+      sel = _fzAnc;
+    }
     var k = null;
     try { k = _elKey(sel, null); } catch (_eF0) { return; }
     if (_activeElKey === k) return; // 已聚焦 → no-op（spec 不重派）

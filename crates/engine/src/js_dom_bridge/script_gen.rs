@@ -398,11 +398,13 @@ pub fn script_pointer_down_sequence(
     client_y: f32,
     pointer_type: &str,
     button: i16,
+    pseudo_name: &str,
 ) -> String {
     let sel = escape_js_string(selector);
     let pty = escape_js_string(pointer_type);
+    let pse = escape_js_string(pseudo_name);
     format!(
-        "if(typeof __zw_pointer_down_sequence==='function')__zw_pointer_down_sequence('{sel}',{client_x},{client_y},'{pty}',{button});"
+        "if(typeof __zw_pointer_down_sequence==='function')__zw_pointer_down_sequence('{sel}',{client_x},{client_y},'{pty}',{button},'{pse}');"
     )
 }
 
@@ -411,7 +413,9 @@ pub fn script_pointer_down_sequence(
 /// pointerup →（未取消时）mouseup → click/auxclick 组合（同目标连击 dblclick；
 /// 跨目标 click@最近公共祖先；非主键 auxclick）。downSel = down 步的命中元素选择器
 /// （click 组合的 down 侧落点；空串回落 shim 内记录值）。chain = up 落点祖先选择器
-/// 链（'|' 分隔，近祖优先——touch 抬起悬停拆除的 leave 锚回退）。
+/// 链（'|' 分隔，近祖优先——touch 抬起悬停拆除的 leave 锚回退）。pseudoName = up
+/// 解析点伪元素类名（刀109' Face D——空串 = 伪元素已移除/未命中，mouseup/click
+/// pseudoTarget 槽显式 null）。
 pub fn script_pointer_up_sequence(
     up_selector: &str,
     down_selector: &str,
@@ -420,13 +424,15 @@ pub fn script_pointer_up_sequence(
     pointer_type: &str,
     button: i16,
     ancestor_chain: &str,
+    pseudo_name: &str,
 ) -> String {
     let up = escape_js_string(up_selector);
     let down = escape_js_string(down_selector);
     let pty = escape_js_string(pointer_type);
     let chain = escape_js_string(ancestor_chain);
+    let pse = escape_js_string(pseudo_name);
     format!(
-        "if(typeof __zw_pointer_up_sequence==='function')__zw_pointer_up_sequence('{up}','{down}',{client_x},{client_y},'{pty}',{button},'{chain}');"
+        "if(typeof __zw_pointer_up_sequence==='function')__zw_pointer_up_sequence('{up}','{down}',{client_x},{client_y},'{pty}',{button},'{chain}','{pse}');"
     )
 }
 

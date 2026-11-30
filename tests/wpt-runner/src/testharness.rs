@@ -10817,7 +10817,7 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
                 eprintln!("[zw-settle] poll dirty={} pos=({last_x},{last_y})", dirty.trim());
             }
             if dirty.trim() == "1" {
-                let (hit_sel, hx, hy) =
+                let (hit_sel, _pw_s, hx, hy) =
                     resolve_pointer_target(&mut webview, "", last_x, last_y, true, &mut td_refresh_ver);
                 if debug {
                     eprintln!("[zw-settle] hit={hit_sel} at ({hx},{hy})");
@@ -12562,7 +12562,7 @@ fn resolve_pointer_target(
     off_y: f32,
     absolute: bool,
     last_refresh_ver: &mut u64,
-) -> (String, f32, f32) {
+) -> (String, String, f32, f32) {
     // 命令执行时点结构性刷新——泵后刷新受 shim 序列化一 turn 滞后：命令批与
     // remove→re-append 的回程变更可同批到达（泵 turn 提交 live 状态、下一 turn 才进
     // 序列化），gBCR 停在移除态。命令前重读一次 shim html（mutation 代际门控——同代
@@ -12585,7 +12585,7 @@ fn resolve_pointer_target(
 var el=document.querySelector({sel});\
 var px={ox},py={oy};\
 if(el){{var r=el.getBoundingClientRect();if(r&&r.width>0){{px=r.left+r.width/2+px;py=r.top+r.height/2+py;}}}}\
-var best=null,bestArea=Infinity;\
+var best=null,bestArea=Infinity;var _zwPw109='';\
 var all=document.querySelectorAll('body, body *');\
 for(var i=0;i<all.length;i++){{var e=all[i];if(!e.getBoundingClientRect)continue;\
 var r=e.getBoundingClientRect();\
@@ -12607,19 +12607,34 @@ else if(sh==='circle'&&cs.length>=3){{var dx=lx-cs[0],dy=ly-cs[1];inside=dx*dx+d
 else if(sh==='poly'&&cs.length>=6){{var inn=false,jj=0,kk=cs.length/2-1;for(;jj<cs.length/2;kk=jj++){{var xi=cs[jj*2],yi=cs[jj*2+1],xj=cs[kk*2],yj=cs[kk*2+1];if(((yi>ly)!==(yj>ly))&&(lx<(xj-xi)*(ly-yi)/(yj-yi)+xi))inn=!inn;}}inside=inn;}}\
 if(inside){{best=a;break;}}}}\
 if(best&&best.tagName&&String(best.tagName).toLowerCase()==='area')break;}}\
+if(best&&String(best.tagName).toUpperCase()==='ZW-PSEUDO'){{_zwPw109=(best.getAttribute&&best.getAttribute('data-zw-pseudo'))||'';var _zwPwG109=0;while(best&&String(best.tagName).toUpperCase()==='ZW-PSEUDO'&&_zwPwG109++<8){{best=best.parentElement;}}}}\
 if(best&&String(best.tagName).toUpperCase()==='IFRAME'){{return '@zwframe:'+((best.__zwSelector||(best.id?'#'+best.id:''))||'')+'|'+px+'|'+py;}}\
 var msel=(globalThis._zwDialogModalTopSel?globalThis._zwDialogModalTopSel():'');\
 if(msel){{try{{var st='';var ss=document.styleSheets;for(var si=0;si<ss.length;si++){{var on=ss[si].ownerNode;if(on&&on.textContent)st+=on.textContent;}}\
 if(/::backdrop\\s*\\{{[^}}]*display\\s*:\\s*none/i.test(st))msel='html';}}catch(_eMh){{}}}}\
-return (best?((best.__zwSelector||(best.id?'#'+best.id:''))||''):msel)+'|'+px+'|'+py;}})()",
+return (_zwPw109?'@zwpw='+_zwPw109+'|':'')+(best?((best.__zwSelector||(best.id?'#'+best.id:''))||''):msel)+'|'+px+'|'+py;}})()",
         sel = sel_js,
         ox = off_x,
         oy = off_y,
     );
     let out = match webview.execute_script(&script) {
         Ok(out) => out,
-        Err(_) => return (origin_sel.to_string(), off_x, off_y),
+        Err(_) => return (origin_sel.to_string(), String::new(), off_x, off_y),
     };
+    // 刀109' Face D（wptfyi-dom，click-on-absolute-pseudo）：伪元素替身命中标记剥离——
+    // 扫描 best 落在 zw-pseudo（合成节点平局后者胜＋双实例视图）时 JS 侧已按宿主
+    // parentElement 重定目标并把伪类名以 `@zwpw=<name>|` 前缀随返回串携带；此处
+    // 剥前缀得 (hostSel, pseudoName, x, y)，pseudoName 透传 pointer 序列的
+    // pseudoTarget 槽（down 携单例、up 时点重判——mousedown listener 移除伪元素后
+    // up 解析即空 → click 槽显式 null）。
+    let mut out = out.trim().to_string();
+    let mut pseudo_name = String::new();
+    if let Some(rest) = out.strip_prefix("@zwpw=") {
+        if let Some(sep) = rest.find('|') {
+            pseudo_name = rest[..sep].to_string();
+            out = rest[sep + 1..].to_string();
+        }
+    }
     if runner_flags().td_debug {
         eprintln!(
             "[ptr-resolve] origin={origin_sel} off=({off_x},{off_y}) abs={absolute} out={}",
@@ -12650,13 +12665,13 @@ return (best?((best.__zwSelector||(best.id?'#'+best.id:''))||''):msel)+'|'+px+'|
         _ => hit,
     };
     match (x, y) {
-        (Some(x), Some(y)) if !hit.is_empty() => (hit, x, y),
+        (Some(x), Some(y)) if !hit.is_empty() => (hit, pseudo_name, x, y),
         // uievents-compat 尾簇 18：命中为空但坐标有效 → 以 body 落点 + **计算坐标**
         //（指针可移出任何元素盒到文档空白区——真浏览器事件落 html/body；旧版回落
         // origin + RAW offset 使坐标错页（(0,186)）——range_input 纵向拖拽取值断链
         // 实证：GBCR 算得 (93,202) 被弃用，move 派到 (0,186) 左上角）。
-        (Some(x), Some(y)) => ("body".to_string(), x, y),
-        _ => (origin_sel.to_string(), off_x, off_y),
+        (Some(x), Some(y)) => ("body".to_string(), String::new(), x, y),
+        _ => (origin_sel.to_string(), String::new(), off_x, off_y),
     }
 }
 
@@ -12675,9 +12690,9 @@ fn mut_hover_settle_if_dirty(webview: &mut WebView, last_pointer: &Option<(f32, 
     if dirty.trim() != "1" {
         return;
     }
-    let (hit_sel, hx, hy) = resolve_pointer_target(webview, "", *last_x, *last_y, true, td_refresh_ver);
+    let (hit_sel, _pw, hx, hy) = resolve_pointer_target(webview, "", *last_x, *last_y, true, td_refresh_ver);
     if runner_flags().td_debug {
-        eprintln!("[zw-settle-cmd] hit={hit_sel} at ({hx},{hy})");
+        eprintln!("[zw-settle-cmd] hit={hit_sel} pw={_pw} at ({hx},{hy})");
     }
     let script = zero_engine::script_mut_hover_settle(&hit_sel, hx, hy);
     let _ = webview.execute_script(&script);
@@ -12817,7 +12832,7 @@ fn apply_testdriver_command(
             // delta 由 webview 镜像算，跳过 `__zw_pointer_move` 合成（防双派）与
             // 悬停结算/跨界序（锁定态光标不可达其他元素，boundary 序无意义）。
             if webview.pointer_lock_target().is_some() {
-                let (_, px, py) = resolve_pointer_target(webview, &selector, off_x, off_y, absolute, td_refresh_ver);
+                let (_, _, px, py) = resolve_pointer_target(webview, &selector, off_x, off_y, absolute, td_refresh_ver);
                 *last_pointer = Some((px, py));
                 let _ = webview.apply_locked_pointer_move(px, py);
                 return None;
@@ -12830,7 +12845,8 @@ fn apply_testdriver_command(
             if !drag_suppress {
                 mut_hover_settle_if_dirty(webview, last_pointer, td_refresh_ver);
             }
-            let (hit_sel, px, py) = resolve_pointer_target(webview, &selector, off_x, off_y, absolute, td_refresh_ver);
+            let (hit_sel, _pw_mv, px, py) =
+                resolve_pointer_target(webview, &selector, off_x, off_y, absolute, td_refresh_ver);
             // pointerlock-compat M3 s2（RFC §6.3）：位移流在事件源算 delta——自上一
             // move 步位置的差，i64 截断（spec movement 为 long）；首步无前位 → 0。
             let (mv_x, mv_y) = match *last_pointer {
@@ -12906,13 +12922,14 @@ fn apply_testdriver_command(
             // pointerlock-compat M3 s3 路由（RFC §6.7）：锁定态 down 改道锁目标
             // （mousedown 经 apply_locked_pointer_button；跳过合成序/悬停结算）。
             if webview.pointer_lock_target().is_some() {
-                let (_, px, py) = resolve_pointer_target(webview, &selector, off_x, off_y, absolute, td_refresh_ver);
+                let (_, _, px, py) = resolve_pointer_target(webview, &selector, off_x, off_y, absolute, td_refresh_ver);
                 *last_pointer = Some((px, py));
                 let _ = webview.apply_locked_pointer_button(zero_webview::LockedButtonPhase::Down, button, px, py);
                 return None;
             }
             mut_hover_settle_if_dirty(webview, last_pointer, td_refresh_ver);
-            let (hit_sel, px, py) = resolve_pointer_target(webview, &selector, off_x, off_y, absolute, td_refresh_ver);
+            let (hit_sel, pw_down, px, py) =
+                resolve_pointer_target(webview, &selector, off_x, off_y, absolute, td_refresh_ver);
             *last_pointer = Some((px, py));
             // R4600：down 步前置 focus 同过 `globalThis._zwFocusSel` 门（click 命令
             // 同款；mousedown 默认动作门在 sequence 头已二次把关，双门幂等——不可
@@ -12922,7 +12939,7 @@ fn apply_testdriver_command(
                 sel = serde_json::to_string(&hit_sel).unwrap_or_else(|_| "null".into())
             );
             let _ = webview.execute_script(&focus_script);
-            let script = zero_engine::script_pointer_down_sequence(&hit_sel, px, py, &pointer_type, button);
+            let script = zero_engine::script_pointer_down_sequence(&hit_sel, px, py, &pointer_type, button, &pw_down);
             let _ = webview.execute_script(&script);
             // dnd-compat M3：down 步并行武装拖放会话（drag_source_eligible 命中仲裁）；
             // 新按下重置鼠标面抑制（dragstart 未重判）。
@@ -12957,7 +12974,7 @@ fn apply_testdriver_command(
             // （mouseup；click 组合语义经 shim `__zw_pointer_up_sequence` 的合成管线
             // 不在本入口——锁定 click 语料未钉）。
             if webview.pointer_lock_target().is_some() {
-                let (_, px, py) = resolve_pointer_target(webview, &selector, off_x, off_y, absolute, td_refresh_ver);
+                let (_, _, px, py) = resolve_pointer_target(webview, &selector, off_x, off_y, absolute, td_refresh_ver);
                 *last_pointer = Some((px, py));
                 let _ = webview.apply_locked_pointer_button(zero_webview::LockedButtonPhase::Up, button, px, py);
                 return None;
@@ -12969,7 +12986,8 @@ fn apply_testdriver_command(
             if !drag_suppress {
                 mut_hover_settle_if_dirty(webview, last_pointer, td_refresh_ver);
             }
-            let (hit_sel, px, py) = resolve_pointer_target(webview, &selector, off_x, off_y, absolute, td_refresh_ver);
+            let (hit_sel, pw_up, px, py) =
+                resolve_pointer_target(webview, &selector, off_x, off_y, absolute, td_refresh_ver);
             *last_pointer = Some((px, py));
             if drag_suppress {
                 let _ = webview.apply_drag_input(zero_webview::DragPointerPhase::Up, px, py);
@@ -12984,6 +13002,7 @@ fn apply_testdriver_command(
                 &pointer_type,
                 button,
                 &ancestor_chain,
+                &pw_up,
             );
             let _ = webview.execute_script(&script);
             if pointer_injection == PointerStepInjection::DragStateMachine {
@@ -13701,7 +13720,7 @@ fn apply_testdriver_command(
             let dx = parse(parts[2]);
             let dy = parse(parts[3]);
             let absolute = text.starts_with('@');
-            let (hit, px, py) = resolve_pointer_target(webview, &selector, ox, oy, absolute, td_refresh_ver);
+            let (hit, _pw_wh, px, py) = resolve_pointer_target(webview, &selector, ox, oy, absolute, td_refresh_ver);
             if runner_flags().td_debug {
                 eprintln!("[wheel-scroll] hit={hit} at ({px},{py}) delta=({dx},{dy})");
             }

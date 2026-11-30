@@ -3278,6 +3278,68 @@
       try { callbacks[i](); } catch (_e115cb) {}
     }
   }
+  // 刀109' Face A（wptfyi-dom，Document-URL "with redirect"）：iframe fetch 通道的
+  // HTTP 重定向跟随——s248 起 route_common_redirect 发真 302+Location，本通道此前
+  // 不跟随：wire 原样进 finish（空体 302 → 子文档空、contentDocument.URL 停在
+  // redirect.py）。按 fetch redirect semantic 跟随 ≤4 跳（301/302/303 改 GET 清体
+  // 清头，307/308 保 method/头/体），Location 按当前跳 URL 解析（绝对保形 / `//`
+  // 补协议 / `/` 补 origin / 其余按目录解析）；终跳 wire 头段注入 `X-Zero-Final-URL`
+  //（R360 消费链——_zwFinishIframeEntry 覆盖 doc._zwURL 与 entry.url）。返回
+  // [finalUrl, finalWire]。宿主异步版（空 wire 回投）在 pending 回调内同型复用。
+  // https://fetch.spec.whatwg.org/#http-redirect-fetch
+  function _zwFollowIframeRedirects(url, wire, clientId, pendingPrefix, method, headersWire, body) {
+    var cur = String(url), w = String(wire || '');
+    try {
+      for (var hop = 0; hop < 4; hop++) {
+        var parts = w.split('\x1f');
+        var status = parseInt(String(parts[0] || '').replace('__zwfr:', ''), 10);
+        if (status !== 301 && status !== 302 && status !== 303 && status !== 307 && status !== 308) break;
+        var loc = '';
+        if (parts.length > 2) {
+          var hdrs = String(parts[2] || '').split('\x1e');
+          for (var h = 0; h + 1 < hdrs.length; h += 2) {
+            if (String(hdrs[h]).toLowerCase() === 'location') { loc = _zwWireUnescape(hdrs[h + 1]); break; }
+          }
+        }
+        if (!loc) break;
+        var next;
+        if (/^https?:\/\//i.test(loc)) next = loc;
+        else if (loc.indexOf('//') === 0) next = (cur.indexOf('https://') === 0 ? 'https:' : 'http:') + loc;
+        else if (loc.charAt(0) === '/') {
+          var oi = cur.indexOf('://');
+          next = oi >= 0 ? cur.slice(0, cur.indexOf('/', oi + 3)) + loc : loc;
+        } else {
+          next = cur.slice(0, cur.lastIndexOf('/') + 1) + loc;
+        }
+        var keep = status === 307 || status === 308;
+        var m2 = keep ? (method || 'GET') : 'GET';
+        var hw2 = keep ? (headersWire || '') : '';
+        var b2 = keep ? (body || '') : '';
+        // 刀109'：hop 走**同步子资源通道**——宿主对 `r115iframe:` 前缀按导航面异步
+        // 线程派发并返空串（webview.rs __zw_fetch is_navigation 门），重定向续跳若
+        // 沿用导航 pendingId 会吃空 wire → finish 空体 → entry error。hop 换
+        // `zwiframehop:` 前缀（非 r115iframe: 开头 → 同步 in-process 派发，wire
+        // 直返）。CSP connect-src 面随之按子资源通道判（导航续跳语义近似；CSP 页
+        // iframe+重定向组合罕见，A/B 电池兜面）。
+        var hopId = 'zwiframehop:' + pendingPrefix + ':hop' + hop + ':' + (++_zwIframeFetchSeq);
+        var w2 = String(__zw_fetch(hopId, m2, next, hw2, b2, '', '', '', '', '', clientId) || '');
+        if (!w2) return [next, w2];
+        cur = next;
+        w = w2;
+        if (w.indexOf('__zw_fetch_error:') === 0) break;
+      }
+      // 终跳附最终 URL 头（R360 消费；\x1e 序列衔接既有头 wire，值经 _zwWireEscape
+      // 与 fetch_bridge escape_wire_field 对称）。
+      if (w && w.indexOf('__zwfr:') === 0 && cur !== String(url)) {
+        var pi = w.split('\x1f');
+        if (pi.length > 2) {
+          pi[2] = String(pi[2] || '') + (pi[2] ? '\x1e' : '') + 'X-Zero-Final-URL\x1e' + _zwWireEscape(cur);
+          w = pi.join('\x1f');
+        }
+      }
+    } catch (_eRdir) {}
+    return [cur, w];
+  }
   function _zwFinishIframeEntry(entry, frameKey, url, wire) {
     if (!entry || entry.state === 'done' || entry.state === 'error') return;
     try {
@@ -4678,13 +4740,26 @@
           _r115ClientId
         ) || '');
         if (_r115Wire) {
-          _zwFinishIframeEntry(_r115Entry, frameKey, _r115Url, _r115Wire);
+          // 刀109' Face A：同步臂重定向跟随（终跳 wire 注入 X-Zero-Final-URL，
+          // R360 消费覆盖 doc._zwURL）。
+          var _r115Followed = _zwFollowIframeRedirects(
+            _r115Url, _r115Wire, _r115ClientId, _r115PendingId,
+            (flags && flags.method) || 'GET',
+            (flags && flags.headersWire) || '',
+            (flags && flags.body) || '');
+          _zwFinishIframeEntry(_r115Entry, frameKey, _r115Followed[0], _r115Followed[1]);
         } else {
           // Async host path: WebView/browser will resolve this key via __zwResolveCallback.
           _r115Entry.pendingId = _r115PendingId;
           globalThis.__zw_pending[_r115PendingId] = function(raw) {
             delete globalThis.__zw_pending[_r115PendingId];
-            _zwFinishIframeEntry(_r115Entry, frameKey, _r115Url, raw);
+            // 刀109' Face A：异步臂同型重定向跟随。
+            var _r115FW = _zwFollowIframeRedirects(
+              _r115Url, raw, _r115ClientId, _r115PendingId,
+              (flags && flags.method) || 'GET',
+              (flags && flags.headersWire) || '',
+              (flags && flags.body) || '');
+            _zwFinishIframeEntry(_r115Entry, frameKey, _r115FW[0], _r115FW[1]);
           };
         }
       } catch (_e115f) {

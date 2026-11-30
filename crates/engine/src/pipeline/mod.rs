@@ -3993,6 +3993,10 @@ pub(crate) fn inject_pseudo_text_nodes(
             // 合成节点打标记（serialization 排除面，见 NodeData::synthetic——zinc
             // 定谳的序列化泄漏第三分量）。
             doc.get_mut(el).expect("just-created node").synthetic = true;
+            // 刀109' Face D（wptfyi-dom，click-on-absolute-pseudo）：替身携伪类名——
+            // runner 指针扫描命中替身时按宿主重定目标并透传伪类名给 shim
+            // pseudoTarget 槽（合成节点不进序列化，属性不泄漏）。
+            doc.set_attribute(el, "data-zw-pseudo", if is_before { "::before" } else { "::after" });
             if !text_blank {
                 let text_id = doc.create_text_node(&text);
                 doc.get_mut(text_id).expect("just-created node").synthetic = true;
@@ -4045,6 +4049,8 @@ pub(crate) fn inject_pseudo_text_nodes(
         let insert_target = if has_box_semantics {
             let box_id = doc.create_element("zw-pseudo");
             doc.get_mut(box_id).expect("just-created node").synthetic = true;
+            // 刀109' Face D：伪类名印记（runner 指针重定目标透传面，同上文）。
+            doc.set_attribute(box_id, "data-zw-pseudo", if is_before { "::before" } else { "::after" });
             styles.insert(box_id, pseudo_style);
             // img 自身干净替换元素样式（UA img 语义：InlineBlock；border/padding/margin 归零，
             // 边框属外层伪元素盒）——尺寸由 image_sizes 固有注入（build_img_intrinsic_all）。
@@ -4083,6 +4089,8 @@ pub(crate) fn inject_pseudo_text_nodes(
         pseudo_style.content = ContentComputedValue::Normal;
         let box_id = doc.create_element("zw-pseudo");
         doc.get_mut(box_id).expect("just-created node").synthetic = true;
+        // 刀109' Face D：伪类名印记（runner 指针重定目标透传面，同上文）。
+        doc.set_attribute(box_id, "data-zw-pseudo", if is_before { "::before" } else { "::after" });
         styles.insert(box_id, pseudo_style);
         let mut child_ids: Vec<NodeId> = Vec::new();
         for part in parts {
