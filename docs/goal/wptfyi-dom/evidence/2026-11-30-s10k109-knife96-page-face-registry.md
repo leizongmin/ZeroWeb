@@ -2,7 +2,7 @@
 
 **日期** 2026-11-30\
 **刀位** 刀95 挂账①——parentElement docfrag 2＋getRootNode fragment 1 身份分裂；cac 族 3 行意外顺带\
-**刀体提交** `da3bb9833`（rebase 前本地号；推送后按定锚流程订正。part03 +23（注册表底座＋`_parentNodeFor` 消费端）＋part06 +12/−2（df/createElementNS 两登记点）＝+33/−2）\
+**刀体提交** `2219544f9`（rebase 后定锚；rebase 前本地号 `da3bb9833`，patch-id `4a9af50748d05dddf3cff65dae5cd5d0c78a3cb2` 重放保真。part03 +23（注册表底座＋`_parentNodeFor` 消费端）＋part06 +12/−2（df/createElementNS 两登记点）＝+33/−2。rebase 并入上游 06 css 流刀100 `951a8e277`（R51 反链缺失回退臂＋[SecureContext] 门）——part02/part04 与本刀 part03/part06 **文件域零相交**；HEAD 复验 bin `fe3b1d5a0a49ee229fef16757d1df707` solo 2529P/140F 恒等 R=0/A=0、页 census 66=66）\
 **判读二进制** BIN_MD5 `559e87b5f7a02d71cea711f3136b0add`\
 **基线锚** 刀95 定锚形（solo F 140 / dom F 171）
 
