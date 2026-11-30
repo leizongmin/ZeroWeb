@@ -4304,12 +4304,18 @@
                 for (var _r196i = 0; _r196i < _r196Kids.length; _r196i++) {
                   if (_r196Kids[_r196i] && _r196Kids[_r196i].__zwHandle === handle) { _r196At = _r196i; break; }
                 }
-                var _r196Wrap = _wrapHandle(nt.__zwHandle);
-                if (_r196At >= 0) _r196Kids.splice(_r196At + 1, 0, _r196Wrap);
-                else _r196Kids.push(_r196Wrap);
+                // 刀100：插入列表用 nt 本身（工厂出口 mask 形）——旧 `_wrapHandle(...)`
+                // 新建 wrapper 使 splitText 返回值与列表元素身份分裂（WPT
+                // Text-splitText "Split child" 的 `text.nextSibling === new_text`
+                // 身份断言 fail：两侧 data "eu" 渲染同形而真身两对象）。appendChild
+                // 域惯例 = _recordHandleChild 原样存调用者形（R315 identity 归一同向：
+                // 页面视角 identity 优先）。spec concept-text-split：返回节点即插入节点。
+                // https://dom.spec.whatwg.org/#concept-text-split
+                if (_r196At >= 0) _r196Kids.splice(_r196At + 1, 0, nt);
+                else _r196Kids.push(nt);
                 try { _handleChildren[_r196PH] = _r196Kids; } catch (_e196k) {}
                 _zwNodeParent[nt.__zwHandle] = { parentSel: null, parentHandle: _r196PH, nextSibling: null };
-                _mo_notify(null, _r196PH, { type: 'childList', addedNodes: [_r196Wrap], removedNodes: [] });
+                _mo_notify(null, _r196PH, { type: 'childList', addedNodes: [nt], removedNodes: [] });
               }
             } catch (_e196) {}
             // R261（js-dom M4）：split 的 live-range retarget（spec concept-text-split
