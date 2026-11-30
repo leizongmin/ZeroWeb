@@ -1586,6 +1586,14 @@
   // stub 行为）。这闭合 R90 已知限制「class ctor 体不可重放」——不是重放，是经 super() 返回值
   // 注入 this（探针实证：inst === el、方法/instanceof/嵌套 create/异常消费 全部正确）。
   var _zwCeExisting = null; // createElement/upgrade 在途的既有元素（消费即清，单发）
+  // 刀117b（wptfyi-dom A 簇期1）：`new klass()` 体抑制章——WC-M1 分支 createElement
+  // 升级在途标记（置位/清除见 HTMLElement ctor WC-M1 臂）。置位期间 _ceRunCtor 只
+  // 盖章挂原型不跑 ctor 体：spec custom-elements.html#concept-custom-element-construction
+  // ——base ctor 建元素时用户 ctor 已在执行栈上（construction stack 禁重入），体随
+  // 外层 ctor 链以 this=el 恰执行一次。此前嵌套 `new ctor()` 全体执行＋外层体继续
+  // ＝同一元素 ctor 体双执行（探针实证 HLOG 双 hook／RLOG sameObj=true attrs 跨 run
+  // 持久），attachInternals once-only 不变量暴露此缺陷（states 判据页 4F）。
+  var _zwCeNewInFlight = false;
   // R384（js-dom M5）：shim HTMLElement **无条件重申**全局——native install（M5 flip
   // 后 run_page_scripts 前置）注册的 V8 FunctionTemplate 构造器不能承载 shim CE
   // upgrade 的「base ctor 返回既有元素」语义（API 构造器 this 预分配、返回值被忽略，
@@ -1630,7 +1638,12 @@
             var _wcEn2 = globalThis.__zwCERegistryGet(_wcNm2);
             if (_wcEn2) {
               var _wcTag2 = _wcEn2.isCustomizedBuiltIn ? _wcEn2.localName : _wcNm2;
-              var _wcEl2 = globalThis.document.createElement(_wcTag2);
+              // 刀117b：升级在途章置位（_ceRunCtor 只盖章挂原型不跑体）——ctor 体随本
+              // 外层链以 this=返回元素恰执行一次；finally 防 createElement 抛错泄漏章。
+              _zwCeNewInFlight = true;
+              try {
+                var _wcEl2 = globalThis.document.createElement(_wcTag2);
+              } finally { _zwCeNewInFlight = false; }
               if (_wcNt.prototype) {
                 try { Object.setPrototypeOf(_wcEl2, _wcNt.prototype); } catch (_eNtP2) {}
               }
@@ -14444,12 +14457,121 @@
   // 元素回收（普通对象 map 的 key 永久持有会泄漏）。升级后不移除（spec custom 态终身，
   // 断连不清；元素被 GC 则记账随 WeakMap 一并回收）。
   var _ceUpgraded = new WeakMap(); // element object → true
+  // 刀117b（wptfyi-dom A 簇期1，spec custom-elements.html#dom-attachinternals）：
+  // ElementInternals 装配机器——检查序列全复用既有件（is 内容属性读形照抄
+  // _ceEntryFor is 反查〔createElement({is}) 升级后 setAttribute('is') 写回，
+  // parser 形 `<a is>` 同为内容属性〕＋_ceEntryFor 反查＋_ceUpgraded 章门近似
+  // spec construction-stack-empty 检查〔_ceRunCtor 先盖章再跑 ctor＝ctor 体内
+  // 调用合法、升级前章缺席 throw、升级后已 attach 章 throw〕）。internals 对象
+  // 面期1 只挂 shadowRoot 直读＋states CustomStateSet（判据页
+  // HTMLElement-attachinternals 4F／element-internals-shadowroot 7F／
+  // ElementInternals-states 4F）；setFormValue/setValidity/labels 等表单生命周期
+  // 面挂期2（需 runner form 派发通道）。available-to-internals 旗按 key 记账
+  //（spec attach a shadow root 步「attached internals 非空时置旗」等价形：
+  // attachShadow 记 meta 时消费——先 internals 后 shadow 可见、pre-attached
+  // shadow 对 internals 不可见）。FIXME: sel-form 元素 proxy 换代后 WeakMap 章
+  // miss（同 _ceUpgraded 已知近似，判据页全走 new/createElement handle 域）。
+  var _ceInternalsAttached = new WeakMap(); // element proxy → internals object
+  var _ceStateSets = new WeakMap();         // element proxy → CustomStateSet 实例
+  var _ceInternalsAvailKeys = Object.create(null); // _elKey → true（attachInternals 已先行）
+  function _zwAttachInternals117(sel, handle) {
+    var proxy117 = _makeProxy(sel, handle);
+    // spec step 2：customized built-in（is 值非空）→ NotSupportedError。
+    var _isN117 = null;
+    try {
+      _isN117 = (handle && typeof __zw_get_attr_handle === 'function')
+        ? __zw_get_attr_handle(handle, 'is')
+        : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'is') : null);
+    } catch (_e117a) { _isN117 = null; }
+    if (_isN117) {
+      _throwDom('NotSupportedError',
+        "Failed to execute 'attachInternals' on 'Element': This element is a customized built-in element.");
+    }
+    // spec steps 3-4：locate definition null → NotSupportedError（未注册名/普通
+    // 元素/XML 文档元素同面）。
+    var _def117 = null;
+    try {
+      _def117 = (typeof _ceEntryFor === 'function')
+        ? _ceEntryFor(_elKey(sel, handle), sel, handle) : null;
+    } catch (_e117b) { _def117 = null; }
+    if (!_def117) {
+      _throwDom('NotSupportedError',
+        "Failed to execute 'attachInternals' on 'Element': This element does not have a custom element definition.");
+    }
+    // spec step 5：disable internals 含 'internals'（ASCII case-sensitive 字面
+    // 比较——判据 ['INTERNALS'] 不禁）。
+    var _dis117 = _def117.disabledFeatures;
+    if (_dis117 && typeof _dis117.indexOf === 'function' && _dis117.indexOf('internals') >= 0) {
+      _throwDom('NotSupportedError',
+        "Failed to execute 'attachInternals' on 'Element': This element has 'internals' in disabledFeatures.");
+    }
+    // spec construction-stack-empty 检查近似：未升级（章缺席）→ NotSupportedError。
+    if (!_ceUpgraded.get(proxy117)) {
+      _throwDom('NotSupportedError',
+        "Failed to execute 'attachInternals' on 'Element': attachInternals cannot be called before the custom element constructor has run.");
+    }
+    // spec step 7：已 attach → NotSupportedError。
+    if (_ceInternalsAttached.get(proxy117)) {
+      _throwDom('NotSupportedError',
+        "Failed to execute 'attachInternals' on 'Element': attachInternals has already been called on this element.");
+    }
+    var obj117 = Object.create(globalThis.ElementInternals
+      ? globalThis.ElementInternals.prototype : Object.prototype);
+    var key117 = _elKey(sel, handle);
+    _ceInternalsAvailKeys[key117] = true;
+    // internals.shadowRoot（spec #dom-elementinternals-shadowroot）：available-to-
+    // internals 旗为真才返回根（open/closed 均直读——closed 门只挡普通
+    // shadowRoot getter），pre-attached/未建 → null。
+    Object.defineProperty(obj117, 'shadowRoot', {
+      get: function () {
+        var _sr117 = _shadowRoots[key117];
+        if (!_sr117 && typeof _zwDeclarativeShadowHydrate === 'function') {
+          try { _zwDeclarativeShadowHydrate(key117, sel, handle); } catch (_e117h) {}
+          _sr117 = _shadowRoots[key117];
+        }
+        if (!_sr117 || !_sr117.handle) return null;
+        var _m117 = _shadowHandleMeta[_sr117.handle];
+        if (!_m117 || !_m117.availInternals) return null;
+        return _wrapHandle(_sr117.handle);
+      },
+      enumerable: true, configurable: true
+    });
+    // internals.states（spec custom-state-pseudo-class）：同元素单例 CustomStateSet
+    //——真 Set 实例换原型继承全部 Set 行为（add/has/delete/iterator/size 原生免费，
+    // add 无校验＝判据 add('')/add('--a\tb') 不 throw；supports 缺席＝TypeError 天然）。
+    Object.defineProperty(obj117, 'states', {
+      get: function () {
+        var s117 = _ceStateSets.get(proxy117);
+        if (!s117) {
+          s117 = new Set();
+          try {
+            if (globalThis.CustomStateSet && globalThis.CustomStateSet.prototype) {
+              Object.setPrototypeOf(s117, globalThis.CustomStateSet.prototype);
+            }
+          } catch (_e117sp) {}
+          _ceStateSets.set(proxy117, s117);
+        }
+        return s117;
+      },
+      enumerable: true, configurable: true
+    });
+    _ceInternalsAttached.set(proxy117, obj117);
+    return obj117;
+  }
   function _ceRunCtor(ctor, el) {
     // 先查章、先盖章再执行 ctor 体（spec：ctor 执行前已置 custom 态——ctor 体内同步再入
     // 升级面不重放）。el 恒为对象（walk/创建面只传元素节点），WeakMap 读写不触及元素自身
     // trap，不会抛。
     if (_ceUpgraded.get(el)) return el;
     _ceUpgraded.set(el, true);
+    // 刀117b：`new klass()` 在途（WC-M1 createElement 升级）——只盖章＋挂原型不跑体
+    // （ctor 已在外层执行栈上，体随外层链执行；嵌套全体执行曾致同一元素体双跑）。
+    // 初始 attr 派发同样跳过：createElement 产物尚无 markup 属性（自然空派发），
+    // WC-M1 臂的 is setAttribute 在本返回之后走实时派发。
+    if (_zwCeNewInFlight) {
+      try { Object.setPrototypeOf(el, ctor.prototype); } catch (_e) {}
+      return el;
+    }
     // 原型先挂（ctor 体内 this.bump() 等方法访问经原型链可达——探针实证 chain-set-before-body）。
     try { Object.setPrototypeOf(el, ctor.prototype); } catch (_e) {}
     // class/function 判别：`class` 语法的 toString() 恒以 'class' 字面开头（语法关键字，minifier 不可

@@ -1662,4 +1662,31 @@
     }
   })();
 
+  // --- 刀117b（wptfyi-dom A 簇期1）：ElementInternals / CustomStateSet 全局接口
+  // 函数化（WPT HTMLElement-attachinternals 断言 attachInternals() instanceof
+  // ElementInternals；ElementInternals-states 断言 states instanceof CustomStateSet
+  // ＋toString() === '[object CustomStateSet]'）。两接口均无暴露构造器（Illegal
+  // constructor 惯例）；CustomStateSet 原型挂真 Set.prototype——states getter 产
+  // 真 Set 实例换原型即继承全部 Set 行为，@@toStringTag 承载类名断言。
+  // https://html.spec.whatwg.org/multipage/custom-elements.html#elementinternals
+  // https://html.spec.whatwg.org/multipage/custom-elements.html#custom-state-pseudo-class
+  if (typeof globalThis.ElementInternals !== 'function') {
+    var _k117EI = function ElementInternals() { throw new TypeError('Illegal constructor'); };
+    Object.defineProperty(_k117EI, 'prototype',
+      { value: {}, writable: false, enumerable: false, configurable: false });
+    Object.defineProperty(_k117EI.prototype, 'constructor',
+      { value: _k117EI, writable: true, enumerable: false, configurable: true });
+    globalThis.ElementInternals = _k117EI;
+  }
+  if (typeof globalThis.CustomStateSet !== 'function') {
+    var _k117CS = function CustomStateSet() { throw new TypeError('Illegal constructor'); };
+    Object.defineProperty(_k117CS, 'prototype',
+      { value: Object.create(Set.prototype), writable: false, enumerable: false, configurable: false });
+    Object.defineProperty(_k117CS.prototype, 'constructor',
+      { value: _k117CS, writable: true, enumerable: false, configurable: true });
+    Object.defineProperty(_k117CS.prototype, Symbol.toStringTag,
+      { value: 'CustomStateSet', configurable: true });
+    globalThis.CustomStateSet = _k117CS;
+  }
+
 })();

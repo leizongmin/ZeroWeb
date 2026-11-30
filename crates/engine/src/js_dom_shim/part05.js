@@ -7780,7 +7780,11 @@
     var _rtInit = (init.referenceTarget == null) ? null : String(init.referenceTarget);
     _shadowHandleMeta[rootHandle] = { hostSel: sel, hostHandle: handle, mode: mode, slotAssignment: slotAssignment,
       delegatesFocus: delegatesFocus, clonable: clonable180, serializable: serializable180,
-      referenceTarget: _rtInit };
+      referenceTarget: _rtInit,
+      // 刀117b（spec attach a shadow root 步「attached internals 非空时置 available-to-
+      // internals 旗」）：attachShadow 先行（pre-attached）时旗 false——internals.shadowRoot
+      // 不暴露 pre-attached 根（WPT element-internals-shadowroot 第 7 块）。
+      availInternals: !!_ceInternalsAvailKeys[key] };
     _shadowRoots[key] = { handle: rootHandle, mode: mode };
     // s168（html-semantics M2）：engine 物化通道——AttachShadow wire（宿主按身份分
     // 双回调，镜像 append_child / append_child_handle 对偶；mode 枚举与二次 attach

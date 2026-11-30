@@ -538,3 +538,9 @@ include!("js_dom_bridge_tests/part202_k115_aria_reaction_pins.rs");
 // 声明检索/生成 ns${index}＋#44 撞名/XLink 信任形/#47 redundant-inconsistent 剥除/
 // 自闭合三判别/default-reset/xml: 前缀/Document 遍历＋转义回归）。
 include!("js_dom_bridge_tests/part203_k116_xmlserial_pins.rs");
+
+// 刀 k117b（2026-12-01，wptfyi-dom；k117/k118 已被 css 流 mixin/dashed-fn 占用按
+// ㊻b 后缀先例消歧）：attachInternals/ElementInternals 常驻钉（检查序列 instanceof
+// ＋NotSupportedError 三面/构造章门三态/shadowRoot available-to-internals 直读/
+// CustomStateSet 全面）。
+include!("js_dom_bridge_tests/part204_k117b_element_internals_pins.rs");

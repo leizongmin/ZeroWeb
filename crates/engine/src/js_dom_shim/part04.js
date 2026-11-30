@@ -2023,6 +2023,12 @@
         if (prop === 'attachShadow') {
           return function (init) { return _attachShadow(sel, handle, init); };
         }
+        // 刀117b（wptfyi-dom A 簇期1，spec custom-elements.html#dom-attachinternals）：
+        // HTMLElement 继承面方法（全部 HTML 元素可达）——检查序列/装配在
+        // _zwAttachInternals117（part03 CE 机器块，复用 _ceUpgraded 章门＋_ceEntryFor）。
+        if (prop === 'attachInternals') {
+          return function () { return _zwAttachInternals117(sel, handle); };
+        }
         // s180/gethtml（M3 Batch 2，spec dom-element-gethtml/sethtmlunsafe + ShadowRoot
         // 同名成员）：元素与 shadow 容器 proxy 双域共用（本 trap 同时服务；容器 handle
         // 走 _shadowHandles 域既有子读/写机器）。无资格根短路 innerHTML 机器——
