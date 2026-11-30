@@ -2056,7 +2056,7 @@
             globalThis.__zwSanSetHtml(sel, handle, null, value, options, true);
           };
         }
-        if (prop === 'textContent' || prop === 'innerText') {
+        if (prop === 'textContent' || prop === 'innerText' || prop === 'outerText') {
           // R81：PI 的 textContent = data（早于下方通用分支——通用 host 路径对 PI 读错误值）。
           if (handle && _piHandles[handle] && prop === 'textContent') {
             return _piHandles[handle].data;
@@ -2087,7 +2087,11 @@
             })();
             // R3260 第 2 版：innerText ≠ textContent。用渲染感知收集器（排除隐藏/脚本/样式/模板，
             // 替换元素取 value，<br>/block 换行）。收集器返回非 null 即有效；助手缺位时回落 textContent。
-            if (prop === 'innerText') {
+            if (prop === 'innerText' || prop === 'outerText') {
+              // 刀95：outerText getter 与 innerText getter 同为 get the text steps(this)
+              //（spec：https://html.spec.whatwg.org/multipage/dom.html#dom-outertext —
+              // 「The innerText and outerText getter steps are to return the result of
+              // running get the text steps with this」），共用渲染感知收集器。
               // B2：根元素自身可见性——给根 mock 接 __zwSelector + 真实 style，getComputedStyle 才能
               // 解析根自身（handle 有双身份 sel 时尤其），隐藏根（display:none / visibility:hidden）判空。
               var _itProxyH = (typeof _makeProxy === 'function') ? _makeProxy(sel, handle) : null;
@@ -2124,7 +2128,7 @@
           // innerText==textContent 使 sel-only 读（CDP/element proxy 无 handle）吃到隐藏/脚本
           // 文本。用 _childNodeList(sel, null) 取子（带 __zwSelector，getComputedStyle 可用），
           // 收集器返非 null 即有效；助手缺位回落 __zw_get_text。
-          if (prop === 'innerText' && globalThis._zwGetInnerText) {
+          if ((prop === 'innerText' || prop === 'outerText') && globalThis._zwGetInnerText) {
             // B1（同 turn 写后读）：一元素的 textContent=/innerHTML= 写是「替换全部子为文本」——
             // latest-wins（__zw_get_text_lw，consult 变更列表）与纯快照（__zw_get_text）对**本元素**
             // sel 的差异即此写入。时代码 sel innerText === textContent 走 __zw_get_text_lw（latest-wins，
@@ -16782,6 +16786,89 @@
           _makeProxy(sel, handle).textContent = (value === null) ? 'null' : String(value);
           return true;
         }
+        // 刀95（wptfyi-html，2026-11-30）：outerText setter（trap 世界）——spec 步骤：
+        // 父空抛 NoModificationAllowedError；rendered text fragment 替换 this 于其父内；
+        // 相邻 Text 节点合并（前一/后一）。fragment 节点经 ownerDocument 工厂物化，
+        // 插入走 DOM 层 insertBefore/removeChild（MO/CE 记账走既有方法臂）。
+        // https://html.spec.whatwg.org/multipage/dom.html#dom-outertext
+        if (p === 'outerText') {
+          var _otPx = _makeProxy(sel, handle);
+          var _otParent = null;
+          try { _otParent = _otPx.parentNode; } catch (_eOtP) { _otParent = null; }
+          if (!_otParent) {
+            throw _zwDomException("Failed to set the 'outerText' property on 'Element': This element has no parent node.", 'NoModificationAllowedError');
+          }
+          // LegacyNullToEmptyString：null→''；undefined 走 WebIDL ToString＝"undefined"
+          //（outertext-setter「Assigning undefined」钉面）。
+          var _otVal = (value === null) ? '' : String(value);
+          var _otDoc = null;
+          try { _otDoc = _otPx.ownerDocument; } catch (_eOtD) { _otDoc = null; }
+          var _otNodes = (typeof globalThis._zwRenderedTextFragment === 'function' && _otDoc)
+            ? globalThis._zwRenderedTextFragment(_otVal, _otDoc) : [];
+          // spec rendered text fragment 对空串产空列表，但 Blink/Chromium 钉面
+          //（outertext-setter「Empty string」：替换后父 childNodes[0] 为空 Text 节点、
+          // 「with surrounding text nodes」：前后 Text 合并为 "23"）——空串插单个
+          // 空 Text 节点使合并面同形（无邻接时该空节点留存）。innerText setter 空
+          // 串无此形态（「Assigning the empty string」innerHTML='' 即清子）。
+          if (!_otNodes.length && _otDoc && typeof _otDoc.createTextNode === 'function') {
+            var _otEmpty = _otDoc.createTextNode('');
+            if (_otEmpty) { _otNodes = [_otEmpty]; }
+          }
+          var _otFirst = _otNodes.length ? _otNodes[0] : null;
+          var _otLast = _otNodes.length ? _otNodes[_otNodes.length - 1] : null;
+          for (var _oti = 0; _oti < _otNodes.length; _oti++) {
+            _otParent.insertBefore(_otNodes[_oti], _otPx);
+          }
+          try { _otParent.removeChild(_otPx); } catch (_eOtR) {}
+          // 相邻 Text 合并（spec outerText setter：替换后前一/后一 Text 合并；不做
+          // 全树 normalize——outertext-setter「Only merges with the previous and
+          // following text nodes」钉面）。
+          try {
+            if (_otFirst && _otFirst.nodeType === 3 && _otFirst.parentNode) {
+              var _otPrev = _otFirst.previousSibling;
+              if (_otPrev && _otPrev.nodeType === 3) {
+                _otPrev.data = String(_otPrev.data) + String(_otFirst.data);
+                _otParent.removeChild(_otFirst);
+                if (_otFirst === _otLast) _otLast = _otPrev;
+              }
+            }
+            if (_otLast && _otLast.nodeType === 3 && _otLast.parentNode) {
+              var _otNext = _otLast.nextSibling;
+              if (_otNext && _otNext.nodeType === 3) {
+                _otLast.data = String(_otLast.data) + String(_otNext.data);
+                _otParent.removeChild(_otNext);
+              }
+            }
+          } catch (_eOtM) {}
+          return true;
+        }
+        // 刀95：innerText setter 的换行面（trap 世界）——spec innerText setter 步骤＝
+        // 「replace all with the rendered text fragment」：LF/CR 换行须落 br 元素而非
+        // 原样进文本（innertext-setter「Newlines convert to <br>」簇）。含换行写走
+        // DOM 层：清子委托既有 textContent='' 臂（写流语料/统计面久经考验），再按
+        // fragment 逐节点 appendChild；无换行写**原臂直落**（textContent 形单文本
+        // 节点语义零漂移——Document.write 语料 innerText='' 热路径不动）。
+        // https://html.spec.whatwg.org/multipage/dom.html#the-innertext-idl-attribute
+        // SVG/MathML（非 HTML 名域）无 innerText 接口——setter no-op（detached 变体
+        // 经本 trap；rendered 变体的 M 世界门在 part14 同名注释）。textContent 同名
+        // 写不受门限（SVGElement 有 textContent）。
+        if (p === 'innerText') {
+          var _itNsGate = null;
+          try { _itNsGate = _makeProxy(sel, handle).namespaceURI; } catch (_eNsG) { _itNsGate = null; }
+          if (_itNsGate && _itNsGate !== 'http://www.w3.org/1999/xhtml') return true;
+        }
+        if (p === 'innerText' && /[\n\r]/.test(value === null || value === undefined ? '' : String(value))) {
+          var _itsPx = _makeProxy(sel, handle);
+          var _itsDoc = null;
+          try { _itsDoc = _itsPx.ownerDocument; } catch (_eItsD) { _itsDoc = null; }
+          var _itsNodes = (typeof globalThis._zwRenderedTextFragment === 'function' && _itsDoc)
+            ? globalThis._zwRenderedTextFragment(value, _itsDoc) : [];
+          _itsPx.textContent = '';
+          for (var _itsi = 0; _itsi < _itsNodes.length; _itsi++) {
+            try { _itsPx.appendChild(_itsNodes[_itsi]); } catch (_eItsA) {}
+          }
+          return true;
+        }
         if (p === 'textContent' || p === 'innerText' || p === 'innerHTML') {
           // 刀⑲ R521：HTML script textContent/innerText 的 TT 声明 sink 处理上移
           // HTMLScriptElement.prototype 同名 accessor（set trap R521 派发臂，
@@ -17348,7 +17435,11 @@
             // spec `LegacyNullToEmptyString`：null/undefined（optional DOMString 缺省）→ 空串（清子）。
             // R81 spec 纠正：WPT Node-textContent "set to undefined" 期望 ""（旧 R3184 记 undefined
             // → 'undefined' 是错误语义——WebIDL nullable DOMString? 的 undefined 映射空串）。
-            var _tcVal = (value === null || value === undefined) ? '' : String(value);
+            // 刀95：innerText 与 textContent 的 undefined 归一分叉——innerText 为普通
+            // LegacyNullToEmptyString DOMString（undefined 走 ToString＝"undefined"，
+            // innertext-setter「Assigning undefined」钉面）；textContent 维持 R81 钉面
+            //（undefined→''，WPT Node-textContent「set to undefined」期望 ''）。
+            var _tcVal = (value === null || (value === undefined && p !== 'innerText')) ? '' : String(value);
             if (_realTag(sel, handle) === 'OUTPUT') {
               // https://html.spec.whatwg.org/multipage/form-elements.html#the-output-element
               // spec §4.10.12：textContent= 即 String replace all——活文本变，脏值镜像

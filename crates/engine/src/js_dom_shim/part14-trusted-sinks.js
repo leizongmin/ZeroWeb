@@ -1397,20 +1397,130 @@
       }
     } catch (_eK21n) {}
     // HTMLElement.prototype.innerText 通用 accessor（001/002 descriptor 直调面；
-    // getter 简单融合——渲染可见性语义与既有 trap 读臂同域简化，FIXME 记接口
-    // innerText 完整 rendered-text 面）。
+    // M 世界 plain 元素可达——trap 世界 proxy 经 part04 get/set trap 特判先于原型，
+    // 本臂对 trap 形态零可达）。刀95 起 getter 走渲染感知收集器（get the text
+    // steps——隐藏子排除/块界换行/white-space 折叠/text-transform），collector 缺位
+    // 回落旧融合读（零行为漂移）。setter＝spec「replace all with the rendered text
+    // fragment」：无换行写落 textContent= 单文本节点（既有 M 世界语义零漂移）；含
+    // LF/CR 写清子后按 fragment 逐节点 appendChild。旧 setter `Reflect.set(this,
+    // 'innerText', v)` 对 MEl plain 对象重入本 accessor＝无限递归（innertext-setter
+    // rendered 簇 Maximum call stack size 根因）。
+    // https://html.spec.whatwg.org/multipage/dom.html#the-innertext-idl-attribute
     try {
       var _k21He = globalThis.HTMLElement && globalThis.HTMLElement.prototype;
       if (_k21He && !Object.prototype.hasOwnProperty.call(_k21He, 'innerText')) {
         Object.defineProperty(_k21He, 'innerText', {
           configurable: true, enumerable: true,
-          get: function () { return _zwTtChildTextFused(this); }, // FIXME: rendered-text 面
+          get: function () {
+            if (typeof globalThis._zwGetInnerText === 'function') {
+              try {
+                var _itM = globalThis._zwGetInnerText(this);
+                if (_itM !== null && _itM !== undefined) return _itM;
+              } catch (_eItM) {}
+            }
+            return _zwTtChildTextFused(this);
+          },
           set: function (v) {
-            _zwTtAccBypass(function () { Reflect.set(this, 'innerText', v); }.bind(this));
+            // SVG/MathML（及一切非 HTML 名域）元素无 innerText 接口（spec：innerText
+            // 定义于 HTMLElement）——setter no-op（innertext-setter「innerText not
+            // supported on SVG/MathML」钉面：innerHTML 恒不变）。
+            var _nsChk = null;
+            try { _nsChk = this.namespaceURI; } catch (_eNsI) { _nsChk = null; }
+            if (_nsChk && _nsChk !== 'http://www.w3.org/1999/xhtml') return;
+            // LegacyNullToEmptyString：null→''；undefined 走 ToString＝"undefined"
+            //（innertext-setter「Assigning undefined」钉面）。
+            var sv = (v === null) ? '' : String(v);
+            if (/[\n\r]/.test(sv)) {
+              try {
+                var _itsDocM = this.ownerDocument;
+                var _itsNodesM = (typeof globalThis._zwRenderedTextFragment === 'function' && _itsDocM)
+                  ? globalThis._zwRenderedTextFragment(sv, _itsDocM) : [];
+                this.textContent = '';
+                for (var _itsM = 0; _itsM < _itsNodesM.length; _itsM++) {
+                  try { this.appendChild(_itsNodesM[_itsM]); } catch (_eItsMA) {}
+                }
+              } catch (_eItsM) {}
+              return;
+            }
+            _zwTtAccBypass(function () { Reflect.set(this, 'textContent', sv); }.bind(this));
           },
         });
       }
     } catch (_eK21h) {}
+    // 刀95：outerText accessor（M 世界）——getter 与 innerText 同为 get the text
+    // steps(this)（spec 两 getter 同一步骤文案）；setter＝父空抛
+    // NoModificationAllowedError + rendered text fragment 替换 this 于父内 +
+    // 相邻 Text 合并（前一/后一，不做全树 normalize——outertext-setter
+    // 「Only merges with the previous and following text nodes」钉面）。
+    // https://html.spec.whatwg.org/multipage/dom.html#dom-outertext
+    try {
+      var _k21HeO = globalThis.HTMLElement && globalThis.HTMLElement.prototype;
+      if (_k21HeO && !Object.prototype.hasOwnProperty.call(_k21HeO, 'outerText')) {
+        Object.defineProperty(_k21HeO, 'outerText', {
+          configurable: true, enumerable: true,
+          get: function () {
+            if (typeof globalThis._zwGetInnerText === 'function') {
+              try {
+                var _otMg = globalThis._zwGetInnerText(this);
+                if (_otMg !== null && _otMg !== undefined) return _otMg;
+              } catch (_eOtMg) {}
+            }
+            return _zwTtChildTextFused(this);
+          },
+          set: function (v) {
+            var _otSelfM = this;
+            // SVG/MathML 无 outerText 接口（同 innerText 名域门）——setter no-op
+            //（outertext-setter「outerText not supported on SVG/MathML」钉面）。
+            var _nsChkO = null;
+            try { _nsChkO = _otSelfM.namespaceURI; } catch (_eNsO) { _nsChkO = null; }
+            if (_nsChkO && _nsChkO !== 'http://www.w3.org/1999/xhtml') return;
+            var _otParentM = null;
+            try { _otParentM = _otSelfM.parentNode; } catch (_eOtMP) { _otParentM = null; }
+            if (!_otParentM) {
+              var _otMsg = "Failed to set the 'outerText' property on 'Element': This element has no parent node.";
+              var _otCtor = globalThis.DOMException;
+              var _otErr;
+              if (typeof _otCtor === 'function') _otErr = new _otCtor(_otMsg, 'NoModificationAllowedError');
+              else { _otErr = new Error(_otMsg); _otErr.name = 'NoModificationAllowedError'; }
+              throw _otErr;
+            }
+            var svO = (v === null) ? '' : String(v);
+            var _otDocM = null;
+            try { _otDocM = _otSelfM.ownerDocument; } catch (_eOtMD) { _otDocM = null; }
+            var _otNodesM = (typeof globalThis._zwRenderedTextFragment === 'function' && _otDocM)
+              ? globalThis._zwRenderedTextFragment(svO, _otDocM) : [];
+            // 空串单空 Text 节点（Blink 钉面，同 part04 trap 臂注释）。
+            if (!_otNodesM.length && _otDocM && typeof _otDocM.createTextNode === 'function') {
+              var _otEmptyM = _otDocM.createTextNode('');
+              if (_otEmptyM) { _otNodesM = [_otEmptyM]; }
+            }
+            var _otFirstM = _otNodesM.length ? _otNodesM[0] : null;
+            var _otLastM = _otNodesM.length ? _otNodesM[_otNodesM.length - 1] : null;
+            for (var _otMi = 0; _otMi < _otNodesM.length; _otMi++) {
+              try { _otParentM.insertBefore(_otNodesM[_otMi], _otSelfM); } catch (_eOtMI) {}
+            }
+            try { _otParentM.removeChild(_otSelfM); } catch (_eOtMR) {}
+            try {
+              if (_otFirstM && _otFirstM.nodeType === 3 && _otFirstM.parentNode) {
+                var _otPrevM = _otFirstM.previousSibling;
+                if (_otPrevM && _otPrevM.nodeType === 3) {
+                  _otPrevM.data = String(_otPrevM.data) + String(_otFirstM.data);
+                  _otParentM.removeChild(_otFirstM);
+                  if (_otFirstM === _otLastM) _otLastM = _otPrevM;
+                }
+              }
+              if (_otLastM && _otLastM.nodeType === 3 && _otLastM.parentNode) {
+                var _otNextM = _otLastM.nextSibling;
+                if (_otNextM && _otNextM.nodeType === 3) {
+                  _otLastM.data = String(_otLastM.data) + String(_otNextM.data);
+                  _otParentM.removeChild(_otNextM);
+                }
+              }
+            } catch (_eOtMM) {}
+          },
+        });
+      }
+    } catch (_eK21ho) {}
   };
   _zwTtInstallScriptProtos();
 

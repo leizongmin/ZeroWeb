@@ -91,13 +91,57 @@
       }
       return _v;
     }
-    (function collect(node, ws) {
+    // text-transform 生效值变换（刀95）：uppercase/lowercase 直映射；capitalize 取
+    // 空白后首字母大写（CSS §text-transform 的 word-start 按 css-text-3/UAX14 分词，
+    // 此处空白边界近似——FIXME）；full-width 等其余值不变换。无声明值恒等返回。
+    function _ttApply(_s, _tt) {
+      if (_tt === 'uppercase') return _s.toUpperCase();
+      if (_tt === 'lowercase') return _s.toLowerCase();
+      if (_tt === 'capitalize') return _s.replace(/(^|[ \t\n \r\f])([a-zà-ÿα-ωа-я])/g, function (_m, _a, _b) { return _a + _b.toUpperCase(); });
+      return _s;
+    }
+    // text-transform 自身声明读数（style accessor → style attr；computed 已由调用方
+    // 顺带消费——与 white-space 同款过渡臂：级联面 text-transform 计算值未接通，
+    // style accessor/attr/父链继承为过渡形态。FIXME 接通后回落序不变。
+    function _ttOwnStyle(_el) {
+      try {
+        var _st = _el.style;
+        if (_st && _st.textTransform) return String(_st.textTransform);
+      } catch (_eTs) {}
+      if (_el.getAttribute) {
+        var _own = _el.getAttribute('style');
+        if (_own) {
+          var _m = /(?:^|;)\s*text-transform\s*:\s*([^;\s]+)/i.exec(String(_own));
+          if (_m) return _m[1].toLowerCase();
+        }
+      }
+      return '';
+    }
+    // 根外祖先 text-transform ladder（刀95）：walker 根可由树外祖先声明继承
+    //（CSS 继承属性——dynamic-getter「text-transform applied to parent」形：transform
+    // 落在根的父元素上，根自身与子树都查不到）。沿 parentNode 链读最近自身声明
+    //（style accessor → style attr；继承属性取最近声明）。不逐层调 gCS——热路径
+    // 成本 + 级联面缺位同款（FIXME 与 white-space 继承链一并接通 computed）。
+    var _zwRootTt = '';
+    (function () {
+      var _anc = null;
+      try { _anc = root.parentNode; } catch (_eAnc) { _anc = null; }
+      var _guard = 0;
+      while (_anc && _guard++ < 64) {
+        if (_anc.nodeType === 1) {
+          var _aTt = _ttOwnStyle(_anc);
+          if (_aTt) { _zwRootTt = _aTt; break; }
+        }
+        try { _anc = _anc.parentNode; } catch (_eA2) { break; }
+      }
+    })();
+    (function collect(node, ws, tt) {
       if (!node) return;
       var t = node.nodeType;
       if (t === 3 || t === 4) {
         var _txt = node.nodeValue != null ? node.nodeValue
           : (node.data != null ? node.data : (node.textContent != null ? node.textContent : ''));
-        _feed(String(_txt), _mode(ws)); return;
+        _feed(_ttApply(String(_txt), tt), _mode(ws)); return;
       }
       if (t === 9) t = 1; // Document 子列表按元素遍历
       if (t !== 1) return;
@@ -111,6 +155,13 @@
         var _oWs = _wsOwn(node);
         if (_oWs) ws = _oWs;
       }
+      // text-transform 生效值（刀95）：computed（级联面若含继承值即是）→ 自身
+      // style accessor/attr → 参数继承。
+      if (_rCs && _rCs.textTransform) tt = String(_rCs.textTransform);
+      else {
+        var _oTt = _ttOwnStyle(node);
+        if (_oTt) tt = _oTt;
+      }
       var kids = (Array.isArray(node.childNodes)) ? node.childNodes
         : (Array.isArray(node.children) ? node.children : null);
       if (!kids) return;
@@ -120,7 +171,7 @@
         if (ct === 3 || ct === 4) {
           var ctxt = c.nodeValue != null ? c.nodeValue
             : (c.data != null ? c.data : (c.textContent != null ? c.textContent : ''));
-          _feed(String(ctxt), _mode(ws)); continue;
+          _feed(_ttApply(String(ctxt), tt), _mode(ws)); continue;
         }
         if (ct !== 1) continue;
         var tag = c.tagName ? String(c.tagName).toLowerCase() : '';
@@ -131,22 +182,30 @@
         }
         var cs = null;
         try { cs = globalThis.getComputedStyle ? globalThis.getComputedStyle(c) : null; } catch (_e) {}
+        // 子元素 text-transform 生效值（刀95）：computed → 自身 style accessor/attr
+        // → 继承父值（CSS 继承属性语义）。
+        var ctt = tt;
+        if (cs && cs.textTransform) ctt = String(cs.textTransform);
+        else {
+          var _cTt = _ttOwnStyle(c);
+          if (_cTt) ctt = _cTt;
+        }
         if (cs) {
           if (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse') continue;
           var d = cs.display;
           if (d === 'block' || d === 'flex' || d === 'grid' || d === 'table' || d === 'list-item' || d === 'table-row' || /^block/.test(d)) {
-            _flush('block'); collect(c, ws); _flush('block');
+            _flush('block'); collect(c, ws, ctt); _flush('block');
             continue;
           }
           // inline-block：沿刀92b 单边下推（块界 \n 仍插在子内容之前），不计块尾。
           if (d === 'inline-block') {
-            _flush('block'); collect(c, ws);
+            _flush('block'); collect(c, ws, ctt);
             continue;
           }
         }
-        collect(c, ws);
+        collect(c, ws, ctt);
       }
-    })(root, 'normal');
+    })(root, 'normal', _zwRootTt || 'none');
     _flush('edge');
     // get the text steps ④⑤⑥（函数头注释③）：空行弃行＝两侧皆块界/序列边。
     var _out = '';
@@ -161,6 +220,42 @@
       _prev = true;
     }
     return _out;
+  };
+  // —— 刀95（wptfyi-html，2026-11-30）：rendered text fragment（innerText/outerText
+  // setter 共用装配）—— https://html.spec.whatwg.org/multipage/dom.html#rendered-text-fragment-steps
+  // 按 LF/CR 切 value：非换行码点串聚为 Text 节点，每个 LF/CR（CRLF 计一）产一个
+  // br 元素；空串产空列表（＝调用方仅移除/替换不插入）。节点经 ownerDocument 工厂
+  // 物化（doc.createTextNode/createElement），工厂缺位返回 null 由调用方回落。
+  globalThis._zwRenderedTextFragment = globalThis._zwRenderedTextFragment || function (value, doc) {
+    var out = [];
+    var v = String(value == null ? '' : value);
+    var cur = '';
+    var i = 0;
+    function _pushText() {
+      if (cur !== '' && doc && typeof doc.createTextNode === 'function') {
+        var tn = doc.createTextNode(cur);
+        if (tn) out.push(tn);
+      }
+      cur = '';
+    }
+    while (i < v.length) {
+      var ch = v.charAt(i);
+      if (ch === '\n' || ch === '\r') {
+        _pushText();
+        if (doc && typeof doc.createElement === 'function') {
+          var br = doc.createElement('br');
+          if (br) out.push(br);
+        }
+        // CRLF 计单 br（spec 步骤 4.3.1：CR 后随 LF 时 position 只推进一次）
+        if (ch === '\r' && v.charAt(i + 1) === '\n') i++;
+        i++;
+        continue;
+      }
+      cur += ch;
+      i++;
+    }
+    _pushText();
+    return out;
   };
   var _listenerStore = {};
   // d56r（input-events ①(b) 刀，2026-11-19）：节点 id 桶——监听器跨 wrapper 家族调和
