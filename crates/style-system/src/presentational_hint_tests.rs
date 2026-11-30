@@ -1114,6 +1114,70 @@ sample text 2 sample text 2</textarea>
     );
 }
 
+/// R5050/R5049 作者声明门按 canonical 槽位判定（width/height + 逻辑 inline-size/
+/// block-size，css-logical-1 §2.2）：作者 logical sizing 声明已在级联胜出物理槽位，
+/// 固有合成不得覆写。driving: css-sizing stretch-min-inline-size-001（input/textarea
+/// 作者 inline-size:0 被合成 168 覆写，got 178）。
+#[test]
+fn form_control_logical_sizing_author_declaration_wins() {
+    use zero_css_parser::values::LengthValue;
+
+    // input 作者 inline-size:0 → width 恒 Px(0)（R5050 合成 20ch+8≈168 不得覆写）。
+    let doc = parse_html(r#"<body><input style="inline-size: 0"></body>"#);
+    let mut system = StyleSystem::new();
+    let styles = system.compute_styles(&doc, &[]);
+    let s = styles
+        .get(&doc.get_elements_by_tag_name("input")[0])
+        .expect("input styled");
+    assert!(
+        matches!(s.width, LengthValue::Px(0.0)),
+        "author inline-size:0 wins over R5050 synthesis, got {:?}",
+        s.width
+    );
+
+    // textarea 作者 inline-size:0 + block-size:20px → 双轴均保持作者值
+    //（R5050 cols/rows 合成 168/38.4 不得覆写任一轴）。
+    let doc2 = parse_html(r#"<body><textarea style="inline-size: 0; block-size: 20px"></textarea></body>"#);
+    let mut system2 = StyleSystem::new();
+    let styles2 = system2.compute_styles(&doc2, &[]);
+    let t = styles2
+        .get(&doc2.get_elements_by_tag_name("textarea")[0])
+        .expect("textarea styled");
+    assert!(
+        matches!(t.width, LengthValue::Px(0.0)) && matches!(t.height, LengthValue::Px(20.0)),
+        "author inline-size/block-size win on textarea, got {:?}/{:?}",
+        t.width,
+        t.height
+    );
+
+    // select 作者 inline-size:55px（definite）→ R5049 传送/固有改写不得介入。
+    let doc3 = parse_html(r#"<body><select style="inline-size: 55px"><option>x</option></select></body>"#);
+    let mut system3 = StyleSystem::new();
+    let styles3 = system3.compute_styles(&doc3, &[]);
+    let sel = styles3
+        .get(&doc3.get_elements_by_tag_name("select")[0])
+        .expect("select styled");
+    assert!(
+        matches!(sel.width, LengthValue::Px(w) if (w - 55.0).abs() < 0.5),
+        "author inline-size:55px wins over R5049 rewrite, got {:?}",
+        sel.width
+    );
+
+    // 物理名形为回归锁：作者 width/height 字面声明行为不变（既有通路）。
+    let doc4 = parse_html(r#"<body><input style="width: 0; height: 30px"></body>"#);
+    let mut system4 = StyleSystem::new();
+    let styles4 = system4.compute_styles(&doc4, &[]);
+    let s4 = styles4
+        .get(&doc4.get_elements_by_tag_name("input")[0])
+        .expect("input4 styled");
+    assert!(
+        matches!(s4.width, LengthValue::Px(0.0)) && matches!(s4.height, LengthValue::Px(30.0)),
+        "author physical width/height keep winning, got {:?}/{:?}",
+        s4.width,
+        s4.height
+    );
+}
+
 /// R5051（css-pseudo-4 §4 placeholder-pseudo）：`::placeholder` 作者 color 存 owner
 /// `placeholder_pseudo`（≡ R3867 ::marker 门——color 未变不存）。驱动:
 /// placeholder-input-number（mismatch 关系，占位文本作者色 vs notref 蓝须可区分）。

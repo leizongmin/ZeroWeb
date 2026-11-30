@@ -4528,9 +4528,13 @@ impl StyleSystem {
         //     >width 的 Px 由 used-value 既有钳制处理
         // 门：作者 definite width / border-box / ratio 形态高非 Px → 不改写。kill-switch
         // `ZW_SELECT_AR_TRANSFER=0`。
+        // 作者 definite width 判定按 canonical 槽位（物理 width + 逻辑 inline-size，
+        // css-logical-1 §2.2 htb 映射同 cascade canonical_property_name）——只匹配
+        // 字面 "width" 会漏作者 inline-size 形（R5128 起级联 canonical 化 logical
+        // sizing 名，但 expanded_with_layer 保留声明原名）。
         let author_definite_width = expanded_with_layer
             .iter()
-            .any(|(p, v, ..)| p == "width" && !v.trim().eq_ignore_ascii_case("auto"));
+            .any(|(p, v, ..)| (p == "width" || p == "inline-size") && !v.trim().eq_ignore_ascii_case("auto"));
         if tag_name.as_deref() == Some("select")
             && std::env::var("ZW_SELECT_SUPPRESS_OPTIONS").as_deref() != Ok("0")
             && std::env::var("ZW_SELECT_AR_TRANSFER").as_deref() != Ok("0")
@@ -4603,8 +4607,18 @@ impl StyleSystem {
                             | zero_css_parser::values::LengthValue::MaxContent
                     )
                 };
-                let author_w = expanded_with_layer.iter().any(|(p, ..)| p == "width");
-                let author_h = expanded_with_layer.iter().any(|(p, ..)| p == "height");
+                // 作者声明判定按 canonical 槽位（width/height + 逻辑 inline-size/
+                // block-size，css-logical-1 §2.2 htb 映射同上方 9.5 门）——只匹配
+                // 字面 "width"/"height" 时，作者 inline-size:0/block-size:20px 形
+                // （级联已胜出 resolved.width=Px(0)）被判为无作者声明 → 固有值
+                // 覆写级联胜者（stretch-min-inline-size-001 input/textarea got 178：
+                // R5050 合成 20ch+8=168 覆写作者 0；block-size 页 textarea 同形）。
+                let author_w = expanded_with_layer
+                    .iter()
+                    .any(|(p, ..)| p == "width" || p == "inline-size");
+                let author_h = expanded_with_layer
+                    .iter()
+                    .any(|(p, ..)| p == "height" || p == "block-size");
                 if is_input {
                     let chars = doc
                         .get_attribute(element, "value")
