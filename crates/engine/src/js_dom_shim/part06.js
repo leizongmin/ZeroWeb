@@ -1073,6 +1073,32 @@
     }
     function moveTo(i) { idx = i; currentNodeVal = accepted[i]; syncOrderPosTo(currentNodeVal); return accepted[i]; }
     var walker = {};
+    // 刀107'v（wptfyi-dom s10k118，TreeWalker-acceptNode-filter-cross-realm-null-browsing-context）：
+    // 遍历器创建时 incumbent 近似——上游遍历器关联创建时的 incumbent realm（DOM Standard
+    // https://dom.spec.whatwg.org/#interface-nodeiterator），realm 死亡（iframe 移除 →
+    // browsing context 弃）后走查方法抛 InvalidStateError。单 realm 引擎无法以 realm
+    // 判：以「创建时正在执行 iframe 内联脚本」的窗对象盖章近似（章由 part05
+    // runInlineScripts 置位、finally 复位）。异步回调期创建的遍历器无章 → 保守零钳制。
+    Object.defineProperty(walker, '__zwCreationFrameWin', {
+      value: (typeof _zwCurExecFrameWin !== 'undefined') ? _zwCurExecFrameWin : null,
+      writable: false, enumerable: false, configurable: false
+    });
+    // 死亡判据与刀56（part04 contentWindow R115 臂 browsing context 弃）同面：主文档
+    // iframe 扫描无持章窗元素即已弃；异常保守返活。
+    function _zwCreationFrameDead() {
+      var fw = walker.__zwCreationFrameWin;
+      if (!fw) return false;
+      try {
+        var iframes = globalThis.document.getElementsByTagName('iframe');
+        for (var iz = 0; iz < iframes.length; iz++) {
+          var frz = iframes[iz];
+          try { if (frz && frz.contentWindow === fw) return false; } catch (_eFz) {}
+        }
+      } catch (_eFz2) {
+        return false;
+      }
+      return true;
+    }
     // R41：spec `treewalker` 接口——root/whatToShow/filter 为 readonly attribute（WPT TreeWalker-basic
     // assert_readonly）。经 defineProperty getter-only 实现（无 setter → writable:false 语义）。
     // whatToShow：**显式传 null** 按 0 处理（spec ToUint32(null)=0，区别缺省 undefined → SHOW_ALL；
@@ -1220,6 +1246,11 @@
       return null;
     }
     walker.nextNode = function () {
+      // 刀107'v：先于 orderInit()——惰性物化会调 filter（corpus 第二断言
+      // dummyFilterCalled 必须为 false；realm 已死时连 filter 都不该触）。
+      if (_zwCreationFrameDead()) {
+        throw new (globalThis.DOMException || Error)('NodeIterator: creation browsing context discarded', 'InvalidStateError');
+      }
       orderInit();
       // R84：spec NodeIterator/TreeWalker「recursive filters need to throw」——遍历方法
       // 重入（filter 内再调 iter.nextNode/previousNode）抛 InvalidStateError（WPT
@@ -1271,6 +1302,10 @@
       }
     };
     walker.previousNode = function () {
+      // 刀107'v：同 nextNode（弃 context 双向走查皆抛 InvalidStateError）。
+      if (_zwCreationFrameDead()) {
+        throw new (globalThis.DOMException || Error)('NodeIterator: creation browsing context discarded', 'InvalidStateError');
+      }
       orderInit();
       // R84：重入守卫（同 nextNode——WPT "Recursive filters need to throw" 双向断言）。
       if (active) {

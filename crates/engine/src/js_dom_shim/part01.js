@@ -3937,6 +3937,11 @@
       var _zwSlotD382 = '__zwActiveIframeDoc' in globalThis ? globalThis.__zwActiveIframeDoc : undefined;
       globalThis.__zwActiveIframeWin = win;
       globalThis.__zwActiveIframeDoc = doc;
+      // 刀107'v（wptfyi-dom s10k118，TreeWalker-acceptNode-filter-cross-realm-null-browsing-context）：
+      // 同步执行窗章——与 s382 槽同窗语义（上游遍历器关联创建时 incumbent realm；
+      // 单 realm 近似＝脚本体执行窗的 win 盖章，part06 _makeNodeWalker 消费）。
+      var _zwPrevFrameWin107v = _zwCurExecFrameWin;
+      _zwCurExecFrameWin = win;
       try {
         fn.apply(
           win,
@@ -3947,6 +3952,7 @@
            win.frames].concat(_zwAuxVals206)
         );
       } finally {
+        _zwCurExecFrameWin = _zwPrevFrameWin107v; // 刀107'v：章复位（仅覆盖同步执行窗）
         if (_zwSlotW382 === undefined) delete globalThis.__zwActiveIframeWin;
         else globalThis.__zwActiveIframeWin = _zwSlotW382;
         if (_zwSlotD382 === undefined) delete globalThis.__zwActiveIframeDoc;
@@ -3963,6 +3969,29 @@
       }
     } catch (_eR206x) {
       try { win.unexpectedException = _eR206x; } catch (_eR206w) {}
+    }
+    // 刀107'v：导出函数烙执行窗（补 onload 时序）——上游 helper 是 iframe realm
+    // 创建的函数，被外部（如父窗 onload）调用时 incumbent realm=iframe realm
+    //（corpus 页形：onload → iframe.contentWindow.createNodeIterator() → helper →
+    // parent.document.createNodeIterator）；单 realm 近似＝调用期重盖章，helper 体内
+    // 遍历器创建即落 iframe 章下方（part06 _makeNodeWalker 消费）。同步章只覆盖
+    // 脚本体执行窗，覆盖不到 helper 事后调用——此包装补该窗。
+    for (var k206w in names206) {
+      try {
+        var _zwFnRaw107v = win[k206w];
+        if (typeof _zwFnRaw107v === 'function' && !_zwFnRaw107v.__zwFrameStamped) {
+          win[k206w] = (function (fn, fw) {
+            var wrapped = function () {
+              var prev = _zwCurExecFrameWin;
+              _zwCurExecFrameWin = fw;
+              try { return fn.apply(this, arguments); }
+              finally { _zwCurExecFrameWin = prev; }
+            };
+            try { wrapped.__zwFrameStamped = true; } catch (_eWst107v) {}
+            return wrapped;
+          })(_zwFnRaw107v, win);
+        }
+      } catch (_eK107vw) {}
     }
     // <body onload=NAME> —— 脚本注册的处理器（Range-test-iframe 的 run）。
     var onloadM = /<body\b[^>]*\bonload\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(body);

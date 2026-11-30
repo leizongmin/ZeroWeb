@@ -4813,6 +4813,14 @@
     return _ZW_ENC_LABELS[k] || null;
   }
 
+  // 刀107'v（wptfyi-dom s10k118，TreeWalker-acceptNode-filter-cross-realm-null-browsing-context）：
+  // iframe 内联脚本执行窗盖章（part05 _zwMakeIframeWin 的 runInlineScripts 置位、finally 复位）。
+  // 消费方＝part06 `_makeNodeWalker`（遍历器 creation-frame incumbent 近似：上游遍历器关联
+  // 创建时 incumbent realm，realm 死亡后走查方法抛错；单 realm 引擎以「创建时正在执行
+  // iframe 脚本」的窗对象盖章近似）。同步执行窗内有效——异步回调期创建的遍历器无章不钳
+  //（保守零扰动）。
+  var _zwCurExecFrameWin = null;
+
   function _zwMakeIframeWin(doc, frameKey, flags, previousWin) {
     flags = flags || {};
     // 刀㊹b（wptfyi-dom s10k44b）face W：sandbox 旗标落 doc 槽——document.write
@@ -5492,6 +5500,7 @@
             varExport += "\ntry { window[" + JSON.stringify(vn) + "] = " + vn + "; } catch (_) {}";
           }
         }
+        _zwCurExecFrameWin = win; // 刀107'v：执行窗盖章（part06 _makeNodeWalker 消费）
         try {
           new __zwNativeFunction(
             'window', 'self', 'document', 'navigator', 'XMLHttpRequest',
@@ -5503,6 +5512,31 @@
         } catch (_eIframeScript) {
           // R3254-E2 切片 6：错误显面（此前静默吞——iframe 簇根因定位不可达）。
           try { win.__zwLastIframeScriptError = String(_eIframeScript && _eIframeScript.message || _eIframeScript); } catch (_e2) {}
+        } finally {
+          _zwCurExecFrameWin = null; // 刀107'v：复位（章只覆盖同步执行窗）
+        }
+        // 刀107'v：导出函数烙执行窗（补 onload 时序）——上游 helper 是 iframe realm
+        // 创建的函数，被外部（如父窗 onload）调用时 incumbent realm=iframe realm；
+        // 单 realm 引擎以「调用期重盖章」近似：helper 体内 iterator 创建
+        //（parent.document.createNodeIterator）即落 iframe 章下方。同步章只覆盖脚本
+        // 体内直接创建，覆盖不到 helper 事后调用（TreeWalker-acceptNode corpus 页
+        // 即此形：onload → iframe.contentWindow.createNodeIterator() → helper）。
+        for (var wi = 0; wi < functionNames.length; wi++) {
+          try {
+            var _zwFnRaw = win[functionNames[wi]];
+            if (typeof _zwFnRaw === 'function' && !_zwFnRaw.__zwFrameStamped) {
+              win[functionNames[wi]] = (function (fn, fw) {
+                var wrapped = function () {
+                  var prev = _zwCurExecFrameWin;
+                  _zwCurExecFrameWin = fw;
+                  try { return fn.apply(this, arguments); }
+                  finally { _zwCurExecFrameWin = prev; }
+                };
+                try { wrapped.__zwFrameStamped = true; } catch (_eWs) {}
+                return wrapped;
+              })(_zwFnRaw, win);
+            }
+          } catch (_eWst) {}
         }
       }
     }
