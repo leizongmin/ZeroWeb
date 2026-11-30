@@ -1482,11 +1482,24 @@
     }
     return s;
   };
+  // 刀94（wptfyi-dom own 方法副本域残面）：abort 移挂 prototype（spec AbortController
+  // 接口 op 非 own 槽——idlharness assert_inherits 对实例 own 副本报 "found on
+  // object"，AbortController 接收者 2 行；WebIDL
+  // https://webidl.spec.whatwg.org/#es-operations）。signal 槽读经原型 getter
+  // （this._signal 不变），abort() 零参语义保留（reason optional）。
   function AbortController() {
-    var signal = new AbortSignal();
-    this._signal = signal;
-    this.abort = function (reason) { _zw_abort_signal(signal, reason); };
+    this._signal = new AbortSignal();
   }
+  AbortController.prototype.abort = function (reason) {
+    _zw_abort_signal(this._signal, reason);
+  };
+  // abort(optional any) minOverloadLength=0（optional 参数不计 length）——
+  // 匿名挂载形参 reason 使 length=1，idlharness operation 面 "wrong .length
+  // expected 0 but got 1"。name/length 均须显式钉（本仓匿名 value 槽不做 name
+  // 推断——k88 同形先例，断言序 length 先行故 v1 死 length 遮蔽 name 面）。
+  // https://webidl.spec.whatwg.org/#es-operation-length
+  try { Object.defineProperty(AbortController.prototype.abort, 'name', { value: 'abort', configurable: true }); } catch (_e94abn) {}
+  try { Object.defineProperty(AbortController.prototype.abort, 'length', { value: 0, configurable: true }); } catch (_e94abl) {}
   Object.defineProperty(AbortController.prototype, 'signal', {
     configurable: true, enumerable: true,
     get: function () { return this._signal; }

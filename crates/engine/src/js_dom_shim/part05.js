@@ -15385,6 +15385,11 @@
       if (a.__zwQSA) _r198Target.__zwQSA = true;
       if (a.__zwLiveNL) _r198Target.__zwLiveNL = true;
     } catch (_e198it) {}
+    // 刀94v4：qSA NL 产物**不 mask**（v1 曾 mask——NodeList-static-length-getter-
+    // tampered 族合法紧循环 5M 次属性读过代理陷阱 1-2s→分钟级，6 页超时＝电池净负；
+    // 只救 idlharness qSA NL 接收者 2 行，撤）。NL item 门改走链面：NodeList.prototype
+    // item（part06 供值＋k93 req 标记）在 qSA proxy target own item 未遮蔽时自然
+    // 覆盖少参行。
     return proxy;
   }
 

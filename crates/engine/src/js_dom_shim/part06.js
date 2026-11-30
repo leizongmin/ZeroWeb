@@ -7747,6 +7747,19 @@
       var nodes = _xpathRun(expr, ctx);
       return _xpathMakeResult(nodes, (type == null) ? 0 : (type | 0));
     },
+    // 刀94（wptfyi-dom idlharness 残面）：`document.createExpression(expression, resolver?)`
+    //——预编译 XPathExpression（XPathExpression idl_test setup 的接收者构造式；
+    // 旧缺席，k80 routed Document.prototype 桩 delegate 自环恒 Illegal invocation，
+    // setup 抛异常 1F）。resolver 形态引擎未支持（evaluate 的 _resolver 同域挂账），
+    // 裸表达式走 _xpathRun 既有通道；产物原型接 XPathExpression.prototype（下方
+    // 供值簇建全局+evaluate 真体，k93 桥装期上 req1 标记）。
+    // https://dom.spec.whatwg.org/#dom-xpathevaluatorbase-createexpression
+    createExpression: function (expression, resolver) {
+      var e = Object.create((globalThis.XPathExpression && globalThis.XPathExpression.prototype) || Object.prototype);
+      e._zwExpr = String(expression);
+      e._zwResolver = resolver || null;
+      return e;
+    },
     createElement: function(tag, options) {
       tag = String(tag);
       // spec `dom-document-createelement` validate：非法标签名（空/首字符非 name-start）→
@@ -7874,6 +7887,10 @@
       if (typeof globalThis.__zwWireSlotElement === 'function') {
         try { globalThis.__zwWireSlotElement(el); } catch (_eWire) {}
       }
+      // 刀94v4：createElement 产物**不 mask**（v1 曾出口 mask——电池实证全语料最热
+      // 工厂每属性读过代理陷阱，nodes/Element 族 ~10× 减速、TT 腿 900s 超时；idl
+      // 接收者 `element` 实为 xmlDoc.createElementNS 产物，由 NS 工厂出口 mask 覆盖
+      //（下方 createElementNS 出口），此处 mask 对 idl 面零贡献纯付性能税）。
       return el;
     },
     // `createElementNS(ns, qualifiedName)`（js-dom M4 / spec `dom-document-createelementns`）：
@@ -8000,7 +8017,10 @@
         try { _k8NsReg = _zwCeDocDefault(_k8NsDoc); } catch (_eK8dd2) { _k8NsReg = null; }
         if (_k8NsReg) { try { _zwCeElRegSlots.set(_nsEl, _k8NsReg); } catch (_eK8cs2) {} }
       }
-      return _nsEl;
+      // 刀94：createElementNS 产物同款 mask（Element 接收者 NS 族 getAttributeNS/
+      // setAttributeNS 等 8 行少参门；idlharness element 接收者经 createElement 臂，
+      // 此臂闭合 createElementNS 产物自身的同型面）。
+      return _zwIdlOwnMask(_nsEl);
     },
     // R3023：`document.createAttribute(name)`——建 Attr 节点（nodeType 2，value=''）。供 setAttributeNode /
     // element.attributes.setNamedItem(attr) 用法（属性库 / 序列化库高频）。真 Attr 实例（经 _zwMakeAttr，
@@ -8055,7 +8075,9 @@
     createTextNode: function(text) {
       var handle = __zw_create_text(String(text));
       if (handle) _textHandles[handle] = true;
-      return _wrapHandle(handle);
+      // 刀94：own 副本遮蔽 + 门下推（idlharness Text/CharacterData/Node 行的
+      // assert_inherits 与 throwOrReject 面——_wrapHandle 产物 own 方法域）。
+      return _zwIdlOwnMask(_wrapHandle(handle));
     },
     // `document.createComment(text)`——注释节点（nodeType 8，框架 placeholder/anchor 高频）。镜像 createTextNode，
     // 经 host `__zw_create_comment`（apply 时 doc.create_comment）。textContent/data/nodeValue 读回注释内容。
@@ -8063,7 +8085,8 @@
       var handle = (typeof __zw_create_comment === 'function')
         ? __zw_create_comment(String(text)) : __zw_create_text(String(text));
       if (handle) _commentHandles[handle] = true;
-      return _wrapHandle(handle);
+      // 刀94：同 createTextNode（Comment/CharacterData 行）。
+      return _zwIdlOwnMask(_wrapHandle(handle));
     },
     // `document.createCDATASection(data)`（R325，spec `dom-document-createcdatasection`）——
     // **主文档恒 HTML 文档**：CDATASection 只在 XML 文档可建（HTML parser 无 CDATA 节点
@@ -8112,7 +8135,8 @@
         ? __zw_create_processing_instruction(t, d)
         : __zw_create_text(t + ' ' + d);
       if (handle) _piHandles[handle] = { target: t, data: d };
-      return _wrapHandle(handle);
+      // 刀94：同 createTextNode（ProcessingInstruction/CharacterData/ChildNode 行）。
+      return _zwIdlOwnMask(_wrapHandle(handle));
     },
     // `document.createEvent(type)`——legacy 合成事件工厂（jQuery<3 / 旧库 / 分析脚本高频）。返空 type 事件，
     // 经 initEvent/initCustomEvent 填充后 dispatchEvent。type 大小写不敏感 + spec 别名（custom↔CustomEvent）；
@@ -9532,10 +9556,11 @@
     // 建 fragment（append 子节点经既有 append_child_handle）+ 标记 handle 到 _fragmentHandles
     //（供 nodeType=11 与 append 时 flatten 检测）。
     createDocumentFragment: function() {
-      if (typeof __zw_create_document_fragment !== 'function') return _wrapHandle('');
+      if (typeof __zw_create_document_fragment !== 'function') return _zwIdlOwnMask(_wrapHandle(''));
       var handle = __zw_create_document_fragment();
       if (handle) _fragmentHandles[handle] = true;
-      return _wrapHandle(handle);
+      // 刀94：同 createTextNode（DocumentFragment/Node 行——链上未标记影子层门壳化）。
+      return _zwIdlOwnMask(_wrapHandle(handle));
     },
     // `document.adoptNode(node)`（R2818）——跨文档收养。单文档沙箱 → identity no-op（spec：同文档 adopt
     // 返节点自身）。返节点（不抛，feature-detection / 库跨文档逻辑兼容）。
@@ -11899,6 +11924,140 @@
       Object.setPrototypeOf(globalThis.document.implementation, globalThis.DOMImplementation.prototype);
     }
   } catch (_e179w) {}
+  // ── 刀94（wptfyi-dom own 方法副本域残面）：接口原型供值簇 ──────────────────
+  // idlharness do_member_operation_asserts（resources/idlharness.js）对 args.length>0
+  // 的 operation 发射 `calling X on <receiver> with too few arguments must throw
+  // TypeError` 行：assert_inherits 前置 + i∈[0,minOverloadLength) throwOrReject。
+  // 接口 op 真挂接口 prototype（WebIDL 正形），实例/proxy 动态供值闭包为 shim 现状
+  //（重挂超预算，FIXME 刀位）——本簇只补**原型链缺成员**的接口（接收者解析不到
+  // 函数时 `in` 断言红；variadic req=0 供 delegate 即绿，req>0 供真体/delegate 交
+  // k93 表（part16 尾）req 标记驱动 mask 动态门壳）。本段先于 part16 运行，供值
+  // 成员被 k93 循环自动包壳标记。spec：各接口成员挂接口 prototype。
+  // https://webidl.spec.whatwg.org/#es-operations
+  var _k94ProtoDeleg = function (name) {
+    // delegate 守卫：receiver 有 own 同名方法（engine 实例闭包，语义权威）即转发；
+    // 无 own 的不合规 receiver 抛 Illegal invocation（k80 routed 桩同语义，
+    // WebIDL incompatible receiver）——防 delegate 经链回环自递归。
+    return function () {
+      var d = null;
+      try { d = Object.getOwnPropertyDescriptor(this, name); } catch (_e94dg) { d = null; }
+      if (d && typeof d.value === 'function') return d.value.apply(this, arguments);
+      throw new TypeError('Illegal invocation');
+    };
+  };
+  // DOMTokenList.prototype 五 op（spec dom-domtokenlist）——R3032 方法面在 per-element
+  // proxy target own，构造器 prototype 空置（k93 表行此前空原型被跳）→ toggle/supports/
+  // contains/replace delegate + item 真体（generic this.length/this[i] 表面）；part16
+  // k93 表行 req 标记（含本刀补的 item 行）驱动 classList proxy mask 门壳。
+  try {
+    if (globalThis.DOMTokenList && globalThis.DOMTokenList.prototype) {
+      var _k94DtlP = globalThis.DOMTokenList.prototype;
+      ['toggle', 'supports', 'contains', 'replace', 'item'].forEach(function (_k94m) {
+        if (!_k94DtlP[_k94m]) {
+          Object.defineProperty(_k94DtlP, _k94m, {
+            value: _k94m === 'item'
+              ? function item(i) {
+                  var n = this.length >>> 0;
+                  var x = i >>> 0;
+                  return x < n ? this[x] : null;
+                }
+              : _k94ProtoDeleg(_k94m),
+            writable: true, configurable: true, enumerable: true,
+          });
+        }
+      });
+    }
+  } catch (_e94dtl) {}
+  // NodeList.prototype.item（spec dom-nodelist）——R198 qSA 列表 target own item
+  // 遮蔽此成员（读路径经 target own），供值激活 k93 NodeList 行 req 标记供 proxy
+  // mask 门壳取 req。弱品牌守卫（刀90 分族形）：__zwNL 槽缺席即异型 receiver
+  //（sloppy 域 null 装箱 globalThis、{} 均无槽即抛——idlharness this=null/{} 双层）。
+  try {
+    if (globalThis.NodeList && globalThis.NodeList.prototype && !globalThis.NodeList.prototype.item) {
+      Object.defineProperty(globalThis.NodeList.prototype, 'item', {
+        value: function item(i) {
+          if (this == null || this !== Object(this) || this.__zwNL !== true) {
+            throw new TypeError('Illegal invocation');
+          }
+          var n = this.length >>> 0;
+          var x = i >>> 0;
+          return x < n ? this[x] : null;
+        },
+        writable: true, configurable: true, enumerable: true,
+      });
+    }
+  } catch (_e94nl) {}
+  // CharacterData/Document 的 variadic 六 op（before/after/replaceWith/append/
+  // prepend/replaceChildren）**不在此供值**：v1 实证 part16 泛化臂/k80 段已挂
+  // 规范形成员（name/length/品牌合规，operation 行基线绿）——本簇匿名 delegate
+  // 抢先挂载反而把 operation 行打红（ADDED 18 行主源）。此处只做 PI 改链：
+  // ProcessingInstruction.prototype → CharacterData.prototype（spec interface-
+  // processinginstruction : CharacterData；旧直挂 Node.prototype 跳过
+  // CharacterData——substringData 族 k93 标记成员与 before 族对本接口接收者
+  // 不可达）。instanceof CharacterData 翻 true（Chrome 同）。
+  // https://dom.spec.whatwg.org/#interface-processinginstruction
+  try {
+    if (globalThis.ProcessingInstruction && globalThis.ProcessingInstruction.prototype
+        && globalThis.CharacterData && globalThis.CharacterData.prototype
+        && Object.getPrototypeOf(globalThis.ProcessingInstruction.prototype) === globalThis.Node.prototype) {
+      Object.setPrototypeOf(globalThis.ProcessingInstruction.prototype, globalThis.CharacterData.prototype);
+    }
+  } catch (_e94pi) {}
+  // DocumentFragment.prototype.getElementById（R193 既有成员）补 k93 req=1 壳——
+  // df 接收者少参行（createDocumentFragment() 8 行簇）：R193 体 0 参 id 归 ''
+  // 静默返 null 不 throw（throwOrReject 红）。壳带 k93 消息形＋name/length 保留
+  //（R193 体自带品牌守卫，this=null/{} 双层合规）。
+  try {
+    var _k94DfG = globalThis.DocumentFragment && globalThis.DocumentFragment.prototype
+      && globalThis.DocumentFragment.prototype.getElementById;
+    if (typeof _k94DfG === 'function' && _k94DfG._zwK93Arity === undefined) {
+      var _k94DfW = function getElementById(id) {
+        if (arguments.length < 1) {
+          throw new TypeError('Failed to execute \'getElementById\': 1 argument required, but only ' + arguments.length + ' present');
+        }
+        return _k94DfG.apply(this, arguments);
+      };
+      _k94DfW._zwK93Arity = 1;
+      try { Object.defineProperty(_k94DfW, 'name', { value: 'getElementById', configurable: true }); } catch (_e94dfn) {}
+      try { Object.defineProperty(_k94DfW, 'length', { value: 1, configurable: true }); } catch (_e94dfl) {}
+      globalThis.DocumentFragment.prototype.getElementById = _k94DfW;
+    }
+  } catch (_e94df) {}
+  // XPathExpression 全局（spec interface-xpathevaluatorbase-createexpression 产物
+  // 接口；旧缺席——idlharness setup `document.createExpression("//*")` 产物原型空、
+  // evaluate 行不可达）。构造器 Illegal constructor（Chrome 同）；evaluate 走
+  // _xpathRun 通道（doc.evaluate 同源），req=1 由 part16 k93 XPathExpression 行
+  // 标记驱动（resid：evaluate 0 参静默返值不 throw）。
+  // https://dom.spec.whatwg.org/#dom-xpathevaluatorbase-createexpression
+  if (!globalThis.XPathExpression) {
+    var _k94Xpe = function XPathExpression() {
+      // XPathExpression 无暴露构造器（idlharness interface-object 面与 Chrome 一致）。
+      throw new TypeError('Illegal constructor');
+    };
+    try {
+      Object.defineProperty(_k94Xpe.prototype, Symbol.toStringTag,
+        { value: 'XPathExpression', configurable: true });
+    } catch (_e94xpt) {}
+    _k94Xpe.prototype.evaluate = function (contextNode, type) {
+      var ctx = contextNode || globalThis.document.documentElement;
+      return _xpathMakeResult(_xpathRun(this._zwExpr, ctx), (type == null) ? 0 : (type | 0));
+    };
+    // 非枚举安装（WebIDL 全局接口属性 enumerable:false——v1 枚举赋值被
+    // idlharness interface-object 面 "should not be enumerable" 打红）。
+    // https://webidl.spec.whatwg.org/#es-namespaces
+    Object.defineProperty(globalThis, 'XPathExpression',
+      { value: _k94Xpe, writable: true, enumerable: false, configurable: true });
+  }
+  // 刀94：主文档 implementation own 工厂方法副本 mask（idlharness DOMImplementation
+  // 接收者 createDocument/createDocumentType/createHTMLDocument 三行）——链上
+  // DOMImplementation.prototype 刀89-A 成员已被 k93 表 req 标记（createDocument=2/
+  // createDocumentType=3；createHTMLDocument optional 仅 assert_inherits 面），
+  // 动态门壳 0/少参 TypeError、足参 own 直通零变化。
+  try {
+    if (globalThis.document && globalThis.document.implementation) {
+      globalThis.document.implementation = _zwIdlOwnMask(globalThis.document.implementation);
+    }
+  } catch (_e94impl) {}
   globalThis.window = globalThis;
   // 刀67（wptfyi-dom s10k80）：Window 的 EventTarget 方法面＝**继承自
   // EventTarget.prototype**（恒等断言面，window-extends-event-target）——三自有槽
@@ -25936,6 +26095,17 @@ var _zwTextElsByEl = new Map();
 // '[object TreeWalker]'，R41 断言依赖；内部槽是 R191/R203 等活性 getter 数据源）。
 // FIXME(spec 正形): 接口成员应挂接口原型、实例仅持内部槽（WebIDL 绑定），重挂为
 // 后续刀位。https://webidl.spec.whatwg.org/#idl-objects
+// 刀94v5：mask 配对注册表（proxy→raw 单向）——工厂出口 mask 使页面持 proxy、
+// 内部闭包/注册表持 raw，身份键控比较（R260 sameNode260 / R262 sameNode262）跨形
+// 失配（detachedTextNode.deleteData 族 30 行电池回归根因）。比较点经 _zwMaskRawOf
+// 归一双向（cont=proxy/node=raw 或反之）。WeakMap get O(1)，仅在 identity 命中
+// 失败后付出，R350 快道不变。**惰性初始化**（part03 顶层 init 先于 part06 eval
+// 调 _zwIdlOwnMask——eager 赋值 undefined.set 崩，v5 首射实证）。
+var _zwIdlMaskRev = null;
+function _zwMaskRawOf(p) {
+  if (!_zwIdlMaskRev) return undefined;
+  try { return _zwIdlMaskRev.get(p); } catch (_e94mr) { return undefined; }
+}
 function _zwIdlOwnMask(obj) {
   // 无原型表——普通 `{}` 读键会沿 Object.prototype 命中 toString/valueOf 等
   //（首版 toString 误入 mask 集根因：hasOwnProperty('toString') false 而
@@ -25946,14 +26116,87 @@ function _zwIdlOwnMask(obj) {
     var n = names[i];
     if (n === 'toString' || n === 'valueOf' || n === 'constructor') continue;
     if (n.charAt(0) === '_') continue;
+    // 刀94：canonical 索引 own（qSA NL proxy target 索引 / 用户 expando `el[0]=…`）
+    // 不进快照——WebIDL 索引属性非接口成员，mask 藏匿会翻 own-props 枚举期望
+    //（R198 qSA 列表 own-props 期望仅索引；NL 接收者的 item 门走动态链臂）。
+    if (/^[0-9]+$/.test(n)) continue;
     masked[n] = true;
   }
-  return new Proxy(obj, {
+  // 刀94（wptfyi-dom own 方法副本域残面）：动态继承遮蔽 + 最短重载门下推。刀87/92
+  // 快照只藏 gOPD，两层残面照红：① mask 之后 attach 的方法（PI 的 CharacterData 族）
+  // own 仍可见——assert_inherits 首断言红；② 藏了 gOPD 但 [[Get]] 仍解析 own 引擎
+  // 函数（无 k93 arity 门）——throwOrReject 对 i<minOverloadLength 断言 TypeError，
+  // own 版抛 DOMException（doctype insertBefore 1 参 HierarchyRequestError）或不抛
+  //（lookupNamespaceURI 返 null）。规则：own **函数** p 且接口原型链（getPrototypeOf(t)
+  // 上行 ≤8）存在同名函数 → gOPD 返 undefined；解析函数无 k93 标记且链上存在带
+  // `_zwK93Arity` 标记的同名成员 → 返回 memoized 门壳（req 继承标记、knife93 消息形，
+  // wrapper 自带标记防叠壳）——0/少参调用抛 TypeError（WebIDL 短重载语义），足参
+  // v.apply 行为零变化。链上同名未标记副本（Text.prototype.isEqualNode 影子层）同样
+  // 被门壳包裹（req 取自最深标记成员）——不删影子层，足参仍分派影子闭包。数据属性/
+  // accessor/`_` 前缀/toString 族不 mask（刀87 边界不变）。接口成员真挂原型仍是
+  // FIXME(spec 正形) 刀位。https://webidl.spec.whatwg.org/#idl-objects
+  var _k94Gated = new WeakMap();
+  var _k94ChainHasFn = function (t, p) {
+    var cur = Object.getPrototypeOf(t);
+    for (var d = 0; cur && d < 8; d++) {
+      var desc;
+      try { desc = Object.getOwnPropertyDescriptor(cur, p); } catch (_e94a) { return false; }
+      if (desc && typeof desc.value === 'function') return true;
+      cur = Object.getPrototypeOf(cur);
+    }
+    return false;
+  };
+  var _k94ChainReq = function (t, p) {
+    var cur = Object.getPrototypeOf(t);
+    for (var d = 0; cur && d < 8; d++) {
+      var desc;
+      try { desc = Object.getOwnPropertyDescriptor(cur, p); } catch (_e94b) { return null; }
+      if (desc && typeof desc.value === 'function' && typeof desc.value._zwK93Arity === 'number') {
+        return desc.value._zwK93Arity;
+      }
+      cur = Object.getPrototypeOf(cur);
+    }
+    return null;
+  };
+  var _k94proxy = new Proxy(obj, {
     getOwnPropertyDescriptor: function (t, p) {
       if (masked[p]) return undefined;
+      if (typeof p === 'string' && p !== '' && p.charAt(0) !== '_'
+          && p !== 'toString' && p !== 'valueOf' && p !== 'constructor') {
+        var d94;
+        try { d94 = Reflect.getOwnPropertyDescriptor(t, p); } catch (_e94c) { d94 = undefined; }
+        if (d94 && typeof d94.value === 'function' && _k94ChainHasFn(t, p)) return undefined;
+      }
       return Reflect.getOwnPropertyDescriptor(t, p);
     },
+    get: function (t, p) {
+      var v = t[p];
+      if (typeof v === 'function' && typeof p === 'string' && p !== ''
+          && p.charAt(0) !== '_' && v._zwK93Arity === undefined
+          && (masked[p] || _k94ChainHasFn(t, p))) {
+        var req = _k94ChainReq(t, p);
+        if (req != null) {
+          var w = _k94Gated.get(v);
+          if (w) return w;
+          var nm = p;
+          w = function () {
+            if (arguments.length < req) {
+              throw new TypeError('Failed to execute \'' + nm + '\': ' + req + ' argument'
+                + (req > 1 ? 's' : '') + ' required, but only ' + arguments.length + ' present');
+            }
+            return v.apply(this, arguments);
+          };
+          w._zwK93Arity = req;
+          _k94Gated.set(v, w);
+          return w;
+        }
+      }
+      return v;
+    },
   });
+  if (!_zwIdlMaskRev) _zwIdlMaskRev = new WeakMap();
+  _zwIdlMaskRev.set(_k94proxy, obj);
+  return _k94proxy;
 }
 function _zwTextEntryForEl(el) {
   return _zwTextElsByEl.get(el) || null;

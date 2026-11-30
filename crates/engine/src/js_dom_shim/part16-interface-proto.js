@@ -1211,7 +1211,7 @@
         ['dispatchEvent', 1]]],
       [globalThis.DOMTokenList && globalThis.DOMTokenList.prototype,
         'DOMTokenList', [
-        ['toggle', 1], ['supports', 1], ['contains', 1], ['replace', 2]]],
+        ['toggle', 1], ['supports', 1], ['contains', 1], ['replace', 2], ['item', 1]]],
       [globalThis.HTMLCollection && globalThis.HTMLCollection.prototype,
         'HTMLCollection', [
         ['item', 1], ['namedItem', 1]]],

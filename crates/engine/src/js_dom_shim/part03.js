@@ -20165,6 +20165,12 @@
       },
     });
     target[Symbol.iterator] = target.values;
+    // 刀94（wptfyi-dom own 方法副本域残面）：classList proxy mask——DOMTokenList 接收者
+    // （document.body.classList，7 行少参簇）target 字面量 own 方法（toggle/supports/
+    // contains/replace/item 等）遮蔽伪装；链上 DOMTokenList.prototype 刀94 供值成员经
+    // k93 表 req 标记（part16，含本刀补的 item 行）驱动门壳——0/少参 TypeError、足参
+    // target 闭包直通零变化。R19 缓存身份不变（同 key 仍单例 proxy）。
+    proxy = _zwIdlOwnMask(proxy);
     _clsProxyCache[key] = proxy; // R19：缓存，同元素 get 始终返同一 DOMTokenList（spec identity）
     return proxy;
   }
@@ -28248,6 +28254,13 @@
       var keyed260 = h260 != null || p260sel != null || p260ph != null;
       var sameNode260 = function (cont) {
         if (cont === node260) return true;
+        // 刀94v5：mask 配对归一——range 端存页面传入的 masked proxy、数据变更闭包
+        // 持 raw 工厂对象，identity 跨形失配致边界不调整（detachedTextNode.deleteData
+        // 族 30 行电池回归根因）。双向 proxy↔raw 归一后 identity 恢复命中。
+        var cr260v5 = _zwMaskRawOf(cont);
+        if (cr260v5 !== undefined && cr260v5 === node260) return true;
+        var nr260v5 = _zwMaskRawOf(node260);
+        if (nr260v5 !== undefined && nr260v5 === cont) return true;
         if (!cont || !keyed260) return false;
         try {
           if (h260 != null && typeof cont.__zwHandle === 'string' && cont.__zwHandle === h260) return true;
@@ -28265,10 +28278,18 @@
       // R351：根验证经**条目级根缓存**（identity 校验，见 `_zwEntryRootOf`）——首次
       // 现算回填，之后 plain 字段比较；同树条目（data 变更的主档场景）第二次起 O(1)。
       var sameNode260Verified = function (cont, rg351, slot351) {
-        if (!sameNode260(cont)) return false;
+        // 刀94v6：身份族短路先于守卫——=== 与 mask rawOf 归一是对象级同一，不像键族
+        // （handle/sel 字符串）可跨树巧合同值，无须 352/entryRoot 复核；且 detached
+        // 节点 root=自身，proxy 与 raw 的 root 恒不等，复核会把真实命中否决（k94diag
+        // 探针实证 rootMiss=2：deleteData 后 endOffset 滞留 3）。守卫只护键族命中。
         if (cont === node260) return true;
-        // R352：removed 标记容器快道（键命中后的跨树防误判——identity 命中已在上方
-        // 返回，见 _zwDeadContainer352 文档）。
+        var cr260v6 = _zwMaskRawOf(cont);
+        if (cr260v6 !== undefined && cr260v6 === node260) return true;
+        var nr260v6 = _zwMaskRawOf(node260);
+        if (nr260v6 !== undefined && nr260v6 === cont) return true;
+        if (!sameNode260(cont)) return false;
+        // R352：removed 标记容器快道（键命中后的跨树防误判）；R351 根验证同此——
+        // 身份族已在上方短路返回，见 _zwDeadContainer352 文档。
         if (_zwDeadContainer352(cont)) return false;
         return _zwEntryRootOf(rg351, cont, slot351) === nodeRoot260;
       };
@@ -28443,6 +28464,12 @@
       // 保留。
       var sameNode262Verified = function (cont) {
         if (cont === removed262) return true;
+        // 刀94v5：mask 配对归一（同 sameNode260——childList 域双向保险，现状两侧
+        // 同形 masked 为主；数据域实证跨形失配机制，此处预防性对齐）。
+        var cr262v5 = _zwMaskRawOf(cont);
+        if (cr262v5 !== undefined && cr262v5 === removed262) return true;
+        var nr262v5 = _zwMaskRawOf(removed262);
+        if (nr262v5 !== undefined && nr262v5 === cont) return true;
         if (!cont) return false;
         var keyHit262n = false, viaSel262n = false;
         try {
@@ -34907,6 +34934,13 @@ return e;
     // R185（js-dom M4）：isSameNode（spec `dom-node-issamenode` 引用比较；WPT
     // Node-isSameNode "attributes should be compared on reference"）。
     a.isSameNode = function (other) { return other === a; };
+    // 刀94（wptfyi-dom own 方法副本域残面）：Attr 实例 mask——attributes[0] 接收者
+    // （3 行少参簇）own 方法闭包（lookupNamespaceURI/isDefaultNamespace/isSameNode）
+    // 遮蔽伪装；链 Attr.prototype→Node.prototype 的 k93 标记成员（req=1）驱动门壳
+    // ——0 参 TypeError、足参闭包直通零变化（闭包读 `a` 变量槽，重指后闭包经
+    // proxy 自见——isSameNode 身份比较 `other === a` 两 proxy 恒等，v1 裸对象
+    // 对 proxy 比较为 false 的 k94-attr-enough-args 钉红根因）。
+    a = _zwIdlOwnMask(a);
     return a;
   }
   // slice26：元素 ns 解析提为共享 helper——R190 派生与 part04 NS 读族限定名兜底的
