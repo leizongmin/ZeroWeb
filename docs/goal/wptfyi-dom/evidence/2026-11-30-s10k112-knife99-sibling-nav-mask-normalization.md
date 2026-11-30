@@ -2,7 +2,7 @@
 
 **日期** 2026-11-30\
 **刀位** 刀94 残量 MutationObserver normalize／Range.insertNode childList 2 行\
-**刀体提交** `160ad5664`（rebase 前本地号；推送后按定锚流程订正。part03 +36/−4（R3018 共享 getter 双向归一）＋part04 +16（R79 归一臂）＋part06 +10（textEl 接线））\
+**刀体提交** `e9b4d9da4`（rebase 后定锚；rebase 前本地号 `160ad5664`，patch-id `fc56b561683070af37498f070bf50b3d10a8abcc` 重放保真。part03 +36/−4（R3018 共享 getter 双向归一）＋part04 +16（R79 归一臂）＋part06 +10（textEl 接线）。rebase 并入上游 html-semantics 流 s865 `363f263c8`——docs 域（html-semantics-compat.md）与本刀 part03/04/06 文件域零相交且 docs 不进二进制，HEAD 码域与判读 bin 恒同，复验自动闭合）\
 **判读二进制** BIN_MD5 `f3093c7889fd608981e4d9c2bd36ed52`（k99v2）\
 **基线锚** 刀98 定锚形（solo F 140 / dom F 153）
 
