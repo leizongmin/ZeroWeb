@@ -5533,6 +5533,16 @@
                   finally { _zwCurExecFrameWin = prev; }
                 };
                 try { wrapped.__zwFrameStamped = true; } catch (_eWs) {}
+                // 电池回归修复：wrapper 镜像原函数 realm 归属（同 part01 names206 包装点
+                // 修复——属性印记喂 part03 R187 循环；`__zwRealmOf` Map 登记喂 part05
+                // EventTarget.dispatchEvent 独立循环的函数 listener 反查，miss 即主窗
+                // fallback 直调不设 target）。
+                try { if (fn._zwRealmWin !== undefined) wrapped._zwRealmWin = fn._zwRealmWin; } catch (_eRw107d) {}
+                try {
+                  if (globalThis.__zwRealmOf && globalThis.__zwRealmOf.has(fn)) {
+                    globalThis.__zwRealmOf.set(wrapped, globalThis.__zwRealmOf.get(fn));
+                  }
+                } catch (_eRw107e) {}
                 return wrapped;
               })(_zwFnRaw, win);
             }

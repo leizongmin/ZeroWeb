@@ -3988,6 +3988,19 @@
               finally { _zwCurExecFrameWin = prev; }
             };
             try { wrapped.__zwFrameStamped = true; } catch (_eWst107v) {}
+            // 电池回归修复：wrapper 镜像原函数的 realm 归属——两路消费方都要喂：
+            // ①`_zwRealmWin` 属性印记（part03 R187 派发循环按 fn 属性读）；
+            // ②`__zwRealmOf` Map 身份登记（part05 EventTarget.prototype.dispatchEvent
+            //   独立循环对函数 listener 只走 Map 反查（21230 区），对象 listener 才读
+            //   属性印记——wrapper 换身份后 Map miss → report(err, null) → 主窗 fallback
+            //   直调不设 target → Event-dispatch-throwing-multiple-globals 案1
+            //   `errorEvent.target === w` 假（实得 null））。
+            try { if (fn._zwRealmWin !== undefined) wrapped._zwRealmWin = fn._zwRealmWin; } catch (_eRw107v) {}
+            try {
+              if (globalThis.__zwRealmOf && globalThis.__zwRealmOf.has(fn)) {
+                globalThis.__zwRealmOf.set(wrapped, globalThis.__zwRealmOf.get(fn));
+              }
+            } catch (_eRw107w) {}
             return wrapped;
           })(_zwFnRaw107v, win);
         }
