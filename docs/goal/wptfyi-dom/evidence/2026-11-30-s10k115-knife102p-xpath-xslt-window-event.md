@@ -2,6 +2,7 @@
 
 **日期** 2026-11-30\
 **刀位** k101' 挂账①（idl_test setup Illegal invocation ×2）＋其下游全掩盖域\
+**刀体提交** `c9dabefab`（push 时 pull --rebase 并入上游 html-semantics/rendering-compat 两 docs 收账——docs-only 零码域相交：rebase 前本地号 `3409ea8ec`、patch-id `f14acc12c2082c4cd` 重放保真，bin 判读域自动闭合）\
 **判读二进制** BIN_MD5 `5ed4388e2644e766c2d4bfe6fcd68dd9`（k102b2 v2 电池＋k102b3 净 dom 腿同 bin）\
 **基线锚** 刀101'（solo 2547P/122F / dom 60,000P/132F / tt 2289P/15F / san 773P/5F / ref exit0）
 
