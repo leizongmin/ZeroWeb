@@ -67,6 +67,16 @@ BIN_MD5 `f299e90330df9b8480e5967063c472dc`（刀105'b 双修复后重建 35.36s�
 
 净结果：solo R=59/A=1（A 已定谳）＋dom R=58/A=0。knife104（上游并行，part01b atob/btoa）与本刀文件域不相交，rebase 干净。
 
+### HEAD 复验定锚（rebase 后）
+
+pull --rebase 并入上游 css 刀k185 `deb4dc584`（sizing composition % 通道——layout-engine `postprocess.rs`＋part194-197 pins，js_dom_shim 零相交但 zero-wpt-runner 链接 layout-engine → bin 域变）。rebase 干净无冲突，提交号重放 d35a747c1→`0e8d3072b`（fix）/ 725b0968b→`7b07857e3`（docs 收账）。
+
+HEAD 复验 bin `1e367a469d3396287409c2ef410242ba`：
+- solo 2713P/4F——输出对 b3 **字节恒等**（md5 `a8d6c5984d04b311722755477cab18ab`，runner idlharness 输出零时变内容 → 确定性域面 rebase 零扰动，比计数恒等更强的闭合判）；复跑 1.0s real 实证腿速（solo/ref 腿亚秒级，电池 18min 由 dom 预算截断腿主导）。
+- reftest exit 0，Layout 521/521＋Text 204/204——两次独立复跑恒等（log md5 差＝逐案计时行）。
+
+事故记：HEAD 重建首射 rustc ThinLTO SIGSEGV（zero-layout-engine lib，LLVM FunctionImportGlobalProcessing 栈内崩）——编译器瞬态崩溃非码因（本刀仅 .js shim），`RUST_MIN_STACK=33554432` 重试 37.72s 过。
+
 ### any.js unscopables 1 ADDED 定谳（接受）
 
 idlharness.any.js `global=worker` 只 fetch ['dom']；刀85 三键（prepend/append/replaceChildren）与 dom.idl Unscopable 行恰合基线过；本刀加 fullscreen 四键使 window（dom+fullscreen idl 面）全过而 any.js 红「unexpected property」。真 worker 无 Document（上游跳过该测试），本仓 runner 同窗仿真 worker 才跑 Document 测试——仿真 artifact。决策：保 fullscreen 键（真浏览器 window 语义），接受 A=1。
