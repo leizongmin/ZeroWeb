@@ -517,8 +517,10 @@ fn navigator_platform_object_t66() {
     );
     assert_eq!(parts[5], "true", "navigator instanceof Navigator（品牌可判别）");
     assert_eq!(
-        parts[6], "0",
-        "接口原型无可枚举 own 键（constructor/@@toStringTag 均不可枚举）"
+        parts[6], "2",
+        "接口原型 own 键＝registerProtocolHandler/unregisterProtocolHandler \
+         （WebIDL 接口操作属性 Enumerable:true——刀99 custom protocol handlers \
+         实装；constructor/@@toStringTag 仍不可枚举，WPT protocol.https 同钉面）"
     );
     assert_eq!(
         parts[7], "TypeError:Illegal constructor",

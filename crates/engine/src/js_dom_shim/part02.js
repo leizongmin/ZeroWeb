@@ -9946,6 +9946,85 @@
     globalThis.Navigator = _zwNavigatorIface;
   }
 
+  // registerProtocolHandler/unregisterProtocolHandler（custom protocol handlers）——
+  // runner 无真 OS 注册面，落内存注册表 + spec 校验链（校验序＝钉面序）：
+  // ① scheme ASCII 小写化（无首尾空白剥离——WPT protocol.https 钉 'web+… ' 尾空格
+  //   拒绝；U+212A/ſ 等非 ASCII 不随 ASCII 小写变化）；② blocklist 命中 →
+  //   SecurityError；③ scheme 合法面 = safelisted 全集 ∪ `web+`+1+ASCII 字母 →
+  //   否则 SecurityError（'unrecognized' 等模式合法但不在面内同拒）；④ URL 解析
+  //   （base=文档 URL）失败 → SyntaxError；⑤ '%s' 缺位于 path/query/fragment →
+  //   SyntaxError（'http://example.com' 无 %s 同此拒、不到 origin 检查＝钉面
+  //   SYNTAX_ERR 先于 SECURITY_ERR 序）；⑥ 解析结果与文档 origin（protocol+host）
+  //   异源 → SecurityError（mailto:/chrome:/blob: scheme 异 → 同拒）。
+  // unregister 走同一校验链（spec 同构），移除内存表项（无注册项静默返回，spec
+  // 无错语义）。校验探测定谳：引擎 url 解析对钉面 12 合法/非法 URL 形态全对齐
+  //（'https:%s//host/…' 怪形态引擎落 host=文档 host、%s 落 path；parse-fail 形态
+  // 恰为钉面 SyntaxError 案）。
+  // FIXME(corpus-env)：'href.replace(location.port,…)' 钉面按有端口部署（%s 落
+  // port 位）编写；runner 无端口时 replace('','%s') 退化为前缀插入＝'%s'+href，
+  // 与合法面 '%s'.concat(href) 同串互钉（一案要求不抛、一案要求 SYNTAX_ERR），
+  // 无端口环境两案不可同时满足——保持引擎解析语义不硬解。
+  // https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-registerprotocolhandler
+  // https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-unregisterprotocolhandler
+  // https://html.spec.whatwg.org/multipage/system-state.html#safelisted-scheme
+  if (typeof globalThis.Navigator.prototype.registerProtocolHandler !== 'function') {
+    var _zwPHBlocked = { about: 1, attachment: 1, blob: 1, chrome: 1, cid: 1, data: 1, file: 1,
+      http: 1, https: 1, javascript: 1, livescript: 1, mid: 1, mocha: 1, 'moz-icon': 1, opera: 1,
+      operamail: 1, res: 1, resource: 1, shttp: 1, tcl: 1, vbscript: 1, 'view-source': 1, ws: 1,
+      wss: 1, wyciwyg: 1 };
+    var _zwPHSafe = { bitcoin: 1, ftp: 1, ftps: 1, geo: 1, im: 1, irc: 1, ircs: 1, magnet: 1,
+      mailto: 1, matrix: 1, mms: 1, news: 1, nntp: 1, openpgp4fpr: 1, sftp: 1, sip: 1, sms: 1,
+      smsto: 1, ssh: 1, tel: 1, urn: 1, webcal: 1, wtai: 1, xmpp: 1 };
+    globalThis.__zwPHandlerRegistry = {};
+    globalThis.__zwPHandlerValidate = function (schemeArg, urlArg, methodName) {
+      var _phDomEx = globalThis.DOMException || Error;
+      // ASCII-only 小写（spec：converted to ASCII lowercase——禁用 JS toLowerCase()，
+      // 其 Unicode 小写把 U+212A KELVIN SIGN 变 'k'、绕过 web+ 字母校验＝WPT
+      // 'web+Kelvinsign' 钉面）。
+      var scheme = String(schemeArg).replace(/[A-Z]/g, function (c) {
+        return String.fromCharCode(c.charCodeAt(0) + 32);
+      });
+      if (_zwPHBlocked[scheme]) {
+        throw new _phDomEx("Failed to execute '" + methodName + "': The scheme '" + scheme + "' is blocked.", 'SecurityError');
+      }
+      var _phOk = !!_zwPHSafe[scheme];
+      if (!_phOk && scheme.lastIndexOf('web+', 0) === 0 && /^[a-z]+$/.test(scheme.slice(4))) _phOk = true;
+      if (!_phOk) {
+        throw new _phDomEx("Failed to execute '" + methodName + "': The scheme '" + scheme + "' is not allowed.", 'SecurityError');
+      }
+      var docUrl = (globalThis.document && globalThis.document.URL)
+        || (globalThis.location && globalThis.location.href) || 'https://wpt.test/';
+      var u;
+      try {
+        u = new globalThis.URL(String(urlArg), docUrl);
+      } catch (_ePHp) {
+        throw new _phDomEx("Failed to execute '" + methodName + "': The provided URL could not be parsed.", 'SyntaxError');
+      }
+      var pqf = String(u.pathname || '') + String(u.search || '') + String(u.hash || '');
+      if (pqf.indexOf('%s') < 0) {
+        throw new _phDomEx("Failed to execute '" + methodName + "': The provided URL does not contain '%s'.", 'SyntaxError');
+      }
+      var du = new globalThis.URL(docUrl);
+      if (String(u.protocol) !== String(du.protocol) || String(u.host) !== String(du.host)) {
+        throw new _phDomEx("Failed to execute '" + methodName + "': The provided URL is not same origin as the document.", 'SecurityError');
+      }
+      return String(u.href);
+    };
+    globalThis.Navigator.prototype.registerProtocolHandler = function (scheme, url, _title) {
+      var href = globalThis.__zwPHandlerValidate(scheme, url, 'registerProtocolHandler');
+      globalThis.__zwPHandlerRegistry[String(scheme).replace(/[A-Z]/g, function (c) {
+        return String.fromCharCode(c.charCodeAt(0) + 32);
+      })] = href;
+    };
+    globalThis.Navigator.prototype.unregisterProtocolHandler = function (scheme, url) {
+      var href = globalThis.__zwPHandlerValidate(scheme, url, 'unregisterProtocolHandler');
+      var key = String(scheme).replace(/[A-Z]/g, function (c) {
+        return String.fromCharCode(c.charCodeAt(0) + 32);
+      });
+      if (globalThis.__zwPHandlerRegistry[key] === href) delete globalThis.__zwPHandlerRegistry[key];
+    };
+  }
+
   // navigator 平台对象构造：字面量外层属性全为 own 数据属性（无访问器/展开），经
   // Object.create 挂 Navigator.prototype 后 Object.assign 逐键复制——own 面
   //（键序/可枚举性/值）与原字面量恒等，仅 [[Prototype]] 换 Navigator.prototype
