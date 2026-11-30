@@ -25206,6 +25206,9 @@
         if (_k30DocI && _k30DocI !== globalThis.document) _ceApplyConn(c, true, _k30DocI);
       }
     } catch (_k30cei) {}
+    // 刀102：跨域 insert adoption（`_zwK102AdoptInto`——spec pre-insert adopt 步，
+    // 同域 identity 比较零开销；appendChild 对偶面）。
+    _zwK102AdoptInto(node, c);
     return c;
   }
 
@@ -25256,6 +25259,9 @@
         value: node, writable: true, configurable: true,
       });
     } catch (_eR245dp) { try { _zwK91Set(c, 'parentNode',  node); } catch (_eR245as) {} }
+    // 刀102：跨域 append adoption（`_zwK102AdoptInto`——spec pre-insert adopt 步，
+    // 同域 identity 比较零开销）。
+    _zwK102AdoptInto(node, c);
     // R263：live-range 边界补偿（同 _zwMElInsertBefore 缺装面注；parentNode 落
     // 位后调用，R225 fragment 展平臂经递归逐子覆盖）。
     try { if (globalThis.__zwAdjustRangesForInsert) globalThis.__zwAdjustRangesForInsert(c); } catch (_eR263meA) {}
@@ -27652,6 +27658,17 @@
             var _zwSrcDoc = null;
             try { _zwSrcDoc = node.ownerDocument || null; } catch (_eToc0) { _zwSrcDoc = null; }
             node._zwContentsOwnerDoc = _zwTplOwnerDocFor(_zwSrcDoc);
+            // 刀102（wptfyi-html，2026-11-30）：contents 子树 ownerDocument 对齐本
+            // 视图——build 期印章（刀102 深树臂/part04 视图）的种子是 accessor
+            // 回落文档，而 R167/R173 根章（`_zwOwnerTree`）在 build 后才落，两读
+            // 键不同即两份裸文档身份断裂（探针 divOwn:data/双 0 子/identity:false
+            // 实证）。首读对齐＝身份锚唯一真源（幂等重盖嵌套模板链）。
+            // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+            try {
+              for (var _k102gi = 0; _k102gi < node.childNodes.length; _k102gi++) {
+                _zwRestampTplOwnerDoc(node.childNodes[_k102gi], node._zwContentsOwnerDoc);
+              }
+            } catch (_eK102g) {}
           }
           var frag = {
             nodeType: 11,
@@ -27697,6 +27714,9 @@
               if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_wcRm) {} }
               node.childNodes.push(c);
               _zwK91Set(c, 'parentNode',  node);
+              // 刀102：append 进 contents 即入 contents owner 域（spec pre-insert
+              // adopt 步——frag.ownerDocument 读数即 contents owner）。
+              _zwK102AdoptInto(frag, c);
               return c;
             },
             insertBefore: function (c, ref) {
@@ -27706,6 +27726,8 @@
               if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_wcRm2) {} }
               node.childNodes.splice(_wcIdx, 0, c);
               _zwK91Set(c, 'parentNode',  node);
+              // 刀102：同 appendChild——contents owner 域对齐。
+              _zwK102AdoptInto(frag, c);
               return c;
             },
             removeChild: function (c) {
@@ -29225,6 +29247,16 @@
           if (_mtc) node.childNodes.push(_mtc);
         }
       } catch (_eTn) {}
+      // 刀102：构建后自顶向下重盖 contents 子树 ownerDocument＝本模板的 contents
+      // owner（表达式与 part03 content getter 的 `_zwTplOwnerDocFor(node.ownerDocument
+      // || null)` 同源同缓存——身份锚成立）。构建期嵌套 template 的内层分支先盖了
+      // 主文档键 owner（外层 owner 印未落），本遍历序即 spec 逐层派生，自动纠偏。
+      try {
+        var _k102od = _zwTplOwnerDocFor(node.ownerDocument || null);
+        for (var _k102i = 0; _k102i < node.childNodes.length; _k102i++) {
+          _zwRestampTplOwnerDoc(node.childNodes[_k102i], _k102od);
+        }
+      } catch (_eK102o) {}
       return node;
     }
     if (typeof __zw_parse_html_child_nodes === 'function') {
@@ -29470,6 +29502,24 @@
         try { if (scripting === false) ck.__zwTreeScripting = false; } catch (_e5ds) {}
         node.childNodes.push(ck);
       }
+    }
+    // 刀102（wptfyi-html，2026-11-30）：template contents 归一——深树臂的 contents
+    // 子（html5lib 树把 contents 内联进 template children，本函数逐层构建）R167
+    // accessor 缺省回落主文档，与 content 视图 ownerDocument（`_zwTplOwnerDocFor`
+    // 按源文档缓存的裸文档）不同一——template-owner-document.html 223 案身份断言
+    // 全红根因。种子表达式与 content getter 同源同缓存；嵌套模板由
+    // `_zwRestampTplOwnerDoc` 自顶向下重盖（外层印章序即 spec 逐层派生，内层
+    // 先盖的主文档键印被自动纠偏）。模板自身 ownerDocument 不动（其属宿主树）。
+    // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+    if (String(node.tagName || '').toUpperCase() === 'TEMPLATE') {
+      try {
+        var _k102src = null;
+        try { _k102src = node.ownerDocument || null; } catch (_eK102sr) { _k102src = null; }
+        var _k102od = _zwTplOwnerDocFor(_k102src);
+        for (var _k102i = 0; _k102i < node.childNodes.length; _k102i++) {
+          _zwRestampTplOwnerDoc(node.childNodes[_k102i], _k102od);
+        }
+      } catch (_eK102o) {}
     }
     return node;
   }
@@ -29905,6 +29955,51 @@
     } catch (_eTofE) {
       return _makeDetachedDocument('');
     }
+  }
+  // 刀102（wptfyi-html，2026-11-30）：contents 子树 ownerDocument 归一——spec
+  // the-template-element「template contents owner document」：template 的 contents
+  // 子树 node document 是源文档的 contents owner（无 browsing context 裸文档，
+  // `_zwTplOwnerDocFor` 按源文档缓存）。构建期 R167 accessor 缺省回落主文档使
+  // `div.ownerDocument !== template.content.ownerDocument`（template-owner-document
+  // .html 223 案全红根因——身份比较）。自顶向下重盖 own 印：嵌套 template 先盖
+  // 宿主 owner 再取自身 contents owner（链式——嵌套模板的 node document 已是外层
+  // contents owner，其 contents owner 逐层派生）；元素/文本/注释同盖。R167 accessor
+  // 以 own data property 遮蔽（`_zwDocCreateElementFor` 同通道）。
+  // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+  function _zwRestampTplOwnerDoc(n, doc) {
+    if (!n || typeof n !== 'object') return;
+    var isTpl = String(n.tagName || '').toUpperCase() === 'TEMPLATE';
+    _zwK91Set(n, 'ownerDocument', doc);
+    var kids = n.childNodes;
+    if (!kids || !kids.length) return;
+    var kd = isTpl ? _zwTplOwnerDocFor(doc) : doc;
+    for (var i = 0; i < kids.length; i++) _zwRestampTplOwnerDoc(kids[i], kd);
+  }
+  // 刀102（wptfyi-html，2026-11-30）：跨域 append adoption——plain 世界 spec
+  // `concept-node-pre-insert` 的 adopt 步补齐（既有缺口：子 ownerDocument 停留旧域，
+  // template contents 子 append 进页面树后 href 基 URL 解析错域——s10k17 钉测③
+  // 域）。本域＝父链首个 ownerDocument 读数（R167/R173 槽章后树内节点读数正确）；
+  // 父为 TEMPLATE 时域取其 contents owner（contents 内联 childNodes 形态，append
+  // 进 template 即入 contents）。同域 append 零开销（identity 比较，stamp 保留）；
+  // 子树重指走 `_zwRestampTplOwnerDoc`（嵌套模板 contents owner 链式派生）。
+  // https://dom.spec.whatwg.org/#concept-node-pre-insert
+  function _zwK102AdoptInto(parent, c) {
+    if (!c || typeof c !== 'object') return;
+    var cur = parent, guard = 0, doc = null;
+    while (cur && guard++ < 64) {
+      try { doc = cur.ownerDocument || null; } catch (_eK102p) { doc = null; }
+      if (doc) break;
+      try { cur = cur.parentNode; } catch (_eK102p2) { break; }
+    }
+    if (!doc) return;
+    try {
+      if (parent.nodeType === 1 && String(parent.tagName || '').toUpperCase() === 'TEMPLATE') {
+        doc = _zwTplOwnerDocFor(doc);
+      }
+    } catch (_eK102t) {}
+    try {
+      if (c.ownerDocument !== doc) _zwRestampTplOwnerDoc(c, doc);
+    } catch (_eK102a) {}
   }
   // 刀㊲（wptfyi-dom，trusted-types-createHTMLDocument 5F 簇）：detached 文档 createElement
   // 提取为 doc 参数化助手——工厂方法与 DOMParser/XHR 快照文档（_zwParsedDoc）共用同一
@@ -30771,7 +30866,15 @@ return e;
                   } catch (_e368m2) {}
                 }
                 var k3 = n3.childNodes;
-                if (k3 && typeof k3.length === 'number') {
+                // 刀102（wptfyi-html，2026-11-30）：template contents 不随本走查下钻
+                // ——contents 子的 node document 是 contents owner document（spec
+                // the-template-element），工厂 body.appendChild 的**同文档** append
+                // 也走本臂，重指会覆盖 contents owner 印（ownerDocument 身份断裂，
+                // template-owner-document.html loop 案根因；探针 C elOwn data→accessor
+                // 实证）。模板自身照常盖章（其确属宿主文档）。
+                // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+                if (k3 && typeof k3.length === 'number'
+                    && !(n3.nodeType === 1 && String(n3.tagName || '').toUpperCase() === 'TEMPLATE')) {
                   for (var i3 = 0; i3 < k3.length; i3++) _r368adoptMerge(k3[i3]);
                 }
               })(c);
@@ -30841,7 +30944,11 @@ return e;
               } catch (_e191b2) {}
             }
             var k2 = n2.childNodes;
-            if (k2 && typeof k2.length === 'number') {
+            // 刀102：同 _r368adoptMerge——template contents 不随 adopt 走查下钻
+            //（同文档 append 亦重指会剥 contents owner 印，identity 断裂）。
+            // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+            if (k2 && typeof k2.length === 'number'
+                && !(n2.nodeType === 1 && String(n2.tagName || '').toUpperCase() === 'TEMPLATE')) {
               for (var i2 = 0; i2 < k2.length; i2++) _r191adoptBody(k2[i2]);
             }
           })(c);
@@ -31523,7 +31630,12 @@ return e;
             }
           } catch (_e191a) {}
           var k191 = n.childNodes;
-          if (k191 && typeof k191.length === 'number') {
+          // 刀102：同 _r191adoptBody——template contents 不随 adopt 走查下钻
+          //（contents 子 node document＝contents owner document，重指剥印即
+          // identity 断裂）。
+          // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+          if (k191 && typeof k191.length === 'number'
+              && !(n.nodeType === 1 && String(n.tagName || '').toUpperCase() === 'TEMPLATE')) {
             for (var ci191 = 0; ci191 < k191.length; ci191++) adoptAll191(k191[ci191]);
           }
         })(c);

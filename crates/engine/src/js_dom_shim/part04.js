@@ -2240,6 +2240,20 @@
                   // 深度即翻转 solo/pair 通过率）。先置缓存使重入读命中同一活数组
                   //（对象身份稳定），scan 单次收敛、树序第一 open 胜出口径不变。
                   try { proxy._zwTplContentKids = _r145Built; } catch (_eTkEarly) {}
+                  // 刀102（wptfyi-html，2026-11-30）：contents 子树 ownerDocument 归一
+                  // ——视图 children（_zwMBuildDeepEntry 产物）R167 accessor 缺省回落
+                  // 主文档，与视图 ownerDocument（`proxy._zwTplOwnerDoc`＝
+                  // `_zwTplOwnerDocFor(proxy.ownerDocument)`，与 content getter 同源同
+                  // 缓存）不同一——template-owner-document.html rendered/iframe 世界
+                  // 身份断言（`element.ownerDocument === content.ownerDocument`）红面。
+                  // 链式重盖（嵌套模板逐层派生）；模板自身印不动。R4100 纪律：本遍历
+                  // 只读 plain childNodes 数组，无 `_tplContent` getter 重入面。
+                  // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+                  try {
+                    for (var _k102pi = 0; _k102pi < _r145Built.length; _k102pi++) {
+                      _zwRestampTplOwnerDoc(_r145Built[_k102pi], proxy._zwTplOwnerDoc);
+                    }
+                  } catch (_eK102pv) {}
                   // R4100（encoding-legacy-mb M3 甄别）：contents 深条目物化后的 parse-face
                   // details name= 互斥 + parser-open toggle 排程——host 解析产物不裁决互斥
                   //（深 JSON 双 open 实证），其余 markup 面的裁决在 __zwCeAttachForAdded /
