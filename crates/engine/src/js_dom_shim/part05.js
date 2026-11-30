@@ -21594,6 +21594,38 @@
   } catch (_e37wd) {
     globalThis.Window = Window;
   }
+  // 刀102'：Window.event 规范 own 访问器（dom.idl partial Window
+  // `[Replaceable] readonly attribute (Event or undefined) event`）。旧形＝dispatch
+  // 赋值建 own 数据属性（gOPD 无 get）→ idlharness is_global 分支
+  // 「"event" must have a getter expected "function" but got "undefined"」。
+  // global 接口成员约束（idlharness is_global 分支 + do_interface_attribute_asserts）：
+  // own 落 globalThis（**不得落 Window.prototype**——assert_false in prototype）；
+  // getter.call(undefined) 免接收者返回 current event（「Gets on a global should
+  // not require an explicit this」）；desc.get/set.call({}) 抛 TypeError（非
+  // LegacyLenientThis）；[Replaceable] → setter 须在（length 1、name 'set event'）。
+  // 内部闭包槽存储（非 Replaceable 字面 CreateDataProperty——访问器永久保持；
+  // Chrome 赋值后 own 仍 accessor 同形）。part01b/part03 M3 XV/part05 各 dispatch
+  // save/restore 赋值对经 setter/getter 兼容（赋值即 setter 写槽、读取即 getter）。
+  // https://html.spec.whatwg.org/multipage/window-object.html#dom-window-event
+  var _zwK102EvGet = function () {
+    if (this !== undefined && this !== null && !(this instanceof Window)) {
+      throw new TypeError('Illegal invocation');
+    }
+    return _zwK102CurEv;
+  };
+  var _zwK102EvSet = function (v) {
+    if (this !== undefined && this !== null && !(this instanceof Window)) {
+      throw new TypeError('Illegal invocation');
+    }
+    _zwK102CurEv = v;
+  };
+  var _zwK102CurEv;
+  try {
+    Object.defineProperty(_zwK102EvGet, 'name', { value: 'get event', configurable: true });
+    Object.defineProperty(_zwK102EvSet, 'name', { value: 'set event', configurable: true });
+  } catch (_e102en) {}
+  Object.defineProperty(globalThis, 'event',
+    { get: _zwK102EvGet, set: _zwK102EvSet, enumerable: true, configurable: true });
   // 引擎语义探测（R76 `_zwV8ProxySetSemantics` 同款单次直测）：**变量解析**对「原型链
   // 上的 Proxy」的缺失判定路径。临时给 globalThis 挂一层 miss 恒返 undefined 的透明
   // Proxy，读一个保证缺席的自由变量：按 spec/V8，全局变量解析沿 [[GetOwnProperty]]/

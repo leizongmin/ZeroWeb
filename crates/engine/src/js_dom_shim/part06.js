@@ -7760,6 +7760,15 @@
       e._zwResolver = resolver || null;
       return e;
     },
+    // 刀102'：`document.createNSResolver(nodeResolver)`——spec 直返 nodeResolver 本身
+    // （Document 作 XPathNSResolver 用）。旧 routed 桩委托自环恒抛 Illegal invocation
+    //（k80 注记同款病面——刀94 修了 createExpression 漏本方法），XPathNSResolver 是
+    // callback 接口（idlharness 对象断言无独立 test 包装）→ 断言归属 'idl_test setup'
+    // 键 FAIL ×2（include/exclude 两 variant）。
+    // https://dom.spec.whatwg.org/#dom-xpathevaluatorbase-creatensresolver
+    createNSResolver: function (nodeResolver) {
+      return nodeResolver || null;
+    },
     createElement: function(tag, options) {
       tag = String(tag);
       // spec `dom-document-createelement` validate：非法标签名（空/首字符非 name-start）→
@@ -12063,6 +12072,157 @@
     // https://webidl.spec.whatwg.org/#es-namespaces
     Object.defineProperty(globalThis, 'XPathExpression',
       { value: _k94Xpe, writable: true, enumerable: false, configurable: true });
+  }
+  // 刀102'：XPathEvaluator constructible（dom.idl interface-xpathevaluator：
+  // [Exposed=Window] interface XPathEvaluator { constructor(); } includes
+  // XPathEvaluatorBase——createExpression/createNSResolver/evaluate 混入原型 own 面）。
+  // 旧缺席由 part16-idl-proto 缺席臂建 Illegal constructor → setup 表达式
+  // `new XPathEvaluator()` 抛异常，idlharness test() 提前中断掩盖对象断言域
+  //（setup 修复暴露 8 键：primary / proper-type×3 / too-few×3 / Stringification）。
+  // 方法面委托 doc.createExpression/_xpathRun 既有通道（刀94 同源）；arity 守卫
+  // 走 k94 getElementById 同款（too-few must throw TypeError 断言面）。
+  // https://dom.spec.whatwg.org/#interface-xpathevaluator
+  if (!globalThis.XPathEvaluator) {
+    var _k102Xpev = function XPathEvaluator() {
+      // 接口对象非 new 调用抛 TypeError（idlharness interface-object 面
+      //「didn't throw TypeError when called as a function」）。
+      if (!(this instanceof _k102Xpev)) {
+        throw new TypeError('Illegal constructor');
+      }
+    };
+    try {
+      Object.defineProperty(_k102Xpev.prototype, Symbol.toStringTag,
+        { value: 'XPathEvaluator', configurable: true });
+    } catch (_e102xt) {}
+    var _k102XcE = function createExpression (expression, resolver) {
+      if (!(this instanceof _k102Xpev)) {
+        throw new TypeError('Illegal invocation');
+      }
+      if (arguments.length < 1) {
+        throw new TypeError('Failed to execute \'createExpression\': 1 argument required, but only ' + arguments.length + ' present');
+      }
+      var e = Object.create((globalThis.XPathExpression && globalThis.XPathExpression.prototype) || Object.prototype);
+      e._zwExpr = String(expression);
+      e._zwResolver = resolver || null;
+      return e;
+    };
+    var _k102XcR = function createNSResolver (nodeResolver) {
+      if (!(this instanceof _k102Xpev)) {
+        throw new TypeError('Illegal invocation');
+      }
+      if (arguments.length < 1) {
+        throw new TypeError('Failed to execute \'createNSResolver\': 1 argument required, but only ' + arguments.length + ' present');
+      }
+      return nodeResolver || null;
+    };
+    var _k102Xev = function evaluate (expression, contextNode, _resolver, type, _result) {
+      if (!(this instanceof _k102Xpev)) {
+        throw new TypeError('Illegal invocation');
+      }
+      if (arguments.length < 2) {
+        throw new TypeError('Failed to execute \'evaluate\': 2 arguments required, but only ' + arguments.length + ' present');
+      }
+      var ctx = contextNode || globalThis.document.documentElement;
+      return _xpathMakeResult(_xpathRun(expression, ctx), (type == null) ? 0 : (type | 0));
+    };
+    // .length 覆写＝IDL 最小重载数（createExpression required 1 / evaluate
+    // required 2——do_member_operation_asserts「property has wrong .length」）。
+    // .name 由具名函数表达式推断（匿名赋值形 name '' 断言面）。
+    try { Object.defineProperty(_k102XcE, 'length', { value: 1, configurable: true }); } catch (_e102xl1) {}
+    try { Object.defineProperty(_k102Xev, 'length', { value: 2, configurable: true }); } catch (_e102xl2) {}
+    _k102Xpev.prototype.createExpression = _k102XcE;
+    _k102Xpev.prototype.createNSResolver = _k102XcR;
+    _k102Xpev.prototype.evaluate = _k102Xev;
+    Object.defineProperty(globalThis, 'XPathEvaluator',
+      { value: _k102Xpev, writable: true, enumerable: false, configurable: true });
+  }
+  // 刀102'：XSLTProcessor constructible（dom.idl interface-xsltprocessor：
+  // constructor() + 8 方法；旧缺席同 XPathEvaluator 病面——setup 短路掩盖 16 键）。
+  // 参数存储四方法按参数表直实现（setParameter/getParameter/removeParameter/
+  // clearParameters/reset——无引擎依赖）；importStylesheet 存样式表节点接收；
+  // transform 两方法引擎未建（FIXME：XSLT 处理器挂账），arity 守卫后抛 TypeError
+  //（页面旧形 ReferenceError「XSLTProcessor is not defined」同 F 形不翻绿）。
+  // https://dom.spec.whatwg.org/#interface-xsltprocessor（WPT dom.idl 携带面）
+  if (!globalThis.XSLTProcessor) {
+    var _k102Xsl = function XSLTProcessor() {
+      if (!(this instanceof _k102Xsl)) {
+        throw new TypeError('Illegal constructor');
+      }
+      this._zwSheet = null;
+      this._zwParams = {};
+    };
+    try {
+      Object.defineProperty(_k102Xsl.prototype, Symbol.toStringTag,
+        { value: 'XSLTProcessor', configurable: true });
+    } catch (_e102st) {}
+    // 操作函数统一形：具名（.name 断言面）＋length 对齐 IDL 最小重载数＋
+    // brand check（idlharness do_member_operation_asserts this=null 调用须
+    // TypeError——匿名赋值形三面全失：name ''/无守卫/wrong-receiver 静默）。
+    var _k102XiS = function importStylesheet (style) {
+      if (!(this instanceof _k102Xsl)) throw new TypeError('Illegal invocation');
+      if (arguments.length < 1) {
+        throw new TypeError('Failed to execute \'importStylesheet\': 1 argument required, but only ' + arguments.length + ' present');
+      }
+      this._zwSheet = style;
+    };
+    var _k102XtF = function transformToFragment (source, output) {
+      if (!(this instanceof _k102Xsl)) throw new TypeError('Illegal invocation');
+      if (arguments.length < 2) {
+        throw new TypeError('Failed to execute \'transformToFragment\': 2 arguments required, but only ' + arguments.length + ' present');
+      }
+      // FIXME: XSLT 引擎未建（libxslt 级处理面）；Chrome 有支持，本位抛错。
+      throw new TypeError('XSLT processing is not implemented');
+    };
+    var _k102XtD = function transformToDocument (source) {
+      if (!(this instanceof _k102Xsl)) throw new TypeError('Illegal invocation');
+      if (arguments.length < 1) {
+        throw new TypeError('Failed to execute \'transformToDocument\': 1 argument required, but only ' + arguments.length + ' present');
+      }
+      // FIXME: XSLT 引擎未建；同 transformToFragment。
+      throw new TypeError('XSLT processing is not implemented');
+    };
+    var _k102XsP = function setParameter (namespaceURI, localName, value) {
+      if (!(this instanceof _k102Xsl)) throw new TypeError('Illegal invocation');
+      if (arguments.length < 3) {
+        throw new TypeError('Failed to execute \'setParameter\': 3 arguments required, but only ' + arguments.length + ' present');
+      }
+      this._zwParams[String(namespaceURI) + '|' + String(localName)] = value;
+    };
+    var _k102XgP = function getParameter (namespaceURI, localName) {
+      if (!(this instanceof _k102Xsl)) throw new TypeError('Illegal invocation');
+      if (arguments.length < 2) {
+        throw new TypeError('Failed to execute \'getParameter\': 2 arguments required, but only ' + arguments.length + ' present');
+      }
+      var v = this._zwParams[String(namespaceURI) + '|' + String(localName)];
+      return v === undefined ? null : v;
+    };
+    var _k102XrP = function removeParameter (namespaceURI, localName) {
+      if (!(this instanceof _k102Xsl)) throw new TypeError('Illegal invocation');
+      if (arguments.length < 2) {
+        throw new TypeError('Failed to execute \'removeParameter\': 2 arguments required, but only ' + arguments.length + ' present');
+      }
+      delete this._zwParams[String(namespaceURI) + '|' + String(localName)];
+      return true;
+    };
+    var _k102XcP = function clearParameters () {
+      if (!(this instanceof _k102Xsl)) throw new TypeError('Illegal invocation');
+      this._zwParams = {};
+    };
+    var _k102Xrs = function reset () {
+      if (!(this instanceof _k102Xsl)) throw new TypeError('Illegal invocation');
+      this._zwParams = {};
+      this._zwSheet = null;
+    };
+    _k102Xsl.prototype.importStylesheet = _k102XiS;
+    _k102Xsl.prototype.transformToFragment = _k102XtF;
+    _k102Xsl.prototype.transformToDocument = _k102XtD;
+    _k102Xsl.prototype.setParameter = _k102XsP;
+    _k102Xsl.prototype.getParameter = _k102XgP;
+    _k102Xsl.prototype.removeParameter = _k102XrP;
+    _k102Xsl.prototype.clearParameters = _k102XcP;
+    _k102Xsl.prototype.reset = _k102Xrs;
+    Object.defineProperty(globalThis, 'XSLTProcessor',
+      { value: _k102Xsl, writable: true, enumerable: false, configurable: true });
   }
   // 刀94：主文档 implementation own 工厂方法副本 mask（idlharness DOMImplementation
   // 接收者 createDocument/createDocumentType/createHTMLDocument 三行）——链上
