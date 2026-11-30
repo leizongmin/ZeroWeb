@@ -1301,4 +1301,35 @@
     }
   })();
 
+  // 刀101'：核心 DOM 接口 @@toStringTag（WebIDL §3.6.9.1 interface prototype object：
+  // toStringTag own non-writable non-enumerable configurable——defineProperty 仅
+  // value + configurable:true 时 writable/enumerable 缺省 false 恰合，Attr/PluginArray
+  // 同款先例）。缺失使 Object.prototype.toString 回落 '[object Object]'——WPT
+  // idlharness assert_class_string 族（dom 电池 140F 中 Stringification 24 行）。
+  // 放置在拼接序末 part（全部接口装配完成后）：globalThis.X 未装配域 try-catch
+  // 静默跳过，不在装配点断言存在性。已有 trap 层拦截域（HTMLCollection/NodeList
+  // 部分视图）own 读优先不受扰，prototype 钉仅兜原型链缺口。
+  // https://webidl.spec.whatwg.org/#interface-prototype-object
+  (function () {
+    if (typeof Symbol === 'undefined' || !Symbol.toStringTag) return;
+    var _k101Ifaces = [
+      'Range', 'HTMLCollection', 'Comment', 'DocumentFragment', 'NodeIterator',
+      'Text', 'TreeWalker', 'DocumentType', 'XPathResult', 'DOMImplementation',
+      'NodeList', 'Element', 'AbortController', 'AbortSignal', 'CustomEvent',
+      'Document', 'EventTarget', 'XMLDocument', 'ProcessingInstruction'
+    ];
+    for (var _k101i = 0; _k101i < _k101Ifaces.length; _k101i++) {
+      (function (nm) {
+        var it = globalThis[nm];
+        if (!it || typeof it !== 'function' || !it.prototype) return;
+        var d = null;
+        try { d = Object.getOwnPropertyDescriptor(it.prototype, Symbol.toStringTag); } catch (_e101g) {}
+        if (d && d.value === nm) return;
+        try {
+          Object.defineProperty(it.prototype, Symbol.toStringTag, { value: nm, configurable: true });
+        } catch (_e101t) {}
+      })(_k101Ifaces[_k101i]);
+    }
+  })();
+
 })();
