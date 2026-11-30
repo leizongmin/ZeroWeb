@@ -8020,7 +8020,11 @@
       // 刀94：createElementNS 产物同款 mask（Element 接收者 NS 族 getAttributeNS/
       // setAttributeNS 等 8 行少参门；idlharness element 接收者经 createElement 臂，
       // 此臂闭合 createElementNS 产物自身的同型面）。
-      return _zwIdlOwnMask(_nsEl);
+      // 刀96：页面形注册——NS 元素可作父，`_parentNodeFor` 反链消费经 `_zwPageFace`
+      // 返回页面形（身份断言以页面持有对象为准）。
+      var _k96nsMask = _zwIdlOwnMask(_nsEl);
+      try { if (typeof _zwPageFacePut === 'function' && _nsEl && _nsEl.__zwHandle) _zwPageFacePut(_nsEl.__zwHandle, _k96nsMask); } catch (_e96ns) {}
+      return _k96nsMask;
     },
     // R3023：`document.createAttribute(name)`——建 Attr 节点（nodeType 2，value=''）。供 setAttributeNode /
     // element.attributes.setNamedItem(attr) 用法（属性库 / 序列化库高频）。真 Attr 实例（经 _zwMakeAttr，
@@ -9560,7 +9564,11 @@
       var handle = __zw_create_document_fragment();
       if (handle) _fragmentHandles[handle] = true;
       // 刀94：同 createTextNode（DocumentFragment/Node 行——链上未标记影子层门壳化）。
-      return _zwIdlOwnMask(_wrapHandle(handle));
+      // 刀96：页面形注册——df 是可作父的工厂产物（parentElement/getRootNode 身份
+      // 断言面），`_parentNodeFor` 反链消费经 `_zwPageFace` 返回页面形。
+      var _k96dfMask = _zwIdlOwnMask(_wrapHandle(handle));
+      try { if (typeof _zwPageFacePut === 'function' && handle) _zwPageFacePut(handle, _k96dfMask); } catch (_e96df) {}
+      return _k96dfMask;
     },
     // `document.adoptNode(node)`（R2818）——跨文档收养。单文档沙箱 → identity no-op（spec：同文档 adopt
     // 返节点自身）。返节点（不抛，feature-detection / 库跨文档逻辑兼容）。

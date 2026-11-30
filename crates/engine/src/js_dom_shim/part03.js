@@ -23940,6 +23940,24 @@
     return false;
   }
 
+  // 刀96：工厂产物**页面形注册表**——工厂出口 mask proxy 每调用产新 Proxy（无 sel 域
+  // `_proxyCache` 等价物），页面持有 mask 形而 `_zwNodeParent` 反链消费走 `_wrapHandle`
+  // 返回缓存 wrapper 形——`assert_equals(el.parentNode, frag)` 身份分裂（k96diag 探针
+  // ident=false/handleEq=true；this 形 defineProperty 被 wrapper get trap 证伪 dp=no，
+  // target own accessor 不进读面）。登记点＝能作父且被 mask 的工厂（df/createElementNS）；
+  // 叶子/非 Node（text/comment/PI/range/walker/attr）作不了父不登记。条目泄漏与
+  // `_zwNodeParent`/`_handleChildren` 同量级（handle 键普通对象），同法接受。
+  var _zwPageFace = null;
+  function _zwPageFaceOf(handle) {
+    if (!_zwPageFace) return undefined;
+    return _zwPageFace[handle];
+  }
+  // 工厂出口登记（part06 df/createElementNS 调用；惰性初始化——part03 顶层先于
+  // part06 eval，eager 赋值期不可用，刀94 v5 教训）。
+  function _zwPageFacePut(handle, face) {
+    if (!_zwPageFace) _zwPageFace = {};
+    _zwPageFace[handle] = face;
+  }
   function _parentNodeFor(sel, handle, elementOnly) {
     // R34xx：本地移除标记优先——remove() 后（mutation 未应用）parentNode 返 null。
     if (_zwIsRemoved(sel)) return null;
@@ -23971,6 +23989,11 @@
         if (_npl.parentSel) return _wrapSelector(_npl.parentSel);
         if (_npl.parentHandle) {
           if (elementOnly && _fragmentHandles && _fragmentHandles[_npl.parentHandle]) return null;
+          // 刀96：父是工厂产物（df/NS 元素）时优先返回页面形 mask proxy——身份断言
+          // （assert_equals/===）以页面持有对象为准；数据槽转发同值（_zwSameNode 归一
+          // 已通，内部消费零行为差）。
+          var _k96face = _zwPageFaceOf(_npl.parentHandle);
+          if (_k96face !== undefined) return _k96face;
           return _wrapHandle(_npl.parentHandle);
         }
         // R180（js-dom M4）：plain 父（template.content 克隆树等 _zwMEl 容器）——
