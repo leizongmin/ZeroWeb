@@ -9124,11 +9124,14 @@
   // 把一条 mutation 记录投递给观测该 id 且 options 匹配的 observer。
   // requireSubtree=true（祖先 id 路径）时仅投递 opts.subtree===true 的 observer（spec：subtree 才接收后代 mutation）。
   // 每个 observer 拿独立 record 副本（target 指向各自 observe() 时的 proxy）。
-  function _mo_deliverToId(id, baseRecord, requireSubtree) {
+  function _mo_deliverToId(id, baseRecord, requireSubtree, onlyObs) {
     if (id == null) return;
     var observers = globalThis.__zw_mo_observers;
     for (var i = 0; i < observers.length; i++) {
       var obs = observers[i];
+      // 刀107'：onlyObs 定向投递——边界补回放按 observer 各自已发集合成 record，
+      // 仅投目标 observer（同站其余 observer 的可见段由各自边界轮次覆盖）。
+      if (onlyObs && obs !== onlyObs) continue;
       var opts = obs._targets[id];
       if (!opts) continue;
       if (requireSubtree && !opts.subtree) continue; // R3026：祖先 id 须 subtree observer
@@ -9286,18 +9289,18 @@
   // document.currentScript 为位置锚，合成「注册点之后的解析插入」childList record。
   function _moReplayParseBacklog() {
     try {
-      if (typeof document === 'undefined' || !document.currentScript) return;
+      if (typeof document === 'undefined' || !document.currentScript) return null;
       var cs = document.currentScript;
       var parent = cs.parentNode;
-      if (!parent || (parent.nodeType !== 1)) return;
+      if (!parent || (parent.nodeType !== 1)) return null;
       var parentSel = parent.__zwSelector, parentHandle = parent.__zwHandle;
-      if (!parentSel && !parentHandle) return;
+      if (!parentSel && !parentHandle) return null;
       // 保守门②：仅 body 直下脚本回放（嵌套脚本——如 div 内 script——的后续兄弟在流式
       // 解析下尚未插入，回放会引入测试不期望的 spurious record；removal 用例的剩余断言面
-      // 属 parse-position 可见性架构域，见 R387 注记）。
-      if (_realTag(parentSel, parentHandle) !== 'BODY') return;
+      // 属 parse-position 可见性架构域，见 R387 注记——刀107' 边界补回放覆盖其 script 面）。
+      if (_realTag(parentSel, parentHandle) !== 'BODY') return null;
       var kids = _childNodeList(parentSel, parentHandle);
-      if (!kids || !kids.length) return;
+      if (!kids || !kids.length) return null;
       // 定位 currentScript：proxy 缓存使 identity 可靠；sel/handle 串比较兜底。
       var csIdx = -1;
       for (var i = 0; i < kids.length; i++) {
@@ -9305,9 +9308,10 @@
             || (cs.__zwSelector && kids[i].__zwSelector === cs.__zwSelector)
             || (cs.__zwHandle && kids[i].__zwHandle === cs.__zwHandle)) { csIdx = i; break; }
       }
-      if (csIdx < 0) return;
+      if (csIdx < 0) return null;
       var parentProxy = _makeProxy(parentSel, parentHandle);
       var prev = cs;
+      var _k107last = null;
       for (var j = csIdx + 1; j < kids.length; j++) {
         var el = kids[j];
         if (!el) continue;
@@ -9318,6 +9322,7 @@
           removedNodes: [],
           previousSibling: prev,
         }, true);
+        _k107last = el;
         // 段内元素若为 script：其解析期文本子（script 的代码内容）单发一条
         // target=script 的 record（流式解析下 script 元素插入与其文本子插入是两条记录）。
         if (_realTag(el.__zwSelector, el.__zwHandle) === 'SCRIPT') {
@@ -9330,11 +9335,218 @@
               removedNodes: [],
             }, true);
           }
-          break; // 段边界：含首个 script 后止
+          // 段边界：含首个 script 后止；返回边界 script（observe 侧种子进已发集——
+          // 刀107' 边界补回放到点不重发）。
+          return el;
         }
         prev = el;
       }
+      return _k107last;
     } catch (_e387r) { /* 回放失败静默（保守——不阻断 observe 注册） */ }
+    return null;
+  }
+
+  // 刀107'：跨构造形同节点判（identity 优先，sel/handle 键回退——R294 removeChild 同款
+  // 判据；native 通道 record 兄弟经 `_makeProxy(sel, null)` 重建，`===` 跨形失配）。
+  function _k107sameNode(a, b) {
+    if (a === b) return true;
+    if (!a || !b) return false;
+    try {
+      if (a.__zwHandle && b.__zwHandle && String(a.__zwHandle) === String(b.__zwHandle)) return true;
+      if (a.__zwSelector && b.__zwSelector && String(a.__zwSelector) === String(b.__zwSelector)) return true;
+    } catch (_e107k) {}
+    return false;
+  }
+
+  // 刀107'：解析前沿边界补回放——「removal of parent during parsing」callback 2 面。
+  // 真实流式解析下，下一 script 元素的**插入**发生在当前脚本执行完之后、其自身执行
+  // 之前，对执行期间注册的 document 级 observer 可见（WPT 期望 callback 2 = s012 元素
+  // 插入 + 文本子两条 record）；本仓整树预物化架构无此插入事件（R387 observe 期回放
+  // 只覆盖注册点同父段——s011 嵌套 d01 内门 bail）。宿主 `__zw_set_current_script`
+  // 边界＝流式解析推进到下一 script 的等价时刻：此处按前沿 script 合成它的插入
+  // record（target=父、previousSibling=融合视图前邻——d01 已移除即 n012，流式位面
+  // 语义）+ 解析期文本子 record，**同步**投递（`_moFlushObserversNow`＝执行前
+  // checkpoint 模拟；微任务调度会落至脚本执行之后，被脚本首句 disconnect 清队吞掉）。
+  // 去重＝每 observer 已发集 `_k107ParseEmitted`（observe 期 R387 回放以其边界 script
+  // 种子——同一前沿 script 全档至多补发一次）；前沿 removed（自身或祖先——`_zwIsRemovedNode`
+  // 含链判）或运行时盖章（动态脚本插入已走 notify）不补发。段内非 script 解析节点
+  //（如 s003 与 s012 间的 n012/d01）不补发——R387 同款欠覆盖（corpus 无断言面），
+  // 架构域挂账不变。调用点：part06 `__zw_set_current_script`（classic 解析脚本投递窗）。
+  function _moReplayFrontierAdvance(frontierEl) {
+    try {
+      if (!frontierEl || frontierEl.nodeType !== 1) return;
+      if (typeof _mo_deliverToId !== 'function' || typeof _childNodeList !== 'function' || typeof _makeProxy !== 'function') return;
+      if (typeof _zwIsRemovedNode === 'function' && _zwIsRemovedNode(frontierEl)) return;
+      if (typeof _zwRuntimeStamped === 'function' && _zwRuntimeStamped(frontierEl)) return;
+      var observers = globalThis.__zw_mo_observers;
+      if (!observers || !observers.length) return;
+      var _k107pp = frontierEl.parentNode;
+      if (!_k107pp) return;
+      var _k107any = false;
+      for (var _k107fi = 0; _k107fi < observers.length; _k107fi++) {
+        var _k107obs = observers[_k107fi];
+        var _k107opts = _k107obs._targets ? _k107obs._targets['doc'] : null;
+        if (!_k107opts || !_k107opts.subtree || !_k107opts.childList) continue;
+        if (_k107EmittedHas(_k107obs, frontierEl)) continue;
+        _k107EmittedAdd(_k107obs, frontierEl);
+        var _k107prev = null;
+        try {
+          var _k107pk = _childNodeList(_k107pp.__zwSelector, _k107pp.__zwHandle);
+          if (_k107pk && _k107pk.length) {
+            for (var _k107pi = 0; _k107pi < _k107pk.length; _k107pi++) {
+              if (_k107sameNode(_k107pk[_k107pi], frontierEl)) {
+                _k107prev = _k107pi > 0 ? _k107pk[_k107pi - 1] : null;
+                break;
+              }
+            }
+          }
+        } catch (_e107pv) {}
+        _mo_deliverToId('doc', {
+          type: 'childList',
+          _r188Target: _k107pp,
+          addedNodes: [frontierEl],
+          removedNodes: [],
+          previousSibling: _k107prev || null,
+        }, true, _k107obs);
+        _k107any = true;
+        // 前沿 script 的解析期文本子单发 target=script record（R387 同形——元素插入与
+        // 文本子插入是两条记录）。
+        if (_realTag(frontierEl.__zwSelector, frontierEl.__zwHandle) === 'SCRIPT') {
+          var _k107sk = _childNodeList(frontierEl.__zwSelector, frontierEl.__zwHandle);
+          if (_k107sk && _k107sk.length && _k107sk[0].nodeType === 3) {
+            _mo_deliverToId('doc', {
+              type: 'childList',
+              _r188Target: frontierEl,
+              addedNodes: [_k107sk[0]],
+              removedNodes: [],
+            }, true, _k107obs);
+          }
+        }
+      }
+      if (_k107any && typeof _moFlushObserversNow === 'function') _moFlushObserversNow();
+    } catch (_e107fa) { /* 边界补回放失败静默（不阻断脚本投递） */ }
+  }
+  // 刀107'：边界已发集键表（sel/handle 双键——观测/回放对象可能为重建 proxy 形）。
+  function _k107EmittedAdd(obs, n) {
+    try {
+      if (!obs._k107ParseEmitted) obs._k107ParseEmitted = {};
+      if (n && n.__zwSelector) obs._k107ParseEmitted['s:' + n.__zwSelector] = true;
+      if (n && n.__zwHandle) obs._k107ParseEmitted['h:' + n.__zwHandle] = true;
+    } catch (_e107ea) {}
+  }
+  function _k107EmittedHas(obs, n) {
+    try {
+      if (!obs._k107ParseEmitted) return false;
+      if (n && n.__zwSelector && obs._k107ParseEmitted['s:' + n.__zwSelector]) return true;
+      if (n && n.__zwHandle && obs._k107ParseEmitted['h:' + n.__zwHandle]) return true;
+    } catch (_e107eh) {}
+    return false;
+  }
+
+  // 刀107'：childList record 兄弟字段的**解析位面钳制**（配合上方 `_zwRuntimeInserted`
+  // 盖章表）。spec：MutationRecord 的 previousSibling/nextSibling＝mutation 时刻树位
+  // 快照——流式解析下＝解析位面；本仓预物化架构下按全树计算会把积压兄弟读进 record
+  //（WPT MutationObserver-document 实证：s002 内动态 appendChild 到 body 的 record
+  // prev 得文档尾 T"\n"（期望 s002）；s011 内 removeChild(d01) 的 record next 得
+  // s012（期望 null）——两失败同一根因）。钳制规则：仅 childList record、仅 classic
+  // 解析脚本执行窗（idx 通道 ≥0；嵌套动态脚本窗内宿主 idx 仍持外层解析脚本＝前沿）：
+  //   - 前沿 F＝`_zwCurrentScriptEl`（__zw_set_current_script 投递期身份快照，与活
+  //     列表序解耦——removed-of-parent 形下执行中脚本随祖先被摘，idx→活列表再解析
+  //     会错锚；快照缺失回落 idx 通道）在容器内的顶层祖先；容器不含前沿 → 不钳
+  //     （保守零扰动）；
+  //   - 兄弟可见性＝其容器内顶层祖先 idx ≤ fIdx（解析序在前沿前）或已运行时盖章；
+  //   - next 落积压区 → null；prev 落积压区 → 向前扫至首个可见兄弟（自然止于 F）
+  //     或 null。运行时兄弟（JS 插入，盖章）不受钳——脚本连发 append 的链式 prev
+  //     语义保持；
+  //   - detach 链分支：前沿（执行中脚本）位于本 record removedNodes 子树内
+  //    （「removal of parent during parsing」形——s011 摘自身祖先 d01，前沿链
+  //     parentNode 撞移除边界取 null，无法爬至容器）时前沿槽位已空缺：next 非空
+  //     且未盖章即积压 → null；prev 必在前沿前（先于含前沿的移除子树），不钳。
+  // https://dom.spec.whatwg.org/#concept-mutation-record
+  function _moClampRecordToParseFrontier(sel, handle, baseRecord) {
+    try {
+      if (typeof _zwCurrentScriptIdx !== 'number' || _zwCurrentScriptIdx < 0) return;
+      if (typeof document === 'undefined' || !document.getElementsByTagName) return;
+      if (typeof _makeProxy !== 'function' || typeof _childNodeList !== 'function') return;
+      var _k107fe = _zwCurrentScriptEl || document.getElementsByTagName('script')[_zwCurrentScriptIdx];
+      if (!_k107fe || _k107fe.nodeType !== 1) return;
+      var _k107cont = _makeProxy(sel, handle);
+      if (!_k107cont) return;
+      // 前沿 F：frontier 脚本在容器内的顶层祖先（沿 parentNode 上爬；跨构造形同节点判
+      // 用模块级 `_k107sameNode`——native 通道 record 兄弟经 `_makeProxy(sel, null)`
+      // 重建，`===` 跨形失配）
+      var _k107f = _k107fe, _k107g = 0, _k107p = null, _k107hit = false;
+      while (_k107f && _k107g++ < 64) {
+        _k107p = _k107f.parentNode;
+        if (!_k107p) break; // detach 链：归入下方 removedNodes 归属分支判定
+        if (_k107sameNode(_k107p, _k107cont)) { _k107hit = true; break; }
+        _k107f = _k107p;
+      }
+      if (!_k107hit) {
+        // 前沿链未达容器。仅当前沿位于本 record removedNodes 子树内（本 record 的
+        // 移除动作连带 detach 了执行中的解析前沿）才进入流式钳制——其余 detach
+        // 形态（先前批次移除、shadow 容器等）保守不钳（原行为）。
+        var _k107det = false;
+        if (baseRecord.removedNodes && baseRecord.removedNodes.length) {
+          for (var _k107ri = 0; _k107ri < baseRecord.removedNodes.length && !_k107det; _k107ri++) {
+            var _k107walk = _k107fe, _k107wg = 0;
+            while (_k107walk && _k107wg++ < 64) {
+              if (_k107sameNode(_k107walk, baseRecord.removedNodes[_k107ri])) { _k107det = true; break; }
+              _k107walk = _k107walk.parentNode;
+            }
+          }
+        }
+        if (!_k107det) return;
+        // 前沿槽位空缺：next 非空且未盖章即积压 → null（已盖章＝运行时插入不动）。
+        if (baseRecord.nextSibling != null && !_zwRuntimeStamped(baseRecord.nextSibling)) {
+          baseRecord.nextSibling = null;
+        }
+        return;
+      }
+      var _k107kids = _childNodeList(sel, handle);
+      if (!_k107kids || !_k107kids.length) return;
+      var _k107fIdx = -1;
+      for (var _k107i = 0; _k107i < _k107kids.length; _k107i++) {
+        if (_k107sameNode(_k107kids[_k107i], _k107f)) { _k107fIdx = _k107i; break; }
+      }
+      if (_k107fIdx < 0) return;
+      // 兄弟 → 容器内顶层祖先解析（node + idx）
+      var _k107top = function (_k107n) {
+        var _k107t = _k107n, _k107g2 = 0;
+        while (_k107t && _k107g2++ < 64) {
+          var _k107tp = _k107t.parentNode;
+          if (!_k107tp) return null;
+          if (_k107sameNode(_k107tp, _k107cont)) {
+            for (var _k107j = 0; _k107j < _k107kids.length; _k107j++) {
+              if (_k107sameNode(_k107kids[_k107j], _k107t)) return { node: _k107kids[_k107j], idx: _k107j };
+            }
+            return null;
+          }
+          _k107t = _k107tp;
+        }
+        return null;
+      };
+      // next：落积压区 → null（流式位面下前沿之后无已插入兄弟）
+      if (baseRecord.nextSibling != null) {
+        var _k107nT = _k107top(baseRecord.nextSibling);
+        if (_k107nT && _k107nT.idx > _k107fIdx && !_zwRuntimeStamped(_k107nT.node)) {
+          baseRecord.nextSibling = null;
+        }
+      }
+      // prev：落积压区 → 向前扫至首个可见兄弟（idx ≤ fIdx 或盖章，自然止于 F）
+      if (baseRecord.previousSibling != null) {
+        var _k107pT = _k107top(baseRecord.previousSibling);
+        if (_k107pT && _k107pT.idx > _k107fIdx && !_zwRuntimeStamped(_k107pT.node)) {
+          var _k107pv = null;
+          for (var _k107j2 = _k107pT.idx - 1; _k107j2 >= 0; _k107j2--) {
+            if (_k107j2 <= _k107fIdx || _zwRuntimeStamped(_k107kids[_k107j2])) {
+              _k107pv = _k107kids[_k107j2]; break;
+            }
+          }
+          baseRecord.previousSibling = _k107pv;
+        }
+      }
+    } catch (_e107c) { /* 钳制失败静默（保守——不阻断 mutation 投递） */ }
   }
 
   // t8（bilibili 轮询第二层燃烧）：_mo_notify 的 subtree 冒泡对每个树内 attr 写
@@ -9358,10 +9570,45 @@
     _zwParentLinkCache.map.clear();
   }
 
+  // 刀107'（wptfyi-dom MutationObserver-document ×2）：运行时插入节点盖章表。本仓
+  // 架构＝整树解析完→按文档序执行脚本（R387 注记），解析积压节点在脚本执行期已物理
+  // 在树——record 兄弟字段若按全树计算会把「流式解析下尚未插入」的积压兄弟读进
+  // record。`_mo_notify`（childList 汇流点，R50）入口对 addedNodes 盖章＝该节点经
+  // JS 运行时插入、流式位面下亦可见；解析积压节点只走 R387 回放直达
+  // `_mo_deliverToId`（绕过 notify）永不盖章。`_moClampRecordToParseFrontier` 据此
+  // 区分积压兄弟与运行时兄弟。
+  var _zwRuntimeInserted = new WeakSet();
+  // 跨 proxy 构造形（sel 形/handle 形缓存条目不同对象）的盖章键表——native 通道
+  // record 兄弟经 `_makeProxy(sel, null)` 重建，与 `_childNodeList` 条目 `===` 失配
+  //（R294 同款判据：identity 优先、sel/handle 键回退）。盖章写入双形键，读取任一命中。
+  var _zwRuntimeInsertedKeys = new Set();
+  function _zwRuntimeStamp(n) {
+    _zwRuntimeInserted.add(n);
+    try {
+      if (n && n.__zwSelector) _zwRuntimeInsertedKeys.add('s:' + n.__zwSelector);
+      if (n && n.__zwHandle) _zwRuntimeInsertedKeys.add('h:' + n.__zwHandle);
+    } catch (_e107sk) {}
+  }
+  function _zwRuntimeStamped(n) {
+    if (_zwRuntimeInserted.has(n)) return true;
+    try {
+      if (n && n.__zwSelector && _zwRuntimeInsertedKeys.has('s:' + n.__zwSelector)) return true;
+      if (n && n.__zwHandle && _zwRuntimeInsertedKeys.has('h:' + n.__zwHandle)) return true;
+    } catch (_e107sk2) {}
+    return false;
+  }
+
   function _mo_notify(sel, handle, baseRecord) {
     // t8：childList mutation 先行作废 parent 关系缓存——本 mutation 自身的 subtree
     // 冒泡（下方）必须按**变更后**的树爬链；attr/characterData 不改树不 bump。
     if (baseRecord && baseRecord.type === 'childList') _zwParentLinkBump();
+    // 刀107'：运行时插入盖章（见 `_zwRuntimeInserted` 注记）——addedNodes 经本汇流点
+    // 即「JS 运行时已可见」；解析积压节点只走 R387 回放直达 deliver，不经 notify 不盖章。
+    if (baseRecord && baseRecord.type === 'childList' && baseRecord.addedNodes) {
+      for (var _k107si = 0; _k107si < baseRecord.addedNodes.length; _k107si++) {
+        if (baseRecord.addedNodes[_k107si]) _zwRuntimeStamp(baseRecord.addedNodes[_k107si]);
+      }
+    }
     // s109（html-semantics M2 切片 109）：script 元素动态 prepare 触发臂——本函数是
     // shim 全部 attr/childList 记录的单一汇流点（proxy 与工厂层皆经此），spec 的
     // 「prepare the script element」运行期触发（src 属性写、child 变更、元素插入）
@@ -9459,6 +9706,10 @@
           baseRecord._r188Target = _k98face !== undefined ? _k98face : _makeProxy(sel, handle);
         }
       } catch (_e188m) {}
+    }
+    // 刀107'：解析位面钳制（仅 childList record；classic 解析脚本执行窗内生效）
+    if (baseRecord && baseRecord.type === 'childList') {
+      _moClampRecordToParseFrontier(sel, handle, baseRecord);
     }
     _mo_deliverToId(id, baseRecord, false); // 精确 id，不要求 subtree
     // R3026：subtree——mutation 冒泡到 subtree:true 的祖先 observer（R311：record.target=
@@ -9820,73 +10071,80 @@
     // 级脚本预算，长测试文件（slotchange-event 61 subtest 连续变异）中途耗尽使后续
     // flush 调度静默丢失 → signal 晚发/丢发（变体序依赖 + innerHTML 尾计数的根因）。
     // 直发 queueMicrotask（预算外），_defer 为无 queueMicrotask 环境的回落。
-    var _moFlushBody = function() {
-      _moFlushScheduled = false;
-      var observers = globalThis.__zw_mo_observers;
-      // WC-M3 切片 8 第九增量（web-components goal，spec notify mutation observers
-      // 步骤 4-5）：signalSet **快照**在投递前取——投递期间（回调内变异）入队的新
-      // signal 留在活列表，等下一轮 notify 微任务（signal a slot change 自带
-      // queue a mutation observer microtask）——两轮变异 → 两个 distinct slotchange。
-      var _sigSnapshot = null;
-      var _sigList = globalThis.__zwSlotSignalRoots;
-      if (_sigList && _sigList.length > 0) {
-        _sigSnapshot = _sigList;
-        globalThis.__zwSlotSignalRoots = [];
-        // 快照点同步**取走**各根 pending signal 集（copy + 清空 + 复位 queued 标记
-        // ——投递期 queue 调用重新 push 活列表并调度下一轮，spec notify 步骤 4-5
-        // signal slots 先克隆清空的 per-root 面）。
-        if (typeof globalThis.__zwTakeSlotPending === 'function') {
-          for (var k = 0; k < _sigSnapshot.length; k++) {
-            _sigSnapshot[k].slots = globalThis.__zwTakeSlotPending(_sigSnapshot[k]);
-          }
+    if (typeof queueMicrotask === 'function') {
+      queueMicrotask(function() { try { _moFlushObserversNow(); } catch (_eMoF) {} });
+    } else {
+      _defer(_moFlushObserversNow);
+    }
+  }
+  // 刀107'：MO 投递**同步**入口——`_mo_scheduleFlush` 的微任务体提升。消费方＝解析
+  // 前沿边界补回放（`_moReplayFrontierAdvance`，part06 `__zw_set_current_script` 钩子）：
+  // 真实流式解析在「插入下一 script」与「执行它」之间有微任务 checkpoint，补回放的
+  // record 必须在该 checkpoint 投递（先于下一脚本首句——MutationObserver-document
+  // removal 用例 callback 2 依赖此序；微任务调度会落至脚本执行之后，队列被脚本内
+  // disconnect 清空整批丢失）。同步调用即执行前 checkpoint 模拟；先行调度的微任务
+  // 照常触发，队列已空成 no-op（slot signal 快照重走一轮，恒空无害）。
+  function _moFlushObserversNow() {
+    _moFlushScheduled = false;
+    var observers = globalThis.__zw_mo_observers;
+    // WC-M3 切片 8 第九增量（web-components goal，spec notify mutation observers
+    // 步骤 4-5）：signalSet **快照**在投递前取——投递期间（回调内变异）入队的新
+    // signal 留在活列表，等下一轮 notify 微任务（signal a slot change 自带
+    // queue a mutation observer microtask）——两轮变异 → 两个 distinct slotchange。
+    var _sigSnapshot = null;
+    var _sigList = globalThis.__zwSlotSignalRoots;
+    if (_sigList && _sigList.length > 0) {
+      _sigSnapshot = _sigList;
+      globalThis.__zwSlotSignalRoots = [];
+      // 快照点同步**取走**各根 pending signal 集（copy + 清空 + 复位 queued 标记
+      // ——投递期 queue 调用重新 push 活列表并调度下一轮，spec notify 步骤 4-5
+      // signal slots 先克隆清空的 per-root 面）。
+      if (typeof globalThis.__zwTakeSlotPending === 'function') {
+        for (var k = 0; k < _sigSnapshot.length; k++) {
+          _sigSnapshot[k].slots = globalThis.__zwTakeSlotPending(_sigSnapshot[k]);
         }
       }
-      // spec 步骤 2-3：notifySet = 本轮开启时 record 队列非空的 observer 快照——
-      // 投递期间新入队的 observer（如 MO1 回调里 setAttribute 触发 MO2）落下一轮。
-      var _notifySet = [];
-      for (var i = 0; i < observers.length; i++) {
-        if (observers[i]._records.length > 0) _notifySet.push(observers[i]);
-      }
-      // spec 步骤 6：**全部** observer 投递完才进步骤 7（旧实现每 observer 投递后
-      // 排空活 signalSet——把下一轮的信号并入本轮单一事件，且使 MO1 的分轮断言
-      // 可见「slotchange 已 fire」——WPT slotchange-event end-of-microtask 簇根因）。
-      for (var j = 0; j < _notifySet.length; j++) {
-        var obs = _notifySet[j];
-        var records = obs._records;
-        obs._records = [];
-        // R302（js-dom M4）：回调抛异常经「report the exception」上报（spec
-        // WebIDL invoke——MO 回调异常不静默吞）。上报目标 = **callback 的关联
-        // realm**（印记 `_zwRealmWin` / `__zwRealmOf` 注册表反查——R187 同款）；
-        // 无印记回落主 window。WPT MutationObserver-cross-realm-callback-
-        // report-exception：frames[1].Function 造的回调抛错 → frame1 的 onerror。
-        try {
-          obs._callback(records, obs);
-        } catch (_e302) {
-          var _r302Realm = null;
-          // R370 勘误：callback 是**函数**——旧 `typeof === 'object'` 检查使函数回调的
-          // `_zwRealmWin` 印记永远读不到（R302 只覆盖对象形态回调），全部落主 window
-          //（WPT MutationObserver-cross-realm-callback-report-exception 的
-          // onerrorCalls expected ["frame1"] got ["top"]）。
-          try { _r302Realm = (obs._callback && (typeof obs._callback === 'object' || typeof obs._callback === 'function')) ? obs._callback._zwRealmWin : null; } catch (_e302s) {}
-          if (!_r302Realm && globalThis.__zwRealmOf) {
-            try { _r302Realm = globalThis.__zwRealmOf.get(obs._callback) || null; } catch (_e302m) {}
-          }
-          if (typeof globalThis._zwReportListenerError === 'function') {
-            try { globalThis._zwReportListenerError(_e302, _r302Realm); } catch (_e302r) {}
-          }
+    }
+    // spec 步骤 2-3：notifySet = 本轮开启时 record 队列非空的 observer 快照——
+    // 投递期间新入队的 observer（如 MO1 回调里 setAttribute 触发 MO2）落下一轮。
+    var _notifySet = [];
+    for (var i = 0; i < observers.length; i++) {
+      if (observers[i]._records.length > 0) _notifySet.push(observers[i]);
+    }
+    // spec 步骤 6：**全部** observer 投递完才进步骤 7（旧实现每 observer 投递后
+    // 排空活 signalSet——把下一轮的信号并入本轮单一事件，且使 MO1 的分轮断言
+    // 可见「slotchange 已 fire」——WPT slotchange-event end-of-microtask 簇根因）。
+    for (var j = 0; j < _notifySet.length; j++) {
+      var obs = _notifySet[j];
+      var records = obs._records;
+      obs._records = [];
+      // R302（js-dom M4）：回调抛异常经「report the exception」上报（spec
+      // WebIDL invoke——MO 回调异常不静默吞）。上报目标 = **callback 的关联
+      // realm**（印记 `_zwRealmWin` / `__zwRealmOf` 注册表反查——R187 同款）；
+      // 无印记回落主 window。WPT MutationObserver-cross-realm-callback-
+      // report-exception：frames[1].Function 造的回调抛错 → frame1 的 onerror。
+      try {
+        obs._callback(records, obs);
+      } catch (_e302) {
+        var _r302Realm = null;
+        // R370 勘误：callback 是**函数**——旧 `typeof === 'object'` 检查使函数回调的
+        // `_zwRealmWin` 印记永远读不到（R302 只覆盖对象形态回调），全部落主 window
+        //（WPT MutationObserver-cross-realm-callback-report-exception 的
+        // onerrorCalls expected ["frame1"] got ["top"]）。
+        try { _r302Realm = (obs._callback && (typeof obs._callback === 'object' || typeof obs._callback === 'function')) ? obs._callback._zwRealmWin : null; } catch (_e302s) {}
+        if (!_r302Realm && globalThis.__zwRealmOf) {
+          try { _r302Realm = globalThis.__zwRealmOf.get(obs._callback) || null; } catch (_e302m) {}
+        }
+        if (typeof globalThis._zwReportListenerError === 'function') {
+          try { globalThis._zwReportListenerError(_e302, _r302Realm); } catch (_e302r) {}
         }
       }
-      // spec 步骤 7：对**快照**（非活列表）派发 slotchange（bubbles: true）。无 observer
-      // 注册（或本轮零投递）时快照照常派发——signal 不依赖 observer 存在。
-      if (_sigSnapshot && typeof globalThis.__zwFlushSlotSignals === 'function') {
+    }
+    // spec 步骤 7：对**快照**（非活列表）派发 slotchange（bubbles: true）。无 observer
+    // 注册（或本轮零投递）时快照照常派发——signal 不依赖 observer 存在。
+    if (_sigSnapshot && typeof globalThis.__zwFlushSlotSignals === 'function') {
         try { globalThis.__zwFlushSlotSignals(_sigSnapshot); } catch (_e8ss) {}
       }
-    };
-    if (typeof queueMicrotask === 'function') {
-      queueMicrotask(function() { try { _moFlushBody(); } catch (_eMoF) {} });
-    } else {
-      _defer(_moFlushBody);
-    }
   }
 
   globalThis.MutationObserver = function(callback) {
@@ -9986,10 +10244,14 @@
     // target=script 的 record）投递到 'doc' 站（requireSubtree 语义不变）。段边界取下一
     // script 的依据：流式解析的微任务 checkpoint 恰在脚本执行间——注册脚本可见的「未来
     // 插入」止于下一个脚本元素自身。保守门：仅 document 目标 + subtree+childList + 存在
-    // currentScript + 同父段非空；跨父段（嵌套脚本之外的后续兄弟树）不回放（removal 用例
-    // 的 parse-position 可见性面仍属架构域，见 master.md 挂账）。
+    // currentScript + 同父段非空；跨父段（嵌套脚本之外的后续兄弟树）不回放——该面由
+    // 刀107' `_moReplayFrontierAdvance` 边界补回放按 script 前沿覆盖（非 script 解析
+    // 节点仍欠覆盖，架构域挂账不变）。
     if (id === 'doc' && o.subtree && o.childList) {
-      _moReplayParseBacklog();
+      // 刀107'：回放边界 script 种子进本 observer 已发集——其执行边界到点时
+      // `_moReplayFrontierAdvance` 不重发（回放已覆盖至该 script 的插入）。
+      var _k107bound = _moReplayParseBacklog();
+      if (_k107bound) _k107EmittedAdd(this, _k107bound);
     }
   };
   globalThis.MutationObserver.prototype.disconnect = function disconnect() {

@@ -528,6 +528,12 @@
   // 在过滤前递增）。宿主经 __zw_set_current_script(idx) / __zw_clear_current_script() 在每个
   // classic 脚本执行前后设/清；module 脚本不设（spec：module 执行期 currentScript 恒 null）。
   var _zwCurrentScriptIdx = -1;
+  // 刀107'：classic 脚本投递期的前沿元素身份快照（__zw_set_current_script 解析
+  // 活列表时顺手盖章）。与 idx→活列表再解析解耦——removal of parent during parsing
+  // 形（执行中脚本随自身祖先被摘）活列表序失准，再解析会错锚前沿。位移补偿不走
+  // 自建台账而复用 s365 `__zwParseScriptSelMap`（宿主阶段起点构建的解析期
+  // sel→序号表，见 setter 内注记）。
+  var _zwCurrentScriptEl = null;
 
   // document.designMode（R3261）——文档级 contentEditable 开关，默认 'off'。getter 返 'on'/'off'，
   // setter 接受 'on'/'off'/'inherit'（case-insensitive，'on'→'on'，其余→'off'，spec 文档级无真 'inherit'）。
@@ -12923,11 +12929,43 @@
     // children-changed → prepare 钩子（part04 s95 触发块）：区分「已投递执行
     // （自摘子再补文本 no-op——execution-timing 059/060 形态）」与「解析期空源
     // bail（补文本须执行——emptyish-script-elements 全臂）」。
-    // 已知限制：idx 对齐依赖执行期 DOM 与解析期一致（上方 currentScript 同款记录）。
+    // 已知限制：idx 对齐在无 s365 序表时（阶段起点无投递脚本）依赖执行期 DOM 与
+    // 解析期一致（上方 currentScript 同款记录）；有表时按 sel 反查定位，位移免疫
+    //（下方刀107' 补偿块）。
     if (_zwCurrentScriptIdx >= 0) {
       try {
         var _s95Scripts = globalThis.document.getElementsByTagName('script');
-        var _s95El = _s95Scripts[_zwCurrentScriptIdx];
+        // 刀107' 位移补偿：解析期序表 s365 `__zwParseScriptSelMap`（宿主页面脚本阶段
+        // 起点、执行位移发生前构建的全量 sel→文档序表，webview.rs stamp 入口投递）
+        // 按 idx 反查 sel，再在活列表内按该 sel 自身定位。活列表被执行期 removed
+        // 短少（s011 随被摘 d01 出树——祖先链移除只在顶层节点标 `_zwRemovedSels`，
+        // 按 sel 直查判不了后代）或动态产物混入前移时，按自身 sel 定位对两类位移
+        // 都免疫。无表（阶段起点无投递脚本）或未命中回落原下标行为。命中元素再验
+        // removed 标记（防错位命中移除残留，双保险）。
+        var _s95El = null;
+        var _k107Map = globalThis.__zwParseScriptSelMap;
+        if (_k107Map && typeof _k107Map === 'object') {
+          var _k107Live = {};
+          for (var _k107li = 0; _k107li < _s95Scripts.length; _k107li++) {
+            var _k107le = _s95Scripts[_k107li];
+            if (_k107le && _k107le.__zwSelector != null) {
+              _k107Live[String(_k107le.__zwSelector)] = _k107li;
+            }
+          }
+          for (var _k107ms in _k107Map) {
+            if (Object.prototype.hasOwnProperty.call(_k107Map, _k107ms)
+                && _k107Map[_k107ms] === _zwCurrentScriptIdx
+                && _k107Live[_k107ms] != null) {
+              _s95El = _s95Scripts[_k107Live[_k107ms]];
+              break;
+            }
+          }
+        }
+        if (!_s95El) _s95El = _s95Scripts[_zwCurrentScriptIdx];
+        if (_s95El && typeof _zwIsRemovedNode === 'function' && _zwIsRemovedNode(_s95El)) _s95El = null;
+        // 刀107'：前沿身份快照（消费方：part01 钳制 `_moClampRecordToParseFrontier` +
+        // 边界补回放 `_moReplayFrontierAdvance`）。
+        _zwCurrentScriptEl = (_s95El && _s95El.nodeType === 1) ? _s95El : null;
         if (_s95El && _s95El.__zwSelector) {
           if (!globalThis._zwScriptStarted) globalThis._zwScriptStarted = {};
           globalThis._zwScriptStarted[_s95El.__zwSelector] = true;
@@ -12947,6 +12985,14 @@
           }
         }
       } catch (_eS95m) {}
+      // 刀107'：解析前沿边界补回放（「removal of parent during parsing」callback 2
+      // 面——见 part01 `_moReplayFrontierAdvance` 注记）。此点之后宿主立即执行本
+      // 脚本，补回放的 record 必须在此**同步**投递＝真实浏览器「插入下一 script 后、
+      // 执行它前」微任务 checkpoint 模拟；微任务调度会落至脚本执行之后，被脚本内
+      // disconnect 清队吞掉。
+      if (_zwCurrentScriptEl && typeof _moReplayFrontierAdvance === 'function') {
+        try { _moReplayFrontierAdvance(_zwCurrentScriptEl); } catch (_e107fa2) {}
+      }
     }
   };
   globalThis.__zw_clear_current_script = function () { _zwCurrentScriptIdx = -1; };
