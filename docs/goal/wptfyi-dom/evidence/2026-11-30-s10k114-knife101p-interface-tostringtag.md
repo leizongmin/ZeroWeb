@@ -2,8 +2,8 @@
 
 **日期** 2026-11-30\
 **刀位** dom idlharness 簇 Stringification 24 行（assert_class_string `[object Object]`）\
-**刀体提交** 待定\
-**判读二进制** BIN_MD5 `c69e3a41d5409817c2a0083fb921edeb`（k101p v1）\
+**刀体提交** `879cc989f`（push 时 pull --rebase 并入上游 css 流刀k183 `1a023b345` sizing composition——.rs 域零 shim js 相交但 bin 变：rebase 前本地号 `90ff855bf`、patch-id `a5b1eb740e599e42d5734b12c7ea408220d632ef` 重放保真。HEAD 复验重建 bin `1058f615be8a601a75bd42ea2b771142`：idlharness solo filter 2547P/122F 恒等＋Text-splitText 6P/0F＝刀100/101' 判读域零扰动自动闭合）\
+**判读二进制** BIN_MD5 `c69e3a41d5409817c2a0083fb921edeb`（k101p v1，rebase 前码域）\
 **基线锚** 刀100 定锚形（solo 2529P/140F / dom 60,067P/150F）
 
 ## 背景与修形
