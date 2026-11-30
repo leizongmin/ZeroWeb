@@ -2081,17 +2081,32 @@
     return c;
   }
   // 节点稳定身份键（dedup；沿旧 _xpathKey 形）。
+  // __zwSelector 缺席面（innerHTML host-handle 产物 wrapper / plain 工厂 / detached doc
+  // 节点全部无标）→ 各节点键同空串，node-set 去重把兄弟并成 1（numbers 页 count(*)=1
+  // 根因）——缺标时 fallback 到对象身份键（WeakMap 自增；同对象同键、异对象异键）。
+  var _zxKeyWm = new WeakMap();
+  var _zxKeySeq = 0;
+  function _zxObjId(n) {
+    var id = _zxKeyWm.get(n);
+    if (id == null) { _zxKeySeq = _zxKeySeq + 1; id = _zxKeySeq; try { _zxKeyWm.set(n, id); } catch (_eK) { } }
+    return id;
+  }
   function _zxKey(n) {
     if (!n) return '';
     var nt = n.nodeType;
-    if (nt === 1) return 'e:' + (n.__zwSelector || '');
-    if (nt === 2) return 'a:' + (n.ownerElement && n.ownerElement.__zwSelector || '') + ':' + (n.name || '');
+    if (nt === 1) { var s1 = n.__zwSelector; return s1 ? 'e:' + s1 : 'w:e:' + _zxObjId(n); }
+    if (nt === 2) {
+      var os = n.ownerElement && n.ownerElement.__zwSelector;
+      return os ? 'a:' + os + ':' + (n.name || '') : 'w:a:' + (n.ownerElement ? _zxObjId(n.ownerElement) : '?') + ':' + (n.name || '');
+    }
     if (nt === 3 || nt === 8 || nt === 7) {
       var p = _zxParent(n), pi = -1;
       if (p && p.childNodes) { for (var i = 0; i < p.childNodes.length; i++) { if (p.childNodes[i] === n) { pi = i; break; } } }
-      return 't:' + (p && p.__zwSelector || '?') + ':' + pi + ':' + String(n.nodeValue == null ? '' : n.nodeValue);
+      var ps = p && p.__zwSelector;
+      return 't:' + (ps || (p ? 'w:' + _zxObjId(p) : '?')) + ':' + pi + ':' + String(n.nodeValue == null ? '' : n.nodeValue);
     }
-    return 'x:' + nt + ':' + (n && n.__zwSelector || '?');
+    var xs = n.__zwSelector;
+    return xs ? 'x:' + nt + ':' + xs : 'w:x:' + nt + ':' + _zxObjId(n);
   }
   // string-value（§5.1.1-5.1.5）：root/element＝后代 text 连接（textContent 近似）；
   // text/comment/PI＝nodeValue；attr＝value。
@@ -2244,16 +2259,27 @@
         try { qNs = node.namespaceURI || null; } catch (_e3) { qNs = null; }
         return qNs === qUri && lname === test.local;
       }
-      // 无前缀 NameTest：ASCII 折叠仅限 HTML 命名空间（DOM L3 XPath 附录 C——HTML
-      // 元素的属性名/元素名大小写不敏感），foreign（SVG/MathML）精确匹配。全 lower
-      // 兜底会让 @refx 错配 SVG 的 refX、@Id 错配 foreign id（text-html-attributes
-      // 大小写谱 7F 根因）。
+      // 无前缀 NameTest：ASCII 折叠仅限 HTML 文档语境（DOM L3 XPath 附录 C——
+      // text/html 文档的 HTML ns 元素/属性名大小写不敏感；XHTML/XML 文档按 XML
+      // 语义走下方 null ns 限定，foreign（SVG/MathML）精确匹配。全 lower 兜底会让
+      // @refx 错配 SVG 的 refX、@Id 错配 foreign id（text-html-attributes 大小写谱
+      // 7F 根因）；只看节点 ns 不看文档语境会让 XML doc 的 xhtml ns 元素被无前缀
+      // 错配（different-document 判据 //html 期望 [] 根因）。
       var fold = false;
       try {
+        // 文档语境取径：伪 Attr 是 plain 对象无 ownerDocument——沿 ownerElement 读。
+        var _odF = null;
+        try {
+          _odF = (isAttrNode ? (node.ownerElement && node.ownerElement.ownerDocument) : node.ownerDocument) || null;
+        } catch (_eOdF) {}
+        var _ctF = '';
+        try { _ctF = String((_odF && (_odF.contentType || _odF.mimeType)) || ''); } catch (_eCtF) {}
+        var _isHtml = (_ctF === 'text/html');
+        if (!_ctF && _odF === globalThis.document) _isHtml = true;
         if (isAttrNode) {
-          fold = !!(node.ownerElement && node.ownerElement.namespaceURI === 'http://www.w3.org/1999/xhtml');
+          fold = _isHtml && !!(node.ownerElement && node.ownerElement.namespaceURI === 'http://www.w3.org/1999/xhtml');
         } else {
-          fold = node.namespaceURI === 'http://www.w3.org/1999/xhtml';
+          fold = _isHtml && (node.namespaceURI === 'http://www.w3.org/1999/xhtml');
         }
       } catch (_eFold) {}
       if (fold) {
@@ -2263,6 +2289,12 @@
         var tf = String(test.local).replace(/[A-Z]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) + 32); });
         return lf === tf;
       }
+      // 无前缀 NameTest 的 null ns 限定（XPath 1.0 §2.3 node test NCName——无前缀
+      // 名不取 default ns，恒只匹配 ns 为 null 的节点；text-html-elements
+      // 「SVG elements no namespace prefix」判据 //path 期望 []）。
+      var unsN;
+      try { unsN = node.namespaceURI || null; } catch (_eU) { unsN = null; }
+      if (unsN !== null) return false;
       return lname === test.local || name === test.local;
     }
     return false;
@@ -13039,6 +13071,84 @@
     Object.defineProperty(globalThis, 'XPathEvaluator',
       { value: _k102Xpev, writable: true, enumerable: false, configurable: true });
   }
+  // 刀111'（簇 A）：detached XML/HTML doc 的 XPathEvaluatorBase 方法面（Document.
+  // prototype 兜底，R179 形——own 缺席才 define，主文档 own 方法优先命中零变化）。
+  // DOMParser.parseFromString / implementation.createDocument/createHTMLDocument
+  // 产物（_makeDetachedDocument，链已达 Document.prototype）旧无 evaluate/
+  // createExpression/createNSResolver → fn-lang/fn-id/different-document 全簇
+  // 「doc.evaluate is not a function」（domxpath 残簇 ~31F 同根因）。
+  // ctx 缺省用 this.documentElement（非 globalThis.document——detached doc 自身语义）。
+  // https://dom.spec.whatwg.org/#interface-xpathevaluatorbase
+  try {
+    if (globalThis.Document && globalThis.Document.prototype) {
+      var _k111DocP = globalThis.Document.prototype;
+      if (!_k111DocP.evaluate) {
+        Object.defineProperty(_k111DocP, 'evaluate', {
+          value: function (expression, contextNode, resolver, type, _result) {
+            if (this == null || this.nodeType !== 9) {
+              throw new globalThis.TypeError("Illegal invocation - method 'evaluate' called on incompatible receiver");
+            }
+            return _xpathEvaluateFull(expression, contextNode || this.documentElement || this, resolver, (type == null) ? 0 : (type | 0));
+          },
+          writable: true, configurable: true, enumerable: false,
+        });
+      }
+      if (!_k111DocP.createExpression) {
+        Object.defineProperty(_k111DocP, 'createExpression', {
+          value: function (expression, resolver) {
+            if (this == null || this.nodeType !== 9) {
+              throw new globalThis.TypeError("Illegal invocation - method 'createExpression' called on incompatible receiver");
+            }
+            if (arguments.length < 1) {
+              throw new TypeError('Failed to execute \'createExpression\': 1 argument required, but only ' + arguments.length + ' present');
+            }
+            var e = Object.create((globalThis.XPathExpression && globalThis.XPathExpression.prototype) || Object.prototype);
+            e._zwExpr = String(expression);
+            e._zwResolver = resolver || null;
+            return e;
+          },
+          writable: true, configurable: true, enumerable: false,
+        });
+        try { Object.defineProperty(_k111DocP.createExpression, 'length', { value: 1, configurable: true }); } catch (_e111xl) {}
+      }
+      if (!_k111DocP.createNSResolver) {
+        Object.defineProperty(_k111DocP, 'createNSResolver', {
+          value: function (nodeResolver) {
+            if (this == null || this.nodeType !== 9) {
+              throw new globalThis.TypeError("Illegal invocation - method 'createNSResolver' called on incompatible receiver");
+            }
+            if (arguments.length < 1) {
+              throw new TypeError('Failed to execute \'createNSResolver\': 1 argument required, but only ' + arguments.length + ' present');
+            }
+            return nodeResolver || null;
+          },
+          writable: true, configurable: true, enumerable: false,
+        });
+        try { Object.defineProperty(_k111DocP.createNSResolver, 'length', { value: 1, configurable: true }); } catch (_e111xl2) {}
+      }
+    }
+  } catch (_e111DocXp) {}
+  // 刀111'（簇 A 附）：part02 _zwParsedDoc 薄产物 own 面桥——刀110' 实证薄产物接
+  // Document.prototype 原型桥净负（getter-only accessor 遮断 own 赋值面＋继承
+  // getter 缺槽返 undefined），改 own 直挂；跨 part 闭包经 globalThis 不可枚举
+  // 桥交付内核求值函数（part06 模块期装配，运行时首调必已达）。
+  try {
+    Object.defineProperty(globalThis, '__zwXpathThinDocBridge111', {
+      value: {
+        evaluate: function (expr, contextNode, resolver, type) {
+          return _xpathEvaluateFull(expr, contextNode, resolver, (type == null) ? 0 : (type | 0));
+        },
+        createExpression: function (expression, resolver) {
+          var e = Object.create((globalThis.XPathExpression && globalThis.XPathExpression.prototype) || Object.prototype);
+          e._zwExpr = String(expression);
+          e._zwResolver = resolver || null;
+          return e;
+        },
+        createNSResolver: function (nodeResolver) { return nodeResolver || null; },
+      },
+      writable: true, enumerable: false, configurable: true,
+    });
+  } catch (_e111ThinBridge) {}
   // 刀102'：XSLTProcessor constructible（dom.idl interface-xsltprocessor：
   // constructor() + 8 方法；旧缺席同 XPathEvaluator 病面——setup 短路掩盖 16 键）。
   // 参数存储四方法按参数表直实现（setParameter/getParameter/removeParameter/

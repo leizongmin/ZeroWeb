@@ -38,7 +38,16 @@ B 臂终版二进制 md5 `1bcdf0773aa76816237af4a369061710`（构建于 04afd78d
 - `xpath-evaluate-crash.html`（orphaned Attr ctx 六表达式）：刀前 Fail（旧内核不认 ancestor::*）→ 刀后曾 Timeout（runner completion 盲区）→ `24cfbeb15` 修后 Pass。orphaned Attr 本体引擎面经 Rust probe 核验无环无卡（ancestor 链 parentNode=null 正常终止），临时 probe 测试已删（WPT 页即常驻回归）。
 - R2981/R2990 Rust 双绿（追补后复跑确认）。
 
+## 判读后追修：numbers 5F 根因（node-set 去重同键并 1）
+
+判读当日离线解剖（Rust probe 二分）：静态真 DOM 上 `count((./span)[1])=1` 等 5 表达式全对——求值器无辜；innerHTML 动态注入产物上 `count(*)=1`（应 5）复现页面 Fail。二分定位：
+
+- `_zxKey`（dedup 身份键）元素分支 = `'e:' + (n.__zwSelector || '')`——innerHTML host-handle 产物 wrapper（part04 SetInnerHtmlOnHandle 路径）**全部无 `__zwSelector` 标**，5 个兄弟键同空串 → node-set 去重并成 1。静态 DOM 节点有 selector 标故全对。
+- 修复（part06.js）：`_zxKey` 各分支 `__zwSelector` 缺席时 fallback WeakMap 对象身份键（同对象同键、异对象异键）；元素/属性/文本/其他四分支全补。
+- 验证：probe 修复后 `ih:count(*)=5`、`ih:count(./span)=3`、snap=3；语义烟测 112/112；Rust xpath 族 3 绿。
+- 常驻回归：`test_xpath_node_set_dedup_r5440`（part11.rs，静态+innerHTML 双形态断言，与修复同提交）。
+
 ## 遗留
 
-- domxpath 残簇 62F：构成待新归因（s10k121 预估刀111' ~55-60F 落地 38F 修复＋runner 修——残簇面与预估偏差待重分解；含 fn-lang（XML doc evaluate）、expression-different-document/evaluator-different-document/cross-realm tentative 族、text-html-elements/attributes 残条、numbers 残条等）。
+- domxpath 残簇 62F：构成待新归因（s10k121 预估刀111' ~55-60F 落地 38F 修复＋runner 修——残簇面与预估偏差待重分解；含 fn-lang（XML doc evaluate）、expression-different-document/evaluator-different-document/cross-realm tentative 族、text-html-elements/attributes 残条、numbers 残条等）。numbers 5F 已根因修复（见上节）——实页复核待 runner 重建。
 - dom 腿回归验证（XPath 直接页 xpath-result-single-node-value-nullable + idlharness 面）：待兄弟 k110 电池静默窗后单臂 B 对 k109 基线 dom 腿日志判读（挂下一步）。

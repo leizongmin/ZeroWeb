@@ -6383,6 +6383,31 @@
     }
     return null;
   };
+  // 刀111'（簇 A）：parseFromString 产物 XPathEvaluatorBase own 面（刀110' 原型桥
+  // 撤桥教训在案——薄产物接 Document.prototype 破 accessor 遮断面，own 直挂零扰）。
+  // 内核委托 globalThis.__zwXpathThinDocBridge111（part06 模块期装配、运行时首调
+  // 必已达）；ctx 缺省 this.documentElement（fn-lang 判据 doc.evaluate(expr,
+  // doc.documentElement.firstChild, …) 显式传 ctx 为主面）。
+  // https://dom.spec.whatwg.org/#interface-xpathevaluatorbase
+  _zwParsedDoc.prototype.evaluate = function (expression, contextNode, resolver, type, _result) {
+    var b = globalThis.__zwXpathThinDocBridge111;
+    if (!b || typeof b.evaluate !== 'function') {
+      throw new TypeError('XPath evaluate unavailable');
+    }
+    return b.evaluate(expression, contextNode || this.documentElement, resolver, type);
+  };
+  _zwParsedDoc.prototype.createExpression = function (expression, resolver) {
+    if (arguments.length < 1) {
+      throw new TypeError('Failed to execute \'createExpression\': 1 argument required, but only ' + arguments.length + ' present');
+    }
+    return globalThis.__zwXpathThinDocBridge111.createExpression(expression, resolver);
+  };
+  _zwParsedDoc.prototype.createNSResolver = function (nodeResolver) {
+    if (arguments.length < 1) {
+      throw new TypeError('Failed to execute \'createNSResolver\': 1 argument required, but only ' + arguments.length + ' present');
+    }
+    return globalThis.__zwXpathThinDocBridge111.createNSResolver(nodeResolver);
+  };
   // R128（js-dom M4）：cloneNode（WPT Node-cloneNode-document-with-doctype "Created with
   // DOMParser"——`doc.cloneNode(true)` 断言 childNodes.length 2 + doctype 三字段；旧
   // 'doc.cloneNode is not a function'）。DOMParser 文档只读快照——clone 经

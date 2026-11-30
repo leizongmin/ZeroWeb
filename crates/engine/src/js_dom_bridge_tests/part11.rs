@@ -1716,6 +1716,51 @@ fn test_dommatrix_matrix_math_r2989() {
 
 // TEMP PROBE removed — replaced by real assertions below (R2990).
 
+// R5440：XPath node-set 去重身份键——`__zwSelector` 缺席节点（innerHTML host-handle
+// 产物 wrapper 全部无标）不得同键并成 1（k111 判读：numbers 页 count(*)=1 根因，
+// _zxKey 缺标 fallback WeakMap 对象身份键）。
+#[test]
+fn test_xpath_node_set_dedup_r5440() {
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
+        "<html><body><div id='ctx'><span></span><span></span><span></span><br><br></div></body></html>"
+            .to_string(),
+    ));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
+    let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+    sandbox
+        .execute(
+            "globalThis.__r = [];\
+             var d = document.getElementById('ctx');\
+             globalThis.__r.push('static:count(*)=' + document.evaluate('count(./*)', d, null, XPathResult.NUMBER_TYPE, null).numberValue);\
+             globalThis.__r.push('static:count(./span)=' + document.evaluate('count(./span)', d, null, XPathResult.NUMBER_TYPE, null).numberValue);\
+             globalThis.__r.push('static:count((./span)[1])=' + document.evaluate('count((./span)[1])', d, null, XPathResult.NUMBER_TYPE, null).numberValue);\
+             var d2 = document.createElement('div'); d2.innerHTML = '<span></span><span></span><span></span><br><br>';\
+             globalThis.__r.push('ih:count(*)=' + document.evaluate('count(./*)', d2, null, XPathResult.NUMBER_TYPE, null).numberValue);\
+             globalThis.__r.push('ih:count(./span)=' + document.evaluate('count(./span)', d2, null, XPathResult.NUMBER_TYPE, null).numberValue);\
+             var s2 = document.evaluate('./span', d2, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);\
+             globalThis.__r.push('ih:snap=' + s2.snapshotLength);",
+        )
+        .unwrap();
+    let r = sandbox.execute("String(globalThis.__r.join('|'))").unwrap().value;
+    assert!(r.contains("static:count(*)=5"), "静态 DOM count(*)=5, got: {}", r);
+    assert!(r.contains("static:count(./span)=3"), "静态 DOM count(./span)=3, got: {}", r);
+    assert!(r.contains("static:count((./span)[1])=1"), "(./span)[1] FilterExpr=1, got: {}", r);
+    assert!(r.contains("ih:count(*)=5"), "innerHTML 产物无 __zwSelector 不得同键并成 1, got: {}", r);
+    assert!(r.contains("ih:count(./span)=3"), "innerHTML 产物 count(./span)=3, got: {}", r);
+    assert!(r.contains("ih:snap=3"), "innerHTML 产物 snapshot=3, got: {}", r);
+}
+
 #[test]
 fn test_document_evaluate_xpath_edges_r2990() {
     // R2990：XPath 实用子集边界覆盖 + 两个 spec bug 修复（R2981 shipped 但 driving test 仅覆盖主干路径）。
@@ -1946,6 +1991,62 @@ fn test_document_evaluate_xpath_edges_r2990() {
         "D",
         "//li[last()-0] = D（last()-0 等价 last()）"
     );
+}
+
+// R5441：detached XML/HTML doc 的 XPathEvaluatorBase 面（Document.prototype 兜底，
+// DOMParser/createDocument/createHTMLDocument 产物）＋ 无前缀 NameTest null ns
+// 限定（XPath 1.0 §2.3——无前缀名不取 default ns；WPT text-html-elements
+// 「SVG elements no namespace prefix」//path 期望 []）。
+#[test]
+fn test_xpath_detached_doc_and_ns_r5441() {
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
+        "<html><body><div><span></span></div><svg><path /><path /></svg></body></html>".to_string(),
+    ));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
+    let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+    sandbox
+        .execute(
+            "globalThis.__r = [];\
+             var xdoc = (new DOMParser()).parseFromString('<root><match xml:lang=\"en\"/></root>', 'text/xml');\
+             try {\
+               var el = xdoc.documentElement.firstChild;\
+               globalThis.__r.push('lang-en=' + xdoc.evaluate('lang(\"en\")', el, null, XPathResult.BOOLEAN_TYPE, null).booleanValue);\
+               globalThis.__r.push('lang-ja=' + xdoc.evaluate('lang(\"ja\")', el, null, XPathResult.BOOLEAN_TYPE, null).booleanValue);\
+             } catch (ex1) { globalThis.__r.push('lang!ERR:' + ex1.message); }\
+             try {\
+               var nsdoc = document.implementation.createDocument('http://www.w3.org/1999/xhtml', 'html');\
+               var xexpr = nsdoc.createExpression('//html');\
+               var xres = xexpr.evaluate(nsdoc, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);\
+               globalThis.__r.push('xml-nresolver-count=' + xres.snapshotLength);\
+               var hdoc = document.implementation.createHTMLDocument();\
+               var hexpr = hdoc.createExpression('//html');\
+               var hit = hexpr.evaluate(hdoc, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;\
+               globalThis.__r.push('hdoc-hit=' + (hit === hdoc.documentElement));\
+             } catch (ex2) { globalThis.__r.push('crossdoc!ERR:' + ex2.message); }\
+             try {\
+               globalThis.__r.push('svg-nopf=' + document.evaluate('count(//path)', document, null, XPathResult.NUMBER_TYPE, null).numberValue);\
+               globalThis.__r.push('svg-pf=' + document.evaluate('count(//svg:path)', document, function (x) { return x === 'svg' ? 'http://www.w3.org/2000/svg' : null; }, XPathResult.NUMBER_TYPE, null).numberValue);\
+             } catch (ex3) { globalThis.__r.push('svg!ERR:' + ex3.message); }",
+        )
+        .unwrap();
+    let r = sandbox.execute("String(globalThis.__r.join('|'))").unwrap().value;
+    assert!(r.contains("lang-en=true"), "detached XML doc evaluate lang(\"en\")=true, got: {}", r);
+    assert!(r.contains("lang-ja=false"), "detached XML doc evaluate lang(\"ja\")=false, got: {}", r);
+    assert!(r.contains("xml-nresolver-count=0"), "XML doc //html 无 resolver 不命中（null ns 限定）, got: {}", r);
+    assert!(r.contains("hdoc-hit=true"), "HTML detached doc //html 命中 documentElement, got: {}", r);
+    assert!(r.contains("svg-nopf=0"), "主文档 //path 无前缀不命中 SVG（null ns 限定）, got: {}", r);
+    assert!(r.contains("svg-pf=2"), "主文档 //svg:path 前缀命中 2 path, got: {}", r);
 }
 
 #[test]
