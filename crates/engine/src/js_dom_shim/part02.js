@@ -5935,6 +5935,51 @@
       } catch (_e) {}
     }
     this._mtree = node;
+    // 刀116'（wptfyi-dom s10k127）：XML 文档 mut 树命名空间链补印——解析快照元素
+    // namespaceURI 由 R186/查询面按默认 xmlns 印章（代理视图 own 字段），转 _zwMEl
+    // 后子代 ns 丢失（snap 不携）。ownerDocument mime 含 xml 时递归重算默认 ns 链
+    //（xmlns="" → null，spec 无命名空间）defineProperty 盖 namespaceURI，并给
+    // xmlns/xmlns:* 属性记录补 XMLNS ns 印（undefined 印才参与——setAttribute 显式
+    // null / setAttributeNS 真值分流，XMLSerializer #47 inconsistent-xmlns 案依赖）。
+    // https://w3c.github.io/DOM-Parsing/#xml-serializing-an-element
+    var _k116ct = '';
+    try {
+      var _k116od = this.ownerDocument;
+      if (_k116od && _k116od.contentType) _k116ct = String(_k116od.contentType);
+    } catch (_eK116ct) {}
+    if (_k116ct.indexOf('xml') !== -1) {
+      // v2（探针定谳后）：XML 解析语义 ns 局部决定（自身 xmlns ?? null，无默认 ns
+      // 继承——ctx 下传是 HTML 语义会污染）；快照转换产物 face 恒 _zwMEl HTML 默认
+      // 印章不可信 → 全量重推 defineProperty；非记录产物（轻量 createElement/NS、
+      // 外部 appendChild 节点）自身 face 真值保留不盖章。
+      // FIXME: 快照产物若源串带前缀元素（源码 createElementNS 语义）ns 丢失——本刀
+      // 消费面无此域（domparsing 语料无消费）。
+      var _k116Walk = function (el) {
+        if (!el || el.nodeType !== 1) return;
+        var raw = (typeof el._zwAttrsRaw === 'function') ? el._zwAttrsRaw() : (el.__zwAttrsArr || null);
+        if (raw) {
+          var own = null;
+          for (var i = 0; i < raw.length; i++) {
+            var r = raw[i];
+            if (!r) continue;
+            var nm = String(r.name || '');
+            if (nm !== 'xmlns' && nm.indexOf('xmlns:') !== 0) continue;
+            if (r.ns === undefined) {
+              r.ns = 'http://www.w3.org/2000/xmlns/';
+              r.prefix = nm === 'xmlns' ? null : 'xmlns';
+              r.local = nm === 'xmlns' ? 'xmlns' : nm.slice(6);
+            }
+            if (nm === 'xmlns') own = (r.value === '' ? null : String(r.value));
+          }
+          try {
+            Object.defineProperty(el, 'namespaceURI', { get: function () { return own; }, configurable: true });
+          } catch (_eK116ns) {}
+        }
+        var kids = el.childNodes || [];
+        for (var j = 0; j < kids.length; j++) _k116Walk(kids[j]);
+      };
+      _k116Walk(node);
+    }
     var self = this;
     // rewire 读字段为 live 树视图（mutation 后 body.innerHTML 等反映变更）。
     Object.defineProperty(this, 'innerHTML', { get: function () { return node.innerHTML; }, configurable: true });
@@ -5950,9 +5995,43 @@
   Object.defineProperty(_zwParseEl.prototype, 'firstChild', { get: function () { return this._ensureMutTree().firstChild; }, configurable: true });
   Object.defineProperty(_zwParseEl.prototype, 'lastChild', { get: function () { return this._ensureMutTree().lastChild; }, configurable: true });
   _zwParseEl.prototype.insertBefore = function (n, ref) { return this._ensureMutTree().insertBefore(n, ref); };
+  // 刀116'：proxy replaceChild（corpus default-reset 案 `root.replaceChild(element,
+  // child1)`——proxy 无 own 且原型链不含 Node.prototype（R117 泛型不可达）。委托 mut
+  // 树 own 面或 R117 泛型实现（校验＋原位 splice 完整）。
+  _zwParseEl.prototype.replaceChild = function (n, o) {
+    var mt = this._ensureMutTree();
+    if (typeof mt.replaceChild === 'function') return mt.replaceChild(n, o);
+    return globalThis.Node.prototype.replaceChild.call(mt, n, o);
+  };
   _zwParseEl.prototype.appendChild = function (n) { return this._ensureMutTree().appendChild(n); };
   _zwParseEl.prototype.removeChild = function (n) { return this._ensureMutTree().removeChild(n); };
-  _zwParseEl.prototype.setAttribute = function (n, v) { this._ensureMutTree().setAttribute(n, v); };
+  _zwParseEl.prototype.setAttribute = function (n, v) {
+    var _k116nm = String(n);
+    var _k116mt = this._ensureMutTree();
+    _k116mt.setAttribute(_k116nm, v);
+    // 刀116'：setAttribute 恒 null ns（DOM spec——qualified name 即属性名，不赋 ns）。
+    // xmlns 形名显式落 null 印（区分 parse 播种的 undefined 印），XMLSerializer #47
+    // inconsistent-xmlns 案据此把字面 xmlns 与真声明分流剥除。
+    // https://w3c.github.io/DOM-Parsing/#xml-serializing-an-element
+    if (_k116nm === 'xmlns' || _k116nm.indexOf('xmlns:') === 0) {
+      var _k116raw = (typeof _k116mt._zwAttrsRaw === 'function') ? _k116mt._zwAttrsRaw() : (_k116mt.__zwAttrsArr || null);
+      if (_k116raw) {
+        for (var _k116i = 0; _k116i < _k116raw.length; _k116i++) {
+          var _k116r = _k116raw[_k116i];
+          if (_k116r && String(_k116r.name) === _k116nm && _k116r.ns === undefined) {
+            _k116r.ns = null;
+            _k116r.prefix = _k116nm === 'xmlns' ? null : 'xmlns';
+            _k116r.local = _k116nm === 'xmlns' ? 'xmlns' : _k116nm.slice(6);
+          }
+        }
+      }
+      // 代理侧对称 null 印（序列化分支②的 attributes live 面项不带记录 ns 印，
+      // 检索 _nsAttrMeta 补——XMLSerializer #47 字面 xmlns 剥除消费此印）。
+      if (!this._nsAttrMeta) this._nsAttrMeta = {};
+      this._nsAttrMeta[_k116nm] = { ns: null, prefix: _k116nm === 'xmlns' ? null : 'xmlns',
+        local: _k116nm === 'xmlns' ? 'xmlns' : _k116nm.slice(6) };
+    }
+  };
   // R189（js-dom M4）：normalize 委托 mutTree（WPT Node-normalize "Non-text nodes
   // with empty textContent values"——DOMParser 文档的 documentElement 上跑合并语义）。
   // plain 容器版合并（与 part04 R184 的 _r184NormArr plain 分支同款）：exclusive-Text
@@ -6027,7 +6106,12 @@
   _zwParseEl.prototype._nsAttrMeta = null;
   _zwParseEl.prototype.setAttributeNS = function (ns, qname, v) {
     var q = String(qname);
-    this._ensureMutTree().setAttribute(q, v);
+    var mt = this._ensureMutTree();
+    // 刀116'：ns 印记经 M-world setAttributeNS 权威通道落 attr 记录（_zwMEl 记录
+    // ns/prefix/local——XMLSerializer 序列化消费面）；代理侧 _nsAttrMeta 保留
+    //（getAttributeNS 读面不变）。
+    if (typeof mt.setAttributeNS === 'function') mt.setAttributeNS(ns, q, v);
+    else mt.setAttribute(q, v);
     if (!this._nsAttrMeta) this._nsAttrMeta = {};
     var ci = q.indexOf(':');
     this._nsAttrMeta[q] = { ns: ns == null || ns === '' ? null : String(ns),
@@ -7097,6 +7181,16 @@
       }
       out = parts.join('');
     }
+    // 刀116'：空元素自闭合展开（spec XML 空元素标签 `<x/>` ≡ `<x></x>`，
+    // https://www.w3.org/TR/xml/#dt-emptystarttag——HTML 管线把 `<child1/>` 当未
+    // 闭合开始标签使后继兄弟错嵌为子（generated-prefix 语料案定谳）；展开后 HTML
+    // 树构造与真 XML 解析器同形。属性值内 `/>`（引号分支先匹配）与 `< x/>` 残缺
+    // 形不误伤（后者由 _zwXmlWf114 判废）。
+    if (out.indexOf('/>') !== -1) {
+      out = out.replace(/<([A-Za-z_][\w.:-]*)((?:"[^"]*"|'[^']*'|[^>"'])*?)\s*\/>/g, function (m, tg, at) {
+        return '<' + tg + at + '></' + tg + '>';
+      });
+    }
     var ent = scan.entities, names = Object.keys(ent);
     if (names.length && out.indexOf('&') !== -1) {
       out = out.replace(/&([A-Za-z_][\w.-]*);/g, function (m, nm) {
@@ -7236,6 +7330,10 @@
           // importNode adopt 大写化按 HTML ns 判定，见 part06 R186）。
           var _r186Xmlns = /\sxmlns\s*=\s*"([^"]*)"/.exec(_r186Open ? _r186Open[0] : '');
           _r186root.namespaceURI = _r186Xmlns ? _r186Xmlns[1] : null;
+          // 刀116'：根 proxy ownerDocument 链补锚——查询产物无 _zwOwnerDoc 时 getter
+          // 回落 globalThis.document（主文档 text/html），XMLSerializer mime 探测与
+          // _ensureMutTree ns 链补印的 mime 门恒假（探针 odct=text/html 定谳）。
+          _r186root._zwOwnerDoc = d;
           d.documentElement = _r186root;
         }
       } else {
@@ -7329,8 +7427,17 @@
       // `pi.ownerDocument.createElement('el')` 建 element 对照——setAttribute 后 outerHTML
       // 提取值与 PI data 逐串相等）。转义与 _zwPiEscape / part04 outerHTML 同款全集。
       var _attrs = {};
+      // 刀116'：轻量节点 NS 属性印（__zwAttrNsMeta）——setAttributeNS 落
+      // {ns,prefix,local}；setAttribute 对 xmlns 形名显式 null 印（DOM setAttribute
+      // 恒 null ns；XMLSerializer 序列化消费，#47 字面 xmlns 分流）。
+      var _nsMeta = {};
+      try { Object.defineProperty(n, '__zwAttrNsMeta', { value: _nsMeta, configurable: true }); } catch (_eK116nm) {}
       n.setAttribute = function (name, value) {
-        _attrs[String(name)] = String(value);
+        var nm = String(name);
+        _attrs[nm] = String(value);
+        if (nm === 'xmlns' || nm.indexOf('xmlns:') === 0) {
+          _nsMeta[nm] = { ns: null, prefix: nm === 'xmlns' ? null : 'xmlns', local: nm === 'xmlns' ? 'xmlns' : nm.slice(6) };
+        }
       };
       n.getAttribute = function (name) {
         return Object.prototype.hasOwnProperty.call(_attrs, String(name)) ? _attrs[String(name)] : null;
@@ -7338,7 +7445,19 @@
       n.hasAttribute = function (name) {
         return Object.prototype.hasOwnProperty.call(_attrs, String(name));
       };
-      n.removeAttribute = function (name) { delete _attrs[String(name)]; };
+      n.removeAttribute = function (name) {
+        delete _attrs[String(name)];
+        delete _nsMeta[String(name)];
+      };
+      // 刀116'：轻量节点 setAttributeNS（XML-doc createElement 产物面——'inconsistent
+      // xmlns' 语料 child 经 ownerDocument.createElement + setAttributeNS(XMLNS,'xmlns',...)）。
+      n.setAttributeNS = function (ns, qname, v) {
+        var q = String(qname);
+        _attrs[q] = String(v);
+        var ci = q.indexOf(':');
+        _nsMeta[q] = { ns: ns == null || ns === '' ? null : String(ns),
+          prefix: ci > 0 ? q.slice(0, ci) : null, local: ci > 0 ? q.slice(ci + 1) : q };
+      };
       n.getAttributeNames = function () { return Object.keys(_attrs); };
       Object.defineProperty(n, 'outerHTML', {
         get: function () {
@@ -7641,15 +7760,24 @@
   };
 
   // XMLSerializer（R2818）——serializeToString 节点 → XML 模式字符串（SVG 导出 / XML utils / 序列化对比高频）。
-  // 刀98 起按 DOM Parsing and Serialization §XML serialization 实装（此前委托 outerHTML＝HTML 序列化）：
-  // 元素递归（无子自闭合 `<a/>`、属性 XML 转义）、text（& < > 转义）、CDATA `<![CDATA[...]]>`、
-  // PI `<?target data?>`（空 data 亦留空格＝spec 拼接序）、comment `<!--...-->`、
-  // DocumentType `<!DOCTYPE name [PUBLIC "p"] [SYSTEM "s"]>`（id 段原样拼接不转义，spec serialize a
-  // DocumentType）、fragment 子项拼接。document 节点取 documentElement。
-  // **已知限制**：无 namespace prefix 机——不产 xmlns 声明、不做前缀解析/生成（DOM-Parsing #47/#45
-  // 等 prefix 案未覆，WPT XMLSerializer-serializeToString 大半钉面在此）；属性名原样输出
-  // （xmlns:* 冗余剔除未做）；document 不序列化自身 doctype 子节点。
+  // 刀98 起按 DOM Parsing and Serialization §XML serialization 实装（此前委托 outerHTML＝HTML 序列化）。
+  // 刀116'（wptfyi-dom s10k127）：补命名空间序列化全机（spec
+  // https://w3c.github.io/DOM-Parsing/#xml-serializing-an-element）——namespace prefix map
+  //（URI→前缀序表，MRU 末位；copy＝深拷列表）＋recording the namespace＋元素 qname 七分支
+  //＋属性循环（XMLNS 声明 skip 组/候选前缀检索/生成 ns${index} 全局计数器）＋document
+  //（携 doctype 子节点）/fragment 全子序列化。自闭合判别按元素 ns：HTML ns 空 void → ` />`、
+  // 非 HTML ns 空 → `/>`、HTML ns 非空 → 全尾标签。
+  // require well-formed 恒关不抛 InvalidStateError（#47 语料 setAttribute 字面 xmlns 期望
+  // 剥除非抛；FIXME: WF 抛错面未实现）。属性前缀信任形：attr 自带前缀非空且全 map 无非
+  // XML 声明键时保留原前缀（WPT 'no special handling for XLink' xl 案 vs 'NOT preserved'
+  // p 生成案——浏览器真值分岔以语料为准；FIXME: 与 2025-02-28 ED 步 5.3 文面不一致）。
+  // **已知限制**：CDATASection 保留挂账（roundtrip ×2 恒红）；解析侧前缀元素 ns 未建
+  //（源码带前缀元素按 null ns 序列化——语料无消费面）；生成前缀不避让既有 xmlns:ns*
+  //（#44 duplicate 案语义）。
   globalThis.XMLSerializer = globalThis.XMLSerializer || function XMLSerializer() {};
+  var _ZW_XML_NS116 = 'http://www.w3.org/XML/1998/namespace';
+  var _ZW_XMLNS_NS116 = 'http://www.w3.org/2000/xmlns/';
+  var _ZW_XML_VOID116 = { area: 1, base: 1, basefont: 1, bgsound: 1, br: 1, col: 1, embed: 1, frame: 1, hr: 1, img: 1, input: 1, keygen: 1, link: 1, menuitem: 1, meta: 1, param: 1, source: 1, track: 1, wbr: 1 };
   // 属性值转义（spec https://w3c.github.io/DOM-Parsing/#dfn-serializing-an-attribute-value）：
   // `&`→`&amp;`、`<`→`&lt;`、`>`→`&gt;`、`"`→`&quot;`、\t\n\r→数值实体（roundtrip 必需）。
   function _zwXmlEscAttr(v) {
@@ -7662,35 +7790,121 @@
   function _zwXmlEscText(v) {
     return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
+  // prefix map 原语（spec §3.2.1.1.2）：preferred 检索（自带前缀优先，否则表尾 MRU）；
+  // add 追加表尾；has 前缀已绑同 ns 判定；copy 全深拷。
+  function _zwPmPreferred(m, ns, preferred) {
+    var l = m.get(ns);
+    if (!l) return null;
+    for (var i = 0; i < l.length; i++) {
+      if (preferred != null && l[i] === preferred) return l[i];
+      if (i === l.length - 1) return l[i];
+    }
+    return null;
+  }
+  function _zwPmAdd(m, ns, p) {
+    var l = m.get(ns);
+    if (l) l.push(p); else m.set(ns, [p]);
+  }
+  function _zwPmHas(m, ns, p) {
+    var l = m.get(ns);
+    if (!l) return false;
+    for (var i = 0; i < l.length; i++) if (l[i] === p) return true;
+    return false;
+  }
+  function _zwPmCopy(m) {
+    var c = new Map();
+    m.forEach(function (l, k) { c.set(k, l.slice()); });
+    return c;
+  }
+  // 刀116'：属性源三世界归一（→ {name,value,ns,prefix,local}）——①_zwMEl 记录数组
+  //（mut 树/直装产物：ns 印记权威——setAttributeNS 真值/setAttribute xmlns 形显式
+  // null/undefined→解析播种按 mime 推导 XMLNS）②轻量 XML-doc createElement 产物
+  //（attributes 快照 + __zwAttrNsMeta；无印 xmlns 形名 → XMLNS 推导）③快照 _attrs
+  // 平面 map（+_nsAttrMeta 覆盖；无印 xmlns 形名 → XMLNS 推导——parse 播种恒声明语义）。
+  function _zwSer116Attrs(n, xmlMime) {
+    var out = [];
+    var i, p, nm, av;
+    var raw = (typeof n._zwAttrsRaw === 'function') ? n._zwAttrsRaw() : (n.__zwAttrsArr || null);
+    if (raw && raw.length) {
+      for (i = 0; i < raw.length; i++) {
+        var r = raw[i];
+        if (!r) continue;
+        nm = String(r.name != null ? r.name : '');
+        av = String(r.value != null ? r.value : '');
+        if (r.ns === undefined) {
+          if (xmlMime && (nm === 'xmlns' || nm.indexOf('xmlns:') === 0)) {
+            out.push({ name: nm, value: av, ns: _ZW_XMLNS_NS116, prefix: nm === 'xmlns' ? null : 'xmlns', local: nm === 'xmlns' ? 'xmlns' : nm.slice(6) });
+            continue;
+          }
+          p = nm.indexOf(':');
+          out.push({ name: nm, value: av, ns: null, prefix: p > 0 ? nm.slice(0, p) : null, local: p > 0 ? nm.slice(p + 1) : nm });
+          continue;
+        }
+        out.push({ name: nm, value: av, ns: r.ns == null ? null : String(r.ns),
+          prefix: r.prefix != null && r.prefix !== '' ? String(r.prefix) : null,
+          local: r.local != null && r.local !== '' ? String(r.local) : nm });
+      }
+      return out;
+    }
+    var meta = n.__zwAttrNsMeta || null;
+    var as = n.attributes;
+    if (as && as.length) {
+      for (i = 0; i < as.length; i++) {
+        var a = as[i];
+        if (a == null) continue;
+        nm = String(a.name != null ? a.name : (a.nodeName != null ? a.nodeName : ''));
+        av = String(a.value != null ? a.value : (a.nodeValue != null ? a.nodeValue : ''));
+        var m = meta ? meta[nm] : (n._nsAttrMeta ? n._nsAttrMeta[nm] : null);
+        if (m) {
+          out.push({ name: nm, value: av, ns: m.ns == null ? null : String(m.ns),
+            prefix: m.prefix != null && m.prefix !== '' ? String(m.prefix) : null,
+            local: m.local != null && m.local !== '' ? String(m.local) : nm });
+        } else if (xmlMime && (nm === 'xmlns' || nm.indexOf('xmlns:') === 0)) {
+          out.push({ name: nm, value: av, ns: _ZW_XMLNS_NS116, prefix: nm === 'xmlns' ? null : 'xmlns', local: nm === 'xmlns' ? 'xmlns' : nm.slice(6) });
+        } else {
+          p = nm.indexOf(':');
+          out.push({ name: nm, value: av, ns: null, prefix: p > 0 ? nm.slice(0, p) : null, local: p > 0 ? nm.slice(p + 1) : nm });
+        }
+      }
+      return out;
+    }
+    if (n._attrs) {
+      for (var an in n._attrs) {
+        if (!Object.prototype.hasOwnProperty.call(n._attrs, an)) continue;
+        av = String(n._attrs[an]);
+        var m2 = n._nsAttrMeta ? n._nsAttrMeta[an] : null;
+        if (m2) {
+          out.push({ name: an, value: av, ns: m2.ns == null ? null : String(m2.ns),
+            prefix: m2.prefix != null && m2.prefix !== '' ? String(m2.prefix) : null,
+            local: m2.local != null && m2.local !== '' ? String(m2.local) : an });
+        } else if (xmlMime && (an === 'xmlns' || an.indexOf('xmlns:') === 0)) {
+          out.push({ name: an, value: av, ns: _ZW_XMLNS_NS116, prefix: an === 'xmlns' ? null : 'xmlns', local: an === 'xmlns' ? 'xmlns' : an.slice(6) });
+        } else {
+          p = an.indexOf(':');
+          out.push({ name: an, value: av, ns: null, prefix: p > 0 ? an.slice(0, p) : null, local: p > 0 ? an.slice(p + 1) : an });
+        }
+      }
+    }
+    return out;
+  }
   // XML 模式节点序列化核心（spec https://w3c.github.io/DOM-Parsing/#xml-serialization）。
   // tag 源取 localName（探针定谳：DOMParser 代理世界 nodeName 大写化而 localName 保原样；
   // SVG 两世界 createElementNS/parse 修正表三读全保 camelCase——localName 处处保形）。
-  function _zwXmlSerializeNode(n) {
+  // st＝{pm: prefix Map, idx: 生成计数器, xmlMime}；nsInherited 随树下行（spec inherited ns）。
+  function _zwSer116Node(n, st, nsInherited) {
     var t = n.nodeType;
-    if (t === 1) { // Element：无子自闭合 `<a/>`（XML 模式，void 元素同样按子树有无判定）
-      var tag = (n.localName != null && n.localName !== '') ? n.localName : n.nodeName;
-      var out = '<' + tag;
-      var as = n.attributes;
-      if (as && as.length) { // 活属性集（M-world 标准面；DOMParser 代理 setAttribute 后物化且从 _attrs 播种）
-        for (var i = 0; i < as.length; i++) {
-          var a = as[i];
-          if (a == null) continue;
-          var av = a.value != null ? a.value : (a.nodeValue != null ? a.nodeValue : '');
-          out += ' ' + (a.name != null ? a.name : a.nodeName) + '="' + _zwXmlEscAttr(av) + '"';
-        }
-      } else if (n._attrs) { // DOMParser 代理世界（_zwParseEl）：解析树属性存 _attrs 平面 map（.attributes 未物化）
-        for (var an in n._attrs) {
-          if (!Object.prototype.hasOwnProperty.call(n._attrs, an)) continue;
-          out += ' ' + an + '="' + _zwXmlEscAttr(n._attrs[an]) + '"';
-        }
-      }
+    if (t === 1) return _zwSer116El(n, st, nsInherited);
+    if (t === 9 || t === 11) { // Document（全子序列化携 doctype，spec serialize a Document）/ Fragment
+      var out = '';
       var kids = n.childNodes;
-      if (!kids || !kids.length) return out + '/>';
-      out += '>';
-      for (var j = 0; j < kids.length; j++) {
-        if (kids[j] != null) out += _zwXmlSerializeNode(kids[j]);
+      if (kids && kids.length) {
+        for (var j = 0; j < kids.length; j++) {
+          if (kids[j] != null) out += _zwSer116Node(kids[j], st, nsInherited);
+        }
+      } else if (t === 9 && n.documentElement != null) {
+        out += _zwSer116Node(n.documentElement, st, nsInherited);
       }
-      return out + '</' + tag + '>';
+      return out;
     }
     if (t === 3) return _zwXmlEscText(n.data != null ? n.data : (n.nodeValue != null ? n.nodeValue : '')); // Text
     if (t === 4) return '<![CDATA[' + String(n.data != null ? n.data : '') + ']]>'; // CDATASection
@@ -7704,23 +7918,153 @@
       if (sid !== '') dt += (pid !== '' ? ' "' : ' SYSTEM "') + sid + '"';
       return dt + '>';
     }
-    if (t === 11) { // DocumentFragment：子项拼接（无 xmlns 声明机，见已知限制）
-      var fOut = '';
-      var fKids = n.childNodes;
-      if (fKids) {
-        for (var k = 0; k < fKids.length; k++) {
-          if (fKids[k] != null) fOut += _zwXmlSerializeNode(fKids[k]);
-        }
-      }
-      return fOut;
-    }
     return ''; // 其余（Attr nodeType 2 / 不识别）→ 空串
+  }
+  // 刀116'：元素序列化（spec §3.2.1.1 七分支 qname 解析＋属性循环）。
+  function _zwSer116El(n, st, nsInherited) {
+    var attrs = _zwSer116Attrs(n, st.xmlMime);
+    var map = _zwPmCopy(st.pm);
+    var localPf = {};
+    var localDefault = null;
+    var i;
+    // recording the namespace（spec §3.2.1.1.1）：仅 XMLNS-ns 属性参与；XML ns 前缀声明
+    // 忽略（步 2.3.3）；空串值→null ndef（步 2.3.4）；同前缀同 ns 已在 map → 跳过（步 2.3.5）。
+    for (i = 0; i < attrs.length; i++) {
+      var a = attrs[i];
+      if (a.ns !== _ZW_XMLNS_NS116) continue;
+      if (a.prefix == null) { localDefault = a.value; continue; }
+      if (a.value === _ZW_XML_NS116) continue;
+      var ndef = a.value === '' ? null : a.value;
+      if (_zwPmHas(map, ndef, a.local)) continue;
+      _zwPmAdd(map, ndef, a.local);
+      localPf[a.local] = a.value;
+    }
+    var ns = null;
+    try {
+      ns = (n.namespaceURI == null || n.namespaceURI === '') ? null : String(n.namespaceURI);
+    } catch (_eK116ns) { ns = null; }
+    var elPrefix = null;
+    try { elPrefix = (n.prefix != null && n.prefix !== '') ? String(n.prefix) : null; } catch (_eK116pf) {}
+    var local = (n.localName != null && n.localName !== '') ? String(n.localName) : String(n.nodeName || '');
+    var qname;
+    var ignoreNsDef = false;
+    var out = '<';
+    if (nsInherited === ns) {
+      // 步骤 11：inherited == 自家 ns → 前缀剥落（XML ns 保 xml: 面）。局部默认声明
+      // 冗余 → ignore 旗标剥自身声明；例外（语料 line295 案反推的浏览器真值，与 ED
+      // 步 11.2 文面有差——FIXME）：存在 prefix 声明同绑该 ns 时不剥（'xmlns=""' 与
+      // 'xmlns:foo=""' 共存面）。
+      if (localDefault !== null) {
+        var ndefC = localDefault === '' ? null : localDefault;
+        var otherBind = false;
+        for (var oi = 0; oi < attrs.length; oi++) {
+          var oa = attrs[oi];
+          if (oa.ns === _ZW_XMLNS_NS116 && oa.prefix != null && (oa.value === '' ? null : oa.value) === ndefC) {
+            otherBind = true;
+            break;
+          }
+        }
+        if (!otherBind) ignoreNsDef = true;
+      }
+      qname = (ns === _ZW_XML_NS116 ? 'xml:' : '') + local;
+      out += qname;
+    } else {
+      var cand = _zwPmPreferred(map, ns, elPrefix);
+      if (cand != null) {
+        // 步骤 12.4 found：候选前缀拼 qname；局部默认声明改写继承 ns（XML ns 例外，
+        // 步 12.4.2——xml: 默认声明不改写元素 ns 面向）。
+        qname = cand + ':' + local;
+        if (localDefault !== null && localDefault !== _ZW_XML_NS116) {
+          nsInherited = localDefault === '' ? null : localDefault;
+        }
+        out += qname;
+      } else if (elPrefix != null) {
+        // 步骤 12.5：自带前缀无声明可用——生成前缀（本地失配避让 localPf）＋发射声明。
+        var pf = localPf[elPrefix] !== undefined ? 'ns' + st.idx++ : elPrefix;
+        _zwPmAdd(map, ns, pf);
+        qname = pf + ':' + local;
+        out += qname;
+        out += ' xmlns:' + pf + '="' + _zwXmlEscAttr(ns == null ? '' : ns) + '"';
+        if (localDefault !== null) nsInherited = localDefault === '' ? null : localDefault;
+      } else if (localDefault === null || localDefault !== ns) {
+        // 步骤 12.6：replacement declaration——发射 xmlns（null ns → xmlns=""），置 ignore 旗标。
+        ignoreNsDef = true;
+        qname = local;
+        nsInherited = ns;
+        out += qname;
+        out += ' xmlns="' + _zwXmlEscAttr(ns == null ? '' : ns) + '"';
+      } else {
+        // 步骤 12.7：局部默认 == 自家 ns——声明经属性面发射，旗标不动。
+        qname = local;
+        nsInherited = ns;
+        out += qname;
+      }
+    }
+    // 步骤 13：属性序列化。信任形判定（浏览器真值分岔，见块首注）：全 map 无非 XML
+    // 声明键时保留 attr 自带前缀。
+    var anyDecl = false;
+    map.forEach(function (l, k) { if (k != null && k !== _ZW_XML_NS116) anyDecl = true; });
+    for (i = 0; i < attrs.length; i++) {
+      var at = attrs[i];
+      var cp = null;
+      if (at.ns != null && at.ns !== _ZW_XMLNS_NS116) {
+        cp = _zwPmPreferred(map, at.ns, at.prefix);
+        if (cp == null) {
+          if (at.prefix != null && !anyDecl && localPf[at.prefix] === undefined) {
+            cp = at.prefix; // 信任形：XLink xl 案——保留 attr 前缀＋发射声明
+          } else {
+            cp = 'ns' + st.idx++; // 生成形（spec §3.2.1.1.4）：ns${index} 全局计数器
+          }
+          _zwPmAdd(map, at.ns, cp);
+          out += ' xmlns:' + cp + '="' + _zwXmlEscAttr(at.ns) + '"';
+        }
+      } else if (at.ns === _ZW_XMLNS_NS116) {
+        // XMLNS 声明 skip 组（spec 步 5.2.1）：XML ns 值剥；默认声明受 ignore 旗标；
+        // 前缀声明冗余（map 已定义同前缀同值）剥。
+        var skip = false;
+        if (at.value === _ZW_XML_NS116) skip = true;
+        else if (at.prefix == null) skip = ignoreNsDef;
+        else if (localPf[at.local] === undefined) skip = _zwPmHas(map, at.value === '' ? null : at.value, at.local);
+        else if (localPf[at.local] !== at.value) skip = _zwPmHas(map, at.value === '' ? null : at.value, at.local);
+        if (skip) continue;
+        out += ' ' + (at.prefix == null ? 'xmlns' : 'xmlns:' + at.local) + '="' + _zwXmlEscAttr(at.value) + '"';
+        continue;
+      } else if (at.local === 'xmlns' || at.prefix === 'xmlns') {
+        continue; // #47：null-ns 字面 xmlns（setAttribute 产物）——inconsistent 恒剥除
+      }
+      out += ' ' + (cp != null ? cp + ':' : '') + at.local + '="' + _zwXmlEscAttr(at.value) + '"';
+    }
+    // spec 步骤 15：子序列化前把本元素局部 map（recording/属性循环累积后）设回
+    // namespace prefix map 状态——子与后续兄弟继承（Chrome 单调累积语义，WPT #45
+    // 异 ns 同名前缀案：el2 用 el1 声明的 q——无回写则 copy 恒初始态生成 ns1）。
+    // 置于自闭合 return 之前（空元素同样生效——兄弟继承不受自身空与否影响）。
+    st.pm = map;
+    // 步骤 14/15（按元素 ns 判别，非文档类型）：HTML ns 空 void → ` />`；非 HTML ns 空 → `/>`。
+    var kids2 = n.childNodes;
+    var empty = !kids2 || !kids2.length;
+    if (empty && ns === _ZW_XML_XHTML_NS && _ZW_XML_VOID116[local.toLowerCase()]) {
+      return out + ' />';
+    }
+    if (empty && ns !== _ZW_XML_XHTML_NS) {
+      return out + '/>';
+    }
+    out += '>';
+    for (var j2 = 0; j2 < kids2.length; j2++) {
+      if (kids2[j2] != null) out += _zwSer116Node(kids2[j2], st, nsInherited);
+    }
+    return out + '</' + qname + '>';
   }
   globalThis.XMLSerializer.prototype.serializeToString = function (node) {
     if (node == null) return '';
-    var n = node.nodeType === 9 ? node.documentElement : node; // Document → documentElement
-    if (n == null) return '';
-    return _zwXmlSerializeNode(n);
+    if (node.nodeType === 2) return ''; // Attr → 空串（spec）
+    var st = { pm: new Map(), idx: 1, xmlMime: false };
+    st.pm.set(_ZW_XML_NS116, ['xml']); // spec 步 3：XML ns → ['xml']
+    try {
+      var od = node.ownerDocument;
+      var ct = od && od.contentType ? String(od.contentType) : '';
+      st.xmlMime = ct.indexOf('xml') !== -1;
+    } catch (_eK116mime) {}
+    return _zwSer116Node(node, st, null);
   };
 
   // URL——WHATWG URL 解析 + 组件 setter（R2778 解析 + R2780 setter/双向 searchParams 同步）。委托 host

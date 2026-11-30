@@ -533,3 +533,8 @@ include!("js_dom_bridge_tests/part201_k114_parsererror_pins.rs");
 // 常驻钉（枚举族早退补派发/Element 反射假名映射/同值仍派发 force 门/null 移除
 // 单派/plain 存量零回归/错型零派发/非 observed 过滤守卫）。
 include!("js_dom_bridge_tests/part202_k115_aria_reaction_pins.rs");
+
+// 刀 k116'（2026-12-01）：XMLSerializer 命名空间序列化全机常驻钉（前缀替换/最近
+// 声明检索/生成 ns${index}＋#44 撞名/XLink 信任形/#47 redundant-inconsistent 剥除/
+// 自闭合三判别/default-reset/xml: 前缀/Document 遍历＋转义回归）。
+include!("js_dom_bridge_tests/part203_k116_xmlserial_pins.rs");
