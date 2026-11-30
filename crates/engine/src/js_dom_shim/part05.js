@@ -7014,6 +7014,14 @@
       DOMImplementation: globalThis.DOMImplementation,
       Range: globalThis.Range,
       StaticRange: globalThis.StaticRange,
+      // 刀113'：XPath 接口三件套转发——WPT evaluator-cross-realm 的
+      // `new iframe.contentWindow.XPathEvaluator()`（旧缺席 → new undefined
+      // TypeError，4F 同根因）。XPathNSResolver 不转发（callback interface 无
+      // 常量无接口对象，与 Chrome window 面一致）。单 realm polyfill：直接引用
+      // 主 window 构造器（R140/R179 同源）。
+      XPathEvaluator: globalThis.XPathEvaluator,
+      XPathExpression: globalThis.XPathExpression,
+      XPathResult: globalThis.XPathResult,
       // R366（js-dom M1/M4 CE registry 专项 slice 2b）：ShadowRoot 构造器转发——WPT
       // create-element-realm-after-adoption 的
       // `Object.getOwnPropertyDescriptor(inner.ShadowRoot.prototype, 'innerHTML').set`

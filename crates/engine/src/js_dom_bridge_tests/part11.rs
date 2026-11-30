@@ -3593,3 +3593,157 @@ fn test_attributes_namednodemap_value_latest_wins_r3003() {
         "attributes[i] 数值索引遍历 data-y 项 value='yy'（旧 stale 空/缺）"
     );
 }
+
+#[test]
+fn test_xpath_resolver_protocol_r5442() {
+    // R5442（刀113'）：whatwg/dom#1199 resolver 协议形——abrupt report→NAMESPACE_ERR
+    // （DOMException code 14）＋DOMString? 转换分流＋null resolver 前缀必须可解析。
+    // 旧形：abrupt 原样传播（assert_throws_dom 收到测试值）、symbol 穿透 TypeError、
+    // not-callable 静默空结果、'NAMESPACE_ERR' 名查表 miss code=0。
+    // WPT 对应：resolver-callback-interface / resolver-non-string-result /
+    // text-html-elements Throw with invalid prefix（语料页每轮电池覆盖）。
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
+        "<html><body></body></html>".to_string(),
+    ));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
+    let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+    sandbox
+        .execute(
+            "globalThis.__r = [];\
+             var ec = '';\
+             try { document.evaluate('/foo:bar', document.documentElement, function(){ return null; }, 0, null); ec = 'no-throw'; }\
+             catch (e1) { ec = (e1 instanceof DOMException) + ':' + e1.name + ':' + e1.code + ':' + (e1.NAMESPACE_ERR === 14); }\
+             globalThis.__r.push('A:' + ec);\
+             var testError = { name: 'test' };\
+             var gotErr = null;\
+             var handler = function (ev) { gotErr = ev.error; };\
+             var ec2 = '';\
+             window.addEventListener('error', handler);\
+             try { document.evaluate('/foo:bar', document.documentElement, function(){ throw testError; }, 0, null); ec2 = 'no-throw'; }\
+             catch (e2) { ec2 = e2.name + ':' + e2.code; }\
+             window.removeEventListener('error', handler);\
+             globalThis.__r.push('B:' + ec2 + ':' + (gotErr === testError));\
+             var gotErr2 = null;\
+             var handler2 = function (ev) { gotErr2 = ev.error; };\
+             var ec3 = '';\
+             window.addEventListener('error', handler2);\
+             try { document.evaluate('/foo:bar', document.documentElement, function(){ return Symbol('x'); }, 0, null); ec3 = 'no-throw'; }\
+             catch (e3) { ec3 = e3.name; }\
+             window.removeEventListener('error', handler2);\
+             globalThis.__r.push('C:' + ec3 + ':' + (gotErr2 instanceof TypeError));\
+             var gotErr3 = null;\
+             var handler3 = function (ev) { gotErr3 = ev.error; };\
+             var ec4 = '';\
+             window.addEventListener('error', handler3);\
+             try { document.evaluate('/foo:bar', document.documentElement, { lookupNamespaceURI: {} }, 0, null); ec4 = 'no-throw'; }\
+             catch (e4) { ec4 = e4.name; }\
+             window.removeEventListener('error', handler3);\
+             globalThis.__r.push('D:' + ec4 + ':' + (gotErr3 instanceof TypeError));\
+             var gotErr4 = null;\
+             var handler4 = function (ev) { gotErr4 = ev.error; };\
+             var eg = '';\
+             window.addEventListener('error', handler4);\
+             try { document.evaluate('/foo:bar', document.documentElement, { get lookupNamespaceURI() { throw testError; } }, 0, null); eg = 'no-throw'; }\
+             catch (eg2) { eg = eg2.name + ':' + (gotErr4 === testError); }\
+             window.removeEventListener('error', handler4);\
+             globalThis.__r.push('G:' + eg);\
+             var ec5 = '';\
+             try { document.evaluate('/foo:bar', document.documentElement, null, 0, null); ec5 = 'no-throw'; }\
+             catch (e5) { ec5 = e5.name + ':' + e5.code; }\
+             globalThis.__r.push('E:' + ec5);\
+             var cnt6 = document.evaluate('count(/foo:bar)', document.documentElement, function(){ return 0; }, XPathResult.NUMBER_TYPE, null).numberValue;\
+             globalThis.__r.push('F:' + cnt6);",
+        )
+        .unwrap();
+    let r = sandbox.execute("String(globalThis.__r.join('|'))").unwrap().value;
+    assert!(r.contains("A:true:NamespaceError:14:true"), "resolver 返 null → DOMException NamespaceError code 14＋legacy 常量, got: {}", r);
+    assert!(r.contains("B:NamespaceError:14:true"), "callable abrupt → report(error 事件原值透传)＋NAMESPACE_ERR, got: {}", r);
+    assert!(r.contains("C:NamespaceError:true"), "symbol → ToString TypeError report＋NAMESPACE_ERR, got: {}", r);
+    assert!(r.contains("D:NamespaceError:true"), "object resolver lookupNamespaceURI 不可调用 → TypeError report＋NAMESPACE_ERR, got: {}", r);
+    assert!(r.contains("G:NamespaceError:true"), "object resolver lookupNamespaceURI getter abrupt → report 原值＋NAMESPACE_ERR, got: {}", r);
+    assert!(r.contains("E:NamespaceError:14"), "无 resolver 未绑前缀 → NAMESPACE_ERR（XPath 1.0 §2.3）, got: {}", r);
+    assert!(r.contains("F:0"), "number 0 → \"0\" 合法绑定（DOMString 转换非 null）→ 空结果不抛, got: {}", r);
+}
+
+#[test]
+fn test_xpath_k112_faces_r5443() {
+    // R5443（刀113'）：残簇四散面——属性父轴 ownerElement（XPath 1.0 data model
+    // §5.1）、lang() ASCII-only fold（U+212A KELVIN SIGN 非 ASCII K）、detached
+    // docEl innerHTML 解析（旧死存储）、Document.prototype 操作面 WebIDL 形
+    //（enumerable:true＋arity TypeError）＋XPathExpression 品牌检查。
+    // WPT 对应：elements-are-parents-of-their-attributes / fn-lang ko 形 /
+    // node-sets union 页 / dom idlharness operation 面（语料页每轮电池覆盖）。
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
+        "<html><body></body></html>".to_string(),
+    ));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
+    let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+    sandbox
+        .execute(
+            "globalThis.__r = [];\
+             var dh = document.implementation.createHTMLDocument();\
+             var div = dh.createElement('div'); div.setAttribute('foo', 'bar'); dh.body.appendChild(div);\
+             var pr = dh.evaluate('@foo/parent::*', div, null, XPathResult.ORDERED_NODE_ITERATOR_TYPE, null);\
+             var pn = pr.iterateNext();\
+             globalThis.__r.push('A:' + (pn === div));\
+             var xml = new DOMParser().parseFromString('<root><u xml:lang=\"\\u212Ao\"/></root>', 'text/xml');\
+             var elx = xml.documentElement.firstChild;\
+             globalThis.__r.push('B:' + xml.evaluate('boolean(lang(\"ko\"))', elx, null, XPathResult.BOOLEAN_TYPE, null).booleanValue);\
+             globalThis.__r.push('C:' + xml.evaluate('boolean(lang(\"\\u212Ao\"))', elx, null, XPathResult.BOOLEAN_TYPE, null).booleanValue);\
+             var d2 = document.implementation.createHTMLDocument();\
+             d2.documentElement.innerHTML = '<body><div></div></body>';\
+             var cnt = d2.evaluate('count(.//div)', d2.documentElement, null, XPathResult.NUMBER_TYPE, null).numberValue;\
+             globalThis.__r.push('D:' + cnt);\
+             var uni = d2.evaluate('(.//div)[1]|.', d2.documentElement, null, XPathResult.ORDERED_NODE_ITERATOR_TYPE, null);\
+             var s = new Set();\
+             for (var n = uni.iterateNext(); n; n = uni.iterateNext()) s.add(n);\
+             globalThis.__r.push('E:' + s.size + ':' + s.has(d2.documentElement) + ':' + s.has(d2.body.firstChild));\
+             var d1 = Object.getOwnPropertyDescriptor(Document.prototype, 'evaluate');\
+             var d2p = Object.getOwnPropertyDescriptor(Document.prototype, 'createExpression');\
+             var d3p = Object.getOwnPropertyDescriptor(Document.prototype, 'createNSResolver');\
+             globalThis.__r.push('F:' + d1.enumerable + ':' + d2p.enumerable + ':' + d3p.enumerable);\
+             var t1 = '';\
+             try { Document.prototype.evaluate.call(dh); t1 = 'nothrow'; } catch (e1) { t1 = e1.name; }\
+             globalThis.__r.push('G:' + t1);\
+             var xpe = dh.createExpression('count(*)');\
+             var t2 = '';\
+             try { XPathExpression.prototype.evaluate.call(null); t2 = 'nothrow'; } catch (e2) { t2 = e2.name; }\
+             globalThis.__r.push('H:' + t2);\
+             var t3 = '';\
+             try { t3 = String(xpe.evaluate(dh.body, XPathResult.NUMBER_TYPE).numberValue); } catch (e3) { t3 = 'throw:' + e3.name; }\
+             globalThis.__r.push('I:' + t3);",
+        )
+        .unwrap();
+    let r = sandbox.execute("String(globalThis.__r.join('|'))").unwrap().value;
+    assert!(r.contains("A:true"), "@foo/parent::* 属性节点父＝ownerElement（identity）, got: {}", r);
+    assert!(r.contains("B:false"), "lang(\"ko\") 对 xml:lang=U+212A o 不假命中（ASCII-only fold）, got: {}", r);
+    assert!(r.contains("C:true"), "lang(\"\\u212Ao\") 精确匹配不破（fold 不改非 ASCII）, got: {}", r);
+    assert!(r.contains("D:1"), "detached docEl innerHTML 落树（旧死存储 0 命中）, got: {}", r);
+    assert!(r.contains("E:2:true:true"), "union (.//div)[1]|. ＝{{div, html}}＋doc.body.firstChild 同对象身份, got: {}", r);
+    assert!(r.contains("F:true:true:true"), "Document.prototype XPath 操作 enumerable:true（WebIDL operation 形）, got: {}", r);
+    assert!(r.contains("G:TypeError"), "evaluate 零参 → TypeError（WebIDL arity 门，旧穿透 SyntaxError）, got: {}", r);
+    assert!(r.contains("H:TypeError"), "XPathExpression.evaluate this=null → TypeError（品牌检查）, got: {}", r);
+    assert!(r.contains("I:1"), "createExpression 产物 evaluate 正常消费（count(*)=1）, got: {}", r);
+}

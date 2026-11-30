@@ -31122,6 +31122,22 @@ return e;
       // WPT "default HTML documents, created different ways" 断言）。
       namespaceURI: 'http://www.w3.org/1999/xhtml', prefix: null,
       childNodes: [], hasChildNodes: function () { return docEl.childNodes.length > 0; }, get firstChild() { return docEl.childNodes.length ? docEl.childNodes[0] : null; }, get lastChild() { return docEl.childNodes.length ? docEl.childNodes[docEl.childNodes.length - 1] : null; },
+      // 刀113'：innerHTML 访问器对——旧无 setter，赋值落死 plain own prop（树
+      // 零变化：WPT node-sets `doc.documentElement.innerHTML='<body><div/></body>'
+      // 后 `.//div` 0 命中＋doc.body.firstChild null 实证）。setter 路由进 body
+      // 管线（bodyHtml＋_tree 失效＋查询缓存代际 clear——body 视图 setter 同款），
+      // markup 经 host body-语境解析（`<body>` 起标合并规则自动剥壳）。getter
+      // 回读原串保旧 verbatim 契约（未赋值 undefined 同旧无 getter 行为）。
+      get innerHTML() { return docEl.__zwOwnHtml; },
+      set innerHTML(v) {
+        var _f112s = v == null ? '' : String(v);
+        docEl.__zwOwnHtml = _f112s;
+        bodyHtml = _f112s;
+        _tree = null;
+        _zwQWrapGen++;
+        _zwQWrapCache.clear();
+        _zwNodeBridgeMap.clear();
+      },
       // R126：docEl 的 mutation 面（WPT Node-removeChild synthetic 变体
       // `doc.documentElement.appendChild(s)`——docEl 旧无 appendChild 直接 TypeError）。
       // appendChild relink parentNode（childNodes 视图 + 父链一致）；removeChild 带

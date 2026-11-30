@@ -1722,9 +1722,13 @@
       'SyntaxError');
   }
   function _zxNsError(prefix) {
+    // 刀113'：name 须为现代名 'NamespaceError'（WebIDL DOMException code 表键——旧
+    // 'NAMESPACE_ERR' 查表 miss → code=0 → assert_throws_dom 的
+    // get_dom_exception_name 反查失败；code=14 + 实例 NAMESPACE_ERR legacy 常量由
+    // part01b 构造器自动落）。
     throw new (globalThis.DOMException || Error)(
       "Failed to execute 'evaluate' on 'Document': The prefix '" + prefix + "' cannot be resolved.",
-      'NAMESPACE_ERR');
+      'NamespaceError');
   }
   // iterator 失效版号（全 mutation 汇流点 _mo_notify 入口 bump——part01）。
   // iterator 失效版号经 globalThis 单一真源共享（part01 _mo_notify bump / part16
@@ -2060,7 +2064,13 @@
   // ── 数据模型 helpers（§5）─────────────────────────────────────────────────
   function _zxParent(n) {
     if (!n) return null;
-    try { return n.parentNode || null; } catch (_e) { return null; }
+    try {
+      // 刀113'：属性节点（伪 Attr plain 对象无 parentNode）父＝ownerElement
+      //（XPath 1.0 data model §5.1——parent/ancestor/following/preceding 轴与
+      // _zxKey 均经本函数，一处修全域）。
+      if (n.nodeType === 2 && n.ownerElement) return n.ownerElement;
+      return n.parentNode || null;
+    } catch (_e) { return null; }
   }
   function _zxAllDesc(node, out) {
     var kids = (node && node.childNodes) || [];
@@ -2417,25 +2427,49 @@
     return a >= b;
   }
   // ── resolver 协议 ────────────────────────────────────────────────────────
+  // 刀113'（whatwg/dom#1199 决议形）：resolver 的 abrupt completion 一律
+  // **report the exception**（window error 事件，error 属性原值透传——复用 part01
+  // reportError 通道）再抛 DOMException NAMESPACE_ERR；object 形 lookupNamespaceURI
+  // 不可调用 → report TypeError + NAMESPACE_ERR；返回值 WebIDL DOMString? 转换：
+  // undefined/null→未绑定（→NAMESPACE_ERR）、string 直用、其余 ToString 链
+  //（symbol→TypeError、object→toPrimitive/toString abrupt 均照 report 后 NSE）。
   // callable（function）直调不查 lookupNamespaceURI 属性（getter 计数 0 断言）；
-  // object 访问一次 lookupNamespaceURI（this=resolver）调用。返回值 WebIDL
-  // DOMString? 转换：undefined/null→null（前缀不可解析→NAMESPACE_ERR）；其余
-  // String() 化（number 0→"0"、false→"false" 合法绑定）。abrupt 原样传播。
+  // 无 resolver 且前缀未绑 → NAMESPACE_ERR（XPath 1.0 §2.3 前缀必须可解析）。
+  // https://dom.spec.whatwg.org/#dom-xpathevaluatorbase-evaluate
+  function _zxReportEx(reason) {
+    try { if (typeof globalThis.reportError === 'function') globalThis.reportError(reason); } catch (_eRe) {}
+  }
   function _zxResolveNs(ctx, prefix) {
     // xml 前缀内置绑定（DOM Level 3：xml prefix 恒绑定 XML ns，不经 resolver）。
     if (prefix === 'xml') return 'http://www.w3.org/XML/1998/namespace';
     var r = ctx.resolver;
-    if (r == null) return null;
+    if (r == null) return undefined;
     var ret;
     if (typeof r === 'function') {
-      ret = r(prefix);
+      try { ret = r(prefix); }
+      catch (_eCall) { _zxReportEx(_eCall); _zxNsError(prefix); }
     } else {
-      var f = r.lookupNamespaceURI;
-      if (typeof f !== 'function') return null;
-      ret = f.call(r, prefix);
+      var f;
+      try { f = r.lookupNamespaceURI; }
+      catch (_eGet) { _zxReportEx(_eGet); _zxNsError(prefix); }
+      if (typeof f !== 'function') {
+        _zxReportEx(new globalThis.TypeError("Failed to execute 'evaluate': resolver 'lookupNamespaceURI' is not callable"));
+        _zxNsError(prefix);
+      }
+      try { ret = f.call(r, prefix); }
+      catch (_eCall2) { _zxReportEx(_eCall2); _zxNsError(prefix); }
     }
     if (ret == null) return undefined; // 未绑定（→NAMESPACE_ERR by caller）。
-    return String(ret);
+    // WebIDL DOMString? 转换＝ToString——symbol 须抛 TypeError（JS String(sym)
+    // 是 SymbolDescriptiveString 特例返回 'Symbol(x)'，非 ToString 语义）；
+    // object 经 String() 走 hint-string（toString 先于 valueOf——判据
+    // unreached_func('valueOf') 形）。
+    if (typeof ret === 'symbol') {
+      _zxReportEx(new globalThis.TypeError('Cannot convert a Symbol value to a string'));
+      _zxNsError(prefix);
+    }
+    try { return String(ret); }
+    catch (_eCoerce) { _zxReportEx(_eCoerce); _zxNsError(prefix); }
   }
   function _zxResolveNsThrowing(ctx, prefix) {
     var v = _zxResolveNs(ctx, prefix);
@@ -2704,13 +2738,24 @@
       case 'false': return { t: 'b', v: false };
       case 'lang': {
         // xml:lang 于 ctx 或最近祖先（spec §4.3）；比较大小写不敏感＋'-' 前缀族。
-        var want = strArg(0).toLowerCase();
+        // 刀113'：折叠限 ASCII（XPath 1.0 lang() 大小写不敏感指 A-Z 字母——JS
+        // toLowerCase 是 Unicode 全折叠，U+212A KELVIN SIGN 降 'k' 会假命中
+        // lang("ko") 对 xml:lang="Ko"（fn-lang 判据形）。
+        var _zxLangLower = function (s) {
+          var o = '';
+          for (var li = 0; li < s.length; li++) {
+            var cc = s.charCodeAt(li);
+            o += (cc >= 65 && cc <= 90) ? String.fromCharCode(cc + 32) : s.charAt(li);
+          }
+          return o;
+        };
+        var want = _zxLangLower(strArg(0));
         var cur = ctx.node;
         while (cur) {
           var lv = null;
           try { if (cur.nodeType === 1 && cur.hasAttribute('xml:lang')) lv = cur.getAttribute('xml:lang'); } catch (_eL) {}
           if (lv != null) {
-            lv = String(lv).toLowerCase();
+            lv = _zxLangLower(String(lv));
             return { t: 'b', v: lv === want || lv.indexOf(want + '-') === 0 };
           }
           cur = _zxParent(cur);
@@ -12999,6 +13044,13 @@
         { value: 'XPathExpression', configurable: true });
     } catch (_e94xpt) {}
     _k94Xpe.prototype.evaluate = function (contextNode, type) {
+      // 刀113'：receiver 品牌检查（idlharness operation 面 this=null 期望
+      // TypeError——旧形 sloppy this 归一 globalThis 后 _zwExpr 读 undefined
+      // 静默穿透到求值器）。instanceof 覆盖 createExpression/
+      // Object.create(XPathExpression.prototype) 双工厂产物。
+      if (this == null || !(this instanceof _k94Xpe)) {
+        throw new globalThis.TypeError("Illegal invocation - method 'evaluate' called on incompatible receiver");
+      }
       var ctx = contextNode || globalThis.document.documentElement;
       return _xpathEvaluateFull(this._zwExpr, ctx, this._zwResolver, (type == null) ? 0 : (type | 0));
     };
@@ -13088,9 +13140,16 @@
             if (this == null || this.nodeType !== 9) {
               throw new globalThis.TypeError("Illegal invocation - method 'evaluate' called on incompatible receiver");
             }
+            // 刀113'：WebIDL 操作 arity 门（idlharness too-few 面期望 TypeError——
+            // 零参旧形穿透到解析器抛 SyntaxError）。
+            if (arguments.length < 2) {
+              throw new TypeError('Failed to execute \'evaluate\': 2 arguments required, but only ' + arguments.length + ' present');
+            }
             return _xpathEvaluateFull(expression, contextNode || this.documentElement || this, resolver, (type == null) ? 0 : (type | 0));
           },
-          writable: true, configurable: true, enumerable: false,
+          // 刀113'：WebIDL operation 属性 enumerable:true（idlharness operation
+          // membership 面断言——旧 false 打红 6 子测）。
+          writable: true, configurable: true, enumerable: true,
         });
       }
       if (!_k111DocP.createExpression) {
@@ -13107,7 +13166,7 @@
             e._zwResolver = resolver || null;
             return e;
           },
-          writable: true, configurable: true, enumerable: false,
+          writable: true, configurable: true, enumerable: true,
         });
         try { Object.defineProperty(_k111DocP.createExpression, 'length', { value: 1, configurable: true }); } catch (_e111xl) {}
       }
@@ -13122,7 +13181,7 @@
             }
             return nodeResolver || null;
           },
-          writable: true, configurable: true, enumerable: false,
+          writable: true, configurable: true, enumerable: true,
         });
         try { Object.defineProperty(_k111DocP.createNSResolver, 'length', { value: 1, configurable: true }); } catch (_e111xl2) {}
       }
