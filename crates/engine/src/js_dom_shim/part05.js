@@ -7016,15 +7016,22 @@
     // Error/TypeError）不覆盖。
     // https://tc39.es/ecma262/#sec-performeval
     try {
-      win.eval = function (src) {
-        // 刀㉙返修：Function 体内 `var eval` 局部遮蔽＋裸 eval 形态——SHIMW
-        // 持久替换 globalThis.eval 后，裸 eval 标识符若落全局会进门（TT enforced
-        // 页给 realm eval 二次 default policy 调用）且经 SHIMW 尾调是间接 eval
-        //（声明落页全局泄漏）。函数局部 var 先于 with(window) 解析（遮蔽不被
-        // window.eval 属性截获），callee 标识符 `eval`＝直接 eval——保 with 链
-        // 与声明落点近似形不变（别名引用是间接 eval，见 part01 顶注记）。
-        return new __zwNativeFunction('window', '__zwRealmEvalSrc', 'var eval=globalThis.__zwNativeEval;with(window){ return eval(__zwRealmEvalSrc); }')(win, src);
-      };
+      // 刀107'v（wptfyi-dom s10k118，Event-timestamp-cross-realm-getter）：own 槽直持
+      // 原生 eval 本体（part01 顶快照，绕 SHIMW 门语义不变）。旧刀㉙返修形
+      // `var eval=globalThis.__zwNativeEval; with(window){ return eval(src); }` 的
+      // 递归闭环实证（zz-k107v-evt-probe2：cw.eval('"just a string"') 即栈溢出——与
+      // 求值体内容无关）：其注释前提「函数局部 var 先于 with(window) 解析」与
+      // https://tc39.es/ecma262/#sec-newfunctionenvironment 的作用域序相反——with
+      // 语句的对象环境记录建在函数环境**内侧**（sec-object-environment-records
+      // HasBinding 按 binding object HasProperty，含 own 属性），块内裸 `eval` 先解析
+      // win 的 own eval＝包装体自身 → 自调用无限递归；iframe 内联脚本
+      //（runInlineScripts 同为 with(win){code} 形）裸调 eval 同病。own 槽直持原生
+      // eval 后：with(win) 内裸 `eval(...)` 解析到 %eval% 本体＝真直接 eval——声明
+      // 经 with 链落 win（原设计意图不变）、SHIMW 门绕行不变、严格模式 eval 自建
+      // 环境不变；外部 `cw.eval(src)` 方法调用形＝间接 eval（单 realm 近似边界，
+      // 注记同上）。tt（2289P）域 iframe eval sink 面零触碰：SHIMW 门本就只挂
+      // 主窗 globalThis.eval，包装体尾调亦是 __zwNativeEval 快照。
+      win.eval = globalThis.__zwNativeEval;
       var _zwRealmIntrinsics = [
         'Reflect', 'Map', 'Set', 'WeakMap', 'WeakSet', 'WeakRef',
         'FinalizationRegistry', 'Promise', 'ArrayBuffer', 'SharedArrayBuffer',
