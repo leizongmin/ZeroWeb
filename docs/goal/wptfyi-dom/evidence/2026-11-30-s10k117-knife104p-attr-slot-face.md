@@ -4,6 +4,7 @@
 **刀位** s10k116 挂账清单四修面（刀103' 链式揭示③续）\
 **刀体基座** 09228deed（刀103'，同流直落）\
 **判读二进制** BIN_MD5 `ac796121bce4f362a51f188bcd144074`（k104b2 五腿电池；k104b1 `467d34a2` 为 Attr hasChildNodes 回归补钉前中间批）\
+**HEAD 复验** push 时并入上游 css 流刀k184 `e0f8b5a65`（part03 @18451 WAAPI sizing regex 扩面，hunk 域与本刀不相交）＋.rs 域 9 文件——HEAD 复验 bin `08eb0e278bf893cee787616f6616272c`：solo 2655P/62F 与 k104b2 comm 零差＋Range-attribute-nodes 单页 26P/0F＝判读域自动闭合（提交号 rebase 重放 0a10fda28→f3aca08fb）\
 **基线锚** 刀103'（solo 2636P/81F / dom 60,299P/91F / tt 2289P/15F / san 773P/5F / ref exit0）
 
 ## 四修面（part03 +59 行 / part06 +19 行 / part16 +30 行）
