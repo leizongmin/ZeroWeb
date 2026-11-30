@@ -499,3 +499,7 @@ include!("js_dom_bridge_tests/part192_k175_grid_template_interp_pins.rs");
 include!("js_dom_bridge_tests/part193_k180_calc_size_anim_fold_pins.rs");
 include!("js_dom_bridge_tests/part194_k182_sizing_kw_interp_pins.rs");
 include!("js_dom_bridge_tests/part195_k183_sizing_composite_pins.rs");
+// 刀 k184（2026-11-30）：min/max 尺寸符号插值串化——静态承载槽 echo、组合
+// 连续三形（sym⊕sym 同基/sym⊕plain/plain⊕sym）、插值页常量项序、离散翻转
+// px 前置静态形、防线回落（纯数值/无 allow-keywords/width 出域/% 端点）。
+include!("js_dom_bridge_tests/part196_k184_sizing_symbolic_pins.rs");

@@ -18451,8 +18451,8 @@
           if (_zgvT.indexOf('random(') >= 0 ||
               (/^(auto|fit-content|min-content|max-content|stretch|normal|neutral)$/.test(_zgvT) &&
                !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio)$/.test(_zwWaapiPropKebab(_zgk)) ||
-                 (/^(width|height)$/.test(_zwWaapiPropKebab(_zgk)) &&
-                  /^(auto|fit-content|min-content|max-content|stretch)$/.test(_zgvT))))) {
+                 (/^(width|height|min-width|max-width|min-height|max-height)$/.test(_zwWaapiPropKebab(_zgk)) &&
+                  /^(auto|fit-content|min-content|max-content|stretch|none)$/.test(_zgvT))))) {
             _zwUnsafe = true; break;
           }
         }

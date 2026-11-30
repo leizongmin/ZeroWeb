@@ -1018,10 +1018,11 @@ pub(super) fn computed_style_by_handle(
                 // → [`fold_sizing_pair_px`] 双端布局折叠 px lerp。r73 判读承继：
                 // GT-89 硬锚期望形全折叠 px（MIX 串合成全红证伪，合成器已删除，
                 // 折叠 px 形即锚形）；域外/折叠 None 回落原单值链零漂移。
-                let pair_px = if (prop == "width" || prop == "height")
-                    && !matches!(s.display, DisplayValue::Inline | DisplayValue::None)
-                {
-                    let raw_pair = super::js_anim_registry::query_sizing_interp_pair_for_handle(handle, prop)
+                let sizing_pair_raw = if matches!(
+                    prop,
+                    "width" | "height" | "min-width" | "max-width" | "min-height" | "max-height"
+                ) {
+                    super::js_anim_registry::query_sizing_interp_pair_for_handle(handle, prop)
                         .or_else(|| super::transition_registry::query_sizing_interp_pair_for_handle(handle, prop))
                         .or_else(|| {
                             super::cssa_registry::query_sizing_interp_pair_for_handle(
@@ -1030,15 +1031,26 @@ pub(super) fn computed_style_by_handle(
                                 s,
                                 doc.parent_node(nid).and_then(|pid| styles.get(&pid)),
                             )
-                        });
-                    // k183：组合代数重写先于域判（selector 消费点同口径）。
-                    raw_pair
-                        .and_then(|(f, t, eased, u)| {
-                            let (f, t, eased) = compose_rewrite_pair(prop, &f, &t, eased, u.as_deref(), s);
-                            Some((f, t, eased))
                         })
+                } else {
+                    None
+                };
+                let pair_px = if (prop == "width" || prop == "height")
+                    && !matches!(s.display, DisplayValue::Inline | DisplayValue::None)
+                {
+                    // k183：组合代数重写先于域判（selector 消费点同口径）。
+                    sizing_pair_raw
+                        .map(|(f, t, eased, u)| compose_rewrite_pair(prop, &f, &t, eased, u.as_deref(), s))
                         .filter(|(f, t, _)| is_fold_pair_domain(f, t, s))
                         .and_then(|(f, t, eased)| fold_sizing_pair_px(doc, nid, styles, prop, &f, &t, eased))
+                } else if matches!(prop, "min-width" | "max-width" | "min-height" | "max-height") {
+                    // k184：min/max gCS = 计算值（cssom-1 非 resolved 特例）——
+                    // 符号插值串化（无布局折叠；域外 None 回落 override 通道零漂移）。
+                    sizing_pair_raw.and_then(|(f, t, eased, u)| {
+                        let composed = u.is_some();
+                        let (f, t, eased) = compose_rewrite_pair(prop, &f, &t, eased, u.as_deref(), s);
+                        serialize_sizing_symbolic_pair(prop, &f, &t, eased, composed, s)
+                    })
                 } else {
                     None
                 };
@@ -2197,23 +2209,23 @@ fn rewrite_composite_side(a: &str, u_raw: &str, u_used: &str, allow_kw: bool) ->
             // 同型 kw⊕kw：语料域外，保守原样（类型同 → 对连续性不受影响）。
             return (a.to_string(), at, false);
         }
-        if let (Some(_), Some((_, apct))) = (u_used_lp, a_lp) {
-            if apct.abs() < 1e-9 {
-                // rule2：预合成已数值并 U（注册端点 = U⊕A px 和），原样透传。
-                // （apct 域外保守——% 项合成页域无。）
-                return (a.to_string(), SizingCompositeType::Length, false);
-            }
+        if let (Some(_), Some((_, apct))) = (u_used_lp, a_lp)
+            && apct.abs() < 1e-9
+        {
+            // rule2：预合成已数值并 U（注册端点 = U⊕A px 和），原样透传。
+            // （apct 域外保守——% 项合成页域无。）
+            return (a.to_string(), SizingCompositeType::Length, false);
         }
-        if allow_kw {
-            if let Some((apx, apct)) = a_lp {
-                if apct.abs() < 1e-9 {
-                    // rule3：U kw ⊕ A plain，预合成未受理（U used 非 LP 形）→
-                    // 合成规范形，解析 = 布局折叠(U) + A（fold_ep 扩臂承接）。
-                    let kw = u_raw.trim().to_ascii_lowercase();
-                    return (format!("calc-size({}, size + {}px)", kw, fmt_px(apx)), ut, true);
-                }
-            }
-        } else if a_lp.is_some() {
+        if allow_kw
+            && let Some((apx, apct)) = a_lp
+            && apct.abs() < 1e-9
+        {
+            // rule3：U kw ⊕ A plain，预合成未受理（U used 非 LP 形）→
+            // 合成规范形，解析 = 布局折叠(U) + A（fold_ep 扩臂承接）。
+            let kw = u_raw.trim().to_ascii_lowercase();
+            return (format!("calc-size({}, size + {}px)", kw, fmt_px(apx)), ut, true);
+        }
+        if !allow_kw && a_lp.is_some() {
             // rule3 no-allow：U⊕A 合成不受理 → underlying 忽略 → A 原样。
             // （端点对回纯 LP/kw 形，由域门回落既有通道。）
             return (a.to_string(), a_type.unwrap_or(SizingCompositeType::Length), false);
@@ -2222,21 +2234,21 @@ fn rewrite_composite_side(a: &str, u_raw: &str, u_used: &str, allow_kw: bool) ->
     }
     if crate::animation::parse_lp_terms(u_raw).is_some() {
         if let Some(at) = a_type {
-            if allow_kw {
-                if let Some((upx, upct)) = u_used_lp {
-                    if upct.abs() < 1e-9 {
-                        // rule4：U plain ⊕ A kw → 合成规范形；auto 基解析后即 plain
-                        // length（W-T1），其余 intrinsic 基保持其类型（W-T2）。
-                        let ty = if at == SizingCompositeType::KwAuto {
-                            SizingCompositeType::Length
-                        } else {
-                            at
-                        };
-                        let kw = a.trim().to_ascii_lowercase();
-                        return (format!("calc-size({}, size + {}px)", kw, fmt_px(upx)), ty, true);
-                    }
-                }
-            } else {
+            if allow_kw
+                && let Some((upx, upct)) = u_used_lp
+                && upct.abs() < 1e-9
+            {
+                // rule4：U plain ⊕ A kw → 合成规范形；auto 基解析后即 plain
+                // length（W-T1），其余 intrinsic 基保持其类型（W-T2）。
+                let ty = if at == SizingCompositeType::KwAuto {
+                    SizingCompositeType::Length
+                } else {
+                    at
+                };
+                let kw = a.trim().to_ascii_lowercase();
+                return (format!("calc-size({}, size + {}px)", kw, fmt_px(upx)), ty, true);
+            }
+            if !allow_kw {
                 // rule4 no-allow：合成不受理 → underlying 忽略 → A 裸 kw
                 //（类型 = A intrinsic）→ 与 V0 Length 异型 → 离散翻转。
                 return (a.to_string(), at, true);
@@ -2285,13 +2297,89 @@ pub(crate) fn compose_rewrite_pair(
         return unchanged();
     }
     // 异型对 → 离散翻转（css-values-4 §8.5.6 discrete）：eased 钳 {0,1} 交
-    // fold_sizing_pair_px lerp 恰取端点解析值。
+    // fold_sizing_pair_px lerp 恰取端点解析值。k184：allow-keywords 域改走
+    // 符号侧型判据（css-values-5 §8 插值代数——plain LP 与符号/裸 intrinsic
+    // 侧连续可插（组合页 arm1 `100px + (100px + size) * <e>` 连续形）；同基
+    // 连续、异基离散（W-T2 fit⊕auto、min/max 页 arm2 fit⊕max、arm3 max⊕min
+    // 页锚）；裸 auto 不入 interpolate-size 关键字插值域恒离散（W-T3 页锚
+    // 「max-content underlying is ignored」）。无 allow 域保持类型异型钳
+    //（css-sizing 既有页零漂移）。
     let eased = if ft != tt {
-        if eased < 0.5 { 0.0 } else { 1.0 }
+        if allow_kw {
+            // k184：符号侧型判据——不兼容对钳 {0,1}，兼容对保持连续 eased。
+            if sizing_interp_sides_compatible(&f2, &t2) {
+                eased
+            } else if eased < 0.5 {
+                0.0
+            } else {
+                1.0
+            }
+        } else if eased < 0.5 {
+            0.0
+        } else {
+            1.0
+        }
     } else {
         eased
     };
     (f2, t2, eased)
+}
+
+/// k184 离散判据端点侧型（css-values-5 §8 插值代数 + interpolate-size）。
+enum SizingInterpSide {
+    /// LP 字面（px/%）——与任意非 [`SizingInterpSide::BareAuto`] 侧连续。
+    Plain,
+    /// calc-size(b, …) 符号形（definite 基合成形含 auto 基——rule4 产物已
+    /// 定值化，与 Plain 同域）。
+    Sym(String),
+    /// 裸 intrinsic 关键字 ≡ calc-size(b, size)（px 项 0——interpolate-size
+    /// 关键字插值域）。
+    BareIntrinsic(String),
+    /// 裸 auto：不入 interpolate-size 关键字插值域（definite 基合成形经
+    /// rule4 已转 Sym；bare auto 只余 U 忽略退化形）——恒离散（W-T3 页锚）。
+    BareAuto,
+}
+
+fn sizing_interp_side(v: &str) -> SizingInterpSide {
+    let s = v.trim().to_ascii_lowercase();
+    // calc-size( 前缀在 is_plain_lp_form 的「已受理形」域内，须先判。
+    if is_calc_size_form(&s) {
+        // 单层形由 rewrite 产出受控；顶层逗号拆基（basis 文法不含逗号）。
+        return match s
+            .strip_prefix("calc-size(")
+            .and_then(|rest| rest.strip_suffix(')'))
+            .and_then(|inner| inner.split_once(','))
+            .map(|(basis, _)| basis.trim().to_string())
+        {
+            Some(b) if !b.is_empty() => SizingInterpSide::Sym(b),
+            _ => SizingInterpSide::Plain,
+        };
+    }
+    if is_plain_lp_form(&s) {
+        return SizingInterpSide::Plain;
+    }
+    match s.as_str() {
+        "auto" => SizingInterpSide::BareAuto,
+        "stretch" | "min-content" | "max-content" | "fit-content" => SizingInterpSide::BareIntrinsic(s.clone()),
+        _ => SizingInterpSide::Plain,
+    }
+}
+
+/// 两端点插值兼容判定（true = 连续可插，false = 离散翻转）。
+fn sizing_interp_sides_compatible(f: &str, t: &str) -> bool {
+    use SizingInterpSide::*;
+    match (sizing_interp_side(f), sizing_interp_side(t)) {
+        (BareAuto, _) | (_, BareAuto) => false,
+        // 裸 intrinsic 关键字与 plain LP 不可插——interpolate-size 关键字插值
+        // 域限关键字↔关键字/calc-size 形（css-values-4 §8.5.6 discrete；页锚
+        // interpolate-size-height-composition「add min-content to 200px」臂
+        // b1 离散跳变 50px@<0.5 / 250px@≥0.5 实证）。
+        (Plain, BareIntrinsic(_)) | (BareIntrinsic(_), Plain) => false,
+        (Plain, _) | (_, Plain) => true,
+        (Sym(a), Sym(b)) => a == b,
+        (Sym(a), BareIntrinsic(b)) | (BareIntrinsic(b), Sym(a)) => a == b,
+        (BareIntrinsic(a), BareIntrinsic(b)) => a == b,
+    }
 }
 
 /// k183 合成规范形解析：`calc-size(<intrinsic kw>, size + Npx | size - Npx)`
@@ -2333,6 +2421,205 @@ fn resolve_sizing_composite_form_px(
         "-" => b - nv,
         _ => return None,
     })
+}
+
+// ── k184（wptfyi-css，2026-11-30）：min/max 尺寸符号插值串化 ──
+// cssom-1 §resolved value：min/max-width/height 不在 used-value 特例集，
+// gCS = 计算值（声明形保留），插值期符号形直出（css-values-5 §calc-size：
+// intrinsic 基 calc-size 与 plain length 在 interpolate-size:allow-keywords
+// 下连续插值，基以符号形保留）。WPT 四页期望形（语料锚）：
+// - 组合连续（同基 sym⊕sym）：`calc-size(kw, (N0px + size) * <1-e> + (N1px + size) * <e>)`
+// - 组合连续（sym⊕plain，from 项序）：`calc-size(kw, (Npx + size) * <1-e> + <M*e>px)`
+//   /（plain⊕sym）：`calc-size(kw, <M*(1-e)>px + (Npx + size) * <e>)`
+// - 离散翻转：端点静态形，合成端 px 前置 `calc-size(kw, Npx + size)`、裸 kw 原样
+// - 插值页（无 underlying）常量项前置：`calc-size(kw, <M*e>px + size * <1-e>)`
+
+/// 符号端点分类：纯数值长（px lerp 域外）/ intrinsic 基符号值（bare kw →
+/// px 0；k183 合成规范形单层 `calc-size(<intrinsic 基>, size ± Npx | Npx ±
+/// size)` → `(基, ±N)`）。auto 基/嵌套/authored 多项形 None（出串化域回落
+/// 既有通道）。
+#[derive(Clone, Debug, PartialEq)]
+enum SizingSymEndpoint {
+    Plain(f64),
+    Sym(String, f64),
+}
+
+fn parse_sizing_symbolic_endpoint(v: &str) -> Option<SizingSymEndpoint> {
+    let s = v.trim().to_ascii_lowercase();
+    // px 字面 → Plain（% 形调用方上游已拒；calc()/calc-size() 形走下方分支）。
+    if let Some(n) = s.strip_suffix("px") {
+        return n.trim().parse::<f64>().ok().map(SizingSymEndpoint::Plain);
+    }
+    if is_bare_sizing_keyword(&s) {
+        // k184：auto 入符号域（css-values-4 calc-size basis 文法含 auto——
+        // interpolate-size min/max-*-interpolation 页锚 `from [initial] to
+        // [20px]` 臂 exp `calc-size(auto, Npx + size * <1-t>)` 连续形）。
+        // width/height fold 域不消费本 parse（BareAuto 离散语义在该域独立保持）。
+        return Some(SizingSymEndpoint::Sym(s, 0.0));
+    }
+    if s == "none" {
+        // k184：none = max-* initial（css-sizing-3 §5.2）——仅双符号离散域可达
+        //（interpolation 页 `from [stretch] to [none]` exp 'none' 端点静态）；
+        // none⊕plain 连续臂无页域且 css-sizing 既有离散语义保持，下方 Sym⊕
+        // Plain / Plain⊕Sym 臂对 none 基显式拒（回落既有通道零漂移）。
+        return Some(SizingSymEndpoint::Sym(s, 0.0));
+    }
+    let rest = s.strip_prefix("calc-size(")?;
+    let inner = rest.strip_suffix(')')?;
+    if inner.contains('(') {
+        return None;
+    }
+    let (basis, expr) = inner.split_once(',')?;
+    let basis = basis.trim();
+    if !is_bare_sizing_keyword(basis) || basis == "auto" {
+        return None;
+    }
+    let px_of = |tok: &str| tok.trim().strip_suffix("px")?.trim().parse::<f64>().ok();
+    let mut it = expr.split_whitespace();
+    let a = it.next()?;
+    let op = it.next()?;
+    let b = it.next()?;
+    if it.next().is_some() {
+        return None;
+    }
+    let sign = match op {
+        "+" => 1.0,
+        "-" => -1.0,
+        _ => return None,
+    };
+    let px = if a == "size" {
+        sign * px_of(b)?
+    } else if b == "size" {
+        px_of(a)?
+    } else {
+        return None;
+    };
+    Some(SizingSymEndpoint::Sym(basis.to_string(), px))
+}
+
+/// 符号串化数值形（页语料锚：尾零截断、-0 归 0；JS 侧 roundNumbers 两位
+/// 舍入兜 1e-9 级浮点噪声）。
+fn fmt_sizing_symbolic_num(n: f64) -> String {
+    let mut r = (n * 1e9).round() / 1e9;
+    if r == 0.0 {
+        r = 0.0;
+    }
+    if r == r.trunc() {
+        format!("{}", r as i64)
+    } else {
+        let s = format!("{}", r);
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    }
+}
+
+/// 符号项：px 0 → 裸 `size * M`（插值页形）；px 非零 → `(Npx + size) * M`。
+fn sizing_symbolic_term(px: f64, m: f64) -> String {
+    if px == 0.0 {
+        format!("size * {}", fmt_sizing_symbolic_num(m))
+    } else {
+        format!(
+            "({}px + size) * {}",
+            fmt_sizing_symbolic_num(px),
+            fmt_sizing_symbolic_num(m)
+        )
+    }
+}
+
+/// 常量项：数值端点 × 系数折叠（`200px * 1.3 → 260px`、`* -0.3 → -60px`）。
+fn sizing_constant_term(px: f64, m: f64) -> String {
+    format!("{}px", fmt_sizing_symbolic_num(px * m))
+}
+
+/// 离散端点静态形：裸 kw（px 0）原样；合成端 px 前置单层形
+///（`calc-size(max-content, 100px + size)` 页锚）。
+fn sizing_symbolic_endpoint_static(basis: &str, px: f64) -> String {
+    if px == 0.0 {
+        basis.to_string()
+    } else {
+        format!("calc-size({}, {}px + size)", basis, fmt_sizing_symbolic_num(px))
+    }
+}
+
+/// min/max 尺寸符号插值串化（k184 消费核，selector/handle 双 gCS 通道共享）。
+/// 端点对经 [`compose_rewrite_pair`] 重写后进入（css-values-5 §calc-size ×
+/// §interpolate-size allow-keywords 连续域；css-values-4 §type-checking 异型
+/// 离散）：allow-keywords 页
+/// - 同基符号对 → 连续 sym⊕sym：`calc-size(kw, (N0px + size) * <1-e> + (N1px + size) * <e>)`
+///   （min/max-height arm1 页锚）；
+/// - 符号⊕数值对 → 连续：`composed`（有 underlying 合成面，组合页）from 项
+///   序——`(Npx + size) * <1-e> + <M*e>px`（min-width arm1 页锚）；插值页
+///   （无 underlying）常量项序——`<M*e>px + size * <1-e>`（interpolate-size
+///   min/max-*-interpolation 页锚；px 0 符号项裸 `size * M` 形）；
+/// - 异基符号对 → 离散翻转（eased 已由重写钳 {0,1}；端点静态形，裸 kw 原样）。
+///
+/// 其余（纯数值对/带 %/auto 基/authored 多项形）None → 调用方回落既有通道
+/// 零漂移（css-sizing min/max 页 override 通道保持）。width/height 不入本核
+/// （resolved used px 域，k180/k183 折叠通道）。
+pub(crate) fn serialize_sizing_symbolic_pair(
+    prop: &str,
+    from: &str,
+    to: &str,
+    eased: f64,
+    composed: bool,
+    style: &ComputedStyle,
+) -> Option<String> {
+    if !matches!(prop, "min-width" | "max-width" | "min-height" | "max-height") {
+        return None;
+    }
+    if style.interpolate_size != zero_style_system::property::InterpolateSize::AllowKeywords {
+        return None;
+    }
+    if from.contains('%') || to.contains('%') {
+        return None;
+    }
+    let fe = parse_sizing_symbolic_endpoint(from)?;
+    let te = parse_sizing_symbolic_endpoint(to)?;
+    match (&fe, &te) {
+        // 纯数值形对：既有通道域（css-sizing min/max 纯 px/none 臂零漂移）。
+        (SizingSymEndpoint::Plain(_), SizingSymEndpoint::Plain(_)) => None,
+        // 符号⊕符号：同基连续、异基离散翻转。
+        (SizingSymEndpoint::Sym(fb, fpx), SizingSymEndpoint::Sym(tb, tpx)) => {
+            if fb == tb {
+                Some(format!(
+                    "calc-size({}, {} + {})",
+                    fb,
+                    sizing_symbolic_term(*fpx, 1.0 - eased),
+                    sizing_symbolic_term(*tpx, eased),
+                ))
+            } else if eased < 0.5 {
+                Some(sizing_symbolic_endpoint_static(fb, *fpx))
+            } else {
+                Some(sizing_symbolic_endpoint_static(tb, *tpx))
+            }
+        }
+        // 符号 from ⊕ 数值 to：composed from 项序 / 插值页常量项序。
+        (SizingSymEndpoint::Sym(fb, fpx), SizingSymEndpoint::Plain(tp)) => {
+            if fb == "none" {
+                // k184：none 不入连续插值域（css-sizing-3 §5.2 max-* initial
+                // 离散语义；css-sizing 既有页零漂移回落）。
+                return None;
+            }
+            let sym = sizing_symbolic_term(*fpx, 1.0 - eased);
+            let con = sizing_constant_term(*tp, eased);
+            if composed {
+                Some(format!("calc-size({}, {} + {})", fb, sym, con))
+            } else {
+                Some(format!("calc-size({}, {} + {})", fb, con, sym))
+            }
+        }
+        // 数值 from ⊕ 符号 to：常量项前置（两页族同序）。
+        (SizingSymEndpoint::Plain(fp), SizingSymEndpoint::Sym(tb, tpx)) => {
+            if tb == "none" {
+                return None;
+            }
+            Some(format!(
+                "calc-size({}, {} + {})",
+                tb,
+                sizing_constant_term(*fp, 1.0 - eased),
+                sizing_symbolic_term(*tpx, eased),
+            ))
+        }
+    }
 }
 
 /// k180 端点对折叠 lerp（r74 K-FOLD-EXIT 消费核）：双端经 [`fold_sizing_value_layout_px`]
@@ -2434,15 +2721,24 @@ pub(crate) fn fold_sizing_pair_for_selector(
     style_version: usize,
     mutations: impl FnOnce() -> Vec<DomMutation>,
 ) -> Option<String> {
+    // k184：min/max 尺寸符号插值串化（纯串代数，无布局折叠；cssom-1 min/max
+    // 计算值域）。域外 None 回落 override 通道零漂移。
+    if matches!(prop, "min-width" | "max-width" | "min-height" | "max-height") {
+        let pair = super::js_anim_registry::query_sizing_interp_pair_for_sel(sel, prop)
+            .or_else(|| super::transition_registry::query_sizing_interp_pair_for_sel(sel, prop))
+            .or_else(|| super::cssa_registry::query_sizing_interp_pair_for_sel(sel, prop, style, None));
+        let (f, t, eased, u) = pair?;
+        let composed = u.is_some();
+        let (f, t, eased) = compose_rewrite_pair(prop, &f, &t, eased, u.as_deref(), style);
+        return serialize_sizing_symbolic_pair(prop, &f, &t, eased, composed, style);
+    }
     if !(prop == "width" || prop == "height") || matches!(style.display, DisplayValue::Inline | DisplayValue::None) {
         return None;
     }
     let pair = super::js_anim_registry::query_sizing_interp_pair_for_sel(sel, prop)
         .or_else(|| super::transition_registry::query_sizing_interp_pair_for_sel(sel, prop))
         .or_else(|| super::cssa_registry::query_sizing_interp_pair_for_sel(sel, prop, style, None));
-    let Some((f, t, eased, u)) = pair else {
-        return None;
-    };
+    let (f, t, eased, u) = pair?;
     // k183：组合代数重写（composition-add 面端点规范形＋异型对离散钳）先于域判
     //——registry 门已为 u 在场对放行，此处是唯一重写位。
     let (f, t, eased) = compose_rewrite_pair(prop, &f, &t, eased, u.as_deref(), style);

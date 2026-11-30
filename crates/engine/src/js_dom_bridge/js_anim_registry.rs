@@ -372,7 +372,7 @@ pub fn query_sizing_interp_pair_for_sel(sel: &str, prop: &str) -> Option<(String
 /// tick（后值覆盖先值，query_core latest 同序）。k183：返回 4 元组（端点对 +
 /// eased + sizing 合成面 underlying）。
 fn pair_core(prop: &str, matching: impl Fn(&JsAnimEntry) -> bool) -> Option<(String, String, f64, Option<String>)> {
-    use super::computed_style_cache::{is_bare_sizing_keyword, is_calc_size_form, is_plain_lp_form};
+    use super::computed_style_cache::{is_calc_size_form, is_plain_lp_form};
     if !ENTRIES.with(|cell| !cell.borrow().is_empty()) {
         return None;
     }
@@ -411,17 +411,16 @@ fn pair_core(prop: &str, matching: impl Fn(&JsAnimEntry) -> bool) -> Option<(Str
                 // 受理」（basis 依赖布局语境），涉入对放行交消费端域门。
                 // k183：合成面（u 在场）不受门——组合代数重写先于域判（见
                 // query_sizing_interp_pair_for_handle 文档注）。
-                if u.is_none() {
-                    if is_plain_lp_form(&from)
-                        && !is_calc_size_form(&from)
-                        && is_plain_lp_form(&to)
-                        && !is_calc_size_form(&to)
-                    {
-                        continue;
-                    }
-                    if is_bare_sizing_keyword(&from) && is_bare_sizing_keyword(&to) {
-                        continue;
-                    }
+                // k180：纯 LP 对跳过收窄（k184：双裸 kw 对放行——interpolate-size
+                // min/max 插值页离散端点静态由串化消费端异基臂承接；width/height
+                // 域无 allow 走 fold None 回落既有 flip 通道零漂移）。
+                if u.is_none()
+                    && is_plain_lp_form(&from)
+                    && !is_calc_size_form(&from)
+                    && is_plain_lp_form(&to)
+                    && !is_calc_size_form(&to)
+                {
+                    continue;
                 }
                 out = Some((from, to, eased, u));
             }

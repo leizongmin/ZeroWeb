@@ -607,6 +607,30 @@ fn register_property_if_changed(
     let to = slot_raw(new)
         .or_else(|| kw_slot(new))
         .unwrap_or_else(|| serialize_computed_property_with_sibling(new, property, sibling));
+    // k184：sizing 六属性 CSS-wide keyword 端点归一 initial 值（css-cascade-4
+    // §7.1-7.4 initial/unset/revert 语义＝初始值——min-*→auto、max-*→none、
+    // width/height→auto，css-sizing-3 §5.1/5.2；interpolate-size 页锚
+    // `from [initial] to [20px]` CT 臂端点捕获形）。声明写门 echo 'initial'
+    // 保形（serialize 层不动），仅登记端点对归一——'initial' 字面既非
+    // bare kw 亦非 LP 形，登记门/串化 parse 双断。inherit 保持原样（继承值
+    // 非初始值语义）。
+    let norm_ep = |v: &str| -> String {
+        let s = v.trim();
+        if matches!(
+            s.to_ascii_lowercase().as_str(),
+            "initial" | "unset" | "revert" | "revert-layer"
+        ) {
+            match property {
+                "min-width" | "min-height" | "width" | "height" => "auto".to_string(),
+                "max-width" | "max-height" => "none".to_string(),
+                _ => s.to_ascii_lowercase(),
+            }
+        } else {
+            s.to_string()
+        }
+    };
+    let from = norm_ep(&from);
+    let to = norm_ep(&to);
     if from.is_empty() || to.is_empty() || from == to {
         return false;
     }
@@ -622,8 +646,53 @@ fn register_property_if_changed(
     // strict/discrete 既有语义零漂移。
     let fold_domain = (property == "width" || property == "height")
         && super::computed_style_cache::is_fold_pair_domain(&from, &to, new);
+    // k184：min/max 符号插值域登记例外——allow-keywords 页 sizing 关键字涉入
+    // 对 strict 探针不可插但消费端 gCS pair 咨询经 serialize_sizing_symbolic_pair
+    // 串化承载（interpolate-size-*-interpolation 页锚；拒登记＝registry 空＝
+    // gCS 回落静态，transition:all 族 B/C/D 全红实证）。% 对维持出域拒登记。
+    // k184 追修（css-values 电池 REDLINE 二轮）：kw⊕kw 对出符号连续域。插值页
+    // 四页锚（NO_INTERP 块）证裸关键字⊕裸关键字均离散（fit-content→min-content、
+    // auto→max-content、max-content→stretch、none→max-content…），唯 px↔关键字
+    //（0px→stretch/fit-content→10px/auto→20px）与同基符号对连续（css-values-5
+    // §interpolate-size）。关键字性须读捕获前字段：min/max 端点经共享串化器
+    // 捕获，Stretch 槽塌 "0px"（kw_slot 同病理 r5 切片），事后字符串判型把
+    // max-content→stretch 误作 (Sym,Plain) 连续对串化 calc-size（b2 56 CT 臂
+    // 伪连续实证）。none 端点按捕获串判出域（max-* initial 经 norm_ep 归一后
+    // 即 none；css-values-4 §calc-size basis 文法无 none，none→20px/
+    // none→max-content 均 NO_INTERP 页锚）。kw⊕kw 对回落 strict/discrete 既有
+    // 门：allow-discrete 位登记 discrete 条目（翻转 echo 捕获串——stretch 捕获
+    // 形 "0px" 与 harness 解析形恒等），无 allow-discrete 拒登记（css-transitions
+    // §starting-of-transitions 非可插对不启动过渡，值直跳终态）。
+    let sizing_kw_pair = matches!(property, "min-width" | "max-width" | "min-height" | "max-height") && {
+        let kw_field = |st: &ComputedStyle| -> bool {
+            let v = match property {
+                "min-width" => &st.min_width,
+                "max-width" => &st.max_width,
+                "min-height" => &st.min_height,
+                _ => &st.max_height,
+            };
+            matches!(
+                v,
+                zero_css_parser::values::LengthValue::Auto
+                    | zero_css_parser::values::LengthValue::MinContent
+                    | zero_css_parser::values::LengthValue::MaxContent
+                    | zero_css_parser::values::LengthValue::Stretch
+                    | zero_css_parser::values::LengthValue::FitContent(_)
+            )
+        };
+        (kw_field(prev) && kw_field(new)) || from == "none" || to == "none"
+    };
+    let symbolic_domain = matches!(property, "min-width" | "max-width" | "min-height" | "max-height")
+        && new.interpolate_size == zero_style_system::property::InterpolateSize::AllowKeywords
+        && !from.contains('%')
+        && !to.contains('%')
+        && !sizing_kw_pair
+        && (super::computed_style_cache::is_bare_sizing_keyword(&from)
+            || super::computed_style_cache::is_bare_sizing_keyword(&to)
+            || super::computed_style_cache::is_calc_size_form(&from)
+            || super::computed_style_cache::is_calc_size_form(&to));
     let strict_ok = interpolate_property_value_strict(property, &from, &to, 0.5).is_some();
-    if !allow_discrete && !strict_ok && !fold_domain {
+    if !allow_discrete && !strict_ok && !fold_domain && !symbolic_domain {
         return false;
     }
     let entry = TransitionEntry {
@@ -640,7 +709,9 @@ fn register_property_if_changed(
         // 非离散——discrete 翻转语义不适用，且置位即被
         // [`cancel_disqualified_entries`] 按「behavior normal 位不容离散条目」
         // 摘除（勘形实证：push n=1 → 同流程 cancel 摘除 → 咨询恒空表 raw=None）。
-        discrete: !strict_ok && !fold_domain,
+        // k184：min/max 符号串化域对同法非离散（消费端 serialize_sizing_symbolic_pair
+        // 连续/离散端点串化承接；置 discrete 即登记即摘＝CT 版插值页全红根）。
+        discrete: !strict_ok && !fold_domain && !symbolic_domain,
     };
     ENTRIES.with(|cell| {
         let mut entries = cell.borrow_mut();
@@ -725,9 +796,12 @@ pub fn query_override_for_handle(
 /// [`query_core`] 恒等（首帧量子守卫、`entry_eased`），开区间 eased∈(0,1)。
 /// 折叠需求门同 js_anim lane：两端皆 LP 数值形 → None（既有 tick 通道域）；
 /// 裸关键字↔裸关键字 → None（spec 离散交既有 flip 通道——multicol P2F 36
-/// 防线按端点形态保留，r71 交棒面刀 ④）。`e.discrete` 登记旗源于引擎 strict
-/// 探针拒收（引擎不可插值），对关键字涉入混形对不等于 spec 离散——pair 域
-/// 不采纳翻转（css-transitions §transition-behavior 语义由登记探针域外判定）。
+/// 防线按端点形态保留，r71 交棒面刀 ④）。k184 追修：`e.discrete` 条目一律
+/// 不入 pair 域——k184 追修后 discrete ⇔ strict/fold/symbolic 三域全外（真实
+/// spec 离散对），其捕获串（stretch 已解析塌 "0px"）交串化层会被 (Sym,Plain)
+/// 形误连续化；翻转消费面走 override echo（css-transitions-2
+/// §transition-behavior 离散翻转语义），strict/fold/symbolic 条目 discrete
+/// 恒 false 不受影响。
 /// k183：返回 4 元组，末元 underlying 恒 None——transition 无合成面
 ///（css-transitions-1 无 animation-composition），元组形与 js_anim/cssa 对齐。
 pub fn query_sizing_interp_pair_for_handle(hnd: &str, prop: &str) -> Option<(String, String, f64, Option<String>)> {
@@ -743,7 +817,7 @@ pub fn query_sizing_interp_pair_for_sel(sel: &str, prop: &str) -> Option<(String
 
 /// pair 求值核（k180 抽取，View/Gen 双世界共享）。
 fn pair_core(world: World, identity: &str, prop: &str) -> Option<(String, String, f64, Option<String>)> {
-    use super::computed_style_cache::{is_bare_sizing_keyword, is_calc_size_form, is_plain_lp_form};
+    use super::computed_style_cache::{is_calc_size_form, is_plain_lp_form};
     if !ENTRIES.with(|cell| !cell.borrow().is_empty()) {
         return None;
     }
@@ -751,6 +825,11 @@ fn pair_core(world: World, identity: &str, prop: &str) -> Option<(String, String
     let entries = ENTRIES.with(|cell| cell.borrow().clone());
     for e in entries.iter() {
         if e.world != world || e.identity != identity || e.property != prop {
+            continue;
+        }
+        // k184 追修：discrete 条目出 pair 域（翻转交 override echo——捕获串与
+        // harness 端点解析形恒等，见 query_sizing_interp_pair_for_handle 文档）。
+        if e.discrete {
             continue;
         }
         // 首帧量子守卫同 query_core（bezier 对称中点解析臂输入契约 progress 精确）。
@@ -784,9 +863,9 @@ fn pair_core(world: World, identity: &str, prop: &str) -> Option<(String, String
         {
             continue;
         }
-        if is_bare_sizing_keyword(&e.from) && is_bare_sizing_keyword(&e.to) {
-            continue;
-        }
+        // k184：双裸 kw 对放行——interpolate-size min/max 插值页离散端点静态
+        //（串化消费端异基臂承接；width/height 域无 allow 走 fold None 回落
+        // 既有 flip 通道零漂移）。
         return Some((e.from.clone(), e.to.clone(), eased, None));
     }
     None

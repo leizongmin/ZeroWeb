@@ -645,8 +645,16 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str) -> String
         // ── 长度族（计算值；resolve_computed_style 已把主要相对单位解析为 Px）──
         "width" => length(&style.width),
         "height" => length(&style.height),
-        "min-width" => sizing_length_to_css(&style.min_width, font_size_px),
-        "min-height" => sizing_length_to_css(&style.min_height, font_size_px),
+        // k184：calc-size 承载槽 echo 优先（计算值保留声明形，cssom-1 min/max
+        // 非 resolved 特例），槽空回落 typed 槽串化零漂移。
+        "min-width" => {
+            let slot = style.calc_size_slots.as_ref().and_then(|s| s.min_width.as_deref());
+            sizing_computed_with_slot(slot, &style.min_width, false, font_size_px)
+        }
+        "min-height" => {
+            let slot = style.calc_size_slots.as_ref().and_then(|s| s.min_height.as_deref());
+            sizing_computed_with_slot(slot, &style.min_height, false, font_size_px)
+        }
         // G1A marker（电池 FM 门）＋css-values-5 §interpolate-size 计算值
         // 回读（存储站在 style-system，非继承）。
         // https://drafts.csswg.org/css-values-5/#interpolate-size
@@ -655,8 +663,14 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str) -> String
         //（computed ∈ none/length/%/min-content/max-content/fit-content）——
         // 槽内 Auto 变体（级联 none 声明写入径）computed 语境归一 none；
         // min-* auto 保 "auto"（§5.1）。
-        "max-width" => sizing_length_to_css(&max_size_computed_norm(&style.max_width), font_size_px),
-        "max-height" => sizing_length_to_css(&max_size_computed_norm(&style.max_height), font_size_px),
+        "max-width" => {
+            let slot = style.calc_size_slots.as_ref().and_then(|s| s.max_width.as_deref());
+            sizing_computed_with_slot(slot, &style.max_width, true, font_size_px)
+        }
+        "max-height" => {
+            let slot = style.calc_size_slots.as_ref().and_then(|s| s.max_height.as_deref());
+            sizing_computed_with_slot(slot, &style.max_height, true, font_size_px)
+        }
         "margin-top" => length(&style.margin_top),
         "margin-right" => length(&style.margin_right),
         "margin-bottom" => length(&style.margin_bottom),
@@ -3121,6 +3135,35 @@ fn sizing_length_to_css(lv: &LengthValue, font_size_px: f64) -> String {
             other => other.unwrap_or_default(),
         },
         other => length_to_css(other, font_size_px),
+    }
+}
+
+/// min/max 尺寸槽计算值串化（k184，css-values-5 §8 × cssom-1）：calc-size()
+/// 非 definite 形经写面承载槽捕获（style-system calc_size_slot_capture），
+/// 计算值 = 承载原文 echo（min/max 不在 cssom-1 §resolved value 特例集——
+/// width/height 走 used px，本四属性计算值保留声明形）。槽空回落 typed 槽
+/// 既有串化零漂移。
+/// https://drafts.csswg.org/css-values-5/#calc-size
+/// https://drafts.csswg.org/cssom-1/#resolved-value-special-case-property-width-height
+fn sizing_computed_with_slot(slot: Option<&str>, typed: &LengthValue, max_norm: bool, font_size_px: f64) -> String {
+    if let Some(raw) = slot {
+        return raw.to_string();
+    }
+    let s = if max_norm {
+        sizing_length_to_css(&max_size_computed_norm(typed), font_size_px)
+    } else {
+        sizing_length_to_css(typed, font_size_px)
+    };
+    // R5508 裸 fit-content（apply 层 FitContent(100%) 别名存储）gCS 回显裸关键字
+    //（css-sizing-3 §5.2 propdef；Chrome 同形——k184 消费链（interpolate-size
+    // 组合对 underlying 重建）需要裸关键字形）。显式 `fit-content(100%)` 拼写与
+    // 裸关键字收敛于同存储（R5508），回显同形；corpus 无 min/max 轴
+    // fit-content(100%) 回显断言页（width 轴唯一依赖页走 used-px 域不触本臂）。
+    // https://drafts.csswg.org/css-sizing-3/#valdef-width-fit-content
+    if s == "fit-content(100%)" {
+        "fit-content".to_string()
+    } else {
+        s
     }
 }
 

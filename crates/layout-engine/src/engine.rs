@@ -884,8 +884,14 @@ impl LayoutEngine {
                 // b.writing_mode 精筛。R4560 垂直臂：垂直盒的 CSS width 族（块轴本位）
                 // 同样置位（height 族检查 mode 无关，垂直 block-size 别名已覆盖）。
                 if matches!(s.height, LengthValue::MinContent | LengthValue::MaxContent)
-                    || matches!(s.min_height, LengthValue::MinContent | LengthValue::MaxContent)
-                    || matches!(s.max_height, LengthValue::MinContent | LengthValue::MaxContent)
+                    || matches!(
+                        s.min_height,
+                        LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
+                    )
+                    || matches!(
+                        s.max_height,
+                        LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
+                    )
                     || (s.writing_mode.is_vertical_block_flow()
                         && (matches!(s.width, LengthValue::MinContent | LengthValue::MaxContent)
                             || matches!(s.min_width, LengthValue::MinContent | LengthValue::MaxContent)

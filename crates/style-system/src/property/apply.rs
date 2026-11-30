@@ -314,14 +314,15 @@ static CALC_SIZE_S2B_MARKER: &str = "CALCSIZE-S2 basis-resolve";
 ///（plain 长度/关键字/var 族）None 落原生臂零漂移。
 /// <https://drafts.csswg.org/css-values-5/#calc-size>
 fn calc_size_slot_capture(style: &mut ComputedStyle, property: &str, value: &str) -> Option<bool> {
-    // 捕获收窄（S2b v3）：只收 width/height/flex-basis——三属性有 gCS
-    // used-value echo 覆盖＋布局期解析域池恰集（census flex-basis/
-    // height/width 四页）。min/max-width/height 不捕获：interpolate-size
-    // 动画期望串（`calc-size(min-content, …)` 形 inline 期望 target）在
-    // b0 走「拒收→级联基」双巧合通过（伪通过池，同 clip-path echo 保留
-    // 门纪律），受理会把期望侧 gCS 从级联基翻成初始值 → 222 形 P2F
-    // （1437 电池 interim 判读实证）；保拒收零漂移。
-    if !matches!(property, "width" | "height" | "flex-basis") {
+    // 捕获域（S2b v3 收窄 width/height/flex-basis；k184 扩全）：六尺寸槽
+    // ＋flex-basis。min/max-width/height 曾因期望侧 gCS「拒收→级联基」双
+    // 巧合伪通过池（222 形）保拒收——k184 起 interpolate-size 动画消费端
+    // （engine 符号插值串化）与 min/max gCS 承载槽 echo 同步落地，伪通过
+    // 池转真实语义，捕获域与布局期 [`SlotField`] Min/Max 解析域对齐。
+    if !matches!(
+        property,
+        "width" | "height" | "min-width" | "max-width" | "min-height" | "max-height" | "flex-basis"
+    ) {
         return None;
     }
     let v = value.trim();
@@ -335,6 +336,10 @@ fn calc_size_slot_capture(style: &mut ComputedStyle, property: &str, value: &str
     match property {
         "width" => slots.width = Some(raw),
         "height" => slots.height = Some(raw),
+        "min-width" => slots.min_width = Some(raw),
+        "max-width" => slots.max_width = Some(raw),
+        "min-height" => slots.min_height = Some(raw),
+        "max-height" => slots.max_height = Some(raw),
         "flex-basis" => slots.flex_basis = Some(raw),
         _ => return None,
     }
@@ -861,7 +866,8 @@ pub fn apply_property_value_with_quirks(
                 if style.writing_mode.is_vertical_block_flow() {
                     style.min_width = v;
                 } else {
-                    style.min_height = v;
+                    // R5508 k184：块轴镜像（min-height 臂注）。
+                    style.min_height = map_bare_fit_content_avail(value, v);
                 }
                 return true;
             }
@@ -903,7 +909,8 @@ pub fn apply_property_value_with_quirks(
                 if style.writing_mode.is_vertical_block_flow() {
                     style.max_width = v;
                 } else {
-                    style.max_height = v;
+                    // R5508 k184：块轴镜像（min-height 臂注）。
+                    style.max_height = map_bare_fit_content_avail(value, v);
                 }
                 return true;
             }
@@ -936,7 +943,12 @@ pub fn apply_property_value_with_quirks(
                 if !sizing_length_is_valid(value, &v) {
                     return false;
                 }
-                style.min_height = v;
+                // R5508 k184：块轴镜像补齐——裸 fit-content 同映射 FitContent(100%)
+                //（§5.2 fit-content = min(max-content, max(min-content, stretch-fit))，
+                // MaxContent 别名丢 fit 语义且 gCS 回显歧义；块轴各消费桶
+                //（content_kw/converter R5508 臂/tree.rs 传送值门）已含 FitContent，
+                // 与 MaxContent 同桶等价）。
+                style.min_height = map_bare_fit_content_avail(value, v);
                 if let Some(slots) = style.anchor_size_slots.as_mut() {
                     slots.min_height = None;
                 }
@@ -988,7 +1000,8 @@ pub fn apply_property_value_with_quirks(
                 if !sizing_length_is_valid(value, &v) {
                     return false;
                 }
-                style.max_height = v;
+                // R5508 k184：块轴镜像（同 min-height 臂注）。
+                style.max_height = map_bare_fit_content_avail(value, v);
                 if let Some(slots) = style.anchor_size_slots.as_mut() {
                     slots.max_height = None;
                 }
@@ -6676,23 +6689,30 @@ mod calc_size_definite_tests {
         // 后声明胜出：plain 值清位（级联按序 apply，晚到 plain 值废早前捕获）
         assert!(apply_property_value(&mut style, "flex-basis", "auto"));
         assert!(style.calc_size_slots.as_ref().unwrap().flex_basis.is_none());
-        // min/max 不捕获（S2b v3 收窄：interpolate-size 动画期望串伪通过
-        // 池保位——保既有拒收语义）
-        assert!(!apply_property_value(
+        // min/max 捕获（k184 扩全：interpolate-size 动画消费端（engine 符号
+        // 插值串化）与 min/max gCS 承载槽 echo 同步落地，S2b v3 伪通过池
+        // 转真实语义；捕获域与布局期 SlotField Min/Max 解析域对齐）
+        assert!(apply_property_value(
             &mut style,
             "max-width",
             "calc-size(stretch, size / 2 - 10%)"
         ));
-        assert!(
-            style
-                .calc_size_slots
-                .as_ref()
-                .map(|s| s.max_width.is_none()
-                    && s.min_width.is_none()
-                    && s.min_height.is_none()
-                    && s.max_height.is_none())
-                .unwrap_or(true)
+        assert_eq!(
+            style.calc_size_slots.as_ref().and_then(|s| s.max_width.as_deref()),
+            Some("calc-size(stretch, size / 2 - 10%)")
         );
+        assert!(apply_property_value(
+            &mut style,
+            "min-height",
+            "calc-size(fit-content, 100px + size)"
+        ));
+        assert_eq!(
+            style.calc_size_slots.as_ref().and_then(|s| s.min_height.as_deref()),
+            Some("calc-size(fit-content, 100px + size)")
+        );
+        // 后声明胜出（min/max 同口径）
+        assert!(apply_property_value(&mut style, "max-width", "200px"));
+        assert!(style.calc_size_slots.as_ref().unwrap().max_width.is_none());
         // 非 calc-size 值零漂移（槽不置位）
         let mut style = ComputedStyle::default();
         assert!(apply_property_value(&mut style, "width", "auto"));

@@ -301,11 +301,21 @@ fn pair_core(
             // （basis 依赖布局语境），涉入对放行交消费端域门。
             // k183：合成面（u 在场）不受门——组合端点代数（consumer 层）重写
             // 先于域判，kw 涉入组合对需先过重写（js_anim pair_core 同口径）。
+            // k184 追修：none 涉入对出 pair 域——none 非 calc-size 基
+            //（css-values-4 §calc-size basis 文法），离散对；串化层字面 echo
+            // 与 override 解析形分歧（stretch 捕获字面 "stretch" vs harness
+            // 端点解析 "0px"，interpolation max-width 页 CSA stretch→none
+            // 3 臂实证），回落 override 解析通道（b1 恒等）。
+            let kwish = |v: &str| is_bare_sizing_keyword(v) || v == "none";
             let both_plain_lp = is_plain_lp_form(&from)
                 && !is_calc_size_form(&from)
                 && is_plain_lp_form(&to)
                 && !is_calc_size_form(&to);
-            if u.is_none() && (both_plain_lp || (is_bare_sizing_keyword(&from) && is_bare_sizing_keyword(&to))) {
+            if u.is_none()
+                && (both_plain_lp
+                    || (is_bare_sizing_keyword(&from) && is_bare_sizing_keyword(&to))
+                    || (kwish(&from) && kwish(&to)))
+            {
                 None
             } else {
                 Some((from, to, eased, u))
