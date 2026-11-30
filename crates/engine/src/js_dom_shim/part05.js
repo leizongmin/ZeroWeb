@@ -7781,11 +7781,43 @@
       } catch (_eDef) {}
     }
     try {
-      _defGetter(globalThis.Element && globalThis.Element.prototype, 'customElementRegistry', function () {
+      // 刀103'：brand check 包层（WebIDL this 校验——idlharness「getting property
+      // on prototype object must throw TypeError」；三接口各自 instanceof 判，
+      // 实例/子类/mask proxy 接收者正常放行）。
+      var _k103CerB = function (C, f) {
+        return function () {
+          if (!(this instanceof C)) throw new TypeError('Illegal invocation');
+          return f.apply(this, arguments);
+        };
+      };
+      _defGetter(globalThis.Element && globalThis.Element.prototype, 'customElementRegistry', _k103CerB(globalThis.Element, function () {
         try { return _zwCeResolveElementRegistry(this) || null; } catch (_eCeElG) { return null; }
-      });
-      _defGetter(globalThis.Document && globalThis.Document.prototype, 'customElementRegistry', _zwCeDocGetter);
-      _defGetter(globalThis.ShadowRoot && globalThis.ShadowRoot.prototype, 'customElementRegistry', _zwCeSrGetter);
+      }));
+      _defGetter(globalThis.Document && globalThis.Document.prototype, 'customElementRegistry', _zwCeDocGetter ? _k103CerB(globalThis.Document, _zwCeDocGetter) : _zwCeDocGetter);
+      _defGetter(globalThis.ShadowRoot && globalThis.ShadowRoot.prototype, 'customElementRegistry', _zwCeSrGetter ? _k103CerB(globalThis.ShadowRoot, _zwCeSrGetter) : _zwCeSrGetter);
+      // 刀103'：enumerable true＋getter name 规范形钉（idlharness enumerable/name
+      // 断言链；R3046 枚举契约取舍订正——k90 原型 attr accessor enumerable:true
+      // 先例电池 ADDED=0，原型面不泄实例 expando 契约）。_defGetter 共享 helper
+      // 的 enumerable:false 不动（其他消费面契约），仅此三成员装后重钉。
+      try {
+        var _k103CerT = [
+          [globalThis.Element && globalThis.Element.prototype, 'customElementRegistry', 'get customElementRegistry'],
+          [globalThis.Document && globalThis.Document.prototype, 'customElementRegistry', 'get customElementRegistry'],
+          [globalThis.ShadowRoot && globalThis.ShadowRoot.prototype, 'customElementRegistry', 'get customElementRegistry'],
+        ];
+        for (var _k103ci = 0; _k103ci < _k103CerT.length; _k103ci++) {
+          (function (proto, nm, gname) {
+            if (!proto) return;
+            var d = Object.getOwnPropertyDescriptor(proto, nm);
+            if (!d || !d.get) return;
+            Object.defineProperty(proto, nm, {
+              get: d.get, set: d.set,
+              enumerable: true, configurable: true,
+            });
+            try { Object.defineProperty(d.get, 'name', { value: gname, configurable: true }); } catch (_eK103cgn) {}
+          })(_k103CerT[_k103ci][0], _k103CerT[_k103ci][1], _k103CerT[_k103ci][2]);
+        }
+      } catch (_eK103cerT) {}
     } catch (_eCerG) {}
   })();
 

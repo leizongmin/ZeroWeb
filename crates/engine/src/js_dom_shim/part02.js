@@ -1305,12 +1305,22 @@
   AbortSignal.prototype.constructor = AbortSignal;
   Object.defineProperty(AbortSignal.prototype, 'aborted', {
     configurable: true, enumerable: true,
-    get: function () { return this._aborted; }
+    // 刀103'：brand check（WebIDL this 校验——idlharness「getting property on
+    // prototype object must throw TypeError」；k88 getter 同形先例）。
+    get: function () {
+      if (!(this instanceof AbortSignal)) throw new TypeError('Illegal invocation');
+      return this._aborted;
+    }
   });
+  try { Object.defineProperty(Object.getOwnPropertyDescriptor(AbortSignal.prototype, 'aborted').get, 'name', { value: 'get aborted', configurable: true }); } catch (_eK103agn) {}
   Object.defineProperty(AbortSignal.prototype, 'reason', {
     configurable: true, enumerable: true,
-    get: function () { return this._reason; }
+    get: function () {
+      if (!(this instanceof AbortSignal)) throw new TypeError('Illegal invocation');
+      return this._reason;
+    }
   });
+  try { Object.defineProperty(Object.getOwnPropertyDescriptor(AbortSignal.prototype, 'reason').get, 'name', { value: 'get reason', configurable: true }); } catch (_eK103rgn) {}
   AbortSignal.prototype.addEventListener = function (type, cb) {
     if (type === 'abort' && typeof cb === 'function') this._listeners.push(cb);
   };
@@ -1502,8 +1512,13 @@
   try { Object.defineProperty(AbortController.prototype.abort, 'length', { value: 0, configurable: true }); } catch (_e94abl) {}
   Object.defineProperty(AbortController.prototype, 'signal', {
     configurable: true, enumerable: true,
-    get: function () { return this._signal; }
+    // 刀103'：brand check（k88 getter 同形）。
+    get: function () {
+      if (!(this instanceof AbortController)) throw new TypeError('Illegal invocation');
+      return this._signal;
+    }
   });
+  try { Object.defineProperty(Object.getOwnPropertyDescriptor(AbortController.prototype, 'signal').get, 'name', { value: 'get signal', configurable: true }); } catch (_eK103sgn) {}
   globalThis.AbortController = globalThis.AbortController || AbortController;
   globalThis.AbortSignal = globalThis.AbortSignal || AbortSignal;
 
@@ -7019,6 +7034,14 @@
       // R123：自观测键（observe(pi) 直接命中，无祖先可回落——xml-dom source 的
       // MutationObserver observe/takeRecords 簇）。
       pi.__zwMoSelfKey = 'zwpi:' + (d._zwPiSeq = (d._zwPiSeq || 0) + 1);
+      // 刀103'：PI 实例 relink（_zwMComment R179 臂落 Comment.prototype——PI 的
+      // spec 原型是 ProcessingInstruction.prototype : CharacterData，同 part03
+      // detached 厂刀103' 修形）。https://dom.spec.whatwg.org/#interface-processinginstruction
+      try {
+        if (globalThis.ProcessingInstruction && globalThis.ProcessingInstruction.prototype) {
+          Object.setPrototypeOf(pi, globalThis.ProcessingInstruction.prototype);
+        }
+      } catch (_eK103pir) {}
       return pi;
     };
     d._zwIsXml = !d._htmlDoc;

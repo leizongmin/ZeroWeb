@@ -2022,8 +2022,20 @@
       }
     };
     try {
-      Object.defineProperty(globalThis.Attr.prototype, 'value', { set: _r122Set, get: function () { return this._r122V != null ? this._r122V : ''; }, configurable: true });
-      Object.defineProperty(globalThis.Attr.prototype, 'nodeValue', { set: _r122Set, get: function () { return this._r122V != null ? this._r122V : ''; }, configurable: true });
+      // 刀103'：getter brand check（WebIDL this 校验——idlharness「getting
+      // property on prototype object must throw TypeError」；k88 getter 同形）。
+      // enumerable:true＋getter name 规范形「get X」（idlharness enumerable/name
+      // 断言链——k90 attr accessor enumerable 先例 ADDED=0）。
+      Object.defineProperty(globalThis.Attr.prototype, 'value', { set: _r122Set, get: function () {
+        if (!(this instanceof globalThis.Attr)) throw new TypeError('Illegal invocation');
+        return this._r122V != null ? this._r122V : '';
+      }, enumerable: true, configurable: true });
+      try { Object.defineProperty(Object.getOwnPropertyDescriptor(globalThis.Attr.prototype, 'value').get, 'name', { value: 'get value', configurable: true }); } catch (_eK103avn) {}
+      Object.defineProperty(globalThis.Attr.prototype, 'nodeValue', { set: _r122Set, get: function () {
+        if (!(this instanceof globalThis.Attr)) throw new TypeError('Illegal invocation');
+        return this._r122V != null ? this._r122V : '';
+      }, enumerable: true, configurable: true });
+      try { Object.defineProperty(Object.getOwnPropertyDescriptor(globalThis.Attr.prototype, 'nodeValue').get, 'name', { value: 'get nodeValue', configurable: true }); } catch (_eK103nvn) {}
       // 刀③b（spec dom-node-textcontent setter 的 attribute 特例——「If this is an
       // attribute, then set an attribute value」https://dom.spec.whatwg.org/
       // #dom-node-textcontent ）：与 value/nodeValue 同源 accessor——WPT
@@ -11881,7 +11893,12 @@
   Object.defineProperty(globalThis.Element.prototype, 'remove', { value: function () {
     var p = this.parentNode;
     if (p && typeof p.removeChild === 'function') p.removeChild(this);
-  }, configurable: true });
+  }, writable: true, enumerable: true, configurable: true });
+  // 刀103'：Element.remove name/length 钉（k88 op 形——匿名 value 槽不做 name
+  // 推断，idlharness operation 行断言「property has wrong .name」）。desc
+  // w/e 补 true 同批（旧 value+configurable 形 w/e 缺省 false＝operation 行红）。
+  try { Object.defineProperty(globalThis.Element.prototype.remove, 'name', { value: 'remove', configurable: true }); } catch (_eK103ern) {}
+  try { Object.defineProperty(globalThis.Element.prototype.remove, 'length', { value: 0, configurable: true }); } catch (_eK103erl) {}
   // R238（js-dom M4）：`Node.prototype.remove` 泛型（spec `dom-child-remove`——
   // child.remove() = 若父非空则 parent.removeChild(child)）。WPT Range 的
   // extractContents/surroundContents 路径 4 经 `typeof kids[j].remove === 'function'`
@@ -13352,6 +13369,9 @@
   try {
     Object.defineProperty(globalThis.Node.prototype, 'isConnected', {
       get: function () {
+        // 刀103'：brand check（idlharness「getting property on prototype object
+        // must throw TypeError」——instanceof 判在读属性之前，无 k91 v3 递归面）。
+        if (!(this instanceof globalThis.Node)) throw new TypeError('Illegal invocation');
         var _icCur = this;
         for (var _ici = 0; _ici < 64 && _icCur; _ici++) {
           var _icP = null;
@@ -13370,8 +13390,11 @@
         }
         return false;
       },
-      enumerable: false, configurable: true,
+      // 刀103'：enumerable true＋getter name 规范形（idlharness enumerable/name
+      // 断言链——k90 原型 enumerable 先例 ADDED=0）。
+      enumerable: true, configurable: true,
     });
+  try { Object.defineProperty(Object.getOwnPropertyDescriptor(globalThis.Node.prototype, 'isConnected').get, 'name', { value: 'get isConnected', configurable: true }); } catch (_eK103icn) {}
   } catch (_eIcDef) {}
   // R136（js-dom M4）：native 叠加路径的原型链补挂——`_zwBuiltNodeChain=false`（native
   // HTMLElement 已注册）时 native HTMLElement.prototype 是 FunctionTemplate 产物，原型链
@@ -32542,7 +32565,19 @@ return e;
         // mega-case 对 xmlDoc 域 PI 的 myExtractContents substringData 与
         // mySurroundContents appendChild(fragment) 期望 DOMException 非 TypeError）。
         _zwAttachCharacterDataMethods(n7);
-        try { Object.setPrototypeOf(n7, globalThis.Node ? globalThis.Node.prototype : Object.prototype); } catch (_eR117x) {}
+        // 刀103'（wptfyi-dom DC-2，2026-11-30）：PI 实例 relink 到 PI.prototype
+        // （spec ProcessingInstruction : CharacterData : Node——旧 R117 直挂
+        // Node.prototype 跳过 CharacterData＝实例链与 part06:12019 的接口原型链
+        // 修正脱节：primary interface/Stringification/instanceof 全红＋刀94
+        // 动态 own 遮蔽（链感知）对 CharacterData 方法族不生效（链上无同名 →
+        // assert_inherits own 红）。relink 后刀94 链判自动：gOPD 隐藏 own
+        // appendData 族＋get trap arity 门壳（req 取 CharacterData.prototype
+        // 标记成员）——探针 q12 活验 hidden/instOf/String/TypeError 四合。
+        // https://dom.spec.whatwg.org/#interface-processinginstruction
+        try {
+          Object.setPrototypeOf(n7, (globalThis.ProcessingInstruction && globalThis.ProcessingInstruction.prototype)
+            || (globalThis.Node ? globalThis.Node.prototype : Object.prototype));
+        } catch (_eR117x) {}
           return n7;
       },
       createComment: function (d) {

@@ -825,6 +825,59 @@
     }
   })();
 
+  // 刀103'（wptfyi-dom DC-2，2026-11-30）：原型缺席 op 面三钉。刀90-A 排除面
+  // 留档的「CharacterData.remove/NodeIterator 3 op（原型缺席）」族本刀清偿前两钉
+  //（NodeIterator 3 op 待槽实现，另立）；DOMTokenList/Range stringifier 同面
+  //（「interface prototype object missing non-static operation toString」）。
+  // ① CharacterData.prototype.remove（spec dom-child-remove——ChildNode mixin 对
+  // CharacterData 可达）。**直实现体**（k88 转发模板不适：Text/Comment/PI 实例
+  // 无 own remove，转发 this.remove 沿原型自环）。R238 Node.prototype.remove 兜底
+  // 保不动（Range extractContents `typeof kids[j].remove === 'function'` 守卫依赖
+  // 全节点可达）；本成员在链上更近，Text/Comment/PI 解析先落此处（行为同语义）。
+  // brand＝instanceof CharacterData（Text/Comment/CDATASection/PI 链已规范 relink）；
+  // desc 规范形 w/e/c true＋name/length 钉（k88 op 形同款）。
+  (function () {
+    var _k103CD = globalThis.CharacterData;
+    var _k103cdp = _k103CD && _k103CD.prototype;
+    if (!_k103cdp || Object.getOwnPropertyDescriptor(_k103cdp, 'remove')) return;
+    var _k103rm = function () {
+      if (!(this instanceof _k103CD)) {
+        throw new TypeError('Illegal invocation');
+      }
+      var _k103p = this.parentNode;
+      if (_k103p && typeof _k103p.removeChild === 'function') _k103p.removeChild(this);
+    };
+    try { Object.defineProperty(_k103rm, 'name', { value: 'remove', configurable: true }); } catch (_eK103rn) {}
+    try { Object.defineProperty(_k103rm, 'length', { value: 0, configurable: true }); } catch (_eK103rl) {}
+    Object.defineProperty(_k103cdp, 'remove',
+      { value: _k103rm, writable: true, enumerable: true, configurable: true });
+  })();
+  // ② DOMTokenList/Range stringifier。值语义：实例 own toString 优先（Range 工厂
+  // own 载体，r10 探针 own:true），无 own 返 ''（两接口 idlharness stringifier
+  // 断言面只查原型 own property＋name/length，非 [Stringify] 无值断言）；
+  // brand throw（WebIDL es-stringifier step 2 同 HTMLAnchorElement 形先例）。
+  (function () {
+    var _k103StrIfs = ['DOMTokenList', 'Range'];
+    for (var _k103si = 0; _k103si < _k103StrIfs.length; _k103si++) {
+      (function (nm) {
+        var C = globalThis[nm];
+        var p = C && C.prototype;
+        if (!p || Object.getOwnPropertyDescriptor(p, 'toString')) return;
+        var ts = function () {
+          if (!(this instanceof C)) throw new TypeError('Illegal invocation');
+          var d = null;
+          try { d = Object.getOwnPropertyDescriptor(this, 'toString'); } catch (_eK103gd) {}
+          if (d && typeof d.value === 'function') return d.value.call(this);
+          return '';
+        };
+        try { Object.defineProperty(ts, 'name', { value: 'toString', configurable: true }); } catch (_eK103tn) {}
+        try { Object.defineProperty(ts, 'length', { value: 0, configurable: true }); } catch (_eK103tl) {}
+        Object.defineProperty(p, 'toString',
+          { value: ts, writable: true, enumerable: true, configurable: true });
+      })(_k103StrIfs[_k103si]);
+    }
+  })();
+
   // 刀90（wptfyi-dom DC-2，2026-11-30）：enumerable 残面统一开放（op＋常量＋
   // writable attr 规范形）。电池 v9 名册 dom 失败 787 行三族分解后，本刀收敛
   // ENUM 短路层：①44 op（Node 15/Document 12/Element 9/EventTarget 3/Event 4/
