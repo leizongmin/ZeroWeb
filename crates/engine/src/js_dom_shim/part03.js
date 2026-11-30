@@ -36818,6 +36818,23 @@ return e;
         // 其 V8 回落 toString 产**绝对 href**；此处对齐该值语义（constructor/006
         // `new WebSocket(<a>)` ToPrimitive(default) 先取本分支——toString 分支对其不可达）。
         if (prop === Symbol.toPrimitive) {
+          // 刀106'（wptfyi-dom Stringification 残簇）：叶工厂 handle（text/comment/
+          // PI/DocumentFragment——_textHandles/_commentHandles/_piHandles/
+          // _fragmentHandles 四登记表，写入点全在叶工厂与解析物化路径，键空间与
+          // 元素 handle 不相交）的品牌面：`_realTag` 对叶 handle 恒 miss 落
+          // `_tagFromSel(null)`='DIV' 兜底 → 下方接口表 serve 'HTMLDivElement'
+          //（Stringification ×3 根因）。spec：platform object class string =
+          // primary interface 限定名（https://webidl.spec.whatwg.org/#platform-
+          // object-class-string——四接口均无 stringifier，恒 '[object <Iface>]'）。
+          // 未登记 handle（元素）零变化。
+          var _leafTag2p = (handle && _textHandles && _textHandles[handle] && 'Text')
+            || (handle && _commentHandles && _commentHandles[handle] && 'Comment')
+            || (handle && _piHandles && _piHandles[handle] && 'ProcessingInstruction')
+            || (handle && _fragmentHandles && _fragmentHandles[handle] && 'DocumentFragment')
+            || '';
+          if (_leafTag2p) {
+            return function () { return '[object ' + _leafTag2p + ']'; };
+          }
           var _aPrimTag = _realTag(sel, handle);
           if (_aPrimTag === 'A' || _aPrimTag === 'AREA') {
             return function () {
@@ -36835,6 +36852,16 @@ return e;
         // `String(a)`/`a.toString()` 返解析后绝对 href）——net-api M5-S2 constructor/006
         // 断言面（`new WebSocket(<a>)` USVString 转换吃 ToPrimitive(string)）。
         if (prop === 'toString') {
+          // 刀106'：叶工厂 handle 品牌面（同 @@toPrimitive 臂注记——toString 分支
+          // 是 String() ToPrimitive 回落与显式 el.toString() 的实际供给面）。
+          var _leafTag2t = (handle && _textHandles && _textHandles[handle] && 'Text')
+            || (handle && _commentHandles && _commentHandles[handle] && 'Comment')
+            || (handle && _piHandles && _piHandles[handle] && 'ProcessingInstruction')
+            || (handle && _fragmentHandles && _fragmentHandles[handle] && 'DocumentFragment')
+            || '';
+          if (_leafTag2t) {
+            return function () { return '[object ' + _leafTag2t + ']'; };
+          }
           var _aStrTag = _realTag(sel, handle);
           if (_aStrTag === 'A' || _aStrTag === 'AREA') {
             return function () {
@@ -36860,6 +36887,14 @@ return e;
         // Object.prototype.toString.call(canvas) === '[object HTMLCanvasElement]'；
         // 此前无 toStringTag → '[object Object]'。generic：全部元素受益）。
         if (prop === Symbol.toStringTag) {
+          // 刀106'：叶工厂 handle 直答接口名（assert_class_string 的
+          // Object.prototype.toString.call 读面——同上两臂注记）。
+          var _leafTagIf = (handle && _textHandles && _textHandles[handle] && 'Text')
+            || (handle && _commentHandles && _commentHandles[handle] && 'Comment')
+            || (handle && _piHandles && _piHandles[handle] && 'ProcessingInstruction')
+            || (handle && _fragmentHandles && _fragmentHandles[handle] && 'DocumentFragment')
+            || '';
+          if (_leafTagIf) return _leafTagIf;
           var _tagIf = globalThis.__zwHtmlTagIface && globalThis.__zwHtmlTagIface[_realTag(sel, handle).toLowerCase()];
           return _tagIf || 'HTMLElement';
         }
