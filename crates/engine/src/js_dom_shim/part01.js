@@ -830,6 +830,19 @@
     delete _zwDialogInvokerSourceR4400[key];
     return src == null ? null : src;
   }
+  // 刀107（wptfyi-html，2026-12-01）：invoker 命令激活 popover 源 store——commandfor
+  // 按钮触发 show/hide/toggle popover 时，激活入口先以目标 key 存 retarget 后的 invoker
+  // proxy（DOM § 4.8 retarget——影子树内 invoker 上抛至 host），showPopover/hidePopover/
+  // togglePopover 核心入口 take（读+删）传入 beforetoggle/toggle 的 source（spec invoker
+  // command 激活「以 retarget(invoker, target) 为 source 派 ToggleEvent」；
+  // toggleevent-source-attribute-retargeting T1/T3 断言面）。直接 IDL 调用无条目 → null。
+  // take 语义防 source 泄漏到后续直接调用；__zw_reset_form_state 清空。
+  var _zwPopoverInvokerSourceR4400 = {};
+  function _zwPopoverTakeInvokerSourceR4400(key) {
+    var src = _zwPopoverInvokerSourceR4400[key];
+    delete _zwPopoverInvokerSourceR4400[key];
+    return src == null ? null : src;
+  }
   // R3071：Popover 事件派发中用。构造 ToggleEvent 数据对象（type + newState/oldState + bubbles/cancelable/composed）。
   // spec ToggleEvent extends Event，直接属性 newState/oldState（非 CustomEvent.detail）。headless 同步派发（spec 队列
   // task，近似——documented 限制）；beforetoggle cancelable（可 preventDefault 阻止显隐）+ 非 bubble；toggle 非 cancelable。
@@ -948,12 +961,13 @@
   // headless 无真渲染层级 / paint（rendering 流域 defer）——仅 JS-observable 状态 + 事件。light-dismiss / auto
   // 关闭其他 popover / popovertarget 按钮 defer；show 前校验元素仍连接到当前文档。
   function _zwShowPopover(key, sel, handle) {
+    var _pivSrc = _zwPopoverTakeInvokerSourceR4400(key); // 刀107：invoker 命令源 take-at-entry（dialog R4400 同形）
     if (_zwReadPopover(sel, handle) === null) throw new DOMException('showPopover: not a popover element', 'InvalidStateError');
     if (!_zwIsConnected(sel, handle)) throw new DOMException('showPopover: element is not connected', 'InvalidStateError');
     if (_zwTopLayer[key]) throw new DOMException('showPopover: already showing', 'InvalidStateError');
-    if (!_dispatchWithBubble(key, sel, handle, _makeToggleEvent('beforetoggle', 'closed', 'open', true))) return;
+    if (!_dispatchWithBubble(key, sel, handle, _makeToggleEvent('beforetoggle', 'closed', 'open', true, _pivSrc))) return;
     _zwTopLayer[key] = true;
-    _dispatchWithBubble(key, sel, handle, _makeToggleEvent('toggle', 'closed', 'open', false));
+    _dispatchWithBubble(key, sel, handle, _makeToggleEvent('toggle', 'closed', 'open', false, _pivSrc));
   }
   // R3071：hidePopover 状态机。R5233（html-semantics M2 切片 32）spec 对齐收紧：hide popover 算法
   // step 2「validityResult 非 true 且为 DOMException 才抛」——check popover validity 对「有 popover
@@ -964,12 +978,13 @@
   // beforetoggle(cancelable, open→closed)（preventDefault → 中止不隐）→ 移 top-layer → toggle(open→closed)。
   // https://html.spec.whatwg.org/multipage/popover.html#dom-hidepopover
   function _zwHidePopover(key, sel, handle) {
+    var _pivSrc = _zwPopoverTakeInvokerSourceR4400(key); // 刀107：invoker 命令源 take-at-entry（dialog R4400 同形）
     if (_zwReadPopover(sel, handle) === null) throw new DOMException('hidePopover: not a popover element', 'NotSupportedError');
     if (!_zwTopLayer[key]) return;
     if (!_zwIsConnected(sel, handle)) throw new DOMException('hidePopover: element is not connected', 'InvalidStateError');
-    if (!_dispatchWithBubble(key, sel, handle, _makeToggleEvent('beforetoggle', 'open', 'closed', true))) return;
+    if (!_dispatchWithBubble(key, sel, handle, _makeToggleEvent('beforetoggle', 'open', 'closed', true, _pivSrc))) return;
     delete _zwTopLayer[key];
-    _dispatchWithBubble(key, sel, handle, _makeToggleEvent('toggle', 'open', 'closed', false));
+    _dispatchWithBubble(key, sel, handle, _makeToggleEvent('toggle', 'open', 'closed', false, _pivSrc));
   }
   // R4200（html-semantics M2 切片 22）：dialog toggle 事件任务队列——R4009 details
   // 同款 per-element key 去重合并（同任务多次开合单事件，oldState = 本任务首个真
@@ -2126,6 +2141,44 @@
   //（dialog/details source store）——ToggleEvent.source 断言面；InvalidStateError 等吞
   //（spec 激活行为不外抛）。
   // https://html.spec.whatwg.org/multipage/form-elements.html#attr-button-commandfor
+  // 刀107（wptfyi-html，2026-12-01）：DOM § 4.8 retargeting（
+  // https://dom.spec.whatwg.org/#retargeting）——invoker 事件 source 跨 shadow 上抛：
+  // invoker root 非 shadow root → 原样返回（同树/光树全恒等——现有 source===invoker
+  // 断言零变化）；target 在 invoker 的 shadow-including 祖先链内 → 原样返回；否则
+  // invoker = root 的 host 再迭代（source-attribute-retargeting／toggleevent-source-
+  // attribute-retargeting／event-dispatch-shadow 断言 source === host，非影子内按钮）。
+  // root 探测双形：ShadowRoot instanceof 优先，nodeType 11 + host 非空兜底（工厂/
+  // 闭包/声明式三形——shadow root 对象恒 _makeProxy 产物（_wrapHandle），.host 经
+  // _shadowHandleMeta 回 canonical proxy，与测试侧 getElementById 恒等）。
+  function _zwK107RetargetInvokerSource(inv, tgt) {
+    try {
+      if (!inv || typeof inv !== 'object' || !tgt || typeof tgt !== 'object') return inv == null ? null : inv;
+      var cur = inv;
+      for (var g = 0; g < 16; g++) {
+        var root = cur, g2 = 0;
+        while (root && g2++ < 64) { var pp; try { pp = root.parentNode; } catch (_eP) { pp = null; } if (!pp) break; root = pp; }
+        var sr = null;
+        if (root && ((typeof globalThis.ShadowRoot === 'function' && root instanceof globalThis.ShadowRoot)
+            || (root.nodeType === 11 && root.host != null))) sr = root;
+        if (!sr) return cur;
+        var hit = false, n = tgt, g3 = 0;
+        while (n && g3++ < 128) {
+          if (n === sr) { hit = true; break; }
+          var np; try { np = n.parentNode; } catch (_eN) { np = null; }
+          if (!np) {
+            if (n.nodeType === 11 && n.host != null) { try { n = n.host; } catch (_eH) { break; } continue; }
+            break;
+          }
+          n = np;
+        }
+        if (hit) return cur;
+        var hst = null; try { hst = sr.host; } catch (_eH2) { hst = null; }
+        if (!hst) return cur;
+        cur = hst;
+      }
+    } catch (_eRT) {}
+    return inv == null ? null : inv;
+  }
   function _zwInvokerCommandActivate(sel, handle) {
     // trigger 定位双形态（`__zw_dispatch_key_at_active` 同精神）：sel 祖先链
     //（`__zw_parent` 上行——runner 解析页）优先；sel 缺失走 handle `_zwNodeParent`
@@ -2195,8 +2248,15 @@
     var id = triggerHnd
       ? (typeof __zw_get_attr_handle === 'function' ? __zw_get_attr_handle(triggerHnd, 'commandfor') : '')
       : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(triggerSel, 'commandfor') : __zw_get_attr(triggerSel, 'commandfor'));
-    if (!id) return;
-    var target = document.getElementById(id);
+    var target = id ? document.getElementById(id) : null;
+    if (!target) {
+      // 刀107：IDL store 面兜底——工厂树目标元素无 id 时 commandForElement IDL setter
+      // 的 commandfor 内容属性写 ''（part04），attr+getElementById 面恒 miss、激活链
+      // 在此断（event-dispatch-shadow 工厂树案）；显式引用存 `_zwInvokerTargetEl`
+      //（invoker key → 元素 proxy）。attr 面 id 可解析时行为不变（attr 优先，store 仅兜底）。
+      var _k107Store = _zwInvokerTargetEl[_elKey(triggerSel, triggerHnd)];
+      if (_k107Store && _k107Store.commandForElement) target = _k107Store.commandForElement;
+    }
     if (!target) return;
     var tSel = target.__zwSelector || null;
     var tHnd = target.__zwHandle || null;
@@ -2224,9 +2284,12 @@
       var cmdEvt = null;
       try {
         if (typeof globalThis.CommandEvent === 'function') {
+          // 刀107：source = retarget(invoker, target)（DOM § 4.8）——影子树内 invoker
+          // 上抛至 host（source-attribute-retargeting T1／event-dispatch-shadow 断言
+          // source === host；同树恒等，现有 source===invoker 断言零变化）。
           cmdEvt = new globalThis.CommandEvent('command', {
             bubbles: false, cancelable: true, composed: true,
-            command: commandVal, source: invokerProxy,
+            command: commandVal, source: _zwK107RetargetInvokerSource(invokerProxy, target),
           });
           try { cmdEvt._zwTrustedV = true; Object.defineProperty(cmdEvt, 'isTrusted', { value: true, writable: true, configurable: true, enumerable: true }); } catch (_e5243t) {} // 刀105'b：槽写（shim accessor c:false）＋native own data 形兜底
           try { cmdEvt._zwUaDispatch = true; } catch (_e5243u) {}
@@ -2274,7 +2337,9 @@
     var isDetailsKw = (cmd === 'toggle' || cmd === 'open' || cmd === 'close'
       || cmd === 'show' || cmd === 'hide');
     var isPopoverKw = (cmd === 'toggle-popover' || cmd === 'show-popover' || cmd === 'hide-popover');
-    if (!isDialogKw && !isDetailsKw && !isPopoverKw) return;
+    // 刀107：step-up/step-down（小写归一覆盖 'sTeP-uP' 大小写不敏感案；on-input-number 六案）。
+    var isInputKw = (cmd === 'step-up' || cmd === 'step-down');
+    if (!isDialogKw && !isDetailsKw && !isPopoverKw && !isInputKw) return;
     // 分发按目标类型收窄（button-event-dispatch「known commands with incompatible
     // target」簇）：dialog 关键字仅 DIALOG 目标（div/svg 拒）；details 关键字仅
     // DETAILS；popover 关键字任意 HTML 命名空间目标（SVG 拒、dialog 含——跨型派发案）。
@@ -2283,6 +2348,9 @@
     if (isPopoverKw && !tIsSvg) ivCat = 'popover';
     else if (isDialogKw && tTag === 'DIALOG') ivCat = 'dialog';
     else if (isDetailsKw && tTag === 'DETAILS') ivCat = 'details';
+    // 刀107：INPUT 收窄（spec step-up/step-down 目标须 input；非步进类型 InvalidStateError
+    // 由行为委托 stepUp/stepDown 抛、外层 catch 吞＝no-op）。
+    else if (isInputKw && tTag === 'INPUT') ivCat = 'input-step';
     if (!ivCat) return;
     // 先派 CommandEvent（command = 小写归一关键字——spec keyword 态归一面），prevented
     // → 无行为。目标派发中断连（listener remove 案）→ 行为跳过。
@@ -2331,14 +2399,24 @@
           target.open = doSet; // IDL setter → R4009 队列（setter 入口 take source）
         }
       } else if (ivCat === 'popover') {
+        // 刀107：source 通道——retarget 后的 invoker 存 store，show/hide/toggle 核心
+        // 入口 take 传入 beforetoggle/toggle（toggleevent-source-attribute-retargeting
+        // T1/T3；直接调用无条目 source null 不变）。
+        _zwPopoverInvokerSourceR4400[tKey] = _zwK107RetargetInvokerSource(invokerProxy, target);
         if (cmd === 'show-popover') target.showPopover();
         else if (cmd === 'hide-popover') target.hidePopover();
         else target.togglePopover();
+      } else if (ivCat === 'input-step') {
+        // 刀107：step-up/step-down 行为——委托 INPUT 步进算法（part03 stepUp/stepDown
+        // 全七类型）；CommandEvent 已先行（prevented → 上方短路），行为面免派事件。
+        if (cmd === 'step-up') target.stepUp();
+        else target.stepDown();
       }
     } catch (_eInv) {
       // InvalidStateError 等吞（spec 激活行为不外抛）；take-at-entry 已消费 store，兜底清理。
       delete _zwDialogInvokerSourceR4400[tKey];
       delete _zwDetailsToggleSourceR4400[tKey];
+      delete _zwPopoverInvokerSourceR4400[tKey];
     }
   }
   // R3074：Element.checkVisibility(options)——元素是否「being rendered」+ 可选 opacity/visibility 检查。
@@ -16859,7 +16937,7 @@
   // M2 RFC s1（FR-10）：锁态/激活 per-page 清理——_pl*（含 _plUnadjusted）+ _fs*（fullscreen
   // 同族跨导航泄漏，用户 2026-10-19 确认随修）+ 瞬态激活双旗。导航后新文档无锁、无激活；
   // 清零不派事件（文档已替换，无监听面意义）。
-  globalThis.__zw_reset_form_state = function() { _inputValues = {}; globalThis.__zwTdVisibleTargets = {}; _inputValuesSet = {}; _inputDefault = {}; _inputDefaultDirty = {}; _boolDefault = {}; _boolDefaultDirty = {}; _checkedDirtyState = {}; _optSelectedDirty = {}; _optSelectedClean = {}; _optSelAttrDefault = {}; _inputFiles = {}; _classCache = {}; _customValidity = {}; _userEdited = {}; _s128ChgBase = {}; _indeterminate = {}; _textSelection = {}; _numberEditor = {}; _outputDefault = {}; _outputValue = {}; _resourceStates = {}; _shadowRoots = {}; _shadowHandles = {}; _shadowHandleMeta = {}; _handleChildren = {}; _expando = {}; _scrollOffsets = {}; _winScroll = { top: 0, left: 0 }; _elementAnimations = {}; _pointerCapture = {}; _zwTopLayer = {}; _popoverTargetEl = {}; _zwInvokerTargetEl = {}; _zwCanvasCtx = {}; _zwDialogModal = {}; _zwDialogModalStack = []; if (typeof __zw_set_modal_state === 'function') { try { __zw_set_modal_state(''); } catch (_eMsR) {} } _zwDialogInvokerSourceR4400 = {}; if (typeof _zwDetailsToggleQ4009 !== 'undefined') _zwDetailsToggleQ4009 = {}; if (typeof _zwDetailsToggleSourceR4400 !== 'undefined') _zwDetailsToggleSourceR4400 = {}; _plKey = null; _plSel = null; _plHandle = null; _plTarget = null; _plUnadjusted = false; _fsKey = null; _fsSel = null; _fsHandle = null; _zwTransientActive = false; _zwActiveEver = false; if (typeof globalThis.__zwDetailsInitOpen5254 !== 'undefined') globalThis.__zwDetailsInitOpen5254 = {}; if (typeof globalThis.__zwDetailsInitOpenMark5254 === 'function') globalThis.__zwDetailsInitOpenMark5254(); if (typeof globalThis.__zw_pointer_reset === 'function') globalThis.__zw_pointer_reset(); };
+  globalThis.__zw_reset_form_state = function() { _inputValues = {}; globalThis.__zwTdVisibleTargets = {}; _inputValuesSet = {}; _inputDefault = {}; _inputDefaultDirty = {}; _boolDefault = {}; _boolDefaultDirty = {}; _checkedDirtyState = {}; _optSelectedDirty = {}; _optSelectedClean = {}; _optSelAttrDefault = {}; _inputFiles = {}; _classCache = {}; _customValidity = {}; _userEdited = {}; _s128ChgBase = {}; _indeterminate = {}; _textSelection = {}; _numberEditor = {}; _outputDefault = {}; _outputValue = {}; _resourceStates = {}; _shadowRoots = {}; _shadowHandles = {}; _shadowHandleMeta = {}; _handleChildren = {}; _expando = {}; _scrollOffsets = {}; _winScroll = { top: 0, left: 0 }; _elementAnimations = {}; _pointerCapture = {}; _zwTopLayer = {}; _popoverTargetEl = {}; _zwInvokerTargetEl = {}; _zwCanvasCtx = {}; _zwDialogModal = {}; _zwDialogModalStack = []; if (typeof __zw_set_modal_state === 'function') { try { __zw_set_modal_state(''); } catch (_eMsR) {} } _zwDialogInvokerSourceR4400 = {}; if (typeof _zwDetailsToggleQ4009 !== 'undefined') _zwDetailsToggleQ4009 = {}; if (typeof _zwDetailsToggleSourceR4400 !== 'undefined') _zwDetailsToggleSourceR4400 = {}; _zwPopoverInvokerSourceR4400 = {}; _plKey = null; _plSel = null; _plHandle = null; _plTarget = null; _plUnadjusted = false; _fsKey = null; _fsSel = null; _fsHandle = null; _zwTransientActive = false; _zwActiveEver = false; if (typeof globalThis.__zwDetailsInitOpen5254 !== 'undefined') globalThis.__zwDetailsInitOpen5254 = {}; if (typeof globalThis.__zwDetailsInitOpenMark5254 === 'function') globalThis.__zwDetailsInitOpenMark5254(); if (typeof globalThis.__zw_pointer_reset === 'function') globalThis.__zw_pointer_reset(); };
 
   // 现代动态 reftest 常用模式：`requestAnimationFrame(() => requestAnimationFrame(() => { …setup…; takeScreenshot(); }))`
   // 把 DOM setup 延迟到「布局/绘制后」。harness 在脚本+load 派发后才截图，故 rAF
