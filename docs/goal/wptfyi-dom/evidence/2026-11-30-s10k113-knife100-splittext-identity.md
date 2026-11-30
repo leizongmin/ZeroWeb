@@ -2,8 +2,8 @@
 
 **日期** 2026-11-30\
 **刀位** 刀94 残量最后一行——Text-splitText「Split child」\
-**刀体提交** 待定\
-**判读二进制** BIN_MD5 `e6c23399819f581c5ae1de70d6c49e30`（k100v1）\
+**刀体提交** `b0c3cd54c`（push 时 pull --rebase 并入上游 html-semantics 流刀101 `7c4dbd01b`——part03/05 shadow own textContent/nodeValue 遮蔽刀，与本刀 part04 文件域零相交但 shim js 内嵌使 bin 变：rebase 前本地号 `f462abba1`、patch-id `c41f430039dd9631f441f1ad3f4e5e2b83272ef7` 重放保真。HEAD 复验重建 bin `f35953920db6be652c7afc1ba21d581e`：Text-splitText 6P/0F＋MutationObserver-childList 38P/0F 双页 EXIT=0 恒等＝刀99/100 判读域零扰动自动闭合）\
+**判读二进制** BIN_MD5 `e6c23399819f581c5ae1de70d6c49e30`（k100v1，rebase 前码域）\
 **基线锚** 刀99 定锚形（solo F 140 / dom F 151）
 
 ## 背景与根因（k100diag 探针九判据定谳）
