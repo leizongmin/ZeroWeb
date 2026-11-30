@@ -1224,6 +1224,15 @@ pub(super) fn stretch_abspos_direct_cb(box_node: &mut LayoutBox, styles: &HashMa
                     if std::env::var("R4155_TRACE").is_ok() {
                         eprintln!("[r4155b] W child={:?} {}->{}", child.node_id, child.width, new_w);
                     }
+                    // right definite（left auto）时盒右缘对齐 CB 右缘−right——w 变化后
+                    // x 回移 delta 保位右缘（taffy 按旧 w 定位；H 轴 bottom-definite
+                    // y 回移同镜像）。R-k192：本 pass 前置于 5a.1.7 后，中态端边保位
+                    // 是 5a.1.7 端侧 inset `x += old − target` 不变式的链上前提。
+                    if matches!(style.left, LengthValue::Auto)
+                        && resolve_abspos_real_length(&style.right, &style.font_size, cb_w, cb_h).is_some()
+                    {
+                        child.x -= new_w - child.width;
+                    }
                     child.width = new_w;
                     child.content_width =
                         (new_w - child.border_left - child.border_right - child.padding_left - child.padding_right)

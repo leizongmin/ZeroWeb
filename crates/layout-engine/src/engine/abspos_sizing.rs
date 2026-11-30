@@ -1264,3 +1264,66 @@ mod k191_nested_cb_stretch_gate_tests {
         assert_eq!(mid_box2.children[0].width, 100.0, "域外：旧臂覆写（static_offset=0）");
     }
 }
+
+/// R-k192 peer 半面钉测（5.2c 端边保位 + 5a.1.7 终裁链）：right-definite abspos
+/// body:stretch 的端边保位回移（5.2c 前置序）与 5a.1.7 共享域 EPS 无双移不变式。
+#[cfg(test)]
+mod k192_peer_half_pin_tests {
+    use super::*;
+    use crate::engine::abspos::*;
+    use crate::engine::postprocess::apply_abspos_stretch_fit_adjustments;
+    use zero_css_parser::values::LengthValue;
+
+    /// 5.2c（stretch_abspos_direct_cb）body width:stretch + right definite + left auto：
+    /// new = padding-box 60 − right 10 − margin 5 = 45，端边保位 x -= (new − old)。
+    /// 随后 5a.1.7 同公式命中 EPS 不写不移——链上终态 (45, −15)。
+    #[test]
+    fn k192_5_2c_end_edge_shift_then_5a17_no_double_shift() {
+        let mut doc = zero_dom::Document::new();
+        let cb = doc.create_element("div");
+        let abs = doc.create_element("div");
+        let mut styles = HashMap::new();
+        let mut cb_style = ComputedStyle::default();
+        cb_style.position = zero_style_system::property::types::PositionValue::Relative;
+        cb_style.width = LengthValue::Px(60.0);
+        cb_style.height = LengthValue::Px(30.0);
+        styles.insert(cb, cb_style);
+        let mut st = ComputedStyle::default();
+        st.position = zero_style_system::property::types::PositionValue::Absolute;
+        st.width = LengthValue::Stretch;
+        st.margin_left = LengthValue::Px(5.0);
+        st.right = LengthValue::Px(10.0);
+        styles.insert(abs, st);
+
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb),
+            width: 60.0,
+            content_width: 60.0,
+            height: 30.0,
+            content_height: 30.0,
+            ..Default::default()
+        };
+        // margin 双侧同设：5.2c 从 style 读（resolve_abspos_real_length）、5a.1.7 从
+        // 布局盒读（root.margin_left）——真管线 taffy 把声明 margin 传播进盒，活同。
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(abs),
+            is_absolute: true,
+            x: 0.0,
+            width: 30.0,
+            content_width: 30.0,
+            height: 30.0,
+            content_height: 30.0,
+            margin_left: 5.0,
+            ..Default::default()
+        }];
+
+        // 管线序：5.2c 先、5a.1.7 后（engine.rs 5.2c→5a.1.7 k192 序定）。
+        stretch_abspos_direct_cb(&mut cb_box, &styles);
+        assert_eq!(cb_box.children[0].width, 45.0, "5.2c: 60 − right 10 − margin 5");
+        assert_eq!(cb_box.children[0].x, -15.0, "端边保位：x += 30 − 45");
+
+        apply_abspos_stretch_fit_adjustments(&mut cb_box, &styles);
+        assert_eq!(cb_box.children[0].width, 45.0, "5a.1.7 终裁同解");
+        assert_eq!(cb_box.children[0].x, -15.0, "EPS 无双移（端边保位链前提）");
+    }
+}

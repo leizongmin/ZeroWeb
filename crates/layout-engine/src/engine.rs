@@ -1376,9 +1376,21 @@ impl LayoutEngine {
         // 定位（float 摆位按修正后宽度；与上方 calc 修正同序理由）。
         apply_stretch_fit_adjustments(&mut root_box, styles);
 
+        // 5.2c 后处理（R4155b，css-sizing-4 §6.2 stretch）：直挂 abspos（CB=parent）的
+        // `width/height: stretch`——converter Stretch→auto，taffy 走 replaced attr 回退
+        //（positioned-replaced-2 canvas 0×0 应 100×100）。inset definite 侧扣除。
+        // kill-switch `ZW_ABSPOS_STRETCH=0`（default-on）。
+        // R-k192 序定：本 pass 先于 5a.1.7——独占双 definite inset（taffy 已解域）/
+        // % inset / fixed 子域；px 可判定共享域（单 definite/双 auto）的写值随后被
+        // 5a.1.7 声明解覆写终裁。旧序（本 pass 后跑）会以 taffy child.x 伪迹静态基
+        // 公式与 max(0.0) 无 frame 下限覆写 5a.1.7 精确解（stretch-inline-size-001
+        // got 58/63/0 形，期望 50/55/10）。
+        stretch_abspos_direct_cb(&mut root_box, styles);
+
         // 5a.1.7（R-k191，css-sizing-4 #sizing-values abspos 域）：abspos width/height
         // 槽 stretch 按 CB padding-box − insets − margin 声明补差（taffy auto 回落
-        // 塌缩；首段 walk 对 abspos 断链）。abspos 脱流，与 float 定位无序依赖。
+        // 塌缩；首段 walk 对 abspos 断链）。abspos 脱流，与 float 定位无序依赖；
+        // 后于 5.2c（R4155b）跑，共享 px 域声明解终裁（k192 序定，见上注）。
         apply_abspos_stretch_fit_adjustments(&mut root_box, styles);
 
         // T112 探针量测面④：float 家族 walk 分组计时（预扫描 → exclude_floats）。
@@ -1416,12 +1428,6 @@ impl LayoutEngine {
         // 本 pass 在 float 定位/收缩后按**最终 content 宽**传高（传递值与内容高取大）。
         // kill-switch `ZW_AR_TRANSFER=0`（default-on）。
         crate::aspect_ratio_transfer::transfer_aspect_ratio_height(&mut root_box, styles);
-
-        // 5.2c 后处理（R4155b，css-sizing-4 §6.2 stretch）：直挂 abspos（CB=parent）的
-        // `width/height: stretch`——converter Stretch→auto，taffy 走 replaced attr 回退
-        //（positioned-replaced-2 canvas 0×0 应 100×100）。inset definite 侧扣除。
-        // kill-switch `ZW_ABSPOS_STRETCH=0`（default-on）。
-        stretch_abspos_direct_cb(&mut root_box, styles);
 
         // 5.2a-0 后处理（R5109 §8.3.1/§10.6.3）：唯一 in-flow 空块子 + block-end 框边的
         // auto 高容器，末链自折叠 margin 不计入容器高（先于 5.1 containment 收缩与
