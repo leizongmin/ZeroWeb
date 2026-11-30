@@ -329,8 +329,9 @@
 - 2026-07-29 [reftest-upstream 大目录触发 test-guard OOM 杀进程（fail-list 捕获空致误判）](bugs/2026-07/2026-07-29-reftest-upstream-large-dir-testguard-oom.md) — tests/wpt-runner（cmd_reftest_upstream）, scripts/test-guard.rs（OOM 包裹器）
 - 2026-07-25 [product-smoke 输出 PNG 路径陷阱（stale 文件致假 bug 误判）](bugs/2026-07/2026-07-25-product-smoke-png-stale-trap.md) — tests/wpt-runner（cmd_product_smoke）, legacy/product smoke 诊断流程
 
-## Patterns — 可复用代码模式与最佳实践（54）
+## Patterns — 可复用代码模式与最佳实践（55）
 
+- 2026-11-30 [注册面外 CSS 属性的继承接线三点](patterns/2026-11/2026-11-30-outside-registry-property-inheritance-wiring.md) — zero-style-system
 - 2026-11-29 [工厂闭包捕获变量槽：Proxy 包装必须重指派形](patterns/2026-11/2026-11-29-proxy-wrap-must-rebind-factory-closure.md) — zero-engine
 - 2026-11-29 [JS 查找表对象必须用 Object.create(null)](patterns/2026-11/2026-11-29-js-lookup-table-null-prototype.md) — zero-engine
 - 2026-11-29 [语料缺口分析先核 pin 存在性——「本地缺失且分母存在」≠「可拉缺口」](patterns/2026-11/2026-11-29-corpus-gap-analysis-pin-existence-first.md) — tests/wpt-runner,wptfyi-html
