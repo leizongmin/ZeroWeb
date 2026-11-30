@@ -2129,11 +2129,28 @@
         ? (typeof el.getAttributeNames === 'function' ? el.getAttributeNames() : [])
         : [nameOrStar];
       for (var i = 0; i < names.length; i++) {
+        var nm = String(names[i]);
+        // namespace declaration 不是 XPath 属性节点（data model §5——xmlns/xmlns:*
+        // 声明排除；HTML 调整形 ':xmlns'/'xmlns' 同排）。
+        if (nm === 'xmlns' || nm === ':xmlns' || nm.indexOf('xmlns:') === 0 || nm.indexOf(':xmlns') === 0) continue;
         var v = nameOrStar === '*'
           ? (el.getAttribute(names[i]))
           : (el.hasAttribute(names[i]) ? el.getAttribute(names[i]) : null);
         if (v == null) continue;
-        out.push({ nodeType: 2, name: names[i], nodeName: names[i], value: v, nodeValue: v, ownerElement: el, localName: String(names[i]).replace(/^.*:/, ''), namespaceURI: '' });
+        // ns 推断按 HTML 解析 adjust-foreign-attributes 固定表（xlink:/xml:/xmlns:
+        // 前缀归 ns；其余 null）——宿主 ans 通道仅 deep-snapshot，主文档属性表
+        // 只有 (name,value)。
+        var nsUri = '';
+        var local = nm;
+        var ci = nm.indexOf(':');
+        if (ci > 0) {
+          var pfx = nm.slice(0, ci);
+          local = nm.slice(ci + 1);
+          if (pfx === 'xlink') nsUri = 'http://www.w3.org/1999/xlink';
+          else if (pfx === 'xml') nsUri = 'http://www.w3.org/XML/1998/namespace';
+          else if (pfx === 'xmlns') nsUri = 'http://www.w3.org/2000/xmlns/';
+        }
+        out.push({ nodeType: 2, name: nm, nodeName: nm, value: v, nodeValue: v, ownerElement: el, localName: local, namespaceURI: nsUri });
       }
     } catch (_e) {}
     return out;
@@ -2227,9 +2244,26 @@
         try { qNs = node.namespaceURI || null; } catch (_e3) { qNs = null; }
         return qNs === qUri && lname === test.local;
       }
-      // 无前缀 NameTest：精确（localName/tag 原名）优先；HTML 大写形归一兜底。
-      return lname === test.local || name === test.local ||
-        lname.toLowerCase() === String(test.local).toLowerCase();
+      // 无前缀 NameTest：ASCII 折叠仅限 HTML 命名空间（DOM L3 XPath 附录 C——HTML
+      // 元素的属性名/元素名大小写不敏感），foreign（SVG/MathML）精确匹配。全 lower
+      // 兜底会让 @refx 错配 SVG 的 refX、@Id 错配 foreign id（text-html-attributes
+      // 大小写谱 7F 根因）。
+      var fold = false;
+      try {
+        if (isAttrNode) {
+          fold = !!(node.ownerElement && node.ownerElement.namespaceURI === 'http://www.w3.org/1999/xhtml');
+        } else {
+          fold = node.namespaceURI === 'http://www.w3.org/1999/xhtml';
+        }
+      } catch (_eFold) {}
+      if (fold) {
+        // ASCII-only 折叠（附录 C）——JS toLowerCase 是 Unicode 折叠会把 Ä 降为 ä
+        //（nonÄsciiattribute vs nonäsciiattribute 必须不匹配）。
+        var lf = String(lname).replace(/[A-Z]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) + 32); });
+        var tf = String(test.local).replace(/[A-Z]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) + 32); });
+        return lf === tf;
+      }
+      return lname === test.local || name === test.local;
     }
     return false;
   }
