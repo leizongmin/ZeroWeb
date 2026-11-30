@@ -271,7 +271,27 @@ fn apply_calc_size_definite(style: &mut ComputedStyle, property: &str, value: &s
         "flex-basis" => style.flex_basis = FlexBasisValue::Length(v),
         _ => return None,
     }
-    clear_calc_size_slot(style, property);
+    // k187（css-transitions §starting-of-transitions before-change 端点捕获，
+    // css-values-5 §8 calc-size 插值矩阵）：width/height definite calc-size 形
+    // （sum 无 `size` 词元——`calc-size(any, 50px)` 落 Calc 恒量包裹）补落
+    // **声明原文承载槽**——共享串化器对 definite 形输出解析态 "50px"，
+    // transition 端点捕获塌裸 px 后裸 kw⊕plain 对出 k186 折叠域矩阵（页锚
+    // height [auto]→[calc-size(any,50px)] 与 width 同形 CT 臂 80 案恒终值红
+    // 根）。槽原文使 slot_raw 端点保持 calc-size 形入域折叠；布局 px 已上方
+    // 落槽，calc_size pass 对 definite sum 忽略基解析（expr 无 size 词元）零
+    // 布局漂移；min/max 槽有 gCS resolved 串化消费面（k184 形）与 flex-basis
+    // 不涉动画端点域，维持清位零漂移。
+    if matches!(property, "width" | "height") {
+        let slots = style.calc_size_slots.get_or_insert_with(Box::default);
+        let raw = value.trim().to_ascii_lowercase().into_boxed_str();
+        if property == "width" {
+            slots.width = Some(raw);
+        } else {
+            slots.height = Some(raw);
+        }
+    } else {
+        clear_calc_size_slot(style, property);
+    }
     Some(true)
 }
 
@@ -6721,6 +6741,60 @@ mod calc_size_definite_tests {
         let mut style = ComputedStyle::default();
         assert!(!apply_property_value(&mut style, "width", "calc-size(min-content)"));
         assert!(style.calc_size_slots.is_none());
+    }
+
+    #[test]
+    fn calc_size_k187_definite_slot_capture() {
+        // k187：width/height definite calc-size 形（sum 无 `size` 词元）落 Calc
+        // 恒量包裹（串化层输出解析态 "50px"——transition 端点捕获塌缩根）的
+        // 同时补落声明原文承载槽——before-change 端点保持 calc-size 形入 k186
+        // 折叠域矩阵（页锚 height [auto]→[calc-size(any, 50px)] 80 案恒终值
+        // 红根）。
+        let mut style = ComputedStyle::default();
+        assert!(apply_property_value(&mut style, "height", "calc-size(any, 50px)"));
+        let LengthValue::Calc(expr) = &style.height else {
+            panic!("height definite calc-size 应落 Calc 槽");
+        };
+        assert_eq!(values::eval_calc(expr, None), Some(50.0));
+        assert_eq!(
+            style.calc_size_slots.as_ref().and_then(|s| s.height.as_deref()),
+            Some("calc-size(any, 50px)")
+        );
+        // width 同形（页锚 width CT 臂 80 案同根）。
+        let mut style = ComputedStyle::default();
+        assert!(apply_property_value(&mut style, "width", "calc-size(any, 30px)"));
+        let LengthValue::Calc(expr) = &style.width else {
+            panic!("width definite calc-size 应落 Calc 槽");
+        };
+        assert_eq!(values::eval_calc(expr, None), Some(30.0));
+        assert_eq!(
+            style.calc_size_slots.as_ref().and_then(|s| s.width.as_deref()),
+            Some("calc-size(any, 30px)")
+        );
+        // min/max 维持清位（gCS resolved 串化消费面 k184 形不动）。
+        let mut style = ComputedStyle::default();
+        assert!(apply_property_value(&mut style, "max-width", "calc-size(any, 30px)"));
+        let LengthValue::Calc(expr) = &style.max_width else {
+            panic!("max-width definite calc-size 应落 Calc 槽");
+        };
+        assert_eq!(values::eval_calc(expr, None), Some(30.0));
+        assert!(style.calc_size_slots.as_ref().is_none_or(|s| s.max_width.is_none()));
+        // flex-basis 同维持清位。
+        let mut style = ComputedStyle::default();
+        assert!(apply_property_value(&mut style, "flex-basis", "calc-size(any, 40px)"));
+        assert!(style.calc_size_slots.as_ref().is_none_or(|s| s.flex_basis.is_none()));
+        // 后声明胜出：definite calc-size 覆写早前 intrinsic 捕获（槽原位替换）。
+        let mut style = ComputedStyle::default();
+        assert!(apply_property_value(&mut style, "height", "calc-size(auto, size * 2)"));
+        assert!(apply_property_value(&mut style, "height", "calc-size(any, 70px)"));
+        let LengthValue::Calc(expr) = &style.height else {
+            panic!("覆写后 height 应落 Calc 槽");
+        };
+        assert_eq!(values::eval_calc(expr, None), Some(70.0));
+        assert_eq!(
+            style.calc_size_slots.as_ref().and_then(|s| s.height.as_deref()),
+            Some("calc-size(any, 70px)")
+        );
     }
 }
 

@@ -863,7 +863,17 @@ fn pair_core(world: World, identity: &str, prop: &str) -> Option<(String, String
         }
         // k184 追修：discrete 条目出 pair 域（翻转交 override echo——捕获串与
         // harness 端点解析形恒等，见 query_sizing_interp_pair_for_handle 文档）。
-        if e.discrete {
+        // k187（css-transitions-2 §transition-behavior allow-discrete 翻转）：
+        // width/height 离散条目**入** pair 域——翻转语义经消费端
+        // [`computed_style_cache::fold_sizing_pair_px`] ③ 端点解析翻转承载
+        //（eased 钳 {0,1} 取端点折叠 px；cssa/js_anim lane 同构先证——probe
+        // P5 AD 形 CSSA/WAAPI 腿全绿）。旧 echo 翻转对 calc-size/承载槽端点
+        // 串 canonicalize 落空（捕获串解析态）＝恒终值红（页锚
+        // [calc-size(auto,size)]→[calc-size(50%,size)] AD 腿 6 案）。min/max
+        // 符号域维持 k184 追修排除（捕获串塌缩形交符号串化层误连续化防线，
+        // [`serialize_sizing_symbolic_pair`] 无端点解析翻转域）。域外对
+        //（kw⊕plain 等）pair px 折叠 None 回落 override echo 翻转链零漂移。
+        if e.discrete && !matches!(prop, "width" | "height") {
             continue;
         }
         // 首帧量子守卫同 query_core（bezier 对称中点解析臂输入契约 progress 精确）。

@@ -513,3 +513,8 @@ include!("js_dom_bridge_tests/part197_k185_pct_channel_pins.rs");
 // 表达式/嵌套基递归）、kw⊕calc-size 连续/离散判据（无 interpolate-size 前置）、
 // inherit 端点父 used px、half-down 整数化输出、域门扩臂防线。
 include!("js_dom_bridge_tests/part198_k186_calc_size_matrix_pins.rs");
+
+// 刀 k187（2026-11-30）：calc-size transition 端点捕获四件修复——definite 形
+// 槽原文端到端、fit-content 基同基承接、裸 % 端点 auto 父轴 0px、width/height
+// AD 离散条目入 pair 域、epsilon 折断先于 half-down。
+include!("js_dom_bridge_tests/part199_k187_calc_size_endpoint_pins.rs");

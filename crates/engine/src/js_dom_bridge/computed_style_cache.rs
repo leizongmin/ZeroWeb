@@ -3178,6 +3178,32 @@ pub(crate) fn fold_sizing_pair_px(
         if v.trim().eq_ignore_ascii_case("inherit") {
             return fold_inherit_used_px(doc, nid, styles, prop);
         }
+        // k187（css-values-5 §8 calc-size 动画端点；crbug 40339056 页锚）：
+        // 裸 % 端点含块轴不定（父轴 auto）动画期解析 **0px**——Chrome calc-size
+        // 插值器对不定含块 % 输出 0（页锚 [calc-size(auto,size*2)]→[50%]
+        // no-parent-height 窗 at(1)=0px 四腿；静态链内容高回落形是
+        // fold_sizing_value_layout_px 动画外语义）。gen12 电池 css-sizing
+        // P2F=2 定谳收窄：composition 页（k185 % 通道域，纯 calc/裸 % 对、
+        // 无 calc-size 涉入）同一形态期望静态回落 75px（expect '30%' 经
+        // harness 静态 gCS 解析）——分支门限 calc-size 涉入对（k186 矩阵域；
+        // ⓪ 整值通道按构造排除 calc-size 端点，不落本臂）。父轴 definite
+        // 维持 parent-used px 换算（[`fold_inherit_used_px`] 同
+        // [`calc_size_pct_leaf_px`] 通道）零漂移；混形（calc(%±px)）维持
+        // 静态链（无页证据保守）。
+        let t = v.trim();
+        if t.ends_with('%')
+            && t[..t.len() - 1].trim().parse::<f64>().is_ok()
+            && (is_calc_size_form(from) || is_calc_size_form(to))
+            && doc.parent_node(nid).and_then(|pid| styles.get(&pid)).is_some_and(|ps| {
+                if prop == "height" {
+                    matches!(ps.height, zero_css_parser::values::LengthValue::Auto)
+                } else {
+                    matches!(ps.width, zero_css_parser::values::LengthValue::Auto)
+                }
+            })
+        {
+            return Some(0.0);
+        }
         fold_sizing_value_layout_px(doc, nid, styles, prop, v)
     };
     // ⓪ 整值解析分支（标记位见函数头 ⓪）：端点不预先折叠——通道 lerp 出
@@ -3221,7 +3247,11 @@ pub(crate) fn fold_sizing_pair_px(
     // half-down 整数化＝gCS 串通道 used-value 同形（kc5r105 钉形；x.5 期望族
     // got 分数形内部不一致修复——expected 侧经 inline setProperty 静态链恒
     // 整数形，折叠输出同链同形）。
-    Some(format_used_px_half_down(v))
+    // k187：1e-9 折断先于取整（[`format_num_short`]）——bezier 外推 eased
+    // 浮点噪声把 22.5 抬成 22.500000000000004，half-down 半界判定翻转（页锚
+    // [calc-size(any,50px)]→[calc-size(stretch,size*2)] at(-0.05) expected
+    // 22px got 23px 四腿）。静态侧 exact 22.5 → 22；折断后同链同形。
+    Some(format_used_px_half_down(format_num_short(v)))
 }
 
 /// k186 端点对连续插值判定（css-values-5 §8 插值代数，calc-size-width/height-
@@ -3251,7 +3281,15 @@ pub(crate) fn sizing_pair_interp_continuous(from: &str, to: &str) -> bool {
             // 50/75/100），反向 kw→calc-size(px 基) 离散（KEYWORD_PAIRS
             // test_no_interpolation）；% 基双向离散（50%→min-content 锚）。
             SizingBasisClass::Definite { pct } => !kw_is_from && !pct,
-            SizingBasisClass::KwOf(b) => b == kw_l,
+            // k187：fit-content 基对 max-content 端点同基承接——共享 parse_length
+            // 把 width/height 裸 `fit-content` 映射 MaxContent（R1018 layout
+            // trigger 等价，声明关键字在 ComputedStyle 层不可恢复），注册端点
+            // kw 恒 "max-content"；页锚 [fit-content]→[calc-size(fit-content,
+            // size*2)] 同基连续 16 CT 案（transition 双变体）。R1018 塌缩下
+            // max-content 端点与 fit-content 端点为同一 computed 值，判定必须
+            // 恒等（同值同过渡）；KEYWORD_PAIRS 异基 no-interp 对（fit-content
+            // 基⊕min-content/auto/stretch 端点）不落本臂零漂移。
+            SizingBasisClass::KwOf(b) => b == kw_l || (b == "fit-content" && kw_l == "max-content"),
             SizingBasisClass::TooDeep => false,
         };
     }

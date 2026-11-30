@@ -313,8 +313,10 @@ fn test_k186_transition_discrete_pair_gating() {
     // fold 域离散对（max-content⊕calc-size(stretch 基) 异基 kw）无
     // transition-behavior:allow-discrete → 拒登记＝pair 咨询 None＝gCS 回落
     // 静态终值（calc-size 双页 no_interpolation 块 transition lanes 恒终值
-    // 实证）；有 allow-discrete → discrete 条目出 pair 域（翻转交 override
-    // echo 通道——k184 既有语义）。连续对（any 基）维持 pair 咨询两臂同登。
+    // 实证）；有 allow-discrete → width/height discrete 条目入 pair 域（k187：
+    // 旧 echo 翻转对 calc-size 端点串 canonicalize 落空＝恒终值红根，翻转改交
+    // 消费端 [`fold_sizing_pair_px`] ③ 端点解析）。连续对（any 基）维持 pair
+    // 咨询两臂同登。
     use crate::js_dom_bridge::transition_registry::{
         clear_all, query_sizing_interp_pair_for_sel, register_from_style_change, World,
     };
@@ -353,9 +355,12 @@ fn test_k186_transition_discrete_pair_gating() {
     clear_all();
     let (prev, new) = make_pair(true, false);
     register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
+    // k187 W3：width/height AD 离散条目入 pair 域，端点原串交消费端 fold ③
+    // 异基离散折叠（钉见 test_k186_kw_calc_size_matrix）。
+    let pair = query_sizing_interp_pair_for_sel("#t", "height");
     assert!(
-        query_sizing_interp_pair_for_sel("#t", "height").is_none(),
-        "allow-discrete 离散条目出 pair 域（翻转交 echo）"
+        matches!(pair, Some((ref f, ref t, _, _)) if f == "max-content" && t == "calc-size(stretch, size)"),
+        "AD 离散条目入 pair 域（k187 W3），got {pair:?}"
     );
     clear_all();
     let (prev, new) = make_pair(false, true);
