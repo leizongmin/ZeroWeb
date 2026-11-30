@@ -8081,7 +8081,11 @@
       if (handle) _textHandles[handle] = true;
       // 刀94：own 副本遮蔽 + 门下推（idlharness Text/CharacterData/Node 行的
       // assert_inherits 与 throwOrReject 面——_wrapHandle 产物 own 方法域）。
-      return _zwIdlOwnMask(_wrapHandle(handle));
+      // 刀98：页面形登记（叶工厂也入 _zwPageFace——消费端仅 MO 记录 target 归一
+      // 单点，无热路径 mask 税；WPT 记录断言以页面查询形 === 比对）。
+      var _k98mask = _zwIdlOwnMask(_wrapHandle(handle));
+      try { if (typeof _zwPageFacePut === 'function' && handle) _zwPageFacePut(handle, _k98mask); } catch (_e98tx) {}
+      return _k98mask;
     },
     // `document.createComment(text)`——注释节点（nodeType 8，框架 placeholder/anchor 高频）。镜像 createTextNode，
     // 经 host `__zw_create_comment`（apply 时 doc.create_comment）。textContent/data/nodeValue 读回注释内容。
@@ -8089,8 +8093,10 @@
       var handle = (typeof __zw_create_comment === 'function')
         ? __zw_create_comment(String(text)) : __zw_create_text(String(text));
       if (handle) _commentHandles[handle] = true;
-      // 刀94：同 createTextNode（Comment/CharacterData 行）。
-      return _zwIdlOwnMask(_wrapHandle(handle));
+      // 刀94：同 createTextNode（Comment/CharacterData 行）。刀98：同登记。
+      var _k98mask = _zwIdlOwnMask(_wrapHandle(handle));
+      try { if (typeof _zwPageFacePut === 'function' && handle) _zwPageFacePut(handle, _k98mask); } catch (_e98cm) {}
+      return _k98mask;
     },
     // `document.createCDATASection(data)`（R325，spec `dom-document-createcdatasection`）——
     // **主文档恒 HTML 文档**：CDATASection 只在 XML 文档可建（HTML parser 无 CDATA 节点
@@ -8139,8 +8145,10 @@
         ? __zw_create_processing_instruction(t, d)
         : __zw_create_text(t + ' ' + d);
       if (handle) _piHandles[handle] = { target: t, data: d };
-      // 刀94：同 createTextNode（ProcessingInstruction/CharacterData/ChildNode 行）。
-      return _zwIdlOwnMask(_wrapHandle(handle));
+      // 刀94：同 createTextNode（ProcessingInstruction/CharacterData/ChildNode 行）。刀98：同登记。
+      var _k98mask = _zwIdlOwnMask(_wrapHandle(handle));
+      try { if (typeof _zwPageFacePut === 'function' && handle) _zwPageFacePut(handle, _k98mask); } catch (_e98pi) {}
+      return _k98mask;
     },
     // `document.createEvent(type)`——legacy 合成事件工厂（jQuery<3 / 旧库 / 分析脚本高频）。返空 type 事件，
     // 经 initEvent/initCustomEvent 填充后 dispatchEvent。type 大小写不敏感 + spec 别名（custom↔CustomEvent）；

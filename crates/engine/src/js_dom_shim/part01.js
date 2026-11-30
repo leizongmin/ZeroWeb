@@ -9394,14 +9394,27 @@
       } catch (_e109) {}
     }
     var id = _mo_id(handle, sel);
+    // 刀98：characterData 记录调用点自填 target（多为 _makeProxy wrapper 形）——工厂
+    // 产物（createTextNode/comment/PI 出口 mask，刀94）页面持 mask 形，WPT 断言
+    // assert_equals(record.target, 注册时查询形) 以 === 比对——按 handle 反查
+    // _zwPageFace（刀96 注册表）归一页面形，未登记回落原形零成本。
+    if (baseRecord && baseRecord.type === 'characterData' && baseRecord.target != null) {
+      try {
+        var _k98ct = (handle && typeof _zwPageFaceOf === 'function') ? _zwPageFaceOf(handle) : undefined;
+        if (_k98ct !== undefined) baseRecord.target = _k98ct;
+      } catch (_e98ct) {}
+    }
     // R188：document 站 record.target 用 mutation 容器 proxy（_makeProxy(sel, handle)）
     // 统一在此补——childList call site 数量多且均以 sel/handle 标识容器，入口处一次性
     // 派生（spec：subtree 记录 target = mutation 目标）。characterData 已有 target 字段
     // 不覆盖；_makeProxy 不可用时（极早初始化）缺省 document 观察代理（deliverToId 回落）。
+    // 刀98：工厂产物容器（df/NS——刀96；text/comment/PI——刀98 登记）优先返回页面形
+    // mask proxy（同上 === 断言面）；未登记回落 wrapper。
     if (baseRecord && baseRecord.type !== 'characterData' && baseRecord._r188Target === undefined) {
       try {
+        var _k98face = (handle && typeof _zwPageFaceOf === 'function') ? _zwPageFaceOf(handle) : undefined;
         if (typeof _makeProxy === 'function') {
-          baseRecord._r188Target = _makeProxy(sel, handle);
+          baseRecord._r188Target = _k98face !== undefined ? _k98face : _makeProxy(sel, handle);
         }
       } catch (_e188m) {}
     }
