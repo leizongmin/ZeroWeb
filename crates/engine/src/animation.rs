@@ -3611,6 +3611,21 @@ fn interpolate_lp_token_strict(from: &str, to: &str, t: f64) -> Option<String> {
 /// fame2b：length-percentage 端点 → (px, %) 双 term 分解。calc 形受理本刀规范形
 /// `calc(Npx ± P%)`（px 项先序，负项减法形——与 [`blend_va_lp`] 串形同域，
 /// apply+gCS 往返已证通道）。k183 起 pub(crate)：pair 消费端组合代数以本解析器
+/// k185：LP 双端通道 lerp 声明形（css-values-4 §8.5.6 interpolation-calc——
+/// px/% 通道独立线性）：纯 px 对 → `N.NNpx`、含 % 通道 → [`render_lp_terms`]
+/// canonical 混合形。端点不可解析（关键字/嵌套形）→ None 调用方回落离散。
+/// fame2b tick 臂同语义内联体（animation.rs sizing LP 臂）的共享抽取——
+/// fold 整值解析消费端（computed_style_cache `fold_sizing_pair_px` ⓪）复用。
+pub(crate) fn lerp_lp_declaration(from: &str, to: &str, t: f64) -> Option<String> {
+    let (fpx, fpc) = parse_lp_terms(from)?;
+    let (tpx, tpc) = parse_lp_terms(to)?;
+    Some(if fpc == 0.0 && tpc == 0.0 {
+        format!("{:.2}px", lerp(fpx, tpx, t))
+    } else {
+        render_lp_terms(lerp(fpx, tpx, t), lerp(fpc, tpc, t))
+    })
+}
+
 /// 判「预合成已否受理」（与 start 泳道 [`compose_animation_value`] 同解析器同界）。
 pub(crate) fn parse_lp_terms(s: &str) -> Option<(f64, f64)> {
     let t = s.trim();
@@ -3669,10 +3684,14 @@ fn render_lp_terms(px: f64, pct: f64) -> String {
     if pct.abs() < 1e-9 {
         return format!("{:.2}px", px);
     }
+    // k185 修：混合形 % 项补 % 号——裸数形 `calc(100px + 10)` 非 <length-percentage>
+    // 合法串（css-values-4 §10.5 calc 混合和形项带单位），旧形使 pair 消费端
+    // parse_lp_terms 解析失败（serialize % 臂 `?` 退出回落离散）且整值解析通道
+    // 把裸数当 px 叠加（b1 got 110px 铁证）。
     let seg = if pct < 0.0 {
-        format!(" - {:.2}", -pct)
+        format!(" - {:.2}%", -pct)
     } else {
-        format!(" + {:.2}", pct)
+        format!(" + {:.2}%", pct)
     };
     format!("calc({:.2}px{})", px, seg)
 }

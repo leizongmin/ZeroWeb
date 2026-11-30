@@ -414,11 +414,19 @@ fn pair_core(prop: &str, matching: impl Fn(&JsAnimEntry) -> bool) -> Option<(Str
                 // k180：纯 LP 对跳过收窄（k184：双裸 kw 对放行——interpolate-size
                 // min/max 插值页离散端点静态由串化消费端异基臂承接；width/height
                 // 域无 allow 走 fold None 回落既有 flip 通道零漂移）。
+                // k185：% 涉入 u=None 纯 LP 对出收窄——echo 通道（tick+canonicalize
+                // 裸 clone 往返）无布局语境，width/height used 域 % 形逐字透传
+                // （width-interpolation [10px]→[100%] got `calc(30% + 7px)` vs
+                // expected 37px 电池 P2F=12 铁证），交消费端整值解析折叠；
+                // 纯 px 对 tick+apply 通道恒真保持收窄零漂移，min/max u=None
+                // % 对 serialize 门拒回落 echo＝既有恒等。
                 if u.is_none()
                     && is_plain_lp_form(&from)
                     && !is_calc_size_form(&from)
                     && is_plain_lp_form(&to)
                     && !is_calc_size_form(&to)
+                    && !from.contains('%')
+                    && !to.contains('%')
                 {
                     continue;
                 }

@@ -71,8 +71,8 @@ fn k184_waapi_symbolic(
     let (f, t, eased, u) = js_anim_registry::query_sizing_interp_pair_for_handle(handle, prop)
         .expect("u 在场对放行");
     assert_eq!(u.is_some(), composed, "合成面在场性");
-    let (f, t, eased) = compose_rewrite_pair(prop, &f, &t, eased, u.as_deref(), style);
-    serialize_sizing_symbolic_pair(prop, &f, &t, eased, composed, style)
+    let (f, t, eased, u) = compose_rewrite_pair(prop, &f, &t, eased, u.as_deref(), style);
+    serialize_sizing_symbolic_pair(prop, &f, &t, eased, composed, style, None)
 }
 
 #[test]
@@ -292,7 +292,7 @@ fn test_k184_plain_interpolation_const_first_form() {
     let (f, t, eased, u) = js_anim_registry::query_sizing_interp_pair_for_handle("__k184p1", "max-width")
         .expect("kw⊕LP 对放行");
     assert!(u.is_none(), "无合成面");
-    let got = serialize_sizing_symbolic_pair("max-width", &f, &t, eased, false, &style);
+    let got = serialize_sizing_symbolic_pair("max-width", &f, &t, eased, false, &style, None);
     assert_eq!(
         got.as_deref(),
         Some("calc-size(fit-content, 15px + size * 0.7)"),
@@ -306,7 +306,7 @@ fn test_k184_plain_interpolation_const_first_form() {
     js_anim_registry::seek(id, "50000");
     let (f, t, eased, u) = js_anim_registry::query_sizing_interp_pair_for_handle("__k184p2", "max-width")
         .expect("LP⊕kw 对放行");
-    let got = serialize_sizing_symbolic_pair("max-width", &f, &t, eased, false, &style);
+    let got = serialize_sizing_symbolic_pair("max-width", &f, &t, eased, false, &style, None);
     assert_eq!(
         got.as_deref(),
         Some("calc-size(fit-content, 75px + size * 0.5)"),
@@ -328,7 +328,7 @@ fn test_k184_declines_fall_through() {
     let nid = find_by_selector(&doc, "#t").expect("目标元素在树");
     let style = styles.get(&nid).unwrap().clone();
     assert_eq!(
-        serialize_sizing_symbolic_pair("min-width", "100px", "200px", 0.5, true, &style),
+        serialize_sizing_symbolic_pair("min-width", "100px", "200px", 0.5, true, &style, None),
         None,
         "纯数值对回落既有通道"
     );
@@ -338,19 +338,19 @@ fn test_k184_declines_fall_through() {
     let nid2 = find_by_selector(&doc2, "#t").expect("目标元素在树");
     let style2 = styles2.get(&nid2).unwrap().clone();
     assert_eq!(
-        serialize_sizing_symbolic_pair("min-width", "min-content", "200px", 0.5, true, &style2),
+        serialize_sizing_symbolic_pair("min-width", "min-content", "200px", 0.5, true, &style2, None),
         None,
         "无 allow-keywords 出域"
     );
     assert_eq!(
-        serialize_sizing_symbolic_pair("width", "fit-content", "200px", 0.5, true, &style),
+        serialize_sizing_symbolic_pair("width", "fit-content", "200px", 0.5, true, &style, None),
         None,
         "width/height 出域（resolved used px 域）"
     );
     assert_eq!(
-        serialize_sizing_symbolic_pair("min-width", "min-content", "10%", 0.5, true, &style),
+        serialize_sizing_symbolic_pair("min-width", "min-content", "10%", 0.5, true, &style, None),
         None,
-        "% 端点出域（刀界挂账）"
+        "% 端点出域（u=None 插值页既有通道；组合面 % 通道见 k185 part197）"
     );
     let _ = (&doc, &nid, &styles);
 }
@@ -369,31 +369,31 @@ fn test_k184_interpolation_page_shapes() {
     // 族 A：auto 基连续（css-values-4 calc-size basis 文法含 auto）——
     // `from [initial] to [20px]` at 0.3 → `calc-size(auto, 6px + size * 0.7)`。
     assert_eq!(
-        serialize_sizing_symbolic_pair("min-width", "auto", "20px", 0.3, false, &style).as_deref(),
+        serialize_sizing_symbolic_pair("min-width", "auto", "20px", 0.3, false, &style, None).as_deref(),
         Some("calc-size(auto, 6px + size * 0.7)"),
         "族 A：auto⊕plain 连续符号形（常量项序）"
     );
     // 族 A 外插臂 at -0.3：`calc-size(auto, -6px + size * 1.3)`（系数不钳）。
     assert_eq!(
-        serialize_sizing_symbolic_pair("min-width", "auto", "20px", -0.3, false, &style).as_deref(),
+        serialize_sizing_symbolic_pair("min-width", "auto", "20px", -0.3, false, &style, None).as_deref(),
         Some("calc-size(auto, -6px + size * 1.3)"),
         "族 A：外插负 at 系数直拼"
     );
     // 族 B：`from neutral(0px) to [stretch]` at -0.3 → `calc-size(stretch, 0px + size * -0.3)`。
     assert_eq!(
-        serialize_sizing_symbolic_pair("min-width", "0px", "stretch", -0.3, false, &style).as_deref(),
+        serialize_sizing_symbolic_pair("min-width", "0px", "stretch", -0.3, false, &style, None).as_deref(),
         Some("calc-size(stretch, 0px + size * -0.3)"),
         "族 B：plain(0)⊕sym 至 neutral 页形"
     );
     // 族 C：`from [fit-content] to neutral(10px)` at 0.3 → `calc-size(fit-content, 3px + size * 0.7)`。
     assert_eq!(
-        serialize_sizing_symbolic_pair("min-width", "fit-content", "10px", 0.3, false, &style).as_deref(),
+        serialize_sizing_symbolic_pair("min-width", "fit-content", "10px", 0.3, false, &style, None).as_deref(),
         Some("calc-size(fit-content, 3px + size * 0.7)"),
         "族 C：sym⊕plain(10) 常量项序"
     );
     // 族 D：异基裸对离散翻转 at 0.3 → from 端点裸串（`from [auto] to [max-content]`）。
     assert_eq!(
-        serialize_sizing_symbolic_pair("min-width", "auto", "max-content", 0.3, false, &style).as_deref(),
+        serialize_sizing_symbolic_pair("min-width", "auto", "max-content", 0.3, false, &style, None).as_deref(),
         Some("auto"),
         "族 D：异基裸对离散端点静态"
     );

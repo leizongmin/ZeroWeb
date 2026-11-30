@@ -46,8 +46,9 @@ fn test_k180_fold_pair_domain_gates() {
     assert!(!is_fold_pair_domain("100px", "200px", &plain));
     // ④ 裸关键字 × 裸关键字 false（k178 单值折叠/flip 通道域，非端点对域）。
     assert!(!is_fold_pair_domain("min-content", "max-content", &allow_kw));
-    // ⑤ % 端点排除（刀界：% 对沿用静态终值语义，k180 不动）。
-    assert!(!is_fold_pair_domain("20%", "60%", &plain));
+    // ⑤ % 端点域（k185 语义翻转：plain LP % 对入折叠域——width/height used
+    // 域布局折叠核 %→used px；k180 时域外静态终值，组合页 % 对电池实证后翻）。
+    assert!(is_fold_pair_domain("20%", "60%", &plain));
     assert!(!is_fold_pair_domain(
         "calc-size(20%, size)",
         "calc-size(60%, size)",
@@ -87,7 +88,7 @@ fn test_k180_fold_sizing_pair_px_layout_lerp() {
     let (doc, styles) = compute_document_styles(html);
     let nid = find_by_selector(&doc, "#t").expect("目标元素在树");
     let fold = |from: &str, to: &str, eased: f64| {
-        fold_sizing_pair_px(&doc, nid, &styles, "height", from, to, eased)
+        fold_sizing_pair_px(&doc, nid, &styles, "height", from, to, eased, None)
     };
     let from = "calc-size(min-content, 0 * size)";
     let to = "calc-size(min-content, size)";
@@ -117,7 +118,7 @@ fn test_k180_fold_consumer_rejects_discrete_and_nested() {
     let html = "<html><body><div id=\"t\"><div style=\"height:100px\"></div></div></body></html>";
     let (doc, styles) = compute_document_styles(html);
     let nid = find_by_selector(&doc, "#t").expect("目标元素在树");
-    let fold = |from: &str, to: &str| fold_sizing_pair_px(&doc, nid, &styles, "height", from, to, 0.5);
+    let fold = |from: &str, to: &str| fold_sizing_pair_px(&doc, nid, &styles, "height", from, to, 0.5, None);
     assert!(fold("stretch", "calc-size(auto, size)").is_none(), "bare KW 端点拒（默认样式）");
     assert!(fold("calc-size(any, 50px)", "stretch").is_none(), "bare KW 对侧拒");
     assert_eq!(

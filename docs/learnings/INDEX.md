@@ -5,8 +5,9 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（323）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（324）
 
+- 2026-11-30 [WPT composition % 对：整值折叠 by construction，勿拆组件、勿信巧合 Pass](bugs/2026-11/2026-11-30-wpt-pct-pair-whole-value-fold.md) — engine
 - 2026-11-30 [sizing 符号插值串化：gCS resolved-value 二分与符号基判序](bugs/2026-11/2026-11-30-sizing-symbolic-interp-resolved-value-split.md) — engine, style-system
 - 2026-11-30 [composition-add 组合代数必须按 interpolate-size:allow-keywords 分域——两代 WPT 页族同形臂反期语义](bugs/2026-11/2026-11-30-composite-algebra-interpolate-size-domain-gate.md) — zero-engine
 - 2026-11-29 [WPT 语料接线防双计核证必须对全源码根集做前缀匹配](bugs/2026-11/2026-11-29-wpt-corpus-claim-audit-full-root-set.md) — zero-wpt-runner

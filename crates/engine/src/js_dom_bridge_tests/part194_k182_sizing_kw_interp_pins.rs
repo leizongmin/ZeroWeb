@@ -19,7 +19,7 @@ fn test_k182_allow_keywords_bare_keyword_pair_lerp() {
     let (doc, styles) = compute_document_styles(html);
     let nid = find_by_selector(&doc, "#t").expect("目标元素在树");
     let fold = |from: &str, to: &str, eased: f64| {
-        fold_sizing_pair_px(&doc, nid, &styles, "height", from, to, eased)
+        fold_sizing_pair_px(&doc, nid, &styles, "height", from, to, eased, None)
     };
     assert_eq!(
         fold("auto", "calc-size(auto, size * 2)", 0.0).as_deref(),
@@ -56,7 +56,7 @@ fn test_k182_default_style_bare_keyword_rejected() {
     let (doc, styles) = compute_document_styles(html);
     let nid = find_by_selector(&doc, "#t").expect("目标元素在树");
     let fold = |from: &str, to: &str| {
-        fold_sizing_pair_px(&doc, nid, &styles, "height", from, to, 0.5)
+        fold_sizing_pair_px(&doc, nid, &styles, "height", from, to, 0.5, None)
     };
     assert!(
         fold("auto", "calc-size(auto, size * 2)").is_none(),
@@ -74,7 +74,7 @@ fn test_k182_interpolate_size_inherits_from_ancestor() {
     let (doc, styles) = compute_document_styles(html);
     let nid = find_by_selector(&doc, "#t").expect("目标元素在树");
     assert_eq!(
-        fold_sizing_pair_px(&doc, nid, &styles, "height", "auto", "calc-size(auto, size * 2)", 0.5).as_deref(),
+        fold_sizing_pair_px(&doc, nid, &styles, "height", "auto", "calc-size(auto, size * 2)", 0.5, None).as_deref(),
         Some("150px"),
         "祖先 allow-keywords 经隐式继承到达折叠门"
     );
@@ -85,7 +85,7 @@ fn test_k182_interpolate_size_inherits_from_ancestor() {
     let (doc2, styles2) = compute_document_styles(html_inherit);
     let nid2 = find_by_selector(&doc2, "#t").expect("目标元素在树");
     assert_eq!(
-        fold_sizing_pair_px(&doc2, nid2, &styles2, "height", "auto", "calc-size(auto, size * 2)", 0.5).as_deref(),
+        fold_sizing_pair_px(&doc2, nid2, &styles2, "height", "auto", "calc-size(auto, size * 2)", 0.5, None).as_deref(),
         Some("150px"),
         "显式 inherit 关键字拷父链值"
     );
@@ -96,7 +96,7 @@ fn test_k182_interpolate_size_inherits_from_ancestor() {
     let (doc3, styles3) = compute_document_styles(html_override);
     let nid3 = find_by_selector(&doc3, "#t").expect("目标元素在树");
     assert!(
-        fold_sizing_pair_px(&doc3, nid3, &styles3, "height", "auto", "calc-size(auto, size * 2)", 0.5).is_none(),
+        fold_sizing_pair_px(&doc3, nid3, &styles3, "height", "auto", "calc-size(auto, size * 2)", 0.5, None).is_none(),
         "自身 numeric-only 覆盖祖先 allow-keywords（离散拒收保持）"
     );
 }
@@ -107,7 +107,7 @@ fn test_k182_non_intrinsic_basis_literal_resolution() {
     let (doc, styles) = compute_document_styles(html);
     let nid = find_by_selector(&doc, "#t").expect("目标元素在树");
     let fold = |from: &str, to: &str| {
-        fold_sizing_pair_px(&doc, nid, &styles, "height", from, to, 0.5)
+        fold_sizing_pair_px(&doc, nid, &styles, "height", from, to, 0.5, None)
     };
     // any 基纯字面表达式（与基无关）× 纯 px 字面：lerp(50,100,.5)=75px。
     assert_eq!(

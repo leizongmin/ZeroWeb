@@ -46,8 +46,8 @@ fn test_k183_waapi_underlying_num_plus_auto_continuous() {
             js_anim_registry::query_sizing_interp_pair_for_handle("__k183w1", "width")
                 .expect("u 在场对放行");
         assert_eq!(u.as_deref(), Some("100px"), "state u 留存");
-        let (f2, t2, eased2) = compose_rewrite_pair("width", &f, &t, eased, u.as_deref(), &style);
-        fold_sizing_pair_px(&doc, nid, &styles, "width", &f2, &t2, eased2).expect("合成形折叠受理")
+        let (f2, t2, eased2, ue) = compose_rewrite_pair("width", &f, &t, eased, u.as_deref(), &style);
+        fold_sizing_pair_px(&doc, nid, &styles, "width", &f2, &t2, eased2, ue.as_deref()).expect("合成形折叠受理")
     };
     assert_eq!(pin("25000"), "225px", "eased 0.25 lerp(200,300)");
     assert_eq!(pin("50000"), "250px", "中程 250px");
@@ -78,8 +78,8 @@ fn test_k183_waapi_num_plus_fit_content_auto_discrete() {
         let (f, t, eased, u) =
             js_anim_registry::query_sizing_interp_pair_for_handle("__k183w2", "width")
                 .expect("u 在场对放行");
-        let (f2, t2, eased2) = compose_rewrite_pair("width", &f, &t, eased, u.as_deref(), &style);
-        fold_sizing_pair_px(&doc, nid, &styles, "width", &f2, &t2, eased2).expect("折叠受理")
+        let (f2, t2, eased2, ue) = compose_rewrite_pair("width", &f, &t, eased, u.as_deref(), &style);
+        fold_sizing_pair_px(&doc, nid, &styles, "width", &f2, &t2, eased2, ue.as_deref()).expect("折叠受理")
     };
     assert_eq!(pin("25000"), "200px", "t<0.5 取 V0 fit-content+100=200");
     assert_eq!(pin("50000"), "300px", "t=0.5 归 V1 侧");
@@ -110,8 +110,8 @@ fn test_k183_waapi_kw_underlying_plus_num_to_auto_discrete() {
         let (f, t, eased, u) =
             js_anim_registry::query_sizing_interp_pair_for_handle("__k183w3", "width")
                 .expect("u 在场对放行");
-        let (f2, t2, eased2) = compose_rewrite_pair("width", &f, &t, eased, u.as_deref(), &style);
-        fold_sizing_pair_px(&doc, nid, &styles, "width", &f2, &t2, eased2).expect("折叠受理")
+        let (f2, t2, eased2, ue) = compose_rewrite_pair("width", &f, &t, eased, u.as_deref(), &style);
+        fold_sizing_pair_px(&doc, nid, &styles, "width", &f2, &t2, eased2, ue.as_deref()).expect("折叠受理")
     };
     assert_eq!(pin("25000"), "300px", "t<0.5 取 V0=300px");
     assert_eq!(pin("50000"), "200px", "t=0.5 归 V1 auto 折叠 200px");
@@ -196,11 +196,11 @@ fn test_k183_no_allow_keywords_rejects_kw_composite_pair() {
     let (f, t, eased, u) =
         js_anim_registry::query_sizing_interp_pair_for_handle("__k183g1", "width")
             .expect("u 在场对放行");
-    let (f2, t2, eased2) = compose_rewrite_pair("width", &f, &t, eased, u.as_deref(), &style);
+    let (f2, t2, eased2, ue) = compose_rewrite_pair("width", &f, &t, eased, u.as_deref(), &style);
     assert_eq!(t2, "auto", "rule1 U 忽略 V=A 裸端点");
     assert!(!is_fold_pair_domain(&f2, &t2, &style), "无 allow-keywords 裸 kw 端点出域");
     assert!(
-        fold_sizing_pair_px(&doc, nid, &styles, "width", &f2, &t2, eased2).is_none(),
+        fold_sizing_pair_px(&doc, nid, &styles, "width", &f2, &t2, eased2, ue.as_deref()).is_none(),
         "fold 拒收回落级联"
     );
 }
@@ -231,11 +231,11 @@ fn test_k183_no_allow_underlying_num_plus_auto_discrete_flip() {
         js_anim_registry::query_sizing_interp_pair_for_handle("__k183g2", "height")
             .expect("u 在场对放行");
     assert_eq!(t, "auto", "端点原样注册");
-    let (f2, t2, eased2) = compose_rewrite_pair("height", &f, &t, eased, u.as_deref(), &style);
+    let (f2, t2, eased2, ue) = compose_rewrite_pair("height", &f, &t, eased, u.as_deref(), &style);
     assert_eq!(t2, "auto", "rule4 no-allow：合成不受理 V=A 裸");
     assert!((eased2 - 1.0).abs() < 1e-9, "异型对离散钳到 V1 侧");
     assert!(
-        fold_sizing_pair_px(&doc, nid, &styles, "height", &f2, &t2, eased2).is_none(),
+        fold_sizing_pair_px(&doc, nid, &styles, "height", &f2, &t2, eased2, ue.as_deref()).is_none(),
         "裸 kw 对无 allow-keywords 出域（回落 tick 离散）"
     );
 }
@@ -247,12 +247,12 @@ fn test_k183_rewrite_passthrough_without_underlying() {
     let (doc, styles) = compute_document_styles("<html><body><div id=t></div></body></html>");
     let nid = find_by_selector(&doc, "#t").expect("目标元素在树");
     let style = styles.get(&nid).unwrap().clone();
-    let (f, t, e) = compose_rewrite_pair("width", "100px", "200px", 0.37, None, &style);
+    let (f, t, e, _) = compose_rewrite_pair("width", "100px", "200px", 0.37, None, &style);
     assert_eq!(
         (f.as_str(), t.as_str(), (e * 1000.0).round() / 1000.0),
         ("100px", "200px", 0.37)
     );
-    let (f, t, e) =
+    let (f, t, e, _) =
         compose_rewrite_pair("width", "calc-size(min-content, size)", "auto", 1.25, None, &style);
     assert_eq!(f, "calc-size(min-content, size)");
     assert_eq!(t, "auto");

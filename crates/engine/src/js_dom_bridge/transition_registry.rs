@@ -856,10 +856,15 @@ fn pair_core(world: World, identity: &str, prop: &str) -> Option<(String, String
         // [`is_fold_pair_domain`]＋[`fold_sizing_pair_px`] lerp 承接）。
         // k180：纯 LP 对跳过收窄——calc-size( 形端点不再视作「tick 已受理」
         // （basis 依赖布局语境），涉入对放行交消费端域门。
+        // k185：% 涉入纯 LP 对出收窄（js_anim pair_core 同口径同注释）——
+        // echo 通道无布局语境不解析 width/height used px，交消费端整值解析
+        // 折叠；纯 px 对 tick+apply 恒真保持收窄零漂移。
         if is_plain_lp_form(&e.from)
             && !is_calc_size_form(&e.from)
             && is_plain_lp_form(&e.to)
             && !is_calc_size_form(&e.to)
+            && !e.from.contains('%')
+            && !e.to.contains('%')
         {
             continue;
         }

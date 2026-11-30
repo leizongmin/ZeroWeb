@@ -3432,45 +3432,35 @@ pub(super) fn clamp_replaced_min_content_keywords(
 ///
 /// 对于 `calc(100% - 6px)`，返回 `Some((100.0, -6.0))`。
 /// 对于 `calc(50% + 10px)`，返回 `Some((50.0, 10.0))`。
-/// 仅支持 `P% ± Npx` 和纯 `P%` 模式。
+/// R5519（k185）：加/减线性树行走（px/pct 双累加）——解析器把前导负项产成
+/// 嵌套形（`calc(-25px + 25%)` → `(0px - 25px) + 25%`，2026-11-30 AST 探针
+/// 实证），旧扁平二元匹配漏收 → px 偏移静默丢失（taffy percent-only 兜底，
+/// width-interpolation [10px→100%] at(1.5) `calc(-5px + 150%)` 折叠 300px ≠
+/// 145px 电池 P2F=12 铁证）。乘除/数学函数/非 px-非 % 叶维持域外 None。
 pub(super) fn extract_calc_percentage_and_offset(expr: &zero_css_parser::values::CalcExpr) -> Option<(f64, f64)> {
     use zero_css_parser::values::{CalcExpr, CalcOp, LengthValue};
-    match expr {
-        CalcExpr::Length(LengthValue::Percentage(pct)) => Some((*pct, 0.0)),
-        CalcExpr::BinaryOp(left, op, right) => {
-            let left_pct = match left.as_ref() {
-                CalcExpr::Length(LengthValue::Percentage(pct)) => Some(*pct),
-                _ => None,
-            };
-            let left_px = match left.as_ref() {
-                CalcExpr::Length(LengthValue::Px(v)) => Some(*v),
-                _ => None,
-            };
-            let right_pct = match right.as_ref() {
-                CalcExpr::Length(LengthValue::Percentage(pct)) => Some(*pct),
-                _ => None,
-            };
-            let right_px = match right.as_ref() {
-                CalcExpr::Length(LengthValue::Px(v)) => Some(*v),
-                _ => None,
-            };
-
-            match (op, left_pct, left_px, right_pct, right_px) {
-                // P% - Npx
-                (CalcOp::Subtract, Some(pct), _, None, Some(px)) => Some((pct, -px)),
-                // P% + Npx
-                (CalcOp::Add, Some(pct), _, None, Some(px)) => Some((pct, px)),
-                // Npx - P% (unusual but valid)
-                (CalcOp::Subtract, None, Some(_px), Some(_pct), _) => None,
-                // Npx + P%
-                (CalcOp::Add, None, Some(px), Some(pct), _) => Some((pct, px)),
-                // P% - P% (not handled)
-                (CalcOp::Subtract, Some(_), _, Some(_), _) => None,
-                _ => None,
+    // 返回 (pct, px_offset) 线性分量（调用方解构序同旧扁平形）
+    fn walk(e: &CalcExpr) -> Option<(f64, f64)> {
+        match e {
+            CalcExpr::Length(LengthValue::Px(v)) => Some((0.0, *v)),
+            CalcExpr::Length(LengthValue::Percentage(pct)) => Some((*pct, 0.0)),
+            CalcExpr::UnaryOp(_, inner) => {
+                let (pct, px) = walk(inner)?;
+                Some((-pct, -px))
             }
+            CalcExpr::BinaryOp(left, op, right) => {
+                let (lpct, lpx) = walk(left)?;
+                let (rpct, rpx) = walk(right)?;
+                match op {
+                    CalcOp::Add => Some((lpct + rpct, lpx + rpx)),
+                    CalcOp::Subtract => Some((lpct - rpct, lpx - rpx)),
+                    _ => None,
+                }
+            }
+            _ => None,
         }
-        _ => None,
     }
+    walk(expr)
 }
 
 /// 全元素 position:relative 偏移（已弃用 — 会与 taffy block-level 偏移双重计数）。
@@ -4789,5 +4779,28 @@ mod runtime_flag_tests {
             item.height, 100.0,
             "residual real container width should allow column flex aspect main correction"
         );
+    }
+
+    /// R5519（k185）：calc 线性树行走——前导负项嵌套 AST 的 px/pct 分量全收。
+    /// 解析器把 `calc(-25px + 25%)` 产成 `(0px - 25px) + 25%`（AST 探针实证），
+    /// 旧扁平二元匹配漏收 → px 偏移静默丢失（taffy percent-only 兜底）。
+    #[test]
+    fn r5519_calc_linear_walk_collects_leading_negative_px_offset() {
+        use zero_css_parser::values::parse_calc;
+        let extract = |s: &str| extract_calc_percentage_and_offset(&parse_calc(s).expect("calc 解析"));
+        // 前导负 px（嵌套形）：25% − 25px → (25, −25)
+        assert_eq!(extract("calc(-25px + 25%)"), Some((25.0, -25.0)), "前导负项嵌套形");
+        // width-interpolation 页锚 at(1.5)：150% − 5px
+        assert_eq!(extract("calc(-5px + 150%)"), Some((150.0, -5.0)), "页锚负偏移形");
+        // 扁平形回归锚（旧行为保持）
+        assert_eq!(extract("calc(100% - 6px)"), Some((100.0, -6.0)), "P% − Npx 扁平");
+        assert_eq!(extract("calc(50% + 10px)"), Some((50.0, 10.0)), "P% + Npx 扁平");
+        assert_eq!(extract("calc(7px + 30%)"), Some((30.0, 7.0)), "Npx + P% 扁平");
+        // 纯 %/纯 px/多链加减
+        assert_eq!(extract("calc(25%)"), Some((25.0, 0.0)), "纯 %");
+        assert_eq!(extract("calc(30% + 7px - 2px)"), Some((30.0, 5.0)), "三链加减线性折叠");
+        // 乘除/非 px-非 % 叶保守域外
+        assert_eq!(extract("calc(50% * 2)"), None, "乘法域外");
+        assert_eq!(extract("calc(1em + 10px)"), None, "em 叶域外");
     }
 }

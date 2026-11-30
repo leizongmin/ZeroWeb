@@ -306,11 +306,16 @@ fn pair_core(
             // 与 override 解析形分歧（stretch 捕获字面 "stretch" vs harness
             // 端点解析 "0px"，interpolation max-width 页 CSA stretch→none
             // 3 臂实证），回落 override 解析通道（b1 恒等）。
+            // k185：% 涉入 u=None 纯 LP 对出收窄（js_anim pair_core 同口径
+            // 同注释）——echo 通道无布局语境不解析 width/height used px，
+            // 交消费端整值解析折叠；纯 px 对保持收窄零漂移。
             let kwish = |v: &str| is_bare_sizing_keyword(v) || v == "none";
             let both_plain_lp = is_plain_lp_form(&from)
                 && !is_calc_size_form(&from)
                 && is_plain_lp_form(&to)
-                && !is_calc_size_form(&to);
+                && !is_calc_size_form(&to)
+                && !from.contains('%')
+                && !to.contains('%');
             if u.is_none()
                 && (both_plain_lp
                     || (is_bare_sizing_keyword(&from) && is_bare_sizing_keyword(&to))

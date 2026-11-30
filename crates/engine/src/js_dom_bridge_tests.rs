@@ -503,3 +503,8 @@ include!("js_dom_bridge_tests/part195_k183_sizing_composite_pins.rs");
 // 连续三形（sym⊕sym 同基/sym⊕plain/plain⊕sym）、插值页常量项序、离散翻转
 // px 前置静态形、防线回落（纯数值/无 allow-keywords/width 出域/% 端点）。
 include!("js_dom_bridge_tests/part196_k184_sizing_symbolic_pins.rs");
+
+// 刀 k185（2026-11-30）：sizing composition % 通道——min/max 声明形通道独立
+// lerp（u 常数叠加）、width/height used 域 % 折叠、防线回落（插值页 % 对/
+// kw⊕%/纯数值对/u 折叠拒）。
+include!("js_dom_bridge_tests/part197_k185_pct_channel_pins.rs");
