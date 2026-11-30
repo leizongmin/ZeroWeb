@@ -252,7 +252,7 @@ pub(crate) fn query_sizing_interp_pair_for_handle(
     prop: &str,
     style: &ComputedStyle,
     parent: Option<&ComputedStyle>,
-) -> Option<(String, String, f64)> {
+) -> Option<(String, String, f64, Option<String>)> {
     pair_core(World::View, handle, prop, style, parent)
 }
 
@@ -264,7 +264,7 @@ pub(crate) fn query_sizing_interp_pair_for_sel(
     prop: &str,
     style: &ComputedStyle,
     parent: Option<&ComputedStyle>,
-) -> Option<(String, String, f64)> {
+) -> Option<(String, String, f64, Option<String>)> {
     pair_core(World::Gen, sel, prop, style, parent)
 }
 
@@ -275,7 +275,7 @@ fn pair_core(
     prop: &str,
     style: &ComputedStyle,
     parent: Option<&ComputedStyle>,
-) -> Option<(String, String, f64)> {
+) -> Option<(String, String, f64, Option<String>)> {
     use super::computed_style_cache::{is_bare_sizing_keyword, is_calc_size_form, is_plain_lp_form};
     if style.animation_name.is_empty() {
         return None;
@@ -296,17 +296,19 @@ fn pair_core(
                 clock.peek_sizing_interp_pair(clock_id, prop, now)
             })
         })
-        .and_then(|(from, to, eased)| {
+        .and_then(|(from, to, eased, u)| {
             // k180：纯 LP 对跳过收窄——calc-size( 形端点不再视作「tick 已受理」
             // （basis 依赖布局语境），涉入对放行交消费端域门。
+            // k183：合成面（u 在场）不受门——组合端点代数（consumer 层）重写
+            // 先于域判，kw 涉入组合对需先过重写（js_anim pair_core 同口径）。
             let both_plain_lp = is_plain_lp_form(&from)
                 && !is_calc_size_form(&from)
                 && is_plain_lp_form(&to)
                 && !is_calc_size_form(&to);
-            if both_plain_lp || (is_bare_sizing_keyword(&from) && is_bare_sizing_keyword(&to)) {
+            if u.is_none() && (both_plain_lp || (is_bare_sizing_keyword(&from) && is_bare_sizing_keyword(&to))) {
                 None
             } else {
-                Some((from, to, eased))
+                Some((from, to, eased, u))
             }
         })
 }

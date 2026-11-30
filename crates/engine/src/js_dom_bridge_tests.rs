@@ -498,3 +498,4 @@ include!("js_dom_bridge_tests/part192_k175_grid_template_interp_pins.rs");
 // fold_sizing_pair_px 双端布局折叠 lerp/负钳/外插（0*size 端点回填守卫钉）。
 include!("js_dom_bridge_tests/part193_k180_calc_size_anim_fold_pins.rs");
 include!("js_dom_bridge_tests/part194_k182_sizing_kw_interp_pins.rs");
+include!("js_dom_bridge_tests/part195_k183_sizing_composite_pins.rs");

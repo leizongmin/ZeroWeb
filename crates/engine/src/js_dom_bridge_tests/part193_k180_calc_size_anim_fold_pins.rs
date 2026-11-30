@@ -68,7 +68,7 @@ fn test_k180_jsanim_calc_size_pair_consult_eased_overreach() {
     );
     assert!(id > 0, "register 受理（calc-size 端点已出 shim 不登记门）");
     js_anim_registry::seek(id, "50000"); // currentTime 50s / dur 100s → progress 0.5
-    let (from, to, eased) = js_anim_registry::query_sizing_interp_pair_for_handle("__k180p", "height")
+    let (from, to, eased, _u) = js_anim_registry::query_sizing_interp_pair_for_handle("__k180p", "height")
         .expect("fold 域端点对 consult 放行");
     assert_eq!(from, "calc-size(min-content, 0 * size)");
     assert_eq!(to, "calc-size(min-content, size)");

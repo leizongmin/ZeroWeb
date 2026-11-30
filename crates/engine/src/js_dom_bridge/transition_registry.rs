@@ -728,19 +728,21 @@ pub fn query_override_for_handle(
 /// 防线按端点形态保留，r71 交棒面刀 ④）。`e.discrete` 登记旗源于引擎 strict
 /// 探针拒收（引擎不可插值），对关键字涉入混形对不等于 spec 离散——pair 域
 /// 不采纳翻转（css-transitions §transition-behavior 语义由登记探针域外判定）。
-pub fn query_sizing_interp_pair_for_handle(hnd: &str, prop: &str) -> Option<(String, String, f64)> {
+/// k183：返回 4 元组，末元 underlying 恒 None——transition 无合成面
+///（css-transitions-1 无 animation-composition），元组形与 js_anim/cssa 对齐。
+pub fn query_sizing_interp_pair_for_handle(hnd: &str, prop: &str) -> Option<(String, String, f64, Option<String>)> {
     pair_core(World::View, hnd, prop)
 }
 
 /// KC-5-r72 pair 端点对咨询（selector 通道，k180 镜像）：静态 HTML fixture
 /// 元素（Gen 世界 selector 身份）gCS 命中路径同源端点对。进度/eased 数学与
 /// 门集同 handle 通道。
-pub fn query_sizing_interp_pair_for_sel(sel: &str, prop: &str) -> Option<(String, String, f64)> {
+pub fn query_sizing_interp_pair_for_sel(sel: &str, prop: &str) -> Option<(String, String, f64, Option<String>)> {
     pair_core(World::Gen, sel, prop)
 }
 
 /// pair 求值核（k180 抽取，View/Gen 双世界共享）。
-fn pair_core(world: World, identity: &str, prop: &str) -> Option<(String, String, f64)> {
+fn pair_core(world: World, identity: &str, prop: &str) -> Option<(String, String, f64, Option<String>)> {
     use super::computed_style_cache::{is_bare_sizing_keyword, is_calc_size_form, is_plain_lp_form};
     if !ENTRIES.with(|cell| !cell.borrow().is_empty()) {
         return None;
@@ -785,7 +787,7 @@ fn pair_core(world: World, identity: &str, prop: &str) -> Option<(String, String
         if is_bare_sizing_keyword(&e.from) && is_bare_sizing_keyword(&e.to) {
             continue;
         }
-        return Some((e.from.clone(), e.to.clone(), eased));
+        return Some((e.from.clone(), e.to.clone(), eased, None));
     }
     None
 }

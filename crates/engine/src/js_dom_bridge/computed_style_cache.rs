@@ -1031,7 +1031,12 @@ pub(super) fn computed_style_by_handle(
                                 doc.parent_node(nid).and_then(|pid| styles.get(&pid)),
                             )
                         });
+                    // k183：组合代数重写先于域判（selector 消费点同口径）。
                     raw_pair
+                        .and_then(|(f, t, eased, u)| {
+                            let (f, t, eased) = compose_rewrite_pair(prop, &f, &t, eased, u.as_deref(), s);
+                            Some((f, t, eased))
+                        })
                         .filter(|(f, t, _)| is_fold_pair_domain(f, t, s))
                         .and_then(|(f, t, eased)| fold_sizing_pair_px(doc, nid, styles, prop, &f, &t, eased))
                 } else {
@@ -2112,6 +2117,224 @@ pub(crate) fn is_fold_pair_domain(from: &str, to: &str, s: &ComputedStyle) -> bo
     kw_involved && allow_kw && (is_plain_lp_form(from) || is_plain_lp_form(to))
 }
 
+// ── k183（wptfyi-css，2026-11-30）：sizing composition-add 关键字类型代数 ──
+// css-values-4 §type-checking（addition 先于插值，类型不兼容 underlying 忽略）
+// ＋ css-values-5 §interpolate-size（allow-keywords 域 intrinsic 关键字可插值）。
+// composition 页五 test 桌面推演锚定（width 3 + height 2，期望形离散/连续双态）：
+// - 合成端点解析值：U⊕A 双 LP 数值相加（fame2b 预合成既有）；涉关键字时
+//   resolve(kw) 经布局折叠链参与求和。
+// - 端点类型：plain LP → Length；intrinsic kw → 其类型（auto → Length 当且仅当
+//   对侧数值——W-T1 U=100px ⊕ auto 连续实证；独立 auto 保持 Kw(Auto)——W-T3
+//   max-content ⊕ auto 异型离散实证）；kw⊕kw 异型 → U 忽略、V=A 裸（H-T2
+//   fit-content ⊕ min-content 注释实证）。
+// - 对插值性：type(V0) == type(V1) → 连续 lerp（同型参数化插值 ≡ 解析值 lerp，
+//   H-T1 fit-content 同型对）；异型 → 离散翻转 t<0.5 取 V0、t≥0.5 取 V1
+//   （W-T2/W-T3/H-T2 三对实证；eased 钳 {0,1} 交 [`fold_sizing_pair_px`] lerp
+//   即端点解析值，零新折叠机制）。
+
+/// 合成端点插值类型（css-values-4 §type-checking 加法类型代数）。
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum SizingCompositeType {
+    Length,
+    KwAuto,
+    KwStretch,
+    KwMin,
+    KwMax,
+    KwFit,
+}
+
+fn sizing_kw_composite_type(kw: &str) -> Option<SizingCompositeType> {
+    match kw.trim().to_ascii_lowercase().as_str() {
+        "auto" => Some(SizingCompositeType::KwAuto),
+        "stretch" => Some(SizingCompositeType::KwStretch),
+        "min-content" => Some(SizingCompositeType::KwMin),
+        "max-content" => Some(SizingCompositeType::KwMax),
+        "fit-content" => Some(SizingCompositeType::KwFit),
+        _ => None,
+    }
+}
+
+/// 单端点组合改写（css-values-4 §5.4.4 addition 类型检查序）。返回
+/// `(端点串, 插值类型, 是否改写)`：
+/// - U raw 为 intrinsic kw：
+///   - A kw 异型 → U 忽略，V=A 裸（rule1，H-T2/W-T3 页注释实证）；
+///   - A kw 同型 → 不动（语料无同型 kw⊕kw 加法对，保守原样）；
+///   - A 双 LP 可解析且 U used 可解析 → fame2b 预合成已含 U，原样 Length
+///     （rule2，WAAPI H-T1 150/250px 注册形实证）；
+///   - A 双 LP 可解析、U used 不可解析（CSSA 通道 U=kw 串）→ 合成形
+///     `calc-size(<U>, size + Apx)`（rule3，CSSA H-T1 100/200px 裸注册形实证）；
+///   - 其余原样。
+/// - U raw 为 plain LP（WAAPI shim used-px 预读形）：A kw → 合成形
+///   `calc-size(<A>, size + Upx)`，类型 A==auto ? Length : Kw(A)
+///   （rule4：W-T1 auto→Length 连续、W-T2 fit-content→Kw(Fit) 离散实证）；
+///   A 非 kw 原样（预合成已含 U）。
+/// - `allow_kw`（interpolate-size:allow-keywords）门：仅 css-values-5 新代页
+///   设置。未设置时 U⊕kw 合成不受理（css-values-4 §8.5.6 离散 + underlying
+///   忽略）——rule3 退化为 A 原样透传（端点回纯 LP 对 → 域门 false → 回落
+///   cssa tick 裸 lerp，css-sizing min-content underlying 臂实证）；rule4 退化
+///   为 A 裸 kw（V0 Length ⊕ V1 Kw 异型 → 离散翻转，css-sizing height
+///   underlying[100px]⊕add[100px→auto] 200px|auto 臂实证）。
+/// - 其余（U %/calc/空）不动。
+fn rewrite_composite_side(a: &str, u_raw: &str, u_used: &str, allow_kw: bool) -> (String, SizingCompositeType, bool) {
+    let u_raw_type = sizing_kw_composite_type(u_raw);
+    let a_type = sizing_kw_composite_type(a);
+    let a_lp = crate::animation::parse_lp_terms(a);
+    let u_used_lp = crate::animation::parse_lp_terms(u_used);
+    let fmt_px = |n: f64| {
+        let r = (n * 1e9).round() / 1e9;
+        if r == r.trunc() {
+            format!("{}", r as i64)
+        } else {
+            format!("{}", r)
+        }
+    };
+    if let Some(ut) = u_raw_type {
+        if let Some(at) = a_type {
+            if ut != at {
+                // rule1：kw⊕kw 异型 → underlying 忽略 → V = A 裸（类型 = A）。
+                return (a.to_string(), at, true);
+            }
+            // 同型 kw⊕kw：语料域外，保守原样（类型同 → 对连续性不受影响）。
+            return (a.to_string(), at, false);
+        }
+        if let (Some(_), Some((_, apct))) = (u_used_lp, a_lp) {
+            if apct.abs() < 1e-9 {
+                // rule2：预合成已数值并 U（注册端点 = U⊕A px 和），原样透传。
+                // （apct 域外保守——% 项合成页域无。）
+                return (a.to_string(), SizingCompositeType::Length, false);
+            }
+        }
+        if allow_kw {
+            if let Some((apx, apct)) = a_lp {
+                if apct.abs() < 1e-9 {
+                    // rule3：U kw ⊕ A plain，预合成未受理（U used 非 LP 形）→
+                    // 合成规范形，解析 = 布局折叠(U) + A（fold_ep 扩臂承接）。
+                    let kw = u_raw.trim().to_ascii_lowercase();
+                    return (format!("calc-size({}, size + {}px)", kw, fmt_px(apx)), ut, true);
+                }
+            }
+        } else if a_lp.is_some() {
+            // rule3 no-allow：U⊕A 合成不受理 → underlying 忽略 → A 原样。
+            // （端点对回纯 LP/kw 形，由域门回落既有通道。）
+            return (a.to_string(), a_type.unwrap_or(SizingCompositeType::Length), false);
+        }
+        return (a.to_string(), a_type.unwrap_or(SizingCompositeType::Length), false);
+    }
+    if crate::animation::parse_lp_terms(u_raw).is_some() {
+        if let Some(at) = a_type {
+            if allow_kw {
+                if let Some((upx, upct)) = u_used_lp {
+                    if upct.abs() < 1e-9 {
+                        // rule4：U plain ⊕ A kw → 合成规范形；auto 基解析后即 plain
+                        // length（W-T1），其余 intrinsic 基保持其类型（W-T2）。
+                        let ty = if at == SizingCompositeType::KwAuto {
+                            SizingCompositeType::Length
+                        } else {
+                            at
+                        };
+                        let kw = a.trim().to_ascii_lowercase();
+                        return (format!("calc-size({}, size + {}px)", kw, fmt_px(upx)), ty, true);
+                    }
+                }
+            } else {
+                // rule4 no-allow：合成不受理 → underlying 忽略 → A 裸 kw
+                //（类型 = A intrinsic）→ 与 V0 Length 异型 → 离散翻转。
+                return (a.to_string(), at, true);
+            }
+            return (a.to_string(), at, false);
+        }
+        // A 非 kw：预合成已受理（rule2 同形）。
+        return (a.to_string(), SizingCompositeType::Length, false);
+    }
+    // U raw 非 kw 非 plain（%/calc/空）→ 不动。
+    (a.to_string(), a_type.unwrap_or(SizingCompositeType::Length), false)
+}
+
+/// sizing composition-add 端点对组合改写（k183 消费端入口，selector/handle 两
+/// fold 消费点＋存在性探针共享）。`u_used` = 动画 state underlying（shim 预读
+/// used px 形或 CSSA 级联串化形）；U raw 形按读点级联串化重建（WAAPI und 为
+/// used px 形丢 raw 类型，级联形保 fit-content 等关键字）。返回改写后端点对与
+/// eased——异型对 eased 钳 {0,1}（离散翻转经既有 lerp 通道取端点解析值）。
+/// 无合成面 / 域外属性 / 无改写发生时原样透传（k180/k182 插值页零漂移）。
+pub(crate) fn compose_rewrite_pair(
+    prop: &str,
+    from: &str,
+    to: &str,
+    eased: f64,
+    u_used: Option<&str>,
+    style: &ComputedStyle,
+) -> (String, String, f64) {
+    let unchanged = || (from.to_string(), to.to_string(), eased);
+    let Some(u_used) = u_used.map(str::trim).filter(|s| !s.is_empty()) else {
+        return unchanged();
+    };
+    if !matches!(
+        prop,
+        "width" | "height" | "max-width" | "max-height" | "min-width" | "min-height"
+    ) {
+        return unchanged();
+    }
+    // U raw 形：start 时元素级联串化（kw 保形）。读点级联 == start 级联
+    //（harness 面先 inline 写 underlying 再 animate、paused+seek 下恒定）。
+    let u_raw = super::computed_style::serialize_computed_property_with_sibling(style, prop, None);
+    let u_raw = u_raw.trim().to_string();
+    let allow_kw = style.interpolate_size == zero_style_system::property::InterpolateSize::AllowKeywords;
+    let (f2, ft, f_rw) = rewrite_composite_side(from.trim(), &u_raw, u_used, allow_kw);
+    let (t2, tt, t_rw) = rewrite_composite_side(to.trim(), &u_raw, u_used, allow_kw);
+    if !f_rw && !t_rw {
+        return unchanged();
+    }
+    // 异型对 → 离散翻转（css-values-4 §8.5.6 discrete）：eased 钳 {0,1} 交
+    // fold_sizing_pair_px lerp 恰取端点解析值。
+    let eased = if ft != tt {
+        if eased < 0.5 { 0.0 } else { 1.0 }
+    } else {
+        eased
+    };
+    (f2, t2, eased)
+}
+
+/// k183 合成规范形解析：`calc-size(<intrinsic kw>, size + Npx | size - Npx)`
+/// → 布局折叠(kw) ± N。仅受理本刀 [`rewrite_composite_side`] 产出的单层形
+///（基裸关键字、表达式恰 size ± px 字面）；其余 None 回落既有折叠臂。
+/// 基解析走 [`fold_sizing_value_layout_px`] 关键字形（k180 起布局折叠链实证域）。
+fn resolve_sizing_composite_form_px(
+    doc: &Document,
+    nid: NodeId,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    prop: &str,
+    v: &str,
+) -> Option<f64> {
+    let s = v.trim().to_ascii_lowercase();
+    let rest = s.strip_prefix("calc-size(")?;
+    let inner = rest.strip_suffix(')')?;
+    if inner.contains('(') {
+        return None;
+    }
+    let (basis, expr) = inner.split_once(',')?;
+    let basis = basis.trim();
+    if !is_bare_sizing_keyword(basis) {
+        return None;
+    }
+    let mut it = expr.split_whitespace();
+    let sz = it.next()?;
+    if sz != "size" {
+        return None;
+    }
+    let op = it.next()?;
+    let n = it.next()?;
+    if it.next().is_some() {
+        return None;
+    }
+    let nv = n.strip_suffix("px")?.trim().parse::<f64>().ok()?;
+    let b = fold_sizing_value_layout_px(doc, nid, styles, prop, basis)?;
+    Some(match op {
+        "+" => b + nv,
+        "-" => b - nv,
+        _ => return None,
+    })
+}
+
 /// k180 端点对折叠 lerp（r74 K-FOLD-EXIT 消费核）：双端经 [`fold_sizing_value_layout_px`]
 /// 布局折叠 used px（任一端折叠失败 → None → 调用方回落单值链/echo 静态＝零
 /// 回归方向），eased 加权 lerp，1e-9 取整去浮点噪声（r72 同法；WPT 期望串为
@@ -2150,6 +2373,11 @@ pub(crate) fn fold_sizing_pair_px(
     // 不可行（any+size 项/复杂表达式/fit-content() 基）None 回落级联。内嵌
     // sizing 关键字基折叠 lerp 增益面保持布局折叠通道。
     let fold_ep = |v: &str| -> Option<f64> {
+        // k183 合成规范形（组合代数产出）先截——布局折叠链对 `size + Npx`
+        // 表达式域未证，本地解析 = 布局折叠(基) ± N 确定性承接。
+        if let Some(px) = resolve_sizing_composite_form_px(doc, nid, styles, prop, v) {
+            return Some(px);
+        }
         if is_calc_size_form(v) && !is_calc_size_intrinsic_basis(v) {
             resolve_calc_size_non_intrinsic_literal_px(v)
         } else {
@@ -2175,7 +2403,11 @@ pub(crate) fn has_foldable_sizing_pair_for_handle(hnd: &str, prop: &str, s: &Com
     super::js_anim_registry::query_sizing_interp_pair_for_handle(hnd, prop)
         .or_else(|| super::transition_registry::query_sizing_interp_pair_for_handle(hnd, prop))
         .or_else(|| super::cssa_registry::query_sizing_interp_pair_for_handle(hnd, prop, s, None))
-        .is_some_and(|(f, t, _)| is_fold_pair_domain(&f, &t, s))
+        .is_some_and(|(f, t, eased, u)| {
+            // k183：探针与消费点同口径——重写后域判（组合对 calc-size 形在场）。
+            let (f, t, _) = compose_rewrite_pair(prop, &f, &t, eased, u.as_deref(), s);
+            is_fold_pair_domain(&f, &t, s)
+        })
 }
 
 /// selector 通道折叠域端点对存在性探针（k180；cssa 声明式锚定消费 style）。
@@ -2183,7 +2415,10 @@ pub(crate) fn has_foldable_sizing_pair_for_sel(sel: &str, prop: &str, s: &Comput
     super::js_anim_registry::query_sizing_interp_pair_for_sel(sel, prop)
         .or_else(|| super::transition_registry::query_sizing_interp_pair_for_sel(sel, prop))
         .or_else(|| super::cssa_registry::query_sizing_interp_pair_for_sel(sel, prop, s, None))
-        .is_some_and(|(f, t, _)| is_fold_pair_domain(&f, &t, s))
+        .is_some_and(|(f, t, eased, u)| {
+            let (f, t, _) = compose_rewrite_pair(prop, &f, &t, eased, u.as_deref(), s);
+            is_fold_pair_domain(&f, &t, s)
+        })
 }
 
 /// selector 通道端点对折叠（k180，callbacks.rs gCS 命中/重算两路径 consult 位
@@ -2204,13 +2439,20 @@ pub(crate) fn fold_sizing_pair_for_selector(
     }
     let pair = super::js_anim_registry::query_sizing_interp_pair_for_sel(sel, prop)
         .or_else(|| super::transition_registry::query_sizing_interp_pair_for_sel(sel, prop))
-        .or_else(|| super::cssa_registry::query_sizing_interp_pair_for_sel(sel, prop, style, None))
-        .filter(|(f, t, _)| is_fold_pair_domain(f, t, style));
-    let pair = pair?;
+        .or_else(|| super::cssa_registry::query_sizing_interp_pair_for_sel(sel, prop, style, None));
+    let Some((f, t, eased, u)) = pair else {
+        return None;
+    };
+    // k183：组合代数重写（composition-add 面端点规范形＋异型对离散钳）先于域判
+    //——registry 门已为 u 在场对放行，此处是唯一重写位。
+    let (f, t, eased) = compose_rewrite_pair(prop, &f, &t, eased, u.as_deref(), style);
+    if !is_fold_pair_domain(&f, &t, style) {
+        return None;
+    }
     let mut result = None;
     with_cached_document_styles_lazy(html, drain_gen, style_version, mutations, |doc, styles| {
         if let Some(nid) = super::find_by_selector(doc, sel) {
-            result = fold_sizing_pair_px(doc, nid, styles, prop, &pair.0, &pair.1, pair.2);
+            result = fold_sizing_pair_px(doc, nid, styles, prop, &f, &t, eased);
         }
     });
     result

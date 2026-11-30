@@ -3610,8 +3610,9 @@ fn interpolate_lp_token_strict(from: &str, to: &str, t: f64) -> Option<String> {
 
 /// fame2b：length-percentage 端点 → (px, %) 双 term 分解。calc 形受理本刀规范形
 /// `calc(Npx ± P%)`（px 项先序，负项减法形——与 [`blend_va_lp`] 串形同域，
-/// apply+gCS 往返已证通道）。
-fn parse_lp_terms(s: &str) -> Option<(f64, f64)> {
+/// apply+gCS 往返已证通道）。k183 起 pub(crate)：pair 消费端组合代数以本解析器
+/// 判「预合成已否受理」（与 start 泳道 [`compose_animation_value`] 同解析器同界）。
+pub(crate) fn parse_lp_terms(s: &str) -> Option<(f64, f64)> {
     let t = s.trim();
     if let Some(v) = parse_px_strict(t) {
         return Some((v, 0.0));
@@ -4760,6 +4761,12 @@ impl AnimationClock {
                                 *v = compose_animation_value(pname, &op, Some(&u), v.trim());
                             }
                         }
+                        // k183（css-values-5 §interpolate-size 合成面）：sizing 六长手
+                        // 端点预合成后仍留 U 于 state——预合成仅覆盖双端皆 LP 可解析形，
+                        // 关键字端点（auto/fit-content…）原样注册，pair 消费端
+                        // （computed_style_cache 组合代数）需 U 侧重写。WAAPI 通道 u 本
+                        // 自 shim 预读 map（幂等回写）；CSSA 通道此处即首次留存。
+                        underlying_values.insert(pname.clone(), u.clone());
                     } else {
                         // ① 均匀 add/accumulate：结果合成登记（单迭代域 add ≡ accumulate）
                         compose_result.insert(pname.clone(), ops[0].clone());
@@ -5091,18 +5098,21 @@ impl AnimationClock {
     /// KC-5-r72 pair fold-lerp 纯读探针（wptfyi-css，2026-11-24）：镜像 [`Self::tick`]
     /// 进度数学但零状态写（不置 `started`/`finished`/`iteration`、不派事件——学习
     /// 2026-11-15：tick() 在 t≥duration 不可逆置 finished，端点捕获必须无副作用读）。
-    /// 返回 `prop` 的开区间端点对 `(from, to, eased)`（eased∈(0,1)——端点域交既有
-    /// tick/flip 通道，peek 只补 spec 可插值中点域）。多条动画按注册序取最后命中
-    ///（tick 输出后值覆盖先值同序）。调用方随后在同一次咨询内经 [`Self::tick`]
-    /// 求值单值链，`set_hold`/`set_start_time` 幂等，时钟净态与单链路径恒等。
+    /// 返回 `prop` 的开区间端点对 `(from, to, eased, underlying)`（eased 可越
+    /// (0,1)——端点域交既有 tick/flip 通道，peek 只补 spec 可插值中点域）。
+    /// 第 4 元 = 该动画 sizing add 面的 underlying 串（[`AnimationState::underlying_values`]
+    /// 留存；无合成面 None）——k183 组合端点代数（consumer 层）的 U 侧输入。
+    /// 多条动画按注册序取最后命中（tick 输出后值覆盖先值同序）。调用方随后在
+    /// 同一次咨询内经 [`Self::tick`] 求值单值链，`set_hold`/`set_start_time` 幂等，
+    /// 时钟净态与单链路径恒等。
     pub fn peek_sizing_interp_pair(
         &self,
         element_id: u64,
         prop: &str,
         current_time: f64,
-    ) -> Option<(String, String, f64)> {
+    ) -> Option<(String, String, f64, Option<String>)> {
         let animations = self.active_animations.get(&element_id)?;
-        let mut out: Option<(String, String, f64)> = None;
+        let mut out: Option<(String, String, f64, Option<String>)> = None;
         for anim in animations {
             if anim.finished {
                 continue;
@@ -5170,7 +5180,9 @@ impl AnimationClock {
             if from_v == to_v {
                 continue;
             }
-            out = Some((from_v.clone(), to_v.clone(), eased));
+            // k183：sizing add 面 underlying 随对透出（consumer 层组合代数 U 侧）。
+            let u = anim.underlying_values.get(prop).cloned();
+            out = Some((from_v.clone(), to_v.clone(), eased, u));
         }
         out
     }

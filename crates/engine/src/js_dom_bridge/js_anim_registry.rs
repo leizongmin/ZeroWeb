@@ -354,26 +354,30 @@ pub fn query_override_for_handle(
 /// 插值失效）→ None——既有 tick+roundtrip 通道已正确，经布局折叠反引入
 /// border-box 膨胀回归面；裸关键字↔裸关键字对 → None——spec 离散交既有 flip
 /// 通道（css-values-4 §8.5.6）。calc-size 涉入对 / 关键字混形对放行，消费端
-/// [`is_fold_pair_domain`] 域门裁决。
-pub fn query_sizing_interp_pair_for_handle(hnd: &str, prop: &str) -> Option<(String, String, f64)> {
+/// [`is_fold_pair_domain`] 域门裁决。k183：合成面（underlying 在场）对不受门——
+/// 组合端点代数（consumer 层 [`super::computed_style_cache`]）需先重写端点再判
+/// 域，原门会把 kw 涉入组合对挡在重写之前（composition 页 W-T2 kw×kw 原对
+/// 既有 flip 通道丢 U 侧实证）。
+pub fn query_sizing_interp_pair_for_handle(hnd: &str, prop: &str) -> Option<(String, String, f64, Option<String>)> {
     pair_core(prop, |e| e.hnd.as_deref() == Some(hnd))
 }
 
 /// KC-5-r72 pair 端点对咨询（selector 通道，k180 镜像）：静态 HTML fixture
 /// 元素（selector 身份）gCS 命中路径同源端点对。t-math 与门集同 handle 通道。
-pub fn query_sizing_interp_pair_for_sel(sel: &str, prop: &str) -> Option<(String, String, f64)> {
+pub fn query_sizing_interp_pair_for_sel(sel: &str, prop: &str) -> Option<(String, String, f64, Option<String>)> {
     pair_core(prop, |e| e.sel.as_deref() == Some(sel))
 }
 
 /// pair 求值核（k180 抽取，handle/sel 双通道共享）：匹配条目按注册序逐个
-/// tick（后值覆盖先值，query_core latest 同序）。
-fn pair_core(prop: &str, matching: impl Fn(&JsAnimEntry) -> bool) -> Option<(String, String, f64)> {
+/// tick（后值覆盖先值，query_core latest 同序）。k183：返回 4 元组（端点对 +
+/// eased + sizing 合成面 underlying）。
+fn pair_core(prop: &str, matching: impl Fn(&JsAnimEntry) -> bool) -> Option<(String, String, f64, Option<String>)> {
     use super::computed_style_cache::{is_bare_sizing_keyword, is_calc_size_form, is_plain_lp_form};
     if !ENTRIES.with(|cell| !cell.borrow().is_empty()) {
         return None;
     }
     let now = MONOTONIC_START.elapsed().as_secs_f64();
-    let mut out: Option<(String, String, f64)> = None;
+    let mut out: Option<(String, String, f64, Option<String>)> = None;
     ENTRIES.with(|entries| {
         CLOCK.with(|clock_cell| {
             let mut clock = clock_cell.borrow_mut();
@@ -399,23 +403,27 @@ fn pair_core(prop: &str, matching: impl Fn(&JsAnimEntry) -> bool) -> Option<(Str
                 if !(prog > 0.0 && prog < 1.0) {
                     continue;
                 }
-                let Some((from, to, eased)) = clock.peek_sizing_interp_pair(e.clock_id, prop, t) else {
+                let Some((from, to, eased, u)) = clock.peek_sizing_interp_pair(e.clock_id, prop, t) else {
                     continue;
                 };
                 // 后值覆盖先值（注册序，query_core latest 同序）。
                 // k180：纯 LP 对跳过收窄——calc-size( 形端点不再视作「tick 已
                 // 受理」（basis 依赖布局语境），涉入对放行交消费端域门。
-                if is_plain_lp_form(&from)
-                    && !is_calc_size_form(&from)
-                    && is_plain_lp_form(&to)
-                    && !is_calc_size_form(&to)
-                {
-                    continue;
+                // k183：合成面（u 在场）不受门——组合代数重写先于域判（见
+                // query_sizing_interp_pair_for_handle 文档注）。
+                if u.is_none() {
+                    if is_plain_lp_form(&from)
+                        && !is_calc_size_form(&from)
+                        && is_plain_lp_form(&to)
+                        && !is_calc_size_form(&to)
+                    {
+                        continue;
+                    }
+                    if is_bare_sizing_keyword(&from) && is_bare_sizing_keyword(&to) {
+                        continue;
+                    }
                 }
-                if is_bare_sizing_keyword(&from) && is_bare_sizing_keyword(&to) {
-                    continue;
-                }
-                out = Some((from, to, eased));
+                out = Some((from, to, eased, u));
             }
         });
     });
