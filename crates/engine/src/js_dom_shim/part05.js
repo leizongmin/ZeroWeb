@@ -11531,6 +11531,15 @@
       el.appendChild = function (c) { return _makeProxy(null, el.__zwHandle).appendChild(c); };
       el.insertBefore = function (c, r) { return _makeProxy(null, el.__zwHandle).insertBefore(c, r); };
       el.removeChild = function (c) { return _makeProxy(null, el.__zwHandle).removeChild(c); };
+      // 刀106：click() 桥（上方子节点操作面同款委托）——invoker_commands 语料
+      // invalid-element-types 全 tag 面走 element.click()（standalone canvas 曾缺 →
+      // TypeError，canvas 案每 variant 首半 1F）。委托同 handle trap 代理的 click
+      // 通道共享实现（R313 disabled 门/PointerEvent 合成/click 默认动作全继承——
+      // canvas 非表单可禁族、无 commandfor 声明面，invoker 激活门不触发）。
+      el.click = function () { return _makeProxy(null, el.__zwHandle).click(); };
+      // 刀106 返修：getBoundingClientRect 桥——test_driver Actions（clickOn）读
+      // rect.x/y/width/height 计算指针落点（standalone 对象曾缺 → 第二 TypeError）。
+      el.getBoundingClientRect = function () { return _makeProxy(null, el.__zwHandle).getBoundingClientRect(); };
       try {
         Object.defineProperty(el, 'childNodes', {
           configurable: true, enumerable: true,
@@ -19785,6 +19794,35 @@
       inst.azimuthAngle = pair[0]; inst.altitudeAngle = pair[1];
     }
   }
+  // 刀106（invoker commands）：事件子类 props 第 5 元 readonly 印共享 helper——数组形
+  // [key, initKey, default, converter?, readonly?]。readonly 面（CommandEvent command/
+  // source——event-interface.html assert_readonly 查 descriptor）走 spec 三态门：
+  // undefined → 缺省；null 及其余显式值**恒经转换器**（DOMString null→"null"、nullable
+  // interface null→null——与非 readonly 面的 `!= null` 显式 null→缺省口径刻意不同）。
+  // 落值形：私有 backing + instance 级 getter-only accessor（set 缺省 undefined，
+  // assert_readonly accessor 臂通过）；accessor 定义失败回落数据属性（descriptor
+  // writable=false 臂兜底）。非 readonly 保持既有 `!= null` 门与直接赋值（全既有
+  // 子类行为零变化）。
+  function _zwSubclassPropSet(obj, p, o) {
+    var val;
+    if (p.length > 4 && p[4]) {
+      val = (o[p[1]] === undefined) ? p[2] : (p.length > 3 ? p[3](o[p[1]]) : o[p[1]]);
+      var backing = '_zw_' + String(p[0]) + 'RO';
+      try {
+        obj[backing] = val;
+        Object.defineProperty(obj, p[0], {
+          get: function () { return this[backing]; },
+          enumerable: true,
+          configurable: true,
+        });
+        return;
+      } catch (_e106ro) { /* accessor 失败 → 回落数据属性（可写面兜底） */ }
+      obj[p[0]] = val;
+      return;
+    }
+    val = o[p[1]] != null ? (p.length > 3 ? p[3](o[p[1]]) : o[p[1]]) : p[2];
+    obj[p[0]] = val;
+  }
   function _defineEventSubclass(name, parentName, props) {
     if (globalThis[name]) {
       // js-dom M4 R109：native 叠加路径——native bindings 先装（MouseEvent/KeyboardEvent 为
@@ -19821,7 +19859,9 @@
         for (var iS = 0; iS < chainS.length; iS++) {
           var pS = chainS[iS];
           // net-api M3-S2：第 4 元为可选 IDL 转换器（ProgressEvent double/boolean 面）。
-          this[pS[0]] = o[pS[1]] != null ? (pS.length > 3 ? pS[3](o[pS[1]]) : o[pS[1]]) : pS[2];
+          // 刀106：第 5 元 readonly 印走 _zwSubclassPropSet（spec 三态门 + getter-only
+          // accessor），非 readonly 形赋值语义在 helper 内逐字保真。
+          _zwSubclassPropSet(this, pS, o);
         }
         // R150：显式 offset init 印章（dispatch 期 offsetX 计算的跳过条件）。
         if (o.offsetX != null || o.offsetY != null) this._zwOffsetInit = true;
@@ -19846,7 +19886,8 @@
         var p = chain[i];
         // != null：null/undefined 用默认（spec init dict 缺省 → 默认值；显式 null → 默认，spec LegacyNull 不适用事件 init）。
         // net-api M3-S2：第 4 元为可选 IDL 转换器（ProgressEvent double/boolean 面）。
-        ev[p[0]] = o[p[1]] != null ? (p.length > 3 ? p[3](o[p[1]]) : o[p[1]]) : p[2];
+        // 刀106：readonly 印同 super 分支（_zwSubclassPropSet 内三门）。
+        _zwSubclassPropSet(ev, p, o);
       }
       // R150：显式 offset init 印章（dispatch 期 offsetX 计算的跳过条件）。
       if (o.offsetX != null || o.offsetY != null) ev._zwOffsetInit = true;
@@ -20081,11 +20122,21 @@
   // ''（DOMString）、source 默认 null（CommandEventInit 缺省）；无 relatedTarget 字段
   //（button-event-dispatch 语料「CommandEvent doesn't expose relatedTarget property」
   // 断言面——读 undefined）。原型身份与 ToggleEvent 同厂（`_defineEventSubclass`）。
-  // part01 `_zwInvokerCommandActivate` 派发面（custom 态 spec 激活行为只派事件即 return）。
+  // part01 `_zwInvokerCommandActivate` 派发面（custom/keyword 态 spec 激活行为派事件）。
+  // 刀106：readonly IDL 形——command DOMString 转换（event-interface 语料：null→"null"、
+  // false→"false"、[]→""、[1,2,3]→"1,2,3"、{toString}→"sample"、undefined→缺省 ''）；
+  // source nullable Element（undefined/null→null；非 Element（nodeType!==1）→ TypeError
+  //——false/true/{}/XMLHttpRequest 语料三案）；双成员 getter-only（assert_readonly）。
   // https://html.spec.whatwg.org/multipage/form-elements.html#commandevent
   _defineEventSubclass('CommandEvent', 'Event', [
-    ['command', 'command', ''],
-    ['source', 'source', null],
+    ['command', 'command', '', function (v) { return String(v); }, true],
+    ['source', 'source', null, function (v) {
+      if (v == null) return null;
+      if (typeof v !== 'object' || v.nodeType !== 1) {
+        throw new globalThis.TypeError("Failed to construct 'CommandEvent': Failed to read the 'source' property from 'CommandEventInit': The provided value is not of type '(Element or Document)'.");
+      }
+      return v;
+    }, true],
   ]);
   // js-dom M4 R110（WPT Event-init-while-dispatching）：legacy initXxxEvent 族补齐——
   // initUIEvent / initMouseEvent / initKeyboardEvent。共同语义（spec 各接口 init 方法步骤 1）：

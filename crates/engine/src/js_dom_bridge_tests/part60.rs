@@ -1961,7 +1961,9 @@ fn test_invoker_command_toggle_source_r4400() {
     );
 
     // R3：details invoker——auto（缺省 command）toggle、show 已开无变迁无事件、hide
-    // 关、非法值回落 auto toggle。对齐 details-toggle-source-commandfor tentative 面。
+    // 与非法值均为 no-op（on-details-invalid 语料双臂 no-op 钉定；旧「hide 关 /
+    // bogus 回落 auto」为 2026-10-22 旧语义，k106 按语料重钉）。对齐
+    // details-toggle-source-commandfor tentative 面。
     // 变迁逐 execute 分步（R4009 同任务 toggle 合并——corpus helper await next
     // toggle 同形；同 execute 连发会合并单事件）。
     sandbox
@@ -1991,8 +1993,8 @@ fn test_invoker_command_toggle_source_r4400() {
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__r3.join('|') + ',' + Number(globalThis.__eDet.hasAttribute('open'))").unwrap().value,
-        "tg:true,open|tg:true,closed,0",
-        "R3：hide 命令关——toggle source=invoker、presence 清除"
+        "tg:true,open,1",
+        "R3：hide 为 details 非法命令——无事件、无变迁（invalid 页 hide 双臂 no-op）"
     );
     sandbox
         .execute(
@@ -2001,8 +2003,8 @@ fn test_invoker_command_toggle_source_r4400() {
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__r3.join('|') + ',' + Number(globalThis.__eDet.hasAttribute('open'))").unwrap().value,
-        "tg:true,open|tg:true,closed|tg:true,open,1",
-        "R3：非法 command → invalid value default auto → toggle 再开"
+        "tg:true,open,1",
+        "R3：非法 command → no-op（invalid value default，无回落无事件）"
     );
 
     // R4：details 直接 open setter——toggle 照排、source 非 invoker（null 面）。
@@ -2012,7 +2014,7 @@ fn test_invoker_command_toggle_source_r4400() {
         )
         .unwrap();
     assert_eq!(
-        sandbox.execute("globalThis.__r3[3] + ',' + Number(globalThis.__eDet.hasAttribute('open'))").unwrap().value,
+        sandbox.execute("globalThis.__r3[1] + ',' + Number(globalThis.__eDet.hasAttribute('open'))").unwrap().value,
         "tg:false,closed,0",
         "R4：直接 open=false——toggle source≠invoker（null），presence 清除"
     );

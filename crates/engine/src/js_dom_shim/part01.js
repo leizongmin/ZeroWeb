@@ -2105,14 +2105,26 @@
     } catch (_e) {} // InvalidStateError（已 showing show / 未 showing hide / target 非 popover）spec no-op
   }
   // R4400（M2 切片 24，2026-10-22）：Invoker Commands API——click 默认动作（popovertarget
-  // 同位、紧随其后）。button 祖先链（含自身）commandfor(id) 关联目标元素 + command 关键字
-  //（缺省/非法 → auto 态）：show-modal/show/close/request-close → dialog（showModal/show/
-  // close/requestClose）；toggle/show/hide → details（open 翻转/置位/清除）；auto →
-  // dialog showModal / details 翻转。激活前以目标 key 存 invoker proxy（dialog/details
-  // source store）——ToggleEvent.source 断言面（event.source === invoker；无变迁分支不落
-  // store，防泄漏到后续直接调用）。custom 命令（`--` 前缀）R5243 收口——CommandEvent
-  // 派发后 return（见函数内注记）；hide-all-popovers 前步 defer（headless 无 popover
-  // 栈面）。InvalidStateError 吞（spec 激活行为不外抛）。
+  // 同位、紧随其后）。button 祖先链（含自身）commandfor(id) 关联目标元素 + command 属性。
+  // 刀106 spec 全链形（button-event-dispatch/event-interface/interface/on-*-behavior 语料
+  // 钉面）：① trigger 门——BUTTON only（input/其余元素整体 no-op）、disabled 拒、
+  // form-associated 门（form 属主非 null 且 type 归一非 button → 拒）、invoker 未连接拒
+  //（detached-invoker 案）；② command 属性缺席 → auto 态（行为直发**不派事件**：dialog
+  // open?close:showModal / details toggle / HTML 目标 popover toggle）；③ 属性存在但空/
+  // 非法（含字面 'auto'/'showmodal'）→ 全 no-op 无事件（on-dialog/-popover-invalid 簇）；
+  // ④ custom（`--` 前缀，大小写保留）→ CommandEvent 派发即 return（任意 Element 目标，
+  // 含 SVG——button-event-dispatch 非标域元素案）；⑤ 已知关键字 → 先派 CommandEvent
+  //（command = 小写归一、source = invoker、bubbles:false/composed:true/cancelable:true、
+  // UA trusted 印记）→ 非 defaultPrevented 且目标仍连接才行为。分发按目标类型收窄：
+  // dialog 关键字（show-modal/show/hide/close/request-close）仅 DIALOG 目标、details
+  // 关键字（toggle/open/close/show/hide）仅 DETAILS 目标（hide/show 行为面 no-op——
+  // on-details-invalid 钉面）、popover 关键字（toggle/show/hide-popover）任意 HTML 命名
+  // 空间目标（SVG 拒——button-event-dispatch svg 案；dialog 目标亦派——on-dialog-invalid
+  // 跨型案）。快照语义：行为读状态在派发后重取（details toggle 监听器置 open 后仍关——
+  // toggle-snapshot 案）；close/request-close returnValue = invoker value 内容属性（存在
+  // 即覆写含空串；缺失保持现值——close() 无参路径）。激活前以目标 key 存 invoker proxy
+  //（dialog/details source store）——ToggleEvent.source 断言面；InvalidStateError 等吞
+  //（spec 激活行为不外抛）。
   // https://html.spec.whatwg.org/multipage/form-elements.html#attr-button-commandfor
   function _zwInvokerCommandActivate(sel, handle) {
     // trigger 定位双形态（`__zw_dispatch_key_at_active` 同精神）：sel 祖先链
@@ -2149,73 +2161,179 @@
       }
     }
     if (!triggerSel && !triggerHnd) return;
+    // 刀106 门 A：trigger 元素门——invoker commands 激活行为仅 BUTTON（invalid-element-
+    // types 全 tag 簇 + button-event-dispatch input[type=button] 案——input/其余元素
+    // 整体 no-op 不派事件）。
+    if (_realTag(triggerSel, triggerHnd) !== 'BUTTON') return;
+    // 门 B：disabled 拒（spec 激活行为步；click() API 面 R313 已挡，此处兜 UA 通道）。
+    var _ivDis = triggerHnd
+      ? (typeof __zw_has_attr_handle === 'function' ? __zw_has_attr_handle(triggerHnd, 'disabled') : '0')
+      : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(triggerSel, 'disabled')
+        : (typeof __zw_has_attr === 'function' ? __zw_has_attr(triggerSel, 'disabled') : '0'));
+    if (_ivDis === '1') return;
+    // 门 C：form-associated 门——form 属主非 null 且 type 归一非 button → 拒
+    //（button-event-dispatch：form+implicit/invalid/submit/reset 全拒、form+type=button
+    // 放行；type 属主解析经 getElementById + FORM tag 核）。非 form-associated 不设限
+    //（各 behavior 页 invokerbutton 无 form 属性，implicit submit 仍激活）。
+    var _ivTyRaw = triggerHnd
+      ? (typeof __zw_get_attr_handle === 'function' ? __zw_get_attr_handle(triggerHnd, 'type') : null)
+      : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(triggerSel, 'type')
+        : (typeof __zw_get_attr === 'function' ? __zw_get_attr(triggerSel, 'type') : null));
+    var _ivTyBtn = String(_ivTyRaw == null ? '' : _ivTyRaw).trim().toLowerCase() === 'button';
+    var _ivFormId = triggerHnd
+      ? (typeof __zw_get_attr_handle === 'function' ? __zw_get_attr_handle(triggerHnd, 'form') : null)
+      : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(triggerSel, 'form')
+        : (typeof __zw_get_attr === 'function' ? __zw_get_attr(triggerSel, 'form') : null));
+    if (_ivFormId) {
+      var _ivFormEl = null;
+      try { _ivFormEl = document.getElementById(String(_ivFormId).trim()); } catch (_eIvFrm) { _ivFormEl = null; }
+      if (_ivFormEl && String(_ivFormEl.tagName || '').toUpperCase() === 'FORM' && !_ivTyBtn) return;
+    }
+    // 门 D：invoker 未连接拒（on-dialog-behavior detached-invoker 双案——已连接行为页
+    // 全绿不受影响）。
+    if (!_zwIsConnected(triggerSel, triggerHnd)) return;
     var id = triggerHnd
       ? (typeof __zw_get_attr_handle === 'function' ? __zw_get_attr_handle(triggerHnd, 'commandfor') : '')
       : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(triggerSel, 'commandfor') : __zw_get_attr(triggerSel, 'commandfor'));
     if (!id) return;
     var target = document.getElementById(id);
     if (!target) return;
-    var cmdRaw = triggerHnd
-      ? (typeof __zw_get_attr_handle === 'function' ? __zw_get_attr_handle(triggerHnd, 'command') : '')
-      : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(triggerSel, 'command') : __zw_get_attr(triggerSel, 'command'));
-    var cmdCustom = String(cmdRaw == null ? '' : cmdRaw).trim();
-    var cmd = cmdCustom.toLowerCase();
-    var isCustomCmd = cmdCustom.slice(0, 2) === '--';
-    // 缺失/非法（非 custom 关键字）→ auto 态（spec invalid value default）；custom
-    //（`--` 前缀）不映射 auto——R5243 下方分支派 CommandEvent 后 return。
-    if (!cmd || (!isCustomCmd && cmd !== 'show-modal' && cmd !== 'show' && cmd !== 'hide' && cmd !== 'close' && cmd !== 'request-close' && cmd !== 'toggle')) cmd = 'auto';
     var tSel = target.__zwSelector || null;
     var tHnd = target.__zwHandle || null;
     var tKey = _elKey(tSel, tHnd);
     var tTag = '';
     try { tTag = String(target.tagName || '').toUpperCase(); } catch (_eInvTag) { return; }
     var invokerProxy = _makeProxy(triggerSel, triggerHnd);
-    // R5243（html-semantics M2 切片 40）：custom command（`--` 前缀）——spec 激活行为
-    // 「custom 态只派 command 事件即 return」：CommandEvent 在 target 上派发（command =
-    // 属性原值大小写保留——custom 态 getter 返值本身；source = invoker；cancelable=true；
-    // bubbles=false / composed=true——button-event-dispatch 语料断言面），随后无内建行为
-    //（validity 判定 Custom 对任意元素为 true——DIALOG/DETAILS 内建分支不适用，dialog
-    // 目标不得 showModal）。UA 激活通道 trusted（R312 印记，isTrusted=true 语料断言面）。
-    // CommandEvent 未装（异常形态）→ 维持旧 no-op。 https://html.spec.whatwg.org/
-    // multipage/form-elements.html#the-button-element:activation-behavior
-    if (isCustomCmd) {
+    // command 属性读取（快照于激活入口；行为面状态在派发后重取）。缺失 → auto 态；
+    // 存在但空/非关键字（含字面 'auto'）→ 全 no-op。
+    var _cmdHas = triggerHnd
+      ? (typeof __zw_has_attr_handle === 'function' && __zw_has_attr_handle(triggerHnd, 'command') === '1')
+      : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(triggerSel, 'command') === '1'
+        : (typeof __zw_has_attr === 'function' ? __zw_has_attr(triggerSel, 'command') === '1' : false));
+    var cmdRaw = triggerHnd
+      ? (typeof __zw_get_attr_handle === 'function' ? __zw_get_attr_handle(triggerHnd, 'command') : '')
+      : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(triggerSel, 'command') : __zw_get_attr(triggerSel, 'command'));
+    var cmdCustom = String(cmdRaw == null ? '' : cmdRaw).trim();
+    var cmd = cmdCustom.toLowerCase();
+    var isCustomCmd = _cmdHas && cmdCustom.slice(0, 2) === '--';
+    // R5243（html-semantics M2 切片 40）＋刀106：CommandEvent 派发共享体——target 上
+    // 派发（bubbles:false/composed:true/cancelable:true，source = invoker；UA trusted
+    // R312 印记 isTrusted=true 语料断言面），返 default-action 判定（prevented → falsy）。
+    // CommandEvent 未装（异常形态）→ null（调用侧按 prevented 处理）。
+    var _ivDispatchCmdEvent = function (commandVal) {
       var cmdEvt = null;
       try {
         if (typeof globalThis.CommandEvent === 'function') {
           cmdEvt = new globalThis.CommandEvent('command', {
             bubbles: false, cancelable: true, composed: true,
-            command: cmdCustom, source: invokerProxy,
+            command: commandVal, source: invokerProxy,
           });
           try { cmdEvt._zwTrustedV = true; Object.defineProperty(cmdEvt, 'isTrusted', { value: true, writable: true, configurable: true, enumerable: true }); } catch (_e5243t) {} // 刀105'b：槽写（shim accessor c:false）＋native own data 形兜底
           try { cmdEvt._zwUaDispatch = true; } catch (_e5243u) {}
         }
       } catch (_e5243c) { cmdEvt = null; }
-      if (cmdEvt) {
-        try { _dispatchWithBubble(tKey, tSel, tHnd, cmdEvt); } catch (_e5243d) {}
+      if (!cmdEvt) return null;
+      try { return _dispatchWithBubble(tKey, tSel, tHnd, cmdEvt); } catch (_e5243d) { return null; }
+    };
+    // 属性缺席 → auto 态：行为直发、不派 command 事件（spec missing value default；
+    // 全 behavior 页显式命令面不触）。行为面状态现取。非 dialog/details/HTML-popover
+    // 目标 → no-op。
+    if (!_cmdHas) {
+      try {
+        if (tTag === 'DIALOG') {
+          var _ivAutoOpen = target.hasAttribute('open');
+          _zwDialogInvokerSourceR4400[tKey] = invokerProxy;
+          if (_ivAutoOpen) target.close();
+          else target.showModal();
+        } else if (tTag === 'DETAILS') {
+          var _ivAutoCur = target.hasAttribute('open');
+          _zwDetailsToggleSourceR4400[tKey] = invokerProxy;
+          target.open = !_ivAutoCur; // IDL setter → R4009 队列（setter 入口 take source）
+        } else if (!_zwIsSvgNsEl(tSel, tHnd)) {
+          try { target.togglePopover(); } catch (_eIvAutoPv) {}
+        }
+      } catch (_eIvAuto) {
+        // InvalidStateError 等吞；take-at-entry 已消费 store，兜底清理。
+        delete _zwDialogInvokerSourceR4400[tKey];
+        delete _zwDetailsToggleSourceR4400[tKey];
       }
       return;
     }
+    // R5243：custom command（`--` 前缀）——spec 激活行为「custom 态只派 command 事件
+    // 即 return」：CommandEvent 在 target 上派发（command = 属性原值大小写保留——custom
+    // 态 getter 返值本身），随后无内建行为。任意 Element 目标（SVG 含——button-event-
+    // dispatch 非标域元素案）；大小写保留（'--cAsE-cArRiEs' 案）。
+    if (isCustomCmd) {
+      _ivDispatchCmdEvent(cmdCustom);
+      return;
+    }
+    // 关键字面：空/非关键字（含字面 'auto'、'showmodal'、'foo-bar' 等）→ 全 no-op
+    //（on-dialog/-popover-invalid 簇——无事件无行为）。
+    var isDialogKw = (cmd === 'show-modal' || cmd === 'show' || cmd === 'hide'
+      || cmd === 'close' || cmd === 'request-close');
+    var isDetailsKw = (cmd === 'toggle' || cmd === 'open' || cmd === 'close'
+      || cmd === 'show' || cmd === 'hide');
+    var isPopoverKw = (cmd === 'toggle-popover' || cmd === 'show-popover' || cmd === 'hide-popover');
+    if (!isDialogKw && !isDetailsKw && !isPopoverKw) return;
+    // 分发按目标类型收窄（button-event-dispatch「known commands with incompatible
+    // target」簇）：dialog 关键字仅 DIALOG 目标（div/svg 拒）；details 关键字仅
+    // DETAILS；popover 关键字任意 HTML 命名空间目标（SVG 拒、dialog 含——跨型派发案）。
+    var tIsSvg = _zwIsSvgNsEl(tSel, tHnd);
+    var ivCat = '';
+    if (isPopoverKw && !tIsSvg) ivCat = 'popover';
+    else if (isDialogKw && tTag === 'DIALOG') ivCat = 'dialog';
+    else if (isDetailsKw && tTag === 'DETAILS') ivCat = 'details';
+    if (!ivCat) return;
+    // 先派 CommandEvent（command = 小写归一关键字——spec keyword 态归一面），prevented
+    // → 无行为。目标派发中断连（listener remove 案）→ 行为跳过。
+    var notPrevented = _ivDispatchCmdEvent(cmd);
+    if (!notPrevented) return;
+    if (!_zwIsConnected(tSel, tHnd)) return;
+    // close/request-close returnValue 源：invoker value 内容属性（存在即覆写——含空串
+    // on-dialog-behavior 'overrides returnValue when empty string' 案；缺失保持现值
+    //——close() 无参路径 _zwDialogCloseTheDialog4200 undefined 不写 returnValue）。存在
+    // 判定走 has 门（get 通道缺属性返 '' 非 null——R5009 片 d 口径，!= null 恒真曾致
+    // 无 value 属性也覆写为 '' 的 8 案假红）。
+    var _ivValHas = triggerHnd
+      ? (typeof __zw_has_attr_handle === 'function' && __zw_has_attr_handle(triggerHnd, 'value') === '1')
+      : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(triggerSel, 'value') === '1'
+        : (typeof __zw_has_attr === 'function' ? __zw_has_attr(triggerSel, 'value') === '1' : false));
+    var _ivValAttr = null;
+    if (_ivValHas) {
+      _ivValAttr = triggerHnd
+        ? (typeof __zw_get_attr_handle === 'function' ? __zw_get_attr_handle(triggerHnd, 'value') : '')
+        : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(triggerSel, 'value')
+          : (typeof __zw_get_attr === 'function' ? __zw_get_attr(triggerSel, 'value') : ''));
+    }
     try {
-      if (tTag === 'DIALOG') {
-        var dlgCmd = (cmd === 'auto') ? 'show-modal' : cmd;
-        if (dlgCmd !== 'show-modal' && dlgCmd !== 'show' && dlgCmd !== 'close' && dlgCmd !== 'request-close') return;
+      if (ivCat === 'dialog') {
         _zwDialogInvokerSourceR4400[tKey] = invokerProxy;
-        if (dlgCmd === 'show-modal') target.showModal();
-        else if (dlgCmd === 'show') target.show();
-        else if (dlgCmd === 'close') target.close();
-        else target.requestClose();
-      } else if (tTag === 'DETAILS') {
-        var detCmd = (cmd === 'auto') ? 'toggle' : cmd;
-        if (detCmd !== 'toggle' && detCmd !== 'show' && detCmd !== 'hide') return;
+        if (cmd === 'show-modal') target.showModal();
+        else if (cmd === 'show') target.show();
+        else if (cmd === 'close') {
+          if (_ivValAttr != null) target.close(_ivValAttr);
+          else target.close();
+        } else if (cmd === 'request-close') {
+          if (_ivValAttr != null) target.requestClose(_ivValAttr);
+          else target.requestClose();
+        }
+        // hide → 行为 no-op（dialog 无 hide 内建；事件已派）。
+      } else if (ivCat === 'details') {
         var curOpen;
         try { curOpen = target.hasAttribute('open'); } catch (_eInvOpen) { curOpen = false; }
         var doSet;
-        if (detCmd === 'show') doSet = curOpen ? null : true;
-        else if (detCmd === 'hide') doSet = curOpen ? false : null;
-        else doSet = !curOpen;
-        if (doSet === null) return; // show 已开 / hide 已关 → 无变迁、不落 source
-        _zwDetailsToggleSourceR4400[tKey] = invokerProxy;
-        target.open = doSet; // IDL setter → R4009 队列（setter 入口 take source）
+        if (cmd === 'toggle') doSet = !curOpen;
+        else if (cmd === 'open') doSet = curOpen ? null : true;
+        else if (cmd === 'close') doSet = curOpen ? false : null;
+        else doSet = null; // show/hide → 行为 no-op（on-details-invalid hide 钉面）
+        if (doSet !== null) {
+          _zwDetailsToggleSourceR4400[tKey] = invokerProxy;
+          target.open = doSet; // IDL setter → R4009 队列（setter 入口 take source）
+        }
+      } else if (ivCat === 'popover') {
+        if (cmd === 'show-popover') target.showPopover();
+        else if (cmd === 'hide-popover') target.hidePopover();
+        else target.togglePopover();
       }
     } catch (_eInv) {
       // InvalidStateError 等吞（spec 激活行为不外抛）；take-at-entry 已消费 store，兜底清理。

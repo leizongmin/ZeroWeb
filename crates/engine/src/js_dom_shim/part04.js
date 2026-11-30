@@ -55,6 +55,23 @@
           var _pta = String(_ptaRaw || 'toggle').toLowerCase();
           return (_pta === 'show' || _pta === 'hide' || _pta === 'toggle') ? _pta : 'toggle';
         }
+        // `el.command`（刀106）——limited-to-known-values 反射 command 内容属性（spec
+        // the-button-element command attribute）：无属性/空/invalid → ''；custom（`--`
+        // 前缀）原样大小写保留；已知关键字 ASCII 小写归一（command-reflection 奇偶
+        // 大小写簇：sHoW-MoDaL→show-modal 等；invalid 簇 'invalid'/'show-invalid'/
+        // 'foo-bar'→''）。trim 与激活面读取同口径。
+        if (prop === 'command') {
+          var _cmdG = handle ? __zw_get_attr_handle(handle, 'command')
+            : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'command') : __zw_get_attr(sel, 'command'));
+          var _cmdRaw = String(_cmdG == null ? '' : _cmdG).trim();
+          if (_cmdRaw === '') return '';
+          if (_cmdRaw.slice(0, 2) === '--') return _cmdRaw;
+          var _cmdLow = _cmdRaw.toLowerCase();
+          return (_cmdLow === 'show-modal' || _cmdLow === 'show' || _cmdLow === 'hide'
+            || _cmdLow === 'close' || _cmdLow === 'request-close' || _cmdLow === 'toggle'
+            || _cmdLow === 'open' || _cmdLow === 'toggle-popover' || _cmdLow === 'show-popover'
+            || _cmdLow === 'hide-popover') ? _cmdLow : '';
+        }
         // `el.role`——反射 role 属性（无 → ''）；同步 set→get 优先读缓存。
         if (prop === 'role') {
           var rlc = _reflectedAttrs[key];
@@ -18188,16 +18205,71 @@
           // 非 Element 应抛 TypeError（spec），lenient 接受任意值（headless 简化，activation 调其方法）。不改内容属性。
           if (value === null) delete _popoverTargetEl[key];
           else _popoverTargetEl[key] = value;
-        } else if (p === 'anchorElement' || p === 'commandForElement' || p === 'interestForElement') {
-          // DC-2 切片 2（矩阵 idl-setter 面，ReflectsHost）：anchor/command/interest 编程式
-          // 目标存储（同 R3073 popover 形）——Element → 存；null/undefined → 清除。矩阵钉死：
-          // 显式引用存取不随 RT 有效性改变（phase1 无效 RT 下读回 = host；phase2 RT 置
-          // valid 后仍 = host）。
+        } else if (p === 'command') {
+          // 刀106：command IDL setter——String 强转写透 command 内容属性（大小写保留
+          //——getter 归一面；interface.html IDL/attribute 双版本往返 + getAttribute
+          // 断言 'fooBarBaz'/'1,2,3' 原样；DOMString null→"null"）。
+          var _cmdV = String(value == null ? 'null' : value);
+          if (handle) __zw_set_attr_handle(handle, 'command', _cmdV);
+          else { __zw_set_attr(sel, 'command', _cmdV); moAttr = 'command'; }
+        } else if (p === 'anchorElement' || p === 'interestForElement') {
+          // DC-2 切片 2（矩阵 idl-setter 面，ReflectsHost）：anchor/interest 编程式
+          // 目标存储（同 R3073 popover lenient 形）——Element → 存；null/undefined →
+          // 清除。矩阵钉死：显式引用存取不随 RT 有效性改变（phase1 无效 RT 下读回 =
+          // host；phase2 RT 置 valid 后仍 = host）。
           if (value === null || value === undefined) {
             if (_zwInvokerTargetEl[key]) delete _zwInvokerTargetEl[key][p];
           } else {
             if (!_zwInvokerTargetEl[key]) _zwInvokerTargetEl[key] = {};
             _zwInvokerTargetEl[key][p] = value;
+          }
+        } else if (p === 'commandForElement') {
+          // 刀106：commandForElement spec 形（interface.html 语料）——①非 Element
+          //（nodeType!==1；null/undefined 先行豁免）→ TypeError（'throws error on
+          // assignment of non Element' 案）；②Element 且其 root 为 ShadowRoot 且 ≠
+          // 本元素 root → 拒：清 store + commandfor 属性写 ''（'does not reflect set
+          // value inside shadowroot' 案 getter null；跨 shadow 入 light-dom 反向允许
+          //——'reflects set value across shadow root into light dom' 案目标 root =
+          // document 非影子）；③否则 store + commandfor 属性写 element.id（无 id →
+          // ''——'reflects set value' 案 getAttribute('commandfor') 断言 ''）；null/
+          // undefined → 清 store（DC-2 既有 lenient 形保持，不写属性——getter 回落
+          // 内容属性路径零变化）。
+          if (value === null || value === undefined) {
+            if (_zwInvokerTargetEl[key]) delete _zwInvokerTargetEl[key][p];
+          } else if (!value || typeof value !== 'object' || value.nodeType !== 1) {
+            throw new TypeError("Failed to set the 'commandForElement' property on 'Element': The provided value is not of type '(Element or Document)'.");
+          } else {
+            // root 判定：parentNode 上行至顶（proxy 链 parentNode 语义跨 shadow 边
+            // 界——影子内元素顶 = ShadowRoot 实例，R194 原型接线两形同面）。
+            var _ivValRoot = value, _ivG = 0;
+            while (_ivValRoot && _ivG++ < 64) {
+              var _ivP; try { _ivP = _ivValRoot.parentNode; } catch (_eIvR) { _ivP = null; }
+              if (!_ivP) break;
+              _ivValRoot = _ivP;
+            }
+            var _ivReject = (_ivValRoot && typeof globalThis.ShadowRoot === 'function'
+              && _ivValRoot instanceof globalThis.ShadowRoot);
+            if (_ivReject) {
+              var _ivSelfRoot = _makeProxy(sel, handle), _ivG2 = 0;
+              while (_ivSelfRoot && _ivG2++ < 64) {
+                var _ivP2; try { _ivP2 = _ivSelfRoot.parentNode; } catch (_eIvR2) { _ivP2 = null; }
+                if (!_ivP2) break;
+                _ivSelfRoot = _ivP2;
+              }
+              _ivReject = (_ivSelfRoot !== _ivValRoot);
+            }
+            if (_ivReject) {
+              if (_zwInvokerTargetEl[key]) delete _zwInvokerTargetEl[key][p];
+              if (handle) __zw_set_attr_handle(handle, 'commandfor', '');
+              else { __zw_set_attr(sel, 'commandfor', ''); moAttr = 'commandfor'; }
+            } else {
+              var _ivId = '';
+              try { _ivId = String(value.id == null ? '' : value.id); } catch (_eIvId) { _ivId = ''; }
+              if (!_zwInvokerTargetEl[key]) _zwInvokerTargetEl[key] = {};
+              _zwInvokerTargetEl[key][p] = value;
+              if (handle) __zw_set_attr_handle(handle, 'commandfor', _ivId);
+              else { __zw_set_attr(sel, 'commandfor', _ivId); moAttr = 'commandfor'; }
+            }
           }
         } else if (p === 'popoverTargetAction') {
           // R3073：reflected setter。spec：写 popovertargetaction 内容属性（raw 值，getter 映射 invalid→toggle）。
