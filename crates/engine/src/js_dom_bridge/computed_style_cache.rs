@@ -1035,6 +1035,14 @@ pub(super) fn computed_style_by_handle(
                 } else {
                     None
                 };
+                // k186：% 基 calc-size 端点条件（先于 raw 消费取——折叠 None 时
+                // transition 单值 override 抑制位，% 基不定未启动过渡恒终值）。
+                let sizing_pct_cs = sizing_pair_raw.as_ref().is_some_and(|(f, t, _, u)| {
+                    [f.as_str(), t.as_str()]
+                        .into_iter()
+                        .chain(u.as_deref())
+                        .any(has_pct_basis_calc_size)
+                });
                 let pair_px = if (prop == "width" || prop == "height")
                     && !matches!(s.display, DisplayValue::Inline | DisplayValue::None)
                 {
@@ -1059,9 +1067,23 @@ pub(super) fn computed_style_by_handle(
                 } else {
                     None
                 };
+                // k186：折叠 None ＋ % 基 calc-size 端点 → transition 单值
+                // override 抑制位（selector 消费点同口径；consult 构建位 take 消费）。
+                if pair_px.is_none() && sizing_pct_cs {
+                    super::transition_registry::note_pair_fold_declined();
+                }
                 let consult = pair_px.or({
+                    // k186：抑制位 take（consult 构建位消费，js_anim 先答短路
+                    // 亦不漏）——真置位跳过本 lane 单值臂（% 基不定恒终值）。
+                    let transition_declined = super::transition_registry::take_pair_fold_declined();
                     let c = super::js_anim_registry::query_override_for_handle(handle, prop, s, sibling)
-                        .or_else(|| super::transition_registry::query_override_for_handle(handle, prop, s, sibling))
+                        .or_else(|| {
+                            if transition_declined {
+                                None
+                            } else {
+                                super::transition_registry::query_override_for_handle(handle, prop, s, sibling)
+                            }
+                        })
                         // CSS Animations 声明式咨询（wptfyi-css 刀 E，2026-11-17）——
                         // handle 通道同镜像；无动画 O(1) None。刀 K1：doc+styles 在场
                         // 传父 computed（'inherit' 端点解析源；根元素父为 Document 无
@@ -2078,63 +2100,468 @@ pub(crate) fn is_calc_size_intrinsic_basis(v: &str) -> bool {
     false
 }
 
-/// 非内嵌基单层 calc-size 静态字面解析（k182 消费端门③ 可行域，2026-11-30）：
-/// 基 ∈ {`any`, px 字面}（% 基出域由 [`is_fold_pair_domain`] % 门承载）、表达式
-/// ∈ {纯 px 字面, 恰为 `size`（px 基代入基值——b0 canonicalize 链同域实证）}
-/// → Some(px)；其余（any+size 项、`size * 2` 型复杂表达式、含 calc( 或嵌套、
-/// fit-content() 基、LP 基非 size 表达式）None 保持拒收。css-values-5 §8.2：
-/// 纯字面表达式与基无关（any 基同值）；`size` 项在 any 基不解析。返回未取整
-/// px f64（调用方 lerp 承接）。
-fn resolve_calc_size_non_intrinsic_literal_px(v: &str) -> Option<f64> {
+/// k186：calc-size() 顶层实参拆分（基/表达式；基文法无顶层逗号——深度感知
+/// 扫描首个顶层 `,`）。非两参形 / 括号失配 → None。
+fn calc_size_split(v: &str) -> Option<(String, String)> {
     let s = v.trim().to_ascii_lowercase();
     let rest = s.strip_prefix("calc-size(")?;
     if !rest.ends_with(')') {
         return None;
     }
     let inner = &rest[..rest.len() - 1];
-    // 嵌套/函数基（含任何内层括号）一律不进字面域。
-    if inner.contains('(') {
-        return None;
-    }
-    let (basis, expr) = inner.split_once(',')?;
-    let basis = basis.trim();
-    let expr = expr.trim();
-    let px = |t: &str| t.strip_suffix("px").and_then(|n| n.trim().parse::<f64>().ok());
-    if let Some(b) = px(basis) {
-        // px 基：`size` 字面表达式代入基值；纯字面表达式与基无关。
-        return if expr == "size" { Some(b) } else { px(expr) };
-    }
-    if basis == "any" {
-        // any 基：纯字面表达式照常解析；size 项不可解析（None）。
-        return px(expr);
+    let mut depth = 0usize;
+    for (i, ch) in inner.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth = depth.checked_sub(1)?,
+            ',' if depth == 0 => {
+                let basis = inner[..i].trim();
+                let expr = inner[i + 1..].trim();
+                if basis.is_empty() || expr.is_empty() {
+                    return None;
+                }
+                return Some((basis.to_string(), expr.to_string()));
+            }
+            _ => {}
+        }
     }
     None
 }
 
-/// k180 端点对折叠域判定（r74 K-FOLD-EXIT）：端点对进「双端布局折叠 → px
-/// lerp」的域。r73 判读承继——GT-89 硬锚期望形全折叠 px（MIX 串合成全红
-/// 复演证伪），折叠 px 形即锚形。
-/// - calc-size() 涉入对：css-values-5 calc-size 本为插值而生（interpolate-size
-///   非前置），无条件入域；裸关键字端点涉入仍需 interpolate-size: allow-keywords
-///   （无该值关键字对 spec 离散，css-values-4 §8.5.6——multicol P2F 防线保留）。
-/// - 裸关键字↔数值混形对（无 calc-size 涉入）：interpolate-size allow-keywords
-///   门（GT-89 域，r73 折叠 px 形）；裸关键字↔裸关键字离散对由 accessor 门挡在
-///   域外。
-/// - 任一端含 %：出域（calc-size sum % 项的解析语境 spec 未钉，保守离散＝
-///   既有翻转通道，零 P2F 方向；calc-size↔% 字面同出域——插值性 spec 未定义）。
+/// k186 基类别（css-values-5 §8 插值代数——页证据 calc-size-width/height-
+/// interpolation 双页矩阵）：`any` → 无基；px/% 字面 → definite（pct 区分
+/// 方向不对称——calc-size(px 基)→关键字连续而 %-基→关键字离散，页尾
+/// 50px→min-content 50/75/100 连续 vs 50%→min-content no_interpolation 双锚）；
+/// 裸 intrinsic 关键字 → 该关键字；嵌套 calc-size 基 → 递归取内层基类别，
+/// 深度超 [`CALC_SIZE_INTERP_MAX_NEST`] → TooDeep（csswg #10369 展开深度上限
+/// UA 自定义——页锚 20 层 no_interpolation 离散、3 层连续，阈值取中 10）。
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum SizingBasisClass {
+    Any,
+    Definite { pct: bool },
+    KwOf(&'static str),
+    TooDeep,
+}
+
+/// 嵌套展开插值深度上限（csswg #10369「too much expansion」UA-defined；页证据
+/// 3 层连续 / 20 层离散，阈值 ∈ [4,19] 任取——取 10 留两侧对称余量）。
+const CALC_SIZE_INTERP_MAX_NEST: u32 = 10;
+
+fn calc_size_basis_class(basis: &str) -> Option<SizingBasisClass> {
+    calc_size_basis_class_depth(basis, 0)
+}
+
+fn calc_size_basis_class_depth(basis: &str, depth: u32) -> Option<SizingBasisClass> {
+    if depth > CALC_SIZE_INTERP_MAX_NEST {
+        return Some(SizingBasisClass::TooDeep);
+    }
+    let b = basis.trim();
+    if b == "any" {
+        return Some(SizingBasisClass::Any);
+    }
+    let lp = |suffix: &str| b.strip_suffix(suffix).and_then(|n| n.trim().parse::<f64>().ok());
+    if lp("px").is_some() {
+        return Some(SizingBasisClass::Definite { pct: false });
+    }
+    if lp("%").is_some() {
+        return Some(SizingBasisClass::Definite { pct: true });
+    }
+    let kw = |s: &str| matches!(s, "auto" | "stretch" | "min-content" | "max-content" | "fit-content");
+    if kw(b) {
+        // 'static 提升安全：b 来自 trim 过的字面量匹配固定五关键字之一。
+        return Some(SizingBasisClass::KwOf(match b {
+            "auto" => "auto",
+            "stretch" => "stretch",
+            "min-content" => "min-content",
+            "max-content" => "max-content",
+            _ => "fit-content",
+        }));
+    }
+    if is_calc_size_form(b) {
+        let (inner_basis, _) = calc_size_split(b)?;
+        return calc_size_basis_class_depth(&inner_basis, depth + 1);
+    }
+    None
+}
+
+/// k186 calc-size 通用解析（css-values-5 §8.2：`calc-size(basis, expr)` ≡
+/// expr 以 `size := basis 解析值` 求值——调整式替换 basis 求值，非 basis+expr
+/// 叠加；页锚 calc-size(20px, size)=20px / calc-size(any, 50px)=50px /
+/// calc-size(50%, size)=50%×cb）。实现＝token 级把 expr 内独立 `size` 词元
+/// 替换为基解析值后构整值 `calc(…)` 走 [`fold_sizing_value_layout_px`] 同链
+/// 整值布局折叠（%/px 项求值、box-sizing 边距叠加全部交给既有布局通道，
+/// 单次布局承一端点；嵌套基递归——20 层 size/2 嵌套块实证链式恒等）。
+/// 基 ∈ {`any`, px/% 字面, intrinsic 关键字, 嵌套 calc-size}；`size` 词元在
+/// any 基下不可解析（None）；其余基形（fit-content()、calc()、em 等）保守
+/// None 回落既有通道。返回未取整 px f64（调用方 half-down 串化承接）。
+fn resolve_calc_size_value_px(
+    doc: &Document,
+    nid: NodeId,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    prop: &str,
+    v: &str,
+) -> Option<f64> {
+    let (basis, expr) = calc_size_split(v)?;
+    // 词元扫描（独立 `size` 词元判定：前后皆非 [A-Za-z0-9-]）。
+    let has_size_token = |e: &str| {
+        e.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+            .any(|t| t == "size")
+    };
+    let size_used = has_size_token(&expr);
+    let substitution = if basis == "any" {
+        if size_used {
+            return None; // any 基下 size 词元不解析
+        }
+        None
+    } else {
+        if is_calc_size_form(&basis) {
+            let px = resolve_calc_size_value_px(doc, nid, styles, prop, &basis)?;
+            Some(format!("{}px", format_num_short(px)))
+        } else if is_bare_sizing_keyword(&basis) {
+            let px = fold_sizing_value_layout_px(doc, nid, styles, prop, &basis)?;
+            Some(format!("{}px", format_num_short(px)))
+        } else {
+            // px/% 字面直接代换（布局通道内求值——% 基 cb 语境同链）；其余基形拒收。
+            let b = basis.trim();
+            let lp = |suffix: &str| {
+                b.strip_suffix(suffix)
+                    .and_then(|n| n.trim().parse::<f64>().ok())
+                    .map(|_| ())
+            };
+            if lp("px").is_some() || lp("%").is_some() {
+                Some(b.to_string())
+            } else {
+                None?
+            }
+        }
+    };
+    // `size` → 基解析值词元替换（有 size 词元而代换缺失 → None 防御）。
+    let expr2 = match &substitution {
+        Some(sub) if size_used => {
+            let mut out = String::with_capacity(expr.len() + sub.len() + 8);
+            let mut rest = expr.as_str();
+            loop {
+                match rest.find("size") {
+                    Some(i) => {
+                        let before_ok = rest[..i]
+                            .chars()
+                            .next_back()
+                            .is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '-'));
+                        let after_i = i + 4;
+                        let after_ok = rest[after_i..]
+                            .chars()
+                            .next()
+                            .is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '-'));
+                        if before_ok && after_ok {
+                            out.push_str(&rest[..i]);
+                            out.push_str(sub);
+                            rest = &rest[after_i..];
+                        } else {
+                            out.push_str(&rest[..after_i]);
+                            rest = &rest[after_i..];
+                        }
+                    }
+                    None => {
+                        out.push_str(rest);
+                        break;
+                    }
+                }
+            }
+            out
+        }
+        _ if size_used => return None,
+        _ => expr,
+    };
+    eval_calc_size_expr_px(doc, nid, styles, prop, &expr2)
+}
+
+/// calc-size 表达式 % 叶解析（css-sizing-3 §5.1：% 依含块定值）。cb＝父盒
+/// 该轴 used px——父声明轴 auto → % 不定（页锚 no-parent-height 块：不定基
+/// 对不可插值恒终值语义；parent rect 直读会把不定 % 塌 content 高误连续化）
+/// → None 回落静态通道。定轴 cb 直算 pct×cb：无中间取整，与 S2b 静态承载槽
+/// 布局解析同值（12.5%×300×4=150；叶走自身 rect 读 38×4=152 错形——gen9
+/// solo 152px 家族根因）。
+fn calc_size_pct_leaf_px(
+    doc: &Document,
+    nid: NodeId,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    prop: &str,
+    pct: f64,
+) -> Option<f64> {
+    let pid = doc.parent_node(nid)?;
+    let pstyle = styles.get(&pid)?;
+    let axis_auto = if prop == "height" {
+        matches!(pstyle.height, LengthValue::Auto)
+    } else {
+        matches!(pstyle.width, LengthValue::Auto)
+    };
+    if axis_auto {
+        return None;
+    }
+    Some(pct / 100.0 * fold_inherit_used_px(doc, nid, styles, prop)?)
+}
+
+/// k186 calc-size 表达式求值器（替换后 expr）：递归下降 `+ - * /` 与括号
+///（css-values-4 §10.4 calc 文法子域）。布局通道 calc 只承 P% ± Npx 线性形
+///（convert_length_to_lp extract_calc_percentage + k185 px 偏移后处理），
+/// 乘除形（页锚 `size * 2 + 3% + 17px`）塌 0——本求值器本地承接：
+/// 叶 = px 字面（f64）| % 字面（经 [`calc_size_pct_leaf_px`] cb 直算——父轴
+/// auto 不定 None 回落）| number；型别规则
+/// §10.5（length×number 合法、length×length 拒、length±number 拒）；除零
+/// 保守 None（§10.6 IEEE ∞/NaN 域外回落）。未知词元（em 等单位/标识符）
+/// None。结果须为 length（纯 number 宽高非法）。
+fn eval_calc_size_expr_px(
+    doc: &Document,
+    nid: NodeId,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    prop: &str,
+    expr: &str,
+) -> Option<f64> {
+    // 词法（小写化 + `calc(` 透明降括号——嵌套 calc 语义恒等括号组）。
+    let s = expr.trim().to_ascii_lowercase().replace("calc(", "(");
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Tok {
+        LP,
+        RP,
+        Add,
+        Sub,
+        Mul,
+        Div,
+        Len(f64),
+        Pct(f64),
+        Num(f64),
+    }
+    let mut toks: Vec<Tok> = Vec::new();
+    let b = s.as_bytes();
+    let mut i = 0usize;
+    while i < b.len() {
+        match b[i] {
+            b' ' | b'\t' => i += 1,
+            b'(' => {
+                toks.push(Tok::LP);
+                i += 1;
+            }
+            b')' => {
+                toks.push(Tok::RP);
+                i += 1;
+            }
+            b'+' => {
+                toks.push(Tok::Add);
+                i += 1;
+            }
+            b'-' => {
+                toks.push(Tok::Sub);
+                i += 1;
+            }
+            b'*' => {
+                toks.push(Tok::Mul);
+                i += 1;
+            }
+            b'/' => {
+                toks.push(Tok::Div);
+                i += 1;
+            }
+            c if c.is_ascii_digit() || c == b'.' => {
+                let start = i;
+                while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'.') {
+                    i += 1;
+                }
+                let n: f64 = s[start..i].parse().ok()?;
+                if s[i..].starts_with("px") {
+                    i += 2;
+                    toks.push(Tok::Len(n));
+                } else if s[i..].starts_with('%') {
+                    i += 1;
+                    toks.push(Tok::Pct(n));
+                } else {
+                    toks.push(Tok::Num(n));
+                }
+            }
+            _ => return None,
+        }
+    }
+    // 值型别：Len(px 已解) / Num(纯数)。
+    enum Val {
+        Len(f64),
+        Num(f64),
+    }
+    impl Val {
+        fn bin_add(self, other: Val, sign: f64) -> Option<Val> {
+            match (self, other) {
+                (Val::Len(a), Val::Len(b)) => Some(Val::Len(a + sign * b)),
+                (Val::Num(a), Val::Num(b)) => Some(Val::Num(a + sign * b)),
+                _ => None, // css-values-4 §10.5：length±number 型别不统一拒
+            }
+        }
+        fn bin_mul(self, other: Val) -> Option<Val> {
+            match (self, other) {
+                (Val::Len(a), Val::Num(n)) => Some(Val::Len(a * n)),
+                (Val::Num(a), Val::Len(b)) => Some(Val::Len(a * b)),
+                (Val::Num(a), Val::Num(b)) => Some(Val::Num(a * b)),
+                _ => None, // length×length 无量纲非法
+            }
+        }
+        fn bin_div(self, other: Val) -> Option<Val> {
+            match (self, other) {
+                (Val::Len(a), Val::Num(n)) if n != 0.0 => Some(Val::Len(a / n)),
+                (Val::Num(a), Val::Num(n)) if n != 0.0 => Some(Val::Num(a / n)),
+                _ => None, // 除零（§10.6 IEEE 域外）与 length÷length 拒
+            }
+        }
+    }
+    struct P<'a> {
+        toks: &'a [Tok],
+        pos: usize,
+    }
+    impl<'a> P<'a> {
+        fn peek(&self) -> Option<Tok> {
+            self.toks.get(self.pos).copied()
+        }
+    }
+    // sum/term/factor 自由函数（% 叶折叠需 doc/styles 语境透传）。
+    fn term(
+        p: &mut P,
+        doc: &Document,
+        nid: NodeId,
+        styles: &HashMap<NodeId, ComputedStyle>,
+        prop: &str,
+    ) -> Option<Val> {
+        let mut l = factor(p, doc, nid, styles, prop)?;
+        loop {
+            match p.peek() {
+                Some(Tok::Mul) => {
+                    p.pos += 1;
+                    let r = factor(p, doc, nid, styles, prop)?;
+                    l = l.bin_mul(r)?;
+                }
+                Some(Tok::Div) => {
+                    p.pos += 1;
+                    let r = factor(p, doc, nid, styles, prop)?;
+                    l = l.bin_div(r)?;
+                }
+                _ => break,
+            }
+        }
+        Some(l)
+    }
+    fn factor(
+        p: &mut P,
+        doc: &Document,
+        nid: NodeId,
+        styles: &HashMap<NodeId, ComputedStyle>,
+        prop: &str,
+    ) -> Option<Val> {
+        match p.peek()? {
+            Tok::LP => {
+                p.pos += 1;
+                let v = sum(p, doc, nid, styles, prop)?;
+                if p.peek() != Some(Tok::RP) {
+                    return None;
+                }
+                p.pos += 1;
+                Some(v)
+            }
+            Tok::Sub => {
+                // 一元负号（css-values-4 §10.4 负维度字面）。
+                p.pos += 1;
+                match p.peek()? {
+                    Tok::Len(n) => {
+                        p.pos += 1;
+                        Some(Val::Len(-n))
+                    }
+                    Tok::Pct(n) => {
+                        p.pos += 1;
+                        let px = calc_size_pct_leaf_px(doc, nid, styles, prop, -n)?;
+                        Some(Val::Len(px))
+                    }
+                    Tok::Num(n) => {
+                        p.pos += 1;
+                        Some(Val::Num(-n))
+                    }
+                    _ => None,
+                }
+            }
+            Tok::Len(n) => {
+                p.pos += 1;
+                Some(Val::Len(n))
+            }
+            Tok::Pct(n) => {
+                p.pos += 1;
+                let px = calc_size_pct_leaf_px(doc, nid, styles, prop, n)?;
+                Some(Val::Len(px))
+            }
+            Tok::Num(n) => {
+                p.pos += 1;
+                Some(Val::Num(n))
+            }
+            _ => None,
+        }
+    }
+    fn sum(p: &mut P, doc: &Document, nid: NodeId, styles: &HashMap<NodeId, ComputedStyle>, prop: &str) -> Option<Val> {
+        let mut l = term(p, doc, nid, styles, prop)?;
+        loop {
+            match p.peek() {
+                Some(Tok::Add) => {
+                    p.pos += 1;
+                    let r = term(p, doc, nid, styles, prop)?;
+                    l = l.bin_add(r, 1.0)?;
+                }
+                Some(Tok::Sub) => {
+                    p.pos += 1;
+                    let r = term(p, doc, nid, styles, prop)?;
+                    l = l.bin_add(r, -1.0)?;
+                }
+                _ => break,
+            }
+        }
+        Some(l)
+    }
+    let mut p = P { toks: &toks, pos: 0 };
+    let v = sum(&mut p, doc, nid, styles, prop)?;
+    if p.pos != p.toks.len() {
+        return None;
+    }
+    match v {
+        Val::Len(px) => Some(px),
+        Val::Num(_) => None, // 纯 number 宽高非法（css-values-4 §10.5 型别）
+    }
+}
+
+/// k180 端点对折叠域判定（r74 K-FOLD-EXIT）＋ k186 域扩（calc-size 插值页
+/// 双页证据矩阵，2026-11-30）。折叠 px 形即锚形（r73 GT-89 承继——期望形全
+/// 折叠 px，MIX 串合成全红复演证伪）。
+/// - 无裸关键字涉入：calc-size 涉入对全入域（含 plain/inherit/% ⊕ calc-size
+///   混形；解析不可行 None 回落既有通道零回归）；% 涉入对维持 plain-plain
+///   门（k185）。
+/// - 裸关键字涉入：⊕bare-kw 出域（spec 离散既有通道）；⊕calc-size 对入域
+///   （连续/离散判据移交 [`fold_sizing_pair_px`] 矩阵——页证据 css-values-5
+///   calc-size 插值不前置 interpolate-size：同基/any 基连续、异基/definite
+///   基离散 px 翻转）；⊕plain LP 维持 allow-keywords 门（multicol P2F 防线
+///   保留，css-values-4 §8.5.6）。
 pub(crate) fn is_fold_pair_domain(from: &str, to: &str, s: &ComputedStyle) -> bool {
+    let f_kw = is_bare_sizing_keyword(from);
+    let t_kw = is_bare_sizing_keyword(to);
+    if f_kw || t_kw {
+        if f_kw && t_kw {
+            // 裸关键字↔裸关键字离散对：由 accessor 门挡在域外（既有）。
+            return false;
+        }
+        let other = if f_kw { to } else { from };
+        if is_calc_size_form(other) {
+            return true;
+        }
+        let allow_kw = s.interpolate_size == zero_style_system::property::InterpolateSize::AllowKeywords;
+        return allow_kw && is_plain_lp_form(other) && !is_calc_size_form(other);
+    }
+    if is_calc_size_form(from) || is_calc_size_form(to) {
+        return true;
+    }
     if from.contains('%') || to.contains('%') {
         // k185：% 涉入 plain LP 对入折叠域（width/height used 域，布局折叠核
         // %→used px 换算；css-sizing width/height-composition [10%] 块）。
-        // calc-size/kw 涉入的 % 形仍域外（保守回落既有通道零漂移）。
-        return is_plain_lp_form(from) && is_plain_lp_form(to) && !is_calc_size_form(from) && !is_calc_size_form(to);
+        return is_plain_lp_form(from) && is_plain_lp_form(to);
     }
-    let kw_involved = is_bare_sizing_keyword(from) || is_bare_sizing_keyword(to);
-    let allow_kw = s.interpolate_size == zero_style_system::property::InterpolateSize::AllowKeywords;
-    if is_calc_size_form(from) || is_calc_size_form(to) {
-        return !kw_involved || allow_kw;
-    }
-    kw_involved && allow_kw && (is_plain_lp_form(from) || is_plain_lp_form(to))
+    false
 }
 
 // ── k183（wptfyi-css，2026-11-30）：sizing composition-add 关键字类型代数 ──
@@ -2685,10 +3112,13 @@ pub(crate) fn serialize_sizing_symbolic_pair(
     }
 }
 
-/// k180 端点对折叠 lerp（r74 K-FOLD-EXIT 消费核）：双端经 [`fold_sizing_value_layout_px`]
-/// 布局折叠 used px（任一端折叠失败 → None → 调用方回落单值链/echo 静态＝零
-/// 回归方向），eased 加权 lerp，1e-9 取整去浮点噪声（r72 同法；WPT 期望串为
-/// Chrome 短浮点形）。负值钳 0（串化臂 max(0) 同口径）。
+/// k180 端点对折叠 lerp（r74 K-FOLD-EXIT 消费核）＋ k186 三扩（2026-11-30）：
+/// ① calc-size 全形替换式解析（嵌套/% 基/复合表达式——页证据矩阵）；
+/// ② 裸关键字⊕calc-size 对连续/离散判据（css-values-5 §8 插值不前置
+/// interpolate-size：同基/any 连续、异基/definite 离散 px 翻转）；③ 输出
+/// half-down 整数化＝静态 used-value 串通道同形（kc5r105 钉形，修复 x.5
+/// 期望族 got 分数形内部不一致）。任一端折叠失败 → None → 调用方回落单值
+/// 链/echo 静态＝零回归方向。负值钳 0（串化臂 max(0) 同口径）。
 pub(crate) fn fold_sizing_pair_px(
     doc: &Document,
     nid: NodeId,
@@ -2703,59 +3133,75 @@ pub(crate) fn fold_sizing_pair_px(
     // lerp 出插值声明形后按整值布局折叠，= expected 元素 inline setProperty＋
     // gCS 同链同源，同串恒同解析 by construction。组件分别折叠域外：u=Some
     // 时 % 基非线性（auto 基 content 折叠）＋u 组件化双计，k185 solo got
-    // 150px vs 整值 75px 实证；u=None 时 fold_ep 单端点 % 解析失败回落
-    // override 链逐字 echo 计算形（width-interpolation [10px]→[100%] got
-    // `calc(30% + 7px)` vs expected 37px＝cb 100px 整值解析，gen5 电池
-    // P2F=12 实证）。固定含块下整值解析 ≡ 端点折叠后 lerp（%→px 映射线性），
-    // u=None 纯 %/混合对既有组件折叠面算术恒等零扰动。
-    let pct_whole_value = from.contains('%') || to.contains('%');
-    // ① bare sizing 关键字端点——无 interpolate-size:allow-keywords 时为 spec
-    // 离散对（css-values-4 §8.5.6，allow-discrete 臂期望终值字面），连续 lerp
-    // 供错值（k180 b1 got 50/60/150px 序列实证 from 塌 0）；allow-keywords 页
-    // 端点按静态折叠 used px 连续 lerp（css-values-5 §interpolate-size，
-    // 2026-11-30 k182 族谱实证 exp=lerp(端点静态折叠值) 连续形，插值页 300+
-    // 键域）；离散语义交级联（transition 已起则指定值=终值）与关键字折叠通道。
-    // ② 嵌套 calc-size（`calc-size(` 出现 >1 次）——布局折叠链不解嵌套，部分
-    // 解析产出错值 px（20 层嵌套臂 got 200/220px vs 级联静态 300px 实证）；
-    // 深嵌套解析为独立 FIXME(nested-calc-size-resolve) 挂账。
+    // 150px vs 整值 75px 实证）。k186：限定双端 plain LP 形——calc-size/kw
+    // 涉入的 % 对 lerp_lp_declaration 不可解析（恒 None 回落），改走端点
+    // 解析矩阵（页锚 height [calc-size(auto, size)]→[50%] 连续 87px 族）。
+    let pct_whole_value = (from.contains('%') || to.contains('%'))
+        && crate::animation::parse_lp_terms(from).is_some()
+        && crate::animation::parse_lp_terms(to).is_some();
+    // ① bare sizing 关键字端点域外门：非 calc-size 对维持既有（无
+    // interpolate-size:allow-keywords 时 spec 离散，css-values-4 §8.5.6，
+    // multicol P2F 防线保留；allow-keywords 页 k182 族谱连续域原路）；
+    // ⊕calc-size 对为 k186 矩阵域（域门已放行），离散/连续交 ③ 判据。
+    let f_kw = is_bare_sizing_keyword(from);
+    let t_kw = is_bare_sizing_keyword(to);
     let allow_kw = styles
         .get(&nid)
         .is_some_and(|s| s.interpolate_size == zero_style_system::property::InterpolateSize::AllowKeywords);
-    if (is_bare_sizing_keyword(from) || is_bare_sizing_keyword(to)) && !allow_kw {
-        return None;
+    if (f_kw || t_kw) && !allow_kw {
+        let other = if f_kw && !t_kw {
+            Some(to.trim())
+        } else if t_kw && !f_kw {
+            Some(from.trim())
+        } else {
+            None
+        };
+        if !other.is_some_and(is_calc_size_form) {
+            return None;
+        }
     }
-    if from.matches("calc-size(").count() > 1 || to.matches("calc-size(").count() > 1 {
-        return None;
-    }
-    // ③ 非内嵌基单层 calc-size 端点——布局折叠链对非内嵌基解析塌 0（k180
-    // 诊断针实证 `calc-size(any, 50px)` fold=Some(0.0) vs 级联静态 50px）；
-    // k182 起静态字面解析可行域放行（基 ∈ {any, px 字面} × 表达式 ∈ {纯 px
-    // 字面, `size` 字面（LP 基代入基值）}，与 canonicalize 字面域门同域同源），
-    // 不可行（any+size 项/复杂表达式/fit-content() 基）None 回落级联。内嵌
-    // sizing 关键字基折叠 lerp 增益面保持布局折叠通道。
+    // ② fold 链：k183 合成规范形先截（组合代数产出域）→ calc-size 形——
+    // 单层 intrinsic 基维持布局折叠 k182 实证域、其余（any/px/%/嵌套基）走
+    // k186 替换式解析器（`size` 词元代换基解析值后整值 calc() 布局折叠，
+    // 单次布局承一端点；旧扁平字面解析器 `% 基/复合表达式/嵌套` 域外由本
+    // 解析器收编）→ inherit 端点父 used px 臂（k186）→ 其余值静态折叠。
     let fold_ep = |v: &str| -> Option<f64> {
-        // k183 合成规范形（组合代数产出）先截——布局折叠链对 `size + Npx`
-        // 表达式域未证，本地解析 = 布局折叠(基) ± N 确定性承接。
         if let Some(px) = resolve_sizing_composite_form_px(doc, nid, styles, prop, v) {
             return Some(px);
         }
-        if is_calc_size_form(v) && !is_calc_size_intrinsic_basis(v) {
-            resolve_calc_size_non_intrinsic_literal_px(v)
-        } else {
-            fold_sizing_value_layout_px(doc, nid, styles, prop, v)
+        if is_calc_size_form(v) {
+            if !is_calc_size_intrinsic_basis(v) {
+                return resolve_calc_size_value_px(doc, nid, styles, prop, v);
+            }
+            return fold_sizing_value_layout_px(doc, nid, styles, prop, v);
         }
+        if v.trim().eq_ignore_ascii_case("inherit") {
+            return fold_inherit_used_px(doc, nid, styles, prop);
+        }
+        fold_sizing_value_layout_px(doc, nid, styles, prop, v)
     };
     // ⓪ 整值解析分支（标记位见函数头 ⓪）：端点不预先折叠——通道 lerp 出
     // 插值声明形后整值折叠（expected 元素同链），任一步不可解析 → None
-    // 回落 override 链（零回归方向）。
+    // 回落 override 链（零回归方向）。输出 half-down 整数化（静态通道同形）。
     if pct_whole_value {
         let v = crate::animation::lerp_lp_declaration(from, to, eased)?;
         let px = fold_ep(&v)?;
-        return Some(format!("{}px", format_num_short(px.max(0.0))));
+        return Some(format_used_px_half_down(px.max(0.0)));
     }
-    let f = fold_ep(from);
-    let t = fold_ep(to);
-    let (f, t) = (f?, t?);
+    // ③ k186 兼容矩阵＋离散翻转：false = 离散（eased 钳 {0,1} 取所选端点
+    // 解析值 px——页锚 height [max-content]→[calc-size(stretch, size)] at(0.5)
+    // =to-px 300px / [calc-size(50%, size)]→[calc-size(min-content, size)]
+    // at(-0.3)=from-px 150px 双实证）。u 在场（组合面）仍常数叠加——离散
+    // 期望形 U⊕V{0,1}（k183 组合页离散臂既有语义，eased 钳后 lerp 取端点
+    // 同值恒等）。
+    let continuous = sizing_pair_interp_continuous(from, to);
+    let eased = if continuous {
+        eased
+    } else if eased < 0.5 {
+        0.0
+    } else {
+        1.0
+    };
     // k185：composition 底线 u（add 面）——端点折叠同链换算 used px 后常数
     // 叠加（值(t)=U+lerp(from,to,t)，U 不随 t 插值；css-values-4 §compositing
     // add）。u 折叠失败（None）→ 对整体 None 回落（安全方向）。
@@ -2763,8 +3209,90 @@ pub(crate) fn fold_sizing_pair_px(
         Some(s) => fold_ep(s)?,
         None => 0.0,
     };
+    if !continuous {
+        let pick = if eased == 0.0 { from.trim() } else { to.trim() };
+        let px = fold_ep(pick)?;
+        return Some(format_used_px_half_down((u_px + px).max(0.0)));
+    }
+    let f = fold_ep(from);
+    let t = fold_ep(to);
+    let (f, t) = (f?, t?);
     let v = (u_px + f + (t - f) * eased).max(0.0);
-    Some(format!("{}px", format_num_short(v)))
+    // half-down 整数化＝gCS 串通道 used-value 同形（kc5r105 钉形；x.5 期望族
+    // got 分数形内部不一致修复——expected 侧经 inline setProperty 静态链恒
+    // 整数形，折叠输出同链同形）。
+    Some(format_used_px_half_down(v))
+}
+
+/// k186 端点对连续插值判定（css-values-5 §8 插值代数，calc-size-width/height-
+/// interpolation 双页证据矩阵）：裸关键字⊕calc-size 同基/any 基连续、异基/
+/// definite 基离散——方向不对称页锚：kw→calc-size(px 基) no_interpolation
+/// 离散，calc-size(px 基)→kw 50/75/100 连续（css-values-5 §8 basis 调整式
+/// 替换语义的对称破缺）；calc-size⊕calc-size any↔任意、definite⊕definite、
+/// 同基关键字连续，关键字基异型/跨类离散，嵌套深过
+/// [`CALC_SIZE_INTERP_MAX_NEST`] 离散（csswg #10369）；plain/inherit ⊕
+/// calc-size 连续（inherit 块 300→150 连续、[calc-size(auto, size)]→[50%]
+/// 87px 连续双页锚）。裸关键字⊕bare-kw/⊕plain 不达本函数（域门外）；基类别
+/// 不可识别保守连续（fold 解析 None 回落既有通道零漂移）。false = 离散翻转。
+pub(crate) fn sizing_pair_interp_continuous(from: &str, to: &str) -> bool {
+    let f_kw = is_bare_sizing_keyword(from);
+    let t_kw = is_bare_sizing_keyword(to);
+    let class_of = |v: &str| calc_size_split(v).and_then(|(b, _)| calc_size_basis_class(&b));
+    if f_kw || t_kw {
+        let kw_is_from = f_kw;
+        let (kw, other) = if f_kw { (from, to) } else { (to, from) };
+        let Some(bc) = class_of(other) else {
+            return true;
+        };
+        let kw_l = kw.trim().to_ascii_lowercase();
+        return match bc {
+            SizingBasisClass::Any => true,
+            // 方向不对称：calc-size(px 基)→关键字连续（页尾 50px→min-content
+            // 50/75/100），反向 kw→calc-size(px 基) 离散（KEYWORD_PAIRS
+            // test_no_interpolation）；% 基双向离散（50%→min-content 锚）。
+            SizingBasisClass::Definite { pct } => !kw_is_from && !pct,
+            SizingBasisClass::KwOf(b) => b == kw_l,
+            SizingBasisClass::TooDeep => false,
+        };
+    }
+    if is_calc_size_form(from) && is_calc_size_form(to) {
+        return match (class_of(from), class_of(to)) {
+            (Some(a), Some(b)) => match (a, b) {
+                (SizingBasisClass::Any, _) | (_, SizingBasisClass::Any) => true,
+                (SizingBasisClass::Definite { .. }, SizingBasisClass::Definite { .. }) => true,
+                (SizingBasisClass::KwOf(x), SizingBasisClass::KwOf(y)) => x == y,
+                // 方向不对称 calc⊕calc 同臂（页尾 calc-size(50px, size)→
+                // calc-size(min-content, size) 50/75/100 连续）：px 基→关键字
+                // 基连续；% 基→关键字基离散（页锚 50%→min-content）；关键字
+                // 基→definite 基保守离散（无页证据，随 kw→definite 同判）。
+                (SizingBasisClass::Definite { pct }, SizingBasisClass::KwOf(_)) => !pct,
+                _ => false,
+            },
+            _ => true,
+        };
+    }
+    true
+}
+
+/// k186 inherit 端点父 used px 折叠（css-cascade-4 §inheritance：继承取父
+/// computed 值；cssom-1 resolved 特例下 width/height computed=used px）。现态
+/// 样式单次布局读父 rect（无子值假想写入——父级联即现态）。无父（Document）/
+/// 父无样式/无盒 → None 回落既有通道。
+fn fold_inherit_used_px(
+    doc: &Document,
+    nid: NodeId,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    prop: &str,
+) -> Option<f64> {
+    let pid = doc.parent_node(nid)?;
+    let pstyle = styles.get(&pid)?;
+    let (vw_raw, vh_raw) = PENDING_VIEWPORT.with(|slot| *slot.borrow());
+    let layout = compute_bridge_layout(doc, styles, (vw_raw as f32, vh_raw as f32));
+    let cache = crate::hit_test::HitTestCache::from_document(doc, &layout.root, styles);
+    let store = crate::rect_bridge::new_layout_rect_snapshot();
+    cache.fill_layout_rect_snapshot(&store);
+    let rect = store.lock().ok()?.get(&crate::hit_test::node_id_to_u64(pid)).copied()?;
+    used_size_from_border_box_px(rect, prop, pstyle)
 }
 
 /// 短浮点形（1e-9 取整）：50·0.3 → "15" 非 "15.000000000000002"（r72 同法）。
@@ -2795,6 +3323,12 @@ pub(crate) fn has_foldable_sizing_pair_for_sel(sel: &str, prop: &str, s: &Comput
             let (f, t, _, _) = compose_rewrite_pair(prop, &f, &t, eased, u.as_deref(), s);
             is_fold_pair_domain(&f, &t, s)
         })
+}
+
+/// % 基 calc-size 端点判定（k186 抑制位条件——% 基不定折叠 None 时 transition
+/// 单值 override 须让位静态终值）。
+fn has_pct_basis_calc_size(v: &str) -> bool {
+    is_calc_size_form(v) && calc_size_split(v).is_some_and(|(b, _)| b.trim().ends_with('%'))
 }
 
 /// selector 通道端点对折叠（k180，callbacks.rs gCS 命中/重算两路径 consult 位
@@ -2840,6 +3374,16 @@ pub(crate) fn fold_sizing_pair_for_selector(
             result = fold_sizing_pair_px(doc, nid, styles, prop, &f, &t, eased, u.as_deref());
         }
     });
+    // k186：折叠 None ＋ % 基 calc-size 端点 → transition 单值 override 抑制位
+    //（% 基不定未启动过渡恒终值；consult 构建位 take 消费）。
+    if result.is_none()
+        && [f.as_str(), t.as_str()]
+            .into_iter()
+            .chain(u.as_deref())
+            .any(has_pct_basis_calc_size)
+    {
+        super::transition_registry::note_pair_fold_declined();
+    }
     result
 }
 
@@ -3538,13 +4082,15 @@ mod k180_fold_pair_tests {
             "calc-size(auto, size * 2)",
             &plain
         ));
-        // % 涉入 → 出域（calc-size↔% 字面、% 项内嵌）。
-        assert!(!is_fold_pair_domain("calc-size(auto, size)", "50%", &plain));
-        assert!(!is_fold_pair_domain("calc-size(auto, 50% + 10px)", "200px", &plain));
-        // 裸 KW 涉入 + 无 allow-keywords → 出域；有 allow-keywords → 域内。
+        // % 涉入 → k186 起 calc-size 涉入对全入域（% 基替换式解析）；纯 % 对
+        // 维持 plain-plain 门（k185）。
+        assert!(is_fold_pair_domain("calc-size(auto, size)", "50%", &plain));
+        assert!(is_fold_pair_domain("calc-size(auto, 50% + 10px)", "200px", &plain));
+        // 裸 KW⊕plain：无 allow-keywords → 出域；有 → 域内。kw⊕calc-size 对
+        // k186 双向入域（连续/离散交 fold 矩阵判，interpolate-size 无关）。
         assert!(!is_fold_pair_domain("auto", "200px", &plain));
         assert!(is_fold_pair_domain("auto", "200px", &allow));
-        assert!(!is_fold_pair_domain("min-content", "calc-size(any, 10px)", &plain));
+        assert!(is_fold_pair_domain("min-content", "calc-size(any, 10px)", &plain));
         assert!(is_fold_pair_domain("min-content", "calc-size(any, 10px)", &allow));
         // KW↔KW 离散（accessor 门挡）＋双 px 数值对（tick 通道域）→ 出域。
         assert!(!is_fold_pair_domain("min-content", "max-content", &allow));

@@ -646,6 +646,15 @@ fn register_property_if_changed(
     // strict/discrete 既有语义零漂移。
     let fold_domain = (property == "width" || property == "height")
         && super::computed_style_cache::is_fold_pair_domain(&from, &to, new);
+    // k186：fold 域连续/离散分流（css-transitions §starting-of-transitions）。
+    // 离散对（[`computed_style_cache::sizing_pair_interp_continuous`] false，
+    // css-values-5 §8 页锚矩阵：异基 kw 对、% 基⊕关键字、深嵌套）无
+    // transition-behavior:allow-discrete → 拒登记＝不启动过渡＝值直跳终态
+    // （calc-size 双页 no_interpolation 块 transition lanes 恒终值实证）；
+    // 有 allow-discrete → discrete 条目翻转语义（消费端 echo 通道）。
+    // 连续对维持 fold lerp 咨询。% 基不定（父轴 auto）消费端 fold None 回落
+    // 静态终值同恒终值语义。
+    let fold_continuous = fold_domain && super::computed_style_cache::sizing_pair_interp_continuous(&from, &to);
     // k184：min/max 符号插值域登记例外——allow-keywords 页 sizing 关键字涉入
     // 对 strict 探针不可插但消费端 gCS pair 咨询经 serialize_sizing_symbolic_pair
     // 串化承载（interpolate-size-*-interpolation 页锚；拒登记＝registry 空＝
@@ -692,7 +701,7 @@ fn register_property_if_changed(
             || super::computed_style_cache::is_calc_size_form(&from)
             || super::computed_style_cache::is_calc_size_form(&to));
     let strict_ok = interpolate_property_value_strict(property, &from, &to, 0.5).is_some();
-    if !allow_discrete && !strict_ok && !fold_domain && !symbolic_domain {
+    if !allow_discrete && !strict_ok && !fold_continuous && !symbolic_domain {
         return false;
     }
     let entry = TransitionEntry {
@@ -711,7 +720,9 @@ fn register_property_if_changed(
         // 摘除（勘形实证：push n=1 → 同流程 cancel 摘除 → 咨询恒空表 raw=None）。
         // k184：min/max 符号串化域对同法非离散（消费端 serialize_sizing_symbolic_pair
         // 连续/离散端点串化承接；置 discrete 即登记即摘＝CT 版插值页全红根）。
-        discrete: !strict_ok && !fold_domain && !symbolic_domain,
+        // k186：fold 域离散对（fold_continuous false）此处必已过 allow-discrete
+        // 门——discrete 翻转语义承接（无 allow 对上方拒登记不入此位）。
+        discrete: !strict_ok && !fold_continuous && !symbolic_domain,
     };
     ENTRIES.with(|cell| {
         let mut entries = cell.borrow_mut();
@@ -777,6 +788,29 @@ pub fn query_override_for_sel(
         return Some(snapshot_active(World::Gen, sel));
     }
     query_core(World::Gen, sel, prop, base, sibling)
+}
+
+// k186 pair 折叠 declined 抑制位（css-transitions §starting-of-transitions
+// 无 start 语义的 % 基不定特例）：pair 咨询 Some 而消费端
+// [`computed_style_cache::fold_sizing_pair_px`] 折叠 None（% 基 calc-size
+// 端点遇含块轴 auto——页锚 no-parent-height 块）时置位；gCS 消费点构建
+// 单值 consult 前取位（take 即清）——真置位则本 lane 单值 override 不应答
+// ＝gCS 回落静态终值（Chrome 未启动过渡恒终值语义）。同调用内序保证：pair_px
+// 计算先于 consult 构建（callbacks/handle 两消费点代码序实证），take 在 consult
+// 构建位消费不留 stale（js_anim 先答短路 transition 臂亦不漏）。
+// <https://drafts.csswg.org/css-transitions/#starting-of-transitions>
+thread_local! {
+    static PAIR_FOLD_DECLINED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// 抑制位置位（消费端折叠 None ＋ % 基 calc-size 端点条件调用）。
+pub(crate) fn note_pair_fold_declined() {
+    PAIR_FOLD_DECLINED.with(|f| f.set(true));
+}
+
+/// 抑制位取位（take 即清——consult 构建位调用，真值＝跳过本 lane 单值臂）。
+pub(crate) fn take_pair_fold_declined() -> bool {
+    PAIR_FOLD_DECLINED.with(|f| f.replace(false))
 }
 
 /// gCS handle 通道咨询（`__zw_get_computed_style_by_handle` 视图序列化点）。

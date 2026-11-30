@@ -35,8 +35,10 @@ fn test_k180_fold_pair_domain_gates() {
         &plain
     ));
     assert!(is_fold_pair_domain("0px", "calc-size(auto, size)", &plain));
-    // ② calc-size × 裸关键字：涉入关键字需 interpolate-size:allow-keywords。
-    assert!(!is_fold_pair_domain("calc-size(auto, size)", "min-content", &plain));
+    // ② calc-size × 裸关键字：k186 域门扩臂——css-values-5 §8 插值不前置
+    //    interpolate-size（同基/any 连续、异基离散在 fold 内判，页证据矩阵）；
+    //    ⊕plain LP 对仍需 allow-keywords（multicol P2F 防线保留）。
+    assert!(is_fold_pair_domain("calc-size(auto, size)", "min-content", &plain));
     assert!(is_fold_pair_domain(
         "calc-size(auto, size)",
         "min-content",
@@ -48,8 +50,9 @@ fn test_k180_fold_pair_domain_gates() {
     assert!(!is_fold_pair_domain("min-content", "max-content", &allow_kw));
     // ⑤ % 端点域（k185 语义翻转：plain LP % 对入折叠域——width/height used
     // 域布局折叠核 %→used px；k180 时域外静态终值，组合页 % 对电池实证后翻）。
+    // k186：calc-size % 基对入域（替换式解析器承接，Definite⊕Definite 连续）。
     assert!(is_fold_pair_domain("20%", "60%", &plain));
-    assert!(!is_fold_pair_domain(
+    assert!(is_fold_pair_domain(
         "calc-size(20%, size)",
         "calc-size(60%, size)",
         &plain
@@ -105,47 +108,76 @@ fn test_k180_fold_sizing_pair_px_layout_lerp() {
 }
 
 #[test]
-fn test_k180_fold_consumer_rejects_discrete_and_nested() {
-    // k180 双腿电池定谳钉（2026-11-30，k182 语义更新）：消费端拒绝回落级联——
-    // ① bare sizing 关键字端点默认样式（无 interpolate-size:allow-keywords）
-    //    为 spec 离散对（css-values-4 §8.5.6；连续 lerp from 塌 0 供
-    //    50/60/150px 错值序）；allow-keywords 域见 part194 k182 钉。
-    // ② 嵌套 calc-size（布局折叠链不解嵌套，20 层臂 got 200/220px vs 级联
-    //    静态 300px）。单层 calc-size 对不受影响（上测回归钉）。
-    // ③ any 基纯字面/LP 基 `size` 字面表达式——k182 起静态字面解析放行
-    //    （50px/20px 端点真值 lerp，前 k180 版一刀拒）；any+size 项与复杂
-    //    表达式仍拒（part194 覆盖）。
+fn test_k180_fold_consumer_discrete_flip_and_nested_resolution() {
+    // k180 双腿电池定谳钉（2026-11-30；k182 域扩、k186 矩阵/递归解析语义更新）：
+    // ① bare sizing 关键字⊕plain LP 默认样式拒收保持（css-values-4 §8.5.6
+    //    multicol P2F 防线）；⊕calc-size 对 k186 入域——definite 基离散翻转
+    //    {t<0.5→from-px, t≥0.5→to-px}、any 基连续（页证据矩阵，无
+    //    interpolate-size 前置）。
+    // ② 嵌套 calc-size——k186 替换式解析器递归承接（size := 内层总解析值，
+    //    20 层嵌套块页实证；k180 blanket None 拒收被本刀证伪取代）。
+    // ③ any 基纯字面/LP 基 `size` 字面表达式——k182 起静态字面解析放行；
+    //    any+size 项仍拒（part194 覆盖）。
     let html = "<html><body><div id=\"t\"><div style=\"height:100px\"></div></div></body></html>";
     let (doc, styles) = compute_document_styles(html);
     let nid = find_by_selector(&doc, "#t").expect("目标元素在树");
-    let fold = |from: &str, to: &str| fold_sizing_pair_px(&doc, nid, &styles, "height", from, to, 0.5, None);
-    assert!(fold("stretch", "calc-size(auto, size)").is_none(), "bare KW 端点拒（默认样式）");
-    assert!(fold("calc-size(any, 50px)", "stretch").is_none(), "bare KW 对侧拒");
+    let fold = |from: &str, to: &str, eased: f64| {
+        fold_sizing_pair_px(&doc, nid, &styles, "height", from, to, eased, None)
+    };
+    // ① definite 基离散翻转（auto 端点静态折叠 100px）：
     assert_eq!(
-        fold("calc-size(any, 50px)", "calc-size(auto, size * 2)").as_deref(),
+        fold("auto", "calc-size(50px, size)", 0.25).as_deref(),
+        Some("100px"),
+        "离散 t<0.5 → from-px"
+    );
+    assert_eq!(
+        fold("auto", "calc-size(50px, size)", 0.75).as_deref(),
+        Some("50px"),
+        "离散 t≥0.5 → to-px"
+    );
+    // any 基连续：lerp(100, 50, 0.5) = 75px。
+    assert_eq!(
+        fold("auto", "calc-size(any, 50px)", 0.5).as_deref(),
+        Some("75px"),
+        "any 基连续 lerp（无 interpolate-size 前置）"
+    );
+    assert_eq!(
+        fold("calc-size(any, 50px)", "calc-size(auto, size * 2)", 0.5).as_deref(),
         Some("125px"),
         "any 基纯字面 50px × 内嵌基折叠 200px：k182 字面解析放行 lerp"
     );
+    // ② Definite(px 基)⊕Kw 跨类连续（k186 方向不对称页锚修正：页尾
+    //    calc-size(50px,size)→min-content 期望 50/75/100 连续——k186 一轮的
+    //    离散钉被页尾块证伪，k182 时代 lerp 形归位）：at(0.5) =
+    //    lerp(20, 100, 0.5) = 60px（min-content 基折叠 100px）。
     assert_eq!(
-        fold("calc-size(20px, size)", "calc-size(min-content, size)").as_deref(),
+        fold("calc-size(20px, size)", "calc-size(min-content, size)", 0.5).as_deref(),
         Some("60px"),
-        "LP 基 size 字面 20px × 内嵌基折叠 100px：k182 放行 lerp"
+        "Definite(px)⊕Kw 连续 lerp"
     );
-    assert!(
+    // ② 嵌套递归解析：内层 calc-size(auto, size/2)=50px → 外层 size:=50px
+    //    → 100px；对侧 calc-size(auto, size)=100px → lerp=100px。
+    assert_eq!(
         fold(
             "calc-size(calc-size(auto, size / 2), size * 2)",
-            "calc-size(auto, size)"
+            "calc-size(auto, size)",
+            0.5
         )
-        .is_none(),
-        "嵌套 from 端拒"
+        .as_deref(),
+        Some("100px"),
+        "嵌套 from 端递归解析（k186）"
     );
-    assert!(
+    // 内层 calc-size(any, 150px)=150px → 外层 size:=150px → 300px；
+    // lerp(50, 300, 0.5) = 175px。
+    assert_eq!(
         fold(
             "calc-size(any, 50px)",
-            "calc-size(calc-size(any, 150px), size * 2)"
+            "calc-size(calc-size(any, 150px), size * 2)",
+            0.5
         )
-        .is_none(),
-        "嵌套 to 端拒"
+        .as_deref(),
+        Some("175px"),
+        "嵌套 to 端递归解析（k186）"
     );
 }
 

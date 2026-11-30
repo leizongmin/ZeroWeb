@@ -2679,11 +2679,19 @@ pub fn register_dom_callbacks(
                     style_version,
                     || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
                 );
+                // k186：pair 折叠 declined 抑制位 take（consult 构建位消费，
+                // js_anim 先答短路亦不漏）——真置位跳过本 lane 单值臂（% 基
+                // 不定未启动过渡恒终值，gCS 回落静态终值）。
+                let transition_declined = super::transition_registry::take_pair_fold_declined();
                 let consult = super::js_anim_registry::query_override_for_sel(sel, prop, style, *sibling)
                     .or_else(|| {
                         // CSS Transition 咨询（wptfyi-css Transition 通道刀，2026-11-16）——同
                         // jsanim consult 位镜像：活跃过渡条目按墙钟插值覆盖，表空 O(1) None。
-                        super::transition_registry::query_override_for_sel(sel, prop, style, *sibling)
+                        if transition_declined {
+                            None
+                        } else {
+                            super::transition_registry::query_override_for_sel(sel, prop, style, *sibling)
+                        }
                     })
                     .or_else(|| {
                         // CSS Animations 声明式咨询（wptfyi-css 刀 E，2026-11-17）——
@@ -2880,6 +2888,14 @@ pub fn register_dom_callbacks(
                 || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
             );
             let consult = pair_px.or_else(|| {
+                // k186：pair 折叠 declined 抑制位 take（miss 臂 trans_override
+                // 先于 pair_px 计算——取位在 consult 构建位消费）——真置位剔除
+                // 本 lane 单值臂（% 基不定未启动过渡恒终值，gCS 回落静态）。
+                let trans_override = if super::transition_registry::take_pair_fold_declined() {
+                    None
+                } else {
+                    trans_override
+                };
                 super::computed_style_cache::fold_consult_for_selector(
                     anim_override.or(trans_override).or(cssa_override),
                     sel,

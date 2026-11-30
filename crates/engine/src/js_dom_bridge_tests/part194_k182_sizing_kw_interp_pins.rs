@@ -4,8 +4,8 @@
 // ② 默认样式（无 allow-keywords）bare 关键字对离散拒收保持（css-values-4
 //    §8.5.6 防线——multicol P2F 方向）；
 // ③ 非内嵌基单层 calc-size 静态字面解析可行域（基 ∈ {any, px 字面} × 表达式
-//    ∈ {纯 px 字面, `size` 字面}；css-values-5 §8.2）与拒收域（any+size 项/
-//    复杂表达式/嵌套）。
+//    ∈ {纯 px 字面, `size` 字面}；css-values-5 §8.2）与拒收域（any+size 项）；
+//    k186 起复合表达式/嵌套基由替换式解析器承接（part193/part198 覆盖）。
 // https://drafts.csswg.org/css-values-5/#interpolate-size
 // （include! 共享模块作用域：compute_document_styles/fold_sizing_pair_px/
 //   find_by_selector 由 part193 use 块提供，不重复导入。）
@@ -58,11 +58,14 @@ fn test_k182_default_style_bare_keyword_rejected() {
     let fold = |from: &str, to: &str| {
         fold_sizing_pair_px(&doc, nid, &styles, "height", from, to, 0.5, None)
     };
-    assert!(
-        fold("auto", "calc-size(auto, size * 2)").is_none(),
-        "默认样式 bare kw 端点拒（spec 离散）"
+    // k186：默认样式 kw⊕calc-size(同基) 连续不再拒（css-values-5 §8 页证据，
+    // interpolate-size 只辖裸关键字⊕plain 对）；kw⊕plain 拒收保持。
+    assert_eq!(
+        fold("auto", "calc-size(auto, size * 2)").as_deref(),
+        Some("150px"),
+        "默认样式同基连续 lerp(100,200,.5)（k186）"
     );
-    assert!(fold("100px", "auto").is_none(), "bare kw 对侧拒");
+    assert!(fold("100px", "auto").is_none(), "bare kw⊕plain 对侧拒（spec 离散）");
 }
 
 #[test]
@@ -89,15 +92,22 @@ fn test_k182_interpolate_size_inherits_from_ancestor() {
         Some("150px"),
         "显式 inherit 关键字拷父链值"
     );
-    // 元素自身声明覆盖继承（级联胜者优先）。
+    // 元素自身声明覆盖继承（级联胜者优先）：numeric-only 下 kw⊕plain 对
+    // 恢复拒收（spec 离散）；kw⊕calc-size 对不受 interpolate-size 辖区
+    // （css-values-5 §8 calc-size 插值独立——k186 页证据矩阵连续保持）。
     let html_override = "<html><head><style>:root{interpolate-size:allow-keywords}\
                          #t{interpolate-size:numeric-only}</style></head>\
                          <body><div id=\"t\"><div style=\"height:100px\"></div></div></body></html>";
     let (doc3, styles3) = compute_document_styles(html_override);
     let nid3 = find_by_selector(&doc3, "#t").expect("目标元素在树");
     assert!(
-        fold_sizing_pair_px(&doc3, nid3, &styles3, "height", "auto", "calc-size(auto, size * 2)", 0.5, None).is_none(),
-        "自身 numeric-only 覆盖祖先 allow-keywords（离散拒收保持）"
+        fold_sizing_pair_px(&doc3, nid3, &styles3, "height", "auto", "10px", 0.5, None).is_none(),
+        "numeric-only kw⊕plain 对拒收（级联胜者优先）"
+    );
+    assert_eq!(
+        fold_sizing_pair_px(&doc3, nid3, &styles3, "height", "auto", "calc-size(auto, size * 2)", 0.5, None).as_deref(),
+        Some("150px"),
+        "numeric-only kw⊕calc-size 同基连续（k186）"
     );
 }
 
@@ -115,20 +125,25 @@ fn test_k182_non_intrinsic_basis_literal_resolution() {
         Some("75px"),
         "any 基字面解析放行"
     );
-    // px 基：`size` 字面表达式代入基值 lerp(200,37,.5)=118.5px；纯字面表达式
-    // 与基无关。
+    // px 基：`size` 字面表达式代入基值 lerp(200,37,.5)=118.5 → k186 half-down
+    // 整数化 118px（= expected 元素 inline setProperty 静态串通道同形）。
     assert_eq!(
         fold("calc-size(37px, 200px)", "calc-size(37px, size)").as_deref(),
-        Some("118.5px"),
-        "px 基 size 字面代入"
+        Some("118px"),
+        "px 基 size 字面代入（k186 half-down）"
     );
     // any 基 + size 项：不解析 → None 回落级联（css-values-5 §8.2）。
     assert!(
         fold("calc-size(any, 50px)", "calc-size(any, size * 2)").is_none(),
         "any+size 项拒"
     );
-    // 复杂表达式（size * 2 型）拒——canonicalize 字面域同界。
-    assert!(fold("calc-size(50px, size * 2)", "100px").is_none(), "复杂表达式拒");
+    // k186 替换式解析器承接复合表达式：size:=50px → 50px*2=100px，
+    // 对侧 100px → lerp 恒 100px（k182 字面域拒收被递归解析取代）。
+    assert_eq!(
+        fold("calc-size(50px, size * 2)", "100px").as_deref(),
+        Some("100px"),
+        "size*2 复合表达式递归解析（k186）"
+    );
     // fit-content() 函数基拒（布局依赖，非字面域）。
     assert!(
         fold("calc-size(fit-content(20px), size)", "100px").is_none(),

@@ -508,3 +508,8 @@ include!("js_dom_bridge_tests/part196_k184_sizing_symbolic_pins.rs");
 // lerp（u 常数叠加）、width/height used 域 % 折叠、防线回落（插值页 % 对/
 // kw⊕%/纯数值对/u 折叠拒）。
 include!("js_dom_bridge_tests/part197_k185_pct_channel_pins.rs");
+
+// 刀 k186（2026-11-30）：calc-size() 插值兼容矩阵——替换式解析（% 基/复合
+// 表达式/嵌套基递归）、kw⊕calc-size 连续/离散判据（无 interpolate-size 前置）、
+// inherit 端点父 used px、half-down 整数化输出、域门扩臂防线。
+include!("js_dom_bridge_tests/part198_k186_calc_size_matrix_pins.rs");
