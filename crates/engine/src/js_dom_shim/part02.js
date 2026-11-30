@@ -9980,7 +9980,13 @@
   // https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-registerprotocolhandler
   // https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-unregisterprotocolhandler
   // https://html.spec.whatwg.org/multipage/system-state.html#safelisted-scheme
-  if (typeof globalThis.Navigator.prototype.registerProtocolHandler !== 'function') {
+  // 刀100：[SecureContext] 门——spec 两方法仅 secure context 暴露（WPT secure_context.html
+  // 钉面「does not exist in non-secure contexts」）。part02a crypto.subtle 同款门禁语义
+  //（isSecureContext !== true 不定义；本文件该处为 shim 顶层作用域，用块守卫非 return）。
+  // runner 恒 https://wpt.test＝门休眠（protocol.https 变体 242/244 不受扰）；
+  // 嵌入方 http 页面按规范隐藏。
+  if (globalThis.isSecureContext === true
+      && typeof globalThis.Navigator.prototype.registerProtocolHandler !== 'function') {
     var _zwPHBlocked = { about: 1, attachment: 1, blob: 1, chrome: 1, cid: 1, data: 1, file: 1,
       http: 1, https: 1, javascript: 1, livescript: 1, mid: 1, mocha: 1, 'moz-icon': 1, opera: 1,
       operamail: 1, res: 1, resource: 1, shttp: 1, tcl: 1, vbscript: 1, 'view-source': 1, ws: 1,

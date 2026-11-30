@@ -8563,6 +8563,12 @@
             // 线章传递槽（函数顶声明保证每次调用重置——`var` 初始化随调用执行，
             // 置于分支外防跨调用残留串键）。取值见下方 move-in 臂。
             var _mvWireSel = null;
+            // 刀100（wptfyi-html）：旧父快照必须在 trap 入口读——R84（handle 新父
+            // parentNode 重定义，见 9313）先于 R51 移动语义块执行，回退臂在读点
+            // 取到的 parentNode 已被重指新父（marker 实证 fb:#svgContainer 应为
+            // #container）。入口快照成本一次 getter 调用，记录路径零消费。
+            var _r51FbP = null;
+            try { _r51FbP = child.parentNode || null; } catch (_e51snap) {}
             // R177（js-dom M4）：WebIDL Node 类型校验前置（spec WebIDL「nullable Node」
             // ——null / 非 Node 对象抛 TypeError，先于 pre-insert 一切步骤；WPT
             // Node-appendChild "WebIDL tests" / "Appending null to a *" 族——旧版
@@ -9381,6 +9387,53 @@
                 } else if (_r51OldLink.parentSel) {
                   _mo_notify(_r51OldLink.parentSel, null,
                     { type: 'childList', addedNodes: [], removedNodes: [child], previousSibling: _r301pv, nextSibling: _r301nx });
+                }
+              } else {
+                // 刀100（wptfyi-html）：R51 反链缺失回退——innerHTML 同 turn 解析子带
+                // R368 handle 章但 `_zwNodeParent` 反链只在 appendChild/removeChild 记账
+                // 时写入（解析路径不写）→ 本块整段跳过：旧 sel 父视图不 retract、removed
+                // record 不发＝旧父 firstChild 恒见同子。getter.html SVG 通道
+                // `while (container.firstChild) svgContainer.appendChild(container.firstChild)`
+                // 页面级自旋（页 TO、1 subtest unreported）＝此形。回退在 append 重指
+                // parentNode 前读旧父（getter 此刻仍指旧父），旧父带 sel/handle 身份时按
+                // 记录路径同款四件：bucket retract＋迭代器/range 通知＋removed record
+                //（父链缓存由 sink 入口 `_zwParentLinkBump` 统一作废）＋liveNL sync。
+                // wire 侧不另发 remove——新父为 host sel/handle 元素时 `__zw_append_child`
+                // 内部 adopt 即完成 wire reparent（记录路径同构）。
+                var _r51FbSel = null, _r51FbH = null;
+                try { if (_r51FbP && _r51FbP.__zwSelector) _r51FbSel = String(_r51FbP.__zwSelector); } catch (_e51fs) {}
+                try { if (_r51FbP && _r51FbP.__zwHandle) _r51FbH = String(_r51FbP.__zwHandle); } catch (_e51fh) {}
+                var _r51FbIdx = -1, _r51FbKids = null;
+                if (_r51FbSel || _r51FbH) {
+                  try { _r51FbKids = _childNodeList(_r51FbSel, _r51FbH); } catch (_e51fk) {}
+                  if (_r51FbKids) {
+                    for (var _r51Fbi = 0; _r51Fbi < _r51FbKids.length; _r51Fbi++) {
+                      if (_r51FbKids[_r51Fbi] === child) { _r51FbIdx = _r51Fbi; break; }
+                    }
+                  }
+                  var _r51FbB = (typeof _zwPendBucket === 'function') ? _zwPendBucket(_r51FbSel, _r51FbH) : null;
+                  if (_r51FbB) {
+                    for (var _r51Fba = _r51FbB.added.length - 1; _r51Fba >= 0; _r51Fba--) {
+                      if (_r51FbB.added[_r51Fba] === child) {
+                        if (typeof _zwOcSpliceMaint === 'function') { try { _zwOcSpliceMaint(_r51FbB, _r51Fba, child); } catch (_e51fo) {} }
+                        _r51FbB.added.splice(_r51Fba, 1); break;
+                      }
+                    }
+                    if (!_r51FbB.removedSet || !_r51FbB.removedSet.has(child)) {
+                      if (_r51FbB.removedSet) _r51FbB.removedSet.add(child);
+                      _r51FbB.removed.push(child);
+                    }
+                  }
+                  try { if (globalThis._zwNotifyIteratorsRemove) globalThis._zwNotifyIteratorsRemove(child); } catch (_e51fi) {}
+                  try { if (globalThis.__zwAdjustRangesForRemove) globalThis.__zwAdjustRangesForRemove(child); } catch (_e51fr) {}
+                  var _r51FbPv = (_r51FbIdx > 0 && _r51FbKids) ? (_r51FbKids[_r51FbIdx - 1] || null) : null;
+                  var _r51FbNx = (_r51FbIdx >= 0 && _r51FbKids && _r51FbIdx + 1 < _r51FbKids.length) ? (_r51FbKids[_r51FbIdx + 1] || null) : null;
+                  _mo_notify(_r51FbSel, _r51FbH, { type: 'childList', addedNodes: [], removedNodes: [child], previousSibling: _r51FbPv, nextSibling: _r51FbNx });
+                  try {
+                    if (globalThis._zwLiveNLSync && _r51FbSel && globalThis._zwLiveNLSync[_r51FbSel]) {
+                      globalThis._zwLiveNLSync[_r51FbSel]();
+                    }
+                  } catch (_e51fl) {}
                 }
               }
               // R2994：捕获实际入树的顶层节点（fragment flatten 前取其子），供连接态传播。
