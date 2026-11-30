@@ -7316,6 +7316,114 @@
   }
   globalThis.URL = globalThis.URL || URL;
 
+  // Origin——HTML spec `Origin` 接口（origin-from-* / origin-comparison 语料面）。
+  // `new Origin()` fresh opaque（nonce 身份，互异实例恒不同源）；`Origin.from(input)` 多分派：
+  // Origin 实例→同 identity 拷贝（opaque 保 nonce＝拷贝与源 isSameOrigin true；tuple 保三元组）；
+  // URL 实例→复用解析结果 `_origin`（url crate spec-correct，'null' 即 opaque，否则拆
+  // (scheme, host, port) tuple，port 缺省→null）；string→URL 解析失败 TypeError；globalThis→
+  // 环境 origin（location.origin，'null'/缺失即 opaque）；node a/area（HTML/SVG/MathML）→
+  // href 读取链（getAttribute → xlink:href → href 形态回退）缺失/空/解析失败 TypeError；
+  // 其余一律 TypeError。实例成员 `opaque` getter、isSameOrigin（tuple 三元组等值、opaque 仅
+  // 同 nonce）、isSameSite（schemeful + registrable domain——PSL 未接，默认规则末 2 label，
+  // 语料 .example TLD 即满足；IP host 精确取原值）。
+  // https://html.spec.whatwg.org/multipage/browsers.html#dom-origin
+  var Origin = (function () {
+    var _opaqueSeq = 0;
+    // registrable domain 近似——PSL 默认规则（末 2 label）；IPv4 字面量与 IPv6（'[' 开头）
+    // 无层级语义，取原值精确比较。
+    function _zwRegistrable(host) {
+      if (!host || host.charAt(0) === '[' || /^\d+\.\d+\.\d+\.\d+$/.test(host)) return host;
+      var labels = host.split('.');
+      return labels.length <= 2 ? host : labels.slice(-2).join('.');
+    }
+    function _zwOriginInitOpaque(o) {
+      Object.defineProperty(o, '_zwOpaqueId', { value: ++_opaqueSeq, configurable: true, enumerable: false, writable: true });
+      return o;
+    }
+    function _zwOriginInitTuple(o, scheme, host, port) {
+      o._zwTuple = [scheme, host, port];
+      return o;
+    }
+    // 从 shim URL 实例拆 origin：'null'→opaque；否则按 (protocol 去冒号, hostname, port||null) tuple。
+    function _zwOriginTryUrl(o, u) {
+      var origin = u._origin;
+      if (!origin || origin === 'null') return _zwOriginInitOpaque(o);
+      var raw = __zw_parse_url(origin);
+      var p = raw ? JSON.parse(raw) : null;
+      if (!p) return _zwOriginInitOpaque(o);
+      return _zwOriginInitTuple(o, p.protocol.replace(/:$/, ''), p.hostname, p.port ? p.port : null);
+    }
+    function Origin() {
+      _zwOriginInitOpaque(this);
+    }
+    Origin.from = function (input) {
+      // ① Origin 实例→同 identity 拷贝（origin-from-origin：opaque 拷贝与源同源 true）。
+      if (input instanceof Origin) {
+        var copy = Object.create(Origin.prototype);
+        if (input._zwOpaqueId !== undefined) {
+          Object.defineProperty(copy, '_zwOpaqueId', { value: input._zwOpaqueId, configurable: true, enumerable: false, writable: true });
+        } else {
+          copy._zwTuple = input._zwTuple;
+        }
+        return copy;
+      }
+      // ② URL 实例→其 origin 通道（blob: 内嵌 origin、非特 scheme 'null' 均由 url crate 判定）。
+      if (input instanceof URL) return _zwOriginTryUrl(Object.create(Origin.prototype), input);
+      // ③ string→URL 解析（'' / 'not-valid' 等 invalid 面：解析失败 TypeError）。
+      if (typeof input === 'string') return _zwOriginTryUrl(Object.create(Origin.prototype), new URL(input));
+      // ④ 全局对象（window/worker）→环境 origin。worker 页 bare globalThis 为
+      // wctx 影子（part05/runner defineProperty(self,'globalThis') spec 语义），
+      // !== shim 词法主全局 → 以 input.globalThis === input 判 realm 全局形。
+      // origin 读 input.location（window location 与 WorkerLocation origin getter
+      // 双通道）；'null'/缺失即 opaque 环境。
+      if (input === globalThis || (input && typeof input === 'object' && input.globalThis === input)) {
+        var envOrigin = input.location && input.location.origin;
+        if (!envOrigin || envOrigin === 'null') return _zwOriginInitOpaque(Object.create(Origin.prototype));
+        return _zwOriginTryUrl(Object.create(Origin.prototype), new URL(envOrigin));
+      }
+      // ⑤ 超链元素（HTML a/area、SVG a、MathML a）→href 读取链：getAttribute('href') →
+      // xlink:href → href 形态回退（HTML accessor 缺属性返 ''、SVG SVGAnimatedString.baseVal、
+      // MathML own property）。缺失/空/解析失败 TypeError（invalidInputs 元素面）。
+      if (input && typeof input === 'object' && input.nodeType === 1 &&
+          (input.localName === 'a' || input.localName === 'area')) {
+        var href = input.getAttribute ? input.getAttribute('href') : null;
+        if (href == null && input.getAttributeNS) href = input.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
+        if (href == null || href === '') {
+          var hrefProp = input.href;
+          if (typeof hrefProp === 'string') href = hrefProp;
+          else if (hrefProp && typeof hrefProp === 'object' && typeof hrefProp.baseVal === 'string') href = hrefProp.baseVal;
+        }
+        if (typeof href !== 'string' || href === '') throw new TypeError('Origin.from: element has no href');
+        return _zwOriginTryUrl(Object.create(Origin.prototype), new URL(href));
+      }
+      // ⑥ 其余（null/undefined/number/boolean/plain object/构造器等 invalidInputs 面）TypeError。
+      throw new TypeError('Origin.from: invalid input');
+    };
+    Object.defineProperty(Origin.prototype, 'opaque', {
+      get: function () { return this._zwOpaqueId !== undefined; },
+      configurable: true,
+      enumerable: true,
+    });
+    Origin.prototype.isSameOrigin = function (other) {
+      if (!(other instanceof Origin)) return false;
+      var oOpaque = this._zwOpaqueId !== undefined || other._zwOpaqueId !== undefined;
+      if (oOpaque) return this._zwOpaqueId !== undefined && this._zwOpaqueId === other._zwOpaqueId;
+      var a = this._zwTuple, b = other._zwTuple;
+      return a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+    };
+    Origin.prototype.isSameSite = function (other) {
+      if (!(other instanceof Origin)) return false;
+      var oOpaque = this._zwOpaqueId !== undefined || other._zwOpaqueId !== undefined;
+      if (oOpaque) return this._zwOpaqueId !== undefined && this._zwOpaqueId === other._zwOpaqueId;
+      // schemeful：scheme 等值（http vs https 不同 site）+ registrable domain 等值。
+      var a = this._zwTuple, b = other._zwTuple;
+      if (a[0] !== b[0]) return false;
+      return _zwRegistrable(a[1]) === _zwRegistrable(b[1]);
+    };
+    return Origin;
+  })();
+  globalThis.Origin = globalThis.Origin || Origin;
+
   // URL.createObjectURL / revokeObjectURL——blob: URL 注册表（`<img src>` / `<a download>` /
   // 文件预览高频）。纯 JS：createObjectURL 生成 `blob:<origin>/<uuid-v4>` 并在 `_zwBlobStore`
   // 注册 Blob，

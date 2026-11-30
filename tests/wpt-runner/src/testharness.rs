@@ -4884,6 +4884,16 @@ fn net_api_case_uses_http_page(case_name: &str) -> bool {
     NET_API_CORPUS_SUBDIRS.iter().any(|dir| case_name.starts_with(dir)) && !case_name.contains("wpt_flags=https")
 }
 
+/// 刀105（wptfyi-html Origin.from）：html/browsers/origin/api 页锚 http :8000——
+/// 上游 wptserve 形态下页面 origin 与 get_host_info().ORIGIN（http://{{host}}:
+/// {{ports[http][0]}} 替换值 http://wpt.test:8000）全等；runner 默认锚
+/// https://wpt.test 与 ORIGIN 形撕裂（origin-from-global「Origin.from(globalThis)
+/// isSameOrigin(Origin.from(get_host_info().ORIGIN))」断言面）。net-api M2-S3b
+/// 页锚端口化同款先例。
+fn origin_api_case_uses_http_page(case_name: &str) -> bool {
+    case_name.starts_with("html/browsers/origin/api/")
+}
+
 /// s116：referrer corpus 页面 scheme 判定——referrer-strict-policies 前提「文档
 /// over HTTP」（断言文本与导入链均锚 http：https 文档令 `./resources` 包装导入
 /// https 化、checker 子请求成降级，origin 断言翻红）。webcrypto 同口径先例。
@@ -6299,6 +6309,7 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
         || referrer_case_uses_http_page(case_name)
         || link_style_error_case_uses_http_page(case_name)
         || crate::testharness_page_state::page_state_case_uses_http_page(case_name)
+        || origin_api_case_uses_http_page(case_name)
     {
         "http"
     } else {
@@ -6308,7 +6319,7 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
     // :9443 形态；谓词注释见 navigation_case_uses_ported_origin）。
     let page_authority = if navigation_case_uses_ported_origin(case_name) {
         "wpt.test:9443"
-    } else if net_api_case_uses_http_page(case_name) {
+    } else if net_api_case_uses_http_page(case_name) || origin_api_case_uses_http_page(case_name) {
         // net-api 二期 M2-S3b：net-api 页锚端口化 wpt.test:8000——上游 wptserve
         // 形态下 get_host_info().HTTP_ORIGIN = http://wpt.test:8000（{{ports[http][0]}}
         // 替换值）与页锚 origin 全等，同源判定不再撕裂（access-control-and-redirects

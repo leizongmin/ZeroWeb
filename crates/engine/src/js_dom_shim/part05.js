@@ -22854,7 +22854,7 @@
       'MessageEvent', 'PromiseRejectionEvent', 'ErrorEvent', 'CloseEvent', 'ProgressEvent',
       'EventSource', 'WebSocket', 'XMLHttpRequest', 'XMLHttpRequestUpload', 'XMLHttpRequestEventTarget',
       'FormData', 'Blob', 'File', 'FileList', 'FileReader', 'URLSearchParams', 'Path2D', 'TextMetrics',
-      'DOMException', 'btoa', 'atob',
+      'DOMException', 'btoa', 'atob', 'Origin',
       'ReadableStream', 'WritableStream', 'ByteLengthQueuingStrategy', 'CountQueuingStrategy',
       'BroadcastChannel', 'ArrayBuffer', 'Int8Array', 'Uint8Array', 'Uint8ClampedArray',
       'Int16Array', 'Uint16Array', 'Int32Array', 'Uint32Array', 'Float16Array', 'Float32Array',
