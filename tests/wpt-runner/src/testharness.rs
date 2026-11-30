@@ -10029,8 +10029,11 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
     }
 
     let html = prepare_harness_html(source, harness_source, inline_extras, wpt_root, case_name);
-    // R130：crash 用例判定（prepare_harness_html 同款判定——无 testharness 引用的纯脚本页）。
-    let has_harness_ref = source.contains("/resources/testharness.js") || source.contains("testharnessreport.js");
+    // R130：crash 用例判定（prepare_harness_html 同款判定——无 testharness.js 引用的
+    // 纯脚本页）。k111：report-only 页（引 report 不引 testharness.js）harness 占
+    // report 位后同享 crash PASS 语义——原 `|| report` 使该形页落 Timeout 伪失败
+    //（脚本正常完成后无独立 completion 通道的盲区，见 prepare_harness_html k111 注）。
+    let has_harness_ref = source.contains("/resources/testharness.js");
     let scripts = zero_engine::extract_page_scripts(&html);
     let script_lengths = scripts
         .iter()
@@ -11199,9 +11202,16 @@ fn prepare_harness_html(
     // 对无 testharness 引用的用例：预置 harness 内联（插首部——先于用例脚本执行），
     // 用例脚本跑完 0 注册测试 + all_done 后 phase=4，下方 run 路径对「completed
     // without reporting registered tests」按页面脚本未抛错 = PASS 计（crash 语义）。
-    let has_harness_ref = source.contains("/resources/testharness.js") || source.contains("testharnessreport.js");
-    let mut html = if has_harness_ref {
+    // k111：`|| testharnessreport.js` 让 report-only 页（引 report 不引 testharness.js
+    //——domxpath/xpath-evaluate-crash.html 上游形态）进 testharness.js replace 分支
+    // 却标签 miss → harness 整块丢失 → 0 声明页无 completion 通道 30s 伪 Timeout
+    //（脚本抛错时 run_page_scripts_strict 报错为终态掩盖了此盲区）。report 标签在
+    // 时 harness 直接占 report 位（下方 report 清空 replace 随之 miss 无操作，script
+    // 元素总数不变——s354 序号对齐保住）。
+    let mut html = if source.contains("/resources/testharness.js") {
         replace_script_source(source, "/resources/testharness.js", &harness)
+    } else if source.contains("/resources/testharnessreport.js") {
+        replace_script_source(source, "/resources/testharnessreport.js", &harness)
     } else {
         inject_harness_script_before_page_scripts(source, &harness)
     };
