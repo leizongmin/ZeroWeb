@@ -48,6 +48,8 @@ wrapper 后 Map miss → `report(err, null)` → 主窗 fallback（part03:20335-
 
 P Δ +61＝+3 真实（三翻转）＋58 截断噪声（页预算截断落位浮动，F 集权威）。
 
+**HEAD 复验（rebase 后自动闭合）**：rebase 落上游 css 刀k187 `.rs` 域（js_dom_bridge/style-system，与 shim 零相交），HEAD 重建 bin `439078a6739389c5052e2e2fd4923ed4`（BUILD 1m04s rc=0），双靶页 solo 复验 MutationObserver-document 4/4＋Event-dispatch-throwing-multiple-globals 2/2 恒等（/tmp/k107-rv-{mo,ed}.log）。
+
 ## 双席协调
 
 兄弟席注记「合并树五腿电池待 writer 席收口后发射、核验席不抢先」——本席收口兑现（其判读 bin 03a992cb 即合并树预演，MO-document 4/4 已预证）。part01 双席 hunk 域不相交（兄弟 3670-3980／本席 9082-10202），双刀字节共存工作树由本席一并收口提交。/tmp 工件：writer k107-*／核验 k107v-* 分域；判读回执 /tmp/k107-battery-verdict.md（v2，根因订正＋漂移教训）。
