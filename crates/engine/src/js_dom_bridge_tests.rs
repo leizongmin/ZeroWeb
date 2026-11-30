@@ -522,3 +522,9 @@ include!("js_dom_bridge_tests/part199_k187_calc_size_endpoint_pins.rs");
 // 刀 k188（2026-11-30）：逻辑尺寸属性支持性注册面——known_properties 补六
 // 属性，CSS.supports(prop, val) 前置门解锁（css-logical-1 §5）。
 include!("js_dom_bridge_tests/part200_k188_logical_size_supports_pins.rs");
+
+// 刀 k114'（2026-12-01）：DOMParser XML mime well-formedness 前置校验＋
+// parsererror 错误文档合成常驻钉（畸形谱 error-doc 形/DOCTYPE SystemLiteral/
+// PI-only firstChild/CDATA 代理归一化/内部子集 doctype face＋实体展开/
+// HTML mime 零变化守卫）。
+include!("js_dom_bridge_tests/part201_k114_parsererror_pins.rs");

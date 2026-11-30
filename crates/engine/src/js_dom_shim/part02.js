@@ -6778,6 +6778,347 @@
     var ess = e ? e[1] : '';
     return ess === 'text/xml' || ess === 'application/xml' || /\/[a-z0-9._-]+\+xml$/.test(ess);
   };
+  // 刀114'（wptfyi-dom，domparsing parsererror 簇 22F＋CDATA 代理 2F）：XML mime
+  // well-formedness 前置校验（XML 1.0 §2.8 根元素唯一＋嵌套匹配＋属性引号＋
+  // QName/xmlns 约束＋实体引用声明性）——parseFromString XML mime 步骤「解析
+  // 失败 → 返回 <parsererror> 错误文档」（Firefox 形：documentElement＝mozilla
+  // ns parsererror 根；根前非元素节点 PI/注释保留＝Blink 兼容 hybrid，PI-attributes
+  // xml-parser 源 firstChild PI 断言依赖）。HTML mime 不校验零变化。
+  // https://www.w3.org/TR/xml/#sec-well-formed
+  // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-domparser-parsefromstring
+  function _zwXmlEsc114(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  function _zwXmlWf114(src) {
+    var res = { err: null, prolog: '', entities: {}, subsetSpan: null, doctype: null };
+    var n = src.length, i = 0;
+    var stack = [];
+    // xml 前缀按 XML ns §4 隐式绑定（xml:lang 等保留前缀面）
+    var nsChain = [{ xml: 'http://www.w3.org/XML/1998/namespace' }];
+    var sawRoot = false, rootClosed = false;
+    function _w(c) { return c === ' ' || c === '\t' || c === '\n' || c === '\r'; }
+    function _startOk(c) {
+      return c === '_' || c === ':' || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+        || (c >= 'À' && c <= 'Ö') || (c >= 'Ø' && c <= 'ö')
+        || (c >= 'ø' && c <= '˿') || (c >= 'Ͱ' && c <= 'ͽ')
+        || (c >= 'Ϳ' && c <= '῿') || (c >= '‌' && c <= '‍')
+        || (c >= '⁰' && c <= '↏') || (c >= 'Ⰰ' && c <= '⿯')
+        || (c >= '、' && c <= '퟿') || (c >= '豈' && c <= '﷏')
+        || (c >= 'ﷰ' && c <= '�');
+    }
+    function _charOk(c) {
+      return _startOk(c) || c === '-' || c === '.' || (c >= '0' && c <= '9')
+        || c === '·' || (c >= '̀' && c <= 'ͯ') || (c >= '‿' && c <= '⁀')
+        || (c >= '\uD800' && c <= '\uDFFF');
+    }
+    function _skipWs() { while (i < n && _w(src[i])) i++; }
+    function _readName() {
+      if (i >= n || !_startOk(src[i])) return null;
+      var s = i++;
+      while (i < n && _charOk(src[i])) i++;
+      return src.slice(s, i);
+    }
+    function _readQ() {
+      var q = src[i];
+      if (q !== '"' && q !== "'") return null;
+      var s = ++i;
+      while (i < n && src[i] !== q) i++;
+      if (i >= n) return null;
+      var v = src.slice(s, i);
+      i++;
+      return v;
+    }
+    function _qnameOk(qn) {
+      var parts = qn.split(':');
+      if (parts.length > 2) return false;
+      return !(parts.length === 2 && (!parts[0] || !parts[1]));
+    }
+    function _lookup(p) {
+      for (var k = nsChain.length - 1; k >= 0; k--) {
+        if (p in nsChain[k]) return nsChain[k][p];
+      }
+      return undefined;
+    }
+    function _fail(msg) { res.err = msg; return res; }
+    // 内部子集扫描（'[', ']' 已消费外层；收 ENTITY 值表＋PI/注释/其他声明跳过）
+    function _subset() {
+      var ss = i - 1;
+      while (i < n) {
+        if (src[i] === ']') { i++; res.subsetSpan = [ss, i]; _skipWs(); return src[i] === '>' ? (i++, true) : (res.err = 'malformed DOCTYPE', false); }
+        if (src.slice(i, i + 4) === '<!--') {
+          var c2 = src.indexOf('-->', i + 4);
+          if (c2 === -1) { res.err = 'unterminated comment in DTD'; return false; }
+          i = c2 + 3;
+          continue;
+        }
+        if (src[i] === '<' && src[i + 1] === '?') {
+          var p2 = src.indexOf('?>', i + 2);
+          if (p2 === -1) { res.err = 'unterminated PI in DTD'; return false; }
+          i = p2 + 2;
+          continue;
+        }
+        if (src.slice(i, i + 8) === '<!ENTITY') {
+          i += 8;
+          _skipWs();
+          var isPE = false;
+          if (src[i] === '%') { isPE = true; i++; _skipWs(); }
+          var en = _readName();
+          if (!en) { res.err = 'malformed ENTITY name'; return false; }
+          _skipWs();
+          if (src[i] === '"' || src[i] === "'") {
+            var ev = _readQ();
+            if (ev === null) { res.err = 'unterminated ENTITY value'; return false; }
+            if (!isPE) res.entities[en] = ev;
+            var ge = src.indexOf('>', i);
+            if (ge === -1) { res.err = 'unterminated ENTITY declaration'; return false; }
+            i = ge + 1;
+            continue;
+          }
+          if (src.slice(i, i + 6) === 'SYSTEM') { i += 6; _skipWs(); if (_readQ() === null) { res.err = 'malformed SYSTEM id'; return false; } }
+          else if (src.slice(i, i + 6) === 'PUBLIC') {
+            i += 6; _skipWs();
+            if (_readQ() === null) { res.err = 'malformed PUBLIC id'; return false; }
+            _skipWs();
+            if (_readQ() === null) { res.err = 'malformed SYSTEM id'; return false; }
+          } else { res.err = 'malformed ENTITY declaration'; return false; }
+          _skipWs();
+          if (src[i] !== '>') { res.err = 'malformed ENTITY declaration'; return false; }
+          i++;
+          continue;
+        }
+        if (src[i] === '<' && src[i + 1] === '!') {
+          var g2 = src.indexOf('>', i);
+          if (g2 === -1) { res.err = 'unterminated DTD declaration'; return false; }
+          i = g2 + 1;
+          continue;
+        }
+        if (src[i] === '%') {
+          var p3 = src.indexOf(';', i);
+          if (p3 === -1) { res.err = 'unterminated parameter entity'; return false; }
+          i = p3 + 1;
+          continue;
+        }
+        if (_w(src[i])) { i++; continue; }
+        res.err = 'unexpected content in DTD';
+        return false;
+      }
+      res.err = 'unterminated internal subset';
+      return false;
+    }
+    while (i < n) {
+      if (src[i] !== '<') {
+        var ts = i;
+        while (i < n && src[i] !== '<') i++;
+        var txt = src.slice(ts, i);
+        if (stack.length === 0) {
+          if (/[^ \t\r\n]/.test(txt)) {
+            return _fail(sawRoot ? 'content after the root element' : 'content before the root element');
+          }
+        } else {
+          if (txt.indexOf(']]>') !== -1) return _fail('"]]>" is not allowed in text content');
+          var amp = txt.indexOf('&');
+          while (amp !== -1) {
+            var semi = txt.indexOf(';', amp);
+            if (semi === -1) return _fail('unterminated entity reference');
+            var ref = txt.slice(amp + 1, semi);
+            if (!/^#[0-9]+$/.test(ref) && !/^#[xX][0-9a-fA-F]+$/.test(ref)
+                && ref !== 'amp' && ref !== 'lt' && ref !== 'gt' && ref !== 'quot' && ref !== 'apos'
+                && !Object.prototype.hasOwnProperty.call(res.entities, ref)) {
+              return _fail('undeclared entity reference &' + ref + ';');
+            }
+            amp = txt.indexOf('&', semi + 1);
+          }
+        }
+        continue;
+      }
+      if (src.slice(i, i + 4) === '<!--') {
+        var c1 = src.indexOf('-->', i + 4);
+        if (c1 === -1) return _fail('unterminated comment');
+        if (!sawRoot) res.prolog += src.slice(i, c1 + 3);
+        i = c1 + 3;
+        continue;
+      }
+      if (src.slice(i, i + 9) === '<![CDATA[') {
+        if (stack.length === 0) return _fail('CDATA section outside the root element');
+        var d1 = src.indexOf(']]>', i + 9);
+        if (d1 === -1) return _fail('unterminated CDATA section');
+        i = d1 + 3;
+        continue;
+      }
+      if (src[i + 1] === '?') {
+        var p1 = src.indexOf('?>', i + 2);
+        if (p1 === -1) return _fail('unterminated processing instruction');
+        // XML 声明（首部 '<?xml'）不是 PI（spec XML §2.8——target 恰 'xml' 判定，
+        // 不得误吞 'xmlfoo' 类 PI target）
+        var _piT = /^<\?([A-Za-z_][^\s?]*)(?:[\s]|$)/.exec(src.slice(i, i + 64));
+        if (!sawRoot && !(_piT && _piT[1] === 'xml' && i === 0)) res.prolog += src.slice(i, p1 + 2);
+        i = p1 + 2;
+        continue;
+      }
+      if (src[i + 1] === '!') {
+        if (sawRoot) return _fail('markup declaration after the root element');
+        if (src.slice(i, i + 9) !== '<!DOCTYPE') return _fail('unsupported markup declaration');
+        i += 9;
+        _skipWs();
+        var dnm = _readName();
+        if (!dnm || !_qnameOk(dnm)) return _fail('malformed DOCTYPE name');
+        res.doctype = { name: dnm, publicId: '', systemId: '' };
+        _skipWs();
+        if (src[i] === '[') { i++; if (!_subset()) return res; continue; }
+        if (src[i] === '>') { i++; continue; }
+        if (src.slice(i, i + 6) === 'SYSTEM') {
+          i += 6; _skipWs();
+          var sy = _readQ();
+          if (sy === null) return _fail('malformed SYSTEM identifier');
+          res.doctype.systemId = sy;
+          _skipWs();
+          if (src[i] !== '>') return _fail('malformed DOCTYPE');
+          i++;
+          continue;
+        }
+        if (src.slice(i, i + 6) === 'PUBLIC') {
+          i += 6; _skipWs();
+          var pb = _readQ();
+          if (pb === null) return _fail('malformed PUBLIC identifier');
+          res.doctype.publicId = pb;
+          _skipWs();
+          // PUBLIC 必须跟 SystemLiteral（XML 1.0 §2.8 ExternalID——doctype
+          // 语料「ommitted System Id」面）
+          if (src[i] === '>') return _fail('PUBLIC doctype is missing the SYSTEM identifier');
+          if (src[i] === '[') { i++; if (!_subset()) return res; continue; }
+          var sy2 = _readQ();
+          if (sy2 === null) return _fail('malformed SYSTEM identifier in PUBLIC doctype');
+          res.doctype.systemId = sy2;
+          _skipWs();
+          if (src[i] === '[') { i++; if (!_subset()) return res; continue; }
+          if (src[i] !== '>') return _fail('malformed DOCTYPE');
+          i++;
+          continue;
+        }
+        return _fail('malformed DOCTYPE');
+      }
+      if (src[i + 1] === '/') {
+        if (!sawRoot || stack.length === 0) return _fail('end tag without matching start tag');
+        i += 2;
+        var etn = _readName();
+        if (!etn || !_qnameOk(etn)) return _fail('malformed end tag');
+        _skipWs();
+        if (src[i] !== '>') return _fail('malformed end tag');
+        i++;
+        var top = stack.pop();
+        nsChain.pop();
+        if (top !== etn) return _fail('mismatched end tag: expected </' + top + '>, got </' + etn + '>');
+        if (stack.length === 0) rootClosed = true;
+        continue;
+      }
+      if (rootClosed) return _fail('content after the root element');
+      i++;
+      var tn = _readName();
+      if (!tn || !_qnameOk(tn)) return _fail('malformed start tag');
+      var tnParts = tn.split(':');
+      if (tnParts.length === 2 && tnParts[0] === 'xmlns') return _fail('reserved prefix xmlns on element');
+      var attrs = [], decls = [], seen = {}, selfClose = false;
+      while (true) {
+        _skipWs();
+        if (i >= n) return _fail('unterminated start tag');
+        if (src[i] === '>') { i++; break; }
+        if (src[i] === '/') {
+          i++;
+          if (src[i] !== '>') return _fail('malformed start tag');
+          i++;
+          selfClose = true;
+          break;
+        }
+        var an = _readName();
+        if (!an || !_qnameOk(an)) return _fail('malformed attribute name');
+        if (Object.prototype.hasOwnProperty.call(seen, an)) return _fail('duplicate attribute ' + an);
+        seen[an] = true;
+        var aParts = an.split(':');
+        // xmlns 前缀为保留前缀（XML ns §3——xmlns:xmlns 声明非法；xmlns:* 值空串
+        // 非法在下方 decls 臂）
+        if (aParts.length === 2 && aParts[0] === 'xmlns' && aParts[1] === 'xmlns') {
+          return _fail('reserved prefix xmlns cannot be declared');
+        }
+        _skipWs();
+        if (src[i] !== '=') return _fail('attribute ' + an + ' has no value');
+        i++;
+        _skipWs();
+        var av = _readQ();
+        if (av === null) return _fail('attribute value must be quoted');
+        if (av.indexOf('<') !== -1) return _fail('"<" is not allowed in attribute values');
+        attrs.push(aParts);
+        if (an === 'xmlns') decls.push(['', av]);
+        else if (aParts.length === 2 && aParts[0] === 'xmlns' && aParts[1] !== 'xmlns') {
+          if (av === '') return _fail('prefix ' + aParts[1] + ' bound to empty namespace URI');
+          decls.push([aParts[1], av]);
+        }
+      }
+      nsChain.push({});
+      for (var di = 0; di < decls.length; di++) nsChain[nsChain.length - 1][decls[di][0]] = decls[di][1];
+      if (tnParts.length === 2 && _lookup(tnParts[0]) === undefined) {
+        return _fail('undeclared namespace prefix ' + JSON.stringify(tnParts[0]));
+      }
+      for (var ai = 0; ai < attrs.length; ai++) {
+        if (attrs[ai].length === 2 && attrs[ai][0] !== 'xmlns' && _lookup(attrs[ai][0]) === undefined) {
+          return _fail('undeclared namespace prefix ' + JSON.stringify(attrs[ai][0]));
+        }
+      }
+      if (!sawRoot) { sawRoot = true; res.prolog = res.prolog || ''; }
+      if (selfClose) {
+        nsChain.pop();
+        if (stack.length === 0) rootClosed = true;
+      } else {
+        stack.push(tn);
+      }
+    }
+    if (stack.length > 0) return _fail('unclosed element(s): ' + stack.join(', '));
+    if (!sawRoot) return _fail('no root element found');
+    return res;
+  }
+  // 合法路径归一化（HTML 管线差异面补偿——解析前源串变换）：①doctype 内部子集
+  // 剥除（HTML tokenizer doctype 态无子集概念，首个 '>' 截断污染流）②CDATA 段
+  // 展开为转义文本（HTML 解析器非 svg 集成点把 CDATA 落 bogus comment，
+  // textContent 面丢失）③内部子集 ENTITY 引用展开（HTML 解析器无该实体表）
+  // ④孤立代理 → U+FFFD（XML 1.0 char 范围不含代理；crbug.com/40814739 Chrome
+  // 宽容替换形）。无差异源串原样返回（恒等快路径）。
+  function _zwXmlNorm114(src, scan) {
+    var out = src;
+    if (scan.subsetSpan) out = out.slice(0, scan.subsetSpan[0]) + out.slice(scan.subsetSpan[1]);
+    if (out.indexOf('<![CDATA[') !== -1) {
+      var parts = [], k = 0;
+      while (true) {
+        var s2 = out.indexOf('<![CDATA[', k);
+        if (s2 === -1) { parts.push(out.slice(k)); break; }
+        parts.push(out.slice(k, s2));
+        var e2 = out.indexOf(']]>', s2 + 9);
+        if (e2 === -1) { parts.push(out.slice(s2)); break; }
+        parts.push(_zwXmlEsc114(out.slice(s2 + 9, e2)));
+        k = e2 + 3;
+      }
+      out = parts.join('');
+    }
+    var ent = scan.entities, names = Object.keys(ent);
+    if (names.length && out.indexOf('&') !== -1) {
+      out = out.replace(/&([A-Za-z_][\w.-]*);/g, function (m, nm) {
+        return Object.prototype.hasOwnProperty.call(ent, nm) ? _zwXmlEsc114(ent[nm]) : m;
+      });
+    }
+    if (/[\uD800-\uDFFF]/.test(out)) {
+      var codes = [], m2 = out.split('');
+      for (var j = 0; j < m2.length; j++) {
+        var cu = m2[j];
+        if (cu >= '\uD800' && cu <= '\uDBFF') {
+          var nx = m2[j + 1];
+          if (nx >= '\uDC00' && nx <= '\uDFFF') { codes.push(cu, nx); j++; }
+          else codes.push('�');
+        } else if (cu >= '\uDC00' && cu <= '\uDFFF') {
+          codes.push('�');
+        } else codes.push(cu);
+      }
+      out = codes.join('');
+    }
+    return out;
+  }
   // 刀112'：构造器实例化时标记创建窗 URL（spec DOMParser 构造——parseFromString
   // 产物 URL＝构造器关联 realm 的 document URL；url-moretests「Parent/Child window」
   // 「crossing navigation」族断言实例创建窗归属，跨窗 prototype 借用不改变实例
@@ -6819,6 +7160,23 @@
     //（domparsing 全域 grep 无 arity/空解析断言）。
     // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-domparser-parsefromstring
     var html = String(str);
+    // 刀114'：XML mime well-formedness 前置校验（HTML mime 不进零变化）。失败 →
+    // 错误文档源串替换（prolog PI/注释保留＋mozilla ns parsererror 根）；合法 →
+    // 归一化（子集剥除/CDATA 展开/ENTITY 展开/代理替换）后走既有 HTML 管线。
+    var _wf114 = null;
+    if (_mt110 !== 'text/html') {
+      _wf114 = _zwXmlWf114(html);
+      if (_wf114.err) {
+        html = _wf114.prolog
+          + '<parsererror xmlns="http://www.mozilla.org/newlayout/xml/parsererror.xml">'
+          + _zwXmlEsc114(_wf114.err) + '\n'
+          + _zwXmlEsc114(html.slice(0, 400))
+          + '</parsererror>';
+        _wf114 = null;
+      } else {
+        html = _zwXmlNorm114(html, _wf114);
+      }
+    }
     var d = new _zwParsedDoc(html);
     // 刀110'：instanceof Document 外科面（原型桥撤桥教训在案——原型链接管
     // 破 getter-only accessor 遮断面，solo2 九红实证）。静态 [[HasInstance]]
@@ -7187,6 +7545,24 @@
       return pi;
     };
     d._zwIsXml = !d._htmlDoc;
+    // 刀114'：doc.doctype face（XML mime 扫描产物——internal-subset/doctype 语料
+    // DocumentType name/publicId/systemId 断言面；HTML mime 不设零变化，R128
+    // cloneNode 臂不受扰）。DocumentType 无 id 时恒 ''（spec DOM 界面 DOMString）。
+    // https://dom.spec.whatwg.org/#interface-documenttype
+    if (_wf114 && _wf114.doctype) {
+      try {
+        _zwK91Set(d, 'doctype', {
+          nodeType: 10,
+          nodeName: _wf114.doctype.name,
+          name: _wf114.doctype.name,
+          publicId: _wf114.doctype.publicId || '',
+          systemId: _wf114.doctype.systemId || '',
+          ownerDocument: d,
+          parentNode: null,
+          childNodes: [],
+        });
+      } catch (_e114dt) {}
+    }
     Object.defineProperty(d, 'firstChild', {
       get: function () {
         if (!d._zwIsXml) return d.documentElement;
