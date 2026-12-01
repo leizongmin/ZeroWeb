@@ -1347,6 +1347,9 @@ fn apply_replaced_element_sizing(
 
     // R5539：CSS 指定比折算旗（见 R3800 表调用后的清比臂）。
     let mut r5538_ar_folded = false;
+    // k213：scoped 传递已写终值旗（R3800 表跳过——表把存储 size 当 content 固有
+    // 折 frame ＋按残留比重推，会对本臂 border-box 终值双重计数改写）。
+    let mut k213_handled = false;
     match (attr_w, attr_h) {
         (Some(w), Some(h)) if w > 0.0 && h > 0.0 => {
             // 两个属性都有：设置固有尺寸（当 CSS 为 auto 时）
@@ -1368,12 +1371,148 @@ fn apply_replaced_element_sizing(
                 taffy_style.aspect_ratio = Some(w / h);
             }
 
+            // k213（css-sizing-4 §4.1 preferred aspect ratio scope + §4.2 automatic
+            // sizes + §4.4 min/max transfers）：CSS 声明比（裸 <ratio> 或 auto <ratio>）
+            // 的 img、恰一轴 CSS definite（含 hint；双 auto 时恰一轴 definite max）——
+            // 该轴为 ratio-determining：传递操作数 = used border-box（box-sizing 折算
+            // ＋min/max 钳＋content floor max(0, box−frame)）；ratio-dependent 轴按比
+            // 传递后各自 floor。scope：裸 <ratio> 传递随 box-sizing 指定盒（border-box
+            // → border 单位），auto <ratio> 恒 content 单位（spec「content box
+            // dimensions always」）。操作数取 floor 后 used 尺寸（Chrome headless 16/16
+            // oracle 钉死：squashed #2 h20→used 40→w 40×2=80、#6 attr 20→used 40→
+            // h 80；dimensions #2 border-box h=100/2=50、#3/#4 content 100×2.5+40=290）。
+            // 下方 s283/R3796/R4165 近似臂对已处理形跳过（R4165 attr_h+frame 恰在
+            // frame_x=0 且属性比=传递比时同值）。kill-switch `ZW_K213=0`。
+            // https://drafts.csswg.org/css-sizing-4/#aspect-ratio
+            if std::env::var("ZW_K213").as_deref() != Ok("0") && tag == "img" && computed.aspect_ratio.is_some() {
+                let css_w_def = resolve_tree_definite_real_length(&computed.width, computed);
+                let css_h_def = resolve_tree_definite_real_length(&computed.height, computed);
+                let max_w_def = resolve_tree_definite_real_length(&computed.max_width, computed);
+                let max_h_def = resolve_tree_definite_real_length(&computed.max_height, computed);
+                let w_plain_auto = matches!(computed.width, LengthValue::Auto);
+                let h_plain_auto = matches!(computed.height, LengthValue::Auto);
+                // 驱动轴 = 有 CSS 指定的轴（双 auto 时有 definite max 的轴，属性值供
+                // 指定值）；driven 轴须 plain Auto——关键字尺寸属 R3796/R5048 域不接。
+                let driver_is_h = match (&css_w_def, &css_h_def) {
+                    (Some(_), None) if h_plain_auto => Some(false),
+                    (None, Some(_)) if w_plain_auto => Some(true),
+                    (None, None) if w_plain_auto && h_plain_auto => match (&max_w_def, &max_h_def) {
+                        (Some(_), None) => Some(false),
+                        (None, Some(_)) => Some(true),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some(driver_is_h) = driver_is_h
+                    && let Some(ratio) = if computed.aspect_ratio_auto {
+                        // auto <ratio>：R2440 已换自然比（无解码时为 converter 指定比）
+                        taffy_style.aspect_ratio
+                    } else {
+                        computed.aspect_ratio
+                    }
+                    .filter(|&r| r > 0.0)
+                {
+                    let (fx, fy) = frame_size(computed);
+                    let border_of = |v: f32, f: f32| match computed.box_sizing {
+                        zero_style_system::property::types::BoxSizingValue::BorderBox => v,
+                        _ => v + f,
+                    };
+                    // determined 轴：CSS 指定值（双 auto max 形回落 attr CSS 值）→
+                    // 钳 min/max → floor content≥0（border ≥ frame）。
+                    let (drv_border, drv_frame, drn_frame, driven_is_w) = if driver_is_h {
+                        let mut b = border_of(css_h_def.unwrap_or(h).max(0.0), fy);
+                        if let Some(mn) = resolve_tree_definite_real_length(&computed.min_height, computed) {
+                            b = b.max(border_of(mn, fy));
+                        }
+                        if let Some(mx) = max_h_def {
+                            b = b.min(border_of(mx, fy));
+                        }
+                        (b.max(fy), fy, fx, true)
+                    } else {
+                        let mut b = border_of(css_w_def.unwrap_or(w).max(0.0), fx);
+                        if let Some(mn) = resolve_tree_definite_real_length(&computed.min_width, computed) {
+                            b = b.max(border_of(mn, fx));
+                        }
+                        if let Some(mx) = max_w_def {
+                            b = b.min(border_of(mx, fx));
+                        }
+                        (b.max(fx), fx, fy, false)
+                    };
+                    let content_scope = computed.aspect_ratio_auto;
+                    let mut drn_border = if content_scope {
+                        let drv_content = (drv_border - drv_frame).max(0.0);
+                        let drn_content = if driven_is_w {
+                            drv_content * ratio
+                        } else {
+                            drv_content / ratio
+                        };
+                        drn_content + drn_frame
+                    } else {
+                        match computed.box_sizing {
+                            zero_style_system::property::types::BoxSizingValue::BorderBox => {
+                                if driven_is_w {
+                                    drv_border * ratio
+                                } else {
+                                    drv_border / ratio
+                                }
+                            }
+                            _ => {
+                                let drv_content = (drv_border - drv_frame).max(0.0);
+                                let drn_content = if driven_is_w {
+                                    drv_content * ratio
+                                } else {
+                                    drv_content / ratio
+                                };
+                                drn_content + drn_frame
+                            }
+                        }
+                    };
+                    {
+                        let (mn, mx, f) = if driven_is_w {
+                            (
+                                resolve_tree_definite_real_length(&computed.min_width, computed),
+                                max_w_def,
+                                fx,
+                            )
+                        } else {
+                            (
+                                resolve_tree_definite_real_length(&computed.min_height, computed),
+                                max_h_def,
+                                fy,
+                            )
+                        };
+                        if let Some(mn) = mn {
+                            drn_border = drn_border.max(border_of(mn, f));
+                        }
+                        if let Some(mx) = mx {
+                            drn_border = drn_border.min(border_of(mx, f));
+                        }
+                    }
+                    drn_border = drn_border.max(drn_frame);
+                    let to_css = |v: f32, f: f32| match computed.box_sizing {
+                        zero_style_system::property::types::BoxSizingValue::BorderBox => v,
+                        _ => (v - f).max(0.0),
+                    };
+                    if driven_is_w {
+                        taffy_style.size.width = taffy::style::Dimension::length(to_css(drn_border, fx));
+                        taffy_style.size.height = taffy::style::Dimension::length(to_css(drv_border, fy));
+                    } else {
+                        taffy_style.size.width = taffy::style::Dimension::length(to_css(drv_border, fx));
+                        taffy_style.size.height = taffy::style::Dimension::length(to_css(drn_border, fy));
+                    }
+                    // 双轴已 definite：清 taffy 残留比（R5539 同语义，防 leaf.rs 比强制
+                    // 线以 border 单位再推导）。
+                    taffy_style.aspect_ratio = None;
+                    k213_handled = true;
+                }
+            }
+
             // CSS §10 替换元素尺寸：auto 侧从显式侧按固有宽高比推导（而非直接用 HTML
             // 绝对值）。仅当两侧 CSS 都 auto 时用 HTML 固有尺寸；一侧显式（可为 %）时，
             // auto 侧由 taffy 按 aspect_ratio 从显式侧解析后推导。R784：旧实现 auto 侧
             // 无条件设为 HTML 属性值，致 <canvas width=10 height=10 style="height:100%">
             // 的 width 仍为 HTML 值 10（应按 1:1 比例从 height 100px 推导为 100px）。
-            if css_w_auto && css_h_auto {
+            if !k213_handled && css_w_auto && css_h_auto {
                 // s283（html-semantics M2）：img 免 attr 直写 definite——width/height
                 // 属性已按 HTML dimension attributes 映射 presentational hint
                 //（style-system img 臂，author origin (0,0,0)）进级联，可被作者规则
@@ -1454,7 +1593,8 @@ fn apply_replaced_element_sizing(
                     taffy_style.size.height = taffy::style::Dimension::length(used_h.max(0.5));
                     taffy_style.size.width = taffy::style::Dimension::length(w.max(0.5));
                 }
-            } else if css_h_auto
+            } else if !k213_handled
+                && css_h_auto
                 && matches!(
                     computed.box_sizing,
                     zero_style_system::property::types::BoxSizingValue::BorderBox
@@ -2279,7 +2419,9 @@ fn apply_replaced_element_sizing(
         .parent_node(dom_id)
         .and_then(|p| styles.get(&p))
         .is_some_and(|ps| matches!(ps.display, DisplayValue::Flex | DisplayValue::InlineFlex));
-    if !no_ratio_fired && !parent_is_flex_ctx {
+    if !no_ratio_fired && !parent_is_flex_ctx && !k213_handled {
+        // k213 已按 box-sizing 口径产出双轴 definite 终值并自行钳过 min/max；表以
+        // content 固有起手会双重加 frame ＋按被清比重推，故跳过。
         apply_replaced_min_max_constraint_table(taffy_style, computed, stored_is_content_intrinsic, r5538_ar_folded);
     }
     // R5539（css-sizing-4 §4.1 + CSS2 §10.4）：CSS 指定比已在 R5538 域折算进 definite
