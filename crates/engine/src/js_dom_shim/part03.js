@@ -12697,6 +12697,14 @@
       throw new globalThis.TypeError(
         "Failed to execute 'matches' on 'Element': 1 argument required, but only 0 present.");
     }
+    // 刀116（wptfyi-html）：R5233 同款 JS 侧特判（plain 世界臂——trap 世界 part04
+    // 匹配特判先于本原型零可达）。`:popover-open` 在 `selector_is_valid` 表外
+    //（query.rs parse_pseudo Free 域拒臂）会误抛 SyntaxError。M-world plain 元素无
+    // (key, sel, handle) 身份、不可进 `_zwTopLayer`（R3071 状态机 trap 域）——
+    // 恒不匹配＝合法解析零命中语义（popover-active-document 第二断言
+    // `matches(':popover-open')` false 钉面）。
+    // https://html.spec.whatwg.org/multipage/popover.html#the-popover-open-pseudo-class
+    if (String(sel) === ':popover-open') return false;
     if (typeof __zw_selector_valid === 'function' && __zw_selector_valid(String(sel)) !== '1') {
       throw new (globalThis.DOMException || Error)(
         "'" + String(sel) + "' is not a valid selector.", 'SyntaxError');
