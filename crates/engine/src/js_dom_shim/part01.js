@@ -17826,6 +17826,17 @@
   globalThis.self = globalThis;
   globalThis.top = globalThis;
   globalThis.parent = globalThis;
+  // k118（wptfyi-dom throw-on-dynamic-markup-insertion counter 腿）：顶层 `window.frameElement`
+  // 恒 null（spec window-object #dom-frame-element——顶层 browsing context 无帧容器）。
+  // 缺属性时页面裸引用 `frameElement`（对象字面量 shorthand）直接 ReferenceError——
+  // counter-reactions 助手 `return {frameElement, window, ...}` 整页 11 案全灭即此根因
+  //（wpt-runner 主页恒顶层，null 值即真语义；iframe 子窗的 frameElement 元素指向面
+  // 为独立域，本片不落——FIXME: iframe win `frameElement` 指向宿主 iframe 元素）。
+  // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-frameelement
+  Object.defineProperty(globalThis, 'frameElement', {
+    enumerable: true, configurable: true,
+    get: function () { return null; },
+  });
   // R177（js-dom M4）：`window.frames`（HTML spec「window named access」的索引访问面
   // ——`frames[i]` = 文档树内第 i 个 iframe 的 contentWindow，`frames.length` = iframe
   // 数）。spec 上 `window.frames === window`（self 别名），真浏览器的索引/getter 语义

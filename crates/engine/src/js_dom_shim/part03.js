@@ -33339,6 +33339,15 @@ return e;
           throw new (globalThis.DOMException || Error)(
             "Failed to execute 'write' on 'Document': This document is an XML document.", 'InvalidStateError');
         }
+        // k118（wptfyi-dom throw-on-dynamic-markup-insertion counter）：parser 同步
+        // 构造 CE（ctor 体＋observed attr 初始 reactions，下方升级走查的置位窗）期间
+        // counter>0 → 本 doc 的 write 抛 InvalidStateError，且不得解析/插入任何内容
+        //（语料断言面 `querySelector('b') === null`＋innerHTML 无 'some text'）。
+        // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#throw-on-dynamic-markup-insertion-counter
+        if ((Number(doc._zwThrowOnDynK118) || 0) > 0) {
+          throw new (globalThis.DOMException || Error)(
+            "Failed to execute 'write' on 'Document': A custom element is being synchronously constructed or its custom element reactions are being processed.", 'InvalidStateError');
+        }
         if (!s) return;
         ensureTree();
         // s180/gethtml（M3 Batch 2，whatwg/dom#831）：parseHTMLUnsafe 产物文档的
@@ -33355,6 +33364,45 @@ return e;
         // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-write
         var _uSnapW12 = added.slice();
         for (var j = 0; j < _uSnapW12.length; j++) if (_uSnapW12[j]) _tree.appendChild(_uSnapW12[j]);
+        // k118（throw-on-dynamic-markup-insertion counter 主刀面）：iframe 浏览上下文
+        // 文档（`__r115SetWin` 印，同下方 face W 门；DOMParser/parseHTMLUnsafe 等
+        // inert 文档零触碰）的写入体解析产物，hyphen tag 命中本 doc realm registry
+        //（`doc._zwCERegistry`＝part01 R365 落槽 win.customElements，同 R365 升级
+        // 判据）即同步构造（`_ceRunCtor`＝R94 ctor 体＋R3274 observed attr 初始
+        // 派发；已升级章门防重放；与 k117i 连接面升级主文档门互补——iframe face
+        // 的 ctor 触发由本走查承载）。counter 置位窗＝走查全程 try/finally：窗内
+        // 本 doc 的 open(<2 string 参)/close/write/writeln 抛 InvalidStateError
+        //（spec create-an-element-for-the-token 步骤 6），3-arg open（spec
+        // #dom-document-open-window）为导航例外不走 counter 门。快照先行（同
+        // _uSnapW12 边遍历边 splice 教训），ctor 重入变异不影响走查。先于 face W
+        // 脚本执行（parser 元素创建时序在写入体 script 前）。
+        // https://html.spec.whatwg.org/multipage/parsing.html#create-an-element-for-the-token
+        try {
+          if (doc.__r115SetWin && doc._zwCERegistry) {
+            var _k118Walk = function (n118) {
+              var _nt118 = 0;
+              try { _nt118 = n118.nodeType; } catch (_eK118Nt) { return; }
+              if (_nt118 !== 1) return;
+              var _tg118 = '';
+              try { _tg118 = String(n118.tagName || '').toLowerCase(); } catch (_eK118Tg) { return; }
+              if (_tg118.indexOf('-') >= 0 && typeof _ceRunCtor === 'function') {
+                try {
+                  var _k118Ctor = doc._zwCERegistry.get(_tg118);
+                  if (typeof _k118Ctor === 'function') _ceRunCtor(_k118Ctor, n118);
+                } catch (_eK118Ce) {}
+              }
+              var _kd118 = null;
+              try { _kd118 = n118.childNodes ? n118.childNodes.slice() : null; } catch (_eK118Kd) {}
+              if (_kd118) for (var _ki118 = 0; _ki118 < _kd118.length; _ki118++) if (_kd118[_ki118]) _k118Walk(_kd118[_ki118]);
+            };
+            doc._zwThrowOnDynK118 = (Number(doc._zwThrowOnDynK118) || 0) + 1;
+            try {
+              for (var _wj118 = 0; _wj118 < _uSnapW12.length; _wj118++) if (_uSnapW12[_wj118]) _k118Walk(_uSnapW12[_wj118]);
+            } finally {
+              doc._zwThrowOnDynK118 = (Number(doc._zwThrowOnDynK118) || 0) - 1;
+            }
+          }
+        } catch (_eK118Walk) {}
         // 刀㊹b（wptfyi-dom s10k44b）face W：write-into-finished-doc 执行链——
         // 浏览上下文文档（iframe 族：`__r115SetWin` 印＋defaultView 物化）的写入体
         // `<script>` 按 R206 通道执行（spec dynamic-markup-insertion：open 后
@@ -33384,9 +33432,58 @@ return e;
       // 足够）；close 为流收口 no-op。缺此二者 opt-in 页 `doc.open()` 直接 TypeError。
       open: function () {
         ensureTree();
+        // k118（throw-on-dynamic-markup-insertion counter）：counter 置位窗内
+        // open 抛 InvalidStateError；唯一例外＝2+ 参且第 2 参为 string 的
+        // window-open 变体（spec #dom-document-open-window——`document.open(url,
+        // name, features)` 委托 window open，不受 counter 门，`document.open()`
+        // 与 `document.open('text/html')`（单参）仍在门内——语料两案对照面）。
+        // 导航臂（k118 第二刀面）：iframe 浏览上下文文档（`__r115SetWin` 印）的
+        // 3-arg open 异步导航——相对 URL 以本 doc `_zwURL` 为基（srcdoc 文档槽
+        // 空落主窗 location，spec srcdoc base 继承），fetch 正文后清空 `_tree`
+        // 重写入（face W 通道执行导航页 script，parent.postMessage 通道 WPT
+        // navigation-destination 断言面）。非 iframe detached 文档维持 wipe 旧
+        // 行为（语料 usvstring-reflection 的 3-arg open 在主文档 part06 面，
+        // 不经此处；DOMParser/parseHTMLUnsafe 零触碰）。
+        // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-open-window
+        var _k118Cnt = Number(doc._zwThrowOnDynK118) || 0;
+        var _k118Nav = arguments.length >= 2 && typeof arguments[1] === 'string';
+        if (_k118Cnt > 0 && !_k118Nav) {
+          throw new (globalThis.DOMException || Error)(
+            "Failed to execute 'open' on 'Document': A custom element is being synchronously constructed or its custom element reactions are being processed.", 'InvalidStateError');
+        }
+        if (_k118Nav && doc.__r115SetWin) {
+          var _k118Url = String(arguments[0] == null ? '' : arguments[0]);
+          try {
+            var _k118Target = _k118Url;
+            try {
+              var _k118Base = String(doc._zwURL || '');
+              if (_k118Base && _k118Base.indexOf('about:') !== 0) {
+                _k118Target = new globalThis.URL(_k118Url, _k118Base).href;
+              }
+            } catch (_eK118U1) {}
+            globalThis.fetch(_k118Target).then(function (_k118R) {
+              if (!_k118R || !_k118R.ok) throw new Error('navigation fetch status ' + (_k118R ? _k118R.status : 'null'));
+              return _k118R.text();
+            }).then(function (_k118Html) {
+              try {
+                try { _tree.childNodes.length = 0; } catch (_eK118W0) {}
+                doc.write(_k118Html);
+              } catch (_eK118W) {}
+            }).catch(function (_eK118F) {});
+          } catch (_eK118Nav) {}
+          return;
+        }
         try { _tree.childNodes.length = 0; } catch (_eDocOpen) {}
       },
-      close: function () { /* spec：write 流关闭，无流状态可收 */ },
+      close: function () {
+        // k118：counter 置位窗内 close 抛 InvalidStateError（spec close 步骤）。
+        // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#throw-on-dynamic-markup-insertion-counter
+        if ((Number(doc._zwThrowOnDynK118) || 0) > 0) {
+          throw new (globalThis.DOMException || Error)(
+            "Failed to execute 'close' on 'Document': A custom element is being synchronously constructed or its custom element reactions are being processed.", 'InvalidStateError');
+        }
+        /* spec：write 流关闭，无流状态可收 */
+      },
       writeln: function () {
         var s = '';
         for (var i = 0; i < arguments.length; i++) s += String(arguments[i] == null ? '' : arguments[i]);
