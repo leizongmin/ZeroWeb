@@ -165,10 +165,11 @@ fn hypot_variadic_single_arg_folds_to_abs() {
         eval_calc(&parse_math_function("hypot(3, 4, 12)").unwrap(), None),
         Some(13.0)
     );
-    // 0 参仍拒绝；非 hypot 函数裸单参仍拒绝。
+    // 0 参仍拒绝；非 hypot 函数裸单参仍拒绝——round 例外：k220 §round-func
+    // number 单参 B=1 缺省合法（round-function.html `round(1.5)` 驱动）。
     assert!(parse_math_function("hypot()").is_none());
     assert!(parse_math_function("pow(1)").is_none());
-    assert!(parse_math_function("round(1)").is_none());
+    assert!(parse_math_function("round(1)").is_some());
     // 型别表对嵌套 hypot 同口径。
     let expr = parse_math_function("hypot(1px, 2px, 3px)").unwrap();
     assert!(calc_expr_is_length_percentage(&expr));

@@ -239,8 +239,12 @@ fn tree_counting_fold_decl_dispatch() {
         fold_decl_specified("left", "calc(1px * sibling-index( ))").as_deref(),
         Some("calc(1px * sibling-index())")
     );
-    // 非 sibling calc 形不折叠（既有 store 原文行为零漂移）。
-    assert_eq!(fold_decl_specified("left", "calc(20% + 10px)"), None);
+    // 非 sibling calc 形走 k226 left 槽 math 折叠（calc-nesting-002 语料
+    // 驱动；% 排前后 `calc(20% + 10px)` 恒等回显）。
+    assert_eq!(
+        fold_decl_specified("left", "calc(20% + 10px)").as_deref(),
+        Some("calc(20% + 10px)")
+    );
     // z-index 裸形归一 + calc 解包。
     assert_eq!(
         fold_decl_specified("z-index", "sibling-index( )").as_deref(),

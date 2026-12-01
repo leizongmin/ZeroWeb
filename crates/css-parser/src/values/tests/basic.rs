@@ -203,9 +203,10 @@ fn test_eval_calc_unary_math() {
     // 嵌套 + 组合
     assert_eq!(eval("calc(sqrt(9) + 1)"), Some(4.0));
     assert_eq!(eval("calc(abs(3 - 10))"), Some(7.0));
-    // 无效：sqrt(负)/log(≤0) → None（CSS IACVT 无效，不产生 NaN 渲染值）
+    // 无效：sqrt(负) → None（CSS IACVT 无效）；log(0) = -∞（k224 §10.9
+    // 域门翻转——非有限合法，§10.10 口径）。
     assert_eq!(eval("calc(sqrt(-4))"), None, "sqrt(负) → None");
-    assert_eq!(eval("calc(log(0))"), None, "log(0) → None");
+    assert_eq!(eval("calc(log(0))"), Some(f64::NEG_INFINITY), "log(0) → -∞");
 }
 
 #[test]

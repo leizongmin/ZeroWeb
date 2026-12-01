@@ -828,8 +828,24 @@ fn product_term_from_factors(
             scalars.push((coeff, None));
             Some(())
         }
-        // 单一和差树因子 → `c * (…)`（number-first §10.6 canonical 乘积形）。
+        // 单一和差树因子：常数因子分配律优先（css-values-4 §10.5 简化——
+        // calc-nesting-002 `calc(300px - 1 * (0% + 100px))` → `calc(0% +
+        // 200px)`、`calc(0px - 1 * (min(20%, 20px) - 10px))` → `calc(10px -
+        // min(20%, 20px))` 语料驱动）：trial 收集全展开入和项。trial 失败
+        //（opaque 树不可项化）或 |coeff| ≠ 1（节点项无 ± 发射可承载系数——
+        // `2 * min(…)` 保持乘积形）→ 回落 `c * (…)` number-first 乘积形
+        //（anchor-parse-valid `calc((anchor(…) + anchor(…)) / 2)` →
+        // `calc(0.5 * (…))` 钉面保持；±1 系数节点符号由和项 ± 发射承载）。
         [CalcExpr::BinaryOp(_, CalcOp::Add, _) | CalcExpr::BinaryOp(_, CalcOp::Subtract, _)] => {
+            let mut trial_scalars = Vec::new();
+            let mut trial_nodes = Vec::new();
+            if collect_canonical_terms(non_number[0], coeff, &mut trial_scalars, &mut trial_nodes).is_some()
+                && (trial_nodes.is_empty() || coeff == 1.0 || coeff == -1.0)
+            {
+                scalars.extend(trial_scalars);
+                nodes.extend(trial_nodes);
+                return Some(());
+            }
             let inner = canonical_sum_terms(non_number[0])?;
             nodes.push((true, format!("({} * ({}))", format_number_6dp(coeff), inner)));
             Some(())
@@ -1266,16 +1282,13 @@ pub fn fold_decl_specified(prop: &str, value: &str) -> Option<String> {
         "columns" => super::parse_extended::columns_shorthand_slots(v).map(|(w, c, h)| {
             super::parse_extended::serialize_columns_canonical(w.as_deref(), c.as_deref(), h.as_deref())
         }),
-        // left 槽仅 sibling 树串化（`sibling-index( )` 空白归一；非 sibling
-        // calc 形不折叠——inline store 原文行为零漂移，% 树布局依赖保留）。
-        "left" => {
-            let expr = parse_math_function(v)?;
-            if calc_expr_has_tree_counting(&expr) {
-                fold_tree_counting_calc(&expr, MathFoldKind::Length, v)
-            } else {
-                None
-            }
-        }
+        // left 槽 math 形 canonical 折叠（calc-nesting-002 left 槽语料驱动
+        // ——嵌套 calc 展开、乘积分配 `calc(300px - 1 * (0% + 100px))` →
+        // `calc(0% + 200px)`、% 排前；`<length-percentage>` 槽同 margin/
+        // text-indent 口径）。sibling 树串化由 [`fold_math_specified`] 内
+        // tree-counting 臂承接（`sibling-index( )` 空白归一行为不变）；
+        // 非 math 函数值 parse 失败 None 保留原文零漂移。
+        "left" => fold_math_specified(v, MathFoldKind::Length),
         // z-index：裸 sibling 函数形归一 + calc 包裹 sibling 树（单 opaque 叶
         // 解包 `calc(sibling-index())` → `sibling-index()` 语料钉面）；非
         // sibling 形不折叠（parse_z_index 通道原文往返）。

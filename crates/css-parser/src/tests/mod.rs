@@ -102,6 +102,9 @@ mod k222_infinity_serialize_tests;
 /// k224 exp-log serialize 钉面（§10.9 log 域门翻转＋两参底数形展开树；
 /// exp-log-serialize/compute 语料驱动）。
 mod k224_exp_log_serialize_tests;
+/// k226 calc 嵌套简化钉面（left 槽 decl 分派＋乘积×和差树分配律；
+/// calc-nesting-002 语料驱动）。
+mod k226_calc_nesting_simplify_tests;
 mod kc5r133_part_parse;
 mod lang_list;
 mod mixin_apply;

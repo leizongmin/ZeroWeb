@@ -127,10 +127,15 @@ fn r2280_scale_invalid_math_rejected() {
         parse_individual_scale("hypot(1px, 2px)", None).is_none(),
         "scale: hypot 长度叶应拒绝"
     );
-    // 单参 round 上游 invalid（WPT round-mod-rem-invalid：round(0px)/round(0s) 等）。
+    // 单参 round：number 形 k220 §round-func B=1 缺省合法 → scale 槽接受
+    //（round(1.4)=1）；维度形维持 invalid（round-mod-rem-invalid round(0px)）。
     assert!(
-        parse_individual_scale("round(1.4)", None).is_none(),
-        "scale: 单参 round 应拒绝"
+        parse_individual_scale("round(1.4)", None).is_some(),
+        "scale: 单参 number round 应接受"
+    );
+    assert!(
+        parse_individual_scale("round(1.4px)", None).is_none(),
+        "scale: 单参维度 round 应拒绝"
     );
 }
 
@@ -307,6 +312,9 @@ fn r2280_round_strategy_single_arg_step_default() {
         let got = crate::values::eval_calc(&expr, None).unwrap_or_else(|| panic!("{value} 应求值"));
         assert_eq!(got, expected, "{value}");
     }
-    // 裸单参（无策略）维持 invalid。
-    assert!(crate::values::parse_math_function("round(-1.5)").is_none());
+    // 裸单参（无策略）：number 形 B=1 缺省合法（k220 §round-func
+    // round-function.html 驱动）；维度形维持 invalid（round-mod-rem-invalid
+    // round(0px) 钉）。
+    assert!(crate::values::parse_math_function("round(-1.5)").is_some());
+    assert!(crate::values::parse_math_function("round(-1.5px)").is_none());
 }
