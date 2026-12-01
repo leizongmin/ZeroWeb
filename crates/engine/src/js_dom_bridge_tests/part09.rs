@@ -1392,6 +1392,88 @@ fn test_popover_target_idl_r3073() {
 }
 
 #[test]
+fn test_popover_target_connectivity_k117g() {
+    // k117g：popoverTargetElement 显式引用 getter 连通门 shadow-including root 归一
+    // （HTML spec「get the attr-associated element」，common-dom-interfaces）。R3073
+    // ② 钉的是同链 parse 形组合（双方都挂初始 parse body 链——交集判定自然成立），
+    // 未钉「parse 形目标 × runtime 形 invoker」交叉组合：parse 产物祖先链顶是合成
+    // body 字面量（parentNode=null，R220 双树伪影），与 runtime appendChild 的 body
+    // 视图对象不同——交集恒空假断连（k111 引入连通门后 WPT
+    // shadow-dom/reference-target/tentative/property-reflection-idl-setters 225F 全
+    // 页 `expected Element but got null` 即此形态）。修＝交集 miss 后按 root 归一键
+    // 判定：顶层 BODY/HTML 字面量折到 ownerDocument，nodeType 9 即 document，其余
+    // 顶层（detached 目标 root=自身）直接做键。
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
+        "<html><body>\
+         <div id='kgHost'>host</div>\
+         <div id='kgCont'></div>\
+         </body></html>"
+            .to_string(),
+    ));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
+    let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+
+    // ① 交叉组合：parse 形初始 host × runtime createElement invoker——getter 必须回显
+    //    （k117g 修复面；k111 连通门在 R220 双树伪影下交集恒空误判断连）。
+    sandbox
+        .execute(
+            "var btn = document.createElement('button');\
+             document.body.appendChild(btn);\
+             var host = document.getElementById('kgHost');\
+             btn.popoverTargetElement = host;\
+             globalThis.__crossGet = String(btn.popoverTargetElement === host);\
+             globalThis.__crossAttr = String(btn.getAttribute('popovertarget'));",
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox.execute("globalThis.__crossGet").unwrap().value,
+        "true",
+        "parse 形 host × runtime 形 invoker：shadow-including root 归一后同 document → getter 回显（k117g）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__crossAttr").unwrap().value,
+        "",
+        "k117g 面不回归 k111 setter 契约：非 null set 仍写 popovertarget='' 内容属性"
+    );
+
+    // ② detached 目标：摘除后 shadow-including root = 自身 ≠ invoker root → getter null
+    //    （spec 显式引用断连语义保持；归一键对 detached 元素不折 ownerDocument）。
+    sandbox
+        .execute(
+            "var btn2 = document.createElement('button');\
+             document.body.appendChild(btn2);\
+             var h2 = document.createElement('div');\
+             document.body.appendChild(h2);\
+             btn2.popoverTargetElement = h2;\
+             globalThis.__detBefore = String(btn2.popoverTargetElement === h2);\
+             h2.remove();\
+             globalThis.__detAfter = String(btn2.popoverTargetElement);",
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox.execute("globalThis.__detBefore").unwrap().value,
+        "true",
+        "runtime×runtime 同 body 链：交集判定连通（k111 原语义保持）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__detAfter").unwrap().value,
+        "null",
+        "detached 目标（root=自身）→ getter null（spec 断连语义，k117g 归一不放宽）"
+    );
+}
+
+#[test]
 fn test_form_reflected_idl_attrs_r2839() {
     // R2839：HTMLFormElement 反射 IDL 属性（action/method/enctype/target）——form 序列化 / AJAX 提交库
     // 读 form.action/form.method 构提交请求。action/target 纯串反射；method/enctype 小写归一 + spec 默认。

@@ -45,6 +45,47 @@
                 _pteInv = _pteIP;
               }
             } catch (_ePteC) { _pteConn = false; }
+            // 刀117g：交集 miss 后补 shadow-including root 归一键判定——spec
+            // 「get the attr-associated element」要求目标与 invoker 的
+            // shadow-including root 相等（common-dom-interfaces，k111 2026-12-01
+            // 拉取原文）。R220 双树伪影：parse 产物（setHTMLUnsafe/静态页）祖先
+            // 链顶是合成 body 字面量（parentNode=null），与 runtime appendChild
+            // 的 body 视图对象不同——两链集合交集恒空假断连（probe
+            // HOST[DIV>BODY_parse] vs BTN[BUTTON>BODY_rt>HTML>N9] 实证）。归一：
+            // 顶层 BODY/HTML 字面量取 ownerDocument 折到 document 键，nodeType 9
+            // 即 document 自身，其余顶层（detached 元素/shadow root 片）直接做
+            // 键——detached 目标 root=自身仍断（spec null 语义保持），跨 iframe
+            // 归一异键仍断（k111「targetElement should be null before the
+            // popover is in the document」钉面保持）。
+            if (!_pteConn) {
+              var _pteRootKey = function (_pteStart) {
+                var _pteW = _pteStart, _pteG3 = 0;
+                while (_pteW && typeof _pteW === 'object' && _pteG3++ < 300) {
+                  var _pteWP = null;
+                  try { _pteWP = _pteW.parentNode; } catch (_ePteWP) { _pteWP = null; }
+                  if (!_pteWP && _pteW.nodeType === 11 && _pteW.host != null) {
+                    try { _pteWP = _pteW.host; } catch (_ePteWH2) { _pteWP = null; }
+                  }
+                  if (!_pteWP) break;
+                  _pteW = _pteWP;
+                }
+                if (!_pteW || typeof _pteW !== 'object') return null;
+                if (_pteW.nodeType === 9) return _pteW;
+                var _pteTag = '';
+                try { _pteTag = String(_pteW.tagName || '').toUpperCase(); } catch (_ePteTg) { _pteTag = ''; }
+                if ((_pteTag === 'BODY' || _pteTag === 'HTML') && !_pteW.parentNode) {
+                  var _pteOD = null;
+                  try { _pteOD = _pteW.ownerDocument; } catch (_ePteOD) { _pteOD = null; }
+                  if (_pteOD != null) return _pteOD;
+                }
+                return _pteW;
+              };
+              var _pteRootT = null;
+              try { _pteRootT = _pteRootKey(_pteStore); } catch (_ePteRT) { _pteRootT = null; }
+              var _pteRootI = null;
+              try { _pteRootI = _pteRootKey(_makeProxy(sel, handle)); } catch (_ePteRI) { _pteRootI = null; }
+              if (_pteRootT != null && _pteRootI != null && _pteRootT === _pteRootI) _pteConn = true;
+            }
             if (_pteConn) return _pteStore;
             return null;
           }
