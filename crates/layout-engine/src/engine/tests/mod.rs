@@ -1099,6 +1099,8 @@ mod k210_replaced_stretch_tests;
 mod k214_abspos_keyword_tests;
 /// k218：替换元素关键字尺寸解析（stretch 交叉轴传递/definite 高宽关键字 transferred/indefinite 钳交叉）。
 mod k218_replaced_kw_sizes_tests;
+/// k225：stretch 块轴 per-edge margin 视零（按端装饰判/flow-root BFC/视零域 frame 扣除/竖排物理轴臂）。
+mod k225_stretch_per_edge_tests;
 /// R5514（CSS2 §9.2.1.1 + §10.1）：inline 壳 CB 透明锚——R695 % 高 walk 不在
 /// display:inline 中间层 reset definite，链经壳时代写 px（004 案形 canvas 100×100）；
 /// plain 无壳形与 inline-block 块容器语义回归守卫。

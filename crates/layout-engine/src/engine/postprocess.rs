@@ -1367,6 +1367,12 @@ struct StretchChildCtx {
     cb_w: Option<f32>,
     cb_h: Option<f32>,
     margin_counted_y: bool,
+    /// k225（css-sizing-4 §5.3 per-edge）：CB 物理顶边（border+padding > 0）或
+    /// BFC root 时 top margin 计入；height:stretch 臂按端扣减（#11044/#13260：
+    /// block-height-004 案 6 CB 仅 border-bottom → 只 bottom margin 计入）。
+    counted_top: bool,
+    /// k225：CB 物理底边装饰或 BFC root 时 bottom margin 计入（同上按端）。
+    counted_bottom: bool,
     parent_is_flex_grid: bool,
     /// R-k219：父为 grid 容器（flex/grid 旗细分）——R-k193 max 臂「entry=decl
     /// ＝taffy 未钳形不介入」防线的域门：grid auto 轨 cap 循环不绑形保留防线
@@ -1418,8 +1424,8 @@ fn single_px_track(template: &Option<String>) -> Option<f32> {
 #[cfg(test)]
 pub(super) fn apply_stretch_fit_adjustments(root: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
     apply_stretch_fit_adjustments_inner(
-        root, styles, None, None, false, false, false, None, None, false, false, false, false, false, false, false,
-        None,
+        root, styles, None, None, false, false, false, false, false, None, None, false, false, false, false, false,
+        false, false, None,
     );
 }
 
@@ -1437,6 +1443,8 @@ pub(super) fn apply_stretch_fit_adjustments_with_intrinsic(
         styles,
         None,
         None,
+        false,
+        false,
         false,
         false,
         false,
@@ -1465,6 +1473,11 @@ fn apply_stretch_fit_adjustments_inner(
     // flex/grid）时 margin 计入（min/max-inline-size-001 系 .cb 有 padding+border
     // → 45 = CB content − margin）。width 轴水平 margin 恒不折叠，无此条件。
     cb_margin_counted_y: bool,
+    // k225（css-sizing-4 §5.3 per-edge）：CB 物理顶/底边装饰或 BFC root 时对应
+    // 端 margin 计入——height:stretch 臂按端扣减（#11044 block-height-004 案 6
+    // 仅 border-bottom：mt 视零 mb 计入 → 期望 90）。
+    counted_top: bool,
+    counted_bottom: bool,
     // 父是否 flex/grid 容器——flex item 的 height:stretch 由 taffy flex 原生解析
     //（stretch-block-size-001 flex 行案期望 55 = flex line 语义），本 pass 不碰。
     parent_is_flex_grid: bool,
@@ -1501,6 +1514,8 @@ fn apply_stretch_fit_adjustments_inner(
                     cb_w: None,
                     cb_h: None,
                     margin_counted_y: false,
+                    counted_top: false,
+                    counted_bottom: false,
                     parent_is_flex_grid: false,
                     parent_is_grid: false,
                     fg_base_w: None,
@@ -1515,7 +1530,16 @@ fn apply_stretch_fit_adjustments_inner(
                 }
             } else {
                 let cb_style = root.node_id.and_then(|id| styles.get(&id));
-                let deco_y = root.padding_top + root.padding_bottom + root.border_top + root.border_bottom > 0.01;
+                // k225（css-sizing-4 §5.3 per-edge）：按端拆装饰——margin 视零条件
+                // 按物理端判（#11044：CB 仅 border-bottom → top margin 折叠穿入视
+                // 零、bottom 计入；block-height-004 案 6/7 期望 90 实证），聚合旗
+                // margin_counted_y 保持既有 min/max 域语义（任一端装饰）。
+                let deco_top = root.padding_top + root.border_top > 0.01;
+                let deco_bottom = root.padding_bottom + root.border_bottom > 0.01;
+                let deco_y = deco_top || deco_bottom;
+                // k225：display:flow-root 是 BFC root（CSS2 §9.4.1 / display-3
+                // flow-root 定义）——block-height-004 案 8（outer flow-root 下
+                // stretch 子两端 margin 计入期望 80）实证旧判定漏该值。
                 let bfc_root = root.is_absolute
                     || root.is_fixed
                     || !matches!(root.float, FloatValue::None)
@@ -1528,6 +1552,7 @@ fn apply_stretch_fit_adjustments_inner(
                                 | DisplayValue::InlineFlex
                                 | DisplayValue::Grid
                                 | DisplayValue::InlineGrid
+                                | DisplayValue::FlowRoot
                         ) || !matches!(cs.overflow_x, OverflowValue::Visible)
                     });
                 let flex_grid = cb_style.is_some_and(|cs| {
@@ -1675,6 +1700,8 @@ fn apply_stretch_fit_adjustments_inner(
                     cb_w: Some(root.content_width),
                     cb_h,
                     margin_counted_y: deco_y || bfc_root,
+                    counted_top: deco_top || bfc_root,
+                    counted_bottom: deco_bottom || bfc_root,
                     parent_is_flex_grid: flex_grid,
                     parent_is_grid: cb_style
                         .is_some_and(|cs| matches!(cs.display, DisplayValue::Grid | DisplayValue::InlineGrid)),
@@ -1705,6 +1732,8 @@ fn apply_stretch_fit_adjustments_inner(
                 ctx.cb_w,
                 ctx.cb_h,
                 ctx.margin_counted_y,
+                ctx.counted_top,
+                ctx.counted_bottom,
                 ctx.parent_is_flex_grid,
                 ctx.parent_is_grid,
                 ctx.fg_base_w,
@@ -1765,6 +1794,45 @@ fn apply_stretch_fit_adjustments_inner(
         }
     }
 
+    // k225（css-sizing-4 §5.2/§5.3）：竖排盒 height:stretch（物理高 = inline 轴）
+    // 专用臂——垂直 WM 在下方 return（防 width 侧臂误触），但 height 属性恒指物理
+    // 高、视零条件按 CB 物理顶/底边装饰判（csswg #11044/#13260：block-height-007
+    // 竖排案 5/9/13/17 CB 仅 border-top → 期望 49 = 50 − mt，border-right 形
+    // 50 已绿恰等）。参数物理轴语义与 WM 无关，公式同水平 decorated/视零两形；
+    // flex/grid/float 各归原生域，min/max 竖排域无证据页不扩（FIXME 挂账）。
+    if style.writing_mode.is_vertical_block_flow()
+        && matches!(style.height, LengthValue::Stretch)
+        && !parent_is_flex_grid
+        && matches!(root.float, FloatValue::None)
+    {
+        if let Some(cb_h) = cb_height {
+            let frame_h = (root.height - root.content_height).max(0.0);
+            // 垂直 margin 用声明值（同 decorated 臂口径——taffy 折叠值可能放大）。
+            let mt = if let LengthValue::Px(v) = style.margin_top {
+                v as f32
+            } else {
+                root.margin_top
+            };
+            let mb = if let LengthValue::Px(v) = style.margin_bottom {
+                v as f32
+            } else {
+                root.margin_bottom
+            };
+            let target = if cb_margin_counted_y {
+                let mt_c = if counted_top { mt } else { 0.0 };
+                let mb_c = if counted_bottom { mb } else { 0.0 };
+                (cb_h - mt_c - mb_c).max(frame_h)
+            } else {
+                // 视零域：margin-box = CB content（border-box 目标 = cb_h）。
+                cb_h.max(frame_h)
+            };
+            if root.height > target + EPS {
+                root.height = target;
+                root.content_height = (target - frame_h).max(0.0);
+            }
+        }
+        return;
+    }
     if style.writing_mode.is_vertical_block_flow() {
         return;
     }
@@ -2007,8 +2075,15 @@ fn apply_stretch_fit_adjustments_inner(
                 root.margin_bottom
             };
             let frame_h = (root.height - root.content_height).max(0.0);
+            // k225（css-sizing-4 §5.3 per-edge，csswg #11044）：按端扣减——CB 物理
+            // 顶边有装饰（border/padding）或是 BFC root → top margin 计入；底边同
+            // 判。#11044 结论：无装饰端的 margin 折叠穿出 CB、不占其高度（视零）；
+            // block-height-004 案 6（CB 仅 border-bottom → 90 = 100 − mb）/案 7
+            //（仅 padding-top → 90 = 100 − mt）实证，旧全扣形两案解 80。
+            let mt_c = if counted_top { mt } else { 0.0 };
+            let mb_c = if counted_bottom { mb } else { 0.0 };
             // content ≥ 0 防线同 width 侧（#stretch-negative）。
-            let target_border = (cb_h - mt - mb).max(frame_h);
+            let target_border = (cb_h - mt_c - mb_c).max(frame_h);
             if matches!(style.height, LengthValue::Stretch) && !parent_is_flex_grid && root.height > target_border + EPS
             {
                 // height 本体（sizing walk R4086 臂写 resolved=cbh → border=cbh+pb）：
@@ -2137,6 +2212,23 @@ fn apply_stretch_fit_adjustments_inner(
                 root.height = target;
                 root.content_height = (target - frame_h).max(0.0);
             }
+        }
+        // k225（css-sizing-4 §5.2 stretch-fit＋§5.3 margin 视零）：height 本体视零域
+        // 臂（CB 无轴装饰非 BFC——两端 margin 折叠穿出 CB，margin-box = CB content，
+        // border-box 目标 = cb_h 自身 frame 从 content 扣）。sizing walk R4086 臂写
+        // resolved=cbh → content=cbh → 有 frame 盒 border-box = cbh+frame 顶过头
+        //（block-height-004 案 1-5 got 106 = 100+6 直证）；无 frame 盒恰等 no-op
+        //（011 outline 组 got 100 绿源不扰）。decorated 域归上方 per-edge 臂；
+        // flex/grid 归 fg_base；float 归 float 域。
+        if !cb_margin_counted_y
+            && matches!(style.height, LengthValue::Stretch)
+            && !parent_is_flex_grid
+            && matches!(root.float, FloatValue::None)
+            && root.height > cb_h + EPS
+        {
+            let frame_h = (root.height - root.content_height).max(0.0);
+            root.height = cb_h;
+            root.content_height = (cb_h - frame_h).max(0.0);
         }
     }
 
