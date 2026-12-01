@@ -551,3 +551,7 @@ include!("js_dom_bridge_tests/part205_k117e_reflection_reaction_pins.rs");
 // FACE internals 条目（string/File+filename/FormData 展开/null/无 name/disabled）
 // ＋USV scrub＋submit 事件跳过＋constructing flag 短路（面注释见文件头）。
 include!("js_dom_bridge_tests/part206_s10k140_form_submit_plain_pins.rs");
+// 刀121（wptfyi-dom s10k141 翻转窗）：document 级 qS/qSA 的 pending SIH stale
+// 命中过滤——基线旧树/重写后新代/qSA 单计/容器与无关子树不过滤/latest-wins
+// 二次写（面注释见文件头）。
+include!("js_dom_bridge_tests/part207_k121_query_sih_stale_pins.rs");

@@ -7727,7 +7727,19 @@
           && typeof globalThis._zwScheduleAllTrackLoads === 'function') {
         try { globalThis._zwScheduleAllTrackLoads(); } catch (_eDqsT) {}
       }
-      var hit = __zw_query_match(sel);
+      // 刀121b（wptfyi-dom s10k141 续，2026-12-02）：SIH stale 过滤分派门。刀121
+      // 把过滤直接接进 `__zw_query_match`，但过滤的价值前提是有**新代可回退**：
+      // corpus 翻转窗页面的 `innerHTML=` 恒走 setter（part04 解析碎片登记
+      // `_ihAdded`/`_zwSelPendingParent` 本地视图），host 剔除旧代后 pending
+      // plain 臂（R51c/R145/R3902b）有新代命中；journal 直接埋 SetInnerHtml 的
+      // 宿主 harness 形态（part21 r155）无本地视图，过滤造「活元素不可查询」
+      // 洞（gEBI→`[id=…]` 复合查询同过滤面，tpl:null 实证）——该形态生产不可
+      // 达（plain SetInnerHtml 唯一生产方＝setter/replaceChildren 管道，两处
+      // 置 `__zwSihLocalView`），保持原语义（spec：查询面限当下 document tree）。
+      // https://dom.spec.whatwg.org/#concept-node-list-alive
+      var hit = (globalThis.__zwSihLocalView === true
+        && typeof __zw_query_match_sih === 'function')
+        ? __zw_query_match_sih(sel) : __zw_query_match(sel);
       // s81：id 约束 stale 剔除——host 命中元素的现 id（latest-wins）不再满足
       // 最终复合段约束 → 未命中（`#old`/`[id=old]` 改名后 stale hit 面；gEBI
       // R125 ①臂同语义）。详见 part05 `_zwSelIdConstraint` 注记。
@@ -7756,7 +7768,10 @@
         try {
           if (_zwPendingRemoved.length) {
             // slice45：共享漏斗（同首查位点）。
-            var _s44all = __zw_query_all(sel);
+            // 刀121b：s44 复查同分派门（主命中点注记）。
+            var _s44all = (globalThis.__zwSihLocalView === true
+              && typeof __zw_query_all_sih === 'function')
+              ? __zw_query_all_sih(sel) : __zw_query_all(sel);
             if (_s44all) {
               var _s44list = _s44all.split('|').filter(Boolean);
               for (var _s44i = 0; _s44i < _s44list.length; _s44i++) {
@@ -8373,7 +8388,10 @@
         } catch (_e) {}
         return _zwMakeCollection(out, false);
       }
-      var all = __zw_query_all(q);
+      // 刀121b：SIH stale 过滤分派门（document.querySelector 主命中点注记）。
+      var all = (globalThis.__zwSihLocalView === true
+        && typeof __zw_query_all_sih === 'function')
+        ? __zw_query_all_sih(q) : __zw_query_all(q);
       // R161：tag 形态的 pending 回落（R145 querySelector 单点版的 QSA 镜像——
       // WPT `querySelectorAll(null)` 对 setup 同 turn append 的 `<null>` 元素
       // expect 1；host 快照 miss 时扫 pending added）。仅纯 tag。

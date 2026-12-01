@@ -48,6 +48,32 @@ pub fn query_match_selector_doc_cached(doc: &zero_dom::Document, ctx: UniqSelCtx
     query_match_selector_doc_ctx(doc, Some(ctx), selector)
 }
 
+/// 刀121（wptfyi-dom s10k141 翻转窗，2026-12-02）：pending `SetInnerHtml` 窗口的
+/// 单查询 stale 过滤变体——doc 序首个**非 stale** 命中；`stale`（服务 doc 内被
+/// `innerHTML=` 替换掉的现存旧子树元素 id 集，见 callbacks [`pending_sih_stale_ids`]）
+/// 空即与 [`query_match_selector_doc_cached`] 逐位一致（无 SIH 窗口快路径，全语料
+/// 零行为变化）。canonical 粘性层（[`sticky_canonical_for_selector`]）原样复用：
+/// 被剔除的旧命中使同查询串粘性 memo 自验证失配 → 重算刷新，wrapper 身份漂移面
+/// 与 d57 设计一致。
+/// https://dom.spec.whatwg.org/#dom-parentnode-queryselector
+pub fn query_match_selector_doc_cached_sih(
+    doc: &zero_dom::Document,
+    ctx: UniqSelCtx,
+    selector: &str,
+    stale: &[u64],
+) -> String {
+    if stale.is_empty() {
+        return query_match_selector_doc_cached(doc, ctx, selector);
+    }
+    let root = doc.root();
+    for id in doc.query_selector_all(root, zero_dom::trim_ascii_ws(selector)) {
+        if !stale.contains(&crate::hit_test::node_id_to_u64(id)) {
+            return sticky_canonical_for_selector(doc, Some(ctx), selector, id);
+        }
+    }
+    String::new()
+}
+
 fn query_match_selector_doc_ctx(doc: &zero_dom::Document, ctx: Option<UniqSelCtx>, selector: &str) -> String {
     let found = match ctx {
         Some(c) => find_by_selector_cached(doc, c, selector),

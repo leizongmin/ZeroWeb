@@ -52,15 +52,20 @@ fn form_submit_plain_face_k120() {
              var f1 = document.getElementById('f1');\
              parts.push('m:' + (typeof f1.submit === 'function' && typeof f1.reset === 'function')\
                + ':ai' + typeof document.createElement('div').attachInternals);\
-             // 选择器缺陷定谳记录（2026-12-02）：HEAD 上 document qS/qSA 组合链全空
-             // 而 matches('#b1 form') 命中——遍历缺陷归 k121 刀面，此处不钉。
+             // 选择器缺陷定谳记录（2026-12-02）：HEAD 上 document qS 对重写片段
+             // 产物回落门 miss（matches('#b1 form') 命中而 querySelector 空）——
+             // 刀121 已收口 pending SIH stale 命中面（part207 钉）；嵌套产物回落
+             // 门归 k121b 挂账（见 run120 内 FIXME），此处不钉。
              // run：装载 markup → 挂 formdata 捕获（entries 序列化）→ setup → submit()。
              // gotP：shim pair store 原形（File 条目第三元 filename 覆盖面——\
              // FormData.get 只返 value 本体，覆盖只经 pair store 可观测）。
              function run120(markup, setup) {\
                document.body.innerHTML = '<div id=\"box120\">' + markup + '</div>';\
-               // FIXME(k121): 宿主 query 遍历组合链 miss（matches('#b1 form') 命中而
-               // querySelector 空——HEAD zz-k120-sel-probe 实证）。修复后恢复组合器形态。
+               // FIXME(k121b): 重写片段**嵌套**产物（form 在容器内层 div 下）的
+               // pending 回落门 miss——querySelector 空（matches('#b1 form') 命中
+               // 而 R145/R5331 槽锚爬升不含内层产物，HEAD zz-k120-sel-probe 实
+               // 证）。刀121 已收口顶层产物 stale 命中面（part207 钉）；本嵌套面
+               // 另行挂账，此处维持 qSA 形态。
                var form = document.querySelectorAll('form')[0];\
                if (!form) {\
                  return { got: 'TREE:kids' + document.body.children.length\

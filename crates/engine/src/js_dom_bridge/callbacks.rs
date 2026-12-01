@@ -448,6 +448,126 @@ fn tail_iah_pending(
     })
 }
 
+// 刀121（wptfyi-dom s10k141 翻转窗，2026-12-02）：SIH pending 存在性判定的增量
+// 扫描状态——与 [`TAIL_IAH_SCAN`] 同构（同代内队列只增不减、applied 只推进），
+// 谓词换 `SetInnerHtml` 计数。查询回调以「队列 pending 尾存在 SIH」为 stale 过滤
+// 门（见 [`pending_sih_stale_ids`]）：无 SIH 窗口走零扫描快路径，全语料零额外成本。
+thread_local! {
+    static TAIL_SIH_SCAN:
+        RefCell<Option<(Arc<std::sync::Mutex<Vec<DomMutation>>>, usize, usize, usize, usize)>> =
+        const { RefCell::new(None) };
+}
+
+/// 刀121 stale 过滤门谓词：pending 尾 `[applied..count)` 存在 `SetInnerHtml`。
+/// 扫描结构与摊销语义同 [`tail_iah_pending`]（同区间同谓词，仅换谓词与返回方向）；
+/// 调用方须已持有队列锁。
+fn tail_sih_present(
+    mutations: &Arc<std::sync::Mutex<Vec<DomMutation>>>,
+    guard: &[DomMutation],
+    drain_gen: usize,
+    applied: usize,
+    count: usize,
+) -> bool {
+    TAIL_SIH_SCAN.with(|slot| {
+        let mut st = slot.borrow_mut();
+        let valid = st.as_ref().is_some_and(|(arc, dgen, lo, hi, _)| {
+            Arc::ptr_eq(arc, mutations) && *dgen == drain_gen && *lo <= applied && *hi <= guard.len()
+        });
+        if !valid {
+            *st = Some((Arc::clone(mutations), drain_gen, applied, applied, 0));
+        }
+        let (_, _, lo, hi, sih) = st.as_mut().expect("tracker set above");
+        // 左侧：applied 推进——剔除 `[lo..applied)` 段计数（一次性补扫，摊销 O(1)）。
+        if applied > *lo {
+            let drop = guard[*lo..applied]
+                .iter()
+                .filter(|m| matches!(**m, DomMutation::SetInnerHtml { .. }))
+                .count();
+            *sih -= drop.min(*sih);
+            *lo = applied;
+        }
+        // 右侧：队列增长——增量并入新段。
+        if count > *hi {
+            let add = guard[*hi..count]
+                .iter()
+                .filter(|m| matches!(**m, DomMutation::SetInnerHtml { .. }))
+                .count();
+            *sih += add;
+            *hi = count;
+        }
+        *sih > 0
+    })
+}
+
+/// 刀121：pending SIH 窗口旧子树的 stale 节点 id 集——**仅** `__zw_query_match_sih`/
+/// `__zw_query_all_sih` 变体回调的命中过滤面（刀121b 分派门：shim setter 旗标
+/// `__zwSihLocalView` on 才启用，页面可见 qS/qSA 两出口；其余读点零变化）。
+///
+/// 机制（翻转窗定谳，zz-k121a-qsroute-probe 52 dump 实证）：`innerHTML=` 写入以
+/// [`DomMutation::SetInnerHtml`] 入 journal，apply 在脚本批间落地；窗口内
+/// [`with_query_view_doc`] 的 `live_ok` 谓词只数 InsertAdjacentHtml、R57 重放面同样
+/// 排除 SIH（R3029 removedNodes 读旧子语义依赖该排除）→ 查询直读 apply 前旧树：
+/// qS 命中**上一代**子树（第 3/4/5 轮 trap 翻转、qSA 新旧双计 form0=2）。本函数在
+/// 服务 doc（live 或视图）内解析每个 pending SIH 的目标，把其**现存子树全体元素**
+/// 标 stale；查询命中点 ∈ 集即剔除 → host 返回 miss → shim pending plain 臂
+///（R51c/R145/R3902b）以本地解析视图回退——与页面 innerHTML 本地视图同代同身份
+///（k120 plain face 提交管线直达）。新子不在 host 视图内（本函数不物化 SIH），
+/// 故残余命中只可能来自 SIH 目标子树之外的 live 真实元素——canonical 选择器
+/// 下游可解析性不变。
+///
+/// 边界保持：定位读通道（`_realTag`/`__zw_get_tag`/`__zw_get_attr`/tagged 批量
+/// 枚举）不过滤（R3029 removedNodes.tagName 读旧子）；`Remove`/`SetOuterHtml`
+/// 不入集（R47 remove 后 querySelector 仍命中；FIXME(k121): SetOuterHtml 旧体
+/// 过滤待挂账）；apply 落地后游标推进 → 窗口空 → 既有语义逐位恢复。
+/// https://dom.spec.whatwg.org/#dom-parentnode-innerhtml
+fn pending_sih_stale_ids(doc: &zero_dom::Document, mutations: &Arc<std::sync::Mutex<Vec<DomMutation>>>) -> Vec<u64> {
+    let mut out = Vec::new();
+    // R342 同窗竞防（与 [`with_query_view_doc`] 头部同型）：count 与本锁之间队列
+    // 可能被旁路清零——len < count 即窗口失义，空集返回（过滤降级为不过滤，正确性
+    // 安全：apply 落地后查询本就应直读 live）。
+    let count = mutations.lock().unwrap_or_else(|e| e.into_inner()).len();
+    if count == 0 {
+        return out;
+    }
+    let applied = MUT_APPLIED_CURSOR.with(|cursor| cursor.get()).min(count);
+    {
+        let g = mutations.lock().unwrap_or_else(|e| e.into_inner());
+        if g.len() < count {
+            return out;
+        }
+        let drain_gen = MUT_DRAIN_GEN.load(std::sync::atomic::Ordering::Relaxed);
+        if !tail_sih_present(mutations, &g, drain_gen, applied, count) {
+            return out;
+        }
+    }
+    let g = mutations.lock().unwrap_or_else(|e| e.into_inner());
+    let end = count.min(g.len());
+    let start = applied.min(end);
+    for m in &g[start..end] {
+        if let DomMutation::SetInnerHtml { selector, .. } = m {
+            // SIH 目标解析失败（目标自身被更早窗口移除等）→ 跳过该条；shim 本地
+            // latest-wins 视图兜底语义不受影响。journal 选择器为 unique_selector
+            // 生成面（在快照内唯一定位），首命中即目标。
+            if let Some(t) = doc.query_selector(doc.root(), selector) {
+                collect_stale_subtree_ids(doc, t, &mut out);
+            }
+        }
+    }
+    out
+}
+
+/// 刀121：`node` 现存子树的全部元素 id（不含 node 本体——`innerHTML=` 替换的是
+/// 子代，目标容器自身对 `#container` 形态查询仍有效命中）。命中过滤只需
+/// 「命中点 ∈ 集」单查：子树内每个元素都已入集，无须祖先链上行。
+fn collect_stale_subtree_ids(doc: &zero_dom::Document, node: zero_dom::NodeId, out: &mut Vec<u64>) {
+    for c in doc.child_nodes(node) {
+        if matches!(doc.get(c).map(|n| &n.kind), Some(zero_dom::NodeKind::Element(_))) {
+            out.push(crate::hit_test::node_id_to_u64(c));
+        }
+        collect_stale_subtree_ids(doc, c, out);
+    }
+}
+
 /// 测试播种（part94 stale 臂钉专用，t-p126 返修 DEF-1/DEF-2）：向 [`QUERY_REPARSE`]
 /// 入账一次指定成本的解析——`window_spent` 一击穿透预算且 `backoff = cost`（封顶
 /// 4s），使窗口内后续 `decide` 稳定返回 `Stale`；仅测试构建可见。
@@ -955,6 +1075,30 @@ pub fn register_dom_callbacks(
         }),
     );
 
+    // 刀121b（wptfyi-dom s10k141 续）：SIH stale 过滤**变体**回调。刀121 曾把过
+    // 滤直接接进 `__zw_query_match`，r155 红测定谳其价值前提是「新代可回退」：
+    // plain SetInnerHtml 生产方＝setter/replaceChildren 管道（恒登记 `_ihAdded`/
+    // `_zwSelPendingParent` 本地视图），journal 直接埋入的宿主 harness 态无回退
+    // 面，过滤造「活元素不可查询」洞。shim 侧按 setter 旗标 `__zwSihLocalView`
+    // 分派（part06 document.querySelector/querySelectorAll 注记）——本回调只在
+    // 旗标 on 时被调用；`__zw_query_match` 本体与内部调用方（canonical 解析/
+    // TreeWalker body 解析/枚举面）恒原语义零变化。
+    let html = Arc::clone(dom_html);
+    let m = Arc::clone(mutations);
+    sandbox.register_callback(
+        "__zw_query_match_sih",
+        Box::new(move |args| {
+            let sel = args.first().map(String::from).unwrap_or_default();
+            with_query_view_doc(&html, &m, |doc, served_stale| {
+                let ctx = uniq_sel_ctx(&html, &m, doc, served_stale);
+                // 刀121：SIH pending 窗口旧子树 stale 过滤（见
+                // [`pending_sih_stale_ids`]）——空集快路径与既有通道逐位一致。
+                let stale = pending_sih_stale_ids(doc, &m);
+                query_match_selector_doc_cached_sih(doc, ctx, &sel, &stale)
+            })
+        }),
+    );
+
     // d63 刀（wptfyi-editing）：D3 caret 重锚域 fresh 查询通道——跳过粘性 canonical
     // memo 直接重算（见 [`query_match_selector_doc_fresh`]）。页面可见 querySelector
     // 仍走 `__zw_query_match`（粘性身份域零变化）。
@@ -979,6 +1123,22 @@ pub fn register_dom_callbacks(
             with_query_view_doc(&html, &m, |doc, served_stale| {
                 let ctx = uniq_sel_ctx(&html, &m, doc, served_stale);
                 query_all_selector_list_doc_cached(doc, ctx, &sel)
+            })
+        }),
+    );
+
+    // 刀121b：同 [`__zw_query_match_sih`] 的 qSA 过滤变体（消「新旧双计」形态；
+    // 分派门同 part06 注记）。
+    let html = Arc::clone(dom_html);
+    let m = Arc::clone(mutations);
+    sandbox.register_callback(
+        "__zw_query_all_sih",
+        Box::new(move |args| {
+            let sel = args.first().map(String::from).unwrap_or_default();
+            with_query_view_doc(&html, &m, |doc, served_stale| {
+                let ctx = uniq_sel_ctx(&html, &m, doc, served_stale);
+                let stale = pending_sih_stale_ids(doc, &m);
+                query_all_selector_list_doc_cached_sih(doc, ctx, &sel, &stale)
             })
         }),
     );

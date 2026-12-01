@@ -13382,7 +13382,12 @@
             var removed = _childNodeList(sel, handle);
             _zwRemoveIframeWindowClientsForNodes(removed);
             if (handle && typeof __zw_set_inner_html_handle === 'function') __zw_set_inner_html_handle(handle, '');
-            else if (typeof __zw_set_inner_html === 'function') __zw_set_inner_html(sel, '');
+            else if (typeof __zw_set_inner_html === 'function') {
+              // 刀121b：replaceChildren 清空臂同置 setter 旗标（innerHTML setter
+              // 注记）——plain SIH 第二生产方，_appendVariadic 新子即本地回退面。
+              globalThis.__zwSihLocalView = true;
+              __zw_set_inner_html(sel, '');
+            }
             var added = _appendVariadic(sel, handle, arguments);
             if (removed.length > 0 || added.length > 0) {
               _mo_notify(sel, handle, { type: 'childList', addedNodes: added, removedNodes: removed });
@@ -17483,7 +17488,14 @@
               for (var _kiM = 0; _kiM < _ihAdded.length; _kiM++) _fs118(_ihAdded[_kiM]);
             }
             if (handle) __zw_set_inner_html_handle(handle, _ihVal);
-            else __zw_set_inner_html(sel, _ihVal);
+            else {
+              // 刀121b：setter 管道旗标（part06 document.querySelector 分派门
+              // 注记）——plain SetInnerHtml 生产即登记本地视图（_ihAdded 解析
+              // 子树），过滤变体才有 pending plain 回退面；journal 埋入 harness
+              // 态不经此处，旗标恒 off 保持原查询语义。
+              globalThis.__zwSihLocalView = true;
+              __zw_set_inner_html(sel, _ihVal);
+            }
             // R5241（html-semantics M2 切片 39）：sel 模板 contents 重写失效 content
             // 子缓存——spec the-template-element：innerHTML= 重新解析 contents，同一
             // DocumentFragment 视图的子全量更替（R5196 面：同一模板三次 innerHTML=

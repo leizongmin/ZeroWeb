@@ -3779,6 +3779,31 @@ pub fn query_all_selector_list_doc_cached(doc: &Document, ctx: UniqSelCtx, selec
     query_all_selector_list_doc_ctx(doc, Some(ctx), selector)
 }
 
+/// 刀121（wptfyi-dom s10k141 翻转窗，2026-12-02）：pending `SetInnerHtml` 窗口的
+/// 全查 stale 过滤变体——剔除被 `innerHTML=` 替换掉的旧子树命中（id 集语义见
+/// callbacks [`pending_sih_stale_ids`]），余序 doc 序不变；`stale` 空即与
+/// [`query_all_selector_list_doc_cached`] 逐位一致（无 SIH 窗口快路径）。
+/// 消除翻转窗「新旧双计」形态（zz-k121a 探针 form0=2：qSA 同时返回 apply 前旧
+/// form 与 pending plain 回落的新 form）。
+/// https://dom.spec.whatwg.org/#dom-parentnode-queryselectorall
+pub fn query_all_selector_list_doc_cached_sih(
+    doc: &Document,
+    ctx: UniqSelCtx,
+    selector: &str,
+    stale: &[u64],
+) -> String {
+    if stale.is_empty() {
+        return query_all_selector_list_doc_cached(doc, ctx, selector);
+    }
+    let root = doc.root();
+    doc.query_selector_all(root, zero_dom::trim_ascii_ws(selector))
+        .into_iter()
+        .filter(|id| !stale.contains(&crate::hit_test::node_id_to_u64(*id)))
+        .filter_map(|id| unique_selector_for_node_ctx(doc, Some(ctx), id))
+        .collect::<Vec<_>>()
+        .join("|")
+}
+
 fn query_all_selector_list_doc_ctx(doc: &Document, ctx: Option<UniqSelCtx>, selector: &str) -> String {
     let root = doc.root();
     doc.query_selector_all(root, zero_dom::trim_ascii_ws(selector))
