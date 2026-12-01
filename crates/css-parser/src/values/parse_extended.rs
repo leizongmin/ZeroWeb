@@ -1435,7 +1435,14 @@ pub fn calc_expr_math_type(expr: &CalcExpr) -> CalcMathType {
                     (MTLength, MTNumber) | (MTAngle, MTNumber) => lt,
                     (MTTime, MTNumber) => MTTime,
                     (MTResolution, MTNumber) => MTResolution,
-                    // FIXME: 同族相除（length/length→number 比值）未支持，无驱动案。
+                    // CSS Values 5 typed arithmetic：同族维度相除 → <number>
+                    //（比值基准消去——`calc(10em / 1em)`=10、`calc(10% / 10%)`=1，
+                    // typed_arithmetic.html 语料驱动；求值侧 px 化比值自然承接，
+                    // %/% 走 eval_number_ratio_pct_free 上下文无关消解）。
+                    // https://drafts.csswg.org/css-values-5/#typed-arithmetic
+                    (MTLength, MTLength) | (MTAngle, MTAngle) | (MTTime, MTTime) | (MTResolution, MTResolution) => {
+                        MTNumber
+                    }
                     _ => MTInvalid,
                 },
             }
@@ -1576,7 +1583,8 @@ pub fn calc_expr_is_number(expr: &CalcExpr) -> bool {
 }
 
 /// 判断 math 表达式是否含 <length> 叶（角度/纯 number 文法位无效混入——acos(1px)、
-/// atan2(0, 1px)、calc(10px) 类混型据此拒绝；角度 parse 期已 Number 化，Length 是
+/// calc(10px) 类混型据此拒绝；atan2 混型（`atan2(0, 1px)`）由型别表 at==bt 门拒绝，
+/// 同族维度形（`atan2(1px, -1px)`）合法不拒；角度 parse 期已 Number 化，Length 是
 /// 唯一非法叶型）。
 pub fn calc_expr_has_length(expr: &CalcExpr) -> bool {
     match expr {
@@ -1597,7 +1605,21 @@ pub fn calc_expr_has_length(expr: &CalcExpr) -> bool {
         // 先例（下方臂）。
         // https://drafts.csswg.org/css-values-4/#calc-type-checking
         CalcExpr::UnaryOp(op, inner) => *op != UnaryMathOp::Sign && calc_expr_has_length(inner),
-        CalcExpr::BinaryMathOp(_, left, right) => calc_expr_has_length(left) || calc_expr_has_length(right),
+        // atan2 同族维度实参合法（css-values-4 §10.6 型表：Y/X 同族维度，
+        // 结果恒 <angle>——`atan2(1px, -1px)`=135deg，acos-asin-atan-atan2-computed
+        // 语料驱动）；实参内 length 叶不外泄角度结果树的 length 性。
+        // 豁免带型别条件：同族判据＝型别表非 Invalid——混型 atan2（`atan2(2,
+        // 1px)` number×length、`atan2(2, 1%)`，invalid 语料 should-not-set
+        // 钉面）型表 Invalid，length 性照常外泄拒收。round/mod/rem/hypot
+        // 结果随实参族，length 叶照常外泄。
+        // https://drafts.csswg.org/css-values-4/#calc-type-checking
+        CalcExpr::BinaryMathOp(op, left, right) => {
+            if *op == BinaryMathOp::Atan2 && calc_expr_math_type(expr) != CalcMathType::Invalid {
+                false
+            } else {
+                calc_expr_has_length(left) || calc_expr_has_length(right)
+            }
+        }
         CalcExpr::Mix(items) => items.iter().any(|it| {
             calc_expr_has_length(&it.value)
                 || matches!(&it.weight, Some(CalcMixWeight::Expr(w)) if calc_expr_has_length(w))

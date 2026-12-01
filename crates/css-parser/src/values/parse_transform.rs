@@ -315,14 +315,32 @@ pub fn parse_timing_function(value: &str) -> Option<TimingFunctionValue> {
         }
         _ if value.starts_with("steps(") => {
             let inner = extract_parens_content(&value, "steps")?;
-            let parts: Vec<&str> = inner.split(',').map(|s| s.trim()).collect();
-            if parts.is_empty() || parts.len() > 2 || parts.iter().any(|part| part.is_empty()) {
+            let parts: Vec<&str> = split_top_level_comma_args(inner)?;
+            if parts.len() > 2 {
                 return None;
             }
-            let n: i32 = parts.first()?.parse().ok()?;
-            if n <= 0 {
+            // steps(<integer>)：calc() 数形受理（css-values-4 §step-easing；
+            // calc-rounds-to-integer `steps(calc(10.1))` 语料驱动）——
+            // <integer> 计算值按最近整数取整（半值向上）；NaN/±∞/非正拒
+            //（<integer> 越界 invalid）。裸 token 不走数学受理（文法位是
+            // <integer>：`steps(10.1)`/`steps(1e1)` should-not-accept
+            // 语料钉面，分数/科学计数照旧语法拒收）。
+            // https://drafts.csswg.org/css-values-4/#step-easing
+            let first = parts.first()?;
+            let rounded: f64 = if super::types::is_math_function_value(first) {
+                let v = parse_finite_number_math(first, None)?;
+                if !v.is_finite() {
+                    return None;
+                }
+                v.round()
+            } else {
+                let n: i32 = first.parse().ok()?;
+                n as f64
+            };
+            if !(1.0..=i32::MAX as f64).contains(&rounded) {
                 return None;
             }
+            let n: i32 = rounded as i32;
             let position = if parts.len() > 1 {
                 Some(parse_step_position(parts[1])?)
             } else {

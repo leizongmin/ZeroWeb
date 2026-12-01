@@ -1874,7 +1874,26 @@ impl<'a> CalcParser<'a> {
         let has_strategy = strategy.is_some();
         let op = strategy.unwrap_or(op);
         self.depth += 1;
-        let args = self.parse_comma_list()?;
+        // 实参跨度捕获（atan2 混型 provenance 门用；算法与
+        // [`Self::parse_comma_list`] 同口径——首参无前置 skip_whitespace，
+        // 逗号前 skip_whitespace 后 try_consume）。
+        let mut spans: Vec<(usize, usize)> = Vec::new();
+        let args: Vec<CalcExpr> = {
+            let mut list = Vec::new();
+            let mut start = self.pos;
+            list.push(self.parse_expr()?);
+            spans.push((start, self.pos));
+            loop {
+                self.skip_whitespace();
+                if !self.try_consume(",") {
+                    break;
+                }
+                start = self.pos;
+                list.push(self.parse_expr()?);
+                spans.push((start, self.pos));
+            }
+            list
+        };
         // 双参为常规形；策略 + 单参合法（CSS Values 4 §11.4：round(<strategy>, A)
         // step 缺省 1——WPT round-function.html `round(down, -1.5)` 驱动）；裸单参
         // （无策略）invalid（round-mod-rem-invalid：round(0px)/round(0deg)）；
@@ -1886,9 +1905,37 @@ impl<'a> CalcParser<'a> {
             (_, 1) if has_strategy => {
                 vec![args.into_iter().next()?, CalcExpr::Number(1.0)]
             }
+            // 裸单参 round(A)：仅 <number> 型合法（B 缺省 1——css-values-4
+            // §round-func；round-function.html `round(1.5)`=2 驱动）。维度
+            // 单参 invalid（round-mod-rem-invalid `round(0px)`/`round(0deg)`
+            // 钉面；策略单参维度形由上方 has_strategy 臂受理后型别表同族门
+            // 整拒，口径一致）。
+            // https://drafts.csswg.org/css-values-4/#round-func
+            (BinaryMathOp::Round, 1) => {
+                let a = args.into_iter().next()?;
+                if calc_expr_math_type(&a) == CalcMathType::Number {
+                    vec![a, CalcExpr::Number(1.0)]
+                } else {
+                    return None;
+                }
+            }
             (BinaryMathOp::Hypot, 1..) => args,
             _ => return None,
         };
+        // atan2 混型 provenance 门（css-values-4 §10.6：双实参须同为
+        // <number> 或同族维度；角度叶 parse 期弧度 Number 化丢型别标记，
+        // 型别表裁不出 `atan2(30deg, 0)` 类 angle/number 混型——progress()
+        // 判例同法，实参跨度顶层角度单位扫描补裁。trig 实参内角度叶由
+        // span_has_top_level_angle_unit 屏蔽（`atan2(sin(45deg), 0)` 双
+        // number 合法放行）。acos-asin-atan-atan2-invalid 语料钉面。
+        // https://drafts.csswg.org/css-values-4/#funcdef-atan2
+        if op == BinaryMathOp::Atan2 && args.len() == 2 {
+            let hits = [spans[0], spans[1]]
+                .map(|(a, b)| span_has_top_level_angle_unit(&self.input[a..b].to_ascii_lowercase()));
+            if hits[0] != hits[1] {
+                return None;
+            }
+        }
         self.skip_whitespace();
         if !self.try_consume(")") {
             return None;
@@ -2745,6 +2792,36 @@ pub fn rewrite_calc_lh(expr: &mut CalcExpr, used_line_height: f64) {
     }
 }
 
+/// 零号感知 min/max 折叠（CSS Values 4 §10.6：±0 tie 时 min() 取 −0、
+/// max() 取 +0——`f64::min`/`f64::max` 对相等 ±0 的返回符号未定序，
+/// signed-zero `1 / sign(min(-0, 0))` = −∞ → clamp −1 语料驱动）。
+/// NaN 不可达——调用方（min/max 毒化门、clamp 毒化门）已先行短路。
+/// https://drafts.csswg.org/css-values-4/#calc-infinities
+fn signed_zero_min(a: f64, b: f64) -> f64 {
+    if a == 0.0 && b == 0.0 {
+        if a.is_sign_negative() || b.is_sign_negative() {
+            -0.0
+        } else {
+            0.0
+        }
+    } else {
+        a.min(b)
+    }
+}
+
+/// 见 [`signed_zero_min`]：max() 版本（tie 取 +0）。
+fn signed_zero_max(a: f64, b: f64) -> f64 {
+    if a == 0.0 && b == 0.0 {
+        if a.is_sign_positive() || b.is_sign_positive() {
+            0.0
+        } else {
+            -0.0
+        }
+    } else {
+        a.max(b)
+    }
+}
+
 /// 以 [`CalcContext`] 提供的参考尺寸求值 calc 表达式为 px 值。任一子式无法解析
 /// （如无上下文的 lh/百分比）返回 None——消费方自行决定 fail 策略。
 pub fn eval_calc_with_context(expr: &CalcExpr, ctx: &CalcContext) -> Option<f64> {
@@ -2790,7 +2867,7 @@ pub fn eval_calc_with_context(expr: &CalcExpr, ctx: &CalcContext) -> Option<f64>
             if vals.iter().any(|v| v.is_nan()) {
                 return Some(f64::NAN);
             }
-            vals.into_iter().reduce(f64::min) // 空实参 → None。
+            vals.into_iter().reduce(signed_zero_min) // 空实参 → None。
         }
         CalcExpr::Max(args) => {
             let mut vals = Vec::with_capacity(args.len());
@@ -2800,7 +2877,7 @@ pub fn eval_calc_with_context(expr: &CalcExpr, ctx: &CalcContext) -> Option<f64>
             if vals.iter().any(|v| v.is_nan()) {
                 return Some(f64::NAN);
             }
-            vals.into_iter().reduce(f64::max) // 空实参 → None。
+            vals.into_iter().reduce(signed_zero_max) // 空实参 → None。
         }
         CalcExpr::Clamp { min, val, max } => {
             let min_v = eval_calc_with_context(min, ctx)?;
@@ -2820,7 +2897,10 @@ pub fn eval_calc_with_context(expr: &CalcExpr, ctx: &CalcContext) -> Option<f64>
             // panic，攻击者 CSS 可触发）。`min`/`max` 显式实现 min>max 退化（回退到
             // MIN）；NaN 已由上方门短路，此处恒有限值。
             // https://www.w3.org/TR/css-values-3/#calc-range
-            Some(val_v.min(max_v).max(min_v))
+            // clamp 语义链同换零号感知折叠（spec = max(MIN, min(VAL, MAX))；
+            // signed-zero `sign(clamp(-0, 0, 0))` = +0 驱动——链式 f64::min/max
+            // 对 ±0 tie 符号未定序）。
+            Some(signed_zero_max(signed_zero_min(val_v, max_v), min_v))
         }
         // CSS Values L4 单参数数学函数（number → number）。sqrt(负)/log(≤0) → None（IACVT 无效）。
         CalcExpr::UnaryOp(op, inner) => {
@@ -2946,7 +3026,17 @@ pub fn eval_calc_with_context(expr: &CalcExpr, ctx: &CalcContext) -> Option<f64>
                 // §10.5 mod()/rem()："If B is 0, the result is NaN."——IEEE
                 // 路径自然产出 0*floor(±∞)=NaN；序列化/censor 同 round 族
                 // 既有 NaN 管线。
-                BinaryMathOp::Mod => Some(av - bv * (av / bv).floor()),
+                // mod(A, B) 结果符号同 B（css-values-4 §round-func mod 段）：
+                // 零结果而 B 负 → −0（IEEE 直算 x−y·floor(x/y) 恒 +0——
+                // signed-zero `sign(mod(-1, -1))` = −0 → 1/−0 = −∞ 语料驱动）。
+                BinaryMathOp::Mod => {
+                    let r = av - bv * (av / bv).floor();
+                    if r == 0.0 && bv.is_sign_negative() {
+                        Some(-0.0)
+                    } else {
+                        Some(r)
+                    }
+                }
                 // rem：x % y（符号同 x）。B=0 → NaN（css-values-4 §10.5 同段）。
                 BinaryMathOp::Rem => Some(av % bv),
                 // atan2(y, x) —— 二参数反正切（弧度 (-π,π]），恒有效。
