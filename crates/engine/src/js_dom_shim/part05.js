@@ -440,6 +440,24 @@
             // 文本写因视图 stale 读回旧值（s392 分诊 1F）。
             var _odv = String(value);
             if (_outputDefault[key] == null) {
+              // 刀117f（wptfyi-dom s10k133）：defaultValue null 臂的 String replace all
+              // 步走 concept-node-remove（CEReactions 消费端——reactions HTMLOutputElement
+              // 「defaultValue on HTMLOutputElement must enqueue disconnectedCallback」；
+              // 探针 L 臂「子未换零派发」基线）。value setter（part04 刀117f 臂）同配方。
+              // https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-defaultvalue
+              var _k117fDv = _childNodeList(sel, handle) || [];
+              if (handle && _handleChildren[handle]) {
+                for (var _k117fDvH = 0; _k117fDvH < _handleChildren[handle].length; _k117fDvH++) {
+                  var _k117fDvN = _handleChildren[handle][_k117fDvH];
+                  if (_k117fDvN && _k117fDv.indexOf(_k117fDvN) < 0) _k117fDv.push(_k117fDvN);
+                }
+              }
+              for (var _k117fDvI = 0; _k117fDvI < _k117fDv.length; _k117fDvI++) {
+                var _k117fDvC = _k117fDv[_k117fDvI];
+                if (_k117fDvC && _k117fDvC.nodeType === 1) {
+                  try { if (typeof _ceApplyConn === 'function') _ceApplyConn(_k117fDvC, false); } catch (_e117fDv) {}
+                }
+              }
               if (handle) __zw_set_text_handle(handle, _odv);
               else __zw_set_text(sel, _odv);
               // 视图同步与 value setter 同链（R49/r2846 同根因）：裸 host 写不进 JS
@@ -3819,6 +3837,241 @@
       },
     });
   }
+  // 刀117f（wptfyi-dom s10k133）：iframe 工厂 select 的 **HTMLSelectElement 反射面**
+  // ——主文档 select 面（options/length/add/indexed）是 sel/handle 代理 trap 臂
+  //（part03 s324/R3908/fileapi-compat 段），工厂元素经 R181 原型接线共享
+  // globalThis.HTMLSelectElement.prototype（无 trap）→ options/length/add/indexed
+  // 恒 undefined（zz-probe-bfam3 U 臂 optsType=undefined 实证；reactions
+  // test_with_window Select 族 `select.options.length` TypeError → promise
+  // unhandled rejection 整面灭）。本安装器把该面挂**共享原型**（幂等 guard），
+  // 创建形与解析形（_zwMBuildBodyTree 同原型）一并覆盖；主文档 trap 臂拦截
+  // 在前零触碰（trap get 对所有 prop 先行，原型 accessor 不可达）。
+  // https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-options
+  function _k117fSelOptions(el) {
+    var out = [];
+    var kids = (el && el.childNodes) || [];
+    for (var i = 0; i < kids.length; i++) {
+      var k = kids[i];
+      if (!k || k.nodeType !== 1) continue;
+      var kt = String(k.tagName || '').toLowerCase();
+      if (kt === 'option') { out.push(k); continue; }
+      // list of options：select 的 option 子 + optgroup 子的 option 子（平铺，
+      // optgroup 不入列）；hr 分隔符与其它元素不贡献。
+      if (kt !== 'optgroup') continue;
+      var gk = k.childNodes || [];
+      for (var j = 0; j < gk.length; j++) {
+        var g = gk[j];
+        if (g && g.nodeType === 1 && String(g.tagName || '').toLowerCase() === 'option') out.push(g);
+      }
+    }
+    return out;
+  }
+  // 工厂元素连接判定——双树/多体架构（R220 纪律：body/head 不链入 docEl 视图；
+  // zz-probe-bfam3 T2 臂实证 onload 路径 body getter 产物 ≠ 解析树 body 字面量，
+  // 后者 parentNode 恒 null 不达 doc）下「in a connected document」近似：
+  // ①祖先链命中 owner doc 任一视图根（documentElement/body/head）→ 连接
+  //（detached 单文档 impl doc 单树形态）；②链顶（parentNode 空）是 BODY/HTML/HEAD
+  // 印记元素且 ownerDocument 归属本文档 → 连接（iframe plain 树止于合成 body
+  // 字面量——detached 工厂子树链顶是创建元素本身（OPTION/DIV），不误判）。
+  // WC-M1 appendChild 臂与 B2 select 变异插入臂共享。
+  // https://html.spec.whatwg.org/multipage/custom-elements.html#concept-element-connected
+  function _k117fPlainConnected(el) {
+    try {
+      var d = el.ownerDocument || null;
+      if (!d) return false;
+      var cur = el, guard = 0;
+      while (cur && guard++ < 64) {
+        if (cur === d.documentElement || cur === d.body || cur === d.head) return true;
+        var par = null;
+        try { par = cur.parentNode || null; } catch (_e117pc) { return false; }
+        if (!par) {
+          var ct = '';
+          try { ct = String(cur.tagName || '').toLowerCase(); } catch (_e117ct) { ct = ''; }
+          var cod = null;
+          try { cod = cur.ownerDocument || null; } catch (_e117co) { cod = null; }
+          return (ct === 'body' || ct === 'html' || ct === 'head') && cod === d;
+        }
+        cur = par;
+      }
+    } catch (_e117pc2) {}
+    return false;
+  }
+  function _k117fSelDetach(opt) {
+    // 从父 childNodes 摘除（spec concept-node-remove 的工厂形态——父链置空 +
+    // 列表 splice）；CE 断连派发由调用方按语义组织（截断逐项、替换先旧后新）。
+    var par = null;
+    try { par = opt.parentNode || null; } catch (_e117dp) { par = null; }
+    if (par && par.childNodes) {
+      var ix = par.childNodes.indexOf(opt);
+      if (ix >= 0) par.childNodes.splice(ix, 1);
+    }
+    try { _zwK91Set(opt, 'parentNode', null); } catch (_e117dp2) {}
+  }
+  function _k117fSelInsertAt(parent, node, pos) {
+    var kids = parent.childNodes;
+    if (pos >= 0 && pos <= kids.length) kids.splice(pos, 0, node);
+    else kids.push(node);
+    try { _zwK91Set(node, 'parentNode', parent); } catch (_e117ip) {}
+  }
+  function _k117fSelDispatch(node, connected, docHint) {
+    if (typeof _ceApplyConn !== 'function') return;
+    try { _ceApplyConn(node, connected, connected ? (docHint || null) : null); } catch (_e117sd) {}
+  }
+  // 刀117f：HTMLSelectElement.remove(optional long index = 0) 的共享实现——spec 完全
+  // 遮蔽 ChildNode.remove（无参 = remove(0) 摘 option，非自摘）。原型安装与 _zwMEl
+  // own 盖章（解析形 select）共用同一函数体。
+  // https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-remove
+  function _k117fSelectRemove(index) {
+    // 主文档 trap 臂让位（sel/handle 章自管 remove 语义）。
+    if (this && (this.__zwSelector || this.__zwHandle)) return;
+    var ix = arguments.length ? Math.floor(Number(index)) : 0;
+    if (!(ix >= 0)) return;
+    var list = _k117fSelOptions(this);
+    if (ix >= list.length) return;
+    var opt = list[ix];
+    _k117fSelDetach(opt);
+    _k117fSelDispatch(opt, false);
+  }
+  function _k117fEnsureSelectSurface() {
+    var proto = null;
+    try {
+      proto = (globalThis.HTMLSelectElement && globalThis.HTMLSelectElement.prototype) || null;
+    } catch (_e117sp) { proto = null; }
+    if (!proto || proto.__zwK117fSelSurface) return;
+    try { proto.__zwK117fSelSurface = true; } catch (_e117sm) { return; }
+    var _k117fMainDoc = function (el) {
+      // 主文档 trap 臂负责形态（sel/handle 章）让位——原型 accessor 不可达面，
+      // 防御 _zwMEl 边缘混用形态误写。
+      return !!(el && (el.__zwSelector || el.__zwHandle));
+    };
+    Object.defineProperty(proto, 'options', {
+      configurable: true, enumerable: true,
+      get: function () {
+        if (_k117fMainDoc(this)) return undefined;
+        try { return _zwMakeCollection(_k117fSelOptions(this), true); } catch (_e117og) { return _zwMakeCollection([], true); }
+      },
+    });
+    Object.defineProperty(proto, 'length', {
+      configurable: true, enumerable: true,
+      get: function () {
+        if (_k117fMainDoc(this)) return undefined;
+        return _k117fSelOptions(this).length;
+      },
+      // spec：设 length = 截断（多出的 option 逐个 remove——CEReactions 面
+      // disconnectedCallback）；扩容补空 option（无 CE 观测）。负/NaN 归 0
+      //（FIXME: WebIDL unsigned long TypeError 面语料无断言不实现）。
+      set: function (v) {
+        if (_k117fMainDoc(this)) return;
+        var n = Math.floor(Number(v));
+        if (!(n >= 0)) n = 0;
+        var list = _k117fSelOptions(this);
+        while (list.length > n) {
+          var opt = list.pop();
+          _k117fSelDetach(opt);
+          _k117fSelDispatch(opt, false);
+        }
+        // 扩容臂：append 空 option（语料无断言面，最小实现）。
+        var docHint = null;
+        try { docHint = this.ownerDocument || null; } catch (_e117ld) { docHint = null; }
+        while (list.length < n) {
+          var nopt = null;
+          try { nopt = docHint.createElement('option'); } catch (_e117ln) { nopt = null; }
+          if (!nopt) break;
+          _k117fSelInsertAt(this, nopt, this.childNodes.length);
+          list.push(nopt);
+        }
+      },
+    });
+    Object.defineProperty(proto, 'add', {
+      configurable: true, enumerable: true, writable: true,
+      value: function (element, before) {
+        if (_k117fMainDoc(this)) return;
+        if (!element || element.nodeType !== 1) return;
+        var list = _k117fSelOptions(this);
+        var idx = -1;
+        if (before != null && before.nodeType === 1) {
+          for (var i = 0; i < list.length; i++) { if (list[i] === before) { idx = i; break; } }
+          // before 非 option 子（optgroup 臂镜 spec NotFoundError——语料无断言 no-op）
+          if (idx < 0) return;
+        }
+        if (element.parentNode && element.parentNode.removeChild) {
+          try { element.parentNode.removeChild(element); } catch (_e117ar) {}
+        }
+        var conn = _k117fPlainConnected(this);
+        var docHint = null;
+        try { docHint = this.ownerDocument || null; } catch (_e117ad) { docHint = null; }
+        if (idx < 0) {
+          _k117fSelInsertAt(this, element, this.childNodes.length);
+        } else {
+          _k117fSelInsertAt(this, element, this.childNodes.indexOf(list[idx]));
+        }
+        _k117fSelDispatch(element, conn, docHint);
+      },
+    });
+    Object.defineProperty(proto, 'remove', {
+      configurable: true, enumerable: true, writable: true,
+      // spec `dom-select-remove`：remove(long index) 摘第 index 个 option
+      //（WebIDL 同名成员遮蔽 Element.prototype.remove 的自摘语义——主文档
+      // trap 形态不受影响；工厂 select 无参调用按 index=0 兜底）。
+      value: _k117fSelectRemove,
+    });
+    // indexed 0..31 accessor（工厂 plain 对象无 proxy trap——按原型的数字键
+    // accessor 覆盖常见 option 数；>31 越界面 FIXME 挂账）。
+    for (var _k117fi = 0; _k117fi < 32; _k117fi++) {
+      (function (ix) {
+        Object.defineProperty(proto, String(ix), {
+          configurable: true, enumerable: false,
+          get: function () {
+            if (_k117fMainDoc(this)) return undefined;
+            return _k117fSelOptions(this)[ix] || null;
+          },
+          set: function (v) {
+            if (_k117fMainDoc(this)) return;
+            var list = _k117fSelOptions(this);
+            var conn = _k117fPlainConnected(this);
+            var docHint = null;
+            try { docHint = this.ownerDocument || null; } catch (_e117sd2) { docHint = null; }
+            if (v === null || v === undefined) {
+              // null = remove that option element（spec indexed setter null 臂）
+              if (ix >= list.length) return;
+              var old = list[ix];
+              _k117fSelDetach(old);
+              _k117fSelDispatch(old, false);
+              return;
+            }
+            if (!v || v.nodeType !== 1) return;
+            if (ix < list.length) {
+              // replace：移旧插新（spec 步 5/6 顺序——先 remove 后 insert）
+              var old2 = list[ix];
+              var par2 = null;
+              try { par2 = old2.parentNode || this; } catch (_e117rp) { par2 = this; }
+              var pos = -1;
+              if (par2 && par2.childNodes) pos = par2.childNodes.indexOf(old2);
+              _k117fSelDetach(old2);
+              _k117fSelDispatch(old2, false);
+              if (v.parentNode && v.parentNode.removeChild) {
+                try { v.parentNode.removeChild(v); } catch (_e117vm) {}
+              }
+              _k117fSelInsertAt(par2, v, pos);
+              _k117fSelDispatch(v, conn, docHint);
+            } else if (ix === list.length) {
+              // append（spec 步 7——length 处插入）
+              if (v.parentNode && v.parentNode.removeChild) {
+                try { v.parentNode.removeChild(v); } catch (_e117vm2) {}
+              }
+              _k117fSelInsertAt(this, v, this.childNodes.length);
+              _k117fSelDispatch(v, conn, docHint);
+            }
+            // ix > list.length：no-op（FIXME: spec IndexSizeError 面语料无断言）
+          },
+        });
+      })(_k117fi);
+    }
+  }
+  // 刀117f：shim 装配期一次性安装——parse 路径 select（body.innerHTML 解析形从不经
+  // createElement('select')，R181 钩不触发）也享反射面；幂等（__zwK117fSelSurface 印）。
+  // part05 顶层执行晚于 part03 接口表装配（HTMLSelectElement.prototype 已在）。
+  try { _k117fEnsureSelectSurface(); } catch (_e117i0) {}
   function _zwIframeCreateElement(doc, tag) {
     var t = String(tag); // WebIDL DOMString 转换（undefined → 'undefined'，null → 'null'）
     // R115：非法名抛 InvalidCharacterError（spec `dom-document-createelement` 步骤 2——Name
@@ -4154,20 +4407,18 @@
         // 其后代（`_ceConn` 已标记——detached doc 的根链由标记传播）即 connected。
         try {
           if (typeof _ceApplyConn === 'function' && c && c.nodeType === 1) {
-            // 连接态判定：宿主是某文档的 documentElement → connected（根链顶）；
-            // 宿主自身已有 CE 连接标记（_ceConn）→ 沿用；其余（自由工厂元素）→ false。
+            // 连接态判定：刀117f 起统一走 _k117fPlainConnected（双树/多体视图根 +
+            // 合成 body 字面量链顶判定——spec concept-connected 的工厂 plain 树近似，
+            // 见函数注）；宿主自身已有 CE 连接标记（_ceConn）→ 沿用；其余（自由
+            // 工厂元素）→ false。
             var _wcConnected = false;
             var _wcDoc = null;
             try { _wcDoc = el.ownerDocument; } catch (_wcOd) {}
-            var _wcRoot = _wcDoc && _wcDoc.documentElement;
-            if (el === _wcRoot) _wcConnected = true;
-            else if (_wcRoot && el.nodeType === 1) {
-              var _wcCur = el;
-              var _wcGuard = 0;
-              while (_wcCur && _wcGuard++ < 64) {
-                if (_wcCur === _wcRoot) { _wcConnected = true; break; }
-                _wcCur = _wcCur.parentNode;
-              }
+            if (typeof _k117fPlainConnected === 'function') {
+              _wcConnected = _k117fPlainConnected(el);
+            } else {
+              var _wcRoot = _wcDoc && _wcDoc.documentElement;
+              if (el === _wcRoot) _wcConnected = true;
             }
             if (!_wcConnected) {
               try { _wcConnected = !!_ceConn[_elKey(el.__zwSelector || null, el.__zwHandle || null)]; } catch (_wcCk) {}
@@ -4612,6 +4863,9 @@
         || (globalThis.HTMLElement && globalThis.HTMLElement.prototype)
         || (globalThis.Element && globalThis.Element.prototype) || Object.prototype;
       Object.setPrototypeOf(el, _r181FProto);
+      // 刀117f（wptfyi-dom s10k133）：工厂 select 首建时把 HTMLSelectElement 反射面
+      // 装上共享原型（幂等；解析形后续经 _zwMBuildBodyTree 同原型自动继承）。
+      if (_r181FTag === 'select') { try { _k117fEnsureSelectSurface(); } catch (_e117es) {} }
     } catch (_e115p) { try { Object.setPrototypeOf(el, globalThis.Element ? globalThis.Element.prototype : Object.prototype); } catch (_e115p2) {} }
     // R207（js-dom M4）：ParentNode 变异族 **append/prepend/replaceChildren**——
     // iframe 工厂元素旧只有 appendChild（WPT Range mega-case 经 R206 子文档脚本
@@ -4748,6 +5002,27 @@
           },
         });
       }
+      // 刀117f（wptfyi-dom s10k133）：createElement 的 **per-realm CE 升级路由**——R364
+      // 「iframe 文档内升级路由 = 后续片」挂账落位（innerHTML 解析臂 R365 已有同形：
+      // `_r365Reg.get(tag)` + `_ceRunCtor`）。spec create-an-element 步骤 5 upgrade 用
+      // 「look up a custom element definition」按**文档关联 registry**（iframe doc =
+      // win.customElements per-realm 实例，R365 三路径写 doc `_zwCERegistry` 槽）——主
+      // registry 定义名不跨 realm 构造（zz-probe-iframe P 臂基线 types=[]）。判定面只
+      // 认 doc 槽实例（iframe win 尚未物化的边缘窗不升级，与真浏览器 about:blank
+      // 未导航窗语义一致）；hyphen 门先行零成本快退。
+      // https://html.spec.whatwg.org/multipage/dom.html#create-an-element
+      // https://html.spec.whatwg.org/multipage/custom-elements.html#look-up-a-custom-element-definition
+      try {
+        if (local.indexOf('-') >= 0 && doc !== globalThis.document) {
+          var _k117fReg = null;
+          try { _k117fReg = doc._zwCERegistry || null; } catch (_e117frg) { _k117fReg = null; }
+          if (_k117fReg && _k117fReg !== globalThis.customElements
+              && typeof _k117fReg.get === 'function' && typeof _ceRunCtor === 'function') {
+            var _k117fCtor = _k117fReg.get(local);
+            if (typeof _k117fCtor === 'function') _ceRunCtor(_k117fCtor, el);
+          }
+        }
+      } catch (_e117fce) {}
       return el;
   }
 

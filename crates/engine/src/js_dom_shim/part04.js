@@ -17807,6 +17807,18 @@
                   if (_r189Removed.indexOf(_r189LocalKids[_r189lk]) < 0) _r189Removed.push(_r189LocalKids[_r189lk]);
                 }
               }
+              // 刀117f（wptfyi-dom s10k133）：textContent 同值重建臂的 CE 断连派发——
+              // spec string replace all 移除旧子走 concept-node-remove（CEReactions 消费
+              // 端：reactions HTMLElement innerText face「parentNode.innerText=''」后
+              // disconnectedCallback 期望派发；探针 J/M 臂「子已置换零派发」基线）。与
+              // 下方异值臂同语义（刀117d innerHTML bulk 臂同形——先派后清链）。
+              // https://dom.spec.whatwg.org/#concept-node-replace-all
+              for (var _k117fR = 0; _k117fR < _r189Removed.length; _k117fR++) {
+                var _k117fRc = _r189Removed[_k117fR];
+                if (_k117fRc && _k117fRc.nodeType === 1) {
+                  try { if (typeof _ceApplyConn === 'function') _ceApplyConn(_k117fRc, false); } catch (_e117fR) {}
+                }
+              }
               var _r189hc2 = _handleChildren[handle] || [];
               for (var _tcs = 0; _tcs < _r189hc2.length; _tcs++) {
                 var _tcsn = _r189hc2[_tcs];
@@ -17888,6 +17900,18 @@
                   for (var _r189l2 = 0; _r189l2 < _r189lk2.length; _r189l2++) {
                     if (_tcRemoved.indexOf(_r189lk2[_r189l2]) < 0) _tcRemoved.push(_r189lk2[_r189l2]);
                   }
+                }
+              }
+              // 刀117f（wptfyi-dom s10k133）：textContent 异值替换臂的 CE 断连派发——
+              // spec string replace all 步骤 5 逐旧子 concept-node-remove（title.text/
+              // innerText 反应页消费端；探针 J「html=x 子已换 types=[]」基线）。快照
+              // 已融合 registry 子 + 本地文本（上方 R189 合并段），元素子逐个派发，
+              // was 记账门防未连零派发（detached 面天然静默）。
+              // https://dom.spec.whatwg.org/#concept-node-replace-all
+              for (var _k117fT = 0; _k117fT < _tcRemoved.length; _k117fT++) {
+                var _k117fTc = _tcRemoved[_k117fT];
+                if (_k117fTc && _k117fTc.nodeType === 1) {
+                  try { if (typeof _ceApplyConn === 'function') _ceApplyConn(_k117fTc, false); } catch (_e117fT) {}
                 }
               }
               _zwRemoveIframeWindowClientsForNodes(_tcRemoved);
@@ -18723,6 +18747,25 @@
             }
             var _ov = String(value);
             _outputValue[key] = _ov;
+            // 刀117f（wptfyi-dom s10k133）：value setter 的 String replace all 步走
+            // concept-node-remove（CEReactions 消费端——reactions HTMLOutputElement
+            // 「value on HTMLOutputElement must enqueue disconnectedCallback」断言面；
+            // 探针 K 臂「子未换零派发」基线）。快照融合 registry 子（textContent 异值
+            // 臂同配方）后逐元素子派发，was 记账门防未连零派发。
+            // https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-value
+            var _k117fOv = _childNodeList(sel, handle) || [];
+            if (handle && _handleChildren[handle]) {
+              for (var _k117fOvH = 0; _k117fOvH < _handleChildren[handle].length; _k117fOvH++) {
+                var _k117fOvN = _handleChildren[handle][_k117fOvH];
+                if (_k117fOvN && _k117fOv.indexOf(_k117fOvN) < 0) _k117fOv.push(_k117fOvN);
+              }
+            }
+            for (var _k117fOvI = 0; _k117fOvI < _k117fOv.length; _k117fOvI++) {
+              var _k117fOvC = _k117fOv[_k117fOvI];
+              if (_k117fOvC && _k117fOvC.nodeType === 1) {
+                try { if (typeof _ceApplyConn === 'function') _ceApplyConn(_k117fOvC, false); } catch (_e117fOv) {}
+              }
+            }
             if (handle) __zw_set_text_handle(handle, _ov);
             else __zw_set_text(sel, _ov);
             // s324：value setter 的 String replace all 写文本与 textContent= 同视图

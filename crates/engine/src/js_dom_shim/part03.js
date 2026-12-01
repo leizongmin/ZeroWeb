@@ -13971,6 +13971,14 @@
   // 子 realm registry 工厂：own 状态 + 校验/waiter 逻辑经参数化 helper 共享（_ceDefine/_ceWhenDefined
   // 定义于字面量之后）。子实例 **不** 注册进主状态——per-realm 冲突分离的本体。
   function _zwMakeCERegistry(opts) {
+    // 刀117f（wptfyi-dom s10k133）：per-realm registry 计数——_ceApplyConn 空表
+    // 快径（刀㉚）的探测面只数主 `_ce_registry` + `_zwCeRegEntries.size`，而
+    // WeakMap **无 .size 属性**（typeof !== 'number' 恒假）→ 仅 per-realm 定义页
+    //（reactions test_with_window 族）快径恒判空 → 连接/断开派发整体短路
+    //（constructed 之外 connected/disconnected 全缺的根因）。本计数让快径
+    // 察觉 per-realm 实例存在（不区分表是否空——iframe CE 页本就少数，walk
+    // 成本可接受）。
+    globalThis.__zwCeRealmRegCount = (globalThis.__zwCeRealmRegCount || 0) + 1;
     var child_registry = {};
     var child_byCtor = new Map();
     var child_pending = {};
@@ -17304,6 +17312,12 @@
         && typeof _zwCeRegEntries.size === 'number') {
       _k30HasReg = _zwCeRegEntries.size > 0;
     }
+    // 刀117f：per-realm 实例计数面（_zwMakeCERegistry 递增）——WeakMap 无 .size
+    //，仅 per-realm 定义页（iframe reactions 族）需此门放行，否则派发整体短路。
+    if (!_k30HasReg && typeof globalThis.__zwCeRealmRegCount === 'number'
+        && globalThis.__zwCeRealmRegCount > 0) {
+      _k30HasReg = true;
+    }
     if (!_k30HasReg) return;
     // 刀117d：断开全局 owner 重扫——walk 根粒度一次（非 CE 根也覆盖：plain FORM
     // 摘除时 ATTR 关联的外部 FACE 是兄弟域节点，entry 分支 walk 不可达；callback
@@ -17355,6 +17369,34 @@
             try { _k48Is = node.getAttribute('is'); } catch (_eK48Is) { _k48Is = null; }
             if (_k48Is && globalThis.__zwCERegistryLookup) {
               entry = globalThis.__zwCERegistryLookup(String(_k48Is), ptag) || null;
+            }
+          }
+          // 刀117f（wptfyi-dom s10k133）：**per-realm registry 反查**——主表 miss 后按
+          // 元素 node document 的默认 registry（iframe doc `_zwCERegistry` 槽 =
+          // win.customElements per-realm 实例，R365 三路径写入；detached 文档无槽 =
+          // null 不升级）直取 ctor（registry.get(name)——child registry 的 own
+          // child_registry 表；**不经 _zwCeRegEntries WeakMap**：win/doc 槽消费的
+          // registry 实例可被后续 facade 替换，WeakMap 键只在创建原实例上——
+          // probe 实证 slot.get('custom-element') 命中而 WeakMap.get(slot) 恒 null）。
+          // 条目形 = {ctor}（walk 消费面只有 ctor.prototype 回调）。消费面 =
+          // test_with_window 反应页（Select/Options 族）的连接/断开派发：
+          // createElement 升级产物（part05 刀117f 臂）是 plain 元素，其定义在
+          // iframe registry 不在主表——无此臂 connected/disconnected 恒 miss
+          //（zz-probe-iframe Q 臂基线 types=[]）。门 = ownerDocument 非主文档 +
+          // registry 非全局实例非 null 印；主文档语义零触碰。
+          // https://html.spec.whatwg.org/multipage/custom-elements.html#look-up-a-custom-element-definition
+          if (!entry) {
+            var _k117fDoc = null;
+            try { _k117fDoc = node.ownerDocument || null; } catch (_e117fod) { _k117fDoc = null; }
+            if (_k117fDoc && _k117fDoc !== globalThis.document) {
+              var _k117fReg = null;
+              try { _k117fReg = _zwCeDocDefault(_k117fDoc); } catch (_e117fdr) { _k117fReg = null; }
+              if (_k117fReg && _k117fReg !== globalThis.customElements
+                  && !_zwCeIsRegNullMark(_k117fReg) && typeof _k117fReg.get === 'function') {
+                var _k117fC = null;
+                try { _k117fC = _k117fReg.get(ptag); } catch (_e117fg) { _k117fC = null; }
+                if (typeof _k117fC === 'function') entry = { ctor: _k117fC };
+              }
             }
           }
           key = _ceConnKeyFor(node);
@@ -26383,14 +26425,29 @@
     // https://html.spec.whatwg.org/multipage/custom-elements.html#enqueue-a-custom-element-callback-reaction
     try {
       if (c && c.nodeType === 1 && typeof _ceApplyConn === 'function') {
-        var _k30Anc = node;
+        // 刀117f（wptfyi-dom s10k133）：连接判定统一走 _k117fPlainConnected（任一
+        // owner doc 视图根命中，或链顶 BODY/HTML/HEAD 印记且 ownerDocument 归属
+        // 本文档——见函数注）。旧 nodeType 9 祖先 walk 在 iframe 双树 plain 视图
+        // 恒 miss（body 视图链止于合成 body 字面量，无 Document 节点——probe T2
+        // chain 实证 OPTION>SELECT>BODY(null)）→ reactions test_with_window 解析形
+        // connected 恒缺。主文档语义零触碰不变（尾门 `!== globalThis.document`）。
+        var _k30Conn = false;
         var _k30Doc = null;
-        var _k30G = 0;
-        while (_k30Anc && _k30G++ < 64) {
-          if (_k30Anc.nodeType === 9) { _k30Doc = _k30Anc; break; }
-          _k30Anc = _k30Anc.parentNode;
+        try { _k30Doc = (node.ownerDocument || null); } catch (_k30od) { _k30Doc = null; }
+        if (typeof _k117fPlainConnected === 'function') {
+          _k30Conn = _k117fPlainConnected(node);
+        } else {
+          var _k30Anc = node;
+          var _k30G = 0;
+          while (_k30Anc && _k30G++ < 64) {
+            if (_k30Anc.nodeType === 9) { _k30Doc = _k30Anc; break; }
+            _k30Anc = _k30Anc.parentNode;
+          }
+          _k30Conn = !!(_k30Doc && _k30Doc !== globalThis.document);
         }
-        if (_k30Doc && _k30Doc !== globalThis.document) _ceApplyConn(c, true, _k30Doc);
+        if (_k30Conn && _k30Doc && _k30Doc !== globalThis.document) {
+          _ceApplyConn(c, true, _k30Doc);
+        }
       }
     } catch (_k30ce) {}
     // WC-M3 切片 3：plain 世界 slotchange 微任务（host light 子增删改变分配）。
@@ -29049,7 +29106,13 @@
     node.before = _zwMElBefore;
     node.after = _zwMElAfter;
     node.replaceWith = _zwMElReplaceWith;
-    node.remove = _zwMElRemove;
+    // 刀117f：HTMLSelectElement.remove(optional long index = 0) 按 spec 完全遮蔽
+    // ChildNode.remove（无参 = remove(0) 摘 option，非自摘）——解析形 select 的
+    // own 盖章须同语义（reactions HTMLSelectElement `select.remove(0)` 经自摘臂
+    // 不摘 option 实证）。
+    // https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-remove
+    node.remove = (String(node.tagName || '').toLowerCase() === 'select'
+        && typeof _k117fSelectRemove === 'function') ? _k117fSelectRemove : _zwMElRemove;
     // R3018：属性 mutation 入树（setAttribute/removeAttribute 改 attrs 数组，序列化反映）。
     // setAttribute 已存在则更新值（latest-wins），否则追加；id/class 同步 IDL 反射字段。
     node.setAttribute = _zwMElSetAttribute;
