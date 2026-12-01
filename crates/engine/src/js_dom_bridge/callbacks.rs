@@ -911,21 +911,21 @@ pub fn register_dom_callbacks(
             // offsetWidth/offsetLeft/gBCR 全体读到写前几何（css-anchor-position
             // position-area 族 ~190F 根因：write→read 同 turn，drain 只在 execute_script
             // 尾）。miss 回落快照旧行为（零回归）。
-            // 门控收窄：pending 区间须全为 inline style 族变更（
-            // [`DomMutation::is_inline_style_family`]）——类/textContent/结构性变更
-            // 下现算视图等值性无实证（真态缺口在册：writing-mode 组合 anchor 不变式
-            // ~864F、position-try fallback 状态机 ~131F，探针 zz-g36probe-wm001-drain
-            // 证基线该群全为陈旧读伪通过），门关闭回落快照旧行为不扩大暴露面；
-            // position-area 语料写形（`style.positionArea = v`）为纯 style 族放行。
+            // k229：门全开——pending 窗口非空即走视图现算（族别限制撤除）。沿革：
+            // s423 原门收窄 inline style 族（等值性当时无实证，保守不扩大暴露面）；
+            // k229 判别链实证逐级放宽——attr 族（classList/dataset 收敛 SetAttr/
+            // RemoveAttr 变体，k229-arm-probe：纯 class 窗读链全 50）仍被
+            // checkLayout 页真形关死（`cloneNode(true)`＋`after()` 结构变更与
+            // class/dataset 混窗——011 script 序 clone → class → dataset → after
+            // → 读）。全开依据：视图重放走与 drain **同一权威 applier**
+            // （`apply_dom_mutations_full`，bug 同源非近似），D2 无门臂全族重放
+            // 生产先例在册（insets 语料动态元素群）；窗口空（drain 后）回落快照
+            // 旧行为零扰动。P2F 风险（重放失配页伪翻）交电池账本仲裁。
             // len 直读免大队列 clone——仅 pending 窗口内才 clone 重放。
             // https://drafts.csswg.org/cssom-view/#ref-for-getboundingclientrect
             let style_version = rs_mut.lock().map(|l| l.len()).unwrap_or(0);
             let applied_cursor = MUT_APPLIED_CURSOR.with(|cursor| cursor.get()).min(style_version);
-            let style_family_only = style_version > applied_cursor
-                && rs_mut
-                    .lock()
-                    .map(|l| l[applied_cursor..].iter().all(DomMutation::is_inline_style_family))
-                    .unwrap_or(false);
+            let style_family_only = style_version > applied_cursor;
             if style_family_only
                 && let Some((x, y, w, h)) = super::computed_style_cache::pending_view_selector_rect(
                     &rs_html.lock().unwrap_or_else(|e| e.into_inner()).clone(),

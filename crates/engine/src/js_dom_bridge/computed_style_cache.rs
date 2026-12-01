@@ -3689,6 +3689,21 @@ pub(super) fn pending_view_selector_rect(
         ) {
             return None;
         }
+        // k229：content-visibility:hidden（skipped 渲染）目标排除现算视图——
+        // skipped 元素的规格几何＝last remembered size（css-sizing-4 #last-remembered：
+        // 元素上个渲染 pass 记录的尺寸），视图 re-parse 只含 DOM+CSS 现算态，无上
+        // 渲染记录，现算给出 declared contain-intrinsic 值非规格值（contain-intrinsic-size
+        // auto-005/008 双臂电池实证：b0 陈旧快照恰为 LRS 语义值 Pass，gen 现算
+        // declared 值 Fail）。快照臂＝上个渲染布局真值（＝LRS 语义），回落快照臂
+        //（s437 img 排除同形）。范围收窄 literal Hidden——auto 的 skipped 与否依赖
+        // 视口邻近判定，视图内无渲染泵状态不判。
+        // https://drafts.csswg.org/css-sizing-4/#last-remembered
+        if styles
+            .get(&nid)
+            .is_some_and(|cs| cs.content_visibility_hidden_effective())
+        {
+            return None;
+        }
         let key = crate::hit_test::node_id_to_u64(nid);
         // rect 表命中 → O(1) 查表。
         let cached = HANDLE_RECT_CACHE.with(|cell| {

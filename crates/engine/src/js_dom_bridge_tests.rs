@@ -555,3 +555,9 @@ include!("js_dom_bridge_tests/part206_s10k140_form_submit_plain_pins.rs");
 // 命中过滤——基线旧树/重写后新代/qSA 单计/容器与无关子树不过滤/latest-wins
 // 二次写（面注释见文件头）。
 include!("js_dom_bridge_tests/part207_k121_query_sih_stale_pins.rs");
+// 刀 k229（wptfyi-css css-sizing block-height-011）：pending 视图门族别限制撤除
+//（窗口非空即现算）＋cv:hidden 目标 LRS 排除臂（回落快照臂）——classList 写经
+// shim queue 入 DomMutation 队列，011 checkLayout 页 class＋data-*＋结构混窗同
+// turn 几何读落写前快照为根因；快照快路径/同 turn 现算/混合窗/cv 排除五钉
+// （面注释见文件头）。
+include!("js_dom_bridge_tests/part207_k229_live_dom_rect_pins.rs");
