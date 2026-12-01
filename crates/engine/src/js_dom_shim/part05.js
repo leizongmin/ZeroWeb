@@ -12579,6 +12579,16 @@
         opts = arguments[5];
       }
       var flipY = !!opts.imageOrientation && String(opts.imageOrientation).toLowerCase() === 'flipy';
+      // k119：spec 步骤 1-2 同步拒绝（HTML #dom-createimagebitmap）——crop 零值与
+      // resize 零值的 RangeError 在 promise 构造处返回、先于任务排队（旧校验在
+      // `Promise.resolve(source).then()` 内＝首微任务后才拒，resolves-in-task 的
+      // reject_sync 探针单微任务窗口判 false；WebIDL 字典 undefined 同缺席语义）。
+      if (sw === 0 || sh === 0) {
+        return Promise.reject(new RangeError('createImageBitmap: sw/sh 不能为 0'));
+      }
+      if (opts.resizeWidth === 0 || opts.resizeHeight === 0) {
+        return Promise.reject(new RangeError('createImageBitmap: resizeWidth/resizeHeight 不能为 0'));
+      }
       return Promise.resolve(source).then(function (src) {
         // R34xx（layers 目录）：canvas 源有打开层 → reject InvalidStateError
         //（2d.layer.malformed-operations-with-promises）。
@@ -12593,13 +12603,10 @@
           return Promise.reject(new TypeError('createImageBitmap: 不支持的 source 或解码失败'));
         }
         // R3311：options 裁剪（sx/sy/sw/sh 子矩形）。4 数值参齐备时裁剪，否则不裁。
-        // R3254-C1：参数校验（WPT createImageBitmap-invalid-args）——显式 0 → RangeError；
-        // 非有限 → InvalidStateError；负 sw/sh 不拒绝，按 spec 翻转矩形（sx += sw; sw = -sw，
-        // WebKit 语义）；全部通过后才裁剪。
+        // R3254-C1：参数校验（WPT createImageBitmap-invalid-args）——非有限 →
+        // InvalidStateError；负 sw/sh 不拒绝，按 spec 翻转矩形（sx += sw; sw = -sw，
+        // WebKit 语义）；全部通过后才裁剪。（零值 RangeError 已上移至构造处同步拒绝＝k119。）
         if (sw != null || sh != null) {
-          if (sw === 0 || sh === 0) {
-            return Promise.reject(new RangeError('createImageBitmap: sw/sh 不能为 0'));
-          }
           if (!isFinite(sw) || !isFinite(sh)) {
             return Promise.reject(_zwDomException('createImageBitmap: sw/sh 必须为有限数', 'InvalidStateError'));
           }
