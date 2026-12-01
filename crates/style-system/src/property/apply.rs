@@ -3215,7 +3215,7 @@ fn corner_prop_validate_grammar(prop: &str, v: &str) -> Option<bool> {
 /// shorthand 属性（apply 链无展开臂，展开在 cascade 层）与 css-wide keyword
 /// （Cascading 4 §7.3 上下文无关）同样放行。空值 = 声明移除，恒真。
 pub fn validate_decl_value(property: &str, value: &str) -> bool {
-    const VALIDATED_PROPERTIES: [&str; 111] = [
+    const VALIDATED_PROPERTIES: [&str; 114] = [
         "transform",
         "rotate",
         "scale",
@@ -3533,6 +3533,10 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         "corner-start-end",
         "corner-end-start",
         "corner-end-end",
+        // css-sizing/css-box 写面三属性（k200 invalid-acceptance 扫刀接入）。
+        "aspect-ratio",
+        "box-sizing",
+        "height",
     ];
     let prop = property.trim().to_ascii_lowercase();
     // sibling-index()/sibling-count() 写面门（CSS Values 5 §tree-counting，
@@ -4499,6 +4503,20 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
             None => false,
         };
     }
+    // aspect-ratio/box-sizing/height 写面文法门（css-sizing-4 §aspect-ratio、
+    // css-box-4 §box-sizing、css-sizing-3 sizing 属性）：白名单接入后非替换
+    // 函数形穿透文末 apply oracle（dummy style 单源判决，与 CSS.supports/
+    // decl_supported 同口径——apply 链既有臂：aspect-ratio 严格臂、box-sizing
+    // 关键字臂、height length-percentage 臂）。substitution 函数形放行 store
+    // 原文（animation-range/text-indent 等臂豁免同型——有效性 computed 期
+    // 替换重裁）。驱动：css-sizing aspect-ratio-invalid 11F/box-sizing-invalid
+    // 7F/height-invalid 4F（白名单表外放行时代 store 原文读回回显即 Fail）。
+    // https://drafts.csswg.org/css-sizing-4/#aspect-ratio-property
+    // https://drafts.csswg.org/css-box-4/#box-sizing
+    // https://drafts.csswg.org/css-sizing-3/#width
+    if matches!(prop.as_str(), "aspect-ratio" | "box-sizing" | "height") && value_has_substitution_function(v) {
+        return true;
+    }
     let mut scratch = ComputedStyle::default();
     apply_property_value(&mut scratch, &prop, v)
 }
@@ -5099,6 +5117,47 @@ mod t54_validate_decl_value_tests {
     }
 
     #[test]
+    fn sizing_write_gate_aspect_ratio_box_sizing_height_verdicts() {
+        // aspect-ratio/box-sizing/height 写面文法门（apply 既有臂 oracle 裁决，
+        // dummy style 与 CSS.supports 同口径）。WPT css-sizing 三 invalid 页
+        // （aspect-ratio-invalid 11/box-sizing-invalid 7/height-invalid 4）驱动：
+        // 白名单表外放行时代 invalid 形 store 原文、读回回显即 Fail。
+        assert!(!validate_decl_value("aspect-ratio", "auto / 5"));
+        assert!(!validate_decl_value("aspect-ratio", "auto / 16"));
+        assert!(!validate_decl_value("aspect-ratio", "16 9"));
+        assert!(!validate_decl_value("aspect-ratio", "16px / 9px"));
+        assert!(!validate_decl_value("aspect-ratio", "16 / -9"));
+        assert!(!validate_decl_value("aspect-ratio", "1 invalid"));
+        assert!(!validate_decl_value("aspect-ratio", "invalid 1.5"));
+        assert!(!validate_decl_value("aspect-ratio", "auto 1 / 1 auto"));
+        assert!(!validate_decl_value("aspect-ratio", "16 /"));
+        assert!(!validate_decl_value("aspect-ratio", "auto 16 /"));
+        assert!(!validate_decl_value("aspect-ratio", "16 / auto"));
+        assert!(!validate_decl_value("box-sizing", "margin-box"));
+        assert!(!validate_decl_value("box-sizing", "padding-box"));
+        assert!(!validate_decl_value("box-sizing", "fill-box"));
+        assert!(!validate_decl_value("box-sizing", "stroke-box"));
+        assert!(!validate_decl_value("box-sizing", "view-box"));
+        assert!(!validate_decl_value("box-sizing", "content-box border-box"));
+        assert!(!validate_decl_value("box-sizing", "content-box, border-box"));
+        assert!(!validate_decl_value("height", "none"));
+        assert!(!validate_decl_value("height", "min-content max-content"));
+        assert!(!validate_decl_value("height", "-10%"));
+        assert!(!validate_decl_value("height", "-0.5em"));
+        // 合法形（探针矩阵假阴性核查域）与替换函数豁免（height var 形防
+        // oracle 误拒＝真回退）。
+        assert!(validate_decl_value("aspect-ratio", "auto"));
+        assert!(validate_decl_value("aspect-ratio", "16 / 9"));
+        assert!(validate_decl_value("aspect-ratio", "auto 16"));
+        assert!(validate_decl_value("box-sizing", "border-box"));
+        assert!(validate_decl_value("height", "0"));
+        assert!(validate_decl_value("height", "calc(10px + 2%)"));
+        assert!(validate_decl_value("height", "stretch"));
+        assert!(validate_decl_value("height", "var(--h)"));
+        assert!(validate_decl_value("aspect-ratio", "var(--ar)"));
+    }
+
+    #[test]
     fn whitelist_properties_accept_valid_math_and_plain_forms() {
         assert!(validate_decl_value("transform", "rotate(45deg)"));
         assert!(validate_decl_value("rotate", "acos(1)"));
@@ -5533,8 +5592,10 @@ mod t54_validate_decl_value_tests {
     fn passthrough_faces_return_true() {
         // 白名单外属性放行（parser 假阴性兼容面零回退）。width 已入白名单
         //（g16 random() 文法门槽，见 [`Self::random_grammar_gate`]），钉例换
-        // 同槽位未入表的 height。
-        assert!(validate_decl_value("height", "not-a-width-grammar"));
+        // 同槽位未入表的 height；k200 height 亦入表（sizing 写面文法门，
+        // 见 [`Self::sizing_write_gate_aspect_ratio_box_sizing_height_verdicts`]），
+        // 钉例再换未入表的 padding-top。
+        assert!(validate_decl_value("padding-top", "not-a-width-grammar"));
         assert!(validate_decl_value("unknown-prop", "anything"));
         // shorthand 放行（apply 链无展开臂）。
         assert!(validate_decl_value("margin", "10px 20px"));
