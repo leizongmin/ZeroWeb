@@ -1447,23 +1447,42 @@ fn test_query_selector_anylink_scope_lang_dir_r3281() {
     let ids_of =
         |sels: &[NodeId]| -> Vec<String> { sels.iter().filter_map(|id| doc.get_attribute(*id, "id")).collect() };
 
-    // :any-link / :link → a/area/link 带 href：link-a、link-area、link-elem；link-nohref 无 href 不匹配。
-    for sel in [":any-link", ":link"] {
-        let links = ids_of(&doc.query_selector_all(root, sel));
-        assert!(links.contains(&"link-a".to_string()), "{sel} 应匹配带 href 的 <a>");
-        assert!(
-            links.contains(&"link-area".to_string()),
-            "{sel} 应匹配带 href 的 <area>"
-        );
-        assert!(
-            links.contains(&"link-elem".to_string()),
-            "{sel} 应匹配带 href 的 <link>"
-        );
-        assert!(
-            !links.contains(&"link-nohref".to_string()),
-            "{sel} 不应匹配无 href 的 <a>"
-        );
-    }
+    // :any-link → a/area/link 带 href 并集：link-a、link-area、link-elem；link-nohref 无 href 不匹配。
+    let any_links = ids_of(&doc.query_selector_all(root, ":any-link"));
+    assert!(
+        any_links.contains(&"link-a".to_string()),
+        ":any-link 应匹配带 href 的 <a>"
+    );
+    assert!(
+        any_links.contains(&"link-area".to_string()),
+        ":any-link 应匹配带 href 的 <area>"
+    );
+    assert!(
+        any_links.contains(&"link-elem".to_string()),
+        ":any-link 应匹配带 href 的 <link>"
+    );
+    assert!(
+        !any_links.contains(&"link-nohref".to_string()),
+        ":any-link 不应匹配无 href 的 <a>"
+    );
+
+    // :link（CSS Selectors L4 §18）＝超链接源锚 a/area[href]；HTML <link> 是外部资源
+    // 链接非超链接，仅归 :any-link（4bcb46c34 收窄；WPT dom/nodes selectors 套件
+    // "not matching link elements with href attributes" 钉面）。
+    let links = ids_of(&doc.query_selector_all(root, ":link"));
+    assert!(links.contains(&"link-a".to_string()), ":link 应匹配带 href 的 <a>");
+    assert!(
+        links.contains(&"link-area".to_string()),
+        ":link 应匹配带 href 的 <area>"
+    );
+    assert!(
+        !links.contains(&"link-elem".to_string()),
+        ":link 不应匹配外部资源链接 <link>"
+    );
+    assert!(
+        !links.contains(&"link-nohref".to_string()),
+        ":link 不应匹配无 href 的 <a>"
+    );
 
     // :visited → 静态永不匹配（隐私安全，防历史探测）。
     let visited = ids_of(&doc.query_selector_all(root, ":visited"));
