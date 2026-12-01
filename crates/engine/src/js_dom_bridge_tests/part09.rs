@@ -928,7 +928,9 @@ fn test_popover_api_r3071() {
         std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
     register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
 
-    // ① popover enumerated getter：auto→auto / manual→manual / ""→manual / invalid→manual / 无→null。
+    // ① popover enumerated getter：auto→auto / manual→manual / ""→auto（刀117：spec
+    // enumerated 空 value default = Auto，html/popover.html#the-popover-attribute）
+    // / invalid→manual / 无→null。
     sandbox
         .execute(
             "globalThis.__pa = document.getElementById('auto').popover;\
@@ -940,7 +942,7 @@ fn test_popover_api_r3071() {
         .unwrap();
     assert_eq!(sandbox.execute("globalThis.__pa").unwrap().value, "auto", "popover='auto' getter → 'auto'");
     assert_eq!(sandbox.execute("globalThis.__pm").unwrap().value, "manual", "popover='manual' getter → 'manual'");
-    assert_eq!(sandbox.execute("globalThis.__pe").unwrap().value, "manual", "popover='' getter → 'manual'（空串 enumerated 映射）");
+    assert_eq!(sandbox.execute("globalThis.__pe").unwrap().value, "auto", "popover='' getter → 'auto'（空串 enumerated 映射，刀117 spec empty value default = Auto）");
     assert_eq!(sandbox.execute("globalThis.__pb").unwrap().value, "manual", "popover='nonsense' getter → 'manual'（invalid 映射）");
     assert_eq!(sandbox.execute("globalThis.__pn").unwrap().value, "null", "无 popover 属性 getter → null（real browser 一致）");
 

@@ -25987,7 +25987,7 @@
     // （默认模态 closerequest / none）不受影响。
     // https://html.spec.whatwg.org/multipage/interactive-elements.html#dialog-light-dismiss
     try {
-      if (typeof __zw_dialog_light_dismiss_check === 'function') __zw_dialog_light_dismiss_check(sel, x, y);
+      if (typeof __zw_dialog_light_dismiss_check === 'function') __zw_dialog_light_dismiss_check(sel, x, y, button);
     } catch (_eLdPd) {}
     var st = _zwPtrState;
     var _dragSel0 = sel; // 拖选 sel 键回落锚（retarget 前的 origin 元素）
@@ -26342,7 +26342,7 @@
     // 内读取即清；portal/chorded 早退分支不经过本站——每次 up 前必有 down 重写
     // 槽，不会读到上一交互的残留。
     try {
-      if (typeof __zw_dialog_light_dismiss_up === 'function') __zw_dialog_light_dismiss_up(capturedSel || upSel, x, y);
+      if (typeof __zw_dialog_light_dismiss_up === 'function') __zw_dialog_light_dismiss_up(capturedSel || upSel, x, y, button);
     } catch (_eLdUp) {}
     // s374：模态 inert retarget 置于 light-dismiss up 腿**之后**——closedby 组合的
     // backdrop-through 分类（s372）须吃原始几何命中 sel；此后 pointerup/mouseup/

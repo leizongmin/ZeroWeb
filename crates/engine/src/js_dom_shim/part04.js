@@ -5295,7 +5295,10 @@
                 }
               }
             }
-            if (nLower === 'popover') delete _zwTopLayer[key];
+            if (nLower === 'popover') {
+              delete _zwTopLayer[key];
+              _zwPvCleanupMode(key); // 刀117：静默隐同步 mode 出册 + hint stack parent 尾步
+            }
             if (nLower === 'open' && targetTag === 'DIALOG') {
               delete _zwDialogModal[key];
               delete _zwTopLayer[key];
@@ -18599,6 +18602,7 @@
           //（getter 直读属性，无 sync set→get stale gap 风险——popover 读经属性而非缓存，与 title/lang/dir 不同）。
           if (value === null) {
             delete _zwTopLayer[key];
+            _zwPvCleanupMode(key); // 刀117：静默隐同步 mode 出册 + hint stack parent 尾步
             if (handle && typeof __zw_remove_attr_handle === 'function') __zw_remove_attr_handle(handle, 'popover');
             else if (!handle && typeof __zw_remove_attr === 'function') { __zw_remove_attr(sel, 'popover'); moAttr = 'popover'; }
           } else {

@@ -873,9 +873,13 @@
         : (typeof __zw_has_attr === 'function' && __zw_has_attr(sel, 'popover') === '1');
       raw = typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'popover') : __zw_get_attr(sel, 'popover');
     }
-    if (!present) return null; // 无属性 → no popover state
+    if (!present) return null; // 无属性 → no popover state（missing value default）
     var _pvLow = String(raw).toLowerCase();
-    return _pvLow === 'auto' ? 'auto' : _pvLow === 'hint' ? 'hint' : 'manual';
+    // 刀117：spec enumerated 三 default——missing→No Popover、invalid→Manual、
+    // **empty value→Auto**（裸 `popover` 属性＝auto 态，html/popover.html#the-popover-attribute
+    // 「its empty value default is the Auto state」；旧映射空串→manual 使裸属性元素
+    // 无 mode 条目、全栈 walk/light dismiss 死路，k117 双列表模型暴露）。
+    return _pvLow === 'auto' || _pvLow === '' ? 'auto' : _pvLow === 'hint' ? 'hint' : 'manual';
   }
   function _zwIsConnected(sel, handle) {
     // uievents-compat M3 尾簇 4：同步移除标记优先——脚本内 remove() 后（host mutation
@@ -977,6 +981,10 @@
   // 重抛——hide-other-popover-side-effects「beforetoggle removes popover2」与 popover-attribute-basic
   // 「type changed during show」两钉面）；⑤auto 型 light dismiss＝topmost popover ancestor 之后的
   // showing auto popover 反序全 hide（fireEvents=true，spec hide popover stack until）。
+  // 刀117（wptfyi-html，2026-12-02）：⑤ 扩为 spec 双列表栈模型——topmost popover
+  // ancestor 按 combinedPopovers（auto++hint）取（刀110 仅 auto 列表）；ancestor mode=hint
+  // 且 effectiveType=auto → 降级 hint；Hint 栈 walk 恒跑、Auto 栈 walk 仅 effectiveType=auto
+  //（Hint 先于 Auto——types-with-hints ordering 钉面）；mode/hint stack parent 落位。
   // https://html.spec.whatwg.org/multipage/popover.html#dom-showpopover
   function _zwShowPopover(key, sel, handle, explicitSource) {
     var _pivSrcStore = _zwPopoverTakeInvokerSourceR4400(key); // 刀107：invoker 命令源 take-at-entry（dialog R4400 同形）
@@ -992,62 +1000,144 @@
       var _p110Type2 = _zwReadPopover(sel, handle); // beforetoggle 后 re-validity（spec「could have disconnected this element or changed its popover attribute」）
       if (_p110Type2 === null) throw new (globalThis.DOMException || DOMException)('showPopover: not a popover element', 'NotSupportedError');
       if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('showPopover: element is not connected', 'InvalidStateError');
-      if (_p110Type2 === 'auto') {
-        _zwPopoverHideStackUntil110(key, _pivSrc); // light dismiss（manual/hint 型不参与——spec 仅 Auto/Hint 步）
+      var _p117Ancestor = null;
+      var _p117Eff = _p110Type2;
+      if (_p110Type2 === 'auto' || _p110Type2 === 'hint') {
+        // 刀117：spec「topmost popover ancestor」＝combinedPopovers（auto 列表 ++ hint
+        // 列表）内「目标元素／source 为 inclusive flat-tree 后代」最大索引（刀110 仅 auto
+        // 列表——hint 项不入祖先链，hint-hierarchy/types-with-hints 全 5 测钉面）。
+        var _p117Self = _proxyCache ? _proxyCache[key] : null;
+        _p117Ancestor = _zwPvTopmostAncestor(_p117Self, _pivSrc);
+        // 降级规则：ancestor mode=hint 且 effectiveType=auto → effectiveType=hint
+        //（spec「an Auto popover cannot have a Hint popover as a 'parent'」——降级后
+        // opened in popover mode=hint 而内容属性仍 auto，与属性值解耦）。
+        if (_p117Ancestor && _zwPvMode[_p117Ancestor.k] === 'hint' && _p117Eff === 'auto') _p117Eff = 'hint';
+        // Hint 栈 walk 恒跑（ancestor null → 全 hint 隐）；Auto 栈 walk 仅 effectiveType=auto
+        //（spec show popover 算法 Auto-or-Hint 分支两步——Hint 先于 Auto，types-with-hints
+        // ordering「hint popovers should be closed before auto popovers」事件序钉面）。
+        _zwPvHideStackUntil(_p117Ancestor ? _p117Ancestor.k : null, 'Hint', true);
+        if (_p117Eff === 'auto') _zwPvHideStackUntil(_p117Ancestor ? _p117Ancestor.k : null, 'Auto', true);
+        // walk 内 beforetoggle 可断连/摘属性 → 重校验（刀110 ④既有面，扩到双 walk 后）
         var _p110Type3 = _zwReadPopover(sel, handle); // dismiss 后 type-changed/断连重校验
         if (_p110Type3 !== _p110Type2) throw new (globalThis.DOMException || DOMException)('showPopover: popover type changed during show', 'InvalidStateError');
         if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('showPopover: element is not connected', 'InvalidStateError');
+        _zwPvMode[key] = _p117Eff; // opened in popover mode 落位（manual 不入册——无列表成员资格）
       }
       _zwTopLayer[key] = true;
+      // spec：effectiveType=Hint 且 ancestor mode=auto → document's hint stack parent = ancestor
+      //（top layer 入册后落位——hint stack parent 恒为 auto 项，hint-hierarchy weirdness 1/4/5 栈形钉面）。
+      if (_p117Eff === 'hint' && _p117Ancestor && _zwPvMode[_p117Ancestor.k] === 'auto') _zwPvHintStackParent = _p117Ancestor.k;
       _dispatchWithBubble(key, sel, handle, _makeToggleEvent('toggle', 'closed', 'open', false, _pivSrc));
     } finally {
       _zwPvShowBusy = false;
     }
   }
-  // 刀110：show popover 算法 light dismiss 面——spec「hide popover stack until」的 shim 域等价。
-  // showing 列表＝_zwTopLayer 插入序内 `_zwReadPopover==='auto'` 键（dialog/manual 型非本列表）；
-  // topmost popover ancestor＝showing auto 列表内「目标元素／source 为 inclusive flat-tree 后代」
-  // 的最大索引取 max（spec popoverAncestorIndex/sourceAncestorIndex 双臂；含自＝语料
-  // showPopover({source:popover}) 钉面）；其后所有 auto popover 反序 hide（fireEvents=true、
-  // throwExceptions=false 吞错、逐 hide 包 hiding nesting count——嵌套 show 遇守卫抛 InvalidStateError）。
+  // 刀117：spec 双列表栈模型 helper 套件（_zwTopLayer 插入序即显序，dialog/manual 项
+  // 无 mode 条目天然不入册）。showing auto popover list / showing hint popover list
+  // 由 opened in popover mode 派生（非内容属性读——降级项 attr=auto 而 mode=hint）。
+  // https://html.spec.whatwg.org/multipage/popover.html#showing-auto-popover-list
+  function _zwPvStackList(stackType) {
+    var want = stackType === 'Auto' || stackType === 'auto' ? 'auto' : 'hint'; // spec 形参 Auto/Hint 与 mode 值 auto/hint 归一
+    var out = [];
+    var keys = Object.keys(_zwTopLayer);
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      if (!_zwTopLayer[k]) continue;
+      if (_zwPvMode[k] !== want) continue;
+      var p = _proxyCache ? _proxyCache[k] : null;
+      if (!p) continue;
+      out.push({ k: k, s: p.__zwSelector || null, h: p.__zwHandle || null, p: p });
+    }
+    return out;
+  }
+  // 刀117：spec「topmost popover ancestor」——combinedPopovers（auto ++ hint）内
+  // 「目标元素／source 为 inclusive flat-tree 后代」的最大索引（popoverAncestorIndex/
+  // sourceAncestorIndex 双臂取 max；含自＝showPopover({source:popover}) 钉面；-1 → null）。
+  // https://html.spec.whatwg.org/multipage/popover.html#find-the-topmost-popover-ancestor
+  function _zwPvTopmostAncestor(selfProxy, source) {
+    var combined = _zwPvStackList('auto').concat(_zwPvStackList('hint'));
+    var elemIdx = -1;
+    var srcIdx = -1;
+    for (var i = 0; i < combined.length; i++) {
+      var e = combined[i];
+      if (selfProxy && (e.p === selfProxy || _zwLdFlatContains(e.p, selfProxy))) elemIdx = i;
+      if (source && (e.p === source || _zwLdFlatContains(e.p, source))) srcIdx = i;
+    }
+    var idx = elemIdx > srcIdx ? elemIdx : srcIdx;
+    return idx === -1 ? null : combined[idx];
+  }
+  // 刀117：spec「hide popover stack until」——lastHideIndex＝endpoint 在列表内索引+1
+  //（不在含 null → 0），slice(lastHide) 反序逐 hide；其后「追加隐藏相」（extra hiding
+  // phase：walk 期间 beforetoggle 处理器内新 show 的非 toRemain 项以 fireEvents=false
+  // 再隐）。逐 hide 的 throwExceptions=false 以 try/catch 吞错等价（walk 驱动的 hide
+  // 静默；method 直调面仍抛）。
   // https://html.spec.whatwg.org/multipage/popover.html#hide-popover-stack-until
-  function _zwPopoverHideStackUntil110(showKey, source) {
-    var _p110Keys = Object.keys(_zwTopLayer);
-    var _p110Autos = [];
-    for (var _p110I = 0; _p110I < _p110Keys.length; _p110I++) {
-      var _p110K = _p110Keys[_p110I];
-      if (!_zwTopLayer[_p110K]) continue;
-      var _p110P = _proxyCache ? _proxyCache[_p110K] : null;
-      if (!_p110P) continue;
-      var _p110S = _p110P.__zwSelector || null;
-      var _p110H = _p110P.__zwHandle || null;
-      if (_zwReadPopover(_p110S, _p110H) !== 'auto') continue;
-      _p110Autos.push({ k: _p110K, s: _p110S, h: _p110H, p: _p110P });
-    }
-    var _p110Self = _proxyCache ? _proxyCache[showKey] : null;
-    var _p110ElemIdx = -1;
-    var _p110SrcIdx = -1;
-    for (var _p110J = 0; _p110J < _p110Autos.length; _p110J++) {
-      var _p110A = _p110Autos[_p110J];
-      if (_p110Self && (_p110Self === _p110A.p || _zwLdFlatContains(_p110A.p, _p110Self))) _p110ElemIdx = _p110J;
-      if (source && (source === _p110A.p || _zwLdFlatContains(_p110A.p, source))) _p110SrcIdx = _p110J;
-    }
-    var _p110AncestorIdx = _p110ElemIdx > _p110SrcIdx ? _p110ElemIdx : _p110SrcIdx;
-    for (var _p110Hd = _p110Autos.length - 1; _p110Hd > _p110AncestorIdx; _p110Hd--) {
-      var _p110T = _p110Autos[_p110Hd];
-      _zwPvHideNest++;
-      try {
-        if (_zwTopLayer[_p110T.k]) _zwHidePopover(_p110T.k, _p110T.s, _p110T.h);
-      } catch (_eP110Hd) {
-      } finally {
-        _zwPvHideNest--;
+  function _zwPvHideStackUntil(endpointKey, stackType, fireEvents) {
+    var list = _zwPvStackList(stackType);
+    var lastHide = 0;
+    if (endpointKey != null) {
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].k === endpointKey) { lastHide = i + 1; break; }
       }
     }
+    var remain = list.slice(0, lastHide);
+    for (var j = list.length - 1; j >= lastHide; j--) {
+      var t = list[j];
+      try { if (_zwTopLayer[t.k]) _zwHidePopover(t.k, t.s, t.h, fireEvents); } catch (_ePvHd) {}
+    }
+    var list2 = _zwPvStackList(stackType);
+    for (var m = list2.length - 1; m >= 0; m--) {
+      var t2 = list2[m];
+      var inRemain = false;
+      for (var n = 0; n < remain.length; n++) {
+        if (remain[n].k === t2.k) { inRemain = true; break; }
+      }
+      if (inRemain) continue;
+      try { if (_zwTopLayer[t2.k]) _zwHidePopover(t2.k, t2.s, t2.h, false); } catch (_ePvXp) {}
+    }
+  }
+  // 刀117：mode/top-layer 清理尾步（hide popover 算法 cleanup 与属性移除静默面共用）
+  //——「element 是 hint stack parent 或 hint 列表空 → hint stack parent = null」。
+  function _zwPvCleanupMode(key) {
+    delete _zwPvMode[key];
+    if (_zwPvHintStackParent === key) { _zwPvHintStackParent = null; return; }
+    if (_zwPvStackList('hint').length === 0) _zwPvHintStackParent = null;
+  }
+  // 刀117：spec「nearest inclusive open popover」栈序近似（light dismiss down/up 两腿
+  // 共用）——combined（auto++hint）列表反走首个 flat 包含 target 的 mode 项；manual/
+  // dialog 无 mode 条目不作 endpoint。null ＝点击落在一切 popover 之外。
+  function _zwPvLdEndpoint(target) {
+    var keys = Object.keys(_zwTopLayer);
+    for (var i = keys.length - 1; i >= 0; i--) {
+      var k = keys[i];
+      if (!_zwTopLayer[k]) continue;
+      var mode = _zwPvMode[k];
+      if (mode !== 'auto' && mode !== 'hint') continue;
+      var p = _proxyCache ? _proxyCache[k] : null;
+      if (!p) continue;
+      try { if (!p.isConnected) continue; } catch (_ePvLdC) { continue; }
+      var pin = false;
+      // s176：包含判定按 flat tree（slot 摊平归属）——跨 SR 树嵌套纯树 contains 恒 false。
+      try { pin = !!target && (target === p || _zwLdFlatContains(p, target)); } catch (_ePvLdF) { pin = false; }
+      if (pin) return { k: k, s: p.__zwSelector || null, h: p.__zwHandle || null, p: p };
+    }
+    return null;
   }
   // 刀110：spec document's showing popover / hiding popover nesting count 守卫槽
   //（show popover 算法 step 1 与 hide popover 算法 nestedHide 计数的 shim 域等价）。
+  // 刀117：+opened in popover mode 册（elKey → 'auto'|'hint'，与内容属性解耦）、
+  // hint stack parent（elKey string or null，恒指 auto 项）、per-element popover
+  // hiding 旗（同元素 beforetoggle 重入 hidePopover → fireEvents 强制 false）。
+  // 导航经 __zw_reset_form_state 清空（per-page）。
   var _zwPvShowBusy = false;
   var _zwPvHideNest = 0;
+  var _zwPvMode = {};
+  var _zwPvHintStackParent = null;
+  var _zwPvHiding = {};
+  // 刀117：popover light dismiss down 腿槽（spec document's popover pointerdown
+  // target 的 shim 域等价）——{ k: endpointKey|null }＝已记录；undefined＝本次手势
+  // down 腿未处理。up 腿读即清，sameTarget 比对后才 hide popovers until。
+  var _zwPopoverLdDown;
   // R3071：hidePopover 状态机。R5233（html-semantics M2 切片 32）spec 对齐收紧：hide popover 算法
   // step 2「validityResult 非 true 且为 DOMException 才抛」——check popover validity 对「有 popover
   // 属性但显隐态不匹配」（hidden / disconnected-not-showing）返回 false 布尔而非异常 → hidePopover
@@ -1055,15 +1145,47 @@
   // dialog-popover-closedby-simple resetDialogOuterTest/cleanup 前置 hidePopover 断言面）。仅非 popover
   // 元素 → NotSupportedError、showing 但已断连 → InvalidStateError；正常隐走派发
   // beforetoggle(cancelable, open→closed)（preventDefault → 中止不隐）→ 移 top-layer → toggle(open→closed)。
+  // 刀117：spec hide popover 算法栈 walk 前置——mode=hint → hideStackUntil(element, Hint)；
+  // element 是 hint stack parent → hideStackUntil(null, Hint)（hint stack parent 被隐 → 全 hint
+  // 隐）；mode=auto → hideStackUntil(element, Auto)。三 walk 先于元素自身 beforetoggle（spec 步序
+  // 4→5），walk 后 / beforetoggle 后各一次 re-validity；manual（无 mode 条目）不走栈直接隐。
+  // fireEvents 第 4 参（缺省 true）——栈 walk 的追加隐藏相传 false；同元素重入 hide
+  //（beforetoggle 处理器内再 hidePopover）→ nestedHide 强制 false（spec element's popover hiding）。
   // https://html.spec.whatwg.org/multipage/popover.html#dom-hidepopover
-  function _zwHidePopover(key, sel, handle) {
+  function _zwHidePopover(key, sel, handle, fireEvents) {
     var _pivSrc = _zwPopoverTakeInvokerSourceR4400(key); // 刀107：invoker 命令源 take-at-entry（dialog R4400 同形）
+    if (fireEvents === undefined) fireEvents = true;
     if (_zwReadPopover(sel, handle) === null) throw new (globalThis.DOMException || DOMException)('hidePopover: not a popover element', 'NotSupportedError');
     if (!_zwTopLayer[key]) return;
     if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('hidePopover: element is not connected', 'InvalidStateError');
-    if (!_dispatchWithBubble(key, sel, handle, _makeToggleEvent('beforetoggle', 'open', 'closed', true, _pivSrc))) return;
-    delete _zwTopLayer[key];
-    _dispatchWithBubble(key, sel, handle, _makeToggleEvent('toggle', 'open', 'closed', false, _pivSrc));
+    var _p117Nested = !!_zwPvHiding[key];
+    _zwPvHiding[key] = true;
+    if (_p117Nested) fireEvents = false;
+    _zwPvHideNest++; // spec hiding popover nesting count（嵌套 show 遇守卫抛 InvalidStateError）
+    try {
+      var _p117Mode = _zwPvMode[key] || null;
+      if (_p117Mode === 'auto' || _p117Mode === 'hint') {
+        // 栈 walk（spec 步序 4，先于元素自身 beforetoggle）：Hint 列表成员 → Hint 栈；
+        // hint stack parent 本体 → 全 Hint 栈；Auto 列表成员 → Auto 栈。
+        if (_p117Mode === 'hint') _zwPvHideStackUntil(key, 'Hint', fireEvents);
+        if (_zwPvHintStackParent === key) _zwPvHideStackUntil(null, 'Hint', fireEvents);
+        if (_p117Mode === 'auto') _zwPvHideStackUntil(key, 'Auto', fireEvents);
+        // walk 内 beforetoggle 可断连/摘属性 → 重校验（spec step 4 尾；method 面抛、walk 面吞）
+        if (_zwReadPopover(sel, handle) === null) throw new (globalThis.DOMException || DOMException)('hidePopover: not a popover element', 'NotSupportedError');
+        if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('hidePopover: element is not connected', 'InvalidStateError');
+      }
+      if (fireEvents) {
+        if (!_dispatchWithBubble(key, sel, handle, _makeToggleEvent('beforetoggle', 'open', 'closed', true, _pivSrc))) return;
+        if (_zwReadPopover(sel, handle) === null) throw new (globalThis.DOMException || DOMException)('hidePopover: not a popover element', 'NotSupportedError');
+        if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('hidePopover: element is not connected', 'InvalidStateError');
+      }
+      delete _zwTopLayer[key];
+      _zwPvCleanupMode(key); // mode 出册 + hint stack parent 尾步（本体被隐或 hint 列表空 → null）
+      if (fireEvents) _dispatchWithBubble(key, sel, handle, _makeToggleEvent('toggle', 'open', 'closed', false, _pivSrc));
+    } finally {
+      _zwPvHideNest--;
+      if (!_p117Nested) delete _zwPvHiding[key];
+    }
   }
   // R4200（html-semantics M2 切片 22）：dialog toggle 事件任务队列——R4009 details
   // 同款 per-element key 去重合并（同任务多次开合单事件，oldState = 本任务首个真
@@ -2028,18 +2150,45 @@
     }
     try { return document.querySelector(targetSel); } catch (_eLdT4) { return null; }
   }
-  globalThis.__zw_dialog_light_dismiss_check = function (targetSel, px, py) {
+  globalThis.__zw_dialog_light_dismiss_check = function (targetSel, px, py, button) {
     if (typeof document === 'undefined' || !document.querySelectorAll) return;
     // R5263：down 腿终态必写槽（无 dialog / target 解析不到的早退也清）——
     // 防 up 腿读到上一交互的残留分类。
     _zwDialogLdDown = null;
-    var dialogs = _zwLdDialogList();
-    if (!dialogs || !dialogs.length) return;
     var target = _zwLdResolveTarget(targetSel);
     // R5234：targetSel 非空但解析不到（shadow 内元素 sel 不在文档树 / stale）→
     // 保守跳过 light dismiss（shadow 内点击占比面大——complex 影域 testcase 全部
     // clickOn 落 shadow 元素；真空区点击 targetSel 为空照常 dismiss）。
     if (targetSel && !target) return;
+    // ① popover pass（R5234→刀117）：spec「light dismiss open popovers」两腿化——
+    // pointerdown 只记 popover pointerdown target（＝endpoint：nearest inclusive open
+    // popover 栈序近似，manual/dialog 无 mode 条目不作 endpoint），关判定在 up 腿
+    // sameTarget 比对后跑「hide popovers until」（Hint 栈 walk 恒跑、Auto 栈以
+    // endpointIsHint ? hint stack parent : endpoint 收口）。undefined＝本次手势未处理
+    //（target 解析失败的早退）→ up 腿跳过。light-dismiss-remove-target 钉面：down 时
+    // target 在册、up 时已被 pointerdown 处理器移除 → up 解析不到 → sameTarget 误同
+    // 不成立，popover 保持。pass 前置于 dialog 枚举早退（R5234 旧形 pass 在
+    // `!dialogs.length` return 之后——无 dialog 页面的 popover 点击端 light dismiss
+    // 恒死路，light-dismiss-hint 6F 根因）。
+    // FIXME(light-dismiss-endpoint)：spec endpoint 另含 invoker target popover 路径
+    //（topmost clicked popover 双臂取 stack position max），本近似仅 DOM containment。
+    _zwPopoverLdDown = undefined;
+    try {
+      // 非主键（右键/中键）不记录——contextmenu 手势（本管线 contextmenu 在 down
+      // 半段、Chromium 晚于 pointerup，序差异）不得 up 腿误 dismiss 其处理器内刚
+      // show 的 popover（popover-light-dismiss-contextmenu 钉面）。
+      // FIXME(contextmenu-order)：管线 contextmenu 移 up 半段后此对冲可撤。
+      if (button == null || (button | 0) === 0) {
+        var _ldEnd = _zwPvLdEndpoint(target);
+        _zwPopoverLdDown = { k: _ldEnd ? _ldEnd.k : null, t: target || null };
+      }
+    } catch (_eLdPass) {
+      _zwPopoverLdDown = undefined;
+    }
+    // ② dialog pass（R5263 两腿 down 腿）：反文档序首个 open+any dialog 定祖先
+    // 分类，只记槽不关——关判定在 up 腿（__zw_dialog_light_dismiss_up）。
+    var dialogs = _zwLdDialogList();
+    if (!dialogs || !dialogs.length) return;
     // s372：backdrop-through——栈顶模态 ::backdrop 几何覆盖视口（s30 同源近似），
     // 几何命中目标 T 位于 top-layer 序栈顶模态 M 之下（T 非 M flat 子树内）时
     // 命中面是 M 的 backdrop：有效目标取 M，既有 backdropHit 盒内外分流随即生效
@@ -2065,28 +2214,6 @@
         }
       } catch (_eLdBd) {}
     }
-    // ① popover pass（R5234）：_zwTopLayer 插入序即显序，反走为自顶向下。
-    try {
-      var _ldKeys = Object.keys(_zwTopLayer);
-      for (var _ldP = _ldKeys.length - 1; _ldP >= 0; _ldP--) {
-        var _ldK = _ldKeys[_ldP];
-        if (!_zwTopLayer[_ldK]) continue; // stale 键（hide 后残留不预期，防御）
-        var _ldPp = _proxyCache ? _proxyCache[_ldK] : null;
-        if (!_ldPp) continue;
-        var _ldPs = _ldPp.__zwSelector || null;
-        var _ldPh = _ldPp.__zwHandle || null;
-        if (_zwReadPopover(_ldPs, _ldPh) === null) continue; // 属性已摘 → 非 popover
-        try { if (!_ldPp.isConnected) continue; } catch (_eLdPi) { continue; }
-        var _ldPin = false;
-        // s176：包含判定按 flat tree（slot 摊平归属）——跨 SR 树的 popover/dialog
-        // 嵌套（closedby-complex shadow 结构）纯树 contains 恒 false。
-        try { _ldPin = !!target && (target === _ldPp || _zwLdFlatContains(_ldPp, target)); } catch (_eLdPc) { _ldPin = false; }
-        if (_ldPin) break; // 包含点 → 级联停（其下全保持）
-        try { _zwHidePopover(_ldK, _ldPs, _ldPh); } catch (_eLdPh) {}
-      }
-    } catch (_eLdPass) {}
-    // ② dialog pass（R5263 两腿 down 腿）：反文档序首个 open+any dialog 定祖先
-    // 分类，只记槽不关——关判定在 up 腿（__zw_dialog_light_dismiss_up）。
     var _ldPick = _zwDialogLdPick(dialogs, target, targetSel, backdropHit);
     _zwDialogLdDown = _ldPick ? _ldPick.state : null;
   };
@@ -2115,8 +2242,37 @@
   // up 重定向 dialog 内元素（'in'）→ 同态不等不关；无 capture 双 'out' 照常关。
   // 槽在读取即清（spec：pointerup 后清 dialog pointerdown target，无论结果）。
   // https://html.spec.whatwg.org/multipage/interactive-elements.html#dialog-light-dismiss
-  globalThis.__zw_dialog_light_dismiss_up = function (targetSel, px, py) {
+  globalThis.__zw_dialog_light_dismiss_up = function (targetSel, px, py, button) {
     if (typeof document === 'undefined' || !document.querySelectorAll) return;
+    // 刀117：popover up 腿——down 槽已记录（非 undefined）且 up 重解析 endpoint
+    // sameTarget（键比对，双 null 视为同——down/up 都在一切 popover 之外 → 全隐）
+    // 才跑「hide popovers until」。down 在 popover 内、up 在外（或 target 被移除
+    // 解析不到）→ 不同态不关（light-dismiss-remove-target 钉面）。
+    var popDown = _zwPopoverLdDown;
+    _zwPopoverLdDown = undefined;
+    if (popDown !== undefined) {
+      try {
+        // 非主键不关（down 腿同款守卫——up 直传对冲）。
+        var _luBtnOk = button == null || (button | 0) === 0;
+        // down 目标在手势中被移除（pointerdown 处理器 remove 自身）→ up 无论落点
+        // 何处都不构成 sameTarget，endpoint 双 null 假同不得全隐
+        // （light-dismiss-remove-target 钉面）。
+        var _luTgtOk = true;
+        try { _luTgtOk = !popDown.t || !!popDown.t.isConnected; } catch (_eLdT117) { _luTgtOk = true; }
+        if (_luBtnOk && _luTgtOk) {
+          var _luTarget = _zwLdResolveTarget(targetSel);
+          if (!(targetSel && !_luTarget)) {
+            var _luEnd = _zwPvLdEndpoint(_luTarget);
+            var _luK = _luEnd ? _luEnd.k : null;
+            if ((popDown.k || null) === (_luK || null)) {
+              var _luIsHint = !!_luEnd && _zwPvMode[_luEnd.k] === 'hint';
+              _zwPvHideStackUntil(_luK, 'Hint', true);
+              _zwPvHideStackUntil(_luIsHint ? _zwPvHintStackParent : _luK, 'Auto', true);
+            }
+          }
+        }
+      } catch (_eLdUp117) {}
+    }
     var down = _zwDialogLdDown;
     _zwDialogLdDown = null;
     if (down == null) return;
@@ -17131,7 +17287,7 @@
   // M2 RFC s1（FR-10）：锁态/激活 per-page 清理——_pl*（含 _plUnadjusted）+ _fs*（fullscreen
   // 同族跨导航泄漏，用户 2026-10-19 确认随修）+ 瞬态激活双旗。导航后新文档无锁、无激活；
   // 清零不派事件（文档已替换，无监听面意义）。
-  globalThis.__zw_reset_form_state = function() { _inputValues = {}; globalThis.__zwTdVisibleTargets = {}; _inputValuesSet = {}; _inputDefault = {}; _inputDefaultDirty = {}; _boolDefault = {}; _boolDefaultDirty = {}; _checkedDirtyState = {}; _optSelectedDirty = {}; _optSelectedClean = {}; _optSelAttrDefault = {}; _inputFiles = {}; _classCache = {}; _customValidity = {}; _userEdited = {}; _s128ChgBase = {}; _indeterminate = {}; _textSelection = {}; _numberEditor = {}; _outputDefault = {}; _outputValue = {}; _resourceStates = {}; _shadowRoots = {}; _shadowHandles = {}; _shadowHandleMeta = {}; _handleChildren = {}; _expando = {}; _scrollOffsets = {}; _winScroll = { top: 0, left: 0 }; _elementAnimations = {}; _pointerCapture = {}; _zwTopLayer = {}; _popoverTargetEl = {}; _zwInvokerTargetEl = {}; _zwCanvasCtx = {}; _zwDialogModal = {}; _zwDialogModalStack = []; if (typeof __zw_set_modal_state === 'function') { try { __zw_set_modal_state(''); } catch (_eMsR) {} } _zwDialogInvokerSourceR4400 = {}; if (typeof _zwDetailsToggleQ4009 !== 'undefined') _zwDetailsToggleQ4009 = {}; if (typeof _zwDetailsToggleSourceR4400 !== 'undefined') _zwDetailsToggleSourceR4400 = {}; _zwPopoverInvokerSourceR4400 = {}; _plKey = null; _plSel = null; _plHandle = null; _plTarget = null; _plUnadjusted = false; _fsKey = null; _fsSel = null; _fsHandle = null; _zwTransientActive = false; _zwActiveEver = false; if (typeof globalThis.__zwDetailsInitOpen5254 !== 'undefined') globalThis.__zwDetailsInitOpen5254 = {}; if (typeof globalThis.__zwDetailsInitOpenMark5254 === 'function') globalThis.__zwDetailsInitOpenMark5254(); if (typeof globalThis.__zw_pointer_reset === 'function') globalThis.__zw_pointer_reset(); };
+  globalThis.__zw_reset_form_state = function() { _inputValues = {}; globalThis.__zwTdVisibleTargets = {}; _inputValuesSet = {}; _inputDefault = {}; _inputDefaultDirty = {}; _boolDefault = {}; _boolDefaultDirty = {}; _checkedDirtyState = {}; _optSelectedDirty = {}; _optSelectedClean = {}; _optSelAttrDefault = {}; _inputFiles = {}; _classCache = {}; _customValidity = {}; _userEdited = {}; _s128ChgBase = {}; _indeterminate = {}; _textSelection = {}; _numberEditor = {}; _outputDefault = {}; _outputValue = {}; _resourceStates = {}; _shadowRoots = {}; _shadowHandles = {}; _shadowHandleMeta = {}; _handleChildren = {}; _expando = {}; _scrollOffsets = {}; _winScroll = { top: 0, left: 0 }; _elementAnimations = {}; _pointerCapture = {}; _zwTopLayer = {}; _zwPvMode = {}; _zwPvHintStackParent = null; _zwPvHiding = {}; _zwPopoverLdDown = undefined; _popoverTargetEl = {}; _zwInvokerTargetEl = {}; _zwCanvasCtx = {}; _zwDialogModal = {}; _zwDialogModalStack = []; if (typeof __zw_set_modal_state === 'function') { try { __zw_set_modal_state(''); } catch (_eMsR) {} } _zwDialogInvokerSourceR4400 = {}; if (typeof _zwDetailsToggleQ4009 !== 'undefined') _zwDetailsToggleQ4009 = {}; if (typeof _zwDetailsToggleSourceR4400 !== 'undefined') _zwDetailsToggleSourceR4400 = {}; _zwPopoverInvokerSourceR4400 = {}; _plKey = null; _plSel = null; _plHandle = null; _plTarget = null; _plUnadjusted = false; _fsKey = null; _fsSel = null; _fsHandle = null; _zwTransientActive = false; _zwActiveEver = false; if (typeof globalThis.__zwDetailsInitOpen5254 !== 'undefined') globalThis.__zwDetailsInitOpen5254 = {}; if (typeof globalThis.__zwDetailsInitOpenMark5254 === 'function') globalThis.__zwDetailsInitOpenMark5254(); if (typeof globalThis.__zw_pointer_reset === 'function') globalThis.__zw_pointer_reset(); };
 
   // 现代动态 reftest 常用模式：`requestAnimationFrame(() => requestAnimationFrame(() => { …setup…; takeScreenshot(); }))`
   // 把 DOM setup 延迟到「布局/绘制后」。harness 在脚本+load 派发后才截图，故 rAF
