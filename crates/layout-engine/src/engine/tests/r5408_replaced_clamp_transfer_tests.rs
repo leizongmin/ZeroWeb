@@ -196,3 +196,42 @@ fn r5408_max_height_none_is_not_a_constraint() {
         canvas.height
     );
 }
+
+/// R5538（css-sizing-4 §4.1）：CSS 指定 aspect-ratio + attr 双 auto——树期注入按指定比
+/// 推导 used 高 h = w/r（attr 只供自然比）。旧径双 definite attr 值 15×15 压住 taffy
+/// 比传送，canvas 15×15 + ar:2 渲 15×15，应 15×7.5（replaced-element-043 p0 形）。
+#[test]
+fn r5538_css_ratio_attr_both_auto_derives_height() {
+    let html = r#"<html><body style="margin:0">
+<canvas id="c" width="15" height="15" style="aspect-ratio:2"></canvas>
+</body></html>"#;
+    let (doc, root) =
+        layout_html_with_signals(html, std::collections::HashMap::new(), std::collections::HashMap::new());
+    let canvas = find_by_id(&root, &doc, "c").expect("canvas");
+    assert!(approx(canvas.width, 15.0), "width stays attr 15; got {}", canvas.width);
+    assert!(
+        (canvas.height - 7.5).abs() <= 0.5,
+        "height = w/r = 7.5 (±0.5 取整差); got {}",
+        canvas.height
+    );
+}
+
+/// R5538（css-sizing-4 §4.1）：R3800 表按 CSS 指定比解出 definite (10,5) 后 taffy
+/// 照值布局（laid==style），本臂不得按 attr 自然比 1:1 回传宽把表解踩掉——
+/// 旧径 canvas 15×15 + ar:2 + max-w:10/max-h:5 → 表解 (10,5) 被回传成 (5,5)。
+/// 回传仅保留给 taffy 实际改写 definite 高的形态（% min/max 等表解不了的约束）。
+#[test]
+fn r5538_css_ratio_table_solution_survives_transfer() {
+    let html = r#"<html><body style="margin:0">
+<canvas id="c" width="15" height="15" style="aspect-ratio:2;max-width:10px;max-height:5px"></canvas>
+</body></html>"#;
+    let (doc, root) =
+        layout_html_with_signals(html, std::collections::HashMap::new(), std::collections::HashMap::new());
+    let canvas = find_by_id(&root, &doc, "c").expect("canvas");
+    assert!(
+        approx(canvas.width, 10.0),
+        "table-solved width 10 survives (regression stomp → 5); got {}",
+        canvas.width
+    );
+    assert!(approx(canvas.height, 5.0), "max-height clamp 5; got {}", canvas.height);
+}

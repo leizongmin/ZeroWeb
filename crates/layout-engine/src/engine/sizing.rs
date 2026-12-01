@@ -2470,11 +2470,19 @@ impl LayoutEngine {
                 // taffy 会强制比例覆盖显式值）——min/max-height 钳住 used height 后 taffy
                 // 不按钳后高回传宽（intrinsic-percent-replaced-017：img 固有 200×200 +
                 // max-height:100% 渲 200×100，应 100×100，绿区外溢 ✗1.21%）。laid 高已含
-                // 钳结果，按 used height × 固有比重写 taffy width；无钳（laid == 固有）不
+                // 钳结果，按 used height × 比重写 taffy width；无钳（laid == 固有）不
                 // 触发——014/dynamic-012 传递域零扰动。min-height 顶高同表对称成立。
-                let ratio = iw / ih;
+                // R5538（css-sizing-4 §4.1）：比源取**有效比**（CSS 指定 aspect-ratio 优先，
+                // 自然比回退）——R3800 表按指定比解出 definite (w,h) 后 taffy 照值布局，
+                // laid == style；此臂再按 attr 自然比回传会把表解踩掉（canvas 15×15 +
+                // ar:2 + max-w:10/max-h:5 表解 (10,5) 被回传成 (5,5) 实证）。故仅当
+                // taffy 实际改写了 definite 高（|laid−style| > 0.5，取整差 ≤0.5 不算）时
+                // 才回传——该形态即表解不了的约束（% min/max、容器钳）。
+                let ratio = st.aspect_ratio.filter(|&r| r > 0.0).unwrap_or(iw / ih);
+                let style_h_definite = st.size.height.into_option();
+                let taffy_overrode_height = style_h_definite.is_none_or(|sh| (b.height - sh).abs() > 0.5);
                 let target = b.height * ratio;
-                if (b.height - ih).abs() > 0.5 && (b.width - target).abs() > 0.5 {
+                if taffy_overrode_height && (b.height - ih).abs() > 0.5 && (b.width - target).abs() > 0.5 {
                     st.size.width = taffy::style::Dimension::length(target.max(0.5));
                     let _ = taffy_tree.set_style(tid, st);
                     let _ = taffy_tree.mark_dirty(tid);

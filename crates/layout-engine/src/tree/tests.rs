@@ -2086,3 +2086,41 @@ fn r5512_replaced_stretch_max_not_definite_in_constraint_table() {
         "resolve_tree_definite_real_length(Stretch) 应为 None（非 definite）"
     );
 }
+
+/// R5538（css-sizing-4 §4.1）：attr 双 auto + CSS 指定 aspect-ratio——树期注入按指定比
+/// 推导 used 高 h = w/r（attr 只供自然比）。旧径双 definite attr 值压住 taffy 比传送，
+/// canvas 15×15 + ar:2 注入 (15,15)，应 (15, 7.5)（replaced-element-043 p0 形树期锚）。
+#[test]
+fn r5538_canvas_attr_both_auto_css_ratio_injection() {
+    let doc = zero_dom::parse_html(r#"<html><body><canvas width="15" height="15"></canvas></body></html>"#);
+    let canvas = doc.get_elements_by_tag_name("canvas")[0];
+    let mut styles = HashMap::new();
+    let mut canvas_style = ComputedStyle::default();
+    canvas_style.width = LengthValue::Auto;
+    canvas_style.height = LengthValue::Auto;
+    canvas_style.aspect_ratio = Some(2.0);
+    styles.insert(canvas, canvas_style);
+
+    let (taffy_tree, _root_id, taffy_to_dom) = build_layout_tree(
+        &doc,
+        &styles,
+        800.0,
+        600.0,
+        std::collections::HashMap::new(),
+        std::collections::HashMap::new(),
+    );
+    let canvas_taffy = find_taffy_for_dom(&taffy_to_dom, canvas);
+    let style = taffy_tree.style(canvas_taffy).unwrap();
+    assert_eq!(
+        style.size.width,
+        taffy::style::Dimension::length(15.0),
+        "attr 宽保持 15: {:?}",
+        style.size.width
+    );
+    assert_eq!(
+        style.size.height,
+        taffy::style::Dimension::length(7.5),
+        "CSS ar:2 → 树期注入 h=w/r=7.5（旧径 15）: {:?}",
+        style.size.height
+    );
+}

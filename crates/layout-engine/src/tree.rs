@@ -1386,8 +1386,22 @@ fn apply_replaced_element_sizing(
                 // https://html.spec.whatwg.org/multipage/rendering.html#dimension-attributes
                 if tag != "img" {
                     stored_is_content_intrinsic = true;
-                    taffy_style.size.width = taffy::style::Dimension::length(w);
-                    taffy_style.size.height = taffy::style::Dimension::length(h);
+                    // R5538（css-sizing-4 §4.1）：CSS 指定 aspect-ratio（非 `auto <ratio>`，
+                    // R2429 域已由上方臂改写 taffy ar）时双 auto 轴按指定比推导 used 高
+                    // h = w/r——attr 只供自然比；双 definite attr 值会压住 taffy 比传送
+                    //（canvas 15×15 + aspect-ratio:2 应 15×7.5，旧写 15×15）。
+                    let css_ar = if computed.aspect_ratio_auto {
+                        None
+                    } else {
+                        computed.aspect_ratio.filter(|&r| r > 0.0)
+                    };
+                    if let Some(r) = css_ar {
+                        taffy_style.size.width = taffy::style::Dimension::length(w);
+                        taffy_style.size.height = taffy::style::Dimension::length((w / r).max(0.5));
+                    } else {
+                        taffy_style.size.width = taffy::style::Dimension::length(w);
+                        taffy_style.size.height = taffy::style::Dimension::length(h);
+                    }
                 } else if let Some(&(iw, ih)) = img_intrinsic_sizes.get(&dom_id) {
                     stored_is_content_intrinsic = true;
                     taffy_style.size.width = taffy::style::Dimension::length(iw.max(1.0));
