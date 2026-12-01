@@ -14016,6 +14016,34 @@
   var _ce_defRun = { v: false };
   // 子 realm registry 工厂：own 状态 + 校验/waiter 逻辑经参数化 helper 共享（_ceDefine/_ceWhenDefined
   // 定义于字面量之后）。子实例 **不** 注册进主状态——per-realm 冲突分离的本体。
+  // 刀122a（wptfyi-dom）：per-realm define 存量升级走查（spec
+  // custom-elements.html#upgrades——define 后文档树内同名未升级元素逐个 upgrade；
+  // 主文档走 _ceDefineCandidates 主表快道，iframe doc 元素在双树 plain 域
+  //（bodyHtml/_tree 视图 + docEl extras——part05 工厂），主走查快照不可达）。
+  // resolve 门：null 钉扎（parse 印章/E4 物化嗅探）与他 registry 关联元素不升级
+  //（_res === reg 才升）——attribute 页升级抑制语义与 k117f createElement 门同形。
+  function _zwCeRealmDefineUpgradeWalk(root, nameLc, ctor, reg, depth) {
+    if (!root || depth > 64) return;
+    var kids = null;
+    try { kids = root.childNodes; } catch (_eCeWk) { kids = null; }
+    if (!kids || typeof kids.length !== 'number') return;
+    for (var i = 0; i < kids.length; i++) {
+      var k = kids[i];
+      if (!k || k.nodeType !== 1) continue;
+      var ln = '';
+      try { ln = String(k.localName || '').toLowerCase(); } catch (_eCeWl) { ln = ''; }
+      if (ln === nameLc) {
+        var _pinned = false;
+        try { _pinned = _zwCeElPinnedNull(k) === true; } catch (_eCeWp) { _pinned = false; }
+        var _res = null;
+        try { _res = _zwCeResolveElementRegistry(k); } catch (_eCeWr) { _res = null; }
+        if (!_pinned && _res === reg && typeof _ceRunCtor === 'function') {
+          try { _ceRunCtor(ctor, k); } catch (_eCeWu) {}
+        }
+      }
+      _zwCeRealmDefineUpgradeWalk(k, nameLc, ctor, reg, depth + 1);
+    }
+  }
   function _zwMakeCERegistry(opts) {
     // 刀117f（wptfyi-dom s10k133）：per-realm registry 计数——_ceApplyConn 空表
     // 快径（刀㉚）的探测面只数主 `_ce_registry` + `_zwCeRegEntries.size`，而
@@ -14044,7 +14072,21 @@
         if (arguments.length < 2) {
           throw new TypeError("Failed to execute 'define' on 'CustomElementRegistry': 2 arguments required, but only " + arguments.length + " present");
         }
-        return _ceDefine(child_registry, child_byCtor, child_pending, name, ctor, options, { noUpgrade: true, initRoots: child_initRoots, effReg: childInstance, running: child_running, isScoped: childInstance.__zwCeIsScoped });
+        var _r122def = _ceDefine(child_registry, child_byCtor, child_pending, name, ctor, options, { noUpgrade: true, initRoots: child_initRoots, effReg: childInstance, running: child_running, isScoped: childInstance.__zwCeIsScoped });
+        // 刀122a（wptfyi-dom）：存量升级走查（iframe doc plain 域——主文档 noUpgrade
+        // 快道不变；doc 由 part05 _zwMakeIframeWin 传入）。body/head/doc 三根覆盖
+        // 双树形（bodyHtml/_tree 视图 + headEl 视图 + docEl extras）；doc.childNodes
+        // 直走 docEl（body/head 未链入 docEl——R220 双树纪律）。resolve 门见
+        // _zwCeRealmDefineUpgradeWalk 注。
+        if (opts && opts.doc && typeof _ceRunCtor === 'function') {
+          try {
+            var _k122nm = String(name).toLowerCase();
+            if (opts.doc.body) _zwCeRealmDefineUpgradeWalk(opts.doc.body, _k122nm, ctor, childInstance, 0);
+            if (opts.doc.head) _zwCeRealmDefineUpgradeWalk(opts.doc.head, _k122nm, ctor, childInstance, 0);
+            _zwCeRealmDefineUpgradeWalk(opts.doc, _k122nm, ctor, childInstance, 0);
+          } catch (_eCe122dw) {}
+        }
+        return _r122def;
       },
       get: function (name) {
         var entry = child_registry[name];
@@ -14113,6 +14155,22 @@
   function _zwCeIsRegNullMark(r) {
     return r === _ZW_CE_NULL_REG || (r != null && r.__zwCeNullRegistry === true);
   }
+  // 刀122a：页级快照印章 memo——页面初始解析含 customelementregistry 内容属性才
+  // 逐元素付 __zw_has_attr 成本（attr 选择器一次查询，结果 memo 于 globalThis——
+  // 快照静态，set-after-parse 走 mutation overlay 不改快照面）。回调缺席/查询异常
+  // 恒 false（无印章语义，零行为差）。
+  function _zwCePageHasParseStamp() {
+    var m = globalThis.__zwCePageHasCeAttr;
+    if (m !== undefined) return m;
+    m = false;
+    try {
+      if (typeof __zw_query_all === 'function') {
+        m = String(__zw_query_all('[customelementregistry]') || '') !== '';
+      }
+    } catch (_eCePg) { m = false; }
+    try { globalThis.__zwCePageHasCeAttr = m; } catch (_eCePg2) {}
+    return m;
+  }
   function _zwCeDocDefault(doc) {
     var _d;
     try { _d = doc._zwCERegistry; } catch (_eDd) { _d = undefined; }
@@ -14145,10 +14203,19 @@
         var _sl;
         try { _sl = _zwCeElRegSlots.get(_cur); } catch (_eCeSl) { _sl = undefined; }
         if (_sl !== undefined) return (_sl === _ZW_CE_NULL_REG) ? null : _sl;
-        if (globalThis.__zwCeScopedActive) {
-          var _ha = false;
-          try { _ha = typeof _cur.hasAttribute === 'function' && _cur.hasAttribute('customelementregistry'); } catch (_eCeHa) { _ha = false; }
-          if (_ha) return null;
+        // 刀122a（wptfyi-dom）：parse-time customelementregistry 判定——快照属性读
+        //（__zw_has_attr 纯初始解析源）替代刀① live 读。live 读把 set-after-parse/
+        // 构造器内置也当 parse 面（attribute 页 3 案 set-after-parse 断言反向——
+        // 刀① FIXME 刀② 收口）。trap 世界 sel 寻址元素走快照判据；plain 世界
+        //（mock/iframe 文档）无 __zwSelector，印章在 _zwMEl 物化点入 own 槽（上方
+        // 早退）。页级 memo：快照无该属性的页面恒 false 零逐级成本；scoped 活性页
+        // 保底（scoped 关联与解析印章正交）。快照静态面：removeAttribute 不回改
+        // 快照（parse 印后摘属性仍判 null——语料无此钉面，FIXME 后续片收窄）。
+        if (globalThis.__zwCeScopedActive || _zwCePageHasParseStamp()) {
+          var _ps = null;
+          try { _ps = _cur.__zwSelector; } catch (_eCePs) { _ps = null; }
+          if (_ps != null && typeof __zw_has_attr === 'function'
+              && __zw_has_attr(String(_ps), 'customelementregistry') === '1') return null;
         }
       }
       try { _cur = _cur.parentNode; } catch (_eCePn) { break; }
@@ -14196,13 +14263,18 @@
     return true;
   }
   // 显式 null registry 钉扎判据（升级抑制/走查过滤共享）：own slot 印记或
-  // customelementregistry 属性 live 读（门控）。FIXME 刀②：祖先钉扎链下行。
+  // customelementregistry 属性 parse-time 快照读（刀122a——原 live 读把
+  // set-after-parse 也当 parse 面，attribute 页断言反向；FIXME 刀②：祖先钉扎链
+  // 下行）。门控与解析器同形（scoped 活性或页级快照印章 memo）。
   function _zwCeElPinnedNull(el) {
     try {
       if (typeof _zwCeElRegSlots !== 'undefined' && _zwCeElRegSlots.get(el) === _ZW_CE_NULL_REG) return true;
     } catch (_ePn1) {}
-    if (globalThis.__zwCeScopedActive) {
-      try { if (typeof el.hasAttribute === 'function' && el.hasAttribute('customelementregistry')) return true; } catch (_ePn2) {}
+    if (globalThis.__zwCeScopedActive || _zwCePageHasParseStamp()) {
+      var _pnSel = null;
+      try { _pnSel = el.__zwSelector; } catch (_ePnS) { _pnSel = null; }
+      if (_pnSel != null && typeof __zw_has_attr === 'function'
+          && __zw_has_attr(String(_pnSel), 'customelementregistry') === '1') return true;
     }
     return false;
   }
@@ -28820,6 +28892,18 @@
     // OPTIMIZATION（wrapper 安装面）：attrs 数组挂非枚举槽——共享方法经 this 直读
     //（原为构造器级闭包捕获）。_zwAttrsRaw 共享访问口同源（R190 契约不变）。
     try { Object.defineProperty(node, '__zwAttrsArr', { value: attrs, enumerable: false, configurable: true, writable: true }); } catch (_eAttrsSlot) {}
+    // 刀122a（wptfyi-dom）：parse-time customelementregistry 印章——attrs 直灌自
+    // 解析 JSON 的物化点嗅探（plain 世界解析产物唯一构造通道；setAttribute/构造器
+    // 内置生命周期不经本工厂 ⇒ set-after-parse 不翻转，attribute 页 runBasicTests
+    // 第 2 案断言面）。null 印记入 _zwCeElRegSlots ⇒ 解析 own 槽早退 +
+    // _zwCeElPinnedNull 升级抑制；__zwCeScopedActive 不置位（null 印无 scoped
+    // 计费面——_zwCeBindRegistry 内门只对非 null 印置位）。
+    try {
+      if (sa['customelementregistry'] !== undefined
+          && typeof _zwCeBindRegistry === 'function') {
+        _zwCeBindRegistry(node, _ZW_CE_NULL_REG);
+      }
+    } catch (_eCeMElStamp) {}
     // R167（js-dom M1 L2-d3b）：ownerDocument accessor——查询产物归一到 mutTree 真实
     // 节点后，消费面（WPT Element-matches 的 runSpecialMatchesTests
     // `element.ownerDocument.defaultView.TypeError`）经此读文档。归建树设
@@ -31991,14 +32075,28 @@ return e;
         try {
           var ba168 = String(doc._r159BodyAttrs || '');
           if (ba168) {
-            var ar168 = /([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g;
+            // 刀122a（wptfyi-dom）：裸属性形（无 `=` 的 customelementregistry 内容属性
+            // ——attribute.html srcdoc body 4 promise_test 断言面）旧 regex 强制 `=`
+            // 恒 miss（probe7 3-getAttr=null 实证）——值组可选 + 空值缺省 ''。
+            var _k122CeSeen168 = false;
+            var ar168 = /([^\s=/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
             var am168;
             while ((am168 = ar168.exec(ba168))) {
               var an168 = am168[1];
               var av168 = am168[2] != null ? am168[2] : (am168[3] != null ? am168[3] : (am168[4] != null ? am168[4] : ''));
               if (an168 === 'id') { _tree.id = av168; }
               else if (an168 === 'class') { _tree.className = av168; }
+              else if (an168 === 'customelementregistry') { _k122CeSeen168 = true; }
               _tree.setAttribute(an168, av168);
+            }
+            // 刀122a：树根 parse-time null 印章——querySelector('div'/'a-b') 产物
+            //（_tree 树成员，parentNode 链挂树根）resolve 走查命根 slot 即 null
+            //（attribute.html srcdoc body 4 promise_test 后代继承断言面）。iframe
+            // 子文档与主文档同 realm——页级快照 memo 对主页面计算，此处不可走
+            // E1 快照判据，slot 直印。wrapper 自身印章在 part05 工厂（R292 struct
+            // 归一下 doc.body 与 queryOne('body') 同返 wrapper）。
+            if (_k122CeSeen168 && typeof _zwCeBindRegistry === 'function') {
+              _zwCeBindRegistry(_tree, _ZW_CE_NULL_REG);
             }
           }
         } catch (_e168ba) {}
@@ -34531,6 +34629,24 @@ return e;
             if (globalThis._zwQueryGuard) globalThis._zwQueryGuard(sel, arguments.length);
             var arr = frag.querySelectorAll(sel);
             return arr.length ? arr[0] : null;
+          },
+          // 刀122a（wptfyi-dom）：ParentNode.append（spec dom-parent-node-append——
+          // variadic Node/字符串；字符串经 ownerDocument.createTextNode 转文本子，
+          // 返回 undefined）。detached 工厂 fragment 旧缺此成员（probe4a
+          // df-append=undefined——initialize 语料 DF.append 关联面）。
+          // https://dom.spec.whatwg.org/#dom-parentnode-append
+          append: function () {
+            for (var _k122ai = 0; _k122ai < arguments.length; _k122ai++) {
+              var _k122a = arguments[_k122ai];
+              if (_k122a != null && typeof _k122a === 'object' && typeof _k122a.nodeType === 'number') {
+                frag.appendChild(_k122a);
+              } else {
+                var _k122t = (doc && typeof doc.createTextNode === 'function')
+                  ? doc.createTextNode(String(_k122a == null ? '' : _k122a))
+                  : { nodeType: 3, nodeName: '#text', nodeValue: String(_k122a == null ? '' : _k122a), data: String(_k122a == null ? '' : _k122a) };
+                frag.appendChild(_k122t);
+              }
+            }
           },
           querySelectorAll: function (sel) {
             if (globalThis._zwQueryGuard) globalThis._zwQueryGuard(sel, arguments.length);

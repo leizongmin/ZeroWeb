@@ -561,3 +561,8 @@ include!("js_dom_bridge_tests/part207_k121_query_sih_stale_pins.rs");
 // turn 几何读落写前快照为根因；快照快路径/同 turn 现算/混合窗/cv 排除五钉
 // （面注释见文件头）。
 include!("js_dom_bridge_tests/part207_k229_live_dom_rect_pins.rs");
+// 刀122a（wptfyi-dom s10k142 翻转窗）：registries 克隆/域印/升级走查六面——
+// R145 槽位 noBc 同域 null＋E6 显式槽传递（null/scoped/global 三向）＋刀⑧守卫
+// ＋R168 裸属性＋E9 body 视图路由＋iframe 工厂克隆传递＋per-realm define 走查
+// （面注释见文件头）。
+include!("js_dom_bridge_tests/part208_k122_registries_clone_pins.rs");

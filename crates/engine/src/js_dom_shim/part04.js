@@ -2628,6 +2628,28 @@
             // 与 proxy 子的 host-wire 语义对齐（R380 的 replaceWith 消费面）；
             // handle 形态子本就是 handle/proxy（首个分支直接 clone，rebuild 分支不触发）。
             var _r145F = globalThis.document.createDocumentFragment();
+            // 刀122a（wptfyi-dom）：contents 域整子树槽位/noBc 落 null——刀⑧
+            // createElement 创建时点 own 印（主文档 global）对 contents 域产物
+            // 是建模伪影（innerHTML 重建经主文档 createElement 创建，源携 glob
+            // 槽＋无 noBc 印）；刀122a E6 槽传递把伪影 glob 带上克隆后 resolve
+            // 槽早退越过程 noBc 域回落与 DSR declarative null（ShadowRoot-init
+            // test12 host null＋s10k3 adopt 矩阵 SR 子 null 双钉面——HEAD 语义
+            // 即经 walk/fallback 读 null）。contents owner document 无 browsing
+            // context → registry null，**全后代元素**（E6 深传伪影 glob 不止直子）
+            // 槽位对齐 noBc 域；静默直写（不经 _zwCeBindRegistry——不触发 scoped
+            // 计费门，刀⑧同款）。显式槽（option/null 印/scoped 实例）在 contents
+            // 域同被覆盖＝spec：contents owner doc registry 为 null 域。
+            // https://html.spec.whatwg.org/multipage/dom.html#template-contents-owner-document
+            function _r145StampNoBc(el) {
+              if (!el || el.nodeType !== 1) return;
+              try { el._zwCeNoBc = true; } catch (_e145nb) {}
+              try { if (typeof _zwCeElRegSlots !== 'undefined' && typeof _ZW_CE_NULL_REG !== 'undefined') _zwCeElRegSlots.set(el, _ZW_CE_NULL_REG); } catch (_e145sl) {}
+              var ks = null;
+              try { ks = el.childNodes; } catch (_e145kb) { ks = null; }
+              if (ks && typeof ks.length === 'number') {
+                for (var ki = 0; ki < ks.length; ki++) _r145StampNoBc(ks[ki]);
+              }
+            }
             if (deep) {
               var _r145K = _r145SelKids();
               for (var _r145i = 0; _r145i < _r145K.length; _r145i++) {
@@ -2636,14 +2658,12 @@
                 try {
                   if (_r145c.__zwHandle || (_r145c.__zwSelector && typeof _r145c.cloneNode === 'function')) {
                     var _r145cc = _r145c.cloneNode(true);
-                    // s10-registries 刀⑤：contents 克隆产物＝无 browsing context 文档域
-                    //（template contents owner document 的 registry 为 null——克隆宿主
-                    // customElementRegistry 读 null；消费面 part03 解析链 fallback）。
-                    try { _r145cc._zwCeNoBc = true; } catch (_e145nb) {}
+                    // s10-registries 刀⑤：contents 克隆产物＝无 browsing context 文档域。
+                    _r145StampNoBc(_r145cc);
                     _r145F.appendChild(_r145cc);
                   } else {
                     var _r145rw = _wcRebuildAsHandle(_r145c);
-                    try { _r145rw._zwCeNoBc = true; } catch (_e145nb2) {}
+                    _r145StampNoBc(_r145rw);
                     _r145F.appendChild(_r145rw);
                   }
                 } catch (_e145c) {}
@@ -8893,6 +8913,27 @@
                 }
               }
             } catch (_eNbc) {}
+            // 刀122a（wptfyi-dom）：custom element registry 槽位克隆传递（spec
+            // concept-node-clone——custom element registry null-ness 随克隆；
+            // attribute.html 克隆案断言面）。own 槽（option 绑定/物化嗅探）直传；
+            // 无槽源经解析判 null（快照 parse 印章/no-BC 域印）补 null 印记——克隆
+            // 产物是新 mutation 域 handle（快照判据对克隆不可达），null-ness 必须
+            // 克隆时点落槽。解析非 null（doc 默认 global）不落槽——保持无槽语义
+            //（adopt 重解析可重钉）。
+            // https://dom.spec.whatwg.org/#concept-node-clone
+            try {
+              if (typeof _makeProxy === 'function' && typeof _zwCeBindRegistry === 'function') {
+                var _k122clSrc = _makeProxy(sel, handle);
+                var _k122clSlot = (typeof _zwCeElRegSlots !== 'undefined')
+                  ? _zwCeElRegSlots.get(_k122clSrc) : undefined;
+                if (_k122clSlot === undefined) {
+                  var _k122clRes = (typeof _zwCeResolveElementRegistry === 'function')
+                    ? _zwCeResolveElementRegistry(_k122clSrc) : undefined;
+                  if (_k122clRes === null) _k122clSlot = _ZW_CE_NULL_REG;
+                }
+                if (_k122clSlot !== undefined) _zwCeBindRegistry(_wrapHandle(nh), _k122clSlot);
+              }
+            } catch (_eCe122cl) {}
             return _wrapHandle(nh);
           };
         }

@@ -2949,7 +2949,10 @@
         // 全文（忽略未闭合——HTML 解析器同款）；无 `<body>` 标签时去
         // doctype/`<html…>`/`<head>…</head>` 段取剩余。
         var _r255mk = String(markup || '');
-        var _r255BodyOpen = /<body\b[^>]*>/i.exec(_r255mk);
+        // 刀122a（wptfyi-dom）：捕获组补回——旧 `/<body\b[^>]*>/` 无分组，
+        // `_r255BodyOpen[1]` 恒 undefined ⇒ 本臂 `_r159BodyAttrs` 恒 null（尾簇 22
+        // 补提取实际未生效；srcdoc body 属性面全缺的根因——probe7 实证）。
+        var _r255BodyOpen = /<body\b([^>]*)>/i.exec(_r255mk);
         // 尾簇 22：body 属性串补提取（R255 分支此前不设 _r159BodyAttrs——R168 树根
         // .id 盖章与 portal target.id 直读双断面：pointercapture_in_frame 内页
         // `<body id='innerFrame'>` 的 target.id 期望）。
@@ -3260,7 +3263,47 @@
       } catch (_e255b) {}
       return c255;
     };
+    // 刀122a（wptfyi-dom）：docEl setHTMLUnsafe（spec dom-element-sethtmlunsafe——
+    // Sanitizer 默认策略 + parse + replace-all；本工厂 docEl 无 HTMLElement 原型链
+    //（plain Element 形，probe4a de-setHTMLUnsafe=undefined），part14 sink 安装面
+    // 不可达）。双树形（B1）replace-all：head 树清空 + 解析产物落 **body 视图**
+    //（innerHTML setter ⇒ bodyHtml/_tree 闭包）——querySelector 族走 body 视图
+    //（probe9 A1-q=null 实证 docEl.childNodes 附加臂对查询不可达）。解析经
+    // _zwMBuildBodyTree ⇒ _zwMEl 工厂 ⇒ 刀122a 构造点印章覆盖（customelementregistry
+    // parse 面）。
+    // https://w3c.github.io/webappsec-trusted-types/dist/spec/#dom-element-sethtmlunsafe
+    docEl.setHTMLUnsafe = function (html) {
+      if (typeof globalThis.__zwTtSinkValue === 'function') {
+        html = String(globalThis.__zwTtSinkValue('TrustedHTML', html == null ? '' : html, 'Element setHTMLUnsafe'));
+      }
+      try { if (doc.head && doc.head.childNodes) doc.head.childNodes.length = 0; } catch (_e122h) {}
+      try { docEl.childNodes.length = 0; } catch (_e122d) {}
+      try { if (doc.body) doc.body.innerHTML = String(html == null ? '' : html); } catch (_e122b2) {}
+    };
     try { doc.body.innerHTML = bodyInner; } catch (_eB) {}
+    // 刀122a（wptfyi-dom）：srcdoc body registry 印章——iframe doc 的 JS body 视图是
+    // R132 合成 wrapper（plain 对象，无 __zwSelector/attrs 数组；属性域在懒解析
+    // _tree 树根，R168 工厂盖章含裸属性形——wrapper getAttribute 经 ensureTree 反
+    // 映）。wrapper 自身 resolve 无 slot/快照判据可走（页级 memo 按主页面计算，
+    // iframe 子文档不可依赖）→ 恒越界到文档默认（iframe realm registry 非 null）。
+    // customelementregistry 在场即 wrapper own slot null 印章：doc.body.
+    // customElementRegistry 与 queryOne('body')（R292 struct 归一 wrapper）双断言
+    // 面——attribute.html srcdoc body 4 promise_test；后代继承走 R168 树根 slot
+    //（probe7 定谳：guard `doc.body.attributes` 在 plain wrapper 恒 falsy，旧 attrs
+    // push 臂从未运行）。
+    try {
+      var _k122ba = String(doc._r159BodyAttrs || '');
+      if (_k122ba && doc.body && typeof _zwCeBindRegistry === 'function') {
+        var _k122baRe = /([^\s=/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+        var _k122bm;
+        while ((_k122bm = _k122baRe.exec(_k122ba)) !== null) {
+          if (_k122bm[1] === 'customelementregistry') {
+            _zwCeBindRegistry(doc.body, _ZW_CE_NULL_REG);
+            break;
+          }
+        }
+      }
+    } catch (_eCe122ba) {}
     // T 切片（editing goal d34）：head 段独立解析入 headEl（s408 trio 持真
     // title）——`_zwMBuildBodyTree` body 上下文解析剥出的 head 内串，逐子
     // appendChild（reparent + 兄弟接线），子树 R173 owner 溯源盖（ensureTree
@@ -3471,7 +3514,26 @@
         get: function () { return _r115WinRef; }
       });
     } catch (_eDV) { doc.defaultView = null; }
-    doc.createElement = function (tag) { return _zwIframeCreateElement(doc, tag); };
+    doc.createElement = function (tag, options) {
+      var el = _zwIframeCreateElement(doc, tag);
+      // 刀122a（wptfyi-dom）：{customElementRegistry} option 关联（spec
+      // concept-create-element——element's custom element registry = option 显式
+      // 关联，仅 effective registry 无全局回落；显式 null = null registry 永不
+      // 升级）。镜像 part06 主文档 createElement option 面（bind 门）。option 缺席
+      // **不落文档默认 own 印**（Bfinal 首版误印已撤）：slotless 产物由 resolve
+      // 走查回落 owner doc 默认（detach 与普通树双面 iframe realm registry 语义
+      // 刀121 基线已实证，probe3 de.reg=iframeGlobal 无印即达）；own 印会把普通
+      // 创建物钉死在文档默认，阻断 SR 祖先 null 域回落（s10k3 钉测 ③「SR 内子
+      // 解析 null」——own 槽早退越走查，appendChild 进 null-registry DSR SR 翻红）。
+      // https://html.spec.whatwg.org/multipage/custom-elements.html#concept-create-element
+      try {
+        if (options && typeof options === 'object' && 'customElementRegistry' in options
+            && typeof _zwCeExtractRegistryOption === 'function' && typeof _zwCeBindRegistry === 'function') {
+          _zwCeBindRegistry(el, _zwCeExtractRegistryOption(options));
+        }
+      } catch (_eCe122ce) {}
+      return el;
+    };
     // R3254-E2 切片 6（editing goal，2026-09-07）：**document.getSelection**——spec
     // 每个 Document 有 getSelection（https://w3c.github.io/selection-api/#dom-document-
     // getselection）——iframe doc 经 late-bound defaultView（_r115WinRef）转 win 的
@@ -4556,6 +4618,16 @@
         for (var _r209c = 0; _r209c < (el.attributes || []).length; _r209c++) {
           c.setAttribute(el.attributes[_r209c].name, el.attributes[_r209c].value);
         }
+        // 刀122a（wptfyi-dom）：registry 槽位克隆传递（spec concept-node-clone——
+        // _zwDeepCloneEl s9 刀① 同形；本 own cloneNode 绕过 Element.prototype 通用臂，
+        // 槽直传——attribute.html「Cloning ... null registry」createElement+clone 案
+        // 断言面，probe9 B2=global 实证丢槽）。
+        try {
+          if (typeof _zwCeElRegSlots !== 'undefined' && typeof _zwCeBindRegistry === 'function') {
+            var _k122clS = _zwCeElRegSlots.get(el);
+            if (_k122clS !== undefined) _zwCeBindRegistry(c, _k122clS);
+          }
+        } catch (_eCe122cl2) {}
         if (deep) {
           for (var _r209d = 0; _r209d < (el.childNodes || []).length; _r209d++) {
             var kc = el.childNodes[_r209d];
@@ -7370,7 +7442,7 @@
       // iframe 文档内升级路由 = 后续片）。
       // https://html.spec.whatwg.org/multipage/custom-elements.html#customelementregistry
       win.customElements = typeof _zwMakeCERegistry === 'function'
-        ? _zwMakeCERegistry({ realm: true })
+        ? _zwMakeCERegistry({ realm: true, doc: doc })
         : globalThis.customElements;
       var _r181Table = globalThis.__zwHtmlTagIface || {};
       for (var _r181Tag in _r181Table) {
