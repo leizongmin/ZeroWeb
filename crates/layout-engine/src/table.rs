@@ -3688,6 +3688,17 @@ fn position_cells(
     // ①：UA p margin 1em 缺失致内容整体高 16px 实证）。
     let mut top_caption_y = 0.0f32;
     let mut first_top_caption_mt: Option<f32> = None;
+    // k223（CSS2 §17.4.1）：width:auto 的 caption 盒宽 = 表 wrapper content 宽——
+    // caption 视同块盒 fill 其 CB（表 wrapper）。R5172 的 max-content 收缩是 taffy
+    // 期近似（彼时表终宽未知），apply_table_size_constraints 已落定表宽，此处以
+    // 终值修正（stretch-table-001 case7：caption 20 vs 表 40）。R5172 保留域不触
+    // 臂：frame-only 空 caption（壳宽收缩，R5277/R5172 收缩例外）、float caption
+    //（§9.5 shrink-to-fit）、竖排（inline 轴不在横向，FIXME 竖排 fill 语义）；
+    // |Δ|≤0.5 no-op 门防 specified-width 表 caption（taffy 已 fill 恰等）churn。
+    let table_width_auto_k223 = table_box
+        .node_id
+        .and_then(|id| styles.get(&id))
+        .is_some_and(|s| matches!(s.width, zero_css_parser::values::LengthValue::Auto));
     for child in &mut table_box.children {
         let Some(child_id) = child.node_id else {
             continue;
@@ -3697,6 +3708,21 @@ fn position_cells(
         };
         if child_style.display != DisplayValue::TableCaption {
             continue;
+        }
+        if matches!(child_style.width, zero_css_parser::values::LengthValue::Auto)
+            && matches!(child_style.writing_mode, WritingModeValue::HorizontalTb)
+            && matches!(child_style.float, zero_css_parser::values::FloatValue::None)
+            && !(child.children.is_empty()
+                && table_width_auto_k223
+                && child.node_id.is_some_and(|id| caption_is_frame_only(doc, id)))
+        {
+            let fill_w = (table_box.content_width - child.margin_left - child.margin_right).max(0.0);
+            if (child.width - fill_w).abs() > 0.5 {
+                child.width = fill_w;
+                child.content_width =
+                    (fill_w - child.padding_left - child.padding_right - child.border_left - child.border_right)
+                        .max(0.0);
+            }
         }
         if child_style.caption_side == zero_style_system::property::CaptionSideValue::Bottom {
             // R5213（CSS2 §17.4.1）：caption 盒水平位 = table content 缘 + 自身 margin-left。
@@ -4407,6 +4433,9 @@ fn update_row_group_positions(
 /// 刀 k215 table `height:stretch` CB 解析 + rowspan 跨行 cell 高装配。
 #[cfg(test)]
 mod k215_table_stretch_tests;
+/// 刀 k223 caption width:auto fill 表 wrapper content 宽（CSS2 §17.4.1）。
+#[cfg(test)]
+mod k223_caption_fill_tests;
 /// R5318 替换叶盒 cell intrinsic 固有宽（css-sizing-3 §5.1 + CSS2 §10.3.2，c42-ibx-pad-000）。
 #[cfg(test)]
 mod r5318_replaced_leaf_cell_tests;
