@@ -3034,7 +3034,7 @@
     'HTMLEmbedElement','HTMLFieldSetElement','HTMLFontElement','HTMLFrameElement','HTMLFrameSetElement',
     'HTMLHRElement','HTMLHeadElement','HTMLHeadingElement','HTMLHtmlElement','HTMLIFrameElement',
     'HTMLImageElement','HTMLInputElement','HTMLLIElement','HTMLLabelElement','HTMLLegendElement',
-    'HTMLLinkElement','HTMLMapElement','HTMLMediaElement','HTMLMenuElement','HTMLMetaElement','HTMLMeterElement',
+    'HTMLLinkElement','HTMLMapElement','HTMLMarqueeElement','HTMLMediaElement','HTMLMenuElement','HTMLMetaElement','HTMLMeterElement',
     'HTMLModElement','HTMLOListElement','HTMLObjectElement','HTMLOptGroupElement','HTMLOptionElement',
     'HTMLOutputElement','HTMLParagraphElement','HTMLParamElement','HTMLPictureElement','HTMLPreElement',
     'HTMLProgressElement','HTMLQuoteElement','HTMLScriptElement','HTMLSelectElement','HTMLSlotElement',
@@ -11515,6 +11515,19 @@
       _znMediaWrapped.prototype = _znMediaProto;
       try { Object.setPrototypeOf(_znMediaWrapped, _znMediaCtor); } catch (_eMst) {}
       globalThis[_zn] = _znMediaWrapped;
+    } else if (_zn === 'HTMLTrackElement') {
+      // 刀113：part01b 媒体族早建占位（NONE/LOADING/LOADED/ERROR 常量章＋Illegal
+      // constructor）函数声明自带 .prototype（原生原型 Object.prototype）——上方
+      // 建链分支被 `!globalThis[...]` 挡住（同 Audio/Video 病面，彼处另有显式重接
+      // 分支）。track 产物（__zwHtmlTagIface 表路由 getPrototypeOf 返本 prototype）
+      // instanceof HTMLElement 断链（interfaces.html track useNS/createElement 2F：
+      // assert_class_string 表面已过仅链缺）。spec track : HTMLElement 直子（无中间
+      // 接口），链 HTMLElement.prototype；构造器常量章/Illegal constructor 语义不动
+      //（只换 prototype 引用——原 prototype 无自有成员）。
+      // https://html.spec.whatwg.org/multipage/media.html#htmltrackelement
+      if (globalThis.HTMLElement && globalThis.HTMLElement.prototype) {
+        globalThis[_zn].prototype = Object.create(globalThis.HTMLElement.prototype);
+      }
     }
   }
   // R5432（shadow-dom M3 尾段小刀①，簇 D triage 面 4 IDL 反射）：HTMLTemplateElement
@@ -11877,7 +11890,12 @@
   globalThis.__zwHtmlTagIface = {
     a: 'HTMLAnchorElement', abbr: 'HTMLElement', acronym: 'HTMLElement', address: 'HTMLElement',
     area: 'HTMLAreaElement', article: 'HTMLElement', aside: 'HTMLElement', audio: 'HTMLAudioElement',
-    b: 'HTMLElement', base: 'HTMLBaseElement', bdi: 'HTMLElement', bdo: 'HTMLElement', bgsound: 'HTMLElement',
+    b: 'HTMLElement', base: 'HTMLBaseElement', basefont: 'HTMLElement', bdi: 'HTMLElement', bdo: 'HTMLElement',
+    // 刀113：bgsound → HTMLUnknownElement（spec HTML 元素接口表外；interfaces.html
+    // 'Interfaces for bgsound' ×2 变体期望 Unknown——旧 HTMLElement 行连 tag/instanceof
+    // 两面全错。getPrototypeOf（part05）同表路由，行改即两面同修）。
+    // https://html.spec.whatwg.org/multipage/dom.html#elements-in-the-dom
+    bgsound: 'HTMLUnknownElement',
     big: 'HTMLElement', blockquote: 'HTMLQuoteElement', body: 'HTMLBodyElement', br: 'HTMLBRElement',
     button: 'HTMLButtonElement', canvas: 'HTMLCanvasElement', caption: 'HTMLTableCaptionElement',
     center: 'HTMLElement', cite: 'HTMLElement', code: 'HTMLElement', col: 'HTMLTableColElement',
@@ -11893,13 +11911,22 @@
     iframe: 'HTMLIFrameElement', img: 'HTMLImageElement', input: 'HTMLInputElement', ins: 'HTMLModElement',
     kbd: 'HTMLElement', label: 'HTMLLabelElement', legend: 'HTMLLegendElement', li: 'HTMLLIElement',
     link: 'HTMLLinkElement', listing: 'HTMLPreElement', main: 'HTMLElement', map: 'HTMLMapElement',
-    mark: 'HTMLElement', marquee: 'HTMLElement', menu: 'HTMLMenuElement', meta: 'HTMLMetaElement',
+    mark: 'HTMLElement',
+    // 刀113：marquee → HTMLMarqueeElement（interfaces.html 'Interfaces for marquee'
+    // 期望 HTMLMarqueeElement：tag（toStringTag 合成臂）＋instanceof（getPrototypeOf
+    // 同表路由）两面；构造器经 _zwHtmlElementIfaces 列表追加自动建（链 HTMLElement））。
+    // https://html.spec.whatwg.org/multipage/obsolete.html#htmlmarqueeelement
+    marquee: 'HTMLMarqueeElement', menu: 'HTMLMenuElement', meta: 'HTMLMetaElement',
     meter: 'HTMLMeterElement', nav: 'HTMLElement', nobr: 'HTMLElement', noembed: 'HTMLElement',
     noframes: 'HTMLElement', noscript: 'HTMLElement', object: 'HTMLObjectElement', ol: 'HTMLOListElement',
     optgroup: 'HTMLOptGroupElement', option: 'HTMLOptionElement', output: 'HTMLOutputElement',
     p: 'HTMLParagraphElement', param: 'HTMLParamElement', picture: 'HTMLPictureElement', plaintext: 'HTMLElement',
-    pre: 'HTMLPreElement', progress: 'HTMLProgressElement', q: 'HTMLQuoteElement', rp: 'HTMLElement',
-    rt: 'HTMLElement', ruby: 'HTMLElement', s: 'HTMLElement', samp: 'HTMLElement', script: 'HTMLScriptElement',
+    // 刀113：rb/rtc 显式入表（spec HTML 元素接口表内 → HTMLElement；interfaces.html
+    // 词表 ['rb','']/['rtc',''] 期望 HTMLElement——表外时走 HTMLElement 回落面恰过，
+    // PCEN 回落收紧后（刀113 合成臂）须行钉防 P2F ×3 变体）。
+    pre: 'HTMLPreElement', progress: 'HTMLProgressElement', q: 'HTMLQuoteElement',
+    rb: 'HTMLElement', rp: 'HTMLElement',
+    rt: 'HTMLElement', rtc: 'HTMLElement', ruby: 'HTMLElement', s: 'HTMLElement', samp: 'HTMLElement', script: 'HTMLScriptElement',
     section: 'HTMLElement', select: 'HTMLSelectElement', slot: 'HTMLSlotElement', small: 'HTMLElement',
     source: 'HTMLSourceElement', span: 'HTMLSpanElement', strike: 'HTMLElement', strong: 'HTMLElement',
     style: 'HTMLStyleElement', sub: 'HTMLElement', summary: 'HTMLElement', sup: 'HTMLElement',
@@ -15312,6 +15339,10 @@
     if (!seenHyphen) return false;
     return !_CE_RESERVED[name];
   }
+  // 刀113：PCEN 判定全局桥——元素 Symbol.toStringTag 合成臂（R34xx，_makeProxy 闭包
+  // 内本函数不可见）经 slot 复用同一产生式（customElements.define 校验同源，零复制）。
+  // 消费点：part03 R34xx 臂 potentially-a-custom-element 判定。
+  globalThis.__zwCeValidName = _ce_validName;
   // R364：参数化 define 主体（主实例 + 子 realm 实例共享——校验/冲突/waiter 逻辑单点）。
   // opts.noUpgrade = 子实例不驱动主文档 upgrade 子树（iframe 文档升级路由为后续片）。
   // s10-registries 刀⑦：WebIDL sequence<DOMString> 转换（observedAttributes/
@@ -38113,8 +38144,36 @@ return e;
             || (handle && _fragmentHandles && _fragmentHandles[handle] && 'DocumentFragment')
             || '';
           if (_leafTagIf) return _leafTagIf;
-          var _tagIf = globalThis.__zwHtmlTagIface && globalThis.__zwHtmlTagIface[_realTag(sel, handle).toLowerCase()];
-          return _tagIf || 'HTMLElement';
+          // 刀113：spec 元素接口解析全形——①表内（ASCII ci）→ 表值；②表外且为
+          // potentially-a-custom-element（valid custom element name，`_ce_validName`
+          // 产生式同源：含 '-'、首 [a-z]、PCENChar 集、非保留名）→ HTMLElement
+          //（未注册 custom candidate）；③其余 → HTMLUnknownElement。旧统一回落
+          // HTMLElement 使 createElement('foo')/createElementNS(NS,'foo-BAR')/'å-bar'
+          // 等 interface 表外名的 assert_class_string 族全错（interfaces.html 41F：
+          // x20 createElement＋x21 useNS 期望 HTMLUnknownElement）。PCEN 判定用
+          // **host 原始 tag**＝spec localName 真值（createElement host ASCII 折叠小写、
+          // createElementNS 保留大小写）——`_realTag` 恒 `_zwAsciiUpper`，会抹平
+          // 'foo-bar'/'foo-BAR'（useNS 面期望分叉：前者 PCEN 合法 HTMLElement、后者
+          // PCENChar 排 A-Z 应 Unknown）并把 ce 产物也变 'FOO-BAR'（PCEN 首字符
+          // [a-z] 判否误落 Unknown）。创建印章 `_zwHandleCreateTag` 同为折叠真值
+          //（detached ce 产物 host 批查询 miss 面）。raw 全 miss（幽灵元素）回落
+          // `_realTag` 旧行为零变化。
+          // https://html.spec.whatwg.org/multipage/custom-elements.html#prod-potentialcustomelementname
+          var _rawTag113 = '';
+          if (sel && typeof __zw_get_tag === 'function') {
+            try { _rawTag113 = String(__zw_get_tag(sel) || ''); } catch (_e113Tg) {}
+          }
+          if (!_rawTag113 && handle && globalThis._zwHandleCreateTag) {
+            try { _rawTag113 = String(globalThis._zwHandleCreateTag[String(handle)] || ''); } catch (_e113Hct) {}
+          }
+          if (!_rawTag113 && handle && typeof __zw_get_tag_handle === 'function') {
+            try { _rawTag113 = String(__zw_get_tag_handle(handle) || ''); } catch (_e113Ht) {}
+          }
+          if (!_rawTag113) _rawTag113 = _realTag(sel, handle);
+          var _tagIf = globalThis.__zwHtmlTagIface && globalThis.__zwHtmlTagIface[_rawTag113.toLowerCase()];
+          if (_tagIf) return _tagIf;
+          if (typeof globalThis.__zwCeValidName === 'function' && globalThis.__zwCeValidName(_rawTag113)) return 'HTMLElement';
+          return 'HTMLUnknownElement';
         }
         // s128（html-semantics M2）：TEXTAREA textLength——API 值 UTF-16 长度（同 value
         // getter 读路径：脏 → dirty 缓存归一形；非脏 → child text content 归一形）。

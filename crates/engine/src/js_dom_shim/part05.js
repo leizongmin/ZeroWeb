@@ -11413,6 +11413,19 @@
       // 经 host 属性表构建的 NamedNodeMap 形数组；cloneNode 复制时重建）。
       attributes: []
     };
+    // 刀113：assert_class_string tag 面——createElement('canvas') 分岔进本 standalone
+    // 工厂（part06 createElement canvas 臂），标准元素 proxy 的 Symbol.toStringTag
+    // 合成臂（part03 R34xx，__zwHtmlTagIface 表驱动）不可达：Object.prototype.toString
+    // 无 tag 顺 R128 接线链落 Element.prototype 的 'Element' → '[object Element]'
+    //（interfaces.html 'Interfaces for canvas: createElement' 期望 HTMLCanvasElement）。
+    // own 钉常量（本工厂恒 canvas；cloneNode 重建臂同享）。useNS 臂走标准 proxy
+    //（表内 canvas 行）已过，不经此处。
+    // https://html.spec.whatwg.org/multipage/canvas.html#htmlcanvaselement
+    try {
+      if (typeof Symbol === 'function' && Symbol.toStringTag) {
+        Object.defineProperty(el, Symbol.toStringTag, { value: 'HTMLCanvasElement', configurable: true });
+      }
+    } catch (_e113CvTag) {}
     // R57（M3）：createElement('canvas') 的 DOM 集成——standalone 对象原无 __zwHandle，
     // appendChild 静默跳过（mutation 未记录 → 布局无 canvas 盒 → 渲染空白，
     // 2d.composite.full.mode.alpha 的 createElement+append 画布全缺，oracle A/B 5.8%）。
