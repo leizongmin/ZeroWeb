@@ -979,8 +979,8 @@ fn test_popover_api_r3071() {
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__errNone").unwrap().value,
-        "InvalidStateError",
-        "非 popover 元素 showPopover → InvalidStateError"
+        "NotSupportedError",
+        "非 popover 元素 showPopover → NotSupportedError（刀110：check popover validity step 1，popover-attribute-basic「removed the popover attribute」钉面同形）"
     );
     assert_eq!(
         sandbox.execute("globalThis.__afterShow").unwrap().value,
@@ -989,8 +989,8 @@ fn test_popover_api_r3071() {
     );
     assert_eq!(
         sandbox.execute("globalThis.__errShown").unwrap().value,
-        "InvalidStateError",
-        "已 showing 再 showPopover → InvalidStateError"
+        "",
+        "已 showing 再 showPopover → 静默 no-op（刀110：spec validity 布尔 false 非 DOMException 不抛，hide-other 系 cleanup 面同形）"
     );
 
     // ④ hidePopover：未 showing → 静默 no-op（R5233：spec check popover validity 态不匹配返回
@@ -1123,7 +1123,7 @@ fn test_popover_target_activation_r3072() {
         "再次 click（toggle）→ 目标 popover 隐藏（toggle 事件 closed）"
     );
 
-    // ② popovertargetaction=show：click → show。已 showing 再 show → no-op（InvalidStateError 吞）。
+    // ② popovertargetaction=show：click → show。已 showing 再 show → no-op（刀110：showPopover 已 showing 静默 return）。
     sandbox
         .execute(
             "var p2log = [];\
@@ -1143,7 +1143,7 @@ fn test_popover_target_activation_r3072() {
     assert_eq!(
         sandbox.execute("globalThis.__showAgain").unwrap().value,
         r#"["open"]"#,
-        "已 showing 再 show → no-op（InvalidStateError 吞，无额外 toggle 事件）"
+        "已 showing 再 show → no-op（静默 return，无额外 toggle 事件）"
     );
 
     // ③ popovertargetaction=hide：click → hide。
@@ -1187,7 +1187,7 @@ fn test_popover_target_activation_r3072() {
     assert_eq!(
         sandbox.execute("globalThis.__notPopErr").unwrap().value,
         "",
-        "popovertarget 指向非 popover 元素 → click no-op（不抛，InvalidStateError 吞）"
+        "popovertarget 指向非 popover 元素 → click no-op（不抛，NotSupportedError 吞）"
     );
 
     // ⑤ 祖先链：click 按钮内部子节点（span）→ 找最近含 popovertarget 的祖先（button）触发（nearest-ancestor 语义）。

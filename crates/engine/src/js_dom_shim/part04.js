@@ -6204,21 +6204,43 @@
         }
         if (prop === 'togglePopover') {
           // 刀109：togglePopover(options)——spec union(boolean or TogglePopoverOptions)：
-          // boolean true = force（force 强制开合语义面本刀未接 FIXME——语料 togglePopover
-          // (true) 断言 relatedNode 联动，独立下刀候选）；dict.source 同 showPopover 形
-          //（undefined=缺省走 store take；null/非 Element → TypeError，imperative-invokers
-          //「null isn't a valid Element」togglePopover({source:null}) 半案钉面）。
+          // dict.source 同 showPopover 形（undefined=缺省走 store take；null/非 Element →
+          // TypeError，imperative-invokers「null isn't a valid Element」togglePopover({source:null})
+          // 半案钉面）。
+          // 刀110：spec 全步序——force＝options 布尔直读或 dict.force；showing 且 force∈{null,false}
+          // → hide 算法；force∈{null,true} → show 算法（light dismiss 随 show 面）；其余（showing 且
+          // force=true／hidden 且 force=false）→ 仅 check popover validity（无属性 NotSupportedError /
+          // 断连 InvalidStateError 仍抛）后 no-op；返回值＝操作后 visibility 是否 showing 的终态布尔
+          //（togglePopover 语料「return value should reflect what the end state is」全案钉面）。
+          // https://html.spec.whatwg.org/multipage/popover.html#dom-togglepopover
           return function (options) {
+            var force = null;
+            var srcDefined = false;
             var explicitSrc = null;
-            if (options != null && typeof options === 'object' && options.source !== undefined) {
-              var _r109T = options.source;
-              if (_r109T == null || typeof _r109T !== 'object' || _r109T.nodeType !== 1) {
-                throw new globalThis.TypeError("Failed to read the 'source' property from 'TogglePopoverOptions': The provided value is not of type 'Element'.");
+            if (typeof options === 'boolean') {
+              force = options;
+            } else if (options != null && typeof options === 'object') {
+              if (options.force !== undefined) force = options.force;
+              if (options.source !== undefined) {
+                var _r109T = options.source;
+                if (_r109T == null || typeof _r109T !== 'object' || _r109T.nodeType !== 1) {
+                  throw new globalThis.TypeError("Failed to read the 'source' property from 'TogglePopoverOptions': The provided value is not of type 'Element'.");
+                }
+                explicitSrc = _r109T;
+                srcDefined = true;
               }
-              explicitSrc = _r109T;
             }
-            if (_zwTopLayer[key]) _zwHidePopover(key, sel, handle);
-            else _zwShowPopover(key, sel, handle, explicitSrc);
+            var _p110Showing = !!_zwTopLayer[key];
+            if (_p110Showing && (force === null || force === false)) {
+              _zwHidePopover(key, sel, handle);
+            } else if (force === null || force === true) {
+              _zwShowPopover(key, sel, handle, srcDefined ? explicitSrc : undefined);
+            } else {
+              // no-op 臂仍走 validity 抛出面（spec case 5 check popover validity）
+              if (_zwReadPopover(sel, handle) === null) throw new (globalThis.DOMException || DOMException)('togglePopover: not a popover element', 'NotSupportedError');
+              if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('togglePopover: element is not connected', 'InvalidStateError');
+            }
+            return !!_zwTopLayer[key];
           };
         }
         // R3290：HTMLDialogElement 三方法（show/showModal/close）。仅向 dialog proxy 暴露，

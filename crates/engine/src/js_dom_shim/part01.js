@@ -956,25 +956,95 @@
       : null;
     return p ? (p + ':' + String(localName)) : String(localName);
   }
-  // R3071：showPopover 状态机。非 popover（无 popover 属性）→ InvalidStateError；已 showing → InvalidStateError；
+  // R3071：showPopover 状态机。非 popover（无 popover 属性）→ NotSupportedError；已断连 → InvalidStateError；
   // 派发 beforetoggle(cancelable, closed→open)，preventDefault → 中止不显；加 top-layer；派发 toggle(closed→open)。
-  // headless 无真渲染层级 / paint（rendering 流域 defer）——仅 JS-observable 状态 + 事件。light-dismiss / auto
-  // 关闭其他 popover / popovertarget 按钮 defer；show 前校验元素仍连接到当前文档。
+  // headless 无真渲染层级 / paint（rendering 流域 defer）——仅 JS-observable 状态 + 事件。show 前校验元素仍连接到当前文档。
   // 刀109（wptfyi-html，2026-12-01）：第 4 参 explicitSource——showPopover(options) 的
   // ShowPopoverOptions.source（HTML §popover「show popover」steps：options["source"]
   // 存在非 null → 以之为 invoker source 派 beforetoggle/toggle；popover-toggle-source
   // 语料「showPopover() with source」断言面）。非 null 优先于 invoker command store
   // take（store 仍被消费，防泄漏语义保持）；无参/null 走 store 路径不变。
+  // 刀110（wptfyi-html，2026-12-01）：spec show popover 算法全步序——①reentrancy 守卫
+  //（document's showing popover / hiding nesting count 非零 → InvalidStateError，spec「This prevents
+  // showing a popover during the show or hide of another popover」；popover-open-in-beforetoggle 语料
+  // 钉面）；②无属性 → NotSupportedError（check popover validity step 1；popover-attribute-basic
+  // 「removed the popover attribute」钉面，原 InvalidStateError 系 R3071 旧形）；③已 showing →
+  // 静默 return（validity 布尔 false 非 DOMException 不抛，spec hide-other 系 cleanup 面零雷）；
+  // ④beforetoggle 后 / light-dismiss 后各一次 re-validity（事件处理器内断连/摘属性 → DOMException
+  // 重抛——hide-other-popover-side-effects「beforetoggle removes popover2」与 popover-attribute-basic
+  // 「type changed during show」两钉面）；⑤auto 型 light dismiss＝topmost popover ancestor 之后的
+  // showing auto popover 反序全 hide（fireEvents=true，spec hide popover stack until）。
+  // https://html.spec.whatwg.org/multipage/popover.html#dom-showpopover
   function _zwShowPopover(key, sel, handle, explicitSource) {
     var _pivSrcStore = _zwPopoverTakeInvokerSourceR4400(key); // 刀107：invoker 命令源 take-at-entry（dialog R4400 同形）
     var _pivSrc = (explicitSource != null) ? explicitSource : _pivSrcStore;
-    if (_zwReadPopover(sel, handle) === null) throw new DOMException('showPopover: not a popover element', 'InvalidStateError');
-    if (!_zwIsConnected(sel, handle)) throw new DOMException('showPopover: element is not connected', 'InvalidStateError');
-    if (_zwTopLayer[key]) throw new DOMException('showPopover: already showing', 'InvalidStateError');
-    if (!_dispatchWithBubble(key, sel, handle, _makeToggleEvent('beforetoggle', 'closed', 'open', true, _pivSrc))) return;
-    _zwTopLayer[key] = true;
-    _dispatchWithBubble(key, sel, handle, _makeToggleEvent('toggle', 'closed', 'open', false, _pivSrc));
+    if (_zwPvShowBusy || _zwPvHideNest > 0) throw new (globalThis.DOMException || DOMException)('showPopover: a popover show or hide is already in progress', 'InvalidStateError');
+    var _p110Type = _zwReadPopover(sel, handle);
+    if (_p110Type === null) throw new (globalThis.DOMException || DOMException)('showPopover: not a popover element', 'NotSupportedError');
+    if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('showPopover: element is not connected', 'InvalidStateError');
+    if (_zwTopLayer[key]) return; // spec validity 布尔 false → 静默 no-op（非 DOMException 不抛）
+    _zwPvShowBusy = true;
+    try {
+      if (!_dispatchWithBubble(key, sel, handle, _makeToggleEvent('beforetoggle', 'closed', 'open', true, _pivSrc))) return;
+      var _p110Type2 = _zwReadPopover(sel, handle); // beforetoggle 后 re-validity（spec「could have disconnected this element or changed its popover attribute」）
+      if (_p110Type2 === null) throw new (globalThis.DOMException || DOMException)('showPopover: not a popover element', 'NotSupportedError');
+      if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('showPopover: element is not connected', 'InvalidStateError');
+      if (_p110Type2 === 'auto') {
+        _zwPopoverHideStackUntil110(key, _pivSrc); // light dismiss（manual/hint 型不参与——spec 仅 Auto/Hint 步）
+        var _p110Type3 = _zwReadPopover(sel, handle); // dismiss 后 type-changed/断连重校验
+        if (_p110Type3 !== _p110Type2) throw new (globalThis.DOMException || DOMException)('showPopover: popover type changed during show', 'InvalidStateError');
+        if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('showPopover: element is not connected', 'InvalidStateError');
+      }
+      _zwTopLayer[key] = true;
+      _dispatchWithBubble(key, sel, handle, _makeToggleEvent('toggle', 'closed', 'open', false, _pivSrc));
+    } finally {
+      _zwPvShowBusy = false;
+    }
   }
+  // 刀110：show popover 算法 light dismiss 面——spec「hide popover stack until」的 shim 域等价。
+  // showing 列表＝_zwTopLayer 插入序内 `_zwReadPopover==='auto'` 键（dialog/manual 型非本列表）；
+  // topmost popover ancestor＝showing auto 列表内「目标元素／source 为 inclusive flat-tree 后代」
+  // 的最大索引取 max（spec popoverAncestorIndex/sourceAncestorIndex 双臂；含自＝语料
+  // showPopover({source:popover}) 钉面）；其后所有 auto popover 反序 hide（fireEvents=true、
+  // throwExceptions=false 吞错、逐 hide 包 hiding nesting count——嵌套 show 遇守卫抛 InvalidStateError）。
+  // https://html.spec.whatwg.org/multipage/popover.html#hide-popover-stack-until
+  function _zwPopoverHideStackUntil110(showKey, source) {
+    var _p110Keys = Object.keys(_zwTopLayer);
+    var _p110Autos = [];
+    for (var _p110I = 0; _p110I < _p110Keys.length; _p110I++) {
+      var _p110K = _p110Keys[_p110I];
+      if (!_zwTopLayer[_p110K]) continue;
+      var _p110P = _proxyCache ? _proxyCache[_p110K] : null;
+      if (!_p110P) continue;
+      var _p110S = _p110P.__zwSelector || null;
+      var _p110H = _p110P.__zwHandle || null;
+      if (_zwReadPopover(_p110S, _p110H) !== 'auto') continue;
+      _p110Autos.push({ k: _p110K, s: _p110S, h: _p110H, p: _p110P });
+    }
+    var _p110Self = _proxyCache ? _proxyCache[showKey] : null;
+    var _p110ElemIdx = -1;
+    var _p110SrcIdx = -1;
+    for (var _p110J = 0; _p110J < _p110Autos.length; _p110J++) {
+      var _p110A = _p110Autos[_p110J];
+      if (_p110Self && (_p110Self === _p110A.p || _zwLdFlatContains(_p110A.p, _p110Self))) _p110ElemIdx = _p110J;
+      if (source && (source === _p110A.p || _zwLdFlatContains(_p110A.p, source))) _p110SrcIdx = _p110J;
+    }
+    var _p110AncestorIdx = _p110ElemIdx > _p110SrcIdx ? _p110ElemIdx : _p110SrcIdx;
+    for (var _p110Hd = _p110Autos.length - 1; _p110Hd > _p110AncestorIdx; _p110Hd--) {
+      var _p110T = _p110Autos[_p110Hd];
+      _zwPvHideNest++;
+      try {
+        if (_zwTopLayer[_p110T.k]) _zwHidePopover(_p110T.k, _p110T.s, _p110T.h);
+      } catch (_eP110Hd) {
+      } finally {
+        _zwPvHideNest--;
+      }
+    }
+  }
+  // 刀110：spec document's showing popover / hiding popover nesting count 守卫槽
+  //（show popover 算法 step 1 与 hide popover 算法 nestedHide 计数的 shim 域等价）。
+  var _zwPvShowBusy = false;
+  var _zwPvHideNest = 0;
   // R3071：hidePopover 状态机。R5233（html-semantics M2 切片 32）spec 对齐收紧：hide popover 算法
   // step 2「validityResult 非 true 且为 DOMException 才抛」——check popover validity 对「有 popover
   // 属性但显隐态不匹配」（hidden / disconnected-not-showing）返回 false 布尔而非异常 → hidePopover
@@ -985,9 +1055,9 @@
   // https://html.spec.whatwg.org/multipage/popover.html#dom-hidepopover
   function _zwHidePopover(key, sel, handle) {
     var _pivSrc = _zwPopoverTakeInvokerSourceR4400(key); // 刀107：invoker 命令源 take-at-entry（dialog R4400 同形）
-    if (_zwReadPopover(sel, handle) === null) throw new DOMException('hidePopover: not a popover element', 'NotSupportedError');
+    if (_zwReadPopover(sel, handle) === null) throw new (globalThis.DOMException || DOMException)('hidePopover: not a popover element', 'NotSupportedError');
     if (!_zwTopLayer[key]) return;
-    if (!_zwIsConnected(sel, handle)) throw new DOMException('hidePopover: element is not connected', 'InvalidStateError');
+    if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('hidePopover: element is not connected', 'InvalidStateError');
     if (!_dispatchWithBubble(key, sel, handle, _makeToggleEvent('beforetoggle', 'open', 'closed', true, _pivSrc))) return;
     delete _zwTopLayer[key];
     _dispatchWithBubble(key, sel, handle, _makeToggleEvent('toggle', 'open', 'closed', false, _pivSrc));
