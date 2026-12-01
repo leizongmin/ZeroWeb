@@ -62,8 +62,10 @@
 
 **判读（21:12:29Z 完跑，`k121b3-leg-{A,B}-{wc,dom}.log` 四腿）**：
 
-- **wc**：F 660→660、T 10→10 恒等；F∪T 多重集 comm **双向空**（only-in-A=only-in-B=0）。目标页 ElementInternals-setFormValue.html **57P/0F 双臂恒等**（vs battery2 判读的 55P/0F＝页预算语境浮动，在案纪律禁 solo 外推）——**修订面增益完整保持**。腿级 ΔP=−90＝shadow-dom/declarative/gethtml.html 截断抖动（A 3168→B 3078，其余 top 页 2911/2910/2910/1975 逐页恒等）精确闭合。
-- **dom**：F 8→8、T 3→3 恒等；F∪T 多重集 comm **双向空**（8F＝keypress-crash 1＋idlharness any/window 7；3T＝Range-mutations 双页＋interface-objects）。ΔP=+150＝dom/ranges/Range-mutations 2971→3121（在案 ±150 截断抖动带）精确闭合。本轮 interface-objects 双臂同在 T 集＝wobble 无单臂翻转。
+- **wc**：F 660→660、T 10→10 恒等；F∪T 多重集 comm **双向空**（only-in-A=only-in-B=0）。目标页 ElementInternals-setFormValue.html **55P/0F 双臂恒等**（精确字段计数 `$2=="…ElementInternals-setFormValue.html"`；substring 过匹配曾记 57＝误含异页 ElementInternals-setFormValue-nullish-value.html 恰 2 Pass 行，与 battery2 判读 55P/0F 同值无浮动差）——**修订面增益完整保持**。腿级 ΔP=−90＝shadow-dom/declarative/gethtml.html 截断抖动（A 3167→B 3077 精确字段计数，其余 top 页 2910/2910/2910/1975 逐页恒等）精确闭合。
+- **dom**：F 8→8、T 3→3 恒等；F∪T 多重集 comm **双向空**（8F＝keypress-crash 1＋idlharness any/window 7；3T＝Range-mutations-dataChange＋replaceData＋**cross-origin-named-access.sub.html**，双臂逐键恒等）。ΔP=+150＝Range-mutations-dataChange 653→763（+110）＋replaceData 646→686（+40）两在案截断抖动页精确闭合（其余 8 个 Range 页逐位恒等）。本轮 interface-objects **未入双臂 T 集**（battery2 dom B 臂单臂 wobble 未复现，~13% 基线率自洽）。
+
+**核验订正注（2026-12-02 21:17Z 核验席，`/tmp/NOTICE-k121b-verifier-corrections-s10k141.txt` 全命令在案）**：本节初版（bcb5786a0 入库）四处测量口径差——目标页 57P（substring 过匹配）/gethtml 3168→3078（差一）/dom 第 3 T 键误记 interface-objects/top 页 2911（差一）——已按精确字段计数订正如上；判读结构（F∪T 双向空、ΔP 归因、REG=0）初版即正确。
 - **总判读**：F2P=0、P2F=0、REG=0——分派门收窄在 corpus 上与 committed 刀面逐位恒等（除在案噪声页截断抖动），r155 洞修复与翻转窗增益二者兼得。姊妹流 ZeroWeb-2 css k229 电池并发在飞未现墙钟毒化效应（四腿 F/T 集恒等）。
 
 跨电池账（battery2 刀121 vs k120 基线 ＋ battery3 刀121b vs 刀121）传递闭合：census 82,890+2=82,892P，距 DC-3 线（94,093）余 11,201。battery3 四腿日志与脚本已归档 `k121-logs/`（本地不入库）。
