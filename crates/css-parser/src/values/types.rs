@@ -1805,6 +1805,26 @@ impl<'a> CalcParser<'a> {
         };
         self.depth += 1;
         let inner = self.parse_expr()?;
+        // log(A, B) 两参底数形（css-values-4 §10.9 log(A [, B]?)，结果恒
+        // log(A)/log(B)）：展开为 Div(UnaryOp(Log, A), UnaryOp(Log, B)) 树——
+        // 零 BinaryMathOp enum/eval 改动，Div 臂复用既有 number÷number 求值
+        //（exp-log-serialize/compute 语料 `log(10, 10)` 族驱动）。
+        if op == UnaryMathOp::Log {
+            self.skip_whitespace();
+            if self.try_consume(",") {
+                let base = self.parse_expr()?;
+                self.skip_whitespace();
+                if !self.try_consume(")") {
+                    return None;
+                }
+                self.depth -= 1;
+                return Some(CalcExpr::BinaryOp(
+                    Box::new(CalcExpr::UnaryOp(UnaryMathOp::Log, Box::new(inner))),
+                    CalcOp::Divide,
+                    Box::new(CalcExpr::UnaryOp(UnaryMathOp::Log, Box::new(base))),
+                ));
+            }
+        }
         self.skip_whitespace();
         if !self.try_consume(")") {
             return None;
@@ -2981,13 +3001,12 @@ pub fn eval_calc_with_context(expr: &CalcExpr, ctx: &CalcContext) -> Option<f64>
                     }
                 }
                 UnaryMathOp::Exp => Some(v.exp()),
-                UnaryMathOp::Log => {
-                    if v > 0.0 {
-                        Some(v.ln())
-                    } else {
-                        None
-                    }
-                }
+                // css-values-4 §10.9：log(0) = -∞、log(<0) = NaN、log(NaN) =
+                // NaN——非有限结果合法非 invalid（§10.10 口径，同 Asin/Acos
+                // 无门形），specified 序列化 `calc(-infinity)`（exp-log-serialize
+                // `calc(log(0))` 语料驱动；transform 槽写面 parse_finite_number_math
+                // 走同一 eval 门，翻转即双槽落地）。
+                UnaryMathOp::Log => Some(v.ln()),
                 // trig：sin/cos/tan 输入弧度（parse_angle_to_radians 已把 <angle> 归一）。
                 UnaryMathOp::Sin => Some(v.sin()),
                 UnaryMathOp::Cos => Some(v.cos()),

@@ -99,6 +99,9 @@ mod k221_atan2_dimension_ctx_tests;
 /// k222 非有限 serialize 钉面（§10.10 ±Infinity transform 槽 specified 放行
 /// ＋% 叶 100% 标量核证；calc-infinity-nan-serialize angle/length 语料驱动）。
 mod k222_infinity_serialize_tests;
+/// k224 exp-log serialize 钉面（§10.9 log 域门翻转＋两参底数形展开树；
+/// exp-log-serialize/compute 语料驱动）。
+mod k224_exp_log_serialize_tests;
 mod kc5r133_part_parse;
 mod lang_list;
 mod mixin_apply;
