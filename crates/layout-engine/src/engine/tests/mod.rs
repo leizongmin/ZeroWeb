@@ -1105,6 +1105,9 @@ mod k225_stretch_per_edge_tests;
 mod k227_replaced_zero_constraint_tests;
 /// k228：替换叶循环 % 宽固有贡献（css-sizing-3 §5.1 循环百分比 attr 固有宽＋min/auto 绿守卫）。
 mod k228_replaced_cyclic_pct_tests;
+/// k231：intrinsic 语境关键字贡献真值（stretch 非 real length／max-content 定尺寸
+/// 双 walk／bare fit-content walk 基分域＋min-content 关键字绿守卫＋36 案矩阵）。
+mod k231_kw_contrib_tests;
 /// R5514（CSS2 §9.2.1.1 + §10.1）：inline 壳 CB 透明锚——R695 % 高 walk 不在
 /// display:inline 中间层 reset definite，链经壳时代写 px（004 案形 canvas 100×100）；
 /// plain 无壳形与 inline-block 块容器语义回归守卫。

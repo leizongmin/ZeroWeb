@@ -87,6 +87,11 @@ pub(crate) fn resolve_intrinsic_real_length(value: &LengthValue, style: &Compute
         | LengthValue::MinContent
         | LengthValue::MaxContent
         | LengthValue::FitContent(_) => None,
+        // k231（css-sizing-4 §5.2 sizing-values）：stretch 是 content-based 关键字族
+        //（stretch-fit 依可用空间，intrinsic 语境不可解）——resolve_length(Stretch)
+        // 落 0 曾把 max-width:stretch 变 cap=0、width:stretch 变定宽 0 贡献
+        //（keyword-sizes-for-intrinsic-contributions .test 4/8/12/28/32/36 got=10 实证）。
+        LengthValue::Stretch if std::env::var("ZW_K231_KW_CONTRIB").as_deref() != Ok("0") => None,
         LengthValue::Px(v) if *v == f64::INFINITY => None,
         other => {
             let font_size_px = zero_style_system::computed::resolve_length(&style.font_size, 16.0, None, None);
@@ -1511,25 +1516,43 @@ fn clamp_fit_content_child_contribution(
             None => None,
         }
     };
+    // k231（css-sizing-4 §5.2 + csswg #10721/#11006 intrinsic contributions；探针矩阵
+    // keyword-sizes-for-intrinsic-contributions 36 案实证）：bare fit-content（100% 标记）
+    // 的 cyclic floor/cap 在父 **min-content 测量**（min_mode）按本 walk 内容基退化——
+    // min-width:fit-content 地板 = w_min、max-width:fit-content cap = w_min（W_max walk
+    // 140 / W_min walk 60，父 shrink-to-fit 公式 min(W_max, max(W_min, avail)) 合成
+    // fit-content(avail)）；旧双 walk 同用 w_max 使 min walk 也抬/钳到 140（.test 14/18
+    // got 150、26/30 got 150 实证）。max walk 维持 R5508 的 w_max 口径不动
+    //（fit-content-min-inline-size 链 chromium 100 定谳绿域）。显式 fit-content(arg)
+    // 公式恒定不走 cyclic 分支不受此域化影响；fit-content(其他 %) 维持旧值域
+    //（floor w_min / cap w_max，corpus 绿口径）。
+    let k231_on = std::env::var("ZW_K231_KW_CONTRIB").as_deref() != Ok("0");
+    let bare_100 = |v: &LengthValue| {
+        matches!(v, LengthValue::FitContent(inner)
+            if matches!(inner.as_ref(), LengthValue::Percentage(p) if (*p - 100.0).abs() < f64::EPSILON))
+    };
     let floor = limit(
         &cs.min_width,
         min_fit,
-        // R5508：裸 fit-content（FitContent(100%) ≡ fit-content(stretch-fit)，css-sizing-3
-        // §5.2）在 intrinsic 语境 avail = ∞ → 公式 = min(W_max, max(W_min, ∞)) = W_max——
-        // cyclic floor 退化 **W_max**（内容基）而非 W_min。R5037 的 w_min 退化是对「% 相对
-        // 不可得 CB」的保守近似，bare 100% 有确定语义（= 全部可用空间）不在其列：50px CB
-        // 链 min-width:fit-content + width:10px + 2×50px 原子子盒对 shrink-to-fit 父的
-        // 贡献测 50（w_min 地板）塌缩父级，chromium 100 定谳。fit-content(其他 %) 维持
-        // w_min（corpus 绿口径不动）。max 侧 cyclic cap 本就 w_max，bare 同值不变。
-        if matches!(&cs.min_width, LengthValue::FitContent(inner)
-            if matches!(inner.as_ref(), LengthValue::Percentage(p) if (*p - 100.0).abs() < f64::EPSILON))
-        {
-            Some(w_max)
+        // R5508：裸 fit-content 在 intrinsic 语境 avail = ∞ → 公式 = W_max（max walk
+        // 口径，k231 前双 walk 同此值）。R5037 的 w_min 退化是对「% 相对不可得 CB」的
+        // 保守近似：50px CB 链 min-width:fit-content + width:10px + 2×50px 原子子盒对
+        // shrink-to-fit 父的贡献测 50（w_min 地板）塌缩父级，chromium 100 定谳。
+        if bare_100(&cs.min_width) {
+            if k231_on && min_mode { w_min } else { Some(w_max) }
         } else {
             w_min
         },
     );
-    let cap = limit(&cs.max_width, max_fit, Some(w_max));
+    let cap = limit(
+        &cs.max_width,
+        max_fit,
+        if k231_on && min_mode && bare_100(&cs.max_width) {
+            w_min
+        } else {
+            Some(w_max)
+        },
+    );
     base.max(floor.unwrap_or(0.0)).min(cap.unwrap_or(f32::MAX))
 }
 
@@ -1623,6 +1646,8 @@ fn block_intrinsic_width_ex(
     }
     let mut inline_sum = 0.0f32;
     let mut block_max = 0.0f32;
+    // k231 kill-switch hoist（R4407 每盒 env 扫描不耐受先例——函数级一次）。
+    let k231_on = std::env::var("ZW_K231_KW_CONTRIB").as_deref() != Ok("0");
     // R1431 L3②：spanner-aware multicol intrinsic sizing 须区分 spanner / 非 spanner block 子。
     // `nonspanner_block_max` = 非 column-span:all block 子 intrinsic max（multicol 列内容宽）；
     // `spanner_max` = column-span:all 子 intrinsic max（spanner 跨全宽驱动宽度）。`block_max`
@@ -2032,6 +2057,26 @@ fn block_intrinsic_width_ex(
     } else {
         children_inner
     };
+    // k231（css-sizing-3 §5.2 intrinsic contributions；探针矩阵 width:max-content 行
+    // 实证）：max-content 关键字把盒尺寸固定在其 max-content 大小——父 min-content
+    // 测量同样取该值（css-sizing-4 §5.2 MinContent/MaxContent 定尺寸族 walk 无关；
+    // FitContent/Stretch 族才按 walk 分域 auto-like）。旧 min walk 按内容 min-content
+    // 60 测（float shrink 地板 60 → .test 3/7 got 70/90）。后置 max 合并：R5042 leaf
+    // AR transfer（可高于内容 max）与 R4008 CIS 替代旧值无损；own_definite 定宽臂
+    // 优先级不变（gate 排除）。垂直书写 width 属块轴不入（R5044 同门）。
+    if min_mode
+        && k231_on
+        && own_definite.is_none()
+        && own_style.is_some_and(|s| {
+            matches!(
+                s.writing_mode,
+                zero_style_system::property::types::WritingModeValue::HorizontalTb
+            ) && matches!(s.width, LengthValue::MaxContent)
+        })
+    {
+        let content_max = box_content_max_width_inner(box_node, doc, styles, false);
+        inner = inner.max(content_max.max(0.0)).max(own_explicit);
+    }
     // R5044（css-sizing-3 §5.2）：min-content 受 max-width 钳——definite Px → 值；
     // min/max-content 关键字 → 内容基 min-content（剥 own_explicit 定宽抬升）。
     // shrink-to-fit-sizing-max-width-min-content：width:600px + max-width:min-content
@@ -2046,6 +2091,15 @@ fn block_intrinsic_width_ex(
     {
         let max_cap = match &s.max_width {
             LengthValue::Px(v) if v.is_finite() && *v >= 0.0 => Some(*v as f32),
+            // k231（css-sizing-3 §5.2；探针矩阵 max-width:max-content 行实证）：MaxContent
+            // cap 是 max-content 定值（内容基 max 测量），MinContent cap 才是 min-content
+            //（旧同臂 children_inner/text_w 把 max-content 槽也钳到 min-content 60
+            //——width:200px + max-width:max-content 盒 min walk 贡献 min(200,60)=60
+            //（.test 27/31 got 70/90）。
+            LengthValue::MaxContent if k231_on => {
+                let content_max = box_content_max_width_inner(box_node, doc, styles, false);
+                Some(content_max.max(0.0))
+            }
             LengthValue::MinContent | LengthValue::MaxContent => {
                 Some(if !has_in_flow_child { text_w } else { children_inner })
             }
@@ -2054,6 +2108,24 @@ fn block_intrinsic_width_ex(
         if let Some(cap) = max_cap {
             inner = inner.min(cap.max(0.0));
         }
+    }
+    // k231（css-sizing-3 §5.2；探针矩阵 min-width:max-content 行实证）：min-width
+    // max-content 关键字 = 盒尺寸下限固定在其 max-content 大小，父 min walk 贡献
+    // 同受地板（max walk 侧 kw_aware R5507 内容基已覆盖）；旧 floor None 使 width:0px
+    // 盒 min walk 贡献 0（.test 15/19 got 70/90）。置于 R5044 max-width 钳之后
+    //（CSS2 §10.4 min 胳 max 序）；definite min-width 地板臂（上方 R5368）关键字
+    // None 天然不触，本臂补关键字域。
+    if min_mode
+        && k231_on
+        && let Some(s) = own_style
+        && matches!(
+            s.writing_mode,
+            zero_style_system::property::types::WritingModeValue::HorizontalTb
+        )
+        && matches!(s.min_width, LengthValue::MaxContent)
+    {
+        let content_max = box_content_max_width_inner(box_node, doc, styles, false);
+        inner = inner.max(content_max.max(0.0));
     }
     // R5368（css-sizing-3 §5.1）：intrinsic 尺寸受自身 definite min-width 地板
     //（content-box 基；% 循环语境不可解析照旧忽略）。intrinsic-percent-non-replaced-001/
