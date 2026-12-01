@@ -617,11 +617,12 @@ pub fn computed_style_to_taffy(
             }
         },
         max_size: taffy::geometry::Size {
-            width: convert_max_length_to_dimension(&style.max_width, vw, vh),
+            width: convert_max_length_to_dimension(&style.max_width, vw, vh, false),
             height: if column_vsize_suppressed {
                 taffy::style::Dimension::length(0.0)
             } else {
-                convert_max_length_to_dimension(&style.max_height, vw, vh)
+                // R-k219：块轴槽——max 侧 stretch 映射 auto（宽度轴保持 percent）。
+                convert_max_length_to_dimension(&style.max_height, vw, vh, true)
             },
         },
         // R5041（css-sizing-4 §4.1）：aspect-ratio 不适用于内部表盒（table-internal boxes
@@ -1046,7 +1047,15 @@ fn convert_length_to_dimension(value: &LengthValue, vw: f32, vh: f32) -> taffy::
 /// 将 max-width/max-height 的 LengthValue 转换为 Dimension。
 ///
 /// max-width/max-height 默认值为 INFINITY，映射为 Auto。
-fn convert_max_length_to_dimension(value: &LengthValue, vw: f32, vh: f32) -> taffy::style::Dimension {
+///
+/// `is_block_axis`：块轴（height）槽传 true——R-k219 块轴 max 侧 stretch 映射
+/// auto（见下方 Stretch 臂），宽度轴传 false 保持既有 percent 形。
+fn convert_max_length_to_dimension(
+    value: &LengthValue,
+    vw: f32,
+    vh: f32,
+    is_block_axis: bool,
+) -> taffy::style::Dimension {
     if let Some(px) = resolve_viewport_px(value, vw, vh) {
         return length(px);
     }
@@ -1074,11 +1083,16 @@ fn convert_max_length_to_dimension(value: &LengthValue, vw: f32, vh: f32) -> taf
         LengthValue::FitContent(inner) if matches!(inner.as_ref(), LengthValue::Percentage(p) if (*p - 100.0).abs() < f64::EPSILON) => {
             taffy::style::Dimension::auto()
         }
-        LengthValue::FitContent(inner) => convert_max_length_to_dimension(inner, vw, vh),
-        // R4224（css-sizing-4 #stretch-fit-sizing + csswg #11044）：max 侧 stretch = CB
-        // content 尺寸（margin ignoring）——百分比不扣 margin 同语义；CB 尺寸 indefinite
-        // 时百分比 max 视 none，与 stretch 回退 content 行为一致（R4086 width 侧 auto
-        // 映射仅覆盖 fill 语义，max/min 侧无 fill 概念须显式映射）。
+        LengthValue::FitContent(inner) => convert_max_length_to_dimension(inner, vw, vh, is_block_axis),
+        // R-k219（css-sizing-4 §5.2 stretch-fit sizing，csswg #11044）：块轴 max 侧
+        // stretch 不落 percent(1.0)——taffy percent max-height 在 definite/indefinite
+        // 双域退化 0（block-height-001 cases 13-18 实证 got 0；同函数 min 侧 percent
+        // 地板正常＝001 cases 7-9 过，不对称），镜像 R4086 width 侧 auto 映射哲学
+        //（fill 语义由引擎臂解析：definite decorated 域归 postprocess R-k193 else
+        // 钳臂、视零域归 R-k219 臂、indefinite 视 auto 不钳）。宽度轴保持 percent——
+        // taffy 宽度 percent 钳正常，walker cap_artifact 前提（percent 已钳等值形）
+        // 不动。R4224 旧注释「indefinite 百分比 max 视 none」与实证不符。
+        LengthValue::Stretch if is_block_axis => taffy::style::Dimension::auto(),
         LengthValue::Stretch => taffy::style::Dimension::percent(1.0),
         LengthValue::MinContent | LengthValue::MaxContent => taffy::style::Dimension::auto(),
         _ => taffy::style::Dimension::auto(),

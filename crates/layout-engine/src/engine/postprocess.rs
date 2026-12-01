@@ -1368,6 +1368,11 @@ struct StretchChildCtx {
     cb_h: Option<f32>,
     margin_counted_y: bool,
     parent_is_flex_grid: bool,
+    /// R-k219：父为 grid 容器（flex/grid 旗细分）——R-k193 max 臂「entry=decl
+    /// ＝taffy 未钳形不介入」防线的域门：grid auto 轨 cap 循环不绑形保留防线
+    /// （k193 P2F 定谳域），flex 域 cap 基 definite（CB 声明或 flex line）恒可
+    /// 下钳（kw-flex cases 52-54：taffy auto 转化后 entry=decl 停 510 须钳 90）。
+    parent_is_grid: bool,
     /// CB 块轴为物理水平且块轴尺寸 definite（vertical WM CB + 声明 px 宽）——
     /// 子 width:stretch 落 CB 块轴，走块轴填充臂。
     cb_block_axis_x: bool,
@@ -1413,7 +1418,8 @@ fn single_px_track(template: &Option<String>) -> Option<f32> {
 #[cfg(test)]
 pub(super) fn apply_stretch_fit_adjustments(root: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
     apply_stretch_fit_adjustments_inner(
-        root, styles, None, None, false, false, None, None, false, false, false, false, false, false, false, None,
+        root, styles, None, None, false, false, false, None, None, false, false, false, false, false, false, false,
+        None,
     );
 }
 
@@ -1431,6 +1437,7 @@ pub(super) fn apply_stretch_fit_adjustments_with_intrinsic(
         styles,
         None,
         None,
+        false,
         false,
         false,
         None,
@@ -1461,6 +1468,9 @@ fn apply_stretch_fit_adjustments_inner(
     // 父是否 flex/grid 容器——flex item 的 height:stretch 由 taffy flex 原生解析
     //（stretch-block-size-001 flex 行案期望 55 = flex line 语义），本 pass 不碰。
     parent_is_flex_grid: bool,
+    // R-k219：父为 grid 容器（见 StretchChildCtx.parent_is_grid——R-k193 max 臂
+    // 「entry=decl 不介入」防线的 grid auto 轨域门）。
+    parent_is_grid: bool,
     // R-k193：flex line / grid area 解析基（X/Y 物理轴，None = 容器 CB 同源）。
     fg_base_w: Option<f32>,
     fg_base_h: Option<f32>,
@@ -1492,6 +1502,7 @@ fn apply_stretch_fit_adjustments_inner(
                     cb_h: None,
                     margin_counted_y: false,
                     parent_is_flex_grid: false,
+                    parent_is_grid: false,
                     fg_base_w: None,
                     fg_base_h: None,
                     cb_block_axis_x: false,
@@ -1622,7 +1633,33 @@ fn apply_stretch_fit_adjustments_inner(
                                 let line = root.children.iter().map(|c| c.width).fold(0.0_f32, f32::max);
                                 (Some(line), None)
                             } else {
-                                let line = root.children.iter().map(|c| c.height).fold(0.0_f32, f32::max);
+                                // R-k219（css-flexbox-1 §9.4.4 线交叉定值 × css-sizing-4
+                                // §5.2 stretch 上限自洽）：本员 max-height:stretch 钳制不抬
+                                // 自身线基——converter R-k219 auto 化后 taffy 未钳高抬线＝
+                                // cap 自指（stretch-max-block-size-001 case 21：本员 65 抬
+                                // 线 65 → 钳 60，应他员 60 锚线 → 钳 55＝60−margin）。
+                                // 二迭代自洽：line1 全员 raw → 本员候选 cap1 = line1 − 自
+                                // 垂直 margin；line2 = max(他员, min(本员, cap1))。仅
+                                // max:stretch 本员换基（min 侧 floor 不自指不换；单员线
+                                // len<2 上支 CB 同源不换；列向线基在 width 槽无关）。
+                                let line1 = root.children.iter().map(|c| c.height).fold(0.0_f32, f32::max);
+                                let self_stretch_max = child
+                                    .node_id
+                                    .and_then(|id| styles.get(&id))
+                                    .is_some_and(|s| matches!(s.max_height, LengthValue::Stretch));
+                                let line = if self_stretch_max {
+                                    let others = root
+                                        .children
+                                        .iter()
+                                        .enumerate()
+                                        .filter(|(j, _)| *j != i)
+                                        .map(|(_, c)| c.height)
+                                        .fold(0.0_f32, f32::max);
+                                    let cap1 = (line1 - child.margin_top - child.margin_bottom).max(0.0);
+                                    others.max(child.height.min(cap1))
+                                } else {
+                                    line1
+                                };
                                 (None, Some(line))
                             }
                         }
@@ -1639,6 +1676,8 @@ fn apply_stretch_fit_adjustments_inner(
                     cb_h,
                     margin_counted_y: deco_y || bfc_root,
                     parent_is_flex_grid: flex_grid,
+                    parent_is_grid: cb_style
+                        .is_some_and(|cs| matches!(cs.display, DisplayValue::Grid | DisplayValue::InlineGrid)),
                     fg_base_w: fg_w,
                     fg_base_h: fg_h,
                     cb_block_axis_x,
@@ -1667,6 +1706,7 @@ fn apply_stretch_fit_adjustments_inner(
                 ctx.cb_h,
                 ctx.margin_counted_y,
                 ctx.parent_is_flex_grid,
+                ctx.parent_is_grid,
                 ctx.fg_base_w,
                 ctx.fg_base_h,
                 ctx.cb_block_axis_x,
@@ -2044,7 +2084,14 @@ fn apply_stretch_fit_adjustments_inner(
                         };
                         let used = decl_border.min(target_fg);
                         let border_sizing = matches!(style.box_sizing, BoxSizingValue::BorderBox);
-                        if (decl_border - root.height).abs() < EPS && !cb_h_cap {
+                        // R-k219（kw-flex cases 52-54）：「entry=decl＝taffy 未钳形不介入」
+                        // 防线收窄为 grid auto 轨域——converter R-k219 把 max-height:
+                        // stretch 映射 taffy auto 后，definite CB 的 flex item 停在声明形
+                        //（height:500px+frame=510）而 cap 基 definite（CB 声明或 flex
+                        // line），须按 fill cap 下调（期望 90 = CB 100 − margin×2）。
+                        // grid auto 轨 cap 循环不绑形保留原防线（k193 P2F 定谳域）。
+                        let cap_definite = fg_base_h.is_some() || !parent_is_grid;
+                        if (decl_border - root.height).abs() < EPS && !cb_h_cap && !cap_definite {
                             // 同 width 侧：taffy 未钳形（auto 轨 cap 循环不绑）不介入。
                             // R-k205 例外：cb_h 为 flex max-height cap 回退基时该形
                             // 是 cap 未生效（taffy percent 在 indefinite CB 塌），须
@@ -2067,6 +2114,28 @@ fn apply_stretch_fit_adjustments_inner(
                     root.height = target_border;
                     root.content_height = (target_border - frame_h).max(0.0);
                 }
+            }
+        }
+        // R-k219（css-sizing-4 §5.2 stretch-fit＋§5.3 margin 视零）：max-height:
+        // stretch 视零域（CB 无轴装饰非 BFC，margin 折叠穿出＝不扣，block-height-001
+        // plain div CB 形）——上方 decorated 段 cb_margin_counted_y 门整段跳过致
+        // R-k193 else 钳臂不覆盖本域；converter R-k219 块轴 auto 后 taffy 返内容高
+        //（旧 percent 双域退化 0＝001 cases 13-18 实证），本臂补全 CB 钳（视零语义
+        // 无 margin 扣减）。decorated 域归上方 R-k193 else 臂（target_border 含
+        // margin 扣减）；flex/grid item 归 fg_base 域不碰；float 归 float 域；
+        // indefinite CB（外层 cb_h 门）stretch 视 auto 不钳（001 页注释同义）。
+        // FIXME(csswg #11044)：视零域声明 margin＋border-box 形未分解，battery 域
+        // 无线形，出现时拆。
+        if !cb_margin_counted_y
+            && matches!(style.max_height, LengthValue::Stretch)
+            && !parent_is_flex_grid
+            && matches!(root.float, FloatValue::None)
+        {
+            let frame_h = (root.height - root.content_height).max(0.0);
+            let target = (cb_h + frame_h).max(frame_h);
+            if root.height > target + EPS {
+                root.height = target;
+                root.content_height = (target - frame_h).max(0.0);
             }
         }
     }
@@ -3433,7 +3502,18 @@ fn shift_siblings_after_ifc_grow_inner(
         // 200px）。min-height:auto 的 item 保留回填（taffy automatic min 短板补偿，详见
         // is_col_flex_item_no_backfill）；row 容器的 item 主轴是 width、height 为 cross
         // 轴（内容决定型时回填仍是合法 R1743 修复位），不在本豁免域。
-        && !(in_column_flex_main && col_flex_no_backfill_enabled);
+        && !(in_column_flex_main && col_flex_no_backfill_enabled)
+        // R-k219（css-sizing-4 §5.2 stretch-fit）：max-height:stretch 盒的 walker
+        // 钳制（apply_stretch_fit_adjustments 视零域臂/R-k193 else 臂）已按包含块
+        // 高定尺——内容底边回填不得越过该 cap（block-height-001 case 13：walker
+        // 钳 100 被本回填按 tall-content 底 120 撑回＝P2F）。同上 R3754/k180/R4057
+        // 「definite used size 胜内容回填」口径；px max-height 形归下游
+        // clamp_percentage_max_height 1c 臂重钳无需此门（stretch 形 1c 臂已 R-k219
+        // 门排除，仅本处补偿）。
+        && !box_node
+            .node_id
+            .and_then(|id| styles.get(&id))
+            .is_some_and(|s| matches!(s.max_height, zero_css_parser::values::LengthValue::Stretch));
     let mut max_in_flow_bottom: f32 = 0.0;
     let mut has_negative_margin = false;
     // R3754：父 BFC 判定先于子循环借用（ establishes_bfc 只读 box_node 自身标志）。
@@ -4264,6 +4344,14 @@ pub(super) fn clamp_percentage_max_height(
                     //（R3766/R4181：截断行数 = 约束预算推导），本臂先行钳制会改写
                     // 预算输入（line-clamp-auto-with-ruby-005 新红），跳过。
                     && matches!(s.height, LengthValue::Auto)
+                    // R-k219（css-sizing-4 §5.2 stretch-fit sizing）：max-height:stretch
+                    // 不入本臂——resolve_postprocess_real_length 的 catch-all 落
+                    // resolve_length(Stretch)=0.0（computed.rs 契约：无 CB 语境返 0）
+                    // ＝把 stretch 盒钳到 content 0（block-height-001 cases 13-18
+                    // got 0 实证，非 taffy percent）。stretch max 解析归 walker 臂：
+                    // definite decorated 域 R-k193 else 钳、视零域 R-k219 臂、
+                    // indefinite 视 auto（converter R-k219 块轴已映射 auto）。
+                    && !matches!(s.max_height, LengthValue::Stretch)
                     && s.aspect_ratio.is_none()
                     && matches!(s.line_clamp, LineClampComputedValue::None)
                     && !table_internal_1c(s)
@@ -8699,6 +8787,127 @@ mod k193_fg_base_pin_tests {
         assert_eq!(
             cb_box.children[0].height, 24.0,
             "preferred 非零形臂门不触（零形门收窄）"
+        );
+    }
+
+    // R-k219 视零域钉：max-height:stretch definite＋CB 无轴装饰非 BFC
+    //（margin_counted_y false，decorated 段整段跳过）＝内容高被全 CB 钳——
+    // converter R-k219 块轴 auto 后 taffy 返内容高（旧 percent 双域退化 0＝
+    // block-height-001 cases 13-18 实证）。
+    #[test]
+    fn k219_max_definite_undecorated_cb_clamps() {
+        let mut doc = Document::new();
+        let (_r, cb_id, test_id, _sib) = fg_fixture(&mut doc);
+
+        let mut styles = HashMap::new();
+        styles.insert(doc.root(), ComputedStyle::default());
+        let mut cb = ComputedStyle::default();
+        cb.height = LengthValue::Px(100.0);
+        styles.insert(cb_id, cb);
+        let mut ts = ComputedStyle::default();
+        ts.max_height = LengthValue::Stretch;
+        styles.insert(test_id, ts);
+
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb_id),
+            width: 100.0,
+            content_width: 100.0,
+            height: 100.0,
+            content_height: 100.0,
+            ..Default::default()
+        };
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(test_id),
+            width: 100.0,
+            content_width: 100.0,
+            height: 120.0,
+            content_height: 120.0,
+            ..Default::default()
+        }];
+
+        apply_stretch_fit_adjustments(&mut cb_box, &styles);
+        assert_eq!(
+            cb_box.children[0].height, 100.0,
+            "视零域 max:stretch definite CB 钳到全 CB（001 形，frame 0）"
+        );
+        assert_eq!(cb_box.children[0].content_height, 100.0, "content 同步收敛");
+    }
+
+    // R-k219 indefinite 钉：CB 高 indefinite（声明非 px，cb_h None 外层门）＝
+    // stretch 视 auto 不钳（css-sizing-4 §5.2，001 页注释同义），内容高保持。
+    #[test]
+    fn k219_max_indefinite_cb_untouched() {
+        let mut doc = Document::new();
+        let (_r, cb_id, test_id, _sib) = fg_fixture(&mut doc);
+
+        let mut styles = HashMap::new();
+        styles.insert(doc.root(), ComputedStyle::default());
+        styles.insert(cb_id, ComputedStyle::default());
+        let mut ts = ComputedStyle::default();
+        ts.max_height = LengthValue::Stretch;
+        styles.insert(test_id, ts);
+
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb_id),
+            width: 100.0,
+            content_width: 100.0,
+            height: 120.0,
+            content_height: 120.0,
+            ..Default::default()
+        };
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(test_id),
+            width: 100.0,
+            content_width: 100.0,
+            height: 120.0,
+            content_height: 120.0,
+            ..Default::default()
+        }];
+
+        apply_stretch_fit_adjustments(&mut cb_box, &styles);
+        assert_eq!(
+            cb_box.children[0].height, 120.0,
+            "indefinite CB max:stretch 视 auto＝不钳（001 cases 16-18 期望 120）"
+        );
+    }
+
+    // R-k219 免扰钉：内容低于 CB（需求主导小盒）＝臂门 root.height > target 不触，
+    // cap 语义不容上调。
+    #[test]
+    fn k219_max_no_upward_clamp() {
+        let mut doc = Document::new();
+        let (_r, cb_id, test_id, _sib) = fg_fixture(&mut doc);
+
+        let mut styles = HashMap::new();
+        styles.insert(doc.root(), ComputedStyle::default());
+        let mut cb = ComputedStyle::default();
+        cb.height = LengthValue::Px(100.0);
+        styles.insert(cb_id, cb);
+        let mut ts = ComputedStyle::default();
+        ts.max_height = LengthValue::Stretch;
+        styles.insert(test_id, ts);
+
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb_id),
+            width: 100.0,
+            content_width: 100.0,
+            height: 100.0,
+            content_height: 100.0,
+            ..Default::default()
+        };
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(test_id),
+            width: 100.0,
+            content_width: 100.0,
+            height: 50.0,
+            content_height: 50.0,
+            ..Default::default()
+        }];
+
+        apply_stretch_fit_adjustments(&mut cb_box, &styles);
+        assert_eq!(
+            cb_box.children[0].height, 50.0,
+            "内容 50 < CB 100＝cap 不上调（防过度钳）"
         );
     }
 }

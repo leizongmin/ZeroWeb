@@ -624,34 +624,34 @@ fn test_convert_length_to_dimension_uncovered_variants() {
 fn test_convert_max_length_to_dimension_uncovered_variants() {
     // Infinity 映射为 Auto
     assert_eq!(
-        convert_max_length_to_dimension(&LengthValue::Px(f64::INFINITY), 800.0, 600.0),
+        convert_max_length_to_dimension(&LengthValue::Px(f64::INFINITY), 800.0, 600.0, false),
         taffy::style::Dimension::auto()
     );
 
     // Viewport units
     assert_eq!(
-        convert_max_length_to_dimension(&LengthValue::Vh(50.0), 800.0, 600.0),
+        convert_max_length_to_dimension(&LengthValue::Vh(50.0), 800.0, 600.0, false),
         taffy::style::Dimension::length(300.0)
     );
     assert_eq!(
-        convert_max_length_to_dimension(&LengthValue::Vw(25.0), 800.0, 600.0),
+        convert_max_length_to_dimension(&LengthValue::Vw(25.0), 800.0, 600.0, false),
         taffy::style::Dimension::length(200.0)
     );
 
     // FitContent 内部转换
     let fit_content = LengthValue::FitContent(Box::new(LengthValue::Px(200.0)));
     assert_eq!(
-        convert_max_length_to_dimension(&fit_content, 800.0, 600.0),
+        convert_max_length_to_dimension(&fit_content, 800.0, 600.0, false),
         taffy::style::Dimension::length(200.0)
     );
 
     // MinContent/MaxContent 映射为 Auto
     assert_eq!(
-        convert_max_length_to_dimension(&LengthValue::MinContent, 800.0, 600.0),
+        convert_max_length_to_dimension(&LengthValue::MinContent, 800.0, 600.0, false),
         taffy::style::Dimension::auto()
     );
     assert_eq!(
-        convert_max_length_to_dimension(&LengthValue::MaxContent, 800.0, 600.0),
+        convert_max_length_to_dimension(&LengthValue::MaxContent, 800.0, 600.0, false),
         taffy::style::Dimension::auto()
     );
 }
