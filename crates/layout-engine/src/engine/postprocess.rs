@@ -1708,6 +1708,35 @@ fn apply_stretch_fit_adjustments_inner(
         return;
     }
 
+    // R-k208（csswg #11006）：column flex 主轴 indefinite 形 min:stretch 解析 0 且
+    // 不触发 auto-min——converter R4237 min 侧 percent(1.0) 对 indefinite 容器高被
+    // taffy 退化为内容地板（indefinite-4 got 18＝lorem ipsum auto-min 漏出），spec
+    // 该形 min=0 仅拆 auto-min 地板。门须 preferred 主尺寸零形（声明 height Px(0)，
+    // 或 height auto＋声明 basis Px(0)——indefinite-4 flex-basis:0 形）；basis/height
+    // 双 auto＝preferred 内容主导，min 0 无钳位不触臂（002 行 height:0 已在 frame
+    //＝自然 no-op）；CB 高 definite 域归 R4237 percent 地板既有解
+    //（stretch-min-block-size-001 flex 子测 45 双证，cb_h Some 门外）。钳形＝
+    // height 收敛 frame（content 0＝期望 clientHeight 0）。垂直 WM 已上方 return，
+    // 此处即水平域（column 主轴＝height）。
+    if matches!(style.min_height, LengthValue::Stretch)
+        && parent_is_flex_grid
+        && !parent_flex_row_main
+        && cb_height.is_none()
+        && matches!(root.float, FloatValue::None)
+        && (matches!(style.height, LengthValue::Px(v) if v == 0.0)
+            || (matches!(style.height, LengthValue::Auto)
+                && matches!(
+                    &style.flex_basis,
+                    zero_style_system::property::types::FlexBasisValue::Length(LengthValue::Px(v)) if *v == 0.0
+                )))
+    {
+        let frame_h = (root.height - root.content_height).max(0.0);
+        if root.height > frame_h + EPS {
+            root.height = frame_h;
+            root.content_height = 0.0;
+        }
+    }
+
     // taffy clamp/fill 主导形佐证：converter percent(1.0) 已把 content 顶/钳到
     // CB content（content ≈ CB）——此时差值全部来自 margin 未扣；需求主导形
     //（content 明显偏离 CB）保持 taffy 结果。
@@ -8221,6 +8250,138 @@ mod k193_fg_base_pin_tests {
         assert_eq!(
             cb_box.children[0].width, 26.0,
             "min-content 容器 stretch 回落 content 形不上调"
+        );
+    }
+
+    // R-k208：column 主轴 indefinite min:stretch 拆 auto-min 地板——basis 0＋height
+    // auto 形（indefinite-4：item 塌 auto-min 形 24＝18 content＋6 frame）→ 钳
+    // height=frame 6、content 0（期望 clientHeight 0 直证）。
+    #[test]
+    fn k208_indefinite_main_min_stretch_clamp() {
+        let mut doc = Document::new();
+        let (_r, cb_id, test_id, _sib) = fg_fixture(&mut doc);
+
+        let mut styles = HashMap::new();
+        styles.insert(doc.root(), ComputedStyle::default());
+        let mut cb = ComputedStyle::default();
+        cb.display = DisplayValue::Flex;
+        cb.flex_direction = FlexDirectionValue::Column;
+        styles.insert(cb_id, cb);
+        let mut ts = ComputedStyle::default();
+        ts.min_height = LengthValue::Stretch;
+        ts.flex_basis = zero_style_system::property::types::FlexBasisValue::Length(LengthValue::Px(0.0));
+        styles.insert(test_id, ts);
+
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb_id),
+            width: 206.0,
+            content_width: 200.0,
+            height: 24.0,
+            content_height: 24.0,
+            ..Default::default()
+        };
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(test_id),
+            width: 206.0,
+            content_width: 200.0,
+            height: 24.0,
+            content_height: 18.0,
+            ..Default::default()
+        }];
+
+        apply_stretch_fit_adjustments(&mut cb_box, &styles);
+        assert_eq!(
+            cb_box.children[0].height, 6.0,
+            "indefinite 主轴 min:stretch 钳 height=frame 6"
+        );
+        assert_eq!(
+            cb_box.children[0].content_height, 0.0,
+            "auto-min 地板拆除＝content 0（期望 clientHeight 0）"
+        );
+    }
+
+    // R-k208 免扰钉：basis/height 双 auto＝preferred 内容主导，min:stretch 解析 0
+    // 无钳位（csswg #11006 语义——min 是地板非目标），臂不触。
+    #[test]
+    fn k208_basis_auto_content_preferred_untouched() {
+        let mut doc = Document::new();
+        let (_r, cb_id, test_id, _sib) = fg_fixture(&mut doc);
+
+        let mut styles = HashMap::new();
+        styles.insert(doc.root(), ComputedStyle::default());
+        let mut cb = ComputedStyle::default();
+        cb.display = DisplayValue::Flex;
+        cb.flex_direction = FlexDirectionValue::Column;
+        styles.insert(cb_id, cb);
+        let mut ts = ComputedStyle::default();
+        ts.min_height = LengthValue::Stretch;
+        ts.flex_basis = zero_style_system::property::types::FlexBasisValue::Auto;
+        styles.insert(test_id, ts);
+
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb_id),
+            width: 206.0,
+            content_width: 200.0,
+            height: 24.0,
+            content_height: 24.0,
+            ..Default::default()
+        };
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(test_id),
+            width: 206.0,
+            content_width: 200.0,
+            height: 24.0,
+            content_height: 18.0,
+            ..Default::default()
+        }];
+
+        apply_stretch_fit_adjustments(&mut cb_box, &styles);
+        assert_eq!(
+            cb_box.children[0].height, 24.0,
+            "basis auto＋height auto＝内容主导形不钳"
+        );
+        assert_eq!(cb_box.children[0].content_height, 18.0, "content 地板保留");
+    }
+
+    // R-k208 免扰钉：声明 height 非 0（preferred 5px）＝preferred 主导，min 0 不钳
+    // content（spec min 只拆 auto-min，不上调也不下调 preferred）。
+    #[test]
+    fn k208_preferred_nonzero_untouched() {
+        let mut doc = Document::new();
+        let (_r, cb_id, test_id, _sib) = fg_fixture(&mut doc);
+
+        let mut styles = HashMap::new();
+        styles.insert(doc.root(), ComputedStyle::default());
+        let mut cb = ComputedStyle::default();
+        cb.display = DisplayValue::Flex;
+        cb.flex_direction = FlexDirectionValue::Column;
+        styles.insert(cb_id, cb);
+        let mut ts = ComputedStyle::default();
+        ts.min_height = LengthValue::Stretch;
+        ts.height = LengthValue::Px(5.0);
+        styles.insert(test_id, ts);
+
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb_id),
+            width: 206.0,
+            content_width: 200.0,
+            height: 24.0,
+            content_height: 24.0,
+            ..Default::default()
+        };
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(test_id),
+            width: 206.0,
+            content_width: 200.0,
+            height: 24.0,
+            content_height: 18.0,
+            ..Default::default()
+        }];
+
+        apply_stretch_fit_adjustments(&mut cb_box, &styles);
+        assert_eq!(
+            cb_box.children[0].height, 24.0,
+            "preferred 非零形臂门不触（零形门收窄）"
         );
     }
 }

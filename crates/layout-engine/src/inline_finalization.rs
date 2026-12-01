@@ -4629,6 +4629,44 @@ pub(crate) fn remeasure_inline_only_containers(
         }
     }
 
+    // R-k208（csswg #11006，css-sizing-4 §7 stretch-fit sizing）：flex/grid item 的
+    // min-height:stretch 在主轴 indefinite 形解析 0 且不触发 automatic minimum sizing
+    // ——preferred 主尺寸零形（声明 height 0，或 height auto＋声明 basis 0）的 used
+    // 主轴尺寸归 **flex 算法**（css-flexbox-1 §9），§10.6.3 型 IFC 内容重测不得覆写。
+    // 实证：walker R-k208 钳 item 至 6/0 后，本 pass 的 inline-only 重测把 content_height
+    // 写回行盒高（indefinite-4 6/0→24/18 复原）。其余 flex item 形（row 交叉轴 IFC
+    // 欠计修复域）不入此门、照旧重测；definite CB 域归 converter R4237 percent 地板
+    //（walker 门 cb_height.is_none() 同域）。
+    if box_node.is_flex_grid_item
+        && box_node.node_id.and_then(|id| styles.get(&id)).is_some_and(|s| {
+            matches!(s.min_height, zero_css_parser::values::LengthValue::Stretch)
+                && (matches!(s.height, zero_css_parser::values::LengthValue::Px(v) if v == 0.0)
+                    || (matches!(s.height, zero_css_parser::values::LengthValue::Auto)
+                        && matches!(
+                            &s.flex_basis,
+                            zero_style_system::property::types::FlexBasisValue::Length(
+                                zero_css_parser::values::LengthValue::Px(v)
+                            ) if *v == 0.0
+                        )))
+        })
+    {
+        // 跳过本盒 IFC 重测，仍递归子容器（本形 item 无元素子，防御性保持遍历完备）。
+        for child in &mut box_node.children {
+            let child_in_float = inside_float_subtree || !matches!(child.float, FloatValue::None);
+            remeasure_inline_only_containers(
+                child,
+                doc,
+                styles,
+                img_intrinsic_sizes,
+                positioned_inline_blocks,
+                inline_fonts,
+                &own_wm,
+                child_in_float,
+            );
+        }
+        return;
+    }
+
     // 检查此容器是否有 inline-level 子元素（is_block_level == false）
     // 且不包含 float 子元素（float 容器由 remeasure_text_with_float_exclusions 处理）
     // R5446：嵌套 float（inline wrapper 子树）同域并入——否则本重测按纯 inline 容器
