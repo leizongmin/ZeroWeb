@@ -1943,12 +1943,26 @@ fn expand_flex(value: &str, important: bool, specificity: (u32, u32, u32)) -> Ve
                 vec![mk("flex-grow", grow), mk("flex-shrink", "1"), mk("flex-basis", second)]
             }
         }
-        // 三值：grow, shrink, basis
-        3 => vec![
-            mk("flex-grow", parts[0]),
-            mk("flex-shrink", parts[1]),
-            mk("flex-basis", parts[2]),
-        ],
+        // 三值：grow, shrink, basis——逐分量文法门（k212）。`<'flex-grow'>`/
+        // `<'flex-shrink'>` 位须 <number>；`<'flex-basis'>` 位经 parse_flex_basis
+        // 文法单源（R4086 sizing 关键字识别＋k206 Stretch 过门臂同源）。supports
+        // 门（engine `decl_supported` flex 前置臂）与 shim inline 写面展开臂同源
+        // 消费本函数——无效形（`stretch 1 2` grow 位非 number／`1 0 bogus` 基
+        // 非文法）必须返回空，否则 CSS.supports 对非法简写形判伪真。
+        // https://drafts.csswg.org/css-flexbox-1/#flex-property
+        3 => {
+            if !is_number(parts[0])
+                || !is_number(parts[1])
+                || crate::property::parse::parse_flex_basis(parts[2]).is_none()
+            {
+                return vec![];
+            }
+            vec![
+                mk("flex-grow", parts[0]),
+                mk("flex-shrink", parts[1]),
+                mk("flex-basis", parts[2]),
+            ]
+        }
         _ => vec![],
     }
 }

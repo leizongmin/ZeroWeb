@@ -6780,6 +6780,17 @@ fn decl_supported(style: &mut zero_style_system::ComputedStyle, prop: &str, val:
         return !zero_style_system::expand_shorthands(&[("mask".to_string(), val.to_string(), false, (0, 0, 0))])
             .is_empty();
     }
+    // 刀 k212：`flex` 简写 supports 门前置（transition/mask 臂同型——known_properties
+    // 注册表只列长手，尾部注册表门对简写名恒假；支持性 = 简写可展开，
+    // expand_flex 文法单源——none/auto/initial/位序分量全经该文法，k212 三值形
+    // 逐分量门拒收 grow/shrink 非 number 或 basis 非文法形）。
+    // driving: css-sizing stretch/parsing.html test_shorthand_value 第 4 键
+    // CSS.supports 前置门。
+    // https://drafts.csswg.org/css-flexbox-1/#flex-property
+    if prop == "flex" {
+        return !zero_style_system::expand_shorthands(&[("flex".to_string(), val.to_string(), false, (0, 0, 0))])
+            .is_empty();
+    }
     // 刀 GRID-PLACESHORT：grid placement 简写三属性 supports 前置（font/
     // transition/mask 臂同型——known_properties 注册表只列长手，尾部注册
     // 表门对简写名恒假；支持性 = 简写文法可解析，matcher mod.rs 分派臂与

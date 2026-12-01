@@ -399,6 +399,15 @@ pub(crate) fn gap_rule_shorthand_expand_json(prop: &str, value: &str) -> String 
     if let Some(json) = corner_family_expand_json(prop, value) {
         return json;
     }
+    // 刀 k212：flex 简写共用本站（shim 写面 miss 兜底链任意名直达，本站内分派
+    // ——transition/mask 臂同型）。此前无臂 → shim 兜底返空串 → `flex: 1 0 stretch`
+    // 原文落 'flex' 键，三长手槽全空（e.style.flexBasis/flexGrow/flexShrink 回读
+    // 皆空串，stretch/parsing.html 3F 根因）。展开文法单源 style-system
+    // expand_shorthands（expand_flex：none/auto/initial/位序分量全在该文法内）。
+    // https://drafts.csswg.org/css-flexbox-1/#flex-property
+    if prop.eq_ignore_ascii_case("flex") {
+        return flex_shorthand_expand_json(value);
+    }
     if let Some(longhands) = gap_rule_shorthand_longhands(prop) {
         if value.is_empty() {
             // remove 语义：名单 longhand 逐名清（值空）。
@@ -1553,6 +1562,30 @@ pub(crate) fn transition_shorthand_expand_json(value: &str) -> String {
         return serde_json::to_string(&pairs).unwrap_or_default();
     }
     serde_json::to_string(&[("transition".to_string(), "")]).unwrap_or_default()
+}
+
+/// flex 简写 inline 通道展开（[`transition_shorthand_expand_json`] 同型）：
+/// `none | auto | initial | [ <'flex-grow'> <'flex-shrink'>? || <'flex-basis'> ]`
+/// 展开落三长手 JSON 对。空值 = 名单清声明（remove 语义）；非法形（expand_flex
+/// 返回空——k212 三值形逐分量文法门拒收）→ `flex:""` 清键，不走 shim 兜底
+/// 通用写路径（原文落库会产垃圾 flex 声明）。文法单源 style-system
+/// `expand_shorthands`（expand_flex）。
+/// https://drafts.csswg.org/css-flexbox-1/#flex-property
+fn flex_shorthand_expand_json(value: &str) -> String {
+    let value = value.trim();
+    if value.is_empty() {
+        let pairs: Vec<(String, &str)> = ["flex-grow", "flex-shrink", "flex-basis"]
+            .iter()
+            .map(|n| ((*n).to_string(), ""))
+            .collect();
+        return serde_json::to_string(&pairs).unwrap_or_default();
+    }
+    let expanded = zero_style_system::expand_shorthands(&[("flex".to_string(), value.to_string(), false, (0, 0, 0))]);
+    if expanded.is_empty() {
+        return serde_json::to_string(&[("flex".to_string(), "")]).unwrap_or_default();
+    }
+    let pairs: Vec<(String, String)> = expanded.into_iter().map(|(p, v, _, _)| (p, v)).collect();
+    serde_json::to_string(&pairs).unwrap_or_default()
 }
 
 // ── 刀 MK：mask 简写 inline 通道（css-masking-1 §3.10）────────────────
@@ -2920,5 +2953,64 @@ mod corner_family_expand_tests {
             ("border-bottom-left-radius".to_string(), "10px 20%".to_string())
         );
         assert_eq!(pairs[7], ("corner-bottom-left-shape".to_string(), "bevel".to_string()));
+    }
+}
+
+#[cfg(test)]
+mod knife_k212_flex_cssom_tests {
+    use super::flex_shorthand_expand_json;
+
+    /// 刀 k212 钉测：shim inline 通道展开站（`flex_shorthand_expand_json`）。
+    /// WPT css-sizing stretch/parsing.html `test_shorthand_value('flex',
+    /// '1 0 stretch', …)` 期望对逐形锚定（DOA 预核后落库）：合法三值形
+    /// → 3 长手 JSON 对；空值 → 3 清名单；非法形（grow/shrink 非 number、
+    /// basis 非文法）→ `[["flex",""]]` 清键不走 shim 兜底原文落库。
+    #[test]
+    fn knife_k212_flex_expand_json_verdicts() {
+        // 目标形：`1 0 stretch`（stretch/parsing.html :33 原样）。
+        let j = flex_shorthand_expand_json("1 0 stretch");
+        let pairs: Vec<(String, String)> = serde_json::from_str(&j).expect("json");
+        assert_eq!(
+            pairs,
+            vec![
+                ("flex-grow".to_string(), "1".to_string()),
+                ("flex-shrink".to_string(), "0".to_string()),
+                ("flex-basis".to_string(), "stretch".to_string())
+            ]
+        );
+        // 数字基、auto 基同站放行（同页控制形）。
+        let j2 = flex_shorthand_expand_json("1 0%");
+        let p2: Vec<(String, String)> = serde_json::from_str(&j2).expect("json2");
+        assert_eq!(p2[2], ("flex-basis".to_string(), "0%".to_string()));
+        let j3 = flex_shorthand_expand_json("1 auto");
+        let p3: Vec<(String, String)> = serde_json::from_str(&j3).expect("json3");
+        assert_eq!(p3[2], ("flex-basis".to_string(), "auto".to_string()));
+        // 关键字 none/auto/initial 全经 expand_flex 文法内。
+        let j4 = flex_shorthand_expand_json("none");
+        let p4: Vec<(String, String)> = serde_json::from_str(&j4).expect("json4");
+        assert_eq!(
+            p4,
+            vec![
+                ("flex-grow".to_string(), "0".to_string()),
+                ("flex-shrink".to_string(), "0".to_string()),
+                ("flex-basis".to_string(), "auto".to_string())
+            ]
+        );
+        // 空值 → 3 长手清名单（remove 语义）。
+        let je = flex_shorthand_expand_json("");
+        let pe: Vec<(String, String)> = serde_json::from_str(&je).expect("json-empty");
+        assert_eq!(
+            pe,
+            vec![
+                ("flex-grow".to_string(), "".to_string()),
+                ("flex-shrink".to_string(), "".to_string()),
+                ("flex-basis".to_string(), "".to_string())
+            ]
+        );
+        // 非法形：grow 位非 number / shrink 位非 number / basis 非文法
+        // → `[["flex",""]]` 清键（expand 返回空，不落原文垃圾声明）。
+        assert_eq!(flex_shorthand_expand_json("stretch 1 2"), r#"[["flex",""]]"#);
+        assert_eq!(flex_shorthand_expand_json("1 bogus auto"), r#"[["flex",""]]"#);
+        assert_eq!(flex_shorthand_expand_json("1 0 bogus"), r#"[["flex",""]]"#);
     }
 }
