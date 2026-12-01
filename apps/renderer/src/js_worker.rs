@@ -296,6 +296,9 @@ pub struct RendererJsWorker {
     /// P1a gBCR：共享 layout-rect snapshot——renderer 主循环 render 后填充，
     /// js_worker 的 RectBridge handler 读取（经 identity→NodeId 解析后查 rect）。
     rect_snapshot: LayoutRectSnapshot,
+    /// k217：共享 scrollable-overflow snapshot——render 后 `fill_scroll_overflow_snapshot`
+    /// 填充，`__zw_getScrollOverflowArea` 回调读（scrollWidth/Height 真值面）。
+    scroll_overflow_snapshot: zero_engine::ScrollOverflowSnapshot,
     /// M3-S1c patch Register：worker 侧 DOM 快照共享槽（js_worker `install_worker_native_dom_bindings`
     /// 写入；patch 面经 `rect_lookup_handler` fresh-parse 查元素矩形）。原在 js_worker_main
     /// 内创建，提升到 spawn 供宿主侧 handler 与 worker 桥共享同一真相源。
@@ -402,6 +405,8 @@ impl RendererJsWorker {
         let history_inbox: Arc<std::sync::Mutex<Vec<DomMutation>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
         let history_inbox_for_worker = Arc::clone(&history_inbox);
         let rect_snapshot = new_layout_rect_snapshot();
+        let scroll_overflow_snapshot = zero_engine::new_scroll_overflow_snapshot();
+        let scroll_overflow_snapshot_for_worker = Arc::clone(&scroll_overflow_snapshot);
         let handle_selector_map = new_handle_selector_map();
         let element_from_point_cache = new_element_from_point_cache();
         // R2949 FontFace.load() 桥——queue 与 runtime 共享，bridge 移入 worker 线程注册 __zw_load_font。
@@ -515,6 +520,7 @@ impl RendererJsWorker {
                     mutations_for_worker,
                     history_inbox_for_worker,
                     rect_snapshot_for_worker,
+                    scroll_overflow_snapshot_for_worker,
                     handle_selector_map_for_worker,
                     element_from_point_cache_for_worker,
                     font_bridge,
@@ -611,6 +617,7 @@ impl RendererJsWorker {
             mutations,
             history_inbox,
             rect_snapshot,
+            scroll_overflow_snapshot,
             dom_html,
             handle_selector_map,
             element_from_point_cache,
@@ -1190,6 +1197,12 @@ impl RendererJsWorker {
     /// `fill_layout_rect_snapshot` 填充，js_worker 的 RectBridge handler 读取。
     pub fn rect_snapshot(&self) -> LayoutRectSnapshot {
         Arc::clone(&self.rect_snapshot)
+    }
+
+    /// k217：scrollable-overflow snapshot getter——runtime render 后
+    /// `fill_scroll_overflow_snapshot` 填充（scrollWidth/Height 真值面）。
+    pub fn scroll_overflow_snapshot(&self) -> zero_engine::ScrollOverflowSnapshot {
+        Arc::clone(&self.scroll_overflow_snapshot)
     }
 
     /// M3-S1c patch Register lazy rect 查询句柄——与 js_worker RectBridge 同一真相源
@@ -1788,6 +1801,9 @@ fn js_worker_main(
     // 读回调（publish_mutation_history_inbox），宿主 apply 批经此桥进本线程 MUTATION_HISTORY。
     history_inbox: Arc<std::sync::Mutex<Vec<DomMutation>>>,
     rect_snapshot: LayoutRectSnapshot,
+    // k217：scrollable-overflow snapshot（spawn 期创建传入——runtime render 后 fill，
+    // 本线程 `__zw_getScrollOverflowArea` 回调读）。
+    scroll_overflow_snapshot: zero_engine::ScrollOverflowSnapshot,
     handle_selector_map: HandleSelectorMap,
     element_from_point_cache: ElementFromPointCache,
     font_bridge: zero_engine::FontLoadBridge,
@@ -1969,6 +1985,15 @@ fn js_worker_main(
             Arc::clone(&rect_snapshot),
             Arc::clone(&handle_selector_map),
             Arc::clone(&rect_viewport),
+        ));
+        // k217：`__zw_getScrollOverflowArea(identity)` 同步回调——shim scrollWidth/Height
+        // 先探此回调取 scrolling area 真值（css-overflow-3 §scrollable）；未命中回落 client
+        // 近似（零回归）。kill-switch `ZW_SCROLL_OVERFLOW=0` 时 fill 产空表（同回落）。
+        rect_bridge.register_scroll_overflow(&mut *sandbox);
+        rect_bridge.set_scroll_handler(zero_engine::make_dom_html_scroll_overflow_handler(
+            Arc::clone(&dom_html),
+            Arc::clone(&scroll_overflow_snapshot),
+            Arc::clone(&handle_selector_map),
         ));
     }
     // P1a elementFromPoint：`ElementFromPointBridge` 注 `__zw_elementFromPoint(x, y)` 同步回调。

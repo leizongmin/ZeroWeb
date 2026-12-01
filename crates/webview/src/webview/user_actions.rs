@@ -996,6 +996,13 @@ impl WebView {
                 &self.canvas_registry,
                 Some(&self.layout_rect_snapshot),
             );
+            // k217：scrollWidth/Height 真值面回调（shim 先探，未命中回落 client 近似）。
+            Self::register_scroll_overflow_bridge(
+                &self.scroll_overflow_snapshot,
+                &dom_html,
+                &self.handle_selector_forward,
+                &mut **sandbox,
+            );
         }
         self.ensure_js_shim()?;
         let value = self
@@ -1055,6 +1062,13 @@ impl WebView {
                 &page_url,
                 &self.canvas_registry,
                 Some(&self.layout_rect_snapshot),
+            );
+            // k217：scrollWidth/Height 真值面回调（shim 先探，未命中回落 client 近似）。
+            Self::register_scroll_overflow_bridge(
+                &self.scroll_overflow_snapshot,
+                &dom_html_shared,
+                &self.handle_selector_forward,
+                &mut **sandbox,
             );
             zero_engine::js_dom_bridge::publish_live_query_doc(self.pipeline.cached_doc_shared());
         }

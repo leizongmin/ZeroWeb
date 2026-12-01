@@ -1657,6 +1657,9 @@ impl RendererRuntime {
         // 经 identity(selector)→NodeId 查此 snapshot 返真实 DOMRect（未填/未命中→零 rect，零回归）。
         if let Some(cache) = hit_test.as_ref() {
             cache.fill_layout_rect_snapshot(&self.js_worker.rect_snapshot());
+            // k217：render 后填 scrollable-overflow snapshot——`__zw_getScrollOverflowArea`
+            // 回调读（scrollWidth/Height 真值面，css-overflow-3 §scrollable）。
+            cache.fill_scroll_overflow_snapshot(&self.js_worker.scroll_overflow_snapshot());
             // P1a elementFromPoint：render 后 swap 最新 `Arc<HitTestCache>` 进共享槽（T102：
             // build 返回值本身即 Arc——此处引用计数克隆，逐帧深拷消失）。
             *self.js_worker.element_from_point_cache().lock().unwrap() = Some(cache.clone());

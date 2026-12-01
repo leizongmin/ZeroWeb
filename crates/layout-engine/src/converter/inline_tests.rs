@@ -517,3 +517,35 @@ fn test_computed_style_inline_vertical_padding_zeroed() {
     assert_eq!(result.padding.top, taffy::style::LengthPercentage::length(16.0));
     assert_eq!(result.padding.bottom, taffy::style::LengthPercentage::length(16.0));
 }
+
+// ── R5558：CIS border-box frame 补齐（css-sizing-4 §intrinsic-size-override）──
+
+/// R5558（css-sizing-4 §intrinsic-size-override + css-contain-1 §containment-size）：
+/// contain:size + width:auto + CIS width 100px + box-sizing:border-box + 左右 border 各
+/// 5px → CIS 替代的是 content-based intrinsic size（content-box 口径），按 box-sizing
+/// 解释进 border-box Dimension 须补 frame——taffy width = 100+10 = 110（旧直写 100 →
+/// taffy content 90 = contain-intrinsic-size-029 button clientWidth got 90）。content-box
+/// 对照臂不走补 frame（恒等 100）。同 R4060 None 分支的 BorderBox 语义。
+#[test]
+fn test_cis_border_box_frame_r5558() {
+    let mut style = ComputedStyle::default();
+    style.display = DisplayValue::InlineBlock;
+    style.contain = zero_style_system::property::types::ContainComputedValue::Size;
+    style.width = LengthValue::Auto;
+    style.contain_intrinsic_width = Some(LengthValue::Px(100.0));
+    style.padding_left = LengthValue::Px(0.0);
+    style.padding_right = LengthValue::Px(0.0);
+    style.border_left_width = LengthValue::Px(5.0);
+    style.border_right_width = LengthValue::Px(5.0);
+    style.border_left_style = zero_style_system::property::types::BorderStyleValue::Solid;
+    style.border_right_style = zero_style_system::property::types::BorderStyleValue::Solid;
+
+    style.box_sizing = BoxSizingValue::BorderBox;
+    let result = computed_style_to_taffy(&style, None, 800.0, 600.0);
+    assert_eq!(result.size.width, taffy::style::Dimension::length(110.0));
+
+    // content-box 对照：CIS 直写（无 frame 补齐）。
+    style.box_sizing = BoxSizingValue::ContentBox;
+    let result = computed_style_to_taffy(&style, None, 800.0, 600.0);
+    assert_eq!(result.size.width, taffy::style::Dimension::length(100.0));
+}

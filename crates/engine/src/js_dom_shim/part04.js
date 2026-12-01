@@ -16198,6 +16198,17 @@
         // border-box 与旧 clientWidth 双错相消，face 修正 clientWidth 后 scrollWidth==
         // clientWidth 断言揭穿（got 44 vs expected 40）。floor 0 同 clientWidth 口径。
         if (prop === 'scrollWidth') {
+          // k217：先探 scrollable overflow 真值（css-overflow-3 §scrollable；CSSOM View
+          // §scrollWidth scrolling area 尺寸）——scroll container 聚合表由宿主 render 后
+          // 填充（padding box ∪ 溢出子树边界）。未命中（非 scroll container / 回调缺席 /
+          // kill-switch ZW_SCROLL_OVERFLOW=0）回落下方 client 近似（零回归面）。
+          var _swId = _zwRectIdent(sel, handle);
+          var _so = (_swId && typeof __zw_getScrollOverflowArea === 'function')
+            ? __zw_getScrollOverflowArea(_swId) : '';
+          if (_so && _so.indexOf(',') >= 0) {
+            var _swSo = parseFloat(_so.split(',')[0]);
+            if (isFinite(_swSo) && _swSo > 0) return _swSo;
+          }
           var r = _zwLayoutRectTrap(sel, handle);
           if (r) {
             var _swB = 0;
@@ -16214,6 +16225,14 @@
           return 0;
         }
         if (prop === 'scrollHeight') {
+          // k217：scrollHeight 同 scrollWidth 真值面（第二分量；css-overflow-3 §scrollable）。
+          var _shId = _zwRectIdent(sel, handle);
+          var _soH = (_shId && typeof __zw_getScrollOverflowArea === 'function')
+            ? __zw_getScrollOverflowArea(_shId) : '';
+          if (_soH && _soH.indexOf(',') >= 0) {
+            var _shSo = parseFloat(_soH.split(',')[1]);
+            if (isFinite(_shSo) && _shSo > 0) return _shSo;
+          }
           var r = _zwLayoutRectTrap(sel, handle);
           if (r) {
             var _shB = 0;

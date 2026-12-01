@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 
 use slotmap::{Key, KeyData};
 use zero_dom::{Document, NodeId, NodeKind};
-use zero_layout_engine::LayoutBox;
+use zero_layout_engine::{LayoutBox, OverflowClip};
 use zero_style_system::ComputedStyle;
 use zero_style_system::property::types::{PointerEventsValue, VisibilityValue};
 
@@ -366,6 +366,81 @@ impl HitTestCache {
                 map.insert(*id, *rect);
             }
         }
+    }
+
+    /// k217：填 scrollable-overflow snapshot——scroll container 节点 → (scrollWidth, scrollHeight)。
+    ///
+    /// css-overflow-3 §scrollable：scroll container（overflow x/y ∈ {hidden, scroll}；visible
+    /// 不裁剪、clip 不建立滚动容器）的 scrollable overflow area = padding box ∪ 溢出子树边界；
+    /// CSSOM View §scrollWidth/§scrollHeight 的 scrolling area 尺寸即此面。此前 shim 层近似为
+    /// client 尺寸（part04.js），::before/内容溢出（contain-intrinsic-size-030 族 21F）不可见。
+    /// kill-switch `ZW_SCROLL_OVERFLOW=0` → 空表（shim 回落 client 近似，零回归）。
+    /// `from_snapshot` 跨进程路径不携带本表（FIXME：同 [`Self::svg_shape_rects`] M2-S201 先例，
+    /// 多进程 renderer 回落 client 近似）。
+    pub fn fill_scroll_overflow_snapshot(&self, snapshot: &crate::rect_bridge::ScrollOverflowSnapshot) {
+        if std::env::var("ZW_SCROLL_OVERFLOW").as_deref() == Ok("0") {
+            return;
+        }
+        if let Ok(mut map) = snapshot.lock() {
+            map.clear();
+            collect_scroll_overflows(&self.layout_root, 0.0, 0.0, &mut map);
+        }
+    }
+}
+
+/// k217：递归收集 scroll container 的 scrollable overflow（`fill_scroll_overflow_snapshot` 内部实现，
+/// 直接走 LayoutBox 避 clone；坐标累积同 [`fill_rect_from_layout_box`]——布局 y 面非上报面）。
+fn collect_scroll_overflows(box_node: &LayoutBox, abs_x: f32, abs_y: f32, map: &mut HashMap<u64, (f32, f32)>) {
+    let box_x = abs_x + box_node.x;
+    let box_y = abs_y + box_node.y;
+    if is_scroll_container(box_node) {
+        // padding box 面（CSSOM View scrolling area 在 padding-box 内，与 shim 旧近似
+        // `border-box − border` 同面）——scrollWidth/Height = max(padding box, 溢出边界)。
+        let pad_left = box_x + box_node.border_left;
+        let pad_top = box_y + box_node.border_top;
+        let pad_w = (box_node.width - box_node.border_left - box_node.border_right).max(0.0);
+        let pad_h = (box_node.height - box_node.border_top - box_node.border_bottom).max(0.0);
+        let mut max_r = pad_left + pad_w;
+        let mut max_b = pad_top + pad_h;
+        let (cx, cy) = child_origin(box_node, box_x, box_y);
+        for child in &box_node.children {
+            subtree_extent(child, cx, cy, &mut max_r, &mut max_b);
+        }
+        let sw = (max_r - pad_left).max(0.0);
+        let sh = (max_b - pad_top).max(0.0);
+        if let Some(id) = box_node.node_id {
+            map.insert(node_id_to_u64(id), (sw, sh));
+        }
+    }
+    let (ccx, ccy) = child_origin(box_node, box_x, box_y);
+    for child in &box_node.children {
+        collect_scroll_overflows(child, ccx, ccy, map);
+    }
+}
+
+/// k217：scroll container 判定（css-overflow-3 §scrollable——overflow x/y ∈ {hidden,
+/// scroll, auto}；converter R4265 把 auto 并入 Scroll，LayoutBox 面只余 Hidden/Scroll；
+/// visible 不裁剪、clip 不建立滚动容器）。
+fn is_scroll_container(box_node: &LayoutBox) -> bool {
+    matches!(box_node.overflow_x, OverflowClip::Hidden | OverflowClip::Scroll)
+        || matches!(box_node.overflow_y, OverflowClip::Hidden | OverflowClip::Scroll)
+}
+
+/// k217：子树绝对右/下边界递归（max(x+w, y+h)；含匿名/伪元素盒——030 页 ::before 经
+/// zw-pseudo 元素盒（R1307 臂）在 children 内）。scroll container 子代裁剪：其
+/// scrollable overflow 被自身 padding box 裁剪不上溯（css-overflow-3 §scrollable），
+/// 祖先聚合只计其 border-box 面。
+fn subtree_extent(box_node: &LayoutBox, abs_x: f32, abs_y: f32, max_r: &mut f32, max_b: &mut f32) {
+    let x = abs_x + box_node.x;
+    let y = abs_y + box_node.y;
+    *max_r = max_r.max(x + box_node.width);
+    *max_b = max_b.max(y + box_node.height);
+    if is_scroll_container(box_node) {
+        return;
+    }
+    let (cx, cy) = child_origin(box_node, x, y);
+    for child in &box_node.children {
+        subtree_extent(child, cx, cy, max_r, max_b);
     }
 }
 
@@ -1033,6 +1108,145 @@ mod tests {
         let mut layout_engine = LayoutEngine::new(800.0, 600.0);
         let layout = layout_engine.compute(&doc, &styles);
         (doc, layout)
+    }
+
+    /// k217（css-overflow-3 §scrollable＋CSSOM View §scrollWidth）：scroll container 的
+    /// scrollable overflow = padding box ∪ 溢出子树边界。030 页形：cis-none 盒 width 10
+    /// （border 5×2）→ padding 宽 0，::before（zw-pseudo 盒 40×20）溢出 → (40, 20)。
+    #[test]
+    fn scroll_overflow_aggregates_overflowing_children() {
+        let doc = zero_dom::parse_html(r#"<body><div id="target"></div></body>"#);
+        let body = doc.get_elements_by_tag_name("body")[0];
+        let target = doc.get_element_by_id("target").expect("target div");
+        let mut root = LayoutBox {
+            node_id: Some(body),
+            width: 800.0,
+            height: 600.0,
+            ..LayoutBox::default()
+        };
+        let mut sc_box = LayoutBox {
+            node_id: Some(target),
+            x: 5.0,
+            y: 5.0,
+            width: 10.0,
+            height: 10.0,
+            border_left: 5.0,
+            border_top: 5.0,
+            border_right: 5.0,
+            border_bottom: 5.0,
+            overflow_x: zero_layout_engine::OverflowClip::Scroll,
+            ..LayoutBox::default()
+        };
+        sc_box.children.push(LayoutBox {
+            width: 40.0,
+            height: 20.0,
+            ..LayoutBox::default()
+        });
+        root.children.push(sc_box);
+        let cache = HitTestCache::from_document(&doc, &root, &HashMap::new());
+
+        let snap = crate::rect_bridge::new_scroll_overflow_snapshot();
+        cache.fill_scroll_overflow_snapshot(&snap);
+        let map = snap.lock().expect("scroll snapshot");
+        assert_eq!(map[&node_id_to_u64(target)], (40.0, 20.0));
+        assert!(!map.contains_key(&node_id_to_u64(body)), "visible 容器不产条目");
+    }
+
+    /// k217：clip 不建立滚动容器（css-overflow-3）——overflow:clip 盒不产条目；
+    /// 轴向判定（仅 overflow_y 滚动的盒）横向取 padding-box 原值。
+    #[test]
+    fn scroll_overflow_excludes_clip_and_respects_axis() {
+        let doc = zero_dom::parse_html(r#"<body><div id="clipbox"></div><div id="ybox"></div></body>"#);
+        let body = doc.get_elements_by_tag_name("body")[0];
+        let clip_el = doc.get_element_by_id("clipbox").expect("clipbox");
+        let y_el = doc.get_element_by_id("ybox").expect("ybox");
+        let mut root = LayoutBox {
+            node_id: Some(body),
+            width: 800.0,
+            height: 600.0,
+            ..LayoutBox::default()
+        };
+        let mut clip_box = LayoutBox {
+            node_id: Some(clip_el),
+            width: 100.0,
+            height: 50.0,
+            overflow_y: zero_layout_engine::OverflowClip::Clip,
+            ..LayoutBox::default()
+        };
+        clip_box.children.push(LayoutBox {
+            width: 500.0,
+            height: 20.0,
+            ..LayoutBox::default()
+        });
+        let mut y_box = LayoutBox {
+            node_id: Some(y_el),
+            width: 100.0,
+            height: 50.0,
+            overflow_y: zero_layout_engine::OverflowClip::Hidden,
+            ..LayoutBox::default()
+        };
+        y_box.children.push(LayoutBox {
+            width: 30.0,
+            height: 200.0,
+            ..LayoutBox::default()
+        });
+        root.children.push(clip_box);
+        root.children.push(y_box);
+        let cache = HitTestCache::from_document(&doc, &root, &HashMap::new());
+
+        let snap = crate::rect_bridge::new_scroll_overflow_snapshot();
+        cache.fill_scroll_overflow_snapshot(&snap);
+        let map = snap.lock().expect("scroll snapshot");
+        assert!(
+            !map.contains_key(&node_id_to_u64(clip_el)),
+            "clip 不算 scroll container"
+        );
+        assert_eq!(map[&node_id_to_u64(y_el)], (100.0, 200.0));
+        assert!(!map.contains_key(&node_id_to_u64(body)));
+    }
+
+    /// k217：嵌套 scroll container 各自聚合（外层溢出边界含内层 scroll container 盒边界，
+    /// 内层条目独立）；溢出边界按布局几何不随内层滚动位漂移（WPT 030 族无程序化滚动）。
+    #[test]
+    fn scroll_overflow_nested_containers_aggregate_independently() {
+        let doc = zero_dom::parse_html(r#"<body><div id="outer"><div id="inner"></div></div></body>"#);
+        let body = doc.get_elements_by_tag_name("body")[0];
+        let outer = doc.get_element_by_id("outer").expect("outer");
+        let inner = doc.get_element_by_id("inner").expect("inner");
+        let mut root = LayoutBox {
+            node_id: Some(body),
+            width: 800.0,
+            height: 600.0,
+            ..LayoutBox::default()
+        };
+        let mut outer_box = LayoutBox {
+            node_id: Some(outer),
+            width: 200.0,
+            height: 100.0,
+            overflow_x: zero_layout_engine::OverflowClip::Scroll,
+            ..LayoutBox::default()
+        };
+        let mut inner_box = LayoutBox {
+            node_id: Some(inner),
+            width: 300.0,
+            height: 60.0,
+            overflow_y: zero_layout_engine::OverflowClip::Scroll,
+            ..LayoutBox::default()
+        };
+        inner_box.children.push(LayoutBox {
+            width: 20.0,
+            height: 500.0,
+            ..LayoutBox::default()
+        });
+        outer_box.children.push(inner_box);
+        root.children.push(outer_box);
+        let cache = HitTestCache::from_document(&doc, &root, &HashMap::new());
+
+        let snap = crate::rect_bridge::new_scroll_overflow_snapshot();
+        cache.fill_scroll_overflow_snapshot(&snap);
+        let map = snap.lock().expect("scroll snapshot");
+        assert_eq!(map[&node_id_to_u64(inner)], (300.0, 500.0));
+        assert_eq!(map[&node_id_to_u64(outer)], (300.0, 100.0));
     }
 
     #[test]

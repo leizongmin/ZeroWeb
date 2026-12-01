@@ -340,8 +340,17 @@ pub fn computed_style_to_taffy(
                         None
                     }
                 });
+            // R5558（css-sizing-4 §intrinsic-size-override + css-contain-1 §containment-size）：
+            // CIS=Some 且 box-sizing:border-box 时 CIS 值是 **content-box** 口径（R4060 同源——
+            // CIS 替代的是 content-based intrinsic size，按 box-sizing 解释进 Dimension 须补
+            // frame）。contain-intrinsic-size-029：UA border-box button `cis-width:100px` 旧
+            // 直写 Dimension(100) → taffy content=90 → clientWidth 90（应 100）。% 形 CIS 无
+            // 静态 px → 保持原转换（见 R4060 % 门同口径）。
             let cis_dim_boxed = |cis: &Option<LengthValue>, frame: Option<f32>| match cis {
-                Some(l) => convert_length_to_dimension(l, vw, vh),
+                Some(l) => match (border_box, frame, px_len(l)) {
+                    (true, Some(f), Some(v)) => taffy::style::Dimension::length(v + f),
+                    _ => convert_length_to_dimension(l, vw, vh),
+                },
                 None => match (border_box, frame) {
                     (true, Some(f)) => taffy::style::Dimension::length(f),
                     _ => taffy::style::Dimension::length(0.0),

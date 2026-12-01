@@ -614,6 +614,11 @@ pub struct WebView {
     /// `rect_bridge::LayoutRectSnapshot` 承担；进程内 webview 此前无该桥（gBCR 恒零
     /// rect），testharness 用例的 `getBoundingClientRect`/MouseEvent offsetX 计算不可用。
     layout_rect_snapshot: zero_engine::rect_bridge::LayoutRectSnapshot,
+    /// k217：共享 scrollable-overflow snapshot（scroll container NodeId → (scrollWidth,
+    /// scrollHeight)）——render/apply 后 `refresh_layout_rect_snapshot` 从 HitTestCache
+    /// 聚合填充（css-overflow-3 §scrollable），进程内 `__zw_getScrollOverflowArea` 回调读。
+    /// 未填/未命中 → shim 回落 client 近似（零回归）。
+    scroll_overflow_snapshot: zero_engine::rect_bridge::ScrollOverflowSnapshot,
     /// uievents-compat M3 尾簇 4：runner 探测环上一次结构性刷新的 shim html 基线
     /// （`refresh_if_html_changed` 差分基线——remove→re-append 的净零变更须经历两个
     /// 状态各刷新一次，cached_html 等值判定会漏掉回程）。
@@ -957,6 +962,7 @@ impl WebView {
             dom_html_bridge: None,
             applying_mutations: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             layout_rect_snapshot: zero_engine::rect_bridge::new_layout_rect_snapshot(),
+            scroll_overflow_snapshot: zero_engine::rect_bridge::new_scroll_overflow_snapshot(),
             runner_probe_html: None,
             http_client,
             js_sandbox,
@@ -1496,10 +1502,18 @@ impl WebView {
     /// gBCR 回调读到最新几何）。无缓存布局时清空（快照与布局一致性优先）。
     fn refresh_layout_rect_snapshot(&mut self) {
         let snapshot = self.layout_rect_snapshot.clone();
+        let scroll_snapshot = self.scroll_overflow_snapshot.clone();
         if let Some(cache) = self.pipeline.build_hit_test_cache() {
             cache.fill_layout_rect_snapshot(&snapshot);
+            // k217：同点聚合 scrollable overflow 表（scrollWidth/Height 真值面，
+            // css-overflow-3 §scrollable）——kill-switch `ZW_SCROLL_OVERFLOW=0` 时
+            // fill 产空表（shim 回落 client 近似）。
+            cache.fill_scroll_overflow_snapshot(&scroll_snapshot);
         } else if let Ok(mut map) = snapshot.lock() {
             map.clear();
+            if let Ok(mut smap) = scroll_snapshot.lock() {
+                smap.clear();
+            }
         }
     }
 
@@ -3373,6 +3387,13 @@ impl WebView {
                     &self.canvas_registry,
                     Some(&self.layout_rect_snapshot),
                 );
+                // k217：scrollWidth/Height 真值面回调（shim 先探，未命中回落 client 近似）。
+                Self::register_scroll_overflow_bridge(
+                    &self.scroll_overflow_snapshot,
+                    &dom_html,
+                    &self.handle_selector_forward,
+                    &mut **sandbox,
+                );
                 Self::register_identity_bridge_callback(&self.selector_handle_map, &mut **sandbox);
                 Self::register_pointer_lock_state_callback(&self.pointer_lock, &mut **sandbox);
                 Self::register_forward_identity_bridge_callback(&self.handle_selector_forward, &mut **sandbox);
@@ -4102,6 +4123,13 @@ impl WebView {
                 &self.canvas_registry,
                 Some(&self.layout_rect_snapshot),
             );
+            // k217：scrollWidth/Height 真值面回调（shim 先探，未命中回落 client 近似）。
+            Self::register_scroll_overflow_bridge(
+                &self.scroll_overflow_snapshot,
+                &dom_html,
+                &self.handle_selector_forward,
+                &mut **sandbox,
+            );
             // js-dom M3 R100：selector→handle 反查回调——JS 侧 query 命中后按唯一选择器
             // 反查「本元素是否是 createElement 建立的 handle 节点」，命中则包装回原
             // handle proxy（identity 统一，见 WebView.selector_handle_map 文档）。
@@ -4302,6 +4330,13 @@ impl WebView {
             &page_url,
             &self.canvas_registry,
             Some(&self.layout_rect_snapshot),
+        );
+        // k217：scrollWidth/Height 真值面回调（shim 先探，未命中回落 client 近似）。
+        Self::register_scroll_overflow_bridge(
+            &self.scroll_overflow_snapshot,
+            &dom_html,
+            &self.handle_selector_forward,
+            &mut **sandbox,
         );
         Self::register_identity_bridge_callback(&self.selector_handle_map, &mut **sandbox);
         Self::register_pointer_lock_state_callback(&self.pointer_lock, &mut **sandbox);
@@ -6569,6 +6604,13 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
             &self.canvas_registry,
             Some(&self.layout_rect_snapshot),
         );
+        // k217：scrollWidth/Height 真值面回调（shim 先探，未命中回落 client 近似）。
+        Self::register_scroll_overflow_bridge(
+            &self.scroll_overflow_snapshot,
+            &dom_html,
+            &self.handle_selector_forward,
+            &mut **sandbox,
+        );
         Self::register_identity_bridge_callback(&self.selector_handle_map, &mut **sandbox);
         Self::register_pointer_lock_state_callback(&self.pointer_lock, &mut **sandbox);
         Self::register_forward_identity_bridge_callback(&self.handle_selector_forward, &mut **sandbox);
@@ -6615,6 +6657,26 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
         // performance-api-compat M2-S1：事件监听器任务边界（mutation 应用路径）。
         self.drain_long_task_entries();
         Ok(value)
+    }
+
+    /// k217：进程内注册 `__zw_getScrollOverflowArea(identity)` 同步回调——shim
+    /// scrollWidth/Height 先探此回调取 scrollable overflow 真值（css-overflow-3 §scrollable；
+    /// CSSOM View §scrollWidth/§scrollHeight scrolling area 尺寸）。identity 形与 gBCR 桥
+    /// 同源（shim `_zwRectIdent`：selector 优先、`__n` handle 回落）；selector→NodeId 走
+    /// dom_html re-parse 缓存，handle 臂查正置表（handle→selector，同 rect_bridge 约定）。
+    /// 未命中 → 空串（shim 回落 client 近似，零回归）。
+    fn register_scroll_overflow_bridge(
+        scroll_snapshot: &zero_engine::rect_bridge::ScrollOverflowSnapshot,
+        dom_html: &std::sync::Arc<std::sync::Mutex<String>>,
+        handle_map: &std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>,
+        sandbox: &mut dyn zero_script_sandbox::Sandbox,
+    ) {
+        let handler = zero_engine::make_dom_html_scroll_overflow_handler(
+            std::sync::Arc::clone(dom_html),
+            std::sync::Arc::clone(scroll_snapshot),
+            std::sync::Arc::clone(handle_map),
+        );
+        zero_engine::rect_bridge::register_scroll_overflow_callback(sandbox, handler);
     }
 
     /// js-dom M3 R100：注册 selector→handle 反查回调（JS 侧 query 返回点 identity 统一，
