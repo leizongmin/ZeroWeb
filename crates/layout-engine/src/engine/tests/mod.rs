@@ -1103,6 +1103,8 @@ mod k218_replaced_kw_sizes_tests;
 mod k225_stretch_per_edge_tests;
 /// k227：替换元素约束零消解真值（零 preferred/cap 窄臂 min 胜 max＋绿守卫）。
 mod k227_replaced_zero_constraint_tests;
+/// k228：替换叶循环 % 宽固有贡献（css-sizing-3 §5.1 循环百分比 attr 固有宽＋min/auto 绿守卫）。
+mod k228_replaced_cyclic_pct_tests;
 /// R5514（CSS2 §9.2.1.1 + §10.1）：inline 壳 CB 透明锚——R695 % 高 walk 不在
 /// display:inline 中间层 reset definite，链经壳时代写 px（004 案形 canvas 100×100）；
 /// plain 无壳形与 inline-block 块容器语义回归守卫。

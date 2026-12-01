@@ -485,11 +485,28 @@ fn replaced_attr_ratio(doc: &Document, node_id: NodeId) -> Option<f32> {
         "canvas" | "img" | "video" | "iframe" | "embed" | "object" | "applet" => {}
         _ => return None,
     }
-    let w = elem.get_attribute("width").and_then(|v| v.trim().parse::<f32>().ok())?;
+    let w = replaced_attr_intrinsic_width(elem)?;
     let h = elem
         .get_attribute("height")
         .and_then(|v| v.trim().parse::<f32>().ok())?;
     (w > 0.0 && h > 0.0).then(|| w / h)
+}
+
+/// R5560：HTML 尺寸属性 width → 固有内容宽（css-sizing-3 §5.1 循环百分比：宽度持
+/// % 的替换盒在 intrinsic 语境不可解，max-content 贡献 = 固有尺寸）。canvas 位图
+/// 尺寸即属性值（最可靠）；img/video 等无解码覆盖时属性值即 UA 固有宽口径，同
+/// [`replaced_attr_ratio`] tag 门（`replaced_attr_ratio` 宽度读取已收编至此）。
+/// 仅接受正数值属性；无属性/非数值返 None 落 R5318 旧径（laid 值）。
+// FIXME: CSS width 持 calc(…%…) 混合形同为循环（intrinsic 语境不可解），当前窄门
+// 仅覆盖裸 Percentage——语料现形 kw-abspos 页均裸 %，calc 形待语料驱动扩展。
+fn replaced_attr_intrinsic_width(elem: &zero_dom::ElementData) -> Option<f32> {
+    match elem.local_name() {
+        "canvas" | "img" | "video" | "iframe" | "embed" | "object" | "applet" => {}
+        _ => return None,
+    }
+    elem.get_attribute("width")
+        .and_then(|v| v.trim().parse::<f32>().ok())
+        .filter(|w| *w > 0.0)
 }
 
 /// R5407（css-sizing-3 §5.2 transferred size + §cyclic percentages）：inline 级替换子
@@ -1171,12 +1188,31 @@ fn box_content_max_width_inner(
         // 已反映在第一趟宽中，max() 合并安全。垂直书写替换叶的块轴语义不同，不开放。
         // kill-switch `ZW_REPLACED_LEAF_INTRINSIC=0` 回退（OnceLock：本函数热路径
         // 不耐受 env 线性扫描，mc_contain_size_fix_enabled 同款）。
+        // R5560（css-sizing-3 §5.1 循环百分比）：CSS width 持 %（intrinsic 语境不可
+        // 解＝cyclic，CB 依赖）时第一趟 laid 值是伪影——max-content 语境首趟 0
+        // （kw-abspos .test 19 贡献 0 → 盒 10）、fit-content 语境 stretch 已解值
+        // 反灌（.test 18 fit 退化 max(min,stretch) 盒 90）——改读 HTML attr 固有宽
+        // （[`replaced_attr_intrinsic_width`]，canvas 位图尺寸最可靠）。min-content
+        // 通道不在本函数（cyclic % 贡献 0 现绿不动）；宽 auto 的 attr 传递走旧径
+        //（R5318 原判「永不 fill-stretch」对循环 % 失效即本臂存在理由）。
         let replaced_leaf_w = if box_node.is_replaced
             && matches!(box_node.writing_mode, zero_style_system::WritingModeValue::HorizontalTb)
             && replaced_leaf_intrinsic_enabled()
         {
-            let frame = box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
-            (box_node.width - frame).max(0.0)
+            let cyclic_pct_attr_w = own_style
+                .filter(|s| matches!(s.width, LengthValue::Percentage(_)))
+                .and_then(|_| box_node.node_id.and_then(|nid| doc.get(nid)))
+                .and_then(|n| match &n.kind {
+                    zero_dom::NodeKind::Element(e) => replaced_attr_intrinsic_width(e),
+                    _ => None,
+                });
+            if let Some(w) = cyclic_pct_attr_w {
+                w
+            } else {
+                let frame =
+                    box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
+                (box_node.width - frame).max(0.0)
+            }
         } else {
             0.0
         };
