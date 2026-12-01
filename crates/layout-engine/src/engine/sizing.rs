@@ -149,7 +149,6 @@ impl LayoutEngine {
             let is_inline_block = matches!(s.display, DisplayValue::InlineBlock)
                 && !b.is_flex_grid_item
                 && (kw_any_mode || content_kw(&s.width));
-            let is_inline_block_kw = is_inline_block && kw_any_mode;
             if !replaced_kw
                 && (!(is_flex_grid || is_block || is_inline_block)
                     || (!matches!(b.writing_mode, WritingModeValue::HorizontalTb) && !kw_any_mode))
@@ -382,17 +381,20 @@ impl LayoutEngine {
                 },
                 _ => None,
             };
-            // k201：inline-block 的 min/max-width:min-content 关键字目标 = 真 min-content
-            //（非 R1304 max-content 近似——Ahem 词文本 min≪max，近似会把 floor/cap 停在
-            // max-content 槽）。border-box 口径（block_min_content_width 同 raw）。
-            let ib_min_floor = is_inline_block_kw && matches!(s.min_width, LengthValue::MinContent);
-            let ib_min_cap = is_inline_block_kw && matches!(s.max_width, LengthValue::MinContent);
+            // k201→k202：min/max-width:min-content 关键字目标 = 真 min-content（非 R1304
+            // max-content 近似——Ahem 词文本 min≪max，近似会把 floor/cap 停在 max-content
+            // 槽）。k201 限 inline-block；k202 全域放开（float/flex item/block/abspos 同构
+            //——keyword-sizes-on-floated/flex-item 各页 min-width:min-content 行
+            // got=max-content+frame 实证近似停错槽）。border-box 口径
+            //（block_min_content_width 同 raw）。
+            let kw_min_floor = matches!(s.min_width, LengthValue::MinContent);
+            let kw_max_cap = matches!(s.max_width, LengthValue::MinContent);
             let need_min = mincontent_block
                 || is_fitcontent
                 || kw_min_fit_arg.is_some()
                 || kw_max_fit_arg.is_some()
-                || ib_min_floor
-                || ib_min_cap;
+                || kw_min_floor
+                || kw_max_cap;
             let min_intrinsic = if need_min && (is_block || is_inline_block) {
                 // width:min-content 的 used 值测量（mincontent_block，R5036/R1304）保持
                 // include_own 全口径——content-only 变体把 include_own=false 沿递归传播，
@@ -438,15 +440,16 @@ impl LayoutEngine {
                     None => max_c,
                 }
             };
-            // k201：inline-block min/max-width 关键字的 intrinsic 目标——min-content 形
-            // 用真 min-content（border-box 口径），其余形维持 intrinsic（块域 R1304 近似
-            // 口径不变，零行为增量）。fit-content(L)/bare 形仍走 fit_target。
-            let kw_min_intrinsic_target = if ib_min_floor {
+            // k201→k202：min/max-width 关键字的 intrinsic 目标——min-content 形用真
+            // min-content（border-box 口径），其余形维持 intrinsic（max-content 近似）。
+            // k201 限 inline-block；k202 全域（ib_min_floor/ib_min_cap 前提解除同上注）。
+            // fit-content(L)/bare 形仍走 fit_target。
+            let kw_min_intrinsic_target = if kw_min_floor {
                 min_intrinsic.unwrap_or(intrinsic)
             } else {
                 intrinsic
             };
-            let kw_max_intrinsic_target = if ib_min_cap {
+            let kw_max_intrinsic_target = if kw_max_cap {
                 min_intrinsic.unwrap_or(intrinsic)
             } else {
                 intrinsic
@@ -622,8 +625,12 @@ impl LayoutEngine {
                 // 风格写入须剥 frame；块域既有直写口径不变（零行为增量），
                 // keyword-sizes-on-inline-block 的 .test frame=10 需精确约束值。
                 let kw_frame = b.padding_left + b.padding_right + b.border_left + b.border_right;
+                // k201 限 inline-block；k202 全域——测量值为 border-box 口径，content-box
+                // 风格的 min/max 约束槽（taffy 求解期再加 pb_sum）写 raw 值即 frame 双加
+                //（keyword-sizes-on-floated/flex-item 各页 min/max-width:max/fit-content
+                // 行 got=oracle+frame 实证）。frame=0 恒等，块域既有绿页零增量。
                 let kw_constraint_units = |v: f32| -> f32 {
-                    if is_inline_block_kw && !matches!(style.box_sizing, taffy::style::BoxSizing::BorderBox) {
+                    if !matches!(style.box_sizing, taffy::style::BoxSizing::BorderBox) {
                         (v - kw_frame).max(0.0)
                     } else {
                         v

@@ -1100,3 +1100,5 @@ mod r5514_inline_cb_transparent_tests;
 mod r5515_grid_replaced_specified_pct_contribution_tests;
 mod r5518_inherit_fold_probe_tests;
 mod r5991_keyword_inline_block_kw_sizing_tests;
+/// k202：min/max-width 内容关键字钳制全域真值与 frame 口径（float/flex/block/abspos）。
+mod r5992_kw_min_max_width_domain_wide_tests;
