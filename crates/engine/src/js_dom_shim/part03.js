@@ -14472,8 +14472,64 @@
   // shadow 对 internals 不可见）。FIXME: sel-form 元素 proxy 换代后 WeakMap 章
   // miss（同 _ceUpgraded 已知近似，判据页全走 new/createElement handle 域）。
   var _ceInternalsAttached = new WeakMap(); // element proxy → internals object
+  var _ceInternalsHost = new WeakMap();     // internals object → 宿主元素 proxy（期2 ARIAMixin 委托）
   var _ceStateSets = new WeakMap();         // element proxy → CustomStateSet 实例
   var _ceInternalsAvailKeys = Object.create(null); // _elKey → true（attachInternals 已先行）
+  // 刀117c（wptfyi-dom A 簇期2，ARIAMixin on ElementInternals——WPT
+  // ElementInternals-accessibility［assert_inherits 50 名］＋ tentative 页 3 名）：
+  // ElementInternals.prototype aria*/role IDL 访问器**惰性安装**（part16 自包含
+  // IIFE 不可达本闭包 WeakMap——concat 序 part16 在 part03 后且仅消费 globalThis，
+  // 故首调 attachInternals 时安装）。语义全委托宿主元素 proxy 既有反射面（get
+  // trap aria/role 臂＋set trap k115 sink〔内容属性＋CEReactions〕＋
+  // _ZW_ARIA_EL_ATTRS Element 反射〔part01〕）——spec：ElementInternals 的
+  // ARIAMixin 成员与 Element 同构，反射目标为其关联元素的内容属性。
+  // https://html.spec.whatwg.org/multipage/custom-elements.html#elementinternals
+  // `ariaErrorMessageElement`（单数）spec 不存在（`_ZW_ARIA_EL_ATTRS` 头注同规，
+  // WPT 负断言 `in` 检查）——严禁入列。
+  var _k117AriaNames = [
+    'role',
+    'ariaActiveDescendantElement', 'ariaAtomic', 'ariaAutoComplete',
+    'ariaBrailleLabel', 'ariaBrailleRoleDescription', 'ariaBusy', 'ariaChecked',
+    'ariaColCount', 'ariaColIndex', 'ariaColSpan', 'ariaControlsElements',
+    'ariaCurrent', 'ariaDescribedByElements', 'ariaDetailsElements',
+    'ariaDisabled', 'ariaErrorMessageElements', 'ariaExpanded',
+    'ariaFlowToElements', 'ariaHasPopup', 'ariaHidden', 'ariaInvalid',
+    'ariaKeyShortcuts', 'ariaLabel', 'ariaLabelledByElements', 'ariaLevel',
+    'ariaLive', 'ariaModal', 'ariaMultiLine', 'ariaMultiSelectable',
+    'ariaOrientation', 'ariaOwnsElements', 'ariaPlaceholder', 'ariaPosInSet',
+    'ariaPressed', 'ariaReadOnly', 'ariaRelevant', 'ariaRequired',
+    'ariaRoleDescription', 'ariaRowCount', 'ariaRowIndex', 'ariaRowSpan',
+    'ariaSelected', 'ariaSetSize', 'ariaSort', 'ariaValueMax', 'ariaValueMin',
+    'ariaValueNow', 'ariaValueText',
+    // tentative 页（ElementInternals-accessibility.tentative）
+    'ariaColIndexText', 'ariaDescription', 'ariaRowIndexText',
+  ];
+  var _k117AriaInstalled = false;
+  function _zwInstallInternalsAria117() {
+    if (_k117AriaInstalled) return;
+    _k117AriaInstalled = true;
+    var proto117c = globalThis.ElementInternals ? globalThis.ElementInternals.prototype : null;
+    if (!proto117c) return;
+    for (var _i117c = 0; _i117c < _k117AriaNames.length; _i117c++) {
+      (function (name) {
+        try {
+          Object.defineProperty(proto117c, name, {
+            get: function () {
+              var host = _ceInternalsHost.get(this);
+              if (!host) return undefined;
+              try { return host[name]; } catch (_eG117c) { return undefined; }
+            },
+            set: function (v) {
+              var host = _ceInternalsHost.get(this);
+              if (!host) return;
+              try { host[name] = v; } catch (_eS117c) {}
+            },
+            enumerable: true, configurable: true
+          });
+        } catch (_eDp117c) {}
+      })(_k117AriaNames[_i117c]);
+    }
+  }
   function _zwAttachInternals117(sel, handle) {
     var proxy117 = _makeProxy(sel, handle);
     // spec step 2：customized built-in（is 值非空）→ NotSupportedError。
@@ -14556,6 +14612,8 @@
       enumerable: true, configurable: true
     });
     _ceInternalsAttached.set(proxy117, obj117);
+    _ceInternalsHost.set(obj117, proxy117);
+    _zwInstallInternalsAria117();
     return obj117;
   }
   function _ceRunCtor(ctor, el) {

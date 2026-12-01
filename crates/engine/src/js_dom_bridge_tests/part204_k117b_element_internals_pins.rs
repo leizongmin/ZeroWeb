@@ -260,3 +260,58 @@ fn attach_internals_new_path_single_body_k117b() {
     assert_eq!(parts[2], "allruns:4", "createElement 升级体仍每元素恰 1 次: {}", parts[2]);
     assert_eq!(parts[3], "createok:true", "createElement 双实例 internals 各自成功: {}", parts[3]);
 }
+
+/// ⑥ARIAMixin on ElementInternals（刀117c 期2）：assert_inherits 语义（非 own＋
+/// 原型链可达）＋串型 roundtrip（ariaLabel→aria-label 内容属性＋null 移除）＋role
+/// ＋CEReactions（observedAttributes 经宿主 k115 sink 派发）＋ariaErrorMessageElement
+/// 单数缺席（spec 不存在）＋tentative 三名在链＋EL 反射名在链＋多实例共享原型访问器。
+/// spec custom-elements.html#elementinternals（ARIAMixin）。
+#[test]
+fn internals_aria_mixin_k117c() {
+    let mut sandbox = k117b_sandbox!();
+    sandbox
+        .execute(
+            "globalThis.__k117bf = [];
+             customElements.define('k117c-a', class extends HTMLElement {
+               constructor() { super(); this.__i = this.attachInternals(); }
+             });
+             var ea = document.createElement('k117c-a');
+             var i = ea.__i;
+             globalThis.__k117bf.push('own:' + !Object.prototype.hasOwnProperty.call(i, 'ariaLabel')
+               + ':' + ('ariaLabel' in i));
+             i.ariaLabel = 'hi';
+             globalThis.__k117bf.push('str:' + (i.ariaLabel === 'hi') + ':' + ea.getAttribute('aria-label'));
+             i.ariaLabel = null;
+             globalThis.__k117bf.push('null:' + i.ariaLabel + ':' + ea.hasAttribute('aria-label'));
+             i.role = 'button';
+             globalThis.__k117bf.push('role:' + (i.role === 'button') + ':' + ea.getAttribute('role'));
+             var fired = 0;
+             customElements.define('k117c-b', class extends HTMLElement {
+               static get observedAttributes() { return ['aria-label']; }
+               constructor() { super(); this.__i = this.attachInternals(); }
+               attributeChangedCallback(n, o, v) { fired++; }
+             });
+             var eb = document.createElement('k117c-b');
+             eb.__i.ariaLabel = 'x';
+             globalThis.__k117bf.push('react:' + fired);
+             globalThis.__k117bf.push('neg:' + ('ariaErrorMessageElement' in i)
+               + ':' + ('ariaColIndexText' in i) + ':' + ('ariaDescription' in i)
+               + ':' + ('ariaRowIndexText' in i));
+             globalThis.__k117bf.push('el:' + ('ariaActiveDescendantElement' in i));
+             var ec = document.createElement('k117c-a');
+             globalThis.__k117bf.push('proto:' + (Object.getOwnPropertyDescriptor(
+               Object.getPrototypeOf(i), 'ariaLabel').get === Object.getOwnPropertyDescriptor(
+               Object.getPrototypeOf(ec.__i), 'ariaLabel').get));",
+        )
+        .unwrap();
+    let out = sandbox.execute("globalThis.__k117bf.join('|')").unwrap().value;
+    let parts: Vec<&str> = out.split('|').collect();
+    assert_eq!(parts[0], "own:true:true", "assert_inherits 语义（非 own＋原型链可达）: {}", parts[0]);
+    assert_eq!(parts[1], "str:true:hi", "ariaLabel set/get roundtrip＋内容属性落点: {}", parts[1]);
+    assert_eq!(parts[2], "null:null:false", "null 移除（attr 移除＋get null）: {}", parts[2]);
+    assert_eq!(parts[3], "role:true:button", "role roundtrip: {}", parts[3]);
+    assert_eq!(parts[4], "react:1", "CEReactions 经宿主 sink 派发: {}", parts[4]);
+    assert_eq!(parts[5], "neg:false:true:true:true", "ariaErrorMessageElement 缺席＋tentative 三名在链: {}", parts[5]);
+    assert_eq!(parts[6], "el:true", "EL 反射名在链: {}", parts[6]);
+    assert_eq!(parts[7], "proto:true", "多实例共享同一原型访问器: {}", parts[7]);
+}
