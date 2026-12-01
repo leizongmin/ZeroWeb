@@ -25,7 +25,7 @@ fn content_kw(v: &LengthValue) -> bool {
     )
 }
 
-fn resolve_sizing_definite_real_length(value: &LengthValue, style: &ComputedStyle) -> Option<f32> {
+pub(super) fn resolve_sizing_definite_real_length(value: &LengthValue, style: &ComputedStyle) -> Option<f32> {
     match value {
         LengthValue::Auto
         | LengthValue::Percentage(_)

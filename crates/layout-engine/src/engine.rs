@@ -246,6 +246,9 @@ use flex_collapse::apply_flex_collapsed_strut_migration;
 //（intrinsic/stretch/%/auto basis 表＋`size` 词元代换＋数学求值）。impl 块
 // 随 mod 激活，Self::apply_calc_size_basis_resolution 调用。
 mod calc_size;
+/// 刀 k210：替换元素 height:stretch 迁移真值（margin 扣减＋frame 剥离＋min/max
+/// 关键字迁移目标＋indefinite 父高退 auto 自然宽；css-sizing-4 §stretch-fit-sizing）。
+mod replaced_stretch;
 
 /// R5245 kill-switch 读取：`ZW_R109_ANON_NOFLOAT=0` 回退 R109 匿名块片段的 float 旗标
 /// 清除（pre-R5245：匿名块按映射宿主样式继承 float）。
@@ -820,6 +823,7 @@ impl LayoutEngine {
             caption: bool,
             flex_collapse_wrap: bool,
             calc_size: bool,
+            replaced_stretch: bool,
         }
         let sizing_targets = SizingTargets {
             intrinsic_kw_or_auto_float: false,
@@ -832,6 +836,7 @@ impl LayoutEngine {
             caption: false,
             flex_collapse_wrap: false,
             calc_size: false,
+            replaced_stretch: false,
         };
         let sizing_targets = {
             let mut t = sizing_targets;
@@ -917,6 +922,10 @@ impl LayoutEngine {
                 if s.calc_size_slots.is_some() {
                     t.calc_size = true;
                 }
+                // k210：替换元素 stretch 高迁移 pass（pass 内按 is_replaced 精筛）。
+                if matches!(s.height, LengthValue::Stretch) {
+                    t.replaced_stretch = true;
+                }
                 if t.intrinsic_kw_or_auto_float
                     && t.pct_height
                     && t.pct_box_side
@@ -926,6 +935,7 @@ impl LayoutEngine {
                     && t.block_kw
                     && t.caption
                     && t.calc_size
+                    && t.replaced_stretch
                     && any_collapse
                     && any_wrap_flex
                 {
@@ -1016,6 +1026,20 @@ impl LayoutEngine {
                 &dom_to_taffy,
                 styles,
                 doc,
+                &intrinsic_for_r695,
+            )
+        } else {
+            false
+        };
+        // k210：替换元素 stretch 高迁移（margin 扣减/frame 剥离/关键字迁移目标）——
+        // 与 intrinsic pass 同一 re-run 组，排列其后 last-write-wins（R5178 对 Stretch
+        // 高节点写 attr 回退目标，本 pass 真值覆写）。无 stretch 高页面整 pass 跳过。
+        let changed_replaced_stretch = if sizing_targets.replaced_stretch {
+            Self::apply_replaced_stretch_transfer(
+                &mut taffy_tree,
+                &root_box,
+                &dom_to_taffy,
+                styles,
                 &intrinsic_for_r695,
             )
         } else {
@@ -1200,6 +1224,7 @@ impl LayoutEngine {
             || changed_ar_container
             || changed_ar_flex_cross
             || changed_block_kw
+            || changed_replaced_stretch
             || changed_hoisted_item
             || changed_calc_size
         {
@@ -2025,6 +2050,22 @@ impl LayoutEngine {
         // T112 探针 flush：一行 layoutprobe 记录（含量测面⑤跨带样式差分），
         // 禁用短路零开销；t 与 frame 行同钟域供分析器配对。
         layout_probe::flush(doc, styles);
+
+        // FIXME(k208-probe) 临时探针：终树 flex item 盒 dump（收证后撤）。
+        if std::env::var("ZW_K208_TRACE").as_deref() == Ok("1") {
+            fn dump(boxes: &[crate::types::LayoutBox], depth: usize) {
+                for b in boxes {
+                    eprintln!(
+                        "K208-FINAL d={} box={:p} h={}/{} w={}/{} flex={:?}",
+                        depth, b, b.height, b.content_height, b.width, b.content_width, b.is_absolute
+                    );
+                    if depth < 3 {
+                        dump(&b.children, depth + 1);
+                    }
+                }
+            }
+            dump(std::slice::from_ref(&root_box), 0);
+        }
 
         LayoutResult {
             root: std::sync::Arc::new(root_box),
