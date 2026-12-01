@@ -206,12 +206,16 @@ const S10K17_MEL_REGION_QUERY_PINS_JS: &str = r##"
   cf9.getElementsByClassName('click')[0].click();
   chk(eq(globalThis.__k17acts.length, 1, '⑨-b 仅 child form 激活'));
   chk(isTrue(globalThis.__k17acts[0] === cf9, '⑨-b child identity'));
-  // ⑨-c reset input click → form onreset 属性激活
+  // ⑨-c reset input click → form onreset 属性激活。刀117d 起 reset 按钮激活臂走
+  // 微任务全算法单点派发（HTML #the-reset-algorithm 按钮激活臂；WPT
+  // form-reset-callback.html「Clicking a reset button invokes formResetCallback
+  // in a microtask」oracle），同步断言面移至排空后校验段（Late 执行段，Rust 侧
+  // 第二次 execute 借 execute 末尾 microtask checkpoint 排空）。
   globalThis.__k18acts = [];
   var rf9 = mount9(kids[1], kids18[0]);
+  globalThis.__k117ResetFormId = rf9;
   rf9.getElementsByClassName('click')[0].click();
-  chk(eq(globalThis.__k18acts.length, 1, '⑨-c reset acts len'));
-  chk(isTrue(globalThis.__k18acts[0] === rf9, '⑨-c form identity'));
+  globalThis.__k117ResetSyncLen = globalThis.__k18acts.length;
   // ⑨-d summary click → details ontoggle 属性激活 + open 翻转
   globalThis.__k18acts = [];
   var d9 = mount9(kids[1], kids18[2]);
@@ -240,6 +244,23 @@ const S10K17_MEL_REGION_QUERY_PINS_JS: &str = r##"
 })()
 "##;
 
+// ⑨-c Late 排空后校验段：第一次 execute 末尾 microtask checkpoint 排空 reset 按钮
+// 微任务全算法单点派发（刀117d 形），此处断言 onreset 恰一发＋form identity。
+const S10K17_RESET_MICROTASK_LATE_JS: &str = r##"
+(function () {
+  var fails = [];
+  var acts = globalThis.__k18acts || [];
+  // __k18acts 为 ⑨-c…⑨-f 共享累加器，此处只按 rf9 身份计数；syncLen===0 钉
+  // 「非同步派发」（微任务面），count===1 钉「恰单发」（刀117d 反双派发面）。
+  var syncLen = globalThis.__k117ResetSyncLen;
+  var cnt = 0;
+  for (var i = 0; i < acts.length; i++) if (acts[i] === globalThis.__k117ResetFormId) cnt++;
+  if (syncLen !== 0) fails.push('FAIL:⑨-c-mt sync dispatch(' + syncLen + '!=0)');
+  if (cnt !== 1) fails.push('FAIL:⑨-c-mt reset acts count(' + cnt + '!=1)');
+  return fails.length ? fails.join('; ') : 'PASS';
+})()
+"##;
+
 #[test]
 fn test_s10k17_mel_region_query_pins() {
     use std::sync::{Arc, Mutex};
@@ -263,4 +284,10 @@ fn test_s10k17_mel_region_query_pins() {
         Err(e) => panic!("s10k17 execute error: {}", e),
     };
     assert_eq!(verdict, "PASS", "s10k17 MEl 区域查询并查钉测失败：{}", verdict);
+    // ⑨-c 微任务时序面：第一段 execute 末尾 checkpoint 已排空 reset 派发。
+    let late = match sandbox.execute(S10K17_RESET_MICROTASK_LATE_JS) {
+        Ok(v) => v.value,
+        Err(e) => panic!("s10k17 late execute error: {}", e),
+    };
+    assert_eq!(late, "PASS", "s10k17 ⑨-c-mt reset 微任务时序钉测失败：{}", late);
 }

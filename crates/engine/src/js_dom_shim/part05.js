@@ -18529,6 +18529,9 @@
   function _formControls(sel, handle) {
     var controls = [];
     if (!sel && !handle) return controls;
+    // 刀117d：本 form 的规范 proxy 身份（owner === 比较锚——attr getElementById 命中
+    // 与祖先 climb 双路解析经 _zwCeFormOwner117，命中对象须即本 proxy）。
+    var formProxy117 = sel ? _wrapSelector(sel) : _makeProxy(null, handle);
     // t8f（siteopt bilibili r1）：host 视图（`with_query_view_doc`）**不应用 handle 链
     // mutation**（callbacks.rs 应用范围注释）——同 turn createElement+appendChild 的
     // 控件对 `__zw_form_controls` 失明，hydration 场景 namedItem miss → 站点恢复路径
@@ -18557,6 +18560,20 @@
         var k = kids[i];
         if (!k || k.nodeType !== 1) continue;
         if (k.tagName === 'FORM') continue;
+        // 刀117d：CE 臂——升级后 form-associated custom element（owner===本 form，
+        // attr/祖先统一 owner 解析）入集合（HTML #form-associated-custom-elements
+        // listed 扩展；callback 页 trap 面 form1.elements[1]===pd1 钉面）。融合视图
+        // 下子节点可为 plain 产物（无 sel/handle）——_zwCeIsFace117 registry 解析
+        // 与 _ceUpgraded 章对双形态同真。
+        var kTag117 = String(k.tagName || '');
+        if (kTag117.indexOf('-') >= 0) {
+          try {
+            if (_zwCeIsFace117(k) && _ceUpgraded.get(k)
+                && _zwCeFormOwner117(k) === formProxy117) push(k);
+          } catch (_e117tc) {}
+          walk(k);
+          continue;
+        }
         if (_formControlTags[k.tagName]) {
           var formAttr = null;
           try { formAttr = k.getAttribute('form'); } catch (_eF) {}
@@ -18627,6 +18644,38 @@
       } catch (_e) {}
     }
     try { walk(sel ? _wrapSelector(sel) : _makeProxy(null, handle)); } catch (_e) {}
+    // 刀117d：attr 跨树关联 FACE 补集——树外 [form] 元素扫描（walk 子树不可达；
+    // callback 页 form2.elements [pd2, input, select, pd3] 文档序钉面）。registry
+    // 解析零成本 miss，内建控件不受影响。
+    try {
+      if (formProxy117 && typeof globalThis.document.querySelectorAll === 'function') {
+        var ext117 = globalThis.document.querySelectorAll('[form]');
+        for (var ei117 = 0; ext117 && ei117 < ext117.length; ei117++) {
+          var e117 = ext117[ei117];
+          if (!e117 || e117.nodeType !== 1) continue;
+          try {
+            if (_zwCeIsFace117(e117) && _ceUpgraded.get(e117)
+                && _zwCeFormOwner117(e117) === formProxy117) push(e117);
+          } catch (_e117ex) {}
+        }
+      }
+    } catch (_e117ext) {}
+    // 刀117d：三源（host 列表/walk/FACE 补集）文档序稳定化——cDP 近序插入排序
+    //（控制数小；PRECEDING 位才换位，DISCONNECTED/EQUIVALENT 保源序防误排）。
+    try {
+      for (var si117 = 1; si117 < controls.length; si117++) {
+        var cur117 = controls[si117];
+        var sj117 = si117 - 1;
+        while (sj117 >= 0) {
+          var cmp117 = 0;
+          try { cmp117 = controls[sj117].compareDocumentPosition(cur117) | 0; } catch (_e117cdp) { cmp117 = 0; }
+          if (!(cmp117 & 2)) break; // 非 PRECEDING（含 FOLLOWING/断连/等价）→ 已序
+          controls[sj117 + 1] = controls[sj117];
+          controls[sj117] = cur117;
+          sj117--;
+        }
+      }
+    } catch (_e117sort) {}
     return controls;
   }
 
@@ -18722,6 +18771,14 @@
       for (var i = 0; i < kids.length; i++) {
         var k = kids[i];
         if (!k || k.nodeType !== 1) continue;
+        // 刀117d：CE 臂——升级后 FACE 即 listed（fieldset.elements 无 form owner
+        // 条件，HTML #dom-fieldset-elements；callback 页 fs1/fs2.elements 钉面）。
+        var kTag117 = String(k.tagName || '');
+        if (kTag117.indexOf('-') >= 0) {
+          try { if (_zwCeIsFace117(k) && _ceUpgraded.get(k)) out.push(k); } catch (_e117fsc) {}
+          walkFs(k);
+          continue;
+        }
         if (_formControlTags[k.tagName]) {
           var _fsImg = false;
           if (k.tagName === 'INPUT') {

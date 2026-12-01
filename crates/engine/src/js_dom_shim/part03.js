@@ -14530,6 +14530,512 @@
       })(_k117AriaNames[_i117c]);
     }
   }
+  // 刀117d（wptfyi-dom A 簇期3，form-associated 关联核心——WPT custom-elements/
+  // form-associated 族 ~104F：callbacks/collections/owner/internals form 域）：
+  // https://html.spec.whatwg.org/multipage/custom-elements.html#document-tree-of-elements
+  // （form-associated custom element 的 form owner 解析与 formAssociatedCallback
+  // 生命周期）。trap/plain 双世界共用表与安装器；plain 世界（innerHTML 解析产物
+  // _zwMEl）经 HTMLElement.prototype 臂进入（probe117d v5-v8 实证：解析产物与
+  // createElement 产物共享原型链但前者无 trap，attachInternals 仅 trap 可达）。
+  var _ceFormOwnerSeen = new WeakMap(); // 元素 → 上次派发 owner（undefined=未派发过）
+  var _ceFormStateVals = new WeakMap(); // 宿主元素 → { value, message }（setFormValue 状态）
+  var _ceValidityStore = new WeakMap(); // 宿主元素 → { flags, message }（setValidity 状态，期3 最小面）
+  // FACE 登记表（升级尾入册）：移除/form id 变化的全局 owner 重扫面——元素脱离
+  // 文档后 querySelectorAll('[form]') 不再可达（callback 页「container.innerHTML=''
+  // → attr 关联 FACE history +null」触发于 form 后续移除），spec 以全元素表承载
+  //（HTML #form-associated-custom-elements reset-the-form-owner 反应）。数组强引用
+  // 仅页面生命周期（wpt-runner 每页独立沙箱，规模 = FACE 数，corpus 无 CE 页恒空）。
+  var _ceFaceLiveEls117 = [];
+  var _ceFaceLiveSeen117 = new WeakSet();
+  function _zwCeFaceRegister117(el) {
+    try {
+      if (_ceFaceLiveSeen117.has(el)) return;
+      _ceFaceLiveSeen117.add(el);
+      _ceFaceLiveEls117.push(el);
+    } catch (_eReg117d) {}
+  }
+  // 全局 owner 重扫（cutEl = 正在摘除的子树根，预 unlink 调用——解析按摘后树仿真）。
+  function _zwCeSweepFormOwners117(cutEl) {
+    for (var si = 0; si < _ceFaceLiveEls117.length; si++) {
+      var se = _ceFaceLiveEls117[si];
+      if (!se) continue;
+      try { _zwCeFormAssocNotify117(se, cutEl); } catch (_eSw117d) {}
+    }
+  }
+  // id → FORM 解析（engine getElementById 优先；miss 时 JS 树走查兜底——innerHTML
+  // 解析产物在宿主 apply 前的 pending 窗内 engine 视图不可见（probe117d 钉⑦ x2
+  // 升级时点实证：升级 walk 先于宿主 attach，documentElement 走查同样 miss），
+  // 兜底先走元素自身根子树（产品内部链可达），miss 再文档根；文档序首个 id 命中）。
+  function _zwCeFormById117(idAttr, el) {
+    var t = null;
+    try { t = globalThis.document.getElementById(String(idAttr)); } catch (_eId117d) { t = null; }
+    if (t && typeof t === 'object') {
+      var tg = '';
+      try { tg = String(t.tagName || '').toUpperCase(); } catch (_eTg117d) { tg = ''; }
+      if (tg === 'FORM') return t;
+    }
+    var roots117 = [];
+    if (el && typeof el === 'object') {
+      var top117 = el, gTop = 0;
+      while (top117 && gTop++ < 64) {
+        var p117 = null;
+        try { p117 = top117.parentNode; } catch (_eTp117d) { p117 = null; }
+        if (!p117) break;
+        top117 = p117;
+      }
+      roots117.push(top117);
+    }
+    try { roots117.push(globalThis.document.documentElement); } catch (_eRd117d) {}
+    for (var ri117 = 0; ri117 < roots117.length; ri117++) {
+      var rootD = roots117[ri117];
+      if (!rootD || typeof rootD !== 'object') continue;
+      var hit = null;
+      _zwPlainWalkEls117(rootD, function (n) {
+        if (hit) return false;
+        var tg2 = '';
+        try { tg2 = String(n.tagName || '').toUpperCase(); } catch (_eTg2d) { tg2 = ''; }
+        if (tg2 !== 'FORM') return true;
+        var nid = null;
+        try { nid = n.getAttribute('id'); } catch (_eNg117d) { nid = null; }
+        if (nid === String(idAttr)) { hit = n; return false; }
+        return true;
+      });
+      if (hit) return hit;
+    }
+    return null;
+  }
+  // id → 任意元素解析（labelable for= 路——同 pending 兜底语义）。
+  function _zwPlainGetById117(idAttr, el) {
+    var t = null;
+    try { t = globalThis.document.getElementById(String(idAttr)); } catch (_eGid117p) { t = null; }
+    if (t && typeof t === 'object') return t;
+    var rootsP = [];
+    if (el && typeof el === 'object') {
+      var topP = el, gTopP = 0;
+      while (topP && gTopP++ < 64) {
+        var pP = null;
+        try { pP = topP.parentNode; } catch (_eTp117p) { pP = null; }
+        if (!pP) break;
+        topP = pP;
+      }
+      rootsP.push(topP);
+    }
+    try { rootsP.push(globalThis.document.documentElement); } catch (_eRd117p) {}
+    for (var riP = 0; riP < rootsP.length; riP++) {
+      var rootP = rootsP[riP];
+      if (!rootP || typeof rootP !== 'object') continue;
+      var hitP = null;
+      _zwPlainWalkEls117(rootP, function (n) {
+        if (hitP) return false;
+        var nid = null;
+        try { nid = n.getAttribute('id'); } catch (_eNg117p) { nid = null; }
+        if (nid === String(idAttr)) { hitP = n; return false; }
+        return true;
+      });
+      if (hitP) return hitP;
+    }
+    return null;
+  }
+  // FACE 判定：registry entry.formAssociated（define 时捕获——本文件 _ceDefine
+  // `var _ceFAVal = ctor.formAssociated` 面）＋scoped registry 解析同升级 walk 口径。
+  function _zwCeResolveEntry117(el) {
+    var tagLc = '';
+    try { tagLc = String(el.tagName || '').toLowerCase(); } catch (_eTag117d) { return null; }
+    if (!tagLc) return null;
+    var entry = null;
+    try {
+      entry = (typeof _zwCeResolveRegistryEntry === 'function')
+        ? _zwCeResolveRegistryEntry(el, tagLc, null) : null;
+    } catch (_eRes117d) { entry = null; }
+    if (!entry) entry = _ce_registry[tagLc];
+    return entry || null;
+  }
+  function _zwCeIsFace117(el) {
+    var entry = _zwCeResolveEntry117(el);
+    return !!(entry && entry.formAssociated);
+  }
+  // form owner 解析（HTML #dom-elementinternals-form）：form 内容属性在场 → 文档
+  // ID 查找命中 FORM → 该 form；在场未命中（含非法 id/空串）→ null（**不回落**
+  // 祖先——form-associated-callback「setAttribute('form','invalid') → null」钉面）；
+  // 属性缺席 → 最近祖先 FORM（parentNode 链上行 ≤64 跳——与 _ceConnKeyFor 同守卫形）。
+  // cutEl（可选）：预 unlink 断开派发语境——摘除子树根。attr 命中或祖先链穿过
+  // cutEl（含命中对象即 cutEl）→ 摘后该元素离树，owner 按 null 仿真（callback 页
+  // 「pd1.remove() → history +null」「form 连子移除 → 子 owner null」双钉面；
+  // _ceApplyConn 断开 walk 走 unlink 前，祖先链还在）。
+  function _zwCeFormOwner117(el, cutEl) {
+    function _cutContains(t) {
+      if (cutEl == null) return false;
+      var c = t, g = 0;
+      while (c && g++ < 64) {
+        if (c === cutEl) return true;
+        try { c = c.parentNode; } catch (_eCc117d) { return false; }
+      }
+      return false;
+    }
+    var attr = null;
+    try { attr = el.getAttribute('form'); } catch (_eAttr117d) { attr = null; }
+    if (attr != null) {
+      var t = _zwCeFormById117(attr, el);
+      if (t && typeof t === 'object' && !_cutContains(t)) {
+        return t; // _zwCeFormById117 已保证 tag === FORM
+      }
+      return null;
+    }
+    var cur = el, hops = 0;
+    while (cur && hops++ < 64) {
+      if (cur === cutEl) return null; // 祖先链进摘除子树根 → 摘后离树
+      try { cur = cur.parentNode; } catch (_eUp117d) { return null; }
+      if (!cur || typeof cur !== 'object') return null;
+      var tg2 = '';
+      try { tg2 = String(cur.tagName || '').toUpperCase(); } catch (_eTg2d) { tg2 = ''; }
+      if (tg2 === 'FORM') return cur;
+    }
+    return null;
+  }
+  // formAssociatedCallback 生命周期派发（HTML #form-associated-custom-elements）：
+  // 升级尾（_ceRunCtor 尾钩）/ owner 变更（form 内容属性写、remove 摘除、form id
+  // 变化重扫）调用。规则：未派发过（seen undefined）且 owner 非空 → 派发
+  //（ownerless-at-upgrade 不派——callback 页「history []」钉面）；已派发过且 owner
+  // 变化（含 →null）→ 派发。
+  function _zwCeFormAssocNotify117(el, cutEl) {
+    var entry = _zwCeResolveEntry117(el);
+    if (!entry || !entry.formAssociated) return;
+    var owner = _zwCeFormOwner117(el, cutEl);
+    var seen = _ceFormOwnerSeen.get(el);
+    var changed = (seen === undefined) ? (owner != null) : (owner !== seen);
+    if (!changed) return;
+    _ceFormOwnerSeen.set(el, owner);
+    var proto = entry.ctor && entry.ctor.prototype;
+    var cb = proto && proto.formAssociatedCallback;
+    if (typeof cb === 'function') {
+      try { cb.call(el, owner); } catch (_eCb117d) {}
+    }
+  }
+  // formResetCallback 派发（对集合内全部 FACE；HTML #the-reset-algorithm：内建控件
+  // 复位**之后**——reset-callback 页 output 值钉面）。调用方保证时序（form.reset()
+  // 同步尾 / reset 按钮 click 微任务尾）。
+  function _zwCeFireResetCallbacks117(controls) {
+    for (var _i117d = 0; controls && _i117d < controls.length; _i117d++) {
+      var _c117d = controls[_i117d];
+      if (!_c117d || !_zwCeIsFace117(_c117d)) continue;
+      var _e117d = _zwCeResolveEntry117(_c117d);
+      var _pr117d = _e117d && _e117d.ctor && _e117d.ctor.prototype;
+      var _cb117d = _pr117d && _pr117d.formResetCallback;
+      if (typeof _cb117d === 'function') {
+        try { _cb117d.call(_c117d); } catch (_eRcb117d) {}
+      }
+    }
+  }
+  // labelable 判定（plain 元素面——七内建 tag＋type=hidden 排除＋升级后 FACE）。
+  function _zwIsLabelablePlain117(el) {
+    var tag = '';
+    try { tag = String(el.tagName || '').toUpperCase(); } catch (_eLb117d) { return false; }
+    if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'METER' || tag === 'OUTPUT'
+        || tag === 'PROGRESS' || tag === 'SELECT' || tag === 'TEXTAREA') {
+      if (tag === 'INPUT') {
+        var hTy = null;
+        try { hTy = el.getAttribute('type'); } catch (_eHty117d) { hTy = null; }
+        if (String(hTy == null ? '' : hTy).toLowerCase() === 'hidden') return false;
+      }
+      return true;
+    }
+    return _zwCeIsFace117(el);
+  }
+  // labeled control 算法（plain 面——for 属性优先 getElementById＋labelable（含
+  // FACE）；无 for → 子树树序首个 labelable 后代）。与 part04 `_zwLabeledControl`
+  // 同构，读源换 plain 节点（getAttribute/childNodes 直读——解析产物无 sel/handle）。
+  function _zwLabeledControlPlain117(labelEl) {
+    var fRaw = null;
+    try { fRaw = labelEl.getAttribute('for'); } catch (_eFor117d) { fRaw = null; }
+    if (fRaw != null && fRaw !== '') {
+      var cand = null;
+      try { cand = _zwPlainGetById117(String(fRaw), labelEl); } catch (_eGet117d) { cand = null; }
+      if (cand && typeof cand === 'object') {
+        try { if (_zwIsLabelablePlain117(cand)) return cand; } catch (_eLb2d) {}
+      }
+      return null;
+    }
+    var flat = [];
+    (function _zwLcPlainWalk(n, depth) {
+      if (!n || depth > 64) return;
+      var ks = null;
+      try { ks = n.childNodes; } catch (_eK117d) { ks = null; }
+      if (!ks || !ks.length) return;
+      for (var i = 0; i < ks.length; i++) {
+        var c = ks[i];
+        if (!c || c.nodeType !== 1) continue;
+        flat.push(c);
+        _zwLcPlainWalk(c, depth + 1);
+      }
+    })(labelEl, 0);
+    for (var di = 0; di < flat.length; di++) {
+      try { if (_zwIsLabelablePlain117(flat[di])) return flat[di]; } catch (_eLb3d) {}
+    }
+    return null;
+  }
+  // internals.labels（plain 面）：文档 label 扫描，labeled control === 宿主收集
+  // （文档序——querySelectorAll 序）； NodeList 印记经 R159/R198 `__zwNL`。
+  function _zwInternalsLabelsPlain117(hostEl) {
+    var out = [];
+    var labels = null;
+    try { labels = globalThis.document.querySelectorAll('label'); } catch (_eQs117d) { labels = null; }
+    for (var i = 0; labels && i < labels.length; i++) {
+      var L = labels[i];
+      if (!L || typeof L !== 'object') continue;
+      try {
+        var ctl = _zwLabeledControlPlain117(L);
+        if (ctl === hostEl) out.push(L);
+      } catch (_eCtl117d) {}
+    }
+    try { out.__zwNL = true; } catch (_eNl117d) {}
+    return out;
+  }
+  // ElementInternals form 域成员共享安装（trap/plain 双工厂共用——语义全同，宿主
+  // 元素经 hostOf 取）。非 form-associated FACE 门全成员 NotSupportedError
+  //（ElementInternals-NotSupportedError/labels/form 三页钉面）。
+  // https://html.spec.whatwg.org/multipage/custom-elements.html#the-elementinternals-interface
+  function _zwInstallInternalsFormDomain117(obj117, hostOf) {
+    function _faceOrThrow(what) {
+      var host = hostOf();
+      if (!host || !_zwCeIsFace117(host)) {
+        _throwDom('NotSupportedError',
+          "Failed to execute '" + what + "' on 'ElementInternals': The target element is not a form-associated custom element.");
+      }
+      return host;
+    }
+    Object.defineProperty(obj117, 'setFormValue', {
+      value: function (state, message) {
+        var host = _faceOrThrow('setFormValue');
+        if (state == null) { _ceFormStateVals.delete(host); return; }
+        _ceFormStateVals.set(host, {
+          value: state,
+          message: message == null ? null : String(message),
+        });
+      },
+      writable: true, enumerable: true, configurable: true
+    });
+    Object.defineProperty(obj117, 'form', {
+      get: function () {
+        var host = _faceOrThrow('form');
+        return _zwCeFormOwner117(host);
+      },
+      enumerable: true, configurable: true
+    });
+    Object.defineProperty(obj117, 'labels', {
+      get: function () {
+        var host = _faceOrThrow('labels');
+        return _zwInternalsLabelsPlain117(host);
+      },
+      enumerable: true, configurable: true
+    });
+    // setValidity（期3 最小面：flags dict 存储＋message＋anchor 子树校验；约束
+    // 联动/reportValidity UI 面 k117e 续——FIXME: anchor 提示 UI 不实现）。
+    Object.defineProperty(obj117, 'setValidity', {
+      value: function (flags, message, anchor) {
+        var host = _faceOrThrow('setValidity');
+        var f = {};
+        var keys = ['valueMissing', 'typeMismatch', 'patternMismatch', 'tooLong',
+          'tooShort', 'rangeUnderflow', 'rangeOverflow', 'stepMismatch', 'badInput'];
+        var any = false;
+        if (flags && typeof flags === 'object') {
+          for (var ki = 0; ki < keys.length; ki++) {
+            var v = false;
+            try { v = !!flags[keys[ki]]; } catch (_eF117d) { v = false; }
+            f[keys[ki]] = v;
+            if (v) any = true;
+          }
+        }
+        var m = (message == null) ? '' : String(message);
+        if (any && m === '') {
+          throw new TypeError(
+            "Failed to execute 'setValidity' on 'ElementInternals': A validation message is required when a validity state is marked as true.");
+        }
+        if (anchor != null) {
+          var found = false, cur = anchor, hops = 0;
+          while (cur && hops++ < 64) {
+            if (cur === host) { found = true; break; }
+            try { cur = cur.parentNode; } catch (_eAnc117d) { break; }
+          }
+          if (!found) {
+            throw new TypeError(
+              "Failed to execute 'setValidity' on 'ElementInternals': The given anchor is not a descendant of the target element.");
+          }
+        }
+        _ceValidityStore.set(host, { flags: f, message: m, any: any, has: true });
+      },
+      writable: true, enumerable: true, configurable: true
+    });
+    Object.defineProperty(obj117, 'willValidate', {
+      get: function () {
+        var host = _faceOrThrow('willValidate');
+        var dis = null;
+        try { dis = host.getAttribute('disabled'); } catch (_eDis117d) { dis = null; }
+        return dis == null;
+      },
+      enumerable: true, configurable: true
+    });
+    Object.defineProperty(obj117, 'validity', {
+      get: function () {
+        var host = _faceOrThrow('validity');
+        var st = _ceValidityStore.get(host);
+        var o = {
+          valueMissing: false, typeMismatch: false, patternMismatch: false,
+          tooLong: false, tooShort: false, rangeUnderflow: false,
+          rangeOverflow: false, stepMismatch: false, badInput: false,
+          customError: false, valid: true
+        };
+        if (st && st.has) {
+          var keys = ['valueMissing', 'typeMismatch', 'patternMismatch', 'tooLong',
+            'tooShort', 'rangeUnderflow', 'rangeOverflow', 'stepMismatch', 'badInput'];
+          var any = false;
+          for (var ki = 0; ki < keys.length; ki++) {
+            o[keys[ki]] = !!(st.flags && st.flags[keys[ki]]);
+            if (o[keys[ki]]) any = true;
+          }
+          o.customError = st.message !== '';
+          any = any || o.customError;
+          o.valid = !any;
+        }
+        return o;
+      },
+      enumerable: true, configurable: true
+    });
+    Object.defineProperty(obj117, 'validationMessage', {
+      get: function () {
+        var host = _faceOrThrow('validationMessage');
+        var st = _ceValidityStore.get(host);
+        return (st && st.has) ? (st.message || '') : '';
+      },
+      enumerable: true, configurable: true
+    });
+    Object.defineProperty(obj117, 'checkValidity', {
+      value: function () {
+        _faceOrThrow('checkValidity');
+        var host = hostOf();
+        var st = _ceValidityStore.get(host);
+        var valid = !(st && st.has && ((st.any) || st.message !== ''));
+        if (!valid) {
+          // spec：checkValidity 失败派发 invalid 事件（cancelable=false）。
+          try {
+            var ev = (typeof _makeEvent === 'function')
+              ? _makeEvent('invalid', { bubbles: false, cancelable: false }) : null;
+            if (ev && typeof host.dispatchEvent === 'function') host.dispatchEvent(ev);
+          } catch (_eInv117d) {}
+        }
+        return valid;
+      },
+      writable: true, enumerable: true, configurable: true
+    });
+    Object.defineProperty(obj117, 'reportValidity', {
+      value: function () {
+        _faceOrThrow('reportValidity');
+        var host = hostOf();
+        var st = _ceValidityStore.get(host);
+        var valid = !(st && st.has && ((st.any) || st.message !== ''));
+        if (!valid) {
+          try {
+            var ev2 = (typeof _makeEvent === 'function')
+              ? _makeEvent('invalid', { bubbles: false, cancelable: false }) : null;
+            if (ev2 && typeof host.dispatchEvent === 'function') host.dispatchEvent(ev2);
+          } catch (_eInv2d) {}
+        }
+        return valid;
+      },
+      writable: true, enumerable: true, configurable: true
+    });
+  }
+  // plain 世界 attachInternals（innerHTML/insertAdjacentHTML 解析产物——_zwMEl
+  // 世界无 sel/handle，章门/键全走元素对象身份：_ceUpgraded 章升级 walk 直盖章
+  // 本对象；_ceConnKeyFor 兜 'plain:'+__zwPlainCeId）。
+  function _zwAttachInternalsPlain117(el) {
+    var isN = null;
+    try { isN = el.getAttribute('is'); } catch (_eIs117dp) { isN = null; }
+    if (isN) {
+      _throwDom('NotSupportedError',
+        "Failed to execute 'attachInternals' on 'Element': This element is a customized built-in element.");
+    }
+    var entry117 = _zwCeResolveEntry117(el);
+    if (!entry117) {
+      _throwDom('NotSupportedError',
+        "Failed to execute 'attachInternals' on 'Element': This element does not have a custom element definition.");
+    }
+    var dis117 = entry117.disabledFeatures;
+    if (dis117 && typeof dis117.indexOf === 'function' && dis117.indexOf('internals') >= 0) {
+      _throwDom('NotSupportedError',
+        "Failed to execute 'attachInternals' on 'Element': This element has 'internals' in disabledFeatures.");
+    }
+    if (!_ceUpgraded.get(el)) {
+      _throwDom('NotSupportedError',
+        "Failed to execute 'attachInternals' on 'Element': attachInternals cannot be called before the custom element constructor has run.");
+    }
+    if (_ceInternalsAttached.get(el)) {
+      _throwDom('NotSupportedError',
+        "Failed to execute 'attachInternals' on 'Element': attachInternals has already been called on this element.");
+    }
+    var obj117 = Object.create(globalThis.ElementInternals
+      ? globalThis.ElementInternals.prototype : Object.prototype);
+    var key117 = _ceConnKeyFor(el);
+    _ceInternalsAvailKeys[key117] = true;
+    // internals.shadowRoot（plain 面）：plain attachShadow（part05 工厂面）产物直读；
+    // available-to-internals 期3 精化挂账（plain closed root 不经本 getter——FIXME:
+    // _shadowHandleMeta availInternals 旗为 trap 域机器）。
+    Object.defineProperty(obj117, 'shadowRoot', {
+      get: function () {
+        var sr = null;
+        try { sr = el.shadowRoot; } catch (_eSr117dp) { sr = null; }
+        return (sr && typeof sr === 'object') ? sr : null;
+      },
+      enumerable: true, configurable: true
+    });
+    Object.defineProperty(obj117, 'states', {
+      get: function () {
+        var s117 = _ceStateSets.get(el);
+        if (!s117) {
+          s117 = new Set();
+          try {
+            if (globalThis.CustomStateSet && globalThis.CustomStateSet.prototype) {
+              Object.setPrototypeOf(s117, globalThis.CustomStateSet.prototype);
+            }
+          } catch (_eSp117dp) {}
+          _ceStateSets.set(el, s117);
+        }
+        return s117;
+      },
+      enumerable: true, configurable: true
+    });
+    _ceInternalsAttached.set(el, obj117);
+    _ceInternalsHost.set(obj117, el);
+    _zwInstallInternalsFormDomain117(obj117, function () { return el; });
+    _zwInstallInternalsAria117();
+    return obj117;
+  }
+  // 刀117d plain 世界 HTMLElement 原型安装（attachInternals + labels IDL 面）。
+  // trap 世界 proxy 的 get trap 臂先于原型命中（part04），零重叠可达；非 labelable
+  // 非 FACE 读 labels → undefined（labelable-elements 负面）。
+  (function _zwInstall117dHtmlProto() {
+    var P = null;
+    try { P = globalThis.HTMLElement && globalThis.HTMLElement.prototype; } catch (_eHp117d) { P = null; }
+    if (!P) return;
+    if (!Object.prototype.hasOwnProperty.call(P, 'attachInternals')) {
+      try {
+        Object.defineProperty(P, 'attachInternals', {
+          value: function () { return _zwAttachInternalsPlain117(this); },
+          writable: true, enumerable: true, configurable: true
+        });
+      } catch (_eAi117d) {}
+    }
+    if (!Object.prototype.hasOwnProperty.call(P, 'labels')) {
+      try {
+        Object.defineProperty(P, 'labels', {
+          get: function () {
+            if (_zwIsLabelablePlain117(this)) return _zwInternalsLabelsPlain117(this);
+            return undefined;
+          },
+          enumerable: true, configurable: true
+        });
+      } catch (_eLb117dp) {}
+    }
+  })();
   function _zwAttachInternals117(sel, handle) {
     var proxy117 = _makeProxy(sel, handle);
     // spec step 2：customized built-in（is 值非空）→ NotSupportedError。
@@ -14613,6 +15119,11 @@
     });
     _ceInternalsAttached.set(proxy117, obj117);
     _ceInternalsHost.set(obj117, proxy117);
+    // 刀117d：form 域成员（setFormValue/form/labels/setValidity/validity/…）——
+    // hostOf 经 _ceInternalsHost 反查宿主 proxy，语义与 plain 工厂共享。
+    _zwInstallInternalsFormDomain117(obj117, function () {
+      return _ceInternalsHost.get(obj117);
+    });
     _zwInstallInternalsAria117();
     return obj117;
   }
@@ -14667,6 +15178,15 @@
     // 缺陷首轮实证）：base 的初始 attr 派发由非法 ctor 重放携带，P13 消灭重放后各升级面
     // 须自带此步——否则克隆/innerHTML 面丢失组件属性初始化回调（lit/stencil 依赖该路径）。
     _ceFireInitialAttrChanges(el, ctor);
+    // 刀117d：FACE 登记＋formAssociatedCallback 升级尾派发（owner 已就位——解析
+    // 产物/innerHTML 树内升级宿主链可达；createElement 产物 owner=null 不派）。
+    try {
+      var _e117up = _zwCeResolveEntry117(el);
+      if (_e117up && _e117up.formAssociated) {
+        _zwCeFaceRegister117(el);
+        _zwCeFormAssocNotify117(el);
+      }
+    } catch (_e117fa) {}
     return el;
   }
   var _CE_RESERVED = {
@@ -16785,6 +17305,14 @@
       _k30HasReg = _zwCeRegEntries.size > 0;
     }
     if (!_k30HasReg) return;
+    // 刀117d：断开全局 owner 重扫——walk 根粒度一次（非 CE 根也覆盖：plain FORM
+    // 摘除时 ATTR 关联的外部 FACE 是兄弟域节点，entry 分支 walk 不可达；callback
+    // 页「container 清空 → attr FACE history +null」钉面）。登记表空（无 FACE 页）
+    // O(1) 门零开销；cut=根（plain removeChild 已先 unlink，仿真无副作用；trap 臂
+    // 预 unlink 走 _zwCeFormOwner117 cut 分支）。
+    if (!connected && !adoptOnly && _ceFaceLiveEls117.length) {
+      try { _zwCeSweepFormOwners117(rootProxy); } catch (_e117sweep) {}
+    }
     // s10k30 刀㉚（wptfyi-dom）：walk 栈带 doc hint 下传——祖先判得的树文档直接
     // 传给后代（shadow 树内元素链断于 sr proxy、深 plain 树 walk 不可达时继承
     // 父节点判得值）。栈元素 {n, d}；d=null 时 per-node walk 兜底（原逻辑）。
@@ -16895,6 +17423,9 @@
           }
           var ccb = entry.ctor && entry.ctor.prototype && entry.ctor.prototype.connectedCallback;
           if (!_ceAO && typeof ccb === 'function') { try { ccb.call(node); } catch (_e) {} }
+          // 刀117d：连接转移 form owner 派发（append into form → [form]；innerHTML
+          // 解析树内升级已在 _ceRunCtor 尾派发，此处重入由 seen 门吸收）。
+          if (!_ceAO) { try { _zwCeFormAssocNotify117(node); } catch (_e117cn) {} }
         } else if (!connected && was) {
           for (var _k36d = 0; _k36d < _k36Keys.length; _k36d++) delete _ceConn[_k36Keys[_k36d]];
           // 断开时同样记录当下树文档（此刻祖先链还没拆——root walk 可判得 doc），
@@ -16915,6 +17446,9 @@
           } catch (_ePw2) {}
           var dcb = entry.ctor && entry.ctor.prototype && entry.ctor.prototype.disconnectedCallback;
           if (typeof dcb === 'function') { try { dcb.call(node); } catch (_e) {} }
+          // 刀117d：断开 owner 派发（walk 根粒度全局重扫在函数首部——本处只管
+          // 本元素；cut=node 预 unlink 语境仿真摘后态）。
+          try { _zwCeFormAssocNotify117(node, node); } catch (_e117dn) {}
         }
       } else if (nh && !ns) {
         // 非 custom 纯 handle 元素：追踪连接态作传播（detached container 场景）。
@@ -24781,6 +25315,130 @@
   // R3018：兄弟导航 getter（previousSibling/nextSibling）经 parentNode.childNodes indexOf 自身动态求值。
   // removeChild/appendChild/insertBefore/replaceChild relink 已维护 parentNode，故兄弟关系始终一致。
   // 元素/文本/注释节点共用（DOMPurify 等库 walk 时对任意节点类型取兄弟）。
+  // ── 刀117d plain 世界 form-associated 机器（innerHTML 解析产物 _zwMEl 面）────────
+  // trap 世界集合/复位/提交走 part04/part05 sel-handle 机器；本组函数服务 plain
+  // 产物（probe117d v8 实证：解析产物无 __zwSelector/__zwHandle 身份通道，桥接
+  // trap 机器不可达，须自含实现）。集合语义与 part05 `_formControls` 同源：
+  // listed 七 tag（input[type=image] 排除）＋升级后 FACE（owner 过滤）文档序。
+  // https://html.spec.whatwg.org/multipage/forms.html#category-listed
+  // 混合树先序遍历（trap 宿主 childNodes 视图与 plain childNodes 同 accessor 面，
+  // doc order 由栈反 pushing 保证）。seen 身份去重防 childNodes 回指。
+  function _zwPlainWalkEls117(root, visit) {
+    var stack = [root];
+    var seen117 = [];
+    var guard117 = 0;
+    while (stack.length && guard117++ < 4096) {
+      var n = stack.pop();
+      if (!n || typeof n !== 'object' || n.nodeType !== 1) continue;
+      if (seen117.indexOf(n) >= 0) continue;
+      seen117.push(n);
+      if (visit(n) === false) continue; // false = 整枝不下钻（嵌套 form）
+      var kids = null;
+      try { kids = n.childNodes; } catch (_e117wk) { kids = null; }
+      if (kids && kids.length) {
+        for (var i = kids.length - 1; i >= 0; i--) stack.push(kids[i]);
+      }
+    }
+  }
+  // form.elements 构建器（文档序统一收集——子树内建/子树 FACE/attr 跨树关联三源；
+  // 嵌套 form 整枝）。attr 关联经 getElementById 命中判定；祖先关联上界 = 首个
+  // FORM（嵌套边界即正确 owner 语义）。
+  function _zwFormControlsPlain117(formEl) {
+    var out = [];
+    var rootDoc = null;
+    try { rootDoc = formEl.ownerDocument || globalThis.document; } catch (_e117od) { rootDoc = globalThis.document; }
+    var root = null;
+    try { root = (rootDoc && rootDoc.documentElement) || null; } catch (_e117re) { root = null; }
+    if (!root) return out;
+    _zwPlainWalkEls117(root, function (el) {
+      var tag = String(el.tagName || '').toUpperCase();
+      if (tag === 'FORM' && el !== formEl) return false; // 嵌套 form 整枝
+      if (el !== formEl && _formControlTags[tag]) {
+        var img = false;
+        if (tag === 'INPUT') {
+          try { img = String(el.getAttribute('type') || '').toLowerCase() === 'image'; } catch (_e117im) {}
+        }
+        if (!img) {
+          var fa = null;
+          try { fa = el.getAttribute('form'); } catch (_e117fa) { fa = null; }
+          if (fa == null) {
+            var cur = el, g117 = 0, ok117 = false;
+            while (cur && g117++ < 64) {
+              if (cur === formEl) { ok117 = true; break; }
+              var t2117 = '';
+              try { t2117 = String(cur.tagName || '').toUpperCase(); } catch (_e117t2) {}
+              if (t2117 === 'FORM' && cur !== formEl) break;
+              try { cur = cur.parentNode; } catch (_e117up) { break; }
+            }
+            if (ok117) out.push(el);
+          } else {
+            var t3117 = null;
+            try { t3117 = _zwCeFormById117(String(fa), el); } catch (_e117g3) { t3117 = null; }
+            if (t3117 === formEl) out.push(el);
+          }
+        }
+      } else if (tag.indexOf('-') >= 0) {
+        // CE 臂：升级后 FACE 且 owner === 本 form（attr/祖先统一 owner 解析）。
+        try {
+          if (_zwCeIsFace117(el) && _ceUpgraded.get(el) && _zwCeFormOwner117(el) === formEl) out.push(el);
+        } catch (_e117ce) {}
+      }
+      return true;
+    });
+    return out;
+  }
+  // fieldset.elements 构建器（spec #dom-fieldset-elements：后代 ∩ listed，无 form
+  // owner 条件；FACE 升级门同 walk 口径——callback 页 fs1/fs2.elements 钉面）。
+  function _zwFieldsetListedPlain117(fsEl) {
+    var out = [];
+    _zwPlainWalkEls117(fsEl, function (el) {
+      if (el === fsEl) return true;
+      var tag = String(el.tagName || '').toUpperCase();
+      if (_formControlTags[tag]) {
+        var img = false;
+        if (tag === 'INPUT') {
+          try { img = String(el.getAttribute('type') || '').toLowerCase() === 'image'; } catch (_e117fim) {}
+        }
+        if (!img) out.push(el);
+      } else if (tag.indexOf('-') >= 0) {
+        try { if (_zwCeIsFace117(el) && _ceUpgraded.get(el)) out.push(el); } catch (_e117fce) {}
+      }
+      return true;
+    });
+    return out;
+  }
+  // elements 集合包装（数组承载 length/indexed 天然齐备；item() 补 HTMLCollection
+  // 面——plain 侧 namedItem/原型面无判据断言，不扩）。
+  function _zwMakePlainElementsColl117(list) {
+    try {
+      list.item = function (i) { return this[i] == null ? null : this[i]; };
+    } catch (_e117col) {}
+    return list;
+  }
+  // form.reset()（plain 面）：spec the-reset-algorithm——reset 事件（cancelable
+  // bubbles）→ 未止 → 内建复位 → formResetCallback（同步尾；reset-callback 页
+  // 「同步 assert_true + output 观察默认值」双钉面）。内建复位 k117d 最小面：
+  // OUTPUT value 旗清除；INPUT/TEXTAREA/SELECT plain 复位判据面未钉，FIXME 随
+  // 语料面再补（trap 臂 part04 闭包已有全套）。
+  function _zwFormResetPlain117(formEl) {
+    if (!formEl || typeof formEl !== 'object') return;
+    var ok = true;
+    try {
+      var ev = (typeof _makeEvent === 'function')
+        ? _makeEvent('reset', { bubbles: true, cancelable: true }) : null;
+      if (ev && typeof formEl.dispatchEvent === 'function') ok = formEl.dispatchEvent(ev);
+    } catch (_e117re2) { ok = true; }
+    if (ok === false) return;
+    var controls = _zwFormControlsPlain117(formEl);
+    for (var i = 0; i < controls.length; i++) {
+      var c = controls[i];
+      if (!c || typeof c !== 'object') continue;
+      var t = '';
+      try { t = String(c.tagName || '').toUpperCase(); } catch (_e117ct) {}
+      if (t === 'OUTPUT') { try { c._zwOutputVal117 = undefined; } catch (_e117ov) {} }
+    }
+    _zwCeFireResetCallbacks117(controls);
+  }
   function _zwMDefineSiblings(node) {
     // OPTIMIZATION（wrapper 安装面深水轮，2026-11-01）：兄弟 getter 换共享 this 形
     // 描述符——`this` = 装载节点（own accessor 直读时恒为本节点，WebIDL 同语义），
@@ -25041,9 +25699,23 @@
     var _naTail = function () {
       if (n.toLowerCase() === 'id' || n.toLowerCase() === 'name') _zwPANameMark(node);
     };
-    for (var i = 0; i < attrs.length; i++) { if (attrs[i].name === n) { attrs[i].value = sv; _fsTail(); _scTail(); _naTail(); return; } }
+    // 刀117d：form-associated owner 反应尾（spec reset-the-form-owner 反应面）——
+    // form 内容属性写 → 本元素 owner 重解析派发；FORM 元素 id 变化 → attr 关联
+    // FACE 全局重扫（登记表空零开销）。FIXME: IDL `el.id=`/`el.form=` 直写臂
+    //（_zwIdSet attrs 槽直写）不经本尾，k117e 按判据面需要再接。
+    var _faTail117 = function () {
+      var ln117 = n.toLowerCase();
+      if (ln117 === 'form') {
+        try { _zwCeFormAssocNotify117(node); } catch (_e117at) {}
+      } else if (ln117 === 'id' && _ceFaceLiveEls117.length) {
+        var tg117 = '';
+        try { tg117 = String(node.tagName || '').toUpperCase(); } catch (_e117tg) {}
+        if (tg117 === 'FORM') { try { _zwCeSweepFormOwners117(null); } catch (_e117sw) {} }
+      }
+    };
+    for (var i = 0; i < attrs.length; i++) { if (attrs[i].name === n) { attrs[i].value = sv; _fsTail(); _scTail(); _naTail(); _faTail117(); return; } }
     attrs.push({ name: n, value: sv });
-    _fsTail(); _scTail(); _naTail();
+    _fsTail(); _scTail(); _naTail(); _faTail117();
   }
   // removeAttribute 移除全部同名属性（去重保险），同步清 IDL 反射字段。
   function _zwMElRemoveAttribute(n) {
@@ -25063,6 +25735,18 @@
     // 移除前 presence，真关变迁才入队——notify 内比对）。name 移除成组失败无 steps。
     if (n.toLowerCase() === 'open') _zwMDetailsAttrTail4100(node, n, _r4100Had);
     _zwScAttrTailM(node, n);
+    // 刀117d：form 属性移除 → owner 重解析（form='x' 移除回落祖先 owner——callback
+    // 页未钉移除回落面，spec 按解析规则走）；FORM id 移除 → attr 关联全局重扫。
+    {
+      var ln117r = n.toLowerCase();
+      if (ln117r === 'form') {
+        try { _zwCeFormAssocNotify117(node); } catch (_e117ar) {}
+      } else if (ln117r === 'id' && _ceFaceLiveEls117.length) {
+        var tg117r = '';
+        try { tg117r = String(node.tagName || '').toUpperCase(); } catch (_e117tgr) {}
+        if (tg117r === 'FORM') { try { _zwCeSweepFormOwners117(null); } catch (_e117swr) {} }
+      }
+    }
   }
   // R96 → 刀㉒（wptfyi-dom s10k22）：setAttributeNS 补 NS 印记存储 + ns 感知门。
   // 旧「忽略 ns 按 qualifiedName 存」使 xlink 印记丢失（secondary-document 语料
@@ -26068,6 +26752,31 @@
 
   function _zwMElFocus() {
     var node = this;
+    // 刀117d：FACE focus 门（HTML #focusability-of-form-associated-custom-elements
+    // ——无 tabindex 的 FACE 默认不可聚焦；disabled FACE 即使有 tabindex 也不可；
+    // focusability.html 三钉面）。非 dash-tag 内建控件零额外开销。
+    {
+      var _f117Tag = '';
+      try { _f117Tag = String(node.tagName || ''); } catch (_e117ft) { _f117Tag = ''; }
+      if (_f117Tag.indexOf('-') >= 0) {
+        try {
+          if (_zwCeIsFace117(node)) {
+            var tb117 = node.getAttribute('tabindex');
+            var dis117f = node.getAttribute('disabled');
+            if (tb117 == null || dis117f != null) {
+              // delegatesFocus 委托豁免（HTML #focus-delegate，与 part04 trap 臂
+              // 同规）：shadow root delegatesFocus === true 时门不拦截。
+              var dfOk117 = false;
+              try {
+                var sr117 = node.shadowRoot;
+                dfOk117 = !!(sr117 && sr117.delegatesFocus === true);
+              } catch (_e117dfp) {}
+              if (!dfOk117) return;
+            }
+          }
+        } catch (_e117fg) {}
+      }
+    }
     // R148（js-dom M4）：焦点所有权统一——解析节点获焦时取代 proxy 焦点态
     //（`_activeElKey` 清空 + 旧 proxy 派失焦事件），使后续
     // proxy `.focus()` 能识别焦点变化（旧实现只设 `_zwMElFocused`，proxy 视角
@@ -26176,6 +26885,9 @@
       else _r152Flip.node.removeAttribute('checked');
       return false;
     }
+    // 刀117d：reset 按钮默认动作统一由下方 152 臂微任务全算法单点派发——此处再臂
+    // 会双派发（WPT single-activation 页 got=2 实证）；part04 s134 asReset 臂只覆盖
+    // trap 世界（sel/handle 激活机），plain 世界以 152 臂为准。
     // post-activation：input + change（INPUT[checkbox/radio]，spec input/change 在
     // 激活末段派发，bubbles）。R155：inline oninput/onchange handler 显式编译执行
     // （_zwDispatchLocalDoc 只派 doc/docEl/body 三站 listener，inline handler 非
@@ -26216,7 +26928,21 @@
           anc152 = anc152.parentNode;
         }
         if (form152) {
-          if (bty152 === 'reset') form152.dispatchEvent(_makeEvent('reset', { bubbles: true, cancelable: true }));
+          if (bty152 === 'reset') {
+            // 刀117d：按钮激活复位＝request form reset（HTML #request-form-reset）——
+            // 排微任务跑 the-reset-algorithm 全量（reset 事件 cancelable→未止→内建
+            // 复位→formResetCallback 同步尾；reset-callback 页「click() 同步 false/
+            // 微任务 true」钉面），form.reset() 直调（29170 臂）保持同步——两入口
+            // 分轨。原同步裸 reset 事件与 k117d 微任务臂双轨并存时 single-activation
+            // 页 got=2 实证双派发，故复位只留此单点。
+            var _frmRst117 = form152;
+            var _rstGo117 = function () {
+              try { _zwFormResetPlain117(_frmRst117); } catch (_e117rs) {}
+            };
+            if (typeof globalThis.Promise === 'function') {
+              globalThis.Promise.resolve().then(_rstGo117);
+            } else { _rstGo117(); }
+          }
           else form152.dispatchEvent(_makeEvent('submit', { bubbles: true, cancelable: true }));
         }
       }
@@ -26225,6 +26951,22 @@
     // activation-behavior；headless 近似——同子树 input[checkbox/radio] 翻转 +
     // input/change，控件自身 click() 全语义递归一次）。
     if (tag152 === 'label') {
+      // 刀117d：for 关联前递优先（HTML #the-label-element activation-behavior——
+      // labeled control = for 命中的 labelable 元素，含升级后 FACE；labels 页
+      // 「label for=mc → control click 1 次」钉面）。无 for 落嵌套 DFS（FACE 臂
+      // 同补——label.control 解析口径一致）。
+      var ffor152 = node.getAttribute && node.getAttribute('for');
+      var fwd117done = false;
+      if (ffor152 != null && ffor152 !== '' && typeof globalThis.document.getElementById === 'function') {
+        var ffc152 = null;
+        try { ffc152 = globalThis.document.getElementById(String(ffor152)); } catch (_e117lfe) { ffc152 = null; }
+        if (ffc152 && typeof ffc152.click === 'function') {
+          var ffl117 = false;
+          try { ffl117 = _zwIsLabelablePlain117(ffc152); } catch (_e117lfl) { ffl117 = false; }
+          if (ffl117) { try { ffc152.click(); fwd117done = true; } catch (_e117lfc) {} }
+        }
+      }
+      if (!fwd117done) {
       var fwd152 = null;
       (function findLabelable(n) {
         if (fwd152) return;
@@ -26233,6 +26975,10 @@
           if (ft152 === 'input') {
             var fty152 = String(n.getAttribute && n.getAttribute('type') || '').toLowerCase();
             if (fty152 === 'checkbox' || fty152 === 'radio') { fwd152 = n; return; }
+          } else if (ft152.indexOf('-') >= 0) {
+            // 刀117d：FACE 后代臂（labels 页嵌套 label.control 钉面——升级后
+            // FACE 即 labelable，与 _zwIsLabelablePlain117 七内建 tag 并集）。
+            try { if (_zwIsLabelablePlain117(n)) { fwd152 = n; return; } } catch (_e117lbd) {}
           }
         }
         var kids152 = (n && n.childNodes) || [];
@@ -26240,6 +26986,7 @@
       })(node);
       if (fwd152 && typeof fwd152.click === 'function') {
         try { fwd152.click(); } catch (_e152f) {}
+      }
       }
     }
     // DETAILS：open 翻转 + toggle（spec the-details-element activation-behavior；
@@ -27029,7 +27776,23 @@
     // t7（js-dom P15 修复，对偶面）：被整体替换的旧 handle 子同步摘 host——append
     // 侧已落 host 的子若只清 JS 世界会残留幽灵。新解析子仍为 plain 视图（host 落地
     // 属 insertBefore 对偶后续切片，与修复前一致）。
-    for (var _t7o = 0; _t7o < node.childNodes.length; _t7o++) _zwT7EmitHostRemove(node.childNodes[_t7o], null, null);
+    var _t7kids = [];
+    try { _t7kids = node.childNodes.slice(); } catch (_e117sl) { _t7kids = []; }
+    for (var _t7o = 0; _t7o < _t7kids.length; _t7o++) _zwT7EmitHostRemove(_t7kids[_t7o], null, null);
+    // 刀117d：bulk 替换 CE 断连派发——先整组 unlink（清 childNodes＋子反链置 null）
+    // 后逐元素子派发（与 _zwMElRemoveChild 的先 splice 后 _ceApplyConn 同序；先派
+    // 后 unlink 会令后处理子的 owner 解析见半拆树——兄弟 form 尚链，attr 关联回翻
+    // 双派发，钉⑦ x2s ["f1",null,"f1"] 实证）。spec concept-node-remove steps；trap
+    // innerHTML 臂逐子走 _ceApplyConn 同语义，本 plain bulk 路径旧缺（R181 只装装载
+    // 面）。_ceApplyConn was 门保证未连子树零派发；registry 空表快道对无 CE 页 O(1)。
+    _zwK91Set(node, 'childNodes',  []);
+    for (var _o117i = 0; _o117i < _t7kids.length; _o117i++) {
+      var _o117c = _t7kids[_o117i];
+      if (_o117c && _o117c.nodeType === 1) {
+        try { if (typeof _zwForceParentLink === 'function') _zwForceParentLink(_o117c, null); } catch (_e117fpl) {}
+        try { if (typeof _ceApplyConn === 'function') _ceApplyConn(_o117c, false); } catch (_e117html) {}
+      }
+    }
     _zwK91Set(node, 'childNodes',  kids);
     for (var _r181i = 0; _r181i < kids.length; _r181i++) {
       try { _zwK91Set(kids[_r181i], 'parentNode',  node); } catch (_e181pp) {}
@@ -28410,6 +29173,48 @@
     // probes commonly set innerHTML and inspect input.form before the host applies
     // its queued DOM mutation.
     Object.defineProperty(node, 'form', { get: _zwFormGet, configurable: true });
+    // 刀117d：plain 世界 form-associated IDL 面——按 tag 装 own accessor（每节点
+    // 构造期一次；trap 世界不达此处，part04/part05 机器面零重叠）。
+    var _m117Tag = '';
+    try { _m117Tag = String(node.tagName || '').toUpperCase(); } catch (_e117mt) {}
+    if (_m117Tag === 'FORM') {
+      Object.defineProperty(node, 'elements', { get: function () {
+        return _zwMakePlainElementsColl117(_zwFormControlsPlain117(this)); }, configurable: true });
+      Object.defineProperty(node, 'length', { get: function () {
+        return _zwFormControlsPlain117(this).length; }, configurable: true });
+      Object.defineProperty(node, 'reset', { value: function () {
+        _zwFormResetPlain117(this); }, writable: true, configurable: true });
+    } else if (_m117Tag === 'FIELDSET') {
+      Object.defineProperty(node, 'elements', { get: function () {
+        return _zwMakePlainElementsColl117(_zwFieldsetListedPlain117(this)); }, configurable: true });
+    } else if (_m117Tag === 'LABEL') {
+      Object.defineProperty(node, 'control', { get: function () {
+        try { return _zwLabeledControlPlain117(this); } catch (_e117lc) { return null; } }, configurable: true });
+      Object.defineProperty(node, 'form', { get: function () {
+        try {
+          var ctl117 = _zwLabeledControlPlain117(this);
+          if (!ctl117) return null;
+          if (_zwCeIsFace117(ctl117)) return _zwCeFormOwner117(ctl117);
+          return _zwFormGet.call(ctl117);
+        } catch (_e117lf) { return null; } }, configurable: true });
+    } else if (_m117Tag === 'OUTPUT') {
+      // OUTPUT.value（value/defaultValue 语义：非内容属性反射——读回落 text 内容，
+      // 写入旗；form.reset() 清旗回落默认——reset-callback 页 output 观察钉面）。
+      Object.defineProperty(node, 'value', {
+        get: function () {
+          if (this._zwOutputVal117 !== undefined) return this._zwOutputVal117;
+          var s = '';
+          try {
+            for (var oi = 0; oi < this.childNodes.length; oi++) {
+              s += _zwMSerialize(this.childNodes[oi]);
+            }
+          } catch (_e117os) {}
+          return s;
+        },
+        set: function (v) { this._zwOutputVal117 = v == null ? '' : String(v); },
+        configurable: true, enumerable: true
+      });
+    }
     _zwMDefineSiblings(node);
     try { Object.defineProperty(attrs, '__zwOwnerEl', { value: node, enumerable: false, configurable: true }); } catch (_eAttrOwn) {}
     attrs.item = _zwAttrsItem;

@@ -8,6 +8,17 @@
 // 生命周期）与 :state() CSS 选择器联动面（Rust selector 域）另行挂刀。
 // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-attachinternals
 // https://html.spec.whatwg.org/multipage/custom-elements.html#custom-state-pseudo-class
+//
+// 刀117d（wptfyi-dom A 簇期3，2026-12-01）：form-associated 关联核心钉⑦-⑪。
+// 判据页：form-associated-callback／ElementInternals-form／ElementInternals-labels／
+// ElementInternals-NotSupportedError／focusability／form-reset-callback。刀面：
+// part03 共享 owner 机器（_zwCeFormOwner117/通知/登记表重扫/plain 工厂/plain 集合
+// 与复位构建器/LABEL for+FACE 前递/focus 门/setAttribute·removeAttribute·_ceApplyConn
+// 钩）、part03 _zwMEl 安装块（FORM elements·length·reset／FIELDSET elements／LABEL
+// control·form／OUTPUT value）、part04（trap reset 闭包 formResetCallback 同步尾/
+// 按钮复位微任务/focus 门）、part05（_formControls·_zwFieldsetListed CE 臂＋attr
+// 补集＋文档序稳定化）。
+// https://html.spec.whatwg.org/multipage/custom-elements.html#form-associated-custom-elements
 
 /// 刀117 钉共用沙箱装配（同 k115_sandbox 形制）。
 macro_rules! k117b_sandbox {
@@ -314,4 +325,247 @@ fn internals_aria_mixin_k117c() {
     assert_eq!(parts[5], "neg:false:true:true:true", "ariaErrorMessageElement 缺席＋tentative 三名在链: {}", parts[5]);
     assert_eq!(parts[6], "el:true", "EL 反射名在链: {}", parts[6]);
     assert_eq!(parts[7], "proto:true", "多实例共享同一原型访问器: {}", parts[7]);
+}
+
+/// ⑦form owner 生命周期（刀117d，plain 世界＝innerHTML 解析产物）：升级时 owner
+/// 就位派发／ownerless 不派不记账／form 属性逐变派发（invalid id → null）／remove
+/// → +null／container 清空后 attr 关联经全局重扫 +null／FORM id 变化重扫派发。
+/// spec custom-elements.html#form-associated-custom-elements（reset the form owner）。
+#[test]
+fn form_assoc_owner_lifecycle_k117d() {
+    let mut sandbox = k117b_sandbox!();
+    sandbox
+        .execute(
+            "globalThis.__k117dg = [];
+             class K117DX extends HTMLElement {
+               static get formAssociated() { return true; }
+               constructor() { super(); this.h = []; this.internals_ = this.attachInternals(); }
+               formAssociatedCallback(f) { this.h.push(f ? (f.id || 'FORM') : null); }
+             }
+             customElements.define('k117d-x', K117DX);
+             document.body.innerHTML = '<div id=\"box117\"><form id=\"f1\"><input><k117d-x id=\"x1\"></k117d-x></form><k117d-x id=\"x2\" form=\"f1\"></k117d-x><k117d-x id=\"x3\"></k117d-x></div>';
+             var x1 = document.getElementById('x1');
+             var x2 = document.getElementById('x2');
+             var x3 = document.getElementById('x3');
+             __k117dg.push('x1:' + JSON.stringify(x1.h));
+             __k117dg.push('x2:' + JSON.stringify(x2.h));
+             __k117dg.push('x3:' + JSON.stringify(x3.h));
+             __k117dg.push('x3form:' + (x3.internals_.form === null ? 'null' : 'obj'));
+             x3.setAttribute('form', 'f1');
+             __k117dg.push('x3a:' + JSON.stringify(x3.h));
+             x3.setAttribute('form', 'zzz');
+             __k117dg.push('x3b:' + JSON.stringify(x3.h));
+             x1.remove();
+             __k117dg.push('x1r:' + JSON.stringify(x1.h));
+             __k117dg.push('f1len:' + document.getElementById('f1').elements.length);
+             document.getElementById('box117').innerHTML = '';
+             __k117dg.push('x2s:' + JSON.stringify(x2.h));
+             document.body.innerHTML = '<div id=\"box117b\"><form id=\"fa\"></form><k117d-x id=\"y1\" form=\"fb\"></k117d-x></div>';
+             var y1 = document.getElementById('y1');
+             __k117dg.push('y1:' + JSON.stringify(y1.h));
+             document.getElementById('fa').setAttribute('id', 'fb');
+             __k117dg.push('y1b:' + JSON.stringify(y1.h));
+             document.getElementById('fb').removeAttribute('id');
+             __k117dg.push('y1c:' + JSON.stringify(y1.h));",
+        )
+        .unwrap();
+    let out = sandbox.execute("globalThis.__k117dg.join('|')").unwrap().value;
+    let parts: Vec<&str> = out.split('|').collect();
+    assert_eq!(parts[0], "x1:[\"f1\"]", "解析树内升级 owner 派发 [f1]: {}", parts[0]);
+    assert_eq!(parts[1], "x2:[\"f1\"]", "attr 关联升级派发 [f1]: {}", parts[1]);
+    assert_eq!(parts[2], "x3:[]", "ownerless 升级不派不记账: {}", parts[2]);
+    assert_eq!(parts[3], "x3form:null", "ownerless internals.form null: {}", parts[3]);
+    assert_eq!(parts[4], "x3a:[\"f1\"]", "setAttribute form 命中派发: {}", parts[4]);
+    assert_eq!(parts[5], "x3b:[\"f1\",null]", "invalid id → null 不回落祖先: {}", parts[5]);
+    assert_eq!(parts[6], "x1r:[\"f1\",null]", "remove → +null 同步: {}", parts[6]);
+    assert_eq!(parts[7], "f1len:2", "移除后集合收缩至 input＋attr 关联 x2: {}", parts[7]);
+    assert_eq!(parts[8], "x2s:[\"f1\",null]", "container 清空 attr 关联重扫 +null: {}", parts[8]);
+    assert_eq!(parts[9], "y1:[]", "id 未命中不派: {}", parts[9]);
+    assert_eq!(parts[10], "y1b:[\"fb\"]", "FORM id 变化重扫派发: {}", parts[10]);
+    assert_eq!(parts[11], "y1c:[\"fb\",null]", "FORM id 移除重扫 +null: {}", parts[11]);
+}
+
+/// ⑧集合 CE 臂（刀117d，trap 世界＝createElement 产物）：升级后 FACE 入
+/// form.elements（含 attr 跨树关联补集，文档序）／fieldset.elements 后代 FACE／
+/// 未注册 dash-tag 不受扰／internals.form owner 双路解析。
+#[test]
+fn form_assoc_collections_k117d() {
+    let mut sandbox = k117b_sandbox!();
+    sandbox
+        .execute(
+            "globalThis.__k117dh = [];
+             class K117DE extends HTMLElement {
+               static get formAssociated() { return true; }
+               constructor() { super(); this.internals_ = this.attachInternals(); }
+             }
+             customElements.define('k117d-e', K117DE);
+             var f8 = document.createElement('form');
+             f8.id = 'ceF';
+             var inp8 = document.createElement('input');
+             var ce8 = document.createElement('k117d-e');
+             f8.appendChild(inp8); f8.appendChild(ce8);
+             document.body.appendChild(f8);
+             __k117dh.push('len:' + f8.elements.length);
+             __k117dh.push('id1:' + (f8.elements[1] === ce8));
+             var ce8b = document.createElement('k117d-e');
+             ce8b.setAttribute('form', 'ceF');
+             document.body.appendChild(ce8b);
+             __k117dh.push('extlen:' + f8.elements.length);
+             __k117dh.push('extid:' + (f8.elements[2] === ce8b));
+             __k117dh.push('iform:' + (ce8.internals_.form === f8));
+             __k117dh.push('extform:' + (ce8b.internals_.form === f8));
+             var fs8 = document.createElement('fieldset');
+             fs8.appendChild(ce8b);
+             __k117dh.push('fslen:' + fs8.elements.length);
+             __k117dh.push('fsid:' + (fs8.elements[0] === ce8b));
+             var nb8 = document.createElement('k117d-none-x');
+             f8.appendChild(nb8);
+             __k117dh.push('nb:' + f8.elements.length);",
+        )
+        .unwrap();
+    let out = sandbox.execute("globalThis.__k117dh.join('|')").unwrap().value;
+    let parts: Vec<&str> = out.split('|').collect();
+    assert_eq!(parts[0], "len:2", "子树 FACE 入集合: {}", parts[0]);
+    assert_eq!(parts[1], "id1:true", "集合元素身份 ===: {}", parts[1]);
+    assert_eq!(parts[2], "extlen:3", "attr 跨树关联补集: {}", parts[2]);
+    assert_eq!(parts[3], "extid:true", "补集元素身份 + 文档序 [2]: {}", parts[3]);
+    assert_eq!(parts[4], "iform:true", "祖先路 owner 解析: {}", parts[4]);
+    assert_eq!(parts[5], "extform:true", "attr 路 owner 解析: {}", parts[5]);
+    assert_eq!(parts[6], "fslen:1", "fieldset.elements 后代 FACE: {}", parts[6]);
+    assert_eq!(parts[7], "fsid:true", "fieldset 集合身份: {}", parts[7]);
+    assert_eq!(parts[8], "nb:2", "未注册 dash-tag 不入集合: {}", parts[8]);
+}
+
+/// ⑨plain 复位时序（刀117d）：form.reset() 同步到 formResetCallback 且内建
+/// OUTPUT 复位先于回调（回调内观察到默认值）／reset 按钮激活微任务时序（同步
+/// false、微任务检查点后 true）。
+#[test]
+fn form_reset_plain_k117d() {
+    let mut sandbox = k117b_sandbox!();
+    sandbox
+        .execute(
+            "globalThis.__k117di = [];
+             class K117DR extends HTMLElement {
+               static get formAssociated() { return true; }
+               constructor() { super(); this.resetCalled_ = false; this.internals_ = this.attachInternals(); }
+               formResetCallback() { this.resetCalled_ = true; if (this.obs_) this.obsVal_ = this.obs_.value; }
+             }
+             customElements.define('k117d-r', K117DR);
+             document.body.innerHTML = '<div id=\"box117r\"><form id=\"rf\"><k117d-r id=\"r1\"></k117d-r><output id=\"o1\">default</output><input type=reset id=\"rb\"></form></div>';
+             var r9 = document.getElementById('r1');
+             var f9 = document.getElementById('rf');
+             var o9 = document.getElementById('o1');
+             o9.value = 'updated';
+             r9.obs_ = o9;
+             __k117di.push('pre:' + r9.resetCalled_);
+             f9.reset();
+             __k117di.push('sync:' + r9.resetCalled_);
+             __k117di.push('out:' + o9.value);
+             __k117di.push('obs:' + r9.obsVal_);
+             r9.resetCalled_ = false;
+             document.getElementById('rb').click();
+             __k117di.push('btnsync:' + r9.resetCalled_);",
+        )
+        .unwrap();
+    let micro = sandbox
+        .execute("globalThis.__k117di.join('|') + '|btnmicro:' + document.getElementById('r1').resetCalled_")
+        .unwrap()
+        .value;
+    let parts: Vec<&str> = micro.split('|').collect();
+    assert_eq!(parts[0], "pre:false", "复位前回调未跑: {}", parts[0]);
+    assert_eq!(parts[1], "sync:true", "form.reset() 同步到回调: {}", parts[1]);
+    assert_eq!(parts[2], "out:default", "OUTPUT 复位回默认值: {}", parts[2]);
+    assert_eq!(parts[3], "obs:default", "回调内观察到复位后值: {}", parts[3]);
+    assert_eq!(parts[4], "btnsync:false", "按钮复位不在同步段: {}", parts[4]);
+    assert_eq!(parts[5], "btnmicro:true", "按钮复位微任务检查点后到达: {}", parts[5]);
+}
+
+/// ⑩internals form 域门与语义（刀117d）：非 FACE 九成员全 NotSupportedError／
+/// FACE setFormValue 存储＋setValidity 存储→validity/validationMessage/checkValidity
+/// ＋labels NodeList 收集＋label.control/form 双读。
+#[test]
+fn internals_form_domain_k117d() {
+    let mut sandbox = k117b_sandbox!();
+    sandbox
+        .execute(
+            "globalThis.__k117dj = [];
+             class K117DN extends HTMLElement { constructor() { super(); this.internals_ = this.attachInternals(); } }
+             customElements.define('k117d-n', K117DN);
+             var nf = new K117DN();
+             var i4 = nf.internals_;
+             function t117(name, fn) { try { fn(); __k117dj.push(name + ':ok'); } catch (e) { __k117dj.push(name + ':' + (e && e.name)); } }
+             t117('sfv', function () { i4.setFormValue(''); });
+             t117('form', function () { void i4.form; });
+             t117('sv', function () { i4.setValidity({}); });
+             t117('wv', function () { void i4.willValidate; });
+             t117('val', function () { void i4.validity; });
+             t117('vm', function () { void i4.validationMessage; });
+             t117('cv', function () { i4.checkValidity(); });
+             t117('rv', function () { i4.reportValidity(); });
+             t117('lbl', function () { void i4.labels; });
+             class K117DF extends HTMLElement {
+               static get formAssociated() { return true; }
+               constructor() { super(); this.internals_ = this.attachInternals(); }
+             }
+             customElements.define('k117d-f', K117DF);
+             document.body.innerHTML = '<div id=\"box117v\"><form id=\"vf\"><label id=\"lv\"><k117d-f id=\"vf1\"></k117d-f></label></form></div>';
+             var vf1 = document.getElementById('vf1');
+             var i4f = vf1.internals_;
+             __k117dj.push('fv:' + (i4f.form && i4f.form.id));
+             i4f.setFormValue('x');
+             i4f.setValidity({ valueMissing: true }, 'need');
+             __k117dj.push('val:' + (i4f.validity.valueMissing && i4f.validity.customError && !i4f.validity.valid));
+             __k117dj.push('vm:' + i4f.validationMessage);
+             __k117dj.push('cv:' + i4f.checkValidity());
+             __k117dj.push('lbl:' + (i4f.labels instanceof NodeList) + ':' + i4f.labels.length);
+             __k117dj.push('lc:' + (document.getElementById('lv').control === vf1));
+             __k117dj.push('lf:' + (document.getElementById('lv').form === i4f.form));",
+        )
+        .unwrap();
+    let out = sandbox.execute("globalThis.__k117dj.join('|')").unwrap().value;
+    let parts: Vec<&str> = out.split('|').collect();
+    for (idx, name) in ["sfv", "form", "sv", "wv", "val", "vm", "cv", "rv", "lbl"].iter().enumerate() {
+        assert_eq!(
+            parts[idx],
+            format!("{}:NotSupportedError", name),
+            "非 FACE {} 抛 NotSupportedError: {}",
+            name,
+            parts[idx]
+        );
+    }
+    assert_eq!(parts[9], "fv:vf", "FACE internals.form owner: {}", parts[9]);
+    assert_eq!(parts[10], "val:true", "setValidity 存储 → validity 三态: {}", parts[10]);
+    assert_eq!(parts[11], "vm:need", "validationMessage 透传: {}", parts[11]);
+    assert_eq!(parts[12], "cv:false", "checkValidity 失败态: {}", parts[12]);
+    assert_eq!(parts[13], "lbl:true:1", "labels instanceof NodeList＋收集: {}", parts[13]);
+    assert_eq!(parts[14], "lc:true", "label.control 解析（嵌套 FACE）: {}", parts[14]);
+    assert_eq!(parts[15], "lf:true", "label.form === control.i.form: {}", parts[15]);
+}
+
+/// ⑪FACE focus 门（刀117d）：无 tabindex FACE focus() 不改 activeElement／
+/// 有 tabindex 可聚焦。spec #focusability-of-form-associated-custom-elements。
+#[test]
+fn face_focus_gate_k117d() {
+    let mut sandbox = k117b_sandbox!();
+    sandbox
+        .execute(
+            "globalThis.__k117dk = [];
+             class K117DG extends HTMLElement {
+               static get formAssociated() { return true; }
+               constructor() { super(); this.internals_ = this.attachInternals(); }
+             }
+             customElements.define('k117d-g', K117DG);
+             document.body.innerHTML = '<k117d-g id=\"g1\"></k117d-g><k117d-g id=\"g2\" tabindex=\"1\"></k117d-g>';
+             var g1 = document.getElementById('g1');
+             var g2 = document.getElementById('g2');
+             g1.focus();
+             __k117dk.push('g1:' + (document.activeElement === g1));
+             g2.focus();
+             __k117dk.push('g2:' + (document.activeElement === g2));",
+        )
+        .unwrap();
+    let out = sandbox.execute("globalThis.__k117dk.join('|')").unwrap().value;
+    let parts: Vec<&str> = out.split('|').collect();
+    assert_eq!(parts[0], "g1:false", "无 tabindex FACE 不可聚焦: {}", parts[0]);
+    assert_eq!(parts[1], "g2:true", "有 tabindex FACE 可聚焦: {}", parts[1]);
 }

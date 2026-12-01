@@ -5646,6 +5646,31 @@
         // 均不可取消（cancelable:false）。仅焦点真变时派发（已聚焦元素 focus() no-op，spec 不重派 focus）。
         if (prop === 'focus') {
           return function() {
+            // 刀117d：FACE focus 门（HTML #focusability-of-form-associated-custom-
+            // elements——无 tabindex 的 FACE 默认不可聚焦；disabled FACE 即使有
+            // tabindex 也不可；focusability.html 钉面）。非 dash-tag 零额外开销。
+            try {
+              var _ft117 = String(_realTag(sel, handle) || '');
+              if (_ft117.indexOf('-') >= 0) {
+                var _fp117 = _makeProxy(sel, handle);
+                if (typeof _zwCeIsFace117 === 'function' && _zwCeIsFace117(_fp117)) {
+                  var _tb117 = _fp117.getAttribute('tabindex');
+                  var _dis117 = _fp117.getAttribute('disabled');
+                  if (_tb117 == null || _dis117 != null) {
+                    // delegatesFocus 委托豁免（HTML #focus-delegate）：host 的 shadow
+                    // root delegatesFocus === true 时 focus 事件 retarget 到 host，
+                    // 门不拦截（WPT disabled-delegatesFocus：disabled FACE focus()
+                    // 仍派发 focus/focusin/focusout）。
+                    var _dfOk117 = false;
+                    try {
+                      var _sr117 = _fp117.shadowRoot;
+                      _dfOk117 = !!(_sr117 && _sr117.delegatesFocus === true);
+                    } catch (_e117df) {}
+                    if (!_dfOk117) return;
+                  }
+                }
+              }
+            } catch (_e117fgt) {}
             var oldKey = _activeElKey;
             if (oldKey === key) return; // 已聚焦 → no-op（spec：不重派 focus）
             // R4003b（html-semantics M2 切片 15）：label.focus() 前递（HTML §4.10.4
@@ -14802,7 +14827,16 @@
               // s133 控件复位/清脏），不经 _zwRunFormSubmit 提交链。
               // s433：经 Symbol 通道直调——named-first 后 `name=reset` 控件遮蔽
               // form.reset（[OverrideBuiltins]），`frm.reset` 属性读不再可达闭包。
-              try { frm[Symbol.for('zw-form-reset')](); } catch (_eRst0) {}
+              // 刀117d：按钮激活复位走**微任务**时序（HTML #the-reset-algorithm
+              // 按钮激活臂——reset-callback 页「click() 同步 false/微任务 true」
+              // 钉面）；form.reset() 直调（闭包本体）保持同步。
+              var _rstFrm117 = frm;
+              var _rstGo117 = function () {
+                try { _rstFrm117[Symbol.for('zw-form-reset')](); } catch (_eRst0) {}
+              };
+              if (typeof globalThis.Promise === 'function') {
+                globalThis.Promise.resolve().then(_rstGo117);
+              } else { _rstGo117(); }
             } else {
               _zwRunFormSubmit(_elKey(fs, fh), fs, fh, _makeProxy(sel, handle));
             }
@@ -15680,6 +15714,10 @@
                     if (typeof __zw_clear_user_edited === 'function') __zw_clear_user_edited(c);
                   } catch (_e) {}
                 }
+                // 刀117d：formResetCallback 同步尾（HTML #the-reset-algorithm——
+                // 内建复位**之后**派发，custom element reaction timing；reset-callback
+                // 页「回调内 output.value 已回默认值」钉面）。
+                try { _zwCeFireResetCallbacks117(_fcs); } catch (_e117trc) {}
               }
             };
           } else if (prop === 'requestSubmit') {
