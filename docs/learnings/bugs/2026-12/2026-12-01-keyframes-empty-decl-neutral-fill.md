@@ -1,7 +1,9 @@
-# 关键帧空值声明幽灵键挡 underlying fill——interpolation-testcommon 中性块的 `from:''` 实际发射 `from {prop:;}`
-
+---
 date: 2026-12-01
 modules: engine, tests/wpt-runner
+---
+
+# 关键帧空值声明幽灵键挡 underlying fill——interpolation-testcommon 中性块的 `from:''` 实际发射 `from {prop:;}`
 
 ## 问题
 

@@ -5,8 +5,13 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（325）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（330）
 
+- 2026-12-02 [WPT A/B 双腿必须同构建 profile——release 对照配 debug 实验臂产生整页 Timeout 伪 REG](bugs/2026-12/2026-12-02-wpt-ab-profile-mismatch-false-reg.md) — testing
+- 2026-12-01 [wpt-runner 窗口 load 丢失致整页 Timeout wobble（phase 3 死态签名）](bugs/2026-12/2026-12-01-wpt-runner-window-load-miss-phase3-wobble.md) — tests/wpt-runner, crates/engine
+- 2026-12-01 [改 shim 后探针验证必须重建 runner 二进制——`-p zero-engine` 不重建消费方](bugs/2026-12/2026-12-01-wpt-runner-stale-binary-probe-mismatch.md) — engine,wpt-runner
+- 2026-12-01 [temp index 手术提交的树基竞态与修复配方](bugs/2026-12/2026-12-01-temp-index-commit-head-race.md)
+- 2026-12-01 [关键帧空值声明幽灵键挡 underlying fill——interpolation-testcommon 中性块的 `from:''` 实际发射 `from {prop:;}`](bugs/2026-12/2026-12-01-keyframes-empty-decl-neutral-fill.md) — engine, tests/wpt-runner
 - 2026-11-30 [wrapper 替换导出函数身份时 realm 归属必须双路镜像——属性印记＋Map 登记是独立世界](bugs/2026-11/2026-11-30-wrapper-realm-dual-path-mirror.md) — engine
 - 2026-11-30 [WPT composition % 对：整值折叠 by construction，勿拆组件、勿信巧合 Pass](bugs/2026-11/2026-11-30-wpt-pct-pair-whole-value-fold.md) — engine
 - 2026-11-30 [sizing 符号插值串化：gCS resolved-value 二分与符号基判序](bugs/2026-11/2026-11-30-sizing-symbolic-interp-resolved-value-split.md) — engine, style-system

@@ -22,7 +22,7 @@ description: 从 docs/learnings 提炼 ZeroWeb 工程不变式。在本仓编写
 | 布局 / 后处理 pass | #18、#29、#34、#36 |
 | IPC / 同步脚本 / 宿主桥 | #12–15、#24–25、#30、#32、#40 |
 | 存储 / 并发缓存 | #16、#19、#22、#38 |
-| 性能 / 测试工具 | #9–11、#17–20、#23、#27–28、#31、#33、#35、#37、#39、#42；shim 循环加 #26 |
+| 性能 / 测试工具 | #9–11、#17–20、#23、#27–28、#31、#33、#35、#37、#39、#42、#44；shim 循环加 #26 |
 
 ## 与「简单至上」的关系
 
@@ -32,7 +32,7 @@ ZeroWeb 中一切来自网页的输入（HTML/CSS/JS 传值）都是**不可信�
 
 以下场景可临时放宽（合入 main 前必须恢复，放宽结束自动恢复全部）：
 
-- 原型 / spike：#7 像素等价、#11 性能三件套、#23 定向性能门禁、#26 trap 域成本模型、#27 产物目录隔离、#28 执行体证据核验、#29 pass 归因与臂覆盖审计、#33 双侧影响预核对、#34 Path B 信号镜像臂、#35 归因采样协议、#36 代理判据阈值校准与多门成对改、#37 切片伪影与真债判别、#39 判读恰集化可先单跑看方向、#41 通道探查与挂点核对可先单跑看方向、#42 期望形折叠通道探查与期望形分类可先单跑看方向、#43 域普查与分域门可先单域看方向（合入前全谱双域跑），合入前补全验证
+- 原型 / spike：#7 像素等价、#11 性能三件套、#23 定向性能门禁、#26 trap 域成本模型、#27 产物目录隔离、#28 执行体证据核验、#29 pass 归因与臂覆盖审计、#33 双侧影响预核对、#34 Path B 信号镜像臂、#35 归因采样协议、#36 代理判据阈值校准与多门成对改、#37 切片伪影与真债判别、#39 判读恰集化可先单跑看方向、#41 通道探查与挂点核对可先单跑看方向、#42 期望形折叠通道探查与期望形分类可先单跑看方向、#43 域普查与分域门可先单域看方向（合入前全谱双域跑）、#44 双腿同 profile 与死态排除可先单跑看方向（收账前双腿对齐复跑定谳），合入前补全验证
 - 紧急热修复且用户确认：#11 可先单跑，事后补同条件配对对照
 
 任何场景下不可放宽：#1、#2、#16、#21、#31（信任边界与数据丢失）。
@@ -275,3 +275,9 @@ WPT 插值族 harness 把 expected 串 setProperty 到参考元素再静态 gCS 
 动画插值与 composition-add 的兼容代数（连续 lerp vs 离散翻转、合成受理 vs 回退）落实现前必须先普查语料页族的**能力开关与域**：`interpolate-size: allow-keywords` 全带（css-values 页族）与全缺（css-sizing 页族）的两代页族对同一形状臂期望相反；composition-add（underlying 在场、端点已预合成 px）与 replace 插值（无 underlying）两域对同一端点对的连续/离散判定可以相反——裸 intrinsic⊕plain 在前者离散跳变、在后者连续符号形；auto 基在 min/max 串化域是合法符号基、在 width/height fold 域恒离散，域分治优于全域统一。一套 compatible 矩阵判两域必错半边，症状是 solo 页全绿、全谱电池大面积 P2F 且首跑 P2F 往往是刀自身的越域（27 P2F 全部消失于分域门），别急着归因 flake。离散判据挂组合失败形而非端点类型；判腿值形先做线性拟合（got 序列对某 lerp(a,b) 拟合吻合＝连续通道在跑），一测即分。
 
 依据：[composition-add 组合代数按 allow-keywords 分域——两代页族同形臂反期](../../../docs/learnings/bugs/2026-11/2026-11-30-composite-algebra-interpolate-size-domain-gate.md)、[sizing 符号插值串化——add 组合域 vs replace 插值域判据分域](../../../docs/learnings/bugs/2026-11/2026-11-30-sizing-symbolic-interp-resolved-value-split.md) 两篇独立印证，后者同日三轮追修同母题复现。
+
+### 44. WPT 电池 A/B 双腿必须同构建 profile 且产物同新鲜度；整页 Timeout＋子测全 Pass＋solo 复跑不复现＝harness 侧死态签名
+
+对照腿与实验腿任一实验条件不同域，超时敏感子测（首个 fire 类 async_test）固定劈叉成「可复现 3/3 抽红、挂点固定」的真 REG 外形：release 基线配 debug 实验臂时红在构建 profile 域，逐臂 bisect 的树集合不覆盖该维度——「红不在任何可 checkout 的源码域」正是 profile/环境错位的归因信号，先对齐双腿 profile 与产物新鲜度（接 #12/#28 的产物证据门）再跑实验与判读。runner 窗口 load 丢失另有死态伪象：页级 Timeout 叠在子测全 Pass 之上、solo 页过滤复跑必不复现，逐臂 bisect 同样全红（红在 runner 会话态不在代码）。「可复现」不构成真 REG 证据；可疑页双臂 solo 复跑、伪象臂差消失（SET-IDENTICAL，接 #39 假回归方向）即环境伪影，不转抄收账。本条属判读/探查类验证纪律：原型阶段可单腿快跑看方向，收账前双腿同 profile 复跑定谳。
+
+依据：[WPT A/B 双腿 profile 错位伪 REG](../../../docs/learnings/bugs/2026-12/2026-12-02-wpt-ab-profile-mismatch-false-reg.md)、[wpt-runner 窗口 load 丢失死态 wobble](../../../docs/learnings/bugs/2026-12/2026-12-01-wpt-runner-window-load-miss-phase3-wobble.md) 两篇独立印证；同窗 [改 shim 后 stale runner 探针矛盾](../../../docs/learnings/bugs/2026-12/2026-12-01-wpt-runner-stale-binary-probe-mismatch.md) 同族，落 #12/#28 既有维度。
