@@ -5426,6 +5426,13 @@ fn block_to_points(block: &KeyframeBlock) -> Vec<KeyframePoint> {
     // 效果；driving：important-prop `border-color: red !important` 不得覆盖同块
     // 前条 `border-color: green`）。
     // https://drafts.csswg.org/css-animations-1/#keyframes
+    // 刀 k216：**空值声明（`aspect-ratio:;`）按未声明丢弃**——css-syntax-3 §5.4.1
+    // 的 declaration 值为空时不过属性文法（css-cascade-4 §invalid：无效声明忽略），
+    // 浏览器同弃；保留会使该属性以空串占住 0%/100% 帧，R5018 underlying fill 的
+    // `contains_key` 门误判「已声明」跳过填充，中性关键帧（`from: ''` 语义）退化为
+    // 离散空串翻转（driving：css-sizing aspect-ratio-interpolation 中性块 3F）。
+    // 丢弃后空声明属性落「缺关键帧 = underlying」同 R5018 显式空块语义。
+    // https://drafts.csswg.org/css-syntax-3/#declaration
     let mut timing = None;
     // 刀 ANIMCOMP S2：帧内 `animation-composition` 是该帧值的合成操作（css-animations-2
     // §animation-composition），与 timing 同法剥离存储——不落插值/应用名单（刀前作为
@@ -5436,6 +5443,7 @@ fn block_to_points(block: &KeyframeBlock) -> Vec<KeyframePoint> {
         .declarations
         .iter()
         .filter(|d| !d.important)
+        .filter(|d| !d.value.trim().is_empty())
         .filter(|d| {
             if d.property.eq_ignore_ascii_case("animation-timing-function") {
                 timing = zero_css_parser::values::parse_timing_function(d.value.trim());
@@ -8378,6 +8386,57 @@ mod tests {
         assert!(
             !pts[0].properties.contains_key("color"),
             "fully-important property dropped"
+        );
+    }
+
+    /// 刀 k216：css-syntax-3 §5.4.1 / css-cascade-4 §invalid——关键帧**空值声明**
+    ///（`aspect-ratio:;`，interpolation-testcommon 中性块 `from: ''` 的实际发射形）
+    /// 按未声明丢弃；空串占帧会令 R5018 underlying fill 的 `contains_key` 门误判
+    /// 「已声明」跳过填充，中性关键帧退化为离散空串翻转（driving：css-sizing
+    /// aspect-ratio-interpolation 中性块 3F）。同块合法声明保留。
+    #[test]
+    fn test_block_to_points_drops_empty_value_declarations() {
+        let block = KeyframeBlock {
+            selectors: vec![KeyframeSelector::From],
+            declarations: vec![
+                Declaration {
+                    property: "aspect-ratio".to_string(),
+                    value: String::new(),
+                    important: false,
+                },
+                Declaration {
+                    property: "color".to_string(),
+                    value: "green".to_string(),
+                    important: false,
+                },
+            ],
+        };
+        let pts = block_to_points(&block);
+        assert_eq!(pts.len(), 1);
+        assert!(
+            !pts[0].properties.contains_key("aspect-ratio"),
+            "empty-value declaration must be dropped so underlying fill applies"
+        );
+        assert_eq!(
+            pts[0].properties.get("color").map(String::as_str),
+            Some("green"),
+            "valid declaration kept"
+        );
+
+        // 仅空白值同弃（`aspect-ratio: ;` 形）。
+        let ws_block = KeyframeBlock {
+            selectors: vec![KeyframeSelector::Percentage(50.0)],
+            declarations: vec![Declaration {
+                property: "aspect-ratio".to_string(),
+                value: "   ".to_string(),
+                important: false,
+            }],
+        };
+        let pts = block_to_points(&ws_block);
+        assert_eq!(pts.len(), 1);
+        assert!(
+            !pts[0].properties.contains_key("aspect-ratio"),
+            "whitespace-only value dropped"
         );
     }
 
