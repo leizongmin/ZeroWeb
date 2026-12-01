@@ -2500,7 +2500,8 @@
               });
             } catch (_e366fod) {}
             try {
-              if (_r366Reg && typeof _ceRunCtor === 'function' && _r366kids[_r366j].nodeType === 1) {
+              if (_r366Reg && typeof _ceRunCtor === 'function' && _r366kids[_r366j].nodeType === 1
+                  && _zwK119HtmlNs(_r366kids[_r366j])) { // 刀119：非 HTML ns 不升级
                 var _r366tag = String(_r366kids[_r366j].tagName || '').toLowerCase();
                 if (_r366tag.indexOf('-') >= 0) {
                   var _r366ctor = _r366Reg.get(_r366tag);
@@ -14384,6 +14385,9 @@
           var _ok = true;
           // 显式 null registry 钉扎候选不升级（无 registry 即无升级来源）。
           if (typeof _zwCeElPinnedNull === 'function' && _zwCeElPinnedNull(_n)) _ok = false;
+          // 刀119：非 HTML ns 候选不升级（spec #upgrade-particular-elements-within-a-
+          // document 步 1 upgradeCandidates 过滤——namespace 须 HTML ns）。
+          if (_ok && !_zwK119HtmlNs(_n)) _ok = false;
           if (_ok && typeof _zwCeResolveElementRegistry === 'function') {
             var _eff = _zwCeResolveElementRegistry(_n);
             if (effReg) { if (_eff !== effReg) _ok = false; }
@@ -14536,7 +14540,7 @@
       entry = globalThis.__zwCERegistryLookup(String(isName), tag);
     }
     if (!entry) entry = _ce_registry[tag] || null;
-    if (entry && entry.ctor) {
+    if (entry && entry.ctor && _zwK119HtmlNs(el)) { // 刀119：非 HTML ns 不升级（spec #look-up-a-custom-element-definition step 2）
       // 已是 custom 实例（原型已挂）不重放。_ceRunCtor = 升级原语：ctor + 初始 attr 派发
       // （克隆携带的 markup 属性在升级时初始派发——返修 F1，spec upgrade enqueue step）。
       if (Object.getPrototypeOf(el) !== entry.ctor.prototype) {
@@ -15235,7 +15239,7 @@
   // _k117hRollbackProto 的 autonomous 判定，所有升级面对称）；保留形参位兼容
   // createElement 面调用点。历史：v1 无条件回滚／v3 仅 createElement 面回滚均被
   // cbie/parser-fallsback 双页分歧证伪，v4 终形见 _k117hRollbackProto 头注。
-  function _ceRunCtorInner(ctor, el, rollbackOnThrow) {
+  function _ceRunCtorInner(ctor, el, rollbackOnThrow, _k119WalkEntry) {
     // 先查章、先盖章再执行 ctor 体（spec：ctor 执行前已置 custom 态——ctor 体内同步再入
     // 升级面不重放）。el 恒为对象（walk/创建面只传元素节点），WeakMap 读写不触及元素自身
     // trap，不会抛。
@@ -15285,7 +15289,47 @@
       // primitive return 按语义被忽略（返 this=el）无涉。FIXME: 精确异常类型
       //（InvalidStateError vs TypeError）语料未钉，取 TypeError 近似。
       if (!_eS358Ctor && _eS358Ret && typeof _eS358Ret === 'object' && _eS358Ret !== el) {
-        _eS358Ctor = new TypeError("custom element constructor returned a value that is not the element being upgraded");
+        // 刀119：构造/升级分流——define 升级面（`_k119WalkEntry` 传入）且返回值形态
+        // 合格（同名 HTML 元素、非 unknown、非 cbi、树序后于 define script＝parser
+        // token 同步构造时序近似）⇒ 返回值合法：树内 replace（spec
+        // #create-an-element-for-the-token / #concept-create-element 解析器插入构造
+        // 结果；parser-uses-constructed-element 两案断言面），返回元素盖章防后续面
+        // 重升级；否则维持 #upgrade-a-custom-element 步 10.4 SameValue TypeError
+        //（upgrading-parser-created-element 同名/Text/NS-Element 断言面）。
+        // FIXME: el 带 markup 属性时未迁移到返回元素（真浏览器 token 属性设于构造
+        // 结果；语料 override 页元素均无属性）。FIXME: createElement 面分流未接
+        //（Document-createElement NotSupportedError 跨名面仍走 TypeError 近似）。
+        var _k119Override = false;
+        if (_k119WalkEntry && !_k119WalkEntry.isCustomizedBuiltIn) {
+          try {
+            _k119Override = _eS358Ret.nodeType === 1
+              && String(_eS358Ret.localName || '').toLowerCase() === String(el.localName || '').toLowerCase()
+              && !(typeof globalThis.HTMLUnknownElement === 'function' && _eS358Ret instanceof globalThis.HTMLUnknownElement)
+              && _zwK119HtmlNs(_eS358Ret)
+              && _zwK119DefAfterScript(el, _k119WalkEntry);
+          } catch (_eK119Ov) { _k119Override = false; }
+        }
+        if (_k119Override) {
+          // 先盖章再动树——insertBefore 同步走连接面（`__zwCeAttachForAdded` 链），
+          // 未盖章会重入 ctor 重放体。树内替换用 removeChild+insertBefore 双原语
+          //（zz-k119-p-ns-probe zz7 实证 live body 的 Node.prototype.replaceChild
+          // 本地 childNodes splice 不清引擎侧旧子 parentNode 且旧子仍读 <body>；
+          // zz8 实证 remove+insert 双原语记账全对——代理 own 实现走引擎链）。
+          try { _ceUpgraded.set(_eS358Ret, true); } catch (_eK119St) {}
+          try {
+            var _k119P = el.parentNode;
+            if (_k119P && typeof _k119P.removeChild === 'function') {
+              var _k119Ref = null;
+              try { _k119Ref = el.nextSibling; } catch (_eK119Nx) { _k119Ref = null; }
+              _k119P.removeChild(el);
+              if (typeof _k119P.insertBefore === 'function') _k119P.insertBefore(_eS358Ret, _k119Ref || null);
+              else if (typeof _k119P.appendChild === 'function') _k119P.appendChild(_eS358Ret);
+            }
+          } catch (_eK119Rp) {}
+          el = _eS358Ret;
+        } else {
+          _eS358Ctor = new TypeError("custom element constructor returned a value that is not the element being upgraded");
+        }
       }
       if (_eS358Ctor) {
         // 刀117h：升级失败原型回滚——autonomous（_k117hRollbackProto 返 fallback 面）
@@ -15337,9 +15381,35 @@
   //（ctor 体执行窗内 `:defined` 恒 false——pseudo-class-defined「during an upgrade」
   // pre/post-super 断言面；深度计标量近似：窗内其他元素 `:defined` 同判 false，
   // 无语料钉面，FIXME 挂账 per-element 窗）。
-  function _ceRunCtor(ctor, el, rollbackOnThrow) {
+  // 刀119：HTML ns 门——spec #look-up-a-custom-element-definition step 2「namespace
+  // 非 HTML ⇒ null」；svg/mathml ns 元素不查 registry 不升级。判定走 namespaceURI
+  // getter（zz-k119-p-ns-probe zz2 实证解析 svg 元素该读面权威；`_zwIsSvgNsEl` 的
+  // sel 路径被对象型 `__zwHandle` 真值短路返回 ''——zz5 实证——不可用）。ns 信息
+  // 缺失（undefined/null/''）保守按 HTML 处理（保持既有行为，仅显式非 HTML ns 拦截）。
+  function _zwK119HtmlNs(n) {
+    try {
+      var ns = n ? n.namespaceURI : null;
+      return ns == null || ns === '' || ns === 'http://www.w3.org/1999/xhtml';
+    } catch (_eK119Ns) { return true; }
+  }
+  // 刀119：构造/升级分流树序判据——runner 全量树＋逐脚本模型下 define 升级面合流了
+  // spec「parser token 同步构造」（#create-an-element-for-the-token /
+  // #concept-create-element：constructor 返回同名元素合法且解析器插入返回值，
+  // parser-uses-constructed-element 断言面）与「upgrade」（#upgrade-a-custom-element
+  // 步 10.4 SameValue 恒 TypeError，upgrading-parser-created-element 断言面）。
+  // 真浏览器时序＝元素 token 是否晚于 define script 解析；shim 无解析序信息，以树序
+  // 近似：候选元素后于 define script（DOCUMENT_POSITION_FOLLOWING）⇒ 同步构造语义。
+  // define-script 印记缺失（宿主 execute/scoped init-root）判 false 维持升级语义。
+  function _zwK119DefAfterScript(el, entry) {
+    try {
+      var scr = entry && entry._k119DefScript;
+      if (!scr || typeof scr.compareDocumentPosition !== 'function') return false;
+      return (scr.compareDocumentPosition(el) & 4) !== 0;
+    } catch (_eK119To) { return false; }
+  }
+  function _ceRunCtor(ctor, el, rollbackOnThrow, _k119WalkEntry) {
     _zwCeUpgDepth++;
-    try { return _ceRunCtorInner(ctor, el, rollbackOnThrow); } finally { _zwCeUpgDepth--; }
+    try { return _ceRunCtorInner(ctor, el, rollbackOnThrow, _k119WalkEntry); } finally { _zwCeUpgDepth--; }
   }
   var _CE_RESERVED = {
     'annotation-xml': 1, 'color-profile': 1, 'font-face': 1, 'font-face-src': 1,
@@ -15541,7 +15611,11 @@
     }
     // spec 步 15–16：条目落表（observedAttributes/formAssociated 随条目存证——升级
     // 期初始 attr 派发仍 live 读 ctor.observedAttributes，条目字段零行为面变化）。
-    reg[name] = { ctor: ctor, options: options || {}, localName: _wcExtends, isCustomizedBuiltIn: _wcExtends !== null, disabledFeatures: _wcDisFeat, observedAttributes: _ceObsAttr, formAssociated: _ceFormAssoc };
+    // 刀119：`_k119DefScript`＝define 调用 script 印记——构造/升级分流树序判据的时序锚
+    //（runner 全量树模型无解析序，以「候选元素树序后于 define script」近似 spec parser
+    // token 晚于 define 的同步构造形态；script 前元素仍走 #upgrade-a-custom-element
+    // SameValue 面）。宿主 execute（无 script 上下文）为 null ⇒ 分流恒升级语义。
+    reg[name] = { ctor: ctor, options: options || {}, localName: _wcExtends, isCustomizedBuiltIn: _wcExtends !== null, disabledFeatures: _wcDisFeat, observedAttributes: _ceObsAttr, formAssociated: _ceFormAssoc, _k119DefScript: (function () { try { return (globalThis.document && globalThis.document.currentScript) || null; } catch (_eK119Cs) { return null; } })() };
     byCtor.set(ctor, name);
     _ce_registry_gen++;
     if (_wcExtends !== null) _ce_cbi_count++;
@@ -15616,7 +15690,9 @@
             _cands = _ceDefineCandidates(name);
           }
           for (var _ui = 0; _ui < _cands.length; _ui++) {
-            _ceUpgradeNode(_cands[_ui]);
+            // 刀119：传条目启用构造/升级分流（parser token 时序近似——见
+            // `_zwK119DefAfterScript`；其余升级面不传参保持 SameValue 严格语义）。
+            _ceUpgradeNode(_cands[_ui], reg[name]);
           }
         }
       } catch (_e149u) {}
@@ -16317,7 +16393,7 @@
 
   // R3269 upgrade 子树遍历：DFS（firstChild → nextSibling），对每个 Element 节点，tag 命中 registry 则
   // setPrototypeOf 升级 + 已连入 document 触发 connectedCallback。Text/Comment 跳过（无 tag）。
-  function _ceUpgradeNode(el) {
+  function _ceUpgradeNode(el, _k119WalkEntry) {
     var tag = _elTagName(el);
     if (tag) {
       var tagLc = tag.toLowerCase();
@@ -16352,7 +16428,10 @@
           entry = globalThis.__zwCERegistryLookup(String(upIs), tagLc) || undefined;
         }
       }
-      if (entry && entry.ctor) {
+      // 刀119：HTML ns 门——spec #look-up-a-custom-element-definition step 2（namespace
+      // 非 HTML ⇒ null，svg/mathml 元素不查 registry 不升级；parser-custom-element-
+      // in-foreign-content 钉面）。
+      if (entry && entry.ctor && _zwK119HtmlNs(el)) {
         // P13：升级一次性（见 `_ceRunCtor` 注）——再遍历（define 重走 / upgrade / attach）早退，
         // 不重放 ctor。按元素实例 WeakMap 章判定（与 `_ceRunCtor` 同源）；创建面（R90 createElement、
         // R365/R366 innerHTML、clone `_ceUpgradeElIfRegistered`）已升级的元素同样早退。初始
@@ -16364,7 +16443,7 @@
           // upgrade step 的 ctor 执行 + enqueue step）。ctor 异常吞（`_ceRunCtor` 内 try/catch，
           // 升级失败不中断子树遍历）。`_ceRunCtor` 内部先盖章再执行 ctor 体——ctor 体内同步再入
           // 本 walk 不重放。
-          _ceRunCtor(entry.ctor, el);
+          _ceRunCtor(entry.ctor, el, undefined, _k119WalkEntry);
         }
         // 升级后若已连入 document，触发 connectedCallback（spec：upgrade 已 connected 的元素触发回调）。
         // connect 派发独立于升级一次性（创建面升级 / define 前已连的元素首连仍由此派发）；重复派发
@@ -17624,7 +17703,7 @@
             try {
               var _k117iOd = null;
               try { _k117iOd = node.ownerDocument || null; } catch (_eK117iOd) { _k117iOd = null; }
-              if (!_ceUpgraded.get(node) && entry.ctor
+              if (!_ceUpgraded.get(node) && entry.ctor && _zwK119HtmlNs(node) // 刀119：非 HTML ns 不升级
                   && (_k117iOd == null || _k117iOd === globalThis.document)) {
                 _ceRunCtor(entry.ctor, node);
               }
@@ -33385,7 +33464,7 @@ return e;
               if (_nt118 !== 1) return;
               var _tg118 = '';
               try { _tg118 = String(n118.tagName || '').toLowerCase(); } catch (_eK118Tg) { return; }
-              if (_tg118.indexOf('-') >= 0 && typeof _ceRunCtor === 'function') {
+              if (_tg118.indexOf('-') >= 0 && typeof _ceRunCtor === 'function' && _zwK119HtmlNs(n118)) { // 刀119：非 HTML ns 不升级
                 try {
                   var _k118Ctor = doc._zwCERegistry.get(_tg118);
                   if (typeof _k118Ctor === 'function') _ceRunCtor(_k118Ctor, n118);
