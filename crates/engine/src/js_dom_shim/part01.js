@@ -2163,30 +2163,75 @@
   // light-dismiss / auto 关闭其他 popover defer（R3071 同限）。handle-only（detached）无祖先链 → 跳过。
   // https://html.spec.whatwg.org/multipage/popover.html#popover-target-activation
   function _zwPopoverTargetActivate(key, sel, handle) {
-    if (!sel) return; // handle-only detached 无 sel 祖先链（popovertarget 声明式需 DOM 树内 button）
-    // 找最近含 popovertarget 内容属性**或**编程式 popoverTargetElement（R3073）的祖先（含自身）。
-    var trigger = '';
-    var cur = sel;
-    while (cur) {
-      var curKey = _elKey(cur, null);
-      var has = typeof __zw_has_attr_lw === 'function'
-        ? __zw_has_attr_lw(cur, 'popovertarget')
-        : (typeof __zw_has_attr === 'function' ? __zw_has_attr(cur, 'popovertarget') : '0');
-      if (has === '1' || _popoverTargetEl[curKey]) { trigger = cur; break; }
-      try { cur = __zw_parent(cur); } catch (_e) { cur = ''; }
-      if (!cur) break;
+    // 刀111：触发定位双形态（_zwInvokerCommandActivate 同精神）——sel 祖先链（解析页
+    // 元素）优先；handle 权威 dispatch（createElement invoker 面——invoking-attribute
+    // x96 根因：runtime 元素属性仅在 handle 通道，sel-only 定位恒 miss → 激活整体
+    // no-op）先经 __zw_selector_for_handle 反解，失败走 handle 链上行 + handle attr
+    // 通道读（_zwNodeParent 反链）。
+    if (!sel && handle && typeof __zw_selector_for_handle === 'function') {
+      var _pt111Sel = '';
+      try { _pt111Sel = String(__zw_selector_for_handle(handle) || ''); } catch (_e111rs) { _pt111Sel = ''; }
+      if (_pt111Sel) sel = _pt111Sel;
     }
-    if (!trigger) return;
-    var triggerKey = _elKey(trigger, null);
+    if (!sel && !handle) return; // 无定位形态（旧 sel-only 早退语义保持）
+    // 找最近含 popovertarget 内容属性**或**编程式 popoverTargetElement（R3073）的祖先（含自身）。
+    var trigger = '', triggerHnd = null;
+    if (sel) {
+      var cur = sel;
+      while (cur) {
+        var curKey = _elKey(cur, null);
+        var has = typeof __zw_has_attr_lw === 'function'
+          ? __zw_has_attr_lw(cur, 'popovertarget')
+          : (typeof __zw_has_attr === 'function' ? __zw_has_attr(cur, 'popovertarget') : '0');
+        if (has === '1' || _popoverTargetEl[curKey]) { trigger = cur; break; }
+        try { cur = __zw_parent(cur); } catch (_e) { cur = ''; }
+        if (!cur) break;
+      }
+    }
+    if (!trigger && handle) {
+      // handle 链上行（runtime 元素无快照身份、反解失败面）：store 键 @handle 形；
+      // 首节点（= dispatch 自身）另以 key 形参兜底（setter 写入的 canonical 键同源）。
+      var hcur = handle, hg111 = 0;
+      while (hcur && hg111++ < 64) {
+        var hKey = '';
+        try { hKey = String(_elKey('', hcur) || ''); } catch (_e111hk) { hKey = ''; }
+        var hHas = '';
+        try { if (typeof __zw_has_attr_handle === 'function') hHas = String(__zw_has_attr_handle(hcur, 'popovertarget') || ''); } catch (_e111hh) { hHas = ''; }
+        if (hHas === '1' || (hKey && _popoverTargetEl[hKey])
+            || (hg111 === 1 && _popoverTargetEl[key])) { triggerHnd = hcur; break; }
+        var hpar = null;
+        try { hpar = (typeof _zwNodeParent !== 'undefined' && _zwNodeParent) ? _zwNodeParent[hcur] : null; } catch (_e111np) { hpar = null; }
+        hcur = hpar || null;
+      }
+    }
+    if (!trigger && !triggerHnd) return;
+    var triggerKey = '';
+    if (triggerHnd) {
+      try { triggerKey = String(_elKey('', triggerHnd) || ''); } catch (_e111tk) { triggerKey = ''; }
+      if (!triggerKey) triggerKey = key;
+    } else {
+      triggerKey = _elKey(trigger, null);
+    }
     // 目标：编程式 popoverTargetElement 优先于 popovertarget 内容属性（spec）。
     var popoverEl = _popoverTargetEl[triggerKey];
     if (!popoverEl) {
-      var id = typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(trigger, 'popovertarget') : __zw_get_attr(trigger, 'popovertarget');
+      var id = '';
+      try {
+        if (triggerHnd && typeof __zw_get_attr_handle === 'function') id = String(__zw_get_attr_handle(triggerHnd, 'popovertarget') || '');
+        else if (trigger) id = String((typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(trigger, 'popovertarget') : __zw_get_attr(trigger, 'popovertarget')) || '');
+      } catch (_e111id) { id = ''; }
       if (!id) return;
-      popoverEl = document.getElementById(id);
+      try { popoverEl = document.getElementById(id); } catch (_e111gbi) { popoverEl = null; }
+      if (!popoverEl && typeof _zwAriaResolveToken === 'function') {
+        try { popoverEl = _zwAriaResolveToken(_makeProxy(trigger || '', triggerHnd), String(id)); } catch (_e111dfs) { popoverEl = null; }
+      }
     }
     if (!popoverEl) return;
-    var actionRaw = typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(trigger, 'popovertargetaction') : __zw_get_attr(trigger, 'popovertargetaction');
+    var actionRaw = '';
+    try {
+      if (triggerHnd && typeof __zw_get_attr_handle === 'function') actionRaw = String(__zw_get_attr_handle(triggerHnd, 'popovertargetaction') || '');
+      else if (trigger) actionRaw = String((typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(trigger, 'popovertargetaction') : __zw_get_attr(trigger, 'popovertargetaction')) || '');
+    } catch (_e111ar) { actionRaw = ''; }
     var action = String(actionRaw || 'toggle').toLowerCase();
     if (action !== 'show' && action !== 'hide' && action !== 'toggle') action = 'toggle';
     // 刀109：popovertarget 按钮激活携 invoker source（spec popover target activation
@@ -2199,7 +2244,7 @@
     try { _p109Key = _elKey(popoverEl.__zwSelector, popoverEl.__zwHandle) || ''; } catch (_e109k) { _p109Key = ''; }
     try {
       if (_p109Key) {
-        var _p109Invoker = (typeof _makeProxy === 'function') ? _makeProxy(trigger, null) : null;
+        var _p109Invoker = (typeof _makeProxy === 'function') ? _makeProxy(trigger || '', triggerHnd) : null;
         _zwPopoverInvokerSourceR4400[_p109Key] = _zwK107RetargetInvokerSource(_p109Invoker, popoverEl);
       }
       if (action === 'show') popoverEl.showPopover();

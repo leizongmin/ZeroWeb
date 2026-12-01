@@ -5,7 +5,49 @@
         // `el.popoverTargetElement`（R3073）——编程式目标元素。优先返 `_popoverTargetEl[key]`（setter 设）；
         // 无则回落 popovertarget 内容属性 id → getElementById（spec 一致）。无目标 → null。
         if (prop === 'popoverTargetElement') {
-          if (_popoverTargetEl[key]) return _popoverTargetEl[key];
+          // 刀111：spec §2.6.1 T? 反射 getter（common-dom-interfaces「get the
+          // attr-associated element」，2026-12-01 拉取原文）——显式引用 store 优先，
+          // 但须与 invoker 连通（目标在 invoker shadow-including 祖先链的子孙树内）
+          // 才返回；断连/异树 → null（popovertarget-reflection 全序＋
+          // popover-invoking-attribute「targetElement should be null before the
+          // popover is in the document」钉面）。store 空回落 popovertarget 内容属性
+          // id 树内解析（DC-2 切片 2 通道不变）。
+          if (_popoverTargetEl[key]) {
+            var _pteStore = _popoverTargetEl[key];
+            var _pteConn = false;
+            try {
+              // 目标链集合（含自身；parentNode 上行，nodeType 11 → host 跨 shadow）。
+              var _pteSet = new Map(), _pteCur = _pteStore, _pteG = 0;
+              while (_pteCur && typeof _pteCur === 'object' && _pteG++ < 256) {
+                var _pteK = '';
+                try { _pteK = String(_elKey(_pteCur.__zwSelector, _pteCur.__zwHandle) || ''); } catch (_ePteK) { _pteK = ''; }
+                _pteSet.set(_pteK || _pteCur, 1);
+                var _pteP = null;
+                try { _pteP = _pteCur.parentNode; } catch (_ePteP2) { _pteP = null; }
+                if (!_pteP && _pteCur.nodeType === 11 && _pteCur.host != null) {
+                  try { _pteP = _pteCur.host; } catch (_ePteH) { _pteP = null; }
+                }
+                _pteCur = _pteP;
+              }
+              // invoker 链（含自身）上行命中目标链 → 连通。
+              var _pteInv = null;
+              try { _pteInv = _makeProxy(sel, handle); } catch (_ePteM) { _pteInv = null; }
+              var _pteG2 = 0;
+              while (_pteInv && typeof _pteInv === 'object' && _pteG2++ < 256) {
+                var _pteIK = '';
+                try { _pteIK = String(_elKey(_pteInv.__zwSelector, _pteInv.__zwHandle) || ''); } catch (_ePteIK) { _pteIK = ''; }
+                if (_pteSet.has(_pteIK) || _pteSet.has(_pteInv)) { _pteConn = true; break; }
+                var _pteIP = null;
+                try { _pteIP = _pteInv.parentNode; } catch (_ePteIP2) { _pteIP = null; }
+                if (!_pteIP && _pteInv.nodeType === 11 && _pteInv.host != null) {
+                  try { _pteIP = _pteInv.host; } catch (_ePteIH) { _pteIP = null; }
+                }
+                _pteInv = _pteIP;
+              }
+            } catch (_ePteC) { _pteConn = false; }
+            if (_pteConn) return _pteStore;
+            return null;
+          }
           // DC-2 切片 2（矩阵 popovertarget 行）：handle 域（createElement 产物）attr 读
           // 走 handle 通道——旧 sel-only 读对 handle 元素恒空（矩阵 referencing 侧全为
           // handle 域，900 行/文件假败源）。
@@ -50,8 +92,12 @@
         }
         // `el.popoverTargetAction`（R3073）——enumerated 反射 popovertargetaction 属性：toggle/show/hide（默认 toggle，
         // invalid → toggle）。用 latest-wins 反映同 execute 内 pending set。
+        // 刀111：handle 域读分支（createElement invoker）——sel-only 读对 handle 元素
+        // 恒空 → invoking-attribute「action should be correct immediately」show/hide/
+        // ShOw 全翻 toggle 的根因（DC-2 切片 2 popoverTargetElement getter 同款）。
         if (prop === 'popoverTargetAction') {
-          var _ptaRaw = typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'popovertargetaction') : __zw_get_attr(sel, 'popovertargetaction');
+          var _ptaRaw = handle ? __zw_get_attr_handle(handle, 'popovertargetaction')
+            : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'popovertargetaction') : __zw_get_attr(sel, 'popovertargetaction'));
           var _pta = String(_ptaRaw || 'toggle').toLowerCase();
           return (_pta === 'show' || _pta === 'hide' || _pta === 'toggle') ? _pta : 'toggle';
         }
@@ -4760,6 +4806,14 @@
                 }
               }
             }
+            // 刀111：popovertarget 内容属性变更步（spec §2.6.1 T? 反射 attribute
+            // change steps）——外部 setAttribute 覆写清显式引用（popovertarget-
+            // reflection「Setting the popovertarget attribute to a localName that
+            // is not attr should remove the existing element」钉面；IDL setter 自身
+            // 经 __zw_set_attr* 原生写不经本钩，store 存活）。
+            if (n === 'popovertarget' && _popoverTargetEl[key]) {
+              delete _popoverTargetEl[key];
+            }
             // dnd-compat M2-S1：setAttribute('dropzone') 同步失效 IDL setter 缓存
             //（getter 缓存优先——R5009 片 e 同款 stale 面。dropzone_attribute.html
             // `dropzone = null` 后 `setAttribute('dropzone','copy ...')` 读回期望内容
@@ -5154,6 +5208,12 @@
               else if (typeof __zw_has_attr_lw === 'function') _rmExisted = __zw_has_attr_lw(sel, n) === '1';
               else if (typeof __zw_has_attr === 'function') _rmExisted = __zw_has_attr(sel, n) === '1';
             } catch (_e) {}
+            // 刀111：popovertarget 移除变更步——清显式引用（popovertarget-reflection
+            //「Removing the popovertarget attribute should remove the element from
+            // element.popoverTargetElement」钉面；与 setAttribute 汇流钩同款）。
+            if (n === 'popovertarget' && _popoverTargetEl[key]) {
+              delete _popoverTargetEl[key];
+            }
             // 真移除（区别于 set-empty 残留 `attr=""`——boolean 属性 checked/disabled 设空值仍 present
             // → hasAttribute 误 true）。handle 元素经 `__zw_remove_attr_handle`（RemoveAttrOnHandle，R2993）；
             // sel-based 经 `__zw_remove_attr`（RemoveAttr，R2657）；无回调 → fallback set-empty。
@@ -18331,10 +18391,21 @@
             else { __zw_set_attr(sel, 'popover', String(value)); moAttr = 'popover'; }
           }
         } else if (p === 'popoverTargetElement') {
-          // R3073：编程式目标元素。spec setter：Element → 存（优先于内容属性）；null → 清除（回落内容属性）。
-          // 非 Element 应抛 TypeError（spec），lenient 接受任意值（headless 简化，activation 调其方法）。不改内容属性。
-          if (value === null) delete _popoverTargetEl[key];
-          else _popoverTargetEl[key] = value;
+          // 刀111：spec §2.6.1 T? 反射 setter（popovertarget-reflection 全序钉面）——
+          // null → 清显式引用＋**删 popovertarget 内容属性**；非 null → setAttribute
+          // ('popovertarget','')（写空串非 id——「attribute value expected ""」钉面）
+          // ＋存显式引用。写属性先行（spec setter 步序 2→3；经 __zw_set_attr* 原生写
+          // 不触发 setAttribute 汇流钩的清 store 变更步）。旧 R3073 lenient 形
+          //（store-only 不写属性）与反射契约不符，弃。
+          if (value === null || value === undefined) {
+            delete _popoverTargetEl[key];
+            if (handle && typeof __zw_remove_attr_handle === 'function') __zw_remove_attr_handle(handle, 'popovertarget');
+            else if (!handle && typeof __zw_remove_attr === 'function') { __zw_remove_attr(sel, 'popovertarget'); moAttr = 'popovertarget'; }
+          } else {
+            if (handle) __zw_set_attr_handle(handle, 'popovertarget', '');
+            else { __zw_set_attr(sel, 'popovertarget', ''); moAttr = 'popovertarget'; }
+            _popoverTargetEl[key] = value;
+          }
         } else if (p === 'command') {
           // 刀106：command IDL setter——String 强转写透 command 内容属性（大小写保留
           //——getter 归一面；interface.html IDL/attribute 双版本往返 + getAttribute
@@ -18403,8 +18474,10 @@
           }
         } else if (p === 'popoverTargetAction') {
           // R3073：reflected setter。spec：写 popovertargetaction 内容属性（raw 值，getter 映射 invalid→toggle）。
-          // lenient：null/缺省 → 'toggle'。
-          var _ptaV = (value == null) ? 'toggle' : String(value);
+          // 刀111：WebIDL DOMString verbatim 写透（null→'null'、undefined→'undefined'
+          // ——ES ToString 语义，两者不可归并：invoking-attribute「action reflection
+          // expected "null"/"undefined"」双钉面）。旧 null/缺省 → 'toggle' 归一弃。
+          var _ptaV = value === undefined ? 'undefined' : String(value == null ? 'null' : value);
           if (handle) __zw_set_attr_handle(handle, 'popovertargetaction', _ptaV);
           else { __zw_set_attr(sel, 'popovertargetaction', _ptaV); moAttr = 'popovertargetaction'; }
         } else if (typeof _ZW_ARIA_EL_ATTRS === 'object'
