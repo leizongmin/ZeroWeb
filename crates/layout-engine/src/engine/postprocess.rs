@@ -1851,6 +1851,27 @@ fn apply_stretch_fit_adjustments_inner(
             root.width = target_border;
             root.content_width = (target_border - frame).max(0.0);
         }
+        // R-k207（css-sizing-4 §6.2 + csswg #11784 measure pass）：column flex
+        // 容器交叉槽 width:stretch——converter R4086 宽侧 stretch→auto 后，taffy
+        // 原生 align-stretch 仅在行宽被更宽兄弟撑起时填满（flex-line-003 #3 期望
+        // 156 天然绿）；stretch item 为行内最宽者时打包贡献塌 content（003
+        // #1/#2/#4 got 26=20+frame6），行未达容器交叉基。本臂承孪生协作臂形：
+        // 上调 border-box＝容器 content − margins（margin-box 填容器交叉槽，
+        // css-align stretch 标准 metric——003 期望 100=cb_w100−margin0、002
+        // definite 段 90=100−10 双页一致），仅上调——下调域归原生 align-stretch。
+        // 门无额外 cb_w>width 条：floor 恰等现宽时 (root.width < floor−EPS)
+        // 自然 no-op（002 双侧同值直证）。
+        if matches!(style.width, LengthValue::Stretch)
+            && parent_is_flex_grid
+            && matches!(root.float, FloatValue::None)
+            && !parent_flex_row_main
+        {
+            let target_cross = (cb_w - root.margin_left - root.margin_right).max(frame_w);
+            if root.width < target_cross - EPS {
+                root.width = target_cross;
+                root.content_width = (target_cross - frame_w).max(0.0);
+            }
+        }
     }
 
     if let Some(cb_h) = cb_height {
@@ -8071,6 +8092,135 @@ mod k193_fg_base_pin_tests {
         assert_eq!(
             cb_box.children[0].height, 90.0,
             "cap 回退基 fill cap 下调 100 − margin 10 = 90"
+        );
+    }
+
+    // R-k207：column flex 交叉槽 width:stretch 填充——cb_w＝容器 content 94、
+    // item 塌 content 形 26（frame 6）→ 上调 border-box＝cb_w−margins＝94
+    //（margin-box 填容器交叉槽，floor frame 6 不减），content＝94−frame 6＝88
+    //（flex-line-003 #1 期望 100=cb_w100−margin0 同式直证）。
+    #[test]
+    fn k207_column_cross_stretch_fill() {
+        let mut doc = Document::new();
+        let (_r, cb_id, test_id, _sib) = fg_fixture(&mut doc);
+
+        let mut styles = HashMap::new();
+        styles.insert(doc.root(), ComputedStyle::default());
+        let mut cb = ComputedStyle::default();
+        cb.display = DisplayValue::Flex;
+        cb.flex_direction = FlexDirectionValue::Column;
+        cb.width = LengthValue::Px(100.0);
+        styles.insert(cb_id, cb);
+        let mut ts = ComputedStyle::default();
+        ts.width = LengthValue::Stretch;
+        styles.insert(test_id, ts);
+
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb_id),
+            width: 100.0,
+            content_width: 94.0,
+            ..Default::default()
+        };
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(test_id),
+            width: 26.0,
+            content_width: 20.0,
+            ..Default::default()
+        }];
+
+        apply_stretch_fit_adjustments(&mut cb_box, &styles);
+        assert_eq!(
+            cb_box.children[0].width, 94.0,
+            "column 交叉 stretch 上调 border-box = cb_w − margins = 94"
+        );
+        assert_eq!(
+            cb_box.children[0].content_width, 88.0,
+            "content = 上调值 − frame 6（margin-box 填容器交叉槽）"
+        );
+    }
+
+    // R-k207：宽兄弟线免扰——item 已被原生 align-stretch 撑到 156 > 上调基
+    // floor＝cb_w−margins 94，仅上调门（root.width < floor−EPS）不触发
+    //（flex-line-003 #3 天然绿形钉防）。
+    #[test]
+    fn k207_column_cross_wide_sibling_untouched() {
+        let mut doc = Document::new();
+        let (_r, cb_id, test_id, sib_id) = fg_fixture(&mut doc);
+
+        let mut styles = HashMap::new();
+        styles.insert(doc.root(), ComputedStyle::default());
+        let mut cb = ComputedStyle::default();
+        cb.display = DisplayValue::Flex;
+        cb.flex_direction = FlexDirectionValue::Column;
+        cb.width = LengthValue::Px(100.0);
+        styles.insert(cb_id, cb);
+        let mut ts = ComputedStyle::default();
+        ts.width = LengthValue::Stretch;
+        styles.insert(test_id, ts);
+        styles.insert(sib_id, ComputedStyle::default());
+
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb_id),
+            width: 100.0,
+            content_width: 94.0,
+            ..Default::default()
+        };
+        cb_box.children = vec![
+            LayoutBox {
+                node_id: Some(test_id),
+                width: 156.0,
+                content_width: 150.0,
+                ..Default::default()
+            },
+            LayoutBox {
+                node_id: Some(sib_id),
+                width: 156.0,
+                content_width: 150.0,
+                ..Default::default()
+            },
+        ];
+
+        apply_stretch_fit_adjustments(&mut cb_box, &styles);
+        assert_eq!(
+            cb_box.children[0].width, 156.0,
+            "宽兄弟线 stretch item 保持原生 align-stretch 解"
+        );
+    }
+
+    // R-k207：min-content 容器免扰——容器 content 20 < item offset 26（容器宽即本
+    // item 贡献），门不触发（flex-line-004 #1/#2 b0 绿形钉防）。
+    #[test]
+    fn k207_column_mincontent_container_untouched() {
+        let mut doc = Document::new();
+        let (_r, cb_id, test_id, _sib) = fg_fixture(&mut doc);
+
+        let mut styles = HashMap::new();
+        styles.insert(doc.root(), ComputedStyle::default());
+        let mut cb = ComputedStyle::default();
+        cb.display = DisplayValue::Flex;
+        cb.flex_direction = FlexDirectionValue::Column;
+        styles.insert(cb_id, cb);
+        let mut ts = ComputedStyle::default();
+        ts.width = LengthValue::Stretch;
+        styles.insert(test_id, ts);
+
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb_id),
+            width: 26.0,
+            content_width: 20.0,
+            ..Default::default()
+        };
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(test_id),
+            width: 26.0,
+            content_width: 20.0,
+            ..Default::default()
+        }];
+
+        apply_stretch_fit_adjustments(&mut cb_box, &styles);
+        assert_eq!(
+            cb_box.children[0].width, 26.0,
+            "min-content 容器 stretch 回落 content 形不上调"
         );
     }
 }
