@@ -207,6 +207,17 @@ fn test_computed_style_to_taffy_flex_basis_length() {
 }
 
 #[test]
+fn test_computed_style_to_taffy_flex_basis_stretch_percent() {
+    // R-k206（css-sizing-4 #stretch-fit-sizing + css-flexbox-1 §7.1.1）：basis
+    // stretch 映射容器主轴 100%（fill 基，margin 差额由 shrink 吸收），
+    // 不落 convert_length_to_dimension 尾臂塌 auto。
+    let mut style = ComputedStyle::default();
+    style.flex_basis = FlexBasisValue::Length(LengthValue::Stretch);
+    let result = computed_style_to_taffy(&style, None, 800.0, 600.0);
+    assert_eq!(result.flex_basis, taffy::style::Dimension::percent(1.0));
+}
+
+#[test]
 fn test_visibility_collapse_zeros_flex_main_size() {
     // CSS Flexbox §10.1：visibility:collapse 的 flex item 主尺寸归零（strut），
     // 即使声明了显式 flex-basis / flex-grow / flex-shrink 也被覆盖。

@@ -1181,6 +1181,11 @@ fn flex_basis_length_is_valid(raw: &str, value: &LengthValue) -> bool {
             values::calc_expr_is_length_percentage(expr)
                 && values::eval_calc(expr, None).is_none_or(|v| v.is_finite() && v >= 0.0)
         }
+        // R-k206（css-flexbox-1 §7.1.1）：flex-basis 文法位 = <'width'>，含 sizing
+        // 关键字——stretch 经 parse_length 关键字识别（R4086）须过门（MinContent/
+        // MaxContent 同前例 true）；旧尾臂 false 整拒 `flex: 0 1 stretch`
+        //（flex-basis-1 4F：basis 塌 content）。
+        LengthValue::Stretch => true,
         _ => false,
     }
 }
@@ -1669,6 +1674,20 @@ mod tests {
 
     fn adjust(metric: Option<FontSizeAdjustMetric>, basis: FontSizeAdjustBasis) -> FontSizeAdjustValue {
         FontSizeAdjustValue::Adjust { metric, basis }
+    }
+
+    // R-k206（css-flexbox-1 §7.1.1）：flex-basis 文法位 = <'width'> 含 sizing 关键字，
+    // stretch 关键字须过 flex_basis_length_is_valid 门（旧尾臂 false 整拒）。
+    #[test]
+    fn parse_flex_basis_stretch_keyword_accepted() {
+        assert_eq!(
+            parse_flex_basis("stretch"),
+            Some(FlexBasisValue::Length(LengthValue::Stretch))
+        );
+        assert_eq!(
+            parse_flex_basis("STRETCH"),
+            Some(FlexBasisValue::Length(LengthValue::Stretch))
+        );
     }
 
     // 刀 N 二期：CSS-wide keyword 列表位拒收（css-values-4 §css-wide-keywords；

@@ -1194,6 +1194,16 @@ fn convert_flex_basis(value: &FlexBasisValue, vw: f32, vh: f32) -> taffy::style:
     match value {
         FlexBasisValue::Auto => taffy::style::Dimension::auto(),
         FlexBasisValue::Content => taffy::style::Dimension::auto(), // taffy 无 content，映射为 Auto
+        // R-k206（css-sizing-4 #stretch-fit-sizing + css-flexbox-1 §7.1.1）：basis
+        // stretch = 主轴 stretch-fit（WPT 断言「accounts for the item's margins」）。
+        // taffy 无 basis-stretch 解析，percent(1.0) 相对容器主轴 content box
+        //（R4224 max 侧同族约定）；margin 差额由 flex shrink 吸收（flex-basis-1
+        // case3/4 双证）。column 等主轴 indefinite 时 percent basis 回落 content
+        //（flex-basis-1 case5 b0 已绿）。旧路径落 convert_length_to_dimension 尾臂
+        // 塌 auto → basis=content（flex-basis-1 4F：fill/收缩语义全漏）。
+        // FIXME(css-sizing-4): grow>0 或 shrink:0 且带 margin 时 percent 基不扣
+        // margin，会溢出容器（stretch-fit 基应扣 margin），需 basis 解析期定值。
+        FlexBasisValue::Length(LengthValue::Stretch) => taffy::style::Dimension::percent(1.0),
         FlexBasisValue::Length(lv) => convert_length_to_dimension(lv, vw, vh),
     }
 }
