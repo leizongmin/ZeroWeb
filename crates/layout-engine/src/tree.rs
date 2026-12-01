@@ -2102,7 +2102,21 @@ fn apply_replaced_element_sizing(
                 //（仅有 viewBox 比，无确定固有维）+ 另一侧 definite 时，content-keyword 侧应按
                 // 固有比从 definite 侧推导（chromium position-absolute-replaced-no-intrinsic-size：
                 // img width:100 + height:max-content + viewBox 1:1 → 100×100，非 100×0）。
-                let width_content_kw = matches!(computed.width, LengthValue::MaxContent | LengthValue::MinContent);
+                // k203：width 裸 fit-content（apply 层映射 FitContent(100%)）承 R1018
+                // 塌缩时代 MaxContent admission——替换元素 fit-content ≡ intrinsic
+                //（W_min=W_max，公式塌 intrinsic），比×definite 侧 transferred 推导同
+                // max-content 行（intrinsic-percent-replaced-033 canvas fit-content 行
+                // expected 100/200/50 实证）。height 槽不映射（apply 块轴别名不动）
+                // 无需对称收编；显式 fit-content(arg) 非 100% 形不触（R3925 定长域）。
+                let width_content_kw = matches!(computed.width, LengthValue::MaxContent | LengthValue::MinContent)
+                    || matches!(
+                        &computed.width,
+                        LengthValue::FitContent(inner)
+                            if matches!(
+                                inner.as_ref(),
+                                LengthValue::Percentage(p) if (*p - 100.0).abs() < f64::EPSILON
+                            )
+                    );
                 let height_content_kw = matches!(computed.height, LengthValue::MaxContent | LengthValue::MinContent);
                 if is_flex_row_item || is_flex_col_item {
                     // FLEX：保留 ratio 供 transferred-size（aspect-ratio-intrinsic-007：flex column

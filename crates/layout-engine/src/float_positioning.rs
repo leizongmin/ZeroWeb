@@ -1403,6 +1403,28 @@ pub(crate) fn shrink_inline_blocks_to_content(
                     //（intrinsic-size-min-content-box-sizing：min-width:200 → 当前 200，
                     // max-content 目标 22 写入即打掉钳制，双向/单向皆害）。
                     false
+                } else if width_keyword
+                    && box_node.node_id.and_then(|id| styles.get(&id)).is_some_and(|s| {
+                        // k203（css-sizing-3 §5.2）：裸 fit-content（apply 层映射
+                        // FitContent(100%)）盒跳过——sizing walk fit 公式臂已写公式真值
+                        //（taffy size.width = min(W_max, max(W_min, stretch-fit))，
+                        // fit_width_arg 按 CB−margin 解析），本臂 max-content 近似双向写
+                        // 会打回溢出值（keyword-sizes 各页 width:fit-content 行
+                        // walk 70 → 回写 maxc+frame 同谱）。R4389 原注「cap 独立子问题
+                        //（本 pass 无 CB 宽上下文）」随 k203 公式臂全域化释放。显式
+                        // fit-content(arg)（R3925 converter 定长径）不触本臂形；vertical
+                        // 书写下 width 是块轴别名（存 MaxContent）行为不变。
+                        matches!(
+                            &s.width,
+                            LengthValue::FitContent(inner)
+                                if matches!(
+                                    inner.as_ref(),
+                                    LengthValue::Percentage(p) if (*p - 100.0).abs() < f64::EPSILON
+                                )
+                        )
+                    })
+                {
+                    false
                 } else if width_keyword {
                     (shrink_border_box - box_node.width).abs() > 0.5
                 } else if shrink_border_box + 0.5 < box_node.width {

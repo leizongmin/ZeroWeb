@@ -359,7 +359,32 @@ impl LayoutEngine {
             } else {
                 crate::intrinsic_sizing::flex_row_intrinsic_width(b, doc, styles)
             };
-            let Some(intrinsic) = intrinsic else { continue };
+            let intrinsic = match intrinsic {
+                Some(v) => v,
+                None => {
+                    // k203：裸 fit-content（FitContent(100%)）公式域 W_max 缺测＝无可测内容
+                    //（空盒/纯脱原子子）→ W_max=0，公式仍须走 min(0, avail)=0——b0 别名时代
+                    // 经 converter length(0) 塌 0 同值；k203 映射 percent(1.0) 后 fill 泄漏
+                    // CB 宽（anim 插值页 reference 元素 expected 100/measured fold 0 双侧劈叉
+                    // 12 案假红实证）。显式 fit-content(arg)（R3925 定长域）与首趟 0 宽盒
+                    //（clamp None）维持既有 skip 语义零漂移。
+                    if is_fitcontent
+                        && fitcontent_clamp.is_some()
+                        && matches!(
+                            &s.width,
+                            LengthValue::FitContent(inner)
+                                if matches!(
+                                    inner.as_ref(),
+                                    LengthValue::Percentage(p) if (*p - 100.0).abs() < f64::EPSILON
+                                )
+                        )
+                    {
+                        0.0
+                    } else {
+                        continue;
+                    }
+                }
+            };
             // R5036（css-sizing-3 §min-content + #valdef-width-fit-content-length-percentage）：
             // 真 min-content 测量（block 域）。服务三支：width:min-content（R1304 近似换真）、
             // width:fit-content(arg) 公式内层 max(W_min, arg)（R3925 近似升级）、min/max-width:
@@ -373,8 +398,19 @@ impl LayoutEngine {
                     // fit-content(stretch-fit)，stretch-fit 可用空间 = CB − 盒自身横向
                     // margin（CSS2 §10.3.5 shrink-to-fit 同基；inline-block 限定，
                     // 块域 arg=cb_w 旧口径零增量）。
-                    LengthValue::Percentage(p) if (*p - 100.0).abs() < f64::EPSILON && is_inline_block => {
-                        Some((cb_w - b.margin_left - b.margin_right).max(0.0))
+                    // k203：100% 形全域（float/flex item/block 与 IB 同构）——R5508 原
+                    // inline-block 限定解除（keyword-sizes 各页 width:fit-content 行
+                    // got=纯 max-content+frame 实证别名丢 cap）；margin 感知同 kw_fit_arg
+                    //（WPT expected＝offsetWidth 含 frame 不含 margin 实证）。
+                    // parent_stf（shrink-to-fit 父）时 avail 不定 → None → 退化 W_max
+                    //（R5507 chromium chained fit-content 定谳同源，single-shot pass 下
+                    // cb_w 是父首趟塌缩宽，取之自引用）。
+                    LengthValue::Percentage(p) if (*p - 100.0).abs() < f64::EPSILON => {
+                        if parent_stf {
+                            None
+                        } else {
+                            Some((cb_w - b.margin_left - b.margin_right).max(0.0))
+                        }
                     }
                     LengthValue::Percentage(p) => Some(cb_w * (*p as f32) / 100.0),
                     other => crate::intrinsic_sizing::resolve_intrinsic_real_length(other, s),
@@ -558,8 +594,32 @@ impl LayoutEngine {
                 {
                     continue;
                 }
-                if is_block
-                    && (matches!(s.width, LengthValue::MaxContent) || mincontent_block)
+                // k203：裸 fit-content（FitContent(100%)）退化域分流——
+                // 非替换空内容盒：width_target 已按公式算妥 min(W_max≈0, max(W_min,
+                // avail))=0，落到 should_apply 直写 0（R5219 规范解 0 臂；b0 别名时代
+                // converter length(0) 塌 0 同值——anim 插值页 12 案假红修复实证）。
+                // 替换元素：W_max 测量（block_max_content_width）对 replaced 缺测
+                //（None→上方 0.0），公式臂无 ratio transferred 口径，直写公式值会
+                // 塌 0；b0 别名时代该域经 parser 映射 MaxContent 落下方 width:auto
+                // 退化臂——taffy AR × definite 另一侧传递（intrinsic-percent-
+                // replaced-033 canvas 行 maxc/minc 同臂 100/200/50 活证），同机制
+                // 收编（expected 100/200/50、got 784 converter fill 占位实证 P2F）。
+                let bare_fit_100 = is_fitcontent
+                    && fitcontent_clamp.is_some()
+                    && matches!(
+                        &s.width,
+                        LengthValue::FitContent(inner)
+                            if matches!(
+                                inner.as_ref(),
+                                LengthValue::Percentage(p) if (*p - 100.0).abs() < f64::EPSILON
+                            )
+                    );
+                if bare_fit_100 && !b.is_replaced {
+                    // fall through：width_target 公式值（=0）交 should_apply 判定写入
+                } else if is_block
+                    && (matches!(s.width, LengthValue::MaxContent)
+                        || mincontent_block
+                        || (bare_fit_100 && b.is_replaced))
                     && let Some(&taffy_id) = dom_to_taffy.get(&id)
                     && let Ok(mut style) = taffy_tree.style(taffy_id).cloned()
                 {
@@ -568,7 +628,9 @@ impl LayoutEngine {
                     let _ = taffy_tree.mark_dirty(taffy_id);
                     changed = true;
                 }
-                continue;
+                if !(bare_fit_100 && !b.is_replaced) {
+                    continue;
+                }
             }
             let should_apply = if is_fitcontent {
                 // R3925（R5036 升级）：fit-content(arg) 双向钳制——target = 完整公式

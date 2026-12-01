@@ -1102,3 +1102,5 @@ mod r5518_inherit_fold_probe_tests;
 mod r5991_keyword_inline_block_kw_sizing_tests;
 /// k202：min/max-width 内容关键字钳制全域真值与 frame 口径（float/flex/block/abspos）。
 mod r5992_kw_min_max_width_domain_wide_tests;
+/// k203：width 槽裸 fit-content 公式真值（R5508 全域化到主槽，avail cap＋W_min 地板＋stf 父 gate）。
+mod r5993_width_slot_bare_fit_content_tests;

@@ -806,7 +806,18 @@ pub fn apply_property_value_with_quirks(
                 if !sizing_length_is_valid(value, &v) {
                     return false;
                 }
-                style.width = v;
+                // k203（css-sizing-3 §5.2）：裸 `fit-content` 保留公式语义——R5508
+                // min/max-width 同构全域化到 width 槽。fit-content = min(W_max,
+                // max(W_min, stretch-fit))，MaxContent 别名（R1018 parser）丢 avail cap
+                // 与 W_min 地板（keyword-sizes 各页 width:fit-content 行
+                // got=纯 max-content+frame 实证）。映射 FitContent(100%)＝
+                // fit-content(stretch-fit)，sizing pass fit 公式臂按 CB 解析。vertical
+                // 书写下 width 是块轴别名（R5508 块轴镜像同注）——保持别名不动挂账。
+                style.width = if style.writing_mode.is_vertical_block_flow() {
+                    v
+                } else {
+                    map_bare_fit_content_avail(value, v)
+                };
                 if let Some(slots) = style.anchor_size_slots.as_mut() {
                     slots.width = None;
                 }

@@ -4605,6 +4605,18 @@ impl StyleSystem {
                         v,
                         zero_css_parser::values::LengthValue::MinContent
                             | zero_css_parser::values::LengthValue::MaxContent
+                    ) || matches!(
+                        v,
+                        // k203：裸 `fit-content`（apply 层映射 FitContent(100%)）承
+                        // R1018 塌缩时代 is_kw 判定——input/textarea 固有合成按
+                        // value/lines chars 走（fill 别名会丢合成延展 CB）。显式
+                        // fit-content(arg) 非 100% 形不触（R3925 定长域 b0 同判）。
+                        zero_css_parser::values::LengthValue::FitContent(inner)
+                            if matches!(
+                                inner.as_ref(),
+                                zero_css_parser::values::LengthValue::Percentage(p)
+                                    if (*p - 100.0).abs() < f64::EPSILON
+                            )
                     )
                 };
                 // 作者声明判定按 canonical 槽位（width/height + 逻辑 inline-size/

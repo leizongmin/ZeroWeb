@@ -598,6 +598,22 @@ fn register_property_if_changed(
             zero_css_parser::values::LengthValue::Stretch => Some("stretch".into()),
             zero_css_parser::values::LengthValue::MinContent => Some("min-content".into()),
             zero_css_parser::values::LengthValue::MaxContent => Some("max-content".into()),
+            // k203：裸 `fit-content`（apply 层映射 FitContent(100%)）端点捕获回
+            // "max-content" 字面——R1018 塌缩时代（b0）本槽经 MaxContent 捕获同串，
+            // 捕获域零漂移。k187 判定链（KwOf 同基＋fit-content 基≡max-content
+            // 端点恒等）与 r5 反伪数值对病理（k180 修订注：槽塌 "0px" 把对伪造
+            // 成纯数值对）均锚该捕获形；layout fit 公式域不入捕获——constrained
+            // 上下文端点差挂账 FIXME(fit-faithful-capture)。显式 fit-content(arg)
+            // 非 100% 形不触（serializer 既有径零漂移）。
+            zero_css_parser::values::LengthValue::FitContent(inner)
+                if matches!(
+                    inner.as_ref(),
+                    zero_css_parser::values::LengthValue::Percentage(p)
+                        if (*p - 100.0).abs() < f64::EPSILON
+                ) =>
+            {
+                Some("max-content".into())
+            }
             _ => None,
         }
     };
