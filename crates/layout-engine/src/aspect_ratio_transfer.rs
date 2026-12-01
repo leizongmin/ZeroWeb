@@ -527,6 +527,120 @@ fn walk_clamp(b: &mut LayoutBox, doc: &zero_dom::Document, styles: &HashMap<Node
     }
 }
 
+/// k227（css-sizing-4 §4.1 约束零消解 + CSS2 §10.4 min 胜 max）：替换元素零
+/// preferred/cap 槽（width/height/max-* 任一声明 Px(0)）终值窄臂。inline atomic
+/// replaced 的几何由 inline finalization 从 taffy/attr 层回填，step 5a.1.6 的
+/// stretch-fit walk 早于该回填被绕过（replaced-element-043 27 红勘形实证）——
+/// 本 pass 与 R5061 同位，在全部几何 pass 之后、LayoutResult 前运行。
+/// 解式＝「轴解析＋钳＋两步单向消解＋每步重钳」（w→h→w 链，R3800 表同构；每步
+/// 重钳对轴 floor/cap＝min 胜 max：min-width:N × max-height:0 → w=clamp(0,N,∞)=N）。
+/// 覆写门＝解含零轴（043 页 48 案谱锚：27 红全有零轴、21 绿全无——绿域静默零
+/// P2F）。min 槽零不触发（min-width:0＝初始值无约束，floor 链解 0 会打回
+/// min-0 独案 exp 15×8 绿源）。kill-switch `ZW_K227_ZERO_CONSTRAINT=0`。
+pub(crate) fn resolve_replaced_zero_constraints(
+    root: &mut LayoutBox,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    replaced_intrinsic: &HashMap<NodeId, (f32, f32)>,
+) {
+    if std::env::var("ZW_K227_ZERO_CONSTRAINT").as_deref() == Ok("0") {
+        return;
+    }
+    walk_zero(root, styles, replaced_intrinsic);
+}
+
+const K227_EPS: f32 = 0.01;
+
+fn walk_zero(
+    b: &mut LayoutBox,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    replaced_intrinsic: &HashMap<NodeId, (f32, f32)>,
+) {
+    if let Some(id) = b.node_id
+        && let Some(style) = styles.get(&id)
+        && b.is_replaced
+        && matches!(b.float, zero_css_parser::values::FloatValue::None)
+        && !b.is_absolute
+        && !b.is_fixed
+        && !b.is_flex_grid_item
+        && matches!(b.writing_mode, WritingModeValue::HorizontalTb)
+        && style.aspect_ratio.is_some_and(|r| r.is_finite() && r > 0.0)
+    {
+        let zero_slot =
+            |v: &zero_css_parser::values::LengthValue| matches!(v, LengthValue::Px(p) if p.is_finite() && *p == 0.0);
+        if zero_slot(&style.width)
+            || zero_slot(&style.height)
+            || zero_slot(&style.max_width)
+            || zero_slot(&style.max_height)
+        {
+            let frame_w = (b.width - b.content_width).max(0.0);
+            let frame_h = (b.height - b.content_height).max(0.0);
+            let border_sizing = matches!(
+                style.box_sizing,
+                zero_style_system::property::types::BoxSizingValue::BorderBox
+            );
+            // 声明 px → content 口径（border-box 折叠；非有限 px＝无约束哨兵返 None）。
+            let px_content = |v: &LengthValue, frame: f32| -> Option<f32> {
+                match v {
+                    LengthValue::Px(p) if p.is_finite() => {
+                        let c = if border_sizing { *p as f32 - frame } else { *p as f32 };
+                        Some(c.max(0.0))
+                    }
+                    _ => None,
+                }
+            };
+            let clamp_axis = |v: f32, f: f32, c: Option<f32>| {
+                let v = v.max(f);
+                match c {
+                    Some(c) => v.min(c.max(f)),
+                    None => v,
+                }
+            };
+            let fw = px_content(&style.min_width, frame_w).unwrap_or(0.0);
+            let fh = px_content(&style.min_height, frame_h).unwrap_or(0.0);
+            let cw = px_content(&style.max_width, frame_w);
+            let ch = px_content(&style.max_height, frame_h);
+            let ratio = style.aspect_ratio.unwrap_or(1.0);
+            // 轴基础值：preferred 声明 → 单向 transfer → attr 固有兜底（CSS 声明比
+            // 优先 attr 比——ratio 即声明比，兜底 h=iw/ratio）。
+            let mut w0 = px_content(&style.width, frame_w);
+            let mut h0 = px_content(&style.height, frame_h);
+            if w0.is_none() && h0.is_none() {
+                if let Some(&(iw, ih)) = replaced_intrinsic.get(&id) {
+                    if iw > 0.0 && ih > 0.0 {
+                        w0 = Some(iw);
+                        h0 = Some(iw / ratio);
+                    }
+                }
+            } else if w0.is_none() {
+                w0 = Some(ratio * h0.unwrap_or(0.0));
+            } else if h0.is_none() {
+                h0 = Some(w0.unwrap_or(0.0) / ratio);
+            }
+            let w1 = clamp_axis(w0.unwrap_or(0.0), fw, cw);
+            let h1 = clamp_axis(h0.unwrap_or(0.0), fh, ch);
+            // 两步单向消解（声明 px definite 轴不接收传值）：w 钳后传 h，h 再钳后
+            // 传 w，每步重钳对轴 floor/cap（min 胜 max）。
+            let w_autoish = !matches!(style.width, LengthValue::Px(_));
+            let h_autoish = !matches!(style.height, LengthValue::Px(_));
+            let h2 = if h_autoish { clamp_axis(w1 / ratio, fh, ch) } else { h1 };
+            let w2 = if w_autoish { clamp_axis(h2 * ratio, fw, cw) } else { w1 };
+            if w2 <= K227_EPS || h2 <= K227_EPS {
+                let new_w = w2 + frame_w;
+                let new_h = h2 + frame_h;
+                if (b.width - new_w).abs() > K227_EPS || (b.height - new_h).abs() > K227_EPS {
+                    b.width = new_w;
+                    b.content_width = w2.max(0.0);
+                    b.height = new_h;
+                    b.content_height = h2.max(0.0);
+                }
+            }
+        }
+    }
+    for child in &mut b.children {
+        walk_zero(child, styles, replaced_intrinsic);
+    }
+}
+
 #[cfg(test)]
 mod r5061_tests {
     use super::*;

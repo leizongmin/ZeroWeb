@@ -2090,6 +2090,11 @@ impl LayoutEngine {
         // LayoutResult 前。
         postprocess::bfc_float_containment_late(&mut root_box);
 
+        // k227（css-sizing-4 §4.1 约束零消解）：替换元素零 preferred/cap 槽终值窄臂
+        // ——inline atomic replaced 几何由 inline finalization 回填，主 walk（5a.1.6）
+        // 被绕过；R5061 同位终末 pass（LayoutResult 前）。kill-switch 同 fn。
+        crate::aspect_ratio_transfer::resolve_replaced_zero_constraints(&mut root_box, styles, &intrinsic_for_r695);
+
         // T112 探针 flush：一行 layoutprobe 记录（含量测面⑤跨带样式差分），
         // 禁用短路零开销；t 与 frame 行同钟域供分析器配对。
         layout_probe::flush(doc, styles);
