@@ -1878,21 +1878,36 @@ impl<'a> CalcParser<'a> {
         // [`Self::parse_comma_list`] 同口径——首参无前置 skip_whitespace，
         // 逗号前 skip_whitespace 后 try_consume）。
         let mut spans: Vec<(usize, usize)> = Vec::new();
+        // atan2 实参时间维度开窗（css-values-4 §10.6：atan2(Y, X) 双实参
+        // <number> 或同族维度，<time> 属维度族——共享 calc 入口
+        // allow_time=false 拒 time 原子，仅在 Atan2 实参跨度内临时放开；
+        // atan2 结果恒 <angle>（§10.5 型别表），槽级型别门防 time 结果泄入
+        // 非 angle 位。save/restore 形包实参解析：parse_expr `?` 早退时
+        // restore 已执行，解析器状态不毒化。
+        // https://drafts.csswg.org/css-values-4/#funcdef-atan2
         let args: Vec<CalcExpr> = {
-            let mut list = Vec::new();
-            let mut start = self.pos;
-            list.push(self.parse_expr()?);
-            spans.push((start, self.pos));
-            loop {
-                self.skip_whitespace();
-                if !self.try_consume(",") {
-                    break;
-                }
-                start = self.pos;
+            let saved_allow_time = self.allow_time;
+            if op == BinaryMathOp::Atan2 {
+                self.allow_time = true;
+            }
+            let parsed = (|| {
+                let mut list = Vec::new();
+                let mut start = self.pos;
                 list.push(self.parse_expr()?);
                 spans.push((start, self.pos));
-            }
-            list
+                loop {
+                    self.skip_whitespace();
+                    if !self.try_consume(",") {
+                        break;
+                    }
+                    start = self.pos;
+                    list.push(self.parse_expr()?);
+                    spans.push((start, self.pos));
+                }
+                Some(list)
+            })();
+            self.allow_time = saved_allow_time;
+            parsed?
         };
         // 双参为常规形；策略 + 单参合法（CSS Values 4 §11.4：round(<strategy>, A)
         // step 缺省 1——WPT round-function.html `round(down, -1.5)` 驱动）；裸单参
@@ -2678,6 +2693,19 @@ pub fn eval_calc_with_default_font(expr: &CalcExpr) -> Option<f64> {
     let ctx = CalcContext {
         font_size: Some(16.0),
         root_font_size: Some(16.0),
+        // ex/ch 视口默认基准（k221）：parse 期无字体度量与视口，按 16px
+        // 字体约定 x-height/"0" 宽 ≈8px、runner 默认视口 800×600（与
+        // tests/wpt-runner reftest 视口同口径）。对称形（±X 同单位对）
+        // 角度与基准值无关（atan2(v,-v) 恒 135deg），仅受「能求值」门控；
+        // 非对称形（`atan2(1ex, 1px)`）角度依赖真实度量，现按约定值产出
+        // 近似角。rex/rcap/rch/ric/rlh 维持 None fail-closed（无语料驱动
+        // 不扩面）。
+        // FIXME: 真实字体度量/视口 ctx 挂账——engine 侧 metrics 注入后
+        // 替换本处约定值。
+        x_height: Some(8.0),
+        ch_width: Some(8.0),
+        viewport_width: Some(800.0),
+        viewport_height: Some(600.0),
         ..Default::default()
     };
     eval_number_ratio_pct_free(expr, &ctx).or_else(|| eval_calc_with_context(expr, &ctx))
@@ -2724,6 +2752,14 @@ pub fn eval_calc_with_font(expr: &CalcExpr, font_size_px: Option<f64>) -> Option
                 // 仅设元素字号使 rem 叶 fail-closed——scale-animation
                 // `sign(20rem - 20px)` 端点 26→0 全崩根因）。
                 root_font_size: Some(16.0),
+                // ex/ch/视口默认基准（k221）同 [`eval_calc_with_default_font`]
+                // 口径：字体相对维度按元素字号比例约定（×0.5，16px→8px），
+                // 视口按 runner 默认 800×600。对称 atan2 形角度与基准值无关。
+                // FIXME: 真实字体度量/视口 ctx 挂账。
+                x_height: Some(f * 0.5),
+                ch_width: Some(f * 0.5),
+                viewport_width: Some(800.0),
+                viewport_height: Some(600.0),
                 ..Default::default()
             };
             eval_number_ratio_pct_free(expr, &ctx).or_else(|| eval_calc_with_context(expr, &ctx))
