@@ -481,7 +481,7 @@ pub(crate) fn replaced_clamp_transfer_enabled() -> bool {
 /// 在引擎侧有解码/自然尺寸覆盖时（apply_replaced_element_sizing 注入 taffy）以覆盖为准
 /// ——解码比映射未达本 walk（img_intrinsic_ratios 不入参），img 属性比仅兜底无覆盖
 /// 场景；无属性（017 的裸 img）返 None 走旧臂。
-fn replaced_attr_ratio(doc: &Document, node_id: NodeId) -> Option<f32> {
+pub(crate) fn replaced_attr_ratio(doc: &Document, node_id: NodeId) -> Option<f32> {
     let elem = match doc.get(node_id).map(|n| &n.kind) {
         Some(zero_dom::NodeKind::Element(e)) => e,
         _ => return None,

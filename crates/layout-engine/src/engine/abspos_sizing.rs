@@ -613,6 +613,126 @@ fn resolve_orthog_abs_child_shrink_to_fit(
     }
 }
 
+/// R5561（css-sizing-3 §5.1＋css-position §10.6.2＋css-sizing-4 §4.2 transferred
+/// size）：abspos 盒 in-flow 替换叶裸 % 尺寸终解臂——abspos 尺寸修形链（5.2c/5a.1.7
+/// stretch、R3910/k214 height 关键字、R4987 AR 三臂）在 taffy 首趟后覆写 used
+/// 尺寸，in-flow 子的 % 尺寸仍按修形前基线定值且不随重解（keyword-sizes-on-abspos
+/// canvas 五亚型错形：stretch 族读 .cb stretch 100、max 族读 declared 500、height
+/// 关键字族读 keyword 塌 0 的首趟伪影）。本 pass 在全部 abspos 尺寸修形定稿后
+///（recenter 居中后）按最终 CB content 基线重解：裸 % 轴 = pct × CB content；
+/// autoish 对轴按比传递（css-sizing-4 §4.2，比源 CSS aspect-ratio 优先、HTML
+/// attr 自然比兜底 [`crate::intrinsic_sizing::replaced_attr_ratio`]）；box-sizing
+/// 决定 border-box 折算。绿域恒等：taffy 已按正确基线解出的 %（initial/stretch
+/// 已绿族）重解同值，keyword 塌 0 族重解仍 0。
+/// 仅 absolute 盒（fixed 不触，k214 同域注）HorizontalTb 直子替换叶；深层链与
+/// vertical 写法待语料。kill-switch `ZW_K5561=0`。
+/// https://drafts.csswg.org/css-sizing-3/#percentages
+/// https://drafts.csswg.org/css-sizing-4/#aspect-ratio
+pub(super) fn resolve_abspos_replaced_pct_against_final_cb(
+    box_node: &mut LayoutBox,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    doc: &zero_dom::Document,
+) {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *ENABLED.get_or_init(|| std::env::var("ZW_K5561").as_deref() != Ok("0")) {
+        walk_replaced_pct_children(box_node, styles, doc);
+    }
+}
+
+/// R5561 递归 walk：abspos 盒（非 fixed）的直子中 in-flow 替换叶按父盒最终
+/// content 尺寸重解裸 % 轴；子树继续下钻（abspos 嵌 abspos 链）。
+fn walk_replaced_pct_children(
+    box_node: &mut LayoutBox,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    doc: &zero_dom::Document,
+) {
+    use zero_css_parser::values::LengthValue;
+    use zero_style_system::{BoxSizingValue, WritingModeValue};
+
+    if box_node.is_absolute && !box_node.is_fixed {
+        let cbw = box_node.content_width;
+        let cbh = box_node.content_height;
+        for child in &mut box_node.children {
+            if child.is_absolute || child.is_fixed || !child.is_replaced {
+                continue;
+            }
+            let Some(nid) = child.node_id else { continue };
+            let Some(s) = styles.get(&nid) else { continue };
+            if !matches!(s.writing_mode, WritingModeValue::HorizontalTb) {
+                continue;
+            }
+            // 裸 % 轴（负值/非有限 % 不入）；基线 = 父盒最终 content 尺寸。
+            let pct_w = match &s.width {
+                LengthValue::Percentage(p) if p.is_finite() && *p >= 0.0 => Some(*p as f32 / 100.0 * cbw),
+                _ => None,
+            };
+            let pct_h = match &s.height {
+                LengthValue::Percentage(p) if p.is_finite() && *p >= 0.0 => Some(*p as f32 / 100.0 * cbh),
+                _ => None,
+            };
+            if pct_w.is_none() && pct_h.is_none() {
+                continue;
+            }
+            let mut new_w = pct_w;
+            let mut new_h = pct_h;
+            // css-sizing-4 §4.2：恰一轴 % 可解、对轴 autoish → 按比传递。
+            let ratio = s
+                .aspect_ratio
+                .filter(|r| r.is_finite() && *r > 0.0)
+                .or_else(|| crate::intrinsic_sizing::replaced_attr_ratio(doc, nid));
+            if let Some(r) = ratio {
+                if new_h.is_none() && is_r5561_autoish(&s.height) {
+                    if let Some(w) = new_w {
+                        new_h = Some(w / r);
+                    }
+                } else if new_w.is_none() && is_r5561_autoish(&s.width) {
+                    if let Some(h) = new_h {
+                        new_w = Some(h * r);
+                    }
+                }
+            }
+            let frame_w = child.padding_left + child.padding_right + child.border_left + child.border_right;
+            let frame_h = child.padding_top + child.padding_bottom + child.border_top + child.border_bottom;
+            if let Some(w) = new_w.map(|v| v.max(0.0)) {
+                match s.box_sizing {
+                    BoxSizingValue::BorderBox => {
+                        child.width = w;
+                        child.content_width = (w - frame_w).max(0.0);
+                    }
+                    _ => {
+                        child.content_width = w;
+                        child.width = w + frame_w;
+                    }
+                }
+            }
+            if let Some(h) = new_h.map(|v| v.max(0.0)) {
+                match s.box_sizing {
+                    BoxSizingValue::BorderBox => {
+                        child.height = h;
+                        child.content_height = (h - frame_h).max(0.0);
+                    }
+                    _ => {
+                        child.content_height = h;
+                        child.height = h + frame_h;
+                    }
+                }
+            }
+        }
+    }
+    for child in &mut box_node.children {
+        walk_replaced_pct_children(child, styles, doc);
+    }
+}
+
+/// R5561 对轴可传递判：auto 与 intrinsic 关键字同类（R3794/R3796 语义一致口径）。
+fn is_r5561_autoish(v: &zero_css_parser::values::LengthValue) -> bool {
+    use zero_css_parser::values::LengthValue;
+    matches!(
+        v,
+        LengthValue::Auto | LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
+    )
+}
+
 #[cfg(test)]
 mod r2062_tests {
     use super::*;

@@ -1940,6 +1940,16 @@ impl LayoutEngine {
             (self.viewport_width, self.viewport_height),
         );
 
+        // 12.xa R5561：abspos 盒 in-flow 替换叶裸 % 尺寸终解——abspos 尺寸修形链
+        //（5.2c/5a.1.7 stretch、11.9 R3910/k214 height 关键字、R4987 AR、上处 k214
+        // min/max 重入唯一终权）已全部定稿，in-flow 子 % 的 taffy 首趟值是修形前
+        // 基线伪影（kw-abspos canvas：stretch 族读 .cb 100、max 族读 declared 500、
+        // height 关键字族读塌 0），此处按最终 CB content 重解＋autoish 对轴比传递。
+        // 挂载实证：早于本点的挂法（recenter 后）会以 k214 首趟 border-box 未加
+        // frame 的瞬态高为基线（pin 高轴 min-content 形 canvas 半值 5×10 实录）。
+        // kill-switch `ZW_K5561=0`（default-on）。
+        resolve_abspos_replaced_pct_against_final_cb(&mut root_box, styles, doc);
+
         // R4075（css-sizing-4 §4.2）：aspect-ratio transferred min-width 不覆盖显式
         // max-width——taffy min>max 约束表给出 200 压过 max-width:100
         //（block-aspect-ratio-022）。收回到 max。
