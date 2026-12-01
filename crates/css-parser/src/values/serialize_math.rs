@@ -954,17 +954,21 @@ fn find_divergent_nan_clamp(expr: &CalcExpr) -> Option<[&CalcExpr; 3]> {
     }
 }
 
-/// 两级求值（§10.6 非有限值与参考维度无关；有限维度依赖值不折叠）：
-/// ①无 ctx 求值（px/s/纯 number 树可达）；②失败→默认字体基准重试
-///（em/rem 树，NaN/∞ 与字体无关；有限 em 值依赖实际字体，不折叠）；
-/// ③仍失败→parent_length=0 参考核证（% 树；有限 % 式布局依赖，不折叠——
-/// `calc(100% + 50%)` 保留原文，Chrome 同口径）。
+/// 非有限标量核证（§10.6 非有限值与参考维度无关；有限维度依赖值不折叠）：
+/// ①无 ctx 求值（px/s/纯 number 树可达；progress % 相对消解等 basis 无关
+/// 有限形必须先行——recon progress-serialize P2F 判例）；②失败→默认字体
+/// 基准重试（em/rem 树，NaN/∞ 与字体无关；有限 em 值依赖实际字体，不折叠）；
+/// ③仍失败→parent_length=100 参考核证（% 叶树：0 基准会把 `∞ * 1%` 0-乘成
+/// NaN（0×∞），非有限型别失真，100% 参考保型别——WPT
+/// calc-infinity-nan-serialize-length `calc(1% * ±infinity)` 语料驱动；
+/// 非 % 树基准不参与求值恒等；有限 % 式布局依赖，滤除不折叠——
+/// `calc(100% + 50%)` 保留原文口径不变）。
 fn scalar_value(expr: &CalcExpr) -> Option<f64> {
     match eval_calc(expr, None) {
         Some(v) => Some(v),
         None => match eval_calc_with_default_font(expr) {
             Some(v) if !v.is_finite() => Some(v),
-            None => eval_calc(expr, Some(0.0)).filter(|v| !v.is_finite()),
+            None => eval_calc(expr, Some(100.0)).filter(|v| !v.is_finite()),
             _ => None,
         },
     }

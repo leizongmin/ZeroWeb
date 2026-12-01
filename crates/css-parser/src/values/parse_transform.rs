@@ -1029,9 +1029,11 @@ fn parse_angle_or_math(s: &str, font_size_px: Option<f64>) -> Option<f64> {
     } else {
         value
     };
-    // CSS Values 4 §10.10：NaN 结果合法非 invalid（serialize
-    // `calc(NaN * 1deg)`，WPT acos serialize 页驱动）；仅 ±Infinity 拒绝。
-    (!deg.is_infinite()).then_some(deg)
+    // CSS Values 4 §10.10：NaN 与 ±∞ 求值结果均合法非 invalid（serialize
+    // `calc(NaN * 1deg)` / `calc(infinity * 1deg)` canonical；WPT
+    // calc-infinity-nan-serialize-angle 页 8F 驱动）。used/computed 期 censor
+    //（IACVT）由消费面（矩阵求值 NaN）承担，specified 级不再拒收。
+    Some(deg)
 }
 
 /// 按逗号/空白拆分 translate 参数为原始 token（保留 `%` 后缀供 [`parse_len_or_pct`] 判定）。

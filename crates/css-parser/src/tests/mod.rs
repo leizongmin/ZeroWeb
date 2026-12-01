@@ -96,6 +96,9 @@ mod k220_typed_calc_tests;
 /// k221 atan2 实参维度 ctx 钉面（§10.6 <time> 同族维度＋ex/ch/视口
 /// eval 默认基准；acos-asin-atan-atan2 语料 ex/ch/vh/vw/s/ms 族驱动）。
 mod k221_atan2_dimension_ctx_tests;
+/// k222 非有限 serialize 钉面（§10.10 ±Infinity transform 槽 specified 放行
+/// ＋% 叶 100% 标量核证；calc-infinity-nan-serialize angle/length 语料驱动）。
+mod k222_infinity_serialize_tests;
 mod kc5r133_part_parse;
 mod lang_list;
 mod mixin_apply;
