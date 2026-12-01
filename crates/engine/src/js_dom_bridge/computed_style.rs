@@ -6501,6 +6501,12 @@ mod computed_calc_serialize_tests {
         assert_eq!(aspect_ratio_str(Some(1.5), None, true), "auto 1.5 / 1");
         assert_eq!(aspect_ratio_str(None, None, true), "auto");
         assert_eq!(aspect_ratio_str(None, None, false), "auto");
+        // 刀 k209（css-sizing-4 computed 值 + aspect-ratio-computed 语料 4F）：
+        // 零分量退化比 wh 槽保形串化（apply 侧 aspect_ratio=None 布局槽不进
+        // 本函数 ratio 参数——wh 首臂直接命中分量原形）。
+        assert_eq!(aspect_ratio_str(None, Some((0.0, 9.0)), false), "0 / 9");
+        assert_eq!(aspect_ratio_str(None, Some((16.0, 0.0)), false), "16 / 0");
+        assert_eq!(aspect_ratio_str(None, Some((0.0, 1.0)), true), "auto 0 / 1");
     }
 
     #[test]

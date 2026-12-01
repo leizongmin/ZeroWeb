@@ -1168,6 +1168,15 @@ pub fn fold_decl_specified(prop: &str, value: &str) -> Option<String> {
             super::serialize_calc_size::canonicalize_calc_size_specified(v)
                 .or_else(|| fold_math_specified(v, MathFoldKind::Length))
         }
+        // css-sizing-4 §aspect-ratio 指定值 canonical 串化（css-sizing/aspect-ratio
+        // parsing valid+computed 语料钉面）：文法 `[ auto || <ratio> ]`（`||` 序自由）
+        // ——canonical auto 位前置（"16 auto"→"auto 16 / 1"）、单数补 " / 1"
+        //（"16"→"16 / 1"）、空白归一（"1/1"→"1 / 1"）；零分量退化比合法保分量形
+        //（"0 / 9"、"16 / 0"、"0 / 0"——css-values-4 §combine-ratio note 仅禁插值
+        // 不禁设置）。非文法形（负/inf/nan/双 auto/残缺 token）None 保留原文
+        //（invalid 形由写面 validate oracle 拒收同面）。
+        // https://drafts.csswg.org/css-sizing-4/#aspect-ratio
+        "aspect-ratio" => canonicalize_aspect_ratio_specified(v),
         "text-indent" | "margin-top" | "margin-left" | "text-size-adjust" => {
             fold_math_specified(v, MathFoldKind::Length)
         }
@@ -1643,6 +1652,63 @@ fn format_number_6dp(value: f64) -> String {
 /// 数字因子 canonical 复用——serialize-a-number 单源）。
 pub(crate) fn canonical_number_text(value: f64) -> String {
     format_number_6dp(value)
+}
+
+/// aspect-ratio 指定值 canonical 串化单源（css-sizing-4 §aspect-ratio）。
+///
+/// 文法 `[ auto || <ratio> ]`，`<ratio> = <number [0,∞]> [ / <number [0,∞]> ]`。
+/// canonical：auto 前置（`||` 序自由归一）、分量 ` / ` 间隔、单数补 ` / 1`、
+/// 数值 [`canonical_number_text`]（serialize-a-number 单源）；零分量退化比
+/// 保分量形（`"0 / 9"`、`"0 auto"` → `"auto 0 / 1"`）。非文法形（负数/inf/nan
+/// 裸 token/双 auto/残缺斜杠/多余 token）返 None 保留原文——调用方写面
+/// validate oracle 拒收同文法。
+pub(crate) fn canonicalize_aspect_ratio_specified(v: &str) -> Option<String> {
+    // '/' 归一为独立 token 后按空白分段：`16/9`/`16 /9`/`16/ 9`/`16 / 9` 同序
+    //（`/` 分量分隔两侧空白可选，css-values-4 §combine-ratio 文法）。
+    let norm = v.replace('/', " / ");
+    let mut has_auto = false;
+    let mut has_slash = false;
+    let mut w: Option<f64> = None;
+    let mut h: Option<f64> = None;
+    for tok in norm.split_ascii_whitespace() {
+        if tok.eq_ignore_ascii_case("auto") {
+            if has_auto {
+                // `||` 组合各至多一：双 auto 拒。
+                return None;
+            }
+            has_auto = true;
+        } else if tok == "/" {
+            if has_slash || w.is_none() || h.is_some() {
+                // 斜杠前置（`/ 9`）、双斜杠、数字后置残缺形拒。
+                return None;
+            }
+            has_slash = true;
+        } else {
+            let n: f64 = tok.parse().ok()?;
+            if !n.is_finite() || n < 0.0 {
+                // `<number [0,∞]>` 拒负；inf/nan 仅 math function 内合法
+                //（css-values-4），裸 token 拒。
+                return None;
+            }
+            if w.is_none() {
+                w = Some(n);
+            } else if has_slash && h.is_none() {
+                h = Some(n);
+            } else {
+                // 多余数字 token（"16 9"、"1 / 2 3"）拒。
+                return None;
+            }
+        }
+    }
+    if has_auto && w.is_none() {
+        // 裸 `auto`（无 ratio）：canonical 恒 `auto`。
+        return Some("auto".to_string());
+    }
+    let w = w?;
+    // 斜杠后缺分子（"16 /"）拒；无斜杠单数补 h=1。
+    let h = if has_slash { h? } else { 1.0 };
+    let ratio = format!("{} / {}", canonical_number_text(w), canonical_number_text(h));
+    Some(if has_auto { format!("auto {ratio}") } else { ratio })
 }
 
 /// 检测 asin/acos/atan（单参反三角）实参跨度内是否出现角度单位叶。
@@ -2455,5 +2521,53 @@ mod tests {
         for (prop, input, expected) in table {
             assert_eq!(fold_decl_specified(prop, input).as_deref(), expected, "{prop}: {input}");
         }
+    }
+
+    #[test]
+    fn aspect_ratio_specified_canonical_table() {
+        // css-sizing-4 §aspect-ratio 指定值 canonical 串化（css-sizing
+        // aspect-ratio-valid 7F + aspect-ratio-computed 4F 语料钉面）：`||` 序
+        // 自由归一 auto 前置、单数补 " / 1"、空白归一、退化比保分量形；非文法形
+        // None 保留原文（写面 validate oracle 拒收同面）。
+        let table = [
+            // canonical 形零漂移（既有回显面恒等）。
+            ("auto", Some("auto")),
+            ("16 / 9", Some("16 / 9")),
+            ("16.3 / 1", Some("16.3 / 1")),
+            ("16.3 / 9.4", Some("16.3 / 9.4")),
+            ("0 / 9", Some("0 / 9")),
+            ("16 / 0", Some("16 / 0")),
+            ("0 / 0", Some("0 / 0")),
+            // canonical 归一（valid 页 7F 钉面）。
+            ("16", Some("16 / 1")),
+            ("1/1", Some("1 / 1")),
+            ("16/9", Some("16 / 9")),
+            ("16 /9", Some("16 / 9")),
+            ("16/ 9", Some("16 / 9")),
+            ("auto 16", Some("auto 16 / 1")),
+            ("16 auto", Some("auto 16 / 1")),
+            ("0 auto", Some("auto 0 / 1")),
+            // 非文法形 None（echo 保留、validate oracle 拒收）。
+            ("16 /", None),
+            ("/ 9", None),
+            ("16 9", None),
+            ("auto auto", None),
+            ("auto 16 auto", None),
+            ("16 auto auto", None),
+            ("-1 / 9", None),
+            ("16 / -9", None),
+            ("16px / 9px", None),
+            ("1 / 2 3", None),
+            ("16 /", None),
+        ];
+        for (input, expected) in table {
+            assert_eq!(
+                fold_decl_specified("aspect-ratio", input).as_deref(),
+                expected,
+                "{input}"
+            );
+        }
+        // 邻槽零漂移（width 既有 math 臂不受 aspect-ratio 臂影响）。
+        assert_eq!(fold_decl_specified("width", "16").as_deref(), None);
     }
 }

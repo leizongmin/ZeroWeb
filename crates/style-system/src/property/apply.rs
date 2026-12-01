@@ -2126,20 +2126,37 @@ pub fn apply_property_value_with_quirks(
                 return true;
             }
             // https://drafts.csswg.org/css-sizing-4/#aspect-ratio
-            // CSS Aspect Ratio §3：`auto <ratio>` 组合语法。R2440：建模 auto flag——
-            // `auto` 优先 replaced 元素固有比，`<ratio>` 仅 fallback（apply_replaced_element_sizing
-            // 据 auto + img_intrinsic_sizes 覆盖为固有比）。剥 auto 前缀（须为独立 token）。
-            let (ratio_str, has_auto): (&str, bool) = if v.len() >= 5
-                && v.as_bytes()[..4].eq_ignore_ascii_case(b"auto")
-                && v.as_bytes()[4].is_ascii_whitespace()
+            // CSS Aspect Ratio §3：`[ auto || <ratio> ]` 组合语法（`||` 序自由、
+            // 各至多一）。R2440：建模 auto flag——`auto` 优先 replaced 元素固有比，
+            // `<ratio>` 仅 fallback（apply_replaced_element_sizing 据 auto +
+            // img_intrinsic_sizes 覆盖为固有比）。剥 auto 位（首/尾独立 token，
+            // ASCII ci）。刀 k209（wptfyi-css）：旧仅剥前缀使 "0 auto"/"16 auto"
+            // 拒收（aspect-ratio-valid/computed 页 assert_true/assert_not_equals
+            // 门 2F）。
+            let mut ratio_str = v;
+            let mut has_auto = false;
+            if ratio_str.len() >= 5
+                && ratio_str.as_bytes()[..4].eq_ignore_ascii_case(b"auto")
+                && ratio_str.as_bytes()[4].is_ascii_whitespace()
             {
-                (v[4..].trim(), true)
-            } else {
-                (v, false)
-            };
+                ratio_str = ratio_str[4..].trim();
+                has_auto = true;
+            }
+            {
+                let b = ratio_str.as_bytes();
+                let n = b.len();
+                if n >= 5 && b[n - 4..].eq_ignore_ascii_case(b"auto") && b[n - 5].is_ascii_whitespace() {
+                    if has_auto {
+                        // 双 auto（`auto … auto`）超 `||` 组合各至多一上限，拒收。
+                        return false;
+                    }
+                    ratio_str = ratio_str[..n - 4].trim_end();
+                    has_auto = true;
+                }
+            }
             // 支持 "16 / 9" 或单个数值；分量原形 (w, h) 随合并值一并存储
             //（kc5r100 刀 β：串化保形 `3 / 9`，见 aspect_ratio_wh 文档）。
-            let (ratio, wh): (f32, Option<(f32, f32)>) = if let Some(slash_pos) = ratio_str.find('/') {
+            let (w, h): (f32, f32) = if let Some(slash_pos) = ratio_str.find('/') {
                 let w: f32 = match ratio_str[..slash_pos].trim().parse() {
                     Ok(v) => v,
                     Err(_) => return false,
@@ -2153,31 +2170,33 @@ pub fn apply_property_value_with_quirks(
                     // inf/-inf/NaN 仅 math function 内合法，裸 token 无效）拒收。
                     return false;
                 }
-                if w == 0.0 || h == 0.0 {
-                    // 刀 k177 勘形（css-values-4 §combine-ratio note + css-sizing-4
-                    // §4.2）：零分量退化比是**合法语法**（`<number [0,∞]>` 含 0），
-                    // 仅禁插值——解析拒绝使 CSS.supports('aspect-ratio','1 / 0') 恒
-                    // false（interpolation-testcommon `from [1 / 0]` assert_true 前置
-                    // 门全灭，21 键勘形）。受理落 no-ratio 槽：R3797 防线（taffy
-                    // transferred NaN 污染，zero-or-infinity-001）保留——None =
-                    // content-based sizing，gCS 折叠 'auto' 双侧同通道一致。
-                    style.aspect_ratio = None;
-                    style.aspect_ratio_wh = None;
-                    style.aspect_ratio_auto = has_auto;
-                    return true;
-                }
-                (w / h, Some((w, h)))
+                (w, h)
             } else {
                 match ratio_str.parse::<f32>() {
-                    Ok(v) => (v, Some((v, 1.0))),
-                    Err(_) => return false,
+                    Ok(v) if v.is_finite() && v >= 0.0 => (v, 1.0),
+                    _ => return false,
                 }
             };
-            if !ratio.is_finite() || ratio < 0.0 {
-                return false;
+            if w == 0.0 || h == 0.0 {
+                // 刀 k177 勘形（css-values-4 §combine-ratio note + css-sizing-4
+                // §4.2）：零分量退化比是**合法语法**（`<number [0,∞]>` 含 0），
+                // 仅禁插值——解析拒绝使 CSS.supports('aspect-ratio','1 / 0') 恒
+                // false（interpolation-testcommon `from [1 / 0]` assert_true 前置
+                // 门全灭，21 键勘形）。受理落 no-ratio 槽：R3797 防线（taffy
+                // transferred NaN/∞ 污染，zero-or-infinity-001）保留——None =
+                // content-based sizing。刀 k209 修订（css-sizing-4 computed 值 +
+                // aspect-ratio-computed 语料 4F）：**wh 槽保分量原形**——computed
+                // 值串化 "0 / 9"/"auto 0 / 1"（旧 k177 落 None 使 gCS 折叠
+                // 'auto'）；布局槽 aspect_ratio 不变，串化面独立。
+                // 单数 0 形（"0"/"0 auto"）同归退化槽（旧落 Some(0.0) 同触
+                // R3797 污染面，统一收口）。
+                style.aspect_ratio = None;
+                style.aspect_ratio_wh = Some((w, h));
+                style.aspect_ratio_auto = has_auto;
+                return true;
             }
-            style.aspect_ratio = Some(ratio);
-            style.aspect_ratio_wh = wh;
+            style.aspect_ratio = Some(w / h);
+            style.aspect_ratio_wh = Some((w, h));
             style.aspect_ratio_auto = has_auto;
             return true;
         }
@@ -5144,6 +5163,14 @@ mod t54_validate_decl_value_tests {
         assert!(!validate_decl_value("aspect-ratio", "16 /"));
         assert!(!validate_decl_value("aspect-ratio", "auto 16 /"));
         assert!(!validate_decl_value("aspect-ratio", "16 / auto"));
+        // 刀 k209（css-sizing-4 §aspect-ratio `||` 组合序自由）：auto 后缀形受理
+        //（aspect-ratio-valid "16 auto" assert_not_equals 门 + computed 页
+        // "0 auto" assert_true 门 2F 驱动）；双 auto 超 `||` 各至多一上限拒收。
+        assert!(validate_decl_value("aspect-ratio", "16 auto"));
+        assert!(validate_decl_value("aspect-ratio", "0 auto"));
+        assert!(!validate_decl_value("aspect-ratio", "auto 16 auto"));
+        assert!(!validate_decl_value("aspect-ratio", "auto auto"));
+        assert!(!validate_decl_value("aspect-ratio", "16 auto auto"));
         assert!(!validate_decl_value("box-sizing", "margin-box"));
         assert!(!validate_decl_value("box-sizing", "padding-box"));
         assert!(!validate_decl_value("box-sizing", "fill-box"));

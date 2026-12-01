@@ -1040,6 +1040,21 @@ fn test_aspect_ratio_wh_components() {
     let div_style = styles.get(&div).expect("div should have style");
     assert_eq!(div_style.aspect_ratio_wh, None);
     assert!(div_style.aspect_ratio_auto);
+
+    // 刀 k209（css-sizing-4 computed 值 + aspect-ratio-computed 语料 4F）：零分量
+    // 退化比保分量原形——wh 槽 Some 供 gCS 串化 "0 / 9"/"auto 0 / 1"；布局槽
+    // aspect_ratio 保持 None（R3797 taffy NaN/∞ 污染防线，content-based sizing）。
+    let styles = sys.compute_styles(&doc, &[decl("0 / 9")]);
+    let div_style = styles.get(&div).expect("div should have style");
+    assert_eq!(div_style.aspect_ratio_wh, Some((0.0, 9.0)));
+    assert_eq!(div_style.aspect_ratio, None);
+    assert!(!div_style.aspect_ratio_auto);
+
+    let styles = sys.compute_styles(&doc, &[decl("0 auto")]);
+    let div_style = styles.get(&div).expect("div should have style");
+    assert_eq!(div_style.aspect_ratio_wh, Some((0.0, 1.0)));
+    assert_eq!(div_style.aspect_ratio, None);
+    assert!(div_style.aspect_ratio_auto);
 }
 
 // ═══════════════════════════════════════════════════════════════════
