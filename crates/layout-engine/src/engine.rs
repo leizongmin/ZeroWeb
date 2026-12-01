@@ -1729,7 +1729,26 @@ impl LayoutEngine {
         // R3910：先行 fix_abspos_height_content_keyword——height 内容关键字（fit-content/
         // max-content/min-content）的 abspos 盒在 converter 被映射 length(0) 塌缩，
         // 居中方程依赖修复后的 height，故本 pass 必须在 recenter 之前执行。
-        fix_abspos_height_content_keyword(&mut root_box, styles);
+        // k214：注入与 taffy auto 高同源的 measure 闭包——text-only 盒 inline 终化前
+        // 无 line-box 子，subtree/R2057 直子测量皆垃圾（keyword-sizes-on-abspos 32-44），
+        // 文本权威臂据此在 definite 内联尺寸下测块轴 extent。
+        fix_abspos_height_content_keyword(
+            &mut root_box,
+            styles,
+            &|dom_id, known, available| {
+                measure_text_content(
+                    doc,
+                    styles,
+                    dom_id,
+                    known,
+                    available,
+                    &intrinsic_for_r695,
+                    inline_fonts,
+                    r109.run_in_prepended.get(&dom_id).copied(),
+                )
+            },
+            (self.viewport_width, self.viewport_height),
+        );
         // R4987（css-sizing-4 §5.2 transferred size·abspos 臂）：abspos + aspect-ratio
         // 三臂（definite 高→宽 / definite 宽→高 / 双 auto shrink-to-fit + max 钳回传）。
         // 须在 CB 解析（11.5/11.7）后、recenter 居中（11.9）前执行——居中方程依赖修复
@@ -1896,6 +1915,29 @@ impl LayoutEngine {
         // 仅根传视口高度作包含块；后代经 my_definite_content_height 链传播。
         clamp_percentage_max_height(&mut root_box, Some(self.viewport_height), styles, &intrinsic_for_r695);
 
+        // k214：min/max_height 关键字 abspos 盒重修——上两处 clamp_percentage_max_height
+        //（R2057 臂）的直子测量对 text-only 盒恒 0（inline 终化前无 line-box 子），会把
+        // k214 在 11.9 前写好的正确值错帽回 frame-only（keyword-sizes-on-abspos 42-44
+        // got 10 实证）。本幂等重入同源重测覆写（clamp 后唯一终权；height 关键字盒
+        // R2057 不触、recenter 已消费正确值，重入仅 min/max 域生效）。
+        fix_abspos_height_content_keyword(
+            &mut root_box,
+            styles,
+            &|dom_id, known, available| {
+                measure_text_content(
+                    doc,
+                    styles,
+                    dom_id,
+                    known,
+                    available,
+                    &intrinsic_for_r695,
+                    inline_fonts,
+                    r109.run_in_prepended.get(&dom_id).copied(),
+                )
+            },
+            (self.viewport_width, self.viewport_height),
+        );
+
         // R4075（css-sizing-4 §4.2）：aspect-ratio transferred min-width 不覆盖显式
         // max-width——taffy min>max 约束表给出 200 压过 max-width:100
         //（block-aspect-ratio-022）。收回到 max。
@@ -2050,22 +2092,6 @@ impl LayoutEngine {
         // T112 探针 flush：一行 layoutprobe 记录（含量测面⑤跨带样式差分），
         // 禁用短路零开销；t 与 frame 行同钟域供分析器配对。
         layout_probe::flush(doc, styles);
-
-        // FIXME(k208-probe) 临时探针：终树 flex item 盒 dump（收证后撤）。
-        if std::env::var("ZW_K208_TRACE").as_deref() == Ok("1") {
-            fn dump(boxes: &[crate::types::LayoutBox], depth: usize) {
-                for b in boxes {
-                    eprintln!(
-                        "K208-FINAL d={} box={:p} h={}/{} w={}/{} flex={:?}",
-                        depth, b, b.height, b.content_height, b.width, b.content_width, b.is_absolute
-                    );
-                    if depth < 3 {
-                        dump(&b.children, depth + 1);
-                    }
-                }
-            }
-            dump(std::slice::from_ref(&root_box), 0);
-        }
 
         LayoutResult {
             root: std::sync::Arc::new(root_box),

@@ -1095,6 +1095,8 @@ mod r5513_flex_calc_margin_intrinsic_tests;
 
 /// k210：替换元素 height:stretch 迁移真值（margin 扣减/frame 剥离/关键字迁移目标/indefinite 回退自然宽）。
 mod k210_replaced_stretch_tests;
+/// k214：abspos 块轴 content 关键字文本权威臂（height 覆写/min floor/max cap/域门跳过/measure 契约）。
+mod k214_abspos_keyword_tests;
 /// R5514（CSS2 §9.2.1.1 + §10.1）：inline 壳 CB 透明锚——R695 % 高 walk 不在
 /// display:inline 中间层 reset definite，链经壳时代写 px（004 案形 canvas 100×100）；
 /// plain 无壳形与 inline-block 块容器语义回归守卫。

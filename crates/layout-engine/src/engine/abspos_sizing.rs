@@ -39,34 +39,127 @@ fn resolve_abspos_vcenter_inset(
 /// box height < content 高度则 lift 到 content 高度（shrink-to-fit）。须在
 /// `recenter_abspos_margin_auto_vertically` **之前**执行——居中方程
 /// `leftover = CB − top − bottom − height` 依赖修复后的 height。
-/// max-height 关键字 cap（拉伸过高方向）仍归 R2057（apply_calc_size_adjustments）。
-pub(super) fn fix_abspos_height_content_keyword(box_node: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
+///
+/// k214（css-sizing-3 §5.1.1）：**文本权威臂**——text-only 盒在 inline 终化前无
+/// line-box 子，旧 subtree 测量退化为自项 frame 垃圾值（margin+frame−content_top，
+/// keyword-sizes-on-abspos 32-34 实证 got 20）；R2057 直子测量同因测 0，min/max
+/// 关键词 cap/floor 失效或错帽（37-44 got 10）。此臂改用与 taffy auto 高同源的
+/// measure 闭包在 definite 内联尺寸下测内容块轴 extent（definite inline →
+/// min/max-content block size 同值，§5.1.1），并重导 preferred definite 高做
+/// min/max 关键词合成，覆写两处垃圾测量：① height 关键字 → 终高 = 测值；
+/// ② min_height 关键字 → max(preferred, 测值) floor；③ max_height 关键字 →
+/// min(preferred, 测值) cap（先于本 pass 的 R2057 垃圾帽损在此权威覆写）。
+/// 测值 ≤ 0.5（纯块级子盒 measure 只认文本）或 `ZW_ABSPOS_BLOCK_KW=0` 时退
+/// R3910 旧 subtree 臂（div-fit-content-auto-margin 驱动判例不回归）。
+/// 仅水平书写；替换元素不触（固有/attr 域，k210 域）；fixed 不触。
+pub(super) fn fix_abspos_height_content_keyword(
+    box_node: &mut LayoutBox,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    measure_block_extent: &impl Fn(
+        NodeId,
+        taffy::geometry::Size<Option<f32>>,
+        taffy::geometry::Size<taffy::style::AvailableSpace>,
+    ) -> taffy::geometry::Size<f32>,
+    viewport: (f32, f32),
+) {
     use zero_css_parser::values::LengthValue;
+    use zero_style_system::WritingModeValue;
+    let k214_block_kw = std::env::var("ZW_ABSPOS_BLOCK_KW").as_deref() != Ok("0");
+    let content_kw = |v: &LengthValue| {
+        matches!(
+            v,
+            LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
+        )
+    };
     for child in &mut box_node.children {
         if child.is_absolute
             && let Some(id) = child.node_id
             && let Some(s) = styles.get(&id)
-            && matches!(
-                &s.height,
-                LengthValue::FitContent(_) | LengthValue::MaxContent | LengthValue::MinContent
-            )
         {
             let content_top = child.padding_top + child.border_top;
             let pb = child.padding_top + child.padding_bottom + child.border_top + child.border_bottom;
-            // R4037（css-position-3 §3 abspos auto-size）：内容底改**子树递归**——中间层
-            // 百分比高子（height:100%）在 taffy 首趟因父高塌 0 而自身塌 0，其内容
-            // （固定高孙）溢出在外但直接子 bottom = 0，旧实现测得 content_h=0 不抬升
-            //（abspos-auto-sizing-fit-content-percentage ×17 @2.08% 同值簇：fit-content
-            // 语义下百分比子按 indefinite 解析，fit-content 应取到固定高孙的 100px）。
-            // fit-content/max-content 本就按全部内容度量——溢出的固定高后代照样贡献。
-            let content_h = subtree_content_bottom(child, content_top);
-            let target = content_h + pb;
-            if target > 0.0 && child.height < target - 0.5 {
-                child.height = target;
-                child.content_height = content_h;
+            let mut k214_done = false;
+            // k214 文本权威臂：definite 内联尺寸下同源测量（契约宽度为 content 坐标，
+            // R4557 主臂同口径——b.content_width 即 laid-out content 宽）。域门 = 无
+            // in-flow 元素子（text-only 形态）：measure 闭包只认文本，含块级子的盒若
+            // 被本臂接手会低估真内容（position-absolute-fit-content 等在册判例 P2F），
+            // 该形态保持旧 subtree/R2057 直子测量权威。
+            if k214_block_kw
+                && !child.is_fixed
+                && !child.is_replaced
+                && matches!(s.writing_mode, WritingModeValue::HorizontalTb)
+                && child.content_width > 0.5
+                && child.children.iter().all(|c| c.is_absolute || c.is_fixed)
+                && (content_kw(&s.height) || content_kw(&s.min_height) || content_kw(&s.max_height))
+            {
+                let cw = child.content_width;
+                let measured = measure_block_extent(
+                    id,
+                    taffy::geometry::Size {
+                        width: Some(cw),
+                        height: None,
+                    },
+                    taffy::geometry::Size {
+                        width: taffy::style::AvailableSpace::Definite(cw),
+                        height: taffy::style::AvailableSpace::MaxContent,
+                    },
+                )
+                .height;
+                if measured > 0.5 {
+                    // preferred definite 高（实长；% 依赖 CB、auto/关键字槽不入本域——
+                    // 相应关键词臂单独定值）。
+                    let preferred = if content_kw(&s.height) {
+                        None
+                    } else {
+                        resolve_abspos_real_length(&s.height, &s.font_size, viewport.0, viewport.1)
+                    };
+                    let final_content = if content_kw(&s.height) {
+                        Some(measured)
+                    } else if let Some(pref) = preferred {
+                        // min 先于 max（css-sizing-3 §5.2 再运行序，R4557 主臂同注）。
+                        let mut v = pref;
+                        if content_kw(&s.min_height) {
+                            v = v.max(measured);
+                        }
+                        if content_kw(&s.max_height) {
+                            v = v.min(measured);
+                        }
+                        Some(v)
+                    } else {
+                        None
+                    };
+                    if let Some(fc) = final_content {
+                        let target = fc + pb;
+                        if (child.height - target).abs() > 0.5 || (child.content_height - fc).abs() > 0.5 {
+                            child.height = target;
+                            child.content_height = fc;
+                        }
+                        k214_done = true;
+                    }
+                }
+            }
+            // R3910 旧臂（k214 未接手时保持原语义）：height 关键字 subtree lift。
+            if !k214_done
+                && matches!(
+                    &s.height,
+                    LengthValue::FitContent(_) | LengthValue::MaxContent | LengthValue::MinContent
+                )
+            {
+                // R4037（css-position-3 §3 abspos auto-size）：内容底改**子树递归**——中间层
+                // 百分比高子（height:100%）在 taffy 首趟因父高塌 0 而自身塌 0，其内容
+                // （固定高孙）溢出在外但直接子 bottom = 0，旧实现测得 content_h=0 不抬升
+                //（abspos-auto-sizing-fit-content-percentage ×17 @2.08% 同值簇：fit-content
+                // 语义下百分比子按 indefinite 解析，fit-content 应取到固定高孙的 100px）。
+                // fit-content/max-content 本就按全部内容度量——溢出的固定高后代照样贡献。
+                let content_h = subtree_content_bottom(child, content_top);
+                let target = content_h + pb;
+                if target > 0.0 && child.height < target - 0.5 {
+                    child.height = target;
+                    child.content_height = content_h;
+                }
             }
         }
-        fix_abspos_height_content_keyword(child, styles);
+        fix_abspos_height_content_keyword(child, styles, measure_block_extent, viewport);
     }
 }
 
@@ -600,7 +693,12 @@ mod r2062_tests {
         };
         parent.children[0].children = vec![inner];
 
-        fix_abspos_height_content_keyword(&mut parent, &styles);
+        fix_abspos_height_content_keyword(
+            &mut parent,
+            &styles,
+            &|_, _, _| taffy::geometry::Size::ZERO,
+            (800.0, 600.0),
+        );
         assert_eq!(
             parent.children[0].height, 200.0,
             "collapsed abspos lifts to content height"
@@ -625,7 +723,12 @@ mod r2062_tests {
         };
         parent.children[0].children = vec![inner];
 
-        fix_abspos_height_content_keyword(&mut parent, &styles);
+        fix_abspos_height_content_keyword(
+            &mut parent,
+            &styles,
+            &|_, _, _| taffy::geometry::Size::ZERO,
+            (800.0, 600.0),
+        );
         assert_eq!(parent.children[0].height, 300.0, "stretched box left to R2057 cap");
     }
 
