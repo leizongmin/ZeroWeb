@@ -547,3 +547,7 @@ include!("js_dom_bridge_tests/part204_k117b_element_internals_pins.rs");
 // 刀117e（wptfyi-dom C 簇 reaction 面）：R98 路由 setter 让位/全局枚举反射 handle
 // 路径 moAttr/classList CEReactions/ChildNode connector 派发四钉（面注释见文件头）。
 include!("js_dom_bridge_tests/part205_k117e_reflection_reaction_pins.rs");
+// 刀120（wptfyi-dom s10k140）：plain 世界 form.submit() 提交管线——方法存在＋
+// FACE internals 条目（string/File+filename/FormData 展开/null/无 name/disabled）
+// ＋USV scrub＋submit 事件跳过＋constructing flag 短路（面注释见文件头）。
+include!("js_dom_bridge_tests/part206_s10k140_form_submit_plain_pins.rs");

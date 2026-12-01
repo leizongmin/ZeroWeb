@@ -14654,7 +14654,7 @@
   // _zwMEl）经 HTMLElement.prototype 臂进入（probe117d v5-v8 实证：解析产物与
   // createElement 产物共享原型链但前者无 trap，attachInternals 仅 trap 可达）。
   var _ceFormOwnerSeen = new WeakMap(); // 元素 → 上次派发 owner（undefined=未派发过）
-  var _ceFormStateVals = new WeakMap(); // 宿主元素 → { value, message }（setFormValue 状态）
+  var _ceFormStateVals = new WeakMap(); // 宿主元素 → { value, filename }（setFormValue 状态）
   var _ceValidityStore = new WeakMap(); // 宿主元素 → { flags, message }（setValidity 状态，期3 最小面）
   // FACE 登记表（升级尾入册）：移除/form id 变化的全局 owner 重扫面——元素脱离
   // 文档后 querySelectorAll('[form]') 不再可达（callback 页「container.innerHTML=''
@@ -14923,9 +14923,12 @@
       value: function (state, message) {
         var host = _faceOrThrow('setFormValue');
         if (state == null) { _ceFormStateVals.delete(host); return; }
+        // 刀120：第二参 name 仅对 File 状态有意义（spec setFormValue(value, name)——
+        // value 为 File 时 name 覆盖提交条目 filename）；旧槽名 message 无读者，
+        // 改 filename（提交条目构造消费——_zwFormSubmitPlain120 CE 臂）。
         _ceFormStateVals.set(host, {
           value: state,
-          message: message == null ? null : String(message),
+          filename: (message == null) ? null : _zw_usv_string(message),
         });
       },
       writable: true, enumerable: true, configurable: true
@@ -25810,6 +25813,213 @@
       _zwCeFireResetCallbacks117(controls);
     }
   }
+  // form.submit()（plain 面，刀120 wptfyi-dom s10k140）：spec form submission
+  // algorithm——submit() 通道跳过步 5（无交互校验、无 submit 事件、无
+  // submitter），直走 construct-entry-list → formdata 事件 → cannot-navigate →
+  // dialog 分支 → action/enctype → target 命名帧导航（__zw_reload_iframe
+  // plain 帧臂）。ElementInternals-setFormValue 54F 簇（submitPromise 模式）
+  // ＋form-disabled-callback submit 行钉面。R3048/part04 _zwFormSubmitNavigate
+  // 的 trap 世界对偶；条目枚举走 _zwFormControlsPlain117（k117d walk——含
+  // FACE CE 臂与 attr 跨树关联）。
+  // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-form-submit
+  function _zwFormSubmitPlain120(formEl) {
+    if (!formEl || typeof formEl !== 'object') return;
+    // spec constructing entry list flag（part04 trap 臂同款守卫）——formdata
+    // handler 内 form.submit() 短路（form-submission-algorithm t1）。
+    if (formEl.__zwFormDataConstructing) return;
+    // method 归一：get（缺省）／post／dialog，其余值按 invalid value default 回 GET。
+    var method = '';
+    try { method = String(formEl.getAttribute('method') || '').toLowerCase(); } catch (_eM120) {}
+    var isPost = method === 'post';
+    var pairs = [];
+    try {
+      formEl.__zwFormDataConstructing = true;
+      // ③ entry list（tree order——_zwFormControlsPlain117 walk 即文档序）。
+      // 无 name 不贡献；disabled 不贡献（form-disabled-callback「should not
+      // submit an entry」钉面）。
+      var ctrls = _zwFormControlsPlain117(formEl);
+      for (var i = 0; ctrls && i < ctrls.length; i++) {
+        var c = ctrls[i];
+        try {
+          if (c.getAttribute('disabled') != null) continue;
+          var tag = String(c.tagName || '').toUpperCase();
+          // FACE internals 臂（spec construct-entry-list 的 FACE 元素值 =
+          // ElementInternals 状态）：string → 单条目（USV scrub，需 name 属性）；
+          // File → [name, file, filename]（第二参 name 覆盖 filename，缺省
+          // File.name，需 name 属性）；FormData → 逐条目展开且 **name 属性被
+          // 忽略（条目自带 name——无 name 属性也贡献）**；无状态（未
+          // setFormValue）→ 不贡献条目。
+          if (_zwCeIsFace117(c)) {
+            var st120 = _ceFormStateVals.get(c);
+            if (!st120) continue;
+            var v120 = st120.value;
+            if (typeof v120 === 'string') {
+              var nm120s = c.getAttribute('name');
+              if (nm120s == null || nm120s === '') continue;
+              pairs.push([normNL120(_zw_usv_string(nm120s)), normNL120(_zw_usv_string(v120))]);
+            } else if (v120 instanceof Blob) {
+              var nm120b = c.getAttribute('name');
+              if (nm120b == null || nm120b === '') continue;
+              var fn120 = (st120.filename != null) ? String(st120.filename)
+                : (v120.name != null ? String(v120.name) : 'blob');
+              pairs.push([normNL120(_zw_usv_string(nm120b)), v120, fn120]);
+            } else if (typeof FormData === 'function' && v120 instanceof FormData && v120._p) {
+              for (var fi120 = 0; fi120 < v120._p.length; fi120++) {
+                var e120 = v120._p[fi120];
+                if (e120[1] instanceof Blob) {
+                  pairs.push([normNL120(_zw_usv_string(String(e120[0]))), e120[1],
+                    e120[2] != null ? String(e120[2]) : undefined]);
+                } else {
+                  pairs.push([normNL120(_zw_usv_string(String(e120[0]))),
+                    normNL120(_zw_usv_string(String(e120[1])))]);
+                }
+              }
+            }
+            continue;
+          }
+          // 非 FACE 控件：name 属性仍是贡献前提（spec construct-entry-list 常规面）。
+          var nm = c.getAttribute('name');
+          if (nm == null || nm === '') continue;
+          if (tag === 'INPUT') {
+            var ty = String(c.getAttribute('type') || 'text').toLowerCase();
+            if (ty === 'checkbox' || ty === 'radio') {
+              // 未勾选不贡献；勾选取 value 属性，缺省 'on'（part04 trap 臂同款）。
+              if (c.checked) pairs.push([normNL120(nm), normNL120(c.getAttribute('value') != null ? c.getAttribute('value') : 'on')]);
+            } else if (ty === 'submit' || ty === 'button' || ty === 'reset' || ty === 'image') {
+              // submit() 无 submitter 参数 → 按钮一律不贡献（spec submitter entry 面）。
+            } else if (ty === 'file') {
+              // FIXME(k121)：plain file input 条目面（FileList 枚举）随 multipart
+              // 档案面补——现面 corpus 目标页无 file input。
+            } else {
+              pairs.push([normNL120(nm), normNL120(c.value != null ? String(c.value) : '')]);
+            }
+          } else if (tag === 'TEXTAREA') {
+            // s394 wrapping transformation（part02 ctor 同款）。
+            pairs.push([normNL120(nm), normNL120(_zwTaHardWrap(c.value != null ? String(c.value) : '', c))]);
+          } else if (tag === 'SELECT') {
+            var sv120 = c.value;
+            if (sv120 != null) pairs.push([normNL120(nm), normNL120(String(sv120))]);
+          }
+        } catch (_eC120) {}
+      }
+      // R3910 对偶：construct-entry-list 尾——formdata 事件（entry list 与事件
+      // FormData 共享 _p 存储：handler 增删对后续编码可见）。
+      try {
+        if (typeof FormDataEvent === 'function' && typeof FormData === 'function'
+            && typeof formEl.dispatchEvent === 'function') {
+          var fdEv120 = new FormData();
+          fdEv120._p = pairs;
+          formEl.dispatchEvent(new FormDataEvent('formdata', { formData: fdEv120, bubbles: true }));
+        }
+      } catch (_eFd120) {}
+    } finally {
+      formEl.__zwFormDataConstructing = false;
+    }
+    // spec 步 9 cannot navigate（formdata handler 内 form.remove() → 中止）。
+    var conn120 = true;
+    try {
+      if (globalThis.document && typeof globalThis.document.contains === 'function') {
+        conn120 = !!globalThis.document.contains(formEl);
+      }
+    } catch (_eNv120) {}
+    if (!conn120) return;
+    // dialog 分支：无祖先 dialog → return。有祖先 dialog 的 close 面未接线
+    //（FIXME(k121)：plain 面 dialog close 通道——ElementInternals-submit-behavior-
+    // dialog 页挂账）。
+    if (method === 'dialog') return;
+    // ④ action：form action 属性 > 文档地址（spec 无 action 属性 → 文档地址）。
+    var base120 = (typeof globalThis._zwDocBaseURL === 'function') ? globalThis._zwDocBaseURL()
+      : String(globalThis.location.href || 'about:blank');
+    var action120 = null;
+    try { action120 = formEl.getAttribute('action'); } catch (_eA120) {}
+    var u120 = null;
+    try { u120 = new URL(action120 == null ? '' : String(action120), base120); } catch (_eU120) { return; }
+    // ⑤ enctype（大小写不敏感；非法值回 urlencoded）。GET query 恒 urlencoded
+    //（spec form submission algorithm GET 分支固定）；multipart 走 FormData
+    // _zwMultipart 字节面（__zw_bytes: wire——_zwLoadIframeEntry 解码为字节 body）。
+    var enc120 = '';
+    try { enc120 = String(formEl.getAttribute('enctype') || '').toLowerCase(); } catch (_eE120) {}
+    if (enc120 !== 'text/plain' && enc120 !== 'multipart/form-data') enc120 = 'application/x-www-form-urlencoded';
+    // 换行归一（spec convert to a list of name-value pairs：lone CR/LF → CRLF，
+    // CRLF 保持）。urlencoded 补编 `! ' ( ) ~`（spec percent-encode set 与
+    // encodeURIComponent 差异——part04 _encPair 同款）。
+    function normNL120(s) {
+      return String(s).replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n/g, '\r\n');
+    }
+    function encStr120(s) {
+      return encodeURIComponent(normNL120(s))
+        .replace(/%20/g, '+')
+        .replace(/!/g, '%21').replace(/'/g, '%27').replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/~/g, '%7E');
+    }
+    // File 条目 urlencoded/text/plain/GET query = filename（spec convert-to-list；
+    // 第三元 filename 覆盖优先——setFormValue(File, name) 面）。
+    function entryStr120(e) {
+      if (e[1] instanceof Blob) {
+        if (e[2] != null) return String(e[2]);
+        return String(e[1].name != null ? e[1].name : 'blob');
+      }
+      return e[1];
+    }
+    var flags120 = {};
+    if (isPost) {
+      flags120.method = 'POST';
+      if (enc120 === 'multipart/form-data') {
+        try {
+          var fdM120 = new FormData();
+          fdM120._p = pairs;
+          var mp120 = fdM120._zwMultipart();
+          flags120.body = _zwEncodeBytesPrefix(mp120.body);
+          flags120.headersWire = 'content-type\x1e' + mp120.contentType;
+        } catch (_eMp120) { return; }
+      } else if (enc120 === 'text/plain') {
+        var tp120 = '';
+        for (var ti120 = 0; ti120 < pairs.length; ti120++) {
+          tp120 += normNL120(pairs[ti120][0]) + '=' + normNL120(entryStr120(pairs[ti120])) + '\r\n';
+        }
+        flags120.body = tp120;
+        flags120.headersWire = 'content-type\x1etext/plain';
+      } else {
+        var ub120 = '';
+        for (var ui120 = 0; ui120 < pairs.length; ui120++) {
+          ub120 += (ui120 ? '&' : '') + encStr120(pairs[ui120][0]) + '=' + encStr120(entryStr120(pairs[ui120]));
+        }
+        flags120.body = ub120;
+        flags120.headersWire = 'content-type\x1eapplication/x-www-form-urlencoded';
+      }
+    }
+    // ⑤b target 解析（无 submitter 面：form target 属性；未命中 named frame
+    // 含 _self/_parent/_top/_blank/空）。
+    var target120 = '';
+    try { target120 = String(formEl.getAttribute('target') || ''); } catch (_eT120) {}
+    var frame120 = null;
+    if (target120 !== '' && target120 !== '_self' && target120 !== '_parent'
+        && target120 !== '_top' && target120 !== '_blank') {
+      try {
+        var frames120 = globalThis.document.querySelectorAll('iframe');
+        for (var fj120 = 0; frames120 && fj120 < frames120.length; fj120++) {
+          if (frames120[fj120].getAttribute('name') === target120) { frame120 = frames120[fj120]; break; }
+        }
+      } catch (_eF120) {}
+    }
+    // ⑤ mutate action URL：GET query 整体替换（spec——action 既有 query 丢失；
+    // 空 entry list → query 清空）；POST 不改 query。
+    if (!isPost) {
+      var qb120 = '';
+      for (var qi120 = 0; qi120 < pairs.length; qi120++) {
+        qb120 += (qi120 ? '&' : '') + encStr120(pairs[qi120][0]) + '=' + encStr120(entryStr120(pairs[qi120]));
+      }
+      try { u120.search = qb120; } catch (_eQ120) {}
+    }
+    var abs120 = u120.href;
+    // GET 突变后无 '?' → 追加（spec parse-driven query set 保留空 query 的 '?'）。
+    if (!isPost && String(abs120).indexOf('?') < 0) abs120 += '?';
+    if (frame120) {
+      try { globalThis.__zw_reload_iframe(frame120, abs120, flags120); } catch (_eR120) {}
+      return;
+    }
+    // 未命中 named frame：plain 面无顶层导航通道（页面自身即 runner 宿主条目；
+    // FIXME(k121) 随顶层导航/plain aux 面补）。
+  }
   function _zwMDefineSiblings(node) {
     // OPTIMIZATION（wrapper 安装面深水轮，2026-11-01）：兄弟 getter 换共享 this 形
     // 描述符——`this` = 装载节点（own accessor 直读时恒为本节点，WebIDL 同语义），
@@ -29573,6 +29783,12 @@
         return _zwFormControlsPlain117(this).length; }, configurable: true });
       Object.defineProperty(node, 'reset', { value: function () {
         _zwFormResetPlain117(this); }, writable: true, configurable: true });
+      // 刀120（wptfyi-dom s10k140）：submit()——spec #dom-form-submit 从步 5 后
+      // 起（无校验、无 submit 事件、无 submitter），直走条目构造＋formdata＋
+      // named frame 导航。R3048 trap 臂对偶（trap 世界 get trap 供本方法；
+      // plain 世界 own property 在此装）。
+      Object.defineProperty(node, 'submit', { value: function () {
+        _zwFormSubmitPlain120(this); }, writable: true, configurable: true });
     } else if (_m117Tag === 'FIELDSET') {
       Object.defineProperty(node, 'elements', { get: function () {
         return _zwMakePlainElementsColl117(_zwFieldsetListedPlain117(this)); }, configurable: true });

@@ -5089,6 +5089,9 @@
   // propagate to all descendant browsing contexts），脚本门随 entry.flags 生效。
   // 深度界 5（corpus 最深 3 层）；合成 frameKey（'::n' 序号）不入宿主注册表。
   var _zwNestedIframeSeq = 0;
+  // 刀120：plain 帧合成 key 序号（__zw_reload_iframe plain 臂——元素印章 key，
+  // '::p' 域不入宿主注册表，S7 嵌套帧同惯例）。
+  var _zwPlainFrameSeq = 0;
   function _zwStartNestedIframeLoads(entry, frameKey, baseUrl, depth) {
     if (!entry || !entry.doc || typeof entry.doc.querySelectorAll !== 'function') return;
     var nestedFlags = entry.flags || {};
@@ -5156,11 +5159,29 @@
   globalThis.__zw_reload_iframe = globalThis.__zw_reload_iframe || function(frame, rawSrc, flags) {
     if (!frame) return null;
     var frameKey = frame.__zwHandle ? _elKey(null, frame.__zwHandle) : _elKey(frame.__zwSelector || null, null);
-    if (!frameKey) return null;
+    // 刀120（wptfyi-dom s10k140）：plain 帧回落——轻量解析节点无 sel/handle
+    //（runner corpus 页文档树 plain 世界产物，diag 实证 proto=HTMLElement），
+    // 表单 target 命名帧导航入口（spec form submission algorithm
+    // choose-a-navigable 命中 named navigable——targetted-form.js submitPromise
+    // 模式：populateForm 动态插 <iframe name> + form.submit()）。合成 key 按
+    // 元素印章稳定（重复导航同帧落 previous 换 entry 既有语义）。
+    if (!frameKey) {
+      try {
+        if (String(frame.tagName || '').toUpperCase() === 'IFRAME') {
+          frameKey = frame.__zwPlainKey120 || ('_zwPlainFrame::p' + (++_zwPlainFrameSeq));
+          try { frame.__zwPlainKey120 = frameKey; } catch (_ePfk120) {}
+        }
+      } catch (_ePft120) {}
+      if (!frameKey) return null;
+    }
     var previous = _iframeDocCache[frameKey];
     var nextSrc = rawSrc;
     if (nextSrc == null || nextSrc === '') {
       try { nextSrc = frame.__zwHandle ? __zw_get_attr_handle(frame.__zwHandle, 'src') : __zw_get_attr_lw(frame.__zwSelector, 'src'); } catch (_eSrc) { nextSrc = ''; }
+      // 刀120：plain 帧无 sel/handle——本地 getAttribute 反射读 src。
+      if (nextSrc == null || nextSrc === '') {
+        try { nextSrc = String(frame.getAttribute('src') || ''); } catch (_ePfSrc120) { nextSrc = ''; }
+      }
     }
     // https://html.spec.whatwg.org/multipage/document-sequences.html#navigable
     // Cross-document iframe reload/navigation replaces the nested Document.
@@ -5182,6 +5203,9 @@
     } catch (_eK70bu) {}
     _zwRemoveIframeWindowClient(frameKey);
     var entry = _zwLoadIframeEntry(frameKey, nextSrc, flags || {});
+    // 刀120：plain 帧 contentWindow/contentDocument 读面桥——part03 plain 工厂
+    // getter 读 __zwNestedEntry 印（与 S7 静态扫描同一印章键）。
+    try { if (!frame.__zwHandle && !frame.__zwSelector) frame.__zwNestedEntry = entry; } catch (_ePfs120) {}
     // 刀68（wptfyi-dom s10k81）：导航换 win 的 named access backing 残留清理。
     // R139 lazy 注册以**当时 entry.win** 为值——srcdoc/src 导航在预读物化后到达
     // 时（WPT window-named-properties Ghost 案时序：Static 案读 window['bar']

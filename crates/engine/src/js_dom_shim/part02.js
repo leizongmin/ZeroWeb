@@ -4484,6 +4484,15 @@
     // 字符串值→text part；Blob/File→file part（filename + Content-Type + _zw_blobBytes 字节）。
     // 供 fetch FormData body 接线（part01）+ 手动构建 multipart body。文本内容经 UTF-8 wire 保真。
     _zwMultipart: function () {
+      // multipart/form-data encoding algorithm 的 escape 步——disposition 的 name 与
+      // filename 须转义（CRLF 整体→%0D%0A；孤立 CR→%0D、孤立 LF→%0A——filename 不
+      // 经条目构造归一，三者必须可区分；`"` → %22 防头注入）。
+      // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#multipart-form-data-encoding-algorithm
+      var _zwMpEsc = function (s) {
+        return String(s)
+          .replace(/\r\n/g, '%0D%0A').replace(/\r/g, '%0D').replace(/\n/g, '%0A')
+          .replace(/"/g, '%22');
+      };
       var boundary = '----ZeroWebForm' + (_zwFdCounter++) + (typeof Math.random === 'function' ? Math.floor(Math.random() * 1e9).toString(36) : '');
       var parts = [];
       function pushStr(s) { var b = _zw_utf8_encode(s); for (var i = 0; i < b.length; i++) parts.push(b[i]); }
@@ -4494,13 +4503,13 @@
         if (value != null && value instanceof Blob) {
           var fn = filename != null ? filename : (value.name != null ? String(value.name) : 'blob');
           var ct = value.type || 'application/octet-stream';
-          pushStr('Content-Disposition: form-data; name="' + name + '"; filename="' + fn + '"\r\n');
+          pushStr('Content-Disposition: form-data; name="' + _zwMpEsc(name) + '"; filename="' + _zwMpEsc(fn) + '"\r\n');
           pushStr('Content-Type: ' + ct + '\r\n\r\n');
           var vb = _zw_blobBytes(value);
           for (var k = 0; k < vb.length; k++) parts.push(vb[k]);
           pushStr('\r\n');
         } else {
-          pushStr('Content-Disposition: form-data; name="' + name + '"\r\n\r\n');
+          pushStr('Content-Disposition: form-data; name="' + _zwMpEsc(name) + '"\r\n\r\n');
           pushStr(String(value));
           pushStr('\r\n');
         }
