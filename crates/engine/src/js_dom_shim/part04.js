@@ -12988,6 +12988,18 @@
               _rwRemovedSelf = [_rwSelf];
             }
             _mo_notify(null, _rwParent.parentHandle, { type: 'childList', addedNodes: _rwAdded, removedNodes: _rwRemovedSelf });
+            // 刀117e（wptfyi-dom，reactions ChildNode replaceWith connected 2F）：handle
+            // 父臂缺 CE 反应派发（同 before/after R83 臂）——spec replaceWith＝插入段
+            // （参数逐个 connected）＋移除段（self disconnected；self 作参数重插即最终
+            // 态不再移除）。派发序随阶段：先 connected 后 disconnected。
+            // https://dom.spec.whatwg.org/#dom-childnode-replacewith
+            var _rwPc = _ceParentConnected(null, _rwParent.parentHandle);
+            for (var _rceA = 0; _rceA < _rwAdded.length; _rceA++) {
+              try { _ceApplyConn(_rwAdded[_rceA], _rwPc); } catch (_rceAe) {}
+            }
+            for (var _rceR = 0; _rceR < _rwRemovedSelf.length; _rceR++) {
+              try { _ceApplyConn(_rwRemovedSelf[_rceR], false); } catch (_rceRe) {}
+            }
             // R140 续：replaceWith 直接 splice `_handleChildren`（绕过 _recordHandleChild/
             // _unrecordHandleChild 入口）——须手动同步父 live childNodes（splice 的索引级
             // 更新 length 不会自动触发；WPT Node-childNodes live 用例的 replaceWith 形态）。
@@ -13270,6 +13282,19 @@
                     _baAdded.push(_aNode);
                   }
                   _mo_notify(null, _baParent.parentHandle, { type: 'childList', addedNodes: _baAdded, removedNodes: _baRemoved });
+                  // 刀117e（wptfyi-dom，reactions ChildNode before/after connected 4F）：
+                  // handle 父臂（R83 createElement 容器形——WPT testNodeConnector 装配）
+                  // 缺 CE 反应派发——splice 后只 _mo_notify，CE 实参（testNodeConnector
+                  // 的 detached 实例插入已连容器）恒零 connected。spec concept-node-insert
+                  // 顺：先移除段断连、再插入段按父连接态传播。
+                  // https://dom.spec.whatwg.org/#concept-node-insert
+                  var _baPc = _ceParentConnected(null, _baParent.parentHandle);
+                  for (var _bceR = 0; _bceR < _baRemoved.length; _bceR++) {
+                    try { _ceApplyConn(_baRemoved[_bceR], false); } catch (_bceRe) {}
+                  }
+                  for (var _bceA = 0; _bceA < _baAdded.length; _bceA++) {
+                    try { _ceApplyConn(_baAdded[_bceA], _baPc); } catch (_bceAe) {}
+                  }
                   return undefined;
                 }
               }
@@ -16751,11 +16776,20 @@
               var _r98Desc;
               try { _r98Desc = Object.getOwnPropertyDescriptor(_r98Chain, prop); } catch (_e98d) { _r98Desc = undefined; }
               if (_r98Desc) {
-                if (typeof _r98Desc.set === 'function') {
+                // 刀117e（wptfyi-dom，reactions Element id/className/slot＋HTMLElement
+                // translate/spellcheck 6+2F）：shim 路由转发 setter（刀80/89-B
+                // part16 `_defAcc`/`_k80DefAcc` 装在 Element/HTMLElement/Node.prototype
+                // 的 `__zwK80Route` 标记形）让位——真实浏览器里接口级 accessor 就是
+                // 反射+CEReactions 实现本体，走本 trap 的反射臂＋尾汇流点（moAttr →
+                // part05 sink MO record＋attributeChanged）；劫持则写值经委托回环落
+                // own 槽（探针 t9：class/id 属性 null、零 MO record、零 reaction）。
+                // R98 保留面＝用户类自装 accessor（lit createProperty，探针 t10
+                // litCalls=1 实证继续派发）。
+                if (typeof _r98Desc.set === 'function' && _r98Desc.set.__zwK80Route !== true) {
                   try { _r98Desc.set.call(_makeProxy(sel, handle), value); } catch (_e98s) {}
                   return true;
                 }
-                break; // getter-only / data property → 交回 shim 分支处理（data 属性写按 proxy 语义仍可 expando）
+                break; // getter-only / 路由转发 setter / data property → 交回 shim 分支处理（data 属性写按 proxy 语义仍可 expando）
               }
               _r98Chain = Object.getPrototypeOf(_r98Chain);
               _r98Guard++;

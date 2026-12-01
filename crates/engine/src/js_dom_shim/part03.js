@@ -20713,6 +20713,17 @@
       // **例外（R46 修正）**：remove 到空集且原 attribute 缺失（null）——不写不 notify（remove 无 token
       // 不得**创建**空 class 属性；WPT classlist checkRemove(null, ["a"], null) 期望 attribute 保持 null）。
       if (!force && v === '' && _r374readRaw() === null) return;
+      // 刀117e：DOMTokenList CEReactions（HTML [CEReactions] add/remove/toggle/replace/
+      // stringifier——update 步写属性后 attributeChanged reaction；observed 过滤在
+      // _ce_dispatchAttrChange 内部，同 setAttribute 面 capture 形；write 恒＝属性变更
+      // 步已跑（R46 同值仍写），remove 非存在 token 同值重写面按 force 派发——WPT
+      // reactions/DOMTokenList「even when removing a non-existent value」期望同值派发）。
+      // stringifier 赋值面（el.classList = 'x'）为 readonly accessor 不经此（Chrome 同形，
+      // 上游 reactions stringifier 三面为坏测接受红——与 dom/nodes Element-classlist
+      // assignToClassList readonly 断言互斥）。
+      var _clsCeKey117e = _elKey(sel, handle);
+      var _clsCeEntry117e = (typeof _ceEntryFor === 'function') ? _ceEntryFor(_clsCeKey117e, sel, handle) : null;
+      var _clsCeOld117e = _clsCeEntry117e ? _ce_attrValue(sel, handle, attrName) : null;
       // js-dom M4 R45：classList write 的 attributeOldValue——写入前捕获（同 IDL setter 模式）。
       var _clsMoId = _mo_id(handle, sel);
       var _clsOld = (_clsMoId != null && _mo_any_wants_attr_old(_clsMoId, attrName))
@@ -20721,7 +20732,11 @@
       if (handle) __zw_set_attr_handle(handle, attrName, v);
       else __zw_set_attr(sel, attrName, v);
       // R122：classList write 同步实例层（getAttribute 的实例优先读需要——classList 直写
-      // host 不经 setAttribute，实例层不更新会读回 stale 旧值）。
+      // host 不经 setAttribute，实例层不更新会读回 stale 旧值）。刀117e：同步须先于
+      // attributeChanged 派发——callback 内 getAttributeNS 实例层优先读（part04 R122
+      // getAttributeNS），helpers 的 actualValue 记录面在回调时现读；后置同步使
+      // setAttribute 先行 fixture 的 actualValue 记 stale 旧值（WPT reactions/DOMTokenList
+      // assert_attribute_log_entry actualValue 六面红根因）。
       try {
         var _clsInst = _zwAttrInstances.get(key);
         if (_clsInst) {
@@ -20732,6 +20747,11 @@
           if (!_clsHit) _zwAttrInstUpsert(key, attrName, null, null, attrName, v);
         }
       } catch (_eCls122) {}
+      if (_clsCeEntry117e) {
+        try {
+          _ce_dispatchAttrChange(_clsCeEntry117e, _makeProxy(sel, handle), attrName, _clsCeOld117e, v, null, true);
+        } catch (_e117ecl) {}
+      }
       _mo_notify(sel, handle, { type: 'attributes', attributeName: attrName, oldValue: _clsOld });
     };
     // DOMTokenList token 校验（spec `dom-domtokenlist-validation`）：空串 → SyntaxError

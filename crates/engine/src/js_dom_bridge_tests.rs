@@ -544,3 +544,6 @@ include!("js_dom_bridge_tests/part203_k116_xmlserial_pins.rs");
 // ＋NotSupportedError 三面/构造章门三态/shadowRoot available-to-internals 直读/
 // CustomStateSet 全面）。
 include!("js_dom_bridge_tests/part204_k117b_element_internals_pins.rs");
+// 刀117e（wptfyi-dom C 簇 reaction 面）：R98 路由 setter 让位/全局枚举反射 handle
+// 路径 moAttr/classList CEReactions/ChildNode connector 派发四钉（面注释见文件头）。
+include!("js_dom_bridge_tests/part205_k117e_reflection_reaction_pins.rs");

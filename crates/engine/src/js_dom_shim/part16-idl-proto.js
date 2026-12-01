@@ -202,6 +202,11 @@
       enumerable: _upgrade,
       configurable: true,
     };
+    // 刀117e：路由转发 setter 统一标记（`__zwK80Route` 与 _k80DefOp 同款命名）——
+    // proxy set trap 头 R98 accessor 走查见标让位（接口级 accessor 的反射+CEReactions
+    // 语义由 set trap 反射臂＋尾汇流点承担，劫持＝写值落 own 槽零 reaction）。
+    // plain 裸树域 setter 行为不变（本标记只被 R98 消费）。
+    if (desc.set) { desc.set.__zwK80Route = true; }
     if (_upgrade) {
       // getter/setter 命名（SetFunctionName 规范形；idlharness 断言
       // desc.get.name === "get <name>" / desc.set.name === "set <name>"）。

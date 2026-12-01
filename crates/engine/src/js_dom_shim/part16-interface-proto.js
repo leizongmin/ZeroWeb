@@ -142,6 +142,10 @@
       _lg[name] = true;
       try { _o[name] = v; } finally { _lg[name] = false; }
     };
+    // 刀117e：路由转发 setter 标记——proxy set trap 头 R98 accessor 走查见标让位
+    //（Node.prototype textContent/nodeValue 等经此挂载；反射臂+尾汇流点承担
+    // CEReactions，劫持＝写值落 own 槽零 reaction）。plain 裸树域行为不变。
+    desc.set.__zwK80Route = true;
     try { Object.defineProperty(proto, name, desc); } catch (_k80eAc) {}
   }
 

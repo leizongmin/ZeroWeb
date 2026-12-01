@@ -730,7 +730,11 @@
             var sv = !!value;
             rc4[p] = sv;
             var attrV = (p === 'translate') ? (sv ? 'yes' : 'no') : (sv ? 'true' : 'false');
-            if (handle) __zw_set_attr_handle(handle, p, attrV);
+            // 刀117e：handle 路径补 moAttr（draggable/spellcheck/translate）——旧缺标使
+            // sink 外门（part05 `if (moAttr)`）整跳，MO record 与 CE attributeChanged
+            // 双断（handle 域元素：reactions HTMLElement translate/spellcheck 4F，
+            // 探针 t6/t7 空 vs t9 值已写实证值落反应断）。
+            if (handle) { __zw_set_attr_handle(handle, p, attrV); moAttr = p; }
             else { __zw_set_attr(sel, p, attrV); moAttr = p; }
           }
         } else if ((p === 'width' || p === 'height') && (_realTag(sel, handle) === 'IMG' || _realTag(sel, handle) === 'CANVAS' || _realTag(sel, handle) === 'VIDEO' || _realTag(sel, handle) === 'INPUT')) {
