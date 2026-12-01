@@ -5663,7 +5663,7 @@
             }
             if (!_formFull) return null;
             for (var _m = 0; _m < _frows.length; _m++) {
-              if (_s244RowFull(_frows[_m]) === _formFull) return new _zwParseEl(_frows[_m]);
+              if (_s244RowFull(_frows[_m]) === _formFull) return _zwParseElIfaceChain(new _zwParseEl(_frows[_m]));
             }
             return null;
           } catch (_eS244f3) { return null; }
@@ -5671,6 +5671,109 @@
         configurable: true, enumerable: true,
       });
     }
+  }
+  // 刀114：快照元素接口链嫁接（interfaces.html useParser 137F＝断言五件套全灭：
+  // assert_class_string 落 '[object Object]'＋instanceof Specific/HTMLElement/
+  // Element/Node 全断——薄包装 proto 恒 _zwParseEl.prototype 无接口原型）。
+  // 配方＝per-interface bridge 原型：instance → bridge(iface) → 全局接口原型链
+  //（HTMLAnchorElement.prototype → HTMLElement.prototype → Element.prototype →
+  // Node.prototype…，createElement/useNS 变体已实证该链正确）；bridge own
+  // Symbol.toStringTag（assert_class_string 面，遮上游同值无害）＋
+  // _zwParseEl.prototype 自有成员全量复制（快照方法面 getAttribute/matches/
+  // querySelector/_zwWrapQ/_ensureMutTree 等与原型无关、this 自有字段驱动，
+  // 嫁接后照常工作；constants/accessor/constructor 语义同旧）。嫁接域只覆盖
+  // 快照世界产物（本 part 五构造点：doc querySelector/All、元素级 _zwWrapQ、
+  // s244 form owner 行——wrapper 世界 R158/R164 构造点 part03 不嫁接，
+  // identity/缓存面零波及）。识别旁路印章 `__zwIsParseEl` 挂 bridge（非枚举，
+  // __zwIsMEl 同款描述符形）——嫁接后 `instanceof _zwParseEl` 失真，part06
+  // adoptNode t8q 三处＋part03 R158/R164 缓存两处判据补印章旁路（跨 part 同步）。
+  // spec：HTML 元素接口表外落 Unknown、potentially-custom-element 落 HTMLElement
+  //（与刀113 合成臂同源判定：__zwHtmlTagIface 表 + __zwCeValidName 桥）。
+  // https://html.spec.whatwg.org/multipage/dom.html#elements-in-the-dom
+  // https://html.spec.whatwg.org/multipage/custom-elements.html#prod-potentialcustomelementname
+  var _zwParseIfaceBridges = Object.create(null);
+  function _zwParseElIfaceChain(el) {
+    try {
+      var tag = String((el && el.localName) || '');
+      if (!tag) return el;
+      var tif = globalThis.__zwHtmlTagIface && globalThis.__zwHtmlTagIface[tag.toLowerCase()];
+      if (!tif) {
+        if (typeof globalThis.__zwCeValidName === 'function' && globalThis.__zwCeValidName(tag)) {
+          tif = 'HTMLElement';
+        } else {
+          tif = 'HTMLUnknownElement';
+        }
+      }
+      var _114ctor = globalThis[tif];
+      var _114proto = _114ctor && _114ctor.prototype;
+      if (!_114proto) return el;
+      var br = _zwParseIfaceBridges[tif];
+      if (!br) {
+        br = Object.create(_114proto);
+        var _114names = Object.getOwnPropertyNames(_zwParseEl.prototype);
+        var _114Have = Object.create(null);
+        for (_114i = 0; _114i < _114names.length; _114i++) {
+          _114dn = _114names[_114i];
+          _114Have[_114dn] = true;
+          if (_114dn === '__proto__') continue;
+          var _114d = Object.getOwnPropertyDescriptor(_zwParseEl.prototype, _114dn);
+          if (_114d) { try { Object.defineProperty(br, _114dn, _114d); } catch (_e114cp) {} }
+        }
+        // 数据槽遮蔽（刀114 补丁）：接口原型链上 part16 IDL accessor 升级面
+        //（Node/Element readonly 群——namespaceURI/localName/parentNode 等）对
+        // 快照写点（R186 根印章 `root.namespaceURI = ns`、getElementsByTagNameNS
+        // 平扫重印 `el.namespaceURI = elNs; el.localName = ln`）是 getter-only
+        // 静默 no-op（ sloppy 赋值不抛）——快照世界恒以 own 数据槽承载这些面。
+        // 桥上补可写数据槽（undefined 初值＝旧读形、非枚举＝旧序列化形），
+        // 只遮 `_zwParseEl.prototype` 未定义的名字（原型自有 accessor——
+        // childNodes/firstChild/ownerDocument/textContent/innerText 等 R3019 懒
+        // 桥面——已随复制遮蔽，不动）。赋值落槽＝旧语义逐字节同形。
+        var _114Overlay = ['nodeType', 'nodeName', 'baseURI', 'isConnected', 'ownerDocument',
+          'parentNode', 'parentElement', 'childNodes', 'firstChild', 'lastChild',
+          'previousSibling', 'nextSibling', 'nodeValue', 'textContent',
+          'namespaceURI', 'prefix', 'localName', 'tagName', 'id', 'className',
+          'classList', 'slot', 'attributes', 'shadowRoot', 'children',
+          'firstElementChild', 'lastElementChild', 'childElementCount',
+          'previousElementSibling', 'nextElementSibling', 'assignedSlot'];
+        for (_114i = 0; _114i < _114Overlay.length; _114i++) {
+          _114dn = _114Overlay[_114i];
+          if (_114dn === 'namespaceURI') {
+            // namespaceURI 特例：可写数据槽 undefined 初值会让真站点消毒库
+            //（DOMPurify _checkValidNamespace——ALLOWED_NAMESPACES[undefined] 假
+            // → 根 body 恒 _forceRemove，r3019 removed 面）拒绝合法 HTML 产物。
+            // 真浏览器 HTML parse 产物 namespaceURI 恒 HTML ns——桥上挂
+            // slot-backed accessor：无 own 印章（_zwNs114，R186 XML 根印章与
+            // getElementsByTagNameNS 平扫重印写侧落槽）默认返 HTML ns，有印章
+            // 返印章值（null/XML ns 语义保真）。
+            // https://dom.spec.whatwg.org/#dom-element-namespaceuri
+            try {
+              Object.defineProperty(br, 'namespaceURI', {
+                configurable: true,
+                get: function () {
+                  var _ns114v = this['_zwNs114'];
+                  return _ns114v === undefined ? 'http://www.w3.org/1999/xhtml' : _ns114v;
+                },
+                set: function (v) { this['_zwNs114'] = v; },
+              });
+            } catch (_e114ns) {}
+            continue;
+          }
+          if (!_114Have[_114dn]) {
+            try {
+              Object.defineProperty(br, _114dn,
+                { value: undefined, writable: true, enumerable: false, configurable: true });
+            } catch (_e114ov) {}
+          }
+        }
+        if (typeof Symbol === 'function' && Symbol.toStringTag) {
+          Object.defineProperty(br, Symbol.toStringTag, { value: tif, configurable: true });
+        }
+        try { Object.defineProperty(br, '__zwIsParseEl', { value: true, enumerable: false }); } catch (_e114st) {}
+        _zwParseIfaceBridges[tif] = br;
+      }
+      Object.setPrototypeOf(el, br);
+    } catch (_e114ch) {}
+    return el;
   }
   // R156（js-dom M4）：Node 接口常量挂解析元素原型（WPT interfaceCheckMatches 的
   // `obj.nodeType === obj.ELEMENT_NODE` 分支判定——解析元素缺常量走错 "should not
@@ -5824,7 +5927,7 @@
   _zwParseEl.prototype._zwWrapQ = function (info) {
     if (!this._zwQWrapMap || !(this._zwQWrapMap instanceof Map)) {
       try { this._zwQWrapMap = new Map(); } catch (_e158w) {
-        return new _zwParseEl(info);
+        return _zwParseElIfaceChain(new _zwParseEl(info));
       }
     }
     var map = this._zwQWrapMap;
@@ -5832,7 +5935,7 @@
     var cached = map.get(key);
     if (cached) return cached;
     if (map.size > 512) map.clear();
-    var e = new _zwParseEl(info);
+    var e = _zwParseElIfaceChain(new _zwParseEl(info));
     e._zwRootHtml = this._zwRootHtml || this.outerHTML;
     map.set(key, e);
     return e;
@@ -6386,7 +6489,7 @@
     // 同口径——快照 OPTION 邻接面 index/form 经根 html 行前缀解析祖先链，
     // matches 亦获文档上下文组合器面；此前产物无 `_zwRootHtml`，ownerDocument
     // 回落主 document，文档内祖先解析无通道）。
-    var _e = new _zwParseEl(arr[0]);
+    var _e = _zwParseElIfaceChain(new _zwParseEl(arr[0]));
     try { _e._zwRootHtml = this._html; } catch (_eS244rh) {}
     return _e;
   };
@@ -6395,7 +6498,7 @@
     var arr = JSON.parse(__zw_parse_html_query(this._html, String(sel), '1'));
     var out = [];
     for (var i = 0; i < arr.length; i++) {
-      var e = new _zwParseEl(arr[i]);
+      var e = _zwParseElIfaceChain(new _zwParseEl(arr[i]));
       try { e._zwRootHtml = this._html; } catch (_eS244rh2) {}
       out.push(e);
     }

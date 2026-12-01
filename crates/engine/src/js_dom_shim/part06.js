@@ -10528,11 +10528,14 @@
       if ((node.nodeType === 1 || node.nodeType === 3 || node.nodeType === 8)
           && !node.__zwHandle && !node.__zwSelector
           && ((typeof _zwParseEl === 'function' && node instanceof _zwParseEl)
-              || node.__zwIsMEl === true)) {
+              || node.__zwIsMEl === true
+              // 刀114：快照产物接口链嫁接后 instanceof 失真，印章旁路（bridge 挂章）。
+              || node.__zwIsParseEl === true)) {
         try {
           // 查询产物（_zwParseEl）经 R3019 lazy 桥转 live 可变树（_zwMEl）；本地
           // 可变树产物（_zwMEl，如 doc.body.firstChild）直接物化。
-          var _t8qTree = (typeof node._ensureMutTree === 'function' && node instanceof _zwParseEl)
+          var _t8qTree = (typeof node._ensureMutTree === 'function'
+              && (node instanceof _zwParseEl || node.__zwIsParseEl === true))
             ? node._ensureMutTree() : node;
           if (_t8qTree) {
             var _t8qMat = _wcRebuildAsHandle(_t8qTree);
@@ -10722,7 +10725,8 @@
       //（既有行为零变化）。
       try {
         if (isDeep
-            && ((typeof _zwParseEl === 'function' && node instanceof _zwParseEl) || node.__zwIsMEl === true)
+            && ((typeof _zwParseEl === 'function' && node instanceof _zwParseEl)
+                || node.__zwIsMEl === true || node.__zwIsParseEl === true)
             && typeof _wcRebuildAsHandle === 'function') {
           var _r5268mat = _wcRebuildAsHandle(copy);
           if (_r5268mat && _r5268mat.nodeType === 1) return _r5268mat;

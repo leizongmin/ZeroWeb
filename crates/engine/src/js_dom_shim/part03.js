@@ -13153,7 +13153,7 @@
     }
     var cached = map.get(key);
     if (cached) {
-      if (cached instanceof _zwParseEl) {
+      if (cached instanceof _zwParseEl || cached.__zwIsParseEl === true) {
         try { cached._zwRootHtml = _zwMOuterHtml(root); } catch (_e158r2) {}
       }
       return cached;
@@ -31833,7 +31833,7 @@ return e;
         // R156 attachments refresh（树可能已变更——rootHtml 重挂保 matches 语义）。
         // OPTIMIZATION: 真节点（非 _zwParseEl）跳过重挂——其消费面不读 _zwRootHtml
         //（同上桥归一臂），每命中全文档序列化是纯浪费。
-        if (cached instanceof _zwParseEl) {
+        if (cached instanceof _zwParseEl || cached.__zwIsParseEl === true) {
           try { cached._zwRootHtml = detHtml(); } catch (_e158r) {}
         }
         return cached;
