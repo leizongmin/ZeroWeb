@@ -1941,13 +1941,6 @@
         //（registry define 小写键）。
         if (globalThis.customElements && typeof globalThis.customElements.get === 'function') {
           var _r90Tag = _realTag(sel, handle).toLowerCase();
-          // 刀119：HTML ns 门——非 HTML ns 元素不查 registry（spec
-          // #look-up-a-custom-element-definition step 2：namespace 非 HTML ⇒ null）：
-          // svg 子树自定义 tag 不得被 R90 原型路由劫持为 ctor.prototype
-          //（parser-custom-element-in-foreign-content `instanceof` 断言面）。连字符
-          // 门控保热路径零探测——无连字符 tag 非合法 CE 名，cbi is 值同理不可能命中。
-          var _k119SvgNsEl = (_r90Tag.indexOf('-') >= 0 && typeof _zwIsSvgNsEl === 'function')
-            ? _zwIsSvgNsEl(sel, handle) : false;
           // WC-M1 切片 4：customized built-in 优先——parser 产物 `<a is="my-a">` 的 is
           // 内容属性命中 registry（localName 匹配）→ 用户 ctor.prototype（spec
           // concept-create-element：parser 升级 customized built-in）。
@@ -1958,7 +1951,7 @@
           //（bilibili 首页稳态 ~800 元素 × 每属性读 1-2 次探测 = 每循环 ~50ms，
           // gTN 过滤循环 3 属性 × 全量元素 ≈ 120ms/次满核主源）。门控先例
           // part04 `var _ceSetEntry = _ce_registry_gen ? _ceEntryFor(...) : null`。
-          if (_ce_registry_gen && !_k119SvgNsEl) {
+          if (_ce_registry_gen) {
             var _wcIsN = null;
             try {
               _wcIsN = (handle && typeof __zw_get_attr_handle === 'function')
@@ -1972,7 +1965,7 @@
               }
             }
           }
-          var _r90Ctor = (!_k119SvgNsEl) ? globalThis.customElements.get(_r90Tag) : null;
+          var _r90Ctor = globalThis.customElements.get(_r90Tag);
           if (typeof _r90Ctor === 'function' && _r90Ctor.prototype) return _r90Ctor.prototype;
         }
         if (_gp.HTMLElement && _gp.HTMLElement.prototype) {
@@ -2010,14 +2003,6 @@
             if (_mathNsV === 'http://www.w3.org/1998/Math/MathML') {
               return _gp.MathMLElement.prototype;
             }
-          }
-          // 刀119：SVG ns 表外自定义 tag（含连字符、不在 __zwSvgTagIface 词表——
-          // 合法 CE 名含连字符永不入内建词表）→ SVGElement.prototype（spec HTML
-          // element interface 表：SVG ns 表外元素接口 SVGElement；parser-custom-
-          // element-in-foreign-content `instanceof SVGElement` 断言面）。_k119SvgNsEl
-          // 已在 R90 段连字符门控下计算（同函数 var 作用域共享）。
-          if (_k119SvgNsEl && _gp.SVGElement && _gp.SVGElement.prototype) {
-            return _gp.SVGElement.prototype;
           }
           var _iface = _gp.__zwHtmlTagIface && _gp.__zwHtmlTagIface[_ifaceTag];
           if (_iface && _gp[_iface] && _gp[_iface].prototype) return _gp[_iface].prototype;

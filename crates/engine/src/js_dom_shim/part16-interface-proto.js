@@ -1826,46 +1826,4 @@
     }
   })();
 
-  // --- 刀116（wptfyi-html）：Popover API 三方法 HTMLElement.prototype 面。
-  // R3071（part04 trap 绑定）只覆盖 trap 世界（(key, sel, handle) 身份）；M-world
-  // plain 元素（implementation.createHTMLDocument/getElementById 产物）与快照世界
-  //（k114 桥链）原型链可达本面。spec show popover 算法「check popover validity」对
-  // not fully active 文档抛 InvalidStateError（popover-active-document 钉面）——
-  // windowless 判定与刀115 `_zwDefBodyOn` 同 predicate（ownerDocument !== 主文档，
-  // 覆盖 createHTMLDocument/DOMParser 全 windowless 族）。live M-world 元素无 wire
-  // 身份（key/sel/handle），R3071 状态机不可达——保留既有失败形 TypeError
-  //（FIXME(M-world)：真 M-world popover 状态机需 MEl→trap 桥，独立大刀）。
-  // https://html.spec.whatwg.org/multipage/popover.html#dom-showpopover
-  (function () {
-    if (!globalThis.HTMLElement || !globalThis.HTMLElement.prototype) return;
-    var _p116IsLive = function (self) {
-      try { return !!(self && self.ownerDocument === globalThis.document); } catch (_e116ld) { return false; }
-    };
-    var defs = [
-      ['showPopover', function showPopover() {
-        if (!_p116IsLive(this)) throw new (globalThis.DOMException || DOMException)('showPopover: the document is not fully active', 'InvalidStateError');
-        // FIXME(M-world)：live M-world 元素无 (key, sel, handle) 身份，R3071 状态机
-        // 不可达——保持既有失败形（调用不可用）。
-        throw new globalThis.TypeError('showPopover: popover state machine requires wire identity');
-      }],
-      ['hidePopover', function hidePopover() {
-        if (!_p116IsLive(this)) throw new (globalThis.DOMException || DOMException)('hidePopover: the document is not fully active', 'InvalidStateError');
-        throw new globalThis.TypeError('hidePopover: popover state machine requires wire identity');
-      }],
-      ['togglePopover', function togglePopover(_p116opt) {
-        if (!_p116IsLive(this)) throw new (globalThis.DOMException || DOMException)('togglePopover: the document is not fully active', 'InvalidStateError');
-        throw new globalThis.TypeError('togglePopover: popover state machine requires wire identity');
-      }],
-    ];
-    for (var _p116i = 0; _p116i < defs.length; _p116i++) {
-      try {
-        Object.defineProperty(globalThis.HTMLElement.prototype, defs[_p116i][0], {
-          // enumerable:false——part03 `_zwDefProtoMethod` house 惯例（零 for-in 波及面）。
-          configurable: true, writable: true, enumerable: false,
-          value: defs[_p116i][1],
-        });
-      } catch (_e116pd) {}
-    }
-  })();
-
 })();
