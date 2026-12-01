@@ -3718,6 +3718,11 @@ fn parse_cis_axes(s: &str) -> Option<Vec<CisAxis>> {
     let toks: Vec<&str> = s.split_whitespace().collect();
     let px_val = |t: &str| -> Option<f64> { parse_px_strict(t).or_else(|| (t.trim() == "0").then_some(0.0)) };
     let mut axes: Vec<CisAxis> = Vec::new();
+    // css-sizing-4 §8 前缀形：首 token `auto` 作用于随后全部轴（`auto 0px 0px`
+    // 双轴均 auto）——与 style-system apply 臂同界。此前第二长度被误析为裸
+    // 长度轴（丢旗标），插值 render 与动画应用面双通道输出 "auto L1 L2"
+    // vs 声明通道 "auto L1 L2"（第二轴裸）不一致。
+    let prefix_auto = toks.first().is_some_and(|t| t.eq_ignore_ascii_case("auto"));
     let mut i = 0usize;
     while i < toks.len() {
         let axis = if toks[i].eq_ignore_ascii_case("auto") {
@@ -3739,7 +3744,7 @@ fn parse_cis_axes(s: &str) -> Option<Vec<CisAxis>> {
             let v = px_val(toks[i])?;
             i += 1;
             CisAxis {
-                auto: false,
+                auto: prefix_auto,
                 none: false,
                 px: v,
             }
@@ -11215,5 +11220,59 @@ mod tests {
         assert_eq!(cancelled.len(), 1, "reparse 恢复后 name 移除仍被对账检出");
         assert_eq!(cancelled[0].name, "anim");
         assert_eq!(cancelled[0].element_key, 7);
+    }
+
+    // ── wptfyi-css k197 刀钉测（css-sizing-4 §8 前缀形 auto 双轴旗标）──
+    // 期望表取 contain-intrinsic-size-interpolation.html WPT 案（48F 组根因：
+    // `auto 0px 0px` 第二轴此前误析裸长度，插值 render 与声明 serve 双通道
+    // 串化不一致）。
+
+    #[test]
+    fn test_cis_prefix_auto_flags_both_axes() {
+        // 前缀形 `auto L1 L2`：双轴均 auto（此前第二轴裸长度丢旗标）
+        let axes = parse_cis_axes("auto 0px 0px").expect("前缀形应解析");
+        assert_eq!(axes.len(), 2);
+        assert!(axes.iter().all(|a| a.auto), "两轴均须持 auto 旗标");
+
+        // 单长度前缀形 `auto 10px`：单轴 auto（下游双轴复制同旗标）
+        let axes = parse_cis_axes("auto 10px").expect("单长度前缀形应解析");
+        assert_eq!(axes.len(), 1);
+        assert!(axes[0].auto);
+
+        // `auto 1px auto 2px`：双 auto 对形
+        let axes = parse_cis_axes("auto 1px auto 2px").expect("双 auto 对形应解析");
+        assert_eq!(axes.len(), 2);
+        assert!(axes.iter().all(|a| a.auto));
+        assert_eq!((axes[0].px, axes[1].px), (1.0, 2.0));
+
+        // `none 15px`：第一轴 none、第二轴裸长度（无前缀 auto）
+        let axes = parse_cis_axes("none 15px").expect("none 长度形应解析");
+        assert!(axes[0].none && !axes[0].auto);
+        assert!(!axes[1].auto);
+    }
+
+    #[test]
+    fn test_cis_interpolation_prefix_auto_folds_to_single_axis() {
+        // 插值 render：等轴折叠与声明 serve 聚合臂同形（`auto 3px 3px`→"auto 3px"）
+        assert_eq!(
+            interpolate_cis_value(true, "auto 0px 0px", "auto 10px 10px", 0.3),
+            Some("auto 3px".to_string())
+        );
+        assert_eq!(
+            interpolate_cis_value(true, "auto 0px 0px", "auto 10px 10px", 0.0),
+            Some("auto 0px".to_string())
+        );
+        assert_eq!(
+            interpolate_cis_value(true, "auto 0px 0px", "auto 10px 10px", 1.5),
+            Some("auto 15px".to_string())
+        );
+        // 异轴 auto 不折叠
+        assert_eq!(
+            interpolate_cis_value(true, "auto 1px 2px", "auto 3px 4px", 0.5),
+            Some("auto 2px auto 3px".to_string())
+        );
+        // 跨形 none↔auto 结构不可插值 → None（调用方离散切换，WPT
+        // test_no_interpolation 语义）
+        assert_eq!(interpolate_cis_value(true, "none 15px", "auto 20px 15px", 0.3), None);
     }
 }

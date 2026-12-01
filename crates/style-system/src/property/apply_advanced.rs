@@ -270,23 +270,20 @@ enum ContainIntrinsicLonghand {
 /// 接受可选 `auto` 前缀 + `none | <length [0,∞]>`（如 `auto 100px`、`100px`、
 /// `auto none`）。`auto` 在静态无 remembered-size 模型下按显式值处理（与
 /// contain-intrinsic-size 简写一致）。
-fn parse_cis_longhand(value: &str) -> Option<ContainIntrinsicLonghand> {
+fn parse_cis_longhand(value: &str) -> Option<(bool, ContainIntrinsicLonghand)> {
     let v = value.trim();
-    // 剥可选 `auto` 前缀（须独立 token）。
-    let v = if v.len() >= 5 && v.as_bytes()[..4].eq_ignore_ascii_case(b"auto") && v.as_bytes()[4].is_ascii_whitespace()
-    {
-        v[4..].trim()
-    } else {
-        v
-    };
+    // 剥可选 `auto` 前缀（须独立 token），旗标回传（css-sizing-4 §8 computed 值
+    // 保留 auto 关键字——gCS 串化回显 `auto <len>`）。
+    let auto = v.len() >= 5 && v.as_bytes()[..4].eq_ignore_ascii_case(b"auto") && v.as_bytes()[4].is_ascii_whitespace();
+    let v = if auto { v[4..].trim() } else { v };
     if v.eq_ignore_ascii_case("none") {
-        return Some(ContainIntrinsicLonghand::None);
+        return Some((auto, ContainIntrinsicLonghand::None));
     }
     // https://drafts.csswg.org/css-sizing-4/#intrinsic-size-override
     // <length> 的 <length-percentage> math 形式（如 `clamp(100px, 50vw, 300px)`）。
     let length = values::parse_length(v)
         .or_else(|| values::parse_math_function(v).map(|expr| LengthValue::Calc(Box::new(expr))))?;
-    contain_intrinsic_length_is_valid(v, &length).then_some(ContainIntrinsicLonghand::Length(length))
+    contain_intrinsic_length_is_valid(v, &length).then_some((auto, ContainIntrinsicLonghand::Length(length)))
 }
 
 fn contain_intrinsic_length_is_valid(raw: &str, value: &LengthValue) -> bool {
@@ -2390,64 +2387,91 @@ pub fn apply_advanced_property_value(
             if v.eq_ignore_ascii_case("none") {
                 style.contain_intrinsic_width = None;
                 style.contain_intrinsic_height = None;
+                style.contain_intrinsic_width_auto = false;
+                style.contain_intrinsic_height_auto = false;
                 return true;
             }
             // https://drafts.csswg.org/css-sizing-4/#intrinsic-size-override
-            // 收集分轴 token，忽略 `auto` 关键字（静态无 remembered size，auto 按显式长度处理）。
-            // 分轴 `none`（简写每轴为 none | auto <length> | <length>，css-sizing-4 §8）
-            // 记 None 轴：`none 15px` / `15px none` / `none none` 混合形由此受理。
+            // 分轴收集（css-sizing-4 §8）`none | <length> | auto <length>` 轴文法：
+            // `auto` 两形——前缀形 `auto <len|none>{1,2}`（首 token，作用于随后全部
+            // 轴：`auto 1px 1px` 双轴均 auto）与单轴对形 `<axis> auto <len|none>`
+            //（`1px auto 1px` 第二轴 auto）。轴旗标入 `contain_intrinsic_*_auto`
+            //（gCS 串化回显 `auto <len>`，css-sizing-4 computed 值保留关键字）。
+            // 裸 `auto`（无随从 token）拒——computed 存储形无 bare-auto 表达（FIXME：
+            // 随 remembered-size 模型补）。
             // R3751：math 函数内部空白不是组件边界（`calc(100px + 2em) min(300px, 50vh)`）。
             let mut axes: Vec<Option<LengthValue>> = Vec::new();
+            let mut autos: Vec<bool> = Vec::new();
             let Some(tokens) = crate::shorthand::split_top_level_whitespace(v) else {
                 return false;
             };
-            for token in tokens {
-                if token.eq_ignore_ascii_case("auto") {
-                    continue;
-                }
+            // 轴值 token 统一入口：none / <length> / math 形（合法性同旧口径）。
+            let axis_value = |token: &str| -> Option<Option<LengthValue>> {
                 if token.eq_ignore_ascii_case("none") {
-                    axes.push(None);
-                    continue;
+                    return Some(None);
                 }
-                let Some(length) = values::parse_length(token)
-                    .or_else(|| values::parse_math_function(token).map(|expr| LengthValue::Calc(Box::new(expr))))
-                else {
-                    return false;
-                };
-                if !contain_intrinsic_length_is_valid(token, &length) {
-                    return false;
+                let length = values::parse_length(token)
+                    .or_else(|| values::parse_math_function(token).map(|expr| LengthValue::Calc(Box::new(expr))))?;
+                contain_intrinsic_length_is_valid(token, &length).then_some(Some(length))
+            };
+            let mut i = 0usize;
+            // 前缀形判据：首 token 为 `auto`（css-sizing-4 §8 `auto <len|none>{1,2}`）
+            // ——随后全部轴均带 auto 旗标；否则单轴对形，仅 `auto <len|none>` 对轴带旗标。
+            let prefix = tokens.first().is_some_and(|t| t.eq_ignore_ascii_case("auto"));
+            while i < tokens.len() && axes.len() < 2 {
+                let (val, auto, step);
+                if tokens[i].eq_ignore_ascii_case("auto") {
+                    let Some(v) = tokens.get(i + 1).and_then(|t| axis_value(t)) else {
+                        return false;
+                    };
+                    val = v;
+                    auto = true;
+                    step = 2;
+                } else {
+                    let Some(v) = axis_value(tokens[i]) else {
+                        return false;
+                    };
+                    val = v;
+                    auto = prefix;
+                    step = 1;
                 }
-                axes.push(Some(length));
+                axes.push(val);
+                autos.push(auto);
+                i += step;
             }
-            match axes.len() {
-                1 => {
-                    style.contain_intrinsic_width = axes[0].clone();
-                    style.contain_intrinsic_height = axes[0].clone();
-                    return true;
-                }
-                2 => {
-                    style.contain_intrinsic_width = axes[0].clone();
-                    style.contain_intrinsic_height = axes[1].clone();
-                    return true;
-                }
-                _ => {}
+            if i != tokens.len() || axes.is_empty() {
+                return false;
+            }
+            {
+                let (w, h, wa, ha) = if axes.len() == 1 {
+                    (axes[0].clone(), axes[0].clone(), autos[0], autos[0])
+                } else {
+                    (axes[0].clone(), axes[1].clone(), autos[0], autos[1])
+                };
+                style.contain_intrinsic_width = w;
+                style.contain_intrinsic_height = h;
+                style.contain_intrinsic_width_auto = wa;
+                style.contain_intrinsic_height_auto = ha;
+                return true;
             }
         }
         "contain-intrinsic-width" => {
-            if let Some(v) = parse_cis_longhand(value) {
+            if let Some((auto, v)) = parse_cis_longhand(value) {
                 style.contain_intrinsic_width = match v {
                     ContainIntrinsicLonghand::None => None,
                     ContainIntrinsicLonghand::Length(l) => Some(l),
                 };
+                style.contain_intrinsic_width_auto = auto;
                 return true;
             }
         }
         "contain-intrinsic-height" => {
-            if let Some(v) = parse_cis_longhand(value) {
+            if let Some((auto, v)) = parse_cis_longhand(value) {
                 style.contain_intrinsic_height = match v {
                     ContainIntrinsicLonghand::None => None,
                     ContainIntrinsicLonghand::Length(l) => Some(l),
                 };
+                style.contain_intrinsic_height_auto = auto;
                 return true;
             }
         }
@@ -2456,20 +2480,22 @@ pub fn apply_advanced_property_value(
         // swap_writing_mode_axes 负责，同 inline-size/block-size）。接受可选 `auto` 前缀
         //（静态无 remembered size，auto 按显式长度处理，与 contain-intrinsic-size 简写一致）。
         "contain-intrinsic-inline-size" => {
-            if let Some(v) = parse_cis_longhand(value) {
+            if let Some((auto, v)) = parse_cis_longhand(value) {
                 style.contain_intrinsic_width = match v {
                     ContainIntrinsicLonghand::None => None,
                     ContainIntrinsicLonghand::Length(l) => Some(l),
                 };
+                style.contain_intrinsic_width_auto = auto;
                 return true;
             }
         }
         "contain-intrinsic-block-size" => {
-            if let Some(v) = parse_cis_longhand(value) {
+            if let Some((auto, v)) = parse_cis_longhand(value) {
                 style.contain_intrinsic_height = match v {
                     ContainIntrinsicLonghand::None => None,
                     ContainIntrinsicLonghand::Length(l) => Some(l),
                 };
+                style.contain_intrinsic_height_auto = auto;
                 return true;
             }
         }
