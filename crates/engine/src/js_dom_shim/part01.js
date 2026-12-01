@@ -855,8 +855,10 @@
     ev.source = source == null ? null : source;
     return ev;
   }
-  // R3071：读 popover 内容属性的枚举值。spec enumerated attribute：missing value default = no popover（无属性 → null）；
-  // invalid value default = manual（属性存在但空串/无效/"manual" → "manual"）；"auto"(ci) → "auto"。__zw_get_attr 对 absent
+  // R3071：读 popover 内容属性的枚举值。spec enumerated attribute（html/popover.html#the-popover-attribute）：
+  // missing value default = no popover（无属性 → null）；invalid value default = manual（属性存在但空串/无效/"manual"
+  // → "manual"）；"auto"(ci) → "auto"；"hint"(ci) → "hint"（刀112：hint 关键字补识别，Hint state 流转与 manual 全同、
+  // 唯一翻面＝getter 反射）。__zw_get_attr 对 absent
   // 与空串属性均返 ''（不可区分），故用 presence-based `__zw_has_attr`（'1'=存在）判有无属性。**用 latest-wins 变体（`_lw`）**
   // 反映同 execute 内 pending set/remove（sync set→get round-trip——popover setter 经 __zw_set_attr/__zw_remove_attr 异步入队，
   // 纯快照读 stale）。handle 路径无 `_lw` 变体，回落纯快照（handle 元素 popover setter 罕见）。供 popover getter + showPopover 校验共用。
@@ -872,7 +874,8 @@
       raw = typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'popover') : __zw_get_attr(sel, 'popover');
     }
     if (!present) return null; // 无属性 → no popover state
-    return String(raw).toLowerCase() === 'auto' ? 'auto' : 'manual';
+    var _pvLow = String(raw).toLowerCase();
+    return _pvLow === 'auto' ? 'auto' : _pvLow === 'hint' ? 'hint' : 'manual';
   }
   function _zwIsConnected(sel, handle) {
     // uievents-compat M3 尾簇 4：同步移除标记优先——脚本内 remove() 后（host mutation
