@@ -1368,17 +1368,40 @@ pub(crate) fn sync_inline_child_boxes_from_ifc_with_ancestors(
                 agg.first_y - metrics.padding_top - metrics.border_top
             };
         }
-        child.width =
-            agg.first_w + metrics.padding_left + metrics.padding_right + metrics.border_left + metrics.border_right;
-        child.height = agg.max_y - agg.min_y
-            + metrics.padding_top
-            + metrics.padding_bottom
-            + metrics.border_top
-            + metrics.border_bottom;
+        child.width = if child.is_replaced {
+            // k218（CSS2 §10.3.2/§10.3.8 replaced sizing）：replaced 原子的 fragment
+            // run width/height = used border-box（collect_items 原子臂喂 ib_sizes
+            // stored_inline_size——R-s24 canvas 注释自证），本全几何重写不得再叠
+            // frame（双计：css-sizing keyword-sizes-on-replaced 页 canvas
+            // 110→120 / 10→20 全数 +frame 实证）；content 剥 frame。
+            // https://www.w3.org/TR/CSS22/visudet.html#inline-replaced-width
+            agg.first_w.max(0.0)
+        } else {
+            agg.first_w + metrics.padding_left + metrics.padding_right + metrics.border_left + metrics.border_right
+        };
+        child.height = if child.is_replaced {
+            (agg.max_y - agg.min_y).max(0.0)
+        } else {
+            agg.max_y - agg.min_y
+                + metrics.padding_top
+                + metrics.padding_bottom
+                + metrics.border_top
+                + metrics.border_bottom
+        };
         child.content_x = metrics.border_left + metrics.padding_left;
         child.content_y = metrics.border_top + metrics.padding_top;
-        child.content_width = agg.first_w;
-        child.content_height = agg.max_y - agg.min_y;
+        child.content_width = if child.is_replaced {
+            (child.width - metrics.padding_left - metrics.padding_right - metrics.border_left - metrics.border_right)
+                .max(0.0)
+        } else {
+            agg.first_w
+        };
+        child.content_height = if child.is_replaced {
+            (child.height - metrics.padding_top - metrics.padding_bottom - metrics.border_top - metrics.border_bottom)
+                .max(0.0)
+        } else {
+            agg.max_y - agg.min_y
+        };
         child.padding_right = metrics.padding_right;
         child.padding_left = metrics.padding_left;
         child.border_right = metrics.border_right;

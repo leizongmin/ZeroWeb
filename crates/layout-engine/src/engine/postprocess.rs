@@ -1408,9 +1408,41 @@ fn single_px_track(template: &Option<String>) -> Option<f32> {
     v.trim().parse::<f32>().ok()
 }
 
+/// 仅测试侧入口（engine 内联测试用）：无替换元素固有表的既有臂形态。
+/// lib build 不参与（dead_code）；终值臂接线走 [`apply_stretch_fit_adjustments_with_intrinsic`]。
+#[cfg(test)]
 pub(super) fn apply_stretch_fit_adjustments(root: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
     apply_stretch_fit_adjustments_inner(
-        root, styles, None, None, false, false, None, None, false, false, false, false, false, false, false,
+        root, styles, None, None, false, false, None, None, false, false, false, false, false, false, false, None,
+    );
+}
+
+/// 刀 k218（css-sizing-3 §5.2 transferred size + css-sizing-4 §5.2 stretch-fit +
+/// csswg #11006）：携带替换元素固有表的 stretch-fit 修正入口——末段 replaced
+/// 关键字尺寸终值权威臂需要 attr 固有比/attr 兜底维（ WPT css-sizing/
+/// keyword-sizes-on-replaced-element.html 35F 勘形驱动）。
+pub(super) fn apply_stretch_fit_adjustments_with_intrinsic(
+    root: &mut LayoutBox,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    replaced_intrinsic: &HashMap<NodeId, (f32, f32)>,
+) {
+    apply_stretch_fit_adjustments_inner(
+        root,
+        styles,
+        None,
+        None,
+        false,
+        false,
+        None,
+        None,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        Some(replaced_intrinsic),
     );
 }
 
@@ -1442,6 +1474,9 @@ fn apply_stretch_fit_adjustments_inner(
     cb_h_cap: bool,
     // R-k205：父 flex 容器主轴水平（row 形）——主轴 stretch 臂判轴。
     parent_flex_row_main: bool,
+    // k218：替换元素固有表（attr/decoded 固有维，(iw, ih) content 口径）——
+    // 关键字尺寸终值臂的比源回退与 attr 兜底；None = 旧签名入口（臂哑火）。
+    replaced_intrinsic: Option<&HashMap<NodeId, (f32, f32)>>,
 ) {
     // 子的包含块 = 本盒 content 尺寸；abspos/fixed 脱流断链（同 calc 修正口径）。
     // 传播前先取本盒（= 子的 CB）的轴装饰/BFC 判定——借 children 枚举只读一次。
@@ -1641,6 +1676,7 @@ fn apply_stretch_fit_adjustments_inner(
                 ctx.cb_is_ifc,
                 ctx.cb_h_cap,
                 ctx.parent_flex_row_main,
+                replaced_intrinsic,
             );
         }
     }
@@ -1703,7 +1739,17 @@ fn apply_stretch_fit_adjustments_inner(
         //（R4237——标记 auto 会触发 R1015 shrink-to-fit 收缩），但修正域须覆盖
         //——改按声明直查（垂直 WM 已在上方 return，此处即水平域）。
         || matches!(style.width, LengthValue::Stretch)
-        || matches!(style.height, LengthValue::Stretch);
+        || matches!(style.height, LengthValue::Stretch)
+        // k218（css-sizing-3 §5.2）：替换元素 content 关键字尺寸域放行——末段终值
+        // 权威臂域（MinContent/MaxContent/FitContent 任一尺寸槽）。既有臂全 per-slot
+        // Stretch 门控，关键字盒无 stretch 声明自然哑火不受扰。
+        || (root.is_replaced
+            && (matches!(style.width, LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_))
+                || matches!(style.min_width, LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_))
+                || matches!(style.max_width, LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_))
+                || matches!(style.height, LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_))
+                || matches!(style.min_height, LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_))
+                || matches!(style.max_height, LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_))));
     if !has_stretch_decl {
         return;
     }
@@ -2020,6 +2066,277 @@ fn apply_stretch_fit_adjustments_inner(
                 } else if root.height > target_border + EPS {
                     root.height = target_border;
                     root.content_height = (target_border - frame_h).max(0.0);
+                }
+            }
+        }
+    }
+
+    // ===== 刀 k218（css-sizing-3 §5.2 transferred size + css-sizing-4 §5.2
+    // stretch-fit + csswg #11006）：替换元素关键字尺寸终值权威臂 =====
+    // taffy attr aspect_ratio（tree.rs R325 注入）以 border-box 基底双向反推——
+    // 显式轴被覆写＋frame 双计（钉测 canvas attr 100×100 + min-h:stretch got
+    // 110/120/210 形实证），交叉轴比传递全仓无臂。本臂对域盒从 CSS 声明＋CB ctx
+    // ＋固有比全量重算最终 border 尺寸（taffy 中间伪影全部失效），全部内容空间
+    // 口径（content ≥ 0 防线同 #stretch-negative）：
+    // - 单轴 definite 解＝声明 px（box-sizing 折叠）或 stretch-fit（任一槽
+    //   Stretch：水平 target=cb−h-margin 恒 margin-aware；垂直=cb−v-margin 仅
+    //   cb_margin_counted_y、margin 声明值优先——R-k192 同口径）；
+    // - 对轴 autoish（Auto/content 关键字）→ §5.2 transferred＝ratio×已解 content；
+    //   px min/max 钳咬合后 §10.4 违约回传（keyword-sizes 页 61/64 形）；
+    // - 双轴 indefinite → attr 固有兜底（HTML dimension attributes，58 形）。
+    // 域门：replaced＋非 float/abs/flex-grid＋水平 WM（上方已 return 垂直）；比源
+    // CSS aspect-ratio 有限正优先、attr 表回退，双缺即哑火（auto 布局域不越权）。
+    // kill-switch ZW_REPLACED_KW_SIZES=0（独立于 k210 ZW_REPLACED_STRETCH_TRANSFER，
+    // A/B 归因互不牵连）。
+    if std::env::var("ZW_REPLACED_KW_SIZES").as_deref() != Ok("0")
+        && root.is_replaced
+        && matches!(root.float, FloatValue::None)
+        && !root.is_absolute
+        && !parent_is_flex_grid
+    {
+        let ratio = style.aspect_ratio.filter(|r| r.is_finite() && *r > 0.0).or_else(|| {
+            replaced_intrinsic
+                .and_then(|t| t.get(&node_id))
+                .and_then(|&(iw, ih)| (iw > 0.0 && ih > 0.0).then_some(iw / ih))
+        });
+        if let Some(ratio) = ratio {
+            let frame_w = (root.width - root.content_width).max(0.0);
+            let frame_h = (root.height - root.content_height).max(0.0);
+            let border_sizing = matches!(style.box_sizing, BoxSizingValue::BorderBox);
+            // 声明 px → content 口径（box-sizing 折叠：border-box 声明剥 frame）。
+            // 非有限 px（converter 对未设 min/max 槽写 Px(±inf) 哨兵——dbg 探针
+            // minw/maxw/minh/maxh=Px(inf) 实证）＝无约束，返 None 同 auto。
+            let px_content = |v: &LengthValue, frame: f32| -> Option<f32> {
+                match v {
+                    LengthValue::Px(p) if p.is_finite() => {
+                        let c = if border_sizing { *p as f32 - frame } else { *p as f32 };
+                        Some(c.max(0.0))
+                    }
+                    _ => None,
+                }
+            };
+            // stretch-fit content 目标：水平恒 margin-aware（root margin 已落定值）；
+            // 垂直 margin 声明值优先（taffy 折叠后可能放大，CSS §8.3.1 同 R-k192
+            // 臂注）、cb_margin_counted_y=false（CB 无装饰且非 BFC root＝垂直 margin
+            // 折叠穿出）时 margin 视零（css-sizing-4 §5.3，R-k192 同语义）——CB 声明
+            // definite 高本身不受折叠影响，弃解会把声明 CB 域让给 attr 兜底（R-k192
+            // 成果被打回实证：replaced-stretch-height-001 min-h:stretch CB .block
+            // height:200px → 兜底 50×50 覆写）。
+            let w_fit = cb_width.map(|cb| (cb - root.margin_left - root.margin_right - frame_w).max(0.0));
+            // 垂直 margin 声明值解析：Px 直读；percent margin 基＝CB content inline
+            // size（CSS2 §8.3）——taffy 布局值对 percent margin 缺 resolve（0 回退实
+            // 证：aspect-ratio-2 withPctMargin 段 h_fit=20 margin 全零 → got 10）。
+            let y_margin = |v: &LengthValue, root_v: f32| -> f32 {
+                match v {
+                    LengthValue::Px(p) => *p as f32,
+                    LengthValue::Percentage(p) => cb_width.map(|cbw| *p as f32 / 100.0 * cbw).unwrap_or(root_v),
+                    _ => root_v,
+                }
+            };
+            let h_fit = cb_height.map(|cb| {
+                let mh = if cb_margin_counted_y {
+                    y_margin(&style.margin_top, root.margin_top) + y_margin(&style.margin_bottom, root.margin_bottom)
+                } else {
+                    0.0
+                };
+                (cb - mh - frame_h).max(0.0)
+            });
+            // 轴解析（content 口径）：demand（preferred px/stretch）→ floor（min 槽）
+            // → cap（max 槽，min 胜 max 过约束）；(None, None)＝auto/关键字轴
+            // indefinite 不越权（纯 px cap 的 auto 轴内容主导形不解）。kw_val＝
+            // floor/cap 槽内容关键字的注入值（见调用点两遍求解注）。
+            let is_kw = |v: &LengthValue| {
+                matches!(
+                    v,
+                    LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
+                )
+            };
+            let axis = |pref: &LengthValue,
+                        min_v: &LengthValue,
+                        max_v: &LengthValue,
+                        fit: Option<f32>,
+                        frame: f32,
+                        kw_val: Option<f32>,
+                        pct_base: Option<f32>|
+             -> Option<f32> {
+                let floor = if matches!(min_v, LengthValue::Stretch) {
+                    fit
+                } else if is_kw(min_v) {
+                    kw_val
+                } else {
+                    px_content(min_v, frame)
+                };
+                let cap = if matches!(max_v, LengthValue::Stretch) {
+                    fit
+                } else if is_kw(max_v) {
+                    kw_val
+                } else {
+                    px_content(max_v, frame)
+                };
+                let demand = px_content(pref, frame)
+                    .or_else(|| {
+                        // percent preferred 声明 definite 化（基＝CB 对应轴 content，
+                        // CSS2 §10.5）：height:100% 对 definite CB 可解析 → kw width
+                        // 的 transfer 基（intrinsic-percent-replaced-033 页锚：
+                        // height:100% → 100 → w=transfer(100)，kw 槽 None 时 got 10）。
+                        // 仅垂直轴（width percent 域 FIXME 未涉语料不扩）。
+                        if let LengthValue::Percentage(p) = pref {
+                            pct_base.map(|cb| (*p as f32 / 100.0 * cb).max(0.0))
+                        } else {
+                            None
+                        }
+                    })
+                    .or(if matches!(pref, LengthValue::Stretch) {
+                        fit
+                    } else {
+                        None
+                    });
+                match (demand, floor) {
+                    (Some(d), f) => {
+                        let v = d.max(f.unwrap_or(0.0));
+                        Some(match cap {
+                            Some(c) => v.min(c.max(f.unwrap_or(0.0))),
+                            None => v,
+                        })
+                    }
+                    (None, Some(f)) => Some(match cap {
+                        Some(c) => f.min(c.max(f)),
+                        None => f,
+                    }),
+                    (None, None) => None,
+                }
+            };
+            // kw 注入两遍求解：第一遍 px-only（kw 槽 None）得对轴 definite 候选；
+            // 第二遍把 floor/cap 槽 keyword 的语义值带入钳制（css-sizing-3 #sizing-values
+            // min/max 约束 + csswg #11006：replaced 的 keyword floor/cap＝transfer(对轴
+            // definite) / attr 固有——preferred 槽 keyword 走 transfer 段/attr 兜底既有
+            // 路径不注入）。WPT 锚（keyword-sizes-on-replaced 页 class 注入 w:0/500）：
+            // min-w:kw + h:50px → floor=transfer(50) 压过 0（21 型 got 10→60）；双 kw +
+            // w:0 → floor=attr 100（22 型）；min-h:kw + h:0 → floor=attr 恒不 transfer
+            //（68 型 got 10→110）；max-w:kw + h:kw → cap=attr（38 型 got 510→110）。
+            let d_h0 = axis(
+                &style.height,
+                &style.min_height,
+                &style.max_height,
+                h_fit,
+                frame_h,
+                None,
+                cb_height,
+            );
+            let attr_dim = replaced_intrinsic
+                .and_then(|t| t.get(&node_id))
+                .copied()
+                .filter(|&(iw, ih)| iw > 0.0 && ih > 0.0);
+            // 水平 floor/cap kw＝transfer(对轴 definite) else attr；垂直 floor/cap kw＝
+            // attr 恒（案 59/68：110×110 铁证，从不 transfer）。
+            let w_kw_val = d_h0.map(|hv| ratio * hv).or(attr_dim.map(|(iw, _)| iw));
+            let h_kw_val = attr_dim.map(|(_, ih)| ih);
+            let mut w_c = axis(
+                &style.width,
+                &style.min_width,
+                &style.max_width,
+                w_fit,
+                frame_w,
+                w_kw_val,
+                None,
+            );
+            let mut h_c = axis(
+                &style.height,
+                &style.min_height,
+                &style.max_height,
+                h_fit,
+                frame_h,
+                h_kw_val,
+                cb_height,
+            );
+            // transfer 资格 vs §10.4 回算资格分离：transfer（写值）限 Auto/内容关键字
+            // 声明轴——px 声明恒 definite、Stretch 声明由 CB/flex line 解或走 attr 兜底，
+            // 被 ratio 传递覆写会打回既有成果（flex-item-height-003：canvas h:stretch +
+            // w:100px 祖先 flex 容器 height:200px → transfer 100 覆写 flex line 200 实
+            // 证）。§10.4 回算（对轴拉齐）保留原 autoish 语义（仅 px definite 声明轴
+            // 不回算）——Stretch 声明 CB indef 域可被拉齐（案 61：h:stretch indef +
+            // max-w:50px 钳 w 后 §10.4 回传 h=50）。
+            let w_autoish = !matches!(style.width, LengthValue::Px(_));
+            let h_autoish = !matches!(style.height, LengthValue::Px(_));
+            let w_transferable = w_autoish && !matches!(style.width, LengthValue::Stretch);
+            let h_transferable = h_autoish && !matches!(style.height, LengthValue::Stretch);
+            // §5.2 transferred：单轴 definite + 对轴 transferable → ratio×content。
+            if w_transferable && w_c.is_none() {
+                if let Some(hv) = h_c {
+                    w_c = Some(ratio * hv);
+                }
+            }
+            if h_transferable && h_c.is_none() {
+                if let Some(wv) = w_c {
+                    h_c = Some(wv / ratio);
+                }
+            }
+            // 双轴 indefinite → attr 固有兜底（HTML dimension attributes）。宽主导按
+            // ratio 拉齐高——CSS aspect-ratio 声明比优先于 attr 固有比（replaced-
+            // element-044 页锚：attr 50×25 + aspect-ratio:1 → 兜底 (50,25) 违声明比，
+            // §10.4 钳段只在 floor/cap 咬合时回传不覆盖此形；ratio==attr 比时恒等
+            //（kw 页 6-8 形 (100,100) 不变）。
+            if w_c.is_none() && h_c.is_none() {
+                if let Some(&(iw, _ih)) = replaced_intrinsic.and_then(|t| t.get(&node_id)) {
+                    if iw > 0.0 && _ih > 0.0 {
+                        w_c = Some(iw);
+                        h_c = Some(iw / ratio);
+                    }
+                }
+            }
+            // min/max px 钳咬合（transferred/attr 值上；轴解析已含同式钳＝幂等）
+            // ＋§10.4 违约回传：被钳值改变且对轴 autoish → 对轴按比回传。
+            if let Some(w) = w_c {
+                let floor = if matches!(style.min_width, LengthValue::Stretch) {
+                    w_fit
+                } else {
+                    px_content(&style.min_width, frame_w)
+                };
+                let cap = if matches!(style.max_width, LengthValue::Stretch) {
+                    w_fit
+                } else {
+                    px_content(&style.max_width, frame_w)
+                };
+                let v = w.max(floor.unwrap_or(0.0));
+                let v = match cap {
+                    Some(c) => v.min(c.max(floor.unwrap_or(0.0))),
+                    None => v,
+                };
+                if (v - w).abs() > EPS && h_autoish && h_c.is_some() {
+                    h_c = Some(v / ratio);
+                }
+                w_c = Some(v);
+            }
+            if let Some(h) = h_c {
+                let floor = if matches!(style.min_height, LengthValue::Stretch) {
+                    h_fit
+                } else {
+                    px_content(&style.min_height, frame_h)
+                };
+                let cap = if matches!(style.max_height, LengthValue::Stretch) {
+                    h_fit
+                } else {
+                    px_content(&style.max_height, frame_h)
+                };
+                let v = h.max(floor.unwrap_or(0.0));
+                let v = match cap {
+                    Some(c) => v.min(c.max(floor.unwrap_or(0.0))),
+                    None => v,
+                };
+                if (v - h).abs() > EPS && w_autoish && w_c.is_some() {
+                    w_c = Some(ratio * v);
+                }
+                h_c = Some(v);
+            }
+            // 终值覆写（EPS 防抖：既有臂已解出的同值不 dirty；双 Some＝本臂有解）。
+            if let (Some(w), Some(h)) = (w_c, h_c) {
+                let new_w = w + frame_w;
+                let new_h = h + frame_h;
+                if (root.width - new_w).abs() > EPS || (root.height - new_h).abs() > EPS {
+                    root.width = new_w;
+                    root.content_width = w.max(0.0);
+                    root.height = new_h;
+                    root.content_height = h.max(0.0);
                 }
             }
         }

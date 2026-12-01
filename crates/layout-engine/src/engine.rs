@@ -1398,8 +1398,9 @@ impl LayoutEngine {
 
         // 5a.1.6（R4224/R4237 返修，css-sizing-4 §7 stretch-fit）：min/max 槽与 float
         // `stretch` 的 clamp/fill 值按 CB content − 自身 margin 补差——须先于 float
-        // 定位（float 摆位按修正后宽度；与上方 calc 修正同序理由）。
-        apply_stretch_fit_adjustments(&mut root_box, styles);
+        // 定位（float 摆位按修正后宽度；与上方 calc 修正同序理由）。k218：携带
+        // 替换元素固有表——末段关键字尺寸终值权威臂的比源回退/attr 兜底。
+        apply_stretch_fit_adjustments_with_intrinsic(&mut root_box, styles, &intrinsic_for_r695);
 
         // 5.2c 后处理（R4155b，css-sizing-4 §6.2 stretch）：直挂 abspos（CB=parent）的
         // `width/height: stretch`——converter Stretch→auto，taffy 走 replaced attr 回退
