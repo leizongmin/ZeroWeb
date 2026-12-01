@@ -25591,7 +25591,7 @@
   // 「同步 assert_true + output 观察默认值」双钉面）。内建复位 k117d 最小面：
   // OUTPUT value 旗清除；INPUT/TEXTAREA/SELECT plain 复位判据面未钉，FIXME 随
   // 语料面再补（trap 臂 part04 闭包已有全套）。
-  function _zwFormResetPlain117(formEl) {
+  function _zwFormResetPlain117(formEl, deferCb117) {
     if (!formEl || typeof formEl !== 'object') return;
     var ok = true;
     try {
@@ -25608,7 +25608,17 @@
       try { t = String(c.tagName || '').toUpperCase(); } catch (_e117ct) {}
       if (t === 'OUTPUT') { try { c._zwOutputVal117 = undefined; } catch (_e117ov) {} }
     }
-    _zwCeFireResetCallbacks117(controls);
+    // 刀117d2 修正：reset 算法本体（reset 事件＋内建复位）恒同步（HTML
+    // #resetting-a-form）；仅按钮激活臂传 true 时 formResetCallback 尾推微任务
+    // （FACE reset algorithm = enqueue CE callback reaction，custom-elements
+    // #form-associated-custom-elements）；form.reset() 直调同步尾不变。
+    if (deferCb117 === true && typeof globalThis.Promise === 'function') {
+      globalThis.Promise.resolve().then(function () {
+        try { _zwCeFireResetCallbacks117(controls); } catch (_e117rcb2) {}
+      });
+    } else {
+      _zwCeFireResetCallbacks117(controls);
+    }
   }
   function _zwMDefineSiblings(node) {
     // OPTIMIZATION（wrapper 安装面深水轮，2026-11-01）：兄弟 getter 换共享 this 形
@@ -27115,19 +27125,16 @@
         }
         if (form152) {
           if (bty152 === 'reset') {
-            // 刀117d：按钮激活复位＝request form reset（HTML #request-form-reset）——
-            // 排微任务跑 the-reset-algorithm 全量（reset 事件 cancelable→未止→内建
-            // 复位→formResetCallback 同步尾；reset-callback 页「click() 同步 false/
-            // 微任务 true」钉面），form.reset() 直调（29170 臂）保持同步——两入口
-            // 分轨。原同步裸 reset 事件与 k117d 微任务臂双轨并存时 single-activation
-            // 页 got=2 实证双派发，故复位只留此单点。
-            var _frmRst117 = form152;
-            var _rstGo117 = function () {
-              try { _zwFormResetPlain117(_frmRst117); } catch (_e117rs) {}
-            };
-            if (typeof globalThis.Promise === 'function') {
-              globalThis.Promise.resolve().then(_rstGo117);
-            } else { _rstGo117(); }
+            // 刀117d2 修正：按钮激活复位＝**同步**跑 the-reset-algorithm 全量（HTML
+            // form-elements#the-button-element activation behavior 步 3.2「reset
+            // element's form owner, and return」＋#request-form-reset——reset 事件
+            // cancelable→未止→内建复位全同步；reset-form 簇 click() 后同步断言钉
+            // 面）。仅 formResetCallback 尾推微任务（FACE reset algorithm =
+            // enqueue CE callback reaction；reset-callback 页「click() 同步 false/
+            // 微任务 true」钉面），form.reset() 直调（29205 臂）同步尾——defer
+            // 参数分轨。原同步裸 reset 事件与 k117d 微任务臂双轨并存时
+            // single-activation 页 got=2 实证双派发，复位仍只此单点。
+            try { _zwFormResetPlain117(form152, true); } catch (_e117rs) {}
           }
           else form152.dispatchEvent(_makeEvent('submit', { bubbles: true, cancelable: true }));
         }

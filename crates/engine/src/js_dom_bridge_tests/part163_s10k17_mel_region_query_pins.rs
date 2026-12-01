@@ -206,11 +206,14 @@ const S10K17_MEL_REGION_QUERY_PINS_JS: &str = r##"
   cf9.getElementsByClassName('click')[0].click();
   chk(eq(globalThis.__k17acts.length, 1, '⑨-b 仅 child form 激活'));
   chk(isTrue(globalThis.__k17acts[0] === cf9, '⑨-b child identity'));
-  // ⑨-c reset input click → form onreset 属性激活。刀117d 起 reset 按钮激活臂走
-  // 微任务全算法单点派发（HTML #the-reset-algorithm 按钮激活臂；WPT
+  // ⑨-c reset input click → form onreset 属性激活。刀117d2 修正：按钮激活行为
+  // 同步复位 form owner（HTML form-elements#the-button-element activation
+  // behavior 步 3.2「reset element's form owner, and return」；reset-form 页
+  // click() 后同步断言钉面），同步段即恰单发；仅 formResetCallback 尾走微任务
+  //（custom-elements#form-associated-custom-elements CE reaction；WPT
   // form-reset-callback.html「Clicking a reset button invokes formResetCallback
-  // in a microtask」oracle），同步断言面移至排空后校验段（Late 执行段，Rust 侧
-  // 第二次 execute 借 execute 末尾 microtask checkpoint 排空）。
+  // in a microtask」oracle 只钉 FACE 回调，不钉 reset 事件）。排空后校验段
+  // 只钉反双派发（Late 执行段）。
   globalThis.__k18acts = [];
   var rf9 = mount9(kids[1], kids18[0]);
   globalThis.__k117ResetFormId = rf9;
@@ -244,19 +247,20 @@ const S10K17_MEL_REGION_QUERY_PINS_JS: &str = r##"
 })()
 "##;
 
-// ⑨-c Late 排空后校验段：第一次 execute 末尾 microtask checkpoint 排空 reset 按钮
-// 微任务全算法单点派发（刀117d 形），此处断言 onreset 恰一发＋form identity。
+// ⑨-c Late 排空后校验段：刀117d2 形——reset 事件同步单发（syncLen===1），排空后
+// 无第二发（count===1 反双派发钉面；刀117d 微任务全算法形废弃）。
 const S10K17_RESET_MICROTASK_LATE_JS: &str = r##"
 (function () {
   var fails = [];
-  var acts = globalThis.__k18acts || [];
-  // __k18acts 为 ⑨-c…⑨-f 共享累加器，此处只按 rf9 身份计数；syncLen===0 钉
-  // 「非同步派发」（微任务面），count===1 钉「恰单发」（刀117d 反双派发面）。
+  var racts = globalThis.__k117ResetActs || [];
+  // syncLen===1 钉「同步恰单发」（activation behavior 步 3.2 面——__k18acts 在
+  // ⑨-d 起被后续小节重用清空，同步段计数在此快照）；__k117ResetActs 为不被抹除
+  // 的专用累加器，length===1 钉「全窗恰单发」（反双派发面——刀117d2 修正后微
+  // 任务臂只推 formResetCallback，reset 事件不再叠发），[0]===form 钉身份。
   var syncLen = globalThis.__k117ResetSyncLen;
-  var cnt = 0;
-  for (var i = 0; i < acts.length; i++) if (acts[i] === globalThis.__k117ResetFormId) cnt++;
-  if (syncLen !== 0) fails.push('FAIL:⑨-c-mt sync dispatch(' + syncLen + '!=0)');
-  if (cnt !== 1) fails.push('FAIL:⑨-c-mt reset acts count(' + cnt + '!=1)');
+  if (syncLen !== 1) fails.push('FAIL:⑨-c-mt sync dispatch(' + syncLen + '!=1)');
+  if (racts.length !== 1) fails.push('FAIL:⑨-c-mt reset acts count(' + racts.length + '!=1)');
+  if (racts.length === 1 && racts[0] !== globalThis.__k117ResetFormId) fails.push('FAIL:⑨-c-mt reset identity');
   return fails.length ? fails.join('; ') : 'PASS';
 })()
 "##;
@@ -273,7 +277,7 @@ fn test_s10k17_mel_region_query_pins() {
     sandbox.execute(generate_js_dom_shim()).unwrap();
     let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
     let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
-        "<html><head><title>k17pins</title></head><body><div id=\"test_container\"></div><template id=\"k17tpl\"><input class=\"click activates container\" type=\"checkbox\" oninput=\"globalThis.__k17acts.push(this.checked ? this : 'cbn')\"><form class=\"activates\" onsubmit=\"globalThis.__k17acts.push(this); return false\"><input class=\"click container\" type=\"submit\"></form><details class=\"activates\" ontoggle=\"globalThis.__k17acts.push(this)\"><summary class=\"click container\"></summary></details><a href=\"#link\" class=\"click container activates\"></a></template><template id=\"k18tpl\"><form class=\"activates\" onreset=\"globalThis.__k18acts.push(this)\"><input class=\"click container\" type=\"reset\"></form><form class=\"activates\" onsubmit=\"globalThis.__k18acts.push(this); return false\"><button class=\"click container\" type=\"submit\"></button></form><details class=\"activates\" ontoggle=\"globalThis.__k18acts.push(this)\"><summary class=\"click container\"></summary></details><input class=\"click\" type=\"checkbox\" onclick=\"globalThis.__k18acts.push('oc')\" oninput=\"globalThis.__k18acts.push('in')\" onchange=\"globalThis.__k18acts.push('chg')\"></template><div id=\"test_nested17\"><div id=\"host17\"><template id=\"tplA17\" data-mode=\"open\"><div id=\"host2_17\"><template id=\"tplB17\" data-mode=\"open\"><slot id=\"s2_17\" name=\"slot2\"></slot></template><slot id=\"s1_17\" name=\"slot1\" slot=\"slot2\"></slot></div></template><div id=\"c1_17\" slot=\"slot1\"></div></div></div></body></html>".to_string(),
+        "<html><head><title>k17pins</title></head><body><div id=\"test_container\"></div><template id=\"k17tpl\"><input class=\"click activates container\" type=\"checkbox\" oninput=\"globalThis.__k17acts.push(this.checked ? this : 'cbn')\"><form class=\"activates\" onsubmit=\"globalThis.__k17acts.push(this); return false\"><input class=\"click container\" type=\"submit\"></form><details class=\"activates\" ontoggle=\"globalThis.__k17acts.push(this)\"><summary class=\"click container\"></summary></details><a href=\"#link\" class=\"click container activates\"></a></template><template id=\"k18tpl\"><form class=\"activates\" onreset=\"globalThis.__k18acts.push(this); (globalThis.__k117ResetActs = globalThis.__k117ResetActs || []).push(this)\"><input class=\"click container\" type=\"reset\"></form><form class=\"activates\" onsubmit=\"globalThis.__k18acts.push(this); return false\"><button class=\"click container\" type=\"submit\"></button></form><details class=\"activates\" ontoggle=\"globalThis.__k18acts.push(this)\"><summary class=\"click container\"></summary></details><input class=\"click\" type=\"checkbox\" onclick=\"globalThis.__k18acts.push('oc')\" oninput=\"globalThis.__k18acts.push('in')\" onchange=\"globalThis.__k18acts.push('chg')\"></template><div id=\"test_nested17\"><div id=\"host17\"><template id=\"tplA17\" data-mode=\"open\"><div id=\"host2_17\"><template id=\"tplB17\" data-mode=\"open\"><slot id=\"s2_17\" name=\"slot2\"></slot></template><slot id=\"s1_17\" name=\"slot1\" slot=\"slot2\"></slot></div></template><div id=\"c1_17\" slot=\"slot1\"></div></div></div></body></html>".to_string(),
     ));
     let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("https://wpt.test/dom/events/pins-k17.html".to_string()));
     let canvas_registry: std::sync::Arc<std::sync::Mutex<CanvasRegistry>> =

@@ -14953,16 +14953,15 @@
               // s133 控件复位/清脏），不经 _zwRunFormSubmit 提交链。
               // s433：经 Symbol 通道直调——named-first 后 `name=reset` 控件遮蔽
               // form.reset（[OverrideBuiltins]），`frm.reset` 属性读不再可达闭包。
-              // 刀117d：按钮激活复位走**微任务**时序（HTML #the-reset-algorithm
-              // 按钮激活臂——reset-callback 页「click() 同步 false/微任务 true」
-              // 钉面）；form.reset() 直调（闭包本体）保持同步。
-              var _rstFrm117 = frm;
-              var _rstGo117 = function () {
-                try { _rstFrm117[Symbol.for('zw-form-reset')](); } catch (_eRst0) {}
-              };
-              if (typeof globalThis.Promise === 'function') {
-                globalThis.Promise.resolve().then(_rstGo117);
-              } else { _rstGo117(); }
+              // 刀117d2 修正：按钮激活行为**同步**复位 form owner（HTML
+              // form-elements#the-button-element activation behavior 步 3.2
+              // 「reset element's form owner, and return」——无任务/微任务队列；
+              // reset-form 页 click() 后同步断言钉面）。仅 formResetCallback 尾
+              // 推微任务（#resetting-a-form 同步＋FACE reset algorithm =
+              // enqueue CE callback reaction；reset-callback 页「click() 同步
+              // false/微任务 true」钉面）——deferCb 参数分轨，form.reset() 直调
+              // 保持同步尾。
+              try { frm[Symbol.for('zw-form-reset')](true); } catch (_eRst0) {}
             } else {
               _zwRunFormSubmit(_elKey(fs, fh), fs, fh, _makeProxy(sel, handle));
             }
@@ -15751,7 +15750,10 @@
         if (_realTag(sel, handle) === 'FORM' && (prop === 'reset' || prop === 'requestSubmit' || prop === 'submit'
             || (typeof prop === 'symbol' && prop === Symbol.for('zw-form-reset')))) {
           if (prop === 'reset' || (typeof prop === 'symbol' && prop === Symbol.for('zw-form-reset'))) {
-            return function () {
+            // 刀117d2 修正：仅 Symbol 通道（内部按钮激活臂）传 true 才推迟回调尾；
+            // 具名 reset（页面 form.reset()）恒同步尾——页面传参不改变时序。
+            var _rstSym117 = prop !== 'reset';
+            return function (_rstDefer117) {
               // s129：reset 事件由 form.reset() UA 语义派发——isTrusted true（R312
               // __zwTrusted 通道；reset-event.html isTrusted 断言面）。
               var _rev = new Event('reset', { bubbles: true, cancelable: true, __zwTrusted: true });
@@ -15840,10 +15842,21 @@
                     if (typeof __zw_clear_user_edited === 'function') __zw_clear_user_edited(c);
                   } catch (_e) {}
                 }
-                // 刀117d：formResetCallback 同步尾（HTML #the-reset-algorithm——
-                // 内建复位**之后**派发，custom element reaction timing；reset-callback
-                // 页「回调内 output.value 已回默认值」钉面）。
-                try { _zwCeFireResetCallbacks117(_fcs); } catch (_e117trc) {}
+                // 刀117d：formResetCallback 内建复位**之后**派发（HTML
+                // #the-reset-algorithm——custom element reaction timing；reset-callback
+                // 页「回调内 output.value 已回默认值」钉面）。刀117d2 修正：仅按钮
+                // 激活臂（Symbol 通道 deferCb=true）尾推微任务——FACE reset
+                // algorithm = enqueue CE callback reaction（custom-elements
+                // #form-associated-custom-elements）；form.reset() 直调保持同步尾
+                //（reset-callback 页「reset() 同步 true／click() 同步 false＋微任务
+                // true」双钉面）。
+                if (_rstDefer117 === true && _rstSym117 && typeof globalThis.Promise === 'function') {
+                  globalThis.Promise.resolve().then(function () {
+                    try { _zwCeFireResetCallbacks117(_fcs); } catch (_e117trc) {}
+                  });
+                } else {
+                  try { _zwCeFireResetCallbacks117(_fcs); } catch (_e117trc) {}
+                }
               }
             };
           } else if (prop === 'requestSubmit') {
