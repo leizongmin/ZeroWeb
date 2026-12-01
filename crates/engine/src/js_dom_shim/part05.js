@@ -23385,6 +23385,22 @@
       'EventSource', 'WebSocket', 'XMLHttpRequest', 'XMLHttpRequestUpload', 'XMLHttpRequestEventTarget',
       'FormData', 'Blob', 'File', 'FileList', 'FileReader', 'URLSearchParams', 'Path2D', 'TextMetrics',
       'DOMException', 'btoa', 'atob', 'Origin',
+      // structuredClone（HTML spec StructuredSerialize 全局函数 exposed=(Window,Worker)——
+      // structured-clone.any.worker 电池 152F 单根因 self.structuredClone 缺失；
+      // part02 `||` 守卫挂在 shim 词法主 globalThis，worker 世界 wctx 影子须显式镜像）。
+      'structuredClone',
+      // 电池次级面：Response（transferables 断言取 arrayBuffer；part01 fetch 面）与
+      // OffscreenCanvas（with-transferables 电池 transfer 用例；part05 canvas 面）——
+      // window 世界已用例绿，worker 变体同电池须镜像（镜像守卫对未定义名天然跳过）。
+      'Response', 'OffscreenCanvas',
+      // 同电池 ImageBitmap 族（createImageBitmap 源＋instanceof 断言面；part05 image 面）。
+      'ImageBitmap', 'createImageBitmap',
+      // 电池 compare_obj/self[what] 动态取用面——裸标识符经 with(wctx) 透传即可，
+      // `self[...]` 判 own property：String/Number/BigInt（包装对象 instanceof＋
+      // 转换断言）、SharedArrayBuffer（createBuffer 构造面；克隆仍拒＝part02 spec
+      // DataCloneError 面）、crossOriginIsolated（SAB catch 腿 assert_false——
+      // part01 主全局 false，worker 世界 wctx 影子缺列致 undefined）。
+      'String', 'Number', 'BigInt', 'SharedArrayBuffer', 'crossOriginIsolated',
       'ReadableStream', 'WritableStream', 'ByteLengthQueuingStrategy', 'CountQueuingStrategy',
       'BroadcastChannel', 'ArrayBuffer', 'Int8Array', 'Uint8Array', 'Uint8ClampedArray',
       'Int16Array', 'Uint16Array', 'Int32Array', 'Uint32Array', 'Float16Array', 'Float32Array',
