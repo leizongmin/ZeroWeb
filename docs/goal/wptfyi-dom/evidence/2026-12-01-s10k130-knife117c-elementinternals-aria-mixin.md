@@ -14,10 +14,11 @@
 ## 刀面
 
 - part03.js +58：①`_ceInternalsHost` WeakMap（internals object → 宿主元素 proxy）②
-  `_k117AriaNames` 53 名清单（role＋主页面 49 aria*〔含 ariaErrorMessageElements 复数〕
+  `_k117AriaNames` 52 名清单（role＋主页面 48 aria*〔含 ariaErrorMessageElements 复数〕；
+  assert_inherits 49 案含 role）
   ＋tentative 3 名 ariaColIndexText/ariaDescription/ariaRowIndexText；`ariaErrorMessageElement`
   单数 spec 不存在严禁入列）③`_zwInstallInternalsAria117()` 惰性安装（首调 attachInternals
-  时向 `ElementInternals.prototype` defineProperty 53 访问器，get/set 经
+  时向 `ElementInternals.prototype` defineProperty 52 访问器，get/set 经
   `_ceInternalsHost.get(this)` 取宿主 proxy 后全委托既有 k115 反射面——get trap
   aria/role 臂＋set trap k115 sink〔内容属性＋CEReactions〕；part16 自包含 IIFE 不可达
   part03 闭包故取惰性形态）④`_zwAttachInternals117` 内 `set`＋`install` 两行接线。
