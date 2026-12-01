@@ -7355,7 +7355,7 @@
       // iframe 文档内升级路由 = 后续片）。
       // https://html.spec.whatwg.org/multipage/custom-elements.html#customelementregistry
       win.customElements = typeof _zwMakeCERegistry === 'function'
-        ? _zwMakeCERegistry()
+        ? _zwMakeCERegistry({ realm: true })
         : globalThis.customElements;
       var _r181Table = globalThis.__zwHtmlTagIface || {};
       for (var _r181Tag in _r181Table) {
@@ -7378,6 +7378,15 @@
             win[_k117hFn] = globalThis[_k117hFn];
           }
         }
+      }
+      // k117i：iframe realm getComputedStyle 转发——cbie/pseudo-class-defined 的
+      // `w.getComputedStyle(el).color` 颜色断言此前炸 "view.getComputedStyle is not
+      // a function"（R181 iface 转发表只覆盖构造器，CSSOM 方法面缺失）。JS 层
+      // globalThis.getComputedStyle 无文档绑定（经 elt.__zwSelector/__zwHandle 走
+      // host `__zw_get_computed_style`），转发同一引用即可用。
+      // https://drafts.csswg.org/cssom/#dom-window-getcomputedstyle
+      if (win.getComputedStyle === undefined && typeof globalThis.getComputedStyle === 'function') {
+        win.getComputedStyle = globalThis.getComputedStyle;
       }
     } catch (_e181w) {}
     // s376（wptfyi-runtime DC-2）：JS 内建转发面——$262.createRealm().global 的 JS

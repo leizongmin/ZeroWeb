@@ -3025,7 +3025,10 @@
           // 表外组合全族期望 undefined）。label.htmlFor 例外（R2840 字符串反射）。
           // R5009 片 d：script.htmlFor 是普通 string 反射（elements-misc
           // domAttrName 'for'）——与 label 一并放行（余元素维持 undefined）。
-          if (prop === 'htmlFor' && _r374clTag !== 'label' && _r374clTag !== 'script') {
+          // k117i：template.htmlFor 同族 string 反射（reflect-html-for.tentative
+          // mergeElements {type:"string", domAttrName:"for"}）——放行落 label
+          // 同形臂（part03 读 + set 臂 TEMPLATE 扩）。
+          if (prop === 'htmlFor' && _r374clTag !== 'label' && _r374clTag !== 'script' && _r374clTag !== 'template') {
             return undefined;
           }
           // R5009 片 d（M4 片 d）：source.sizes 是普通 string 反射（elements-embedded
@@ -6739,15 +6742,125 @@
             // removed 套件第 3 断言 + kept 套件第 3 断言同轴，探针 zz-s10k61 四案定谳：
             // 全新 plain div `matches(':defined')` 亦 false）。静态近似与引擎 matcher
             //（dom query.rs `is_valid_custom_element_name` R3299）同源：非合法 CE 名
-            // tag → 已定义；合法 CE 名 tag → parse 时视为未升级 → 不匹配（registry
-            // 感知精确化为 follow-up，engine 通道同近似——三通道一致）。handle-only
-            // detached 元素同样生效（spec `:defined` 是元素级判定非树级；此前保守
-            // false 面 → div 翻 true，与 spec/Chrome 一致）。
-            // https://html.spec.whatwg.org/multipage/custom-elements.html#concept-element-defined
+            // tag → 已定义；合法 CE 名 tag → parse 时视为未升级 → 不匹配。handle-only
+            // detached 元素同样生效（spec `:defined` 是元素级判定非树级）。
+            // k117i（wptfyi-dom s10k136）：custom element state 近似（DOM §4.9
+            // concept-custom-element-state——defined ⟺ state ∈ {uncustomized, custom}）。
+            // 探针 zz-k117i 两轮定谳六通道序：
+            // ① ns：非 HTML ns → uncustomized → true（R374 同款 _nsHandles 印记读；
+            //    sel 路径默认 HTML ns——cbie「svg createElementNS」行）。
+            // ② 升级在途窗：`_zwCeRunCtor` 深度计 >0（ctor 体执行中）→ state 仍
+            //    undefined/failed 视角 → false（pseudo-class-defined「during an upgrade」
+            //    pre/post-super 断言面）。
+            // ③ registry 查表（主表＋per-realm 表聚合；scoped `new CustomElementRegistry`
+            //    表不计——precustomized 近似，CustomElementRegistry-upgrade 55/57 detached
+            //    定义行须 false）：tag 命中 autonomous entry → true（创建即升级/define 走查
+            //    已升级——「after construction」行）；is 值命中 customized entry（name===is ∧
+            //    extends===tag）→ true（entry-presence 语义。FIXME: iframe realm 升级路由
+    //    未落地——w.customElements.define 不升级既有元素，instanceof 门会误翻 cbie
+            //    「Upgraded」行，entry-presence 为 corpus 正确近似）。
+            // ④ is 值（createElement {is} 经 `_zwCeIsValByHandle` 印记；parser/遗留形回落
+            //    is 内容属性——sanitizer kept-suite `<div is>` 经 DOM 构造后 set 属性同面）
+            //    非 null（含空串——spec is 为 creation-time 值）且无匹配 definition →
+            //    undefined → false（cbie parser/createElement 行）。
+            // ⑤ spec 保留名 8 个（`_CE_RESERVED`——valid custom element name 排除表，仍属
+            //    uncustomized）→ true（pseudo-defined font-face 族）。
+            // ⑥ valid CE 名（连字符形）无 definition → false；其余内建 → true。
+            // FIXME: state=failed（升级抛错回滚后 tag 查表仍 true——无语料钉面）与引擎
+            // gCSS 通道 creation-marker 不可见（createElement-marker 元素引擎级联仍按
+            // tag 判）为已知近似差，挂账 engine :defined 通道。
+            // https://dom.spec.whatwg.org/#concept-element-custom-element-state
+            // https://html.spec.whatwg.org/multipage/semantics-other.html#selector-defined
             if (q === ':defined') {
-              var _r3301Tag = '';
-              try { _r3301Tag = String(_realTag(sel, handle) || '').toLowerCase(); } catch (_e3301t) { _r3301Tag = ''; }
-              return !_zwIsPotentialCustomElementName3301(_r3301Tag);
+              var _k117iTag = '';
+              var _k117iHtmlNs = true;
+              try {
+                if (handle && typeof _nsHandles !== 'undefined' && _nsHandles[handle]) {
+                  _k117iHtmlNs = _nsHandles[handle].namespace === 'http://www.w3.org/1999/xhtml';
+                }
+                _k117iTag = String(_realTag(sel, handle) || '').toLowerCase();
+              } catch (_eK117iTag) { _k117iTag = ''; }
+              if (!_k117iHtmlNs) return true;
+              if (typeof _zwCeUpgDepth !== 'undefined' && _zwCeUpgDepth > 0) return false;
+              var _k117iIs = (handle && typeof globalThis._zwCeIsValByHandle !== 'undefined' && globalThis._zwCeIsValByHandle[handle] != null)
+                ? String(globalThis._zwCeIsValByHandle[handle]) : null;
+              if (_k117iIs == null) {
+                try {
+                  // 三态区分：get 变体缺席返 ''（host `unwrap_or_default`）不可作存在性
+                  // 依据——先 has（"1"/"0"）再 get，否则无 is 元素被 '' 误判 isVal →
+                  // 误 not-defined（k117i 探针定谳：main div/font-face/annotation-xml）。
+                  var _k117iHas = handle
+                    ? (typeof __zw_has_attr_handle === 'function' && __zw_has_attr_handle(handle, 'is') === '1')
+                    : (typeof __zw_has_attr === 'function' && __zw_has_attr(sel, 'is') === '1');
+                  if (_k117iHas) {
+                    var _k117iAttr = handle
+                      ? (typeof __zw_get_attr_handle === 'function' ? __zw_get_attr_handle(handle, 'is') : null)
+                      : (typeof __zw_get_attr === 'function' ? __zw_get_attr(sel, 'is') : null);
+                    if (_k117iAttr != null) _k117iIs = String(_k117iAttr);
+                  }
+                } catch (_eK117iAttr) {}
+              }
+              // v3：:defined ＝「custom element state defined」＝升级态追踪，非表存在
+              //（spec upgrade steps 末步置 defined——detached/scoped 元素 registry 有
+              // 定义但未经创建升级/upgrade walk 时仍 undefined。k117i 电池 REG 定谳：
+              // v2 表存在判定对 registries 页「主表同名 + 元素绑 scoped registry」
+              // 形误判 true）。升级凭据 = 原型同一（_ceRunCtorInner 硬
+              // setPrototypeOf(ctor.prototype)；builtin-coverage
+              // `cloneNode().constructor === klass` 同一观测面——WeakMap 章对 wrapper
+              // 重建不稳，proto 恒等无此问题）。
+              var _k117iCands = [];
+              var _k117iBoundReg;
+              if (globalThis.__zwCeScopedActive === true
+                  && typeof _zwCeResolveElementRegistry === 'function') {
+                try { _k117iBoundReg = _zwCeResolveElementRegistry(proxy); } catch (_eK117iBr) { _k117iBoundReg = undefined; }
+              }
+              if (_k117iBoundReg === null) {
+                // 显式 null registry 钉扎：custom-possible 元素永不可 defined。
+                if (_k117iIs != null) return false;
+                if (_CE_RESERVED[_k117iTag]) return true;
+                return !_zwIsPotentialCustomElementName3301(_k117iTag);
+              }
+              if (_k117iBoundReg && _k117iBoundReg !== globalThis.customElements) {
+                // scoped/per-realm 绑定：只认本 registry（主表对该元素不可见）。
+                var _k117iSTbl = null;
+                try { _k117iSTbl = _zwCeRegEntries.get(_k117iBoundReg); } catch (_eK117iSt) { _k117iSTbl = null; }
+                if (_k117iSTbl) {
+                  var _k117iSe = _k117iSTbl[_k117iTag];
+                  if (_k117iSe && _k117iSe.ctor && !_k117iSe.isCustomizedBuiltIn) _k117iCands.push(_k117iSe);
+                  if (_k117iIs != null) {
+                    var _k117iSie = _k117iSTbl[_k117iIs];
+                    if (_k117iSie && _k117iSie.ctor && _k117iSie.isCustomizedBuiltIn
+                        && String(_k117iSie.localName || '').toLowerCase() === _k117iTag) _k117iCands.push(_k117iSie);
+                  }
+                }
+              } else {
+                var _k117iTables = [_ce_registry];
+                try {
+                  for (var _k117ir = 0; _k117ir < _zwCeRealmTables.length; _k117ir++) _k117iTables.push(_zwCeRealmTables[_k117ir]);
+                } catch (_eK117iRt) {}
+                for (var _k117it = 0; _k117it < _k117iTables.length && _k117iCands.length === 0; _k117it++) {
+                  var _k117iTbl = _k117iTables[_k117it];
+                  if (!_k117iTbl) continue;
+                  var _k117iTe = _k117iTbl[_k117iTag];
+                  if (_k117iTe && _k117iTe.ctor && !_k117iTe.isCustomizedBuiltIn) _k117iCands.push(_k117iTe);
+                  if (_k117iIs != null && _k117iCands.length === 0) {
+                    var _k117iIe = _k117iTbl[_k117iIs];
+                    if (_k117iIe && _k117iIe.ctor && _k117iIe.isCustomizedBuiltIn
+                        && String(_k117iIe.localName || '').toLowerCase() === _k117iTag) _k117iCands.push(_k117iIe);
+                  }
+                }
+              }
+              var _k117iProto = null;
+              try { _k117iProto = Object.getPrototypeOf(proxy); } catch (_eK117iGp) { _k117iProto = null; }
+              for (var _k117ic = 0; _k117ic < _k117iCands.length; _k117ic++) {
+                var _k117iCe = _k117iCands[_k117ic];
+                if (_k117iCe && _k117iCe.ctor && _k117iCe.ctor.prototype && _k117iProto === _k117iCe.ctor.prototype) return true;
+              }
+              // 非 custom-possible 名恒 defined（custom element state 只对
+              // potentially-custom 名有意义——reserved/非 PCEN 两面共通）；其余无升级
+              // 凭据 → undefined（is 值存在与否不影响本判定）。
+              if (_k117iIs == null && (_CE_RESERVED[_k117iTag] || !_zwIsPotentialCustomElementName3301(_k117iTag))) return true;
+              return false;
             }
             // s212（html-semantics M2）：`:disabled`/`:enabled`/`:read-only`/`:read-write`
             // 伪类——JS 侧 lw 同 turn 判定（host `__zw_matches` 读已 apply 快照——同
@@ -19118,8 +19231,9 @@
           // 静默丢失（WPT reactions output.htmlFor）。sel 路径原有，补齐双路径。
           if (handle) { __zw_set_attr_handle(handle, 'for', _ohfV); moAttr = 'for'; }
           else { __zw_set_attr(sel, 'for', _ohfV); moAttr = 'for'; }
-        } else if (p === 'htmlFor' && _realTag(sel, handle) === 'LABEL') {
-          // `label.htmlFor = x`（R2840）——反射 `for` 属性（attr 名映射 htmlFor→for）。仅 LABEL。
+        } else if (p === 'htmlFor' && (_realTag(sel, handle) === 'LABEL' || _realTag(sel, handle) === 'TEMPLATE')) {
+          // `label.htmlFor = x`（R2840）——反射 `for` 属性（attr 名映射 htmlFor→for）。LABEL＋
+          // TEMPLATE（k117i：reflect-html-for.tentative template.htmlFor 同 string 反射族）。
           // R5009 片 d：tag 门上提（旧分支体 gate 曾吞非 LABEL——script.htmlFor 的
           // IDL set 静默不写，WPT reflection-misc 'script.htmlFor IDL set' 17F）。
           {

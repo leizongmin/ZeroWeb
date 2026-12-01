@@ -1594,6 +1594,16 @@
   // ＝同一元素 ctor 体双执行（探针实证 HLOG 双 hook／RLOG sameObj=true attrs 跨 run
   // 持久），attachInternals once-only 不变量暴露此缺陷（states 判据页 4F）。
   var _zwCeNewInFlight = false;
+  // k117i（wptfyi-dom s10k136）：`:defined` 臂支撑态三件——①升级在途深度计
+  //（_ceRunCtor 包装进出，ctor 体执行窗内 `:defined` 恒 false——pseudo-class-defined
+  //「during an upgrade」pre/post-super 断言面）；②creation-time is 印记表
+  //（handle → is 值，createElement {is} 写入——DOM spec is 是创建时值，attr 缺席形
+  //（未知 is 不设属性）的 undefined-state 元素靠此印记）；③per-realm registry 表
+  // 聚合（_zwMakeCERegistry {realm:true} 命名面登记；scoped `new CustomElementRegistry`
+  // 实例不入——detached+scoped 定义元素须仍 false，precustomized 近似）。
+  var _zwCeUpgDepth = 0;
+  var _zwCeRealmTables = [];
+  globalThis._zwCeIsValByHandle = globalThis._zwCeIsValByHandle || {};
   // R384（js-dom M5）：shim HTMLElement **无条件重申**全局——native install（M5 flip
   // 后 run_page_scripts 前置）注册的 V8 FunctionTemplate 构造器不能承载 shim CE
   // upgrade 的「base ctor 返回既有元素」语义（API 构造器 this 预分配、返回值被忽略，
@@ -14052,6 +14062,12 @@
       return _zwCeInitialize(childInstance, root, child_initRoots);
     };
     try { _zwCeRegEntries.set(childInstance, child_registry); } catch (_eCeRegEnt) {}
+    // k117i：per-realm 命名面（part05 `win.customElements` 传 {realm:true}）——`:defined`
+    // 臂只聚合 per-realm 表；scoped `new CustomElementRegistry` 实例不入（precustomized
+    // 近似——detached+scoped 定义元素须仍 false，CustomElementRegistry-upgrade 55/57）。
+    if (opts && opts.realm === true && _zwCeRealmTables.indexOf(child_registry) < 0) {
+      _zwCeRealmTables.push(child_registry);
+    }
     // s10-registries 刀②：is scoped 持久印记（spec dom-spec §4.5「global custom
     // element registry」判据——仅显式 new CustomElementRegistry() 为 scoped；
     // per-realm iframe 实例（part05 R365，无 markActive）与主实例＝global。
@@ -14487,6 +14503,20 @@
     if (!tag) return el;
     var isName = null;
     try { isName = el.getAttribute('is'); } catch (_eIs) { isName = null; }
+    // k117i：creation-marker 回落——createElement(tag, {is}) 在 definition 未注册时
+    // 无 is 内容属性落盘（spec #dom-document-createelement + w3c/webcomponents#608：
+    // 「unknown is 不落属性」；part06 `_zwCeIsValByHandle` 印记为唯一记忆面）。connect
+    // 升级扫描此前只读 attr → marker 元素 define 后连接不升级（cbie
+    // 「unknown is 值 createElement 连接后升级」1F 根因）。
+    if (isName == null) {
+      try {
+        var _k117iMkH = el.__zwHandle;
+        if (_k117iMkH != null && typeof globalThis._zwCeIsValByHandle !== 'undefined'
+            && globalThis._zwCeIsValByHandle[_k117iMkH] != null) {
+          isName = String(globalThis._zwCeIsValByHandle[_k117iMkH]);
+        }
+      } catch (_eK117iMk) {}
+    }
     // s9-registries 刀①：显式 null registry 钉扎（own slot 印记 / customelementregistry
     // 属性 live 读，_zwCeElPinnedNull 共享判据）→ 无升级来源，直接返回（attribute/
     // clone 页断言面；全局表兜底仅服务未关联元素，不得击穿钉扎）。FIXME 刀②：祖先
@@ -15205,7 +15235,7 @@
   // _k117hRollbackProto 的 autonomous 判定，所有升级面对称）；保留形参位兼容
   // createElement 面调用点。历史：v1 无条件回滚／v3 仅 createElement 面回滚均被
   // cbie/parser-fallsback 双页分歧证伪，v4 终形见 _k117hRollbackProto 头注。
-  function _ceRunCtor(ctor, el, rollbackOnThrow) {
+  function _ceRunCtorInner(ctor, el, rollbackOnThrow) {
     // 先查章、先盖章再执行 ctor 体（spec：ctor 执行前已置 custom 态——ctor 体内同步再入
     // 升级面不重放）。el 恒为对象（walk/创建面只传元素节点），WeakMap 读写不触及元素自身
     // trap，不会抛。
@@ -15301,6 +15331,15 @@
       }
     } catch (_e117fa) {}
     return el;
+  }
+  // k117i：升级在途深度计包装——全部升级路径（createElement 即升级／define 走查／
+  // connect 重升级／clone 重升级）统一经此进出；`:defined` 臂查 `_zwCeUpgDepth`
+  //（ctor 体执行窗内 `:defined` 恒 false——pseudo-class-defined「during an upgrade」
+  // pre/post-super 断言面；深度计标量近似：窗内其他元素 `:defined` 同判 false，
+  // 无语料钉面，FIXME 挂账 per-element 窗）。
+  function _ceRunCtor(ctor, el, rollbackOnThrow) {
+    _zwCeUpgDepth++;
+    try { return _ceRunCtorInner(ctor, el, rollbackOnThrow); } finally { _zwCeUpgDepth--; }
   }
   var _CE_RESERVED = {
     'annotation-xml': 1, 'color-profile': 1, 'font-face': 1, 'font-face-src': 1,
@@ -15550,6 +15589,18 @@
               if (!_entry && _tagLc) {
                 var _upIs = null;
                 try { _upIs = _cew.getAttribute('is'); } catch (_eUpIs1) { _upIs = null; }
+                // k117i：creation-marker 回落（同 _ceUpgradeNode——createElement(tag,{is})
+                // 在 definition 未注册时无 is attr 落盘，w3c/webcomponents#608；
+                // part06 `_zwCeIsValByHandle` 印记为唯一记忆面）。
+                if (_upIs == null) {
+                  try {
+                    var _cwMkH = _cew.__zwHandle;
+                    if (_cwMkH != null && typeof globalThis._zwCeIsValByHandle !== 'undefined'
+                        && globalThis._zwCeIsValByHandle[_cwMkH] != null) {
+                      _upIs = String(globalThis._zwCeIsValByHandle[_cwMkH]);
+                    }
+                  } catch (_eCwMk) {}
+                }
                 if (_upIs && globalThis.__zwCERegistryLookup) {
                   _entry = globalThis.__zwCERegistryLookup(String(_upIs), _tagLc) || undefined;
                 }
@@ -16284,6 +16335,19 @@
       if (!entry && _ce_cbi_count > 0) {
         var upIs = null;
         try { upIs = el.getAttribute('is'); } catch (_eUpIs) { upIs = null; }
+        // k117i：creation-marker 回落——createElement(tag, {is}) 在 definition 未注册时
+        // 无 is 内容属性落盘（spec #dom-document-createelement + w3c/webcomponents#608；
+        // part06 `_zwCeIsValByHandle` 印记为唯一记忆面），define/connect 升级扫描只读
+        // attr 会漏（cbie「unknown is 值 createElement 连接后升级」1F 根因）。
+        if (upIs == null) {
+          try {
+            var _upMkH = el.__zwHandle;
+            if (_upMkH != null && typeof globalThis._zwCeIsValByHandle !== 'undefined'
+                && globalThis._zwCeIsValByHandle[_upMkH] != null) {
+              upIs = String(globalThis._zwCeIsValByHandle[_upMkH]);
+            }
+          } catch (_eUpMk) {}
+        }
         if (upIs && globalThis.__zwCERegistryLookup) {
           entry = globalThis.__zwCERegistryLookup(String(upIs), tagLc) || undefined;
         }
@@ -16776,6 +16840,18 @@
       } catch (_eIsEf) { isN0 = null; }
       if (isN0 && globalThis.__zwCERegistryLookup) {
         entry = globalThis.__zwCERegistryLookup(String(isN0), tag) || null;
+      }
+      // k117i：creation-marker 回落——createElement(tag, {is}) 在 definition 未注册时
+      // 无 is 内容属性落盘（w3c/webcomponents#608「unknown is 不落属性」；part06
+      // `_zwCeIsValByHandle` 印记为唯一记忆面），attr 读 null 后查印记表。结果同样
+      // 入缓存；define 后 gen bump 使缓存失效重查恒命中（spec upgrade 一次性语义）。
+      if (!entry && !isN0 && handle
+          && typeof globalThis._zwCeIsValByHandle !== 'undefined'
+          && globalThis._zwCeIsValByHandle[handle] != null) {
+        var _k117iMkIs = String(globalThis._zwCeIsValByHandle[handle]);
+        if (globalThis.__zwCERegistryLookup) {
+          entry = globalThis.__zwCERegistryLookup(_k117iMkIs, tag) || null;
+        }
       }
     }
     _ceEntryByKey[key] = entry || false;
@@ -17534,6 +17610,25 @@
         if (connected && !was) {
           if (!_ceAO) {
             for (var _k36w = 0; _k36w < _k36Keys.length; _k36w++) _ceConn[_k36Keys[_k36w]] = true;
+            // k117i：连接面升级（spec insert 步骤 upgrade——createElement 先于 define
+            // 的 detached 元素在创建/define walk 两站都未升级（detached 不入候选树，
+            // w3c/webcomponents#608），连接是最后升级站；P13 `_ceUpgraded` WeakMap 门
+            // 使创建面/define walk 已升级元素零开销早退。升级先于 connectedCallback
+            // 派发（spec callback 队列序：ctor + 初始 attributeChanged 在前）。
+            // https://html.spec.whatwg.org/multipage/custom-elements.html#upgrades
+            // 限主文档：iframe face 的 ctor 触发由工厂创建块/attach 走查承载；连接面
+            // 升级越界到 iframe 文档会提前触发 spec throw-on-dynamic-markup-insertion
+            // counter 与 document.open(URL) 3-arg 导航面（shim 两侧均未实现——
+            // counter-construct 语料 subtest3 load_promise 永挂 → 整页 Timeout，
+            // k117i 电池 REG 定谳）。
+            try {
+              var _k117iOd = null;
+              try { _k117iOd = node.ownerDocument || null; } catch (_eK117iOd) { _k117iOd = null; }
+              if (!_ceUpgraded.get(node) && entry.ctor
+                  && (_k117iOd == null || _k117iOd === globalThis.document)) {
+                _ceRunCtor(entry.ctor, node);
+              }
+            } catch (_eK117iUp) {}
           }
           // 连接时判本树的 document（祖先链 nodeType 9；上限 64 防环）——spec
           // `in a connected document` 的 shim 近似（任何 document 树都算）。
@@ -37870,6 +37965,7 @@ return e;
       'ariaDetailsElements', 'ariaErrorMessageElements', 'ariaFlowToElements', 'ariaLabelledByElements',
       'ariaOwnsElements', 'anchorElement', 'commandForElement', 'interestForElement', 'popoverTargetElement'];
     if (_inTag === 'LABEL') { _inNames.push('htmlFor', 'control', 'form'); }
+    else if (_inTag === 'TEMPLATE') { _inNames.push('htmlFor'); }
     else if (_inTag === 'OUTPUT') { _inNames.push('htmlFor', 'form'); }
     else if (_inTag === 'LEGEND' || _inTag === 'OPTION') { _inNames.push('form'); }
     else if (_inTag === 'BUTTON' || _inTag === 'FIELDSET' || _inTag === 'INPUT' || _inTag === 'OBJECT'
@@ -39471,7 +39567,10 @@ return e;
           }
         }
         // `label.htmlFor`（HTMLLabelElement，R2840）——反射 `for` 属性（label↔control 关联，表单库读）。
-        if (prop === 'htmlFor' && _realTag(sel, handle) === 'LABEL') {
+        // k117i：TEMPLATE 同形（reflect-html-for.tentative mergeElements 声明
+        // template.htmlFor {type:"string", domAttrName:"for"}——template 与 label/script
+        // 同为 string 反射族；R374/5009 门（part04 3028）同批放行）。
+        if (prop === 'htmlFor' && (_realTag(sel, handle) === 'LABEL' || _realTag(sel, handle) === 'TEMPLATE')) {
           return (handle ? __zw_get_attr_handle(handle, 'for') : __zw_get_attr(sel, 'for')) || '';
         }
         // `input.defaultValue`（HTMLInputElement，R2840）——反射 `value` 属性（初始值；区别 `.value` 当前态；

@@ -8756,6 +8756,14 @@
       if (!_ceOptPresent && globalThis.customElements && typeof globalThis.customElements.get === 'function') {
         var _wcLc = String(tag).toLowerCase();
         var _wcIsName = (options && options.is != null) ? String(options.is) : null;
+        // k117i：creation-time is 值印记——`:defined` 臂（part04）读此表识别
+        // createElement {is} 形（definition 未注册时无 attr 落盘，connect 扫描与
+        // 引擎级联均不可见；handle 作 plain-object 键零身份问题）。
+        try {
+          if (_wcIsName != null && handle) {
+            (globalThis._zwCeIsValByHandle = globalThis._zwCeIsValByHandle || {})[handle] = _wcIsName;
+          }
+        } catch (_eIsStash) {}
         var _wcEntry = (globalThis.__zwCERegistryLookup && _wcIsName != null)
           ? globalThis.__zwCERegistryLookup(_wcIsName, _wcLc) : null;
         var _r90Ctor = _wcEntry ? _wcEntry.ctor : globalThis.customElements.get(_wcLc);
@@ -8772,6 +8780,12 @@
         if (_ceTbl) {
           var _wcLcS = String(tag).toLowerCase();
           var _wcIsNameS = (options && options.is != null) ? String(options.is) : null;
+          // k117i：scoped registry 分支同面 is 值印记（`:defined` 臂 marker 优先读）。
+          try {
+            if (_wcIsNameS != null && handle) {
+              (globalThis._zwCeIsValByHandle = globalThis._zwCeIsValByHandle || {})[handle] = _wcIsNameS;
+            }
+          } catch (_eIsStashS) {}
           var _wcEntryS = null;
           if (_wcIsNameS != null) {
             var _wcES = _ceTbl[_wcIsNameS];

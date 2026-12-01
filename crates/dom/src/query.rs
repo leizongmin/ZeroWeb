@@ -1356,10 +1356,28 @@ pub fn is_open_state_element(elem: &ElementData) -> bool {
 ///
 /// 镜像 engine `dom_bindings/custom_elements.rs` R3271 fast-path 的连字符启发式，并补精确字符集校验
 /// （排除含大写的 tag——HTML 解析器已小写化，故含大写者非 HTML 元素，按 SVG/MathML/未知处理为 defined）。
-/// spec 保留名（`annotation-xml`/`color-profile`/`font-face` 等无连字符或不符合本字符集）自然落 false。
+/// spec 保留名 8 个（`annotation-xml`/`color-profile`/`font-face` 族 5 名/`missing-glyph`）显式
+/// 排除——其中 font-face 五名含连字符且全 PCEN_Char，纯字符集校验无法自然排除，须按
+/// PotentialCustomElementName 产文法的保留名排除面单列（k117i 修正；此前 `font-face` 连字符
+/// 于 index 4 误判合法 CE 名 → `:defined` 不匹配 → pseudo-class-defined font-face 族全红）。
 ///
 /// `pub`：style-system matcher 的 `:defined` 求值复用（R3299 DOM/CSS 同源一致性）。
 pub fn is_valid_custom_element_name(tag: &str) -> bool {
+    // 刀117i：spec 保留名排除（PotentialCustomElementName 产文法显式排除面）。
+    // https://html.spec.whatwg.org/multipage/custom-elements.html#valid-custom-element-name
+    if matches!(
+        tag,
+        "annotation-xml"
+            | "color-profile"
+            | "font-face"
+            | "font-face-src"
+            | "font-face-uri"
+            | "font-face-format"
+            | "font-face-name"
+            | "missing-glyph"
+    ) {
+        return false;
+    }
     // PCEN_Char 集合（ASCII 子集）：小写字母 a-z、数字 0-9、连字符 `-`、句点 `.`。
     // 不含大写（HTML tag 已小写化；含大写 → 非本集 → 非合法 CE 名）。
     fn is_pcen_char(c: char) -> bool {
@@ -2655,6 +2673,15 @@ mod tests {
         assert!(!is_valid_custom_element_name("div"));
         assert!(!is_valid_custom_element_name("svg"));
         assert!(!is_valid_custom_element_name("a"));
+        // k117i：spec 保留名 8 个显式排除（font-face 族含连字符，非字符集可自然排除面）。
+        assert!(!is_valid_custom_element_name("annotation-xml"));
+        assert!(!is_valid_custom_element_name("color-profile"));
+        assert!(!is_valid_custom_element_name("font-face"));
+        assert!(!is_valid_custom_element_name("font-face-src"));
+        assert!(!is_valid_custom_element_name("font-face-uri"));
+        assert!(!is_valid_custom_element_name("font-face-format"));
+        assert!(!is_valid_custom_element_name("font-face-name"));
+        assert!(!is_valid_custom_element_name("missing-glyph"));
         // 非法：首字符非小写 ASCII 字母。
         assert!(!is_valid_custom_element_name("-foo"));
         assert!(!is_valid_custom_element_name("1-foo"));
