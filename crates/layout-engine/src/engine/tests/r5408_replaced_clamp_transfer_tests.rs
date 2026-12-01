@@ -235,3 +235,89 @@ fn r5538_css_ratio_table_solution_survives_transfer() {
     );
     assert!(approx(canvas.height, 5.0), "max-height clamp 5; got {}", canvas.height);
 }
+
+/// R5539（css-sizing-4 §4.1/§5.1 + CSS2 §10.4）：CSS 指定比折算 definite 双轴后清
+/// taffy 残留比——比再推导以钳制轴为基无视对轴 max。minw 顶宽形：R3800 表按指定比
+/// 解 (20,5)，残留比使 taffy 重推 h=w/r=10 无视 maxh:5（043 canvas 20 实证 got 10）。
+#[test]
+fn r5539_css_ratio_minw_expansion_maxh_clamp_survives() {
+    let html = r#"<html><body style="margin:0">
+<canvas id="c" width="15" height="15" style="aspect-ratio:2;min-width:20px;max-height:5px"></canvas>
+</body></html>"#;
+    let (doc, root) =
+        layout_html_with_signals(html, std::collections::HashMap::new(), std::collections::HashMap::new());
+    let canvas = find_by_id(&root, &doc, "c").expect("canvas");
+    assert!(approx(canvas.width, 20.0), "min-width floor 20; got {}", canvas.width);
+    assert!(
+        approx(canvas.height, 5.0),
+        "table-solved height 5 survives (ratio re-fit stomp → 10); got {}",
+        canvas.height
+    );
+}
+
+/// R5539 镜像：minh 顶高形——表解 (10,10)，残留比使 taffy 重推 w=h×r=20 无视
+/// maxw:10（043 canvas 39 实证 got 20）。清比后逐轴钳制 no-op 保持表解。
+#[test]
+fn r5539_css_ratio_minh_expansion_maxw_clamp_survives() {
+    let html = r#"<html><body style="margin:0">
+<canvas id="c" width="15" height="15" style="aspect-ratio:2;max-width:10px;min-height:10px"></canvas>
+</body></html>"#;
+    let (doc, root) =
+        layout_html_with_signals(html, std::collections::HashMap::new(), std::collections::HashMap::new());
+    let canvas = find_by_id(&root, &doc, "c").expect("canvas");
+    assert!(
+        approx(canvas.width, 10.0),
+        "table-solved width 10 survives (ratio re-fit stomp → 20); got {}",
+        canvas.width
+    );
+    assert!(
+        approx(canvas.height, 10.0),
+        "min-height floor 10; got {}",
+        canvas.height
+    );
+}
+
+/// R5539c：折算域非咬合形保整高——maxw 非咬合（15 ≤ 20）时旧链比重推 h1=w1/r=7.5
+/// 把 R5539b 折算整高重化（043 canvas 27 表格胞道 floor 7＝P2F）；G1 从折算对逐轴
+/// 钳、咬合才传导，保 (15,8)。
+#[test]
+fn r5539c_folded_pair_nonbinding_maxw_keeps_rounded_height() {
+    let html = r#"<html><body style="margin:0">
+<canvas id="c" width="15" height="15" style="aspect-ratio:2;max-width:20px"></canvas>
+</body></html>"#;
+    let (doc, root) =
+        layout_html_with_signals(html, std::collections::HashMap::new(), std::collections::HashMap::new());
+    let canvas = find_by_id(&root, &doc, "c").expect("canvas");
+    assert!(
+        approx(canvas.width, 15.0),
+        "non-binding maxw keeps folded width 15; got {}",
+        canvas.width
+    );
+    assert!(
+        approx(canvas.height, 8.0),
+        "folded h=round(15/2)=8 survives (ratio re-fit re-derivation → 7.5); got {}",
+        canvas.height
+    );
+}
+
+/// R5539c：咬合形同旧链——maxw:10 咬合 → 高按比重推 5 → maxh:5 咬合 → 宽回推
+/// clamp(10,·,10)=10；G1 与旧链逐案同解（B/C 群零回归面）。
+#[test]
+fn r5539c_folded_pair_binding_clamps_match_legacy_chain() {
+    let html = r#"<html><body style="margin:0">
+<canvas id="c" width="15" height="15" style="aspect-ratio:2;max-width:10px;max-height:5px"></canvas>
+</body></html>"#;
+    let (doc, root) =
+        layout_html_with_signals(html, std::collections::HashMap::new(), std::collections::HashMap::new());
+    let canvas = find_by_id(&root, &doc, "c").expect("canvas");
+    assert!(
+        approx(canvas.width, 10.0),
+        "maxw clamp + transferred width 10; got {}",
+        canvas.width
+    );
+    assert!(
+        approx(canvas.height, 5.0),
+        "transferred height clamp 5; got {}",
+        canvas.height
+    );
+}

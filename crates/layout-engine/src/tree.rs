@@ -1345,6 +1345,8 @@ fn apply_replaced_element_sizing(
         }
     };
 
+    // R5539：CSS 指定比折算旗（见 R3800 表调用后的清比臂）。
+    let mut r5538_ar_folded = false;
     match (attr_w, attr_h) {
         (Some(w), Some(h)) if w > 0.0 && h > 0.0 => {
             // 两个属性都有：设置固有尺寸（当 CSS 为 auto 时）
@@ -1396,8 +1398,17 @@ fn apply_replaced_element_sizing(
                         computed.aspect_ratio.filter(|&r| r > 0.0)
                     };
                     if let Some(r) = css_ar {
+                        // R5539：指定比已折算进 definite 双轴，置旗清 taffy 残留比
+                        //（R3800 表调用后清比臂；不清则 taffy 比再推导踩表解，043 B/C 群）。
+                        r5538_ar_folded = true;
                         taffy_style.size.width = taffy::style::Dimension::length(w);
-                        taffy_style.size.height = taffy::style::Dimension::length((w / r).max(0.5));
+                        // R5539b：比推导高写整（cssom-view §offsetWidth/Height 返回取整尺寸）。
+                        // 旧链 taffy 残留比再推导自身整化（无约束臂 round→15/2=7.5 传 8.00，
+                        // 带 max 臂 floor→7.00，043 R 群 7/8 分岔根因）；R5539 清残留比后
+                        // 7.5 直落 DOM 几何 floor 层＝14 案 P2F。写入即 round(0.5 up) 保旧
+                        // 整化语义且方向恒一；B/C 群表解全整不受扰，pC/pD 由 Z 车道另行挂账。
+                        // FIXME(cssom-view): 几何层应统一 round 而非 floor，整化宜后置。
+                        taffy_style.size.height = taffy::style::Dimension::length((w / r).round().max(0.5));
                     } else {
                         taffy_style.size.width = taffy::style::Dimension::length(w);
                         taffy_style.size.height = taffy::style::Dimension::length(h);
@@ -2255,7 +2266,18 @@ fn apply_replaced_element_sizing(
         .and_then(|p| styles.get(&p))
         .is_some_and(|ps| matches!(ps.display, DisplayValue::Flex | DisplayValue::InlineFlex));
     if !no_ratio_fired && !parent_is_flex_ctx {
-        apply_replaced_min_max_constraint_table(taffy_style, computed, stored_is_content_intrinsic);
+        apply_replaced_min_max_constraint_table(taffy_style, computed, stored_is_content_intrinsic, r5538_ar_folded);
+    }
+    // R5539（css-sizing-4 §4.1 + CSS2 §10.4）：CSS 指定比已在 R5538 域折算进 definite
+    // 双轴（size=(w, w/r)），R3800 表又按指定比解出约束合规 (w2, h1)——taffy style
+    // 残留 aspect_ratio（converter R632 直通 CSS 声明）会让 taffy 以钳制轴为基做比
+    // 再推导、无视对轴 max（css-sizing-4 §5.1 transferred 约束须按轴钳；CSS2 §10.4
+    // 违反表不做比保持重推导）：canvas ar:2 + minw:20/maxh:5 表解 (20,5) 被重推
+    // (20,10)（maxh 失咬）、maxw:10/minh:10 表解 (10,10) 被重推 (20,10)（maxw 失咬）
+    // 实证。清残留比后 taffy 逐轴独立钳制（表解已合规＝钳制 no-op）。
+    // 仅清 CSS ar 折算域：自然比域（R2172/R4161 注入，R5408 回传修正链的绿区）不动。
+    if r5538_ar_folded {
+        taffy_style.aspect_ratio = None;
     }
     // CSS Flexbox §4.5 / csswg #5663：替换元素 flex item 的 min-size:auto。
     // taffy 0.7 把 leaf flex item 的 auto-min 当作其 definite 主尺寸（width:999→min 999），
@@ -2293,6 +2315,7 @@ fn apply_replaced_min_max_constraint_table(
     taffy_style: &mut taffy::Style,
     computed: &ComputedStyle,
     stored_is_content_intrinsic: bool,
+    ar_folded: bool,
 ) {
     use zero_css_parser::values::LengthValue;
     // 提取 definite min/max（Auto/百分比/关键字/stretch → None）。
@@ -2403,7 +2426,7 @@ fn apply_replaced_min_max_constraint_table(
         computed.box_sizing,
         zero_style_system::property::types::BoxSizingValue::BorderBox
     );
-    let (iw_used, r) = if border_box {
+    let (iw_used, ih_used, r) = if border_box {
         use zero_style_system::property::types::BorderStyleValue;
         let px = |v: &LengthValue| -> f32 { resolve(v).unwrap_or(0.0) };
         // border 宽度仅计入非 none 边（同上——UA medium/none 不渲染）。
@@ -2424,18 +2447,46 @@ fn apply_replaced_min_max_constraint_table(
             + bw(&computed.border_bottom_width, &computed.border_bottom_style);
         let bb_w = iw + fx;
         let bb_h = ih + fy;
-        (bb_w, taffy_style.aspect_ratio.unwrap_or(bb_w / bb_h))
+        (bb_w, bb_h, taffy_style.aspect_ratio.unwrap_or(bb_w / bb_h))
     } else {
-        (iw, r)
+        (iw, ih, r)
     };
     if !r.is_finite() || r <= 0.0 {
         return;
     }
     let clamp = |v: f32, lo: Option<f32>, hi: Option<f32>| v.min(hi.unwrap_or(f32::INFINITY)).max(lo.unwrap_or(0.0));
-    let w1 = clamp(iw_used, minw, maxw);
-    let h1 = clamp(w1 / r, minh, maxh);
-    let w2 = clamp(h1 * r, minw, maxw);
-    let (w, h) = (w2, h1);
+    // R5539c（css-sizing-4 §5.1 transferred 约束按轴钳 + CSSOM-View §offsetWidth/Height
+    // 取整回显）：折算域（R5538 指定比折算 + R5539b 整高）从折算对 (w_f, h_f) 逐轴钳
+    // 出发，仅当某轴钳制**实际改变**该轴时才做对轴比修正（咬合才传导）——旧链
+    // w→h→w 无条件比重推（h1 = w1/r）会把折算整高重化为小数（canvas 15×15 ar:2
+    // maxw 非咬合形 h 8→7.5，043 表格胞道 floor 7＝P2F 14 案实证）。钳咬合形
+    //（B/C 群、maxh/minh 咬合）逐案与旧链同解（整数钳界验算见 claim）；
+    // 自然比域维持旧链零扰动。
+    let (w, h) = if ar_folded {
+        let mut w1 = clamp(iw_used, minw, maxw);
+        let mut h1 = clamp(ih_used, minh, maxh);
+        if w1 != iw_used {
+            // 宽钳咬合：高按比重推（transferred）。宽重传导仅当高约束**咬住传导值**
+            //（h1 ≠ w1/r）——不能比 ih_used：折算域 ih_used 已是 R5539b 整高折算值
+            //（＝round(iw/r)），传导高与其相等不代表未咬合（042 canvas 2：存储
+            // content (50,50)＋bb ih_used=50，宽钳 100→70 后传导高钳 70→50 恰等
+            // ih_used → 旧判据漏传导 → 宽悬空 70＝P2F）。
+            h1 = clamp(w1 / r, minh, maxh);
+            if h1 != w1 / r {
+                // 高约束咬住传导值（约束冲突约束胜）：宽按最终比重推
+                w1 = clamp(h1 * r, minw, maxw);
+            }
+        } else if h1 != ih_used {
+            // 宽未咬而高钳咬折算对：宽按比重推（约束胜）
+            w1 = clamp(h1 * r, minw, maxw);
+        }
+        (w1, h1)
+    } else {
+        let w1 = clamp(iw_used, minw, maxw);
+        let h1 = clamp(w1 / r, minh, maxh);
+        let w2 = clamp(h1 * r, minw, maxw);
+        (w2, h1)
+    };
     if (w, h) != (iw, ih) {
         // 变更判定对照**存储值**（iw,ih，content 尺寸）：border-box 时 bb 固有
         //（iw_used = content+frame）经折算本就不同于存储值——即使约束链无钳制也要写回
