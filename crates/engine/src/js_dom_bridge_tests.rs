@@ -566,3 +566,6 @@ include!("js_dom_bridge_tests/part207_k229_live_dom_rect_pins.rs");
 // ＋R168 裸属性＋E9 body 视图路由＋iframe 工厂克隆传递＋per-realm define 走查
 // （面注释见文件头）。
 include!("js_dom_bridge_tests/part208_k122_registries_clone_pins.rs");
+// 刀122b（wptfyi-dom s10k143）：importNode options 字典＋registry 重钉/升级/pin
+// 配对走查钉面（面注释见文件头）。
+include!("js_dom_bridge_tests/part209_k122b_importnode_pins.rs");

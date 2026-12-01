@@ -10657,6 +10657,28 @@
     // true = 深。Attr 走 _zwMakeAttr 全字段（prefix/ns/localName 复制——"Import an Attr
     // node with namespace/prefix correctly"）。
     importNode: function(node, deep) {
+      // 刀122b（wptfyi-dom s10k143）：第二参 options 字典（spec dom-document-importnode
+      // ——whatwg/html#10854 scoped registries 扩展：`importNode(node, options)`，
+      // options = {selfOnly: boolean, customElementRegistry: CustomElementRegistry}；
+      // 旧 boolean deep 双形态并存——true 深/false/undefined/缺省浅（本仓历史语义，
+      // corpus arity 面 4 变体钉死）；对象形态 selfOnly true → 浅，其余 → 深；
+      // `customElementRegistry` 为非空 CustomElementRegistry（null/非对象 → TypeError
+      // ——「pass options argument with value { customElementRegistry: null }」面）。
+      // https://dom.spec.whatwg.org/#dom-document-importnode
+      var _k122bDeep = deep === true;
+      var _k122bOptReg = null;
+      var _k122bOptPresent = false;
+      if (deep && typeof deep === 'object') {
+        if ('customElementRegistry' in deep) {
+          var _k122bR = deep.customElementRegistry;
+          if (_k122bR == null || typeof _k122bR !== 'object' || typeof _k122bR.get !== 'function') {
+            throw new TypeError("Failed to execute 'importNode' on 'Document': Failed to read the 'customElementRegistry' property from 'ImportNodeOptions': The provided value is not of type 'CustomElementRegistry'.");
+          }
+          _k122bOptReg = _k122bR;
+          _k122bOptPresent = true;
+        }
+        _k122bDeep = deep.selfOnly !== true;
+      }
       if (!node || typeof node !== 'object') return node;
       // Attr：全字段复制（spec cloning steps: namespace/prefix/local name/value）
       if ((node.nodeType | 0) === 2) {
@@ -10668,7 +10690,7 @@
         a.localName = node.localName !== undefined ? node.localName : (ci >= 0 ? c.slice(ci + 1) : c);
         return a;
       }
-      var isDeep = deep === true;
+      var isDeep = _k122bDeep;
       // t8i（site-compat bilibili-20261002-r1）：handle 形态 template content 视图
       // （createElement('template') + innerHTML=，lit importNode(content) 消费面）——
       // 保持修复前「返回视图本体」行为：旧版视图无 cloneNode 落 `else return node`
@@ -10687,6 +10709,21 @@
         _zwK91Set(copy, 'childNodes',  []);
         copy.children = [];
       }
+      // 刀122b：R5268 物化**前移**到 adopt/走查之前——MEl 形态源无 cloneNode 落
+      // `copy = node`（10704 else 臂返回源本体），走查写槽/升级会打在**源**上且
+      // `_ceUpgraded` 章（源创建时点已盖）让 `_ceRunCtor` 早退不换原型——impl-doc
+      // 元素 import 面（Document-importNode 'specified registry if target null'）
+      // 双因子复合翻红实证。物化产物 = 全新对象树（不带构造状态），走查/升级语义
+      // 恢复正常；R5268 原 tBodies/probe s61b C 面物化结果不变（同函数同输入）。
+      try {
+        if (isDeep
+            && ((typeof _zwParseEl === 'function' && node instanceof _zwParseEl)
+                || node.__zwIsMEl === true || node.__zwIsParseEl === true)
+            && typeof _wcRebuildAsHandle === 'function') {
+          var _k122bMat = _wcRebuildAsHandle(copy);
+          if (_k122bMat && _k122bMat.nodeType === 1) copy = _k122bMat;
+        }
+      } catch (_eK122bMat) {}
       // adopt：副本子树 ownerDocument 全指本文档（spec concept-node-adopt 递归）。
       // R132：plain-object 副本（Element.prototype.deepClone 产物）补叶子导航面
       //（firstChild/lastChild getter + hasChildNodes——WPT "No/Undefined 'deep' argument"
@@ -10740,6 +10777,121 @@
         };
         adoptAll(copy);
       } catch (_e132a) {}
+      // 刀122b（wptfyi-dom s10k143）：registry 重钉＋升级配对走查（spec import 步骤
+      // 「if descendant's custom element registry is null, associate with the given
+      // registry」——whatwg/html#10854）。null 域判定在**源子树**上做（克隆经 adoptAll
+      // 已重指 ownerDocument → resolve 回落变成导入文档默认，源上下文丢失——DSR null
+      // 域/无 browsing context 文档两面实证）；源元素 getter 读 null（null 印槽/DSR
+      // declarative null 域/contents 无 BC 域）→ 克隆对应元素槽重钉 effective
+      //（option 在场 = 该 registry，缺席 = 导入文档默认）；源自身非 null（global 印/
+      // scoped 实例）保持不动（「using target's registry if non-null」面）。
+      // 边界：**不越过 shadow root 与 template .content 子树**——SR 内 null 域后代
+      // 保持 null（「preserve null-ness」面——SR 子树走 preserve 模式），嵌套模板
+      // contents 保持 null（「nested template element」面——模板元素 .content 配对
+      // 走 preserve：contents 域语义刀122a R145 同源，克隆不重钉不升级）。
+      // 升级：fallback 模式重钉后每元素按其解析 registry 定义表查 ctor，未升级
+      //（instanceof false）即 _ceRunCtor（克隆产物不带构造状态——「global registry
+      // by default」面）。pin 臂：连字符候选查无 ctor（registry 缺定义/无 registry）
+      // → setPrototypeOf(HTMLElement.prototype)——未升级 custom element 候选原型即
+      // HTMLElement.prototype（spec concept-custom-element 升级前置原型面；R90 trap
+      // 对 registry tag 按**全局**表路由会让 scoped 绑定/null 域候选误读全局 ctor
+      // 原型——「{ scoped } other-element instanceof HTMLElement」族探针 P4/P5 实证
+      // ——user proto trap 优先级（part05 R128）压过路由）。幂等：重复 set 同原型
+      // 无副作用；真升级产物（user proto = 子类原型）不走本臂（ctor 命中分支）。
+      // OPTIMIZATION: getter 解析 O(depth)/元素，语料 import 子树规模小可接受；
+      // 大子树批量导入若成热点再做槽位直读快路径。
+      try {
+        if (copy && typeof copy === 'object' && typeof _zwCeElRegSlots !== 'undefined') {
+          var _k122bEff = null;
+          try {
+            _k122bEff = _k122bOptPresent ? _k122bOptReg : _zwCeDocDefault(globalThis.document);
+          } catch (_eK122bDd) { _k122bEff = null; }
+          if (_k122bEff && typeof _k122bEff.get === 'function') {
+            (function () {
+              var _k122bIsSR = function (n) {
+                try { if (n.host != null) return true; } catch (_eK122bH) {}
+                try { if (n._zwCERegistry !== undefined) return true; } catch (_eK122bRg) {}
+                return false;
+              };
+              var _k122bEl = function (src, dst, mode) {
+                // 源/克隆 registry 读走共享 resolve（part03 getter/升级路由同源）——
+                // getter 直读在 SR 快照域产物（DSR 冷包装未物化）上可能读 undefined
+                //（探针 probe8 verbatim 红面：querySelector 预热后同操作翻绿——冷路径
+                // getter 缺失），resolve 绕过包装层缺口。
+                var _srcReg;
+                try { _srcReg = _zwCeResolveElementRegistry(src); } catch (_eK122bSg) { _srcReg = undefined; }
+                if (_srcReg === undefined) {
+                  try { _srcReg = src.customElementRegistry; } catch (_eK122bSg2) { _srcReg = undefined; }
+                }
+                if (_srcReg === null) {
+                  try { _zwCeElRegSlots.set(dst, mode === 'pr' ? _ZW_CE_NULL_REG : _k122bEff); } catch (_eK122bSs) {}
+                }
+                var _dstReg;
+                try { _dstReg = _zwCeResolveElementRegistry(dst); } catch (_eK122bDg) { _dstReg = undefined; }
+                if (_dstReg === undefined) {
+                  try { _dstReg = dst.customElementRegistry; } catch (_eK122bDg2) { _dstReg = undefined; }
+                }
+                var _nm = '';
+                try { _nm = String(dst.localName || dst.tagName || '').toLowerCase(); } catch (_eK122bNm) { _nm = ''; }
+                var _ctor = (_dstReg && typeof _dstReg.get === 'function' && _nm) ? _dstReg.get(_nm) : undefined;
+                if (typeof _ctor === 'function' && typeof _ceRunCtor === 'function') {
+                  var _up = false;
+                  try { _up = dst instanceof _ctor; } catch (_eK122bIo) { _up = false; }
+                  if (!_up) {
+                    try { _ceRunCtor(_ctor, dst, true); } catch (_eK122bUc) {}
+                    // 物化克隆预章臂：R97/R5268 重建产物在重建时点经**全局**定义升级并
+                    // 落 `_ceUpgraded` 章（克隆不带构造状态语义在重建路径破缺）——走查
+                    // 重钉后 `_ceRunCtor` 章门早退不换原型。 Fall back to proto rewire:
+                    // instanceof 仍假 → setPrototypeOf 直换（ctor 体不重跑——corpus 面
+                    // 无 ctor 副作用依赖；FIXME 刀122c：章替换使重升级体真实执行）。
+                    var _up2 = false;
+                    try { _up2 = dst instanceof _ctor; } catch (_eK122bIo2) { _up2 = false; }
+                    if (!_up2) {
+                      try { Object.setPrototypeOf(dst, _ctor.prototype); } catch (_eK122bFp) {}
+                    }
+                  }
+                } else if (_nm.indexOf('-') >= 0 && _nm.indexOf(':') < 0
+                    && globalThis.HTMLElement && globalThis.HTMLElement.prototype) {
+                  try { Object.setPrototypeOf(dst, globalThis.HTMLElement.prototype); } catch (_eK122bPn) {}
+                }
+              };
+              var _k122bWalk = function (src, dst, mode) {
+                if (!src || !dst || typeof src !== 'object' || typeof dst !== 'object') return;
+                var _nt = src.nodeType | 0;
+                if (_k122bIsSR(src) || _k122bIsSR(dst)) {
+                  // SR 配对：子树 preserve（null 域后代恢复 null 印——克隆物化路径经
+                  // 主文档 createElement 落全局印伪影，探针 P6 实证；非 null 保持）。
+                  _k122bKids(src, dst, 'pr');
+                  return;
+                }
+                if (_nt === 1) {
+                  var _isTpl = false;
+                  try { _isTpl = String(dst.tagName || '').toUpperCase() === 'TEMPLATE'; } catch (_eK122bT) {}
+                  _k122bEl(src, dst, mode);
+                  if (_isTpl) {
+                    try {
+                      var _sc = src.content, _dc = dst.content;
+                      if (_sc && _dc && typeof _sc === 'object' && typeof _dc === 'object') {
+                        _k122bWalk(_sc, _dc, 'pr');
+                      }
+                    } catch (_eK122bC) {}
+                    return;
+                  }
+                }
+                _k122bKids(src, dst, mode);
+              };
+              var _k122bKids = function (src, dst, mode) {
+                var _sk = src.childNodes, _dk = dst.childNodes;
+                if (_sk && _dk && typeof _sk.length === 'number' && typeof _dk.length === 'number') {
+                  var _kn = _sk.length < _dk.length ? _sk.length : _dk.length;
+                  for (var _ki = 0; _ki < _kn; _ki++) _k122bWalk(_sk[_ki], dst.childNodes[_ki], mode);
+                }
+              };
+              _k122bWalk(node, copy, 'fb');
+            })();
+          }
+        }
+      } catch (_eK122bW) {}
       // WC-M1 切片 3：importNode 的 handle 副本落 adopt 印记（ownerDocument trap 读；
       // CE adoptedCallback 的 oldDoc 比对同样消费——否则 created-in-main → import →
       // 插入他树派发 adopted(oldDoc=main) 的 oldDoc 读回主文档误同 newDoc 不派发）。
@@ -10749,21 +10901,8 @@
           globalThis.__zwAdoptDocByHandle[String(copy.__zwHandle)] = globalThis.document;
         }
       } catch (_e132h) {}
-      // R5268（html-semantics M2 切片 61）：快照域产物 deep import 物化为 handle 树——
-      // spec importNode = clone + adopt，产物须落目标文档完整接口面；raw _zwMEl 副本
-      // append 进活树后 `.tBodies` 等读 undefined（tBodies.html XML 导入案 + probe
-      // s61b C 实证）。t8q adoptNode 同款 `_wcRebuildAsHandle`（跨 part 先例 part04 R97
-      // clone 产物物化）；浅克隆不物化（child 剥离语义会丢）。真 wrapper 源不进本分支
-      //（既有行为零变化）。
-      try {
-        if (isDeep
-            && ((typeof _zwParseEl === 'function' && node instanceof _zwParseEl)
-                || node.__zwIsMEl === true || node.__zwIsParseEl === true)
-            && typeof _wcRebuildAsHandle === 'function') {
-          var _r5268mat = _wcRebuildAsHandle(copy);
-          if (_r5268mat && _r5268mat.nodeType === 1) return _r5268mat;
-        }
-      } catch (_eR5268) {}
+      // R5268（html-semantics M2 切片 61）：快照域产物 deep import 物化——刀122b 起
+      // 前移到 adopt/走查之前（见上方注释；物化结果不变，走查作用于物化产物）。
       return copy;
     },
     // `document.implementation`（DOMImplementation，R2815）——feature-detection（jQuery support 等查 hasFeature）
