@@ -1,3 +1,12 @@
+**2026-12-02 03:4x · 刀 k225 stretch 块轴 per-edge margin 视零＋BFC 认定补全＋视零域 frame 扣除＋竖排物理轴臂＝block-height-004/005/007 17F→0F＝电池 css-sizing F2P=17/P2F=0·css-display SET-IDENTICAL·官方净增 +17·钉测 5 passed·clippy/fmt 净——收账（Active）**
+
+刀 k225 fix(layout-engine)＝号让渡（k224 被 css-parser log 流磁盘先手落库，本刀让号重编）；face 2 tracked 文件（engine/postprocess.rs +100、engine/tests/mod.rs 注册行）＋钉测新文件 engine/tests/k225_stretch_per_edge_tests.rs（5 钉）。
+- 勘形：block-height-004/005/007/011 残 21F 四缺口——①per-edge 视零（css-sizing-4 §5.3＋csswg #11044：CB 物理端装饰判，案 6 仅 border-bottom→90＝100−mb，旧全扣形解 80）②bfc_root 漏 DisplayValue::FlowRoot（案 8 flow-root CB 两端 margin 计入→80）③视零域 height 本体无臂（sizing walk R4086 resolved=cbh 不扣自身 frame，案 1-5 got 106＝100+6）④竖排 height 物理轴臂（物理高恒指物理轴，视零按 CB 物理顶/底边判与 WM 无关——007 案 5/9/13/17 exp 49＝50−mt，旧垂直 return 域无修正）。
+- 电池账（b0=a2770a8e865b79e57804c0fbe680f10b 双窗同 md5 代际互证/gen=bd341205a3a9ceba27c85f98acc05dca；链 03:16:22→03:23:02 四腿 rc=1 残红码）：css-sizing **F2P=17 全目标键级命中/P2F=0/NEW=0 GONE=0**（004×8＋005×4＋007×5 逐键；5469→5486）。**官方净增 +17**。css-display SET-IDENTICAL 183P（邻域哨）。
+- 门禁账：钉测 5/5（2706 filtered）；clippy -p zero-layout-engine 0 lint；workspace fmt --check 零 diff。
+- 坑账：011×4 归因 **classList.add 动态类不触发样式重算**（探针双页实证：静态类 Pass/动态 Fail got 100）——DOM/script-sandbox 域缺口，域外不混刀；兄弟流 k226-genbin 窗 stash 扣留本流 face（NOTES 声明后等 pop 原样恢复）；电池脚本目录 mv 改名后未重派生致首链 4 腿空跑（k224 死路径 nohup 日志现形，重派生 grep 验证后重发）。
+- 挂账：classList 动态样式重算刀候选；011 案 2/3/4 inline 父链 CB 判定（span 隔层形）；竖排 min/max 槽无证据页不扩；exp-log number 3F engine 域（k224 流挂账承接）。
+
 **2026-12-02 03:0x · 刀 k224 log 求值域门翻转＋log(A,B) 两参底数形展开树＝exp-log-serialize log(0) 双槽 2F→0F·exp-log-compute 两参族 4F→0F＝电池 css-values F2P=6/P2F=0·官方净增 +6·钉测 3 passed·clippy/fmt/guard 净——收账（Active）**
 
 刀 k224 fix(css-parser)＝face 3 文件（values/types.rs：E-A UnaryMathOp::Log 求值门 `if v > 0.0 {Some(v.ln())} else {None}`→`Some(v.ln())`——css-values-4 §10.9 log(0)=-∞、log(<0)=NaN、log(NaN)=NaN，§10.10 非有限合法同 Asin/Acos 无门形口径；transform 槽写面 parse_finite_number_math 走同一 eval 门，翻转即双槽落地（opacity got verbatim→calc(-infinity)＋transform got ""→放行）；E-B try_parse_unary_math log 两参底数形展开 Div(UnaryOp(Log,A),UnaryOp(Log,B)) 树——§10.9 log(A,B) 恒 log(A)/log(B)，零 BinaryMathOp enum/eval 改动，Div 臂复用既有 number÷number 求值；tests/mod.rs 注册＋tests/k224_exp_log_serialize_tests.rs 钉 3 新建）。勘形存档 k224 证据域（probe13 20 断言全绿——首跑 2 FAIL 系探针笔误 ln(1)=0 非 1，页面 matrix(0,...) 语料同证）。
