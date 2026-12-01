@@ -1207,6 +1207,7 @@ impl LayoutEngine {
                 &dom_to_taffy,
                 styles,
                 doc,
+                self.font_metric_provider.as_ref(),
                 self.viewport_width,
                 self.viewport_height,
             )

@@ -289,10 +289,27 @@ fn apply_calc_size_definite(style: &mut ComputedStyle, property: &str, value: &s
         } else {
             slots.height = Some(raw);
         }
+    } else if property == "flex-basis" && flex_basis_intrinsic_raw(value) {
+        // k230（css-flexbox-1 §7.1.1）：裸 intrinsic 关键字 flex-basis 同
+        // width/height 槽形补落承载槽——converter 关键字塌 length(0)
+        // （converter convert_length_to_dimension）零布局信息，解析权交
+        // layout-engine S2b 裸关键字臂（calc_size.rs resolve_slot_px k230）。
+        let slots = style.calc_size_slots.get_or_insert_with(Box::default);
+        slots.flex_basis = Some(value.trim().to_ascii_lowercase().into_boxed_str());
     } else {
         clear_calc_size_slot(style, property);
     }
     Some(true)
+}
+
+/// k230：flex-basis 裸 intrinsic 关键字判定（css-flexbox-1 §7.1.1
+/// `<'flex-basis'> = content | <'width'>`，width 值域含 intrinsic 关键词）。
+/// 仅收整值裸形（`fit-content(<lp>)` 带参形不捕，维持既有拒收零漂移）。
+fn flex_basis_intrinsic_raw(value: &str) -> bool {
+    matches!(
+        value.trim().to_ascii_lowercase().as_str(),
+        "min-content" | "max-content" | "fit-content" | "content"
+    )
 }
 
 /// calc-size 非 definite 值承载槽清位（css-values-5 §8；S2b intrinsic 刀）。
@@ -1803,7 +1820,16 @@ pub fn apply_property_value_with_quirks(
         "flex-basis" => {
             if let Some(v) = parse_flex_basis(value) {
                 style.flex_basis = v;
-                clear_calc_size_slot(style, "flex-basis");
+                // k230（css-flexbox-1 §7.1.1）：裸 intrinsic 关键字 flex-basis
+                // 捕获承载槽（converter 关键字塌 length(0) 零布局信息，S2b
+                // 裸关键字臂解析）；其余形保持清位（后声明胜出与 width/height
+                // 槽同构）。
+                if flex_basis_intrinsic_raw(value) {
+                    let slots = style.calc_size_slots.get_or_insert_with(Box::default);
+                    slots.flex_basis = Some(value.trim().to_ascii_lowercase().into_boxed_str());
+                } else {
+                    clear_calc_size_slot(style, "flex-basis");
+                }
                 return true;
             }
         }
@@ -6893,6 +6919,58 @@ mod calc_size_definite_tests {
         assert_eq!(
             style.calc_size_slots.as_ref().and_then(|s| s.height.as_deref()),
             Some("calc-size(any, 70px)")
+        );
+    }
+
+    #[test]
+    fn k230_flex_basis_intrinsic_keyword_slot_capture() {
+        // k230（css-flexbox-1 §7.1.1 `<'flex-basis'> = content | <'width'>`）：
+        // 裸 intrinsic 关键字 flex-basis 补落承载槽——converter 关键字塌
+        // length(0) 零布局信息，S2b 裸关键字臂（layout-engine calc_size.rs
+        // resolve_slot_px k230）按 css-sizing-3 §5.1 内容基解析。plain/definite
+        // 形维持清位（后声明胜出与 width/height 槽同构）。
+        let mut style = ComputedStyle::default();
+        assert!(apply_property_value(&mut style, "flex-basis", "min-content"));
+        assert_eq!(
+            style.calc_size_slots.as_ref().and_then(|s| s.flex_basis.as_deref()),
+            Some("min-content")
+        );
+        // 大小写归一（捕获原文小写 trim）。
+        assert!(apply_property_value(&mut style, "flex-basis", "Content"));
+        assert_eq!(
+            style.calc_size_slots.as_ref().and_then(|s| s.flex_basis.as_deref()),
+            Some("content")
+        );
+        assert!(apply_property_value(&mut style, "flex-basis", "  fit-content "));
+        assert_eq!(
+            style.calc_size_slots.as_ref().and_then(|s| s.flex_basis.as_deref()),
+            Some("fit-content")
+        );
+        // plain px / auto 清位（级联晚到废早前捕获）。
+        assert!(apply_property_value(&mut style, "flex-basis", "120px"));
+        assert!(style.calc_size_slots.as_ref().is_none_or(|s| s.flex_basis.is_none()));
+        assert!(apply_property_value(&mut style, "flex-basis", "max-content"));
+        assert_eq!(
+            style.calc_size_slots.as_ref().and_then(|s| s.flex_basis.as_deref()),
+            Some("max-content")
+        );
+        assert!(apply_property_value(&mut style, "flex-basis", "auto"));
+        assert!(style.calc_size_slots.as_ref().is_none_or(|s| s.flex_basis.is_none()));
+        // 带参 fit-content 形不捕（文法窄门，维持既有拒收零漂移）。
+        let mut style = ComputedStyle::default();
+        assert!(apply_property_value(&mut style, "flex-basis", "fit-content(80%)"));
+        assert!(style.calc_size_slots.as_ref().is_none_or(|s| s.flex_basis.is_none()));
+        // width 槽写不串扰 flex-basis 槽（各槽独立清位域）。
+        let mut style = ComputedStyle::default();
+        assert!(apply_property_value(&mut style, "flex-basis", "content"));
+        assert!(apply_property_value(
+            &mut style,
+            "width",
+            "calc-size(max-content, size)"
+        ));
+        assert_eq!(
+            style.calc_size_slots.as_ref().and_then(|s| s.flex_basis.as_deref()),
+            Some("content")
         );
     }
 }

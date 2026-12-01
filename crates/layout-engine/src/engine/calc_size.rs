@@ -33,6 +33,11 @@ static H_KNIFE_HEIGHT_MARKER: &str = "HKNIFE-H block-content-height";
 #[used]
 static H2_KNIFE_WRAP_FREEZE_MARKER: &str = "H2KNIFE flex-main-wrap-freeze";
 
+/// k230 FACE-MARKER（flex-basis intrinsic basis 群刀：内容基/bare 关键字槽/
+/// auto 链/纯文本内容高，b0 剥 face 0 命中/b1 命中；ASCII 代码字面）。
+#[used]
+static K230_FB_INTRINSIC_MARKER: &str = "K230FB fb-intrinsic-basis";
+
 /// 栈帧：盒 + 父 content-box 轴长（inline/block）+ 父级样式（flex 主轴判定）。
 type Frame<'a> = (&'a LayoutBox, f32, f32, Option<&'a ComputedStyle>);
 
@@ -44,12 +49,14 @@ impl LayoutEngine {
     /// 清位口径保证槽新鲜）。abspos/fixed 盒跳过（abspos 尺寸链另有 §10.3.x
     /// 修正 pass，basis 语境不同）。返回是否有节点被修改（调用方并入
     /// sizing pass 组统一重跑）。
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn apply_calc_size_basis_resolution(
         taffy_tree: &mut TaffyTree<NodeId>,
         root: &LayoutBox,
         dom_to_taffy: &HashMap<NodeId, taffy::NodeId>,
         styles: &HashMap<NodeId, ComputedStyle>,
         doc: &Document,
+        provider: Option<&crate::inline::FontMetricProviderHandle>,
         viewport_width: f32,
         viewport_height: f32,
     ) -> bool {
@@ -93,6 +100,13 @@ impl LayoutEngine {
                         | zero_css_parser::values::FlexDirectionValue::ColumnReverse
                 )
             });
+            // k230：父是否 flex 容器（auto 主轴 size 槽的 flex item 语义臂）。
+            let parent_is_flex = parent_style.is_some_and(|ps| {
+                matches!(
+                    ps.display,
+                    zero_css_parser::values::DisplayValue::Flex | zero_css_parser::values::DisplayValue::InlineFlex
+                )
+            });
             let mut touched = false;
             let set = |px: f32, slot: SlotField, st: &mut taffy::style::Style| {
                 let dim = taffy::style::Dimension::length(px);
@@ -120,17 +134,29 @@ impl LayoutEngine {
                     SlotField::MaxH => st.max_size.height = dim,
                 }
             };
+            // k230：size 槽先于 flex-basis 槽解析（槽链 `calc-size(auto,…)×
+            // calc-size(auto,…)`：basis auto 臂读已解析主轴尺寸属性）。
             for (raw, field, axis_h) in [
-                (slots.flex_basis.as_ref(), SlotField::FlexBasis, flex_main_cb_h),
                 (slots.width.as_ref(), SlotField::SizeW, false),
                 (slots.height.as_ref(), SlotField::SizeH, true),
                 (slots.min_width.as_ref(), SlotField::MinW, false),
                 (slots.min_height.as_ref(), SlotField::MinH, true),
                 (slots.max_width.as_ref(), SlotField::MaxW, false),
                 (slots.max_height.as_ref(), SlotField::MaxH, true),
+                (slots.flex_basis.as_ref(), SlotField::FlexBasis, flex_main_cb_h),
             ] {
                 let Some(raw) = raw else { continue };
                 let cb = if axis_h { cb_h } else { cb_w };
+                // flex-basis 槽 auto 臂的「已解析主轴尺寸属性」：st.size 主轴当前值
+                //（size 槽先行已写或 converter 落的 definite 声明）。taffy
+                // Dimension 为 CompactLength 新类型（k180 同款 tag 判 Length＋
+                // value() 取值）。
+                let resolved_main = if field == SlotField::FlexBasis {
+                    let main_dim = if axis_h { st.size.height } else { st.size.width };
+                    (main_dim.tag() == taffy::style::Dimension::length(0.0).tag()).then(|| main_dim.value())
+                } else {
+                    None
+                };
                 let resolved = resolve_slot_px(
                     b,
                     doc,
@@ -142,6 +168,9 @@ impl LayoutEngine {
                     axis_h,
                     field == SlotField::FlexBasis,
                     parent_cb_definite_h(parent_style, font_px),
+                    parent_is_flex,
+                    resolved_main,
+                    provider,
                     viewport_width as f64,
                     viewport_height as f64,
                 );
@@ -189,10 +218,20 @@ fn resolve_slot_px(
     axis_h: bool,
     is_flex_basis_slot: bool,
     parent_cb_definite: bool,
+    parent_is_flex: bool,
+    resolved_main: Option<f32>,
+    provider: Option<&crate::inline::FontMetricProviderHandle>,
     vw: f64,
     vh: f64,
 ) -> Option<f32> {
-    let (basis, sum) = zero_style_system::calc_size_parts(raw)?;
+    // k230：裸 intrinsic 关键字槽（style-system 写面 k230 capture，css-flexbox-1
+    // §7.1.1 intrinsic basis）——整值即 basis，sum = `size` 恒等（§8 槽机制复用；
+    // converter 关键字塌 length(0) 行为保留为解析失败回落）。
+    let (basis, sum) = if raw.starts_with("calc-size(") {
+        zero_style_system::calc_size_parts(raw)?
+    } else {
+        (raw.to_ascii_lowercase(), "size".to_string())
+    };
     let basis_px = resolve_basis_px(
         b,
         doc,
@@ -204,6 +243,9 @@ fn resolve_slot_px(
         axis_h,
         is_flex_basis_slot,
         parent_cb_definite,
+        parent_is_flex,
+        resolved_main,
+        provider,
         vw,
         vh,
     )?;
@@ -249,6 +291,9 @@ fn resolve_basis_px(
     axis_h: bool,
     is_flex_basis_slot: bool,
     parent_cb_definite: bool,
+    parent_is_flex: bool,
+    resolved_main: Option<f32>,
+    provider: Option<&crate::inline::FontMetricProviderHandle>,
     vw: f64,
     vh: f64,
 ) -> Option<f32> {
@@ -266,6 +311,9 @@ fn resolve_basis_px(
             axis_h,
             is_flex_basis_slot,
             parent_cb_definite,
+            parent_is_flex,
+            resolved_main,
+            provider,
             vw,
             vh,
         )?;
@@ -274,18 +322,53 @@ fn resolve_basis_px(
     match lb {
         "any" => Some(0.0),
         "stretch" => Some(cb.max(0.0)),
-        "max-content" | "content" if !axis_h => Some(crate::intrinsic_sizing::block_max_content_width(b, doc, styles)),
-        "min-content" if !axis_h => Some(crate::intrinsic_sizing::block_min_content_width(b, doc, styles)),
+        // k230（css-values-5 §8 + css-sizing-3 §5.1）：calc-size basis 的 intrinsic
+        // 关键词＝**本盒内容基**内在尺寸（content-only，不含自身 specified 宽抬升）
+        // ——「specified 宽主导」base 是 intrinsic *contribution*（容器语境子盒贡献）
+        // 口径，basis 语境下会把 declared width 当测量值（电池 flex-basis 页
+        // width:125px 在效时 max-content 测 125＝×1.2→150 根因）。**分域**：
+        // 仅 flex-basis 槽走内容基（css-flexbox-1 §7.1.1 intrinsic flex-basis
+        // ＝flex 项内容基语境）；width/min/max 槽保旧 contribution 口径——
+        // 插值页 calc-size-width-interpolation 元素无 specified 宽、依赖
+        // ::before 伪元素子贡献（200px 父/100px 子），content-only 变体丢
+        // 子贡献测 0 → 52 案 P2F（REDLINE 电池实证），width 槽须旧径。
+        "max-content" | "content" if !axis_h => {
+            if is_flex_basis_slot {
+                Some(crate::intrinsic_sizing::box_content_max_width_content_only(
+                    b, doc, styles,
+                ))
+            } else {
+                Some(crate::intrinsic_sizing::block_max_content_width(b, doc, styles))
+            }
+        }
+        "min-content" if !axis_h => {
+            if is_flex_basis_slot {
+                Some(crate::intrinsic_sizing::block_min_content_width_content_only(
+                    b, doc, styles,
+                ))
+            } else {
+                Some(crate::intrinsic_sizing::block_min_content_width(b, doc, styles))
+            }
+        }
         "fit-content" if !axis_h => {
-            let min_c = crate::intrinsic_sizing::block_min_content_width(b, doc, styles);
-            let max_c = crate::intrinsic_sizing::block_max_content_width(b, doc, styles);
+            let (min_c, max_c) = if is_flex_basis_slot {
+                (
+                    crate::intrinsic_sizing::block_min_content_width_content_only(b, doc, styles),
+                    crate::intrinsic_sizing::box_content_max_width_content_only(b, doc, styles),
+                )
+            } else {
+                (
+                    crate::intrinsic_sizing::block_min_content_width(b, doc, styles),
+                    crate::intrinsic_sizing::block_max_content_width(b, doc, styles),
+                )
+            };
             Some(max_c.min(min_c.max(cb.max(0.0))))
         }
         // H 刀（高度轴 intrinsic 测量机器）：块容器 intrinsic block-size＝
         // 流内块子高和（css-sizing-3 #intrinsic-sizes-_block）；fit-content
         // v1 塌缩内容高（分片语境 FIXME 随 fragmentation 刀扩）。
         "max-content" | "content" | "min-content" | "fit-content" if axis_h => {
-            let content = block_content_height(b, styles, font_px)?;
+            let content = block_content_height(b, doc, styles, provider, font_px)?;
             let frame = b.padding_top + b.padding_bottom + b.border_top + b.border_bottom;
             Some(basis_h_in_own_dimension(content, s, frame))
         }
@@ -295,28 +378,52 @@ fn resolve_basis_px(
             if let Some(px) = declared_len_px(decl, font_px) {
                 return Some(px.max(0.0) as f32);
             }
-            // flex-basis 槽 auto = automatic main size（content 基准近似）；
+            // k230（css-flexbox-1 §7.1.1/§9.9）：flex-basis 槽 auto＝automatic
+            // main size——先取已解析主轴尺寸属性（size 槽先行解析，槽链
+            // `calc-size(auto,…)×calc-size(auto,…)`；st.size 主轴 definite
+            // Length 即声明或槽值），无则内容基测量（row＝content-only
+            // max-content，§5.1 basis 语境；column＝内容高测量——旧径宽度轴
+            // block_max_content_width 代主轴高度＝错轴，列页 auto 族根因）。
+            if is_flex_basis_slot {
+                if let Some(main_px) = resolved_main {
+                    return Some(main_px.max(0.0));
+                }
+                if axis_h {
+                    let content = block_content_height(b, doc, styles, provider, font_px)?;
+                    let frame = b.padding_top + b.padding_bottom + b.border_top + b.border_bottom;
+                    return Some(basis_h_in_own_dimension(content, s, frame));
+                }
+                return Some(crate::intrinsic_sizing::box_content_max_width_content_only(
+                    b, doc, styles,
+                ));
+            }
+            if axis_h {
+                // H 刀：块 auto 高＝内容高测量（css-sizing-3 §5.3 auto
+                // block-size content-based；基按 box-sizing 语义维——
+                // box-sizing 页 border-box 19px 锚）。
+                let content = block_content_height(b, doc, styles, provider, font_px)?;
+                let frame = b.padding_top + b.padding_bottom + b.border_top + b.border_bottom;
+                return Some(basis_h_in_own_dimension(content, s, frame));
+            }
+            // k230：flex item 主轴 size 槽 auto＝内容基（css-flexbox-1 §9.9
+            // automatic main size 非 stretch-fit——旧径 Block→cb 把 flex item
+            // 拉满容器宽，width 槽页 `calc-size(auto,×1.5)` got 755=500×1.5 根因；
+            // 非 flex 父语境 Block→cb stretch-fit 语义保留）。
+            if parent_is_flex && matches!(s.display, zero_css_parser::values::DisplayValue::Block) {
+                return Some(crate::intrinsic_sizing::box_content_max_width_content_only(
+                    b, doc, styles,
+                ));
+            }
             // width 槽 block 盒 auto = stretch-fit＝父 content 宽（css-sizing-3
             // §5.3 stretch-fit），inline-block/浮动 = shrink-to-fit（fit-content
             // 公式）；height 槽无 definite 声明 fail-closed None（块高度 auto
             // 依内容流，无测量机器——见上 FIXME，回落 b0 现行为防错值 P2F）。
-            if !is_flex_basis_slot {
-                if axis_h {
-                    // H 刀：块 auto 高＝内容高测量（css-sizing-3 §5.3 auto
-                    // block-size content-based；基按 box-sizing 语义维——
-                    // box-sizing 页 border-box 19px 锚）。
-                    let content = block_content_height(b, styles, font_px)?;
-                    let frame = b.padding_top + b.padding_bottom + b.border_top + b.border_bottom;
-                    return Some(basis_h_in_own_dimension(content, s, frame));
-                }
-                if matches!(s.display, zero_css_parser::values::DisplayValue::Block) {
-                    return Some(cb.max(0.0));
-                }
-                let min_c = crate::intrinsic_sizing::block_min_content_width(b, doc, styles);
-                let max_c = crate::intrinsic_sizing::block_max_content_width(b, doc, styles);
-                return Some(max_c.min(min_c.max(cb.max(0.0))));
+            if matches!(s.display, zero_css_parser::values::DisplayValue::Block) {
+                return Some(cb.max(0.0));
             }
-            Some(crate::intrinsic_sizing::block_max_content_width(b, doc, styles))
+            let min_c = crate::intrinsic_sizing::block_min_content_width(b, doc, styles);
+            let max_c = crate::intrinsic_sizing::block_max_content_width(b, doc, styles);
+            Some(max_c.min(min_c.max(cb.max(0.0))))
         }
         _ => {
             if axis_h && !parent_cb_definite && lb.contains('%') {
@@ -359,7 +466,13 @@ fn declared_len_px(v: &zero_css_parser::values::LengthValue, font_px: f64) -> Op
 /// auto 子递归内容和＋自身 frame；inline 级/浮动/含 calc-size 槽子/匿名盒
 /// v1 fail-closed None（无行盒机器不近似；1521 b1r 实证宽度代高翻 P2F——
 /// 禁宽度代高）。子 margin v1 不计（collapse 未建模，靶面无 margin 形）。
-fn block_content_height(b: &LayoutBox, styles: &HashMap<NodeId, ComputedStyle>, font_px: f64) -> Option<f32> {
+fn block_content_height(
+    b: &LayoutBox,
+    doc: &Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    provider: Option<&crate::inline::FontMetricProviderHandle>,
+    font_px: f64,
+) -> Option<f32> {
     let mut total = 0.0f32;
     for child in &b.children {
         if child.is_absolute || child.is_fixed {
@@ -392,9 +505,32 @@ fn block_content_height(b: &LayoutBox, styles: &HashMap<NodeId, ComputedStyle>, 
                 px as f32 + frame
             }
         } else {
-            block_content_height(child, styles, font_px)? + frame
+            block_content_height(child, doc, styles, provider, font_px)? + frame
         };
         total += h;
+    }
+    // k230（css-sizing-3 §5.2 intrinsic block-size）：纯文本盒（R4355 首趟
+    // 盒树无裸文本盒 → children 空 → 旧径和 = Some(0)）——intrinsic 内容高
+    // = **自然行盒高**（U1b `resolve_font_metrics_with_provider` 同源数学：
+    // Ahem 1.0 比率/provider 真实度量/Number/Length 臂全同首趟行盒）。**非
+    // laid content_height**——声明 height 在效时该值被抬升（探针实证
+    // height:50px 声明 → basis=50×1.6+23=103≠55 声明值污染），intrinsic 语境
+    // 须脱离声明值。单行近似（FIXME: 多行文本行数未建模，语料现形单词短文
+    // 本）。空/纯空白文本 = 无行盒 = 0。
+    if b.children.is_empty() {
+        let sid = b.node_id?;
+        let has_text = doc.get(sid).is_some_and(|n| {
+            n.children.iter().any(|cid| {
+                doc.get(*cid)
+                    .is_some_and(|c| matches!(&c.kind, zero_dom::NodeKind::Text(t) if !t.content.trim().is_empty()))
+            })
+        });
+        if !has_text {
+            return Some(0.0);
+        }
+        let s = styles.get(&sid)?;
+        let (_, line_h) = crate::inline::resolve_font_metrics_with_provider(Some(s), provider);
+        return Some(line_h.max(0.0));
     }
     Some(total)
 }
@@ -536,5 +672,106 @@ mod tests {
         s.display = DisplayValue::Block;
         // 非 flex 容器：无 flex 行概念。
         assert!(!flex_main_wrap_freeze(&s));
+    }
+
+    // k230 端到端钉：flex-basis 槽四机制（内容基/bare 关键字/auto 链/纯文本
+    // 内容高）＋旧行为锚。回退字体机制级（行高显式定值保确定性），Ahem 绝对
+    // 值域由电池键级 recon 收账。
+    fn k230_flex_target_size(container_css: &str, target_css: &str, body_inner: &str) -> (f32, f32) {
+        let css = format!(
+            "#container {{ display: flex; font-size: 20px; line-height: 20px; {} }}\n\
+             #target {{ flex-grow: 0; flex-shrink: 0; {} }}",
+            container_css, target_css
+        );
+        let html = format!(
+            "<html><head><style>{css}</style></head><body>\
+             <div id=\"container\"><div id=\"target\">{body_inner}</div></div></body></html>"
+        );
+        let doc = zero_dom::parse_html(&html);
+        let sheet = zero_css_parser::Parser::parse_stylesheet(&css);
+        let mut sys = zero_style_system::StyleSystem::new();
+        sys.set_viewport(800.0, 600.0);
+        let styles = sys.compute_styles(&doc, &[sheet]);
+        let mut engine = LayoutEngine::new(800.0, 600.0);
+        let result = engine.compute(&doc, &styles);
+        let mut stack: Vec<&LayoutBox> = vec![&result.root];
+        while let Some(b) = stack.pop() {
+            if let Some(nid) = b.node_id
+                && doc.get(nid).is_some_and(|n| {
+                    matches!(
+                        &n.kind,
+                        zero_dom::NodeKind::Element(e)
+                            if e.get_attribute("id").as_deref() == Some("target")
+                    )
+                })
+            {
+                return (b.width, b.height);
+            }
+            stack.extend(&b.children);
+        }
+        panic!("k230 pin: target 未命中");
+    }
+
+    #[test]
+    fn k230_flex_basis_max_content_uses_content_not_declared_width() {
+        // css-sizing-3 §5.1：basis 语境 intrinsic 关键词＝**内容基**——width:
+        // 125px 声明在效时 max-content 基不读声明值（电池 got 150=125×1.2 根因
+        // 钉）。子盒 20px 定宽 → 内容 max 20 → ×1.2 = 24。
+        let (w, _) = k230_flex_target_size(
+            "width: 500px;",
+            "width: 125px; flex-basis: calc-size(max-content, size * 1.2);",
+            "<div style=\"width: 20px; height: 7px;\"></div>",
+        );
+        assert!((w - 24.0).abs() < 0.5, "got {w}");
+    }
+
+    #[test]
+    fn k230_flex_basis_bare_keyword_slot() {
+        // css-flexbox-1 §7.1.1：裸 min-content basis 经写面捕获槽（converter
+        // 关键字塌 length(0) 不再落 0）——内容 min 20。
+        let (w, _) = k230_flex_target_size(
+            "width: 500px;",
+            "width: 125px; flex-basis: min-content;",
+            "<div style=\"width: 20px; height: 7px;\"></div>",
+        );
+        assert!((w - 20.0).abs() < 0.5, "got {w}");
+    }
+
+    #[test]
+    fn k230_flex_basis_auto_chain_reads_resolved_size_slot() {
+        // css-flexbox-1 §9.9：auto basis＝已解析主轴尺寸属性——size 槽先行解析
+        // 后 basis auto 链读其值（w=20×1.5=30 → fb=30+14=44；电池 row
+        // calc-size(auto,×1.5)×calc-size(auto,+14px) 键同构）。
+        let (w, _) = k230_flex_target_size(
+            "width: 500px;",
+            "width: calc-size(auto, size * 1.5); flex-basis: calc-size(auto, size + 14px);",
+            "<div style=\"width: 20px; height: 7px;\"></div>",
+        );
+        assert!((w - 44.0).abs() < 0.5, "got {w}");
+    }
+
+    #[test]
+    fn k230_flex_basis_content_text_only_content_height() {
+        // css-sizing-3 §5.2：纯文本盒（R4355 首趟盒树无裸文本盒）intrinsic 内
+        // 容高＝首趟行盒内容高（行高 20px 显式定值）——basis 0 化不再塌（电池
+        // 列页 ×sum 全零根因钉）：20×1.6+23 = 55。
+        let (_, h) = k230_flex_target_size(
+            "flex-direction: column; height: 200px;",
+            "height: 50px; flex-basis: calc-size(content, size * 1.6 + 23px);",
+            "hello",
+        );
+        assert!((h - 55.0).abs() < 0.5, "got {h}");
+    }
+
+    #[test]
+    fn k230_flex_basis_stretch_regression_anchor() {
+        // 旧行为锚：stretch basis/2-10% 于 500px 容器 = 200（k230 前已绿，
+        // 内容基臂不波及 stretch）。
+        let (w, _) = k230_flex_target_size(
+            "width: 500px;",
+            "width: 125px; flex-basis: calc-size(stretch, size / 2 - 10%);",
+            "<div style=\"width: 20px; height: 7px;\"></div>",
+        );
+        assert!((w - 200.0).abs() < 0.5, "got {w}");
     }
 }
