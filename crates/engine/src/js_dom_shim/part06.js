@@ -8692,7 +8692,7 @@
             var _cvIsName = String(options.is);
             var _cvEntryC = globalThis.__zwCERegistryLookup(_cvIsName, 'canvas');
             if (_cvEntryC && typeof _cvEntryC.ctor === 'function' && _cvEntryC.ctor.prototype) {
-              _ceRunCtor(_cvEntryC.ctor, _zwCvEl);
+              _ceRunCtor(_cvEntryC.ctor, _zwCvEl, true);
               _zwCvEl.setAttribute('is', _cvIsName);
             }
           } catch (_eCvCbi) {}
@@ -8760,7 +8760,7 @@
           ? globalThis.__zwCERegistryLookup(_wcIsName, _wcLc) : null;
         var _r90Ctor = _wcEntry ? _wcEntry.ctor : globalThis.customElements.get(_wcLc);
         if (typeof _r90Ctor === 'function' && _r90Ctor.prototype) {
-          _ceRunCtor(_r90Ctor, el);
+          _ceRunCtor(_r90Ctor, el, true);
           if (_wcIsName != null && typeof el.setAttribute === 'function') {
             try { el.setAttribute('is', _wcIsName); } catch (_eIsAttr) {}
           }
@@ -8779,7 +8779,7 @@
           }
           if (!_wcEntryS) _wcEntryS = _ceTbl[_wcLcS] || null;
           if (_wcEntryS && typeof _wcEntryS.ctor === 'function' && _wcEntryS.ctor.prototype) {
-            _ceRunCtor(_wcEntryS.ctor, el);
+            _ceRunCtor(_wcEntryS.ctor, el, true);
             if (_wcIsNameS != null && typeof el.setAttribute === 'function') {
               try { el.setAttribute('is', _wcIsNameS); } catch (_eIsAttrS) {}
             }

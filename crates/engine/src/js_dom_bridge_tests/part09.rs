@@ -1474,6 +1474,82 @@ fn test_popover_target_connectivity_k117g() {
 }
 
 #[test]
+fn test_custom_element_upgrade_failure_k117h() {
+    // k117h：custom element 升级失败原型面分歧（spec custom-elements.html
+    // #upgrade-a-custom-element catch 段 + WPT 双页定谳）。**autonomous**（tag 不在
+    // HTML 元素接口表）升级抛错 → 所有升级面对称回滚 HTMLUnknownElement 面
+    //（WPT upgrade-custom-element-error-event createElement 形 + parser-fallsback-
+    // to-unknown-element parse 形双钉）；**customized built-in**（tag 在表）升级
+    // 抛错 → 不回滚（保留已置换 custom 原型，WPT customized-built-in-constructor-
+    // exceptions parse 形 `<video is>` 钉 instanceof MyCustomVideo true）。附加面：
+    // ctor return 非 Element object 视同 throw 进失败臂（parser-fallsback return
+    // Text/non-Element 双钉）；失败异常经 window error 事件上报（event.error 承载）。
+    // k111 暗雷（s10k133）同域：升级失败上报 target 须定向 definition realm——
+    // 主文档 define 无 realm 印记走主窗路径，本钉只验主窗事件面（iframe realm
+    // 定向由 WPT 常驻 corpus upgrade-custom-element-error-event 2P 守护）。
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
+        "<html><body>\
+         <my-walk-thr></my-walk-thr>\
+         <video is='vid-walk-thr' id='vidWalkThr'></video>\
+         </body></html>"
+            .to_string(),
+    ));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
+    let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+
+    // ① autonomous parse 形升级抛错 → walk 面回滚 HTMLUnknownElement（②）；③
+    //    customized parse 形升级抛错 → 保留 MyVideo 原型（不回滚）。
+    let out = sandbox
+        .execute(
+            "var parts = [];\
+             self.addEventListener('error', function (ev) {\
+               parts.push('err:' + (ev.error instanceof Error));\
+             });\
+             class WalkThr extends HTMLElement { constructor() { super(); throw new Error('walk-boom'); } }\
+             customElements.define('my-walk-thr', WalkThr);\
+             var wEl = document.querySelector('my-walk-thr');\
+             parts.push('walk:' + (wEl instanceof HTMLUnknownElement));\
+             class VidThr extends HTMLVideoElement { constructor() { super(); throw new Error('vid-boom'); } }\
+             customElements.define('vid-walk-thr', VidThr, { extends: 'video' });\
+             var vEl = document.getElementById('vidWalkThr');\
+             parts.push('vidCustom:' + (vEl instanceof VidThr));\
+             parts.push('vidBuiltin:' + (vEl instanceof HTMLVideoElement));\
+             // ④ autonomous createElement 升级抛错 → createElement 面回滚（对称）。
+             class CreateThr extends HTMLElement { constructor() { super(); throw new Error('create-boom'); } }\
+             customElements.define('my-create-thr', CreateThr);\
+             var cEl = document.createElement('my-create-thr');\
+             parts.push('create:' + (cEl instanceof HTMLUnknownElement));\
+             // ⑤ ctor return 非 Element object → 视同 throw 失败臂（unknown 面）。
+             class RetText extends HTMLElement { constructor() { super(); return document.createTextNode('x'); } }\
+             customElements.define('my-ret-text', RetText);\
+             var rEl = document.createElement('my-ret-text');\
+             parts.push('retText:' + (rEl instanceof HTMLUnknownElement));\
+             parts.join('|');",
+        )
+        .unwrap()
+        .value;
+    // 实际 9 段＝4 次升级失败各自**同步**派发 error 事件（_zwReportListenerError
+    // 在升级失败臂内联调用，spec #upgrade-a-custom-element catch 段同步 report），
+    // 4 个 err:true 即 event.error instanceof Error 的逐相证据。
+    assert_eq!(
+        out,
+        "err:true|walk:true|err:true|vidCustom:true|vidBuiltin:true|err:true|create:true|err:true|retText:true",
+        "k117h 升级失败原型面：autonomous walk/createElement 对称回滚 unknown、customized 保留 custom 原型、ctor return 非 Element 视同 throw、每相升级失败同步派发 error 事件（event.error 承载）"
+    );
+}
+
+#[test]
 fn test_form_reflected_idl_attrs_r2839() {
     // R2839：HTMLFormElement 反射 IDL 属性（action/method/enctype/target）——form 序列化 / AJAX 提交库
     // 读 form.action/form.method 构提交请求。action/target 纯串反射；method/enctype 小写归一 + spec 默认。

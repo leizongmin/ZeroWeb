@@ -4216,13 +4216,37 @@
           // ==/=> 形态才算赋值（`x == y` 比较语句、`x => y` 箭头参数排除）。
           var _k70Imp = /^([A-Za-z_$][\w$]*)\s*=(?![=>])/.exec(rest206);
           if (_k70Imp) nm206 = _k70Imp[1];
+          // 刀117h：成员赋值臂——`self.X = ...` / `window.X = ...` 行首形态（WPT
+          // upgrade-custom-element-error-event 的 srcdoc
+          // `self.MyElement = class extends HTMLElement {...}`：with(win) 下属性
+          // 自然落 win，但裸名臂正则不命中 `self.` 前缀 → ctor 无 _zwRealmWin 印记
+          // → 升级抛错上报无法定向 definition realm global（errorEvent.target
+          // === w 断言落空）。本臂只提取名字供**印记后缀**（属性写入由脚本体
+          // 自带）；bare 臂语义不变。
+          if (!_k70Imp) {
+            var _k117hMem = /^(?:self|window)\.([A-Za-z_$][\w$]*)\s*=(?![=>])/.exec(rest206);
+            if (_k117hMem) nm206 = 'self.' + _k117hMem[1];
+          }
         }
       }
       if (nm206 && /^[A-Za-z_$][\w$]*$/.test(nm206)) names206[nm206] = 1;
+      else if (nm206 && /^self\.[A-Za-z_$][\w$]*$/.test(nm206)) names206[nm206] = 1;
     }
     var exportSuffix206 = '';
     for (var k206 in names206) {
       if (Object.prototype.hasOwnProperty.call(names206, k206)) {
+        // 刀117h：成员赋值形态（`self.X = ...`）——属性已由脚本体落 win（self=win
+        // 形参），此处只补 realm 印记（裸名臂的 window["X"]= 导出会重复写同一值，
+        // 等价但冗余；且 bare 形态的 typeof 守卫在 X 未定义时静默跳过，成员形态
+        // 须读 self["X"]）。印记对象与 bare 臂同形：_zwRealmWin + __zwRealmOf。
+        if (/^self\./.test(k206)) {
+          var _k117hName = k206.slice(5);
+          exportSuffix206 += ';try{if(self["' + _k117hName + '"]!==undefined&&self["' + _k117hName + '"]!==null){' +
+            'self["' + _k117hName + '"]._zwRealmWin=window;' +
+            'if(!globalThis.__zwRealmOf)globalThis.__zwRealmOf=new globalThis.Map();' +
+            'globalThis.__zwRealmOf.set(self["' + _k117hName + '"],window);}}catch(_zwE206m){}';
+          continue;
+        }
         // 刀70：导出值 realm 印记——srcdoc 顶层 function/隐式赋值产物的 callback
         // 关联 realm 按 win 印记定向（part03/part05 fire 点 _r187Stamp 读取 +
         // R372 per-realm in-flight 臂；Event-dispatch-throwing-multiple-globals

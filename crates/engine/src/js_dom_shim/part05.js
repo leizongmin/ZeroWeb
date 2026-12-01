@@ -5019,7 +5019,7 @@
           if (_k117fReg && _k117fReg !== globalThis.customElements
               && typeof _k117fReg.get === 'function' && typeof _ceRunCtor === 'function') {
             var _k117fCtor = _k117fReg.get(local);
-            if (typeof _k117fCtor === 'function') _ceRunCtor(_k117fCtor, el);
+            if (typeof _k117fCtor === 'function') _ceRunCtor(_k117fCtor, el, true);
           }
         }
       } catch (_e117fce) {}
@@ -7362,6 +7362,22 @@
         if (!Object.prototype.hasOwnProperty.call(_r181Table, _r181Tag)) continue;
         var _r181Ctor = globalThis[_r181Table[_r181Tag]];
         if (typeof _r181Ctor === 'function') win[_r181Table[_r181Tag]] = _r181Ctor;
+      }
+      // 刀117h：无 tag 映射接口转发补全——__zwHtmlTagIface 值集只含有专属 tag 的
+      // 接口；HTMLUnknownElement 是 spec fallback 接口（HTML 元素表外 localName，
+      // 无专属 tag）不在值集 → iframe realm `w2.HTMLUnknownElement` undefined
+      //（upgrade-custom-element-error-event 的 `elem instanceof
+      // w2.HTMLUnknownElement` 炸 "Right-hand side of 'instanceof' is not an
+      // object"；主窗由 part03 接口清单循环直装不受影响）。全清单幂等补转
+      //（win 上已缺的才补，不覆盖既有）。
+      // https://html.spec.whatwg.org/multipage/dom.html#htmlunknownelement
+      if (typeof _zwHtmlElementIfaces !== 'undefined' && _zwHtmlElementIfaces && _zwHtmlElementIfaces.length) {
+        for (var _k117hFi = 0; _k117hFi < _zwHtmlElementIfaces.length; _k117hFi++) {
+          var _k117hFn = _zwHtmlElementIfaces[_k117hFi];
+          if (win[_k117hFn] === undefined && typeof globalThis[_k117hFn] === 'function') {
+            win[_k117hFn] = globalThis[_k117hFn];
+          }
+        }
       }
     } catch (_e181w) {}
     // s376（wptfyi-runtime DC-2）：JS 内建转发面——$262.createRealm().global 的 JS

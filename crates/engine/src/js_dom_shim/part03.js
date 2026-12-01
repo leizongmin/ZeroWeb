@@ -14406,6 +14406,45 @@
   // js-dom M3 R94：对既有元素执行用户 ctor 体（Proxy-ctor 桥）。设 `_zwCeExisting = el`（HTMLElement
   // hook 的 super() 返回它 → this=el）→ `new ctor()` → finally 清（ctor 抛错防泄漏到后续 new）。
   // derived ctor（`class X extends HTMLElement`）：super() 消费 existing，用户体以 this=el 执行——
+  // 刀117h：ctor → definition realm global 反查（升级抛错上报定向）。R206 导出印记
+  //（`_zwRealmWin` own 槽 / `__zwRealmOf` Map，part01 刀70/117h 双臂盖章）优先——
+  // srcdoc 顶层 `self.MyElement = class ...` 成员赋值形态由 117h 成员臂补印。无印记
+  //（主文档 define、shim 内建接口）返 null → 主窗路径（s358 既有语义不变）。
+  function _k117hCtorRealmWin(ctor) {
+    try {
+      if (ctor && ctor._zwRealmWin && typeof ctor._zwRealmWin.dispatchEvent === 'function') {
+        return ctor._zwRealmWin;
+      }
+    } catch (_e117hCw) {}
+    try {
+      var _map117h = globalThis.__zwRealmOf;
+      if (_map117h && typeof _map117h.get === 'function') {
+        var _w117h = _map117h.get(ctor);
+        if (_w117h && typeof _w117h.dispatchEvent === 'function') return _w117h;
+      }
+    } catch (_e117hCm) {}
+    return null;
+  }
+  // 刀117h：升级失败原型回滚目标。**autonomous**（tag 不在 HTML 元素接口表——
+  // hyphen 自定名）升级抛错回滚到 HTMLUnknownElement.prototype（spec fallback 面；
+  // WPT upgrade-custom-element-error-event〔createElement 形〕与 parser-fallsback-
+  // to-unknown-element〔parse 形〕双页钉死——两升级面行为对称）。**customized
+  // built-in**（tag 在表）升级抛错**不回滚**（保留已置换的 custom 原型——WPT
+  // customized-built-in-constructor-exceptions 的 parse 形 `<video is>` 钉
+  // `instanceof MyCustomVideo` true；#upgrades catch 段只「catch, report, return」，
+  // #concept-create-element 对 customized 面无回滚钉）。返 null＝不回滚。
+  function _k117hRollbackProto(el) {
+    var _tg = '';
+    try { _tg = String(el.localName || el.tagName || '').toLowerCase(); } catch (_eTg117h) { _tg = ''; }
+    try {
+      var _mapTbl = globalThis.__zwHtmlTagIface;
+      if (_mapTbl && _tg && _mapTbl[_tg]) return null;
+    } catch (_eTbl117h) {}
+    if (globalThis.HTMLUnknownElement && globalThis.HTMLUnknownElement.prototype) {
+      return globalThis.HTMLUnknownElement.prototype;
+    }
+    return globalThis.HTMLElement ? globalThis.HTMLElement.prototype : null;
+  }
   // spec「upgrade a custom element」的 JS 层等价物。function ctor：`new` 建 fresh this 不经 super()，
   // hook 不消费 → 对 function ctor 回落 `ctor.call(el)`（非 class 可 .call 注入 this）。两者都
   // try/catch 吞异常（升级失败不中断页面脚本，与既有 best-effort 升级语义一致）。返回 el（无论
@@ -15135,7 +15174,11 @@
     _zwInstallInternalsAria117();
     return obj117;
   }
-  function _ceRunCtor(ctor, el) {
+  // 第三参 rollbackOnThrow（刀117h v4 后不再控制回滚——回滚条件内嵌
+  // _k117hRollbackProto 的 autonomous 判定，所有升级面对称）；保留形参位兼容
+  // createElement 面调用点。历史：v1 无条件回滚／v3 仅 createElement 面回滚均被
+  // cbie/parser-fallsback 双页分歧证伪，v4 终形见 _k117hRollbackProto 头注。
+  function _ceRunCtor(ctor, el, rollbackOnThrow) {
     // 先查章、先盖章再执行 ctor 体（spec：ctor 执行前已置 custom 态——ctor 体内同步再入
     // 升级面不重放）。el 恒为对象（walk/创建面只传元素节点），WeakMap 读写不触及元素自身
     // trap，不会抛。
@@ -15168,14 +15211,49 @@
     // 升级无重试由上方 _ceUpgraded 章门承载（spec definition-null 步的面内等价）。
     if (/^\s*class[\s{]/.test(src)) {
       var _eS358Ctor = null;
+      var _eS358Ret = null;
+      // 刀117h：existing **栈式保存恢复**（标量覆盖伪影修复）——ctor 体在 super()
+      // 之前嵌套 createElement（WPT registries/Construct「creating an element from
+      // another registry **before** or after super call」）时，嵌套 _ceRunCtor 覆盖
+      // _zwCeExisting 使外层 super() 落空走 WC-M1 new.target 新造臂 → ctor 返回
+      // this≠升级目标 el → v5 return 检查误判 return-override 触发回滚（REG 实证）。
+      // 保存外层 existing、finally 恢复——super() 延迟消费时序保住，嵌套/外层两段
+      // 注入各自成立（真 realm 注入不受 in-flight 标量限制的近似收窄）。
+      var _k117hPrevExisting = _zwCeExisting;
       _zwCeExisting = el;
-      try { new ctor(); } catch (_eNew) { _eS358Ctor = _eNew; } finally { _zwCeExisting = null; }
+      try { _eS358Ret = new ctor(); } catch (_eNew) { _eS358Ctor = _eNew; } finally { _zwCeExisting = _k117hPrevExisting; }
+      // 刀117h：ctor 返回非本元素 object 型失败面（derived ctor 显式 return 另一
+      // object 覆写 this——spec #upgrade-a-custom-element「returns a value that is
+      // not the same element」视同 throw 进失败臂（回滚 autonomous + report）。
+      // primitive return 按语义被忽略（返 this=el）无涉。FIXME: 精确异常类型
+      //（InvalidStateError vs TypeError）语料未钉，取 TypeError 近似。
+      if (!_eS358Ctor && _eS358Ret && typeof _eS358Ret === 'object' && _eS358Ret !== el) {
+        _eS358Ctor = new TypeError("custom element constructor returned a value that is not the element being upgraded");
+      }
       if (_eS358Ctor) {
-        try { globalThis._zwReportListenerError(_eS358Ctor, null); } catch (_eS358rp) {}
+        // 刀117h：升级失败原型回滚——autonomous（_k117hRollbackProto 返 fallback 面）
+        // 所有升级面对称回滚（createElement 形 WPT upgrade-custom-element-error-event
+        // + parse 形 parser-fallsback-to-unknown-element 双页钉）；customized built-in
+        // 返 null 不回滚（cbie 页 parse 形钉 custom 原型保留）。
+        // https://html.spec.whatwg.org/multipage/custom-elements.html#upgrade-a-custom-element
+        try {
+          var _k117hUnk = _k117hRollbackProto(el);
+          if (_k117hUnk && Object.getPrototypeOf(el) !== _k117hUnk) {
+            Object.setPrototypeOf(el, _k117hUnk);
+          }
+        } catch (_e117hRb) {}
+        try { globalThis._zwReportListenerError(_eS358Ctor, _k117hCtorRealmWin(ctor)); } catch (_eS358rp) {}
       }
     } else {
       try { ctor.call(el); } catch (_eCall) {
-        try { globalThis._zwReportListenerError(_eCall, null); } catch (_eS358rp2) {}
+        // 刀117h：function ctor 同语义（autonomous 回滚、customized 保留）。
+        try {
+          var _k117hUnkF = _k117hRollbackProto(el);
+          if (_k117hUnkF && Object.getPrototypeOf(el) !== _k117hUnkF) {
+            Object.setPrototypeOf(el, _k117hUnkF);
+          }
+        } catch (_e117hRbF) {}
+        try { globalThis._zwReportListenerError(_eCall, _k117hCtorRealmWin(ctor)); } catch (_eS358rp2) {}
       }
     }
     // R3274 + spec「upgrade a custom element」enqueue step：升级时对**已存在**的 observed
