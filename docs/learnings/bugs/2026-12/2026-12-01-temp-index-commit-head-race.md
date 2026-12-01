@@ -24,6 +24,7 @@
    ```
 3. **提交后核 diff 形状**：`git show --stat HEAD` 必须只含预期文件、预期增删方向（本例应为 +11/−0 纯插入）；出现大面积删除即为树基竞态现场。
 4. **事故修复**（未 push 时）：`git update-ref refs/heads/main <好提交>` 退枝（不触共享 index/worktree），再以正确树基重建提交；坏提交仅 reflog 可考。已 push 则需显式披露并按仓库规则处理，禁止 force push。
+5. **手术收尾主 index 对齐**（k214 判例，2026-12-01 晚）：首次试手失败改走 temp index 重建后，**主 index 常被留在旧基树态**——本例坏 graft 弃用后主 index 仍持旧基 blob（staged 形＝对 HEAD 纯回滚他流刚落库 docs −52/−2/−4，与坏 graft diff 逐位吻合），下一裸 commit 者即复发回滚。收尾必做二者之一：受影响路径 `git restore --staged`（index:=HEAD，worktree 不触、内容零变化），或 `git status --porcelain` 三方对账确认 staged 区不含「对 HEAD 纯删除他流内容」形；发现即排并在共享 NOTES 留痕（多化身可能同时排雷，checkout HEAD -- 与 restore --staged 在 worktree==HEAD 时幂等收敛，无害）。
 
 ## 关联判例
 
