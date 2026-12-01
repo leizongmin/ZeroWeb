@@ -960,8 +960,14 @@
   // 派发 beforetoggle(cancelable, closed→open)，preventDefault → 中止不显；加 top-layer；派发 toggle(closed→open)。
   // headless 无真渲染层级 / paint（rendering 流域 defer）——仅 JS-observable 状态 + 事件。light-dismiss / auto
   // 关闭其他 popover / popovertarget 按钮 defer；show 前校验元素仍连接到当前文档。
-  function _zwShowPopover(key, sel, handle) {
-    var _pivSrc = _zwPopoverTakeInvokerSourceR4400(key); // 刀107：invoker 命令源 take-at-entry（dialog R4400 同形）
+  // 刀109（wptfyi-html，2026-12-01）：第 4 参 explicitSource——showPopover(options) 的
+  // ShowPopoverOptions.source（HTML §popover「show popover」steps：options["source"]
+  // 存在非 null → 以之为 invoker source 派 beforetoggle/toggle；popover-toggle-source
+  // 语料「showPopover() with source」断言面）。非 null 优先于 invoker command store
+  // take（store 仍被消费，防泄漏语义保持）；无参/null 走 store 路径不变。
+  function _zwShowPopover(key, sel, handle, explicitSource) {
+    var _pivSrcStore = _zwPopoverTakeInvokerSourceR4400(key); // 刀107：invoker 命令源 take-at-entry（dialog R4400 同形）
+    var _pivSrc = (explicitSource != null) ? explicitSource : _pivSrcStore;
     if (_zwReadPopover(sel, handle) === null) throw new DOMException('showPopover: not a popover element', 'InvalidStateError');
     if (!_zwIsConnected(sel, handle)) throw new DOMException('showPopover: element is not connected', 'InvalidStateError');
     if (_zwTopLayer[key]) throw new DOMException('showPopover: already showing', 'InvalidStateError');
@@ -2113,11 +2119,27 @@
     var actionRaw = typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(trigger, 'popovertargetaction') : __zw_get_attr(trigger, 'popovertargetaction');
     var action = String(actionRaw || 'toggle').toLowerCase();
     if (action !== 'show' && action !== 'hide' && action !== 'toggle') action = 'toggle';
+    // 刀109：popovertarget 按钮激活携 invoker source（spec popover target activation
+    // steps——source = retarget(invoker, target)；toggle/show/hide 显式 action 同源。
+    // popover-toggle-source 语料 popovertarget 按钮案 openSource/closeSource 断言面，
+    // 刀107 只接通 command 按钮通道、本刀补 popovertarget 通道）。key 取 popover
+    // proxy 的 canonical 形（__zwSelector/__zwHandle → _elKey，_ceConnKeyFor 同款），
+    // 与 show/hide/toggle 核心入口 take 的 key 同形对齐。
+    var _p109Key = '';
+    try { _p109Key = _elKey(popoverEl.__zwSelector, popoverEl.__zwHandle) || ''; } catch (_e109k) { _p109Key = ''; }
     try {
+      if (_p109Key) {
+        var _p109Invoker = (typeof _makeProxy === 'function') ? _makeProxy(trigger, null) : null;
+        _zwPopoverInvokerSourceR4400[_p109Key] = _zwK107RetargetInvokerSource(_p109Invoker, popoverEl);
+      }
       if (action === 'show') popoverEl.showPopover();
       else if (action === 'hide') popoverEl.hidePopover();
       else popoverEl.togglePopover();
-    } catch (_e) {} // InvalidStateError（已 showing show / 未 showing hide / target 非 popover）spec no-op
+    } catch (_e) {
+      // InvalidStateError（已 showing show / 未 showing hide / target 非 popover）spec
+      // no-op；take-at-entry 已消费 store，兜底清理（command 路径 catch 同形）。
+      if (_p109Key) { try { delete _zwPopoverInvokerSourceR4400[_p109Key]; } catch (_e109d) {} }
+    }
   }
   // R4400（M2 切片 24，2026-10-22）：Invoker Commands API——click 默认动作（popovertarget
   // 同位、紧随其后）。button 祖先链（含自身）commandfor(id) 关联目标元素 + command 属性。

@@ -6181,15 +6181,44 @@
         // top-layer 成员集 `_zwTopLayer`（key→true 即 showing）。togglePopover 翻转。详见 `_zwShowPopover/_zwHidePopover`。
         // https://html.spec.whatwg.org/multipage/popover.html#dom-showpopover
         if (prop === 'showPopover') {
-          return function () { _zwShowPopover(key, sel, handle); };
+          // 刀109：spec showPopover(options)——ShowPopoverOptions.source（non-nullable
+          // Element，https://html.spec.whatwg.org/multipage/popover.html#dom-showpopover）
+          // 作 invoker source（popover-toggle-source 语料「showPopover() with source」）。
+          // WebIDL dict 形：成员值 undefined 等价缺失；null 对 non-nullable Element 转换
+          // 抛 TypeError（imperative-invokers「null isn't a valid Element」钉面）。缺省 →
+          // store take 路径不变（invoker command 激活面零变化）。
+          return function (options) {
+            var explicitSrc = null;
+            if (options != null && typeof options === 'object' && options.source !== undefined) {
+              var _r109V = options.source;
+              if (_r109V == null || typeof _r109V !== 'object' || _r109V.nodeType !== 1) {
+                throw new globalThis.TypeError("Failed to read the 'source' property from 'ShowPopoverOptions': The provided value is not of type 'Element'.");
+              }
+              explicitSrc = _r109V;
+            }
+            _zwShowPopover(key, sel, handle, explicitSrc);
+          };
         }
         if (prop === 'hidePopover') {
           return function () { _zwHidePopover(key, sel, handle); };
         }
         if (prop === 'togglePopover') {
-          return function () {
+          // 刀109：togglePopover(options)——spec union(boolean or TogglePopoverOptions)：
+          // boolean true = force（force 强制开合语义面本刀未接 FIXME——语料 togglePopover
+          // (true) 断言 relatedNode 联动，独立下刀候选）；dict.source 同 showPopover 形
+          //（undefined=缺省走 store take；null/非 Element → TypeError，imperative-invokers
+          //「null isn't a valid Element」togglePopover({source:null}) 半案钉面）。
+          return function (options) {
+            var explicitSrc = null;
+            if (options != null && typeof options === 'object' && options.source !== undefined) {
+              var _r109T = options.source;
+              if (_r109T == null || typeof _r109T !== 'object' || _r109T.nodeType !== 1) {
+                throw new globalThis.TypeError("Failed to read the 'source' property from 'TogglePopoverOptions': The provided value is not of type 'Element'.");
+              }
+              explicitSrc = _r109T;
+            }
             if (_zwTopLayer[key]) _zwHidePopover(key, sel, handle);
-            else _zwShowPopover(key, sel, handle);
+            else _zwShowPopover(key, sel, handle, explicitSrc);
           };
         }
         // R3290：HTMLDialogElement 三方法（show/showModal/close）。仅向 dialog proxy 暴露，
