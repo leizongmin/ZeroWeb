@@ -1290,7 +1290,29 @@ pub(crate) fn shrink_inline_blocks_to_content(
                 flex_intrinsic.unwrap_or(0.0)
             };
             let frame = box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
-            let content_max_w = (intrinsic_border_box - frame).max(0.0);
+            // k201 wave3（css-sizing-3 §5.1 min-content used value）：width:min-content 的
+            // inline-block 收缩目标换**真 min-content**（R5036 域测量，border-box 口径）。
+            // R4389 旧口径对全部 content 关键字写 max-content 近似——彼时 sizing walk 未接
+            // inline-block、taffy 塌 frame，近似是唯一可用值；k201 起 walk 已把真值写入
+            // taffy（keyword-sizes-on-inline-block width:min-content 三案 30/70/110 在
+            // merge 重跑后正确，本臂 R4389 回写打回 70/150/230）。测得 ≤0 退化旧近似
+            //（空内容语义由 R4033/R4406 carve-out 管界）。width:max-content 保持 max-content；
+            // width:fit-content（裸形经 parser 映射 MaxContent）不改——available-space cap
+            // 独立子问题（本 pass 无 CB 宽上下文）。
+            let content_max_w = if box_node
+                .node_id
+                .and_then(|id| styles.get(&id))
+                .is_some_and(|s| matches!(s.width, LengthValue::MinContent))
+            {
+                let min_w = crate::intrinsic_sizing::block_min_content_width(box_node, doc, styles);
+                if min_w > 0.5 {
+                    (min_w - frame).max(0.0)
+                } else {
+                    (intrinsic_border_box - frame).max(0.0)
+                }
+            } else {
+                (intrinsic_border_box - frame).max(0.0)
+            };
             // R4033（CSS2 §10.3.9 shrink-to-fit）：空内容 inline-block（content_max_w=0）
             // 的 shrink 目标 = frame（padding+border）而非跳过——旧 `> 0.0` guard 使
             // 「只有边框/padding 的 inline-block」保持 taffy 拉伸宽，边框画在拉伸盒右缘
