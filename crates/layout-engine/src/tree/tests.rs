@@ -2035,3 +2035,54 @@ fn bfc_inline_margin_inline_block_taffy_isolation() {
         style.overflow.y
     );
 }
+
+/// R5512（css-sizing-4 §5.2 stretch-fit）：replaced 元素 min/max stretch 不是 definite
+/// 长度——树期替换约束表不得当 definite 钳制 size。旧径 resolve(Stretch) 落 other_px
+/// 归 0，把 canvas max-inline-size:stretch 钳到 0.5 地板（content 0.5+frame→11×11 塌缩；
+/// css-sizing/stretch 电池 +8 F2P）。布局期钳制由 converter R4224 percent(1.0) +
+/// postprocess stretch 臂承担。
+#[test]
+fn r5512_replaced_stretch_max_not_definite_in_constraint_table() {
+    let mut doc = Document::new();
+    let root = doc.root();
+    let html = doc.create_element("html");
+    doc.append_child(root, html).unwrap();
+    let body = doc.create_element("body");
+    doc.append_child(html, body).unwrap();
+    let canvas = doc.create_element("canvas");
+    doc.append_child(body, canvas).unwrap();
+
+    let mut styles = HashMap::new();
+    let mut canvas_style = ComputedStyle::default();
+    canvas_style.width = LengthValue::Px(55.0);
+    canvas_style.height = LengthValue::Px(20.0);
+    canvas_style.max_width = LengthValue::Stretch;
+    styles.insert(canvas, canvas_style);
+
+    let (taffy_tree, _root_id, taffy_to_dom) = build_layout_tree(
+        &doc,
+        &styles,
+        800.0,
+        600.0,
+        std::collections::HashMap::new(),
+        std::collections::HashMap::new(),
+    );
+    let canvas_taffy = find_taffy_for_dom(&taffy_to_dom, canvas);
+    let style = taffy_tree.style(canvas_taffy).unwrap();
+    assert_eq!(
+        style.size.width,
+        taffy::style::Dimension::length(55.0),
+        "max-inline-size:stretch 非 definite——树期不得钳制声明宽 55（R5512 塌 0.5 回归）: {:?}",
+        style.size.width
+    );
+    assert_eq!(
+        style.size.height,
+        taffy::style::Dimension::length(20.0),
+        "同上高度侧: {:?}",
+        style.size.height
+    );
+    assert!(
+        resolve_tree_definite_real_length(&LengthValue::Stretch, &ComputedStyle::default()).is_none(),
+        "resolve_tree_definite_real_length(Stretch) 应为 None（非 definite）"
+    );
+}

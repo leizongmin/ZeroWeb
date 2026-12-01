@@ -117,11 +117,15 @@ fn is_html_list_item(doc: &Document, dom_id: NodeId) -> bool {
 
 pub(crate) fn resolve_tree_definite_real_length(value: &LengthValue, style: &ComputedStyle) -> Option<f32> {
     match value {
+        // R5512（css-sizing-4 §5.2 stretch-fit）：stretch 非 definite——used 值期对 CB
+        // 解析（converter percent(1.0) + postprocess stretch 臂承担），树期不得返回
+        // 定值（resolve_length(Stretch)=0 会以伪 definite 污染 transferred/R4163 等臂）。
         LengthValue::Auto
         | LengthValue::Percentage(_)
         | LengthValue::MinContent
         | LengthValue::MaxContent
-        | LengthValue::FitContent(_) => None,
+        | LengthValue::FitContent(_)
+        | LengthValue::Stretch => None,
         LengthValue::Px(v) if *v == f64::INFINITY => None,
         other => {
             let font_size_px = zero_style_system::computed::resolve_length(&style.font_size, 16.0, None, None);
@@ -2277,14 +2281,20 @@ fn apply_replaced_min_max_constraint_table(
     stored_is_content_intrinsic: bool,
 ) {
     use zero_css_parser::values::LengthValue;
-    // 提取 definite min/max（Auto/百分比/关键字 → None）。
+    // 提取 definite min/max（Auto/百分比/关键字/stretch → None）。
+    // R5512（css-sizing-4 §5.2 stretch-fit）：stretch 不是 definite 长度——used 值期
+    // 对 CB 可用空间解析（converter R4224/R4237 映射 percent(1.0) 交 taffy 钳制 +
+    // postprocess stretch 臂做 CB 感知修正）。此处若按 definite 处理会落 other_px
+    // 归 0，把替换元素 size 钳到 0.5 地板（canvas/img max-inline-size:stretch 塌
+    // 0.5×0.5→11×11 实证）。
     let resolve = |v: &LengthValue| -> Option<f32> {
         match v {
             LengthValue::Auto
             | LengthValue::Percentage(_)
             | LengthValue::MinContent
             | LengthValue::MaxContent
-            | LengthValue::FitContent(_) => None,
+            | LengthValue::FitContent(_)
+            | LengthValue::Stretch => None,
             LengthValue::Px(p) if *p == f64::INFINITY => None,
             other => zero_style_system::computed::resolve_length(other, 16.0, None, None)
                 .is_finite()
