@@ -1,7 +1,7 @@
 # s10k137 · 刀118 电池收账：throw-on-dynamic-markup-insertion counter 面＋3-arg open 导航＋frameElement
 
-- 刀体：commit `de8d3a04f`（part03 write/open/close counter 门＋write 解析产物同步构造走查＋3-arg open 导航臂；part01 顶层 frameElement null getter）。
-- 终形 bin：`/tmp/k118-arm.bin` md5 `6367c1c3dc352fe2072cc3d3fc03ee89`（发射器内嵌 md5＋HEAD `de8d3a04f`＋特征字节 `_zwThrowOnDynK118`×7 三重断言）；对照 bin `/tmp/k117state-arm.bin` md5 `8eece6607ba0d5d37d35ff426555083c`（HEAD~1 两 shim 文件 checkout 重建，树回滚后 `git status` 零残留）。
+- 刀体：commit `5ba6886f5`（发射时号 `de8d3a04f`，push 前 pull --rebase 并入上游刀115/k209 两 commit 重放重写号，两 shim 文件 blob 恒等——part03 write/open/close counter 门＋write 解析产物同步构造走查＋3-arg open 导航臂；part01 顶层 frameElement null getter；电池判读域＝发射时树，同窗上游刀115（GlobalEventHandlers on* 面）/k209（aspect-ratio）为兄弟席各自收账域，hunk 域与本刀不相交）。
+- 终形 bin：`/tmp/k118-arm.bin` md5 `6367c1c3dc352fe2072cc3d3fc03ee89`（发射器内嵌 md5＋HEAD `de8d3a04f`＝发射时号＋特征字节 `_zwThrowOnDynK118`×7 三重断言）；对照 bin `/tmp/k117state-arm.bin` md5 `8eece6607ba0d5d37d35ff426555083c`（发射时 HEAD~1 两 shim 文件 checkout 重建，树回滚后 `git status` 零残留）。
 
 ## 刀面四件
 
