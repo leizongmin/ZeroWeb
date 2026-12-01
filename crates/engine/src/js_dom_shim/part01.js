@@ -9644,16 +9644,22 @@
     afterprint: 1, beforeprint: 1, beforeunload: 1, hashchange: 1, languagechange: 1,
     message: 1, messageerror: 1, offline: 1, online: 1, pagehide: 1, pageshow: 1,
     popstate: 1, rejectionhandled: 1, storage: 1, unhandledrejection: 1, unload: 1,
+    // 刀115：pagereveal/pageswap 补齐（语料 interfaces/html.idl WindowEventHandlers
+    // 18 成员对账——R107/M2-P2 旧表缺此二名，body/frameset 读不转发 window）。
+    pagereveal: 1, pageswap: 1,
   };
   // s288：historical non-element event handler 名（spec HTML webappapis「event handlers
-  // on elements, Document, and Window objects」表无此三名——loadstart/progress/loadend
-  // 的 handler IDL 属性仅存在于 XHR/FileReader 等非 Node 目标，img/body/window 读应为
-  // undefined、写落普通 expando；historical-progress-event.window.js「onloadend is not
-  // exposed」+ img 三 handler unreached 断言面）。_ZW_NON_ELEMENT_ON_MEDIA = media 元素
-  // 豁免子集——HTMLMediaElement 仍有 onloadstart/onprogress IDL（part06 _zwMediaFire
-  // 经 _listenerStore 派发，全排会断 media handler 面）；loadend 无元素持有。
+  // on elements, Document, and Window objects」表外——loadend 的 handler IDL 属性仅
+  // 存在于 XHR/FileReader 等非 Node 目标，img/body/window 读应为 undefined、写落普通
+  // expando；historical-progress-event.window.js「onloadend is not exposed」+ img
+  // unreached 断言面）。刀115：loadstart/progress 挪出本表——现行 spec
+  // GlobalEventHandlers mixin 已含 onloadstart/onprogress（语料 interfaces/html.idl
+  // GEH mixin 76 成员表；WPT event-handler-all-global-events 按 GEH 全表断言 placement
+  // ＋default null，s288 undefined 面与 GEH 冲突），仅 loadend 留表。
+  // _ZW_NON_ELEMENT_ON_MEDIA 豁免子集随之失效（主表已无 media 成员名，part04 两处
+  // 豁免子句恒假——子句保留零行为差，表保留供 loadend 媒体面一致性）。
   // https://html.spec.whatwg.org/multipage/webappapis.html#event-handlers-on-elements,-document,-and-window-objects
-  globalThis._ZW_NON_ELEMENT_ON = { loadstart: 1, progress: 1, loadend: 1 };
+  globalThis._ZW_NON_ELEMENT_ON = { loadend: 1 };
   globalThis._ZW_NON_ELEMENT_ON_MEDIA = { loadstart: 1, progress: 1 };
   // js-dom M4 R113：prefixed animation/transition 事件 handler 的「event handler event type」
   // 映射（spec HTML webappapis「event handlers on elements…」表）——`onwebkitanimationend`

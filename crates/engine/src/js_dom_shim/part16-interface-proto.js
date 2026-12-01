@@ -1693,4 +1693,137 @@
     globalThis.CustomStateSet = _k117CS;
   }
 
+  // --- 刀115（wptfyi-html）：GlobalEventHandlers on* 原型访问器放置面。
+  // spec https://html.spec.whatwg.org/multipage/webappapis.html#globaleventhandlers
+  // ＋event-handler-idl-attributes：on* IDL handler 是接口原型上的 accessor（default
+  // null；setter 非 callable 按 null 存储）。WPT event-handler-all-global-events
+  // placement 75F（HTMLElement/SVGElement/Document 三原型缺 own）＋default-null 21F；
+  // windowless-body 224F 走快照 body/frameset（刀114 桥链／MEl R125 原型继承本面，
+  // `DOMParser doc.createElement('body')` 产物即 MEl HTMLBodyElement.prototype 链）。
+  // 元素 proxy 读写走 get/set trap（part04 R2933/R107 臂先于原型命中）零波及；本面
+  // 服务快照桥／M-world plain 形／CE subclass 原型继承形＋gOPD 内省面。getter 对
+  // null/undefined this 自然 TypeError（idlharness illegal-invocation 面）。
+  // enumerable:false（shim 约定 proto 面 for-in 零进，R3046；idlharness 的 enumerable
+  // 断言仅接口对象面 assert_false，无原型成员枚举断言）。存储槽非枚举 own data prop
+  //（_114Overlay 同款——gPN/gOPN 零进）。
+  (function () {
+    // 语料 interfaces/html.idl GlobalEventHandlers mixin 76 成员全表（含 onerror
+    // OnErrorEventHandler 与 webkit 前缀四名；不含 loadend——s288 non-element 留表）。
+    var _geh = ['abort', 'auxclick', 'beforeinput', 'beforematch', 'beforetoggle', 'blur',
+      'cancel', 'canplay', 'canplaythrough', 'change', 'click', 'close', 'command',
+      'contextlost', 'contextmenu', 'contextrestored', 'copy', 'cuechange', 'cut',
+      'dblclick', 'drag', 'dragend', 'dragenter', 'dragleave', 'dragover', 'dragstart',
+      'drop', 'durationchange', 'emptied', 'ended', 'error', 'focus', 'formdata',
+      'input', 'invalid', 'keydown', 'keypress', 'keyup', 'load', 'loadeddata',
+      'loadedmetadata', 'loadstart', 'mousedown', 'mouseenter', 'mouseleave',
+      'mousemove', 'mouseout', 'mouseover', 'mouseup', 'paste', 'pause', 'play',
+      'playing', 'progress', 'ratechange', 'reset', 'resize', 'scroll', 'scrollend',
+      'securitypolicyviolation', 'seeked', 'seeking', 'select', 'slotchange', 'stalled',
+      'submit', 'suspend', 'timeupdate', 'toggle', 'volumechange', 'waiting',
+      'webkitanimationend', 'webkitanimationiteration', 'webkitanimationstart',
+      'webkittransitionend', 'wheel'];
+    function _zwDefProtoOn(protoObj, type) {
+      if (!protoObj || typeof protoObj !== 'object') return;
+      var prop = 'on' + type;
+      var d = null;
+      try { d = Object.getOwnPropertyDescriptor(protoObj, prop); } catch (_e115d) { return; }
+      if (d) return; // 既有 own（含 body/frameset 专有面）不动
+      var slotKey = '_zwOnH_' + type;
+      try {
+        Object.defineProperty(protoObj, prop, {
+          configurable: true, enumerable: false,
+          get: function () {
+            var v;
+            try { v = this[slotKey]; } catch (_e115g) { return null; }
+            return v === undefined ? null : v;
+          },
+          set: function (fn) {
+            var v = typeof fn === 'function' ? fn : null;
+            try {
+              Object.defineProperty(this, slotKey,
+                { value: v, writable: true, enumerable: false, configurable: true });
+            } catch (_e115s1) {
+              try { this[slotKey] = v; } catch (_e115s2) {}
+            }
+          },
+        });
+      } catch (_e115p) {}
+    }
+    var _gehTargets = [];
+    if (globalThis.HTMLElement && globalThis.HTMLElement.prototype) {
+      _gehTargets.push(globalThis.HTMLElement.prototype);
+    }
+    if (globalThis.SVGElement && globalThis.SVGElement.prototype) {
+      _gehTargets.push(globalThis.SVGElement.prototype);
+    }
+    if (globalThis.Document && globalThis.Document.prototype) {
+      _gehTargets.push(globalThis.Document.prototype);
+    }
+    for (var _k115t = 0; _k115t < _gehTargets.length; _k115t++) {
+      for (var _k115n = 0; _k115n < _geh.length; _k115n++) {
+        _zwDefProtoOn(_gehTargets[_k115t], _geh[_k115n]);
+      }
+    }
+    // body/frameset shadowed 全表＝window-reflecting 6 名＋WindowEventHandlers mixin
+    // 18 名（语料 interfaces/html.idl 对账）：windowless（ownerDocument 非主文档）恒
+    // get null／set 忽略（spec：无 browsing context 的 body/frameset handler 属性不
+    // 转发 window——WPT event-handler-attributes-windowless-body「Return null」＋
+    //「Ignore setting」双面）；主文档桥形态（adopt 后）转发 window（R107 同语义；
+    // live proxy body 走 part04 R107 臂不经本面）。webidl spec：
+    // https://html.spec.whatwg.org/multipage/webappapis.html#the-body-element-1
+    // ＋window-event-handlers。
+    var _weh = ['afterprint', 'beforeprint', 'beforeunload', 'hashchange',
+      'languagechange', 'message', 'messageerror', 'offline', 'online', 'pagehide',
+      'pagereveal', 'pageshow', 'pageswap', 'popstate', 'rejectionhandled', 'storage',
+      'unhandledrejection', 'unload'];
+    var _shadowed = _weh.concat(['blur', 'error', 'focus', 'load', 'resize', 'scroll']);
+    function _zwDefBodyOn(protoObj, type) {
+      if (!protoObj || typeof protoObj !== 'object') return;
+      var prop = 'on' + type;
+      var slotKey = '_zwOnHB_' + type;
+      try {
+        Object.defineProperty(protoObj, prop, {
+          // enumerable:true——part03 R107 的 window-reflecting 6 名原型面是 **enumerable**
+          //（WPT Body-FrameSet-Event-Handlers "Enumerate"＋引擎 Rust 钉
+          // test_body_frameset_window_forwarding_handlers_r107 ③ for-in 面）；本 helper
+          // 以同枚举性 accessor 就地升级（M-world windowless 语义接管 data prop 面，
+          // for-in 可见性不回退）。
+          configurable: true, enumerable: true,
+          get: function () {
+            var isLive = false;
+            try { isLive = this.ownerDocument === globalThis.document; } catch (_e115bl) {}
+            if (isLive) {
+              var own;
+              try { own = this[slotKey]; } catch (_e115bg) { own = undefined; }
+              if (own !== undefined) return own;
+              var wv = globalThis.window ? globalThis.window[prop] : null;
+              return wv === undefined ? null : wv;
+            }
+            return null;
+          },
+          set: function (fn) {
+            var isLive = false;
+            try { isLive = this.ownerDocument === globalThis.document; } catch (_e115bs) {}
+            if (isLive) {
+              if (globalThis.window) globalThis.window[prop] = fn;
+            }
+            // windowless：忽略（不落槽、不动 window——「Ignore setting」断言面）
+          },
+        });
+      } catch (_e115bp) {}
+    }
+    var _bodyTargets = [];
+    if (globalThis.HTMLBodyElement && globalThis.HTMLBodyElement.prototype) {
+      _bodyTargets.push(globalThis.HTMLBodyElement.prototype);
+    }
+    if (globalThis.HTMLFrameSetElement && globalThis.HTMLFrameSetElement.prototype) {
+      _bodyTargets.push(globalThis.HTMLFrameSetElement.prototype);
+    }
+    for (var _k115b = 0; _k115b < _bodyTargets.length; _k115b++) {
+      for (var _k115s = 0; _k115s < _shadowed.length; _k115s++) {
+        _zwDefBodyOn(_bodyTargets[_k115b], _shadowed[_k115s]);
+      }
+    }
+  })();
+
 })();

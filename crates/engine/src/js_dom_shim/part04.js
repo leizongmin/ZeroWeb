@@ -5113,6 +5113,11 @@
             // listener store 的旧编译条目（否则 dispatch 仍先跑旧 fn），再立即按新
             // attr 重编译入 store（setAttribute 即编译——派发路径零改动）。
             if (_r107n.length && /^on[a-z]+$/.test(n.toLowerCase())) {
+              // 刀115：webkit 前缀 handler 内容属性按 R113 别名表换算注册键（camelCase
+              // event type——与 set trap/派发键一致；小写注册键使 get 读与派发双双 miss）。
+              if (globalThis._ZW_PREFIXED_HANDLER_TYPES && globalThis._ZW_PREFIXED_HANDLER_TYPES[_r107n]) {
+                _r107n = globalThis._ZW_PREFIXED_HANDLER_TYPES[_r107n];
+              }
               var _r134OldFn = _onHandlers[key] && _onHandlers[key][_r107n];
               if (typeof _r134OldFn === 'function' && _listenerStore[key] && _listenerStore[key][_r107n]) {
                 _listenerStore[key][_r107n] = _listenerStore[key][_r107n].filter(function (l) { return l.fn !== _r134OldFn; });

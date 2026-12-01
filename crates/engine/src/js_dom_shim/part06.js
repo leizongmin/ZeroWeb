@@ -13537,8 +13537,12 @@
   // https://html.spec.whatwg.org/multipage/webappapis.html#handler-onerror
   var _winOnHandlerAdapters = {};
   globalThis._zwWinOnErrorAdapter = function () { return _winOnHandlerAdapters['error'] || null; };
-  function _defineWinOnHandler(type) {
-    Object.defineProperty(globalThis, 'on' + type, {
+  // 刀115：第 2 参仅收非空字符串（webkit 前缀四名 prop 名全小写直挂）——既有
+  // `.forEach(_defineWinOnHandler)` 调用把数组下标当第 2 参传入，数字下标一律回落
+  // `'on' + type`，防止误定义为 `on1`/`on2` 等伪名。
+  function _defineWinOnHandler(type, propOverride) {
+    Object.defineProperty(globalThis,
+      (typeof propOverride === 'string' && propOverride) ? propOverride : ('on' + type), {
       configurable: true,
       get: function () { return _winOnHandlers[type] || null; },
       set: function (fn) {
@@ -13603,6 +13607,22 @@
     'transitionstart', 'transitionend', 'transitionrun', 'transitioncancel',
     'afterscriptexecute', 'beforescriptexecute', 'securitypolicyviolation', 'slotchange',
   ].forEach(_defineWinOnHandler);
+  // 刀115：GEH 全表补缺（语料 interfaces/html.idl GlobalEventHandlers mixin 76 成员
+  // 对账——15 名缺定义使 window.onX 读 undefined、WPT event-handler-all-global-events
+  // placement/default-null 双败）；webkit 前缀四名 prop 名全小写、listener 键
+  // camelCase（R113 元素侧同表映射，spec「event handler event types」）。
+  // https://html.spec.whatwg.org/multipage/webappapis.html#globaleventhandlers
+  [
+    'beforematch', 'beforetoggle', 'cancel', 'close', 'command', 'contextlost',
+    'contextrestored', 'cuechange', 'formdata', 'keypress', 'scrollend',
+    'pagereveal', 'pageswap',
+  ].forEach(_defineWinOnHandler);
+  [
+    ['webkitAnimationStart', 'webkitanimationstart'],
+    ['webkitAnimationIteration', 'webkitanimationiteration'],
+    ['webkitAnimationEnd', 'webkitanimationend'],
+    ['webkitTransitionEnd', 'webkittransitionend'],
+  ].forEach(function (p) { _defineWinOnHandler(p[0], 'on' + p[1]); });
   // M3 documents 簇（spec dom-document-nameditem / WebIDL LegacyPlatformObjects）：
   // document 命名属性代理——named objects（embed/form/iframe/img/object 的 name 属性、
   // object 的 id 面、img 的 id 面——后者须 name 属性在场）经 get/has trap 暴露；无
@@ -13718,8 +13738,10 @@
   // defineProperty getter/setter：setter 注册/移除 listener（document.addEventListener 转发 html key，与
   // 文档级事件派发点一致 → 可触）；getter 返存储 fn。element 侧 on* 经 R2933 通用 on* 路由已支持，无需此处定义。
   var _docOnHandlers = {};
-  function _defineDocOnHandler(type) {
-    Object.defineProperty(globalThis.document, 'on' + type, {
+  // 刀115：第 2 参仅收非空字符串（同 _defineWinOnHandler 防下标误用）。
+  function _defineDocOnHandler(type, propOverride) {
+    Object.defineProperty(globalThis.document,
+      (typeof propOverride === 'string' && propOverride) ? propOverride : ('on' + type), {
       configurable: true,
       get: function () { return _docOnHandlers[type] || null; },
       set: function (fn) {
@@ -13760,6 +13782,21 @@
   // visibilitychange（后台资源生命周期 M3，HTML Page Visibility IDL onvisibilitychange）：
   // `document.onvisibilitychange = fn` 经同链路可触（宿主 __zw_dispatch_visibilitychange 派发）。
   ['fullscreenchange', 'fullscreenerror', 'pointerlockchange', 'pointerlockerror', 'DOMContentLoaded', 'readystatechange', 'visibilitychange'].forEach(_defineDocOnHandler);
+  // 刀115：Document : GlobalEventHandlers mixin 全表补缺（同 window 级对账——19 名缺
+  // 定义使 document.onX 读 undefined；blur/focus/load/resize 为 window 级已有、doc 级
+  // 缺位的 GEH 成员）。webkit 前缀四名 prop 小写、listener 键 camelCase。
+  // https://html.spec.whatwg.org/multipage/webappapis.html#globaleventhandlers
+  [
+    'beforematch', 'beforetoggle', 'blur', 'cancel', 'close', 'command',
+    'contextlost', 'contextrestored', 'cuechange', 'focus', 'formdata',
+    'keypress', 'load', 'resize', 'scrollend',
+  ].forEach(_defineDocOnHandler);
+  [
+    ['webkitAnimationStart', 'webkitanimationstart'],
+    ['webkitAnimationIteration', 'webkitanimationiteration'],
+    ['webkitAnimationEnd', 'webkitanimationend'],
+    ['webkitTransitionEnd', 'webkittransitionend'],
+  ].forEach(function (p) { _defineDocOnHandler(p[0], 'on' + p[1]); });
 
   // R2947 CSS Font Loading API：`document.fonts` FontFaceSet——@font-face 字体加载事件的 JS 入口。
   // 常见用法：`document.fonts.ready.then(重排/重测)`（字体加载库 / icon font / FOUT 处理）、

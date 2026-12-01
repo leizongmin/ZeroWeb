@@ -21813,6 +21813,14 @@
     // svg-compat-v2 B5：type 为 SMIL 动画事件时 attr 后缀取错位基名
     //（beginEvent 事件编译 attr `onbegin`——缓存/注册键仍为事件 type）。
     var attr = 'on' + type;
+    // 刀115：webkit 前缀 handler（R113 注册键 camelCase webkitAnimationEnd）的内容
+    // 属性名是全小写 IDL 形（onwebkitanimationend）——spec「event handlers on elements,
+    // document, and window objects」表；camelCase attr 查找恒 miss（parse/setAttribute
+    // 均落小写属性），编译面恒空。SMIL 换基臂在其后（两表键域不相交）。
+    if (globalThis._ZW_PREFIXED_HANDLER_TYPES
+        && globalThis._ZW_PREFIXED_HANDLER_TYPES[type.toLowerCase()] === type) {
+      attr = 'on' + type.toLowerCase();
+    }
     if (globalThis._ZW_SMIL_TYPE_TO_BASE && globalThis._ZW_SMIL_TYPE_TO_BASE[type]) {
       attr = 'on' + globalThis._ZW_SMIL_TYPE_TO_BASE[type];
     }
