@@ -1327,3 +1327,126 @@ mod k192_peer_half_pin_tests {
         assert_eq!(cb_box.children[0].x, -15.0, "EPS 无双移（端边保位链前提）");
     }
 }
+
+/// wptfyi-css 刀 k204 常驻钉测（2026-12-01）：5.2c（R4155b）inset 推过 CB 远缘的
+/// frame 防线（css-sizing-4 #stretch-negative「stretch sizes can't result in a
+/// negative content size」）。填充解为负时 border-box 下限 = 自身 frame——旧
+/// `.max(0.0)` 清零整个 border-box（WPT stretch-inline-size-001 inset 55px 行
+/// 期望 10 = frame，got 0），且 content 清零毒化下游 5a.1.7 的 frame 反推
+///（target 恒 0 双重丢失）。R-k191 5a.1.7 臂既有 `.max(frame)` 同式。
+#[cfg(test)]
+mod k204_past_edge_frame_floor_pin_tests {
+    use super::*;
+    use crate::engine::abspos::*;
+    use crate::engine::postprocess::apply_abspos_stretch_fit_adjustments;
+    use zero_css_parser::values::LengthValue;
+
+    /// width:stretch + inset-inline-end:55px（right definite，left auto）：可用
+    /// 60 − 55 − margin 5 = 0 < frame 10 → border-box = frame 10，content 0；
+    /// 端边保位 x −= (10 − 0)；随后 5a.1.7 frame 反推 10 恒等不再清零。
+    #[test]
+    fn k204_width_past_edge_keeps_frame() {
+        let mut doc = zero_dom::Document::new();
+        let cb = doc.create_element("div");
+        let abs = doc.create_element("div");
+        let mut styles = HashMap::new();
+        let mut cb_style = ComputedStyle::default();
+        cb_style.position = zero_style_system::property::types::PositionValue::Relative;
+        cb_style.width = LengthValue::Px(60.0);
+        cb_style.height = LengthValue::Px(40.0);
+        styles.insert(cb, cb_style);
+        let mut st = ComputedStyle::default();
+        st.position = zero_style_system::property::types::PositionValue::Absolute;
+        st.width = LengthValue::Stretch;
+        st.margin_left = LengthValue::Px(2.0);
+        st.margin_right = LengthValue::Px(3.0);
+        st.right = LengthValue::Px(55.0);
+        styles.insert(abs, st);
+
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb),
+            width: 60.0,
+            content_width: 60.0,
+            height: 40.0,
+            content_height: 40.0,
+            ..Default::default()
+        };
+        // taffy 原始态：shrink-to-fit 空 content 塌 0（R4238 auto 映射；宽 0 时
+        // 旧臂写 new=0 即终态 got 0——frame 只能从 border/padding 字段反推）。
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(abs),
+            is_absolute: true,
+            x: 0.0,
+            width: 0.0,
+            content_width: 0.0,
+            height: 10.0,
+            content_height: 0.0,
+            margin_left: 2.0,
+            margin_right: 3.0,
+            border_left: 3.0,
+            border_right: 3.0,
+            padding_left: 2.0,
+            padding_right: 2.0,
+            ..Default::default()
+        }];
+
+        stretch_abspos_direct_cb(&mut cb_box, &styles);
+        assert_eq!(cb_box.children[0].width, 10.0, "负填充解 clamp 到 frame，不清零");
+        assert_eq!(cb_box.children[0].content_width, 0.0, "content 下限 0");
+        assert_eq!(cb_box.children[0].x, -10.0, "端边保位：x += old 0 − new 10");
+
+        apply_abspos_stretch_fit_adjustments(&mut cb_box, &styles);
+        assert_eq!(
+            cb_box.children[0].width, 10.0,
+            "5a.1.7 frame 反推 10 恒等（不被旧值毒化）"
+        );
+        assert_eq!(cb_box.children[0].x, -10.0, "5a.1.7 EPS 不双移");
+    }
+
+    /// height:stretch + inset-block-end:55px（bottom definite，top auto）：可用
+    /// 46 − 55 − margin 0 = −9 < frame 10 → height = frame 10，端边保位 y −= Δ。
+    #[test]
+    fn k204_height_past_edge_keeps_frame() {
+        let mut doc = zero_dom::Document::new();
+        let cb = doc.create_element("div");
+        let abs = doc.create_element("div");
+        let mut styles = HashMap::new();
+        let mut cb_style = ComputedStyle::default();
+        cb_style.position = zero_style_system::property::types::PositionValue::Relative;
+        cb_style.width = LengthValue::Px(40.0);
+        cb_style.height = LengthValue::Px(40.0);
+        styles.insert(cb, cb_style);
+        let mut st = ComputedStyle::default();
+        st.position = zero_style_system::property::types::PositionValue::Absolute;
+        st.height = LengthValue::Stretch;
+        st.bottom = LengthValue::Px(55.0);
+        styles.insert(abs, st);
+
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb),
+            width: 40.0,
+            content_width: 40.0,
+            height: 46.0,
+            content_height: 46.0,
+            ..Default::default()
+        };
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(abs),
+            is_absolute: true,
+            y: 0.0,
+            width: 10.0,
+            content_width: 0.0,
+            height: 0.0,
+            content_height: 0.0,
+            border_top: 3.0,
+            border_bottom: 3.0,
+            padding_top: 2.0,
+            padding_bottom: 2.0,
+            ..Default::default()
+        }];
+
+        stretch_abspos_direct_cb(&mut cb_box, &styles);
+        assert_eq!(cb_box.children[0].height, 10.0, "height 负填充解 clamp 到 frame");
+        assert_eq!(cb_box.children[0].y, -10.0, "端边保位：y += old 0 − new 10");
+    }
+}

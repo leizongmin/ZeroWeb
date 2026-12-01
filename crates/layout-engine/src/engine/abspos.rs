@@ -1217,9 +1217,16 @@ pub(super) fn stretch_abspos_direct_cb(box_node: &mut LayoutBox, styles: &HashMa
             {
                 // inset 至少一侧 definite——stretch = cb − left − right − margins
                 //（auto inset = 0；inset:50px 双侧 definite 时 200−50−50=100）。
+                // R-k204 frame 防线（css-sizing-4 #stretch-negative「stretch sizes
+                // can't result in a negative content size」）：inset 推过 CB 远缘时
+                // 填充解为负，border-box 下限 = 自身 frame（5a.1.7 R-k191 臂
+                // `.max(frame)` 同式）。旧 `.max(0.0)` 清零整个 border-box（got 0）
+                // 且 content 清零令下游 5a.1.7 的 frame 反推恒 0、target 恒 0——
+                // stretch-inline-size-001 inset 55px 行期望 10 = frame 实证。
+                let frame_w = child.border_left + child.border_right + child.padding_left + child.padding_right;
                 let left_px = resolve_abspos_real_length(&style.left, &style.font_size, cb_w, cb_h).unwrap_or(0.0);
                 let right_px = resolve_abspos_real_length(&style.right, &style.font_size, cb_w, cb_h).unwrap_or(0.0);
-                let new_w = (cb_w - left_px - right_px - ml_px - mr_px).max(0.0);
+                let new_w = (cb_w - left_px - right_px - ml_px - mr_px).max(frame_w);
                 if (child.width - new_w).abs() > 0.5 {
                     if std::env::var("R4155_TRACE").is_ok() {
                         eprintln!("[r4155b] W child={:?} {}->{}", child.node_id, child.width, new_w);
@@ -1269,7 +1276,10 @@ pub(super) fn stretch_abspos_direct_cb(box_node: &mut LayoutBox, styles: &HashMa
             {
                 let top_px = resolve_abspos_real_length(&style.top, &style.font_size, cb_w, cb_h).unwrap_or(0.0);
                 let bottom_px = resolve_abspos_real_length(&style.bottom, &style.font_size, cb_w, cb_h).unwrap_or(0.0);
-                let new_h = (cb_h - top_px - bottom_px - mt_px - mb_px).max(0.0);
+                // R-k204 frame 防线同 width 侧（#stretch-negative；旧 `.max(0.0)`
+                // 清零 border-box 并毒化 5a.1.7 frame 反推）。
+                let frame_h = child.border_top + child.border_bottom + child.padding_top + child.padding_bottom;
+                let new_h = (cb_h - top_px - bottom_px - mt_px - mb_px).max(frame_h);
                 if (child.height - new_h).abs() > 0.5 {
                     if std::env::var("R4155_TRACE").is_ok() {
                         eprintln!("[r4155b] H child={:?} {}->{}", child.node_id, child.height, new_h);

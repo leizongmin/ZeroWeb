@@ -1624,7 +1624,10 @@ fn apply_stretch_fit_adjustments_inner(
         || matches!(style.max_width, LengthValue::Stretch)
         || matches!(style.min_height, LengthValue::Stretch)
         || matches!(style.max_height, LengthValue::Stretch)
-        || (root.declared_width_stretch && !matches!(root.float, FloatValue::None))
+        // R-k204：float 的 width:stretch 不置 declared_width_stretch 盒级 flag
+        //（R4237——标记 auto 会触发 R1015 shrink-to-fit 收缩），但修正域须覆盖
+        //——改按声明直查（垂直 WM 已在上方 return，此处即水平域）。
+        || matches!(style.width, LengthValue::Stretch)
         || matches!(style.height, LengthValue::Stretch);
     if !has_stretch_decl {
         return;
@@ -1736,9 +1739,14 @@ fn apply_stretch_fit_adjustments_inner(
             }
         }
         // R4237 float fill 修正：float 的 width:stretch percent(1.0) 同样未扣 margin。
-        if root.declared_width_stretch
+        // R-k204 死门复位：declared_width_stretch 对 float 恒 false（R4086 构树期
+        // 排除 float——标记 auto 会触发 R1015 shrink-to-fit），旧条件
+        // `flag && is_float` 恒矛盾＝本臂从未生效（stretch-inline-size-001 float
+        // 行 got 60 = percent fill CB content 50 + frame 10 直证）。改按声明直查
+        // 并撤 width_clamp_dominant 门——float 无需求主导形（converter percent
+        // (1.0) 恒 fill CB；border-box 形 content = CB − frame 仍须修正）。
+        if matches!(style.width, LengthValue::Stretch)
             && !matches!(root.float, FloatValue::None)
-            && width_clamp_dominant
             && root.width > target_border + EPS
         {
             let frame = (root.width - root.content_width).max(0.0);
@@ -5741,6 +5749,87 @@ mod stretch_fit_tests {
         assert_eq!(test.width, 10.0, "负解 clamp 到 frame，不清零");
     }
 
+    /// R-k204 float 臂死门复位：float + width:stretch 的 margin-box 填充修正。
+    /// 旧条件 `declared_width_stretch && is_float` 恒矛盾（R4086 构树期对 float
+    /// 不置 flag——标记 auto 会触发 shrink-to-fit）＝本臂从未生效
+    ///（stretch-inline-size-001 float 行 got 60 = percent fill CB 50 + frame 10，
+    /// 期望 45 = 50 − margin 5）。改按声明直查；content-box 与 border-box 双形。
+    #[test]
+    fn k204_float_width_stretch_margin_box_fill() {
+        let mut doc = Document::new();
+        let root_id = doc.root();
+        let cb_id = doc.create_element("div");
+        let test_id = doc.create_element("div");
+        doc.append_child(root_id, cb_id).unwrap();
+        doc.append_child(cb_id, test_id).unwrap();
+
+        let mut styles = HashMap::new();
+        styles.insert(root_id, ComputedStyle::default());
+        let mut cb_style = ComputedStyle::default();
+        cb_style.width = LengthValue::Px(50.0);
+        styles.insert(cb_id, cb_style);
+        let mut test_style = ComputedStyle::default();
+        test_style.width = LengthValue::Stretch;
+        test_style.margin_left = LengthValue::Px(2.0);
+        test_style.margin_right = LengthValue::Px(3.0);
+        test_style.float = FloatValue::Left;
+        styles.insert(test_id, test_style);
+
+        // content-box 形：converter percent(1.0) fill = content 50 + frame 10。
+        let mut cb_box = LayoutBox {
+            node_id: Some(cb_id),
+            width: 50.0,
+            content_width: 50.0,
+            height: 30.0,
+            content_height: 30.0,
+            ..Default::default()
+        };
+        cb_box.children = vec![LayoutBox {
+            node_id: Some(test_id),
+            float: FloatValue::Left,
+            width: 60.0,
+            content_width: 50.0,
+            height: 30.0,
+            content_height: 30.0,
+            margin_left: 2.0,
+            margin_right: 3.0,
+            border_left: 3.0,
+            border_right: 3.0,
+            padding_left: 2.0,
+            padding_right: 2.0,
+            ..Default::default()
+        }];
+
+        apply_stretch_fit_adjustments(&mut cb_box, &styles);
+
+        let test = &cb_box.children[0];
+        assert_eq!(test.width, 45.0, "float width:stretch = CB content − 自身 margin");
+        assert_eq!(test.content_width, 35.0, "content = target − frame 10");
+
+        // border-box 形：taffy percent fill = border-box 50、content 40——
+        // width_clamp_dominant 门不命中形，旧门同样漏修；target 同 45。
+        let mut cb_box2 = cb_box.clone();
+        cb_box2.children = vec![LayoutBox {
+            node_id: Some(test_id),
+            float: FloatValue::Left,
+            width: 50.0,
+            content_width: 40.0,
+            height: 30.0,
+            content_height: 30.0,
+            margin_left: 2.0,
+            margin_right: 3.0,
+            border_left: 3.0,
+            border_right: 3.0,
+            padding_left: 2.0,
+            padding_right: 2.0,
+            ..Default::default()
+        }];
+        apply_stretch_fit_adjustments(&mut cb_box2, &styles);
+        let test2 = &cb_box2.children[0];
+        assert_eq!(test2.width, 45.0, "border-box 形同修（dominance 门不设）");
+        assert_eq!(test2.content_width, 35.0, "border-box 形 content 同解");
+    }
+
     /// §5.3 margin 视零：声明 px 高度但无轴装饰非 BFC 的 CB——height 修正整段
     /// 跳过（block-height-007/011 系期望 = CB 全量，margin 折叠穿出）。
     #[test]
@@ -6700,11 +6789,14 @@ mod k192_min_max_stretch_pin_tests {
         assert_eq!(cb_box.children[0].width, 70.0, "需求 60+frame 超地板，不动");
     }
 
-    /// flex item Px 需求 dominant 门（异源基让位）：wrap line / definite track
-    /// 解析基与容器 CB 不同源（content 40 ≠ CB 50 → dominant false）——fallback
-    /// clamp 不触发，taffy 结果原样（stretch-min 页 #21/#22 域，b0 亦红）。
+    /// flex item Px 声明 fg 基重解（R-k193 改形后的现状钉）：wrap line / definite
+    /// track 解析基与容器 CB 不同源——size 槽 Px 声明 → used = max(声明 border-box,
+    /// 地板 fg)（k193 min 臂声明驱动重解，k192 旧「dominant false untouched」期望
+    /// 已被其取代；k193 电池 F2P=76/P2F=0 实证该形落 45 = fg 50 − margin 5 与
+    /// 声明 max(10,45)）。k204 换代钉：HEAD 282aab5e 复测原期望 50 已红（pre-existing，
+    /// 非 k204 引入——stash 三 face 文件后 HEAD 复跑同红）。
     #[test]
-    fn k192_min_flex_item_px_dominant_false_untouched() {
+    fn k192_min_flex_item_px_fg_base_refloor() {
         let mut doc = Document::new();
         let (_root, cb_id, test_id) = in_flow_fixture(&mut doc);
 
@@ -6736,7 +6828,10 @@ mod k192_min_max_stretch_pin_tests {
         }];
 
         apply_stretch_fit_adjustments(&mut cb_box, &styles);
-        assert_eq!(cb_box.children[0].width, 50.0, "dominant false：异源基不入钳");
+        assert_eq!(
+            cb_box.children[0].width, 45.0,
+            "R-k193 fg 基重解：used = max(声明 border-box 10, fg 50 − margin 5)"
+        );
     }
 
     /// entry 已满足地板不触（textarea #4 回归钉）：前段 sizing walk 已写正确
