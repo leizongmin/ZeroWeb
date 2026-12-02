@@ -382,6 +382,93 @@ var _k123IdlTargets = [
     return null;
   }
 
+  // k129: HTML.+ 元素接口名（不在 _k123Idl 表内——表源 exclude 页语料；HTML.+
+  // 页 68F 全为元素 ctor 裸调面）。独立 wrap 名单走同一 _k129WrapHost（表外名
+  // 不进 A/E 臂其余槽面修正——那些面在 HTML.+ 页已绿，纯 wrap 即可）。
+  var _k129HostWrap = ['HTMLAnchorElement', 'HTMLAreaElement', 'HTMLBRElement', 'HTMLBaseElement', 'HTMLBodyElement', 'HTMLButtonElement', 'HTMLCanvasElement', 'HTMLDListElement', 'HTMLDataElement', 'HTMLDataListElement', 'HTMLDetailsElement', 'HTMLDialogElement', 'HTMLDirectoryElement', 'HTMLDivElement', 'HTMLEmbedElement', 'HTMLFieldSetElement', 'HTMLFontElement', 'HTMLFormControlsCollection', 'HTMLFormElement', 'HTMLFrameElement', 'HTMLFrameSetElement', 'HTMLHRElement', 'HTMLHeadElement', 'HTMLHeadingElement', 'HTMLHtmlElement', 'HTMLIFrameElement', 'HTMLImageElement', 'HTMLInputElement', 'HTMLLIElement', 'HTMLLabelElement', 'HTMLLegendElement', 'HTMLLinkElement', 'HTMLMapElement', 'HTMLMarqueeElement', 'HTMLMenuElement', 'HTMLMetaElement', 'HTMLMeterElement', 'HTMLModElement', 'HTMLOListElement', 'HTMLObjectElement', 'HTMLOptGroupElement', 'HTMLOptionElement', 'HTMLOutputElement', 'HTMLParagraphElement', 'HTMLParamElement', 'HTMLPictureElement', 'HTMLPreElement', 'HTMLProgressElement', 'HTMLQuoteElement', 'HTMLScriptElement', 'HTMLSelectElement', 'HTMLSlotElement', 'HTMLSourceElement', 'HTMLSpanElement', 'HTMLStyleElement', 'HTMLTableCaptionElement', 'HTMLTableCellElement', 'HTMLTableColElement', 'HTMLTableElement', 'HTMLTableRowElement', 'HTMLTableSectionElement', 'HTMLTemplateElement', 'HTMLTextAreaElement', 'HTMLTimeElement', 'HTMLTitleElement', 'HTMLUListElement', 'HTMLUnknownElement'];
+
+  function _k129WrapHost(iName, cur) {
+  // k129: 宿主形接口对象裸调包装臂（iface_obj 断言面「didn't throw
+  // TypeError when called as a function」——WebIDL 接口构造器 [[Call]]
+  // 恒抛 TypeError）。全委托形：包装函数替换全局槽值，裸调（this 非
+  // wrapper 实例，含 strict undefined）恒抛；construct 走
+  // Reflect.construct(orig, arguments, wrapper) 恒等保留既有 new 行为
+  //（不按表 newable 分叉——spec 非构造接口的 new-throw 断言既有红不动，
+  // 页行为零差；Reflect 构造对象 [[Prototype]]＝wrapper.prototype＝原
+  // 原型对象）。identity 面：wrapper.prototype＝原 data 槽原型对象（冻结
+  // ——k128 断言面同形，实例 instanceof 恒一）；ctor 父链由 k126 链修
+  // 后处理承接（其 cc 此时已读 wrapper）；原型 constructor 值同步指向
+  // wrapper（ctor_prop 值恒等接口对象面）。引擎内部持有原 ctor 引用
+  // 不受影响；HostBlock 通道族仅换全局槽，通道语义不动。
+  try {
+    var wfpd = Object.getOwnPropertyDescriptor(cur, 'prototype');
+    var rcK129 = typeof Reflect !== 'undefined' && typeof Reflect.construct === 'function' ? Reflect.construct : null;
+    // 链修例外（TrackEvent＝part01b 惰性原型替换形 wrapper，裸调已抛）
+    // 不再包——保 part01b 守卫/重指时序。
+    if (wfpd && 'value' in wfpd && wfpd.value &&
+        (typeof wfpd.value === 'object' || typeof wfpd.value === 'function') &&
+        !cur.__zwK129Wrap && !_k126ChainBlock[iName]) {
+      var origK129 = cur;
+      var wrapperK129 = function () {
+        // new.target 判臂：裸调（含 call/apply this 异形）undefined→恒抛；
+        // construct 沿 new.target 委托——class extends 子类 super() 落 wrapper
+        // 时 new.target＝子类，构造体 [[Prototype]]＝子类.prototype（r109 面钉：
+        // instanceof 子类/自有字段双保）。
+        if (new.target === undefined) throw new TypeError('Illegal constructor');
+        if (!rcK129) throw new TypeError('Illegal constructor');
+        return rcK129(origK129, arguments, new.target);
+      };
+      wrapperK129.__zwK129Wrap = true;
+      // ctor 父链拷贝——表外名（HTML.+）不进 k126 链修循环，wrap 不拷链则
+      // [[Prototype]] 落 Function.prototype（iface_obj 父链断言翻红；
+      // zz-probe-k129 实证）。表内名 k126 后修仍承接（wrapper 已成 cc 读数）。
+      try {
+        Object.setPrototypeOf(wrapperK129, Object.getPrototypeOf(origK129));
+      } catch (_eK129Sp) {}
+      // own 静态拷贝——接口对象常量（Node.DOCUMENT_POSITION_*＝r80/r2815 面钉、
+      // Event.NONE 族＝r23 面钉）与 Symbol.hasInstance 品牌检查（engine 侧实例
+      // 走 ctor 自有 hasInstance 判牌：NodeList/HTMLLabelElement.labels 等
+      // r140/k117d 面钉——引擎内原型与槽原型不恒同，OrdinaryHasInstance 不足）
+      // 全随 ctor own 槽走，wrap 须逐槽搬移（prototype/name/length 除外——
+      // wrapper 自设；描述符原样保形）。
+      try {
+        var sksK129 = Object.getOwnPropertyNames(origK129);
+        for (var skiK129 = 0; skiK129 < sksK129.length; skiK129++) {
+          var skK129 = sksK129[skiK129];
+          if (skK129 === 'prototype' || skK129 === 'name' || skK129 === 'length') continue;
+          var spdK129 = Object.getOwnPropertyDescriptor(origK129, skK129);
+          if (spdK129) Object.defineProperty(wrapperK129, skK129, spdK129);
+        }
+        var sysK129 = Object.getOwnPropertySymbols(origK129);
+        for (var syiK129 = 0; syiK129 < sysK129.length; syiK129++) {
+          var spdK129s = Object.getOwnPropertyDescriptor(origK129, sysK129[syiK129]);
+          if (spdK129s) Object.defineProperty(wrapperK129, sysK129[syiK129], spdK129s);
+        }
+      } catch (_eK129St) {}
+      try {
+        Object.defineProperty(wrapperK129, 'prototype', { value: wfpd.value, writable: false, enumerable: false, configurable: false });
+      } catch (_eK129Pr) {}
+      try {
+        Object.defineProperty(wrapperK129, 'name', { value: iName, writable: false, enumerable: false, configurable: true });
+      } catch (_eK129Nm) {}
+      try {
+        var wlK129 = (typeof _k123IdlCtorLen !== 'undefined' && _k123IdlCtorLen[iName]) || 0;
+        Object.defineProperty(wrapperK129, 'length', { value: wlK129, writable: false, enumerable: false, configurable: true });
+      } catch (_eK129Ln) {}
+      // 全局槽换值（保形：k123 已归位 enumerable:false，沿旧描述符 w/c；
+      // 不可配置槽不动＝宁缺勿险）
+      var wpdK129 = Object.getOwnPropertyDescriptor(globalThis, iName);
+      if (wpdK129 && wpdK129.configurable) {
+        Object.defineProperty(globalThis, iName, { value: wrapperK129, writable: wpdK129.writable, enumerable: false, configurable: wpdK129.configurable });
+        var cpdK129 = Object.getOwnPropertyDescriptor(wfpd.value, 'constructor');
+        if (cpdK129 && 'value' in cpdK129 && cpdK129.configurable) {
+          Object.defineProperty(wfpd.value, 'constructor', { value: wrapperK129, writable: true, enumerable: false, configurable: true });
+        }
+      }
+    }
+  } catch (_eK129Wp) {}
+  }
+
   // ── A/E: 接口对象存在性＋ctor 父链/名/length＋原型父链＋prototype 槽冻结 ──
   var _k123Names = Object.keys(_k123Idl);
   for (var _k123i = 0; _k123i < _k123Names.length; _k123i++) {
@@ -439,6 +526,8 @@ var _k123IdlTargets = [
               }
             }
           } catch (_eK128Fr) {}
+          // k129: 宿主形接口对象裸调包装臂（函数体见上 _k129WrapHost）
+          _k129WrapHost(iName, cur);
         } else {
           // 缺席接口 stub（有 ctor 声明＝可 new 空实例；call 形抛 TypeError）
           var newable = typeof _k123IdlCtorNew !== 'undefined' && _k123IdlCtorNew[iName] === 1;
@@ -487,6 +576,17 @@ var _k123IdlTargets = [
     })(_k123Names[_k123i]);
   }
 
+  // k129: 表外宿主名独立 wrap 环（HTML.+ 元素 ctor；表内名已在 A/E 臂处理）
+  for (var _k129i = 0; _k129i < _k129HostWrap.length; _k129i++) {
+    (function (wName) {
+      if (_k123Idl[wName]) return;
+      try {
+        var wCur = _k123CtorOf(wName);
+        if (wCur) _k129WrapHost(wName, wCur);
+      } catch (_eK129Hw) {}
+    })(_k129HostWrap[_k129i]);
+  }
+
   // v2: stub 链后修——父 stub 晚于子处理时补接原型链与接口对象链
   for (var _k123i3 = 0; _k123i3 < _k123Names.length; _k123i3++) {
     (function (iName) {
@@ -516,15 +616,19 @@ var _k123IdlTargets = [
   // 真实例 own/proto 槽影蔽链上新增成员；englib＋worker 页兜底实证。
   for (var _k123i4 = 0; _k123i4 < _k123Names.length; _k123i4++) {
     (function (iName) {
-      if (_k126ChainBlock[iName]) return;
       var pn = _k123IdlParent[iName];
       if (!pn) return;
       var cp = _k123EnsureProto(iName);
       var pp = _k123EnsureProto(pn);
-      if (cp && pp && pp !== Object.prototype && cp !== pp &&
+      // 原型链半臂：链修例外名单（TrackEvent 惰性原型替换形）跳过——链修预
+      // 满足 part01b 守卫后新原型永不安装＝track 恒 null（k126 实证）。
+      if (!_k126ChainBlock[iName] && cp && pp && pp !== Object.prototype && cp !== pp &&
           Object.getPrototypeOf(cp) !== pp) {
         try { Object.setPrototypeOf(cp, pp); } catch (_eK126Ps) {}
       }
+      // k129: 接口对象链半臂对链修例外解锁——只动 ctor [[Prototype]] 指针，
+      // 不触 prototype 槽/part01b 守卫闭包（iface_obj「prototype of TrackEvent
+      // is not Event」断言面）。
       var pc = _k123CtorOf(pn);
       var cc = _k123CtorOf(iName);
       if (pc && cc && cc !== pc && Object.getPrototypeOf(cc) !== pc) {
