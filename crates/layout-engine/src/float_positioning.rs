@@ -2532,10 +2532,22 @@ pub(crate) fn adjust_float_positions_with_context(
                     && matches!(s.width, LengthValue::Auto)
             }) {
                 let frame = child.padding_left + child.padding_right + child.border_left + child.border_right;
-                let preferred_border_box = crate::intrinsic_sizing::block_max_content_width(child, doc, styles) + frame;
+                // k236/R5951：block_max/min_content_width 恒 border-box（inner+frame
+                // 尾部收尾）——旧径再 + frame 对 AR 叶形双计（intrinsic-size-003 族
+                // frame=0 不可见；float AR border 叶 1000→700 实录，content 契约后
+                // block 测量已含恰一次 frame）。kill-switch 回退旧径。
+                let r5951_on = std::env::var("ZW_K5951").as_deref() != Ok("0");
+                let preferred_border_box = if r5951_on {
+                    crate::intrinsic_sizing::block_max_content_width(child, doc, styles).max(0.0)
+                } else {
+                    crate::intrinsic_sizing::block_max_content_width(child, doc, styles) + frame
+                };
                 let available_border_box = (container_width - child.margin_left - child.margin_right).max(0.0);
-                let min_content_border_box =
-                    crate::intrinsic_sizing::block_min_content_width(child, doc, styles) + frame;
+                let min_content_border_box = if r5951_on {
+                    crate::intrinsic_sizing::block_min_content_width(child, doc, styles).max(0.0)
+                } else {
+                    crate::intrinsic_sizing::block_min_content_width(child, doc, styles) + frame
+                };
                 let used_border_box = preferred_border_box
                     .min(available_border_box)
                     .max(min_content_border_box)

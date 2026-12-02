@@ -1113,6 +1113,8 @@ mod k232_abspos_replaced_pct_tests;
 /// k235：kw-abspos H4 直子权威臂（css-sizing-3 §5.1 max/min_height 关键字
 /// content-origin 口径重测＋塌 0／content_top=0 恒等绿守卫）。
 mod k235_kw_abspos_cap_tests;
+/// k236：abspos AR 传递宽 frame 双计修真值钉（R5951 content-scale 契约＋臂①/③ floor 口径）。
+mod k236_ar_transfer_frame_tests;
 /// R5514（CSS2 §9.2.1.1 + §10.1）：inline 壳 CB 透明锚——R695 % 高 walk 不在
 /// display:inline 中间层 reset definite，链经壳时代写 px（004 案形 canvas 100×100）；
 /// plain 无壳形与 inline-block 块容器语义回归守卫。

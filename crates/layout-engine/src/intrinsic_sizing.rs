@@ -556,7 +556,15 @@ fn inline_replaced_cyclic_pct_transfer(
     if main <= 0.5 {
         return None;
     }
-    Some(aspect_ratio_transferred_width(s, child, main, ratio))
+    // k236/R5951：共享契约改返 content 宽——本函数口径是 border-box 贡献（R5381 outer
+    // 宽，与上方 `v + frame` 分支一致），恰加一次水平 frame；kill-switch 回退旧径不加。
+    let frame = child.padding_left + child.padding_right + child.border_left + child.border_right;
+    let transferred = aspect_ratio_transferred_width(s, child, main, ratio);
+    Some(if std::env::var("ZW_K5951").as_deref() != Ok("0") {
+        transferred + frame
+    } else {
+        transferred
+    })
 }
 
 /// R54xx：「直接非空白文本 + inline 级元素子」混合内容盒判定——taffy 首趟内容计量
@@ -3453,7 +3461,15 @@ pub(crate) fn flex_item_base_size(
             .or_else(|| resolve_intrinsic_real_length(&s.min_height, s))
             .or(container_cross);
         if let Some(main) = main {
-            return aspect_ratio_transferred_width(s, box_node, main, ratio);
+            // k236/R5951：共享契约改返 content 宽——本函数返回 border-box 贡献（见顶部
+            // doc），恰加一次水平 frame；kill-switch 回退旧径不加。
+            let frame = box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
+            let transferred = aspect_ratio_transferred_width(s, box_node, main, ratio);
+            return if std::env::var("ZW_K5951").as_deref() != Ok("0") {
+                transferred + frame
+            } else {
+                transferred
+            };
         }
     }
     // 3. 内容 max-content（Round C：含纯文本 item 的文本宽度）
@@ -3461,17 +3477,34 @@ pub(crate) fn flex_item_base_size(
 }
 
 /// R1015：aspect-ratio transferred width（非替换 item）。`main` = item definite main-size（height）
-/// 的 Px 数值（border-box 或 content-box 由 `box-sizing` 决定）。返回 border-box width。
+/// 的 Px 数值（border-box 或 content-box 由 `box-sizing` 决定）。k236/R5951 契约：返回
+/// **content-scale** 宽——调用方在自身语境恰加一次水平 frame 得 border-box（直接返回点
+/// [`inline_replaced_cyclic_pct_transfer`]/[`flex_item_base_size`] 显式 `+ frame`；
+/// [`box_content_max_width_inner`]/[`block_intrinsic_width_ex`] 的 content-scale `inner`
+/// 由既有 `inner + frame` 尾部收尾统一转换）。旧契约返回 border-box，与 merge 点
+/// content-scale `inner` 相加后尾部再 + frame ＝ AR 盒双计水平 frame
+///（abspos-aspect-ratio-border.html t1 地板 700 ＝ 传递 400 + 300 双计实证）。
 ///
-/// - `border-box`：aspect-ratio 作用于 border-box，width_bb = height_bb × ratio = main × ratio。
-/// - `content-box`：aspect-ratio 作用于 content-box，width_content = main × ratio，
-///   border-box width = width_content + 水平 frame。
+/// - `border-box`：aspect-ratio 作用于 border-box，width_bb = main × ratio，
+///   width_content = width_bb − 水平 frame（≥0 钳）。
+/// - `content-box`：aspect-ratio 作用于 content-box，width_content = main × ratio。
+///
+/// kill-switch `ZW_K5951=0` 回退旧径（border-box 返 main×ratio；content-box 返
+/// main×ratio + frame）。
 fn aspect_ratio_transferred_width(s: &ComputedStyle, box_node: &LayoutBox, main: f32, ratio: f32) -> f32 {
     let frame = box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
+    let transferred = main * ratio;
+    let r5951_on = std::env::var("ZW_K5951").as_deref() != Ok("0");
     if matches!(s.box_sizing, BoxSizingValue::BorderBox) {
-        main * ratio
+        if r5951_on {
+            (transferred - frame).max(0.0)
+        } else {
+            transferred
+        }
+    } else if r5951_on {
+        transferred
     } else {
-        main * ratio + frame
+        transferred + frame
     }
 }
 

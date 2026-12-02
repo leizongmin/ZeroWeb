@@ -309,8 +309,17 @@ pub(super) fn fix_abspos_aspect_ratio_auto_sizes(
                 };
                 let mut target_content_w = transferred_content_w;
                 if matches!(style.min_width, LengthValue::Auto) {
+                    // k236/R5951：floor（block_max_content_width 恒 border-box）换算
+                    // content 口径再比较——旧径与 transferred_content_w（content）直接
+                    // max 是单位错配，AR 盒经共享契约双计 frame（t1 floor 700 实证，
+                    // 定宽 1000 = 期望 400 + 2×300）。
                     let floor = crate::intrinsic_sizing::block_max_content_width(child, doc, styles).min(cb_w.max(0.0));
-                    target_content_w = target_content_w.max(floor);
+                    let floor_content = if std::env::var("ZW_K5951").as_deref() != Ok("0") {
+                        (floor - frame_h).max(0.0)
+                    } else {
+                        floor
+                    };
+                    target_content_w = target_content_w.max(floor_content);
                 }
                 let new_w = target_content_w + frame_h;
                 if (child.width - new_w).abs() > 0.5 {
@@ -357,8 +366,17 @@ pub(super) fn fix_abspos_aspect_ratio_auto_sizes(
                 && !stretched_h
             {
                 // 臂③（007/008）：双 auto shrink-to-fit + 传递 + max-height 钳高回传宽。
-                let maxc = crate::intrinsic_sizing::block_max_content_width(child, doc, styles);
-                let mut target_content_w = maxc.min(cb_w.max(0.0));
+                // k236/R5951：maxc（border-box）换算 content 口径再入比率链——本臂下游
+                // 全按 content 语义消费 target_content_w（basis_w/ratio 换算），旧径直接
+                // 用 border-box 值在 frame>0 形过估（与臂①同源单位错配；007/008 在册案
+                // frame=0 不可见）。
+                let maxc = crate::intrinsic_sizing::block_max_content_width(child, doc, styles).min(cb_w.max(0.0));
+                let maxc_content = if std::env::var("ZW_K5951").as_deref() != Ok("0") {
+                    (maxc - frame_h).max(0.0)
+                } else {
+                    maxc
+                };
+                let mut target_content_w = maxc_content;
                 let basis_w = if is_bb {
                     target_content_w + frame_h
                 } else {
