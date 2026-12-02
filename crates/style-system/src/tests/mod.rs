@@ -42,6 +42,8 @@ mod k245_trig_sibling;
 mod k246_inherit_function;
 /// k246：inherit() 全管线钉面（级联门→4.45 父表替换站→apply）。
 mod k246_inherit_pipeline;
+/// k247：inherit() within if()——4.45 产物 zwif 凭据窄放行臂钉面。
+mod k247_inherit_if;
 /// k135：伪元素存储槽 background 判据扩面（CSS Shadow Parts §3.2.2）。
 mod kc5r135_slot_gate;
 /// k136：异种伪元素槽表＋first-line/first-letter part 通道 plumbing。

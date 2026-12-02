@@ -3897,7 +3897,7 @@ impl StyleSystem {
 
         // 4.45. k246（css-values-5 §inherit-notation）：常规属性值 inherit(
         // --name[, fallback]) 重裁站（序 var 后——4.5 代入产物若含 inherit(
-        // 同在本站收口；if() 条件文本随本站预剥后进 4.755 if 求值）。查值站
+        // 同在本站收口；if() 条件文本随本站预剥后进 4.76 if 求值）。查值站
         // ＝父元素计算态 custom 表（parent_custom pre-merge——本元素自身同名
         // 声明不参与，`inherit() on value set on parent` z-index=父 2 而非自
         // 身 13 的语义位）。查无其名且无 fallback → IACVT 丢整条声明（attr()
@@ -3913,7 +3913,21 @@ impl StyleSystem {
                     continue;
                 }
                 match substitute_inherit_calls(val, parent_custom) {
-                    Ok(sub) => *val = sub,
+                    Ok(sub) => {
+                        // k247：替换产物含 if() 调用（inherit() within if()
+                        // 条件/支路形，css-values-5 §5.4 条件实参同替换函数
+                        // 域）且 inherit() 已全量消解 → 尾插 k154 zwif 尾注
+                        // ＝4.76 S5 门窄放行凭据（mixin @result 展开产物同形
+                        // 同消费端剥注）。残 unresolved inherit(（空参
+                        // `inherit()` 求值未实现 FIXME）不插——裸 if() 文本
+                        // 下游 IACVT＝k247 前行为零变。
+                        // <https://drafts.csswg.org/css-values-5/#if-notation>
+                        if if_function::has_if_call(&sub) && !contains_inherit_call(&sub) {
+                            *val = format!("{sub} /* zwif */");
+                        } else {
+                            *val = sub;
+                        }
+                    }
                     Err(()) => iacvt_props.push(prop.clone()),
                 }
             }
