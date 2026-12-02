@@ -83,7 +83,8 @@ fn r1_em_basis_unaffected() {
 /// 100/16 = 6.25 → round 6）。
 #[test]
 fn r2_probe_face_none_fallback() {
-    let v = crate::property::parse::eval_int_math_value("calc(10em / 1rem)", None, Some(10.0), None).expect("应解析");
+    let v =
+        crate::property::parse::eval_int_math_value("calc(10em / 1rem)", None, Some(10.0), None, None).expect("应解析");
     assert_eq!(v, 6, "None rem 基走 16px 约定：100/16=6.25→6");
 }
 

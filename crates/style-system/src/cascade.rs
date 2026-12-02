@@ -1186,6 +1186,13 @@ fn is_cascade_value_valid(property: &str, value: &str, quirks: bool, dummy: &mut
     // sibling 哨兵 (1,1)：cascade 合法性与兄弟序无关（winner 字符串缓存兄弟序
     // 无关——真实 apply 在 inheritance 每元素缓存外重跑）；序数敏感的范围门属性
     //（font-weight 100-900 等）存在哨兵假阳局限（在册）。
+    // k253：容器基环境位哨兵——cq 叶求值依赖链上容器尺寸（css-contain-3
+    // §container-lengths），级联面无祖先 style 上下文不可判定；哨兵 Some(100)
+    // 只裁文法/型别可解析性（探测值非真值），真值由真实 apply 面元素
+    // container_inline_size 承担——无容器页 cq 叶仍拒式 IACVT 同观测。同
+    // random k108「级联面不可判定 → 文法放行 defer compute 面」口径。块轴
+    // cqh/cqb 无哨兵（container_height 本轮窄口径不穿，探测面维持拒式）。
+    dummy.container_inline_size = Some(100.0);
     apply_property_value_with_quirks(dummy, property, value, quirks, false, Some((1, 1)))
 }
 

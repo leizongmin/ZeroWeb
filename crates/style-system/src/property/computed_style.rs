@@ -160,6 +160,15 @@ pub struct ComputedStyle {
     /// `calc(10em / 1rem)` z-index 族驱动；独立 apply/探测面 None 同
     /// [`Self::parent_font_size`] 口径。非可观察 CSS 值。
     pub root_font_size: Option<f32>,
+    /// 容器基环境位（最近查询容器 content-box inline size px——css-contain-3
+    /// §container-lengths：cq 单位按最近 container-type ≠ normal 祖先的
+    /// content 尺寸求值）。查询容器写自身 content inline size（cascaded
+    /// width 按 box-sizing 差减 padding/border 后取；任一槽非 Px 形不写 =
+    /// None，cq 叶维持 fail-closed 拒式）；子孙继承父链位（最近容器沿祖先
+    /// 链不变，复制即终值）。k253 typed_arithmetic `calc(20cqw / 1rem)`
+    /// z-index 族驱动；独立 apply/探测面 None 同 [`Self::root_font_size`]
+    /// 口径。非可观察 CSS 值。
+    pub container_inline_size: Option<f32>,
     /// font-weight 属性。
     pub font_weight: FontWeightValue,
     /// font-style 属性。

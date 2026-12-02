@@ -144,6 +144,11 @@ pub fn compute_inherited_style_with_quirks(
     // 在下方 font-size 预应用落值后写自身最终 Px（非 Px 形不写 = None 回落
     // 16px 约定，与 parent_font_size_px 非 Px 口径同式）。
     style.root_font_size = parent_style.and_then(|p| p.root_font_size);
+    // k253：容器基环境位下发（css-contain-3 §container-lengths：cq 单位按
+    // 最近 container-type ≠ normal 祖先的 content 尺寸求值）。子孙复制父链
+    // 位（最近容器沿祖先链不变）；查询容器自身臂在主循环后按自身 cascaded
+    // width 落位（下方尾臂——依赖 width/padding/border 槽解析终值）。
+    style.container_inline_size = parent_style.and_then(|p| p.container_inline_size);
     // R4642（css-cascade computed values）：`font-size` 先行应用——所有 font 相对长度
     //（em）在 apply 期急切解析时读取 `style.font_size`（如 box-shadow/text-shadow/
     // border-image-outset 的 `resolve_effect_length`），而主循环按胜者 HashMap 迭代序
@@ -447,6 +452,46 @@ pub fn compute_inherited_style_with_quirks(
         && let Some(parent) = parent_style
     {
         style.color = parent.color.clone();
+    }
+
+    // k253：查询容器 inline-size 环境位收口（css-contain-3 §container-lengths）。
+    // 查询容器（container-type ≠ normal）以自身 content-box inline size 为子树
+    // cq 求值基，覆写预应用段复制的父链位；非容器保持父链位。content inline
+    // size 按 box-sizing 差减（content-box：width 即 content；border-box：
+    // width 含 padding/border 须差减——css-sizing-3 §box-sizing）。任一槽非
+    // Px（%/auto/stretch 等，R4086 同口径）或差值为负/非有限 → None = 链上
+    // 容器尺寸不可静态判定，cq 叶维持 fail-closed 拒式（零漂移）。块轴
+    //（cqh/cqb）与 vertical writing-mode 轴交换同域挂账，本位仅 inline 轴。
+    // https://drafts.csswg.org/css-contain-3/#container-lengths
+    if style.container_type != crate::property::ContainerType::Normal {
+        let (pad_l, pad_r, bord_l, bord_r) = match style.box_sizing {
+            crate::property::types::BoxSizingValue::BorderBox => (
+                style.padding_left.clone(),
+                style.padding_right.clone(),
+                style.border_left_width.clone(),
+                style.border_right_width.clone(),
+            ),
+            // content-box：width 即 content 宽，无差减项。
+            crate::property::types::BoxSizingValue::ContentBox => (
+                LengthValue::Px(0.0),
+                LengthValue::Px(0.0),
+                LengthValue::Px(0.0),
+                LengthValue::Px(0.0),
+            ),
+        };
+        if let (
+            LengthValue::Px(w),
+            LengthValue::Px(pl),
+            LengthValue::Px(pr),
+            LengthValue::Px(bl),
+            LengthValue::Px(br),
+        ) = (&style.width, &pad_l, &pad_r, &bord_l, &bord_r)
+        {
+            let size = w - pl - pr - bl - br;
+            if size.is_finite() && size >= 0.0 {
+                style.container_inline_size = Some(size as f32);
+            }
+        }
     }
 
     style

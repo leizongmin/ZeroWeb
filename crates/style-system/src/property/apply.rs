@@ -1876,6 +1876,7 @@ pub fn apply_property_value_with_quirks(
                 sibling,
                 Some(super::apply_advanced::own_font_size_px(style)),
                 style.root_font_size.map(f64::from),
+                style.container_inline_size.map(f64::from),
             ) {
                 style.order = v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
                 return true;
@@ -1911,6 +1912,7 @@ pub fn apply_property_value_with_quirks(
                 sibling,
                 Some(super::apply_advanced::own_font_size_px(style)),
                 style.root_font_size.map(f64::from),
+                style.container_inline_size.map(f64::from),
             ) {
                 style.math_depth = v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
                 return true;
@@ -2081,11 +2083,15 @@ pub fn apply_property_value_with_quirks(
             // 求值（tree-counting 页 zIndex '2' 断言驱动）；None = 探测路径
             // （哨兵由调用方注入）。k252：rem 基随 root_font_size 环境位真值
             //（inheritance 预应用段下发；独立 apply 面 None = 16px 约定）。
+            // k253：容器基随 container_inline_size 环境位真值（inheritance
+            // 预应用段复制＋主循环后容器臂收口；None = 探测面/无容器 cq 叶
+            // fail-closed 拒式零漂移）。
             if let Some(v) = parse_z_index_with_sibling(
                 value,
                 sibling,
                 Some(super::apply_advanced::own_font_size_px(style)),
                 style.root_font_size.map(f64::from),
+                style.container_inline_size.map(f64::from),
             ) {
                 style.z_index = v;
                 return true;
@@ -4606,7 +4612,17 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
     if matches!(prop.as_str(), "aspect-ratio" | "box-sizing" | "height") && value_has_substitution_function(v) {
         return true;
     }
+    // k253：容器基环境位哨兵——cq 叶求值依赖链上容器尺寸（css-contain-3
+    // §container-lengths），写门 scratch dummy 无元素上下文不可判定；哨兵
+    // Some(100) 只裁文法/型别可解析性（探测值非真值），真值由真实 apply 面
+    // 元素 container_inline_size 承担——无容器页真实 apply 仍拒式 IACVT 同
+    // 观测。同 cascade apply-on-dummy 哨兵（is_cascade_value_valid）与 random
+    // k108「级联面不可判定 → 放行 defer compute 面」口径。typed_arithmetic
+    // `z-index: calc(20cqw / 1rem)` CSSOM 写门拒绝=声明不落盘根因（k252 rem
+    // 形 None 回落 16 基可解未暴露，cq 叶无回落 fail-closed 即拦）。块轴
+    // cqh/cqb 无哨兵（container_height 本轮窄口径不穿，探测面维持拒式）。
     let mut scratch = ComputedStyle::default();
+    scratch.container_inline_size = Some(100.0);
     apply_property_value(&mut scratch, &prop, v)
 }
 

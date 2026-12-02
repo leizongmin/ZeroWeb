@@ -143,7 +143,7 @@ pub(crate) fn eval_ident_concat(inner: &str, sibling: Option<(u64, u64)>, font_p
             let v = tok
                 .parse::<i64>()
                 .ok()
-                .or_else(|| super::parse::eval_int_math_value(tok, sibling, font_px, None))?; // k252 探针面 rem 基 16px 约定;
+                .or_else(|| super::parse::eval_int_math_value(tok, sibling, font_px, None, None))?; // k252 探针面 rem 基 16px 约定＋k253 容器基 None;
             out.push_str(&v.to_string());
             i = end;
         } else if b.is_ascii_alphabetic() || b == b'_' {
@@ -153,7 +153,7 @@ pub(crate) fn eval_ident_concat(inner: &str, sibling: Option<(u64, u64)>, font_p
             let end = take_balanced_token(bytes, i);
             let tok = &inner[i..end];
             if tok.contains('(') {
-                let v = super::parse::eval_int_math_value(tok, sibling, font_px, None)?; // k252 探针面 rem 基 16px 约定
+                let v = super::parse::eval_int_math_value(tok, sibling, font_px, None, None)?; // k252 探针面 rem 基 16px 约定＋k253 容器基 None
                 out.push_str(&v.to_string());
             } else {
                 out.push_str(tok);

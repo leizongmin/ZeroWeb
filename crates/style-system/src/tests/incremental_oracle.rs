@@ -607,11 +607,14 @@ fn inc01_container_context_preserved_on_chain_recompute() {
         Expectation::Equal,
     );
     // changed 集按 API 契约补全：CSS 变更影响所有匹配 `p` 的兄弟（反例 A 同族
-    // 契约——调用方须把受影响节点全部纳入 changed）。
+    // 契约——调用方须把受影响节点全部纳入 changed）。k253 补 s1：容器基环境位
+    //（ComputedStyle container_inline_size）随容器收窄对子树全部后代失效——
+    // 槽字段落 style 使 cached 容器基可对账，容器尺寸变更的受影响集 = 容器
+    // 子树（.card 后代全量），不补全则增量侧缓存陈旧（Divergence 实证）。
     run.apply(
         "CSS 同帧收窄 .card 至 100px（@container 不再成立，p1/p2 变 black）",
         Some("body { color: black; }\n.card { container-type: inline-size; width: 100px; }\n@container (min-width: 300px) { p { color: green; } }\n"),
-        |_| vec![f.p1, f.p2],
+        |_| vec![f.p1, f.p2, f.s1],
         Expectation::Equal,
     );
 }

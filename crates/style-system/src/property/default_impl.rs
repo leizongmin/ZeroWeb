@@ -102,6 +102,7 @@ impl Default for ComputedStyle {
             font_size: LengthValue::Px(16.0),
             parent_font_size: None,
             root_font_size: None,
+            container_inline_size: None,
             font_weight: FontWeightValue::Normal,
             font_style: FontStyleValue::Normal,
             line_height: LineHeightValue::Normal,

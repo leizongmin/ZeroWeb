@@ -1210,11 +1210,17 @@ static K250_TYPED_ARITH_FACE: [u8; 24] = *b"ZW-K250-TYPEDARITH-FACE1";
 #[allow(dead_code)]
 static K252_REM_ROOT_FACE: [u8; 21] = *b"ZW-K252-REMROOT-FACE2";
 
+/// k253 bin 指纹（容器基环境位穿线＋写门哨兵 v2；DCE 防剥课同 k250）。
+#[used]
+#[allow(dead_code)]
+static K253_CB_WIDTH_FACE: [u8; 21] = *b"ZW-K253-CBWIDTH-FACE2";
+
 pub(crate) fn eval_int_math_value(
     value: &str,
     sibling: Option<(u64, u64)>,
     font_px: Option<f64>,
     root_font_px: Option<f64>,
+    container_px: Option<f64>,
 ) -> Option<i64> {
     // sign/abs 型别擦除函数实参的 time 原子（signs-abs-computed
     // `z-index: sign(1s)`/`sign(-1ms)` 族驱动）：共享入口 allow_time=false 拒
@@ -1248,6 +1254,11 @@ pub(crate) fn eval_int_math_value(
     //（`exp(-1vh / 0px)` 需 vh 可解）。root_font_size 随元素真值（k252 rem 根
     // 真值穿线——ComputedStyle root_font_size 环境位，typed_arithmetic
     // `calc(10em / 1rem)` 页面 :root 10px 应 10；None = 探测面 16px 约定）。
+    // k253：容器基随 container_inline_size 环境位真值（css-contain-3
+    // §container-lengths；typed_arithmetic `calc(20cqw / 1rem)` 应 2——
+    // 页面容器 100px inline-size）；None = 探测面/链上无容器 → cq 叶维持
+    // fail-closed 拒式零漂移（css-conditional-5 无容器回退视口语义不在本
+    // 通道展开——扩面牵动全语料无容器 cq 页挂账）。块轴 cqh/cqb 同域挂账。
     let font = font_px.unwrap_or(16.0);
     let v = values::eval_calc_with_context(
         &expr,
@@ -1261,6 +1272,7 @@ pub(crate) fn eval_int_math_value(
             cap_height: Some(font * 0.8),
             viewport_width: Some(800.0),
             viewport_height: Some(600.0),
+            container_width: container_px,
             ..Default::default()
         },
     )?;
@@ -1274,19 +1286,22 @@ pub(crate) fn eval_int_math_value(
 
 /// 解析 CSS z-index 值。
 pub fn parse_z_index(value: &str) -> Option<ZIndexValue> {
-    parse_z_index_with_sibling(value, None, None, None)
+    parse_z_index_with_sibling(value, None, None, None, None)
 }
 
 /// [`parse_z_index`] sibling ctx 变体：真实 apply 传元素 `(序, 总)` 真值 +
 /// 字号 px（`own_font_size_px` 提取，None = parse 期 16px 默认口径），探测面传
 /// 序数无关哨兵 `Some((1, 1))`。k252：`root_font_px`＝rem 基真值（根元素
 /// 最终 font-size px，ComputedStyle root_font_size 环境位提取；None = 探测
-/// 面 16px 约定）。
+/// 面 16px 约定）。k253：`container_px`＝容器基真值（ComputedStyle
+/// container_inline_size 环境位提取；None = 探测面/链上无容器 → cq 叶
+/// fail-closed 拒式零漂移）。
 pub fn parse_z_index_with_sibling(
     value: &str,
     sibling: Option<(u64, u64)>,
     font_px: Option<f64>,
     root_font_px: Option<f64>,
+    container_px: Option<f64>,
 ) -> Option<ZIndexValue> {
     let value = value.trim();
     if value.eq_ignore_ascii_case("auto") {
@@ -1304,7 +1319,7 @@ pub fn parse_z_index_with_sibling(
         // 以 `z-index: sign(-3)` 形态驱动）。型别须整体 <number>（calc_expr_is_number
         // 拒长度/角度叶），求值四舍五入取整（css-values-4 整数维度 computed 取整；
         // sign/abs/round 已整不受影响）。
-        .or_else(|| eval_int_math_value(value, sibling, font_px, root_font_px))?;
+        .or_else(|| eval_int_math_value(value, sibling, font_px, root_font_px, container_px))?;
     let clamped = int.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
     Some(ZIndexValue::Integer(clamped))
 }
