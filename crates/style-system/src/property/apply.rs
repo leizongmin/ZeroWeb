@@ -3656,6 +3656,22 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
             }
         }
     }
+    // inherit() 写面文法门（css-values-5 §inherit-notation，tentative）：值含
+    // `inherit(` 调用形时逐调用实参文法裁决——空参或首实参 custom-property-name
+    // （`--` 前缀 ident）合法，其余（`inherit(!!, foo)`/`inherit(, foo)`——
+    // invalid 页 2F 此前 left 表外原文透传 store）整拒。位于白名单检查之前
+    // ——left 等表外槽同收口；有效形放行 store 原文（compute 期 4.45/gather
+    // 站随父级 custom 表重裁——z-index 槽 NEEDLES 豁免同启）。未闭合调用
+    // （扫描 None）同拒。无参 `inherit()` 文法合法放行（求值未实现——FIXME
+    // 挂账，下游回落默认）。
+    // https://drafts.csswg.org/css-values-5/#inherit-notation
+    {
+        let v = value.trim();
+        let lower = v.to_ascii_lowercase();
+        if lower.contains("inherit(") && !crate::inherit_call_args_valid(&lower) {
+            return false;
+        }
+    }
     // random-item() 写面文法门（CSS Values 5 §funcdef-random-item，tentative）：
     // 任意替换函数 parse 期仅实参文法裁决（属性族型别在替换后承担）——
     // 位于白名单检查之前，font-family 等表外槽同样收口（random-item-invalid
@@ -4768,7 +4784,7 @@ fn value_has_substitution_function(value: &str) -> bool {
     // parse 树可达，progress-invalid 语料空参/错位 no-clamp/混型由通用 math 门
     // 文法裁决拒收；含 var()/attr() 等替换函数的组合形仍由其余 needle 豁免走
     // 延迟替换语义）。
-    const NEEDLES: [&str; 8] = [
+    const NEEDLES: [&str; 9] = [
         "var(",
         "env(",
         "attr(",
@@ -4777,6 +4793,10 @@ fn value_has_substitution_function(value: &str) -> bool {
         "if(",
         "calc-size(",
         "url(",
+        // k246（css-values-5 §inherit-notation）：有效 inherit( 形延迟替换
+        // ——z-index 白名单槽 `inherit(--z, 4)` 此前 oracle 无父级 ctx 必拒，
+        // 豁免后 store 原文、compute 期 4.45 站随父级 custom 表重裁。
+        "inherit(",
     ];
     let lower = value.to_ascii_lowercase();
     NEEDLES.iter().any(|n| lower.contains(n))

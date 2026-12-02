@@ -1137,6 +1137,15 @@ fn is_cascade_value_valid(property: &str, value: &str, quirks: bool, dummy: &mut
     if zero_css_parser::values::has_attr_call(value) {
         return zero_css_parser::values::attr_calls_valid(value);
     }
+    // CSS Values 5 §inherit-notation：inherit() 替换函数形——真调用文法 valid
+    //（空参/首实参 custom-property-name[+fallback]）→ 延迟 compute 期父表替换
+    // 后裁决（4.45 步；同 attr() 提前放行口径——查值依赖父元素 custom 表，
+    // 级联面不可判定）；文法 invalid → 级联丢（写面 validate_decl_value
+    // inherit 文法门同口径收口）。custom 声明值已由上方 -- 豁免臂放行。
+    // <https://drafts.csswg.org/css-values-5/#inherit-notation>
+    if crate::contains_inherit_call(value) {
+        return crate::inherit_call_args_valid(&value.to_ascii_lowercase());
+    }
     // CSS Values 5 §9 random()/random-item()：raw 形 apply oracle 拒（求值函数
     // 未接线 apply）——哨兵上下文播种替换后按替换文本裁决。哨兵 seed 无关
     // （合法性判定不依赖真值，apply-on-dummy 同口径）；% 叶 fixed-echo 保留形

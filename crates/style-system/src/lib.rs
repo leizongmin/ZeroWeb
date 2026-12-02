@@ -3893,7 +3893,34 @@ impl StyleSystem {
         }
 
         // 4.5. 在级联值中解析 var() 引用
-        let resolved_cascaded = resolve_var_in_cascaded(cascaded, &self.custom_properties);
+        let mut resolved_cascaded = resolve_var_in_cascaded(cascaded, &self.custom_properties);
+
+        // 4.45. k246（css-values-5 §inherit-notation）：常规属性值 inherit(
+        // --name[, fallback]) 重裁站（序 var 后——4.5 代入产物若含 inherit(
+        // 同在本站收口；if() 条件文本随本站预剥后进 4.755 if 求值）。查值站
+        // ＝父元素计算态 custom 表（parent_custom pre-merge——本元素自身同名
+        // 声明不参与，`inherit() on value set on parent` z-index=父 2 而非自
+        // 身 13 的语义位）。查无其名且无 fallback → IACVT 丢整条声明（attr()
+        // 4.75 站同构）。-- 声明值已在 gather 站解析，此处跳过。
+        // <https://drafts.csswg.org/css-values-5/#inherit-notation>
+        if resolved_cascaded
+            .iter()
+            .any(|(p, v)| !p.starts_with("--") && contains_inherit_call(v))
+        {
+            let mut iacvt_props: Vec<String> = Vec::new();
+            for (prop, val) in resolved_cascaded.iter_mut() {
+                if prop.starts_with("--") || !contains_inherit_call(val) {
+                    continue;
+                }
+                match substitute_inherit_calls(val, parent_custom) {
+                    Ok(sub) => *val = sub,
+                    Err(()) => iacvt_props.push(prop.clone()),
+                }
+            }
+            for k in iacvt_props {
+                resolved_cascaded.remove(&k);
+            }
+        }
 
         // 4.6. R2873：var() pending-substitution 第二阶段——把含 var() 的简写（4.5 步已代入）
         // 重新展开为长属性。须在 var() 解析之后、计算继承样式之前。
@@ -5420,6 +5447,192 @@ fn typed_length_px(text: &str, font_px: f64) -> Option<String> {
     Some(format!("{px}px"))
 }
 
+/// 值文本是否含 ident 边界的 `inherit(` 调用（写门/替换站快门——大小写不
+/// 敏感contains，精度裁决在 [`inherit_call_spans`]）。
+pub(crate) fn contains_inherit_call(value: &str) -> bool {
+    value.to_ascii_lowercase().contains("inherit(")
+}
+
+/// `inherit(` 调用实参跨度（css-values-5 §inherit-notation 扫描核）。产出
+/// (调用起点, 实参内容起点, 闭合右括号位, 闭合右括号后一字节) 表——引号
+/// 字面内函数名不识别、实参内嵌套括号/引号状态感知（状态机口径同
+/// random-item 写门）；任一调用未闭合 → None（整值原样交既有通道）。
+/// <https://drafts.csswg.org/css-values-5/#inherit-notation>
+pub(crate) fn inherit_call_spans(lower: &str) -> Option<Vec<(usize, usize, usize, usize)>> {
+    let needle = b"inherit(";
+    let bytes = lower.as_bytes();
+    let mut spans = Vec::new();
+    let mut i = 0usize;
+    let mut in_string: Option<u8> = None;
+    let mut escaped = false;
+    while i < bytes.len() {
+        if escaped {
+            escaped = false;
+            i += 1;
+            continue;
+        }
+        let b = bytes[i];
+        if let Some(q) = in_string {
+            if b == b'\\' {
+                escaped = true;
+            } else if b == q {
+                in_string = None;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b'"' || b == b'\'' {
+            in_string = Some(b);
+            i += 1;
+            continue;
+        }
+        if i + needle.len() > bytes.len() || bytes[i..i + needle.len()] != needle[..] {
+            i += 1;
+            continue;
+        }
+        // ident 边界：前随 ident 字母属更长 ident（`no-inherit(`、`myinherit(`）。
+        if i > 0 && (bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'-' || bytes[i - 1] == b'_') {
+            i += 1;
+            continue;
+        }
+        let args_start = i + needle.len();
+        // 括号配平扫描（引号感知）。
+        let mut depth = 1i32;
+        let mut j = args_start;
+        while j < bytes.len() {
+            if escaped {
+                escaped = false;
+                j += 1;
+                continue;
+            }
+            let bj = bytes[j];
+            if let Some(q) = in_string {
+                if bj == b'\\' {
+                    escaped = true;
+                } else if bj == q {
+                    in_string = None;
+                }
+            } else if bj == b'"' || bj == b'\'' {
+                in_string = Some(bj);
+            } else if bj == b'(' {
+                depth += 1;
+            } else if bj == b')' {
+                depth -= 1;
+                if depth == 0 {
+                    spans.push((i, args_start, j, j + 1));
+                    i = j + 1;
+                    break;
+                }
+            }
+            j += 1;
+        }
+        if depth != 0 {
+            return None;
+        }
+        continue;
+    }
+    Some(spans)
+}
+
+/// 实参文法裁决（写门消费）：空参（或纯空白）合法；非空首实参（顶层逗号
+/// 前段）trim 后须为 custom-property-name——`--` 前缀且余部为无空白 ident
+/// 字符（`inherit(!!, foo)`/`inherit(, foo)` 拒）。fallback 段任意平衡值
+/// 不裁决（文法 = <custom-property-name> <fallback-value>?）。
+pub(crate) fn inherit_call_args_valid(lower: &str) -> bool {
+    let Some(spans) = inherit_call_spans(lower) else {
+        return false;
+    };
+    for (_call_start, args_start, close_idx, _) in spans {
+        let args = lower[args_start..close_idx].trim();
+        if args.is_empty() {
+            continue;
+        }
+        let first = args.split(',').next().unwrap_or("").trim();
+        if !(first.len() > 2
+            && first.starts_with("--")
+            && first[2..]
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+        {
+            return false;
+        }
+    }
+    true
+}
+
+/// inherit(--name[, fallback]) 替换（css-values-5 §inherit-notation）：
+/// 实参名查 `inherited`（＝父元素计算态 custom 表——**非**本元素合并表，
+/// 元素自身同名声明不参与；css-values-5 §5.3 父级计算值语义，e2 链式
+/// `--v: e2 inherit(--v)` 自引用环因此消解）。命中 → 代入父值原文；
+/// 查无其名 → fallback 段原文代入；二者皆无 → Err（IACVT——调用方丢整条
+/// 声明，attr() 站先例）。fallback 内嵌 inherit( 经逐轮再扫收口
+///（INHERIT_SUBST_MAX_PASSES 上限防环）。空参 `inherit()` 文法合法但
+/// 求值未实现——原样保留（下游 parse 失败回落默认，FIXME: 无参形读父级
+/// 同属性计算值挂账）。
+pub(crate) fn substitute_inherit_calls(
+    value: &str,
+    inherited: &std::collections::HashMap<String, String>,
+) -> Result<String, ()> {
+    const INHERIT_SUBST_MAX_PASSES: usize = 4;
+    let mut work = value.to_string();
+    for _ in 0..INHERIT_SUBST_MAX_PASSES {
+        let lower = work.to_ascii_lowercase();
+        let Some(spans) = inherit_call_spans(&lower) else {
+            return Err(());
+        };
+        if spans.is_empty() {
+            return Ok(work);
+        }
+        let mut out = String::with_capacity(work.len());
+        let mut last = 0usize;
+        let mut changed = false;
+        for (call_start, args_start, close_idx, after) in spans {
+            let args = work[args_start..close_idx].trim().to_string();
+            // 空参：文法合法、求值未实现——原样保留整调用。
+            if args.is_empty() {
+                out.push_str(&work[last..after]);
+                last = after;
+                continue;
+            }
+            let name = args.split(',').next().unwrap_or("").trim().to_string();
+            let name_ok = name.len() > 2
+                && name.starts_with("--")
+                && name[2..]
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+            let resolved = if name_ok { inherited.get(&name).cloned() } else { None };
+            match resolved {
+                Some(v) => {
+                    out.push_str(&work[last..call_start]);
+                    out.push_str(v.trim());
+                    last = after;
+                    changed = true;
+                }
+                None => {
+                    let fallback = args.split_once(',').map(|(_, fb)| fb.trim().to_string());
+                    match fallback.filter(|fb| !fb.is_empty()) {
+                        Some(fb) => {
+                            out.push_str(&work[last..call_start]);
+                            out.push_str(&fb);
+                            last = after;
+                            changed = true;
+                        }
+                        // 查无其名且无 fallback → IACVT（Err）；名文法非法
+                        // 同 IACVT（写面文法门已拒面，此处兜底丢声明）。
+                        None => return Err(()),
+                    }
+                }
+            }
+        }
+        out.push_str(&work[last..]);
+        work = out;
+        if !changed {
+            return Ok(work);
+        }
+    }
+    Ok(work)
+}
+
 fn gather_custom_properties(
     cascaded: &HashMap<String, String>,
     inherited: &HashMap<String, String>,
@@ -5437,8 +5650,21 @@ fn gather_custom_properties(
         props.insert(k.clone(), v.clone());
     }
     // 2. 当前元素自身的级联声明覆盖（自身优先）。
+    //    k246（css-values-5 §inherit-notation）：own 值含 inherit(--name) 调用
+    //    时查 `inherited`（＝父元素计算态 custom 表——非本元素合并表，元素自
+    //    身同名声明不参与，`--v: e2 inherit(--v)` 链式自引用环消解）；查无其
+    //    名且无 fallback → IACVT 丢自身项（回落继承同名——attr() 站先例）。
+    //    纯函数消费纯输入（inherited/own 原文），s220 缓存键语义不变。
+    //    <https://drafts.csswg.org/css-values-5/#inherit-notation>
     for (k, v) in cascaded.iter().filter(|(k, _)| k.starts_with("--")) {
-        props.insert(k.clone(), v.clone());
+        if contains_inherit_call(v) {
+            match substitute_inherit_calls(v, inherited) {
+                Ok(sub) => props.insert(k.clone(), sub),
+                Err(()) => continue,
+            };
+        } else {
+            props.insert(k.clone(), v.clone());
+        }
     }
     // 3. 注册属性的 initial-value 作为兜底默认（未显式声明/继承时）。这使得
     //    `@property --x { initial-value: green; }` 后，未声明 `--x` 处的 `var(--x)`
