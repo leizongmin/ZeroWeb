@@ -3735,6 +3735,16 @@ impl StyleSystem {
         let own_zwmt_active = cascaded
             .iter()
             .any(|(k, v)| k.starts_with("--") && v.contains("/* zwmt */"));
+        // k248：registered `<length>` typed 求值 own 级联门——gather 缓存读写
+        // 双向旁路（同 own_zwmt_active 先例：typed 产物 font 依赖，缓存键无
+        // font 维度）。站级扫描在 gather 建成后（4.5 前，见下方 k248 块）。
+        let own_typed_registered_active = cascaded.iter().any(|(k, _)| {
+            k.starts_with("--")
+                && self
+                    .registered_properties
+                    .get(k)
+                    .is_some_and(|reg| reg.syntax.as_deref() == Some("<length>"))
+        });
         self.custom_properties = if parent_shareable {
             parent_custom.clone()
         } else {
@@ -3773,7 +3783,7 @@ impl StyleSystem {
             // fallback——IACVT）→ 丢自身项（回落继承同名——FIXME:
             // guaranteed-invalid 语义细化）。
             // https://drafts.csswg.org/css-values-5/#attr-notations
-            let cached = if own_attr_active || own_zwmt_active {
+            let cached = if own_attr_active || own_zwmt_active || own_typed_registered_active {
                 None
             } else {
                 self.custom_gather_cache.iter().rev().find(|(k, _)| {
@@ -3820,7 +3830,7 @@ impl StyleSystem {
                 // k153：own_zwmt_active（typed 绑定标记）不入缓存——产物
                 // font 依赖，缓存键无 font 维度（旁路读写见 own_zwmt_active
                 // 检测点）。
-                if !own_zwmt_active {
+                if !own_zwmt_active && !own_typed_registered_active {
                     self.custom_gather_cache.push((
                         CustomGatherKey {
                             parent: std::sync::Arc::clone(parent_custom),
@@ -3848,33 +3858,7 @@ impl StyleSystem {
             // font-size 臂同式）；rem 根基；他单位走 resolve_length 父基；
             // var/函数形未解（4.5 在后）回落根 font——窄域记档
             // FIXME(k153+): font-size: var(...) 等未解形。
-            let parent_font_px = parent_style
-                .map(|ps| match &ps.font_size {
-                    zero_css_parser::values::LengthValue::Px(v) => *v,
-                    _ => computed::ROOT_FONT_SIZE,
-                })
-                .unwrap_or(computed::ROOT_FONT_SIZE);
-            let font_px = cascaded
-                .get("font-size")
-                .and_then(|raw| {
-                    let raw = raw.trim();
-                    if raw.is_empty() || raw.to_ascii_lowercase().contains("var(") {
-                        return None;
-                    }
-                    match zero_css_parser::values::parse_length(raw)? {
-                        zero_css_parser::values::LengthValue::Px(v) => Some(v),
-                        zero_css_parser::values::LengthValue::Em(v) => Some(v * parent_font_px),
-                        zero_css_parser::values::LengthValue::Percentage(v) => Some(v / 100.0 * parent_font_px),
-                        zero_css_parser::values::LengthValue::Rem(v) => Some(v * computed::ROOT_FONT_SIZE),
-                        other => Some(computed::resolve_length(
-                            &other,
-                            parent_font_px,
-                            self.viewport_width,
-                            self.viewport_height,
-                        )),
-                    }
-                })
-                .unwrap_or(computed::ROOT_FONT_SIZE);
+            let font_px = own_font_size_px(cascaded, parent_style, self.viewport_width, self.viewport_height);
             let table = std::sync::Arc::make_mut(&mut self.custom_properties);
             let mut drop_keys: Vec<String> = Vec::new();
             for (k, v) in table.iter_mut() {
@@ -3883,6 +3867,71 @@ impl StyleSystem {
                 }
                 let stripped = v.replace("/* zwmt */", "").trim().to_string();
                 match typed_length_px(&stripped, font_px) {
+                    Some(px) => *v = px,
+                    None => drop_keys.push(k.clone()),
+                }
+            }
+            for k in drop_keys {
+                table.remove(&k);
+            }
+        }
+
+        // k248：@property 注册 custom property typed `<length>` 求值站
+        //（css-properties-values-api：syntax ≠ `*` 的注册属性计算值按 syntax
+        // 分量类型求值——本站把表内注册键值解算成 px 串，var() 消费端与
+        // getComputedStyle 见 typed 产物）。窄域四重门：
+        // ① gate＝own 级联含注册 `<length>` 键（parent_shareable 快道天然无
+        // own custom 不进站；父表值随父元素 compute 期已变换——px 串重解
+        // 幂等，em 不会二次缩放）；② gather 缓存读写双向旁路
+        //（own_typed_registered_active——产物 font 依赖，own_zwmt_active
+        // 同型）；③ 值含未消解替换函数 var(/env(/attr(/inherit(/if( → 原样
+        // 保留（本站无先序替换语境，typed 拒＝删键会翻转既有 raw 直通行——
+        // FIXME(k248+): 预序替换后 typed 求值）；③b 字体度量单位 ex/cap/ch/
+        // ic 及 em 环形（font-size 胜者 var() 形——消费端父基语义）→ 原样
+        // 保留（首轮电池 pva P2F=4 收窄——见循环内注）；④ 求值失败
+        //（`<length>` 语法外：percentage/关键字/裸数/calc 不可解）→ 删键
+        //（guaranteed-invalid：后代 gather 回落继承同名/注册初值——FIXME:
+        // IACVT 细化同 attr() 站先例）。
+        // <https://drafts.css-houdini.org/css-properties-values-api/#registering-custom-properties>
+        if own_typed_registered_active {
+            let font_px = own_font_size_px(cascaded, parent_style, self.viewport_width, self.viewport_height);
+            let table = std::sync::Arc::make_mut(&mut self.custom_properties);
+            let mut drop_keys: Vec<String> = Vec::new();
+            for (k, v) in table.iter_mut() {
+                if !self
+                    .registered_properties
+                    .get(k)
+                    .is_some_and(|reg| reg.syntax.as_deref() == Some("<length>"))
+                {
+                    continue;
+                }
+                let lower = v.to_ascii_lowercase();
+                if ["var(", "env(", "attr(", "inherit(", "if("]
+                    .iter()
+                    .any(|f| lower.contains(f))
+                {
+                    continue;
+                }
+                // 首轮电池 P2F 收窄（font-property-unit-cycles.tentative）：
+                // 字体度量相对单位 ex/cap/ch/ic（r- 根变体为其子串）——
+                // resolve_length 默认度量对它们产 0，消费端 font-metrics
+                // 语义本站不可复现 → skip＝raw 直通保守保真（b0 行为零变）。
+                // calc 形按子串保守扫（误命中仅丢 typed 不改行为）。
+                if ["ex", "cap", "ch", "ic"].iter().any(|m| lower.contains(m)) {
+                    continue;
+                }
+                // em 环守卫：font-size 级联胜者未解（var() 形/缺省）时本站
+                // font 基回落根 font——font-size 消费端 em 环语义＝父基
+                //（font-property-unit-cycles「uses parent em」），pre-resolve
+                // 会翻转 → 含 em（rem 为子串同覆盖，保守）值 skip＝raw。
+                let font_size_unresolved = cascaded.get("font-size").is_none_or(|raw| {
+                    let raw = raw.trim();
+                    raw.is_empty() || raw.to_ascii_lowercase().contains("var(")
+                });
+                if font_size_unresolved && lower.contains("em") {
+                    continue;
+                }
+                match typed_registered_length_px(v, font_px, self.viewport_width, self.viewport_height) {
                     Some(px) => *v = px,
                     None => drop_keys.push(k.clone()),
                 }
@@ -5461,6 +5510,86 @@ fn typed_length_px(text: &str, font_px: f64) -> Option<String> {
     Some(format!("{px}px"))
 }
 
+/// k153/k248 共用：应用元素自身计算 font-size（px）窄解——级联 font-size
+/// 胜者：Px 直取；em/% 相对**父 font-size**（font-size 自身 em/% 语义＝父基，
+/// resolve_computed_style_with_container font-size 臂同式）；rem 根基；他单位
+/// 走 resolve_length 父基；var/函数形未解（4.5 在后）回落根 font——窄域记档
+/// FIXME(k153+): font-size: var(...) 等未解形。mixin 参数绑定（k153 zwmt 站）
+/// 与 registered custom property typed 求值（k248 站）共消费。
+fn own_font_size_px(
+    cascaded: &HashMap<String, String>,
+    parent_style: Option<&ComputedStyle>,
+    viewport_width: Option<f64>,
+    viewport_height: Option<f64>,
+) -> f64 {
+    let parent_font_px = parent_style
+        .map(|ps| match &ps.font_size {
+            zero_css_parser::values::LengthValue::Px(v) => *v,
+            _ => computed::ROOT_FONT_SIZE,
+        })
+        .unwrap_or(computed::ROOT_FONT_SIZE);
+    cascaded
+        .get("font-size")
+        .and_then(|raw| {
+            let raw = raw.trim();
+            if raw.is_empty() || raw.to_ascii_lowercase().contains("var(") {
+                return None;
+            }
+            match zero_css_parser::values::parse_length(raw)? {
+                zero_css_parser::values::LengthValue::Px(v) => Some(v),
+                zero_css_parser::values::LengthValue::Em(v) => Some(v * parent_font_px),
+                zero_css_parser::values::LengthValue::Percentage(v) => Some(v / 100.0 * parent_font_px),
+                zero_css_parser::values::LengthValue::Rem(v) => Some(v * computed::ROOT_FONT_SIZE),
+                other => Some(computed::resolve_length(
+                    &other,
+                    parent_font_px,
+                    viewport_width,
+                    viewport_height,
+                )),
+            }
+        })
+        .unwrap_or(computed::ROOT_FONT_SIZE)
+}
+
+/// k248：registered custom property typed `<length>` 求值（css-properties-
+/// values-api computed value steps：syntax 分量类型化）。数值/单位形走
+/// [`computed::resolve_length`]（与标准属性消费端同分辨率语义——em/rem/vw
+/// 及 ex/ic 等字体相对单位同引擎度量，消费端零漂移）；calc 形走 parse_calc
+/// ＋字体/视口上下文求值（rem＝根 font 基、percentage 无 basis → None）。
+/// 首字节门拒关键字/函数残形（auto/thin 等 `<length>` 语法外形）。返回
+/// None＝不合 `<length>` 语法 → 调用方删键回落（guaranteed-invalid）。
+fn typed_registered_length_px(
+    text: &str,
+    font_px: f64,
+    viewport_width: Option<f64>,
+    viewport_height: Option<f64>,
+) -> Option<String> {
+    let trimmed = text.trim();
+    let first = trimmed.as_bytes().first()?;
+    let number_form = first.is_ascii_digit() || *first == b'+' || *first == b'-' || *first == b'.';
+    if !number_form && !trimmed.to_ascii_lowercase().starts_with("calc(") {
+        return None;
+    }
+    if let Some(lv) = zero_css_parser::values::parse_length(trimmed) {
+        if matches!(lv, zero_css_parser::values::LengthValue::Percentage(_)) {
+            // `<length>` 语法不含 percentage（<length-percentage> 才含）。
+            return None;
+        }
+        let px = computed::resolve_length(&lv, font_px, viewport_width, viewport_height);
+        return Some(format!("{px}px"));
+    }
+    let expr = zero_css_parser::values::parse_calc(trimmed)?;
+    let ctx = zero_css_parser::values::CalcContext {
+        font_size: Some(font_px),
+        root_font_size: Some(computed::ROOT_FONT_SIZE),
+        viewport_width,
+        viewport_height,
+        ..zero_css_parser::values::CalcContext::default()
+    };
+    let px = zero_css_parser::values::eval_calc_with_context(&expr, &ctx)?;
+    Some(format!("{px}px"))
+}
+
 /// 值文本是否含 ident 边界的 `inherit(` 调用（写门/替换站快门——大小写不
 /// 敏感contains，精度裁决在 [`inherit_call_spans`]）。
 pub(crate) fn contains_inherit_call(value: &str) -> bool {
@@ -5699,7 +5828,7 @@ struct RegisteredProperty {
     /// `initial-value` 描述符原始值；`None` = 缺省（仅 `syntax: "*"` 时合法，此时无兜底）。
     initial_value: Option<String>,
     /// `syntax` 描述符内容（引号剥取后原文，ASCII 小写归一；`None` = 剥取
-    /// 失败——random 槽授权用，最小消费不参与既有 var() 解析门）。
+    /// 失败——random 槽授权与 k248 typed `<length>` 求值门消费）。
     syntax: Option<String>,
 }
 
