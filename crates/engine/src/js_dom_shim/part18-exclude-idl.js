@@ -342,6 +342,25 @@ var _k123IdlTargets = [
   // stub 抢槽会打断 native 实例 instanceof（DocWin/HTML.+ proper type BORN 实证）。
   queueMicrotask(function () {
   var _k123Protos = Object.create(null);
+  // k124: 既有引擎 ctor 形态标记——原型来自宿主/先行 part（D 臂「既有形」语义：
+  // op 不重裹、常量锁形覆盖、accessor wrong-this 包装）；链后修只服务 stub。
+  var _k123HostProto = Object.create(null);
+  var _k123IsStub = Object.create(null);
+  // k124: 宿主形挂载通道族黑名单（全世界生效）——MessagePort/MessageChannel/
+  // MessageEvent/Worker/SharedWorker 的宿主原型成员挂载会截断 runner↔worker 通道
+  // （zz-probe .any.worker 全页 Timeout tests:0 三向实证：初版无门、world 探测门
+  // 两种皆挂）；window 世界全量挂载已实证安全（exclude 1267P），但 worker 创建类
+  // 页面经同些原型走通道，宁缺勿险。worker 世界余量＝EventSource（part05 纯函数
+  // 自动原型，非引擎内部件）＋77 缺席名 stub 形＝k123 行为，构造上安全。
+  var _k123HostBlock = Object.create(null);
+  _k123HostBlock['MessagePort'] = 1;
+  _k123HostBlock['MessageChannel'] = 1;
+  _k123HostBlock['MessageEvent'] = 1;
+  _k123HostBlock['Worker'] = 1;
+  _k123HostBlock['SharedWorker'] = 1;
+  // k124: Navigator oscpu 权衡定谳（全量腿实证）——挂载＝exclude +2（attribute＋
+  // proper-type inherit）换 navigator.any.js absence 断言 −1＝净 +1，保留挂载。
+  // `in navigator` 与 assert_inherits 同走原型链，二面不可兼得。
 
   function _k123CtorOf(name) {
     try {
@@ -406,6 +425,7 @@ var _k123IdlTargets = [
           Object.defineProperty(globalThis, iName, { value: ctor, writable: true, enumerable: false, configurable: true });
           cur = ctor;
           _k123Protos[iName] = proto;
+          _k123IsStub[iName] = 1;
           // k123-B2: 急切全局认领（仅自建 stub；既有引擎接口已有实例链接勿动）。
           // 守卫 getPrototypeOf===Object.prototype 防重复认领与异常链形。
           var _adp = (typeof _k123Adopt !== 'undefined') && _k123Adopt[iName];
@@ -433,6 +453,7 @@ var _k123IdlTargets = [
   // v2: stub 链后修——父 stub 晚于子处理时补接原型链与接口对象链
   for (var _k123i3 = 0; _k123i3 < _k123Names.length; _k123i3++) {
     (function (iName) {
+      if (!_k123IsStub[iName]) return; // k124: 宿主链形自洽，stub 链后修不得触碰
       var pn = _k123IdlParent[iName];
       if (!pn) return;
       var pp = _k123Protos[pn];
@@ -451,8 +472,23 @@ var _k123IdlTargets = [
 
   function _k123EnsureProto(name) {
     if (name in _k123Protos) return _k123Protos[name];
-    // v2: 只认自有 stub 原型；既有引擎 ctor 的 prototype 不读（装载期读槽致命）
     var p = _k123Protos[name] || null;
+    // k124: 既有引擎 ctor 的原型开放给 D 臂（exclude 残 771F 主矿脉：SVGElement on*
+    // 82F／Element setHTML 族／Navigator、TextTrack、CanvasRenderingContext2D 成员缺供）。
+    // gOPD 只认 data 槽原型对象（不调 getter——v2 装载期读槽冲掉 part02 accessor 实证；
+    // accessor 槽触发宿主构造器原型重初始化禁区不动）；宿主原型不可扩展时 defineProperty
+    // try 兜底＝挂账零回归。prototype 槽本身仍一律不写（v3 禁区）。
+    if (!_k123HostBlock[name]) {
+      try {
+        var c = _k123CtorOf(name);
+        var pd = c && Object.getOwnPropertyDescriptor(c, 'prototype');
+        if (pd && 'value' in pd && pd.value &&
+            (typeof pd.value === 'object' || typeof pd.value === 'function')) {
+          p = pd.value;
+          _k123HostProto[name] = p;
+        }
+      } catch (_eK124Ep) {}
+    }
     _k123Protos[name] = p;
     return p;
   }
@@ -565,6 +601,7 @@ var _k123IdlTargets = [
       var proto = _k123EnsureProto(iName);
       var ctor = _k123CtorOf(iName);
       if (!proto || !ctor) return;
+      var isHost = _k123HostProto[iName] === proto; // k124: 既有形（宿主/先行 part 原型）
       var members = _k123Idl[iName];
       for (var j = 0; j < members.length; j++) {
         (function (mName, kind, req, extra) {
@@ -572,9 +609,31 @@ var _k123IdlTargets = [
             var lenient = (extra & 1) !== 0;
             var promise = (extra & 2) !== 0;
             if (kind === 3) {
-              if (Object.getOwnPropertyDescriptor(proto, mName) ||
-                  Object.getOwnPropertyDescriptor(ctor, mName) ||
-                  _k123AncestorHas(proto, mName)) return;
+              var haveDesc = null, haveCtor = null;
+              try { haveDesc = Object.getOwnPropertyDescriptor(proto, mName); } catch (_eK124Cd) {}
+              try { haveCtor = Object.getOwnPropertyDescriptor(ctor, mName); } catch (_eK124Cc2) {}
+              if (isHost && (haveDesc || haveCtor)) {
+                // k124: 既有形锁形覆盖（WebIDL 常量 {[[Writable]]:false, [[Enumerable]]:true,
+                // [[Configurable]]:false}，接口对象与原型两处 own——EventSource CONNECTING
+                // plain 赋值 writable:true 断言面实证）；值透传既有定义，差异才动。
+                var cval = (haveDesc ? haveDesc.value : haveCtor.value);
+                if (typeof cval === 'undefined') cval = extra;
+                var cdesc2 = { value: cval, writable: false, enumerable: true, configurable: false };
+                try {
+                  if (!haveDesc || haveDesc.writable || !haveDesc.enumerable ||
+                      haveDesc.configurable || 'get' in haveDesc || 'set' in haveDesc) {
+                    Object.defineProperty(proto, mName, cdesc2);
+                  }
+                } catch (_eK124Cp2) {}
+                try {
+                  if (!haveCtor || haveCtor.writable || !haveCtor.enumerable ||
+                      haveCtor.configurable || 'get' in haveCtor || 'set' in haveCtor) {
+                    Object.defineProperty(ctor, mName, cdesc2);
+                  }
+                } catch (_eK124Cc3) {}
+                return;
+              }
+              if (haveDesc || haveCtor || _k123AncestorHas(proto, mName)) return;
               var cdesc = { value: extra, writable: false, enumerable: true, configurable: false };
               try { Object.defineProperty(proto, mName, cdesc); } catch (_eK123Cp) {}
               try { Object.defineProperty(ctor, mName, cdesc); } catch (_eK123Cc) {}
@@ -593,6 +652,9 @@ var _k123IdlTargets = [
             try { curDesc = Object.getOwnPropertyDescriptor(proto, mName); } catch (_eK123Gd) {}
             if (kind === 0) {
               if (curDesc && typeof curDesc.value === 'function') {
+                // k124: 既有形 op 形自洽——重裹 req 收紧有破真调用风险（too-few 断言挂账
+                // 换零行为回归，精准修改纪律）；stub 形 wrapper 路径保留（k123 已验证）。
+                if (isHost) return;
                 var old = curDesc.value;
                 var wrapper = function () {
                   _k123OpBody(this, arguments, req, ctor, lenient, promise, mName);
@@ -612,6 +674,12 @@ var _k123IdlTargets = [
               return;
             }
             if (curDesc && (curDesc.get || curDesc.set)) {
+              // k124: 既有形 accessor 槽自洽——wrong-this 重裹以 instanceof 判品牌，
+              // 引擎内部供体（location/history/桥构造事件/ImageData/SubmitEvent 等
+              // Rust 桥实例不挂宿主原型链）全量翻 Illegal invocation/undefined＝
+              // englib 60F＋structured-clone/createImageBitmap/error 页负 mover 实证；
+              // 真实例透传属理想断言面，挂账不修。stub 形重裹保留（k123 已验证）。
+              if (isHost) return;
               var nd = { enumerable: true, configurable: true };
               if (curDesc.get) {
                 var oldGet = curDesc.get;

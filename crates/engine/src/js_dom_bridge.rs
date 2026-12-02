@@ -7251,7 +7251,18 @@ pub fn generate_js_dom_shim() -> &'static str {
         // 为手写段，重跑生成器需保留）。配件：part01b TrackEvent [[Call]] 守卫
         //（part18 ctor 链后修使 existence 测试首次推进到 [[Call]] 检查——call 形
         // 不抛 TypeError 且惰性补链会以 plain 赋值 constructor（enumerable）污染
-        // 后续断言）。
+        // 后续断言）。k124 增量：D 臂对既有引擎 ctor 开放（_k123EnsureProto 经
+        // gOPD 只认 data 槽原型对象，accessor 槽/prototype 槽仍一律不写）——既有形
+        // 语义：op 已有形自洽不重裹（req 收紧有破真调用风险）、常量锁形覆盖
+        //（writable:false/enumerable:true/configurable:false 值透传）、accessor
+        // 已有包装 wrong-this 抛（真实例透传）；链后修加 _k123IsStub 守卫防改写
+        // 宿主链形。安全界：通道族（MessagePort/MessageChannel/MessageEvent/
+        // Worker/SharedWorker）全世界禁宿主形挂载（_k123HostBlock）——成员挂载
+        // 截断 runner↔worker 通道（.any.worker 全页 Timeout 实证）；worker 世界
+        // 余量＝EventSource（part05 纯函数自动原型）＋缺席名 stub 形。微任务排空期
+        // 不可探测世界（接口名括号读在排空期未装、worker 影子体共享 document 面
+        // ——三种探测全挂实证），勿改回 world 门。配件：part05 EventSource
+        // [[Call]] 守卫（k123 TrackEvent 同款）。
         s.push_str(include_str!("js_dom_shim/part18-exclude-idl.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })

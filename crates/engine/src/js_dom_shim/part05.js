@@ -11705,6 +11705,9 @@
     }
     this.colorSpace = cs;
     this.pixelFormat = fmt;
+    // k124b：宿主原型 readonly accessor 赋值丢弃兜底（colorSpace/pixelFormat 实例载荷）
+    globalThis._zwOwnDef(this, 'colorSpace', cs);
+    globalThis._zwOwnDef(this, 'pixelFormat', fmt);
     Object.defineProperty(this, 'width', { value: w, writable: false, enumerable: true, configurable: false });
     Object.defineProperty(this, 'height', { value: h, writable: false, enumerable: true, configurable: false });
     Object.defineProperty(this, 'data', { value: data, writable: false, enumerable: true, configurable: false });
@@ -12984,10 +12987,15 @@
     }
     var dim = String(wire).split(';')[0] || '';
     var parts = dim.split(':');
+    var bw = parseInt(parts[0], 10) || 0;
+    var bh = parseInt(parts[1], 10) || 0;
     this._zwBitmapWire = String(wire);
-    this.width = parseInt(parts[0], 10) || 0;
-    this.height = parseInt(parts[1], 10) || 0;
+    this.width = bw;
+    this.height = bh;
     this._closed = false;
+    // k124b：宿主原型 readonly accessor 赋值丢弃兜底（width/height 实例载荷）
+    globalThis._zwOwnDef(this, 'width', bw);
+    globalThis._zwOwnDef(this, 'height', bh);
   }
   globalThis.ImageBitmap = globalThis.ImageBitmap || ImageBitmap;
   ImageBitmap.prototype.close = function () {
@@ -12996,6 +13004,9 @@
     this.width = 0;
     this.height = 0;
     this._zwBitmapWire = '';
+    // k124b：宿主原型 readonly accessor 写面兜底（归零须经 own 槽反射——close 断言面）。
+    globalThis._zwOwnDef(this, 'width', 0);
+    globalThis._zwOwnDef(this, 'height', 0);
   };
   try { if (typeof Symbol === 'function' && Symbol.toStringTag) Object.defineProperty(ImageBitmap.prototype, Symbol.toStringTag, { value: 'ImageBitmap', configurable: true }); } catch (_e5000ib) {}
   function _zwMakeImageBitmap(wire) {
@@ -20948,6 +20959,22 @@
   // assert_readonly accessor 臂通过）；accessor 定义失败回落数据属性（descriptor
   // writable=false 臂兜底）。非 readonly 保持既有 `!= null` 门与直接赋值（全既有
   // 子类行为零变化）。
+  // k124b: 宿主原型挂载 readonly 路由 accessor（part18 k124，set 必缺省——idlharness
+  // readonly 形断言）后，构造期普通赋值触发继承 accessor 形静默丢弃＝引擎实例载荷丢失
+  //（hashchange oldURL/newURL、popstate state、ErrorEvent message 空值实证 englib 60F）。
+  // 引擎构造面统一走本助手：赋值未生效（读回≠v 或读抛——品牌不符 getter 会 throw）改
+  // own 数据属性强落实例槽（own 影蔽原型 accessor，实例读面与 k123 前逐位一致；
+  // idlharness 属性断言在原型对象上走，不触实例）。own 已有（普通对象字面量构造）
+  // 时赋值本就生效，助手零操作。
+  globalThis._zwOwnDef = function (o, k, v) {
+    var stuck = false;
+    try { stuck = (o[k] === v); } catch (_eOwnRd) {}
+    if (!stuck) {
+      try {
+        Object.defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true });
+      } catch (_eOwnDp) { /* 非扩展实例：保赋值面（既有行为） */ }
+    }
+  };
   function _zwSubclassPropSet(obj, p, o) {
     var val;
     if (p.length > 4 && p[4]) {
@@ -20967,6 +20994,7 @@
     }
     val = o[p[1]] != null ? (p.length > 3 ? p[3](o[p[1]]) : o[p[1]]) : p[2];
     obj[p[0]] = val;
+    globalThis._zwOwnDef(obj, p[0], val);
   }
   // 刀108：第 4 参 requireType——type 必填门（WebIDL constructor(DOMString type) 0 参
   // TypeError，toggleevent-interface「Missing type argument」断言面）。逐构造器 opt-in
@@ -21711,7 +21739,10 @@
       var result = StorageEventBase.apply(this, arguments);
       var inst = (result && typeof result === 'object') ? result : this;
       var o = arguments.length > 1 ? arguments[1] : undefined;
-      if (o != null && typeof o === 'object' && o.url === null) inst.url = 'null';
+      if (o != null && typeof o === 'object' && o.url === null) {
+        inst.url = 'null';
+        globalThis._zwOwnDef(inst, 'url', 'null'); // k124b：宿主原型 readonly accessor 赋值丢弃兜底
+      }
       return result !== undefined ? result : inst;
     };
     try { Object.defineProperty(StorageEventCtor, 'name', { value: 'StorageEvent', configurable: true }); } catch (_eStNm) {}
@@ -21866,6 +21897,7 @@
     var ev = _makeEvent(type, options);
     Object.setPrototypeOf(ev, FormDataEvent.prototype);
     ev.formData = _fdVal;
+    globalThis._zwOwnDef(ev, 'formData', _fdVal); // k124b：宿主原型 readonly accessor 赋值丢弃兜底
     return ev;
   }
   FormDataEvent.prototype = Object.create(Event.prototype);
@@ -22133,6 +22165,9 @@
     this._dt_mode = 'readwrite';
     this.effectAllowed = 'none';
     this.dropEffect = 'none';
+    // k124b：宿主原型 readonly accessor 赋值丢弃兜底（effectAllowed/dropEffect 实例载荷）
+    globalThis._zwOwnDef(this, 'effectAllowed', 'none');
+    globalThis._zwOwnDef(this, 'dropEffect', 'none');
   }
   DataTransfer.prototype.setData = function (format, data) {
     // protected 模式拒绝写入（HTML dnd.html#dom-datatransfer-setdata——mode 非 readwrite
@@ -22239,6 +22274,10 @@
     this.type = type || '';
     this._data = data;        // 字符串内容（kind='string'）
     this._file = file || null; // File-like（kind='file'）
+    // k124b：宿主原型 readonly accessor 赋值丢弃兜底（kind/type 为 setData/getData/
+    // getAsFile 内部分派判据——丢失即 store 分流错乱）
+    globalThis._zwOwnDef(this, 'kind', kind);
+    globalThis._zwOwnDef(this, 'type', type || '');
   }
   DataTransferItem.prototype.getAsString = function (callback) {
     if (this.kind === 'string' && typeof callback === 'function') {
@@ -24914,6 +24953,7 @@
     var ev = _makeEvent(type, options);
     Object.setPrototypeOf(ev, SubmitEvent.prototype);
     ev.submitter = _subVal;
+    globalThis._zwOwnDef(ev, 'submitter', _subVal); // k124b：宿主原型 readonly accessor 赋值丢弃兜底
     return ev;
   }
   SubmitEvent.prototype = Object.create(Event.prototype);
@@ -24929,9 +24969,15 @@
   // https://html.spec.whatwg.org/multipage/webappapis.html#promiserejectionevent-interface
   function PromiseRejectionEvent(type, options) {
     var ev = _makeEvent(type, options);
+    var _prVal = options && options.promise !== undefined ? options.promise : null;
+    var _rsVal = options && options.reason;
     Object.setPrototypeOf(ev, PromiseRejectionEvent.prototype);
-    ev.promise = options && options.promise !== undefined ? options.promise : null;
-    ev.reason = options && options.reason;
+    ev.promise = _prVal;
+    ev.reason = _rsVal;
+    // k124b：宿主原型 readonly accessor 赋值丢弃兜底（promise/reason 实例载荷——
+    // 须读构造期局部值：赋值被吞后实例读回走 route accessor 缺省）
+    globalThis._zwOwnDef(ev, 'promise', _prVal);
+    globalThis._zwOwnDef(ev, 'reason', _rsVal);
     return ev;
   }
   PromiseRejectionEvent.prototype = Object.create(Event.prototype);
@@ -25352,6 +25398,12 @@
   // 曾 establish 分派——曾 → reestablish，从未（初始 CORS 失败/请求取消/非 http(s) scheme）→ fail。
   // https://html.spec.whatwg.org/multipage/server-sent-events.html
   function EventSource(url, options) {
+    // [[Call]] face（WebIDL es-interface-call；idlharness "interface object didn't throw
+    // TypeError when called as a function" 断言面）：call 形必须 TypeError——part01b
+    // TrackEvent k123 同款守卫。
+    if (!(this instanceof EventSource)) {
+      throw new TypeError("Constructor EventSource requires 'new'");
+    }
     // spec 构造（§9.2.2）：url = parse(url, API base URL)——失败抛 SyntaxError DOMException；
     // url 属性 = 序列化（constructor-empty-url / constructor-url-bogus 断言面）。
     // base URL：location.href 兜底 about:blank；href getter 在无宿主 DOM 桥环境（裸 sandbox）

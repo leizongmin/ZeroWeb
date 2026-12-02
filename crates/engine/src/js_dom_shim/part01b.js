@@ -523,6 +523,10 @@
   globalThis._zwSyncListHolder = function (holder) {
     var arr = holder.arr, target = holder.target;
     for (var i = 0; i < arr.length; i++) target[i] = arr[i];
+    // k124b：TextTrackList/CueList 原型挂载 readonly length accessor（part18 k124）后，
+    // 普通赋值被吞（own 槽不落）且读面回落 route 缺省 0——增量同步与收缩清理都失准。
+    // own 先立（写+后续读走 own），收缩清理按真实长度。
+    globalThis._zwOwnDef(target, 'length', arr.length);
     for (var j = arr.length; j < target.length; j++) delete target[j];
     target.length = arr.length;
   };
@@ -627,6 +631,7 @@
     // HTMLTrackElement 与其 TextTrack 的事件转发面）。
     track._zwOwnerEl = ownerEl || null;
     track.kind = String(kind);
+    globalThis._zwOwnDef(track, 'kind', String(kind)); // k124b：宿主原型 readonly accessor 赋值丢弃兜底
     // label/language：关联元素时实时反射（getter 读 attr——track.label='baz' /
     // removeAttribute('label') 同步面）；addTextTrack 产物固定初值。
     Object.defineProperty(track, 'label', {
@@ -907,6 +912,9 @@
   function _zwMediaError(code, message) {
     var error = Object.create(globalThis.MediaError.prototype);
     error.code = Number(code) || 0; error.message = String(message || '');
+    // k124b：宿主原型 readonly accessor 赋值丢弃兜底（code/message 实例载荷）
+    globalThis._zwOwnDef(error, 'code', Number(code) || 0);
+    globalThis._zwOwnDef(error, 'message', String(message || ''));
     return error;
   }
 
