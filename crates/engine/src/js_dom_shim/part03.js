@@ -14214,6 +14214,7 @@
   // shadow root slot，无 slot 越界到 host）→ 文档默认（主文档 = 全局实例；iframe doc =
   // per-realm 槽；detached 无槽 = null）。
   function _zwCeResolveElementRegistry(el) {
+    el = _zwCeUnwrapIdl(el);
     var _cur = el, _guard = 0;
     while (_cur && _guard++ < 128) {
       var _nt = 0;
@@ -14297,9 +14298,28 @@
     var _v = options.customElementRegistry;
     return (_v === null || _v === undefined) ? _ZW_CE_NULL_REG : _v;
   }
+  // 刀122e（wptfyi-dom s10k147）：idl own mask 身份归一——`_zwIdlOwnMask` 产物
+  //（detached/XML doc createElementNS 工厂尾 mask，part03 同件）经 get trap
+  // `t[p]` 读侧恒以 raw target 为 receiver（part06 L27805 形），accessor this＝raw；
+  // 而页面持有的引用是 mask proxy 本体。slot/印 WeakMap 按对象身份键控——同一
+  // 元素双身份读写分裂＝initialize 写面 mask 键、读面 raw 键恒 miss（belonging
+  // 断言 `registry1.initialize(el)` 后 `el.customElementRegistry` 读回 null，
+  // probe3 chainHit=OTHER＋Bdirect=ok 分离实证）。本 helper 统一入槽/查槽双方
+  // 归一到 raw 身份；非 mask 产物（plain _zwMEl、iframe 工厂字面量）原样透传。
+  // https://github.com/whatwg/html/issues/10854
+  function _zwCeUnwrapIdl(el) {
+    try {
+      if (el && typeof el === 'object' && typeof _zwIdlMaskRev !== 'undefined' && _zwIdlMaskRev) {
+        var _uw = _zwIdlMaskRev.get(el);
+        if (_uw) return _uw;
+      }
+    } catch (_eCeUw) {}
+    return el;
+  }
   // createElement option 关联：slot 写入 + scoped 活性门置位（升级路由/解析面自此付费）。
   function _zwCeBindRegistry(el, regSlot) {
     if (!regSlot) return false;
+    el = _zwCeUnwrapIdl(el);
     try { _zwCeElRegSlots.set(el, regSlot); } catch (_eBind) { return false; }
     _zwCeRegStampHandleKey(el, regSlot);
     if (regSlot !== _ZW_CE_NULL_REG) globalThis.__zwCeScopedActive = true;
@@ -14310,6 +14330,7 @@
   // set-after-parse 也当 parse 面，attribute 页断言反向；FIXME 刀②：祖先钉扎链
   // 下行）。门控与解析器同形（scoped 活性或页级快照印章 memo）。
   function _zwCeElPinnedNull(el) {
+    el = _zwCeUnwrapIdl(el);
     try {
       var _pnSlot = (typeof _zwCeElRegSlots !== 'undefined') ? _zwCeElRegSlots.get(el) : undefined;
       if (_pnSlot === _ZW_CE_NULL_REG) return true;
@@ -14342,6 +14363,7 @@
   // 模板克隆物化刀同落）。exclusive DF（非 shadow 的 11 型）：孩子直接落 doc 默认。
   // 全挂 __zwCeScopedActive 门——未用 scoped API 页面零触碰零开销。
   function _zwCeAdoptStampSubtree(root, doc) {
+    root = _zwCeUnwrapIdl(root);
     if (!globalThis.__zwCeScopedActive) return;
     var _docReg = null;
     try { _docReg = _zwCeDocDefault(doc); } catch (_eCeDsD) { _docReg = null; }
@@ -14351,6 +14373,7 @@
     }
     (function _walk(n, _parentReg, _exclusiveDFParent) {
       if (!n || typeof n !== 'object') return;
+      n = _zwCeUnwrapIdl(n);
       var _nt = 0;
       try { _nt = n.nodeType; } catch (_eCeNt2) { return; }
       if (_nt === 11) {
@@ -14439,10 +14462,39 @@
   // Document root：全局 registry 恒 NotSupportedError（非 scoped registry 不关联文档）；
   // 已关联他者 → NotSupportedError（同实例重放容忍）。
   function _zwCeInitialize(inst, root, initRoots) {
+    // 刀122e：页面引用可能为 idl mask proxy——slot/印键身份归一 raw（probe3
+    // chainHit=OTHER 分离实证；详见 _zwCeUnwrapIdl 注）。
+    root = _zwCeUnwrapIdl(root);
     var _nt = 0;
     try { _nt = (root && typeof root.nodeType === 'number') ? root.nodeType : 0; } catch (_eCiNt) { _nt = 0; }
     if (_nt !== 1 && _nt !== 9 && _nt !== 11) {
       throw new TypeError("Failed to execute 'initialize' on 'CustomElementRegistry': parameter 1 is not of type 'Node'.");
+    }
+    // 刀122e（wptfyi-dom s10k147）：根已持非 null registry 短路（scoped registries
+    // initialize 步——root's custom element registry non-null → return no-op，含根
+    // 槽写入／子树盖印／升级走查全部跳过）。SR 读 own 槽（null 印记归一 null）＋无
+    // 槽回落宿主文档默认（no cer 属性 DSR live 解析文档默认＝「no-op on non-null
+    // subtree」面 host-with-registry）；已初始化 SR 重初始化他实例亦短路（「does
+    // not set descendants ... different registry」面二次 global initialize）。
+    // DF 读 own 槽（DF 无 getter 面 undefined→null 照常设值）；Element 走既有解析
+    // 器（Face A 创建 own 印＝global 非 null 短路——spec 一致；corpus initialize
+    // 面全部 detached/null 域不受影响）。Document 臂保持下方既有 NotSupportedError
+    // 语义不动。
+    // https://github.com/whatwg/html/issues/10854
+    if (_nt === 1 || _nt === 11) {
+      var _k122eCur;
+      if (_nt === 11) {
+        // 刀122e 钉测 e5 订正：SR 臂只读 own 槽——无槽（attachShadow 无 option／
+        // cer 无属性 DSR）是 live 文档默认语义（刀③ null 粘滞面），不视作「已持
+        // 非 null registry」；回落宿主 docDefault 会把 scoped initialize 对
+        // live-default SR 的首关联误判短路（e5 r5.initialize(sr5) 被吞实证）。
+        // 短路判据仅显式槽：attachShadow option／先前 initialize 印章。
+        try { _k122eCur = root._zwCERegistry; } catch (_eK122eC1) { _k122eCur = undefined; }
+        if (typeof _zwCeIsRegNullMark === 'function' && _zwCeIsRegNullMark(_k122eCur)) _k122eCur = null;
+      } else {
+        try { _k122eCur = _zwCeResolveElementRegistry(root) || null; } catch (_eK122eC3) { _k122eCur = null; }
+      }
+      if (_k122eCur != null && _k122eCur !== inst) return;
     }
     if (_nt === 9) {
       if (inst === globalThis.customElements) {
@@ -14457,7 +14509,15 @@
     } else if (_nt === 11) {
       try { root._zwCERegistry = inst; } catch (_eCiSr) {}
     } else {
-      try { _zwCeElRegSlots.set(root, inst); _zwCeRegStampHandleKey(root, inst); } catch (_eCiEl) {}
+      // 刀122e：盖印统一走 _zwCeBindRegistry（createElement option 关联同一写路径
+      // ——bind 写面在 _zwMEl/工厂族产物上被直接读面消费；旧内联双写在同形产物上
+      // initialize 后 getter 读回 null 而同 helper 的 bind 写读回可见——probe
+      // B=ok/init=null 实证。语义同槽写＋handle 键副表，scoped 活性门重复置位无
+      // delta）。
+      try {
+        if (typeof _zwCeBindRegistry === 'function') _zwCeBindRegistry(root, inst);
+        else { _zwCeElRegSlots.set(root, inst); _zwCeRegStampHandleKey(root, inst); }
+      } catch (_eCiEl) {}
     }
     if (initRoots) { try { initRoots.push(root); } catch (_eCiIr) {} }
     else if (inst === globalThis.customElements && _nt !== 9) { try { _zwCeGlobalInitRoots.push(root); } catch (_eCiGir) {} }
@@ -14493,10 +14553,10 @@
   }
   // initialize 根升级走查（小根轻量栈式；候选按名命中 + effective registry 归属门）。
   function _zwCeUpgradeByNameInRoot(root, nameLc, ctor, effReg, entry) {
-    var _stack = [root];
+    var _stack = [_zwCeUnwrapIdl(root)];
     var _guard = 0;
     while (_stack.length && _guard++ < 20000) {
-      var _n = _stack.pop();
+      var _n = _zwCeUnwrapIdl(_stack.pop());
       if (!_n || typeof _n.nodeType !== 'number') continue;
       if (_n.nodeType === 1) {
         var _ln = '';
@@ -14572,10 +14632,10 @@
   // 根 SR 关联由步 2（上方 root 臂）承载，嵌套 SR 子树语料无钉面 FIXME。刀⑦ shadow
   // walk 同构栈形。FIXME: closed 根内元素不可达——walk-up 解析经 host 槽位落同值。
   function _zwCeStampSubtreeRegistry(rootEl, inst) {
-    var _stk8 = [rootEl];
+    var _stk8 = [_zwCeUnwrapIdl(rootEl)];
     var _g8 = 0;
     while (_stk8.length && _g8++ < 20000) {
-      var _n8 = _stk8.pop();
+      var _n8 = _zwCeUnwrapIdl(_stk8.pop());
       if (!_n8 || typeof _n8.nodeType !== 'number') continue;
       if (_n8.nodeType !== 1) { _pushKids8(_stk8, _n8); continue; }
       var _s8;
@@ -14599,11 +14659,13 @@
       var _k8c = _n8.childNodes;
       if (_k8c && _k8c.length) for (var _k8i = 0; _k8i < _k8c.length; _k8i++) _stk8.push(_k8c[_k8i]);
     } catch (_eK8s3) {}
-    if (_n8.nodeType === 1) {
-      var _k8sr8 = null;
-      try { _k8sr8 = _n8.shadowRoot; } catch (_eK8s4) { _k8sr8 = null; }
-      if (_k8sr8 && typeof _k8sr8 === 'object' && _k8sr8.nodeType === 11) _stk8.push(_k8sr8);
-    }
+    // 刀122e（wptfyi-dom s10k147）：嵌套影子树不下行（scoped registries initialize
+    // 步——盖印/关联只及根的 light 子树；「does not set the registry of nested
+    // shadow tree」双面 a-b.shadowRoot 与其 c-d 保持 null。刀⑧版曾下行嵌套 SR＝
+    // 嵌套根内 c-d 被盖 inst——语料钉面翻出后收窄）。嵌套 SR 自身槽与 null 印子
+    // 由克隆转登（DECL_NULL）承载，getter 读 null 不变。根 SR 关联由 _zwCeInitialize
+    // 根臂（上方 nodeType 11 分支）承载。
+    // https://github.com/whatwg/html/issues/10854
   }
   // js-dom M3 R94：对既有元素执行用户 ctor 体（Proxy-ctor 桥）。设 `_zwCeExisting = el`（HTMLElement
   // hook 的 super() 返回它 → this=el）→ `new ctor()` → finally 清（ctor 抛错防泄漏到后续 new）。

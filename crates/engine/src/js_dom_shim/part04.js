@@ -8514,6 +8514,23 @@
                       }
                       return _t68s;
                     })()) : null);
+                // 刀122e（wptfyi-dom s10k147）：声明式 clonable 根克隆传输兜底——
+                // 宿主 light 子仅含已物化根时 innerHTML 恒 spec-clean（s168 封装
+                // 边界）→ 串无 shadowrootmode 标记 → 刀⑧物化重解析＋视图转登链
+                // 短路＝clone.shadowRoot null（CustomElementRegistry-initialize
+                // 8F 共享根因；zz 探针实证 host.shadowRoot ok 而 innerHTML 纯
+                // 空白）。前缀串＝源根模板形（_zwCloneSrTemplatePrefix，嵌套
+                // clonable 根经 _zwSrQualifies180 cloneTransport 资格门递归注入）；
+                // 标记已在（既有刀⑧回环形态）零 delta 不重注。
+                // https://dom.spec.whatwg.org/#concept-node-clone
+                if (typeof _zwCloneSrTemplatePrefix === 'function') {
+                  var _k122ePre = '';
+                  try { _k122ePre = String(_zwCloneSrTemplatePrefix(sel, handle) || ''); } catch (_eK122eP) { _k122ePre = ''; }
+                  if (_k122ePre && _k122ePre.indexOf('shadowrootmode') >= 0
+                      && String(ih || '').indexOf('shadowrootmode') < 0) {
+                    ih = _k122ePre + String(ih || '');
+                  }
+                }
                 if (ih) {
                   __zw_set_inner_html_handle(nh, ih);
                   _cnd = true;

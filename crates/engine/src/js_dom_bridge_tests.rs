@@ -577,3 +577,8 @@ include!("js_dom_bridge_tests/part210_k122c_regtrap_pins.rs");
 // 回归钉面＋createElementNS HTML ns 创建时点 eager 升级（REG 修复钉面）
 //（面注释见文件头）。
 include!("js_dom_bridge_tests/part211_k122d_upgrade_walk_pins.rs");
+// 刀122e（wptfyi-dom s10k147）：DSR 克隆传输兜底（clonable 位模板形注入＋嵌套根
+// 递归）＋initialize 语义门（根非 null 短路／嵌套影子树不下行）＋idl mask 身份
+// 归一（slot/印读写统一 raw 键——belonging 三文档族修复面）常驻回归钉面
+//（面注释见文件头）。
+include!("js_dom_bridge_tests/part212_k122e_initialize_clone_transport_pins.rs");

@@ -3689,7 +3689,7 @@
       } catch (_e3kCrP) {}
       return _r3kCr;
     };
-    doc.createElementNS = function (ns, qualifiedName) {
+    doc.createElementNS = function (ns, qualifiedName, options) {
       var _nsStr = (ns == null) ? '' : String(ns);
       var _q = String(qualifiedName);
       var _XML_NS = 'http://www.w3.org/XML/1998/namespace';
@@ -3741,6 +3741,20 @@
       // "empty string namespace" 断言 `=== null`）。`|div` EmptyNs 匹配域经
       // 序列化标记协议（`!namespaceURI` 即标记）覆盖，此处保持 null 语义。
       el.namespaceURI = _nsStr === '' ? null : _nsStr;
+      // 刀122e（wptfyi-dom s10k147）：第三参 {customElementRegistry} option 关联
+      //（spec concept-create-element registry option——同块 createElement 刀122a
+      // 面镜像；scoped-registry-initialize-upgrades belonging 断言面：detached
+      // 文档 createElementNS option 元素 getter 读回关联实例，旧签名无第三参
+      // 静默丢弃＝getter 恒 null）。option 缺席不落文档默认 own 印（同
+      // createElement 刀122a 取舍记档：slotless 产物由 resolve 走查回落 owner
+      // doc 默认）。
+      // https://dom.spec.whatwg.org/#concept-create-element
+      try {
+        if (options && typeof options === 'object' && 'customElementRegistry' in options
+            && typeof _zwCeExtractRegistryOption === 'function' && typeof _zwCeBindRegistry === 'function') {
+          _zwCeBindRegistry(el, _zwCeExtractRegistryOption(options));
+        }
+      } catch (_eK122eNsOpt) {}
       return el;
     };
     doc.createTextNode = function (text) {
@@ -8950,6 +8964,16 @@
 
   // 根资格判定（spec 序列化步——列表成员恒收；serializable×srs / closed×csr）。
   function _zwSrQualifies180(mode, df, cl, srl, rootObj, o) {
+    // 刀122e（wptfyi-dom s10k147）：克隆传输资格门——concept-node-clone 深克隆按
+    // clonable 位复制 shadow tree（与 getHTML serializable 资格无关）。宿主 light
+    // 子仅含已物化声明式根时 innerHTML 恒 spec-clean（s168 封装边界）→ 串无
+    // shadowrootmode 标记 → 刀⑧克隆传输链（__zw_set_inner_html_handle 重解析物化
+    // ＋ _zwFragmentAddedUnsafe 视图转登）短路＝clone.shadowRoot null
+    //（CustomElementRegistry-initialize 8F 共享根因；zz 探针实证 host.shadowRoot ok
+    // 而 innerHTML 纯空白）。前缀串由 _zwCloneSrTemplatePrefix 注入，本门放行
+    // 嵌套 clonable 根经 _zwSerNode180 的递归注入。
+    // https://dom.spec.whatwg.org/#concept-node-clone
+    if (o && o.cloneTransport && cl) return true;
     if (o.list && o.list.length && rootObj != null && o.list.indexOf(rootObj) >= 0) return true;
     if (srl && o.srs) return true;
     if (mode === 'closed' && o.csr) return true;
@@ -9016,6 +9040,48 @@
       try { _zwDeclarativeShadowHydrate(key, s, h); } catch (_eHr3) {}
     }
     return !!_shadowRoots[key];
+  }
+
+  // 刀122e：克隆传输前缀串——源元素声明式 clonable 根的模板形序列化（属性序与
+  // 引擎 serializer / _zwSerNode180 逐字节一致）。宿主 light 序列化串缺
+  // shadowrootmode 标记时由 part04 cloneNode deep 臂前置；标记已在（既有刀⑧
+  // 回环形态，如 light div 载体宿主）零 delta 不重注。根解析同 _zwResolveRoot180
+  // 注册表臂（hydrate consult 补登记 sel 域声明式根）；kids 递归经 _zwSerNode180
+  //（cloneTransport 资格门放行嵌套 clonable 根）。命令式根不传输（模板串载体
+  // 重解析会误标 declarative——corpus 无钉面，与既有行为零 delta）。
+  // https://dom.spec.whatwg.org/#concept-node-clone
+  function _zwCloneSrTemplatePrefix(sel, handle) {
+    var key = _elKey(sel, handle);
+    if (!_shadowRoots[key] && typeof _zwDeclarativeShadowHydrate === 'function') {
+      try { _zwDeclarativeShadowHydrate(key, sel, handle); } catch (_eK122eH) {}
+    }
+    var reg = _shadowRoots[key];
+    if (!reg) return '';
+    var meta = reg.handle ? _shadowHandleMeta[reg.handle] : null;
+    if (!meta || !meta.clonable || meta.declarative !== true) return '';
+    var tpl = '<template shadowrootmode="' + meta.mode + '"';
+    if (meta.delegatesFocus) tpl += ' shadowrootdelegatesfocus=""';
+    if (meta.serializable) tpl += ' shadowrootserializable=""';
+    tpl += ' shadowrootclonable=""';
+    // 刀⑧ cer 存在性判据同 _zwResolveRoot180 注册表臂（声明式 + wrapper 槽位非
+    // undefined——hydrate/transfer 按 sr.r 盖 DECL_NULL，initialize 换实例）。
+    var _k122eCer = false;
+    try {
+      var _k122eRootObj = _wrapHandle(reg.handle);
+      _k122eCer = (_k122eRootObj && _k122eRootObj._zwCERegistry !== undefined) ? true : false;
+    } catch (_eK122eC) { _k122eCer = false; }
+    if (_k122eCer) tpl += ' shadowrootcustomelementregistry=""';
+    tpl += '>';
+    var kids = null;
+    if (typeof _handleChildNodes === 'function') {
+      try { kids = _handleChildNodes(reg.handle); } catch (_eK122eK) { kids = null; }
+    }
+    if (!kids) kids = _handleChildren[reg.handle] || [];
+    for (var ki = 0; ki < kids.length; ki++) {
+      tpl += _zwSerNode180(kids[ki], { cloneTransport: true });
+    }
+    tpl += '</template>';
+    return tpl;
   }
 
   // shadow echo 子判定——快照视图 unmaterialized 解析让已物化根以 `<template
