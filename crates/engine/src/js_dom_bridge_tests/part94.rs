@@ -78,7 +78,8 @@ fn s1c_memo_cap_overflow_stays_correct() {
     let node = doc.query_selector(doc.root(), "div").expect("div");
     // 越过封顶（UNIQ_MEMO_CAP=8192，溢出整体清空——性能换语义无损）。
     for i in 0..8210usize {
-        let ctx = UniqSelCtx::new(2, i, 0, 0, doc.node_count());
+        // 刀127 键域迁移：i 进 drain_gen 槽位（token 差异化），内容代际读 rev。
+        let ctx = UniqSelCtx::new(2, doc.instance_id(), i as u64, 0, doc.content_rev());
         assert_eq!(
             unique_selector_for_node_cached(&doc, ctx, node).as_deref(),
             Some("div.c"),
@@ -96,7 +97,7 @@ fn s1c_find_by_selector_cached_parity() {
         <a target=\"unique-target\">t</a>\
         </body></html>";
     let doc = parse_html(html);
-    let ctx = UniqSelCtx::new(0xbeef, 3, 1, 2, doc.node_count());
+    let ctx = UniqSelCtx::new(0xbeef, doc.instance_id(), 3, 1, doc.content_rev());
     for sel in ["#dup", ".card", "a[target=\"unique-target\"]", "#nope", "div.card"] {
         assert_eq!(find_by_selector_cached(&doc, ctx, sel), find_by_selector(&doc, sel), "sel={sel}");
         // 命中路径复取同值（含 None 缓存）。
@@ -128,7 +129,7 @@ fn s1d_gate_parity_torture_vs_engine() {
         <a href=\"#\">plain</a><a target=\"t9\">anchor</a>\
         </body></html>";
     let doc = parse_html(html);
-    let ctx = UniqSelCtx::new(0x5eed, 5, 2, 3, doc.node_count());
+    let ctx = UniqSelCtx::new(0x5eed, doc.instance_id(), 5, 2, doc.content_rev());
     // 全元素 parity：索引门与引擎门逐值等价，且物化 selector 且回定原节点。
     let all = doc.query_selector_all(doc.root(), "*");
     assert!(all.len() >= 13);
@@ -181,7 +182,7 @@ fn s1d_primitive_find_parity_and_fallback() {
         <a target=\"t9\">t</a>\
         </body></html>";
     let doc = parse_html(html);
-    let ctx = UniqSelCtx::new(0xf00d, 1, 4, 5, doc.node_count());
+    let ctx = UniqSelCtx::new(0xf00d, 1, 4, 5, doc.content_rev());
     // 原始字符集形态（索引 O(1) 直查）与回落形态（转义/复合/组合器/伪类）全部
     // 与引擎逐值等价。
     for sel in [
@@ -205,13 +206,13 @@ fn s1d_index_rebuilds_per_token() {
     // 代 A：唯一 `.card`，find 索引直查命中。
     let doc1 = parse_html("<html><body><div class=\"card\">a</div></body></html>");
     let node1 = doc1.query_selector(doc1.root(), "div").expect("div in doc1");
-    let ctx_a = UniqSelCtx::new(9, 0, 0, 0, doc1.node_count());
+    let ctx_a = UniqSelCtx::new(9, 0, 0, 0, doc1.content_rev());
     assert_eq!(find_by_selector_cached(&doc1, ctx_a, "div.card"), Some(node1));
     // 代 B：第二个 `.card` 进场——索引必须按 token 重建（陈旧 first/count 会错绑）。
     let doc2 = parse_html("<html><body><div class=\"card\">a</div><div class=\"card\">b</div></body></html>");
     let all2 = doc2.query_selector_all(doc2.root(), "div");
     assert_eq!(all2.len(), 2);
-    let ctx_b = UniqSelCtx::new(9, 1, 0, 0, doc2.node_count());
+    let ctx_b = UniqSelCtx::new(9, 1, 0, 0, doc2.content_rev());
     assert_eq!(find_by_selector_cached(&doc2, ctx_b, "div.card"), Some(all2[0]));
     // 门随新索引重算：stable 形态被拒 → 结构路径。
     for node in all2 {
@@ -224,28 +225,32 @@ fn s1d_index_rebuilds_per_token() {
 }
 
 #[test]
-fn s1d_index_rebuilds_on_node_count_change() {
+fn s1d_index_rebuilds_on_content_rev_change() {
     use crate::js_dom_bridge::{parse_html, query_match_selector_doc_cached, UniqSelCtx};
-    // r5010 形状钉定：iadj 锚查询先于 mutation 入队（count=0）建索引 → 宿主直写
-    // html（不 bump view_gen）+ 手工 drain（不 bump drain_gen）→ 四元组复现而内容
-    // 已变。node_count 指纹必须单独触发 memo/index 失效（S1c 四元组下此形状静默
-    // 踩陈旧 None/计数，S1d 每 token 全量快照放大暴露面后由 r5010 揪出）。
-    let pre = parse_html("<html><body><div id='host'></div></body></html>");
-    let ctx_pre = UniqSelCtx::new(0xabcd, 0, 0, 0, pre.node_count());
+    // r5010 形状钉定：锚查询先于 mutation 入队（同 token 建索引）→ 宿主直写
+    // html（不 bump view_gen）+ 手工 drain（不 bump drain_gen）→ token 复现而内容
+    // 已变。刀127 键域迁移后该形状由 content_rev 内容代际单独失效（见
+    // [`UniqSelCtx`] 文档；r5010 旧形曾静默踩陈旧 None/计数，S1d 每 token 全量
+    // 快照放大暴露面后由 r5010 揪出）——单文档结构插入复现同形状：drain/view/
+    // html_ptr/instance 全不动，content_rev bump 必须触发 memo/index 重建。
+    let mut doc = parse_html("<html><body><div id='host'></div></body></html>");
+    let ctx_pre = UniqSelCtx::new(0xabcd, doc.instance_id(), 0, 0, doc.content_rev());
     assert_eq!(
-        query_match_selector_doc_cached(&pre, ctx_pre, "[id=\"s30-verdict\"]"),
+        query_match_selector_doc_cached(&doc, ctx_pre, "[id=\"s30-verdict\"]"),
         "",
         "pre-apply 应 miss"
     );
-    let post = parse_html(
-        "<html><body><div id='host'><div id=\"s30-verdict\">S30-MULTIMATCH: PASS</div></div></body></html>",
-    );
-    assert_ne!(pre.node_count(), post.node_count(), "结构性插入必改节点数");
-    let ctx_post = UniqSelCtx::new(0xabcd, 0, 0, 0, post.node_count());
+    let rev_pre = doc.content_rev();
+    let host = doc.query_selector(doc.root(), "#host").expect("host");
+    let verdict = doc.create_element("div");
+    doc.set_attribute(verdict, "id", "s30-verdict");
+    doc.append_child(host, verdict).expect("结构插入");
+    assert_ne!(rev_pre, doc.content_rev(), "结构性插入必 bump 内容代际");
+    let ctx_post = UniqSelCtx::new(0xabcd, doc.instance_id(), 0, 0, doc.content_rev());
     assert_eq!(
-        query_match_selector_doc_cached(&post, ctx_post, "[id=\"s30-verdict\"]"),
+        query_match_selector_doc_cached(&doc, ctx_post, "[id=\"s30-verdict\"]"),
         "#s30-verdict",
-        "同四元组异 node_count 必须重建索引并命中引擎一致结果"
+        "同 token 异内容代必须重建索引并命中引擎一致结果"
     );
 }
 
@@ -268,7 +273,7 @@ fn s1r2_stale_arm_refuses_cross_document_entry() {
     let html_for_a = Arc::clone(&a_html);
     let hit_a = callbacks::with_query_view_doc(&a_html, &a_mut, move |doc, served_stale| {
         assert!(!served_stale, "空缓存首查不可能 stale 服务");
-        let ctx = UniqSelCtx::new(Arc::as_ptr(&html_for_a) as usize, 0, drain(), view(), doc.node_count());
+        let ctx = UniqSelCtx::new(Arc::as_ptr(&html_for_a) as usize, doc.instance_id(), drain(), view(), doc.content_rev());
         find_by_selector_cached(doc, ctx, "div").is_some()
     });
     assert!(hit_a, "页 A 预处理：div 必须命中");
@@ -280,7 +285,7 @@ fn s1r2_stale_arm_refuses_cross_document_entry() {
     let html_for_b = Arc::clone(&b_html);
     let (div_in_b, section_in_b) = callbacks::with_query_view_doc(&b_html, &b_mut, move |doc, served_stale| {
         assert!(!served_stale, "跨 epoch 条目必须拒服（DEF-2），落到 B 解析");
-        let ctx = UniqSelCtx::new(Arc::as_ptr(&html_for_b) as usize, 0, drain(), view(), doc.node_count());
+        let ctx = UniqSelCtx::new(Arc::as_ptr(&html_for_b) as usize, doc.instance_id(), drain(), view(), doc.content_rev());
         (
             find_by_selector_cached(doc, ctx, "div").is_some(),
             find_by_selector_cached(doc, ctx, "section").is_some(),
@@ -294,10 +299,10 @@ fn s1r2_stale_arm_refuses_cross_document_entry() {
 fn s1r2_stale_served_memo_isolated_from_fresh_rebuild() {
     use crate::js_dom_bridge::{find_by_selector_cached, parse_html, DomMutation, UniqSelCtx};
     use std::sync::{Arc, Mutex};
-    // t-p126 返修 DEF-1 钉：stale 服务臂写的 memo/index 条目以 stale 快照的
-    // node_count 为指纹；退避到期后等长换内容的新解析复现同 token——共键即把
-    // 旧 slab NodeId 发给新文档（有界过期延长为无界）。修复前 q3 翻红：memo
-    // 命中 q2 的 stale 条目，div 在 content2 中误命中。
+    // t-p126 返修 DEF-1 钉（刀127 键域改写）：stale 服务臂写的 memo/index 条目以
+    // stale 快照的 content_rev 为指纹，跨文档隔离由 instance_id 承担（进程级单调
+    // 铸造，等长换内容的新解析必得新实例号——旧 node_count 共键 ABA 已结构性
+    // 杜绝）。修复前 q3 翻红：memo 命中 q2 的 stale 条目，div 在 content2 中误命中。
     let content1 = "<html><body><div id=\"mark\">one</div></body></html>";
     let content2 = "<html><body><span id=\"mark\">two</span></body></html>";
     let shape1 = parse_html(content1);
@@ -327,18 +332,18 @@ fn s1r2_stale_served_memo_isolated_from_fresh_rebuild() {
             let ctx = if served_stale {
                 UniqSelCtx::new_stale_served(
                     Arc::as_ptr(&h) as usize,
-                    mu.lock().unwrap().len(),
+                    doc.instance_id(),
                     drain(),
                     view(),
-                    doc.node_count(),
+                    doc.content_rev(),
                 )
             } else {
                 UniqSelCtx::new(
                     Arc::as_ptr(&h) as usize,
-                    mu.lock().unwrap().len(),
+                    doc.instance_id(),
                     drain(),
                     view(),
-                    doc.node_count(),
+                    doc.content_rev(),
                 )
             };
             find_by_selector_cached(doc, ctx, "div").is_some()
@@ -360,18 +365,18 @@ fn s1r2_stale_served_memo_isolated_from_fresh_rebuild() {
             let ctx = if served_stale {
                 UniqSelCtx::new_stale_served(
                     Arc::as_ptr(&h) as usize,
-                    mu.lock().unwrap().len(),
+                    doc.instance_id(),
                     drain(),
                     view(),
-                    doc.node_count(),
+                    doc.content_rev(),
                 )
             } else {
                 UniqSelCtx::new(
                     Arc::as_ptr(&h) as usize,
-                    mu.lock().unwrap().len(),
+                    doc.instance_id(),
                     drain(),
                     view(),
-                    doc.node_count(),
+                    doc.content_rev(),
                 )
             };
             (find_by_selector_cached(doc, ctx, "div").is_some(), find_by_selector_cached(doc, ctx, "span").is_some())
@@ -392,18 +397,18 @@ fn s1r2_stale_served_memo_isolated_from_fresh_rebuild() {
             let ctx = if served_stale {
                 UniqSelCtx::new_stale_served(
                     Arc::as_ptr(&h) as usize,
-                    mu.lock().unwrap().len(),
+                    doc.instance_id(),
                     drain(),
                     view(),
-                    doc.node_count(),
+                    doc.content_rev(),
                 )
             } else {
                 UniqSelCtx::new(
                     Arc::as_ptr(&h) as usize,
-                    mu.lock().unwrap().len(),
+                    doc.instance_id(),
                     drain(),
                     view(),
-                    doc.node_count(),
+                    doc.content_rev(),
                 )
             };
             (find_by_selector_cached(doc, ctx, "div").is_some(), find_by_selector_cached(doc, ctx, "span").is_some())
