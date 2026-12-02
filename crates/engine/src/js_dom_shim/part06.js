@@ -103,6 +103,56 @@
   // 面，kc5r96 刀 S）：最外层调用优先整体替换为 '0' 占位（内层随外层消耗），
   // 迭代至无 random 词；≤8 轮未收敛或括号失配 → null（fail-closed）。仅作
   // 文法判定输入，不产出求值语义。
+  // 刀127.2（s10k152）：pending 解析子树深层扫（qS/QSA sel 路径嵌套产物回落）。
+  // R51c/R145/R161 三臂的索引/数组扫只覆盖 pending-added **顶层**条目；sel 路径
+  // innerHTML（容器无 handle → part04 `__zw_set_inner_html` 队列形）的产物是
+  // `_ihAdded` 解析本地视图，内层 proxy 随容器挂载获得 doc 归属但不入
+  // per-tag/byId 索引（登记点只收顶层）→ host miss 后恒 null（k121b 挂账，
+  // part215 钉 5 (c) 实证红）。本扫在索引 miss 后按需递归 childNodes 匹配；
+  // 门＝`_zwPendingNodeInDoc`（刀127.1 爬升门同源：顶层槽锚＋深层 parent 链爬升
+  // ＋32 防环）＋墓碑跳过＋seen 防交叉引用重访；detached 容器条目过不了门
+  // ＝R125 in-tree 语义不漏。collectAll=false 返首命中（qS，栈序=树序）；
+  // true 返数组（QSA，登记序）。// OPTIMIZATION: 仅索引臂 miss 后按需付线性
+  // 递归（命中路径 O(1) 不变）；孤儿条目（createElement 永不挂载）被门排除，
+  // 不复现刀127 scale1 的 qS 全表线性涨（R346 语义保留）。
+  // 作用域：part06 模块级（qS 与 QSA 是 document proxy 的独立方法作用域，
+  // 方法体内声明不可见——首插 qS 体内 Proxy.querySelectorAll ReferenceError 实证）。
+  function _zwPendingDeepFind(matchFn, collectAll) {
+    var outD = collectAll ? [] : null;
+    if (typeof _zwPendingAdded === 'undefined' || !_zwPendingAdded.length) return outD;
+    var seenD = {};
+    // collectAll 模式的对象身份去重（无 handle/id 的解析产物字符串键 null，
+    // seenD 拦不住同对象重访——QSA 收集面双计防线，调用方合并处另有身份 Set）。
+    var seenObjD = collectAll ? new Set() : null;
+    for (var di = 0; di < _zwPendingAdded.length; di++) {
+      var rootD = _zwPendingAdded[di];
+      if (!rootD || rootD.nodeType !== 1) continue;
+      if (_zwHCDeadSet && _zwHCDeadSet.has(rootD)) continue;
+      try { if (!_zwPendingNodeInDoc(rootD)) continue; } catch (_ePd) { continue; }
+      var stkD = [rootD];
+      while (stkD.length) {
+        var ndD = stkD.pop();
+        if (!ndD || ndD.nodeType !== 1) continue;
+        if (collectAll) {
+          if (seenObjD.has(ndD)) continue;
+          seenObjD.add(ndD);
+        }
+        var kkD = null;
+        try { kkD = ndD.__zwHandle ? ('@' + ndD.__zwHandle) : (ndD.id ? ('id:' + ndD.id) : null); } catch (_ePkD) {}
+        if (kkD) { if (seenD[kkD]) continue; seenD[kkD] = 1; }
+        var hitD = false;
+        try { hitD = matchFn(ndD); } catch (_ePmD) {}
+        if (hitD) {
+          if (!collectAll) return ndD;
+          outD.push(ndD);
+        }
+        var csD = null;
+        try { csD = ndD.childNodes; } catch (_ePcD) {}
+        if (csD && csD.length) for (var ciD = csD.length - 1; ciD >= 0; ciD--) stkD.push(csD[ciD]);
+      }
+    }
+    return outD;
+  }
   function _zwRandomPlaceholderForm(s) {
     var v = String(s);
     for (var round = 0; round < 8; round++) {
@@ -7817,6 +7867,11 @@
         var want = String(sel).slice(1);
         var arr = _zwPendingAddedById.get(want);
         if (arr && arr.length) return arr[arr.length - 1];
+        // 刀127.2：byId 索引只收顶层登记（sel 路径 _ihAdded 内层产物未登记）→
+        // 索引 miss 后深层扫补 `querySelector('#id')` 嵌套命中（gEBI findPendingId
+        // pending 子树扫臂同语义对偶）。
+        var _r51cDeep = _zwPendingDeepFind(function (_ndR51c) { return String(_ndR51c.id) === want; }, false);
+        if (_r51cDeep) return _r51cDeep;
       }
       // R145（js-dom M4）：纯 tag 形式的 pending 回落——`document.querySelector('p')` 在
       // 同 turn append 后（host 快照未含）返回真节点而非 null。spec 查询同步反映 DOM 变更；
@@ -7845,6 +7900,12 @@
           });
           if (_r145hit) return _r145hit;
         }
+        // 刀127.2：per-tag 索引只收顶层登记（sel 路径 _ihAdded 内层产物未登记）
+        // → 索引 miss 后深层扫补纯 tag 嵌套命中（k121b 挂账核心面，钉 5 (c)）。
+        var _r145Deep = _zwPendingDeepFind(function (_ndR145) {
+          try { return String(_ndR145.tagName) === wantTag; } catch (_eR145d) { return false; }
+        }, false);
+        if (_r145Deep) return _r145Deep;
       }
       // R3902b：compound 形态（tag/attr 组合，如 `input[type=text]`）的 pending 回落——
       // host 查询视图对属性级 mutation 不应用（`with_query_view_doc` 结构级 only 的既有
@@ -8529,6 +8590,33 @@
             if (k161 && seen161[k161]) continue;
             out161.push(pn161);
           } catch (_e161p) {}
+        }
+        // 刀127.2：顶层扫不递归（sel 路径 _ihAdded 内层产物不在数组条目位）
+        // → 深层扫补 QSA tag 嵌套命中。合并去重用**对象身份 Set**：解析产物
+        // proxy 多无 handle/id（字符串键 null 不可判同），且 deep 扫 root 自身
+        // 匹配时与上方顶层数组扫命中同一对象——键去重拦不住（k121 钉 ③
+        // qsa:2 双计实证），身份 Set 才闭合。
+        var _r161ObjSet = null;
+        try {
+          _r161ObjSet = new Set();
+          for (var _r161oi = 0; _r161oi < out161.length; _r161oi++) _r161ObjSet.add(out161[_r161oi]);
+        } catch (_e161os) { _r161ObjSet = null; }
+        var _r161Deep = _zwPendingDeepFind(function (_ndR161) {
+          try { return String(_ndR161.tagName) === wantTag161; } catch (_eR161d) { return false; }
+        }, true);
+        if (_r161Deep && _r161Deep.length) {
+          for (var _r161di = 0; _r161di < _r161Deep.length; _r161di++) {
+            var _r161dn = _r161Deep[_r161di];
+            if (_r161ObjSet) {
+              if (_r161ObjSet.has(_r161dn)) continue;
+              _r161ObjSet.add(_r161dn);
+            }
+            var _k161d = null;
+            try { _k161d = _r161dn.__zwHandle ? ('@' + _r161dn.__zwHandle) : (_r161dn.id ? ('id:' + _r161dn.id) : null); } catch (_e161kd) {}
+            if (_k161d && seen161[_k161d]) continue;
+            if (_k161d) seen161[_k161d] = 1;
+            out161.push(_r161dn);
+          }
         }
       }
       // R3902b：compound（attr 组合）形态的 pending 归并——同 querySelector 的回落面，

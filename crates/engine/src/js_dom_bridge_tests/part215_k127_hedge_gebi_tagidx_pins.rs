@@ -443,3 +443,102 @@ fn gebi_innerhtml_deep_id_visibility_k127() {
         "(d) detached 容器深层 id 不可见（R125 in-doc 门不被爬升泄漏）"
     );
 }
+
+/// 钉 5：sel 路径（无 handle 容器）innerHTML 嵌套 id 同 turn 可见性——k121b 挂账收口验证。
+///
+/// 背景：innerHTML setter 按**容器 proxy 是否持有 handle** 分派（part04 :17585）：
+/// handle 路径经 `__zw_set_inner_html_handle` 物化（钉 4 面，k127.1 已修）；
+/// sel 路径（detached/未 bind 容器，如 `document.createElement('div')`）走
+/// `__zw_set_inner_html(sel,…)` 队列形——不物化，深层 id 同 turn 可见性全押
+/// `_ihAdded` 解析本地视图＋pending 兜底链（byId 索引臂对 sel 路径未登记、
+/// pending 子树扫臂 k127.1 已接 `_zwPendingNodeInDoc` 爬升门）。
+/// 历史：k121b 挂账（part206 FIXME）记 qS 嵌套产物回落门 miss（R145/R5331
+/// 槽锚爬升不含内层产物，zz-k120-sel-probe 实证）——刀127.2 收口＝查询侧
+/// `_zwPendingDeepFind` 深层递归扫（part06 模块级 helper；qS R51c `#id` 臂、
+/// R145 纯 tag 臂索引 miss 后兜底＋QSA R161 tag 臂合并，`_zwPendingNodeInDoc`
+/// 门＋墓碑跳过与 gEBI findPendingId 子树扫臂同语义）。仍挂账：后代复合形
+/// `querySelector('A B')` 无 pending 回落臂（R3902b 预门要 `[`）。
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-innerhtml
+/// https://dom.spec.whatwg.org/#ref-for-dom-getelementbyid（in-tree 语义）
+#[test]
+fn gebi_sih_selpath_deep_id_k127() {
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+
+    let mut sandbox = V8Sandbox::with_config(zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    })
+    .unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new("<html><body></body></html>".to_string()));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("https://zero.test/k127selpath".to_string()));
+    let canvas_registry: Arc<Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        Arc::new(Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+
+    sandbox
+        .execute(
+            "globalThis.__probe0 = 'setup-ok';\
+             try {(function () {\
+             var sel1 = document.createElement('div');\
+             sel1.innerHTML = '<div id=\"k127spw\"><form id=\"k127spfr\"><input name=\"a\" value=\"b\"></form></div>';\
+             globalThis.__t0 = String(document.getElementById('k127spfr') === null);\
+             document.body.appendChild(sel1);\
+             globalThis.__s1 = String(document.getElementById('k127spfr') !== null);\
+             globalThis.__s2 = String(document.getElementById('k127spw') !== null);\
+             globalThis.__s3 = String(document.querySelector('form') !== null);\
+             globalThis.__s4 = String(document.querySelector('#k127spw form') !== null);\
+             globalThis.__s5 = String(document.querySelectorAll('form').length >= 1);\
+             })(); } catch (fatalK127) {\
+               globalThis.__fatal = 'FATAL:' + (fatalK127 && fatalK127.message) + ':' + String(fatalK127 && fatalK127.stack).slice(0, 200);\
+             }\
+             globalThis.__tail = 'end-reached';",
+        )
+        .unwrap();
+
+    assert_eq!(
+        sandbox.execute("globalThis.__probe0").unwrap().value,
+        "setup-ok",
+        "环境自检：globalThis 跨 execute 写读通（undefined＝持久化/上下文面问题）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__tail").unwrap().value,
+        "end-reached",
+        "脚本尾可达（undefined＝脚本中途终止且无 JS 可见异常）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__fatal || 'none'").unwrap().value,
+        "none",
+        "钉面脚本运行时异常网（先修此再判钉语义）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__t0").unwrap().value,
+        "true",
+        "(t) append 前 detached 容器深层 id 不可见（R125 in-tree 门，钉 4 (d) 同款）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__s1").unwrap().value,
+        "true",
+        "(a) sel 路径容器挂载后深层 id 同 turn gEBI 查得（k121b 挂账核心面）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__s2").unwrap().value,
+        "true",
+        "(b) sel 路径中层嵌套 id 同 turn gEBI 查得"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__s3").unwrap().value,
+        "true",
+        "(c) sel 路径嵌套产物 querySelector 查得（k121b 原挂账回落门）"
+    );
+    // (d) 复合后代形 querySelector('#k127spw form') 维持挂账：qS pending 回落链
+    // 只接 #id/纯 tag/含 [ 单 compound 三形态，后代复合（'A B'）无臂（R3902b
+    // 预门要 '['）——不钉未承诺行为，收口时补臂改钉。
+    assert_eq!(
+        sandbox.execute("globalThis.__s5").unwrap().value,
+        "true",
+        "(e) sel 路径嵌套产物 querySelectorAll 计得（k120 钉维持形态）"
+    );
+}
