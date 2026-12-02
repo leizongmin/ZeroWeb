@@ -542,18 +542,22 @@ impl super::Painter {
 
         let color = if is_placeholder {
             // R5051（css-pseudo-4 §4 placeholder-pseudo）：作者 ::placeholder color 优先
-            //（style-system 存 owner placeholder_pseudo，仅 color 改变时非 None），
-            // 缺省回退 UA 灰（chromium #757575 同值）。
-            style
-                .placeholder_pseudo
-                .as_ref()
-                .map(|p| super::super::color::color_value_to_render(&p.color))
-                .unwrap_or(zero_render_foundation::color::Color {
+            //（style-system 存 owner placeholder_pseudo）。k244：槽 font 位入门后
+            // Some 不再蕴含作者 color（font-only/bg-only 页形槽携宿主继承色），按
+            // placeholder_color_authored 显式性位消费槽 color，否则 UA 灰兜底
+            //（chromium #757575 同值——UA origin 不可被继承宿主色压制）。
+            if style.placeholder_color_authored
+                && let Some(p) = style.placeholder_pseudo.as_ref()
+            {
+                super::super::color::color_value_to_render(&p.color)
+            } else {
+                zero_render_foundation::color::Color {
                     r: 117,
                     g: 117,
                     b: 117,
                     a: 255,
-                })
+                }
+            }
         } else {
             super::super::color::color_value_to_render(&style.color)
         };

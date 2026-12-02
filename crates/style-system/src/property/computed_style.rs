@@ -852,6 +852,13 @@ pub struct ComputedStyle {
     /// 覆盖 engine 占位文本的 UA 灰兜底；仅 color 改变时存储（≡ R3867 ::marker 门，
     /// 避免每输入框一份样式快照）。
     pub placeholder_pseudo: Option<Box<ComputedStyle>>,
+    /// k244：::placeholder 槽作者 color 显式性位——paint 消费门（engine 占位字形色）。
+    /// 槽 font 位入门后 `placeholder_pseudo: Some` 不再蕴含作者 color（font-only/
+    /// bg-only 页形槽携宿主继承色），占位文本 UA 灰兜底（chromium #757575 同值）按
+    /// 本位回落：true＝作者 color 声明在场（值差或 collect 探针实证），paint 消费槽
+    /// color；false＝UA 灰。非可观察 CSS 值（仅渲染消费门）。非继承；随槽存储门
+    /// 同帧重算（attach_pseudo_elements 每元素重挂）。
+    pub placeholder_color_authored: bool,
     /// `::selection` 伪元素的计算样式（css-pseudo-4 §highlight-selectors；仅文本类
     /// input/textarea 计算，继承自本元素）。R5052 仅消费 color + background-color——
     /// paint 侧脚本化选区（reftest harness 回流）按其绘制选中行高亮与字形色；仅二者

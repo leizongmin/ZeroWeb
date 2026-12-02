@@ -1268,8 +1268,50 @@ impl StyleSystem {
                 );
                 // k135：background 判据同 before/after 门——Transparent 值探针
                 //（background 非 inherited，比 elem_style 会吃 UA 表单默认差而误存，
-                // R5052 陷阱同型；见 before 位注）。
-                if ph.color != elem_style.color || !matches!(ph.background_color, ColorValue::Transparent) {
+                // R5052 陷阱同型；见 before 位注）。k244：font 位同入（::placeholder
+                // 允许 font/color/background 系属性，css-pseudo-4 §4）——attr()%
+                // font-only 声明此前不存槽 → gCS 回落宿主（attr-pseudo-elem-
+                // invalidation-2 ::placeholder 键根因）。
+                // <https://drafts.csswg.org/css-pseudo-4/#placeholder-pseudo>
+                let ph_color_differs = ph.color != elem_style.color;
+                if ph_color_differs
+                    || !matches!(ph.background_color, ColorValue::Transparent)
+                    || ph.font_size != elem_style.font_size
+                    || ph.font_weight != elem_style.font_weight
+                {
+                    // k244 显式性位：槽 font 位入门后 Some 不再蕴含作者 color——
+                    // font-only/bg-only 页形槽携宿主继承色，paint 消费门（engine 占位
+                    // 字形色）按 placeholder_color_authored 回落 UA 灰。值差＝作者
+                    // color 充分证据；同值/歧义形走 collect 探针判作者声明存在性
+                    //（R5321 ::selection 位同构），值域 parse_color 门拒绝非法值/
+                    // revert 族（R5321 教训：按名裸判会复活 invalid 族；此处 false 只
+                    // 回落 UA 灰，与无规则页同形零风险）。探针仅命中存储门且 color
+                    // 同值页形（font-only/bg-only），非热路径。
+                    computed.placeholder_color_authored = ph_color_differs || {
+                        let media_ctx = match (self.viewport_width, self.viewport_height) {
+                            (Some(w), Some(h)) => {
+                                let mut ctx = zero_css_parser::media_query::MediaContext::new(w, h);
+                                ctx.prefers_color_scheme = self.prefers_color_scheme;
+                                ctx.media_type = self.media_type;
+                                Some(ctx)
+                            }
+                            _ => None,
+                        };
+                        let container_ctx = container_context_from_chain(&self.container_chain);
+                        matcher::collect_pseudo_declarations_with_media(
+                            doc,
+                            node,
+                            stylesheets,
+                            rule_index,
+                            media_ctx.as_ref(),
+                            container_ctx.as_ref(),
+                            "placeholder",
+                        )
+                        .iter()
+                        .any(|(prop, value, ..)| {
+                            prop == "color" && zero_css_parser::values::parse_color(value).is_some()
+                        })
+                    };
                     computed.placeholder_pseudo = Some(ph);
                 }
             }

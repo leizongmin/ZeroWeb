@@ -546,6 +546,7 @@ impl Default for ComputedStyle {
             after_pseudo: None,
             marker_pseudo: None,
             placeholder_pseudo: None,
+            placeholder_color_authored: false,
             selection_pseudo: None,
             first_letter_pseudo: None,
             first_line_pseudo: None,

@@ -34,6 +34,8 @@ mod k163_style_query_pins;
 mod k164_style_range_pins;
 /// k165：style() Range attr() 操作数域钉测（typed kind 门/untyped string invalid/token 回退）。
 mod k165_attr_operand_pins;
+/// k244：::placeholder 槽 font 存储位 + 作者 color 显式性位（css-pseudo-4 §4）。
+mod k244_placeholder_explicit;
 /// k135：伪元素存储槽 background 判据扩面（CSS Shadow Parts §3.2.2）。
 mod kc5r135_slot_gate;
 /// k136：异种伪元素槽表＋first-line/first-letter part 通道 plumbing。
