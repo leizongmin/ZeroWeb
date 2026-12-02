@@ -4429,6 +4429,11 @@ impl StyleSystem {
                 .rev()
                 .find(|e| e.is_size)
                 .map(|c| (c.width, c.height)),
+            // k241：g19 已计算的兄弟序 ctx 贯通计算值 resolve 主通道——LengthValue::
+            // Calc 内 tree-counting 叶（width/height/margin/inset/font-size 长度族）
+            // 随真值求值（此前仅 apply 通道 z-index/int-math 消费，长度族 0 折叠
+            // ＝ sibling-function-invalidation 12F 根因）。
+            sibling,
         );
 
         // 7. Quirks mode 调整（复用步骤 1.7 已提取的 tag_name）

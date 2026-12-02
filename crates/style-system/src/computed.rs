@@ -127,6 +127,7 @@ pub fn resolve_length(
         None,
         RootRelativeMetrics::default(),
         None,
+        None,
     )
 }
 
@@ -135,6 +136,10 @@ pub fn resolve_length(
 /// `container` = 最近 container-type ≠ normal 祖先的 content 尺寸（R4124 容器链顶）；
 /// `None` = 元素无查询容器祖先 → cq 按 css-conditional-5 fallback 语义回退视口
 ///（container units 的 fallback：无查询容器时 small viewport size）。
+/// `sibling` = 源元素 `(兄弟序, 兄弟总数)`（k241，css-values-5 §tree-counting），
+/// 供 Calc 内 sibling-index()/sibling-count() 叶求值；None = 无 DOM 视图
+/// fail-closed（0 折叠——既有 `unwrap_or(0.0)` NaN/None 管线）。
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn resolve_length_with_container(
     length: &LengthValue,
     font_size: f64,
@@ -143,6 +148,7 @@ pub(crate) fn resolve_length_with_container(
     font_metrics: Option<FontRelativeMetrics>,
     root_metrics: RootRelativeMetrics,
     container: Option<(Option<f64>, Option<f64>)>,
+    sibling: Option<(u64, u64)>,
 ) -> f64 {
     resolve_length_inner(
         length,
@@ -152,6 +158,7 @@ pub(crate) fn resolve_length_with_container(
         font_metrics,
         root_metrics,
         container,
+        sibling,
     )
 }
 
@@ -162,6 +169,7 @@ fn resolve_length_with_font_metrics(
     viewport_height: Option<f64>,
     font_metrics: Option<FontRelativeMetrics>,
     root_metrics: RootRelativeMetrics,
+    sibling: Option<(u64, u64)>,
 ) -> f64 {
     resolve_length_inner(
         length,
@@ -171,9 +179,11 @@ fn resolve_length_with_font_metrics(
         font_metrics,
         root_metrics,
         None,
+        sibling,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn resolve_length_inner(
     length: &LengthValue,
     font_size: f64,
@@ -182,6 +192,7 @@ fn resolve_length_inner(
     font_metrics: Option<FontRelativeMetrics>,
     root_metrics: RootRelativeMetrics,
     container: Option<(Option<f64>, Option<f64>)>,
+    sibling: Option<(u64, u64)>,
 ) -> f64 {
     match length {
         LengthValue::Px(v) => *v,
@@ -314,6 +325,12 @@ fn resolve_length_inner(
                 root_ch_width: root_metrics.ch_width,
                 ic_width: Some(font_size * font_metrics.map_or(1.0, |metrics| metrics.ic_width)),
                 root_ic_width: root_metrics.ic_width,
+                // k241：tree-counting 叶随元素兄弟序求值（css-values-5 §tree-counting，
+                // g19 apply 通道 z-index/int-math 同源 ctx）；None = 无 DOM 视图
+                // fail-closed。sibling-function-invalidation `width: calc(10px *
+                // sibling-index())`（#t1 序 6）断言驱动。
+                sibling_ordinal: sibling.map(|(ordinal, _)| ordinal),
+                sibling_count: sibling.map(|(_, count)| count),
                 ..Default::default()
             };
             // css-values-4 §10.6/§10.12：NaN 求值结果 computed 期 censor 为 0
@@ -332,6 +349,7 @@ fn resolve_length_inner(
             viewport_height,
             font_metrics,
             root_metrics,
+            sibling,
         ),
         // min-content/max-content 需要内容信息，此处返回 0.0
         LengthValue::MinContent | LengthValue::MaxContent => 0.0,
@@ -752,6 +770,7 @@ pub fn resolve_computed_style_with_font_metrics(
         parent_font_size,
         font_context,
         None,
+        None,
     )
 }
 
@@ -759,6 +778,10 @@ pub fn resolve_computed_style_with_font_metrics(
 ///
 /// `container` = 最近 container-type ≠ normal 祖先的 content 尺寸（R4124 容器链顶，
 /// 静态可推轴 Some）；`None` = 无查询容器祖先 → cq 按 fallback 语义回退视口。
+/// `sibling` = 源元素 `(兄弟序, 兄弟总数)`（k241，css-values-5 §tree-counting）：
+/// 级联值含 tree-counting 形时计算通道 Calc 叶随真值求值（g19 apply 通道同源
+/// ctx）；None = 无 DOM 视图 fail-closed（CalcContext 缺省 → 叶求值 None →
+/// 0 折叠既有管线）。
 #[allow(clippy::too_many_arguments)]
 pub fn resolve_computed_style_with_container(
     style: &ComputedStyle,
@@ -768,6 +791,7 @@ pub fn resolve_computed_style_with_container(
     parent_font_size: Option<f64>,
     font_context: FontRelativeContext,
     container: Option<(Option<f64>, Option<f64>)>,
+    sibling: Option<(u64, u64)>,
 ) -> ComputedStyle {
     // https://drafts.csswg.org/css-values-4/#font-relative-lengths
     // font-size 属性本身：em/百分比 都相对于父元素的 font-size。
@@ -923,6 +947,7 @@ pub fn resolve_computed_style_with_container(
             font_metrics,
             root_metrics,
             container,
+            sibling,
         );
     };
 
@@ -1046,6 +1071,7 @@ pub fn resolve_computed_style_with_container(
         viewport_width,
         viewport_height,
         container,
+        sibling,
     );
 
     resolved
@@ -1060,6 +1086,7 @@ fn resolve_gradient_cq_lengths(
     viewport_width: Option<f64>,
     viewport_height: Option<f64>,
     container: Option<(Option<f64>, Option<f64>)>,
+    sibling: Option<(u64, u64)>,
 ) {
     use zero_css_parser::values::parse_transform::GradientValue;
     let resolve_cq = |v: &LengthValue| -> LengthValue {
@@ -1080,6 +1107,7 @@ fn resolve_gradient_cq_lengths(
                 None,
                 RootRelativeMetrics::default(),
                 container,
+                sibling,
             );
             LengthValue::Px(px)
         } else {
@@ -1132,6 +1160,7 @@ fn resolve_gradient_cq_lengths(
 /// 百分比值和 auto 保持不变，由布局引擎处理。
 /// R4125：`container` 为查询容器 content 尺寸（cq 单位解析），见
 /// [`resolve_computed_style_with_container`]。
+#[allow(clippy::too_many_arguments)]
 fn resolve_length_field(
     field: &mut LengthValue,
     font_size: f64,
@@ -1140,6 +1169,7 @@ fn resolve_length_field(
     font_metrics: Option<FontRelativeMetrics>,
     root_metrics: RootRelativeMetrics,
     container: Option<(Option<f64>, Option<f64>)>,
+    sibling: Option<(u64, u64)>,
 ) {
     match field {
         LengthValue::Px(_) => { /* 已经是绝对值 */ }
@@ -1176,6 +1206,7 @@ fn resolve_length_field(
                         font_metrics,
                         root_metrics,
                         container,
+                        sibling,
                     );
                     **inner = LengthValue::Px(px);
                 }
@@ -1190,6 +1221,7 @@ fn resolve_length_field(
                 font_metrics,
                 root_metrics,
                 container,
+                sibling,
             );
             *field = LengthValue::Px(px);
         }
@@ -1272,6 +1304,7 @@ mod tests {
             Some(800.0),
             Some(600.0),
             Some((Some(400.0), Some(300.0))),
+            None,
         );
         let BackgroundImageComputedValue::Gradient(GradientValue::Conic(g)) = &layers[0] else {
             panic!("应为 conic 渐变");
@@ -1298,6 +1331,7 @@ mod tests {
             Some(800.0),
             Some(600.0),
             Some((Some(400.0), Some(300.0))),
+            None,
         );
         let BackgroundImageComputedValue::Gradient(GradientValue::Radial(g)) = &layers[0] else {
             panic!("应为 radial 渐变");
@@ -1661,21 +1695,48 @@ mod tests {
     #[test]
     fn test_resolve_length_field_preserves_percentage() {
         let mut field = LengthValue::Percentage(50.0);
-        resolve_length_field(&mut field, 16.0, None, None, None, RootRelativeMetrics::default(), None);
+        resolve_length_field(
+            &mut field,
+            16.0,
+            None,
+            None,
+            None,
+            RootRelativeMetrics::default(),
+            None,
+            None,
+        );
         assert_eq!(field, LengthValue::Percentage(50.0));
     }
 
     #[test]
     fn test_resolve_length_field_preserves_auto() {
         let mut field = LengthValue::Auto;
-        resolve_length_field(&mut field, 16.0, None, None, None, RootRelativeMetrics::default(), None);
+        resolve_length_field(
+            &mut field,
+            16.0,
+            None,
+            None,
+            None,
+            RootRelativeMetrics::default(),
+            None,
+            None,
+        );
         assert_eq!(field, LengthValue::Auto);
     }
 
     #[test]
     fn test_resolve_length_field_converts_em() {
         let mut field = LengthValue::Em(2.0);
-        resolve_length_field(&mut field, 16.0, None, None, None, RootRelativeMetrics::default(), None);
+        resolve_length_field(
+            &mut field,
+            16.0,
+            None,
+            None,
+            None,
+            RootRelativeMetrics::default(),
+            None,
+            None,
+        );
         assert_eq!(field, LengthValue::Px(32.0));
     }
 
@@ -1694,7 +1755,8 @@ mod tests {
                 None,
                 None,
                 RootRelativeMetrics::default(),
-                container
+                container,
+                None,
             ),
             20.0
         );
@@ -1707,7 +1769,8 @@ mod tests {
                 None,
                 None,
                 RootRelativeMetrics::default(),
-                container
+                container,
+                None,
             ),
             30.0
         );
@@ -1720,7 +1783,8 @@ mod tests {
                 None,
                 None,
                 RootRelativeMetrics::default(),
-                container
+                container,
+                None,
             ),
             20.0
         );
@@ -1732,7 +1796,8 @@ mod tests {
                 None,
                 None,
                 RootRelativeMetrics::default(),
-                container
+                container,
+                None,
             ),
             30.0
         );
@@ -1745,7 +1810,8 @@ mod tests {
                 None,
                 None,
                 RootRelativeMetrics::default(),
-                container
+                container,
+                None,
             ),
             3.0
         );
@@ -1757,7 +1823,8 @@ mod tests {
                 None,
                 None,
                 RootRelativeMetrics::default(),
-                container
+                container,
+                None,
             ),
             4.0
         );
@@ -1770,7 +1837,8 @@ mod tests {
                 Some(600.0),
                 None,
                 RootRelativeMetrics::default(),
-                None
+                None,
+                None,
             ),
             40.0
         );
@@ -1783,7 +1851,8 @@ mod tests {
                 None,
                 None,
                 RootRelativeMetrics::default(),
-                Some((Some(400.0), None))
+                Some((Some(400.0), None)),
+                None,
             ),
             0.0
         );
@@ -1965,7 +2034,16 @@ mod tests {
     fn test_explicit_zero_px_not_auto() {
         // 确保 0px 不被误认为 auto
         let mut field = LengthValue::Px(0.0);
-        resolve_length_field(&mut field, 16.0, None, None, None, RootRelativeMetrics::default(), None);
+        resolve_length_field(
+            &mut field,
+            16.0,
+            None,
+            None,
+            None,
+            RootRelativeMetrics::default(),
+            None,
+            None,
+        );
         assert_eq!(field, LengthValue::Px(0.0));
         assert_ne!(field, LengthValue::Auto);
     }

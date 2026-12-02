@@ -1363,7 +1363,7 @@ pub fn apply_property_value_with_quirks(
             // 单位按父级字体解析，合成期 style.font_size 已继承父值）。域检查
             // 为 computed clamp 语义（css-fonts-4：calc 形值域 clamp——语料
             // `calc(0)` valid、computed 1）。
-            if let Some(n) = eval_font_slot_math_number(value, font_slot_font_px(style)) {
+            if let Some(n) = eval_font_slot_math_number(value, font_slot_font_px(style), sibling) {
                 style.font_weight = FontWeightValue::Absolute(n.clamp(1.0, 1000.0).round() as u16);
                 return true;
             }
@@ -2639,13 +2639,20 @@ pub(crate) fn font_slot_font_px(style: &ComputedStyle) -> f64 {
 /// font 槽数学形 eval：<number> 型别门 + 父级字体基准（css-values-4 §10.5
 /// calc-containing + css-properties-values-api #dependency-cycles-via-relative-units
 /// ——font-* 属性的 font 相对单位按父元素字体解析，font-property-unit-cycles
-/// 30 腿驱动）。
-pub(crate) fn eval_font_slot_math_number(value: &str, font_size: f64) -> Option<f64> {
+/// 30 腿驱动）。`sibling`（k241，css-values-5 §tree-counting）：tree-counting
+/// 叶（`calc(10 * sibling-count())` font-weight 位）随元素兄弟序求值，None
+/// fail-closed 与全 ctx 消费方同口径。
+pub(crate) fn eval_font_slot_math_number(value: &str, font_size: f64, sibling: Option<(u64, u64)>) -> Option<f64> {
     let expr = values::parse_math_function(value.trim())?;
     if !values::calc_expr_is_number(&expr) {
         return None;
     }
-    values::eval_calc_with_context(&expr, &super::parse::font_slot_calc_context(font_size))
+    let mut ctx = super::parse::font_slot_calc_context(font_size);
+    if let Some((ordinal, count)) = sibling {
+        ctx.sibling_ordinal = Some(ordinal);
+        ctx.sibling_count = Some(count);
+    }
+    values::eval_calc_with_context(&expr, &ctx)
 }
 
 /// font-style oblique 槽数学形 eval：<angle> 文法位 math 产出式（css-fonts-4
