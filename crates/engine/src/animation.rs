@@ -3728,6 +3728,22 @@ fn split_top_ws(s: &str) -> Vec<&str> {
     out
 }
 
+/// k233c：动画值回写 LP 解析共享体——parse_length 数学臂只受理 min/max 形
+/// （纯 calc 在 types.rs 数学臂显式 return None），插值输出 calc(0% + 50px)
+/// 形在此落 None → canonicalize ser1==ser0 → underlying 回显。回落
+/// parse_math_function 并依 calc_expr_math_type 同型门（LengthPercentage）
+/// 受理，域与 decl 通道 fold_math_specified(MathFoldKind::Length) 一致；
+/// time/number/invalid 型不入。
+fn parse_lp_anim_value(value: &str) -> Option<LengthValue> {
+    zero_css_parser::values::parse_length(value).or_else(|| {
+        zero_css_parser::values::parse_math_function(value).and_then(|expr| {
+            (zero_css_parser::values::parse_extended::calc_expr_math_type(&expr)
+                == zero_css_parser::values::parse_extended::CalcMathType::LengthPercentage)
+                .then_some(LengthValue::Calc(Box::new(expr)))
+        })
+    })
+}
+
 /// k233：text-indent 插值专用体（computed 保形属性——gCS '0%' 保形、em 折
 /// '0px'、calc verbatim echo，探针 D1/D2/D3/D14/D15 锚）。% 轴涉入对发
 /// `calc(P% + Npx)` 页 canonical 形（% 项先序、px 恒 '+' 带符号——页 126 行
@@ -5941,6 +5957,27 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         "padding-right" => {
             style.padding_right = LengthValue::Px(parse_px(value));
         }
+        // k233c：inset 四臂动画值回写（css-position-3 §inset-properties）。插值
+        // 侧 strict LP 臂单（:950 区/:2490 区）已含 top/right/bottom/left——apply
+        // 写臂缺席 → canonicalize ser1==ser0 → underlying 回显（calc-interpolation
+        // left ∞ 对 transitions 族根因）。只收纯 px 形：∞ 对经 k233 fold_ep 捕获端
+        // i64 域折叠后插值输出恒 `N.NNpx`（写槽→gCS px 回显＝期望 used px 形）；
+        // calc 混合形不入——gCS inset 回显保持 computed calc 串而 WPT 期望为容器
+        // 基折叠 used px（resolved-value 域，k237 margin 同族机制），写入即
+        // ser 错位翻 P2F（电池实证 at(0)/at(1.25) 四键）——挂账 peer
+        // resolved-value 在途域。auto/关键字域不入。
+        // https://drafts.csswg.org/css-position/#inset-properties
+        "top" | "right" | "bottom" | "left" => {
+            if let Some(LengthValue::Px(v)) = parse_lp_anim_value(value) {
+                let v = LengthValue::Px(v);
+                match name {
+                    "top" => style.top = v,
+                    "right" => style.right = v,
+                    "bottom" => style.bottom = v,
+                    _ => style.left = v,
+                }
+            }
+        }
         // ── r80 刀 R2 applier 臂（wptfyi-css，2026-11-24）── css-transitions 刀
         // R2 新名 consult 值 canonicalize 往返的写面依赖：此前无臂 → apply 空转
         // ser1≡ser0 恒 None 回落 cascade 终值＝properties-value 页 "must not be
@@ -6628,18 +6665,11 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
             // 失败保级联值原语义）。k233b：parse_length 数学臂只受理 min/max 形
             //（纯 calc 在 types.rs 数学臂显式 return None）——插值输出
             // calc(0% + 50px) 形落 None → canonicalize ser1==ser0 → underlying
-            // 回显（text-indent transitions F 簇）。回落 parse_math_function 并
-            // 依 calc_expr_math_type 同型门（LengthPercentage）受理，域与 decl
-            // 通道 fold_math_specified(MathFoldKind::Length) 一致；time/number/
-            // invalid 型不入。
-            let parsed = zero_css_parser::values::parse_length(value).or_else(|| {
-                zero_css_parser::values::parse_math_function(value).and_then(|expr| {
-                    (zero_css_parser::values::parse_extended::calc_expr_math_type(&expr)
-                        == zero_css_parser::values::parse_extended::CalcMathType::LengthPercentage)
-                        .then_some(LengthValue::Calc(Box::new(expr)))
-                })
-            });
-            if let Some(v @ (LengthValue::Px(_) | LengthValue::Percentage(_) | LengthValue::Calc(_))) = parsed {
+            // 回显（text-indent transitions F 簇）。解析走共享
+            // [`parse_lp_anim_value`]（k233c 提取，inset 臂同体）。
+            if let Some(v @ (LengthValue::Px(_) | LengthValue::Percentage(_) | LengthValue::Calc(_))) =
+                parse_lp_anim_value(value)
+            {
                 style.text_indent = v;
             }
         }
