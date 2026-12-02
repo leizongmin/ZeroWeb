@@ -1200,6 +1200,11 @@ fn flex_basis_length_is_valid(raw: &str, value: &LengthValue) -> bool {
 /// CalcContext::default() 无字体基准，px-em 混合式 fail-closed 整拒
 ///（signs-abs-computed `z-index: sign(10px - 1em)` 语料驱动）。
 /// <https://drafts.csswg.org/css-values-5/#tree-counting>
+/// k250 bin 指纹（DCE 防剥课：#[used] static，strings 可验）。
+#[used]
+#[allow(dead_code)]
+static K250_TYPED_ARITH_FACE: [u8; 24] = *b"ZW-K250-TYPEDARITH-FACE1";
+
 pub(crate) fn eval_int_math_value(value: &str, sibling: Option<(u64, u64)>, font_px: Option<f64>) -> Option<i64> {
     // sign/abs 型别擦除函数实参的 time 原子（signs-abs-computed
     // `z-index: sign(1s)`/`sign(-1ms)` 族驱动）：共享入口 allow_time=false 拒
@@ -1222,27 +1227,37 @@ pub(crate) fn eval_int_math_value(value: &str, sibling: Option<(u64, u64)>, font
     if values::calc_expr_has_percentage_leaf(&expr) {
         return None;
     }
-    let v = match sibling {
-        Some((ordinal, count)) => values::eval_calc_with_context(
-            &expr,
-            &values::CalcContext {
-                sibling_ordinal: Some(ordinal),
-                sibling_count: Some(count),
-                // 元素字号基准（真实 apply 面 own_font_size_px 注入；None =
-                // 探测面落 16px parse 期默认口径，与下方 None 臂一致）。
-                font_size: Some(font_px.unwrap_or(16.0)),
-                ..Default::default()
-            },
-        )?,
-        // font 相对叶（em/ex/…）parse 期合法性不随字体（Chromium parse 期不持
-        // 字体状态口径，eval_calc_with_default_font 文档注）；混合和式
-        // `sign(42px - 2em)` 依 16px 基准。vh 族单维度形由 sign 短路面覆盖
-        //（css-parser eval UnaryOp Sign 臂）。
-        None => values::eval_calc_with_default_font(&expr)?,
-    };
-    if !v.is_finite() {
-        return None;
-    }
+    // 双臂统一 ctx（k250 typed_arithmetic）：sibling 树随元素真值；其余基准
+    // 不随 sibling 分叉——此前 None 臂走 eval_calc_with_default_font（16px
+    // 固定基准），真实级联（级联值无 tree-counting 形 → sibling None，lib.rs
+    // g19 门）不注入元素字号，`calc(10em / 1px)` 依 16px 解 160 而页面 10px
+    // 应 100（used-value em 基准真值）。ex/ch 沿本槽既有 16px→8px 口径
+    //（0.5 系数随 font 缩放，16px 探测面值恒等）；cap 沿 computed.rs 求值站
+    // 0.8 兜底（此前 None fail-closed，typed_arithmetic `atan2(-0cap / 1px, …)`
+    // 槽位族解禁）；视口 800×600 与 eval_calc_with_default_font 同口径
+    //（`exp(-1vh / 0px)` 需 vh 可解）。root_font_size 16px 约定（rem 根真值
+    // 穿线挂账，`calc(10em / 1rem)` 族键仍 fail 值差）。
+    let font = font_px.unwrap_or(16.0);
+    let v = values::eval_calc_with_context(
+        &expr,
+        &values::CalcContext {
+            sibling_ordinal: sibling.map(|(ordinal, _)| ordinal),
+            sibling_count: sibling.map(|(_, count)| count),
+            font_size: Some(font),
+            root_font_size: Some(crate::computed::ROOT_FONT_SIZE),
+            x_height: Some(font * 0.5),
+            ch_width: Some(font * 0.5),
+            cap_height: Some(font * 0.8),
+            viewport_width: Some(800.0),
+            viewport_height: Some(600.0),
+            ..Default::default()
+        },
+    )?;
+    // NaN/±∞ 不拒（css-values-4 §10.6/§10.12 同 computed.rs 长度槽 censor
+    // 口径）：NaN `as i64` 饱和 cast 产 0（`calc(1px / 10em * NaN)` z-index
+    // 应 0）；±∞ 饱和到 i64 极值后由 parse_z_index_with_sibling 的 i32 clamp
+    // 收口（`calc(10em / 0em)` ≥1e6 断言面）。此前 is_finite 整拒使两形
+    // "isn't valid" 全落。
     Some(v.round() as i64)
 }
 

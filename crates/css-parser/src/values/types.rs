@@ -1712,11 +1712,16 @@ impl<'a> CalcParser<'a> {
             // 词法），0-x 重写会把 -0 折成 +0（sign(-0) 语义丢失）、把长度叶
             // 左侧毒化为 number（abs(-10px) 型别丢失）。Number 叶直接取负；
             // Length 叶以 `0px - x` 保族重写（求值数值不变，%需 ctx 不可作被
-            // 减数）；其余式保留 `0 - x` 重写。
+            // 减数）；其余式保留 `0 - x` 重写。零锚取 -0.0：IEEE `(-0)-x` 对
+            // 非零 x 恒等于 `-(x)`，零值 x（`-0em`）保 -0 符号位（typed_arithmetic
+            // `sign(-0em / 1px)`→-0→`1/-0`=-∞ 钳形驱动——+0 锚把负零折成 +0，
+            // 除零得 +∞ 反号）；序列化面 format_number_6dp(-0)="0" ＋
+            // is_zero_anchor 值比较，发射字节与 +0 锚恒等。
+            // https://drafts.csswg.org/css-values-4/#sign-function
             expr = match expr {
                 CalcExpr::Number(n) => CalcExpr::Number(-n),
                 CalcExpr::Length(_) => CalcExpr::BinaryOp(
-                    Box::new(CalcExpr::Length(LengthValue::Px(0.0))),
+                    Box::new(CalcExpr::Length(LengthValue::Px(-0.0))),
                     CalcOp::Subtract,
                     Box::new(expr),
                 ),
