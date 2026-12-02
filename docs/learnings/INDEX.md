@@ -5,9 +5,12 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（330）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（333）
 
+- 2026-12-03 [shim 装载窗宿主缺席 × 新增缓存机器＝伪真值钉死（r155 template/LABEL 两钉回归）](bugs/2026-12/2026-12-03-shim-load-window-host-absent-cache-poison.md) — zero-engine
+- 2026-12-03 [共享漏斗修复后必须普查不经漏斗的回落路径（镜像缺口三连实证）](bugs/2026-12/2026-12-03-shared-funnel-bypass-path-mirror-gap.md) — js_dom_shim, js_dom_bridge_tests
 - 2026-12-02 [WPT A/B 双腿必须同构建 profile——release 对照配 debug 实验臂产生整页 Timeout 伪 REG](bugs/2026-12/2026-12-02-wpt-ab-profile-mismatch-false-reg.md) — testing
+- 2026-12-02 [runner solo 探针页三坑：参数序、skip 字面门、rAF 采样](bugs/2026-12/2026-12-02-runner-probe-page-three-pitfalls.md) — wpt-runner
 - 2026-12-01 [wpt-runner 窗口 load 丢失致整页 Timeout wobble（phase 3 死态签名）](bugs/2026-12/2026-12-01-wpt-runner-window-load-miss-phase3-wobble.md) — tests/wpt-runner, crates/engine
 - 2026-12-01 [改 shim 后探针验证必须重建 runner 二进制——`-p zero-engine` 不重建消费方](bugs/2026-12/2026-12-01-wpt-runner-stale-binary-probe-mismatch.md) — engine,wpt-runner
 - 2026-12-01 [temp index 手术提交的树基竞态与修复配方](bugs/2026-12/2026-12-01-temp-index-commit-head-race.md)
