@@ -361,6 +361,12 @@ var _k123IdlTargets = [
   // k124: Navigator oscpu 权衡定谳（全量腿实证）——挂载＝exclude +2（attribute＋
   // proper-type inherit）换 navigator.any.js absence 断言 −1＝净 +1，保留挂载。
   // `in navigator` 与 assert_inherits 同走原型链，二面不可兼得。
+  // k125: 既有形 accessor re-wrap 供体黑名单（见 re-wrap 臂注）——名单内维持 k124
+  // 跳过，名单外开放重裹。iter1 全开放实证：唯一供体冲突＝ShadowRoot innerHTML
+  //（test_shadowroot_prototype_innerhtml_node_document_r366 翻红；引擎 document
+  // 节点供体不挂 ShadowRoot 品牌链）。
+  var _k123RewrapBlock = Object.create(null);
+  _k123RewrapBlock['ShadowRoot'] = 1;
 
   function _k123CtorOf(name) {
     try {
@@ -674,12 +680,14 @@ var _k123IdlTargets = [
               return;
             }
             if (curDesc && (curDesc.get || curDesc.set)) {
-              // k124: 既有形 accessor 槽自洽——wrong-this 重裹以 instanceof 判品牌，
-              // 引擎内部供体（location/history/桥构造事件/ImageData/SubmitEvent 等
-              // Rust 桥实例不挂宿主原型链）全量翻 Illegal invocation/undefined＝
-              // englib 60F＋structured-clone/createImageBitmap/error 页负 mover 实证；
-              // 真实例透传属理想断言面，挂账不修。stub 形重裹保留（k123 已验证）。
-              if (isHost) return;
+              // k125: 既有形 accessor re-wrap 开放——wrong-this 重裹＋descriptor 修形
+              //（enumerable/configurable）按接口选择性开放：引擎内部供体接口（Rust 桥
+              // 实例不挂宿主原型链——instanceof 品牌判伪杀真实调用，k124 englib 60F
+              // 实证）在 _k123RewrapBlock 内维持 k124 自洽跳过，名单外开放（k124 全跳
+              // 挂账面＝exclude 87F give-back：SVGElement on* 76＋BroadcastChannel/
+              // MimeTypeArray/Origin/Plugin/PluginArray/ShadowRoot/Storage 11）。
+              // 供体名单 empirical 收敛：englib 失败集逐接口回填。
+              if (isHost && _k123RewrapBlock[iName]) return;
               var nd = { enumerable: true, configurable: true };
               if (curDesc.get) {
                 var oldGet = curDesc.get;
