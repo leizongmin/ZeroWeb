@@ -65,6 +65,14 @@ pub(crate) mod registered_properties;
 // 动画状态首咨询锚 start。pub(crate)：消费点同 transition_registry。
 pub(crate) mod cssa_registry;
 
+// tree-counting 值串求值器（wptfyi-css k240，2026-12-02）——任意属性形值串中
+// sibling-index()/sibling-count() 及含叶 calc() span 折字面量（css-values-5
+// §tree-counting）。注册自定义属性读面走 registered_properties 分型臂内求值；
+// 本模块服务动画 tick 端点与咨询串的字符串级预折（`scale: 0.7 calc(0.2 *
+// sibling-index())`→`0.7 0.6` 等）。pub(crate)：animation.rs tick 链与
+// cssa_registry 咨询消费。
+pub(crate) mod tree_counting;
+
 // WebCrypto host 实现（R2973 从本文件拆出，控制主文件行数）。纯字节级 crypto，无 DOM/CSS 依赖。
 mod crypto;
 pub use crypto::*;
@@ -7216,16 +7224,6 @@ pub fn generate_js_dom_shim() -> &'static str {
         // 契约页钉；idlharness enumerable 断言 206F 留档为已知偏差，注释详证）。
         // 自包含 IIFE 同 part12-15 先例，仅消费 globalThis 公开接口面。
         s.push_str(include_str!("js_dom_shim/part16-interface-proto.js"));
-        // 刀122：html.idl HTML* 界面族成员表＋路由挂载（idlharness.https.html
-        // include=HTML.+ 单页 2725F 面）。75 接口 752 成员（attr 649/op 90/
-        // const 13，GlobalEventHandlers 等 mixin 经 `includes` 并入；attr extra
-        // 位 8/16/32/64＝缺席供给类型化缺省 ''/false/0/null），存在性/接口对象父
-        // 链＋原型父链修复/prototype 槽冻结/非枚举化/祖先链供给跳过（engine
-        // click/focus 行为透传）/既有成员重裹时 `__zwK80Route` 标记传播＋路由
-        // op/accessor 打标（R98 set trap 让位反射臂＋补装门覆盖安装，丢标＝CE
-        // 反射写劫持回环落 own 槽零 attributeChanged，k117e 钉测实证）自包含
-        // IIFE。生成器 /tmp/k122-gen.py v5（html.idl 全量解析）。
-        s.push_str(include_str!("js_dom_shim/part17-html-idl.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

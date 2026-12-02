@@ -484,7 +484,7 @@ fn query_core(
                 // 或 p≥1）保留采纳：B1 对插值形端点子测的增益来源。
                 let prog = if e.dur_s > 0.0 { (t - e.delay_s) / e.dur_s } else { 1.0 };
                 let open_interval = prog > 0.0 && prog < 1.0;
-                for p in clock.tick(e.clock_id, t) {
+                for p in clock.tick_ctx(e.clock_id, t, sibling) {
                     if p.name != prop {
                         continue;
                     }

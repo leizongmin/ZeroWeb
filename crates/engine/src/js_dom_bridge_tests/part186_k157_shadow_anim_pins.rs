@@ -86,12 +86,14 @@ fn test_k157_shadow_anim_consult_pins() {
         "width",
         &k157_anim_style("--anim", -400.0),
         None,
+        None,
     );
     assert_eq!(v.as_deref(), Some("40px"), "P2 width t=0.4");
     let v0 = crate::js_dom_bridge::cssa_registry::query_override_for_sel(
         "#k157w0",
         "width",
         &k157_anim_style("--anim", 0.0),
+        None,
         None,
     );
     assert_eq!(v0.as_deref(), Some("0px"), "P2 width t=0");
@@ -103,6 +105,7 @@ fn test_k157_shadow_anim_consult_pins() {
         "--length",
         &k157_anim_style("--anim", -400.0),
         None,
+        None,
     );
     assert_eq!(vt.as_deref(), Some("40px"), "P3 typed t=0.4");
 
@@ -112,6 +115,7 @@ fn test_k157_shadow_anim_consult_pins() {
         "--untyped",
         &k157_anim_style("--anim", -400.0),
         None,
+        None,
     );
     assert_eq!(vu4.as_deref(), Some("0px"), "P3 untyped t=0.4 flip-from");
     let vu6 = crate::js_dom_bridge::cssa_registry::query_override_for_sel(
@@ -119,13 +123,14 @@ fn test_k157_shadow_anim_consult_pins() {
         "--untyped",
         &k157_anim_style("--anim", -600.0),
         None,
+        None,
     );
     assert_eq!(vu6.as_deref(), Some("100px"), "P3 untyped t=0.6 flip-to");
 
     // P4：无动画元素 O(1) None 回落（consult 零回归方向）。
     let quiet = ComputedStyle::default();
     let vn = crate::js_dom_bridge::cssa_registry::query_override_for_sel(
-        "#k157q", "width", &quiet, None,
+        "#k157q", "width", &quiet, None, None,
     );
     assert!(vn.is_none(), "P4 no-animation element consult None");
 }
@@ -147,12 +152,14 @@ fn test_k157_same_name_union_pin() {
         "width",
         &k157_anim_style("--an", -400.0),
         None,
+        None,
     );
     assert_eq!(vw.as_deref(), Some("40px"), "P5 union width");
     let vx = crate::js_dom_bridge::cssa_registry::query_override_for_sel(
         "#k157mx",
         "--x",
         &k157_anim_style("--an", -600.0),
+        None,
         None,
     );
     // --x 未注册＝离散 flip（css-values-4 §8.5.6 t≥0.5 → to）：t=0.6 → '100px'。

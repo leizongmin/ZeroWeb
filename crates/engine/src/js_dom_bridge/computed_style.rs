@@ -493,7 +493,9 @@ pub fn serialize_computed_property_with_sibling(
             return calc_computed_to_css(expr, font_size_px, Some((ordinal, count))).unwrap_or_default();
         }
     }
-    serialize_computed_property_impl(style, prop)
+    // k240：sibling 穿线不限于 inset 臂——`--` 注册属性计算面（RegCtx）同
+    // ctx 消费（值含 tree-counting 叶才参与，其余零漂移）。
+    serialize_computed_property_impl(style, prop, sibling)
 }
 
 /// JS `getComputedStyle` 读面串化（k239 分通道刀）。transform 属性 resolved
@@ -541,7 +543,7 @@ pub(crate) fn gcs_face_transform_override(prop: &str, consult: Option<String>) -
 pub(crate) const ZW_CUSTOM_ABSENT: &str = "\u{0}zw-absent";
 
 /// [`serialize_computed_property`] 主实现（sibling 变体委托兜底）。
-fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str) -> String {
+fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: Option<(u64, u64)>) -> String {
     // css-variables-1：自定义属性名 case-sensitive（禁 lowercase 归一），且不经
     // kebab 属性分支——计算值 = 指定 token 流经 var() 完整替换（使用点上下文 =
     // 元素自身 custom_properties；环检测 resolve_var 既有）。未声明返 ''（同标准属性）。
@@ -563,6 +565,10 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str) -> String
         let ctx = super::registered_properties::RegCtx {
             font_size_px,
             line_height_px: line_height_px_of(&style.line_height, font_size_px),
+            // k240：静态 gCS 读面 tree-counting ctx（`--num: sibling-index()`
+            // 注册属性按元素兄弟序求值；serialize_computed_property 无 sibling
+            // 通道传 None 维持 fail-closed）。
+            sibling,
         };
         if super::registered_properties::registration_known(raw_name) {
             return super::registered_properties::computed_value(raw_name, &style.custom_properties, ctx)

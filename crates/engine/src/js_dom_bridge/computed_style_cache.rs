@@ -1093,6 +1093,9 @@ pub(super) fn computed_style_by_handle(
                                 prop,
                                 s,
                                 doc.parent_node(nid).and_then(|pid| styles.get(&pid)),
+                                // k240：sibling ctx（:1028 咨询点既有值——cssa
+                                // 通道此前缺位，动画值 tree-counting 预折失声根因）。
+                                sibling,
                             )
                         });
                     // k239：transform 咨询串 gCS 读面 matrix 升形（分通道补面）。

@@ -760,7 +760,7 @@ fn compose_tick_props(anim: &AnimationState, mut props: Vec<InterpolatedProperty
 ///
 /// 返回插值后的属性列表。
 pub fn interpolate_between(from: &KeyframePoint, to: &KeyframePoint, progress: f64) -> Vec<InterpolatedProperty> {
-    interpolate_between_with_timing(from, to, progress, &TimingFunctionValue::Linear)
+    interpolate_between_with_timing(from, to, progress, &TimingFunctionValue::Linear, None)
 }
 
 /// R3883：带 timing 的关键帧段插值——**段起点帧**声明的 animation-timing-function
@@ -773,6 +773,7 @@ pub fn interpolate_between_with_timing(
     to: &KeyframePoint,
     progress: f64,
     global_timing: &TimingFunctionValue,
+    sibling: Option<(u64, u64)>,
 ) -> Vec<InterpolatedProperty> {
     let mut result = Vec::new();
     let span = to.offset - from.offset;
@@ -795,7 +796,16 @@ pub fn interpolate_between_with_timing(
     // 插值 to 中声明的所有属性
     for (name, to_value) in &to.properties {
         let from_value = from.properties.get(name).map(|s| s.as_str()).unwrap_or("");
-        let interpolated = interpolate_property_value(name, from_value, to_value, local);
+        // k240（css-values-5 §tree-counting）：端点 tree-counting 预折——含叶
+        // 端点先折字面量再进插值臂（`0.7 calc(0.2 * sibling-index())`→`0.7
+        // 0.6`，scale 双分量臂 whitespace 分词对 calc 形截断的面消除）。字体
+        // 相对叶在本串级通道不可折（注册门 em 恒拒）→ 保壳拼叶交下游按族
+        // 折算。sibling=None（非 cssa tick 通道）预折跳过，原串零漂移。
+        let from_r = crate::js_dom_bridge::tree_counting::resolve_tree_counting_str(from_value, sibling)
+            .unwrap_or_else(|| from_value.to_string());
+        let to_r = crate::js_dom_bridge::tree_counting::resolve_tree_counting_str(to_value, sibling)
+            .unwrap_or_else(|| to_value.to_string());
+        let interpolated = interpolate_property_value(name, &from_r, &to_r, local);
         result.push(InterpolatedProperty {
             name: name.clone(),
             value: interpolated,
@@ -5170,6 +5180,19 @@ impl AnimationClock {
     ///
     /// 返回该元素所有活跃动画的插值属性列表。
     pub fn tick(&mut self, element_id: u64, current_time: f64) -> Vec<InterpolatedProperty> {
+        self.tick_ctx(element_id, current_time, None)
+    }
+
+    /// [`Self::tick`] 的 tree-counting ctx 变体（k240，css-values-5
+    /// §tree-counting）：关键帧端点含 sibling-index()/sibling-count() 时按源
+    /// 元素兄弟序预折字面量再进各属性插值臂（None fail-closed 原串透传，
+    /// 既有行为零漂移）。
+    pub fn tick_ctx(
+        &mut self,
+        element_id: u64,
+        current_time: f64,
+        sibling: Option<(u64, u64)>,
+    ) -> Vec<InterpolatedProperty> {
         let Some(animations) = self.active_animations.get_mut(&element_id) else {
             return Vec::new();
         };
@@ -5253,7 +5276,7 @@ impl AnimationClock {
                 // 刀 ANIMCOMP S2：终帧同走结果合成
                 let props = compose_tick_props(
                     anim,
-                    interpolate_keyframes(&anim.keyframes, final_progress, &anim.timing_function),
+                    interpolate_keyframes(&anim.keyframes, final_progress, &anim.timing_function, sibling),
                 );
                 all_props.extend(props);
                 continue;
@@ -5293,7 +5316,7 @@ impl AnimationClock {
             // 刀 ANIMCOMP S2：活跃相位插值输出同走结果合成（均匀 add = U ⊕ lerp）。
             let props = compose_tick_props(
                 anim,
-                interpolate_keyframes(&anim.keyframes, directed, &anim.timing_function),
+                interpolate_keyframes(&anim.keyframes, directed, &anim.timing_function, sibling),
             );
             all_props.extend(props);
         }
@@ -5697,6 +5720,7 @@ fn interpolate_keyframes(
     keyframes: &[KeyframePoint],
     progress: f64,
     global_timing: &TimingFunctionValue,
+    sibling: Option<(u64, u64)>,
 ) -> Vec<InterpolatedProperty> {
     if keyframes.is_empty() {
         return Vec::new();
@@ -5727,7 +5751,13 @@ fn interpolate_keyframes(
     }
     let to_idx = (from_idx + 1).min(keyframes.len() - 1);
 
-    interpolate_between_with_timing(&keyframes[from_idx], &keyframes[to_idx], progress, global_timing)
+    interpolate_between_with_timing(
+        &keyframes[from_idx],
+        &keyframes[to_idx],
+        progress,
+        global_timing,
+        sibling,
+    )
 }
 
 /// 生成动画最后一帧的属性（用于 fill-mode: forwards）。
@@ -8472,7 +8502,7 @@ mod tests {
         };
 
         // 段 timing 生效：local 0.5 → ease-in(0.5) ≈ 0.315（≠ 线性 0.5）
-        let result = interpolate_between_with_timing(&from, &to, 0.5, &TimingFunctionValue::Linear);
+        let result = interpolate_between_with_timing(&from, &to, 0.5, &TimingFunctionValue::Linear, None);
         let val: f64 = result[0].value.parse().unwrap();
         assert!((val - 0.315).abs() < 0.02, "segment timing must apply (got {val})");
 
@@ -8482,7 +8512,7 @@ mod tests {
             composition: None,
             ..from.clone()
         };
-        let result = interpolate_between_with_timing(&from_no_timing, &to, 0.5, &TimingFunctionValue::EaseIn);
+        let result = interpolate_between_with_timing(&from_no_timing, &to, 0.5, &TimingFunctionValue::EaseIn, None);
         let val: f64 = result[0].value.parse().unwrap();
         assert!(
             (val - 0.315).abs() < 0.02,
@@ -8490,7 +8520,7 @@ mod tests {
         );
 
         // 无 timing（Linear）→ 线性 0.5
-        let result = interpolate_between_with_timing(&from_no_timing, &to, 0.5, &TimingFunctionValue::Linear);
+        let result = interpolate_between_with_timing(&from_no_timing, &to, 0.5, &TimingFunctionValue::Linear, None);
         let val: f64 = result[0].value.parse().unwrap();
         assert!((val - 0.5).abs() < 0.01, "linear fallback must be linear (got {val})");
     }
@@ -9779,7 +9809,7 @@ mod tests {
 
     #[test]
     fn test_interpolate_keyframes_empty() {
-        let result = interpolate_keyframes(&[], 0.5, &TimingFunctionValue::Linear);
+        let result = interpolate_keyframes(&[], 0.5, &TimingFunctionValue::Linear, None);
         assert!(result.is_empty());
     }
 
@@ -9917,7 +9947,7 @@ mod tests {
             timing: None,
             composition: None,
         };
-        let result = interpolate_keyframes(&[pt], 0.3, &TimingFunctionValue::Linear);
+        let result = interpolate_keyframes(&[pt], 0.3, &TimingFunctionValue::Linear, None);
         assert_eq!(result.len(), 1);
         assert_eq!(result[0].value, "0.5");
     }

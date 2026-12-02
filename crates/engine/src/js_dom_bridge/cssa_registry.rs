@@ -102,14 +102,17 @@ pub fn note_keyframes_literalized(rules: &[zero_css_parser::ast::KeyframesRule])
 
 /// selector 通道咨询（callbacks.rs gCS per-selector 命中/重算两路径）。
 /// `parent`：父元素 computed（刀 K1——关键帧 'inherit' 端点解析源，
-/// css-cascade-4 §inheritance；None 回落 initial 同式解析）。
+/// css-cascade-4 §inheritance；None 回落 initial 同式解析）。`sibling`：
+/// 源元素兄弟序（k240——tick 端点/咨询串 tree-counting 预折 ctx；None
+/// fail-closed 保原串）。
 pub(crate) fn query_override_for_sel(
     sel: &str,
     prop: &str,
     style: &ComputedStyle,
     parent: Option<&ComputedStyle>,
+    sibling: Option<(u64, u64)>,
 ) -> Option<String> {
-    query_core(World::Gen, sel, prop, style, parent)
+    query_core(World::Gen, sel, prop, style, parent, sibling)
 }
 
 /// handle 通道咨询（computed_style_cache.rs 动态元素 gCS 路径）。
@@ -118,8 +121,9 @@ pub(crate) fn query_override_for_handle(
     prop: &str,
     style: &ComputedStyle,
     parent: Option<&ComputedStyle>,
+    sibling: Option<(u64, u64)>,
 ) -> Option<String> {
-    query_core(World::View, handle, prop, style, parent)
+    query_core(World::View, handle, prop, style, parent, sibling)
 }
 
 /// 咨询核：元素有 animation-name 时逐名保证动画已锚（首咨询 start、elapsed 自
@@ -132,6 +136,7 @@ fn query_core(
     prop: &str,
     style: &ComputedStyle,
     parent: Option<&ComputedStyle>,
+    sibling: Option<(u64, u64)>,
 ) -> Option<String> {
     if style.animation_name.is_empty() {
         return None;
@@ -150,13 +155,20 @@ fn query_core(
             let mut clock = clock_cell.borrow_mut();
             let mut entries = entries.borrow_mut();
             let clock_id = ensure_anchored(&mut clock, &mut entries, world, identity, &name, style, parent, now)?;
-            for p in clock.tick(clock_id, now) {
+            // k240：sibling ctx 进 tick（关键帧端点 tree-counting 预折——
+            // `scale: 0.7 calc(0.2 * sibling-index())` 端点先折 `0.7 0.6`
+            // 再进 scale 双分量插值臂，截断面消除）。
+            for p in clock.tick_ctx(clock_id, now, sibling) {
                 if p.name != prop {
                     continue;
                 }
+                // k240：raw 回退臂/fill/单帧产物仍可能携叶（插值臂未覆盖的
+                // 属性形原样透传）→ 串级预折后进 canonicalize。
+                let raw = super::tree_counting::resolve_tree_counting_str(&p.value, sibling)
+                    .unwrap_or_else(|| p.value.clone());
                 // canonicalize：apply + gCS 串化往返（js_anim 共享——applier 未覆盖
                 // 或施前后串化恒等返 None 回落级联，零回归方向）。
-                if let Some(v) = canonicalize(prop, &p.value, style, None) {
+                if let Some(v) = canonicalize(prop, &raw, style, sibling) {
                     return Some(v);
                 }
             }

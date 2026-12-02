@@ -2874,7 +2874,7 @@ pub fn register_dom_callbacks(
                         // animation-name 写入 bump style_version 清 per-selector map，start
                         // 锚定恒落下方 miss 路径（doc+styles 在场传父 computed）；本命中
                         // 臂 ENTRIES 已锚 start 不再消费 parent。
-                        super::cssa_registry::query_override_for_sel(sel, prop, style, None)
+                        super::cssa_registry::query_override_for_sel(sel, prop, style, None, *sibling)
                     });
                 // k239：transform 咨询串 gCS 读面 matrix 升形（分通道补面）。
                 let consult = super::computed_style::gcs_face_transform_override(prop, consult);
@@ -3063,9 +3063,10 @@ pub fn register_dom_callbacks(
             // CSS Transition 咨询（同 cache-hit 臂镜像）——以新算基样式查覆盖值。
             let trans_override = super::transition_registry::query_override_for_sel(sel, prop, &entry.0, entry.1);
             // CSS Animations 声明式咨询（同 cache-hit 臂镜像，刀 E）；刀 K1 传父
-            // computed（'inherit' 端点解析源）。
+            // computed（'inherit' 端点解析源）。k240：sibling ctx（entry.1 咨询点
+            // 既有值，同 js_anim 臂口径）。
             let cssa_override =
-                super::cssa_registry::query_override_for_sel(sel, prop, &entry.0, parent_style.as_ref());
+                super::cssa_registry::query_override_for_sel(sel, prop, &entry.0, parent_style.as_ref(), entry.1);
             // KC-5-r5 K-fold（2026-11-23）：三咨询首命中折叠集关键字 ∩ width/height
             // → 假想值折叠 used px（entry move 前消费基样式；序=原三臂返回序）。
             // 折叠 None 回落下方 used-size echo 静态通道。
