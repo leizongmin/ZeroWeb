@@ -82,7 +82,7 @@ fn iframe_navigator_plane_object_t72() {
     assert_eq!(parts[7], "serviceWorker", "iframe navigator own 键面不扩（userAgent/platform 缺位是既有面，本切片不硬扩）");
     assert_eq!(parts[8], "true:true:true", "serviceWorker 槽 own 数据属性 {{w,e,c}}=true（原字面量描述符恒等）");
     assert_eq!(parts[9], "true", "主窗 navigator 原型链零变化（跨面守卫）");
-    assert_eq!(parts[10], "userAgent,appName,appVersion", "主窗 navigator own 键面零变化（T66 part95 同款读数）");
+    assert_eq!(parts[10], "doNotTrack,deviceMemory,connection", "主窗 navigator own 键面＝k127 单例供体 own-影蔽转换后余面（表内 IDL 成员 own 槽删位露原型 accessor，T66 part95 同款读数；原型链/品牌面 parts[9][11] 不变）");
     assert_eq!(parts[11], "[object Navigator]", "主窗 navigator 品牌零变化（跨面守卫）");
 }
 

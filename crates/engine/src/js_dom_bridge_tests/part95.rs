@@ -531,8 +531,10 @@ fn navigator_platform_object_t66() {
         "for-in 平面对象零继承键（T65 Object.prototype 污染形态不复发——canary 落点吸收面）"
     );
     assert_eq!(
-        parts[9], "userAgent,appName,appVersion",
-        "navigator own 键面不变（仅 [[Prototype]] 换位，worker 值镜像读数不变）"
+        parts[9], "doNotTrack,deviceMemory,connection",
+        "navigator own 键面＝k127 单例供体 own-影蔽转换后余面（表内 IDL 成员 \
+         userAgent 等 own 槽删位露原型 accessor——assert_inherits 禁 own 断言面； \
+         T66 原型链换位与品牌面不变）"
     );
 }
 

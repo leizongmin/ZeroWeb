@@ -793,5 +793,131 @@ var _k123IdlTargets = [
       }
     })(_k123Names[_k123i2]);
   }
+
+  // ── k127: 单例供体 own-影蔽转换——assert_inherits 禁 own 属性（「must inherit
+  // property X with the proper type」断言先验 inherit 后验类型）：引擎/先行 part
+  // 落在单例实例上的 own 成员影蔽原型 accessor＝navigator ×20、history ×11 簇
+  //（zz-probe-k127 实证：navigator 全 cv 数据 prop、history 属性 ca accessor＋
+  // op cv 真 fn、原型侧全 route 形）。转换＝删 own 槽露原型成员：
+  // · 属性 own accessor（引擎活读）→ 原型 route accessor 换 delegate（捕获
+  //   get/set 直呼——history.length pushState 推进活语义 part04 钉面实证）；
+  // · 属性 own 数据（常量值）→ 值入后备表，原型换后备读（真值不落 route 缺省）；
+  // · op own fn → 删 own 露原型 fn；原型为 route stub 才换 delegate（真 fn 不动
+  //——too-few 断言由原型真 fn 语义承接，k124 不收紧纪律不变）。
+  // 仅表内成员、可配置 own、window 世界（worker navigator 系 WorkerNavigator
+  // own 形，readonly-throw 钉面 part61 在 worker 侧自洽，勿扰动）。
+  var _k127DonorExpr = { Navigator: 'navigator', History: 'history' };
+  var _k127Backing = Object.create(null);
+  for (var _k127i = 0; _k127i < _k123Names.length; _k127i++) {
+    (function (iName) {
+      if (!_k123Targets[iName] || !_k127DonorExpr[iName]) return;
+      if (typeof globalThis.document === 'undefined') return;
+      var ctor = _k123CtorOf(iName);
+      var proto = _k123EnsureProto(iName);
+      var inst;
+      try { inst = globalThis[_k127DonorExpr[iName]]; } catch (_eK127G) { return; }
+      if (!ctor || !proto || !inst ||
+          (typeof inst !== 'object' && typeof inst !== 'function')) return;
+      var members = _k123Idl[iName];
+      for (var kj = 0; kj < members.length; kj++) {
+        (function (mName, kind, req, extra) {
+          try {
+            var lenient = (extra & 1) !== 0;
+            var promise = (extra & 2) !== 0;
+            var od = null;
+            try { od = Object.getOwnPropertyDescriptor(inst, mName); } catch (_eK127O) { return; }
+            if (!od || !od.configurable) return;
+            var bkKey = iName + '\0' + mName;
+            var capGet = null, capSet = null, capVal;
+            if (od.get || od.set) {
+              capGet = od.get || null;
+              capSet = od.set || null;
+            } else {
+              capVal = od.value;
+              _k127Backing[bkKey] = capVal;
+            }
+            try { delete inst[mName]; } catch (_eK127D) { return; }
+            var pd = null;
+            try { pd = Object.getOwnPropertyDescriptor(proto, mName); } catch (_eK127P) {}
+            if (!pd) return;
+            var routed = pd.get ? pd.get.__zwK80Route === true
+              : (pd.value && pd.value.__zwK80Route === true);
+            if (kind !== 0 && pd.get && routed) {
+              // 属性：route accessor 换 delegate（品牌语义沿用 route 形）。
+              var nd = { enumerable: true, configurable: true };
+              if (capGet) {
+                nd.get = function () {
+                  if (!_k123BrandOk(this, ctor)) {
+                    if (lenient) return undefined;
+                    var gerr = new TypeError('Illegal invocation');
+                    if (promise) return Promise.reject(gerr);
+                    throw gerr;
+                  }
+                  return capGet.call(this);
+                };
+              } else {
+                nd.get = function () {
+                  if (!_k123BrandOk(this, ctor)) {
+                    if (lenient) return undefined;
+                    var gerr2 = new TypeError('Illegal invocation');
+                    if (promise) return Promise.reject(gerr2);
+                    throw gerr2;
+                  }
+                  return _k127Backing[bkKey];
+                };
+              }
+              nd.get.__zwK80Route = true;
+              try { Object.defineProperty(nd.get, 'name', { value: 'get ' + mName, configurable: true }); } catch (_eK127N1) {}
+              if (capSet) {
+                nd.set = function (v) {
+                  if (!_k123BrandOk(this, ctor)) {
+                    if (lenient) return undefined;
+                    throw new TypeError('Illegal invocation');
+                  }
+                  return capSet.call(this, v);
+                };
+                nd.set.__zwK80Route = true;
+                try { Object.defineProperty(nd.set, 'name', { value: 'set ' + mName, configurable: true }); } catch (_eK127N2) {}
+              } else if (kind === 1) {
+                nd.set = function (v) {
+                  if (!_k123BrandOk(this, ctor)) {
+                    if (lenient) return undefined;
+                    throw new TypeError('Illegal invocation');
+                  }
+                  _k127Backing[bkKey] = v;
+                };
+                nd.set.__zwK80Route = true;
+                try { Object.defineProperty(nd.set, 'name', { value: 'set ' + mName, configurable: true }); } catch (_eK127N4) {}
+              }
+              Object.defineProperty(proto, mName, nd);
+              return;
+            }
+            if (kind === 0 && typeof pd.value === 'function' && routed && od.value) {
+              // op：原型 route stub 才换真 fn delegate；原型真 fn（非 route）不动。
+              // 品牌语义沿用 route 形（wrong-this 断言面——裸原型调用 Illegal
+              // invocation 不因换 delegate 丢失）；req 不收紧（k124 纪律）。
+              var oldOp = pd.value;
+              var capFn = od.value;
+              var wrapper = function () {
+                if (!_k123BrandOk(this, ctor)) {
+                  if (lenient) return undefined;
+                  var oerr = new TypeError('Illegal invocation');
+                  if (promise) return Promise.reject(oerr);
+                  throw oerr;
+                }
+                return capFn.apply(this, arguments);
+              };
+              if (oldOp.__zwK80Route === true) wrapper.__zwK80Route = true;
+              try { Object.defineProperty(wrapper, 'name', { value: mName, configurable: true }); } catch (_eK127N3) {}
+              try { Object.defineProperty(wrapper, 'length', { value: oldOp.length, configurable: true }); } catch (_eK127N5) {}
+              Object.defineProperty(proto, mName, { value: wrapper, writable: true, enumerable: true, configurable: true });
+              return;
+            }
+            // 其余形（原型真 accessor／真 fn）——只删 own，原型不动。
+          } catch (_eK127M) {}
+        })(members[kj][0], members[kj][1], members[kj][2], members[kj][3]);
+      }
+    })(_k123Names[_k127i]);
+  }
   }); // v4: queueMicrotask 回调收口
 })();
