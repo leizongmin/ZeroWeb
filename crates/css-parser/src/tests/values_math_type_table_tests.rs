@@ -230,3 +230,99 @@ fn fold_number_kind_sign_abs_length_free() {
     assert_eq!(fold_math_specified("abs(1px)", Number), None);
     assert_eq!(fold_math_specified("sign(1px)", Number).as_deref(), Some("calc(1)"));
 }
+
+#[test]
+fn pct_product_exponent_algebra_typed_arithmetic() {
+    // css-values-5 typed arithmetic % 乘积指数代数（css-values-4 §10.9
+    // percent-hint 模型；typed_arithmetic.html 五键钉面 + 槽族拒面保守形）。
+    // 指数 1 归一 <length-percentage>（normalize_product 构造点单点）：
+    // typed_arithmetic `calc(1% * 100% / 10%)`=10%（[11]，gCS 双侧自洽——
+    // 参考侧 `line-height: 10%` 同折 Px(1px)）、`calc((10% * 1%) / 1px)`
+    // margin-left（[13]）、`calc(10% * 10% / 1px * 1deg / 1deg)`（[15]）、
+    // typed_arithmetic should-set `calc(1px * 10em / 0em)`、
+    // getComputedStyle-calc-mixed-units-003 `calc(5px * 10lh / 1px)`、
+    // register 门形 `calc(5px * 3px / 6px)`。
+    // https://drafts.csswg.org/css-values-5/#typed-arithmetic
+    for src in [
+        "calc(1% * 100% / 10%)",
+        "calc((10% * 1%) / 1px)",
+        "calc(10% * 10% / 1px * 1deg / 1deg)",
+        "calc(1px * 10em / 0em)",
+        "calc(1px * 10em / -0em)",
+        "calc(5px * 10lh / 1px)",
+        "calc(5px * 3px / 6px)",
+        "calc(100px * 1px / 1px / 1)",
+    ] {
+        let expr = parse_math_function(src).unwrap_or_else(|| panic!("{src} 应解析"));
+        assert!(
+            calc_expr_is_length_percentage(&expr),
+            "{src} 应为 <length-percentage>（% 指数 1 归一）"
+        );
+    }
+    // 指数 0 归一 <number>：typed_arithmetic `calc(10% * 10% / 1px * 10deg /
+    // 1deg / 10px)`=1（[14]，line-height number 臂）。
+    for src in [
+        "calc(10% * 10% / 1px * 10deg / 1deg / 10px)",
+        "calc(10% / 1px * 1px / 1%)",
+    ] {
+        let expr = parse_math_function(src).unwrap_or_else(|| panic!("{src} 应解析"));
+        assert!(calc_expr_is_number(&expr), "{src} 应为 <number>（% 指数 0 归一）");
+    }
+    // 未归一指数保留积族（i32 指数直证）：typed_arithmetic invalid
+    // `calc((1% * 1% * 1%) / 1px)`（[20]，槽族门拒面）、invalid 积
+    // `calc(2px * 1px)`（calc-unit-analysis margin-left 钉）、倒数维
+    // `calc(1px / (1% * 1%))`（指数 −1，非文法族）。
+    for (src, exp) in [
+        ("calc((1% * 1% * 1%) / 1px)", 2),
+        ("calc(2px * 1px)", 2),
+        ("calc(1px / (1% * 1%))", -1),
+    ] {
+        let expr = parse_math_function(src).unwrap_or_else(|| panic!("{src} 应解析"));
+        assert_eq!(
+            calc_expr_math_type(&expr),
+            CalcMathType::LengthProduct(exp),
+            "{src} 型别应为 LengthProduct({exp})"
+        );
+    }
+    // 保守面零漂移：跨族积（Time 叶——共享入口拒 time 原子，经
+    // parse_time_calc time 槽入口构造）维持 Invalid（'/' 逃生口径消费方
+    // 不变）；积族与 LP 混和差无效。
+    {
+        let expr = crate::values::parse_time_calc("calc(1px * 1s / 1ms)")
+            .unwrap_or_else(|| panic!("time 入口应解析 calc(1px * 1s / 1ms)"));
+        assert!(
+            calc_expr_math_type(&expr) == CalcMathType::Invalid,
+            "LP×Time 跨族积应维持 Invalid"
+        );
+    }
+    for src in ["calc(1% * 1% + 1px)", "calc(1% * 1% - 1%)"] {
+        let expr = parse_math_function(src).unwrap_or_else(|| panic!("{src} 应解析"));
+        assert!(
+            calc_expr_math_type(&expr) == CalcMathType::Invalid,
+            "{src} 应维持 Invalid（积族混和差）"
+        );
+    }
+    // number 透传：乘除 number 不改指数（typed_arithmetic
+    // `calc(1% * 1% * 3)` 同 `calc(1% * 1%)`）。
+    for src in ["calc(1% * 1% * 3)", "calc(1% * 1% / 0.5)"] {
+        let expr = parse_math_function(src).unwrap_or_else(|| panic!("{src} 应解析"));
+        assert_eq!(
+            calc_expr_math_type(&expr),
+            CalcMathType::LengthProduct(2),
+            "{src} number 因子透传不改指数"
+        );
+    }
+    // progress() 文法位拒 % 乘积族实参（progress-invalid
+    // `progress(10px * 10px, 10px * 10px, 10px * 10px)` should-not-set
+    // 语料钉面——三实参同为 LengthProduct 判「一致」误放行，b0 判 Invalid
+    // 整拒；k251 首轮电池 P2F=1 揭穿，progress 一致型别门补拒）。
+    for src in [
+        "progress(10px * 10px, 10px * 10px, 10px * 10px)",
+        "progress(1% * 100%, 1% * 100%, 1% * 100%)",
+    ] {
+        assert!(parse_math_function(src).is_none(), "{src} progress 积族实参应整式无效");
+    }
+    // progress() 纯 <length-percentage> 实参不受扰（b0 既有放行面）。
+    let expr = parse_math_function("progress(1%, 2%, 3%)").unwrap_or_else(|| panic!("progress(1%, 2%, 3%) 应解析"));
+    assert!(calc_expr_is_number(&expr), "progress 纯 LP 实参结果恒 <number>");
+}

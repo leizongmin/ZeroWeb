@@ -1381,22 +1381,52 @@ pub enum CalcMathType {
     Time,
     /// `<resolution>`（css-values-4 §6.4；CalcExpr::Resolution 叶 dppx 承载）。
     Resolution,
+    /// `<length-percentage>` 乘积指数族（css-values-5 typed arithmetic：
+    /// `%·%` 等同族因子积的 % 指数代数——i32 承载 length-percentage 族
+    /// 乘法次数与除法次数之差，css-values-4 §10.9 percent-hint 模型下
+    /// `<percentage>` 参与「% 相对其他型别解析」上下文的维度计数）。
+    /// 指数 1/0 在构造点规范化回 LengthPercentage/Number
+    ///（[`normalize_product`]），本变体只承载其余指数形——消费侧既有
+    /// `calc_expr_is_length_percentage`/`calc_expr_is_number` 门不受扰动，
+    /// 槽族门（未规范化指数）按各自文法族自然拒绝。
+    /// https://drafts.csswg.org/css-values-5/#typed-arithmetic
+    LengthProduct(i32),
     /// 型别不一致（混族/实参型别不符）——整式无效。
     Invalid,
 }
 
 use CalcMathType::{
-    Angle as MTAngle, Invalid as MTInvalid, LengthPercentage as MTLength, Number as MTNumber,
-    Resolution as MTResolution, Time as MTTime,
+    Angle as MTAngle, Invalid as MTInvalid, LengthPercentage as MTLength, LengthProduct as MTProduct,
+    Number as MTNumber, Resolution as MTResolution, Time as MTTime,
 };
+
+/// % 乘积指数规范化（typed arithmetic 构造点单点）：指数 1 →
+/// `<length-percentage>`、0 → `<number>`，其余保留
+/// [`CalcMathType::LengthProduct`]。
+///
+/// <https://drafts.csswg.org/css-values-5/#typed-arithmetic>
+fn normalize_product(exp: i32) -> CalcMathType {
+    match exp {
+        0 => MTNumber,
+        1 => MTLength,
+        _ => MTProduct(exp),
+    }
+}
+
+/// k251 bin 指纹（DCE 防剥课：#[used] static，strings 可验）。
+#[used]
+#[allow(dead_code)]
+static K251_PCTEXP_FACE: [u8; 20] = *b"ZW-K251-PCTEXP-FACE1";
 
 /// CSS Values 4 §10.5 型别表：递归计算 math 式的结果文法族。
 ///
 /// 关键规则：`sign(X)` 结果恒 `<number>`（实参任意型别——`sign(1px)`=1，
 /// signs-abs-computed 30 案驱动）；`abs(A)`/`round/mod/rem/hypot` 结果随同族
 /// 实参（`abs(10px)` 在长度槽合法）；乘除按 §8.1 维度算术（number·length=length、
-/// length/number=length）；`sqrt/exp/log/sin/cos/tan` 实参仅 `<number>`；
-/// 反三角产出 `<angle>`。
+/// length/number=length）；同族 length-percentage 因子积走 % 指数代数
+///（[`CalcMathType::LengthProduct`]，css-values-5 typed arithmetic——
+/// typed_arithmetic 语料 `calc(1% * 100% / 10%)`=10% 钉面）；`sqrt/exp/log/
+/// sin/cos/tan` 实参仅 `<number>`；反三角产出 `<angle>`。
 ///
 /// <https://drafts.csswg.org/css-values-4/#calc-type-checking>
 pub fn calc_expr_math_type(expr: &CalcExpr) -> CalcMathType {
@@ -1424,17 +1454,29 @@ pub fn calc_expr_math_type(expr: &CalcExpr) -> CalcMathType {
                 }
                 CalcOp::Multiply => match (lt, rt) {
                     (MTNumber, MTNumber) => MTNumber,
-                    (MTNumber, MTLength) | (MTLength, MTNumber) => MTLength,
-                    (MTNumber, MTAngle) | (MTAngle, MTNumber) => MTAngle,
-                    (MTNumber, MTTime) | (MTTime, MTNumber) => MTTime,
-                    (MTNumber, MTResolution) | (MTResolution, MTNumber) => MTResolution,
-                    _ => MTInvalid, // length²/angle²/length·angle 无量纲型别，§8.1 无效
+                    // number·X → X（§8.1 维度算术；含 % 乘积族透传——
+                    // typed_arithmetic `calc(1% * 1% * 3)` 指数不变）。
+                    (MTNumber, other) | (other, MTNumber) => other,
+                    // % 乘积指数代数（css-values-5 typed arithmetic）：
+                    // 同族 <length-percentage> 因子相乘指数累加——
+                    // `calc(1% * 100%)` → 指数 2、`calc(1% * 100% * 3%)` → 3；
+                    // 除法归一（指数 1 → LengthPercentage、0 → Number）由
+                    // [`normalize_product`] 构造点承接，typed_arithmetic
+                    // `calc(1% * 100% / 10%)` → LengthPercentage、
+                    // `calc(10% * 10% / 1px / 10px)` → Number 语料驱动。
+                    // 跨族乘积（LP 族 × Angle/Time/Resolution 及其乘积族）
+                    // 保守维持 Invalid（§8.1 无量纲型别无效；既有拒面与
+                    // '/' 逃生口径零漂移）。
+                    // https://drafts.csswg.org/css-values-5/#typed-arithmetic
+                    (MTLength, MTLength) => normalize_product(2),
+                    (MTLength, MTProduct(a)) | (MTProduct(a), MTLength) => normalize_product(a + 1),
+                    (MTProduct(a), MTProduct(b)) => normalize_product(a + b),
+                    _ => MTInvalid, // length²·angle²·length·angle 无量纲型别，§8.1 无效
                 },
                 CalcOp::Divide => match (lt, rt) {
                     (MTNumber, MTNumber) => MTNumber,
-                    (MTLength, MTNumber) | (MTAngle, MTNumber) => lt,
-                    (MTTime, MTNumber) => MTTime,
-                    (MTResolution, MTNumber) => MTResolution,
+                    // X/number → X（§8.1 维度算术；含 % 乘积族——指数不变）。
+                    (l @ (MTLength | MTAngle | MTTime | MTResolution | MTProduct(_)), MTNumber) => l,
                     // CSS Values 5 typed arithmetic：同族维度相除 → <number>
                     //（比值基准消去——`calc(10em / 1em)`=10、`calc(10% / 10%)`=1，
                     // typed_arithmetic.html 语料驱动；求值侧 px 化比值自然承接，
@@ -1443,6 +1485,14 @@ pub fn calc_expr_math_type(expr: &CalcExpr) -> CalcMathType {
                     (MTLength, MTLength) | (MTAngle, MTAngle) | (MTTime, MTTime) | (MTResolution, MTResolution) => {
                         MTNumber
                     }
+                    // % 乘积指数代数除法臂（指数相减，构造点规范化）：
+                    // `calc(1% * 100% / 10%)` → 2−1 → LengthPercentage；
+                    // `calc(10% * 10% / 1px / 10px)` → 2−1−1 → Number；
+                    // `calc(1px / (1% * 1%))` → 1−2 = −1（倒数维保留积族，
+                    // 非文法族由槽族门自然拒绝）。
+                    (MTProduct(a), MTLength) => normalize_product(a - 1),
+                    (MTLength, MTProduct(a)) => normalize_product(1 - a),
+                    (MTProduct(a), MTProduct(b)) => normalize_product(a - b),
                     _ => MTInvalid,
                 },
             }
@@ -1557,10 +1607,15 @@ pub fn calc_expr_math_type(expr: &CalcExpr) -> CalcMathType {
         }
         // progress()：三实参同族（number/dimension/percentage——% 与维度同
         // length-percentage 族可混），结果恒 <number>（css-values-5 §progress；
-        // parse 期已先裁不一致形，此处树内复核）。
+        // parse 期已先裁不一致形与 % 乘积族实参，此处树内复核同面——
+        // LengthProduct 实参同判 invalid）。
         CalcExpr::Progress { value, start, end, .. } => {
             let vt = calc_expr_math_type(value);
-            if vt != MTInvalid && calc_expr_math_type(start) == vt && calc_expr_math_type(end) == vt {
+            if vt != MTInvalid
+                && !matches!(vt, MTProduct(_))
+                && calc_expr_math_type(start) == vt
+                && calc_expr_math_type(end) == vt
+            {
                 MTNumber
             } else {
                 MTInvalid
@@ -1736,6 +1791,9 @@ pub fn tree_counting_slot_valid(prop: &str, expr: &CalcExpr) -> bool {
             "transition-delay" | "transition-duration" | "animation-delay" | "animation-duration"
         ),
         MTAngle => matches!(prop, "rotate"),
+        // % 乘积指数形（typed arithmetic 未归一指数）非任何槽文法族——
+        // fail-closed（同 <resolution> 口径）。
+        MTProduct(_) => false,
         // tree-counting 槽无 <resolution> 文法位（css-values-5 §tree-counting
         // 属性槽清单不含分辨率族）——fail-closed。
         MTResolution => false,

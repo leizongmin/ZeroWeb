@@ -1809,12 +1809,16 @@ impl<'a> CalcParser<'a> {
         }
         self.depth -= 1;
         // 型别一致门（§progress：三实参 consistent type，否则函数 invalid）。
+        // % 乘积族实参拒（css-values-5 typed arithmetic 不入 progress 文法位
+        //——progress-invalid `progress(10px * 10px, 10px * 10px, 10px * 10px)`
+        // should-not-set 语料钉面：三实参同为 LengthProduct 判「一致」误放行，
+        // b0 判 Invalid 整拒）。
         let [vt, st, et] = [
             calc_expr_math_type(&value),
             calc_expr_math_type(&start),
             calc_expr_math_type(&end),
         ];
-        if vt == CalcMathType::Invalid || vt != st || st != et {
+        if vt == CalcMathType::Invalid || matches!(vt, CalcMathType::LengthProduct(_)) || vt != st || st != et {
             return None;
         }
         // 角度家族一致性（文本级 provenance 补裁）：角度单位叶 parse 期弧度化
