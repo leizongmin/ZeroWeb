@@ -3021,8 +3021,9 @@ enum CompTerm {
 }
 
 /// 加法脊项化：Add/Subtract 展平（符号沿 Subtract 右臂传播）；静态子树求值
-/// 为 px 项；`%` 叶保留为 % 项；calc-mix() 字面权重面求值/全零塌缩；其余
-/// （乘除含 %、Expr 权重、未知函数值项、非折叠 min/max/clamp 含 %）→ None。
+/// 为 px 项；`%` 叶保留为 % 项；calc-mix() 字面权重面求值/全零塌缩；标量乘除
+/// 分配项化（k233e）；其余（Expr 权重、未知函数值项、非折叠 min/max/clamp 含
+/// %、非标量乘除）→ None。
 fn calc_terms(expr: &CalcExpr, ctx: &CalcContext) -> Option<Vec<CompTerm>> {
     match expr {
         CalcExpr::BinaryOp(l, CalcOp::Add, r) => {
@@ -3034,6 +3035,37 @@ fn calc_terms(expr: &CalcExpr, ctx: &CalcContext) -> Option<Vec<CompTerm>> {
             let mut t = calc_terms(l, ctx)?;
             t.extend(calc_terms(r, ctx)?.into_iter().map(neg_term));
             Some(t)
+        }
+        // 刀 k233e（wptfyi-css，2026-12-02）：标量乘除分配项化——css-values-4
+        // §10.7.1 calc 简化（<length-percentage> 和差树 × <number> 逐项分配
+        // 缩放；÷ 同型除数门）。此前含 % 乘除树落兜底臂 fail-closed → gCS 空
+        //（calc-interpolation text-indent 期望侧嵌套组合形
+        // calc(((50% - 25px) * 0.75) + ((100% - 10px) * 0.25)) 20F——写面与
+        // 平坦/括号和形通道全通，唯序列化项化缺口）。标量侧判据
+        // calc_expr_is_number（§10.5 型别表 <number>，长度/角度/% 叶非标量）；
+        // 非标量形/除零/非有限标量恒等兜底臂原语义。嵌套乘树经 calc_terms
+        // 递归展开（解析期 MAX_CALC_DEPTH 界内）。
+        // https://drafts.csswg.org/css-values-4/#calc-simplification
+        CalcExpr::BinaryOp(l, CalcOp::Multiply, r) => {
+            let (scalar, inner) = if zero_css_parser::values::calc_expr_is_number(l) {
+                (l, r)
+            } else if zero_css_parser::values::calc_expr_is_number(r) {
+                (r, l)
+            } else {
+                return static_or_pct_fallback(expr, ctx);
+            };
+            let s = eval_calc_with_context(scalar, ctx)?;
+            scale_terms(calc_terms(inner, ctx)?, s)
+        }
+        CalcExpr::BinaryOp(l, CalcOp::Divide, r) => {
+            if !zero_css_parser::values::calc_expr_is_number(r) {
+                return static_or_pct_fallback(expr, ctx);
+            }
+            let s = eval_calc_with_context(r, ctx)?;
+            if !s.is_finite() || s == 0.0 {
+                return static_or_pct_fallback(expr, ctx);
+            }
+            scale_terms(calc_terms(l, ctx)?, 1.0 / s)
         }
         CalcExpr::Length(LengthValue::Percentage(v)) => Some(vec![CompTerm::Pct(*v)]),
         // min()/max() 单参恒等（css-values-4 §10.4：min(A) ≡ A、max(A) ≡ A）——
@@ -3070,6 +3102,32 @@ fn neg_term(t: CompTerm) -> CompTerm {
         CompTerm::Pct(v) => CompTerm::Pct(-v),
         CompTerm::Px(v) => CompTerm::Px(-v),
     }
+}
+
+/// k233e：乘除兜底（非标量形/除零/非有限标量）——恒等原兜底臂语义
+///（静态子树 → px 项；含 % 复合形 fail-closed）。
+fn static_or_pct_fallback(expr: &CalcExpr, ctx: &CalcContext) -> Option<Vec<CompTerm>> {
+    if calc_has_percentage_leaf(expr) {
+        None
+    } else {
+        eval_calc_with_context(expr, ctx).map(|v| vec![CompTerm::Px(v)])
+    }
+}
+
+/// k233e：标量缩放项表（非有限标量 fail-closed → 整串空，原兜底等价）。
+fn scale_terms(terms: Vec<CompTerm>, s: f64) -> Option<Vec<CompTerm>> {
+    if !s.is_finite() {
+        return None;
+    }
+    Some(
+        terms
+            .into_iter()
+            .map(|t| match t {
+                CompTerm::Pct(v) => CompTerm::Pct(v * s),
+                CompTerm::Px(v) => CompTerm::Px(v * s),
+            })
+            .collect(),
+    )
 }
 
 /// 子树是否含 `%` 叶（桥层本地 walker——css-parser 的
