@@ -8276,6 +8276,7 @@
         }
         return null;
       }
+      var _r5331ok = typeof _zwPendingNodeInDoc === 'function';
       for (var i = _zwPendingAdded.length - 1; i >= 0; i--) {
         var cand = _zwPendingAdded[i];
         // 刀127：墓碑跳过（消零条目已出活性面/id 索引，数组占位不复活）。
@@ -8284,6 +8285,17 @@
         var cSel = cand && cand.__zwSelector ? cand.__zwSelector : null;
         var cH = cand && cand.__zwHandle ? cand.__zwHandle : null;
         var inDoc = cH ? _zwMutationInDoc(null, cH) : (cSel ? _zwMutationInDoc(cSel, null) : false);
+        // R5331 对齐（刀127.1，s10k152 k120 钉红归因）：无身份解析插入产物（innerHTML
+        // 顶层/深层，仅 `_zwSelPendingParent` 槽）在此恒 inDoc=false 被整树跳过。此前
+        // 深层 id 的可达臂＝gEBI 主查嵌套 querySelector 的 R3902b 爬升门；刀127 主查换
+        // base-only `__zw_query_match`（视图 doc 不应用 SetInnerHtml）后唯一余臂是本
+        // 扫描，门未接爬升则深层 id 同 turn 恒 null（k120 form_submit ⑩ 段 innerHTML 后
+        // `getElementById('fr')` null 根因；探针 A-deep=false / C-comp=true 定谳）。
+        // detached 容器产物爬升到 detached 槽 → false，R125 in-doc 语义不变；
+        // createElement 孤儿无槽无父锚，R346 排除语义不变。
+        if (!inDoc && !cSel && !cH && _r5331ok) {
+          try { inDoc = _zwPendingNodeInDoc(cand); } catch (_e127pid) {}
+        }
         if (!inDoc || _r125AncestorRemoved(cand)) continue;
         var found = findPendingId(cand);
         if (found) {

@@ -34,47 +34,66 @@ fn hedge_dead_stamp_revival_adjust_k127() {
     .unwrap();
     sandbox.execute(generate_js_dom_shim()).unwrap();
     let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
-    let dom_html: Arc<Mutex<String>> =
-        Arc::new(Mutex::new("<html><body></body></html>".to_string()));
-    let page_url: Arc<Mutex<String>> =
-        Arc::new(Mutex::new("https://zero.test/k127hedge".to_string()));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new("<html><body></body></html>".to_string()));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("https://zero.test/k127hedge".to_string()));
     let canvas_registry: Arc<Mutex<crate::js_dom_bridge::CanvasRegistry>> =
         Arc::new(Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
     register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
 
     sandbox
         .execute(
-            "var host = document.createElement('div');\
+            "globalThis.__probe0 = 'setup-ok';\
+             try {(function () {\
+             var host = document.createElement('div');\
              var t1 = document.createTextNode('abcdef');\
              host.appendChild(t1);\
              document.body.appendChild(host);\
              var t2 = document.createTextNode('uvwxyz');\
              document.body.appendChild(t2);\
-             // 挂载后建 Range（容器在文档内）\
+             /* 挂载后建 Range（容器在文档内） */\
              var r1 = document.createRange();\
              r1.setStart(t1, 2); r1.setEnd(t1, 4);\
-             // (a) 首次移除：host 是 body 首子（index 0），边界按标准调整到 body\
+             /* (a) 首次移除：host 是 body 首子（index 0），边界按标准调整到 body */\
              document.body.removeChild(host);\
              globalThis.__a1c = String(r1.startContainer === document.body);\
              globalThis.__a1o = String(r1.startOffset) + ':' + String(r1.endOffset);\
-             // (b) 重挂（印记解除）→ 新 Range → 二次移除仍须调整\
+             /* (b) 重挂（印记解除）→ 新 Range → 二次移除仍须调整 */\
              document.body.appendChild(host);\
              var r3 = document.createRange();\
              r3.setStart(t1, 1); r3.setEnd(t1, 5);\
              document.body.removeChild(host);\
              globalThis.__b1c = String(r3.startContainer === document.body);\
              globalThis.__b1o = String(r3.startOffset) + ':' + String(r3.endOffset);\
-             // (c) 印记面：移除的子树不出现在文档查询\
+             /* (c) 印记面：移除的子树不出现在文档查询 */\
              globalThis.__c1 = String(document.body.contains(t1));\
-             // 存活 Range 不受邻域移除牵连：t2 的 Range 全程在文档内\
+             /* 存活 Range 不受邻域移除牵连：t2 的 Range 全程在文档内 */\
              var r2 = document.createRange();\
              r2.setStart(t2, 1); r2.setEnd(t2, 3);\
              document.body.removeChild(t2);\
              globalThis.__d1c = String(r2.startContainer === document.body);\
-             globalThis.__d1o = String(r2.startOffset) + ':' + String(r2.endOffset);",
+             globalThis.__d1o = String(r2.startOffset) + ':' + String(r2.endOffset);\
+             })(); } catch (fatalK127) {\
+               globalThis.__fatal = 'FATAL:' + (fatalK127 && fatalK127.message) + ':' + String(fatalK127 && fatalK127.stack).slice(0, 200);\
+             }\
+             globalThis.__tail = 'end-reached';",
         )
         .unwrap();
 
+    assert_eq!(
+        sandbox.execute("globalThis.__probe0").unwrap().value,
+        "setup-ok",
+        "环境自检：globalThis 跨 execute 写读通（undefined＝持久化/上下文面问题）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__tail").unwrap().value,
+        "end-reached",
+        "脚本尾可达（undefined＝脚本中途终止且无 JS 可见异常）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__fatal || 'none'").unwrap().value,
+        "none",
+        "钉面脚本运行时异常网（先修此再判钉语义）"
+    );
     assert_eq!(
         sandbox.execute("globalThis.__a1c").unwrap().value,
         "true",
@@ -129,17 +148,17 @@ fn tag_index_attach_flip_k127() {
     .unwrap();
     sandbox.execute(generate_js_dom_shim()).unwrap();
     let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
-    let dom_html: Arc<Mutex<String>> =
-        Arc::new(Mutex::new("<html><body></body></html>".to_string()));
-    let page_url: Arc<Mutex<String>> =
-        Arc::new(Mutex::new("https://zero.test/k127tagidx".to_string()));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new("<html><body></body></html>".to_string()));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("https://zero.test/k127tagidx".to_string()));
     let canvas_registry: Arc<Mutex<crate::js_dom_bridge::CanvasRegistry>> =
         Arc::new(Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
     register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
 
     sandbox
         .execute(
-            "function colHas(col, nd) {\
+            "globalThis.__probe0 = 'setup-ok';\
+             try {(function () {\
+             function colHas(col, nd) {\
                for (var i = 0; i < col.length; i++) if (col[i] === nd) return true;\
                return false;\
              }\
@@ -148,27 +167,46 @@ fn tag_index_attach_flip_k127() {
              wrap.appendChild(p1);\
              var sp1 = document.createElement('span');\
              wrap.appendChild(sp1);\
-             // (a) detached 容器整体不可见（in-doc 门）\
+             /* (a) detached 容器整体不可见（in-doc 门） */\
              globalThis.__a1 = String(colHas(document.getElementsByTagName('p'), p1));\
-             // (b) 整体挂载 → 子孙 in-doc 翻转补登 → gEBTN 命中\
+             /* (b) 整体挂载 → 子孙 in-doc 翻转补登 → gEBTN 命中 */\
              document.body.appendChild(wrap);\
              globalThis.__b1 = String(colHas(document.getElementsByTagName('p'), p1));\
              globalThis.__b2 = String(colHas(document.getElementsByTagName('span'), sp1));\
              globalThis.__b3 = String(colHas(document.querySelectorAll('p'), p1));\
-             // (c) 移除摘除\
+             /* (c) 移除摘除 */\
              document.body.removeChild(wrap);\
              globalThis.__c1 = String(colHas(document.getElementsByTagName('p'), p1));\
              globalThis.__c2 = String(colHas(document.querySelectorAll('p'), p1));\
-             // (d) 重挂再补登（索引与印记同步复活）\
+             /* (d) 重挂再补登（索引与印记同步复活） */\
              document.body.appendChild(wrap);\
              globalThis.__d1 = String(colHas(document.getElementsByTagName('p'), p1));\
-             // (e) HTML 文档 tag 名大小写不敏感（tagName 归一复验）\
+             /* (e) HTML 文档 tag 名大小写不敏感（tagName 归一复验） */\
              var pUpper = document.createElement('P');\
              document.body.appendChild(pUpper);\
-             globalThis.__e1 = String(colHas(document.getElementsByTagName('p'), pUpper));",
+             globalThis.__e1 = String(colHas(document.getElementsByTagName('p'), pUpper));\
+             })(); } catch (fatalK127) {\
+               globalThis.__fatal = 'FATAL:' + (fatalK127 && fatalK127.message) + ':' + String(fatalK127 && fatalK127.stack).slice(0, 200);\
+             }\
+             globalThis.__tail = 'end-reached';",
         )
         .unwrap();
 
+    assert_eq!(
+        sandbox.execute("globalThis.__probe0").unwrap().value,
+        "setup-ok",
+        "环境自检：globalThis 跨 execute 写读通（undefined＝持久化/上下文面问题）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__tail").unwrap().value,
+        "end-reached",
+        "脚本尾可达（undefined＝脚本中途终止且无 JS 可见异常）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__fatal || 'none'").unwrap().value,
+        "none",
+        "钉面脚本运行时异常网（先修此再判钉语义）"
+    );
     assert_eq!(
         sandbox.execute("globalThis.__a1").unwrap().value,
         "false",
@@ -211,7 +249,8 @@ fn tag_index_attach_flip_k127() {
     );
 }
 
-/// 钉 3：gEBI 快道——(a) pending（未挂载）元素经 id 查得；(b) 含引号 id 经
+/// 钉 3：gEBI 快道——(a) 未挂载元素不可见（in-tree 门）＋挂载入队后同 turn 查得；
+/// (b) 含引号 id 经
 /// [id="…"] 转义主查命中；(c) 非法选择器字符 id 走枚举兜底命中；(d) 重复 id
 /// 按树序取首；(e) 移除后不再命中。
 /// 断言翻转：转义或兜底臂缺失 → (b)/(c) null（异常被吞后返回 null）。
@@ -227,55 +266,74 @@ fn gebi_fastpath_selection_k127() {
     .unwrap();
     sandbox.execute(generate_js_dom_shim()).unwrap();
     let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
-    let dom_html: Arc<Mutex<String>> =
-        Arc::new(Mutex::new("<html><body></body></html>".to_string()));
-    let page_url: Arc<Mutex<String>> =
-        Arc::new(Mutex::new("https://zero.test/k127gebi".to_string()));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new("<html><body></body></html>".to_string()));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("https://zero.test/k127gebi".to_string()));
     let canvas_registry: Arc<Mutex<crate::js_dom_bridge::CanvasRegistry>> =
         Arc::new(Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
     register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
 
     sandbox
         .execute(
-            "var a = document.createElement('p');\
+            "globalThis.__probe0 = 'setup-ok';\
+             try {(function () {\
+             var a = document.createElement('p');\
              a.id = 'k127gA';\
-             // (a) pending（未挂载）查得\
+             /* (a) pending（未挂载）查得 */\
              globalThis.__a1 = String(document.getElementById('k127gA') === a);\
              document.body.appendChild(a);\
              globalThis.__a2 = String(document.getElementById('k127gA') === a);\
-             // (b) 引号 id：选择器化需转义\
+             /* (b) 引号 id：选择器化需转义 */\
              var b = document.createElement('p');\
              b.setAttribute('id', 'k127\\\"gB');\
              document.body.appendChild(b);\
              globalThis.__b1 = String(document.getElementById('k127\\\"gB') === b);\
-             // (c) 非法选择器字符 id：枚举兜底\
+             /* (c) 非法选择器字符 id：枚举兜底 */\
              var c = document.createElement('p');\
              c.setAttribute('id', 'k127:g*C');\
              document.body.appendChild(c);\
              globalThis.__c1 = String(document.getElementById('k127:g*C') === c);\
-             // (d) 重复 id 树序取首：d2 先挂载\
+             /* (d) 重复 id 树序取首：d2 先挂载 */\
              var d1 = document.createElement('p'); d1.id = 'k127dup';\
              var d2 = document.createElement('p'); d2.id = 'k127dup';\
              document.body.appendChild(d2);\
              document.body.appendChild(d1);\
              globalThis.__d1 = String(document.getElementById('k127dup') === d2);\
-             // (e) 移除摘除\
+             /* (e) 移除摘除 */\
              document.body.removeChild(d1);\
              globalThis.__e1 = String(document.getElementById('k127dup') === d2);\
              document.body.removeChild(d2);\
-             globalThis.__e2 = String(document.getElementById('k127dup'));",
+             globalThis.__e2 = String(document.getElementById('k127dup'));\
+             })(); } catch (fatalK127) {\
+               globalThis.__fatal = 'FATAL:' + (fatalK127 && fatalK127.message) + ':' + String(fatalK127 && fatalK127.stack).slice(0, 200);\
+             }\
+             globalThis.__tail = 'end-reached';",
         )
         .unwrap();
 
     assert_eq!(
+        sandbox.execute("globalThis.__probe0").unwrap().value,
+        "setup-ok",
+        "环境自检：globalThis 跨 execute 写读通（undefined＝持久化/上下文面问题）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__tail").unwrap().value,
+        "end-reached",
+        "脚本尾可达（undefined＝脚本中途终止且无 JS 可见异常）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__fatal || 'none'").unwrap().value,
+        "none",
+        "钉面脚本运行时异常网（先修此再判钉语义）"
+    );
+    assert_eq!(
         sandbox.execute("globalThis.__a1").unwrap().value,
-        "true",
-        "(a) pending 元素挂载前查得（pending id 面）"
+        "false",
+        "(a) 未挂载元素不在树中不可见（spec getElementById 只搜树中节点，R125 in-doc 门）"
     );
     assert_eq!(
         sandbox.execute("globalThis.__a2").unwrap().value,
         "true",
-        "(a) 挂载后查得"
+        "(a) appendChild 入队后同 turn 查得（pending-id 索引 sync-view 面）"
     );
     assert_eq!(
         sandbox.execute("globalThis.__b1").unwrap().value,
@@ -301,5 +359,87 @@ fn gebi_fastpath_selection_k127() {
         sandbox.execute("globalThis.__e2").unwrap().value,
         "null",
         "(e) 全部移除后 null"
+    );
+}
+
+/// 钉 4（刀127.1）：innerHTML 解析产物**深层** id 同 turn gEBI 可见。刀127 把 gEBI
+/// 主查从嵌套 querySelector（R3902b 全 pending 扫带 R5331 锚点放行＝深层解析 id
+/// 唯一可达臂）换 base-only `__zw_query_match`（视图 doc 不应用 SetInnerHtml）后，
+/// `pending` 子树扫臂的 in-doc 门须放行无身份解析条目（`_zwPendingNodeInDoc`：
+/// 顶层槽锚＋深层 parentNode 链爬升）。k120 form_submit_plain_face_k120 ⑩ 段
+/// `body.innerHTML` 后 `getElementById('fr')` null 的常驻回归面（探针定谳
+/// A-deep=false / B-top=true / C-comp=true，anchor 基线 fbcd5e546 绿＝k127 引入）。
+/// 断言翻转：门未接爬升 → (a) 深层 id null；顶层 (b) 走 pendingEarly 槽臂不受影响；
+/// (d) detached 容器深层 id 不可见＝R125 in-doc 语义不被爬升泄漏。
+#[test]
+fn gebi_innerhtml_deep_id_visibility_k127() {
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+
+    let mut sandbox = V8Sandbox::with_config(zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    })
+    .unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new("<html><body></body></html>".to_string()));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("https://zero.test/k127deepid".to_string()));
+    let canvas_registry: Arc<Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        Arc::new(Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+
+    sandbox
+        .execute(
+            "globalThis.__probe0 = 'setup-ok';\
+             try {(function () {\
+             document.body.innerHTML = '<div id=\"k127dpbox\"><form id=\"k127dpfr\"><input></form></div>';\
+             globalThis.__a1 = String(document.getElementById('k127dpfr') !== null);\
+             globalThis.__a2 = String(document.getElementById('k127dpbox') !== null);\
+             globalThis.__b1 = String(document.querySelector('[id=\"k127dpfr\"]') !== null);\
+             var dEl = document.createElement('div');\
+             dEl.innerHTML = '<p id=\"k127dpdet\">x</p>';\
+             globalThis.__d1 = String(document.getElementById('k127dpdet') === null);\
+             })(); } catch (fatalK127) {\
+               globalThis.__fatal = 'FATAL:' + (fatalK127 && fatalK127.message) + ':' + String(fatalK127 && fatalK127.stack).slice(0, 200);\
+             }\
+             globalThis.__tail = 'end-reached';",
+        )
+        .unwrap();
+
+    assert_eq!(
+        sandbox.execute("globalThis.__probe0").unwrap().value,
+        "setup-ok",
+        "环境自检：globalThis 跨 execute 写读通（undefined＝持久化/上下文面问题）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__tail").unwrap().value,
+        "end-reached",
+        "脚本尾可达（undefined＝脚本中途终止且无 JS 可见异常）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__fatal || 'none'").unwrap().value,
+        "none",
+        "钉面脚本运行时异常网（先修此再判钉语义）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__a1").unwrap().value,
+        "true",
+        "(a) innerHTML 深层 id 同 turn gEBI 查得（pending 子树扫臂爬升门）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__a2").unwrap().value,
+        "true",
+        "(b) innerHTML 顶层 id 同 turn gEBI 查得（pendingEarly 槽臂既有面）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__b1").unwrap().value,
+        "true",
+        "(c) innerHTML 深层 id querySelector 复合形查得（R3902b 既有臂）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__d1").unwrap().value,
+        "true",
+        "(d) detached 容器深层 id 不可见（R125 in-doc 门不被爬升泄漏）"
     );
 }

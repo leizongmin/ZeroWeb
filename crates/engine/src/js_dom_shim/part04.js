@@ -17729,6 +17729,29 @@
                   }
                 }
               } catch (_eK140bind) {}
+              // 刀127 补登（s10k152）：物化树 id 产物补登 pending-id 索引——gEBI 主查
+              // （桥视图 doc）对嵌套重写产物回落门 miss（k121b 既有洞，part206 定谳
+              // 记录实证），旧 gEBI 兜底靠 R145/R3902b 全 pending 扫描（parse 产物在
+              // _zwPendingAdded 在册）兜住；刀127 把兜底收窄到 `_zwPendingAddedById`
+              // 索引后，setter 物化产物不入索引即 gEBI miss（k120 ⑩ formR null，
+              // anchor bin @fbcd5e546 绿＝刀127 独犯三点闭合）。parse 域 id 读链在
+              // 队列未 drain 时 latest-wins 命中 SetAttrOnHandle（_zwPAIdAdd T84 契约）；
+              // 登记恒 O(物化子树)（setter 本已付），by-id 命中 O(1)（鲸③/④不还债）。
+              // 登记点置于 k140 bind 后：wrapper handle 已绑 attached 节点，pending 臂
+              // `_zwMutationInDoc` in-doc 门沿绑后 handle 上行成立。生命周期与
+              // outerHTML 产物同源（换代 clear＋读时门），下方 R125 尾扫剔除同步
+              // 加深层递归与本登记对偶。
+              // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-innerhtml
+              try {
+                var _k152Reg = function (_k152n) {
+                  if (!_k152n || _k152n.nodeType !== 1) return;
+                  try { if (_k152n.id && typeof _zwPAIdAdd === 'function') _zwPAIdAdd(_k152n); } catch (_e152ida) {}
+                  var _k152c = null;
+                  try { _k152c = _k152n.childNodes; } catch (_e152kc) { return; }
+                  if (_k152c) for (var _k152ci = 0; _k152ci < _k152c.length; _k152ci++) _k152Reg(_k152c[_k152ci]);
+                };
+                for (var _k152i = 0; _k152i < _ihMat.length; _k152i++) _k152Reg(_ihMat[_k152i]);
+              } catch (_e152reg) {}
               // s131（html-semantics M2 切片 131）：innerHTML 产物的 radio 组排他——
               // 解析子全部为新建元素（before 无 form owner），落在 form 内的 radio
               // 视为现象 3「The element's form owner changes」命中（HTML
@@ -18023,18 +18046,19 @@
             // via innerHTML"）。_mo_notify 汇流点经 _zwHCLiveInvalidate 维护 pending 表，但
             // handle 子树的 id 索引剔除不覆盖「sel 快照父 + handle 子」形态，此处定点补。
             if (_ihRemoved && _ihRemoved.length) {
-              for (var _ihR = 0; _ihR < _ihRemoved.length; _ihR++) {
-                var _ihN = _ihRemoved[_ihR];
-                if (_ihN && typeof _zwPAIdRemove === 'function') _zwPAIdRemove(_ihN);
+              // 刀127 补登对偶（s10k152）：剔除同步加深层递归——上方物化登记为递归
+              // 深度，剔除若仍止于两层，深层旧条目滞留 by-id 索引待 host 快照换代
+              // 才清。读时门（_zwMutationInDoc on 已毁 handle）可拦误命中，但对偶
+              // 深度最省判读成本。
+              var _ihRDrop = function (_ihRN) {
+                if (!_ihRN) return;
+                if (typeof _zwPAIdRemove === 'function') _zwPAIdRemove(_ihRN);
                 try {
-                  var _ihKids = _ihN && _ihN.childNodes;
-                  if (_ihKids) {
-                    for (var _ihK = 0; _ihK < _ihKids.length; _ihK++) {
-                      if (_ihKids[_ihK] && typeof _zwPAIdRemove === 'function') _zwPAIdRemove(_ihKids[_ihK]);
-                    }
-                  }
+                  var _ihRKids = _ihRN && _ihRN.childNodes;
+                  if (_ihRKids) for (var _ihRK = 0; _ihRK < _ihRKids.length; _ihRK++) _ihRDrop(_ihRKids[_ihRK]);
                 } catch (_eIhK) {}
-              }
+              };
+              for (var _ihR = 0; _ihR < _ihRemoved.length; _ihR++) _ihRDrop(_ihRemoved[_ihR]);
             }
           } else {
             // R3027：textContent 变更 → emit characterData 记录（target=元素，pragmatic——文本节点无 selector
