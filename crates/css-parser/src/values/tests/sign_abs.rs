@@ -74,13 +74,13 @@ fn sign_type_erasure_in_angle_slot() {
     // abs 不豁免（型随 X）。
     let expr = parse_math_function("calc(90deg + 30deg * sign(42px - 2em))").unwrap();
     assert!(!calc_expr_has_length(&expr), "sign 型别擦除后无树级 length 性");
-    assert!(parse_individual_rotate("calc(90deg + 30deg * sign(42px - 2em))", None).is_some());
+    assert!(parse_individual_rotate("calc(90deg + 30deg * sign(42px - 2em))", None, None).is_some());
     let expr = parse_math_function("calc(90deg + abs(2px))").unwrap();
     assert!(calc_expr_has_length(&expr), "abs 保留维度族");
-    assert!(parse_individual_rotate("calc(90deg + abs(2px))", None).is_none());
+    assert!(parse_individual_rotate("calc(90deg + abs(2px))", None, None).is_none());
     // 混合和式依默认字体基准求值：42px - 2em(16px) = 10px → sign 1 → 120deg
     //（deg↔rad 往返 1ulp 浮点容差）。
-    let f = parse_individual_rotate("calc(90deg + 30deg * sign(42px - 2em))", None).unwrap();
+    let f = parse_individual_rotate("calc(90deg + 30deg * sign(42px - 2em))", None, None).unwrap();
     assert!(
         matches!(f, TransformFunction::RotateZ(v) if (v - 120.0).abs() < 1e-9),
         "{f:?}"

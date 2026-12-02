@@ -35,7 +35,7 @@ fn k222_infinite_angle_specified_acceptance() {
         assert!(parse_transform(v).is_some(), "{v} 既有放行形须保持");
     }
     // individual rotate 共享同一 parse_angle_or_math 门，随刀同口径。
-    assert!(parse_individual_rotate("calc(1deg * infinity)", None).is_some());
+    assert!(parse_individual_rotate("calc(1deg * infinity)", None, None).is_some());
     // 有限形照常解析（非有限门不殃及常规路径）。
     assert!(parse_transform("rotate(calc(1deg))").is_some());
     assert!(parse_transform("rotate(calc(2deg * 3))").is_some());

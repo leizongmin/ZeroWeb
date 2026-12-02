@@ -17,15 +17,15 @@ fn k220_atan2_same_family_exempt_from_has_length() {
     //（rotate 槽 `atan2(1px, -1px)`=135deg 驱动）；混型（number×length/number×%）
     // 型别表 Invalid，length 性照常外泄拒收（invalid 页 should-not-set 钉面）。
     assert!(matches!(
-        parse_individual_rotate("atan2(1px, -1px)", None),
+        parse_individual_rotate("atan2(1px, -1px)", None, None),
         Some(TransformFunction::RotateZ(a)) if (a - 135.0).abs() < 1e-9
     ));
     assert!(matches!(
-        parse_individual_rotate("atan2(1px, 1px)", None),
+        parse_individual_rotate("atan2(1px, 1px)", None, None),
         Some(TransformFunction::RotateZ(a)) if (a - 45.0).abs() < 1e-9
     ));
-    assert!(parse_individual_rotate("atan2(2, 1px)", None).is_none());
-    assert!(parse_individual_rotate("atan2(2, 1%)", None).is_none());
+    assert!(parse_individual_rotate("atan2(2, 1px)", None, None).is_none());
+    assert!(parse_individual_rotate("atan2(2, 1%)", None, None).is_none());
     let ok = parse_math_function("atan2(1px, -1px)").expect("同族 atan2 应解析");
     assert!(!calc_expr_has_length(&ok), "同族 atan2 不外泄 length 性");
     let mixed = parse_math_function("atan2(2, 1px)").expect("混型 atan2 仍解析为树");
@@ -38,8 +38,8 @@ fn k220_atan2_angle_span_provenance_gate() {
     // atan2 实参跨度 provenance 门：一角一度（Number 化）混纯 number 实参
     // invalid（`atan2(30deg + 1.0471967rad, 0)` should-not-set 钉面）；trig
     // 掩码内角度叶不计跨度（`atan2(sin(45deg), 0)` 合法）。
-    assert!(parse_individual_rotate("atan2(30deg + 1.0471967rad, 0)", None).is_none());
-    assert!(parse_individual_rotate("atan2(sin(45deg), 0)", None).is_some());
+    assert!(parse_individual_rotate("atan2(30deg + 1.0471967rad, 0)", None, None).is_none());
+    assert!(parse_individual_rotate("atan2(sin(45deg), 0)", None, None).is_some());
 }
 
 #[test]

@@ -36,6 +36,8 @@ mod k164_style_range_pins;
 mod k165_attr_operand_pins;
 /// k244：::placeholder 槽 font 存储位 + 作者 color 显式性位（css-pseudo-4 §4）。
 mod k244_placeholder_explicit;
+/// k245：rotate/scale 独立属性 trig 域 sibling 通道钉面（css-values-5 §tree-counting）。
+mod k245_trig_sibling;
 /// k135：伪元素存储槽 background 判据扩面（CSS Shadow Parts §3.2.2）。
 mod kc5r135_slot_gate;
 /// k136：异种伪元素槽表＋first-line/first-letter part 通道 plumbing。

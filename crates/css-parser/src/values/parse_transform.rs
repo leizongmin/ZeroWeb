@@ -269,7 +269,7 @@ pub fn parse_animation_iteration_count(value: &str) -> Option<AnimationIteration
     if v.eq_ignore_ascii_case("infinite") {
         return Some(AnimationIterationCountValue::Infinite);
     }
-    let n = parse_finite_number_math(v, None)?;
+    let n = parse_finite_number_math(v, None, None)?;
     if n.is_finite() && n >= 0.0 {
         Some(AnimationIterationCountValue::Number(n))
     } else {
@@ -298,10 +298,10 @@ pub fn parse_timing_function(value: &str) -> Option<TimingFunctionValue> {
             if parts.len() != 4 {
                 return None;
             }
-            let x1 = parse_finite_number_math(parts[0], None)?;
-            let y1 = parse_finite_number_math(parts[1], None)?;
-            let x2 = parse_finite_number_math(parts[2], None)?;
-            let y2 = parse_finite_number_math(parts[3], None)?;
+            let x1 = parse_finite_number_math(parts[0], None, None)?;
+            let y1 = parse_finite_number_math(parts[1], None, None)?;
+            let x2 = parse_finite_number_math(parts[2], None, None)?;
+            let y2 = parse_finite_number_math(parts[3], None, None)?;
             if !x1.is_finite()
                 || !y1.is_finite()
                 || !x2.is_finite()
@@ -328,7 +328,7 @@ pub fn parse_timing_function(value: &str) -> Option<TimingFunctionValue> {
             // https://drafts.csswg.org/css-values-4/#step-easing
             let first = parts.first()?;
             let rounded: f64 = if super::types::is_math_function_value(first) {
-                let v = parse_finite_number_math(first, None)?;
+                let v = parse_finite_number_math(first, None, None)?;
                 if !v.is_finite() {
                     return None;
                 }
@@ -420,7 +420,7 @@ pub fn parse_time_with_font(value: &str, font_size_px: Option<f64>) -> Option<f6
     if super::types::calc_expr_has_percentage_leaf(&expr) {
         return None;
     }
-    super::types::eval_calc_with_font(&expr, font_size_px)
+    super::types::eval_calc_with_font(&expr, font_size_px, None)
 }
 
 // ── CSS Transform 值类型 ──────────────────────────────────────────────
@@ -657,7 +657,14 @@ pub fn parse_individual_translate(value: &str) -> Option<TransformFunction> {
 /// R4201：`rotate` 属性值解析——`none | <angle> | [x|y|z|<number>{3}] && <angle>`。
 /// 裸 angle = RotateZ；`x <angle>` = RotateX；`y <angle>` = RotateY；
 /// `<number>{3} <angle>` = Rotate3d。轴 + 角度以空白分隔（轴形式时 angle 必须存在）。
-pub fn parse_individual_rotate(value: &str, font_size_px: Option<f64>) -> Option<TransformFunction> {
+/// `sibling`：源元素 `(兄弟序, 兄弟总数)`（css-values-5 §tree-counting）——
+/// 角度槽 tree-counting 叶（`calc(atan2(1, sibling-index()))` 型）随元素真值求值
+///（k245 语料驱动）；None = 无 DOM 视图维持 fail-closed。
+pub fn parse_individual_rotate(
+    value: &str,
+    font_size_px: Option<f64>,
+    sibling: Option<(u64, u64)>,
+) -> Option<TransformFunction> {
     let value = value.trim();
     // 裸数学函数整体为单个角度文法位（`rotate: atan2(0, 0)` 等多参形）——
     // 先于空白/逗号分词尝试：split_transform_value_args 会拆开函数实参表
@@ -667,19 +674,19 @@ pub fn parse_individual_rotate(value: &str, font_size_px: Option<f64>) -> Option
     // parse 期 16px 默认口径）——`calc(90deg + 30deg * sign(40px - 2em))` 型
     // 槽位求值依元素字号（signs-abs-computed rotate 语料驱动）。
     if parse_math_function(value).is_some() {
-        let angle = parse_angle_or_math(value, font_size_px)?;
+        let angle = parse_angle_or_math(value, font_size_px, sibling)?;
         return Some(TransformFunction::RotateZ(angle));
     }
     let parts = split_transform_value_args(value)?;
     match parts.len() {
         1 => {
             // 裸 <angle>（parse_angle 接受纯数字 = deg 数值）或单轴关键字（非法）。
-            let angle = parse_angle_or_math(parts[0], font_size_px)?;
+            let angle = parse_angle_or_math(parts[0], font_size_px, sibling)?;
             Some(TransformFunction::RotateZ(angle))
         }
         2 => {
             let axis = parts[0].trim().to_ascii_lowercase();
-            let angle = parse_angle_or_math(parts[1], font_size_px)?;
+            let angle = parse_angle_or_math(parts[1], font_size_px, sibling)?;
             match axis.as_str() {
                 "x" => Some(TransformFunction::RotateX(angle)),
                 "y" => Some(TransformFunction::RotateY(angle)),
@@ -699,7 +706,7 @@ pub fn parse_individual_rotate(value: &str, font_size_px: Option<f64>) -> Option
             let x = parse_transform_number(parts[0], font_size_px)?;
             let y = parse_transform_number(parts[1], font_size_px)?;
             let z = parse_transform_number(parts[2], font_size_px)?;
-            let angle = parse_angle_or_math(parts[3], font_size_px)?;
+            let angle = parse_angle_or_math(parts[3], font_size_px, sibling)?;
             Some(TransformFunction::Rotate3d(x, y, z, angle))
         }
         _ => None,
@@ -708,12 +715,19 @@ pub fn parse_individual_rotate(value: &str, font_size_px: Option<f64>) -> Option
 
 /// R4201：`scale` 属性值解析——`none | <number> [<number> <number>?]?`。
 /// 单值 = 等比（sx=sy）；双值 = X Y；三值 Z 分量不改 2D 投影（同 scale3d 降级）。
-pub fn parse_individual_scale(value: &str, font_size_px: Option<f64>) -> Option<TransformFunction> {
+/// `sibling`：源元素 `(兄弟序, 兄弟总数)`（css-values-5 §tree-counting）——
+/// 数学函数形 tree-counting 叶（`calc(sin(pi * sibling-index()))` 型）随元素
+/// 真值求值（k245 语料驱动）；None = 无 DOM 视图维持 fail-closed。
+pub fn parse_individual_scale(
+    value: &str,
+    font_size_px: Option<f64>,
+    sibling: Option<(u64, u64)>,
+) -> Option<TransformFunction> {
     let value = value.trim();
     // 裸数学函数整体为单个 <number> 文法位（`scale: round(1.4, 1)` 等多参形）——
     // 先于空白/逗号分词尝试（同 rotate 批注：分词会拆开函数实参表）。
     if parse_math_function(value).is_some() {
-        let n = parse_finite_number_math(value, font_size_px)?;
+        let n = parse_finite_number_math(value, font_size_px, sibling)?;
         return Some(TransformFunction::Scale(n, Some(n)));
     }
     let parts = split_transform_value_args(value)?;
@@ -782,7 +796,7 @@ fn parse_transform_function(name: &str, args: &str, font_size_px: Option<f64>) -
             // CSS Values 4 §10.5：<angle> 文法位接受数学函数（`transform:
             // rotate(acos(1))`，wptfyi-css DC-2 values serialize 桶主驱动）——
             // 与 individual rotate 属性同走 parse_angle_or_math 求值口径。
-            let angle = parse_angle_or_math(args, font_size_px)?;
+            let angle = parse_angle_or_math(args, font_size_px, None)?;
             Some(TransformFunction::Rotate(angle))
         }
         "scale" => {
@@ -896,7 +910,7 @@ fn parse_transform_function(name: &str, args: &str, font_size_px: Option<f64>) -
             // [`parse_angle_or_math`] 求值口径）——`rotate3d(progress(…), …,
             // calc(progress(…) * 2deg))` 第四参 calc 包裹 progress 被纯 parse_angle
             // 拒收，整个 transform 按语法失效丢弃（progress-computed rotate3d 案）。
-            let angle = parse_angle_or_math(parts[3], font_size_px)?;
+            let angle = parse_angle_or_math(parts[3], font_size_px, None)?;
             Some(TransformFunction::Rotate3d(x, y, z, angle))
         }
         "perspective" => {
@@ -962,7 +976,7 @@ fn parse_transform_number(value: &str, font_size_px: Option<f64>) -> Option<f64>
     // 语法错误，整 transform 无效；旧 parse_css_number 先行臂剥 px/em/rem 返回
     // 原数使 matrix(…,50px,…) 被接受并平移）。length/angle 面各有专用解析器
     //（parse_translate_length_number/parse_angle），不经此处。
-    parse_finite_number_math(value, font_size_px)
+    parse_finite_number_math(value, font_size_px, None)
 }
 
 /// R5076（css-transforms-1 §funcdef-scale 系）：scale 族的参数语法为
@@ -984,7 +998,10 @@ fn parse_scale_number_arg(value: &str, font_size_px: Option<f64>) -> Option<f64>
 /// acos-asin-atan-atan2-computed 以 `rotate: acos(1)` 形态驱动）的式子结果为
 /// 弧度 → 度；纯 number 式按度直读（与 [`parse_css_number`] unitless 宽容口径
 /// 一致）。角度单位算术（`calc(45deg + 1turn)`）CalcParser 尚不支持——FIXME 挂账。
-fn parse_angle_or_math(s: &str, font_size_px: Option<f64>) -> Option<f64> {
+/// `sibling`：源元素 `(兄弟序, 兄弟总数)`（css-values-5 §tree-counting）——
+/// 角度槽 tree-counting 叶随元素真值求值（k245 individual rotate 语料驱动）；
+/// None = 无 DOM 视图维持 fail-closed。
+fn parse_angle_or_math(s: &str, font_size_px: Option<f64>, sibling: Option<(u64, u64)>) -> Option<f64> {
     if let Some(angle) = parse_angle(s) {
         return Some(angle);
     }
@@ -1020,7 +1037,7 @@ fn parse_angle_or_math(s: &str, font_size_px: Option<f64>) -> Option<f64> {
     // 1rem, 11em) * 2deg)` 型 length 叶求值 None → 整 transform 按语法失效丢弃
     //（progress-computed rotate3d 案 X 探针钉面；calc_expr_has_length 已放行
     // progress 节点，实参内 em 叶到 eval 才需要基准）。
-    let value = super::types::eval_calc_with_font(&expr, font_size_px)?;
+    let value = super::types::eval_calc_with_font(&expr, font_size_px, sibling)?;
     // 弧度 → 度的双 provenance（与 [`fold_math_specified`] Angle 臂同形）：
     // ①角度产出函数；②trig 实参外角度单位叶（parse_atom 把 `180deg` 平叶
     // Number 化为弧度，`calc(180deg)` 缺 ② 会折成 3.14159deg）。

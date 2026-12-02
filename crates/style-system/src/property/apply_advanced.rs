@@ -978,7 +978,7 @@ pub fn apply_advanced_property_value(
                 style.individual_rotate = None;
                 return true;
             }
-            if let Some(f) = values::parse_individual_rotate(value, Some(own_font_size_px(style))) {
+            if let Some(f) = values::parse_individual_rotate(value, Some(own_font_size_px(style)), sibling) {
                 style.individual_rotate = Some(f);
                 return true;
             }
@@ -990,7 +990,7 @@ pub fn apply_advanced_property_value(
                 style.individual_scale = None;
                 return true;
             }
-            if let Some(f) = values::parse_individual_scale(value, Some(own_font_size_px(style))) {
+            if let Some(f) = values::parse_individual_scale(value, Some(own_font_size_px(style)), sibling) {
                 style.individual_scale = Some(f);
                 return true;
             }

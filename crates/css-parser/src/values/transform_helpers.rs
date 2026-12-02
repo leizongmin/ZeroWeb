@@ -9,7 +9,13 @@ use super::{parse_math_function, span_has_top_level_angle_unit};
 /// calc-infinity-nan-computed `scale: calc(1 / sign(1em - 16px))` ≥1e6 断言
 /// 驱动）；trig 实参内角度叶放行（§10.5 trig 实参 `<angle>|<number>`，
 /// `scale: cos(0deg)`=1，sin-cos-tan-serialize 驱动）。
-pub(super) fn parse_finite_number_math(value: &str, font_size_px: Option<f64>) -> Option<f64> {
+/// `sibling`：源元素 `(兄弟序, 兄弟总数)`——tree-counting 叶随元素真值求值
+///（css-values-5 §tree-counting；k245 scale 独立属性 trig 域语料驱动）。
+pub(super) fn parse_finite_number_math(
+    value: &str,
+    font_size_px: Option<f64>,
+    sibling: Option<(u64, u64)>,
+) -> Option<f64> {
     let trimmed = value.trim();
     if let Ok(number) = trimmed.parse::<f64>() {
         return number.is_finite().then_some(number);
@@ -29,7 +35,7 @@ pub(super) fn parse_finite_number_math(value: &str, font_size_px: Option<f64>) -
     if super::types::calc_expr_has_pct_under_sign_abs_erasure(&expr) {
         return None;
     }
-    let value = super::types::eval_calc_with_font(&expr, font_size_px)?;
+    let value = super::types::eval_calc_with_font(&expr, font_size_px, sibling)?;
     // CSS Values 4 §10.10/§10.6：NaN 与 ±∞ 求值结果均合法非 invalid，computed
     // 期 censor（NaN→0、∞→属性范围钳）由消费面承担。±∞ 放行由
     // calc-infinity-nan-computed `scale: calc(infinity)` / `scale: calc(1 /

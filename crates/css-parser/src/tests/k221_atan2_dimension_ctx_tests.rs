@@ -7,7 +7,7 @@
 use crate::values::{MathFoldKind, TransformFunction, fold_math_specified, parse_individual_rotate};
 
 fn rot_deg(v: &str) -> Option<f64> {
-    match parse_individual_rotate(v, None) {
+    match parse_individual_rotate(v, None, None) {
         Some(TransformFunction::RotateZ(a)) => Some(a),
         _ => None,
     }
@@ -22,8 +22,8 @@ fn k221_atan2_time_dimension_args() {
     assert!((rot_deg("atan2(1ms, -1ms)").expect("ms 实参应解析") - 135.0).abs() < 1e-9);
     assert!((rot_deg("atan2(1s, 1000ms)").expect("跨单位 time 实参应解析") - 45.0).abs() < 1e-9);
     // 开窗仅限 Atan2：共享 calc 入口 time 原子照拒、单参 trig time 照拒。
-    assert!(parse_individual_rotate("calc(1s + 1s)", None).is_none());
-    assert!(parse_individual_rotate("acos(1s)", None).is_none());
+    assert!(parse_individual_rotate("calc(1s + 1s)", None, None).is_none());
+    assert!(parse_individual_rotate("acos(1s)", None, None).is_none());
 }
 
 #[test]
@@ -43,7 +43,7 @@ fn k221_atan2_font_viewport_eval_basis() {
     //（WPT 参考视口同口径）。
     assert!((rot_deg("atan2(1vh, 1px)").expect("vh×px length 族应求值") - 80.53767779197439).abs() < 1e-6);
     // 型别门照拒：number×维度混型。
-    assert!(parse_individual_rotate("atan2(2, 1px)", None).is_none());
+    assert!(parse_individual_rotate("atan2(2, 1px)", None, None).is_none());
 }
 
 #[test]

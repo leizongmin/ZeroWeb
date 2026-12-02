@@ -2413,6 +2413,12 @@ pub fn calc_expr_is_pure_resolution(expr: &CalcExpr) -> bool {
 /// 返回统一的 [`CalcExpr`] 表达式树。
 pub fn parse_math_function(value: &str) -> Option<CalcExpr> {
     let value = value.trim();
+    // 声明值提取括号感知：未平衡函数块内 `;`/`}` 不作声明终结符，残迹达 value 尾
+    //（`calc(sin(pi * sibling-index()); }` 形，sin-cos-tan-computed EOF 语料驱动）。
+    // 尾 `;`/`}` 于数学文法恒 invalid（§10.1 calc 文法无该 token）——剥除后再平衡
+    // 补全，否则 paren_fix 补串尾把它们落进表达式整体毒化。仅剥尾：式内 token 仍
+    // invalid（本修只把 invalid 形变容错受理，合法形零变）。
+    let value = value.trim_end_matches(|c: char| c == ';' || c == '}' || c.is_whitespace());
     // CSS Syntax §5.3.9 consume-function：EOF 截断的函数块按容错文法隐式闭合
     //（parse error 但块消费）——`calc(10 - abs(10 - abs(-30))` 尾括号缺失形
     // 补全后依 §8.1 平衡求值（signs-abs-computed scale 槽语料原文驱动；Blink
@@ -2826,7 +2832,15 @@ fn eval_number_ratio_pct_free(expr: &CalcExpr, ctx: &CalcContext) -> Option<f64>
 /// 型元素字号敏感形驱动——此前真实级联路径 CalcContext::default() 无字体基准，
 /// px-em 混合式 fail-closed 整拒。仅设元素 `font_size`（rem 根基准另源，维持
 /// None 现状）。
-pub fn eval_calc_with_font(expr: &CalcExpr, font_size_px: Option<f64>) -> Option<f64> {
+pub fn eval_calc_with_font(
+    expr: &CalcExpr,
+    font_size_px: Option<f64>,
+    // CSS Values 5 §tree-counting：源元素 `(兄弟序, 兄弟总数)`——TreeCounting 叶
+    // 随元素真值求值（k245 rotate/scale 独立属性 trig 域语料驱动）；None =
+    // 无 DOM 视图的消费方维持既有 fail-closed 口径。
+    // https://drafts.csswg.org/css-values-5/#tree-counting
+    sibling: Option<(u64, u64)>,
+) -> Option<f64> {
     match font_size_px {
         Some(f) => {
             let ctx = CalcContext {
@@ -2843,6 +2857,8 @@ pub fn eval_calc_with_font(expr: &CalcExpr, font_size_px: Option<f64>) -> Option
                 ch_width: Some(f * 0.5),
                 viewport_width: Some(800.0),
                 viewport_height: Some(600.0),
+                sibling_ordinal: sibling.map(|(ordinal, _)| ordinal),
+                sibling_count: sibling.map(|(_, count)| count),
                 ..Default::default()
             };
             eval_number_ratio_pct_free(expr, &ctx).or_else(|| eval_calc_with_context(expr, &ctx))
