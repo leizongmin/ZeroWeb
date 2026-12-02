@@ -24374,27 +24374,6 @@
         wctx[zname] = zfn;
       }
     }
-    // k131（idlharness.any.worker iface_obj 23F）：worker 世界接口对象槽形修复——
-    // 主全局 k123/k129 已归位 enumerable:false 值属性（页世界 exclude 页全绿），worker
-    // 世界 _zwWorkerInterfaces 镜像走普通赋值落 enumerable:true、OffscreenCanvas-
-    // RenderingContext2D 落懒 getter（desc 含 get），两形均违 iface_obj 断言；
-    // DOMStringList/ImageBitmapRenderingContext 未镜像（own 缺失，17F 全族红）。此处
-    // 直镜像主全局接口对象（原型链/成员面/k129 wrap 恒同一对象）重定义槽形——
-    // WebIDL interface object 属性 { [[Writable]]: true, [[Enumerable]]: false,
-    // [[Configurable]]: true }。
-    // https://webidl.spec.whatwg.org/#interface-object
-    var _k131WorkerIface = ['DOMStringList', 'ImageBitmapRenderingContext', 'CanvasGradient',
-      'CanvasPattern', 'TextMetrics', 'Path2D', 'OffscreenCanvas', 'OffscreenCanvasRenderingContext2D',
-      'Origin', 'ErrorEvent', 'PromiseRejectionEvent', 'ImageData', 'ImageBitmap', 'MessageEvent',
-      'EventSource', 'MessageChannel', 'MessagePort', 'BroadcastChannel', 'WorkerGlobalScope',
-      'DedicatedWorkerGlobalScope', 'Worker', 'WorkerNavigator', 'WorkerLocation'];
-    for (var ki = 0; ki < _k131WorkerIface.length; ki++) {
-      var kiname = _k131WorkerIface[ki];
-      var kival = (wctx[kiname] !== undefined) ? wctx[kiname] : globalThis[kiname];
-      if (typeof kival === 'function') {
-        try { Object.defineProperty(wctx, kiname, { value: kival, writable: true, enumerable: false, configurable: true }); } catch (_eK131) {}
-      }
-    }
     // workers-compat M2（DC-2/DC-3）：worker 专属面——
     // ① WorkerPerformance（worker-performance.worker.js：performance.timing/navigation
     //    须 undefined、navigation/resource entries 空表；now/mark/measure 同 window 面）；
