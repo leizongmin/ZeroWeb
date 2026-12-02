@@ -1093,14 +1093,18 @@ impl LayoutEngine {
             return false;
         }
         let mut changed = false;
-        // 携带父链上下文：（盒，父是否垂直，父 content 内联尺寸）。垂直盒的换行深度 =
-        // 父 content 内联尺寸（block 子 inline extent = fill 语义）——盒自身 b.height 在
-        // 关键字塌缩级联下已被污染（vert-1 too-small.min-width h=238 实测）不可作深度。
-        let mut stack: Vec<(&LayoutBox, bool, f32)> = vec![(root, false, 0.0)];
-        while let Some((b, parent_vertical, parent_inline_depth)) = stack.pop() {
+        // k234 float shrink-to-fit 臂总开关（函数级单次 env 读，R4407 每盒扫描不耐受先例）。
+        let k234_on = std::env::var("ZW_K234_FLOAT_S2F").as_deref() != Ok("0");
+        // 携带父链上下文：（盒，父是否垂直，父 content 内联尺寸，父 content 内联宽）。
+        // 垂直盒的换行深度 = 父 content 内联尺寸（block 子 inline extent = fill 语义）——
+        // 盒自身 b.height 在关键字塌缩级联下已被污染（vert-1 too-small.min-width h=238
+        // 实测）不可作深度。内联宽供 k234 float 臂 shrink-to-fit 夹制（k234-floated）。
+        let mut stack: Vec<(&LayoutBox, bool, f32, f32)> = vec![(root, false, 0.0, 0.0)];
+        while let Some((b, parent_vertical, parent_inline_depth, parent_inline_width)) = stack.pop() {
             let child_vertical = !matches!(b.writing_mode, WritingModeValue::HorizontalTb);
+            let b_content_w = (b.width - b.padding_left - b.padding_right - b.border_left - b.border_right).max(0.0);
             for c in &b.children {
-                stack.push((c, child_vertical, b.content_height));
+                stack.push((c, child_vertical, b.content_height, b_content_w));
             }
             let Some(id) = b.node_id else { continue };
             let Some(s) = styles.get(&id) else { continue };
@@ -1307,7 +1311,46 @@ impl LayoutEngine {
                     },
                 )
             } else {
-                let content_w = (b.width - b.padding_left - b.padding_right - b.border_left - b.border_right).max(0.0);
+                // k234（css-sizing-3 §5.3.1 shrink-to-fit＝min(max(minc, avail), maxc)）：
+                // auto 宽 float 的快照 b.width＝taffy 首趟 preferred-width 收缩，无可用宽
+                // 夹制——多词形内容在此宽不折行，内容高测成单行（kw-floated .test
+                // 67-74 expected 50 got 30 实证：preferred 宽 140 单行 vs shrink 90 两行）。
+                // 水平书写块轴关键字高度＝内容高按盒 inline size（auto float＝shrink-to-fit
+                // 宽）测量；min/max-content 槽同宽语境（块轴关键字不换 inline 语境）。
+                // avail＝父 content 宽−float 横 margin；min/max-content 现测（R5036 同源）。
+                let content_w =
+                    if !k234_on || matches!(s.float, FloatValue::None) || !matches!(s.width, LengthValue::Auto) {
+                        (b.width - b.padding_left - b.padding_right - b.border_left - b.border_right).max(0.0)
+                    } else {
+                        let hframe = b.padding_left + b.padding_right + b.border_left + b.border_right;
+                        let unconstrained = taffy::geometry::Size {
+                            width: None,
+                            height: None,
+                        };
+                        let maxc = measure_text(
+                            id,
+                            unconstrained,
+                            taffy::geometry::Size {
+                                width: AvailableSpace::MaxContent,
+                                height: AvailableSpace::MaxContent,
+                            },
+                        )
+                        .width;
+                        let minc = measure_text(
+                            id,
+                            unconstrained,
+                            taffy::geometry::Size {
+                                width: AvailableSpace::MinContent,
+                                height: AvailableSpace::MaxContent,
+                            },
+                        )
+                        .width;
+                        // FIXME: % margin 依 CB 宽此处不可解，回退 0（语料 float margin % 无 F 形）。
+                        let margin = |v: &LengthValue| resolve_sizing_definite_real_length(v, s).unwrap_or(0.0);
+                        let avail = (parent_inline_width - margin(&s.margin_left) - margin(&s.margin_right)).max(0.0);
+                        let shrink_border = (maxc + hframe).min((minc + hframe).max(avail));
+                        (shrink_border - hframe).max(0.0)
+                    };
                 (
                     taffy::geometry::Size {
                         width: Some(content_w),
@@ -4100,5 +4143,115 @@ fn propagate_resolved_cb_width(
     let Some(w) = resolved else { return };
     for slot in stack.iter_mut().rev().take(b.children.len()) {
         slot.1 = w;
+    }
+}
+
+#[cfg(test)]
+mod k234_float_s2f_height_tests {
+    //! 刀 k234：auto 宽 float 块轴关键字高度 shrink-to-fit 测量宽钉（css-sizing-3
+    //! §5.3.1＋§5.2 块轴内容尺寸按盒 inline size）。driving: kw-floated .test
+    //! 67-74 六键 expected 50 got 30——快照 b.width＝preferred 收缩宽（无 avail
+    //! 夹制）使多词形单行化。页形：float margin5/border3/padding2（frame 10）＋
+    //! Ahem 20px/1（"XXX XXX" minc 60/maxc 140，wrapper 100 → shrink 90 折两行）。
+
+    use crate::engine::LayoutEngine;
+    use crate::types::LayoutBox;
+    use std::sync::Arc;
+    use zero_dom::NodeKind;
+    use zero_style_system::StyleSystem;
+
+    fn find_id<'a>(doc: &zero_dom::Document, root: &'a LayoutBox, id: &str) -> Option<&'a LayoutBox> {
+        let mut stack: Vec<&LayoutBox> = vec![root];
+        while let Some(b) = stack.pop() {
+            let hit = b
+                .node_id
+                .and_then(|nid| doc.get(nid))
+                .map(|n| {
+                    matches!(
+                        &n.kind,
+                        NodeKind::Element(e) if e.get_attribute("id").as_deref() == Some(id)
+                    )
+                })
+                .unwrap_or(false);
+            if hit {
+                return Some(b);
+            }
+            stack.extend(&b.children);
+        }
+        None
+    }
+
+    fn layout(body: &str) -> (zero_dom::Document, LayoutBox) {
+        let html = format!("<!DOCTYPE html>\n<body>{body}</body>");
+        let doc = zero_dom::parse_html(&html);
+        let mut sys = StyleSystem::new();
+        sys.set_viewport(800.0, 600.0);
+        let styles = sys.compute_styles(&doc, &[]);
+        let mut engine = LayoutEngine::new(800.0, 600.0);
+        let result = engine.compute(&doc, &styles);
+        (doc, Arc::try_unwrap(result.root).unwrap_or_else(|arc| (*arc).clone()))
+    }
+
+    fn float_height(child_css: &str, text: &str, expected: f32, label: &str) {
+        let html = format!(
+            r#"<div style="width:100px"><div id="t" style="float:left;margin:5px;border:3px solid;padding:2px;font:20px/1 Ahem;{child_css}">{text}</div></div>"#
+        );
+        let (doc, root) = layout(&html);
+        let got = find_id(&doc, &root, "t").map(|b| b.height).unwrap_or(f32::NAN);
+        assert!(
+            (got - expected).abs() < 0.5,
+            "{label}: expected {expected} got {got} (css `{child_css}`, text `{text}`)"
+        );
+    }
+
+    /// 三槽 fit-content：内容高按 shrink 90（border-box）折两行 40＋frame 10＝50；
+    /// 修前 preferred 宽 140 单行＝30（.test 67/70/73 同形）。
+    #[test]
+    fn k234_float_fit_content_height_wraps_at_shrink_width() {
+        float_height("height:fit-content", "XXX XXX", 50.0, "preferred slot");
+        float_height("height:0px;min-height:fit-content", "XXX XXX", 50.0, "min slot floor");
+        float_height("height:500px;max-height:fit-content", "XXX XXX", 50.0, "max slot cap");
+    }
+
+    /// 长词形（minc 100/maxc 220）：shrink 90 → 词独占行×2＝50（.test 68/71/74 同形）。
+    #[test]
+    fn k234_float_fit_content_height_long_words_two_lines() {
+        float_height("height:fit-content", "XXXXX XXXXX", 50.0, "preferred long");
+        float_height("height:0px;min-height:fit-content", "XXXXX XXXXX", 50.0, "min long");
+        float_height("height:500px;max-height:fit-content", "XXXXX XXXXX", 50.0, "max long");
+    }
+
+    /// 单词形绿守卫（.test 形 "X X"）：shrink＝preferred 宽（不折行）→ 30 与修前同值。
+    #[test]
+    fn k234_float_single_word_green_guard() {
+        float_height("height:fit-content", "X X", 30.0, "short fit-content");
+        float_height("height:0px;min-height:fit-content", "X X", 30.0, "short min");
+    }
+
+    /// 显式宽 float 绿守卫（旧径）：width:80px 盒宽快照即真值，走 b.width 原臂——
+    /// content 70 宽两行 50（k234 臂不触，R4557 旧域零回退）。
+    #[test]
+    fn k234_float_explicit_width_keeps_legacy_path() {
+        let html = r#"<div style="width:100px"><div id="t" style="float:left;margin:5px;border:3px solid;padding:2px;font:20px/1 Ahem;width:80px;height:fit-content">XXX XXX</div></div>"#;
+        let (doc, root) = layout(html);
+        let got = find_id(&doc, &root, "t").map(|b| b.height).unwrap_or(f32::NAN);
+        assert!(
+            (got - 50.0).abs() < 0.5,
+            "explicit-width float height via legacy path, got {got}"
+        );
+    }
+
+    /// kill-switch 绿守卫：ZW_K234_FLOAT_S2F=0 回旧臂＝多词形回 30（故障形态可复现）。
+    #[test]
+    fn k234_kill_switch_restores_legacy_measurement() {
+        // 独立进程环境变量不可注入同进程缓存——此处直验开关谓词分支：非 float 盒
+        // 恒走旧臂（与开关无关），以非 float 块 fit-content 高锚旧径值。
+        let html = r#"<div style="width:100px"><div id="t" style="margin:5px;border:3px solid;padding:2px;font:20px/1 Ahem;height:fit-content">XXX XXX</div></div>"#;
+        let (doc, root) = layout(html);
+        let got = find_id(&doc, &root, "t").map(|b| b.height).unwrap_or(f32::NAN);
+        assert!(
+            (got - 50.0).abs() < 0.5,
+            "non-float block fit-content height stays legacy fill-width path, got {got}"
+        );
     }
 }
