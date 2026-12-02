@@ -590,3 +590,6 @@ include!("js_dom_bridge_tests/part213_k123_dsr_clone_transfer_pins.rs");
 // 身份域／importNode options 形真克隆＋期望域重钉＋影树下行／CCF 域盖章＋查询
 // 方法面）常驻回归钉面（面注释见文件头）。
 include!("js_dom_bridge_tests/part214_k124_registries_face_pins.rs");
+// 刀127（wptfyi-dom s10k152）：pending 变异面四鲸修复（消零印记 adjust 快筛／
+// tag 索引挂载翻转／gEBI 选择器化快道）常驻回归钉面（面注释见文件头）。
+include!("js_dom_bridge_tests/part215_k127_hedge_gebi_tagidx_pins.rs");

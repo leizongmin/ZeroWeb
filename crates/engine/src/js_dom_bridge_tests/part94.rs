@@ -19,7 +19,7 @@ fn s1c_uniq_selector_cached_parity_with_uncached() {
         <a target=\"unique-target\">t</a>\
         </body></html>";
     let doc = crate::js_dom_bridge::parse_html(html);
-    let ctx = UniqSelCtx::new(0xdead, 0, 7, 9, doc.node_count());
+    let ctx = UniqSelCtx::new(0xdead, doc.instance_id(), 7, 9, doc.content_rev());
     let all = doc.query_selector_all(doc.root(), "*");
     assert!(all.len() >= 12);
     for id in all {
@@ -58,13 +58,13 @@ fn s1c_memo_keys_on_view_generation() {
     // 代 A：唯一 `.card` → stable `div.card`。
     let doc1 = parse_html("<html><body><div class=\"card\">a</div></body></html>");
     let node1 = doc1.query_selector(doc1.root(), "div").expect("div in doc1");
-    let ctx_a = UniqSelCtx::new(1, 0, 0, 0, doc1.node_count());
+    let ctx_a = UniqSelCtx::new(1, doc1.instance_id(), 0, 0, doc1.content_rev());
     assert_eq!(unique_selector_for_node_cached(&doc1, ctx_a, node1).as_deref(), Some("div.card"));
     // 代 B：第二个 `.card` 进场，唯一性门必须重算拒绝 stable 形态（不得命中 A 代
     // 缓存的 "div.card"）→ 回落结构路径。
     let doc2 = parse_html("<html><body><div class=\"card\">a</div><div class=\"card\">b</div></body></html>");
     let node2 = doc2.query_selector(doc2.root(), "div").expect("div in doc2");
-    let ctx_b = UniqSelCtx::new(1, 1, 0, 0, doc2.node_count());
+    let ctx_b = UniqSelCtx::new(1, doc2.instance_id(), 0, 0, doc2.content_rev());
     let b = unique_selector_for_node_cached(&doc2, ctx_b, node2).expect("结构路径可寻址");
     assert!(b.starts_with("html:nth-child(1)"), "代 B 应回落结构路径，实得 {b}");
     // 同 doc2 同 ctx_b 复取：命中 memo，与首算逐值等价。

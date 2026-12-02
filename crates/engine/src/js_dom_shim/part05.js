@@ -1,5 +1,5 @@
           }
-        } else if (p === 'type' && _realTag(sel, handle) === 'INPUT') {
+        } else if (p === 'type' && _zwTagFast(sel, handle) === 'INPUT') {
           // R3901（html-semantics M2）：input.type IDL set——attr 逐字反射（getter 侧
           // R3189 规范化，非法 → "text"）+ type 内容属性变更步骤（value 模式迁移/净化，
           // part01 _zwApplyInputTypeChange）。旧落 R3069 generic 只写 attr 不跑变更步骤
@@ -16,7 +16,7 @@
           // 步 2——volume_nonfinite 断言面）；同值写入不派 volumechange（spec：state 变更
           // 才 queued「fire an event named volumechange」——event_volumechange 断言面）。
           // currentTime/playbackRate 数值化；ratechange 事件派发 defer（headless 无播放时钟）。
-          var _mt = _realTag(sel, handle);
+          var _mt = _zwTagFast(sel, handle);
           if (_mt === 'AUDIO' || _mt === 'VIDEO') {
             var _mst = _mediaState[key] || (_mediaState[key] = {});
             var _mv = Number(value);
@@ -150,14 +150,14 @@
               }
             }
           }
-        } else if (p === 'loop' && (_realTag(sel, handle) === 'AUDIO' || _realTag(sel, handle) === 'VIDEO')) {
+        } else if (p === 'loop' && (_zwTagFast(sel, handle) === 'AUDIO' || _zwTagFast(sel, handle) === 'VIDEO')) {
           // media-elements M3 扩批 XXIV：`media.loop = x` IDL setter——boolean 反射
           // `loop` 属性（_REFLECTED_BOOL attr 面已有）+ _mediaState 镜像（get trap
           // 同源读回，IDL 优先于 attr presence——dirty 面）+ 桥推送 setLoop
           //（音频 entry 流末回卷 / 视频 Ended 后 play 重头，spec「ended playback」
           // 步 6.4 loop 分支「seek to earliest position」）。
           // https://html.spec.whatwg.org/multipage/media.html#ended-playback
-          var _lpTag = _realTag(sel, handle);
+          var _lpTag = _zwTagFast(sel, handle);
           var _lpMs = _mediaState[key] || (_mediaState[key] = {});
           _lpMs.loop = !!value;
           // M3 扩批 XXV：ended 后设 loop=true → ended 翻回 false（spec「ended
@@ -190,7 +190,7 @@
         } else if (p === 'defaultMuted') {
           // `media.defaultMuted = x`——boolean 反射 `muted` 属性（dirty 态：设后不回落，同
           // R2998 defaultChecked 模式——这里简化为 presence 反射，dirty 区分 M2 播放控制时补）。
-          var _dmTag = _realTag(sel, handle);
+          var _dmTag = _zwTagFast(sel, handle);
           if (_dmTag === 'AUDIO' || _dmTag === 'VIDEO') {
             if (value) {
               // 刀㉜：handle 路径汇流 moAttr——sink 外门（`if (moAttr)`）此前跳过
@@ -206,7 +206,7 @@
               __zw_remove_attr(sel, 'muted'); moAttr = 'muted';
             }
           }
-        } else if (p === 'muted' && (_realTag(sel, handle) === 'AUDIO' || _realTag(sel, handle) === 'VIDEO')) {
+        } else if (p === 'muted' && (_zwTagFast(sel, handle) === 'AUDIO' || _zwTagFast(sel, handle) === 'VIDEO')) {
           // media-elements M3 扩批 III：`media.muted = x` IDL setter——boolean 反射 `muted`
           // 属性 + 音频状态变更 → volumechange（spec：muted state 变更 queued volumechange；
           // event_volumechange 断言面。同值短路——「setting to the same value does not fire」）。
@@ -214,7 +214,7 @@
           // 与 IDL getter 比对——attr 已设时 `e.muted = true` 值未变不派事件；content attribute
           // 变更本身永不派 volumechange）。getter 走 part04 的 muted 分支（dirty 优先/attr 回落）。
           // https://html.spec.whatwg.org/multipage/media.html#dom-media-muted
-          var _muTag = _realTag(sel, handle);
+          var _muTag = _zwTagFast(sel, handle);
           var _muKey = _elKey(sel, handle);
           var _muMs = _mediaState[_muKey];
           var _muAttr = (handle ? __zw_has_attr_handle(handle, 'muted')
@@ -256,13 +256,13 @@
             if (typeof setTimeout === 'function') setTimeout(_muFire, 0);
             else _muFire();
           }
-        } else if (p === 'preload' && (_realTag(sel, handle) === 'AUDIO' || _realTag(sel, handle) === 'VIDEO')) {
+        } else if (p === 'preload' && (_zwTagFast(sel, handle) === 'AUDIO' || _zwTagFast(sel, handle) === 'VIDEO')) {
           // media-elements M3 扩批 VI：`media.preload = x` IDL setter——enumerated 反射
           // （写 preload 内容属性原样值；getter 归一——invalid value 读回 'metadata'）。
           // 旧无 setter 分支 → 落 expando 吞、attr 不写 → set→get round-trip 断
           //（getter 走 part04 media 段读 attr）。DOMString 非 nullable → null 转 "null" 串。
           // https://html.spec.whatwg.org/multipage/media.html#dom-media-preload
-          var _plTag = _realTag(sel, handle);
+          var _plTag = _zwTagFast(sel, handle);
           // R5009 片 d（M4 片 d）：逐字 DOMString 转换（null → "null"、undefined →
           // "undefined"——枚举型非 nullable，null-removal 曾吞 undefined 串面，
           // WPT 'video.preload IDL set undefined' getAttribute 期望 "undefined"）。
@@ -273,7 +273,7 @@
           // `media.crossOrigin = x`——enumerated 反射 setter：null → removeAttribute；
           // 其余原样写属性（spec：IDL getter 归一，setter 存原始值——invalid value 'foo'
           // 写属性 'foo'，getter 返 'anonymous'）。
-          var _coTag = _realTag(sel, handle);
+          var _coTag = _zwTagFast(sel, handle);
           // R5009 片 d（M4 片 d）：SCRIPT/LINK 入面（同一 nullable 枚举 setter——
           // WPT reflection-misc/metadata 'script.crossOrigin/link.crossOrigin IDL set'
           // 簇——旧仅 AUDIO/VIDEO/IMG，script/link 落 expando 兜底吞写）。
@@ -303,7 +303,7 @@
           // assignedSlot 是只读 accessor——赋值静默忽略（无 setter 语义，proxy set trap
           // 到达即吞，防落 expando）。
           return true;
-        } else if ((p === 'kind' || p === 'label' || p === 'srclang') && _realTag(sel, handle) === 'TRACK') {
+        } else if ((p === 'kind' || p === 'label' || p === 'srclang') && _zwTagFast(sel, handle) === 'TRACK') {
           // `track.kind/label/srclang = x`（HTMLTrackElement，M1 切片 3）——字符串反射 setter
           // （写同名内容属性；kind 的归一在 getter）。仅 TRACK。WC-M3 切片 8 第二增量：
           // tag gate 上提——旧版分支对所有元素命中但体内再 gate，非 TRACK 的 `el.label = x`
@@ -315,7 +315,7 @@
           var _tls = String(value);
           if (handle) { __zw_set_attr_handle(handle, p, _tls); moAttr = p; } // WC-M1 切片 4
           else { __zw_set_attr(sel, p, _tls); moAttr = p; }
-        } else if (p === 'default' && _realTag(sel, handle) === 'TRACK') {
+        } else if (p === 'default' && _zwTagFast(sel, handle) === 'TRACK') {
           // `track.default = x`——boolean 反射（truthy → presence；falsy → 移除）。移除同步
           // R122 实例层（同 crossOrigin——防 hasAttribute/getAttribute 读 stale 实例记录）。
           if (value) {
@@ -330,14 +330,14 @@
               __zw_remove_attr(sel, 'default'); moAttr = 'default';
             }
           }
-        } else if (p === 'src' && (_realTag(sel, handle) === 'AUDIO' || _realTag(sel, handle) === 'VIDEO')) {
+        } else if (p === 'src' && (_zwTagFast(sel, handle) === 'AUDIO' || _zwTagFast(sel, handle) === 'VIDEO')) {
           // `media.src = x`（HTMLMediaElement，M2）——写属性 + headless 加载模拟：setTimeout(0)
           // 后提交资源状态并派事件序列（loadstart→...→canplaythrough；autoplay 续派 play/playing）。
           // R5009 片 d（M4 片 d）：逐字 DOMString 写（corpus「url 型非 nullable」——
           // null/undefined → "null"/"undefined" 串；null-removal 曾吞串面，WPT
           // reflection-embedded 'video.src/audio.src IDL set undefined' getAttribute
           // 期望 "undefined"）。
-          var _mTag = _realTag(sel, handle);
+          var _mTag = _zwTagFast(sel, handle);
           var _mKey = _elKey(sel, handle);
           {
             var _mSrc = String(value);
@@ -362,7 +362,7 @@
             } catch (_eXlviiTsl) {}
             _mAbs = undefined;
           }
-        } else if (p === 'src' && _realTag(sel, handle) === 'TRACK') {
+        } else if (p === 'src' && _zwTagFast(sel, handle) === 'TRACK') {
           // `track.src = x`——URL 属性 setter（原始串写属性；绝对化在 getter）。
           // M3 扩批 XII：headless 加载模拟——data:text/vtt 解析填 cue + load 事件
           //（TextTrackCue parsed-cue 子测断言面）。M3 扩批 XIII：srcChange 标记
@@ -377,7 +377,7 @@
           // `input.defaultValue = x`（R2840）——反射 `value` 属性（初始值；attr 名映射 defaultValue→value）。
           // 仅设 value 属性，不联动 .value 当前态（spec 仅当当前值等于旧 defaultValue 时联动——罕见 defer）。
           // R2996：显式设 defaultValue 重同步（清 dirty，getter 回落新属性值）。
-          if (_realTag(sel, handle) === 'INPUT') {
+          if (_zwTagFast(sel, handle) === 'INPUT') {
             // R3906：真实用户编辑脏态须在 `_clearInputDefault` 前捕（后者重同步默认态）。
             var _dvGenuinelyDirty = _inputValuesSet[key] === true && _inputDefaultDirty[key] === true;
             _clearInputDefault(key);
@@ -392,7 +392,7 @@
             // 变体 'expected somexyzing but got abcdxyzghij' 断言面）。真脏态不覆写
             //（spec：defaultValue 不影响当前值——W5 setRangeText 后 defaultValue 面）。
             if (!_dvGenuinelyDirty) _inputValues[key] = String(value);
-          } else if (_realTag(sel, handle) === 'TEXTAREA') {
+          } else if (_zwTagFast(sel, handle) === 'TEXTAREA') {
             // R57（FV M1）：textarea.defaultValue 设置——默认值 + value 联动
             //（当前值未编辑时——**不算用户编辑**（_userEdited 不置——validity
             // 自动 valid——"Programmatically setting defaultValue is not a user
@@ -429,7 +429,7 @@
             // 'value dirty flag behavior after setRangeText' 6 案断言面：setRangeText
             // 后 defaultValue 写入曾把 dirty 值冲成 'set range text'）。
             if (_inputValuesSet[key] !== true) _inputValues[key] = String(value);
-          } else if (_realTag(sel, handle) === 'OUTPUT') {
+          } else if (_zwTagFast(sel, handle) === 'OUTPUT') {
             // https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-defaultvalue
             // spec defaultValue setter：default value override 为 null → String replace
             // all 写 child text content（override 保持 null——output.html「defaultValue
@@ -480,7 +480,7 @@
           //（<option selected> 的 truthy 面因属性本就存在而侥幸过，falsy 面 5F）。
           // R3909：反射写入后跑 selected 内容属性变更步（dirtiness false 时
           // selectedness 跟随——spec defaultSelected set 走 attribute 变更面）。
-          if (_realTag(sel, handle) === 'OPTION') {
+          if (_zwTagFast(sel, handle) === 'OPTION') {
             var _dsSnap9 = _zwOptSelAttrPre(sel, handle);
             _clearBoolDefault(key, 'selected');
             if (value) {
@@ -528,7 +528,7 @@
           if (typeof _zwSelectedContentUpdate === 'function') {
             try { _zwSelectedContentUpdate(sel, handle); } catch (_eScSeU) {}
           }
-        } else if (p === 'selected' && _realTag(sel, handle) === 'OPTION') {
+        } else if (p === 'selected' && _zwTagFast(sel, handle) === 'OPTION') {
           // `option.selected = x`（R3908b，HTML §4.10.9
           // https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-selected）——
           // IDL setter 只置 selectedness + dirtiness（`_optSelectedDirty`），**不反射**
@@ -551,7 +551,7 @@
         } else if (p === 'defaultChecked') {
           // `input.defaultChecked = x`（R2840）——boolean 反射 `checked` 属性（truthy→设存在，falsy→移除）。
           // R2998：显式设 defaultChecked 重同步（清 dirty，getter 回落新属性值 latest-wins）。
-          if (_realTag(sel, handle) === 'INPUT') {
+          if (_zwTagFast(sel, handle) === 'INPUT') {
             _clearBoolDefault(key, 'checked');
             if (value) {
               if (handle) __zw_set_attr_handle(handle, 'checked', '');
@@ -573,7 +573,7 @@
           // （has_attr=false）。修正旧 fallthrough 写空串致 falsy 仍 present 的 bug。
           // R2998：`.checked=`(INPUT)/`.selected=`(OPTION) 写属性前捕获 defaultChecked/defaultSelected 真默认态
           // （spec .checked=/.selected= 不改 default*；shim 写属性供 render 故污染，缓存保护 default* getter）。
-          if (p === 'checked' && _realTag(sel, handle) === 'INPUT') {
+          if (p === 'checked' && _zwTagFast(sel, handle) === 'INPUT') {
             _captureBoolDefault(key, 'checked', sel, handle);
             // R3902b：IDL set 置 dirty checkedness（HTML §4.10.5.4）——getter 读脏值优先
             // 于内容属性（part03 checked getter）；克隆步骤随克隆传播（part04 clone 块）。
@@ -597,7 +597,7 @@
               try { _zwRadioUncheckGroupOthers(_makeProxy(sel, handle)); } catch (_e125sw) {}
             }
           }
-          else if (p === 'selected' && _realTag(sel, handle) === 'OPTION') _captureBoolDefault(key, 'selected', sel, handle);
+          else if (p === 'selected' && _zwTagFast(sel, handle) === 'OPTION') _captureBoolDefault(key, 'selected', sel, handle);
           if (value) {
             if (handle) __zw_set_attr_handle(handle, p, '');
             else __zw_set_attr(sel, p, '');
@@ -627,7 +627,7 @@
             __zw_remove_attr(sel, p);
             moAttr = p;
           }
-        } else if (p === 'alpha' && _realTag(sel, handle) === 'INPUT') {
+        } else if (p === 'alpha' && _zwTagFast(sel, handle) === 'INPUT') {
           // s187（HTML §color state `alpha` 反射布尔，spec 同 get 臂注）：truthy →
           // presence 设空 / falsy → 真移除（R3039 同款语义；不入通用表，INPUT 门）。
           if (value) {
@@ -641,13 +641,13 @@
             __zw_remove_attr(sel, 'alpha');
             moAttr = 'alpha';
           }
-        } else if (p === 'colorSpace' && _realTag(sel, handle) === 'INPUT') {
+        } else if (p === 'colorSpace' && _zwTagFast(sel, handle) === 'INPUT') {
           // s187（HTML §color state `colorspace` enumerated 反射，spec 同 get 臂注）：
           // setter verbatim 写属性（WebIDL DOMString 转换——null → "null"，
           // DISPLAY-P3 存原串；canonical 小写归一在读侧）。
           if (handle) { __zw_set_attr_handle(handle, 'colorspace', String(value)); moAttr = 'colorspace'; }
           else { __zw_set_attr(sel, 'colorspace', String(value)); moAttr = 'colorspace'; }
-        } else if (p === 'switch' && _realTag(sel, handle) === 'INPUT') {
+        } else if (p === 'switch' && _zwTagFast(sel, handle) === 'INPUT') {
           // s231（HTML §switch control `switch` 反射布尔，spec 同 get 臂注——
           // s187 alpha 先例：不入通用表，INPUT 门）：truthy → presence 设空 /
           // falsy → 真移除（R3039 同款语义：旧 generic fallthrough 写
@@ -674,7 +674,7 @@
           // force async=false（value 真时亦置；attr 写入/移除由下方分支按 truthy 完成）。
           // force async 缺省真的表（part04 getter 排队分支/getter 同源）。
           // https://html.spec.whatwg.org/multipage/scripting.html#dom-script-async
-          if (p === 'async' && _realTag(sel, handle) === 'SCRIPT') {
+          if (p === 'async' && _zwTagFast(sel, handle) === 'SCRIPT') {
             var _saKey = null;
             try { _saKey = _elKey(sel, handle); } catch (_eS110sk) {}
             if (_saKey != null) {
@@ -725,7 +725,7 @@
             // 算法（按现值重算），**不入缓存**——缓存原串反使 IDL set→get 绕过算法；
             // setter 仍原串写内容属性（spec on setting：set the content attribute）。
             // 其余元素枚举反射存原串（R2850）。
-            var _acTag = _realTag(sel, handle);
+            var _acTag = _zwTagFast(sel, handle);
             var _acV = String(value);
             if (_acTag === 'FORM') {
               var _acLo = _zwASCIILower(_acV);
@@ -755,7 +755,7 @@
             if (handle) { __zw_set_attr_handle(handle, p, attrV); moAttr = p; }
             else { __zw_set_attr(sel, p, attrV); moAttr = p; }
           }
-        } else if ((p === 'width' || p === 'height') && (_realTag(sel, handle) === 'IMG' || _realTag(sel, handle) === 'CANVAS' || _realTag(sel, handle) === 'VIDEO' || _realTag(sel, handle) === 'INPUT')) {
+        } else if ((p === 'width' || p === 'height') && (_zwTagFast(sel, handle) === 'IMG' || _zwTagFast(sel, handle) === 'CANVAS' || _zwTagFast(sel, handle) === 'VIDEO' || _zwTagFast(sel, handle) === 'INPUT')) {
           // R5009 片 d（M4 片 d）：INPUT 入面（input.width/height「unsigned long
           // customGetter」数值面——FLAT 逐字写曾把 "-0"/2147483648 原样落 attr，WPT
           // reflection-forms 'input.width IDL set "-0"' getAttribute 期望 "0"）。
@@ -765,7 +765,7 @@
           // 已 getContext 的 canvas，调 host resizeContext 清空像素 + 重置 context 状态到默认。
           // R34xx：CANVAS 走 WebIDL ToUint32（2d.canvas.host.size.invalid.attributes.idl——
           // 200-2^32 → 200（mod 2^32）、'400x' → NaN → 0）；IMG/IFRAME 保持 parseInt（既有语义）。
-          var wv = (_realTag(sel, handle) === 'CANVAS') ? (function () {
+          var wv = (_zwTagFast(sel, handle) === 'CANVAS') ? (function () {
             // R5009 片 d（M4 片 d）：ToUint32 后 > maxInt → default（300/150——
             // reflected unsigned long 界外语义，WPT 'canvas.width IDL set
             // 2147483648' getAttribute 期望 "300"）。
@@ -791,7 +791,7 @@
           // CANVAS resize：取该元素的 context handle（_zwCanvasCtx[key] standalone 或 el._ctx），调 host resizeContext。
           // R3254-C12：transferControlToOffscreen 后（_transferred）DOM canvas 尺寸 setter 不触达
           // 共享 handle——offscreen 的 bitmap/状态不被 DOM canvas resize 波及（spec：control 已转交）。
-          if (_realTag(sel, handle) === 'CANVAS'
+          if (_zwTagFast(sel, handle) === 'CANVAS'
               && !((_reflectedAttrs[key] || {})._transferred)
               && typeof __zw_canvas_op === 'function') {
             var _cctx = (typeof _zwCanvasCtx !== 'undefined' && _zwCanvasCtx[key]) || null;
@@ -818,7 +818,7 @@
           //（绝对位语义 + _winScroll 槽 + scroll 事件），与 getter 镜像面成对（见 part04 getter 注）。
           if (p === 'scrollTop' || p === 'scrollLeft') {
             try {
-              if (_realTag(sel, handle) === 'HTML') {
+              if (_zwTagFast(sel, handle) === 'HTML') {
                 var _svv = Number(value);
                 if (isNaN(_svv) || _svv < 0) _svv = 0;
                 var _curX = (typeof globalThis.scrollX === 'number') ? globalThis.scrollX : (_winScroll ? _winScroll.left : 0);
@@ -837,7 +837,7 @@
           var _sss = _scrollOffsets[key] || (_scrollOffsets[key] = { top: 0, left: 0 });
           if (p === 'scrollTop') _sss.top = _sv; else _sss.left = _sv;
           _zwFireScroll(key, sel, handle);
-        } else if ((_realTag(sel, handle) === 'A' || _realTag(sel, handle) === 'AREA') &&
+        } else if ((_zwTagFast(sel, handle) === 'A' || _zwTagFast(sel, handle) === 'AREA') &&
                    (p === 'protocol' || p === 'hostname' || p === 'host' || p === 'port' ||
                     p === 'pathname' || p === 'search' || p === 'hash' ||
                     p === 'username' || p === 'password')) {
@@ -867,7 +867,7 @@
               }
             } catch (_e) {}
           }
-        } else if ((p === 'caption' || p === 'tHead' || p === 'tFoot') && (_realTag(sel, handle) || '').split(':').pop() === 'TABLE') {
+        } else if ((p === 'caption' || p === 'tHead' || p === 'tFoot') && (_zwTagFast(sel, handle) || '').split(':').pop() === 'TABLE') {
           // R5265：HTMLTableElement caption/tHead/tFoot IDL setter（WHATWG HTML §4.9.1
           // dom-caption/dom-thead/dom-tfoot setter steps——闭合 part03 R2845「仅 getter」限制）。
           // null/undefined → 移除首个匹配元素子（t.tHead=null 案）；非表 section/caption 形态
@@ -973,7 +973,7 @@
             if (handle) { __zw_set_attr_handle(handle, _arAttr5, _arVal); moAttr = _arAttr5; }
             else { __zw_set_attr(sel, _arAttr5, _arVal); moAttr = _arAttr5; }
           }
-        } else if ((p === 'scrollAmount' || p === 'scrollDelay') && _realTag(sel, handle) === 'MARQUEE') {
+        } else if ((p === 'scrollAmount' || p === 'scrollDelay') && _zwTagFast(sel, handle) === 'MARQUEE') {
           // R5009 片 e（M4 片 c）：MARQUEE scrollAmount/scrollDelay setter——attr
           // 逐字（getter 侧 clamp/default 面）。R3069 条件未含、曾落 expando 兜底。
           var _p5mqAttr2 = p === 'scrollAmount' ? 'scrollamount' : 'scrolldelay';
@@ -985,19 +985,19 @@
           if (handle) { __zw_set_attr_handle(handle, _p5mqAttr2, _p5mqStr); moAttr = _p5mqAttr2; }
           else { __zw_set_attr(sel, _p5mqAttr2, _p5mqStr); moAttr = _p5mqAttr2; }
         } else if (typeof _reflectedUrlAttr === 'function'
-            && !(_realTag(sel, handle) === 'IFRAME' && p === 'src')
+            && !(_zwTagFast(sel, handle) === 'IFRAME' && p === 'src')
             // s188：FRAME.src 同排除——下行 R3069 分支尾部 reload 钩子承载 src 属性
             // 变更导航（spec obsolete.html #the-frame-element「Whenever a frame
             // element … has its src attribute set, changed, or removed … process
             // the frame attributes」）；longDesc 无导航语义留本分支 verbatim。
-            && !(_realTag(sel, handle) === 'FRAME' && p === 'src')
-            && !(_realTag(sel, handle) === 'IMG' && p === 'src')
-            && !(_realTag(sel, handle) === 'SCRIPT' && p === 'src')
+            && !(_zwTagFast(sel, handle) === 'FRAME' && p === 'src')
+            && !(_zwTagFast(sel, handle) === 'IMG' && p === 'src')
+            && !(_zwTagFast(sel, handle) === 'SCRIPT' && p === 'src')
             // s399：OBJECT.data 除外——专用分支（属性写 + 连接态重启资源取回，
             // 下方 data setter 臂）。s405：EMBED.src 同除外（embed 专用重启臂）。
-            && !(_realTag(sel, handle) === 'OBJECT' && p === 'data')
-            && !(_realTag(sel, handle) === 'EMBED' && p === 'src')
-            && _reflectedUrlAttr(_realTag(sel, handle), p) != null) {
+            && !(_zwTagFast(sel, handle) === 'OBJECT' && p === 'data')
+            && !(_zwTagFast(sel, handle) === 'EMBED' && p === 'src')
+            && _reflectedUrlAttr(_zwTagFast(sel, handle), p) != null) {
           // R5009 片 e（M4 片 b）：URL 反射面 setter（img.lowsrc/longDesc、object.
           // data/codeBase、video.poster 等——R3069 条件未含、曾落 expando 兜底吞写）。
           // 逐字写 attr（含 null/undefined → "null"/"undefined" 串，url 型非 nullable）。
@@ -1006,7 +1006,7 @@
           // R5009 片 d：IFRAME 排除收窄到 src（iframe.longDesc 曾一并落排除 → expando
           // 吞写，WPT reflection-embedded 'iframe.longDesc IDL set' 全族）。
           // s96：SCRIPT.src 除外——专用分支（属性变更步骤 → prepare 触发面，下方）。
-          var _r5u2Attr = _reflectedUrlAttr(_realTag(sel, handle), p);
+          var _r5u2Attr = _reflectedUrlAttr(_zwTagFast(sel, handle), p);
           if (handle) { __zw_set_attr_handle(handle, _r5u2Attr, String(value)); moAttr = _r5u2Attr; }
           else { __zw_set_attr(sel, _r5u2Attr, String(value)); moAttr = _r5u2Attr; }
         } else if ((prop === 'decoding' || prop === 'loading' || prop === 'referrerPolicy') && typeof _reflectedUrlAttr === 'function') {
@@ -1015,14 +1015,14 @@
           var _r5emAttr = (prop === 'decoding') ? 'decoding' : (prop === 'loading') ? 'loading' : 'referrerpolicy';
           if (handle) { __zw_set_attr_handle(handle, _r5emAttr, String(value)); moAttr = _r5emAttr; }
           else { __zw_set_attr(sel, _r5emAttr, String(value)); moAttr = _r5emAttr; }
-        } else if (p === 'size' && (_realTag(sel, handle) === 'INPUT' || _realTag(sel, handle) === 'SELECT')) {
+        } else if (p === 'size' && (_zwTagFast(sel, handle) === 'INPUT' || _zwTagFast(sel, handle) === 'SELECT')) {
           // R5009 片 d（M4 片 d）：size 数值 setter（R3069 generic 曾逐字写原串）。
           // INPUT「limited unsigned long」：0 → **抛 IndexSizeError**；[1, maxInt] →
           // String(Number)；越界 → default "20"（WPT reflection-forms idlDomExpected
           // [exception, "1", maxInt, "20", "20"]）。SELECT「unsigned long」：[0, maxInt]
           // → String(Number)；越界 → default "0"（"-0" → "0"）。
           var _sz5Num = Number(value);
-          if (_realTag(sel, handle) === 'INPUT') {
+          if (_zwTagFast(sel, handle) === 'INPUT') {
             if (_sz5Num === 0) {
               throw new (globalThis.DOMException || Error)(
                 'The value provided is 0, which is an invalid value for this attribute.', 'IndexSizeError');
@@ -1035,7 +1035,7 @@
             if (handle) { __zw_set_attr_handle(handle, 'size', _sz5Sel); moAttr = 'size'; }
             else { __zw_set_attr(sel, 'size', _sz5Sel); moAttr = 'size'; }
           }
-        } else if (p === 'nonce' && (_realTag(sel, handle) === 'LINK' || _realTag(sel, handle) === 'STYLE')) {
+        } else if (p === 'nonce' && (_zwTagFast(sel, handle) === 'LINK' || _zwTagFast(sel, handle) === 'STYLE')) {
           // R5009 片 d（M4 片 d）：nonce-hiding——IDL set **不写内容属性**（spec：
           // nonce 内部值与 attr 仅创建时同步；corpus 'IDL set to X' getAttribute 期望
           // previous value）。缓存内部值（getter 读缓存 → attr → ''）。
@@ -1043,9 +1043,9 @@
           _nc5.nonce = String(value);
         } else if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean'
             && (typeof _reflectedStringAttrOn === 'function'
-                ? _reflectedStringAttrOn(_realTag(sel, handle), p) === null
-                : _reflectedStringAttr(p) === null) && p !== 'href' && p !== 'size' && p !== 'label' && p !== 'as' && p !== 'crossorigin' && p !== 'span' && p !== 'scope' && p !== 'valign' && p !== 'scrollAmount' && p !== 'scrollDelay' && p !== 'trueSpeed' && p !== 'lowsrc' && p !== 'longDesc' && p !== 'data' && p !== 'codeBase' && p !== 'poster' && p !== 'decoding' && p !== 'loading' && p !== 'referrerPolicy' && !(_realTag(sel, handle) === 'FRAMESET' && (p === 'cols' || p === 'rows'))
-            && !(p === 'name' && typeof _reflectedNameAttr === 'function' && _reflectedNameAttr(_realTag(sel, handle), p) != null)) {
+                ? _reflectedStringAttrOn(_zwTagFast(sel, handle), p) === null
+                : _reflectedStringAttr(p) === null) && p !== 'href' && p !== 'size' && p !== 'label' && p !== 'as' && p !== 'crossorigin' && p !== 'span' && p !== 'scope' && p !== 'valign' && p !== 'scrollAmount' && p !== 'scrollDelay' && p !== 'trueSpeed' && p !== 'lowsrc' && p !== 'longDesc' && p !== 'data' && p !== 'codeBase' && p !== 'poster' && p !== 'decoding' && p !== 'loading' && p !== 'referrerPolicy' && !(_zwTagFast(sel, handle) === 'FRAMESET' && (p === 'cols' || p === 'rows'))
+            && !(p === 'name' && typeof _reflectedNameAttr === 'function' && _reflectedNameAttr(_zwTagFast(sel, handle), p) != null)) {
           // R3042：expando 属性（非原始值——function/object/array/null/undefined/symbol/bigint）。旧经 generic fallthrough
           // 写垃圾内容属性（`__zw_set_attr(sel, p, '[object Object]')` / 'function(){}'）且 get 读不回（undefined）。
           // real browser：expando 存于 JS 对象非内容属性。改存 per-element expando map（get trap 读回）。
@@ -1058,7 +1058,7 @@
           // 维持 R5007 反射，非反射 tag（div 等）放行 expando（real browser `container.target = el` 普通 expando）。
           var _ex = _expando[key] || (_expando[key] = {});
           _ex[p] = value;
-        } else if (p === 'src' && _realTag(sel, handle) === 'SCRIPT') {
+        } else if (p === 'src' && _zwTagFast(sel, handle) === 'SCRIPT') {
           // s96 刀②（html-semantics M2 切片 96）：script.src IDL setter——反射写 src
           // 内容属性 + **script 属性变更步骤**触发面：src set（value 非 null）且元素
           // connected → post-connection steps → prepare（动态 src 执行）。handle 形态
@@ -1099,7 +1099,7 @@
               globalThis._zwPrepareSrcScript(_makeProxy(sel, handle));
             }
           } catch (_eS96ps) {}
-        } else if (p === 'src' && _realTag(sel, handle) === 'IMG') {
+        } else if (p === 'src' && _zwTagFast(sel, handle) === 'IMG') {
           // R56h：运行时 img 加载——`new Image().src = url` → __zw_fetch 同步抓取 +
           // createImageBitmap 解码 → naturalWidth（_zwSettleResourceSelector 置 resourceState）
           // + load/error 事件（2d.drawImage.svg / zerosource.image 的 loadImage await onload——
@@ -1150,7 +1150,7 @@
               });
             }
           }
-        } else if (p === 'data' && _realTag(sel, handle) === 'OBJECT') {
+        } else if (p === 'data' && _zwTagFast(sel, handle) === 'OBJECT') {
           // html-semantics M2 切片 399：object data IDL setter 运行时加载
           //（spec .../iframe-embed-object.html#the-object-element 处理模型——
           // 已连接 object 的 data 内容属性更新重启资源取回，终态派 load/error；
@@ -1173,7 +1173,7 @@
               _zwLoadObjectResource(_objKey399, sel, handle, true);
             }
           }
-        } else if (p === 'src' && _realTag(sel, handle) === 'EMBED') {
+        } else if (p === 'src' && _zwTagFast(sel, handle) === 'EMBED') {
           // html-semantics M2 切片 405：embed src IDL setter 运行时加载（spec
           // .../iframe-embed-object.html#the-embed-element-setup-steps——已连接
           // embed 的 src 内容属性更新重启资源取回；embed-change-src
@@ -1202,9 +1202,9 @@
           // backed 属性（part03 _zwMakeSvgHref）。须在 R3069 reflected 分支前拦截
           // ——该分支按 HTML a/area 语义写 href 属性，SVG a 会吃进真浏览器没有的
           // 假 set→get round-trip。
-        } else if (!((_r5249Tag = _realTag(sel, handle)) === 'MENU' || _r5249Tag === 'MENUITEM')
+        } else if (!((_r5249Tag = _zwTagFast(sel, handle)) === 'MENU' || _r5249Tag === 'MENUITEM')
                    && ((p === 'name' && typeof _reflectedNameAttr === 'function'
-                    && _reflectedNameAttr(_realTag(sel, handle), p) != null)
+                    && _reflectedNameAttr(_zwTagFast(sel, handle), p) != null)
                    || _reflectedStringAttr(p) || _REFLECTED_UINT[p] || p === 'size' || p === 'href' || p === 'label' || p === 'as' || p === 'crossorigin' || p === 'span' || p === 'scope' || p === 'valign')) {
           // R5249（html-semantics M2 切片 46，2026-10-23）：MENU/MENUITEM 排除本臂
           //（条件首项负门，_r5249Tag 声明在 set trap 前段）——FLAT 表 `type` 与
@@ -1234,7 +1234,7 @@
           // FRAME/IFRAME——table.border 普通串曾误转 ""，WPT 'table.border IDL set
           // null' 期望 "null"）。
           var _refVal = (typeof _reflectedNullEmptyFor === 'function'
-            ? _reflectedNullEmptyFor(_realTag(sel, handle), p)
+            ? _reflectedNullEmptyFor(_zwTagFast(sel, handle), p)
             : _reflectedStringNullEmpty(p)) && value === null ? '' : String(value);
           // R5009 片 e（M4 片 c）：bgColor 按元素分型——body LegacyNull（null→''），
           // marquee 等普通串（null→"null"）。NULL_EMPTY 对 bgColor 无 tag 感知，此处门。
@@ -1242,7 +1242,7 @@
             // R5009 片 e（M4 片 c）：bgColor 分型——BODY/TABLE/TR/TD/TH/THEAD/
             // TBODY/TFOOT LegacyNull（null→''，WPT reflection-tabular 'table.bgColor
             // IDL set to null' 期望 "" 实证）；其余（marquee）普通串（null→"null"）。
-            var _bg5Tag = _realTag(sel, handle);
+            var _bg5Tag = _zwTagFast(sel, handle);
             if (_bg5Tag === 'BODY' || _bg5Tag === 'TABLE' || _bg5Tag === 'TR'
                 || _bg5Tag === 'TD' || _bg5Tag === 'TH' || _bg5Tag === 'THEAD'
                 || _bg5Tag === 'TBODY' || _bg5Tag === 'TFOOT') {
@@ -1251,7 +1251,7 @@
           }
           // R5009 片 e（M4 片 a）：col/colgroup.span IDL setter 数值归一（WebIDL
           // unsigned long——"-0" → "0"；WPT 'IDL set to "-0"' getAttribute 期望 "0"）。
-          if (p === 'span' && (_realTag(sel, handle) === 'COL' || _realTag(sel, handle) === 'COLGROUP')) {
+          if (p === 'span' && (_zwTagFast(sel, handle) === 'COL' || _zwTagFast(sel, handle) === 'COLGROUP')) {
             // clamped 写（harness idlDomExpected 实测口径）：Number → 逐字写入
             //（0 → "0"、2147483647 → 原串、1001 → "1001"）；非有限/负/超 maxInt
             // → default "1"（maxInt+1/maxUnsigned 簇）。getter 侧 clamp [1,1000]。
@@ -1269,7 +1269,7 @@
           if (Object.prototype.hasOwnProperty.call(_REFLECTED_UINT, p)) {
             // R5009 片 e（M4 片 c）：FRAMESET cols/rows 是 string 面——verbatim 写
             //（IDL set "" → attr ""，Number('')=0 曾归 "0"）。
-            if (_realTag(sel, handle) === 'FRAMESET') {
+            if (_zwTagFast(sel, handle) === 'FRAMESET') {
               _refVal = String(value);
               if (handle) { __zw_set_attr_handle(handle, _refAttr, _refVal); moAttr = _refAttr; }
               else { __zw_set_attr(sel, _refAttr, _refVal); moAttr = _refAttr; }
@@ -1321,7 +1321,7 @@
           var _zwSsPrevI = null;
           if (_refAttr === 'href' && typeof globalThis._zwStylesheetMaybeStart === 'function') {
             try {
-              if (_realTag(sel, handle) === 'LINK') {
+              if (_zwTagFast(sel, handle) === 'LINK') {
                 _zwSsPrevI = String((handle ? __zw_get_attr_handle(handle, 'href')
                   : (typeof __zw_get_attr_lw === 'function'
                     ? __zw_get_attr_lw(sel, 'href') : __zw_get_attr(sel, 'href'))) || '');
@@ -1346,7 +1346,7 @@
             var _ttRefPipeIn = value;
             if (value === null) {
               _ttRefPipeIn = (typeof _reflectedNullEmptyFor === 'function'
-                ? _reflectedNullEmptyFor(_realTag(sel, handle), p)
+                ? _reflectedNullEmptyFor(_zwTagFast(sel, handle), p)
                 : _reflectedStringNullEmpty(p)) ? '' : 'null';
             }
             _refVal = String(globalThis.__zwTtSinkValue(_ttRefSinkD.type, _ttRefPipeIn, _ttRefSinkD.sink));
@@ -1386,7 +1386,7 @@
           // 「Whenever a frame element … has its src attribute set, changed, or
           // removed … process the frame attributes」——IDL setter 与 setAttribute
           // 双路径同管线，part04 属性分支同款门）。
-          if ((_refAttr === 'src' || _refAttr === 'srcdoc') && (_realTag(sel, handle) === 'IFRAME' || _realTag(sel, handle) === 'FRAME') &&
+          if ((_refAttr === 'src' || _refAttr === 'srcdoc') && (_zwTagFast(sel, handle) === 'IFRAME' || _zwTagFast(sel, handle) === 'FRAME') &&
               typeof globalThis.__zw_reload_iframe === 'function' &&
               typeof _zwIframeNavigationConnected === 'function' &&
               _zwIframeNavigationConnected(sel, handle)) {
@@ -1407,7 +1407,7 @@
           // 面触发；TAG 门内甄别，非 LINK 零成本返回）。
           if (_refAttr === 'rel' && typeof globalThis._zwStylesheetMaybeStart === 'function') {
             try {
-              if (_realTag(sel, handle) === 'LINK') {
+              if (_zwTagFast(sel, handle) === 'LINK') {
                 globalThis._zwStylesheetMaybeStart(sel, handle, null);
               }
             } catch (_eSsRlI) {}
@@ -1418,7 +1418,7 @@
           // handle _realTag 回落恒 DIV，重算幂等误触发无害——同 helper TAG 门注记）。
           if (_refAttr === 'media' && typeof globalThis._zwSsRecomputeExt === 'function') {
             try {
-              var _ssMdTagI = _realTag(sel, handle);
+              var _ssMdTagI = _zwTagFast(sel, handle);
               if (_ssMdTagI === 'LINK' || (_ssMdTagI === 'DIV' && !sel && handle)) {
                 globalThis._zwSsRecomputeExt();
               }
@@ -1426,7 +1426,7 @@
           }
           moAttr = _refAttr;
         } else if (typeof prop === 'string' && prop !== ''
-                   && _realTag(sel, handle) === 'FORM'
+                   && _zwTagFast(sel, handle) === 'FORM'
                    && prop !== 'item' && prop !== 'namedItem'
                    && _zwFormNamedLookup(sel, handle, prop) !== null) {
           // s137（html-semantics M2）：FORM named property 非 writable（legacy
@@ -1565,7 +1565,7 @@
             // https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-default
             || (function () {
                  try {
-                   var _t5249 = _realTag(sel, handle);
+                   var _t5249 = _zwTagFast(sel, handle);
                    if (prop === 'kind' || prop === 'srclang') return _t5249 === 'TRACK';
                    if (prop === 'label' || prop === 'default') {
                      return _t5249 === 'TRACK' || _t5249 === 'OPTION';
@@ -1582,7 +1582,7 @@
             // https://html.spec.whatwg.org/multipage/tables.html#htmltableelement
             || (function () {
                  try {
-                   var _t5266 = (_realTag(sel, handle) || '').split(':').pop();
+                   var _t5266 = (_zwTagFast(sel, handle) || '').split(':').pop();
                    if (prop === 'cellIndex') return _t5266 === 'TD' || _t5266 === 'TH';
                    if (prop === 'rowIndex' || prop === 'sectionRowIndex' || prop === 'cells') {
                      return _t5266 === 'TR';
@@ -1604,7 +1604,7 @@
             // https://html.spec.whatwg.org/multipage/scripting.html#dom-script-nomodule
             || (prop === 'async' || prop === 'defer' || prop === 'noModule')
                && (function () {
-                    try { return (_realTag(sel, handle) || '').split(':').pop() === 'SCRIPT'; }
+                    try { return (_zwTagFast(sel, handle) || '').split(':').pop() === 'SCRIPT'; }
                     catch (_e5300h) { return false; }
                   })()
             // M2-S204（html-semantics M2）：input/textarea pattern IDL `in`
@@ -1617,7 +1617,7 @@
             || prop === 'pattern'
                && (function () {
                     try {
-                      var _t204p = (_realTag(sel, handle) || '').split(':').pop();
+                      var _t204p = (_zwTagFast(sel, handle) || '').split(':').pop();
                       return _t204p === 'INPUT' || _t204p === 'TEXTAREA';
                     } catch (_e204ph) { return false; }
                   })()
@@ -1654,7 +1654,7 @@
             // 在 gate 内不受影响）。
             || (prop === 'value' && (function () {
                  try {
-                   var _vTg = _realTag(sel, handle);
+                   var _vTg = _zwTagFast(sel, handle);
                    return _vTg === 'INPUT' || _vTg === 'TEXTAREA' || _vTg === 'SELECT'
                      || _vTg === 'OPTION' || _vTg === 'BUTTON' || _vTg === 'OUTPUT'
                      || _vTg === 'METER' || _vTg === 'PROGRESS' || _vTg === 'PARAM'
@@ -1668,7 +1668,7 @@
         //（_realTag 与 get trap 同源），避免全局白名单误把 audio 拉进 video 接口面。
         // https://html.spec.whatwg.org/multipage/media.html#dom-video-videowidth
         if ((prop === 'videoWidth' || prop === 'videoHeight')
-            && (function () { try { return _realTag(sel, handle) === 'VIDEO'; } catch (_eVw) { return false; } })()) {
+            && (function () { try { return _zwTagFast(sel, handle) === 'VIDEO'; } catch (_eVw) { return false; } })()) {
           return true;
         }
         // M2-S202（2026-11-01）：legend/option form IDL `in` 可见性（tag 门同 media
@@ -1679,7 +1679,7 @@
         if (prop === 'form'
             && (function () {
                  try {
-                   var _t202h = _realTag(sel, handle);
+                   var _t202h = _zwTagFast(sel, handle);
                    return _t202h === 'LEGEND' || _t202h === 'OPTION';
                  } catch (_e202h) { return false; }
                })()) {
@@ -1706,7 +1706,7 @@
         // target own non-configurable 由 `prop in _t` 兜底（不可报 false）。
         // https://heycam.github.io/webidl/#LegacyPlatformObjectGetOwnProperty
         if (typeof prop === 'string' && prop !== ''
-            && _realTag(sel, handle) === 'FORM'
+            && _zwTagFast(sel, handle) === 'FORM'
             && prop !== 'item' && prop !== 'namedItem'
             && _zwFormNamedLookup(sel, handle, prop) !== null) {
           return true;
@@ -1723,10 +1723,10 @@
         // 非 SVG tag / SVG 词表 miss 行为不变（`prop in _t` 兜底），零外溢。
         if (typeof prop === 'string' && prop !== ''
             && globalThis.__zwSvgTagIface
-            && globalThis.__zwSvgTagIface[_realTag(sel, handle).toLowerCase()]) {
+            && globalThis.__zwSvgTagIface[_zwTagFast(sel, handle).toLowerCase()]) {
           try {
             if (_zwIsSvgNsEl(sel, handle) && globalThis.SVGElement && globalThis.SVGElement.prototype) {
-              var _b7TagL = _realTag(sel, handle).toLowerCase();
+              var _b7TagL = _zwTagFast(sel, handle).toLowerCase();
               var _b7I = globalThis.__zwSvgTagIface[_b7TagL];
               var _b7p = (_b7I && globalThis[_b7I] && globalThis[_b7I].prototype)
                 ? globalThis[_b7I].prototype
@@ -1775,7 +1775,7 @@
         // 非索引键零新增调用。
         // https://heycam.github.io/webidl/#LegacyPlatformObjectGetOwnProperty
         if (typeof prop === 'string' && prop !== ''
-            && _realTag(sel, handle) === 'FORM' && _zwIsCanonicalIndex(prop)) {
+            && _zwTagFast(sel, handle) === 'FORM' && _zwIsCanonicalIndex(prop)) {
           var _fcD = _formControls(sel, handle);
           var _nD = Number(prop);
           if (_nD < _fcD.length) {
@@ -1793,7 +1793,7 @@
         // 描述符断言（value/writable/configurable/enumerable 逐字段）。
         // https://heycam.github.io/webidl/#LegacyPlatformObjectGetOwnProperty
         if (typeof prop === 'string' && prop !== ''
-            && _realTag(sel, handle) === 'FORM'
+            && _zwTagFast(sel, handle) === 'FORM'
             && prop !== 'item' && prop !== 'namedItem') {
           var _fnhD = _zwFormNamedLookup(sel, handle, prop);
           if (_fnhD !== null) {
@@ -1807,7 +1807,7 @@
         if (prop === 'form'
             && (function () {
                  try {
-                   var _t202d = _realTag(sel, handle);
+                   var _t202d = _zwTagFast(sel, handle);
                    return _t202d === 'LEGEND' || _t202d === 'OPTION';
                  } catch (_e202d) { return false; }
                })()) {
@@ -1830,7 +1830,7 @@
       // https://heycam.github.io/webidl/#LegacyPlatformObjectGetOwnProperty
       defineProperty: function(_t, prop, desc) {
         if (typeof prop === 'string' && prop !== ''
-            && _realTag(sel, handle) === 'FORM'
+            && _zwTagFast(sel, handle) === 'FORM'
             && prop !== 'item' && prop !== 'namedItem'
             && _zwFormNamedLookup(sel, handle, prop) !== null) {
           // named 命中：non-writable validate 必败 → false（严格上下文 TypeError，
@@ -1861,7 +1861,7 @@
         //（WebIDL #LegacyPlatformObjectDelete 序）。臂形与 ③ named 同款（恒 false）。
         // https://heycam.github.io/webidl/#LegacyPlatformObjectDelete
         if (typeof prop === 'string' && prop !== ''
-            && _realTag(sel, handle) === 'FORM' && _zwIsCanonicalIndex(prop)) {
+            && _zwTagFast(sel, handle) === 'FORM' && _zwIsCanonicalIndex(prop)) {
           var _fdelI = _formControls(sel, handle);
           if (Number(prop) < _fdelI.length) return false;
         }
@@ -1869,7 +1869,7 @@
         // 退役 fix#19c 三名排除（具名 reset/requestSubmit/submit 控件同为 supported
         // property name 不可删——[OverrideBuiltins] 序同 ②b indexed 先于 named）。
         if (typeof prop === 'string' && prop !== ''
-            && _realTag(sel, handle) === 'FORM'
+            && _zwTagFast(sel, handle) === 'FORM'
             && prop !== 'item' && prop !== 'namedItem'
             && _zwFormNamedLookup(sel, handle, prop) !== null) {
           return false;
@@ -1940,7 +1940,7 @@
         // 自定义类；instanceof MyEl / prototype 方法可达）。查表键 = createElement 的原 tag
         //（registry define 小写键）。
         if (globalThis.customElements && typeof globalThis.customElements.get === 'function') {
-          var _r90Tag = _realTag(sel, handle).toLowerCase();
+          var _r90Tag = _zwTagFast(sel, handle).toLowerCase();
           // 刀119：HTML ns 门——非 HTML ns 元素不查 registry（spec
           // #look-up-a-custom-element-definition step 2：namespace 非 HTML ⇒ null）：
           // svg 子树自定义 tag 不得被 R90 原型路由劫持为 ctor.prototype
@@ -2039,7 +2039,7 @@
             var _nsc = _nsl.indexOf(':');
             _ifaceTag = _nsc >= 0 ? _nsl.slice(_nsc + 1) : _nsl;
           } else {
-            _ifaceTag = _realTag(sel, handle).toLowerCase();
+            _ifaceTag = _zwTagFast(sel, handle).toLowerCase();
           }
           // svg-compat M2 S1：解析产物（sel 型 proxy）SVG/MathML 元素路由——spec
           // interface-by-namespace（HTML 解析 foreign content：`<svg>` 子树产物
@@ -8642,7 +8642,7 @@
         var _c2926 = _qn2926.indexOf(':');
         _hostLn2926 = (_c2926 >= 0 ? _qn2926.slice(_c2926 + 1) : _qn2926).toLowerCase();
       } else if (typeof _realTag === 'function') {
-        _hostLn2926 = String(_realTag(sel, handle) || '').toLowerCase();
+        _hostLn2926 = String(_zwTagFast(sel, handle) || '').toLowerCase();
       }
     } catch (_eLn2926) { _hostLn2926 = ''; }
     if (_hostLn2926
@@ -16396,6 +16396,9 @@
         }
         for (var _pa = 0; _pa < _r333Cand.length; _pa++) {
           var _pnd = _r333Cand[_pa];
+          // 刀127：墓碑跳过——消零节点已从活性面剔除（R52），不得再并入集合视图
+          //（数组因墓碑化保留占位；桶条目无墓碑，印记检查恒假零成本）。
+          if (_pnd && _zwHCDeadSet && _zwHCDeadSet.has(_pnd)) continue;
           // R5206（html-syntax-compat）：文档级集合的枚举源已含查询视图回放内容
           //（`__zw_query_all_tagged` 走 with_query_view_doc——R57 attr/text/tag 同源），
           // **内容已在视图的解析补偿代理**再并入一次即双计（ambiguous-ampersand：gEBT
@@ -16704,7 +16707,7 @@
       try { _ihSel = el && el.__zwSelector; } catch (_eIh) {}
       if (_ihSel != null && _zwSelNsCache.map
           && _zwSelNsCache.gen === (typeof _zwApplyGeneration === 'function' ? _zwApplyGeneration() : 0)
-          && _zwSelNsCache.added === _zwPendingAdded.length
+          && _zwSelNsCache.added === _zwPAGen
           && _zwSelNsCache.removed === _zwPendingRemoved.length) {
         var _ihNs = _zwSelNsCache.map.get(String(_ihSel));
         if (_ihNs !== undefined) return _ihNs === '';
@@ -16822,6 +16825,58 @@
   // O(1) 去重/剔除判定，数组保留作有序迭代（nextSibling 定位/顺序并集依赖序）。
   var _zwPendingAddedSet = null;
   var _zwPendingRemovedSet = null;
+  // 刀127：查询漏斗 memo（`_zwPendingRemovedSels`/`_zwPendingRemovedHdls` 的并行缓存
+  // ——sel 串 Map 与 handle 串 Set）。push/splice 定点增量维护，换代/apply 代际置 null
+  // 懒重建；null 期间数组变异由懒重建自然吸收，不双记。注记见函数体。
+  var _zwPRSelsMemo = null;
+  var _zwPRHdlsMemo = null;
+  // 刀127（wptfyi-dom s10k152，Range-mutations/replaceData 整页 Timeout 归因轮，
+  // 2026-12-02）：pending-added **墓碑化**基建。R52 命中不再对 `_zwPendingAdded` 做
+  // 数组手术（密集 filter 重建/稀疏 indexOf+splice 均 O(表)/批——dataChange 页每
+  // setup 移除旧 testDiv 8 节点子树全命中，表随测试数线性涨，removeChild 成本
+  // O(E²)），改为数组保留占位 + WeakSet 死记：
+  // - `_zwHCDeadSet`：「对冲消零」节点印记（曾 pending-added 且本 turn remove 对冲、
+  //   从未落 host 快照——JS 视图已不含）。三面消费：① part03 三 adjust 循环头 O(1)
+  //   快筛（死容器条目必不命中活节点 mutation，跳过逐条目 µs 级键读/根游走——
+  //   k127 phase13 实证 adjR/adjI 随注册表线性涨是第 1 鲸）；② `_zwPendingAdded`
+  //   数组消费面墓碑跳过（PASet 重建/R333/R119/R145/R3902b/gEBI 兜底）；③ 压实判据。
+  //   非 expando（WeakSet 直持对象）：避开 set trap/R3069 旁表与 slice47 删除顺序
+  //   纠缠。re-register（addFlat）即解除印记（消零后 re-append 的节点复活）。
+  // - `_zwPendingDeadCount`：墓碑计数，>4096 时 addFlat 处摊销压实（保序 filter，
+  //   数组引用防泄漏式膨胀）。
+  // - `_zwPAGen`：pending-added 活性代际——**缓存键**。旧多处缓存以
+  //   `_zwPendingAdded.length` 为章（selNs/tag/doc-all 印章、P39 指纹），墓碑不缩
+  //   length，「只删不增」窗会 stale 命中（移除节点仍入枚举/查询）。所有活性成员
+  //   变更点（addFlat 登记/R52 剔除/K3/s143 splice/压实/换代）显式 bump。
+  // - `_zwPendByTag`：pending 元素 per-tag 索引（tag→Set）——R145 纯 tag 兜底旧实现
+  //   全表扫（每条目 nodeType/`_zwPendingNodeInDoc` 上行 walk µs 级），孤儿条目
+  // （detachedDiv 系每 setup +15、永不移除、R346 已注）使其随页线性涨（k127 scale1:
+  //   querySelector('p') 6→91ms/20 调）。登记/摘除 O(1)，tagName 读只在登记点付。
+  var _zwHCDeadSet = new WeakSet();
+  var _zwPendingDeadCount = 0;
+  var _zwPAGen = 0;
+  var _zwPendByTag = new Map();
+  function _zwHCDeadHas(nd) { return _zwHCDeadSet.has(nd); }
+  function _zwPendTagKey(nd) {
+    try {
+      if (!nd || nd.nodeType !== 1) return null;
+      var t = nd.tagName;
+      return (typeof t === 'string' && t) ? t.toUpperCase() : null;
+    } catch (_ePtk) { return null; }
+  }
+  function _zwPendTagReg(nd) {
+    var k = _zwPendTagKey(nd);
+    if (k == null) return;
+    var s = _zwPendByTag.get(k);
+    if (!s) { s = new Set(); _zwPendByTag.set(k, s); }
+    s.add(nd);
+  }
+  function _zwPendTagUnreg(nd) {
+    var k = _zwPendTagKey(nd);
+    if (k == null) return;
+    var s = _zwPendByTag.get(k);
+    if (s) { s.delete(nd); if (!s.size) _zwPendByTag.delete(k); }
+  }
   // R51c：pending 按 parentSel 分桶（childNodes overlay 查询用——见 _zwOverlayPendingChildNodes）。
   // key 为 null（handle 父 mutation）时桶键 '_h:' + parentHandle。
   var _zwPendingByParent = new Map();
@@ -16867,9 +16922,17 @@
     _zwPendingRemoved.length = 0;
     _zwPendingAddedSet = null;
     _zwPendingRemovedSet = null;
+    _zwPRSelsMemo = null; // 刀127：查询漏斗 memo 随换代作废（懒重建）
+    _zwPRHdlsMemo = null;
     _zwPANamedPending.clear(); // T84：named 候选集随换代清空（旧 pending 条目全失真）
     _zwPendingByParent.clear();
     _zwPendingAddedById.clear();
+    // 刀127：墓碑基建随换代全量重置——旧快照的死印记/tag 索引对新文档无意义
+    //（数组本行已清空；印记残留会让复用对象误判死，全量重置最保守）。gen 单调推进。
+    _zwHCDeadSet = new WeakSet();
+    _zwPendingDeadCount = 0;
+    _zwPendByTag = new Map();
+    _zwPAGen++;
     // slice36（RP-3 动态名面）：动态元素账本随快照换代清空（旧文档动态安装值由
     // renderer 登记·回收链路按 `__zwNamedAccessInstalled` 账本删全局，本表不跨文档）。
     globalThis.__zwNADynElsStore = {};
@@ -16880,6 +16943,7 @@
     try { if (typeof globalThis.__zwNPO !== 'undefined' && globalThis.__zwNPO) globalThis.__zwNPO.namedIfrCount = null; } catch (_eNPOrst) {}
     try { if (typeof _zwPendReselBySel !== 'undefined') _zwPendReselBySel.clear(); } catch (_eReselClr) {}
     _zwIdOverrides.clear();
+    _zwIdOverrideGen++; // 刀127：entries 缓存随换代作废
     // R379/pa2a：移除标记纳入换代清理（pa1 审计 §2.4 实证「标记不在清桶范围」——
     // 快照换代后 host 真相已含/已不含该节点，标记的同步补偿语义作废）。
     try { if (typeof globalThis.__zwPa2ClearRemovedTables === 'function') globalThis.__zwPa2ClearRemovedTables(); } catch (_ePa2rst) {}
@@ -16950,6 +17014,10 @@
       for (var _r3ks = 0; _r3ks < _r3kStale.length; _r3ks++) {
         _zwPendingAddedSet && _zwPendingAddedSet.delete(_r3kStale[_r3ks]);
         _zwPAIdRemove(_r3kStale[_r3ks]);
+        // 刀127：K3 splice 是真数组手术（低频：parse 补偿节点仅 apply 边界清算）——
+        // 同步 tag 索引摘除与活性代际推进（ splice 不经 R52/addFlat 的 bump 点）。
+        _zwPendTagUnreg(_r3kStale[_r3ks]);
+        _zwPAGen++;
         var _r3kSlot = _r3kStale[_r3ks]._zwSelPendingParent;
         // t8r-4：物化 wrapper 无槽——桶定位走父反链，并同批清反链与物化标记。
         var _r3kMatLink = (!_r3kSlot && _r3kStale[_r3ks]._zwMatParsed && _r3kStale[_r3ks].__zwHandle
@@ -16978,10 +17046,14 @@
     // 根仍 pending → 鬼影保留（同 turn 语义：host apply 未落，overlay 完整）。
     for (var _gh1 = _zwPendingAdded.length - 1; _gh1 >= 0; _gh1--) {
       var _ghn = _zwPendingAdded[_gh1];
-      if (_ghn && _ghn._zwMoFlatRoot && _zwPendingAdded.indexOf(_ghn._zwMoFlatRoot) < 0) {
+      // 刀127：根成员判定从数组 indexOf 换 `_zwPASet()`——墓碑化后数组含死条目，
+      // indexOf 会把已消零的根当「仍 pending」而保留鬼影（Set 是活性权威）。
+      if (_ghn && _ghn._zwMoFlatRoot && !_zwPASet().has(_ghn._zwMoFlatRoot)) {
         _zwPendingAdded.splice(_gh1, 1);
         _zwPendingAddedSet && _zwPendingAddedSet.delete(_ghn);
         _zwPAIdRemove(_ghn);
+        _zwPendTagUnreg(_ghn);
+        _zwPAGen++;
         _zwPendingByParent.forEach(function (_ghB) {
           var _ghi = _ghB.added.indexOf(_ghn);
           if (_ghi >= 0) {
@@ -17007,6 +17079,8 @@
     if (_zwPendingRemoved.length) {
       _zwPendingRemoved.length = 0;
       _zwPendingRemovedSet = null;
+      _zwPRSelsMemo = null; // 刀127：查询漏斗 memo 随 apply 代际作废（懒重建）
+      _zwPRHdlsMemo = null;
     }
     _zwPendingByParent.forEach(function (_r3kB2) {
       if (_r3kB2.removed.length) {
@@ -17066,14 +17140,26 @@
   // （proxy 身份键 elKey）；读取侧：part06 getElementById 双向消费（旧 id 命中查表剔除非
   // pending、新 id 命中查表拉回）。handle 元素不进此表（host 无快照条目，pending 索引已覆盖）。
   var _zwIdOverrides = new Map();
-  globalThis._zwIdOverrideSet = function (key, id) { _zwIdOverrides.set(key, id == null ? null : String(id)); };
+  // 刀127：entries 数组 gen 缓存——旧实现每次调用 O(表) 全量重建 + 分配（每 setup 的
+  // setAttribute('id') 各 +1 条目，gEBI 每调用一个 O(E) 数组 = 第 2 鲸的分配半边，
+  // scale1 实测 gEBI 7→82ms/20 调）。表变异点仅 `_zwIdOverrideSet` 与换代 clear，
+  // 各 bump gen；消费方（gEBI R125 ①/②臂、s81 pull-in）原语义不变（数组快照）。
+  var _zwIdOverrideGen = 0;
+  var _zwIdOverrideEnts = null;
+  globalThis._zwIdOverrideSet = function (key, id) {
+    _zwIdOverrides.set(key, id == null ? null : String(id));
+    _zwIdOverrideGen++;
+  };
   globalThis._zwIdOverrideGet = function (key) {
     return _zwIdOverrides.has(key) ? _zwIdOverrides.get(key) : undefined;
   };
   globalThis._zwIdOverridesEntries = function () {
-    var out = [];
-    _zwIdOverrides.forEach(function (v, k) { out.push([k, v]); });
-    return out;
+    if (_zwIdOverrideEnts === null || _zwIdOverrideEnts.g !== _zwIdOverrideGen) {
+      var out = [];
+      _zwIdOverrides.forEach(function (v, k) { out.push([k, v]); });
+      _zwIdOverrideEnts = { g: _zwIdOverrideGen, arr: out };
+    }
+    return _zwIdOverrideEnts.arr;
   };
   function _zwPAIdAdd(nd) {
     // slice45：代际戳**首次登记时盖、不覆盖**——part04 的 id 重登记路径
@@ -17251,7 +17337,9 @@
       _zwPSDScanEpoch = _zwPSDEpoch;
     }
     var _psdHit = _zwPSDScan.get(sel);
-    if (_psdHit !== undefined) return _psdHit;
+    if (_psdHit !== undefined) {
+      return _psdHit;
+    }
     var _psdFound = false;
     try {
       var keys = _zwPendingByParent.keys();
@@ -17281,7 +17369,12 @@
   function _zwPASet() {
     if (!_zwPendingAddedSet) {
       _zwPendingAddedSet = new Set();
-      for (var i = 0; i < _zwPendingAdded.length; i++) _zwPendingAddedSet.add(_zwPendingAdded[i]);
+      // 刀127：墓碑跳过——数组含死条目（R52 命中不再 splice），重建只收活成员
+      //（与 R52 命中处 Set.delete 的一致性前提：重建集 = 活成员集）。
+      for (var i = 0; i < _zwPendingAdded.length; i++) {
+        var _pae = _zwPendingAdded[i];
+        if (_pae && !(_zwHCDeadSet && _zwHCDeadSet.has(_pae))) _zwPendingAddedSet.add(_pae);
+      }
     }
     return _zwPendingAddedSet;
   }
@@ -17372,13 +17465,36 @@
   // 实证），跨容器桶外 stale 维持换代即愈（残余申报，slice44 verdict ③）。
   // 空表零成本（消费点先判 length）；apply 代际边界整表作废（R3254-E2），sel 不会
   // 跨换代误伤换代后同位新节点。
+  // 刀127：sel 集合 memo 化（旧实现每查询全表重建 O(E)×键读——E≈9×完成测数：每
+  // setup 旧 testDiv 子树 9 节点入表；11k+ 查询 × O(E)＝k127 归因 q/g 鲸主体，120s
+  // 窗 q+g 53.4s/68.8s 计入成本，MS=1 trace 全程仅 11 行 ≥1ms＝成本在海量 sub-ms
+  // trap 读）。改为 Map(sel→重复计数) 懒重建 + 增量维护；`has` 语义以计数>0 恒等
+  //（splice 减到 0 删键）。键 `__zwSelector` 是 R351 顶部短路 shim 私有锚定键
+  //（建 proxy 时定值，实例内稳定），memo 不引入陈旧面。
   // https://dom.spec.whatwg.org/#concept-node-list-alive
   function _zwPendingRemovedSels() {
-    var s44 = new Set();
+    if (_zwPRSelsMemo) return _zwPRSelsMemo;
+    var s44 = new Map();
     for (var s44i = 0; s44i < _zwPendingRemoved.length; s44i++) {
       var s44e = _zwPendingRemoved[s44i];
-      if (s44e && s44e.__zwSelector) s44.add(String(s44e.__zwSelector));
+      if (s44e && s44e.__zwSelector) {
+        var s44k = String(s44e.__zwSelector);
+        s44.set(s44k, (s44.get(s44k) || 0) + 1);
+      }
     }
+    _zwPRSelsMemo = s44;
+    return s44;
+  }
+  // 刀127：handle 集合 memo（漏斗第 2 相反查 identity 核对的 O(1) 化——旧 O(E)
+  // 数组扫每条目 `__zwHandle` 键读）。维护点同 sel memo。
+  function _zwPendingRemovedHdls() {
+    if (_zwPRHdlsMemo) return _zwPRHdlsMemo;
+    var s44 = new Set();
+    for (var s44j = 0; s44j < _zwPendingRemoved.length; s44j++) {
+      var s44f = _zwPendingRemoved[s44j];
+      if (s44f && s44f.__zwHandle) s44.add(String(s44f.__zwHandle));
+    }
+    _zwPRHdlsMemo = s44;
     return s44;
   }
   // slice45：document 面查询剔除的共享漏斗——sel-form 条目走 `_zwPendingRemovedSels`
@@ -17398,11 +17514,7 @@
         ? __zw_handle_for_selector(s45) : '') || '');
     } catch (_e45f) { return false; }
     if (!h45) return false;
-    for (var i45 = 0; i45 < _zwPendingRemoved.length; i45++) {
-      var e45 = _zwPendingRemoved[i45];
-      if (e45 && e45.__zwHandle && String(e45.__zwHandle) === h45) return true;
-    }
-    return false;
+    return _zwPendingRemovedHdls().has(h45); // 刀127：O(E) 数组扫→memo Set 命中
   }
   // slice45：handle 条目的 host 快照真含判定（R51c 消零前提修复的谓词）。正置桥
   // `__zw_selector_for_handle` 取 sel → `__zw_contains('html', sel)` 核验 → 反查桥
@@ -17722,22 +17834,27 @@
         _wasPA.push(_pa45);
       }
       // R52：惰性剔除——旧全表 keep 过滤每 remove O(pa)（testharness 每 subtest +10 泄漏条目
-      // → O(n²) 残余增长根源）。改为 Set 命中才定点 splice（indexOf O(pa) 仅在命中时发生，
-      // 未命中零成本——多数 remove 的节点不在 pa 表）。
-      // OPTIMIZATION（editing-compat 簇 A 归因轮，2026-10-31）：R52 稀疏假设在 bulk 移除
-      // （innerHTML 整体重设替换全部旧子）下反转——每子全命中 pa 表，逐命中 indexOf+splice
-      // O(n²)（探针 4000 remFlat × 4000 pa 表实测 r2b 63-84ms，且含 `_zwPAIdRemove` 的
-      // `.id` get-trap 读链成本，见该函数空表预筛）。命中收集，密集（≥8）单遍 filter 重建
-      //（按命中 Set 精确剔除，成员与序等价），稀疏保持逐命中定点 splice。
-      var _paHits = null, _paHitN = 0;
+      // → O(n²) 残余增长根源）。改为 Set 命中才处理（未命中零成本——多数 remove 的节点不
+      // 在 pa 表）。
+      // 刀127：命中处理 = Set/索引剔除 + 墓碑印记（见下方注记）。本页每 setup 移除旧
+      // testDiv 8 节点子树全命中，表随测试数线性涨——bulking 编辑簇轮的密集 filter 重建
+      // /稀疏定点 splice 两臂同为 O(表)/批，已随墓碑化整体移除。
       for (var r2b = 0; r2b < remFlat.length; r2b++) {
         var _rv = remFlat[r2b];
         if (!_zwPASet().has(_rv)) continue;
         _zwPASet().delete(_rv);
         _zwPAIdRemove(_rv);
-        if (_paHitN === 0) _paHits = [];
-        _paHits.push(_rv);
-        _paHitN++;
+        // 刀127：墓碑化——数组不做手术（下方密集 filter 重建/稀疏 indexOf+splice 已删，
+        // 两者均 O(表)/批：dataChange 页每 setup 移除旧 testDiv 8 节点全命中 × 表随测试
+        // 数线性涨 = removeChild 鲸）。数组条目保留占位（保序，fallback 扫描树序近似不
+        // 变），活性权威 = `_zwPASet()`（上行 delete）+ id/named 索引（PAIdRemove）+
+        // tag 索引（下行 unreg）；数组消费面以 `_zwHCDeadSet` 印记 O(1) 跳过。消零节点
+        //（_wasPA 真，从未落快照）打死亡印记供 part03 adjust 快筛与压实；快照真移除
+        // 条目（slice45/46 门翻转 `_pa45=false`）不打——其仍是快照节点身份，走既有
+        // removed 表/dead352 语义。
+        _zwPendTagUnreg(_rv);
+        if (_wasPA[r2b] && _zwHCDeadSet) { _zwHCDeadSet.add(_rv); _zwPendingDeadCount++; }
+        _zwPAGen++;
         // R52：消零节点（从未真入树、已从 pending 剔除）的 proxy 缓存同步清——`_proxyCache`
         // 强引用旧 handle proxy 永不回收 → V8 堆随 subtest 线性涨 → GC 成本线性涨 → 总时间
         // 二次（GR3 探针 tc/apc/ib 三段同涨的根源）。仅 handle 键（'@h'）可安全清：同 handle
@@ -17781,38 +17898,69 @@
           if (!_ex47 || !_ex47._zwAppl45) delete _expando['@' + _rv.__zwHandle];
         }
       }
-      // 命中条目出 pa 数组——密集单遍重建 / 稀疏定点 splice（见上方 OPTIMIZATION 注）。
-      // 数组与 `_zwPASet()` 的成员一致性保持：命中已从 Set 删除，重建只移除同一批命中。
-      if (_paHitN >= 8) {
-        var _paHitSet = new Set(_paHits);
-        var _paKept = [];
-        for (var r2c = 0; r2c < _zwPendingAdded.length; r2c++) {
-          if (!_paHitSet.has(_zwPendingAdded[r2c])) _paKept.push(_zwPendingAdded[r2c]);
-        }
-        _zwPendingAdded = _paKept;
-      } else if (_paHits) {
-        for (var r2d = 0; r2d < _paHits.length; r2d++) {
-          var _ri2 = _zwPendingAdded.indexOf(_paHits[r2d]);
-          if (_ri2 >= 0) _zwPendingAdded.splice(_ri2, 1);
-        }
-      }
+      // 刀127：命中条目**不出数组**（旧密集 filter 重建/稀疏定点 splice 已删——见上方
+      // R52 命中处墓碑化注记；数组手术的 O(表)/批成本整体移除，序与 fallback 扫描树序
+      // 近似保留，活性以 Set/索引剔除为准）。
       for (var r3 = 0; r3 < remFlat.length; r3++) {
         if (_wasPA[r3]) continue; // 曾 pending-added → 对冲消零，不记 removed
         var _rn = remFlat[r3];
-        if (!_zwPRSet().has(_rn)) { _zwPendingRemoved.push(_rn); _zwPendingRemovedSet.add(_rn); }
+        if (!_zwPRSet().has(_rn)) {
+          _zwPendingRemoved.push(_rn);
+          _zwPendingRemovedSet.add(_rn);
+          // 刀127：查询漏斗 memo 增量维护（memo 为 null 期间懒重建自含本条目，不双记）。
+          if (_zwPRSelsMemo && _rn.__zwSelector) {
+            var _rs45k = String(_rn.__zwSelector);
+            _zwPRSelsMemo.set(_rs45k, (_zwPRSelsMemo.get(_rs45k) || 0) + 1);
+          }
+          if (_zwPRHdlsMemo && _rn.__zwHandle) _zwPRHdlsMemo.add(String(_rn.__zwHandle));
+        }
       }
     }
     if (addFlat.length) {
       for (var a1 = 0; a1 < addFlat.length; a1++) {
         var nd0 = addFlat[a1];
         if (!nd0) continue;
-        if (!_zwPASet().has(nd0)) { _zwPendingAdded.push(nd0); _zwPendingAddedSet.add(nd0); _zwPAIdAdd(nd0); _zwPANameMark(nd0); }
+        // 刀127：re-register 解除死亡印记——消零后 re-append 的节点复活（adjust 快筛
+        // 不得再跳过它；无此解除，印记会永久否决复活条目的 adjust 命中与压实保留）。
+        if (_zwHCDeadSet) _zwHCDeadSet.delete(nd0);
+        if (!_zwPASet().has(nd0)) { _zwPendingAdded.push(nd0); _zwPendingAddedSet.add(nd0); _zwPAIdAdd(nd0); _zwPANameMark(nd0); _zwPAGen++; }
+        // 刀127：tag 索引刷新对**所有** addFlat 条目（含已 live 的——detached 容器先
+        // 登记、后随容器整体挂载时，子孙 in-doc 状态随本批翻转，登记分支被 `!has` 挡住
+        // 必须在此补登）。R346 孤儿排除/R5331 解析产物槽锚放行同门同源（判定从每查询
+        // 付变登记付一次）；unreg 幂等（非元素/未登记零成本），reg 按新挂载点刷新。
+        var _t145ok = false;
+        try { _t145ok = _zwPendingNodeInDoc(nd0); } catch (_e145rg) { _t145ok = false; }
+        _zwPendTagUnreg(nd0);
+        if (_t145ok) _zwPendTagReg(nd0);
         // R51c：removed 剔除不再全表重建——Set 命中才 splice（多数 mutation 不命中，零分配）。
         if (_zwPendingRemovedSet && _zwPendingRemovedSet.has(nd0)) {
           var ri = _zwPendingRemoved.indexOf(nd0);
-          if (ri >= 0) _zwPendingRemoved.splice(ri, 1);
+          if (ri >= 0) {
+            // 刀127：查询漏斗 memo 增量维护（sel 计数减到 0 删键＝has 语义恒等）。
+            if (_zwPRSelsMemo && nd0.__zwSelector) {
+              var _rd45k = String(nd0.__zwSelector);
+              var _rd45c = (_zwPRSelsMemo.get(_rd45k) || 0) - 1;
+              if (_rd45c > 0) _zwPRSelsMemo.set(_rd45k, _rd45c); else _zwPRSelsMemo.delete(_rd45k);
+            }
+            if (_zwPRHdlsMemo && nd0.__zwHandle) _zwPRHdlsMemo.delete(String(nd0.__zwHandle));
+            _zwPendingRemoved.splice(ri, 1);
+          }
           _zwPendingRemovedSet.delete(nd0);
         }
+      }
+      // 刀127：墓碑摊销压实——R52 臂已停数组手术，死条目只增不减；超阈值一次性保序
+      // filter（O(表) 摊还 O(1)/登记）。PASet/id/named/tag 索引不动（墓碑本就不在其内
+      // ——R52 命中处已剔）。gen bump 使 tag/selNs/P39/doc-all 印章同步失效。印记保留
+      //（WeakSet 弱持，adjust 快筛与压实判据仍需；节点本体由 range 注册表/页面持有）。
+      if (_zwPendingDeadCount > 4096) {
+        var _tmbKept = [];
+        for (var _tmbi = 0; _tmbi < _zwPendingAdded.length; _tmbi++) {
+          var _tmbe = _zwPendingAdded[_tmbi];
+          if (_tmbe && !(_zwHCDeadSet && _zwHCDeadSet.has(_tmbe))) _tmbKept.push(_tmbe);
+        }
+        _zwPendingAdded = _tmbKept;
+        _zwPendingDeadCount = 0;
+        _zwPAGen++;
       }
     }
     // R54：本批挂载点非主文档（detached/foreign 容器）→ 子树不并入文档级 live collection
@@ -19539,7 +19687,7 @@
   // offsetLeft/offsetTop 换算：相对 offsetParent padding edge，round 最近整数。
   function _zwOffsetOffset(sel, handle, r, axis) {
     if (!r) return 0;
-    var myTag = _realTag(sel, handle);
+    var myTag = _zwTagFast(sel, handle);
     if (myTag === 'BODY' || myTag === 'HTML') return axis === 'left' ? r.x : r.y;
     if (typeof __zw_get_computed_style !== 'function' || typeof __zw_parent !== 'function') {
       return axis === 'left' ? r.x : r.y;
@@ -20090,9 +20238,9 @@
       var _fNs = null;
       if (_fSel != null && _zwTagCache && _zwSelNsCache) {
         var _fGen = (typeof _zwApplyGeneration === 'function' ? _zwApplyGeneration() : 0);
-        if (_zwTagCache.gen === _fGen && _zwTagCache.added === _zwPendingAdded.length
+        if (_zwTagCache.gen === _fGen && _zwTagCache.added === _zwPAGen
             && _zwTagCache.removed === _zwPendingRemoved.length
-            && _zwSelNsCache.gen === _fGen && _zwSelNsCache.added === _zwPendingAdded.length
+            && _zwSelNsCache.gen === _fGen && _zwSelNsCache.added === _zwPAGen
             && _zwSelNsCache.removed === _zwPendingRemoved.length) {
           if (_zwTagCache.map.has(_fSel) && _zwSelNsCache.map.has(_fSel)) {
             _fTag = _zwTagCache.map.get(_fSel);
@@ -20187,7 +20335,9 @@
   function _zwTagCacheSet(map) {
     _zwTagCache = {
       gen: _zwApplyGeneration(),
-      added: _zwPendingAdded.length,
+      // 刀127：pending 章从数组 length 换活性代际 `_zwPAGen`——墓碑化后 length 在
+      // 「只删不增」窗冻结，旧章会 stale 命中（移除节点仍入枚举）。
+      added: _zwPAGen,
       removed: _zwPendingRemoved.length,
       map: map
     };
@@ -20202,6 +20352,18 @@
   // 现行为产出一致，纯提速。
   var _zwDocAllSnapEls = null;
   var _zwDocAllSnapStamp = null;
+  // 刀127：全枚举结果 memo（章键 + 正结果数组）。快照 stamp 快道只覆盖 pending
+  // 空窗；pending 非空时每次调用重付 pending 段逐条 `__zwHandle` 读 + R54
+  // `_zwMutationInDoc` 判定 + 墓碑筛——dataChange 页 selection-follow-removal
+  // 每次 remove × `_namedSnapshot` 重扫全表（s10k151：gOPD('__zwHandle') 千万级
+  // 主源，SW 侧 `_zwDocAllElements` 栈采样实证）。结果数组只随 ①宿主视图
+  // （stamp）②apply 代际 ③pending 成员（`_zwPAGen`——push/墓碑/复活/压实全站
+  // bump，对账见 17874/17944/17981）④removed 表（length）变化；文档换代由
+  // `_zwP39EpochInvalidate` 同钩子清（防 reset 章键跨文档别名，P39r2 同源）。
+  // 命中 re-stamp tag/ns 缓存（与逐次重建的副产物一致），slice 交付防消费方
+  // 改写缓存数组。
+  var _zwDocAllMemoKey = null;
+  var _zwDocAllMemo = null;
   // 枚举数组标记（WeakSet——不可见、无 own 属性）：'*' 快道对已过滤数组免拷贝复用。
   var _zwAllArrays = new WeakSet();
 
@@ -20220,6 +20382,18 @@
       _zwTagCacheSet(_zwDocAllSnapEls.tmap);
       _zwSelNsCacheSet(_zwDocAllSnapEls.nsmap);
       return _zwDocAllSnapEls.els;
+    }
+    // 刀127：pending 段结果 memo 命中（上方快道只服务 pending 空窗）。tmap 为 null
+    // 即无 tagged 回调的构建——不 re-stamp（与构建路径的 `if (tagged)` 门一致）。
+    var _memoKey = _stamp + '\x1e'
+      + (typeof _zwApplyGeneration === 'function' ? _zwApplyGeneration() : 0) + '\x1e'
+      + _zwPAGen + '\x1e' + (_zwPendingRemoved ? _zwPendingRemoved.length : 0);
+    if (_zwDocAllMemo && _zwDocAllMemoKey === _memoKey) {
+      if (_zwDocAllMemo.tmap) {
+        _zwTagCacheSet(_zwDocAllMemo.tmap);
+        _zwSelNsCacheSet(_zwDocAllMemo.nsmap);
+      }
+      return _zwDocAllMemo.els.slice();
     }
     var out = [];
     var seen = new Map();
@@ -20321,6 +20495,8 @@
     if (typeof _zwPendingAdded !== 'undefined' && _zwPendingAdded) {
       for (var p = 0; p < _zwPendingAdded.length; p++) {
         var _pd119 = _zwPendingAdded[p];
+        // 刀127：墓碑跳过（数组占位保留，活性面已剔）。
+        if (_pd119 && _zwHCDeadSet && _zwHCDeadSet.has(_pd119)) continue;
         if (_pd119 && _pd119.__zwHandle && !_zwMutationInDoc(null, _pd119.__zwHandle)) continue;
         if (_pd119 && !_pd119.__zwHandle && !_pd119.__zwSelector
             && _pd119._zwSelPendingParent && _pd119._zwSelPendingParent.parentSel
@@ -20329,6 +20505,14 @@
         push(_pd119);
       }
     }
+    // 刀127：pending 段 memo 落章（正结果）。tmap/nsmap 取本次构建盖章的缓存表
+    // （tagged 缺席构建不盖章 → 两表 null → 命中臂不 re-stamp，语义一致）。
+    _zwDocAllMemoKey = _memoKey;
+    _zwDocAllMemo = {
+      els: out,
+      tmap: (_zwTagCache && _zwTagCache.map) ? _zwTagCache.map : null,
+      nsmap: (_zwSelNsCache && _zwSelNsCache.map) ? _zwSelNsCache.map : null
+    };
     return out;
   }
 

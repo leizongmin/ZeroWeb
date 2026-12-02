@@ -182,7 +182,24 @@ pub struct Document {
     /// 同 [`Self::selector_chain_cache`]，单 compound 形（`matches`/`closest`/
     /// `:has` inner/`:nth-child(of S)`/shadow 查询）。
     simple_selector_cache: std::cell::RefCell<HashMap<Box<str>, std::sync::Arc<crate::query::SimpleSelector>>>,
+    /// 刀127（wptfyi-dom）：选择器可观测内容代际。bump 面两类：结构 children
+    /// 写点经 [`Self::invalidate_query_pos_index`] 失效契约统一 bump（调用点
+    /// 全集见其文档）；属性写点（`set_attribute`/`remove_attribute` 元素分支）
+    /// 就地 bump（id/class 等内容属性进选择器匹配面）。文本值变化不 bump——
+    /// 选择器匹配只遍历元素，CharacterData 内容与任何 selector 结果无关。
+    /// 消费方：engine 侧查询缓存键域（`UniqSelCtx`）以此替代原 pending 队列
+    /// 长度键——重变异页（Range-mutations-*）队列每变异翻新曾致唯一性索引
+    /// 逐查询 O(n) 重建。Cell 与 [`Self::invalidate_query_pos_index`] 同式
+    ///（&self 写点）。
+    content_rev: std::cell::Cell<u64>,
+    /// 刀127：进程级单调实例号（构造点铸造，见 [`DOC_INSTANCE_SEQ`]）。engine
+    /// 侧查询缓存键域用其做 `Document` 实例身份——重解析/换代必然换号，杜绝
+    /// Arc 地址复用与重解析 ABA 下的伪键命中（旧 node_count 指纹域的残留面）。
+    instance_id: u64,
 }
+
+/// [`Document::instance_id`] 的铸造序列（进程级单调；u64 回卷不可达）。
+static DOC_INSTANCE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 impl Document {
     /// 创建一个新的空文档。
@@ -217,6 +234,8 @@ impl Document {
             query_pos_index: std::cell::RefCell::new(HashMap::new()),
             selector_chain_cache: std::cell::RefCell::new(HashMap::new()),
             simple_selector_cache: std::cell::RefCell::new(HashMap::new()),
+            content_rev: std::cell::Cell::new(0),
+            instance_id: DOC_INSTANCE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         }
     }
 
@@ -254,6 +273,8 @@ impl Document {
             query_pos_index: std::cell::RefCell::new(HashMap::new()),
             selector_chain_cache: std::cell::RefCell::new(HashMap::new()),
             simple_selector_cache: std::cell::RefCell::new(HashMap::new()),
+            content_rev: std::cell::Cell::new(0),
+            instance_id: DOC_INSTANCE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         };
         // 重建 id 索引（builder 的 TreeSink 不维护 id_map；成本与旧实现（builder 的 TreeSink 不维护 id_map；成本与旧实现
         // create_element_with_qname 注册相同——O(E) 遍历 + 哈希插入）
@@ -1176,6 +1197,9 @@ impl Document {
             attr_name = elem.attr_name_effective(name).into_owned();
             elem.set_attribute(name, value);
 
+            // 刀127：内容属性进选择器匹配面 → 内容代际 bump（字段注记）。
+            self.content_rev.set(self.content_rev.get().wrapping_add(1));
+
             // 更新 id 映射
             if attr_name == "id" {
                 if let Some(old_id) = &old_value {
@@ -1208,6 +1232,9 @@ impl Document {
         if let Some(NodeKind::Element(elem)) = self.nodes.get_mut(id).map(|n| &mut n.kind) {
             attr_name = elem.attr_name_effective(name).into_owned();
             elem.remove_attribute(name);
+
+            // 刀127：内容属性进选择器匹配面 → 内容代际 bump（字段注记）。
+            self.content_rev.set(self.content_rev.get().wrapping_add(1));
 
             // 更新 id 映射
             if attr_name == "id"
@@ -2526,7 +2553,20 @@ impl Document {
     ///（新 NodeId 不入索引）无需失效；解析期写点在 builder 表（Document 尚未
     /// 构造）无需失效。索引是纯缓存，重算恢复，清空无语义风险。
     pub(crate) fn invalidate_query_pos_index(&self) {
+        // 刀127：内容代际同点 bump（选择器可观测面与位置索引同域，见字段注记）。
+        self.content_rev.set(self.content_rev.get().wrapping_add(1));
         self.query_pos_index.borrow_mut().clear();
+    }
+
+    /// 刀127：当前选择器可观测内容代际（bump 面见 [`Self::content_rev`] 字段注记）。
+    /// 纯只读快照，无失效语义。
+    pub fn content_rev(&self) -> u64 {
+        self.content_rev.get()
+    }
+
+    /// 刀127：进程级单调实例号（铸造面见 [`Self::instance_id`] 字段注记）。纯只读。
+    pub fn instance_id(&self) -> u64 {
+        self.instance_id
     }
 
     /// 回归钉测专用：位置索引当前父键条目数（0 = 已失效清空）。

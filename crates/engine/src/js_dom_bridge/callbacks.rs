@@ -658,22 +658,25 @@ pub fn bump_dom_view_gen() {
 /// 调用（需视图 doc 读 `node_count`）。
 fn uniq_sel_ctx(
     html: &Arc<Mutex<String>>,
-    m: &Arc<Mutex<Vec<DomMutation>>>,
+    _m: &Arc<Mutex<Vec<DomMutation>>>,
     doc: &zero_dom::Document,
     served_stale: bool,
 ) -> UniqSelCtx {
-    let (html_ptr, mut_count, drain_gen, view_gen, node_count) = (
+    // 刀127：token = (html Arc 指针, doc 实例号, drain/view 代, 内容代际)——
+    // 队列长度/slab 总数退出键域（逐变异翻新曾致唯一性索引逐查询 O(n) 重建，
+    // 见 [`UniqSelCtx`] 文档）；内容代际由 zero-dom 失效契约精确 bump。
+    let (html_ptr, doc_instance, drain_gen, view_gen, doc_rev) = (
         Arc::as_ptr(html) as usize,
-        m.lock().unwrap_or_else(|e| e.into_inner()).len(),
+        doc.instance_id(),
         MUT_DRAIN_GEN.load(Ordering::Relaxed) as u64,
         DOM_VIEW_GEN.load(Ordering::Relaxed) as u64,
-        doc.node_count(),
+        doc.content_rev(),
     );
     // stale 服务走隔离键域（t-p126 返修 DEF-1，见 [`UniqSelCtx`] 文档）。
     if served_stale {
-        UniqSelCtx::new_stale_served(html_ptr, mut_count, drain_gen, view_gen, node_count)
+        UniqSelCtx::new_stale_served(html_ptr, doc_instance, drain_gen, view_gen, doc_rev)
     } else {
-        UniqSelCtx::new(html_ptr, mut_count, drain_gen, view_gen, node_count)
+        UniqSelCtx::new(html_ptr, doc_instance, drain_gen, view_gen, doc_rev)
     }
 }
 
@@ -1173,19 +1176,15 @@ pub fn register_dom_callbacks(
                 return hit;
             }
             let payload = with_query_view_doc(&html, &m, |doc, served_stale| {
-                let (html_ptr, mut_count, drain_gen, view_gen, node_count) = (
-                    Arc::as_ptr(&html) as usize,
-                    count,
-                    drain_gen as u64,
-                    view_gen as u64,
-                    doc.node_count(),
-                );
+                // 刀127：ctx 键域与 uniq_sel_ctx 同步换 (doc 实例号, 内容代际)。
+                let (html_ptr, doc_instance, doc_rev) =
+                    (Arc::as_ptr(&html) as usize, doc.instance_id(), doc.content_rev());
                 let ctx = if served_stale {
                     // stale 服务走隔离键域（t-p126 返修 DEF-1）；外层 TAGGED_ALL_CACHE
-                    // 键为 PR #33 既有面（无 node_count/stale 维度），维持不动。
-                    UniqSelCtx::new_stale_served(html_ptr, mut_count, drain_gen, view_gen, node_count)
+                    // 键为 PR #33 既有面（无内容代际维度），维持不动。
+                    UniqSelCtx::new_stale_served(html_ptr, doc_instance, drain_gen as u64, view_gen as u64, doc_rev)
                 } else {
-                    UniqSelCtx::new(html_ptr, mut_count, drain_gen, view_gen, node_count)
+                    UniqSelCtx::new(html_ptr, doc_instance, drain_gen as u64, view_gen as u64, doc_rev)
                 };
                 query_all_tagged_list_doc_cached(doc, ctx, &sel)
             });

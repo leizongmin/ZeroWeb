@@ -1041,44 +1041,46 @@ fn unique_attr_anchor_ctx(doc: &Document, ctx: Option<UniqSelCtx>, node: NodeId)
 // ── t-p126 S1c：worker 查询物化的线程本地 memo（按视图代键）─────────────────
 /// worker 查询物化 memo 的视图代上下文（S1c）。
 ///
-/// 五元组与 `__zw_query_all_tagged` 的 TAGGED_ALL_CACHE 键同模式（html `Arc` 指针 +
-/// 变更数 + drain 代 + 视图代）+ `node_count` 内容指纹（S1d）。同 token ⇒
-/// `with_query_view_doc` 单条目视图缓存服务同一 `Document` 实例/内容，memo 命中与
-/// 重算逐值等价。跨页碰撞需 Arc 地址复用**且**单调计数器回卷（drain/view 代恒单调，
-/// 不可能）。
+/// 键域（刀127 重定义，2026-12-03）：html `Arc` 指针 + **`doc_instance`**（服务
+/// `Document` 进程级单调实例号，零-dom 构造点铸造）+ drain 代 + 视图代 +
+/// **`doc_rev`**（选择器可观测内容代际，见 [`Document::content_rev`]）。
+/// 同 token ⇒ 服务同一 `Document` 实例且选择器可观测内容未变，memo 命中与重算
+/// 逐值等价。实例号杜绝 Arc 地址复用/重解析 ABA（旧 `mut_count`+`node_count`
+/// 指纹域的残留面），代际仅兜条目换键重算。
 ///
-/// `node_count`（S1d）：文档节点总数 O(1) 指纹——防御「内容就地变化而四元组未动」
-/// 的漏 bump 写入面（callbacks.rs `MUT_DRAIN_GEN` 注记载的生产纪律例外类，r5010
-/// 形状实证：iadj 锚查询先于 mutation 入队（count=0）→ 直写 html 不 bump → drain
-/// 后 count 回 0 四元组复现而内容已变）。结构性变化（iadj/innerHTML 插删）必改
-/// node_count，此类全体 memo/index 一致失效；属性级就地变化仍依赖 bump 纪律（与
-/// TAGGED_ALL_CACHE 等既有缓存同剩余面）。以 [`Document::node_count`] 读取，回调
-/// 闭包内（拿到视图 doc 后）构建 ctx。
+/// 刀127 动机（wptfyi-dom Range-mutations-dataChange 整页 Timeout，s10k151）：
+/// 旧键含 `mut_count`（pending 队列长度）与 `node_count`（slab 总数）——重变异页
+/// 每 mutation（含不影响查询面的文本变异与 detached create）翻新 token，致
+/// [`DOC_UNIQ_INDEX`] 唯一性索引逐查询 O(n) 全量重建、`find_by_selector` 逐查询
+/// 全树走查（`[id="…"]` 形不经 primitive 门）——90s 窗实测 q 4.1ms/调 + gEBI
+/// 4.8ms/调 ≈ 42s 即此两乘数。新键只在**选择器可观测内容真实变化**时失效：
+/// 文本变异/detached 创建不再翻新；结构写点经 zero-dom 失效契约 bump、属性写点
+/// 就地 bump（精确失效，宁过勿漏语义不变）。
 ///
 /// `stale_served`（t-p126 返修 DEF-1）：条目是否由退避窗 stale 服务臂写入。stale
-/// 快照的 node_count 属旧内容，同 token 可被退避到期后等长换内容的新解析复现——
-/// 若 stale 与 fresh 共键，stale 期写入会把「有界过期」延长为无界（旧 slab
-/// NodeId 发给新文档）。布尔入键后两代条目天然隔离：stale 窗内重复查询仍 O(1)
+/// 快照属旧实例/旧内容，布尔入键后两代条目天然隔离：stale 窗内重复查询仍 O(1)
 /// 命中，退避到期 fresh 解析换键重算，互不可见。
 #[derive(Clone, Copy)]
 pub struct UniqSelCtx {
     html_ptr: usize,
-    mut_count: usize,
+    /// 服务 `Document` 进程级单调实例号（[`Document::instance_id`]）。
+    doc_instance: u64,
     drain_gen: u64,
     view_gen: u64,
-    node_count: usize,
+    /// 选择器可观测内容代际（[`Document::content_rev`]）。
+    doc_rev: u64,
     stale_served: bool,
 }
 
 impl UniqSelCtx {
     /// 模块内/测试构造（字段对外不透明；语义见结构体文档）。
-    pub(crate) fn new(html_ptr: usize, mut_count: usize, drain_gen: u64, view_gen: u64, node_count: usize) -> Self {
+    pub(crate) fn new(html_ptr: usize, doc_instance: u64, drain_gen: u64, view_gen: u64, doc_rev: u64) -> Self {
         Self {
             html_ptr,
-            mut_count,
+            doc_instance,
             drain_gen,
             view_gen,
-            node_count,
+            doc_rev,
             stale_served: false,
         }
     }
@@ -1087,17 +1089,17 @@ impl UniqSelCtx {
     /// 同 token 维度，但键域隔离——只服务/写入 stale 代条目。
     pub(crate) fn new_stale_served(
         html_ptr: usize,
-        mut_count: usize,
+        doc_instance: u64,
         drain_gen: u64,
         view_gen: u64,
-        node_count: usize,
+        doc_rev: u64,
     ) -> Self {
         Self {
             html_ptr,
-            mut_count,
+            doc_instance,
             drain_gen,
             view_gen,
-            node_count,
+            doc_rev,
             stale_served: true,
         }
     }
@@ -1108,16 +1110,17 @@ thread_local! {
     /// 一次走查；`__zw_query_match`/`__zw_get_attr` 等读回调的公共入口税）。S1d 起
     /// 原始字符集形态（`#id`/`tag.class`/`tag`）直查 [`DocUniqIndex`] O(1)，此 memo
     /// 只服务回落形态（nth-child 路径、属性/伪类复合等）。
-    static FIND_SEL_MEMO: std::cell::RefCell<HashMap<(usize, usize, u64, u64, usize, bool, String), Option<NodeId>>> =
+    static FIND_SEL_MEMO: std::cell::RefCell<HashMap<(usize, u64, u64, u64, u64, bool, String), Option<NodeId>>> =
         std::cell::RefCell::new(HashMap::new());
     /// (视图代, node) → 唯一选择器物化结果。页面回调每轮重复查询同一元素
     ///（github 每派发轮 347 监听器 × 相同 selector 集合），命中即零走查。
-    static UNIQ_NODE_MEMO: std::cell::RefCell<HashMap<(usize, usize, u64, u64, usize, bool, NodeId), Option<String>>> =
+    static UNIQ_NODE_MEMO: std::cell::RefCell<HashMap<(usize, u64, u64, u64, u64, bool, NodeId), Option<String>>> =
         std::cell::RefCell::new(HashMap::new());
-    /// S1d：按 token 单条目的文档唯一性索引（键 = [`UniqSelCtx`] 五元组）——同
-    /// token ⇒ `with_query_view_doc` 服务同一 `Document` 内容 ⇒ 索引计数/首匹配与
-    /// 逐查询走查逐值等价。首门调用时 O(n) 走查建一次，此后门查 O(1)。
-    static DOC_UNIQ_INDEX: std::cell::RefCell<Option<((usize, usize, u64, u64, usize, bool), std::rc::Rc<DocUniqIndex>)>> =
+    /// S1d：按 token 单条目的文档唯一性索引（键 = [`UniqSelCtx`] token 前六元）——
+    /// 同 token ⇒ `with_query_view_doc` 服务同一 `Document` 实例且选择器可观测内容
+    /// 未变 ⇒ 索引计数/首匹配与逐查询走查逐值等价。首门调用时 O(n) 走查建一次，
+    /// 此后门查 O(1)；刀127 起内容代际精确失效，重变异页不再逐查询重建。
+    static DOC_UNIQ_INDEX: std::cell::RefCell<Option<((usize, u64, u64, u64, u64, bool), std::rc::Rc<DocUniqIndex>)>> =
         const { std::cell::RefCell::new(None) };
 }
 
@@ -1133,10 +1136,10 @@ pub fn find_by_selector_cached(doc: &Document, ctx: UniqSelCtx, selector: &str) 
     }
     let key = (
         ctx.html_ptr,
-        ctx.mut_count,
+        ctx.doc_instance,
         ctx.drain_gen,
         ctx.view_gen,
-        ctx.node_count,
+        ctx.doc_rev,
         ctx.stale_served,
         selector.to_string(),
     );
@@ -1192,10 +1195,10 @@ fn primitive_find_by_selector(doc: &Document, ctx: UniqSelCtx, selector: &str) -
 pub fn unique_selector_for_node_cached(doc: &Document, ctx: UniqSelCtx, node: NodeId) -> Option<String> {
     let key = (
         ctx.html_ptr,
-        ctx.mut_count,
+        ctx.doc_instance,
         ctx.drain_gen,
         ctx.view_gen,
-        ctx.node_count,
+        ctx.doc_rev,
         ctx.stale_served,
         node,
     );
@@ -1246,10 +1249,10 @@ struct DocUniqIndex {
 fn doc_uniq_index(doc: &Document, ctx: UniqSelCtx) -> std::rc::Rc<DocUniqIndex> {
     let token = (
         ctx.html_ptr,
-        ctx.mut_count,
+        ctx.doc_instance,
         ctx.drain_gen,
         ctx.view_gen,
-        ctx.node_count,
+        ctx.doc_rev,
         ctx.stale_served,
     );
     if let Some(hit) = DOC_UNIQ_INDEX.with(|m| {

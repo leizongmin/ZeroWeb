@@ -3156,7 +3156,7 @@
   // 拖拽（audio/video 非默认可拖拽——html/editing/dnd dom/draggable.html video 案实证）。供 `draggable`
   // getter 在 auto 状态下求值（true/false 关键字未命中时）。
   function _defaultDraggable(sel, handle) {
-    var tag = _realTag(sel, handle);
+    var tag = _zwTagFast(sel, handle);
     if (tag === 'IMG') return true;
     if (tag === 'A') {
       return (handle
@@ -3172,7 +3172,7 @@
   // 非 INPUT/BUTTON → null（caller 回落通用字符串反射）。表单库 switch(input.type) 高频。
   var _INPUT_TYPE_KEYWORDS = ' button checkbox color date datetime-local email file hidden image month number password radio range reset search submit tel text time url week ';
   function _reflectedTypeEnum(sel, handle) {
-    var tag = _realTag(sel, handle);
+    var tag = _zwTagFast(sel, handle);
     if (tag !== 'INPUT' && tag !== 'BUTTON') return null;
     var raw = handle
       ? __zw_get_attr_handle(handle, 'type')
@@ -10256,7 +10256,7 @@
         if (baseRecord.type === 'attributes') {
           var _an109 = String(baseRecord.attributeName || '').toLowerCase();
           if ((_an109 === 'src' || _an109 === 'href' || _an109 === 'xlink:href')
-              && typeof _realTag === 'function' && _realTag(sel, handle) === 'SCRIPT'
+              && typeof _realTag === 'function' && _zwTagFast(sel, handle) === 'SCRIPT'
               && typeof _makeProxy === 'function') {
             // s117（html-semantics M2 切片 117）：sel 形非空体跳过——架构约束：
             // 写流面（part06 __zwDocWriteRunFace）执行的内联脚本是回放重建 plain
@@ -10293,7 +10293,7 @@
           // hasAttribute 区分加/删（删不恢复 force async）。
           // https://html.spec.whatwg.org/multipage/scripting.html#concept-script-force-async
           if (_an109 === 'async'
-              && typeof _realTag === 'function' && _realTag(sel, handle) === 'SCRIPT'
+              && typeof _realTag === 'function' && _zwTagFast(sel, handle) === 'SCRIPT'
               && typeof _makeProxy === 'function') {
             try {
               if (_makeProxy(sel, handle).hasAttribute('async')) {
@@ -10306,7 +10306,7 @@
             } catch (_eS110aa) {}
           }
         } else if (baseRecord.type === 'childList') {
-          if (typeof _realTag === 'function' && _realTag(sel, handle) === 'SCRIPT'
+          if (typeof _realTag === 'function' && _zwTagFast(sel, handle) === 'SCRIPT'
               && typeof _makeProxy === 'function') {
             _zwScriptMaybeStartDynamic(_makeProxy(sel, handle));
           }

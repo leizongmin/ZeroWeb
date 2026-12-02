@@ -608,7 +608,8 @@
   function _zwHidAllMap() {
     if (typeof __zw_handle_for_selector_all !== 'function') return null;
     var _haGen = (typeof globalThis._zwApplyGeneration === 'function') ? globalThis._zwApplyGeneration() : 0;
-    var _haAdded = (typeof _zwPendingAdded !== 'undefined' && _zwPendingAdded) ? _zwPendingAdded.length : 0;
+    // 刀127：pending 章从数组 length 换活性代际（墓碑化后 length 冻结窗 stale）。
+    var _haAdded = (typeof _zwPAGen !== 'undefined') ? _zwPAGen : 0;
     var _haRemoved = (typeof _zwPendingRemoved !== 'undefined' && _zwPendingRemoved) ? _zwPendingRemoved.length : 0;
     if (_zwHidAllCache && _zwHidAllCache.gen === _haGen
         && _zwHidAllCache.added === _haAdded && _zwHidAllCache.removed === _haRemoved) {
@@ -7675,7 +7676,9 @@
     var _cache = { stamp: null, plen: -1, ceil: -2, out: [] };
     return _liveQueryCollection(null, function () {
       var _stamp = (typeof __zw_dom_view_stamp === 'function') ? String(__zw_dom_view_stamp() || '') : '';
-      var _plen = (typeof _zwPendingAdded !== 'undefined' && _zwPendingAdded) ? _zwPendingAdded.length : 0;
+      // 刀127：pending 章换活性代际（集合输出含 pending 命中，墓碑冻结 length 会
+      // stale 返回已移除节点）。
+      var _plen = (typeof _zwPAGen !== 'undefined') ? _zwPAGen : 0;
       var _ceil = (typeof globalThis.__zwParseCeiling === 'number') ? globalThis.__zwParseCeiling : -1;
       if (_stamp && _cache.stamp === _stamp && _cache.plen === _plen && _cache.ceil === _ceil) return _cache.out;
       var out = [];
@@ -7820,22 +7823,27 @@
       // WPT pointer-event-document-move 的 `test_driver.click(document.querySelector('p'))`
       // 在 await 前求值（append 同 turn），null → "no stable selector"。
       var tagM = /^[A-Za-z][\w-]*$/.exec(String(sel || ''));
-      if (tagM && typeof _zwPendingAdded !== 'undefined' && _zwPendingAdded.length) {
+      if (tagM && typeof _zwPendByTag !== 'undefined') {
         var wantTag = String(sel).toUpperCase();
-        for (var _r145p = 0; _r145p < _zwPendingAdded.length; _r145p++) {
-          var _r145n = _zwPendingAdded[_r145p];
-          if (!_r145n || _r145n.nodeType !== 1) continue;
-          // R346：in-doc 门——createElement-only（从未 append）的孤儿不在文档中，spec 查询
-          // 不可见（WPT Event-dispatch-on-disabled-elements：sync tests 留下 16 个孤儿
-          // button/input，孤儿排在 _zwPendingAdded 首部 → 派发脚本 querySelector 命中孤儿
-          // → 事件派到无 listener 的元素 → 链卡死）。R54/R120 的 `_zwMutationInDoc` 门同源；
-          // R5331 解析插入产物经 `_zwSelPendingParent` 槽锚点放行（`_zwPendingNodeInDoc`）。
-          try {
-            if (!_zwPendingNodeInDoc(_r145n)) continue;
-          } catch (_e346g) {}
-          try {
-            if (String(_r145n.tagName) === wantTag) return _r145n;
-          } catch (_e145p) {}
+        // 刀127：纯 tag 兜底走 per-tag 索引（登记/摘除 O(1)——invalidate addFlat 登记点
+        // 与 R52/K3/s143 剔除点维护，见 part05 声明注记）。旧实现全表扫：每条目
+        // nodeType + `_zwPendingNodeInDoc` 上行 walk（µs 级），孤儿条目（R346 注：
+        // detachedDiv 系每 setup +15、永不移除）使扫描随页线性涨（k127 scale1 实测
+        // querySelector('p') 6→91ms/20 调）。R346 in-doc 门语义等价保留：索引**只收
+        // 登记时过 `_zwPendingNodeInDoc` 门的条目**（判定从每查询付变登记付一次）；
+        // R5331 解析产物槽锚点放行同门同源。墓碑/脱离条目经 R52 剔除已出索引；Set
+        // 迭代序 = 登记序 ≈ 旧数组序（splice 尾插语义一致）。
+        var _r145set = _zwPendByTag.get(wantTag);
+        if (_r145set && _r145set.size) {
+          var _r145hit = null;
+          _r145set.forEach(function (_r145n) {
+            if (_r145hit) return;
+            if (!_r145n || _r145n.nodeType !== 1) return;
+            try {
+              if (String(_r145n.tagName) === wantTag) _r145hit = _r145n;
+            } catch (_e145p) {}
+          });
+          if (_r145hit) return _r145hit;
         }
       }
       // R3902b：compound 形态（tag/attr 组合，如 `input[type=text]`）的 pending 回落——
@@ -7859,6 +7867,8 @@
           for (var _r3902bi = 0; _r3902bi < _zwPendingAdded.length; _r3902bi++) {
             var _r3902bn = _zwPendingAdded[_r3902bi];
             if (!_r3902bn || _r3902bn.nodeType !== 1) continue;
+            // 刀127：墓碑跳过（数组占位保留，活性面已剔）。
+            if (_zwHCDeadSet && _zwHCDeadSet.has(_r3902bn)) continue;
             try {
               // R5331：解析插入产物（无 sel/handle、仅 `_zwSelPendingParent` 槽）经挂载点
               // 爬升放行；createElement 孤儿仍被排除（R346 语义不变）。
@@ -8110,9 +8120,41 @@
       // id="has two spaces"」的锚查找根因）。spec getElementById = 精确 id 匹配
       //（树序），不经选择器解析——选择器面失败回落 [id] 枚举精确比对（R125
       // pending-removed/祖先移除门同面适用）。
+      // 刀127：主查走 base-only `__zw_query_match`（querySelector 首查臂同源）——嵌套
+      // document.querySelector 对 host miss 会继续落 R145/R3902b pending 全表扫描
+      //（`[id=…]` 带 '[' 恒触发 R3902b 全 pending 逐条 `_zwPendingNodeInDoc` 上行
+      // walk）——gEBI 每调一次全价（k127 scale1 实测 7→82ms/20 调，随 pending 线性涨，
+      // 第 2 鲸主体）。本函数后续臂（R125 override 表 → pending-id 索引 → pending 子树
+      // 扫）已完整覆盖 pending 命中面，嵌套查询的 pending 臂纯冗余。stale 门链（s81 id
+      // 约束/k39ac attr 复验/s44 pendingRemoved 剔除 + SIH 分派门）逐字对齐
+      // querySelector 首查位点，hit 语义不变。id 含选择器语法外字符（M2-S7）时
+      // `_g127weird` 走 [id] 枚举精确比对（原 throw→enum 臂，改判据触发——轻解析对
+      // 不可解析 sel 返 null 与「无命中」不可区分，以字符域保守近似）。
+      var _g127weird = idText !== '' && !/^[\w-]*$/.test(idText);
+      var _g127sel = '[id="' + idText.replace(/"/g, '\\"') + '"]';
+      var _g127hit = null;
       try {
-        hit = globalThis.document.querySelector('[id="' + idText.replace(/"/g, '\\"') + '"]');
-      } catch (_eIdSel) {
+        _g127hit = (globalThis.__zwSihLocalView === true && typeof __zw_query_match_sih === 'function')
+          ? __zw_query_match_sih(_g127sel) : __zw_query_match(_g127sel);
+        // s81：id 约束 stale 剔除（querySelector 同位点——改名后 base 命中旧 id 须弃）。
+        if (_g127hit && _zwSelIdConstraint) {
+          var _g127s81 = _zwSelIdConstraint(_g127sel);
+          if (_g127s81 && _zwIdConViolated(_g127hit, _g127s81)) _g127hit = null;
+        }
+        // 刀㊴：末位复合段 [attr] 谓词 lw 复验（querySelector 同位点）。
+        if (_g127hit && _zwHostAttrConstraint) {
+          var _g127ac = _zwHostAttrConstraint(_g127sel);
+          if (_g127ac && _zwAttrConViolated(_zwQueryWrapIdentity(_g127hit), _g127ac)) _g127hit = null;
+        }
+        // slice44/slice45：pendingRemoved 剔除（querySelector 同位点；首命中被剔时本
+        // 函数后续臂仍按树序近似找下一候选——原嵌套查询的 query_all 复查臂语义由
+        // override/pending-id 索引臂承接）。
+        if (_g127hit && _zwPendingRemoved.length) {
+          try { if (_zwHitPendingRemoved(_g127hit)) _g127hit = null; } catch (_eG44) {}
+        }
+      } catch (_eIdSel) { _g127hit = null; }
+      hit = _g127hit ? _zwQueryWrapIdentity(_g127hit) : null;
+      if (!hit && _g127weird) {
         try {
           var _zwIdAll = globalThis.document.querySelectorAll('[id]');
           for (var _zwIdI = 0; _zwIdI < _zwIdAll.length; _zwIdI++) {
@@ -8236,6 +8278,8 @@
       }
       for (var i = _zwPendingAdded.length - 1; i >= 0; i--) {
         var cand = _zwPendingAdded[i];
+        // 刀127：墓碑跳过（消零条目已出活性面/id 索引，数组占位不复活）。
+        if (cand && _zwHCDeadSet && _zwHCDeadSet.has(cand)) continue;
         // R125：in-document 门同 pending-ID 索引路径（detached 容器子树不可见）。
         var cSel = cand && cand.__zwSelector ? cand.__zwSelector : null;
         var cH = cand && cand.__zwHandle ? cand.__zwHandle : null;
@@ -8463,6 +8507,9 @@
         for (var pi = 0; pi < _zwPendingAdded.length; pi++) {
           var pn161 = _zwPendingAdded[pi];
           if (!pn161 || pn161.nodeType !== 1) continue;
+          // 刀127：墓碑跳过（本臂无 R346 in-doc 门、含 detached 命中面，不走 in-doc
+          // tag 索引；数组占位由印记剔除）。
+          if (_zwHCDeadSet && _zwHCDeadSet.has(pn161)) continue;
           try {
             if (String(pn161.tagName) !== wantTag161) continue;
             var k161 = null;
@@ -8506,6 +8553,8 @@
           for (var pj3902b = 0; pj3902b < _zwPendingAdded.length; pj3902b++) {
             var pn3902b = _zwPendingAdded[pj3902b];
             if (!pn3902b || pn3902b.nodeType !== 1) continue;
+            // 刀127：墓碑跳过（数组占位保留，活性面已剔）。
+            if (_zwHCDeadSet && _zwHCDeadSet.has(pn3902b)) continue;
             try {
               if (typeof _zwMutationInDoc === 'function'
                   && !_zwMutationInDoc(pn3902b.__zwSelector, pn3902b.__zwHandle)) continue;
@@ -8651,7 +8700,8 @@
       var _cache = { stamp: null, plen: -1, out: [] };
       var r = _liveQueryCollection(null, function () {
         var _stamp = (typeof __zw_dom_view_stamp === 'function') ? String(__zw_dom_view_stamp() || '') : '';
-        var _plen = (typeof _zwPendingAdded !== 'undefined' && _zwPendingAdded) ? _zwPendingAdded.length : 0;
+        // 刀127：pending 章换活性代际（同 _zwDocHtmlNsColl）。
+        var _plen = (typeof _zwPAGen !== 'undefined') ? _zwPAGen : 0;
         if (_stamp && _cache.stamp === _stamp && _cache.plen === _plen) return _cache.out;
         var cur = _zwDocAllElements();
         var o = [];
@@ -18197,10 +18247,28 @@
     // 超容覆盖最旧（长测试序列里最旧 range 已不可达，调整 dead range
     // 无副作用）。`_zwAdjustRangesForData` 在 part03 的 CharacterData 方法
     // 面消费（跨 part 经 globalThis 交付）。
+    // 刀127（wptfyi-dom s10k152，2026-12-02）：登记改 **WeakRef**＋摊销压实——旧裸
+    // 引用表把「页面已弃持的 range」强钉到 8192 满员：Range-mutations dataChange/
+    // replaceData 每测建 2+ range 即弃（局部变量），表恒满员，R260/R262/R263 adjust
+    // 预筛每变异全表走查 × 每条目 dead352/preNode 键读（proxy get trap 全链，
+    // 0.5-1.7µs/读）＝真页尾段 ~368ms/测（600s 看门狗只跑完 1,627/1,628 测的二次
+    // 总量主体）。WeakRef 后页面弃持的 range 经 GC deref() 为 undefined：对不可达
+    // range 停止调整不可观测（同超容 shift-drop 语义类，且以 GC 可达性精确划界——
+    // 页面/Selection 仍持有的 range 强可达，调整不受影响）。压实：入表时首槽已死
+    // 即一次性保序滤除死 WeakRef（摊销 O(表)/次，防死占位把走查钉在满员）。
     try {
       if (!globalThis.__zwLiveRanges) globalThis.__zwLiveRanges = [];
-      globalThis.__zwLiveRanges.push(r183);
-      if (globalThis.__zwLiveRanges.length > 8192) globalThis.__zwLiveRanges.shift();
+      var _r260lr = globalThis.__zwLiveRanges;
+      _r260lr.push(typeof WeakRef === 'function' ? new WeakRef(r183) : r183);
+      if (_r260lr.length > 8192) {
+        _r260lr.shift();
+      } else if (_r260lr.length > 4096 && typeof _r260lr[0].deref === 'function'
+          && !_r260lr[0].deref()) {
+        globalThis.__zwLiveRanges = _r260lr.filter(function (wr260) {
+          if (!wr260 || typeof wr260.deref !== 'function') return true; // 裸引用防御保留
+          return wr260.deref() != null;
+        });
+      }
     } catch (_eR260lr) {}
     // 刀87（wptfyi-dom must-inherit）：Range 实例 own 遮蔽伪装（52 行 F）。重指闭包
     // 变量——R183 活性 getter/方法闭包读 r183，重指后经 proxy 透传读同一数据槽。
@@ -26301,7 +26369,7 @@
   // headless 无真滑块 UI，此为该默认动作的语义近似（pointerevent_range_input 面）。
   function _zwIsRangeInput(sel, handle) {
     try {
-      if (_realTag(sel, handle) !== 'INPUT') return false;
+      if (_zwTagFast(sel, handle) !== 'INPUT') return false;
       var t = String((handle ? __zw_get_attr_handle(handle, 'type') : __zw_get_attr(sel, 'type')) || '').toLowerCase();
       return t === 'range';
     } catch (_e18r) { return false; }
@@ -28311,6 +28379,8 @@ function _zwRegisterTextEl(el, handle, sel, text) {
         try { _k19elHdl = el.__zwHandle; } catch (_eK19eh) {}
         for (var _k19ri = 0; _k19ri < _k19regs.length; _k19ri++) {
           var _k19rg = _k19regs[_k19ri];
+          // 刀127：WeakRef 解引用（part06 _makeRange 写者注记）。
+          if (_k19rg && typeof _k19rg.deref === 'function') _k19rg = _k19rg.deref();
           if (!_k19rg) continue;
           var _k19adj = function (_k19which) {
             var _k19c = _k19which === 's' ? _k19rg.startContainer : _k19rg.endContainer;
