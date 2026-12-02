@@ -569,3 +569,6 @@ include!("js_dom_bridge_tests/part208_k122_registries_clone_pins.rs");
 // 刀122b（wptfyi-dom s10k143）：importNode options 字典＋registry 重钉/升级/pin
 // 配对走查钉面（面注释见文件头）。
 include!("js_dom_bridge_tests/part209_k122b_importnode_pins.rs");
+// 刀122c（wptfyi-dom s10k144）：innerHTML 重建臂 createElement option 域传递＋
+// 模板 contents null 域＋R90 getPrototypeOf trap 槽门钉面（面注释见文件头）。
+include!("js_dom_bridge_tests/part210_k122c_regtrap_pins.rs");

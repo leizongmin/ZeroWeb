@@ -31162,7 +31162,17 @@
         try { el = globalThis.document.createElementNS(_k13Ns, _k13Local); }
         catch (_eK13cEns) { el = globalThis.document.createElement(tag); }
       } else {
-        el = globalThis.document.createElement(tag);
+        // 刀122c（wptfyi-dom s10k144）：重建产物按 fragment 解析上下文域创建——scoped
+        // 实例经 createElement option 走既有条目表升级（_ceRunCtor 全语义：章/原型/
+        // 初始 attr 派发，s9-registries 刀①同臂）；null 印记经显式 null option 抑制
+        // 全局升级（刀⑧续 31217 FIXME 钉面落地：Element-innerHTML null 容器面／
+        // ShadowRoot-innerHTML 模板 contents 面断言 NOT upgraded）。undefined＝缺省
+        // 域（主文档解析/克隆/adopt 重建面）零 delta 走原 plain 调用。
+        // https://github.com/whatwg/html/issues/10854
+        el = (ctxReg === undefined)
+          ? globalThis.document.createElement(tag)
+          : globalThis.document.createElement(tag,
+              { customElementRegistry: (ctxReg === _ZW_CE_NULL_REG) ? null : ctxReg });
       }
       if (ctxReg !== undefined && typeof _zwCeElRegSlots !== 'undefined') {
         try { _zwCeElRegSlots.set(el, ctxReg); } catch (_eK8cReb) {}
@@ -31205,8 +31215,15 @@
         }
       } catch (_eAts) {}
       var kids = node.childNodes || [];
+      // 刀122c（wptfyi-dom s10k144）：TEMPLATE 子树 contents 域 null——本地视图约定
+      // 模板 childNodes 即 contents（R167），spec contents owner document 无 browsing
+      // context → 文档 registry null（模板自身槽不泄 contents，嵌套模板递归同域）。
+      // ShadowRoot-innerHTML 模板 contents 面（constructor 'HTMLElement'＋registry
+      // null 断言）。模板元素自身仍按 ctxReg 域重建（上行 31248）。
+      // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+      var _k122cIsTpl = String(node.tagName || '').toUpperCase() === 'TEMPLATE';
       for (var j = 0; j < kids.length; j++) {
-        var ck = _wcRebuildAsHandle(kids[j], ctxReg);
+        var ck = _wcRebuildAsHandle(kids[j], _k122cIsTpl ? _ZW_CE_NULL_REG : ctxReg);
         if (ck) el.appendChild(ck);
       }
       // 刀②续（s10-registries DC-2，2026-11-24）：源 plain 节点带声明式 shadow root

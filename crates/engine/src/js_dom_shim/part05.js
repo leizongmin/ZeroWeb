@@ -1973,6 +1973,40 @@
             }
           }
           var _r90Ctor = (!_k119SvgNsEl) ? globalThis.customElements.get(_r90Tag) : null;
+          // 刀122c（wptfyi-dom s10k144）：显式 own 槽优先于全局原型路由（spec
+          // concept-create-element／fragment 解析 appropriate registry——effective
+          // registry 恒 own 槽显式值，无全局回落）：null 印记（createElement 显式
+          // null／重建 null 域产物／null 域 DSR）与 scoped 实例印不得被 R90 全局
+          // ctor 原型路由劫持（探针 P5/P4/P7 实证路由绕过 null 印——Element-innerHTML
+          // null 容器面／ShadowRoot-innerHTML 模板 contents 面断言 NOT upgraded）。
+          // scoped 真升级原型经 _zwUserProto（1894）优先返回，本门只阻断错误的全局
+          // 回落（未升级 scoped tag 落 HTMLElement 链）。文档默认全局印与无槽保持
+          // 既有路由零变化；门＝scoped 活性或 parse 印章页（plain 页零查表零行为
+          // 变化）。咨询域含 _r90Ctor=null 的 hyphen 名（全局查无定义的 scoped-only
+          // 定义候选/从未定义候选——diag A/B DUMP 定谳首版门挂 _r90Ctor 真值分支
+          // 漏此域落 unknown 桶；spec valid custom element name 未升级候选原型
+          // HTMLElement 恒成立，非 hyphen 名不进门保持 unknown 桶零变化）。
+          // _proxyCache 消零 purge 窗口自愈（fail-open 旧行为）。
+          // https://github.com/whatwg/html/issues/10854
+          if ((globalThis.__zwCeScopedActive
+              || (typeof _zwCePageHasParseStamp === 'function' && _zwCePageHasParseStamp()))
+              && (_r90Ctor || _r90Tag.indexOf('-') >= 0)) {
+            var _k122cPx = (_proxyCache && _proxyCache[key]) || null;
+            var _k122cSlot;
+            try { _k122cSlot = (_k122cPx && typeof _zwCeElRegSlots !== 'undefined')
+              ? _zwCeElRegSlots.get(_k122cPx) : undefined; } catch (_eK122cGp) { _k122cSlot = undefined; }
+            if (_k122cSlot !== undefined
+                && (_zwCeIsRegNullMark(_k122cSlot) || _k122cSlot !== globalThis.customElements)) {
+              // hyphen 名（合法 CE 名形状）建前/未升级落 HTMLElement（spec valid
+              // custom element name 元素接口 HTMLElement——ShadowRoot-innerHTML 模板
+              // contents 面 constructor 'HTMLElement' 断言；非 hyphen 名不进门保持
+              // HTMLUnknownElement 桶——同页 'someelement' unknown face）。
+              if (_r90Tag.indexOf('-') >= 0 && _gp.HTMLElement && _gp.HTMLElement.prototype) {
+                return _gp.HTMLElement.prototype;
+              }
+              _r90Ctor = null;
+            }
+          }
           if (typeof _r90Ctor === 'function' && _r90Ctor.prototype) return _r90Ctor.prototype;
         }
         if (_gp.HTMLElement && _gp.HTMLElement.prototype) {
