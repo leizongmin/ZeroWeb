@@ -2838,6 +2838,18 @@ fn apply_abspos_stretch_arm(
 ///   不改自身——同 `margin-top` 臂合并处理（对后续兄弟加 top+bottom px 合差）。
 ///
 /// taffy 已把百分比部分应用到同一字段，故 diff = px 部分本身（% 基准 = 父内容宽/高）。
+/// calc 树是否含 min()/max()/clamp() 数学函数节点（k237 used 期全式求值臂判据）。
+fn calc_expr_has_min_max_clamp(expr: &zero_css_parser::values::CalcExpr) -> bool {
+    use zero_css_parser::values::CalcExpr;
+    match expr {
+        CalcExpr::Min(_) | CalcExpr::Max(_) | CalcExpr::Clamp { .. } => true,
+        CalcExpr::BinaryOp(l, _, r) => calc_expr_has_min_max_clamp(l) || calc_expr_has_min_max_clamp(r),
+        CalcExpr::UnaryOp(_, inner) => calc_expr_has_min_max_clamp(inner),
+        CalcExpr::BinaryMathOp(_, a, b) => calc_expr_has_min_max_clamp(a) || calc_expr_has_min_max_clamp(b),
+        _ => false,
+    }
+}
+
 pub(super) fn apply_calc_margin_adjustments(root: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
     for i in 0..root.children.len() {
         let (px_left, px_top, px_bottom) = {
@@ -2853,11 +2865,32 @@ pub(super) fn apply_calc_margin_adjustments(root: &mut LayoutBox, styles: &HashM
             {
                 continue;
             }
+            // 数学函数（min/max/clamp）含 % 形 used 期全式求值基 = 本父 content
+            // 宽（margin-% 基准，CSS2 §8.3 四属性一律相对包含块 inline size）；
+            // converter 侧 extract_calc_percentage 对数学函数形返 None（taffy 基
+            // 0），diff = 全式值。求值公式与 gCS margin echo
+            //（engine computed_style_margins 同 parent_length 基）同源。
+            // https://drafts.csswg.org/css-values-4/#comp-func
+            let cb_width = f64::from(root.content_width);
+            let font_size_px = zero_style_system::computed::resolve_length(
+                &style.font_size,
+                zero_style_system::computed::ROOT_FONT_SIZE,
+                None,
+                None,
+            );
             let calc_px = |value: &LengthValue| -> Option<f64> {
-                match value {
-                    LengthValue::Calc(expr) => extract_calc_percentage_and_offset(expr).map(|(_, px)| px),
-                    _ => None,
+                let LengthValue::Calc(expr) = value else {
+                    return None;
+                };
+                if calc_expr_has_min_max_clamp(expr) {
+                    let ctx = zero_css_parser::values::CalcContext {
+                        parent_length: Some(cb_width),
+                        font_size: Some(font_size_px),
+                        ..Default::default()
+                    };
+                    return zero_css_parser::values::eval_calc_with_context(expr, &ctx);
                 }
+                extract_calc_percentage_and_offset(expr).map(|(_, px)| px)
             };
             let px_left = calc_px(&style.margin_left).unwrap_or(0.0);
             let px_top = calc_px(&style.margin_top).unwrap_or(0.0);
@@ -9001,5 +9034,135 @@ mod k193_fg_base_pin_tests {
             cb_box.children[0].height, 50.0,
             "内容 50 < CB 100＝cap 不上调（防过度钳）"
         );
+    }
+}
+
+/// k237（css-values-4 §comp-func used 求值时机）：min/max/clamp 含 % margin 的
+/// used 期全式求值臂——converter 对数学函数形返 None（taffy 基 0），本臂按父
+/// content 宽全式求值补齐；纯 P%±Npx 形走既有 extract 差值臂恒等。
+/// minmax-length-percent-serialize used 桶驱动（min(20px, 10%) @CB 100 → 10px）。
+#[cfg(test)]
+mod k237_margin_minmax_used_tests {
+    use super::*;
+    use zero_css_parser::values::{CalcExpr, CalcOp};
+
+    fn margin_style(margin_left: LengthValue) -> ComputedStyle {
+        let mut s = ComputedStyle::default();
+        s.margin_left = margin_left;
+        s
+    }
+
+    fn block_child(id: NodeId) -> LayoutBox {
+        LayoutBox {
+            node_id: Some(id),
+            is_block_level: true,
+            width: 50.0,
+            content_width: 50.0,
+            height: 20.0,
+            content_height: 20.0,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn min_max_pct_margin_fully_evaluated_at_cb_width() {
+        let mut doc = Document::new();
+        let parent_id = doc.create_element("div");
+        let child_id = doc.create_element("div");
+        doc.append_child(doc.root(), parent_id).unwrap();
+        doc.append_child(parent_id, child_id).unwrap();
+        let mut styles = HashMap::new();
+        styles.insert(parent_id, ComputedStyle::default());
+        // min(20px, 10%) @CB 100 → 10（% 臂胜出）。
+        styles.insert(
+            child_id,
+            margin_style(LengthValue::Calc(Box::new(CalcExpr::Min(vec![
+                CalcExpr::Length(LengthValue::Px(20.0)),
+                CalcExpr::Length(LengthValue::Percentage(10.0)),
+            ])))),
+        );
+        let mut parent_box = LayoutBox {
+            node_id: Some(parent_id),
+            width: 100.0,
+            content_width: 100.0,
+            height: 40.0,
+            content_height: 40.0,
+            ..Default::default()
+        };
+        parent_box.children = vec![block_child(child_id)];
+        apply_calc_margin_adjustments(&mut parent_box, &styles);
+        assert_eq!(parent_box.children[0].x, 10.0, "min(20px, 10%) @CB 100 = 10px");
+    }
+
+    #[test]
+    fn minmax_pct_em_margin_eval_with_font() {
+        let mut doc = Document::new();
+        let parent_id = doc.create_element("div");
+        let child_id = doc.create_element("div");
+        doc.append_child(doc.root(), parent_id).unwrap();
+        doc.append_child(parent_id, child_id).unwrap();
+        let mut styles = HashMap::new();
+        styles.insert(parent_id, ComputedStyle::default());
+        // min(10% + 30px, 5em + 5%) @CB 100/font 16 → min(40, 85) = 40。
+        styles.insert(
+            child_id,
+            margin_style(LengthValue::Calc(Box::new(CalcExpr::Min(vec![
+                CalcExpr::BinaryOp(
+                    Box::new(CalcExpr::Length(LengthValue::Percentage(10.0))),
+                    CalcOp::Add,
+                    Box::new(CalcExpr::Length(LengthValue::Px(30.0))),
+                ),
+                CalcExpr::BinaryOp(
+                    Box::new(CalcExpr::Length(LengthValue::Em(5.0))),
+                    CalcOp::Add,
+                    Box::new(CalcExpr::Length(LengthValue::Percentage(5.0))),
+                ),
+            ])))),
+        );
+        let mut parent_box = LayoutBox {
+            node_id: Some(parent_id),
+            width: 100.0,
+            content_width: 100.0,
+            height: 40.0,
+            content_height: 40.0,
+            ..Default::default()
+        };
+        parent_box.children = vec![block_child(child_id)];
+        apply_calc_margin_adjustments(&mut parent_box, &styles);
+        assert_eq!(
+            parent_box.children[0].x, 40.0,
+            "min(10% + 30px, 5em + 5%) @CB 100 = 40px"
+        );
+    }
+
+    #[test]
+    fn plain_pct_px_margin_extract_path_unchanged() {
+        let mut doc = Document::new();
+        let parent_id = doc.create_element("div");
+        let child_id = doc.create_element("div");
+        doc.append_child(doc.root(), parent_id).unwrap();
+        doc.append_child(parent_id, child_id).unwrap();
+        let mut styles = HashMap::new();
+        styles.insert(parent_id, ComputedStyle::default());
+        // calc(10% + 30px) 走既有 extract 差值臂（px 部分补齐），新臂不劫持。
+        styles.insert(
+            child_id,
+            margin_style(LengthValue::Calc(Box::new(CalcExpr::BinaryOp(
+                Box::new(CalcExpr::Length(LengthValue::Percentage(10.0))),
+                CalcOp::Add,
+                Box::new(CalcExpr::Length(LengthValue::Px(30.0))),
+            )))),
+        );
+        let mut parent_box = LayoutBox {
+            node_id: Some(parent_id),
+            width: 100.0,
+            content_width: 100.0,
+            height: 40.0,
+            content_height: 40.0,
+            ..Default::default()
+        };
+        parent_box.children = vec![block_child(child_id)];
+        apply_calc_margin_adjustments(&mut parent_box, &styles);
+        assert_eq!(parent_box.children[0].x, 30.0, "calc(10% + 30px) px 差值臂恒等");
     }
 }

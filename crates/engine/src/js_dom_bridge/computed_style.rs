@@ -2902,29 +2902,57 @@ pub(super) fn calc_computed_to_css(expr: &CalcExpr, font_size_px: f64, sibling: 
     {
         let mut outs = Vec::with_capacity(args.len());
         for a in args {
-            outs.push(calc_computed_to_css(a, font_size_px, sibling)?);
+            outs.push(match a {
+                // 嵌套数学函数节点递归全式串化（保函数形）。
+                CalcExpr::Min(_) | CalcExpr::Max(_) | CalcExpr::Clamp { .. } => {
+                    calc_computed_to_css(a, font_size_px, sibling)?
+                }
+                // 和差树/叶实参：无 calc() 壳内联 canonical 和串（css-values-4
+                // §10.8——min/max 实参即简化和串，包 calc() 壳非 canonical；
+                // minmax-length-percent-serialize `min(10% + 30px, 5% + 80px)`
+                // computed 钉面）。
+                _ => format_calc_terms_impl(&calc_terms(a, &ctx)?, false),
+            });
         }
         let name = if matches!(expr, CalcExpr::Min(_)) { "min" } else { "max" };
         return Some(format!("{}({})", name, outs.join(", ")));
     }
-    // ② 含 % 项：加法脊项化 → canonical 序拼装（% 项在前、其余保序）。
+    // ② 含 % 项：加法脊项化 → canonical 序拼装（% 项殿前、同族项合并——
+    // css-values-4 §10.7.1 同型项相加；`calc(min(10% + 1px) + max(1em + 10%)
+    // + min(10% + 20px))` 展开后合并为 `calc(30% + 37px)` 钉面）。
     let terms = calc_terms(expr, &ctx)?;
-    let mut pcts: Vec<f64> = Vec::new();
-    let mut pxs: Vec<f64> = Vec::new();
+    Some(format_calc_terms_impl(&terms, true))
+}
+
+/// 项化 canonical 组装（css-values-4 §10.7.1）：% 项殿前、同族项相加合并、
+/// 零 px 项丢弃（% 项含 0 保留——`calc(0% + 10px)` → `calc(0% + 10px)` 语料
+/// 既有锚）；单项解包裸形（`10%`/`16px`）、多项 `wrap` 套 calc() 壳（顶层
+/// 包装形；min/max 实参内联裸形）；全空项 → "0px"。无 % 叶树不产 % 项。
+fn format_calc_terms_impl(terms: &[CompTerm], wrap: bool) -> String {
+    let mut has_pct = false;
+    let mut pct_sum = 0.0_f64;
+    let mut px_sum = 0.0_f64;
     for t in terms {
-        match t {
-            CompTerm::Pct(v) => pcts.push(v),
-            CompTerm::Px(v) => pxs.push(v),
+        match *t {
+            CompTerm::Pct(v) => {
+                has_pct = true;
+                pct_sum += v;
+            }
+            CompTerm::Px(v) => px_sum += v,
         }
     }
-    pxs.retain(|v| *v != 0.0); // 零 px 项丢弃；% 项（含 0%）保留
-    let mut parts: Vec<(f64, &'static str)> = pcts.into_iter().map(|v| (v, "%")).collect();
-    parts.extend(pxs.into_iter().map(|v| (v, "px")));
+    let mut parts: Vec<(f64, &'static str)> = Vec::with_capacity(2);
+    if has_pct {
+        parts.push((pct_sum, "%"));
+    }
+    if px_sum != 0.0 {
+        parts.push((px_sum, "px"));
+    }
     match parts.len() {
-        0 => Some("0px".to_string()),
-        1 => Some(format_num(parts[0].0, parts[0].1)),
+        0 => "0px".to_string(),
+        1 => format_num(parts[0].0, parts[0].1),
         _ => {
-            let mut s = String::from("calc(");
+            let mut s = String::new();
             for (i, (v, u)) in parts.iter().enumerate() {
                 if i == 0 {
                     s.push_str(&format_num(*v, u));
@@ -2934,8 +2962,7 @@ pub(super) fn calc_computed_to_css(expr: &CalcExpr, font_size_px: f64, sibling: 
                     s.push_str(&format!(" - {}", format_num(-v, u)));
                 }
             }
-            s.push(')');
-            Some(s)
+            if wrap { format!("calc({})", s) } else { s }
         }
     }
 }
@@ -6456,6 +6483,46 @@ mod computed_calc_serialize_tests {
             length_to_css(&calc(CalcExpr::Min(vec![px(1.5), pct(10.0)])), 16.0),
             "min(1.5px, 10%)"
         );
+    }
+
+    #[test]
+    fn min_max_args_serialize_without_calc_wrapper() {
+        // css-values-4 §10.8：min/max 实参为简化和串，无 calc() 壳（k237）。
+        // minmax-length-percent-serialize `min(10% + 30px, 5em + 5%)` computed
+        // = `min(10% + 30px, 5% + 80px)`（em 按 font 16px 绝对化、实参内 % 殿前
+        // 排序），包壳形 `min(calc(10% + 30px), …)` 为旧缺陷形。
+        assert_eq!(
+            length_to_css(
+                &calc(CalcExpr::Min(vec![add(pct(10.0), px(30.0)), add(em(5.0), pct(5.0))])),
+                16.0
+            ),
+            "min(10% + 30px, 5% + 80px)"
+        );
+        assert_eq!(
+            length_to_css(
+                &calc(CalcExpr::Max(vec![add(pct(10.0), px(30.0)), add(em(5.0), pct(5.0))])),
+                16.0
+            ),
+            "max(10% + 30px, 5% + 80px)"
+        );
+    }
+
+    #[test]
+    fn same_family_terms_merge_in_computed() {
+        // css-values-4 §10.7.1 同型项相加合并（k237）：单参 min/max 解包展开
+        // 后和项合并——calc(min(10% + 1px) + max(1em + 10%) + min(10% + 20px))
+        // = 30% + (1 + 16 + 20)px → `calc(30% + 37px)` 钉面。
+        let expr = add(
+            add(
+                CalcExpr::Min(vec![add(pct(10.0), px(1.0))]),
+                CalcExpr::Max(vec![add(em(1.0), pct(10.0))]),
+            ),
+            CalcExpr::Min(vec![add(pct(10.0), px(20.0))]),
+        );
+        assert_eq!(length_to_css(&calc(expr), 16.0), "calc(30% + 37px)");
+        // 零 px 项合并丢弃 / 零 % 项保留（既有语料锚在新组装下恒等）。
+        assert_eq!(length_to_css(&calc(add(pct(10.0), px(0.0))), 16.0), "10%");
+        assert_eq!(length_to_css(&calc(add(pct(0.0), px(10.0))), 16.0), "calc(0% + 10px)");
     }
 
     #[test]

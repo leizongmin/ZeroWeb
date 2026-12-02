@@ -38,6 +38,11 @@ pub use computed_style_cache::*;
 // computed_style_cache used-size 族拆出。
 pub(crate) mod computed_style_insets;
 
+// gCS margin 族 resolved-value echo（刀 CSSOM-MARGIN-USEDECHO k237，2026-12-02）——
+// 块流语境 Calc 形 margin used px 回读（CSSOM-1 §resolved value），与
+// computed_style_insets 同型拆分。
+pub(crate) mod computed_style_margins;
+
 // WAAPI JS 动画注册表（wptfyi-css 动画值进 gCS 刀，2026-11-15）——Element.animate
 // 产物的引擎侧求值通道，gCS 两通道序列化前咨询。pub(crate)：callbacks 注册点与
 // computed_style_cache handle 通道消费。

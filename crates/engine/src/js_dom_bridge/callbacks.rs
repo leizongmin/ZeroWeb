@@ -2940,6 +2940,22 @@ pub fn register_dom_callbacks(
                 ) {
                     return v;
                 }
+                // gCS margin 族 resolved-value echo（CSSOM-MARGIN-USEDECHO k237）——
+                // CSSOM-1 §resolved value：margin 四属性 resolved = used（块流
+                // 语境 Calc 形按父 content 宽求值）。门集与回落语义见
+                // computed_style_margins::resolved_margin_for_selector。
+                // https://drafts.csswg.org/cssom-1/#resolved-values
+                if let Some(v) = super::computed_style_margins::resolved_margin_for_selector(
+                    sel,
+                    prop,
+                    style,
+                    snap.as_str(),
+                    doc_drain_gen,
+                    style_version,
+                    || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                ) {
+                    return v;
+                }
                 // gCS grid-template-columns/rows resolved used-value echo（刀 A'，
                 // css-grid 81 页盘子）——CSSOM resolved value special case + CSS
                 // Grid §7.2.6：生成 grid 容器盒的元素 resolved = used 轨道 px 串
@@ -3119,6 +3135,20 @@ pub fn register_dom_callbacks(
                 style_version,
                 || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
             );
+            // gCS margin 族 resolved-value echo（CSSOM-MARGIN-USEDECHO k237，同
+            // cache-hit 臂镜像）——先算后返：entry 在 map.insert 被 move，咨询须在
+            // move 前消费 &entry.0；返回位在动画三咨询与 S1/S3/insets echo 后
+            //（spec 序不扰）。
+            // https://drafts.csswg.org/cssom-1/#resolved-values
+            let margin_echo = super::computed_style_margins::resolved_margin_for_selector(
+                sel,
+                prop,
+                &entry.0,
+                snap.as_str(),
+                doc_drain_gen,
+                style_version,
+                || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+            );
             // gCS grid-template-columns/rows resolved used-value echo（刀 A'，同
             // cache-hit 臂镜像）——先算后返：entry 在 map.insert 被 move，咨询须
             // 在 move 前消费 &entry.0；返回位在三咨询与 S1/S3/insets echo 后
@@ -3150,6 +3180,9 @@ pub fn register_dom_callbacks(
                 return v;
             }
             if let Some(v) = insets_echo {
+                return v;
+            }
+            if let Some(v) = margin_echo {
                 return v;
             }
             if let Some(v) = grid_echo {
