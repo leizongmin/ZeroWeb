@@ -5354,8 +5354,12 @@
     try {
       var _k70PrevWin = previous && previous.win;
       if (_k70PrevWin && typeof _k70PrevWin.dispatchEvent === 'function') {
-        var _k70Be = (typeof globalThis.BeforeUnloadEvent === 'function')
-          ? new globalThis.BeforeUnloadEvent('beforeunload', { cancelable: true })
+        // k130：NoNew wrapper 后全局槽 ctor new 已掷——内部派发走原始 ctor
+        //（part18 _k130OrigCtor 登记表；缺表回落原全局槽形零扰）。
+        var _k70BeCtor = (globalThis._k130OrigCtor && globalThis._k130OrigCtor.BeforeUnloadEvent)
+          ? globalThis._k130OrigCtor.BeforeUnloadEvent : globalThis.BeforeUnloadEvent;
+        var _k70Be = (typeof _k70BeCtor === 'function')
+          ? new _k70BeCtor('beforeunload', { cancelable: true })
           : new Event('beforeunload', { cancelable: true });
         _k70PrevWin.dispatchEvent(_k70Be);
       }

@@ -387,6 +387,23 @@ var _k123IdlTargets = [
   // 不进 A/E 臂其余槽面修正——那些面在 HTML.+ 页已绿，纯 wrap 即可）。
   var _k129HostWrap = ['HTMLAnchorElement', 'HTMLAreaElement', 'HTMLBRElement', 'HTMLBaseElement', 'HTMLBodyElement', 'HTMLButtonElement', 'HTMLCanvasElement', 'HTMLDListElement', 'HTMLDataElement', 'HTMLDataListElement', 'HTMLDetailsElement', 'HTMLDialogElement', 'HTMLDirectoryElement', 'HTMLDivElement', 'HTMLEmbedElement', 'HTMLFieldSetElement', 'HTMLFontElement', 'HTMLFormControlsCollection', 'HTMLFormElement', 'HTMLFrameElement', 'HTMLFrameSetElement', 'HTMLHRElement', 'HTMLHeadElement', 'HTMLHeadingElement', 'HTMLHtmlElement', 'HTMLIFrameElement', 'HTMLImageElement', 'HTMLInputElement', 'HTMLLIElement', 'HTMLLabelElement', 'HTMLLegendElement', 'HTMLLinkElement', 'HTMLMapElement', 'HTMLMarqueeElement', 'HTMLMenuElement', 'HTMLMetaElement', 'HTMLMeterElement', 'HTMLModElement', 'HTMLOListElement', 'HTMLObjectElement', 'HTMLOptGroupElement', 'HTMLOptionElement', 'HTMLOutputElement', 'HTMLParagraphElement', 'HTMLParamElement', 'HTMLPictureElement', 'HTMLPreElement', 'HTMLProgressElement', 'HTMLQuoteElement', 'HTMLScriptElement', 'HTMLSelectElement', 'HTMLSlotElement', 'HTMLSourceElement', 'HTMLSpanElement', 'HTMLStyleElement', 'HTMLTableCaptionElement', 'HTMLTableCellElement', 'HTMLTableColElement', 'HTMLTableElement', 'HTMLTableRowElement', 'HTMLTableSectionElement', 'HTMLTemplateElement', 'HTMLTextAreaElement', 'HTMLTimeElement', 'HTMLTitleElement', 'HTMLUListElement', 'HTMLUnknownElement'];
 
+  // k130: spec 非构造接口 no-new 名单——wrapped 后裸调已抛，「must not be
+  // constructible」次级断言接棒（idlharness iface_obj 对无 [Constructor] 声明
+  // 接口直断 new 掷 TypeError）。名单内 construct 臂 throw 替代委托（净面由
+  // 全量腿 A/B 判——若页侧有真 new 依赖会现负 mover，回滚该名）。
+  // 让价五名（shim/页内部真 new 依赖，call 时解析全局槽＝必中 wrapper）：
+  // HTMLElement＝CE 基类且 wrap 本体翻面为负——k130 定向腿实证：wrap 换全局槽
+  // 后 68 元素 ctor 的 ctor 链恒等断言（getPrototypeOf(ctor) === 全局槽父名）
+  // 全翻红（链仍指原父对象），HTML.+ −68；回滚 wrap 名维持 k129 形，裸调/
+  // new-throw 两断言让价红（DataTransferItem/MessagePort/NavigationDestination
+  // 同理：part05 items ×3／SharedWorker 端口 ×2／part02 导航目标构造——new
+  // 维持委托＝机制零扰，new-throw 断言让价红）。
+  var _k129NoNew = {
+    HTMLUnknownElement: 1, HTMLFormControlsCollection: 1,
+    RadioNodeList: 1, CanvasGradient: 1, CanvasPattern: 1,
+    BeforeUnloadEvent: 1, PluginArray: 1, MimeTypeArray: 1, Plugin: 1
+  };
+
   function _k129WrapHost(iName, cur) {
   // k129: 宿主形接口对象裸调包装臂（iface_obj 断言面「didn't throw
   // TypeError when called as a function」——WebIDL 接口构造器 [[Call]]
@@ -409,12 +426,24 @@ var _k123IdlTargets = [
         (typeof wfpd.value === 'object' || typeof wfpd.value === 'function') &&
         !cur.__zwK129Wrap && !_k126ChainBlock[iName]) {
       var origK129 = cur;
+      // k130: 原始 ctor 登记表——createEvent（part06 beforeunloadevent 行）与
+      // beforeunload 派发（part01 k70 臂）经全局槽解 ctor 拿到 wrapper，NoNew
+      // 名 new 已掷，内部机制须持原 ctor（TextEvent `_zwTextEventCtorRef` 同款
+      // 先例）。非 enumerable 定义不污染 Window own 键面；未 wrap 名表外＝
+      // 消费侧回落全局槽零扰。
+      try {
+        if (!globalThis._k130OrigCtor) {
+          Object.defineProperty(globalThis, '_k130OrigCtor',
+            { value: {}, writable: false, enumerable: false, configurable: false });
+        }
+        globalThis._k130OrigCtor[iName] = origK129;
+      } catch (_eK130Reg) {}
       var wrapperK129 = function () {
         // new.target 判臂：裸调（含 call/apply this 异形）undefined→恒抛；
         // construct 沿 new.target 委托——class extends 子类 super() 落 wrapper
         // 时 new.target＝子类，构造体 [[Prototype]]＝子类.prototype（r109 面钉：
         // instanceof 子类/自有字段双保）。
-        if (new.target === undefined) throw new TypeError('Illegal constructor');
+        if (new.target === undefined || _k129NoNew[iName]) throw new TypeError('Illegal constructor');
         if (!rcK129) throw new TypeError('Illegal constructor');
         return rcK129(origK129, arguments, new.target);
       };

@@ -9336,7 +9336,11 @@
         storageevent: globalThis.StorageEvent,
         dragevent: globalThis.DragEvent,
         messageevent: globalThis.MessageEvent,
-        beforeunloadevent: globalThis.BeforeUnloadEvent,
+        // k130：BeforeUnloadEvent 已换 NoNew wrapper（spec 非构造）——createEvent
+        // 的 `new Ctor('')` 通道走原始 ctor（part18 _k130OrigCtor 登记表；
+        // TextEvent 内部 ctor 同款）。
+        beforeunloadevent: (globalThis._k130OrigCtor && globalThis._k130OrigCtor.BeforeUnloadEvent)
+          ? globalThis._k130OrigCtor.BeforeUnloadEvent : globalThis.BeforeUnloadEvent,
         devicemotionevent: globalThis.DeviceMotionEvent,
         deviceorientationevent: globalThis.DeviceOrientationEvent,
         // 尾簇 31：TextEvent 走**内部 ctor**（globalThis.TextEvent 已换 throw wrapper
