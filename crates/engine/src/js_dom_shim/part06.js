@@ -7895,6 +7895,11 @@
             if (_r145hit) return;
             if (!_r145n || _r145n.nodeType !== 1) return;
             try {
+              // k127.4（探针定谳 2026-12-03）：removed 表身份剔除——与 R161 QSA 臂
+              // 同门（s46 探针：漏斗正确滤掉 host 命中 FN[in=#mv46 p1=1]×3 后，本臂
+              // 无此门把 removed 条目从 tag 索引占位返回）。removed 与 pending-added
+              // 语义互斥，身份直查 O(1)。
+              if (typeof _zwPRSet === 'function' && _zwPRSet().has(_r145n)) return;
               if (String(_r145n.tagName) === wantTag) _r145hit = _r145n;
             } catch (_e145p) {}
           });
@@ -7903,7 +7908,11 @@
         // 刀127.2：per-tag 索引只收顶层登记（sel 路径 _ihAdded 内层产物未登记）
         // → 索引 miss 后深层扫补纯 tag 嵌套命中（k121b 挂账核心面，钉 5 (c)）。
         var _r145Deep = _zwPendingDeepFind(function (_ndR145) {
-          try { return String(_ndR145.tagName) === wantTag; } catch (_eR145d) { return false; }
+          try {
+            // k127.4：深层扫产物同门（对称防，与 R161 deep 扫同修法）。
+            if (typeof _zwPRSet === 'function' && _zwPRSet().has(_ndR145)) return false;
+            return String(_ndR145.tagName) === wantTag;
+          } catch (_eR145d) { return false; }
         }, false);
         if (_r145Deep) return _r145Deep;
       }
