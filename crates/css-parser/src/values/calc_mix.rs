@@ -142,9 +142,8 @@ pub(crate) fn expr_has_percentage_leaf_outside_progress(expr: &CalcExpr) -> bool
 }
 
 /// 树内是否含 calc-mix 节点（嵌套和串折叠路由——顶层非 Mix 但树内嵌
-/// calc-mix() 时 serialize_math 走 canonical 和串臂；k249 起公开给
-/// style-system apply 期 Mix 树折叠门）。
-pub fn expr_contains_mix(expr: &CalcExpr) -> bool {
+/// calc-mix() 时 serialize_math 走 canonical 和串臂）。
+pub(crate) fn expr_contains_mix(expr: &CalcExpr) -> bool {
     match expr {
         CalcExpr::Mix(_) => true,
         CalcExpr::Number(_) | CalcExpr::Length(_) | CalcExpr::Time(_) | CalcExpr::Resolution(_) => false,
