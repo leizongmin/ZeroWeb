@@ -5510,6 +5510,41 @@ pub fn register_dom_callbacks(
         }),
     );
 
+    // wptfyi-css 刀 k238（css-display-3 §display-property/§serialization +
+    // CSSOM-1 §setproperty）：display 声明写门（shim `_zwNormalizeDeclValue`
+    // display 臂消费）。文法＋canonical 序列化单源
+    // [`zero_css_parser::values::parse_display_canonical`]：组合文法槽位校验
+    //（outside || inside || list-item 互斥、box/internal/legacy 独占类单词整值）
+    // ＋canonical 等价短形折叠（`block flow`→`block`、`inline flex`→`inline-flex`、
+    // `block flow-root list-item`→`flow-root list-item`）；非法组合返 "null" 拒
+    //（赋值忽略保留原值，T47 DF-3 同语义——此前整值原文回显：invalid 组合
+    // 55 形全受理）。尾部 !important 由 shim 臂剥离后传入（appearance 臂同款
+    // 协议）；CSS-wide keyword 放行 echo 小写（Cascading 4 §7.1-7.4）；var() 保形
+    // 放行（替换后声明路径再校验）。纯函数，无 DOM 状态。
+    // https://drafts.csswg.org/css-display-3/
+    sandbox.register_callback(
+        "__zw_display_normalize_decl",
+        Box::new(|args: &[String]| -> String {
+            let value = args.first().map(String::as_str).unwrap_or("");
+            let core = value.trim();
+            let lower = core.to_ascii_lowercase();
+            if matches!(
+                lower.as_str(),
+                "inherit" | "initial" | "unset" | "revert" | "revert-layer"
+            ) {
+                return lower;
+            }
+            if core.contains("var(") {
+                return core.to_string();
+            }
+            // !important 尾巴已由 shim 臂剥离后传入（appearance 臂同款协议）
+            match zero_css_parser::values::parse_display_canonical(core) {
+                Some((s, _)) => s,
+                None => "null".to_string(),
+            }
+        }),
+    );
+
     // wptfyi-css 刀 SIZING-GRAMMAR（css-sizing-3 §5.1 min-width/§5.2 max-width
     // ＋CSSOM-1 §setproperty）：min-*/max-* 尺寸四属性声明写门（shim
     // `_zwNormalizeDeclValue` sizing 臂消费）。值域裁决单点

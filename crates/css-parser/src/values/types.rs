@@ -343,6 +343,69 @@ pub enum DisplayValue {
     TableHeaderGroup,
     /// table-footer-group。
     TableFooterGroup,
+    /// 组合形 canonical 串捕获（css-display-3 §serialization 多词 canonical 形：
+    /// `flow-root list-item`／`inline flow-root list-item`／`block ruby`／
+    /// `run-in flex` 等——单值枚举无法表达的组合域；布局侧经
+    /// [`DisplayValue::layout_fallback`] 近似降级既有变体）。
+    Canonical(Box<str>),
+}
+
+impl DisplayValue {
+    /// 组合形 canonical 捕获的布局近似降级（串保真与布局分派解耦——消费点
+    /// `DisplayValue::Canonical(_)` 无法单臂处理的既有 match 可先经本函数收敛）。
+    /// 近似域：list-item 族→ListItem；run-in 族→RunIn（css-display-3 §2.3 R3991
+    /// run-in box 分派语义优先于 inside 内建）；`block ruby`→Block、其余组合
+    /// （ruby 系等）→Inline 近似（ruby 布局建模缺口）。单词变体恒等返回。
+    pub fn layout_fallback(&self) -> DisplayValue {
+        match self {
+            DisplayValue::Canonical(s) => {
+                let t = &**s;
+                if t.ends_with("list-item") {
+                    DisplayValue::ListItem
+                } else if t.starts_with("run-in") {
+                    DisplayValue::RunIn
+                } else if t == "block ruby" {
+                    DisplayValue::Block
+                } else {
+                    DisplayValue::Inline
+                }
+            }
+            other => other.clone(),
+        }
+    }
+
+    /// canonical 串视图（css-display-3 §serialization）：单词变体直映（`flow`
+    /// 折叠 `block`——单 inside 值等价短形），组合捕获原串。gCS display 串化
+    /// 与 CSSOM decl 归一双通道共用本视图。
+    pub fn canonical_str(&self) -> Box<str> {
+        match self {
+            DisplayValue::Block => "block".into(),
+            DisplayValue::Inline => "inline".into(),
+            DisplayValue::InlineBlock => "inline-block".into(),
+            DisplayValue::Flex => "flex".into(),
+            DisplayValue::InlineFlex => "inline-flex".into(),
+            DisplayValue::Grid => "grid".into(),
+            DisplayValue::InlineGrid => "inline-grid".into(),
+            DisplayValue::None => "none".into(),
+            DisplayValue::Contents => "contents".into(),
+            DisplayValue::RunIn => "run-in".into(),
+            // 单值 flow 折叠（css-display-3：flow 缺省 block-level 等价形）
+            DisplayValue::Flow => "block".into(),
+            DisplayValue::FlowRoot => "flow-root".into(),
+            DisplayValue::ListItem => "list-item".into(),
+            DisplayValue::Table => "table".into(),
+            DisplayValue::InlineTable => "inline-table".into(),
+            DisplayValue::TableRow => "table-row".into(),
+            DisplayValue::TableCell => "table-cell".into(),
+            DisplayValue::TableCaption => "table-caption".into(),
+            DisplayValue::TableColumn => "table-column".into(),
+            DisplayValue::TableColumnGroup => "table-column-group".into(),
+            DisplayValue::TableRowGroup => "table-row-group".into(),
+            DisplayValue::TableHeaderGroup => "table-header-group".into(),
+            DisplayValue::TableFooterGroup => "table-footer-group".into(),
+            DisplayValue::Canonical(s) => s.clone(),
+        }
+    }
 }
 
 /// CSS float 值。

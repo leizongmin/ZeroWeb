@@ -897,6 +897,14 @@ fn convert_display(value: &DisplayValue) -> taffy::style::Display {
         | DisplayValue::FlowRoot
         | DisplayValue::ListItem
         | DisplayValue::Contents => taffy::style::Display::Block,
+        // css-display-3 §serialization 组合 canonical 捕获（k238）：布局近似降级——
+        // list-item 族沿 ListItem 布局路径（Block 级）；run-in 族沿 R3991 分派
+        //（taffy Inline，build_subtree 提升）；ruby/其余组合 Inline 近似。
+        // css-display-3 §serialization 组合 canonical 捕获（k238）：布局近似降级单点
+        // 复用 [`DisplayValue::layout_fallback`]（list-item 族→ListItem、run-in 族→
+        // RunIn R3991 分派、block ruby→Block、ruby 系→Inline）——单词变体递归一跳
+        // 即达上方既有映射臂。
+        DisplayValue::Canonical(_) => convert_display(&value.layout_fallback()),
     }
 }
 

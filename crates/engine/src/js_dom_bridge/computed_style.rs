@@ -14,7 +14,7 @@ use zero_css_parser::values::{
     AnimationPlayStateValue, AnimationRangeShape, AnimationRangeSide, BackgroundEdge, BoxSizingValue, CalcContext,
     CalcExpr, CalcMixItem, CalcMixWeight, CalcOp, ClearValue, ClipPathRadius, ClipPathValue, ColorFunctionSpec,
     ColorHueMethod, ColorInterpolation, ColorInterpolationSpace, ColorMixSpace, ColorValue, ConicGradient,
-    ContentListItem, DisplayValue, FlexDirectionValue, FlexWrapValue, FloatValue, FontStyleValue, FontWeightValue,
+    ContentListItem, FlexDirectionValue, FlexWrapValue, FloatValue, FontStyleValue, FontWeightValue,
     GradientColorStop, GradientDirection, LengthValue, ListStylePositionValue, ListStyleTypeValue, OverflowValue,
     PolygonFillRule, PositionValue, RadialGradient, RadialShape, RadialSize, RelativeColorFunc, StepPosition,
     TimingFunctionValue, TransformFunction, TransformValue, UnaryMathOp, VisibilityValue, eval_calc_with_context,
@@ -566,7 +566,10 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str) -> String
     };
     let length = |lv: &LengthValue| length_to_css(lv, font_size_px);
     match p.as_str() {
-        "display" => display_value_str(&style.display),
+        // css-display-3 §serialization canonical 串（k238）：单词变体直映＋组合
+        // Canonical 捕获原串；单值 flow 折叠 `block`（display 值无继承、无布局期
+        // 折叠——计算值串即声明 canonical 形）。
+        "display" => style.display.canonical_str().to_string(),
         "position" => position_value_str(&style.position),
         "visibility" => visibility_value_str(&style.visibility),
         "opacity" => {
@@ -3213,35 +3216,6 @@ fn max_size_computed_norm(lv: &LengthValue) -> LengthValue {
         LengthValue::Auto => LengthValue::Px(f64::INFINITY),
         other => other.clone(),
     }
-}
-
-fn display_value_str(d: &DisplayValue) -> String {
-    match d {
-        DisplayValue::Block => "block",
-        DisplayValue::Inline => "inline",
-        DisplayValue::InlineBlock => "inline-block",
-        DisplayValue::Flex => "flex",
-        DisplayValue::InlineFlex => "inline-flex",
-        DisplayValue::Grid => "grid",
-        DisplayValue::InlineGrid => "inline-grid",
-        DisplayValue::None => "none",
-        DisplayValue::Contents => "contents",
-        DisplayValue::Flow => "flow",
-        DisplayValue::FlowRoot => "flow-root",
-        DisplayValue::RunIn => "run-in",
-        DisplayValue::ListItem => "list-item",
-        DisplayValue::Table => "table",
-        DisplayValue::InlineTable => "inline-table",
-        DisplayValue::TableRow => "table-row",
-        DisplayValue::TableCell => "table-cell",
-        DisplayValue::TableCaption => "table-caption",
-        DisplayValue::TableColumn => "table-column",
-        DisplayValue::TableColumnGroup => "table-column-group",
-        DisplayValue::TableRowGroup => "table-row-group",
-        DisplayValue::TableHeaderGroup => "table-header-group",
-        DisplayValue::TableFooterGroup => "table-footer-group",
-    }
-    .to_string()
 }
 
 fn position_value_str(p: &PositionValue) -> String {

@@ -6,110 +6,182 @@
 use super::*;
 
 /// 解析 CSS display 属性值。
+///
+/// 委托 [`parse_display_canonical`] 取布局近似枚举（`parse_basic` 侧旧 fast-path
+/// 同表已收编单点，R3991 run-in 臂含内）。
 pub fn parse_display(value: &str) -> Option<DisplayValue> {
-    let value = value.trim().to_ascii_lowercase();
-
-    // CSS Display 3 §2.4 两值语法 `<display-outside> || <display-inside>`（`||` 合取子，
-    // 顺序无关），如 `inline flex`→InlineFlex、`block flow-root`→FlowRoot、`block table`→Table。
-    // 映射到既有 legacy 单 keyword 变体（无新布局基建）；单 keyword（含 inline-flex /
-    // flow-root 等连字符变体）走下方既有 match。
-    let tokens: Vec<&str> = value.split_whitespace().collect();
-    if tokens.len() == 2 {
-        // 顺序无关：尝试 (outside, inside) 与反转两种排列
-        return display_two_value(tokens[0], tokens[1]).or_else(|| display_two_value(tokens[1], tokens[0]));
-    }
-    if tokens.len() > 2 {
-        return None;
-    }
-
-    // R3991（CSS Display 3 §2.3 run-in box）：`display: run-in` 及两值形态
-    // `run-in flow`。布局语义 = 无前驱块兄弟且后随块兄弟时并入后继块首行
-    // （layout-engine R3991 分派），此处仅入 legacy 变体 RunIn。
-    if value == "run-in" {
-        return Some(DisplayValue::RunIn);
-    }
-    if tokens.len() == 2 && tokens[0] == "run-in" && tokens[1] == "flow" {
-        return Some(DisplayValue::RunIn);
-    }
-
-    match value.as_str() {
-        "block" => Some(DisplayValue::Block),
-        "inline" => Some(DisplayValue::Inline),
-        "inline-block" => Some(DisplayValue::InlineBlock),
-        "flex" => Some(DisplayValue::Flex),
-        "inline-flex" => Some(DisplayValue::InlineFlex),
-        "grid" => Some(DisplayValue::Grid),
-        "inline-grid" => Some(DisplayValue::InlineGrid),
-        "none" => Some(DisplayValue::None),
-        "contents" => Some(DisplayValue::Contents),
-        "flow" => Some(DisplayValue::Flow),
-        "flow-root" => Some(DisplayValue::FlowRoot),
-        "list-item" => Some(DisplayValue::ListItem),
-        "table" => Some(DisplayValue::Table),
-        "inline-table" => Some(DisplayValue::InlineTable),
-        "table-row" => Some(DisplayValue::TableRow),
-        "table-cell" => Some(DisplayValue::TableCell),
-        "table-caption" => Some(DisplayValue::TableCaption),
-        "table-column" => Some(DisplayValue::TableColumn),
-        "table-column-group" => Some(DisplayValue::TableColumnGroup),
-        "table-row-group" => Some(DisplayValue::TableRowGroup),
-        "table-header-group" => Some(DisplayValue::TableHeaderGroup),
-        "table-footer-group" => Some(DisplayValue::TableFooterGroup),
-        _ => None,
-    }
+    parse_display_canonical(value).map(|(_, v)| v)
 }
 
-/// CSS Display 3 §2.4 两值 display 的 (display-outside, display-inside) → 既有 legacy
-/// DisplayValue 映射。outside ∈ {block, inline}，inside ∈ {flow, flow-root, table, flex,
-/// grid}。调用方对两 token 尝试两种排列以支持 `||`（顺序无关）。输入须已小写化。
-fn display_two_value(outside: &str, inside: &str) -> Option<DisplayValue> {
-    let block_level = outside == "block";
-    if !block_level && outside != "inline" {
+/// 解析 CSS display 值为 `(canonical 串, 布局近似枚举)` 双出口。
+///
+/// 串为 css-display-3 §serialization canonical 形——等价短形折叠（`block flow`→
+/// `block`、`inline flex`→`inline-flex`、`block flow-root list-item`→
+/// `flow-root list-item`、`inline ruby`→`ruby`），供 CSSOM 写面 decl 归一与 gCS
+/// 串保真消费；枚举收敛既有变体（组合形按 outside/list-item 语义近似——
+/// inline-level list item、ruby 系布局系既有建模缺口，近似严格优于声明被丢）。
+/// 合法域（css-display-3 §2 语法）：单值独占类（box none/contents、internal
+/// table 8＋ruby 4、legacy 4）、`<display-outside> || <display-inside>` 组合
+///（outside∈{block,inline,run-in}、inside∈{flow,flow-root,table,flex,grid,ruby}，
+/// `||` 顺序无关）、`<display-listitem>`＝outside? && [flow|flow-root]? &&
+/// list-item。`None`＝非法（独占类组合、outside/inside/list-item 槽位重复、
+/// list-item 与 table/flex/grid/ruby 同现、>3 词元、未知词元）。CSS-wide keyword
+/// 与 var() 由调用方先处理。https://drafts.csswg.org/css-display-3/#display-property
+pub fn parse_display_canonical(value: &str) -> Option<(String, DisplayValue)> {
+    let lower = value.trim().to_ascii_lowercase();
+    let toks: Vec<&str> = lower.split_whitespace().collect();
+    if toks.is_empty() || toks.len() > 3 {
         return None;
     }
-    Some(match inside {
-        "flow" => {
-            if block_level {
-                DisplayValue::Block
-            } else {
-                DisplayValue::Inline
+    // 槽位收集；独占类（box/internal/legacy）出现即须整值单词（css-display-3 §2：
+    // 该三类不在 `||` 组合文法内）。
+    let mut outside: Option<u8> = None; // 0=block 1=inline 2=run-in
+    let mut inside: Option<u8> = None; // 0=flow 1=flow-root 2=table 3=flex 4=grid 5=ruby
+    let mut list_item = false;
+    for t in &toks {
+        let o = match *t {
+            "block" => Some(0u8),
+            "inline" => Some(1u8),
+            "run-in" => Some(2u8),
+            _ => None,
+        };
+        if let Some(v) = o {
+            if outside.replace(v).is_some() {
+                return None;
             }
+            continue;
         }
-        "flow-root" => {
-            if block_level {
-                DisplayValue::FlowRoot
-            } else {
-                DisplayValue::InlineBlock
+        let i = match *t {
+            "flow" => Some(0u8),
+            "flow-root" => Some(1u8),
+            "table" => Some(2u8),
+            "flex" => Some(3u8),
+            "grid" => Some(4u8),
+            "ruby" => Some(5u8),
+            _ => None,
+        };
+        if let Some(v) = i {
+            if inside.replace(v).is_some() {
+                return None;
             }
+            continue;
         }
-        "flex" => {
-            if block_level {
-                DisplayValue::Flex
-            } else {
-                DisplayValue::InlineFlex
+        if *t == "list-item" {
+            if list_item {
+                return None;
             }
+            list_item = true;
+            continue;
         }
-        "grid" => {
-            if block_level {
-                DisplayValue::Grid
-            } else {
-                DisplayValue::InlineGrid
-            }
+        // 独占类或未知词元：独占类仅单词整值合法，未知词元恒拒。
+        if toks.len() != 1 {
+            return None;
         }
-        "table" => {
-            if block_level {
-                DisplayValue::Table
-            } else {
-                DisplayValue::InlineTable
-            }
+        return exclusive_display_word(t);
+    }
+    // <display-listitem> 域门：list-item 只配 outside∈{block,inline,run-in}+缺省、
+    // inside∈{flow,flow-root}+缺省；table/flex/grid/ruby 同现非法（invalid 表锚：
+    // list-item table / flex list-item / list-item ruby）。
+    if list_item && matches!(inside, Some(2..=5)) {
+        return None;
+    }
+    // 单值 `flow`：串折叠 `block`（css-display-3 单 inside 值等价形），枚举保留
+    // 既有 Flow 变体——布局 converter 映射臂已 block 级等价（tests_1 钉测锁定
+    // parse_display("flow")==Flow，不变既有布局分派）。
+    if toks.len() == 1 && outside.is_none() && inside == Some(0) && !list_item {
+        return Some(("block".to_string(), DisplayValue::Flow));
+    }
+    let (s, v) = canonical_serialize(outside, inside, list_item);
+    // 组合形串捕获进 Canonical 变体（串保真随值走；布局侧 layout_fallback 降级）。
+    // 单词 canonical（组合缺省折叠后单词：`block flow`→`block`）保留原变体直映。
+    let v = if s.contains(' ') {
+        DisplayValue::Canonical(s.clone().into_boxed_str())
+    } else {
+        v
+    };
+    Some((s, v))
+}
+
+/// display 独占类单词（box/internal/legacy）→ `(canonical 串, 枚举)`。
+/// ruby 系 internal 无布局变体，近似 Inline（串保真走 canonical 串出口）。
+fn exclusive_display_word(t: &str) -> Option<(String, DisplayValue)> {
+    let v = match t {
+        "none" => DisplayValue::None,
+        "contents" => DisplayValue::Contents,
+        "inline-block" => DisplayValue::InlineBlock,
+        "inline-table" => DisplayValue::InlineTable,
+        "inline-flex" => DisplayValue::InlineFlex,
+        "inline-grid" => DisplayValue::InlineGrid,
+        "table-row" => DisplayValue::TableRow,
+        "table-cell" => DisplayValue::TableCell,
+        "table-caption" => DisplayValue::TableCaption,
+        "table-column" => DisplayValue::TableColumn,
+        "table-column-group" => DisplayValue::TableColumnGroup,
+        "table-row-group" => DisplayValue::TableRowGroup,
+        "table-header-group" => DisplayValue::TableHeaderGroup,
+        "table-footer-group" => DisplayValue::TableFooterGroup,
+        // ruby 域 5 词串保真（k238 computed 残红）：engine 无 ruby 布局，Inline 近似
+        // 由 converter/layout_fallback 承担（"ruby*"→else→Inline 分派不变），枚举存
+        // Canonical 保 gCS 串回读原词（css-display-3 §serialization）。
+        "ruby" | "ruby-base" | "ruby-text" | "ruby-base-container" | "ruby-text-container" => {
+            DisplayValue::Canonical(t.to_string().into_boxed_str())
         }
-        // CSS Display 3 §2.4 <display-listitem>：`<display-outside>? list-item`。
-        // `block list-item`/`inline list-item` 均映射 ListItem（ZW 单变体不区分 block/inline
-        // level list-item——inline-level list item 系建模缺口，此处按 block-level ListItem
-        // 近似，严格优于声明被丢；单 keyword `list-item` 已走 fast-path）。
-        "list-item" => DisplayValue::ListItem,
         _ => return None,
-    })
+    };
+    Some((t.to_string(), v))
+}
+
+/// 组合形 canonical 序列化＋近似枚举（css-display-3 §serialization 等价短形表）。
+/// 缺省补全：inside 缺省 flow；outside 缺省按 inside 折叠（ruby→inline，其余→
+/// block）。`block ruby` 系无短形保留两词；run-in 组合无短形保留两词（run-in
+/// 殿前）。串层单值 `flow` 折叠为 `block`（枚举层保留既有 Flow 变体——布局
+/// converter 映射臂已 block 级等价，既有钉测锁定）。
+fn canonical_serialize(outside: Option<u8>, inside: Option<u8>, li: bool) -> (String, DisplayValue) {
+    let o = outside.unwrap_or(if inside == Some(5) { 1 } else { 0 });
+    let i = inside.unwrap_or(0);
+    if li {
+        // 合法性门已滤 inside∈{2..=5}，此处只余 0/1。
+        return match (o, i) {
+            (1, 0) => ("inline list-item".to_string(), DisplayValue::ListItem),
+            (1, 1) => ("inline flow-root list-item".to_string(), DisplayValue::ListItem),
+            (2, 0) => ("run-in list-item".to_string(), DisplayValue::ListItem),
+            (2, 1) => ("run-in flow-root list-item".to_string(), DisplayValue::ListItem),
+            // (0, 1)：`block flow-root list-item` 折叠 block；其余（block/flow 缺省）
+            // 短形即 `list-item`
+            (0, 1) => ("flow-root list-item".to_string(), DisplayValue::ListItem),
+            _ => ("list-item".to_string(), DisplayValue::ListItem),
+        };
+    }
+    match (o, i) {
+        (0, 0) => ("block".to_string(), DisplayValue::Block),
+        (1, 0) => ("inline".to_string(), DisplayValue::Inline),
+        (2, 0) => ("run-in".to_string(), DisplayValue::RunIn),
+        // outside=block：block 省略（ruby 例外保留两词——无 block-ruby 短形）
+        (0, 1) => ("flow-root".to_string(), DisplayValue::FlowRoot),
+        (0, 2) => ("table".to_string(), DisplayValue::Table),
+        (0, 3) => ("flex".to_string(), DisplayValue::Flex),
+        (0, 4) => ("grid".to_string(), DisplayValue::Grid),
+        (0, 5) => ("block ruby".to_string(), DisplayValue::Block),
+        // outside=inline：inside∈{flow-root,table,flex,grid} 折叠 legacy 短形
+        (1, 1) => ("inline-block".to_string(), DisplayValue::InlineBlock),
+        (1, 2) => ("inline-table".to_string(), DisplayValue::InlineTable),
+        (1, 3) => ("inline-flex".to_string(), DisplayValue::InlineFlex),
+        (1, 4) => ("inline-grid".to_string(), DisplayValue::InlineGrid),
+        // (1,5)：`inline ruby` 折叠 `ruby`；枚举 Canonical 保串（同 exclusive ruby 臂）
+        (1, 5) => ("ruby".to_string(), DisplayValue::Canonical("ruby".into())),
+        // run-in 组合：`run-in flow` 短形即 `run-in`（(2,0) 已收）；其余两词全保
+        _ => {
+            let word = ["flow", "flow-root", "table", "flex", "grid", "ruby"][i as usize];
+            let v = match i {
+                1 => DisplayValue::FlowRoot,
+                2 => DisplayValue::Table,
+                3 => DisplayValue::Flex,
+                4 => DisplayValue::Grid,
+                _ => DisplayValue::RunIn,
+            };
+            (format!("run-in {word}"), v)
+        }
+    }
 }
 
 /// 解析 CSS position 属性值。
@@ -904,4 +976,205 @@ fn starts_with_oblique_token(value: &str) -> bool {
         return false;
     };
     rest.is_empty() || rest.starts_with(char::is_whitespace) || rest.starts_with('(')
+}
+
+/// k238 display canonical/文法钉测（WPT css-display/parsing oracle 硬锚）。
+#[cfg(test)]
+mod k238_display_canonical_tests {
+    use crate::values::parse_display_canonical;
+
+    #[test]
+    fn canonical_table_wpt_oracle() {
+        // display-valid.html serialization 硬锚（canonical 等价短形全表）
+        const T: &[(&str, &str)] = &[
+            ("flow", "block"),
+            ("flow list-item", "list-item"),
+            ("list-item flow", "list-item"),
+            ("flow-root list-item", "flow-root list-item"),
+            ("list-item flow-root", "flow-root list-item"),
+            ("block flow", "block"),
+            ("flow block", "block"),
+            ("flow-root block", "flow-root"),
+            ("block flow-root", "flow-root"),
+            ("flex block", "flex"),
+            ("block flex", "flex"),
+            ("grid block", "grid"),
+            ("block grid", "grid"),
+            ("table block", "table"),
+            ("block table", "table"),
+            ("block ruby", "block ruby"),
+            ("ruby block", "block ruby"),
+            ("block list-item", "list-item"),
+            ("list-item block", "list-item"),
+            ("flow block list-item", "list-item"),
+            ("block flow list-item", "list-item"),
+            ("flow list-item block", "list-item"),
+            ("block list-item flow", "list-item"),
+            ("list-item block flow", "list-item"),
+            ("list-item flow block", "list-item"),
+            ("flow-root block list-item", "flow-root list-item"),
+            ("block flow-root list-item", "flow-root list-item"),
+            ("flow-root list-item block", "flow-root list-item"),
+            ("block list-item flow-root", "flow-root list-item"),
+            ("list-item block flow-root", "flow-root list-item"),
+            ("list-item flow-root block", "flow-root list-item"),
+            ("inline flow", "inline"),
+            ("flow inline", "inline"),
+            ("flow-root inline", "inline-block"),
+            ("inline flow-root", "inline-block"),
+            ("flex inline", "inline-flex"),
+            ("inline flex", "inline-flex"),
+            ("grid inline", "inline-grid"),
+            ("inline grid", "inline-grid"),
+            ("table inline", "inline-table"),
+            ("inline table", "inline-table"),
+            ("inline ruby", "ruby"),
+            ("ruby inline", "ruby"),
+            ("inline list-item", "inline list-item"),
+            ("list-item inline", "inline list-item"),
+            ("flow inline list-item", "inline list-item"),
+            ("inline flow list-item", "inline list-item"),
+            ("flow list-item inline", "inline list-item"),
+            ("inline list-item flow", "inline list-item"),
+            ("list-item inline flow", "inline list-item"),
+            ("list-item flow inline", "inline list-item"),
+            ("flow-root inline list-item", "inline flow-root list-item"),
+            ("inline flow-root list-item", "inline flow-root list-item"),
+            ("flow-root list-item inline", "inline flow-root list-item"),
+            ("inline list-item flow-root", "inline flow-root list-item"),
+            ("list-item inline flow-root", "inline flow-root list-item"),
+            ("list-item flow-root inline", "inline flow-root list-item"),
+            ("run-in flow", "run-in"),
+            ("flow run-in", "run-in"),
+            ("flow-root run-in", "run-in flow-root"),
+            ("run-in flow-root", "run-in flow-root"),
+            ("flex run-in", "run-in flex"),
+            ("run-in flex", "run-in flex"),
+            ("grid run-in", "run-in grid"),
+            ("run-in grid", "run-in grid"),
+            ("table run-in", "run-in table"),
+            ("run-in table", "run-in table"),
+            ("run-in ruby", "run-in ruby"),
+            ("ruby run-in", "run-in ruby"),
+            ("run-in list-item", "run-in list-item"),
+            ("list-item run-in", "run-in list-item"),
+            ("flow run-in list-item", "run-in list-item"),
+            ("run-in flow list-item", "run-in list-item"),
+            ("flow list-item run-in", "run-in list-item"),
+            ("run-in list-item flow", "run-in list-item"),
+            ("list-item run-in flow", "run-in list-item"),
+            ("list-item flow run-in", "run-in list-item"),
+            ("flow-root run-in list-item", "run-in flow-root list-item"),
+            ("run-in flow-root list-item", "run-in flow-root list-item"),
+            ("flow-root list-item run-in", "run-in flow-root list-item"),
+            ("run-in list-item flow-root", "run-in flow-root list-item"),
+            ("list-item run-in flow-root", "run-in flow-root list-item"),
+            ("list-item flow-root run-in", "run-in flow-root list-item"),
+        ];
+        for (i, o) in T {
+            assert_eq!(
+                parse_display_canonical(i).map(|(s, _)| s).as_deref(),
+                Some(*o),
+                "input={}",
+                i
+            );
+        }
+    }
+
+    #[test]
+    fn invalid_table_wpt_oracle() {
+        // display-invalid.html 55 形全拒（独占类组合/槽位重复/list-item 域门外）
+        const T: &[&str] = &[
+            "grid inline-grid",
+            "none grid",
+            "none flow",
+            "none ruby",
+            "none flow-root",
+            "none list-item",
+            "contents list-item",
+            "list-item contents",
+            "flow flow",
+            "block block",
+            "flow flow-root",
+            "flow-root flow-root",
+            "block inline",
+            "flex ruby",
+            "ruby flex",
+            "inline inline",
+            "flex flex",
+            "grid flex",
+            "ruby grid",
+            "flex grid",
+            "grid table",
+            "table flex",
+            "flex table",
+            "ruby table",
+            "table table",
+            "table flow-root",
+            "flow-root ruby",
+            "list-item list-item",
+            "list-item table",
+            "flex list-item",
+            "list-item grid",
+            "flow flow list-item",
+            "grid flow list-item",
+            "flow list-item flow",
+            "block list-item block",
+            "list-item flow-root flow",
+            "list-item block block",
+            "list-item block list-item",
+            "list-item flow-root list-item",
+            "list-item flow-root block list-item",
+            "list-item block flow-root list-item",
+            "block list-item flow-root list-item",
+            "flow-root list-item block list-item",
+            "list-item ruby",
+            "ruby list-item",
+            "ruby ruby",
+            "ruby flow",
+            "flow ruby",
+            "ruby flow-root",
+            "grid ruby",
+            "table ruby",
+            "table-row flow",
+            "flow table-row",
+            "table-row-group flow-root",
+            "flex table-row-group",
+        ];
+        for i in T {
+            assert_eq!(parse_display_canonical(i), None, "input={}", i);
+        }
+    }
+    #[test]
+    fn layout_fallback_and_single_word_domain() {
+        use super::super::DisplayValue;
+        // 单词直映（串无空格不走 Canonical 捕获）
+        for (i, s) in [
+            ("block", "block"),
+            ("inline", "inline"),
+            ("flow", "block"), // 单 inside 值等价短形折叠
+            ("flow-root", "flow-root"),
+            ("list-item", "list-item"),
+            ("ruby", "ruby"),
+            ("none", "none"),
+            ("contents", "contents"),
+            ("run-in", "run-in"),
+            ("table-row-group", "table-row-group"),
+            ("ruby-base", "ruby-base"),
+        ] {
+            let (got, v) = parse_display_canonical(i).expect(i);
+            assert_eq!(got, s, "input={i}");
+            assert_ne!(v, DisplayValue::Canonical("x".into()), "single word {i}");
+        }
+        // 组合捕获域＋layout_fallback 降级（串保真↔布局近似双轨）
+        let (s, v) = parse_display_canonical("flow-root list-item").expect("fl li");
+        assert_eq!(s, "flow-root list-item");
+        assert_eq!(v.layout_fallback(), DisplayValue::ListItem);
+        let (_, v) = parse_display_canonical("run-in flex").expect("ri flex");
+        assert_eq!(v.layout_fallback(), DisplayValue::RunIn);
+        let (_, v) = parse_display_canonical("block ruby").expect("block ruby");
+        assert_eq!(v.layout_fallback(), DisplayValue::Block);
+        // CSS-wide keyword 归调用方（回调/shim 层收口，此处不受理）
+        assert_eq!(parse_display_canonical("inherit"), None);
+    }
 }

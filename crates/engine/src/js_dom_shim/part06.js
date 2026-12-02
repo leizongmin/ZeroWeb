@@ -3242,6 +3242,25 @@
       if (_pav === 'null') return null;
       return _pav;
     }
+    // wptfyi-css 刀 k238（css-display-3 §display-property/§serialization）：
+    // display 声明写门——文法校验＋canonical 序列化整值委托宿主
+    // __zw_display_normalize_decl（grid/anchor/container G1 单实现双通道同型）。
+    // 组合文法槽位校验＋canonical 等价短形折叠（`block flow`→`block`、
+    // `inline flex`→`inline-flex`、`block flow-root list-item`→`flow-root
+    // list-item`）；非法组合返 'null' → 拒（赋值忽略保留原值，T47 DF-3 同语义
+    // ——此前整值原文回显：box/internal/legacy 组合与槽位重复 55 形全受理，
+    // display-invalid 靶面）。尾部 !important 先剥再校验（appearance 臂同款
+    // 正则——important 尾巴非 display 词元）。回调未注册（兜底链）不校验
+    // 零漂移。https://drafts.csswg.org/css-display-3/
+    if (propName === 'display'
+        && typeof globalThis.__zw_display_normalize_decl === 'function') {
+      var _dvCore = raw.replace(/\s*!\s*important\s*$/i, '').trim();
+      if (_dvCore !== '') {
+        var _dv = globalThis.__zw_display_normalize_decl(_dvCore);
+        if (_dv === 'null') return null;
+        return _dv;
+      }
+    }
     // wptfyi-css 组 F（css-anchor-position anchor 族声明面）：position-anchor/
     // position-visibility/position-try 简写族/anchor-name/anchor-scope 七属性
     // 文法校验 + canonical 序列化整值委托（grid_cssom/position_area G1 单实现
