@@ -23370,6 +23370,12 @@
     get origin() { var u = _zwWorkerLocationUrl(this); return u ? u.origin : 'null'; },
     toString: function () { return this._zwHref; }
   };
+  // 刀131：原型 constructor {writable:true, enumerable:false, configurable:true}
+  // ——字面量直挂 enumerable 与 WebIDL 接口原型 constructor 形相反（idlharness
+  // worker 面「WorkerLocation.prototype.constructor should not be enumerable」1F）。
+  // https://webidl.spec.whatwg.org/#interface-prototype-object
+  Object.defineProperty(WorkerLocation.prototype, 'constructor',
+    { value: WorkerLocation, writable: true, enumerable: false, configurable: true });
   // upstream Worker-location.sub 断言 String(WorkerLocation) 为 native 形态；
   // 真实函数体带参数名（hrefValue）不满足 → own toString 返回掩码字符串
   //（实例 location.toString() 走 prototype 的 href 面，不受影响）。
@@ -24233,11 +24239,8 @@
     // R34xx（G6）：worker 全局暴露（OffscreenCanvas 等 canvas 构造器——worker 测试用）。
     wctx.OffscreenCanvas = globalThis.OffscreenCanvas;
     // R34xx：worker 暴露 OffscreenCanvasRenderingContext2D（self.OffscreenCanvas-
-    // RenderingContext2D 断言）——懒 getter（构造器在首次 getContext 时创建）。
-    Object.defineProperty(wctx, 'OffscreenCanvasRenderingContext2D', {
-      get: function () { return globalThis.OffscreenCanvasRenderingContext2D; },
-      configurable: true
-    });
+    // RenderingContext2D 断言）——值槽落位与惰性 stub 物化移至下方 k131 块
+    //（懒 getter 槽形是 idlharness「should not have a getter」1F）。
     wctx.ImageBitmap = globalThis.ImageBitmap;
     wctx.ImageData = globalThis.ImageData;
     wctx.Headers = globalThis.Headers;
@@ -24351,7 +24354,12 @@
       // QuotaExceededError 别名接口（WebIDL DOMException 别名 Window+worker 双
       // 暴露面——assert_throws_quotaexceedederror 按 self.QuotaExceededError 取
       // 构造器比对 e.constructor，worker 面缺镜像 → wrong global 误判）。
-      'TextEncoder', 'TextDecoder', 'CryptoKey', 'SubtleCrypto', 'QuotaExceededError'];
+      'TextEncoder', 'TextDecoder', 'CryptoKey', 'SubtleCrypto', 'QuotaExceededError',
+      // 刀131：window 世界 k123 stub 接口补镜像（worker idl 页「self does not have
+      // own property」18F——DOMStringList/ImageBitmapRenderingContext 均为
+      // [Exposed=(Window,DedicatedWorker)] 形）＋内建 Object（下方 k131 块同因）。
+      // 镜像守卫对 window 侧缺席名天然跳过。
+      'DOMStringList', 'ImageBitmapRenderingContext', 'Object'];
     for (var wi = 0; wi < _zwWorkerInterfaces.length; wi++) {
       var iname = _zwWorkerInterfaces[wi];
       if (globalThis[iname] !== undefined && wctx[iname] === undefined) wctx[iname] = globalThis[iname];
@@ -24364,6 +24372,27 @@
         var zfn = new __zwNativeFunction('return function ' + zname + '() {}')();
         try { Object.defineProperty(zfn, 'length', { value: 0, configurable: true }); } catch (_eZLen) {}
         wctx[zname] = zfn;
+      }
+    }
+    // k131（idlharness.any.worker iface_obj 23F）：worker 世界接口对象槽形修复——
+    // 主全局 k123/k129 已归位 enumerable:false 值属性（页世界 exclude 页全绿），worker
+    // 世界 _zwWorkerInterfaces 镜像走普通赋值落 enumerable:true、OffscreenCanvas-
+    // RenderingContext2D 落懒 getter（desc 含 get），两形均违 iface_obj 断言；
+    // DOMStringList/ImageBitmapRenderingContext 未镜像（own 缺失，17F 全族红）。此处
+    // 直镜像主全局接口对象（原型链/成员面/k129 wrap 恒同一对象）重定义槽形——
+    // WebIDL interface object 属性 { [[Writable]]: true, [[Enumerable]]: false,
+    // [[Configurable]]: true }。
+    // https://webidl.spec.whatwg.org/#interface-object
+    var _k131WorkerIface = ['DOMStringList', 'ImageBitmapRenderingContext', 'CanvasGradient',
+      'CanvasPattern', 'TextMetrics', 'Path2D', 'OffscreenCanvas', 'OffscreenCanvasRenderingContext2D',
+      'Origin', 'ErrorEvent', 'PromiseRejectionEvent', 'ImageData', 'ImageBitmap', 'MessageEvent',
+      'EventSource', 'MessageChannel', 'MessagePort', 'BroadcastChannel', 'WorkerGlobalScope',
+      'DedicatedWorkerGlobalScope', 'Worker', 'WorkerNavigator', 'WorkerLocation'];
+    for (var ki = 0; ki < _k131WorkerIface.length; ki++) {
+      var kiname = _k131WorkerIface[ki];
+      var kival = (wctx[kiname] !== undefined) ? wctx[kiname] : globalThis[kiname];
+      if (typeof kival === 'function') {
+        try { Object.defineProperty(wctx, kiname, { value: kival, writable: true, enumerable: false, configurable: true }); } catch (_eK131) {}
       }
     }
     // workers-compat M2（DC-2/DC-3）：worker 专属面——
@@ -24424,6 +24453,69 @@
       WFormData.prototype.set = function () { return this._zwFd.set.apply(this._zwFd, arguments); };
       wctx.FormData = WFormData;
     }
+    // 刀131：worker 全局接口对象槽形翻面——WebIDL 全局接口对象槽为
+    // {writable:true, enumerable:false, configurable:true}，上方镜像/自建槽直挂
+    // `=` 全 enumerable（idlharness worker 面「interface object should not be
+    // enumerable」19F 主根因）。全局属性/操作（self/navigator/location/onmessage/
+    // setTimeout/fetch/btoa/atob/structuredClone/createImageBitmap 等）为
+    // {e:true} 断言形，不翻面。
+    // https://webidl.spec.whatwg.org/#es-interface-objects
+    if (globalThis.Object !== undefined && wctx.Object === undefined) {
+      wctx.Object = globalThis.Object;
+    }
+    // 刀131：OffscreenCanvasRenderingContext2D 惰性 stub 提前物化（与 getContext
+    // '2d' 臂同形——该臂 `if (!globalThis.X)` 守卫复用同函数，instanceof/原型链
+    // 零扰）；值槽落位替代原懒 getter。
+    if (globalThis.OffscreenCanvasRenderingContext2D === undefined) {
+      globalThis.OffscreenCanvasRenderingContext2D = function OffscreenCanvasRenderingContext2D() {};
+      // spec：OffscreenCanvasRenderingContext2D 与 CanvasRenderingContext2D 为
+      // **兄弟接口**——其 prototype 的 [[Prototype]] 为 Object.prototype。
+      OffscreenCanvasRenderingContext2D.prototype = {};
+      Object.defineProperty(OffscreenCanvasRenderingContext2D, 'prototype', {
+        writable: false,
+        configurable: false
+      });
+    }
+    wctx.OffscreenCanvasRenderingContext2D = globalThis.OffscreenCanvasRenderingContext2D;
+    var _k131Ifaces = ['Event', 'EventTarget', 'CustomEvent', 'MessageChannel', 'MessagePort',
+      'MessageEvent', 'PromiseRejectionEvent', 'ErrorEvent', 'CloseEvent', 'ProgressEvent',
+      'EventSource', 'WebSocket', 'XMLHttpRequest', 'XMLHttpRequestUpload', 'XMLHttpRequestEventTarget',
+      'FormData', 'Blob', 'File', 'FileList', 'FileReader', 'URLSearchParams', 'Path2D', 'TextMetrics',
+      'DOMException', 'Origin', 'Response', 'OffscreenCanvas', 'OffscreenCanvasRenderingContext2D',
+      'ImageBitmap', 'ImageBitmapRenderingContext', 'ImageData', 'DOMStringList',
+      'CacheStorage', 'Cache', 'CanvasGradient', 'CanvasPattern', 'FontFace',
+      'WorkerGlobalScope', 'DedicatedWorkerGlobalScope', 'WorkerLocation', 'WorkerNavigator',
+      'Worker', 'Request', 'URL', 'Headers', 'Error', 'TypeError', 'FileReaderSync',
+      'String', 'Number', 'BigInt', 'SharedArrayBuffer',
+      'ReadableStream', 'WritableStream', 'ByteLengthQueuingStrategy', 'CountQueuingStrategy',
+      'BroadcastChannel', 'ArrayBuffer', 'Int8Array', 'Uint8Array', 'Uint8ClampedArray',
+      'Int16Array', 'Uint16Array', 'Int32Array', 'Uint32Array', 'Float16Array', 'Float32Array',
+      'Float64Array', 'DataView',
+      'IDBFactory', 'IDBDatabase', 'IDBRequest', 'IDBOpenDBRequest', 'IDBVersionChangeEvent',
+      'IDBObjectStore', 'IDBIndex', 'IDBKeyRange', 'IDBCursor', 'IDBCursorWithValue', 'IDBTransaction',
+      'TextEncoder', 'TextDecoder', 'CryptoKey', 'SubtleCrypto', 'QuotaExceededError',
+      'Object'];
+    for (var k131i = 0; k131i < _k131Ifaces.length; k131i++) {
+      var k131name = _k131Ifaces[k131i];
+      var k131v = wctx[k131name];
+      if (k131v !== undefined) {
+        try {
+          Object.defineProperty(wctx, k131name, { value: k131v, writable: true, enumerable: false, configurable: true });
+        } catch (_eK131) {}
+      }
+    }
+    // 刀131：WorkerGlobalScope/DedicatedWorkerGlobalScope 原型 constructor
+    // {writable:true, enumerable:false, configurable:true}——直挂 `=` enumerable
+    // 与 WebIDL 接口原型 constructor 形相反（idlharness worker 面 2F）。
+    // https://webidl.spec.whatwg.org/#interface-prototype-object
+    try {
+      Object.defineProperty(globalThis.WorkerGlobalScope.prototype, 'constructor',
+        { value: globalThis.WorkerGlobalScope, writable: true, enumerable: false, configurable: true });
+    } catch (_eK131Wgs) {}
+    try {
+      Object.defineProperty(globalThis.DedicatedWorkerGlobalScope.prototype, 'constructor',
+        { value: globalThis.DedicatedWorkerGlobalScope, writable: true, enumerable: false, configurable: true });
+    } catch (_eK131Dgs) {}
     // workers-compat M2（DC-3）：平台对象克隆拒绝注册——postMessage(worker navigator 实例)/
     // postMessage(formData) 抛 DataCloneError（postMessage_DataCloneErr / Worker-formdata 面；
     // spec StructuredSerialize：FormData/Navigator 类无序列化槽位）。注册在 part02
@@ -24441,7 +24533,11 @@
     // WebIDL EventHandler 转换面（onmessage.worker.js）：callable 或对象存原值（对象经
     // handleEvent 分派——postMessage 投递侧同语义）；primitive（1/null 除外）置 null；
     // getter 对未设返 null（`_handler` 存原值即可回读对象形态）。
+    // 刀131：全局属性 enumerable:true（WebIDL [Global] 接口属性形——idlharness
+    // 「property should be enumerable」1F；interface 对象槽为 e:false 反形）。
+    // https://webidl.spec.whatwg.org/#es-attributes
     Object.defineProperty(wctx, 'onmessage', {
+      enumerable: true,
       configurable: true,
       set: function (fn) {
         if (fn === null || fn === undefined) { main._handler = null; return; }
@@ -24605,8 +24701,14 @@
       // 局部 var 先于 with(self) 解析，不被页面全局 eval 属性截获。
       // https://tc39.es/ecma262/#sec-eval-expression
       return "var eval=globalThis.__zwNativeEval;var __zwWorkerBindings='';"
-        + "for(var __zwk in self){"
-        + "if(/^[A-Za-z_$][0-9A-Za-z_$]*$/.test(__zwk)&&__zwk!=='self'&&__zwk!=='onmessage')"
+        // 刀131：影子改走 getOwnPropertyNames——接口对象槽翻 e:false（上方 k131
+        // 块）后 for-in 不再枚举它们，裸标识符影子将塌落到真实全局（嵌套 Worker
+        // 包装/wctx 形 FormData 等错位）；getOwnPropertyNames 与枚举性无关，
+        // 影子集超集不变。onerror 新入排除（裸 `onerror = fn` 须经 with(self) 命中
+        // wctx setter——var 遮蔽会静默丢 handler）。
+        + "for(var __zwL=Object.getOwnPropertyNames(self),__zwI=0;__zwI<__zwL.length;__zwI++){"
+        + "var __zwk=__zwL[__zwI];"
+        + "if(/^[A-Za-z_$][0-9A-Za-z_$]*$/.test(__zwk)&&__zwk!=='self'&&__zwk!=='onmessage'&&__zwk!=='onerror')"
         + "__zwWorkerBindings+='var '+__zwk+'=self['+JSON.stringify(__zwk)+'];';"
         + "}"
         + "try{eval(__zwWorkerBindings);}catch(_e){}";
