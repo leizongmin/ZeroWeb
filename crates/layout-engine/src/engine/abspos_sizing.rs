@@ -51,6 +51,8 @@ fn resolve_abspos_vcenter_inset(
 /// min(preferred, 测值) cap（先于本 pass 的 R2057 垃圾帽损在此权威覆写）。
 /// 测值 ≤ 0.5（纯块级子盒 measure 只认文本）或 `ZW_ABSPOS_BLOCK_KW=0` 时退
 /// R3910 旧 subtree 臂（div-fit-content-auto-margin 驱动判例不回归）。
+/// R5562：含 in-flow 子的互补形态（k214 域外）max/min_height 关键字按
+/// content-origin 口径直子重测，权威覆写 R2057 的 content_top 双扣帽损。
 /// 仅水平书写；替换元素不触（固有/attr 域，k210 域）；fixed 不触。
 pub(super) fn fix_abspos_height_content_keyword(
     box_node: &mut LayoutBox,
@@ -65,6 +67,7 @@ pub(super) fn fix_abspos_height_content_keyword(
     use zero_css_parser::values::LengthValue;
     use zero_style_system::WritingModeValue;
     let k214_block_kw = std::env::var("ZW_ABSPOS_BLOCK_KW").as_deref() != Ok("0");
+    let r5562_on = std::env::var("ZW_K5562").as_deref() != Ok("0");
     let content_kw = |v: &LengthValue| {
         matches!(
             v,
@@ -135,6 +138,51 @@ pub(super) fn fix_abspos_height_content_keyword(
                             child.content_height = fc;
                         }
                         k214_done = true;
+                    }
+                }
+            }
+            // R5562（css-sizing-3 §5.1）：**直子权威臂**——含 in-flow 子盒（k214 文本臂
+            // 互补形态）max_height/min_height 关键字 cap/floor 直子重测。R2057
+            //（12.6 clamp_percentage_max_height）假定直子 y 相对父 border-box origin
+            //（含 border+padding 偏移）而扣 content_top；taffy child location 实为
+            // content-origin 相对（kw-abspos H4 探针实证：canvas y=0 于 content_top=5
+            // 盒）→ content_top>0 盒整体测短（预期 510 实得 505）。postprocess 属 peer
+            // 在途域不可编辑，此臂在 k214 重入槽按正确口径权威覆写 R2057 垃圾帽损
+            //（k214 先例同构：先于本 pass 的垃圾帽损在此覆写）。仅实长 height 入域
+            //（auto/关键字 height 属 R3910 域）；测值 ≤0.5（塌 0 形）保持 R2057 现状；
+            // `ZW_K5562=0` 关闭。
+            if r5562_on
+                && !k214_done
+                && !child.is_fixed
+                && !child.is_replaced
+                && matches!(s.writing_mode, WritingModeValue::HorizontalTb)
+                && !content_kw(&s.height)
+                && (content_kw(&s.max_height) || content_kw(&s.min_height))
+                && child.children.iter().any(|c| !c.is_absolute && !c.is_fixed)
+            {
+                // 子 y 为 content-origin 相对（探针 canvas.y=0 于 content_top=5 盒），
+                // y+height 即 content 域底，不做 content_top 扣减。
+                let content_h = child
+                    .children
+                    .iter()
+                    .filter(|c| !c.is_absolute && !c.is_fixed)
+                    .map(|c| (c.y + c.height).max(0.0))
+                    .fold(0.0_f32, f32::max);
+                if content_h > 0.5
+                    && let Some(pref) = resolve_abspos_real_length(&s.height, &s.font_size, viewport.0, viewport.1)
+                {
+                    // min 先于 max（css-sizing-3 §5.2 再运行序，k214 同注）。
+                    let mut final_content = pref;
+                    if content_kw(&s.min_height) {
+                        final_content = final_content.max(content_h);
+                    }
+                    if content_kw(&s.max_height) {
+                        final_content = final_content.min(content_h);
+                    }
+                    let target = final_content + pb;
+                    if (child.height - target).abs() > 0.5 || (child.content_height - final_content).abs() > 0.5 {
+                        child.height = target;
+                        child.content_height = final_content;
                     }
                 }
             }

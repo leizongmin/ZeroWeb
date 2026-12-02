@@ -1110,6 +1110,9 @@ mod k228_replaced_cyclic_pct_tests;
 mod k231_kw_contrib_tests;
 /// k232：abspos 替换叶裸 % 尺寸终解（css-sizing-3 §5.1 修形后重解＋§4.2 比传递＋恒等绿守卫）。
 mod k232_abspos_replaced_pct_tests;
+/// k235：kw-abspos H4 直子权威臂（css-sizing-3 §5.1 max/min_height 关键字
+/// content-origin 口径重测＋塌 0／content_top=0 恒等绿守卫）。
+mod k235_kw_abspos_cap_tests;
 /// R5514（CSS2 §9.2.1.1 + §10.1）：inline 壳 CB 透明锚——R695 % 高 walk 不在
 /// display:inline 中间层 reset definite，链经壳时代写 px（004 案形 canvas 100×100）；
 /// plain 无壳形与 inline-block 块容器语义回归守卫。
