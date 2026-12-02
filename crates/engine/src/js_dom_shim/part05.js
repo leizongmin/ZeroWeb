@@ -23348,7 +23348,15 @@
   // 补 port（空串，USVString 语义）。
   // spec https://html.spec.whatwg.org/multipage/workers.html#workerlocation。
   // FIXME(searchParams)：WorkerLocation.searchParams 未落（corpus 记账 master.md P3）。
-  function WorkerLocation(hrefValue) {
+  // 刀132：无 [Constructor] 接口 [[Call]]/[[Construct]] 恒抛判牌——内部分配
+  // 通道（wctx.location/navigator 臂）经闭包品牌参放行，页面裸调与 new 恒抛
+  //（idlharness「interface object didn't throw TypeError when called as a
+  // function / constructor function」两面；WorkerGlobalScope/DWGS 零内部分配
+  // 无需品牌直恒抛）。
+  // https://webidl.spec.whatwg.org/#interface-object
+  var _zwK132IfaceBrand = { __zwK132: 'interface-object-internal' };
+  function WorkerLocation(hrefValue, _zwK132Internal) {
+    if (_zwK132Internal !== _zwK132IfaceBrand) throw new TypeError('Illegal constructor');
     this._zwHref = String(hrefValue || 'about:blank');
   }
   function _zwWorkerLocationUrl(self) {
@@ -23376,10 +23384,22 @@
   // https://webidl.spec.whatwg.org/#interface-prototype-object
   Object.defineProperty(WorkerLocation.prototype, 'constructor',
     { value: WorkerLocation, writable: true, enumerable: false, configurable: true });
+  // 刀132：prototype 槽 {writable:false, enumerable:false, configurable:false}
+  //（WebIDL interface object prototype 属性形；idlharness「should not be
+  // writable/enumerable/configurable」断言面）。
+  // https://webidl.spec.whatwg.org/#interface-object
+  Object.defineProperty(WorkerLocation, 'prototype',
+    { writable: false, enumerable: false, configurable: false });
   // upstream Worker-location.sub 断言 String(WorkerLocation) 为 native 形态；
   // 真实函数体带参数名（hrefValue）不满足 → own toString 返回掩码字符串
   //（实例 location.toString() 走 prototype 的 href 面，不受影响）。
   WorkerLocation.toString = function () { return 'function WorkerLocation() { [native code] }'; };
+  // 刀132：接口对象 length＝构造步最小参数数（WorkerLocation 无 [Constructor]
+  // → 0；函数签名形参 1 会翻「interface object length」断言——k129 wrapper
+  // wlK129 同款）。
+  // https://webidl.spec.whatwg.org/#es-interface-call
+  Object.defineProperty(WorkerLocation, 'length',
+    { value: 0, writable: false, enumerable: false, configurable: true });
   // M2（workers-compat DC-2）：WorkerNavigator 接口对象——worker 侧 navigator
   // 最小面（WorkerNavigator.any.js：instanceof + appName/appCodeName/product 常量
   // + platform/userAgent/onLine 类型；interfaces/WorkerUtils/navigator/008.worker.js：
@@ -23387,7 +23407,18 @@
   // throw，不依赖 strict 指令（worker 脚本经 with(self) 内联，指令不生效））。
   // 值直读 window navigator（part02 同源值面），不做快照复制。
   // spec https://html.spec.whatwg.org/multipage/workers.html#workernavigator。
-  function WorkerNavigator() {}
+  // 刀132：裸调与 new 恒抛（同 WorkerLocation 品牌臂——[[Call]]/[[Construct]]
+  // 两面）＋prototype 槽 {w:false,e:false,c:false}（WorkerNavigator 无 base
+  // 接口，[[Prototype]] 保持 Function.prototype 即 WebIDL 形）＋length 0
+  //（品牌形参不改断言形——k129 wlK129 同款）。
+  // https://webidl.spec.whatwg.org/#interface-object
+  function WorkerNavigator(_zwK132Internal) {
+    if (_zwK132Internal !== _zwK132IfaceBrand) throw new TypeError('Illegal constructor');
+  }
+  Object.defineProperty(WorkerNavigator, 'prototype',
+    { writable: false, enumerable: false, configurable: false });
+  Object.defineProperty(WorkerNavigator, 'length',
+    { value: 0, writable: false, enumerable: false, configurable: true });
   (function () {
     var keys = ['userAgent', 'appName', 'appVersion', 'appCodeName', 'product', 'productSub',
       'vendor', 'vendorSub', 'platform', 'language', 'languages', 'onLine', 'cookieEnabled',
@@ -24222,15 +24253,56 @@
     });
     wctx._et_listeners = {};
     if (!globalThis.WorkerGlobalScope) {
-      globalThis.WorkerGlobalScope = function WorkerGlobalScope() {};
+      // 刀132：接口对象形面——裸调恒抛（[[Call]] 判臂）、[[Prototype]]＝父
+      // 接口对象（idlharness 1518-1526：有父接口的接口对象链断言期望父接口
+      // 对象本尊，非 prototype object）、prototype 槽 {w:false,e:false,c:false}。
+      // https://webidl.spec.whatwg.org/#interface-object
+      globalThis.WorkerGlobalScope = function WorkerGlobalScope() {
+        // 刀132 iter2：裸调与 new 恒抛（无 [Constructor] 接口 [[Call]]/
+        // [[Construct]] 均 Illegal constructor——零内部分配直恒抛）。
+        throw new TypeError('Illegal constructor');
+      };
       globalThis.WorkerGlobalScope.prototype = Object.create(globalThis.EventTarget.prototype);
       globalThis.WorkerGlobalScope.prototype.constructor = globalThis.WorkerGlobalScope;
+      Object.setPrototypeOf(globalThis.WorkerGlobalScope, globalThis.EventTarget);
+      Object.defineProperty(globalThis.WorkerGlobalScope, 'prototype',
+        { writable: false, enumerable: false, configurable: false });
     }
     if (!globalThis.DedicatedWorkerGlobalScope) {
-      globalThis.DedicatedWorkerGlobalScope = function DedicatedWorkerGlobalScope() {};
+      globalThis.DedicatedWorkerGlobalScope = function DedicatedWorkerGlobalScope() {
+        // 刀132 iter2：同 WorkerGlobalScope——裸调与 new 恒抛。
+        throw new TypeError('Illegal constructor');
+      };
       globalThis.DedicatedWorkerGlobalScope.prototype = Object.create(globalThis.WorkerGlobalScope.prototype);
       globalThis.DedicatedWorkerGlobalScope.prototype.constructor = globalThis.DedicatedWorkerGlobalScope;
+      Object.setPrototypeOf(globalThis.DedicatedWorkerGlobalScope, globalThis.WorkerGlobalScope);
+      Object.defineProperty(globalThis.DedicatedWorkerGlobalScope, 'prototype',
+        { writable: false, enumerable: false, configurable: false });
     }
+    // 刀132：guard 外幂等规范化——批量共享 realm 前序页可能以旧形创建过
+    //（guard skip），补链与 prototype 槽冻结对既有函数幂等；已新形时零触碰。
+    try {
+      if (typeof globalThis.WorkerGlobalScope === 'function' &&
+          Object.getPrototypeOf(globalThis.WorkerGlobalScope) !== globalThis.EventTarget) {
+        Object.setPrototypeOf(globalThis.WorkerGlobalScope, globalThis.EventTarget);
+      }
+      var _k132wgsPd = Object.getOwnPropertyDescriptor(globalThis.WorkerGlobalScope, 'prototype');
+      if (_k132wgsPd && 'value' in _k132wgsPd && _k132wgsPd.writable) {
+        Object.defineProperty(globalThis.WorkerGlobalScope, 'prototype',
+          { value: _k132wgsPd.value, writable: false, enumerable: false, configurable: false });
+      }
+    } catch (_eK132wgs) {}
+    try {
+      if (typeof globalThis.DedicatedWorkerGlobalScope === 'function' &&
+          Object.getPrototypeOf(globalThis.DedicatedWorkerGlobalScope) !== globalThis.WorkerGlobalScope) {
+        Object.setPrototypeOf(globalThis.DedicatedWorkerGlobalScope, globalThis.WorkerGlobalScope);
+      }
+      var _k132dgsPd = Object.getOwnPropertyDescriptor(globalThis.DedicatedWorkerGlobalScope, 'prototype');
+      if (_k132dgsPd && 'value' in _k132dgsPd && _k132dgsPd.writable) {
+        Object.defineProperty(globalThis.DedicatedWorkerGlobalScope, 'prototype',
+          { value: _k132dgsPd.value, writable: false, enumerable: false, configurable: false });
+      }
+    } catch (_eK132dgs) {}
     try { Object.setPrototypeOf(wctx, globalThis.DedicatedWorkerGlobalScope.prototype); } catch (_e) {}
     wctx.EventTarget = globalThis.EventTarget;
     wctx.WorkerGlobalScope = globalThis.WorkerGlobalScope;
@@ -24304,12 +24376,42 @@
     wctx.fonts = (typeof globalThis.FontFaceSet === 'function')
       ? new globalThis.FontFaceSet()
       : { add: function () { return this; }, ready: Promise.resolve(), load: function () { return Promise.resolve([]); } };
-    wctx.Worker = function (nestedUrl, nestedOptions) { return new Worker(nestedUrl, nestedOptions, main._resolvedScriptUrl); };
+    // 刀132：接口对象形面——裸调恒抛（[[Call]] 判臂）＋[[Prototype]]＝EventTarget
+    // 接口对象（有父接口链形）＋prototype 槽冻结。匿名形保持：具名会自绑定致
+    // 嵌套委托递归（body 内 `new Worker(...)` 依赖外层 shim Worker 词法解析）。
+    // prototype.constructor 恒等缺口保持残面：共享 realm 下 wrapper.prototype
+    // 复用 window 世界共享原型（R3089 已知限制——构造器/prototype 复用），
+    // 其 constructor 为 k129 wrapper，改指本 wrapper 会污染 window 世界共享面。
+    // https://html.spec.whatwg.org/multipage/workers.html#dom-worker
+    wctx.Worker = function (nestedUrl, nestedOptions) {
+      if (new.target === undefined) {
+        throw new TypeError("Failed to construct 'Worker': Please use the 'new' operator, this DOM object constructor cannot be called as a function.");
+      }
+      return new Worker(nestedUrl, nestedOptions, main._resolvedScriptUrl);
+    };
     try { wctx.Worker.prototype = Worker.prototype; } catch (_e) {}
+    // 刀132：length＝[Constructor] 最小参数数（scriptURL 必选 1，options
+    // optional 不计——wrapper 双形参 length 2 断言 1 翻红）。
+    // https://webidl.spec.whatwg.org/#es-interface-call
+    try {
+      Object.defineProperty(wctx.Worker, 'length',
+        { value: 1, writable: false, enumerable: false, configurable: true });
+    } catch (_e) {}
+    // 刀132：name＝接口名（匿名 wrapper 引擎不推断成员赋值函数名，name 空——
+    // 形同 k129 length 款）。
+    try {
+      Object.defineProperty(wctx.Worker, 'name',
+        { value: 'Worker', writable: false, enumerable: false, configurable: true });
+    } catch (_e) {}
+    try { Object.setPrototypeOf(wctx.Worker, globalThis.EventTarget); } catch (_e) {}
+    try {
+      Object.defineProperty(wctx.Worker, 'prototype',
+        { writable: false, enumerable: false, configurable: false });
+    } catch (_e) {}
     wctx.WorkerLocation = WorkerLocation;
-    wctx.location = wctx.location || new WorkerLocation(main._resolvedScriptUrl);
+    wctx.location = wctx.location || new WorkerLocation(main._resolvedScriptUrl, _zwK132IfaceBrand);
     wctx.WorkerNavigator = WorkerNavigator;
-    wctx.navigator = new WorkerNavigator();
+    wctx.navigator = new WorkerNavigator(_zwK132IfaceBrand);
     // DedicatedWorkerGlobalScope-members 面：onoffline/ononline 事件 handler 惯名
     // 存在（own property null 缺省——`in self` 断言面；网络状态事件未接凭证记账）。
     wctx.onoffline = null;
