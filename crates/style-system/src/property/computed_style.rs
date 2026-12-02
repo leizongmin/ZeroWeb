@@ -153,6 +153,13 @@ pub struct ComputedStyle {
     /// 独立 apply 调用（CSSOM 写面/CSS.supports 哨兵）无父上下文为 None
     /// → eval 回落 [`Self::font_size`]。
     pub parent_font_size: Option<f32>,
+    /// rem 求值环境位（根元素最终 font-size px——css-values-4 §rem：根元素
+    /// font-size computed value）。根元素写自身最终 Px（font-size 预应用
+    /// 归一化后取；非 Px 形如字体 metrics 单位不写 = None 回落 16px 约定），
+    /// 子孙继承父链位（字号 Px 化后复制即终值）。k252 typed_arithmetic
+    /// `calc(10em / 1rem)` z-index 族驱动；独立 apply/探测面 None 同
+    /// [`Self::parent_font_size`] 口径。非可观察 CSS 值。
+    pub root_font_size: Option<f32>,
     /// font-weight 属性。
     pub font_weight: FontWeightValue,
     /// font-style 属性。

@@ -50,6 +50,7 @@ mod k248_property_typed_length;
 mod k249_calc_mix;
 /// k250：typed arithmetic 整数槽真值 ctx＋负零符号位钉面。
 mod k250_typed_arith_int_slot;
+mod k252_rem_root_truth;
 /// k135：伪元素存储槽 background 判据扩面（CSS Shadow Parts §3.2.2）。
 mod kc5r135_slot_gate;
 /// k136：异种伪元素槽表＋first-line/first-letter part 通道 plumbing。

@@ -1871,9 +1871,12 @@ pub fn apply_property_value_with_quirks(
             // calc(2 * sibling-count())` 形态驱动）。型别须整体 <number>，
             // 求值四舍五入取整 + i32 clamp（与 parse_z_index 同口径）。
             // https://drafts.csswg.org/css-values-4/#calc-type-checking
-            if let Some(v) =
-                super::parse::eval_int_math_value(value, sibling, Some(super::apply_advanced::own_font_size_px(style)))
-            {
+            if let Some(v) = super::parse::eval_int_math_value(
+                value,
+                sibling,
+                Some(super::apply_advanced::own_font_size_px(style)),
+                style.root_font_size.map(f64::from),
+            ) {
                 style.order = v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
                 return true;
             }
@@ -1903,9 +1906,12 @@ pub fn apply_property_value_with_quirks(
             // <integer> 文法位接受顶层数学函数（CSS Values 4 §10.5 型别表，与
             // order 臂同口径：eval_int_math_value 四舍五入取整 + i32 clamp）。
             // https://drafts.csswg.org/css-values-4/#calc-type-checking
-            if let Some(v) =
-                super::parse::eval_int_math_value(value, sibling, Some(super::apply_advanced::own_font_size_px(style)))
-            {
+            if let Some(v) = super::parse::eval_int_math_value(
+                value,
+                sibling,
+                Some(super::apply_advanced::own_font_size_px(style)),
+                style.root_font_size.map(f64::from),
+            ) {
                 style.math_depth = v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
                 return true;
             }
@@ -2073,10 +2079,14 @@ pub fn apply_property_value_with_quirks(
         "z-index" => {
             // sibling ctx 注入：sibling-index()/sibling-count() 树随元素真值
             // 求值（tree-counting 页 zIndex '2' 断言驱动）；None = 探测路径
-            // （哨兵由调用方注入）。
-            if let Some(v) =
-                parse_z_index_with_sibling(value, sibling, Some(super::apply_advanced::own_font_size_px(style)))
-            {
+            // （哨兵由调用方注入）。k252：rem 基随 root_font_size 环境位真值
+            //（inheritance 预应用段下发；独立 apply 面 None = 16px 约定）。
+            if let Some(v) = parse_z_index_with_sibling(
+                value,
+                sibling,
+                Some(super::apply_advanced::own_font_size_px(style)),
+                style.root_font_size.map(f64::from),
+            ) {
                 style.z_index = v;
                 return true;
             }

@@ -139,6 +139,11 @@ pub fn compute_inherited_style_with_quirks(
     // 驱动）——须在 font-size 单点预应用覆盖自身值之前捕获。无父上下文存
     // None，apply 期回落自身 font_size（CSSOM 写面/CSS.supports 哨兵口径）。
     style.parent_font_size = parent_style.map(|p| parent_font_size_px(Some(p)) as f32);
+    // k252：rem 根真值环境位下发（css-values-4 §rem——rem = 根元素 font-size
+    // computed value）。子孙复制父链位（字号 Px 化后复制即终值）；根元素臂
+    // 在下方 font-size 预应用落值后写自身最终 Px（非 Px 形不写 = None 回落
+    // 16px 约定，与 parent_font_size_px 非 Px 口径同式）。
+    style.root_font_size = parent_style.and_then(|p| p.root_font_size);
     // R4642（css-cascade computed values）：`font-size` 先行应用——所有 font 相对长度
     //（em）在 apply 期急切解析时读取 `style.font_size`（如 box-shadow/text-shadow/
     // border-image-outset 的 `resolve_effect_length`），而主循环按胜者 HashMap 迭代序
@@ -233,6 +238,14 @@ pub fn compute_inherited_style_with_quirks(
                 }
             }
         }
+    }
+    // k252：根元素 rem 基写自身最终 Px（含未声明 font-size 的 initial 16 形；
+    // Em/Percentage 已 R4643 归一化落 Px；非 Px 形＝字体 metrics 单位保持 None
+    // 回落 16px 约定，与 parent_font_size_px 非 Px 口径同式）。
+    if parent_style.is_none()
+        && let LengthValue::Px(px) = style.font_size
+    {
+        style.root_font_size = Some(px as f32);
     }
     // R4448：逻辑属性（margin/padding/inset/border 的 -inline-/-block- 系列）延迟到
     // 主循环 + 继承完成后应用——其物理映射依赖元素**最终** writing-mode/sideways 标记，

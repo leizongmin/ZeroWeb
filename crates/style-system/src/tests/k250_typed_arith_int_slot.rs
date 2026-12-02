@@ -92,8 +92,14 @@ fn r1_nonzero_negative_length_rewrite() {
 /// 不得借整数槽 eval 臂取整复活。
 #[test]
 fn r2_bare_literal_gate_intact() {
-    assert_eq!(crate::property::parse::eval_int_math_value("10.1", None, None), None);
-    assert_eq!(crate::property::parse::eval_int_math_value("1e1", None, None), None);
+    assert_eq!(
+        crate::property::parse::eval_int_math_value("10.1", None, None, None),
+        None
+    );
+    assert_eq!(
+        crate::property::parse::eval_int_math_value("1e1", None, None, None),
+        None
+    );
 }
 
 /// r3：css-parser 负零锚求值直钉——`calc(-0em)` default-font eval 保 -0
