@@ -19949,6 +19949,17 @@
           // css-sizing-4 §8 简写轴数归一为 spec 行为非噪声回落。
           var _zwMixable = _zwIsRuleInsetLonghand(_zup) || _zup.indexOf('contain-intrinsic-') === 0 ||
             _zwIsSizingLp(_zup) ||
+            // 刀 k233d（wptfyi-css，2026-12-02）：text-indent 混合单位端点对
+            //（0em→100px、0%→100px，calc-interpolation.html WA 通道 13F got 恒
+            // underlying 0px）被 ④ 整串单位 multiset 误杀（em ≠ px、% ≠ px →
+            // 不登记 → BUILD-ENTRY 缺席探针实证）——引擎链全在位唯 shim 门独病
+            // 同款法证（k169/刀 C 同形）：CSSA/CT 通道同端点组 k233b 后全 Pass、
+            // AnimationClock tick 臂 interpolate_text_indent_lp 受理 em/%/px/calc
+            // 全形（:1785 委托体）＋k233b apply 臂 parse_lp_anim_value＋canonicalize
+            // 往返（gCS 保形 '0%'／em 折 '0px' 与 expectedTarget gCS 折叠恒等）。
+            // WAAPI 登记放行（css-values-4 §10.5 calc 混合形插值、web-animations-1
+            // §5.5 animate keyframe 处理）。
+            _zup === 'text-indent' ||
             // 刀 k179（wptfyi-css，2026-11-30）：grid-template-columns/rows
             // 轨道列表 multiset 误杀（'10px 20px 30px' px×3 ≠ '20% 30% 40px'
             // %×2px×1；轨数失配 px×3≠px×2 同拦）——该族引擎逐轨混合插值域
