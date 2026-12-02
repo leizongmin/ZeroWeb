@@ -281,8 +281,9 @@ fn test_worker_global_navigator_location_and_interface_own_properties() {
     use zero_script_sandbox::Sandbox;
     let mut sandbox = worker_m2_sandbox("https://wpt.test/interfaces/globals.html", |_page, src| {
         if src == "globals-worker.js" {
-            r#"var ro = false;
-try { navigator.userAgent = 'x'; } catch (e) { ro = e instanceof TypeError; }
+            r#"var savedUa = navigator.userAgent;
+navigator.userAgent = 'x';
+var ro = navigator.userAgent === savedUa;
 postMessage({
   nav: typeof navigator,
   navInstance: navigator instanceof WorkerNavigator,
@@ -312,7 +313,8 @@ postMessage({
     assert_eq!(
         sandbox.execute("globalThis.__r").unwrap().value,
         r#"{"nav":"object","navInstance":true,"appName":true,"ro":true,"loc":true,"locHref":true,"ownDomException":true,"ownFormData":true,"ownWorkerNavigator":true,"ownWorkerLocation":true}"#,
-        "worker 全局最小面：navigator/location 只读、接口 own property（interface-objects 001 面）"
+        "worker 全局最小面：navigator/location 只读（刀133 值保持判定——spec readonly
+accessor 无 set，strict 抛或 sloppy 静默均只读）、接口 own property（interface-objects 001 面）"
     );
 }
 

@@ -23420,19 +23420,37 @@
   Object.defineProperty(WorkerNavigator, 'length',
     { value: 0, writable: false, enumerable: false, configurable: true });
   (function () {
-    var keys = ['userAgent', 'appName', 'appVersion', 'appCodeName', 'product', 'productSub',
-      'vendor', 'vendorSub', 'platform', 'language', 'languages', 'onLine', 'cookieEnabled',
+    // 刀133：productSub/vendor/vendorSub 摘除——NavigatorID 三成员 [Exposed=Window]
+    //（worker 侧接口不含，idlharness「member X must not have property」面）。
+    var keys = ['userAgent', 'appName', 'appVersion', 'appCodeName', 'product',
+      'platform', 'language', 'languages', 'onLine', 'cookieEnabled',
       'doNotTrack', 'hardwareConcurrency', 'maxTouchPoints', 'deviceMemory', 'webdriver',
       'connection', 'userAgentData', 'plugins', 'mimeTypes'];
+    // 刀133：语料成员 10 名（NavigatorID worker 侧＋NavigatorLanguage＋
+    // NavigatorOnLine＋NavigatorConcurrentHardware）——getter 加 this 品牌校验
+    //（非 [Global] attr wrong-this 恒抛面）＋Function name 断言形＋readonly 去
+    // set（spec 形 desc.set===undefined；页内 strict 已被影子前导失效的赋值
+    // 静默面挂账 master.md 残面）。
+    var idlKeys = ['userAgent', 'appName', 'appVersion', 'appCodeName', 'product',
+      'platform', 'language', 'languages', 'onLine', 'hardwareConcurrency'];
     for (var i = 0; i < keys.length; i++) {
       (function (key) {
+        var isIdl = idlKeys.indexOf(key) >= 0;
+        var getter = function () { return globalThis.navigator ? globalThis.navigator[key] : undefined; };
+        if (isIdl) {
+          getter = function () {
+            if (!(this instanceof WorkerNavigator)) throw new TypeError('Illegal invocation');
+            return globalThis.navigator ? globalThis.navigator[key] : undefined;
+          };
+          try {
+            Object.defineProperty(getter, 'name',
+              { value: 'get ' + key, writable: false, enumerable: false, configurable: true });
+          } catch (_eK133wn) {}
+        }
         Object.defineProperty(WorkerNavigator.prototype, key, {
           enumerable: true,
           configurable: true,
-          get: function () { return globalThis.navigator ? globalThis.navigator[key] : undefined; },
-          set: function () {
-            throw new TypeError("Cannot assign to read only property '" + key + "' of WorkerNavigator");
-          },
+          get: getter,
         });
       })(keys[i]);
     }
@@ -24096,7 +24114,17 @@
       // WorkerGlobalScope-close「close 后 postMessage('Should be delivered') 仍达」面；
       // 拦的是入站投递——Worker.prototype.postMessage 投递位查 _closed）；terminate
       // 全拦（入口 + 投递位查 _terminated）。
-      postMessage: function (msg, transfer) {
+      postMessage: function postMessage(msg, transfer) {
+        // 刀133：this 品牌校验（DWGS [Global] op——idlharness「calling operation
+        // with this = {} didn't throw」面；放行 undefined/null（显式裸调）、
+        // globalThis（sloppy 裸调装箱）、wctx（self 调用/影子前导 bind）与
+        // DedicatedWorkerGlobalScope 实例，其余拒）。
+        // https://webidl.spec.whatwg.org/#es-operation
+        if (this !== undefined && this !== null && this !== globalThis &&
+            this !== wctx &&
+            !(this instanceof globalThis.DedicatedWorkerGlobalScope)) {
+          throw new TypeError('Illegal invocation');
+        }
         // 0 参 TypeError（WebIDL message 必参——Worker-thread-multi-port
         // 「postMessage() threw exception」worker 侧面）。
         if (arguments.length < 1) {
@@ -24162,7 +24190,13 @@
       // 「closeWithPendingEvents」面：定时器不 fire、错误不上报）；同任务 close 后
       // 抛错仍上报（「closeWithError」面——_zwReportToOwner 只查 _terminated）。
       // 宿主定时器已入队回调无法撤回 → close 时 clear 注册表（_timerIds）。
-      close: function () {
+      close: function close() {
+        // 刀133：this 品牌校验（同 postMessage 臂——this = {} 拒）。
+        if (this !== undefined && this !== null && this !== globalThis &&
+            this !== wctx &&
+            !(this instanceof globalThis.DedicatedWorkerGlobalScope)) {
+          throw new TypeError('Illegal invocation');
+        }
         main._closed = true;
         var ids = main._timerIds;
         main._timerIds = [];
@@ -24222,7 +24256,17 @@
       // 渲染帧，spec 近似「每回调一帧」，requestAnimationFrame spec §rendering opportunity）
       // 并取 performance.now() 数值型时间戳，max 下限保证跨回调严格递增。terse：
       // https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#animation-frames
-      requestAnimationFrame: function (fn) {
+      requestAnimationFrame: function requestAnimationFrame(fn) {
+        // 刀133：this 品牌校验（同 postMessage 臂）＋0 参 TypeError
+        //（AnimationFrameProvider mixin——「Called with 0 arguments」面）。
+        if (this !== undefined && this !== null && this !== globalThis &&
+            this !== wctx &&
+            !(this instanceof globalThis.DedicatedWorkerGlobalScope)) {
+          throw new TypeError('Illegal invocation');
+        }
+        if (arguments.length < 1) {
+          throw new TypeError("Failed to execute 'requestAnimationFrame': 1 argument required, but only 0 present.");
+        }
         if (main._closed) return ++main._closedTimerSeq; // close 后不排程（同 setTimeout 语义）
         var id = ++main._zwRafSeq;
         var hid = globalThis.setTimeout(function () {
@@ -24236,7 +24280,16 @@
         main._zwRafPending[id] = hid;
         return id;
       },
-      cancelAnimationFrame: function (id) {
+      cancelAnimationFrame: function cancelAnimationFrame(id) {
+        // 刀133：this 品牌校验＋0 参 TypeError（同 rAF 臂）。
+        if (this !== undefined && this !== null && this !== globalThis &&
+            this !== wctx &&
+            !(this instanceof globalThis.DedicatedWorkerGlobalScope)) {
+          throw new TypeError('Illegal invocation');
+        }
+        if (arguments.length < 1) {
+          throw new TypeError("Failed to execute 'cancelAnimationFrame': 1 argument required, but only 0 present.");
+        }
         var hid = main._zwRafPending[id];
         if (hid !== undefined) {
           delete main._zwRafPending[id];
@@ -24251,6 +24304,45 @@
       configurable: true,
       get: function () { return wctx; },
     });
+    // 刀133：DWGS [Global] 成员 self own 形——idlharness is_global 分支断言
+    // 成员挂 self own（assert_own_property(self,...)）＋原型不得有＋accessor
+    // getter 形（data 槽无 get 翻「must have a getter」）＋getter.call(undefined)
+    // 与 self[name] 恒等（getter 不依赖 this）＋wrong-this（{}）call 恒抛。
+    // https://webidl.spec.whatwg.org/#Global
+    // https://html.spec.whatwg.org/multipage/workers.html#dedicatedworkerglobalscope
+    var _k133ThisBad = function (t) {
+      return t !== undefined && t !== null && t !== globalThis &&
+        t !== wctx &&
+        !(t instanceof globalThis.DedicatedWorkerGlobalScope);
+    };
+    // postMessage：minOverloadLength＝1（双 overload message 必参——字面量形参 2
+    // 翻「property has wrong .length」断言）。
+    try {
+      Object.defineProperty(wctx.postMessage, 'length',
+        { value: 1, writable: false, enumerable: false, configurable: true });
+    } catch (_eK133pm) {}
+    // name：[Replaceable] readonly attribute DOMString——accessor 对（readonly
+    // 走 set undefined 会翻「setter must be function for Replaceable」，故
+    // Replaceable set 必须有；写语义＝spec Replaceable 覆盖 own/槽值）。
+    var _k133NameVal = '';
+    Object.defineProperty(wctx, 'name', {
+      enumerable: true,
+      configurable: true,
+      get: function () {
+        if (_k133ThisBad(this)) throw new TypeError('Illegal invocation');
+        return _k133NameVal;
+      },
+      set: function (v) {
+        if (_k133ThisBad(this)) throw new TypeError('Illegal invocation');
+        _k133NameVal = String(v);
+      },
+    });
+    try {
+      Object.defineProperty(Object.getOwnPropertyDescriptor(wctx, 'name').get, 'name',
+        { value: 'get name', writable: false, enumerable: false, configurable: true });
+      Object.defineProperty(Object.getOwnPropertyDescriptor(wctx, 'name').set, 'name',
+        { value: 'set name', writable: false, enumerable: false, configurable: true });
+    } catch (_eK133nm) {}
     wctx._et_listeners = {};
     if (!globalThis.WorkerGlobalScope) {
       // 刀132：接口对象形面——裸调恒抛（[[Call]] 判臂）、[[Prototype]]＝父
@@ -24620,7 +24712,14 @@
     Object.defineProperty(wctx, 'onmessage', {
       enumerable: true,
       configurable: true,
-      set: function (fn) {
+      set: function set_onmessage(fn) {
+        // 刀133：this 品牌校验（DWGS [Global] attr——「calling setter on wrong
+        // object type must throw」面；放行集同 op 臂）。
+        if (this !== undefined && this !== null && this !== globalThis &&
+            this !== wctx &&
+            !(this instanceof globalThis.DedicatedWorkerGlobalScope)) {
+          throw new TypeError('Illegal invocation');
+        }
         if (fn === null || fn === undefined) { main._handler = null; return; }
         var t = typeof fn;
         if (t === 'function' || (t === 'object' && fn !== null)) {
@@ -24629,8 +24728,54 @@
           main._handler = null;
         }
       },
-      get: function () { return main._handler || null; },
+      get: function get_onmessage() {
+        if (this !== undefined && this !== null && this !== globalThis &&
+            this !== wctx &&
+            !(this instanceof globalThis.DedicatedWorkerGlobalScope)) {
+          throw new TypeError('Illegal invocation');
+        }
+        return main._handler || null;
+      },
     });
+    // 刀133：getter/setter Function name 断言形（'get onmessage'/'set onmessage'）。
+    try {
+      var _k133OmDesc = Object.getOwnPropertyDescriptor(wctx, 'onmessage');
+      Object.defineProperty(_k133OmDesc.get, 'name',
+        { value: 'get onmessage', writable: false, enumerable: false, configurable: true });
+      Object.defineProperty(_k133OmDesc.set, 'name',
+        { value: 'set onmessage', writable: false, enumerable: false, configurable: true });
+    } catch (_eK133om) {}
+    // 刀133：onmessageerror（MessageEventTarget mixin attr）self own accessor
+    //（handler 无投递消费位——闭包槽存取；形同 onmessage——enumerable/getter/
+    // wrong-this/name 四面）。
+    var _k133OnmsgErr = null;
+    Object.defineProperty(wctx, 'onmessageerror', {
+      enumerable: true,
+      configurable: true,
+      set: function set_onmessageerror(fn) {
+        if (this !== undefined && this !== null && this !== globalThis &&
+            this !== wctx &&
+            !(this instanceof globalThis.DedicatedWorkerGlobalScope)) {
+          throw new TypeError('Illegal invocation');
+        }
+        _k133OnmsgErr = (fn && (typeof fn === 'function' || typeof fn === 'object')) ? fn : null;
+      },
+      get: function get_onmessageerror() {
+        if (this !== undefined && this !== null && this !== globalThis &&
+            this !== wctx &&
+            !(this instanceof globalThis.DedicatedWorkerGlobalScope)) {
+          throw new TypeError('Illegal invocation');
+        }
+        return _k133OnmsgErr;
+      },
+    });
+    try {
+      var _k133OmeDesc = Object.getOwnPropertyDescriptor(wctx, 'onmessageerror');
+      Object.defineProperty(_k133OmeDesc.get, 'name',
+        { value: 'get onmessageerror', writable: false, enumerable: false, configurable: true });
+      Object.defineProperty(_k133OmeDesc.set, 'name',
+        { value: 'set onmessageerror', writable: false, enumerable: false, configurable: true });
+    } catch (_eK133ome) {}
     // onerror setter：worker 全局错误事件 handler（bare `onerror = fn` 经 with(self)
     // 命中；与 page 侧 Worker 实例的 _onerror 分名存储）。
     Object.defineProperty(wctx, 'onerror', {
