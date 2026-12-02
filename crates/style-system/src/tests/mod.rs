@@ -46,6 +46,8 @@ mod k246_inherit_pipeline;
 mod k247_inherit_if;
 /// k248：`@property` 注册 custom property typed `<length>` 求值站钉面。
 mod k248_property_typed_length;
+/// k249：calc-mix() apply 期折叠＋tree-counting 权重叶钉面。
+mod k249_calc_mix;
 /// k135：伪元素存储槽 background 判据扩面（CSS Shadow Parts §3.2.2）。
 mod kc5r135_slot_gate;
 /// k136：异种伪元素槽表＋first-line/first-letter part 通道 plumbing。
