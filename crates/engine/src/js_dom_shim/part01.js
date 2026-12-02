@@ -5439,6 +5439,9 @@
           // navigation-compat M3-S4：首 load 已派——后续导航按 push 记账
           //（replace-before-load 翻转点；被取代文档的 dispatch 因 entry 失位不达此处）。
           entry.loadedOnce = true;
+          // 刀121（wptfyi-html）：entry→iframe 元素反查桩——document.close()
+          // 收口（part03 k121 臂）派元素 load 时经 `_zwFrameEl` 取回元素。
+          try { entry._zwFrameEl = frame; } catch (_eK121El2) {}
           // navigation-compat M3：UA 派发的 iframe 元素 load 是 trusted event
           //（iframe-load-event「e.isTrusted」断言面）——R312 `__zwMakeTrustedEvent`
           // 出口（dispatch guard 对无 _zwUaDispatch 印记的事件翻 isTrusted=false）。
@@ -5493,6 +5496,9 @@
         // navigation-compat M3-S4：与 reload 路径同批的首 load 翻转（src 先于插入
         // 设定的 iframe 走本通道——loadedOnce 翻转点不缺位）。
         try { entry.loadedOnce = true; } catch (_eLoadOnce) {}
+        // 刀121：entry→iframe 元素反查桩（同 reload 位——动态插入路径的 load
+        // 派发点；part03 close() 收口臂消费）。
+        try { entry._zwFrameEl = frame; } catch (_eK121El1) {}
         try {
           frame.dispatchEvent(typeof globalThis.__zwMakeTrustedEvent === 'function'
             ? globalThis.__zwMakeTrustedEvent('load')

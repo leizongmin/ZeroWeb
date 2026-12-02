@@ -34005,6 +34005,12 @@ return e;
             "Failed to execute 'write' on 'Document': A custom element is being synchronously constructed or its custom element reactions are being processed.", 'InvalidStateError');
         }
         if (!s) return;
+        // 刀121（wptfyi-html write/write_single flavor）：iframe 浏览上下文文档
+        //（`__r115SetWin` 印）累积原始 write 流（close 收口全量重建面）——逐字符
+        // write_single 的半截 token（`<div` 等前缀）在逐 call 解析面丢失，close
+        // 单次完整解析天然修复。detached 文档（R5001 既有消费者逐 call 解析
+        // 语义）零触碰。
+        try { if (doc.__r115SetWin) doc._zwWriteStreamAll = String(doc._zwWriteStreamAll || '') + s; } catch (_eK121Ws) {}
         ensureTree();
         // s180/gethtml（M3 Batch 2，whatwg/dom#831）：parseHTMLUnsafe 产物文档的
         // write 走**物化**深臂（第 4 参）——`<template shadowrootmode>` 建真
@@ -34130,6 +34136,9 @@ return e;
           return;
         }
         try { _tree.childNodes.length = 0; } catch (_eDocOpen) {}
+        // 刀121：iframe 浏览上下文文档 open 即新流起点（清空累积槽，close 收口
+        // 只重建本次 open 后写入的内容）。
+        try { if (doc.__r115SetWin) doc._zwWriteStreamAll = ''; } catch (_eK121Os) {}
       },
       close: function () {
         // k118：counter 置位窗内 close 抛 InvalidStateError（spec close 步骤）。
@@ -34138,7 +34147,65 @@ return e;
           throw new (globalThis.DOMException || Error)(
             "Failed to execute 'close' on 'Document': A custom element is being synchronously constructed or its custom element reactions are being processed.", 'InvalidStateError');
         }
-        /* spec：write 流关闭，无流状态可收 */
+        // 刀121（wptfyi-html write/write_single flavor，2026-12-02）：iframe
+        // 浏览上下文文档的 close＝流收口全量重建。write runner
+        //（html/syntax/parsing/html5lib_write*.html?file=*）依赖 close 完成解析
+        // 后在 iframe 元素上派 load（spec #dom-document-close → #the-end →
+        // stop parsing → fire load at iframe element）；旧 no-op 使 onload 永不
+        // 跑＝110 页 0/1 合成 Timeout。重建走刀120 fullDoc 通道
+        //（_zwMakeIframeDoc fullDoc=true 继承 DOCTYPE/深树/PI swap/template
+        // 搬移/normalize 整条文档级视图链）；entry.doc 换新（spec
+        // #dom-document-open 本就 create-a-new-Document，身份翻转更合规）；
+        // 流内 script 经 44b 通道对新 doc 执行（R206 域绑定，script API 变异
+        // 落深树可见；嵌套 document.write 流回写＝Phase B 挂账）。detached
+        // 文档（无 `__r115SetWin` 印）维持 no-op 零触碰。
+        // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-close
+        if (doc.__r115SetWin && String(doc._zwWriteStreamAll || '')) {
+          try {
+            // entry 反查：entry.doc / entry.initialDoc 持本 doc 身份（帧数少
+            // O(n) 可接受）。
+            var _k121Entry = null;
+            for (var _k121ck in _iframeDocCache) {
+              var _k121ce = _iframeDocCache[_k121ck];
+              if (_k121ce && (_k121ce.doc === doc || _k121ce.initialDoc === doc)) { _k121Entry = _k121ce; break; }
+            }
+            if (_k121Entry) {
+              var _k121Stream = String(doc._zwWriteStreamAll);
+              var _k121NewDoc = _zwMakeIframeDoc('html', _k121Stream, '', true);
+              if (_k121NewDoc) {
+                // k3 fallback 臂（part04 R115）同款重章：win 链/URL/SW
+                // clientId/frame flags/R365 realm registry 槽。
+                try { if (_k121Entry.win && _k121NewDoc.__r115SetWin) _k121NewDoc.__r115SetWin(_k121Entry.win); } catch (_eK121W) {}
+                try { if (_k121Entry.url && !_k121NewDoc._zwURL) _k121NewDoc._zwURL = _k121Entry.url; } catch (_eK121U) {}
+                try { if (_k121Entry._zwSwClientId && !_k121NewDoc._zwSwClientId) _k121NewDoc._zwSwClientId = _k121Entry._zwSwClientId; } catch (_eK121Sw) {}
+                try { if (_k121Entry.win && _k121Entry.win.customElements) _k121NewDoc._zwCERegistry = _k121Entry.win.customElements; } catch (_eK121Ce) {}
+                try { if (doc._zwFrameFlags44b && !_k121NewDoc._zwFrameFlags44b) _k121NewDoc._zwFrameFlags44b = doc._zwFrameFlags44b; } catch (_eK121Fl) {}
+                _k121Entry.doc = _k121NewDoc;
+                // 流内 script 经 44b 通道对新 doc 执行（同 write 臂门形：
+                // sandbox 无 allow-scripts 不执行——trust boundary 不简化）。
+                try {
+                  var _k121Wv = _k121NewDoc.defaultView || null;
+                  var _k121Fl = _k121NewDoc._zwFrameFlags44b;
+                  if (_k121Wv && typeof globalThis.__zwRunFrameWriteScripts44b === 'function'
+                      && !(_k121Fl && _k121Fl.sandboxed && !_k121Fl.allowScripts)) {
+                    globalThis.__zwRunFrameWriteScripts44b(
+                      _k121Wv, _k121NewDoc, _k121Stream,
+                      String(_k121NewDoc._zwURL || 'about:blank'),
+                      _k121Fl || null);
+                  }
+                } catch (_eK121Sc) {}
+                // load 派发：iframe 元素上 trusted load（part01 导航路径同款，
+                // `entry._zwFrameEl` 反查桩两处落章）。
+                var _k121El = _k121Entry._zwFrameEl;
+                if (_k121El && typeof _k121El.dispatchEvent === 'function') {
+                  _k121El.dispatchEvent(typeof globalThis.__zwMakeTrustedEvent === 'function'
+                    ? globalThis.__zwMakeTrustedEvent('load')
+                    : new globalThis.Event('load', { __zwTrusted: true }));
+                }
+              }
+            }
+          } catch (_eK121Close) {}
+        }
       },
       writeln: function () {
         var s = '';
