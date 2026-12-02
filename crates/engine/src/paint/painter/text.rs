@@ -136,7 +136,8 @@ pub(super) fn bg_clip_text_solid_color(
             // light-dark() 支内 none 的透明图像展开——无纯色可提取（同 none）。
             BackgroundImageComputedValue::TransparentImage => continue,
             BackgroundImageComputedValue::Gradient(g) => gradient_solid_color(g, &st.color)?,
-            BackgroundImageComputedValue::Url(u) => {
+            // css-values-5 带修饰符 url：绘制取内层 url 与 Url 同径。
+            BackgroundImageComputedValue::Url(u) | BackgroundImageComputedValue::UrlWithModifiers(u, _) => {
                 // R4553 门：纯色缓存命中 + 该层平铺参数全默认（默认 repeat 平铺纯色图 ≡
                 // 恒色满铺；no-repeat/contain 等留空区露底色，非恒色）。
                 let (r, s, a) = layer_ctx(i)?;
@@ -541,18 +542,22 @@ impl super::Painter {
 
         let color = if is_placeholder {
             // R5051（css-pseudo-4 §4 placeholder-pseudo）：作者 ::placeholder color 优先
-            //（style-system 存 owner placeholder_pseudo，仅 color 改变时非 None），
-            // 缺省回退 UA 灰（chromium #757575 同值）。
-            style
-                .placeholder_pseudo
-                .as_ref()
-                .map(|p| super::super::color::color_value_to_render(&p.color))
-                .unwrap_or(zero_render_foundation::color::Color {
+            //（style-system 存 owner placeholder_pseudo）。k244：槽 font 位入门后
+            // Some 不再蕴含作者 color（font-only/bg-only 页形槽携宿主继承色），按
+            // placeholder_color_authored 显式性位消费槽 color，否则 UA 灰兜底
+            //（chromium #757575 同值——UA origin 不可被继承宿主色压制）。
+            if style.placeholder_color_authored
+                && let Some(p) = style.placeholder_pseudo.as_ref()
+            {
+                super::super::color::color_value_to_render(&p.color)
+            } else {
+                zero_render_foundation::color::Color {
                     r: 117,
                     g: 117,
                     b: 117,
                     a: 255,
-                })
+                }
+            }
         } else {
             super::super::color::color_value_to_render(&style.color)
         };

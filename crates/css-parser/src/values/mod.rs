@@ -9,6 +9,7 @@ pub mod calc_mix;
 pub mod calc_stop_gates;
 pub mod color;
 pub mod color_math;
+pub mod dashed_function;
 pub mod named_colors;
 pub mod parse_animation_range;
 pub mod parse_basic_shape;
@@ -24,6 +25,7 @@ pub mod parse_rule_style;
 pub mod parse_rule_width;
 pub mod parse_transform;
 pub mod random;
+pub mod serialize_calc_size;
 pub mod serialize_gradient;
 pub mod serialize_math;
 pub mod serialize_position;
@@ -34,12 +36,14 @@ pub mod types;
 // Re-export all public items.
 pub use anchor::*;
 pub use attr::{
-    attr_calls_valid, attr_target_fetches_url, eval_attr_call, has_attr_call, has_attr_word, substitute_attr_values,
-    substitute_attr_values_checked, substitute_attr_values_deferring, substitute_attr_values_readjudicate,
+    attr_calls_valid, attr_target_fetches_url, eval_attr_call, has_attr_call, has_attr_word, mixin_attr_chain,
+    strip_mixin_attr_marker, substitute_attr_values, substitute_attr_values_checked, substitute_attr_values_deferring,
+    substitute_attr_values_fn_domain, substitute_attr_values_mixin, substitute_attr_values_readjudicate,
 };
 pub use calc_mix::{CalcMixItem, CalcMixWeight};
 pub use color::*;
 pub use color_math::*;
+pub use dashed_function::dashed_function_value_valid;
 pub use named_colors::*;
 pub use parse_animation_range::{
     AnimationRangeItem, AnimationRangeName, AnimationRangeShape, AnimationRangeSide, animation_range_segments,
@@ -58,9 +62,11 @@ pub use parse_rule_style::*;
 pub use parse_rule_width::*;
 pub use parse_transform::*;
 pub use random::{
-    RandomEvalContext, RandomFamily, RandomSpec, canonicalize_random_keys, parse_random_args, random_family_allowed,
-    random_item_args_valid, substitute_random_values,
+    RANDOM_ITEM_UNRESOLVED_ITEM, RandomEvalContext, RandomFamily, RandomSpec, canonicalize_random_keys,
+    parse_random_args, random_family_allowed, random_item_args_valid, rewrite_random_item_var_items,
+    substitute_random_values,
 };
+pub use serialize_calc_size::*;
 pub use serialize_gradient::*;
 pub use serialize_math::*;
 pub use serialize_position::canonicalize_position_decl;

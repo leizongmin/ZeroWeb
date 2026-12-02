@@ -24,6 +24,10 @@ use zero_style_system::property::types::{
 
 use crate::types::LayoutBox;
 
+/// WIDTHSHRINK-PB FACE-MARKER：电池 FM 门探针（`#[used]` rodata，无运行时消费）。
+#[used]
+static WIDTHSHRINK_PB_FACE_MARKER: &str = "WIDTHSHRINK-PB border-box definite width frame skip";
+
 // R4367：intrinsic 文本测量的真实 advance 源（线程本地，随布局线程注入）。
 //
 // 历史：`accumulate_text_width` / `DomWalkState` 恒走 `estimate_char_width`
@@ -83,6 +87,11 @@ pub(crate) fn resolve_intrinsic_real_length(value: &LengthValue, style: &Compute
         | LengthValue::MinContent
         | LengthValue::MaxContent
         | LengthValue::FitContent(_) => None,
+        // k231（css-sizing-4 §5.2 sizing-values）：stretch 是 content-based 关键字族
+        //（stretch-fit 依可用空间，intrinsic 语境不可解）——resolve_length(Stretch)
+        // 落 0 曾把 max-width:stretch 变 cap=0、width:stretch 变定宽 0 贡献
+        //（keyword-sizes-for-intrinsic-contributions .test 4/8/12/28/32/36 got=10 实证）。
+        LengthValue::Stretch if std::env::var("ZW_K231_KW_CONTRIB").as_deref() != Ok("0") => None,
         LengthValue::Px(v) if *v == f64::INFINITY => None,
         other => {
             let font_size_px = zero_style_system::computed::resolve_length(&style.font_size, 16.0, None, None);
@@ -472,7 +481,7 @@ pub(crate) fn replaced_clamp_transfer_enabled() -> bool {
 /// 在引擎侧有解码/自然尺寸覆盖时（apply_replaced_element_sizing 注入 taffy）以覆盖为准
 /// ——解码比映射未达本 walk（img_intrinsic_ratios 不入参），img 属性比仅兜底无覆盖
 /// 场景；无属性（017 的裸 img）返 None 走旧臂。
-fn replaced_attr_ratio(doc: &Document, node_id: NodeId) -> Option<f32> {
+pub(crate) fn replaced_attr_ratio(doc: &Document, node_id: NodeId) -> Option<f32> {
     let elem = match doc.get(node_id).map(|n| &n.kind) {
         Some(zero_dom::NodeKind::Element(e)) => e,
         _ => return None,
@@ -481,11 +490,28 @@ fn replaced_attr_ratio(doc: &Document, node_id: NodeId) -> Option<f32> {
         "canvas" | "img" | "video" | "iframe" | "embed" | "object" | "applet" => {}
         _ => return None,
     }
-    let w = elem.get_attribute("width").and_then(|v| v.trim().parse::<f32>().ok())?;
+    let w = replaced_attr_intrinsic_width(elem)?;
     let h = elem
         .get_attribute("height")
         .and_then(|v| v.trim().parse::<f32>().ok())?;
     (w > 0.0 && h > 0.0).then(|| w / h)
+}
+
+/// R5560：HTML 尺寸属性 width → 固有内容宽（css-sizing-3 §5.1 循环百分比：宽度持
+/// % 的替换盒在 intrinsic 语境不可解，max-content 贡献 = 固有尺寸）。canvas 位图
+/// 尺寸即属性值（最可靠）；img/video 等无解码覆盖时属性值即 UA 固有宽口径，同
+/// [`replaced_attr_ratio`] tag 门（`replaced_attr_ratio` 宽度读取已收编至此）。
+/// 仅接受正数值属性；无属性/非数值返 None 落 R5318 旧径（laid 值）。
+// FIXME: CSS width 持 calc(…%…) 混合形同为循环（intrinsic 语境不可解），当前窄门
+// 仅覆盖裸 Percentage——语料现形 kw-abspos 页均裸 %，calc 形待语料驱动扩展。
+fn replaced_attr_intrinsic_width(elem: &zero_dom::ElementData) -> Option<f32> {
+    match elem.local_name() {
+        "canvas" | "img" | "video" | "iframe" | "embed" | "object" | "applet" => {}
+        _ => return None,
+    }
+    elem.get_attribute("width")
+        .and_then(|v| v.trim().parse::<f32>().ok())
+        .filter(|w| *w > 0.0)
 }
 
 /// R5407（css-sizing-3 §5.2 transferred size + §cyclic percentages）：inline 级替换子
@@ -530,7 +556,15 @@ fn inline_replaced_cyclic_pct_transfer(
     if main <= 0.5 {
         return None;
     }
-    Some(aspect_ratio_transferred_width(s, child, main, ratio))
+    // k236/R5951：共享契约改返 content 宽——本函数口径是 border-box 贡献（R5381 outer
+    // 宽，与上方 `v + frame` 分支一致），恰加一次水平 frame；kill-switch 回退旧径不加。
+    let frame = child.padding_left + child.padding_right + child.border_left + child.border_right;
+    let transferred = aspect_ratio_transferred_width(s, child, main, ratio);
+    Some(if std::env::var("ZW_K5951").as_deref() != Ok("0") {
+        transferred + frame
+    } else {
+        transferred
+    })
 }
 
 /// R54xx：「直接非空白文本 + inline 级元素子」混合内容盒判定——taffy 首趟内容计量
@@ -1167,12 +1201,31 @@ fn box_content_max_width_inner(
         // 已反映在第一趟宽中，max() 合并安全。垂直书写替换叶的块轴语义不同，不开放。
         // kill-switch `ZW_REPLACED_LEAF_INTRINSIC=0` 回退（OnceLock：本函数热路径
         // 不耐受 env 线性扫描，mc_contain_size_fix_enabled 同款）。
+        // R5560（css-sizing-3 §5.1 循环百分比）：CSS width 持 %（intrinsic 语境不可
+        // 解＝cyclic，CB 依赖）时第一趟 laid 值是伪影——max-content 语境首趟 0
+        // （kw-abspos .test 19 贡献 0 → 盒 10）、fit-content 语境 stretch 已解值
+        // 反灌（.test 18 fit 退化 max(min,stretch) 盒 90）——改读 HTML attr 固有宽
+        // （[`replaced_attr_intrinsic_width`]，canvas 位图尺寸最可靠）。min-content
+        // 通道不在本函数（cyclic % 贡献 0 现绿不动）；宽 auto 的 attr 传递走旧径
+        //（R5318 原判「永不 fill-stretch」对循环 % 失效即本臂存在理由）。
         let replaced_leaf_w = if box_node.is_replaced
             && matches!(box_node.writing_mode, zero_style_system::WritingModeValue::HorizontalTb)
             && replaced_leaf_intrinsic_enabled()
         {
-            let frame = box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
-            (box_node.width - frame).max(0.0)
+            let cyclic_pct_attr_w = own_style
+                .filter(|s| matches!(s.width, LengthValue::Percentage(_)))
+                .and_then(|_| box_node.node_id.and_then(|nid| doc.get(nid)))
+                .and_then(|n| match &n.kind {
+                    zero_dom::NodeKind::Element(e) => replaced_attr_intrinsic_width(e),
+                    _ => None,
+                });
+            if let Some(w) = cyclic_pct_attr_w {
+                w
+            } else {
+                let frame =
+                    box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
+                (box_node.width - frame).max(0.0)
+            }
         } else {
             0.0
         };
@@ -1228,7 +1281,22 @@ fn box_content_max_width_inner(
     }
     .max(own_ar);
 
-    inner + box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right
+    // WIDTHSHRINK-PB（css-box-3 §6.1 box-sizing + css-sizing-3 §5.1 intrinsic
+    // contribution）：box-sizing:border-box 语境 R5368 定宽替换臂的 own_definite
+    // 已是完整 border-box 宽——收尾 + frame 不再适用（calc-size-width-box-sizing.html
+    // 臂 15 实证：22px 定宽 + frame 12 双计 = 34，容器 margin-box 期望 25 实测 37；
+    // content-box 同臂 22 内容基 + 12 = 34 正确仍走旧径）。定宽胜出（own_ar 未抬过
+    // 定宽）时直接落定宽；ar 胜出/无定宽/其余分支保持 + frame 旧径。border-box
+    // 不加 frame 的同族先例见 [`clamp_used_width_cross_constraints`]（R5517 注）。
+    let frame = box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
+    if let Some(w) = own_definite
+        && own_style.is_some_and(|s| matches!(s.box_sizing, BoxSizingValue::BorderBox))
+        && inner <= w
+    {
+        inner
+    } else {
+        inner + frame
+    }
 }
 
 /// R1018：block-level 容器的 max-content 宽度，对 flex/grid **子容器**分发到专用 intrinsic 函数。
@@ -1456,25 +1524,43 @@ fn clamp_fit_content_child_contribution(
             None => None,
         }
     };
+    // k231（css-sizing-4 §5.2 + csswg #10721/#11006 intrinsic contributions；探针矩阵
+    // keyword-sizes-for-intrinsic-contributions 36 案实证）：bare fit-content（100% 标记）
+    // 的 cyclic floor/cap 在父 **min-content 测量**（min_mode）按本 walk 内容基退化——
+    // min-width:fit-content 地板 = w_min、max-width:fit-content cap = w_min（W_max walk
+    // 140 / W_min walk 60，父 shrink-to-fit 公式 min(W_max, max(W_min, avail)) 合成
+    // fit-content(avail)）；旧双 walk 同用 w_max 使 min walk 也抬/钳到 140（.test 14/18
+    // got 150、26/30 got 150 实证）。max walk 维持 R5508 的 w_max 口径不动
+    //（fit-content-min-inline-size 链 chromium 100 定谳绿域）。显式 fit-content(arg)
+    // 公式恒定不走 cyclic 分支不受此域化影响；fit-content(其他 %) 维持旧值域
+    //（floor w_min / cap w_max，corpus 绿口径）。
+    let k231_on = std::env::var("ZW_K231_KW_CONTRIB").as_deref() != Ok("0");
+    let bare_100 = |v: &LengthValue| {
+        matches!(v, LengthValue::FitContent(inner)
+            if matches!(inner.as_ref(), LengthValue::Percentage(p) if (*p - 100.0).abs() < f64::EPSILON))
+    };
     let floor = limit(
         &cs.min_width,
         min_fit,
-        // R5508：裸 fit-content（FitContent(100%) ≡ fit-content(stretch-fit)，css-sizing-3
-        // §5.2）在 intrinsic 语境 avail = ∞ → 公式 = min(W_max, max(W_min, ∞)) = W_max——
-        // cyclic floor 退化 **W_max**（内容基）而非 W_min。R5037 的 w_min 退化是对「% 相对
-        // 不可得 CB」的保守近似，bare 100% 有确定语义（= 全部可用空间）不在其列：50px CB
-        // 链 min-width:fit-content + width:10px + 2×50px 原子子盒对 shrink-to-fit 父的
-        // 贡献测 50（w_min 地板）塌缩父级，chromium 100 定谳。fit-content(其他 %) 维持
-        // w_min（corpus 绿口径不动）。max 侧 cyclic cap 本就 w_max，bare 同值不变。
-        if matches!(&cs.min_width, LengthValue::FitContent(inner)
-            if matches!(inner.as_ref(), LengthValue::Percentage(p) if (*p - 100.0).abs() < f64::EPSILON))
-        {
-            Some(w_max)
+        // R5508：裸 fit-content 在 intrinsic 语境 avail = ∞ → 公式 = W_max（max walk
+        // 口径，k231 前双 walk 同此值）。R5037 的 w_min 退化是对「% 相对不可得 CB」的
+        // 保守近似：50px CB 链 min-width:fit-content + width:10px + 2×50px 原子子盒对
+        // shrink-to-fit 父的贡献测 50（w_min 地板）塌缩父级，chromium 100 定谳。
+        if bare_100(&cs.min_width) {
+            if k231_on && min_mode { w_min } else { Some(w_max) }
         } else {
             w_min
         },
     );
-    let cap = limit(&cs.max_width, max_fit, Some(w_max));
+    let cap = limit(
+        &cs.max_width,
+        max_fit,
+        if k231_on && min_mode && bare_100(&cs.max_width) {
+            w_min
+        } else {
+            Some(w_max)
+        },
+    );
     base.max(floor.unwrap_or(0.0)).min(cap.unwrap_or(f32::MAX))
 }
 
@@ -1568,6 +1654,8 @@ fn block_intrinsic_width_ex(
     }
     let mut inline_sum = 0.0f32;
     let mut block_max = 0.0f32;
+    // k231 kill-switch hoist（R4407 每盒 env 扫描不耐受先例——函数级一次）。
+    let k231_on = std::env::var("ZW_K231_KW_CONTRIB").as_deref() != Ok("0");
     // R1431 L3②：spanner-aware multicol intrinsic sizing 须区分 spanner / 非 spanner block 子。
     // `nonspanner_block_max` = 非 column-span:all block 子 intrinsic max（multicol 列内容宽）；
     // `spanner_max` = column-span:all 子 intrinsic max（spanner 跨全宽驱动宽度）。`block_max`
@@ -1977,6 +2065,26 @@ fn block_intrinsic_width_ex(
     } else {
         children_inner
     };
+    // k231（css-sizing-3 §5.2 intrinsic contributions；探针矩阵 width:max-content 行
+    // 实证）：max-content 关键字把盒尺寸固定在其 max-content 大小——父 min-content
+    // 测量同样取该值（css-sizing-4 §5.2 MinContent/MaxContent 定尺寸族 walk 无关；
+    // FitContent/Stretch 族才按 walk 分域 auto-like）。旧 min walk 按内容 min-content
+    // 60 测（float shrink 地板 60 → .test 3/7 got 70/90）。后置 max 合并：R5042 leaf
+    // AR transfer（可高于内容 max）与 R4008 CIS 替代旧值无损；own_definite 定宽臂
+    // 优先级不变（gate 排除）。垂直书写 width 属块轴不入（R5044 同门）。
+    if min_mode
+        && k231_on
+        && own_definite.is_none()
+        && own_style.is_some_and(|s| {
+            matches!(
+                s.writing_mode,
+                zero_style_system::property::types::WritingModeValue::HorizontalTb
+            ) && matches!(s.width, LengthValue::MaxContent)
+        })
+    {
+        let content_max = box_content_max_width_inner(box_node, doc, styles, false);
+        inner = inner.max(content_max.max(0.0)).max(own_explicit);
+    }
     // R5044（css-sizing-3 §5.2）：min-content 受 max-width 钳——definite Px → 值；
     // min/max-content 关键字 → 内容基 min-content（剥 own_explicit 定宽抬升）。
     // shrink-to-fit-sizing-max-width-min-content：width:600px + max-width:min-content
@@ -1991,6 +2099,15 @@ fn block_intrinsic_width_ex(
     {
         let max_cap = match &s.max_width {
             LengthValue::Px(v) if v.is_finite() && *v >= 0.0 => Some(*v as f32),
+            // k231（css-sizing-3 §5.2；探针矩阵 max-width:max-content 行实证）：MaxContent
+            // cap 是 max-content 定值（内容基 max 测量），MinContent cap 才是 min-content
+            //（旧同臂 children_inner/text_w 把 max-content 槽也钳到 min-content 60
+            //——width:200px + max-width:max-content 盒 min walk 贡献 min(200,60)=60
+            //（.test 27/31 got 70/90）。
+            LengthValue::MaxContent if k231_on => {
+                let content_max = box_content_max_width_inner(box_node, doc, styles, false);
+                Some(content_max.max(0.0))
+            }
             LengthValue::MinContent | LengthValue::MaxContent => {
                 Some(if !has_in_flow_child { text_w } else { children_inner })
             }
@@ -1999,6 +2116,24 @@ fn block_intrinsic_width_ex(
         if let Some(cap) = max_cap {
             inner = inner.min(cap.max(0.0));
         }
+    }
+    // k231（css-sizing-3 §5.2；探针矩阵 min-width:max-content 行实证）：min-width
+    // max-content 关键字 = 盒尺寸下限固定在其 max-content 大小，父 min walk 贡献
+    // 同受地板（max walk 侧 kw_aware R5507 内容基已覆盖）；旧 floor None 使 width:0px
+    // 盒 min walk 贡献 0（.test 15/19 got 70/90）。置于 R5044 max-width 钳之后
+    //（CSS2 §10.4 min 胳 max 序）；definite min-width 地板臂（上方 R5368）关键字
+    // None 天然不触，本臂补关键字域。
+    if min_mode
+        && k231_on
+        && let Some(s) = own_style
+        && matches!(
+            s.writing_mode,
+            zero_style_system::property::types::WritingModeValue::HorizontalTb
+        )
+        && matches!(s.min_width, LengthValue::MaxContent)
+    {
+        let content_max = box_content_max_width_inner(box_node, doc, styles, false);
+        inner = inner.max(content_max.max(0.0));
     }
     // R5368（css-sizing-3 §5.1）：intrinsic 尺寸受自身 definite min-width 地板
     //（content-box 基；% 循环语境不可解析照旧忽略）。intrinsic-percent-non-replaced-001/
@@ -3326,7 +3461,15 @@ pub(crate) fn flex_item_base_size(
             .or_else(|| resolve_intrinsic_real_length(&s.min_height, s))
             .or(container_cross);
         if let Some(main) = main {
-            return aspect_ratio_transferred_width(s, box_node, main, ratio);
+            // k236/R5951：共享契约改返 content 宽——本函数返回 border-box 贡献（见顶部
+            // doc），恰加一次水平 frame；kill-switch 回退旧径不加。
+            let frame = box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
+            let transferred = aspect_ratio_transferred_width(s, box_node, main, ratio);
+            return if std::env::var("ZW_K5951").as_deref() != Ok("0") {
+                transferred + frame
+            } else {
+                transferred
+            };
         }
     }
     // 3. 内容 max-content（Round C：含纯文本 item 的文本宽度）
@@ -3334,17 +3477,34 @@ pub(crate) fn flex_item_base_size(
 }
 
 /// R1015：aspect-ratio transferred width（非替换 item）。`main` = item definite main-size（height）
-/// 的 Px 数值（border-box 或 content-box 由 `box-sizing` 决定）。返回 border-box width。
+/// 的 Px 数值（border-box 或 content-box 由 `box-sizing` 决定）。k236/R5951 契约：返回
+/// **content-scale** 宽——调用方在自身语境恰加一次水平 frame 得 border-box（直接返回点
+/// [`inline_replaced_cyclic_pct_transfer`]/[`flex_item_base_size`] 显式 `+ frame`；
+/// [`box_content_max_width_inner`]/[`block_intrinsic_width_ex`] 的 content-scale `inner`
+/// 由既有 `inner + frame` 尾部收尾统一转换）。旧契约返回 border-box，与 merge 点
+/// content-scale `inner` 相加后尾部再 + frame ＝ AR 盒双计水平 frame
+///（abspos-aspect-ratio-border.html t1 地板 700 ＝ 传递 400 + 300 双计实证）。
 ///
-/// - `border-box`：aspect-ratio 作用于 border-box，width_bb = height_bb × ratio = main × ratio。
-/// - `content-box`：aspect-ratio 作用于 content-box，width_content = main × ratio，
-///   border-box width = width_content + 水平 frame。
+/// - `border-box`：aspect-ratio 作用于 border-box，width_bb = main × ratio，
+///   width_content = width_bb − 水平 frame（≥0 钳）。
+/// - `content-box`：aspect-ratio 作用于 content-box，width_content = main × ratio。
+///
+/// kill-switch `ZW_K5951=0` 回退旧径（border-box 返 main×ratio；content-box 返
+/// main×ratio + frame）。
 fn aspect_ratio_transferred_width(s: &ComputedStyle, box_node: &LayoutBox, main: f32, ratio: f32) -> f32 {
     let frame = box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
+    let transferred = main * ratio;
+    let r5951_on = std::env::var("ZW_K5951").as_deref() != Ok("0");
     if matches!(s.box_sizing, BoxSizingValue::BorderBox) {
-        main * ratio
+        if r5951_on {
+            (transferred - frame).max(0.0)
+        } else {
+            transferred
+        }
+    } else if r5951_on {
+        transferred
     } else {
-        main * ratio + frame
+        transferred + frame
     }
 }
 
@@ -3530,6 +3690,16 @@ pub(crate) fn grid_intrinsic_width_ex(
         let frame = box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
         return Some(cis + frame);
     }
+    // R5535（css-contain-1 §containment-size + R5157 判例）：contain:size 网格无
+    // definite CIS 时固有宽 = 显式列 track 几何（grid-gap/grid-template 是尺寸声明
+    // 非内容，"even with size containment" 仍参与）。helper 自门：kill-switch、
+    // containment、grid 显示、definite CIS（R4008 已先行返回）。repeat(auto-fill) 按
+    // 1 次重复、auto-fit 全坍缩（css-grid-1 §7.2.3.2 + containment「无内容」口径）。
+    // contain-size-grid-003/006。
+    if let Some(ext) = contained_grid_track_extent(box_node, styles, false) {
+        let frame = box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
+        return Some(ext + frame);
+    }
     let mut sum = 0.0f32;
     let mut max_w = 0.0f32;
     let mut count = 0usize;
@@ -3572,13 +3742,26 @@ pub(crate) fn grid_intrinsic_width_ex(
             // 超 max-width 收窄（024 item2：transfer 100 超 25 → 列 25）、不足 min-width
             // 抬升（024 item3：transfer 10 不足 25 → 列 25）。fit-content()/content
             // 关键字 min/max-width 有独立接线域，不在此重复处理。
+            // k171（css-sizing-3 §5.2 + css-grid-1 §6.6）：content-box 子项的 min/max-width
+            // 钳**内容部分**，frame（padding+border）随后原样加入——此前 base.max(min_w) 把
+            // 地板套在含 frame 的外尺寸上，min-width:60px + pad/border item 测 60 而非
+            // 88（grid-items-minimum-width-002 case44 形，60+9pad+4border+15margin）。
+            // box-sizing:border-box 子项按外尺寸口径钳（同现行）。
             let clamped_base = child
                 .node_id
                 .and_then(|id| styles.get(&id))
                 .map(|cs| {
                     let min_w = resolve_intrinsic_real_length(&cs.min_width, cs);
                     let max_w_def = resolve_intrinsic_real_length(&cs.max_width, cs);
-                    base.max(min_w.unwrap_or(0.0)).min(max_w_def.unwrap_or(f32::MAX))
+                    let frame = child.padding_left + child.padding_right + child.border_left + child.border_right;
+                    let margins = child.margin_left + child.margin_right;
+                    if matches!(cs.box_sizing, BoxSizingValue::BorderBox) {
+                        base.max(min_w.unwrap_or(0.0)).min(max_w_def.unwrap_or(f32::MAX))
+                    } else {
+                        let content = (base - frame - margins).max(0.0);
+                        (content.max(min_w.unwrap_or(0.0)).min(max_w_def.unwrap_or(f32::MAX)) + frame + margins)
+                            .max(0.0)
+                    }
                 })
                 .unwrap_or(base);
             sum += clamped_base;
@@ -3717,10 +3900,13 @@ pub(crate) fn grid_contain_size_tracks_enabled() -> bool {
 }
 
 /// 解析显式 grid-template track 串为 `(definite px 和, 总 track 数)`：definite px
-/// track 计入和；auto/fr/百分比/minmax()/repeat()/fit-content() track 各计 1 个、
-/// 贡献 0（containment 抑制内容贡献 → auto track 0；fr/% 在收缩语境自由空间/基准
-/// 为 0；repeat() 保守计 1，同 [`count_explicit_grid_columns`] 口径）。
-/// line-name `[a]` 跳过不计。返回 `None` = 无显式 track 定义（none/空）。
+/// track 计入和；auto/fr/百分比/minmax()/fit-content() track 各计 1 个、贡献 0
+///（containment 抑制内容贡献 → auto track 0；fr/% 在收缩语境自由空间/基准为 0）。
+/// repeat() 展开：整数 reps 乘内层；auto-fill 无 definite 可用空间按 1 次重复，
+/// auto-fit 按 0 次全坍缩（css-grid-1 §7.2.3.2 + containment「无内容」口径；
+/// contain-size-grid-003 case 38 有子元素仍 0×0、006 auto-fill 变体 1 rep 40px）。
+/// line-name `[a]` 跳过不计。返回 `None` = 无显式 track 定义（none/空）；
+/// 纯 auto-fit 模板可返回 (0,0)（有定义但全坍缩，区别于无定义的 None）。
 fn parse_grid_track_extent(template: &str) -> Option<(f32, usize)> {
     let template = template.trim();
     if template.is_empty() || template.eq_ignore_ascii_case("none") {
@@ -3749,23 +3935,85 @@ fn parse_grid_track_extent(template: &str) -> Option<(f32, usize)> {
     let mut sum = 0.0f32;
     let mut n = 0usize;
     for t in &tokens {
-        // line-name 片段（"[a]"、"['a" 与 "b']" 皆可能跨 token）不计 track 数——
-        // track 词法不会以 '[' 开头或 ']' 结尾。
-        if t.starts_with('[') || t.ends_with(']') {
-            continue;
+        let (t_sum, t_n) = grid_track_token_extent(t);
+        sum += t_sum;
+        n += t_n;
+    }
+    Some((sum, n))
+}
+
+/// 单个 track token 的 `(definite px 和, track 数)` 分类（[`parse_grid_track_extent`] 口径）。
+/// repeat( <integer | auto-fill | auto-fit> , <track-list> )：整数 reps 乘内层结果；
+/// auto-fill 无 definite 可用空间 → 1 次重复（css-grid-1 §7.2.3.2）；auto-fit 在本
+/// containment 口径下按 0 次重复全坍缩——contain:size 按「无内容」尺寸化，无 item
+/// 占用重复轨道 → 空 repeat 轨道全坍缩（css-grid-1 §7.2.3.2 auto-fit collapse；
+/// contain-size-grid-003 case 38：有子元素仍 0×0）。
+/// repeat() 不可嵌套（css-grid-2 §repeat-must-not-nest），内层递归安全。
+fn grid_track_token_extent(t: &str) -> (f32, usize) {
+    // line-name 片段（"[a]"、"['a" 与 "b']" 皆可能跨 token）不计 track 数——
+    // track 词法不会以 '[' 开头或 ']' 结尾。
+    if t.starts_with('[') || t.ends_with(']') {
+        return (0.0, 0);
+    }
+    if t.len() > 7 && t[..7].eq_ignore_ascii_case("repeat(") && t.ends_with(')') {
+        let inner = &t[7..t.len() - 1];
+        let Some((reps_part, tracks_part)) = inner.split_once(',') else {
+            return (0.0, 1);
+        };
+        let reps = match reps_part.trim().to_ascii_lowercase().as_str() {
+            "auto-fill" => Some(1usize),
+            "auto-fit" => Some(0usize), // containment「无内容」口径：空 repeat 全坍缩
+            r => r.parse::<usize>().ok().filter(|v| *v >= 1),
+        };
+        let Some(reps) = reps else {
+            return (0.0, 1); // 非法 reps：保守按 1 个非 definite track
+        };
+        if reps == 0 {
+            return (0.0, 0); // auto-fit：轨道全坍缩（无 track 亦无 gap）
         }
-        n += 1;
-        if let Some(v) = t
-            .strip_suffix("px")
-            .map(str::trim)
-            .filter(|x| !x.is_empty())
-            .and_then(|x| x.parse::<f32>().ok())
-            .filter(|v| *v >= 0.0)
-        {
-            sum += v;
+        let mut acc = (0.0f32, 0usize);
+        for it in tokenize_grid_tracks(tracks_part) {
+            let (t_sum, t_n) = grid_track_token_extent(&it);
+            acc.0 += t_sum;
+            acc.1 += t_n;
+        }
+        return (acc.0 * reps as f32, acc.1 * reps);
+    }
+    let px = t
+        .strip_suffix("px")
+        .map(str::trim)
+        .filter(|x| !x.is_empty())
+        .and_then(|x| x.parse::<f32>().ok())
+        .filter(|v| *v >= 0.0);
+    match px {
+        Some(v) => (v, 1),
+        None => (0.0, 1),
+    }
+}
+
+/// 括号感知按空白切分 track 串（[`parse_grid_track_extent`] 分词复用）。
+fn tokenize_grid_tracks(template: &str) -> Vec<String> {
+    let mut tokens: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut depth = 0i32;
+    for ch in template.chars() {
+        match ch {
+            '(' | ')' => {
+                depth += if ch == '(' { 1 } else { -1 };
+                cur.push(ch);
+            }
+            c if c.is_whitespace() && depth == 0 => {
+                if !cur.is_empty() {
+                    tokens.push(std::mem::take(&mut cur));
+                }
+            }
+            c => cur.push(c),
         }
     }
-    (n > 0).then_some((sum, n))
+    if !cur.is_empty() {
+        tokens.push(cur);
+    }
+    tokens
 }
 
 /// R5157（css-contain-1 §3.1）：contain:size 的 grid 按「无内容」尺寸化时 track 几何
@@ -3780,10 +4028,16 @@ pub(crate) fn contained_grid_track_extent(
     styles: &HashMap<NodeId, ComputedStyle>,
     rows: bool,
 ) -> Option<f32> {
+    let s = box_node.node_id.and_then(|id| styles.get(&id))?;
+    contained_grid_track_extent_style(s, rows)
+}
+
+/// 样式级核心（[`contained_grid_track_extent`]）：contain:size 的 grid 显式 track 几何。
+/// converter height 臂（R5535）无 LayoutBox 可用，直接吃 `&ComputedStyle`。
+pub(crate) fn contained_grid_track_extent_style(s: &ComputedStyle, rows: bool) -> Option<f32> {
     if !grid_contain_size_tracks_enabled() {
         return None;
     }
-    let s = box_node.node_id.and_then(|id| styles.get(&id))?;
     if !s.contain.has_size() || !matches!(s.display, DisplayValue::Grid | DisplayValue::InlineGrid) {
         return None;
     }
@@ -4051,6 +4305,51 @@ AAAA</div></body></html>"#,
         (doc, styles, box_)
     }
 
+    /// k172（css-writing-modes-4 §7.1 交换帧 + css-grid-1 §6.6）：块级正交竖排 grid
+    /// item 的轨道固有贡献——竖排 item 文本 extent 进 rows 轨道基（grid-minimum-size
+    /// -grid-items-025 g1 形：auto auto 轨道、definite grid 50×50、span-2 竖排文本
+    /// item 应 100＝10 字×10px，兄弟空 item 同 100）。修复前测量走横排 IFC 物理高
+    /// =行高 10 → definite 高 align-content stretch 拉伸成 50。
+    #[test]
+    fn k172_vertical_grid_item_track_contribution() {
+        let (_, _, b) = layout_case(
+            r#"<html><body style="margin:0"><div id="t" style="display:grid; width:50px; height:50px; grid-template-columns:25px 25px; grid-template-rows:auto auto; font:10px/1 Ahem"><div style="grid-row:span 2; writing-mode:vertical-lr">XXXXXXXXXX</div><div style="grid-row:span 2"></div></div></body></html>"#,
+        );
+        let kids: Vec<(f32, f32)> = b.children.iter().map(|c| (c.width, c.height)).collect();
+        assert_eq!(kids.len(), 2);
+        assert!(
+            (kids[0].1 - 100.0).abs() < 0.5,
+            "竖排文本 item 高应 100（文本 extent 进轨道基），实际 {kids:?}"
+        );
+        assert!(
+            (kids[1].1 - 100.0).abs() < 0.5,
+            "空 span-2 兄弟应拉伸同和 100，实际 {kids:?}"
+        );
+        let _ = b.width;
+    }
+
+    /// k172（css-grid-1 §12.4/§12.5）：跨轨 item 的 minimum contribution 分配不被
+    /// definite growth limit 钳——minmax(auto,0px)×2 轨道 + span-2 definite height:10px
+    /// item，贡献 10 均分两轨道（5/5），两 item 均应 10（grid-minimum-size-grid-items
+    /// -025 g6 形）。修复前分布被 growth_limit=0 硬 cap → bases 0/0 → 空 span-2 兄弟塌 0。
+    #[test]
+    fn k172_span2_minimum_contribution_uncapped_by_growth_limit() {
+        let (_, _, b) = layout_case(
+            r#"<html><body style="margin:0"><div id="t" style="display:grid; width:50px; height:50px; grid-template-columns:25px 25px; grid-template-rows:minmax(auto,0px) minmax(auto,0px)"><div style="grid-row:span 2; height:10px">XXXX</div><div style="grid-row:span 2"></div></div></body></html>"#,
+        );
+        let kids: Vec<(f32, f32)> = b.children.iter().map(|c| (c.width, c.height)).collect();
+        assert_eq!(kids.len(), 2);
+        assert!(
+            (kids[0].1 - 10.0).abs() < 0.5,
+            "definite height item 应 10，实际 {kids:?}"
+        );
+        assert!(
+            (kids[1].1 - 10.0).abs() < 0.5,
+            "空 span-2 兄弟应 10（最小贡献均分轨道 5/5 拉伸），实际 {kids:?}"
+        );
+        let _ = b.width;
+    }
+
     /// 显式 track 串解析：definite px 计入和，auto/fr/minmax 各计 1 个贡献 0，line-name 不计。
     #[test]
     fn r5157_parse_grid_track_extent_definite_and_counts() {
@@ -4105,6 +4404,97 @@ AAAA</div></body></html>"#,
             None,
             "非 grid 容器不落本 helper"
         );
+    }
+
+    /// R5535：repeat() 展开（css-grid-1 §7.2.3.2）——整数 reps 乘内层，auto-fill 无
+    /// definite 可用空间按 1 次重复、auto-fit 按 containment「无内容」口径全坍缩；
+    /// paren 内空白保留由外层分词已合并。
+    #[test]
+    fn r5535_parse_grid_track_extent_repeat() {
+        assert_eq!(parse_grid_track_extent("repeat(auto-fill, 40px)"), Some((40.0, 1)));
+        assert_eq!(parse_grid_track_extent("repeat(auto-fit,40px)"), Some((0.0, 0)));
+        assert_eq!(parse_grid_track_extent("repeat(3, 40px 10px)"), Some((150.0, 6)));
+        assert_eq!(parse_grid_track_extent("repeat(auto-fit, 1fr) 20px"), Some((20.0, 1)));
+        // repeat(0,...) 非法 reps（css-grid-1 §7.2.3.2 integer ≥1）：保守按 1 个非 definite。
+        assert_eq!(parse_grid_track_extent("repeat(0, 40px)"), Some((0.0, 1)));
+    }
+
+    /// R5535 全栈：contain:size inline-grid + `grid: 50px / 100px`（grid 简写经
+    /// shorthand 展开成 grid-template-rows/columns）→ 固有宽 = 列 track 100、
+    /// 布局高 = 行 track 50（converter R5535 臂）；repeat(auto-fill) 形同链。
+    #[test]
+    fn r5535_contained_grid_shorthand_track_extent_layout() {
+        let (doc, styles, box_) = layout_case(
+            r#"<html><body style="margin:0"><div id="t" style="contain:size; display:inline-grid; grid: 50px / 100px"></div></body></html>"#,
+        );
+        assert_eq!(
+            contained_grid_track_extent_style(styles.get(&box_.node_id.unwrap()).unwrap(), false),
+            Some(100.0),
+            "列 track 几何 100"
+        );
+        assert!(
+            (box_.width - 100.0).abs() < 0.5,
+            "inline-grid 固有宽应 100，实际 {}",
+            box_.width
+        );
+        assert!(
+            (box_.height - 50.0).abs() < 0.5,
+            "contained grid 布局高应 50，实际 {}",
+            box_.height
+        );
+        let _ = doc;
+        let (_, _styles2, box2) = layout_case(
+            r#"<html><body style="margin:0"><div id="t" style="contain:size; display:inline-grid; grid-template-columns:repeat(auto-fill, 40px); grid-template-rows:30px"></div></body></html>"#,
+        );
+        assert!(
+            (box2.width - 40.0).abs() < 0.5,
+            "auto-repeat 1 rep 宽应 40，实际 {}",
+            box2.width
+        );
+        assert!((box2.height - 30.0).abs() < 0.5, "行高应 30，实际 {}", box2.height);
+        // auto-fit 全坍缩：纯 repeat(auto-fit) 无 track 无 gap → 0（003 case 38 有子元素仍 0）。
+        let (_, _styles3, box3) = layout_case(
+            r#"<html><body style="margin:0"><div id="t" style="contain:size; display:inline-grid; grid: repeat(auto-fit, 75px) / repeat(auto-fit, 100px); border: 5px solid"><div></div></div></body></html>"#,
+        );
+        assert!(
+            (box3.width - 10.0).abs() < 0.5,
+            "auto-fit 坍缩宽应纯 frame 10，实际 {}",
+            box3.width
+        );
+        assert!(
+            (box3.height - 10.0).abs() < 0.5,
+            "auto-fit 坍缩高应纯 frame 10，实际 {}",
+            box3.height
+        );
+    }
+
+    /// R5535 探针：grid-items-minimum-width-002 形——非 containment inline-grid +
+    /// `grid: 10px 10px / minmax(auto, 0px)`：auto min ≥ item min-content（60）压过
+    /// 0px growth limit（css-grid-1 §12.3/§12.5 min-wins-over-max），轨道 60、
+    /// 网格 70（含 5px×2 border）。
+    #[test]
+    fn r5535_grid_shorthand_minmax_auto_zero_min_floor() {
+        // 变体 1：无模板（b0 形态，模板缺席）→ 既有 item 测量路径 → 70。
+        let (_, _, b0) = layout_case(
+            r#"<html><body style="margin:0"><div id="t" style="display:inline-grid; border:solid 5px"><div style="width:60px"></div><div></div></div></body></html>"#,
+        );
+        assert!((b0.width - 70.0).abs() < 0.5, "无模板 grid 宽应 70，实际 {}", b0.width);
+        // 变体 2：longhand 显式模板（不经简写）——同一形态，定位缺口归属。
+        let (_, _, b2) = layout_case(
+            r#"<html><body style="margin:0"><div id="t" style="display:inline-grid; border:solid 5px; grid-template-rows:10px 10px; grid-template-columns:minmax(auto, 0px)"><div style="width:60px"></div><div></div></div></body></html>"#,
+        );
+        assert!(
+            (b2.width - 70.0).abs() < 0.5,
+            "longhand 模板 grid 宽应 70，实际 {}",
+            b2.width
+        );
+        // 变体 3：grid 简写展开形态。
+        let (_, _, box_) = layout_case(
+            r#"<html><body style="margin:0"><div id="t" style="display:inline-grid; border:solid 5px; grid:10px 10px / minmax(auto, 0px)"><div style="width:60px"></div><div></div></div></body></html>"#,
+        );
+        assert!((box_.width - 70.0).abs() < 0.5, "grid 宽应 70，实际 {}", box_.width);
+        let item = box_.children.first().expect("item 应存在");
+        assert!((item.width - 60.0).abs() < 0.5, "item 宽应 60，实际 {}", item.width);
     }
 
     // ── R1431 L3② spanner-aware multicol intrinsic sizing（multicol-width-005 6 case）──
@@ -5328,6 +5718,72 @@ AAAA</div></body></html>"#,
         assert!(
             (140.0..150.0).contains(&w),
             "R1298 guard: empty inline-block[70px] children must contribute; expected ~140+collapsed space, got {w}"
+        );
+    }
+
+    /// WIDTHSHRINK-PB 钉测（css-box-3 §6.1 box-sizing + css-sizing-3 §5.1）：border-box
+    /// 定宽盒的 intrinsic 贡献 = 定宽本身——frame（padding+border）不再外加。
+    /// calc-size-width-box-sizing.html 臂 15 形（22px 定宽 + frame 12）：旧径 34、修后 22。
+    #[test]
+    fn intrinsic_border_box_definite_width_contribution_excludes_frame() {
+        let html = r#"<html><body style="margin:0">
+          <div id="t" style="display:inline-block;box-sizing:border-box;width:22px;padding:5px;border:1px solid">
+            <div style="width:20px;height:7px"></div>
+          </div>
+        </body></html>"#;
+        let doc = zero_dom::parse_html(html);
+        let mut sys = zero_style_system::StyleSystem::new();
+        sys.set_viewport(800.0, 600.0);
+        let styles = sys.compute_styles(&doc, &[]);
+        let mut engine = crate::engine::LayoutEngine::new(800.0, 600.0);
+        let result = engine.compute(&doc, &styles);
+        fn find<'a>(id: &str, doc: &zero_dom::Document, b: &'a LayoutBox) -> Option<&'a LayoutBox> {
+            if let Some(nid) = b.node_id
+                && let Some(n) = doc.get(nid)
+                && let NodeKind::Element(e) = &n.kind
+                && e.get_attribute("id").as_deref() == Some(id)
+            {
+                return Some(b);
+            }
+            b.children.iter().find_map(|c| find(id, doc, c))
+        }
+        let target = find("t", &doc, &result.root).expect("inline-block target found");
+        let w = box_content_max_width(target, &doc, &styles);
+        assert!(
+            (w - 22.0).abs() < 0.5,
+            "WIDTHSHRINK-PB: border-box definite width 22px intrinsic = 22 (frame 12 must not re-add), got {w}"
+        );
+    }
+
+    /// WIDTHSHRINK-PB 对照臂：content-box 同形定宽仍 + frame（22 内容基 + 12 = 34，旧径不变）。
+    #[test]
+    fn intrinsic_content_box_definite_width_still_includes_frame() {
+        let html = r#"<html><body style="margin:0">
+          <div id="t" style="display:inline-block;box-sizing:content-box;width:22px;padding:5px;border:1px solid">
+            <div style="width:20px;height:7px"></div>
+          </div>
+        </body></html>"#;
+        let doc = zero_dom::parse_html(html);
+        let mut sys = zero_style_system::StyleSystem::new();
+        sys.set_viewport(800.0, 600.0);
+        let styles = sys.compute_styles(&doc, &[]);
+        let mut engine = crate::engine::LayoutEngine::new(800.0, 600.0);
+        let result = engine.compute(&doc, &styles);
+        fn find<'a>(id: &str, doc: &zero_dom::Document, b: &'a LayoutBox) -> Option<&'a LayoutBox> {
+            if let Some(nid) = b.node_id
+                && let Some(n) = doc.get(nid)
+                && let NodeKind::Element(e) = &n.kind
+                && e.get_attribute("id").as_deref() == Some(id)
+            {
+                return Some(b);
+            }
+            b.children.iter().find_map(|c| find(id, doc, c))
+        }
+        let target = find("t", &doc, &result.root).expect("inline-block target found");
+        let w = box_content_max_width(target, &doc, &styles);
+        assert!(
+            (w - 34.0).abs() < 0.5,
+            "WIDTHSHRINK-PB control: content-box definite width 22px + frame 12 = 34 unchanged, got {w}"
         );
     }
 

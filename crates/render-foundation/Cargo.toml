@@ -8,7 +8,6 @@ license.workspace = true
 [dependencies]
 wgpu = { workspace = true }
 fontdue = { workspace = true }
-swash = { workspace = true }
 rustybuzz = { workspace = true }
 wuff = { workspace = true }
 png = "0.18"
@@ -27,6 +26,7 @@ unicode-segmentation = { workspace = true }
 parking_lot = { workspace = true }
 pollster = { workspace = true }
 winit = { workspace = true }
+memmap2 = "0.9"
 zero-protocol = { workspace = true }
 zero-runtime-config = { workspace = true }
 

@@ -165,10 +165,11 @@ fn hypot_variadic_single_arg_folds_to_abs() {
         eval_calc(&parse_math_function("hypot(3, 4, 12)").unwrap(), None),
         Some(13.0)
     );
-    // 0 参仍拒绝；非 hypot 函数裸单参仍拒绝。
+    // 0 参仍拒绝；非 hypot 函数裸单参仍拒绝——round 例外：k220 §round-func
+    // number 单参 B=1 缺省合法（round-function.html `round(1.5)` 驱动）。
     assert!(parse_math_function("hypot()").is_none());
     assert!(parse_math_function("pow(1)").is_none());
-    assert!(parse_math_function("round(1)").is_none());
+    assert!(parse_math_function("round(1)").is_some());
     // 型别表对嵌套 hypot 同口径。
     let expr = parse_math_function("hypot(1px, 2px, 3px)").unwrap();
     assert!(calc_expr_is_length_percentage(&expr));
@@ -222,7 +223,10 @@ fn fold_number_kind_sign_abs_length_free() {
         fold_math_specified("sign(1 * NaN)", Number).as_deref(),
         Some("calc(NaN)")
     );
-    // 含长度叶仍拒折（<number> 位不容 length）。
+    // 含长度叶：abs() 保维度（§10.5 表 abs(X)→X 的型）——length 叶仍在树
+    // 上，<number> 位拒折；sign() 实参维度内消解不外泄（§10.5 表
+    // sign(X)→<number>，dimension_suffix Sign 臂 None 同 progress 先例），
+    // 常量形可折 `calc(1)`。
     assert_eq!(fold_math_specified("abs(1px)", Number), None);
-    assert_eq!(fold_math_specified("sign(1px)", Number), None);
+    assert_eq!(fold_math_specified("sign(1px)", Number).as_deref(), Some("calc(1)"));
 }

@@ -1,6 +1,6 @@
 //! ComputedStyle 的 Default 实现。
 
-use super::computed_style::ComputedStyle;
+use super::computed_style::{ComputedStyle, InterpolateSize, SvgGeometryComputed};
 use super::types::*;
 
 impl Default for ComputedStyle {
@@ -137,6 +137,9 @@ impl Default for ComputedStyle {
             text_overflow: TextOverflowValue::Clip,
             vertical_align: VerticalAlignValue::Baseline,
             word_break: WordBreakValue::Normal,
+            text_justify: TextJustifyValue::Auto,
+            hyphenate_limit_chars: HyphenateLimitCharsValue::Auto,
+            hyphenate_character: HyphenateCharacterValue::Auto,
             text_autospace: TextAutospaceValue::NoAutospace,
             line_break: LineBreakValue::Auto,
             text_indent: LengthValue::Px(0.0),
@@ -169,6 +172,16 @@ impl Default for ComputedStyle {
             row_gap: LengthValue::Px(0.0),
             column_gap: LengthValue::Auto, // R1040: column-gap 初始值 normal（multicol=1em, flex/grid=0）
             order: 0,
+            // css-math-3 §math-depth：Initial auto-add（父链基 0 时求值等价 0）。
+            // <https://drafts.csswg.org/css-math-3/#propdef-math-depth>
+            math_depth: 0,
+            // css-view-transitions-1 §view-transition-name-prop：Initial none。
+            // <https://drafts.csswg.org/css-view-transitions/#view-transition-name-prop>
+            view_transition_name: "none".to_string(),
+            // css-fonts-4 §font-palette-prop：Initial normal。
+            // <https://drafts.csswg.org/css-fonts-4/#font-palette-prop>
+            font_palette: "normal".to_string(),
+            animation_timeline: "auto".to_string(),
 
             // Grid
             grid_template_columns: None,
@@ -199,6 +212,9 @@ impl Default for ComputedStyle {
             anchor_inset_bottom: None,
             anchor_inset_left: None,
             anchor_size_slots: None,
+            calc_size_slots: None,
+            // css-values-5 §interpolate-size 初始值 numeric-only（G1a 刀）。
+            interpolate_size: InterpolateSize::NumericOnly,
 
             // Overflow
             overflow_x: OverflowValue::Visible,
@@ -212,6 +228,7 @@ impl Default for ComputedStyle {
             // Aspect Ratio
             aspect_ratio: None,
             aspect_ratio_auto: false,
+            aspect_ratio_wh: None,
 
             // Cursor
             cursor: CursorValue::Auto,
@@ -364,6 +381,8 @@ impl Default for ComputedStyle {
             contain: ContainComputedValue::None,
             contain_intrinsic_width: None,
             contain_intrinsic_height: None,
+            contain_intrinsic_width_auto: false,
+            contain_intrinsic_height_auto: false,
 
             // Interaction / Performance Hint
             overscroll_behavior_x: OverscrollBehaviorValue::Auto,
@@ -417,7 +436,10 @@ impl Default for ComputedStyle {
 
             // Text Wrap / Hyphens / Line Clamp
             text_wrap: TextWrapComputedValue::Wrap,
-            hyphens: HyphensComputedValue::None,
+            // 刀 M4-a：初始值 manual（css-text-4 §hyphens-property Initial: manual；
+            // gCS 无声明读数回声源即此 Default——registry initial_value 臂同笔校正）。
+            // <https://drafts.csswg.org/css-text-4/#hyphens-property>
+            hyphens: HyphensComputedValue::Manual,
             line_clamp: LineClampComputedValue::None,
             line_clamp_legacy_webkit: false,
             legacy_webkit_box_flex: false,
@@ -502,6 +524,7 @@ impl Default for ComputedStyle {
             box_shadow: Vec::new(),
             clip_path: ClipPathComputedValue::None,
             clip_rule: ClipRuleComputedValue::Nonzero,
+            svg_geometry: SvgGeometryComputed::default(),
             shape_outside: ShapeOutsideComputedValue::None,
             shape_margin: LengthValue::Px(0.0),
             shape_image_threshold: 0.0,
@@ -523,9 +546,12 @@ impl Default for ComputedStyle {
             after_pseudo: None,
             marker_pseudo: None,
             placeholder_pseudo: None,
+            placeholder_color_authored: false,
             selection_pseudo: None,
             first_letter_pseudo: None,
             first_line_pseudo: None,
+            // k136：异种伪元素槽（缺省空——存储门命中才建表，见字段注记）。
+            other_pseudos: None,
         }
     }
 }

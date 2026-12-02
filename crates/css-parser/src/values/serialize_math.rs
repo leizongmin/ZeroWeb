@@ -11,7 +11,7 @@ use super::parse_extended::{
     calc_expr_is_number, parse_counter_list_grammar,
 };
 use super::types::{
-    CalcExpr, CalcOp, LengthValue, TreeCountingFn, calc_expr_is_pure_resolution, eval_calc,
+    CalcExpr, CalcOp, LengthValue, TreeCountingFn, UnaryMathOp, calc_expr_is_pure_resolution, eval_calc,
     eval_calc_with_default_font, is_math_function_value, parse_math_function, parse_resolution_calc, parse_time_calc,
 };
 
@@ -828,8 +828,24 @@ fn product_term_from_factors(
             scalars.push((coeff, None));
             Some(())
         }
-        // 单一和差树因子 → `c * (…)`（number-first §10.6 canonical 乘积形）。
+        // 单一和差树因子：常数因子分配律优先（css-values-4 §10.5 简化——
+        // calc-nesting-002 `calc(300px - 1 * (0% + 100px))` → `calc(0% +
+        // 200px)`、`calc(0px - 1 * (min(20%, 20px) - 10px))` → `calc(10px -
+        // min(20%, 20px))` 语料驱动）：trial 收集全展开入和项。trial 失败
+        //（opaque 树不可项化）或 |coeff| ≠ 1（节点项无 ± 发射可承载系数——
+        // `2 * min(…)` 保持乘积形）→ 回落 `c * (…)` number-first 乘积形
+        //（anchor-parse-valid `calc((anchor(…) + anchor(…)) / 2)` →
+        // `calc(0.5 * (…))` 钉面保持；±1 系数节点符号由和项 ± 发射承载）。
         [CalcExpr::BinaryOp(_, CalcOp::Add, _) | CalcExpr::BinaryOp(_, CalcOp::Subtract, _)] => {
+            let mut trial_scalars = Vec::new();
+            let mut trial_nodes = Vec::new();
+            if collect_canonical_terms(non_number[0], coeff, &mut trial_scalars, &mut trial_nodes).is_some()
+                && (trial_nodes.is_empty() || coeff == 1.0 || coeff == -1.0)
+            {
+                scalars.extend(trial_scalars);
+                nodes.extend(trial_nodes);
+                return Some(());
+            }
             let inner = canonical_sum_terms(non_number[0])?;
             nodes.push((true, format!("({} * ({}))", format_number_6dp(coeff), inner)));
             Some(())
@@ -954,17 +970,21 @@ fn find_divergent_nan_clamp(expr: &CalcExpr) -> Option<[&CalcExpr; 3]> {
     }
 }
 
-/// 两级求值（§10.6 非有限值与参考维度无关；有限维度依赖值不折叠）：
-/// ①无 ctx 求值（px/s/纯 number 树可达）；②失败→默认字体基准重试
-///（em/rem 树，NaN/∞ 与字体无关；有限 em 值依赖实际字体，不折叠）；
-/// ③仍失败→parent_length=0 参考核证（% 树；有限 % 式布局依赖，不折叠——
-/// `calc(100% + 50%)` 保留原文，Chrome 同口径）。
+/// 非有限标量核证（§10.6 非有限值与参考维度无关；有限维度依赖值不折叠）：
+/// ①无 ctx 求值（px/s/纯 number 树可达；progress % 相对消解等 basis 无关
+/// 有限形必须先行——recon progress-serialize P2F 判例）；②失败→默认字体
+/// 基准重试（em/rem 树，NaN/∞ 与字体无关；有限 em 值依赖实际字体，不折叠）；
+/// ③仍失败→parent_length=100 参考核证（% 叶树：0 基准会把 `∞ * 1%` 0-乘成
+/// NaN（0×∞），非有限型别失真，100% 参考保型别——WPT
+/// calc-infinity-nan-serialize-length `calc(1% * ±infinity)` 语料驱动；
+/// 非 % 树基准不参与求值恒等；有限 % 式布局依赖，滤除不折叠——
+/// `calc(100% + 50%)` 保留原文口径不变）。
 fn scalar_value(expr: &CalcExpr) -> Option<f64> {
     match eval_calc(expr, None) {
         Some(v) => Some(v),
         None => match eval_calc_with_default_font(expr) {
             Some(v) if !v.is_finite() => Some(v),
-            None => eval_calc(expr, Some(0.0)).filter(|v| !v.is_finite()),
+            None => eval_calc(expr, Some(100.0)).filter(|v| !v.is_finite()),
             _ => None,
         },
     }
@@ -1014,6 +1034,10 @@ fn dimension_suffix(expr: &CalcExpr) -> Option<&'static str> {
         CalcExpr::Clamp { min, val, max } => dimension_suffix(min)
             .or_else(|| dimension_suffix(val))
             .or_else(|| dimension_suffix(max)),
+        // sign() 恒产出 <number>（实参维度函数内消解不外泄，css-values-4
+        // §10.5 数学函数型表）——同 progress() 先例可折叠性否定，`sign(1px)`
+        // 在 Number 位不得折出 `calc(1px)` 量纲泄漏。
+        CalcExpr::UnaryOp(UnaryMathOp::Sign, _) => None,
         CalcExpr::UnaryOp(_, inner) => dimension_suffix(inner),
         // calc-mix()：树首维度叶 = 首项维度叶（全零塌缩与 NaN 塌缩的单位
         // provenance——`calc-mix(1% 0%, 3px 0%)` → `calc(0%)` 首项 % 语料钉面）。
@@ -1129,6 +1153,15 @@ pub fn fold_decl_specified(prop: &str, value: &str) -> Option<String> {
             return Some(c);
         }
     }
+    // 刀 URLS（css-values-5 §request-url-modifiers，
+    // <https://drafts.csswg.org/css-values-5/#request-url-modifiers>）：带
+    // 请求修饰符 url 值 canonical 串化（已知修饰符字母序、未知丢弃、url 串
+    // 恒引号形）——词元形判定 prop 无关（background-image 主靶语料；
+    // border-image/list-style-image 等 url 消费槽同受益）。无修饰符值 None
+    // 走既有分派零漂移。
+    if super::parse_extended_visual::value_has_url_request_modifiers(v) {
+        return Some(super::parse_extended_visual::canonicalize_url_modifier_value(v));
+    }
     match prop {
         "transform" => fold_transform_math_specified(v),
         "rotate" => fold_math_specified(v, MathFoldKind::Angle),
@@ -1143,18 +1176,40 @@ pub fn fold_decl_specified(prop: &str, value: &str) -> Option<String> {
         // §text-size-adjust-valid `calc(10% + 5%)` → `calc(15%)` 钉；plain
         // `200%` parse 失败 None 保留原文零漂移，sibling 树形
         // fold_tree_counting_calc 恒等保留）。
-        "width" | "text-indent" | "margin-top" | "margin-left" | "height" | "text-size-adjust" => {
+        // 刀 CALCSIZE-CANON（css-values-5 §8 calc-size() 指定值 canonical
+        // 串化）：十三尺寸槽（写面门 [`style-system calc_size_decl_gate`]
+        // 同槽清单）——basis px 归一 + sum % 前置/积项规范形/和内积项括号；
+        // 非 calc-size 形 None 回落原 math fold（width/height 既有 g12 刀2
+        // 行为零漂移）。canonical 形回写经门重验通过（门以 parse_math_
+        // function 代裁同文法）。
+        // https://drafts.csswg.org/css-values-5/#calc-size
+        "width" | "height" | "min-width" | "max-width" | "min-height" | "max-height" | "block-size" | "inline-size"
+        | "min-block-size" | "min-inline-size" | "max-block-size" | "max-inline-size" | "flex-basis" => {
+            super::serialize_calc_size::canonicalize_calc_size_specified(v)
+                .or_else(|| fold_math_specified(v, MathFoldKind::Length))
+        }
+        // css-sizing-4 §aspect-ratio 指定值 canonical 串化（css-sizing/aspect-ratio
+        // parsing valid+computed 语料钉面）：文法 `[ auto || <ratio> ]`（`||` 序自由）
+        // ——canonical auto 位前置（"16 auto"→"auto 16 / 1"）、单数补 " / 1"
+        //（"16"→"16 / 1"）、空白归一（"1/1"→"1 / 1"）；零分量退化比合法保分量形
+        //（"0 / 9"、"16 / 0"、"0 / 0"——css-values-4 §combine-ratio note 仅禁插值
+        // 不禁设置）。非文法形（负/inf/nan/双 auto/残缺 token）None 保留原文
+        //（invalid 形由写面 validate oracle 拒收同面）。
+        // https://drafts.csswg.org/css-sizing-4/#aspect-ratio
+        "aspect-ratio" => canonicalize_aspect_ratio_specified(v),
+        "text-indent" | "margin-top" | "margin-left" | "text-size-adjust" => {
             fold_math_specified(v, MathFoldKind::Length)
         }
-        // top 与 max-width：css-anchor-1 anchor() 声明值 canonical 串化
+        // top：css-anchor-1 anchor() 声明值 canonical 串化
         //（anchor-parse-valid 语料 top 槽 4F 钉面——`calc((anchor(…) +
         // anchor(…)) / 2)` → `calc(0.5 * (…))`、anchor 叶节点排序、fallback
-        // 无单位数字补 px）；anchor-size-parse-valid 语料 max-width 槽 2F 同面。
+        // 无单位数字补 px）。max-width 槽已上移上方 calc-size 尺寸槽臂
+        //（anchor-size-parse-valid 2F 同经 `.or_else` 兜底，行为不变）。
         // right/bottom/left 无语料驱动不接入（left 既有 store 原文零漂移钉面）。
         // anchor() inset 声明布局期原文承载（apply 面 contains("anchor(") 臂）
         // 不受串形变化影响——calc 包裹形布局期一直 Auto 保底（anchor_pos 第一刀
         // bare 形）。非 math 函数值 parse 失败 None 保留原文零漂移。
-        "top" | "max-width" => fold_math_specified(v, MathFoldKind::Length),
+        "top" => fold_math_specified(v, MathFoldKind::Length),
         // css-fonts-4 §font-weight-numeric / §font-width-prop：font-* 数值槽
         // math 形 canonical 折叠（font-weight-valid `calc(100 + 100)` →
         // `calc(200)`、font-width-valid `calc(100% + 100%)` → `calc(200%)`
@@ -1217,16 +1272,23 @@ pub fn fold_decl_specified(prop: &str, value: &str) -> Option<String> {
         // https://drafts.csswg.org/css-transitions-1/#transition-timing-function-property
         "transition-timing-function" => super::serialize_transitions::canonicalize_timing_function_specified(v),
         "transition-property" => super::serialize_transitions::canonicalize_transition_property_specified(v),
-        // left 槽仅 sibling 树串化（`sibling-index( )` 空白归一；非 sibling
-        // calc 形不折叠——inline store 原文行为零漂移，% 树布局依赖保留）。
-        "left" => {
-            let expr = parse_math_function(v)?;
-            if calc_expr_has_tree_counting(&expr) {
-                fold_tree_counting_calc(&expr, MathFoldKind::Length, v)
-            } else {
-                None
-            }
-        }
+        // 刀 COLS C 站（css-multicol-1/-2 §columns serialisation）：columns 简写
+        // 指定值 canonical 串化——width 先 count 后（`2 10px` → `10px 2`）＋
+        // auto 槽省略（`auto 3` → `3`；`auto auto` → `auto`）＋unitless zero
+        // 归一（`0 1` → `0px 1`）＋height 段非 auto 才带（`10px 2 / auto` →
+        // `10px 2`）。css-multicol/parsing columns-valid 语料钉面。非文法形
+        // （css-wide 关键字、非法槽）None 保留原文零漂移。
+        // https://drafts.csswg.org/css-multicol-2/#propdef-columns
+        "columns" => super::parse_extended::columns_shorthand_slots(v).map(|(w, c, h)| {
+            super::parse_extended::serialize_columns_canonical(w.as_deref(), c.as_deref(), h.as_deref())
+        }),
+        // left 槽 math 形 canonical 折叠（calc-nesting-002 left 槽语料驱动
+        // ——嵌套 calc 展开、乘积分配 `calc(300px - 1 * (0% + 100px))` →
+        // `calc(0% + 200px)`、% 排前；`<length-percentage>` 槽同 margin/
+        // text-indent 口径）。sibling 树串化由 [`fold_math_specified`] 内
+        // tree-counting 臂承接（`sibling-index( )` 空白归一行为不变）；
+        // 非 math 函数值 parse 失败 None 保留原文零漂移。
+        "left" => fold_math_specified(v, MathFoldKind::Length),
         // z-index：裸 sibling 函数形归一 + calc 包裹 sibling 树（单 opaque 叶
         // 解包 `calc(sibling-index())` → `sibling-index()` 语料钉面）；非
         // sibling 形不折叠（parse_z_index 通道原文往返）。
@@ -1601,6 +1663,69 @@ fn format_number_6dp(value: f64) -> String {
         s = "0".into();
     }
     s
+}
+
+/// [`format_number_6dp`] 对外口径（serialize_calc_size basis px 归一/积项
+/// 数字因子 canonical 复用——serialize-a-number 单源）。
+pub(crate) fn canonical_number_text(value: f64) -> String {
+    format_number_6dp(value)
+}
+
+/// aspect-ratio 指定值 canonical 串化单源（css-sizing-4 §aspect-ratio）。
+///
+/// 文法 `[ auto || <ratio> ]`，`<ratio> = <number [0,∞]> [ / <number [0,∞]> ]`。
+/// canonical：auto 前置（`||` 序自由归一）、分量 ` / ` 间隔、单数补 ` / 1`、
+/// 数值 [`canonical_number_text`]（serialize-a-number 单源）；零分量退化比
+/// 保分量形（`"0 / 9"`、`"0 auto"` → `"auto 0 / 1"`）。非文法形（负数/inf/nan
+/// 裸 token/双 auto/残缺斜杠/多余 token）返 None 保留原文——调用方写面
+/// validate oracle 拒收同文法。
+pub(crate) fn canonicalize_aspect_ratio_specified(v: &str) -> Option<String> {
+    // '/' 归一为独立 token 后按空白分段：`16/9`/`16 /9`/`16/ 9`/`16 / 9` 同序
+    //（`/` 分量分隔两侧空白可选，css-values-4 §combine-ratio 文法）。
+    let norm = v.replace('/', " / ");
+    let mut has_auto = false;
+    let mut has_slash = false;
+    let mut w: Option<f64> = None;
+    let mut h: Option<f64> = None;
+    for tok in norm.split_ascii_whitespace() {
+        if tok.eq_ignore_ascii_case("auto") {
+            if has_auto {
+                // `||` 组合各至多一：双 auto 拒。
+                return None;
+            }
+            has_auto = true;
+        } else if tok == "/" {
+            if has_slash || w.is_none() || h.is_some() {
+                // 斜杠前置（`/ 9`）、双斜杠、数字后置残缺形拒。
+                return None;
+            }
+            has_slash = true;
+        } else {
+            let n: f64 = tok.parse().ok()?;
+            if !n.is_finite() || n < 0.0 {
+                // `<number [0,∞]>` 拒负；inf/nan 仅 math function 内合法
+                //（css-values-4），裸 token 拒。
+                return None;
+            }
+            if w.is_none() {
+                w = Some(n);
+            } else if has_slash && h.is_none() {
+                h = Some(n);
+            } else {
+                // 多余数字 token（"16 9"、"1 / 2 3"）拒。
+                return None;
+            }
+        }
+    }
+    if has_auto && w.is_none() {
+        // 裸 `auto`（无 ratio）：canonical 恒 `auto`。
+        return Some("auto".to_string());
+    }
+    let w = w?;
+    // 斜杠后缺分子（"16 /"）拒；无斜杠单数补 h=1。
+    let h = if has_slash { h? } else { 1.0 };
+    let ratio = format!("{} / {}", canonical_number_text(w), canonical_number_text(h));
+    Some(if has_auto { format!("auto {ratio}") } else { ratio })
 }
 
 /// 检测 asin/acos/atan（单参反三角）实参跨度内是否出现角度单位叶。
@@ -2413,5 +2538,53 @@ mod tests {
         for (prop, input, expected) in table {
             assert_eq!(fold_decl_specified(prop, input).as_deref(), expected, "{prop}: {input}");
         }
+    }
+
+    #[test]
+    fn aspect_ratio_specified_canonical_table() {
+        // css-sizing-4 §aspect-ratio 指定值 canonical 串化（css-sizing
+        // aspect-ratio-valid 7F + aspect-ratio-computed 4F 语料钉面）：`||` 序
+        // 自由归一 auto 前置、单数补 " / 1"、空白归一、退化比保分量形；非文法形
+        // None 保留原文（写面 validate oracle 拒收同面）。
+        let table = [
+            // canonical 形零漂移（既有回显面恒等）。
+            ("auto", Some("auto")),
+            ("16 / 9", Some("16 / 9")),
+            ("16.3 / 1", Some("16.3 / 1")),
+            ("16.3 / 9.4", Some("16.3 / 9.4")),
+            ("0 / 9", Some("0 / 9")),
+            ("16 / 0", Some("16 / 0")),
+            ("0 / 0", Some("0 / 0")),
+            // canonical 归一（valid 页 7F 钉面）。
+            ("16", Some("16 / 1")),
+            ("1/1", Some("1 / 1")),
+            ("16/9", Some("16 / 9")),
+            ("16 /9", Some("16 / 9")),
+            ("16/ 9", Some("16 / 9")),
+            ("auto 16", Some("auto 16 / 1")),
+            ("16 auto", Some("auto 16 / 1")),
+            ("0 auto", Some("auto 0 / 1")),
+            // 非文法形 None（echo 保留、validate oracle 拒收）。
+            ("16 /", None),
+            ("/ 9", None),
+            ("16 9", None),
+            ("auto auto", None),
+            ("auto 16 auto", None),
+            ("16 auto auto", None),
+            ("-1 / 9", None),
+            ("16 / -9", None),
+            ("16px / 9px", None),
+            ("1 / 2 3", None),
+            ("16 /", None),
+        ];
+        for (input, expected) in table {
+            assert_eq!(
+                fold_decl_specified("aspect-ratio", input).as_deref(),
+                expected,
+                "{input}"
+            );
+        }
+        // 邻槽零漂移（width 既有 math 臂不受 aspect-ratio 臂影响）。
+        assert_eq!(fold_decl_specified("width", "16").as_deref(), None);
     }
 }

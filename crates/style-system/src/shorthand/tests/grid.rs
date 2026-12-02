@@ -819,9 +819,10 @@ fn test_shorthand_border_radius_two_values() {
 /// font 简写展开：bold 16px/1.5 sans-serif → font-weight, font-size, line-height, font-family
 fn test_shorthand_font_bold_size_line_family() {
     let result = expand_one("font", "bold 16px/1.5 sans-serif", false, (0, 0, 1));
-    // 16 槽：core 5 + variant/stretch/kerning reset + css-fonts-4 §font-prop
-    // 子属性复位（size-adjust/feature-settings/variation-settings）。
-    assert_eq!(result.len(), 16);
+    // 17 槽：core 5 + variant/stretch/kerning/optical reset（413730881 optical
+    // 刀 +1）+ css-fonts-4 §font-prop 子属性复位
+    //（size-adjust/feature-settings/variation-settings）。
+    assert_eq!(result.len(), 17);
     assert_eq!(result[0].0, "font-style");
     assert_eq!(result[0].1, "normal");
     assert_eq!(result[1].0, "font-weight");
@@ -842,7 +843,7 @@ fn test_shorthand_font_bold_size_line_family() {
 ///（math 函数内部空白/逗号不是组件边界；CSS Fonts §4 size 接受 <length-percentage> math）。
 fn r3752_font_spaced_math_size() {
     let result = expand_one("font", "min(10px, 2em) serif", false, (0, 0, 1));
-    assert_eq!(result.len(), 16); // 复位集扩展见 test_shorthand_font_bold_size_line_family
+    assert_eq!(result.len(), 17); // 复位集扩展见 test_shorthand_font_bold_size_line_family
     assert_eq!(result[2].0, "font-size");
     assert_eq!(result[2].1, "min(10px, 2em)");
     assert_eq!(result[4].0, "font-family");
@@ -853,7 +854,7 @@ fn r3752_font_spaced_math_size() {
 /// R3752：`font: calc(2em + 4px)/1.5 serif` attached math size / line-height。
 fn r3752_font_attached_math_size_line_height() {
     let result = expand_one("font", "calc(2em + 4px)/1.5 serif", false, (0, 0, 1));
-    assert_eq!(result.len(), 16); // 复位集扩展见 test_shorthand_font_bold_size_line_family
+    assert_eq!(result.len(), 17); // 复位集扩展见 test_shorthand_font_bold_size_line_family
     assert_eq!(result[2].1, "calc(2em + 4px)");
     assert_eq!(result[3].0, "line-height");
     assert_eq!(result[3].1, "1.5");
@@ -864,7 +865,7 @@ fn r3752_font_attached_math_size_line_height() {
 /// R3752：`font: bold clamp(1em, 2vw, 20px) / 2 sans-serif` spaced slash + math size。
 fn r3752_font_spaced_slash_math_size() {
     let result = expand_one("font", "bold clamp(1em, 2vw, 20px) / 2 sans-serif", false, (0, 0, 1));
-    assert_eq!(result.len(), 16); // 复位集扩展见 test_shorthand_font_bold_size_line_family
+    assert_eq!(result.len(), 17); // 复位集扩展见 test_shorthand_font_bold_size_line_family
     assert_eq!(result[1].1, "bold");
     assert_eq!(result[2].1, "clamp(1em, 2vw, 20px)");
     assert_eq!(result[3].1, "2");
@@ -954,4 +955,36 @@ fn test_shorthand_overscroll_behavior_double_value() {
     assert_eq!(result[0].1, "contain");
     assert_eq!(result[1].0, "overscroll-behavior-y");
     assert_eq!(result[1].1, "none");
+}
+
+// ── grid 简写（css-grid-2 §8.6）测试 ──
+
+#[test]
+/// grid: <'grid-template'> 形——rows / columns 展开同 grid-template。
+fn test_grid_shorthand_template_form() {
+    let result = expand_one("grid", "50px / 100px", false, (0, 0, 1));
+    assert_eq!(result.len(), 2);
+    assert_eq!(result[0].0, "grid-template-rows");
+    assert_eq!(result[0].1, "50px");
+    assert_eq!(result[1].0, "grid-template-columns");
+    assert_eq!(result[1].1, "100px");
+}
+
+#[test]
+/// grid 单值形：只有 rows；none 展开三 longhand。
+fn test_grid_shorthand_rows_only_and_none() {
+    let result = expand_one("grid", "100px 200px", false, (0, 0, 1));
+    assert_eq!(result.len(), 1);
+    assert_eq!(result[0].0, "grid-template-rows");
+    assert_eq!(result[0].1, "100px 200px");
+    let none = expand_one("grid", "none", false, (0, 0, 1));
+    assert_eq!(none.len(), 3);
+    assert!(none.iter().all(|d| d.1 == "none"));
+}
+
+#[test]
+/// grid auto-flow 形未受理（§8.6 FIXME），维持丢弃。
+fn test_grid_shorthand_auto_flow_form_dropped() {
+    assert!(expand_one("grid", "auto-flow / 1fr", false, (0, 0, 1)).is_empty());
+    assert!(expand_one("grid", "dense auto-flow 40px / 2fr", false, (0, 0, 1)).is_empty());
 }

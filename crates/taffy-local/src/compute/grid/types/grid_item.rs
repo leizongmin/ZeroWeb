@@ -575,19 +575,34 @@ impl GridItem {
                         minimum_contribution = minimum_contribution.maybe_min(size).maybe_min(max_size);
                     }
 
+                    // ZW k171（css-grid-1 §12.5 minimum contribution）：automatic 分支的
+                    // content-based 最小还须被跨度内 definite 轨道 max（growth limit）钳
+                    // ——minmax(auto, 0px) 纯文本 item 应 0（grid-minimum-size-grid-items
+                    // -022/023 上游四引擎一致）。钳制施于**内容部分**，frame
+                    //（padding+border）豁免原样加回（022：minmax(auto, 0px) padding/border
+                    // item 应 10＝frame、text item 应 0＝钳后内容）；显式 definite
+                    // width/min-width 走上方 definite 臂**不钳**（min-width:60 +
+                    // minmax(auto, 0px) → 轨道升至 66，grid-items-minimum-width-002/
+                    // orthogonal-002：§12.5 末「growth limit < base 则升到 base」由
+                    // resolve_intrinsic_track_sizes 统一处理）。
+                    if let Some(limit) = self.spanned_fixed_track_limit(
+                        axis,
+                        axis_tracks,
+                        inner_node_size.get(axis),
+                        &|val, basis| tree.resolve_calc_value(val, basis),
+                    ) {
+                        let frame = padding_border_size.get(axis);
+                        let content_only = (minimum_contribution - frame).max(0.0);
+                        minimum_contribution = content_only.min(limit).max(0.0) + frame;
+                    }
+
                     minimum_contribution
                 } else {
                     0.0
                 }
             });
 
-        // In all cases, the size suggestion is additionally clamped by the maximum size in the affected axis, if it’s definite.
-        // Note: The argument to fit-content() does not clamp the content-based minimum size in the same way as a fixed max track
-        // sizing function.
-        let limit = self.spanned_fixed_track_limit(axis, axis_tracks, inner_node_size.get(axis), &|val, basis| {
-            tree.resolve_calc_value(val, basis)
-        });
-        size.maybe_min(limit)
+        size
     }
 
     /// Retrieve the item's minimum contribution from the cache or compute it using the provided parameters

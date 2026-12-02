@@ -28,6 +28,9 @@ pub type Rect4 = (f32, f32, f32, f32);
 /// 注入，内部解析身份 → `NodeId` → 查 layout-rect snapshot。返回 `None` 表示未命中（回落零 rect）。
 pub type RectLookupHandler = Arc<dyn Fn(&str) -> Option<Rect4> + Send + Sync>;
 
+/// k217：元素身份 → scrollable overflow (sw, sh) 查询闭包（`None` = 未命中，shim 回落 client 近似）。
+pub type ScrollLookupHandler = Arc<dyn Fn(&str) -> Option<(f32, f32)> + Send + Sync>;
+
 /// 锁内克隆 handler Option 后调用（`register` 回调与 `lookup` 共用，避免逻辑重复）。
 fn invoke_handler(handler_cell: &Mutex<Option<RectLookupHandler>>, identity: &str) -> Option<Rect4> {
     let handler_opt: Option<RectLookupHandler> = handler_cell.lock().ok().and_then(|c| c.as_ref().cloned());
@@ -38,6 +41,8 @@ fn invoke_handler(handler_cell: &Mutex<Option<RectLookupHandler>>, identity: &st
 /// ResizeObserver 的共同基建）。
 pub struct RectBridge {
     handler_cell: Arc<Mutex<Option<RectLookupHandler>>>,
+    /// k217：scrollable-overflow handler cell（同 chicken-and-egg 延迟注入；`__zw_getScrollOverflowArea` 回调读）。
+    scroll_cell: Arc<Mutex<Option<ScrollLookupHandler>>>,
 }
 
 impl RectBridge {
@@ -46,6 +51,14 @@ impl RectBridge {
     pub fn new() -> Self {
         Self {
             handler_cell: Arc::new(Mutex::new(None)),
+            scroll_cell: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    /// k217：注入生产 scrollable-overflow 查询 handler（wiring 侧在 snapshot 就绪后调）。
+    pub fn set_scroll_handler(&self, handler: ScrollLookupHandler) {
+        if let Ok(mut cell) = self.scroll_cell.lock() {
+            *cell = Some(handler);
         }
     }
 
@@ -60,6 +73,22 @@ impl RectBridge {
     /// 查询元素身份的布局 rect（handler 未注入或未命中 → `None`）。可单测（不依赖 sandbox）。
     pub fn lookup(&self, identity: &str) -> Option<Rect4> {
         invoke_handler(&self.handler_cell, identity)
+    }
+
+    /// k217：注册 `__zw_getScrollOverflowArea(identity)` 同步回调——shim scrollWidth/Height
+    /// 先探此回调（CSSOM View §scrollWidth：scrolling area 尺寸）。返 `"sw,sh"`；handler 未
+    /// 注入或未命中 → 空串（shim 回落 client 近似，零回归）。
+    #[cfg(feature = "script-runtime")]
+    pub fn register_scroll_overflow(&self, sandbox: &mut dyn Sandbox) {
+        let scroll_cell = Arc::clone(&self.scroll_cell);
+        register_scroll_overflow_callback(
+            sandbox,
+            Arc::new(move |identity: &str| -> Option<(f32, f32)> {
+                let handler_opt: Option<ScrollLookupHandler> =
+                    scroll_cell.lock().ok().and_then(|c| c.as_ref().cloned());
+                handler_opt.and_then(|h| h(identity))
+            }),
+        );
     }
 
     /// 注册 `__zw_getBoundingClientRect(identity)` 同步回调——shim 的 `getBoundingClientRect` 调此。
@@ -97,6 +126,57 @@ pub type LayoutRectSnapshot = Arc<Mutex<HashMap<u64, Rect4>>>;
 /// 新建空 snapshot。
 pub fn new_layout_rect_snapshot() -> LayoutRectSnapshot {
     Arc::new(Mutex::new(HashMap::new()))
+}
+
+/// k217：共享 scrollable-overflow snapshot：`NodeId`(u64) → (scrollWidth, scrollHeight)。
+///
+/// renderer 主循环 render 后从 `HitTestCache::fill_scroll_overflow_snapshot` 填充（scroll
+/// container 聚合，css-overflow-3 §scrollable）；js_worker 的 `__zw_getScrollOverflowArea`
+/// 回调读它（identity → NodeId 同 rect 桥解析）。`Arc<Mutex<>>` 跨 render 线程 / js_worker
+/// 线程共享。
+pub type ScrollOverflowSnapshot = Arc<Mutex<HashMap<u64, (f32, f32)>>>;
+
+/// 新建空 scrollable-overflow snapshot。
+pub fn new_scroll_overflow_snapshot() -> ScrollOverflowSnapshot {
+    Arc::new(Mutex::new(HashMap::new()))
+}
+
+/// k217：构造 scrollable-overflow 查询 handler——identity(selector 或 handle) → NodeId →
+/// 查 [`ScrollOverflowSnapshot`]，返回 `"sw,sh"`；未注入/未命中 → `None`（shim 回落 client
+/// 近似，零回归）。解析链与 [`make_dom_html_rect_handler`] 同构（doc 缓存/handle map 复用）。
+pub fn make_dom_html_scroll_overflow_handler(
+    dom_html: Arc<Mutex<String>>,
+    snapshot: ScrollOverflowSnapshot,
+    handle_map: HandleSelectorMap,
+) -> ScrollLookupHandler {
+    Arc::new(move |identity: &str| -> Option<(f32, f32)> {
+        let html = dom_html.lock().ok()?.clone();
+        let selector: String = if is_handle_identity(identity) {
+            handle_map.lock().ok()?.get(identity).cloned()?
+        } else {
+            identity.to_string()
+        };
+        let node_id = resolve_selector_node_cached(&html, &selector)?;
+        let snap = snapshot.lock().ok()?;
+        snap.get(&node_id_to_u64(node_id)).copied()
+    })
+}
+
+/// k217：注册 `__zw_getScrollOverflowArea(identity)` 同步回调（handler 直配形——进程内
+/// webview 路径注册点即 handler 构造点；多进程 renderer 走 [`RectBridge::register_scroll_overflow`]
+/// 延迟注入形，经本函数共用回调底座）。返 `"sw,sh"`；handler 判未命中 → 空串（shim 回落
+/// client 近似，零回归）。
+#[cfg(feature = "script-runtime")]
+pub fn register_scroll_overflow_callback(sandbox: &mut dyn Sandbox, handler: ScrollLookupHandler) {
+    sandbox.register_callback(
+        "__zw_getScrollOverflowArea",
+        Box::new(move |args: &[String]| -> String {
+            let identity = args.first().map(String::as_str).unwrap_or("");
+            handler(identity)
+                .map(|(sw, sh)| format!("{sw},{sh}"))
+                .unwrap_or_default()
+        }),
+    );
 }
 
 // ── 共享 handle→selector map（path A handle-identity）──

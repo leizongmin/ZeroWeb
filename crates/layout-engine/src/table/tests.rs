@@ -268,7 +268,7 @@ fn test_table_cell_valign_bottom_stays_in_content_box() {
     };
 
     let grid = build_grid(&table_box, &doc, &styles);
-    position_cells(&mut table_box, &doc, &grid, &[200.0], 0.0, 0.0, &styles);
+    position_cells(&mut table_box, &doc, &grid, &[200.0], 0.0, 0.0, &styles, None);
 
     let cell = &table_box.children[0];
     let content = &cell.children[0];
@@ -331,7 +331,7 @@ fn test_table_cell_text_valign_offset_for_text_only_cell() {
     };
 
     let grid = build_grid(&table_box, &doc, &styles);
-    position_cells(&mut table_box, &doc, &grid, &[200.0], 0.0, 0.0, &styles);
+    position_cells(&mut table_box, &doc, &grid, &[200.0], 0.0, 0.0, &styles, None);
 
     let cell = &table_box.children[0];
     // valign:middle → 文本居中，offset ≈ (content_height − text_h)/2 = (120−18)/2 = 51
@@ -355,7 +355,7 @@ fn test_table_cell_text_valign_offset_for_text_only_cell() {
         ..Default::default()
     };
     let grid2 = build_grid(&table_box2, &doc, &styles);
-    position_cells(&mut table_box2, &doc, &grid2, &[200.0], 0.0, 0.0, &styles);
+    position_cells(&mut table_box2, &doc, &grid2, &[200.0], 0.0, 0.0, &styles, None);
     assert!(
         table_box2.children[0].valign_offset == 0.0,
         "valign:top should not set valign_offset, got {}",
@@ -557,7 +557,7 @@ fn test_table_cell_bfc_first_child_margin_top_preserved() {
     };
 
     let grid = build_grid(&table_box, &doc, &styles);
-    position_cells(&mut table_box, &doc, &grid, &[100.0], 0.0, 0.0, &styles);
+    position_cells(&mut table_box, &doc, &grid, &[100.0], 0.0, 0.0, &styles, None);
 
     let cell = &table_box.children[0];
     let content = &cell.children[0];
@@ -624,7 +624,7 @@ fn test_auto_width_table_shrink_to_fit_uses_col_sum_not_container() {
         ..Default::default()
     };
 
-    layout_table(&mut table_box, &doc, &styles, Default::default());
+    layout_table(&mut table_box, &doc, &styles, Default::default(), None);
 
     // auto-width 表应 shrink-to-fit 到内容（~100），而非保持容器宽 784
     assert!(
@@ -685,7 +685,7 @@ fn test_separated_border_spacing_perimeter_and_empty_row_zero() {
         ..Default::default()
     };
 
-    layout_table(&mut table_box, &doc, &styles, Default::default());
+    layout_table(&mut table_box, &doc, &styles, Default::default(), None);
 
     // 周界 spacing：左 50 + cell 100 + 右 50 = 200（旧实现仅 100，漏周界）
     assert!(
@@ -869,7 +869,7 @@ fn test_collapse_row_height_deducts_half_cell_borders() {
     };
 
     let grid = build_grid(&table_box, &doc, &styles);
-    position_cells(&mut table_box, &doc, &grid, &[20.0], 0.0, 0.0, &styles);
+    position_cells(&mut table_box, &doc, &grid, &[20.0], 0.0, 0.0, &styles, None);
 
     let row = &table_box.children[0];
     assert!(
@@ -992,6 +992,7 @@ fn test_collapse_grid_origin_real_table_geometry() {
         0.0,
         0.0,
         &styles,
+        None,
     );
 
     // 表盒 180×140（Fix 1 edge 每缘 max：edge_w = 20+20；R5241 outer 半带 = 0，
@@ -1093,7 +1094,7 @@ fn test_collapse_grid_origin_skips_anon_root() {
     };
 
     let grid = build_grid(&table_box, &doc, &styles);
-    position_cells(&mut table_box, &doc, &grid, &[20.0], 0.0, 0.0, &styles);
+    position_cells(&mut table_box, &doc, &grid, &[20.0], 0.0, 0.0, &styles, None);
 
     let row = &table_box.children[0];
     let cell = &row.children[0];
@@ -2103,7 +2104,7 @@ fn test_vertical_table_height_relative_length_distributes_to_cells() {
         ..Default::default()
     };
 
-    layout_table(&mut table_box, &doc, &styles, Default::default());
+    layout_table(&mut table_box, &doc, &styles, Default::default(), None);
 
     assert!(
         (table_box.content_height - 140.0).abs() < 1.0,
@@ -2629,7 +2630,7 @@ fn test_r4436_vertical_orphan_caption_sized_to_column_flow() {
         ..Default::default()
     };
 
-    layout_table(&mut caption_box, &doc, &styles, Default::default());
+    layout_table(&mut caption_box, &doc, &styles, Default::default(), None);
 
     assert_eq!(
         caption_box.content_height, 140.0,
@@ -2685,7 +2686,7 @@ fn test_r4436_horizontal_orphan_caption_keeps_legacy_shrink() {
         ..Default::default()
     };
 
-    layout_table(&mut caption_box, &doc, &styles, Default::default());
+    layout_table(&mut caption_box, &doc, &styles, Default::default(), None);
 
     assert_eq!(
         caption_box.content_width, 0.0,
@@ -2847,7 +2848,7 @@ fn test_r5095_table_height_excess_goes_to_auto_row() {
         ..Default::default()
     };
 
-    layout_table(&mut table_box, &doc, &styles, Default::default());
+    layout_table(&mut table_box, &doc, &styles, Default::default(), None);
 
     // 指定行保持 64（不吸收余量），auto 中行收足 224 − 128 = 96
     let heights: Vec<f32> = table_box.children.iter().map(|r| r.height).collect();
@@ -2981,7 +2982,7 @@ fn collapse_winner_center_probe_geometry() {
     // 列槽直接喂 chromium 口径值（61 = content 50 + pads 5 + 两侧胜者半带 3+3）；
     // intrinsic 测量走 taffy 子布局，手工树测不出（另案覆盖）。
     let col_widths = vec![61.0f32, 61.0];
-    position_cells(&mut table_box, &doc, &grid, &col_widths, 0.0, 0.0, &styles);
+    position_cells(&mut table_box, &doc, &grid, &col_widths, 0.0, 0.0, &styles, None);
 
     // position_cells 内部已跑 apply_table_size_constraints（游标 = extent 36）。
     // 胜者：wv=[6,6,6]、wh=[4,2,4] → grid_dx = 6/2−4 = −1，grid_dy = 4/2−4 = −2。
@@ -3159,7 +3160,7 @@ fn collapse_winner_center_borderless_cell_no_half_shift() {
         let grid = build_grid(&table_box, &doc, &styles);
         // 列槽 = content + pads（+ winner 半带 2+2，有框臂）
         let slot_w = 20.0 + 3.0 + 2.0 * bw;
-        position_cells(&mut table_box, &doc, &grid, &[slot_w], 0.0, 0.0, &styles);
+        position_cells(&mut table_box, &doc, &grid, &[slot_w], 0.0, 0.0, &styles, None);
 
         resolve_collapsed_borders(&mut table_box, &grid, &styles, &doc);
         apply_collapse_content_half_shift(&mut table_box, &grid, &styles);
@@ -3293,7 +3294,7 @@ fn collapse_winner_center_column_slot_per_cell_edge_basis() {
         "column slot {:?} != [75] (per-cell own-half max)",
         col_widths
     );
-    position_cells(&mut table_box, &doc, &grid, &[75.0], 0.0, 0.0, &styles);
+    position_cells(&mut table_box, &doc, &grid, &[75.0], 0.0, 0.0, &styles, None);
     resolve_collapsed_borders(&mut table_box, &grid, &styles, &doc);
     apply_collapse_content_half_shift(&mut table_box, &grid, &styles);
 
@@ -3447,7 +3448,7 @@ fn collapse_winner_center_column_row_local_line_winners() {
         "column slots {:?} != [59,57,57,57,57] (row-local line winners, chromium probe)",
         col_widths
     );
-    position_cells(&mut table_box, &doc, &grid, &col_widths, 0.0, 0.0, &styles);
+    position_cells(&mut table_box, &doc, &grid, &col_widths, 0.0, 0.0, &styles, None);
     resolve_collapsed_borders(&mut table_box, &grid, &styles, &doc);
     apply_collapse_content_half_shift(&mut table_box, &grid, &styles);
     // extent = Σ槽 287 + 左缘外半 3 + 右缘外半 1 = 291（chromium offsetWidth 实证）

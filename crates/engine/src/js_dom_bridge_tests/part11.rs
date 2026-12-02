@@ -45,8 +45,8 @@ fn test_document_evaluate_xpath_r2981() {
     );
     assert_eq!(
         sandbox.execute("typeof XPathResult").unwrap().value,
-        "object",
-        "XPathResult 是 object"
+        "function",
+        "XPathResult 是 function（刀85 接口函数化收编常量容器，Chrome 同形；R2981 时代旧断言 object 已过时）"
     );
     assert_eq!(
         sandbox
@@ -1716,6 +1716,51 @@ fn test_dommatrix_matrix_math_r2989() {
 
 // TEMP PROBE removed — replaced by real assertions below (R2990).
 
+// R5440：XPath node-set 去重身份键——`__zwSelector` 缺席节点（innerHTML host-handle
+// 产物 wrapper 全部无标）不得同键并成 1（k111 判读：numbers 页 count(*)=1 根因，
+// _zxKey 缺标 fallback WeakMap 对象身份键）。
+#[test]
+fn test_xpath_node_set_dedup_r5440() {
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
+        "<html><body><div id='ctx'><span></span><span></span><span></span><br><br></div></body></html>"
+            .to_string(),
+    ));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
+    let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+    sandbox
+        .execute(
+            "globalThis.__r = [];\
+             var d = document.getElementById('ctx');\
+             globalThis.__r.push('static:count(*)=' + document.evaluate('count(./*)', d, null, XPathResult.NUMBER_TYPE, null).numberValue);\
+             globalThis.__r.push('static:count(./span)=' + document.evaluate('count(./span)', d, null, XPathResult.NUMBER_TYPE, null).numberValue);\
+             globalThis.__r.push('static:count((./span)[1])=' + document.evaluate('count((./span)[1])', d, null, XPathResult.NUMBER_TYPE, null).numberValue);\
+             var d2 = document.createElement('div'); d2.innerHTML = '<span></span><span></span><span></span><br><br>';\
+             globalThis.__r.push('ih:count(*)=' + document.evaluate('count(./*)', d2, null, XPathResult.NUMBER_TYPE, null).numberValue);\
+             globalThis.__r.push('ih:count(./span)=' + document.evaluate('count(./span)', d2, null, XPathResult.NUMBER_TYPE, null).numberValue);\
+             var s2 = document.evaluate('./span', d2, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);\
+             globalThis.__r.push('ih:snap=' + s2.snapshotLength);",
+        )
+        .unwrap();
+    let r = sandbox.execute("String(globalThis.__r.join('|'))").unwrap().value;
+    assert!(r.contains("static:count(*)=5"), "静态 DOM count(*)=5, got: {}", r);
+    assert!(r.contains("static:count(./span)=3"), "静态 DOM count(./span)=3, got: {}", r);
+    assert!(r.contains("static:count((./span)[1])=1"), "(./span)[1] FilterExpr=1, got: {}", r);
+    assert!(r.contains("ih:count(*)=5"), "innerHTML 产物无 __zwSelector 不得同键并成 1, got: {}", r);
+    assert!(r.contains("ih:count(./span)=3"), "innerHTML 产物 count(./span)=3, got: {}", r);
+    assert!(r.contains("ih:snap=3"), "innerHTML 产物 snapshot=3, got: {}", r);
+}
+
 #[test]
 fn test_document_evaluate_xpath_edges_r2990() {
     // R2990：XPath 实用子集边界覆盖 + 两个 spec bug 修复（R2981 shipped 但 driving test 仅覆盖主干路径）。
@@ -1946,6 +1991,62 @@ fn test_document_evaluate_xpath_edges_r2990() {
         "D",
         "//li[last()-0] = D（last()-0 等价 last()）"
     );
+}
+
+// R5441：detached XML/HTML doc 的 XPathEvaluatorBase 面（Document.prototype 兜底，
+// DOMParser/createDocument/createHTMLDocument 产物）＋ 无前缀 NameTest null ns
+// 限定（XPath 1.0 §2.3——无前缀名不取 default ns；WPT text-html-elements
+// 「SVG elements no namespace prefix」//path 期望 []）。
+#[test]
+fn test_xpath_detached_doc_and_ns_r5441() {
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
+        "<html><body><div><span></span></div><svg><path /><path /></svg></body></html>".to_string(),
+    ));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
+    let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+    sandbox
+        .execute(
+            "globalThis.__r = [];\
+             var xdoc = (new DOMParser()).parseFromString('<root><match xml:lang=\"en\"/></root>', 'text/xml');\
+             try {\
+               var el = xdoc.documentElement.firstChild;\
+               globalThis.__r.push('lang-en=' + xdoc.evaluate('lang(\"en\")', el, null, XPathResult.BOOLEAN_TYPE, null).booleanValue);\
+               globalThis.__r.push('lang-ja=' + xdoc.evaluate('lang(\"ja\")', el, null, XPathResult.BOOLEAN_TYPE, null).booleanValue);\
+             } catch (ex1) { globalThis.__r.push('lang!ERR:' + ex1.message); }\
+             try {\
+               var nsdoc = document.implementation.createDocument('http://www.w3.org/1999/xhtml', 'html');\
+               var xexpr = nsdoc.createExpression('//html');\
+               var xres = xexpr.evaluate(nsdoc, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);\
+               globalThis.__r.push('xml-nresolver-count=' + xres.snapshotLength);\
+               var hdoc = document.implementation.createHTMLDocument();\
+               var hexpr = hdoc.createExpression('//html');\
+               var hit = hexpr.evaluate(hdoc, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;\
+               globalThis.__r.push('hdoc-hit=' + (hit === hdoc.documentElement));\
+             } catch (ex2) { globalThis.__r.push('crossdoc!ERR:' + ex2.message); }\
+             try {\
+               globalThis.__r.push('svg-nopf=' + document.evaluate('count(//path)', document, null, XPathResult.NUMBER_TYPE, null).numberValue);\
+               globalThis.__r.push('svg-pf=' + document.evaluate('count(//svg:path)', document, function (x) { return x === 'svg' ? 'http://www.w3.org/2000/svg' : null; }, XPathResult.NUMBER_TYPE, null).numberValue);\
+             } catch (ex3) { globalThis.__r.push('svg!ERR:' + ex3.message); }",
+        )
+        .unwrap();
+    let r = sandbox.execute("String(globalThis.__r.join('|'))").unwrap().value;
+    assert!(r.contains("lang-en=true"), "detached XML doc evaluate lang(\"en\")=true, got: {}", r);
+    assert!(r.contains("lang-ja=false"), "detached XML doc evaluate lang(\"ja\")=false, got: {}", r);
+    assert!(r.contains("xml-nresolver-count=0"), "XML doc //html 无 resolver 不命中（null ns 限定）, got: {}", r);
+    assert!(r.contains("hdoc-hit=true"), "HTML detached doc //html 命中 documentElement, got: {}", r);
+    assert!(r.contains("svg-nopf=0"), "主文档 //path 无前缀不命中 SVG（null ns 限定）, got: {}", r);
+    assert!(r.contains("svg-pf=2"), "主文档 //svg:path 前缀命中 2 path, got: {}", r);
 }
 
 #[test]
@@ -2434,6 +2535,248 @@ fn test_sel_based_attr_latest_wins_r2995() {
         sandbox.execute("globalThis.__dvViaAttr").unwrap().value,
         "attrval",
         "setAttribute('value') 后 getAttribute('value') 反映新值（latest-wins 方法路径）"
+    );
+}
+
+#[test]
+fn test_attr_lw_shared_memo_op139() {
+    // OP-139：__zw_get_attr_lw/__zw_has_attr_lw 共享备忘（TAG_MEMO 同视图键族）回归——
+    // ①同视图键重复读逐值一致（命中塌缩）；②get/has 跨回调共享同一 tri-state（get 写
+    // has 读）；③队列追加（count 变）即失效——memo 不 serve stale；④absent 条目
+    //（None）被追加的 SetAttr 作废；⑤快照侧条目同机制（别的 sel 追加写同键失效）；
+    // ⑥清队+bump drain 代（生产 clear+bump 配对）失效——重算回落快照值；⑥b 跨
+    // drain 同 count 撞键真钉 drain 代比较；⑦换快照+bump view 代（就地换代形态）
+    // 失效；⑧sel 无匹配（元素已移除）第三 absent 源渲染。
+    // set/remove 往复全序列由 test_sel_based_attr_latest_wins_r2995 在备忘开启下复跑
+    // 覆盖（每次写操作 count 变 → 每步必重算）。
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
+        "<html><body><div id='d' data-x='orig'></div><span id='s'>t</span></body></html>".to_string(),
+    ));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
+    let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+
+    // ①② 命中塌缩 + 跨回调共享。
+    sandbox
+        .execute(
+            "var d = document.getElementById('d');\
+             globalThis.__g1 = d.getAttribute('data-x');\
+             globalThis.__g2 = d.getAttribute('data-x');\
+             globalThis.__h1 = String(d.hasAttribute('data-x'));\
+             globalThis.__h2 = String(d.hasAttribute('data-x'));",
+        )
+        .unwrap();
+    assert_eq!(sandbox.execute("globalThis.__g1").unwrap().value, "orig");
+    assert_eq!(
+        sandbox.execute("globalThis.__g2").unwrap().value,
+        "orig",
+        "同视图键重复 get 备忘命中逐值一致"
+    );
+    assert_eq!(sandbox.execute("globalThis.__h1").unwrap().value, "true");
+    assert_eq!(
+        sandbox.execute("globalThis.__h2").unwrap().value,
+        "true",
+        "同视图键重复 has 备忘命中一致（get 写入 tri-state 被 has 正确渲染）"
+    );
+
+    // ③④ 失效：SetAttr 追加（count 变）→ absent 条目与旧值条目均不得 serve stale。
+    sandbox
+        .execute(
+            "globalThis.__absent1 = String(d.getAttribute('data-none'));\
+             d.setAttribute('data-none', 'now');\
+             globalThis.__absent2 = d.getAttribute('data-none');\
+             d.setAttribute('data-x', 'changed');\
+             globalThis.__x1 = d.getAttribute('data-x');\
+             globalThis.__x2 = d.getAttribute('data-x');",
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox.execute("globalThis.__absent1").unwrap().value,
+        "null",
+        "无 override 无属性 → absent（null，R3190 missing→null）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__absent2").unwrap().value,
+        "now",
+        "SetAttr 追加作废 absent memo 条目（latest-wins 命中）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__x1").unwrap().value,
+        "changed",
+        "count 追加失效后重算（不 serve stale 'orig'）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__x2").unwrap().value,
+        "changed",
+        "重算后新条目命中一致"
+    );
+
+    // ⑤ 快照侧条目同失效机制 + absent tri-state 在 has 的渲染。
+    sandbox
+        .execute(
+            "var s = document.getElementById('s');\
+             globalThis.__s1 = s.getAttribute('data-y');\
+             globalThis.__sn1 = String(s.hasAttribute('data-y'));\
+             s.setAttribute('data-y', 'sv');\
+             globalThis.__s2 = s.getAttribute('data-y');\
+             globalThis.__sn2 = String(s.hasAttribute('data-y'));",
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox.execute("globalThis.__s1").unwrap().value,
+        "null",
+        "快照侧 absent（无 override 无属性）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__sn1").unwrap().value,
+        "false",
+        "absent tri-state 在 has 渲染 false（与 get null 一致）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__s2").unwrap().value,
+        "sv",
+        "追加 SetAttr 后 get 重算（Some(Some) 条目）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__sn2").unwrap().value,
+        "true",
+        "同一 tri-state 在 has 渲染 true"
+    );
+
+    // ⑥ drain 失效端到端观察（可观察点=override 派生值 ≠ 快照值）：清队+bump
+    // drain 代（生产 clear+bump 配对的测试形制）后重算回落快照值。注意：此步查询
+    // 键不在驻留纪元 map（前步纪元替换已丢弃 'changed' 条目）且 count 归零——对
+    // drain 代比较不敏感（掩蔽），drain 代真钉在 ⑥b 跨 drain 同 count 撞键步。
+    mutations.lock().unwrap().clear();
+    crate::js_dom_bridge::bump_mut_drain_gen();
+    sandbox
+        .execute(
+            "globalThis.__d1 = d.getAttribute('data-x');\
+             globalThis.__dh1 = String(d.hasAttribute('data-x'));",
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox.execute("globalThis.__d1").unwrap().value,
+        "orig",
+        "drain 代 bump 后 override 消失，重算回落快照值"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__dh1").unwrap().value,
+        "true",
+        "drain 后 has 渲染快照属性仍存在"
+    );
+
+    // ⑥b drain 代撞键钉（recheck RC-1）：跨 drain 同 count 撞键——prime 两个
+    // SetAttr（count=2）后读，pending override 'ov2' 可见并存 memo（键 count=2,
+    // drain=G）；清队+bump（drain=G+1）后补 2 个无关 mutation 使 count 回到 2：
+    // 若 memo 键漏 drain 代则命中 prime 条目 serve stale 'ov2'（用户可见：已排空
+    // 的 override 复活），正确行为=键含 drain 代 → miss → 重算回落快照 'orig'。
+    // refill 用 Rust 直推队列：shim setAttribute 写路径内嵌 _rmExisted presence
+    // 读（part04.js：__zw_has_attr_lw 在 push 前）会在 count 已变时以中间 lw 读
+    // 触发纪元替换冲掉 prime 条目（首版掩蔽根因）；prime 读是 drain 前最后一次
+    // 读、撞键读前无任何中间读，prime 条目必驻留。
+    sandbox
+        .execute(
+            "s.setAttribute('data-c','w1');\
+             d.setAttribute('data-x','ov2');\
+             globalThis.__d2p = d.getAttribute('data-x');",
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox.execute("globalThis.__d2p").unwrap().value,
+        "ov2",
+        "prime：pending override 在 drain 前可见并存 memo（count=2, drain=G）"
+    );
+    mutations.lock().unwrap().clear();
+    crate::js_dom_bridge::bump_mut_drain_gen();
+    mutations.lock().unwrap().push(DomMutation::SetAttr {
+        selector: "#s".to_string(),
+        name: "data-c".to_string(),
+        value: "w2".to_string(),
+    });
+    mutations.lock().unwrap().push(DomMutation::SetAttr {
+        selector: "#s".to_string(),
+        name: "data-c".to_string(),
+        value: "w3".to_string(),
+    });
+    sandbox
+        .execute(
+            "globalThis.__d2 = d.getAttribute('data-x');\
+             globalThis.__dh2 = String(d.hasAttribute('data-x'));",
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox.execute("globalThis.__d2").unwrap().value,
+        "orig",
+        "跨 drain 同 count 撞键：漏 drain 代则 serve stale 'ov2'，正确=回落 'orig'"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__dh2").unwrap().value,
+        "true",
+        "撞键读 has 渲染快照属性仍存在"
+    );
+
+    // ⑦ view 代端到端失效（同 Arc 就地换代形态）：dom_html 内容改属性值 + bump view
+    // 代（生产写侧 pairing）；count/drain 代/两 Arc 指针均不变，仅 view 代区分——若
+    // memo 键漏 view 代则 serve stale 'orig'。
+    *dom_html.lock().unwrap() =
+        "<html><body><div id='d' data-x='gen2'></div><span id='s'>t</span></body></html>".to_string();
+    crate::js_dom_bridge::bump_dom_view_gen();
+    sandbox
+        .execute(
+            "globalThis.__v1 = d.getAttribute('data-x');\
+             globalThis.__vh1 = String(d.hasAttribute('data-x'));",
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox.execute("globalThis.__v1").unwrap().value,
+        "gen2",
+        "view 代 bump（快照换代）后重算新值（不 serve stale）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__vh1").unwrap().value,
+        "true",
+        "换代后 has 渲染一致"
+    );
+
+    // ⑧ 元素不存在（sel 无匹配）absent（TV-3）：换代移除 #s，旧元素句柄经 shim 仍
+    // 按 sel 解析到当前快照 → host lw absent。分离元素自身属性经 R122 实例层兜底
+    // 返回（spec：元素移除后保留自身属性；host 缺席时实例层兜底），故读「自身已有
+    // 属性」仍得 'sv'（组合语义钉），读「从未有过的属性」则 host 与实例双缺 →
+    // null/false（第三 absent 源经完整 shim 边界）。
+    *dom_html.lock().unwrap() = "<html><body><div id='d' data-x='gen3'></div></body></html>".to_string();
+    crate::js_dom_bridge::bump_dom_view_gen();
+    sandbox
+        .execute(
+            "globalThis.__g3 = s.getAttribute('data-never');\
+             globalThis.__h3 = String(s.hasAttribute('data-never'));\
+             globalThis.__g3b = s.getAttribute('data-y');",
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox.execute("globalThis.__g3").unwrap().value,
+        "null",
+        "sel 无匹配（元素已从快照移除）且实例层无记录 → get null"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__h3").unwrap().value,
+        "false",
+        "sel 无匹配 → has false（tri-state 第三 absent 源）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__g3b").unwrap().value,
+        "sv",
+        "分离元素自身属性经 R122 实例层兜底返回（host memo absent 不吞元素自身状态）"
     );
 }
 
@@ -3249,4 +3592,158 @@ fn test_attributes_namednodemap_value_latest_wins_r3003() {
         "yy",
         "attributes[i] 数值索引遍历 data-y 项 value='yy'（旧 stale 空/缺）"
     );
+}
+
+#[test]
+fn test_xpath_resolver_protocol_r5442() {
+    // R5442（刀113'）：whatwg/dom#1199 resolver 协议形——abrupt report→NAMESPACE_ERR
+    // （DOMException code 14）＋DOMString? 转换分流＋null resolver 前缀必须可解析。
+    // 旧形：abrupt 原样传播（assert_throws_dom 收到测试值）、symbol 穿透 TypeError、
+    // not-callable 静默空结果、'NAMESPACE_ERR' 名查表 miss code=0。
+    // WPT 对应：resolver-callback-interface / resolver-non-string-result /
+    // text-html-elements Throw with invalid prefix（语料页每轮电池覆盖）。
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
+        "<html><body></body></html>".to_string(),
+    ));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
+    let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+    sandbox
+        .execute(
+            "globalThis.__r = [];\
+             var ec = '';\
+             try { document.evaluate('/foo:bar', document.documentElement, function(){ return null; }, 0, null); ec = 'no-throw'; }\
+             catch (e1) { ec = (e1 instanceof DOMException) + ':' + e1.name + ':' + e1.code + ':' + (e1.NAMESPACE_ERR === 14); }\
+             globalThis.__r.push('A:' + ec);\
+             var testError = { name: 'test' };\
+             var gotErr = null;\
+             var handler = function (ev) { gotErr = ev.error; };\
+             var ec2 = '';\
+             window.addEventListener('error', handler);\
+             try { document.evaluate('/foo:bar', document.documentElement, function(){ throw testError; }, 0, null); ec2 = 'no-throw'; }\
+             catch (e2) { ec2 = e2.name + ':' + e2.code; }\
+             window.removeEventListener('error', handler);\
+             globalThis.__r.push('B:' + ec2 + ':' + (gotErr === testError));\
+             var gotErr2 = null;\
+             var handler2 = function (ev) { gotErr2 = ev.error; };\
+             var ec3 = '';\
+             window.addEventListener('error', handler2);\
+             try { document.evaluate('/foo:bar', document.documentElement, function(){ return Symbol('x'); }, 0, null); ec3 = 'no-throw'; }\
+             catch (e3) { ec3 = e3.name; }\
+             window.removeEventListener('error', handler2);\
+             globalThis.__r.push('C:' + ec3 + ':' + (gotErr2 instanceof TypeError));\
+             var gotErr3 = null;\
+             var handler3 = function (ev) { gotErr3 = ev.error; };\
+             var ec4 = '';\
+             window.addEventListener('error', handler3);\
+             try { document.evaluate('/foo:bar', document.documentElement, { lookupNamespaceURI: {} }, 0, null); ec4 = 'no-throw'; }\
+             catch (e4) { ec4 = e4.name; }\
+             window.removeEventListener('error', handler3);\
+             globalThis.__r.push('D:' + ec4 + ':' + (gotErr3 instanceof TypeError));\
+             var gotErr4 = null;\
+             var handler4 = function (ev) { gotErr4 = ev.error; };\
+             var eg = '';\
+             window.addEventListener('error', handler4);\
+             try { document.evaluate('/foo:bar', document.documentElement, { get lookupNamespaceURI() { throw testError; } }, 0, null); eg = 'no-throw'; }\
+             catch (eg2) { eg = eg2.name + ':' + (gotErr4 === testError); }\
+             window.removeEventListener('error', handler4);\
+             globalThis.__r.push('G:' + eg);\
+             var ec5 = '';\
+             try { document.evaluate('/foo:bar', document.documentElement, null, 0, null); ec5 = 'no-throw'; }\
+             catch (e5) { ec5 = e5.name + ':' + e5.code; }\
+             globalThis.__r.push('E:' + ec5);\
+             var cnt6 = document.evaluate('count(/foo:bar)', document.documentElement, function(){ return 0; }, XPathResult.NUMBER_TYPE, null).numberValue;\
+             globalThis.__r.push('F:' + cnt6);",
+        )
+        .unwrap();
+    let r = sandbox.execute("String(globalThis.__r.join('|'))").unwrap().value;
+    assert!(r.contains("A:true:NamespaceError:14:true"), "resolver 返 null → DOMException NamespaceError code 14＋legacy 常量, got: {}", r);
+    assert!(r.contains("B:NamespaceError:14:true"), "callable abrupt → report(error 事件原值透传)＋NAMESPACE_ERR, got: {}", r);
+    assert!(r.contains("C:NamespaceError:true"), "symbol → ToString TypeError report＋NAMESPACE_ERR, got: {}", r);
+    assert!(r.contains("D:NamespaceError:true"), "object resolver lookupNamespaceURI 不可调用 → TypeError report＋NAMESPACE_ERR, got: {}", r);
+    assert!(r.contains("G:NamespaceError:true"), "object resolver lookupNamespaceURI getter abrupt → report 原值＋NAMESPACE_ERR, got: {}", r);
+    assert!(r.contains("E:NamespaceError:14"), "无 resolver 未绑前缀 → NAMESPACE_ERR（XPath 1.0 §2.3）, got: {}", r);
+    assert!(r.contains("F:0"), "number 0 → \"0\" 合法绑定（DOMString 转换非 null）→ 空结果不抛, got: {}", r);
+}
+
+#[test]
+fn test_xpath_k112_faces_r5443() {
+    // R5443（刀113'）：残簇四散面——属性父轴 ownerElement（XPath 1.0 data model
+    // §5.1）、lang() ASCII-only fold（U+212A KELVIN SIGN 非 ASCII K）、detached
+    // docEl innerHTML 解析（旧死存储）、Document.prototype 操作面 WebIDL 形
+    //（enumerable:true＋arity TypeError）＋XPathExpression 品牌检查。
+    // WPT 对应：elements-are-parents-of-their-attributes / fn-lang ko 形 /
+    // node-sets union 页 / dom idlharness operation 面（语料页每轮电池覆盖）。
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
+        "<html><body></body></html>".to_string(),
+    ));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
+    let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+    sandbox
+        .execute(
+            "globalThis.__r = [];\
+             var dh = document.implementation.createHTMLDocument();\
+             var div = dh.createElement('div'); div.setAttribute('foo', 'bar'); dh.body.appendChild(div);\
+             var pr = dh.evaluate('@foo/parent::*', div, null, XPathResult.ORDERED_NODE_ITERATOR_TYPE, null);\
+             var pn = pr.iterateNext();\
+             globalThis.__r.push('A:' + (pn === div));\
+             var xml = new DOMParser().parseFromString('<root><u xml:lang=\"\\u212Ao\"/></root>', 'text/xml');\
+             var elx = xml.documentElement.firstChild;\
+             globalThis.__r.push('B:' + xml.evaluate('boolean(lang(\"ko\"))', elx, null, XPathResult.BOOLEAN_TYPE, null).booleanValue);\
+             globalThis.__r.push('C:' + xml.evaluate('boolean(lang(\"\\u212Ao\"))', elx, null, XPathResult.BOOLEAN_TYPE, null).booleanValue);\
+             var d2 = document.implementation.createHTMLDocument();\
+             d2.documentElement.innerHTML = '<body><div></div></body>';\
+             var cnt = d2.evaluate('count(.//div)', d2.documentElement, null, XPathResult.NUMBER_TYPE, null).numberValue;\
+             globalThis.__r.push('D:' + cnt);\
+             var uni = d2.evaluate('(.//div)[1]|.', d2.documentElement, null, XPathResult.ORDERED_NODE_ITERATOR_TYPE, null);\
+             var s = new Set();\
+             for (var n = uni.iterateNext(); n; n = uni.iterateNext()) s.add(n);\
+             globalThis.__r.push('E:' + s.size + ':' + s.has(d2.documentElement) + ':' + s.has(d2.body.firstChild));\
+             var d1 = Object.getOwnPropertyDescriptor(Document.prototype, 'evaluate');\
+             var d2p = Object.getOwnPropertyDescriptor(Document.prototype, 'createExpression');\
+             var d3p = Object.getOwnPropertyDescriptor(Document.prototype, 'createNSResolver');\
+             globalThis.__r.push('F:' + d1.enumerable + ':' + d2p.enumerable + ':' + d3p.enumerable);\
+             var t1 = '';\
+             try { Document.prototype.evaluate.call(dh); t1 = 'nothrow'; } catch (e1) { t1 = e1.name; }\
+             globalThis.__r.push('G:' + t1);\
+             var xpe = dh.createExpression('count(*)');\
+             var t2 = '';\
+             try { XPathExpression.prototype.evaluate.call(null); t2 = 'nothrow'; } catch (e2) { t2 = e2.name; }\
+             globalThis.__r.push('H:' + t2);\
+             var t3 = '';\
+             try { t3 = String(xpe.evaluate(dh.body, XPathResult.NUMBER_TYPE).numberValue); } catch (e3) { t3 = 'throw:' + e3.name; }\
+             globalThis.__r.push('I:' + t3);",
+        )
+        .unwrap();
+    let r = sandbox.execute("String(globalThis.__r.join('|'))").unwrap().value;
+    assert!(r.contains("A:true"), "@foo/parent::* 属性节点父＝ownerElement（identity）, got: {}", r);
+    assert!(r.contains("B:false"), "lang(\"ko\") 对 xml:lang=U+212A o 不假命中（ASCII-only fold）, got: {}", r);
+    assert!(r.contains("C:true"), "lang(\"\\u212Ao\") 精确匹配不破（fold 不改非 ASCII）, got: {}", r);
+    assert!(r.contains("D:1"), "detached docEl innerHTML 落树（旧死存储 0 命中）, got: {}", r);
+    assert!(r.contains("E:2:true:true"), "union (.//div)[1]|. ＝{{div, html}}＋doc.body.firstChild 同对象身份, got: {}", r);
+    assert!(r.contains("F:true:true:true"), "Document.prototype XPath 操作 enumerable:true（WebIDL operation 形）, got: {}", r);
+    assert!(r.contains("G:TypeError"), "evaluate 零参 → TypeError（WebIDL arity 门，旧穿透 SyntaxError）, got: {}", r);
+    assert!(r.contains("H:TypeError"), "XPathExpression.evaluate this=null → TypeError（品牌检查）, got: {}", r);
+    assert!(r.contains("I:1"), "createExpression 产物 evaluate 正常消费（count(*)=1）, got: {}", r);
 }

@@ -208,6 +208,19 @@ pub(crate) fn note_stylesheets(stylesheets: &[zero_css_parser::Stylesheet]) {
 /// initial 走严格门预解析计算形——JS 通道 register() 同型校验，WebIDL 字典
 /// 层缺省面此处分道：AST 门已保证 inherits/typed-initial 在场）。
 fn note_property_rule(pr: &zero_css_parser::PropertyRule) {
+    // γ4 initial-value 不确定替换函数拒（css-properties-values-api §initial-value
+    // computational independence：initial-value 须计算独立——random() 等不确定
+    // 替换函数 → descriptor invalid → 整条规则不注册；style-system
+    // collect_registered_properties 同门）。窄门只 random 域（var()/env() 域
+    // 后续刀）；函数名 ASCII 大小写不敏感。
+    // <https://drafts.css-houdini.org/css-properties-values-api/#dom-csspropertyrulereventinit-initialvalue>
+    if pr
+        .initial_value
+        .as_deref()
+        .is_some_and(|iv| iv.to_ascii_lowercase().contains("random("))
+    {
+        return;
+    }
     // syntax decl = string 字面（引号原文存储形）→ 内容剥取单源
     //（css-parser `pub use property_validate::syntax_string_content`）。
     let Some(content) = zero_css_parser::parser::syntax_string_content(&pr.syntax) else {
@@ -535,6 +548,12 @@ pub(crate) struct RegCtx {
     pub(crate) font_size_px: f64,
     /// 元素 line-height px（lh 原子折算基准）。
     pub(crate) line_height_px: f64,
+    /// 源元素兄弟序 (1 基序, 兄弟总数)——tree-counting 叶求值基准（k240）。
+    /// None = 无 DOM 视图通道（注册校验/纯串化消费方）→ 叶求值 None
+    /// fail-closed（与 css-parser [`zero_css_parser::values::CalcContext`]
+    /// 同口径）。值含 sibling 记号才参与求值，其余零漂移。
+    /// <https://drafts.csswg.org/css-values-5/#tree-counting>
+    pub(crate) sibling: Option<(u64, u64)>,
 }
 
 impl RegCtx {
@@ -543,6 +562,7 @@ impl RegCtx {
         Self {
             font_size_px,
             line_height_px: font_size_px * 1.2,
+            sibling: None,
         }
     }
 }
@@ -719,24 +739,24 @@ fn rewrite_transform_arg(t: &str, kind: TransformParamKind, ctx: RegCtx) -> Opti
     use TransformParamKind::*;
     match kind {
         Number => {
-            if let Some(CalcAtom::Num(n)) = calc_eval_strict(t) {
+            if let Some(CalcAtom::Num(n)) = calc_eval_strict(t, ctx.sibling) {
                 return Some(super::computed_style::format_num(n, ""));
             }
-            if calc_eval_strict(t).is_some() {
+            if calc_eval_strict(t, ctx.sibling).is_some() {
                 return None; // calc 形但非 number 族 → 参数非法
             }
         }
         Angle => {
-            if let Some(CalcAtom::Angle(d)) = calc_eval_strict(t) {
+            if let Some(CalcAtom::Angle(d)) = calc_eval_strict(t, ctx.sibling) {
                 return Some(super::computed_style::format_num(d, "deg"));
             }
-            if calc_eval_strict(t).is_some() {
+            if calc_eval_strict(t, ctx.sibling).is_some() {
                 return None;
             }
         }
         LenPct | Length => {
             if let Some(expr) = zero_css_parser::values::parse_calc(t) {
-                return super::computed_style::calc_computed_to_css(&expr, ctx.font_size_px, None);
+                return super::computed_style::calc_computed_to_css(&expr, ctx.font_size_px, ctx.sibling);
             }
             if token_needs_length_compute(t) {
                 let a = computed_length_atom(t, ctx, kind == LenPct)?;
@@ -801,40 +821,40 @@ fn canonicalize_scalar(kind: TypeKind, value: &str, ctx: RegCtx) -> Option<Strin
         TypeKind::Angle => {
             // calc 路由先行（刀 ATP-R2——`calc(360deg + 400grad)`→`720deg`），
             // 注册门求值器角度原子族自检（非 angle 族 calc → None）；退化裸形。
-            if let Some(CalcAtom::Angle(d)) = calc_eval_strict(v) {
+            if let Some(CalcAtom::Angle(d)) = calc_eval_strict(v, ctx.sibling) {
                 return Some(super::computed_style::format_num(d, "deg"));
             }
             let deg = parse_angle(v)?;
             Some(super::computed_style::format_num(deg, "deg"))
         }
         TypeKind::Time => {
-            if let Some(CalcAtom::Time(s)) = calc_eval_strict(v) {
+            if let Some(CalcAtom::Time(s)) = calc_eval_strict(v, ctx.sibling) {
                 return Some(super::computed_style::format_num(s, "s"));
             }
             let s = parse_time(v)?;
             Some(super::computed_style::format_num(s, "s"))
         }
         TypeKind::Resolution => {
-            if let Some(CalcAtom::Res(dppx)) = calc_eval_strict(v) {
+            if let Some(CalcAtom::Res(dppx)) = calc_eval_strict(v, ctx.sibling) {
                 return Some(super::computed_style::format_num(dppx, "dppx"));
             }
             let dppx = parse_resolution(v)?;
             Some(super::computed_style::format_num(dppx, "dppx"))
         }
         TypeKind::Number => {
-            if let Some(CalcAtom::Num(n)) = calc_eval_strict(v) {
+            if let Some(CalcAtom::Num(n)) = calc_eval_strict(v, ctx.sibling) {
                 return Some(super::computed_style::format_num(n, ""));
             }
             Some(super::computed_style::format_num(v.parse::<f64>().ok()?, ""))
         }
         TypeKind::Integer => {
-            if let Some(CalcAtom::Num(n)) = calc_eval_strict(v) {
+            if let Some(CalcAtom::Num(n)) = calc_eval_strict(v, ctx.sibling) {
                 return Some(format!("{}", round_integer_ties_up(n)));
             }
             Some(format!("{}", round_integer_ties_up(v.parse::<f64>().ok()?)))
         }
         TypeKind::Percentage => {
-            if let Some(CalcAtom::Pct(n)) = calc_eval_strict(v) {
+            if let Some(CalcAtom::Pct(n)) = calc_eval_strict(v, ctx.sibling) {
                 return Some(super::computed_style::format_num(n, "%"));
             }
             let n = v.strip_suffix('%')?.trim().parse::<f64>().ok()?;
@@ -847,7 +867,10 @@ fn canonicalize_scalar(kind: TypeKind, value: &str, ctx: RegCtx) -> Option<Strin
             // 求值器拒 em 原子/按名义视口折算 → 空串/错值，registered-property-
             // computation `calc(19em - 2%)`→`calc(-2% + 190px)` 全形锚定）。
             if let Some(expr) = zero_css_parser::values::parse_calc(v) {
-                return super::computed_style::calc_computed_to_css(&expr, ctx.font_size_px, None);
+                // k240：sibling ctx 穿线（len+% 混合式叶在 computed 通道折算——
+                // `calc((sibling-index() * 8px) + (sibling-count() * 5%))`→
+                // `calc(15% + 24px)` 锚定）。
+                return super::computed_style::calc_computed_to_css(&expr, ctx.font_size_px, ctx.sibling);
             }
             // 裸形：真视口/lh ctx 折算（`13vw`→104px、`10lh`→200px 锚定）。
             let allow_pct = kind == TypeKind::LengthPercentage;
@@ -859,6 +882,14 @@ fn canonicalize_scalar(kind: TypeKind, value: &str, ctx: RegCtx) -> Option<Strin
             }
         }
         TypeKind::Color => {
+            // k240：通道内 tree-counting 叶预折（`color(srgb 0 calc(0.2 * sibling-index()) 0)`
+            // ——parse_color 无 calc 通道；span 折字面量后再入色面）。
+            let resolved = if v.contains("sibling-") {
+                super::tree_counting::resolve_tree_counting_str(v, ctx.sibling)
+            } else {
+                None
+            };
+            let v = resolved.as_deref().unwrap_or(v);
             // css-parser 全色面（命名色 green→rgb(0,128,0) 锚定）→ rgb/rgba
             // canonical（computed_style::color_to_css 同形，alpha 最短十进制）。
             let cv = zero_css_parser::values::parse_color(v)?;
@@ -948,7 +979,7 @@ const REGISTER_NOMINAL_VIEWPORT: (f64, f64) = (1280.0, 800.0);
 
 /// 注册门 calc 原子族（css-values-4 §10.5 型别子面）。
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum CalcAtom {
+pub(crate) enum CalcAtom {
     /// 无单位数。
     Num(f64),
     /// 绝对/视口/容器长度（已折 px）。
@@ -1079,6 +1110,8 @@ fn calc_mul_div(a: CalcAtom, b: CalcAtom, mul: bool) -> Option<CalcAtom> {
 struct RegisterCalcParser<'a> {
     b: &'a [u8],
     i: usize,
+    /// tree-counting 叶求值基准（k240；None = 无 DOM 视图 fail-closed）。
+    sibling: Option<(u64, u64)>,
 }
 
 impl<'a> RegisterCalcParser<'a> {
@@ -1168,6 +1201,32 @@ impl<'a> RegisterCalcParser<'a> {
                 }
             }
             Some(&c) if c.is_ascii_digit() || c == b'.' => self.parse_number_atom(),
+            Some(&c) if c == b's' || c == b'S' => {
+                // k240：tree-counting 叶（css-values-5 §tree-counting）——元素
+                // 兄弟序/总数作 number 原子进树（`calc(2s * sibling-index())`）。
+                // ctx.sibling 不在场（注册校验/纯串化通道无 DOM 视图）→ None
+                // fail-closed（与 css-parser CalcContext 叶求值同口径）。
+                let rest = &self.b[self.i..];
+                let (name, val) = if starts_with_ci(rest, b"sibling-index") {
+                    ("sibling-index", self.sibling?.0)
+                } else if starts_with_ci(rest, b"sibling-count") {
+                    ("sibling-count", self.sibling?.1)
+                } else {
+                    return None;
+                };
+                self.i += name.len();
+                self.skip_ws();
+                if self.b.get(self.i) != Some(&b'(') {
+                    return None;
+                }
+                self.i += 1;
+                self.skip_ws();
+                if self.b.get(self.i) != Some(&b')') {
+                    return None;
+                }
+                self.i += 1;
+                Some(CalcAtom::Num(val as f64))
+            }
             _ => None,
         }
     }
@@ -1234,9 +1293,15 @@ impl<'a> RegisterCalcParser<'a> {
 }
 
 /// 注册门 calc() 分型求值入口：整值须 `calc( … )` 单函数形（ci 前缀、尾 `)`），
-/// 表达式须整段消费。`calc(1px) junk` 残余 → None。
-fn calc_eval_strict(value: &str) -> Option<CalcAtom> {
+/// 表达式须整段消费。`calc(1px) junk` 残余 → None。k240：裸 tree-counting 形
+/// 全值预臂（`--number: sibling-index()` 非 calc 包裹形）+ 叶求值 ctx。
+pub(crate) fn calc_eval_strict(value: &str, sibling: Option<(u64, u64)>) -> Option<CalcAtom> {
     let t = value.trim();
+    // 裸 tree-counting 形（number 原子出槽按 TypeKind 分型自检——time 槽收
+    // Num 原子不匹配回落 plain parse 恒拒，与 spec 型别一致）。
+    if let Some(v) = bare_tree_counting_value(t, sibling) {
+        return Some(CalcAtom::Num(v as f64));
+    }
     let b = t.as_bytes();
     if !(b.len() >= 6 && b[..4].to_ascii_lowercase().as_slice() == b"calc" && b[4] == b'(' && b[b.len() - 1] == b')') {
         return None;
@@ -1244,6 +1309,7 @@ fn calc_eval_strict(value: &str) -> Option<CalcAtom> {
     let mut p = RegisterCalcParser {
         b: &b[5..b.len() - 1],
         i: 0,
+        sibling,
     };
     let a = p.parse_expr()?;
     p.skip_ws();
@@ -1251,6 +1317,23 @@ fn calc_eval_strict(value: &str) -> Option<CalcAtom> {
         return None;
     }
     Some(a)
+}
+
+/// 裸 `sibling-index()` / `sibling-count()` 全值形取值（ci；无 ctx None）。
+fn bare_tree_counting_value(t: &str, sibling: Option<(u64, u64)>) -> Option<u64> {
+    let (ord, cnt) = sibling?;
+    if t.eq_ignore_ascii_case("sibling-index()") {
+        return Some(ord);
+    }
+    if t.eq_ignore_ascii_case("sibling-count()") {
+        return Some(cnt);
+    }
+    None
+}
+
+/// ASCII ci 前缀匹配（解析器叶识别辅助——css 单位/函数名 ascii 大小写不敏感）。
+fn starts_with_ci(hay: &[u8], needle: &[u8]) -> bool {
+    hay.len() >= needle.len() && hay[..needle.len()].eq_ignore_ascii_case(needle)
 }
 
 /// 注册门 length 原子（raw 非 calc 形）：parse_length 全文法 + font-relative
@@ -1836,7 +1919,9 @@ fn utf8_char_len(c: u8) -> usize {
 
 /// 注册门单值严格校验（css-properties-values-api-1 §supported-syntax-strings
 /// 分型子面 + 语料硬化）。raw 须已注释剥离；返回 canonical 串（与 lenient
-/// 计算面同 format 口径——注册门只加严接收性，不改串化形）。
+/// 计算面同 format 口径——注册门只加严接收性，不改串化形）。k240：注册校验
+/// 通道无 DOM 视图，calc_eval_strict 恒传 None——tree-counting 形（裸函数/
+/// 含叶 calc）维持拒收语义（computed 面消费 ctx.sibling 求值，两通道分权）。
 fn strict_scalar(kind: TypeKind, raw: &str) -> Option<String> {
     let v = raw.trim();
     match kind {
@@ -1846,7 +1931,7 @@ fn strict_scalar(kind: TypeKind, raw: &str) -> Option<String> {
             if valid_integer_token(v) {
                 return Some(format!("{}", v.parse::<f64>().ok()?.round() as i64));
             }
-            match calc_eval_strict(v)? {
+            match calc_eval_strict(v, None)? {
                 CalcAtom::Num(n) => Some(format!("{}", n.round() as i64)),
                 _ => None,
             }
@@ -1855,14 +1940,14 @@ fn strict_scalar(kind: TypeKind, raw: &str) -> Option<String> {
             if valid_number_token(v) {
                 return Some(super::computed_style::format_num(v.parse::<f64>().ok()?, ""));
             }
-            match calc_eval_strict(v)? {
+            match calc_eval_strict(v, None)? {
                 CalcAtom::Num(n) => Some(super::computed_style::format_num(n, "")),
                 _ => None,
             }
         }
         TypeKind::Length | TypeKind::LengthPercentage => {
             let allow_pct = kind == TypeKind::LengthPercentage;
-            let a = match calc_eval_strict(v) {
+            let a = match calc_eval_strict(v, None) {
                 Some(a) => a,
                 None => strict_length_atom(v, allow_pct)?,
             };
@@ -1878,7 +1963,7 @@ fn strict_scalar(kind: TypeKind, raw: &str) -> Option<String> {
                 let n = num.trim().parse::<f64>().ok()?;
                 return Some(super::computed_style::format_num(n, "%"));
             }
-            match calc_eval_strict(v)? {
+            match calc_eval_strict(v, None)? {
                 CalcAtom::Pct(n) => Some(super::computed_style::format_num(n, "%")),
                 _ => None,
             }
@@ -1887,7 +1972,7 @@ fn strict_scalar(kind: TypeKind, raw: &str) -> Option<String> {
             if let Some(deg) = parse_angle(v) {
                 return Some(super::computed_style::format_num(deg, "deg"));
             }
-            match calc_eval_strict(v)? {
+            match calc_eval_strict(v, None)? {
                 CalcAtom::Angle(deg) => Some(super::computed_style::format_num(deg, "deg")),
                 _ => None,
             }
@@ -1896,7 +1981,7 @@ fn strict_scalar(kind: TypeKind, raw: &str) -> Option<String> {
             if let Some(sec) = parse_time(v) {
                 return Some(super::computed_style::format_num(sec, "s"));
             }
-            match calc_eval_strict(v)? {
+            match calc_eval_strict(v, None)? {
                 CalcAtom::Time(sec) => Some(super::computed_style::format_num(sec, "s")),
                 _ => None,
             }
@@ -1905,7 +1990,7 @@ fn strict_scalar(kind: TypeKind, raw: &str) -> Option<String> {
             if let Some(dppx) = parse_resolution(v) {
                 return Some(super::computed_style::format_num(dppx, "dppx"));
             }
-            match calc_eval_strict(v)? {
+            match calc_eval_strict(v, None)? {
                 CalcAtom::Res(dppx) => Some(super::computed_style::format_num(dppx, "dppx")),
                 _ => None,
             }
@@ -2094,9 +2179,22 @@ pub(crate) fn computed_value(
 ) -> Option<String> {
     let (syntax, initial) = registration_of(name)?;
     let raw = custom_properties.get(name);
-    let resolved = raw.map(|v| {
-        zero_style_system::resolve_var_checked(v, &substitution_view(custom_properties, ctx)).unwrap_or_default()
-    });
+    // k136 P2F 根修（css-properties-values-api-1 §3 computed value ×
+    // css-pseudo-4 §highlight-cascade）：声明值为 CSS-wide 关键字 `initial`
+    // → 归入 unset 臂路由注册初值（highlight-cascade-010 `--x: initial`
+    // 槽存储形——b0 规则解析弃置时读形回落元素级 unset 兜底偶然绿，k136
+    // `::spelling-error` 规则存活后槽侧关键字直入分型失败）。关键字不分型
+    // 对全 syntax 生效（CSS-wide 关键字语义先于 syntax 分型，
+    // §3 computation 步骤 2）；`inherit`/`unset`/`revert` 需父链计算值，
+    // 本读形无父 ctx FIXME(k136+) 维持现路径。
+    let initial_keyword = raw.map(|v| v.trim().eq_ignore_ascii_case("initial")).unwrap_or(false);
+    let resolved = if initial_keyword {
+        None
+    } else {
+        raw.map(|v| {
+            zero_style_system::resolve_var_checked(v, &substitution_view(custom_properties, ctx)).unwrap_or_default()
+        })
+    };
     let declared_has_var = raw.map(|v| contains_var_function(v)).unwrap_or(false);
     Some(match resolved.as_deref() {
         // 无声明值 / 替换失败（guaranteed-invalid）→ initial 计算形兜底。
@@ -2321,7 +2419,9 @@ fn interpolate_scalar(kind: TypeKind, from: &str, to: &str, t: f64, font_size_px
             }
         }
         TypeKind::TransformList | TypeKind::TransformFunction => {
-            crate::animation::transform_interp::interpolate_transform_value(from, to, t)
+            // k239：matrix_fallback=false——注册面维持既有离散语义（css-properties-
+            // values-api-1 四子型连续轴外离散；异种升级不入此通道零回归）。
+            crate::animation::transform_interp::interpolate_transform_value(from, to, t, false)
         }
         // 引号串/ident/url()/image：离散插值（css-properties-values-api-1 §animation
         // 「either the value is interpolated or discrete」——四子型无连续轴）。
@@ -2399,6 +2499,33 @@ mod tests {
         );
         // 裸 component-name 字面量 → SyntaxError。
         assert!(register("--s5", Some("length"), true, false, true, Some("0px")).is_err());
+    }
+
+    /// k136 P2F 根修钉测（css-properties-values-api-1 §3 computed value ×
+    /// css-pseudo-4 highlight-cascade-010 槽存储形）：声明值为 CSS-wide 关键字
+    /// `initial` → 注册初值（关键字语义先于 syntax 分型，大小写不敏感）；
+    /// unset 臂既有行为与常规声明不受扰对照。
+    #[test]
+    fn test_computed_value_initial_keyword_resolves_registration_initial() {
+        clear_all();
+        assert!(register("--xk", Some("<color>"), true, false, true, Some("rgb(0, 128, 0)")).is_ok());
+        assert_eq!(cv("--xk", None), Some("rgb(0, 128, 0)".into()), "unset 臂既有行为");
+        assert_eq!(
+            cv("--xk", Some("initial")),
+            Some("rgb(0, 128, 0)".into()),
+            "initial 关键字→注册初值"
+        );
+        assert_eq!(
+            cv("--xk", Some("  INITIAL  ")),
+            Some("rgb(0, 128, 0)".into()),
+            "关键字大小写不敏感"
+        );
+        assert_eq!(
+            cv("--xk", Some("green")),
+            Some("rgb(0, 128, 0)".into()),
+            "常规声明不受扰"
+        );
+        clear_all();
     }
 
     #[test]

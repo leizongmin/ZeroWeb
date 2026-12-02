@@ -1892,6 +1892,67 @@ fn test_shadow_scoped_selector_addressing_s176() {
     );
 }
 
+/// k138：嵌套 shadow 的 zwsh 铸/解对称——宿主住外层 shadow 树内时 host 段递归回落
+/// 嵌套 zwsh 串（[`shadow_node_address`]），解析端 `try_shadow_scoped_fastpath`
+/// host 段递归自解（深度预算内）。has-slotted-query-selector 嵌套声明式根深条目
+/// sel 全省略＝P4 空查的根修钉。
+#[test]
+fn test_shadow_nested_scoped_addressing_k138() {
+    use crate::js_dom_bridge::{
+        child_nodes_json_doc, declarative_shadow_deep_json_doc, find_by_selector, shadow_scoped_selector,
+    };
+    // has-slotted-query-selector 同构：外层 SR 内宿主 div#host，宿主再挂内层 SR。
+    let html = "<html><body>\
+                <div id='ancestor'><template shadowrootmode='open'>\
+                <div id='host'><template shadowrootmode='open'>\
+                <style class='styA'></style><slot class='slotIn'></slot>\
+                </template><slot class='slotOut'></slot>\
+                </div></template></div>\
+                </body></html>";
+    let doc = zero_dom::parse_html(html);
+    let ancestor = find_by_selector(&doc, "#ancestor").expect("ancestor 应可寻址");
+    let osr = doc.shadow_root(ancestor).expect("外层声明式根应已物化");
+    let host = doc.query_selector(osr, "#host").expect("host 应在外层根域可查");
+    let isr = doc.shadow_root(host).expect("嵌套声明式根应已物化");
+    // 嵌套内容铸址：内层 SR 的 style/slot 应铸出嵌套 zwsh 串并解析回同一 NodeId。
+    let style = doc.query_selector(isr, "style.styA").expect("style 应在内层根域可查");
+    let style_sel =
+        shadow_scoped_selector(&doc, host, style).expect("嵌套 shadow 内容应可铸 compound（k138 前嵌套守卫拒识）");
+    assert!(style_sel.starts_with("zwsh"), "compound 形态: {style_sel}");
+    // 嵌套形态：host 段自身以 zwsh 开头（内层 host 地址嵌在外层 host 段内）。
+    let colon = style_sel.find(':').expect("应有 len 前缀冒号");
+    let len: usize = style_sel["zwsh".len()..colon].parse().expect("len 应可解析");
+    let host_seg = &style_sel[colon + 1..colon + 1 + len];
+    assert!(host_seg.starts_with("zwsh"), "host 段应为嵌套 zwsh 串: {style_sel}");
+    assert_eq!(
+        find_by_selector(&doc, &style_sel),
+        Some(style),
+        "嵌套 compound 应解析回原节点"
+    );
+    // 外层 SR 域 light slottable（div#host 的 light 子 slot）同对称。
+    let slot_out = doc.query_selector(osr, "slot.slotOut").expect("light slot 应可查");
+    let slot_out_sel = shadow_scoped_selector(&doc, ancestor, slot_out).expect("外层 shadow 内容应可铸 compound");
+    assert_eq!(
+        find_by_selector(&doc, &slot_out_sel),
+        Some(slot_out),
+        "外层 compound 应解析回原节点"
+    );
+    // 嵌套宿主的深条目：declarative_shadow_deep_json_doc 元素条目应带可解析 sel
+    // （k138 前嵌套深条目 sel 全省略＝shim 内容绑定空转的根因）。
+    let host_sel = shadow_scoped_selector(&doc, ancestor, host).expect("host 应可铸 compound");
+    let raw = declarative_shadow_deep_json_doc(&doc, &host_sel);
+    assert!(raw.contains("\"sel\":\"zwsh"), "嵌套深条目应带 sel 字段: {raw}");
+    // child_nodes 条目回落：嵌套内容子条目 s 字段可解析（深层枚举通道不丢条目）。
+    let kids = child_nodes_json_doc(&doc, &host_sel);
+    assert!(kids.contains("zwsh"), "嵌套内容子条目应带 compound s: {kids}");
+    // 恶意深嵌串：40 层嵌套（>深度预算 32）拒识返 None，不栈溢出。
+    let mut deep = "p".to_string();
+    for _ in 0..40 {
+        deep = format!("zwsh{}:{}|x", deep.len(), deep);
+    }
+    assert_eq!(find_by_selector(&doc, &deep), None, "超深嵌套串应拒识不栈溢出");
+}
+
 /// s176（html-semantics M2）：local 段阶梯钉案——`#id` 优先、位置链回落（同 tag 无
 /// 身份属性时按元素序唯一定位）。
 #[test]
@@ -2001,7 +2062,7 @@ fn test_shadow_content_layout_rect_s370() {
                 </body></html>";
     let mut pipeline = RenderPipeline::new(800.0, 600.0);
     let _ = pipeline.render_html(html, "");
-    let cache: HitTestCache = pipeline.build_hit_test_cache().expect("hit cache 应可建");
+    let cache: std::sync::Arc<HitTestCache> = pipeline.build_hit_test_cache().expect("hit cache 应可建");
     let snap = new_layout_rect_snapshot();
     cache.fill_layout_rect_snapshot(&snap);
     let map = snap.lock().unwrap();
@@ -2055,7 +2116,7 @@ fn test_shadow_nested_flatten_rect_s370() {
                 </div></div></div></body></html>";
     let mut pipeline = RenderPipeline::new(800.0, 600.0);
     let _ = pipeline.render_html(html, "");
-    let cache: HitTestCache = pipeline.build_hit_test_cache().expect("hit cache 应可建");
+    let cache: std::sync::Arc<HitTestCache> = pipeline.build_hit_test_cache().expect("hit cache 应可建");
     let snap = new_layout_rect_snapshot();
     cache.fill_layout_rect_snapshot(&snap);
     let map = snap.lock().unwrap();
@@ -2078,4 +2139,59 @@ fn test_shadow_nested_flatten_rect_s370() {
             "三层嵌套摊平的 {name} rect 应非退化（got {rect:?}）"
         );
     }
+}
+
+// T102/K2：命中测试快照复用槽——相邻两次构建间三输入（doc/layout/styles）未变时
+// 共享同一 Arc（零重建）；任一输入替换（重渲染）即置脏、下次全量重建。
+use crate::pipeline::RenderPipeline;
+
+#[test]
+fn hit_test_cache_reused_across_builds_when_inputs_unchanged() {
+    let html = "<html><body><p>reuse probe</p></body></html>";
+    let mut pipeline = RenderPipeline::new(800.0, 600.0);
+    let _ = pipeline.render_html(html, "");
+    let first = pipeline.build_hit_test_cache().expect("hit cache 应可建");
+    assert!(!pipeline.hit_test_last_reuse(), "首建应走重建臂");
+    let second = pipeline.build_hit_test_cache().expect("hit cache 应可建");
+    assert!(
+        std::sync::Arc::ptr_eq(&first, &second),
+        "输入未变的相邻构建应共享同一快照（Arc::ptr_eq）"
+    );
+    assert!(pipeline.hit_test_last_reuse(), "二次构建应命中复用槽");
+}
+
+#[test]
+fn hit_test_cache_invalidated_by_rerender() {
+    let html = "<html><body><p>before</p></body></html>";
+    let mut pipeline = RenderPipeline::new(800.0, 600.0);
+    let _ = pipeline.render_html(html, "");
+    let first = pipeline.build_hit_test_cache().expect("hit cache 应可建");
+    // 重渲染替换 cached_doc/cached_layout/cached_styles 三输入 → 复用槽置脏。
+    let _ = pipeline.render_html("<html><body><p>after</p></body></html>", "");
+    let second = pipeline.build_hit_test_cache().expect("hit cache 应可建");
+    assert!(
+        !std::sync::Arc::ptr_eq(&first, &second),
+        "输入替换后的构建不得复用旧快照"
+    );
+    assert!(!pipeline.hit_test_last_reuse(), "置脏后的构建应走重建臂");
+}
+
+/// T102 审查修复（tv F2）：动画 pump 路径（`tick_animation_clock` →
+/// `tick_animation_styles` 的 mem::replace 写 `cached_styles`）必须置脏 hit_test
+/// 复用槽——样式基线换代后复用臂若仍返回 tick 前快照，hidden/pointer-events 等
+/// 仅经时钟 tick 变化的元素集合过期（隐藏元素仍可命中）。
+#[test]
+fn animation_pump_tick_invalidates_hit_test_cache() {
+    let html = "<html><body><p>pump probe</p></body></html>";
+    let mut pipeline = RenderPipeline::new(800.0, 600.0);
+    let _ = pipeline.render_html(html, "");
+    let before = pipeline.build_hit_test_cache().expect("hit cache 应可建");
+    // pump：无 pending 基线时直达 tick_animation_styles（被测 mem::replace 写点）。
+    assert!(pipeline.tick_animation_clock(0.016), "有缓存文档时 pump 应推进");
+    let after = pipeline.build_hit_test_cache().expect("hit cache 应可建");
+    assert!(
+        !std::sync::Arc::ptr_eq(&before, &after),
+        "pump 写 cached_styles 后不得复用 tick 前快照"
+    );
+    assert!(!pipeline.hit_test_last_reuse(), "pump 置脏后的构建应走重建臂");
 }

@@ -72,6 +72,7 @@ fn make_container_rule(feature: &str, value: &str, rules: Vec<zero_css_parser::a
     ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: feature.to_string(),
             range_min: None,
             range_max: None,
@@ -95,6 +96,7 @@ fn make_container_rule_advanced(
     ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: feature.to_string(),
             range_min: range_min.map(String::from),
             range_max: range_max.map(String::from),
@@ -651,6 +653,7 @@ fn test_collect_with_supports_rule() {
                     value: "red".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             })],
         })],
     }];
@@ -678,6 +681,7 @@ fn test_collect_with_container_rule() {
                 value: "blue".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     );
     let stylesheets = vec![zero_css_parser::Stylesheet {
@@ -716,6 +720,7 @@ fn test_collect_container_no_context() {
                 value: "blue".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     );
     let stylesheets = vec![zero_css_parser::Stylesheet {
@@ -752,6 +757,7 @@ fn test_collect_with_media_rule_matching() {
                     value: "green".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             })]),
         })],
     }];
@@ -793,6 +799,7 @@ fn test_collect_with_media_rule_not_matching() {
                     value: "green".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             })]),
         })],
     }];

@@ -3876,7 +3876,7 @@ var out = [];
 // 经原型 insertBefore 不抛 RangeError（自递归消除），无 childNodes 视图时 appendChild
 // 兜底亦无 → 静默返回入参。
 var plain = Object.create(globalThis.HTMLHtmlElement.prototype);
-plain.nodeType = 1; plain.nodeName = 'HTML'; plain.tagName = 'HTML';
+_zwK91Set(plain, 'nodeType', 1); _zwK91Set(plain, 'nodeName', 'HTML'); plain.tagName = 'HTML'; // 刀91 写点迁移
 try {
   var r1 = plain.insertBefore({ nodeType: 1, nodeName: 'X' }, null);
   out.push('plain:' + (r1 === r1) + ':' + (typeof r1));

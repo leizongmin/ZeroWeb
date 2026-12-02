@@ -395,7 +395,9 @@ fn test_xmlserializer_importnode_r2818() {
         "serializeToString(元素) 含 class 属性"
     );
 
-    // serializeToString(text/comment) → nodeValue/data。
+    // serializeToString(text/comment)：刀98 XML 模式（DOM-Parsing §XML serialization）——text
+    // → 转义 data（本例无可转义字符）；comment → `<!--` + data + `-->` 包装（WPT
+    // xml-serialization.xhtml 同钉面，此前的裸 nodeValue 委托＝HTML 序列化时代行为）。
     sandbox
         .execute(
             "globalThis.__tn = document.createTextNode('hello');\
@@ -411,8 +413,8 @@ fn test_xmlserializer_importnode_r2818() {
     );
     assert_eq!(
         sandbox.execute("String(globalThis.__serCm)").unwrap().value,
-        "note",
-        "serializeToString(comment)=data"
+        "<!--note-->",
+        "serializeToString(comment)=<!--data-->（刀98 XML 模式包装）"
     );
 
     // document.adoptNode → 返同对象（identity）。

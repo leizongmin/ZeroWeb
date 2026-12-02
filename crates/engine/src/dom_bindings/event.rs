@@ -267,6 +267,16 @@ fn set_int(scope: &mut v8::PinScope, obj: v8::Local<v8::Object>, name: &str, val
 }
 
 /// 设 event 实例的 init 属性（type/bubbles/cancelable/composed + 派发态默认）。
+///
+/// 刀89-C（wptfyi-dom DC-2，2026-11-30）：以下 9 名必须以 **own data 属性**安装
+///（`define_property`，{writable, enumerable, configurable} 全 true），不能用 `obj.set`（[[Set]]）：
+/// shim 侧刀89-C 已把 Event.prototype 同名访问器升级为 readonly 规范形（set:undefined，
+/// dom.idl readonly attribute），[[Set]] 沿原型链命中 get-only accessor 静默失败、不建 own——
+/// 原生构造产物丢失全部 init 字段，shim `_zwDispatchGuard` 的 typeof type 守卫随之拒收
+///（WPT dom 电池 Event-dispatch-click / Document-createEvent / Event-subclasses-constructors
+/// 族失败实证，zz-k89c probe10 gOPN 差集恰为 9 名）。own 属性读序优先于原型访问器，dispatch
+/// 期覆写（Rust `dispatch_event_impl` / shim `_zwEvSetM`）沿用 [[Set]] 即命中自身 own data 写点，
+/// 终态与刀89-C 前 legacy setter 无槽分支（defineProperty {w,e,c} 全 true）逐字节同形。
 fn set_event_init(
     scope: &mut v8::PinScope,
     obj: v8::Local<v8::Object>,
@@ -274,44 +284,65 @@ fn set_event_init(
     bubbles: bool,
     cancelable: bool,
 ) {
-    fn set_str(scope: &mut v8::PinScope, obj: v8::Local<v8::Object>, name: &str, val: &str) {
+    // 注：new_from_value_writable 构造器的 enumerable/configurable 默认 false（实测 probe10
+    // gOPD e=false），显式 set_enumerable/set_configurable(true) 对齐 HEAD legacy setter
+    // 无槽分支终态 {writable, enumerable, configurable} 全 true。
+    fn def_str(scope: &mut v8::PinScope, obj: v8::Local<v8::Object>, name: &str, val: &str) {
         if let (Some(k), Some(v)) = (v8::String::new(scope, name), v8::String::new(scope, val)) {
-            let _ = obj.set(scope, k.into(), v.into());
+            let mut pd = v8::PropertyDescriptor::new_from_value_writable(v.into(), true);
+            pd.set_enumerable(true);
+            pd.set_configurable(true);
+            let _ = obj.define_property(scope, k.into(), &pd);
         }
     }
-    fn set_bool(scope: &mut v8::PinScope, obj: v8::Local<v8::Object>, name: &str, val: bool) {
+    fn def_bool(scope: &mut v8::PinScope, obj: v8::Local<v8::Object>, name: &str, val: bool) {
         if let Some(k) = v8::String::new(scope, name) {
-            let _ = obj.set(scope, k.into(), v8::Boolean::new(scope, val).into());
+            let mut pd = v8::PropertyDescriptor::new_from_value_writable(v8::Boolean::new(scope, val).into(), true);
+            pd.set_enumerable(true);
+            pd.set_configurable(true);
+            let _ = obj.define_property(scope, k.into(), &pd);
         }
     }
-    set_str(scope, obj, "type", event_type);
-    set_bool(scope, obj, "bubbles", bubbles);
-    set_bool(scope, obj, "cancelable", cancelable);
-    set_bool(scope, obj, "composed", false);
+    fn def_num(scope: &mut v8::PinScope, obj: v8::Local<v8::Object>, name: &str, val: f64) {
+        if let Some(k) = v8::String::new(scope, name) {
+            let mut pd = v8::PropertyDescriptor::new_from_value_writable(v8::Number::new(scope, val).into(), true);
+            pd.set_enumerable(true);
+            pd.set_configurable(true);
+            let _ = obj.define_property(scope, k.into(), &pd);
+        }
+    }
+    fn def_null(scope: &mut v8::PinScope, obj: v8::Local<v8::Object>, name: &str) {
+        if let Some(k) = v8::String::new(scope, name) {
+            let mut pd = v8::PropertyDescriptor::new_from_value_writable(v8::null(scope).into(), true);
+            pd.set_enumerable(true);
+            pd.set_configurable(true);
+            let _ = obj.define_property(scope, k.into(), &pd);
+        }
+    }
+    def_str(scope, obj, "type", event_type);
+    def_bool(scope, obj, "bubbles", bubbles);
+    def_bool(scope, obj, "cancelable", cancelable);
+    def_bool(scope, obj, "composed", false);
     // 派发态属性默认（dispatchEvent 派发时覆写 target/currentTarget/eventPhase）。
-    if let Some(k) = v8::String::new(scope, "target") {
-        let _ = obj.set(scope, k.into(), v8::null(scope).into());
-    }
-    if let Some(k) = v8::String::new(scope, "currentTarget") {
-        let _ = obj.set(scope, k.into(), v8::null(scope).into());
-    }
+    def_null(scope, obj, "target");
+    def_null(scope, obj, "currentTarget");
     // srcElement（js-dom M4 R32，spec `dom-event-srcelement`）：Event.target 的 legacy IE 别名
-    //（IDL getter 返 target）。native 用 data 属性镜像 target（init null + dispatch 与 target 同步设），
-    // 避免 prototype accessor 复杂度（与 target 同生命周期）。
+    //（IDL getter 返 target）。保持 `obj.set`（[[Set]]）——Event.prototype.srcElement（R138）
+    // getter-only accessor 下 [[Set]] 静默失败即 HEAD 形（原生实例无 own srcElement，读侧经
+    // R138 getter 回落 target）。
     if let Some(k) = v8::String::new(scope, "srcElement") {
         let _ = obj.set(scope, k.into(), v8::null(scope).into());
     }
-    if let Some(k) = v8::String::new(scope, "eventPhase") {
-        let _ = obj.set(scope, k.into(), v8::Integer::new(scope, 0).into());
+    def_num(scope, obj, "eventPhase", 0.0);
+    def_bool(scope, obj, "defaultPrevented", false);
+    // isTrusted 保持 `obj.set`（[[Set]]）：原型链上无同名访问器，[[Set]] 直建 own，与 HEAD 一致。
+    if let Some(k) = v8::String::new(scope, "isTrusted") {
+        let _ = obj.set(scope, k.into(), v8::Boolean::new(scope, false).into());
     }
-    set_bool(scope, obj, "defaultPrevented", false);
-    set_bool(scope, obj, "isTrusted", false);
     // timeStamp（spec `Event.timeStamp` = DOMHighResTimeStamp，js-dom R22）：创建时刻的单调 perf time（ms，
     // 子毫秒）。旧恒 0 致 WPT Event-timestamp-safe-resolution do-while(==0) 死循环。f64（Number）——spec 要求
     // 子毫秒精度（5µs 分辨率断言），Integer 会丢精度。
-    if let Some(k) = v8::String::new(scope, "timeStamp") {
-        let _ = obj.set(scope, k.into(), v8::Number::new(scope, perf_now_ms()).into());
-    }
+    def_num(scope, obj, "timeStamp", perf_now_ms());
 }
 
 /// `new Event(type, eventInitDict?)` 构造器（spec `dom-event-constructor`）：设 init 属性于 `this`。

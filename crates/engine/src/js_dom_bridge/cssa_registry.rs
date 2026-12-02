@@ -85,16 +85,34 @@ pub fn note_stylesheets(stylesheets: &[zero_css_parser::Stylesheet]) {
     ENTRIES.with(|cell| cell.borrow_mut().clear());
 }
 
+/// k157：shadow 作用域 `@keyframes` 喂入——声明值已由 style-system 注册站
+/// 字面化（[compute_styles_for_doc 共汇点] 逐 scope 求值），此处只注册。
+/// registry.insert 按名幂等（同内容重复喂零扰）；ENTRIES 清表换代重锚
+/// 与 [`note_stylesheets`] 同语义。文档级表喂点（`note_stylesheets`）不
+/// 含 shadow 表——shadow keyframes 唯本入口（断点1 gCS 面修复）。
+pub fn note_keyframes_literalized(rules: &[zero_css_parser::ast::KeyframesRule]) {
+    CLOCK.with(|cell| {
+        let mut clock = cell.borrow_mut();
+        for kf in rules {
+            clock.register_keyframes(kf);
+        }
+    });
+    ENTRIES.with(|cell| cell.borrow_mut().clear());
+}
+
 /// selector 通道咨询（callbacks.rs gCS per-selector 命中/重算两路径）。
 /// `parent`：父元素 computed（刀 K1——关键帧 'inherit' 端点解析源，
-/// css-cascade-4 §inheritance；None 回落 initial 同式解析）。
+/// css-cascade-4 §inheritance；None 回落 initial 同式解析）。`sibling`：
+/// 源元素兄弟序（k240——tick 端点/咨询串 tree-counting 预折 ctx；None
+/// fail-closed 保原串）。
 pub(crate) fn query_override_for_sel(
     sel: &str,
     prop: &str,
     style: &ComputedStyle,
     parent: Option<&ComputedStyle>,
+    sibling: Option<(u64, u64)>,
 ) -> Option<String> {
-    query_core(World::Gen, sel, prop, style, parent)
+    query_core(World::Gen, sel, prop, style, parent, sibling)
 }
 
 /// handle 通道咨询（computed_style_cache.rs 动态元素 gCS 路径）。
@@ -103,8 +121,9 @@ pub(crate) fn query_override_for_handle(
     prop: &str,
     style: &ComputedStyle,
     parent: Option<&ComputedStyle>,
+    sibling: Option<(u64, u64)>,
 ) -> Option<String> {
-    query_core(World::View, handle, prop, style, parent)
+    query_core(World::View, handle, prop, style, parent, sibling)
 }
 
 /// 咨询核：元素有 animation-name 时逐名保证动画已锚（首咨询 start、elapsed 自
@@ -117,6 +136,7 @@ fn query_core(
     prop: &str,
     style: &ComputedStyle,
     parent: Option<&ComputedStyle>,
+    sibling: Option<(u64, u64)>,
 ) -> Option<String> {
     if style.animation_name.is_empty() {
         return None;
@@ -134,78 +154,188 @@ fn query_core(
         ENTRIES.with(|entries| {
             let mut clock = clock_cell.borrow_mut();
             let mut entries = entries.borrow_mut();
-            let key = (world, identity.to_string());
-            let need_start = match entries.get(&key) {
-                Some(e) => e.anim_name != name,
-                None => true,
-            };
-            if need_start {
-                let clock_id = NEXT_CLOCK_ID.with(|cell| {
-                    let v = cell.get();
-                    cell.set(v + 1);
-                    v
-                });
-                // 配置从 ComputedStyle animation-* 字段对位读取（管线
-                // start_from_computed_style 同映射）。current_time = now 锚 start：
-                // active_elapsed = (now - now) - delay = -delay，harness -50s 钉
-                // progress = 50/100 = 0.5（css-animations-1 §animations 负 delay）。
-                let config = AnimationConfig {
-                    name: name.clone(),
-                    duration: style.animation_duration.first().copied().unwrap_or(0.0),
-                    delay: style.animation_delay.first().copied().unwrap_or(0.0),
-                    timing_function: style
-                        .animation_timing_function
-                        .first()
-                        .cloned()
-                        .unwrap_or(zero_css_parser::values::TimingFunctionValue::Ease),
-                    iteration_count: style.animation_iteration_count.first().and_then(|v| *v),
-                    direction: style
-                        .animation_direction
-                        .first()
-                        .cloned()
-                        .unwrap_or(AnimationDirectionValue::Normal),
-                    fill_mode: style
-                        .animation_fill_mode
-                        .first()
-                        .cloned()
-                        .unwrap_or(AnimationFillModeValue::None),
-                    current_time: now,
-                    // 刀 ANIMCOMP S2：动画级合成操作（css-animations-2 §animation-composition；
-                    // 单动画面 first 对位，空列表回落 replace）
-                    composition: style
-                        .animation_composition
-                        .first()
-                        .cloned()
-                        .unwrap_or(AnimationCompositionValue::Replace),
-                    underlying_values: std::collections::HashMap::new(),
-                };
-                // 刀 K1：parent 沿 gCS 读点（doc+styles 在场）传入——'inherit'
-                // 端点解析为父 computed（interpolation corpus CSS Animations
-                // 半面 50F 主靶）；None 回落 initial（E5 同式）。
-                if !clock.start_animation_with_underlying(clock_id, &config, Some(style), parent) {
-                    return None; // keyframes 未注册（喂入面无该名）
-                }
-                entries.insert(
-                    key.clone(),
-                    CssaEntry {
-                        anim_name: name,
-                        clock_id,
-                    },
-                );
-            }
-            let entry = entries.get(&key)?;
-            let clock_id = entry.clock_id;
-            for p in clock.tick(clock_id, now) {
+            let clock_id = ensure_anchored(&mut clock, &mut entries, world, identity, &name, style, parent, now)?;
+            // k240：sibling ctx 进 tick（关键帧端点 tree-counting 预折——
+            // `scale: 0.7 calc(0.2 * sibling-index())` 端点先折 `0.7 0.6`
+            // 再进 scale 双分量插值臂，截断面消除）。
+            for p in clock.tick_ctx(clock_id, now, sibling) {
                 if p.name != prop {
                     continue;
                 }
+                // k240：raw 回退臂/fill/单帧产物仍可能携叶（插值臂未覆盖的
+                // 属性形原样透传）→ 串级预折后进 canonicalize。
+                let raw = super::tree_counting::resolve_tree_counting_str(&p.value, sibling)
+                    .unwrap_or_else(|| p.value.clone());
                 // canonicalize：apply + gCS 串化往返（js_anim 共享——applier 未覆盖
                 // 或施前后串化恒等返 None 回落级联，零回归方向）。
-                if let Some(v) = canonicalize(prop, &p.value, style, None) {
+                if let Some(v) = canonicalize(prop, &raw, style, sibling) {
                     return Some(v);
                 }
             }
             None
         })
     })
+}
+
+/// 首咨询锚定辅助（r72 抽取，2026-11-24）：首咨询按 style.animation_* 字段
+/// start、同名不重锚（elapsed 自然推进）；动画名变更（harness 逐 at 换名）即
+/// 换代重锚。返回 clock_id；keyframes 未注册（喂入面无该名）→ None。
+/// [`query_core`] 与 pair 探针共享——锚定幂等（同轮先后调用不双 start：条目
+/// 已在且同名即直取 clock_id）。
+fn ensure_anchored(
+    clock: &mut AnimationClock,
+    entries: &mut HashMap<(World, String), CssaEntry>,
+    world: World,
+    identity: &str,
+    name: &str,
+    style: &ComputedStyle,
+    parent: Option<&ComputedStyle>,
+    now: f64,
+) -> Option<u64> {
+    let key = (world, identity.to_string());
+    let need_start = match entries.get(&key) {
+        Some(e) => e.anim_name != name,
+        None => true,
+    };
+    if need_start {
+        let clock_id = NEXT_CLOCK_ID.with(|cell| {
+            let v = cell.get();
+            cell.set(v + 1);
+            v
+        });
+        // 配置从 ComputedStyle animation-* 字段对位读取（管线
+        // start_from_computed_style 同映射）。current_time = now 锚 start：
+        // active_elapsed = (now - now) - delay = -delay，harness -50s 钉
+        // progress = 50/100 = 0.5（css-animations-1 §animations 负 delay）。
+        let config = AnimationConfig {
+            name: name.to_string(),
+            duration: style.animation_duration.first().copied().unwrap_or(0.0),
+            delay: style.animation_delay.first().copied().unwrap_or(0.0),
+            timing_function: style
+                .animation_timing_function
+                .first()
+                .cloned()
+                .unwrap_or(zero_css_parser::values::TimingFunctionValue::Ease),
+            iteration_count: style.animation_iteration_count.first().and_then(|v| *v),
+            direction: style
+                .animation_direction
+                .first()
+                .cloned()
+                .unwrap_or(AnimationDirectionValue::Normal),
+            fill_mode: style
+                .animation_fill_mode
+                .first()
+                .cloned()
+                .unwrap_or(AnimationFillModeValue::None),
+            current_time: now,
+            // 刀 ANIMCOMP S2：动画级合成操作（css-animations-2 §animation-composition；
+            // 单动画面 first 对位，空列表回落 replace）
+            composition: style
+                .animation_composition
+                .first()
+                .cloned()
+                .unwrap_or(AnimationCompositionValue::Replace),
+            underlying_values: std::collections::HashMap::new(),
+        };
+        // 刀 K1：parent 沿 gCS 读点（doc+styles 在场）传入——'inherit'
+        // 端点解析为父 computed（interpolation corpus CSS Animations
+        // 半面 50F 主靶）；None 回落 initial（E5 同式）。
+        if !clock.start_animation_with_underlying(clock_id, &config, Some(style), parent) {
+            return None; // keyframes 未注册（喂入面无该名）
+        }
+        entries.insert(
+            key.clone(),
+            CssaEntry {
+                anim_name: name.to_string(),
+                clock_id,
+            },
+        );
+    }
+    entries.get(&key).map(|e| e.clock_id)
+}
+
+/// KC-5-r72 pair 端点对咨询（handle 通道，2026-11-24）：锚定与 [`query_core`]
+/// 幂等共享（[`ensure_anchored`]），端点对自 clock 注册态纯读
+///（`peek_sizing_interp_pair`——零状态写，学习 2026-11-15）。折叠需求门同
+/// js_anim/transition lane：两端皆 LP 数值形 → None；裸关键字↔裸关键字 →
+/// None（spec 离散交既有 flip 通道）。
+pub(crate) fn query_sizing_interp_pair_for_handle(
+    handle: &str,
+    prop: &str,
+    style: &ComputedStyle,
+    parent: Option<&ComputedStyle>,
+) -> Option<(String, String, f64, Option<String>)> {
+    pair_core(World::View, handle, prop, style, parent)
+}
+
+/// KC-5-r72 pair 端点对咨询（selector 通道，k180 镜像）：静态 HTML fixture
+/// 元素（Gen 世界 selector 身份）gCS 命中路径同源端点对。锚定/t-math 与门集
+/// 同 handle 通道。
+pub(crate) fn query_sizing_interp_pair_for_sel(
+    sel: &str,
+    prop: &str,
+    style: &ComputedStyle,
+    parent: Option<&ComputedStyle>,
+) -> Option<(String, String, f64, Option<String>)> {
+    pair_core(World::Gen, sel, prop, style, parent)
+}
+
+/// pair 求值核（k180 抽取，View/Gen 双世界共享）。
+fn pair_core(
+    world: World,
+    identity: &str,
+    prop: &str,
+    style: &ComputedStyle,
+    parent: Option<&ComputedStyle>,
+) -> Option<(String, String, f64, Option<String>)> {
+    use super::computed_style_cache::{is_bare_sizing_keyword, is_calc_size_form, is_plain_lp_form};
+    if style.animation_name.is_empty() {
+        return None;
+    }
+    let now = MONOTONIC_START.elapsed().as_secs_f64();
+    let name = style
+        .animation_name
+        .iter()
+        .find(|n| !n.is_empty() && n.as_str() != "none")?
+        .clone();
+    CLOCK
+        .with(|clock_cell| {
+            ENTRIES.with(|entries| {
+                let mut clock = clock_cell.borrow_mut();
+                let mut entries = entries.borrow_mut();
+                let anchored = ensure_anchored(&mut clock, &mut entries, world, identity, &name, style, parent, now);
+                let clock_id = anchored?;
+                clock.peek_sizing_interp_pair(clock_id, prop, now)
+            })
+        })
+        .and_then(|(from, to, eased, u)| {
+            // k180：纯 LP 对跳过收窄——calc-size( 形端点不再视作「tick 已受理」
+            // （basis 依赖布局语境），涉入对放行交消费端域门。
+            // k183：合成面（u 在场）不受门——组合端点代数（consumer 层）重写
+            // 先于域判，kw 涉入组合对需先过重写（js_anim pair_core 同口径）。
+            // k184 追修：none 涉入对出 pair 域——none 非 calc-size 基
+            //（css-values-4 §calc-size basis 文法），离散对；串化层字面 echo
+            // 与 override 解析形分歧（stretch 捕获字面 "stretch" vs harness
+            // 端点解析 "0px"，interpolation max-width 页 CSA stretch→none
+            // 3 臂实证），回落 override 解析通道（b1 恒等）。
+            // k185：% 涉入 u=None 纯 LP 对出收窄（js_anim pair_core 同口径
+            // 同注释）——echo 通道无布局语境不解析 width/height used px，
+            // 交消费端整值解析折叠；纯 px 对保持收窄零漂移。
+            let kwish = |v: &str| is_bare_sizing_keyword(v) || v == "none";
+            let both_plain_lp = is_plain_lp_form(&from)
+                && !is_calc_size_form(&from)
+                && is_plain_lp_form(&to)
+                && !is_calc_size_form(&to)
+                && !from.contains('%')
+                && !to.contains('%');
+            if u.is_none()
+                && (both_plain_lp
+                    || (is_bare_sizing_keyword(&from) && is_bare_sizing_keyword(&to))
+                    || (kwish(&from) && kwish(&to)))
+            {
+                None
+            } else {
+                Some((from, to, eased, u))
+            }
+        })
 }

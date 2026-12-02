@@ -3376,7 +3376,9 @@ fn test_element_local_name_r11() {
         "createElementNS 限定名 localName 去 prefix"
     );
 
-    // 非 Element 节点 localName → null（spec Element 接口范围；Text/Comment/PI/Fragment 无 localName）。
+    // 非 Element 节点 localName → undefined（DOM spec：localName 是 Element 接口成员，
+    // Text/Comment 等非 Element 节点无此属性——刀66 已按 WPT historical 语义把 shim
+    // 从 null 改为 undefined，本钉测同步）。
     sandbox
         .execute(
             "globalThis.__tLn = document.createTextNode('x').localName;\
@@ -3385,13 +3387,13 @@ fn test_element_local_name_r11() {
         .unwrap();
     assert_eq!(
         sandbox.execute("String(globalThis.__tLn)").unwrap().value,
-        "null",
-        "Text 节点 localName = null"
+        "undefined",
+        "Text 节点 localName = undefined"
     );
     assert_eq!(
         sandbox.execute("String(globalThis.__cLn)").unwrap().value,
-        "null",
-        "Comment 节点 localName = null"
+        "undefined",
+        "Comment 节点 localName = undefined"
     );
 }
 
@@ -3983,14 +3985,15 @@ fn test_event_constants_none_capturing_at_target_bubbling_r23() {
         "R23 Event eventPhase 常量（Event/prototype/Event 实例/CustomEvent 实例 各 NONE=0/CAPTURING=1/AT_TARGET=2/BUBBLING=3）"
     );
 
-    // 常量不可枚举（spec DOM 原型属性非 enumerable，R10 一致——for-in 不污染 expando）。
+    // 常量 enumerable（WebIDL 常量 [[Enumerable]]: true——刀90 规范形开放；旧断言
+    // 「spec DOM 原型属性非 enumerable」为事实错误，钉过时订正循 r3046 先例）。
     sandbox
         .execute("globalThis.__enum = Object.keys(Event.prototype).filter(function(k){return ['NONE','CAPTURING_PHASE','AT_TARGET','BUBBLING_PHASE'].indexOf(k)>=0;}).length;")
         .unwrap();
     assert_eq!(
         sandbox.execute("String(globalThis.__enum)").unwrap().value,
-        "0",
-        "R23 eventPhase 常量不可枚举（Object.keys 不含，与 DOM 原型方法一致）"
+        "4",
+        "R23 eventPhase 常量 enumerable（Object.keys 含四常量，WebIDL [[Enumerable]]:true，刀90）"
     );
 }
 

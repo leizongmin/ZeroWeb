@@ -928,7 +928,9 @@ fn test_popover_api_r3071() {
         std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
     register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
 
-    // ① popover enumerated getter：auto→auto / manual→manual / ""→manual / invalid→manual / 无→null。
+    // ① popover enumerated getter：auto→auto / manual→manual / ""→auto（刀117：spec
+    // enumerated 空 value default = Auto，html/popover.html#the-popover-attribute）
+    // / invalid→manual / 无→null。
     sandbox
         .execute(
             "globalThis.__pa = document.getElementById('auto').popover;\
@@ -940,7 +942,7 @@ fn test_popover_api_r3071() {
         .unwrap();
     assert_eq!(sandbox.execute("globalThis.__pa").unwrap().value, "auto", "popover='auto' getter → 'auto'");
     assert_eq!(sandbox.execute("globalThis.__pm").unwrap().value, "manual", "popover='manual' getter → 'manual'");
-    assert_eq!(sandbox.execute("globalThis.__pe").unwrap().value, "manual", "popover='' getter → 'manual'（空串 enumerated 映射）");
+    assert_eq!(sandbox.execute("globalThis.__pe").unwrap().value, "auto", "popover='' getter → 'auto'（空串 enumerated 映射，刀117 spec empty value default = Auto）");
     assert_eq!(sandbox.execute("globalThis.__pb").unwrap().value, "manual", "popover='nonsense' getter → 'manual'（invalid 映射）");
     assert_eq!(sandbox.execute("globalThis.__pn").unwrap().value, "null", "无 popover 属性 getter → null（real browser 一致）");
 
@@ -979,8 +981,8 @@ fn test_popover_api_r3071() {
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__errNone").unwrap().value,
-        "InvalidStateError",
-        "非 popover 元素 showPopover → InvalidStateError"
+        "NotSupportedError",
+        "非 popover 元素 showPopover → NotSupportedError（刀110：check popover validity step 1，popover-attribute-basic「removed the popover attribute」钉面同形）"
     );
     assert_eq!(
         sandbox.execute("globalThis.__afterShow").unwrap().value,
@@ -989,8 +991,8 @@ fn test_popover_api_r3071() {
     );
     assert_eq!(
         sandbox.execute("globalThis.__errShown").unwrap().value,
-        "InvalidStateError",
-        "已 showing 再 showPopover → InvalidStateError"
+        "",
+        "已 showing 再 showPopover → 静默 no-op（刀110：spec validity 布尔 false 非 DOMException 不抛，hide-other 系 cleanup 面同形）"
     );
 
     // ④ hidePopover：未 showing → 静默 no-op（R5233：spec check popover validity 态不匹配返回
@@ -1123,7 +1125,7 @@ fn test_popover_target_activation_r3072() {
         "再次 click（toggle）→ 目标 popover 隐藏（toggle 事件 closed）"
     );
 
-    // ② popovertargetaction=show：click → show。已 showing 再 show → no-op（InvalidStateError 吞）。
+    // ② popovertargetaction=show：click → show。已 showing 再 show → no-op（刀110：showPopover 已 showing 静默 return）。
     sandbox
         .execute(
             "var p2log = [];\
@@ -1143,7 +1145,7 @@ fn test_popover_target_activation_r3072() {
     assert_eq!(
         sandbox.execute("globalThis.__showAgain").unwrap().value,
         r#"["open"]"#,
-        "已 showing 再 show → no-op（InvalidStateError 吞，无额外 toggle 事件）"
+        "已 showing 再 show → no-op（静默 return，无额外 toggle 事件）"
     );
 
     // ③ popovertargetaction=hide：click → hide。
@@ -1187,7 +1189,7 @@ fn test_popover_target_activation_r3072() {
     assert_eq!(
         sandbox.execute("globalThis.__notPopErr").unwrap().value,
         "",
-        "popovertarget 指向非 popover 元素 → click no-op（不抛，InvalidStateError 吞）"
+        "popovertarget 指向非 popover 元素 → click no-op（不抛，NotSupportedError 吞）"
     );
 
     // ⑤ 祖先链：click 按钮内部子节点（span）→ 找最近含 popovertarget 的祖先（button）触发（nearest-ancestor 语义）。
@@ -1388,6 +1390,247 @@ fn test_popover_target_idl_r3073() {
         sandbox.execute("globalThis.__invalid").unwrap().value,
         "toggle",
         "popoverTargetAction='bogus'（invalid）→ getter 映射 toggle"
+    );
+}
+
+#[test]
+fn test_popover_target_connectivity_k117g() {
+    // k117g：popoverTargetElement 显式引用 getter 连通门 shadow-including root 归一
+    // （HTML spec「get the attr-associated element」，common-dom-interfaces）。R3073
+    // ② 钉的是同链 parse 形组合（双方都挂初始 parse body 链——交集判定自然成立），
+    // 未钉「parse 形目标 × runtime 形 invoker」交叉组合：parse 产物祖先链顶是合成
+    // body 字面量（parentNode=null，R220 双树伪影），与 runtime appendChild 的 body
+    // 视图对象不同——交集恒空假断连（k111 引入连通门后 WPT
+    // shadow-dom/reference-target/tentative/property-reflection-idl-setters 225F 全
+    // 页 `expected Element but got null` 即此形态）。修＝交集 miss 后按 root 归一键
+    // 判定：顶层 BODY/HTML 字面量折到 ownerDocument，nodeType 9 即 document，其余
+    // 顶层（detached 目标 root=自身）直接做键。
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
+        "<html><body>\
+         <div id='kgHost'>host</div>\
+         <div id='kgCont'></div>\
+         </body></html>"
+            .to_string(),
+    ));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
+    let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+
+    // ① 交叉组合：parse 形初始 host × runtime createElement invoker——getter 必须回显
+    //    （k117g 修复面；k111 连通门在 R220 双树伪影下交集恒空误判断连）。
+    sandbox
+        .execute(
+            "var btn = document.createElement('button');\
+             document.body.appendChild(btn);\
+             var host = document.getElementById('kgHost');\
+             btn.popoverTargetElement = host;\
+             globalThis.__crossGet = String(btn.popoverTargetElement === host);\
+             globalThis.__crossAttr = String(btn.getAttribute('popovertarget'));",
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox.execute("globalThis.__crossGet").unwrap().value,
+        "true",
+        "parse 形 host × runtime 形 invoker：shadow-including root 归一后同 document → getter 回显（k117g）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__crossAttr").unwrap().value,
+        "",
+        "k117g 面不回归 k111 setter 契约：非 null set 仍写 popovertarget='' 内容属性"
+    );
+
+    // ② detached 目标：摘除后 shadow-including root = 自身 ≠ invoker root → getter null
+    //    （spec 显式引用断连语义保持；归一键对 detached 元素不折 ownerDocument）。
+    sandbox
+        .execute(
+            "var btn2 = document.createElement('button');\
+             document.body.appendChild(btn2);\
+             var h2 = document.createElement('div');\
+             document.body.appendChild(h2);\
+             btn2.popoverTargetElement = h2;\
+             globalThis.__detBefore = String(btn2.popoverTargetElement === h2);\
+             h2.remove();\
+             globalThis.__detAfter = String(btn2.popoverTargetElement);",
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox.execute("globalThis.__detBefore").unwrap().value,
+        "true",
+        "runtime×runtime 同 body 链：交集判定连通（k111 原语义保持）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__detAfter").unwrap().value,
+        "null",
+        "detached 目标（root=自身）→ getter null（spec 断连语义，k117g 归一不放宽）"
+    );
+}
+
+#[test]
+fn test_custom_element_upgrade_failure_k117h() {
+    // k117h：custom element 升级失败原型面分歧（spec custom-elements.html
+    // #upgrade-a-custom-element catch 段 + WPT 双页定谳）。**autonomous**（tag 不在
+    // HTML 元素接口表）升级抛错 → 所有升级面对称回滚 HTMLUnknownElement 面
+    //（WPT upgrade-custom-element-error-event createElement 形 + parser-fallsback-
+    // to-unknown-element parse 形双钉）；**customized built-in**（tag 在表）升级
+    // 抛错 → 不回滚（保留已置换 custom 原型，WPT customized-built-in-constructor-
+    // exceptions parse 形 `<video is>` 钉 instanceof MyCustomVideo true）。附加面：
+    // ctor return 非 Element object 视同 throw 进失败臂（parser-fallsback return
+    // Text/non-Element 双钉）；失败异常经 window error 事件上报（event.error 承载）。
+    // k111 暗雷（s10k133）同域：升级失败上报 target 须定向 definition realm——
+    // 主文档 define 无 realm 印记走主窗路径，本钉只验主窗事件面（iframe realm
+    // 定向由 WPT 常驻 corpus upgrade-custom-element-error-event 2P 守护）。
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
+        "<html><body>\
+         <my-walk-thr></my-walk-thr>\
+         <video is='vid-walk-thr' id='vidWalkThr'></video>\
+         </body></html>"
+            .to_string(),
+    ));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
+    let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+
+    // ① autonomous parse 形升级抛错 → walk 面回滚 HTMLUnknownElement（②）；③
+    //    customized parse 形升级抛错 → 保留 MyVideo 原型（不回滚）。
+    let out = sandbox
+        .execute(
+            "var parts = [];\
+             self.addEventListener('error', function (ev) {\
+               parts.push('err:' + (ev.error instanceof Error));\
+             });\
+             class WalkThr extends HTMLElement { constructor() { super(); throw new Error('walk-boom'); } }\
+             customElements.define('my-walk-thr', WalkThr);\
+             var wEl = document.querySelector('my-walk-thr');\
+             parts.push('walk:' + (wEl instanceof HTMLUnknownElement));\
+             class VidThr extends HTMLVideoElement { constructor() { super(); throw new Error('vid-boom'); } }\
+             customElements.define('vid-walk-thr', VidThr, { extends: 'video' });\
+             var vEl = document.getElementById('vidWalkThr');\
+             parts.push('vidCustom:' + (vEl instanceof VidThr));\
+             parts.push('vidBuiltin:' + (vEl instanceof HTMLVideoElement));\
+             // ④ autonomous createElement 升级抛错 → createElement 面回滚（对称）。
+             class CreateThr extends HTMLElement { constructor() { super(); throw new Error('create-boom'); } }\
+             customElements.define('my-create-thr', CreateThr);\
+             var cEl = document.createElement('my-create-thr');\
+             parts.push('create:' + (cEl instanceof HTMLUnknownElement));\
+             // ⑤ ctor return 非 Element object → 视同 throw 失败臂（unknown 面）。
+             class RetText extends HTMLElement { constructor() { super(); return document.createTextNode('x'); } }\
+             customElements.define('my-ret-text', RetText);\
+             var rEl = document.createElement('my-ret-text');\
+             parts.push('retText:' + (rEl instanceof HTMLUnknownElement));\
+             parts.join('|');",
+        )
+        .unwrap()
+        .value;
+    // 实际 9 段＝4 次升级失败各自**同步**派发 error 事件（_zwReportListenerError
+    // 在升级失败臂内联调用，spec #upgrade-a-custom-element catch 段同步 report），
+    // 4 个 err:true 即 event.error instanceof Error 的逐相证据。
+    assert_eq!(
+        out,
+        "err:true|walk:true|err:true|vidCustom:true|vidBuiltin:true|err:true|create:true|err:true|retText:true",
+        "k117h 升级失败原型面：autonomous walk/createElement 对称回滚 unknown、customized 保留 custom 原型、ctor return 非 Element 视同 throw、每相升级失败同步派发 error 事件（event.error 承载）"
+    );
+}
+
+#[test]
+fn test_custom_element_ctor_return_override_k119() {
+    // k119：ctor return-override 构造/升级分流（spec custom-elements.html
+    // #upgrade-a-custom-element 步 10.4「If SameValue(constructResult, element) is
+    // false, then throw a TypeError」＋ #concept-create-element parser token 同步
+    // 构造面返回同名元素合法——WPT parser-uses-constructed-element 双 test 钉）。
+    // 分流判据：define 两阶段 walk（_k119WalkEntry）＋非 cbi＋同名（lowercase）＋
+    // 非 HTMLUnknownElement face＋HTML ns＋候选树序晚于 define script；否则恒
+    // TypeError 进 k117h 失败臂。**宿主 execute 无 currentScript → entry 的
+    // _k119DefScript 为 null → 树序判据恒 false → 本钉只守护 strict（TypeError）
+    // 臂与 cbi/svg ns 门；「同名 override 放行＋树内 replace」create 臂由 WPT
+    // 常驻 corpus parser-uses-constructed-element 2P 守护（runner 逐脚本模型有
+    // currentScript）。**svg ns 门（#look-up-a-custom-element-definition 步 2）＋
+    // part05 原型路由 SVGElement 回落由 ④ 钉＋corpus
+    // parser-custom-element-in-foreign-content 双护。
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
+        "<html><body>\
+         <my-ret-ov-walk></my-ret-ov-walk>\
+         <video is='vid-ret-ov' id='vidRetOv'></video>\
+         <my-ret-text-walk></my-ret-text-walk>\
+         <svg><zz-svg-ret id='svgRet'></zz-svg-ret></svg>\
+         </body></html>"
+            .to_string(),
+    ));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
+    let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+
+    let out = sandbox
+        .execute(
+            "var parts = [];\
+             self.addEventListener('error', function (ev) {\
+               parts.push('err:' + (ev.error instanceof Error));\
+             });\
+             // 异名已升级元素（供 ①② 的 return-override 载体）。
+             customElements.define('my-other-ce', class Other extends HTMLElement {});\
+             var otherUp = document.createElement('my-other-ce');\
+             // ① walk 升级面 ctor return 异名元素：同名判据 false → 恒 TypeError →\
+             //    失败臂回滚 HTMLUnknownElement（宿主无 currentScript，create 臂\
+             //    同名放行由 WPT parser-uses-constructed-element 守护）。
+             class RetOvWalk extends HTMLElement { constructor() { super(); return otherUp; } }\
+             customElements.define('my-ret-ov-walk', RetOvWalk);\
+             var wEl = document.querySelector('my-ret-ov-walk');\
+             parts.push('walkUnknown:' + (wEl instanceof HTMLUnknownElement));\
+             // ② cbi 升级面 ctor return 异名元素：isCustomizedBuiltIn 门先拦 →\
+             //    TypeError → cbi 失败臂不回滚（k117h 定谳，custom 原型保留）。
+             class VidRetOv extends HTMLVideoElement { constructor() { super(); return otherUp; } }\
+             customElements.define('vid-ret-ov', VidRetOv, { extends: 'video' });\
+             var vEl = document.getElementById('vidRetOv');\
+             parts.push('vidCustom:' + (vEl instanceof VidRetOv));\
+             // ③ walk 升级面 ctor return Text（非 Element object）：nodeType 判据\
+             //    false → TypeError → unknown 回滚（k117h ⑤ 的 walk 面对称版）。
+             class RetTextWalk extends HTMLElement { constructor() { super(); return document.createTextNode('t'); } }\
+             customElements.define('my-ret-text-walk', RetTextWalk);\
+             customElements.define('zz-svg-ret', class SvgRet extends HTMLElement { constructor() { super(); } });\
+             var tEl = document.querySelector('my-ret-text-walk');\
+             parts.push('textWalkUnknown:' + (tEl instanceof HTMLUnknownElement));\
+             // ④ svg 子树 hyphen tag 有 define：ns 门不升级（instanceof RetClass\
+             //    false）＋ part05 原型路由回落 SVGElement.prototype。
+             var sEl = document.getElementById('svgRet');\
+             parts.push('svgNotUp:' + (sEl instanceof (customElements.get('zz-svg-ret'))));\
+             parts.push('svgProto:' + (sEl instanceof SVGElement));\
+             parts.join('|');",
+        )
+        .unwrap()
+        .value;
+    assert_eq!(
+        out,
+        "err:true|walkUnknown:true|err:true|vidCustom:true|err:true|textWalkUnknown:true|svgNotUp:false|svgProto:true",
+        "k119 return-override 分流：walk/cbi/Text 三 upgrade 面恒 TypeError（宿主无 currentScript 树序判据 false）且每相同步 error 上报、cbi 失败臂不回滚、svg ns 门不升级＋原型路由 SVGElement（create 臂同名放行由 WPT corpus 守护）"
     );
 }
 

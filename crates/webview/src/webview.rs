@@ -58,6 +58,10 @@ pub use pointer_lock::{LockedButtonPhase, PointerLockState};
 
 static NEXT_WEBVIEW_ID: AtomicU64 = AtomicU64::new(1);
 static NEXT_IN_PROCESS_FETCH_EVENT_ID: AtomicU64 = AtomicU64::new(1);
+/// 刀 GENFAM 电池 A/B 烙印（b0 剥 face 时随父版消失；零引用，`#[used]` 保证
+/// rodata 携带勿 deref）——电池判别只认代码字面 ASCII（VRL_STACK_FACE_MARKER 先例）。
+#[used]
+pub(crate) static GENFAM_FACE_MARKER: &str = "GENFAM quoted-generic-alias-split";
 const MAX_SERVICE_WORKER_SCRIPT_BYTES: usize = 16 * 1024 * 1024;
 /// 可反传 body cancel 的在册 in-process fetch 事件上限（FIFO 淘汰）。
 const SERVICE_WORKER_FETCH_EVENT_REGISTRY_CAP: usize = 256;
@@ -610,6 +614,11 @@ pub struct WebView {
     /// `rect_bridge::LayoutRectSnapshot` 承担；进程内 webview 此前无该桥（gBCR 恒零
     /// rect），testharness 用例的 `getBoundingClientRect`/MouseEvent offsetX 计算不可用。
     layout_rect_snapshot: zero_engine::rect_bridge::LayoutRectSnapshot,
+    /// k217：共享 scrollable-overflow snapshot（scroll container NodeId → (scrollWidth,
+    /// scrollHeight)）——render/apply 后 `refresh_layout_rect_snapshot` 从 HitTestCache
+    /// 聚合填充（css-overflow-3 §scrollable），进程内 `__zw_getScrollOverflowArea` 回调读。
+    /// 未填/未命中 → shim 回落 client 近似（零回归）。
+    scroll_overflow_snapshot: zero_engine::rect_bridge::ScrollOverflowSnapshot,
     /// uievents-compat M3 尾簇 4：runner 探测环上一次结构性刷新的 shim html 基线
     /// （`refresh_if_html_changed` 差分基线——remove→re-append 的净零变更须经历两个
     /// 状态各刷新一次，cached_html 等值判定会漏掉回程）。
@@ -953,6 +962,7 @@ impl WebView {
             dom_html_bridge: None,
             applying_mutations: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             layout_rect_snapshot: zero_engine::rect_bridge::new_layout_rect_snapshot(),
+            scroll_overflow_snapshot: zero_engine::rect_bridge::new_scroll_overflow_snapshot(),
             runner_probe_html: None,
             http_client,
             js_sandbox,
@@ -1492,10 +1502,18 @@ impl WebView {
     /// gBCR 回调读到最新几何）。无缓存布局时清空（快照与布局一致性优先）。
     fn refresh_layout_rect_snapshot(&mut self) {
         let snapshot = self.layout_rect_snapshot.clone();
+        let scroll_snapshot = self.scroll_overflow_snapshot.clone();
         if let Some(cache) = self.pipeline.build_hit_test_cache() {
             cache.fill_layout_rect_snapshot(&snapshot);
+            // k217：同点聚合 scrollable overflow 表（scrollWidth/Height 真值面，
+            // css-overflow-3 §scrollable）——kill-switch `ZW_SCROLL_OVERFLOW=0` 时
+            // fill 产空表（shim 回落 client 近似）。
+            cache.fill_scroll_overflow_snapshot(&scroll_snapshot);
         } else if let Ok(mut map) = snapshot.lock() {
             map.clear();
+            if let Ok(mut smap) = scroll_snapshot.lock() {
+                smap.clear();
+            }
         }
     }
 
@@ -2281,7 +2299,29 @@ impl WebView {
             }
         };
         for (family, sources, weight, is_italic, stretch, size_adjust, features, variations, unicode_ranges) in faces {
-            let Some(src) = sources.first() else {
+            // 源选择与 async_load live 路径同径（.ttf/.otf → .woff → first）：
+            // `local(…)` 项无扩展名自然落选，取首个 url 载荷——此前 first() 直取
+            // local 项当 URL fetch 必败 → 整条 face 未注册（generic-family-keywords
+            // quoted 臂全灭根因之一）。
+            // https://drafts.csswg.org/css-fonts-4/#descdef-font-face-src
+            let Some(src) = sources
+                .iter()
+                .find(|src| {
+                    src.to_ascii_lowercase()
+                        .split('?')
+                        .next()
+                        .is_some_and(|url| url.ends_with(".ttf") || url.ends_with(".otf"))
+                })
+                .or_else(|| {
+                    sources.iter().find(|src| {
+                        src.to_ascii_lowercase()
+                            .split('?')
+                            .next()
+                            .is_some_and(|url| url.ends_with(".woff"))
+                    })
+                })
+                .or_else(|| sources.first())
+            else {
                 continue;
             };
             let abs = match base.as_ref().and_then(|b| b.join(src).ok()) {
@@ -2305,7 +2345,19 @@ impl WebView {
                     if let Some(scale) = size_adjust {
                         loader.register_font_size_adjust(id, scale);
                     }
-                    for alias in zero_render_foundation::font::font_face_aliases(&family, weight, is_italic, stretch) {
+                    // css-fonts-4 #descdef-font-family：generic 名（quoted 声明
+                    // 合法）的 alias 键带引号注册——与 build_font_resolver 的
+                    // generic 映射基础键隔离：unquoted 引用恒查 generic 映射、
+                    // quoted 引用经带引号键命中 alias face（quoted-generic-ignored
+                    // reftest 语义 R3249-F + generic-family-keywords quoted 臂）。
+                    let alias_family = if zero_render_foundation::font::is_generic_family_keyword(&family) {
+                        format!("\"{family}\"")
+                    } else {
+                        family.clone()
+                    };
+                    for alias in
+                        zero_render_foundation::font::font_face_aliases(&alias_family, weight, is_italic, stretch)
+                    {
                         loader.register_family_alias(&alias, id);
                     }
                 }
@@ -3091,9 +3143,16 @@ impl WebView {
         self.pipeline.hit_test_element(x, y)
     }
 
-    /// 构建主线程命中测试快照（与最近一次渲染一致）。
-    pub fn build_hit_test_cache(&self) -> Option<zero_engine::HitTestCache> {
+    /// 构建主线程命中测试快照（与最近一次渲染一致）。T102：返回 `Arc` 共享句柄
+    /// （pipeline 复用槽命中时与上一次发布共享同一快照，深拷消失）。
+    pub fn build_hit_test_cache(&self) -> Option<std::sync::Arc<zero_engine::HitTestCache>> {
         self.pipeline.build_hit_test_cache()
+    }
+
+    /// T102：最近一次 [`Self::build_hit_test_cache`] 是否命中复用槽（publish
+    /// assemble 遥测读数）。
+    pub fn pipeline_hit_test_last_reuse(&self) -> bool {
+        self.pipeline.hit_test_last_reuse()
     }
 
     /// 抓取 URL 文本资源（用于外链脚本等）。
@@ -3327,6 +3386,13 @@ impl WebView {
                     &page_url,
                     &self.canvas_registry,
                     Some(&self.layout_rect_snapshot),
+                );
+                // k217：scrollWidth/Height 真值面回调（shim 先探，未命中回落 client 近似）。
+                Self::register_scroll_overflow_bridge(
+                    &self.scroll_overflow_snapshot,
+                    &dom_html,
+                    &self.handle_selector_forward,
+                    &mut **sandbox,
                 );
                 Self::register_identity_bridge_callback(&self.selector_handle_map, &mut **sandbox);
                 Self::register_pointer_lock_state_callback(&self.pointer_lock, &mut **sandbox);
@@ -4057,6 +4123,13 @@ impl WebView {
                 &self.canvas_registry,
                 Some(&self.layout_rect_snapshot),
             );
+            // k217：scrollWidth/Height 真值面回调（shim 先探，未命中回落 client 近似）。
+            Self::register_scroll_overflow_bridge(
+                &self.scroll_overflow_snapshot,
+                &dom_html,
+                &self.handle_selector_forward,
+                &mut **sandbox,
+            );
             // js-dom M3 R100：selector→handle 反查回调——JS 侧 query 命中后按唯一选择器
             // 反查「本元素是否是 createElement 建立的 handle 节点」，命中则包装回原
             // handle proxy（identity 统一，见 WebView.selector_handle_map 文档）。
@@ -4257,6 +4330,13 @@ impl WebView {
             &page_url,
             &self.canvas_registry,
             Some(&self.layout_rect_snapshot),
+        );
+        // k217：scrollWidth/Height 真值面回调（shim 先探，未命中回落 client 近似）。
+        Self::register_scroll_overflow_bridge(
+            &self.scroll_overflow_snapshot,
+            &dom_html,
+            &self.handle_selector_forward,
+            &mut **sandbox,
         );
         Self::register_identity_bridge_callback(&self.selector_handle_map, &mut **sandbox);
         Self::register_pointer_lock_state_callback(&self.pointer_lock, &mut **sandbox);
@@ -4614,11 +4694,24 @@ impl WebView {
                     //（frame-src/navigation 面）。被阻止 → __zw_fetch_error（fetch
                     // promise reject / XHR error 语义）+ violation 入共享队列（run 尾
                     // document 站派发——回调为同步原生栈，不能重入执行 JS）。
+                    // 刀㉖：script 车道分流（wire arg 12 = 'script'，part03 s110 臂前置
+                    // 旗标，part01 impl 头一次性捕获透传）——CSP3 fetch 指令映射：元素
+                    // 发起的 script 取归 script-src 族（fallback default-src）而非
+                    // connect-src（connect 面只覆盖 fetch/XHR/WS/beacon/eventsource）。
+                    // 语料 trusted-types-report-only 实证：connect-src 'none' 页动态
+                    // script.src 后设取归错门 → 违规假阳性破坏 csp-violations helper
+                    // 收集契约。检查类别替换而非跳过（信任边界不移除）；nonce 缺席
+                    //（wire 无元素 nonce 槽）＝无 nonce 放行面近似，FIXME 后续补槽。
+                    // https://www.w3.org/TR/CSP3/#directive-script-src-elem
+                    let is_script_lane = args.get(12).is_some_and(|value| value == "script");
                     if connect_csp_active && !is_navigation {
                         let abs = zero_engine::resolve_document_url(&page_url, &url);
-                        if let Some(ctx) = connect_csp_ctx.as_ref()
-                            && let Some(violation) = ctx.check_connect(&abs)
-                        {
+                        let check_result = match connect_csp_ctx.as_ref() {
+                            Some(ctx) if is_script_lane => ctx.check_script(None, None, Some(&abs)),
+                            Some(ctx) => ctx.check_connect(&abs),
+                            None => None,
+                        };
+                        if let Some(violation) = check_result {
                             if let Ok(mut queue) = connect_violations.lock() {
                                 queue.push(PendingCspStyleViolation {
                                     effective_directive: violation.effective_directive,
@@ -4845,23 +4938,61 @@ impl WebView {
                     }
                 }
             });
+        // 刀㊽（s10k49）：运行时共享 import map 槽——静态首图 seed，动态 importmap
+        // 型脚本（shim part03 注册臂 → __zwRegisterImportmap）依序 merge。三
+        // resolver（下方 import.meta.resolve / shim __zw_compile_module / V8 原生
+        // 动态 import）改在调用时点读本槽——注册同步完成于 prepare，同任务后续
+        // import 即可见（006 two-importmaps 面两图两键判据）。
+        // https://html.spec.whatwg.org/multipage/webappapis.html#registering-an-import-map
+        let runtime_import_map =
+            std::sync::Arc::new(std::sync::Mutex::new(page_import_map.clone().unwrap_or_default()));
         // s254：import.meta.resolve 宿主回调——HTML import.meta.resolve()：入参 ToString
         // 在 JS 桥完成后走 resolve a module specifier 全算法（map 命中 → 映射 URL 绝对
         // 化；URL-like 未命中 → asURL 回退）。返空 = resolution failure（裸说明符未映射/
-        // 阻断）→ JS 桥抛 TypeError。
+        // 阻断）→ JS 桥抛 TypeError。刀㊽：map 改读运行时共享槽（调用时点快照）。
         // https://html.spec.whatwg.org/multipage/webappapis.html#dom-import-meta-resolve
-        let map_resolve = page_import_map.clone();
+        let map_resolve = std::sync::Arc::clone(&runtime_import_map);
         sandbox.register_callback(
             "__zw_importmap_resolve",
             Box::new(move |args| {
                 let spec = args.first().map(String::as_str).unwrap_or("");
                 let base = args.get(1).map(String::as_str).unwrap_or("about:blank");
-                let empty = zero_script_sandbox::ImportMap::default();
-                let map = map_resolve.as_ref().unwrap_or(&empty);
+                let map = map_resolve.lock().map(|g| g.clone()).unwrap_or_default();
                 match map.resolve(spec, base) {
                     zero_script_sandbox::ImportMapResolution::Resolved(url) => resolve_document_url(base, &url),
                     zero_script_sandbox::ImportMapResolution::Miss
                     | zero_script_sandbox::ImportMapResolution::Blocked => String::new(),
+                }
+            }),
+        );
+        // 刀㊽（s10k49）：__zwRegisterImportmap——shim importmap 型 prepare 臂
+        //（part03 s10k49 拦截臂）注册入口。体文本已过 TT 门/CSP 门（变换后 JSON）；
+        // parse 失败 → 返 ''（shim 臂按失败派元素 error）；成功 merge 进共享槽并
+        // 返 '1'。多张 importmap 依序合并、同键后注册覆盖（registering an import
+        // map 的 merge 语义）。基址取注册时点页面 URL（同静态 parse 口径）。
+        // https://html.spec.whatwg.org/multipage/webappapis.html#registering-an-import-map
+        let map_register = std::sync::Arc::clone(&runtime_import_map);
+        let base_register = self.current_url.clone();
+        sandbox.register_callback(
+            "__zwRegisterImportmap",
+            Box::new(move |args| {
+                let json = args.first().map(String::as_str).unwrap_or("");
+                let parsed = zero_script_sandbox::ImportMap::parse_from_page(
+                    json,
+                    base_register.as_deref().unwrap_or("about:blank"),
+                );
+                match parsed {
+                    Ok(map) => match map_register.lock() {
+                        Ok(mut slot) => {
+                            slot.merge(map);
+                            "1".to_string()
+                        }
+                        Err(_) => String::new(),
+                    },
+                    Err(e) => {
+                        tracing::warn!("invalid dynamic import map ignored: {e}");
+                        String::new()
+                    }
                 }
             }),
         );
@@ -4884,7 +5015,7 @@ impl WebView {
             // 对未缓存 spec 调此回调。fetch 源经 fetcher + compile_dependency_iife（imports 空存根，transitive
             // fetch defer）→ 返 IIFE（__zw_load_module eval 为 namespace）。browser/renderer 多进程模式各自注册
             //（http fetch + collect_module_deps 递归）；本进程内路径用 fetcher + 单层 imports 空存根。
-            let map_compile = page_import_map.clone();
+            let map_compile = std::sync::Arc::clone(&runtime_import_map);
             // s413：声明式 CSS module map 穿动态 import shim 回调（Arc clone，'static）。
             let decl_compile = std::sync::Arc::clone(&decl_css_modules);
             // s373：module 变体负例通道——scoped 形态（回调窗 scope 转借 parse gate，
@@ -4899,14 +5030,17 @@ impl WebView {
             sandbox.register_scoped_callback(
                 "__zw_compile_module",
                 Box::new(move |scope, args| {
-                    zw_compile_module_shim_body(args, &fetcher_compile, &map_compile, &decl_compile, Some(scope))
+                    // 刀㊽：map 调用时点读共享槽（快照 clone 小表零成本）。
+                    let map_snapshot = map_compile.lock().map(|g| g.clone()).unwrap_or_default();
+                    zw_compile_module_shim_body(args, &fetcher_compile, &Some(map_snapshot), &decl_compile, Some(scope))
                 }),
             );
             #[cfg(not(feature = "v8"))]
             sandbox.register_callback(
                 "__zw_compile_module",
                 Box::new(move |args| {
-                    zw_compile_module_shim_body(args, &fetcher_compile, &map_compile, &decl_compile, None)
+                    let map_snapshot = map_compile.lock().map(|g| g.clone()).unwrap_or_default();
+                    zw_compile_module_shim_body(args, &fetcher_compile, &Some(map_snapshot), &decl_compile, None)
                 }),
             );
             // s88：V8 原生动态 import() 解析器（classic 上下文——eval 字符串/Function
@@ -4925,7 +5059,7 @@ impl WebView {
             // s254：原生通道 import map 应用（shim __zw_compile_module 同形）。
             // s260：Blocked → 返空串 → v8_runtime TypeError reject
             //（与 CSP violation 拒绝同通道；不回退 parent-join）。
-            let map_native = page_import_map.clone();
+            let map_native = std::sync::Arc::clone(&runtime_import_map);
             // s413：声明式 CSS module map 穿 V8 原生 resolver（Arc clone，'static）。
             let decl_native = std::sync::Arc::clone(&decl_css_modules);
             sandbox.set_dynamic_import_resolver(std::sync::Arc::new(
@@ -4933,7 +5067,10 @@ impl WebView {
                     if spec.is_empty() {
                         return String::new();
                     }
-                    let Some(spec_eff) = apply_import_map(&map_native, parent, spec) else {
+                    // 刀㊽：map 调用时点读共享槽（动态 importmap 注册同任务后续
+                    // import 即可见）。
+                    let map_snapshot = map_native.lock().map(|g| g.clone()).unwrap_or_default();
+                    let Some(spec_eff) = apply_import_map(&Some(map_snapshot), parent, spec) else {
                         return String::new();
                     };
                     let abs = resolve_document_url(parent, &spec_eff);
@@ -4995,6 +5132,38 @@ impl WebView {
                     contract
                 },
             ));
+            // 刀㉘（s10k28）：动态内联脚本 CSP script-src-elem 检查桥（shim part03
+            // prepare 运行期门调用）——nonce/hash/URL 语义同解析侧检查点（M2-s1
+            // check_script）。返 '1' 放行；阻止返打包违规
+            // `"0\u{1f}<directive>\u{1f}<policy>\u{1f}<blockedURI>"`，由 shim 侧入
+            // setTimeout(0) task FIFO 派发（与 TT sink/connect-src 违规同队列——
+            // csp-violations helper 以 connect-src 为收集边界、violations 保序，
+            // run 尾共享队列派发会晚于该边界致 helper 断言 0 违规）。无政策时
+            // check_script 返 None 恒放行（零路径变化）。
+            // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+            let csp_inline_ctx = self.security_context.clone();
+            sandbox.register_callback(
+                "__zwCspInlineScriptAllowed",
+                Box::new(move |args: &[String]| -> String {
+                    let nonce = args.first().map(String::as_str).unwrap_or("");
+                    let code = args.get(1).map(String::as_str).unwrap_or("");
+                    let nonce_opt = if nonce.is_empty() { None } else { Some(nonce) };
+                    // hash 源＝变换后执行体原文（不 trim——与解析侧 raw_text 口径同源，
+                    // script-text-modifications-csp pin 实证）。
+                    let hash = if code.is_empty() {
+                        None
+                    } else {
+                        Some(zero_security::csp::script_hash_sha256_base64(code))
+                    };
+                    match csp_inline_ctx.check_script(nonce_opt, hash.as_deref(), None) {
+                        None => "1".to_string(),
+                        Some(violation) => format!(
+                            "0\u{1f}{}\u{1f}{}\u{1f}{}",
+                            violation.effective_directive, violation.original_policy, violation.blocked_uri
+                        ),
+                    }
+                }),
+            );
             // s250：__zw_compile_inline_module（动态内联 module prepare）——shim 动态
             // 插入 type=module 内联脚本（s109 FIXME 收口）按静态面同链编译：属性校验
             //（s105）→ 静态 import 收集（s107 带属性）→ 依赖图递归（is_dep=true，s103
@@ -5172,7 +5341,19 @@ impl WebView {
                 _ => script_csp_info
                     .get(script_index)
                     .and_then(|info| info.inlined_src.clone())
-                    .map(|src| resolve_document_url(self.current_url.as_deref().unwrap_or("about:blank"), &src)),
+                    .map(|src| {
+                        // 刀㊺c（wptfyi-dom s10k53）：s367 同款双形态归一——runner 投递
+                        // data-inline = 语料根相对裸路径，页相对解析 → 页目录下再拼一级
+                        // case_dir = sourceURL 路径翻倍（S3 违规位置 sourceFile 断言
+                        // 实证：期望 .../trusted-types/support/x.js 实测 doubled）。
+                        // 取回内联页（绝对 URL 形）原样解析。
+                        let normalized = if src.contains("://") || src.starts_with('/') {
+                            src
+                        } else {
+                            format!("/{src}")
+                        };
+                        resolve_document_url(self.current_url.as_deref().unwrap_or("about:blank"), &normalized)
+                    }),
             };
             let mc_script_fetch_src: Option<String> = if self.config.mixed_content_enforcement {
                 let external_src = match &script {
@@ -5214,8 +5395,17 @@ impl WebView {
                     _ => None,
                 };
                 // s261：内联投递页面脚本按 data-inline 原始 src 检查（外链语义面）。
-                let inlined_src = info.and_then(|i| i.inlined_src.as_deref());
-                match external_src.or(inlined_src) {
+                // 刀㊺c：s367 同款双形态归一——runner 投递 = 语料根相对裸路径 →
+                // root-absolute（页相对解析使检查 URL 路径翻倍）；页相对外链 src
+                // 原样（真 attr 形已按文档基正确）。
+                let inlined_src = info.and_then(|i| i.inlined_src.as_deref()).map(|src| {
+                    if src.contains("://") || src.starts_with('/') {
+                        src.to_string()
+                    } else {
+                        format!("/{src}")
+                    }
+                });
+                match external_src.or(inlined_src.as_deref()) {
                     Some(src) => {
                         let base = self.current_url.as_deref().unwrap_or("about:blank");
                         let abs = resolve_document_url(base, src);
@@ -5565,6 +5755,36 @@ impl WebView {
             let url = module_dep_base
                 .clone()
                 .unwrap_or_else(|| self.current_url.as_deref().unwrap_or("about:blank").to_string());
+            // 刀㊾（s10k50）：armed 页（TT enforced／meta-RO／meta script-src 无
+            // 'unsafe-eval'，三臂条件同 part14 装置）交付体文本变换——runner 车道
+            // 脚本文本取自原始 HTML（extract_page_scripts_sched），part03 prepare
+            // 钩只及 shim 车道（动态插入/钉测域）；体求值前经沙箱门改写裸 eval
+            // 调用点（语法 callee 保持原生 eval＝直接性保形本体，三 face 见 part14
+            // __zwTtEvalArg；旧刀㉙ 全包装为运行时全局拦不限车道，arg-transform 形
+            // 必须逐车道落点）。装置先行（幂等＋meta 指纹重扫——动态注入 meta 于
+            // 交付时点生效，与 6152 前缀臂同条件双保险）；armed 查询单独 execute
+            //（非 armed 页零额外传串）。SRI 完整性（上方）与 inline CSP hash（shim
+            // prepare k28）判定对象保持变换前交付体；变换 parse 中性（只插标识符
+            // 包裹），module 预检/import 提取不受扰。fail-safe：变换异常/空返交付
+            // 原文＝armed 页该文本退未门控域（FIXME 边界，语料 eval 页全裸形扫描
+            // 无异常路径）。
+            // https://w3c.github.io/webappsec-trusted-types/dist/spec/#eval-dom
+            let _ = sandbox.execute("globalThis.__zwMaybeInstallEvalGate&&globalThis.__zwMaybeInstallEvalGate();");
+            let code = if sandbox
+                .execute("globalThis.__zwEvalArgArmed===true")
+                .map(|r| r.value == "true")
+                .unwrap_or(false)
+            {
+                match sandbox.execute(&format!(
+                    "globalThis.__zwEvalArgTransform('{}')",
+                    escape_js_string(&code)
+                )) {
+                    Ok(r) if !r.value.is_empty() => r.value,
+                    _ => code,
+                }
+            } else {
+                code
+            };
             let mut full = if is_module {
                 // s105（html-semantics-compat）：import attributes 静态校验（parse 面，
                 // 先于图收集——属性键 SyntaxError 优先于 specifier 解析错误的 TypeError，
@@ -5611,7 +5831,9 @@ impl WebView {
                 // 导入全数 compile error；WPT focus-reset basic/multiple-intercept 首证）。递归收集
                 // （transitive deps 一并入册）；单 spec 失败回落空存根（保旧「不阻塞模块 body 执行」语义）。
                 // s254：页面 import map 入册——静态依赖收集的 resolve_registered_specifier
-                // map 阶段生效（多进程宿主 js_worker 同形态）。
+                // map 阶段生效（多进程宿主 js_worker 同形态）。刀㊽注：保持页载
+                // 快照——动态 importmap 注册只入运行时共享槽（三动态 resolver），
+                // 静态图收集未接（FIXME 随实证簇接入；语料无静态图×动态注册目标）。
                 if let Some(map) = &page_import_map {
                     registry.set_import_map(map.clone());
                 }
@@ -5836,19 +6058,24 @@ impl WebView {
                     )
                 }
             };
-            // security-hardening M2-s6：eval 门禁 per-script 作用域（非 harness 脚本
-            // 执行前后装/卸 eval/Function 包装——harness/shim 自身经 new Function
+            // security-hardening M2-s6：Function 门禁 per-script 作用域（非 harness
+            // 脚本执行前后装/卸 Function Proxy——harness/shim 自身经 new Function
             // 运行，持久包装会折断装配链；violation 入 connect 共享队列——run 尾
             // document 站派发；v8 crate 无 codegen 写入面，shim 层实现）。
+            // 刀㉙（s10k29）：eval 包装半边退役——页面 eval 面由 SHIMW universal
+            // eval 门（part14 §5.5）持久接管（TT face ＋ CSP face ＋ native 透传
+            // 三域收敛；该门读 `__zwCspEvalBlockedQuery` 决策回调，无派发副作用）。
+            // Function Proxy 半边保留：`__zwCspEvalBlocked` 零参调用形态＝决策＋
+            // 违规入队一体（构造器 CSP 违规无语料 sample 断言面，沿用）。
             let eval_wrap_active =
                 eval_blocked_snapshot.is_some() && !script_csp_info.get(script_index).is_some_and(|i| i.zw_harness);
             if eval_wrap_active {
                 let _ = sandbox.execute(
-                    "globalThis.__zwRealEval=globalThis.eval;globalThis.__zwRealFunction=globalThis.Function;\
-globalThis.eval=function(code){if(typeof __zwCspEvalBlocked==='function'&&__zwCspEvalBlocked()==='1'){throw new EvalError('EvalError: call to eval() blocked by CSP');}return globalThis.__zwRealEval.apply(this,arguments);};\
+                    "globalThis.__zwRealFunction=globalThis.Function;\
 globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if(typeof __zwCspEvalBlocked==='function'&&__zwCspEvalBlocked()==='1'){if(globalThis.__zwAttrClear===true){return Reflect.construct(globalThis.__zwRealFunction||t,args);}throw new EvalError('EvalError: call to Function() blocked by CSP');}return Reflect.construct(t,args);},apply:function(t,thisArg,args){if(typeof __zwCspEvalBlocked==='function'&&__zwCspEvalBlocked()==='1'){if(globalThis.__zwAttrClear===true){return Reflect.apply(globalThis.__zwRealFunction||t,thisArg,args);}throw new EvalError('EvalError: call to Function() blocked by CSP');}return Reflect.apply(t,thisArg,args);}});",
                 );
-                // 原生违例回调（包装内每次 eval/Function 尝试触发）。
+                // 原生违例回调（Function Proxy 内每次构造/调用尝试触发——零参
+                // 调用形态＝决策＋violation 入队一体）。
                 let eval_violations = std::sync::Arc::clone(&self.pending_csp_connect_violations);
                 let violation_for_cb = eval_blocked_snapshot.clone().unwrap();
                 sandbox.register_callback(
@@ -5869,6 +6096,19 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                         "1".to_string()
                     }),
                 );
+                // 刀㉙：SHIMW eval 门决策回调——只判定不入队（违规由门内
+                // _zwTtViolation 派发，携带 'script-src' directive 与 clip sample；
+                // 本回调若入队会同案双派，撞 csp-violations helper 的
+                // violations.length === 1 断言）。同快照同门（注册点在
+                // eval_wrap_active 块内）：eval_blocked 在场恒 '1'。
+                sandbox.register_callback(
+                    "__zwCspEvalBlockedQuery",
+                    Box::new(move |_args: &[String]| -> String { "1".to_string() }),
+                );
+                // 刀㉙返修二：eval-blocked 脚本显式装置 SHIMW 门（shim 装配期不
+                // 安装——包装在位会退化页面直接 eval 语义，WPT Range 框架
+                // strict 闭包 eval 域）。
+                let _ = sandbox.execute("globalThis.__zwInstallEvalGate&&globalThis.__zwInstallEvalGate();");
                 // security-hardening M2-s7：script-src-attr 面——new Function 构造的处理器
                 // 内容 hash 经 is_script_attr_allowed 判定（unsafe-hashes 语义）；允许 →
                 // 走真实 Function（shim 处理器求值桥），阻止 → violation（script-src-attr）
@@ -5899,6 +6139,28 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                         }
                     }),
                 );
+            } else {
+                // 刀㉙返修：eval 门决策回调非阻塞复位——SHIMW 门持久读本回调，
+                // 前一 eval-blocked 脚本注册的 '1' 桩不复位会跨脚本/跨导航泄漏
+                // 阻断本文档 eval。每脚本执行前复位＝per-script 新鲜度（harness
+                // 脚本/非 eval-blocked 脚本的 eval 不受阻）；meta scriptSrc 兜底
+                // 面在引擎侧（runner 语料无宿主回调）。
+                sandbox.register_callback(
+                    "__zwCspEvalBlockedQuery",
+                    Box::new(move |_args: &[String]| -> String { "0".to_string() }),
+                );
+                // 刀㉙返修二：非 eval-blocked 脚本卸门——上一 blocked 脚本/文档
+                // 装置的包装不复位会退化本文档页面直接 eval 语义（同 M2-s6
+                // per-script 装/卸节奏）。meta 面（TT enforced/meta-RO/meta
+                // script-src 无 'unsafe-eval'）的装置由体前检查点承载（strict
+                // 直编译车道见下方返修三f 独立 execute；非 strict wrapper 车道
+                // 见 script_run_classic_page 前缀）——返修三c 曾在本臂
+                // per-script uninstall+reinstall，bisect 定谳其涉
+                // SVGScriptElement-internal-slot 确定性 Timeout（深层机制＝装门
+                // 后 part06 写面 `(0, eval)` 执行体过 TT eval 门 EvalError 吞，
+                // 见 part06 返修三f 注记——返修三f 配套写面遮蔽后本臂
+                // uninstall-only 形即稳），故本臂保持 uninstall-only。
+                let _ = sandbox.execute("globalThis.__zwUninstallEvalGate&&globalThis.__zwUninstallEvalGate();");
             }
             // s88：动态 import() referrer（classic 路径无 ScriptOrigin，每脚本前刷新
             // ——模块路径经 prelude `.call({referrer})` 自带，不受此影响）。s90：
@@ -5959,15 +6221,29 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                 // 设索引先于体（wrapper 首行的宿主侧等价）；非 strict 车道前置串自带、
                 // 模块车道不设（既有口径）。
                 let _ = sandbox.execute(&script_set_current_script(script_index));
+                // 刀㉙返修三f（k29 配置 F 判读）：strict 直编译车道不经 classic
+                // wrapper——script_run_classic_page 前缀检查点（返修四）对本车道
+                // 永不触发（runner 语料全走本道），TT/CSP meta 页 eval 门装置点
+                // 在体求值前补齐（install-only 幂等；非 harness 脚本——镜像下方
+                // eval_wrap_active 的 harness 排除）。else 臂 uninstall-only 保持
+                //（返修三c per-script reinstall 被 bisect 定谳毒化写面动态流，
+                // 不复活）；独立 execute 不拼源，体指令序言（'use strict'）位置
+                // 不动。写面 `(0, eval)` 执行体漏网配套修（part06 三处
+                // __zwNativeEval 遮蔽）——无此配套时装置的 eval 门拦写面脚本体
+                //（part06 9765 间接 eval 过门 EvalError 吞，internal-slot 双页
+                // 零 postMessage Timeout 实证）。
+                if !script_csp_info.get(script_index).is_some_and(|i| i.zw_harness) {
+                    let _ =
+                        sandbox.execute("globalThis.__zwMaybeInstallEvalGate&&globalThis.__zwMaybeInstallEvalGate();");
+                }
                 let catch_tail = script_classic_catch_tail(strict_report_src.as_deref());
                 sandbox.execute_classic(&full, &catch_tail).map(|_| ())
             } else {
                 sandbox.execute(&full).map(|_| ())
             };
             if eval_wrap_active {
-                let _ = sandbox.execute(
-                    "if(globalThis.__zwRealEval)globalThis.eval=globalThis.__zwRealEval;if(globalThis.__zwRealFunction)globalThis.Function=globalThis.__zwRealFunction;",
-                );
+                let _ =
+                    sandbox.execute("if(globalThis.__zwRealFunction)globalThis.Function=globalThis.__zwRealFunction;");
             }
             // s255（求值错原值报告面）：post-check 取哨兵原样上报（reportError 原值
             // 对象 + 元素照常 fire load）。返回 '1' = 求值抛错已报告——s107 成功臂
@@ -6328,6 +6604,13 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
             &self.canvas_registry,
             Some(&self.layout_rect_snapshot),
         );
+        // k217：scrollWidth/Height 真值面回调（shim 先探，未命中回落 client 近似）。
+        Self::register_scroll_overflow_bridge(
+            &self.scroll_overflow_snapshot,
+            &dom_html,
+            &self.handle_selector_forward,
+            &mut **sandbox,
+        );
         Self::register_identity_bridge_callback(&self.selector_handle_map, &mut **sandbox);
         Self::register_pointer_lock_state_callback(&self.pointer_lock, &mut **sandbox);
         Self::register_forward_identity_bridge_callback(&self.handle_selector_forward, &mut **sandbox);
@@ -6374,6 +6657,26 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
         // performance-api-compat M2-S1：事件监听器任务边界（mutation 应用路径）。
         self.drain_long_task_entries();
         Ok(value)
+    }
+
+    /// k217：进程内注册 `__zw_getScrollOverflowArea(identity)` 同步回调——shim
+    /// scrollWidth/Height 先探此回调取 scrollable overflow 真值（css-overflow-3 §scrollable；
+    /// CSSOM View §scrollWidth/§scrollHeight scrolling area 尺寸）。identity 形与 gBCR 桥
+    /// 同源（shim `_zwRectIdent`：selector 优先、`__n` handle 回落）；selector→NodeId 走
+    /// dom_html re-parse 缓存，handle 臂查正置表（handle→selector，同 rect_bridge 约定）。
+    /// 未命中 → 空串（shim 回落 client 近似，零回归）。
+    fn register_scroll_overflow_bridge(
+        scroll_snapshot: &zero_engine::rect_bridge::ScrollOverflowSnapshot,
+        dom_html: &std::sync::Arc<std::sync::Mutex<String>>,
+        handle_map: &std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>,
+        sandbox: &mut dyn zero_script_sandbox::Sandbox,
+    ) {
+        let handler = zero_engine::make_dom_html_scroll_overflow_handler(
+            std::sync::Arc::clone(dom_html),
+            std::sync::Arc::clone(scroll_snapshot),
+            std::sync::Arc::clone(handle_map),
+        );
+        zero_engine::rect_bridge::register_scroll_overflow_callback(sandbox, handler);
     }
 
     /// js-dom M3 R100：注册 selector→handle 反查回调（JS 侧 query 返回点 identity 统一，
@@ -6554,7 +6857,10 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
         };
         let has_style = tail.iter().any(is_style);
         let has_structure = tail.iter().any(|m| !is_style(m));
-        if has_style && has_structure {
+        // 刀72：barrier 批不入两步切分——partition 会重排 mutation 把 barrier 挪出
+        // 原位（flush 点位置语义丢失），交下方分段路径按队列序处理。
+        let has_barrier = tail.iter().any(|m| matches!(m, DomMutation::StyleFlushBarrier));
+        if has_style && has_structure && !has_barrier {
             let (structure, styles_only): (Vec<_>, Vec<_>) = tail.iter().cloned().partition(|m| !is_style(m));
             self.apply_mutations_subset(&structure);
             self.pipeline.restyle_cached_baseline();
@@ -6575,6 +6881,54 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
             };
             let result = self.pipeline.render_html(&html, &self.cached_css);
             self.last_render = Some(self.absorb_render_result(&result));
+        }
+        // 刀72：StyleFlushBarrier 分段 apply——barrier 是 gCS 强制样式更新（style
+        // change event 边界，css-transitions §starting-of-transitions）在共享队列里
+        // 的落点：段经 [`Self::apply_mutations_subset`] 落 DOM（render 路径把该段
+        // 计算值写入 cached_styles），段间快照作下段 before-change 基线，尾段 seed
+        // 给动画钟首次 tick 的过渡检测。缺此分段时同轮「建元素+gCS flush+改类」批
+        // （WPT dom/events webkit-transition-end-event 形）单步 apply 把终态样式
+        // 写进基线（old==new），transition 永不启动＝页级 Timeout。无 barrier 批
+        // 走原单步/两步路径零漂移。barrier 本身不落 DOM，游标按条数补推进
+        // （空段 apply_mutations_subset 早退不推进）。
+        if has_barrier {
+            let mut segments: Vec<Vec<DomMutation>> = vec![Vec::new()];
+            let mut barrier_count = 0usize;
+            for m in tail {
+                if matches!(m, DomMutation::StyleFlushBarrier) {
+                    segments.push(Vec::new());
+                    barrier_count += 1;
+                } else if let Some(last) = segments.last_mut() {
+                    last.push(m);
+                }
+            }
+            let seg_total = segments.len();
+            // 边界快照逐段收集后按「节点最早出现界」折叠成 seed 基线：一次 drain 可
+            // 含多个测试各自的 gCS 边界（EventListener-invoke-legacy 形，elem1 的
+            // before-change 在界 1、elem2 在界 2），任何单一 vintage 快照都顾此失彼
+            // ——取尾界快照会让早界变更节点的 old==new（过渡永不启动＝测试挂死）。
+            // 每节点的正确 before-change vintage 恰是含该节点的最早界快照值（其后
+            // 各界该节点值恒等于终态，直至其样式变更段）；尾段新建节点不入任何界
+            // 快照＝无 before-change（css-transitions：新建元素不起过渡）。
+            let mut boundary_snaps = Vec::with_capacity(seg_total.saturating_sub(1));
+            for (i, seg) in segments.iter().enumerate() {
+                self.apply_mutations_subset(seg);
+                if i + 1 < seg_total {
+                    boundary_snaps.push(self.pipeline.cached_styles_snapshot());
+                }
+            }
+            self.applied_mutations += barrier_count;
+            zero_engine::js_dom_bridge::publish_mut_applied_cursor(self.applied_mutations);
+            if !boundary_snaps.is_empty() {
+                let mut merged = HashMap::new();
+                for snap in &boundary_snaps {
+                    for (nid, style) in snap {
+                        merged.entry(*nid).or_insert_with(|| style.clone());
+                    }
+                }
+                self.pipeline.seed_transition_baseline(merged);
+            }
+            return Ok(());
         }
         let forward: std::collections::HashMap<String, String> = {
             let sel_map = self.selector_handle_map.lock().unwrap_or_else(|e| e.into_inner());
@@ -9888,6 +10242,40 @@ mod tests {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .extend(fwd.iter().map(|(h, s)| (h.to_string(), s.to_string())));
+    }
+
+    // 刀72 回归（2026-11-28）：StyleFlushBarrier（gCS 强制样式更新，css-transitions
+    // §starting-of-transitions）分段 apply 的 before-change 基线按「节点最早出现界
+    // 快照」折叠——同一 drain 批两个元素各有 gCS 边界时（WPT
+    // dom/events/EventListener-invoke-legacy 形），取尾界快照会让先变更元素的
+    // old==new、过渡永不启动（测试挂死＝页级 Timeout）。断言 a、b 各自 Run 与 End
+    // 齐备（修复前 Run 仅 1）。
+    // https://drafts.csswg.org/css-transitions-1/#starting-of-transitions
+    #[test]
+    fn test_style_flush_barrier_multi_boundary_per_node_baseline() {
+        let mut wv = wv();
+        wv.load_html("<html><body><div id=a></div><div id=b></div></body></html>", Some(""));
+        // 一轮脚本内 a、b 各自 gCS→变色→挂 transition（两道 barrier 同批入队）
+        wv.execute_script(
+            "var a=document.getElementById('a');var b=document.getElementById('b');\
+             getComputedStyle(a).color;a.style.color='rgb(0,128,0)';a.style.transition='color 30ms';\
+             getComputedStyle(b).color;b.style.color='rgb(0,128,0)';b.style.transition='color 30ms';",
+        )
+        .expect("脚本执行");
+        assert!(wv.pump_animation_clock(10.0), "首轮泵应推进");
+        let ev1 = wv.take_pending_transition_events();
+        let runs = ev1
+            .iter()
+            .filter(|e| e.kind == zero_engine::TransitionEventKind::Run && e.property == "color")
+            .count();
+        assert_eq!(runs, 2, "a、b 各启动一个 color 过渡（Run×2）：{:?}", ev1);
+        assert!(wv.pump_animation_clock(10.2), "次轮泵应推进");
+        let ev2 = wv.take_pending_transition_events();
+        let ends = ev2
+            .iter()
+            .filter(|e| e.kind == zero_engine::TransitionEventKind::End && e.property == "color")
+            .count();
+        assert_eq!(ends, 2, "a、b 各完成一个 color 过渡（End×2）：{:?}", ev2);
     }
 
     // T13 S5：CanvasRegistry 换代清走 URL 同一性门——真异址导航清空注册表

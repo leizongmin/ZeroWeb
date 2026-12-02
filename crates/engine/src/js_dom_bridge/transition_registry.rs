@@ -43,6 +43,12 @@ use super::computed_style::serialize_computed_property_with_sibling;
 use super::js_anim_registry::canonicalize;
 use crate::animation::{apply_timing_function, interpolate_property_value, interpolate_property_value_strict};
 
+/// kc5r84 face 指纹（wptfyi-css，2026-11-24）：`columns` 简写扇出 reset-only
+/// column-wrap 离散过渡登记（css-multicol-2 §4.5）。仅作 bin strings 指纹探针
+/// 用，不入运行时路径；`#[used]` 防 release DCE 剥离未引用数据段。
+#[used]
+pub static KC5R84_FACE_MARKER: [u8; 20] = *b"zw-kc5r84-2026-11-24";
+
 /// 进程起点（单调墙钟锚——running 过渡求值时基；corpus 同轮次注册→咨询 elapsed≈0）。
 static MONOTONIC_START: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
 
@@ -121,6 +127,14 @@ pub(crate) fn take_last_style(world: World, identity: &str) -> Option<ComputedSt
     LAST_STYLE.with(|cell| cell.borrow_mut().remove(&(world, identity.to_string())))
 }
 
+/// r80 刀 R2：非取走窥视（锚定保留读——读点锚定序列改 peek→登记→成功才
+/// take+store：登记失败（strict 拒/端点同值）不覆盖锚，防止中间态样式写入
+/// read-pair 把 from 锚毒化成中间值（properties-value harness `.to` 先读后
+/// `.how+.to` 再读的 from-read→to-read→post-start 序列定谳）。
+pub(crate) fn peek_last_style(world: World, identity: &str) -> Option<ComputedStyle> {
+    LAST_STYLE.with(|cell| cell.borrow().get(&(world, identity.to_string())).cloned())
+}
+
 /// 存回该 identity 本次观测 computed（登记判定后调用——本轮读即成下一轮前值）。
 pub(crate) fn store_last_style(world: World, identity: &str, style: &ComputedStyle) {
     LAST_STYLE.with(|cell| cell.borrow_mut().insert((world, identity.to_string()), style.clone()));
@@ -137,6 +151,9 @@ pub(crate) fn store_last_style(world: World, identity: &str, style: &ComputedSty
 /// `take_last_style` None 只存不登（transition-behavior.html S1 残红，
 /// 探针 t1 共形实证）。转正需 push/seed 模型（真浏览器在 style-update
 /// 时点启动过渡），非本刀范围。
+/// 返回是否新登记了任何条目。注意：返回值**不是**锚定消费判据——锚前移随
+/// [`style_change_advances_anchor`]（before-change style 语义与登记成败解耦，
+/// r80 收口追刀修正）。
 pub(crate) fn register_from_style_change(
     world: World,
     identity: &str,
@@ -144,7 +161,7 @@ pub(crate) fn register_from_style_change(
     new: &ComputedStyle,
     doc: &Document,
     nid: zero_dom::NodeId,
-) {
+) -> bool {
     // 管辖层归并表：属性 → (层位, allow_discrete, duration, delay, timing)。
     type Governing<'a> = HashMap<&'a str, (usize, bool, f64, f64, TimingFunctionValue)>;
     if new.transition_property.is_empty() {
@@ -152,7 +169,7 @@ pub(crate) fn register_from_style_change(
         // 过渡与后续声明解耦（css-transitions changing-while-004「Unsetting
         // transition should not affect in-flight transitions」锚定；修复前此分支
         // 全取消＝004 P2F 根因）。仅新端点变化不再登记（直接早退）。
-        return;
+        return false;
     }
     let sibling = Some(zero_style_system::sibling_position(doc, nid));
 
@@ -203,14 +220,28 @@ pub(crate) fn register_from_style_change(
         if !allow_discrete && !TRANSITIONABLE_PROPERTIES.contains(&property.as_str()) {
             continue;
         }
-        governing.insert(property.as_str(), (i, allow_discrete, dur, del, tf));
+        governing.insert(property.as_str(), (i, allow_discrete, dur, del, tf.clone()));
+        // kc5r84（wptfyi-css，2026-11-24）`columns` 简写扇出补 reset-only 长手：
+        // css-multicol-2 §4.5 `columns` 展开含 reset-only column-wrap（不入简写
+        // 计算值串）——简写计算值前后同值时该长手仍可独立变化（静态级联复位形），
+        // 仅按简写计算值差分登记＝复位离散过渡不启动＝start 侧直接跳终值
+        // （column-wrap-reset-interpolation「Animate and reset column-wrap」b0/b1
+        // 双红根因）。column-wrap 离散型（[`DISCRETE_TRANSITIONABLE`]），plain 位
+        // 不扇出（css-transitions-1 §starting-of-transitions：离散对无
+        // allow-discrete 不启动）；空间三长手（width/count/height）由简写计算值
+        // 差分通道承载，不重复登记。
+        // https://drafts.csswg.org/css-multicol-2/#column-wrap
+        if property == "columns" && allow_discrete {
+            governing.insert("column-wrap", (i, true, dur, del, tf.clone()));
+        }
     }
 
     // 登记面：管辖属性逐项探测端点变化（端点同值/非插值对在
     // [`register_property_if_changed`] 逐项门过滤，echo 池零扰动；显式声明清单外
     // 属性 allow-discrete 豁免同前——A/B 定谳 2026-11-18 刀 A1 mask-image 形）。
+    let mut registered = false;
     for (property, (_i, allow_discrete, dur, del, tf)) in governing.iter() {
-        register_property_if_changed(
+        registered |= register_property_if_changed(
             world,
             identity,
             property,
@@ -230,6 +261,21 @@ pub(crate) fn register_from_style_change(
     //（css-transitions changing-while-004 锚定；fix E——修复前 jurisdiction-loss
     // 取消＝过度取消面）。
     cancel_disqualified_entries(world, identity, &governing);
+    registered
+}
+
+/// 读面锚定前移判据（r80 收口追刀，transition-behavior P2F 回归修复）：
+/// before-change style 随**每次样式变化事件**前移，与是否起动过渡解耦
+/// （css-transitions-1 §2 style change events——gCS 读强制样式重算即事件界；
+/// <https://drafts.csswg.org/css-transitions-1/#before-change-style>）。
+/// 仅 transition 机制未确立的读（`transition_property` 全空）判 false——
+/// 该读不代表已确立语义的换代，锚保留 from 种子（克隆后代起动缺口防线，
+/// K3a 形「transition-property 确立前 .to 循环」预钉根因）。其余读（含登记
+/// 失败：strict 拒/端点同值/dur0）一律 true——transition-behavior.html
+/// 「values fallback」案实证保留旧形即错代：normal 位 strict-skip 写读后锚
+/// 滞留 from，随后 allow-discrete 位 pair 端点错代 → consult 回旧 from 值。
+pub(crate) fn style_change_advances_anchor(new: &ComputedStyle) -> bool {
+    !new.transition_property.is_empty()
 }
 
 /// 取消管辖位仍在但已失容的运行中条目。保留条件：失管辖（`governing` 无此属性
@@ -255,7 +301,18 @@ fn cancel_disqualified_entries(
 /// 严格可插值属性清单（[`interpolate_property_value_strict`] 臂全集）——`all`
 /// 通配展开的探测面。清单外属性 pair 落 None 即不启动过渡（css-transitions
 /// §starting-of-transitions），与显式声明同口径。
-const TRANSITIONABLE_PROPERTIES: [&str; 89] = [
+/// 不变量：本清单 ⊆ strict 插值臂全集——`all` 展开逐项登记走
+/// [`register_property_if_changed`] strict 门，清单内属性若 strict 臂缺席恒
+/// REG-STRICT 拒（不启动），但显式声明位仍会进管辖（无害冗余）；新增名须与
+/// animation.rs strict 臂同批核对（r80 刀 R2 八名同批）。
+const TRANSITIONABLE_PROPERTIES: [&str; 107] = [
+    // 刀 k175（wptfyi-css，2026-11-29）：grid-template-columns/rows plain 面
+    // 登记——css-grid-1 §7.4 by computed value（同构轨列表真插值 strict 臂
+    // [`crate::animation::interpolate_track_lists_strict`]；异构对 strict None
+    // ＝不登记静态跳终值，css-transitions §starting-of-transitions）。
+    // <https://drafts.csswg.org/css-grid-1/#interpolation-of-grid-template-columns-and-rows>
+    "grid-template-columns",
+    "grid-template-rows",
     // wptfyi-css css-ui OA 刀：outline-width/offset/color + accent-color 可过渡
     // 登记（css-ui-4；值臂见 animation.rs OA 刀——Transitions 通道 got=终值
     // 根因＝本清单缺席 203 门不登记静态跳终值）。
@@ -263,6 +320,20 @@ const TRANSITIONABLE_PROPERTIES: [&str; 89] = [
     "outline-color",
     "outline-offset",
     "outline-width",
+    // r80 刀 R2：properties-value 003 新进名——border-*-radius 四长手
+    //（css-backgrounds-3 §3.6，LP 逐 token 臂）、column-gap（css-multicol-3
+    // §column-gap，同臂）、box-shadow（css-backgrounds-3 §6.1.1，阴影列表臂）、
+    // text-decoration-color（css-text-decor-3，色臂）、transform-origin
+    //（css-transforms-1 §transform-origin，LP 两 token 臂）。strict 臂
+    // animation.rs 同批在位（清单 ⊆ strict 臂全集不变量）。
+    "border-top-left-radius",
+    "border-top-right-radius",
+    "border-bottom-left-radius",
+    "border-bottom-right-radius",
+    "column-gap",
+    "box-shadow",
+    "text-decoration-color",
+    "transform-origin",
     "backdrop-filter",
     "background",
     "background-color",
@@ -372,9 +443,30 @@ const TRANSITIONABLE_PROPERTIES: [&str; 89] = [
     "vertical-align",
     "width",
     "word-spacing",
+    // KC-5-A：contain-intrinsic 族过渡登记（css-sizing-4 §8 插值域；值臂
+    // animation.rs KC-5-A——strict px 对放行/auto·none 跨形 None 不登记静态
+    // 跳终值，allow-discrete 变体 lenient 离散翻转）。此前缺席＝过渡通道
+    // 不启动（同 outline 刀 203 门形）。
+    "contain-intrinsic-size",
+    "contain-intrinsic-width",
+    "contain-intrinsic-height",
     // 刀 Z：z-index as <integer>（css-transitions-1 §animations；strict 门
     // auto/小数端点 None 不登记，静态跳终值）。
     "z-index",
+    // 刀 k177（wptfyi-css，2026-11-30）：flexbox 数值族登记——css-flexbox-1
+    // §flex-grow/§flex-shrink <number [0,∞]>（负外推钳 0）、§order <integer>
+    //（css-values-4 §8.1.2 half towards +∞ 取整）、§flex-basis
+    // <length-percentage>（auto/content 关键字端点 strict None 不登记＝静态跳
+    // 终值，transition-start 咨询 [`interpolate_property_value_strict`]；值臂
+    // animation.rs 刀 k177 同批——清单 ⊆ strict 臂全集不变量）。
+    "flex-grow",
+    "flex-shrink",
+    "flex-basis",
+    "order",
+    // 刀 k177：aspect-ratio <ratio> 登记（css-sizing-4 §aspect-ratio；
+    // css-values-4 §combine-ratio 幂律——lenient 臂刀 FAM-F 已在位，本刀补
+    // strict 门：简并(0/∞ 分量)/auto 混形 None 不登记＝静态跳终值）。
+    "aspect-ratio",
 ];
 
 /// 离散型可过渡属性补充面——仅在本位 `transition-behavior: allow-discrete` 时并入
@@ -384,7 +476,7 @@ const TRANSITIONABLE_PROPERTIES: [&str; 89] = [
 /// mask-image 此前 A/B 定谳不入 [`TRANSITIONABLE_PROPERTIES`]（plain 面端点跨块
 /// 陈旧），allow-discrete 面按本表显式接入——plain 面清单不变。
 /// <https://drafts.fxtf.org/css-masking-1/#the-mask-image>
-const DISCRETE_TRANSITIONABLE: [&str; 17] = [
+const DISCRETE_TRANSITIONABLE: [&str; 28] = [
     "mask",
     "mask-image",
     "font-size-adjust",
@@ -425,11 +517,40 @@ const DISCRETE_TRANSITIONABLE: [&str; 17] = [
     // allow-discrete 通道（plain 通道清单外不启动＝静态跳终值，与本表无涉）。
     // https://drafts.fxtf.org/css-masking-1/#the-clip-rule
     "clip-rule",
+    // 刀 k169（2026-11-29）：css-contain-2 §content-visibility-property 的
+    // animation type 指派 §4.1（一般 discrete、hidden 跨界对开区间例外）——
+    // 仅 allow-discrete 可过渡（css-transitions-2 §transition-behavior-property）。
+    // 求值端例外臂见 [`query_core`]（hidden↔其他值对开区间恒非 hidden 值）。
+    // driving: content-visibility-interpolation.html 42F 勘形（四引擎上游
+    // 130/130 全绿锚定期望即互操作语义）。
+    // <https://drafts.csswg.org/css-contain-2/#content-visibility-animation>
+    "content-visibility",
+    // 刀 k175（wptfyi-css，2026-11-29）：grid 轨道/网格描述性属性 allow-discrete
+    // 面——grid-template-columns/rows 异构轨对离散（css-grid-1 §7.4「if the
+    // specified values are not interpolable → discrete」）；grid-auto-columns/
+    // rows/flow、grid-row/col-start/end、grid-template-areas 非 animatable
+    // （css-grid-1 propdef animation type: discrete / see prose 离散面），仅
+    // allow-discrete 可过渡（css-transitions-2 §transition-behavior-property）。
+    // 求值端 eased≥0.5 翻转通用臂在位（k169 cv 同构）。驱动：grid-no-interpolation
+    // 112F（8 性 × 4 通道）＋grid-template-*-interpolation.html 异构轨对
+    // allow-discrete 通道。
+    // <https://drafts.csswg.org/css-grid-1/#common-values-areas>
+    "grid-template-columns",
+    "grid-template-rows",
+    "grid-auto-columns",
+    "grid-auto-rows",
+    "grid-auto-flow",
+    "grid-row-start",
+    "grid-row-end",
+    "grid-column-start",
+    "grid-column-end",
+    "grid-template-areas",
 ];
 
 /// 单属性登记（显式声明与 `all` 通配展开共用）：duration≤0 / 端点空串同值 /
 /// 严格门不可插值对跳过（`allow_discrete` 豁免——离散对启动过渡，求值端
-/// eased≥0.5 翻转）；同 (world, identity, property) 条目替换。
+/// eased≥0.5 翻转）；同 (world, identity, property) 条目替换。返回是否登记
+/// 成功（r80 刀 R2 锚定消费判据）。
 fn register_property_if_changed(
     world: World,
     identity: &str,
@@ -441,23 +562,182 @@ fn register_property_if_changed(
     delay: f64,
     timing: TimingFunctionValue,
     allow_discrete: bool,
-) {
+) -> bool {
     if duration <= 0.0 {
-        return;
+        return false;
     }
     // 端点取 gCS 序列化形（与断言读同序列化器——格式一致由构造保证）。
-    let from = serialize_computed_property_with_sibling(prev, property, sibling);
-    let to = serialize_computed_property_with_sibling(new, property, sibling);
+    // k180（css-values-5 §8）：calc-size 槽承载形端点取**声明原文**——§8 计算值
+    // 保留 calc-size()（使用值期才解析），共享串化器对槽形输出解析态
+    //（"auto"/"0px"——勘形实证锚 from="0px" to="auto" 恒 fold=false 拒登记）。
+    // 槽原文 = pair lane（js_anim/cssa keyframe spec）同形 raw，fold 域门与折叠
+    // lerp 两端一致。非槽形原串化零漂移。
+    // k180 修订（切片 r5 家族账，2026-11-30）：sizing 关键字槽端点同取**关键字
+    // 字面**——KC-5-r5 实证共享串化器对 Stretch 槽塌 "0px"（canonicalize KW
+    // 透传门同病理），"0px" 字面捕获把 stretch↔calc-size 对伪造成纯数值对
+    //（r5 切片 18 条 CT 臂 got=lerp(0,100,t) 实证）；关键字字面入 strict 探针
+    // None → 非离散对拒登记回级联（css-transitions §starting-of-transitions），
+    // allow-discrete 对走离散翻转 + canonicalize KW 透传/fold_consult 关键字
+    // 折叠——与 cssa/js_anim keyframe 原文通道同形。
+    let slot_raw = |st: &ComputedStyle| -> Option<String> {
+        let sl = st.calc_size_slots.as_ref()?;
+        match property {
+            "width" => sl.width.as_deref(),
+            "height" => sl.height.as_deref(),
+            _ => None,
+        }
+        .map(str::to_string)
+    };
+    let kw_slot = |st: &ComputedStyle| -> Option<String> {
+        if property != "width" && property != "height" {
+            return None;
+        }
+        let v = if property == "width" { &st.width } else { &st.height };
+        match v {
+            zero_css_parser::values::LengthValue::Auto => Some("auto".into()),
+            zero_css_parser::values::LengthValue::Stretch => Some("stretch".into()),
+            zero_css_parser::values::LengthValue::MinContent => Some("min-content".into()),
+            zero_css_parser::values::LengthValue::MaxContent => Some("max-content".into()),
+            // k203：裸 `fit-content`（apply 层映射 FitContent(100%)）端点捕获回
+            // "max-content" 字面——R1018 塌缩时代（b0）本槽经 MaxContent 捕获同串，
+            // 捕获域零漂移。k187 判定链（KwOf 同基＋fit-content 基≡max-content
+            // 端点恒等）与 r5 反伪数值对病理（k180 修订注：槽塌 "0px" 把对伪造
+            // 成纯数值对）均锚该捕获形；layout fit 公式域不入捕获——constrained
+            // 上下文端点差挂账 FIXME(fit-faithful-capture)。显式 fit-content(arg)
+            // 非 100% 形不触（serializer 既有径零漂移）。
+            zero_css_parser::values::LengthValue::FitContent(inner)
+                if matches!(
+                    inner.as_ref(),
+                    zero_css_parser::values::LengthValue::Percentage(p)
+                        if (*p - 100.0).abs() < f64::EPSILON
+                ) =>
+            {
+                Some("max-content".into())
+            }
+            _ => None,
+        }
+    };
+    let from = slot_raw(prev)
+        .or_else(|| kw_slot(prev))
+        .unwrap_or_else(|| serialize_computed_property_with_sibling(prev, property, sibling));
+    let to = slot_raw(new)
+        .or_else(|| kw_slot(new))
+        .unwrap_or_else(|| serialize_computed_property_with_sibling(new, property, sibling));
+    // k184：sizing 六属性 CSS-wide keyword 端点归一 initial 值（css-cascade-4
+    // §7.1-7.4 initial/unset/revert 语义＝初始值——min-*→auto、max-*→none、
+    // width/height→auto，css-sizing-3 §5.1/5.2；interpolate-size 页锚
+    // `from [initial] to [20px]` CT 臂端点捕获形）。声明写门 echo 'initial'
+    // 保形（serialize 层不动），仅登记端点对归一——'initial' 字面既非
+    // bare kw 亦非 LP 形，登记门/串化 parse 双断。inherit 保持原样（继承值
+    // 非初始值语义）。
+    let norm_ep = |v: &str| -> String {
+        let s = v.trim();
+        if matches!(
+            s.to_ascii_lowercase().as_str(),
+            "initial" | "unset" | "revert" | "revert-layer"
+        ) {
+            match property {
+                "min-width" | "min-height" | "width" | "height" => "auto".to_string(),
+                "max-width" | "max-height" => "none".to_string(),
+                _ => s.to_ascii_lowercase(),
+            }
+        } else {
+            s.to_string()
+        }
+    };
+    let from = norm_ep(&from);
+    let to = norm_ep(&to);
+    // k233：±∞ calc 端点捕获折叠（css-values-4 §10.9.2 escape at computed-value
+    // time——transition 通道按 computed（已折叠）值插值：calc(±infinity * Npx)
+    // 折 i64 域端 px 串（gCS ∞ 探针同形），登记门 parse ✓ 启动 → 线性缩放插值；
+    // keyframe 通道保 raw 串走真 ∞ 饱和语义——页面双通道期望分流锚
+    // calc-interpolation.html transitions 线性 vs animations 饱和。负乘数形
+    // calc(-1px * infinity) 语料缺 FIXME(inf-neg-mult-sign)。
+    let fold_ep = |v: &str| -> String {
+        if v.contains("infinity") {
+            if v.contains("-infinity") {
+                "-9223372036854775808px".to_string()
+            } else {
+                "9223372036854775807px".to_string()
+            }
+        } else {
+            v.to_string()
+        }
+    };
+    let from = fold_ep(&from);
+    let to = fold_ep(&to);
     if from.is_empty() || to.is_empty() || from == to {
-        return;
+        return false;
     }
     // 仅登记严格可插值对（css-transitions §starting-of-transitions：非
     // animatable 对不启动过渡；t=0.5 仅作端点解析探针，进度无关）。
     // allow-discrete 例外（css-transitions-2 §transition-behavior-property）：
     // 离散对启动过渡，求值端按 [`TransitionEntry::discrete`] 纯翻转终值。
+    // k180 折叠域例外（css-values-5 §calc-size）：calc-size 涉入对引擎 strict
+    // 探针不可插值，但消费端 gCS pair 咨询经 [`is_fold_pair_domain`] 域门 +
+    // [`fold_sizing_pair_px`] 双端布局折叠 lerp 承载插值（k180 勘形：拒登记
+    // ＝pair raw=None＝gCS 回落静态终值，transitions/animations 全 F）。
+    // 域门含 % 排除与 interpolate-size 关键字门——% 对与纯关键字对维持
+    // strict/discrete 既有语义零漂移。
+    let fold_domain = (property == "width" || property == "height")
+        && super::computed_style_cache::is_fold_pair_domain(&from, &to, new);
+    // k186：fold 域连续/离散分流（css-transitions §starting-of-transitions）。
+    // 离散对（[`computed_style_cache::sizing_pair_interp_continuous`] false，
+    // css-values-5 §8 页锚矩阵：异基 kw 对、% 基⊕关键字、深嵌套）无
+    // transition-behavior:allow-discrete → 拒登记＝不启动过渡＝值直跳终态
+    // （calc-size 双页 no_interpolation 块 transition lanes 恒终值实证）；
+    // 有 allow-discrete → discrete 条目翻转语义（消费端 echo 通道）。
+    // 连续对维持 fold lerp 咨询。% 基不定（父轴 auto）消费端 fold None 回落
+    // 静态终值同恒终值语义。
+    let fold_continuous = fold_domain && super::computed_style_cache::sizing_pair_interp_continuous(&from, &to);
+    // k184：min/max 符号插值域登记例外——allow-keywords 页 sizing 关键字涉入
+    // 对 strict 探针不可插但消费端 gCS pair 咨询经 serialize_sizing_symbolic_pair
+    // 串化承载（interpolate-size-*-interpolation 页锚；拒登记＝registry 空＝
+    // gCS 回落静态，transition:all 族 B/C/D 全红实证）。% 对维持出域拒登记。
+    // k184 追修（css-values 电池 REDLINE 二轮）：kw⊕kw 对出符号连续域。插值页
+    // 四页锚（NO_INTERP 块）证裸关键字⊕裸关键字均离散（fit-content→min-content、
+    // auto→max-content、max-content→stretch、none→max-content…），唯 px↔关键字
+    //（0px→stretch/fit-content→10px/auto→20px）与同基符号对连续（css-values-5
+    // §interpolate-size）。关键字性须读捕获前字段：min/max 端点经共享串化器
+    // 捕获，Stretch 槽塌 "0px"（kw_slot 同病理 r5 切片），事后字符串判型把
+    // max-content→stretch 误作 (Sym,Plain) 连续对串化 calc-size（b2 56 CT 臂
+    // 伪连续实证）。none 端点按捕获串判出域（max-* initial 经 norm_ep 归一后
+    // 即 none；css-values-4 §calc-size basis 文法无 none，none→20px/
+    // none→max-content 均 NO_INTERP 页锚）。kw⊕kw 对回落 strict/discrete 既有
+    // 门：allow-discrete 位登记 discrete 条目（翻转 echo 捕获串——stretch 捕获
+    // 形 "0px" 与 harness 解析形恒等），无 allow-discrete 拒登记（css-transitions
+    // §starting-of-transitions 非可插对不启动过渡，值直跳终态）。
+    let sizing_kw_pair = matches!(property, "min-width" | "max-width" | "min-height" | "max-height") && {
+        let kw_field = |st: &ComputedStyle| -> bool {
+            let v = match property {
+                "min-width" => &st.min_width,
+                "max-width" => &st.max_width,
+                "min-height" => &st.min_height,
+                _ => &st.max_height,
+            };
+            matches!(
+                v,
+                zero_css_parser::values::LengthValue::Auto
+                    | zero_css_parser::values::LengthValue::MinContent
+                    | zero_css_parser::values::LengthValue::MaxContent
+                    | zero_css_parser::values::LengthValue::Stretch
+                    | zero_css_parser::values::LengthValue::FitContent(_)
+            )
+        };
+        (kw_field(prev) && kw_field(new)) || from == "none" || to == "none"
+    };
+    let symbolic_domain = matches!(property, "min-width" | "max-width" | "min-height" | "max-height")
+        && new.interpolate_size == zero_style_system::property::InterpolateSize::AllowKeywords
+        && !from.contains('%')
+        && !to.contains('%')
+        && !sizing_kw_pair
+        && (super::computed_style_cache::is_bare_sizing_keyword(&from)
+            || super::computed_style_cache::is_bare_sizing_keyword(&to)
+            || super::computed_style_cache::is_calc_size_form(&from)
+            || super::computed_style_cache::is_calc_size_form(&to));
     let strict_ok = interpolate_property_value_strict(property, &from, &to, 0.5).is_some();
-    if !allow_discrete && !strict_ok {
-        return;
+    if !allow_discrete && !strict_ok && !fold_continuous && !symbolic_domain {
+        return false;
     }
     let entry = TransitionEntry {
         world,
@@ -469,13 +749,22 @@ fn register_property_if_changed(
         delay_s: delay,
         timing,
         start_s: MONOTONIC_START.elapsed().as_secs_f64(),
-        discrete: !strict_ok,
+        // k180：fold 域对（引擎 strict 探针不可插值、消费端 fold lerp 可插值）
+        // 非离散——discrete 翻转语义不适用，且置位即被
+        // [`cancel_disqualified_entries`] 按「behavior normal 位不容离散条目」
+        // 摘除（勘形实证：push n=1 → 同流程 cancel 摘除 → 咨询恒空表 raw=None）。
+        // k184：min/max 符号串化域对同法非离散（消费端 serialize_sizing_symbolic_pair
+        // 连续/离散端点串化承接；置 discrete 即登记即摘＝CT 版插值页全红根）。
+        // k186：fold 域离散对（fold_continuous false）此处必已过 allow-discrete
+        // 门——discrete 翻转语义承接（无 allow 对上方拒登记不入此位）。
+        discrete: !strict_ok && !fold_continuous && !symbolic_domain,
     };
     ENTRIES.with(|cell| {
         let mut entries = cell.borrow_mut();
         entries.retain(|e| e.world != entry.world || e.identity != entry.identity || e.property != entry.property);
         entries.push(entry);
     });
+    true
 }
 
 /// getAnimations 浮出哨兵属性名——shim `el.getAnimations()` 经既有 gCS 通道
@@ -536,6 +825,29 @@ pub fn query_override_for_sel(
     query_core(World::Gen, sel, prop, base, sibling)
 }
 
+// k186 pair 折叠 declined 抑制位（css-transitions §starting-of-transitions
+// 无 start 语义的 % 基不定特例）：pair 咨询 Some 而消费端
+// [`computed_style_cache::fold_sizing_pair_px`] 折叠 None（% 基 calc-size
+// 端点遇含块轴 auto——页锚 no-parent-height 块）时置位；gCS 消费点构建
+// 单值 consult 前取位（take 即清）——真置位则本 lane 单值 override 不应答
+// ＝gCS 回落静态终值（Chrome 未启动过渡恒终值语义）。同调用内序保证：pair_px
+// 计算先于 consult 构建（callbacks/handle 两消费点代码序实证），take 在 consult
+// 构建位消费不留 stale（js_anim 先答短路 transition 臂亦不漏）。
+// <https://drafts.csswg.org/css-transitions/#starting-of-transitions>
+thread_local! {
+    static PAIR_FOLD_DECLINED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// 抑制位置位（消费端折叠 None ＋ % 基 calc-size 端点条件调用）。
+pub(crate) fn note_pair_fold_declined() {
+    PAIR_FOLD_DECLINED.with(|f| f.set(true));
+}
+
+/// 抑制位取位（take 即清——consult 构建位调用，真值＝跳过本 lane 单值臂）。
+pub(crate) fn take_pair_fold_declined() -> bool {
+    PAIR_FOLD_DECLINED.with(|f| f.replace(false))
+}
+
 /// gCS handle 通道咨询（`__zw_get_computed_style_by_handle` 视图序列化点）。
 pub fn query_override_for_handle(
     hnd: &str,
@@ -547,6 +859,100 @@ pub fn query_override_for_handle(
         return Some(snapshot_active(World::View, hnd));
     }
     query_core(World::View, hnd, prop, base, sibling)
+}
+
+/// KC-5-r72 pair 端点对咨询（handle 通道，2026-11-24）：进度/eased 数学与
+/// [`query_core`] 恒等（首帧量子守卫、`entry_eased`），开区间 eased∈(0,1)。
+/// 折叠需求门同 js_anim lane：两端皆 LP 数值形 → None（既有 tick 通道域）；
+/// 裸关键字↔裸关键字 → None（spec 离散交既有 flip 通道——multicol P2F 36
+/// 防线按端点形态保留，r71 交棒面刀 ④）。k184 追修：`e.discrete` 条目一律
+/// 不入 pair 域——k184 追修后 discrete ⇔ strict/fold/symbolic 三域全外（真实
+/// spec 离散对），其捕获串（stretch 已解析塌 "0px"）交串化层会被 (Sym,Plain)
+/// 形误连续化；翻转消费面走 override echo（css-transitions-2
+/// §transition-behavior 离散翻转语义），strict/fold/symbolic 条目 discrete
+/// 恒 false 不受影响。
+/// k183：返回 4 元组，末元 underlying 恒 None——transition 无合成面
+///（css-transitions-1 无 animation-composition），元组形与 js_anim/cssa 对齐。
+pub fn query_sizing_interp_pair_for_handle(hnd: &str, prop: &str) -> Option<(String, String, f64, Option<String>)> {
+    pair_core(World::View, hnd, prop)
+}
+
+/// KC-5-r72 pair 端点对咨询（selector 通道，k180 镜像）：静态 HTML fixture
+/// 元素（Gen 世界 selector 身份）gCS 命中路径同源端点对。进度/eased 数学与
+/// 门集同 handle 通道。
+pub fn query_sizing_interp_pair_for_sel(sel: &str, prop: &str) -> Option<(String, String, f64, Option<String>)> {
+    pair_core(World::Gen, sel, prop)
+}
+
+/// pair 求值核（k180 抽取，View/Gen 双世界共享）。
+fn pair_core(world: World, identity: &str, prop: &str) -> Option<(String, String, f64, Option<String>)> {
+    use super::computed_style_cache::{is_calc_size_form, is_plain_lp_form};
+    if !ENTRIES.with(|cell| !cell.borrow().is_empty()) {
+        return None;
+    }
+    let now = MONOTONIC_START.elapsed().as_secs_f64();
+    let entries = ENTRIES.with(|cell| cell.borrow().clone());
+    for e in entries.iter() {
+        if e.world != world || e.identity != identity || e.property != prop {
+            continue;
+        }
+        // k184 追修：discrete 条目出 pair 域（翻转交 override echo——捕获串与
+        // harness 端点解析形恒等，见 query_sizing_interp_pair_for_handle 文档）。
+        // k187（css-transitions-2 §transition-behavior allow-discrete 翻转）：
+        // width/height 离散条目**入** pair 域——翻转语义经消费端
+        // [`computed_style_cache::fold_sizing_pair_px`] ③ 端点解析翻转承载
+        //（eased 钳 {0,1} 取端点折叠 px；cssa/js_anim lane 同构先证——probe
+        // P5 AD 形 CSSA/WAAPI 腿全绿）。旧 echo 翻转对 calc-size/承载槽端点
+        // 串 canonicalize 落空（捕获串解析态）＝恒终值红（页锚
+        // [calc-size(auto,size)]→[calc-size(50%,size)] AD 腿 6 案）。min/max
+        // 符号域维持 k184 追修排除（捕获串塌缩形交符号串化层误连续化防线，
+        // [`serialize_sizing_symbolic_pair`] 无端点解析翻转域）。域外对
+        //（kw⊕plain 等）pair px 折叠 None 回落 override echo 翻转链零漂移。
+        if e.discrete && !matches!(prop, "width" | "height") {
+            continue;
+        }
+        // 首帧量子守卫同 query_core（bezier 对称中点解析臂输入契约 progress 精确）。
+        let raw_elapsed = now - e.start_s;
+        let frame_elapsed = if raw_elapsed >= FIRST_FRAME_QUANTUM_S {
+            raw_elapsed
+        } else if matches!(e.timing, TimingFunctionValue::CubicBezier(_, _, _, _)) {
+            0.0
+        } else {
+            raw_elapsed
+        };
+        let active = frame_elapsed - e.delay_s;
+        let progress = if e.duration_s > 0.0 {
+            (active / e.duration_s).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        if !(progress > 0.0 && progress < 1.0) {
+            continue;
+        }
+        let eased = entry_eased(progress, &e.timing);
+        // k180：eased 开区间门取消（css-easing-1 超程输出语义；r72 flip 域对
+        // 已被下方形门先行跳过不可达，calc-size 折叠域对端点钳/外插由消费端
+        // [`is_fold_pair_domain`]＋[`fold_sizing_pair_px`] lerp 承接）。
+        // k180：纯 LP 对跳过收窄——calc-size( 形端点不再视作「tick 已受理」
+        // （basis 依赖布局语境），涉入对放行交消费端域门。
+        // k185：% 涉入纯 LP 对出收窄（js_anim pair_core 同口径同注释）——
+        // echo 通道无布局语境不解析 width/height used px，交消费端整值解析
+        // 折叠；纯 px 对 tick+apply 恒真保持收窄零漂移。
+        if is_plain_lp_form(&e.from)
+            && !is_calc_size_form(&e.from)
+            && is_plain_lp_form(&e.to)
+            && !is_calc_size_form(&e.to)
+            && !e.from.contains('%')
+            && !e.to.contains('%')
+        {
+            continue;
+        }
+        // k184：双裸 kw 对放行——interpolate-size min/max 插值页离散端点静态
+        //（串化消费端异基臂承接；width/height 域无 allow 走 fold None 回落
+        // 既有 flip 通道零漂移）。
+        return Some((e.from.clone(), e.to.clone(), eased, None));
+    }
+    None
 }
 
 /// 条目 timing 本地求值——[`apply_timing_function`] 的 Steps 臂未吃 position
@@ -732,8 +1138,18 @@ fn query_core(
         // §8.5.6 离散语义 eased≥0.5 → to）。strict 探针 Some 对仍走 lenient
         // 真插值（allow-discrete 不改变可插值对语义——探针证 30px/25px 中点）。
         // <https://drafts.csswg.org/css-transitions-2/#transition-behavior-property>
+        // 刀 k169 例外：content-visibility 按 css-contain-2 §4.1 专用臂求值
+        //（hidden↔其他值对开区间 (0,1) 恒非 hidden 值，端点域钳回端点；同侧对
+        // auto↔visible 维持离散翻转）——lenient 分派器同源单点。
+        // <https://drafts.csswg.org/css-contain-2/#content-visibility-animation>
         let mut raw = if e.discrete {
-            if eased >= 0.5 { e.to.clone() } else { e.from.clone() }
+            if e.property == "content-visibility" {
+                interpolate_property_value(&e.property, &e.from, &e.to, eased)
+            } else if eased >= 0.5 {
+                e.to.clone()
+            } else {
+                e.from.clone()
+            }
         } else {
             interpolate_property_value(&e.property, &e.from, &e.to, eased)
         };
@@ -851,6 +1267,114 @@ mod tests {
         assert!(
             v.is_none() || v.as_deref() == Some("evenodd"),
             "eased(0.5)=0.6≥0.5 → 离散 to 或终值巧合回落级联，got {v:?}"
+        );
+        clear_all();
+    }
+
+    /// content-visibility 对构造（刀 k169，css-contain-2 §4.1；harness seek 形
+    /// duration=100s + delay=-50s + createEasing(at)=bezier(0,(8at−1)/6,1,·) +
+    /// allow-discrete 位——离散对登记豁免）。
+    fn make_cv_pair(
+        at: f64,
+        from: zero_css_parser::values::ContentVisibilityValue,
+        to: zero_css_parser::values::ContentVisibilityValue,
+    ) -> (ComputedStyle, ComputedStyle) {
+        let mut prev = ComputedStyle::default();
+        prev.content_visibility = from;
+        let mut new = ComputedStyle::default();
+        new.content_visibility = to;
+        new.transition_property = vec!["content-visibility".to_string()];
+        new.transition_behavior = vec!["allow-discrete".to_string()];
+        new.transition_duration = vec![100.0];
+        new.transition_delay = vec![-50.0];
+        let c = (8.0 * at - 1.0) / 6.0;
+        new.transition_timing_function = vec![TimingFunctionValue::CubicBezier(0.0, c, 1.0, c)];
+        (prev, new)
+    }
+
+    /// 刀 k169 端到端钉（css-contain-2 §4.1 例外臂）：visible→hidden 跨界对在
+    /// 开区间恒非 hidden 值——at=0.9 eased∈(0,1) → 'visible'（页 A@0.9 异形键，
+    /// 纯 0.5 翻转会误出 'hidden'）；at=1.2 eased>1 端点钳回 to='hidden'（终值
+    /// 巧合 ≡ 级联值时 canonicalize 按设计返 None 回落 echo 同串——clip-rule
+    /// 钉同语义，两形态皆合法）。
+    /// driving: content-visibility-interpolation.html allow-discrete 通道。
+    #[test]
+    fn test_content_visibility_cross_pair_open_interval_non_hidden() {
+        use zero_css_parser::values::ContentVisibilityValue;
+        let html = r#"<html><body><div id="t"></div></body></html>"#;
+        let doc = parse_html(html);
+        let nid = crate::find_by_selector(&doc, "#t").expect("target");
+        clear_all();
+        let (prev, new) = make_cv_pair(0.9, ContentVisibilityValue::Visible, ContentVisibilityValue::Hidden);
+        register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
+        let base = new.clone();
+        let v = query_override_for_sel("#t", "content-visibility", &base, None).expect("override");
+        assert_eq!(v, "visible", "eased(0.5)=0.9∈(0,1) → 非 hidden 值 'visible'，got {v}");
+        clear_all();
+        let (prev, new) = make_cv_pair(1.2, ContentVisibilityValue::Visible, ContentVisibilityValue::Hidden);
+        register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
+        let base = new.clone();
+        let v = query_override_for_sel("#t", "content-visibility", &base, None);
+        assert!(
+            v.is_none() || v.as_deref() == Some("hidden"),
+            "eased(0.5)=1.2≥1 → 端点钳回 to='hidden' 或终值巧合回落级联，got {v:?}"
+        );
+        clear_all();
+    }
+
+    /// 刀 k169 端到端钉：hidden→visible 跨界对 at=-0.3（eased<0 端点钳回
+    /// from='hidden'——与 after-change 级联值同串时 echo 合法）与 at=0.1
+    ///（开区间 → 非 hidden 值 'visible'，页 B@0.1 异形键）。
+    #[test]
+    fn test_content_visibility_reverse_cross_pair_endpoints() {
+        use zero_css_parser::values::ContentVisibilityValue;
+        let html = r#"<html><body><div id="t"></div></body></html>"#;
+        let doc = parse_html(html);
+        let nid = crate::find_by_selector(&doc, "#t").expect("target");
+        clear_all();
+        let (prev, new) = make_cv_pair(-0.3, ContentVisibilityValue::Hidden, ContentVisibilityValue::Visible);
+        register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
+        let base = new.clone();
+        let v = query_override_for_sel("#t", "content-visibility", &base, None);
+        assert!(
+            v.is_none() || v.as_deref() == Some("hidden"),
+            "eased(0.5)=-0.3≤0 → 端点钳回 from='hidden' 或终值巧合回落级联，got {v:?}"
+        );
+        clear_all();
+        let (prev, new) = make_cv_pair(0.1, ContentVisibilityValue::Hidden, ContentVisibilityValue::Visible);
+        register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
+        let base = new.clone();
+        let v = query_override_for_sel("#t", "content-visibility", &base, None);
+        assert!(
+            v.is_none() || v.as_deref() == Some("visible"),
+            "eased(0.5)=0.1∈(0,1) → 非 hidden 值 'visible' 或终值巧合回落级联，got {v:?}"
+        );
+        clear_all();
+    }
+
+    /// 刀 k169 端到端钉：auto→visible 同侧对（双非 hidden）维持离散 0.5 翻转
+    /// ——at=0.3 → 'auto'（from）、at=0.6 → 'visible'（to；终值巧合回落级联
+    /// 合法）。
+    #[test]
+    fn test_content_visibility_same_side_pair_discrete_flip() {
+        use zero_css_parser::values::ContentVisibilityValue;
+        let html = r#"<html><body><div id="t"></div></body></html>"#;
+        let doc = parse_html(html);
+        let nid = crate::find_by_selector(&doc, "#t").expect("target");
+        clear_all();
+        let (prev, new) = make_cv_pair(0.3, ContentVisibilityValue::Auto, ContentVisibilityValue::Visible);
+        register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
+        let base = new.clone();
+        let v = query_override_for_sel("#t", "content-visibility", &base, None).expect("override");
+        assert_eq!(v, "auto", "eased(0.5)=0.3<0.5 → 离散 from='auto'，got {v}");
+        clear_all();
+        let (prev, new) = make_cv_pair(0.6, ContentVisibilityValue::Auto, ContentVisibilityValue::Visible);
+        register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
+        let base = new.clone();
+        let v = query_override_for_sel("#t", "content-visibility", &base, None);
+        assert!(
+            v.is_none() || v.as_deref() == Some("visible"),
+            "eased(0.5)=0.6≥0.5 → 离散 to='visible' 或终值巧合回落级联，got {v:?}"
         );
         clear_all();
     }

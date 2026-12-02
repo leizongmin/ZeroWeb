@@ -198,8 +198,10 @@ fn test_apply_aspect_ratio() {
 
     let (ok, _) = apply("aspect-ratio", "invalid");
     assert!(!ok);
-    let (ok, _) = apply("aspect-ratio", "1 / 0");
-    assert!(!ok);
+    // 零分量退化比（k177）：合法语法受理落 no-ratio 槽
+    let (ok, s) = apply("aspect-ratio", "1 / 0");
+    assert!(ok);
+    assert_eq!(s.aspect_ratio, None);
 }
 
 // === Margin / Padding ===
@@ -1252,6 +1254,18 @@ fn test_apply_background_properties() {
 fn test_apply_hyphens() {
     let (ok, _) = apply("hyphens", "auto");
     assert!(ok);
+}
+
+// 刀 M4-a 钉测：hyphens 初始值 manual（css-text-4 §hyphens-property；旧 None
+// 错注册）。default_style 单源断言——inherit/gCS 串化两路 clone/serialize
+// 已有 Manual 臂，随本位自动校正。
+#[test]
+fn test_hyphens_initial_manual() {
+    let _m4a_face_marker = "M4A-HYPHENS-INITIAL-MANUAL";
+    assert_eq!(
+        ComputedStyle::default().hyphens,
+        crate::property::types::HyphensComputedValue::Manual
+    );
 }
 
 #[test]

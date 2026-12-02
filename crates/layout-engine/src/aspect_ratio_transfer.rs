@@ -27,10 +27,12 @@ pub(crate) fn transfer_aspect_ratio_height(root: &mut LayoutBox, styles: &HashMa
     if std::env::var("ZW_AR_TRANSFER").as_deref() == Ok("0") {
         return;
     }
-    walk(root, styles);
+    walk(root, styles, None);
 }
 
-fn walk(b: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
+/// `parent_cw`：父盒内容宽（k213 (c) 形 raw 源——taffy 对无 max-width 的纯 stretch
+/// 双 auto 块已被自身 ratio 线缩坏（b.width=floor），真 stretch 宽须溯父链取）。
+fn walk(b: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>, parent_cw: Option<f32>) {
     // R4076（css-sizing-4 §4.2 "specified but indefinite"）：float 盒 height:100% 在
     // indefinite CB 下不可解析——高由 min-height 地板撑起（b.height>0），但 shrink-to-fit
     // 宽塌 0；transferred min-width = main×ratio 需要传递到宽（block-aspect-ratio-025：
@@ -57,7 +59,109 @@ fn walk(b: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
             b.content_width = transferred_w;
         }
     }
+    // k213（css-sizing-4 §4.1/§4.2/§4.4）：border-box 非替换块 + CSS 声明比 + frame——
+    // ratio-dependent 轴自动尺寸 = determined 轴 used border-box 传递（裸 <ratio> 随
+    // box-sizing = border 单位；auto <ratio> 恒 content 单位），结果 floor content≥0。
+    // 三形：(a) width definite：h = used_w（taffy 钳 max-width + floor 后终值）传递钳
+    // max-height；(b) height definite：w = used_h 传递钳 max-width（taffy width=stretch
+    // 需收缩）；(c) 双 auto：taffy 终宽传递钳 max-height，max 实际裁剪时宽按钳后高回传
+    // （#12 h 400→钳 20→floor 40→w 40×2=80）。Chrome headless oracle 钉死
+    // （box-sizing-squashed 5 div：#10 40×2=80、#11 25→floor 40、#12 80、#14 40/0.5=80、
+    // #16 40/0.5=80）。R3994 content 口径不达 frame（#11 got 45 根因），本臂先行接管
+    // 并跳过其双 auto 臂；float 域留 R4076。kill-switch 同 `ZW_AR_TRANSFER=0`。
+    // https://drafts.csswg.org/css-sizing-4/#aspect-ratio
+    let mut k213_c_handled = false;
     if let Some(id) = b.node_id
+        && let Some(style) = styles.get(&id)
+        && matches!(b.writing_mode, WritingModeValue::HorizontalTb)
+        && let Some(ratio) = style.aspect_ratio.filter(|&r| r > 0.0)
+        && matches!(style.display, DisplayValue::Block | DisplayValue::FlowRoot)
+        && !b.is_replaced
+        && !b.is_flex_grid_item
+        && !b.is_absolute
+        && !b.is_fixed
+        && matches!(style.float, FloatValue::None)
+        && matches!(
+            style.box_sizing,
+            zero_style_system::property::types::BoxSizingValue::BorderBox
+        )
+    {
+        let fx = b.padding_left + b.padding_right + b.border_left + b.border_right;
+        let fy = b.padding_top + b.padding_bottom + b.border_top + b.border_bottom;
+        if fx > 0.5 || fy > 0.5 {
+            let content_scope = style.aspect_ratio_auto;
+            let w_def = resolve_definite(&style.width);
+            let h_def = resolve_definite(&style.height);
+            let max_w = resolve_definite(&style.max_width);
+            let max_h = resolve_definite(&style.max_height);
+            let to_h = |w_border: f32| -> f32 {
+                if content_scope {
+                    ((w_border - fx).max(0.0) / ratio) + fy
+                } else {
+                    w_border / ratio
+                }
+            };
+            let to_w = |h_border: f32| -> f32 {
+                if content_scope {
+                    ((h_border - fy).max(0.0) * ratio) + fx
+                } else {
+                    h_border * ratio
+                }
+            };
+            match (w_def, h_def) {
+                // (a)：宽轴 determined（taffy 已终），高传递钳 max-height（内容最小
+                // 高保留，R3994 同语义）。
+                (Some(_), None) => {
+                    let target = to_h(b.width)
+                        .min(max_h.unwrap_or(f32::INFINITY))
+                        .max(fy)
+                        .max(b.content_height + fy);
+                    if (b.height - target).abs() > 0.5 {
+                        b.content_height = (target - fy).max(0.0);
+                        b.height = target;
+                    }
+                }
+                // (b)：高轴 determined，宽传递钳 max-width（stretch 收缩）。
+                (None, Some(_)) => {
+                    let target = to_w(b.height).min(max_w.unwrap_or(f32::INFINITY)).max(fx);
+                    if (b.width - target).abs() > 0.5 {
+                        b.content_width = (target - fx).max(0.0);
+                        b.width = target;
+                    }
+                }
+                // (c)：双 auto——有 max-width 时 taffy 终宽即真 used（钳 + floor 已
+                // 就）；无 max-width 时 taffy 已被自身 ratio 线缩坏，真 stretch 宽溯父
+                // 内容宽。高传递钳 max-height；max 实际裁剪（target < raw）时宽按钳
+                // 后高回传。
+                (None, None) => {
+                    let w_src = match parent_cw {
+                        Some(cw) if max_w.is_none() => cw - b.margin_left - b.margin_right,
+                        _ => b.width,
+                    };
+                    let raw_h = to_h(w_src);
+                    let target = raw_h
+                        .min(max_h.unwrap_or(f32::INFINITY))
+                        .max(fy)
+                        .max(b.content_height + fy);
+                    if (b.height - target).abs() > 0.5 {
+                        b.content_height = (target - fy).max(0.0);
+                        b.height = target;
+                    }
+                    if max_h.is_some() && target < raw_h - 0.5 {
+                        let w2 = to_w(target).min(max_w.unwrap_or(f32::INFINITY)).max(fx);
+                        if (b.width - w2).abs() > 0.5 {
+                            b.content_width = (w2 - fx).max(0.0);
+                            b.width = w2;
+                        }
+                    }
+                    k213_c_handled = true;
+                }
+                _ => {}
+            }
+        }
+    }
+    if !k213_c_handled
+        && let Some(id) = b.node_id
         && let Some(style) = styles.get(&id)
         && matches!(b.writing_mode, WritingModeValue::HorizontalTb)
         && let Some(ratio) = style.aspect_ratio.filter(|&r| r > 0.0)
@@ -157,7 +261,14 @@ fn walk(b: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
         }
     }
     for child in &mut b.children {
-        walk(child, styles);
+        let cw = b.width
+            - b.padding_left
+            - b.padding_right
+            - b.border_left
+            - b.border_right
+            - child.margin_left
+            - child.margin_right;
+        walk(child, styles, Some(cw));
     }
 }
 
@@ -416,6 +527,120 @@ fn walk_clamp(b: &mut LayoutBox, doc: &zero_dom::Document, styles: &HashMap<Node
     }
 }
 
+/// k227（css-sizing-4 §4.1 约束零消解 + CSS2 §10.4 min 胜 max）：替换元素零
+/// preferred/cap 槽（width/height/max-* 任一声明 Px(0)）终值窄臂。inline atomic
+/// replaced 的几何由 inline finalization 从 taffy/attr 层回填，step 5a.1.6 的
+/// stretch-fit walk 早于该回填被绕过（replaced-element-043 27 红勘形实证）——
+/// 本 pass 与 R5061 同位，在全部几何 pass 之后、LayoutResult 前运行。
+/// 解式＝「轴解析＋钳＋两步单向消解＋每步重钳」（w→h→w 链，R3800 表同构；每步
+/// 重钳对轴 floor/cap＝min 胜 max：min-width:N × max-height:0 → w=clamp(0,N,∞)=N）。
+/// 覆写门＝解含零轴（043 页 48 案谱锚：27 红全有零轴、21 绿全无——绿域静默零
+/// P2F）。min 槽零不触发（min-width:0＝初始值无约束，floor 链解 0 会打回
+/// min-0 独案 exp 15×8 绿源）。kill-switch `ZW_K227_ZERO_CONSTRAINT=0`。
+pub(crate) fn resolve_replaced_zero_constraints(
+    root: &mut LayoutBox,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    replaced_intrinsic: &HashMap<NodeId, (f32, f32)>,
+) {
+    if std::env::var("ZW_K227_ZERO_CONSTRAINT").as_deref() == Ok("0") {
+        return;
+    }
+    walk_zero(root, styles, replaced_intrinsic);
+}
+
+const K227_EPS: f32 = 0.01;
+
+fn walk_zero(
+    b: &mut LayoutBox,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    replaced_intrinsic: &HashMap<NodeId, (f32, f32)>,
+) {
+    if let Some(id) = b.node_id
+        && let Some(style) = styles.get(&id)
+        && b.is_replaced
+        && matches!(b.float, zero_css_parser::values::FloatValue::None)
+        && !b.is_absolute
+        && !b.is_fixed
+        && !b.is_flex_grid_item
+        && matches!(b.writing_mode, WritingModeValue::HorizontalTb)
+        && style.aspect_ratio.is_some_and(|r| r.is_finite() && r > 0.0)
+    {
+        let zero_slot =
+            |v: &zero_css_parser::values::LengthValue| matches!(v, LengthValue::Px(p) if p.is_finite() && *p == 0.0);
+        if zero_slot(&style.width)
+            || zero_slot(&style.height)
+            || zero_slot(&style.max_width)
+            || zero_slot(&style.max_height)
+        {
+            let frame_w = (b.width - b.content_width).max(0.0);
+            let frame_h = (b.height - b.content_height).max(0.0);
+            let border_sizing = matches!(
+                style.box_sizing,
+                zero_style_system::property::types::BoxSizingValue::BorderBox
+            );
+            // 声明 px → content 口径（border-box 折叠；非有限 px＝无约束哨兵返 None）。
+            let px_content = |v: &LengthValue, frame: f32| -> Option<f32> {
+                match v {
+                    LengthValue::Px(p) if p.is_finite() => {
+                        let c = if border_sizing { *p as f32 - frame } else { *p as f32 };
+                        Some(c.max(0.0))
+                    }
+                    _ => None,
+                }
+            };
+            let clamp_axis = |v: f32, f: f32, c: Option<f32>| {
+                let v = v.max(f);
+                match c {
+                    Some(c) => v.min(c.max(f)),
+                    None => v,
+                }
+            };
+            let fw = px_content(&style.min_width, frame_w).unwrap_or(0.0);
+            let fh = px_content(&style.min_height, frame_h).unwrap_or(0.0);
+            let cw = px_content(&style.max_width, frame_w);
+            let ch = px_content(&style.max_height, frame_h);
+            let ratio = style.aspect_ratio.unwrap_or(1.0);
+            // 轴基础值：preferred 声明 → 单向 transfer → attr 固有兜底（CSS 声明比
+            // 优先 attr 比——ratio 即声明比，兜底 h=iw/ratio）。
+            let mut w0 = px_content(&style.width, frame_w);
+            let mut h0 = px_content(&style.height, frame_h);
+            if w0.is_none() && h0.is_none() {
+                if let Some(&(iw, ih)) = replaced_intrinsic.get(&id) {
+                    if iw > 0.0 && ih > 0.0 {
+                        w0 = Some(iw);
+                        h0 = Some(iw / ratio);
+                    }
+                }
+            } else if w0.is_none() {
+                w0 = Some(ratio * h0.unwrap_or(0.0));
+            } else if h0.is_none() {
+                h0 = Some(w0.unwrap_or(0.0) / ratio);
+            }
+            let w1 = clamp_axis(w0.unwrap_or(0.0), fw, cw);
+            let h1 = clamp_axis(h0.unwrap_or(0.0), fh, ch);
+            // 两步单向消解（声明 px definite 轴不接收传值）：w 钳后传 h，h 再钳后
+            // 传 w，每步重钳对轴 floor/cap（min 胜 max）。
+            let w_autoish = !matches!(style.width, LengthValue::Px(_));
+            let h_autoish = !matches!(style.height, LengthValue::Px(_));
+            let h2 = if h_autoish { clamp_axis(w1 / ratio, fh, ch) } else { h1 };
+            let w2 = if w_autoish { clamp_axis(h2 * ratio, fw, cw) } else { w1 };
+            if w2 <= K227_EPS || h2 <= K227_EPS {
+                let new_w = w2 + frame_w;
+                let new_h = h2 + frame_h;
+                if (b.width - new_w).abs() > K227_EPS || (b.height - new_h).abs() > K227_EPS {
+                    b.width = new_w;
+                    b.content_width = w2.max(0.0);
+                    b.height = new_h;
+                    b.content_height = h2.max(0.0);
+                }
+            }
+        }
+    }
+    for child in &mut b.children {
+        walk_zero(child, styles, replaced_intrinsic);
+    }
+}
+
 #[cfg(test)]
 mod r5061_tests {
     use super::*;
@@ -509,5 +734,149 @@ mod r5061_tests {
             b.children.iter().find_map(|c| find(id, doc, c))
         }
         find(id, &doc, &result.root).expect("target found").clone()
+    }
+}
+
+/// k213（css-sizing-4 §4.1/§4.2/§4.4 + css-sizing-3 §5.3 content floor）：box-sizing
+/// ×aspect-ratio 传递钉测。操作数/结果均按 box-sizing 指定盒 + content floor；
+/// 期望值 = Chrome headless 16/16 oracle（box-sizing-squashed/dimensions WPT 逐案
+/// 算术还原）。
+#[cfg(test)]
+mod k213_tests {
+    use super::*;
+    use zero_dom::NodeKind;
+
+    fn layout_target(html: &str, id: &str) -> LayoutBox {
+        let doc = zero_dom::parse_html(html);
+        let mut sys = zero_style_system::StyleSystem::new();
+        sys.set_viewport(800.0, 600.0);
+        let styles = sys.compute_styles(&doc, &[]);
+        let mut engine = crate::engine::LayoutEngine::new(800.0, 600.0);
+        let result = engine.compute(&doc, &styles);
+        fn find<'a>(id: &str, doc: &zero_dom::Document, b: &'a LayoutBox) -> Option<&'a LayoutBox> {
+            if let Some(nid) = b.node_id
+                && let Some(n) = doc.get(nid)
+                && let NodeKind::Element(e) = &n.kind
+                && e.get_attribute("id").as_deref() == Some(id)
+            {
+                return Some(b);
+            }
+            b.children.iter().find_map(|c| find(id, doc, c))
+        }
+        find(id, &doc, &result.root).expect("target found").clone()
+    }
+
+    const SQUASHED: &str = "box-sizing: border-box; border: 20px solid blue; display: block;";
+
+    fn assert_size(html: &str, w: f32, h: f32) {
+        let b = layout_target(html, "t");
+        assert!(
+            (b.width - w).abs() < 0.5 && (b.height - h).abs() < 0.5,
+            "应 {w}x{h}，实际 {}x{}",
+            b.width,
+            b.height
+        );
+    }
+
+    /// squashed #1：w 50px（border-box）→ h = 50/2 = 25 → floor content 0 → 40。
+    #[test]
+    fn k213_img_w_def_floors_transferred_h() {
+        let html = format!(
+            r#"<body><img id="t" src="x.png" width="20" height="50" style="{} aspect-ratio: 2 / 1; width: 50px; height: auto"></body>"#,
+            SQUASHED
+        );
+        assert_size(&html, 50.0, 40.0);
+    }
+
+    /// squashed #2：h 20px → content floor → used 40 → w = 40×2 = 80（操作数 =
+    /// floor 后 used 尺寸，非指定值 20）。
+    #[test]
+    fn k213_img_h_def_transfers_from_used() {
+        let html = format!(
+            r#"<body><img id="t" src="x.png" width="20" height="50" style="{} aspect-ratio: 2 / 1; width: auto; height: 20px"></body>"#,
+            SQUASHED
+        );
+        assert_size(&html, 80.0, 40.0);
+    }
+
+    /// squashed #3：width = hint 20 钳 max 50 → floor 40；h = 40/2 = 20 → floor 40。
+    #[test]
+    fn k213_img_attr_max_w_driver() {
+        let html = format!(
+            r#"<body><img id="t" src="x.png" width="20" height="50" style="{} aspect-ratio: 2 / 1; max-width: 50px; height: auto"></body>"#,
+            SQUASHED
+        );
+        assert_size(&html, 40.0, 40.0);
+    }
+
+    /// squashed #6：w 20px（1/2 竖比）→ floor 40；h = 40×2 = 80。
+    #[test]
+    fn k213_img_w_def_vertical_ratio() {
+        let html = format!(
+            r#"<body><img id="t" src="x.png" width="20" height="50" style="{} aspect-ratio: 1 / 2; height: auto; width: 20px"></body>"#,
+            SQUASHED
+        );
+        assert_size(&html, 40.0, 80.0);
+    }
+
+    /// replaced-element-037 回归守卫：无 CSS aspect-ratio（auto 自然比域）不走本刀，
+    /// R4165 attr+frame 语义保持——attr 200×100 + border-box + padding-top 50 →
+    /// 总 200×150。
+    #[test]
+    fn k213_no_css_ratio_keeps_r4165_attr_frame() {
+        let html = r#"<body><img id="t" src="x.svg" width="200" height="100" style="box-sizing: border-box; padding-top: 50px; height: auto; display: block;"></body>"#;
+        assert_size(html, 200.0, 150.0);
+    }
+
+    /// squashed #10 div：h 20px → floor 40；w = 40×2 = 80（stretch 收缩）。
+    #[test]
+    fn k213_div_h_def_transfers_w() {
+        let html = format!(
+            r#"<body><div id="t" style="{} aspect-ratio: 2 / 1; width: auto; height: 20px"></div></body>"#,
+            SQUASHED
+        );
+        assert_size(&html, 80.0, 40.0);
+    }
+
+    /// squashed #11 div：w auto → taffy 终宽 50（stretch 钳 max-width）；h = 50/2 =
+    /// 25 → floor 40（R3994 content 口径 got 45 的根因修正）。
+    #[test]
+    fn k213_div_dual_auto_maxw_border_scope() {
+        let html = format!(
+            r#"<body><div id="t" style="{} aspect-ratio: 2 / 1; max-width: 50px; height: auto"></div></body>"#,
+            SQUASHED
+        );
+        assert_size(&html, 50.0, 40.0);
+    }
+
+    /// squashed #12 div：w auto（stretch 800）→ h = 400 钳 max-height 20 → floor 40
+    /// → 宽回传 40×2 = 80。
+    #[test]
+    fn k213_div_maxh_clip_retransfers_w() {
+        let html = format!(
+            r#"<body><div id="t" style="{} aspect-ratio: 2 / 1; width: auto; max-height: 20px"></div></body>"#,
+            SQUASHED
+        );
+        assert_size(&html, 80.0, 40.0);
+    }
+
+    /// squashed #14 div（1/2 竖比）：w 20px → floor 40；h = 40/0.5 = 80。
+    #[test]
+    fn k213_div_w_def_vertical_ratio() {
+        let html = format!(
+            r#"<body><div id="t" style="{} aspect-ratio: 1 / 2; height: auto; width: 20px"></div></body>"#,
+            SQUASHED
+        );
+        assert_size(&html, 40.0, 80.0);
+    }
+
+    /// squashed #16 div（1/2 竖比）：w auto 钳 max-width 20 → floor 40；h = 40/0.5 = 80。
+    #[test]
+    fn k213_div_maxw_clipped_w_vertical_ratio() {
+        let html = format!(
+            r#"<body><div id="t" style="{} aspect-ratio: 1 / 2; height: auto; max-width: 20px"></div></body>"#,
+            SQUASHED
+        );
+        assert_size(&html, 40.0, 80.0);
     }
 }

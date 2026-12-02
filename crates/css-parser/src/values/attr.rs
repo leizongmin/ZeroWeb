@@ -103,6 +103,10 @@ pub struct AttrCall {
     pub fallback: Option<String>,
     /// 实参含 var()/env() 替换函数（延迟形——compute 期代入后重裁）。
     pub has_substitution: bool,
+    /// 替换位在名/型节（`attr(var(--n), fb)` / `attr(data-x var(--t), fb)`）
+    /// ——在场查名与型别解析都依赖 var 代入，eval 前置延迟位（与仅
+    /// fallback 替换形区分：后者属性在场时回退死文本、直接取值）。
+    pub head_substitution: bool,
     /// parse 期实参部数（顶层逗号切分，1 = 无 fallback 槽）——结构冻结
     /// 基准：var 代入只能填槽不得新增实参分隔（argument-grammar sub8 形
     /// 钉面——声明无 fallback、代入产出 fallback → IACVT）。
@@ -283,10 +287,12 @@ pub(crate) fn parse_attr_call(args: &str) -> AttrScanResult {
         return Err(());
     }
     let mut has_substitution = deferred_name;
+    let mut head_substitution = deferred_name;
     let type_sel = match toks.len() {
         1 => AttrTypeSelector::DefaultString,
         2 => {
             has_substitution |= tok_contains_substitution(&toks[1]);
+            head_substitution |= tok_contains_substitution(&toks[1]);
             if has_substitution {
                 // 延迟形：var 代入后重裁——型别选择子占位。
                 AttrTypeSelector::DefaultString
@@ -311,6 +317,7 @@ pub(crate) fn parse_attr_call(args: &str) -> AttrScanResult {
         type_sel,
         fallback,
         has_substitution,
+        head_substitution,
         arg_parts: parts.len(),
     })
 }
@@ -550,10 +557,17 @@ fn is_css_string(v: &str) -> bool {
 }
 
 /// 单 attr() 调用解析（属性值读取器注入）：`Some`＝替换文本；`None`＝解析
-/// 失败（属性缺失/型不合且无 fallback——IACVT）。延迟形（含 var/env）不
-/// 在本函数消费（调用方保证 var 已代入；残留替换函数 → None）。
+/// 失败（属性缺失/型不合且无可用 fallback——IACVT）。名/型位替换形不在本
+/// 函数消费（调用方保证 var 已代入）。仅 fallback 替换形：属性在场时直接
+/// 取值——fallback 只在属性缺席/型不符时取用，在场形回退内 var()/env() 死
+/// 文本不影响求值（css-values-5 §attr-notation；if-cycle #29 判例：
+/// `attr(data-foo, var(--y))`、--y 自环、data-foo 在场 → 等值真）；属性缺
+/// 席/型不合时含替换回退 → 延迟 None（var 代入后重裁/重试）。
+/// <https://drafts.csswg.org/css-values-5/#attr-notation>
 pub fn eval_attr_call(call: &AttrCall, reader: &dyn Fn(&str) -> Option<String>) -> Option<String> {
-    if call.has_substitution {
+    // 名/型位替换形：在场查名与型别解析都依赖 var 代入——延迟（写面
+    // IACVT 同旧径；var 代入后重裁/操作数通道重试）。
+    if call.head_substitution {
         return None;
     }
     let raw = reader(&call.name);
@@ -570,7 +584,17 @@ pub fn eval_attr_call(call: &AttrCall, reader: &dyn Fn(&str) -> Option<String>) 
             AttrTypeSelector::Syntax(syn) => match_syntax(syn, &raw),
         },
     };
-    resolved.or_else(|| fallback_value(&call.type_sel, call.fallback.as_deref()?))
+    match resolved {
+        Some(v) => Some(v),
+        None => match call.fallback.as_deref() {
+            None => None,
+            // 缺席/型不合落回退：回退含替换函数 → 延迟（写面 IACVT 同旧
+            // 径——不透传残 var 毒化写面；操作数通道由原文 var 代入后重
+            // 试语义等价）。
+            Some(fb) if tok_contains_substitution(fb) => None,
+            Some(fb) => fallback_value(&call.type_sel, fb),
+        },
+    }
 }
 
 /// fallback 按声明型别解析（css-values-5 §attr-notations：fallback 与属性
@@ -725,6 +749,21 @@ pub fn substitute_attr_values_checked<'a>(
     substitute_attr_values_impl(value, reader, Mode::Strict).map(|(v, t, _)| (v, t))
 }
 
+/// [`substitute_attr_values_checked`] 函数求值域宽松变体（k127）：Syntax
+/// 型别 attr() 调用属性值含替换函数词（var()/env()/attr()）→ splice 属性
+/// 值原文、文法裁决延迟——css-values-5 §8.7.1 step 6 `type()` 形属性值
+/// 先替换后查文法（`type(<length>)` 属性值 "var(--x)" 直查即拒 → 函数域
+/// 误 IACVT）；var()/attr() 续解由调用方不动点循环承担，typed result 由
+/// returns 强制收口。`number`/`<attr-unit>` 形不替换（step 4）、
+/// `raw-string`/缺省形字面（step 5）、fallback 域语义均同 Strict。
+/// <https://drafts.csswg.org/css-values-5/#attr-notations>
+pub fn substitute_attr_values_fn_domain<'a>(
+    value: &'a str,
+    reader: &dyn Fn(&str) -> Option<String>,
+) -> Option<(Cow<'a, str>, bool)> {
+    substitute_attr_values_impl(value, reader, Mode::FnDomain).map(|(v, t, _)| (v, t))
+}
+
 /// [`substitute_attr_values_checked`] 的延迟形容错变体：实参含 var()/env()
 /// 的 attr() 调用（`parse_attr_call` deferred 形）不求值不拒——调用原文保留
 ///（var 代入后由级联后置 attr 重裁站重评）；其余调用（具体形）同
@@ -755,13 +794,134 @@ pub fn substitute_attr_values_readjudicate<'a>(
     substitute_attr_values_impl(value, reader, Mode::Readjudicate(expected_parts)).map(|(v, t, _)| (v, t))
 }
 
+/// k151：值尾帧链尾注提取（css-parser mixins.rs `append_attr_frame_marker`
+/// 写入形——`/* zwmx{n[,m…] */`，尾注释器显示态含两侧空格；容忍紧凑形）。
+/// 返回展开链（内层实例序号在前），无尾注 → None。
+/// <https://drafts.csswg.org/css-mixins-1/#mixin-arguments>
+pub fn mixin_attr_chain(value: &str) -> Option<Vec<u32>> {
+    let open = value.rfind("/*")?;
+    let body = &value[open + 2..];
+    let close = body.find("*/")?;
+    let body = body[..close].trim();
+    let rest = body.strip_prefix("zwmx")?;
+    if rest.is_empty() {
+        return None;
+    }
+    let mut chain = Vec::new();
+    for seg in rest.split(',') {
+        let seg = seg.trim();
+        if seg.is_empty() || !seg.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        chain.push(seg.parse::<u32>().ok()?);
+    }
+    Some(chain)
+}
+
+/// k151：剥离值尾帧链尾注（[`mixin_attr_chain`] 命中形）——尾注是站间信道
+/// 非值文本，替换完成后不得流入级联/文法门。无尾注恒等返回。
+pub fn strip_mixin_attr_marker(value: &str) -> Cow<'_, str> {
+    match mixin_attr_chain(value) {
+        Some(_) => {
+            let open = value.rfind("/*").expect("chain hit implies open");
+            Cow::Owned(value[..open].trim_end().to_string())
+        }
+        None => Cow::Borrowed(value),
+    }
+}
+
+/// k151：文本内 var()/env() 首实参 dashed-ident 引用按回调改名（mixins.rs
+/// `rename_var_env_refs` 的 compute 期镜像——帧键改名、非帧键回落）。仅函数
+/// 实参位 Ident；字符串字面内不识别（同代名词站口径）。
+fn rename_substitution_words<'a>(value: &'a str, rename: &dyn Fn(&str) -> Option<String>) -> Cow<'a, str> {
+    let lower = value.to_ascii_lowercase();
+    let mut out = String::new();
+    let mut last = 0usize;
+    let mut changed = false;
+    let mut in_string: Option<char> = None;
+    let mut i = 0usize;
+    while i < value.len() {
+        let ch = value[i..].chars().next().expect("char boundary");
+        if let Some(q) = in_string {
+            if ch == '\\' {
+                i += ch.len_utf8();
+                if let Some(next) = value[i..].chars().next() {
+                    i += next.len_utf8();
+                }
+            } else {
+                if ch == q {
+                    in_string = None;
+                }
+                i += ch.len_utf8();
+            }
+            continue;
+        }
+        if ch == '"' || ch == '\'' {
+            in_string = Some(ch);
+            i += ch.len_utf8();
+            continue;
+        }
+        if !attr_word_boundary(&lower, i) || (!lower[i..].starts_with("var(") && !lower[i..].starts_with("env(")) {
+            i += ch.len_utf8();
+            continue;
+        }
+        let mut j = i + 4;
+        while matches!(value[j..].chars().next(), Some(c) if c.is_whitespace()) {
+            j += 1;
+        }
+        let rest = &value[j..];
+        let ident_end = rest
+            .find(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'))
+            .unwrap_or(rest.len());
+        let name = &rest[..ident_end];
+        if name.starts_with("--") {
+            if let Some(new) = rename(name) {
+                out.push_str(&value[last..j]);
+                out.push_str(&new);
+                last = j + ident_end;
+                changed = true;
+            }
+        }
+        i = j + ident_end.max(1);
+    }
+    if !changed {
+        return Cow::Borrowed(value);
+    }
+    out.push_str(&value[last..]);
+    Cow::Owned(out)
+}
+
+/// [`substitute_attr_values_deferring`] 的 mixin 帧域变体（k151）：带帧尾注
+/// 展开声明的 pre-cascade 站通道——实参替换形延迟同 Defer；Syntax 型别调用
+/// 属性值含替换函数词 → splice 属性值原文（帧改名回调先行）＋文法裁决延迟
+///（spec 续解由调用方先置值走 4.5 var 站承担）。其余同 Strict 求值。
+/// <https://drafts.csswg.org/css-values-5/#attr-notations>
+pub fn substitute_attr_values_mixin<'a>(
+    value: &'a str,
+    reader: &dyn Fn(&str) -> Option<String>,
+    rename: &dyn Fn(&str) -> Option<String>,
+) -> Option<(Cow<'a, str>, bool, Vec<usize>)> {
+    substitute_attr_values_impl(value, reader, Mode::Mixin(rename))
+}
+
 enum Mode<'m> {
     /// 写面/后置站：deferred 即 IACVT。
     Strict,
+    /// 函数求值域（k127）：Syntax 型别调用属性值含替换函数词 → splice 属性
+    /// 值原文（文法裁决延迟，见 [`substitute_attr_values_fn_domain`]）。
+    /// 其余形同 Strict。
+    FnDomain,
     /// 预级联站：deferred 原文保留 + 档案部数（第三返回值承载）。
     Defer,
     /// var 代入后重裁：档案部数结构冻结 + 严格求值。
     Readjudicate(&'m [usize]),
+    /// k151 mixin 帧 expand 域（style-system pre-cascade attr 站——带帧尾注
+    /// 的展开声明）：Defer 的实参替换形延迟语义 ＋ FnDomain 的 Syntax 型别
+    /// 属性值 splice 臂；splice 片段先经帧改名回调改写 var()/env() 引用
+    ///（css-mixins-1 §mixin-args：attr() 代入产物续解见 mixin 参数作用域）。
+    /// 回调参数＝引用原名，返回 Some(帧改名) / None（非帧键不改）。
+    /// <https://drafts.csswg.org/css-values-5/#attr-notations>
+    Mixin(&'m dyn Fn(&str) -> Option<String>),
 }
 
 fn substitute_attr_values_impl<'a>(
@@ -810,8 +970,8 @@ fn substitute_attr_values_impl<'a>(
         let ordinal = call_ordinal;
         call_ordinal += 1;
         match mode {
-            Mode::Strict => {}
-            Mode::Defer => {
+            Mode::Strict | Mode::FnDomain => {}
+            Mode::Defer | Mode::Mixin(_) => {
                 if call.has_substitution {
                     // 延迟形：原文保留（last 不推进，span 由下轮/收尾拷贝
                     // ——嵌套具体 attr 调用仍会被扫描替换，替换序递归语义）
@@ -828,6 +988,37 @@ fn substitute_attr_values_impl<'a>(
                         return None;
                     }
                 }
+            }
+        }
+        // k127 函数求值域宽松臂：Syntax 型别调用属性值含替换函数词 →
+        // splice 属性值原文、文法裁决延迟（css-values-5 §8.7.1 step 6——
+        // `type()` 形属性值先替换后查文法：`type(<length>)` 属性值
+        // "var(--x)" 直查即拒 → 函数域误 IACVT；`number`/`<attr-unit>` 形
+        // 不替换（step 4）、`raw-string`/缺省形字面（step 5），均不走本臂）。
+        // var()/attr() 续解由调用方不动点循环承担；typed result 由 returns
+        // 强制收口；untyped 域型别终裁缺位（FIXME——判据域无此形）。
+        if matches!(mode, Mode::FnDomain | Mode::Mixin(_))
+            && !call.head_substitution
+            && matches!(call.type_sel, AttrTypeSelector::Syntax(_))
+        {
+            if let Some(raw) = reader(&call.name).filter(|v| tok_contains_substitution(v)) {
+                out.push_str(&value[last..pos]);
+                // k151 Mixin 臂：splice 片段（属性值原文）内 var()/env() 引用
+                // 经帧改名回调改写（帧键 → 实例卫生名，元素级解析经改名绑定；
+                // 非帧键回落原名＝元素级直解）——spec 续解序（attr 代入产物
+                // 仍走替换站循环）由调用方 pre-cascade 先置＋4.5 var 站承担。
+                if let Mode::Mixin(rename) = mode {
+                    out.push_str(&rename_substitution_words(raw.trim(), rename));
+                } else {
+                    out.push_str(raw.trim());
+                }
+                last = span_end;
+                replaced = true;
+                tainted |= replaced_fragment_is_url(&raw);
+                while chars.peek().is_some_and(|&(p, _)| p < span_end) {
+                    chars.next();
+                }
+                continue;
             }
         }
         let repl = eval_attr_call(&call, reader)?;

@@ -222,6 +222,12 @@ pub struct ComputedStyle {
     pub vertical_align: VerticalAlignValue,
     /// word-break 属性。
     pub word_break: WordBreakValue,
+    /// text-justify 属性（CSS Text 4 §6）。
+    pub text_justify: TextJustifyValue,
+    /// hyphenate-limit-chars 属性（CSS Text 4 §5.4）。
+    pub hyphenate_limit_chars: HyphenateLimitCharsValue,
+    /// hyphenate-character 属性（CSS Text 4 §5.5）。
+    pub hyphenate_character: HyphenateCharacterValue,
     /// text-autospace 属性（CSS Text 4 §8，表意文字与字母/数字间 0.125em 间距）。
     pub text_autospace: TextAutospaceValue,
     /// line-break 属性（CSS Text 3 §5.3，CJK 换行严格度）。
@@ -276,6 +282,30 @@ pub struct ComputedStyle {
     pub column_gap: LengthValue,
     /// order 属性。
     pub order: i32,
+    /// math-depth 属性（css-math-3 §math-depth：`auto-add | add( <integer> ) |
+    /// <integer>`，Inherited: yes，Initial: auto-add）。computed 存父链解析后的
+    /// <integer>（auto-add 求值为 0＝父链基；random() 替换产物 `add(N)` 剥壳后
+    /// 同槽）。
+    /// <https://drafts.csswg.org/css-math-3/#propdef-math-depth>
+    pub math_depth: i32,
+    /// view-transition-name 属性（css-view-transitions-1 §view-transition-name-prop：
+    /// `none | <custom-ident>`，Inherited: no，Initial: none）。computed 存求值
+    /// 后的 ident 串（ident() 拼接产物，数字开头按 CSSOM 序列化转义；IACVT 时
+    /// 属性不落值保持 'none'）。
+    /// <https://drafts.csswg.org/css-view-transitions/#view-transition-name-prop>
+    pub view_transition_name: String,
+    /// font-palette 属性（css-fonts-4 §font-palette-prop：`normal | light |
+    /// dark | <dashed-ident> | palette-mix(...)`，Inherited: yes，Initial:
+    /// normal）。computed 存 keyword、--dashed-ident 或 palette-mix 原文
+    /// （单层 `calc(<percentage> * <number>)` 折叠后）。
+    /// <https://drafts.csswg.org/css-fonts-4/#font-palette-prop>
+    pub font_palette: String,
+    /// animation-timeline 属性（css-scroll-animations-1 §animation-timeline：
+    /// `auto | none | <dashed-ident> | scroll(...) | view(...)`，Inherited:
+    /// no，Initial: auto）。computed 存 keyword、--dashed-ident 或
+    /// scroll()/view() 原文（长度叶直接求值后）。
+    /// <https://drafts.csswg.org/css-scroll-animations-1/#animation-timeline>
+    pub animation_timeline: String,
 
     // ── Grid ──
     /// grid-template-columns 属性。
@@ -353,6 +383,20 @@ pub struct ComputedStyle {
     /// anchor-size-001 margin 段语料待专刀）。非继承。
     pub anchor_size_slots: Option<Box<AnchorSizeSlots>>,
 
+    /// `calc-size()` 非 definite 值声明原文按槽承载（css-values-5 §8 `calc-size()`；
+    /// 仅 basis 非 definite px 的 `size` 词元形——intrinsic 关键词/`%`/嵌套
+    /// indefinite，used-value 期依布局语境求值。definite sum 与 definite px
+    /// basis 代换形在写面直接落 Calc 槽不经此承载）。布局期 calc_size pass
+    /// 解析 basis→px 后写 taffy 尺寸；本槽置位不改变尺寸槽声明值（保持级联
+    /// 原样，与 anchor_size_slots 同口径）。None = 页面无该形声明零成本。非继承。
+    pub calc_size_slots: Option<Box<CalcSizeSlots>>,
+
+    /// interpolate-size 计算值（css-values-5 §interpolate-size：
+    /// `numeric-only | allow-keywords`，初始 numeric-only）——G1a 刀存储站，
+    /// gCS `interpolate-size` 回读消费（interpolate-size-computed 语料）。
+    /// 非继承。
+    pub interpolate_size: InterpolateSize,
+
     // ── Overflow ──
     /// overflow-x 属性。
     pub overflow_x: OverflowValue,
@@ -370,6 +414,11 @@ pub struct ComputedStyle {
     /// CSS Sizing 4：`auto` 优先用 replaced 元素固有比，`<ratio>` 仅在 auto 无固有比时 fallback。
     /// apply_replaced_element_sizing 据 auto + img_intrinsic_sizes 覆盖 taffy aspect_ratio 为固有比。
     pub aspect_ratio_auto: bool,
+    /// aspect-ratio 解析声明分量原形 (w, h)——串化保形（`3 / 9` 不折算
+    /// `0.3333 / 1`；kc5r100 刀 β P06 random-computed 钉面，css-sizing-4
+    /// §serialize-a-ratio Chrome 返原形）。仅解析写入；动画插值写合并值时
+    /// 清空（串化回落 `r / 1` 规范形，刀 FAM-F 形不变）。
+    pub aspect_ratio_wh: Option<(f32, f32)>,
 
     // ── Cursor ──
     /// cursor 属性。
@@ -589,6 +638,11 @@ pub struct ComputedStyle {
     pub contain_intrinsic_width: Option<LengthValue>,
     /// contain-intrinsic-size 高度分量。语义同 contain_intrinsic_width。
     pub contain_intrinsic_height: Option<LengthValue>,
+    /// contain-intrinsic-width 的 `auto` 前缀旗标（css-sizing-4 §8）：computed 值
+    /// 保留 `auto <length>` 形（gCS 回显 `auto` 前缀），非继承语义随轴重置/继承。
+    pub contain_intrinsic_width_auto: bool,
+    /// contain-intrinsic-height 的 `auto` 前缀旗标。语义同 contain_intrinsic_width_auto。
+    pub contain_intrinsic_height_auto: bool,
 
     // ── Interaction / Performance Hint ──
     /// overscroll-behavior-x 属性。
@@ -753,6 +807,11 @@ pub struct ComputedStyle {
     /// clip-rule 属性（css-masking-1 §the-clip-rule：`nonzero | evenodd`，
     /// inherited；计算值枚举，渲染联动未建模）。
     pub clip_rule: ClipRuleComputedValue,
+    /// SVG 几何/描边注册面存储（css-svg-2 §geometry cx/cy/r/rx/ry/x/y
+    /// `<length-percentage>` 初始 0 + fill-stroke stroke-dasharray 初始 none /
+    /// stroke-dashoffset 初始 0——RANDOM3a 刀 supports 注册面配套：initial/
+    /// apply_initial 合同承载，渲染联动未建模——FIXME: SVG 几何渲染挂账）。
+    pub svg_geometry: SvgGeometryComputed,
     /// shape-outside 属性（css-shapes-1 §3：浮动周边环绕形状）。
     pub shape_outside: ShapeOutsideComputedValue,
     /// shape-margin 属性（css-shapes-1 §shape-margin-property：浮动元素形状
@@ -793,6 +852,13 @@ pub struct ComputedStyle {
     /// 覆盖 engine 占位文本的 UA 灰兜底；仅 color 改变时存储（≡ R3867 ::marker 门，
     /// 避免每输入框一份样式快照）。
     pub placeholder_pseudo: Option<Box<ComputedStyle>>,
+    /// k244：::placeholder 槽作者 color 显式性位——paint 消费门（engine 占位字形色）。
+    /// 槽 font 位入门后 `placeholder_pseudo: Some` 不再蕴含作者 color（font-only/
+    /// bg-only 页形槽携宿主继承色），占位文本 UA 灰兜底（chromium #757575 同值）按
+    /// 本位回落：true＝作者 color 声明在场（值差或 collect 探针实证），paint 消费槽
+    /// color；false＝UA 灰。非可观察 CSS 值（仅渲染消费门）。非继承；随槽存储门
+    /// 同帧重算（attach_pseudo_elements 每元素重挂）。
+    pub placeholder_color_authored: bool,
     /// `::selection` 伪元素的计算样式（css-pseudo-4 §highlight-selectors；仅文本类
     /// input/textarea 计算，继承自本元素）。R5052 仅消费 color + background-color——
     /// paint 侧脚本化选区（reftest harness 回流）按其绘制选中行高亮与字形色；仅二者
@@ -820,6 +886,19 @@ pub struct ComputedStyle {
     /// 上 color 未显式覆盖（解析值 == 元素值 ≈ 继承）的 inline 后代字形按本样式
     /// 绘制。伪元素不参与继承传播。
     pub first_line_pseudo: Option<Box<ComputedStyle>>,
+    /// k136（css-shadow-1 §5.4 缀后伪元素 × css-pseudo-4 异种伪元素）：低频伪元素
+    /// 槽合一载荷（单指针，R3867 帧体量纪律——8 个独立 `Option<Box>` 字段会把
+    /// ComputedStyle 撑大 64B/元素，Vec 仅在存储门命中时分配）。键 = 归一小写
+    /// 伪元素名，函数形带实参（`highlight(name)`，与
+    /// [`crate::matcher::selector_pseudo_element`] 产出同形）：`backdrop`/
+    /// `details-content`/`file-selector-button`/`grammar-error`/`highlight(name)`/
+    /// `search-text`/`spelling-error`/`target-text`。存储门 = 伪样式 color 与
+    /// originating 元素相异或背景非透明（k135 三门同型——background 非 inherited
+    /// 不可比 elem_style，R5052 陷阱同型）。消费面 = gCS 第二参投影读取
+    /// （engine `serialize_pseudo_element_property` 按 exact-key 查表；实参不匹配
+    /// ＝槽 miss 回落 originating 元素值）。无 paint/布局消费（伪盒未生成，
+    /// ::part 伪元素盒布局域 FIXME(k136+) 挂账）。伪元素不参与继承传播。
+    pub other_pseudos: Option<Box<Vec<(Box<str>, Box<ComputedStyle>)>>>,
     /// css-variables-1：本元素的自定义属性（`--name` → 级联胜者指定值，var() 未替换——
     /// 使用点经 [`resolve_var`](crate::resolve_var) 完整解析）。继承属性：子元素共享父链
     /// Arc（自身声明覆盖时才重建）。供 getComputedStyle `--` 查询暴露（R5114）。
@@ -856,6 +935,93 @@ pub struct AnchorSizeSlots {
     pub max_width: Option<Box<str>>,
     /// `max-height: anchor-size(...)` 声明原文。
     pub max_height: Option<Box<str>>,
+}
+
+/// `calc-size()` 非 definite 值声明原文集（css-values-5 §8；见
+/// [`ComputedStyle::calc_size_slots`]）。槽位名 = 物理尺寸属性名。
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CalcSizeSlots {
+    /// `width: calc-size(...)` 声明原文（小写 trim）。
+    pub width: Option<Box<str>>,
+    /// `height: calc-size(...)` 声明原文。
+    pub height: Option<Box<str>>,
+    /// `min-width: calc-size(...)` 声明原文。
+    pub min_width: Option<Box<str>>,
+    /// `min-height: calc-size(...)` 声明原文。
+    pub min_height: Option<Box<str>>,
+    /// `max-width: calc-size(...)` 声明原文。
+    pub max_width: Option<Box<str>>,
+    /// `max-height: calc-size(...)` 声明原文。
+    pub max_height: Option<Box<str>>,
+    /// `flex-basis: calc-size(...)` 声明原文。
+    pub flex_basis: Option<Box<str>>,
+}
+
+/// interpolate-size 属性计算值（css-values-5 §interpolate-size，G1a 刀；
+/// 见 [`ComputedStyle::interpolate_size`]）。
+// https://drafts.csswg.org/css-values-5/#interpolate-size
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum InterpolateSize {
+    /// `numeric-only`（初始值）：尺寸插值仅数值长度，intrinsic 关键词端点
+    /// 按离散处理。
+    #[default]
+    NumericOnly,
+    /// `allow-keywords`：intrinsic 关键词端点允许连续插值（实验语义，
+    /// 引擎插值消费面未接线——FIXME: 动画插值消费挂账随 S2-symbolic/K-B）。
+    AllowKeywords,
+}
+
+impl InterpolateSize {
+    /// canonical 小写串（css-values-5 §interpolate-size 计算值序列化形，
+    /// gCS 回读消费）。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NumericOnly => "numeric-only",
+            Self::AllowKeywords => "allow-keywords",
+        }
+    }
+}
+
+/// SVG 几何/描边注册面计算值组（css-svg-2 §geometry + fill-stroke 描边——
+/// RANDOM3a 刀 supports 注册面配套存储；初始值全部为 css-svg-2 初始形，
+/// 渲染联动未建模——FIXME: SVG 几何渲染挂账）。
+// https://drafts.csswg.org/css-svg-2/#geometry-properties
+#[derive(Debug, Clone, PartialEq)]
+pub struct SvgGeometryComputed {
+    /// cx/cy/r/rx/ry/x/y `<length-percentage>`（初始 0）。
+    pub cx: LengthValue,
+    /// cy `<length-percentage>`（初始 0）。
+    pub cy: LengthValue,
+    /// r `<length-percentage>`（初始 0）。
+    pub r: LengthValue,
+    /// rx `<length-percentage>`（初始 0）。
+    pub rx: LengthValue,
+    /// ry `<length-percentage>`（初始 0）。
+    pub ry: LengthValue,
+    /// x `<length-percentage>`（初始 0）。
+    pub x: LengthValue,
+    /// y `<length-percentage>`（初始 0）。
+    pub y: LengthValue,
+    /// stroke-dasharray（初始 none）。
+    pub stroke_dasharray: StrokeDashArrayComputedValue,
+    /// stroke-dashoffset（初始 0；inherited）。
+    pub stroke_dashoffset: LengthValue,
+}
+
+impl Default for SvgGeometryComputed {
+    fn default() -> Self {
+        Self {
+            cx: LengthValue::Px(0.0),
+            cy: LengthValue::Px(0.0),
+            r: LengthValue::Px(0.0),
+            rx: LengthValue::Px(0.0),
+            ry: LengthValue::Px(0.0),
+            x: LengthValue::Px(0.0),
+            y: LengthValue::Px(0.0),
+            stroke_dasharray: StrokeDashArrayComputedValue::None,
+            stroke_dashoffset: LengthValue::Px(0.0),
+        }
+    }
 }
 
 /// 自定义属性共享表（不可变；父子链经 `Arc` 共享避免逐元素克隆）。
@@ -1063,6 +1229,16 @@ impl ComputedStyle {
             total = total
                 .saturating_add(std::mem::size_of::<ComputedStyle>() as u64)
                 .saturating_add(p.estimated_heap_bytes_dedup(seen_props));
+        }
+        // k136：异种伪元素槽递归（Vec 键面 + 各伪样式堆承载面）。
+        if let Some(slots) = self.other_pseudos.as_deref() {
+            total =
+                total.saturating_add((slots.capacity() * std::mem::size_of::<(Box<str>, Box<ComputedStyle>)>()) as u64);
+            for (_, p) in slots {
+                total = total
+                    .saturating_add(std::mem::size_of::<ComputedStyle>() as u64)
+                    .saturating_add(p.estimated_heap_bytes_dedup(seen_props));
+            }
         }
         total
     }

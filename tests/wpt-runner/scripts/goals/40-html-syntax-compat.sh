@@ -41,6 +41,12 @@ fetch_dir_html "html/syntax/xmldecl/support"
 # html/dom/render-blocking/dummy.html 在 pin 中不存在（上游后增资产）——034/035/037
 # 案该引用 404 为 pin 期资产缺口，不补拉。
 fetch_raw "html/resources/common.js"
+# html/dom/idlharness.https.html 页头 <script src=/common/subset-tests-by-key.js>
+# ——三 variant 键（?include/?exclude）的过滤助手（读 location.search 收敛
+# idl_test 注册集）。批二十一 CI 缺档定谳：本文件此前只有 62 脚本（infra 通道
+# 批十四）拉取，syntax-dom 分片恒缺 → 三键各跑全页未过滤（6,407 注册/1,493P
+# ×3，对本地过滤形 5,822 注册/~1,477P 虚增 ~3,002P）；分片语料隔离律第 7 例。
+fetch_raw "common/subset-tests-by-key.js"
 fetch_raw "html/syntax/parsing/named-character-references-data.js"
 fetch_raw "html/dom/render-blocking/support/dummy-1.mjs"
 fetch_raw "html/dom/render-blocking/support/target-red.css"
@@ -62,6 +68,12 @@ fetch_raw "interfaces/FileAPI.idl"
 fetch_raw "interfaces/mediacapture-streams.idl"
 fetch_raw "interfaces/performance-timeline.idl"
 fetch_raw "interfaces/trusted-types.idl"
+# dom.idl 是 idl_test(['html'], ['dom']) 的依赖基座（webgl M2 先例：webref 提取生成物，
+# 上游 pin 在册）。批十六「除 dom.idl 外逐个补拉」的前提是同目录在册——本地由
+# 99-webgl-compat.sh 带入、CI syntax-dom 分片只跑本 goal fetch（分片语料隔离律）恒缺
+# → idl_test setup 三查询键各 1 Fail（批十七 run 45008050513 实证
+# Error fetching /interfaces/dom.idl，5,822 子测试零注册形的真实根因）。
+fetch_raw "interfaces/dom.idl"
 
 # dom-expansion goal M1（docs/goal/archive/dom-expansion.md DC-1/DC-2）：html/dom 深层叶子
 # 目录补拉——34 号 deep 语料（git trees recursive）扩进来、runner 通道
@@ -77,6 +89,20 @@ fetch_dir_html "html/dom/elements/global-attributes"
 fetch_dir_html "html/dom/elements/images"
 fetch_dir_html "html/dom/elements/requirements-relating-to-bidirectional-algorithm-formatting-characters"
 fetch_dir_html "html/dom/elements/the-innertext-and-outertext-properties"
+
+# wptfyi-html goal DC-2 批十一（docs/goal/wptfyi-html.md）：html/syntax/parsing/template
+# 子树补拉——depth-2 测试叶子（批八分母对账「无扫描链」面主项，summary-chrome
+# 4b26db8978 计 22 键 ~323 子测试，创建于 template 解析语义域）；目录清单与
+# runner 扫描面（HTML_SYNTAX_CORPUS_SUBDIRS template 块）一一对应。子目录内无
+# support/resources 助资产（pin 目录列表实证）；parsing/crashtests 记账面不拉。
+fetch_dir_html "html/syntax/parsing/template/additions-to-foster-parenting"
+fetch_dir_html "html/syntax/parsing/template/additions-to-the-in-body-insertion-mode"
+fetch_dir_html "html/syntax/parsing/template/additions-to-the-in-frameset-insertion-mode"
+fetch_dir_html "html/syntax/parsing/template/additions-to-the-in-head-insertion-mode"
+fetch_dir_html "html/syntax/parsing/template/additions-to-the-in-table-insertion-mode"
+fetch_dir_html "html/syntax/parsing/template/appending-to-a-template"
+fetch_dir_html "html/syntax/parsing/template/clearing-the-stack-back-to-a-given-context"
+fetch_dir_html "html/syntax/parsing/template/creating-an-element-for-the-token"
 
 goals_inventory
 goals_next_steps "${GOAL}"

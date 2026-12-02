@@ -25,9 +25,12 @@
 
 pub mod cascade;
 pub mod computed;
+mod custom_function;
 mod font_feature_values;
+mod if_function;
 pub mod inheritance;
 pub mod matcher;
+pub mod probe;
 pub mod property;
 pub mod shorthand;
 
@@ -44,10 +47,11 @@ pub use matcher::*;
 pub use property::*;
 pub use shorthand::*;
 
+use custom_function::{DashOutcome, collect_custom_functions, has_dashed_function_call, substitute_dashed_functions};
 use font_feature_values::{FontFeatureValuesRegistry, collect_font_feature_values, resolve_font_variant_alternates};
 use std::collections::HashMap;
-use zero_css_parser::Stylesheet;
 use zero_css_parser::media_query::{MediaType, PrefersColorSchemeValue};
+use zero_css_parser::{FunctionRule, Stylesheet};
 use zero_dom::{Document, NodeId, NodeKind, QuirksMode};
 
 /// s168（html-semantics M2）：shadow 树作者级联作用域——一个 shadow root 的样式表
@@ -80,6 +84,10 @@ struct ShadowScopeView<'a> {
     scopes: &'a [ShadowScopeStylesheets],
     indexes: &'a [matcher::StylesheetIndex],
     empty_index: &'a matcher::StylesheetIndex,
+    /// 文档表级联源（k133：`::part` 段文档表通道——css-shadow-1 §5.4 判据形
+    /// `my-element::part(x)`/裸 `::part(x)` 规则在文档表；增量路径恒空视图）。
+    doc_sheets: &'a [Stylesheet],
+    doc_index: &'a matcher::StylesheetIndex,
 }
 
 impl ShadowScopeView<'_> {
@@ -89,6 +97,11 @@ impl ShadowScopeView<'_> {
             Some(i) => (&self.scopes[i].sheets, &self.indexes[i]),
             None => (&[], self.empty_index),
         }
+    }
+
+    /// 文档表的级联源 `(sheets, index)`（part 段文档表通道专用）。
+    fn for_document(&self) -> (&[Stylesheet], &matcher::StylesheetIndex) {
+        (self.doc_sheets, self.doc_index)
     }
 }
 
@@ -369,6 +382,22 @@ pub struct StyleSystem {
     registered_properties: HashMap<String, RegisteredProperty>,
     /// `@font-feature-values` family-scoped alias 表。
     font_feature_values: FontFeatureValuesRegistry,
+    /// `@function` 注册表（名称 → 规则，css-mixins-1 §2.1；k109）。由
+    /// compute 入口预扫描样式表填充，4.755 `<dashed-function>` 替换站消费。
+    /// k131 Face C 起仅收文档表（shadow 表按作用域分桶入
+    /// [`Self::scope_fn_tables`]——无作用域声明的默认查表，行为与 Face C 前
+    /// 文档面一致）。
+    custom_functions: HashMap<String, FunctionRule>,
+    /// k131 Face C（css-shadow-1 §css-tree-scoped-name）：per-shadow-根
+    /// `@function` 表——树作用域函数解析按声明 origin 链查表（内层树定义屏蔽
+    /// 外层、链尾落文档表 [`Self::custom_functions`]）。compute_styles_with_shadow
+    /// 入口装填，一次 compute 调用内有效；无 shadow 页恒空（零开销）。
+    scope_fn_tables: HashMap<zero_dom::NodeId, HashMap<String, FunctionRule>>,
+    /// k131 Face C 续（css-contain-3 §container-queries ×CSS Shadow §3.3 flat
+    /// tree）：容器节点 → push 后累积链快照——slotted 元素容器链按 flat tree
+    /// 语义取 slot 位快照（slot 的最近容器祖先快照＝其全量祖先容器链）。容器
+    /// 稀少，clone 量有界；compute 入口清空（一次 compute 调用内有效）。
+    container_chain_snapshots: HashMap<zero_dom::NodeId, Vec<matcher::ContainerEntry>>,
     /// 可作为 first available font 的 family → 字体相对单位 aspect。
     font_relative_metrics: HashMap<String, computed::FontRelativeMetrics>,
     /// 根元素字体的已用 x-height（px），用于 `rex`。
@@ -424,14 +453,41 @@ pub struct StyleSystem {
     registered_properties_gen: u64,
 }
 
+/// 进程级字体相对单位度量映射（CHMETRIC：三通道单一口径的兜底注入点）。
+///
+/// 背景：pipeline 持有的 StyleSystem 经 `set_font_metric_map` 显式接线（初始布局
+/// 通道），而 engine `compute_styles_for_doc`（getComputedStyle / pending view
+/// 现算 / 全量兜底共享汇点）每次调用 `StyleSystem::new()` 独立构造——两通道旧各
+/// 自解析字体相对单位，接线面漂移即 ch 口径分裂（同页盒宽与 gCS 各走各的兜底）。
+/// 宿主在派生度量映射处（同 [`FontLoader`](https://docs.rs/zero_render_foundation)
+/// build_line_metric_map 来源）调用 [`set_process_font_metric_map`] 一次，此后全部
+/// `new()` 实例带同份映射。未设置（默认）零行为变更；`ZW_FIRST_AVAILABLE_FONT_METRICS=0`
+/// 经实例 setter 继承灭活。
+static PROCESS_FONT_METRIC_MAP: std::sync::OnceLock<std::sync::RwLock<HashMap<String, computed::FontRelativeMetrics>>> =
+    std::sync::OnceLock::new();
+
+/// 设置进程级字体相对单位度量映射（见 [`PROCESS_FONT_METRIC_MAP`]）。
+///
+/// 调用方：runner/reftest harness 接线（与 `webview.set_font_metric_map` 同 loader
+/// 派生，调用一次全进程生效）。整体替换语义（clear + clone，同实例 setter）。
+pub fn set_process_font_metric_map(map: &HashMap<String, computed::FontRelativeMetrics>) {
+    let cell = PROCESS_FONT_METRIC_MAP.get_or_init(|| std::sync::RwLock::new(HashMap::new()));
+    let mut slot = cell.write().unwrap_or_else(|e| e.into_inner());
+    slot.clear();
+    slot.extend(map.iter().map(|(k, v)| (k.clone(), *v)));
+}
+
 impl StyleSystem {
     /// 创建新的样式系统实例。
     pub fn new() -> Self {
-        Self {
+        let mut sys = Self {
             // R5114：空共享表起步（LazyLock 静态，零分配）。
             custom_properties: ComputedStyle::empty_custom_properties(),
             registered_properties: HashMap::new(),
             font_feature_values: HashMap::new(),
+            custom_functions: HashMap::new(),
+            scope_fn_tables: HashMap::new(),
+            container_chain_snapshots: HashMap::new(),
             font_relative_metrics: HashMap::new(),
             root_x_height: None,
             root_cap_height: None,
@@ -451,7 +507,20 @@ impl StyleSystem {
             },
             custom_gather_cache: Vec::new(),
             registered_properties_gen: 0,
+        };
+        // CHMETRIC：进程级度量兜底注入——独立 StyleSystem 通道（engine gCS
+        // `compute_styles_for_doc` 每次 `new()`、pending view 现算布局、全量兜底）
+        // 与 pipeline 实例同源消费一份 loader 派生映射，字体相对单位（ch/ex/ic）
+        // 全通道单一口径。未接线（生产/单元测试进程默认）零行为变更；实例
+        // `set_font_metric_map` 后续调用仍可覆盖。走实例 setter 以继承
+        // `ZW_FIRST_AVAILABLE_FONT_METRICS` 灭活开关与 context_version 语义。
+        if let Some(cell) = PROCESS_FONT_METRIC_MAP.get() {
+            let map = cell.read().unwrap_or_else(|e| e.into_inner());
+            if !map.is_empty() {
+                sys.set_font_metric_map(&map);
+            }
         }
+        sys
     }
 
     /// 覆盖声明组合级联缓存的启用开关（`ZW_CASCADE_CACHE` env 的程序化旁路）。
@@ -485,6 +554,10 @@ impl StyleSystem {
     }
 
     /// 设置 first available font 的字体相对单位度量。
+    ///
+    /// 宿主（pipeline `set_font_metric_map`）从 `FontLoader::build_line_metric_map()`
+    /// 派生本映射（metrics 单一 owner，zeroweb-guidelines #3）；`ZW_FIRST_AVAILABLE_
+    /// FONT_METRICS=0` 为全局灭活开关（清空即回到 1em 兜底口径）。
     pub fn set_font_metric_map(&mut self, map: &HashMap<String, computed::FontRelativeMetrics>) {
         if std::env::var("ZW_FIRST_AVAILABLE_FONT_METRICS").as_deref() == Ok("0") {
             if !self.font_relative_metrics.is_empty() {
@@ -501,6 +574,19 @@ impl StyleSystem {
     }
 
     fn font_relative_metrics_for(&self, families: &[String]) -> Option<computed::FontRelativeMetrics> {
+        let chmetric_dbg =
+            std::env::var_os("ZW_CHMETRIC_DBG").is_some() && families.iter().any(|f| f.contains("monospace"));
+        if chmetric_dbg {
+            eprintln!(
+                "[CHMETRIC-DBG-STYLE] families={families:?} map_len={} hit={:?}",
+                self.font_relative_metrics.len(),
+                self.font_relative_metrics_for_inner(families).map(|m| m.ch_width)
+            );
+        }
+        self.font_relative_metrics_for_inner(families)
+    }
+
+    fn font_relative_metrics_for_inner(&self, families: &[String]) -> Option<computed::FontRelativeMetrics> {
         families.iter().find_map(|family| {
             let bare = family.trim_matches('"').trim_matches('\'');
             self.font_relative_metrics.get(bare).copied().or_else(|| {
@@ -680,6 +766,20 @@ impl StyleSystem {
                 .iter()
                 .chain(shadow_scopes.iter().flat_map(|s| s.sheets.iter())),
         );
+        // k131 Face C（css-shadow-1 §css-tree-scoped-name）：`@function` 表按
+        // 作用域分桶——文档表单独收集（无作用域声明默认查表）；shadow 根各一表，
+        // 站内按声明 origin 链并查（内层屏蔽外层、链尾落文档表）。Face C 前形态
+        // ＝全作用域并集单一全局表（同名跨树 winner 按收集序漂移：function-shadow
+        // 系四键需各自树值，全局表数学上不可同时满足；跨树互引并集还会铸出
+        // `--a→--b→--a` 假环 → 消费声明整体 IACVT）。
+        self.custom_functions = collect_custom_functions(stylesheets.iter());
+        // k131：容器链快照换代（一次 compute 调用内有效——NodeId 跨调用失效）。
+        self.container_chain_snapshots = HashMap::new();
+        self.scope_fn_tables = shadow_scopes
+            .iter()
+            .map(|s| (s.root, collect_custom_functions(s.sheets.iter())))
+            .filter(|(_, t)| !t.is_empty())
+            .collect();
 
         // 读取文档 quirks mode
         let quirks_mode = doc.quirks_mode();
@@ -722,6 +822,14 @@ impl StyleSystem {
             .iter()
             .chain(shadow_scopes.iter().flat_map(|s| s.sheets.iter()))
             .any(|s| stylesheet_has_pseudo_element_rules(&s.rules, "marker"));
+        // k136：异种伪元素检索键页扫描（S10/R5054 同型零成本门禁；shadow 表并集）。
+        let mut other_pseudo_keys: Vec<Box<str>> = Vec::new();
+        for s in stylesheets
+            .iter()
+            .chain(shadow_scopes.iter().flat_map(|sc| sc.sheets.iter()))
+        {
+            stylesheet_other_pseudo_keys(&s.rules, &mut other_pseudo_keys);
+        }
         // S11：样式键缓存可用性（无属性选择器/伪类/var——计算样式仅依赖键）。
         // s168：键安全旗标保守并集（shadow 表含键外依赖时禁用缓存）。
         // g19：树计数规则页禁用 style_cache——StyleKey 同键兄弟（同 tag/class/id/
@@ -740,7 +848,10 @@ impl StyleSystem {
         let cache_safe = !tree_counting_active
             && !random_active
             && stylesheet_cache_safe(stylesheets)
-            && shadow_scopes.iter().all(|s| stylesheet_cache_safe(&s.sheets));
+            && shadow_scopes.iter().all(|s| stylesheet_cache_safe(&s.sheets))
+            // k131 Face C：页带 shadow @function 时禁用 style_cache——StyleKey
+            // 不含声明定义树，跨树同键兄弟会复用首树的替换产物（错树查表）。
+            && self.scope_fn_tables.is_empty();
         let delay_parent_insert = std::env::var("ZW_STYLE_DELAY_PARENT_INSERT").as_deref() != Ok("0");
         let mut style_cache: std::collections::HashMap<std::rc::Rc<StyleKey>, ComputedStyle> =
             std::collections::HashMap::new();
@@ -761,6 +872,8 @@ impl StyleSystem {
             scopes: shadow_scopes,
             indexes: &scope_indexes,
             empty_index: &empty_index,
+            doc_sheets: stylesheets,
+            doc_index: &rule_index,
         };
 
         // 从文档根开始 DFS
@@ -780,6 +893,7 @@ impl StyleSystem {
             has_first_letter_rules,
             has_first_line_rules,
             has_marker_rules,
+            &other_pseudo_keys,
             cache_safe,
             &mut style_cache,
             delay_parent_insert,
@@ -830,6 +944,8 @@ impl StyleSystem {
                 sua
             );
         }
+        // K3 探针（T105）：compute 出口 flush——分相账 + DOM/样式表指纹逐带落盘。
+        probe::flush(doc, stylesheets);
 
         styles
     }
@@ -913,6 +1029,13 @@ impl StyleSystem {
         // s220：注册表重建即换代——gather 组合缓存旧条目按键失配惰性逐出。
         self.registered_properties_gen = self.registered_properties_gen.wrapping_add(1);
         self.font_feature_values = collect_font_feature_values(stylesheets);
+        self.custom_functions = collect_custom_functions(stylesheets);
+        // k131 Face C：增量路径无 shadow 作用域输入——清空 shadow @function 表
+        //（上轮全量遗留的表键为旧代 NodeId，跨代错树查表毒化；文档表链＝
+        // Face C 前形态）。
+        self.scope_fn_tables = HashMap::new();
+        // k131：增量路径容器链快照同批清空（同 scope_fn_tables 换代口径）。
+        self.container_chain_snapshots = HashMap::new();
         let quirks_mode = doc.quirks_mode();
         let has_pseudo_rules = stylesheets.iter().any(|s| stylesheet_has_pseudo_rules(&s.rules));
         let has_scroll_button_rules = stylesheets.iter().any(|s| stylesheet_has_scroll_button_rules(&s.rules));
@@ -929,6 +1052,12 @@ impl StyleSystem {
         let has_marker_rules = stylesheets
             .iter()
             .any(|s| stylesheet_has_pseudo_element_rules(&s.rules, "marker"));
+        // k136：异种伪元素检索键页扫描（S10/R5054 同型；增量路径无 shadow 并集——
+        // 与 has_pseudo_rules 同口径单表）。
+        let mut other_pseudo_keys: Vec<Box<str>> = Vec::new();
+        for s in stylesheets {
+            stylesheet_other_pseudo_keys(&s.rules, &mut other_pseudo_keys);
+        }
         // g19：树计数规则页禁用 style_cache（同键兄弟序数敏感共享毒化——
         // compute_styles_with_shadow 全量入口同款；CSS Values 5 §tree-counting）。
         let tree_counting_active = stylesheets.iter().any(|s| stylesheet_has_tree_counting(&s.rules));
@@ -993,20 +1122,21 @@ impl StyleSystem {
                     has_first_letter_rules,
                     has_first_line_rules,
                     has_marker_rules,
+                    &other_pseudo_keys,
                     // s168：增量路径无 shadow 作用域输入（shadow 封闭/宿主面变更入口
                     // 已退全量，见 :813 与 :732 注释）——伪元素 shadow 段在此不可达。
                     None,
                 );
                 parent_custom = self.custom_properties.clone();
-                // 反例 C 修复：≡ 全量递归下行语义（R4124/R4582）——本元素是
-                // 查询容器（含 style-only）则压链，更深祖先与变更子树的
-                // @container / cq 单位按真实祖先容器求值。
-                let is_size = !matches!(s.container_type, property::types::ContainerType::Normal);
-                if is_size || s.container_name.is_some() {
-                    self.container_chain
-                        .push(container_entry_for(&s, Some(std::sync::Arc::clone(&parent_custom))));
-                    pushed_containers += 1;
-                }
+                // 反例 C 修复：≡ 全量递归下行语义（R4124/k158 style query 全祖先
+                // 资格）——全元素压链（is_size 尺寸语义资格不变，见全量递归位注），
+                // 更深祖先与变更子树的 @container / cq 单位按真实祖先容器求值。
+                self.container_chain.push(container_entry_for(
+                    &s,
+                    Some(std::sync::Arc::clone(&parent_custom)),
+                    element_attrs_snapshot(doc, cid),
+                ));
+                pushed_containers += 1;
                 parent_style = Some(s.clone());
                 styles.insert(cid, s);
             }
@@ -1019,6 +1149,10 @@ impl StyleSystem {
                 scopes: &[],
                 indexes: &[],
                 empty_index: &incremental_empty_index,
+                // 增量路径恒 light 子树（shadow 封闭变更入口已退全量）——文档表通道
+                // 不可达，空视图对齐 scopes 面。
+                doc_sheets: &[],
+                doc_index: &incremental_empty_index,
             };
             self.compute_styles_recursive(
                 doc,
@@ -1035,6 +1169,7 @@ impl StyleSystem {
                 has_first_letter_rules,
                 has_first_line_rules,
                 has_marker_rules,
+                &other_pseudo_keys,
                 cache_safe,
                 &mut style_cache,
                 delay_parent_insert,
@@ -1046,6 +1181,9 @@ impl StyleSystem {
                 self.container_chain.pop();
             }
         }
+        // K3 探针（T105）：增量出口同 flush——残账不跨调用（退化全量分支已在上游
+        // compute_styles 内 flush，此处只覆盖增量子树重算路径）。
+        probe::flush(doc, stylesheets);
     }
 
     /// s168：节点是否处于 shadow 树内（父链含 ShadowRoot）——增量退化门用。
@@ -1110,6 +1248,8 @@ impl StyleSystem {
         has_first_letter_rules: bool,
         has_first_line_rules: bool,
         has_marker_rules: bool,
+        // k136：异种伪元素检索键表（页扫描去重保序；空表页零开销）。
+        other_pseudo_keys: &[Box<str>],
         // 45 号 M2：shadow 作用域视图穿线——伪元素路径的宿主段（`:host::before`）
         // 与 slotted 段（`::slotted(x)::before`）收集依赖它定位 shadow 树 sheets。
         shadow_view: Option<&ShadowScopeView>,
@@ -1138,15 +1278,16 @@ impl StyleSystem {
             // max-width:300 按 c5 自身 300px 求值，ref 全 green）。元素自身样式的
             // @container 不含自身（R4124 语义，已按父链顶算完），此处为伪元素
             // 求值临时把自身入链，完毕弹出。
-            // R4582：style-only 容器（container-name 非空）同样为自身伪元素 style
-            // 查询入链；custom 快照在伪元素求值期不可得（elem 自身声明已并入
-            // saved_custom 之后的 map 状态不确定）→ None（style 条件 unknown →
-            // false，保守正确）。
-            let self_is_container = !matches!(elem_style.container_type, property::types::ContainerType::Normal)
-                || elem_style.container_name.is_some();
-            if self_is_container {
-                self.container_chain.push(container_entry_for(&elem_style, None));
-            }
+            // R4582/k158：伪元素 style 查询容器＝originating element（css-contain-3
+            // §style queries——::before 的 @container 查其 originating element）；
+            // k158 判据页 #target::before（--x: before）查 #target 命中形。custom
+            // 快照 = originating element 最终产物表（elem_style 已是完整级联产物，
+            // 含自身声明——先前 None 保守形解开）。
+            self.container_chain.push(container_entry_for(
+                &elem_style,
+                Some(std::sync::Arc::clone(&elem_style.custom_properties)),
+                element_attrs_snapshot(doc, node),
+            ));
             let before = *self.compute_element_style_internal(
                 doc,
                 node,
@@ -1198,9 +1339,17 @@ impl StyleSystem {
                 );
                 // R3911：letter-spacing/word-spacing 等 ::marker 支持的文本属性也触发存储
                 //（css-pseudo-4 #content-properties；driving: marker-letter-spacing 显式臂）。
+                // k243：font 位同入（::marker 允许 font 属性，css-pseudo-4
+                // #content-properties）——paint 消费域不读槽 font_size（marker 字号走
+                // originating 元素，text_list marker 绘制），font-only 槽 Some 化三消费
+                // 字段（color/variation/letter-spacing）同值＝渲染零变化，仅扩 gCS 第
+                // 二参投影读面（attr() font-only invalidation 页形）。
+                // <https://drafts.csswg.org/css-pseudo-4/#marker-pseudo>
                 if !matches!(marker.content, property::types::ContentComputedValue::Normal)
                     || marker.color != elem_style.color
                     || marker.letter_spacing != elem_style.letter_spacing
+                    || marker.font_size != elem_style.font_size
+                    || marker.font_weight != elem_style.font_weight
                 {
                     computed.marker_pseudo = Some(marker);
                 }
@@ -1252,7 +1401,52 @@ impl StyleSystem {
                     Some("placeholder"),
                     shadow_view,
                 );
-                if ph.color != elem_style.color {
+                // k135：background 判据同 before/after 门——Transparent 值探针
+                //（background 非 inherited，比 elem_style 会吃 UA 表单默认差而误存，
+                // R5052 陷阱同型；见 before 位注）。k244：font 位同入（::placeholder
+                // 允许 font/color/background 系属性，css-pseudo-4 §4）——attr()%
+                // font-only 声明此前不存槽 → gCS 回落宿主（attr-pseudo-elem-
+                // invalidation-2 ::placeholder 键根因）。
+                // <https://drafts.csswg.org/css-pseudo-4/#placeholder-pseudo>
+                let ph_color_differs = ph.color != elem_style.color;
+                if ph_color_differs
+                    || !matches!(ph.background_color, ColorValue::Transparent)
+                    || ph.font_size != elem_style.font_size
+                    || ph.font_weight != elem_style.font_weight
+                {
+                    // k244 显式性位：槽 font 位入门后 Some 不再蕴含作者 color——
+                    // font-only/bg-only 页形槽携宿主继承色，paint 消费门（engine 占位
+                    // 字形色）按 placeholder_color_authored 回落 UA 灰。值差＝作者
+                    // color 充分证据；同值/歧义形走 collect 探针判作者声明存在性
+                    //（R5321 ::selection 位同构），值域 parse_color 门拒绝非法值/
+                    // revert 族（R5321 教训：按名裸判会复活 invalid 族；此处 false 只
+                    // 回落 UA 灰，与无规则页同形零风险）。探针仅命中存储门且 color
+                    // 同值页形（font-only/bg-only），非热路径。
+                    computed.placeholder_color_authored = ph_color_differs || {
+                        let media_ctx = match (self.viewport_width, self.viewport_height) {
+                            (Some(w), Some(h)) => {
+                                let mut ctx = zero_css_parser::media_query::MediaContext::new(w, h);
+                                ctx.prefers_color_scheme = self.prefers_color_scheme;
+                                ctx.media_type = self.media_type;
+                                Some(ctx)
+                            }
+                            _ => None,
+                        };
+                        let container_ctx = container_context_from_chain(&self.container_chain);
+                        matcher::collect_pseudo_declarations_with_media(
+                            doc,
+                            node,
+                            stylesheets,
+                            rule_index,
+                            media_ctx.as_ref(),
+                            container_ctx.as_ref(),
+                            "placeholder",
+                        )
+                        .iter()
+                        .any(|(prop, value, ..)| {
+                            prop == "color" && zero_css_parser::values::parse_color(value).is_some()
+                        })
+                    };
                     computed.placeholder_pseudo = Some(ph);
                 }
             }
@@ -1506,6 +1700,7 @@ impl StyleSystem {
                     &elem_style,
                     &saved_custom,
                     quirks_mode,
+                    shadow_view,
                 )
             {
                 computed.first_letter_pseudo = Some(fl);
@@ -1522,9 +1717,52 @@ impl StyleSystem {
                     &elem_style,
                     &saved_custom,
                     quirks_mode,
+                    shadow_view,
                 )
             {
                 computed.first_line_pseudo = Some(fline);
+            }
+            // k136（css-shadow-1 §5.4 缀后伪元素 × css-pseudo-4 异种伪元素 gCS 读面）：
+            // ::backdrop/::details-content/::file-selector-button/::grammar-error/
+            // ::highlight(name)/::search-text/::spelling-error/::target-text 伪样式
+            // 存储。检索键表门（页扫描，空表页零开销）→ 每键一次 compute（伪元素
+            // 空匹配早退门回落 originating 元素自身样式）→ 存储门（color 相异或
+            // 背景非透明——background 非 inherited 不可比 elem_style，R5052 表单
+            // 默认陷阱同型；k135 三门同型）。键 = 归一小写名（函数形带实参全形，
+            // 见 [`other_pseudo_key`]）。消费面 = gCS 第二参投影读取
+            //（serialize_pseudo_element_property 按 exact-key 查表）；无 paint/
+            // 布局消费（伪盒未生成——::part 伪元素盒布局域 FIXME(k136+) 挂账）。
+            // R3867 帧体量纪律：Vec 局部仅在存储命中时分配。
+            if !other_pseudo_keys.is_empty() {
+                let mut other_slots: Vec<(Box<str>, Box<ComputedStyle>)> = Vec::new();
+                for key in other_pseudo_keys {
+                    let st = self.compute_element_style_internal(
+                        doc,
+                        node,
+                        stylesheets,
+                        rule_index,
+                        Some(&elem_style),
+                        &saved_custom,
+                        quirks_mode,
+                        Some(key),
+                        shadow_view,
+                    );
+                    // k243：门 +font 位（font_size/font_weight 差异也存储）——k135 bg
+                    // 位/k242 first-letter/line 槽门同型；attr()% font-only 声明此前不
+                    // 存槽 → gCS 回落宿主。other_pseudos 无 paint/布局消费（k136 注，
+                    // 伪盒未生成）＝门扩展零行为面，纯 gCS 第二参投影读面。
+                    // <https://drafts.csswg.org/css-pseudo-4/#pseudo-element>
+                    if st.color != elem_style.color
+                        || !matches!(st.background_color, ColorValue::Transparent)
+                        || st.font_size != elem_style.font_size
+                        || st.font_weight != elem_style.font_weight
+                    {
+                        other_slots.push((Box::from(&**key), st));
+                    }
+                }
+                if !other_slots.is_empty() {
+                    computed.other_pseudos = Some(Box::new(other_slots));
+                }
             }
             self.custom_properties = saved_custom;
 
@@ -1552,6 +1790,20 @@ impl StyleSystem {
                 b.content = property::types::ContentComputedValue::String(open.clone());
                 computed.before_pseudo = Some(Box::new(b));
             }
+            // k133（css-shadow-parts §3.2.2 判据面：pseudo-elements-after-part gCS
+            // 断言读 `::part(x)::before { color }` 无 content 形）：无 content 生成
+            // 但伪样式 ≠ originating 元素样式（color 面首驱）时也存储——gCS 第二参
+            // 投影读取依赖存储槽（serialize_pseudo_element_property）。R3867 marker
+            // diff 门同型：无差异不存（帧体量纪律不变），layout/paint 合成门仍以
+            // content ≠ Normal 驱动（纯 color 存储不生成盒，零行为面）。
+            // k135（css-shadow-parts 同页 background 读形 `::part(x)::before
+            // { background: ... }`）：background 判据不比 elem_style——background-color
+            // 非 inherited，无规则伪计算回落 initial（Transparent）即可能与元素 UA
+            // 背景相异而误存（R5052 表单默认陷阱同型）——用 Transparent 值探针，
+            // 作者规则设非透明背景才存（R5065 selection 门先例同型）。
+            else if before.color != elem_style.color || !matches!(before.background_color, ColorValue::Transparent) {
+                computed.before_pseudo = Some(Box::new(before));
+            }
             if matches!(
                 after.content,
                 property::types::ContentComputedValue::String(_)
@@ -1570,9 +1822,13 @@ impl StyleSystem {
                 a.content = property::types::ContentComputedValue::String(close.clone());
                 computed.after_pseudo = Some(Box::new(a));
             }
-            if self_is_container {
-                self.container_chain.pop();
+            // k133：after diff 门同 before（见上注；is_q 引号臂优先）。k135：background
+            // 判据同 before——Transparent 值探针（见 before 位注，不比 elem_style）。
+            else if after.color != elem_style.color || !matches!(after.background_color, ColorValue::Transparent) {
+                computed.after_pseudo = Some(Box::new(after));
             }
+            // k158：伪元素 originating element 恒入链（1150 区 push 对称弹）。
+            self.container_chain.pop();
         } // if has_pseudo_rules || is_q（S10）
         // R5258 切片 2（css-pseudo-4 §first-line-inheritance）：首格式行 inline 后代
         // 从祖先块的 `::first-line` 伪样式继承可继承属性——本切片只传播 color
@@ -1614,6 +1870,9 @@ impl StyleSystem {
         has_first_letter_rules: bool,
         has_first_line_rules: bool,
         has_marker_rules: bool,
+        // k136：异种伪元素检索键表（页扫描去重保序；空表页零开销，见
+        // [`stylesheet_other_pseudo_keys`]）。
+        other_pseudo_keys: &[Box<str>],
         cache_safe: bool,
         style_cache: &mut std::collections::HashMap<std::rc::Rc<StyleKey>, ComputedStyle>,
         delay_parent_insert: bool,
@@ -1665,7 +1924,11 @@ impl StyleSystem {
                 None
             };
             let mut computed = match cache_key.as_ref().and_then(|k| style_cache.get(k).cloned()) {
-                Some(c) => c,
+                Some(c) => {
+                    // K3 探针（T105）：键缓存命中计数（跳过整段元素计算，不进 elements）。
+                    probe::note_style_cache_hit();
+                    c
+                }
                 None => {
                     let c = self.compute_element_style_internal(
                         doc,
@@ -1713,6 +1976,7 @@ impl StyleSystem {
                 has_first_letter_rules,
                 has_first_line_rules,
                 has_marker_rules,
+                other_pseudo_keys,
                 // 45 号 M2：伪元素路径 shadow 段收集（:host::before / ::slotted(x)::before）。
                 Some(shadow_view),
             );
@@ -1759,33 +2023,39 @@ impl StyleSystem {
             parent_custom.clone()
         };
 
-        // R4124（css-conditional-5 §container-queries）：本元素是 container-type ≠
-        // normal 时压入容器链，子树内 @container 按它求值，子树退出弹出（最近容器
-        // 语义）。尺寸静态推导：容器 content 尺寸取**本元素显式 Px 声明**（width/
-        // height: Px → content 或 border-box 减可解析框），否则 None（unknown 轴 →
-        // 条件 false，规范行为）；container-type: inline-size 的高度轴恒 None。
+        // R4124（css-conditional-5 §container-queries）：容器链按父链下行维护，
+        // 子树内 @container 按链求值，子树退出弹出（最近容器语义）。尺寸静态推导：
+        // 容器 content 尺寸取**本元素显式 Px 声明**（width/height: Px → content 或
+        // border-box 减可解析框），否则 None（unknown 轴 → 条件 false，规范行为）；
+        // container-type: inline-size 的高度轴恒 None。
         // 本元素自身样式已在上方用**父链顶**计算完（规范：元素自身的 @container 规则
         // 查询祖先容器，不含自己），此处 push 不影响本元素。
-        // R4582（css-contain-3 §style queries）：style query 不要求 container-type——
-        // container-name 非空的元素也是（具名）style 查询容器，一并入链（is_size=false，
-        // 对尺寸查询恒 unknown 不改变既有尺寸语义）；custom 快照 = 本元素已解析的
+        // R4582/k158（css-contain-3 §style queries）：style query 不要求 containment
+        // ——**任何祖先元素都是 style 查询容器**，全元素入链（is_size 仅尺寸语义
+        // 资格：尺寸查询/cq 单位走 find(is_size)、style_named 只收具名——非容器
+        // 条目对两通道不可见；无名 style 条件 nearest_custom 取链顶＝最近祖先，
+        // k158 判据页 #parent 无 type/name 命中形）；custom 快照 = 本元素已解析的
         // 自定义属性（含自身声明，与子元素继承同源 current_custom）。
         let pushed_container = is_element
             .then(|| {
                 let elem_style = delayed_style.as_deref().or_else(|| styles.get(&node))?;
-                let is_size = !matches!(elem_style.container_type, property::types::ContainerType::Normal);
-                if !is_size && elem_style.container_name.is_none() {
-                    return None;
-                }
                 Some(container_entry_for(
                     elem_style,
                     // R5114：current_custom 已是共享 Arc，直传（旧径在此处克隆全量 map）。
                     Some(std::sync::Arc::clone(&current_custom)),
+                    element_attrs_snapshot(doc, node),
                 ))
             })
             .flatten();
         if let Some(entry) = &pushed_container {
             self.container_chain.push(entry.clone());
+            // k131 Face C 续（css-contain-3 §container-queries ×CSS Shadow §3.3
+            // flat tree）：容器节点 push 后链快照——slotted 元素容器链按 flat tree
+            // 语义取 slot 位快照（slot 的最近容器祖先快照＝全量祖先容器链，节点
+            // 键兼作「本节点是容器」判定，delay_parent_insert 下 styles 表缺席
+            // 不影响）。快照换代清空见 compute 各入口。
+            self.container_chain_snapshots
+                .insert(node, self.container_chain.clone());
         }
 
         // R4322：子元素的祖先属性链指纹 = 本元素（tag, attrs）混入父链指纹。
@@ -1821,6 +2091,7 @@ impl StyleSystem {
                 has_first_letter_rules,
                 has_first_line_rules,
                 has_marker_rules,
+                other_pseudo_keys,
                 cache_safe,
                 style_cache,
                 delay_parent_insert,
@@ -1842,13 +2113,21 @@ impl StyleSystem {
             // 规避 styles 可变借用冲突）。样式键缓存禁用：StyleKey 的 parent_key
             // 刻画 light 父链，slotted 继承链经 slot，跨上下文复用会错命中。
             // 分配表空（非 shadow 页常态）assigned_slot 快返 None，零开销回落。
-            let slot_style = doc.assigned_slot(child).and_then(|slot| styles.get(&slot).cloned());
+            let child_slot = doc.assigned_slot(child);
+            let slot_style = child_slot.and_then(|slot| styles.get(&slot).cloned());
             let (child_parent_style, child_parent_custom, child_cache_safe) =
                 if let Some(ref slot_computed) = slot_style {
                     (Some(slot_computed), &slot_computed.custom_properties, false)
                 } else {
                     (parent_ref, &current_custom, cache_safe)
                 };
+            // k131 Face C 续（css-contain-3 §container-queries ×CSS Shadow §3.3）：
+            // slotted 元素容器链按 **flat tree** 语义——本元素子树 descent 换成
+            // slot 位 flat 容器链（含本元素 @container 条件收集与函数体求值站），
+            // 子树退出复原 home 链。无 slot 页 assigned_slot 快返 None，零开销
+            // 回落；flat 路径无容器＝空链（规范语义，不回落 home 链）。
+            let flat_chain_override = child_slot.map(|slot| self.flat_container_chain_for_slot(doc, slot));
+            let restored_flat_chain = flat_chain_override.map(|fc| std::mem::replace(&mut self.container_chain, fc));
             self.compute_styles_recursive(
                 doc,
                 child,
@@ -1864,6 +2143,7 @@ impl StyleSystem {
                 has_first_letter_rules,
                 has_first_line_rules,
                 has_marker_rules,
+                other_pseudo_keys,
                 child_cache_safe,
                 style_cache,
                 delay_parent_insert,
@@ -1871,6 +2151,9 @@ impl StyleSystem {
                 child_chain,
                 shadow_view,
             );
+            if let Some(orig) = restored_flat_chain {
+                self.container_chain = orig;
+            }
         }
         if pushed_container.is_some() {
             self.container_chain.pop();
@@ -1896,6 +2179,12 @@ impl StyleSystem {
         elem_style: &ComputedStyle,
         parent_custom: &CustomProperties,
         quirks_mode: QuirksMode,
+        // k136：shadow 作用域视图下传——`::part(x)::first-line` 缀后形收集经
+        // compute_element_style_internal 的 part 段（1.3，k133 双通道）需要
+        // view.for_root/for_document 取表；None 时 part 段收集恒空＝part 通道
+        // 结构性缺席（interaction-with-pseudo-elements / pseudo-elements-after-part
+        // 判据页 driving）。
+        shadow_view: Option<&ShadowScopeView>,
     ) -> Option<Box<ComputedStyle>> {
         let fl_media_ctx = match (self.viewport_width, self.viewport_height) {
             (Some(w), Some(h)) => {
@@ -1906,6 +2195,11 @@ impl StyleSystem {
             }
             _ => None,
         };
+        // k136：探针放宽——标准伪元素通道声明非空，或元素带 part 属性（廉价
+        // attr 检查）即进入级联。part 通道是否真有 `::part(x)::first-line` 声明
+        // 由 compute 的早退门裁决（全段空＝早退回落元素样式 → 存储门
+        // color/bg 恒等 → 不存），无需在此复刻 1.3 段双通道走查。
+        let has_part_attr = doc.get_attribute_str(element, "part").is_some_and(|v| !v.is_empty());
         if matcher::collect_pseudo_declarations_with_media(
             doc,
             element,
@@ -1916,6 +2210,7 @@ impl StyleSystem {
             "first-line",
         )
         .is_empty()
+            && !has_part_attr
         {
             return None;
         }
@@ -1928,12 +2223,19 @@ impl StyleSystem {
             parent_custom,
             quirks_mode,
             Some("first-line"),
-            None,
+            shadow_view,
         );
         // R5320（CSS2 §5.12.1 切片 2 bg 位）：background-color 与元素不同也
         // 存储——bg-only 页（`p:first-line { background: green }`）此前 None
         // → paint 侧无伪样式可取（c25-pseudo-elmnt-000 driving）。
-        (first_line.color != elem_style.color || first_line.background_color != elem_style.background_color)
+        // k242（css-values-5 §tree-counting）：font 位——font-size/font-weight
+        // 差异也存储（gCS 第二参投影读面依赖槽；paint 侧 font 消费仍是 IFC
+        // 分词切片域 FIXME 挂账不变，storage 仅扩 gCS 读面零 paint 行为）。
+        // sibling-function-invalidation ::first-line font 位 driving。
+        (first_line.color != elem_style.color
+            || first_line.background_color != elem_style.background_color
+            || first_line.font_size != elem_style.font_size
+            || first_line.font_weight != elem_style.font_weight)
             .then(|| Box::new(first_line))
     }
 
@@ -1955,6 +2257,8 @@ impl StyleSystem {
         elem_style: &ComputedStyle,
         parent_custom: &CustomProperties,
         quirks_mode: QuirksMode,
+        // k136：同 [`Self::compute_first_line_pseudo`]——part 通道 plumbing。
+        shadow_view: Option<&ShadowScopeView>,
     ) -> Option<Box<ComputedStyle>> {
         let fl_media_ctx = match (self.viewport_width, self.viewport_height) {
             (Some(w), Some(h)) => {
@@ -1965,6 +2269,9 @@ impl StyleSystem {
             }
             _ => None,
         };
+        // k136：探针放宽同 first-line——part 属性廉价门（`::part(x)::first-letter`
+        // 缀后形收集由 compute part 段裁决，早退门＋存储门兜底）。
+        let has_part_attr = doc.get_attribute_str(element, "part").is_some_and(|v| !v.is_empty());
         if matcher::collect_pseudo_declarations_with_media(
             doc,
             element,
@@ -1975,6 +2282,7 @@ impl StyleSystem {
             "first-letter",
         )
         .is_empty()
+            && !has_part_attr
         {
             return None;
         }
@@ -1987,9 +2295,20 @@ impl StyleSystem {
             parent_custom,
             quirks_mode,
             Some("first-letter"),
-            None,
+            shadow_view,
         );
-        (first_letter.color != elem_style.color).then(|| Box::new(first_letter))
+        // k136：bg 位（镜像 R5320 first-line 切片 2）——bg-only 判据页
+        //（pseudo-elements-after-part `::part(mypart)::first-letter { background }`
+        // gCS 读形）此前 color-only 门不存。paint 侧 bg 消费自带 Transparent
+        // 过滤（first_letter_bg_color filter），透明 bg 误存无行为面。
+        // k242：font 位同 first-line（font-size/font-weight 差异也存储——gCS
+        // 第二参投影读面；paint 消费域不变）。sibling-function-invalidation
+        // ::first-letter font 位 driving。
+        (first_letter.color != elem_style.color
+            || first_letter.background_color != elem_style.background_color
+            || first_letter.font_size != elem_style.font_size
+            || first_letter.font_weight != elem_style.font_weight)
+            .then(|| Box::new(first_letter))
     }
 
     /// 为单个元素计算样式。
@@ -2006,6 +2325,13 @@ impl StyleSystem {
         // s220：注册表重建即换代——gather 组合缓存旧条目按键失配惰性逐出。
         self.registered_properties_gen = self.registered_properties_gen.wrapping_add(1);
         self.font_feature_values = collect_font_feature_values(stylesheets);
+        self.custom_functions = collect_custom_functions(stylesheets);
+        // k131 Face C：单元素路径无 shadow 作用域输入（shadow 页走
+        // compute_styles_with_shadow）——清空 shadow @function 表（同增量路径
+        // 跨代错树查表毒化防；文档表链＝Face C 前形态）。
+        self.scope_fn_tables = HashMap::new();
+        // k131：单元素路径容器链快照同批清空（同 scope_fn_tables 换代口径）。
+        self.container_chain_snapshots = HashMap::new();
         // P124：单元素重算同样预计算 @media 命中表。
         let media_ctx = self.media_ctx_for();
         let rule_index = matcher::build_stylesheet_index_with_media(stylesheets, media_ctx.as_ref());
@@ -2023,6 +2349,121 @@ impl StyleSystem {
             // 单元素路径无 shadow 作用域输入（shadow 页走 compute_styles_with_shadow）。
             None,
         )
+    }
+
+    /// k131 Face C：元素所在树作用域根——父链上行首个 ShadowRoot 节点
+    /// （ShadowRoot parent=host）；无 shadow 祖先＝`None`（文档作用域）。与
+    /// s168 ShadowRoot 下降（[`Self::compute_styles_recursive`] 子代切换级联源）
+    /// 同源定界，单元素/增量路径同式可达。
+    fn owning_scope_root(doc: &Document, element: NodeId) -> Option<NodeId> {
+        let mut cur = doc.parent_node(element);
+        while let Some(id) = cur {
+            if matches!(doc.get(id).map(|n| &n.kind), Some(NodeKind::ShadowRoot(_))) {
+                return Some(id);
+            }
+            cur = doc.parent_node(id);
+        }
+        None
+    }
+
+    /// k131 Face C 续（css-contain-3 §container-queries ×CSS Shadow §3.3 flat
+    /// tree，https://drafts.csswg.org/css-shadow-1/#flat-tree）：slotted 元素
+    /// 容器链取 **flat tree** 语义——自 slot（含 slot 自身，slot 也可为容器）
+    /// 沿 flat 祖先链上行（ShadowRoot parent=host 恰为 flat 跳边）取首个容器
+    /// 链快照；快照＝push 后全量祖先容器链（外层在前、就近在链尾，与 descent
+    /// push 序一致）。flat 路径无容器＝空链（查询按无容器处置，不回落 home
+    /// 链——跨树祖先容器非 flat 语义）。无快照命中且到根＝空链。
+    fn flat_container_chain_for_slot(&self, doc: &Document, slot: NodeId) -> Vec<matcher::ContainerEntry> {
+        let mut cur = slot;
+        loop {
+            if let Some(chain) = self.container_chain_snapshots.get(&cur) {
+                return chain.clone();
+            }
+            match doc.parent_node(cur) {
+                Some(parent) => cur = parent,
+                None => return Vec::new(),
+            }
+        }
+    }
+
+    /// k131 Face C（css-shadow-1 §css-tree-scoped-name，
+    /// https://drafts.csswg.org/css-shadow-1/#css-tree-scoped-reference）：声明
+    /// 定义域 `@function` 查表链——自 `scope_root`（`None`＝文档作用域）沿
+    /// ShadowRoot parent=host 上行逐树收表：内层树表在前、链尾＝文档表
+    /// [`Self::custom_functions`]。链查 [`custom_function::FnChain::lookup`]：
+    /// 链首命中＝同名裁决（内层屏蔽外层），命中位置界定体内嵌套调用的定义域
+    /// 子链（外树声明不可见内树定义）。表空根照常走查（空表＝透明层，不截断
+    /// 外层可见性）。
+    fn merged_fn_chain<'a>(&'a self, doc: &Document, scope_root: Option<NodeId>) -> custom_function::FnChain<'a> {
+        let mut tables = Vec::new();
+        let mut cur = scope_root;
+        while let Some(root) = cur {
+            if let Some(table) = self.scope_fn_tables.get(&root) {
+                tables.push(table);
+            }
+            cur = doc
+                .parent_node(root)
+                .and_then(|host| Self::owning_scope_root(doc, host));
+        }
+        tables.push(&self.custom_functions);
+        custom_function::FnChain::new(tables)
+    }
+
+    /// k157（css-mixins shadow-animations × css-shadow-1 tree-scoped）：
+    /// `@keyframes` 声明值 custom function 调用**注册站字面化**——动画注册/
+    /// 采样站无求值接入（求值站只在级联站 4.755），shadow keyframes 进注册
+    /// 表前按 scope 链就地求值成纯字面端点（feed-time evaluation）。链查
+    /// [`Self::merged_fn_chain`]（scope 表→宿主链→文档表；scope 优先＝
+    /// tree-scoped 遮蔽文档同名——判据页 shadow `--from(){0px}` 遮蔽文档
+    /// decoy `1000px`）。元素依赖语境缺位：var()/attr() 元素值、random()
+    /// 种子均空/None（常量函数体语料面零依赖；FIXME(k157+)：元素依赖/
+    /// 动态函数体的采样站装链求值宽刀）。Cycle/Invalid（调用环/缺 result
+    /// 等）保原字面——注册面保守零回归，插值端回落离散语义。
+    /// <https://drafts.csswg.org/css-mixins-1/#using-custom-functions>
+    pub fn literalize_keyframes_rule(
+        &self,
+        doc: &Document,
+        scope_root: Option<NodeId>,
+        rule: &mut zero_css_parser::ast::KeyframesRule,
+    ) {
+        let empty_env: HashMap<String, String> = HashMap::new();
+        let fn_types: HashMap<String, String> = HashMap::new();
+        let fn_random_ctx = zero_css_parser::values::RandomEvalContext {
+            element_seed: None,
+            pct_typed: false,
+            font_base_px: None,
+        };
+        let fn_cond_ctx = custom_function::CondEvalCtx {
+            media: self.media_ctx_for(),
+            container: None,
+        };
+        let noop_attr = |_name: &str| -> Option<String> { None };
+        let mut call_stack: Vec<usize> = Vec::new();
+        let chain = self.merged_fn_chain(doc, scope_root);
+        for block in &mut rule.keyframes {
+            for d in &mut block.declarations {
+                if !has_dashed_function_call(&d.value) {
+                    continue;
+                }
+                match substitute_dashed_functions(
+                    &d.value,
+                    &d.property,
+                    &chain,
+                    &empty_env,
+                    None,
+                    None,
+                    0,
+                    &mut call_stack,
+                    &noop_attr,
+                    &fn_random_ctx,
+                    &fn_types,
+                    &fn_cond_ctx,
+                ) {
+                    DashOutcome::Value(sub, _) if sub != d.value => d.value = sub,
+                    _ => {}
+                }
+            }
+        }
     }
 
     /// 内部实现：计算单个元素的样式。
@@ -2043,6 +2484,9 @@ impl StyleSystem {
         pseudo: Option<&str>,
         shadow_view: Option<&ShadowScopeView>,
     ) -> Box<ComputedStyle> {
+        // K3 探针（T105）：三分计时入口（T95 env 门遥测先例形制——禁用时 None，
+        // 零 Instant/thread_local 开销；三处 mark 边界见 crate::probe 模块文档）。
+        let mut k3t = probe::elem_enter();
         // R3867：返回 Box——把 3.3KB 的 ComputedStyle 返回值从调用方（compute_styles_recursive，
         // 每元素递归一帧）的 sret 栈槽移到堆。深嵌套页 debug 构建的递归帧曾逼近 2MB 测试线程栈顶
         //（test_pipeline_deeply_nested_html 20 层即栈溢出），帧内每份 ComputedStyle 临时 +8B 字段
@@ -2068,13 +2512,28 @@ impl StyleSystem {
         // style() 条件求值（css-contain-3 §style queries）。
         let container_ctx = container_context_from_chain(&self.container_chain);
 
+        // 0.7 k131 Face C（css-shadow-1 §css-tree-scoped-name）：本元素所在树
+        // 作用域根——仅 scope_fn_tables 非空（页带 shadow @function）时走查，
+        // 其余页恒 None 零开销（Face C 前形态）。常规匹配段/内联样式声明按此
+        // 归域（级联源切片已随 ShadowRoot 下降切换——声明 provenance＝其所在
+        // 树）；宿主段/slotted 段定义树根见 1.1/1.2。
+        let element_scope_root = if self.scope_fn_tables.is_empty() {
+            None
+        } else {
+            Self::owning_scope_root(doc, element)
+        };
+        // 45 号 M1：宿主段声明定义树根＝宿主自身 shadow 树（:host 族声明写在
+        // 该树样式表，收集见步骤 1.1）。
+        let host_scope_root = doc.shadow_root(element);
+
         // 1. 收集匹配的声明（带媒体查询和容器查询评估）
         //    pseudo=Some(name) 时收集该伪元素的声明（::before/::after 路由）。
         // t-g2b impl-010：walk 段计时（诊断门控下 Instant 开销 ~40ns/元素，热路径
         // 零变化）。
         let walk_diag = DFS_DIAG_ON.get().copied() == Some(true);
         let walk_t = walk_diag.then(std::time::Instant::now);
-        let matching = match pseudo {
+        // k133：mut——1.3 part 段声明并入本段（extend）。
+        let mut matching = match pseudo {
             None => matcher::collect_matching_declarations_with_media(
                 doc,
                 element,
@@ -2120,37 +2579,114 @@ impl StyleSystem {
         // 零开销；slot 只会把宿主 light 子纳入分配（resolve_slots 面不变式），slot 沿
         // light 父链上行的 ShadowRoot 必在 shadow_view 内。伪元素路径同宿主段口径：
         // `::slotted(x)::before` 只收带 `::before` 尾的规则。
-        let slotted_matching: Vec<matcher::MatchingDecl> = match doc.assigned_slot(element) {
-            Some(slot) => {
-                // slot → light 父链上行 → 所属 ShadowRoot 节点（前缀组合子沿该 slot
-                // 的 flat tree 上行匹配，见 matcher::matches_slotted_target）。
-                let mut cur = doc.parent_node(slot);
-                let root = loop {
-                    match cur {
-                        Some(id) if matches!(doc.get(id).map(|n| &n.kind), Some(NodeKind::ShadowRoot(_))) => {
-                            break Some(id);
-                        }
-                        Some(id) => cur = doc.parent_node(id),
-                        None => break None,
+        // k131 Face C：slotted 段声明定义树根＝slot 所属 ShadowRoot（slot →
+        // light 父链上行；与 1.2 收集同源，展开段按此归域）。
+        let slotted_scope_root: Option<NodeId> = doc.assigned_slot(element).and_then(|slot| {
+            // slot → light 父链上行 → 所属 ShadowRoot 节点（前缀组合子沿该 slot
+            // 的 flat tree 上行匹配，见 matcher::matches_slotted_target）。
+            let mut cur = doc.parent_node(slot);
+            loop {
+                match cur {
+                    Some(id) if matches!(doc.get(id).map(|n| &n.kind), Some(NodeKind::ShadowRoot(_))) => {
+                        break Some(id);
                     }
-                };
-                match shadow_view.zip(root) {
-                    Some((view, root)) => {
-                        let (sheets, _index) = view.for_root(root);
-                        matcher::collect_slotted_declarations_with_media(
-                            doc,
-                            element,
-                            slot,
-                            sheets,
-                            media_ctx.as_ref(),
-                            pseudo,
-                        )
-                    }
-                    None => Vec::new(),
+                    Some(id) => cur = doc.parent_node(id),
+                    None => break None,
                 }
             }
+        });
+        let slotted_matching: Vec<matcher::MatchingDecl> = match doc.assigned_slot(element) {
+            Some(slot) => match shadow_view.zip(slotted_scope_root) {
+                Some((view, root)) => {
+                    let (sheets, _index) = view.for_root(root);
+                    matcher::collect_slotted_declarations_with_media(
+                        doc,
+                        element,
+                        slot,
+                        sheets,
+                        media_ctx.as_ref(),
+                        pseudo,
+                    )
+                }
+                None => Vec::new(),
+            },
             None => Vec::new(),
         };
+        // 1.3. part 段收集（k133，CSS Shadow §5.4，
+        // https://drafts.csswg.org/css-shadow-1/#part）：本元素 `part` 属性命中
+        // `::part(<ident-list>)` 规则时收集其声明。双级联源：①所属 shadow 树 sheets
+        //（树内裸形/`:host::part` 形）；②文档表 sheets（§5.2 首例判据形——
+        // `my-element::part(x)`/`#c-e::part(x)::before`/裸 `::part(x)`，pre-Part
+        // 复合段剥臂对 originating element（host）求值，见 part_selector_matches）。
+        // `::part(x)::before` 族缀后伪元素规则按 `pseudo` 下传对齐
+        //（`selector_tail_for_pseudo` 尾剥，同宿主段/slotted 段口径）。快门：`part`
+        // 属性非空才上行找所属 ShadowRoot（非 shadow 页零开销）。树内裸形
+        // `::part(x)` 不命中（§5.4 originating element 须为 shadow host，
+        // host-stylesheet 判据页形——bare_form_matches 仅文档表通道放行）。
+        // 树上下文排序（css-cascade-5 §6.1）：part 竞争窗内元素自身树声明与
+        // shadow 树内 part 声明升 inner 上下文（tree_context=1）；文档表 part
+        // 声明单列保持外树（0）——normal 外树胜/important 内树反转由 cascade 轴
+        // 完成（simple-important-important 判据页形）；FIXME(k134+)：嵌套树深排
+        // 序与 exportparts 转发域待判据精化。
+        let mut part_matching_shadow: Vec<matcher::MatchingDecl> = Vec::new();
+        let mut part_matching_doc: Vec<matcher::MatchingDecl> = Vec::new();
+        if doc.get_attribute_str(element, "part").is_some_and(|v| !v.is_empty()) {
+            let mut cur = doc.parent_node(element);
+            let part_scope_root = loop {
+                match cur {
+                    Some(id) if matches!(doc.get(id).map(|n| &n.kind), Some(NodeKind::ShadowRoot(_))) => {
+                        break Some(id);
+                    }
+                    Some(id) => cur = doc.parent_node(id),
+                    None => break None,
+                }
+            };
+            // host＝所属 ShadowRoot 的宿主（§5.4 originating element）。
+            let part_host = part_scope_root.and_then(|root| {
+                doc.get(root).and_then(|n| match &n.kind {
+                    NodeKind::ShadowRoot(data) => data.host,
+                    _ => None,
+                })
+            });
+            if let Some((view, root)) = shadow_view.zip(part_scope_root) {
+                let (sheets, _index) = view.for_root(root);
+                part_matching_shadow = matcher::collect_part_declarations_with_media(
+                    doc,
+                    element,
+                    part_host,
+                    sheets,
+                    media_ctx.as_ref(),
+                    pseudo,
+                    false,
+                );
+                let (doc_sheets, _doc_index) = view.for_document();
+                part_matching_doc = matcher::collect_part_declarations_with_media(
+                    doc,
+                    element,
+                    part_host,
+                    doc_sheets,
+                    media_ctx.as_ref(),
+                    pseudo,
+                    true,
+                );
+            }
+        }
+        // css-cascade-5 §6.1 树上下文：part 竞争窗（元素带 part 属性且段声明非空
+        // ⇒ 元素在 shadow 树内）把元素自身树声明（主匹配段/随机展开段/inline）与
+        // shadow 树内 part 声明升 inner 上下文（tree_context=1）；文档表 part 声明
+        // 保持外树（0，下方独立展开段）。normal 外树胜、important 内树胜由
+        // cascade 轴自带反转完成。非竞争窗恒 0，既有级联零变化。
+        let own_tree_ctx: u8 = if part_matching_shadow.is_empty() && part_matching_doc.is_empty() {
+            0
+        } else {
+            1
+        };
+        matching.extend(part_matching_shadow);
+        let doc_part_matching = std::mem::take(&mut part_matching_doc);
+        // K3 探针（T105）：match 相闭合（matcher 主匹配 + 宿主段 + slotted 段收集完）。
+        if let Some(t) = k3t.as_mut() {
+            t.mark_match();
+        }
 
         // 伪元素无匹配规则时直接返回 originating element 自身样式（content 恒
         // Normal，before/after 合成门不受影响），跳过整条级联/继承/计算管线——
@@ -2159,7 +2695,19 @@ impl StyleSystem {
         // 存储判据误存 initial 黑（R5257 paint 侧 per-owner 消费首触即黑字）。
         // 45 号 M2：早返门并入宿主段/slotted 段——`::slotted(x)::before` /
         // `:host::before` 页主匹配恒空但 shadow 段非空，不得早返。
-        if pseudo.is_some() && matching.is_empty() && host_matching.is_empty() && slotted_matching.is_empty() {
+        // k133：文档表 part 段同型——仅文档表 `::part(x)::before` 页（pseudo
+        // 通道收集只含尾对齐声明）主匹配恒空但 doc 段非空，不得早返。
+        if pseudo.is_some()
+            && matching.is_empty()
+            && host_matching.is_empty()
+            && slotted_matching.is_empty()
+            && doc_part_matching.is_empty()
+        {
+            // K3 探针（T105）：伪元素空匹配早退——match 相已闭合，cascade/computed
+            // 两相金额为零，出口照常入账（伪元素计数）。
+            if let Some(t) = k3t {
+                t.finish(true);
+            }
             return match parent_style {
                 Some(p) => {
                     let mut s = p.clone();
@@ -2949,7 +3497,6 @@ impl StyleSystem {
                     .iter()
                     .any(|(_, v, _)| zero_css_parser::values::has_attr_word(v)));
         let mut hints = hints;
-        let mut matching = matching;
         let mut host_matching = host_matching;
         let mut slotted_matching = slotted_matching;
         let mut inline_decls = inline_decls;
@@ -2961,6 +3508,51 @@ impl StyleSystem {
         let mut attr_deferred_parts: HashMap<String, Vec<usize>> = HashMap::new();
         if author_attr_active {
             let reader = |name: &str| doc.get_attribute(element, name);
+            // k151：mixin 帧尾注（css-parser 展开站写入 `/* zwmx{n[,m…] */`）
+            // 展开 frames 键名集——seq → 改名全名集（`--zwmx{seq}{orig}`，含
+            // 参数绑定与体级局部）。带尾注声明的 attr() 代入属性值文本经
+            // [`substitute_attr_values_mixin`] 按链改写（内层实例优先遮蔽，
+            // mixins.rs lookup_rename 链序同构）；尾注为站间信道，替换完成后
+            // 剥除（不入级联/文法门）。非 attr 页零尾注零扫描＝零漂移。
+            // <https://drafts.csswg.org/css-mixins-1/#mixin-arguments>
+            let any_mixin_marker = hints
+                .iter()
+                .map(|(p, v)| (p, v))
+                .chain(matching.iter().map(|(p, v, ..)| (p, v)))
+                .chain(host_matching.iter().map(|(p, v, ..)| (p, v)))
+                .chain(slotted_matching.iter().map(|(p, v, ..)| (p, v)))
+                .chain(inline_decls.iter().map(|(p, v, _)| (p, v)))
+                .any(|(_, v)| zero_css_parser::values::mixin_attr_chain(v.as_str()).is_some());
+            let mut mixin_names: HashMap<u32, std::collections::HashSet<String>> = HashMap::new();
+            if any_mixin_marker {
+                let mut collect = |name: &str| {
+                    let Some(rest) = name.strip_prefix("--zwmx") else {
+                        return;
+                    };
+                    let seq_end = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+                    if seq_end == 0 {
+                        return;
+                    }
+                    if let Ok(seq) = rest[..seq_end].parse::<u32>() {
+                        mixin_names.entry(seq).or_default().insert(name.to_string());
+                    }
+                };
+                for (p, ..) in matching.iter() {
+                    collect(p);
+                }
+                for (p, ..) in hints.iter() {
+                    collect(p);
+                }
+                for (p, ..) in host_matching.iter() {
+                    collect(p);
+                }
+                for (p, ..) in slotted_matching.iter() {
+                    collect(p);
+                }
+                for (p, _, _) in inline_decls.iter() {
+                    collect(p);
+                }
+            }
             // 取 URL 属性集收口 [`attr_target_fetches_url`]（css-values-5 §attr
             // security 共享清单——写面门同源）。content 的 attr() 为标准字符串
             // 形态不取 URL，不在集合；FIXME: 集合随 ZW 取 URL 面扩展
@@ -2975,29 +3567,56 @@ impl StyleSystem {
                 if !zero_css_parser::values::has_attr_word(v) {
                     return true;
                 }
-                // 替换函数序 var→attr（css-values-5 §substitution）：实参含
-                // var()/env() 的 deferred 形不求值不拒——原文保留至 4.75 重裁站
-                //（var 代入后 attr 调用具体化重评）。具体形照常求值。
-                // https://drafts.csswg.org/css-values-5/#attr-notations
-                match zero_css_parser::values::substitute_attr_values_deferring(v, &reader) {
-                    // 无 attr 词误扫或替换无变化（attr 词在注释/字符串内、
-                    // 全 deferred 调用等）→ 原值保留。
-                    Some((std::borrow::Cow::Borrowed(_), _, deferred)) => {
+                // k151：带帧尾注展开声明 → mixin 帧域通道（实参替换形延迟同
+                // Defer；Syntax 型别属性值 splice＋帧改名——attr 代入产物续解
+                // 经本站先置值走 4.5 var 站，css-mixins-1 §mixin-args）。
+                let chain = zero_css_parser::values::mixin_attr_chain(v.as_str());
+                let checked = if let Some(chain) = &chain {
+                    let rename = |name: &str| {
+                        chain.iter().find_map(|&seq| {
+                            let cand = format!("--zwmx{}{}", seq, name);
+                            if mixin_names.get(&seq).is_some_and(|s| s.contains(&cand)) {
+                                Some(cand)
+                            } else {
+                                None
+                            }
+                        })
+                    };
+                    zero_css_parser::values::substitute_attr_values_mixin(v.as_str(), &reader, &rename)
+                } else {
+                    // 替换函数序 var→attr（css-values-5 §substitution）：实参含
+                    // var()/env() 的 deferred 形不求值不拒——原文保留至 4.75 重裁站
+                    //（var 代入后 attr 调用具体化重评）。具体形照常求值。
+                    // https://drafts.csswg.org/css-values-5/#attr-notations
+                    zero_css_parser::values::substitute_attr_values_deferring(v.as_str(), &reader)
+                };
+                match checked {
+                    Some((cow, tainted, deferred)) => {
                         if !deferred.is_empty() {
                             attr_deferred_parts
                                 .entry(prop.to_string())
                                 .or_default()
                                 .extend(deferred);
                         }
-                        true
-                    }
-                    Some((std::borrow::Cow::Owned(sub), tainted, deferred)) => {
-                        if !deferred.is_empty() {
-                            attr_deferred_parts
-                                .entry(prop.to_string())
-                                .or_default()
-                                .extend(deferred);
-                        }
+                        // k151：尾注是站间信道非值文本——Borrowed/Owned 两形
+                        // 均在写回前剥除（延迟调用按档案于 4.75 重裁）。
+                        let sub = match cow {
+                            // 无 attr 词误扫或替换无变化（attr 词在注释/字符串内、
+                            // 全 deferred 调用等）→ 原值保留（零分配快路径）。
+                            std::borrow::Cow::Borrowed(_) if chain.is_none() => return true,
+                            std::borrow::Cow::Borrowed(b) => {
+                                zero_css_parser::values::strip_mixin_attr_marker(b).into_owned()
+                            }
+                            std::borrow::Cow::Owned(s) => {
+                                if chain.is_some() {
+                                    // 替换产物携带尾注（attr 调用 span 外的尾部
+                                    // 注释透传）——剥除后落值。
+                                    zero_css_parser::values::strip_mixin_attr_marker(&s).into_owned()
+                                } else {
+                                    s
+                                }
+                            }
+                        };
                         // 污染替换进取 URL 属性 → 声明 invalid（initial 即 none 形，
                         // attr-security 语料钉面）。
                         // https://drafts.csswg.org/css-values-5/#attr-security
@@ -3063,16 +3682,35 @@ impl StyleSystem {
             ua: &ua_decl_inputs,
             quirks: quirks_mode == QuirksMode::Quirks,
         };
-        let outcome: std::sync::Arc<CascadeOutcome> = match if author_attr_active {
-            None
-        } else {
+        // k131 Face C：shadow @function 页禁用级联组合缓存——键＝声明文本，
+        // 不含声明定义树（scope_root NodeId）；跨树同键会以首元素的作用域归域
+        // 回放（错树查表）。表空页门恒开＝Face C 前形态。
+        // k133：文档表 part 声明未入 CascadeKeyRef 键序列（FIXME(k134+)：键集成
+        // 随嵌套树排序一并做）——该源非空时禁用组合缓存防跨调用陈旧命中（罕见
+        // 源：仅带 part 属性且命中文档表规则的元素；常规页零影响）。
+        let cascade_cacheable = !author_attr_active && self.scope_fn_tables.is_empty() && doc_part_matching.is_empty();
+        let outcome: std::sync::Arc<CascadeOutcome> = match if cascade_cacheable {
             self.cascade_cache.lookup_ref(&cache_key_ref)
+        } else {
+            None
         } {
-            Some(hit) => hit,
+            Some(hit) => {
+                // K3 探针（T105）：级联缓存命中计数（跨带持续表——skeleton→styled
+                // 带间命中率即既有复用资产的实测产出）。
+                probe::note_cascade_cache(true);
+                hit
+            }
             None => {
+                // K3 探针（T105）：未命中仅在查找确有发生时计数（attr() 活跃臂
+                // 与 k131 禁用臂跳过查找，不入账）。
+                if cascade_cacheable {
+                    probe::note_cascade_cache(false);
+                }
                 // 1.5. 展开简写属性（保留层索引）：非 UA 段 = 表现提示 + 匹配声明 + 内联样式
-                // + 宿主段（45 号 M1，仅 host 元素非空）。末位 u8 = tree_context
-                //（CSS Scoping §5 树上下文轴，cascade.rs CascadeOrder）。
+                // + 宿主段（45 号 M1，仅 host 元素非空）。末三位 = style 属性标志、
+                // tree_context（CSS Scoping §5 树上下文轴，cascade.rs CascadeOrder）与
+                // 声明 origin 树作用域根（k131 Face C——4.755 站按胜者作用域链查函数表；
+                // 排序不消费该轴，cascade.rs CascadeOrder::scope_root）。
                 #[allow(clippy::type_complexity)]
                 let mut expanded_with_layer: Vec<(
                     String,
@@ -3082,6 +3720,7 @@ impl StyleSystem {
                     Option<usize>,
                     bool,
                     u8,
+                    Option<NodeId>,
                 )> = Vec::new();
                 if !hints.is_empty() {
                     #[allow(clippy::type_complexity)]
@@ -3090,14 +3729,32 @@ impl StyleSystem {
                         .map(|(p, v)| (p.clone(), v.clone(), false, (0, 0, 0)))
                         .collect();
                     for (prop, val, imp, spec) in shorthand::expand_shorthands(&canon_random_inputs(input)) {
-                        expanded_with_layer.push((prop, val, imp, spec, None, false, 0));
+                        expanded_with_layer.push((prop, val, imp, spec, None, false, own_tree_ctx, element_scope_root));
                     }
                 }
                 for (property, value, important, specificity, layer_index) in &matching {
                     let input = vec![(property.clone(), value.clone(), *important, *specificity)];
                     let expanded = shorthand::expand_shorthands(&canon_random_inputs(input));
                     for (prop, val, imp, spec) in expanded {
-                        expanded_with_layer.push((prop, val, imp, spec, *layer_index, false, 0));
+                        expanded_with_layer.push((
+                            prop,
+                            val,
+                            imp,
+                            spec,
+                            *layer_index,
+                            false,
+                            own_tree_ctx,
+                            element_scope_root,
+                        ));
+                    }
+                }
+                // k133：文档表 part 声明独立展开——保持外树上下文（tree_context=0），
+                // §6.1 normal 外树胜/important 内树反转由 cascade 轴完成。
+                for (property, value, important, specificity, layer_index) in &doc_part_matching {
+                    let input = vec![(property.clone(), value.clone(), *important, *specificity)];
+                    let expanded = shorthand::expand_shorthands(&canon_random_inputs(input));
+                    for (prop, val, imp, spec) in expanded {
+                        expanded_with_layer.push((prop, val, imp, spec, *layer_index, false, 0, element_scope_root));
                     }
                 }
                 // 45 号 M1：宿主段声明展开——tree_context=1（shadow 树上下文）。
@@ -3106,7 +3763,7 @@ impl StyleSystem {
                     let input = vec![(property.clone(), value.clone(), *important, *specificity)];
                     let expanded = shorthand::expand_shorthands(&canon_random_inputs(input));
                     for (prop, val, imp, spec) in expanded {
-                        expanded_with_layer.push((prop, val, imp, spec, *layer_index, false, 1));
+                        expanded_with_layer.push((prop, val, imp, spec, *layer_index, false, 1, host_scope_root));
                     }
                 }
                 // 45 号 M2：slotted 段声明展开——tree_context=1（shadow 树上下文，同
@@ -3116,7 +3773,7 @@ impl StyleSystem {
                     let input = vec![(property.clone(), value.clone(), *important, *specificity)];
                     let expanded = shorthand::expand_shorthands(&canon_random_inputs(input));
                     for (prop, val, imp, spec) in expanded {
-                        expanded_with_layer.push((prop, val, imp, spec, *layer_index, false, 1));
+                        expanded_with_layer.push((prop, val, imp, spec, *layer_index, false, 1, slotted_scope_root));
                     }
                 }
                 if !inline_decls.is_empty() {
@@ -3130,7 +3787,10 @@ impl StyleSystem {
                         // 内联样式没有 layer，使用 None；R4245：标记 style 属性级联上下文
                         //（排序在 unlayered 之上；revert-layer 回退「上一上下文」= author origin）
                         // 45 号 M1：style 属性属宿主元素自身（外树上下文），tree_context=0。
-                        expanded_with_layer.push((prop, val, imp, spec, None, true, 0));
+                        // k131 Face C：内联声明归属元素所在树（作用域根同主匹配段）。
+                        // k133：part 竞争窗内内联声明随元素所在树（shadow 内树）升
+                        // tree_context（§6.1 外树 part 规则 normal 胜内联）。
+                        expanded_with_layer.push((prop, val, imp, spec, None, true, own_tree_ctx, element_scope_root));
                     }
                 }
                 // UA 展开列表（原 1.7 尾段：借用在 declarations 构造，此处随 outcome 缓存）。
@@ -3157,8 +3817,10 @@ impl StyleSystem {
                         order: CascadeOrder::new(Origin::UserAgent, None, *specificity, position, *important),
                     });
                 }
-                for (position, (property, value, important, specificity, layer_index, style_attribute, tree_context)) in
-                    expanded_with_layer.iter().enumerate()
+                for (
+                    position,
+                    (property, value, important, specificity, layer_index, style_attribute, tree_context, scope_root),
+                ) in expanded_with_layer.iter().enumerate()
                 {
                     declarations.push(CascadedDeclaration {
                         property: property.as_str(),
@@ -3171,6 +3833,7 @@ impl StyleSystem {
                             important: *important,
                             style_attribute: *style_attribute,
                             tree_context: *tree_context,
+                            scope_root: *scope_root,
                         },
                     });
                 }
@@ -3179,7 +3842,7 @@ impl StyleSystem {
                 // R4449：级联同时产出各属性胜者 CascadeOrder 旁表——供 compute 延迟臂做
                 // logical/physical 别名消解（键名经 resolve_var/expand_pending_shorthands 变换
                 // 后保持稳定，旁表按键名对齐）。
-                let (cascaded, cascade_orders) =
+                let (cascaded, cascade_orders, custom_revert_fallbacks) =
                     cascade::cascade_with_orders(declarations, quirks_mode == QuirksMode::Quirks);
                 // 刀 I important-tier（css-cascade-4 §importance）：胜者 order 带
                 // `!important` 的属性集——动画声明排序低于 important 声明，
@@ -3195,21 +3858,29 @@ impl StyleSystem {
                     expanded: expanded_with_layer,
                     cascaded,
                     orders: cascade_orders,
+                    custom_revert_fallbacks,
                     important_won_props: std::sync::Arc::new(important_won_props),
                 });
                 // attr 活跃元素：替换后值逐元素异（键=声明文本），不入共享缓存防毒化。
-                if !author_attr_active {
+                // k131 Face C：shadow @function 页同门（键无声明定义树——见上方
+                // cascade_cacheable 注）。
+                if cascade_cacheable {
                     self.cascade_cache
                         .insert_ref(&cache_key_ref, std::sync::Arc::clone(&produced));
                 }
                 produced
             }
         };
+        // K3 探针（T105）：cascade 相闭合（展开 + 声明装配 + 级联缓存 + 级联算法产出）。
+        if let Some(t) = k3t.as_mut() {
+            t.mark_cascade();
+        }
         // 后续阶段按共享引用消费（Arc 只读安全；继承/计算值仍每元素执行——依赖父链，
         // 不在缓存范围）。
         let expanded_with_layer = &outcome.expanded;
         let cascaded = &outcome.cascaded;
         let cascade_orders = &outcome.orders;
+        let custom_revert_fallbacks = &outcome.custom_revert_fallbacks;
 
         // 4. 收集自定义属性（继承父元素 + 当前元素自身声明覆盖）
         // CSS 自定义属性是继承属性：`:root { --x }` 定义的变量需对后代可见。
@@ -3231,6 +3902,24 @@ impl StyleSystem {
                     !present && reg.initial_value.is_none()
                 }
             });
+        // k153：typed `<length>` mixin 参数绑定标记（css-parser 展开站
+        // `/* zwmt */` 尾注）在 own `--*` 级联值——gather 缓存**读写双向
+        // 旁路**（typed 计算值产物 font 依赖，缓存键无 font 维度；仿
+        // own_attr_active 旁路先例）。表级计算在 gather 建成后（下方
+        // 4.5 前）。父表值随父元素 compute 期已变换（标记已消失）。
+        let own_zwmt_active = cascaded
+            .iter()
+            .any(|(k, v)| k.starts_with("--") && v.contains("/* zwmt */"));
+        // k248：registered `<length>` typed 求值 own 级联门——gather 缓存读写
+        // 双向旁路（同 own_zwmt_active 先例：typed 产物 font 依赖，缓存键无
+        // font 维度）。站级扫描在 gather 建成后（4.5 前，见下方 k248 块）。
+        let own_typed_registered_active = cascaded.iter().any(|(k, _)| {
+            k.starts_with("--")
+                && self
+                    .registered_properties
+                    .get(k)
+                    .is_some_and(|reg| reg.syntax.as_deref() == Some("<length>"))
+        });
         self.custom_properties = if parent_shareable {
             parent_custom.clone()
         } else {
@@ -3269,7 +3958,7 @@ impl StyleSystem {
             // fallback——IACVT）→ 丢自身项（回落继承同名——FIXME:
             // guaranteed-invalid 语义细化）。
             // https://drafts.csswg.org/css-values-5/#attr-notations
-            let cached = if own_attr_active {
+            let cached = if own_attr_active || own_zwmt_active || own_typed_registered_active {
                 None
             } else {
                 self.custom_gather_cache.iter().rev().find(|(k, _)| {
@@ -3313,20 +4002,163 @@ impl StyleSystem {
                 if self.custom_gather_cache.len() >= CUSTOM_GATHER_CACHE_CAP {
                     self.custom_gather_cache.remove(0);
                 }
-                self.custom_gather_cache.push((
-                    CustomGatherKey {
-                        parent: std::sync::Arc::clone(parent_custom),
-                        own_custom,
-                        registered_gen: self.registered_properties_gen,
-                    },
-                    std::sync::Arc::clone(&built),
-                ));
+                // k153：own_zwmt_active（typed 绑定标记）不入缓存——产物
+                // font 依赖，缓存键无 font 维度（旁路读写见 own_zwmt_active
+                // 检测点）。
+                if !own_zwmt_active && !own_typed_registered_active {
+                    self.custom_gather_cache.push((
+                        CustomGatherKey {
+                            parent: std::sync::Arc::clone(parent_custom),
+                            own_custom,
+                            registered_gen: self.registered_properties_gen,
+                        },
+                        std::sync::Arc::clone(&built),
+                    ));
+                }
                 built
             }
         };
 
+        // k153：typed `<length>` mixin 参数绑定计算值代入（css-mixins-1
+        // §mixin-arguments「computed values of the arguments are substituted」
+        // ——m8/m15）。展开站绑定值带 `/* zwmt */` 尾注（parse 期无元素语境），
+        // 本站按应用元素级联 font-size 胜者解算 px 后回写表值；typed 解析失败
+        // 删键（typed 强制失败＝guaranteed-invalid＝不绑定语义，m9 同构）。
+        // gather 缓存已双向旁路（own_zwmt_active 检测点）。父表值随父元素
+        // compute 期已变换（标记已消失），此处仅 own 值扫描。
+        // <https://drafts.csswg.org/css-mixins-1/#mixin-arguments>
+        if own_zwmt_active {
+            // font-size 级联胜者窄解：Px 直取；em/% 相对**父 font-size**
+            //（font-size 自身 em/% 语义＝父基，resolve_computed_style_with_container
+            // font-size 臂同式）；rem 根基；他单位走 resolve_length 父基；
+            // var/函数形未解（4.5 在后）回落根 font——窄域记档
+            // FIXME(k153+): font-size: var(...) 等未解形。
+            let font_px = own_font_size_px(cascaded, parent_style, self.viewport_width, self.viewport_height);
+            let table = std::sync::Arc::make_mut(&mut self.custom_properties);
+            let mut drop_keys: Vec<String> = Vec::new();
+            for (k, v) in table.iter_mut() {
+                if !k.starts_with("--") || !v.contains("/* zwmt */") {
+                    continue;
+                }
+                let stripped = v.replace("/* zwmt */", "").trim().to_string();
+                match typed_length_px(&stripped, font_px) {
+                    Some(px) => *v = px,
+                    None => drop_keys.push(k.clone()),
+                }
+            }
+            for k in drop_keys {
+                table.remove(&k);
+            }
+        }
+
+        // k248：@property 注册 custom property typed `<length>` 求值站
+        //（css-properties-values-api：syntax ≠ `*` 的注册属性计算值按 syntax
+        // 分量类型求值——本站把表内注册键值解算成 px 串，var() 消费端与
+        // getComputedStyle 见 typed 产物）。窄域四重门：
+        // ① gate＝own 级联含注册 `<length>` 键（parent_shareable 快道天然无
+        // own custom 不进站；父表值随父元素 compute 期已变换——px 串重解
+        // 幂等，em 不会二次缩放）；② gather 缓存读写双向旁路
+        //（own_typed_registered_active——产物 font 依赖，own_zwmt_active
+        // 同型）；③ 值含未消解替换函数 var(/env(/attr(/inherit(/if( → 原样
+        // 保留（本站无先序替换语境，typed 拒＝删键会翻转既有 raw 直通行——
+        // FIXME(k248+): 预序替换后 typed 求值）；③b 字体度量单位 ex/cap/ch/
+        // ic 及 em 环形（font-size 胜者 var() 形——消费端父基语义）→ 原样
+        // 保留（首轮电池 pva P2F=4 收窄——见循环内注）；④ 求值失败
+        //（`<length>` 语法外：percentage/关键字/裸数/calc 不可解）→ 删键
+        //（guaranteed-invalid：后代 gather 回落继承同名/注册初值——FIXME:
+        // IACVT 细化同 attr() 站先例）。
+        // <https://drafts.css-houdini.org/css-properties-values-api/#registering-custom-properties>
+        if own_typed_registered_active {
+            let font_px = own_font_size_px(cascaded, parent_style, self.viewport_width, self.viewport_height);
+            let table = std::sync::Arc::make_mut(&mut self.custom_properties);
+            let mut drop_keys: Vec<String> = Vec::new();
+            for (k, v) in table.iter_mut() {
+                if !self
+                    .registered_properties
+                    .get(k)
+                    .is_some_and(|reg| reg.syntax.as_deref() == Some("<length>"))
+                {
+                    continue;
+                }
+                let lower = v.to_ascii_lowercase();
+                if ["var(", "env(", "attr(", "inherit(", "if("]
+                    .iter()
+                    .any(|f| lower.contains(f))
+                {
+                    continue;
+                }
+                // 首轮电池 P2F 收窄（font-property-unit-cycles.tentative）：
+                // 字体度量相对单位 ex/cap/ch/ic（r- 根变体为其子串）——
+                // resolve_length 默认度量对它们产 0，消费端 font-metrics
+                // 语义本站不可复现 → skip＝raw 直通保守保真（b0 行为零变）。
+                // calc 形按子串保守扫（误命中仅丢 typed 不改行为）。
+                if ["ex", "cap", "ch", "ic"].iter().any(|m| lower.contains(m)) {
+                    continue;
+                }
+                // em 环守卫：font-size 级联胜者未解（var() 形/缺省）时本站
+                // font 基回落根 font——font-size 消费端 em 环语义＝父基
+                //（font-property-unit-cycles「uses parent em」），pre-resolve
+                // 会翻转 → 含 em（rem 为子串同覆盖，保守）值 skip＝raw。
+                let font_size_unresolved = cascaded.get("font-size").is_none_or(|raw| {
+                    let raw = raw.trim();
+                    raw.is_empty() || raw.to_ascii_lowercase().contains("var(")
+                });
+                if font_size_unresolved && lower.contains("em") {
+                    continue;
+                }
+                match typed_registered_length_px(v, font_px, self.viewport_width, self.viewport_height) {
+                    Some(px) => *v = px,
+                    None => drop_keys.push(k.clone()),
+                }
+            }
+            for k in drop_keys {
+                table.remove(&k);
+            }
+        }
+
         // 4.5. 在级联值中解析 var() 引用
-        let resolved_cascaded = resolve_var_in_cascaded(cascaded, &self.custom_properties);
+        let mut resolved_cascaded = resolve_var_in_cascaded(cascaded, &self.custom_properties);
+
+        // 4.45. k246（css-values-5 §inherit-notation）：常规属性值 inherit(
+        // --name[, fallback]) 重裁站（序 var 后——4.5 代入产物若含 inherit(
+        // 同在本站收口；if() 条件文本随本站预剥后进 4.76 if 求值）。查值站
+        // ＝父元素计算态 custom 表（parent_custom pre-merge——本元素自身同名
+        // 声明不参与，`inherit() on value set on parent` z-index=父 2 而非自
+        // 身 13 的语义位）。查无其名且无 fallback → IACVT 丢整条声明（attr()
+        // 4.75 站同构）。-- 声明值已在 gather 站解析，此处跳过。
+        // <https://drafts.csswg.org/css-values-5/#inherit-notation>
+        if resolved_cascaded
+            .iter()
+            .any(|(p, v)| !p.starts_with("--") && contains_inherit_call(v))
+        {
+            let mut iacvt_props: Vec<String> = Vec::new();
+            for (prop, val) in resolved_cascaded.iter_mut() {
+                if prop.starts_with("--") || !contains_inherit_call(val) {
+                    continue;
+                }
+                match substitute_inherit_calls(val, parent_custom) {
+                    Ok(sub) => {
+                        // k247：替换产物含 if() 调用（inherit() within if()
+                        // 条件/支路形，css-values-5 §5.4 条件实参同替换函数
+                        // 域）且 inherit() 已全量消解 → 尾插 k154 zwif 尾注
+                        // ＝4.76 S5 门窄放行凭据（mixin @result 展开产物同形
+                        // 同消费端剥注）。残 unresolved inherit(（空参
+                        // `inherit()` 求值未实现 FIXME）不插——裸 if() 文本
+                        // 下游 IACVT＝k247 前行为零变。
+                        // <https://drafts.csswg.org/css-values-5/#if-notation>
+                        if if_function::has_if_call(&sub) && !contains_inherit_call(&sub) {
+                            *val = format!("{sub} /* zwif */");
+                        } else {
+                            *val = sub;
+                        }
+                    }
+                    Err(()) => iacvt_props.push(prop.clone()),
+                }
+            }
+            for k in iacvt_props {
+                resolved_cascaded.remove(&k);
+            }
+        }
 
         // 4.6. R2873：var() pending-substitution 第二阶段——把含 var() 的简写（4.5 步已代入）
         // 重新展开为长属性。须在 var() 解析之后、计算继承样式之前。
@@ -3378,40 +4210,503 @@ impl StyleSystem {
             }
         }
 
+        // 4.755. css-mixins-1 §3：`<dashed-function>` 替换站（k109）。站序＝
+        // var 代入（4.5）后、attr 重裁（4.75）后、random 求值（4.7）前：
+        // 实参按调用属性语境替换（§3 arbitrary substitution 先行），untyped
+        // 函数 body 原文替换（random as-is 交 4.7 按消费属性键求值），typed
+        // 函数会话内求值（键 fname-internal ua-ident 捕获，css-values-5
+        // §9.4.1）。guaranteed-invalid（未注册名/求值失败）调用形保留原文
+        // 交下游拒。
+        // <https://drafts.csswg.org/css-mixins-1/#function-notation>
+        if resolved_cascaded.values().any(|v| has_dashed_function_call(v)) {
+            use slotmap::Key as _;
+            // γ1 font-size 槽 % 基准（4.7 同式——实参 % 叶调用属性语境求值）。
+            let fn_parent_font_px = parent_style.map(|ps| match &ps.font_size {
+                zero_css_parser::values::LengthValue::Px(v) => *v,
+                _ => computed::ROOT_FONT_SIZE,
+            });
+            // K2 落表暂存（4.7 同构）：custom 消费面是步骤 4 gather 表
+            //（gCS 直读＋var 源），resolved_cascaded 的 --* 键是死端——站内
+            // 替换产物必须落 self.custom_properties，否则 untyped 产物虽经
+            // 4.7 K2 补写，typed/字面产物（无 random 词、4.7 skip）无人落表
+            // → gCS 读 raw 函数形 → 注册语法拒空值。
+            // k112：站语境加挂 attr 读取器＋random 语境（会话内 if() 站
+            // 4.76 同构）＋调用环栈（互调环 → 消费声明 IACVT）。
+            let fn_attr_reader = |name: &str| doc.get_attribute(element, name);
+            let fn_random_ctx = zero_css_parser::values::RandomEvalContext {
+                element_seed: Some(element.data().as_ffi()),
+                pct_typed: false,
+                font_base_px: fn_parent_font_px,
+            };
+            // k122：style() 冒号等值类型感知比较——顶层调用帧型别表
+            //（@property 注册语法；@function 参数型别由帧链穿线——k123a
+            // 修正：全局 params 联合对同名跨函数参数迭代序不定＝非确定
+            // 型别，改 per-frame 归属后此处只留元素级注册表）。
+            let mut fn_types: HashMap<String, String> = HashMap::new();
+            for (name, rp) in &self.registered_properties {
+                if let Some(t) = &rp.syntax {
+                    fn_types.insert(name.clone(), t.clone());
+                }
+            }
+            let mut fn_call_stack: Vec<usize> = Vec::new();
+            // k124：条件组判定语境（css-mixins-1 §conditional-rules——@media
+            // 视口语境＋@container 容器链快照；@supports 无状态）。容器链由
+            // compute_styles_recursive 自根向下维护，此处为当前元素链快照。
+            let fn_cond_ctx = custom_function::CondEvalCtx {
+                media: self.media_ctx_for(),
+                container: container_context_from_chain(&self.container_chain),
+            };
+            let mut fn_custom_writes: Vec<(String, String)> = Vec::new();
+            // k121：整值 CSS 宽关键字产物落地 absent 集（初始/revert 臂——
+            // 与 fn_cycle_props 同机制「表移除兑现回退」，归因分立）。
+            let mut fn_kw_absent: Vec<String> = Vec::new();
+            let mut fn_cycle_props: Vec<String> = Vec::new();
+            for (prop, val) in resolved_cascaded.iter_mut() {
+                if has_dashed_function_call(val) {
+                    // k131 Face C：胜者声明定义域链查表——级联胜者旁表（R4449）
+                    // 随身给出胜者 scope_root；旁表缺项（var 代入改名/别名臂）
+                    // 回落本元素树作用域。装链与同名裁决语义见
+                    // [`Self::merged_fn_chain`]。
+                    let fn_chain = self.merged_fn_chain(
+                        doc,
+                        cascade_orders
+                            .get(prop)
+                            .map(|order| order.scope_root)
+                            .unwrap_or(element_scope_root),
+                    );
+                    match substitute_dashed_functions(
+                        val,
+                        prop,
+                        &fn_chain,
+                        &self.custom_properties,
+                        Some(element.data().as_ffi()),
+                        fn_parent_font_px,
+                        0,
+                        &mut fn_call_stack,
+                        &fn_attr_reader,
+                        &fn_random_ctx,
+                        &fn_types,
+                        &fn_cond_ctx,
+                    ) {
+                        // Cycle（调用环，k112）与 Invalid（调用求值失败——缺
+                        // result 描述符/必需实参缺席，k119）同消费声明 IACVT
+                        // 处置（css-mixins-1 §3 invalid at substitution）。
+                        DashOutcome::Cycle | DashOutcome::Invalid => {
+                            fn_cycle_props.push(prop.clone());
+                        }
+                        DashOutcome::Value(sub, fn_tainted) => {
+                            if &sub != val {
+                                if prop.starts_with("--") {
+                                    // k121：元素级 CSS 宽关键字落地臂
+                                    //（css-variables-1 §2＋css-cascade-4 §5）。
+                                    // 求值端对 result 产物关键字字面透传不解
+                                    //（WPT 判据「left unresolved on result
+                                    // descriptor」——k119 会话分类只覆盖
+                                    // locals/缺省）；替换产物**整值**为关键字
+                                    // 时按消费元素 custom property 语义落地：
+                                    // initial＝guaranteed-invalid（表移除兑现
+                                    // var 回退/gCS ''）；inherit/unset＝父计
+                                    // 算值代入（custom property 继承传递）；
+                                    // revert＝回退 author origin 声明后按继承
+                                    // 性质取父计算值（探针一代定谳：revert 非
+                                    // guaranteed-invalid——custom property
+                                    // 无 author 声明时值＝inherited，缺席父
+                                    // 值才 guaranteed-invalid；缺席父值→同
+                                    // absent）；revert-layer/revert-rule 见
+                                    // k159 臂（级联站预记回退目标旁表——
+                                    // CustomRevertFallback，产物关键字消费）。
+                                    // 部分值关键字不
+                                    // 认（整值才是关键字）。注册属性
+                                    // unset/revert=initial 值缺口：站内无注
+                                    // 册表，FIXME 随注册表接线刀对齐。
+                                    let kw = sub.trim().to_ascii_lowercase();
+                                    match kw.as_str() {
+                                        "initial" => {
+                                            fn_kw_absent.push(prop.clone());
+                                        }
+                                        "inherit" | "unset" | "revert" => {
+                                            match parent_style.and_then(|ps| ps.custom_properties.get(prop)) {
+                                                Some(v) => fn_custom_writes.push((prop.clone(), v.trim().to_string())),
+                                                None => fn_kw_absent.push(prop.clone()),
+                                            }
+                                        }
+                                        // k159：revert-layer/revert-rule 产物回退臂
+                                        //（css-mixins-1 result descriptor 域；
+                                        // csswg-drafts#10443「revert-layer/revert-rule
+                                        // keyword left unresolved」）。级联站预记
+                                        // 旁表（compute_custom_kw_fallbacks 两轴，
+                                        // 槽 0 = revert-rule 紧邻次条 / 槽 1 =
+                                        // revert-layer 低上下文次优），此处按产物
+                                        // 关键字消费对应轴。无目标 → 同 unset 语义
+                                        //（fn_kw_absent 表移除 → var() 回落）。
+                                        "revert-layer" | "revert-rule" => {
+                                            let fb = custom_revert_fallbacks.get(prop);
+                                            let target = if kw == "revert-rule" {
+                                                fb.and_then(|f| f.0.as_deref())
+                                            } else {
+                                                fb.and_then(|f| f.1.as_deref())
+                                            };
+                                            match target {
+                                                Some(v) => fn_custom_writes.push((prop.clone(), v.to_string())),
+                                                None => fn_kw_absent.push(prop.clone()),
+                                            }
+                                        }
+                                        // 非关键字：
+                                        // 保原文透传——判别用小写，落表保 trim 原
+                                        // 文（大小写敏感产物零漂移）。
+                                        _ => {
+                                            fn_custom_writes.push((prop.clone(), sub.trim().to_string()));
+                                        }
+                                    }
+                                } else if fn_tainted && zero_css_parser::values::attr_target_fetches_url(prop) {
+                                    // k126：css-values-5 §attr-security——
+                                    // 函数求值端 attr() 替换产物携带 url
+                                    //（taint 随 DashOutcome::Value 通道自
+                                    // 三域替换点逐层合并上传）＋消费属性取
+                                    // URL 域 → 声明 invalid（IACVT，继承
+                                    // 回落）——与 4.75 attr 重裁站同口径。
+                                    // custom property 消费域 taint 穿透
+                                    //（var() 间接消费重裁）FIXME 随间接消
+                                    // 费域刀。
+                                    // https://drafts.csswg.org/css-values-5/#attr-security
+                                    fn_cycle_props.push(prop.clone());
+                                } else if zero_css_parser::values::has_attr_word(&sub) || has_dashed_function_call(&sub)
+                                {
+                                    // k125：函数产物残不可解调用形（attr() 词
+                                    // ——函数体 attr() 求值缺位产物原文回落；
+                                    // dashed 调用形——未注册名/guaranteed-
+                                    // invalid 嵌套残，「保留原文」口径系
+                                    // custom property 值域宽松承载）→ 标准属
+                                    // 性值域不可解（4.75 站在本站之前已过，
+                                    // 产物无重裁口；apply 拒＝槽默认非继承回
+                                    // 落，与级联丢观测断裂）→ 消费声明 IACVT
+                                    //（css-mixins-1 §3 invalid at substitution；
+                                    // 继承属性继承回落＝级联丢同观测）。
+                                    fn_cycle_props.push(prop.clone());
+                                }
+                                *val = sub;
+                            }
+                        }
+                    }
+                }
+            }
+            if !fn_custom_writes.is_empty() {
+                let table = std::sync::Arc::make_mut(&mut self.custom_properties);
+                for (name, value) in fn_custom_writes {
+                    table.insert(name, value);
+                }
+            }
+            // k121：关键字落地 absent 臂（guaranteed-invalid）——级联移除＋
+            // gather 表项移除，机制与 fn_cycle_props 块同口径（表缺席才兑现
+            // var(--x, fallback) 回退；gCS 缺席序列化 ''）。
+            if !fn_kw_absent.is_empty() {
+                let table = std::sync::Arc::make_mut(&mut self.custom_properties);
+                for k in fn_kw_absent {
+                    resolved_cascaded.remove(&k);
+                    table.remove(&k);
+                }
+            }
+            // 函数调用环（css-mixins-1 §3 invalid at substitution）→ 消费
+            // 声明 IACVT：级联移除＋gather 表项移除——表缺席才兑现
+            // var(--x, fallback) 回退（写 '' 会作为空值代入不触发回退——
+            // 探针 b0 证据）；gCS 缺席同序列化 ''。与 4.76 R1 写 '' 分叉，
+            // FIXME 随 guaranteed-invalid 表语义刀对齐。
+            if !fn_cycle_props.is_empty() {
+                let table = std::sync::Arc::make_mut(&mut self.custom_properties);
+                for k in fn_cycle_props {
+                    resolved_cascaded.remove(&k);
+                    table.remove(&k);
+                }
+            }
+        }
+
+        // 4.76. css-values-5 §if-notation：if() 替换站（k111）。站序＝
+        // dashed-function（4.755）后、random 求值（4.7）前：条件/支路内
+        // random 按原始声明源序整文本预代入（§9.4 序号空间跨条件与支路，
+        // 未取支路序号占位丢弃无观察面——若留给 4.7 后置站按支路化文本
+        // 重扫描，序数错位）。S5 常规属性门：if() 只在自订属性声明代入，
+        // 常规属性保持裸文本（下游 IACVT＝现行为，FIXME 随全值域刀放开；
+        // attr-security 17P 空洞 skip 稳持赖此门）。条件求值（style() 等
+        // 值/truthiness/关系符/not-and-or）＋支路选取代入（var/attr/嵌套
+        // if 共站；attr 走 4.75 同 checked 口径）；S4 cycle 六规则：R1 达
+        // 被求值声明环 → 整声明 IACVT → 表写 ''（DF-2 gCS '' 口径）＋级联
+        // 移除；R2 局部环 → 条件 false 照常代入；R4 first-match-wins 未取
+        // 支路不求值；无命中支路无 else → IACVT。K2 落表（4.755 同构——
+        // resolved_cascaded 的 --* 键死端，产物必须落 gather 表）。
+        // <https://drafts.csswg.org/css-values-5/#if-notation>
+        // k154：常规属性窄放开——唯 mixin @result 展开产物带 zwif 尾注
+        //（mixins.rs Result ctx 发射）的声明进站；直写声明门照拦（attr-
+        // security-if 空洞 skip 稳持）。FIXME(k154+)：全值域放开挂账。
+        if resolved_cascaded
+            .iter()
+            .any(|(p, v)| if_function::has_if_call(v) && (p.starts_with("--") || v.contains("/* zwif */")))
+        {
+            use slotmap::Key as _;
+            // γ1 font-size 槽 % 基准（4.7 同式）。
+            let if_parent_font_px = parent_style.map(|ps| match &ps.font_size {
+                zero_css_parser::values::LengthValue::Px(v) => *v,
+                _ => computed::ROOT_FONT_SIZE,
+            });
+            let random_ctx = zero_css_parser::values::RandomEvalContext {
+                element_seed: Some(element.data().as_ffi()),
+                pct_typed: false,
+                font_base_px: if_parent_font_px,
+            };
+            let attr_reader = |name: &str| doc.get_attribute(element, name);
+            let if_ctx = if_function::IfEvalCtx {
+                customs: &self.custom_properties,
+                attr_reader: &attr_reader,
+                random_ctx: &random_ctx,
+                // k122：元素站不查型别（会话内站独占——行为零变）。
+                type_lookup: None,
+                font_base_px: if_parent_font_px,
+                // k143：元素站不触发 style() 查询值 CSS-wide keyword 局部
+                // 解释臂（字面比较行为零变）。
+                param_inits: None,
+                caller_frame: None,
+            };
+            // K2 落表暂存＋IACVT 集装（4.75/4.755 同构）：循环内借 customs
+            // 只读，落表延到循环后 Arc::make_mut。
+            let mut if_custom_writes: Vec<(String, String)> = Vec::new();
+            let mut iacvt_props: Vec<String> = Vec::new();
+            for (prop, val) in resolved_cascaded.iter_mut() {
+                // S5 常规属性门（k154 窄放开形）：自订属性照常；常规属性
+                // 唯 zwif 尾注形进站（mixin 展开产物源凭据）。
+                let is_custom = prop.starts_with("--");
+                let marked = !is_custom && val.contains("/* zwif */");
+                if (!is_custom && !marked) || !if_function::has_if_call(val) {
+                    continue;
+                }
+                // marked 常规属性先进站剥尾注（三臂产物无残留；Unchanged
+                // 保持剥后原文——下游 IACVT 行为同门拦态）。
+                let raw: String = if marked {
+                    val.replace("/* zwif */", "").trim().to_string()
+                } else {
+                    val.to_string()
+                };
+                // random 整文本预代入（§9.4 源序——条件与支路同一序号空间）；
+                // 预代入后声明无直接 random 词，4.7 后置站不再触。
+                let work: String = if decl_value_has_random(&raw) {
+                    match zero_css_parser::values::substitute_random_values(&raw, prop, &random_ctx) {
+                        Some(std::borrow::Cow::Owned(o)) => o,
+                        _ => raw.clone(),
+                    }
+                } else {
+                    raw.clone()
+                };
+                match if_function::substitute_if_calls(&work, prop, &if_ctx, 0) {
+                    if_function::IfOutcome::Substituted(sub) => {
+                        // K2 落表仅自订属性（gather 表键形 `--*`；常规属性
+                        // 级联内联改即达下游 apply）。
+                        if is_custom {
+                            if_custom_writes.push((prop.clone(), sub.trim().to_string()));
+                        }
+                        *val = sub;
+                    }
+                    // R1 环/无命中支路无 else/支路代入 invalid → 整声明
+                    // IACVT：级联移除＋表写 ''（声明在而非 absent——gCS ''
+                    // 口径与 var-cycle 现行 DF-2 对齐；常规属性无表面，
+                    // 级联移除即 initial，k154 同构）。
+                    if_function::IfOutcome::Iacvt => {
+                        iacvt_props.push(prop.clone());
+                        if is_custom {
+                            if_custom_writes.push((prop.clone(), String::new()));
+                        }
+                    }
+                    // 无可代入调用（形不全解析失败保原文）→ 下游 IACVT＝
+                    // 现行为（常规属性保持剥后原文）。
+                    if_function::IfOutcome::Unchanged => {
+                        if marked {
+                            *val = raw.clone();
+                        }
+                    }
+                }
+            }
+            for k in iacvt_props {
+                resolved_cascaded.remove(&k);
+            }
+            if !if_custom_writes.is_empty() {
+                let table = std::sync::Arc::make_mut(&mut self.custom_properties);
+                for (name, value) in if_custom_writes {
+                    table.insert(name, value);
+                }
+            }
+        }
+
         // 4.7. CSS Values 5 §9：random()/random-item() 播种求值替换（compute 期
-        // 元素视图——doc/element seed 入 cache name，§9.4 sharing；写面 canonical
+        // 元素视图——element seed 入 cache name，§9.4 sharing；写面 canonical
         // key 已显式化，var 代入值的 omitted-key 展开由替换器内补，序数与写面
         // canonicalize 同 1 基合并序）。全数值可解析调用原位改写级联文本（下游
         // apply 消费数值形，typed 字段照常承载）；% 叶 fixed-echo 保留形存
         // [`ComputedStyle::random_computed`]（gCS 直读），级联文本保原文（apply
         // oracle 拒 raw 形 → typed 字段回落继承/初始——保留形仅为 gCS 观察面）。
-        // custom property 值不替换（§9.4 substitution 语义：random 在未注册
-        // 自定义属性内不识别）。
+        // custom property：注册者参与替换（css-properties-values-api——registered
+        // custom 计算值像标准属性一样求值替换函数），未注册 §9.4 substitution
+        // 语义不识别 random——raw 保持。kc5r91：注册 custom 的 var()/env() 间接
+        // 形级联值裸文本无 random 词（var 源未注册 custom 存 raw），站台门同步
+        // 加宽进站（循环内先代入再判 random）。
+        // <https://drafts.css-houdini.org/css-properties-values-api/#registered-custom-properties>
         // <https://drafts.csswg.org/css-values-5/#random-evaluating>
         let mut random_computed: HashMap<String, String> = HashMap::new();
-        if resolved_cascaded.values().any(|v| decl_value_has_random(v)) {
+        if resolved_cascaded.values().any(|v| decl_value_has_random(v))
+            || resolved_cascaded
+                .iter()
+                .any(|(p, v)| p.starts_with("--") && decl_value_has_var_ref(v))
+        {
             use slotmap::Key as _;
+            // γ1 font-size 槽 % 基准：父元素 computed font-size px
+            //（% × parent → px，§9.3 分界＝计算值阶段可数值化）。无父视图
+            // → None（% 叶维持 fixed-echo 保留形）。
+            let parent_font_px = parent_style.map(|ps| match &ps.font_size {
+                zero_css_parser::values::LengthValue::Px(v) => *v,
+                _ => computed::ROOT_FONT_SIZE,
+            });
+            // k108 刀池 alias 刀定谳（css-values-5 §random-sharing）：seed 分量
+            // 只取 element（NodeId as_ffi——slotmap 槽位身份，跨重算恒定）；
+            // Document 地址型标识曾入 seed 但 Document 结构随 style 变异搬迁
+            //（同元素同调用跨态异值）→ 移除文档分量，spec 种子组无此项。
+            // <https://drafts.csswg.org/css-values-5/#random-sharing>
             let random_ctx = zero_css_parser::values::RandomEvalContext {
-                doc_seed: std::ptr::from_ref(doc) as u64,
                 element_seed: Some(element.data().as_ffi()),
+                pct_typed: false,
+                font_base_px: parent_font_px,
             };
+            let registered = &self.registered_properties;
+            let customs = &self.custom_properties;
+            // K1（css-values-5 #funcdef-random-item）resolve 回调：整值失败
+            // （不可解无 fallback）返 None，fallback 代入成功返具体文本。
+            let resolve_var_text = |text: &str| -> Option<String> {
+                let resolved = computed::resolve_env_and_var(text, customs);
+                if resolved.to_ascii_lowercase().contains("var(") {
+                    None
+                } else {
+                    Some(resolved)
+                }
+            };
+            // K2 落表暂存：custom 消费面是步骤 4 gather 表（gCS 直读＋步骤 6
+            // var 源），resolved_cascaded 的 --* 键是死端——循环内借 `customs`
+            // 只读，落表延到循环后 Arc::make_mut。
+            let mut custom_writes: Vec<(String, String)> = Vec::new();
             for (prop, val) in resolved_cascaded.iter_mut() {
-                if prop.starts_with("--") || !decl_value_has_random(val) {
+                let is_custom = prop.starts_with("--");
+                if is_custom && !registered.contains_key(prop) {
                     continue;
                 }
-                if let Some(std::borrow::Cow::Owned(sub)) =
-                    zero_css_parser::values::substitute_random_values(val, prop, &random_ctx)
+                let mut work = val.to_string();
+                if !decl_value_has_random(val) {
+                    // kc5r91 加法臂（css-values-5 §9.4 custom 求值语义）：注册
+                    // custom 的 var()/env() 间接形 raw 无 random 词——var 源未注
+                    // 册 custom 不求值存 raw（vh 形），代入后在消费属性处求值、
+                    // 键文取消费属性（el1/el2 同 --x 同键同值，--y 异键异值）。
+                    // 先代入再看，解析文本含 random 才进下方共用支路。skip 分支
+                    // 构造性无 'random' 词（decl_value_has_random 词级前缀扫，
+                    // random-item 形恒命中上门）＝K1 域零触。标准属性 var 已由
+                    // 4.5 以同 customs 视图代入，此处维持 skip。
+                    // <https://drafts.csswg.org/css-values-5/#random-evaluating>
+                    if !is_custom || !decl_value_has_var_ref(val) {
+                        continue;
+                    }
+                    work = computed::resolve_env_and_var(&work, customs);
+                    if !decl_value_has_random(&work) {
+                        continue;
+                    }
+                }
+                if is_custom {
+                    // K2 补 var/env 代入：4.5 对 --* 键整键跳过（css-variables-1
+                    // §2.3 注册 custom 计算值代 var），本站补算。
+                    let lower = work.to_ascii_lowercase();
+                    if lower.contains("var(") || lower.contains("env(") {
+                        work = computed::resolve_env_and_var(&work, customs);
+                    }
+                }
+                let lower = work.to_ascii_lowercase();
+                if lower.contains("var(") && lower.trim().starts_with("random-item(") {
+                    // K1 预写：key 节 substituted before being parsed；item 节
+                    // 可解代入、不可解哨兵占位（槽位不变，选位数学不动）。选中项
+                    // 不可解 → 产物含哨兵 → 不写回（级联保原文 → 下游拒函数形
+                    // IACVT＝spec 钉形）；仅未选中项不可解 → 产物无哨兵正常写回。
+                    // 非整值形 helper 返 None 零扰动——FIXME: 嵌入形语料缺席，
+                    // g21 不展开。
+                    if let Some(rewritten) =
+                        zero_css_parser::values::rewrite_random_item_var_items(&work, &resolve_var_text)
+                    {
+                        work = rewritten;
+                    }
+                }
+                // γ1 typed <percentage> custom 槽授权（css-values-5 §9.4.1
+                // registered custom 计算值期自求值）：注册 syntax 恰为
+                // `<percentage>` 的 custom 开 pct_typed 槽（% 叶基 100，保
+                // % 形串化）。γ2 扩 `<transform-function>` 域——custom 无
+                // 槽型概念，% 叶塌缩直解保 % 形不换算（`translate(random(
+                // 30%, 10%))` → `translate(30%)`，同 §9.4.1 自求值语义）。
+                // 其余语法域零触——universal/Number/Length 等维持既有面
+                //（in-animations `--number` typed 15 键 P2F 红线池不越域；
+                // transform-function 域语料全域仅 random-computed 页
+                // --transform-function 一处注册）。
+                // <https://drafts.csswg.org/css-values-5/#random-evaluating>
+                let prop_ctx = if is_custom
+                    && registered
+                        .get(prop)
+                        .and_then(|r| r.syntax.as_deref())
+                        .is_some_and(|s| matches!(s, "<percentage>" | "<transform-function>"))
                 {
+                    zero_css_parser::values::RandomEvalContext {
+                        pct_typed: true,
+                        ..random_ctx
+                    }
+                } else {
+                    random_ctx
+                };
+                if let Some(std::borrow::Cow::Owned(sub)) =
+                    zero_css_parser::values::substitute_random_values(&work, prop, &prop_ctx)
+                {
+                    if sub.contains(zero_css_parser::values::RANDOM_ITEM_UNRESOLVED_ITEM) {
+                        // 选中项不可解：级联保原文（下游 apply 拒函数形 → IACVT）。
+                        continue;
+                    }
                     if decl_value_has_random(&sub) {
                         // % 叶 fixed-echo 保留形——计算值表承载，级联保原文。
-                        random_computed.insert(prop.clone(), sub.trim().to_string());
+                        // γ3（css-values-5 §9.3＋Chrome 观察形）：background-image
+                        // gradient 混合形组件重组——at 槽 echo 维持、色标槽塌缩
+                        // 直解＋命名色解（serialize_gradient 侧窄域 helper，不
+                        // 匹配形返 None 保全域保留形现状）。表仍含 at 槽 random
+                        // 保留形 → 本表承载不变。
+                        // <https://drafts.csswg.org/css-values-5/#random-evaluating>
+                        let stored = if prop == "background-image" {
+                            zero_css_parser::values::gradient_random_mixed_form(&sub)
+                                .unwrap_or_else(|| sub.trim().to_string())
+                        } else {
+                            sub.trim().to_string()
+                        };
+                        random_computed.insert(prop.clone(), stored);
                     } else {
+                        if is_custom {
+                            custom_writes.push((prop.clone(), sub.trim().to_string()));
+                        }
                         *val = sub;
                     }
                 }
                 // 无真调用（假阳）/fail-closed（var 实参等）→ 保原文。
             }
+            // K2 落表（css-properties-values-api：注册 custom 计算值已代入）。
+            // <https://drafts.css-houdini.org/css-properties-values-api/#registered-custom-properties>
+            if !custom_writes.is_empty() {
+                let table = std::sync::Arc::make_mut(&mut self.custom_properties);
+                for (name, value) in custom_writes {
+                    table.insert(name, value);
+                }
+            }
         }
+
+        // 4.85. zw-random-pending 第二趟简写展开（wptfyi-css kc5r88 Arm B）：
+        // 4.6 首趟时 random 哨兵 payload 仍含 random 函数 → expand_one pending
+        // gate 复燃 → 幂等保哨兵；4.7 代入 payload 具体化后本趟 gate 不命中 →
+        // 正常展开落长属性（rect/家族解析器拒函数 token，故必须待 random 代入
+        // 后展开——时序在 4.7 之后、计算继承之前）。4.7 代入失败（fail-closed
+        // 保原文/%-echo 保留形）哨兵永续 → apply 拒 → 初始值（IACVT 等价，
+        // 与首趟展开失败丢弃 outcome 恒等）。kill-switch 同 `ZW_SHORTHAND_VAR`。
+        // <https://drafts.csswg.org/css-values-5/#random-evaluating>
+        let resolved_cascaded = shorthand::expand_pending_shorthands(resolved_cascaded);
 
         // 5. 计算继承样式（prefers-color-scheme 参与 color-scheme used-scheme 合成）
         // g19：级联值含 sibling-index()/sibling-count() 形时计算元素兄弟序位置
@@ -3471,6 +4766,11 @@ impl StyleSystem {
                 .rev()
                 .find(|e| e.is_size)
                 .map(|c| (c.width, c.height)),
+            // k241：g19 已计算的兄弟序 ctx 贯通计算值 resolve 主通道——LengthValue::
+            // Calc 内 tree-counting 叶（width/height/margin/inset/font-size 长度族）
+            // 随真值求值（此前仅 apply 通道 z-index/int-math 消费，长度族 0 折叠
+            // ＝ sibling-function-invalidation 12F 根因）。
+            sibling,
         );
 
         // 7. Quirks mode 调整（复用步骤 1.7 已提取的 tag_name）
@@ -3570,9 +4870,13 @@ impl StyleSystem {
         //     >width 的 Px 由 used-value 既有钳制处理
         // 门：作者 definite width / border-box / ratio 形态高非 Px → 不改写。kill-switch
         // `ZW_SELECT_AR_TRANSFER=0`。
+        // 作者 definite width 判定按 canonical 槽位（物理 width + 逻辑 inline-size，
+        // css-logical-1 §2.2 htb 映射同 cascade canonical_property_name）——只匹配
+        // 字面 "width" 会漏作者 inline-size 形（R5128 起级联 canonical 化 logical
+        // sizing 名，但 expanded_with_layer 保留声明原名）。
         let author_definite_width = expanded_with_layer
             .iter()
-            .any(|(p, v, ..)| p == "width" && !v.trim().eq_ignore_ascii_case("auto"));
+            .any(|(p, v, ..)| (p == "width" || p == "inline-size") && !v.trim().eq_ignore_ascii_case("auto"));
         if tag_name.as_deref() == Some("select")
             && std::env::var("ZW_SELECT_SUPPRESS_OPTIONS").as_deref() != Ok("0")
             && std::env::var("ZW_SELECT_AR_TRANSFER").as_deref() != Ok("0")
@@ -3643,10 +4947,32 @@ impl StyleSystem {
                         v,
                         zero_css_parser::values::LengthValue::MinContent
                             | zero_css_parser::values::LengthValue::MaxContent
+                    ) || matches!(
+                        v,
+                        // k203：裸 `fit-content`（apply 层映射 FitContent(100%)）承
+                        // R1018 塌缩时代 is_kw 判定——input/textarea 固有合成按
+                        // value/lines chars 走（fill 别名会丢合成延展 CB）。显式
+                        // fit-content(arg) 非 100% 形不触（R3925 定长域 b0 同判）。
+                        zero_css_parser::values::LengthValue::FitContent(inner)
+                            if matches!(
+                                inner.as_ref(),
+                                zero_css_parser::values::LengthValue::Percentage(p)
+                                    if (*p - 100.0).abs() < f64::EPSILON
+                            )
                     )
                 };
-                let author_w = expanded_with_layer.iter().any(|(p, ..)| p == "width");
-                let author_h = expanded_with_layer.iter().any(|(p, ..)| p == "height");
+                // 作者声明判定按 canonical 槽位（width/height + 逻辑 inline-size/
+                // block-size，css-logical-1 §2.2 htb 映射同上方 9.5 门）——只匹配
+                // 字面 "width"/"height" 时，作者 inline-size:0/block-size:20px 形
+                // （级联已胜出 resolved.width=Px(0)）被判为无作者声明 → 固有值
+                // 覆写级联胜者（stretch-min-inline-size-001 input/textarea got 178：
+                // R5050 合成 20ch+8=168 覆写作者 0；block-size 页 textarea 同形）。
+                let author_w = expanded_with_layer
+                    .iter()
+                    .any(|(p, ..)| p == "width" || p == "inline-size");
+                let author_h = expanded_with_layer
+                    .iter()
+                    .any(|(p, ..)| p == "height" || p == "block-size");
                 if is_input {
                     let chars = doc
                         .get_attribute(element, "value")
@@ -3711,6 +5037,11 @@ impl StyleSystem {
         // R5114（css-variables-1）：本元素自定义属性随计算样式下发（getComputedStyle
         // `--` 查询暴露）。Arc 共享——调用方子链捕获（current_custom）与本字段同 Arc。
         resolved.custom_properties = std::sync::Arc::clone(&self.custom_properties);
+        // K3 探针（T105）：computed 相闭合 + 元素出口计数（继承/gather/计算值解析/
+        // 修正段全在桶内）。
+        if let Some(t) = k3t {
+            t.finish(pseudo.is_some());
+        }
         Box::new(resolved)
     }
 }
@@ -4294,8 +5625,11 @@ fn html_body_link_color(doc: &Document) -> Option<String> {
 
 fn parse_inline_style(style_attr: &str) -> Vec<(String, String, bool)> {
     let mut declarations = Vec::new();
-    // 按分号分割声明
-    for decl in style_attr.split(';') {
+    // 按分号分割声明——顶层感知（`()` 嵌套/字符串字面内 `;` 非终止符；
+    // `if(style(--x: 3): v; else: w)` 整值保持——裸 split(';') 截断曾阻塞
+    // if() inline 声明，css-values-5 §if-notation k111 刀实证）。
+    // <https://drafts.csswg.org/css-values-5/#if-notation>
+    for decl in zero_css_parser::parser::split_top_level_semicolons(style_attr) {
         let decl = decl.trim();
         if decl.is_empty() {
             continue;
@@ -4330,6 +5664,293 @@ fn parse_inline_style(style_attr: &str) -> Vec<(String, String, bool)> {
 /// 使用点（常规属性解析时）做完全传递解析 + 环检测，使用元素自身的 custom_properties
 /// 上下文（更正确：子元素可覆盖被引用的变量）。旧实现的收集期迭代预解析在 var() 环引用
 /// 下指数膨胀 → 6GB OOM（driving: WPT variable-declaration-48/49），已移除。
+/// k153：typed `<length>` 绑定值计算值解算（css-mixins-1 §mixin-arguments
+/// 「computed values of the arguments are substituted」——m8/m15）。
+/// plain token 先行、calc()/math 形回落 parse_calc（custom_function
+/// `typed_component` Length 臂同式）；`font_px`＝应用元素级联 font-size
+/// 胜者（em/rem/% 相对该值）。None＝typed 强制失败（guaranteed-invalid
+/// ——调用方删键＝不绑定语义，m9 同构）。
+/// <https://drafts.csswg.org/css-mixins-1/#mixin-arguments>
+fn typed_length_px(text: &str, font_px: f64) -> Option<String> {
+    let expr = match zero_css_parser::values::parse_length(text) {
+        Some(lv) => zero_css_parser::values::CalcExpr::Length(lv),
+        None => zero_css_parser::values::parse_calc(text)?,
+    };
+    let ctx = zero_css_parser::values::CalcContext {
+        font_size: Some(font_px),
+        root_font_size: Some(font_px),
+        ..zero_css_parser::values::CalcContext::default()
+    };
+    let px = zero_css_parser::values::eval_calc_with_context(&expr, &ctx)?;
+    Some(format!("{px}px"))
+}
+
+/// k153/k248 共用：应用元素自身计算 font-size（px）窄解——级联 font-size
+/// 胜者：Px 直取；em/% 相对**父 font-size**（font-size 自身 em/% 语义＝父基，
+/// resolve_computed_style_with_container font-size 臂同式）；rem 根基；他单位
+/// 走 resolve_length 父基；var/函数形未解（4.5 在后）回落根 font——窄域记档
+/// FIXME(k153+): font-size: var(...) 等未解形。mixin 参数绑定（k153 zwmt 站）
+/// 与 registered custom property typed 求值（k248 站）共消费。
+fn own_font_size_px(
+    cascaded: &HashMap<String, String>,
+    parent_style: Option<&ComputedStyle>,
+    viewport_width: Option<f64>,
+    viewport_height: Option<f64>,
+) -> f64 {
+    let parent_font_px = parent_style
+        .map(|ps| match &ps.font_size {
+            zero_css_parser::values::LengthValue::Px(v) => *v,
+            _ => computed::ROOT_FONT_SIZE,
+        })
+        .unwrap_or(computed::ROOT_FONT_SIZE);
+    cascaded
+        .get("font-size")
+        .and_then(|raw| {
+            let raw = raw.trim();
+            if raw.is_empty() || raw.to_ascii_lowercase().contains("var(") {
+                return None;
+            }
+            match zero_css_parser::values::parse_length(raw)? {
+                zero_css_parser::values::LengthValue::Px(v) => Some(v),
+                zero_css_parser::values::LengthValue::Em(v) => Some(v * parent_font_px),
+                zero_css_parser::values::LengthValue::Percentage(v) => Some(v / 100.0 * parent_font_px),
+                zero_css_parser::values::LengthValue::Rem(v) => Some(v * computed::ROOT_FONT_SIZE),
+                other => Some(computed::resolve_length(
+                    &other,
+                    parent_font_px,
+                    viewport_width,
+                    viewport_height,
+                )),
+            }
+        })
+        .unwrap_or(computed::ROOT_FONT_SIZE)
+}
+
+/// k248：registered custom property typed `<length>` 求值（css-properties-
+/// values-api computed value steps：syntax 分量类型化）。数值/单位形走
+/// [`computed::resolve_length`]（与标准属性消费端同分辨率语义——em/rem/vw
+/// 及 ex/ic 等字体相对单位同引擎度量，消费端零漂移）；calc 形走 parse_calc
+/// ＋字体/视口上下文求值（rem＝根 font 基、percentage 无 basis → None）。
+/// 首字节门拒关键字/函数残形（auto/thin 等 `<length>` 语法外形）。返回
+/// None＝不合 `<length>` 语法 → 调用方删键回落（guaranteed-invalid）。
+fn typed_registered_length_px(
+    text: &str,
+    font_px: f64,
+    viewport_width: Option<f64>,
+    viewport_height: Option<f64>,
+) -> Option<String> {
+    let trimmed = text.trim();
+    let first = trimmed.as_bytes().first()?;
+    let number_form = first.is_ascii_digit() || *first == b'+' || *first == b'-' || *first == b'.';
+    if !number_form && !trimmed.to_ascii_lowercase().starts_with("calc(") {
+        return None;
+    }
+    if let Some(lv) = zero_css_parser::values::parse_length(trimmed) {
+        if matches!(lv, zero_css_parser::values::LengthValue::Percentage(_)) {
+            // `<length>` 语法不含 percentage（<length-percentage> 才含）。
+            return None;
+        }
+        let px = computed::resolve_length(&lv, font_px, viewport_width, viewport_height);
+        return Some(format!("{px}px"));
+    }
+    let expr = zero_css_parser::values::parse_calc(trimmed)?;
+    let ctx = zero_css_parser::values::CalcContext {
+        font_size: Some(font_px),
+        root_font_size: Some(computed::ROOT_FONT_SIZE),
+        viewport_width,
+        viewport_height,
+        ..zero_css_parser::values::CalcContext::default()
+    };
+    let px = zero_css_parser::values::eval_calc_with_context(&expr, &ctx)?;
+    Some(format!("{px}px"))
+}
+
+/// 值文本是否含 ident 边界的 `inherit(` 调用（写门/替换站快门——大小写不
+/// 敏感contains，精度裁决在 [`inherit_call_spans`]）。
+pub(crate) fn contains_inherit_call(value: &str) -> bool {
+    value.to_ascii_lowercase().contains("inherit(")
+}
+
+/// `inherit(` 调用实参跨度（css-values-5 §inherit-notation 扫描核）。产出
+/// (调用起点, 实参内容起点, 闭合右括号位, 闭合右括号后一字节) 表——引号
+/// 字面内函数名不识别、实参内嵌套括号/引号状态感知（状态机口径同
+/// random-item 写门）；任一调用未闭合 → None（整值原样交既有通道）。
+/// <https://drafts.csswg.org/css-values-5/#inherit-notation>
+pub(crate) fn inherit_call_spans(lower: &str) -> Option<Vec<(usize, usize, usize, usize)>> {
+    let needle = b"inherit(";
+    let bytes = lower.as_bytes();
+    let mut spans = Vec::new();
+    let mut i = 0usize;
+    let mut in_string: Option<u8> = None;
+    let mut escaped = false;
+    while i < bytes.len() {
+        if escaped {
+            escaped = false;
+            i += 1;
+            continue;
+        }
+        let b = bytes[i];
+        if let Some(q) = in_string {
+            if b == b'\\' {
+                escaped = true;
+            } else if b == q {
+                in_string = None;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b'"' || b == b'\'' {
+            in_string = Some(b);
+            i += 1;
+            continue;
+        }
+        if i + needle.len() > bytes.len() || bytes[i..i + needle.len()] != needle[..] {
+            i += 1;
+            continue;
+        }
+        // ident 边界：前随 ident 字母属更长 ident（`no-inherit(`、`myinherit(`）。
+        if i > 0 && (bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'-' || bytes[i - 1] == b'_') {
+            i += 1;
+            continue;
+        }
+        let args_start = i + needle.len();
+        // 括号配平扫描（引号感知）。
+        let mut depth = 1i32;
+        let mut j = args_start;
+        while j < bytes.len() {
+            if escaped {
+                escaped = false;
+                j += 1;
+                continue;
+            }
+            let bj = bytes[j];
+            if let Some(q) = in_string {
+                if bj == b'\\' {
+                    escaped = true;
+                } else if bj == q {
+                    in_string = None;
+                }
+            } else if bj == b'"' || bj == b'\'' {
+                in_string = Some(bj);
+            } else if bj == b'(' {
+                depth += 1;
+            } else if bj == b')' {
+                depth -= 1;
+                if depth == 0 {
+                    spans.push((i, args_start, j, j + 1));
+                    i = j + 1;
+                    break;
+                }
+            }
+            j += 1;
+        }
+        if depth != 0 {
+            return None;
+        }
+        continue;
+    }
+    Some(spans)
+}
+
+/// 实参文法裁决（写门消费）：空参（或纯空白）合法；非空首实参（顶层逗号
+/// 前段）trim 后须为 custom-property-name——`--` 前缀且余部为无空白 ident
+/// 字符（`inherit(!!, foo)`/`inherit(, foo)` 拒）。fallback 段任意平衡值
+/// 不裁决（文法 = <custom-property-name> <fallback-value>?）。
+pub(crate) fn inherit_call_args_valid(lower: &str) -> bool {
+    let Some(spans) = inherit_call_spans(lower) else {
+        return false;
+    };
+    for (_call_start, args_start, close_idx, _) in spans {
+        let args = lower[args_start..close_idx].trim();
+        if args.is_empty() {
+            continue;
+        }
+        let first = args.split(',').next().unwrap_or("").trim();
+        if !(first.len() > 2
+            && first.starts_with("--")
+            && first[2..]
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+        {
+            return false;
+        }
+    }
+    true
+}
+
+/// inherit(--name[, fallback]) 替换（css-values-5 §inherit-notation）：
+/// 实参名查 `inherited`（＝父元素计算态 custom 表——**非**本元素合并表，
+/// 元素自身同名声明不参与；css-values-5 §5.3 父级计算值语义，e2 链式
+/// `--v: e2 inherit(--v)` 自引用环因此消解）。命中 → 代入父值原文；
+/// 查无其名 → fallback 段原文代入；二者皆无 → Err（IACVT——调用方丢整条
+/// 声明，attr() 站先例）。fallback 内嵌 inherit( 经逐轮再扫收口
+///（INHERIT_SUBST_MAX_PASSES 上限防环）。空参 `inherit()` 文法合法但
+/// 求值未实现——原样保留（下游 parse 失败回落默认，FIXME: 无参形读父级
+/// 同属性计算值挂账）。
+pub(crate) fn substitute_inherit_calls(
+    value: &str,
+    inherited: &std::collections::HashMap<String, String>,
+) -> Result<String, ()> {
+    const INHERIT_SUBST_MAX_PASSES: usize = 4;
+    let mut work = value.to_string();
+    for _ in 0..INHERIT_SUBST_MAX_PASSES {
+        let lower = work.to_ascii_lowercase();
+        let Some(spans) = inherit_call_spans(&lower) else {
+            return Err(());
+        };
+        if spans.is_empty() {
+            return Ok(work);
+        }
+        let mut out = String::with_capacity(work.len());
+        let mut last = 0usize;
+        let mut changed = false;
+        for (call_start, args_start, close_idx, after) in spans {
+            let args = work[args_start..close_idx].trim().to_string();
+            // 空参：文法合法、求值未实现——原样保留整调用。
+            if args.is_empty() {
+                out.push_str(&work[last..after]);
+                last = after;
+                continue;
+            }
+            let name = args.split(',').next().unwrap_or("").trim().to_string();
+            let name_ok = name.len() > 2
+                && name.starts_with("--")
+                && name[2..]
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+            let resolved = if name_ok { inherited.get(&name).cloned() } else { None };
+            match resolved {
+                Some(v) => {
+                    out.push_str(&work[last..call_start]);
+                    out.push_str(v.trim());
+                    last = after;
+                    changed = true;
+                }
+                None => {
+                    let fallback = args.split_once(',').map(|(_, fb)| fb.trim().to_string());
+                    match fallback.filter(|fb| !fb.is_empty()) {
+                        Some(fb) => {
+                            out.push_str(&work[last..call_start]);
+                            out.push_str(&fb);
+                            last = after;
+                            changed = true;
+                        }
+                        // 查无其名且无 fallback → IACVT（Err）；名文法非法
+                        // 同 IACVT（写面文法门已拒面，此处兜底丢声明）。
+                        None => return Err(()),
+                    }
+                }
+            }
+        }
+        out.push_str(&work[last..]);
+        work = out;
+        if !changed {
+            return Ok(work);
+        }
+    }
+    Ok(work)
+}
+
 fn gather_custom_properties(
     cascaded: &HashMap<String, String>,
     inherited: &HashMap<String, String>,
@@ -4347,8 +5968,21 @@ fn gather_custom_properties(
         props.insert(k.clone(), v.clone());
     }
     // 2. 当前元素自身的级联声明覆盖（自身优先）。
+    //    k246（css-values-5 §inherit-notation）：own 值含 inherit(--name) 调用
+    //    时查 `inherited`（＝父元素计算态 custom 表——非本元素合并表，元素自
+    //    身同名声明不参与，`--v: e2 inherit(--v)` 链式自引用环消解）；查无其
+    //    名且无 fallback → IACVT 丢自身项（回落继承同名——attr() 站先例）。
+    //    纯函数消费纯输入（inherited/own 原文），s220 缓存键语义不变。
+    //    <https://drafts.csswg.org/css-values-5/#inherit-notation>
     for (k, v) in cascaded.iter().filter(|(k, _)| k.starts_with("--")) {
-        props.insert(k.clone(), v.clone());
+        if contains_inherit_call(v) {
+            match substitute_inherit_calls(v, inherited) {
+                Ok(sub) => props.insert(k.clone(), sub),
+                Err(()) => continue,
+            };
+        } else {
+            props.insert(k.clone(), v.clone());
+        }
     }
     // 3. 注册属性的 initial-value 作为兜底默认（未显式声明/继承时）。这使得
     //    `@property --x { initial-value: green; }` 后，未声明 `--x` 处的 `var(--x)`
@@ -4368,6 +6002,9 @@ struct RegisteredProperty {
     inherits: bool,
     /// `initial-value` 描述符原始值；`None` = 缺省（仅 `syntax: "*"` 时合法，此时无兜底）。
     initial_value: Option<String>,
+    /// `syntax` 描述符内容（引号剥取后原文，ASCII 小写归一；`None` = 剥取
+    /// 失败——random 槽授权与 k248 typed `<length>` 求值门消费）。
+    syntax: Option<String>,
 }
 
 /// 扫描样式表中的 `@property` 规则，构建「自定义属性名 → 注册信息」映射。
@@ -4382,11 +6019,30 @@ fn collect_registered_properties<'a>(
     for ss in stylesheets {
         for rule in &ss.rules {
             if let Rule::Property(pr) = rule {
+                // γ4 initial-value 不确定替换函数拒（css-properties-values-api
+                // §initial-value computational independence：initial-value 须
+                // 计算独立——random() 等不确定替换函数 → descriptor invalid →
+                // 整条规则不注册）。窄门只 random 域（var()/env() 域后续刀）；
+                // 函数名 ASCII 大小写不敏感。
+                // <https://drafts.css-houdini.org/css-properties-values-api/#dom-csspropertyrulereventinit-initialvalue>
+                if pr
+                    .initial_value
+                    .as_deref()
+                    .is_some_and(|iv| iv.to_ascii_lowercase().contains("random("))
+                {
+                    continue;
+                }
                 map.insert(
                     pr.name.clone(),
                     RegisteredProperty {
                         inherits: pr.inherits,
                         initial_value: pr.initial_value.clone(),
+                        // γ1 typed <percentage> custom 槽授权面（级联站
+                        // random 上下文 pct_typed 开槽判据）：syntax 内容
+                        // 剥引号（engine 侧 syntax_string_content 同源单入口）
+                        // 小写归一。
+                        syntax: zero_css_parser::parser::syntax_string_content(&pr.syntax)
+                            .map(|s| s.trim().to_ascii_lowercase()),
                     },
                 );
             }
@@ -4616,13 +6272,28 @@ fn cascade_key_eq(a: &CascadeKeyRef<'_>, b: &CascadeKeySources) -> bool {
 /// 结果不缓存——仅未命中分支局部用于 declarations 构造，命中后无消费方。
 #[derive(Debug)]
 struct CascadeOutcome {
-    /// 非 UA 段展开结果（hints+matching+host+inline，七元组：末位 style 属性标志、
-    /// tree_context——45 号 M1），即 `expanded_with_layer`；后半段 author width/height
-    /// 判定（select/input intrinsic sizing 门）仍从它读取。
-    expanded: Vec<(String, String, bool, (u32, u32, u32), Option<usize>, bool, u8)>,
+    /// 非 UA 段展开结果（hints+matching+host+inline，八元组：末三位 style 属性标志、
+    /// tree_context——45 号 M1、声明 origin 树作用域根——k131 Face C），即
+    /// `expanded_with_layer`；后半段 author width/height 判定（select/input
+    /// intrinsic sizing 门）仍从它读取。
+    expanded: Vec<(
+        String,
+        String,
+        bool,
+        (u32, u32, u32),
+        Option<usize>,
+        bool,
+        u8,
+        Option<NodeId>,
+    )>,
     /// `cascade_with_orders` 输出（步骤 4 起按 `&` 消费，Arc 共享不可变安全）。
     cascaded: HashMap<String, String>,
     orders: HashMap<String, CascadeOrder>,
+    /// k159：--* winner 的 revert-* 产物回退目标旁表（css-mixins-1 result
+    /// descriptor 域，csswg-drafts#10443）——compute 站函数应用臂按产物关键字
+    /// 消费，见 [`cascade::CustomKwFallback`]（`0` = revert-rule 轴，
+    /// `1` = revert-layer 轴）。
+    custom_revert_fallbacks: HashMap<String, cascade::CustomKwFallback>,
     /// 刀 I important-tier（css-cascade-4 §importance）：胜出声明带 `!important`
     /// 的属性名集（升序——HashMap 迭代序不定，排序保 PartialEq 确定性）。
     /// 纯函数于 `orders` 派生一次，组合缓存共享，元素侧 `Arc` 克隆零拷贝。
@@ -4767,6 +6438,7 @@ fn stylesheet_cache_safe(stylesheets: &[Stylesheet]) -> bool {
 fn container_entry_for(
     style: &ComputedStyle,
     custom: Option<std::sync::Arc<HashMap<String, String>>>,
+    attrs: Option<std::sync::Arc<HashMap<String, String>>>,
 ) -> matcher::ContainerEntry {
     let resolve_axis = |v: &zero_css_parser::values::LengthValue| -> Option<f64> {
         match v {
@@ -4791,10 +6463,18 @@ fn container_entry_for(
             p + bt + bb
         })
         .unwrap_or(0.0);
-    let w = resolve_axis(&style.width).map(|w| if border_box { w - frame_x } else { w });
+    let mut w = resolve_axis(&style.width).map(|w| if border_box { w - frame_x } else { w });
     let mut h = resolve_axis(&style.height).map(|h| if border_box { h - frame_y } else { h });
+    // k160（css-contain-3 §inline-size containment）：inline-size 遏制仅 inline 轴
+    // 已知、block 轴恒 unknown——vertical 容器（vertical-rl/lr）inline 轴＝高，
+    // 故遏制轴随书写模式（horizontal 封高度、vertical 封宽度）。
+    let vertical_flow = style.writing_mode.is_vertical_block_flow();
     if matches!(style.container_type, property::types::ContainerType::InlineSize) {
-        h = None;
+        if vertical_flow {
+            w = None;
+        } else {
+            h = None;
+        }
     }
     matcher::ContainerEntry {
         name: style.container_name.clone(),
@@ -4804,7 +6484,27 @@ fn container_entry_for(
         // 的 style-only 容器对尺寸查询恒 unknown（无尺寸遏制）。
         is_size: !matches!(style.container_type, property::types::ContainerType::Normal),
         custom,
+        // k165：元素属性快照（style() Range attr() 操作数通道）。
+        attrs,
+        // k160：容器块流方向——inline/block 尺寸特征轴换轴判定。
+        vertical_flow,
     }
+}
+
+/// k165：元素属性快照（小写名→值）——style() Range 条件 attr() 操作数读取。
+/// 无属性元素 None（attr() 查缺席属性同 invalid → false，观察等价零开销）。
+fn element_attrs_snapshot(doc: &Document, node: zero_dom::NodeId) -> Option<std::sync::Arc<HashMap<String, String>>> {
+    let names = doc.attribute_names(node);
+    if names.is_empty() {
+        return None;
+    }
+    let mut m = HashMap::new();
+    for name in names {
+        if let Some(v) = doc.get_attribute(node, &name) {
+            m.insert(name.to_ascii_lowercase(), v);
+        }
+    }
+    Some(std::sync::Arc::new(m))
 }
 
 /// R4582：由容器链构造 ContainerContext——尺寸维度取链上**最近的 is_size 条目**
@@ -4823,6 +6523,10 @@ pub(crate) fn container_context_from_chain(chain: &[matcher::ContainerEntry]) ->
         container_height: size_entry.and_then(|e| e.height),
         style_named,
         nearest_custom: top.custom.clone(),
+        // k165：链顶元素属性快照（style() Range attr() 操作数通道）。
+        nearest_attrs: top.attrs.clone(),
+        // k160：尺寸特征 inline/block 轴换轴判定取被查询尺寸容器的块流方向。
+        container_vertical: size_entry.is_some_and(|e| e.vertical_flow),
     })
 }
 
@@ -4915,6 +6619,66 @@ fn stylesheet_has_pseudo_rules(rules: &[zero_css_parser::ast::Rule]) -> bool {
     false
 }
 
+/// k136：异种伪元素规则页扫描（S10 同型零成本门禁）——收集页内实际出现的
+/// 检索键（去重保序）：静态名裸键（`backdrop` 等 7 名）＋函数形全形键
+///（`highlight(name)`，与 [`matcher::selector_pseudo_element`] 产出同形）。
+/// 空表页完全跳过每元素异种槽计算（R5054 has_selection_rules 先例同型）。
+/// 检索键直接作 `compute_element_style_internal` 的伪元素名收集
+///（`matches_selector_for_pseudo` 精确命中；裸基名探针通配臂对本名单不可达
+/// ——静态名不含 `(`，函数键全形精确）。扫描口径与
+/// [`stylesheet_has_pseudo_rules`] 同：Style 规则选择器尾 + 嵌套 @块递归。
+pub(crate) const OTHER_PSEUDO_NAMES: [&str; 8] = [
+    "backdrop",
+    "details-content",
+    "file-selector-button",
+    "grammar-error",
+    "highlight",
+    "search-text",
+    "spelling-error",
+    "target-text",
+];
+
+/// k136：伪元素尾 → 异种检索键（名单外尾 → None；函数形带实参全形）。
+fn other_pseudo_key(tail: &str) -> Option<Box<str>> {
+    match tail.split_once('(') {
+        Some(("highlight", rest)) => {
+            // 函数形：实参闭合校验（`::highlight(x` 残形不入键）；实参归一小写
+            // 已由解析器 Functional 臂完成（`Token::Ident` → ascii_lowercase）。
+            rest.ends_with(')').then(|| Box::from(tail))
+        }
+        Some((_, _)) => None,
+        None if OTHER_PSEUDO_NAMES.contains(&tail) => Some(Box::from(tail)),
+        None => None,
+    }
+}
+
+fn stylesheet_other_pseudo_keys(rules: &[zero_css_parser::ast::Rule], out: &mut Vec<Box<str>>) {
+    for rule in rules {
+        match rule {
+            zero_css_parser::ast::Rule::Style(style_rule) => {
+                for selector in &style_rule.selectors {
+                    if let Some(key) = matcher::selector_pseudo_element(selector)
+                        .as_deref()
+                        .and_then(other_pseudo_key)
+                        && !out.contains(&key)
+                    {
+                        out.push(key);
+                    }
+                }
+            }
+            zero_css_parser::ast::Rule::At(at) => {
+                if let zero_css_parser::ast::AtRuleBody::Block(nested) = &at.body {
+                    stylesheet_other_pseudo_keys(nested, out);
+                }
+            }
+            // 其余 @规则（@keyframes/@layer/@import/@font-face...）选择器扫描同
+            // [`stylesheet_has_pseudo_rules`] 口径（@layer 内 @media 非直嵌块，
+            // 与该扫描同等近似——FIXME 既有口径不变）。
+            _ => {}
+        }
+    }
+}
+
 /// CSS Values 5 §tree-counting 规则在页扫描（S10 同型零成本门禁）：样式表
 /// 声明值含 sibling-index()/sibling-count() 时启用。用途仅 S11 style_cache
 /// 禁用（同键兄弟序数敏感共享毒化）；每元素的兄弟序计算由级联值检测门控
@@ -4962,9 +6726,110 @@ fn cascaded_has_tree_counting(cascaded: &HashMap<String, String>) -> bool {
 /// 声明值含 random 函数词（`random`/`random-item` 共同前缀，ASCII 大小写
 /// 不敏感词级粗扫——精确调用识别在 css-parser 替换器内部；字符串字面/更长
 /// ident 内命中属无害假阳，替换器按词边界+括号配对甄别）。
-fn decl_value_has_random(value: &str) -> bool {
+pub(crate) fn decl_value_has_random(value: &str) -> bool {
     value.as_bytes().windows(6).any(|w| w.eq_ignore_ascii_case(b"random"))
 }
+
+/// 声明值含 var()/env() 引用（kc5r91 加法臂触发粗扫——ASCII 大小写不敏感无
+/// 分配；精确代入在 `computed::resolve_env_and_var`）。
+fn decl_value_has_var_ref(value: &str) -> bool {
+    value
+        .as_bytes()
+        .windows(4)
+        .any(|w| w.eq_ignore_ascii_case(b"var(") || w.eq_ignore_ascii_case(b"env("))
+}
+
+/// kc5r91 K3 bin 指纹（DCE 防剥课：#[used] static，strings 可验）。
+#[used]
+#[allow(dead_code)]
+static KC5R91_VARIND_FACE: [u8; 21] = *b"ZW-KC5R91-VARIND-FACE";
+
+/// kc5r92 math-depth 属性刀指纹（DCE 防剥课：#[used] static，strings 可验）。
+#[used]
+#[allow(dead_code)]
+static KC5R92_MATHDEPTH_FACE: [u8; 24] = *b"ZW-KC5R92-MATHDEPTH-FACE";
+
+/// kc5r93 view-transition-name 属性＋ident() 函数刀指纹（同上防剥课）。
+#[used]
+#[allow(dead_code)]
+static KC5R93_VTN_FACE: [u8; 18] = *b"ZW-KC5R93-VTN-FACE";
+
+/// kc5r94 font-palette 属性＋palette-mix calc 折叠刀指纹（同上防剥课）。
+#[used]
+#[allow(dead_code)]
+static KC5R94_FONTPALETTE_FACE: [u8; 26] = *b"ZW-KC5R94-FONTPALETTE-FACE";
+
+/// kc5r95 animation-timeline 属性＋view()/scroll() 刀指纹（同上防剥课）。
+#[used]
+#[allow(dead_code)]
+static KC5R95_ANIMTIMELINE_FACE: [u8; 27] = *b"ZW-KC5R95-ANIMTIMELINE-FACE";
+
+/// kc5r96 color 相对色刀指纹（random 值 gCS 判定改道＋通道叶＋supports 门；
+/// DCE 防剥课：#[used] static，strings 可验）。
+#[used]
+#[allow(dead_code)]
+static KC5R96_RELATIVECOLOR_FACE: [u8; 28] = *b"ZW-KC5R96-RELATIVECOLOR-FACE";
+
+/// kc5r99 inline random 声明写面刀指纹（validate_decl_value SENTINEL 预替换
+/// 判决＋shim gradient 臂 random 豁免；DCE 防剥课：#[used] static，strings 可验）。
+#[used]
+#[allow(dead_code)]
+static KC5R99_INLINERANDOM_FACE: [u8; 27] = *b"ZW-KC5R99-INLINERANDOM-FACE";
+
+/// kc5r100 刀 β 串化规范形指纹（Angle 叶 deg 直换＋fixed 越上量化存活钳＋
+/// aspect-ratio 分量保形＋drop-shadow color 前置；DCE 防剥课同上）。
+#[used]
+#[allow(dead_code)]
+static KC5R100_SERIALIZE_FACE: [u8; 25] = *b"ZW-KC5R100-SERIALIZE-FACE";
+
+/// kc5r102 刀 γ 布防实施指纹（γ4 initial-value random 拒收编＋γ1 % 槽
+/// resolvable 扩域：font-size parent 基／font-palette % 形／typed
+/// `<percentage>` custom pct_typed 槽；DCE 防剥课同上）。
+#[used]
+#[allow(dead_code)]
+static KC5R102_PCTSLOT_FACE: [u8; 23] = *b"ZW-KC5R102-PCTSLOT-FACE";
+
+/// kc5r103 刀 γ 残批指纹（γ2 typed `<transform-function>` custom pct_typed
+/// 槽直解＋γ3 radial-gradient 混合形组件重组：at 槽 echo／色标槽塌缩直解
+/// ＋命名色解；DCE 防剥课同上）。
+#[used]
+#[allow(dead_code)]
+static KC5R103_GAMMA_FACE: [u8; 21] = *b"ZW-KC5R103-GAMMA-FACE";
+
+/// kc5r104 刀 δ 指纹（corner supports 门 P10＝corner_prop_validate 入口
+/// random 叶 SENTINEL 预替换，写面 SENTINEL 判决同口径；DCE 防剥课同上）。
+#[used]
+#[allow(dead_code)]
+static KC5R104_DELTA_FACE: [u8; 21] = *b"ZW-KC5R104-DELTA-FACE";
+
+/// kc5r108 刀池小刀批指纹（alias 别名保形三面＋unresolvable 写面门加宽
+/// 双站＝is_cascade_value_valid/validate_decl_value anchor-size defer 臂；
+/// DCE 防剥同 k104 形——#[used] static 字节数组物化 bin 指纹）。
+#[used]
+#[allow(dead_code)]
+static KC5R108_ALIAS_IACVT_FACE: [u8; 27] = *b"ZW-KC5R108-ALIAS-IACVT-FACE";
+
+/// kc5r109 框架域大刀首轮指纹（@function at-rule 框架＋dashed-function
+/// 替换站 4.755＋css-values-5 §9.4.1 函数内键 ua-ident 捕获；DCE 防剥
+/// 同 k104 形——#[used] static 字节数组物化 bin 指纹）。
+#[used]
+#[allow(dead_code)]
+static KC5R109_FUNCTION_FACE: [u8; 24] = *b"ZW-KC5R109-FUNCTION-FACE";
+
+/// kc5r111 if() 替换站指纹（css-values-5 §if-notation 五站——S1 结构
+/// 解析＋S2 style() 条件求值＋S3 支路选取代入＋S4 cycle 六规则＋S5
+/// 常规属性门；DCE 防剥同 k104 形——#[used] static 字节数组物化 bin
+/// 指纹）。
+#[used]
+#[allow(dead_code)]
+static KC5R111_IF_FACE: [u8; 18] = *b"ZW-KC5R111-IF-FACE";
+
+/// kc5r112 会话内 if() 站指纹（css-mixins-1 §locally-substitute-a-var ×
+/// css-values-5 §if-notation：函数体内 locals/result 会话级求值＋调用环
+/// IACVT；DCE 防剥同 k111 形——#[used] static 字节数组物化 bin 指纹）。
+#[used]
+#[allow(dead_code)]
+static KC5R112_IF_FN_FACE: [u8; 21] = *b"ZW-KC5R112-IF-FN-FACE";
 
 /// 级联输入声明 random key 展开前 canonical 化（CSS Values 5 §9.4.1）：
 /// omitted/auto key 以**原声明属性名**展开（`margin: V1 V2` → `ua-margin-1` /
@@ -5194,6 +7059,7 @@ mod style_cache_tests {
                     value: "VAR(--color)".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             })],
         };
 

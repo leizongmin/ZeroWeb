@@ -7,6 +7,13 @@
 
 use crate::computed::contains_var_function;
 
+// zw-random-pending（kc5r88 Arm B 刀面指纹）：random()/random-item() 简写值
+// pending-substitution 域——bin 内 strings 可验（r82/r87 DCE 课：const 未引用
+// 不物化，#[used] static 才落产物）。
+#[used]
+#[allow(dead_code)]
+static KC5R88_RANDOM_PENDING_MARKER: [u8; 28] = *b"zw-random-pending-2026-11-24";
+
 /// 匹配声明类型：(属性名, 属性值, 是否 important, 特异性)
 type MatchingDecl = (String, String, bool, (u32, u32, u32));
 pub(crate) mod background;
@@ -262,6 +269,13 @@ pub(crate) const ZWSP_SENTINEL_PREFIX: &str = "\x01zwsp\x01";
 /// （被显式长属性 cascade 覆盖的，值已不是标记，自然跳过——等价于显式长属性胜出）。
 ///
 /// kill-switch：`ZW_SHORTHAND_VAR=0` 关闭（回退到旧行为）。
+///
+/// zw-random-pending 交互（kc5r88 Arm B）：random 哨兵 payload 在 4.6（首趟）
+/// 时仍含 random 函数 → [`expand_one`] pending gate 复燃 → 返回哨兵形原样回插
+///（幂等保哨兵）；4.7 substitute_random_values 代入 payload 具体化后，第二趟
+///（lib.rs 4.85 站）gate 不再命中 → 正常展开落长属性。代入失败（fail-closed
+/// 保原文/%-echo 保留形）payload 仍含 random → 哨兵永续 → apply 拒 → 初始值
+///（IACVT 等价，与首趟展开失败丢弃 outcome 恒等）。
 pub fn expand_pending_shorthands(
     mut resolved: std::collections::HashMap<String, String>,
 ) -> std::collections::HashMap<String, String> {
@@ -368,8 +382,26 @@ fn expand_one(property: &str, value: &str, important: bool, specificity: (u32, u
     // wide-keyword-fallback-001 的 `border-style: var(--unknown, inherit)`）。改为把简写
     // 的每个长属性标记为 pending（携带原简写名+原值），var() 解析后由
     // `expand_pending_shorthands` 重新展开。kill-switch：`ZW_SHORTHAND_VAR=0`。
+    //
+    // zw-random-pending（wptfyi-css kc5r88 Arm B）：random()/random-item() 函数形
+    // 同构并入 pending 域（css-values-5 §9 arbitrary substitution——random 与 var
+    // 同属 parse 期不可解的代入函数）。rect/家族解析器拒函数 token，强行展开丢弃
+    // 整条简写（random-computed margin 组/random-item-nested b0 5F 实证）。random
+    // 代入在 4.7 站（4.6 之后），故 4.6 重展开时 gate 复燃幂等保哨兵，4.7 代入
+    // payload 后由 4.85 第二趟展开落长属性（lib.rs compute 管线）。词级粗扫
+    // `crate::decl_value_has_random`（假阳值本就非法 → 哨兵落 apply 拒 → 初始值，
+    // 与丢弃路径 outcome 恒等）。kill-switch 与 var 臂同域。
+    // <https://drafts.csswg.org/css-values-5/#random-evaluating>
     if std::env::var("ZW_SHORTHAND_VAR").as_deref() != Ok("0")
-        && contains_var_function(value)
+        && (contains_var_function(value)
+            || crate::decl_value_has_random(value)
+            // css-mixins-1 §3：`<dashed-function>` 替换函数形（k125）同构并入
+            // pending 域——替换站 4.755 在 4.6 之后、4.85 二趟展开之前，哨兵
+            // 4.6 复燃幂等保形，代入后由 4.85 落长属性（kc5r88 random 臂同
+            // 型）。族解析器拒函数 token，强展开丢弃整条简写（dashed-
+            // function-standard-property padding 键探针实证）。
+            // https://drafts.csswg.org/css-mixins-1/#substitute-a-dashed-function
+            || crate::custom_function::has_dashed_function_call(value))
         && let Some(longhands) = pending_shorthand_longhands(property)
     {
         let sentinel = format!("{ZWSP_SENTINEL_PREFIX}{property}\x01{value}");
@@ -870,6 +902,19 @@ fn expand_one(property: &str, value: &str, important: bool, specificity: (u32, u
         // ── Grid template 简写 ──
         "grid-template" => expand_grid_template(value, important, specificity),
 
+        // ── Grid 简写（css-grid-2 §8.6）──
+        // grid: <'grid-template'> 形（rows[/cols] 轨道列表/areas）复用 grid-template 展开
+        //（contain-size-grid-003 等页 `grid: 50px / 100px` 模板串可达性依赖本展开）。
+        // 值含 `auto-flow` 关键字为 §8.6 auto-flow 形，与跨长手复位语义未受理，维持丢弃。
+        // FIXME(css-grid-2 §8.6): grid 简写的 auto-flow 形与长手复位清单未实现。
+        "grid" => {
+            if value.split_whitespace().any(|t| t.eq_ignore_ascii_case("auto-flow")) {
+                vec![]
+            } else {
+                expand_grid_template(value, important, specificity)
+            }
+        }
+
         // ── background 简写 ──
         "background" => expand_background(value, important, specificity),
 
@@ -899,6 +944,34 @@ fn expand_one(property: &str, value: &str, important: bool, specificity: (u32, u
         // 若值为长度 → column-width，其余设为 auto
         // 双值：依次为 column-count 和 column-width
         "columns" => expand_columns(value, important, specificity),
+
+        // ── container 简写 ──
+        // https://drafts.csswg.org/css-contain-3/#container-shorthand
+        // container: <'container-name'> [ / <'container-type'> ]?
+        // 斜杠形左名右型（词法自识：任一侧非法 → 整条丢弃，与 chromium 一致）；
+        // 单值形按 keyword 区分——匹配 container-type 关键字＝type（name 缺省 none），
+        // 否则＝name（type 缺省 normal）。k131（css-mixins function-shadow-container
+        // `container: --cont / size` 判读容器缺席根因）。
+        "container" => {
+            if let Some((name_v, type_v)) = value.split_once('/') {
+                let name_v = name_v.trim();
+                let type_v = type_v.trim();
+                if name_v.is_empty()
+                    || type_v.is_empty()
+                    || crate::property::parse_container_name(name_v).is_none()
+                    || crate::property::parse_container_type_computed(type_v).is_none()
+                {
+                    return vec![];
+                }
+                vec![mk("container-name", name_v), mk("container-type", type_v)]
+            } else if crate::property::parse_container_type_computed(value).is_some() {
+                vec![mk("container-name", "none"), mk("container-type", value)]
+            } else if crate::property::parse_container_name(value).is_some() {
+                vec![mk("container-name", value), mk("container-type", "normal")]
+            } else {
+                vec![]
+            }
+        }
 
         // ── gap 简写 ──
         // https://drafts.csswg.org/css-align-3/#gap-shorthand
@@ -1870,12 +1943,26 @@ fn expand_flex(value: &str, important: bool, specificity: (u32, u32, u32)) -> Ve
                 vec![mk("flex-grow", grow), mk("flex-shrink", "1"), mk("flex-basis", second)]
             }
         }
-        // 三值：grow, shrink, basis
-        3 => vec![
-            mk("flex-grow", parts[0]),
-            mk("flex-shrink", parts[1]),
-            mk("flex-basis", parts[2]),
-        ],
+        // 三值：grow, shrink, basis——逐分量文法门（k212）。`<'flex-grow'>`/
+        // `<'flex-shrink'>` 位须 <number>；`<'flex-basis'>` 位经 parse_flex_basis
+        // 文法单源（R4086 sizing 关键字识别＋k206 Stretch 过门臂同源）。supports
+        // 门（engine `decl_supported` flex 前置臂）与 shim inline 写面展开臂同源
+        // 消费本函数——无效形（`stretch 1 2` grow 位非 number／`1 0 bogus` 基
+        // 非文法）必须返回空，否则 CSS.supports 对非法简写形判伪真。
+        // https://drafts.csswg.org/css-flexbox-1/#flex-property
+        3 => {
+            if !is_number(parts[0])
+                || !is_number(parts[1])
+                || crate::property::parse::parse_flex_basis(parts[2]).is_none()
+            {
+                return vec![];
+            }
+            vec![
+                mk("flex-grow", parts[0]),
+                mk("flex-shrink", parts[1]),
+                mk("flex-basis", parts[2]),
+            ]
+        }
         _ => vec![],
     }
 }

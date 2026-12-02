@@ -18,6 +18,7 @@ fn test_tag_selector_matches_and_applies() {
                 value: "red".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     }];
 
@@ -69,6 +70,7 @@ fn test_border_bottom_width_longhand_full_cascade() {
                     important: false,
                 },
             ],
+            apply_expanded: false,
         })],
     }];
 
@@ -95,6 +97,7 @@ fn test_container_condition_invalid_length() {
         rules: vec![Rule::Container(zero_css_parser::ast::ContainerRule {
             name: None,
             condition: zero_css_parser::ast::ContainerCondition::Size(zero_css_parser::ast::ContainerSizeCondition {
+                range_text: None,
                 feature: "width".to_string(),
                 value: "invalid-length".to_string(), // 无效长度
                 operator: None,
@@ -109,6 +112,7 @@ fn test_container_condition_invalid_length() {
                     value: "red".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             })],
         })],
     }];
@@ -138,6 +142,7 @@ fn test_import_rules_skipped() {
                     value: "red".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             }),
         ],
     }];

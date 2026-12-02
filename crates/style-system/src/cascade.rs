@@ -47,6 +47,14 @@ pub struct CascadeOrder {
     /// 外层胜、!important 内层胜（sort_key 按 important 反转该轴）。既有声明恒 0
     ///（同值比较落入后轴，非 shadow 页排序逐位不变）。
     pub tree_context: u8,
+    /// k131 Face C（css-shadow-1 §css-tree-scoped-name，
+    /// https://drafts.csswg.org/css-shadow-1/#css-tree-scoped-reference）：声明 origin
+    /// 树作用域根——None = 文档作用域（light 页常态）；Some(root) = 声明来自该 shadow
+    /// 根的树表（主匹配＝元素自身作用域、宿主段＝元素自身根、slotted 段＝slot 所属树
+    /// 根）。排序不消费该轴（非 sort_key 分量）；胜者旁表随身带出，供 4.755
+    /// `<dashed-function>` 替换站按声明作用域链查函数注册表（内层屏蔽外层、链尾落
+    /// 文档表）。
+    pub scope_root: Option<zero_dom::NodeId>,
 }
 
 impl CascadeOrder {
@@ -66,6 +74,7 @@ impl CascadeOrder {
             important,
             style_attribute: false,
             tree_context: 0,
+            scope_root: None,
         }
     }
 
@@ -330,6 +339,12 @@ pub(crate) fn canonical_property_name(property: &str) -> &str {
         "-webkit-appearance" => "appearance",
         "-webkit-box-shadow" => "box-shadow",
         "-webkit-background-size" => "background-size",
+        // k108 刀池 alias 刀（css-animations-1 legacy alias）：-webkit-animation-delay
+        // 为 animation-delay 别名——级联同槽位，且 random() 种子键取 canonical 名
+        //（css-values-5 §random：别名属性共享 unprefixed 名作缓存键，别名形与
+        // 标准形计算值恒等）。
+        // https://drafts.csswg.org/css-animations-1/#animation-delay
+        "-webkit-animation-delay" => "animation-delay",
         // R2920：3D Transforms 簇 vendor 前缀 longhand 别名（值语法与标准完全一致；transform/
         // origin/perspective/backface/transform-style 均为 longhand，无 shorthand 展开路径，故
         // cascade canonical 点即可；不依赖外部资源故无 broken-image 风险）。早期移动端优化页
@@ -401,11 +416,18 @@ pub(crate) fn logical_size_deferred_enabled() -> bool {
 // https://drafts.csswg.org/css-cascade-4/#cascading
 /// 级联算法（R4449：同时返回各属性胜者的 CascadeOrder 旁表——供 compute 逻辑/物理
 /// 别名消解（css-cascade overlapping aliases）：逻辑属性按元素最终 writing-mode 映射
-/// 物理槽位，与该槽位物理别名胜者按级联序择一）。
+/// 物理槽位，与该槽位物理别名胜者按级联序择一。k159：另返回 custom property
+/// revert-* 产物回退目标旁表（css-mixins-1 result descriptor 域；
+/// csswg-drafts#10443）——复用既有 [`compute_custom_kw_fallbacks`] 预置函数，
+/// 见 [`CustomKwFallback`]）。
 pub fn cascade_with_orders<'a>(
     declarations: Vec<CascadedDeclaration<'a>>,
     quirks: bool,
-) -> (HashMap<String, String>, HashMap<String, CascadeOrder>) {
+) -> (
+    HashMap<String, String>,
+    HashMap<String, CascadeOrder>,
+    HashMap<String, CustomKwFallback>,
+) {
     cascade_impl(declarations, quirks)
 }
 
@@ -417,7 +439,15 @@ pub fn cascade<'a>(declarations: Vec<CascadedDeclaration<'a>>, quirks: bool) -> 
 fn cascade_impl<'a>(
     declarations: Vec<CascadedDeclaration<'a>>,
     quirks: bool,
-) -> (HashMap<String, String>, HashMap<String, CascadeOrder>) {
+) -> (
+    HashMap<String, String>,
+    HashMap<String, CascadeOrder>,
+    HashMap<String, CustomKwFallback>,
+) {
+    // k159：revert-* 产物回退目标旁表（--* 多声明组预置两轴次优，消费臂
+    // 不读表零误伤——见 compute_custom_kw_fallbacks）。须在 declarations 被
+    // 分组 move 前调用。
+    let custom_revert_fallbacks = compute_custom_kw_fallbacks(&declarations);
     // R3771/R3773：`-webkit-line-clamp` 适用性门控（css-overflow-3：仅 display:-webkit-box
     // / -webkit-inline-box **且 -webkit-box-orient:vertical** 上下文生效——webkit-002：缺
     // orient 声明按默认 horizontal → clamp 不适用（ref 为不 clamp 全 5 行）；webkit-015：
@@ -454,6 +484,12 @@ fn cascade_impl<'a>(
     // R5401：水平 legacy `-webkit-box` display 映射虚拟声明的 order 集（供胜者溯源）。
     let mut mapped_legacy_display_orders: Vec<CascadeOrder> = Vec::new();
     for decl in declarations {
+        // k117（css-mixins-1 §apply-rule）：`@apply` 原文条目（css-parser CSSOM
+        // cssText 读回门载体——`@apply --m1;` 序列化保留形）非样式声明，级联跳过
+        //（展开语义在 parse 期完成；属性名 `@` 起头不与真实 CSS 属性冲突）。
+        if decl.property.starts_with('@') {
+            continue;
+        }
         // `all` 简写（CSS Cascading 4 §3.1 / CSS All 1）：值必须是 CSS-wide 关键字
         // （initial/inherit/unset/revert/revert-layer）。展开为对所有已知 longhand 属性的
         // 虚拟声明（**同一 order**），让既有 per-property max-by-order 级联自然解析
@@ -802,7 +838,105 @@ fn cascade_impl<'a>(
         result.insert("-webkit-box-flex-origin".to_string(), "true".to_string());
     }
 
-    (result, winner_orders)
+    // KC-5-B：`contain-intrinsic-size` 简写槽与 width/height 长手槽确定性合并
+    //（R3771 line-clamp 同款硬币翻转问题——三槽并存各自 apply 写重叠 struct
+    // 字段，先后随 HashMap 迭代序随机＝run-to-run 非确定，computed 页
+    // P2F=5 根因）。spec 语义：简写即双长手语法糖，逐轴按各槽胜者 order 决
+    // 出，合成单简写值入 canonical 槽并移除长手槽——apply 面只见唯一 cis
+    // 条目。简写值 css-wide/文法外（不可逐轴拆）退槽级 order 决胜（简写胜
+    // →长手槽移除、败→简写槽移除，仍确定性）。
+    {
+        let sh_key = "contain-intrinsic-size";
+        let w_key = "contain-intrinsic-width";
+        let h_key = "contain-intrinsic-height";
+        let sh_order = winner_orders.get(sh_key);
+        let w_order = winner_orders.get(w_key);
+        let h_order = winner_orders.get(h_key);
+        if w_order.is_some() || h_order.is_some() {
+            let sh_val = result.get(sh_key).cloned();
+            let w_val = result
+                .get(w_key)
+                .map(|v| v.as_str())
+                .filter(|v| !is_css_wide_keyword(v))
+                .map(str::to_string);
+            let h_val = result
+                .get(h_key)
+                .map(|v| v.as_str())
+                .filter(|v| !is_css_wide_keyword(v))
+                .map(str::to_string);
+            let sh_axes = sh_val
+                .as_deref()
+                .filter(|v| !is_css_wide_keyword(v))
+                .and_then(cis_split_shorthand_axes);
+            // 逐轴胜者：order 更大者（同 order 不可能——同 position 唯一，
+            // R3771 同注）；长手值 css-wide 不作轴候选。
+            let a0 = match (&w_val, w_order) {
+                (Some(wv), Some(wo)) if sh_order.is_none_or(|so| wo > so) => Some(wv.clone()),
+                _ => sh_axes.as_ref().map(|a| a[0].clone()).or(w_val.clone()),
+            };
+            let a1 = match (&h_val, h_order) {
+                (Some(hv), Some(ho)) if sh_order.is_none_or(|so| ho > so) => Some(hv.clone()),
+                _ => sh_axes.as_ref().map(|a| a[1].clone()).or(h_val.clone()),
+            };
+            if let (Some(a0), Some(a1)) = (a0, a1) {
+                let merged = format!("{a0} {a1}");
+                let base_order = [sh_order, w_order, h_order]
+                    .into_iter()
+                    .flatten()
+                    .max()
+                    .cloned()
+                    .expect("longhand slot present ⇒ its order present");
+                result.remove(w_key);
+                result.remove(h_key);
+                result.insert(sh_key.to_string(), merged);
+                winner_orders.remove(w_key);
+                winner_orders.remove(h_key);
+                winner_orders.insert(sh_key.to_string(), base_order);
+            } else if let Some(so) = sh_order {
+                let lh_max = [w_order, h_order].into_iter().flatten().max();
+                if lh_max.is_none_or(|m| so >= m) {
+                    result.remove(w_key);
+                    result.remove(h_key);
+                    winner_orders.remove(w_key);
+                    winner_orders.remove(h_key);
+                } else {
+                    result.remove(sh_key);
+                    winner_orders.remove(sh_key);
+                }
+            }
+        }
+    }
+
+    (result, winner_orders, custom_revert_fallbacks)
+}
+
+/// KC-5-B：contain-intrinsic-size 简写值 → 双轴（css-sizing-4 §8 轴文法：
+/// `auto` 吸附后随长度 token、`none` 独立单轴、裸 `<length>` 单轴；单轴复制
+/// 双轴）。文法外（含裸 `auto`——decl 门同拒）返 None。
+fn cis_split_shorthand_axes(value: &str) -> Option<[String; 2]> {
+    let toks: Vec<&str> = value.split_whitespace().collect();
+    let mut axes: Vec<String> = Vec::new();
+    let mut i = 0usize;
+    while i < toks.len() {
+        let axis = if toks[i].eq_ignore_ascii_case("auto") {
+            let next = toks.get(i + 1)?;
+            i += 2;
+            format!("{} {}", toks[i - 2], next)
+        } else {
+            let t = toks[i];
+            i += 1;
+            t.to_string()
+        };
+        if axes.len() == 2 {
+            return None;
+        }
+        axes.push(axis);
+    }
+    match axes.len() {
+        1 => Some([axes[0].clone(), axes[0].clone()]),
+        2 => Some([axes[0].clone(), axes[1].clone()]),
+        _ => None,
+    }
 }
 
 /// 值是否为 `revert-layer` 关键字（R2388 tier 回退触发条件）。
@@ -853,6 +987,59 @@ impl CascadeCtx {
             CascadeCtx::Layer(i) => order.layer_index.is_some_and(|j| j < *i),
         }
     }
+}
+
+/// 函数透传 CSS 宽关键字回退旁表槽（k159，css-cascade-5 §revert-layer ＋
+/// csswg-drafts#10443 revert-rule；<https://drafts.csswg.org/css-mixins-1/>）。
+/// `0` = revert-rule 回退目标：级联排序序中紧邻次优声明值；`1` =
+/// revert-layer 回退目标：剔除排序首位声明所属 cascade context 后的次优声明值。
+pub(crate) type CustomKwFallback = (Option<String>, Option<String>);
+
+/// 为 custom property 声明预置「次优声明」回退旁表（k159）。
+///
+/// `@function` result 产出 `revert-layer`/`revert-rule` 时，compute 期替换产物为
+/// 关键字——级联期 cascaded 值是 `<dashed-function>` 调用文本（关键字不可见，
+/// R2388 直写形 slow path 不触发），须在级联期预置排序序次优声明值供消费臂
+/// （lib.rs k121 臂）回溯。仅 `--` 开头属性参与（函数消费臂只落 custom 槽）；
+/// 元素无 `--*` 声明时返回空表零开销。每属性声明数 <2 时两槽皆无处可去，不入表
+///（消费臂转 absent）。
+///
+/// 两槽恒产出（不判胜者值形态）：产物非关键字时消费臂不读表，零误伤。回退值
+/// 若仍为 CSS 宽关键字（含 revert 族），落表原样透传不再二次解释——FIXME(k159+)：
+/// 关键字回退值的递归解释（initial→absent 等）。
+pub(crate) fn compute_custom_kw_fallbacks(
+    declarations: &[CascadedDeclaration<'_>],
+) -> HashMap<String, CustomKwFallback> {
+    let mut by_prop: HashMap<&str, Vec<&CascadedDeclaration<'_>>> = HashMap::new();
+    for d in declarations {
+        if d.property.starts_with("--") {
+            by_prop.entry(d.property).or_default().push(d);
+        }
+    }
+    if by_prop.is_empty() {
+        return HashMap::new();
+    }
+    let mut out: HashMap<String, CustomKwFallback> = HashMap::new();
+    for (prop, decls) in by_prop {
+        if decls.len() < 2 {
+            continue;
+        }
+        let mut sorted: Vec<&CascadedDeclaration<'_>> = decls.clone();
+        // R4245 排序键复用（important 分区层序反转同 slow path 语义）。
+        sorted.sort_by_key(|a| std::cmp::Reverse(cascade_slow_key(&a.order)));
+        // revert-rule：排序序紧邻次优（rule 粒度——同 context 或更低都算）。
+        let rule = sorted.get(1).map(|d| d.value.trim().to_string());
+        // revert-layer：剔除排序首位所属 cascade context 后的次优（context 粒度）。
+        let top_ctx = CascadeCtx::of(&sorted[0].order);
+        let layer = sorted
+            .iter()
+            .find(|d| top_ctx.allows_below(&d.order))
+            .map(|d| d.value.trim().to_string());
+        if rule.is_some() || layer.is_some() {
+            out.insert(prop.to_string(), (rule, layer));
+        }
+    }
+    out
 }
 
 /// R4245：slow path 的 spec 语义排序键（降序）。
@@ -921,8 +1108,22 @@ fn cascade_slow_key(order: &CascadeOrder) -> (bool, u8, u8, u64, (u32, u32, u32)
 /// 未知属性 apply 亦返 false → 丢（CSS：未知属性忽略；ZW 原本 apply 也忽略，渲染不变）。
 fn is_cascade_value_valid(property: &str, value: &str, quirks: bool, dummy: &mut ComputedStyle) -> bool {
     if property.starts_with("--")
+        // pending-substitution 哨兵形（zw-random-pending，kc5r88 Arm B；R2873 var
+        // 哨兵此前经下方 contains_var_function 文本扫描早出——random 哨兵 payload
+        // 同构但纯 random 形无 var 词，落入下方 random 臂：SENTINEL 播种替换后的
+        // **哨兵文本**进 apply oracle 恒拒 → 级联把 pending 简写按 invalid 误丢
+        // （r88 探针实证 margin 简写 5 键零翻面）。哨兵为引擎内部形（作者面不可
+        // 达），合法性待 compute 期代入后由 4.6/4.85 展开站与 apply 消费，级联面
+        // 与 var 臂同口径提前放行。
+        || value.starts_with(crate::shorthand::ZWSP_SENTINEL_PREFIX)
         || contains_var_function(value)
         || contains_env_function(value)
+        // css-mixins-1 §3：`<dashed-function>` 替换函数形（k125）——解析/级联
+        // 面不查值域文法（替换函数同 var() 口径），合法性待 4.755 站替换后由
+        // apply 消费裁决；调用不可解（未注册名/求值失败/调用环）→ 站保留原
+        // 文或移除声明（IACVT），级联面不可判定 → 提前放行。
+        // https://drafts.csswg.org/css-mixins-1/#substitute-a-dashed-function
+        || crate::custom_function::has_dashed_function_call(value)
         || is_css_wide_keyword(value)
     {
         return true;
@@ -936,11 +1137,29 @@ fn is_cascade_value_valid(property: &str, value: &str, quirks: bool, dummy: &mut
     if zero_css_parser::values::has_attr_call(value) {
         return zero_css_parser::values::attr_calls_valid(value);
     }
+    // CSS Values 5 §inherit-notation：inherit() 替换函数形——真调用文法 valid
+    //（空参/首实参 custom-property-name[+fallback]）→ 延迟 compute 期父表替换
+    // 后裁决（4.45 步；同 attr() 提前放行口径——查值依赖父元素 custom 表，
+    // 级联面不可判定）；文法 invalid → 级联丢（写面 validate_decl_value
+    // inherit 文法门同口径收口）。custom 声明值已由上方 -- 豁免臂放行。
+    // <https://drafts.csswg.org/css-values-5/#inherit-notation>
+    if crate::contains_inherit_call(value) {
+        return crate::inherit_call_args_valid(&value.to_ascii_lowercase());
+    }
     // CSS Values 5 §9 random()/random-item()：raw 形 apply oracle 拒（求值函数
     // 未接线 apply）——哨兵上下文播种替换后按替换文本裁决。哨兵 seed 无关
     // （合法性判定不依赖真值，apply-on-dummy 同口径）；% 叶 fixed-echo 保留形
     // compute 期求值（写面文法门已验），替换文本仍含保留形 → 放行。
     // <https://drafts.csswg.org/css-values-5/#random-evaluating>
+    // k108 unresolvable 刀（css-values-5 §random＋css-anchor-position-1）：random()
+    // 实参含 anchor-size( 调用——计算期方可解函数（静态定位元素不可解），级联期
+    // 文法 valid 但可解性不可判 → 文法放行 defer compute 面；compute 期真 ctx
+    // 替换 None → 级联保原文 → apply 拒 raw 函数形 → IACVT 属性回 initial
+    //（观测通道既有＝姐妹页 random-item-unresolvable K1 rewrite 钉形）。
+    // https://drafts.csswg.org/css-anchor-position-1/#anchor-size-fn
+    if decl_value_has_random_word(value) && value.to_ascii_lowercase().contains("anchor-size(") {
+        return true;
+    }
     if decl_value_has_random_word(value) {
         match zero_css_parser::values::substitute_random_values(
             value,
@@ -1041,6 +1260,35 @@ mod tests {
         assert_eq!(result.get("display"), Some(&"block".to_string()));
         // clamp 声明经门控合并进入标准槽位。
         assert_eq!(result.get("line-clamp"), Some(&"4".to_string()));
+    }
+
+    /// k117（css-mixins-1 §apply-rule）：`@apply` 原文条目（property="@apply"——
+    /// css-parser CSSOM cssText 读回门载体）级联跳过——非样式声明，语句形
+    /// `--m1` 与块形 `--m2 { color: green; }`（值含花括号）双形皆不入级联槽；
+    /// 同规则真实声明照常求值。
+    #[test]
+    fn k117_apply_entry_skipped_in_cascade() {
+        let order = CascadeOrder::new(Origin::Author, None, (0, 0, 1), 0, false);
+        let decls = vec![
+            CascadedDeclaration {
+                property: "color",
+                value: "red",
+                order: order.clone(),
+            },
+            CascadedDeclaration {
+                property: "@apply",
+                value: "--m1",
+                order: order.clone(),
+            },
+            CascadedDeclaration {
+                property: "@apply",
+                value: "--m2 { color: green; }",
+                order: order.clone(),
+            },
+        ];
+        let result = cascade(decls, false);
+        assert_eq!(result.get("color"), Some(&"red".to_string()));
+        assert_eq!(result.len(), 1, "@apply 条目双形皆不得入级联槽：{:?}", result);
     }
 
     /// R3791：-webkit-inline-box 块化为 inline-block；作者显式 display 声明（更高优先级）
@@ -1250,6 +1498,53 @@ mod tests {
         // 同一槽位：后声明的 -webkit-box-shadow 胜出。
         assert_eq!(result.get("box-shadow"), Some(&"1px 1px red".to_string()));
         assert!(!result.contains_key("-webkit-box-shadow"));
+    }
+
+    /// k108 刀池 alias 刀（css-animations-1 legacy alias）：-webkit-animation-delay
+    /// canonical 化为 animation-delay——同槽位竞争＋random() 种子键取 canonical 名
+    ///（css-values-5 §random 别名共享 unprefixed 名缓存键，别名形与标准形计算值恒等）。
+    #[test]
+    fn test_cascade_webkit_animation_delay_alias_shares_slot() {
+        assert_eq!(canonical_property_name("-webkit-animation-delay"), "animation-delay");
+        let decls = vec![
+            CascadedDeclaration {
+                property: "-webkit-animation-delay",
+                value: "1s",
+                order: CascadeOrder::new(Origin::Author, None, (0, 0, 1), 0, false),
+            },
+            CascadedDeclaration {
+                property: "animation-delay",
+                value: "2s",
+                order: CascadeOrder::new(Origin::Author, None, (0, 0, 1), 1, false),
+            },
+        ];
+        let result = cascade(decls, false);
+        // 同一槽位：后声明的标准名胜出（终值确定，非 HashMap 序硬币翻转）。
+        assert_eq!(result.get("animation-delay"), Some(&"2s".to_string()));
+        assert!(!result.contains_key("-webkit-animation-delay"));
+    }
+
+    /// k108 刀池 unresolvable 刀 defer 钉：random() 实参含 anchor-size( 计算期
+    /// 方可解函数——级联合法性门文法放行（SENTINEL 哨兵不可判可解性，None 误
+    /// 丢弃＝早前声明胜≠spec IACVT 回落 initial）。min/max 两形＋无 anchor-size
+    /// 对照零漂移。
+    #[test]
+    fn test_cascade_anchor_size_random_deferred() {
+        let mut dummy = ComputedStyle::default();
+        assert!(is_cascade_value_valid(
+            "width",
+            "random(0px, anchor-size(width), 100px)",
+            false,
+            &mut dummy
+        ));
+        assert!(is_cascade_value_valid(
+            "width",
+            "random(anchor-size(width), 100px, 1px)",
+            false,
+            &mut dummy
+        ));
+        // 对照（SENTINEL 可解形走原通道照常裁决）。
+        assert!(is_cascade_value_valid("width", "random(10px, 20px)", false, &mut dummy));
     }
 
     /// R2499：logical 与 physical 尺寸属性共享同一 canonical 槽位 → 按 specificity 竞争，

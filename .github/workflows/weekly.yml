@@ -172,10 +172,17 @@ jobs:
             features: '--no-default-features --features quickjs'
             browser_features: '--features quickjs'
     steps:
+      # Windows MAX_PATH(260)：goal 证据文件名超限使 checkout 报 "Filename too
+      # long"（2026-11-23 CI windows 双腿实证），须在 checkout 前置长路径支持。
+      - name: Enable git long paths (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: git config --global core.longpaths true
+
       - uses: actions/checkout@v7
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.100.0
         with:
           targets: ${{ matrix.target }}
 
@@ -467,7 +474,7 @@ jobs:
           ref: main
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.100.0
 
       - name: Determine rusty_v8 version
         shell: bash
@@ -550,7 +557,7 @@ jobs:
           ref: main
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.100.0
 
       - name: Determine rusty_v8 version
         shell: bash
@@ -640,7 +647,7 @@ jobs:
           ref: main
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.100.0
 
       - name: Determine rusty_v8 version
         shell: bash
@@ -796,7 +803,7 @@ jobs:
           ref: main
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.100.0
 
       - name: Install xvfb (clipboard/fullscreen 等套件需要 X display)
         run: |

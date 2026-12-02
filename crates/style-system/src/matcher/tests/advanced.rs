@@ -326,6 +326,7 @@ fn test_container_rule_collects_declarations() {
     let container_rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "min-width".to_string(),
             value: "400px".to_string(),
             operator: None,
@@ -340,6 +341,7 @@ fn test_container_rule_collects_declarations() {
                 value: "red".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     };
 
@@ -606,6 +608,7 @@ fn test_text_align_justify_all_expands_to_two_declarations() {
                 value: "justify-all".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     }];
 
@@ -635,6 +638,7 @@ fn test_text_align_justify_all_case_insensitive_and_trim() {
                 value: "  JUSTIFY-ALL  ".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     }];
 
@@ -658,6 +662,7 @@ fn test_text_align_justify_not_expanded() {
                 value: "justify".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     }];
 

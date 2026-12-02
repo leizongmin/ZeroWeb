@@ -378,6 +378,42 @@ fn test_font_face_unquoted_family_and_bare_url() {
     }
 }
 
+/// css-fonts-4 #descdef-font-family：@font-face font-family 描述符为 unquoted
+/// generic family keyword → 整条规则无效（generic 族不可被页面重定义）。
+#[test]
+fn test_font_face_unquoted_generic_family_rule_invalid() {
+    for keyword in [
+        "serif",
+        "sans-serif",
+        "monospace",
+        "cursive",
+        "fantasy",
+        "system-ui",
+        "ui-monospace",
+        "SERIF",
+    ] {
+        let css = format!("@font-face {{ font-family: {keyword}; src: url(f.ttf); }}");
+        let ws = Parser::parse_stylesheet(&css);
+        assert!(
+            ws.rules.is_empty(),
+            "unquoted generic {keyword} @font-face must be dropped, got {:?}",
+            ws.rules
+        );
+    }
+}
+
+/// quoted 字串名合法（可创建与 keyword 同名的字体）——引号内含空白/大小写
+/// 形不误伤。
+#[test]
+fn test_font_face_quoted_generic_family_rule_valid() {
+    for family in ["\"serif\"", "\"Serif\"", "\"  serif  \""] {
+        let css = format!("@font-face {{ font-family: {family}; src: url(f.ttf); }}");
+        let ws = Parser::parse_stylesheet(&css);
+        assert_eq!(ws.rules.len(), 1, "quoted {family} @font-face must survive");
+        assert!(matches!(&ws.rules[0], Rule::FontFace(_)), "must be FontFace");
+    }
+}
+
 #[test]
 fn test_font_face_feature_settings_descriptor() {
     let css = r#"@font-face {
@@ -462,7 +498,10 @@ fn test_font_face_src_rejects_invalid_url_payloads() {
     let ws = Parser::parse_stylesheet(css);
     match &ws.rules[0] {
         Rule::FontFace(ff) => {
-            assert_eq!(ff.sources, vec!["valid font.woff".to_string()]);
+            // css-values-5 §request-url-modifiers：url("tail.woff" extra)
+            // 尾随 ident＝unknown 修饰符容忍剥离，src 合法（css-values-4
+            // 时代整条拒；url(my font.woff) 无引号含空白仍 bad-url 拒）。
+            assert_eq!(ff.sources, vec!["valid font.woff".to_string(), "tail.woff".to_string()]);
         }
         other => panic!("expected Rule::FontFace, got {other:?}"),
     }
@@ -606,21 +645,26 @@ fn test_font_face_unicode_range_descriptor() {
 }
 
 #[test]
-fn test_font_face_missing_family_or_src_dropped() {
-    // 缺 src → 规则被丢弃（返回 None），不进入样式表
+fn test_font_face_missing_family_dropped_missing_src_retained() {
+    // css-fonts-4 §font-face-rule：CSSOM 枚举面只要求 font-family 有效——
+    // 缺 family → 规则被丢弃（返回 None），不进入样式表；
+    // 缺 src → 保留（字体加载面消费空 sources 恒无操作）。
+    let css = "@font-face { src: url(a.woff); }";
+    let ws = Parser::parse_stylesheet(css);
+    assert_eq!(ws.rules.len(), 0, "font-face without family is dropped");
     let css = r#"@font-face { font-family: "NoSrc"; }"#;
     let ws = Parser::parse_stylesheet(css);
-    assert_eq!(ws.rules.len(), 0, "font-face without src is dropped");
+    assert_eq!(ws.rules.len(), 1, "font-face without src is retained");
 }
 
 #[test]
 fn test_font_face_invalid_does_not_eat_next_rule() {
     // R39xx（CSS Syntax 3 §consume_an_at-rule）：无效 @font-face 只丢弃自身 extent。
-    // 两条 None 路径（src:local 无 url() → sources 空；非 `{` 语句形）都已消费完
-    // 自身 extent，解析器位于干净边界——不得触发 caller 的 skip_malformed_qualified_rule
-    // 吞掉下一条合法规则（github.com marketing.css：MonaSansFallback 后邻 face 被吞）。
-    // local-only face 后邻规则存活：
-    let css = "@font-face { font-family: Fallback; src: local(Arial); }\nbody { font-size: 32px; }";
+    // None 路径（缺 family；非 `{` 语句形）都已消费完自身 extent，解析器位于干净
+    // 边界——不得触发 caller 的 skip_malformed_qualified_rule 吞掉下一条合法规则
+    // （github.com marketing.css：MonaSansFallback 后邻 face 被吞）。
+    // 真 invalid 形（缺 family——上方钉同因丢弃）只弃自身 extent，后邻规则存活：
+    let css = "@font-face { src: url(a.woff); }\nbody { font-size: 32px; }";
     let ws = Parser::parse_stylesheet(css);
     assert_eq!(ws.rules.len(), 1, "style rule after invalid font-face survives: {ws:?}");
     match &ws.rules[0] {
@@ -630,6 +674,28 @@ fn test_font_face_invalid_does_not_eat_next_rule() {
         }
         other => panic!("expected StyleRule, got {other:?}"),
     }
+
+    // 无 src 形保留（kc5r107 FONT-2 刀翻转：CSSOM 枚举面合法）且后邻规则存活：
+    let css = "@font-face { font-family: NoSrc; }\nbody { font-size: 32px; }";
+    let ws = Parser::parse_stylesheet(css);
+    assert_eq!(ws.rules.len(), 2, "no-src face retained and next rule survives: {ws:?}");
+    assert!(matches!(ws.rules[0], Rule::FontFace(_)));
+    match &ws.rules[1] {
+        Rule::Style(rule) => {
+            assert_eq!(rule.declarations.len(), 1);
+            assert_eq!(rule.declarations[0].property, "font-size");
+        }
+        other => panic!("expected StyleRule, got {other:?}"),
+    }
+
+    // src 纯 local() 源链合法（css-fonts-4 <src># local 形——a201ab290 css-fonts
+    // +34 刀语义）：face 存活且不吞后邻（github.com marketing.css
+    // MonaSansFallback 形回归锚）。
+    let css = "@font-face { font-family: Fallback; src: local(Arial); }\nbody { font-size: 32px; }";
+    let ws = Parser::parse_stylesheet(css);
+    assert_eq!(ws.rules.len(), 2, "valid local face and next rule both survive: {ws:?}");
+    assert!(matches!(&ws.rules[0], Rule::FontFace(_)));
+    assert!(matches!(&ws.rules[1], Rule::Style(_)));
 
     // s23.css（github.com marketing.css）形状：url face + local face + url face +
     // local face + url face → 3 条 url face 全部存活（此前中间 local face 会吞邻）：
@@ -647,11 +713,8 @@ fn test_font_face_invalid_does_not_eat_next_rule() {
             _ => None,
         })
         .collect();
-    assert_eq!(
-        faces,
-        vec!["A", "B", "C"],
-        "interleaved invalid faces drop only themselves"
-    );
+    // a201ab290 后 local face（Fb/Fb2）亦合法——5 face 全存活。
+    assert_eq!(faces, vec!["A", "Fb", "B", "Fb2", "C"], "interleaved faces all survive");
 
     // 无 `{` 语句形（extent 已自行吃到 `;`）后邻规则同样存活：
     let css = "@font-face;\nbody { color: red; }";

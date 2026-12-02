@@ -135,6 +135,16 @@ pub fn parse_html_fragment_with_scripting_materialized(
 ) -> Document {
     let mut doc = parse_html_fragment_with_scripting(html, namespace, local_name, scripting_enabled);
     doc.materialize_declarative_shadow_roots();
+    // s10k62（sanitizer-api sethtml-with-declarative-shadow-root，2026-11-28）：空
+    // contents 声明式根**非消费**挂载——与文档路径（[`parse_html_with_builder`]）同
+    // 形对齐。html5ever contents 惰性注册使空声明式 template 终不进物化消费臂
+    //（宿主 shadow root 缺失 → `deep_entry_json_unsafe` 的 sr 字段空串 → shim
+    // handle 域转登门 falsy＝corpus 7F 共享根因）。挂载在物化臂之后、template 元
+    // 素存活（非消费——s10k2 二分锚形），scripting 域门同文档路径（inert 不物化）。
+    // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+    if scripting_enabled {
+        doc.attach_empty_declarative_shadow_roots();
+    }
     doc
 }
 
@@ -204,6 +214,11 @@ struct DomBuilderInner {
     /// 通过后回调 [`TreeSink::associate_with_form`]，此处只落表。仅坏标记位有条目
     /// （foster-parented form / 隐式闭合后指针残留），常规嵌套不写表。
     form_owner_map: HashMap<NodeId, NodeId>,
+    /// 刀㊽（sanitizer-api）：解析期 is-value 侧表（customized built-in「is value」
+    /// ——仅带裸 `is` 内容属性的 HTML ns 元素有条目，绝大多数文档空表；侧表而非
+    /// ElementData 字段同 [`DomBuilderInner::template_contents_map`] 尺寸敏感理由）。
+    /// finish 后经 `into_document` → `Document::from_builder_parts` 搬移。
+    is_value_map: HashMap<NodeId, String>,
 }
 
 impl DomBuilder {
@@ -222,6 +237,7 @@ impl DomBuilder {
                 quirks_mode: QuirksMode::NoQuirks,
                 template_contents_map: HashMap::new(),
                 form_owner_map: HashMap::new(),
+                is_value_map: HashMap::new(),
             }),
         }
     }
@@ -237,6 +253,7 @@ impl DomBuilder {
             inner.root,
             inner.template_contents_map,
             inner.form_owner_map,
+            inner.is_value_map,
         );
 
         doc.set_quirks_mode(inner.quirks_mode);
@@ -313,8 +330,27 @@ impl TreeSink for DomBuilder {
 
     fn create_element(&self, name: QualName, attrs: Vec<Attribute>, _flags: ElementFlags) -> Self::Handle {
         let mut inner = self.inner.borrow_mut();
+        // 刀㊽（sanitizer-api）：解析期 is-value 印记——HTML ns 元素首个裸 `is` 内容
+        // 属性的值随元素入侧表（spec create-an-element-for-a-token 的 is 值取法：
+        // token 属性表首个 `is`）。与内容属性生命期解耦：removeAttribute('is') 不清
+        // is-value，序列化面重物化 `is="value"`（customized built-in「is value」
+        // 语义；corpus sanitizer-custom-elements-is kept 套件「"is" is re-created
+        // even after removing the attribute」）。attrs 移入 ElementData 前取值。
+        // https://html.spec.whatwg.org/multipage/custom-elements.html#customized-built-in-element
+        let is_value = if name.ns == *HTML_NAMESPACE {
+            attrs
+                .iter()
+                .find(|a| a.name.prefix.is_none() && a.name.ns.is_empty() && &*a.name.local == "is")
+                .map(|a| a.value.to_string())
+        } else {
+            None
+        };
         let elem_data = crate::node::ElementData::new(name, attrs);
-        inner.nodes.insert(NodeData::new(NodeKind::Element(elem_data)))
+        let id = inner.nodes.insert(NodeData::new(NodeKind::Element(elem_data)));
+        if let Some(v) = is_value {
+            inner.is_value_map.insert(id, v);
+        }
+        id
     }
 
     fn create_comment(&self, text: StrTendril) -> Self::Handle {
@@ -679,6 +715,19 @@ fn parse_html_with_builder(html: &str, scripting_enabled: bool, declarative_shad
     // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
     if declarative_shadows {
         doc.materialize_declarative_shadow_roots();
+        // s10k2 刀②续站点 v3：空 contents 声明式根**非消费**挂载——html5ever 惰性
+        // contents 注册使空声明式 template 终不进物化消费臂（宿主 shadow root 缺失，
+        // WPT scoped-registry-effective-global-registry 主病根）。物化臂之后补挂空根
+        //（template 元素存活——消费型站点实测致查询可见模板清单回归，机制与证据见
+        // [`Document::attach_empty_declarative_shadow_roots`] 文档）。
+        // 域门 = scripting_enabled：惰性文档（createHTMLDocument/DOMParser/XHR
+        // responseXML——无 browsing context）不物化声明式根（spec 同款域——
+        // declarative-shadow-dom-opt-in 的 not-supported 群断言 template 保留 +
+        // shadowRoot 缺席，字绑实测无门即 −4F）。
+        // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+        if scripting_enabled {
+            doc.attach_empty_declarative_shadow_roots();
+        }
     }
     doc.set_encoding_label(encoding_label);
     doc.set_scripting_enabled(scripting_enabled);

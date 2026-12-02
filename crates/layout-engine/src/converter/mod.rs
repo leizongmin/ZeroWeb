@@ -19,6 +19,7 @@ use taffy::prelude::*;
 use zero_style_system::property::types::ContainerType;
 
 mod grid;
+pub(crate) use grid::serialize_grid_resolved_axis;
 use grid::*;
 
 /// R5153 kill-switch 读取（进程级缓存）：`ZW_CONTAINER_TYPE_CONTAIN=0` 回退
@@ -339,12 +340,35 @@ pub fn computed_style_to_taffy(
                         None
                     }
                 });
+            // R5558（css-sizing-4 §intrinsic-size-override + css-contain-1 §containment-size）：
+            // CIS=Some 且 box-sizing:border-box 时 CIS 值是 **content-box** 口径（R4060 同源——
+            // CIS 替代的是 content-based intrinsic size，按 box-sizing 解释进 Dimension 须补
+            // frame）。contain-intrinsic-size-029：UA border-box button `cis-width:100px` 旧
+            // 直写 Dimension(100) → taffy content=90 → clientWidth 90（应 100）。% 形 CIS 无
+            // 静态 px → 保持原转换（见 R4060 % 门同口径）。
             let cis_dim_boxed = |cis: &Option<LengthValue>, frame: Option<f32>| match cis {
-                Some(l) => convert_length_to_dimension(l, vw, vh),
+                Some(l) => match (border_box, frame, px_len(l)) {
+                    (true, Some(f), Some(v)) => taffy::style::Dimension::length(v + f),
+                    _ => convert_length_to_dimension(l, vw, vh),
+                },
                 None => match (border_box, frame) {
                     (true, Some(f)) => taffy::style::Dimension::length(f),
                     _ => taffy::style::Dimension::length(0.0),
                 },
+            };
+            // R5535（css-contain-1 §containment-size + R5157 判例）：contain:size 网格
+            // 无 definite CIS 的高 = 显式行 track 几何（行 track 与 row-gap 是尺寸声明
+            // 非内容，"even with size containment" 仍参与；definite px 计入，
+            // repeat(auto-fill, Xpx) 无 definite 可用空间按 1 次重复、auto-fit 全坍缩
+            // （css-grid-1 §7.2.3.2 + containment「无内容」口径）。
+            // helper 自门 kill-switch/containment/grid 显示/definite CIS，None 回落
+            // CIS-or-0。BorderBox 语义同 R4060。contain-size-grid-003/004/006。
+            let contained_grid_height = || {
+                let ext = crate::intrinsic_sizing::contained_grid_track_extent_style(style, true)?;
+                Some(match (border_box, frame_y) {
+                    (true, Some(f)) => taffy::style::Dimension::length(ext + f),
+                    _ => taffy::style::Dimension::length(ext),
+                })
             };
             // R5163：table-caption 的 auto 宽按 block box 语义解析（CSS 2.2 §17.4.1
             // 「determined as if the caption were a block box child of the table
@@ -460,9 +484,11 @@ pub fn computed_style_to_taffy(
                                 cis_dim_boxed(&style.contain_intrinsic_height, frame_y)
                             }
                         }
-                        LengthValue::Auto => cis_dim_boxed(&style.contain_intrinsic_height, frame_y),
+                        LengthValue::Auto => contained_grid_height()
+                            .unwrap_or_else(|| cis_dim_boxed(&style.contain_intrinsic_height, frame_y)),
                         LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_) => {
-                            cis_dim_boxed(&style.contain_intrinsic_height, frame_y)
+                            contained_grid_height()
+                                .unwrap_or_else(|| cis_dim_boxed(&style.contain_intrinsic_height, frame_y))
                         }
                         _ => convert_length_to_dimension(&style.height, vw, vh),
                     }
@@ -591,11 +617,12 @@ pub fn computed_style_to_taffy(
             }
         },
         max_size: taffy::geometry::Size {
-            width: convert_max_length_to_dimension(&style.max_width, vw, vh),
+            width: convert_max_length_to_dimension(&style.max_width, vw, vh, false),
             height: if column_vsize_suppressed {
                 taffy::style::Dimension::length(0.0)
             } else {
-                convert_max_length_to_dimension(&style.max_height, vw, vh)
+                // R-k219：块轴槽——max 侧 stretch 映射 auto（宽度轴保持 percent）。
+                convert_max_length_to_dimension(&style.max_height, vw, vh, true)
             },
         },
         // R5041（css-sizing-4 §4.1）：aspect-ratio 不适用于内部表盒（table-internal boxes
@@ -870,6 +897,14 @@ fn convert_display(value: &DisplayValue) -> taffy::style::Display {
         | DisplayValue::FlowRoot
         | DisplayValue::ListItem
         | DisplayValue::Contents => taffy::style::Display::Block,
+        // css-display-3 §serialization 组合 canonical 捕获（k238）：布局近似降级——
+        // list-item 族沿 ListItem 布局路径（Block 级）；run-in 族沿 R3991 分派
+        //（taffy Inline，build_subtree 提升）；ruby/其余组合 Inline 近似。
+        // css-display-3 §serialization 组合 canonical 捕获（k238）：布局近似降级单点
+        // 复用 [`DisplayValue::layout_fallback`]（list-item 族→ListItem、run-in 族→
+        // RunIn R3991 分派、block ruby→Block、ruby 系→Inline）——单词变体递归一跳
+        // 即达上方既有映射臂。
+        DisplayValue::Canonical(_) => convert_display(&value.layout_fallback()),
     }
 }
 
@@ -1020,7 +1055,15 @@ fn convert_length_to_dimension(value: &LengthValue, vw: f32, vh: f32) -> taffy::
 /// 将 max-width/max-height 的 LengthValue 转换为 Dimension。
 ///
 /// max-width/max-height 默认值为 INFINITY，映射为 Auto。
-fn convert_max_length_to_dimension(value: &LengthValue, vw: f32, vh: f32) -> taffy::style::Dimension {
+///
+/// `is_block_axis`：块轴（height）槽传 true——R-k219 块轴 max 侧 stretch 映射
+/// auto（见下方 Stretch 臂），宽度轴传 false 保持既有 percent 形。
+fn convert_max_length_to_dimension(
+    value: &LengthValue,
+    vw: f32,
+    vh: f32,
+    is_block_axis: bool,
+) -> taffy::style::Dimension {
     if let Some(px) = resolve_viewport_px(value, vw, vh) {
         return length(px);
     }
@@ -1048,11 +1091,16 @@ fn convert_max_length_to_dimension(value: &LengthValue, vw: f32, vh: f32) -> taf
         LengthValue::FitContent(inner) if matches!(inner.as_ref(), LengthValue::Percentage(p) if (*p - 100.0).abs() < f64::EPSILON) => {
             taffy::style::Dimension::auto()
         }
-        LengthValue::FitContent(inner) => convert_max_length_to_dimension(inner, vw, vh),
-        // R4224（css-sizing-4 #stretch-fit-sizing + csswg #11044）：max 侧 stretch = CB
-        // content 尺寸（margin ignoring）——百分比不扣 margin 同语义；CB 尺寸 indefinite
-        // 时百分比 max 视 none，与 stretch 回退 content 行为一致（R4086 width 侧 auto
-        // 映射仅覆盖 fill 语义，max/min 侧无 fill 概念须显式映射）。
+        LengthValue::FitContent(inner) => convert_max_length_to_dimension(inner, vw, vh, is_block_axis),
+        // R-k219（css-sizing-4 §5.2 stretch-fit sizing，csswg #11044）：块轴 max 侧
+        // stretch 不落 percent(1.0)——taffy percent max-height 在 definite/indefinite
+        // 双域退化 0（block-height-001 cases 13-18 实证 got 0；同函数 min 侧 percent
+        // 地板正常＝001 cases 7-9 过，不对称），镜像 R4086 width 侧 auto 映射哲学
+        //（fill 语义由引擎臂解析：definite decorated 域归 postprocess R-k193 else
+        // 钳臂、视零域归 R-k219 臂、indefinite 视 auto 不钳）。宽度轴保持 percent——
+        // taffy 宽度 percent 钳正常，walker cap_artifact 前提（percent 已钳等值形）
+        // 不动。R4224 旧注释「indefinite 百分比 max 视 none」与实证不符。
+        LengthValue::Stretch if is_block_axis => taffy::style::Dimension::auto(),
         LengthValue::Stretch => taffy::style::Dimension::percent(1.0),
         LengthValue::MinContent | LengthValue::MaxContent => taffy::style::Dimension::auto(),
         _ => taffy::style::Dimension::auto(),
@@ -1177,6 +1225,16 @@ fn convert_flex_basis(value: &FlexBasisValue, vw: f32, vh: f32) -> taffy::style:
     match value {
         FlexBasisValue::Auto => taffy::style::Dimension::auto(),
         FlexBasisValue::Content => taffy::style::Dimension::auto(), // taffy 无 content，映射为 Auto
+        // R-k206（css-sizing-4 #stretch-fit-sizing + css-flexbox-1 §7.1.1）：basis
+        // stretch = 主轴 stretch-fit（WPT 断言「accounts for the item's margins」）。
+        // taffy 无 basis-stretch 解析，percent(1.0) 相对容器主轴 content box
+        //（R4224 max 侧同族约定）；margin 差额由 flex shrink 吸收（flex-basis-1
+        // case3/4 双证）。column 等主轴 indefinite 时 percent basis 回落 content
+        //（flex-basis-1 case5 b0 已绿）。旧路径落 convert_length_to_dimension 尾臂
+        // 塌 auto → basis=content（flex-basis-1 4F：fill/收缩语义全漏）。
+        // FIXME(css-sizing-4): grow>0 或 shrink:0 且带 margin 时 percent 基不扣
+        // margin，会溢出容器（stretch-fit 基应扣 margin），需 basis 解析期定值。
+        FlexBasisValue::Length(LengthValue::Stretch) => taffy::style::Dimension::percent(1.0),
         FlexBasisValue::Length(lv) => convert_length_to_dimension(lv, vw, vh),
     }
 }

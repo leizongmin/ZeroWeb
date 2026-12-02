@@ -811,8 +811,15 @@ fn test_apply_backface_visibility_invalid() {
 
 #[test]
 fn test_apply_aspect_ratio_zero_height() {
-    let (ok, _) = apply("aspect-ratio", "16 / 0");
-    assert!(!ok, "aspect-ratio with zero height should return false");
+    // 零分量退化比（k177 订正）：合法语法受理落 no-ratio 槽
+    //（css-values-4 `<number [0,∞]>` 含 0；css-sizing-4 §4.2 content-based sizing）
+    let (ok, s) = apply("aspect-ratio", "16 / 0");
+    assert!(ok, "degenerate ratio 16 / 0 is valid syntax, should apply");
+    assert_eq!(s.aspect_ratio, None);
+    let (ok, _) = apply("aspect-ratio", "16 / -0");
+    assert!(ok);
+    let (ok, _) = apply("aspect-ratio", "16 / inf");
+    assert!(!ok, "inf is not a valid bare <number> outside math functions");
 }
 
 #[test]

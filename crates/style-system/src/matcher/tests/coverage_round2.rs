@@ -797,9 +797,17 @@ fn test_property_supported_background() {
     assert!(is_property_supported("mask-mode", "luminance"));
 
     assert!(!is_property_supported("background", "red url(my image.png)"));
-    assert!(!is_property_supported("background", "center url(\"image.png\" extra)"));
+    // css-values-5 §request-url-modifiers：尾随 ident＝unknown 修饰符容忍
+    // 剥离，合法（css-values-4 时代拒）。
+    assert!(is_property_supported("background", "center url(\"image.png\" extra)"));
     assert!(!is_property_supported("background-image", "url(my image.png)"));
-    assert!(!is_property_supported("background-image", "url(\"image.png\" extra)"));
+    assert!(is_property_supported("background-image", "url(\"image.png\" extra)"));
+    // 修饰符文法违例仍拒（重名 unknown / 非 ident 词元）。
+    assert!(!is_property_supported(
+        "background-image",
+        "url(\"image.png\" extra extra)"
+    ));
+    assert!(!is_property_supported("background-image", "url(\"image.png\" 42)"));
     assert!(!is_property_supported("background-repeat", "repeat, sparkle"));
     assert!(!is_property_supported("background-position", "left right"));
     assert!(!is_property_supported("background-size", "cover contain"));
@@ -877,6 +885,7 @@ fn test_container_condition_no_context() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "width".to_string(),
             value: "100px".to_string(),
             operator: None,
@@ -898,6 +907,7 @@ fn test_container_comparison_gte() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "width".to_string(),
             value: "300px".to_string(),
             operator: Some(">=".to_string()),
@@ -920,6 +930,7 @@ fn test_container_comparison_lt() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "width".to_string(),
             value: "300px".to_string(),
             operator: Some("<".to_string()),
@@ -940,6 +951,7 @@ fn test_container_comparison_lte() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "height".to_string(),
             value: "500px".to_string(),
             operator: Some("<=".to_string()),
@@ -962,6 +974,7 @@ fn test_container_inline_size_feature() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "min-inline-size".to_string(),
             value: "300px".to_string(),
             operator: None,
@@ -980,6 +993,7 @@ fn test_container_block_size_feature() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "min-block-size".to_string(),
             value: "400px".to_string(),
             operator: None,
@@ -998,6 +1012,7 @@ fn test_container_unknown_feature() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "unknown-feature".to_string(),
             value: "300px".to_string(),
             operator: None,
@@ -1016,6 +1031,7 @@ fn test_container_invalid_length_value() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "width".to_string(),
             value: "not-a-length".to_string(),
             operator: None,
@@ -1131,6 +1147,7 @@ fn test_container_rule_matching() {
     let container_rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "min-width".to_string(),
             value: "400px".to_string(),
             operator: None,
@@ -1145,6 +1162,7 @@ fn test_container_rule_matching() {
                 value: "blue".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     };
 
@@ -1203,6 +1221,7 @@ fn test_supports_rule_in_collect() {
                 value: "grid".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     };
 
@@ -1232,6 +1251,7 @@ fn test_supports_rule_not_matching() {
                 value: "grid".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     };
 
@@ -1444,6 +1464,7 @@ fn test_media_rule_matching_context() {
                     value: "red".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             })]),
         })],
     }];
@@ -1490,6 +1511,7 @@ fn test_non_media_at_rule_unconditional_recurse() {
                     value: "red".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             })]),
         })],
     }];

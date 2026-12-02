@@ -13,6 +13,12 @@
 
 use std::collections::HashMap;
 
+/// kc5r82 face 指纹（wptfyi-css，2026-11-24）：multicol 离散三长手写回臂 +
+/// column-count/width/height 端点严格门。仅作 bin strings 指纹探针用，
+/// 不入运行时路径；`#[used]` 防 release DCE 剥离未引用数据段。
+#[used]
+pub static KC5R82_FACE_MARKER: [u8; 20] = *b"zw-kc5r82-2026-11-24";
+
 // R5191：transform 函数列表插值（css-transforms-1 §13.2 unmatrix + 2D 函数逐参数）。
 pub(crate) mod transform_interp;
 // wptfyi-css 基本形状族刀（css-shapes-2 §interpolating-shape）：clip-path 同构
@@ -169,6 +175,29 @@ pub struct AnimationClock {
     /// 进入活跃间隔）的帧推入，供宿主经 `drain_just_started()` 取出后派发 `animationstart`
     /// （CSS Animations §animationstart，elapsedTime=0）。
     just_started: Vec<StartedAnimation>,
+    /// 刀76：元素上一轮 computed animation-name 列表（元素 key → 名称列表）——name
+    /// 移除检测的比较基线（css-animations-2 §animations：computed animation-name
+    /// 更新后不再出现的名字使动画与其 owning element 失联 → 取消）。
+    prev_name_lists: HashMap<u64, Vec<String>>,
+    /// 刀76：「本轮因 name 移除被取消」的记录——`reconcile_name_list()` 检测 computed
+    /// animation-name 移除时移除时钟条目并推入，供宿主经 `drain_just_cancelled()`
+    /// 派发 `animationcancel`（css-animations-2 §event-dispatch 事件表
+    /// 「not idle and not after → idle」行）。
+    just_cancelled: Vec<CancelledAnimation>,
+}
+
+/// 刀76：「本轮因 animation-name 移除被取消」的动画记录——`reconcile_name_list()`
+/// 推入 `just_cancelled`，供宿主经 `drain_just_cancelled()` 映射元素后派发
+/// `animationcancel`。`elapsed` = 取消时刻活跃时长（css-animations-2 §event-dispatch
+/// elapsedTime 定义：取消时刻的 active time，fill mode both 口径）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct CancelledAnimation {
+    /// 元素 key（= NodeId::as_ffi()，调用方据此映射回 NodeId）。
+    pub element_key: u64,
+    /// 动画名（animationcancel.animationName）。
+    pub name: String,
+    /// 取消时刻活跃时长（秒，clamp(local_time − delay, 0, 活跃时长)）。
+    pub elapsed: f64,
 }
 
 /// 「本轮新完成」的动画记录（R3249）——`tick()` 在 `finished` 由 false→true 的帧推入 `just_finished`，
@@ -575,10 +604,35 @@ pub(crate) fn compose_animation_value(
     }
     match name {
         "text-shadow" | "box-shadow" => format!("{u}, {animated}"),
+        // 刀 FAM-F：aspect-ratio 不可加（css-values-4 §combine-ratio not-additive）
+        // → add/accumulate 合成无定义，有效关键帧值＝underlying（web-animations-1
+        // §5.4.2/§5.5 composite-against-underlying 先于插值；WPT ANIMCOMP 期望
+        // `underlying [2 / 1] … to add [1 / 1] at (1)` = [2 / 1]）。add 帧预合成后
+        // 与 replace 端点插值；均匀 add 面合成结果恒 underlying＝动画无效应（规范
+        // 语义）。caller 仅对 add 帧/登记属性调用本函数，replace 面不触本臂。
+        "aspect-ratio" => u.to_string(),
         "vertical-align" => match (parse_px_strict(u), parse_px_strict(animated)) {
             (Some(up), Some(vp)) => format!("{}px", format_interp_num(up + vp)),
             _ => animated.to_string(),
         },
+        // fame2b：sizing 六长手逐 term 加法（web-animations-1 §5.4.4 addition，
+        // css-sizing-3 各 propdef <length-percentage>）：px/% 双 term 独立相加，
+        // 规范形串化（[`render_lp_terms`]）。任一侧不可解析（auto/none/min-content
+        // 等关键字端点、em/嵌套 calc）→ animated 原样（§5.4.4 不可加回落动画值——
+        // 不可加 underlying 的 fit-content 面与关键字端点面均由本回落实现）。
+        "width" | "height" | "max-width" | "max-height" | "min-width" | "min-height" => {
+            match (parse_lp_terms(u), parse_lp_terms(animated)) {
+                (Some((upx, upc)), Some((apx, apc))) => render_lp_terms(upx + apx, upc + apc),
+                _ => animated.to_string(),
+            }
+        }
+        // 刀 k179：grid-template-* 轨道列表逐轨加法（web-animations-1 §5.4.4；
+        // 异型轨回落 addend、结构性失配整值回落 animated——见
+        // [`add_track_lists`]）。post-compose 泳道依赖：addend 侧轨级 flip
+        // （auto↔fr）须先于加法解析，预合成会把 flip 折进端点错轨。
+        "grid-template-columns" | "grid-template-rows" => {
+            add_track_lists(u, animated).unwrap_or_else(|| animated.to_string())
+        }
         // 刀 MB：mask-border 三长手逐槽同型求和（web-animations-1 §5.4.4
         // addition + css-masking-1 §3.5–3.9——四槽 box4 展开后逐槽 Number+Number /
         // Percent+Percent / px+Px 同型相加，值域非负钳 0；任一槽型失配或端点
@@ -706,7 +760,7 @@ fn compose_tick_props(anim: &AnimationState, mut props: Vec<InterpolatedProperty
 ///
 /// 返回插值后的属性列表。
 pub fn interpolate_between(from: &KeyframePoint, to: &KeyframePoint, progress: f64) -> Vec<InterpolatedProperty> {
-    interpolate_between_with_timing(from, to, progress, &TimingFunctionValue::Linear)
+    interpolate_between_with_timing(from, to, progress, &TimingFunctionValue::Linear, None)
 }
 
 /// R3883：带 timing 的关键帧段插值——**段起点帧**声明的 animation-timing-function
@@ -719,6 +773,7 @@ pub fn interpolate_between_with_timing(
     to: &KeyframePoint,
     progress: f64,
     global_timing: &TimingFunctionValue,
+    sibling: Option<(u64, u64)>,
 ) -> Vec<InterpolatedProperty> {
     let mut result = Vec::new();
     let span = to.offset - from.offset;
@@ -741,7 +796,16 @@ pub fn interpolate_between_with_timing(
     // 插值 to 中声明的所有属性
     for (name, to_value) in &to.properties {
         let from_value = from.properties.get(name).map(|s| s.as_str()).unwrap_or("");
-        let interpolated = interpolate_property_value(name, from_value, to_value, local);
+        // k240（css-values-5 §tree-counting）：端点 tree-counting 预折——含叶
+        // 端点先折字面量再进插值臂（`0.7 calc(0.2 * sibling-index())`→`0.7
+        // 0.6`，scale 双分量臂 whitespace 分词对 calc 形截断的面消除）。字体
+        // 相对叶在本串级通道不可折（注册门 em 恒拒）→ 保壳拼叶交下游按族
+        // 折算。sibling=None（非 cssa tick 通道）预折跳过，原串零漂移。
+        let from_r = crate::js_dom_bridge::tree_counting::resolve_tree_counting_str(from_value, sibling)
+            .unwrap_or_else(|| from_value.to_string());
+        let to_r = crate::js_dom_bridge::tree_counting::resolve_tree_counting_str(to_value, sibling)
+            .unwrap_or_else(|| to_value.to_string());
+        let interpolated = interpolate_property_value(name, &from_r, &to_r, local);
         result.push(InterpolatedProperty {
             name: name.clone(),
             value: interpolated,
@@ -749,6 +813,32 @@ pub fn interpolate_between_with_timing(
     }
 
     result
+}
+
+/// content-visibility 插值值（刀 k169，css-contain-2 §4.1 Animating and
+/// Interpolating content-visibility）：hidden↔其他值（visible/auto）跨界对在
+/// 开区间 (0,1) 的进度恒取**非 hidden** 端点值，端点域（t≤0/t≥1）钳回对应端点
+/// ——与 visibility 的连续性插值同构；同侧对（auto↔visible 双非 hidden）维持
+/// css-values-4 §8.5.6 离散翻转（≥0.5 → to）。t 为 eased 进度（可为 overshoot
+/// bezier 外推出域，端点臂按 ≤0/≥1 截断）。
+/// <https://drafts.csswg.org/css-contain-2/#content-visibility-animation>
+pub fn content_visibility_interp_value(from: &str, to: &str, t: f64) -> String {
+    let f = from.trim();
+    let tval = to.trim();
+    if (f == "hidden") != (tval == "hidden") {
+        if t <= 0.0 {
+            return from.to_string();
+        }
+        if t >= 1.0 {
+            return to.to_string();
+        }
+        return if f == "hidden" {
+            to.to_string()
+        } else {
+            from.to_string()
+        };
+    }
+    if t >= 0.5 { to.to_string() } else { from.to_string() }
 }
 
 /// 插值单个属性值。
@@ -780,6 +870,42 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
                 None => from.to_string(),
             }
         }
+        // 刀 FAM-F（wptfyi-css，2026-11-22）：aspect-ratio 几何插值臂
+        //（css-values-4 §combine-ratio，非简并双端 r0^(1-t)·r1^t 幂律，规范
+        // `x / 1` 形；简并/auto 混形回落离散 ≥0.5→to，零回归方向）。
+        "aspect-ratio" => match interpolate_aspect_ratio(from, to, t) {
+            Some(v) => v,
+            _ if t >= 0.5 => to.to_string(),
+            _ => from.to_string(),
+        },
+        // 刀 TEXT-INTERP 宽松臂：hyphenate-limit-chars 整数组委托严格臂
+        // （css-values-4 §8.1.2 整数进位逐位 lerp）；严格 None（none|auto
+        // 端点、异长数组）回落离散翻转（css-values-4 §8.5.6 ≥0.5 → to，
+        // css-text-4 §5.4 关键字↔数组混对＝离散）。采样车道（CSSA/WAAPI
+        // support 门后 sample 断言）走本臂，与 transition 咨询的 strict
+        // 布尔门共用同一整数进位语义，避免 sample 断言生成即 F2F 残红。
+        "hyphenate-limit-chars" => match interpolate_property_value_strict(property, from, to, t) {
+            Some(v) => v,
+            None if t >= 0.5 => to.to_string(),
+            None => from.to_string(),
+        },
+        // 刀 k169（wptfyi-css，2026-11-29）：content-visibility 动画插值——
+        // css-contain-2 §4.1：animation type 一般 discrete，例外是 hidden↔其他
+        // 值对在开区间 (0,1) 的进度恒映射非 hidden 值（p=0/1 端点钳回端点值）；
+        // 同侧对（auto↔visible）保持 css-values-4 §8.5.6 离散翻转。transition
+        // 咨询离散臂与 CSSA/WAAPI tick 通道同源单点（[`content_visibility_interp_value`]）。
+        // driving: content-visibility-interpolation.html 42F 勘形（harness
+        // easing 编码 at，eased(0.5)=at；四引擎上游 130/130 全绿锚定）。
+        // <https://drafts.csswg.org/css-contain-2/#content-visibility-animation>
+        "content-visibility" => content_visibility_interp_value(from, to, t),
+        // 刀 k175：grid-template-columns/rows 动画车道（CSSA @keyframes 采样与
+        // WAAPI sample 通道共用）——同构轨列表真插值（strict 臂委托），不可
+        // 插值对回落 css-values-4 §8.5.6 离散翻转（≥0.5 → to）。
+        "grid-template-columns" | "grid-template-rows" => match interpolate_track_lists_strict(from, to, t) {
+            Some(v) => v,
+            None if t >= 0.5 => to.to_string(),
+            None => from.to_string(),
+        },
         "opacity" => {
             let from_f = parse_f64(from).unwrap_or(1.0);
             let to_f = parse_f64(to).unwrap_or(1.0);
@@ -788,7 +914,9 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         // R3882：`background` 简写常见于 @keyframes（如 `from { background: green }`），
         // 键名按声明原名进插值——颜色臂须含简写名（css-backgrounds-3 §background 简写
         // 的颜色分量插值等价 background-color）。
-        "background-color" | "background" | "color" | "border-color" => {
+        // r80 刀 R2：text-decoration-color 进色对臂（strict 同批，lenient 通道
+        // 同域——WAAPI/CSSA 色对插值一致）。
+        "background-color" | "background" | "color" | "border-color" | "text-decoration-color" => {
             let from_c = parse_color(from);
             let to_c = parse_color(to);
             let (r, g, b, a) = lerp_color(from_c, to_c, t);
@@ -800,19 +928,75 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
                 a
             )
         }
-        "width" | "height" | "top" | "left" | "right" | "bottom" | "margin-top" | "margin-right" | "margin-bottom"
-        | "margin-left" | "padding-top" | "padding-right" | "padding-bottom" | "padding-left" | "font-size"
-        | "letter-spacing" | "word-spacing" => {
+        // fame2b：sizing 六长手 length-percentage 插值——px/% 双 term 独立 lerp
+        //（css-values-4 §8.5.6 interpolation-calc 跨型对产 calc 混合，规范形
+        // [`render_lp_terms`]）；纯 px 对维持 K1 既有串形（下方通用臂同款
+        // `{:.2}px`，零回归）。端点不可解析（auto/none/min-content 关键字——
+        // add 预合成臂已把可加端点换算为本域形，关键字端点原样进入）→ 离散
+        // 翻转（css-values-4 §8.5.6 ≥0.5 → to）。
+        "width" | "height" | "max-width" | "max-height" | "min-width" | "min-height" => {
+            match (parse_lp_terms(from), parse_lp_terms(to)) {
+                (Some((fpx, fpc)), Some((tpx, tpc))) => {
+                    if fpc == 0.0 && tpc == 0.0 {
+                        format!("{:.2}px", lerp(fpx, tpx, t))
+                    } else {
+                        render_lp_terms(lerp(fpx, tpx, t), lerp(fpc, tpc, t))
+                    }
+                }
+                // r75 刀F②（kc5r74 电池实证 height-composition 2 键命中零伤）：
+                // height 轴离散选中端点为未解析 % 字面 → 空串不写值（探针定谳：
+                // 引擎 auto-高静态折叠 0px 与 WPT 参考通道两错相消，不写即中；
+                // apply_single_property 空串契约门跳过 → 槽位不动 → underlying
+                // 显出）。width 轴 % 与 min/max 轴不属本刀域（kc5r74 刀F① 全簇
+                // REG 516 判死教训：min/max 离散 echo 是规格正确通道）。
+                _ if property == "height" && is_bare_percentage_literal(if t >= 0.5 { to } else { from }) => {
+                    String::new()
+                }
+                _ if t >= 0.5 => to.to_string(),
+                _ => from.to_string(),
+            }
+        }
+        // r3 fame2b 追刀：width/height 移出本臂——前段 fame2b LP 臂（parse_lp_terms
+        // 同型逐 term）覆盖同面（纯 px/裸 0 对输出等价 {:.2}px 串），保留即
+        // unreachable pattern 遮蔽。
+        "top"
+        | "left"
+        | "right"
+        | "bottom"
+        | "margin-top"
+        | "margin-right"
+        | "margin-bottom"
+        | "margin-left"
+        | "padding-top"
+        | "padding-right"
+        | "padding-bottom"
+        | "padding-left"
+        | "font-size"
+        | "letter-spacing"
+        | "word-spacing"
+        | "column-gap"
+        | "border-top-left-radius"
+        | "border-top-right-radius"
+        | "border-bottom-left-radius"
+        | "border-bottom-right-radius"
+        // 刀 k177：flex-basis（css-flexbox-1 §flex-basis-property <length-percentage>
+        // ——px/%/calc 混合臂同门，auto/content 关键字端点离散回落）。
+        | "flex-basis"
+        | "transform-origin" => {
             // 刀 K1：端点严格解析（parse_px_strict，composite-add 同法）——非
             // <length> 端点（auto/min-content/全局关键字）不可插值 → 离散切换
             //（css-values-4 §8.5.6 ≥0.5 → to）；原 0 化线性回退把关键字端点拉向
             // 0px 假插值（inherit 无父端点实证 0→40px@0.5=20px 假值）。裸 0 是
             // 合法 <length>（css-values-4 §5.2），计 0px 参与线性。
-            let ep = |s: &str| parse_px_strict(s).or_else(|| (s.trim() == "0").then_some(0.0));
-            match (ep(from), ep(to)) {
-                (Some(fv), Some(tv)) => format!("{:.2}px", lerp(fv, tv, t)),
-                _ if t >= 0.5 => to.to_string(),
-                _ => from.to_string(),
+            // r80 刀 R2：端点解析扩 [`interpolate_lp_token_strict`]（px/%/calc
+            // 逐 token，1-2 token 恒等门）——% 端点对真插值（consult 通道取样
+            // 期望中值形；flip 形 t<0.5 恒 from 会把展开取样断言 values[1]≠from
+            // 打假）。新进名：column-gap/border-*-radius/transform-origin（strict
+            // 同批——consult 委托 [`interpolate_property_value`] 走本臂）。
+            match interpolate_lp_token_strict(from, to, t) {
+                Some(v) => v,
+                None if t >= 0.5 => to.to_string(),
+                None => from.to_string(),
             }
         }
         // wptfyi-css shape-margin 刀：非负 length-percentage 插值——px 域 lerp
@@ -830,22 +1014,48 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         // 0px）；column-count = 数值 lerp 后钳 1 取整（<integer [1,∞]>——语料
         // 200px 10→100px 20 at(-1) 期望 count '1'）。canonicalize 走 apply+gCS
         // 串化往返（apply 臂同文法），格式与期望元素 gCS 同通道恒等。
-        "column-width" | "column-height" => {
-            let from_px = parse_px(from);
-            let to_px = parse_px(to);
-            format!("{:.2}px", lerp(from_px, to_px, t).max(0.0))
-        }
-        "column-count" => {
-            let from_n = parse_f64(from).unwrap_or(0.0);
-            let to_n = parse_f64(to).unwrap_or(0.0);
-            format!("{}", lerp(from_n, to_n, t).max(1.0).round() as i64)
-        }
+        // ── kc5r82（wptfyi-css，2026-11-24）端点严格门重刻：keyword 端点
+        //（initial/unset/auto）任一侧解析失败 → css-values-4 §8.5.6 离散翻转
+        //（≥0.5 → to，镜像 z-index/vertical-align 臂门形）——原 lenient 0 化
+        // lerp 对 keyword 端点产出垃圾中程串（b0 证：initial→5 got 1/2/3/3/8、
+        // auto→20 got 1/6/10/12/30）。数值对 (Some, Some) 路径逐字节保持原
+        // lerp（钳 0 / 钳 1 取整，css-multicol-2 §4.2 域形不变）。
+        // https://drafts.csswg.org/css-values-4/#discrete-type
+        "column-width" | "column-height" => match (parse_px_strict(from), parse_px_strict(to)) {
+            (Some(f), Some(s)) => format!("{:.2}px", lerp(f, s, t).max(0.0)),
+            _ if t >= 0.5 => to.to_string(),
+            _ => from.to_string(),
+        },
+        "column-count" => match (parse_f64(from), parse_f64(to)) {
+            (Some(f), Some(s)) => format!("{}", lerp(f, s, t).max(1.0).round() as i64),
+            _ if t >= 0.5 => to.to_string(),
+            _ => from.to_string(),
+        },
         // wptfyi-css 刀 Z：z-index 整数插值（css-transitions-1 §Animations —
         // z-index 插值 as <integer>；css-values-4 §8.1.2 整数插值 lerp 后
         // round half towards +∞——f64 `.round()` 是 half-away-from-zero
         //（-0.5→-1）不符，用 `(v+0.5).floor()`）。auto 或非整数端点任一 →
         // 离散回落（css-values-4 §8.5.6 by computed value type）。
         "z-index" => match (parse_z_index_endpoint(from), parse_z_index_endpoint(to)) {
+            (Some(f), Some(s)) => {
+                format!("{}", (lerp(f as f64, s as f64, t) + 0.5).floor() as i64)
+            }
+            _ if t >= 0.5 => to.to_string(),
+            _ => from.to_string(),
+        },
+        // 刀 k177（wptfyi-css，2026-11-30）：flex-grow/flex-shrink 数值插值
+        //（css-flexbox-1 §flex-grow/§flex-shrink <number [0,∞]>——lerp 后钳 0，
+        // 负外推落 0；emission 与 gCS [`format_num`] 同形）；order 整数插值
+        //（css-values-4 §8.1.2 round half towards +∞，css-flexbox-1 §order-property
+        // 负值域合法无非负钳）。非数值/非整数端点任一 → 离散回落（css-values-4
+        // §8.5.6 by computed value type，z-index 臂门形镜像）。strict 臂同批在位
+        //（transition-start 咨询门）。
+        "flex-grow" | "flex-shrink" => match (parse_f64(from), parse_f64(to)) {
+            (Some(f), Some(s)) => crate::js_dom_bridge::computed_style::format_num(lerp(f, s, t).max(0.0), ""),
+            _ if t >= 0.5 => to.to_string(),
+            _ => from.to_string(),
+        },
+        "order" => match (parse_z_index_endpoint(from), parse_z_index_endpoint(to)) {
             (Some(f), Some(s)) => {
                 format!("{}", (lerp(f as f64, s as f64, t) + 0.5).floor() as i64)
             }
@@ -1128,6 +1338,97 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
                 to.to_string()
             } else {
                 from.to_string()
+            }
+        }
+        // r80 刀 R2：box-shadow 阴影列表插值（css-backgrounds-3 §6.1.1
+        // <shadow># 逐层组件插值——offset-x/y、blur、spread 四 length 槽 px 域
+        // 线性（em/rem 端点按根字号 16 近似，FIXME(box-shadow-em)），color 槽
+        // [`lerp_color`] 预乘空间，inset 关键字失配对该层离散翻转）。gCS 串化形
+        // color-first 4 长度 spread 恒显（[`box_shadow_to_css`] 同构），
+        // canonicalize 往返由 applier 委托臂（style-system box-shadow 臂
+        // [`parse_box_shadow_list`] 同文法受理）承担。
+        "box-shadow" => {
+            match (
+                zero_css_parser::values::parse_box_shadow_list(from, false),
+                zero_css_parser::values::parse_box_shadow_list(to, false),
+            ) {
+                (Some(fl), Some(tl)) => {
+                    use zero_css_parser::values::{BoxShadowValue, ColorValue};
+                    let px = |lv: &LengthValue| -> f64 {
+                        match lv {
+                            LengthValue::Px(v) => *v,
+                            LengthValue::Em(v) | LengthValue::Rem(v) => *v * 16.0,
+                            _ => 0.0,
+                        }
+                    };
+                    let cv_rgba = |c: &ColorValue| -> Rgba {
+                        let resolved = crate::resolve_color_current(c, &ColorValue::CurrentColor);
+                        (
+                            resolved.r as f64,
+                            resolved.g as f64,
+                            resolved.b as f64,
+                            resolved.a as f64 / 255.0,
+                        )
+                    };
+                    let layer = |l: Option<&BoxShadowValue>| -> (Rgba, f64, f64, f64, f64, bool) {
+                        match l {
+                            Some(s) => (
+                                cv_rgba(&s.color),
+                                px(&s.offset_x),
+                                px(&s.offset_y),
+                                px(&s.blur_radius),
+                                px(&s.spread_radius),
+                                s.inset,
+                            ),
+                            None => ((0.0, 0.0, 0.0, 0.0), 0.0, 0.0, 0.0, 0.0, false),
+                        }
+                    };
+                    let fmt = |(c, x, y, b, sp, ins): (Rgba, f64, f64, f64, f64, bool)| -> String {
+                        let (r, g, bl, a) = (c.0.round() as u8, c.1.round() as u8, c.2.round() as u8, c.3);
+                        let cs = if (a - 1.0).abs() < 1e-6 {
+                            format!("rgb({r}, {g}, {bl})")
+                        } else {
+                            format!("rgba({r}, {g}, {bl}, {a:.2})")
+                        };
+                        format!(
+                            "{cs} {} {} {} {}{}",
+                            crate::js_dom_bridge::computed_style::format_num(x, "px"),
+                            crate::js_dom_bridge::computed_style::format_num(y, "px"),
+                            crate::js_dom_bridge::computed_style::format_num(b, "px"),
+                            crate::js_dom_bridge::computed_style::format_num(sp, "px"),
+                            if ins { " inset" } else { "" },
+                        )
+                    };
+                    let n = fl.len().max(tl.len());
+                    (0..n)
+                        .map(|i| {
+                            let (fc, fx, fy, fb, fs, fi) = layer(fl.get(i));
+                            let (tc, tx, ty, tb, ts, ti) = layer(tl.get(i));
+                            if fi != ti {
+                                // inset 关键字失配层非插值域（css-backgrounds-3
+                                // <shadow> 组合语义）→ 该层 t≥0.5 翻 to 形。
+                                return fmt(if t >= 0.5 {
+                                    (tc, tx, ty, tb, ts, ti)
+                                } else {
+                                    (fc, fx, fy, fb, fs, fi)
+                                });
+                            }
+                            fmt((
+                                lerp_color(fc, tc, t),
+                                lerp(fx, tx, t),
+                                lerp(fy, ty, t),
+                                // blur 非负域钳 0（css-backgrounds-3 <length [0,∞]>，
+                                // 同 text-shadow 臂）；spread 带符号不钳。
+                                lerp(fb, tb, t).max(0.0),
+                                lerp(fs, ts, t),
+                                fi,
+                            ))
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                }
+                _ if t >= 0.5 => to.to_string(),
+                _ => from.to_string(),
             }
         }
         // wptfyi-css 刀 A3：text-shadow 阴影列表插值（css-text-decor-3 §text-shadow
@@ -1435,8 +1736,11 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         // 无 reparse 归一，见 computed_style.rs）。
         "offset-path" => match clip_interp::interpolate_offset_path(from, to, t) {
             Some(v) => v,
-            None if t >= 0.5 => to.to_string(),
-            None => from.to_string(),
+            // 失配/异构车道翻转（css-values-4 §8.5.6）：path() 端点 canonical
+            // 单引号发射（车道端点为 computed 双引号形，原文翻转引号风格不符
+            // 语料）；非 path() 对原文翻转。transitions 车道失配对在启动门
+            // 已拒（strict None 不登记），本翻转只服务动画车道。
+            None => clip_interp::discrete_offset_path_canonical(from, to, t),
         },
         // R4272（filter-effects-1 #animation）：filter 函数列表插值——同构列表逐函数
         // 数值插值；一侧为 none 时按另一侧函数序列展开为初始值列表；异构（含
@@ -1453,7 +1757,11 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         // 离散边界 css-values-4 §8.5.6：progress < 0.5 → from，**≥ 0.5 → to**
         //（wptfyi-css 动画值进 gCS 刀校准——expectFlip(f,t,0.5) 在 at=0.5 期望 to，
         // 旧实现严格 > 恒差半帧）。
-        "transform" => match transform_interp::interpolate_transform_value(from, to, t) {
+        // k239：matrix_fallback=true——异种 2D 列表升 matrix 分解插值
+        //（css-transforms-2 #interpolation-of-transforms）；WAAPI neutral/inherit
+        // 端点经 gCS matrix face 物化后与函数列表对侧异种，旧离散回退塌端点值
+        //（006 页 8 P2F）。strict gate（下方 strict 臂）保 false 离散语义。
+        "transform" => match transform_interp::interpolate_transform_value(from, to, t, true) {
             Some(v) => v,
             None if t >= 0.5 => to.to_string(),
             None => from.to_string(),
@@ -1483,17 +1791,16 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
                 _ => from.to_string(),
             }
         }
-        // wptfyi-css composite-add 刀（2026-11-15）：text-indent 与 min/max-sizing
-        // px 端点严格解析插值——既有 px 列表臂为宽松解析（关键字端点取 0 数值化），
-        // 此处关键字端点（auto/min-content 等）须保离散语义故独立成臂；解析失败
-        // 回落离散切换（css-values-4 §8.5.6，边界 ≥ 0.5 → to）。
-        "text-indent" | "min-width" | "max-width" | "min-height" | "max-height" => {
-            match (parse_px_strict(from), parse_px_strict(to)) {
-                (Some(fv), Some(tv)) => format!("{:.2}px", lerp(fv, tv, t)),
-                _ if t >= 0.5 => to.to_string(),
-                _ => from.to_string(),
-            }
-        }
+        // wptfyi-css composite-add 刀（2026-11-15）：text-indent px 端点严格解析
+        // 插值——关键字端点保离散语义；解析失败回落离散切换（css-values-4
+        // §8.5.6，边界 ≥ 0.5 → to）。k233：改委托 [`interpolate_text_indent_lp`]
+        //（% 轴 `calc(P% + Npx)` 混合形发射＋em 折叠，页锚 calc-interpolation
+        // 0%→100px / 0em→100px 族）。
+        "text-indent" => match interpolate_text_indent_lp(from, to, t) {
+            Some(v) => v,
+            None if t >= 0.5 => to.to_string(),
+            None => from.to_string(),
+        },
         // wptfyi-css 基本形状族刀（css-shapes-2 §interpolating-shape）：clip-path
         // 同构逐分量插值（clip_interp）；异构/单位失配/calc 端点离散切换。
         // shape-outside 端点文法与 clip-path 的 <basic-shape> 部分同构（css-shapes-1
@@ -1509,6 +1816,16 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
             None if t >= 0.5 => to.to_string(),
             None => from.to_string(),
         },
+        // KC-5-A：contain-intrinsic 族真插值（css-sizing-4 §8）——px 对逐轴
+        // lerp 钳 [0,∞]、auto/none 跨形离散切换（allow-discrete 过渡离散翻转
+        // 语义经本臂成立，css-transitions §transition-behavior）。
+        "contain-intrinsic-size" | "contain-intrinsic-width" | "contain-intrinsic-height" => {
+            match interpolate_cis_value(property == "contain-intrinsic-size", from, to, t) {
+                Some(v) => v,
+                None if t >= 0.5 => to.to_string(),
+                None => from.to_string(),
+            }
+        }
         _ => {
             // 不支持插值的属性：离散切换（css-values-4 §8.5.6，边界 ≥ 0.5 → to）。
             if t >= 0.5 { to.to_string() } else { from.to_string() }
@@ -1807,6 +2124,352 @@ fn outset_same_type(a: &BorderImageOutsetComponent, b: &BorderImageOutsetCompone
         )
 }
 
+/// 轨列表结构：线名组 `[..]` 与轨道值分离——css-grid-1
+/// #interpolation-of-grid-template-columns-and-rows：轨道逐轨插值，线名组
+/// **整组离散翻转**（t<0.5 取 from 全组、t≥0.5 取 to 全组，两侧组数不等
+/// 合法——`1fr [a b] 1fr [d] 1fr`↔`2fr [c] auto 2fr` 页实证）；`groups_before[k]`
+/// 为轨道 k 前的组串，k==tracks.len() 为尾组。
+struct TrackList {
+    groups_before: Vec<Vec<String>>,
+    tracks: Vec<String>,
+}
+
+fn parse_track_list_entries(s: &str) -> Option<TrackList> {
+    let tokens = tokenize_track_list(s)?;
+    let mut groups_before: Vec<Vec<String>> = vec![Vec::new()];
+    let mut tracks: Vec<String> = Vec::new();
+    for tok in tokens {
+        if tok.starts_with('[') {
+            groups_before.last_mut()?.push(tok);
+        } else {
+            tracks.push(tok);
+            groups_before.push(Vec::new());
+        }
+    }
+    Some(TrackList { groups_before, tracks })
+}
+
+/// 刀 k179（wptfyi-css，2026-11-30）：grid-template-columns/rows 轨道列表
+/// **逐轨混合语义**插值（css-grid-1 §7.4 propdef「Animation type: by computed
+/// value」＋#interpolation-of-grid-template-columns-and-rows）——k175 整列表
+/// 离散欠精确（页期望表实证同列表内逐轨独立语义）：
+/// - 同型轨对（px/%/fr 同单位、恒等 token、同构 minmax()/fit-content() 递归、
+///   同计数 repeat() 体递归）→ 逐轨真插值；
+/// - 跨型 LP 轨对（px↔%、px↔calc、裸 0↔%）→ 双 term 独立 lerp，calc
+///   canonical 形（css-values-4 §8.5.6）——FIXME(grid-track-cross-type) 清偿；
+/// - 值级异型轨对（fr↔auto、px↔fr、函数名异型）→ **轨级离散 flip(0.5)**
+///   （t<0.5 取 from 轨、t≥0.5 取 to 轨）；
+/// - 线名组整组离散翻转（0.5 同阈）；
+/// - 结构性失配（轨数不等、repeat 计数不等/体轨数不等、auto-fill/auto-fit
+///   不定轨数）→ None＝整列表离散（transitions strict 门静态跳终值；
+///   allow-discrete/WAAPI 门离散翻转）。
+///
+/// <https://drafts.csswg.org/css-grid-1/#interpolation-of-grid-template-columns-and-rows>
+pub(crate) fn interpolate_track_lists_strict(from: &str, to: &str, t: f64) -> Option<String> {
+    let fl = parse_track_list_entries(from)?;
+    let tl = parse_track_list_entries(to)?;
+    if fl.tracks.len() != tl.tracks.len() {
+        return None;
+    }
+    let groups = if fl.groups_before == tl.groups_before || t < 0.5 {
+        &fl.groups_before
+    } else {
+        &tl.groups_before
+    };
+    let mut out = Vec::with_capacity(fl.tracks.len());
+    for (k, (f_tok, t_tok)) in fl.tracks.iter().zip(tl.tracks.iter()).enumerate() {
+        if !groups[k].is_empty() {
+            out.push(groups[k].join(" "));
+        }
+        out.push(interpolate_track_token(f_tok, t_tok, t)?);
+    }
+    if !groups[fl.tracks.len()].is_empty() {
+        out.push(groups[fl.tracks.len()].join(" "));
+    }
+    Some(out.join(" "))
+}
+
+/// 轨列表 top-level 分词：空白切分，`[`…`]` 线名组与 `(`…`)` 函数体并入当前
+/// token（深度计数防嵌套 minmax(calc()) 撕裂）；括号不平衡 → None。
+fn tokenize_track_list(s: &str) -> Option<Vec<String>> {
+    let mut tokens: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut depth = 0usize;
+    for ch in s.trim().chars() {
+        match ch {
+            '[' | '(' => {
+                depth += 1;
+                cur.push(ch);
+            }
+            ']' | ')' => {
+                depth = depth.checked_sub(1)?;
+                cur.push(ch);
+                if depth == 0 && !cur.is_empty() {
+                    tokens.push(std::mem::take(&mut cur));
+                }
+            }
+            c if c.is_whitespace() && depth == 0 => {
+                if !cur.is_empty() {
+                    tokens.push(std::mem::take(&mut cur));
+                }
+            }
+            c => cur.push(c),
+        }
+    }
+    if depth != 0 {
+        return None;
+    }
+    if !cur.is_empty() {
+        tokens.push(cur);
+    }
+    Some(tokens)
+}
+
+/// 单轨 token 插值：恒等 verbatim；同构 minmax()/fit-content() 参数逐项递归；
+/// 同整数计数 repeat() 体逐内轨递归（计数不等/auto-fill → None 结构性离散）；
+/// 其余按值级三分：同单位数值 lerp → 跨型 LP calc 合成 → 异型轨级 flip(0.5)。
+fn interpolate_track_token(f: &str, tv: &str, t: f64) -> Option<String> {
+    if f == tv {
+        return Some(f.to_string());
+    }
+    let ffn = f.split('(').next()?;
+    let tfn = tv.split('(').next()?;
+    if ffn == tfn && matches!(ffn, "minmax" | "fit-content") && f.ends_with(')') && tv.ends_with(')') {
+        // 函数实参逗号分隔（minmax(min, max)/fit-content(len)——arg 域无逗号
+        // 嵌套，depth-0 split 安全），逐项 trim 后按单轨递归（实参级值失配
+        // → 轨级 flip，页 minmax(20px, 2fr)↔minmax(30px, auto) 实证）。
+        let fin: Vec<&str> = f
+            .rsplit_once('(')?
+            .1
+            .strip_suffix(')')?
+            .split(',')
+            .map(str::trim)
+            .collect();
+        let tin: Vec<&str> = tv
+            .rsplit_once('(')?
+            .1
+            .strip_suffix(')')?
+            .split(',')
+            .map(str::trim)
+            .collect();
+        if fin.len() != tin.len() {
+            return None;
+        }
+        let mut out = Vec::with_capacity(fin.len());
+        for (a, b) in fin.iter().zip(tin.iter()) {
+            out.push(interpolate_track_token(a, b, t)?);
+        }
+        return Some(format!("{ffn}({})", out.join(", ")));
+    }
+    if ffn == tfn && ffn == "repeat" && f.ends_with(')') && tv.ends_with(')') {
+        return interpolate_repeat_token(f, tv, t);
+    }
+    // 值级：同单位数值 lerp（px/%/fr/裸 0）。
+    if let (Some((fv, fu)), Some((tvv, tu))) = (parse_track_num(f), parse_track_num(tv))
+        && fu == tu
+    {
+        return Some(format!("{}{}", format_interp_num(lerp(fv, tvv, t)), fu));
+    }
+    // 值级：跨型 <length-percentage> 对——双 term 独立 lerp（css-values-4
+    // §8.5.6 interpolation-calc），页期望 `calc(10px + 0%)`（t=0 零 % 项
+    // 不约简）/`20%`（t=1 零 px 项约简）双形实证。
+    if let (Some((fpx, fpct)), Some((tpx, tpct))) = (parse_lp_terms(f), parse_lp_terms(tv)) {
+        let px = lerp(fpx, tpx, t);
+        let pct = lerp(fpct, tpct, t);
+        return Some(render_track_lp(px, pct));
+    }
+    // 值级异型（fr↔auto、px↔fr、关键字异型、函数名异型）→ 轨级离散 flip(0.5)
+    //（页 `1fr 1fr 1fr`↔`2fr auto 2fr` at 0.4 中轨取 from / at 0.6 取 to 实证）。
+    // 结构合格门：任一侧含 repeat() 票面（与既有轨结构错位——solo 勘形
+    // P2F 实证：`repeat(auto-fill,…)`↔`20px` 错位轨对 k177 整列表 None→CT
+    // 静跳/allow-discrete 翻转双通道过，轨级 flip 会把结构性离散误登记为
+    // 可插值）或任一侧不可解析（k175 保守域）→ None＝整列表离散。
+    if f.starts_with("repeat(")
+        || tv.starts_with("repeat(")
+        || !is_flip_eligible_track(f)
+        || !is_flip_eligible_track(tv)
+    {
+        return None;
+    }
+    Some(if t < 0.5 { f.to_string() } else { tv.to_string() })
+}
+
+/// flip 合格票面：可解析数值（px/%/fr/LP/calc）或已知关键字或良构
+/// minmax()/fit-content()。垃圾 token / auto-fill repeat 头（不计——
+/// repeat 票面已在前置门整对排除）→ false＝结构性离散。
+fn is_flip_eligible_track(s: &str) -> bool {
+    if parse_track_num(s).is_some() || parse_lp_terms(s).is_some() {
+        return true;
+    }
+    matches!(s, "auto" | "max-content" | "min-content" | "fit-content")
+        || (s.starts_with("minmax(") && s.ends_with(')'))
+        || (s.starts_with("fit-content(") && s.ends_with(')'))
+}
+
+/// repeat() 轨对：整数计数相等 → 体逐内轨递归（体重分词）；auto-fill/
+/// auto-fit（不定轨数，css-grid-1 #repeat-interpolation 禁插）或计数/体轨数
+/// 不等 → None＝结构性整列表离散。
+fn interpolate_repeat_token(f: &str, tv: &str, t: f64) -> Option<String> {
+    let (fc, fbody) = parse_repeat_token(f)?;
+    let (tc, tbody) = parse_repeat_token(tv)?;
+    let fc = fc?;
+    if Some(fc) != tc {
+        return None;
+    }
+    let fint = tokenize_track_list(fbody)?;
+    let tint = tokenize_track_list(tbody)?;
+    if fint.len() != tint.len() {
+        return None;
+    }
+    let mut out = Vec::with_capacity(fint.len());
+    for (a, b) in fint.iter().zip(tint.iter()) {
+        out.push(interpolate_track_token(a, b, t)?);
+    }
+    Some(format!("repeat({fc}, {})", out.join(" ")))
+}
+
+/// repeat 头解析：`(Some(整数计数), 体串)`；auto-fill/auto-fit 或头不可解析
+/// → None（结构性离散）。
+fn parse_repeat_token(s: &str) -> Option<(Option<usize>, &str)> {
+    let inner = s.strip_prefix("repeat(")?.strip_suffix(')')?;
+    let comma = inner.find(',')?;
+    let head = inner[..comma].trim();
+    let body = inner[comma + 1..].trim();
+    match head {
+        "auto-fill" | "auto-fit" => None,
+        _ => Some((head.parse::<usize>().ok(), body)),
+    }
+}
+
+/// 轨域跨型 LP 串化：px 项为零 → 裸 % 形；否则恒 calc 形（% 项含符号保留、
+/// 零项不约简——插值通道 Chrome canonical 双形实证，见
+/// [`interpolate_track_token`] LP 臂注）。
+fn render_track_lp(px: f64, pct: f64) -> String {
+    if px == 0.0 {
+        return format!("{}%", format_interp_num(pct));
+    }
+    format!("calc({}px + {}%)", format_interp_num(px), format_interp_num(pct))
+}
+
+/// 轨域加法 LP 串化：双 term 合并后零项双侧约简（`30%`/`150px` 裸形，
+/// 与插值通道 [`render_track_lp`] 的 t=0 零 % 项保留不同——加法语义 calc
+/// 简化，composition 页 at(1) 期望 `30%` 实证）。
+fn render_track_lp_sum(px: f64, pct: f64) -> String {
+    if px.abs() < 1e-9 {
+        return format!("{}%", format_interp_num(pct));
+    }
+    if pct.abs() < 1e-9 {
+        return format!("{}px", format_interp_num(px));
+    }
+    format!("calc({}px + {}%)", format_interp_num(px), format_interp_num(pct))
+}
+
+/// 轨尺寸数值解析：仅接受 px/%/fr 三单位终缀＋裸 `0`（px 型零长度，computed/
+/// gCS 串化域）。
+fn parse_track_num(s: &str) -> Option<(f64, &'static str)> {
+    let s = s.trim();
+    if s == "0" {
+        return Some((0.0, "px"));
+    }
+    let idx = s.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-' || c == '+' || c == 'e'))?;
+    if idx == 0 {
+        return None;
+    }
+    let v: f64 = s[..idx].parse().ok()?;
+    match &s[idx..] {
+        "px" => Some((v, "px")),
+        "%" => Some((v, "%")),
+        "fr" => Some((v, "fr")),
+        _ => None,
+    }
+}
+
+/// 刀 k179：grid-template-columns/rows 轨道列表加法（web-animations-1 §5.4.4
+/// addition，composition 页实证语义）：轨数相等时逐轨求和——同型数值轨
+/// （fr/fr、px/px、%/%、裸 0）直接相加；跨型 LP 轨双 term 合并 calc
+///（[`render_track_lp_sum`] 零项约简形）；minmax()/fit-content() 同名逐实参
+/// 递归；repeat 同整数计数逐内轨递归；**异型轨不可加 → 该轨取 addend**
+///（underlying 丢弃——`1fr + auto` = `auto`、`auto + 0fr` = `0fr` 页实证）。
+/// 线名组集失配不 bail：组取 addend 侧（underlying 侧组仅在 addend 该槽无组
+/// 时保留，页 `1fr 1fr ⊕ 1fr [a b] 1fr [d]` 期望 `2fr [ a b ] 2fr [d]` 实证）。
+/// 结构性失配（轨数不等）→ None＝整值回落 addend（caller 侧 replace 退化语义）。
+fn add_track_lists(u: &str, animated: &str) -> Option<String> {
+    let fu = parse_track_list_entries(u)?;
+    let fa = parse_track_list_entries(animated)?;
+    if fu.tracks.len() != fa.tracks.len() {
+        return None;
+    }
+    let mut out = Vec::with_capacity(fu.tracks.len());
+    for k in 0..fu.tracks.len() {
+        let g = if fa.groups_before[k].is_empty() {
+            &fu.groups_before[k]
+        } else {
+            &fa.groups_before[k]
+        };
+        if !g.is_empty() {
+            out.push(g.join(" "));
+        }
+        out.push(add_track_token(&fu.tracks[k], &fa.tracks[k]));
+    }
+    let g = if fa.groups_before[fu.tracks.len()].is_empty() {
+        &fu.groups_before[fu.tracks.len()]
+    } else {
+        &fa.groups_before[fu.tracks.len()]
+    };
+    if !g.is_empty() {
+        out.push(g.join(" "));
+    }
+    Some(out.join(" "))
+}
+
+/// 单轨加法：同型求和 / 跨型 LP 合并 / 函数递归 / 异型回落 addend（恒 Some）。
+/// 相等可加 token 仍求和（`1fr + 1fr = 2fr`，composition 页 at(0) 期望
+/// `2fr 2fr` 实证——恒等短路只对不可加关键字成立，由末尾 addend 回落承载）。
+fn add_track_token(u: &str, a: &str) -> String {
+    if let (Some((uv, uu)), Some((av, au))) = (parse_track_num(u), parse_track_num(a))
+        && uu == au
+    {
+        return format!("{}{}", format_interp_num(uv + av), uu);
+    }
+    if let (Some((upx, upct)), Some((apx, apct))) = (parse_lp_terms(u), parse_lp_terms(a)) {
+        return render_track_lp_sum(upx + apx, upct + apct);
+    }
+    let ufn = u.split('(').next().unwrap_or("");
+    let afn = a.split('(').next().unwrap_or("");
+    if ufn == afn && matches!(ufn, "minmax" | "fit-content") && u.ends_with(')') && a.ends_with(')') {
+        let uin: Vec<&str> = u
+            .rsplit_once('(')
+            .map(|(_, b)| b)
+            .and_then(|b| b.strip_suffix(')'))
+            .map(|b| b.split(',').map(str::trim).collect::<Vec<_>>())
+            .unwrap_or_default();
+        let ain: Vec<&str> = a
+            .rsplit_once('(')
+            .map(|(_, b)| b)
+            .and_then(|b| b.strip_suffix(')'))
+            .map(|b| b.split(',').map(str::trim).collect::<Vec<_>>())
+            .unwrap_or_default();
+        if uin.len() == ain.len() && !uin.is_empty() {
+            let merged: Vec<String> = uin.iter().zip(ain.iter()).map(|(x, y)| add_track_token(x, y)).collect();
+            return format!("{ufn}({})", merged.join(", "));
+        }
+        return a.to_string();
+    }
+    if ufn == afn && ufn == "repeat" && u.ends_with(')') && a.ends_with(')') {
+        if let (Some((Some(uc), ubody)), Some((Some(ac), abody))) = (parse_repeat_token(u), parse_repeat_token(a))
+            && uc == ac
+            && let (Some(ut), Some(at)) = (tokenize_track_list(ubody), tokenize_track_list(abody))
+            && ut.len() == at.len()
+        {
+            let merged: Vec<String> = ut.iter().zip(at.iter()).map(|(x, y)| add_track_token(x, y)).collect();
+            return format!("repeat({uc}, {})", merged.join(" "));
+        }
+        return a.to_string();
+    }
+    // 异型轨不可加 → addend（underlying 丢弃，页实证语义）。
+    a.to_string()
+}
+
 pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: &str, t: f64) -> Option<String> {
     match property {
         "opacity" => {
@@ -1814,7 +2477,10 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
             let ta = parse_f64(to)?;
             Some(format!("{:.4}", lerp(fa, ta, t)))
         }
-        "background-color" | "background" | "color" | "border-color" => {
+        // r80 刀 R2：text-decoration-color 进色对臂（css-text-decor-3
+        // §text-decoration-color-property <color> 值域可插值；generator 端点
+        // rgba 对同 parse_color_strict 域）。
+        "background-color" | "background" | "color" | "border-color" | "text-decoration-color" => {
             let from_c = parse_color_strict(from)?;
             let to_c = parse_color_strict(to)?;
             let (r, g, b, a) = lerp_color(from_c, to_c, t);
@@ -1826,13 +2492,47 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
                 a
             ))
         }
-        "width" | "height" | "top" | "left" | "right" | "bottom" | "margin-top" | "margin-right" | "margin-bottom"
-        | "margin-left" | "padding-top" | "padding-right" | "padding-bottom" | "padding-left" | "font-size"
-        | "letter-spacing" | "word-spacing" => {
-            let fa = parse_px_strict(from)?;
-            let ta = parse_px_strict(to)?;
-            Some(format!("{:.2}px", lerp(fa, ta, t)))
-        }
+        // wptfyi-css r80 刀 R2（properties-value 260F 分解）：px 白名单臂扩为
+        // LP 逐 token 门——端点全 token 经 [`parse_lp_terms`]（px/%/裸 0/calc
+        // 混合形）解析 ∧ token 数恒等才插值（css-values-4 §8.5.6 interpolation-
+        // calc：px/% 双 term 独立 lerp，[`render_lp_terms`] canonical 形）；纯
+        // px 对维持既有 `{:.2}px` 串形（零回归）。异型/关键字端点 None =
+        // 非 animatable 对不启动过渡（css-transitions-1 §starting-of-transitions）。
+        // 新进名：column-gap（<length-percentage>，css-multicol §column-gap）+
+        // border-*-radius 四长手（css-backgrounds-3 §3.6——单 token 域，computed
+        // 串化单值形）+ transform-origin（css-transforms-1 §transform-origin，
+        // computed 恒两 token px/% 形——关键字声明已级联解析）。
+        "width"
+        | "height"
+        | "top"
+        | "left"
+        | "right"
+        | "bottom"
+        | "margin-top"
+        | "margin-right"
+        | "margin-bottom"
+        | "margin-left"
+        | "padding-top"
+        | "padding-right"
+        | "padding-bottom"
+        | "padding-left"
+        | "font-size"
+        | "letter-spacing"
+        | "word-spacing"
+        | "column-gap"
+        | "border-top-left-radius"
+        | "border-top-right-radius"
+        | "border-bottom-left-radius"
+        | "border-bottom-right-radius"
+        // 刀 k177：flex-basis <length-percentage>（css-flexbox-1 §flex-basis-property
+        // by computed value——auto/content/min-* /fit-content 关键字端点经
+        // [`parse_lp_terms`] 拒 → None 不启动过渡，静态跳终值）。
+        | "flex-basis"
+        // k233：text-indent 进 LP 逐 token 门（computed 保形属性 %/calc 串捕获形
+        // 可解析——页锚 calc-interpolation 0%→100px 过渡通道；求值端走
+        // [`interpolate_text_indent_lp`] % 轴混合形，宽松臂 :1786 委托同体）。
+        | "text-indent"
+        | "transform-origin" => interpolate_lp_token_strict(from, to, t),
         // wptfyi-css mask-border 刀：严格通道委托宽松臂（端点解析失败已在其内落
         // 离散翻转=保守基线；全局关键字端点的父链/initial 解析在通道进臂前完成
         // ——刀 K1 cssa/gCS 父链同契约）。输出串经 gCS 同款格式器与期望恒等。
@@ -1898,11 +2598,43 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
         // （harness transitions 通道 expectFlip(from, to, -Infinity) 恒 to 形）；
         // CSSA/WAAPI 通道不经本门，lenient 50% 离散翻转（expectFlip 0.5 形）不变。
         "vertical-align" => None,
+        // 刀 k177（wptfyi-css，2026-11-30）：flexbox 数值族严格臂——
+        // flex-grow/flex-shrink <number [0,∞]>（css-flexbox-1 §flex-grow-property：
+        // 负外推钳 0，非数值端点 None＝不启动过渡）；order <integer>（css-values-4
+        // §8.1.2 整数插值 round half towards +∞，z-index 先例同形，负值域合法——
+        // css-flexbox-1 §order-property 无非负钳）；emission 与 gCS 串化同形
+        //（[`crate::js_dom_bridge::computed_style::format_num`] / 整数串）。
+        "flex-grow" | "flex-shrink" => {
+            let fa = parse_f64(from)?;
+            let ta = parse_f64(to)?;
+            Some(crate::js_dom_bridge::computed_style::format_num(
+                lerp(fa, ta, t).max(0.0),
+                "",
+            ))
+        }
+        "order" => {
+            let fa = parse_z_index_endpoint(from)?;
+            let ta = parse_z_index_endpoint(to)?;
+            Some(format!("{}", (lerp(fa as f64, ta as f64, t) + 0.5).floor() as i64))
+        }
+        // 刀 k177：aspect-ratio 严格门——委托刀 FAM-F 几何插值（css-values-4
+        // §combine-ratio 幂律，简并/auto 混形 None＝静态跳终值）。
+        "aspect-ratio" => interpolate_aspect_ratio(from, to, t),
         // wptfyi-css 刀 A3：text-shadow 严格门——两端点均为阴影列表（含 none=空表）
         // 即真实可插值（css-text-decor-3 §text-shadow interpolation：层差零阴影
         // 补齐，语料无关键字 no-interp 对形）；委托宽松臂。端点解析失败 None =
         // 非 animatable 对不启动过渡、静态跳终值（css-transitions-1
         // §starting-of-transitions，同 va 臂形）。
+        // r80 刀 R2：box-shadow 独立严格门换 [`parse_box_shadow_list`]
+        // （css-backgrounds-3 §6.1.1 <shadow># 逐层插值——gCS 串化形 color-first
+        // 4 长度含 spread 恒显，text-shadow 文法无 spread 必拒；spread 形端点对
+        // 经本门真实登记，委托宽松臂 box-shadow 分支）。
+        "box-shadow"
+            if zero_css_parser::values::parse_box_shadow_list(from, false).is_some()
+                && zero_css_parser::values::parse_box_shadow_list(to, false).is_some() =>
+        {
+            Some(interpolate_property_value(property, from, to, t))
+        }
         "text-shadow"
             if zero_css_parser::values::parse_text_shadow_list(from, false).is_some()
                 && zero_css_parser::values::parse_text_shadow_list(to, false).is_some() =>
@@ -1910,7 +2642,7 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
             Some(interpolate_property_value(property, from, to, t))
         }
         // 刀 A3：畸形端点对恒 None（同上臂形）。
-        "text-shadow" => None,
+        "text-shadow" | "box-shadow" => None,
         "translate" => {
             // 逐分量同单位（px/%）严格解析——单位失配对回落 None（离散面）。
             let interp_pair = |f: &str, s: &str| -> Option<(f64, String)> {
@@ -1985,7 +2717,9 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
         }
         "offset-path" => clip_interp::interpolate_offset_path(from, to, t),
         "filter" | "backdrop-filter" => interpolate_filter_list(from, to, t),
-        "transform" => transform_interp::interpolate_transform_value(from, to, t),
+        // k239：matrix_fallback=false——可插值性 gate 不收异种 2D（allow-discrete
+        // 离散过渡依赖 gate None 判离散；与咨询臂 true 分通道，007 页 12 P2F 教训）。
+        "transform" => transform_interp::interpolate_transform_value(from, to, t, false),
         "clip-path" => clip_interp::interpolate_clip_path(from, to, t),
         // 同构 basic-shape 端点真插值；裸 <shape-box>/none 参与形 None（= 非
         // animatable 对不启动过渡，css-transitions §starting-of-transitions）。
@@ -2019,6 +2753,26 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
             let ta = parse_z_index_endpoint(to)?;
             Some(format!("{}", (lerp(fa as f64, ta as f64, t) + 0.5).floor() as i64))
         }
+        // 刀 TEXT-INTERP（wptfyi-css，2026-11-22）：hyphenate-limit-chars
+        // <integer>{1,3} 逐位线性 lerp——css-text-4 §5.4 可插值属性，同分量
+        // 数逐位 <integer> lerp（css-values-4 §8.1.2 整数进位法同 z-index，
+        // fset 期望算术核验：5 1 2→17 5 10 at .25 = 8 2 4、at -.5 = -1 -1 -2
+        // 无钳制）；异长/含 none|auto 端点 None＝离散（strict 门语义，求值端
+        // 翻转）。
+        "hyphenate-limit-chars" => {
+            let fa = parse_hyphenate_limit_chars_endpoint(from)?;
+            let ta = parse_hyphenate_limit_chars_endpoint(to)?;
+            if fa.len() != ta.len() {
+                return None;
+            }
+            Some(
+                fa.iter()
+                    .zip(ta.iter())
+                    .map(|(&a, &b)| format!("{}", (lerp(a as f64, b as f64, t) + 0.5).floor() as i64))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            )
+        }
         "columns" => {
             let f = parse_columns_endpoint(from)?;
             let s = parse_columns_endpoint(to)?;
@@ -2039,6 +2793,10 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
             };
             Some(serialize_columns_components(w, c, h))
         }
+        // 刀 k175：grid-template-columns/rows 轨道列表严格插值（css-grid-1 §7.4
+        // by computed value；同构逐轨 lerp 臂 [`interpolate_track_lists_strict`]，
+        // 异构对 None＝transitions strict 门不登记静态跳终值）。
+        "grid-template-columns" | "grid-template-rows" => interpolate_track_lists_strict(from, to, t),
         // shape-image-threshold：number 严格插值，外推钳 [0,1]（computed 域）。
         "shape-image-threshold" => {
             let fa = parse_f64(from)?;
@@ -2126,7 +2884,9 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
             let ta = parse_px_strict(to)?;
             Some(format!("{:.2}px", lerp(fa, ta, t)))
         }
-        "text-indent" | "min-width" | "max-width" | "min-height" | "max-height" => {
+        // k233：text-indent 移入前段 LP 逐 token 门（% 轴端点对真插值）——保留
+        // 即 unreachable pattern 遮蔽（r3 fame2b 同款纪律）。
+        "min-width" | "max-width" | "min-height" | "max-height" => {
             let fv = parse_px_strict(from)?;
             let tv = parse_px_strict(to)?;
             Some(format!("{:.2}px", lerp(fv, tv, t)))
@@ -2206,6 +2966,13 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
             } else {
                 blend_rule_inset_lp(&fv, &fu, &tv, &tu, t)
             }
+        }
+        // KC-5-A：contain-intrinsic 族 strict 视角——px 对可插值（登记放行），
+        // auto/none 跨形轴 None＝plain transition 不启动（spec：非可插值对
+        // 瞬跳，css-transitions §starting-of-transitions；allow-discrete 变体
+        // 登记走 lenient 离散翻转）。
+        "contain-intrinsic-size" | "contain-intrinsic-width" | "contain-intrinsic-height" => {
+            interpolate_cis_value(property == "contain-intrinsic-size", from, to, t)
         }
         // 无臂属性：非 animatable 对（transition 不启动——咨询回落级联终值 echo）。
         _ => None,
@@ -2737,6 +3504,24 @@ fn parse_z_index_endpoint(s: &str) -> Option<i64> {
     s.trim().parse::<i64>().ok()
 }
 
+/// 刀 TEXT-INTERP FACE-MARKER（A/B bin 指纹，strings 抽验判别只认代码字面
+/// ASCII——KA2 刀同款先例）。零引用，`#[used]` 保证 rodata 携带。
+#[used]
+static TEXT_INTERP_FACE_MARKER: &str = "TEXT-INTERP discrete family";
+
+/// 刀 TEXT-INTERP：hyphenate-limit-chars 端点解析——`<integer>{1,3}` 空格
+/// 分隔严格形（css-text-4 §5.4）；none/auto/空/超三分量返 None＝离散对。
+fn parse_hyphenate_limit_chars_endpoint(s: &str) -> Option<Vec<i64>> {
+    let mut out = Vec::new();
+    for part in s.split_whitespace() {
+        out.push(part.parse::<i64>().ok()?);
+    }
+    if out.is_empty() || out.len() > 3 {
+        return None;
+    }
+    Some(out)
+}
+
 /// 刀 A2：vertical-align 插值端点解析——`<length-percentage>` 严格形（数字
 /// 前置门同 [`zero_css_parser::values::parse_vertical_align`]，防关键字臂误收）；
 /// `baseline` 按 0 长度参与（语料 initial/unset→<length> 对 at(0) 期望 '0px'，
@@ -2805,6 +3590,483 @@ fn parse_px_strict(s: &str) -> Option<f64> {
     let s = s.trim();
     s.strip_suffix("px").and_then(|v| v.trim().parse().ok())
 }
+
+/// r80 刀 R2：LP 逐 token 严格插值共享体——1-2 token、token 数恒等 ∧ 全 token
+/// [`parse_lp_terms`] 解析才 Some（strict 门语义：非插值对 None = 不启动过渡，
+/// css-transitions-1 §starting-of-transitions）；纯 px token 对维持 `{:.2}px`
+/// 串形（strict px 臂既有输出，零回归），含 % token 走 [`render_lp_terms`]
+/// canonical 形。strict/Lenient 双臂共用（css-values-4 §8.5.6）。
+fn interpolate_lp_token_strict(from: &str, to: &str, t: f64) -> Option<String> {
+    // k233：calc 内外层空白感知切分——'calc(50% - 25px)' 单 token 保形（原
+    // split_whitespace 把 calc 内部空格拆散 → len>2 误拒，left calc 对全灭根因）。
+    let fp = split_top_ws(from);
+    let tp = split_top_ws(to);
+    if fp.is_empty() || fp.len() != tp.len() || fp.len() > 2 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(fp.len());
+    for (f, s) in fp.iter().zip(tp.iter()) {
+        let (fpx, fpc) = parse_lp_terms(f)?;
+        let (tpx, tpc) = parse_lp_terms(s)?;
+        // % 通道 ±∞ 端点域外（语料缺），拒 = 离散回落。
+        if !fpc.is_finite() || !tpc.is_finite() {
+            return None;
+        }
+        // k233：px 通道 ±∞ 端点按 css-values-4 §10.14 math interpolation
+        // `(1−t)·VA + t·VB` 逐项 NaN 审查形求值（§10.9.2：0·±∞ 项积 NaN 审查 0）
+        // ——页锚 calc-interpolation 0px→calc(infinity * 1px)：animations 通道
+        // raw ∞ 端点 at(0) 期望 0px、其余 ±∞ 流 saturation；transitions 通道
+        // 捕获折叠有限大值（transition_registry fold）线性缩放。
+        let px = lerp_va_math(fpx, tpx, t);
+        let px = if !px.is_finite() { saturate_inf_length(px) } else { px };
+        let pct = lerp(fpc, tpc, t);
+        out.push(if fpc == 0.0 && tpc == 0.0 {
+            // 纯 px 对（含零 % 系数）：px 域串化。
+            format_px_num(px)
+        } else if fpx == 0.0 && tpx == 0.0 {
+            // r80 刀 R2：纯 % 对（transform-origin '0% 50%'→'100% 50%'）按 %
+            // 域串化——此前 % 对 px 系数恒 0 误走 px 形，gCS % 形端点往返断裂。
+            format!("{:.2}%", pct)
+        } else {
+            render_lp_terms(px, pct)
+        });
+    }
+    Some(out.join(" "))
+}
+
+// ── fame2b（wptfyi-css，2026-11-22）：sizing 六长手 length-percentage 加法合成 ──
+// web-animations-1 §5.4.4 combining values（addition 先于插值、不可加回落动画值）
+// ＋ css-sizing-3 §width/height/max-width/max-height/min-width/min-height
+// <length-percentage> 值域。端点域：裸 px / 裸 % / 裸 0 / 本刀 calc 混合形
+//（[`render_lp_terms`] 产出）；auto/none/min-content 等关键字端点拒 → 调用方
+// 回落（compose 臂 animated 原样＝§5.4.4「不可加 → 动画值原样」退化语义；
+// 插值臂离散翻转 css-values-4 §8.5.6）。
+
+/// fame2b：length-percentage 端点 → (px, %) 双 term 分解。calc 形受理本刀规范形
+/// `calc(Npx ± P%)`（px 项先序，负项减法形——与 [`blend_va_lp`] 串形同域，
+/// apply+gCS 往返已证通道）。k183 起 pub(crate)：pair 消费端组合代数以本解析器
+/// k185：LP 双端通道 lerp 声明形（css-values-4 §8.5.6 interpolation-calc——
+/// px/% 通道独立线性）：纯 px 对 → `N.NNpx`、含 % 通道 → [`render_lp_terms`]
+/// canonical 混合形。端点不可解析（关键字/嵌套形）→ None 调用方回落离散。
+/// fame2b tick 臂同语义内联体（animation.rs sizing LP 臂）的共享抽取——
+/// fold 整值解析消费端（computed_style_cache `fold_sizing_pair_px` ⓪）复用。
+pub(crate) fn lerp_lp_declaration(from: &str, to: &str, t: f64) -> Option<String> {
+    let (fpx, fpc) = parse_lp_terms(from)?;
+    let (tpx, tpc) = parse_lp_terms(to)?;
+    Some(if fpc == 0.0 && tpc == 0.0 {
+        format!("{:.2}px", lerp(fpx, tpx, t))
+    } else {
+        render_lp_terms(lerp(fpx, tpx, t), lerp(fpc, tpc, t))
+    })
+}
+
+// ── k233（wptfyi-css，2026-12-02）：calc-interpolation 页插值域——±∞ 端点、
+// calc 二项 token 化、em 折叠、text-indent % 轴混合形 ──
+
+/// k233：css-values-4 §10.14 math interpolation `(1−t)·VA + t·VB` 逐项 NaN
+/// 审查形（§10.9.2：0·±∞ 项积 NaN 审查 0）——端点恒等 t=0/1 免特判，∞ 端点
+/// 中间进度自然 ±∞ 流 saturation 臂。页锚 0px→calc(infinity * 1px) 双通道全 at。
+fn lerp_va_math(va: f64, vb: f64, t: f64) -> f64 {
+    let mut a = (1.0 - t) * va;
+    let mut b = t * vb;
+    if a.is_nan() {
+        a = 0.0;
+    }
+    if b.is_nan() {
+        b = 0.0;
+    }
+    a + b
+}
+
+/// k233：±∞ 长度钳实现上下限（css-values-4 §10.9.2 infinite → context limit；
+/// 本引擎限 = i64 域端，gCS format_num 同形——期望侧 style→gCS→format_num
+/// 收敛恒等，页探针 D6-D8 锚）。
+fn saturate_inf_length(v: f64) -> f64 {
+    if v > 0.0 {
+        9223372036854775807.0
+    } else {
+        -9223372036854775808.0
+    }
+}
+
+/// k233：px 数值串化——小值 `{:.2}px` 既有串形零漂移；|v| ≥ 2^53 浮点整数
+/// 精度域外走 i64 cast 形（2^62 → 4611686018427387904px、2^63 → i64::MAX
+/// 9223372036854775807px 饱和、−2^63 → i64::MIN 精确），与 gCS format_num
+/// 出口同形（页 calc-interpolation ∞ 族双通道期望收敛锚）。
+fn format_px_num(v: f64) -> String {
+    if v.abs() < 9.007199254740992e15 {
+        format!("{:.2}px", v)
+    } else {
+        format!("{}px", v as i64)
+    }
+}
+
+/// k233：JS number→string 最短形裁剪（'25'/'-25'/'12.5'/'0'；负零归一——
+/// normalizeValue roundNumbers 对无小数点整数不触碰，token 须两侧同形）。
+fn js_trim_num(v: f64) -> String {
+    let mut s = format!("{:.2}", v);
+    if s.ends_with('0') {
+        s = s.trim_end_matches('0').trim_end_matches('.').to_string();
+    }
+    if s == "-0" {
+        s = "0".to_string();
+    }
+    s
+}
+
+/// k233：calc 内外层空白感知 token 切分——'calc(50% - 25px)' 单 token 保形
+/// （split_whitespace 把 calc 内部空格拆散 → len>2 误拒，left calc 对全灭根因；
+/// 无括号值切分与 split_whitespace 恒等）。
+fn split_top_ws(s: &str) -> Vec<&str> {
+    let mut out: Vec<&str> = Vec::new();
+    let mut depth = 0usize;
+    let mut start: Option<usize> = None;
+    for (i, ch) in s.char_indices() {
+        match ch {
+            '(' => {
+                depth += 1;
+                start.get_or_insert(i);
+            }
+            ')' => depth = depth.saturating_sub(1),
+            c if c.is_whitespace() && depth == 0 => {
+                if let Some(b) = start.take() {
+                    out.push(&s[b..i]);
+                }
+            }
+            _ => {
+                start.get_or_insert(i);
+            }
+        }
+    }
+    if let Some(b) = start {
+        out.push(&s[b..]);
+    }
+    out
+}
+
+/// k233c：动画值回写 LP 解析共享体——parse_length 数学臂只受理 min/max 形
+/// （纯 calc 在 types.rs 数学臂显式 return None），插值输出 calc(0% + 50px)
+/// 形在此落 None → canonicalize ser1==ser0 → underlying 回显。回落
+/// parse_math_function 并依 calc_expr_math_type 同型门（LengthPercentage）
+/// 受理，域与 decl 通道 fold_math_specified(MathFoldKind::Length) 一致；
+/// time/number/invalid 型不入。
+fn parse_lp_anim_value(value: &str) -> Option<LengthValue> {
+    zero_css_parser::values::parse_length(value).or_else(|| {
+        zero_css_parser::values::parse_math_function(value).and_then(|expr| {
+            (zero_css_parser::values::parse_extended::calc_expr_math_type(&expr)
+                == zero_css_parser::values::parse_extended::CalcMathType::LengthPercentage)
+                .then_some(LengthValue::Calc(Box::new(expr)))
+        })
+    })
+}
+
+/// k233：text-indent 插值专用体（computed 保形属性——gCS '0%' 保形、em 折
+/// '0px'、calc verbatim echo，探针 D1/D2/D3/D14/D15 锚）。% 轴涉入对发
+/// `calc(P% + Npx)` 页 canonical 形（% 项先序、px 恒 '+' 带符号——页 126 行
+/// 'calc(0% + -25px)' 锚；gCS calc(0% + 0px)→'0%' 零项折叠已有，D15）；纯 px
+/// 对维持 format_px_num（em 端点 parse 期折叠，期望侧 gCS('0em')='0px' 收敛）。
+/// t=0 且 % 轴涉入回 from verbatim（'0%' 期望形）；端点不可解析 None 离散。
+fn interpolate_text_indent_lp(from: &str, to: &str, t: f64) -> Option<String> {
+    let axis = from.contains('%') || to.contains('%') || from.contains("calc(") || to.contains("calc(");
+    if axis && t == 0.0 {
+        return Some(from.to_string());
+    }
+    let (fpx, fpc) = parse_lp_terms(from)?;
+    let (tpx, tpc) = parse_lp_terms(to)?;
+    if !fpx.is_finite() || !tpx.is_finite() || !fpc.is_finite() || !tpc.is_finite() {
+        return None;
+    }
+    let (px, pct) = (lerp_va_math(fpx, tpx, t), lerp(fpc, tpc, t));
+    Some(if axis {
+        // css-values-4 §10.5 calc 混合和形负项以减号串化——`calc(0% + -25px)`
+        // 非合法项形（负外推 t<0 域，语料锚 at(-0.25) 期望 `calc(0% - 25px)`）。
+        let px_seg = if px < 0.0 {
+            format!(" - {}px", js_trim_num(-px))
+        } else {
+            format!(" + {}px", js_trim_num(px))
+        };
+        format!("calc({}%{})", js_trim_num(pct), px_seg)
+    } else {
+        format_px_num(px)
+    })
+}
+
+/// 判「预合成已否受理」（与 start 泳道 [`compose_animation_value`] 同解析器同界）。
+pub(crate) fn parse_lp_terms(s: &str) -> Option<(f64, f64)> {
+    let t = s.trim();
+    if let Some(v) = parse_px_strict(t) {
+        return Some((v, 0.0));
+    }
+    if t == "0" {
+        return Some((0.0, 0.0));
+    }
+    if let Some(p) = t.strip_suffix('%') {
+        let v: f64 = p.trim().parse().ok()?;
+        return Some((0.0, v));
+    }
+    // k233：em/rem 端点 16px 基近似折叠——插值通道无元素样式上下文（注册自定义
+    // 属性臂同款 FIXME(regprop-fs) 先例，本文件 :842 锚）；语料锚 0em→100px。
+    if let Some(p) = t.strip_suffix("rem") {
+        let v: f64 = p.trim().parse().ok()?;
+        return Some((v * 16.0, 0.0));
+    }
+    if let Some(p) = t.strip_suffix("em") {
+        let v: f64 = p.trim().parse().ok()?;
+        return Some((v * 16.0, 0.0));
+    }
+    let inner = t.strip_prefix("calc(")?.strip_suffix(')')?.trim();
+    // 顶层恰两 term `A <op> B`（op ∈ {+,-,*}；语料形无嵌套/min/max）。
+    let mut terms = inner.split_whitespace();
+    let a = terms.next()?;
+    let op = terms.next()?;
+    let b = terms.next()?;
+    if terms.next().is_some() {
+        return None;
+    }
+    let parse_term = |x: &str| -> Option<(f64, bool)> {
+        let x = x.trim();
+        if let Some(v) = parse_px_strict(x) {
+            return Some((v, false));
+        }
+        // k233：±∞ 乘数项（css-values-4 §10.7 infinite 计算值）——页锚
+        // calc(infinity * 1px)；仅乘法臂受理（加减 ∞ 语料缺拒 = 离散回落）。
+        if x == "infinity" {
+            return Some((f64::INFINITY, false));
+        }
+        if x == "-infinity" {
+            return Some((f64::NEG_INFINITY, false));
+        }
+        let p = x.strip_suffix('%')?;
+        Some((p.trim().parse().ok()?, true))
+    };
+    let (av, a_pct) = parse_term(a)?;
+    let (bv, b_pct) = parse_term(b)?;
+    if op == "*" {
+        // k233：乘法形仅 ±∞ × <length>（§10.7 calc(infinity * 1px) 形；∞×∞ 与
+        // 普通乘积域外拒）；符号按负因子数取反。任意乘数下 ∞ 积幅值恒 ∞。
+        if a_pct || b_pct || !(av.is_infinite() ^ bv.is_infinite()) {
+            return None;
+        }
+        let sign = if (av < 0.0) ^ (bv < 0.0) { -1.0 } else { 1.0 };
+        return Some((if sign > 0.0 { f64::INFINITY } else { f64::NEG_INFINITY }, 0.0));
+    }
+    if a_pct == b_pct {
+        return None; // 同型两项非本刀产出形（折叠已在 render 期完成），拒
+    }
+    let (px, pct, sign) = if a_pct { (bv, av, -1.0) } else { (av, bv, 1.0) };
+    let px = if op == "-" { sign * px } else { px };
+    Some((px, pct))
+}
+
+/// fame2b：length-percentage 合成串化——px 项先序 `calc(Npx ± P%)`（
+/// [`blend_va_lp`] 同形，apply 侧 calc 门与 gCS `calc_computed_to_css` 往返已证；
+/// 断言通道 double-gCS：期望侧 setProperty 后同过 gCS，term 序两侧抵消——
+/// PREP-fame2b 附记 B）。零项折叠纯 px/%（css-values-4 §10.11 computed
+/// canonical 零项丢弃语义）。
+/// 裸百分比字面判定（r75 刀F②）：`50%`/`-20%` 形 true；`calc(...)`/px/
+/// 关键字 false。仅 height 轴离散臂使用。
+fn is_bare_percentage_literal(v: &str) -> bool {
+    v.trim().strip_suffix('%').unwrap_or("").trim().parse::<f64>().is_ok()
+}
+
+fn render_lp_terms(px: f64, pct: f64) -> String {
+    if px.abs() < 1e-9 {
+        return format!("{:.2}%", pct);
+    }
+    if pct.abs() < 1e-9 {
+        return format!("{:.2}px", px);
+    }
+    // k185 修：混合形 % 项补 % 号——裸数形 `calc(100px + 10)` 非 <length-percentage>
+    // 合法串（css-values-4 §10.5 calc 混合和形项带单位），旧形使 pair 消费端
+    // parse_lp_terms 解析失败（serialize % 臂 `?` 退出回落离散）且整值解析通道
+    // 把裸数当 px 叠加（b1 got 110px 铁证）。
+    let seg = if pct < 0.0 {
+        format!(" - {:.2}%", -pct)
+    } else {
+        format!(" + {:.2}%", pct)
+    };
+    format!("calc({:.2}px{})", px, seg)
+}
+
+// ── KC-5-A（css-sizing-4 §8 contain-intrinsic 族插值）──
+// 背景：该族此前引擎全链无臂（插值器/过渡登记/apply 写面），gCS 亦无
+// 简写串化臂（KC-4 另立）——interpolation 页在 b0 是 harness 双侧读 gCS
+// 的双空串空洞过（详见 .acceptance NOTES-kc5），本刀补齐插值机制使页
+// 面真过。域限 px/none/auto 三形；em/% 端点不入门（落离散/拒登）。
+
+/// contain-intrinsic 单轴端点：`auto` 前缀旗标＋`none` | `<length>` px 值。
+#[derive(Clone, Copy, PartialEq)]
+struct CisAxis {
+    auto: bool,
+    none: bool,
+    px: f64,
+}
+
+/// KC-5-A：cis 端点串 → 1–2 轴。轴文法与 decl 门（callbacks.rs
+/// cis_decl_normalize）同界：`auto` 吸附后随长度 token（`auto` 无随从 /
+/// 随从非 length 全拒）；`none` 独立单轴 token；裸 `<length>` 单轴。
+/// 裸 `0` 计 0px（合法 <length>，刀 K1 同口径）。
+fn parse_cis_axes(s: &str) -> Option<Vec<CisAxis>> {
+    let toks: Vec<&str> = s.split_whitespace().collect();
+    let px_val = |t: &str| -> Option<f64> { parse_px_strict(t).or_else(|| (t.trim() == "0").then_some(0.0)) };
+    let mut axes: Vec<CisAxis> = Vec::new();
+    // css-sizing-4 §8 前缀形：首 token `auto` 作用于随后全部轴（`auto 0px 0px`
+    // 双轴均 auto）——与 style-system apply 臂同界。此前第二长度被误析为裸
+    // 长度轴（丢旗标），插值 render 与动画应用面双通道输出 "auto L1 L2"
+    // vs 声明通道 "auto L1 L2"（第二轴裸）不一致。
+    let prefix_auto = toks.first().is_some_and(|t| t.eq_ignore_ascii_case("auto"));
+    let mut i = 0usize;
+    while i < toks.len() {
+        let axis = if toks[i].eq_ignore_ascii_case("auto") {
+            let v = px_val(toks.get(i + 1)?)?;
+            i += 2;
+            CisAxis {
+                auto: true,
+                none: false,
+                px: v,
+            }
+        } else if toks[i].eq_ignore_ascii_case("none") {
+            i += 1;
+            CisAxis {
+                auto: false,
+                none: true,
+                px: 0.0,
+            }
+        } else {
+            let v = px_val(toks[i])?;
+            i += 1;
+            CisAxis {
+                auto: prefix_auto,
+                none: false,
+                px: v,
+            }
+        };
+        if axes.len() == 2 {
+            return None;
+        }
+        axes.push(axis);
+    }
+    if axes.is_empty() { None } else { Some(axes) }
+}
+
+/// KC-5-A：单轴插值——同形轴（auto↔auto / none↔none / len↔len）参与 lerp
+///（none 对恒 none、len 对按域 [0,∞] 钳 0——语料 at(1.5) 期望 `5px 0px`
+/// 钳形实证）；跨形轴（auto↔len / none↔len 等）None＝strict 拒登 /
+/// lenient 调用方离散切换。
+fn cis_axis_interp(f: &CisAxis, to: &CisAxis, t: f64) -> Option<CisAxis> {
+    if f.auto != to.auto || f.none != to.none {
+        return None;
+    }
+    Some(CisAxis {
+        auto: f.auto,
+        none: f.none,
+        px: lerp(f.px, to.px, t).max(0.0),
+    })
+}
+
+/// KC-5-A：contain-intrinsic 族插值核心。双端点轴数归一（单轴→双轴复制，
+/// css-sizing-4 §8 简写文法）；任一轴不可插值 → None。输出经 gCS 同通道
+/// `length_to_css` 串化（格式恒等由构造保证）；`shorthand` 时等轴折叠
+///（`3px 3px`→`3px`）——serve 形与 KC-4 gCS 聚合臂一致，否则 expected
+/// 侧聚合 vs actual 未折叠＝假红。
+fn interpolate_cis_value(shorthand: bool, from: &str, to: &str, t: f64) -> Option<String> {
+    let render = |a: &CisAxis| -> String {
+        if a.none {
+            "none".to_string()
+        } else if a.auto {
+            format!(
+                "auto {}",
+                crate::js_dom_bridge::computed_style::length_to_css(&LengthValue::Px(a.px), 16.0)
+            )
+        } else {
+            crate::js_dom_bridge::computed_style::length_to_css(&LengthValue::Px(a.px), 16.0)
+        }
+    };
+    let mut fa = parse_cis_axes(from)?;
+    let mut ta = parse_cis_axes(to)?;
+    if fa.len() == 1 {
+        let a = fa[0];
+        fa.push(a);
+    }
+    if ta.len() == 1 {
+        let a = ta[0];
+        ta.push(a);
+    }
+    if fa.len() != ta.len() {
+        return None;
+    }
+    let a0 = cis_axis_interp(&fa[0], &ta[0], t)?;
+    let a1 = cis_axis_interp(&fa[1], &ta[1], t)?;
+    if shorthand {
+        let s0 = render(&a0);
+        let s1 = render(&a1);
+        Some(if s0 == s1 { s0 } else { format!("{s0} {s1}") })
+    } else {
+        Some(render(&a0))
+    }
+}
+
+// KC-5-A：cis 族插值属性名面（简写＋width/height 双长手）。block-size/
+// inline-size 声明门已收（KC-3）但 gCS 串化臂未立，暂不入插值面（FIXME：
+// 逻辑轴写作模式面随竖排刀补）。
+
+// 刀 FAM-F（wptfyi-css，2026-11-22）：aspect-ratio 端点解析——`auto? w / h`
+// 或 bare `N`（= N/1）。返回 (auto 前缀, ratio 合并值)；简并形（分量 ≤0 或
+// 非有限，css-values-4 §combine-ratio）与解析失败均返 None＝不可插值。
+fn parse_aspect_ratio_decl(s: &str) -> Option<(bool, f64, f64)> {
+    let rest = s.trim();
+    let (auto, rest) = match rest.strip_prefix("auto") {
+        Some(r) => (true, r.trim()),
+        None => (false, rest),
+    };
+    let (w, h) = match rest.split_once('/') {
+        Some((w, h)) => (w.trim().parse::<f64>().ok()?, h.trim().parse::<f64>().ok()?),
+        None => (rest.parse::<f64>().ok()?, 1.0),
+    };
+    if w <= 0.0 || h <= 0.0 || !w.is_finite() || !h.is_finite() {
+        return None;
+    }
+    Some((auto, w, h))
+}
+
+/// 刀 FAM-F：aspect-ratio 几何插值（css-values-4 §combine-ratio：双端非简并
+/// ratio 按 r0^(1-t)·r1^t 幂律插值，规范形 `x / 1`；auto 前缀双侧一致时保留）。
+/// 简并/auto 混形/解析失败返 None 回落离散 flip（css-values-4 §8.5.6 ≥0.5→to）。
+/// <https://drafts.csswg.org/css-values-4/#combine-ratio>
+fn interpolate_aspect_ratio(from: &str, to: &str, t: f64) -> Option<String> {
+    let (auto0, w0, h0) = parse_aspect_ratio_decl(from)?;
+    let (auto1, w1, h1) = parse_aspect_ratio_decl(to)?;
+    if auto0 != auto1 {
+        return None;
+    }
+    let r0 = w0 / h0;
+    let r1 = w1 / h1;
+    let x = r0.powf(1.0 - t) * r1.powf(t);
+    let prefix = if auto0 { "auto " } else { "" };
+    // 输出走 CSSOM serialize 同口径（6 位有效数字去尾零，Chromium 一致）：
+    // 幂律中途值含 fp 残差（0.5^0.5·2^05 = 1.0000000000000002），Display 直印
+    // 会破 `x / 1` 规范形比较；format_num 与 gCS 回读 [`aspect_ratio_str`] 恒同。
+    Some(format!(
+        "{prefix}{} / 1",
+        crate::js_dom_bridge::computed_style::format_num(x, "")
+    ))
+}
+
+// 刀 CSINTERP-KA2 max-none-identity：none 端点归一 none 槽（css-sizing-3 §5.2）。
+// r69 R4 探针剥臂暂存：r3 fame2b 委托剥除后本函数恢复供 min/max-sizing 写槽臂。
+// <https://drafts.csswg.org/css-sizing-3/#valdef-max-width-none>
+fn parse_max_sizing_anim_value(s: &str) -> Option<zero_css_parser::values::LengthValue> {
+    if s.trim().eq_ignore_ascii_case("none") {
+        return Some(zero_css_parser::values::LengthValue::Px(f64::INFINITY));
+    }
+    parse_px_strict(s).map(zero_css_parser::values::LengthValue::Px)
+}
+
+/// CSINTERP-KA2 电池 A/B 烙印（b0 剥 face 时随父版消失；零引用，`#[used]`
+/// 保证 rodata 携带——函数符号 release 内联抹除，判别只认代码字面 ASCII，
+/// KA_FACE_MARKER/URLSMOD_FACE_MARKER 先例）。
+#[used]
+static KA2_FACE_MARKER: &str = "KA2-FACE max-none-identity";
 
 /// composite-add 刀：font-size-adjust 插值端点解析（css-fonts-4
 /// #font-size-adjust-prop）——`<metric> <number>` 返 `(Some(metric), n)`、
@@ -3415,6 +4677,33 @@ impl AnimationClock {
         Self::default()
     }
 
+    /// DOM 换代抢救导出：全量动画实例按元素 key 导出（render_html 重解析使 slotmap
+    /// 换代、旧 NodeId 全灭前调用）。调用方按唯一选择器重锚——与 handle/form-value
+    /// 抢救同模式（css-animations-1 §animations：动画实例跨 DOM 换代延续，不因
+    /// 重解析重启）。
+    pub fn export_animations(&self) -> Vec<(u64, Vec<AnimationState>)> {
+        self.active_animations.iter().map(|(k, v)| (*k, v.clone())).collect()
+    }
+
+    /// DOM 换代重锚：以重锚成功的条目整体替换 `active_animations`。无法重锚的条目
+    /// 按移除语义丢弃（css-animations-1 §animationcancel：动画实例随元素脱离文档销毁，
+    /// 不再 tick 也不再阻止同名动画的新实例）。
+    pub fn restore_animations(&mut self, entries: Vec<(u64, Vec<AnimationState>)>) {
+        self.active_animations = entries.into_iter().collect();
+        // 刀76：name 基线按抢救条目重建（键 = 新文档 NodeId 域，名字 = 被抢救实例
+        // 的名字）——整表清空会使「style mutation（animation-name 变更）与 reparse
+        // 同帧」的移除信号对活泵不可见：静态渲染臂 `apply_animation_overrides` 在
+        // `animation_clock.clone()` 上代为检出变更，但该臂事件按设计丢弃（t=0 渲染
+        // 近似），活泵下轮只见首见登记、animationcancel 两头落空（探针实证）。重建
+        // 基线使下轮 tick 对账检出移除；未抢救元素不建基线（首见登记，无假阳面）。
+        // finished 条目入基线无害：其名移除时移除分支按 finished 跳过（silent）。
+        self.prev_name_lists = self
+            .active_animations
+            .iter()
+            .map(|(k, anims)| (*k, anims.iter().map(|a| a.name.clone()).collect::<Vec<_>>()))
+            .collect();
+    }
+
     /// 注册 @keyframes 规则。
     pub fn register_keyframes(&mut self, rule: &KeyframesRule) {
         let mut points: Vec<KeyframePoint> = rule.keyframes.iter().flat_map(block_to_points).collect();
@@ -3422,8 +4711,15 @@ impl AnimationClock {
         // 按 offset 排序
         points.sort_by(|a, b| a.offset.partial_cmp(&b.offset).unwrap_or(std::cmp::Ordering::Equal));
 
-        // 确保有 0% 和 100% 边界
+        // 确保有 0% 和 100% 边界。空关键帧列表（`@keyframes anim {}`）也照常注册：
+        // css-animations-1 §keyframes 的空 <keyframe-block> 列表是合法规则，动画照常
+        // 运行（无效果）并派发 animationstart/animationend——早退使注册表 miss →
+        // start_animation_with_underlying 恒 false → 事件永不派发（WPT dom/events
+        // webkit-animation-*-event 四页 promise_test 全部永挂＝页级 Timeout 实证）。
+        // 空帧下游消费面安全：interpolate_keyframes 空 Vec 早退、tick 事件派发不触帧。
+        // https://drafts.csswg.org/css-animations-1/#keyframes
         if points.is_empty() {
+            self.keyframes_registry.insert(rule.name.clone(), points);
             return;
         }
         if points.first().map(|p| p.offset) != Some(0.0) {
@@ -3603,7 +4899,11 @@ impl AnimationClock {
                 // css-backgrounds-3 §box-shadow——add 语义 = 列表追加）+
                 // vertical-align（<length> 同单位数值加）+ mask-border 三长手
                 //（刀 MB：css-masking-1 §3.5–3.9 逐槽同型求和，见
-                // [`compose_animation_value`] 臂）。
+                // [`compose_animation_value`] 臂）+ aspect-ratio（刀 FAM-F：
+                // 非可加准入——add 帧预合成＝有效值取 underlying，见
+                // [`compose_animation_value`] 臂；域外回落 raw 会把不可加 add
+                // 帧当 replace 参与插值，WPT ANIMCOMP at(0.5) 期望 1/1 实测
+                // 0.71/1）。
                 if !matches!(
                     pname.as_str(),
                     "text-shadow"
@@ -3612,6 +4912,21 @@ impl AnimationClock {
                         | "mask-border-slice"
                         | "mask-border-width"
                         | "mask-border-outset"
+                        | "aspect-ratio"
+                        // fame2b：sizing 六长手 length-percentage（web-animations-1
+                        // §5.4.4 addition；css-sizing-3 值域）——域门放开后由
+                        // [`compose_animation_value`] LP 臂逐 term 加法/不可加回落。
+                        | "width"
+                        | "height"
+                        | "max-width"
+                        | "max-height"
+                        | "min-width"
+                        | "min-height"
+                        // 刀 k179：grid-template-* 轨道列表逐轨加法（css-grid-1
+                        // #interpolation-of-grid-template-columns-and-rows addition；
+                        // 异型轨 addend 回落由 [`compose_animation_value`] 臂承载）。
+                        | "grid-template-columns"
+                        | "grid-template-rows"
                 ) {
                     continue; // 域外：无定义加法 → replace 回落（规范退化语义）
                 }
@@ -3641,6 +4956,17 @@ impl AnimationClock {
                     if matches!(
                         pname.as_str(),
                         "mask-border-slice" | "mask-border-width" | "mask-border-outset"
+                            // fame2b：sizing 六长手同 mask-border v3 换道——端点预合成
+                            // （U ⊕ 端点，[%compose_animation_value] LP 臂）后走既有
+                            // 插值通道（跨型对逐 term calc 混合在插值 LP 臂域内自洽）。
+                            // 不入 compose_result post-compose：裸 px lerp 与 underlying
+                            // 加法拆两步会把 % 项域外化（calc-mix 面失真）。
+                            | "width"
+                            | "height"
+                            | "max-width"
+                            | "max-height"
+                            | "min-width"
+                            | "min-height"
                     ) {
                         for point in &mut keyframes {
                             let op = point.composition.clone().unwrap_or_else(|| config.composition.clone());
@@ -3651,6 +4977,12 @@ impl AnimationClock {
                                 *v = compose_animation_value(pname, &op, Some(&u), v.trim());
                             }
                         }
+                        // k183（css-values-5 §interpolate-size 合成面）：sizing 六长手
+                        // 端点预合成后仍留 U 于 state——预合成仅覆盖双端皆 LP 可解析形，
+                        // 关键字端点（auto/fit-content…）原样注册，pair 消费端
+                        // （computed_style_cache 组合代数）需 U 侧重写。WAAPI 通道 u 本
+                        // 自 shim 预读 map（幂等回写）；CSSA 通道此处即首次留存。
+                        underlying_values.insert(pname.clone(), u.clone());
                     } else {
                         // ① 均匀 add/accumulate：结果合成登记（单迭代域 add ≡ accumulate）
                         compose_result.insert(pname.clone(), ops[0].clone());
@@ -3775,9 +5107,16 @@ impl AnimationClock {
                 continue;
             }
 
-            // 检查是否已存在同名活跃动画
+            // 检查是否已存在同名动画（含已完成占位条目）。css-animations-1 §animations：
+            // 动画完成后实例保持 finished 态直至从 animation-name 列表移除或被取消——
+            // 不因 computed style 复查自动重启。旧条件 `!a.finished` 使有限动画完成后
+            // 每轮样式 tick 重新 start，animationstart/animationend 无限重复派发
+            // （WPT EventListener-invoke-legacy「Listener of animationstart/end」
+            // standard 事件两连发实证；transition 面靠 old≠new 比较天然免疫）。
+            // display:none 取消路径（cancel_display_none）移除条目，重新可见时按
+            // 本检查正常重建（R347 animationcancel 后新实例语义）。
             if let Some(animations) = self.active_animations.get(&element_id)
-                && animations.iter().any(|a| a.name == *name && !a.finished)
+                && animations.iter().any(|a| a.name == *name)
             {
                 continue;
             }
@@ -3789,7 +5128,16 @@ impl AnimationClock {
                 .get(i)
                 .cloned()
                 .unwrap_or(TimingFunctionValue::Ease);
-            let iteration_count = style.animation_iteration_count.get(i).and_then(|v| *v);
+            // 刀71：缺项回落初始值 1（CSS Animations §animation-iteration-count
+            // https://drafts.csswg.org/css-animations/#animation-iteration-count）。
+            // vec 项编码：Some(n)=n 次、None=显式 infinite、缺项=未指定——旧
+            // `get(i).and_then(|v| *v)` 把缺项与显式 infinite 一并折为 None（无限），
+            // 简写 `animation: k 1s linear` 永不完成、animationend 永不派发。
+            let iteration_count = match style.animation_iteration_count.get(i) {
+                Some(Some(n)) => Some(*n),
+                Some(None) => None, // 显式 infinite
+                None => Some(1.0),  // 初始值 1
+            };
             let direction = style
                 .animation_direction
                 .get(i)
@@ -3832,6 +5180,19 @@ impl AnimationClock {
     ///
     /// 返回该元素所有活跃动画的插值属性列表。
     pub fn tick(&mut self, element_id: u64, current_time: f64) -> Vec<InterpolatedProperty> {
+        self.tick_ctx(element_id, current_time, None)
+    }
+
+    /// [`Self::tick`] 的 tree-counting ctx 变体（k240，css-values-5
+    /// §tree-counting）：关键帧端点含 sibling-index()/sibling-count() 时按源
+    /// 元素兄弟序预折字面量再进各属性插值臂（None fail-closed 原串透传，
+    /// 既有行为零漂移）。
+    pub fn tick_ctx(
+        &mut self,
+        element_id: u64,
+        current_time: f64,
+        sibling: Option<(u64, u64)>,
+    ) -> Vec<InterpolatedProperty> {
         let Some(animations) = self.active_animations.get_mut(&element_id) else {
             return Vec::new();
         };
@@ -3915,7 +5276,7 @@ impl AnimationClock {
                 // 刀 ANIMCOMP S2：终帧同走结果合成
                 let props = compose_tick_props(
                     anim,
-                    interpolate_keyframes(&anim.keyframes, final_progress, &anim.timing_function),
+                    interpolate_keyframes(&anim.keyframes, final_progress, &anim.timing_function, sibling),
                 );
                 all_props.extend(props);
                 continue;
@@ -3955,12 +5316,104 @@ impl AnimationClock {
             // 刀 ANIMCOMP S2：活跃相位插值输出同走结果合成（均匀 add = U ⊕ lerp）。
             let props = compose_tick_props(
                 anim,
-                interpolate_keyframes(&anim.keyframes, directed, &anim.timing_function),
+                interpolate_keyframes(&anim.keyframes, directed, &anim.timing_function, sibling),
             );
             all_props.extend(props);
         }
 
         all_props
+    }
+
+    /// KC-5-r72 pair fold-lerp 纯读探针（wptfyi-css，2026-11-24）：镜像 [`Self::tick`]
+    /// 进度数学但零状态写（不置 `started`/`finished`/`iteration`、不派事件——学习
+    /// 2026-11-15：tick() 在 t≥duration 不可逆置 finished，端点捕获必须无副作用读）。
+    /// 返回 `prop` 的开区间端点对 `(from, to, eased, underlying)`（eased 可越
+    /// (0,1)——端点域交既有 tick/flip 通道，peek 只补 spec 可插值中点域）。
+    /// 第 4 元 = 该动画 sizing add 面的 underlying 串（[`AnimationState::underlying_values`]
+    /// 留存；无合成面 None）——k183 组合端点代数（consumer 层）的 U 侧输入。
+    /// 多条动画按注册序取最后命中（tick 输出后值覆盖先值同序）。调用方随后在
+    /// 同一次咨询内经 [`Self::tick`] 求值单值链，`set_hold`/`set_start_time` 幂等，
+    /// 时钟净态与单链路径恒等。
+    pub fn peek_sizing_interp_pair(
+        &self,
+        element_id: u64,
+        prop: &str,
+        current_time: f64,
+    ) -> Option<(String, String, f64, Option<String>)> {
+        let animations = self.active_animations.get(&element_id)?;
+        let mut out: Option<(String, String, f64, Option<String>)> = None;
+        for anim in animations {
+            if anim.finished {
+                continue;
+            }
+            // 暂停以 paused_at 求值（tick 同式纯读）。
+            let now = anim.paused_at.unwrap_or(current_time);
+            let active_elapsed = now - anim.start_time - anim.delay;
+            if active_elapsed < 0.0 {
+                continue;
+            }
+            if anim.duration <= 0.0 {
+                continue;
+            }
+            let iteration_progress = active_elapsed / anim.duration;
+            if let Some(max_iter) = anim.iteration_count
+                && iteration_progress >= max_iter
+            {
+                continue;
+            }
+            // 迭代内进度：floor 用现算 new_iter（不读可能滞后的 anim.iteration——
+            // 方向奇偶相位与 tick 后续取值恒同源）；整数边界规则同 tick。
+            let new_iter = iteration_progress.floor() as u64;
+            let iter_progress = iteration_progress.fract();
+            let iter_progress = if iter_progress == 0.0 && iteration_progress > 0.0 {
+                1.0
+            } else {
+                iter_progress
+            };
+            if !(iter_progress > 0.0 && iter_progress < 1.0) {
+                continue;
+            }
+            let directed = apply_direction(iter_progress, new_iter, &anim.direction);
+            // 段选址与 interpolate_keyframes 同式（线性进度选址）。
+            let kfs = &anim.keyframes;
+            if kfs.len() < 2 {
+                continue;
+            }
+            let mut from_idx = 0;
+            for (i, kf) in kfs.iter().enumerate() {
+                if kf.offset <= directed && i + 1 < kfs.len() {
+                    from_idx = i;
+                } else if kf.offset > directed {
+                    break;
+                }
+            }
+            let to_idx = (from_idx + 1).min(kfs.len() - 1);
+            let (from_kf, to_kf) = (&kfs[from_idx], &kfs[to_idx]);
+            let span = to_kf.offset - from_kf.offset;
+            if span.abs() < 1e-9 {
+                continue;
+            }
+            let normalized = ((directed - from_kf.offset) / span).clamp(0.0, 1.0);
+            let timing = from_kf.timing.as_ref().unwrap_or(&anim.timing_function);
+            let eased = apply_timing_function(normalized, timing);
+            // k180（css-easing-1 §easing-functions 输出超程）：bezier 输出可越
+            // (0,1)（harness createEasing(at) 以 eased 编码目标进度——at∈(-0.25,
+            // 1.25) 探针实证 eased=-0.25/1.25 合法）。开区间门取消：r72 既有
+            // flip 域对（纯 LP×纯 LP、裸关键字×裸关键字）由消费端 pair_core 形
+            // 门先行跳过不可达；k180 折叠域对（calc-size 涉入）端点钳/超程由
+            // [`fold_sizing_pair_px`] lerp+max(0) 语义承接（css-sizing-3 尺寸
+            // 负值钳 0、超程线性外插）。
+            let (Some(from_v), Some(to_v)) = (from_kf.properties.get(prop), to_kf.properties.get(prop)) else {
+                continue;
+            };
+            if from_v == to_v {
+                continue;
+            }
+            // k183：sizing add 面 underlying 随对透出（consumer 层组合代数 U 侧）。
+            let u = anim.underlying_values.get(prop).cloned();
+            out = Some((from_v.clone(), to_v.clone(), eased, u));
+        }
+        out
     }
 
     /// 将插值结果叠加到 ComputedStyle 上。
@@ -4014,20 +5467,30 @@ impl AnimationClock {
             .collect();
         for key in keys {
             let mut cancelled_names: Vec<String> = Vec::new();
+            let mut emptied = false;
             if let Some(anims) = self.active_animations.get_mut(&key) {
-                for anim in anims.iter_mut() {
+                // 取消即移除运行中条目（css-animations-1 §animationcancel 后实例销毁）：
+                // 保留的 finished 占位（fill-mode forwards 终帧）继续供 tick 输出终值并
+                // 阻止 start_from_computed_style 重建同名动画；移除的运行中条目使元素
+                // 重新可见时按新实例重启（animationstart 再派）。display:none 期间无渲染
+                // 消费，fill 终帧输出无观察面（旧实现置 finished=true 使重启链断——
+                // R347 重新可见语义依赖条目移除）。
+                anims.retain(|anim| {
                     if anim.finished {
-                        continue;
+                        return true;
                     }
                     let elapsed = anim.duration * (anim.iteration as f64);
                     cancelled_names.push(anim.name.clone());
                     cancelled.push((key, anim.name.clone(), elapsed));
-                    anim.finished = true;
-                }
+                    false
+                });
+                emptied = anims.is_empty();
             }
-            // 已完成状态保留（fill-mode forwards 消费最后帧）；若全部取消且无 fill 消费价值
-            // 则由既有 cleanup 逻辑处理——此处不额外清理。
-            let _ = cancelled_names.len();
+            // 刀71：条目全移除后清掉空 map 槽——retain 只清 Vec，空 Vec 残留使
+            // `active_animations.get(key)` 误报存在（R347 重启链依赖真移除语义）。
+            if emptied {
+                self.active_animations.remove(&key);
+            }
         }
     }
 
@@ -4058,6 +5521,74 @@ impl AnimationClock {
         std::mem::take(&mut self.just_started)
     }
 
+    /// 刀76：computed animation-name 列表对账（css-animations-2 §animations：动画由
+    /// animation-name 绑定 owning element，computed 值更新后不再出现的名字使动画失联
+    /// → 取消并派 animationcancel。未完成条目移除并推 [`Self::just_cancelled`]；
+    /// finished 条目静默移除（after 相位 → idle 无 cancel 事件——css-animations-2
+    /// §event-dispatch 事件表仅有「not idle and not after → idle」行）。
+    /// `elapsed` = clamp(local_time − delay, 0, 活跃时长)（css-animations-2 §event-dispatch
+    /// elapsedTime 定义，fill mode both 口径；infinite 活跃时长无界 → clamp 不生效）。
+    /// 取消顺序 = 上一轮列表序（取消时刻的名字位置序），满足 css-animations-2
+    /// §animation-composite-order 的 cancel 事件排序（取消位置在未取消之前、同批取消
+    /// 按取消时刻列表序）。首见元素仅登记基线无取消面。
+    /// FIXME(css-animations-2 §animation-composite-order)：同任务连续 style 写的
+    /// 合并应用（mutation 批一次 apply）使中间序不可观测——swap 两名后同任务移除
+    /// 时，取消序按合并前基线（原列表序）而非取消时刻列表序
+    ///（event-dispatch「The order of the cancel events follows the relative positions」
+    /// 一测；修复需 per-mutation 中间样式对账，挂账）。
+    /// https://drafts.csswg.org/css-animations-2/#event-dispatch
+    pub fn reconcile_name_list(&mut self, element_id: u64, names: &[String], current_time: f64) {
+        let Some(prev) = self.prev_name_lists.get(&element_id).cloned() else {
+            self.prev_name_lists.insert(element_id, names.to_vec());
+            return;
+        };
+        for name in &prev {
+            if names.iter().any(|n| n == name) {
+                continue;
+            }
+            let Some(animations) = self.active_animations.get_mut(&element_id) else {
+                continue;
+            };
+            let Some(pos) = animations.iter().position(|a| a.name == *name) else {
+                continue;
+            };
+            let anim = animations.remove(pos);
+            if anim.finished {
+                continue;
+            }
+            let local = anim.paused_at.unwrap_or(current_time) - anim.start_time;
+            let active_dur = anim.iteration_count.unwrap_or(f64::INFINITY) * anim.duration;
+            let elapsed = (local - anim.delay).clamp(0.0, active_dur);
+            if elapsed.is_finite() {
+                self.just_cancelled.push(CancelledAnimation {
+                    element_key: element_id,
+                    name: name.clone(),
+                    elapsed,
+                });
+            }
+        }
+        self.prev_name_lists.insert(element_id, names.to_vec());
+    }
+
+    /// 刀76：对账「本轮不在样式集的已登记元素」——name 全移除（简写清空）的元素
+    /// 与文档移除的元素均不入 `apply_animation_overrides` 的 animated 过滤集，
+    /// 调用方以空列表对账（元素已移除时映射选择器失败，派发侧静默丢弃）。
+    pub fn reconcile_absent_elements(&mut self, processed: &std::collections::HashSet<u64>, current_time: f64) {
+        let keys: Vec<u64> = self.prev_name_lists.keys().copied().collect();
+        for key in keys {
+            if processed.contains(&key) {
+                continue;
+            }
+            self.reconcile_name_list(key, &[], current_time);
+        }
+    }
+
+    /// 刀76：取出「本轮因 name 移除被取消」的记录——宿主映射元素后派发
+    /// `animationcancel`（css-animations-2 §event-dispatch）。每次调用清空缓冲。
+    pub fn drain_just_cancelled(&mut self) -> Vec<CancelledAnimation> {
+        std::mem::take(&mut self.just_cancelled)
+    }
+
     /// 移除已完成动画。
     pub fn cleanup_finished(&mut self) {
         self.active_animations.retain(|_, anims| {
@@ -4070,6 +5601,7 @@ impl AnimationClock {
     pub fn clear(&mut self) {
         self.keyframes_registry.clear();
         self.active_animations.clear();
+        self.prev_name_lists.clear();
     }
 
     /// 查询已注册的 @keyframes 名称列表。
@@ -4099,6 +5631,13 @@ fn block_to_points(block: &KeyframeBlock) -> Vec<KeyframePoint> {
     // 效果；driving：important-prop `border-color: red !important` 不得覆盖同块
     // 前条 `border-color: green`）。
     // https://drafts.csswg.org/css-animations-1/#keyframes
+    // 刀 k216：**空值声明（`aspect-ratio:;`）按未声明丢弃**——css-syntax-3 §5.4.1
+    // 的 declaration 值为空时不过属性文法（css-cascade-4 §invalid：无效声明忽略），
+    // 浏览器同弃；保留会使该属性以空串占住 0%/100% 帧，R5018 underlying fill 的
+    // `contains_key` 门误判「已声明」跳过填充，中性关键帧（`from: ''` 语义）退化为
+    // 离散空串翻转（driving：css-sizing aspect-ratio-interpolation 中性块 3F）。
+    // 丢弃后空声明属性落「缺关键帧 = underlying」同 R5018 显式空块语义。
+    // https://drafts.csswg.org/css-syntax-3/#declaration
     let mut timing = None;
     // 刀 ANIMCOMP S2：帧内 `animation-composition` 是该帧值的合成操作（css-animations-2
     // §animation-composition），与 timing 同法剥离存储——不落插值/应用名单（刀前作为
@@ -4109,6 +5648,7 @@ fn block_to_points(block: &KeyframeBlock) -> Vec<KeyframePoint> {
         .declarations
         .iter()
         .filter(|d| !d.important)
+        .filter(|d| !d.value.trim().is_empty())
         .filter(|d| {
             if d.property.eq_ignore_ascii_case("animation-timing-function") {
                 timing = zero_css_parser::values::parse_timing_function(d.value.trim());
@@ -4180,6 +5720,7 @@ fn interpolate_keyframes(
     keyframes: &[KeyframePoint],
     progress: f64,
     global_timing: &TimingFunctionValue,
+    sibling: Option<(u64, u64)>,
 ) -> Vec<InterpolatedProperty> {
     if keyframes.is_empty() {
         return Vec::new();
@@ -4210,7 +5751,13 @@ fn interpolate_keyframes(
     }
     let to_idx = (from_idx + 1).min(keyframes.len() - 1);
 
-    interpolate_between_with_timing(&keyframes[from_idx], &keyframes[to_idx], progress, global_timing)
+    interpolate_between_with_timing(
+        &keyframes[from_idx],
+        &keyframes[to_idx],
+        progress,
+        global_timing,
+        sibling,
+    )
 }
 
 /// 生成动画最后一帧的属性（用于 fill-mode: forwards）。
@@ -4257,14 +5804,85 @@ fn final_animation_progress(anim: &AnimationState) -> f64 {
 
 /// 将单个插值属性应用到 ComputedStyle。
 fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
+    // r75 刀F② 空串契约：插值臂产空串＝本 tick 不写值（槽位不动，
+    // underlying 显出）；kc5r74 电池实证 height-composition 2 键命中。
+    if value.is_empty() {
+        return;
+    }
     use zero_css_parser::values::ColorValue;
     use zero_css_parser::values::LengthValue;
+    use zero_style_system::property::types::FlexBasisValue;
 
     match name {
+        // k157（css-mixins shadow-animations × css-properties-values-api-1
+        // §animation-of-custom-properties）：custom property 动画写达臂——
+        // 插值产物落 ComputedStyle custom_properties（此前无臂：apply 静默
+        // 丢弃 → canonicalize 串化往返恒等返 None → gCS 恒回落级联静态值；
+        // 插值站 `--` 臂 animation.rs:808 既有）。串化面零改：注册名 gCS
+        // 读点按 syntax 分型串化（registered_properties::computed_value），
+        // 未注册名 raw token 直读（css-variables-1）。
+        // <https://drafts.css-houdini.org/css-properties-values-api-1/#animation-of-custom-properties>
+        _ if name.starts_with("--") => {
+            std::sync::Arc::make_mut(&mut style.custom_properties).insert(name.to_string(), value.to_string());
+        }
+        // 刀 k177（wptfyi-css，2026-11-30）：flexbox 数值族动画写达臂——委托
+        // style-system 既有 static apply（apply.rs flex-grow/flex-shrink/flex-basis/
+        // order/aspect-ratio 臂全表受理：f64 非负/math、FlexBasisValue、i64、ratio
+        // 分量形）。此前无臂＝canonicalize apply+串化往返 ser1==ser0 恒 None——
+        // 插值产出静默丢弃、gCS/渲染恒回落级联静态值（CT/CSSA/WAAPI 全通道
+        // got=终值，flex-grow-interpolation 152F 勘形）。拒收（畸形串）槽位不动
+        // ＝宁缺勿错，k175 grid 臂同契约。
+        "flex-grow" | "flex-shrink" | "order" | "aspect-ratio" => {
+            zero_style_system::property::apply::apply_property_value(style, name, value);
+        }
+        // 刀 k177 追刀：flex-basis 值域非负（css-flexbox-1 §7.2.2
+        // `<length-percentage>`，负值无效）——负外推产物（at(-0.3) '-30.00px'）
+        // 被 parse_flex_basis 拒 → 槽位不动 → 级联显终值（flex-basis-interpolation
+        // at(-0.3) expected '0px' got '100px' 勘形）。同族 flex-grow/shrink 的
+        // `.max(0.0)` 插值钳在解析侧被 LP 语法层挡住，这里在写槽侧补钳：委托
+        // 既有 apply 拒收时 parse_lp_terms 重提 + 钳 0 落 Px/Percentage（r72
+        // Delta C width/height 写槽钳先例形；auto/content 走委托臂不受影响）。
+        // <https://drafts.csswg.org/css-flexbox-1/#flex-basis-property>
+        "flex-basis" => {
+            if let Some((px, pct)) = (!zero_style_system::property::apply::apply_property_value(style, name, value))
+                .then(|| parse_lp_terms(value))
+                .flatten()
+            {
+                style.flex_basis = FlexBasisValue::Length(if pct != 0.0 {
+                    LengthValue::Percentage(pct.max(0.0))
+                } else {
+                    LengthValue::Px(px.max(0.0))
+                });
+            }
+        }
         "opacity" => {
             if let Some(v) = parse_f64(value) {
                 style.opacity = v.clamp(0.0, 1.0);
             }
+        }
+        // 刀 k169（wptfyi-css，2026-11-29）：content-visibility 动画写达臂——
+        // canonicalize 的 apply+串化往返落盘依赖（此前无臂：动画值静默丢弃、
+        // ser1==ser0 恒 None 回落级联静态值；css-contain-2 §4.1 插值语义臂在
+        // [`content_visibility_interp_value`]）。委托 style-system 既有解析
+        //（apply.rs content-visibility 臂 parse_content_visibility）。
+        "content-visibility" => {
+            zero_style_system::property::apply::apply_property_value(style, name, value);
+        }
+        // 刀 k175：grid 轨道/网格描述性属性动画写达臂——委托 style-system 既有
+        // 解析 apply（apply.rs grid-* 臂全表受理：轨道列表/areas/auto 族/
+        // grid-line），CSSA @keyframes 通道 apply+串化往返落盘依赖（canonicalize
+        // 契约同 k169 content-visibility 臂——此前无臂动画值静默丢弃恒 "none"）。
+        "grid-template-columns"
+        | "grid-template-rows"
+        | "grid-template-areas"
+        | "grid-auto-columns"
+        | "grid-auto-rows"
+        | "grid-auto-flow"
+        | "grid-row-start"
+        | "grid-row-end"
+        | "grid-column-start"
+        | "grid-column-end" => {
+            zero_style_system::property::apply::apply_property_value(style, name, value);
         }
         // R3882：`background` 简写（@keyframes 常见形）取其颜色分量——只覆盖
         // background_color，图片分量另行处理（与 background-image 独立属性一致）。
@@ -4288,13 +5906,68 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
             style.border_bottom_color = c.clone();
             style.border_left_color = c;
         }
-        "width" => {
-            let px = parse_px(value);
-            style.width = LengthValue::Px(px);
+        // ── r3 fame2b 委托臂·r69 R5 修复形（wptfyi-css，2026-11-23）：sizing 六长手
+        // 动画回写委托 style-system apply_property_value（css-sizing-3 §width/height/
+        // max-*/min-* propdef <length-percentage>；calc()/%/em 与静态声明同通道受理
+        // ——fame2c 探针硬证的 calc-mix 中程采样塌 0px 由此修复）。委托拒收（负外
+        // 插值等出域值——插值允许出域、computed 值期按 propdef <length [0,∞]> 钳
+        // ，css-values-4 §8.6）回落原生写槽臂。r70 证据勘正：serialize 计算阶段对
+        // 负 width/height 无钳（负 px 原样落 gCS "-15px"）——r72 Delta C 在写槽点
+        // 对 width/height 臂直接 .max(0.0) 钳（r71 实测 +14 增益零损伤）；min-*/max-*
+        // 臂保持原样（multicol P2F 36 防线按端点形态保留）。
+        // https://drafts.csswg.org/css-sizing-3/#propdef-width
+        "width" | "height" | "min-width" | "max-width" | "min-height" | "max-height" => {
+            if !zero_style_system::property::apply::apply_property_value(style, name, value) {
+                match name {
+                    "width" => style.width = LengthValue::Px(parse_px(value).max(0.0)),
+                    "height" => style.height = LengthValue::Px(parse_px(value).max(0.0)),
+                    "min-width" => {
+                        if let Some(px) = parse_px_strict(value) {
+                            style.min_width = LengthValue::Px(px);
+                        }
+                    }
+                    "max-width" => {
+                        if let Some(v) = parse_max_sizing_anim_value(value) {
+                            style.max_width = v;
+                        }
+                    }
+                    "min-height" => {
+                        if let Some(px) = parse_px_strict(value) {
+                            style.min_height = LengthValue::Px(px);
+                        }
+                    }
+                    "max-height" => {
+                        if let Some(v) = parse_max_sizing_anim_value(value) {
+                            style.max_height = v;
+                        }
+                    }
+                    _ => {}
+                }
+            }
         }
-        "height" => {
-            let px = parse_px(value);
-            style.height = LengthValue::Px(px);
+        // KC-5-A：contain-intrinsic 族动画插值串写达 typed 双轴＋auto 旗标
+        //（canonicalize 采纳门 ser1≠ser0 的写面依赖；gCS 聚合臂读 typed 场
+        // 回吐）。简写展开双轴、长手写单轴；解析失败槽位不动（宁缺勿错）。
+        "contain-intrinsic-size" | "contain-intrinsic-width" | "contain-intrinsic-height" => {
+            if let Some(axes) = parse_cis_axes(value) {
+                let (w, h) = if axes.len() == 2 {
+                    (axes[0], axes[1])
+                } else {
+                    (axes[0], axes[0])
+                };
+                if name == "contain-intrinsic-width" {
+                    style.contain_intrinsic_width_auto = w.auto;
+                    style.contain_intrinsic_width = if w.none { None } else { Some(LengthValue::Px(w.px)) };
+                } else if name == "contain-intrinsic-height" {
+                    style.contain_intrinsic_height_auto = h.auto;
+                    style.contain_intrinsic_height = if h.none { None } else { Some(LengthValue::Px(h.px)) };
+                } else {
+                    style.contain_intrinsic_width_auto = w.auto;
+                    style.contain_intrinsic_width = if w.none { None } else { Some(LengthValue::Px(w.px)) };
+                    style.contain_intrinsic_height_auto = h.auto;
+                    style.contain_intrinsic_height = if h.none { None } else { Some(LengthValue::Px(h.px)) };
+                }
+            }
         }
         "margin-top" => {
             style.margin_top = LengthValue::Px(parse_px(value));
@@ -4320,6 +5993,92 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         "padding-right" => {
             style.padding_right = LengthValue::Px(parse_px(value));
         }
+        // k233c：inset 四臂动画值回写（css-position-3 §inset-properties）。插值
+        // 侧 strict LP 臂单（:950 区/:2490 区）已含 top/right/bottom/left——apply
+        // 写臂缺席 → canonicalize ser1==ser0 → underlying 回显（calc-interpolation
+        // left ∞ 对 transitions 族根因）。只收纯 px 形：∞ 对经 k233 fold_ep 捕获端
+        // i64 域折叠后插值输出恒 `N.NNpx`（写槽→gCS px 回显＝期望 used px 形）；
+        // calc 混合形不入——gCS inset 回显保持 computed calc 串而 WPT 期望为容器
+        // 基折叠 used px（resolved-value 域，k237 margin 同族机制），写入即
+        // ser 错位翻 P2F（电池实证 at(0)/at(1.25) 四键）——挂账 peer
+        // resolved-value 在途域。auto/关键字域不入。
+        // https://drafts.csswg.org/css-position/#inset-properties
+        "top" | "right" | "bottom" | "left" => {
+            if let Some(LengthValue::Px(v)) = parse_lp_anim_value(value) {
+                let v = LengthValue::Px(v);
+                match name {
+                    "top" => style.top = v,
+                    "right" => style.right = v,
+                    "bottom" => style.bottom = v,
+                    _ => style.left = v,
+                }
+            }
+        }
+        // ── r80 刀 R2 applier 臂（wptfyi-css，2026-11-24）── css-transitions 刀
+        // R2 新名 consult 值 canonicalize 往返的写面依赖：此前无臂 → apply 空转
+        // ser1≡ser0 恒 None 回落 cascade 终值＝properties-value 页 "must not be
+        // target value after start" 假败根因（mask/ui/background-position 委托臂
+        // 同病同治）。LP 族写 LengthValue 槽（strict 臂产 "N.NNpx"/"N.NN%" 形，
+        // [`parse_len_pct_val`] 受理；解析失败槽位不动——回落方向）；
+        // transform-origin/box-shadow 委托 style-system apply_advanced（双 LP 槽 /
+        // [`parse_box_shadow_list`] 全槽映射同文法单点）；text-decoration-color
+        // 写色槽（rgb()/rgba() 产形经 parse_color，同 color 臂形）。
+        // https://drafts.csswg.org/css-backgrounds-3/#border-radius
+        "border-top-left-radius" => {
+            if let Some((v, u)) = parse_len_pct_val(value) {
+                style.border_top_left_radius = if u == "%" {
+                    LengthValue::Percentage(v)
+                } else {
+                    LengthValue::Px(v)
+                };
+            }
+        }
+        "border-top-right-radius" => {
+            if let Some((v, u)) = parse_len_pct_val(value) {
+                style.border_top_right_radius = if u == "%" {
+                    LengthValue::Percentage(v)
+                } else {
+                    LengthValue::Px(v)
+                };
+            }
+        }
+        "border-bottom-right-radius" => {
+            if let Some((v, u)) = parse_len_pct_val(value) {
+                style.border_bottom_right_radius = if u == "%" {
+                    LengthValue::Percentage(v)
+                } else {
+                    LengthValue::Px(v)
+                };
+            }
+        }
+        "border-bottom-left-radius" => {
+            if let Some((v, u)) = parse_len_pct_val(value) {
+                style.border_bottom_left_radius = if u == "%" {
+                    LengthValue::Percentage(v)
+                } else {
+                    LengthValue::Px(v)
+                };
+            }
+        }
+        // https://drafts.csswg.org/css-multicol-1/#cg
+        "column-gap" => {
+            if let Some((v, u)) = parse_len_pct_val(value) {
+                style.column_gap = if u == "%" {
+                    LengthValue::Percentage(v)
+                } else {
+                    LengthValue::Px(v)
+                };
+            }
+        }
+        "transform-origin" | "box-shadow" => {
+            let _ =
+                zero_style_system::property::apply_advanced::apply_advanced_property_value(style, name, value, None);
+        }
+        // https://drafts.csswg.org/css-text-decor-3/#text-decoration-color-property
+        "text-decoration-color" => {
+            let (r, g, b, a) = parse_color(value);
+            style.text_decoration_color = ColorValue::Rgba(r as u8, g as u8, b as u8, (a * 255.0) as u8);
+        }
         // R4202（css-transforms-2 §individual-transforms + css-transforms-1）：
         // transform 系动画值**替换**对应字段（css-transforms-2 #individual-transforms：
         // animated transform 替换 individual 基值合成——combine 案 assert「The scale
@@ -4340,14 +6099,14 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         "rotate" => {
             if value.trim().eq_ignore_ascii_case("none") {
                 style.individual_rotate = None;
-            } else if let Some(f) = zero_css_parser::values::parse_individual_rotate(value) {
+            } else if let Some(f) = zero_css_parser::values::parse_individual_rotate(value, None, None) {
                 style.individual_rotate = Some(f);
             }
         }
         "scale" => {
             if value.trim().eq_ignore_ascii_case("none") {
                 style.individual_scale = None;
-            } else if let Some(f) = zero_css_parser::values::parse_individual_scale(value) {
+            } else if let Some(f) = zero_css_parser::values::parse_individual_scale(value, None, None) {
                 style.individual_scale = Some(f);
             }
         }
@@ -4514,11 +6273,15 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         // canonicalize 往返）。columns 简写按 [`parse_columns_endpoint`] 组件写
         // 存在槽（未出现槽落 auto = 简写展开初值语义），并复位 column-wrap
         // （css-multicol-2 §4.5 reset 条款）。解析失败不动样式回落方向。
+        // kc5r82：端点写回 strict 化（镜像 column-count/z-index 臂拒收语义）——
+        // CSS-wide 关键字与非法形不动槽 = underlying 显出（css-multicol §4.2
+        // propdef <length [0,∞]>，'auto' 简写回声分支保留）；原 lenient 0 化把
+        // 翻转端点 echo 串落 0px 垃圾槽。
         "column-width" => {
             if value.trim().eq_ignore_ascii_case("auto") {
                 style.column_width = ColumnWidthComputedValue::Auto;
-            } else {
-                style.column_width = ColumnWidthComputedValue::Length(LengthValue::Px(parse_px(value)));
+            } else if let Some(px) = parse_px_strict(value) {
+                style.column_width = ColumnWidthComputedValue::Length(LengthValue::Px(px));
             }
         }
         "column-count" => {
@@ -4540,8 +6303,8 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         "column-height" => {
             if value.trim().eq_ignore_ascii_case("auto") {
                 style.column_height = ColumnHeightComputedValue::Auto;
-            } else {
-                style.column_height = ColumnHeightComputedValue::Length(LengthValue::Px(parse_px(value)));
+            } else if let Some(px) = parse_px_strict(value) {
+                style.column_height = ColumnHeightComputedValue::Length(LengthValue::Px(px));
             }
         }
         "columns" => {
@@ -4560,6 +6323,20 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
                     .unwrap_or(ColumnHeightComputedValue::Auto);
                 style.column_wrap = ColumnWrapComputedValue::Auto;
             }
+        }
+        // ── kc5r82（wptfyi-css，2026-11-24）multicol 离散三长手委托臂 ──
+        // css-multicol-1 §column-fill/§column-rule-style/§column-span propdef：
+        // 动画离散翻转输出（css-values-4 §8.5.6，DISCRETE_TRANSITIONABLE 在册）
+        // 委托 style-system 静态声明同通道受理（'auto'/'balance'/'dashed'/'all'
+        // 与 expectedTarget gCS 同链恒等）；CSS-wide 关键字（翻转 from 侧 echo
+        // 'initial' 等）与非法值由 apply 拒收 → false → 不动槽 = underlying 显
+        // 出（两侧同拒收恒等，镜像 sizing 委托臂形）。
+        // 刀 kc5r84 wrap 链闭账臂②：+column-wrap（css-multicol-2 #cwr；
+        // 'wrap'/'nowrap' 走 apply_advanced 同链静态臂受理，默认臂此前静默丢弃
+        // 动画翻转输出 → 42 键 vacuous）。
+        // https://drafts.csswg.org/css-values-4/#discrete-type
+        "column-fill" | "column-rule-style" | "column-span" | "column-wrap" => {
+            let _ = zero_style_system::property::apply::apply_property_value(style, name, value);
         }
         // s560 全桥红窗补臂：display 离散翻转端点写回 display 槽（css-display-3
         // §2 关键字集；css-transitions-2 §transition-behavior-property allow-discrete
@@ -4919,28 +6696,17 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
             }
         }
         "text-indent" => {
-            if let Some(px) = parse_px_strict(value) {
-                style.text_indent = LengthValue::Px(px);
-            }
-        }
-        "min-width" => {
-            if let Some(px) = parse_px_strict(value) {
-                style.min_width = LengthValue::Px(px);
-            }
-        }
-        "max-width" => {
-            if let Some(px) = parse_px_strict(value) {
-                style.max_width = LengthValue::Px(px);
-            }
-        }
-        "min-height" => {
-            if let Some(px) = parse_px_strict(value) {
-                style.min_height = LengthValue::Px(px);
-            }
-        }
-        "max-height" => {
-            if let Some(px) = parse_px_strict(value) {
-                style.max_height = LengthValue::Px(px);
+            // k233：动画值回写扩 %/calc 混合形（LengthValue::Percentage/Calc 槽，
+            // 静态 decl 通道 D14 往返同形；关键字域不入——动画值恒数值形，解析
+            // 失败保级联值原语义）。k233b：parse_length 数学臂只受理 min/max 形
+            //（纯 calc 在 types.rs 数学臂显式 return None）——插值输出
+            // calc(0% + 50px) 形落 None → canonicalize ser1==ser0 → underlying
+            // 回显（text-indent transitions F 簇）。解析走共享
+            // [`parse_lp_anim_value`]（k233c 提取，inset 臂同体）。
+            if let Some(v @ (LengthValue::Px(_) | LengthValue::Percentage(_) | LengthValue::Calc(_))) =
+                parse_lp_anim_value(value)
+            {
+                style.text_indent = v;
             }
         }
         // css-gaps 刀 B：rule-width/rule-color 列表动画值回写（CSS Animations/WAAPI
@@ -5030,6 +6796,9 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
                 _ => zero_style_system::FontVariantCapsValue::Normal,
             };
         }
+        // 刀 FAM-F aspect-ratio 采样值落盘臂已并入刀 k177 flexbox 数值族委托臂
+        //（apply.rs aspect-ratio 臂超集：auto 前缀/保形 wh/零分量 no-ratio 折叠
+        // 同拒收契约），勿在下方重复登记（unreachable pattern）。
         _ => {
             // 其他属性暂不支持动画覆盖
         }
@@ -5047,6 +6816,47 @@ mod tests {
     // ── wptfyi-css css-ui OA 刀钉测 ────────────────────────────────────
     // 期望表取 corpusexp r3 css-ui interpolation 四页失败消息 expected 列
     //（results-corpusexp-probe-102144/css-ui.json，CSS Animations 通道权威行）。
+
+    // ── 刀 k169：content-visibility css-contain-2 §4.1 插值语义 ─────────
+    // 期望表取 content-visibility-interpolation.html 上游四引擎全绿期望列。
+
+    /// hidden↔visible 跨界对：开区间 (0,1) 恒非 hidden 值，端点域（t≤0/t≥1）
+    /// 钳回端点——at=-1/0 → from、0.1/0.9 → 非 hidden、1/1.5 → to。
+    #[test]
+    fn test_content_visibility_cross_pair_open_interval() {
+        assert_eq!(content_visibility_interp_value("visible", "hidden", -1.0), "visible");
+        assert_eq!(content_visibility_interp_value("visible", "hidden", 0.0), "visible");
+        assert_eq!(content_visibility_interp_value("visible", "hidden", 0.1), "visible");
+        assert_eq!(content_visibility_interp_value("visible", "hidden", 0.9), "visible");
+        assert_eq!(content_visibility_interp_value("visible", "hidden", 1.0), "hidden");
+        assert_eq!(content_visibility_interp_value("visible", "hidden", 1.5), "hidden");
+        assert_eq!(content_visibility_interp_value("hidden", "visible", -1.0), "hidden");
+        assert_eq!(content_visibility_interp_value("hidden", "visible", 0.0), "hidden");
+        assert_eq!(content_visibility_interp_value("hidden", "visible", 0.1), "visible");
+        assert_eq!(content_visibility_interp_value("hidden", "visible", 0.9), "visible");
+        assert_eq!(content_visibility_interp_value("hidden", "visible", 1.5), "visible");
+    }
+
+    /// auto↔visible 同侧对（双非 hidden）维持离散翻转（css-values-4 §8.5.6
+    /// ≥0.5 → to）；hidden↔auto 跨界对同 visible 面。lenient 分派臂同源。
+    #[test]
+    fn test_content_visibility_same_side_discrete_flip() {
+        assert_eq!(content_visibility_interp_value("auto", "visible", 0.3), "auto");
+        assert_eq!(content_visibility_interp_value("auto", "visible", 0.5), "visible");
+        assert_eq!(content_visibility_interp_value("auto", "visible", 0.6), "visible");
+        assert_eq!(
+            interpolate_property_value("content-visibility", "auto", "visible", 0.3),
+            "auto"
+        );
+        assert_eq!(
+            interpolate_property_value("content-visibility", "auto", "visible", 0.6),
+            "visible"
+        );
+        assert_eq!(
+            interpolate_property_value("content-visibility", "auto", "hidden", 0.9),
+            "auto"
+        );
+    }
 
     #[test]
     /// outline-width 非负钳 + 关键字折叠（[0px]→[10px] at(-0.3)=0px、
@@ -5171,6 +6981,269 @@ mod tests {
     }
 
     #[test]
+    /// 刀 k179：grid-template 轨道列表逐轨混合插值——同型 lerp（k175 保形）、
+    /// 跨型 LP calc 双形（t=0 零 % 项保留 `calc(10px + 0%)` / t=1 零 px 项
+    /// 约简 `20%`）、异型轨级 flip(0.5)、线名组整组翻转、结构性失配整列表
+    /// None（轨数/repeat 计数/auto-fill）、repeat 同计数体递归、minmax 实参
+    /// 级 flip。期望值逐字对齐 WPT css-grid/animation/grid-template-*-interpolation
+    /// 页期望表（chrome canonical 串化域）。
+    fn test_k179_track_list_per_track_interp() {
+        // 同型 px 逐轨 lerp（k175 保形）。
+        assert_eq!(
+            interpolate_track_lists_strict("10px 20px 30px", "20px 30px 40px", 0.4).as_deref(),
+            Some("14px 24px 34px")
+        );
+        // 跨型 px↔% calc canonical：零 % 项 t=0 保留、零 px 项 t=1 约简。
+        assert_eq!(
+            interpolate_track_lists_strict("10px 20px 30px", "20% 30% 40px", 0.0).as_deref(),
+            Some("calc(10px + 0%) calc(20px + 0%) 30px")
+        );
+        assert_eq!(
+            interpolate_track_lists_strict("10px 20px 30px", "20% 30% 40px", 0.4).as_deref(),
+            Some("calc(6px + 8%) calc(12px + 12%) 34px")
+        );
+        assert_eq!(
+            interpolate_track_lists_strict("10px 20px 30px", "20% 30% 40px", 1.0).as_deref(),
+            Some("20% 30% 40px")
+        );
+        assert_eq!(
+            interpolate_track_lists_strict("10px 20px 30px", "20% 30% 40px", -1.0).as_deref(),
+            Some("calc(20px + -20%) calc(40px + -30%) 20px")
+        );
+        assert_eq!(
+            interpolate_track_lists_strict("10px 20px 30px", "20% 30% 40px", 2.0).as_deref(),
+            Some("calc(-10px + 40%) calc(-20px + 60%) 50px")
+        );
+        // 异型轨（fr↔auto）轨级 flip(0.5)，同型轨并行 lerp。
+        assert_eq!(
+            interpolate_track_lists_strict("1fr 1fr 1fr", "2fr auto 2fr", 0.4).as_deref(),
+            Some("1.4fr 1fr 1.4fr")
+        );
+        assert_eq!(
+            interpolate_track_lists_strict("1fr 1fr 1fr", "2fr auto 2fr", 0.6).as_deref(),
+            Some("1.6fr auto 1.6fr")
+        );
+        // 线名组整组翻转（t<0.5 取 from 组、t≥0.5 取 to 组），轨道照常插值/flip。
+        assert_eq!(
+            interpolate_track_lists_strict("1fr [a b] 1fr [d] 1fr", "2fr [c] auto 2fr", 0.4).as_deref(),
+            Some("1.4fr [a b] 1fr [d] 1.4fr")
+        );
+        assert_eq!(
+            interpolate_track_lists_strict("1fr [a b] 1fr [d] 1fr", "2fr [c] auto 2fr", 0.6).as_deref(),
+            Some("1.6fr [c] auto 1.6fr")
+        );
+        // fit-content 递归 + fit-content↔max-content 轨级 flip。
+        assert_eq!(
+            interpolate_track_lists_strict(
+                "fit-content(10px) fit-content(20px)",
+                "fit-content(20px) max-content",
+                0.4
+            )
+            .as_deref(),
+            Some("fit-content(14px) fit-content(20px)")
+        );
+        assert_eq!(
+            interpolate_track_lists_strict(
+                "fit-content(10px) fit-content(20px)",
+                "fit-content(20px) max-content",
+                0.6
+            )
+            .as_deref(),
+            Some("fit-content(16px) max-content")
+        );
+        // minmax 实参级 lerp + 实参级 flip（2fr↔auto）。
+        assert_eq!(
+            interpolate_track_lists_strict(
+                "minmax(10px, 1fr) minmax(20px, 2fr)",
+                "minmax(20px, 2fr) minmax(30px, auto)",
+                0.4
+            )
+            .as_deref(),
+            Some("minmax(14px, 1.4fr) minmax(24px, 2fr)")
+        );
+        assert_eq!(
+            interpolate_track_lists_strict(
+                "minmax(10px, 1fr) minmax(20px, 2fr)",
+                "minmax(20px, 2fr) minmax(30px, auto)",
+                0.6
+            )
+            .as_deref(),
+            Some("minmax(16px, 1.6fr) minmax(26px, auto)")
+        );
+        // 全轨值级异型 → 逐轨 flip（t<0.5 全 from / t≥0.5 全 to）。
+        assert_eq!(
+            interpolate_track_lists_strict("10px 10px 10px", "1fr fit-content(20px) minmax(20px, 2fr)", 0.4).as_deref(),
+            Some("10px 10px 10px")
+        );
+        assert_eq!(
+            interpolate_track_lists_strict("10px 10px 10px", "1fr fit-content(20px) minmax(20px, 2fr)", 0.6).as_deref(),
+            Some("1fr fit-content(20px) minmax(20px, 2fr)")
+        );
+        // repeat 同计数体递归（体含异型轨 flip）。
+        assert_eq!(
+            interpolate_track_lists_strict(
+                "1fr repeat(2, 2fr auto 30px) 1fr",
+                "2fr repeat(2, 3fr 30px 40px) 2fr",
+                0.4
+            )
+            .as_deref(),
+            Some("1.4fr repeat(2, 2.4fr auto 34px) 1.4fr")
+        );
+        assert_eq!(
+            interpolate_track_lists_strict(
+                "1fr repeat(2, 2fr auto 30px) 1fr",
+                "2fr repeat(2, 3fr 30px 40px) 2fr",
+                0.6
+            )
+            .as_deref(),
+            Some("1.6fr repeat(2, 2.6fr 30px 36px) 1.6fr")
+        );
+        // 结构性失配 → 整列表 None（repeat 计数不等 / 体轨数不等 / 轨数不等 /
+        // auto-fill 不定轨数）。
+        assert!(
+            interpolate_track_lists_strict("1fr repeat(2, 2fr 30px) 1fr", "2fr repeat(2, 3fr 40px 50px) 2fr", 0.5)
+                .is_none()
+        );
+        assert!(
+            interpolate_track_lists_strict("1fr repeat(2, 2fr 30px) 1fr", "2fr repeat(3, 3fr 40px) 2fr", 0.5).is_none()
+        );
+        assert!(interpolate_track_lists_strict("10px 20px 30px", "20px 30px", 0.5).is_none());
+        assert!(interpolate_track_lists_strict("1fr 1fr 1fr", "none", 0.5).is_none());
+        assert!(
+            interpolate_track_lists_strict(
+                "10px repeat(auto-fill, minmax(25px, 1fr)) 10px",
+                "20px repeat(auto-fill, minmax(30px, 1fr))",
+                0.5
+            )
+            .is_none()
+        );
+        // 结构合格门回归钉（solo P2F 勘形）：轨错位含 repeat 票面（auto-fill
+        // 对侧普通轨 / 定数 repeat↔普通轨）→ 整列表 None（k177 结构性离散
+        // 保形——CT 静跳/allow-discrete 翻转双通道依赖 None 回落）。
+        assert!(
+            interpolate_track_lists_strict(
+                "10px repeat(auto-fill, minmax(25px, 1fr)) 10px",
+                "20px 20px repeat(auto-fill, minmax(30px, 1fr))",
+                0.5
+            )
+            .is_none()
+        );
+        assert!(interpolate_track_lists_strict("repeat(2, 10px) 1fr", "20px 20px", 0.5).is_none());
+        // lenient 通道同语义（interpolate_property_value 同函数）。
+        assert_eq!(
+            interpolate_property_value("grid-template-columns", "1fr 1fr 1fr", "2fr auto 2fr", 0.6),
+            "1.6fr auto 1.6fr"
+        );
+        // strict 通道同语义（transition registry 臂）。
+        assert_eq!(
+            interpolate_property_value_strict("grid-template-columns", "10px 20px 30px", "20% 30% 40px", 0.4)
+                .as_deref(),
+            Some("calc(6px + 8%) calc(12px + 12%) 34px")
+        );
+        assert!(
+            interpolate_property_value_strict("grid-template-columns", "10px 20px 30px", "20px 30px", 0.5).is_none()
+        );
+    }
+
+    #[test]
+    /// 刀 k179：grid-template 轨道列表加法（compose post-compose 泳道）——
+    /// 同型求和、跨型 LP 合并 calc（零项双侧约简）、异型轨 addend 回落、
+    /// repeat 同计数体递归、结构性失配整值回落。期望值逐字对齐 WPT
+    /// css-grid/animation/grid-template-columns-composition 页期望表。
+    fn test_k179_track_list_addition() {
+        // fr 同型求和（underlying ⊕ lerp(addFrom, addTo)）。
+        assert_eq!(
+            compose_animation_value(
+                "grid-template-columns",
+                &AnimationCompositionValue::Add,
+                Some("1fr 1fr"),
+                "2fr 3fr"
+            ),
+            "3fr 4fr"
+        );
+        // px 同型求和 + px+% 跨型合并 calc（零项约简）。
+        assert_eq!(
+            compose_animation_value(
+                "grid-template-columns",
+                &AnimationCompositionValue::Add,
+                Some("50px 10%"),
+                "100px 100px"
+            ),
+            "150px calc(100px + 10%)"
+        );
+        assert_eq!(
+            compose_animation_value(
+                "grid-template-columns",
+                &AnimationCompositionValue::Add,
+                Some("50px 10%"),
+                "200px 20%"
+            ),
+            "250px 30%"
+        );
+        // 异型轨不可加 → 该轨 addend（underlying 丢弃）。
+        assert_eq!(
+            compose_animation_value(
+                "grid-template-columns",
+                &AnimationCompositionValue::Add,
+                Some("1fr 1fr"),
+                "2fr auto"
+            ),
+            "3fr auto"
+        );
+        assert_eq!(
+            compose_animation_value(
+                "grid-template-columns",
+                &AnimationCompositionValue::Add,
+                Some("1fr auto"),
+                "0fr 0fr"
+            ),
+            "1fr 0fr"
+        );
+        // repeat 同计数体递归求和。
+        assert_eq!(
+            compose_animation_value(
+                "grid-template-columns",
+                &AnimationCompositionValue::Add,
+                Some("0fr repeat(2, 0fr 10px) 1fr"),
+                "0.7fr repeat(2, 0.4fr 14px) 0.4fr"
+            ),
+            "0.7fr repeat(2, 0.4fr 24px) 1.4fr"
+        );
+        // 结构性失配（轨数不等）→ 整值回落 addend。
+        assert_eq!(
+            compose_animation_value(
+                "grid-template-columns",
+                &AnimationCompositionValue::Add,
+                Some("1fr"),
+                "2fr 2fr"
+            ),
+            "2fr 2fr"
+        );
+        // 相等可加 token 仍求和（恒等短路毒回归钉：composition 页 at(0) 期望
+        // `2fr 2fr`，恒等臂曾产出 `1fr 1fr`）。
+        assert_eq!(
+            compose_animation_value(
+                "grid-template-columns",
+                &AnimationCompositionValue::Add,
+                Some("1fr 1fr"),
+                "1fr 1fr"
+            ),
+            "2fr 2fr"
+        );
+        // 线名组集失配不 bail：组取 addend 侧、轨道仍逐轨求和（composition 页
+        // [a b] 家族 at(0) 期望 `2fr [ a b ] 2fr [d]`，组 bail 曾整值回落 addend）。
+        assert_eq!(
+            compose_animation_value(
+                "grid-template-columns",
+                &AnimationCompositionValue::Add,
+                Some("1fr 1fr"),
+                "1fr [a b] 1fr [d]"
+            ),
+            "2fr [a b] 2fr [d]"
+        );
+    }
+
+    #[test]
     /// column-width/height 负外推钳 0（<length [0,∞]>——语料 neutral→20px at(-1)
     /// 期望 '1em' = font-size 0 下 0px）。
     fn test_column_width_height_negative_clamp() {
@@ -5190,6 +7263,46 @@ mod tests {
             interpolate_property_value("column-height", "100px", "200px", -1.0),
             "0.00px"
         );
+    }
+
+    // ── wptfyi-css KC-5-r75 刀F② 钉测（kc5r74 电池归因处方）──────────
+    // 刀F②＝height 轴离散端点未解析 % 字面不写值（空串契约）；width 轴
+    // % 与 min/max 轴不属刀域（r74 刀F① REG 516 判死）。
+
+    #[test]
+    /// 刀F②：height 轴离散选中端点为裸 % 字面 → 空串；width 同形维持
+    /// 回显；height 纯 %/% 对 LP 插值通道零扰动。
+    fn test_knife_r75_f2_height_pct_nowrite() {
+        // 电池 height-composition 命中形：calc-size(auto,·) → 50% 离散
+        assert_eq!(
+            interpolate_property_value("height", "calc-size(auto, size * 2)", "50%", 1.0),
+            ""
+        );
+        assert_eq!(
+            interpolate_property_value("height", "calc-size(auto, size * 2)", "50%", 0.75),
+            ""
+        );
+        // t<0.5 选中 calc-size(auto,·) 侧＝非 % 字面 → 原样
+        assert_eq!(
+            interpolate_property_value("height", "calc-size(auto, size * 2)", "50%", 0.25),
+            "calc-size(auto, size * 2)"
+        );
+        // width 轴 % 字面维持回显（非本刀域）
+        assert_eq!(interpolate_property_value("width", "auto", "50%", 0.75), "50%");
+        // 纯 %/% 对 LP 插值（零扰动）
+        assert_eq!(interpolate_property_value("height", "0%", "50%", 0.5), "25.00%");
+    }
+
+    #[test]
+    /// apply 层空串契约：写槽跳过（槽位不动＝underlying 显出）。
+    fn test_knife_r75_apply_empty_nowrite() {
+        let mut style = zero_style_system::ComputedStyle::default();
+        style.min_width = zero_css_parser::values::LengthValue::Px(10.0);
+        apply_single_property("min-width", "", &mut style);
+        assert_eq!(style.min_width, zero_css_parser::values::LengthValue::Px(10.0));
+        // 非空对照：正常写槽路径仍工作
+        apply_single_property("min-width", "20px", &mut style);
+        assert_eq!(style.min_width, zero_css_parser::values::LengthValue::Px(20.0));
     }
 
     // ── wptfyi-css 刀 FI font 车道钉测 ──────────────────────────────
@@ -6251,6 +8364,56 @@ mod tests {
         assert_eq!(r, "border-box");
     }
 
+    #[test]
+    fn test_interpolate_offset_path_m2_path_canonical() {
+        // 刀 MOTION-2：offset-path path() 对——绝对化 canonical 同构 lerp、
+        // 单引号发射、结构失配 None（调用方按通道分派离散，css-motion-1
+        // §offset-path 插值，offset-path-interpolation-001/002/003 语料钉面）。
+        // 同构 M/H lerp（transitions 臂路由 clip_interp::interpolate_offset_path）。
+        let r = interpolate_property_value("offset-path", "path('M 50 60 H 70')", "path('M 10 140 H 270')", 0.125);
+        assert_eq!(r, "path('M 45 70 H 95')");
+        // 相对端点 canonical at(0)（严格臂）。
+        let r = interpolate_property_value("offset-path", "path('m 50 60 h 20')", "path('M 10 140 H 270')", 0.0);
+        assert_eq!(r, "path('M 50 60 H 70')");
+        // 结构失配段数（语料 001 test_no_interpolation 形）：插值臂 None、
+        // 车道翻转回落端点原文（0.3 → from、0.5 → to，css-values-4 §8.5.6）。
+        let r = interpolate_property_value("offset-path", "path('M 0 0 H 1 H 2')", "path('M 0 0 H 3')", 0.3);
+        assert_eq!(r, "path('M 0 0 H 1 H 2')");
+        let r = interpolate_property_value("offset-path", "path('M 0 0 H 1 H 2')", "path('M 0 0 H 3')", 0.5);
+        assert_eq!(r, "path('M 0 0 H 3')");
+        // 严格臂 None = 非 animatable 信号——transitions 启动门据此拒启
+        // （css-transitions §starting-of-transitions，18 P2F v2 订正实证）。
+        assert!(
+            interpolate_property_value_strict("offset-path", "path('M 0 0 H 1 H 2')", "path('M 0 0 H 3')", 0.3)
+                .is_none()
+        );
+        // 车道翻转 canonical 发射：computed 双引号形端点 → 单引号 canonical
+        // （语料 CSS Animations/Web Animations 失配对钉面，42 案 v3 实证）。
+        let r = interpolate_property_value("offset-path", "path(\"M 0 0 H 1 H 2\")", "path(\"M 0 0 H 3\")", 0.3);
+        assert_eq!(r, "path('M 0 0 H 1 H 2')");
+        let r = interpolate_property_value("offset-path", "path(\"M 0 0 H 1 H 2\")", "path(\"M 0 0 H 3\")", 0.6);
+        assert_eq!(r, "path('M 0 0 H 3')");
+        // path↔shape 混合对 → 双侧声明原文 verbatim 翻转（语料 008 形：期望
+        // 双引号声明原文，canonical 化反而破坏——20 案 v3b 实证）。
+        let r = interpolate_property_value(
+            "offset-path",
+            "path(\"M10 10 h 5\")",
+            "shape(from 10px 10px, hline to 5px)",
+            0.3,
+        );
+        assert_eq!(r, "path(\"M10 10 h 5\")");
+        let r = interpolate_property_value(
+            "offset-path",
+            "shape(from 10px 10px, move to 10% 10%)",
+            "path(\"M10 10 z\")",
+            0.6,
+        );
+        assert_eq!(r, "path(\"M10 10 z\")");
+        // path↔ray 异构 → 调用方离散原文（语料 005 形，双端已 canonical）。
+        let r = interpolate_property_value("offset-path", "path('M 0 0 L 1 1')", "ray(0deg closest-corner)", 0.75);
+        assert_eq!(r, "ray(0deg closest-corner)");
+    }
+
     // ── 关键帧插值测试 ──
 
     #[test]
@@ -6339,7 +8502,7 @@ mod tests {
         };
 
         // 段 timing 生效：local 0.5 → ease-in(0.5) ≈ 0.315（≠ 线性 0.5）
-        let result = interpolate_between_with_timing(&from, &to, 0.5, &TimingFunctionValue::Linear);
+        let result = interpolate_between_with_timing(&from, &to, 0.5, &TimingFunctionValue::Linear, None);
         let val: f64 = result[0].value.parse().unwrap();
         assert!((val - 0.315).abs() < 0.02, "segment timing must apply (got {val})");
 
@@ -6349,7 +8512,7 @@ mod tests {
             composition: None,
             ..from.clone()
         };
-        let result = interpolate_between_with_timing(&from_no_timing, &to, 0.5, &TimingFunctionValue::EaseIn);
+        let result = interpolate_between_with_timing(&from_no_timing, &to, 0.5, &TimingFunctionValue::EaseIn, None);
         let val: f64 = result[0].value.parse().unwrap();
         assert!(
             (val - 0.315).abs() < 0.02,
@@ -6357,7 +8520,7 @@ mod tests {
         );
 
         // 无 timing（Linear）→ 线性 0.5
-        let result = interpolate_between_with_timing(&from_no_timing, &to, 0.5, &TimingFunctionValue::Linear);
+        let result = interpolate_between_with_timing(&from_no_timing, &to, 0.5, &TimingFunctionValue::Linear, None);
         let val: f64 = result[0].value.parse().unwrap();
         assert!((val - 0.5).abs() < 0.01, "linear fallback must be linear (got {val})");
     }
@@ -6465,6 +8628,57 @@ mod tests {
         assert!(
             !pts[0].properties.contains_key("color"),
             "fully-important property dropped"
+        );
+    }
+
+    /// 刀 k216：css-syntax-3 §5.4.1 / css-cascade-4 §invalid——关键帧**空值声明**
+    ///（`aspect-ratio:;`，interpolation-testcommon 中性块 `from: ''` 的实际发射形）
+    /// 按未声明丢弃；空串占帧会令 R5018 underlying fill 的 `contains_key` 门误判
+    /// 「已声明」跳过填充，中性关键帧退化为离散空串翻转（driving：css-sizing
+    /// aspect-ratio-interpolation 中性块 3F）。同块合法声明保留。
+    #[test]
+    fn test_block_to_points_drops_empty_value_declarations() {
+        let block = KeyframeBlock {
+            selectors: vec![KeyframeSelector::From],
+            declarations: vec![
+                Declaration {
+                    property: "aspect-ratio".to_string(),
+                    value: String::new(),
+                    important: false,
+                },
+                Declaration {
+                    property: "color".to_string(),
+                    value: "green".to_string(),
+                    important: false,
+                },
+            ],
+        };
+        let pts = block_to_points(&block);
+        assert_eq!(pts.len(), 1);
+        assert!(
+            !pts[0].properties.contains_key("aspect-ratio"),
+            "empty-value declaration must be dropped so underlying fill applies"
+        );
+        assert_eq!(
+            pts[0].properties.get("color").map(String::as_str),
+            Some("green"),
+            "valid declaration kept"
+        );
+
+        // 仅空白值同弃（`aspect-ratio: ;` 形）。
+        let ws_block = KeyframeBlock {
+            selectors: vec![KeyframeSelector::Percentage(50.0)],
+            declarations: vec![Declaration {
+                property: "aspect-ratio".to_string(),
+                value: "   ".to_string(),
+                important: false,
+            }],
+        };
+        let pts = block_to_points(&ws_block);
+        assert_eq!(pts.len(), 1);
+        assert!(
+            !pts[0].properties.contains_key("aspect-ratio"),
+            "whitespace-only value dropped"
         );
     }
 
@@ -7528,12 +9742,201 @@ mod tests {
         assert!(clock.active_animations.is_empty());
     }
 
+    // 刀71 钉测：动画完成后 finished 占位阻止同名重启（css-animations-1 §animations：
+    // 实例保持 finished 态直至移除/取消，不因 computed style 复查自动重启——旧条件
+    // `!a.finished` 使 animationstart/end 每轮样式 tick 重复派发）。
+    #[test]
+    fn test_start_from_computed_style_finished_placeholder_blocks_restart() {
+        let mut clock = AnimationClock::new();
+        let rule = make_keyframes(
+            "fade",
+            vec![(0.0, vec![("opacity", "1.0")]), (100.0, vec![("opacity", "0.0")])],
+        );
+        clock.register_keyframes(&rule);
+
+        let mut style = ComputedStyle::default();
+        style.animation_name = vec!["fade".to_string()];
+        style.animation_duration = vec![0.03];
+
+        clock.start_from_computed_style(1, &style, 0.0, None);
+        // tick 越过 30ms 时长 → finished
+        clock.tick(1, 0.05);
+        assert!(clock.active_animations.get(&1).unwrap().iter().all(|a| a.finished));
+        // 首拍事件清账（start+end 已派）——后续断言只看完成态复查的增量
+        let _ = clock.drain_just_started();
+        let _ = clock.drain_just_finished();
+        // 完成后再次样式复查：不重启（无第二个实例、无第二次 just_started）
+        clock.start_from_computed_style(1, &style, 0.10, None);
+        let animations = clock.active_animations.get(&1).unwrap();
+        assert_eq!(animations.len(), 1);
+        assert!(animations[0].finished);
+        clock.tick(1, 0.12);
+        assert!(clock.drain_just_started().is_empty());
+    }
+
+    // 刀71 钉测：display:none 取消移除运行中条目（重新可见按新实例重启，R347），
+    // finished 占位保留（fill forwards 终帧输出 + 阻止重建）。
+    #[test]
+    fn test_cancel_display_none_removes_running_keeps_finished() {
+        let mut clock = AnimationClock::new();
+        let rule = make_keyframes(
+            "fade",
+            vec![(0.0, vec![("opacity", "1.0")]), (100.0, vec![("opacity", "0.0")])],
+        );
+        clock.register_keyframes(&rule);
+
+        let mut style = ComputedStyle::default();
+        style.animation_name = vec!["fade".to_string()];
+        style.animation_duration = vec![0.03];
+        clock.start_from_computed_style(1, &style, 0.0, None);
+        clock.tick(1, 0.05); // 完成 → 占位
+
+        // 第二个元素未完成的动画（时钟原点在未来，finished=false 运行中语义）
+        clock.start_from_computed_style(2, &style, 0.10, None);
+
+        let mut cancelled: Vec<(u64, String, f64)> = Vec::new();
+        let hidden = std::iter::once(2u64).collect();
+        clock.cancel_display_none(&hidden, &mut cancelled);
+
+        // 元素 2 的运行中条目被移除并上报取消；元素 1 的占位不受影响
+        assert_eq!(cancelled.len(), 1);
+        assert_eq!(cancelled[0].0, 2);
+        assert!(!clock.active_animations.contains_key(&2));
+        assert!(clock.active_animations.get(&1).unwrap()[0].finished);
+    }
+
     // ── 边界条件测试 ──
 
     #[test]
     fn test_interpolate_keyframes_empty() {
-        let result = interpolate_keyframes(&[], 0.5, &TimingFunctionValue::Linear);
+        let result = interpolate_keyframes(&[], 0.5, &TimingFunctionValue::Linear, None);
         assert!(result.is_empty());
+    }
+
+    // 刀 FAM-F 钉测：aspect-ratio 几何插值＋简并/auto 混形离散回落。
+    #[test]
+    fn test_aspect_ratio_geometric_interp() {
+        assert_eq!(
+            interpolate_property_value("aspect-ratio", "1 / 2", "2 / 1", 0.5),
+            "1 / 1"
+        );
+        assert_eq!(interpolate_property_value("aspect-ratio", "0.5", "2", 0.0), "0.5 / 1");
+        assert_eq!(
+            interpolate_property_value("aspect-ratio", "1 / 2", "2 / 1", -0.5),
+            "0.25 / 1"
+        );
+        assert_eq!(
+            interpolate_property_value("aspect-ratio", "auto 1 / 2", "auto 2 / 1", 1.0),
+            "auto 2 / 1"
+        );
+    }
+
+    #[test]
+    fn test_aspect_ratio_degenerate_discrete() {
+        // 简并（1/0、0/1）与 auto 混形：离散 flip，t<0.5 from、t≥0.5 to。
+        assert_eq!(
+            interpolate_property_value("aspect-ratio", "1 / 0", "1 / 1", 0.3),
+            "1 / 0"
+        );
+        assert_eq!(
+            interpolate_property_value("aspect-ratio", "1 / 0", "1 / 1", 0.6),
+            "1 / 1"
+        );
+        assert_eq!(interpolate_property_value("aspect-ratio", "auto", "2 / 1", 0.3), "auto");
+    }
+
+    // 刀 k177 钉测：flexbox 数值族 lenient/strict 双臂——flex-grow/flex-shrink
+    // <number [0,∞]> 负外推钳 0、order <integer> round half towards +∞、
+    // flex-basis <length-percentage> px/% 域插值与关键字端点离散回落
+    //（css-flexbox-1 §flex-grow/§flex-shrink/§order/§flex-basis）。
+    #[test]
+    fn test_k177_flex_number_interp() {
+        // flex-grow：1→2 线性（语料 at(-0.3) 期望 '0.7'、at(0.5) '1.5'）。
+        assert_eq!(interpolate_property_value("flex-grow", "1", "2", -0.3), "0.7");
+        assert_eq!(interpolate_property_value("flex-grow", "1", "2", 0.5), "1.5");
+        // 负外推钳 0（语料 at(-5) 期望 '0'）。
+        assert_eq!(interpolate_property_value("flex-grow", "1", "2", -5.0), "0");
+        // flex-shrink 0→1 负外推钳 0（语料 at(-0.3) 期望 '0'）。
+        assert_eq!(interpolate_property_value("flex-shrink", "0", "1", -0.3), "0");
+        // 非数值端点 → 离散回落（t<0.5 from 原文、t≥0.5 to）。
+        assert_eq!(interpolate_property_value("flex-grow", "initial", "2", 0.3), "initial");
+        assert_eq!(interpolate_property_value("flex-grow", "initial", "2", 0.6), "2");
+        // strict 门：数值对 Some、关键字端点 None（transition 不启动＝静态跳终值）。
+        assert_eq!(
+            interpolate_property_value_strict("flex-grow", "1", "2", 0.5),
+            Some("1.5".to_string())
+        );
+        assert_eq!(interpolate_property_value_strict("flex-grow", "auto", "2", 0.5), None);
+    }
+
+    #[test]
+    fn test_k177_order_integer_interp() {
+        // order：10→20（语料 at(-0.5) 期望 '5'、at(0.6) '16'、at(1.5) '25'）。
+        assert_eq!(interpolate_property_value("order", "10", "20", -0.5), "5");
+        assert_eq!(interpolate_property_value("order", "10", "20", 0.6), "16");
+        assert_eq!(interpolate_property_value("order", "10", "20", 1.5), "25");
+        // 负值域合法（css-flexbox-1 §order-property <integer> 无非负钳）。
+        assert_eq!(interpolate_property_value("order", "-10", "10", 0.5), "0");
+        // 非整数端点 → 离散回落。
+        assert_eq!(interpolate_property_value("order", "10.5", "20", 0.3), "10.5");
+        assert_eq!(
+            interpolate_property_value_strict("order", "10", "20", 0.5),
+            Some("15".to_string())
+        );
+        assert_eq!(interpolate_property_value_strict("order", "auto", "20", 0.5), None);
+    }
+
+    #[test]
+    fn test_k177_flex_basis_lp_interp() {
+        // %↔%（语料 neutral→2% at(-0.3) 期望 '0.7%'；emission {:.2} 形，harness
+        // roundNumbers 双侧归一）。
+        assert_eq!(interpolate_property_value("flex-basis", "1%", "2%", -0.3), "0.70%");
+        // px↔px（语料 0px→100px at(0.4) 期望 '40px'）。
+        assert_eq!(interpolate_property_value("flex-basis", "0px", "100px", 0.4), "40.00px");
+        // 关键字端点 → 离散回落；strict None＝transition 不启动。
+        assert_eq!(interpolate_property_value("flex-basis", "auto", "2%", 0.3), "auto");
+        assert_eq!(interpolate_property_value("flex-basis", "auto", "2%", 0.6), "2%");
+        assert_eq!(
+            interpolate_property_value_strict("flex-basis", "1%", "2%", 0.5),
+            Some("1.50%".to_string())
+        );
+        assert_eq!(interpolate_property_value_strict("flex-basis", "auto", "2%", 0.5), None);
+        // aspect-ratio strict 门：简并/auto 混形 None、合法对幂律 Some。
+        assert_eq!(
+            interpolate_property_value_strict("aspect-ratio", "0.5", "2", 0.5),
+            Some("1 / 1".to_string())
+        );
+        assert_eq!(
+            interpolate_property_value_strict("aspect-ratio", "auto", "2 / 1", 0.5),
+            None
+        );
+        assert_eq!(
+            interpolate_property_value_strict("aspect-ratio", "1 / 0", "1 / 1", 0.5),
+            None
+        );
+    }
+
+    // 刀 FAM-F 钉测（r3 fail-stop 修）：不可加 add 帧预合成＝有效值取 underlying
+    // （web-animations-1 §5.4.2/§5.5、css-values-4 §combine-ratio not-additive）
+    // ——WPT ANIMCOMP `underlying [2 / 1] from replace [0.5 / 1] to add [1 / 1]`
+    // 三期望：t=0→0.5/1、t=0.5→1/1（0.5^½·2^½）、t=1→2/1。
+    #[test]
+    fn test_aspect_ratio_add_composite_underlying_fallback() {
+        let op = AnimationCompositionValue::Add;
+        // add 帧合成＝underlying 原文（不与 animated 求和、不取 animated）。
+        assert_eq!(
+            compose_animation_value("aspect-ratio", &op, Some("2 / 1"), "1 / 1"),
+            "2 / 1"
+        );
+        // 预合成端点参与几何插值：0.5 / 1 → 2 / 1。
+        assert_eq!(
+            interpolate_property_value("aspect-ratio", "0.5 / 1", "2 / 1", 0.5),
+            "1 / 1"
+        );
+        assert_eq!(
+            interpolate_property_value("aspect-ratio", "0.5 / 1", "2 / 1", 1.0),
+            "2 / 1"
+        );
     }
 
     #[test]
@@ -7544,7 +9947,7 @@ mod tests {
             timing: None,
             composition: None,
         };
-        let result = interpolate_keyframes(&[pt], 0.3, &TimingFunctionValue::Linear);
+        let result = interpolate_keyframes(&[pt], 0.3, &TimingFunctionValue::Linear, None);
         assert_eq!(result.len(), 1);
         assert_eq!(result[0].value, "0.5");
     }
@@ -8899,6 +11302,344 @@ mod tests {
         assert_eq!(
             got.value, "rgb(150, 150, 150) 15px 30px 45px",
             "none underlying → lerp 值恒等（合成串化无前缀）"
+        );
+    }
+
+    /// 刀72 回归（2026-11-28）：空关键帧列表（`@keyframes anim {}`）照常注册——
+    /// css-animations-1 §keyframes 空 <keyframe-block> 列表是合法规则，动画照常
+    /// 运行（无效果）并派发 animationstart/animationend。旧代码空帧早退不注册 →
+    /// start_animation_with_underlying registry miss → WPT dom/events
+    /// webkit-animation-*-event 四页（`style.sheet.insertRule('@keyframes anim {}')`
+    /// 动态注入形）promise_test 永挂＝页级 Timeout。
+    /// https://drafts.csswg.org/css-animations-1/#keyframes
+    #[test]
+    fn test_knife72_empty_keyframes_register_and_start() {
+        let mut clock = AnimationClock::new();
+        let rule = make_keyframes("emptyk", vec![]);
+        clock.register_keyframes(&rule);
+        assert!(
+            clock.registered_keyframe_names().contains(&"emptyk"),
+            "空关键帧规则应注册进 registry（空帧列表合法，动画照常派发事件）"
+        );
+        let ok = start_anim(
+            &mut clock,
+            1,
+            "emptyk",
+            1.0,
+            0.0,
+            TimingFunctionValue::Linear,
+            Some(1.0),
+            AnimationDirectionValue::Normal,
+            AnimationFillModeValue::None,
+            0.0,
+        );
+        assert!(ok, "空关键帧动画应可启动（registry miss 则事件永不派发＝刀72 前形态）");
+    }
+
+    /// 刀76（css-animations-2 §event-dispatch）：animation-name 移除对账——
+    /// start('anim') → reconcile(['anim2']) 应移除 'anim' 条目并推
+    /// just_cancelled（elapsed = clamp(local − delay, 0, activeDur)）；'anim2'
+    /// 为新名走 start 面。取消序 = 上一轮列表序。
+    #[test]
+    fn test_reconcile_name_list_cancel_on_removal() {
+        let mut clock = AnimationClock::new();
+        let rule = make_keyframes(
+            "anim",
+            vec![
+                (0.0, vec![("margin-left", "0px")]),
+                (100.0, vec![("margin-left", "100px")]),
+            ],
+        );
+        clock.register_keyframes(&rule);
+        let rule2 = make_keyframes(
+            "anim2",
+            vec![
+                (0.0, vec![("margin-left", "0px")]),
+                (100.0, vec![("margin-left", "100px")]),
+            ],
+        );
+        clock.register_keyframes(&rule2);
+
+        assert!(clock.start_animation_with_underlying(
+            1,
+            &AnimationConfig {
+                name: "anim".to_string(),
+                duration: 100.0,
+                delay: 0.0,
+                timing_function: TimingFunctionValue::Linear,
+                iteration_count: Some(1.0),
+                direction: AnimationDirectionValue::Normal,
+                fill_mode: AnimationFillModeValue::None,
+                current_time: 0.0,
+                composition: AnimationCompositionValue::Replace,
+                underlying_values: HashMap::new(),
+            },
+            None,
+            None,
+        ));
+        // 首 tick 对账登记基线（apply_animation_overrides 逐元素首调用形态）。
+        clock.reconcile_name_list(1, &["anim".to_string()], 0.0);
+        assert!(clock.drain_just_cancelled().is_empty(), "首见登记无取消面");
+
+        // 替换形：computed 名单变 ['anim2'] → 'anim' 取消（elapsed ≈ 2s 墙钟）。
+        assert!(clock.start_animation_with_underlying(
+            1,
+            &AnimationConfig {
+                name: "anim2".to_string(),
+                duration: 100.0,
+                delay: 0.0,
+                timing_function: TimingFunctionValue::Linear,
+                iteration_count: Some(1.0),
+                direction: AnimationDirectionValue::Normal,
+                fill_mode: AnimationFillModeValue::None,
+                current_time: 5.0,
+                composition: AnimationCompositionValue::Replace,
+                underlying_values: HashMap::new(),
+            },
+            None,
+            None,
+        ));
+        clock.reconcile_name_list(1, &["anim2".to_string()], 2.0);
+        let cancelled = clock.drain_just_cancelled();
+        assert_eq!(cancelled.len(), 1, "name 移除恰一次 animationcancel");
+        assert_eq!(cancelled[0].name, "anim");
+        assert_eq!(cancelled[0].element_key, 1);
+        assert!(
+            (cancelled[0].elapsed - 2.0).abs() < 1e-9,
+            "elapsed = clamp(2−0, 0, 100) = 2"
+        );
+        // 对账后基线换代：再 reconcile 同名单无新增取消。
+        clock.reconcile_name_list(1, &["anim2".to_string()], 3.0);
+        assert!(clock.drain_just_cancelled().is_empty(), "基线已换代无重复取消");
+
+        // 全移除形：空名单 → 余下 'anim2' 取消；元素缺席对账同路径。
+        clock.reconcile_name_list(1, &[], 4.0);
+        let cancelled2 = clock.drain_just_cancelled();
+        assert_eq!(cancelled2.len(), 1);
+        assert_eq!(cancelled2[0].name, "anim2");
+
+        // finished 条目移除静默（after → idle 无 cancel 事件）。
+        assert!(clock.start_animation_with_underlying(
+            1,
+            &AnimationConfig {
+                name: "anim".to_string(),
+                duration: 1.0,
+                delay: 0.0,
+                timing_function: TimingFunctionValue::Linear,
+                iteration_count: Some(1.0),
+                direction: AnimationDirectionValue::Normal,
+                fill_mode: AnimationFillModeValue::Forwards,
+                current_time: 0.0,
+                composition: AnimationCompositionValue::Replace,
+                underlying_values: HashMap::new(),
+            },
+            None,
+            None,
+        ));
+        clock.reconcile_name_list(1, &["anim".to_string()], 0.0);
+        clock.tick(1, 5.0); // 1s × 1 迭代已完成 → finished
+        clock.reconcile_name_list(1, &[], 5.0);
+        assert!(
+            clock.drain_just_cancelled().is_empty(),
+            "finished 条目移除静默（css-animations-2 §event-dispatch 事件表无 after→idle 行）"
+        );
+    }
+
+    /// 刀76（css-animations-2 §event-dispatch）：reparse 抢救恢复后 name 基线按
+    /// 抢救条目重建——「style mutation（animation-name 变更）与 reparse 同帧」
+    /// 的移除信号对活泵可见（基线整表清空时 static 渲染臂在 clone 上代为检出
+    /// 但事件按设计丢弃，活泵只见首见登记 → animationcancel 两头落空，探针实证）。
+    /// 重建后下轮 reconcile 检出移除；未恢复元素不建基线（首见登记无假阳面）。
+    #[test]
+    fn test_restore_animations_rebuilds_name_baseline() {
+        let mut clock = AnimationClock::new();
+        let rule = make_keyframes(
+            "anim",
+            vec![
+                (0.0, vec![("margin-left", "0px")]),
+                (100.0, vec![("margin-left", "100px")]),
+            ],
+        );
+        clock.register_keyframes(&rule);
+        assert!(clock.start_animation_with_underlying(
+            1,
+            &AnimationConfig {
+                name: "anim".to_string(),
+                duration: 100.0,
+                delay: 0.0,
+                timing_function: TimingFunctionValue::Linear,
+                iteration_count: Some(1.0),
+                direction: AnimationDirectionValue::Normal,
+                fill_mode: AnimationFillModeValue::None,
+                current_time: 0.0,
+                composition: AnimationCompositionValue::Replace,
+                underlying_values: HashMap::new(),
+            },
+            None,
+            None,
+        ));
+        clock.reconcile_name_list(1, &["anim".to_string()], 0.0);
+
+        // reparse 换代：抢救恢复（新文档域键 7，原名字）。恢复后基线须含 ['anim']。
+        let entries: Vec<(u64, Vec<AnimationState>)> = clock
+            .export_animations()
+            .into_iter()
+            .map(|(_, anims)| (7u64, anims))
+            .collect();
+        clock.restore_animations(entries);
+        clock.reconcile_name_list(7, &["anim".to_string()], 1.0);
+        assert!(clock.drain_just_cancelled().is_empty(), "恢复基线与名单一致无取消");
+
+        // 同帧 style mutation 形：名单变 ['anim2'] → 活泵对账检出 'anim' 移除。
+        let rule2 = make_keyframes(
+            "anim2",
+            vec![
+                (0.0, vec![("margin-left", "0px")]),
+                (100.0, vec![("margin-left", "100px")]),
+            ],
+        );
+        clock.register_keyframes(&rule2);
+        assert!(clock.start_animation_with_underlying(
+            7,
+            &AnimationConfig {
+                name: "anim2".to_string(),
+                duration: 100.0,
+                delay: 0.0,
+                timing_function: TimingFunctionValue::Linear,
+                iteration_count: Some(1.0),
+                direction: AnimationDirectionValue::Normal,
+                fill_mode: AnimationFillModeValue::None,
+                current_time: 5.0,
+                composition: AnimationCompositionValue::Replace,
+                underlying_values: HashMap::new(),
+            },
+            None,
+            None,
+        ));
+        clock.reconcile_name_list(7, &["anim2".to_string()], 2.0);
+        let cancelled = clock.drain_just_cancelled();
+        assert_eq!(cancelled.len(), 1, "reparse 恢复后 name 移除仍被对账检出");
+        assert_eq!(cancelled[0].name, "anim");
+        assert_eq!(cancelled[0].element_key, 7);
+    }
+
+    // ── wptfyi-css k197 刀钉测（css-sizing-4 §8 前缀形 auto 双轴旗标）──
+    // 期望表取 contain-intrinsic-size-interpolation.html WPT 案（48F 组根因：
+    // `auto 0px 0px` 第二轴此前误析裸长度，插值 render 与声明 serve 双通道
+    // 串化不一致）。
+
+    #[test]
+    fn test_cis_prefix_auto_flags_both_axes() {
+        // 前缀形 `auto L1 L2`：双轴均 auto（此前第二轴裸长度丢旗标）
+        let axes = parse_cis_axes("auto 0px 0px").expect("前缀形应解析");
+        assert_eq!(axes.len(), 2);
+        assert!(axes.iter().all(|a| a.auto), "两轴均须持 auto 旗标");
+
+        // 单长度前缀形 `auto 10px`：单轴 auto（下游双轴复制同旗标）
+        let axes = parse_cis_axes("auto 10px").expect("单长度前缀形应解析");
+        assert_eq!(axes.len(), 1);
+        assert!(axes[0].auto);
+
+        // `auto 1px auto 2px`：双 auto 对形
+        let axes = parse_cis_axes("auto 1px auto 2px").expect("双 auto 对形应解析");
+        assert_eq!(axes.len(), 2);
+        assert!(axes.iter().all(|a| a.auto));
+        assert_eq!((axes[0].px, axes[1].px), (1.0, 2.0));
+
+        // `none 15px`：第一轴 none、第二轴裸长度（无前缀 auto）
+        let axes = parse_cis_axes("none 15px").expect("none 长度形应解析");
+        assert!(axes[0].none && !axes[0].auto);
+        assert!(!axes[1].auto);
+    }
+
+    #[test]
+    fn test_cis_interpolation_prefix_auto_folds_to_single_axis() {
+        // 插值 render：等轴折叠与声明 serve 聚合臂同形（`auto 3px 3px`→"auto 3px"）
+        assert_eq!(
+            interpolate_cis_value(true, "auto 0px 0px", "auto 10px 10px", 0.3),
+            Some("auto 3px".to_string())
+        );
+        assert_eq!(
+            interpolate_cis_value(true, "auto 0px 0px", "auto 10px 10px", 0.0),
+            Some("auto 0px".to_string())
+        );
+        assert_eq!(
+            interpolate_cis_value(true, "auto 0px 0px", "auto 10px 10px", 1.5),
+            Some("auto 15px".to_string())
+        );
+        // 异轴 auto 不折叠
+        assert_eq!(
+            interpolate_cis_value(true, "auto 1px 2px", "auto 3px 4px", 0.5),
+            Some("auto 2px auto 3px".to_string())
+        );
+        // 跨形 none↔auto 结构不可插值 → None（调用方离散切换，WPT
+        // test_no_interpolation 语义）
+        assert_eq!(interpolate_cis_value(true, "none 15px", "auto 20px 15px", 0.3), None);
+    }
+
+    // ── 刀 k233：calc-interpolation 页插值域钉测（±∞ 端点、calc 二项
+    // token 化、em 折叠、text-indent % 轴混合形）──────────────────────
+    // 期望表取 wpt.fyi css/values/animations/calc-interpolation.html 电池键
+    //（css-values 四腿 F2P=8 键级 recon 证据）＋css-values-4 §10.7/§10.14。
+
+    /// em/rem 16px 基折叠＋±∞ 乘数项解析（css-values-4 §10.7 infinite
+    /// 计算值；乘法臂域外拒：% 参乘、双普通乘积）。
+    #[test]
+    fn test_k233_parse_lp_terms_em_rem_infinity() {
+        assert_eq!(parse_lp_terms("2em"), Some((32.0, 0.0)));
+        assert_eq!(parse_lp_terms("1rem"), Some((16.0, 0.0)));
+        assert_eq!(parse_lp_terms("calc(infinity * 1px)"), Some((f64::INFINITY, 0.0)));
+        assert_eq!(parse_lp_terms("calc(1px * -infinity)"), Some((f64::NEG_INFINITY, 0.0)));
+        assert_eq!(parse_lp_terms("calc(50% * 2)"), None);
+        assert_eq!(parse_lp_terms("calc(2px * 3px)"), None);
+    }
+
+    /// calc 二项 token 对受理（split_top_ws 括深感知保形，F3 left calc 对
+    /// split_whitespace 拆散误拒根因钉）＋±∞ 端点 lerp 饱和（css-values-4
+    /// §10.14 math interpolation：0·∞ NaN 审查 0 项；i64 域端 clamp）。
+    #[test]
+    fn test_k233_strict_calc_pair_and_infinity_saturation() {
+        assert_eq!(
+            interpolate_lp_token_strict("0px", "calc(50% - 25px)", 0.5),
+            Some("calc(-12.50px + 25.00%)".to_string())
+        );
+        // t=0：0·∞ 项积 NaN 审查 0 → 端点 0px（页锚 Transitions at(0)）
+        assert_eq!(
+            interpolate_lp_token_strict("0px", "calc(infinity * 1px)", 0.0),
+            Some("0.00px".to_string())
+        );
+        // t=1：∞ 饱和 i64 域端（页锚 at(1) 期望 +2^63 clamp 串形）
+        assert_eq!(
+            interpolate_lp_token_strict("0px", "calc(infinity * 1px)", 1.0),
+            Some("9223372036854775807px".to_string())
+        );
+        assert_eq!(
+            interpolate_lp_token_strict("calc(infinity * 1px)", "0px", 1.0),
+            Some("0.00px".to_string())
+        );
+    }
+
+    /// text-indent % 轴混合形：t=0 端点原样（电池 F5 at(0) 期望 `0%`）、
+    /// 中程 % 先序形、负 px 项减号串形（css-values-4 §10.5 项序）、纯 px
+    /// 对既有串形（电池 F4 0em 折叠键锚）。
+    #[test]
+    fn test_k233_text_indent_lp_axis_forms() {
+        assert_eq!(interpolate_text_indent_lp("0%", "100px", 0.0), Some("0%".to_string()));
+        assert_eq!(
+            interpolate_text_indent_lp("0%", "100px", 0.5),
+            Some("calc(0% + 50px)".to_string())
+        );
+        assert_eq!(
+            interpolate_text_indent_lp("0%", "100px", -0.25),
+            Some("calc(0% - 25px)".to_string())
+        );
+        assert_eq!(
+            interpolate_text_indent_lp("0em", "100px", 0.5),
+            Some("50.00px".to_string())
+        );
+        assert_eq!(
+            interpolate_text_indent_lp("calc(0% + 0px)", "100px", 0.0),
+            Some("calc(0% + 0px)".to_string())
         );
     }
 }

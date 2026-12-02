@@ -37,6 +37,16 @@ const WORKER_IDLE_POLL: Duration = Duration::from_millis(50);
 /// 密集风暴期间其他命令（eval/快照/导航）长时间得不到命令边界。
 const RESOLVE_BATCH_MAX: usize = 64;
 
+/// T86 FIX A（OP-127）：批决议切片执行——每次 sandbox 批调用的决议条数上限与
+/// 单臂时间预算。T86 定谳（evidence/t86/t86-hotspot-report.md）：批吸取把至多
+/// 64 条重型 fetch/timer continuation 集中成单次 `resolve_async_callbacks_batch`
+/// 不可中断巨臂（bilibili 钉相位实测 27.2s/43.0s），优先通道生命周期派发
+/// （DCL/load）整臂饿死、M1 ready 被拖到 30s 窗外。批内本就逐条 call + 每条
+/// microtask checkpoint，分片调用语义精确等价；预算超限余量按 DEF-1 语义压回
+/// deferred_normal，优先通道在臂间获得命令边界。
+const RESOLVE_SLICE: usize = 4;
+const RESOLVE_BUDGET: Duration = Duration::from_millis(250);
+
 /// 看门狗超时错误附加脚本上下文（长度+头部片段）——页面回调超时（P7b 家族）定性
 /// 需要脚本身份；`ScriptError` 本体不携带脚本信息（沙箱边界隔离），只能在 worker
 /// 侧错误转字符串时附加。非超时错误原样透传（不污染既有错误文本消费方）。
@@ -189,6 +199,21 @@ enum JsWorkerCommand {
     ProbeHeap {
         slot: Arc<AtomicU64>,
     },
+    /// T108 仪拍 A：isolate 线程 per-space 堆统计自报——命令边界调
+    /// `heap_space_stats()` 把 stats JSON 对象体写入共享缓冲（容量复用，稳态
+    /// 零新增分配；QuickJS 默认实现恒 None，缓冲保持空）。仅
+    /// `ZW_RENDERER_V8_SPACE_TRACE` 仪拍路径发送（门关时不达）。
+    ProbeHeapSpaces {
+        out: Arc<std::sync::Mutex<String>>,
+    },
+    /// T109 G2：V8 主动内存压还（`ZEROWEB_V8_PRESSURE_RELEASE=1` 开，默认关）——
+    /// isolate 线程命令边界执行 `low_memory_notification`（全堆 GC，毫秒级；同
+    /// [`JsWorkerCommand::DeferredReclaim`] S3 臂的执行面，触发时机不同：页面
+    /// 隐藏沿/主环静默沿）。次数/源/耗时入 worker 本地压还账，由
+    /// [`JsWorkerCommand::ProbeHeapSpaces`] 仪拍臂随 v8spaces 行落盘（判据⑤披露面）。
+    V8PressureRelease {
+        source: V8ReleaseSource,
+    },
     Shutdown,
 }
 
@@ -203,6 +228,25 @@ pub struct AutomationEvalSnapshot {
     external_css: std::sync::Arc<str>,
     /// s177：本代外链结构化条目（钉版语义同 SetDomSnapshot）。
     external_css_entries: std::sync::Arc<Vec<(String, String)>>,
+}
+
+/// T109 G2：V8 压还触发源（账面披露用；沿语义见 [`JsWorkerCommand::V8PressureRelease`]）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum V8ReleaseSource {
+    /// 主环静默沿（busy 判定转假连续 ≥5s，同 idle trim 静默窗）。
+    IdleEdge,
+    /// SetVisibility hidden=true 沿（tab 切后台，沿到达即触发）。
+    HiddenEdge,
+}
+
+impl V8ReleaseSource {
+    /// 账面/日志源标识。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::IdleEdge => "idle",
+            Self::HiddenEdge => "hidden",
+        }
+    }
 }
 
 /// S14：fetch 观测记录 `(phase, seq, url, method, status)`——phase 0=request /
@@ -253,6 +297,20 @@ pub struct RendererJsWorker {
     /// [`JsWorkerCommand::ProbeHeap`] 调 `heap_used_bytes()` 写入（0 = 无读数）；
     /// 主线程发布点读最近一次读数（isolate 在 worker 线程，dump 线程不触沙箱）。
     heap_probe_slot: Arc<AtomicU64>,
+    /// T108 仪拍 A：V8 per-space 自报缓冲——worker 线程在命令边界响应
+    /// [`JsWorkerCommand::ProbeHeapSpaces`] 写 stats JSON 对象体（容量复用）；
+    /// 主线程仪拍窗读快照（空串 = 尚无读数，QuickJS 恒空）。门关时无读写，
+    /// 仅 ~100 B 启动常驻（与 `heap_probe_slot` 同款无条件槽）。
+    v8_space_slot: Arc<std::sync::Mutex<String>>,
+    /// T104 G2 返修 DF-1/DF-R1：最近页面脚本执行时刻（epoch ms，0 = 无记录）——脚本
+    /// 执行臂 acquire/Drop 双点刷新（嵌套幂等；panic 面经 Drop 刷新），宿主读面
+    /// [`RendererJsWorker::script_activity_recent`] 供 runtime 主环 idle trim busy 面做
+    /// recency 窗读。isolate 只在脚本执行臂推进（`Execute`/`ExecuteModule` 主体与
+    /// `ResolveAsyncCallback` 的定时器/fetch/promise 续体求值，RC-F1 复核勘定）：稳态
+    /// 活跃页 setInterval/fetch 回调均落在其中某臂内。DF-R1 勘定首版「执行中计数旗标」
+    /// 是瞬态脉冲读（臂时长 ~0.24ms vs 主环 16ms 采样，5s 窗锚定概率≈占空比），改
+    /// recency 窗读后「连续无活动达 D」为确定性判据（任意占空比均覆盖）。
+    script_last_activity_ms: Arc<AtomicU64>,
     join: Option<JoinHandle<()>>,
     executor: ScriptFn,
     /// t2-pb1 fix#5：优先执行器——页面生命周期派发（`execute_script_direct_priority`）
@@ -268,6 +326,9 @@ pub struct RendererJsWorker {
     /// P1a gBCR：共享 layout-rect snapshot——renderer 主循环 render 后填充，
     /// js_worker 的 RectBridge handler 读取（经 identity→NodeId 解析后查 rect）。
     rect_snapshot: LayoutRectSnapshot,
+    /// k217：共享 scrollable-overflow snapshot——render 后 `fill_scroll_overflow_snapshot`
+    /// 填充，`__zw_getScrollOverflowArea` 回调读（scrollWidth/Height 真值面）。
+    scroll_overflow_snapshot: zero_engine::ScrollOverflowSnapshot,
     /// M3-S1c patch Register：worker 侧 DOM 快照共享槽（js_worker `install_worker_native_dom_bindings`
     /// 写入；patch 面经 `rect_lookup_handler` fresh-parse 查元素矩形）。原在 js_worker_main
     /// 内创建，提升到 spawn 供宿主侧 handler 与 worker 桥共享同一真相源。
@@ -374,6 +435,8 @@ impl RendererJsWorker {
         let history_inbox: Arc<std::sync::Mutex<Vec<DomMutation>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
         let history_inbox_for_worker = Arc::clone(&history_inbox);
         let rect_snapshot = new_layout_rect_snapshot();
+        let scroll_overflow_snapshot = zero_engine::new_scroll_overflow_snapshot();
+        let scroll_overflow_snapshot_for_worker = Arc::clone(&scroll_overflow_snapshot);
         let handle_selector_map = new_handle_selector_map();
         let element_from_point_cache = new_element_from_point_cache();
         // R2949 FontFace.load() 桥——queue 与 runtime 共享，bridge 移入 worker 线程注册 __zw_load_font。
@@ -416,6 +479,14 @@ impl RendererJsWorker {
         // T79 账外域仪拍：V8 已用堆自报槽——ProbeHeap 命令臂写入，主线程发布点读
         // （0 = 尚无读数；isolate 在 worker 线程，dump 线程不触沙箱）。
         let heap_probe_slot = Arc::new(AtomicU64::new(0));
+        // T108 仪拍 A：V8 per-space 自报缓冲（ProbeHeapSpaces 命令臂写，主线程
+        // 仪拍窗读；门关时无读写，仅 ~100 B 启动常驻）。
+        let v8_space_slot = Arc::new(std::sync::Mutex::new(String::new()));
+        // T104 G2 返修 DF-1/DF-R1：最近页面脚本执行时刻（epoch ms，0 = 无记录）——脚本
+        // 执行臂 acquire/Drop 双点刷新，runtime 主环 idle trim busy 面做 recency 窗读
+        // （稳态活跃页 setInterval/fetch 回调均在某次脚本执行臂的 isolate 推进内）。
+        let script_last_activity_ms = Arc::new(AtomicU64::new(0));
+        let script_last_activity_ms_for_worker = Arc::clone(&script_last_activity_ms);
         // S11（emulation.media）：宿主媒体上下文共享 cell——renderer SetColorScheme/
         // SetMediaType/SetViewport 更新；`__zw_match_media` 重注册（后注册者胜）后
         // prefers-color-scheme 等用户偏好进 matchMedia 求值。
@@ -483,6 +554,7 @@ impl RendererJsWorker {
                     mutations_for_worker,
                     history_inbox_for_worker,
                     rect_snapshot_for_worker,
+                    scroll_overflow_snapshot_for_worker,
                     handle_selector_map_for_worker,
                     element_from_point_cache_for_worker,
                     font_bridge,
@@ -496,6 +568,7 @@ impl RendererJsWorker {
                     rect_viewport_for_worker,
                     page_fetch_inflight_for_worker,
                     raf_interest_for_worker,
+                    script_last_activity_ms_for_worker,
                     canvas_registry,
                     #[cfg(test)]
                     execution_count_for_worker,
@@ -573,10 +646,13 @@ impl RendererJsWorker {
             fetch_observed,
             page_fetch_inflight,
             raf_interest,
+            script_last_activity_ms,
             heap_probe_slot,
+            v8_space_slot,
             mutations,
             history_inbox,
             rect_snapshot,
+            scroll_overflow_snapshot,
             dom_html,
             handle_selector_map,
             element_from_point_cache,
@@ -689,6 +765,15 @@ impl RendererJsWorker {
             .map_err(|e| e.to_string())
     }
 
+    /// T109 G2：V8 主动压还提交（fire-and-forget，普通通道）——worker 在命令边界
+    /// 执行全堆 GC（isolate 线程纪律同 [`Self::submit_deferred_reclaim`]）。仅
+    /// `ZEROWEB_V8_PRESSURE_RELEASE=1` 时由触发沿（页面隐藏/主环静默）发送。
+    pub fn submit_v8_pressure_release(&self, source: V8ReleaseSource) -> Result<(), String> {
+        self.cmd_tx
+            .send(JsWorkerCommand::V8PressureRelease { source })
+            .map_err(|e| e.to_string())
+    }
+
     /// T79 账外域仪拍：请求 V8 已用堆自报（fire-and-forget——worker 命令边界
     /// 执行 `heap_used_bytes()` 写共享槽；主线程随后读
     /// [`Self::latest_v8_heap_bytes`]，读数至多滞后一个命令队列深度）。
@@ -705,6 +790,28 @@ impl RendererJsWorker {
     pub fn latest_v8_heap_bytes(&self) -> Option<u64> {
         let v = self.heap_probe_slot.load(std::sync::atomic::Ordering::Relaxed);
         (v != 0).then_some(v)
+    }
+
+    /// T108 仪拍 A：请求 V8 per-space 堆统计自报（fire-and-forget——worker 命令
+    /// 边界执行 `heap_space_stats()` 写共享缓冲；主线程随后读
+    /// [`Self::latest_v8_space_line`]，读数至多滞后一个命令队列深度）。仅
+    /// `ZW_RENDERER_V8_SPACE_TRACE` 仪拍路径调用。
+    pub(crate) fn request_v8_space_probe(&self) -> Result<(), String> {
+        self.cmd_tx
+            .send(JsWorkerCommand::ProbeHeapSpaces {
+                out: Arc::clone(&self.v8_space_slot),
+            })
+            .map_err(|e| e.to_string())
+    }
+
+    /// T108 仪拍 A：最近一次 per-space stats JSON 对象体（`"key":val,…` 形式；
+    /// `None` = 尚无读数——ProbeHeapSpaces 未达 isolate 线程或 QuickJS 构建）。
+    pub(crate) fn latest_v8_space_line(&self) -> Option<String> {
+        let buf = self
+            .v8_space_slot
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        (!buf.is_empty()).then(|| buf.clone())
     }
 
     /// t2-pb1 fix#15：优先通道执行 + 有界等待，超时把 reply 通道交还调用方挂起续答。
@@ -776,6 +883,21 @@ impl RendererJsWorker {
     /// 无注册 rAF 恒 false）。
     pub fn raf_interest(&self) -> bool {
         self.raf_interest.load(Ordering::Relaxed) > 0
+    }
+
+    /// T104 G2 返修 DF-1/DF-R1：最近 `window` 内是否有页面脚本执行（脚本执行臂
+    /// acquire/Drop 双点刷新的 recency 窗读）。runtime 主环 idle trim busy 面的 worker
+    /// 侧活动沿：isolate 只在脚本执行臂推进（`Execute`/`ExecuteModule` 主体与
+    /// `ResolveAsyncCallback` 的定时器/fetch/promise 续体求值），稳态活跃页
+    /// （setInterval/DOM 变更/fetch 回调驱动）的每次 isolate 推进均刷新时刻戳——busy()
+    /// 据此重锚静默计时，「连续无活动达 D」为确定性判据，防活跃期误 trim（DF-R1：
+    /// 首版执行中旗标是 16ms 采样下的瞬态脉冲读，稀疏定时器页窗锚定概率≈占空比）。
+    pub fn script_activity_recent(&self, window: Duration) -> bool {
+        script_activity_stamp_within(
+            self.script_last_activity_ms.load(Ordering::Relaxed),
+            window,
+            crate::runtime::automation_trace_epoch_ms() as u64,
+        )
     }
 
     /// S14：原子取出 fetch 观测记录（`(phase, seq, url, method, status)`），供 runtime 主
@@ -1179,6 +1301,12 @@ impl RendererJsWorker {
         Arc::clone(&self.rect_snapshot)
     }
 
+    /// k217：scrollable-overflow snapshot getter——runtime render 后
+    /// `fill_scroll_overflow_snapshot` 填充（scrollWidth/Height 真值面）。
+    pub fn scroll_overflow_snapshot(&self) -> zero_engine::ScrollOverflowSnapshot {
+        Arc::clone(&self.scroll_overflow_snapshot)
+    }
+
     /// M3-S1c patch Register lazy rect 查询句柄——与 js_worker RectBridge 同一真相源
     ///（fresh-parse `dom_html` → NodeId → 查 `rect_snapshot`；`make_dom_html_rect_handler`
     /// 同款语义）。每次调用构造新 handler（三 Arc clone，轻量）。
@@ -1464,137 +1592,6 @@ fn take_snapshot_barrier(
     (prefix, post)
 }
 
-/// T79 内存归因仪拍（`ZW_RENDERER_MEM_TRACE` 启用）：worker 循环每 ≥5s 窗一行——
-/// glibc mallinfo2（arena/hblkhd/in_use/free）+ JS 引擎堆用量（used/malloc），把
-/// C1 renderer 增量劈分到「JS 堆 vs 分配器持有面 vs 其余」。纯观测：默认关闭时
-/// 每轮仅一次 Instant 比较；值 `1`/`true` → tracing INFO；其余非空值 → 追加写
-/// 文件（诊断侧信道，与 [`WorkerCensus`] 同形制）。
-struct WorkerMemTrace {
-    enabled: bool,
-    sink: Option<std::path::PathBuf>,
-    window_start: std::time::Instant,
-    /// T79 诊断：周期 trim 窗（`ZW_RENDERER_MEM_TRIM_S` 非零秒数启用；诊断侧信
-    /// 道，非产品路径——量化 trim 后残量，产品刀仍走 T13 nav_trim 生命周期）。
-    trim_period: Option<std::time::Duration>,
-    last_trim: std::time::Instant,
-}
-
-impl WorkerMemTrace {
-    fn new() -> Self {
-        let value = zero_runtime_config::optional_string("ZW_RENDERER_MEM_TRACE");
-        let truthy = value
-            .as_deref()
-            .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
-        // 同 WorkerCensus：falsy 值与 truthy 值都不当作 sink 路径（`MEM_TRACE=0`
-        // 不落文件、`MEM_TRACE=1` 不在 cwd 留名为 `1` 的垃圾文件）。
-        let sink = value
-            .filter(|v| !truthy && !(v == "0" || v.eq_ignore_ascii_case("false") || v.eq_ignore_ascii_case("off")))
-            .map(std::path::PathBuf::from);
-        let trim_secs = zero_runtime_config::optional_string("ZW_RENDERER_MEM_TRIM_S")
-            .and_then(|v| v.parse::<u64>().ok())
-            .filter(|s| *s > 0);
-        Self {
-            enabled: truthy || sink.is_some(),
-            sink,
-            window_start: std::time::Instant::now(),
-            trim_period: trim_secs.map(std::time::Duration::from_secs),
-            last_trim: std::time::Instant::now(),
-        }
-    }
-
-    fn write_sink(&self, line: &str) {
-        if let Some(path) = &self.sink
-            && let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path)
-        {
-            use std::io::Write as _;
-            if let Err(e) = writeln!(f, "{line}") {
-                // 诊断侧信道写失败可见化：静默吞错会掩盖 sink 病因（T79 trim
-                // 构建下 0 字节文件的归因线索）。
-                tracing::warn!(target: "js_worker_mem_trace", "sink write failed: {e}");
-            }
-        }
-    }
-
-    /// worker 循环每轮调用：窗口 ≥5s 落一行快照（mallinfo2 + JS 堆用量）。
-    /// t=epoch ms（与 ZW_AUTOMATION_TRACE 的 t= 同源，可跨文件对齐时间线）。
-    fn maybe_flush(&mut self, sandbox: &mut dyn zero_script_sandbox::Sandbox) {
-        if !self.enabled {
-            return;
-        }
-        self.maybe_trim();
-        if self.window_start.elapsed() < std::time::Duration::from_secs(5) {
-            return;
-        }
-        self.window_start = std::time::Instant::now();
-        let ts = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0);
-        let ms = crate::malloc_stats::mallinfo2_snapshot();
-        let js = sandbox.js_heap_usage();
-        let line = format!(
-            "worker-mem t={ts} mallinfo2={} js={}",
-            match &ms {
-                Some(s) => format!(
-                    "arena={}B hblkhd={}B in_use={}B free={}B",
-                    s.arena_bytes, s.hblkhd_bytes, s.in_use_bytes, s.free_bytes
-                ),
-                None => "n/a".to_string(),
-            },
-            match &js {
-                Some(u) => format!("used={}B malloc={}B", u.memory_used_size, u.malloc_size),
-                None => "n/a".to_string(),
-            },
-        );
-        if self.sink.is_some() {
-            self.write_sink(&line);
-        } else {
-            tracing::info!(target: "js_worker_mem_trace", "{line}");
-        }
-    }
-
-    /// 到点 `malloc_trim(0)`：trim 前后各落一行 mallinfo2（差 = 净让量；诊断
-    /// 量化用——trim 后残量即「部分空闲页段」收不回的部分，读数直读）。
-    fn maybe_trim(&mut self) {
-        let Some(period) = self.trim_period else { return };
-        if self.last_trim.elapsed() < period {
-            return;
-        }
-        self.last_trim = std::time::Instant::now();
-        let ts = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0);
-        let fmt = |s: Option<crate::malloc_stats::MallocSnapshot>| match s {
-            Some(s) => format!(
-                "arena={}B hblkhd={}B in_use={}B free={}B",
-                s.arena_bytes, s.hblkhd_bytes, s.in_use_bytes, s.free_bytes
-            ),
-            None => "n/a".to_string(),
-        };
-        let before = crate::malloc_stats::mallinfo2_snapshot();
-        // SAFETY: `malloc_trim(0)` 只对 malloc 空闲页 madvise 归还，无指针语义、
-        // 不触碰活对象；多线程下 glibc 自带 arena 锁。符号仅 linux-gnu glibc
-        // 提供，其余目标编译为 no-op（与 mallinfo2_snapshot 同 gate，恒记 false）。
-        #[cfg(all(target_os = "linux", target_env = "gnu"))]
-        let released = unsafe { libc::malloc_trim(0) };
-        #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
-        let released = 0;
-        let after = crate::malloc_stats::mallinfo2_snapshot();
-        let line = format!(
-            "worker-trim t={ts} released={} before=[{}] after=[{}]",
-            released == 1,
-            fmt(before),
-            fmt(after),
-        );
-        if self.sink.is_some() {
-            self.write_sink(&line);
-        } else {
-            tracing::info!(target: "js_worker_mem_trace", "{line}");
-        }
-    }
-}
-
 /// t7 诊断基座：js worker 命令成本普查（`ZW_JS_WORKER_CENSUS` 启用）。
 /// 按命令类型累计「执行次数 / 累计耗时 / 单次最大耗时」，窗口 ≥5s 输出一行，
 /// 用于把稳态满核分解为可排序的成本桶。纯观测：默认关闭，关闭时每命令仅一次
@@ -1619,18 +1616,29 @@ static EXEC_TIMING_FILE: std::sync::LazyLock<std::sync::Mutex<Option<std::fs::Fi
         _ => std::sync::Mutex::new(None),
     });
 
+/// `ZW_JS_WORKER_CENSUS` 值 → sink 路径。三态语义：truthy（`1`/`true`）→ `None`
+/// （tracing 模式）；falsy（`0`/`false`/`off`，任意大小写）与空值 → `None`（关闭）；
+/// 其余非空值 → `Some(路径)`（追加写文件）。truthy 值与 falsy 值都不当作 sink 路径——
+/// 否则 `CENSUS=0` 意外启用文件写、`CENSUS=1` 会在 cwd 留下名为 `1` 的垃圾文件
+/// （PR90 复核发现）。
+fn census_sink_path(value: Option<&str>) -> Option<std::path::PathBuf> {
+    let truthy = value.is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+    value
+        .filter(|v| !truthy && !(*v == "0" || v.eq_ignore_ascii_case("false") || v.eq_ignore_ascii_case("off")))
+        .map(std::path::PathBuf::from)
+}
+
 impl WorkerCensus {
     fn new() -> Self {
         let value = zero_runtime_config::optional_string("ZW_JS_WORKER_CENSUS");
         let truthy = value
             .as_deref()
             .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
-        // falsy 值与 truthy 值都不当作 sink 路径——否则 `CENSUS=0` 意外启用文件
-        // 写、`CENSUS=1` 会在 cwd 留下名为 `1` 的垃圾文件（PR90 复核发现）。
-        let sink = value
-            .filter(|v| !truthy && !(v == "0" || v.eq_ignore_ascii_case("false") || v.eq_ignore_ascii_case("off")))
-            .map(std::path::PathBuf::from);
+        let sink = census_sink_path(value.as_deref());
         Self {
+            // 与重构前同语义：truthy（tracing 模式）或 sink 路径模式才启用；
+            // falsy（`0`/`false`/`off`）整体关闭——若按 `value.is_some()` 判定，
+            // `CENSUS=0` 会退化为 tracing 采集（PR90 三态语义回归面）。
             enabled: truthy || sink.is_some(),
             sink,
             window_start: std::time::Instant::now(),
@@ -1638,13 +1646,14 @@ impl WorkerCensus {
         }
     }
 
-    /// 追加一行到 census sink 文件（truthy 模式无 sink，静默跳过）。
+    /// 追加一行到 census sink 文件（truthy 模式无 sink，静默跳过）。整行含换行
+    /// 单次写入（[`write_line_once`]，DF-1）——worker 线程臂行与主线程 nav mark
+    /// 双写者并发下行不撕裂。
     fn write_sink(&self, line: &str) {
         if let Some(path) = &self.sink
             && let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path)
         {
-            use std::io::Write as _;
-            let _ = writeln!(f, "{line}");
+            let _ = write_line_once(&mut f, line);
         }
     }
 
@@ -1666,8 +1675,94 @@ impl WorkerCensus {
             JsWorkerCommand::WakePrio => "WakePrio",
             JsWorkerCommand::DeferredReclaim { .. } => "DeferredReclaim",
             JsWorkerCommand::ProbeHeap { .. } => "ProbeHeap",
+            JsWorkerCommand::ProbeHeapSpaces { .. } => "ProbeHeapSpaces",
+            JsWorkerCommand::V8PressureRelease { .. } => "V8PressureRelease",
             JsWorkerCommand::Shutdown => "Shutdown",
         }
+    }
+
+    /// T91 导航相逐臂行适用的 kind——载入相归因（T90 挂账）的五类相位臂：Execute /
+    /// ExecuteModule / SetDomSnapshot / ResolveAsyncCallback / ResetDocumentState。
+    /// 其余 kind（WakePrio 唤醒令牌、handler 注入等）不落逐臂行，sink 行量与既有
+    /// 形制同量级。
+    fn arm_line_kind(cmd: &JsWorkerCommand) -> Option<&'static str> {
+        match cmd {
+            JsWorkerCommand::Execute { .. }
+            | JsWorkerCommand::ExecuteModule { .. }
+            | JsWorkerCommand::SetDomSnapshot { .. }
+            | JsWorkerCommand::ResolveAsyncCallback { .. }
+            | JsWorkerCommand::ResetDocumentState { .. } => Some(Self::kind(cmd)),
+            _ => None,
+        }
+    }
+}
+
+/// T91 导航相 mark sink：复用 `ZW_JS_WORKER_CENSUS` 的 sink 文件（路径解析同
+/// [`census_sink_path`]）。进程内 LazyLock 单次读 env——mark 调用点在导航边界
+/// （非热路径），未配置 sink 时每次调用仅一次 `Option` 判断即返回。
+static NAV_PHASE_SINK: std::sync::LazyLock<Option<std::path::PathBuf>> = std::sync::LazyLock::new(|| {
+    census_sink_path(zero_runtime_config::optional_string("ZW_JS_WORKER_CENSUS").as_deref())
+});
+
+/// T91 导航相 mark 是否启用（仅 sink 文件模式；truthy tracing 模式不落导航 mark，
+/// 与既有 arm 行同口径）。调用点先查本函数再 format，零格式化开销。
+pub(crate) fn nav_phase_mark_enabled() -> bool {
+    NAV_PHASE_SINK.is_some()
+}
+
+/// DF-1 返修：整行（含结尾 `\n`）单次 [`std::io::Write::write_all`] 落盘。
+/// `writeln!` 经 `write_fmt` 把行体与换行拆成两次 `write(2)`——sink 双写者
+/// （renderer 主线程 nav mark 与 js worker 线程臂行）并发时，写者切换落缝间
+/// 即产生撕裂合并行，下游解析器对不匹配行静默跳过（归因证据静默丢失）；
+/// `O_APPEND` 只原子化单次 `write`，不覆盖跨 `write` 缝。常规文件上整行单次
+/// `write_all` 即单 `write(2)` 原子追加，行不交错。
+fn write_line_once<W: std::io::Write>(out: &mut W, line: &str) -> std::io::Result<()> {
+    let mut buf = String::with_capacity(line.len() + 1);
+    buf.push_str(line);
+    buf.push('\n');
+    out.write_all(buf.as_bytes())
+}
+
+/// T91：追加一行导航相 mark 到 census sink。导航边界 mark 在 renderer 主线程发射
+/// （navigate_with / handle_load_html / finish_page_load），与 js worker 线程的逐臂
+/// 行同文件追加——每行独立 `open(O_APPEND)`、整行含换行经 [`write_line_once`]
+/// 单次 `write`（DF-1 返修：`writeln!` 双 `write` 缝隙可被另一写者撕裂），无共享
+/// 句柄、无锁；写失败静默跳过（诊断侧信道，同 [`WorkerCensus::write_sink`]）。
+pub(crate) fn nav_phase_mark_line(line: &str) {
+    if let Some(path) = &*NAV_PHASE_SINK
+        && let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path)
+    {
+        let _ = write_line_once(&mut file, line);
+    }
+}
+
+/// T95：renderer 管线相 mark 行构造——`phase <body> t=<epoch 毫秒>`，与导航相臂行
+/// 同 sink、同宿主钟域（[`crate::runtime::automation_trace_epoch_ms`]）。`body` 为
+/// 相名与字段段（如 `loadtick elapsed_ms=5`、`frame parse_ms=… style_ms=…`）；
+/// `t=` 统一为发射时刻。mark 关闭时调用点先查 [`nav_phase_mark_enabled`]，
+/// 本函数不被触达（零格式化开销同臂行口径）。
+pub(crate) fn phase_mark_line(body: &str) -> String {
+    format!("phase {body} t={}", crate::runtime::automation_trace_epoch_ms())
+}
+
+/// T91：臂 start 行（sink 模式）。Execute 携既有 identity（len+head），其余导航相
+/// kind 仅 kind 名；`t=` 为发射时刻 epoch 毫秒——统一宿主钟域，与 ZW_EXEC_TIMING /
+/// ZW_AUTOMATION_TRACE / worker-mem 的 `t=` 同源可对齐（禁沙箱 JS 钟，T90 教训）。
+fn arm_start_line(kind: &str, identity: Option<&str>) -> String {
+    let epoch = crate::runtime::automation_trace_epoch_ms();
+    match identity {
+        Some(identity) => format!("arm start Execute {identity} t={epoch}"),
+        None => format!("arm start {kind} t={epoch}"),
+    }
+}
+
+/// T91：臂 done 行（sink 模式）——`t=` 为臂完成时刻，与 start 行配对出逐臂起止；
+/// `elapsed_ms` 语义不变（`Instant` 单调钟差，不受墙钟步进影响）。
+fn arm_done_line(kind: &str, identity: Option<&str>, elapsed_ms: u128) -> String {
+    let epoch = crate::runtime::automation_trace_epoch_ms();
+    match identity {
+        Some(identity) => format!("arm done {kind} {identity} elapsed_ms={elapsed_ms} t={epoch}"),
+        None => format!("arm done {kind} elapsed_ms={elapsed_ms} t={epoch}"),
     }
 }
 
@@ -1678,6 +1773,9 @@ struct WorkerCensusGuard<'a> {
     kind: &'static str,
     /// P102 诊断：Execute 臂的脚本标识（len+head）；非 Execute 或无 sink 时为 None。
     identity: Option<String>,
+    /// T91：导航相逐臂行 kind（[`WorkerCensus::arm_line_kind`]）；sink 关闭或非五类
+    /// 臂时为 None——identity 与 mark_kind 皆为 None 时不落任何臂行（WakePrio 等）。
+    mark_kind: Option<&'static str>,
     started: std::time::Instant,
 }
 
@@ -1750,8 +1848,14 @@ impl Drop for WorkerCensusGuard<'_> {
         entry.2 = entry.2.max(elapsed.as_nanos());
         // P102 诊断：臂完成行与 `arm start` 成对——只有 start 没有 done = 卡在
         // 原生宿主回调（V8 terminate_execution 不中断原生代码，看门狗无法终止）。
-        if let Some(identity) = &self.identity {
-            let line = format!("arm done {} {identity} elapsed_ms={}", self.kind, elapsed.as_millis());
+        // T91：Execute（identity 既有形制）之外，导航相五类臂（mark_kind）同样落
+        // done 行并带完成时刻 `t=`（epoch 毫秒，与 start 行配对出逐臂起止）。
+        if self.identity.is_some() || self.mark_kind.is_some() {
+            let line = arm_done_line(
+                self.mark_kind.unwrap_or(self.kind),
+                self.identity.as_deref(),
+                elapsed.as_millis(),
+            );
             self.census.write_sink(&line);
         }
         Self::report(self.census);
@@ -1847,6 +1951,36 @@ fn run_script_arm(
                 use std::io::Write;
                 let _ = file.write_all(line.as_bytes());
             }
+        }
+    }
+}
+
+/// T104 G2 返修 DF-1/DF-R1：脚本执行活动 RAII 守卫——acquire 与作用域结束（含 panic
+/// 面）Drop 各刷新一次「最近脚本执行时刻」（epoch ms，[`automation_trace_epoch_ms`]
+/// 同源钟域）。挂脚本执行臂（`Execute`/`ExecuteModule`/`ResolveAsyncCallback`，isolate
+/// 的全部推进面）；嵌套安全（store 幂等刷新，时刻不减即锚后移）。Drop 也刷新是
+/// DF-R1/N4 长臂语义：臂长超过静默窗 D 时，窗锚定从臂尾（真实活动沿）起算而非臂中
+/// 过期点；宿主读面 [`RendererJsWorker::script_activity_recent`] recency 窗读。已知
+/// 局限：时刻取 wall-clock epoch ms，与 automation 踪迹同钟域；时钟回拨使窗读保守
+/// 判活跃（见 [`script_activity_stamp_within`]），不影响安全方向（最坏是少 trim 一次）。
+struct ScriptActivityGuard {
+    last_activity_ms: Arc<AtomicU64>,
+}
+
+/// recency 判读纯函数：stamp 非 0（有过执行）且距 `now_ms` 未超窗。时钟回拨
+/// （`stamp > now_ms`）时 `saturating_sub` 归 0 落窗内——保守判活跃，不因回拨提前
+/// trim；stamp = 0（无记录）恒 false。
+fn script_activity_stamp_within(stamp: u64, window: Duration, now_ms: u64) -> bool {
+    stamp != 0 && now_ms.saturating_sub(stamp) < window.as_millis() as u64
+}
+
+impl ScriptActivityGuard {
+    /// 刷新最近执行时刻并持有守卫；与 [`Drop`] 成对，不可手动复制（复制不破坏语义，
+    /// 禁止是为守卫职责单一）。
+    fn acquire(last_activity_ms: &Arc<AtomicU64>) -> Self {
+        last_activity_ms.store(crate::runtime::automation_trace_epoch_ms() as u64, Ordering::Relaxed);
+        Self {
+            last_activity_ms: Arc::clone(last_activity_ms),
         }
     }
 }
@@ -2080,6 +2214,29 @@ fn apply_dom_snapshot_arm(
     }
 }
 
+impl Drop for ScriptActivityGuard {
+    fn drop(&mut self) {
+        self.last_activity_ms
+            .store(crate::runtime::automation_trace_epoch_ms() as u64, Ordering::Relaxed);
+    }
+}
+
+/// T109 G2：V8 压还账（js worker 线程本地）——次数/末次源/末次耗时/末次时点。
+/// 由 `V8PressureRelease` 命令臂累计，`ProbeHeapSpaces` 仪拍臂经
+/// [`crate::mem_diag::append_v8_release_fields`] 随 v8spaces 行落盘
+///（`ZW_RENDERER_V8_SPACE_TRACE` sink 开时）；`count == 0`（gate 关闭）不落任何字段。
+#[derive(Default)]
+pub(crate) struct V8ReleaseAccount {
+    /// 已执行压还次数。
+    pub(crate) count: u64,
+    /// 末次触发源（None = 尚未触发）。
+    pub(crate) last_source: Option<V8ReleaseSource>,
+    /// 末次压还耗时（µs；全堆 GC 停顿窗上界读数）。
+    pub(crate) last_elapsed_us: u64,
+    /// 末次压还完成时点（epoch ms）。
+    pub(crate) last_t: u128,
+}
+
 #[allow(clippy::too_many_arguments)] // Thread-owned bridges are explicit at the single worker bootstrap boundary.
 fn js_worker_main(
     cmd_rx: Receiver<JsWorkerCommand>,
@@ -2097,6 +2254,9 @@ fn js_worker_main(
     // 读回调（publish_mutation_history_inbox），宿主 apply 批经此桥进本线程 MUTATION_HISTORY。
     history_inbox: Arc<std::sync::Mutex<Vec<DomMutation>>>,
     rect_snapshot: LayoutRectSnapshot,
+    // k217：scrollable-overflow snapshot（spawn 期创建传入——runtime render 后 fill，
+    // 本线程 `__zw_getScrollOverflowArea` 回调读）。
+    scroll_overflow_snapshot: zero_engine::ScrollOverflowSnapshot,
     handle_selector_map: HandleSelectorMap,
     element_from_point_cache: ElementFromPointCache,
     font_bridge: zero_engine::FontLoadBridge,
@@ -2115,6 +2275,8 @@ fn js_worker_main(
     page_fetch_inflight: Arc<std::sync::Mutex<HashMap<String, usize>>>,
     // DC-2/M3：帧驱动 rAF 挂起数（shim `__zw_raf_interest` 回报，本线程 Reset 臂清零）。
     raf_interest: Arc<AtomicU64>,
+    // T104 G2 返修 DF-1/DF-R1：最近页面脚本执行时刻（脚本执行臂 RAII 双点刷新）。
+    script_last_activity_ms: Arc<AtomicU64>,
     // js-dom canvas 显示链路：与 WebView painter 共享的绘制侧 registry（runtime 构造期
     // 单实例注入）。此前本线程自建孤儿实例，页面 `__zw_canvas_op` 绘制恒不可见
     // （多进程路径 canvas 2D 位图从不进入绘制结果，2026-10-22 comp04a 脚手架批定位）。
@@ -2277,6 +2439,15 @@ fn js_worker_main(
             Arc::clone(&handle_selector_map),
             Arc::clone(&rect_viewport),
         ));
+        // k217：`__zw_getScrollOverflowArea(identity)` 同步回调——shim scrollWidth/Height
+        // 先探此回调取 scrolling area 真值（css-overflow-3 §scrollable）；未命中回落 client
+        // 近似（零回归）。kill-switch `ZW_SCROLL_OVERFLOW=0` 时 fill 产空表（同回落）。
+        rect_bridge.register_scroll_overflow(&mut *sandbox);
+        rect_bridge.set_scroll_handler(zero_engine::make_dom_html_scroll_overflow_handler(
+            Arc::clone(&dom_html),
+            Arc::clone(&scroll_overflow_snapshot),
+            Arc::clone(&handle_selector_map),
+        ));
     }
     // P1a elementFromPoint：`ElementFromPointBridge` 注 `__zw_elementFromPoint(x, y)` 同步回调。
     // 回调锁内 clone `Arc<HitTestCache>`（renderer render 后 swap 进共享槽）→ `hit_test_element`
@@ -2397,9 +2568,11 @@ fn js_worker_main(
     // 应用（eval 快照更新，旧快照落地会以旧态覆盖新态）；Reset 臂清零。
     let mut automation_snapshot_seq: Option<u64> = None;
     let mut census = WorkerCensus::new();
-    let mut mem_trace = WorkerMemTrace::new();
+    // T109 G2：压还账（worker 线程本地）——[`JsWorkerCommand::V8PressureRelease`] 臂
+    // 写、[`JsWorkerCommand::ProbeHeapSpaces`] 仪拍臂读，同线程命令边界顺序执行，
+    // plain struct 足够。gate 关闭恒零值＝仪拍行不追加字段（与基线字节恒等）。
+    let mut v8_release_account = V8ReleaseAccount::default();
     loop {
-        mem_trace.maybe_flush(sandbox.as_mut());
         let next_cmd = 'dispatch: loop {
             // F1：复位臂存活的滞留命令按原序先于一切新到命令续派。
             if let Some(cmd) = retained_after_reset.pop_front() {
@@ -2490,20 +2663,29 @@ fn js_worker_main(
         // t7 诊断基座：命令处理全程计时，Drop 入账（关闭时零开销跳过）。
         // P102 诊断：Execute 臂起始即落脚本标识（len+head），完成时落耗时——
         // 30s 看门狗臂归因到提交方；start 无配对 done = 卡在原生宿主回调。
-        let identity = match (&cmd, census.sink.is_some()) {
+        // T91：sink 模式下导航相五类臂逐臂落 start/done 行并带 epoch 毫秒时间戳
+        // （载入相归因，T90 挂账）；sink 关闭时仅一次 bool 分支，无 format / Instant。
+        let sink_on = census.sink.is_some();
+        let identity = match (&cmd, sink_on) {
             (JsWorkerCommand::Execute { script, .. } | JsWorkerCommand::AutomationEval { script, .. }, true) => {
                 Some(execute_script_label(script))
             }
             _ => None,
         };
-        if let Some(identity) = &identity {
-            census.write_sink(&format!("arm start {} {identity}", WorkerCensus::kind(&cmd)));
+        let mark_kind = if sink_on {
+            WorkerCensus::arm_line_kind(&cmd)
+        } else {
+            None
+        };
+        if let Some(kind) = mark_kind {
+            census.write_sink(&arm_start_line(kind, identity.as_deref()));
         }
         // t-p103 D2-1：批决议附加条目经 as_mut 入账，故需 mut。
         let mut _census = census.enabled.then(|| WorkerCensusGuard {
             census: &mut census,
             kind: WorkerCensus::kind(&cmd),
             identity,
+            mark_kind,
             started: std::time::Instant::now(),
         });
         match cmd {
@@ -2513,6 +2695,10 @@ fn js_worker_main(
             JsWorkerCommand::Execute { script, reply, seq } => {
                 #[cfg(test)]
                 execution_count.fetch_add(1, Ordering::Relaxed);
+                // T104 G2 返修 DF-1/DF-R1：脚本执行活动沿——RAII 守卫包裹 isolate 推进
+                // （脚本主体；定时器/fetch/promise 续体走 ResolveAsyncCallback 臂，同
+                // recency 锚——RC-F1 复核勘定），acquire/Drop 双点刷新最近执行时刻。
+                let _script_activity = ScriptActivityGuard::acquire(&script_last_activity_ms);
                 run_script_arm(&mut *sandbox, &script, reply, seq, &page_url, &script_errors_for_worker);
             }
             JsWorkerCommand::AutomationEval {
@@ -2546,6 +2732,9 @@ fn js_worker_main(
                     );
                     automation_snapshot_seq = Some(seq);
                 }
+                // DF-1 扩臂：AutomationEval 同为 isolate 推进面（快照 apply + 脚本执行），
+                // 与 Execute 臂同 recency 锚。
+                let _script_activity = ScriptActivityGuard::acquire(&script_last_activity_ms);
                 run_script_arm(&mut *sandbox, &script, reply, seq, &page_url, &script_errors_for_worker);
             }
             JsWorkerCommand::ExecuteModule {
@@ -2556,6 +2745,9 @@ fn js_worker_main(
                 reply,
                 ..
             } => {
+                // T104 G2 返修 DF-1：模块执行同属脚本执行（编译+求值推进 isolate），
+                // 与 Execute 臂同 recency 锚——trim 面不区分脚本形态。
+                let _script_activity = ScriptActivityGuard::acquire(&script_last_activity_ms);
                 // P6：按本代页面 import map 编译（裸说明符 import 经映射键命中注册模块）。
                 let map_opt = import_map.lock().ok().and_then(|g| g.clone());
                 let result =
@@ -2598,20 +2790,48 @@ fn js_worker_main(
                 }
             }
             JsWorkerCommand::ResolveAsyncCallback { id, result } => {
+                // T104 G2 返修 RC-F1/DF-R1：定时器（TimerBridge）/fetch/Ws 共用
+                // AsyncResolver，回调与 promise 续体 JS（__zwResolveCallback＋microtask
+                // checkpoint）在本臂推进 isolate——与 Execute/ExecuteModule 同 recency 锚，
+                // 覆盖批吸取＋切片执行＋压回全程；缺此守卫则 setInterval 稳态活跃页窗内
+                // 不锚定（定时器腿误 trim）。
+                let _script_activity = ScriptActivityGuard::acquire(&script_last_activity_ms);
                 // P1b S1：跨线程 marshal 到此——在 JS worker 线程调 resolve_async_callback
                 // （执行 shim 的 __zwResolveCallback resolve Promise）。
                 // t-p103 D2-1：promise 密集页面（fetch/定时器续体链）每跳 = 一次命令
                 // 往返 + 一次完整 shim 求值（~0.24ms/跳），密集期 5s 窗 ~2 万跳把
                 // worker 顶到 busy=99%，eval/定时器/帧发布全部饿死。此处先把连续
                 // 兄弟决议吸取成一批（上限 [`RESOLVE_BATCH_MAX`] 防饿死其他命令；
-                // 先收集后处理——2026-10-02 排空循环自馈送 learning 模板），单次
-                // sandbox 批执行；批内保序 = FIFO 提交序。吸取遇非 Resolve 命令即停，
+                // 先收集后处理——2026-10-02 排空循环自馈送 learning 模板），切片批
+                // 执行（T86 FIX A，见下）；批内保序 = FIFO 提交序。吸取遇非 Resolve
+                // 命令即停，
                 // 压回 deferred_normal 队尾（P103 返修 DEF-1）：deferred_normal 存的是
                 // 前轮屏障扫描 stash 的命令，提交序先于本轮从通道 drain 到的一切
                 // （含本 aside，见 F1 返修注释），aside 必须排在其后；该命令相对
                 // 之后才 drain 到的命令仍更早（FIFO），push_back 同时保持这一侧序
-                // （禁同通道重排队）。census n= 经 record_batch_extras 计真实决议总量。
+                // （禁同通道重排队）。census n= 经 record_batch_extras 入账（T86 FIX A
+                // 起：只计本臂实际执行条数，压回余量在重入臂自计）。
                 let mut batch = vec![(id, result)];
+                // T86 FIX A：重入臂先批量吸取 stash 前部连续决议（上轮预算超限的
+                // 压回余量）——否则 stash 每轮分派只消费 1 条，决议风暴期 stash
+                // 后继命令长期滞留。遇非 Resolve 保持原位即停：其提交序早于本臂
+                // 通道吸取内容，必须先于本臂派发。决议越过 stash 中更晚提交的
+                // 非决议命令与 DEF-1 现行语义一致（批化本就允许批内决议越过
+                // aside 执行）。
+                let mut stash_len = 0usize;
+                while batch.len() < RESOLVE_BATCH_MAX {
+                    match deferred_normal.pop_front() {
+                        Some(JsWorkerCommand::ResolveAsyncCallback { id, result }) => {
+                            batch.push((id, result));
+                            stash_len += 1;
+                        }
+                        Some(other) => {
+                            deferred_normal.push_front(other);
+                            break;
+                        }
+                        None => break,
+                    }
+                }
                 let mut aside = None;
                 while batch.len() < RESOLVE_BATCH_MAX {
                     match cmd_rx.try_recv() {
@@ -2623,13 +2843,53 @@ fn js_worker_main(
                         Err(_) => break,
                     }
                 }
+                // T86 FIX A：切片执行 + 时间预算（evidence/t86/ 定谳：64 条一臂实测
+                // 27-43s 不可中断，优先通道生命周期派发整臂饿死）。按 [`RESOLVE_SLICE`]
+                // 分片调用 sandbox 批（批内本就逐条 call + 每条 microtask checkpoint，
+                // 分片语义精确等价），预算超限即停；至少执行 1 片（单决议级联成本
+                // 属 T87 范畴，切片不拆单决议）。
+                let arm_start = std::time::Instant::now();
+                let mut done = 0usize;
+                while done < batch.len() {
+                    let end = (done + RESOLVE_SLICE).min(batch.len());
+                    sandbox.resolve_async_callbacks_batch(&batch[done..end]);
+                    done = end;
+                    if arm_start.elapsed() >= RESOLVE_BUDGET {
+                        break;
+                    }
+                }
+                async_callbacks_ready.store(true, Ordering::Release);
+                // census 只计本臂实际执行条数：压回余量在重入臂自计，stash 重入不双计。
                 if let Some(guard) = _census.as_mut() {
-                    let kinds: Vec<&'static str> =
-                        batch[1..].iter().map(|(_, r)| resolve_async_kind(r.len())).collect();
+                    let kinds: Vec<&'static str> = batch[1..done]
+                        .iter()
+                        .map(|(_, r)| resolve_async_kind(r.len()))
+                        .collect();
                     guard.record_batch_extras(&kinds);
                 }
-                sandbox.resolve_async_callbacks_batch(&batch);
-                async_callbacks_ready.store(true, Ordering::Release);
+                // 预算超限余量按来源分段压回（DEF-1 侧序不变式）：dn 段占
+                // batch[1..=stash_len]（含末端 batch[stash_len]），提交序早于既有
+                // stash 尾部内容（含屏障扫描 sweep 进来的非决议命令）——未执行余量
+                // 原序插回队首；通道段 batch[stash_len+1..] 提交序晚于全部既有
+                // stash（同一 FIFO 通道先收先处理）——余量 push_back，aside（更晚
+                // 收到）其后。边界 off-by-one 会把 dn 段末端件误判为通道段压到既有
+                // stash 之后（T86 实证 ords R12/R11 换序：dn=[R1..R12,E1] 吸取停于
+                // E1 后，R12 误压至 E1 后、R11 连锁换序）。batch[0] 恒在首片执行
+                // （done ≥ 1），不落入任何余量段。
+                if done <= stash_len {
+                    for (id, result) in batch[done..stash_len + 1].iter().rev() {
+                        deferred_normal.push_front(JsWorkerCommand::ResolveAsyncCallback {
+                            id: id.clone(),
+                            result: result.clone(),
+                        });
+                    }
+                }
+                for (id, result) in batch[done.max(stash_len + 1)..].iter() {
+                    deferred_normal.push_back(JsWorkerCommand::ResolveAsyncCallback {
+                        id: id.clone(),
+                        result: result.clone(),
+                    });
+                }
                 if let Some(other) = aside {
                     // DEF-1：aside 提交序晚于 deferred_normal 既有 stash（前轮 drain
                     // 尾部），只能 push_back；push_front 会让更晚提交的命令先执行
@@ -2867,6 +3127,38 @@ fn js_worker_main(
                 if let Some(heap_bytes) = sandbox.heap_used_bytes() {
                     slot.store(heap_bytes as u64, std::sync::atomic::Ordering::Relaxed);
                 }
+            }
+            JsWorkerCommand::ProbeHeapSpaces { out } => {
+                // T108 仪拍 A：isolate 线程 per-space 堆统计自报（heap_space_stats
+                // 内部 enter/exit 配对；quickjs 沙箱 trait 默认 None → 缓冲保持空
+                // = 无读数）。写共享缓冲，容量复用（clear+push，稳态零新增分配）。
+                if let Some(stats) = sandbox.heap_space_stats() {
+                    let mut buf = out.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                    crate::mem_diag::format_v8_space_stats(&mut buf, &stats, crate::mem_trace::epoch_ms());
+                    // T109 G2：压还账随行（count=0 不追加——gate 关闭时仪拍行与
+                    // 基线字节恒等）。
+                    crate::mem_diag::append_v8_release_fields(&mut buf, &v8_release_account);
+                }
+            }
+            JsWorkerCommand::V8PressureRelease { source } => {
+                // T109 G2：V8 主动压还臂（isolate 线程命令边界）——`low_memory_notification`
+                // 全堆 GC（毫秒级，DeferredReclaim S3 臂同执行面）。耗时/源/时点入压还账
+                //（v8spaces 仪拍行携带＝判据⑤披露面），tracing 同记（renderer stderr 不入
+                // 腿日志，账行是腿内唯一触发证据）。
+                let started = std::time::Instant::now();
+                sandbox.low_memory_reclaim();
+                v8_release_account.count += 1;
+                v8_release_account.last_source = Some(source);
+                v8_release_account.last_elapsed_us = started.elapsed().as_micros() as u64;
+                v8_release_account.last_t = crate::mem_trace::epoch_ms();
+                tracing::info!(
+                    target: "mem_reclaim",
+                    stage = "v8_pressure_release",
+                    source = source.as_str(),
+                    count = v8_release_account.count,
+                    elapsed_us = v8_release_account.last_elapsed_us,
+                    "v8 low memory notification done"
+                );
             }
             JsWorkerCommand::Shutdown => {
                 // js-dom R386：worker 退出前清原生绑定线程局部（镜像 webview Drop
@@ -3306,6 +3598,428 @@ impl zero_page_runtime::JsExecutor for RendererJsWorker {
 mod tests {
     use super::*;
 
+    /// 依赖 env 的测试首行持锁（形制同 animation_export_tests::env_guard）——覆盖
+    /// 构造→断言→恢复全程，防并行测试 env 串扰。
+    fn env_guard() -> std::sync::MutexGuard<'static, ()> {
+        use std::sync::{Mutex, OnceLock};
+        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+        LOCK.get_or_init(|| Mutex::new(()))
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+    }
+
+    /// 测试专用 sink 临时路径（pid + 纳秒唯一，防并发测试互写）。
+    fn t91_sink_path() -> std::path::PathBuf {
+        std::env::temp_dir().join(format!(
+            "zw-t91-census-{}-{}.sink",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ))
+    }
+
+    /// 从 sink 行取行尾 ` t=` 时间戳（字段恒为行尾；identity head 内的 ` t=` 文本
+    /// 经 Debug 转义含引号，rsplit_once 取最后一处即真字段）。
+    fn t91_line_epoch(line: &str) -> u128 {
+        line.rsplit_once(" t=")
+            .unwrap_or_else(|| panic!("行无 t= 字段: {line}"))
+            .1
+            .parse()
+            .unwrap_or_else(|e| panic!("t= 非数字（行：{line}）: {e}"))
+    }
+
+    /// T104 G2 返修 DF-1/DF-R1：脚本执行 recency 判读语义——stamp=0 恒 false（无记录）、
+    /// 窗内 true、过期 false、时钟回拨保守判 true；守卫 acquire/Drop 双点刷新时刻
+    /// （嵌套不减、Drop 后锚不早于 acquire 前——DF-R1/N4 长臂语义）。
+    #[test]
+    fn script_activity_recency_window_and_guard_refresh() {
+        let win = Duration::from_millis(5_000);
+        let now = 10_000u64;
+        // 无记录（0）：恒 false——进程启动后未执行过任何脚本的页不得判活跃。
+        assert!(!script_activity_stamp_within(0, win, now));
+        // 窗内/边界：now-stamp < win 为 true；恰好达窗（=win）为过期 false。
+        assert!(script_activity_stamp_within(10_000, win, now), "同刻必须窗内");
+        assert!(script_activity_stamp_within(5_001, win, now), "窗内 1ms 必须真");
+        assert!(!script_activity_stamp_within(5_000, win, now), "恰满窗必须过期");
+        assert!(!script_activity_stamp_within(4_999, win, now), "超窗必须过期");
+        // 时钟回拨（stamp > now）：保守判活跃，不因回拨提前 trim。
+        assert!(script_activity_stamp_within(10_001, win, now), "回拨必须保守判真");
+
+        // 守卫刷新：acquire 落时刻、嵌套 store 幂等不减、Drop 再刷新（≥acquire 前）。
+        let recency = Arc::new(AtomicU64::new(0));
+        let before = crate::runtime::automation_trace_epoch_ms() as u64;
+        let guard_a = ScriptActivityGuard::acquire(&recency);
+        assert!(
+            recency.load(Ordering::Relaxed) >= before,
+            "acquire 必须刷新最近执行时刻"
+        );
+        assert!(
+            script_activity_stamp_within(
+                recency.load(Ordering::Relaxed),
+                win,
+                crate::runtime::automation_trace_epoch_ms() as u64
+            ),
+            "acquire 后必须窗内（活跃锚定）"
+        );
+        let after_acquire = recency.load(Ordering::Relaxed);
+        let guard_b = ScriptActivityGuard::acquire(&recency);
+        assert!(
+            recency.load(Ordering::Relaxed) >= after_acquire,
+            "嵌套 acquire 只许锚后移（store 幂等刷新，不减）"
+        );
+        drop(guard_b);
+        assert!(
+            recency.load(Ordering::Relaxed) >= after_acquire,
+            "嵌套 Drop 刷新后锚不得早于 acquire（N4 长臂：窗从臂尾起算）"
+        );
+        drop(guard_a);
+        assert!(
+            recency.load(Ordering::Relaxed) >= after_acquire,
+            "全 Drop 后仍保留最近执行时刻（recency 语义不归零）"
+        );
+    }
+
+    /// T91：`census_sink_path` 三态语义（truthy/falsy 不当路径，PR90 语义不回退）+
+    /// env 未设时 census 关闭（sink 不产生、行为不变的面）。
+    #[test]
+    fn census_sink_path_semantics_and_env_off_disables() {
+        let _env = env_guard();
+        unsafe { std::env::remove_var("ZW_JS_WORKER_CENSUS") };
+        let census = WorkerCensus::new();
+        assert!(!census.enabled, "env 未设时 census 必须关闭");
+        assert!(census.sink.is_none(), "env 未设时不得产生 sink 路径");
+
+        // truthy → tracing 模式（无文件）；falsy → 关闭（无文件）；空值已由
+        // optional_string 过滤为 None；其余 → sink 路径。
+        assert_eq!(census_sink_path(Some("1")), None);
+        assert_eq!(census_sink_path(Some("TRUE")), None);
+        assert_eq!(census_sink_path(Some("0")), None);
+        assert_eq!(census_sink_path(Some("False")), None);
+        assert_eq!(census_sink_path(Some("off")), None);
+        assert_eq!(census_sink_path(None), None);
+        assert_eq!(
+            census_sink_path(Some("/tmp/zw-census.sink")),
+            Some(std::path::PathBuf::from("/tmp/zw-census.sink"))
+        );
+
+        // enabled 全局语义钉：falsy 值整体关闭（不得退化为 tracing 采集），路径值
+        // 启用，truthy 值启用（tracing 模式、无文件）。
+        unsafe { std::env::set_var("ZW_JS_WORKER_CENSUS", "0") };
+        let census = WorkerCensus::new();
+        assert!(!census.enabled, "CENSUS=0 必须整体关闭");
+        assert!(census.sink.is_none(), "CENSUS=0 不得产生 sink 路径");
+        unsafe { std::env::set_var("ZW_JS_WORKER_CENSUS", "1") };
+        let census = WorkerCensus::new();
+        assert!(census.enabled, "CENSUS=1（tracing 模式）必须启用");
+        assert!(census.sink.is_none(), "CENSUS=1 不得产生 sink 路径");
+        unsafe { std::env::set_var("ZW_JS_WORKER_CENSUS", "/tmp/zw-census.sink") };
+        let census = WorkerCensus::new();
+        assert!(census.enabled, "sink 路径值必须启用");
+        assert_eq!(
+            census.sink.as_deref(),
+            Some(std::path::Path::new("/tmp/zw-census.sink"))
+        );
+        unsafe { std::env::remove_var("ZW_JS_WORKER_CENSUS") };
+    }
+
+    /// T91：逐臂行 kind 覆盖面钉——载入相归因五类臂 Some，其余 kind（唤醒令牌、
+    /// handler 注入、Shutdown 等）None 不落行。变异验证：改 arm_line_kind 覆盖集即红。
+    #[test]
+    fn census_arm_line_kind_covers_nav_phase_arms_only() {
+        // Execute/ExecuteModule 臂用 Result<String,String> 回执通道；ResetDocumentState
+        // 臂用 () 回执通道——两通道独立，按变体字段类型分流。
+        let (tx, _rx) = mpsc::channel::<Result<String, String>>();
+        let (tx_unit, _rx_unit) = mpsc::channel::<()>();
+        let kind_of = |cmd: &JsWorkerCommand| WorkerCensus::arm_line_kind(cmd);
+        assert_eq!(
+            kind_of(&JsWorkerCommand::Execute {
+                script: String::new(),
+                reply: tx.clone(),
+                seq: 0
+            }),
+            Some("Execute")
+        );
+        assert_eq!(
+            kind_of(&JsWorkerCommand::ExecuteModule {
+                source: String::new(),
+                url: String::new(),
+                cache_key: String::new(),
+                deps: Vec::new(),
+                reply: tx.clone(),
+                seq: 0,
+            }),
+            Some("ExecuteModule")
+        );
+        assert_eq!(
+            kind_of(&JsWorkerCommand::SetDomSnapshot {
+                html: String::new(),
+                url: String::new(),
+                external_css: std::sync::Arc::from(""),
+                external_css_entries: std::sync::Arc::new(Vec::new()),
+                reply: None,
+                seq: 0,
+            }),
+            Some("SetDomSnapshot")
+        );
+        assert_eq!(
+            kind_of(&JsWorkerCommand::ResolveAsyncCallback {
+                id: String::new(),
+                result: String::new()
+            }),
+            Some("ResolveAsyncCallback[<1KB]")
+        );
+        assert_eq!(
+            kind_of(&JsWorkerCommand::ResetDocumentState {
+                reply: tx_unit.clone(),
+                seq: 0
+            }),
+            Some("ResetDocumentState")
+        );
+        // 非导航相 kind：不落逐臂行。
+        assert_eq!(kind_of(&JsWorkerCommand::WakePrio), None);
+        assert_eq!(kind_of(&JsWorkerCommand::Shutdown), None);
+        assert_eq!(kind_of(&JsWorkerCommand::DeferredReclaim { gens: 0 }), None);
+    }
+
+    /// T91：臂行构造与配对（确定性单线程）——start/done 行携带 `t=` 且按发射序
+    /// 单调不减；mark_kind=None 且 identity=None 的臂（WakePrio 形态）不落任何行；
+    /// Execute 保留既有 identity（len+head）形制。变异验证：移除 t= 字段或 done
+    /// 行发射即红。
+    #[test]
+    fn census_arm_lines_timestamped_and_ordered() {
+        let sink = t91_sink_path();
+        let mut census = WorkerCensus {
+            enabled: true,
+            sink: Some(sink.clone()),
+            window_start: std::time::Instant::now(),
+            buckets: HashMap::new(),
+        };
+        // 臂 1：SetDomSnapshot 形态（无 identity）。
+        census.write_sink(&arm_start_line("SetDomSnapshot", None));
+        drop(WorkerCensusGuard {
+            census: &mut census,
+            kind: "SetDomSnapshot",
+            identity: None,
+            mark_kind: Some("SetDomSnapshot"),
+            started: std::time::Instant::now(),
+        });
+        // 臂 2：Execute 形态（identity = len+head）。
+        let identity = "len=8 head=\"1+1;2+2\"".to_string();
+        census.write_sink(&arm_start_line("Execute", Some(&identity)));
+        drop(WorkerCensusGuard {
+            census: &mut census,
+            kind: "Execute",
+            identity: Some(identity.clone()),
+            mark_kind: Some("Execute"),
+            started: std::time::Instant::now(),
+        });
+        // 臂 3：WakePrio 形态（identity 与 mark_kind 皆 None）——零臂行。
+        drop(WorkerCensusGuard {
+            census: &mut census,
+            kind: "WakePrio",
+            identity: None,
+            mark_kind: None,
+            started: std::time::Instant::now(),
+        });
+        let text = std::fs::read_to_string(&sink).expect("sink 应已落盘");
+        let _ = std::fs::remove_file(&sink);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 4, "WakePrio 臂不得落行；实得 {lines:?}");
+        assert!(lines[0].starts_with("arm start SetDomSnapshot t="), "{}", lines[0]);
+        assert!(
+            lines[1].starts_with("arm done SetDomSnapshot elapsed_ms=") && lines[1].contains(" t="),
+            "{}",
+            lines[1]
+        );
+        assert!(
+            lines[2].starts_with("arm start Execute len=8 head=\"1+1;2+2\" t="),
+            "{}",
+            lines[2]
+        );
+        assert!(
+            lines[3].starts_with("arm done Execute len=8 head=\"1+1;2+2\" elapsed_ms=") && lines[3].contains(" t="),
+            "{}",
+            lines[3]
+        );
+        // start→done 配对时序：同臂 done.t ≥ start.t；跨臂按发射序单调不减。
+        let epochs: Vec<u128> = lines.iter().map(|l| t91_line_epoch(l)).collect();
+        assert!(epochs[1] >= epochs[0], "done 早于 start：{:?}", lines);
+        assert!(epochs[2] >= epochs[1], "臂间回退：{:?}", lines);
+        assert!(epochs[3] >= epochs[2], "done 早于 start：{:?}", lines);
+    }
+
+    /// T91 集成钉：env 开启 sink 后真实 worker 循环的导航相臂行携带逐臂时间戳——
+    /// SetDomSnapshot（无 identity 形态）与 Execute（identity 形态）各一臂，sink 内
+    /// t= 序单调不回退（跨写者 1ms 容差：同进程并行测试的其他 worker 可能同窗写
+    /// 入，捕获→追加 µs 窗口可致 ≤1ms 抖动；真实时序缺陷为秒级量级必红）。
+    /// 变异验证：移除循环内 mark_kind 发射或 t= 字段即红。env 形制见 [`env_guard`]。
+    #[test]
+    fn census_sink_nav_phase_arms_carry_timestamps() {
+        let _env = env_guard();
+        let sink = t91_sink_path();
+        unsafe { std::env::set_var("ZW_JS_WORKER_CENSUS", sink.to_str().expect("utf8 temp path")) };
+        let worker = RendererJsWorker::spawn(6145);
+        worker.set_dom_snapshot_priority(
+            "<html><body><p>t91 nav phase marks</p></body></html>",
+            "https://zero.test/t91-nav-phase-marks",
+        );
+        let value = zero_page_runtime::JsExecutor::execute_script_priority_bounded(
+            &worker,
+            "String(6*7)",
+            Duration::from_secs(5),
+        );
+        assert_eq!(value.as_deref(), Ok("42"), "execute failed: {value:?}");
+        drop(worker);
+        // done 行在 reply 之后落（guard Drop 于命令 match 结束）——有界轮询等期望行齐。
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let text = loop {
+            let text = std::fs::read_to_string(&sink).unwrap_or_default();
+            let ready = text.contains("arm start SetDomSnapshot t=")
+                && text.contains("arm done SetDomSnapshot elapsed_ms=")
+                && text.contains("arm start Execute len=")
+                && text.contains("String(6*7)")
+                && text.contains("arm done Execute len=");
+            if ready {
+                break text;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "sink 5s 内未出现期望臂行，实得：\n{text}"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        unsafe { std::env::remove_var("ZW_JS_WORKER_CENSUS") };
+        let _ = std::fs::remove_file(&sink);
+        let lines: Vec<&str> = text.lines().filter(|l| l.contains(" t=")).collect();
+        assert!(
+            lines.iter().any(|l| l.starts_with("arm start SetDomSnapshot t=")),
+            "缺 SetDomSnapshot start 行：{lines:?}"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.starts_with("arm done SetDomSnapshot elapsed_ms=")),
+            "缺 SetDomSnapshot done 行：{lines:?}"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.starts_with("arm start Execute len=") && l.contains("String(6*7)")),
+            "缺本测 Execute start 行：{lines:?}"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.starts_with("arm done Execute len=") && l.contains("String(6*7)")),
+            "缺本测 Execute done 行：{lines:?}"
+        );
+        // t= 序单调不回退（1ms 容差，理由见测试 doc）。
+        let mut prev = 0u128;
+        for line in lines {
+            let t = t91_line_epoch(line);
+            assert!(t + 1 >= prev, "sink 内 t= 回退：prev={prev} now={t}（行：{line}）");
+            prev = t;
+        }
+    }
+
+    /// DF-1：整行单次 write 语义钉——一行恰好一次 `write` 调用且载荷为整行含
+    /// 尾换行的单块。变异验证：`write_line_once` 回退为 `writeln!` 形态即产生
+    /// 2 次调用、载荷无尾换行，双断言皆红（并发撕裂的确定性判据）。
+    #[test]
+    fn write_line_once_emits_single_write_with_newline() {
+        struct CountingWriter {
+            writes: Vec<Vec<u8>>,
+        }
+        impl std::io::Write for CountingWriter {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                self.writes.push(buf.to_vec());
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut w = CountingWriter { writes: Vec::new() };
+        write_line_once(&mut w, "arm done Execute elapsed_ms=7 t=123").expect("write ok");
+        assert_eq!(
+            w.writes.len(),
+            1,
+            "一行必须恰好一次 write（DF-1：writeln! 双 write 撕裂面回退判据）"
+        );
+        assert_eq!(
+            w.writes[0], b"arm done Execute elapsed_ms=7 t=123\n",
+            "载荷必须是整行含尾换行的单块"
+        );
+    }
+
+    /// T95：管线相 mark 行形制——`phase <body> t=<epoch>` 前缀与 t= 数字；三时长相
+    /// 与 frame 六字段形制逐一钉住（调用点在 runtime.rs 四处发布路径，端到端落盘由
+    /// 真实导航 sink 覆盖）。变异验证：[`phase_mark_line`] 丢 `phase ` 前缀或 ` t=`
+    /// 即红。
+    #[test]
+    fn phase_mark_line_carry_prefix_and_epoch() {
+        for body in [
+            "loadtick elapsed_ms=5",
+            "mutationrender elapsed_ms=0",
+            "publish elapsed_ms=1",
+            "frame parse_ms=0.5 style_ms=1.0 layout_ms=2.0 paint_ms=3.0 commit_ms=0.0 total_ms=6.5",
+        ] {
+            let line = phase_mark_line(body);
+            assert!(line.starts_with(&format!("phase {body} t=")), "行形制错：{line}");
+            assert!(t91_line_epoch(&line) > 0, "t= 必须是正 epoch 毫秒：{line}");
+        }
+    }
+
+    /// DF-1：sink 双写者并发行完整性——两线程按生产形制（每行独立
+    /// `open(create+append)` + [`write_line_once`]）各写 500 行到同一文件，
+    /// 读回行集合必须恰为写入多集（无撕裂合并行、无丢行）。`writeln!` 形态下
+    /// 本测试为概率红（撕裂窗约 0.1% 量级），故以单写语义钉
+    /// [`write_line_once_emits_single_write_with_newline`] 为主判据，本测试
+    /// 为行为面完整性覆盖。
+    #[test]
+    fn census_sink_concurrent_writers_lines_intact() {
+        let sink = std::env::temp_dir().join(format!(
+            "zw-t91-torn-{}-{}.sink",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock before epoch")
+                .as_nanos()
+        ));
+        let per_thread = 500usize;
+        let spawn_writer = |tag: &'static str, sink: std::path::PathBuf| {
+            std::thread::spawn(move || {
+                for i in 0..per_thread {
+                    let mut f = std::fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(&sink)
+                        .expect("open sink");
+                    write_line_once(&mut f, &format!("arm done {tag} i={i} t=1")).expect("write line");
+                }
+            })
+        };
+        let a = spawn_writer("A", sink.clone());
+        let b = spawn_writer("B", sink.clone());
+        a.join().expect("writer A panic");
+        b.join().expect("writer B panic");
+        let mut expected: Vec<String> = (0..per_thread)
+            .map(|i| format!("arm done A i={i} t=1"))
+            .chain((0..per_thread).map(|i| format!("arm done B i={i} t=1")))
+            .collect();
+        expected.sort();
+        let mut actual: Vec<String> = std::fs::read_to_string(&sink)
+            .expect("read sink")
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        actual.sort();
+        assert_eq!(actual, expected, "sink 行集合撕裂/丢失（DF-1 双写者完整性）");
+        let _ = std::fs::remove_file(&sink);
+    }
+
     /// canvas registry 共享注入：宿主预建 Arc 经 spawn_with_handlers 下推，页面脚本
     /// `getContext('2d')` 经 `__zw_canvas_op` 写入**同一**实例（多进程应用路径孤儿
     /// registry 修复——修复前线程内自建，painter 持 webview 侧另一实例恒读空）。
@@ -3505,6 +4219,110 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(joined, expected, "aside 必须按 FIFO 提交序排在既有 stash 之后");
+    }
+
+    /// T86 FIX A：预算超限切片必须让优先通道在臂间获得命令边界——12 条贵决议
+    /// （各 ~300ms 页面 continuation，模拟 bilibili 钉相位级联）吸取成批后，首片
+    /// （[`RESOLVE_SLICE`] 条）超 [`RESOLVE_BUDGET`] 即停，余量压回 deferred_normal，
+    /// 臂间派发优先通道 P2。改前单次批执行 12×300ms 不可中断，ords=
+    /// "R1..R12,P2"（P2 整臂饿死）；修复后 ords="R1,R2,R3,R4,P2,R5..R12"。
+    #[test]
+    fn resolve_slice_yields_prio_boundary_t86() {
+        let worker = std::sync::Arc::new(RendererJsWorker::spawn(6143));
+        let resolver = worker.async_resolver();
+        worker
+            .execute_script_direct(
+                // 每条决议烧 ~300ms 页面 JS（模拟级联成本），落序探针同 p103。
+                "globalThis.__ords=[];globalThis.__zwResolveCallback=function(id){globalThis.__ords.push(id);const t=Date.now();while(Date.now()-t<300){}};",
+            )
+            .expect("注入贵决议探针 shim");
+        // t0：优先通道 busy(400ms) 占住 worker——R1..R12 在 worker 空闲前排齐通道。
+        worker
+            .submit_script_priority("const t0=Date.now();while(Date.now()-t0<400){}")
+            .expect("提交 busy 占位");
+        std::thread::sleep(Duration::from_millis(50));
+        for i in 1..=12 {
+            resolver.resolve(&format!("R{i}"), "v");
+        }
+        // P2 于 ≈900ms 提交（独立线程）：busy 结束（≈450-750ms）后首片执行中
+        // （首片 4×300ms，臂窗 ≈450-1950ms）——落窗余量 ±450ms。
+        let prio_worker = std::sync::Arc::clone(&worker);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(900));
+            prio_worker
+                .execute_script_direct_priority("globalThis.__ords.push('P2');")
+                .expect("优先命令提交");
+        });
+        // 期望序：首片 R1..R4 → 预算切断 → P2（臂间优先派发）→ 余量 R5..R12
+        // 经 stash 重入臂（4 条/臂 × 3 臂，每臂内首片即超预算）。
+        let expected = "R1,R2,R3,R4,P2,R5,R6,R7,R8,R9,R10,R11,R12";
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        let mut joined = String::new();
+        while std::time::Instant::now() < deadline {
+            joined = worker
+                .execute_script_direct("globalThis.__ords.join(',')")
+                .expect("探针执行");
+            if joined == expected {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(
+            joined, expected,
+            "预算超限后优先命令必须在臂间派发（P2 不得落后于余量决议）"
+        );
+    }
+
+    /// T86 FIX A 回归钉：压回分段边界——dn 段占 batch[1..=stash_len]，末端件
+    /// （batch[stash_len]）不得误判为通道段压到既有 stash 尾之后。确定性构造满载
+    /// 标本形制（evidence/t86 两次 ords R12/R11 换序的机制）：①优先 busy 占住
+    /// worker；②R1..R12 + 静默 eval E 按通道序排齐；③busy 结束即拾取的优先
+    /// Execute Q，其快照屏障扫描把 [R1..R12, E] 确定性 sweep 进 deferred_normal；
+    /// ④R1 臂吸取 R2..R12 停于 E（stash_len=11）→ 首片 R1..R4 预算切断。边界
+    /// off-by-one 时 R12 落 back 段排到 E 之后、R11 连锁换序（ords 尾
+    /// "R10,R12,R11"）；修复后 dn 段整体插回 E 之前，ords="Q,R1..R12" 全序。
+    #[test]
+    fn resolve_slice_preserves_dn_tail_order_t86() {
+        let worker = std::sync::Arc::new(RendererJsWorker::spawn(6144));
+        let resolver = worker.async_resolver();
+        worker
+            .execute_script_direct(
+                "globalThis.__ords=[];globalThis.__zwResolveCallback=function(id){globalThis.__ords.push(id);const t=Date.now();while(Date.now()-t<300){}};",
+            )
+            .expect("注入贵决议探针 shim");
+        // ①busy(400ms) 占住 worker：后续通道内容在其执行期内排齐。
+        worker
+            .submit_script_priority("const t0=Date.now();while(Date.now()-t0<400){}")
+            .expect("提交 busy 占位");
+        std::thread::sleep(Duration::from_millis(50));
+        // ②R1..R12（决议）+ 静默 eval E——同一线程按序发送，E 恒在 R12 之后。
+        for i in 1..=12 {
+            resolver.resolve(&format!("R{i}"), "v");
+        }
+        let _ = worker.execute_script_direct_bounded("globalThis.__ords.join(',')", Duration::from_millis(1));
+        // ③t≈200ms：Q（优先 Execute）入优先通道——busy 结束（≈450ms）即被拾取，
+        // 其屏障扫描将通道 [R1..R12, E] 确定性 sweep 进 deferred_normal。
+        worker
+            .execute_script_direct_priority("globalThis.__ords.push('Q');")
+            .expect("Q 提交（busy 尾拾取并执行）");
+        // ④期望序：Q（busy 后立即执行）→ R1 臂首片 R1..R4 → 预算切断 → 余量
+        // R5..R12 经 stash 重入臂全序执行（E 静默，不出现于 ords）。
+        let expected = "Q,R1,R2,R3,R4,R5,R6,R7,R8,R9,R10,R11,R12";
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        let mut joined = String::new();
+        while std::time::Instant::now() < deadline {
+            joined = worker
+                .execute_script_direct("globalThis.__ords.join(',')")
+                .expect("探针执行");
+            if joined == expected {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(
+            joined, expected,
+            "压回 dn 段末端件必须插回既有 stash（静默 eval E）之前——R12/R11 不得换序"
+        );
     }
 
     /// R342（siteopt t2-pb3nm）：clear_mutations_fresh 的 drain⇒bump 不变式钉——
@@ -5066,20 +5884,19 @@ mod tests {
     }
 
     #[test]
-    fn renderer_js_worker_fetch_without_handler_resolves_error() {
-        // 未注入 handler 时 __zw_fetch resolve `__zw_fetch_error:no-handler` wire →
-        // settleFetch network-error 语义（http-cache goal M2 起 fetch promise 恒不
-        // resolve status-0 伪对象）→ 以 TypeError('Failed to fetch') rejection settle，
-        // 不悬挂（fetch spec HTTP-network fetch failure → TypeError）。
-        // 注：本测 P1b S3 时代断言 r.ok=false（当时错误 wire resolve status-0
-        // response）；语义修正后 rejection handler 必须在位——fulfilled 分支为守卫。
+    fn renderer_js_worker_fetch_without_handler_rejects_typeerror() {
+        // 未注入 handler 时 __zw_fetch resolve 错误标记（`__zw_fetch_error:no-handler`），
+        // shim settleFetch 按 fetch spec network error 转 reject(TypeError)——错误 wire 恒
+        // 不 resolve status-0 伪 Response（c6dcbce0a http-cache M2 起的 spec 对齐；object-nav/
+        // script-fetch 等内部标记消费方直读 wire 不受影响）。旧期望 resolve(ok=false) 是
+        // c6dcbce0a 前行为，测试自此恒红。
+        //   https://fetch.spec.whatwg.org/#fetching
         let mut worker = RendererJsWorker::spawn(5);
         worker.set_dom_snapshot("<html><body></body></html>", "about:blank");
         worker
             .execute_script_direct(
                 // 绝对 URL（about:blank 基不可解析相对 URL——同 resolves_via_handler 注记）。
-                "fetch('https://wpt.test/x').then(function(r){ globalThis.__result = 'FUL:ok=' + r.ok; },\
-                 function(e){ globalThis.__result = (e && e.constructor && e.constructor.name === 'TypeError') ? 'ERR' : 'ERR:' + e; });",
+                "fetch('https://wpt.test/x').then(function(r){ globalThis.__result = 'OK'; }, function(e){ globalThis.__result = (e instanceof TypeError) ? 'ERR' : 'OTHER:' + e; });",
             )
             .unwrap();
         let r = wait_for_global(&worker, "__result", 1000);

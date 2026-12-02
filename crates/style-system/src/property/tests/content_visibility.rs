@@ -161,6 +161,100 @@ fn r3751_contain_intrinsic_math_lengths() {
     }
 }
 
+#[test]
+/// k197：contain-intrinsic-size `auto` 旗标保真（css-sizing-4 §8）——前缀形
+/// `auto <len>{1,2}` 双轴均 auto、单轴对形 `<axis> auto <len>` 仅该轴 auto、
+/// 长手 `auto <len>` / `auto none` 旗标入存储。此前 `auto` token 被静默跳过、
+/// `*_auto` 旗标恒 false，gCS 串化丢 `auto` 前缀（WPT contain-intrinsic-size
+/// interpolation 48F 根因：声明通道 "0px" vs 动画通道 "auto 0px 0px"）。
+fn k197_contain_intrinsic_auto_flag_fidelity() {
+    use zero_css_parser::values::LengthValue;
+    let mut style = ComputedStyle::default();
+
+    // 前缀形：`auto 1px 1px` 双轴均 auto
+    assert!(apply_property_value(
+        &mut style,
+        "contain-intrinsic-size",
+        "auto 1px 1px"
+    ));
+    assert_eq!(style.contain_intrinsic_width, Some(LengthValue::Px(1.0)));
+    assert_eq!(style.contain_intrinsic_height, Some(LengthValue::Px(1.0)));
+    assert!(style.contain_intrinsic_width_auto && style.contain_intrinsic_height_auto);
+
+    // 前缀形双长度：`auto 10px 20px` 双轴均 auto
+    assert!(apply_property_value(
+        &mut style,
+        "contain-intrinsic-size",
+        "auto 10px 20px"
+    ));
+    assert_eq!(style.contain_intrinsic_width, Some(LengthValue::Px(10.0)));
+    assert_eq!(style.contain_intrinsic_height, Some(LengthValue::Px(20.0)));
+    assert!(style.contain_intrinsic_width_auto && style.contain_intrinsic_height_auto);
+
+    // 单长度前缀形：`auto 5px` 双轴复制同旗标
+    assert!(apply_property_value(&mut style, "contain-intrinsic-size", "auto 5px"));
+    assert_eq!(style.contain_intrinsic_width, Some(LengthValue::Px(5.0)));
+    assert_eq!(style.contain_intrinsic_height, Some(LengthValue::Px(5.0)));
+    assert!(style.contain_intrinsic_width_auto && style.contain_intrinsic_height_auto);
+
+    // 前缀形第二轴 auto 对：`auto 1px auto 2px`
+    assert!(apply_property_value(
+        &mut style,
+        "contain-intrinsic-size",
+        "auto 1px auto 2px"
+    ));
+    assert_eq!(style.contain_intrinsic_width, Some(LengthValue::Px(1.0)));
+    assert_eq!(style.contain_intrinsic_height, Some(LengthValue::Px(2.0)));
+    assert!(style.contain_intrinsic_width_auto && style.contain_intrinsic_height_auto);
+
+    // 单轴对形：`1px auto 1px` 仅第二轴 auto（gCS 期望 "1px auto 1px"）
+    assert!(apply_property_value(
+        &mut style,
+        "contain-intrinsic-size",
+        "1px auto 1px"
+    ));
+    assert_eq!(style.contain_intrinsic_width, Some(LengthValue::Px(1.0)));
+    assert_eq!(style.contain_intrinsic_height, Some(LengthValue::Px(1.0)));
+    assert!(!style.contain_intrinsic_width_auto);
+    assert!(style.contain_intrinsic_height_auto);
+
+    // 混合形旗标复位：裸长度声明清 auto 旗标
+    assert!(apply_property_value(&mut style, "contain-intrinsic-size", "50px 60px"));
+    assert!(!style.contain_intrinsic_width_auto);
+    assert!(!style.contain_intrinsic_height_auto);
+
+    // none 复位：auto 旗标清零
+    assert!(apply_property_value(&mut style, "contain-intrinsic-size", "auto 3px"));
+    assert!(apply_property_value(&mut style, "contain-intrinsic-size", "none"));
+    assert!(style.contain_intrinsic_width.is_none());
+    assert!(style.contain_intrinsic_height.is_none());
+    assert!(!style.contain_intrinsic_width_auto);
+    assert!(!style.contain_intrinsic_height_auto);
+
+    // 长手：`auto <len>` / `auto none` 旗标入存储
+    assert!(apply_property_value(&mut style, "contain-intrinsic-width", "auto 7px"));
+    assert_eq!(style.contain_intrinsic_width, Some(LengthValue::Px(7.0)));
+    assert!(style.contain_intrinsic_width_auto);
+    assert!(apply_property_value(
+        &mut style,
+        "contain-intrinsic-block-size",
+        "auto none"
+    ));
+    assert!(style.contain_intrinsic_height.is_none());
+    assert!(style.contain_intrinsic_height_auto);
+
+    // 裸 `auto`（无随从）拒绝且不覆盖
+    let (prev_w, prev_h, prev_wa) = (
+        style.contain_intrinsic_width.clone(),
+        style.contain_intrinsic_height.clone(),
+        style.contain_intrinsic_width_auto,
+    );
+    assert!(!apply_property_value(&mut style, "contain-intrinsic-size", "auto"));
+    assert_eq!(style.contain_intrinsic_width, prev_w);
+    assert_eq!(&style.contain_intrinsic_height, &prev_h);
+    assert_eq!(style.contain_intrinsic_width_auto, prev_wa);
+}
+
 /// R2462 系统审计：`contain-intrinsic-width`/`-height` 长手属性非默认继承，但显式
 /// `inherit` 关键字（CSS wide keyword）须经 inherit_property 从父元素复制（同 box-shadow
 /// R2462 gap class）。driving: contain-intrinsic-size 子树用 `inherit` 的 case。

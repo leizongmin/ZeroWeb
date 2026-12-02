@@ -24,6 +24,11 @@ use style_borrow::computed_style_for_layout;
 mod runtime_flags;
 mod style_borrow;
 
+/// BFC-INLINE-MARGIN face 判别字面（电池 FM 门 rodata 探针，`#[used]` 防链接
+/// 裁除——先例 GLBREAK_FACE_MARKER / CHMETRIC_FACE_MARKER）。
+#[used]
+static BFC_INLINE_MARGIN_FACE_MARKER: &str = "BFC-INLINE-MARGIN inline-block isolation";
+
 /// R1311b：判断 `<br>` 元素是否处于「纯 inline 上下文」——br 且无 block-level in-flow
 /// 同胞。此类 br 由父容器 IFC 作 InlineItem::Br 处理（inline/mod.rs:1122），不需要独立
 /// taffy 节点。display 判定与 R1285 一致。
@@ -112,11 +117,15 @@ fn is_html_list_item(doc: &Document, dom_id: NodeId) -> bool {
 
 pub(crate) fn resolve_tree_definite_real_length(value: &LengthValue, style: &ComputedStyle) -> Option<f32> {
     match value {
+        // R5512（css-sizing-4 §5.2 stretch-fit）：stretch 非 definite——used 值期对 CB
+        // 解析（converter percent(1.0) + postprocess stretch 臂承担），树期不得返回
+        // 定值（resolve_length(Stretch)=0 会以伪 definite 污染 transferred/R4163 等臂）。
         LengthValue::Auto
         | LengthValue::Percentage(_)
         | LengthValue::MinContent
         | LengthValue::MaxContent
-        | LengthValue::FitContent(_) => None,
+        | LengthValue::FitContent(_)
+        | LengthValue::Stretch => None,
         LengthValue::Px(v) if *v == f64::INFINITY => None,
         other => {
             let font_size_px = zero_style_system::computed::resolve_length(&style.font_size, 16.0, None, None);
@@ -1199,6 +1208,15 @@ fn apply_replaced_element_sizing(
         return;
     }
 
+    // css-grid-1 §6.6：replaced 元素参与 grid automatic minimum 的 size suggestion
+    // 钳制（taffy item_is_replaced / is_compressible_replaced）。此前引擎从未置位，
+    // taffy grid 的 size suggestion 钳与 replaced 指定 % 贡献钳（track_sizing clamp）
+    // 对 img 均不生效——width:100% img 在 200px auto 轨道贡献 500 而非
+    // min(200, 500) = 200（grid-minimum-size-grid-items-021）。
+    if tag == "img" {
+        taffy_style.item_is_replaced = true;
+    }
+
     // R4005 Slice 1（css-flexbox §9.9.1.1 specified size suggestion + §9.9.2
     // automatic minimum）：replaced flex item 的 CSS main/cross size 为**可解析
     // 百分比**（flex 容器同轴尺寸 definite Px）时，specified size suggestion =
@@ -1327,6 +1345,11 @@ fn apply_replaced_element_sizing(
         }
     };
 
+    // R5539：CSS 指定比折算旗（见 R3800 表调用后的清比臂）。
+    let mut r5538_ar_folded = false;
+    // k213：scoped 传递已写终值旗（R3800 表跳过——表把存储 size 当 content 固有
+    // 折 frame ＋按残留比重推，会对本臂 border-box 终值双重计数改写）。
+    let mut k213_handled = false;
     match (attr_w, attr_h) {
         (Some(w), Some(h)) if w > 0.0 && h > 0.0 => {
             // 两个属性都有：设置固有尺寸（当 CSS 为 auto 时）
@@ -1348,12 +1371,148 @@ fn apply_replaced_element_sizing(
                 taffy_style.aspect_ratio = Some(w / h);
             }
 
+            // k213（css-sizing-4 §4.1 preferred aspect ratio scope + §4.2 automatic
+            // sizes + §4.4 min/max transfers）：CSS 声明比（裸 <ratio> 或 auto <ratio>）
+            // 的 img、恰一轴 CSS definite（含 hint；双 auto 时恰一轴 definite max）——
+            // 该轴为 ratio-determining：传递操作数 = used border-box（box-sizing 折算
+            // ＋min/max 钳＋content floor max(0, box−frame)）；ratio-dependent 轴按比
+            // 传递后各自 floor。scope：裸 <ratio> 传递随 box-sizing 指定盒（border-box
+            // → border 单位），auto <ratio> 恒 content 单位（spec「content box
+            // dimensions always」）。操作数取 floor 后 used 尺寸（Chrome headless 16/16
+            // oracle 钉死：squashed #2 h20→used 40→w 40×2=80、#6 attr 20→used 40→
+            // h 80；dimensions #2 border-box h=100/2=50、#3/#4 content 100×2.5+40=290）。
+            // 下方 s283/R3796/R4165 近似臂对已处理形跳过（R4165 attr_h+frame 恰在
+            // frame_x=0 且属性比=传递比时同值）。kill-switch `ZW_K213=0`。
+            // https://drafts.csswg.org/css-sizing-4/#aspect-ratio
+            if std::env::var("ZW_K213").as_deref() != Ok("0") && tag == "img" && computed.aspect_ratio.is_some() {
+                let css_w_def = resolve_tree_definite_real_length(&computed.width, computed);
+                let css_h_def = resolve_tree_definite_real_length(&computed.height, computed);
+                let max_w_def = resolve_tree_definite_real_length(&computed.max_width, computed);
+                let max_h_def = resolve_tree_definite_real_length(&computed.max_height, computed);
+                let w_plain_auto = matches!(computed.width, LengthValue::Auto);
+                let h_plain_auto = matches!(computed.height, LengthValue::Auto);
+                // 驱动轴 = 有 CSS 指定的轴（双 auto 时有 definite max 的轴，属性值供
+                // 指定值）；driven 轴须 plain Auto——关键字尺寸属 R3796/R5048 域不接。
+                let driver_is_h = match (&css_w_def, &css_h_def) {
+                    (Some(_), None) if h_plain_auto => Some(false),
+                    (None, Some(_)) if w_plain_auto => Some(true),
+                    (None, None) if w_plain_auto && h_plain_auto => match (&max_w_def, &max_h_def) {
+                        (Some(_), None) => Some(false),
+                        (None, Some(_)) => Some(true),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some(driver_is_h) = driver_is_h
+                    && let Some(ratio) = if computed.aspect_ratio_auto {
+                        // auto <ratio>：R2440 已换自然比（无解码时为 converter 指定比）
+                        taffy_style.aspect_ratio
+                    } else {
+                        computed.aspect_ratio
+                    }
+                    .filter(|&r| r > 0.0)
+                {
+                    let (fx, fy) = frame_size(computed);
+                    let border_of = |v: f32, f: f32| match computed.box_sizing {
+                        zero_style_system::property::types::BoxSizingValue::BorderBox => v,
+                        _ => v + f,
+                    };
+                    // determined 轴：CSS 指定值（双 auto max 形回落 attr CSS 值）→
+                    // 钳 min/max → floor content≥0（border ≥ frame）。
+                    let (drv_border, drv_frame, drn_frame, driven_is_w) = if driver_is_h {
+                        let mut b = border_of(css_h_def.unwrap_or(h).max(0.0), fy);
+                        if let Some(mn) = resolve_tree_definite_real_length(&computed.min_height, computed) {
+                            b = b.max(border_of(mn, fy));
+                        }
+                        if let Some(mx) = max_h_def {
+                            b = b.min(border_of(mx, fy));
+                        }
+                        (b.max(fy), fy, fx, true)
+                    } else {
+                        let mut b = border_of(css_w_def.unwrap_or(w).max(0.0), fx);
+                        if let Some(mn) = resolve_tree_definite_real_length(&computed.min_width, computed) {
+                            b = b.max(border_of(mn, fx));
+                        }
+                        if let Some(mx) = max_w_def {
+                            b = b.min(border_of(mx, fx));
+                        }
+                        (b.max(fx), fx, fy, false)
+                    };
+                    let content_scope = computed.aspect_ratio_auto;
+                    let mut drn_border = if content_scope {
+                        let drv_content = (drv_border - drv_frame).max(0.0);
+                        let drn_content = if driven_is_w {
+                            drv_content * ratio
+                        } else {
+                            drv_content / ratio
+                        };
+                        drn_content + drn_frame
+                    } else {
+                        match computed.box_sizing {
+                            zero_style_system::property::types::BoxSizingValue::BorderBox => {
+                                if driven_is_w {
+                                    drv_border * ratio
+                                } else {
+                                    drv_border / ratio
+                                }
+                            }
+                            _ => {
+                                let drv_content = (drv_border - drv_frame).max(0.0);
+                                let drn_content = if driven_is_w {
+                                    drv_content * ratio
+                                } else {
+                                    drv_content / ratio
+                                };
+                                drn_content + drn_frame
+                            }
+                        }
+                    };
+                    {
+                        let (mn, mx, f) = if driven_is_w {
+                            (
+                                resolve_tree_definite_real_length(&computed.min_width, computed),
+                                max_w_def,
+                                fx,
+                            )
+                        } else {
+                            (
+                                resolve_tree_definite_real_length(&computed.min_height, computed),
+                                max_h_def,
+                                fy,
+                            )
+                        };
+                        if let Some(mn) = mn {
+                            drn_border = drn_border.max(border_of(mn, f));
+                        }
+                        if let Some(mx) = mx {
+                            drn_border = drn_border.min(border_of(mx, f));
+                        }
+                    }
+                    drn_border = drn_border.max(drn_frame);
+                    let to_css = |v: f32, f: f32| match computed.box_sizing {
+                        zero_style_system::property::types::BoxSizingValue::BorderBox => v,
+                        _ => (v - f).max(0.0),
+                    };
+                    if driven_is_w {
+                        taffy_style.size.width = taffy::style::Dimension::length(to_css(drn_border, fx));
+                        taffy_style.size.height = taffy::style::Dimension::length(to_css(drv_border, fy));
+                    } else {
+                        taffy_style.size.width = taffy::style::Dimension::length(to_css(drv_border, fx));
+                        taffy_style.size.height = taffy::style::Dimension::length(to_css(drn_border, fy));
+                    }
+                    // 双轴已 definite：清 taffy 残留比（R5539 同语义，防 leaf.rs 比强制
+                    // 线以 border 单位再推导）。
+                    taffy_style.aspect_ratio = None;
+                    k213_handled = true;
+                }
+            }
+
             // CSS §10 替换元素尺寸：auto 侧从显式侧按固有宽高比推导（而非直接用 HTML
             // 绝对值）。仅当两侧 CSS 都 auto 时用 HTML 固有尺寸；一侧显式（可为 %）时，
             // auto 侧由 taffy 按 aspect_ratio 从显式侧解析后推导。R784：旧实现 auto 侧
             // 无条件设为 HTML 属性值，致 <canvas width=10 height=10 style="height:100%">
             // 的 width 仍为 HTML 值 10（应按 1:1 比例从 height 100px 推导为 100px）。
-            if css_w_auto && css_h_auto {
+            if !k213_handled && css_w_auto && css_h_auto {
                 // s283（html-semantics M2）：img 免 attr 直写 definite——width/height
                 // 属性已按 HTML dimension attributes 映射 presentational hint
                 //（style-system img 臂，author origin (0,0,0)）进级联，可被作者规则
@@ -1368,8 +1527,31 @@ fn apply_replaced_element_sizing(
                 // https://html.spec.whatwg.org/multipage/rendering.html#dimension-attributes
                 if tag != "img" {
                     stored_is_content_intrinsic = true;
-                    taffy_style.size.width = taffy::style::Dimension::length(w);
-                    taffy_style.size.height = taffy::style::Dimension::length(h);
+                    // R5538（css-sizing-4 §4.1）：CSS 指定 aspect-ratio（非 `auto <ratio>`，
+                    // R2429 域已由上方臂改写 taffy ar）时双 auto 轴按指定比推导 used 高
+                    // h = w/r——attr 只供自然比；双 definite attr 值会压住 taffy 比传送
+                    //（canvas 15×15 + aspect-ratio:2 应 15×7.5，旧写 15×15）。
+                    let css_ar = if computed.aspect_ratio_auto {
+                        None
+                    } else {
+                        computed.aspect_ratio.filter(|&r| r > 0.0)
+                    };
+                    if let Some(r) = css_ar {
+                        // R5539：指定比已折算进 definite 双轴，置旗清 taffy 残留比
+                        //（R3800 表调用后清比臂；不清则 taffy 比再推导踩表解，043 B/C 群）。
+                        r5538_ar_folded = true;
+                        taffy_style.size.width = taffy::style::Dimension::length(w);
+                        // R5539b：比推导高写整（cssom-view §offsetWidth/Height 返回取整尺寸）。
+                        // 旧链 taffy 残留比再推导自身整化（无约束臂 round→15/2=7.5 传 8.00，
+                        // 带 max 臂 floor→7.00，043 R 群 7/8 分岔根因）；R5539 清残留比后
+                        // 7.5 直落 DOM 几何 floor 层＝14 案 P2F。写入即 round(0.5 up) 保旧
+                        // 整化语义且方向恒一；B/C 群表解全整不受扰，pC/pD 由 Z 车道另行挂账。
+                        // FIXME(cssom-view): 几何层应统一 round 而非 floor，整化宜后置。
+                        taffy_style.size.height = taffy::style::Dimension::length((w / r).round().max(0.5));
+                    } else {
+                        taffy_style.size.width = taffy::style::Dimension::length(w);
+                        taffy_style.size.height = taffy::style::Dimension::length(h);
+                    }
                 } else if let Some(&(iw, ih)) = img_intrinsic_sizes.get(&dom_id) {
                     stored_is_content_intrinsic = true;
                     taffy_style.size.width = taffy::style::Dimension::length(iw.max(1.0));
@@ -1411,7 +1593,8 @@ fn apply_replaced_element_sizing(
                     taffy_style.size.height = taffy::style::Dimension::length(used_h.max(0.5));
                     taffy_style.size.width = taffy::style::Dimension::length(w.max(0.5));
                 }
-            } else if css_h_auto
+            } else if !k213_handled
+                && css_h_auto
                 && matches!(
                     computed.box_sizing,
                     zero_style_system::property::types::BoxSizingValue::BorderBox
@@ -2059,7 +2242,21 @@ fn apply_replaced_element_sizing(
                 //（仅有 viewBox 比，无确定固有维）+ 另一侧 definite 时，content-keyword 侧应按
                 // 固有比从 definite 侧推导（chromium position-absolute-replaced-no-intrinsic-size：
                 // img width:100 + height:max-content + viewBox 1:1 → 100×100，非 100×0）。
-                let width_content_kw = matches!(computed.width, LengthValue::MaxContent | LengthValue::MinContent);
+                // k203：width 裸 fit-content（apply 层映射 FitContent(100%)）承 R1018
+                // 塌缩时代 MaxContent admission——替换元素 fit-content ≡ intrinsic
+                //（W_min=W_max，公式塌 intrinsic），比×definite 侧 transferred 推导同
+                // max-content 行（intrinsic-percent-replaced-033 canvas fit-content 行
+                // expected 100/200/50 实证）。height 槽不映射（apply 块轴别名不动）
+                // 无需对称收编；显式 fit-content(arg) 非 100% 形不触（R3925 定长域）。
+                let width_content_kw = matches!(computed.width, LengthValue::MaxContent | LengthValue::MinContent)
+                    || matches!(
+                        &computed.width,
+                        LengthValue::FitContent(inner)
+                            if matches!(
+                                inner.as_ref(),
+                                LengthValue::Percentage(p) if (*p - 100.0).abs() < f64::EPSILON
+                            )
+                    );
                 let height_content_kw = matches!(computed.height, LengthValue::MaxContent | LengthValue::MinContent);
                 if is_flex_row_item || is_flex_col_item {
                     // FLEX：保留 ratio 供 transferred-size（aspect-ratio-intrinsic-007：flex column
@@ -2222,8 +2419,21 @@ fn apply_replaced_element_sizing(
         .parent_node(dom_id)
         .and_then(|p| styles.get(&p))
         .is_some_and(|ps| matches!(ps.display, DisplayValue::Flex | DisplayValue::InlineFlex));
-    if !no_ratio_fired && !parent_is_flex_ctx {
-        apply_replaced_min_max_constraint_table(taffy_style, computed, stored_is_content_intrinsic);
+    if !no_ratio_fired && !parent_is_flex_ctx && !k213_handled {
+        // k213 已按 box-sizing 口径产出双轴 definite 终值并自行钳过 min/max；表以
+        // content 固有起手会双重加 frame ＋按被清比重推，故跳过。
+        apply_replaced_min_max_constraint_table(taffy_style, computed, stored_is_content_intrinsic, r5538_ar_folded);
+    }
+    // R5539（css-sizing-4 §4.1 + CSS2 §10.4）：CSS 指定比已在 R5538 域折算进 definite
+    // 双轴（size=(w, w/r)），R3800 表又按指定比解出约束合规 (w2, h1)——taffy style
+    // 残留 aspect_ratio（converter R632 直通 CSS 声明）会让 taffy 以钳制轴为基做比
+    // 再推导、无视对轴 max（css-sizing-4 §5.1 transferred 约束须按轴钳；CSS2 §10.4
+    // 违反表不做比保持重推导）：canvas ar:2 + minw:20/maxh:5 表解 (20,5) 被重推
+    // (20,10)（maxh 失咬）、maxw:10/minh:10 表解 (10,10) 被重推 (20,10)（maxw 失咬）
+    // 实证。清残留比后 taffy 逐轴独立钳制（表解已合规＝钳制 no-op）。
+    // 仅清 CSS ar 折算域：自然比域（R2172/R4161 注入，R5408 回传修正链的绿区）不动。
+    if r5538_ar_folded {
+        taffy_style.aspect_ratio = None;
     }
     // CSS Flexbox §4.5 / csswg #5663：替换元素 flex item 的 min-size:auto。
     // taffy 0.7 把 leaf flex item 的 auto-min 当作其 definite 主尺寸（width:999→min 999），
@@ -2261,16 +2471,23 @@ fn apply_replaced_min_max_constraint_table(
     taffy_style: &mut taffy::Style,
     computed: &ComputedStyle,
     stored_is_content_intrinsic: bool,
+    ar_folded: bool,
 ) {
     use zero_css_parser::values::LengthValue;
-    // 提取 definite min/max（Auto/百分比/关键字 → None）。
+    // 提取 definite min/max（Auto/百分比/关键字/stretch → None）。
+    // R5512（css-sizing-4 §5.2 stretch-fit）：stretch 不是 definite 长度——used 值期
+    // 对 CB 可用空间解析（converter R4224/R4237 映射 percent(1.0) 交 taffy 钳制 +
+    // postprocess stretch 臂做 CB 感知修正）。此处若按 definite 处理会落 other_px
+    // 归 0，把替换元素 size 钳到 0.5 地板（canvas/img max-inline-size:stretch 塌
+    // 0.5×0.5→11×11 实证）。
     let resolve = |v: &LengthValue| -> Option<f32> {
         match v {
             LengthValue::Auto
             | LengthValue::Percentage(_)
             | LengthValue::MinContent
             | LengthValue::MaxContent
-            | LengthValue::FitContent(_) => None,
+            | LengthValue::FitContent(_)
+            | LengthValue::Stretch => None,
             LengthValue::Px(p) if *p == f64::INFINITY => None,
             other => zero_style_system::computed::resolve_length(other, 16.0, None, None)
                 .is_finite()
@@ -2365,7 +2582,7 @@ fn apply_replaced_min_max_constraint_table(
         computed.box_sizing,
         zero_style_system::property::types::BoxSizingValue::BorderBox
     );
-    let (iw_used, r) = if border_box {
+    let (iw_used, ih_used, r) = if border_box {
         use zero_style_system::property::types::BorderStyleValue;
         let px = |v: &LengthValue| -> f32 { resolve(v).unwrap_or(0.0) };
         // border 宽度仅计入非 none 边（同上——UA medium/none 不渲染）。
@@ -2386,18 +2603,46 @@ fn apply_replaced_min_max_constraint_table(
             + bw(&computed.border_bottom_width, &computed.border_bottom_style);
         let bb_w = iw + fx;
         let bb_h = ih + fy;
-        (bb_w, taffy_style.aspect_ratio.unwrap_or(bb_w / bb_h))
+        (bb_w, bb_h, taffy_style.aspect_ratio.unwrap_or(bb_w / bb_h))
     } else {
-        (iw, r)
+        (iw, ih, r)
     };
     if !r.is_finite() || r <= 0.0 {
         return;
     }
     let clamp = |v: f32, lo: Option<f32>, hi: Option<f32>| v.min(hi.unwrap_or(f32::INFINITY)).max(lo.unwrap_or(0.0));
-    let w1 = clamp(iw_used, minw, maxw);
-    let h1 = clamp(w1 / r, minh, maxh);
-    let w2 = clamp(h1 * r, minw, maxw);
-    let (w, h) = (w2, h1);
+    // R5539c（css-sizing-4 §5.1 transferred 约束按轴钳 + CSSOM-View §offsetWidth/Height
+    // 取整回显）：折算域（R5538 指定比折算 + R5539b 整高）从折算对 (w_f, h_f) 逐轴钳
+    // 出发，仅当某轴钳制**实际改变**该轴时才做对轴比修正（咬合才传导）——旧链
+    // w→h→w 无条件比重推（h1 = w1/r）会把折算整高重化为小数（canvas 15×15 ar:2
+    // maxw 非咬合形 h 8→7.5，043 表格胞道 floor 7＝P2F 14 案实证）。钳咬合形
+    //（B/C 群、maxh/minh 咬合）逐案与旧链同解（整数钳界验算见 claim）；
+    // 自然比域维持旧链零扰动。
+    let (w, h) = if ar_folded {
+        let mut w1 = clamp(iw_used, minw, maxw);
+        let mut h1 = clamp(ih_used, minh, maxh);
+        if w1 != iw_used {
+            // 宽钳咬合：高按比重推（transferred）。宽重传导仅当高约束**咬住传导值**
+            //（h1 ≠ w1/r）——不能比 ih_used：折算域 ih_used 已是 R5539b 整高折算值
+            //（＝round(iw/r)），传导高与其相等不代表未咬合（042 canvas 2：存储
+            // content (50,50)＋bb ih_used=50，宽钳 100→70 后传导高钳 70→50 恰等
+            // ih_used → 旧判据漏传导 → 宽悬空 70＝P2F）。
+            h1 = clamp(w1 / r, minh, maxh);
+            if h1 != w1 / r {
+                // 高约束咬住传导值（约束冲突约束胜）：宽按最终比重推
+                w1 = clamp(h1 * r, minw, maxw);
+            }
+        } else if h1 != ih_used {
+            // 宽未咬而高钳咬折算对：宽按比重推（约束胜）
+            w1 = clamp(h1 * r, minw, maxw);
+        }
+        (w1, h1)
+    } else {
+        let w1 = clamp(iw_used, minw, maxw);
+        let h1 = clamp(w1 / r, minh, maxh);
+        let w2 = clamp(h1 * r, minw, maxw);
+        (w2, h1)
+    };
     if (w, h) != (iw, ih) {
         // 变更判定对照**存储值**（iw,ih，content 尺寸）：border-box 时 bb 固有
         //（iw_used = content+frame）经折算本就不同于存储值——即使约束链无钳制也要写回
@@ -4260,6 +4505,7 @@ fn build_subtree(
         // caption 建立独立格式化上下文——margin-collapsing-in-table-caption-002：caption
         // 内 div mt 100 应 contained 为 caption 内部空间（chromium caption 100×100），
         // taffy 折叠后 caption h=0）。
+        // BFC-INLINE-MARGIN face 判别字面在模块顶层（BFC_INLINE_MARGIN_FACE_MARKER）。
         let establishes_bfc = matches!(computed.display, DisplayValue::TableCaption)
             // R4251（CSS2 §9.4.1）：display:flow-root 建立 BFC——taffy overflow:Hidden
             // 阻止父子 margin 折叠穿透。R3755 曾因 float-adjacent 负交互（bfc-next-to-
@@ -4269,6 +4515,34 @@ fn build_subtree(
             // css/css-box/margin-trim/block-in-inline-002..007、block-end-self-collapsing-
             // block-start-margin ×2（trim 后余 margin 穿透 flow-root → 方块整体下移）。
             || (matches!(computed.display, DisplayValue::FlowRoot) && !ctx.float_precedes(dom_id))
+            // BFC-INLINE-MARGIN（CSS2 §9.4.1 + §8.3.1）：display:inline-block 原子
+            // inline-level 盒建立独立 BFC——与流内子的 margin 不折叠，容器高度须含
+            // 首子 margin-box。taffy 0.12 在容器无 border/padding-top 时把首个流内
+            // 块子的 margin-top 折叠进容器自身 margin（§8.3.1 parent-child collapse），
+            // 容器高度丢 mt（css-values calc-size-height-box-sizing 容器断言期望
+            // 22＝19 border-box＋2 mt＋1 mb，got 20＝mt 被折出）。R3755 曾因
+            // float-adjacent 负交互（floats-wrap-bfc-* 左表案 / css-sizing
+            // bfc-next-to-float-2 / margin-trim block-in-inline-005，均含前置 float）
+            // 排除 inline-block；沿用 R4251 flow-root 同款 float_precedes gate 收窄
+            // 复启——无前置 float 时负回归面整体不存在。
+            // 另一 gate：父为 flex/grid 容器时本臂不 firing——flex/grid 项的 margin
+            // 本不与容器折叠（抑制无收益），而 taffy 将 overflow:Hidden 项按
+            // scroll container 处理（style::Overflow::is_scroll_container 含 Hidden），
+            // 自动最小尺寸被钳 0（flexbox §4.5 / grid §6.6，flexbox.rs:870 与
+            // track_sizing.rs:598 消费点）→ 项可缩到内容以下，纯下行风险。
+            || (matches!(computed.display, DisplayValue::InlineBlock)
+                && !ctx.float_precedes(dom_id)
+                && !doc.parent_node(dom_id).is_some_and(|pid| {
+                    styles.get(&pid).is_some_and(|ps| {
+                        matches!(
+                            ps.display,
+                            DisplayValue::Flex
+                                | DisplayValue::InlineFlex
+                                | DisplayValue::Grid
+                                | DisplayValue::InlineGrid
+                        )
+                    })
+                }))
             // R4251（CSS Overflow 4 §line-clamp）：line-clamp 非 none 的块容器建立独立
             // 格式化上下文——同臂抑制 taffy 父子 margin 折叠穿透。R4251 flow-root 臂使
             // line-clamp-auto-030..032 的 **ref 页**（display:flow-root）margin 转为

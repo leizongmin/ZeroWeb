@@ -436,7 +436,17 @@ fn test_tokenizer_url_whitespace_then_eof_closes_url() {
 
 #[test]
 fn test_tokenizer_quoted_url_rejects_trailing_input() {
+    // css-values-5 §request-url-modifiers：引号 url 尾随 ident/function
+    // ＝请求修饰符序列（unknown 单现容忍剥离，invalid 不再成立）。
     let tokens: Vec<_> = Tokenizer::new("url(\"test.png\" extra)").collect_tokens();
+    assert!(matches!(&tokens[0], Token::UrlWithModifiers(..)));
+    // 非 ident/function 词元尾随仍拒（bad-url remnants）。
+    let tokens: Vec<_> = Tokenizer::new("url(\"test.png\" 42)").collect_tokens();
+    assert!(matches!(&tokens[0], Token::Error(_)));
+    let tokens: Vec<_> = Tokenizer::new("url(\"test.png\" \"extra\")").collect_tokens();
+    assert!(matches!(&tokens[0], Token::Error(_)));
+    // 重名 unknown（同形态）拒。
+    let tokens: Vec<_> = Tokenizer::new("url(\"test.png\" extra extra)").collect_tokens();
     assert!(matches!(&tokens[0], Token::Error(_)));
 }
 
@@ -788,9 +798,14 @@ fn test_parse_container_inline_size() {
                 cont.name.is_none(),
                 "inline-size() is a condition function, not a container name"
             );
-            assert!(
-                matches!(cont.condition, ContainerCondition::InlineSize(_)),
-                "condition should be InlineSize: {:?}",
+            // k160：inline-size() 不在 css-contain-3 `<container-query>` 终语法
+            //（早期草案遗留）→ 函数 token 落 `<general-enclosed>`：规则合法保留、
+            // 求值恒 false（wptfyi at-container-parsing unknown 组
+            // `size(width)`/`size(grid)` 双键钉同一行为）。
+            assert_eq!(
+                cont.condition,
+                ContainerCondition::Unknown("inline-size(min-width: 400px)".to_string()),
+                "condition should be general-enclosed Unknown: {:?}",
                 cont.condition
             );
         }

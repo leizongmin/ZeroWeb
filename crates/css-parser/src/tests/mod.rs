@@ -84,11 +84,30 @@ mod coverage_round7;
 mod coverage_round8;
 mod coverage_round9;
 mod css_nesting;
+/// k118：css-mixins-1 `<dashed-function>` 调用实参文法验证钉面
+///（WPT dashed-function-parsing/named-arg 全矩阵 64 形 + 样式表声明门 +
+/// custom property 豁免）。
+mod dashed_fn_validate;
 mod dir_pseudo;
 mod font_feature_values;
 mod forgiving_selector_list;
 mod host_selector;
+mod k220_typed_calc_tests;
+/// k221 atan2 实参维度 ctx 钉面（§10.6 <time> 同族维度＋ex/ch/视口
+/// eval 默认基准；acos-asin-atan-atan2 语料 ex/ch/vh/vw/s/ms 族驱动）。
+mod k221_atan2_dimension_ctx_tests;
+/// k222 非有限 serialize 钉面（§10.10 ±Infinity transform 槽 specified 放行
+/// ＋% 叶 100% 标量核证；calc-infinity-nan-serialize angle/length 语料驱动）。
+mod k222_infinity_serialize_tests;
+/// k224 exp-log serialize 钉面（§10.9 log 域门翻转＋两参底数形展开树；
+/// exp-log-serialize/compute 语料驱动）。
+mod k224_exp_log_serialize_tests;
+/// k226 calc 嵌套简化钉面（left 槽 decl 分派＋乘积×和差树分配律；
+/// calc-nesting-002 语料驱动）。
+mod k226_calc_nesting_simplify_tests;
+mod kc5r133_part_parse;
 mod lang_list;
+mod mixin_apply;
 mod nth_invalid;
 mod nth_of_selector;
 mod null_handling;
@@ -130,6 +149,9 @@ mod tokenizer_coverage2;
 mod transform_coverage;
 mod types_coverage;
 mod types_coverage2;
+/// url() 请求修饰符钉面（CSS Values 5 §request-url-modifiers：invalid 38 形
+/// + serialize canonical 33 形 + 词元/值层拆分）。
+mod url_request_modifiers_tests;
 mod values_coverage;
 /// CSS Values 4 §10.5 型别表 + §10.9 IEEE sign/除零 + §10.8 hypot 变参 +
 /// §10.11 scale 族折叠（WPT signs-abs / hypot-pow-sqrt 桶驱动）。

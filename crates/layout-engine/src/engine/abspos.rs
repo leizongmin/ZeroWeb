@@ -14,6 +14,8 @@ use zero_style_system::ComputedStyle;
 
 use crate::types::LayoutBox;
 
+use super::postprocess::abspos_spec_cb_ctx;
+
 /// R5465 kill-switch：abspos inset calc() 百分比基准求值（`ZW_ABSPOS_CALC_INSET=0`
 /// 回退塌缩旧行为）。LazyLock 进程级读一次（递归 pass 热路径不逐节点读 env）。
 static CALC_INSET_ENABLED: LazyLock<bool> =
@@ -84,6 +86,10 @@ fn solved_auto_margin_left(style: &ComputedStyle, cb_width: f32, left_px: f32, c
 /// `right` = 既有恒左锚口径）。auto margin 被方程精确解的组（R5376 单 auto、双 auto 正
 /// slack）方程成立，不属过约束 → None 维持左锚。taffy 直挂同语义（R5372 直挂 rtl 双锚
 /// pin 470 对齐）。`child.width` 为 border-box（模块头注）。
+/// INSETS-V3（css-position-3 §abspos-non-replaced width:auto 解负形）：width:auto 非
+/// replaced 时方程解 width 负、钳 0 后定和≠CB → 同属过约束选边；正/零 slack 维持左锚
+///（inset-stretch 域）。driving：getComputedStyle-insets-absolute/fixed rtl 变体
+///「Percentages absolutize the computed value when overconstrained」（四边 100%）。
 /// R5378（CSS2 §10.3.8）：replaced 的 `width:auto` used width = 内在宽（taffy 已实测
 /// 到 `child.width`）——全 definite inset 下方程过约束照常选边；非 replaced 维持
 /// inset-stretch 域 None（driving：abspos-replaced-width-margin-000 adir 组）。
@@ -95,7 +101,18 @@ fn rtl_overconstrained_right_anchor(
 ) -> Option<f32> {
     use zero_css_parser::values::LengthValue;
     if matches!(style.width, LengthValue::Auto) && !child.is_replaced {
-        return None; // 非 replaced width:auto 走 inset-stretch 域（既有口径，左右锚不选边）
+        // width:auto 非 replaced：方程解 width = CB−left−margins−right，负解钳 0 后
+        // 三件定和≠CB → 过约束（css-position-3 §abspos-non-replaced），rtl CB 忽略
+        // left 按 right 锚（盒右缘 = CB−right−mr；width 取 stretch 臂实际值——
+        // x+w 恒 = CB−right−mr 保 right used 正确）。正/零 slack 方程成立维持左锚
+        //（inset-stretch 域既有口径）。
+        let right_px = resolve_abspos_inset_px(&style.right, &style.font_size, cb_width, cb_width, 0.0)?;
+        let ml_px = resolve_abspos_real_length(&style.margin_left, &style.font_size, cb_width, 0.0).unwrap_or(0.0);
+        let mr_px = resolve_abspos_real_length(&style.margin_right, &style.font_size, cb_width, 0.0).unwrap_or(0.0);
+        if cb_width - left_px - ml_px - mr_px - right_px < 0.0 {
+            return Some(cb_width - right_px - mr_px - child.width);
+        }
+        return None;
     }
     let right_px = resolve_abspos_calc_inset(&style.right, &style.font_size, cb_width, cb_width, 0.0)?;
     let ml_auto = matches!(style.margin_left, LengthValue::Auto);
@@ -183,6 +200,24 @@ fn resolve_abspos_calc_inset(
         ..Default::default()
     };
     zero_css_parser::values::eval_calc_with_context(expr, &ctx).map(|v| v as f32)
+}
+
+/// stretch 臂 inset 统一解析（Px|Calc|Percentage→Some(px)）：Percentage 按 `basis`
+///（CB 对应轴尺寸）解析，Calc/%-calc 委托 [`resolve_abspos_calc_inset`]（R5465 同
+/// parent_length 基）。CSS2 §10.3.7/§10.6.4：auto 尺寸 + 双侧 definite inset 的
+/// stretch 中，% inset 的 definite 性与 px 同权（cb − top − bottom）。
+/// https://drafts.csswg.org/css2/#abs-pos-len-width
+fn resolve_abspos_inset_px(
+    value: &zero_css_parser::values::LengthValue,
+    font_size: &zero_css_parser::values::LengthValue,
+    basis: f32,
+    viewport_width: f32,
+    viewport_height: f32,
+) -> Option<f32> {
+    if let zero_css_parser::values::LengthValue::Percentage(p) = value {
+        return Some(*p as f32 / 100.0 * basis);
+    }
+    resolve_abspos_calc_inset(value, font_size, basis, viewport_width, viewport_height)
 }
 
 /// R4122（csswg #10544 + css-position-3）：本元素是否为 fixed 后代的 containment
@@ -701,11 +736,14 @@ pub(super) fn stretch_fixed_to_viewport_size(
             } else {
                 (viewport_width, viewport_height)
             };
-            // height: auto + 全长度 top+bottom → stretch
+            // height: auto + 全长度 top+bottom → stretch。
+            // CSSOM-INSETS v2 census 根因①②：inset 解析走 resolve_abspos_inset_px
+            //（% 按 CB 轴解析；Calc 接 R5465 parent_length 基——旧 resolve_abspos_real_length
+            // 对 % 返 None 跳过、对 calc 塌 0 撑满 CB）。
             if matches!(style.height, LengthValue::Auto)
                 && let (Some(top), Some(bottom)) = (
-                    resolve_abspos_real_length(&style.top, &style.font_size, cb_w, cb_h),
-                    resolve_abspos_real_length(&style.bottom, &style.font_size, cb_w, cb_h),
+                    resolve_abspos_inset_px(&style.top, &style.font_size, cb_h, cb_w, cb_h),
+                    resolve_abspos_inset_px(&style.bottom, &style.font_size, cb_h, cb_w, cb_h),
                 )
             {
                 child.height = (cb_h - top - bottom).max(0.0);
@@ -713,8 +751,8 @@ pub(super) fn stretch_fixed_to_viewport_size(
             // width: auto + 全长度 left+right → stretch
             if matches!(style.width, LengthValue::Auto)
                 && let (Some(left), Some(right)) = (
-                    resolve_abspos_real_length(&style.left, &style.font_size, cb_w, cb_h),
-                    resolve_abspos_real_length(&style.right, &style.font_size, cb_w, cb_h),
+                    resolve_abspos_inset_px(&style.left, &style.font_size, cb_w, cb_w, cb_h),
+                    resolve_abspos_inset_px(&style.right, &style.font_size, cb_w, cb_w, cb_h),
                 )
             {
                 child.width = (cb_w - left - right).max(0.0);
@@ -873,12 +911,14 @@ pub(super) fn resolve_abspos_against_root_cb(
                 child.height = h;
                 child.content_height = ch;
             }
-            // auto 尺寸 + 全长度 inset → stretch（§10.3.18/§10.6.4，仅非替换）
+            // auto 尺寸 + 全长度 inset → stretch（§10.3.18/§10.6.4，仅非替换）。
+            // CSSOM-INSETS v2 census 根因①②：inset 解析走 resolve_abspos_inset_px
+            //（% 按 CB 轴解析；Calc 接 R5465 parent_length 基），与 nested-CB pass 同臂。
             if matches!(style.width, LengthValue::Auto)
                 && !child.is_replaced
                 && let (Some(left), Some(right)) = (
-                    resolve_abspos_real_length(&style.left, &style.font_size, cb_width, cb_height),
-                    resolve_abspos_real_length(&style.right, &style.font_size, cb_width, cb_height),
+                    resolve_abspos_inset_px(&style.left, &style.font_size, cb_width, cb_width, cb_height),
+                    resolve_abspos_inset_px(&style.right, &style.font_size, cb_width, cb_width, cb_height),
                 )
             {
                 child.width = (cb_width - left - right).max(0.0);
@@ -886,8 +926,8 @@ pub(super) fn resolve_abspos_against_root_cb(
             if matches!(style.height, LengthValue::Auto)
                 && !child.is_replaced
                 && let (Some(top), Some(bottom)) = (
-                    resolve_abspos_real_length(&style.top, &style.font_size, cb_width, cb_height),
-                    resolve_abspos_real_length(&style.bottom, &style.font_size, cb_width, cb_height),
+                    resolve_abspos_inset_px(&style.top, &style.font_size, cb_height, cb_width, cb_height),
+                    resolve_abspos_inset_px(&style.bottom, &style.font_size, cb_height, cb_width, cb_height),
                 )
             {
                 child.height = (cb_height - top - bottom).max(0.0);
@@ -910,7 +950,9 @@ pub(super) fn resolve_abspos_against_root_cb(
                 resolve_abspos_real_length(&style.margin_left, &style.font_size, cb_width, cb_height).unwrap_or(0.0);
             let margin_top_px =
                 resolve_abspos_real_length(&style.margin_top, &style.font_size, cb_width, cb_height).unwrap_or(0.0);
-            if let Some(px) = resolve_abspos_real_length(&style.left, &style.font_size, cb_width, cb_height) {
+            // calc/% inset 定位臂同接线（v2 census 根因②，与 nested-CB pass 同臂；
+            // INSETS-V3：% 值走 inset_px 统一解析，使 R5377 rtl 过约束选边覆盖 % 形）。
+            if let Some(px) = resolve_abspos_inset_px(&style.left, &style.font_size, cb_width, cb_width, cb_height) {
                 // R5376（CSS2 §10.3.7）：left/width/right 全 definite 时 auto ml 按方程求解
                 //（helper 文档）；width:auto / right:auto / 非 auto margin 回退旧口径。
                 let ml_used = solved_auto_margin_left(style, cb_width, px, child).unwrap_or(margin_left_px);
@@ -924,7 +966,7 @@ pub(super) fn resolve_abspos_against_root_cb(
                 .unwrap_or(px + ml_used);
                 child.x = cb_origin_x + x_rel - current_box_origin_x - box_node.border_left - box_node.padding_left;
             }
-            if let Some(px) = resolve_abspos_real_length(&style.top, &style.font_size, cb_width, cb_height) {
+            if let Some(px) = resolve_abspos_calc_inset(&style.top, &style.font_size, cb_height, cb_width, cb_height) {
                 child.y = cb_origin_y + px + margin_top_px
                     - current_box_origin_y
                     - box_node.border_top
@@ -934,7 +976,8 @@ pub(super) fn resolve_abspos_against_root_cb(
             // rule 2），margin-right/margin-bottom 同须计入方程（盒右缘 = CB 右 - right -
             // margin-right）
             if matches!(style.left, LengthValue::Auto)
-                && let Some(right) = resolve_abspos_real_length(&style.right, &style.font_size, cb_width, cb_height)
+                && let Some(right) =
+                    resolve_abspos_calc_inset(&style.right, &style.font_size, cb_width, cb_width, cb_height)
             {
                 let margin_right_px =
                     resolve_abspos_real_length(&style.margin_right, &style.font_size, cb_width, cb_height)
@@ -943,7 +986,8 @@ pub(super) fn resolve_abspos_against_root_cb(
                 child.x = target_x - current_box_origin_x - box_node.border_left - box_node.padding_left;
             }
             if matches!(style.top, LengthValue::Auto)
-                && let Some(bottom) = resolve_abspos_real_length(&style.bottom, &style.font_size, cb_width, cb_height)
+                && let Some(bottom) =
+                    resolve_abspos_calc_inset(&style.bottom, &style.font_size, cb_height, cb_width, cb_height)
             {
                 let margin_bottom_px =
                     resolve_abspos_real_length(&style.margin_bottom, &style.font_size, cb_width, cb_height)
@@ -999,7 +1043,7 @@ pub(super) fn resolve_abspos_against_nested_cb(
     box_node: &mut LayoutBox,
     current_box_origin_x: f32,
     current_box_origin_y: f32,
-    cb: Option<(f32, f32, f32, f32, bool)>,
+    cb: Option<(f32, f32, f32, f32, bool, bool)>,
     styles: &HashMap<NodeId, ComputedStyle>,
 ) {
     let enabled = std::env::var("ZW_ABSPOS_NESTED_CB").as_deref() != Ok("0");
@@ -1008,6 +1052,7 @@ pub(super) fn resolve_abspos_against_nested_cb(
         current_box_origin_x,
         current_box_origin_y,
         cb,
+        None,
         styles,
         enabled,
     );
@@ -1129,6 +1174,16 @@ pub(super) fn stretch_abspos_direct_cb(box_node: &mut LayoutBox, styles: &HashMa
     }
     fn walk(box_node: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) -> bool {
         use zero_css_parser::values::LengthValue;
+        // R-k191 门一：本 pass 语义是「parent 即 CB」（直挂 abspos）——box_node 非
+        // positioned 时其 abspos 子的 spec CB 在别处（嵌套形：positioned 祖先隔
+        // static 中间层，或 ICB），按本盒尺寸套公式会把 static 父当 CB 覆写错值
+        //（stretch-inline-size-002 系：.cb(relative) > div.vlr(static) > .test(abspos)，
+        // wrapper 宽 50 被当 CB → 恒 45/50 覆写，嵌套域归
+        // apply_abspos_stretch_fit_adjustments（5a.1.7，声明计算 CB）所有）。
+        let parent_positioned = box_node
+            .node_id
+            .and_then(|id| styles.get(&id))
+            .is_some_and(|cs| !matches!(cs.position, zero_css_parser::values::PositionValue::Static));
         let cb_w = (box_node.width - box_node.border_left - box_node.border_right).max(0.0);
         let cb_h = (box_node.height - box_node.border_top - box_node.border_bottom).max(0.0);
         let mut changed = false;
@@ -1139,19 +1194,51 @@ pub(super) fn stretch_abspos_direct_cb(box_node: &mut LayoutBox, styles: &HashMa
             let Some(style) = child.node_id.and_then(|nid| styles.get(&nid)) else {
                 continue;
             };
+            // R-k191 门二：垂直书写子跳过——style.width/height 槽是逻辑值
+            //（width 槽 = inline-size，垂直盒的物理轴 = 高度轴），本 pass 按物理轴
+            // 直写会写错轴；垂直子的两轴 stretch 由 5a.1.7 声明驱动 walk
+            //（apply_abspos_stretch_fit_adjustments）按元素 WM 映射物理轴处理。
+            if parent_positioned && style.writing_mode.is_vertical_block_flow() {
+                continue;
+            }
+            if !parent_positioned {
+                // 嵌套/static 父域：stretch 修正不在本 pass 职责内（门一注）。
+                continue;
+            }
+            // css-sizing-4 §6.2 / CSS2 §10.3.7：abspos stretch 端 margin-box 填充
+            // CB padding-box——width 求值须扣自身 inline 轴 margin
+            //（stretch-alias-inline-size-001：inset-inline:0 期望 55=padding-box
+            // 60−margin 5，旧 60 恒差 15 形）。
+            let ml_px = resolve_abspos_real_length(&style.margin_left, &style.font_size, cb_w, cb_h).unwrap_or(0.0);
+            let mr_px = resolve_abspos_real_length(&style.margin_right, &style.font_size, cb_w, cb_h).unwrap_or(0.0);
             if matches!(style.width, LengthValue::Stretch)
                 && (resolve_abspos_real_length(&style.left, &style.font_size, cb_w, cb_h).is_some()
                     || resolve_abspos_real_length(&style.right, &style.font_size, cb_w, cb_h).is_some())
             {
-                // inset 至少一侧 definite——stretch = cb − left − right（auto inset = 0；
-                // inset:50px 双侧 definite 时 200−50−50=100）。双侧全 auto 的直挂 abspos
-                // taffy 静态位求解已正确，不介入（防塌 attr 回退）。
+                // inset 至少一侧 definite——stretch = cb − left − right − margins
+                //（auto inset = 0；inset:50px 双侧 definite 时 200−50−50=100）。
+                // R-k204 frame 防线（css-sizing-4 #stretch-negative「stretch sizes
+                // can't result in a negative content size」）：inset 推过 CB 远缘时
+                // 填充解为负，border-box 下限 = 自身 frame（5a.1.7 R-k191 臂
+                // `.max(frame)` 同式）。旧 `.max(0.0)` 清零整个 border-box（got 0）
+                // 且 content 清零令下游 5a.1.7 的 frame 反推恒 0、target 恒 0——
+                // stretch-inline-size-001 inset 55px 行期望 10 = frame 实证。
+                let frame_w = child.border_left + child.border_right + child.padding_left + child.padding_right;
                 let left_px = resolve_abspos_real_length(&style.left, &style.font_size, cb_w, cb_h).unwrap_or(0.0);
                 let right_px = resolve_abspos_real_length(&style.right, &style.font_size, cb_w, cb_h).unwrap_or(0.0);
-                let new_w = (cb_w - left_px - right_px).max(0.0);
+                let new_w = (cb_w - left_px - right_px - ml_px - mr_px).max(frame_w);
                 if (child.width - new_w).abs() > 0.5 {
                     if std::env::var("R4155_TRACE").is_ok() {
                         eprintln!("[r4155b] W child={:?} {}->{}", child.node_id, child.width, new_w);
+                    }
+                    // right definite（left auto）时盒右缘对齐 CB 右缘−right——w 变化后
+                    // x 回移 delta 保位右缘（taffy 按旧 w 定位；H 轴 bottom-definite
+                    // y 回移同镜像）。R-k192：本 pass 前置于 5a.1.7 后，中态端边保位
+                    // 是 5a.1.7 端侧 inset `x += old − target` 不变式的链上前提。
+                    if matches!(style.left, LengthValue::Auto)
+                        && resolve_abspos_real_length(&style.right, &style.font_size, cb_w, cb_h).is_some()
+                    {
+                        child.x -= new_w - child.width;
                     }
                     child.width = new_w;
                     child.content_width =
@@ -1160,13 +1247,39 @@ pub(super) fn stretch_abspos_direct_cb(box_node: &mut LayoutBox, styles: &HashMa
                     changed = true;
                 }
             }
+            // css-sizing-4 §6.2：双侧 auto inset + stretch = 静态位置伸到 CB
+            // padding-box 远端（margin-box 填充）——stretch-alias-inline-size-001
+            // auto inset 期望 50=（padding-box 远端 62−静态 x 7−margin 5），
+            // 旧实现不介入塌自身盒（got 10）。child.x/y 已由 taffy 静态位求解。
+            if matches!(style.width, LengthValue::Stretch)
+                && resolve_abspos_real_length(&style.left, &style.font_size, cb_w, cb_h).is_none()
+                && resolve_abspos_real_length(&style.right, &style.font_size, cb_w, cb_h).is_none()
+            {
+                let far_edge_x = box_node.x + box_node.border_left + cb_w;
+                let new_w = (far_edge_x - child.x - ml_px - mr_px).max(0.0);
+                if (child.width - new_w).abs() > 0.5 && new_w > 0.5 {
+                    if std::env::var("R4155_TRACE").is_ok() {
+                        eprintln!("[r4155b] W-static child={:?} {}->{}", child.node_id, child.width, new_w);
+                    }
+                    child.width = new_w;
+                    child.content_width =
+                        (new_w - child.border_left - child.border_right - child.padding_left - child.padding_right)
+                            .max(0.0);
+                    changed = true;
+                }
+            }
+            let mt_px = resolve_abspos_real_length(&style.margin_top, &style.font_size, cb_w, cb_h).unwrap_or(0.0);
+            let mb_px = resolve_abspos_real_length(&style.margin_bottom, &style.font_size, cb_w, cb_h).unwrap_or(0.0);
             if matches!(style.height, LengthValue::Stretch)
                 && (resolve_abspos_real_length(&style.top, &style.font_size, cb_w, cb_h).is_some()
                     || resolve_abspos_real_length(&style.bottom, &style.font_size, cb_w, cb_h).is_some())
             {
                 let top_px = resolve_abspos_real_length(&style.top, &style.font_size, cb_w, cb_h).unwrap_or(0.0);
                 let bottom_px = resolve_abspos_real_length(&style.bottom, &style.font_size, cb_w, cb_h).unwrap_or(0.0);
-                let new_h = (cb_h - top_px - bottom_px).max(0.0);
+                // R-k204 frame 防线同 width 侧（#stretch-negative；旧 `.max(0.0)`
+                // 清零 border-box 并毒化 5a.1.7 frame 反推）。
+                let frame_h = child.border_top + child.border_bottom + child.padding_top + child.padding_bottom;
+                let new_h = (cb_h - top_px - bottom_px - mt_px - mb_px).max(frame_h);
                 if (child.height - new_h).abs() > 0.5 {
                     if std::env::var("R4155_TRACE").is_ok() {
                         eprintln!("[r4155b] H child={:?} {}->{}", child.node_id, child.height, new_h);
@@ -1177,6 +1290,27 @@ pub(super) fn stretch_abspos_direct_cb(box_node: &mut LayoutBox, styles: &HashMa
                         && resolve_abspos_real_length(&style.bottom, &style.font_size, cb_w, cb_h).is_some()
                     {
                         child.y -= new_h - child.height;
+                    }
+                    child.height = new_h;
+                    child.content_height =
+                        (new_h - child.border_top - child.border_bottom - child.padding_top - child.padding_bottom)
+                            .max(0.0);
+                    changed = true;
+                }
+            }
+            // 垂直轴 auto inset + stretch：静态 y 伸到 CB padding-box 底缘（margin-box）。
+            if matches!(style.height, LengthValue::Stretch)
+                && resolve_abspos_real_length(&style.top, &style.font_size, cb_w, cb_h).is_none()
+                && resolve_abspos_real_length(&style.bottom, &style.font_size, cb_w, cb_h).is_none()
+            {
+                let far_edge_y = box_node.y + box_node.border_top + cb_h;
+                let new_h = (far_edge_y - child.y - mt_px - mb_px).max(0.0);
+                if (child.height - new_h).abs() > 0.5 && new_h > 0.5 {
+                    if std::env::var("R4155_TRACE").is_ok() {
+                        eprintln!(
+                            "[r4155b] H-static child={:?} {}->{}",
+                            child.node_id, child.height, new_h
+                        );
                     }
                     child.height = new_h;
                     child.content_height =
@@ -1210,7 +1344,8 @@ pub(super) fn resolve_abspos_against_nested_cb_inner(
     box_node: &mut LayoutBox,
     current_box_origin_x: f32,
     current_box_origin_y: f32,
-    cb: Option<(f32, f32, f32, f32, bool)>,
+    cb: Option<(f32, f32, f32, f32, bool, bool)>,
+    fixed_cb: Option<(f32, f32, f32, f32, bool, bool)>,
     styles: &HashMap<NodeId, ComputedStyle>,
     enabled: bool,
 ) {
@@ -1220,6 +1355,7 @@ pub(super) fn resolve_abspos_against_nested_cb_inner(
         current_box_origin_y,
         (0.0, 0.0),
         cb,
+        fixed_cb,
         styles,
         enabled,
     )
@@ -1228,12 +1364,16 @@ pub(super) fn resolve_abspos_against_nested_cb_inner(
 /// R4155：带 margin 链的变体——current_box_origin 累积只含 border/padding/x（margin
 /// 在盒外），静态位置语义（css-sizing §static position）须含祖先 margin；margin 链仅
 /// Stretch 臂消费（其余 inset 算术保持既有口径防回归）。
+// CSSOM-INSETS v2 加 fixed_cb 后 8/7 越 clippy 阈（canvas crate 同型 walk fn 同款
+// allow 先例）——参数为几何元组束，打包反失可读性，allow 为最小面。
+#[allow(clippy::too_many_arguments)]
 fn resolve_abspos_against_nested_cb_inner_m(
     box_node: &mut LayoutBox,
     current_box_origin_x: f32,
     current_box_origin_y: f32,
     margin_chain: (f32, f32),
-    cb: Option<(f32, f32, f32, f32, bool)>,
+    cb: Option<(f32, f32, f32, f32, bool, bool)>,
+    fixed_cb: Option<(f32, f32, f32, f32, bool, bool)>,
     styles: &HashMap<NodeId, ComputedStyle>,
     enabled: bool,
 ) {
@@ -1243,6 +1383,13 @@ fn resolve_abspos_against_nested_cb_inner_m(
         return;
     }
     let box_is_positioned = box_node.is_abspos_cb;
+    // CSSOM-INSETS v2（census 根因④）：本盒是否 fixed-CB（transform/filter/containment
+    //）——fixed 直挂子 taffy 基=本盒 padding 盒恰 CB 不触；更深 static 包装层子按
+    // 本盒 padding 盒（下传 child_fixed_cb）重解析。
+    let box_self_is_fixed_cb = box_node
+        .node_id
+        .and_then(|nid| styles.get(&nid))
+        .is_some_and(is_fixed_cb_ancestor);
     // R4408：**inline CB** 直接子重解析臂（实验态 ZW_MIXED_BARE_TEXT=1 同门，随门开走
     // default）——taffy 对 abs 子的 CB 解析发生在**第一趟**，而 inline CB 盒（span[relative]
     // 等）在 taffy 后还会收缩（R372/IFC shrink 仅作用于 inline 族；块级盒 taffy 宽即终值
@@ -1260,9 +1407,26 @@ fn resolve_abspos_against_nested_cb_inner_m(
         // 仅当已有 positioned 祖先 CB 时重解析；default 下本盒即 CB（直接子场景）维持
         // 旧跳过（taffy 基解析）。R3902：box_is_positioned 实为 is_abspos_cb——
         // contain:layout/paint 盒同样是 CB，其间层不再被视为「static 中间层」。
-        if let Some((cb_origin_x, cb_origin_y, cb_width, cb_height, cb_is_rtl)) = cb
-            && (direct_cb_reresolve || !box_is_positioned)
-            && child.is_absolute
+        // CSSOM-INSETS v2（2026-11-22 census 根因④）：fixed 子按 **fixed-CB 链**
+        //（[`is_fixed_cb_ancestor`]＝transform/filter/containment，CSS §10.1/CSS
+        // Transforms §3——positioned 非 transformed 祖先不停 fixed）重解析；直挂
+        // fixed-CB 的维持旧跳过（taffy 基=父 padding 盒恰 CB，探针直挂 spec-perfect）。
+        // absolute 与 fixed 各取本类 CB（本盒为 fixed-CB 时 fixed 直挂不触）；
+        // fixed_cb=None（链上无 fixed-CB）不触——视口链 fixed 由 11.5/11.6 视口 pass
+        // 与 adjust_fixed_to_viewport 承接，防双应用。
+        let child_cb_ctx = if child.is_absolute {
+            if direct_cb_reresolve || !box_is_positioned {
+                cb
+            } else {
+                None
+            }
+        } else if child.is_fixed {
+            if box_self_is_fixed_cb { None } else { fixed_cb }
+        } else {
+            None
+        };
+        if let Some((cb_origin_x, cb_origin_y, cb_width, cb_height, cb_is_rtl, cb_spec_all_px)) = child_cb_ctx
+            && (child.is_absolute || child.is_fixed)
             && let Some(style) = child.node_id.and_then(|nid| styles.get(&nid))
         {
             // 百分比尺寸：相对 CB（R1227 box-sizing 感知，同 root-CB pass）。
@@ -1295,11 +1459,14 @@ fn resolve_abspos_against_nested_cb_inner_m(
                 child.content_height = ch;
             }
             // auto 尺寸 + 全长度 inset → stretch（§10.3.18/§10.6.4，仅非替换）。
+            // CSSOM-INSETS v2 census 根因①②：inset 解析走 resolve_abspos_inset_px
+            //（% 按 CB 轴解析——旧 resolve_abspos_real_length 对 Percentage 返 None
+            // 整臂跳过，taffy 静父基尺寸漏出；Calc 同臂接 R5465 基）。
             if matches!(style.width, LengthValue::Auto)
                 && !child.is_replaced
                 && let (Some(left), Some(right)) = (
-                    resolve_abspos_real_length(&style.left, &style.font_size, cb_width, cb_height),
-                    resolve_abspos_real_length(&style.right, &style.font_size, cb_width, cb_height),
+                    resolve_abspos_inset_px(&style.left, &style.font_size, cb_width, cb_width, cb_height),
+                    resolve_abspos_inset_px(&style.right, &style.font_size, cb_width, cb_width, cb_height),
                 )
             {
                 child.width = (cb_width - left - right).max(0.0);
@@ -1310,8 +1477,8 @@ fn resolve_abspos_against_nested_cb_inner_m(
             if matches!(style.height, LengthValue::Auto)
                 && !child.is_replaced
                 && let (Some(top), Some(bottom)) = (
-                    resolve_abspos_real_length(&style.top, &style.font_size, cb_width, cb_height),
-                    resolve_abspos_real_length(&style.bottom, &style.font_size, cb_width, cb_height),
+                    resolve_abspos_inset_px(&style.top, &style.font_size, cb_height, cb_width, cb_height),
+                    resolve_abspos_inset_px(&style.bottom, &style.font_size, cb_height, cb_width, cb_height),
                 )
             {
                 child.height = (cb_height - top - bottom).max(0.0);
@@ -1340,7 +1507,10 @@ fn resolve_abspos_against_nested_cb_inner_m(
                 resolve_abspos_real_length(&style.margin_left, &style.font_size, cb_width, cb_height).unwrap_or(0.0);
             let margin_top_px =
                 resolve_abspos_real_length(&style.margin_top, &style.font_size, cb_width, cb_height).unwrap_or(0.0);
-            if let Some(px) = resolve_abspos_real_length(&style.left, &style.font_size, cb_width, cb_height) {
+            // calc/% inset 定位臂同接线（v2 census 根因②：旧 resolve_abspos_real_length
+            // Calc 无 parent_length 基塌 0，left 锚误落 CB 左缘；INSETS-V3：% 值走
+            // inset_px 统一解析，使 R5377 rtl 过约束选边覆盖 % 形）。
+            if let Some(px) = resolve_abspos_inset_px(&style.left, &style.font_size, cb_width, cb_width, cb_height) {
                 // R5376（CSS2 §10.3.7）：left/width/right 全 definite 时 auto ml 按方程求解
                 //（helper 文档）；width:auto / right:auto / 非 auto margin 回退旧口径。
                 let ml_used = solved_auto_margin_left(style, cb_width, px, child).unwrap_or(margin_left_px);
@@ -1354,7 +1524,7 @@ fn resolve_abspos_against_nested_cb_inner_m(
                 .unwrap_or(px + ml_used);
                 child.x = cb_origin_x + x_rel - current_box_origin_x - box_node.border_left - box_node.padding_left;
             }
-            if let Some(px) = resolve_abspos_real_length(&style.top, &style.font_size, cb_width, cb_height) {
+            if let Some(px) = resolve_abspos_calc_inset(&style.top, &style.font_size, cb_height, cb_width, cb_height) {
                 child.y = cb_origin_y + px + margin_top_px
                     - current_box_origin_y
                     - box_node.border_top
@@ -1363,7 +1533,8 @@ fn resolve_abspos_against_nested_cb_inner_m(
             // right/bottom 且 left/top 为 auto：右/下边对齐 CB 右/下缘（§10.3.18 rule 2），
             // 对应 margin 同计入方程（盒右缘 = CB 右 − right − margin-right）。
             if matches!(style.left, LengthValue::Auto)
-                && let Some(right) = resolve_abspos_real_length(&style.right, &style.font_size, cb_width, cb_height)
+                && let Some(right) =
+                    resolve_abspos_calc_inset(&style.right, &style.font_size, cb_width, cb_width, cb_height)
             {
                 let margin_right_px =
                     resolve_abspos_real_length(&style.margin_right, &style.font_size, cb_width, cb_height)
@@ -1372,7 +1543,8 @@ fn resolve_abspos_against_nested_cb_inner_m(
                 child.x = target_x - current_box_origin_x - box_node.border_left - box_node.padding_left;
             }
             if matches!(style.top, LengthValue::Auto)
-                && let Some(bottom) = resolve_abspos_real_length(&style.bottom, &style.font_size, cb_width, cb_height)
+                && let Some(bottom) =
+                    resolve_abspos_calc_inset(&style.bottom, &style.font_size, cb_height, cb_width, cb_height)
             {
                 let margin_bottom_px =
                     resolve_abspos_real_length(&style.margin_bottom, &style.font_size, cb_width, cb_height)
@@ -1386,9 +1558,15 @@ fn resolve_abspos_against_nested_cb_inner_m(
             // 后此处补解：positioned-replaced-1/2 canvas `width:stretch; height:stretch`
             // 在 150×150 CB 内静态位 (50,50) → 100×100（旧 0×0——replaced 的 auto-size
             // stretch 臂被 `!is_replaced` 排除，converter 又塌 attr 50×25 为 0）。
+            // R-k191 域 gate：CB 声明全 Px 时 5a.1.7（apply_abspos_stretch_arm）已按
+            // css-sizing-4 约束式（CB padding-box − inset − 两物理 margin，含 CB
+            // border 静态位修正）写过——本臂静态口径少扣 margin/end 侧、WM 盲，让位防覆写
+            //（stretch-inline-size-003：55 被覆写为 43）。fixed_cb 链恒 false（fixed
+            // 不在 5a.1.7 域，保留本臂）。
             if matches!(style.width, LengthValue::Stretch)
                 && matches!(style.left, LengthValue::Auto)
                 && matches!(style.right, LengthValue::Auto)
+                && !cb_spec_all_px
             {
                 let child_abs_x = current_box_origin_x
                     + margin_chain_x
@@ -1408,6 +1586,7 @@ fn resolve_abspos_against_nested_cb_inner_m(
             if matches!(style.height, LengthValue::Stretch)
                 && matches!(style.top, LengthValue::Auto)
                 && matches!(style.bottom, LengthValue::Auto)
+                && !cb_spec_all_px
             {
                 let child_abs_y = current_box_origin_y
                     + margin_chain_y
@@ -1437,15 +1616,43 @@ fn resolve_abspos_against_nested_cb_inner_m(
                 .node_id
                 .and_then(|nid| styles.get(&nid))
                 .is_some_and(|s| matches!(s.direction, zero_style_system::property::types::DirectionValue::Rtl));
+            // R-k191 域标记：CB 声明全 Px → 5a.1.7 已按声明精确重解 stretch，本 walk
+            // 的 R4155 静态臂须让位（gate 见 stretch 臂注）。
+            let child_cb_spec_all_px = child
+                .node_id
+                .and_then(|nid| styles.get(&nid))
+                .and_then(abspos_spec_cb_ctx)
+                .is_some();
             Some((
                 child_box_origin_x + child.border_left,
                 child_box_origin_y + child.border_top,
                 (child.width - child.border_left - child.border_right).max(0.0),
                 (child.height - child.border_top - child.border_bottom).max(0.0),
                 child_cb_is_rtl,
+                child_cb_spec_all_px,
             ))
         } else {
             cb
+        };
+        // fixed-CB 链（census 根因④）：本盒为 fixed-CB → 其 padding 盒成为子树内
+        // fixed 后代的 CB（origin=本盒 border-box 原点+border，尺寸=padding 盒，
+        // direction 取本盒——R5377 同款 rtl 穿线）；否则继承传入 fixed_cb。域标记恒
+        // false：fixed 不在 5a.1.7 域（is_fixed 排除），R4155 臂保留。
+        let child_fixed_cb = if box_self_is_fixed_cb {
+            let is_rtl = box_node
+                .node_id
+                .and_then(|nid| styles.get(&nid))
+                .is_some_and(|s| matches!(s.direction, zero_style_system::property::types::DirectionValue::Rtl));
+            Some((
+                current_box_origin_x + box_node.border_left,
+                current_box_origin_y + box_node.border_top,
+                (box_node.width - box_node.border_left - box_node.border_right).max(0.0),
+                (box_node.height - box_node.border_top - box_node.border_bottom).max(0.0),
+                is_rtl,
+                false,
+            ))
+        } else {
+            fixed_cb
         };
         resolve_abspos_against_nested_cb_inner_m(
             child,
@@ -1453,6 +1660,7 @@ fn resolve_abspos_against_nested_cb_inner_m(
             child_box_origin_y,
             (margin_chain_x + child.margin_left, margin_chain_y + child.margin_top),
             child_cb,
+            child_fixed_cb,
             styles,
             enabled,
         );

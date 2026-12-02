@@ -811,7 +811,23 @@ pub(crate) fn shrink_vertical_blocks_to_content(
             let frame_bb =
                 box_node.border_left + box_node.border_right + box_node.padding_left + box_node.padding_right;
             let frame_delta = if container_is_float { 0.0 } else { frame_bb };
-            let new_width = (content_extent + frame_delta).max(min_w).min(max_w);
+            // min/max-width 是 content 约束（css-sizing-3 §5.2 + css-box-sizing：默认
+            // content-box）：钳制对象为内容宽，border-box 宽的地板/帽须加 frame
+            //（grid-items-minimum-width-orthogonal-002：min-width:60 + padding-left:6 →
+            // 66 而非 60）；box-sizing:border-box 时值已含 frame 原样钳（与
+            // intrinsic_sizing clamp 同口径）。
+            let border_box_sizing = box_node.node_id.and_then(|id| styles.get(&id)).is_some_and(|s| {
+                matches!(
+                    s.box_sizing,
+                    zero_style_system::property::types::BoxSizingValue::BorderBox
+                )
+            });
+            let (floor_w, cap_w) = if border_box_sizing {
+                (min_w, max_w)
+            } else {
+                (min_w + frame_bb, max_w + frame_bb)
+            };
+            let new_width = (content_extent + frame_delta).max(floor_w).min(cap_w);
             // R4997：ar 盒传递建议地板——max(内容跨度, taffy ratio 传递宽)（§4.1 双向语义，
             // 见上方 has_ar 注）。非 ar 盒维持既有单向 content-based 语义（R4450）。
             let new_width = if has_ar {
@@ -1274,7 +1290,29 @@ pub(crate) fn shrink_inline_blocks_to_content(
                 flex_intrinsic.unwrap_or(0.0)
             };
             let frame = box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
-            let content_max_w = (intrinsic_border_box - frame).max(0.0);
+            // k201 wave3（css-sizing-3 §5.1 min-content used value）：width:min-content 的
+            // inline-block 收缩目标换**真 min-content**（R5036 域测量，border-box 口径）。
+            // R4389 旧口径对全部 content 关键字写 max-content 近似——彼时 sizing walk 未接
+            // inline-block、taffy 塌 frame，近似是唯一可用值；k201 起 walk 已把真值写入
+            // taffy（keyword-sizes-on-inline-block width:min-content 三案 30/70/110 在
+            // merge 重跑后正确，本臂 R4389 回写打回 70/150/230）。测得 ≤0 退化旧近似
+            //（空内容语义由 R4033/R4406 carve-out 管界）。width:max-content 保持 max-content；
+            // width:fit-content（裸形经 parser 映射 MaxContent）不改——available-space cap
+            // 独立子问题（本 pass 无 CB 宽上下文）。
+            let content_max_w = if box_node
+                .node_id
+                .and_then(|id| styles.get(&id))
+                .is_some_and(|s| matches!(s.width, LengthValue::MinContent))
+            {
+                let min_w = crate::intrinsic_sizing::block_min_content_width(box_node, doc, styles);
+                if min_w > 0.5 {
+                    (min_w - frame).max(0.0)
+                } else {
+                    (intrinsic_border_box - frame).max(0.0)
+                }
+            } else {
+                (intrinsic_border_box - frame).max(0.0)
+            };
             // R4033（CSS2 §10.3.9 shrink-to-fit）：空内容 inline-block（content_max_w=0）
             // 的 shrink 目标 = frame（padding+border）而非跳过——旧 `> 0.0` guard 使
             // 「只有边框/padding 的 inline-block」保持 taffy 拉伸宽，边框画在拉伸盒右缘
@@ -1364,6 +1402,28 @@ pub(crate) fn shrink_inline_blocks_to_content(
                     // R4389：约束关键字盒完全跳过——taffy 已按 definite min/max sizing
                     //（intrinsic-size-min-content-box-sizing：min-width:200 → 当前 200，
                     // max-content 目标 22 写入即打掉钳制，双向/单向皆害）。
+                    false
+                } else if width_keyword
+                    && box_node.node_id.and_then(|id| styles.get(&id)).is_some_and(|s| {
+                        // k203（css-sizing-3 §5.2）：裸 fit-content（apply 层映射
+                        // FitContent(100%)）盒跳过——sizing walk fit 公式臂已写公式真值
+                        //（taffy size.width = min(W_max, max(W_min, stretch-fit))，
+                        // fit_width_arg 按 CB−margin 解析），本臂 max-content 近似双向写
+                        // 会打回溢出值（keyword-sizes 各页 width:fit-content 行
+                        // walk 70 → 回写 maxc+frame 同谱）。R4389 原注「cap 独立子问题
+                        //（本 pass 无 CB 宽上下文）」随 k203 公式臂全域化释放。显式
+                        // fit-content(arg)（R3925 converter 定长径）不触本臂形；vertical
+                        // 书写下 width 是块轴别名（存 MaxContent）行为不变。
+                        matches!(
+                            &s.width,
+                            LengthValue::FitContent(inner)
+                                if matches!(
+                                    inner.as_ref(),
+                                    LengthValue::Percentage(p) if (*p - 100.0).abs() < f64::EPSILON
+                                )
+                        )
+                    })
+                {
                     false
                 } else if width_keyword {
                     (shrink_border_box - box_node.width).abs() > 0.5
@@ -2472,10 +2532,22 @@ pub(crate) fn adjust_float_positions_with_context(
                     && matches!(s.width, LengthValue::Auto)
             }) {
                 let frame = child.padding_left + child.padding_right + child.border_left + child.border_right;
-                let preferred_border_box = crate::intrinsic_sizing::block_max_content_width(child, doc, styles) + frame;
+                // k236/R5951：block_max/min_content_width 恒 border-box（inner+frame
+                // 尾部收尾）——旧径再 + frame 对 AR 叶形双计（intrinsic-size-003 族
+                // frame=0 不可见；float AR border 叶 1000→700 实录，content 契约后
+                // block 测量已含恰一次 frame）。kill-switch 回退旧径。
+                let r5951_on = std::env::var("ZW_K5951").as_deref() != Ok("0");
+                let preferred_border_box = if r5951_on {
+                    crate::intrinsic_sizing::block_max_content_width(child, doc, styles).max(0.0)
+                } else {
+                    crate::intrinsic_sizing::block_max_content_width(child, doc, styles) + frame
+                };
                 let available_border_box = (container_width - child.margin_left - child.margin_right).max(0.0);
-                let min_content_border_box =
-                    crate::intrinsic_sizing::block_min_content_width(child, doc, styles) + frame;
+                let min_content_border_box = if r5951_on {
+                    crate::intrinsic_sizing::block_min_content_width(child, doc, styles).max(0.0)
+                } else {
+                    crate::intrinsic_sizing::block_min_content_width(child, doc, styles) + frame
+                };
                 let used_border_box = preferred_border_box
                     .min(available_border_box)
                     .max(min_content_border_box)
@@ -4358,6 +4430,10 @@ pub(crate) fn adjust_float_positions_with_context(
         // 不适用——重算把 definite-0 撑回子底边（contain-size-button-002：contained
         // button 34 被撑到 117）。同 R4057 R1743 豁免：definite used size 胜内容回填。
         && !box_node.has_size_containment
+        // k180（css-values-5 §8）：calc-size height 槽已由布局期解析写定 used 高
+        //（taffy definite）——内容回填把 calc-size(min-content, 0*size) 的 0px
+        // 覆写回 ::before 内容高 100px，同 definite-used-size 胜内容回填口径。
+        && !box_node.calc_size_slot_height
         && (box_node.is_flow_root || matches!(box_node.float, FloatValue::Left | FloatValue::Right))
     {
         // 本重算的语义是「BFC 的 auto height 包含其浮动后代」，仅适用于参与文档流的
@@ -4493,6 +4569,9 @@ fn adjust_no_float_page_inner(box_node: &mut LayoutBox, prev_sibling_mb: f32) {
         && !box_node.is_replaced
         && !box_node.is_flex_grid_item
         && !box_node.has_size_containment
+        // k180（css-values-5 §8）：calc-size height 槽 S2b 已写定 used 高——内容
+        // 回填覆写之（0*size 端点 0px 被 ::before 内容高回填），同上 definite 口径。
+        && !box_node.calc_size_slot_height
         && (box_node.is_flow_root || matches!(box_node.float, FloatValue::Left | FloatValue::Right))
     {
         recompute_bfc_auto_height(box_node, content_y_offset);

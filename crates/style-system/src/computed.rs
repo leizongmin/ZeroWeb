@@ -127,6 +127,7 @@ pub fn resolve_length(
         None,
         RootRelativeMetrics::default(),
         None,
+        None,
     )
 }
 
@@ -135,6 +136,10 @@ pub fn resolve_length(
 /// `container` = 最近 container-type ≠ normal 祖先的 content 尺寸（R4124 容器链顶）；
 /// `None` = 元素无查询容器祖先 → cq 按 css-conditional-5 fallback 语义回退视口
 ///（container units 的 fallback：无查询容器时 small viewport size）。
+/// `sibling` = 源元素 `(兄弟序, 兄弟总数)`（k241，css-values-5 §tree-counting），
+/// 供 Calc 内 sibling-index()/sibling-count() 叶求值；None = 无 DOM 视图
+/// fail-closed（0 折叠——既有 `unwrap_or(0.0)` NaN/None 管线）。
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn resolve_length_with_container(
     length: &LengthValue,
     font_size: f64,
@@ -143,6 +148,7 @@ pub(crate) fn resolve_length_with_container(
     font_metrics: Option<FontRelativeMetrics>,
     root_metrics: RootRelativeMetrics,
     container: Option<(Option<f64>, Option<f64>)>,
+    sibling: Option<(u64, u64)>,
 ) -> f64 {
     resolve_length_inner(
         length,
@@ -152,6 +158,7 @@ pub(crate) fn resolve_length_with_container(
         font_metrics,
         root_metrics,
         container,
+        sibling,
     )
 }
 
@@ -162,6 +169,7 @@ fn resolve_length_with_font_metrics(
     viewport_height: Option<f64>,
     font_metrics: Option<FontRelativeMetrics>,
     root_metrics: RootRelativeMetrics,
+    sibling: Option<(u64, u64)>,
 ) -> f64 {
     resolve_length_inner(
         length,
@@ -171,9 +179,11 @@ fn resolve_length_with_font_metrics(
         font_metrics,
         root_metrics,
         None,
+        sibling,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn resolve_length_inner(
     length: &LengthValue,
     font_size: f64,
@@ -182,6 +192,7 @@ fn resolve_length_inner(
     font_metrics: Option<FontRelativeMetrics>,
     root_metrics: RootRelativeMetrics,
     container: Option<(Option<f64>, Option<f64>)>,
+    sibling: Option<(u64, u64)>,
 ) -> f64 {
     match length {
         LengthValue::Px(v) => *v,
@@ -314,6 +325,12 @@ fn resolve_length_inner(
                 root_ch_width: root_metrics.ch_width,
                 ic_width: Some(font_size * font_metrics.map_or(1.0, |metrics| metrics.ic_width)),
                 root_ic_width: root_metrics.ic_width,
+                // k241：tree-counting 叶随元素兄弟序求值（css-values-5 §tree-counting，
+                // g19 apply 通道 z-index/int-math 同源 ctx）；None = 无 DOM 视图
+                // fail-closed。sibling-function-invalidation `width: calc(10px *
+                // sibling-index())`（#t1 序 6）断言驱动。
+                sibling_ordinal: sibling.map(|(ordinal, _)| ordinal),
+                sibling_count: sibling.map(|(_, count)| count),
                 ..Default::default()
             };
             // css-values-4 §10.6/§10.12：NaN 求值结果 computed 期 censor 为 0
@@ -332,6 +349,7 @@ fn resolve_length_inner(
             viewport_height,
             font_metrics,
             root_metrics,
+            sibling,
         ),
         // min-content/max-content 需要内容信息，此处返回 0.0
         LengthValue::MinContent | LengthValue::MaxContent => 0.0,
@@ -339,6 +357,16 @@ fn resolve_length_inner(
         LengthValue::Stretch => 0.0,
     }
 }
+
+/// k119 会话作用域 guaranteed-invalid 遮蔽标记（css-mixins-1 §2.3.1）：
+/// 函数会话作用域表中「在场但 guaranteed-invalid」的键值（IACVT 捕获实参/
+/// IACVT 局部/关键字致无效缺省）。与键缺席分叉：标记键**遮蔽**外层作用域
+///（var(--x, fb) 走回退、不回落调用方/元素同名值——dashed-function-eval
+/// 「IACVT outer local shadows property」判例），缺席才沿作用域链下探。
+/// NUL 边界保证与真实 CSS 值域不相交（css-syntax U+0000 非法词元）。
+/// 消费端截臂＝[`resolve_var_reference_at`]（标记按缺席处置：fallback 或
+/// None），标记字面永不进替换产物。
+pub(crate) const SCOPE_IACVT: &str = "\u{0}zw-iacvt\u{0}";
 
 /// 解析 var() 引用并**完全**（含 var() 链，传递）解析自定义属性。
 ///
@@ -358,6 +386,70 @@ pub fn resolve_var(value: &str, custom_properties: &HashMap<String, String>) -> 
 pub fn resolve_var_checked(value: &str, custom_properties: &HashMap<String, String>) -> Option<String> {
     let mut visiting = Vec::new();
     resolve_var_recursive(value, custom_properties, &mut visiting)
+}
+
+/// if() 站条件操作数读取归因（k111，css-values-5 §if-notation 六规则）：
+/// `Resolved`＝链上完全解析值；`Invalid`＝未定义或局部环（不达被求值
+/// 声明——R2/R3：条件按 false 处置）；`CycleOn`＝解析命中被求值声明
+///（R1：整声明 IACVT）。
+pub(crate) enum OperandRead {
+    Resolved(String),
+    Invalid,
+    CycleOn,
+}
+
+/// 读自订属性 `name` 的解析值，环归因锚 `under_eval`（if() 站被求值
+/// 声明的属性名）。解析栈预置 `under_eval`——链上任一 var() 回指即归因。
+pub(crate) fn resolve_custom_operand(
+    name: &str,
+    under_eval: &str,
+    custom_properties: &HashMap<String, String>,
+) -> OperandRead {
+    if name == under_eval {
+        return OperandRead::CycleOn;
+    }
+    if !is_custom_property_name(name) {
+        return OperandRead::Invalid;
+    }
+    let Some(raw) = custom_properties.get(name) else {
+        return OperandRead::Invalid;
+    };
+    let mut visiting = vec![under_eval.to_string(), name.to_string()];
+    let mut hit = None;
+    match resolve_var_recursive_at(raw, custom_properties, &mut visiting, &mut hit) {
+        Some(v) => OperandRead::Resolved(v),
+        None => match hit {
+            Some(h) if h == under_eval => OperandRead::CycleOn,
+            _ => OperandRead::Invalid,
+        },
+    }
+}
+
+/// 文本级 var() 代入归因错误（if() 站支路/操作数共用）：`UnderEval`＝
+/// 代入命中被求值声明（支路 → 整声明 IACVT；条件操作数 → 同 R1）；
+/// `Invalid`＝未定义无回退或局部环（支路 → 整声明 IACVT，var 站同口径；
+/// 条件操作数 → 条件 false）。
+pub(crate) enum VarTextErr {
+    UnderEval,
+    Invalid,
+}
+
+/// 文本 var() 代入（if() 站）：与 [`resolve_var_checked`] 同语义，附加
+/// 环归因——解析栈预置 `under_eval`。
+pub(crate) fn substitute_var_text_attributed(
+    text: &str,
+    under_eval: &str,
+    custom_properties: &HashMap<String, String>,
+) -> Result<String, VarTextErr> {
+    let mut visiting = vec![under_eval.to_string()];
+    let mut hit = None;
+    match resolve_var_recursive_at(text, custom_properties, &mut visiting, &mut hit) {
+        Some(v) => Ok(v),
+        None => Err(match hit {
+            Some(h) if h == under_eval => VarTextErr::UnderEval,
+            _ => VarTextErr::Invalid,
+        }),
+    }
 }
 
 /// https://www.w3.org/TR/css-variables-1/#using-variables
@@ -413,49 +505,34 @@ fn resolve_var_recursive(
     custom_properties: &HashMap<String, String>,
     visiting: &mut Vec<String>,
 ) -> Option<String> {
-    if !contains_var_function(value) {
-        return Some(value.to_string());
-    }
-    substitute_embedded_var(value, custom_properties, visiting)
+    let mut hit = None;
+    resolve_var_recursive_at(value, custom_properties, visiting, &mut hit)
 }
 
-/// 解析单个 `var(--name, fallback)` 引用。
-///
-/// - `name` 在解析栈上（环）→ 用回退（解析之），无回退 → None（invalid）。
-/// - `name` 已定义 → 递归完全解析其值（name 入栈做环检测）；其值 invalid → 本引用 invalid。
-/// - `name` 未定义 → 用回退，无回退 → None。
-fn resolve_var_reference(
-    name: &str,
-    fallback: Option<&str>,
-    custom_properties: &HashMap<String, String>,
-    visiting: &mut Vec<String>,
-) -> Option<String> {
-    if !is_custom_property_name(name) {
-        return None;
-    }
-    if visiting.iter().any(|n| n == name) {
-        return fallback.and_then(|f| resolve_var_recursive(f, custom_properties, visiting));
-    }
-    if let Some(raw) = custom_properties.get(name) {
-        visiting.push(name.to_string());
-        let resolved = resolve_var_recursive(raw, custom_properties, visiting);
-        visiting.pop();
-        return resolved;
-    }
-    fallback.and_then(|f| resolve_var_recursive(f, custom_properties, visiting))
-}
-
-fn is_custom_property_name(name: &str) -> bool {
-    let mut tokens = Tokenizer::new(name).collect_tokens().into_iter();
-    matches!(tokens.next(), Some(Token::Ident(ident)) if ident.starts_with("--") && ident.len() > 2)
-        && tokens.next().is_none()
-}
-
-/// 替换值中嵌入的所有 var() 调用。任一 var() invalid → 整值 invalid（None）。
-fn substitute_embedded_var(
+/// [`resolve_var_recursive`] 的环归因变体（if() 站 k111）：解析中任一 var()
+/// 引用命中栈上名字时把该名记入 `cycle_hit`（后续 fallback 成功解出则清除）。
+/// 归因消费方＝if() 条件操作数（css-values-5 §if-notation）：命中被求值
+/// 声明自身 → 整声明 IACVT（R1）；命中其他栈上名 → 该操作数局部 invalid
+///（R2，条件按 false 处置而非整声明）。
+fn resolve_var_recursive_at(
     value: &str,
     custom_properties: &HashMap<String, String>,
     visiting: &mut Vec<String>,
+    cycle_hit: &mut Option<String>,
+) -> Option<String> {
+    if !contains_var_function(value) {
+        return Some(value.to_string());
+    }
+    substitute_embedded_var_at(value, custom_properties, visiting, cycle_hit)
+}
+
+/// [`substitute_embedded_var`] 的环归因变体（归因语义见
+/// [`resolve_var_recursive_at`]）。
+fn substitute_embedded_var_at(
+    value: &str,
+    custom_properties: &HashMap<String, String>,
+    visiting: &mut Vec<String>,
+    cycle_hit: &mut Option<String>,
 ) -> Option<String> {
     let mut result = String::new();
     let mut idx = 0;
@@ -465,12 +542,58 @@ fn substitute_embedded_var(
         let end = find_matching_paren(value, inner_start)?;
         let inner = &value[inner_start..end];
         let (name, fallback) = split_var_name_fallback(inner);
-        let replacement = resolve_var_reference(name, fallback, custom_properties, visiting)?;
+        let replacement = resolve_var_reference_at(name, fallback, custom_properties, visiting, cycle_hit)?;
         result.push_str(&replacement);
         idx = end + 1;
     }
     result.push_str(&value[idx..]);
     Some(result)
+}
+
+/// 解析单个 `var(--name, fallback)` 引用的环归因变体（归因语义见
+/// [`resolve_var_recursive_at`]）：环命中记 `cycle_hit`，回退成功解出则清除
+///（环被回退逃逸＝非 invalid，归因随之撤销）。
+fn resolve_var_reference_at(
+    name: &str,
+    fallback: Option<&str>,
+    custom_properties: &HashMap<String, String>,
+    visiting: &mut Vec<String>,
+    cycle_hit: &mut Option<String>,
+) -> Option<String> {
+    if !is_custom_property_name(name) {
+        return None;
+    }
+    if visiting.iter().any(|n| n == name) {
+        *cycle_hit = Some(name.to_string());
+        let resolved = fallback.and_then(|f| resolve_var_recursive_at(f, custom_properties, visiting, cycle_hit));
+        if resolved.is_some() {
+            *cycle_hit = None;
+        }
+        return resolved;
+    }
+    // k119 会话作用域 guaranteed-invalid 遮蔽标记：标记键按缺席处置（fallback
+    // 或 None）——遮蔽外层同名（不沿链下探），标记字面不进产物。元素级计算表
+    // 不含标记（标记只存在于函数会话作用域，见 [`SCOPE_IACVT`]）。
+    if custom_properties
+        .get(name)
+        .map(|raw| raw == SCOPE_IACVT)
+        .unwrap_or(false)
+    {
+        return fallback.and_then(|f| resolve_var_recursive_at(f, custom_properties, visiting, cycle_hit));
+    }
+    if let Some(raw) = custom_properties.get(name) {
+        visiting.push(name.to_string());
+        let resolved = resolve_var_recursive_at(raw, custom_properties, visiting, cycle_hit);
+        visiting.pop();
+        return resolved;
+    }
+    fallback.and_then(|f| resolve_var_recursive_at(f, custom_properties, visiting, cycle_hit))
+}
+
+fn is_custom_property_name(name: &str) -> bool {
+    let mut tokens = Tokenizer::new(name).collect_tokens().into_iter();
+    matches!(tokens.next(), Some(Token::Ident(ident)) if ident.starts_with("--") && ident.len() > 2)
+        && tokens.next().is_none()
 }
 
 fn find_var_function(value: &str, start: usize) -> Option<usize> {
@@ -647,6 +770,7 @@ pub fn resolve_computed_style_with_font_metrics(
         parent_font_size,
         font_context,
         None,
+        None,
     )
 }
 
@@ -654,6 +778,10 @@ pub fn resolve_computed_style_with_font_metrics(
 ///
 /// `container` = 最近 container-type ≠ normal 祖先的 content 尺寸（R4124 容器链顶，
 /// 静态可推轴 Some）；`None` = 无查询容器祖先 → cq 按 fallback 语义回退视口。
+/// `sibling` = 源元素 `(兄弟序, 兄弟总数)`（k241，css-values-5 §tree-counting）：
+/// 级联值含 tree-counting 形时计算通道 Calc 叶随真值求值（g19 apply 通道同源
+/// ctx）；None = 无 DOM 视图 fail-closed（CalcContext 缺省 → 叶求值 None →
+/// 0 折叠既有管线）。
 #[allow(clippy::too_many_arguments)]
 pub fn resolve_computed_style_with_container(
     style: &ComputedStyle,
@@ -663,6 +791,7 @@ pub fn resolve_computed_style_with_container(
     parent_font_size: Option<f64>,
     font_context: FontRelativeContext,
     container: Option<(Option<f64>, Option<f64>)>,
+    sibling: Option<(u64, u64)>,
 ) -> ComputedStyle {
     // https://drafts.csswg.org/css-values-4/#font-relative-lengths
     // font-size 属性本身：em/百分比 都相对于父元素的 font-size。
@@ -697,7 +826,20 @@ pub fn resolve_computed_style_with_container(
             v * font_size_context * font_context.parent.map_or(1.0, |metrics| metrics.ic_width)
         }
         LengthValue::Ric(v) if root_ic_units_enabled => v * font_context.root_ic_width.unwrap_or(ROOT_FONT_SIZE),
-        other => resolve_length(other, font_size_context, viewport_width, viewport_height),
+        // k242：font-size 特殊臂同穿 container/sibling——此前走 4 参 resolve_length
+        //（ctx 全 None），Calc 内 tree-counting 叶 0 折叠（sibling-function-
+        // invalidation ::before/::after font-size 位根因）；cq 单位随既有口径。
+        // <https://drafts.csswg.org/css-values-5/#tree-counting>
+        other => resolve_length_with_container(
+            other,
+            font_size_context,
+            viewport_width,
+            viewport_height,
+            None,
+            RootRelativeMetrics::default(),
+            container,
+            sibling,
+        ),
     };
     // https://drafts.csswg.org/css-fonts-5/#descdef-font-face-size-adjust
     // https://drafts.csswg.org/css-fonts-4/#font-size-adjust-prop
@@ -771,7 +913,19 @@ pub fn resolve_computed_style_with_container(
     // `max-height: 4lh` / `4.5lh`，4×32px=128 应非 4×1.2em）。Number 系数 × font-size、
     // Normal 按非 Ahem 常数比 1.164（与 layout text_metrics 同源近似）。
     let used_line_height_px = match &resolved.line_height {
-        LineHeightValue::Length(l) => resolve_length(l, font_size_px, viewport_width, viewport_height),
+        // k242：line-height 长度形同穿 container/sibling（font-size 特殊臂同型漏点
+        // ——Calc 内 tree-counting 叶 0 折叠）。
+        // <https://drafts.csswg.org/css-values-5/#tree-counting>
+        LineHeightValue::Length(l) => resolve_length_with_container(
+            l,
+            font_size_px,
+            viewport_width,
+            viewport_height,
+            None,
+            RootRelativeMetrics::default(),
+            container,
+            sibling,
+        ),
         LineHeightValue::Number(n) => font_size_px * n,
         LineHeightValue::Normal => font_size_px * 1.164,
     };
@@ -818,6 +972,7 @@ pub fn resolve_computed_style_with_container(
             font_metrics,
             root_metrics,
             container,
+            sibling,
         );
     };
 
@@ -941,6 +1096,7 @@ pub fn resolve_computed_style_with_container(
         viewport_width,
         viewport_height,
         container,
+        sibling,
     );
 
     resolved
@@ -955,6 +1111,7 @@ fn resolve_gradient_cq_lengths(
     viewport_width: Option<f64>,
     viewport_height: Option<f64>,
     container: Option<(Option<f64>, Option<f64>)>,
+    sibling: Option<(u64, u64)>,
 ) {
     use zero_css_parser::values::parse_transform::GradientValue;
     let resolve_cq = |v: &LengthValue| -> LengthValue {
@@ -975,6 +1132,7 @@ fn resolve_gradient_cq_lengths(
                 None,
                 RootRelativeMetrics::default(),
                 container,
+                sibling,
             );
             LengthValue::Px(px)
         } else {
@@ -1027,6 +1185,7 @@ fn resolve_gradient_cq_lengths(
 /// 百分比值和 auto 保持不变，由布局引擎处理。
 /// R4125：`container` 为查询容器 content 尺寸（cq 单位解析），见
 /// [`resolve_computed_style_with_container`]。
+#[allow(clippy::too_many_arguments)]
 fn resolve_length_field(
     field: &mut LengthValue,
     font_size: f64,
@@ -1035,6 +1194,7 @@ fn resolve_length_field(
     font_metrics: Option<FontRelativeMetrics>,
     root_metrics: RootRelativeMetrics,
     container: Option<(Option<f64>, Option<f64>)>,
+    sibling: Option<(u64, u64)>,
 ) {
     match field {
         LengthValue::Px(_) => { /* 已经是绝对值 */ }
@@ -1071,6 +1231,7 @@ fn resolve_length_field(
                         font_metrics,
                         root_metrics,
                         container,
+                        sibling,
                     );
                     **inner = LengthValue::Px(px);
                 }
@@ -1085,6 +1246,7 @@ fn resolve_length_field(
                 font_metrics,
                 root_metrics,
                 container,
+                sibling,
             );
             *field = LengthValue::Px(px);
         }
@@ -1167,6 +1329,7 @@ mod tests {
             Some(800.0),
             Some(600.0),
             Some((Some(400.0), Some(300.0))),
+            None,
         );
         let BackgroundImageComputedValue::Gradient(GradientValue::Conic(g)) = &layers[0] else {
             panic!("应为 conic 渐变");
@@ -1193,6 +1356,7 @@ mod tests {
             Some(800.0),
             Some(600.0),
             Some((Some(400.0), Some(300.0))),
+            None,
         );
         let BackgroundImageComputedValue::Gradient(GradientValue::Radial(g)) = &layers[0] else {
             panic!("应为 radial 渐变");
@@ -1556,21 +1720,48 @@ mod tests {
     #[test]
     fn test_resolve_length_field_preserves_percentage() {
         let mut field = LengthValue::Percentage(50.0);
-        resolve_length_field(&mut field, 16.0, None, None, None, RootRelativeMetrics::default(), None);
+        resolve_length_field(
+            &mut field,
+            16.0,
+            None,
+            None,
+            None,
+            RootRelativeMetrics::default(),
+            None,
+            None,
+        );
         assert_eq!(field, LengthValue::Percentage(50.0));
     }
 
     #[test]
     fn test_resolve_length_field_preserves_auto() {
         let mut field = LengthValue::Auto;
-        resolve_length_field(&mut field, 16.0, None, None, None, RootRelativeMetrics::default(), None);
+        resolve_length_field(
+            &mut field,
+            16.0,
+            None,
+            None,
+            None,
+            RootRelativeMetrics::default(),
+            None,
+            None,
+        );
         assert_eq!(field, LengthValue::Auto);
     }
 
     #[test]
     fn test_resolve_length_field_converts_em() {
         let mut field = LengthValue::Em(2.0);
-        resolve_length_field(&mut field, 16.0, None, None, None, RootRelativeMetrics::default(), None);
+        resolve_length_field(
+            &mut field,
+            16.0,
+            None,
+            None,
+            None,
+            RootRelativeMetrics::default(),
+            None,
+            None,
+        );
         assert_eq!(field, LengthValue::Px(32.0));
     }
 
@@ -1589,7 +1780,8 @@ mod tests {
                 None,
                 None,
                 RootRelativeMetrics::default(),
-                container
+                container,
+                None,
             ),
             20.0
         );
@@ -1602,7 +1794,8 @@ mod tests {
                 None,
                 None,
                 RootRelativeMetrics::default(),
-                container
+                container,
+                None,
             ),
             30.0
         );
@@ -1615,7 +1808,8 @@ mod tests {
                 None,
                 None,
                 RootRelativeMetrics::default(),
-                container
+                container,
+                None,
             ),
             20.0
         );
@@ -1627,7 +1821,8 @@ mod tests {
                 None,
                 None,
                 RootRelativeMetrics::default(),
-                container
+                container,
+                None,
             ),
             30.0
         );
@@ -1640,7 +1835,8 @@ mod tests {
                 None,
                 None,
                 RootRelativeMetrics::default(),
-                container
+                container,
+                None,
             ),
             3.0
         );
@@ -1652,7 +1848,8 @@ mod tests {
                 None,
                 None,
                 RootRelativeMetrics::default(),
-                container
+                container,
+                None,
             ),
             4.0
         );
@@ -1665,7 +1862,8 @@ mod tests {
                 Some(600.0),
                 None,
                 RootRelativeMetrics::default(),
-                None
+                None,
+                None,
             ),
             40.0
         );
@@ -1678,7 +1876,8 @@ mod tests {
                 None,
                 None,
                 RootRelativeMetrics::default(),
-                Some((Some(400.0), None))
+                Some((Some(400.0), None)),
+                None,
             ),
             0.0
         );
@@ -1860,7 +2059,16 @@ mod tests {
     fn test_explicit_zero_px_not_auto() {
         // 确保 0px 不被误认为 auto
         let mut field = LengthValue::Px(0.0);
-        resolve_length_field(&mut field, 16.0, None, None, None, RootRelativeMetrics::default(), None);
+        resolve_length_field(
+            &mut field,
+            16.0,
+            None,
+            None,
+            None,
+            RootRelativeMetrics::default(),
+            None,
+            None,
+        );
         assert_eq!(field, LengthValue::Px(0.0));
         assert_ne!(field, LengthValue::Auto);
     }

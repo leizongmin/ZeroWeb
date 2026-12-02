@@ -1894,7 +1894,17 @@ document.execCommand("bold", false, "");
     // 按 bold.js 同形实录校正为 flat 合并），见该测试注记。
     // ②：collapsed caret bold → 不变更（无选区不包裹）。vendored 契约同步：计数
     // 对象从 SetInnerHtml 改为 mutation 总数（granular 流无 SetInnerHtml 可数）。
-    let n_before_collapse = mutations.lock().unwrap().len();
+    // 刀72 契约同步（0213b2bdc，2026-11-28）：gCS 属性读按 CSSOM force-a-style-update
+    // 入队 [`DomMutation::StyleFlushBarrier`] 控制哨兵（apply 侧 no-op、非 DOM
+    // mutation，见 DomMutation::StyleFlushBarrier 文档）——本步 execCommand 路径
+    // 存在 gCS 读，队列计数须排除哨兵，否则 8/8 稳定 +1 误报（首轮 CI
+    // 46150835328 linux-x86_64 腿实证）。
+    let n_before_collapse = mutations
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|m| !matches!(m, DomMutation::StyleFlushBarrier))
+        .count();
     sandbox
         .execute(
             r##"
@@ -1911,9 +1921,11 @@ document.execCommand("bold", false, "");
     {
         let m = mutations.lock().unwrap();
         assert_eq!(
-            m.len(),
+            m.iter()
+                .filter(|mm| !matches!(mm, DomMutation::StyleFlushBarrier))
+                .count(),
             n_before_collapse,
-            "collapsed caret bold 不得产生新 mutation（无选区不包裹）"
+            "collapsed caret bold 不得产生新 mutation（无选区不包裹；StyleFlushBarrier 控制哨兵不计）"
         );
     }
     // ③：italic 命令 → <i> 包裹迁出至

@@ -358,6 +358,8 @@ impl AnimationExportState {
             self.pending_events.push(zero_engine::AnimationEvent {
                 kind,
                 selector: selector.clone(),
+                // renderer cssa 路径无 NodeId——node_key=0，flush 重锚原样保留（刀71）。
+                node_key: 0,
                 name: previous.name.clone(),
                 elapsed,
             });
@@ -469,6 +471,8 @@ impl AnimationExportState {
             events.push(zero_engine::AnimationEvent {
                 kind: zero_engine::AnimationEventKind::End,
                 selector: selector.clone(),
+                // renderer cssa 路径无 NodeId——node_key=0，flush 重锚原样保留（刀71）。
+                node_key: 0,
                 name: engine.name.clone(),
                 elapsed: iterations * declaration.timing.duration_ms / 1000.0,
             });
@@ -583,6 +587,9 @@ pub(crate) struct RendererRuntime {
     pre_document_scripts: Vec<String>,
     /// 进行中的非阻塞 IPC fetch（request_id → Receiver 完成端）。
     inflight_fetches: InflightIpcFetches,
+    /// K1（T98）：持久化图片批量取回状态——publish 的 resolve 非阻塞收取已到达
+    /// 缺图响应，其余由主循环 tick 收齐后触发重发布（渐进 pop-in）；导航复位。
+    image_batch: crate::ipc_image_batch::ImageBatchState,
     /// media-playback D4（获点名 2026-09-05）：renderer 播放泵时钟原点（与桥 play
     /// nowMs=0 同源——tab_worker pump_epoch 同契约）+ 泵毫秒钟（js_worker 桥注册）。
     pump_epoch: std::time::Instant,
@@ -893,6 +900,7 @@ impl RendererRuntime {
             last_mutation_drain: None,
             pre_document_scripts: Vec::new(),
             inflight_fetches: InflightIpcFetches::new(),
+            image_batch: crate::ipc_image_batch::ImageBatchState::default(),
             stub_network: false,
             stub_fetch_responses: HashMap::new(),
             observer_tick_depth: 0,
@@ -1219,6 +1227,10 @@ impl RendererRuntime {
         //（TV 复核 M2 实证）。ctx 已可重入，嵌套安全。
         let font_loader = self.font_loader.duplicate();
         let font_id = self.font_id;
+        // T95：`phase mutationrender` = 批量 drain 整段耗时（begin → drain →
+        // end_script_batch 渲染，T68 返修边界）——timer/异步回调驱动窗的
+        // 无痕空隙分解面。mark 关闭时零行为差。
+        let mutation_t0 = Instant::now();
         let changed = text_metrics::with_measure_ctx_opt(&font_loader, font_id, || {
             let mut ctx = PageScriptContext {
                 html: &mut self.cached_html,
@@ -1240,6 +1252,12 @@ impl RendererRuntime {
             }
             changed
         });
+        if crate::js_worker::nav_phase_mark_enabled() {
+            crate::js_worker::nav_phase_mark_line(&crate::js_worker::phase_mark_line(&format!(
+                "mutationrender elapsed_ms={}",
+                mutation_t0.elapsed().as_millis()
+            )));
+        }
         if changed {
             // t-zinc（AsyncPageLoad.html 突变同步）：drain 已把活内容写入 cached_html——
             // 同步 loader 文档快照，使后续 rerender band（字体/资源到达触发的预算会话
@@ -1551,6 +1569,9 @@ impl RendererRuntime {
             Some(current_title)
         };
         let url = self.current_url.clone().unwrap_or_else(|| "about:blank".into());
+        // T95：暂存产生本帧的管线四相耗时（预算/mutation 两路径均经 absorb 填充），
+        // 发布完成后随 `phase frame` 行落 sink——臂间无痕空隙的分解账。
+        let frame_timings;
         let (
             vw,
             vh,
@@ -1564,6 +1585,7 @@ impl RendererRuntime {
         ) = {
             let wv = self.webview.as_ref().expect("webview");
             let render = wv.last_render().ok_or_else(|| "WebView 无渲染结果".to_string())?;
+            frame_timings = render.timings.clone();
             // T78 域账面（读数式）：发布点录数——最新帧的分域保留字节，alloc-trace
             // dump 的 `ledger` 段消费（与 PSS/alloc 采样互校定位常驻构成）。在快照
             // 块内直读活缓存——快照 duplicate_for_snapshot 丢动画帧且不拷 svg 表，
@@ -1635,9 +1657,12 @@ impl RendererRuntime {
         // 经 identity(selector)→NodeId 查此 snapshot 返真实 DOMRect（未填/未命中→零 rect，零回归）。
         if let Some(cache) = hit_test.as_ref() {
             cache.fill_layout_rect_snapshot(&self.js_worker.rect_snapshot());
-            // P1a elementFromPoint：render 后 swap 最新 `Arc<HitTestCache>` 进共享槽（无数据 clone，
-            // 仅引用计数）→ js_worker 的 `__zw_elementFromPoint` 读它求 `(x,y)` 命中元素。
-            *self.js_worker.element_from_point_cache().lock().unwrap() = Some(std::sync::Arc::new(cache.clone()));
+            // k217：render 后填 scrollable-overflow snapshot——`__zw_getScrollOverflowArea`
+            // 回调读（scrollWidth/Height 真值面，css-overflow-3 §scrollable）。
+            cache.fill_scroll_overflow_snapshot(&self.js_worker.scroll_overflow_snapshot());
+            // P1a elementFromPoint：render 后 swap 最新 `Arc<HitTestCache>` 进共享槽（T102：
+            // build 返回值本身即 Arc——此处引用计数克隆，逐帧深拷消失）。
+            *self.js_worker.element_from_point_cache().lock().unwrap() = Some(cache.clone());
         }
         // R3248（§transitionend）/R3252（§transitionrun/§transitionstart）：render 后取出本轮新产生的过渡
         // 事件 → 派发进 shim。过渡跨多帧（run 创建帧 → start delay 过后 → end 完成），故每帧 render 后检查
@@ -1665,12 +1690,16 @@ impl RendererRuntime {
         // S8：已发送图片 key（browser 端 ImageCache 已存）不重传像素。
         // P14（2026-10-25）：取回改两阶段批量——先非阻塞发起全部缺图，再统收响应。
         // 旧逐图阻塞闭包每次收单张，同 origin 图片并发恒为 1。
+        // K1（T98，2026-11-23）：批状态跨 publish 持久化，resolve 非阻塞收取已到
+        // 响应（不再内联等待全部缺图往返——T97 定谳 publish 重事件刀位）；未到
+        // 部分由主循环 tick 收齐后重发布（渐进 pop-in）。
         let payloads = if allow_network_fetch && !self.stub_network {
             let mut batch = crate::ipc_image_batch::IpcImageBatch::new(
                 &mut self.outbound,
                 &self.inbound_rx,
                 &mut self.next_fetch_id,
                 &mut self.deferred_inbound,
+                &mut self.image_batch,
             );
             paint_export::fetch_image_payloads_with_cache(
                 &html,
@@ -1724,13 +1753,21 @@ impl RendererRuntime {
             animation_scopes,
         };
         if *RESIZE_TRACE {
+            // T102：hitreuse=1 表示本帧命中测试快照命中 pipeline 复用槽（零重建，
+            // 仅 Arc 引用计数）——组装税摊销判读字段。
+            let hitreuse = self
+                .webview
+                .as_ref()
+                .map(|wv| wv.pipeline_hit_test_last_reuse())
+                .unwrap_or(false);
             resize_trace(format!(
-                "publish assemble {}x{} fills={} glyphs={} images={} in {}us",
+                "publish assemble {}x{} fills={} glyphs={} images={} hitreuse={} in {}us",
                 vw,
                 vh,
                 frame.primitives.fills.len(),
                 frame.primitives.glyphs.len(),
                 frame.primitives.images.len(),
+                hitreuse as u8,
                 publish_start.elapsed().as_micros()
             ));
         }
@@ -1747,6 +1784,24 @@ impl RendererRuntime {
             self.document_generation,
             crate::font_payloads::for_primitives(&self.font_loader, &self.downloaded_font_ids, &frame.primitives)?,
         )?;
+        // T95：`phase frame` = 本帧管线四相耗时（absorb 路径经 frame_timings 暂存的
+        // PipelineTimings），`phase publish` = 发布段耗时——臂间无痕空隙分解账的两个
+        // 终端行。与 nav_phase 臂行同 sink、同钟域；mark 关闭时零行为差。
+        if crate::js_worker::nav_phase_mark_enabled() {
+            crate::js_worker::nav_phase_mark_line(&crate::js_worker::phase_mark_line(&format!(
+                "frame parse_ms={:.1} style_ms={:.1} layout_ms={:.1} paint_ms={:.1} commit_ms={:.1} total_ms={:.1}",
+                frame_timings.parse_ms,
+                frame_timings.style_ms,
+                frame_timings.layout_ms,
+                frame_timings.paint_ms,
+                frame_timings.commit_ms,
+                frame_timings.total_ms
+            )));
+            crate::js_worker::nav_phase_mark_line(&crate::js_worker::phase_mark_line(&format!(
+                "publish elapsed_ms={}",
+                publish_start.elapsed().as_millis()
+            )));
+        }
         // M2-S1b：帧上线后发动画声明状态（全量替换契约，集合未变则零消息）。顺序
         // 不构成正确性依赖：声明先到时 compositor 无新作用域即不采样（恒等基线），
         // 帧先到时作用域无声明同恒等——两侧收敛后同视觉，至多一 Get 的启动延迟。
@@ -2676,6 +2731,32 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         }
     }
 
+    /// K1（T98）：推进持久化图片批量取回——非阻塞收取已到达的缺图响应；新收齐
+    /// 中存在未发送过的图片 key 即重发布（渐进 pop-in，终帧携带全部图片）。
+    /// 已 sent（browser ImageCache 已存）的到达不触发重发布（避免交互期无谓全帧
+    /// 重发布；其响应体留 collected，下次 publish 的 resolve 零等待收取）。
+    fn tick_image_batch(&mut self) -> Result<(), String> {
+        let arrived = {
+            let mut batch = crate::ipc_image_batch::IpcImageBatch::new(
+                &mut self.outbound,
+                &self.inbound_rx,
+                &mut self.next_fetch_id,
+                &mut self.deferred_inbound,
+                &mut self.image_batch,
+            );
+            batch.drain_ready()
+        };
+        let repaint = arrived.iter().any(|url| {
+            !self
+                .sent_image_keys
+                .contains(&zero_engine::image_resource_key(url, None))
+        });
+        if repaint {
+            self.try_publish_progress(true)?;
+        }
+        Ok(())
+    }
+
     /// 推进 pending load 一步；加载完成时发布帧、LoadComplete 与可选脚本阶段。
     fn tick_pending_load(&mut self) -> Result<(), String> {
         self.drain_inflight_fetch_responses();
@@ -2858,6 +2939,9 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             }
         }
 
+        // T95：`phase loadtick` = 载入推进预算步整段耗时（tick + 收尾判定）——
+        // 臂间无痕空隙的头号候选分解面。mark 关闭时零行为差。
+        let loadtick_t0 = Instant::now();
         let publish_after = {
             let webview = self.webview.as_mut().expect("webview");
             let font_loader = &self.font_loader;
@@ -2880,6 +2964,12 @@ return JSON.stringify({{action:action,name:name,val:val}});\
                     && !matches!(pending.load.stage(), zero_webview::PageLoadStage::FetchingDocument)
             })
         };
+        if crate::js_worker::nav_phase_mark_enabled() {
+            crate::js_worker::nav_phase_mark_line(&crate::js_worker::phase_mark_line(&format!(
+                "loadtick elapsed_ms={}",
+                loadtick_t0.elapsed().as_millis()
+            )));
+        }
 
         // R2408+ slice 2：drain 已 fetch 的 @font-face 字节 → load_font + register_family_alias
         // → 刷新 webview font_resolver → 请求重绘。须在 with_measure_ctx_opt 闭包外（闭包内
@@ -3432,6 +3522,9 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         self.pending_dynamic_scripts = None;
         self.executed_external_scripts.clear();
         self.inflight_fetches.clear();
+        // K1：缺图批量状态随文档复位（旧文档在途/已收齐响应废弃；其迟到响应按
+        // 未知 request_id 落主循环 dispatch 忽略臂）。
+        self.image_batch.reset();
         self.js_worker.reset_document_state();
         if push_history {
             self.push_history(&page_url);
@@ -3539,6 +3632,16 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             }));
         }
         tracing::info!("导航到: {} ({})", params.url, method);
+        // T91 导航相 mark（ZW_JS_WORKER_CENSUS sink 模式）：nav begin = 导航提交处锚
+        // （POST 扣压与 zero:// 转交已在其上早退，不落 mark）——载入相（nav→首个
+        // complete）起点；主线程 epoch 毫秒域，与 js worker 线程逐臂行可对齐。
+        if crate::js_worker::nav_phase_mark_enabled() {
+            crate::js_worker::nav_phase_mark_line(&format!(
+                "nav begin navigate t={} url={}",
+                automation_trace_epoch_ms(),
+                params.url
+            ));
+        }
         // T36/H3 仪拍：导航内部分段时刻标（preclear→复位→发送→清态→世代→文档态→回收）。
         let nav_i_start = nav_trace_t0();
         // A submit/click may have dirtied the old document earlier in the same
@@ -3554,6 +3657,9 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         self.pending_dynamic_scripts = None;
         self.executed_external_scripts.clear();
         self.inflight_fetches.clear();
+        // K1：缺图批量状态随导航复位（同 run_staged_load；迟到响应按未知
+        // request_id 落 dispatch 忽略臂）。
+        self.image_batch.reset();
         let nav_i_reset = nav_trace_t0();
         self.js_worker.reset_document_state();
         let nav_i_send = nav_trace_t0();
@@ -3700,6 +3806,38 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         }
     }
 
+    /// T104 G2：主环 busy 态判定（idle trim 活动沿面）——任一待办/播放/rAF 挂起
+    /// 即非 idle。与主循环逐迭代消费面同源（run 顶部 busy 分支＋媒体/rAF 泵条件）。
+    /// T104 返修 DF-1 增第 9 条件：worker 最近脚本执行 recency（DF-R1 勘定由执行中
+    /// 计数旗标改窗读——首版是 16ms 采样下的瞬态脉冲读，稀疏定时器页窗锚定概率≈
+    /// 占空比；recency 窗读使「连续无活动达 [`crate::mem_reclaim::IDLE_TRIM_DELAY`]」
+    /// 为确定性判据）。isolate 只在脚本执行臂推进（`Execute`/`ExecuteModule`/
+    /// `ResolveAsyncCallback` 的定时器/fetch/promise 续体求值），稳态活跃页的回调
+    /// 均落在其中某臂内，acquire/Drop 双点刷新时刻戳（共享队列瞬时非空窗口窄，
+    /// 不作信号）。
+    fn idle_trim_busy(&self) -> bool {
+        self.pending_load.is_some()
+            || self.pending_script_prefetch.is_some()
+            || self.pending_dynamic_scripts.is_some()
+            || self.image_batch.has_pending()
+            || !self.pending_automation_replies.is_empty()
+            || !self.deferred_inbound.is_empty()
+            || (self.javascript_enabled && !self.page_hidden && self.js_worker.raf_interest())
+            || self
+                .js_worker
+                .script_activity_recent(crate::mem_reclaim::IDLE_TRIM_DELAY)
+            || self
+                .webview
+                .as_ref()
+                .map(|wv| {
+                    wv.video_players()
+                        .lock()
+                        .map(|reg| reg.is_any_playing())
+                        .unwrap_or(false)
+                })
+                .unwrap_or(false)
+    }
+
     fn handle_load_html(&mut self, params: LoadHtmlParams) -> Result<(), String> {
         self.navigation_epoch = params.navigation_epoch;
         // M3-S1c：共享槽同步（同 handle_navigate）。
@@ -3712,6 +3850,14 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         self.interaction.clear();
         let page_url = params.url.clone().unwrap_or_else(|| "about:blank".to_string());
         tracing::info!("加载内联 HTML: {page_url}");
+        // T91 导航相 mark（sink 模式）：LoadHtml 路径导航提交锚（同 navigate_with 的
+        // nav begin；how=navigate/load_html 区分两入口）。
+        if crate::js_worker::nav_phase_mark_enabled() {
+            crate::js_worker::nav_phase_mark_line(&format!(
+                "nav begin load_html t={} url={page_url}",
+                automation_trace_epoch_ms()
+            ));
+        }
         self.cached_css = params.css.clone().unwrap_or_default();
         let css = self.cached_css.as_str();
         let mut html = params.html;
@@ -3798,6 +3944,18 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         // page_hidden 声明维度的消费点在发布路径，空闲 hidden 页翻转后不再有
         // publish——采样意图必须在翻转边界即刷新（JS 关闭同样生效，置于 JS 门控前）。
         self.refresh_compositor_animation_state()?;
+        // T109 G2：页面隐藏沿 V8 压还（`ZEROWEB_V8_PRESSURE_RELEASE=1` 开，默认关）
+        // ——tab 切后台即触发 isolate 全堆 GC（沿到达时本 tab 已隐藏＝非前台交互
+        // 路径；同态不重发由 browser poll 差分保证，一次沿一次触发）。置于 JS 门控
+        // 前：压还对象是持久 isolate，与 JS 开关正交。gate 关闭＝零投递零行为差。
+        if hidden
+            && crate::mem_reclaim::v8_pressure_release_enabled()
+            && let Err(e) = self
+                .js_worker
+                .submit_v8_pressure_release(crate::js_worker::V8ReleaseSource::HiddenEdge)
+        {
+            tracing::warn!("hidden-edge v8 pressure release submit failed: {e}");
+        }
         if !self.javascript_enabled {
             return Ok(());
         }
@@ -4595,6 +4753,17 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         // t-p106 诊断：主循环 tick 间隔仪拍——tick 间 >1s 即主循环被同步段（脚本阶段/
         // dispatch）阻塞的直接证据，与 deferred-reply 补答延迟对轴。
         let mut p106_last_tick: Option<std::time::Instant> = None;
+        // T104 G2：主环 idle trim 调度器（活动沿重锚＋静默期周期触发，见下方 tick）。
+        let mut idle_trim = crate::mem_reclaim::IdleTrimScheduler::new();
+        // T109 G2：V8 压还 idle 沿调度器（idle trim 同构同窗；`ZEROWEB_V8_PRESSURE_RELEASE=1`
+        // 开，默认关——关时 tick 恒 false，主行为与基线一致）。
+        let mut v8_release_sched = crate::mem_reclaim::V8PressureReleaseScheduler::new();
+        // T104 G2 半刀：mallinfo/V8 时序仪拍（原 js worker 线程随 tab 退出致 5s
+        // 汇出窗 post-close 结构性饥饿，迁主环；env 门控不变，默认构建零影响）。
+        let mut mem_trace = crate::mem_trace::RendererMemTrace::new();
+        // T108 三通道仪拍（V8 per-space／malloc_info 分 arena 账／maps 差分；各
+        // env 门控默认关——关时 tick 为三次布尔判断，主环行为与基线一致）。
+        let mut mem_diag = crate::mem_diag::MemDiagChannels::new();
         loop {
             // T27 返修3（RC2-F1）：等待窗扣压的 POST 导航不再单独 drain——意图按到达
             // 时刻在统一命令队列（[`Self::deferred_inbound`]）中排队，主循环单一 FIFO
@@ -4621,6 +4790,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             if self.pending_load.is_some()
                 || self.pending_script_prefetch.is_some()
                 || self.pending_dynamic_scripts.is_some()
+                || self.image_batch.has_pending()
             {
                 self.drain_inflight_fetch_responses();
                 if self.pending_load.is_some()
@@ -4650,6 +4820,17 @@ return JSON.stringify({{action:action,name:name,val:val}});\
                         return Ok(());
                     }
                     tracing::error!("动态脚本取回 tick 错误: {e}");
+                }
+                // K1（T98）：缺图响应非阻塞收取，新收齐未发送过的图片即重发布
+                // （渐进 pop-in；已 sent 的到达不触发无谓重发布）。
+                if self.image_batch.has_pending()
+                    && let Err(e) = self.tick_image_batch()
+                {
+                    if browser_ipc_disconnected(&e) {
+                        tracing::info!("Browser IPC disconnected, renderer {} exiting", self.renderer_id);
+                        return Ok(());
+                    }
+                    tracing::error!("图片批量取回 tick 错误: {e}");
                 }
             }
 
@@ -4790,10 +4971,43 @@ return JSON.stringify({{action:action,name:name,val:val}});\
                 self.fire_deferred_reclaim(gens);
             }
 
+            // T104 G2：主环 idle trim（T13 调度器 defer＋到期同形态）——busy 待办/
+            // 媒体/rAF 即活动沿重锚（防活跃期误 trim），静默超 D 触发 `malloc_trim(0)`
+            // 归还滞留 free 页，静默期按 D 周期重触（close 后滞留分批到账）。
+            // `ZEROWEB_IDLE_TRIM=0` 关。
+            // T109 G2：V8 压还 idle 沿与 idle trim 共用同一 busy 判定与静默窗——
+            // 静默超 D 投递 `V8PressureRelease`（isolate 线程全堆 GC）。gate 关闭
+            // 调度器恒 false＝无命令投递，主行为与基线逐分支恒等。页面隐藏沿触发
+            // 在 `handle_set_visibility`（独立于本块）。
+            let idle_busy = self.idle_trim_busy();
+            if idle_busy {
+                idle_trim.note_activity();
+                v8_release_sched.note_activity();
+            } else {
+                idle_trim.tick();
+                if v8_release_sched.tick()
+                    && let Err(e) = self
+                        .js_worker
+                        .submit_v8_pressure_release(crate::js_worker::V8ReleaseSource::IdleEdge)
+                {
+                    tracing::warn!("v8 pressure release submit failed: {e}");
+                }
+            }
+
+            // T104 G2 半刀：mallinfo/V8 时序仪拍主环采样（env 门控不变）。
+            mem_trace.maybe_flush(&self.js_worker);
+            // T108 三通道仪拍采样点（各 env 门控，同上）。
+            mem_diag.maybe_tick(&self.js_worker);
+
             // T36/H3 仪拍：recv 等待（含 16ms 空闲轮询）与派发分段时刻标。
             let nav_t_recv = nav_trace_t0();
             let mut nav_t_disp: Option<std::time::Instant> = None;
-            match self.recv_next_or_timeout(LOAD_TICK_INTERVAL) {
+            let recv_result = self.recv_next_or_timeout(LOAD_TICK_INTERVAL);
+            // T104 G2：任到消息即活动沿（idle trim 静默重锚；含 inflight 换手臂）。
+            if matches!(recv_result, Ok(Some(_))) {
+                idle_trim.note_activity();
+            }
+            match recv_result {
                 Ok(Some(DeferredCommand::PostNav(nav))) => {
                     nav_t_disp = nav_trace_t0();
                     // T27 返修3（RC2-F1）：统一队列回放到扣压 POST 意图——按到达序位

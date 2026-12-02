@@ -33,6 +33,13 @@ use zero_style_system::ComputedStyle;
 use super::computed_style::serialize_computed_property_with_sibling;
 use crate::animation::{AnimationClock, AnimationConfig, InterpolatedProperty, apply_timing_function};
 
+// k180：pipeline 泵槽污染门消费（模块私有边界内转发，pipeline 不触
+// computed_style_cache 私有模块）。
+/// k182 泵槽污染过滤消费（pipeline apply_animation_overrides width/height
+/// bare sizing 关键字插值不落样式槽——同 is_calc_size_form 模块边界转发）。
+pub(crate) use super::computed_style_cache::is_bare_sizing_keyword;
+pub(crate) use super::computed_style_cache::is_calc_size_form;
+
 /// 进程起点（单调墙钟锚——running 动画的求值时基；corpus 的 WAAPI 面全为
 /// paused+seek 形态，running 精度仅服务真实页面近似）。
 static MONOTONIC_START: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
@@ -156,22 +163,31 @@ pub fn register(sel: Option<&str>, hnd: Option<&str>, spec_json: &str) -> u64 {
     };
     let mut flip_ok = rule.keyframes.len() == 2 && direction == AnimationDirectionValue::Normal;
     let mut flip_pairs: std::collections::HashMap<String, (String, String)> = std::collections::HashMap::new();
+    // 端点偏移门按集合成员判定（kc5r86 刀面修正）：shim neutral 材料化把预读
+    // underlying 帧追加在 to 帧之后＝数组序反置（css-animations-1 #keyframes
+    // 缺帧=underlying 的单帧输入物化成 2 实块），位置式检查恒拒＝neutral 族
+    // flip 通道全灭、at==endTime 端点输出被 fallback 误杀。flip_pairs 归侧本就
+    // 不信任数组序，此门与其对齐；{0,1} 双成员也排除 0/0 同侧退化。
     if flip_ok {
-        flip_ok = kf_offset(&rule.keyframes[0]) == Some(0.0) && kf_offset(&rule.keyframes[1]) == Some(1.0);
+        let offs: Vec<f64> = rule.keyframes.iter().filter_map(&kf_offset).collect();
+        flip_ok = offs.contains(&0.0) && offs.contains(&1.0);
     }
     if flip_ok {
-        // 端点对按选择器归侧（数组序不信任）：首帧 0% → from、次帧 100% → to，
-        // 同帧重复声明首值胜（与 endpoints 去重首值胜一致）。
+        // 端点对按选择器归侧（数组序不信任——kc5r86 起真按选择器：neutral 材料
+        // 化帧序反置，首帧可能持 100% 块）：0% → from、100% → to，同帧重复声明
+        // 首值胜（与 endpoints 去重首值胜一致）。
         let mut fside: std::collections::HashMap<String, String> = std::collections::HashMap::new();
         let mut tside: std::collections::HashMap<String, String> = std::collections::HashMap::new();
-        for d in &rule.keyframes[0].declarations {
-            if !d.property.eq_ignore_ascii_case("animation-timing-function") {
-                fside.entry(d.property.clone()).or_insert_with(|| d.value.clone());
-            }
-        }
-        for d in &rule.keyframes[1].declarations {
-            if !d.property.eq_ignore_ascii_case("animation-timing-function") {
-                tside.entry(d.property.clone()).or_insert_with(|| d.value.clone());
+        for b in &rule.keyframes {
+            let side = match kf_offset(b) {
+                Some(0.0) => &mut fside,
+                Some(1.0) => &mut tside,
+                _ => continue,
+            };
+            for d in &b.declarations {
+                if !d.property.eq_ignore_ascii_case("animation-timing-function") {
+                    side.entry(d.property.clone()).or_insert_with(|| d.value.clone());
+                }
             }
         }
         for (k, fv) in fside {
@@ -179,6 +195,32 @@ pub fn register(sel: Option<&str>, hnd: Option<&str>, spec_json: &str) -> u64 {
                 flip_pairs.insert(k, (fv, tv.clone()));
             }
         }
+    }
+    // 登记面诊断（ZW_BOUNDARY_DEBUG 门， kc5r86）：块序/归侧/flip 门形态直读——
+    // neutral 材料化反置序先例在案（PROBE FAIL→dump 定谳）。
+    if std::env::var("ZW_BOUNDARY_DEBUG").is_ok() {
+        let dump: Vec<String> = rule
+            .keyframes
+            .iter()
+            .map(|b| {
+                format!(
+                    "[{:?}:{}{}]",
+                    b.selectors,
+                    b.declarations
+                        .iter()
+                        .map(|d| format!("{}={}", d.property, d.value))
+                        .collect::<Vec<_>>()
+                        .join(","),
+                    if b.declarations.is_empty() { "EMPTY" } else { "" }
+                )
+            })
+            .collect();
+        eprintln!(
+            "ZW-BOUNDARY-REG id={id} blocks={} flip_ok={flip_ok} dir={direction:?} pairs={} dump={}",
+            rule.keyframes.len(),
+            flip_pairs.len(),
+            dump.join(" ")
+        );
     }
     let started = CLOCK.with(|cell| {
         cell.borrow_mut().start_animation(
@@ -301,6 +343,100 @@ pub fn query_override_for_handle(
     query_core(None, Some(hnd), prop, base, sibling)
 }
 
+/// KC-5-r72 pair 端点对咨询（handle 通道，2026-11-24）：命中 width/height 动画
+/// 的开区间可插值端点对 `(from, to, eased)`——eased 与 tick 段内映射同源（全局
+/// timing/段 timing、[`apply_timing_function`]），求值时间 t-math 与
+/// [`query_core`] 恒等（`set_hold`/`set_start_time` 幂等，后续单值链 tick 净态
+/// 不变）。端点对自 clock 注册态纯读（[`AnimationClock::peek_sizing_interp_pair`]）。
+///
+/// 折叠需求门（r72 领域收窄；k180 放行域扩）：两端皆纯 LP 数值形（px/%/calc
+/// 家族，k180 起 calc-size() 形不算「已受理」——basis 依赖布局语境，tick 数值
+/// 插值失效）→ None——既有 tick+roundtrip 通道已正确，经布局折叠反引入
+/// border-box 膨胀回归面；裸关键字↔裸关键字对 → None——spec 离散交既有 flip
+/// 通道（css-values-4 §8.5.6）。calc-size 涉入对 / 关键字混形对放行，消费端
+/// [`is_fold_pair_domain`] 域门裁决。k183：合成面（underlying 在场）对不受门——
+/// 组合端点代数（consumer 层 [`super::computed_style_cache`]）需先重写端点再判
+/// 域，原门会把 kw 涉入组合对挡在重写之前（composition 页 W-T2 kw×kw 原对
+/// 既有 flip 通道丢 U 侧实证）。
+pub fn query_sizing_interp_pair_for_handle(hnd: &str, prop: &str) -> Option<(String, String, f64, Option<String>)> {
+    pair_core(prop, |e| e.hnd.as_deref() == Some(hnd))
+}
+
+/// KC-5-r72 pair 端点对咨询（selector 通道，k180 镜像）：静态 HTML fixture
+/// 元素（selector 身份）gCS 命中路径同源端点对。t-math 与门集同 handle 通道。
+pub fn query_sizing_interp_pair_for_sel(sel: &str, prop: &str) -> Option<(String, String, f64, Option<String>)> {
+    pair_core(prop, |e| e.sel.as_deref() == Some(sel))
+}
+
+/// pair 求值核（k180 抽取，handle/sel 双通道共享）：匹配条目按注册序逐个
+/// tick（后值覆盖先值，query_core latest 同序）。k183：返回 4 元组（端点对 +
+/// eased + sizing 合成面 underlying）。
+fn pair_core(prop: &str, matching: impl Fn(&JsAnimEntry) -> bool) -> Option<(String, String, f64, Option<String>)> {
+    use super::computed_style_cache::{is_calc_size_form, is_plain_lp_form};
+    if !ENTRIES.with(|cell| !cell.borrow().is_empty()) {
+        return None;
+    }
+    let now = MONOTONIC_START.elapsed().as_secs_f64();
+    let mut out: Option<(String, String, f64, Option<String>)> = None;
+    ENTRIES.with(|entries| {
+        CLOCK.with(|clock_cell| {
+            let mut clock = clock_cell.borrow_mut();
+            for e in entries.borrow().iter() {
+                if !matching(e) {
+                    continue;
+                }
+                // 求值时间 t-math 同 query_core（hold 冻结 / paused 零点 / running 墙钟）。
+                let t = if let Some(h) = e.hold_time {
+                    clock.set_hold(e.clock_id, Some(h));
+                    h
+                } else if e.paused {
+                    clock.set_hold(e.clock_id, Some(0.0));
+                    0.0
+                } else {
+                    clock.set_hold(e.clock_id, None);
+                    if let Some(a) = e.start_anchor {
+                        clock.set_start_time(e.clock_id, a);
+                    }
+                    now
+                };
+                let prog = if e.dur_s > 0.0 { (t - e.delay_s) / e.dur_s } else { 1.0 };
+                if !(prog > 0.0 && prog < 1.0) {
+                    continue;
+                }
+                let Some((from, to, eased, u)) = clock.peek_sizing_interp_pair(e.clock_id, prop, t) else {
+                    continue;
+                };
+                // 后值覆盖先值（注册序，query_core latest 同序）。
+                // k180：纯 LP 对跳过收窄——calc-size( 形端点不再视作「tick 已
+                // 受理」（basis 依赖布局语境），涉入对放行交消费端域门。
+                // k183：合成面（u 在场）不受门——组合代数重写先于域判（见
+                // query_sizing_interp_pair_for_handle 文档注）。
+                // k180：纯 LP 对跳过收窄（k184：双裸 kw 对放行——interpolate-size
+                // min/max 插值页离散端点静态由串化消费端异基臂承接；width/height
+                // 域无 allow 走 fold None 回落既有 flip 通道零漂移）。
+                // k185：% 涉入 u=None 纯 LP 对出收窄——echo 通道（tick+canonicalize
+                // 裸 clone 往返）无布局语境，width/height used 域 % 形逐字透传
+                // （width-interpolation [10px]→[100%] got `calc(30% + 7px)` vs
+                // expected 37px 电池 P2F=12 铁证），交消费端整值解析折叠；
+                // 纯 px 对 tick+apply 通道恒真保持收窄零漂移，min/max u=None
+                // % 对 serialize 门拒回落 echo＝既有恒等。
+                if u.is_none()
+                    && is_plain_lp_form(&from)
+                    && !is_calc_size_form(&from)
+                    && is_plain_lp_form(&to)
+                    && !is_calc_size_form(&to)
+                    && !from.contains('%')
+                    && !to.contains('%')
+                {
+                    continue;
+                }
+                out = Some((from, to, eased, u));
+            }
+        });
+    });
+    out
+}
+
 /// 求值核心：匹配条目按注册序逐个 tick（后值覆盖先值），命中 `prop` 经
 /// 规范化返回。表空快速路径 O(1)。
 fn query_core(
@@ -348,7 +484,7 @@ fn query_core(
                 // 或 p≥1）保留采纳：B1 对插值形端点子测的增益来源。
                 let prog = if e.dur_s > 0.0 { (t - e.delay_s) / e.dur_s } else { 1.0 };
                 let open_interval = prog > 0.0 && prog < 1.0;
-                for p in clock.tick(e.clock_id, t) {
+                for p in clock.tick_ctx(e.clock_id, t, sibling) {
                     if p.name != prop {
                         continue;
                     }
@@ -370,6 +506,25 @@ fn query_core(
                         && e.flip_pairs
                             .get(&p.name)
                             .is_some_and(|(f, tv)| flip_eased_adopts(f, tv, &p.value, prog, &e.timing));
+                    // 单块精确终点落地采纳（kc5r86，css-animations-1 #keyframes
+                    // 缺帧=underlying）：单块规则 eased==1.0 时 tick 输出＝末端帧
+                    // 精确 to 值，对 interpolable（进度 1 恰 to）与 discrete
+                    // （css-values-4 §8.5.6 ≥0.5→to）皆 spec 正确——不再作离散
+                    // echo 回落。eased<1.0 中程行零触及（插值中值非端点，
+                    // endpoint_hit 本就 false）；多块规则（2026-11-15 REGRESSED=245
+                    // fallback 防线面）不入本门。steps(1, start) 在 prog=0.5 处
+                    // 精确 1.0（apply_timing_function 单测钉值），浮点容差 1e-6。
+                    // 求值面诊断（ZW_BOUNDARY_DEBUG 门，kc5r86）：端点命中/开区间/
+                    // eased 形直读——at==endTime 误杀先例在案（got=underlying 回声）。
+                    if std::env::var("ZW_BOUNDARY_DEBUG").is_ok() {
+                        eprintln!(
+                            "ZW-BOUNDARY-Q prop={} raw={:?} ehit={endpoint_hit} ointerval={open_interval} flipok={} eased={:?} prog={prog}",
+                            p.name,
+                            p.value,
+                            e.flip_ok,
+                            apply_timing_function(prog, &e.timing),
+                        );
+                    }
                     let fallback = endpoint_hit && open_interval && !flip_adopted;
                     if !fallback {
                         latest = Some(p.value);
@@ -386,7 +541,16 @@ fn query_core(
 /// from ≡ to 恒值动画两侧一致恒采纳。非 from 非 to 的值拒（防御：端点对与
 /// 命中值失配的形态保持回落）。NaN eased（退化 bezier 参数）双臂皆 false →
 /// 拒（保持回落零回归方向）。
+/// 刀 k169：content-visibility hidden 跨界对按 css-contain-2 §4.1 例外全域
+/// 一致性采纳——tick 输出（开区间恒非 hidden 值、端点域钳回端点）与
+/// [`crate::animation::content_visibility_interp_value`] 恒等即采纳，不经
+/// 0.5 半边界。同侧对（auto↔visible）不入门，维持下方离散翻转判定。
+/// <https://drafts.csswg.org/css-contain-2/#content-visibility-animation>
 fn flip_eased_adopts(from: &str, to: &str, value: &str, prog: f64, timing: &TimingFunctionValue) -> bool {
+    if (from.trim() == "hidden") != (to.trim() == "hidden") {
+        let eased = apply_timing_function(prog, timing);
+        return value.trim() == crate::animation::content_visibility_interp_value(from, to, eased).trim();
+    }
     if value == to {
         if to == from {
             // 恒值动画：任何进度期望值恒同（spec 常值），无条件采纳。
@@ -404,6 +568,18 @@ fn flip_eased_adopts(from: &str, to: &str, value: &str, prog: f64, timing: &Timi
 #[allow(dead_code)]
 pub(crate) static FLIP_EASED_ADOPT_MARKER: &str = "zw-easing-flip-adopt-2026-11-15";
 
+/// KC-5-r5 K-fold face provenance 标记（A/B strings 抽验 b1 装载面；同上防线，
+/// 测试引用保存活零运行时成本）。
+#[allow(dead_code)]
+pub(crate) static KFOLD_R5_MARKER: &str = "zw-kfold-r5-consult-2026-11-23";
+
+/// kc5r86 flip 端点偏移集合成员门＋选择器归侧 face provenance 标记（`#[used]`
+/// static [u8;N] 防 release DCE——r82 先例：未引用 `&str`/pub const 被链接期剥
+/// 离；A/B strings 抽验 b1 装载面，测试引用保存活零运行时成本）。
+#[used]
+#[allow(dead_code)]
+static FLIP_ORDERLESS_R86_MARKER: [u8; 28] = *b"zw-flip-orderless-2026-11-24";
+
 /// 插值串规范化：施加到基样式 clone 后过 gCS 序列化器——与期望元素（测试侧
 /// inline 设值读 gCS）同通道，格式一致由构造保证（"0.5000" → "0.5"）。序列化
 /// 无变化两种形态都返 None 回落既有 gCS 通道（零回归方向）：
@@ -411,7 +587,50 @@ pub(crate) static FLIP_EASED_ADOPT_MARKER: &str = "zw-easing-flip-adopt-2026-11-
 ///    font-variant-ligatures 期望 "" 对 raw 透传裸串 = REGRESSED 伪源）；
 /// ② 施加后序列化恒等（动画值 ≡ 基值，回落同一序列化结果语义不变）。
 /// A/B 定谳 2026-11-15：raw 透传臂在端点钳制形态（p≥1）撞空串期望。
-pub(super) fn canonicalize(prop: &str, raw: &str, base: &ComputedStyle, sibling: Option<(u64, u64)>) -> Option<String> {
+pub(crate) fn canonicalize(prop: &str, raw: &str, base: &ComputedStyle, sibling: Option<(u64, u64)>) -> Option<String> {
+    // KC-5-r5 K-fold（wptfyi-css，2026-11-23）：sizing 关键字端点透传——width/
+    // height 套 apply+串化往返产错值串（Stretch 槽串化塌 "0px"、bare fit-content
+    // 落 MaxContent 槽错映射），而 expected 侧为参考元素静态 used-value 折叠 px
+    //（CSSOM-1 §resolved value width/height 特例）→ 字面/错值串恒 F（r3 interp
+    // 族 327 P2F 根因）。透传关键字原串交 gCS 读点假想值折叠
+    //（[`super::computed_style_cache::fold_consult_for_selector`]），折叠失配
+    // 回落 echo 静态通道。min/max 族不进本门：resolved value = computed 字面，
+    // apply+串化既有行为正确（r3/r4 双侧零红）。
+    // https://drafts.csswg.org/css-sizing-3/#width-resolution
+    if matches!(prop, "width" | "height") && super::computed_style_cache::is_foldable_sizing_keyword(raw) {
+        return Some(raw.trim().to_ascii_lowercase());
+    }
+    // k180 定谳（r2/r3 电池 + 切片 r4/r5/r6 家族账五证，2026-11-30）：calc-size
+    // 的 apply+串化路径可信域 = 单层 + 基 ∈ {any, 纯 px/% 字面} + 表达式 ∈
+    // {`size` 字面, 纯字面}——r2 (kw/lp→any) 族 PF=0、probe2 at(1) 50px、b0
+    // `calc-size(50px, size)`→50px 实证；kw 基依赖布局语境串化错值（切片 36
+    // 条 stretch→calc-size(auto,size) got 0px/50px/150px）、复杂表达式串化产
+    // 碎片串（r5 WAAPI at(1) got "calc ( 3 % + 74px + 17px )"）、嵌套形（r2
+    // 嵌套族 PF=22）→ None 回落级联静态。fold 端点对消费端三门另见
+    // [`super::computed_style_cache::fold_sizing_pair_px`]。
+    // https://drafts.csswg.org/css-values-5/#calc-size
+    if matches!(prop, "width" | "height") && super::computed_style_cache::is_calc_size_form(raw) {
+        let s = raw.trim().to_ascii_lowercase();
+        let literal_ok = s.is_ascii()
+            && s.matches("calc-size(").count() == 1
+            && s.ends_with(')')
+            && !s.contains("calc(")
+            && s["calc-size(".len()..s.len() - 1]
+                .split_once(',')
+                .is_some_and(|(basis, expr)| {
+                    let basis = basis.trim();
+                    let basis_ok = basis == "any"
+                        || basis
+                            .strip_suffix("px")
+                            .is_some_and(|n| n.trim().parse::<f64>().is_ok())
+                        || basis.strip_suffix('%').is_some_and(|n| n.trim().parse::<f64>().is_ok());
+                    let expr = expr.trim();
+                    basis_ok && (expr == "size" || (!expr.contains("size") && !expr.contains("calc(")))
+                });
+        if !literal_ok {
+            return None;
+        }
+    }
     let mut tmp = base.clone();
     let ser0 = serialize_computed_property_with_sibling(&tmp, prop, sibling);
     AnimationClock::apply_to_computed_style(
@@ -576,6 +795,78 @@ mod tests {
     fn test_boundary_half_to_side() {
         assert!(!flip_eased_adopts("a", "b", "a", 0.5, &TimingFunctionValue::Linear));
         assert!(flip_eased_adopts("a", "b", "b", 0.5, &TimingFunctionValue::Linear));
+    }
+
+    /// 刀 k169（css-contain-2 §4.1）：content-visibility hidden 跨界对全域按
+    /// 非 hidden 值一致性采纳——开区间两侧（eased 0.9 命 from 侧 'visible'、
+    /// eased 0.1 命 to 侧 'visible'）皆采纳；端点域（eased 0 命 from、eased 1
+    /// 命 to）采纳；非端点值拒。同侧对（auto↔visible）不入门维持离散判定。
+    #[test]
+    fn test_content_visibility_cross_pair_full_domain_adoption() {
+        use crate::animation::content_visibility_interp_value;
+        // 开区间恒非 hidden（页 A@0.9 / B@0.1 异形键）。
+        assert!(flip_eased_adopts(
+            "visible",
+            "hidden",
+            "visible",
+            0.9,
+            &TimingFunctionValue::Linear
+        ));
+        assert!(flip_eased_adopts(
+            "hidden",
+            "visible",
+            "visible",
+            0.1,
+            &TimingFunctionValue::Linear
+        ));
+        // 端点域钳回端点。
+        assert!(flip_eased_adopts(
+            "hidden",
+            "visible",
+            "hidden",
+            0.0,
+            &TimingFunctionValue::Linear
+        ));
+        assert!(flip_eased_adopts(
+            "visible",
+            "hidden",
+            "hidden",
+            1.0,
+            &TimingFunctionValue::Linear
+        ));
+        // 非端点值拒（防御面）。
+        assert!(!flip_eased_adopts(
+            "visible",
+            "hidden",
+            "auto",
+            0.9,
+            &TimingFunctionValue::Linear
+        ));
+        // 同侧对不入门（auto↔visible 维持 0.5 翻转：0.9 命 'auto' 拒）。
+        assert!(!flip_eased_adopts(
+            "auto",
+            "visible",
+            "auto",
+            0.9,
+            &TimingFunctionValue::Linear
+        ));
+        assert!(flip_eased_adopts(
+            "auto",
+            "visible",
+            "visible",
+            0.9,
+            &TimingFunctionValue::Linear
+        ));
+        // 恒值 hidden 动画两侧一致恒采纳（既有恒值门不因新臂改变）。
+        assert!(flip_eased_adopts(
+            "hidden",
+            "hidden",
+            "hidden",
+            0.5,
+            &TimingFunctionValue::Linear
+        ));
+        // 期望值单源对账（与 interpolate 臂恒等）。
+        assert_eq!(content_visibility_interp_value("visible", "hidden", 0.9), "visible");
     }
 
     /// step-end：开区间 eased 钳 0 → 只认 from；step-start 钳 1 → 只认 to。

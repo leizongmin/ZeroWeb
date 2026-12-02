@@ -104,6 +104,14 @@
   //（NOT_SUPPORTED_ERR——part06 createEvent map 不入此 type）。
   // https://html.spec.whatwg.org/multipage/media.html#the-trackevent-interface
   function TrackEvent(type, options) {
+    // [[Call]] face（WebIDL es-interface-call；idlharness "interface object didn't throw
+    // TypeError when called as a function" 断言面）：call 形必须 TypeError，且不得触发
+    // 惰性补链（无 new 调用换 prototype 会以 plain 赋值 constructor（enumerable）污染
+    // 后续 constructor 断言——k123 实证：part18 ctor 链后修使 existence 测试首次推进到
+    // [[Call]] 检查而暴露）。
+    if (!(this instanceof TrackEvent)) {
+      throw new TypeError("Constructor TrackEvent requires 'new'");
+    }
     // prototype 惰性链接：本 part 装载早于 part05 的 globalThis.Event 定义（shim 拼接序），
     // 装载期链接会落 Object.prototype（instanceof Event 断言失败）——首次构造时补链一次。
     var _teProto = TrackEvent.prototype;
@@ -162,14 +170,14 @@
       var _exposed = (target._zwHolder && target._zwHolder.self) || target;
       var _oldTarget = ev.target, _oldCur = ev.currentTarget, _oldPhase = ev.eventPhase;
       try {
-        if (ev) { ev.target = _exposed; ev.currentTarget = _exposed; ev.eventPhase = 2; }
+        if (ev) { _zwEvSetM(ev, 'target', _exposed); _zwEvSetM(ev, 'currentTarget', _exposed); _zwEvSetM(ev, 'eventPhase', 2); }
         for (var j = 0; j < snapshot.length; j++) {
           if (typeof snapshot[j] === 'function') { try { snapshot[j].call(target, ev); } catch (_eCe) {} }
         }
         var h = target['on' + type];
         if (typeof h === 'function') { try { h.call(target, ev); } catch (_eCh) {} }
       } finally {
-        if (ev) { ev.target = _oldTarget; ev.currentTarget = _oldCur; ev.eventPhase = _oldPhase; }
+        if (ev) { _zwEvSetM(ev, 'target', _oldTarget); _zwEvSetM(ev, 'currentTarget', _oldCur); _zwEvSetM(ev, 'eventPhase', _oldPhase); }
       }
       return true;
     };
@@ -515,6 +523,10 @@
   globalThis._zwSyncListHolder = function (holder) {
     var arr = holder.arr, target = holder.target;
     for (var i = 0; i < arr.length; i++) target[i] = arr[i];
+    // k124b：TextTrackList/CueList 原型挂载 readonly length accessor（part18 k124）后，
+    // 普通赋值被吞（own 槽不落）且读面回落 route 缺省 0——增量同步与收缩清理都失准。
+    // own 先立（写+后续读走 own），收缩清理按真实长度。
+    globalThis._zwOwnDef(target, 'length', arr.length);
     for (var j = arr.length; j < target.length; j++) delete target[j];
     target.length = arr.length;
   };
@@ -619,6 +631,7 @@
     // HTMLTrackElement 与其 TextTrack 的事件转发面）。
     track._zwOwnerEl = ownerEl || null;
     track.kind = String(kind);
+    globalThis._zwOwnDef(track, 'kind', String(kind)); // k124b：宿主原型 readonly accessor 赋值丢弃兜底
     // label/language：关联元素时实时反射（getter 读 attr——track.label='baz' /
     // removeAttribute('label') 同步面）；addTextTrack 产物固定初值。
     Object.defineProperty(track, 'label', {
@@ -899,6 +912,9 @@
   function _zwMediaError(code, message) {
     var error = Object.create(globalThis.MediaError.prototype);
     error.code = Number(code) || 0; error.message = String(message || '');
+    // k124b：宿主原型 readonly accessor 赋值丢弃兜底（code/message 实例载荷）
+    globalThis._zwOwnDef(error, 'code', Number(code) || 0);
+    globalThis._zwOwnDef(error, 'message', String(message || ''));
     return error;
   }
 
@@ -937,7 +953,41 @@
   globalThis.alert = globalThis.alert || function alert(_message) { _zwEvtModalAt = _perfNow(); };
   globalThis.confirm = globalThis.confirm || function confirm(_message) { _zwEvtModalAt = _perfNow(); return false; };
   globalThis.prompt = globalThis.prompt || function prompt(_message, _defaultValue) { _zwEvtModalAt = _perfNow(); return null; };
-  globalThis.open = globalThis.open || function open(_url, _target, _features) { return null; };
+  // 刀109' Face C（wptfyi-dom，remove-and-adopt-thcrash）：window.open() headless
+  // 近似升级——about:blank 伴生窗口最小面替代 R2979 的纯 null（popup-blocked 语义
+  // 使 open() 返 null，用例断言 `popup.document` 面直接 TypeError）。文档取
+  // createHTMLDocument（R81 工厂自带 head+body，跨文档 appendChild 采纳链把主文档
+  // body 移入——ownerDocument 翻转断言面）；opener/closed/close/focus/blur 最小面。
+  // target/features/导航/location/视觉视口均缺（FIXME：按语料消费面渐进补齐——
+  // 惰性工厂运行时取，本段装载序早于 document 全量面）。headless 无用户手势 →
+  // 无真窗口系统面，弹窗不装载 URL（url 参数忽略——about:blank 语义）。
+  // https://html.spec.whatwg.org/multipage/#api-for-created-windows
+  globalThis.open = globalThis.open || function open(_url, _target, _features) {
+    try {
+      var _zwOpenDoc = null;
+      var _zwOpenImpl = globalThis.document && globalThis.document.implementation;
+      if (_zwOpenImpl && typeof _zwOpenImpl.createHTMLDocument === 'function') {
+        _zwOpenDoc = _zwOpenImpl.createHTMLDocument('');
+        if (_zwOpenDoc && !_zwOpenDoc.body) {
+          var _zwOpenBody = _zwOpenDoc.createElement('body');
+          if (_zwOpenBody && _zwOpenDoc.documentElement) _zwOpenDoc.documentElement.appendChild(_zwOpenBody);
+        }
+      }
+      if (!_zwOpenDoc) return null;
+      var _zwOpenWin = {
+        document: _zwOpenDoc,
+        opener: globalThis,
+        closed: false,
+        close: function () { this.closed = true; },
+        focus: function () {},
+        blur: function () {}
+      };
+      try { _zwOpenDoc.defaultView = _zwOpenWin; } catch (_eOpenDv) {}
+      return _zwOpenWin;
+    } catch (_eOpen) {
+      return null;
+    }
+  };
   // window.print() / window.stop()（R3246）—— HTML §4.5.6 / Window 接口
   //（https://html.spec.whatwg.org/multipage/window-object.html#dom-print / #dom-stop）。
   // print：提示用户打印页面（headless 无打印机 → no-op；不抛）。stop：中止文档加载（headless JS 执行时
@@ -2204,17 +2254,31 @@
 
   // atob/btoa——Base64 编解码（Web 平台高频：data: URL / JWT / 二进制载荷）。纯 JS（ZW 无 base64
   // crate 在 engine，复用 fetch _b64decode 同款算法）。btoa 对 >255（非 Latin-1）抛 InvalidCharacterError
-  // DOMException（spec，R2776 升级自裸 Error）；atob 容错（忽略空白/padding，best-effort）。多字节 UTF-8
-  // base64 为已知限制（返 Latin-1）。
+  // DOMException（spec，R2776 升级自裸 Error）；刀104（wptfyi-html，2026-11-30）：globalThis 优先
+  //（R126/R384 wrong-global 同款教训——native 叠加路径下词法裸名落 shim 闭包构造器，
+  // assert_throws_dom 按 e.constructor === self.DOMException 比对，base64.any >255 案全 wrong-global）。
+  // atob＝forgiving-base64 decode 严格化（刀104；infra spec
+  // https://infra.spec.whatwg.org/#forgiving-base64-decode，替换旧 best-effort——WPT base64.any
+  // 380T 语料钉面：① ASCII 空白剥离仅 \t\n\f\r 空格（\v/　/\xa0 等不剥＝字母表外 failure）；
+  // ② 末尾恰 1-2 个 '=' 且剥离后长度为 4 的倍数才去除（≥3 个 '=' 不去，经字母表校验 failure）；
+  // ③ 长度 mod 4 == 1 failure；④ 字母表外字符（含任何残留 '='）failure；⑤ 末位量子多余位丢弃
+  //（'YR' 解出 'a'）。内部调用面（SRI/base64url/data: 解码）全 try/catch 包裹＝严格化零回归。
+  // 多字节 UTF-8 base64 为已知限制（返 Latin-1）。
   var _b64ch = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
   var _b64lut = (function () { var l = {}; for (var i = 0; i < 64; i++) l[_b64ch[i]] = i; return l; })();
+  // DOMException 构造器取用（刀104）：globalThis 优先（native 叠加路径 = 原生构造器），
+  // 裸名仅作 globalThis 未装时的回落（part02 R384 / part05 _throwDom 同款）。
+  function _zwB64DomException(msg) {
+    var Ctor = globalThis.DOMException || DOMException;
+    return new Ctor(msg, 'InvalidCharacterError');
+  }
   globalThis.btoa = function (s) {
     s = String(s);
     var out = '';
     for (var i = 0; i < s.length; i += 3) {
       var b1 = s.charCodeAt(i), b2 = s.charCodeAt(i + 1), b3 = s.charCodeAt(i + 2);
       if (b1 > 255 || b2 > 255 || b3 > 255)
-        throw new DOMException('The string to be encoded contains characters outside of the Latin1 range.', 'InvalidCharacterError');
+        throw _zwB64DomException('The string to be encoded contains characters outside of the Latin1 range.');
       out += _b64ch[b1 >> 2];
       out += _b64ch[((b1 & 3) << 4) | (isNaN(b2) ? 0 : b2 >> 4)];
       out += isNaN(b2) ? '=' : _b64ch[((b2 & 15) << 2) | (isNaN(b3) ? 0 : b3 >> 6)];
@@ -2223,14 +2287,22 @@
     return out;
   };
   globalThis.atob = function (s) {
-    s = String(s).replace(/\s+/g, '').replace(/=+$/, '');
-    var out = '';
-    for (var i = 0; i < s.length; i += 4) {
-      var b0 = _b64lut[s[i]] || 0, b1 = _b64lut[s[i + 1]] || 0;
-      var b2 = _b64lut[s[i + 2]], b3 = _b64lut[s[i + 3]];
-      out += String.fromCharCode((b0 << 2) | (b1 >> 4));
-      if (s[i + 2] !== undefined) out += String.fromCharCode(((b1 & 15) << 4) | ((b2 || 0) >> 2));
-      if (s[i + 3] !== undefined) out += String.fromCharCode((((b2 || 0) & 3) << 6) | (b3 || 0));
+    // ① 剥 ASCII 空白（spec 集合＝TAB/LF/FF/CR/SPACE；JS \s 含 \v 与 Unicode 空白，不可用）。
+    s = String(s).replace(/[\t\n\f\r ]/g, '');
+    // ② 末尾恰 1-2 个 '=' 且长度为 4 的倍数才去除。
+    var n = s.length, pad = 0;
+    if (n % 4 === 0 && s.charAt(n - 1) === '=') pad = (s.charAt(n - 2) === '=') ? 2 : 1;
+    if (pad) s = s.slice(0, n - pad);
+    // ③ 长度 mod 4 == 1 failure。
+    if (s.length % 4 === 1) throw _zwB64DomException('Invalid base64 input.');
+    // ④⑤ 逐 6 位累积解码：字母表外字符（含残留 '='）failure；末位量子多余位丢弃。
+    var out = '', buf = 0, bits = 0;
+    for (var i = 0; i < s.length; i++) {
+      var v = _b64lut[s[i]];
+      if (v === undefined) throw _zwB64DomException('Invalid base64 input.');
+      buf = (buf << 6) | v;
+      bits += 6;
+      if (bits >= 8) { bits -= 8; out += String.fromCharCode((buf >> bits) & 0xff); }
     }
     return out;
   };

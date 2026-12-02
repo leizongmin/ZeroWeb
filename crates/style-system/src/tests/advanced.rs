@@ -21,6 +21,7 @@ fn test_layer_unlayered_beats_layered() {
                         value: "blue".to_string(),
                         important: false,
                     }],
+                    apply_expanded: false,
                 })],
             }),
             Rule::Style(StyleRule {
@@ -30,6 +31,7 @@ fn test_layer_unlayered_beats_layered() {
                     value: "red".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             }),
         ],
     }];
@@ -58,6 +60,7 @@ fn test_layer_later_beats_earlier() {
                         value: "red".to_string(),
                         important: false,
                     }],
+                    apply_expanded: false,
                 })],
             }),
             Rule::Layer(zero_css_parser::ast::LayerRule {
@@ -69,6 +72,7 @@ fn test_layer_later_beats_earlier() {
                         value: "green".to_string(),
                         important: false,
                     }],
+                    apply_expanded: false,
                 })],
             }),
         ],
@@ -98,6 +102,7 @@ fn test_layer_specificity_within_same_layer() {
                         value: "red".to_string(),
                         important: false,
                     }],
+                    apply_expanded: false,
                 }),
                 // #main { color: blue; } — 高特异性
                 Rule::Style(StyleRule {
@@ -117,6 +122,7 @@ fn test_layer_specificity_within_same_layer() {
                         value: "blue".to_string(),
                         important: false,
                     }],
+                    apply_expanded: false,
                 }),
             ],
         })],
@@ -145,6 +151,7 @@ fn test_layer_important_beats_normal() {
                         value: "blue".to_string(),
                         important: true,
                     }],
+                    apply_expanded: false,
                 })],
             }),
             Rule::Style(StyleRule {
@@ -154,6 +161,7 @@ fn test_layer_important_beats_normal() {
                     value: "red".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             }),
         ],
     }];
@@ -189,6 +197,7 @@ fn test_grid_column_start_end_end_to_end() {
                     important: false,
                 },
             ],
+            apply_expanded: false,
         })],
     }];
 
@@ -225,6 +234,7 @@ fn test_grid_row_start_end_end_to_end() {
                     important: false,
                 },
             ],
+            apply_expanded: false,
         })],
     }];
 
@@ -254,6 +264,7 @@ fn test_grid_area_shorthand_end_to_end() {
                 value: "1 / 2 / 3 / 4".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     }];
 
@@ -298,6 +309,7 @@ fn test_grid_span_placement_end_to_end() {
                     important: false,
                 },
             ],
+            apply_expanded: false,
         })],
     }];
 
@@ -337,6 +349,7 @@ fn test_grid_span_keyword_is_case_insensitive_end_to_end() {
                     important: false,
                 },
             ],
+            apply_expanded: false,
         })],
     }];
 
@@ -372,6 +385,7 @@ fn test_grid_negative_line_numbers_end_to_end() {
                 value: "-1".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     }];
 
@@ -397,6 +411,7 @@ fn test_transition_duration_end_to_end() {
                 value: "opacity 0.5s ease 0.1s".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     }];
 
@@ -421,6 +436,7 @@ fn test_animation_direction_values_end_to_end() {
                 value: "fadeIn 1s linear infinite alternate".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     }];
 
@@ -444,6 +460,7 @@ fn test_animation_fill_mode_forwards_end_to_end() {
                 value: "slideUp 0.3s ease forwards".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     }];
 
@@ -466,6 +483,7 @@ fn test_animation_play_state_paused_end_to_end() {
                 value: "spin 2s linear paused".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     }];
 
@@ -488,6 +506,7 @@ fn test_flex_shorthand_end_to_end() {
                 value: "2 1 100px".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     }];
 
@@ -511,6 +530,7 @@ fn test_transform_end_to_end() {
                 value: "translateX(10px)".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     }];
 
@@ -543,6 +563,7 @@ fn test_custom_property_with_color_end_to_end() {
                     important: false,
                 },
             ],
+            apply_expanded: false,
         })],
     }];
 
@@ -572,6 +593,7 @@ fn test_var_resolution_in_pipeline() {
                     important: false,
                 },
             ],
+            apply_expanded: false,
         })],
     }];
 
@@ -602,6 +624,7 @@ fn test_var_function_name_case_insensitive_in_pipeline() {
                     important: false,
                 },
             ],
+            apply_expanded: false,
         })],
     }];
 
@@ -624,6 +647,7 @@ fn test_env_function_name_case_insensitive_in_pipeline() {
                 value: "ENV(safe-area-inset-top)".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     }];
 
@@ -646,6 +670,7 @@ fn test_var_fallback_in_pipeline() {
                 value: "var(--undefined, blue)".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     }];
 
@@ -668,6 +693,7 @@ fn test_var_invalid_custom_property_name_in_pipeline() {
                 value: "var(color, blue)".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     }];
 
@@ -697,6 +723,7 @@ fn test_var_resolution_width_length() {
                     important: false,
                 },
             ],
+            apply_expanded: false,
         })],
     }];
 
@@ -731,6 +758,7 @@ fn test_var_nested_resolution() {
                     important: false,
                 },
             ],
+            apply_expanded: false,
         })],
     }];
 
@@ -755,6 +783,7 @@ fn test_calc_width_e2e() {
                 value: "calc(100px + 50px)".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     }];
 
@@ -778,6 +807,7 @@ fn test_min_width_e2e() {
                 value: "min(200px, 100px)".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     }];
 
@@ -800,6 +830,7 @@ fn test_max_height_e2e() {
                 value: "max(50px, 120px)".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     }];
 
@@ -822,6 +853,7 @@ fn test_clamp_margin_e2e() {
                 value: "clamp(10px, 50px, 100px)".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     }];
 
@@ -845,6 +877,7 @@ fn test_calc_nested_min_padding_e2e() {
                 value: "calc(min(30px, 20px) + 10px)".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     }];
 
@@ -875,6 +908,7 @@ fn test_calc_em_width_e2e() {
                     important: false,
                 },
             ],
+            apply_expanded: false,
         })],
     }];
 
@@ -900,6 +934,7 @@ fn test_aspect_ratio_number() {
                 value: "1.5".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     }];
 
@@ -922,6 +957,7 @@ fn test_aspect_ratio_slash_syntax() {
                 value: "16 / 9".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     }];
 
@@ -945,6 +981,7 @@ fn test_aspect_ratio_auto() {
                 value: "auto".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     }];
 
@@ -963,12 +1000,61 @@ fn test_aspect_ratio_default() {
         rules: vec![Rule::Style(StyleRule {
             selectors: vec![make_tag_selector("div")],
             declarations: vec![],
+            apply_expanded: false,
         })],
     }];
 
     let styles = sys.compute_styles(&doc, &stylesheets);
     let div_style = styles.get(&div).expect("div should have style");
     assert_eq!(div_style.aspect_ratio, None);
+}
+
+/// kc5r100 刀 β P06：解析声明分量原形 (w, h) 随合并值一并存储（串化保形
+/// `3 / 9` 不折算 `0.3333 / 1`）；bare 数值落 (v, 1)；auto 清分量。
+#[test]
+fn test_aspect_ratio_wh_components() {
+    let (doc, _html, _body, div, _p) = make_test_dom();
+    let mut sys = StyleSystem::new();
+
+    let decl = |v: &str| Stylesheet {
+        rules: vec![Rule::Style(StyleRule {
+            selectors: vec![make_tag_selector("div")],
+            declarations: vec![Declaration {
+                property: "aspect-ratio".to_string(),
+                value: v.to_string(),
+                important: false,
+            }],
+            apply_expanded: false,
+        })],
+    };
+
+    let styles = sys.compute_styles(&doc, &[decl("3 / 9")]);
+    let div_style = styles.get(&div).expect("div should have style");
+    assert_eq!(div_style.aspect_ratio_wh, Some((3.0, 9.0)));
+
+    let styles = sys.compute_styles(&doc, &[decl("2.5")]);
+    let div_style = styles.get(&div).expect("div should have style");
+    assert_eq!(div_style.aspect_ratio_wh, Some((2.5, 1.0)));
+
+    let styles = sys.compute_styles(&doc, &[decl("auto")]);
+    let div_style = styles.get(&div).expect("div should have style");
+    assert_eq!(div_style.aspect_ratio_wh, None);
+    assert!(div_style.aspect_ratio_auto);
+
+    // 刀 k209（css-sizing-4 computed 值 + aspect-ratio-computed 语料 4F）：零分量
+    // 退化比保分量原形——wh 槽 Some 供 gCS 串化 "0 / 9"/"auto 0 / 1"；布局槽
+    // aspect_ratio 保持 None（R3797 taffy NaN/∞ 污染防线，content-based sizing）。
+    let styles = sys.compute_styles(&doc, &[decl("0 / 9")]);
+    let div_style = styles.get(&div).expect("div should have style");
+    assert_eq!(div_style.aspect_ratio_wh, Some((0.0, 9.0)));
+    assert_eq!(div_style.aspect_ratio, None);
+    assert!(!div_style.aspect_ratio_auto);
+
+    let styles = sys.compute_styles(&doc, &[decl("0 auto")]);
+    let div_style = styles.get(&div).expect("div should have style");
+    assert_eq!(div_style.aspect_ratio_wh, Some((0.0, 1.0)));
+    assert_eq!(div_style.aspect_ratio, None);
+    assert!(div_style.aspect_ratio_auto);
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -989,6 +1075,7 @@ fn test_cursor_inheritance() {
                 value: "pointer".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     }];
 
@@ -1012,6 +1099,7 @@ fn test_opacity_inheritance() {
                 value: "0.5".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     }];
 
@@ -1035,6 +1123,7 @@ fn test_transition_property_none() {
                 value: "none".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     }];
 
@@ -1058,6 +1147,7 @@ fn test_animation_name_none() {
                 value: "none".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     }];
 
@@ -1094,6 +1184,7 @@ fn test_box_sizing_effect_on_width() {
                     important: false,
                 },
             ],
+            apply_expanded: false,
         })],
     }];
 
@@ -1122,6 +1213,7 @@ fn test_multiple_transform_functions() {
                 value: "translateX(10px) rotate(45deg)".to_string(),
                 important: false,
             }],
+            apply_expanded: false,
         })],
     }];
 
@@ -1171,6 +1263,7 @@ fn test_layer_ordering_specificity() {
                         value: "red".to_string(),
                         important: false,
                     }],
+                    apply_expanded: false,
                 })],
             }),
             // @layer theme — color: green（同特异性，后层胜出）
@@ -1183,6 +1276,7 @@ fn test_layer_ordering_specificity() {
                         value: "green".to_string(),
                         important: false,
                     }],
+                    apply_expanded: false,
                 })],
             }),
         ],
@@ -1228,6 +1322,7 @@ fn test_unlayered_overrides_layered() {
                         value: "blue".to_string(),
                         important: false,
                     }],
+                    apply_expanded: false,
                 })],
             }),
             // 未分层 — div { color: red }，低特异性但未分层
@@ -1238,6 +1333,7 @@ fn test_unlayered_overrides_layered() {
                     value: "red".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             }),
         ],
     }];
@@ -1270,6 +1366,7 @@ fn test_important_overrides_layer_order() {
                         value: "blue".to_string(),
                         important: true,
                     }],
+                    apply_expanded: false,
                 })],
             }),
             // @layer theme — color: green（后层但 normal）
@@ -1282,6 +1379,7 @@ fn test_important_overrides_layer_order() {
                         value: "green".to_string(),
                         important: false,
                     }],
+                    apply_expanded: false,
                 })],
             }),
         ],
@@ -1351,6 +1449,7 @@ fn test_cascade_specificity_order() {
                     value: "purple".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             }),
             Rule::Style(StyleRule {
                 selectors: vec![make_tag_selector("div")],
@@ -1359,6 +1458,7 @@ fn test_cascade_specificity_order() {
                     value: "red".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             }),
             Rule::Style(StyleRule {
                 selectors: vec![class_sel],
@@ -1367,6 +1467,7 @@ fn test_cascade_specificity_order() {
                     value: "yellow".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             }),
             Rule::Style(StyleRule {
                 selectors: vec![id_sel],
@@ -1375,6 +1476,7 @@ fn test_cascade_specificity_order() {
                     value: "blue".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             }),
         ],
     }];
@@ -1404,6 +1506,7 @@ fn test_cascade_specificity_order() {
                     value: "purple".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             }),
             Rule::Style(StyleRule {
                 selectors: vec![make_tag_selector("div")],
@@ -1412,6 +1515,7 @@ fn test_cascade_specificity_order() {
                     value: "red".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             }),
         ],
     }];
@@ -1442,6 +1546,7 @@ fn test_cascade_importance_order() {
                     value: "blue".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             }),
             // !important 声明 — color: red
             Rule::Style(StyleRule {
@@ -1451,6 +1556,7 @@ fn test_cascade_importance_order() {
                     value: "red".to_string(),
                     important: true,
                 }],
+                apply_expanded: false,
             }),
         ],
     }];
@@ -1471,6 +1577,7 @@ fn test_cascade_importance_order() {
                     value: "green".to_string(),
                     important: true,
                 }],
+                apply_expanded: false,
             }),
             // normal 在后 — color: blue
             Rule::Style(StyleRule {
@@ -1480,6 +1587,7 @@ fn test_cascade_importance_order() {
                     value: "blue".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             }),
         ],
     }];
@@ -1510,6 +1618,7 @@ fn test_cascade_origin_order() {
                     value: "red".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             }),
             // 第二个声明 — color: green
             Rule::Style(StyleRule {
@@ -1519,6 +1628,7 @@ fn test_cascade_origin_order() {
                     value: "green".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             }),
             // 第三个声明 — color: blue（最后出现）
             Rule::Style(StyleRule {
@@ -1528,6 +1638,7 @@ fn test_cascade_origin_order() {
                     value: "blue".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             }),
         ],
     }];
@@ -1548,6 +1659,7 @@ fn test_cascade_origin_order() {
                     value: "red".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             })],
         },
         Stylesheet {
@@ -1558,6 +1670,7 @@ fn test_cascade_origin_order() {
                     value: "green".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             })],
         },
     ];
@@ -1599,6 +1712,7 @@ fn test_container_query_min_width_applies() {
         rules: vec![Rule::Container(zero_css_parser::ast::ContainerRule {
             name: None,
             condition: zero_css_parser::ast::ContainerCondition::Size(zero_css_parser::ast::ContainerSizeCondition {
+                range_text: None,
                 feature: "min-width".to_string(),
                 value: "400px".to_string(),
                 operator: None,
@@ -1613,6 +1727,7 @@ fn test_container_query_min_width_applies() {
                     value: "red".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             })],
         })],
     }];
@@ -1647,6 +1762,7 @@ fn test_container_query_min_width_not_applies() {
         rules: vec![Rule::Container(zero_css_parser::ast::ContainerRule {
             name: None,
             condition: zero_css_parser::ast::ContainerCondition::Size(zero_css_parser::ast::ContainerSizeCondition {
+                range_text: None,
                 feature: "min-width".to_string(),
                 value: "400px".to_string(),
                 operator: None,
@@ -1661,6 +1777,7 @@ fn test_container_query_min_width_not_applies() {
                     value: "red".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             })],
         })],
     }];
@@ -1693,6 +1810,7 @@ fn test_container_query_max_width() {
         rules: vec![Rule::Container(zero_css_parser::ast::ContainerRule {
             name: None,
             condition: zero_css_parser::ast::ContainerCondition::Size(zero_css_parser::ast::ContainerSizeCondition {
+                range_text: None,
                 feature: "max-width".to_string(),
                 value: "600px".to_string(),
                 operator: None,
@@ -1707,6 +1825,7 @@ fn test_container_query_max_width() {
                     value: "green".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             })],
         })],
     }];
@@ -1725,6 +1844,7 @@ fn test_container_query_range_syntax() {
         rules: vec![Rule::Container(zero_css_parser::ast::ContainerRule {
             name: None,
             condition: zero_css_parser::ast::ContainerCondition::Size(zero_css_parser::ast::ContainerSizeCondition {
+                range_text: None,
                 feature: "width".to_string(),
                 value: String::new(),
                 operator: None,
@@ -1739,6 +1859,7 @@ fn test_container_query_range_syntax() {
                     value: "blue".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             })],
         })],
     }];
@@ -1797,6 +1918,7 @@ fn test_container_query_no_context() {
         rules: vec![Rule::Container(zero_css_parser::ast::ContainerRule {
             name: None,
             condition: zero_css_parser::ast::ContainerCondition::Size(zero_css_parser::ast::ContainerSizeCondition {
+                range_text: None,
                 feature: "min-width".to_string(),
                 value: "400px".to_string(),
                 operator: None,
@@ -1811,6 +1933,7 @@ fn test_container_query_no_context() {
                     value: "red".to_string(),
                     important: false,
                 }],
+                apply_expanded: false,
             })],
         })],
     }];
@@ -1850,4 +1973,76 @@ fn test_container_units_resolve_against_chain_top() {
     let inner_style = styles.get(&inner).expect("inner has style");
     assert_eq!(inner_style.width, LengthValue::Px(40.0), "10cqw @ 400px 容器");
     assert_eq!(inner_style.height, LengthValue::Px(30.0), "10cqh @ 300px 容器");
+}
+
+// ── γ4/kc5r102：initial-value 不确定替换函数拒收编＋syntax 授权面 ──
+
+#[test]
+fn test_registered_property_random_initial_rejected() {
+    // initial-value 含 random() → descriptor invalid → 整条规则不注册
+    //（css-properties-values-api §initial-value computational independence；
+    // engine note_property_rule 同门）。窄门只 random 域：字面 initial
+    // 同形注册保持零触；syntax 授权面（γ1 typed <percentage> custom 槽
+    // 判据）入册。
+    let sheet = zero_css_parser::Parser::parse_stylesheet(
+        "@property --gamma4-bad { syntax: \"<number>\"; inherits: false; initial-value: random(1, 30); }",
+    );
+    let map = crate::collect_registered_properties([&sheet]);
+    assert!(!map.contains_key("--gamma4-bad"), "random initial 不得收编");
+    let sheet2 = zero_css_parser::Parser::parse_stylesheet(
+        "@property --gamma4-ok { syntax: \"<percentage>\"; inherits: true; initial-value: 3%; }",
+    );
+    let map = crate::collect_registered_properties([&sheet2]);
+    let rp = map.get("--gamma4-ok").expect("字面 initial 注册保持");
+    assert_eq!(rp.syntax.as_deref(), Some("<percentage>"), "syntax 授权面入册");
+}
+
+#[test]
+fn test_registered_property_transform_function_syntax_registered() {
+    // γ2 授权面：typed `<transform-function>` custom 入册（syntax 授权面
+    // 与 `<percentage>` 同判据池——级联站 pct_typed 槽开槽判据；语料全域
+    // 仅 random-computed 页 --transform-function 一处注册）。
+    let sheet = zero_css_parser::Parser::parse_stylesheet(
+        "@property --gamma2-tf { syntax: \"<transform-function>\"; inherits: true; initial-value: translate(3%); }",
+    );
+    let map = crate::collect_registered_properties([&sheet]);
+    let rp = map.get("--gamma2-tf").expect("transform-function 注册保持");
+    assert_eq!(rp.syntax.as_deref(), Some("<transform-function>"));
+}
+
+#[test]
+fn test_corner_prop_validate_random_leaf_sentinel_kc5r104() {
+    // 刀 δ（P10 corner supports 门）：corner_prop_validate 入口 random 叶
+    // SENTINEL 预替换——supports 门（decl_supported corner 臂）与写面
+    // corner 分派臂共享裁决单点；random-computed :441 键形
+    // `superellipse(random(3, 1))` SENTINEL 替换产物数字字面过文法。
+    use crate::property::apply::corner_prop_validate;
+    // integer 叶：替换产物文法 valid → 判真（哨兵 draw 值无关性）。
+    assert_eq!(
+        corner_prop_validate("corner-shape", "superellipse(random(3, 1))"),
+        Some(true)
+    );
+    // fixed 前缀叶：替换产物数字字面 → 判真。
+    assert_eq!(
+        corner_prop_validate("corner-shape", "superellipse(random(fixed 0.5, 3, 1))"),
+        Some(true)
+    );
+    // 非法参叶：替换 None（文法 fail-closed）→ 整拒。
+    assert_eq!(
+        corner_prop_validate("corner-shape", "superellipse(random(a, b))"),
+        Some(false)
+    );
+    // 非 random 文法拒零漂移锚。
+    assert_eq!(corner_prop_validate("corner-shape", "superellipse(bogus)"), Some(false));
+    // 数字字面基线锚（刀前已通形态）。
+    assert_eq!(corner_prop_validate("corner-shape", "superellipse(3)"), Some(true));
+    // 非 corner 名回落 None（通用臂消费）零漂移。
+    assert_eq!(corner_prop_validate("rotate", "random(1, 0)"), None);
+    // 域外名 random-item 形回落 None（gen1 首跑 P2F=6 防复发钉——词门
+    // 劫持非 corner 名误 Some(false)，judge G2 fail-stop 拦截后修）。
+    assert_eq!(
+        corner_prop_validate("width", "random-item(--x, var(--a), var(--b))"),
+        None
+    );
+    assert_eq!(corner_prop_validate("font-family", "random-item(auto, serif,)"), None);
 }

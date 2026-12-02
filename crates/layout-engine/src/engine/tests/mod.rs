@@ -1093,7 +1093,36 @@ mod r5510_table_row_backfill_invariant_tests;
 ///（calc-margins-flex），普通 px margin 口径不变。
 mod r5513_flex_calc_margin_intrinsic_tests;
 
+/// k210：替换元素 height:stretch 迁移真值（margin 扣减/frame 剥离/关键字迁移目标/indefinite 回退自然宽）。
+mod k210_replaced_stretch_tests;
+/// k214：abspos 块轴 content 关键字文本权威臂（height 覆写/min floor/max cap/域门跳过/measure 契约）。
+mod k214_abspos_keyword_tests;
+/// k218：替换元素关键字尺寸解析（stretch 交叉轴传递/definite 高宽关键字 transferred/indefinite 钳交叉）。
+mod k218_replaced_kw_sizes_tests;
+/// k225：stretch 块轴 per-edge margin 视零（按端装饰判/flow-root BFC/视零域 frame 扣除/竖排物理轴臂）。
+mod k225_stretch_per_edge_tests;
+/// k227：替换元素约束零消解真值（零 preferred/cap 窄臂 min 胜 max＋绿守卫）。
+mod k227_replaced_zero_constraint_tests;
+/// k228：替换叶循环 % 宽固有贡献（css-sizing-3 §5.1 循环百分比 attr 固有宽＋min/auto 绿守卫）。
+mod k228_replaced_cyclic_pct_tests;
+/// k231：intrinsic 语境关键字贡献真值（stretch 非 real length／max-content 定尺寸
+/// 双 walk／bare fit-content walk 基分域＋min-content 关键字绿守卫＋36 案矩阵）。
+mod k231_kw_contrib_tests;
+/// k232：abspos 替换叶裸 % 尺寸终解（css-sizing-3 §5.1 修形后重解＋§4.2 比传递＋恒等绿守卫）。
+mod k232_abspos_replaced_pct_tests;
+/// k235：kw-abspos H4 直子权威臂（css-sizing-3 §5.1 max/min_height 关键字
+/// content-origin 口径重测＋塌 0／content_top=0 恒等绿守卫）。
+mod k235_kw_abspos_cap_tests;
+/// k236：abspos AR 传递宽 frame 双计修真值钉（R5951 content-scale 契约＋臂①/③ floor 口径）。
+mod k236_ar_transfer_frame_tests;
 /// R5514（CSS2 §9.2.1.1 + §10.1）：inline 壳 CB 透明锚——R695 % 高 walk 不在
 /// display:inline 中间层 reset definite，链经壳时代写 px（004 案形 canvas 100×100）；
 /// plain 无壳形与 inline-block 块容器语义回归守卫。
 mod r5514_inline_cb_transparent_tests;
+mod r5515_grid_replaced_specified_pct_contribution_tests;
+mod r5518_inherit_fold_probe_tests;
+mod r5991_keyword_inline_block_kw_sizing_tests;
+/// k202：min/max-width 内容关键字钳制全域真值与 frame 口径（float/flex/block/abspos）。
+mod r5992_kw_min_max_width_domain_wide_tests;
+/// k203：width 槽裸 fit-content 公式真值（R5508 全域化到主槽，avail cap＋W_min 地板＋stf 父 gate）。
+mod r5993_width_slot_bare_fit_content_tests;

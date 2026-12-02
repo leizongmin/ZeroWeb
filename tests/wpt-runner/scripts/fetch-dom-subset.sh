@@ -107,6 +107,22 @@ fetch_raw "resources/testharnessreport.js"
 # dom 根共享 JS（dom/nodes 用例引用 ../constants.js / ../common.js）。
 fetch_raw "dom/constants.js"
 fetch_raw "dom/common.js"
+
+# 刀79（wptfyi-dom DC-2，2026-11-29）：dom/idlharness.{any,window}.js 接口面资产——
+# `idl_test(['dom','fullscreen'], ['html'])` 运行期 fetch('/interfaces/<id>.idl') 取 IDL、
+# META script 内联 /resources/{WebIDLParser,idlharness}.js 与 /common/subset-tests-by-key.js
+# （window 形 variant ?include/?exclude 按 location.search 过滤 idl_array）。
+# WebIDLParser.js 为 wpt build 期生成物（上游部署形 = resources/webidl2/lib/webidl2.js 的
+# webpack UMD dist，暴露 globalThis.WebIDL2）——webgl goal 99 先例同配方；interfaces/*.idl
+# 为 webref 提取生成物，repo 内存在按 pin rev 直拉（2026-10-22 用户裁决③同款补拉）。
+fetch_raw "resources/idlharness.js"
+fetch_raw "resources/webidl2/lib/webidl2.js"
+cp "${WPT_DATA}/resources/webidl2/lib/webidl2.js" "${WPT_DATA}/resources/WebIDLParser.js" \
+  || fetch_raw "resources/WebIDLParser.js"
+fetch_raw "common/subset-tests-by-key.js"
+for idl in dom html fullscreen; do
+  fetch_raw "interfaces/${idl}.idl"
+done
 # dom/events 共享 JS（js-dom R113：webkit-animation/transition 四用例引用
 # resources/prefixed-animation-event-tests.js——缺文件时 runner 报 script fetch failed）。
 fetch_raw "dom/events/resources/prefixed-animation-event-tests.js"
@@ -114,6 +130,13 @@ fetch_raw "dom/events/resources/prefixed-animation-event-tests.js"
 # 六用例引用 support/NodeList-static-length-tampered.js——fetch_dir_html 只列子目录顶层 .html/.js，
 # 不递归 support/；缺文件时六用例 "script fetch failed" 整簇 fail）。
 fetch_raw "dom/nodes/support/NodeList-static-length-tampered.js"
+# wptfyi-dom 刀56（2026-11-28）：dom/traversal/support/ 三件——assert-node.js 是 TreeWalker
+# 钉面页共享断言 helper（9 用例引用，缺文件时 "assert_node is not defined" 28F 整簇假败）；
+# cross-realm 两页经 iframe src 取 empty-document.html 与 -subframe.html（后者在 subframe
+# 全局定义包 parent.document.createNodeIterator 的 dummy-filter 代理函数）。
+fetch_raw "dom/traversal/support/assert-node.js"
+fetch_raw "dom/traversal/support/empty-document.html"
+fetch_raw "dom/traversal/support/TreeWalker-acceptNode-filter-cross-realm-null-browsing-context-subframe.html"
 # dom 根共享 /common/ 静态文档（js-dom R115：Document-createElement/case/createElementNS 等
 # ~750 subtest 经 <iframe src="/common/dummy.xml|.xhtml"> 取 XML/XHTML 文档——缺文件时
 # contentDocument 恒 undefined）。dummy.xml/xhtml 是最小静态文档，R115 iframe

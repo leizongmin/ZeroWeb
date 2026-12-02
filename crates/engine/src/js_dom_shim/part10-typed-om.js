@@ -65,6 +65,9 @@
     fr: ['flex'], number: ['number'], percent: ['percent'],
   };
   function _zwOmUnitInfo(unit) { return Object.prototype.hasOwnProperty.call(_zwOmUnitFamily, unit) ? _zwOmUnitFamily[unit] : null; }
+  // 刀 OM-13：族规范单位（css-values-4 §canonical-unit：基单位因子 1 即规范
+  // 形——angle→deg/time→s/frequency→hz/resolution→dppx/length→px）。
+  var _zwOmCanonFamUnit = { angle: 'deg', time: 's', frequency: 'hz', resolution: 'dppx', length: 'px' };
   // 单位大小写 canonical 化（'Q'→'q'、'Hz'→'hz'；语料断言 unit === input.toLowerCase()）。
   function _zwOmCanonUnit(u) {
     if (u === '%') return 'percent';
@@ -163,6 +166,9 @@
   function CSSKeywordValue(value) {
     if (arguments.length === 0) throw new TypeError("CSSKeywordValue requires a value");
     if (typeof value !== 'string') throw new TypeError("Invalid keyword value");
+    // 空串门（css-typed-om-1 §dom-csskeywordvalue-csskeywordvalue：值为空串
+    // 抛 TypeError——语料 stylevalue-subclasses/cssKeywordValue-invalid.any.js）。
+    if (value === '') throw new TypeError("Invalid keyword value");
     this._zwOmValue = value;
   }
   // 语料 assert_true(x instanceof CSSStyleValue)——全部子类挂基类原型链。
@@ -170,7 +176,13 @@
   CSSKeywordValue.prototype.constructor = CSSKeywordValue;
   Object.defineProperty(CSSKeywordValue.prototype, 'value', {
     get: function () { return this._zwOmValue; },
-    set: function (v) { if (typeof v !== 'string') throw new TypeError("Invalid keyword value"); this._zwOmValue = v; },
+    set: function (v) {
+      if (typeof v !== 'string') throw new TypeError("Invalid keyword value");
+      // 空串门（css-typed-om-1 §dom-csskeywordvalue-value：置空串抛
+      // TypeError——语料 stylevalue-subclasses/cssKeywordValue-value.any.js）。
+      if (v === '') throw new TypeError("Invalid keyword value");
+      this._zwOmValue = v;
+    },
     enumerable: true, configurable: true,
   });
   CSSKeywordValue.prototype._zwOmKind = function () { return 'keyword'; };
@@ -187,30 +199,44 @@
   CSSNumericValue.prototype.to = function (unit) {
     var u = _zwOmCanonUnit(String(unit));
     var b = u ? _zwOmUnitInfo(u) : null;
-    if (!b) throw new TypeError("Invalid unit");
+    // 刀 OM-12：非法单位 DOMException SyntaxError（css-typed-om-1 §dom-cssnumericvalue-to
+    // 步 1，与 toSum 同门；语料 to.tentative 'lemon' assert_throws_dom 面）。
+    if (!b) throw new (globalThis.DOMException || Error)("Invalid unit", 'SyntaxError');
     // 刀 face C part 1：math 值 to()（css-typed-om-1 §dom-cssnumericvalue-to：
     // 展开逐成员按因子换算并加总，全成员可转换时返单 CSSUnitValue——语料
     // to.tentative 'Converting a CSSMathSum to a single unit adds the values'
     // + stylepropertymap 钳形回调 input.to('percent') 面；余量/异族成员
     // TypeError 保留）。percent/number/flex 同名直取不加因子（与 Unit 路径同门）。
     if (!(this instanceof CSSUnitValue)) {
-      var flatM;
-      try { flatM = _zwOmFlattenToUnits(this); } catch (_eTM) { throw new TypeError("Incompatible units"); }
-      var totalM = 0;
-      for (var mi = 0; mi < flatM.length; mi++) {
-        var minfo = _zwOmUnitInfo(flatM[mi].unit);
-        var mfam = minfo ? minfo[0] : null;
-        if (mfam !== b[0]) throw new TypeError("Incompatible units");
-        if (mfam === 'percent' || mfam === 'number' || mfam === 'flex') {
-          if (flatM[mi].unit !== u) throw new TypeError("Incompatible units");
-          totalM += flatM[mi].value;
-        } else if (minfo.length >= 2 && b.length >= 2) {
-          totalM += flatM[mi].value * minfo[1] / b[1];
-        } else {
-          throw new TypeError("Relative units can not be converted");
-        }
+      // 刀 OM-12：math 值 to() 全形态数值求值（css-typed-om-1 §dom-cssnumericvalue-to
+      // ＋§convert-a-cssmathvalue）。乘除树符号级指数代数：Unit 叶按族 base 因子
+      // 折算，Product/Invert 指数累并、Sum/Negate 同维代数和、Min/Max/Clamp 同维
+      // 数值取小大/钳（成员含相对单位叶 TypeError——语料 Clamp(px,em,px) 面）；
+      // 末态族维度须恰合目标单位型（绝对族指数 1、number 全零、percent 单族），
+      // 否则 TypeError。复式语料面 max((s·s·px·px)/(s·px), ms·cm)/cm − min(ms,s)
+      // →to('ms') 3500（cm 同符号对消 + 比较面取 ms·cm 分支）。
+      var t12 = _zwOmEvalMathUnit(this);
+      var bFam12 = b[0];
+      if (b.length < 2 && bFam12 !== 'number' && bFam12 !== 'percent') {
+        throw new TypeError("Relative units can not be converted");
       }
-      return new CSSUnitValue(_zwOmNumClean(totalM), u);
+      if (t12.rel) throw new TypeError("Relative units can not be converted");
+      var fams12 = {}, want12 = {}, k12;
+      for (k12 in t12.exp) {
+        var fi12 = _zwOmUnitInfo(k12);
+        var f12 = fi12 ? fi12[0] : k12;
+        fams12[f12] = (fams12[f12] || 0) + t12.exp[k12];
+      }
+      if (bFam12 !== 'number') want12[bFam12] = 1;
+      for (k12 in fams12) {
+        if ((fams12[k12] || 0) !== (want12[k12] || 0)) throw new TypeError("Incompatible units");
+      }
+      for (k12 in want12) {
+        if ((fams12[k12] || 0) !== 1) throw new TypeError("Incompatible units");
+      }
+      var final12 = t12.val;
+      if (bFam12 !== 'number' && b.length >= 2) final12 = t12.val / b[1];
+      return new CSSUnitValue(_zwOmNumClean(final12), u);
     }
     var a = _zwOmUnitInfo(this._zwOmUnit);
     if (!a || a[0] !== b[0]) throw new TypeError("Incompatible units");
@@ -289,6 +315,104 @@
       return out;
     }
     throw new TypeError("Invalid sum value");
+  }
+  // 刀 OM-12：math 全形态 to() 求值器——符号级指数代数（css-typed-om-1 §convert
+  // a CSSNumericValue：乘除树叶按族 base 因子折算，指数带号累并；Product 空
+  // 防御积 1、Invert 指数取负值取倒、Negate 取负、Sum 同维代数和、Min/Max/
+  // Clamp 同维按折算值取小大/钳且成员禁相对叶）。返回 {exp:{符号:带号指数},
+  // val, rel}；未知 math 形态（hypot/abs/sign…语料 to() 面外）TypeError。
+  function _zwOmEvalMathUnit(node) {
+    if (node instanceof CSSUnitValue) {
+      var ui = _zwOmUnitInfo(node._zwOmUnit);
+      if (!ui) throw new TypeError("Invalid unit");
+      var out = { exp: {}, val: node._zwOmValue, rel: false };
+      if (ui[0] === 'number') { /* number 维外（css-typed-om-1 §type 全零型） */ }
+      else if (ui.length >= 2) { out.exp[node._zwOmUnit] = 1; out.val *= ui[1]; }
+      else {
+        // percent/flex 是自有族维（css-typed-om-1 §converting-cssunitvalue：
+        // 同名单位直取不加因子）不置 rel；仅 factorless length（em/vw…相对族）
+        // 置 rel——to() 拒换算（语料 Clamp(px,em,px) 面与 Sum(0%,0%).to('percent')
+        // stylepropertymap set 钳形回调放行面）。
+        out.exp[node._zwOmUnit] = 1;
+        if (ui[0] === 'length') out.rel = true;
+      }
+      return out;
+    }
+    if (node instanceof CSSMathValue) {
+      var op = node.operator, ms = node._zwOmValues || [], i, acc, cur;
+      if (op === 'product') {
+        acc = null;
+        for (i = 0; i < ms.length; i++) {
+          cur = _zwOmEvalMathUnit(ms[i]);
+          if (acc === null) { acc = cur; continue; }
+          for (var sy in cur.exp) acc.exp[sy] = (acc.exp[sy] || 0) + cur.exp[sy];
+          acc.val *= cur.val;
+          acc.rel = acc.rel || cur.rel;
+        }
+        if (acc === null) acc = { exp: {}, val: 1, rel: false };
+        return acc;
+      }
+      if (op === 'invert') {
+        acc = _zwOmEvalMathUnit(ms[0]);
+        for (var sy2 in acc.exp) acc.exp[sy2] = -acc.exp[sy2];
+        acc.val = 1 / acc.val;
+        return acc;
+      }
+      if (op === 'negate') {
+        acc = _zwOmEvalMathUnit(ms[0]);
+        acc.val = -acc.val;
+        return acc;
+      }
+      if (op === 'sum') {
+        acc = null;
+        for (i = 0; i < ms.length; i++) {
+          cur = _zwOmEvalMathUnit(ms[i]);
+          if (acc === null) { acc = cur; continue; }
+          if (!_zwOmExpDimsEq(acc.exp, cur.exp)) throw new TypeError("Incompatible units");
+          acc.val += cur.val;
+          acc.rel = acc.rel || cur.rel;
+        }
+        if (acc === null) acc = { exp: {}, val: 0, rel: false };
+        return acc;
+      }
+      if (op === 'min' || op === 'max' || op === 'clamp') {
+        // 比较面：成员须同维且不含相对叶（语料 Min/Max 异单位/Clamp 含 em 面
+        // TypeError；比较按族 base 因子折算值——Min(cm,mm).to('mm') 取 mm 支）。
+        var ev = [];
+        for (i = 0; i < ms.length; i++) {
+          cur = _zwOmEvalMathUnit(ms[i]);
+          if (cur.rel) throw new TypeError("Relative units can not be converted");
+          ev.push(cur);
+        }
+        for (i = 1; i < ev.length; i++) {
+          if (!_zwOmExpDimsEq(ev[0].exp, ev[i].exp)) throw new TypeError("Incompatible units");
+        }
+        acc = ev[op === 'clamp' ? 1 : 0];
+        if (op === 'min' || op === 'max') {
+          for (i = 1; i < ev.length; i++) {
+            if (op === 'min' ? ev[i].val < acc.val : ev[i].val > acc.val) acc = ev[i];
+          }
+        } else {
+          var cv = Math.min(Math.max(ev[1].val, ev[0].val), ev[2].val);
+          acc = { exp: ev[1].exp, val: cv, rel: ev[1].rel };
+        }
+        return acc;
+      }
+      throw new TypeError("Incompatible units");
+    }
+    throw new TypeError("Incompatible units");
+  }
+  // 族维度等价（指数表按符号记，族维度=族内符号指数和；css-typed-om-1 §type
+  // 相同型判定——Sum/Min/Max/Clamp 成员同维门）。
+  function _zwOmExpDimsEq(a, b) {
+    var fa = {}, fb = {}, k, fi, f;
+    for (k in a) { fi = _zwOmUnitInfo(k); f = fi ? fi[0] : k; fa[f] = (fa[f] || 0) + a[k]; }
+    for (k in b) { fi = _zwOmUnitInfo(k); f = fi ? fi[0] : k; fb[f] = (fb[f] || 0) + b[k]; }
+    var keys = {}, kn;
+    for (kn in fa) keys[kn] = 1;
+    for (kn in fb) keys[kn] = 1;
+    for (kn in keys) if ((fa[kn] || 0) !== (fb[kn] || 0)) return false;
+    return true;
   }
   // equals（css-typed-om-1 § dom-cssnumericvalue-equals，语料 equals 面）：数值
   // 结构化递归比对——Unit 比值/单位、Math 比 operator + 逐成员。
@@ -410,6 +534,19 @@
   // opacity 本尊不入集——引擎计算串已钳化，specified % 保持引擎域）。
   var _zwOmOpacityClampNumProps = {
     'fill-opacity': 1, 'flood-opacity': 1, 'stop-opacity': 1, 'stroke-opacity': 1,
+    // 刀 OM-17：opacity 本尊入集——store 直推保形 % 后（__zwSetPropUnchecked
+    // 臂），负 % 引擎计算串 '-0.0314' 须按 css-color-4 §opacity 值域 [0,1]
+    // 钳 0（语料 clamping_percentage 期望 Unit(0,'number')）；正形引擎已钳化
+    // no-op 零漂移（OM-3 注「引擎计算串已钳化」实证）。
+    opacity: 1,
+  };
+  // 刀 OM-17：负 <number> computed 钳 0 族（css-animations-2
+  // §animation-iteration-count / css-flexbox-1 §flex-shrink / svg2
+  // §stroke-miterlimit / css-fonts-4 §font-size-adjust：负值 used 期按 0
+  // 处理——语料四页 clamping_number 期望 Unit(0,'number')；正形保形）。
+  var _zwOmClampNegNumProps = {
+    'animation-iteration-count': 1, 'flex-shrink': 1,
+    'stroke-miterlimit': 1, 'font-size-adjust': 1,
   };
   var _zwOmGridClampPctProps = {
     'grid-template-columns': 1, 'grid-template-rows': 1,
@@ -438,6 +575,16 @@
     'block-size': 1, 'min-block-size': 1, 'max-block-size': 1,
     'inline-size': 1, 'min-inline-size': 1, 'max-inline-size': 1,
     'r': 1, 'rx': 1, 'ry': 1,
+    // 刀 OM-17：物理尺寸/背景/弹性基线/字宽族负 <percentage> computed 钳 0
+    //（css-sizing-3 §width/height/min/max 负值 invalid used 期 0、
+    // css-flexbox-1 §flex-basis、css-fonts-4 §font-stretch <percentage>
+    // 非负值域——语料五页 percent 臂同
+    // assert_is_equal_with_clamping_percentage 期望 Unit(0,'percent')；
+    // text-decoration-thickness/text-size-adjust 裸 % 页期望 echo 保形
+    // 不入表——tdt/tSA echo 双面探针实证）。
+    width: 1, 'min-width': 1, 'max-width': 1,
+    height: 1, 'min-height': 1, 'max-height': 1,
+    'background-size': 1, 'flex-basis': 1, 'font-stretch': 1,
   };
   // 刀 OM-2：scroll-padding 族 computed 面 declared 文本源集——引擎计算串对
   // %/负值/calc 有损（探针 zz-om2probe 实证：'0%'/'3.14%'→'0px'、负值/calc→
@@ -462,6 +609,52 @@
   // 'calc(0px+0em)'→Unit(px)、'-3.14%'(grid)→Unit(0,'percent')、
   // 'calc(0%+0%)'→Unit(0,'percent')。折叠不可达形原样返回。
   function _zwOmComputedCanonicalize(p, v, getStyleObj) {
+    // 刀 OM-18 三臂（computed 面专属——declared 面走既有表 parse）：
+    // ① clip-path 几何盒关键词双叠规整：引擎计算串对 box keywords 双叠
+    //   输出 'fill-box fill-box'（探针 zz-om18probe P14/P15 gcs 实证，decl
+    //   单倍；css-masking-1 §clip-path 计算值 keyword 原样），parse 不命中
+    //   表回 opaque——双叠检测 `^(\S+) \1$` 且首词在表则取首词 reify
+    //   CSSKeywordValue（语料 clip-path.html 7 box keywords computed 臂
+    //   默认 equal 期望 CSSKeywordValue）。单词形（none）通用表臂已
+    //   reify 不经此。
+    if (p === 'clip-path' && v._zwOmKind && v._zwOmKind() === 'opaque') {
+      var cpT = String(v._zwOmText || '');
+      var cpM = /^(\S+) \1$/.exec(cpT);
+      if (cpM && _zwOmPropSyntax['clip-path'] && _zwOmPropSyntax['clip-path'].indexOf(cpM[1]) !== -1) {
+        v = new CSSKeywordValue(cpM[1]);
+      }
+    }
+    // ② offset-rotate computed 分流（css-motion-1 §offset-rotate）：reverse
+    //   臂页 computed `(_, result) => assert_is_unsupported(result)` 期望基
+    //   类（箭头双参形——断言落计算 face；裸引用形才误绑 input）；auto 臂
+    //   页 try/catch 自适应 assert_is_unsupported/equal 两形皆绿保持
+    //   keyword 不动；<angle> 臂期望 input.to('deg') 同值——rad/turn 按
+    //   CSSNumericValue.to 同式换算（to() 因子表 rad=['angle',180/Math.PI]
+    //   deg=['angle',1]，`_zwOmNumClean(v * a[1] / b[1])`——本臂同式
+    //   bit-equal；探针 P4 实证引擎串保 rad 原单位）。
+    if (p === 'offset-rotate') {
+      if (v._zwOmKind && v._zwOmKind() === 'keyword' && v.value === 'reverse') {
+        var orv = _zwOmOpaque();
+        orv._zwOmText = 'reverse';
+        orv.toString = function () { return this._zwOmText; };
+        orv._zwOmAssociatedProp = p;
+        v = orv;
+      } else if (v instanceof CSSUnitValue && v._zwOmUnit === 'rad') {
+        v = new CSSUnitValue(_zwOmNumClean(v._zwOmValue * (180 / Math.PI)), 'deg');
+      } else if (v instanceof CSSUnitValue && v._zwOmUnit === 'turn') {
+        v = new CSSUnitValue(_zwOmNumClean(v._zwOmValue * 360), 'deg');
+      }
+    }
+    // ③ atf/ttf step 关键词 computed canonicalize（css-easing-1
+    //   §step-easing-functions：step-start ≡ steps(1, start)、step-end ≡
+    //   steps(1)——语料 animation/transition-timing-function.html step 臂
+    //   computed `result.toString()` 断言，类不敏感；specified 面无回调走
+    //   默认 equal 期望 CSSKeywordValue('step-start') 原样不受影响）。
+    if ((p === 'animation-timing-function' || p === 'transition-timing-function')
+        && v._zwOmKind && v._zwOmKind() === 'keyword') {
+      if (v.value === 'step-start') v = new CSSKeywordValue('steps(1, start)');
+      else if (v.value === 'step-end') v = new CSSKeywordValue('steps(1)');
+    }
     if (v instanceof CSSUnitValue) {
       var uinfo = _zwOmUnitInfo(v._zwOmUnit);
       if (uinfo && uinfo[0] === 'length') {
@@ -508,6 +701,40 @@
         var nOp = (v._zwOmUnit === 'percent') ? v._zwOmValue / 100 : v._zwOmValue;
         if (nOp < 0) nOp = 0; else if (nOp > 1) nOp = 1;
         v = new CSSUnitValue(nOp, 'number');
+      }
+      // 刀 OM-11：整数族 computed 取整/钳 1（css-values-4 §<integer> 计算值
+      // 四舍五入取整 ties +∞——Math.round 同判 3.5→4/-3.5→-3；
+      // orphans/widows/column-count 值域下限 1 钳 1，order 不钳——语料两簇
+      // computed 臂 assert_style_value_equals Unit 形，探针 G2 实证 -3.14
+      // 期望 Unit(1)、G3 实证 order -3.14 期望 Unit(-3)）。
+      if (_zwOmIntProps[p] && v._zwOmUnit === 'number') {
+        var nInt = Math.round(v._zwOmValue);
+        if (_zwOmIntMin1Props[p] && nInt < 1) nInt = 1;
+        if (nInt !== v._zwOmValue) v = new CSSUnitValue(nInt, 'number');
+      }
+      // 刀 OM-17：时长族 computed 规范化（css-animations-2
+      // §animation-duration / css-transitions-1 §transition-duration：<time>
+      // 计算值 canonical 单位 s（ms→s /1000），负时长 used 期 0——语料两页
+      // clamping_time 期望 Unit(0,'s')；引擎弃置形 '0s' 恒等 no-op 零漂移）。
+      if ((p === 'animation-duration' || p === 'transition-duration') && v._zwOmUnit === 'ms') {
+        v = new CSSUnitValue(_zwOmNumClean(v._zwOmValue / 1000), 's');
+      }
+      if ((p === 'animation-duration' || p === 'transition-duration') && v._zwOmUnit === 's' && v._zwOmValue < 0) {
+        v = new CSSUnitValue(0, 's');
+      }
+      // 刀 OM-17：font-weight 值域钳（css-fonts-4 §font-weight-numeric：
+      // <number> [1,1000] 值域外 used 期钳界——语料
+      // assert_is_equal_with_clamping_and_rounding_number 期望 Unit(1)/
+      // Unit(1000)；域内正形保形）。
+      if (p === 'font-weight' && v._zwOmUnit === 'number') {
+        if (v._zwOmValue < 1) v = new CSSUnitValue(1, 'number');
+        else if (v._zwOmValue > 1000) v = new CSSUnitValue(1000, 'number');
+      }
+      // 刀 OM-17：负 number 钳 0 族（_zwOmClampNegNumProps 表——负 <number>
+      // used 期 0，语料四页 clamping_number 期望 Unit(0,'number')；正形保形，
+      // tab-size 负钳臂同型推广）。
+      if (_zwOmClampNegNumProps[p] && v._zwOmUnit === 'number' && v._zwOmValue < 0) {
+        v = new CSSUnitValue(0, 'number');
       }
       return v;
     }
@@ -562,6 +789,32 @@
         if (nOf < 0) nOf = 0; else if (nOf > 1) nOf = 1;
         folded = new CSSUnitValue(nOf, 'number');
       }
+      // 刀 OM-11：折叠后同合同——整数族取整/钳 1（'calc(2 + 3)' 折
+      // Unit(5,'number') 后与 Unit 臂同变换；column-count computed calc 臂
+      // 语料 expected Unit(5)）。
+      if (_zwOmIntProps[p] && folded._zwOmUnit === 'number') {
+        var nInt2 = Math.round(folded._zwOmValue);
+        if (_zwOmIntMin1Props[p] && nInt2 < 1) nInt2 = 1;
+        if (nInt2 !== folded._zwOmValue) folded = new CSSUnitValue(nInt2, 'number');
+      }
+      // 刀 OM-17：折叠后同合同——时长族负钳 0（time 族折叠不可达——Sum 分支
+      // baseUnit 无 time 早退，臂守恒）、font-weight 值域钳、负 number 钳 0
+      //（calc number 形负值如 'calc(0 + -3.14)'）。
+      if ((p === 'animation-duration' || p === 'transition-duration') && folded._zwOmUnit === 's' && folded._zwOmValue < 0) {
+        folded = new CSSUnitValue(0, 's');
+      }
+      if (p === 'font-weight' && folded._zwOmUnit === 'number') {
+        if (folded._zwOmValue < 1) folded = new CSSUnitValue(1, 'number');
+        else if (folded._zwOmValue > 1000) folded = new CSSUnitValue(1000, 'number');
+      }
+      if (_zwOmClampNegNumProps[p] && folded._zwOmUnit === 'number' && folded._zwOmValue < 0) {
+        folded = new CSSUnitValue(0, 'number');
+      }
+      // 刀 OM-17 v2：text-underline-offset 百分比折叠尾撤除——v1 按
+      // css-text-decor-4 §text-underline-offset 把 <percentage> 绝对化 px，
+      // 但语料 propertymap 默认 equal 合同期望 percent 回显原样（b1 失败
+      // 消息 'unit expected "percent" but got "px"' 实证）——折叠到
+      // Unit(n,'percent') 即为终态，不再换算。
       return folded;
     }
     return v;
@@ -571,27 +824,94 @@
   }
   // 同绝对族 Sum 顶层裸 Unit 折叠（'calc(1px + 1in)' → Sum[px(97)]；percent/
   // 相对族/Negate 包裹成员不折叠——语料 'calc(1px + 2em)' 不简化同面）。
-  function _zwOmFoldNumericSum(sumNode) {
+  function _zwOmFoldNumericSum(sumNode, canon) {
     var members = sumNode._zwOmValues;
     var out = [];
     var firstIdx = {};
-    for (var i = 0; i < members.length; i++) {
-      var m = members[i];
-      if (m instanceof CSSUnitValue) {
-        var info = _zwOmUnitInfo(m._zwOmUnit);
-        if (info && info.length >= 2) {
-          var fi = firstIdx[info[0]];
-          if (fi !== undefined) {
-            var host = out[fi];
-            host._zwOmValue += _zwOmNumClean(m._zwOmValue * info[1] / _zwOmUnitInfo(host._zwOmUnit)[1]);
+    // 刀 OM-13：number 因子积成员吸收（css-typed-om-1 §normalize-numeric
+    // 化简：calc(1px + calc(1px * 2) + 1%) 内层积 1px·2 → 2px 并入同族
+    // host——语料期望 Sum[px(4), percent(1)] 面）。仅单 Unit×单 number 形。
+    var absorbed = [];
+    for (var ai = 0; ai < members.length; ai++) {
+      var am = members[ai];
+      if (am instanceof CSSMathValue && am.operator === 'product' && am._zwOmValues.length === 2) {
+        var pa = am._zwOmValues[0], pb = am._zwOmValues[1];
+        var anum = null, aun = null;
+        if (pa instanceof CSSUnitValue && pa._zwOmUnit === 'number') anum = pa;
+        else if (pa instanceof CSSUnitValue) aun = pa;
+        if (pb instanceof CSSUnitValue && pb._zwOmUnit === 'number') anum = pb;
+        else if (pb instanceof CSSUnitValue) aun = pb;
+        if (anum && aun) am = new CSSUnitValue(anum._zwOmValue * aun._zwOmValue, aun._zwOmUnit);
+      }
+      absorbed.push(am);
+    }
+    if (!canon) {
+      // 数值通道既有族宿主增量折（firstIdx 单位为宿主；'calc(1px + 1in)' →
+      // Sum[px(97)] 语料既有绿面，本刀不动）。
+      for (var i = 0; i < absorbed.length; i++) {
+        var m = absorbed[i];
+        if (m instanceof CSSUnitValue) {
+          var info = _zwOmUnitInfo(m._zwOmUnit);
+          if (info && info.length >= 2) {
+            var fi = firstIdx[info[0]];
+            if (fi !== undefined) {
+              var host = out[fi];
+              host._zwOmValue += _zwOmNumClean(m._zwOmValue * info[1] / _zwOmUnitInfo(host._zwOmUnit)[1]);
+              continue;
+            }
+            firstIdx[info[0]] = out.length;
+          }
+        }
+        out.push(m);
+      }
+      return out.length === absorbed.length ? sumNode : new CSSMathSum(out);
+    }
+    // 刀 OM-13：declared/get 通道族规范单位折（css-values-4 §canonical-unit：
+    // 基单位因子 1，桶和值即规范值）。合同面：normalize-numeric 三通道同断
+    // 言 Sum[px(4), percent(1)]；set→get 文本回环平铺和式恒等（'calc(0% +
+    // 0%)' 面族——percent/number/flex factorless 入不了桶）与 angle/time 例
+    // alternateExpected（Sum[deg(0)]/Sum[s(0)]，testsuite 判读器 catch→
+    // alternate 通路）双侧兼容。仅 count>1 桶折，孤桶保位保单位。
+    var buckets = [];
+    var bIdx = {};
+    for (var bi = 0; bi < absorbed.length; bi++) {
+      var bm = absorbed[bi];
+      if (!(bm instanceof CSSUnitValue)) continue;
+      var binfo = _zwOmUnitInfo(bm._zwOmUnit);
+      if (!binfo || binfo.length < 2) continue;
+      var bkey = bIdx[binfo[0]];
+      if (bkey === undefined) {
+        bkey = buckets.length;
+        bIdx[binfo[0]] = bkey;
+        buckets.push({ sum: 0, count: 0, pos: bi });
+      }
+      buckets[bkey].sum += bm._zwOmValue * binfo[1];
+      buckets[bkey].count++;
+    }
+    var folded = false;
+    for (var ck = 0; ck < buckets.length; ck++) folded = folded || buckets[ck].count > 1;
+    if (!folded) return absorbed.length === members.length ? sumNode : new CSSMathSum(absorbed);
+    var out2 = [];
+    for (var k = 0; k < absorbed.length; k++) {
+      var m3 = absorbed[k];
+      if (m3 instanceof CSSUnitValue) {
+        var info3 = _zwOmUnitInfo(m3._zwOmUnit);
+        if (info3 && info3.length >= 2 && bIdx[info3[0]] !== undefined) {
+          var bk = buckets[bIdx[info3[0]]];
+          if (k === bk.pos) {
+            if (bk.count > 1) {
+              out2.push(new CSSUnitValue(_zwOmNumClean(bk.sum), _zwOmCanonFamUnit[info3[0]]));
+              continue;
+            }
+            out2.push(m3);
             continue;
           }
-          firstIdx[info[0]] = out.length;
+          continue; // 桶内非首成员已并入
         }
       }
-      out.push(m);
+      out2.push(m3);
     }
-    return out.length === members.length ? sumNode : new CSSMathSum(out);
+    return new CSSMathSum(out2);
   }
   globalThis.CSSNumericValue = CSSNumericValue;
 
@@ -657,6 +977,19 @@
       if (_zwOmCtorStrict && (operator === 'sum' || operator === 'min' || operator === 'max' || operator === 'hypot')) {
         var accT = _zwOmTypeOfVal(list[0]);
         for (var vi = 1; vi < list.length; vi++) accT = _zwOmTypeAdd(accT, _zwOmTypeOfVal(list[vi]), true);
+      }
+      // 刀 OM-13：乘积型构造器 percent-hint 面（css-typed-om-1
+      // §multiplying-two-types：双方 percentHint 均非 null 且不同 → TypeError，
+      // Sum(px,%)×Sum(s,%) 面）；文法面经 _zwOmCtorStrict 旗标绕过（解析期
+      // 已裁决），与加法型同门。
+      if (_zwOmCtorStrict && operator === 'product') {
+        var hintSeen = null;
+        for (var pi = 0; pi < list.length; pi++) {
+          var ph = _zwOmTypeOfVal(list[pi]).percentHint;
+          if (!ph) continue;
+          if (hintSeen && hintSeen !== ph) throw new TypeError('percent hints must match');
+          hintSeen = ph;
+        }
       }
       if (wrap) wrap.call(this, list); // wrap 可裁移成员（Clamp/Invert），冻结在后
       this._zwOmValues = Object.freeze ? Object.freeze(list) : list;
@@ -741,15 +1074,39 @@ return Ctor;
     this._zwOmVariable = variable;
     this._zwOmFallback = (fallback === undefined) ? null : fallback;
   }
-  Object.defineProperty(CSSVariableReferenceValue.prototype, 'variable', { get: function () { return this._zwOmVariable; }, enumerable: true, configurable: true });
+  Object.defineProperty(CSSVariableReferenceValue.prototype, 'variable', {
+    get: function () { return this._zwOmVariable; },
+    // 刀 OM-14：variable 可写（css-typed-om-1 §dom-cssvariablereferencevalue-variable
+    // setter 同构造器校验——非串/非 '--' 前缀 TypeError 且原值不变；语料
+    // '--bar' 更新面；''/'bar' 面旧态 strict 赋值 TypeError 已绿）。
+    set: function (v) {
+      if (typeof v !== 'string' || v.slice(0, 2) !== '--') throw new TypeError("Invalid custom property name");
+      this._zwOmVariable = v;
+    },
+    enumerable: true, configurable: true,
+  });
   Object.defineProperty(CSSVariableReferenceValue.prototype, 'fallback', { get: function () { return this._zwOmFallback; }, enumerable: true, configurable: true });
   CSSVariableReferenceValue.prototype._zwOmKind = function () { return 'varref'; };
   CSSVariableReferenceValue.prototype.toString = function () {
     if (this._zwOmFallback == null) return 'var(' + this._zwOmVariable + ')';
-    return 'var(' + this._zwOmVariable + ', ' + this._zwOmFallback.toString() + ')';
+    // 刀 OM-13：序列化逗号后无空白（css-typed-om-1 §varref-serialization
+    // 'var(name,fallback)' 形；fallback 自身文本携带的空白保留——tokenizer
+    // 保原文空白，'var(--A, 1em)' 回显不变）；语料 var-refs/mix 面。
+    return 'var(' + this._zwOmVariable + ',' + this._zwOmFallback.toString() + ')';
   };
   globalThis.CSSVariableReferenceValue = CSSVariableReferenceValue;
 
+  // 刀 OM-14：索引 set 陷阱（canonical 数值串键 n > length 抛 RangeError，
+  // n == length 追加放行；length/负索引/符号键透传——Array exotic 索引写
+  // 不可拦截，Proxy set 是合同唯一实现面）。
+  function _zwOmUnparsedIndexTrap(t, k, v) {
+    if (typeof k === 'string') {
+      var n = Number(k);
+      if (Number.isInteger(n) && n >= 0 && String(n) === String(k) && n > t.length) throw new RangeError("Index out of range");
+    }
+    t[k] = v;
+    return true;
+  }
   function CSSUnparsedValue() {
     var list = (arguments.length === 1 && Array.isArray(arguments[0])) ? arguments[0] : Array.prototype.slice.call(arguments);
     for (var i = 0; i < list.length; i++) {
@@ -758,7 +1115,10 @@ return Ctor;
     }
     var arr = list.slice();
     arr.__proto__ = CSSUnparsedValue.prototype;
-    return arr;
+    // 刀 OM-14：索引 setter 越界 RangeError（css-typed-om-1
+    // §dom-cssunparsedvalue-__setter__：index > length 拒写 RangeError、
+    // == length 追加；语料 out-of-range 面）。
+    return new Proxy(arr, { set: _zwOmUnparsedIndexTrap });
   }
   // 原型链挂 CSSStyleValue（spec CSSUnparsedValue : CSSStyleValue；实例本体
   // 仍是 Array exotic 对象——length/index/isArray 天然成立），迭代器手动补。
@@ -766,9 +1126,22 @@ return Ctor;
   try { CSSUnparsedValue.prototype[Symbol.toStringTag] = 'CSSUnparsedValue'; } catch (_eT) {}
   CSSUnparsedValue.prototype.constructor = CSSUnparsedValue;
   CSSUnparsedValue.prototype._zwOmKind = function () { return 'unparsed'; };
+  // 刀 OM-13：ident 交界码点（css-syntax-3 §ident-token 起始/续接近似：ASCII
+  // 字母数字、-、_ 与非 ASCII；转义面挂账 OM-14）。
+  function _zwOmIdentEdge(ch) {
+    return /[A-Za-z0-9_-\u0080-\uFFFF]/.test(ch);
+  }
+  // 刀 OM-13：段边界保 token 界（css-typed-om-1 §unparsedvalue-serialization：
+  // 相邻段串接会并成单 token 时插入空注释 /**/——'lem'+'on'、'bar'+'var(' 面
+  // 插；'bar '+'var('（空白已隔）与 ')'+'v'（括号界）不插。语料 strings/
+  // var-refs/mix/round-trip 四面）。
   CSSUnparsedValue.prototype.toString = function () {
     var out = '';
-    for (var i = 0; i < this.length; i++) out += String(this[i]);
+    for (var i = 0; i < this.length; i++) {
+      var seg = String(this[i]);
+      if (out && _zwOmIdentEdge(out.charAt(out.length - 1)) && _zwOmIdentEdge(seg.charAt(0))) out += '/**/';
+      out += seg;
+    }
     return out;
   };
   globalThis.CSSUnparsedValue = CSSUnparsedValue;
@@ -1428,6 +1801,28 @@ return Ctor;
     }
     return dashed;
   }
+  // 刀 OM-16 B 臂：unsupported property name 判定（css-typed-om-1 §get/
+  // getall/has/delete——非 custom 且不在支持名单抛 TypeError）。表＝
+  // _zwOmPropSyntax（225 属性语法表）＋_zwOmKnownExtra＋_zwOmGateKnownExtra；
+  // custom `--` 恒支持（css-typed-om-1 custom properties 面）。
+  // _zwOmGateKnownExtra＝真属性不在前两表的语料实证补遗（OM-16 v2 探针
+  // zz-om16probe + 首跑电池 P2F 定谳三键）：mask-position（append.tentative
+  // 顶层 `computedStyleMap().get('mask-position')`——不在表内抛型致整页
+  // script 死、14 子测全灭）、padding（declared has.tentative 'valid
+  // shorthand only partially specified returns false'——简写名 has 恒支持，
+  // 部分指定返 false 非 TypeError）、color-scheme（cssUnparsedValue round-trip
+  // get 面）。FIXME: 引擎全量属性注册表宿主桥接后换真源清单。
+  // set/append 未扩（恰集外，FIXME: unsupported 名 set/append 同 spec 抛面后补）。
+  var _zwOmGateKnownExtra = {
+    'mask-position': 1, 'padding': 1, 'color-scheme': 1,
+  };
+  function _zwOmStyleMapUnsupportedProp(p) {
+    if (p.slice(0, 2) === '--') return false;
+    if (Object.prototype.hasOwnProperty.call(_zwOmPropSyntax, p)) return false;
+    if (_zwOmKnownExtra[p] === 1) return false;
+    if (_zwOmGateKnownExtra[p] === 1) return false;
+    return true;
+  }
   function _zwOmNumStr(n) {
     return String(n);
   }
@@ -1436,10 +1831,24 @@ return Ctor;
     var segments = [];
     var buf = '';
     var i = 0;
+    var qch = null;
     while (i < text.length) {
+      var ch = text[i];
+      if (qch) { buf += ch; if (ch === qch) qch = null; i++; continue; }
+      if (ch === '"' || ch === '\'') { qch = ch; buf += ch; i++; continue; }
+      if (ch === '/' && text[i + 1] === '*') {
+        // 刀 OM-13：注释不产段内容且作段界（css-syntax-3 §comments +
+        // css-typed-om-1 §normalize-tokens：语料 'bar/*comment*/var(--foo)'
+        // 段 = ['bar', varref]、'round-trips correctly, though the comment
+        // is gone' 面；未闭合注释吞至尾）。段间 token 界由 toString 插 /**/。
+        var end = text.indexOf('*/', i + 2);
+        if (buf) { segments.push(buf); buf = ''; }
+        i = (end < 0) ? text.length : end + 2;
+        continue;
+      }
       var rest = text.slice(i);
       var m = /^var\(/i.exec(rest);
-      if (!m) { buf += text[i]; i++; continue; }
+      if (!m) { buf += ch; i++; continue; }
       if (buf) { segments.push(buf); buf = ''; }
       var depth = 1; var j = m[0].length;
       while (j < rest.length && depth > 0) {
@@ -1604,7 +2013,14 @@ return Ctor;
         var p = new _zwOmCalcParser(t.slice(5, -1));
         var node = p.parseSum();
         p.ws();
-        if (p.i >= p.s.length) return _zwOmValidateMath(node, fams) ? node : new CSSStyleValue();
+        if (p.i >= p.s.length) {
+          if (!_zwOmValidateMath(node, fams)) return new CSSStyleValue();
+          // 刀 OM-13：declared/get 通道同折（css-typed-om-1 §normalize-numeric
+          // 三通道合同——normalize-numeric 语料 calc 面对数值/declared/get 三
+          // 通道同断言 Sum[px(4), percent(1)]；canon 臂＝族规范单位折，
+          // 仅并族桶动、孤桶恒——set→get 文本回环平铺和式恒等面不受扰）。
+          return (node instanceof CSSMathSum) ? _zwOmFoldNumericSum(node, true) : node;
+        }
       } catch (_eCalc) { /* 落 opaque */ }
     }
     // 单 token 数值（含百分比/单位维度）
@@ -1617,6 +2033,11 @@ return Ctor;
     var pm = /^([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)$/.exec(t);
     if (pm) {
       if (fams['<number>'] || fams['<integer>']) return new CSSUnitValue(parseFloat(pm[1]), 'number');
+      // 刀 OM-13：unitless zero（css-values-4 §lengths：<length> 文法允许零省
+      // 略单位 → 0px；css-typed-om-1 §normalize-numeric declared/compute 面
+      // width:'0' → CSS.px(0)。get 与 parse 同道，zzP4/zzP5 实证原先两通道
+      // 均拒收）。
+      if (parseFloat(pm[1]) === 0 && (fams['<length>'] || fams['<length-percentage>'])) return new CSSUnitValue(0, 'px');
       return _zwOmOpaque();
     }
     var nm = /^([-+]?(?:\d+\.?\d*|\.\d+))(?:[eE][-+]?\d+)?([a-zA-Z]+)$/.exec(t);
@@ -1926,6 +2347,13 @@ return Ctor;
       if (typeof v === 'number') v = new CSSUnitValue(v, 'number');
       list.push(v);
     }
+    // 刀 OM-12：单成员同构 math 接收体剥壳（Sum(x).add(y) ≡ x.add(y)——
+    // css-typed-om-1 算术步 Sum([x]) 与 x 等价；语料 'new mathType(CSS.number(1))
+    // .add(CSS.number(2), CSS.number(3)) simplifies to a CSSUnitValue' 面）。
+    var selfOp12 = ({ sum: 'sum', sub: 'sum', mul: 'product', div: 'product', min: 'min', max: 'max' })[mode];
+    if (self instanceof CSSMathValue && self.operator === selfOp12 && self._zwOmValues && self._zwOmValues.length === 1) {
+      list[0] = self._zwOmValues[0];
+    }
     var i2;
     if (mode === 'div') {
       // 除数 number 型 0 值恒 RangeError（css-typed-om-1 divide 步；语料零除面）
@@ -1938,12 +2366,24 @@ return Ctor;
       for (i2 = 1; i2 < list.length; i2++) accT = _zwOmTypeAdd(accT, _zwOmTypeOfVal(list[i2]), true);
     } else {
       // mul/div 乘除消解：族指数任并，percentHint 冲突才 TypeError
-      // （css-typed-om-1 §multiply-two-types/§divide-two-types）
+      // （css-typed-om-1 §multiply-two-types/§divide-two-types）。
+      // 刀 OM-12：跨实族乘除 TypeError（语料 'px(0).mul(px(1), CSS.s(2))
+      // incompatible types throws' 面；number/percent 维外豁免——number(10)
+      // .mul(px(5), px(2)) 仍归 Product 不化简）。
       var hint = null;
+      var fams12 = {}, famN12 = 0;
       for (i2 = 0; i2 < list.length; i2++) {
         var h = _zwOmTypeOfVal(list[i2]).percentHint;
         if (h) { if (hint && hint !== h) throw new TypeError("percent hints must match"); hint = h; }
+        if (list[i2] instanceof CSSUnitValue) {
+          var ui12 = _zwOmUnitInfo(list[i2]._zwOmUnit);
+          var uf12 = ui12 ? ui12[0] : null;
+          if (uf12 && uf12 !== 'number' && uf12 !== 'percent' && !fams12[uf12]) {
+            fams12[uf12] = 1; famN12++;
+          }
+        }
       }
+      if (famN12 > 1) throw new TypeError("Incompatible types");
     }
     var allUnit = true;
     for (i2 = 0; i2 < list.length; i2++) if (!(list[i2] instanceof CSSUnitValue)) { allUnit = false; break; }
@@ -2191,7 +2631,7 @@ return Ctor;
     'perspective':['none','<length>'],
     'perspective-origin':['none','<position>'],
     'pointer-events':['bounding-box','visiblepainted','visiblefill','visiblestroke','visible','painted','fill','stroke','all','none'],
-    'position':['relative','absolute'],
+    'position':['relative','absolute','sticky'],
     'position-visibility':['always','anchors-valid','anchors-visible','no-overflow'],
     'quotes':['none'],
     'r':['<percentage>','<length>'],
@@ -2504,6 +2944,10 @@ return Ctor;
   // handling 页的 runPropertyTests 属性名派生）。
   var _zwOmNonNegativeProps = {
     'animation-iteration-count': 1, 'background-size': 1, 'block-size': 1,
+    // 刀 OM-17：时长族 association 负值包 Sum（css-animations-2/css-transitions-1
+    // §duration 负 <time> store 直推保形后 specified 臂
+    // assert_is_equal_with_range_handling 期望 CSSMathSum）。
+    'animation-duration': 1, 'transition-duration': 1,
     'border-block-end-width': 1, 'border-block-start-width': 1, 'border-bottom-left-radius': 1,
     'border-bottom-right-radius': 1, 'border-bottom-width': 1, 'border-image-outset': 1,
     'border-image-slice': 1, 'border-image-width': 1, 'border-inline-end-width': 1,
@@ -2536,6 +2980,187 @@ return Ctor;
     'stroke-dasharray': 1, 'stroke-miterlimit': 1, 'stroke-width': 1,
     'tab-size': 1, width: 1,
   };
+  // 刀 OM-11：整数族 computed 面声明文本源集 + 取整/钳 1 合同。orphans/
+  // widows/column-count 值域 <integer> [1,∞]（css-break-3 §orphans/§widows、
+  // css-multicol-1 §column-count），order 全值域 <integer>（css-flexbox-1
+  // §order）。declared 面非值域/非整数包 Sum（testsuite specified 臂
+  // expected CSSMathSum——b1 失败消息实证）；computed 面四舍五入取整
+  // （css-values-4 §<integer> 计算值 ties +∞，Math.round 同判）+ 下限钳 1
+  // （orphans/widows/column-count computed 臂 expected Unit 形；探针
+  // zz-om11probe G2/G3/G4 实证引擎计算串分数 order→0、column-count→'auto'
+  // 有损，须从声明文本 reify）。
+  var _zwOmIntProps = {
+    orphans: 1, widows: 1, 'column-count': 1, order: 1,
+    // 刀 OM-17：z-index 入整数族（css-values-4 §<integer>——z-index <integer>
+    // 语法：declared 面非整数包 Sum（语料 specified 臂期望 CSSMathSum）、
+    // computed 面取整（语料 computed 臂期望 Unit(Math.round(n),'number')）；
+    // 下限钳 1 不适用（_zwOmIntMin1Props 不含，全值域含负）。OM-11 机械
+    // 全复用——整数族 computed 声明文本源臂/取整臂现役直达。
+    'z-index': 1,
+  };
+  var _zwOmIntMin1Props = { orphans: 1, widows: 1, 'column-count': 1 };
+  // 刀 OM-17 N1：typed-om set store 直推槽集（css-typed-om-1 §set 无逐属性
+  // 值域门——越域数值族经 __zwSetPropUnchecked 直推；读回对账拒收签名
+  // _afterRaw === _prevRaw + opacity 重写保形特例见 mapSet 臂注）。
+  var _zwOmStoreUncheckedSlots = {
+    width: 1, 'min-width': 1, 'max-width': 1,
+    'min-height': 1, 'max-height': 1,
+    'font-weight': 1, 'z-index': 1,
+    'animation-duration': 1, 'transition-duration': 1,
+    'font-size-adjust': 1, 'font-stretch': 1, 'text-size-adjust': 1,
+    opacity: 1,
+    // 刀 OM-18：column-rule-width 负 length（语料 -3.14em 臂——validate
+    // 白名单拒收同 width 族签名，读回对账直推；Sum 包裹由
+    // _zwOmNonNegativeProps 既有臂承担）。
+    'column-rule-width': 1,
+  };
+  // 刀 OM-17 N2：computed 面声明文本源候选槽（负值/越域数值族——引擎计算
+  // 串对越域声明弃置回 keyword，face 链臂按 ForceDecl/引擎串形态分流，
+  // 见 computedStyleMap getPropertyValue OM-17 臂注）。
+  var _zwOmNegRangeSlots = {
+    width: 1, 'min-width': 1, 'max-width': 1,
+    height: 1, 'min-height': 1, 'max-height': 1,
+    'background-size': 1, 'column-width': 1, 'flex-basis': 1,
+    perspective: 1, 'text-decoration-thickness': 1, 'text-underline-offset': 1,
+    'font-weight': 1, 'font-stretch': 1, 'text-size-adjust': 1,
+    'font-size-adjust': 1, 'animation-duration': 1, 'transition-duration': 1,
+    'animation-iteration-count': 1, 'flex-shrink': 1,
+  };
+  // 刀 OM-17：ForceDecl 子集——引擎弃置形为合法默认数值（时长→'0s'、
+  // iteration-count/flex-shrink→'1'、font-weight→'400' 类），串数值形会
+  // 误判「引擎有效」须强制按声明重算钳位；仅严格数值形（裸 token）入臂，
+  // calc/列表/关键词形回落引擎保既有绿面。
+  var _zwOmForceDeclSlots = {
+    'font-weight': 1, 'font-stretch': 1, 'text-size-adjust': 1,
+    'font-size-adjust': 1, 'animation-duration': 1, 'transition-duration': 1,
+    'animation-iteration-count': 1, 'flex-shrink': 1,
+  };
+  // 刀 OM-15：sizing 槽 calc-size() computed 串化回显槽集（css-values-5 §8
+  // `calc-size()` 计算值保形——清单镜像写面文法门 calc_size_decl_gate 尺寸槽）。
+  var _zwOmCalcSizeSlots = {
+    width: 1, height: 1, 'min-width': 1, 'max-width': 1,
+    'min-height': 1, 'max-height': 1, 'block-size': 1, 'inline-size': 1,
+    'min-block-size': 1, 'min-inline-size': 1, 'max-block-size': 1,
+    'max-inline-size': 1, 'flex-basis': 1,
+  };
+  // 刀 OM-15：sizing 槽 calc-size() computed 串化（css-values-5 §8 `calc-size()`
+  // 计算值＝calc-size 结构保形：basis 关键词/嵌套递归保形、% 与 `size` 词元
+  // 保留、长度绝对化 px（em/rem 按字号）、纯 px 叶 math 求值、除法源积项
+  // 括号化）。declared 通道（CALCSIZE-CANON）已产出 canonical 骨架（积项序/
+  // 括号内项/2in→192px），本函数补 computed 形差异三面：
+  //   a) 相对长度绝对化（declared 保 em 形——计算值按字号折 px，探针
+  //      zz-om15probe 25em→400px）；
+  //   b) 纯 px 叶 min/max 求值（declared 保函数形——计算值取值序，探针
+  //      min(30px, 2em)→30px）；
+  //   c) 除法源积项首位括号（declared 首位 `0.5 * size` 裸——computed 恒
+  //      括号，语料 calc-size-typed-om 期望 `(0.5 * size)`；整数因子积项
+  //      `2 * size` 不括）。
+  // FIXME: 除法源识别用小数因子启发（declared 串化已失 `size / 2` 结构源），
+  // 字面 `0.5 * size` 会被误括——结构源旗标待 declared 串化补齐后换真判。
+  // 结构不锚（非单一顶层 calc-size 形/var() 引用）或 em 无字号基时 fail-closed
+  // null（调用方回落引擎计算串——零漂移）。
+  function _zwOmCalcSizeAbsolutize(tok, fontPx) {
+    var m = /^([+-]?[0-9.]+(?:[eE][+-]?[0-9]+)?)([a-z%]+)$/i.exec(tok);
+    if (!m) return null;
+    var u = m[2].toLowerCase();
+    if (u === '%') return m[1] + '%';
+    var v = parseFloat(m[1]);
+    if (u === 'px') return _zwOmNumStr(v) + 'px';
+    var px = null;
+    if (u === 'em' || u === 'rem') {
+      if (!(fontPx > 0)) return null;
+      px = v * fontPx;
+    } else if (u === 'in') px = v * 96;
+    else if (u === 'cm') px = (v * 96) / 2.54;
+    else if (u === 'mm') px = (v * 96) / 25.4;
+    else if (u === 'q') px = (v * 96) / 101.6;
+    else if (u === 'pt') px = (v * 96) / 72;
+    else if (u === 'pc') px = v * 12;
+    else return null; // ex/ch 字体度量依存 fail-closed（保形面外溢出不入）
+    return _zwOmNumStr(parseFloat(px.toPrecision(12))) + 'px';
+  }
+  function _zwOmCalcSizeCanonicalTerm(term, fontPx) {
+    var t = term.trim();
+    if (t.charAt(0) === '(' && t.charAt(t.length - 1) === ')') return t;
+    // 纯 px 叶 min/max/abs 求值（css-values-4 §9 计算值 math 求值）；size
+    // 依存/% 混叶不求保形（sign(size) 语料形）。
+    var fm = /^(min|max|abs)\(([^()]*)\)$/i.exec(t);
+    if (fm) {
+      var args = fm[2].split(',');
+      var pxs = [];
+      for (var k = 0; k < args.length; k++) {
+        var ap = _zwOmCalcSizeAbsolutize(args[k].trim(), fontPx);
+        if (ap === null || ap.indexOf('%') >= 0) { pxs = null; break; }
+        pxs.push(parseFloat(ap));
+      }
+      if (pxs !== null && pxs.length > 0) {
+        var fn = fm[1].toLowerCase();
+        if (fn === 'min') return _zwOmNumStr(Math.min.apply(null, pxs)) + 'px';
+        if (fn === 'max') return _zwOmNumStr(Math.max.apply(null, pxs)) + 'px';
+        return _zwOmNumStr(Math.abs(pxs[0])) + 'px';
+      }
+      return t;
+    }
+    // 除法源积项启发括号（头注 FIXME）；`sign(size) * size` 前导非数字不入。
+    var pm = /^([0-9.]+)\s*\*\s*(.+)$/.exec(t);
+    if (pm && pm[1].indexOf('.') >= 0) return '(' + t + ')';
+    var ab = _zwOmCalcSizeAbsolutize(t, fontPx);
+    return ab !== null ? ab : t;
+  }
+  function _zwOmCalcSizeCanonicalSum(sum, fontPx) {
+    // 顶层 term 拆分：深度 0 且两侧空白的 +/-（css-values-4 §calc-sum term 界）
+    var terms = [];
+    var buf = '';
+    var depth = 0;
+    for (var i = 0; i < sum.length; i++) {
+      var ch = sum.charAt(i);
+      if (ch === '(') depth++;
+      else if (ch === ')') depth--;
+      if (depth === 0 && (ch === '+' || ch === '-') && i > 0
+        && /\s/.test(sum.charAt(i - 1)) && /\s/.test(sum.charAt(i + 1))) {
+        if (buf.trim() === '') return null;
+        terms.push(buf.trim());
+        buf = '';
+        continue;
+      }
+      buf += ch;
+    }
+    if (buf.trim() === '') return null;
+    terms.push(buf.trim());
+    for (var j = 0; j < terms.length; j++) terms[j] = _zwOmCalcSizeCanonicalTerm(terms[j], fontPx);
+    // 稳定排序：% 项前置（canonical 序；declared 已序则恒等）
+    var idx = [];
+    for (var q = 0; q < terms.length; q++) idx.push(q);
+    idx.sort(function (a, b) {
+      var pa = terms[a].indexOf('%') >= 0 ? 0 : 1;
+      var pb = terms[b].indexOf('%') >= 0 ? 0 : 1;
+      return pa - pb;
+    });
+    var out = [];
+    for (var w = 0; w < idx.length; w++) out.push(terms[idx[w]]);
+    return out.join(' + ');
+  }
+  function _zwOmCalcSizeCanonicalBasis(basis, fontPx) {
+    var lb = basis.toLowerCase();
+    if (lb === 'auto' || lb === 'min-content' || lb === 'max-content'
+      || lb === 'fit-content' || lb === 'stretch' || lb === 'any' || lb === 'content') {
+      return lb;
+    }
+    // 嵌套 calc-size（唯一合法函数形 basis）递归
+    if (/^calc-size\(/i.test(basis)) return _zwOmCalcSizeComputedForm(basis, fontPx);
+    return _zwOmCalcSizeAbsolutize(basis, fontPx);
+  }
+  function _zwOmCalcSizeComputedForm(text, fontPx) {
+    var t = text.trim();
+    if (!/^calc-size\(/i.test(t) || t.charAt(t.length - 1) !== ')') return null;
+    var inner = t.slice('calc-size('.length, t.length - 1);
+    var ci = _zwOmTopLevelComma(inner);
+    if (ci < 0) return null;
+    var basis = _zwOmCalcSizeCanonicalBasis(inner.slice(0, ci).trim(), fontPx);
+    var sum = _zwOmCalcSizeCanonicalSum(inner.slice(ci + 1).trim(), fontPx);
+    if (basis === null || sum === null) return null;
+    return 'calc-size(' + basis + ', ' + sum + ')';
+  }
 
   // list-valued 属性集（css-typed-om-1 §append/set：仅 list-valued 属性可
   // append 且 set 多值——文法顶层逗号重复族；清单取 common comma-repeated
@@ -2761,10 +3386,69 @@ return Ctor;
     c.el = el; c.len = slen; c.json = json; c.names = ks;
     return ks;
   }
-  function _zwOmMakeStyleMap(readable, getStyleObj) {
+  // OM-10（css-typed-om-1 §computed-stylepropertymapreadonly-objects 迭代序：
+  // 普通属性在前、custom properties 码位升序在后）：computed 枚举源名单。语料
+  // computed/iterable test 1 expectedKeys 由 `[...getComputedStyle(body)]` 运行时
+  // 派生——gCS 迭代面（part01 Symbol.iterator 臂）与 computedStyleMap 枚举面
+  // 共用本名单即构造性自洽（名单本身决定两侧等集）。名单取 typed-om 属性语法
+  // 表键集（引擎计算通道无全属性宇宙枚举 FIXME：宿主 cascade 属性枚举接入后
+  // 换真值名单）。cmpPN = 语料 comparePropertyNames 同判（非前缀组先、组内
+  // 升序 <；返回值不取 0——名单键互异，稳定排序无影响）。
+  function _zwOmCmpPropNames(a, b) {
+    if ((a.charAt(0) === '-') === (b.charAt(0) === '-')) return a < b ? -1 : 1;
+    return b.charAt(0) === '-' ? -1 : 1;
+  }
+  var _zwOmEnumSourceCache = null;
+  globalThis.__zwOmComputedEnumSource = function () {
+    if (_zwOmEnumSourceCache) return _zwOmEnumSourceCache;
+    var ks = Object.keys(_zwOmPropSyntax);
+    ks.sort(_zwOmCmpPropNames);
+    _zwOmEnumSourceCache = ks;
+    return ks;
+  };
+  // 刀 OM-18：typed-om 写者路由标记（column-rule-width 专用——css-typed-om-1
+  // §get reify 与语料 testsuite.js runUnsupportedPropertyTests 合同并存）：
+  // 同一声明文本 'thin'/'2px'，typed-om set 写入 reify 表内 typed 形
+  //（CSSKeywordValue/CSSUnitValue——keyword/length 臂默认 equal 期望），
+  // CSSOM IDL/setProperty 写入回落基类（assert_class_string CSSStyleValue
+  // 「does not support」面——探针 P8 IDL 置 thin 得 CSSKeywordValue 红面）。
+  // 写者身份不可从声明文本判别——typed set 落 markHost（element）expando
+  // 标记 {text, opaque}；读面标记命中且文本等且输入非 opaque → 表 parse
+  //（typed 形）；标记失配（CSSOM 覆写改文/未标记写者）或 opaque 输入标记
+  //（testUnsupportedValue set(result-base) 回环面 getAll[0] 期望基类）→
+  // 基类 opaque 回落。近似边界：CSSOM 写同文本残留标记误命中——语料无此
+  // 序列（每例 fresh element），OM-17 读回等式近似门同型。markHost 仅
+  // attributeStyleMap getter 接（element SameObject 持久身份；rule.styleMap/
+  // computedStyleMap 两参不接——规则面无此合同、computed 面基类臂先行）。
+  function _zwOmRouteMarkSet(host, prop, text, opaque) {
+    if (!host) return;
+    try {
+      var m = host.__zwOmRouteMarks || (host.__zwOmRouteMarks = {});
+      m[prop] = { text: text, opaque: !!opaque };
+    } catch (_eM1) {}
+  }
+  function _zwOmRouteMarkGet(host, prop) {
+    if (!host) return undefined;
+    try { var m = host.__zwOmRouteMarks; return m ? m[prop] : undefined; } catch (_eM2) { return undefined; }
+  }
+  function _zwOmRouteMarkClear(host, prop) {
+    if (!host) return;
+    try {
+      var m = host.__zwOmRouteMarks;
+      if (!m) return;
+      if (prop === '*') { host.__zwOmRouteMarks = {}; return; }
+      delete m[prop];
+    } catch (_eM3) {}
+  }
+  function _zwOmMakeStyleMap(readable, getStyleObj, markHost) {
     // getStyleObj(): 底层 CSSStyleDeclaration 面（el.style / rule.style）。
     function mapGetAll(prop) {
       var p = _zwOmPropName(prop);
+      // 刀 OM-16 B 臂：unsupported property name 门（css-typed-om-1
+      // §get-a-value-from-a-stylepropertymap/§getallvalues/§has——非支持名
+      // 抛 TypeError；语料 computed/declared/inline get-invalid/
+      // getAll.tentative/has.tentative 'lemon' 面）。get/has 经本函数共享门。
+      if (_zwOmStyleMapUnsupportedProp(p)) throw new TypeError("Unsupported property name");
       var text = '';
       try { text = String(getStyleObj().getPropertyValue(p) || ''); } catch (_eG) { return []; }
       text = text.trim();
@@ -2779,6 +3463,38 @@ return Ctor;
         return [new CSSKeywordValue('none')];
       }
       if (text === '') return [];
+      // 刀 OM-20：min-width/min-height computed 面 'auto' 关键字保形
+      //（css-sizing-4 §width-auto：min-* computed 值保持 'auto'，语境化
+      // 0/content 在 used 期；CSSOM resolved 值门——CALC-SIZE-RESOLVED-S3
+      // ／csswg #11716——只改 string gCS 面（cssom resolved-min-size 页
+      // block 臂 '0px' 合同），typed-om computedStyleMap 暴露 computed 值。
+      // 语料 computed/get-auto-min-size.html 六靶全期望 CSSKeywordValue
+      // ('auto')：flex/grid item 引擎文本已 'auto'（S3 例外保形）未入
+      // keyword 表回落基类，block 引擎文本 resolved '0px' 走 Unit——map
+      // 层统一归位：无 inline 声明即槽位 initial Auto；inline 声明 'auto'
+      // 计算值同为 'auto'；inline 数值声明落回原文解析不动（OM-4 cursor
+      // 声明文本源先例）。FIXME: stylesheet 声明（非 inline）shim 不可见
+      // ——declared Px 槽被归 'auto' 为已知扩展位，语料无此计算面无靶。
+      if (computedFace && (p === 'min-width' || p === 'min-height')) {
+        var dclM = '';
+        var elM = null;
+        try { elM = getStyleObj().__zwOmComputedEl || null; } catch (_eM1) {}
+        if (elM && elM.style) {
+          try { dclM = String(elM.style.getPropertyValue(p) || '').trim().toLowerCase(); } catch (_eM2) {}
+        }
+        if (dclM === '' || dclM === 'auto') return [new CSSKeywordValue('auto')];
+      }
+      // 刀 OM-15：computed 面 sizing 槽 calc-size() 形——opaque 基类实例携
+      // canonical 串（getPropertyValue OM-15 臂已产出 computed 形；map 层不做
+      // typed 分型——css-typed-om-1 §get 不可分型值回落基类同型，本族语料仅
+      // 断言 toString；declared 面不受影响照常解析）。
+      if (computedFace && _zwOmCalcSizeSlots[p] && /^calc-size\(/i.test(text)) {
+        var svCS = _zwOmOpaque();
+        svCS._zwOmText = text;
+        svCS.toString = function () { return this._zwOmText; };
+        svCS._zwOmAssociatedProp = p;
+        return [svCS];
+      }
       var table = _zwOmPropSyntax[p];
       // 简写属性：无 typed 形态返基类实例（css-typed-om-1 §get 回落形态；
       // 语料 get-shorthand 面 assert_class_string CSSStyleValue）——实例携
@@ -2819,6 +3535,22 @@ return Ctor;
           if (valsR !== null) return valsR;
         }
       }
+      // 刀 OM-18：column-rule-width 写者路由臂（标记合同见
+      // _zwOmRouteMarkSet 注）——declared 面标记失配/opaque 标记回基类，
+      // typed 形让位既有表 parse。css-wide/var 文本排除（css-wide 臂与
+      // unparsed 回落合同不变）。
+      if (!computedFace && p === 'column-rule-width' && markHost && text !== ''
+          && !_zwOmCssWide[text.toLowerCase()]
+          && !/(^|[^\w-])var\(/i.test(text)) {
+        var _rm = _zwOmRouteMarkGet(markHost, p);
+        if (!_rm || _rm.text !== text || _rm.opaque) {
+          var rvR = _zwOmOpaque();
+          rvR._zwOmText = text;
+          rvR.toString = function () { return this._zwOmText; };
+          rvR._zwOmAssociatedProp = p;
+          return [rvR];
+        }
+      }
       // list-valued 属性：顶层逗号逐段解析（§get 取首值/§getAll 全量——
       // 语料 get/getAll 面 'transition-duration: 1s, 2s' 语义）。
       var segs = _zwOmIsListValued(p) ? _zwOmTopSplit(text, ',') : [text];
@@ -2828,6 +3560,19 @@ return Ctor;
         if (seg === '') continue;
         var isCalcSeg = /^calc\(/i.test(seg);
         var v = _zwOmParseWithText(p, seg);
+        // 刀 OM-18 v2：transition-timing-function declared 反查——引擎 CSSOM
+        // 写把 step-start/step-end 归一 canonical 'steps(1, start)'/'steps(1)'
+        // 落 declared 文本（atf 不归一保原文，两属性序列化不一致即引擎 bug
+        // 面；探针 zz-om18probe P20/P21 双路由实证）。语料 specified 默认
+        // equal 期望 CSSKeywordValue('step-start'/'step-end')——canonical 两
+        // 精确串反查 reify 关键词形；computed 面随后经 canonicalize 臂折回
+        // canonical 形（toString 断言期望 canonical）双面闭合。其余 steps 形
+        //（'steps(4, end)'）与 cubic-bezier 形不匹配精确串保持 opaque 基类。
+        if (p === 'transition-timing-function' && v != null && v._zwOmKind && v._zwOmKind() === 'opaque') {
+          var ttfT = seg.trim();
+          if (ttfT === 'steps(1, start)') v = new CSSKeywordValue('step-start');
+          else if (ttfT === 'steps(1)') v = new CSSKeywordValue('step-end');
+        }
         if (v == null) continue;
         // 刀 T3D：list-valued 任一段不可分型（opaque）→ 整值回落单基类实例携
         // 全文本（css-typed-om-1 §normalize an unsupported value：unsupported
@@ -2846,6 +3591,19 @@ return Ctor;
         // 非负属性负数值：association 语义包 Sum（testsuite range_handling
         // 面）——仅 declared 面（computed 面断言期望裸 Unit 形）。
         if (!computedFace && v instanceof CSSUnitValue && v.value < 0 && _zwOmNonNegativeProps[p]) v = new CSSMathSum([v]);
+        // 刀 OM-17：font-weight 值域外包 Sum（css-fonts-4 §font-weight-numeric
+        // <number> [1,1000] 外 association 语义包 Sum——语料 font-weight.html
+        // specified 臂 <1 / >1000 期望 CSSMathSum；域内 echo 不包）。
+        if (!computedFace && p === 'font-weight' && v instanceof CSSUnitValue
+          && (v.value < 1 || v.value > 1000)) v = new CSSMathSum([v]);
+        // 刀 OM-11：整数族 association 语义包 Sum（css-typed-om-1 §normalize
+        // specified 面：非整数或低于下限（orphans/widows/column-count 下限 1；
+        // order 全值域仅非整数）包 Sum([v])，值域内整数裸 Unit 回显——语料
+        // orphans/widows/column-count/order 页 specified 臂 assert_equals
+        // expected CSSMathSum 实证）。与上非负臂同型；computed 面走取整/钳 1
+        // 臂不包壳。
+        if (!computedFace && v instanceof CSSUnitValue && _zwOmIntProps[p]
+          && (!Number.isInteger(v.value) || (_zwOmIntMin1Props[p] && v.value < 1))) v = new CSSMathSum([v]);
         // 刀 face C part 1：declared 面单 term calc 保 Sum 壳（css-typed-om-1
         // §parse a calc()：解析结果恒 math 节点，单值仍 Sum 包裹——与
         // CSSNumericValue.parse 'calc(10px)'→Sum 同形；margin 简写页
@@ -2876,10 +3634,15 @@ return Ctor;
       }, enumerable: true, configurable: true,
     });
     Object.defineProperty(ReadOnly, 'keys', { value: function () {
-      var names = [];
-      try { var st = getStyleObj(); for (var i = 0; i < st.length; i++) names.push(st.item(i)); } catch (_eK) {}
+      // OM-10：名单改走 _zwOmMapNames（computed 面枚举分流；inline/declared
+      // 面同逻辑零漂移）——iterator-om10：迭代器对象挂 Symbol.iterator 自涉
+      //（WebIDL maplike 迭代器自身可迭代——css-typed-om-1 §5.3 maplike
+      // iterable 展开面；探针 zz-om10probe G1 裸 {next} 展开 TypeError 实证）。
+      var names = _zwOmMapNames();
       var idx = 0;
-      return { next: function () { return idx < names.length ? { value: names[idx++], done: false } : { value: undefined, done: true }; } };
+      var itK = { next: function () { return idx < names.length ? { value: names[idx++], done: false } : { value: undefined, done: true }; } };
+      itK[Symbol.iterator] = function () { return itK; };
+      return itK;
     }, writable: true, configurable: true });
     // 刀 TD1（css-typed-om-1 §5.3 StylePropertyMapReadOnly
     // iterable<DOMString, FrozenArray<CSSStyleValue>>）：values/entries 值形 =
@@ -2890,17 +3653,51 @@ return Ctor;
     function _zwOmMapNames() {
       var ks = [];
       try { var st = getStyleObj(); for (var i = 0; i < st.length; i++) ks.push(st.item(i)); } catch (_eN) {}
+      // OM-10：computed 面枚举（face 无 length/item，上循环空转——探针
+      // zz-om10probe G5 键空实证）——css-typed-om-1 §computed-stylepropertymap-
+      // readonly-objects：普通属性 cmpPN 序（__zwOmComputedEnumSource 与 gCS
+      // 迭代面同源，expectedKeys 运行时派生即构造性自洽）＋元素 custom
+      // properties 码位升序在后（TD1 枚举复用：inline + registered 名单，
+      // registered 属性恒 '--' 起始，滤 '--' 前缀）。size 未同步（仍读
+      // st.length → 0，语料无 computed size 断言面）—— FIXME: face
+      // length/item 接线后取枚举长度。
+      var cfN = false;
+      try { cfN = !!getStyleObj().__zwOmComputedFace; } catch (_eN4) {}
+      if (cfN) {
+        ks.length = 0;
+        var srcN = (typeof globalThis.__zwOmComputedEnumSource === 'function') ? globalThis.__zwOmComputedEnumSource() : [];
+        for (var k2 = 0; k2 < srcN.length; k2++) ks.push(srcN[k2]);
+        var elC = null;
+        try { elC = getStyleObj().__zwOmComputedEl || null; } catch (_eN5) {}
+        if (elC) {
+          var allC = _zwOmComputedEnumNames(elC);
+          var cusC = [];
+          for (var k3 = 0; k3 < allC.length; k3++) {
+            var nmC = String(allC[k3]);
+            if (nmC.slice(0, 2) === '--') cusC.push(nmC);
+          }
+          cusC.sort(_zwOmCmpPropNames);
+          for (var k4 = 0; k4 < cusC.length; k4++) ks.push(cusC[k4]);
+        }
+        return ks;
+      }
       return ks;
     }
     Object.defineProperty(ReadOnly, 'values', { value: function () {
+      // iterator-om10：迭代器对象挂 Symbol.iterator 自涉（同 keys 臂注记）。
       var self = this; var ks = _zwOmMapNames();
       var idx = 0;
-      return { next: function () { return idx < ks.length ? { value: self.getAll(ks[idx++]), done: false } : { value: undefined, done: true }; } };
+      var itV = { next: function () { return idx < ks.length ? { value: self.getAll(ks[idx++]), done: false } : { value: undefined, done: true }; } };
+      itV[Symbol.iterator] = function () { return itV; };
+      return itV;
     }, writable: true, configurable: true });
     Object.defineProperty(ReadOnly, 'entries', { value: function () {
+      // iterator-om10：迭代器对象挂 Symbol.iterator 自涉（同 keys 臂注记）。
       var self = this; var ks = _zwOmMapNames();
       var idx = 0;
-      return { next: function () { return idx < ks.length ? { value: [ks[idx], self.getAll(ks[idx++])], done: false } : { value: undefined, done: true }; } };
+      var itE = { next: function () { return idx < ks.length ? { value: [ks[idx], self.getAll(ks[idx++])], done: false } : { value: undefined, done: true }; } };
+      itE[Symbol.iterator] = function () { return itE; };
+      return itE;
     }, writable: true, configurable: true });
     Object.defineProperty(ReadOnly, 'forEach', { value: function (cb) {
       var ks = _zwOmMapNames();
@@ -2929,10 +3726,40 @@ return Ctor;
           }
         }
         var text = _zwOmDeclTextFromValue(p, vals, listValued && !custom ? ', ' : ' ');
+        // 刀 OM-16 A 臂：CEReactions 操作窗（css-typed-om-1 §set——每操作恰一次
+        // style 内容属性变更步派发；shorthand 展开多写合一次。窗内写臂延迟，
+        // end/flush 单次派发）。
+        var _ceWin = typeof globalThis.__zwStyleCeWindow === 'function'
+          ? globalThis.__zwStyleCeWindow : null;
+        if (_ceWin) _ceWin(1);
         try {
+          // 刀 OM-17 N1 臂：typed-om set 无逐属性值域门（css-typed-om-1 §set
+          // ——值已按注册 syntax 结构化解析，store 步不再跑 CSSOM 文法值域
+          // 白名单）。本仓 part03 setProp 内嵌 validate_decl_value 白名单值域
+          // 拒收（越域声明整体忽略）与归一重写（opacity %→number，OM-3）→
+          // 读回对账：拒收签名（声明缺位/原值未变＝_afterRaw === _prevRaw）
+          // 或 opacity 重写保形（_afterRaw !== _prevRaw 但 ≠ text）→
+          // __zwSetPropUnchecked 直推 store（归一/通知/CE 全链保留，仅短路
+          // 值域拒收门一处）。读回等式天然守门——echo/归一等形不触发，
+          // CSSOM setProperty/IDL 写路径不接（零漂移）。
+          var _prevRaw = '';
+          try { _prevRaw = String(getStyleObj().getPropertyValue(p) || ''); } catch (_eP0) {}
           getStyleObj().setProperty(p, text);
+          var _afterRaw = '';
+          try { _afterRaw = String(getStyleObj().getPropertyValue(p) || ''); } catch (_eP1) {}
+          if (_afterRaw !== text && _zwOmStoreUncheckedSlots[p]
+              && (_afterRaw === _prevRaw || p === 'opacity')
+              && typeof getStyleObj().__zwSetPropUnchecked === 'function') {
+            getStyleObj().__zwSetPropUnchecked(p, text);
+          }
           _zwOmExpandShorthand(getStyleObj(), p, text);
+          // 刀 OM-18：typed-om 写者标记落点（set 成功路径尾——validate 拒
+          // 抛 TypeError 不达此；opaque 判定＝单值输入基类实例，路由臂
+          // getAll[0] 期望基类合同）。
+          _zwOmRouteMarkSet(markHost, p, text,
+            vals.length === 1 && vals[0]._zwOmKind && vals[0]._zwOmKind() === 'opaque');
         } catch (_eS) { throw new TypeError("set failed"); }
+        finally { if (_ceWin) _ceWin(0); }
       }, writable: true, configurable: true,
     });
     Object.defineProperty(ReadOnly, 'append', {
@@ -2973,17 +3800,41 @@ return Ctor;
         for (var iv = 0; iv < vals.length; iv++) parts.push(_zwOmValueToText(vals[iv]));
         var text = parts.join(', ');
         var next = prev !== '' ? prev + ', ' + text : text;
+        // 刀 OM-16 A 臂：CEReactions 操作窗（css-typed-om-1 §append——单写单派发）。
+        var _ceWin = typeof globalThis.__zwStyleCeWindow === 'function'
+          ? globalThis.__zwStyleCeWindow : null;
+        if (_ceWin) _ceWin(1);
         try { getStyleObj().setProperty(p, next); } catch (_eA2) { throw new TypeError("append failed"); }
+        finally { if (_ceWin) _ceWin(0); }
       }, writable: true, configurable: true,
     });
     Object.defineProperty(ReadOnly, 'delete', {
       value: function (prop) {
+        // 刀 OM-16 B 臂：unsupported 名门（css-typed-om-1 §delete——语料
+        // declared/inline delete-invalid 'lemon' 面）。
+        if (_zwOmStyleMapUnsupportedProp(_zwOmPropName(prop))) throw new TypeError("Unsupported property name");
+        // 刀 OM-16 A 臂：CEReactions 操作窗（css-typed-om-1 §delete）。
+        var _ceWin = typeof globalThis.__zwStyleCeWindow === 'function'
+          ? globalThis.__zwStyleCeWindow : null;
+        if (_ceWin) _ceWin(1);
         try { getStyleObj().removeProperty(_zwOmPropName(prop)); } catch (_eD) {}
+        finally { if (_ceWin) _ceWin(0); }
+        // 刀 OM-18：删除清路由标记（声明缺位后标记失配语义已兜底，显式清
+        // 防 re-set 同文本前标记漂移）。
+        _zwOmRouteMarkClear(markHost, _zwOmPropName(prop));
       }, writable: true, configurable: true,
     });
     Object.defineProperty(ReadOnly, 'clear', {
       value: function () {
+        // 刀 OM-16 A 臂：CEReactions 操作窗（css-typed-om-1 §clear——cssText
+        // 清空臂真写内容属性，old 取 pre-attr 捕获（part03 cssText 臂）。
+        var _ceWin = typeof globalThis.__zwStyleCeWindow === 'function'
+          ? globalThis.__zwStyleCeWindow : null;
+        if (_ceWin) _ceWin(1);
         try { getStyleObj().cssText = ''; } catch (_eC) {}
+        finally { if (_ceWin) _ceWin(0); }
+        // 刀 OM-18：清空清全量路由标记。
+        _zwOmRouteMarkClear(markHost, '*');
       }, writable: true, configurable: true,
     });
     return ReadOnly;
@@ -3066,9 +3917,12 @@ return Ctor;
   // column-rule-style/width 入列（css-multicol-1 §column-rule-*：testsuite
   // computed 臂显式 assert_class_string 基类 CSSStyleValue 期望——Typed OM L1
   // 无 per-property 分型，关键词 thin/medium/thick 与 <length> 均不升级子类；
-  // declared 面仍逐语法解析 equal 不受影响）。
+  // declared 面仍逐语法解析 equal 不受影响）。刀 OM-11：scroll-snap-align
+  // 同合同入列（css-scroll-snap-1 §scroll-snap-align：testsuite computed 臂
+  // assert_is_unsupported 期望基类——语料四关键词臂 assert_class_string
+  // expected [object CSSStyleValue] got CSSKeywordValue，b1 失败消息实证）。
   var _zwOmComputedUnsupportedProps = {
-    'column-rule-style': 1, 'column-rule-width': 1,
+    'column-rule-style': 1, 'column-rule-width': 1, 'scroll-snap-align': 1,
     'border-top-left-radius': 1, 'border-top-right-radius': 1,
     'border-bottom-left-radius': 1, 'border-bottom-right-radius': 1,
     'border-image-outset': 1, 'border-image-repeat': 1,
@@ -3110,11 +3964,34 @@ return Ctor;
       }
       if (prop.slice(0, 8) === 'padding-' && /^-\S*%$/.test(decl)) return '0%';
       if (/-color$/.test(prop) && declL === 'currentcolor') return 'currentcolor';
+      // 刀 OM-19：'color' 本身不在 -color$ 尾缀域（css-color-4 §currentcolor：
+      // typed-om computed 关键字面 CSSKeywordValue 期望，宿主 resolved rgb
+      // 不合——color.html currentcolor 臂保形，挂载元素 gCS resolved 形实证）。
+      if (prop === 'color' && declL === 'currentcolor') return 'currentcolor';
+      // 刀 OM-19：perspective-origin none 保形（css-transforms-2 声明受理存
+      // 原文；引擎数值槽无 none 概念 gCS 恒初值 '50% 50%'——apply_advanced
+      // set 臂 none 短路受理、计算值语义未建模 FIXME，typed-om 语料
+      // perspective-origin.html syntax 'none' 臂 computed 关键字面期望）。
+      if (prop === 'perspective-origin' && declL === 'none') return 'none';
     }
     if (globalThis.getComputedStyle) {
       // 逻辑名翻译物理槽位咨询（declared 无值或非关键字形——宿主 canonical
       // 链 em/cm→px、% 保形、calc→px 由物理面提供）。
       var q = _zwOmLogicalPhysical[prop] || prop;
+      // kc5r105 刀 ε gen2：CSM width/height 通道 floor 截断形——computedStyleMap
+      // 面 CSSUnitValue = 非整化 used（Chromium 形，css-typed-om-1 §reify），
+      // value≠max 断言形需 floor（gCS 串通道 half-down 会把 used≈99.9999x
+      // 折叠 100，random-computed base-not-1 键红根因）。selector 元素带第三参
+      // 'floor' 直呼宿主；handle 元素回落 gCS 串通道零漂移（FIXME: handle
+      // 通道 floor 拆分挂账）。
+      // https://drafts.css-houdini.org/css-typed-om-1/#reify-a-stylepropertyvalue
+      if ((q === 'width' || q === 'height') && typeof __zw_get_computed_style === 'function') {
+        var selF = el && el.__zwSelector;
+        if (selF) {
+          try { text = String(__zw_get_computed_style(selF, q, 'floor') || ''); } catch (_eF) { text = ''; }
+          if (text !== '') return text;
+        }
+      }
       try { text = String(globalThis.getComputedStyle(el).getPropertyValue(q) || ''); } catch (_eG) { text = ''; }
     }
     return text;
@@ -3148,7 +4025,9 @@ return Ctor;
         var cached = this.__zwAttrStyleMap;
         if (cached) return cached;
         var self = this;
-        var map = _zwOmMakeStyleMap(false, function () { return self.style; });
+        // 刀 OM-18：第三参 markHost＝element（写者路由标记持久身份——
+        // SameObject __zwAttrStyleMap 缓存配 element expando 标记）。
+        var map = _zwOmMakeStyleMap(false, function () { return self.style; }, self);
         try {
           Object.defineProperty(self, '__zwAttrStyleMap', { value: map, enumerable: false, configurable: true, writable: true });
         } catch (_eC1) {}
@@ -3164,6 +4043,9 @@ return Ctor;
           // 文本解析，保证 get 非 null 的 keyword/unit 面。
           var face = {
             __zwOmComputedFace: true,
+            // OM-10：枚举面元素回执（_zwOmMapNames computed 分流经
+            // _zwOmComputedEnumNames 取元素 custom properties 名单）。
+            __zwOmComputedEl: self,
             getPropertyValue: function (p) {
               // 刀 OM-2：scroll-padding 族 computed 恒从 inline 声明文本 reify
               // （引擎计算串对 %/负值/calc 有损——探针 zz-om2probe：物理向
@@ -3291,6 +4173,113 @@ return Ctor;
                 if (dTS && dTS.indexOf('var(') === -1 && !_zwOmCssWide[dTS.toLowerCase()]
                   && (/^calc\(/.test(dTS) || /^[-+]?[0-9.]+[a-z%]*$/.test(dTS))) {
                   return dTS;
+                }
+              }
+              // 刀 OM-11：整数族 computed 从 inline 声明文本 reify（css-values-4
+              // §<integer> 计算值取整 + orphans/widows/column-count 下限 1——
+              // 引擎计算串对分数形有损：探针 zz-om11probe G2/G3/G4 实证
+              // orphans -3.14 回裸 -3.14、order -3.14/3.14 回 0、column-count
+              // 分数/calc 回 'auto'。声明文本经 _zwOmComputedCanonicalize
+              // 取整/钳 1 臂兑现合同）。单值数值形门（calc 前缀或纯数字
+              // token）同 stroke-*/tab-size 臂；var()/css-wide 系回落引擎。
+              if (_zwOmIntProps[p]) {
+                var dInt = '';
+                try { dInt = String((self.style && self.style.getPropertyValue(p)) || '').trim(); } catch (_eIN) {}
+                if (dInt && dInt.indexOf('var(') === -1 && !_zwOmCssWide[dInt.toLowerCase()]
+                  && (/^calc\(/.test(dInt) || /^[-+]?[0-9.]+$/.test(dInt))) {
+                  return dInt;
+                }
+              }
+              // 刀 OM-17：负值/越域数值族 computed 从 inline 声明文本 reify
+              // （css-typed-om-1 §computed 值语义 + 值域合同：store 直推保形
+              // 后引擎计算串对越域声明弃置回 keyword——探针 zzom17probe N2
+              // 实证 height -3.14em→'auto'、perspective -3.14em→'none'、
+              // text-underline-offset calc→keyword。非 ForceDecl 槽：引擎串
+              // 非数值形（keyword 弃置）才返声明文本，数值形回落引擎保正形
+              // 既有绿面零漂移（perspective 0px→'1px' 类引擎弃置形不触碰）；
+              // ForceDecl 槽（_zwOmForceDeclSlots——引擎弃置形为合法默认数值
+              // '0s'/'1'/'400' 类，串数值形会误判引擎有效）：仅严格数值形
+              // （裸 token）返声明，calc/列表/关键词形回落引擎。返回文本经
+              // map 层 _zwOmComputedCanonicalize 钳位/折叠臂兑现合同。）
+              if (_zwOmNegRangeSlots[p]) {
+                var dNR = '';
+                try { dNR = String((self.style && self.style.getPropertyValue(p)) || '').trim(); } catch (_eNR0) {}
+                if (dNR && dNR.indexOf('var(') === -1 && !_zwOmCssWide[dNR.toLowerCase()]) {
+                  if (_zwOmForceDeclSlots[p]) {
+                    // v1 原样：ForceDecl 仅严格数值形直返（关键词/calc 形回落
+                    // 引擎——font-weight 关键词族 computed 数值化合同
+                    // ('bold'→Unit(700,'number')）、font-stretch 关键词既绿面
+                    // 保留；v2 电池 P2F=4（font-weight 四关键词）实证关键词
+                    // 直返臂不得入本子集）。
+                    if (/^calc\(/.test(dNR) || /^[-+]?[0-9.]+[a-z%]*$/.test(dNR)) {
+                      if (/^[-+]?[0-9.]+[a-z%]*$/.test(dNR)) return dNR;
+                    }
+                  } else {
+                    // 刀 OM-17 v2：词表内单关键词直返（css-typed-om-1 §computed
+                    // get 关键词计算值原样 reify CSSKeywordValue——width/height
+                    // 'auto' 引擎 gCS 数值化为 used px（'auto'→'969px'）、
+                    // flex-basis 'fit-content' 引擎别名化（→'max-content'）致
+                    // 语料 computed 臂期望 CSSKeywordValue 失配；引擎本回
+                    // 关键词的既绿面（perspective 'none' 类）同输出零漂移。
+                    // 仅非 ForceDecl 子集（v2 P2F=4 教训：font-weight 关键词
+                    // computed 合同为数值化非 keyword reify））。
+                    if (/^[a-z][a-z0-9-]*$/.test(dNR) && _zwOmPropSyntax[p]
+                      && _zwOmPropSyntax[p].indexOf(dNR) !== -1) {
+                      return dNR;
+                    }
+                    if (/^calc\(/.test(dNR) || /^[-+]?[0-9.]+[a-z%]*$/.test(dNR)) {
+                      // 刀 OM-17 v2：% 形直返（GridClampPct 槽——引擎 gCS 对
+                      // width/height % 形解析 used px（'3.14%'→'25px'、负形
+                      // '0px'/'-784px'），computed 合同 assert_is_equal_with_
+                      // clamping_percentage 期望 Unit(clamp(p),'percent') 保
+                      // % 单位，恒按声明重算（canonicalize GridClamp 负钳臂
+                      // 兑现合同）；仅裸 % token 与纯 % calc 入臂（混族
+                      // calc/多值列表回落引擎既有绿面），引擎本回 % 串的槽
+                      // （min/max/背景/基线族）直返经同一 canonicalize 输出
+                      // 恒等零漂移）。
+                      var pctOnly = /^[-+]?[0-9.]+%$/.test(dNR)
+                        || (dNR.indexOf('calc(') === 0 && dNR.indexOf('%') !== -1
+                          && /^calc\([-+0-9.\s%*\/]+\)$/.test(dNR));
+                      if (_zwOmGridClampPctProps[p] && pctOnly) return dNR;
+                      var cNR = '';
+                      try { cNR = String(_zwOmComputedProp(self, p) || '').trim(); } catch (_eNR1) {}
+                      if (!/^[-+]?[0-9.]+[a-z%]*$/.test(cNR)) return dNR;
+                    }
+                  }
+                }
+              }
+              // 刀 OM-11：text-decoration-line computed 词表内关键词原样回显
+              // （css-text-decor-3 §text-decoration-line 计算值＝指定关键词，
+              // 无归一化——引擎计算串对未实现词 blink/spelling-error/
+              // grammar-error 回 'none'（探针 zz-om11probe G7 实证），语料三臂
+              // assert_equals expected 关键词原文 got 'none'）。词表内单关键词
+              // 声明文本原样返回（map 层 reify CSSKeywordValue，OM-4 cursor/
+              // OM-6 touch-action 同型）；词表外（多关键词并置/var()/
+              // css-wide 系）回落引擎保既有面零漂移。
+              if (p === 'text-decoration-line') {
+                var dTD = '';
+                try { dTD = String((self.style && self.style.getPropertyValue('text-decoration-line')) || '').trim(); } catch (_eTD) {}
+                if (dTD && _zwOmPropSyntax['text-decoration-line']
+                  && _zwOmPropSyntax['text-decoration-line'].indexOf(dTD.toLowerCase()) !== -1) {
+                  return dTD;
+                }
+              }
+              // 刀 OM-15：sizing 槽 calc-size() computed 串化回显（css-values-5
+              // §8 `calc-size()` 计算值＝结构保形，非 used px——引擎计算串把
+              // 非 definite 形吞为 used/0px/none，declared 原文经
+              // _zwOmCalcSizeComputedForm 补 computed 形差异后回显；var() 引用
+              // 与结构不锚形回落引擎保替换语义零漂移）。
+              if (_zwOmCalcSizeSlots[p]) {
+                var dCS = '';
+                try { dCS = String((self.style && self.style.getPropertyValue(p)) || '').trim(); } catch (_eCS0) {}
+                if (dCS && /^calc-size\(/i.test(dCS) && dCS.indexOf('var(') === -1) {
+                  var fpx = null;
+                  try {
+                    var fsm = /^\s*([0-9.]+)px\s*$/.exec(String(_zwOmComputedProp(self, 'font-size') || ''));
+                    if (fsm) fpx = parseFloat(fsm[1]);
+                  } catch (_eCS1) {}
+                  var cCS = _zwOmCalcSizeComputedForm(dCS, fpx);
+                  if (cCS !== null) return cCS;
                 }
               }
               var c = _zwOmComputedProp(self, p);

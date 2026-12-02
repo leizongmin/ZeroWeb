@@ -15,6 +15,27 @@ pub fn inherit_property(parent: &ComputedStyle, child: &mut ComputedStyle, prope
             child.color_scheme_dark = parent.color_scheme_dark;
             true
         }
+        // css-math-3 §math-depth Inherited: yes（wptfyi-css kc5r92 刀）。
+        // <https://drafts.csswg.org/css-math-3/#propdef-math-depth>
+        "math-depth" => {
+            child.math_depth = parent.math_depth;
+            true
+        }
+        // css-fonts-4 §font-palette-prop Inherited: yes（wptfyi-css kc5r94 刀）。
+        // <https://drafts.csswg.org/css-fonts-4/#font-palette-prop>
+        "font-palette" => {
+            child.font_palette = parent.font_palette.clone();
+            true
+        }
+        // css-values-5 §interpolate-size Inherited: yes（wptfyi-css k182 刀）。
+        // 隐式继承（无级联值拷父链）在 inheritance.rs 补臂——本属性不在
+        // known_properties 白名单，上方填充循环不可达；本臂服务显式
+        // `inherit`/`unset` 关键字声明。
+        // <https://drafts.csswg.org/css-values-5/#interpolate-size>
+        "interpolate-size" => {
+            child.interpolate_size = parent.interpolate_size;
+            true
+        }
         "fill" | "stroke" => {
             // SVG2 presentation 属性（R4280/R5187 存储）：fill/stroke 均为继承属性
             //（SVG2 §fill-stroke Inherited: yes；apply.rs 注的「继承由后续切片补」
@@ -150,6 +171,20 @@ pub fn inherit_property(parent: &ComputedStyle, child: &mut ComputedStyle, prope
         }
         "word-break" => {
             child.word_break = parent.word_break.clone();
+            true
+        }
+        // CSS Text 断字族继承臂（css-text-3 §5.3 / css-text-4 §5.4/§5.5/§6，
+        // wptfyi-css 刀 TEXT-INTERP 注册面）。
+        "text-justify" => {
+            child.text_justify = parent.text_justify;
+            true
+        }
+        "hyphenate-limit-chars" => {
+            child.hyphenate_limit_chars = parent.hyphenate_limit_chars.clone();
+            true
+        }
+        "hyphenate-character" => {
+            child.hyphenate_character = parent.hyphenate_character.clone();
             true
         }
         "text-autospace" => {
@@ -298,24 +333,37 @@ pub fn inherit_property(parent: &ComputedStyle, child: &mut ComputedStyle, prope
             child.box_shadow = parent.box_shadow.clone();
             true
         }
-        // contain-intrinsic-size 长手（R2462 系统审计：非继承属性缺 inherit case，
+        // contain-intrinsic-size（R2462 系统审计：非继承属性缺 inherit case，
         // 显式 `inherit` 关键字须生效，同 box-shadow gap class）。
+        "contain-intrinsic-size" => {
+            child.contain_intrinsic_width = parent.contain_intrinsic_width.clone();
+            child.contain_intrinsic_width_auto = parent.contain_intrinsic_width_auto;
+            child.contain_intrinsic_height = parent.contain_intrinsic_height.clone();
+            child.contain_intrinsic_height_auto = parent.contain_intrinsic_height_auto;
+            true
+        }
+        // 长手同 gap class；KC-4：auto 旗标随继承同步（computed 值含 auto 关键字，
+        // css-sizing-4 §8 继承按 computed 值进行）。
         "contain-intrinsic-width" => {
             child.contain_intrinsic_width = parent.contain_intrinsic_width.clone();
+            child.contain_intrinsic_width_auto = parent.contain_intrinsic_width_auto;
             true
         }
         "contain-intrinsic-height" => {
             child.contain_intrinsic_height = parent.contain_intrinsic_height.clone();
+            child.contain_intrinsic_height_auto = parent.contain_intrinsic_height_auto;
             true
         }
         // R2468：logical longhands 显式 inherit——inline→width、block→height
         //（水平书写模式等价；垂直模式轴交换由 converter 负责）。
         "contain-intrinsic-inline-size" => {
             child.contain_intrinsic_width = parent.contain_intrinsic_width.clone();
+            child.contain_intrinsic_width_auto = parent.contain_intrinsic_width_auto;
             true
         }
         "contain-intrinsic-block-size" => {
             child.contain_intrinsic_height = parent.contain_intrinsic_height.clone();
+            child.contain_intrinsic_height_auto = parent.contain_intrinsic_height_auto;
             true
         }
         "background-image" => {
@@ -620,6 +668,17 @@ pub fn inherit_property(parent: &ComputedStyle, child: &mut ComputedStyle, prope
             child.column_width = parent.column_width.clone();
             true
         }
+        // column-height：非继承属性（css-multicol-2 #ch），但 CSS-wide 关键字不受
+        // 长手继承性限制（css-cascade inherit 语义作用于简写展开的每个长手）：
+        // `columns: inherit` 经 expand_columns 落 column-height: inherit，本臂缺席
+        // 时 column-height 落 initial(auto)→computed 序列化丢 height 段。参考引擎
+        // columns:inherit 计算值含 height（columns-interpolation.html at(0)
+        // 硬编码 `50px / 100px`）。
+        // https://drafts.csswg.org/css-multicol-2/#ch
+        "column-height" => {
+            child.column_height = parent.column_height.clone();
+            true
+        }
         "column-rule-width" => {
             child.column_rule_width = parent.column_rule_width.clone();
             true
@@ -782,6 +841,35 @@ pub fn inherit_property(parent: &ComputedStyle, child: &mut ComputedStyle, prope
             child.transform_origin_x = parent.transform_origin_x.clone();
             child.transform_origin_y = parent.transform_origin_y.clone();
             child.transform_origin_declared = parent.transform_origin_declared;
+            true
+        }
+        // 刀 k177（wptfyi-css，2026-11-30）：flexbox 数值族显式 `inherit` 折叠——
+        // css-flexbox-1 §flex-grow/§flex-shrink/§order/§flex-basis + css-sizing-4
+        // §aspect-ratio（均 Inherited: no——本臂只服务显式 `inherit` 关键字声明，
+        // css-cascade-4 §default-keywords inherit = 父 computed value，与继承性质
+        // 无关）。此前缺席＝inherit_property no-op（_ => false）→ 子槽保持
+        // ComputedStyle::default() 初值（flex-grow-interpolation `inherit→2` 全
+        // 通道 got 插值自 0 实证；探针 r5518 双属性定谳）。
+        "flex-grow" => {
+            child.flex_grow = parent.flex_grow;
+            true
+        }
+        "flex-shrink" => {
+            child.flex_shrink = parent.flex_shrink;
+            true
+        }
+        "flex-basis" => {
+            child.flex_basis = parent.flex_basis.clone();
+            true
+        }
+        "order" => {
+            child.order = parent.order;
+            true
+        }
+        "aspect-ratio" => {
+            child.aspect_ratio = parent.aspect_ratio;
+            child.aspect_ratio_wh = parent.aspect_ratio_wh;
+            child.aspect_ratio_auto = parent.aspect_ratio_auto;
             true
         }
         _ => false,
@@ -1176,6 +1264,18 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
             style.line_break = default_style.line_break.clone();
             true
         }
+        "text-justify" => {
+            style.text_justify = default_style.text_justify;
+            true
+        }
+        "hyphenate-limit-chars" => {
+            style.hyphenate_limit_chars = default_style.hyphenate_limit_chars.clone();
+            true
+        }
+        "hyphenate-character" => {
+            style.hyphenate_character = default_style.hyphenate_character.clone();
+            true
+        }
         "text-indent" => {
             style.text_indent = default_style.text_indent;
             true
@@ -1263,6 +1363,34 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
             style.order = default_style.order;
             true
         }
+        // css-math-3 §math-depth：initial/unset 复位＝Initial auto-add（父链基 0
+        // 求值＝0）。<https://drafts.csswg.org/css-math-3/#propdef-math-depth>
+        "math-depth" => {
+            style.math_depth = default_style.math_depth;
+            true
+        }
+        // css-view-transitions-1 §view-transition-name-prop：initial/unset 复位
+        //＝Initial none（Inherited: no——inherit_property 不拷父值）。
+        // <https://drafts.csswg.org/css-view-transitions/#view-transition-name-prop>
+        "view-transition-name" => {
+            style.view_transition_name = default_style.view_transition_name.clone();
+            true
+        }
+        // css-fonts-4 §font-palette-prop：initial/unset 复位＝Initial normal
+        //（Inherited: yes——inherit_property 已加父→子拷贝臂）。
+        // <https://drafts.csswg.org/css-fonts-4/#font-palette-prop>
+        "font-palette" => {
+            style.font_palette = default_style.font_palette.clone();
+            true
+        }
+        // css-scroll-animations-1 §animation-timeline：initial/unset 复位＝
+        // Initial auto（Inherited: no——inherit_property 不拷父值，与
+        // view-transition-name 同向）。
+        // <https://drafts.csswg.org/css-scroll-animations-1/#animation-timeline>
+        "animation-timeline" => {
+            style.animation_timeline = default_style.animation_timeline.clone();
+            true
+        }
         // Grid
         "grid-template-columns" => {
             style.grid_template_columns = default_style.grid_template_columns;
@@ -1342,6 +1470,7 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
         "aspect-ratio" => {
             style.aspect_ratio = default_style.aspect_ratio;
             style.aspect_ratio_auto = default_style.aspect_ratio_auto;
+            style.aspect_ratio_wh = default_style.aspect_ratio_wh;
             true
         }
         // Cursor
@@ -1901,6 +2030,7 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
         "columns" => {
             style.column_count = default_style.column_count;
             style.column_width = default_style.column_width;
+            style.column_height = default_style.column_height;
             true
         }
         "column-count" => {
@@ -1968,8 +2098,11 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
         | "contain-intrinsic-block-size" => {
             // 重置两个分量到默认（None）；任一 longhand 重置都恢复该维为 None。
             // R2468：logical longhands 同（inline→width、block→height，重置语义一致）。
+            // KC-4：auto 旗标随轴同步重置（初始值无 auto 前缀）。
             style.contain_intrinsic_width = default_style.contain_intrinsic_width;
+            style.contain_intrinsic_width_auto = default_style.contain_intrinsic_width_auto;
             style.contain_intrinsic_height = default_style.contain_intrinsic_height;
+            style.contain_intrinsic_height_auto = default_style.contain_intrinsic_height_auto;
             true
         }
         // UI Appearance
@@ -2172,6 +2305,49 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
         }
         "empty-cells" => {
             style.empty_cells = default_style.empty_cells;
+            true
+        }
+        // SVG 几何/描边族（css-svg-2 §geometry + fill-stroke——RANDOM3a 注册面
+        // initial 合同；渲染联动未建模）。stroke-dasharray/dashoffset inherited、
+        // 几何位非继承（继承接线随 apply 臂刀分批）。
+        "cx" => {
+            style.svg_geometry.cx = default_style.svg_geometry.cx;
+            true
+        }
+        "cy" => {
+            style.svg_geometry.cy = default_style.svg_geometry.cy;
+            true
+        }
+        "r" => {
+            style.svg_geometry.r = default_style.svg_geometry.r;
+            true
+        }
+        "rx" => {
+            style.svg_geometry.rx = default_style.svg_geometry.rx;
+            true
+        }
+        "ry" => {
+            style.svg_geometry.ry = default_style.svg_geometry.ry;
+            true
+        }
+        "x" => {
+            style.svg_geometry.x = default_style.svg_geometry.x;
+            true
+        }
+        "y" => {
+            style.svg_geometry.y = default_style.svg_geometry.y;
+            true
+        }
+        "stroke-dasharray" => {
+            style.svg_geometry.stroke_dasharray = default_style.svg_geometry.stroke_dasharray;
+            true
+        }
+        "stroke-dashoffset" => {
+            style.svg_geometry.stroke_dashoffset = default_style.svg_geometry.stroke_dashoffset;
+            true
+        }
+        "clip-rule" => {
+            style.clip_rule = default_style.clip_rule;
             true
         }
         "border-spacing" => {

@@ -117,6 +117,44 @@ fn resolve_definite_width_border_box(style: &ComputedStyle, padding_border_w: f3
     })
 }
 
+/// 刀 A'（CSS Grid §7.2.6 resolved value）：遍历 taffy 树收集 grid 容器两轴
+/// used 轨道串。门 = taffy Display::Grid/InlineGrid 且 detailed info 非 None。
+/// 名集取容器 Style `grid_template_*_names`（converter 侧固定 repeat 已展开）。
+/// https://drafts.csswg.org/css-grid-1/#resolved-track-list
+fn collect_grid_resolved_tracks(
+    tree: &TaffyTree<NodeId>,
+    taffy_to_dom: &HashMap<taffy::NodeId, NodeId>,
+) -> HashMap<NodeId, GridResolvedTracks> {
+    let mut map = HashMap::new();
+    for (t_id, &d_id) in taffy_to_dom {
+        let Ok(style) = tree.style(*t_id) else {
+            continue;
+        };
+        // taffy-local Display 无 inline 变体（inline-grid 经 converter 折叠为 Grid）
+        // ——engine 侧 inline-grid 门在 ComputedStyle 上（grid_resolved_for_selector）。
+        if style.display != taffy::style::Display::Grid {
+            continue;
+        }
+        let taffy::DetailedLayoutInfo::Grid(info) = tree.detailed_layout_info(*t_id) else {
+            continue;
+        };
+        let columns = crate::converter::serialize_grid_resolved_axis(
+            info.columns.sizes.as_slice(),
+            info.columns.negative_implicit_tracks,
+            info.columns.explicit_tracks,
+            style.grid_template_column_names.as_slice(),
+        );
+        let rows = crate::converter::serialize_grid_resolved_axis(
+            info.rows.sizes.as_slice(),
+            info.rows.negative_implicit_tracks,
+            info.rows.explicit_tracks,
+            style.grid_template_row_names.as_slice(),
+        );
+        map.insert(d_id, GridResolvedTracks { columns, rows });
+    }
+    map
+}
+
 fn resolve_definite_real_length_for_style(value: &LengthValue, style: &ComputedStyle) -> Option<f32> {
     match value {
         LengthValue::Auto
@@ -159,9 +197,10 @@ fn pre_size_float_tables(
 
 use crate::dirty::LayoutDirtyTracker;
 
+use crate::layout_probe;
 use crate::tree::{R109Wiring, build_layout_tree_with_r109};
 
-use crate::types::{LayoutBox, LayoutResult, OverflowClip};
+use crate::types::{GridResolvedTracks, LayoutBox, LayoutResult, OverflowClip};
 
 use zero_style_system::WritingModeValue;
 
@@ -202,6 +241,14 @@ mod sizing;
 // sizing.rs 已 3400+ 行）。自由函数，直接调用。
 mod flex_collapse;
 use flex_collapse::apply_flex_collapsed_strut_migration;
+
+// css-values-5 §8 S2b：calc-size 非 definite 值承载槽布局期解析 pass
+//（intrinsic/stretch/%/auto basis 表＋`size` 词元代换＋数学求值）。impl 块
+// 随 mod 激活，Self::apply_calc_size_basis_resolution 调用。
+mod calc_size;
+/// 刀 k210：替换元素 height:stretch 迁移真值（margin 扣减＋frame 剥离＋min/max
+/// 关键字迁移目标＋indefinite 父高退 auto 自然宽；css-sizing-4 §stretch-fit-sizing）。
+mod replaced_stretch;
 
 /// R5245 kill-switch 读取：`ZW_R109_ANON_NOFLOAT=0` 回退 R109 匿名块片段的 float 旗标
 /// 清除（pre-R5245：匿名块按映射宿主样式继承 float）。
@@ -582,6 +629,8 @@ impl LayoutEngine {
         //（同 R695 复用副本的 move 前克隆口径）。
         let intrinsic_no_ratio_for_r1411 = img_intrinsic_no_ratio.clone();
         // 1. 构建 taffy 树（含 R109 接线产物，仅 R109_WIRE=1 时非空）
+        // T112 探针量测面③：树构建计时（禁用时 None 零开销，下同）。
+        let __probe_tree = layout_probe::stage_start();
         let (mut taffy_tree, root_id, taffy_to_dom, r109) = build_layout_tree_with_r109(
             doc,
             styles,
@@ -591,6 +640,7 @@ impl LayoutEngine {
             img_intrinsic_ratios,
             img_intrinsic_no_ratio,
         );
+        layout_probe::stage_end(layout_probe::StageId::Tree, __probe_tree);
 
         // 构建 dom→taffy 反向映射
         let dom_to_taffy: HashMap<NodeId, taffy::NodeId> =
@@ -620,6 +670,9 @@ impl LayoutEngine {
         let font_overrides = self.collect_font_overrides_for_pass(doc, styles);
         let inline_fonts = self.inline_font_context(&font_overrides);
 
+        // T112 探针量测面①②：首趟 compute 计时 + measure 归桶（First）。
+        let __probe_c1 = layout_probe::stage_start();
+        layout_probe::set_measure_pass(Some(layout_probe::Pass::First));
         let _ = taffy_tree.compute_layout_with_measure(
             root_id,
             available_space,
@@ -672,6 +725,9 @@ impl LayoutEngine {
                 (size, leaf_first_baseline_border_relative(styles, dom_id, baseline))
             },
         );
+        layout_probe::stage_end(layout_probe::StageId::ComputeFirst, __probe_c1);
+        // sizing pass 等带内其他测量面落 measure_other（pass 标记复位）。
+        layout_probe::set_measure_pass(None);
 
         // R5011：env-gated taffy 树 dump（transform-input 带 root-cause 工具——
         // ZW_TAFFY_TREE_DUMP=1 时输出每 taffy 节点的 position/location/size/dom 链，
@@ -709,6 +765,8 @@ impl LayoutEngine {
 
         // 3. 提取 LayoutBox 树（根父书写模式 = R5498 根帧转置后的有效 ICB 帧见 root_cb_wm；
         //    根 horizontal 时仍 HorizontalTb 旧行为）
+        // T112 探针量测面③：首次 LayoutBox 提取计时。
+        let __probe_e1 = layout_probe::stage_start();
         let mut root_box = Self::extract_layout(
             &taffy_tree,
             root_id,
@@ -719,6 +777,7 @@ impl LayoutEngine {
             &r109,
             false,
         );
+        layout_probe::stage_end(layout_probe::StageId::ExtractFirst, __probe_e1);
 
         // 3.1 两趟固有宽度布局：width:max-content/min-content 的 flex/grid 容器
         // 在第一趟已塌缩为 ~0（converter MaxContent→length(0)）。此处测量其 intrinsic
@@ -763,6 +822,8 @@ impl LayoutEngine {
             block_kw: bool,
             caption: bool,
             flex_collapse_wrap: bool,
+            calc_size: bool,
+            replaced_stretch: bool,
         }
         let sizing_targets = SizingTargets {
             intrinsic_kw_or_auto_float: false,
@@ -774,6 +835,8 @@ impl LayoutEngine {
             block_kw: false,
             caption: false,
             flex_collapse_wrap: false,
+            calc_size: false,
+            replaced_stretch: false,
         };
         let sizing_targets = {
             let mut t = sizing_targets;
@@ -826,8 +889,14 @@ impl LayoutEngine {
                 // b.writing_mode 精筛。R4560 垂直臂：垂直盒的 CSS width 族（块轴本位）
                 // 同样置位（height 族检查 mode 无关，垂直 block-size 别名已覆盖）。
                 if matches!(s.height, LengthValue::MinContent | LengthValue::MaxContent)
-                    || matches!(s.min_height, LengthValue::MinContent | LengthValue::MaxContent)
-                    || matches!(s.max_height, LengthValue::MinContent | LengthValue::MaxContent)
+                    || matches!(
+                        s.min_height,
+                        LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
+                    )
+                    || matches!(
+                        s.max_height,
+                        LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
+                    )
                     || (s.writing_mode.is_vertical_block_flow()
                         && (matches!(s.width, LengthValue::MinContent | LengthValue::MaxContent)
                             || matches!(s.min_width, LengthValue::MinContent | LengthValue::MaxContent)
@@ -849,6 +918,14 @@ impl LayoutEngine {
                 {
                     any_wrap_flex = true;
                 }
+                // css-values-5 §8 S2b：calc-size 非 definite 值承载槽在场。
+                if s.calc_size_slots.is_some() {
+                    t.calc_size = true;
+                }
+                // k210：替换元素 stretch 高迁移 pass（pass 内按 is_replaced 精筛）。
+                if matches!(s.height, LengthValue::Stretch) {
+                    t.replaced_stretch = true;
+                }
                 if t.intrinsic_kw_or_auto_float
                     && t.pct_height
                     && t.pct_box_side
@@ -857,6 +934,8 @@ impl LayoutEngine {
                     && t.vertical_wm
                     && t.block_kw
                     && t.caption
+                    && t.calc_size
+                    && t.replaced_stretch
                     && any_collapse
                     && any_wrap_flex
                 {
@@ -947,6 +1026,20 @@ impl LayoutEngine {
                 &dom_to_taffy,
                 styles,
                 doc,
+                &intrinsic_for_r695,
+            )
+        } else {
+            false
+        };
+        // k210：替换元素 stretch 高迁移（margin 扣减/frame 剥离/关键字迁移目标）——
+        // 与 intrinsic pass 同一 re-run 组，排列其后 last-write-wins（R5178 对 Stretch
+        // 高节点写 attr 回退目标，本 pass 真值覆写）。无 stretch 高页面整 pass 跳过。
+        let changed_replaced_stretch = if sizing_targets.replaced_stretch {
+            Self::apply_replaced_stretch_transfer(
+                &mut taffy_tree,
+                &root_box,
+                &dom_to_taffy,
+                styles,
                 &intrinsic_for_r695,
             )
         } else {
@@ -1063,6 +1156,9 @@ impl LayoutEngine {
             // R5498 根帧转置：重跑与首趟同根 available space（转置见 root_available_space）。
             let available_space = root_available_space;
             let inline_fonts = self.inline_font_context(&font_overrides);
+            // T112 探针量测面①②：authority 轮 compute 计时 + measure 归桶（Authority）。
+            let __probe_ca = layout_probe::stage_start();
+            layout_probe::set_measure_pass(Some(layout_probe::Pass::Authority));
             let _ = taffy_tree.compute_layout_with_measure(
                 root_id,
                 available_space,
@@ -1084,6 +1180,8 @@ impl LayoutEngine {
                     (size, leaf_first_baseline_border_relative(styles, dom_id, baseline))
                 },
             );
+            layout_probe::stage_end(layout_probe::StageId::ComputeAuthority, __probe_ca);
+            let __probe_ea = layout_probe::stage_start();
             root_box = Self::extract_layout(
                 &taffy_tree,
                 root_id,
@@ -1094,7 +1192,28 @@ impl LayoutEngine {
                 &r109,
                 false,
             );
+            layout_probe::stage_end(layout_probe::StageId::ExtractAuthority, __probe_ea);
+            layout_probe::set_measure_pass(None);
         }
+        // css-values-5 §8 S2b：calc-size 非 definite 值承载槽布局期解析
+        //（engine/calc_size.rs：basis 表 intrinsic/stretch/%/auto＋`size` 代换）。
+        // 后于 base authority 循环（其门读 CSS FlexBasisValue::Auto，先行会以
+        // content 基准覆写本 pass 的解析 basis；后行则 slot 解析胜出）。
+        // kill-switch `ZW_CALC_SIZE_BASIS=0`（pass 内单读）。
+        let changed_calc_size = if sizing_targets.calc_size {
+            Self::apply_calc_size_basis_resolution(
+                &mut taffy_tree,
+                &root_box,
+                &dom_to_taffy,
+                styles,
+                doc,
+                self.font_metric_provider.as_ref(),
+                self.viewport_width,
+                self.viewport_height,
+            )
+        } else {
+            false
+        };
         if changed_r695
             || changed_pct_padding
             || changed_ratio_img
@@ -1106,12 +1225,17 @@ impl LayoutEngine {
             || changed_ar_container
             || changed_ar_flex_cross
             || changed_block_kw
+            || changed_replaced_stretch
             || changed_hoisted_item
+            || changed_calc_size
         {
             // 重跑 taffy 布局：set_style+mark_dirty 后需重新计算受影响子树。
             // R5498 根帧转置：重跑与首趟同根 available space（转置见 root_available_space）。
             let available_space = root_available_space;
             let inline_fonts = self.inline_font_context(&font_overrides);
+            // T112 探针量测面①②：合并重跑 compute 计时 + measure 归桶（Merge）。
+            let __probe_cm = layout_probe::stage_start();
+            layout_probe::set_measure_pass(Some(layout_probe::Pass::Merge));
             let _ = taffy_tree.compute_layout_with_measure(
                 root_id,
                 available_space,
@@ -1134,6 +1258,8 @@ impl LayoutEngine {
                     (size, leaf_first_baseline_border_relative(styles, dom_id, baseline))
                 },
             );
+            layout_probe::stage_end(layout_probe::StageId::ComputeMerge, __probe_cm);
+            let __probe_em = layout_probe::stage_start();
             root_box = Self::extract_layout(
                 &taffy_tree,
                 root_id,
@@ -1144,6 +1270,8 @@ impl LayoutEngine {
                 &r109,
                 false,
             );
+            layout_probe::stage_end(layout_probe::StageId::ExtractMerge, __probe_em);
+            layout_probe::set_measure_pass(None);
         }
         // CSS 2.1 §9.4.3：position:relative 的根元素（如 <html style="position:relative">）
         // 需应用 top/left inset 偏移。非根 block-level 元素的 relative inset 由 taffy
@@ -1269,6 +1397,31 @@ impl LayoutEngine {
         // 保持旧基（包含块为 positioned 祖先，本 walk 不可见）。
         apply_calc_size_adjustments(&mut root_box, styles);
 
+        // 5a.1.6（R4224/R4237 返修，css-sizing-4 §7 stretch-fit）：min/max 槽与 float
+        // `stretch` 的 clamp/fill 值按 CB content − 自身 margin 补差——须先于 float
+        // 定位（float 摆位按修正后宽度；与上方 calc 修正同序理由）。k218：携带
+        // 替换元素固有表——末段关键字尺寸终值权威臂的比源回退/attr 兜底。
+        apply_stretch_fit_adjustments_with_intrinsic(&mut root_box, styles, &intrinsic_for_r695);
+
+        // 5.2c 后处理（R4155b，css-sizing-4 §6.2 stretch）：直挂 abspos（CB=parent）的
+        // `width/height: stretch`——converter Stretch→auto，taffy 走 replaced attr 回退
+        //（positioned-replaced-2 canvas 0×0 应 100×100）。inset definite 侧扣除。
+        // kill-switch `ZW_ABSPOS_STRETCH=0`（default-on）。
+        // R-k192 序定：本 pass 先于 5a.1.7——独占双 definite inset（taffy 已解域）/
+        // % inset / fixed 子域；px 可判定共享域（单 definite/双 auto）的写值随后被
+        // 5a.1.7 声明解覆写终裁。旧序（本 pass 后跑）会以 taffy child.x 伪迹静态基
+        // 公式与 max(0.0) 无 frame 下限覆写 5a.1.7 精确解（stretch-inline-size-001
+        // got 58/63/0 形，期望 50/55/10）。
+        stretch_abspos_direct_cb(&mut root_box, styles);
+
+        // 5a.1.7（R-k191，css-sizing-4 #sizing-values abspos 域）：abspos width/height
+        // 槽 stretch 按 CB padding-box − insets − margin 声明补差（taffy auto 回落
+        // 塌缩；首段 walk 对 abspos 断链）。abspos 脱流，与 float 定位无序依赖；
+        // 后于 5.2c（R4155b）跑，共享 px 域声明解终裁（k192 序定，见上注）。
+        apply_abspos_stretch_fit_adjustments(&mut root_box, styles);
+
+        // T112 探针量测面④：float 家族 walk 分组计时（预扫描 → exclude_floats）。
+        let __probe_wf = layout_probe::stage_start();
         let page_has_float = styles.values().any(|s| !matches!(s.float, FloatValue::None));
         if page_has_float {
             // 5a.2（R4226，css22 §17.5.2.2 + §9.5）：float 表格 sizing 预 pass——float 定位
@@ -1294,6 +1447,7 @@ impl LayoutEngine {
         // height，致 overflow:visible 父被 float 子撑高（应塌缩）。须在 adjust_float_positions
         // 之后（float 位置已定）自底向上重算。
         exclude_floats_from_non_bfc_auto_height(&mut root_box, styles);
+        layout_probe::stage_end(layout_probe::StageId::WalkFloat, __probe_wf);
 
         // 5.2b 后处理（R3994，css-sizing-4 §4.2 transferred size）：plain block 的
         // aspect-ratio 双 auto 传递——taffy block 布局无 auto→auto 比传递（019 塌 0），
@@ -1302,15 +1456,11 @@ impl LayoutEngine {
         // kill-switch `ZW_AR_TRANSFER=0`（default-on）。
         crate::aspect_ratio_transfer::transfer_aspect_ratio_height(&mut root_box, styles);
 
-        // 5.2c 后处理（R4155b，css-sizing-4 §6.2 stretch）：直挂 abspos（CB=parent）的
-        // `width/height: stretch`——converter Stretch→auto，taffy 走 replaced attr 回退
-        //（positioned-replaced-2 canvas 0×0 应 100×100）。inset definite 侧扣除。
-        // kill-switch `ZW_ABSPOS_STRETCH=0`（default-on）。
-        stretch_abspos_direct_cb(&mut root_box, styles);
-
         // 5.2a-0 后处理（R5109 §8.3.1/§10.6.3）：唯一 in-flow 空块子 + block-end 框边的
         // auto 高容器，末链自折叠 margin 不计入容器高（先于 5.1 containment 收缩与
         // 5.2a 传播，使缩减量单点记录一次）。
+        // T112 探针量测面④：折叠族 walk 分组计时（5.2a-0 → 5.3）。
+        let __probe_wc = layout_probe::stage_start();
         strip_empty_only_child_self_collapse(&mut root_box, styles);
 
         // 5.2a 后处理（R1319 §8.3.1 containment 兄弟位移）：clearance containment 已把
@@ -1323,6 +1473,7 @@ impl LayoutEngine {
         // 穿透父底部。taffy 0.7 CollapsibleMarginSet 未实现此 min-height 细节，须后处理
         // 剥离穿透 margin 并上移后续兄弟（margin-collapse-min-height-001/002 簇）。
         prevent_collapse_through_min_height(&mut root_box, styles);
+        layout_probe::stage_end(layout_probe::StageId::WalkCollapse, __probe_wc);
 
         // 5.4b 后处理（R4468）：vertical 容器 inline-level 子行内 extent 拉伸清除——
         // taffy 交换帧把 inline-level 子的物理高（行内 extent 槽）stretch 到容器 pre-restack
@@ -1381,6 +1532,8 @@ impl LayoutEngine {
         // 不需要额外后处理
 
         // 8. 后处理：对 display:table 容器执行 table grid 布局
+        // T112 探针量测面④：表家族 walk 分组计时（步 8 + 8.5）。
+        let __probe_wt = layout_probe::stage_start();
         let inline_fonts = self.inline_font_context(&font_overrides);
         crate::table::adjust_table_layout_with_fonts(&mut root_box, doc, styles, inline_fonts);
 
@@ -1391,6 +1544,7 @@ impl LayoutEngine {
         // env ZW_TABLE_FLOAT_ITER_V2=0 关闭（default-on）；ZW_TABLE_FLOAT_DBG 诊断。
         let inline_fonts = self.inline_font_context(&font_overrides);
         crate::table_float_fix::fix_table_among_floats(&mut root_box, doc, styles, inline_fonts);
+        layout_probe::stage_end(layout_probe::StageId::WalkTable, __probe_wt);
 
         // 9. 后处理：对 column-count/column-width 容器执行多列布局
         // R4499：先重写 spanner 区域 inline 片段的平衡列高（ceil(行数/列数) × 平均行高
@@ -1416,6 +1570,8 @@ impl LayoutEngine {
         // R57 DEBUG: canvas y@step
 
         // 10.5 后处理：修正垂直书写模式下绝对定位元素的静态位置
+        // T112 探针量测面④：abspos 族 walk 分组计时（10.5 → 11.12）。
+        let __probe_wa = layout_probe::stage_start();
         fix_vertical_mode_abs_pos(&mut root_box, doc, styles);
 
         // R5223：水平书写模式静态位 abspos 子盒绘制度量存储（垂直臂同构，
@@ -1575,7 +1731,26 @@ impl LayoutEngine {
         // R3910：先行 fix_abspos_height_content_keyword——height 内容关键字（fit-content/
         // max-content/min-content）的 abspos 盒在 converter 被映射 length(0) 塌缩，
         // 居中方程依赖修复后的 height，故本 pass 必须在 recenter 之前执行。
-        fix_abspos_height_content_keyword(&mut root_box, styles);
+        // k214：注入与 taffy auto 高同源的 measure 闭包——text-only 盒 inline 终化前
+        // 无 line-box 子，subtree/R2057 直子测量皆垃圾（keyword-sizes-on-abspos 32-44），
+        // 文本权威臂据此在 definite 内联尺寸下测块轴 extent。
+        fix_abspos_height_content_keyword(
+            &mut root_box,
+            styles,
+            &|dom_id, known, available| {
+                measure_text_content(
+                    doc,
+                    styles,
+                    dom_id,
+                    known,
+                    available,
+                    &intrinsic_for_r695,
+                    inline_fonts,
+                    r109.run_in_prepended.get(&dom_id).copied(),
+                )
+            },
+            (self.viewport_width, self.viewport_height),
+        );
         // R4987（css-sizing-4 §5.2 transferred size·abspos 臂）：abspos + aspect-ratio
         // 三臂（definite 高→宽 / definite 宽→高 / 双 auto shrink-to-fit + max 钳回传）。
         // 须在 CB 解析（11.5/11.7）后、recenter 居中（11.9）前执行——居中方程依赖修复
@@ -1628,10 +1803,13 @@ impl LayoutEngine {
             self.inline_font_context(&font_overrides),
             self.viewport_width,
         );
+        layout_probe::stage_end(layout_probe::StageId::WalkAbspos, __probe_wa);
 
         // 12. 后处理：Final Inline Layout Pass（Phase A）。
         // 为含有直接文本子节点的容器计算最终行内布局并存储结果。
         // paint 系统消费存储的 IFC 结果，不再重跑 IFC。
+        // T112 探针量测面④：Phase A 行内终局分组计时。
+        let __probe_wp = layout_probe::stage_start();
         let mut paint_skip_set: HashSet<NodeId> = HashSet::new();
         let inline_fonts = self.inline_font_context(&font_overrides);
         let mut final_inline_context = crate::inline_finalization::FinalInlineContext::new(
@@ -1647,6 +1825,7 @@ impl LayoutEngine {
             &intrinsic_for_r695,
             &mut final_inline_context,
         );
+        layout_probe::stage_end(layout_probe::StageId::WalkPhaseA, __probe_wp);
 
         // R5432（css-overflow-4 §block-ellipsis × CSS2 §10.3.8）：clamp 容器几何同步
         // ——taffy branch abspos 盒（无 measure 函数）的高/锚不感知 clamp cap，本
@@ -1738,6 +1917,39 @@ impl LayoutEngine {
         // 仅根传视口高度作包含块；后代经 my_definite_content_height 链传播。
         clamp_percentage_max_height(&mut root_box, Some(self.viewport_height), styles, &intrinsic_for_r695);
 
+        // k214：min/max_height 关键字 abspos 盒重修——上两处 clamp_percentage_max_height
+        //（R2057 臂）的直子测量对 text-only 盒恒 0（inline 终化前无 line-box 子），会把
+        // k214 在 11.9 前写好的正确值错帽回 frame-only（keyword-sizes-on-abspos 42-44
+        // got 10 实证）。本幂等重入同源重测覆写（clamp 后唯一终权；height 关键字盒
+        // R2057 不触、recenter 已消费正确值，重入仅 min/max 域生效）。
+        fix_abspos_height_content_keyword(
+            &mut root_box,
+            styles,
+            &|dom_id, known, available| {
+                measure_text_content(
+                    doc,
+                    styles,
+                    dom_id,
+                    known,
+                    available,
+                    &intrinsic_for_r695,
+                    inline_fonts,
+                    r109.run_in_prepended.get(&dom_id).copied(),
+                )
+            },
+            (self.viewport_width, self.viewport_height),
+        );
+
+        // 12.xa R5561：abspos 盒 in-flow 替换叶裸 % 尺寸终解——abspos 尺寸修形链
+        //（5.2c/5a.1.7 stretch、11.9 R3910/k214 height 关键字、R4987 AR、上处 k214
+        // min/max 重入唯一终权）已全部定稿，in-flow 子 % 的 taffy 首趟值是修形前
+        // 基线伪影（kw-abspos canvas：stretch 族读 .cb 100、max 族读 declared 500、
+        // height 关键字族读塌 0），此处按最终 CB content 重解＋autoish 对轴比传递。
+        // 挂载实证：早于本点的挂法（recenter 后）会以 k214 首趟 border-box 未加
+        // frame 的瞬态高为基线（pin 高轴 min-content 形 canvas 半值 5×10 实录）。
+        // kill-switch `ZW_K5561=0`（default-on）。
+        resolve_abspos_replaced_pct_against_final_cb(&mut root_box, styles, doc);
+
         // R4075（css-sizing-4 §4.2）：aspect-ratio transferred min-width 不覆盖显式
         // max-width——taffy min>max 约束表给出 200 压过 max-width:100
         //（block-aspect-ratio-022）。收回到 max。
@@ -1784,6 +1996,25 @@ impl LayoutEngine {
         // 改子 height（contained 在 vertical 子树，容器 outer size 不变）。须在 apply_vertical
         // _block_flow（设容器 width + 子位置）之后。
         crate::vertical_block_flow::apply_vertical_child_inline_fill(&mut root_box, styles);
+
+        // 12.8a VRL-STACK（anchor-position-writing-modes-001 刀）：12.7 restack
+        // 重定位锚盒几何后，11.7c 锚 pass 的快照（taffy htb 堆叠几何，锚盒
+        // restack 前坐标）已过期——anchor() inset/position-area 取旧缘（如
+        // anchor(--a1 right) 解析到 restack 前左缘）。终末重跑锚 pass：raw
+        // 声明全量重解析、pass1 锚几何重收集，幂等（css-anchor-position-1
+        // §anchor-pos 锚定几何取终局值）。gate = 树内 vertical 写作模式存在
+        // （htb 页 restack 不动几何，重跑冗余；prescan ~20µs 同 11.7a 口径）。
+        // kill-switch ZW_VRL_ANCHOR_RERESOLVE=0（ZW_ANCHOR_AREA 门在 pass 内）。
+        if std::env::var("ZW_VRL_ANCHOR_RERESOLVE").as_deref() != Ok("0")
+            && styles.values().any(|s| {
+                !matches!(
+                    s.writing_mode,
+                    zero_style_system::property::types::WritingModeValue::HorizontalTb
+                )
+            })
+        {
+            anchor_pos::apply_anchor_position_area(&mut root_box, styles);
+        }
 
         // R4185（css-flexbox-1 §algo-cross-line step 4）：单行 flex line cross 钳制到容器
         // max cross——收尾运行（5.2b 处面板已被后续内容高 pass 重展，clamp 须在全部高度
@@ -1837,6 +2068,14 @@ impl LayoutEngine {
             );
         }
 
+        // 刀 A'（CSS Grid §7.2.6）：grid 容器轨道 resolved used 值收集——taffy 树
+        // move 进 cached_state 前逐容器读 detailed_layout_info（导出点在双轴 track
+        // sizing 之后）+ Style 名集串化。display:none/未建盒容器无 detailed info →
+        // 不入表，engine gCS 通道回落 computed 串化＝spec「不生成 grid 容器盒 →
+        // resolved = computed」。
+        // https://drafts.csswg.org/css-grid-1/#resolved-track-list
+        let grid_resolved_tracks = collect_grid_resolved_tracks(&taffy_tree, &taffy_to_dom);
+
         // 缓存 taffy 状态用于后续增量计算
         self.cached_state = Some(CachedLayoutState {
             taffy: taffy_tree,
@@ -1862,11 +2101,21 @@ impl LayoutEngine {
         // LayoutResult 前。
         postprocess::bfc_float_containment_late(&mut root_box);
 
+        // k227（css-sizing-4 §4.1 约束零消解）：替换元素零 preferred/cap 槽终值窄臂
+        // ——inline atomic replaced 几何由 inline finalization 回填，主 walk（5a.1.6）
+        // 被绕过；R5061 同位终末 pass（LayoutResult 前）。kill-switch 同 fn。
+        crate::aspect_ratio_transfer::resolve_replaced_zero_constraints(&mut root_box, styles, &intrinsic_for_r695);
+
+        // T112 探针 flush：一行 layoutprobe 记录（含量测面⑤跨带样式差分），
+        // 禁用短路零开销；t 与 frame 行同钟域供分析器配对。
+        layout_probe::flush(doc, styles);
+
         LayoutResult {
             root: std::sync::Arc::new(root_box),
             viewport_width: self.viewport_width,
             viewport_height: self.viewport_height,
             paint_skip_node_ids: paint_skip_set,
+            grid_resolved_tracks,
         }
     }
 
@@ -2026,6 +2275,8 @@ impl LayoutEngine {
             viewport_height: self.viewport_height,
             // 增量路径不重跑 compute_final（无 Phase A orphan 回填），paint_skip 恒空。
             paint_skip_node_ids: HashSet::new(),
+            // 刀 A' 表仅全量 compute 刷新（消费面＝gCS 静态桥重建臂恒走全量路径）。
+            grid_resolved_tracks: HashMap::new(),
         };
 
         (
@@ -2574,6 +2825,15 @@ impl LayoutEngine {
         });
         let declared_height_auto =
             computed.is_some_and(|c| matches!(c.height, zero_css_parser::values::LengthValue::Auto));
+        // k180（css-values-5 §8）：height 槽 calc-size 承载且 taffy style 高已被
+        // 布局期解析写定（definite Length——槽 capture 留 Auto，唯 S2b pass 写
+        // definite）→ 盒高即解析值。供 BFC auto-height 内容回填守卫排除。
+        let calc_size_slot_height = computed
+            .is_some_and(|c| c.calc_size_slots.as_ref().is_some_and(|sl| sl.height.is_some()))
+            && taffy
+                .style(taffy_id)
+                .ok()
+                .is_some_and(|ts| ts.size.height.tag() == taffy::style::Dimension::length(0.0).tag());
         // R1730 Slice 5 续：记录 margin-left/right:auto（仅水平书写模式）供多-float BFC 协调
         // 「margin-auto 右对齐到最左 obstructing float 左缘」特化（floats-wrap-top-below-bfc-001r）。
         // 垂直书写模式下物理 left/right 对应逻辑 top/bottom，协调路径水平 only，故 vertical 默认 false。
@@ -3016,6 +3276,7 @@ impl LayoutEngine {
             declared_width_stretch,
             declared_width_px,
             declared_height_auto,
+            calc_size_slot_height,
             has_size_containment,
             margin_left_auto,
             margin_right_auto,

@@ -21,8 +21,9 @@
 //! 语料钉面：
 //! - 首节为数字（无 identification）→ 实参 2..=3 节（min,max[,step]）；带
 //!   identification → 2..=4 节。
-//! - min>max 合法（serialize 页 `random(--foo, 100px, 0px)` 行——求值期交换，
-//!   文法门不裁值序）。
+//! - min>max 合法（serialize 页 `random(--foo, 100px, 0px)` 行——求值期钳制
+//!   max:=min 而非交换（[`eval_random_formula`] §9.1，`random(100, 10)` →
+//!   100 钉面）；文法门不裁值序）。
 //! - identification 组合（serialize 页 71 接受形 / invalid 页 39 拒形反推）：
 //!   element 域 `element-scoped` 与 UA 域 `property-scoped|property-index-scoped|
 //!   ua-<ident>` 各至多一、任意序可共存（`element-scoped property-scoped` /
@@ -45,6 +46,11 @@ pub enum RandomFamily {
     Time,
     /// `<angle>`（deg/rad/grad/turn）。
     Angle,
+    /// `<percentage>` 串化输出族——仅 % 叶经可数值化槽（palette-mix 权重、
+    /// typed `<percentage>` custom，[`RandomEvalContext`] 槽表）直解后的
+    /// serialize 面；解析归类（[`family_of_unit`]）不产出本族（% 叶恒归
+    /// Length 族，§10.5 型别一致门不变）。
+    Percentage,
 }
 
 /// element 域 scoping 关键字（ASCII 大小写不敏感——CSS 关键字口径）。
@@ -185,12 +191,17 @@ impl RandomKey {
 
 /// identification 节解析（首节非单数字形）。成分（语料反推：serialize 页 71
 /// 接受形 / invalid 页 39 拒形）：
-/// - `fixed <expr>` 独占节——`<expr>` 为无单位 `<number [0,1)>` 单 token 或
+/// - `fixed <expr>` 独占节——`<expr>` 为无单位 `<number [0,1]>` 单 token 或
 ///   lite 计算式（`calc(2 / 4)` 形，serialize 页 canonical `calc(0.5)` 钉）；
+///   `fixed 1` 语法合法（zw-fixed-one-clamp：[0,1] 闭区间，求值侧
+///   `fixed_base_value` 钳至最高可表示 <1 值——serialize :19/computed 页
+///   「fixed 1 with a single item still clamps to index 0」钉面）；
 /// - `auto` 单 token 独占节；
-/// - `--<dashed-ident>`（至多一、必须在任何 scoping 之前）× element 域
+/// - `--<dashed-ident>`（至多一、须在任何 UA 域之前）× element 域
 ///   `element-scoped`（至多一）× UA 域 `property-scoped|property-index-scoped|
-///   ua-<ident>`（至多一）的组合——element × UA 域任意序可共存，双 UA 域拒。
+///   ua-<ident>`（至多一）的组合——dashed × element 域序独立（computed 页
+///   :60「element-scoped combines order-independently with a dashed-ident」钉
+///   面，正反序皆合法），双 UA 域拒，双 dashed/双 element 拒。
 fn parse_key_section(section: &str) -> Option<RandomKey> {
     let trimmed = section.trim();
     let first_word = trimmed.split_whitespace().next()?;
@@ -199,20 +210,29 @@ fn parse_key_section(section: &str) -> Option<RandomKey> {
         if expr.is_empty() {
             return None;
         }
-        // 实参求值：单 token 直拆；多 token 限 `calc(` 包裹 lite 计算式。
-        let (val, unit) = if expr.contains(char::is_whitespace) {
+        // 实参求值：`calc(` 包裹形（含单 token `calc(0.5)`——serialize 页
+        // canonical 产物即无内空形，zw-fixed-calc-token，kc5r88 勘误：原
+        // whitespace 门把无内空 calc(0.5) 落 number_token_parts 拒 → key 塌
+        // item 0 auto 播种错位（computed 页 fixed calc(0.5) 偏选首项）；多
+        // token 非 calc（`fixed 0.5 auto`）裸式拒（invalid 页形）；余单
+        // token 数字直拆。
+        let (val, unit) = {
             let lower = expr.to_ascii_lowercase();
-            if !(lower.starts_with("calc(") && expr.ends_with(')')) {
-                return None; // `fixed 0.5 auto` / 裸多 token 式拒（invalid 页形）
+            if lower.starts_with("calc(") && expr.ends_with(')') {
+                let (v, u) = eval_lite_expr(&expr[5..expr.len() - 1])?;
+                (v, u)
+            } else if !expr.contains(char::is_whitespace) {
+                let (v, u) = number_token_parts(expr)?;
+                (v, u.map(str::to_string))
+            } else {
+                return None; // `fixed 0.5 auto` 裸多 token 式拒（invalid 页形）
             }
-            let (v, u) = eval_lite_expr(&expr[5..expr.len() - 1])?;
-            (v, u)
-        } else {
-            let (v, u) = number_token_parts(expr)?;
-            (v, u.map(str::to_string))
         };
-        if unit.is_some() || !(0.0..1.0).contains(&val) {
-            return None; // `fixed 0.5px` 非 <number> / `fixed -1` 出 [0,1)
+        // zw-fixed-one-clamp（kc5r88 Arm C1）：[0,1] 闭区间——`fixed 1` 合法，
+        // 越上缘由 `fixed_base_value` 钳至 FIXED_MAX_LESS_THAN_ONE（求值侧既有
+        // 承接）；`fixed -1` 负数/越界拒面保形（random-invalid :30 钉）。
+        if unit.is_some() || !(0.0..=1.0).contains(&val) {
+            return None; // `fixed 0.5px` 非 <number> / `fixed -1` 出 [0,1]
         }
         return Some(RandomKey {
             fixed: Some(expr.to_string()),
@@ -231,9 +251,13 @@ fn parse_key_section(section: &str) -> Option<RandomKey> {
     let mut element = 0usize;
     for tok in toks {
         if tok.starts_with("--") {
-            // ident 至多一且必须最前（invalid 页
-            // `element-scoped --foo --bar` 拒形口径）。
-            if key.dashed.is_some() || element > 0 || ua.is_some() {
+            // zw-fixed-one-clamp（kc5r88 Arm C2）：dashed 至多一、须在任何 UA
+            // 域之前；与 element 域序独立（computed 页 :60 order-independently
+            // 钉面——`element-scoped --key` 正序此前被 `element > 0` 过宽口径
+            // 误拒）。invalid 钉形保形：双 dashed（`--foo --bar` / `element-scoped
+            // --foo --bar`）由 `dashed.is_some()` 拒；dashed 后置 UA 域
+            // （`property-scoped --foo`）由 `ua.is_some()` 拒。
+            if key.dashed.is_some() || ua.is_some() {
                 return None;
             }
             key.dashed = Some(tok.to_string());
@@ -400,13 +424,66 @@ fn canonical_section(section: &str) -> Option<(String, RandomFamily)> {
     } else {
         trimmed
     };
-    let (v, unit) = eval_lite_expr(inner)?;
+    let (v, unit) = match eval_lite_expr(inner) {
+        Some(ok) => ok,
+        None => {
+            // 纯算术跨单位回退（`10px * 10% / 1%` 形——中间量异族 px×% 但
+            // 全叶同族可约）：lite 逐站同族门拒，calc 语义可解。窄门三层：
+            // ①文本层 token 交替（`10 100px` 并置形拒）；②树门乘除限（
+            // `1px + 1em` 跨单位和拒——lite 语法门钉面；无 math-fn/mix/
+            // anchor 节点——返回值族不定，% 叶误分类风险）；③全叶同族
+            //（% 叶归 Length 族）。canonical 文本原文透传（数值化在 % 叶槽
+            // 求值站承担，此处只定族放 parse 门）。
+            // <https://drafts.csswg.org/css-values-5/#random-evaluating>
+            if !arithmetic_alternation_ok(inner) {
+                return None;
+            }
+            let parsed = super::parse_math_function(&format!("calc({inner})"))?;
+            let fam = arithmetic_only_leaf_family(&parsed)?;
+            return Some((trimmed.to_string(), fam));
+        }
+    };
     let fam = match &unit {
         None => RandomFamily::Number,
         Some(u) => family_of_unit(u)?,
     };
     let body = format_dimension_inner(v, unit.as_deref());
     Some((if wrapped { format!("calc({body})") } else { body }, fam))
+}
+
+/// 纯乘除二元树叶族收集（[`canonical_section`] 回退臂窄门）：全部叶同族
+///（% 叶归 Length 族）且运算限乘除（加减跨单位形 `1px + 1em` 拒——lite
+/// 语法门钉面；% 量纲约尽本就只发生在乘除链）；min/max/clamp/unary/pow/
+/// hypot/mix/anchor/tree-counting 等非纯算术节点或异族叶 → None（§9.3
+/// fixed-echo 保留形）。
+fn arithmetic_only_leaf_family(expr: &super::types::CalcExpr) -> Option<RandomFamily> {
+    use super::types::CalcExpr as C;
+    use super::types::CalcOp;
+    match expr {
+        C::Number(_) => Some(RandomFamily::Number),
+        // LengthValue 全变体（含 % 叶）解析面即 Length 族（[`family_of_unit`]
+        // 同口径——§10.5 型别一致门 % 归 length）。
+        C::Length(_) => Some(RandomFamily::Length),
+        C::BinaryOp(a, _op @ (CalcOp::Multiply | CalcOp::Divide), b) => {
+            let fa = arithmetic_only_leaf_family(a)?;
+            let fb = arithmetic_only_leaf_family(b)?;
+            (fa == fb).then_some(fa)
+        }
+        _ => None,
+    }
+}
+
+/// 回退臂文本层窄门：token 交替 `v op v op … v`（奇数长、偶位值、奇位
+/// 操作符）——`10 100px` 相邻并置形拒（lite 语法门钉面；parse_math_function
+/// 对并置形容错折叠，树层不可分辨）。
+fn arithmetic_alternation_ok(expr: &str) -> bool {
+    let toks: Vec<&str> = expr.split_whitespace().collect();
+    toks.len() >= 3
+        && toks.len() % 2 == 1
+        && toks.iter().enumerate().all(|(i, t)| {
+            let is_op = matches!(*t, "*" | "/" | "+" | "-");
+            if i % 2 == 0 { !is_op } else { is_op }
+        })
 }
 
 /// `fixed <expr>` 实参 canonical 化：`calc(` 包裹形 lite 求值规范
@@ -434,6 +511,17 @@ fn canonical_fixed_arg(expr: &str) -> Option<String> {
 /// - 显式 `--ident`/`ua-<ident>` 原样保留；
 /// - `fixed <expr>` 独占（实参按 [`canonical_fixed_arg`]）。
 fn canonical_key_text(key: &RandomKey, property: &str, index: usize) -> String {
+    // k108 刀池 alias 刀（css-values-5 §random-caching）：key 文本取 canonical
+    // 属性名——别名属性共享 unprefixed 名缓存键（别名形与标准形同 (元素,属性,
+    // ordinal) 恒同值）。镜像 style-system canonical_property_name 的
+    // -webkit-animation-delay 映射；写面 fold（canonicalize_random_keys）与
+    // compute 期种子（random_base_value）全站 funnel 此处，单点包裹全覆盖。
+    // https://drafts.csswg.org/css-animations-1/#animation-delay
+    let property = if property.eq_ignore_ascii_case("-webkit-animation-delay") {
+        "animation-delay"
+    } else {
+        property
+    };
     if let Some(fx) = &key.fixed {
         let arg = canonical_fixed_arg(fx).unwrap_or_else(|| fx.clone());
         return format!("fixed {arg}");
@@ -730,30 +818,53 @@ pub fn random_family_allowed(prop: &str, family: RandomFamily) -> bool {
     }
 }
 
+/// 消费属性文法位为 `<integer>`（draw 须取整，§9.1.2；kc5r92 刀——math-depth
+/// `add(<integer>)` 位浮点 draw IACVT 直证）。清单式：新 integer 属性刀自扩，
+/// 其余属性浮点 draw 维持（G2 P2F=0 零扰动保证）。
+/// <https://drafts.csswg.org/css-values-5/#random-type-checking>
+pub fn random_integer_typed(prop: &str) -> bool {
+    prop.eq_ignore_ascii_case("math-depth")
+        // kc5r93 刀：view-transition-name 消费 ident() 的 <integer> 参数位
+        //（`ident("myident" random(1, 300000))` → 'myident<N>' 整数串形；浮点
+        // draw 越 <ident-arg> integer 文法 IACVT——r92 math-depth 同型勘漏
+        // 预判在先）。
+        || prop.eq_ignore_ascii_case("view-transition-name")
+}
+
 // ── computed 期播种求值替换（CSS Values 5 §9.3 Evaluating Random Values +
 // §9.4 Sharing (Or Not) Random Values；apply 入口消费）──
 
-/// 随机求值上下文（random cache name 身份项，§9.4 四元组的 document/element
-/// 分量）。spec 要求 document/element 标识与对应 JS 引用同 lifetime/等价
-/// 语义——UA-defined 随机源无跨进程契约，调用方以进程内稳定派生（Document
-/// 地址 / NodeId 哈希）满足。
+/// 随机求值上下文（random cache name 身份项，§9.4 四元组的 element 分量）。
+/// spec 要求 element 标识与对应 JS 引用同 lifetime/等价语义——UA-defined
+/// 随机源无跨进程契约，调用方以进程内稳定派生（NodeId 哈希）满足。文档
+/// 标识不参与 seed（kc5r108 alias 刀在案定谳：Document 结构随 style 变异
+/// 搬迁 → 地址型 doc 标识漂移 → 同元素同调用跨态异值，违 §9.4 同元素
+/// 同值；seed = element ‖ canonical key ‖ ordinal，文档非种子分量）。
 /// <https://drafts.csswg.org/css-values-5/#random-sharing>
 #[derive(Debug, Clone, Copy)]
 pub struct RandomEvalContext {
-    /// 文档标识（四元组第 4 项；全部调用参与 seed）。
-    pub doc_seed: u64,
     /// 元素标识（element-scoped 调用参与 seed；None = 无元素视图 →
     /// element-scoped 调用 fail-closed——§9.4 元素标识缺失）。
     pub element_seed: Option<u64>,
+    /// typed `<percentage>` custom 槽授权（registered custom 计算值期自求值
+    /// §9.4.1——级联站按注册 syntax 开槽；哨兵站不开）。font-palette 槽
+    /// 走属性名表不经本位。
+    pub pct_typed: bool,
+    /// font-size 槽 % 基准：父元素 computed font-size px（% × parent → px）。
+    /// None = 无父视图（哨兵/无 parent_style）→ % 叶维持 §9.3 echo 保留形。
+    pub font_base_px: Option<f64>,
 }
 
 impl RandomEvalContext {
     /// 支持性/合法性哨兵上下文：seed 无关判定（CSS.supports、cascade
     /// apply-on-dummy——值是否可求值与具体 seed 无关；哨兵保证全形可解析，
-    /// element-scoped 也出值）。
+    /// element-scoped 也出值）。% 可数值化槽不开（font_base_px None、
+    /// pct_typed false）——% 叶槽外走 §9.3 fixed-echo 保留形，槽表授权
+    /// 由级联站按元素上下文承担。
     pub const SENTINEL: Self = Self {
-        doc_seed: 0,
         element_seed: Some(0),
+        pct_typed: false,
+        font_base_px: None,
     };
 }
 
@@ -795,6 +906,10 @@ pub fn substitute_random_values<'a>(
     let mut out = String::with_capacity(value.len());
     let mut ordinal = 0usize;
     let mut in_string: Option<char> = None;
+    // 相对色 origin 通道预扫（css-color-5 §relative colors）：值内 rgb/rgba
+    // `from <color>` scope 的 sRGB 通道值——通道关键字叶（r/g/b/alpha）求值
+    // 依赖（[`eval_random_call`] section 分派消费）。
+    let origins = collect_relative_color_origins(&lower);
     let mut chars = value.char_indices().peekable();
     while let Some((pos, ch)) = chars.next() {
         // 字符串字面状态机：引号内函数名不识别（`content: "random(...)"`
@@ -839,7 +954,14 @@ pub fn substitute_random_values<'a>(
         let result = if is_item {
             eval_random_item_call(&value[open_abs + 1..close], property, ordinal, ctx)?
         } else {
-            eval_random_call(&value[open_abs + 1..close], property, ordinal, ctx)?
+            // 内层包夹 rgb/rgba(from …) scope 的 origin 通道（嵌套取最近
+            // scope；无 scope 为 None＝通道叶 fail-closed 不启用）。
+            let origin = origins
+                .iter()
+                .filter(|(s, e, _)| *s < open_abs && open_abs < *e)
+                .max_by_key(|(s, _, _)| *s)
+                .map(|(_, _, c)| *c);
+            eval_random_call(&value[open_abs + 1..close], property, ordinal, ctx, origin)?
         };
         out.push_str(&result);
         // 跳过已消费段。
@@ -852,7 +974,17 @@ pub fn substitute_random_values<'a>(
 
 /// 单个 random() 调用求值（§9.3 公式；返回替换文本——数值随族带单位，
 /// NaN/±∞ 以 `calc(...)` keyword 形保留；% 叶以 fixed-echo 保留形返回）。
-fn eval_random_call(args: &str, property: &str, ordinal: usize, ctx: &RandomEvalContext) -> Option<String> {
+/// `origin`：包夹 rgb/rgba(from <color>) scope 的 origin sRGB 通道值
+///（r/g/b 0-255、alpha 0-1 标尺，css-color-5 §relative colors）——通道
+/// 关键字叶（r/g/b/alpha 及其算式）求值依赖；None 时通道叶维持 parse
+/// 失败传播（fail-closed，[`collect_relative_color_origins`] 供给）。
+fn eval_random_call(
+    args: &str,
+    property: &str,
+    ordinal: usize,
+    ctx: &RandomEvalContext,
+    origin: Option<[f64; 4]>,
+) -> Option<String> {
     // fixed 实参内嵌 random（`fixed random(a, b)` 语料形）：先递归替换内层
     // 调用（fixed 直取数值不经 seed；写面 key 保原文文本，两边一致）；替换
     // 产物 fixed 字面钳 [0,1)（替换后不再过写面字面 range 门——§9.4 clamp）。
@@ -865,11 +997,45 @@ fn eval_random_call(args: &str, property: &str, ordinal: usize, ctx: &RandomEval
     } else {
         args
     };
-    let parts = parse_random_parts(args_eff)?;
+    let parts = {
+        // 通道关键字叶预代入（css-color-5 §relative colors，kc5r96 刀 A）：
+        // origin 在场且 args 含通道叶（r/g/b/alpha 纯标识符）时按节代入
+        // origin 通道值（key 节保原文，[`substitute_args_channel_leaves`]），
+        // 节数字化后走既有 parse_random_parts 门零扰动；无通道叶原文直入
+        //（% 叶/裸数/维度/keyword 叶零漂移）。节含通道叶之外标识符
+        //（var()、未知词）→ None fail-closed（与既有 parse 失败同观测）。
+        // <https://drafts.csswg.org/css-color-5/#relative-colors>
+        let owned_ch;
+        let args_ch: &str = match origin.filter(|_| args_has_channel_leaf(args_eff)) {
+            Some(c) => {
+                owned_ch = substitute_args_channel_leaves(args_eff, c)?;
+                &owned_ch
+            }
+            None => args_eff,
+        };
+        parse_random_parts(args_ch)?
+    };
     // 数字节求值（canonical 文本 calc() 包裹解析——单 token 数字/维度与
     // lite 折叠结果同路）。
     let mut vals = Vec::with_capacity(parts.sections.len());
+    // color 族槽基数值化标位：任一节经 color 槽基求值即整调用出无单位
+    // Number 串（color 位 px 后缀非法——min/max 全节同族，混合族 parse 期已拒）。
+    let mut color_slot_numeric = false;
+    // % 形串化标位：任一节经 % 基槽（palette-mix 权重 / typed <percentage>
+    // custom）求值即整调用出 % 形（serialize 族 Percentage）。
+    let mut pct_serialized = false;
     for sec in &parts.sections {
+        // Angle 叶单 token 角维度直换 deg：共用 calc 弧度口径对 deg 叶做
+        // deg→rad→deg f64 回转，部分值损精（30 → 29.999999999999996，
+        // random-computed `ray(random(30deg, 10deg))` 等值断言钉面）——
+        // 直换零折精确。计算式叶不在快径，仍走下方弧度口径。
+        // <https://drafts.csswg.org/css-values-5/#random-evaluating>
+        if parts.family == RandomFamily::Angle {
+            if let Some(d) = angle_leaf_degrees(sec) {
+                vals.push(d);
+                continue;
+            }
+        }
         // Time 族走 allow_time 解析（<time> 原子仅 parse_time_calc 接受，
         // parse_math_function 默认拒）；其余族共用入口。
         let wrapped = format!("calc({sec})");
@@ -879,6 +1045,42 @@ fn eval_random_call(args: &str, property: &str, ordinal: usize, ctx: &RandomEval
             super::parse_math_function(&wrapped)?
         };
         if super::calc_mix::expr_has_percentage_leaf(&expr) {
+            // RANDOM3a color 族槽基数值化（css-color-4 分量/alpha 位 % 即 srgb
+            // fraction 口径，基 1 → pct/100）：color 槽 % 全域可解析——
+            // `rgb(225, 215, 0, random(30%, 10%))` 期望 `rgba(225, 215, 0,
+            // 0.3)`（random-computed 语料，min>max 钳制恒返 min = 0.3）。输出
+            // 按无单位 Number 串化（px 后缀在 color 位非法）。sign()/abs()
+            // 擦型位下 % 叶维持 §percentage-value 整计算 invalid 拒收界
+            //（calc_expr_has_pct_under_sign(_abs_erasure) 否决面同口径，不借
+            // 槽基复活）。槽外（width/transform 等 computed 保留 % 位）走
+            // 下方 fixed-echo 保留形不变。
+            // <https://drafts.csswg.org/css-values-5/#random-evaluating>
+            if color_slot_pct_resolvable(property, &expr) {
+                if let Some(v) = super::eval_calc(&expr, Some(1.0)) {
+                    vals.push(v);
+                    color_slot_numeric = true;
+                    continue;
+                }
+            }
+            // γ1 % 槽扩域（§9.3 unresolvable percentage 分界＝计算值阶段可否
+            // 数值化）：font-size（% × parent font-size → px，基
+            // [`RandomEvalContext::font_base_px`]，serialize 保 Length px）、
+            // font-palette（palette-mix 权重 <percentage> 位，基 100 保 % 形）、
+            // typed `<percentage>` custom（registered custom 计算值期自求值
+            // §9.4.1，级联站按注册 syntax 开 `pct_typed` 槽）。sign()/abs()
+            // 擦型位否决面与 color 槽同口径（pct_slot_base 内）。槽外维持
+            // 下方 fixed-echo 保留形不变（width/translate/SVG 几何/at
+            // position 等 used value 阶段才解析的 % 位）。
+            // <https://drafts.csswg.org/css-values-5/#random-evaluating>
+            if let Some((base, pct_out)) = pct_slot_base(property, &expr, ctx) {
+                if let Some(v) = super::eval_calc(&expr, Some(base)) {
+                    vals.push(v);
+                    if pct_out {
+                        pct_serialized = true;
+                    }
+                    continue;
+                }
+            }
             // §9.3 unresolvable percentage：计算值保留 random()，key 换显式
             // `fixed <R>`——显式 fixed 原文回显；播种形以 base 值补显
             //（element-scoped 无元素视图仍 fail-closed）。
@@ -918,7 +1120,213 @@ fn eval_random_call(args: &str, property: &str, ordinal: usize, ctx: &RandomEval
         }
     };
     let v = eval_random_formula(base, min, max, step);
-    Some(serialize_random_result(v, parts.family))
+    // css-values-5 §9.1.2 型别取整：消费属性文法位为 <integer> 时 draw 取整
+    //（spec 公式 integer 型 min + N×step、step 缺省 1 ⇒ min 整数时
+    // floor(min + r·span) = min + floor(r·span)）。random(1, 30000) 无 step 的
+    // 浮点 draw 产物 `add(15478.28…)` 越出 math-depth `add(<integer>)` 文法
+    //（级联 dummy oracle 拒 → IACVT，r92 探针 DUMP 直证）——integer 位在
+    // serialize 前取整。清单式判定（仅本刀属性；新 integer 属性刀自扩），
+    // 其余属性零触。
+    // <https://drafts.csswg.org/css-values-5/#random-type-checking>
+    let v = if random_integer_typed(property) { v.floor() } else { v };
+    // color 族槽基数值化调用整串无单位 Number（px 后缀在 color 位非法——
+    // `rgba(225, 215, 0, 0.3)` 口径）；% 基槽调用整串 % 形（palette-mix
+    // 权重 `90%` / typed <percentage> custom 口径）。
+    Some(serialize_random_result(
+        v,
+        if color_slot_numeric {
+            RandomFamily::Number
+        } else if pct_serialized {
+            RandomFamily::Percentage
+        } else {
+            parts.family
+        },
+    ))
+}
+
+/// 相对色 origin 通道预扫（css-color-5 §relative colors）：值内 rgb/rgba
+/// 括号 scope 且实参首 token `from` 的，提取 origin 颜色 sRGB 通道值
+///（r/g/b 0-255、alpha 0-1）。返回 (open, close, channels)——open/close 为
+/// `(`/`)` 字节位。仅 rgb/rgba origin 启用（其余函数形非相对色位，不扫；
+/// origin 解析失败 fail-closed 不启用通道叶）。
+fn collect_relative_color_origins(lower: &str) -> Vec<(usize, usize, [f64; 4])> {
+    let b = lower.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    while i < b.len() {
+        // 边界词匹配 rgb( / rgba(（前邻非 ident 字符——`grgb(` 不误扫，
+        // substitute_random_values boundary 同口径）。
+        let name_len = if b[i..].starts_with(b"rgba(") {
+            5
+        } else if b[i..].starts_with(b"rgb(") {
+            4
+        } else {
+            0
+        };
+        let boundary_ok =
+            i == 0 || !b[i - 1].is_ascii_alphanumeric() && b[i - 1] != b'-' && b[i - 1] != b'_' && b[i - 1] < 0x80;
+        if name_len == 0 || !boundary_ok {
+            i += 1;
+            continue;
+        }
+        let open = i + name_len - 1;
+        let Some(close) = match_paren(lower, open) else {
+            i += 1;
+            continue;
+        };
+        // 实参首 token `from`（大小写已折平）→ rest 首个顶层 token 为 origin。
+        let args = lower[open + 1..close].trim();
+        let from_rest = args
+            .strip_prefix("from")
+            .filter(|rest| rest.starts_with(char::is_whitespace))
+            .map(str::trim_start);
+        if let Some(rest) = from_rest {
+            if let Some((origin_str, _)) = super::split_origin_channels(rest) {
+                if let Some(cv) = super::parse_color(origin_str) {
+                    if let Some(chans) = origin_srgb_channels(&cv) {
+                        out.push((open, close, chans));
+                    }
+                }
+            }
+        }
+        i = close + 1;
+    }
+    out
+}
+
+/// ColorValue → origin sRGB 通道值（r/g/b 0-255、alpha 0-1 标尺）。Rgba
+/// 直取（named/hex/rgb()/rgba() 解析均收敛此变体）；Hsla/Mix/RelativeColor
+/// 等未收敛形 fail-closed 返回 None（通道叶不启用，语料外形不放大）。
+fn origin_srgb_channels(cv: &super::types::ColorValue) -> Option<[f64; 4]> {
+    match cv {
+        super::types::ColorValue::Rgba(r, g, b, a) => {
+            Some([f64::from(*r), f64::from(*g), f64::from(*b), f64::from(*a) / 255.0])
+        }
+        _ => None,
+    }
+}
+
+/// 通道关键字叶判定（快速门）：args 内存在 r/g/b/alpha 纯标识符（大小写
+/// 不敏感）即含通道叶。`--b` 形 dashed-ident 的尾 ident `b` 同样命中——
+/// 命中后走按节代入（key 节保原文）不受污染。
+fn args_has_channel_leaf(args: &str) -> bool {
+    let lower = args.to_ascii_lowercase();
+    let b = lower.as_bytes();
+    let mut i = 0usize;
+    while i < b.len() {
+        if b[i].is_ascii_alphabetic() || b[i] == b'_' {
+            let start = i;
+            while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'-' || b[i] == b'_') {
+                i += 1;
+            }
+            if matches!(&lower[start..i], "r" | "g" | "b" | "alpha") {
+                return true;
+            }
+        } else {
+            i += 1;
+        }
+    }
+    false
+}
+
+/// 通道关键字叶按节代入（css-color-5 §relative colors `<channel-keyword>`）：
+/// 按节拆分（key 节判定与 parse_random_parts 同口径，保原文不过扫描），
+/// 其余节通道标识符（r/g/b、alpha）以 origin 通道值替换（r/g/b legacy
+/// 0-255 标尺、alpha 0-1）；无标识符节原样透传（数值/`%`/keyword 叶）。
+/// 节含其他标识符（var()、未知词、单位尾巴如 `gpx`）fail-closed 返回
+/// None。标识符边界扫描与 substitute_random_values 同口径（`-` 归 ident
+/// 内，`g-51` 为单 ident 文法拒——CSS ident 词法同式）。
+fn substitute_args_channel_leaves(args: &str, origin: [f64; 4]) -> Option<String> {
+    let sections = split_sections(args);
+    let mut out = Vec::with_capacity(sections.len());
+    for (i, sec) in sections.iter().enumerate() {
+        if i == 0 && parse_key_section(sec).is_some() {
+            out.push((*sec).to_string());
+            continue;
+        }
+        out.push(substitute_channel_leaf(sec, origin)?);
+    }
+    Some(out.join(", "))
+}
+
+/// 单节通道关键字代入（[`substitute_args_channel_leaves`] 节臂）：节内
+/// 标识符全为通道关键字时返回代入文本；无标识符节原样返回；含其他标识符
+/// 返回 None。
+fn substitute_channel_leaf(sec: &str, origin: [f64; 4]) -> Option<String> {
+    let lower = sec.to_ascii_lowercase();
+    let b = lower.as_bytes();
+    let mut out = String::with_capacity(lower.len() + 16);
+    let mut saw_ident = false;
+    let mut i = 0usize;
+    while i < b.len() {
+        if b[i].is_ascii_alphabetic() || b[i] == b'_' {
+            let start = i;
+            while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'-' || b[i] == b'_') {
+                i += 1;
+            }
+            let v = match &lower[start..i] {
+                "r" => origin[0],
+                "g" => origin[1],
+                "b" => origin[2],
+                "alpha" => origin[3],
+                _ => return None,
+            };
+            // f64 Display：整数值出整数形（`51`），分数出十进制形（`0.3`）。
+            out.push_str(&v.to_string());
+            saw_ident = true;
+        } else {
+            // 非标识符字节（数值/运算符/空白）原样透传。
+            out.push(lower[i..].chars().next()?);
+            i += 1;
+        }
+    }
+    if saw_ident { Some(out) } else { Some(sec.to_string()) }
+}
+
+/// color 族属性槽 % 解析准入（RANDOM3a）：`color` 本名与 `*-color` 长手
+/// （background/border-*/outline/text-decoration/caret/column-rule/
+/// text-emphasis 色）——分量与 alpha 位 % 均按 srgb fraction 基（pct/100）
+/// 可解析；paint 系（fill/stroke <paint> 无 % 数值位）与几何位不入。
+/// sign()/abs() 擦型位 % 叶拒（§percentage-value 整计算 invalid——
+/// [`calc_expr_has_pct_under_sign`] / MATHFN 刀 abs 擦型否决面同口径）。
+fn color_slot_pct_resolvable(property: &str, expr: &super::types::CalcExpr) -> bool {
+    let p = property.trim().to_ascii_lowercase();
+    let is_color_slot = p == "color" || p.ends_with("-color");
+    is_color_slot
+        && !super::calc_expr_has_pct_under_sign(expr)
+        && !super::calc_expr_has_pct_under_sign_abs_erasure(expr)
+}
+
+/// % 叶可数值化槽表（γ1 扩域；§9.3 unresolvable percentage 分界＝计算值
+/// 阶段可否数值化——可数值化槽直解，不可数值化槽维持 fixed-echo 保留形）：
+/// - `font-size`：% × parent computed font-size → px（基
+///   [`RandomEvalContext::font_base_px`]；None = 无父视图 → 槽不开）；
+/// - `font-palette`：palette-mix 权重 <percentage> 语法位，基 100（% 数，
+///   串化保 % 形）；
+/// - typed `<percentage>` custom（`--` 前缀）：registered custom 计算值期
+///   自求值（css-values-5 §9.4.1），级联站按注册 syntax 开
+///   [`RandomEvalContext::pct_typed`] 槽。
+///
+/// 表外槽零触（width/translate/SVG 几何/at position 等 used 值阶段才解析
+/// 的 % 位维持 §9.3 echo）。sign()/abs() 擦型位 % 叶一律拒（§percentage-value
+/// 整计算 invalid——color 槽否决面同口径，不借槽基复活）。
+/// 返回 (求值基, % 形串化)。
+/// <https://drafts.csswg.org/css-values-5/#random-evaluating>
+fn pct_slot_base(property: &str, expr: &super::types::CalcExpr, ctx: &RandomEvalContext) -> Option<(f64, bool)> {
+    if super::calc_expr_has_pct_under_sign(expr) || super::calc_expr_has_pct_under_sign_abs_erasure(expr) {
+        return None;
+    }
+    let p = property.trim();
+    if p.eq_ignore_ascii_case("font-size") {
+        return ctx.font_base_px.map(|b| (b, false));
+    }
+    if p.eq_ignore_ascii_case("font-palette") {
+        return Some((100.0, true));
+    }
+    if p.starts_with("--") && ctx.pct_typed {
+        return Some((100.0, true));
+    }
+    None
 }
 
 /// key 是否元素相关（canonical 文本含 `element-scoped`——显式声明或 auto/
@@ -929,12 +1337,11 @@ fn key_element_scoped(key: &RandomKey) -> bool {
 }
 
 /// cache name → random base value ∈ [0,1)（UA-defined 方法——spec 只约束
-/// 同 name 同值、异 name 独立）。sha256(doc ‖ [element] ‖ canonical key)，
-/// 取前 8 字节高 53 位均匀映射 [0,1)。
+/// 同 name 同值、异 name 独立）。sha256([element] ‖ canonical key)，取前
+/// 8 字节高 53 位均匀映射 [0,1)。
 fn random_base_value(key: &RandomKey, property: &str, ordinal: usize, ctx: &RandomEvalContext) -> f64 {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
-    hasher.update(ctx.doc_seed.to_le_bytes());
     if key_element_scoped(key) {
         hasher.update(ctx.element_seed.unwrap_or(0).to_le_bytes());
     }
@@ -1032,6 +1439,7 @@ fn serialize_random_result(v: f64, family: RandomFamily) -> String {
         RandomFamily::Number => "",
         RandomFamily::Time => "s",
         RandomFamily::Angle => "deg",
+        RandomFamily::Percentage => "%",
     };
     if v.is_nan() {
         return "calc(NaN)".to_string();
@@ -1249,11 +1657,52 @@ fn random_scan_no_forbidden(s: &str) -> bool {
     true
 }
 
-/// 嵌套 fixed 内层替换产物钳制（`fixed random(1, 2)` → `fixed 1.x` →
-/// `fixed 0.9999999999999999`；`fixed random(-2, -1)` → `fixed 0`）：替换
-/// 产物不再过写面字面 range 门（substitution 语义），求值期按 §9.4 clamp
-/// 到 [0,1)。仅首节 fixed 单 token 数字形（语料形）；calc 包裹形（语料
-/// 缺席）不动，交 fixed_base_value 求值钳。
+/// Angle 叶单 token 角维度 → degree 数值（`30deg`／`0.25turn`／`50grad`／
+/// `1rad`；单位大小写不敏感）。直换不折弧——共用 eval 弧度口径的 rad→deg
+/// 回转对部分值损精（30 → 29.999999999999996）。多 token／函数形返回 None。
+fn angle_leaf_degrees(sec: &str) -> Option<f64> {
+    let t = sec.trim();
+    let mut split_at = None;
+    for (i, c) in t.char_indices() {
+        if c.is_ascii_alphabetic() {
+            split_at = Some(i);
+            break;
+        }
+        if !c.is_ascii_digit() && c != '.' && c != '+' && c != '-' && c != 'e' && c != 'E' {
+            return None;
+        }
+    }
+    let i = split_at?;
+    if i == 0 {
+        return None;
+    }
+    let num: f64 = t[..i].parse().ok()?;
+    if !num.is_finite() {
+        return None;
+    }
+    let deg = match t[i..].trim().to_ascii_lowercase().as_str() {
+        "deg" => num,
+        "grad" => num * 0.9,
+        "turn" => num * 360.0,
+        "rad" => num.to_degrees(),
+        _ => return None,
+    };
+    Some(deg)
+}
+
+/// 嵌套 fixed 内层替换产物钳制（substitution 语义——产物不过写面字面
+/// range 门，本站改写入域后交 parse 门）：负域钳 0（`fixed random(-2, -1)`
+/// → `fixed 0`，translate 语料钉面）；越上 1.x 钳 `0.99999`——**串化感知
+/// 边界**：§9.4 字面边界句的 1⁻（0.9999999999999999）钳产物
+/// `min + 1⁻×span` 在本引擎值管线遭三站量化折叠回 max——f32 计算值存储
+///（100±ulp 2.98e-6）、Rust `format_num` 6 位有效数字、shim `_zwNum`
+/// 1e6 量化——`99.999…99px` → `100px` == max，width 键「base 不得钳 1」
+/// 断言误红。钳 1−1e-5 使产物距 max ≥ span×1e-5（span 90 → 9e-4）存活
+/// 三站且恒 < max（§9.4 半开区间不变量保形）。字面 `fixed 1` 无内嵌
+/// random 不经本站，仍走 parse 门 [0,1] 闭区间＋fixed_base_value 精确 1⁻
+/// 钳。域内 [0,1) 产物零改动透传。仅首节 fixed 单 token 数字形（语料形）；
+/// calc 包裹形（语料缺席）不动。
+/// <https://drafts.csswg.org/css-values-5/#funcdef-random>
 fn clamp_substituted_fixed(args: &str) -> String {
     let trimmed = args.trim();
     let (first, rest) = match trimmed.find(',') {
@@ -1269,16 +1718,90 @@ fn clamp_substituted_fixed(args: &str) -> String {
     let Some((v, None)) = number_token_parts(num) else {
         return args.to_string();
     };
-    if (0.0..=1.0).contains(&v) {
+    let clamped = if v < 0.0 {
+        // 负域钳 0（fixed_base_value clamp 同口径）。
+        "fixed 0"
+    } else if v > 1.0 {
+        // kc5r100 刀 β width 键：1⁻ 钳产物遭三站量化折 max——串化感知边界。
+        "fixed 0.99999"
+    } else {
+        // 域内 [0,1] 产物零改动透传。
         return args.to_string();
-    }
-    // 负域钳 0（fixed_base_value clamp 同口径）；上域钳最高可表示 <1。
-    let clamped = if v < 0.0 { "fixed 0" } else { "fixed 0.9999999999999999" };
+    };
     match rest {
         Some(r) => format!("{clamped}{r}"),
         None => clamped.to_string(),
     }
 }
+
+/// kc5r90 K1 哨兵常量：选位前不可解 var 的 item 占位（槽位保持，选位数学不动）。
+/// ASCII ident 形、无 var/random 词——`substitute_random_values` 函数名扫描与
+/// 文本透传均逐字保形；调用方在替换产物中检测本常量即知「选中项不可解」
+/// （css-values-5 #funcdef-random-item：选中项不可解 → 声明 IACVT；未选中
+/// 不可解项忽略）。
+pub const RANDOM_ITEM_UNRESOLVED_ITEM: &str = "zw-item-unresolved-sentinel";
+
+/// kc5r90 K1：random-item() 选位感知 var 预写（css-values-5 #funcdef-random-item）。
+/// 通用替换序 var 先于 random，但 var 整值失败会丢弃整个声明，而 spec 只要求
+/// **选中项**不可解才 IACVT。本 helper 仅处理整值单调用形 `random-item(...)`：
+/// 逐节经 `resolve` 回调代 var（Some＝可解文本；None＝不可解）——key 节不可解
+/// 返回 None（选位不可定＝整调用 fail-closed，spec 一致）；item 不可解以
+/// [`RANDOM_ITEM_UNRESOLVED_ITEM`] 哨兵占位（槽位不变）。无 var 形返回 None
+/// 零扰动；嵌入更大值文本的非整值形返回 None 不处理——FIXME: 嵌入形语料缺席
+/// （g21 不展开），整值门防御未配平括号。
+///
+/// <https://drafts.csswg.org/css-values-5/#funcdef-random-item>
+pub fn rewrite_random_item_var_items(value: &str, resolve: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    let trimmed = value.trim();
+    let rest = trimmed.strip_prefix("random-item(")?.strip_suffix(')')?;
+    if !random_scan_balanced(rest) {
+        return None;
+    }
+    if !rest.to_ascii_lowercase().contains("var(") {
+        return None;
+    }
+    let mut sections: Vec<String> = split_item_list(rest).into_iter().map(str::to_string).collect();
+    if sections.is_empty() {
+        return None;
+    }
+    // key 节 var 先代入再判 key（spec：<random-key> is substituted before being
+    // parsed）；不可解 → 选位不可定，整调用 fail-closed（原样返回）。
+    if let Some(first) = sections.first() {
+        if first.to_ascii_lowercase().contains("var(") {
+            let text = resolve(first)?;
+            sections[0] = text.trim().to_string();
+        }
+    }
+    // key 节判定与求值器同口径（花括号起始节非 key；parse_key_section 成功 → key）。
+    let mut items_start = 0usize;
+    if let Some(first) = sections.first() {
+        if !first.trim().starts_with('{') && parse_key_section(first).is_some() {
+            items_start = 1;
+        }
+    }
+    let mut rebuilt = String::with_capacity(value.len());
+    rebuilt.push_str("random-item(");
+    for (i, section) in sections.iter().enumerate() {
+        let piece = if i == 0 && items_start == 1 {
+            section.clone()
+        } else if section.to_ascii_lowercase().contains("var(") {
+            resolve(section).unwrap_or_else(|| RANDOM_ITEM_UNRESOLVED_ITEM.to_string())
+        } else {
+            section.clone()
+        };
+        if i > 0 {
+            rebuilt.push_str(", ");
+        }
+        rebuilt.push_str(piece.trim());
+    }
+    rebuilt.push(')');
+    Some(rebuilt)
+}
+
+/// kc5r90 K1 bin 指纹（DCE 防剥课：#[used] static，strings 可验）。
+#[used]
+#[allow(dead_code)]
+static KC5R90_ITEMVAR_FACE: [u8; 22] = *b"ZW-KC5R90-ITEMVAR-FACE";
 
 /// 单个 random-item() 调用求值（§9.5 Random values from a list——播种同
 /// §9.4，选中 item = `floor(R × N)` 钳 `[0, N-1]`；返回选中 item 文本整体
@@ -1355,8 +1878,9 @@ mod tests {
     /// 元素视图齐全的测试上下文（doc/element 恒定——断言可复现）。
     fn ctx() -> RandomEvalContext {
         RandomEvalContext {
-            doc_seed: 7,
             element_seed: Some(42),
+            pct_typed: false,
+            font_base_px: None,
         }
     }
 
@@ -1473,8 +1997,9 @@ mod tests {
     #[test]
     fn element_scoped_fail_closed_without_view() {
         let noview = RandomEvalContext {
-            doc_seed: 1,
             element_seed: None,
+            pct_typed: false,
+            font_base_px: None,
         };
         assert!(substitute_random_values("random(element-scoped, 10, 20)", "width", &noview).is_none());
         // key 省略 = auto = element-scoped（canonical 展开口径）→ 同需元素视图。
@@ -1516,6 +2041,64 @@ mod tests {
         assert_eq!(sub("random-item(fixed 0.0, red, green, blue)", "color"), "red");
         assert_eq!(sub("random-item(fixed 0.5, red, green, blue)", "color"), "green");
         assert_eq!(sub("random-item(fixed 0.999999, red, green, blue)", "color"), "blue");
+    }
+
+    // zw-fixed-one-clamp（kc5r88 Arm C）：[0,1] 闭区间 + dashed×element 序独立。
+    #[test]
+    fn item_fixed_one_clamps_to_last_index() {
+        // serialize :19 钉形：fixed 1 合法（key 化，不再降级 item 参与 SENTINEL
+        // 播种 floor(R·N) 垃圾选择）；base 钳至最高可表示 <1 值 → 2 items
+        // floor(2×0.9999…)=1（末位）。
+        assert_eq!(
+            sub("random-item(fixed 1, serif, sans-serif)", "font-family"),
+            "sans-serif"
+        );
+        // computed 页「fixed 1 with a single item still clamps to index 0」形
+        // ＋3 items 形期望末位（b0 账 expected rgb(0,0,1)=index 2 同向）。
+        assert_eq!(sub("random-item(fixed 1, rgb(1, 0, 0))", "color"), "rgb(1, 0, 0)");
+        assert_eq!(
+            sub(
+                "random-item(fixed 1, rgb(1, 0, 0), rgb(0, 1, 0), rgb(0, 0, 1))",
+                "color"
+            ),
+            "rgb(0, 0, 1)"
+        );
+    }
+
+    #[test]
+    fn item_fixed_out_of_range_demotes_or_rejects() {
+        // random-item 侧 `fixed -0.5`：键解析失败 → 省略键降级 item 形（spec
+        // <random-key>? 可选产生式回退——valid 语料 :41 钉 valid，负 fixed 不拒）。
+        assert!(substitute_random_values("random-item(fixed -0.5, red, blue)", "color", &ctx()).is_some());
+        // random() 侧 `fixed -1` 越界拒面保形（random-invalid :30 钉）：键解析
+        // 失败且数字节 fallback 不认 key 意图文本 → 整调用 invalid。
+        assert!(substitute_random_values("random(fixed -1, 10, 20)", "width", &ctx()).is_none());
+    }
+
+    #[test]
+    fn item_element_scoped_dashed_order_independent() {
+        // computed 页 :60 钉形：element-scoped 与 dashed-ident 序独立（正反序
+        // 同 canonical key 文本 → 同 seed → 同选中项；C2 前正序被误拒降级）。
+        assert_eq!(
+            sub("random-item(--k element-scoped, red, blue)", "color"),
+            sub("random-item(element-scoped --k, red, blue)", "color")
+        );
+    }
+
+    // zw-fixed-calc-token（kc5r88 勘误）：无内空 calc 单 token 形 key 化。
+    #[test]
+    fn item_fixed_calc_single_token_parses() {
+        // computed 页钉形：fixed calc(0.5) 3 items → floor(0.5×3)=1（旧
+        // whitespace 门把无内空 calc 落 number_token_parts 拒 → key 塌 item、
+        // auto 播种错选首项）；canonical `calc(0.5)` 即无内空形（serialize 页
+        // `calc(2 / 4)` 求值规范产物），roundtrip 必须可解析。
+        assert_eq!(sub("random-item(fixed calc(0.5), red, green, blue)", "color"), "green");
+        // 多 token calc 形回归锚（既有通道）。
+        assert_eq!(sub("random-item(fixed calc(1 / 4), red, green, blue)", "color"), "red");
+        // calc 包裹带单位（<number [0,1]> 域门外）与裸多 token 非 calc：键拒
+        // → 省略键降级 item 形（`fixed -0.5` 先例同口径，不整调用拒）。
+        assert!(substitute_random_values("random-item(fixed calc(0.5px), red, green)", "color", &ctx()).is_some());
+        assert!(substitute_random_values("random-item(fixed 0.5 auto, red, green)", "color", &ctx()).is_some());
     }
 
     #[test]
@@ -1617,5 +2200,94 @@ mod tests {
             .collect();
         assert_eq!(two.len(), 2);
         assert!(two.iter().all(|v| (10.0..20.0).contains(v)));
+    }
+
+    // kc5r100 刀 β：Angle 叶单 token 角维度直换 deg（共用 calc 弧度口径
+    // deg→rad→deg f64 回转损精，30 → 29.999999999999996——random-computed
+    // `ray(random(30deg, 10deg))` 等值断言钉面）。
+    #[test]
+    fn angle_leaf_degree_fast_path_exact() {
+        assert_eq!(sub("ray(random(30deg, 10deg))", "offset-path"), "ray(30deg)");
+        // 非 deg 单位直换口径（grad ×0.9 / turn ×360）；min>max 塌缩保留 min。
+        assert_eq!(sub("ray(random(200grad, 100grad))", "offset-path"), "ray(180deg)");
+        assert_eq!(sub("ray(random(0.25turn, 0.1turn))", "offset-path"), "ray(90deg)");
+        // 计算式叶不在快径（仍弧度口径），只验形。
+        let out = sub("ray(random(30deg * 1, 10deg))", "offset-path");
+        assert!(out.starts_with("ray(") && out.ends_with("deg)"), "got {out}");
+    }
+
+    // kc5r100 刀 β：嵌套 fixed 产物越上钳串化感知边界 0.99999（1⁻ 产物
+    // 99.999…px 遭 f32 存储＋format_num 6 位有效＋JS 1e6 三站量化折
+    // 100px == max 误红——width 键钉面；钳 1−1e-5 产物 99.99991px 存活
+    // 三站且 < max）；字面边界 1 精确 1⁻ 钳、字面越上界 parse 拒、
+    // 负域钳 0 均不变。
+    #[test]
+    fn fixed_substituted_product_out_of_range_passes_through() {
+        // 内层 min>max 塌缩恒 2.0（确定性）→ 10 + 0.99999×90 = 99.9991px。
+        assert_eq!(sub("random(fixed random(2, 1), 10px, 100px)", "width"), "99.9991px");
+        // 字面边界 1 仍钳至最高可表示 <1（字面不经 clamp 站）。
+        assert_eq!(sub("random(fixed 1, 10px, 100px)", "width"), "99.99999999999999px");
+        // 字面越上界文法 <number [0,1]> parse 期拒。
+        assert_eq!(sub("random(fixed 1.5, 10px, 100px)", "width"), "<None>");
+        // 负域嵌套产物钳 0 不变（translate % 槽 §9.3 不可解 echo 形，
+        // 语料 has_fixed helper 按 fixedValue=0 判）。
+        assert_eq!(
+            sub("random(fixed random(-2, -1), 10%, 100%)", "translate"),
+            "random(fixed 0, 10%, 100%)"
+        );
+    }
+
+    #[test]
+    fn rewrite_item_var_resolvable_and_unresolvable() {
+        // item 节可解 → 代入，槽位不变（key 节无 var 不动）。
+        let r = rewrite_random_item_var_items("random-item(fixed 0.999, var(--missing), rgb(1, 2, 3))", &|t| {
+            if t.contains("--missing") {
+                Some("rgb(1, 2, 3)".into())
+            } else {
+                None
+            }
+        })
+        .expect("整值形含 var");
+        assert_eq!(r, "random-item(fixed 0.999, rgb(1, 2, 3), rgb(1, 2, 3))");
+        // item 节不可解 → 哨兵占位（槽位保持，选位数学不动）。
+        let r = rewrite_random_item_var_items("random-item(fixed 0.999, var(--missing), rgb(1, 2, 3))", &|_| None)
+            .expect("整值形含 var");
+        assert_eq!(
+            r,
+            format!("random-item(fixed 0.999, {RANDOM_ITEM_UNRESOLVED_ITEM}, rgb(1, 2, 3))")
+        );
+        // key 节 var 可解 → 先代入再判 key（spec：substituted before parsed）。
+        let r = rewrite_random_item_var_items("random-item(var(--fixed-zero), 5px, 15px)", &|_| Some("fixed 0".into()))
+            .expect("整值形含 var");
+        assert_eq!(r, "random-item(fixed 0, 5px, 15px)");
+        // key 节 var 不可解 → 选位不可定，整调用 fail-closed（None）。
+        assert!(rewrite_random_item_var_items("random-item(var(--missing), 5px, 15px)", &|_| None).is_none());
+    }
+
+    #[test]
+    fn rewrite_item_var_non_whole_value_returns_none() {
+        // 无 var 形 → None 零扰动。
+        assert!(rewrite_random_item_var_items("random-item(fixed 0, 5px, 15px)", &|_| Some(String::new())).is_none());
+        // 嵌入更大值文本的非整值形 → None 不处理（FIXME 域，g21 不展开）。
+        assert!(
+            rewrite_random_item_var_items("1px random-item(fixed 0, var(--a))", &|_| Some("1px".into()),).is_none()
+        );
+    }
+
+    #[test]
+    fn alias_property_shares_canonical_seed_key() {
+        // k108 刀池 alias 刀（css-values-5 §random-caching）：写面 fold 以
+        // canonical 属性名展开省略 key——-webkit-animation-delay 别名形与
+        // animation-delay 标准形同种子键（两形计算值恒等；镜像 style-system
+        // canonical_property_name，funnel canonical_key_text 单点）。
+        // https://drafts.csswg.org/css-animations-1/#animation-delay
+        let alias = canonicalize_random_keys("random(10s, 30s)", "-webkit-animation-delay").expect("别名形 fold");
+        let std = canonicalize_random_keys("random(10s, 30s)", "animation-delay").expect("标准形 fold");
+        assert!(alias.contains("ua-animation-delay-1"), "canonical key 烤入: {alias}");
+        assert!(
+            !alias.contains("ua--webkit-animation-delay-1"),
+            "raw 别名 key 泄漏: {alias}"
+        );
+        assert_eq!(alias, std, "别名形与标准形 key 文本恒等: {alias} vs {std}");
     }
 }

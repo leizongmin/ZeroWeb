@@ -159,7 +159,7 @@ fn test_convert_length_calc_fallback() {
 
     // convert_max_length_to_dimension
     assert_eq!(
-        convert_max_length_to_dimension(&calc, 800.0, 600.0),
+        convert_max_length_to_dimension(&calc, 800.0, 600.0, false),
         taffy::style::Dimension::length(0.0)
     );
 
@@ -217,7 +217,7 @@ fn test_convert_max_length_and_lp_calc_percentage() {
 
     // max-width/max-height：Dimension::percent(0.6)
     assert_eq!(
-        convert_max_length_to_dimension(&calc, 800.0, 600.0),
+        convert_max_length_to_dimension(&calc, 800.0, 600.0, false),
         taffy::style::Dimension::percent(0.6)
     );
 
@@ -1127,7 +1127,7 @@ fn test_convert_max_length_min_mixed_percentage_definite_bound() {
     ]);
     let calc = LengthValue::Calc(Box::new(min_expr));
     assert_eq!(
-        convert_max_length_to_dimension(&calc, 800.0, 600.0),
+        convert_max_length_to_dimension(&calc, 800.0, 600.0, false),
         taffy::style::Dimension::length(284.0)
     );
 }
@@ -1172,7 +1172,7 @@ fn test_convert_max_length_clamp_definite_max_bound() {
     };
     let calc = LengthValue::Calc(Box::new(clamp));
     assert_eq!(
-        convert_max_length_to_dimension(&calc, 800.0, 600.0),
+        convert_max_length_to_dimension(&calc, 800.0, 600.0, false),
         taffy::style::Dimension::length(284.0)
     );
 }
@@ -1187,11 +1187,11 @@ fn test_convert_max_length_min_viewport_definite_arm() {
         CalcExpr::Length(LengthValue::Vw(90.0)),
     ])));
     assert_eq!(
-        convert_max_length_to_dimension(&calc, 800.0, 600.0),
+        convert_max_length_to_dimension(&calc, 800.0, 600.0, false),
         taffy::style::Dimension::length(284.0)
     );
     assert_eq!(
-        convert_max_length_to_dimension(&calc, 300.0, 600.0),
+        convert_max_length_to_dimension(&calc, 300.0, 600.0, false),
         taffy::style::Dimension::length(270.0)
     );
 }
@@ -1206,7 +1206,7 @@ fn test_convert_max_length_max_no_upper_bound_fails_open() {
         CalcExpr::Length(LengthValue::Percentage(50.0)),
     ])));
     assert_eq!(
-        convert_max_length_to_dimension(&calc, 800.0, 600.0),
+        convert_max_length_to_dimension(&calc, 800.0, 600.0, false),
         taffy::style::Dimension::auto()
     );
 }
@@ -1224,7 +1224,7 @@ fn test_convert_max_length_min_without_definite_arg_fails_open() {
         CalcExpr::Length(LengthValue::Percentage(50.0)),
     ])));
     assert_eq!(
-        convert_max_length_to_dimension(&calc, 800.0, 600.0),
+        convert_max_length_to_dimension(&calc, 800.0, 600.0, false),
         taffy::style::Dimension::auto()
     );
 }
@@ -1240,7 +1240,7 @@ fn test_convert_max_length_clamp_only_min_definite_fails_open() {
     };
     let calc = LengthValue::Calc(Box::new(clamp));
     assert_eq!(
-        convert_max_length_to_dimension(&calc, 800.0, 600.0),
+        convert_max_length_to_dimension(&calc, 800.0, 600.0, false),
         taffy::style::Dimension::auto()
     );
 }
@@ -1278,7 +1278,7 @@ fn test_convert_max_length_clamp_min_gt_max_degenerates_to_min() {
     };
     let calc = LengthValue::Calc(Box::new(clamp));
     assert_eq!(
-        convert_max_length_to_dimension(&calc, 800.0, 600.0),
+        convert_max_length_to_dimension(&calc, 800.0, 600.0, false),
         taffy::style::Dimension::length(300.0)
     );
 }
@@ -1294,7 +1294,7 @@ fn test_convert_max_length_nested_min_max_inner_definite() {
         CalcExpr::Length(LengthValue::Percentage(50.0)),
     ])));
     assert_eq!(
-        convert_max_length_to_dimension(&calc, 800.0, 600.0),
+        convert_max_length_to_dimension(&calc, 800.0, 600.0, false),
         taffy::style::Dimension::length(200.0)
     );
 }
@@ -1307,7 +1307,7 @@ fn test_convert_dimension_legacy_faces_unchanged() {
     // Number-only → 0（css-values §8.5：Number 非 <length>）
     let num = LengthValue::Calc(Box::new(CalcExpr::Number(42.0)));
     assert_eq!(
-        convert_max_length_to_dimension(&num, 800.0, 600.0),
+        convert_max_length_to_dimension(&num, 800.0, 600.0, false),
         taffy::style::Dimension::length(0.0)
     );
     assert_eq!(
@@ -1331,7 +1331,7 @@ fn test_convert_dimension_legacy_faces_unchanged() {
         CalcExpr::Length(LengthValue::Px(200.0)),
     ])));
     assert_eq!(
-        convert_max_length_to_dimension(&definite_min, 800.0, 600.0),
+        convert_max_length_to_dimension(&definite_min, 800.0, 600.0, false),
         taffy::style::Dimension::length(200.0)
     );
 }

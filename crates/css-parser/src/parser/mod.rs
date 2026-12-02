@@ -7,9 +7,17 @@ use crate::tokenizer::{Token, Tokenizer};
 use std::fmt::Write as _; // write! 直接写目标 String，免 format! 中间分配
 
 mod at_rules;
+mod function_prelude;
 mod helpers;
+mod mixins;
 pub(crate) mod property_validate;
+pub use at_rules::split_top_level_commas;
+pub use at_rules::split_top_level_semicolons;
 pub use helpers::{resolve_page_margin_px, resolve_page_size_px};
+/// k116 跨 crate 导出桥：`mod mixins` 私有（内部类型 `pub(super)` 不外泄），
+/// 聚合载体经本层 `pub use` 提升（lib.rs `pub use parser::MixinDefs`）。
+pub use mixins::MixinDefs;
+use mixins::{MixinDef, MixinFrame, MixinRegistry, Mx, expand_apply};
 pub use property_validate::syntax_string_content;
 
 /// CSS 解析器。
@@ -38,6 +46,25 @@ pub struct Parser<'a> {
     ///——大小写显著（`Håkon` ≠ `håkon`，css-fonts-4 §font-feature-values +
     /// wpt serialization 钉），消费窗口内置 true 保原书写形。
     preserve_decl_case: bool,
+    /// k113（css-mixins-1 §mixin-rule）：`@mixin` 定义收集器。仅双程门 pass 1 为
+    /// Some（全表收集构建注册表）；pass 2 与单程路径为 None（零额外工作）。
+    /// 无效定义不注册（早定义保留）。机制见 [`mixins`]。
+    collect_mixins: Option<std::collections::HashMap<String, MixinDef>>,
+    /// k116 跨表聚合源序（文档序表位次；单表路径恒 0）——`@mixin` 收集注册
+    /// 时的 [`MixinDef::order`] 值，同名晚序聚合定义不被早序收集覆盖。
+    mixin_order: u32,
+    /// k117 当前收集上下文的级联层 rank（css-cascade-5；[`MixinDef::UNLAYERED`]
+    /// = 顶层）。`@layer` 块体内收集的 `@mixin` 携层 rank 参与裁决；进入块前
+    /// 保存、退出后恢复。仅收集模式有实效。
+    collect_layer: u32,
+    /// k117 本 pass 级联层序登记表（名字按声明/首现序；rank = 位次）。pass-1
+    /// 预填跨表累积前序，`run_mixin_collect_pass` 结束回写聚合载体。k128 匿名
+    /// 层（`@layer { }`）以确定性合成名占位（[`Self::anon_layer_seq`] 计数）。
+    layer_seq: Vec<String>,
+    /// k128 本表匿名层块出现序计数（1 起）——合成哨兵名
+    /// `\u{0}anon{mixin_order}:{n}` 的块序分量。pass-1/pass-2 同输入同序同名
+    /// → 层序表判重命中＝rank 一致；跨表以 `mixin_order` 隔离不撞名。
+    anon_layer_seq: u32,
 }
 
 /// 未编译的样式规则（CSS 嵌套中间结构）。
@@ -79,6 +106,15 @@ enum ParsedAtRule {
     Container(crate::ast::ContainerRule, Vec<Token>),
     /// 语句式 @规则（无块，如嵌套 @import）：原样输出。
     Statement { name: String, prelude: String },
+    /// k113（css-mixins-1 §apply-rule）：嵌套 `@apply`——语句形 `@apply --m();`
+    /// （contents=None）或块形 `@apply --m { contents }`。registry 命中时编译期
+    /// 展开（见 [`mixins::expand_apply`]）；未命中/跳过路径输出与旧 Statement /
+    /// GenericBlock 路径逐字节相同。
+    Apply {
+        name: String,
+        prelude: String,
+        contents: Option<Vec<Token>>,
+    },
 }
 
 /// 构造表示 `&`（嵌套选择器）的单化合物选择器，用于嵌套 @规则 body 的合成包裹。
@@ -337,17 +373,89 @@ impl<'a> Parser<'a> {
             namespace_prologue_ended: false,
             style_rule_depth: 0,
             preserve_decl_case: false,
+            collect_mixins: None,
+            mixin_order: 0,
+            collect_layer: MixinDef::UNLAYERED,
+            layer_seq: Vec::new(),
+            anon_layer_seq: 0,
         }
     }
 
     /// 从 CSS 文本解析完整的样式表。
     pub fn parse_stylesheet(input: &str) -> Stylesheet {
+        Self::parse_stylesheet_with_mixins(input, &MixinDefs::new(), 0)
+    }
+
+    /// pass-1 收集循环（k113 双程门与 k116 [`MixinDefs::collect`] 共享）：预填
+    /// `prefill`（外部聚合/空）后全表收集 `@mixin` 定义，带序注册裁决。
+    fn run_mixin_collect_pass(
+        tokens: &mut Vec<Token>,
+        prefill: std::collections::HashMap<String, MixinDef>,
+        order: u32,
+        layer_prefill: Vec<String>,
+    ) -> (std::collections::HashMap<String, MixinDef>, Vec<String>) {
+        let mut collector = Parser::new(tokens);
+        collector.mixin_order = order;
+        collector.collect_mixins = Some(prefill);
+        collector.layer_seq = layer_prefill;
+        while !collector.is_eof() {
+            collector.skip_whitespace();
+            if collector.is_eof() {
+                break;
+            }
+            let pos_before_rule = collector.pos();
+            let produced = collector.consume_one_rule(None, false, None);
+            if produced.is_empty() && collector.pos() == pos_before_rule {
+                collector.advance();
+            }
+        }
+        let defs = collector.collect_mixins.take().unwrap_or_default();
+        let layer_seq = std::mem::take(&mut collector.layer_seq);
+        (defs, layer_seq)
+    }
+
+    /// k116（css-mixins-1 跨样式表/导入域 `@apply` 可见性）：携**全文档聚合**
+    /// `@mixin` 注册表解析一张表。`external` = 引擎 collect 站按文档序对各表
+    /// 文本 [`MixinDefs::collect`] 聚合的产物（同名晚序胜）；`self_order` = 本表
+    /// 文档序位次（本表定义注册序——晚序聚合定义不被本表覆盖）。单表路径
+    ///（[`Parser::parse_stylesheet`]）＝空注册表＋order 0，逐位既有语义。
+    ///
+    /// https://drafts.csswg.org/css-mixins-1/#using-mixins
+    pub fn parse_stylesheet_with_mixins(input: &str, external: &MixinDefs, self_order: u32) -> Stylesheet {
         let tokenizer = Tokenizer::new(input);
         let mut tokens: Vec<Token> = tokenizer.map(|s| s.token).collect();
         // 添加 EOF
         tokens.push(Token::Eof);
 
+        // k113 双程门（css-mixins-1 §apply-rule 前向引用——`@apply` 可引用其后
+        // 定义的 `@mixin`，driving: apply-within-mixin）：仅当输入含 `@apply`
+        // 子串时 pass 1 先全表收集 `@mixin` 构建注册表（编译产物丢弃），pass 2
+        // 携注册表展开；其余输入单程逐位不变（全部既有语料零触碰）。k116 起
+        // pass 1 预填外部聚合注册表（跨表定义参与展开裁决——晚序保序）。
+        let registry = if input.contains("@apply") {
+            let (defs, _) = Self::run_mixin_collect_pass(
+                &mut tokens,
+                external.inner.clone(),
+                self_order,
+                external.layer_seq.clone(),
+            );
+            Some(MixinRegistry {
+                defs,
+                seq: std::cell::Cell::new(0),
+                stack: std::cell::RefCell::new(Vec::new()),
+            })
+        } else {
+            None
+        };
+        let empty_frames: &[MixinFrame] = &[];
+        let mx: Mx = registry.as_ref().map(|r| (r, empty_frames));
+
         let mut parser = Parser::new(&mut tokens);
+        // k128：正式 parse 同样预填跨表层序（pass-1 同源）——`@function`/
+        // `@mixin` 构造携的 `collect_layer` rank 才是全局层序表位次（跨表
+        // 同名裁决一致；单表路径 `external` 空＝零变）。k117 @mixin 聚合
+        // 通道既有机制，@function 同源接入。
+        parser.layer_seq = external.layer_seq.clone();
         let mut rules = Vec::new();
 
         while !parser.is_eof() {
@@ -360,7 +468,7 @@ impl<'a> Parser<'a> {
             // advance 一个保证进度；若已前进（如畸形规则恢复消耗了整段），不重复 advance
             // 以免跳过下一条合法规则的首 token（driving: matching-brackets-003）。
             let pos_before_rule = parser.pos();
-            let produced = parser.consume_one_rule(None, false);
+            let produced = parser.consume_one_rule(None, false, mx);
             if produced.is_empty() && parser.pos() == pos_before_rule {
                 parser.advance();
             }
@@ -405,7 +513,9 @@ impl<'a> Parser<'a> {
     /// 仍按 `:scope` 去糖）。`parent = Some(...)` 用于嵌套样式规则的声明块内（隐式/显式
     /// 嵌套相对父级去糖）。当前嵌套样式规则的解析由 `consume_style_block_with_nesting`
     /// 构造 `ParsedStyleRule` 树后统一编译，本函数的样式分支仅处理 parent=None 的入口。
-    fn consume_one_rule(&mut self, parent: Option<&[Selector]>, in_block: bool) -> Vec<Rule> {
+    /// `mx`：k113 编译期 `@mixin` 上下文（None = 无 `@apply` 展开通道；机制见
+    /// [`mixins`]）。
+    fn consume_one_rule(&mut self, parent: Option<&[Selector]>, in_block: bool, mx: Mx) -> Vec<Rule> {
         match self.peek().clone() {
             Token::AtKeyword(name) => {
                 self.advance(); // @
@@ -417,7 +527,7 @@ impl<'a> Parser<'a> {
                 let rule_opt = if name.eq_ignore_ascii_case("keyframes") {
                     self.consume_keyframes_rule().map(Rule::Keyframes)
                 } else if name.eq_ignore_ascii_case("layer") {
-                    self.consume_layer_rule().map(Rule::Layer)
+                    self.consume_layer_rule(mx).map(Rule::Layer)
                 } else if name.eq_ignore_ascii_case("import") {
                     // R3758（CSS Conditional §contents-of）：@import 仅序言有效。序言结束后
                     // 的 @import 整条无效——消耗但丢弃（fail.css 之类误置导入不得应用）。
@@ -427,9 +537,9 @@ impl<'a> Parser<'a> {
                     }
                     self.consume_import_rule().map(Rule::Import)
                 } else if name.eq_ignore_ascii_case("supports") {
-                    self.consume_supports_rule().map(Rule::Supports)
+                    self.consume_supports_rule(mx).map(Rule::Supports)
                 } else if name.eq_ignore_ascii_case("container") {
-                    self.consume_container_rule().map(Rule::Container)
+                    self.consume_container_rule(mx).map(Rule::Container)
                 } else if name.eq_ignore_ascii_case("font-face") {
                     // https://drafts.csswg.org/css-syntax-3/#consume-an-at-rule —— 无效
                     // at-rule 只丢弃自身 extent。@font-face 的两条 None 路径（无 `{` 时
@@ -463,11 +573,29 @@ impl<'a> Parser<'a> {
                     };
                 } else if name.eq_ignore_ascii_case("counter-style") {
                     self.consume_counter_style_rule().map(Rule::CounterStyle)
+                } else if name.eq_ignore_ascii_case("font-palette-values") {
+                    // https://drafts.csswg.org/css-fonts-4/#font-palette-values-rule
+                    // prelude 非法（非 custom ident）→ None 走链尾
+                    // skip_malformed_qualified_rule 消耗整条 extent（@font-face
+                    // 臂同型注释；wptfyi-css 刀 FONT-2 CSSOM 读回门）。
+                    self.consume_font_palette_values_rule().map(Rule::FontPaletteValues)
                 } else if name.eq_ignore_ascii_case("position-try") {
                     // https://drafts.csswg.org/css-anchor-position-1/#at-ruledef-position-try
                     // prelude 非法（非 custom ident）→ None 走链尾 skip_malformed_qualified_rule
                     // 消耗整条 extent（block 不泄漏成顶层规则）。
                     self.consume_position_try_rule().map(Rule::PositionTry)
+                } else if name.eq_ignore_ascii_case("function") {
+                    // css-mixins-1 §2.1 @function：prelude 非法（非双杠
+                    // Function token / 体缺失）→ None 走链尾
+                    // skip_malformed_qualified_rule 消耗整条 extent（@property
+                    // 臂同型）。driving: wptfyi-css k109 custom-function 8 键
+                    //（random-in-custom-function.tentative.html）。
+                    // https://drafts.csswg.org/css-mixins-1/#function-rule
+                    self.namespace_prologue_ended = true;
+                    return match self.consume_function_rule() {
+                        Some(r) => vec![Rule::Function(r)],
+                        None => vec![],
+                    };
                 } else if name.eq_ignore_ascii_case("namespace") {
                     // R3757（CSS Namespaces 3 §5）：@namespace <prefix>? <url>; —— 注册前缀
                     // 到 Parser 状态供后续 `prefix|name` 选择器解析；规则本体不进入样式表
@@ -491,6 +619,20 @@ impl<'a> Parser<'a> {
                         self.namespace_prologue_ended = true;
                     }
                     return vec![];
+                } else if name.eq_ignore_ascii_case("mixin") {
+                    // k113（css-mixins-1 §mixin-rule）：`@mixin` 注册表收集（仅双程
+                    // pass 1 有实效，机制见 [`mixins`]）。输出保持今日 generic At 路径
+                    // 逐字节（mixin-parsing CSSOM 红线：cssRules/cssText 面不变形）。
+                    let extent_start = self.pos - 1; // AtKeyword token（上方 advance 已越过）
+                    let rule = self.consume_at_rule(name.clone(), mx);
+                    let extent_end = self.pos;
+                    if extent_start < extent_end {
+                        let span: Vec<Token> = self.tokens[extent_start..extent_end].to_vec();
+                        self.collect_mixin_from_extent(&span);
+                    }
+                    // 与 generic 臂同型：非前置 at-rule 出现 → @namespace 序言结束。
+                    self.namespace_prologue_ended = true;
+                    return vec![Rule::At(rule)];
                 } else {
                     // 通用 at-rule：consume_at_rule 内部循环到 `;`/`{block}`，总消费全部 extent，
                     // 不触发 fallback。
@@ -502,7 +644,7 @@ impl<'a> Parser<'a> {
                     ) {
                         self.namespace_prologue_ended = true;
                     }
-                    return vec![Rule::At(self.consume_at_rule(name))];
+                    return vec![Rule::At(self.consume_at_rule(name, mx))];
                 };
                 // R3758：@supports/@media/@layer 等非前置 at-rule 出现 → @namespace 序言结束
                 //（@charset/@import/@namespace/@layer 之外的 at-rule 本身即规则）。
@@ -525,7 +667,7 @@ impl<'a> Parser<'a> {
                 // 解析选择器与块结构；选择器非法或块缺失时返回 None，由调用方做畸形恢复。
                 // 恢复按 qualified rule 规范语义（前奏到 `{`/EOF，`;`/`}` 不重同步）。
                 match self.parse_style_rule_structure(parent.is_some()) {
-                    Some(parsed) => Self::compile_parsed_style_rule(parsed, parent),
+                    Some(parsed) => Self::compile_parsed_style_rule(parsed, parent, mx),
                     None => {
                         self.skip_malformed_qualified_rule_spec(in_block);
                         vec![]
@@ -586,7 +728,7 @@ impl<'a> Parser<'a> {
 
     /// 消耗规则列表直到 `}` / EOF（不消耗 `}`），用于 @media/@layer/@supports/@container
     /// 块体。内部用 `consume_one_rule(None, true)` 逐条解析并展平，含进度保证（避免死循环）。
-    fn consume_rules_until_rbrace(&mut self) -> Vec<Rule> {
+    fn consume_rules_until_rbrace(&mut self, mx: Mx) -> Vec<Rule> {
         let mut rules = Vec::new();
         loop {
             self.skip_whitespace();
@@ -594,7 +736,7 @@ impl<'a> Parser<'a> {
                 break;
             }
             let pos_before = self.pos();
-            let produced = self.consume_one_rule(None, true);
+            let produced = self.consume_one_rule(None, true, mx);
             if produced.is_empty() && self.pos() == pos_before {
                 self.advance(); // 进度保证（畸形规则未前进时）
             }
@@ -717,6 +859,15 @@ impl<'a> Parser<'a> {
                     if matches!(self.peek(), Token::Semicolon) {
                         self.advance();
                     }
+                    // k113（css-mixins-1 §apply-rule）：嵌套 @apply 语句形捕获
+                    //（registry 命中时编译期展开；未命中路径输出与 Statement 逐字节同）。
+                    if name.eq_ignore_ascii_case("apply") {
+                        return Some(ParsedAtRule::Apply {
+                            name,
+                            prelude: prelude.trim().to_string(),
+                            contents: None,
+                        });
+                    }
                     return Some(ParsedAtRule::Statement {
                         name,
                         prelude: prelude.trim().to_string(),
@@ -749,6 +900,12 @@ impl<'a> Parser<'a> {
                     } else {
                         vec![]
                     };
+                    // k113：嵌套 @mixin 收集（仅双程 pass 1 有实效；块形输出不变——
+                    // 落 GenericBlock 与今日逐字节同）。
+                    if name.eq_ignore_ascii_case("mixin") {
+                        let prelude_trimmed = prelude.trim().to_string();
+                        self.collect_mixin_nested(&prelude_trimmed, &body);
+                    }
                     return Some(Self::build_parsed_at_rule(&name, prelude.trim(), body));
                 }
                 Token::Function(_) | Token::LParen | Token::LBracket => {
@@ -775,6 +932,16 @@ impl<'a> Parser<'a> {
 
     /// 按名称把 (name, prelude, body tokens) 装配为对应 `ParsedAtRule` 变体。
     fn build_parsed_at_rule(name: &str, prelude: &str, body: Vec<Token>) -> ParsedAtRule {
+        // k113（css-mixins-1 §apply-rule）：嵌套 @apply 块形 `@apply --m { contents }`
+        // 捕获——registry 命中时编译期展开，contents = apply 块（空块也压制
+        // @contents 回退）；未命中路径输出与旧 GenericBlock 逐字节同。
+        if name.eq_ignore_ascii_case("apply") {
+            return ParsedAtRule::Apply {
+                name: name.to_string(),
+                prelude: prelude.to_string(),
+                contents: Some(body),
+            };
+        }
         // R4582：嵌套 @container（`.a { @container --n not style(--p: v) { ... } }`）——
         // prelude 在子 Parser 上复用 parse_container_prelude 重解析为 ContainerRule，
         // body 相对父选择器编译（裸声明 → 合成 `&` 规则 = 外层选择器，css-nesting 语义）。
@@ -824,42 +991,152 @@ impl<'a> Parser<'a> {
     /// - **unsupported 守卫**：`&` 出现在 `:has()` 参数内（相对选择器 + `&`，如 `:has(> &)`）
     ///   的嵌套规则被跳过——该组合的相对选择器去糖需专门处理（R2260 defer），跳过 = 丢弃 =
     ///   R2260 前行为，零回归。
-    fn compile_parsed_style_rule(rule: ParsedStyleRule, parent: Option<&[Selector]>) -> Vec<Rule> {
+    ///
+    /// `mx`：k113 `@mixin` 上下文（嵌套 `@apply` 展开站——见 [`mixins`]）。
+    fn compile_parsed_style_rule(rule: ParsedStyleRule, parent: Option<&[Selector]>, mx: Mx) -> Vec<Rule> {
         let own = desugar_selectors(&rule.selectors, parent);
         let mut out = Vec::new();
         if !own.is_empty() {
+            // k117（css-mixins-1 §cssom）：块内 `@apply` 语句保留原文条目进声明列表
+            //（CSSOM cssText 读回门——mixin-cssom 'serialization of rule with
+            // @apply' `#foo { @apply --m1; }` 形）。展开/求值语义不变（展开规则
+            // 照旧产出；条目由求值端按属性名跳过、序列化端按 k117 臂回放原文）。
+            // 条目一律追加声明尾（语料形 @apply 皆居尾序；一般交错序 FIXME(k117+)
+            // 待 AST 交错序重构）。
+            let mut declarations = rule.declarations;
+            for at in &rule.nested_at {
+                if let ParsedAtRule::Apply { prelude, contents, .. } = at {
+                    declarations.push(Self::apply_declaration_entry(prelude, contents.as_deref()));
+                }
+            }
             out.push(Rule::Style(StyleRule {
                 selectors: own.clone(),
-                declarations: rule.declarations,
+                declarations,
+                apply_expanded: false,
             }));
         }
         for child in rule.nested {
             if selectors_have_amp_inside_has(&child.selectors) {
                 continue; // unsupported 相对选择器 + & 嵌套：跳过（零回归）
             }
-            out.extend(Self::compile_parsed_style_rule(child, Some(&own)));
+            out.extend(Self::compile_parsed_style_rule(child, Some(&own), mx));
         }
         for at in rule.nested_at {
             // 嵌套 @规则 body 相对父级 own 重父化：body 在子 Parser 上重解析为声明+嵌套树，
             // 合成 `&` 规则包裹后相对 own 编译（裸声明 → 隐式 & → own；嵌套规则 → 相对 own），
-            // 再包裹回对应 @规则变体。
-            if let Some(r) = Self::compile_nested_at_rule(at, Some(&own)) {
-                out.push(r);
-            }
+            // 再包裹回对应 @规则变体。k113：`@apply` 变体先走展开站。
+            out.extend(Self::compile_nested_at_rules(at, Some(&own), mx));
         }
         out
     }
 
+    /// k117：`@apply` 原文条目（声明载体）——property 固定 `"@apply"`；语句形
+    /// value = prelude（`--m1`），块形 value = `{prelude} { decls }` canonical
+    ///（`--m2 { color: green; }`——body 声明经子 parse 重序列化，空体 `{ }`）。
+    /// 求值端按属性名跳过；序列化端（wire/shim）按 k117 臂回放。
+    fn apply_declaration_entry(prelude: &str, contents: Option<&[Token]>) -> Declaration {
+        match contents {
+            None => Declaration {
+                property: "@apply".to_string(),
+                value: prelude.trim().to_string(),
+                important: false,
+            },
+            Some(body) => {
+                let decls = if body.is_empty() {
+                    String::new()
+                } else {
+                    let mut toks = body.to_vec();
+                    toks.push(Token::Eof);
+                    let mut sub = Parser::new(&mut toks);
+                    let (declarations, _, _) = sub.consume_style_block_with_nesting();
+                    declarations
+                        .iter()
+                        .map(|d| {
+                            if d.important {
+                                format!("{}: {} !important;", d.property, d.value)
+                            } else {
+                                format!("{}: {};", d.property, d.value)
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                };
+                Declaration {
+                    property: "@apply".to_string(),
+                    // 空体 canonical `{ }`（mixin-cssom 'empty contents block' 形——
+                    // `{  }` 双空格错形）。
+                    value: if decls.is_empty() {
+                        format!("{} {{ }}", prelude.trim())
+                    } else {
+                        format!("{} {{ {} }}", prelude.trim(), decls)
+                    },
+                    important: false,
+                }
+            }
+        }
+    }
+
+    /// k113：嵌套 @规则编译入口——`@apply` 变体先走展开站（registry 命中 → 展开为
+    /// 规则列表）；未命中/跳过回落单规则路径（与旧输出逐字节同）。语句形 `@apply`
+    /// 顶层（样式表根 / @规则块体直缀）不经此站——`consume_one_rule` generic 臂
+    /// 原样（apply-top-level：顶层 @apply 无效红线）。
+    fn compile_nested_at_rules(at: ParsedAtRule, parent: Option<&[Selector]>, mx: Mx) -> Vec<Rule> {
+        if let ParsedAtRule::Apply {
+            ref prelude,
+            ref contents,
+            ..
+        } = at
+        {
+            if let Some((registry, frames)) = mx {
+                if let Some(mut rules) =
+                    expand_apply(registry, frames, prelude, contents.as_deref(), parent.unwrap_or(&[]))
+                {
+                    // k117：展开产物全量置标记（含嵌套子规则）——求值域保留，
+                    // CSSOM 枚举面（wire/shim cssRules 读）跳过。
+                    for r in &mut rules {
+                        if let Rule::Style(sr) = r {
+                            sr.apply_expanded = true;
+                        }
+                    }
+                    return rules;
+                }
+            }
+        }
+        Self::compile_nested_at_rule(at, parent, mx).into_iter().collect()
+    }
+
     /// 编译嵌套 @规则：body tokens 重解析 + 合成 `&` 包裹 + 相对父级编译 + 包裹回 @变体。
-    fn compile_nested_at_rule(at: ParsedAtRule, parent: Option<&[Selector]>) -> Option<Rule> {
+    /// `mx`：k113 `@mixin` 上下文（体经 `compile_at_body` 子解析后，嵌套 `@apply`
+    /// 按当前帧链继续展开——mixin 体级嵌套调用/调用环）。
+    fn compile_nested_at_rule(at: ParsedAtRule, parent: Option<&[Selector]>, mx: Mx) -> Option<Rule> {
         match at {
             ParsedAtRule::Statement { name, prelude } => Some(Rule::At(AtRule {
                 name,
                 prelude,
                 body: AtRuleBody::Statement,
             })),
+            ParsedAtRule::Apply {
+                name,
+                prelude,
+                contents,
+            } => {
+                // 未命中/跳过回落：与旧 Statement / GenericBlock 输出逐字节同
+                //（块形 name 走 GenericBlock 的 ASCII 小写；语句形保原词形）。
+                match contents {
+                    Some(body) => Some(Rule::At(AtRule {
+                        name: name.to_ascii_lowercase(),
+                        prelude,
+                        body: AtRuleBody::Block(Self::compile_at_body(body, parent, mx)),
+                    })),
+                    None => Some(Rule::At(AtRule {
+                        name,
+                        prelude,
+                        body: AtRuleBody::Statement,
+                    })),
+                }
+            }
             ParsedAtRule::GenericBlock { name, prelude, body } => {
-                let rules = Self::compile_at_body(body, parent);
+                let rules = Self::compile_at_body(body, parent, mx);
                 Some(Rule::At(AtRule {
                     name,
                     prelude,
@@ -867,18 +1144,18 @@ impl<'a> Parser<'a> {
                 }))
             }
             ParsedAtRule::Supports { condition, body } => {
-                let rules = Self::compile_at_body(body, parent);
+                let rules = Self::compile_at_body(body, parent, mx);
                 Some(Rule::Supports(SupportsRule { condition, rules }))
             }
             ParsedAtRule::Layer { name, body } => {
-                let rules = Self::compile_at_body(body, parent);
+                let rules = Self::compile_at_body(body, parent, mx);
                 Some(Rule::Layer(LayerRule { name, rules }))
             }
             // R4582：嵌套 @container——body 相对父选择器编译（裸声明 → 合成 `&` 规则
             // = 外层选择器），与顶层 Rule::Container 求值端共用（matcher 按
             // evaluate_container_condition 评估后 collect_from_rules 全量匹配）。
             ParsedAtRule::Container(mut cr, body) => {
-                cr.rules = Self::compile_at_body(body, parent);
+                cr.rules = Self::compile_at_body(body, parent, mx);
                 Some(Rule::Container(cr))
             }
         }
@@ -887,7 +1164,8 @@ impl<'a> Parser<'a> {
     /// 在子 Parser 上重解析 @规则 body tokens 为声明+嵌套树，合成 `&` 规则相对 `parent`
     /// 编译，返回扁平 body 规则列表。body 内裸声明经合成 `&` → `parent`（隐式 `& { ... }`），
     /// body 内嵌套规则相对 `parent` 去糖——与父样式规则 body 语义一致。
-    fn compile_at_body(body_tokens: Vec<Token>, parent: Option<&[Selector]>) -> Vec<Rule> {
+    /// `mx`：k113 展开上下文穿透（k113 展开调用携子帧链——嵌套 `@apply` 继续展开）。
+    fn compile_at_body(body_tokens: Vec<Token>, parent: Option<&[Selector]>, mx: Mx) -> Vec<Rule> {
         if body_tokens.is_empty() {
             return vec![];
         }
@@ -901,7 +1179,7 @@ impl<'a> Parser<'a> {
             nested,
             nested_at,
         };
-        Self::compile_parsed_style_rule(synth, parent)
+        Self::compile_parsed_style_rule(synth, parent, mx)
     }
 
     /// 消耗选择器列表。
@@ -1190,7 +1468,7 @@ impl<'a> Parser<'a> {
     /// 列 = 非法，JS 判据 CSS-supports-selector-picker：chrome 对 selector(select::picker)
     /// 报 false）。
     fn is_known_functional_pseudo_element(name: &str) -> bool {
-        matches!(name, "scroll-button" | "picker")
+        matches!(name, "scroll-button" | "picker" | "highlight")
     }
 
     /// R5359：带参伪元素参数合法性按名分派——scroll-button 方向关键字族（R4262）/
@@ -1200,6 +1478,13 @@ impl<'a> Parser<'a> {
         match name {
             "scroll-button" => Self::is_valid_scroll_button_arg(arg),
             "picker" => arg == "select",
+            // k136（css-pseudo-4 §highlight-selectors）：`::highlight(<ident-name>)`——
+            // 高亮名 = `<ident>` 非通配（`*` 是 view-transition 专属形；Ident 臂解码
+            // 后非空恒真，`*` 走 Delim 臂须显式拒）。裸 `::highlight`（无参）不入
+            // 本臂（Standard 名单不含 highlight，仍非法）。样式表解析此前整体弃
+            // 规则（is_known 名单缺位）＝`::highlight(x)` 规则全丢（伪样式存储/
+            // gCS 投影读无源）；dom/query.rs 选择器合法性走 k132 既有表，不受本臂。
+            "highlight" => arg != "*",
             _ => false,
         }
     }
@@ -1271,6 +1556,27 @@ impl<'a> Parser<'a> {
         Some(Box::new(arg))
     }
 
+    /// 消耗 `::part(<ident-list>)` 实参（CSS Shadow Parts §3.2.2，
+    /// https://drafts.csswg.org/css-shadow-parts/#part）：空白分隔的非空 ident
+    /// 列表，直到 `)`。每个 ident 前跳空白（`::part( a  b )` 合法）；名单空
+    /// 或含非法 token（ident 外）→ None（选择器非法，调用方丢整条规则）。
+    /// ident 归一化小写（匹配面与 `part` 属性 token 小写比对一致）。
+    fn consume_part_ident_list(&mut self) -> Option<Vec<String>> {
+        let mut names = Vec::new();
+        loop {
+            self.skip_whitespace();
+            match self.peek().clone() {
+                Token::Ident(id) => {
+                    self.advance();
+                    names.push(id.to_ascii_lowercase());
+                }
+                Token::RParen => break,
+                _ => return None,
+            }
+        }
+        if names.is_empty() { None } else { Some(names) }
+    }
+
     /// 消耗复合选择器。
     fn consume_compound_selector(&mut self) -> Option<CompoundSelector> {
         let mut type_selector = None;
@@ -1278,6 +1584,12 @@ impl<'a> Parser<'a> {
         // `::slotted` 缀后限制状态位（45 号 M2）：Slotted 子类入列后，compound 内
         // 只允许再缀 tree-abiding 伪元素（见循环内各门）。
         let mut slotted_seen = false;
+        // `::part` 缀后限制状态位（k133，CSS Shadow Parts §3.2.2）：Part 子类入列后，
+        // compound 内禁止再缀 `#id`/`.class`/[attr]/`&` 成分与二次 `::part`/`::slotted`
+        //；伪类缀后语法合法（行为面由匹配语义裁决：checked/disabled 常规匹配、
+        // :hover 等交互态无模拟不生效）；后缀伪元素经既有 is_known_pseudo_element
+        // 白名单（已涵盖 ::part 合法缀后面，与 dom/query.rs k132 缀后表对齐）。
+        let mut part_seen = false;
 
         // 类型选择器（R3757：支持 CSS Namespaces 3 §3.1 的 `prefix|name` / `*|name` /
         // `prefix|*` 形式——`|` 为 Delim，前置 Ident/`*` 与后置 Ident/`*` 组合解析；
@@ -1319,7 +1631,9 @@ impl<'a> Parser<'a> {
             // 起始形态（`#id`/`.class`/[attr]/`&`）整选择器非法（CSS Shadow §3.2.4：缀后仅
             // tree-abiding 伪元素——`::slotted(*).class` 等逐案 driving）。终止符
             //（Whitespace/LBrace/Comma/RParen/Eof）不在列——compound 边界照常 break。
-            if slotted_seen
+            // `::part` 同契约（CSS Shadow Parts §3.2.2：`::part()` 后不可缀其他 compound
+            // 成分——`::part(x).foo` 非法）。
+            if (slotted_seen || part_seen)
                 && matches!(
                     self.peek(),
                     Token::Hash(_) | Token::Delim('.') | Token::LBracket | Token::Delim('&')
@@ -1372,6 +1686,38 @@ impl<'a> Parser<'a> {
                                 subclass_selectors.push(self.consume_slotted_pseudo_element()?);
                                 slotted_seen = true;
                                 continue;
+                            }
+                            // `::part(<ident-list>)`（k133，CSS Shadow Parts §3.2.2，
+                            // https://drafts.csswg.org/css-shadow-parts/#part）：Ident+`(`
+                            // 形态（名与 `(` 间可有空白）。裸 `::part` / 空名单非法；二次
+                            // `::part`/`::slotted` 缀后由下方 part_seen 门拦截。
+                            if name == "part" {
+                                // 缀后门：Part 之后二次 `::part` 非法（门在臂首——
+                                // 臂先于下方通用拦截位可达）。
+                                if part_seen {
+                                    return None;
+                                }
+                                self.advance(); // `part` ident
+                                self.skip_whitespace();
+                                if !matches!(self.peek(), Token::LParen) {
+                                    return None; // 裸 `::part` 非法（css-shadow-parts §3.2.2）
+                                }
+                                self.advance(); // (
+                                let names = self.consume_part_ident_list()?;
+                                if !matches!(self.peek(), Token::RParen) {
+                                    return None;
+                                }
+                                self.advance(); // )
+                                subclass_selectors
+                                    .push(SubclassSelector::PseudoElement(PseudoElementSelector::Part { names }));
+                                part_seen = true;
+                                continue;
+                            }
+                            // 缀后门：Part 之后 `::slotted` 形态非法（::part 臂内自拦
+                            // 二次 part——此处只补 slotted；二者均在专用臂，白名单
+                            // 检查不可达——显式拦）。
+                            if part_seen && name == "slotted" {
+                                return None;
                             }
                             // 未知伪元素使选择器非法（CSS Selectors L3），返回 None
                             if !Self::is_known_pseudo_element(&name) {
@@ -1431,6 +1777,26 @@ impl<'a> Parser<'a> {
                                 subclass_selectors
                                     .push(SubclassSelector::PseudoElement(PseudoElementSelector::Slotted(arg)));
                                 slotted_seen = true;
+                                continue;
+                            }
+                            // `::part(<ident-list>)` Function token 形态（k133，无空白
+                            // 直连 WPT 主用形态，同 `::slotted(...)` 口径）。裸 `::part`
+                            // 不产生 Function token（Ident 分支已拦）。
+                            if name == "part" {
+                                // 缀后门：Part 之后 Function 形态二次 `::part` 非法
+                                //（门在臂首，同 Ident 臂口径）。
+                                if part_seen {
+                                    return None;
+                                }
+                                self.advance(); // Function token（已含 `(`）
+                                let names = self.consume_part_ident_list()?;
+                                if !matches!(self.peek(), Token::RParen) {
+                                    return None;
+                                }
+                                self.advance(); // )
+                                subclass_selectors
+                                    .push(SubclassSelector::PseudoElement(PseudoElementSelector::Part { names }));
+                                part_seen = true;
                                 continue;
                             }
                             if !Self::is_known_functional_pseudo_element(&name) {
@@ -2231,7 +2597,12 @@ impl<'a> Parser<'a> {
         loop {
             match self.peek() {
                 Token::Eof => return,
-                Token::LBrace | Token::LParen | Token::LBracket => {
+                // Function token（`f(` 词法形）与 LParen/LBracket 同类计深——其隐含 `(` 的
+                // 配对 `)` 由 RParen 臂闭合；漏计会把 `var(--x)` 的 `)` 当块终止（畸形
+                // qualified rule 恢复提前结束 → 残余 `}` 成为游离右括号级联吞后随规则，
+                // driving: css-mixins mixin 体级声明恢复 `--my-color: green; … @result
+                // { color: var(--my-color); }`）。
+                Token::LBrace | Token::LParen | Token::LBracket | Token::Function(_) => {
                     depth += 1;
                     self.advance();
                 }
@@ -2277,7 +2648,8 @@ impl<'a> Parser<'a> {
                 self.advance();
                 s
             }
-            Token::Url(u) => {
+            Token::Url(u) | Token::UrlWithModifiers(u, _) => {
+                // css-values-5：@import prelude 容 url 请求修饰符形（规则存活）
                 self.advance();
                 u
             }
@@ -2562,6 +2934,18 @@ impl<'a> Parser<'a> {
         }
 
         let value = value_parts;
+
+        // 刀 DFN-VALID（css-mixins-1 §function-rule）声明值文法门：标准属性
+        // （非 custom property——custom 属性值是任意 token 流， guaranteed-invalid
+        // 只在 var() 替换期判定）声明值含 dashed-function 调用且实参文法非法
+        // → 整声明丢弃（None→skip_malformed_declaration 恢复，与 css-syntax
+        // 「bad declaration」同语义）。无调用词元恒真＝零漂移；验证单源
+        // [`values::dashed_function`]（写面三通道共享——style-system
+        // validate_decl_value 与 shim hub 臂同源）。
+        // https://drafts.csswg.org/css-mixins-1/#function-rule
+        if !property.starts_with("--") && !crate::dashed_function_value_valid(&value) {
+            return None;
+        }
 
         Some(Declaration {
             property,

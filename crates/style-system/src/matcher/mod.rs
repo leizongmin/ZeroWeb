@@ -3,6 +3,9 @@
 //! 实现选择器与 DOM 元素的匹配逻辑，从右到左遍历选择器部分，
 //! 检查标签名、ID、类、属性和伪类。
 
+/// k164：style() Range 数学比较求值（独立模块——本文件超 2000 行上限不再扩）。
+pub(crate) mod style_range;
+
 /// 匹配声明结果类型：(属性名, 属性值, 是否important, 特异性, 层索引)
 pub(crate) type MatchingDecl = (String, String, bool, (u32, u32, u32), Option<usize>);
 
@@ -311,8 +314,16 @@ fn matches_subclass(doc: &Document, element: NodeId, sub: &SubclassSelector) -> 
         // 兜底返回 true（匹配任意）——仅未编译残余会命中，不影响正确编译的规则。
         SubclassSelector::Nesting => true,
         SubclassSelector::PseudoClass(pc) => matches_pseudo_class(doc, element, pc),
-        SubclassSelector::PseudoElement(_) => {
-            // 伪元素不匹配 DOM 元素
+        SubclassSelector::PseudoElement(pe) => {
+            // `::part(<ident-list>)` 不在常规链匹配（css-shadow §5.4：::part 只由
+            // originating shadow host 的树上下文求值，常规链无 host 上下文）——
+            // 拆解匹配由 `part_selector_matches` 自治（1.3 part 段专用通道）。
+            // 这里恒 false 挡住 1.1 常规段收集 Part 形规则（否则其声明绕过
+            // part 段出口过滤，见 k133 钉测 test_part_custom_property_decls_filtered）。
+            if let zero_css_parser::ast::PseudoElementSelector::Part { .. } = pe {
+                return false;
+            }
+            // 其余伪元素不匹配 DOM 元素
             false
         }
     }
@@ -447,13 +458,17 @@ fn matches_pseudo_class(doc: &Document, element: NodeId, pc: &PseudoClassSelecto
             // :default / :indeterminate：HTML 静态语义（无 JS 交互状态）
             "default" => is_default(doc, element),
             "indeterminate" => is_indeterminate(doc, element),
-            // :any-link / :link / :visited：超链接（a/area/link 带 href）。R5382 起
+            // :any-link / :link / :visited：超链接。R5382 起
             // :visited 窄臂匹配**同文档链接**（is_same_document_visited），:link 相应
             // 排除之（Selectors L4 §18：:link = 未访问超链接，与 :visited 互斥）。
             // 无文档 URL / 跨页目标维持全当未访问（隐私安全，见 helper 头注）。
+            // 刀58：`:link` 与 DOM 查询引擎（zero-dom query.rs is_hyperlink）同源收窄——
+            // HTML `<link>` 是外部资源链接非超链接（hyperlink），不属 `:link`（WPT
+            // dom/nodes selectors "not matching link elements with href attributes" 钉面；
+            // Chromium `link:link` 不命中）；`<link>` 仅归 `:any-link` 并集。
             "any-link" => is_any_link(doc, element),
             "link" => {
-                is_any_link(doc, element) && !(visited_self_match_enabled() && is_same_document_visited(doc, element))
+                is_hyperlink(doc, element) && !(visited_self_match_enabled() && is_same_document_visited(doc, element))
             }
             "visited" => {
                 visited_self_match_enabled() && is_any_link(doc, element) && is_same_document_visited(doc, element)
@@ -508,6 +523,12 @@ fn matches_pseudo_class(doc: &Document, element: NodeId, pc: &PseudoClassSelecto
                 Some(tag) => !zero_dom::is_valid_custom_element_name(&tag),
                 None => false,
             },
+            // `:has-slotted`（csswg-drafts #10586 tentative；css-shadow-1 §3.2.5）：
+            // slot 元素有非空展平 slottables 即匹配（嵌套 slot 链递归＋fallback）。
+            // k138 委派 Document 权威方法（与 DOM 选择器 HasSlotted 臂同源单源
+            // `is_has_slotted_element`）——级联此前落 `_ => false` 使 `:has-slotted`
+            // 规则样式永不生效（gCS/reftest 全黑）。非 slot 元素展平表恒空。
+            "has-slotted" => doc.is_has_slotted_element(element),
             _ => false, // 不支持的伪类
         },
         PseudoClassSelector::Not(selectors) => {
@@ -838,13 +859,27 @@ fn is_indeterminate(doc: &Document, element: NodeId) -> bool {
     doc.is_indeterminate(element)
 }
 
-/// `:any-link` / `:link` 匹配（CSS Selectors L4 §18）：超链接元素——`<a>`/`<area>`/`<link>`
-/// 带 `href` 属性。`:link` 静态下等价（全当未访问，隐私安全）。
+/// `:any-link` 匹配（CSS Selectors L4 §18）：超链接源锚并集——`<a>`/`<area>`/`<link>`
+/// 带 `href` 属性。`:link` 的超链接窄集见 [`is_hyperlink`]。
 fn is_any_link(doc: &Document, element: NodeId) -> bool {
     let Some(tag) = element_tag_name(doc, element) else {
         return false;
     };
     if !matches!(tag.as_str(), "a" | "area" | "link") {
+        return false;
+    }
+    doc.get_attribute_str(element, "href").is_some()
+}
+
+/// `:link` 匹配（CSS Selectors L4 §18）：**超链接**元素——`<a>`/`<area>` 带 `href` 属性。
+/// HTML `<link>` 是外部资源链接非超链接，不属 `:link`（仅归 `:any-link` 并集）——
+/// 与 zero-dom `query::is_hyperlink` 同源（R3300 DOM/CSS 一致性；WPT dom/nodes
+/// selectors 套件 "not matching link elements with href attributes" 钉面）。
+fn is_hyperlink(doc: &Document, element: NodeId) -> bool {
+    let Some(tag) = element_tag_name(doc, element) else {
+        return false;
+    };
+    if !matches!(tag.as_str(), "a" | "area") {
         return false;
     }
     doc.get_attribute_str(element, "href").is_some()
@@ -1151,6 +1186,12 @@ pub struct ContainerContext {
     /// R4582：链顶（最近容器，含 style-only 容器）custom properties 快照——
     /// 无名 `style(...)` 条件的求值对象。
     pub nearest_custom: Option<std::sync::Arc<HashMap<String, String>>>,
+    /// k165：链顶容器元素属性快照（小写名→值）——style() Range 条件 attr()
+    /// 操作数读取（无名条件取链顶；具名容器不走此通道）。
+    pub nearest_attrs: Option<std::sync::Arc<HashMap<String, String>>>,
+    /// k160：被查询尺寸容器的块流方向（vertical-rl/lr = true）——inline/block
+    /// 尺寸特征轴换轴判定（装配自链上最近 is_size 条目的 vertical_flow）。
+    pub container_vertical: bool,
 }
 
 /// R4124：容器链条目——一个查询容器祖先的可用信息。
@@ -1175,6 +1216,14 @@ pub struct ContainerEntry {
     /// 求值对象）。None = 压链处不可得（如伪元素 originating 入链路径），style 条件
     /// unknown → false。
     pub custom: Option<std::sync::Arc<HashMap<String, String>>>,
+    /// k165：该容器的元素属性快照（小写名→值）——style() Range 条件 attr()
+    /// 操作数读取。None = 无属性元素或压链处不可得（attr() 查缺席属性同
+    /// invalid → false，观察等价零开销）。
+    pub attrs: Option<std::sync::Arc<HashMap<String, String>>>,
+    /// k160：容器块流是否垂直（writing-mode vertical-rl/lr）——css-contain-3
+    /// `inline-size`/`block-size` 特征轴随书写模式换轴（vertical 容器 inline 轴＝高、
+    /// block 轴＝宽）；width/height/aspect-ratio/orientation 恒物理轴。
+    pub vertical_flow: bool,
 }
 
 impl ContainerContext {
@@ -1185,6 +1234,8 @@ impl ContainerContext {
             container_height: None,
             style_named: Vec::new(),
             nearest_custom: None,
+            nearest_attrs: None,
+            container_vertical: false,
         }
     }
 
@@ -1195,6 +1246,8 @@ impl ContainerContext {
             container_height: Some(height),
             style_named: Vec::new(),
             nearest_custom: None,
+            nearest_attrs: None,
+            container_vertical: false,
         }
     }
 }
@@ -1223,13 +1276,88 @@ fn length_to_px(value_str: &str) -> Option<f64> {
 }
 
 /// 根据特性名获取用于比较的容器尺寸（忽略 min-/max- 前缀）。
+///
+/// k160（css-contain-3 §container size features）：`inline-size`/`block-size`
+/// 特征轴随容器书写模式——vertical-rl/lr 容器 inline 轴＝高、block 轴＝宽
+/// （horizontal-tb 反之）；`width`/`height`/`aspect-ratio`/`orientation`
+/// 恒物理轴（driving: size-feature-evaluation .vertical 六键）。
 fn get_axis_size(ctx: &ContainerContext, feature: &str) -> Option<f64> {
     let base = feature.trim_start_matches("min-").trim_start_matches("max-");
     match base {
-        "width" | "inline-size" => ctx.container_width,
-        "height" | "block-size" => ctx.container_height,
+        "inline-size" => {
+            if ctx.container_vertical {
+                ctx.container_height
+            } else {
+                ctx.container_width
+            }
+        }
+        "block-size" => {
+            if ctx.container_vertical {
+                ctx.container_width
+            } else {
+                ctx.container_height
+            }
+        }
+        "width" => ctx.container_width,
+        "height" => ctx.container_height,
         _ => None,
     }
+}
+
+/// 容器宽高比 w/h（css-contain-3 aspect-ratio 特征轴；高缺席或 ≤ 0 → None）。
+fn container_aspect_ratio(ctx: &ContainerContext) -> Option<f64> {
+    let w = ctx.container_width?;
+    let h = ctx.container_height?;
+    if h <= 0.0 {
+        return None;
+    }
+    Some(w / h)
+}
+
+/// 比率值解析（css-values-4 `<ratio>`：`a/b` 或单数值，unitless）。
+fn parse_ratio_value(v: &str) -> Option<f64> {
+    let v = v.trim();
+    if let Some((a, b)) = v.split_once('/') {
+        let a = a.trim().parse::<f64>().ok()?;
+        let b = b.trim().parse::<f64>().ok()?;
+        (b != 0.0).then_some(a / b)
+    } else {
+        v.parse::<f64>().ok()
+    }
+}
+
+/// 容器条件值解析（k160）——长度/计算值/比率/orientation 关键字统一入口。
+/// 此前仅 parse_length：`calc()`/`max()` 值与 `1/2` 比率、`portrait` 关键字均
+/// 不可解析＝unknown。`calc()`/`max()`/`min()`/`clamp()` 无元素语境按根 16px
+/// 回落（k153 `eval_calc_with_default_font` 先例；% 无基准 fail-closed）；
+/// `a/b` 比率仅 aspect-ratio 族特征接受；orientation 关键字返回判别哨
+///（portrait=1.0/landscape=0.0，供 unknown-guard 放行，orientation 臂独立求值）。
+fn cond_value_px(value: &str, feature: &str) -> Option<f64> {
+    use zero_css_parser::values::{parse_calc, parse_math_function};
+    let v = value.trim();
+    if v.is_empty() {
+        return None;
+    }
+    let base = feature.trim_start_matches("min-").trim_start_matches("max-");
+    if base == "aspect-ratio" {
+        if let Some(r) = parse_ratio_value(v) {
+            return Some(r);
+        }
+    }
+    if base == "orientation" {
+        return match v.to_ascii_lowercase().as_str() {
+            "portrait" => Some(1.0),
+            "landscape" => Some(0.0),
+            _ => None,
+        };
+    }
+    // 计算值优先于 length_to_px——parse_length 会把 max()/min() 包成不透明
+    // LengthValue::Calc 变体，length_to_px 非 Px 折 0.0 毒化比较（k160 钉测
+    // `max(10px, 10em)` 实证）；求值失败（% 无基准 fail-closed）＝unknown。
+    if let Some(expr) = parse_calc(v).or_else(|| parse_math_function(v)) {
+        return zero_css_parser::values::eval_calc_with_default_font(&expr);
+    }
+    length_to_px(v)
 }
 
 /// 评估 @container 条件。
@@ -1242,7 +1370,7 @@ fn get_axis_size(ctx: &ContainerContext, feature: &str) -> Option<f64> {
 /// R4124：规则带 name（`@container card (min-width: 100px)`）时按容器链向上找
 /// 首个 name 匹配的容器（css-conditional-5 §container-queries：named container
 /// lookup）；`ctx` 已由调用方按 name 选好（None = 无匹配容器 → false）。
-fn evaluate_container_condition(
+pub(crate) fn evaluate_container_condition(
     container_rule: &zero_css_parser::ast::ContainerRule,
     container_ctx: Option<&ContainerContext>,
 ) -> bool {
@@ -1254,6 +1382,130 @@ fn evaluate_container_condition(
     // R4126（css-conditional-5 §container-queries）：多条件逗号分隔 = OR——
     // `condition` 与 `extra_conditions` 任一为真即应用（任一段无法解析按 false 计）。
     let eval_one = |condition: &zero_css_parser::ast::ContainerCondition| -> bool {
+        eval_container_cond_one(condition, &container_rule.name, ctx)
+    };
+
+    if eval_one(&container_rule.condition) {
+        return true;
+    }
+    container_rule.extra_conditions.iter().any(&eval_one)
+}
+
+/// 条件树是否含 unknown 节点（css-contain-3 unknown 污染语义的整树判定——
+/// k160 入口守卫 [`eval_container_cond_one`] 的谓词；Not/And/Or 递归下钻）。
+/// unknown 源两类：AST Unknown 变体（general-enclosed，语法保留语义未知）＋
+/// 尺寸叶在**当前容器语境**下不可求值（k160 修订 [`size_cond_unknown`]——轴
+/// 未受支持/界值不可解析，or/and/not 组合内病毒传播）。Style/True 为已知叶。
+fn cond_has_unknown(condition: &zero_css_parser::ast::ContainerCondition, ctx: &ContainerContext) -> bool {
+    use zero_css_parser::ast::ContainerCondition as CC;
+    match condition {
+        CC::Unknown(_) => true,
+        CC::Not(inner) => cond_has_unknown(inner, ctx),
+        CC::And(l, r) | CC::Or(l, r) => cond_has_unknown(l, ctx) || cond_has_unknown(r, ctx),
+        CC::Named(_, inner) => cond_has_unknown(inner, ctx),
+        CC::Size(sc) | CC::InlineSize(sc) => size_cond_unknown(sc, ctx),
+        CC::Style { .. } | CC::StyleRange { .. } | CC::True => false,
+    }
+}
+
+/// 尺寸叶条件在当前容器语境下是否 unknown（css-contain-3：轴未受支持的特征/
+/// 界值不可解析＝查询 unknown——`or`/`and`/`not` 组合内病毒传播，整查询不匹配。
+/// k160 修订：此前尺寸叶仅 AST Unknown 变体入守卫，轴缺席（inline-size 容器查
+/// block 轴）/orientation·aspect-ratio 双轴缺/值不可解析仅在 negated 前缀守卫
+/// 早退——`or` 半段短路泄漏（`((height > 0px) or (width > 0px))` inline-size
+/// 容器错判 true）与 `not (orientation)` 取反泄漏。driving: unsupported-axis
+/// 5 键。
+fn size_cond_unknown(sc: &zero_css_parser::ast::ContainerSizeCondition, ctx: &ContainerContext) -> bool {
+    let feature = sc.feature.to_ascii_lowercase();
+    let base = feature.trim_start_matches("min-").trim_start_matches("max-");
+    let boolean_form = sc.operator.is_none() && sc.value.is_empty() && sc.range_min.is_none();
+    if matches!(base, "aspect-ratio" | "orientation") {
+        // 双轴特征：任一轴缺席（inline-size 容器 block 轴 unknown）＝unknown
+        //（css-contain-3：orientation/aspect-ratio 需双轴可求值）。
+        if ctx.container_width.is_none() || ctx.container_height.is_none() {
+            return true;
+        }
+        if boolean_form {
+            return false;
+        }
+        // 值域（比率/方向关键字）解析失败＝unknown（cond_value_px 统一入口）
+        return cond_value_px(&sc.value, &feature).is_none();
+    }
+    let axis_known = get_axis_size(ctx, &feature).is_some();
+    if boolean_form {
+        return !axis_known;
+    }
+    if !axis_known {
+        return true;
+    }
+    if let (Some(mn), Some(mx)) = (&sc.range_min, &sc.range_max) {
+        return cond_value_px(mn, &feature).is_none() || cond_value_px(mx, &feature).is_none();
+    }
+    cond_value_px(&sc.value, &feature).is_none()
+}
+
+/// 单条件段求值（k158 自闭包提取为独立 fn——And 臂需递归调用本函数，闭包
+/// 无法自引用）。语义与原 eval_one 闭包逐位恒等：Not 解包／Style 串等值／
+/// And 递归 and／Size 尺寸三形（range/op/colon）。
+fn eval_container_cond_one(
+    condition: &zero_css_parser::ast::ContainerCondition,
+    rule_name: &Option<String>,
+    ctx: &ContainerContext,
+) -> bool {
+    // k160（css-contain-3 §container size queries）：unknown 污染语义——条件树
+    // 任意位置出现 unknown（general-enclosed/未知特性/轴未受支持/值不可解析）
+    // 即整查询 unknown → 不匹配；`or` 链含 unknown 亦整体不应用（`((width) or
+    // (unknown))` ≠ true），`not` 包裹不解救（`not unknown` 仍不匹配）。
+    // 既有 Unknown/And/Not 臂 false 传播天然兼容本守卫；Or 短路（false or
+    // true = true）是唯一泄漏面，由整树守卫封堵。driving:
+    // query-evaluation.html unknown×or 四键（((unknown) or (width) or
+    // (width)) 等，上游期望 false）＋k160 修订 unsupported-axis 5 键
+    //（尺寸叶 ctx 级 unknown 经 [`size_cond_unknown`] 入本守卫）。
+    if cond_has_unknown(condition, ctx) {
+        return false;
+    }
+    // k160 修订（css-conditional-5 §container-queries）：带段名条件——段名覆盖
+    // rule_name 递归（style() 域按段名查链上具名容器；comma-separated-invalidation
+    // `--container style(--container: yes)` 第二段此前按 rule_name=None 走
+    // nearest-custom 通道错配容器）。其余维度（unknown/段内组合）由递归重入
+    // 入口守卫/各臂承载。
+    if let zero_css_parser::ast::ContainerCondition::Named(seg_name, inner) = condition {
+        return eval_container_cond_one(inner, &Some(seg_name.clone()), ctx);
+    }
+    {
+        // css-contain-3 §container queries：`not (...)` 前缀否定——解包计数取反
+        // 后按内层求值（style() 域 not 由 Style 变体自带 negated 承载，解析端
+        // 不产出 Not(Style)；防御式 while 兼容多层 not 叠加）。
+        let mut negated_outer = false;
+        let mut condition = condition;
+        while let zero_css_parser::ast::ContainerCondition::Not(inner) = condition {
+            negated_outer = !negated_outer;
+            condition = &**inner;
+        }
+        // k160（css-conditional-5 §container-queries）：general-enclosed 未知条件
+        // ——规则合法保留、求值恒 false（`not unknown` 亦不匹配，negated_outer
+        // 无视——与 style 域 unknown 同语义）。driving: at-container-parsing
+        // unknown 组 16 键（asdf/color/foo(width)/size(width)/方向翻转链等）。
+        if let zero_css_parser::ast::ContainerCondition::Unknown(_) = condition {
+            return false;
+        }
+        // k160（css-contain-3）：name-only 恒真形（`@container name {}`）——
+        // k160 修订：恒真有名字存在性前提——调用方 ctx 装配不按名门控（链上
+        // 最近任意尺寸容器），段名未命中链上任何具名容器（style_named）＝无
+        // 该名容器 → **unknown**（css-contain-3 §3.2：无匹配容器查询 unknown
+        // ——`not unknown` 仍不匹配非取反 true，与 Unknown 臂同语义；
+        // query-container-name `--baz` 未用名/query-container-name-dynamic
+        // 移除名后 none match 两键根因：此前无条件 true）。名字命中＝恒真
+        //（`not` 包裹取反）。
+        if matches!(condition, zero_css_parser::ast::ContainerCondition::True) {
+            let exists = rule_name
+                .as_ref()
+                .is_some_and(|n| ctx.style_named.iter().any(|(nm, _)| nm == n));
+            if !exists {
+                return false;
+            }
+            return !negated_outer;
+        }
         // R4582（css-conditional-5 §container style queries）：style() 条件——廉价子
         // 切片仅支持非注册自定义属性的串等值。求值语义：
         //   - 具名查询（`@container --n style(...)`）：按名从近到远取链上第一个同名
@@ -1269,11 +1521,11 @@ fn evaluate_container_condition(
             negated,
         } = condition
         {
-            let custom = if let Some(rule_name) = &container_rule.name {
+            let custom = if let Some(name) = rule_name {
                 ctx.style_named
                     .iter()
                     .rev()
-                    .find(|(n, _)| n == rule_name)
+                    .find(|(n, _)| n == name)
                     .and_then(|(_, c)| c.clone())
             } else {
                 ctx.nearest_custom.clone()
@@ -1289,47 +1541,131 @@ fn evaluate_container_condition(
                 Some(expected) => collapse_whitespace(actual) == expected.as_str(),
                 None => true,
             });
-            return matched != *negated;
+            return (matched != *negated) != negated_outer;
+        }
+
+        // k164（css-conditional-5 style range / css-values-4 §10.3 数学比较）：
+        // Range 叶——操作数求值（字面量/--custom/var()/calc()/env()；k165：
+        // attr() 走链顶元素属性快照通道）→ kind 可比性门 → 链形源序两两比较
+        // AND。invalid = false（查询不应用，规范行为）；快照缺席同 Style 臂
+        // false。求值设施在 [`style_range`]（本文件超限拆出）。
+        if let zero_css_parser::ast::ContainerCondition::StyleRange {
+            left,
+            ops,
+            rights,
+            negated,
+        } = condition
+        {
+            let custom = if let Some(name) = rule_name {
+                ctx.style_named
+                    .iter()
+                    .rev()
+                    .find(|(n, _)| n == name)
+                    .and_then(|(_, c)| c.clone())
+            } else {
+                ctx.nearest_custom.clone()
+            };
+            let attrs = ctx.nearest_attrs.clone();
+            let matched = style_range::eval_style_range_chain(left, ops, rights, custom.as_ref(), attrs.as_ref());
+            return (matched != *negated) != negated_outer;
+        }
+
+        // k158（css-contain-3）：`and` 逻辑组合——两半递归 eval_one 布尔化
+        // and；unknown 半按既有惯例 false 传播（1205 区同语义）；not 包裹形
+        // 经 negated_outer 尾取反（`not (a and b)` ＝ 两半 and 后取反）。
+        if let zero_css_parser::ast::ContainerCondition::And(l, r) = condition {
+            let both = eval_container_cond_one(l, rule_name, ctx) && eval_container_cond_one(r, rule_name, ctx);
+            return both != negated_outer;
+        }
+
+        // k160（css-contain-3）：`or` 逻辑组合——任一半真即真；unknown 半经
+        // 入口污染守卫整体 false（见 cond_has_unknown）；not 包裹形经
+        // negated_outer 尾取反。
+        if let zero_css_parser::ast::ContainerCondition::Or(l, r) = condition {
+            let any = eval_container_cond_one(l, rule_name, ctx) || eval_container_cond_one(r, rule_name, ctx);
+            return any != negated_outer;
         }
 
         let size_cond = match condition {
             zero_css_parser::ast::ContainerCondition::Size(s)
             | zero_css_parser::ast::ContainerCondition::InlineSize(s) => s,
             zero_css_parser::ast::ContainerCondition::Style { .. } => unreachable!("已在上方处理"),
+            zero_css_parser::ast::ContainerCondition::StyleRange { .. } => unreachable!("已在上方处理"),
+            zero_css_parser::ast::ContainerCondition::Not(_) => unreachable!("已在上方解包"),
+            zero_css_parser::ast::ContainerCondition::And(..) => unreachable!("已在上方处理"),
+            zero_css_parser::ast::ContainerCondition::Or(..) => unreachable!("已在上方处理"),
+            zero_css_parser::ast::ContainerCondition::Named(..) => unreachable!("已在上方处理"),
+            zero_css_parser::ast::ContainerCondition::True => unreachable!("已在上方处理"),
+            zero_css_parser::ast::ContainerCondition::Unknown(_) => unreachable!("已在上方处理"),
         };
 
         let feature = size_cond.feature.to_ascii_lowercase();
 
-        // 范围语法：200px <= width <= 500px
+        // 范围语法：200px <= width <= 500px（k160：界值解析升级 cond_value_px
+        // ——`calc(10px + 10em) < width < max(30px, 30em)` calc/max 界）
         if let (Some(min_str), Some(max_str)) = (&size_cond.range_min, &size_cond.range_max) {
-            let (Some(min_px), Some(max_px)) = (length_to_px(min_str), length_to_px(max_str)) else {
+            let (Some(min_px), Some(max_px)) = (cond_value_px(min_str, &feature), cond_value_px(max_str, &feature))
+            else {
                 return false;
             };
             let Some(actual) = get_axis_size(ctx, &feature) else {
                 return false;
             };
-            return actual >= min_px && actual <= max_px;
+            return (actual >= min_px && actual <= max_px) != negated_outer;
         }
 
         // 比较运算符语法 / 冒号语法共用主臂（evaluate_size_condition）
-        evaluate_size_condition(size_cond, ctx, &feature)
-    };
-
-    if eval_one(&container_rule.condition) {
-        return true;
+        evaluate_size_condition(size_cond, ctx, &feature) != negated_outer
     }
-    container_rule.extra_conditions.iter().any(&eval_one)
 }
 
 /// 评估单个尺寸条件（比较运算符与冒号语法；范围语法已由调用方处理）。
+/// k160：boolean 形/`orientation`/`aspect-ratio` 族/`calc()` 等计算值臂。
 fn evaluate_size_condition(
     size_cond: &zero_css_parser::ast::ContainerSizeCondition,
     ctx: &ContainerContext,
     feature: &str,
 ) -> bool {
+    // boolean 特征形（css-conditional-5 size features：无值＝轴/比率 > 0 存在性
+    // 查询；value 空串标记由解析端承载）。未知特征解析端已不落 boolean 形
+    //（→ Unknown），此处防御式 false。k160。
+    if size_cond.operator.is_none() && size_cond.value.is_empty() && size_cond.range_min.is_none() {
+        let base = feature.trim_start_matches("min-").trim_start_matches("max-");
+        return match base {
+            "aspect-ratio" => container_aspect_ratio(ctx).is_some_and(|r| r > 0.0),
+            // k160 修订：orientation boolean 形＝双轴齐即 true（方向恒可求值，
+            // 无方向存在性概念；此前防御式 false 使 `not (orientation)` 在
+            // size 容器误 true）
+            "orientation" => ctx.container_width.is_some() && ctx.container_height.is_some(),
+            // k160：轴特征经 get_axis_size（vertical 容器 inline/block 换轴）
+            "width" | "height" | "inline-size" | "block-size" => get_axis_size(ctx, base).is_some_and(|v| v > 0.0),
+            _ => false,
+        };
+    }
+
+    let base = feature.trim_start_matches("min-").trim_start_matches("max-");
+
+    // orientation 特征（css-contain-3/(css-mediaqueries)：portrait = h >= w；
+    // landscape = w > h）。关键字值非长度——先于 length 解析臂。k160。
+    if base == "orientation" {
+        let Some(w) = ctx.container_width else {
+            return false;
+        };
+        let Some(h) = ctx.container_height else {
+            return false;
+        };
+        return match size_cond.value.to_ascii_lowercase().as_str() {
+            "portrait" => h >= w,
+            "landscape" => w > h,
+            _ => false,
+        };
+    }
+
     // 比较运算符语法：width > 300px
     if let Some(ref op) = size_cond.operator {
-        let cond_px = match length_to_px(&size_cond.value) {
+        // k160：值解析升级 cond_value_px——`(width < calc(10px + 10em))`/
+        // `(width < max(10px, 10em))` 计算值形（此前恒 None＝unknown）
+        let cond_px = match cond_value_px(&size_cond.value, feature) {
             Some(v) => v,
             None => return false,
         };
@@ -1349,20 +1685,24 @@ fn evaluate_size_condition(
         };
     }
 
-    // 冒号语法：min-width: 400px
-    let cond_px = match length_to_px(&size_cond.value) {
+    // 冒号语法：min-width: 400px（k160：值解析升级 cond_value_px——`(width:
+    // calc(10px))`/`(min-aspect-ratio: 1/2)` 计算值/比率形）
+    let cond_px = match cond_value_px(&size_cond.value, feature) {
         Some(v) => v,
         None => return false,
     };
 
-    // 根据特性名称评估条件
+    // 根据特性名称评估条件（k160：尺寸轴统一经 get_axis_size——vertical 容器
+    // inline/block 特征换轴；aspect-ratio 族物理轴独立臂，先于通用 min-/max-
+    // 前缀臂匹配）
+    let axis = get_axis_size(ctx, feature);
     let result = match feature {
-        "min-width" | "min-inline-size" => ctx.container_width.map(|w| w >= cond_px),
-        "max-width" | "max-inline-size" => ctx.container_width.map(|w| w <= cond_px),
-        "width" | "inline-size" => ctx.container_width.map(|w| (w - cond_px).abs() < f64::EPSILON),
-        "min-height" | "min-block-size" => ctx.container_height.map(|h| h >= cond_px),
-        "max-height" | "max-block-size" => ctx.container_height.map(|h| h <= cond_px),
-        "height" | "block-size" => ctx.container_height.map(|h| (h - cond_px).abs() < f64::EPSILON),
+        "aspect-ratio" => container_aspect_ratio(ctx).map(|r| (r - cond_px).abs() < f64::EPSILON),
+        "min-aspect-ratio" => container_aspect_ratio(ctx).map(|r| r >= cond_px),
+        "max-aspect-ratio" => container_aspect_ratio(ctx).map(|r| r <= cond_px),
+        f if f.starts_with("min-") => axis.map(|v| v >= cond_px),
+        f if f.starts_with("max-") => axis.map(|v| v <= cond_px),
+        "width" | "height" | "inline-size" | "block-size" => axis.map(|v| (v - cond_px).abs() < f64::EPSILON),
         _ => None,
     };
 
@@ -1409,6 +1749,10 @@ pub fn evaluate_supports_condition(condition: &zero_css_parser::ast::SupportsCon
         SupportsCondition::And(conditions) => conditions.iter().all(evaluate_supports_condition),
         SupportsCondition::Or(conditions) => conditions.iter().any(evaluate_supports_condition),
         SupportsCondition::Not(inner) => !evaluate_supports_condition(inner),
+        // k167：at-rule() 特征求值（css-conditional-5 §supports-at-rule）——
+        // at-rule 名为引擎已识别集合即真（is_known_at_rule 单源）。
+        // https://drafts.csswg.org/css-conditional-5/#supports-at-rule
+        SupportsCondition::AtRule(name) => zero_css_parser::supports_condition::is_known_at_rule(name),
         // general-enclosed（`(@page)` / `()` 等）恒求值为 false（CSS Conditional §7）。
         SupportsCondition::GeneralEnclosed(_) => false,
     }
@@ -2123,6 +2467,59 @@ fn is_property_supported(property: &str, value: &str) -> bool {
         "flex-grow" | "flex-shrink" => trimmed.parse::<f64>().is_ok_and(|v| v.is_finite() && v >= 0.0),
         "flex-basis" => crate::property::parse_flex_basis(trimmed).is_some(),
         "order" => trimmed.parse::<i32>().is_ok(),
+        // css-math-3 §math-depth：`auto-add | add( <integer> ) | <integer>`（kc5r92
+        // 刀； Supports 二参门从简三形，与 order 门同口径——顶层数学函数形由
+        // apply 面求值，此处不代 style 求值）。
+        // <https://drafts.csswg.org/css-math-3/#propdef-math-depth>
+        "math-depth" => {
+            trimmed.eq_ignore_ascii_case("auto-add")
+                || trimmed
+                    .strip_prefix("add(")
+                    .and_then(|s| s.strip_suffix(')'))
+                    .map(str::trim)
+                    .is_some_and(|s| s.parse::<i64>().is_ok())
+                || trimmed.parse::<i64>().is_ok()
+        }
+        // css-view-transitions-1 §view-transition-name-prop（kc5r93 刀）：
+        // `none | <custom-ident>`（serialize 转义形同裸 ident 通道）＋ident()
+        // 外壳文法（css-values-5 §ident——arbitrary substitution function
+        // 解析时只验外壳，ident-arg 外形无效判留给 computed 期；computed-
+        // testcommon `CSS.supports(property, specified)` 前置门依赖此处放行
+        // `ident(5px)` 解析时形）。
+        // <https://drafts.csswg.org/css-values-5/#ident>
+        "view-transition-name" => {
+            trimmed.eq_ignore_ascii_case("none")
+                || crate::property::ident::is_custom_ident_token(trimmed)
+                || crate::property::ident::is_serialized_ident_form(trimmed)
+                || crate::property::ident::ident_call_outer_args(trimmed)
+                    .is_some_and(crate::property::ident::ident_declaration_value_valid)
+        }
+        // css-fonts-4 §font-palette-prop（wptfyi-css kc5r94 刀）：normal/light/
+        // dark/`--dashed-ident`/palette-mix( 外壳。random() 形由
+        // is_property_supported 之上的 random 词面放行（extended 表默认判定
+        // 前置——random-computed CSS.supports 前置门 :430/:431）。
+        // <https://drafts.csswg.org/css-fonts-4/#font-palette-prop>
+        "font-palette" => {
+            let lower = trimmed.to_ascii_lowercase();
+            lower == "normal"
+                || lower == "light"
+                || lower == "dark"
+                || crate::property::ident::is_custom_ident_token(trimmed)
+                || lower.starts_with("palette-mix(")
+        }
+        // css-scroll-animations-1 §animation-timeline（wptfyi-css kc5r95 刀）：
+        // auto/none/`--dashed-ident`/scroll( 与 view( 外壳。random() 形由
+        // is_property_supported 之上的 random 词面放行（random-computed
+        // CSS.supports 前置门 :432/:478）。
+        // <https://drafts.csswg.org/css-scroll-animations-1/#animation-timeline>
+        "animation-timeline" => {
+            let lower = trimmed.to_ascii_lowercase();
+            lower == "auto"
+                || lower == "none"
+                || crate::property::ident::is_custom_ident_token(trimmed)
+                || lower.starts_with("scroll(")
+                || lower.starts_with("view(")
+        }
         "justify-content" | "align-items" | "align-content" | "align-self" => parse_alignment(trimmed).is_some(),
         // https://drafts.csswg.org/css-grid-2/#line-placement
         "grid-column-start" | "grid-column-end" | "grid-row-start" | "grid-row-end" => {
@@ -2551,6 +2948,270 @@ fn collect_host_from_rules(
                     layer_counter,
                     layer_map,
                     pseudo_name,
+                );
+            }
+            _ => {
+                // @keyframes/@import 等不参与匹配。
+            }
+        }
+    }
+}
+
+/// k133（CSS Shadow §5.4，https://drafts.csswg.org/css-shadow-1/#part）：
+/// `::part(<ident-list>)` 段声明收集。两个级联源共用本通道（作用域正确性由调用方
+/// 保证）：①part 元素所属 shadow 树的 sheets——树内规则（裸 `::part(x)` /
+/// `:host::part(x)` 形）；②文档表 sheets——判据主力形（`my-element::part(x)` /
+/// `#c-e::part(x)::before` / 裸 `::part(x)`，css-shadow-1 §5.2 首例即文档表）。
+/// `host`＝part 元素所属 ShadowRoot 的宿主（§5.4 originating element：复合段剥臂
+/// 后对 host 求值，见 [`part_selector_matches`]）。`bare_form_matches`＝裸形
+/// `::part(x)`（pre-Part 零前缀）是否可命中——仅文档表通道 `true`（§5.4 originating
+/// element 为隐式全体现，host 均在文档树内）；shadow 树通道恒 `false`（§5.4「only
+/// matches anything when the originating element is a shadow host」：树内裸形
+/// originating element 是 part 元素自身、非 host，不命中——host-stylesheet 判据页
+/// 形；树内命中走 `:host::part(x)`/宿主复合形）。
+/// `pseudo_name` 为 `Some` 时只收集 `::part(...)::<name>` 缀后伪元素规则（缀后文法面
+/// k132 已由 css-parser 白名单对齐 dom/query.rs 缀后表；`selector_tail_for_pseudo`
+/// 尾剥对齐）。FIXME(k134+)：part 段 custom property 声明暂缓收集——
+/// function-shadow-container 判据页形（`::part(t){--actual:--b()}`）依赖
+/// @container unknown 语义（css-conditional-5 §5「no eligible query container →
+/// unknown」）与 guaranteed-invalid 求值全链，恢复收集前先补该域。
+#[allow(clippy::too_many_arguments)]
+pub fn collect_part_declarations_with_media(
+    doc: &Document,
+    element: NodeId,
+    host: Option<NodeId>,
+    stylesheets: &[zero_css_parser::Stylesheet],
+    media_ctx: Option<&zero_css_parser::media_query::MediaContext>,
+    pseudo_name: Option<&str>,
+    bare_form_matches: bool,
+) -> Vec<MatchingDecl> {
+    let mut results = Vec::new();
+    let mut layer_counter: usize = 0;
+    let mut layer_map: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for stylesheet in stylesheets {
+        collect_part_from_rules(
+            doc,
+            element,
+            host,
+            &stylesheet.rules,
+            &mut results,
+            media_ctx,
+            None,
+            &mut layer_counter,
+            &mut layer_map,
+            pseudo_name,
+            bare_form_matches,
+        );
+    }
+    results.retain(|(prop, ..)| !prop.starts_with("--"));
+    results
+}
+
+/// k133（CSS Shadow §5.4，https://drafts.csswg.org/css-shadow-1/#part）：`::part`
+/// 选择器匹配判据——last 化合物中 Part 臂名单与元素 `part` 属性**全部命中**
+///（§5.4 multiple idents = part element map 逐名交集）；pre-Part 前缀链剥臂后对
+/// originating element（shadow host）常规求值（§5.4「only matches anything when the
+/// originating element is a shadow host」——`my-element::part(x)`/`:host::part(x)`
+/// 形）；裸 `::part(x)` 无前缀按 `bare_form_matches` 判（文档表通道 true、shadow
+/// 树通道 false——树内裸形 originating element 非 host 不命中）；Part 臂之后同化
+/// 合物缀后伪类（`::part(x):checked`，grouping-with-checked 判据页形）对 part 元素
+/// 常规求值。尾部伪元素（`::part(x)::before`）已由 [`selector_tail_for_pseudo`]
+/// 对齐剥除。剥臂模式同 [`matches_host_target`]（`:host` 族臂在 host 求值语境由
+/// [`matches_compound_flat`] 分派）。
+fn part_selector_matches(
+    doc: &Document,
+    element: NodeId,
+    host: Option<NodeId>,
+    selector: &Selector,
+    bare_form_matches: bool,
+) -> bool {
+    use zero_css_parser::ast::PseudoElementSelector;
+    let Some(last) = selector.complex.parts.last() else {
+        return false;
+    };
+    let Some(idx) = last
+        .0
+        .subclass_selectors
+        .iter()
+        .position(|sub| matches!(sub, SubclassSelector::PseudoElement(PseudoElementSelector::Part { .. })))
+    else {
+        return false;
+    };
+    let SubclassSelector::PseudoElement(PseudoElementSelector::Part { names }) = &last.0.subclass_selectors[idx] else {
+        unreachable!("position 判定已保证 Part 臂");
+    };
+    // part 名全中：§5.4 交集语义——元素 part 属性 token 对名单逐名命中。
+    let name_matched = doc.get_attribute_str(element, "part").is_some_and(|v| {
+        names
+            .iter()
+            .all(|n| v.split_ascii_whitespace().any(|t| t.eq_ignore_ascii_case(n)))
+    });
+    if !name_matched {
+        return false;
+    }
+    // pre-Part 前缀链：剥 last 化合物 Part 臂及其后子类（缀后伪类不进 host 链）。
+    let mut host_selector = selector.clone();
+    let mut has_prefix = {
+        let (compound, _) = host_selector.complex.parts.last_mut().expect("last 已判非空");
+        compound.subclass_selectors.truncate(idx);
+        compound.type_selector.is_some() || !compound.subclass_selectors.is_empty()
+    };
+    if !has_prefix && host_selector.complex.parts.len() > 1 {
+        // 前缀链末化合物剥空（`:host::part(x)` 形）——弹掉悬空化合物，前缀全在
+        // 前序化合物（`:host`/`:host(.tweak)` 对 host 求值）。
+        host_selector.complex.parts.pop();
+        has_prefix = true;
+    }
+    if !has_prefix && !bare_form_matches {
+        // 裸形 `::part(x)`：originating element 是 part 元素自身（非 shadow host），
+        // §5.4 不命中——仅文档表通道放行（host 全体在文档树内，host-stylesheet
+        // 判据页形＝shadow 树通道拒判）。
+        return false;
+    }
+    if has_prefix {
+        let Some(host) = host else {
+            return false;
+        };
+        // host 链含 `:host` 族 → 宿主段谓词（剥臂对 host 常规求值＋Host 参数按
+        // host 正常上下文判定——常规 matches_pseudo_class 对 Host/HostContext
+        // 恒 false，45 号 M1 宿主段同款分派）；纯常规链 → 常规匹配。
+        let has_host_pseudo = host_selector.complex.parts.last().is_some_and(|(c, _)| {
+            c.subclass_selectors.iter().any(|sub| {
+                matches!(
+                    sub,
+                    SubclassSelector::PseudoClass(PseudoClassSelector::Host(_))
+                        | SubclassSelector::PseudoClass(PseudoClassSelector::HostContext(_))
+                )
+            })
+        });
+        let hit = if has_host_pseudo {
+            matches_host_target(doc, host, &host_selector)
+        } else {
+            matches_selector(doc, host, &host_selector)
+        };
+        if !hit {
+            return false;
+        }
+    }
+    // 缀后伪类对 part 元素常规求值（Part 臂之后子类）。
+    last.0.subclass_selectors[idx + 1..]
+        .iter()
+        .all(|sub| matches_subclass(doc, element, sub))
+}
+
+/// [`collect_part_declarations_with_media`] 的规则走查（@media/@layer/@supports 递归
+/// 语义同 [`collect_host_from_rules`]；匹配判据＝`selector_tail_for_pseudo` 尾对齐＋
+/// [`part_selector_matches`] 拆解匹配）。
+#[allow(clippy::too_many_arguments)]
+fn collect_part_from_rules(
+    doc: &Document,
+    element: NodeId,
+    host: Option<NodeId>,
+    rules: &[zero_css_parser::ast::Rule],
+    results: &mut Vec<MatchingDecl>,
+    media_ctx: Option<&zero_css_parser::media_query::MediaContext>,
+    current_layer: Option<usize>,
+    layer_counter: &mut usize,
+    layer_map: &mut std::collections::HashMap<String, usize>,
+    pseudo_name: Option<&str>,
+    bare_form_matches: bool,
+) {
+    for rule in rules {
+        match rule {
+            zero_css_parser::ast::Rule::Style(style_rule) => {
+                // 同规则多选择器只收集一次（collect_from_rules 的 last_matched_rule 语义）。
+                let mut collected = false;
+                for selector in &style_rule.selectors {
+                    if collected {
+                        break;
+                    }
+                    let Some(stripped) = selector_tail_for_pseudo(selector, pseudo_name) else {
+                        continue;
+                    };
+                    if part_selector_matches(doc, element, host, &stripped, bare_form_matches) {
+                        push_style_rule_decls(style_rule, selector, results, current_layer);
+                        collected = true;
+                    }
+                }
+            }
+            zero_css_parser::ast::Rule::At(at_rule) => {
+                if let zero_css_parser::ast::AtRuleBody::Block(inner_rules) = &at_rule.body
+                    && at_rule.name.eq_ignore_ascii_case("media")
+                {
+                    let hit = media_ctx.is_some_and(|ctx| {
+                        zero_css_parser::media_query::parse_media_query(&at_rule.prelude)
+                            .unwrap_or_default()
+                            .iter()
+                            .any(|q| zero_css_parser::media_query::evaluate_media_query(q, ctx))
+                    });
+                    if hit {
+                        collect_part_from_rules(
+                            doc,
+                            element,
+                            host,
+                            inner_rules,
+                            results,
+                            media_ctx,
+                            current_layer,
+                            layer_counter,
+                            layer_map,
+                            pseudo_name,
+                            bare_form_matches,
+                        );
+                    }
+                }
+            }
+            zero_css_parser::ast::Rule::Layer(layer_rule) => {
+                // R4246：层名首次出现序注册；空语句只注册不递归（collect_from_rules 同语义）。
+                if layer_rule.rules.is_empty() {
+                    if layer_rule.name.is_empty() {
+                        *layer_counter += 1;
+                    } else {
+                        for name in layer_rule.name.split(',') {
+                            let name = name.trim();
+                            if !name.is_empty() {
+                                register_layer_name(layer_map, layer_counter, name);
+                            }
+                        }
+                    }
+                } else {
+                    let layer_idx = if layer_rule.name.is_empty() {
+                        let idx = *layer_counter;
+                        *layer_counter += 1;
+                        idx
+                    } else {
+                        register_layer_name(layer_map, layer_counter, layer_rule.name.trim())
+                    };
+                    collect_part_from_rules(
+                        doc,
+                        element,
+                        host,
+                        &layer_rule.rules,
+                        results,
+                        media_ctx,
+                        Some(layer_idx),
+                        layer_counter,
+                        layer_map,
+                        pseudo_name,
+                        bare_form_matches,
+                    );
+                }
+            }
+            zero_css_parser::ast::Rule::Supports(supports_rule)
+                if evaluate_supports_condition(&supports_rule.condition) =>
+            {
+                collect_part_from_rules(
+                    doc,
+                    element,
+                    host,
+                    &supports_rule.rules,
+                    results,
+                    media_ctx,
+                    current_layer,
+                    layer_counter,
+                    layer_map,
+                    pseudo_name,
+                    bare_form_matches,
                 );
             }
             _ => {
@@ -4249,6 +4910,14 @@ fn collect_from_rules(
                     zero_css_parser::ast::Rule::PositionTry(_) => {
                         // @position-try 规则不参与元素级选择器匹配（fallback 声明由
                         // position fallback 应用面消费，当前 CSSOM wire 读面），跳过。
+                    }
+                    zero_css_parser::ast::Rule::FontPaletteValues(_) => {
+                        // @font-palette-values 规则不参与元素级选择器匹配（调色板描述符
+                        // 由字体调色板消费面使用，当前 CSSOM wire 读面），跳过。
+                    }
+                    zero_css_parser::ast::Rule::Function(_) => {
+                        // @function 规则不参与元素级选择器匹配（k109：注册表由
+                        // StyleSystem 预扫描填充，4.755 替换站消费），跳过。
                     }
                 }
             }

@@ -174,6 +174,11 @@ fn camel_to_kebab(name: &str) -> String {
 ///（[`gap_rule_shorthand_expand_json`]）同源复用。
 fn gap_rule_shorthand_longhands(prop: &str) -> Option<&'static [&'static str]> {
     match prop {
+        // kc5r87：overflow 家族写面展开名单（css-overflow-3 §propdef-overflow——
+        // 简写写展开落双槽＝声明组 longhand 化，无简写声明残留；后续 longhand 写
+        // 自然覆盖——Chrome 声明块语义。读面折叠重组走 overflow_family_value 专臂
+        //（分派链早退，不经下方 gap_rule_reconstruct 通用双槽全等门）。
+        "overflow" => Some(&["overflow-x", "overflow-y"]),
         "column-rule" => Some(&["column-rule-width", "column-rule-style", "column-rule-color"]),
         "row-rule" => Some(&["row-rule-width", "row-rule-style", "row-rule-color"]),
         "rule-width" => Some(&["column-rule-width", "row-rule-width"]),
@@ -394,6 +399,15 @@ pub(crate) fn gap_rule_shorthand_expand_json(prop: &str, value: &str) -> String 
     if let Some(json) = corner_family_expand_json(prop, value) {
         return json;
     }
+    // 刀 k212：flex 简写共用本站（shim 写面 miss 兜底链任意名直达，本站内分派
+    // ——transition/mask 臂同型）。此前无臂 → shim 兜底返空串 → `flex: 1 0 stretch`
+    // 原文落 'flex' 键，三长手槽全空（e.style.flexBasis/flexGrow/flexShrink 回读
+    // 皆空串，stretch/parsing.html 3F 根因）。展开文法单源 style-system
+    // expand_shorthands（expand_flex：none/auto/initial/位序分量全在该文法内）。
+    // https://drafts.csswg.org/css-flexbox-1/#flex-property
+    if prop.eq_ignore_ascii_case("flex") {
+        return flex_shorthand_expand_json(value);
+    }
     if let Some(longhands) = gap_rule_shorthand_longhands(prop) {
         if value.is_empty() {
             // remove 语义：名单 longhand 逐名清（值空）。
@@ -461,12 +475,65 @@ pub(crate) fn gap_rule_shorthand_reconstruct_from_style(raw: &str, prop: &str) -
     if let Some(v) = corner_family_reconstruct(raw, prop) {
         return v;
     }
+    // kc5r87：overflow 家族读面家族反查（css-overflow-3 §propdef-overflow，shim
+    // inline 通道 miss 兜底任意名直达——gap/transition/mask 臂同源）。读面缺口
+    // 两形：①longhand 写（raw 只有 overflow-x/overflow-y 双声明）→简写 getter
+    // 重组折叠形；②简写写（raw 只有 'overflow: x y' 原文声明）→longhand getter
+    // 拆槽。写面/存储形零改动（简写声明原文落库直读已通，cssText/test 名零波）。
+    if prop.eq_ignore_ascii_case("overflow")
+        || prop.eq_ignore_ascii_case("overflow-x")
+        || prop.eq_ignore_ascii_case("overflow-y")
+    {
+        return overflow_family_value(&style_attr_decls(raw), prop).unwrap_or_default();
+    }
     if gap_rule_shorthand_longhands(prop).is_none() {
         return String::new();
     }
     let decls: Vec<StyleDecl> = style_attr_decls(raw);
     gap_rule_reconstruct(&decls, prop).unwrap_or_default()
 }
+
+/// kc5r87：overflow 家族值（简写 getter 折叠重组／longhand getter 拆槽）。
+/// 槽源优先 `overflow` 简写声明（单 token 双槽同值——含 css-wide keyword 透传，
+/// css-overflow-3 serialization 折叠形；恰双 token 槽0/槽1；>2 token 不可拆 →
+/// None），回落双 longhand（缺任一 → None——清空臂语义：双清后简写 getter ''，
+/// 单槽残留不可串化 Chrome 同口径）。prop='overflow' → x==y 折叠 else "x y"
+///（与 rule-inset 轴对 pair 形同构，不触通用双槽全等门——rule-width/style/color
+/// 失配 None 是 css-gaps 语料钉形，零变化）；prop='overflow-x'/'overflow-y' →
+/// 拆槽。末次非空匹配覆盖（R3213 同型）。
+/// https://drafts.csswg.org/css-overflow/#propdef-overflow
+fn overflow_family_value(decls: &[StyleDecl], prop: &str) -> Option<String> {
+    let get = |name: &str| -> Option<String> {
+        let mut found = None;
+        for d in decls {
+            if d.prop.eq_ignore_ascii_case(name) && !d.value.is_empty() {
+                found = Some(d.value.clone());
+            }
+        }
+        found
+    };
+    let (x, y) = if let Some(v) = get("overflow") {
+        let toks: Vec<&str> = v.split_whitespace().collect();
+        match toks.as_slice() {
+            [one] => (one.to_string(), one.to_string()),
+            [a, b] => ((*a).to_string(), (*b).to_string()),
+            _ => return None,
+        }
+    } else {
+        (get("overflow-x")?, get("overflow-y")?)
+    };
+    if prop.eq_ignore_ascii_case("overflow-x") {
+        return Some(x);
+    }
+    if prop.eq_ignore_ascii_case("overflow-y") {
+        return Some(y);
+    }
+    Some(if x == y { x } else { format!("{x} {y}") })
+}
+
+#[used]
+#[allow(dead_code)]
+static KC5R87_OVERFLOW_FAMILY_MARKER: [u8; 29] = *b"zw-overflow-family-2026-11-24";
 
 /// 刀 AR：animation-range 简写展开（css-scroll-animations-1 §animation-range
 /// shim inline 通道）——[`zero_css_parser::values::parse_animation_range_shorthand`]
@@ -536,12 +603,14 @@ fn animation_range_shorthand_reconstruct(raw: &str) -> String {
             _ => {}
         }
     }
+    if starts.is_empty()
+        && ends.is_empty()
+        && let Some(v) = raw_shorthand
+        && let Some((s, e)) = zero_css_parser::values::parse_animation_range_shorthand(&v)
+    {
+        return zero_css_parser::values::serialize_animation_range_shorthand(&s, &e);
+    }
     if starts.is_empty() && ends.is_empty() {
-        if let Some(v) = raw_shorthand
-            && let Some((s, e)) = zero_css_parser::values::parse_animation_range_shorthand(&v)
-        {
-            return zero_css_parser::values::serialize_animation_range_shorthand(&s, &e);
-        }
         return String::new();
     }
     zero_css_parser::values::serialize_animation_range_shorthand(&starts, &ends)
@@ -702,23 +771,6 @@ fn corner_shape_expanded4(value: &str) -> Option<[String; 4]> {
     })
 }
 
-/// corner-shape 4 角读面折叠（1-4 值 canonical 短形：4 同→1、ABAB→2、
-/// [A,B,C,B]→3、余 4）——css-parser `fold_corner_shape_list` 同语义引擎侧镜像
-///（私有单源不跨 crate 导出，两端以语料向量锚定同形）。computed 串化站
-///（js_dom_bridge/computed_style.rs）同 crate 复用。
-pub(crate) fn corner_shape_fold(tl: &str, tr: &str, br: &str, bl: &str) -> String {
-    if tl == tr && tr == br && br == bl {
-        return tl.into();
-    }
-    if tl == br && tr == bl {
-        return format!("{tl} {tr}");
-    }
-    if tr == bl {
-        return format!("{tl} {tr} {br}");
-    }
-    format!("{tl} {tr} {br} {bl}")
-}
-
 /// corner 家族展开 JSON（shim inline 写面站）。Some(json)＝家族名已裁决；
 /// None＝非家族名（站回落其他臂）；空串＝回落通用写路径（css-wide/longhand
 /// 空值）；自清形 `[["名",""]]`＝invalid 兜底（validate 层首拒，双保险）。
@@ -745,6 +797,17 @@ fn corner_family_expand_json(prop: &str, value: &str) -> Option<String> {
             return Some(pairs_json(
                 CORNER_SHAPE_LONGHANDS.iter().map(|n| (*n, value.to_string())).collect(),
             ));
+        }
+        // kc5r99 刀 α：random() 形让位 None（回调空串 shim 判空回落通用写路径
+        // ——简写键原文落库，fold_decl_specified canonicalize_random_keys 折叠
+        // explicit key；compute 期级联 4.7 替换站按 corner-shape 键求值，四角
+        // sharing 同种子）。不走展开站：canonical_corner_shape_token 逐 token
+        // 文法不认 random 叶 → 自清对（声明整丢，wptfyi-css k98 P10 inline 第
+        // 三毒化点——validate/fold 双站放行后残余）；展开落 8 longhand 则键
+        // 分裂（ua-corner-<longhand>-1 ≠ ua-corner-shape-1）破 §9.4.1 sharing。
+        // https://drafts.csswg.org/css-values-5/#random-cascading
+        if value.to_ascii_lowercase().contains("random(") {
+            return None;
         }
         let Some(exp) = corner_shape_expanded4(value) else {
             return Some(pairs_json(vec![(lower.as_str(), String::new())]));
@@ -915,7 +978,9 @@ fn corner_family_reconstruct(raw: &str, prop: &str) -> Option<String> {
         if [&tl, &tr, &br, &bl].iter().any(|v| corner_is_css_wide(v)) {
             return Some(String::new());
         }
-        return Some(corner_shape_fold(&tl, &tr, &br, &bl));
+        return Some(crate::js_dom_bridge::computed_style::corner_shape_fold(
+            &tl, &tr, &br, &bl,
+        ));
     }
     // edge shape：2 longhand 等值塌缩单值
     if let Some((l1, l2)) = corner_edge_shape_targets(&lower) {
@@ -1497,6 +1562,30 @@ pub(crate) fn transition_shorthand_expand_json(value: &str) -> String {
         return serde_json::to_string(&pairs).unwrap_or_default();
     }
     serde_json::to_string(&[("transition".to_string(), "")]).unwrap_or_default()
+}
+
+/// flex 简写 inline 通道展开（[`transition_shorthand_expand_json`] 同型）：
+/// `none | auto | initial | [ <'flex-grow'> <'flex-shrink'>? || <'flex-basis'> ]`
+/// 展开落三长手 JSON 对。空值 = 名单清声明（remove 语义）；非法形（expand_flex
+/// 返回空——k212 三值形逐分量文法门拒收）→ `flex:""` 清键，不走 shim 兜底
+/// 通用写路径（原文落库会产垃圾 flex 声明）。文法单源 style-system
+/// `expand_shorthands`（expand_flex）。
+/// https://drafts.csswg.org/css-flexbox-1/#flex-property
+fn flex_shorthand_expand_json(value: &str) -> String {
+    let value = value.trim();
+    if value.is_empty() {
+        let pairs: Vec<(String, &str)> = ["flex-grow", "flex-shrink", "flex-basis"]
+            .iter()
+            .map(|n| ((*n).to_string(), ""))
+            .collect();
+        return serde_json::to_string(&pairs).unwrap_or_default();
+    }
+    let expanded = zero_style_system::expand_shorthands(&[("flex".to_string(), value.to_string(), false, (0, 0, 0))]);
+    if expanded.is_empty() {
+        return serde_json::to_string(&[("flex".to_string(), "")]).unwrap_or_default();
+    }
+    let pairs: Vec<(String, String)> = expanded.into_iter().map(|(p, v, _, _)| (p, v)).collect();
+    serde_json::to_string(&pairs).unwrap_or_default()
 }
 
 // ── 刀 MK：mask 简写 inline 通道（css-masking-1 §3.10）────────────────
@@ -2864,5 +2953,64 @@ mod corner_family_expand_tests {
             ("border-bottom-left-radius".to_string(), "10px 20%".to_string())
         );
         assert_eq!(pairs[7], ("corner-bottom-left-shape".to_string(), "bevel".to_string()));
+    }
+}
+
+#[cfg(test)]
+mod knife_k212_flex_cssom_tests {
+    use super::flex_shorthand_expand_json;
+
+    /// 刀 k212 钉测：shim inline 通道展开站（`flex_shorthand_expand_json`）。
+    /// WPT css-sizing stretch/parsing.html `test_shorthand_value('flex',
+    /// '1 0 stretch', …)` 期望对逐形锚定（DOA 预核后落库）：合法三值形
+    /// → 3 长手 JSON 对；空值 → 3 清名单；非法形（grow/shrink 非 number、
+    /// basis 非文法）→ `[["flex",""]]` 清键不走 shim 兜底原文落库。
+    #[test]
+    fn knife_k212_flex_expand_json_verdicts() {
+        // 目标形：`1 0 stretch`（stretch/parsing.html :33 原样）。
+        let j = flex_shorthand_expand_json("1 0 stretch");
+        let pairs: Vec<(String, String)> = serde_json::from_str(&j).expect("json");
+        assert_eq!(
+            pairs,
+            vec![
+                ("flex-grow".to_string(), "1".to_string()),
+                ("flex-shrink".to_string(), "0".to_string()),
+                ("flex-basis".to_string(), "stretch".to_string())
+            ]
+        );
+        // 数字基、auto 基同站放行（同页控制形）。
+        let j2 = flex_shorthand_expand_json("1 0%");
+        let p2: Vec<(String, String)> = serde_json::from_str(&j2).expect("json2");
+        assert_eq!(p2[2], ("flex-basis".to_string(), "0%".to_string()));
+        let j3 = flex_shorthand_expand_json("1 auto");
+        let p3: Vec<(String, String)> = serde_json::from_str(&j3).expect("json3");
+        assert_eq!(p3[2], ("flex-basis".to_string(), "auto".to_string()));
+        // 关键字 none/auto/initial 全经 expand_flex 文法内。
+        let j4 = flex_shorthand_expand_json("none");
+        let p4: Vec<(String, String)> = serde_json::from_str(&j4).expect("json4");
+        assert_eq!(
+            p4,
+            vec![
+                ("flex-grow".to_string(), "0".to_string()),
+                ("flex-shrink".to_string(), "0".to_string()),
+                ("flex-basis".to_string(), "auto".to_string())
+            ]
+        );
+        // 空值 → 3 长手清名单（remove 语义）。
+        let je = flex_shorthand_expand_json("");
+        let pe: Vec<(String, String)> = serde_json::from_str(&je).expect("json-empty");
+        assert_eq!(
+            pe,
+            vec![
+                ("flex-grow".to_string(), "".to_string()),
+                ("flex-shrink".to_string(), "".to_string()),
+                ("flex-basis".to_string(), "".to_string())
+            ]
+        );
+        // 非法形：grow 位非 number / shrink 位非 number / basis 非文法
+        // → `[["flex",""]]` 清键（expand 返回空，不落原文垃圾声明）。
+        assert_eq!(flex_shorthand_expand_json("stretch 1 2"), r#"[["flex",""]]"#);
+        assert_eq!(flex_shorthand_expand_json("1 bogus auto"), r#"[["flex",""]]"#);
+        assert_eq!(flex_shorthand_expand_json("1 0 bogus"), r#"[["flex",""]]"#);
     }
 }

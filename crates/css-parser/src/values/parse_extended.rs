@@ -354,6 +354,8 @@ pub fn parse_will_change_list(value: &str) -> Option<Vec<WillChangeValue>> {
 pub enum PointerEventsValue {
     /// auto（默认值）— 元素是指针事件的目标。
     Auto,
+    /// bounding-box（css-ui-4：HTML 元素新值域，元素边界盒为指针事件目标）。
+    BoundingBox,
     /// none — 元素不是指针事件的目标。
     None,
     /// visiblePainted — SVG：可见且填充/描边区域。
@@ -380,6 +382,7 @@ pub enum PointerEventsValue {
 pub fn parse_pointer_events(value: &str) -> Option<PointerEventsValue> {
     match value.trim().to_ascii_lowercase().as_str() {
         "auto" => Some(PointerEventsValue::Auto),
+        "bounding-box" => Some(PointerEventsValue::BoundingBox),
         "none" => Some(PointerEventsValue::None),
         "visiblepainted" => Some(PointerEventsValue::VisiblePainted),
         "visiblefill" => Some(PointerEventsValue::VisibleFill),
@@ -1235,12 +1238,107 @@ pub fn parse_column_width(value: &str) -> Option<ColumnWidthValue> {
     // https://drafts.csswg.org/css-multicol-1/#column-width
     // <length [0,∞]> 的 <length-percentage> math 形式（如 `columns: 2 calc(6em + 5px)`）；
     // 非常量负分量由 column_width_length_is_valid 拒绝。
+    // calc 片段括号平衡门（MATHFN 刀 parse_math_function §5.3.9 EOF 容错
+    // 的全值入口守卫）：截断片段（r3749 `calc(6em + 5px`）此前借容错复活。
+    // 完整 calc 形括号恒平衡，片段恒不平衡：此门只滤片段，不动 EOF 容错
+    // 的整值语义（signs-abs scale 槽语料不经此路径）。
+    let t = value.trim();
+    if t.matches('(').count() != t.matches(')').count() {
+        return None;
+    }
     let length =
         parse_length(value).or_else(|| parse_math_function(value).map(|expr| LengthValue::Calc(Box::new(expr))))?;
     if !column_width_length_is_valid(&length) {
         return None;
     }
     Some(ColumnWidthValue::Length(length))
+}
+
+/// `columns` 简写槽分派（css-multicol-2 §4.5
+/// `[ <'column-width'> || <'column-count'> ] [ / <'column-height'> ]?`）：
+/// paren-aware 顶层分割后按槽归类——显式值 token（整数 ≥1 → count、长度
+/// token（含 unitless zero `0`）→ width）顺序无关，`auto` 逐个补入空闲槽，
+/// 斜杠段 = column-height（`auto` 或长度，R3749：math 函数内部空白不是组件
+/// 边界）。槽以原 token 文本承载；`None` = 槽缺省或显式 auto，消费方按简写
+/// reset 语义归 auto。文法非法（前置组空或 >2、斜杠后组空或 >1、同槽重复、
+/// 未知 token）返 None。消费方：style-system apply 臂（cascade/CSS.supports
+/// apply oracle/插值串回灌）与 [`serialize_columns_canonical`]（指定值串化）。
+/// https://drafts.csswg.org/css-multicol-2/#propdef-columns
+pub fn columns_shorthand_slots(value: &str) -> Option<(Option<String>, Option<String>, Option<String>)> {
+    let parts = super::parse_extended_visual::split_top_level_whitespace(value);
+    let slash = parts.iter().position(|p| p == "/");
+    let (pre, post) = match slash {
+        Some(i) => (&parts[..i], &parts[i + 1..]),
+        None => (&parts[..], &[][..]),
+    };
+    if pre.is_empty() || pre.len() > 2 || post.len() > 1 || (slash.is_some() && post.is_empty()) {
+        return None;
+    }
+    let mut width: Option<String> = None;
+    let mut count: Option<String> = None;
+    let mut autos = 0usize;
+    for tok in pre {
+        if tok.eq_ignore_ascii_case("auto") {
+            autos += 1;
+            continue;
+        }
+        let is_count = matches!(parse_column_count(tok), Some(ColumnCountValue::Number(_)));
+        if is_count {
+            if count.is_some() {
+                return None;
+            }
+            count = Some(tok.clone());
+        } else if parse_column_width(tok).is_some() {
+            if width.is_some() {
+                return None;
+            }
+            width = Some(tok.clone());
+        } else {
+            return None;
+        }
+    }
+    for _ in 0..autos {
+        if width.is_none() {
+            width = Some("auto".to_string());
+        } else if count.is_none() {
+            count = Some("auto".to_string());
+        } else {
+            return None;
+        }
+    }
+    let height = match post.first() {
+        Some(h) if h.eq_ignore_ascii_case("auto") => None,
+        Some(h) => {
+            if parse_length(h).is_none() && parse_math_function(h).is_none() {
+                return None;
+            }
+            Some(h.clone())
+        }
+        None => None,
+    };
+    Some((width, count, height))
+}
+
+/// `columns` 简写指定值 canonical 串化（css-multicol-1/-2 §columns
+/// serialisation）：width 槽先、count 槽后（声明序无关），auto 槽省略、双 auto
+/// → `auto`；height 段非 auto 才带（`/ <height>`）；unitless zero 归一
+/// `0px`。token 文本原样保留（`10em`/`calc(…)` 不重写单位），仅槽序与省略形
+/// canonical 化——与 gCS（engine `columns_shorthand_to_css`）computed 形同构。
+/// https://drafts.csswg.org/css-multicol/#propdef-columns
+pub fn serialize_columns_canonical(width: Option<&str>, count: Option<&str>, height: Option<&str>) -> String {
+    let norm = |t: &str| if t == "0" { "0px".to_string() } else { t.to_string() };
+    let w = width.filter(|t| !t.eq_ignore_ascii_case("auto"));
+    let c = count.filter(|t| !t.eq_ignore_ascii_case("auto"));
+    let width_count = match (w, c) {
+        (Some(wv), Some(cv)) => format!("{} {}", norm(wv), cv),
+        (Some(wv), None) => norm(wv),
+        (None, Some(cv)) => cv.to_string(),
+        (None, None) => "auto".to_string(),
+    };
+    match height {
+        Some(h) if !h.eq_ignore_ascii_case("auto") => format!("{} / {}", width_count, norm(h)),
+        _ => width_count,
+    }
 }
 
 fn column_width_length_is_valid(value: &LengthValue) -> bool {
@@ -1337,7 +1435,14 @@ pub fn calc_expr_math_type(expr: &CalcExpr) -> CalcMathType {
                     (MTLength, MTNumber) | (MTAngle, MTNumber) => lt,
                     (MTTime, MTNumber) => MTTime,
                     (MTResolution, MTNumber) => MTResolution,
-                    // FIXME: 同族相除（length/length→number 比值）未支持，无驱动案。
+                    // CSS Values 5 typed arithmetic：同族维度相除 → <number>
+                    //（比值基准消去——`calc(10em / 1em)`=10、`calc(10% / 10%)`=1，
+                    // typed_arithmetic.html 语料驱动；求值侧 px 化比值自然承接，
+                    // %/% 走 eval_number_ratio_pct_free 上下文无关消解）。
+                    // https://drafts.csswg.org/css-values-5/#typed-arithmetic
+                    (MTLength, MTLength) | (MTAngle, MTAngle) | (MTTime, MTTime) | (MTResolution, MTResolution) => {
+                        MTNumber
+                    }
                     _ => MTInvalid,
                 },
             }
@@ -1478,7 +1583,8 @@ pub fn calc_expr_is_number(expr: &CalcExpr) -> bool {
 }
 
 /// 判断 math 表达式是否含 <length> 叶（角度/纯 number 文法位无效混入——acos(1px)、
-/// atan2(0, 1px)、calc(10px) 类混型据此拒绝；角度 parse 期已 Number 化，Length 是
+/// calc(10px) 类混型据此拒绝；atan2 混型（`atan2(0, 1px)`）由型别表 at==bt 门拒绝，
+/// 同族维度形（`atan2(1px, -1px)`）合法不拒；角度 parse 期已 Number 化，Length 是
 /// 唯一非法叶型）。
 pub fn calc_expr_has_length(expr: &CalcExpr) -> bool {
     match expr {
@@ -1492,8 +1598,28 @@ pub fn calc_expr_has_length(expr: &CalcExpr) -> bool {
         CalcExpr::Clamp { min, val, max } => {
             calc_expr_has_length(min) || calc_expr_has_length(val) || calc_expr_has_length(max)
         }
-        CalcExpr::UnaryOp(_, inner) => calc_expr_has_length(inner),
-        CalcExpr::BinaryMathOp(_, left, right) => calc_expr_has_length(left) || calc_expr_has_length(right),
+        // sign() 型别擦除（CSS Values 4 §10.5 型别表 sign(X)→<number>）：实参
+        // 维度族不外泄树级 length 性——`rotate: calc(90deg + 30deg *
+        // sign(42px - 2em))` 角度槽合法（signs-abs-computed 语料驱动）。abs()
+        // 不豁免（abs(X) 型随 X，abs(10px) 仍 length 性）。progress() 同口径
+        // 先例（下方臂）。
+        // https://drafts.csswg.org/css-values-4/#calc-type-checking
+        CalcExpr::UnaryOp(op, inner) => *op != UnaryMathOp::Sign && calc_expr_has_length(inner),
+        // atan2 同族维度实参合法（css-values-4 §10.6 型表：Y/X 同族维度，
+        // 结果恒 <angle>——`atan2(1px, -1px)`=135deg，acos-asin-atan-atan2-computed
+        // 语料驱动）；实参内 length 叶不外泄角度结果树的 length 性。
+        // 豁免带型别条件：同族判据＝型别表非 Invalid——混型 atan2（`atan2(2,
+        // 1px)` number×length、`atan2(2, 1%)`，invalid 语料 should-not-set
+        // 钉面）型表 Invalid，length 性照常外泄拒收。round/mod/rem/hypot
+        // 结果随实参族，length 叶照常外泄。
+        // https://drafts.csswg.org/css-values-4/#calc-type-checking
+        CalcExpr::BinaryMathOp(op, left, right) => {
+            if *op == BinaryMathOp::Atan2 && calc_expr_math_type(expr) != CalcMathType::Invalid {
+                false
+            } else {
+                calc_expr_has_length(left) || calc_expr_has_length(right)
+            }
+        }
         CalcExpr::Mix(items) => items.iter().any(|it| {
             calc_expr_has_length(&it.value)
                 || matches!(&it.weight, Some(CalcMixWeight::Expr(w)) if calc_expr_has_length(w))

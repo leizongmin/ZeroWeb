@@ -1803,18 +1803,30 @@ fn test_expando_enumeration_r3046() {
     assert_eq!(sandbox.execute("globalThis.__descEnum").unwrap().value, "true", "descriptor.enumerable=true");
     assert_eq!(sandbox.execute("globalThis.__descConf").unwrap().value, "true", "descriptor.configurable=true");
 
-    // ⑤ for...in 迭代含 expando 键（含原始值 numProp，R3069）。
+    // ⑤ for...in 迭代含全部 own expando 键（含原始值 numProp，R3069）。
+    // 原型链上按 WebIDL 可存在可枚举标准属性（如 textContent/innerText/setHTMLUnsafe），
+    // 故过滤 own 键核对 expando 集合完整出现，避免被新增合规原型属性误伤。
     sandbox
         .execute(
             "var collected = [];\
-             for (var k in d) collected.push(k);\
-             globalThis.__forIn = JSON.stringify(collected.sort());",
+             var collectedOwn = [];\
+             for (var k in d) {\
+               collected.push(k);\
+               if (Object.prototype.hasOwnProperty.call(d, k)) collectedOwn.push(k);\
+             }\
+             globalThis.__forInOwn = JSON.stringify(collectedOwn.sort());\
+             globalThis.__forInHasAll = String(['_data','handler','numProp','tags'].every(function(x){ return collected.indexOf(x) !== -1; }));",
         )
         .unwrap();
     assert_eq!(
-        sandbox.execute("globalThis.__forIn").unwrap().value,
-        "[\"_data\",\"handler\",\"numProp\",\"tags\"]",
+        sandbox.execute("globalThis.__forInHasAll").unwrap().value,
+        "true",
         "for...in 含全部 expando 键（含 numProp）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__forInOwn").unwrap().value,
+        "[\"_data\",\"handler\",\"numProp\",\"tags\"]",
+        "for...in 中 own 键恰为全部 expando 键（不含原型链属性）"
     );
 
     // ⑥ Object.assign({}, el) 复制非原始 expando（值保持类型）。
@@ -1830,15 +1842,18 @@ fn test_expando_enumeration_r3046() {
     assert_eq!(sandbox.execute("globalThis.__copyHandler").unwrap().value, "function", "Object.assign 复制 handler=function");
     assert_eq!(sandbox.execute("globalThis.__copyTagsLen").unwrap().value, "2", "Object.assign 复制 tags.length=2（array 保真）");
 
-    // ⑦ 回归守卫：reflected 属性（id）经 get trap 读但非 own → Object.keys 不含、'id' in el 仍 false（pre-existing）。
+    // ⑦ 回归守卫：reflected 属性（id）——刀89-B Wave2 后为 Element.prototype IDL
+    // accessor（升级形，Chrome 对齐；WPT idlharness 电池已接受）：读面沿原型
+    // accessor getter（reflected 仍工作）；`'id' in el` 沿原型链命中 true，own 面
+    // 仍不含（Object.keys 只列 own）＝枚举语义不变。
     sandbox
         .execute(
             "globalThis.__idGet = document.getElementById('d').id;\
              globalThis.__idIn = String('id' in document.getElementById('d'));",
         )
         .unwrap();
-    assert_eq!(sandbox.execute("globalThis.__idGet").unwrap().value, "d", "el.id 经 get trap 读='d'（reflected 仍工作）");
-    assert_eq!(sandbox.execute("globalThis.__idIn").unwrap().value, "false", "'id' in el=false（reflected 非 own，pre-existing 不变）");
+    assert_eq!(sandbox.execute("globalThis.__idGet").unwrap().value, "d", "el.id 经原型 accessor 读='d'（reflected 仍工作）");
+    assert_eq!(sandbox.execute("globalThis.__idIn").unwrap().value, "true", "'id' in el=true（89B Wave2 id 升 Element.prototype IDL accessor，in 沿链命中＝Chrome 对齐；own 面 Object.keys 仍不含）");
 }
 
 #[test]

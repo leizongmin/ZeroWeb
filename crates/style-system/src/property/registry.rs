@@ -126,8 +126,25 @@ impl PropertyRegistry {
             "text-overflow" => Some(TextOverflow(TextOverflowValue::Clip)),
             "transform-box" => Some(TransformBox(TransformBoxValue::ViewBox)),
             "stroke-width" => Some(StrokeWidth(LengthValue::Px(1.0))),
+            // SVG 几何/描边族初始值（css-svg-2 §geometry：<length-percentage>
+            // 位初始 0；fill-stroke stroke-dasharray 初始 none、stroke-dashoffset
+            // 初始 0——RANDOM3a 刀注册面配对）。
+            "cx" | "cy" | "r" | "rx" | "ry" | "x" | "y" | "stroke-dashoffset" => Some(Length(LengthValue::Px(0.0))),
+            "stroke-dasharray" => Some(StrokeDashArray(StrokeDashArrayComputedValue::None)),
+            // css-masking-1 §the-clip-rule：初值 nonzero、inherited（CLR 刀
+            // f654c2673 注册面漏更 initial_value 映射——completeness 钉修复）。
+            "clip-rule" => Some(ClipRule(ClipRuleComputedValue::Nonzero)),
             "vertical-align" => Some(VerticalAlign(VerticalAlignValue::Baseline)),
             "word-break" => Some(WordBreak(WordBreakValue::Normal)),
+            // CSS Text 3/4 断字族（wptfyi-css 刀 TEXT-INTERP，2026-11-22）：
+            // line-break 初值 auto（css-text-3 §5.3，注册面补全——field/
+            // parse/gCS 串化站在库，唯注册两表缺，completeness 同 f654c2673
+            // clip-rule 先例）；text-justify/hyphenate-limit-chars/
+            // hyphenate-character 初值 auto（css-text-4 §6/§5.4/§5.5）。
+            "line-break" => Some(LineBreak(LineBreakValue::Auto)),
+            "text-justify" => Some(TextJustify(TextJustifyValue::Auto)),
+            "hyphenate-limit-chars" => Some(HyphenateLimitChars(HyphenateLimitCharsValue::Auto)),
+            "hyphenate-character" => Some(HyphenateCharacter(HyphenateCharacterValue::Auto)),
             "text-autospace" => Some(TextAutospace(TextAutospaceValue::NoAutospace)),
             "text-indent" => Some(TextIndent(LengthValue::Px(0.0))),
             "table-layout" => Some(TableLayout(TableLayoutValue::Auto)),
@@ -162,6 +179,34 @@ impl PropertyRegistry {
             "column-gap" => Some(Length(LengthValue::Auto)),
             "row-gap" => Some(Length(LengthValue::Px(0.0))),
             "order" => Some(Integer(0)),
+            // css-math-3 §math-depth：Initial auto-add（父链基 0 求值＝0；计算值
+            // 存 ComputedStyle::math_depth i32 槽，本表供 initial/unset 复位与
+            // @property 兜底）。
+            // <https://drafts.csswg.org/css-math-3/#propdef-math-depth>
+            "math-depth" => Some(Integer(0)),
+
+            // css-view-transitions-1 §view-transition-name-prop：Initial none
+            //（Inherited: no——is_inherited 表不收录）。view_transition_name
+            // String 槽存 'none' 字面态或求值后 ident 串，本表供 initial/unset
+            // 复位与 @property 兜底。
+            // <https://drafts.csswg.org/css-view-transitions/#view-transition-name-prop>
+            "view-transition-name" => Some(OptionalString(Some("none".to_string()))),
+
+            // css-fonts-4 §font-palette-prop：Initial normal（Inherited: yes——
+            // is_inherited 表收录）。font_palette String 槽存 'normal' 字面态、
+            // keyword、--dashed-ident 或 palette-mix 原文（calc 折叠后），本表
+            // 供 initial/unset 复位与 @property 兜底。
+            // <https://drafts.csswg.org/css-fonts-4/#font-palette-prop>
+            "font-palette" => Some(OptionalString(Some("normal".to_string()))),
+
+            // css-scroll-animations-1 §animation-timeline：Initial auto
+            //（Inherited: no——is_inherited 表不收录，与 font-palette 反向、
+            // 与 view-transition-name 同向）。animation_timeline String 槽存
+            // 'auto' 字面态、keyword、--dashed-ident 或 scroll()/view()
+            // 原文（长度叶直接求值后），本表供 initial/unset 复位与
+            // @property 兜底。
+            // <https://drafts.csswg.org/css-scroll-animations-1/#animation-timeline>
+            "animation-timeline" => Some(OptionalString(Some("auto".to_string()))),
 
             // 定位
             // CSS 2.1 §9.3.2: top/right/bottom/left 的初始值为 auto，不是 0px
@@ -449,7 +494,11 @@ impl PropertyRegistry {
 
             // Text Wrap / Hyphens / Line Clamp
             "text-wrap" => Some(TextWrap(TextWrapComputedValue::Wrap)),
-            "hyphens" => Some(Hyphens(HyphensComputedValue::None)),
+            // 刀 M4-a：初始值 manual（css-text-4 §hyphens-property Initial: manual；
+            // 旧 None 错注册——hyphen-no-interpolation 页 transitions 车道 setup
+            // gCS 读 expected "none " 回声即此错，M4 探针三头异常根因 a）。
+            // <https://drafts.csswg.org/css-text-4/#hyphens-property>
+            "hyphens" => Some(Hyphens(HyphensComputedValue::Manual)),
             "line-clamp" => Some(LineClamp(LineClampComputedValue::None)),
 
             // Background Image / Position / Repeat / Size / Attachment / Clip / Origin
@@ -594,7 +643,18 @@ impl PropertyRegistry {
                 | "word-spacing"
                 | "white-space"
                 | "word-break"
+                // CSS Text 断字族 Inherited: yes（css-text-3 §5.3 line-break、
+                // css-text-4 §5.4/§5.5/§6——wptfyi-css 刀 TEXT-INTERP 注册面）。
+                | "line-break"
+                | "text-justify"
+                | "hyphenate-limit-chars"
+                | "hyphenate-character"
                 | "text-autospace"
+                // css-math-3 §math-depth Inherited: yes（wptfyi-css kc5r92 刀注册面）。
+                | "math-depth"
+                // css-fonts-4 §font-palette-prop Inherited: yes（wptfyi-css
+                // kc5r94 刀注册面）。
+                | "font-palette"
                 | "visibility"
                 | "cursor"
                 | "text-indent"
@@ -632,6 +692,12 @@ impl PropertyRegistry {
                 | "border-spacing"
                 | "writing-mode"
                 | "color-scheme"
+                // css-values-5 §interpolate-size Inherited: yes（wptfyi-css k182 刀）——
+                // :root allow-keywords 祖先声明下传；unset/revert 关键字与关键帧
+                // unset 解析同表（隐式继承拷父在 inheritance.rs 补臂，属性不在
+                // known_properties 注册面）。
+                // <https://drafts.csswg.org/css-values-5/#interpolate-size>
+                | "interpolate-size"
         )
     }
 
@@ -651,6 +717,22 @@ impl PropertyRegistry {
             "min-height",
             "max-width",
             "max-height",
+            // 逻辑尺寸属性（css-logical-1 §5 size props；写面 apply 臂
+            // apply.rs R5128 writing-mode 定轴在先，本表只补支持性注册面——
+            // decl_supported 尾门 `known_properties().contains` 此前对族恒
+            // false，interpolation-testcommon 每 test 以
+            // `CSS.supports(prop, from/to)` 前置门（interpolate-size-logical-
+            // properties 页 144F 全灭于门）。文法面 intrinsic 关键字
+            // （min/max-content/fit-content、calc-size()）由 apply 臂
+            // parse_length_fn 承接。尺寸不继承（is_inherited 白名单表不含，
+            // 语义正确）。
+            // <https://drafts.csswg.org/css-logical-1/#dimension-properties>
+            "block-size",
+            "inline-size",
+            "min-block-size",
+            "min-inline-size",
+            "max-block-size",
+            "max-inline-size",
             "margin-top",
             "margin-right",
             "margin-bottom",
@@ -723,6 +805,18 @@ impl PropertyRegistry {
             "ruby-position",
             "transform-box",
             "stroke-width",
+            // SVG 几何/描边族（css-svg-2 §geometry properties + fill-stroke 描边
+            // 文法）：注册即 CSS.supports 门为真（写面求值臂在 apply 分批接线，
+            // RANDOM3a 刀——random-computed `random(10%, 30%)` supports 前置门）。
+            "cx",
+            "cy",
+            "r",
+            "rx",
+            "ry",
+            "x",
+            "y",
+            "stroke-dasharray",
+            "stroke-dashoffset",
             "text-transform",
             "letter-spacing",
             "word-spacing",
@@ -745,6 +839,22 @@ impl PropertyRegistry {
             "gap",
             "column-gap",
             "order",
+            // css-math-3 §math-depth（wptfyi-css kc5r92 刀）：注册即 CSS.supports
+            // 门为真（写面求值臂在 apply.rs；random-computed wrapper 键前置门）。
+            "math-depth",
+            // css-view-transitions-1 §view-transition-name-prop（wptfyi-css
+            // kc5r93 刀）：注册即 CSS.supports 门为真＋`all` 简写展开清单 +1
+            //（all-prop-revert-layer:360 裸 `--foo` 声明进入 all 覆盖面）。
+            "view-transition-name",
+            // css-fonts-4 §font-palette-prop（wptfyi-css kc5r94 刀）：注册即
+            // CSS.supports 门为真＋`all` 简写展开清单 +1（cascade-precheck
+            // watch 第 4 采样点）。
+            "font-palette",
+            // css-scroll-animations-1 §animation-timeline（wptfyi-css
+            // kc5r95 刀）：注册即 CSS.supports 门为真＋`all` 简写展开清单
+            // +1（cascade-precheck watch 第 5 采样点）。animation 简写
+            // 静态展开清单（shorthand）不含本属性＝零扰动。
+            "animation-timeline",
             "top",
             "right",
             "bottom",

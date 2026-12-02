@@ -626,6 +626,20 @@ pub(crate) fn parse_comma_separated_timing_functions(
 
 /// 解析 CSS line-height 值。
 pub fn parse_line_height(value: &str) -> Option<LineHeightValue> {
+    parse_line_height_with_font(value, None)
+}
+
+/// [`parse_line_height`] 字体 ctx 变体：math 函数形（css-values-4
+/// §calc-syntax：`line-height = normal | <number [0,∞]> |
+/// <length-percentage [0,∞]>`，两型皆可含 calc；css-fonts-4 §font-prop
+/// "Negative <line-height> values are invalid"）以元素 font-size 为基准
+/// eval——`calc(120% + 1.2em)` 的 % 与 em 叶按元素字体解析，存解析后
+/// Number/Px 使 gCS line-height 与 font 简写序列化经共享 line_height_str
+/// 自洽（WPT css-fonts/parsing/font-computed.html ~77 案 canonical/往返
+/// 双断言驱动；k181 勘形修正：77F 真根因 = line-height math 函数受理缺臂，
+/// 非 font 简写位语义）。`font_size = None` 时 math 形 fail-closed 拒收
+///（font-size-adjust 同口径），普通形不受影响。
+pub fn parse_line_height_with_font(value: &str, font_size: Option<f64>) -> Option<LineHeightValue> {
     let value = value.trim();
     if value.eq_ignore_ascii_case("normal") {
         return Some(LineHeightValue::Normal);
@@ -655,6 +669,24 @@ pub fn parse_line_height(value: &str) -> Option<LineHeightValue> {
             return None;
         }
         return Some(LineHeightValue::Length(length));
+    }
+    // math 函数臂：number 型 → 倍数，length-percentage 型 → 按 ctx 解析为 px。
+    // % 叶经 ctx.parent_length 解析——line-height 百分比基准 = 元素自身
+    // font-size（css-fonts-4 §font-prop），与 font 槽 parent_length = 父字号
+    // 不同，故覆设。负值/非 finite 拒收；ctx 缺失直接拒（fail-closed）。
+    if let Some(expr) = values::parse_math_function(value) {
+        let fs = font_size?;
+        let mut ctx = font_slot_calc_context(fs);
+        ctx.parent_length = Some(fs);
+        if values::calc_expr_is_number(&expr) {
+            let v = values::eval_calc_with_context(&expr, &ctx)?;
+            return (v.is_finite() && v >= 0.0).then_some(LineHeightValue::Number(v));
+        }
+        if values::calc_expr_is_length_percentage(&expr) {
+            let v = values::eval_calc_with_context(&expr, &ctx)?;
+            return (v.is_finite() && v >= 0.0).then_some(LineHeightValue::Length(LengthValue::Px(v)));
+        }
+        return None;
     }
     None
 }
@@ -919,6 +951,74 @@ pub fn parse_word_break(value: &str) -> Option<WordBreakValue> {
     }
 }
 
+/// 解析 CSS text-justify 值（CSS Text 4 §6）。
+pub fn parse_text_justify(value: &str) -> Option<TextJustifyValue> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "auto" => Some(TextJustifyValue::Auto),
+        "none" => Some(TextJustifyValue::None),
+        "inter-word" => Some(TextJustifyValue::InterWord),
+        "inter-character" => Some(TextJustifyValue::InterCharacter),
+        "distribute" => Some(TextJustifyValue::Distribute),
+        _ => None,
+    }
+}
+
+/// 解析 CSS hyphenate-limit-chars 值（CSS Text 4 §5.4）——
+/// `none | auto | <integer>{1,3}`；整数列表依书写序保留分量数（插值
+/// 语料按同分量数逐位 lerp；多 4 个整数非法）。
+pub fn parse_hyphenate_limit_chars(value: &str) -> Option<HyphenateLimitCharsValue> {
+    let t = value.trim();
+    match t.to_ascii_lowercase().as_str() {
+        "none" => return Some(HyphenateLimitCharsValue::None),
+        "auto" => return Some(HyphenateLimitCharsValue::Auto),
+        _ => {}
+    }
+    let mut ints = Vec::new();
+    for part in t.split_whitespace() {
+        if let Ok(v) = part.parse::<i64>() {
+            ints.push(v);
+            continue;
+        }
+        // 刀 TEXT-INTERP-F2：calc() 分量按 <number> 计算式接受，computed/used
+        // 时圆整到最近整数（css-values-4 §calc-type-checking 整数属性 calc 值
+        // 语义）；非 number 叶（长度/百分比）即拒。WPT supports 面期望
+        // calc(1.1e1)/calc(10)/calc(10.1)/calc(1e1) 全接受。
+        // <https://drafts.csswg.org/css-values-4/#calc-type-checking>
+        let expr = values::parse_math_function(part)?;
+        if !values::calc_expr_is_number(&expr) {
+            return None;
+        }
+        let v = values::eval_calc(&expr, None)?;
+        if !v.is_finite() {
+            return None;
+        }
+        ints.push(v.round() as i64);
+    }
+    if ints.is_empty() || ints.len() > 3 {
+        return None;
+    }
+    Some(HyphenateLimitCharsValue::Integers(ints))
+}
+
+/// 解析 CSS hyphenate-character 值（CSS Text 4 §5.5）——`auto | <string>`；
+/// 字符串须双引号包裹（css-syntax <string> 文法），内容按 CSS 转义反转义。
+pub fn parse_hyphenate_character(value: &str) -> Option<HyphenateCharacterValue> {
+    let t = value.trim();
+    if t.eq_ignore_ascii_case("auto") {
+        return Some(HyphenateCharacterValue::Auto);
+    }
+    // <string> 严格形：首尾成对双引号（单引号形 <string> 亦合法，css-syntax-3
+    // §4.3；转义反转义走通用 unescape）。
+    let unquoted = if let Some(inner) = t.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
+        inner
+    } else {
+        t.strip_prefix('\'').and_then(|s| s.strip_suffix('\''))?
+    };
+    Some(HyphenateCharacterValue::Str(zero_css_parser::Tokenizer::css_unescape(
+        unquoted,
+    )))
+}
+
 /// 解析 CSS text-autospace 值（CSS Text 4 §8）。
 ///
 /// 支持单值（normal/auto/no-autospace/ideograph-alpha/ideograph-numeric）；
@@ -1081,6 +1181,11 @@ fn flex_basis_length_is_valid(raw: &str, value: &LengthValue) -> bool {
             values::calc_expr_is_length_percentage(expr)
                 && values::eval_calc(expr, None).is_none_or(|v| v.is_finite() && v >= 0.0)
         }
+        // R-k206（css-flexbox-1 §7.1.1）：flex-basis 文法位 = <'width'>，含 sizing
+        // 关键字——stretch 经 parse_length 关键字识别（R4086）须过门（MinContent/
+        // MaxContent 同前例 true）；旧尾臂 false 整拒 `flex: 0 1 stretch`
+        //（flex-basis-1 4F：basis 塌 content）。
+        LengthValue::Stretch => true,
         _ => false,
     }
 }
@@ -1090,38 +1195,85 @@ fn flex_basis_length_is_valid(raw: &str, value: &LengthValue) -> bool {
 /// 为 `Some((序, 总))` 时 sibling-index()/sibling-count() 树随注入值求值，
 /// None fail-closed（CSS Values 5 §tree-counting；tree-counting 页
 /// `z-index: calc(2 * sibling-index())` / `order: calc(2 * sibling-count())`
-/// 形态驱动）。
+/// 形态驱动）。`font_px`：所属元素字号（真实 apply 面传 `own_font_size_px`，
+/// None = 探测面 16px 默认口径）——此前真实级联路径（sibling Some 臂）
+/// CalcContext::default() 无字体基准，px-em 混合式 fail-closed 整拒
+///（signs-abs-computed `z-index: sign(10px - 1em)` 语料驱动）。
 /// <https://drafts.csswg.org/css-values-5/#tree-counting>
-pub(crate) fn eval_int_math_value(value: &str, sibling: Option<(u64, u64)>) -> Option<i64> {
-    let expr = values::parse_math_function(value)?;
+/// k250 bin 指纹（DCE 防剥课：#[used] static，strings 可验）。
+#[used]
+#[allow(dead_code)]
+static K250_TYPED_ARITH_FACE: [u8; 24] = *b"ZW-K250-TYPEDARITH-FACE1";
+
+pub(crate) fn eval_int_math_value(value: &str, sibling: Option<(u64, u64)>, font_px: Option<f64>) -> Option<i64> {
+    // sign/abs 型别擦除函数实参的 time 原子（signs-abs-computed
+    // `z-index: sign(1s)`/`sign(-1ms)` 族驱动）：共享入口 allow_time=false 拒
+    // → time-allowing 入口重试；下方 calc_expr_is_number 型别门不变——time
+    // 树（`calc(1s * 3)`/裸 `1s`/`min(1s, 2s)`）仍拒，仅擦除后 number 型放行。
+    // https://drafts.csswg.org/css-values-4/#calc-type-checking
+    // math-function 识别门（calc-rounds-to-integer 语料）：§10.5 整数槽取整
+    // 只适用数学函数形；裸字面（`10.1`/`1e1`）须走严格 <integer> 文法
+    //（css-values-4 §5.2 <integer> 无指数/分数形），不得借 eval 臂取整复活。
+    if !values::is_math_function_value(value) {
+        return None;
+    }
+    let expr = values::parse_math_function(value).or_else(|| values::parse_time_calc(value))?;
     if !values::calc_expr_is_number(&expr) {
         return None;
     }
-    let v = match sibling {
-        Some((ordinal, count)) => values::eval_calc_with_context(
-            &expr,
-            &values::CalcContext {
-                sibling_ordinal: Some(ordinal),
-                sibling_count: Some(count),
-                ..Default::default()
-            },
-        )?,
-        None => values::eval_calc(&expr, None)?,
-    };
-    if !v.is_finite() {
+    // <integer> 槽不 admit <percentage>（css-values-4 §percentage-value）——
+    // sign/abs 擦除实参内 % 叶对型别门失明，percentage-without-context
+    // `z-index: sign(50%)` should-not-set 语料钉面。
+    if values::calc_expr_has_percentage_leaf(&expr) {
         return None;
     }
+    // 双臂统一 ctx（k250 typed_arithmetic）：sibling 树随元素真值；其余基准
+    // 不随 sibling 分叉——此前 None 臂走 eval_calc_with_default_font（16px
+    // 固定基准），真实级联（级联值无 tree-counting 形 → sibling None，lib.rs
+    // g19 门）不注入元素字号，`calc(10em / 1px)` 依 16px 解 160 而页面 10px
+    // 应 100（used-value em 基准真值）。ex/ch 沿本槽既有 16px→8px 口径
+    //（0.5 系数随 font 缩放，16px 探测面值恒等）；cap 沿 computed.rs 求值站
+    // 0.8 兜底（此前 None fail-closed，typed_arithmetic `atan2(-0cap / 1px, …)`
+    // 槽位族解禁）；视口 800×600 与 eval_calc_with_default_font 同口径
+    //（`exp(-1vh / 0px)` 需 vh 可解）。root_font_size 16px 约定（rem 根真值
+    // 穿线挂账，`calc(10em / 1rem)` 族键仍 fail 值差）。
+    let font = font_px.unwrap_or(16.0);
+    let v = values::eval_calc_with_context(
+        &expr,
+        &values::CalcContext {
+            sibling_ordinal: sibling.map(|(ordinal, _)| ordinal),
+            sibling_count: sibling.map(|(_, count)| count),
+            font_size: Some(font),
+            root_font_size: Some(crate::computed::ROOT_FONT_SIZE),
+            x_height: Some(font * 0.5),
+            ch_width: Some(font * 0.5),
+            cap_height: Some(font * 0.8),
+            viewport_width: Some(800.0),
+            viewport_height: Some(600.0),
+            ..Default::default()
+        },
+    )?;
+    // NaN/±∞ 不拒（css-values-4 §10.6/§10.12 同 computed.rs 长度槽 censor
+    // 口径）：NaN `as i64` 饱和 cast 产 0（`calc(1px / 10em * NaN)` z-index
+    // 应 0）；±∞ 饱和到 i64 极值后由 parse_z_index_with_sibling 的 i32 clamp
+    // 收口（`calc(10em / 0em)` ≥1e6 断言面）。此前 is_finite 整拒使两形
+    // "isn't valid" 全落。
     Some(v.round() as i64)
 }
 
 /// 解析 CSS z-index 值。
 pub fn parse_z_index(value: &str) -> Option<ZIndexValue> {
-    parse_z_index_with_sibling(value, None)
+    parse_z_index_with_sibling(value, None, None)
 }
 
-/// [`parse_z_index`] sibling ctx 变体：真实 apply 传元素 `(序, 总)` 真值，
-/// 探测面传序数无关哨兵 `Some((1, 1))`。
-pub fn parse_z_index_with_sibling(value: &str, sibling: Option<(u64, u64)>) -> Option<ZIndexValue> {
+/// [`parse_z_index`] sibling ctx 变体：真实 apply 传元素 `(序, 总)` 真值 +
+/// 字号 px（`own_font_size_px` 提取，None = parse 期 16px 默认口径），探测面传
+/// 序数无关哨兵 `Some((1, 1))`。
+pub fn parse_z_index_with_sibling(
+    value: &str,
+    sibling: Option<(u64, u64)>,
+    font_px: Option<f64>,
+) -> Option<ZIndexValue> {
     let value = value.trim();
     if value.eq_ignore_ascii_case("auto") {
         return Some(ZIndexValue::Auto);
@@ -1138,7 +1290,7 @@ pub fn parse_z_index_with_sibling(value: &str, sibling: Option<(u64, u64)>) -> O
         // 以 `z-index: sign(-3)` 形态驱动）。型别须整体 <number>（calc_expr_is_number
         // 拒长度/角度叶），求值四舍五入取整（css-values-4 整数维度 computed 取整；
         // sign/abs/round 已整不受影响）。
-        .or_else(|| eval_int_math_value(value, sibling))?;
+        .or_else(|| eval_int_math_value(value, sibling, font_px))?;
     let clamped = int.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
     Some(ZIndexValue::Integer(clamped))
 }
@@ -1347,6 +1499,64 @@ fn container_name_ident_supported(value: &str) -> bool {
     )
 }
 
+/// container 简写 CSSOM 写面 canonical 序列化单源（k168）。
+///
+/// 文法 `<'container-name'> [ / <'container-type'> ]?`
+///（<https://drafts.csswg.org/css-contain-3/#container-shorthand>）：slash 形
+/// 左名右型；type 为初值 `normal` 时整段剥离（`none / normal` → `none`）；
+/// 名多 ident 单空格 join（[`parse_container_name`] 已保证）、ident 大小写
+/// 保形、keyword 小写（`SIZE` → `size`）；CSS-wide keyword echo 小写（与写面
+/// 通用 token 臂现行行为一致）；空串 echo 空串（remove 语义归 setProp 空串臂
+/// ——position_area 同款；返拒会砍掉 `e.style[p] = ''` 清除步致残留值泄漏，
+/// k168 solo 已踩）；非法整值返 `None`（调用方拒＝赋值忽略保留原值，T47
+/// DF-3 同语义）。
+pub fn container_shorthand_canonical(value: &str) -> Option<String> {
+    let v = value.trim();
+    if v.is_empty() {
+        return Some(String::new());
+    }
+    if matches!(
+        v.to_ascii_lowercase().as_str(),
+        "inherit" | "initial" | "unset" | "revert" | "revert-layer"
+    ) {
+        return Some(v.to_ascii_lowercase());
+    }
+    if let Some((name_part, type_part)) = v.split_once('/') {
+        let name_raw = name_part.trim();
+        let type_raw = type_part.trim();
+        // type 位单 keyword：缺位或内含空白（`inline-size none`/`size style`）→ 拒。
+        if type_raw.is_empty() || type_raw.split_whitespace().count() != 1 {
+            return None;
+        }
+        let t = parse_container_type_computed(type_raw)?;
+        let name = match parse_container_name(name_raw)? {
+            None => "none".to_string(),
+            Some(names) => names,
+        };
+        return Some(if t == ContainerType::Normal {
+            name
+        } else {
+            format!("{name} / {}", container_type_keyword(t))
+        });
+    }
+    if let Some(t) = parse_container_type_computed(v) {
+        return Some(container_type_keyword(t).to_string());
+    }
+    match parse_container_name(v)? {
+        None => Some("none".to_string()),
+        Some(names) => Some(names),
+    }
+}
+
+/// [`ContainerType`] canonical keyword（小写）。
+fn container_type_keyword(t: ContainerType) -> &'static str {
+    match t {
+        ContainerType::Normal => "normal",
+        ContainerType::Size => "size",
+        ContainerType::InlineSize => "inline-size",
+    }
+}
+
 /// 解析 font-family 值。
 ///
 /// 按顶层逗号分割 font-family 值，保留 quoted 名的引号以区分 generic family。
@@ -1479,6 +1689,20 @@ mod tests {
 
     fn adjust(metric: Option<FontSizeAdjustMetric>, basis: FontSizeAdjustBasis) -> FontSizeAdjustValue {
         FontSizeAdjustValue::Adjust { metric, basis }
+    }
+
+    // R-k206（css-flexbox-1 §7.1.1）：flex-basis 文法位 = <'width'> 含 sizing 关键字，
+    // stretch 关键字须过 flex_basis_length_is_valid 门（旧尾臂 false 整拒）。
+    #[test]
+    fn parse_flex_basis_stretch_keyword_accepted() {
+        assert_eq!(
+            parse_flex_basis("stretch"),
+            Some(FlexBasisValue::Length(LengthValue::Stretch))
+        );
+        assert_eq!(
+            parse_flex_basis("STRETCH"),
+            Some(FlexBasisValue::Length(LengthValue::Stretch))
+        );
     }
 
     // 刀 N 二期：CSS-wide keyword 列表位拒收（css-values-4 §css-wide-keywords；
@@ -1722,5 +1946,107 @@ mod tests {
         // 合法正值与既有拒绝面不回退。
         assert!(parse_grid_template_track_list("10px 1fr").is_some());
         assert!(parse_grid_template_track_list("medium 1fr").is_none());
+    }
+
+    #[test]
+    fn parse_hyphenate_limit_chars_accepts_calc_number_components() {
+        // WPT calc-rounds-to-integer supports 臂期望接受面（TEXT-INTERP 收账
+        // verdict 遗留 #1）：calc(1.1e1)/calc(10)/calc(10.1)/calc(1e1)。
+        assert_eq!(
+            parse_hyphenate_limit_chars("calc(1.1e1)"),
+            Some(HyphenateLimitCharsValue::Integers(vec![11]))
+        );
+        assert_eq!(
+            parse_hyphenate_limit_chars("calc(10)"),
+            Some(HyphenateLimitCharsValue::Integers(vec![10]))
+        );
+        // calc(10.1) 圆整到 10（computed 时整数化）。
+        assert_eq!(
+            parse_hyphenate_limit_chars("calc(10.1)"),
+            Some(HyphenateLimitCharsValue::Integers(vec![10]))
+        );
+        assert_eq!(
+            parse_hyphenate_limit_chars("calc(1e1)"),
+            Some(HyphenateLimitCharsValue::Integers(vec![10]))
+        );
+        // 混排：整数分量与 calc 分量共存。
+        assert_eq!(
+            parse_hyphenate_limit_chars("5 calc(10.4)"),
+            Some(HyphenateLimitCharsValue::Integers(vec![5, 10]))
+        );
+        // 拒绝面：非 number 叶（长度/百分比）与病态式。
+        assert_eq!(parse_hyphenate_limit_chars("calc(1px)"), None);
+        assert_eq!(parse_hyphenate_limit_chars("calc(50%)"), None);
+        assert_eq!(parse_hyphenate_limit_chars("calc(nonsense)"), None);
+    }
+
+    // k168：container 简写 CSSOM 写面 canonical 单源——页判据全形
+    //（container-parsing.html：合法 canonical 剥 ` / normal`＋`/` 空白规范化
+    // ＋keyword 小写；非法 27 形整值拒）。
+    // https://drafts.csswg.org/css-contain-3/#container-shorthand
+    #[test]
+    fn test_container_shorthand_canonical() {
+        for (input, expect) in [
+            ("none", "none"),
+            ("none / normal", "none"),
+            ("inline-size", "inline-size"),
+            ("none / inline-size", "none / inline-size"),
+            ("size", "size"),
+            ("block-size / size", "block-size / size"),
+            ("inline-size / inline-size", "inline-size / inline-size"),
+            ("size / size", "size / size"),
+            ("foo", "foo"),
+            ("foo / normal", "foo"),
+            ("foo bar / size", "foo bar / size"),
+            ("foo bar / normal", "foo bar"),
+            ("FOO / size", "FOO / size"),
+            ("FOO/size", "FOO / size"),
+            ("  FOO  /size", "FOO / size"),
+            ("normal / size", "normal / size"),
+            ("auto / size", "auto / size"),
+            ("foo / SIZE", "foo / size"),
+            ("initial", "initial"),
+            ("INHERIT", "inherit"),
+        ] {
+            assert_eq!(
+                container_shorthand_canonical(input),
+                Some(expect.to_string()),
+                "canonical: {input}"
+            );
+        }
+        for bad in [
+            "none none",
+            "none inline-size",
+            "none / inline-size none",
+            "none / inline-size normal",
+            "none / inline-size inline-size",
+            "none / inline-size block-size unknown",
+            "none / inline-size block-size",
+            "none / size block-size",
+            "none, none",
+            "none, normal",
+            "none / none",
+            "none / auto",
+            "none / foo",
+            "none / foo, bar",
+            "#fff",
+            "1px",
+            "default",
+            "10px / inline-size",
+            "#fefefe / inline-size",
+            "calc(3px) / inline-size",
+            "size 1 / name",
+            "none / block-size",
+            "name / block-size",
+            " NAME  / block-size",
+            "NAME/block-size",
+            "block-size / block-size",
+            "none / size style",
+        ] {
+            assert_eq!(container_shorthand_canonical(bad), None, "invalid 拒: {bad}");
+        }
+        // 空串（含纯空白）echo 空串＝remove 语义（setProp 空串臂），非拒。
+        assert_eq!(container_shorthand_canonical(""), Some(String::new()));
+        assert_eq!(container_shorthand_canonical("   "), Some(String::new()));
     }
 }

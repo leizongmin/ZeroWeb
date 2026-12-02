@@ -7,7 +7,7 @@ use crate::style_helpers::TaffyMinContent;
 use crate::tree::{LayoutPartialTree, LayoutPartialTreeExt, SizingMode};
 use crate::util::sys::{f32_max, f32_min, Vec};
 use crate::util::{MaybeMath, ResolveOrZero};
-use crate::CompactLength;
+use crate::{BoxSizing, CompactLength};
 use core::cmp::Ordering;
 
 /// Takes an axis, and a list of grid items sorted firstly by whether they cross a flex track
@@ -123,6 +123,7 @@ where
         let available_space = grid_area_size.with(self.axis, None);
         let margin_axis_sums = self.margins_axis_sums_with_baseline_shims(item, available_space.width);
         let contribution = item.min_content_contribution_cached(self.axis, self.tree, grid_area_size, available_space);
+        let contribution = self.clamp_replaced_specified_percentage(item, contribution);
         contribution + margin_axis_sums.get(self.axis)
     }
 
@@ -133,7 +134,43 @@ where
         let available_space = grid_area_size.with(self.axis, None);
         let margin_axis_sums = self.margins_axis_sums_with_baseline_shims(item, available_space.width);
         let contribution = item.max_content_contribution_cached(self.axis, self.tree, grid_area_size, available_space);
+        let contribution = self.clamp_replaced_specified_percentage(item, contribution);
         contribution + margin_axis_sums.get(self.axis)
+    }
+
+    /// Cap a replaced item's intrinsic contribution by its specified percentage size resolved
+    /// against the grid container's definite inner size in this axis.
+    /// https://www.w3.org/TR/css-sizing-3/#replaced-intrinsic-sizes
+    ///
+    /// A replaced box with a definite specified size has min-content/max-content sizes of
+    /// min(specified size, intrinsic size); percentages in the specified size resolve against
+    /// the containing block. During intrinsic track sizing the spanned tracks (and thus the
+    /// grid area) are indefinite for auto tracks, so the percentage resolves against the grid
+    /// container's definite inner size instead; without this the percentage behaves as
+    /// indefinite and the intrinsic size wins (e.g. a width:100% 500×500 img in an auto track
+    /// of a width:200px grid contributes 500 instead of min(200, 500) = 200).
+    #[inline(always)]
+    fn clamp_replaced_specified_percentage(&self, item: &GridItem, contribution: f32) -> f32 {
+        if !item.is_compressible_replaced {
+            return contribution;
+        }
+        let size = item.size.get(self.axis);
+        if size.tag() != CompactLength::PERCENT_TAG {
+            return contribution;
+        }
+        let Some(basis) = self.inner_node_size.get(self.axis) else {
+            return contribution;
+        };
+        // Contributions are outer sizes: with content-box sizing the specified percentage
+        // resolves to a content size, so the padding+border frame is added back.
+        let frame = if item.box_sizing == BoxSizing::ContentBox {
+            let padding = item.padding.resolve_or_zero(None, |val, basis| self.tree.calc(val, basis));
+            let border = item.border.resolve_or_zero(None, |val, basis| self.tree.calc(val, basis));
+            (padding + border).sum_axes().get(self.axis)
+        } else {
+            0.0
+        };
+        f32_min(contribution, basis * size.value() + frame)
     }
 
     /// The minimum contribution of an item is the smallest outer size it can have.
@@ -297,7 +334,12 @@ pub(super) fn track_sizing_algorithm<Tree: LayoutPartialTree>(
 
     // If all tracks have base_size = growth_limit, then skip the rest of this function.
     // Note: this can only happen both track sizing function have the same fixed track sizing function
-    if axis_tracks.iter().all(|track| track.base_size == track.growth_limit) {
+    // ZW k171（css-grid-1 §12.5）：intrinsic min 函数（auto/min-content 等）的 base 初始化
+    // 为 0，与 0px growth limit 相等时不可走此 fast-path——item 最小贡献仍须经 §12.5
+    // 进入 base（grid-items-minimum-width-002：minmax(auto, 0px) 轨道应从 item 贡献取尺）。
+    if axis_tracks.iter().all(|track| track.base_size == track.growth_limit)
+        && axis_tracks.iter().all(|track| !track.has_intrinsic_sizing_function())
+    {
         return;
     }
 
@@ -731,13 +773,22 @@ fn resolve_intrinsic_track_sizes<Tree: LayoutPartialTree>(
                         IntrinsicContributionType::Minimum,
                     );
                 } else {
+                    // ZW k172（css-grid-1 §12.4/§12.5 跨轨最小贡献不被 definite growth
+                    // limit 钳）：span-2 item 的 minimum contribution 分配不再以
+                    // growth_limit 为硬 cap——minmax(auto, 0px)×2 + span-2 definite
+                    // height item 上游轨道 5/5（grid-minimum-size-grid-items-025 g6
+                    // 两 item 均 10 实证），taffy 两段 distribute_space_up_to_limits
+                    // 皆 cap 到 limit 0 → bases 0/0 → 空 span-2 兄弟塌 0。§12.4 末
+                    // 「growth limit < base 则升 limit 到 base」＝base 侧语义优先；
+                    // content 侧钳制已由 k171 前置在 minimum_contribution（022/023
+                    // oracle），此处对 Minimum 类解除 cap 不回退该域。
                     distribute_item_space_to_base_size(
                         is_flex,
                         use_flex_factor_for_distribution,
                         space,
                         tracks,
                         has_intrinsic_min_track_sizing_function,
-                        |track| track.growth_limit,
+                        |_| f32::INFINITY,
                         IntrinsicContributionType::Minimum,
                     );
                 }

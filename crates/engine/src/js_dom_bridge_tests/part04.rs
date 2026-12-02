@@ -468,6 +468,31 @@ fn test_get_computed_style_font_shorthand_r2761() {
 }
 
 #[test]
+fn test_get_computed_style_line_height_calc_k181() {
+    // k181 勘形修正：font-computed.html ~77F 真根因 = line-height math 函数
+    // 受理缺臂（css-values-4 §calc-syntax：line-height = normal |
+    // <number [0,∞]> | <length-percentage [0,∞]>，两型皆可含 calc；
+    // css-fonts-4 §font-prop 负值 invalid），非 font 简写 `/` 位语义。
+    // apply 时按元素 font-size ctx 解析、存解析后 Number/Px——gCS
+    // line-height 与 font 简写序列化经共享 line_height_str 自洽
+    // （canonical + 往返双断言）。
+    let html = "<html><body>\
+        <div id=\"lc1\" style=\"line-height: calc(120% + 1.2em);\"></div>\
+        <div id=\"lc2\" style=\"font: 24px/calc(120% + 1.2em) fantasy;\"></div>\
+        <div id=\"lc3\" style=\"line-height: calc(2 * 1.5);\"></div>\
+        <div id=\"lc4\" style=\"line-height: calc(0px - 5px);\"></div>\
+        </body></html>";
+    // longhand：默认 16px → 120% + 1.2em = 19.2 + 19.2 = 38.4px。
+    assert_eq!(computed_style_property(html, "#lc1", "line-height"), "38.4px");
+    // 简写 lh 位：font-size 24px → 28.8 + 28.8 = 57.6px，序列化保留段。
+    assert_eq!(computed_style_property(html, "#lc2", "font"), "24px / 57.6px fantasy");
+    // number 型 calc → 倍数（used px 3 × 16 = 48px）。
+    assert_eq!(computed_style_property(html, "#lc3", "line-height"), "48px");
+    // 负值拒收 → 槽位留 normal。
+    assert_eq!(computed_style_property(html, "#lc4", "line-height"), "normal");
+}
+
+#[test]
 fn test_get_computed_style_backdrop_filter_underline_offset_r2762() {
     // R2762：getComputedStyle backdrop-filter（复用 filter_to_css）+ text-underline-offset（Auto/Length）。
     // 每项期望串经本地 Chromium 150 oracle 提取，TDD red→green 对齐。

@@ -126,6 +126,15 @@ pub struct Document {
     /// 的兄弟控件。同 template_contents_map 侧表理由（NodeData 尺寸敏感）；常规嵌套
     /// 两路同判不写表。动态创建（createElement/appendChild）不经解析器无条目。
     form_owner_map: HashMap<NodeId, NodeId>,
+    /// 刀㊽（sanitizer-api）：customized built-in「is value」侧表（HTML §4.13.3——
+    /// 元素创建时首个裸 `is` 内容属性的值随元素存储，与内容属性生命期解耦：
+    /// removeAttribute('is') 后序列化仍重物化 `is="value"`）。仅带 `is` 属性的 HTML
+    /// ns 元素有条目（侧表同 template_contents_map 尺寸敏感理由）；写面两路：
+    /// 解析期 DomBuilder `create_element`（搬移通道同上两表）＋ engine
+    /// `copy_subtree_from` 片段拷贝移植（frag 文档侧表 → 目标文档，NodeId 换代）。
+    /// 动态创建（createElement 无 options.is）无条目。
+    /// https://html.spec.whatwg.org/multipage/custom-elements.html#customized-built-in-element
+    is_value_map: HashMap<NodeId, String>,
     /// Slot 分配：键为 (slot 元素 NodeId, slot 名)，值为已分配的 NodeId 列表。
     slot_assignments: HashMap<(NodeId, String), Vec<NodeId>>,
     /// 45 号 shadow-dom-rendering M3 手动臂：`slotAssignment: 'manual'` shadow root
@@ -200,6 +209,7 @@ impl Document {
             template_contents_map: HashMap::new(),
             slot_assignments: HashMap::new(),
             manual_slot_assignments: HashMap::new(),
+            is_value_map: HashMap::new(),
             focus_element: None,
             modal_dialogs: Vec::new(),
             active_element: None,
@@ -218,12 +228,14 @@ impl Document {
         root: NodeId,
         template_contents_map: HashMap<NodeId, NodeId>,
         form_owner_map: HashMap<NodeId, NodeId>,
+        is_value_map: HashMap<NodeId, String>,
     ) -> Self {
         let mut doc = Self {
             nodes,
             root,
             template_contents_map,
             form_owner_map,
+            is_value_map,
             id_map: HashMap::new(),
             url: None,
             referrer: None,
@@ -2123,6 +2135,23 @@ impl Document {
         self.form_owner_map.get(&id).copied()
     }
 
+    /// 刀㊽（sanitizer-api）：customized built-in「is value」读（无 → None）。序列化
+    /// 面在 `is` 内容属性缺席时重物化 `is="value"`（HTML §4.13.1.4——「the `is`
+    /// attribute will not be present in the DOM... will be added to the output when
+    /// serializing」；corpus sanitizer-custom-elements-is kept 套件 removeAttribute
+    /// 后断言面）。
+    /// https://html.spec.whatwg.org/multipage/custom-elements.html#customized-built-in-element
+    pub fn is_value(&self, id: NodeId) -> Option<&str> {
+        self.is_value_map.get(&id).map(String::as_str)
+    }
+
+    /// 刀㊽：is-value 写（engine `copy_subtree_from` 片段拷贝移植——frag 文档侧表 →
+    /// 目标文档，NodeId 换代）。解析面由 DomBuilder `create_element` 直落本表
+    ///（`from_builder_parts` 搬移），不经本 setter。
+    pub fn set_is_value(&mut self, id: NodeId, value: String) {
+        self.is_value_map.insert(id, value);
+    }
+
     /// WC-M2：template contents 的子节点列表（无 contents/无 template → 空）。
     /// 供 serializer/序列化面与 host 桥（shim content 视图数据源）。
     pub fn template_contents_children(&self, id: NodeId) -> Vec<NodeId> {
@@ -2303,6 +2332,13 @@ impl Document {
             crate::query::PseudoClass::Has { inner, child_scope } => {
                 self.element_has_matching(node, inner, *child_scope)
             }
+            // `:has-slotted`（csswg-drafts #10586 tentative；css-shadow-1 §3.2.5）
+            // ——slot 元素有非空**展平** slottables 即匹配（k138：
+            // [`Self::get_flattened_slottables`] 嵌套 slot 链递归＋fallback；
+            // k137 直连 [`Self::get_assigned_nodes`] 对「分配了嵌套 slot 而链尾
+            // 为空」恒非空＝空态误匹配）。非 slot 元素展平表恒空 → 不匹配。
+            // 委派 [`Self::is_has_slotted_element`] 单源（style-system 级联同源）。
+            crate::query::PseudoClass::HasSlotted => self.is_has_slotted_element(node),
             crate::query::PseudoClass::Disabled => self.is_effectively_disabled(node),
             crate::query::PseudoClass::Enabled => {
                 form_state::is_disableable_tag_of_node(self, node) && !self.is_effectively_disabled(node)
@@ -2332,20 +2368,34 @@ impl Document {
             crate::query::PseudoClass::Filtered => self.is_filtered_option(node),
             // `:not(...:filtered...)` 否定嵌套（s326）——matches_full 对任一内层含
             // `:filtered` 的 Not 延后至此（deferred-true 否则泄漏成恒 false，见
-            // query.rs Not 臂注）；守卫臂只接 Filtered 形，其余内层维持直评语义。
+            // query.rs Not 臂注）；k137 扩 `:has-slotted` 内层（csswg-drafts #10586
+            // tentative——同 deferred-true，matches_full 直评恒命中 → 恒否决），
+            // 经 [`Self::element_matches_selector`] 递归复评（分配表求值与顶层
+            // matches 同语义）。守卫臂只接此两形，其余内层维持直评语义。
             // 任一内层命中即否决（Selectors L4 <negation>）：`:filtered` 内层静态
             // 成分（tag/class/attr）直评 + is_filtered_option 经 Document 复评；
             // 其余内层 matches_full(elem, pos) 完整直评（含伪类位置语义——DF-T56-1：
             // 静态 matches 丢伪类使 `:not(:filtered, :first-child)` 恒否决）。
             crate::query::PseudoClass::Not(list)
                 if list.iter().any(|inner| {
-                    inner
-                        .pseudos
-                        .iter()
-                        .any(|p| matches!(p, crate::query::PseudoClass::Filtered))
+                    inner.pseudos.iter().any(|p| {
+                        matches!(
+                            p,
+                            crate::query::PseudoClass::Filtered | crate::query::PseudoClass::HasSlotted
+                        )
+                    })
                 }) =>
             {
                 let veto = list.iter().any(|inner| {
+                    if inner
+                        .pseudos
+                        .iter()
+                        .any(|p| matches!(p, crate::query::PseudoClass::HasSlotted))
+                    {
+                        // `:has-slotted` 内层——递归复评（matches_full 对 HasSlotted
+                        // 延后真值，静态直评恒命中）。
+                        return self.element_matches_selector(node, inner);
+                    }
                     let static_hit = self
                         .nodes
                         .get(node)

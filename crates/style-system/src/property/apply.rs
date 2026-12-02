@@ -5,6 +5,12 @@ use super::types::*;
 use crate::computed::calc_contains_percentage;
 use zero_css_parser::values;
 
+/// G1A 刀电池 A/B 烙印（b0 剥 face 时随父版消失；零引用，`#[used]` 保证
+/// rodata 携带——函数符号 release 内联抹除，判别只认代码字面 ASCII，
+/// KA2_FACE_MARKER/URLSMOD_FACE_MARKER 先例）。
+#[used]
+static INTERPOLATE_SIZE_G1A_MARKER: &str = "INTERPOLATE-SIZE storage";
+
 /// https://drafts.csswg.org/css-fonts-4/#absolute-size-mapping
 fn parse_font_size_keyword(value: &str) -> Option<LengthValue> {
     let v = value.trim();
@@ -89,14 +95,20 @@ static CALC_SIZE_DEFN_MARKER: &str = "CALCSIZE cs-definite-sizing-slots";
 /// calc-size() definite-sum 提取（css-values-5 §8 `calc-size()`）。
 ///
 /// `calc-size(<basis>, <calc-sum>)` 结构门（前缀 + 括号平衡 + 顶层逗号双参）
-/// 通过且 calc-sum **definite**（无 `size` 关键词）时返回 `calc(<calc-sum>)`
-/// 包装串——basis 在 definite sum 下与求值结果无关（spec：basis 仅经
-/// `size` 关键词参与求值），复用既有 `calc()` 数学求值通道。sum 含 `size`
-/// 词元（intrinsic 基准依赖，used-value 期求值）→ None 落既有拒收臂
-/// （intrinsic 形挂账 CALC-SIZE-INTRINSIC，不在本臂）。词元扫描按 CSS
-/// ident 边界（连字符属 ident 字符，`calc-size`/`font-size` 不误伤；
-/// `--size` 自定义属性形实参拼接属 var 替换期语义，本臂不展开）。
-/// basis 文法细拒面由写面 oracle 持有，本臂只消费 definite sum。
+/// 通过时返回 `calc(<calc-sum>)` 包装串，复用既有 `calc()` 数学求值通道：
+///
+/// - sum **definite**（无 `size` 关键词）：basis 与求值结果无关（spec：basis
+///   仅经 `size` 关键词参与求值）→ 原样包装（% 混合面由 Calc 槽布局期解析）；
+/// - sum 含 `size` 词元且 basis **definite px**（px 字面或嵌套 definite
+///   calc-size）：`size`→basis px 叶替换后包装——spec §8 definite basis 下
+///   `size` 解析为 basis、结果 definite，computed 期可求值；
+/// - sum 含 `size` 词元且 basis 非 definite px（intrinsic 关键词/`%`/嵌套
+///   indefinite）→ None 落既有拒收臂（used-value 期求值，挂账
+///   CALC-SIZE-INTRINSIC，不在本臂）。
+///
+/// 词元扫描按 CSS ident 边界（连字符属 ident 字符，`calc-size`/`font-size`
+/// 不误伤；`--size` 自定义属性形实参拼接属 var 替换期语义，本臂不展开）。
+/// basis 文法细拒面由写面 oracle 持有，本臂只消费文法合法形。
 fn calc_size_definite_sum(value: &str) -> Option<String> {
     let v = value.trim();
     let lower = v.to_ascii_lowercase();
@@ -130,33 +142,75 @@ fn calc_size_definite_sum(value: &str) -> Option<String> {
             _ => {}
         }
     }
-    let sum = inner[split? + 1..].trim();
+    let basis = inner[..split?].trim();
+    let sum = inner[split.unwrap() + 1..].trim();
     if sum.is_empty() {
         return None;
     }
-    // `size` 词元扫描（ident 边界：alnum + '-' + '_'）
+    if !calc_size_sum_has_size_token(sum) {
+        return Some(format!("calc({sum})"));
+    }
+    // sum 含 `size` 词元：definite px basis 代换（spec §8——definite basis
+    // 下 `size` 即 basis、整值 definite）；叶替换交 math 文法通道。
+    // <https://drafts.csswg.org/css-values-5/#calc-size>
+    let basis_px = calc_size_basis_definite_px(basis)?;
+    let patched = replace_size_leaves(&sum.to_ascii_lowercase(), &format!("{}px", basis_px));
+    Some(format!("calc({patched})"))
+}
+
+/// sum `size` 词元扫描（ident 边界：alnum + '-' + '_'）。
+fn calc_size_sum_has_size_token(sum: &str) -> bool {
     let mut ident = String::new();
     for ch in sum.chars() {
         if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
             ident.push(ch);
         } else {
             if ident.eq_ignore_ascii_case("size") {
-                return None;
+                return true;
             }
             ident.clear();
         }
     }
-    if ident.eq_ignore_ascii_case("size") {
+    ident.eq_ignore_ascii_case("size")
+}
+
+/// calc-size() basis definite px 解析（S2a 代换臂基准源）。
+///
+/// - 嵌套 calc-size basis（spec §8 唯一合法函数形 basis）：递归
+///   [`calc_size_definite_sum`]（终止由嵌套深度有界保证），包装串经
+///   math parse + 无上下文求值取 px；% 叶无父长 fail-closed None（%
+///   basis 布局期依容器，挂账 intrinsic 刀）。
+/// - 平实 basis：px 字面直取（`LengthValue::Px`）；其他单位/关键词/负形
+///   fail-closed None——intrinsic 关键词（auto/min/max/fit/stretch/any）
+///   used-value 期求值、非 px 绝对单位换算面本臂未收（FIXME 随
+///   CALC-SIZE-INTRINSIC layout 期刀一并扩展）。
+fn calc_size_basis_definite_px(basis: &str) -> Option<f64> {
+    let lb = basis.to_ascii_lowercase();
+    if single_function_span(&lb, "calc-size").is_some() {
+        let wrapped = calc_size_definite_sum(basis)?;
+        let expr = values::parse_math_function(&wrapped)?;
+        return values::eval_calc(&expr, None).filter(|px| px.is_finite() && *px >= 0.0);
+    }
+    if lb.starts_with('-') {
         return None;
     }
-    Some(format!("calc({sum})"))
+    match values::parse_length(basis) {
+        Some(LengthValue::Px(px)) if px.is_finite() && px >= 0.0 => Some(px),
+        _ => None,
+    }
 }
+
+/// 电池 FACE-MARKER（代码字面 ASCII，b0 剥 face 后 binary 0 命中/b1 1 命中；
+/// HEAD 已含 cs-definite-sizing-slots 旧烙印，本刀判别用独立新串）。
+#[used]
+static CALC_SIZE_S2A_MARKER: &str = "CALCSIZE s2a size-token-basis-subst";
 
 /// calc-size() definite-sum 尺寸槽求值臂（css-values-5 §8 `calc-size()`）。
 ///
 /// 尺寸文法槽（width/height/min/max 变体 + flex-basis）值为 calc-size(...)
-/// 且 sum definite（[`calc_size_definite_sum`]）时经既有长度数学通道求值
-/// 落槽（Calc 形后续由 resolve_computed_style 求值，与 calc() 声明同径）。
+/// 且 sum definite 或 definite px basis 的 `size` 代换形（
+/// [`calc_size_definite_sum`]）时经既有长度数学通道求值落槽（Calc 形后续由
+/// resolve_computed_style 求值，与 calc() 声明同径）。
 /// 非 calc-size 值或 sum indefinite → None（调用方落原生臂/既有拒收）；
 /// 声明无效（求值失败/负值面与既有 sizing 门同口径）→ `Some(false)`。
 /// quirks 通道不参与（calc-size 无 quirks 容差面）。width/height/min/max
@@ -168,7 +222,11 @@ fn apply_calc_size_definite(style: &mut ComputedStyle, property: &str, value: &s
     ) {
         return None;
     }
-    let wrapped = calc_size_definite_sum(value)?;
+    let Some(wrapped) = calc_size_definite_sum(value) else {
+        // css-values-5 §8 S2b：intrinsic/% basis 形（sum 含 `size` 词元且
+        // basis 非 definite px）→ 声明原文承载槽（layout 期 basis→px 解析）。
+        return calc_size_slot_capture(style, property, value);
+    };
     let v = parse_length_or_math(&wrapped)?;
     if !sizing_length_is_valid(&wrapped, &v) {
         return Some(false);
@@ -213,7 +271,411 @@ fn apply_calc_size_definite(style: &mut ComputedStyle, property: &str, value: &s
         "flex-basis" => style.flex_basis = FlexBasisValue::Length(v),
         _ => return None,
     }
+    // k187（css-transitions §starting-of-transitions before-change 端点捕获，
+    // css-values-5 §8 calc-size 插值矩阵）：width/height definite calc-size 形
+    // （sum 无 `size` 词元——`calc-size(any, 50px)` 落 Calc 恒量包裹）补落
+    // **声明原文承载槽**——共享串化器对 definite 形输出解析态 "50px"，
+    // transition 端点捕获塌裸 px 后裸 kw⊕plain 对出 k186 折叠域矩阵（页锚
+    // height [auto]→[calc-size(any,50px)] 与 width 同形 CT 臂 80 案恒终值红
+    // 根）。槽原文使 slot_raw 端点保持 calc-size 形入域折叠；布局 px 已上方
+    // 落槽，calc_size pass 对 definite sum 忽略基解析（expr 无 size 词元）零
+    // 布局漂移；min/max 槽有 gCS resolved 串化消费面（k184 形）与 flex-basis
+    // 不涉动画端点域，维持清位零漂移。
+    if matches!(property, "width" | "height") {
+        let slots = style.calc_size_slots.get_or_insert_with(Box::default);
+        let raw = value.trim().to_ascii_lowercase().into_boxed_str();
+        if property == "width" {
+            slots.width = Some(raw);
+        } else {
+            slots.height = Some(raw);
+        }
+    } else if property == "flex-basis" && flex_basis_intrinsic_raw(value) {
+        // k230（css-flexbox-1 §7.1.1）：裸 intrinsic 关键字 flex-basis 同
+        // width/height 槽形补落承载槽——converter 关键字塌 length(0)
+        // （converter convert_length_to_dimension）零布局信息，解析权交
+        // layout-engine S2b 裸关键字臂（calc_size.rs resolve_slot_px k230）。
+        let slots = style.calc_size_slots.get_or_insert_with(Box::default);
+        slots.flex_basis = Some(value.trim().to_ascii_lowercase().into_boxed_str());
+    } else {
+        clear_calc_size_slot(style, property);
+    }
     Some(true)
+}
+
+/// k230：flex-basis 裸 intrinsic 关键字判定（css-flexbox-1 §7.1.1
+/// `<'flex-basis'> = content | <'width'>`，width 值域含 intrinsic 关键词）。
+/// 仅收整值裸形（`fit-content(<lp>)` 带参形不捕，维持既有拒收零漂移）。
+fn flex_basis_intrinsic_raw(value: &str) -> bool {
+    matches!(
+        value.trim().to_ascii_lowercase().as_str(),
+        "min-content" | "max-content" | "fit-content" | "content"
+    )
+}
+
+/// calc-size 非 definite 值承载槽清位（css-values-5 §8；S2b intrinsic 刀）。
+///
+/// 后声明胜出口径（与上方 anchor_size_slots 清位同构）：物理尺寸槽落
+/// plain/definite 声明时清除对应承载槽——级联按序 apply 多声明，晚到的
+/// plain 值必须废掉早前 calc-size 捕获，否则布局 pass 按陈旧槽覆写。
+fn clear_calc_size_slot(style: &mut ComputedStyle, property: &str) {
+    let Some(slots) = style.calc_size_slots.as_mut() else {
+        return;
+    };
+    match property {
+        "width" => slots.width = None,
+        "height" => slots.height = None,
+        "min-width" => slots.min_width = None,
+        "min-height" => slots.min_height = None,
+        "max-width" => slots.max_width = None,
+        "max-height" => slots.max_height = None,
+        "flex-basis" => slots.flex_basis = None,
+        _ => {}
+    }
+}
+
+/// 电池 FACE-MARKER（代码字面 ASCII，b0 剥 face 后 binary 0 命中/b1 1 命中；
+/// HEAD 已含 cs-definite-sizing-slots 旧烙印，本刀判别用独立新串）。
+#[used]
+static CALC_SIZE_S2B_MARKER: &str = "CALCSIZE-S2 basis-resolve";
+
+/// calc-size() 非 definite 值承载槽捕获（css-values-5 §8 `calc-size()`；
+/// S2b intrinsic 刀——布局期 basis→px 解析的 style-system 半边）。
+///
+/// [`calc_size_definite_sum`] None 落点（intrinsic 关键词/`%`/嵌套
+/// indefinite basis——used-value 期依布局语境求值）且整值单一顶层
+/// `calc-size(basis, sum)` 文法合法形（[`calc_size_args_valid`] 单源复裁，
+/// 非法形 None 落既有拒收零漂移）→ 声明原文（小写 trim）入承载槽并受理
+/// 声明（`Some(true)`）。槽置位不改变尺寸槽声明值（保持级联原样）；
+/// 布局期 calc_size pass 查槽解析 basis→px 后写 taffy 尺寸（与
+/// anchor_size_slots 承载→anchor_pos pass 求值同构）。非 calc-size 形
+///（plain 长度/关键字/var 族）None 落原生臂零漂移。
+/// <https://drafts.csswg.org/css-values-5/#calc-size>
+fn calc_size_slot_capture(style: &mut ComputedStyle, property: &str, value: &str) -> Option<bool> {
+    // 捕获域（S2b v3 收窄 width/height/flex-basis；k184 扩全）：六尺寸槽
+    // ＋flex-basis。min/max-width/height 曾因期望侧 gCS「拒收→级联基」双
+    // 巧合伪通过池（222 形）保拒收——k184 起 interpolate-size 动画消费端
+    // （engine 符号插值串化）与 min/max gCS 承载槽 echo 同步落地，伪通过
+    // 池转真实语义，捕获域与布局期 [`SlotField`] Min/Max 解析域对齐。
+    if !matches!(
+        property,
+        "width" | "height" | "min-width" | "max-width" | "min-height" | "max-height" | "flex-basis"
+    ) {
+        return None;
+    }
+    let v = value.trim();
+    let lower = v.to_ascii_lowercase();
+    let inner = single_function_span(&lower, "calc-size")?;
+    if !calc_size_args_valid(property, inner) {
+        return None;
+    }
+    let raw = lower.into_boxed_str();
+    let slots = style.calc_size_slots.get_or_insert_with(Box::default);
+    match property {
+        "width" => slots.width = Some(raw),
+        "height" => slots.height = Some(raw),
+        "min-width" => slots.min_width = Some(raw),
+        "max-width" => slots.max_width = Some(raw),
+        "min-height" => slots.min_height = Some(raw),
+        "max-height" => slots.max_height = Some(raw),
+        "flex-basis" => slots.flex_basis = Some(raw),
+        _ => return None,
+    }
+    Some(true)
+}
+
+/// calc-size() 结构拆分公开门（css-values-5 §8；S2b layout 期承载槽解析
+/// 消费——与写面 [`calc_size_args_valid`] 同一顶层逗号结构单源）。返回
+/// (basis, sum) 小写 trim 对；非单一顶层函数形 None。
+/// <https://drafts.csswg.org/css-values-5/#calc-size>
+pub fn calc_size_parts(value: &str) -> Option<(String, String)> {
+    let v = value.trim();
+    let lower = v.to_ascii_lowercase();
+    let inner = single_function_span(&lower, "calc-size")?;
+    let args = super::apply_advanced::split_top_level_commas(inner)?;
+    if args.len() != 2 {
+        return None;
+    }
+    Some((args[0].trim().to_string(), args[1].trim().to_string()))
+}
+
+/// calc-size sum `size` 叶代换公开门（css-values-5 §8——definite basis 下
+/// `size` 即 basis px；S2b layout 期 sum 求值消费，ident 边界同文法门
+/// [`replace_size_leaves`] 单源）。
+pub fn calc_size_substitute_size(sum: &str, basis_px: f64) -> String {
+    replace_size_leaves(&sum.to_ascii_lowercase(), &format!("{}px", basis_px))
+}
+
+/// 刀 CALC-SIZE-GRAMMAR 电池 A/B 烙印（b0 剥 face 时随父版消失；零引用，
+/// `#[used]` 保证 rodata 携带，勿 deref）——函数符号会被 release 内联抹除，
+/// 电池判别只认代码字面 ASCII（MATHFN_FACE_MARKER 先例）。
+#[used]
+static CALCSIZE_FACE_MARKER: &str = "CALCSIZE grammar-gate";
+
+/// calc-size 写面文法门（css-values-5 §8 `calc-size()`，tentative）：尺寸槽
+/// 值含 `calc-size(` 调用时给出整值裁决，None = 非本门域回落既有通道。
+///
+/// (1) 整值单一顶层 `calc-size(<basis>, <sum>)` 形 → basis/sum 文法裁决
+///（[`calc_size_args_valid`]）；(2) 其余形——calc()/min()/progress() 等数学
+/// 函数内嵌 calc-size、多跨度、括号残缺——整拒（§8 calc-size() 不得用于
+/// 数学函数内，唯一函数形嵌套位是 basis）。此前该族经
+/// [`value_has_unimplemented_function`]（calc-size 不在实现函数名单 → 放行）
+/// 与 math 门 substitution 豁免（needle 含 `calc-size(`）双通道原文透传
+/// store（calc-size-parsing invalid 面 53 形 store 回显即 Fail）。位于
+/// 白名单检查之前——height/min-*/block-size/inline-size/flex-basis 等表外
+/// 尺寸槽同收口。替换函数族（var()/env()/attr()）与 random 族形不入本门
+///（computed 期替换重裁/自有文法门，counter 臂同口径）。
+/// <https://drafts.csswg.org/css-values-5/#calc-size>
+fn calc_size_decl_gate(property: &str, value: &str) -> Option<bool> {
+    if !matches!(
+        property,
+        "width"
+            | "height"
+            | "min-width"
+            | "max-width"
+            | "min-height"
+            | "max-height"
+            | "block-size"
+            | "inline-size"
+            | "min-block-size"
+            | "min-inline-size"
+            | "max-block-size"
+            | "max-inline-size"
+            | "flex-basis"
+    ) {
+        return None;
+    }
+    let v = value.trim();
+    let lower = v.to_ascii_lowercase();
+    // 替换函数族/random 族形放行——parse 树不可达或自有文法门（counter 臂口径）
+    if ["var(", "env(", "attr(", "random(", "random-item("]
+        .iter()
+        .any(|n| lower.contains(n))
+    {
+        return None;
+    }
+    if !contains_function_call(&lower, "calc-size") {
+        return None;
+    }
+    // 单一顶层函数形 → 文法裁决；其余形（数学函数内嵌/多跨度/括号残缺）整拒
+    let Some(inner) = single_function_span(&lower, "calc-size") else {
+        return Some(false);
+    };
+    Some(calc_size_args_valid(property, inner))
+}
+
+/// calc-size 文法裁决公开门（CSS.supports/`@supports` 前置门单源直通——与
+/// 写面 [`validate_decl_value`] calc-size 分派同一解析单点）。`Some(verdict)`
+/// = 文法域内裁决；`None` = 非尺寸槽/无 calc-size 调用/替换函数族
+///（var()/env()/attr()/random()）域，调用方回落通用通道（零漂移）。
+///
+/// 驱动：interpolation-testcommon 每 test 以 `CSS.supports(prop, from/to)`
+/// 前置门——不定形（sum 含 `size` 词元/keyword basis）需 layout 期 used
+/// size 求值，apply oracle fail-closed 恒拒 → supports 假阴性，calc-size
+/// 插值页 support 断言桶（assert_true: 'from' value should be supported）
+/// 根因。支持性是解析层判定，与求值可达性分离（css-values-5 §8 文法）。
+/// <https://drafts.csswg.org/css-values-5/#calc-size>
+pub fn calc_size_decl_supports_verdict(property: &str, value: &str) -> Option<bool> {
+    calc_size_decl_gate(property, value)
+}
+
+/// calc-size() 双参文法：恰一组顶层逗号双参（0/2+ 参、空段拒）+ basis/sum
+/// 各自文法（css-values-5 §8 `calc-size(<calc-size-basis>, <calc-size-sum>)`）。
+fn calc_size_args_valid(prop: &str, inner: &str) -> bool {
+    match super::apply_advanced::split_top_level_commas(inner) {
+        Some(args) if args.len() == 2 => {
+            let basis = args[0].trim();
+            let sum = args[1].trim();
+            calc_size_basis_valid(prop, basis) && calc_size_sum_valid(prop, basis, sum)
+        }
+        _ => false,
+    }
+}
+
+/// calc-size() basis 文法（css-values-5 §8 `<calc-size-basis>`）：sizing
+/// 关键词集 `auto | min-content | max-content | fit-content | stretch | any`
+///（flex-basis 槽加 `content`——css-flexbox-1 §flex-basis-property）∪
+/// `<length-percentage [0,∞]>`（负值拒；裸数形拒——`calc-size(0, …)` 语料）
+/// ∪ 嵌套 calc-size()（唯一合法函数形 basis，递归同门）。math 函数
+///（min(30px, 2em)）非 basis 文法。
+/// https://drafts.csswg.org/css-flexbox-1/#flex-basis-property
+fn calc_size_basis_valid(prop: &str, basis: &str) -> bool {
+    let lb = basis.to_ascii_lowercase();
+    if matches!(
+        lb.as_str(),
+        "auto" | "min-content" | "max-content" | "fit-content" | "stretch" | "any"
+    ) || (prop == "flex-basis" && lb == "content")
+    {
+        return true;
+    }
+    if let Some(inner) = single_function_span(&lb, "calc-size") {
+        return calc_size_args_valid(prop, inner);
+    }
+    calc_size_length_percentage_valid(&lb)
+}
+
+/// `<length-percentage [0,∞]>` 字面：负值拒（[0,∞] 域）、数字段后须有非空
+/// 单位尾（裸数形拒——basis 文法无数形）、单位合法性交 [`values::parse_length`]。
+fn calc_size_length_percentage_valid(lb: &str) -> bool {
+    if lb.starts_with('-') {
+        return false;
+    }
+    let bytes = lb.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
+        i += 1;
+    }
+    if i == 0 || i == bytes.len() {
+        return false;
+    }
+    values::parse_length(lb).is_some()
+}
+
+/// calc-size() sum 文法（css-values-5 §8 `<calc-size-sum>`）：
+///
+/// - 裸 ident：仅 `size` 关键词可——且 basis 非 `any`、max-* 槽 basis=auto
+///   时拒（§8 size 关键词注记：`any` basis 无自身尺寸可引；max-* 槽 auto
+///   basis + size 自引成环，calc-size-parsing `max-*: calc-size(auto, size)`
+///   语料）；其余裸关键词（fit-content 等）拒；
+/// - 裸数形拒（`calc-size(0px, 0)` 语料）；
+/// - 嵌套 calc-size 拒（唯一函数形位是 basis）；
+/// - 含 `size` 词叶：`size`→`1px` 叶替换后交 [`values::parse_math_function`]
+///   全序列文法（型别消解由 size 上下文规则承担——`sign(size) * size` 形，
+///   MATHFN 刀起 sign 收长度叶）；
+/// - 其余：math 文法直裁（`30px`/`25em`/`40%`/`min(30px, 2em)`/`30% + 50px` 形）。
+fn calc_size_sum_valid(prop: &str, basis: &str, sum: &str) -> bool {
+    let ls = sum.to_ascii_lowercase();
+    let lb = basis.to_ascii_lowercase();
+    if ls.is_empty() {
+        return false;
+    }
+    // 裸 ident 叶：纯字母/连字符串（含数字即非 ident，`10px` 不入此臂）
+    let is_ident_leaf = ls.chars().all(|c| c.is_ascii_alphabetic() || c == '-');
+    if is_ident_leaf {
+        if ls != "size" {
+            return false;
+        }
+        return lb != "any" && !(lb == "auto" && calc_size_is_max_slot(prop));
+    }
+    if ls.parse::<f64>().is_ok() {
+        return false;
+    }
+    if contains_function_call(&ls, "calc-size") {
+        return false;
+    }
+    if contains_ident(&ls, "size") {
+        if lb == "any" || (lb == "auto" && calc_size_is_max_slot(prop)) {
+            return false;
+        }
+        // calc() 包裹代裁（parse_math_function 无裸表达式模式——sum 本身即
+        // calc-sum 裸式，包裹后语法等价）
+        let patched = replace_size_leaves(&ls, "1px");
+        return values::parse_math_function(&format!("calc({patched})")).is_some();
+    }
+    values::parse_math_function(&format!("calc({sum})")).is_some()
+}
+
+/// max-* 尺寸槽族（size 关键词上下文规则的 max 面，含逻辑变体）。
+fn calc_size_is_max_slot(prop: &str) -> bool {
+    matches!(prop, "max-width" | "max-height" | "max-block-size" | "max-inline-size")
+}
+
+/// ident 边界 `size` 叶替换为 `repl`（sum 序列文法代裁）：ident 连段
+///（字母开头，alnum/-/_）整体提取——`font-size`/`min-size` 不误伤；
+/// 数字段（`10px`/`2.5e2`）原样保留。写面文法门传 `1px`（型别代裁），
+/// S2a 代换臂传 basis px（语义代换，css-values-5 §8 definite basis）。
+fn replace_size_leaves(lower: &str, repl: &str) -> String {
+    let bytes = lower.as_bytes();
+    let mut out = String::with_capacity(lower.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let c = bytes[i];
+        if c.is_ascii_alphabetic() {
+            let start = i;
+            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'-' || bytes[i] == b'_') {
+                i += 1;
+            }
+            if &lower[start..i] == "size" {
+                out.push_str(repl);
+            } else {
+                out.push_str(&lower[start..i]);
+            }
+        } else {
+            out.push(c as char);
+            i += 1;
+        }
+    }
+    out
+}
+
+/// 值内是否存在 `name` 裸 ident 叶（ident 边界双侧——前随/后随字母/数字/
+/// -/_ 的命中属更长 ident，`min-content` 内 `content`/`font-size` 内 `size`
+/// 不误伤）。调用方 ci 前提传 lower。
+fn contains_ident(lower: &str, name: &str) -> bool {
+    let nb = name.as_bytes();
+    let bytes = lower.as_bytes();
+    if bytes.len() < nb.len() {
+        return false;
+    }
+    let ident_byte = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
+    for i in 0..=(bytes.len() - nb.len()) {
+        if &bytes[i..i + nb.len()] != nb {
+            continue;
+        }
+        if (i > 0 && ident_byte(bytes[i - 1])) || (i + nb.len() < bytes.len() && ident_byte(bytes[i + nb.len()])) {
+            continue;
+        }
+        return true;
+    }
+    false
+}
+
+/// 值内是否存在 `name(` 函数调用（调用方 ci 前提传 lower；ident 边界——
+/// 前随字母/数字/-/_ 的命中属更长 ident，`foo-calc-size(` 不误伤，
+/// [`random_item_calls_valid`] 同款边界扫描）。
+fn contains_function_call(lower: &str, name: &str) -> bool {
+    let needle = format!("{name}(");
+    let nb = needle.as_bytes();
+    let bytes = lower.as_bytes();
+    if bytes.len() < nb.len() {
+        return false;
+    }
+    for i in 0..=(bytes.len() - nb.len()) {
+        if &bytes[i..i + nb.len()] != nb {
+            continue;
+        }
+        if i > 0 && (bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'-' || bytes[i - 1] == b'_') {
+            continue;
+        }
+        return true;
+    }
+    false
+}
+
+/// 值整体是否单一 `name(...)` 函数跨度：前缀名匹配 + 括号配平 + 闭括号后
+/// 无残余（多跨度 `fn(…) fn(…)`/尾 token 拒）。返回括号内 inner 文本切片。
+fn single_function_span<'a>(lower: &'a str, name: &str) -> Option<&'a str> {
+    let prefix = format!("{name}(");
+    let rest = lower.strip_prefix(&prefix)?;
+    let open = prefix.len() - 1;
+    let bytes = lower.as_bytes();
+    let mut depth = 1usize;
+    for j in open + 1..bytes.len() {
+        match bytes[j] {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    // 闭括号后残余 → 非单一函数形（括号内 inner 止于配平位）
+                    if !rest[j - open..].trim().is_empty() {
+                        return None;
+                    }
+                    return Some(&rest[..j - open - 1]);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// 将属性字符串值设置到 ComputedStyle 的对应字段（非 quirks mode）。
@@ -273,7 +735,8 @@ pub fn apply_property_value_with_quirks(
 
     // css-values-5 §calc-size(): sizing 槽 definite-sum 求值臂——width/height/
     // min/max/flex-basis 值 calc-size(basis, definite-sum) 经 calc() 通道求值
-    // 落槽；sum 含 `size` 词元（intrinsic 依赖）→ None 落原生臂/既有拒收。
+    // 落槽；sum 含 `size` 词元时 definite px basis 代换（S2a），intrinsic/%
+    // basis（used-value 期求值）→ None 落原生臂/既有拒收。
     if let Some(applied) = apply_calc_size_definite(style, property, value) {
         return applied;
     }
@@ -360,10 +823,22 @@ pub fn apply_property_value_with_quirks(
                 if !sizing_length_is_valid(value, &v) {
                     return false;
                 }
-                style.width = v;
+                // k203（css-sizing-3 §5.2）：裸 `fit-content` 保留公式语义——R5508
+                // min/max-width 同构全域化到 width 槽。fit-content = min(W_max,
+                // max(W_min, stretch-fit))，MaxContent 别名（R1018 parser）丢 avail cap
+                // 与 W_min 地板（keyword-sizes 各页 width:fit-content 行
+                // got=纯 max-content+frame 实证）。映射 FitContent(100%)＝
+                // fit-content(stretch-fit)，sizing pass fit 公式臂按 CB 解析。vertical
+                // 书写下 width 是块轴别名（R5508 块轴镜像同注）——保持别名不动挂账。
+                style.width = if style.writing_mode.is_vertical_block_flow() {
+                    v
+                } else {
+                    map_bare_fit_content_avail(value, v)
+                };
                 if let Some(slots) = style.anchor_size_slots.as_mut() {
                     slots.width = None;
                 }
+                clear_calc_size_slot(style, "width");
                 return true;
             }
         }
@@ -381,6 +856,7 @@ pub fn apply_property_value_with_quirks(
                 if let Some(slots) = style.anchor_size_slots.as_mut() {
                     slots.height = None;
                 }
+                clear_calc_size_slot(style, "height");
                 return true;
             }
         }
@@ -438,7 +914,8 @@ pub fn apply_property_value_with_quirks(
                 if style.writing_mode.is_vertical_block_flow() {
                     style.min_width = v;
                 } else {
-                    style.min_height = v;
+                    // R5508 k184：块轴镜像（min-height 臂注）。
+                    style.min_height = map_bare_fit_content_avail(value, v);
                 }
                 return true;
             }
@@ -480,7 +957,8 @@ pub fn apply_property_value_with_quirks(
                 if style.writing_mode.is_vertical_block_flow() {
                     style.max_width = v;
                 } else {
-                    style.max_height = v;
+                    // R5508 k184：块轴镜像（min-height 臂注）。
+                    style.max_height = map_bare_fit_content_avail(value, v);
                 }
                 return true;
             }
@@ -499,6 +977,7 @@ pub fn apply_property_value_with_quirks(
                 if let Some(slots) = style.anchor_size_slots.as_mut() {
                     slots.min_width = None;
                 }
+                clear_calc_size_slot(style, "min-width");
                 return true;
             }
         }
@@ -512,10 +991,16 @@ pub fn apply_property_value_with_quirks(
                 if !sizing_length_is_valid(value, &v) {
                     return false;
                 }
-                style.min_height = v;
+                // R5508 k184：块轴镜像补齐——裸 fit-content 同映射 FitContent(100%)
+                //（§5.2 fit-content = min(max-content, max(min-content, stretch-fit))，
+                // MaxContent 别名丢 fit 语义且 gCS 回显歧义；块轴各消费桶
+                //（content_kw/converter R5508 臂/tree.rs 传送值门）已含 FitContent，
+                // 与 MaxContent 同桶等价）。
+                style.min_height = map_bare_fit_content_avail(value, v);
                 if let Some(slots) = style.anchor_size_slots.as_mut() {
                     slots.min_height = None;
                 }
+                clear_calc_size_slot(style, "min-height");
                 return true;
             }
         }
@@ -525,6 +1010,7 @@ pub fn apply_property_value_with_quirks(
                 if let Some(slots) = style.anchor_size_slots.as_mut() {
                     slots.max_width = None;
                 }
+                clear_calc_size_slot(style, "max-width");
                 return true;
             }
             // css-anchor-position-1 §4 anchor-size()：尺寸槽原文承载（同 width 臂）。
@@ -540,6 +1026,7 @@ pub fn apply_property_value_with_quirks(
                 if let Some(slots) = style.anchor_size_slots.as_mut() {
                     slots.max_width = None;
                 }
+                clear_calc_size_slot(style, "max-width");
                 return true;
             }
         }
@@ -549,6 +1036,7 @@ pub fn apply_property_value_with_quirks(
                 if let Some(slots) = style.anchor_size_slots.as_mut() {
                     slots.max_height = None;
                 }
+                clear_calc_size_slot(style, "max-height");
                 return true;
             }
             // css-anchor-position-1 §4 anchor-size()：尺寸槽原文承载（同 width 臂）。
@@ -560,10 +1048,12 @@ pub fn apply_property_value_with_quirks(
                 if !sizing_length_is_valid(value, &v) {
                     return false;
                 }
-                style.max_height = v;
+                // R5508 k184：块轴镜像（同 min-height 臂注）。
+                style.max_height = map_bare_fit_content_avail(value, v);
                 if let Some(slots) = style.anchor_size_slots.as_mut() {
                     slots.max_height = None;
                 }
+                clear_calc_size_slot(style, "max-height");
                 return true;
             }
         }
@@ -873,7 +1363,7 @@ pub fn apply_property_value_with_quirks(
             // 单位按父级字体解析，合成期 style.font_size 已继承父值）。域检查
             // 为 computed clamp 语义（css-fonts-4：calc 形值域 clamp——语料
             // `calc(0)` valid、computed 1）。
-            if let Some(n) = eval_font_slot_math_number(value, font_slot_font_px(style)) {
+            if let Some(n) = eval_font_slot_math_number(value, font_slot_font_px(style), sibling) {
                 style.font_weight = FontWeightValue::Absolute(n.clamp(1.0, 1000.0).round() as u16);
                 return true;
             }
@@ -894,7 +1384,18 @@ pub fn apply_property_value_with_quirks(
             }
         }
         "line-height" => {
-            if let Some(v) = parse_line_height(value) {
+            // math 函数形按元素**自身** font-size 解析（k181：font-computed.html
+            // `calc(120% + 1.2em)` lh 位 ~77 案）——line-height 百分比与 em 以
+            // 元素自身字号为基准（css-fonts-4 §font-prop / css-inline-3
+            // §line-height computed：percentage → length 乘元素字号），非 font
+            // 槽 parent_font_size 口径。font 简写展开 size 先于 lh 落槽，此处
+            // 读 style.font_size 即简写新值；存解析后 Px 保 gCS line-height 与
+            // font 简写序列化经共享 line_height_str 自洽（canonical + 往返）。
+            let own_px = match style.font_size {
+                LengthValue::Px(v) => v,
+                _ => font_slot_font_px(style),
+            };
+            if let Some(v) = parse_line_height_with_font(value, Some(own_px)) {
                 style.line_height = v;
                 return true;
             }
@@ -1094,6 +1595,25 @@ pub fn apply_property_value_with_quirks(
         "word-break" => {
             if let Some(v) = parse_word_break(value) {
                 style.word_break = v;
+                return true;
+            }
+        }
+        // CSS Text 断字族 applier 臂（wptfyi-css 刀 TEXT-INTERP 注册面）。
+        "text-justify" => {
+            if let Some(v) = parse_text_justify(value) {
+                style.text_justify = v;
+                return true;
+            }
+        }
+        "hyphenate-limit-chars" => {
+            if let Some(v) = parse_hyphenate_limit_chars(value) {
+                style.hyphenate_limit_chars = v;
+                return true;
+            }
+        }
+        "hyphenate-character" => {
+            if let Some(v) = parse_hyphenate_character(value) {
+                style.hyphenate_character = v;
                 return true;
             }
         }
@@ -1300,6 +1820,16 @@ pub fn apply_property_value_with_quirks(
         "flex-basis" => {
             if let Some(v) = parse_flex_basis(value) {
                 style.flex_basis = v;
+                // k230（css-flexbox-1 §7.1.1）：裸 intrinsic 关键字 flex-basis
+                // 捕获承载槽（converter 关键字塌 length(0) 零布局信息，S2b
+                // 裸关键字臂解析）；其余形保持清位（后声明胜出与 width/height
+                // 槽同构）。
+                if flex_basis_intrinsic_raw(value) {
+                    let slots = style.calc_size_slots.get_or_insert_with(Box::default);
+                    slots.flex_basis = Some(value.trim().to_ascii_lowercase().into_boxed_str());
+                } else {
+                    clear_calc_size_slot(style, "flex-basis");
+                }
                 return true;
             }
         }
@@ -1341,8 +1871,139 @@ pub fn apply_property_value_with_quirks(
             // calc(2 * sibling-count())` 形态驱动）。型别须整体 <number>，
             // 求值四舍五入取整 + i32 clamp（与 parse_z_index 同口径）。
             // https://drafts.csswg.org/css-values-4/#calc-type-checking
-            if let Some(v) = super::parse::eval_int_math_value(value, sibling) {
+            if let Some(v) =
+                super::parse::eval_int_math_value(value, sibling, Some(super::apply_advanced::own_font_size_px(style)))
+            {
                 style.order = v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+                return true;
+            }
+        }
+        // css-math-3 §math-depth：`auto-add | add( <integer> ) | <integer>`。
+        // computed 存父链解析后整数；auto-add 在父链基 0 时求值等价 0（本引擎
+        // 不建 math 排版上下文，统一取父链基）。random() 替换产物 `add(N)`
+        //（CSS Values 5 §9.4 路径 B 级联全替换形）经 add() 剥壳直达 <integer>
+        // 解析。Inherited: yes。
+        // <https://drafts.csswg.org/css-math-3/#propdef-math-depth>
+        "math-depth" => {
+            if value.eq_ignore_ascii_case("auto-add") {
+                style.math_depth = 0;
+                return true;
+            }
+            let add_inner = value
+                .strip_prefix("add(")
+                .and_then(|s| s.strip_suffix(')'))
+                .map(str::trim);
+            if let Some(v) = add_inner
+                .and_then(|s| s.parse::<i64>().ok())
+                .or_else(|| value.trim().parse::<i64>().ok())
+            {
+                style.math_depth = v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+                return true;
+            }
+            // <integer> 文法位接受顶层数学函数（CSS Values 4 §10.5 型别表，与
+            // order 臂同口径：eval_int_math_value 四舍五入取整 + i32 clamp）。
+            // https://drafts.csswg.org/css-values-4/#calc-type-checking
+            if let Some(v) =
+                super::parse::eval_int_math_value(value, sibling, Some(super::apply_advanced::own_font_size_px(style)))
+            {
+                style.math_depth = v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+                return true;
+            }
+        }
+        // css-view-transitions-1 §view-transition-name-prop：`none | <custom-ident>`，
+        // Inherited: no。ident() 求值（CSS Values 5 §ident：<ident-arg>+ 拼接，
+        // 详见 property::ident 模块）——random() 替换产物（§9.4 路 B 级联全替换形
+        // `ident("myident" N)`）直达本臂；非 <ident-arg>+ 形 computed 无效 →
+        // IACVT（声明丢 → gCS 'none'）。
+        // <https://drafts.csswg.org/css-view-transitions/#view-transition-name-prop>
+        // <https://drafts.csswg.org/css-values-5/#ident>
+        "view-transition-name" => {
+            if value.eq_ignore_ascii_case("none") {
+                style.view_transition_name = "none".to_string();
+                return true;
+            }
+            if let Some(inner) = super::ident::ident_call_outer_args(value) {
+                return match super::ident::eval_ident_concat(
+                    inner,
+                    sibling,
+                    Some(super::apply_advanced::own_font_size_px(style)),
+                ) {
+                    Some(id) => {
+                        style.view_transition_name = id;
+                        true
+                    }
+                    None => false,
+                };
+            }
+            // 裸 <custom-ident>（含 dashed-ident；all-prop-revert-layer:360
+            // `--foo` 声明落此臂）＋serialize 自产转义形（round-trip 链二次
+            // 赋值 `\\33 myident`，存原样再序列化恒等）。
+            let tv = value.trim();
+            if super::ident::is_custom_ident_token(tv) || super::ident::is_serialized_ident_form(tv) {
+                style.view_transition_name = tv.to_string();
+                return true;
+            }
+        }
+        "font-palette" => {
+            // css-fonts-4 §font-palette-prop：`normal | light | dark |
+            // <dashed-ident> | palette-mix(...)`（css-fonts 语料文法面实证；
+            // <string> 形语料零钉形 FIXME）。
+            // <https://drafts.csswg.org/css-fonts-4/#font-palette-prop>
+            // 替换函数形直放行（不落字段）：random() % 叶替换产物含 random
+            // 词（§9.3 fixed-echo 保留形）→ oracle SENTINEL 裁决放行 → 级联
+            // 存活 → random_computed 表挂载通路保持（gCS :390 表查询前置直读，
+            // 字段态无关）。FIXME: 继承链子元素字段态域外语料零消费。
+            if value_has_substitution_function(value) {
+                return true;
+            }
+            let tv = value.trim();
+            let lower = tv.to_ascii_lowercase();
+            if lower == "normal" || lower == "light" || lower == "dark" {
+                style.font_palette = lower;
+                return true;
+            }
+            if super::ident::is_custom_ident_token(tv) {
+                // <dashed-ident>（css-fonts font-palette-26 `--MyPalette` 形；
+                // all-prop 展开裸 `--foo` 同臂）。
+                style.font_palette = tv.to_string();
+                return true;
+            }
+            if lower.starts_with("palette-mix(") {
+                // palette-mix 外壳原文承载＋单层 calc(<percentage> *
+                // <number>) 折叠（random() 整数叶替换产物 `calc(90% * 1)`
+                // → 页期望展开形 '90%'）。
+                style.font_palette = fold_palette_mix_percent_calc(tv);
+                return true;
+            }
+        }
+        "animation-timeline" => {
+            // css-scroll-animations-1 §animation-timeline：`auto | none |
+            // <dashed-ident> | scroll(...) | view(...)`（单值语法；view() 内
+            // view-timeline-inset 两长度形语料实证 `view(10px 30px)`）。
+            // <https://drafts.csswg.org/css-scroll-animations-1/#animation-timeline>
+            // 替换函数形直放行（不落字段）：random() 长度叶替换产物已无
+            // random 词（min>=max draw=min 钳制／min<max 浮点直求值）→ 路 B
+            // 落级联；防御放行保持与 font-palette 臂同构（% 叶保留形若未来
+            // 语料出现，表挂载通路不受字段态影响）。
+            if value_has_substitution_function(value) {
+                return true;
+            }
+            let tv = value.trim();
+            let lower = tv.to_ascii_lowercase();
+            if lower == "auto" || lower == "none" {
+                style.animation_timeline = lower;
+                return true;
+            }
+            if super::ident::is_custom_ident_token(tv) {
+                // <dashed-ident>（scroll-timeline-name/view-timeline-name
+                // 引用形；all-prop 展开裸 `--foo` 同臂）。
+                style.animation_timeline = tv.to_string();
+                return true;
+            }
+            if lower.starts_with("scroll(") || lower.starts_with("view(") {
+                // scroll()/view() 外壳原文承载（长度叶已由替换站直求值，
+                // 无 % 叶——零折叠需求，原文即页期望串化形）。
+                style.animation_timeline = tv.to_string();
                 return true;
             }
         }
@@ -1413,7 +2074,9 @@ pub fn apply_property_value_with_quirks(
             // sibling ctx 注入：sibling-index()/sibling-count() 树随元素真值
             // 求值（tree-counting 页 zIndex '2' 断言驱动）；None = 探测路径
             // （哨兵由调用方注入）。
-            if let Some(v) = parse_z_index_with_sibling(value, sibling) {
+            if let Some(v) =
+                parse_z_index_with_sibling(value, sibling, Some(super::apply_advanced::own_font_size_px(style)))
+            {
                 style.z_index = v;
                 return true;
             }
@@ -1485,22 +2148,41 @@ pub fn apply_property_value_with_quirks(
             if v.eq_ignore_ascii_case("auto") {
                 style.aspect_ratio = None;
                 style.aspect_ratio_auto = true;
+                style.aspect_ratio_wh = None;
                 return true;
             }
             // https://drafts.csswg.org/css-sizing-4/#aspect-ratio
-            // CSS Aspect Ratio §3：`auto <ratio>` 组合语法。R2440：建模 auto flag——
-            // `auto` 优先 replaced 元素固有比，`<ratio>` 仅 fallback（apply_replaced_element_sizing
-            // 据 auto + img_intrinsic_sizes 覆盖为固有比）。剥 auto 前缀（须为独立 token）。
-            let (ratio_str, has_auto): (&str, bool) = if v.len() >= 5
-                && v.as_bytes()[..4].eq_ignore_ascii_case(b"auto")
-                && v.as_bytes()[4].is_ascii_whitespace()
+            // CSS Aspect Ratio §3：`[ auto || <ratio> ]` 组合语法（`||` 序自由、
+            // 各至多一）。R2440：建模 auto flag——`auto` 优先 replaced 元素固有比，
+            // `<ratio>` 仅 fallback（apply_replaced_element_sizing 据 auto +
+            // img_intrinsic_sizes 覆盖为固有比）。剥 auto 位（首/尾独立 token，
+            // ASCII ci）。刀 k209（wptfyi-css）：旧仅剥前缀使 "0 auto"/"16 auto"
+            // 拒收（aspect-ratio-valid/computed 页 assert_true/assert_not_equals
+            // 门 2F）。
+            let mut ratio_str = v;
+            let mut has_auto = false;
+            if ratio_str.len() >= 5
+                && ratio_str.as_bytes()[..4].eq_ignore_ascii_case(b"auto")
+                && ratio_str.as_bytes()[4].is_ascii_whitespace()
             {
-                (v[4..].trim(), true)
-            } else {
-                (v, false)
-            };
-            // 支持 "16 / 9" 或单个数值
-            let ratio: f32 = if let Some(slash_pos) = ratio_str.find('/') {
+                ratio_str = ratio_str[4..].trim();
+                has_auto = true;
+            }
+            {
+                let b = ratio_str.as_bytes();
+                let n = b.len();
+                if n >= 5 && b[n - 4..].eq_ignore_ascii_case(b"auto") && b[n - 5].is_ascii_whitespace() {
+                    if has_auto {
+                        // 双 auto（`auto … auto`）超 `||` 组合各至多一上限，拒收。
+                        return false;
+                    }
+                    ratio_str = ratio_str[..n - 4].trim_end();
+                    has_auto = true;
+                }
+            }
+            // 支持 "16 / 9" 或单个数值；分量原形 (w, h) 随合并值一并存储
+            //（kc5r100 刀 β：串化保形 `3 / 9`，见 aspect_ratio_wh 文档）。
+            let (w, h): (f32, f32) = if let Some(slash_pos) = ratio_str.find('/') {
                 let w: f32 = match ratio_str[..slash_pos].trim().parse() {
                     Ok(v) => v,
                     Err(_) => return false,
@@ -1509,24 +2191,38 @@ pub fn apply_property_value_with_quirks(
                     Ok(v) => v,
                     Err(_) => return false,
                 };
-                if !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0 {
-                    // R3797：w==0 退化比（aspect-ratio:0/1，csswg #4572）——transferred
-                    // height = width/0 = inf，taffy 全链 NaN 污染（zero-or-infinity-001：
-                    // 红盒 100×inf，绿方块 y=NaN 不绘制）。css-sizing-4 §4.2 退化比按
-                    // 无 ratio 处理（content-based sizing）——解析拒绝 = aspect_ratio None。
+                if !w.is_finite() || !h.is_finite() || w < 0.0 || h < 0.0 {
+                    // 负值（`<number [0,∞]>` 语法拒负）与 inf/NaN（css-values-4
+                    // inf/-inf/NaN 仅 math function 内合法，裸 token 无效）拒收。
                     return false;
                 }
-                w / h
+                (w, h)
             } else {
-                match ratio_str.parse() {
-                    Ok(v) => v,
-                    Err(_) => return false,
+                match ratio_str.parse::<f32>() {
+                    Ok(v) if v.is_finite() && v >= 0.0 => (v, 1.0),
+                    _ => return false,
                 }
             };
-            if !ratio.is_finite() || ratio < 0.0 {
-                return false;
+            if w == 0.0 || h == 0.0 {
+                // 刀 k177 勘形（css-values-4 §combine-ratio note + css-sizing-4
+                // §4.2）：零分量退化比是**合法语法**（`<number [0,∞]>` 含 0），
+                // 仅禁插值——解析拒绝使 CSS.supports('aspect-ratio','1 / 0') 恒
+                // false（interpolation-testcommon `from [1 / 0]` assert_true 前置
+                // 门全灭，21 键勘形）。受理落 no-ratio 槽：R3797 防线（taffy
+                // transferred NaN/∞ 污染，zero-or-infinity-001）保留——None =
+                // content-based sizing。刀 k209 修订（css-sizing-4 computed 值 +
+                // aspect-ratio-computed 语料 4F）：**wh 槽保分量原形**——computed
+                // 值串化 "0 / 9"/"auto 0 / 1"（旧 k177 落 None 使 gCS 折叠
+                // 'auto'）；布局槽 aspect_ratio 不变，串化面独立。
+                // 单数 0 形（"0"/"0 auto"）同归退化槽（旧落 Some(0.0) 同触
+                // R3797 污染面，统一收口）。
+                style.aspect_ratio = None;
+                style.aspect_ratio_wh = Some((w, h));
+                style.aspect_ratio_auto = has_auto;
+                return true;
             }
-            style.aspect_ratio = Some(ratio);
+            style.aspect_ratio = Some(w / h);
+            style.aspect_ratio_wh = Some((w, h));
             style.aspect_ratio_auto = has_auto;
             return true;
         }
@@ -1634,6 +2330,21 @@ pub fn apply_property_value_with_quirks(
                 style.row_gap = v;
                 return true;
             }
+        }
+        // G1A marker（电池 FM 门）＋interpolate-size 计算值存储站
+        // （css-values-5 §interpolate-size：`numeric-only | allow-keywords`）：
+        // 写面文法门 validate 臂已拒 invalid 形，此处存计算值供 gCS 回读；
+        // Inherited: yes（隐式继承臂在 inheritance.rs，显式 inherit/unset 在
+        // inherit.rs——k182 刀接线）。动画插值消费未接线——FIXME: 随
+        // S2-symbolic/K-B 接通道。
+        // https://drafts.csswg.org/css-values-5/#interpolate-size
+        "interpolate-size" => {
+            style.interpolate_size = if value.trim().eq_ignore_ascii_case("allow-keywords") {
+                super::computed_style::InterpolateSize::AllowKeywords
+            } else {
+                super::computed_style::InterpolateSize::NumericOnly
+            };
+            return true;
         }
         _ => {
             // 高级属性委托给 apply_advanced 模块
@@ -1928,13 +2639,20 @@ pub(crate) fn font_slot_font_px(style: &ComputedStyle) -> f64 {
 /// font 槽数学形 eval：<number> 型别门 + 父级字体基准（css-values-4 §10.5
 /// calc-containing + css-properties-values-api #dependency-cycles-via-relative-units
 /// ——font-* 属性的 font 相对单位按父元素字体解析，font-property-unit-cycles
-/// 30 腿驱动）。
-pub(crate) fn eval_font_slot_math_number(value: &str, font_size: f64) -> Option<f64> {
+/// 30 腿驱动）。`sibling`（k241，css-values-5 §tree-counting）：tree-counting
+/// 叶（`calc(10 * sibling-count())` font-weight 位）随元素兄弟序求值，None
+/// fail-closed 与全 ctx 消费方同口径。
+pub(crate) fn eval_font_slot_math_number(value: &str, font_size: f64, sibling: Option<(u64, u64)>) -> Option<f64> {
     let expr = values::parse_math_function(value.trim())?;
     if !values::calc_expr_is_number(&expr) {
         return None;
     }
-    values::eval_calc_with_context(&expr, &super::parse::font_slot_calc_context(font_size))
+    let mut ctx = super::parse::font_slot_calc_context(font_size);
+    if let Some((ordinal, count)) = sibling {
+        ctx.sibling_ordinal = Some(ordinal);
+        ctx.sibling_count = Some(count);
+    }
+    values::eval_calc_with_context(&expr, &ctx)
 }
 
 /// font-style oblique 槽数学形 eval：<angle> 文法位 math 产出式（css-fonts-4
@@ -2422,6 +3140,85 @@ pub(crate) fn parse_color_scheme_dark(value: &str, prefers_dark: bool) -> bool {
 /// https://drafts.csswg.org/css-borders-4/#corner-shaping
 pub fn corner_prop_validate(prop: &str, v: &str) -> Option<bool> {
     use zero_css_parser::values as zcv;
+    // 非 corner 名早退 None（回落通用臂）——刀 δ 词门只在 corner 名域内
+    // 生效：域外名（width/font-family 的 random-item 声明等）不得被词门
+    // 劫持——替换 None 误 Some(false) 吞掉回落语义（首跑 P2F=6 直证，
+    // judge G2 fail-stop 拦截）。
+    if !is_corner_prop_name(prop) {
+        return None;
+    }
+    // 刀 δ（P10 corner supports 门，css-values-5 §9）：random 叶 SENTINEL 预
+    // 替换——本函数是 corner 族文法裁决单点（decl_supported supports 门 +
+    // validate_decl_value corner 分派臂双消费）。写面 SENTINEL 臂已先行替换
+    // （random 值以替换文本递归入本函数＝无 random 词不触本臂）；supports 门
+    // 直入本函数，random 叶（`superellipse(random(3, 1))`）被逐 token 文法
+    // 先杀——此处补 SENTINEL 预替换（seed 无关哨兵值，上下文无关性：轮换
+    // 只变数值不改文法），替换产物交下方文法裁决；替换 None（文法/节数
+    // fail-closed）整拒；词假阳（含 'random' 子串非调用）Borrowed 保形。
+    // computed 链零触（级联 4.7 站 substitute_random_values 直解先行，apply/
+    // gCS 收数字字面）。探测门用 [`extract_random_args`]（写面 SENTINEL 臂
+    // 同款 `random(` 函数级提取，ident 边界）——不用子串扫：`random-item(`
+    // 值（random-item-valid/serialize 语料）子串命中 "random" 而非本函数
+    // 调用，substitute 对该形解析 None 会被 fail-closed 臂误杀（k104 刀 δ
+    // gen1 电池 P2F=6 实证归因，gen2 修）。
+    // <https://drafts.csswg.org/css-values-5/#random-evaluating>
+    if !extract_random_args(v).is_empty() {
+        return match zcv::substitute_random_values(v, prop, &zcv::RandomEvalContext::SENTINEL) {
+            None => Some(false),
+            Some(std::borrow::Cow::Owned(sub)) => corner_prop_validate_grammar(prop, sub.trim()),
+            Some(std::borrow::Cow::Borrowed(_)) => corner_prop_validate_grammar(prop, v),
+        };
+    }
+    corner_prop_validate_grammar(prop, v)
+}
+
+/// corner 族 35 名判（刀 δ 词门域界——[`corner_prop_validate`] 入口早退
+/// 判据，与 [`corner_prop_validate_grammar`] match 表同集维护）。
+fn is_corner_prop_name(prop: &str) -> bool {
+    matches!(
+        prop,
+        "corners"
+            | "corner-shape"
+            | "corner-top-left-shape"
+            | "corner-top-right-shape"
+            | "corner-bottom-right-shape"
+            | "corner-bottom-left-shape"
+            | "corner-start-start-shape"
+            | "corner-start-end-shape"
+            | "corner-end-end-shape"
+            | "corner-end-start-shape"
+            | "corner-top-shape"
+            | "corner-right-shape"
+            | "corner-bottom-shape"
+            | "corner-left-shape"
+            | "corner-block-start-shape"
+            | "corner-block-end-shape"
+            | "corner-inline-start-shape"
+            | "corner-inline-end-shape"
+            | "corner"
+            | "corner-top-left"
+            | "corner-top-right"
+            | "corner-bottom-right"
+            | "corner-bottom-left"
+            | "corner-start-start"
+            | "corner-start-end"
+            | "corner-end-start"
+            | "corner-end-end"
+            | "corner-top"
+            | "corner-right"
+            | "corner-bottom"
+            | "corner-left"
+            | "corner-block-start"
+            | "corner-block-end"
+            | "corner-inline-start"
+            | "corner-inline-end"
+    )
+}
+
+/// corner 族 29 名逐 token 文法裁决（刀 δ 前原 [`corner_prop_validate`] 体；
+/// random 叶已由入口 SENTINEL 臂替换为数字字面）。
+fn corner_prop_validate_grammar(prop: &str, v: &str) -> Option<bool> {
+    use zero_css_parser::values as zcv;
     let verdict = match prop {
         "corners" => false,
         // corner-shape 四角简写 + shape longhand 8：1-4 值 `<corner-shape-value>`
@@ -2481,7 +3278,7 @@ pub fn corner_prop_validate(prop: &str, v: &str) -> Option<bool> {
 /// shorthand 属性（apply 链无展开臂，展开在 cascade 层）与 css-wide keyword
 /// （Cascading 4 §7.3 上下文无关）同样放行。空值 = 声明移除，恒真。
 pub fn validate_decl_value(property: &str, value: &str) -> bool {
-    const VALIDATED_PROPERTIES: [&str; 107] = [
+    const VALIDATED_PROPERTIES: [&str; 114] = [
         "transform",
         "rotate",
         "scale",
@@ -2524,6 +3321,13 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         // 中段（start/end 臂后）。
         // https://drafts.csswg.org/css-scroll-animations-1/#animation-range
         "animation-range",
+        // interpolate-size 写面文法门（css-values-5 §interpolate-size：
+        // `numeric-only | allow-keywords`）：invalid 页 3 形（'auto'/'none'/
+        // '100%'）此前白名单外放行 store 原文回显即 Fail。computed/supports
+        // 面未接线（interpolate-size-computed 2F 走 CSS.supports 前置——
+        // FIXME: PropertyRegistry 注册后收口，本门仅收写面）。
+        // https://drafts.csswg.org/css-values-5/#interpolate-size
+        "interpolate-size",
         // random() 写面文法门槽（CSS Values 5 §random，tentative）：invalid 页
         // 39 形全在 width 槽——random 臂见 [`validate_decl_value`] 中段。
         "width",
@@ -2725,6 +3529,29 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         "font-optical-sizing",
         // https://www.w3.org/TR/css-fonts-3/#font-variant-numeric-prop
         "font-variant-numeric",
+        // view-transition-name 写面文法门（css-view-transitions-1
+        // §view-transition-name-prop：`none | <custom-ident>`；ident() 外壳
+        // 文法 css-values-5 §ident——arbitrary substitution function 解析时
+        // 只验 `ident( <declaration-value> )`：参数非空、顶层无逗号、无顶层
+        // {}；ident-arg 外形无效判（ident(5px) 等）留给 computed 期 apply 臂
+        //（round-trip as specified：合法形 store 原文不规范化，ident-function-
+        // parsing 12 round-trip 键依赖）。driving: ident-function-parsing
+        // 4 invalid 形（ident()/ident( )/ident({})/ident(a, b)）此前白名单
+        // 外放行 store。分派臂见 [`validate_decl_value`] 中段。
+        // <https://drafts.csswg.org/css-values-5/#ident>
+        "view-transition-name",
+        // font-palette 写面文法门（css-fonts-4 §font-palette-prop：
+        // `normal | light | dark | <dashed-ident> | palette-mix(...)`——
+        // css-fonts battery 语料文法面实证）。random() specified（含 random
+        // 词）由分派臂 substitution 放行先行承接（CSS.supports 前置门——
+        // random-computed :430/:431 形）。分派臂见 [`validate_decl_value`]
+        // 中段。driving: random-computed font-palette 4 键（kc5r94 布防 §二）。
+        // <https://drafts.csswg.org/css-fonts-4/#font-palette-prop>
+        "font-palette",
+        // css-scroll-animations-1 §animation-timeline（wptfyi-css kc5r95 刀）：
+        // 写面分派臂在下方 match（substitution 放行∥auto/none∥dashed-ident
+        // ∥scroll(∥view( 前缀）。
+        "animation-timeline",
         // 刀 CS-1 corner 族写面文法门（css-borders-4 §corner-shaping，35 名单
         // ——shape longhand 8 + edge shape 简写 8 + pair 16 + corner-shape +
         // corner mega + corners 废弃名恒拒）：css-parser corner 域单源解析
@@ -2769,6 +3596,10 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         "corner-start-end",
         "corner-end-start",
         "corner-end-end",
+        // css-sizing/css-box 写面三属性（k200 invalid-acceptance 扫刀接入）。
+        "aspect-ratio",
+        "box-sizing",
+        "height",
     ];
     let prop = property.trim().to_ascii_lowercase();
     // sibling-index()/sibling-count() 写面门（CSS Values 5 §tree-counting，
@@ -2825,6 +3656,22 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
             }
         }
     }
+    // inherit() 写面文法门（css-values-5 §inherit-notation，tentative）：值含
+    // `inherit(` 调用形时逐调用实参文法裁决——空参或首实参 custom-property-name
+    // （`--` 前缀 ident）合法，其余（`inherit(!!, foo)`/`inherit(, foo)`——
+    // invalid 页 2F 此前 left 表外原文透传 store）整拒。位于白名单检查之前
+    // ——left 等表外槽同收口；有效形放行 store 原文（compute 期 4.45/gather
+    // 站随父级 custom 表重裁——z-index 槽 NEEDLES 豁免同启）。未闭合调用
+    // （扫描 None）同拒。无参 `inherit()` 文法合法放行（求值未实现——FIXME
+    // 挂账，下游回落默认）。
+    // https://drafts.csswg.org/css-values-5/#inherit-notation
+    {
+        let v = value.trim();
+        let lower = v.to_ascii_lowercase();
+        if lower.contains("inherit(") && !crate::inherit_call_args_valid(&lower) {
+            return false;
+        }
+    }
     // random-item() 写面文法门（CSS Values 5 §funcdef-random-item，tentative）：
     // 任意替换函数 parse 期仅实参文法裁决（属性族型别在替换后承担）——
     // 位于白名单检查之前，font-family 等表外槽同样收口（random-item-invalid
@@ -2839,6 +3686,17 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         if lower.contains("random-item(") && !random_item_calls_valid(v, &lower) {
             return false;
         }
+    }
+    // calc-size 写面文法门（css-values-5 §8 calc-size()，tentative）：尺寸槽
+    // 值含 `calc-size(` 调用即入本门——单一顶层双参形按 basis/sum 文法裁决，
+    // 其余形（数学函数内嵌 calc-size/多跨度/括号残缺）整拒。位于白名单检查
+    // 之前——height/min-*/block-size/inline-size/flex-basis 等表外尺寸槽同收口
+    //（invalid 页 53 形此前经未实现函数放行臂 + math 门 substitution 豁免
+    // 双通道原文透传 store）。替换函数族与 random 族形不入本门（既有豁免
+    // 口径）。分派 helper 见 [`calc_size_decl_gate`]。
+    // https://drafts.csswg.org/css-values-5/#calc-size
+    if let Some(verdict) = calc_size_decl_gate(&prop, value) {
+        return verdict;
     }
     // math 函数形通用文法+槽族型别门（CSS Values 4 §10.5 calc-type-checking，
     // 写面）：值顶层为数学函数形（22 名单，[`values::is_math_function_value`]）
@@ -2865,11 +3723,29 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
                 "transition-delay" | "transition-duration" | "animation-delay" | "animation-duration"
             );
             // Time 叶仅 allow_time 入口可达（共享 calc 入口拒 time 原子——
-            // CalcExpr::Time 注）。
+            // CalcExpr::Time 注）。非 time 槽含 sign(/abs( 的值：型别擦除函数
+            // 实参可含 time 原子（CSS Values 4 §10.5 sign(X)→<number>）——共
+            // 享入口拒时 time-allowing 入口重试，槽族门随后按型别表裁决
+            //（time 树非槽族在具体槽臂拒，z-index 类未知槽族交 oracle
+            // [`eval_int_math_value`] 的 is_number 门）；sign/abs 单参树 mt=
+            // Number/time 树拒。非 sign/abs 形不重试（`width: 1s` 类共享入口
+            // 拒面保零漂移）。signs-abs-computed `z-index: sign(1s)` 族 12 形
+            // 驱动。
+            // https://drafts.csswg.org/css-values-4/#calc-type-checking
             let parsed = if is_time_slot {
                 values::parse_time_calc(v)
             } else {
-                values::parse_math_function(v)
+                let lower_v = v.to_ascii_lowercase();
+                values::parse_math_function(v).or_else(|| {
+                    let retried = (lower_v.contains("sign(") || lower_v.contains("abs("))
+                        .then(|| values::parse_time_calc(v))??;
+                    // 仅型别擦除后 <number> 树放行（§10.5 sign(X)→<number>）；
+                    // abs 保维度族——abs(0s) 类 Time 型树不豁免（signs-abs-invalid
+                    // `font-weight: abs(0s)` should-not-set 语料钉面，共享入口
+                    // 拒面口径维持）。
+                    // https://drafts.csswg.org/css-values-4/#calc-type-checking
+                    matches!(values::calc_expr_math_type(&retried), values::CalcMathType::Number).then_some(retried)
+                })
             };
             match parsed {
                 // 文法 invalid → 整拒；豁免三类交 oracle 既有裁决（g22 零漂移）：
@@ -2890,12 +3766,45 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
                     }
                 }
                 Some(expr) => {
+                    // <time> 槽不 admit <percentage>（css-values-4
+                    // §percentage-value）——sign/abs 擦除实参内 % 叶使
+                    // parse_time_calc 型别门失明，percentage-without-context
+                    // `animation-duration: calc(sign(50%) * 1s)` should-not-set
+                    // 语料钉面。
+                    if is_time_slot && values::calc_expr_has_percentage_leaf(&expr) {
+                        return false;
+                    }
                     if !math_slot_family_valid(&prop, &expr, v) {
                         return false;
                     }
                 }
             }
         }
+    }
+    // 刀 URLS（css-values-5 §request-url-modifiers，
+    // <https://drafts.csswg.org/css-values-5/#request-url-modifiers>）：
+    // background-image url 请求修饰符写面文法门——bad-url 词元（tokenizer
+    // 重名/参量形不符/非 ident·function 词元拒收）/已知修饰符名越位（url()
+    // 外顶层）/裸串+修饰符形拒收（invalid 页 38 形）；valid 修饰符形放行
+    // canonical store（serialize 页字母序面）。置白名单检查**前**：不把
+    // background-image 纳入白名单——全量背景形（image-set()/渐变族等）落
+    // 下方 apply oracle/未实现函数门会误拒面（活站回退风险，让位笔复核
+    // 口径同）；本门 verdict fn 对非 url-modifier 违例值恒真＝既有放行
+    // 口径零漂移。
+    // 刀 DFN-VALID（css-mixins-1 §function-rule，<https://drafts.csswg.org/css-mixins-1/#function-rule>）：
+    // dashed-function 调用实参文法门——值含 `--fn(` 调用词元即委托
+    // `dashed_function_value_valid`（Token 流递归验证单源：坏词元 `;`/`!`/`}`/`]`
+    // 恒拒、空实参拒、块实参独占且非空、保留形首 dashed-ident 次 `:` 拒
+    //（csswg-drafts#11749）、嵌套调用递归）；无调用词元恒真＝既有放行口径
+    // 零漂移。custom property 豁免（值是任意 token 流，guaranteed-invalid
+    // 只在 var() 替换期判定——consume_declaration 门同口径）。置 URLS 臂
+    // **前**：属性无关预筛（dashed-function-parsing 28 形＋named-arg 6 形
+    // 靶面）。
+    if !prop.starts_with("--") && !zero_css_parser::dashed_function_value_valid(value.trim()) {
+        return false;
+    }
+    if prop == "background-image" {
+        return zero_css_parser::url_modifier_declaration_valid(value.trim());
     }
     if !VALIDATED_PROPERTIES.contains(&prop.as_str()) {
         return true;
@@ -2908,35 +3817,54 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         "inherit" | "initial" | "unset" | "revert" | "revert-layer" => return true,
         _ => {}
     }
+    // random() 文法门（CSS Values 5 §random，tentative）：值含 `random(` 即走
+    // SENTINEL 预替换判决——替换 None（文法/节数/族不合 fail-closed，invalid
+    // 页 39 形）整拒；替换产物含残余 `random(`（%/calc 混合族叶 fixed-echo
+    // 保留形）放行 store 原文（compute 期级联 §9.4.7 替换站再替换，cascade
+    // apply 门同口径）；其余产物递归过本函数——写面判决 = 替换后文法（替换
+    // 上下文无关性：SENTINEL 轮换只变数值不改文法；k96 刀 S supports 门同
+    // 模式先例）。取代旧槽族白名单判决：rotate Angle 门过窄杀 `<number>{3}`
+    // 轴位、嵌套 fixed-random 结构 parse 不认（k99 布防 α 定谳）；serialize
+    // 页 71 接受形/其他 random 语料零漂移（探针 C 组全验证）。置 corner 分派
+    // **前**：corner 形 random 叶（`superellipse(random(…))`）同走替换判决，
+    // 不再被 corner 臂逐 token 文法先杀（P10 写面；supports 门另在 decl_supported
+    // 刀 δ 域）。
+    // https://drafts.csswg.org/css-values-5/#random
+    if !extract_random_args(v).is_empty() {
+        // k108 unresolvable 刀（css-values-5 §random＋css-anchor-position-1）：
+        // 实参含 anchor-size( 计算期方可解函数——SENTINEL 哨兵不可判可解性
+        //（级联期 None＝误丢弃，早前声明胜≠spec IACVT 回落 initial）→ 文法
+        // 放行 defer compute 面（真 ctx 替换 None → 级联保原文 → apply 拒 raw
+        // 函数形 → IACVT 属性回 initial）。
+        // https://drafts.csswg.org/css-anchor-position-1/#anchor-size-fn
+        if v.to_ascii_lowercase().contains("anchor-size(") {
+            return true;
+        }
+        return match values::substitute_random_values(v, &prop, &values::RandomEvalContext::SENTINEL) {
+            None => false,
+            Some(std::borrow::Cow::Owned(ref sub)) => {
+                let sub = sub.trim();
+                if sub.contains("random(") {
+                    // fixed-echo 残余 random（%/calc 混合族叶）→ compute 期再替换。
+                    true
+                } else if validate_decl_value(&prop, sub) {
+                    true
+                } else {
+                    // 替换产物过属性文法 fail → 退回旧槽族门口径（transform 复
+                    // 合槽 catch-all 放行族，如 `scale(random(1px, 5px))`——
+                    // compute 期替换产物 IACVT，观测等价；width 槽 angle 族
+                    // invalid 页钉面保持拒）。单测 random_grammar_gate 双钉。
+                    random_family_slot_allowed(&prop, v)
+                }
+            }
+            Some(std::borrow::Cow::Borrowed(_)) => true,
+        };
+    }
     // 刀 CS-1 corner 族文法裁决（css-borders-4 §corner-shaping——单源
     // zero-css-parser corner 域；Some＝corner 名已裁决直接返回，None＝非
     // corner 名回落下方通用臂）。
     if let Some(verdict) = corner_prop_validate(&prop, v) {
         return verdict;
-    }
-    // random() 文法门（CSS Values 5 §random，tentative）：值内每个 `random(`
-    // 调用逐处过 css-parser 文法（identification 组合/节数门/族一致）+ 族随
-    // 属性槽校验，任一 invalid → 整拒；全 valid → 放行 store 原文（apply 链
-    // 未实现 random()，经 oracle 会误杀——serialize 页 71 接受形零漂移锚）。
-    // invalid 页 39 形全 width 槽。
-    // https://drafts.csswg.org/css-values-5/#random
-    {
-        let mut random_valid = true;
-        let mut had_random = false;
-        for args in extract_random_args(v) {
-            had_random = true;
-            let ok = match values::parse_random_args(&args) {
-                Some(spec) => values::random_family_allowed(&prop, spec.family),
-                None => false,
-            };
-            if !ok {
-                random_valid = false;
-                break;
-            }
-        }
-        if had_random {
-            return random_valid;
-        }
     }
     // 刀 N 二期 font 族写面文法门（css-fonts-4 §family-name-value + §font-prop）
     // ——置于 value_has_unimplemented_function 放行臂之前（`simple()` 形非法
@@ -3068,6 +3996,65 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
     // 臂注）。置于 value_has_unimplemented_function 之前——`reversed(` 不在
     // 已实现函数名单，未实现放行臂会先行误放 `reversed(chapter)`。
     // <https://drafts.csswg.org/css-lists-3/#counter-increment>
+    // view-transition-name 写面文法门（白名单槽注释见数组区）：none/裸
+    // custom-ident/ident() 外壳三形；ident-arg 外形无效判（ident(5px)）留给
+    // computed 期。置于 value_has_unimplemented_function 之前——`ident(` 不在
+    // 已实现函数名单，未实现放行臂会先行误放 `ident(a, b)`。
+    // <https://drafts.csswg.org/css-values-5/#ident>
+    if prop == "view-transition-name" {
+        // 替换函数形（var()/env()/attr()）放行 store 原文——同 counter-increment
+        // 臂豁免（css-values-3 §3.3），有效性 computed 期替换重裁。
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        if v.eq_ignore_ascii_case("none")
+            || super::ident::is_custom_ident_token(v)
+            || super::ident::is_serialized_ident_form(v)
+        {
+            return true;
+        }
+        if let Some(inner) = super::ident::ident_call_outer_args(v) {
+            return super::ident::ident_declaration_value_valid(inner);
+        }
+        return false;
+    }
+    // font-palette 写面文法门（白名单槽注释见数组区）：normal/light/dark/
+    // <dashed-ident>/palette-mix( 外壳收。random() specified 由上方 random
+    // 通用块（SENTINEL 预替换判决）先行裁决——本臂 substitution 放行为防御
+    // 冗余。置于 value_has_unimplemented_function 之前——`palette-mix(` 不在
+    // 已实现函数名单，未实现放行臂会先行误放任意外形。
+    // <https://drafts.csswg.org/css-fonts-4/#font-palette-prop>
+    if prop == "font-palette" {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        let lower = v.to_ascii_lowercase();
+        if lower == "normal" || lower == "light" || lower == "dark" {
+            return true;
+        }
+        if super::ident::is_custom_ident_token(v) {
+            return true;
+        }
+        return lower.starts_with("palette-mix(");
+    }
+    // css-scroll-animations-1 §animation-timeline 写面文法门：substitution
+    // 放行 ∥ auto/none ∥ <dashed-ident> ∥ scroll( ∥ view( 前缀。置于
+    // value_has_unimplemented_function 之前——`scroll(`/`view(` 不在已实现
+    // 函数名单，未实现放行臂会先行误放任意外形（font-palette 臂同款序）。
+    // <https://drafts.csswg.org/css-scroll-animations-1/#animation-timeline>
+    if prop == "animation-timeline" {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        let lower = v.to_ascii_lowercase();
+        if lower == "auto" || lower == "none" {
+            return true;
+        }
+        if super::ident::is_custom_ident_token(v) {
+            return true;
+        }
+        return lower.starts_with("scroll(") || lower.starts_with("view(");
+    }
     if prop == "counter-increment" {
         // 替换函数形（var()/env()/attr()）放行 store 原文——css-values-3 §3.3
         // var() 在属性文法内恒语法合法，有效性延后 computed 期替换重裁（g24
@@ -3206,22 +4193,40 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
             return true;
         }
         let lv = v.to_ascii_lowercase();
-        let Some(inner) = lv.strip_prefix("rect(").and_then(|s| s.strip_suffix(')')) else {
-            return false;
-        };
-        return super::apply_advanced::split_top_level_commas(inner).is_some_and(|args| {
-            args.len() == 4
-                && args.iter().all(|a| {
-                    let a = a.trim();
-                    // CSS 2.1 rect() 参数 = <length> | auto——百分比非法（
-                    // parse_length 兼容 <length-percentage> 面，此处显式拒
-                    // Percentage 分支；corpus `rect(10%, -20%, auto, auto)`）。
-                    a == "auto"
-                        || matches!(values::parse_length(a), Some(ref lv) if !matches!(
-                            lv,
-                            LengthValue::Percentage(_)
-                        ))
-                })
+        // CSS 2.1 rect() 逗号 4 参形（clip 特有历史文法；逗号形非法即拒——
+        // 三参/百分比项/逗号空格混合形 css-masking/parsing/clip-invalid）。
+        if let Some(inner) = lv.strip_prefix("rect(").and_then(|s| s.strip_suffix(')')) {
+            return super::apply_advanced::split_top_level_commas(inner).is_some_and(|args| {
+                args.len() == 4
+                    && args.iter().all(|a| {
+                        let a = a.trim();
+                        // CSS 2.1 rect() 参数 = <length> | auto——百分比非法（
+                        // parse_length 兼容 <length-percentage> 面，此处显式拒
+                        // Percentage 分支；corpus `rect(10%, -20%, auto, auto)`）。
+                        a == "auto"
+                            || matches!(values::parse_length(a), Some(ref lv) if !matches!(
+                                lv,
+                                LengthValue::Percentage(_)
+                            ))
+                    })
+            });
+        }
+        // css-masking-1 §clip-property：`<shape> = <basic-shape> | rect()`——
+        // basic-shape 核心四函数（inset/circle/ellipse/polygon，css-shapes-1）。
+        //（driving: css-typed-om clip-path.html unsupported 列表
+        // 'inset(22% 12% 15px 35px)'——testUnsupportedValue 合同＝写放行存
+        // 原文 get 基类，写被拒致 get undefined 即红。）
+        // shape()/path()/rect() 空格形/xywh() 与 <geometry-box>/<url> 扩形
+        // 未建模不扩（FIXME 同 shape-outside 臂口径）。
+        // https://drafts.fxtf.org/css-masking-1/#clip-property
+        return values::parse_clip_path(v).is_some_and(|p| {
+            matches!(
+                p,
+                values::ClipPathValue::Inset { .. }
+                    | values::ClipPathValue::Circle { .. }
+                    | values::ClipPathValue::Ellipse { .. }
+                    | values::ClipPathValue::Polygon { .. }
+            )
         });
     }
     // clip-rule 写面文法门（css-masking-1 §clip-rule-property：
@@ -3461,6 +4466,18 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         let decl = vec![(prop.clone(), v.to_string(), false, (0, 0, 1))];
         return !crate::shorthand::expand_shorthands(&decl).is_empty();
     }
+    // interpolate-size 写面文法门（css-values-5 §interpolate-size：
+    // `numeric-only | allow-keywords`）——置于未实现函数放行臂之前（表外
+    // 属性此前白名单检查早退原文透传，interpolate-size-parsing invalid 页
+    // 3 形 `auto`/`none`/`100%` store 回显即 Fail）。替换函数形放行 store
+    // 原文（counter 臂同口径——有效性 computed 期替换重裁）。
+    // https://drafts.csswg.org/css-values-5/#interpolate-size
+    if prop == "interpolate-size" {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        return matches!(v.to_ascii_lowercase().as_str(), "numeric-only" | "allow-keywords");
+    }
     // 值内含引擎未实现函数（tentative/未接线：progress()/calc-mix()/
     // sibling-index()/if()/var() 等）→ 放行 store 原文——apply oracle 对未实现形
     // 恒拒，会误拒引擎 store+serialize 路径本已正常的合法值（values corpus v5e
@@ -3564,6 +4581,20 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
             }
             None => false,
         };
+    }
+    // aspect-ratio/box-sizing/height 写面文法门（css-sizing-4 §aspect-ratio、
+    // css-box-4 §box-sizing、css-sizing-3 sizing 属性）：白名单接入后非替换
+    // 函数形穿透文末 apply oracle（dummy style 单源判决，与 CSS.supports/
+    // decl_supported 同口径——apply 链既有臂：aspect-ratio 严格臂、box-sizing
+    // 关键字臂、height length-percentage 臂）。substitution 函数形放行 store
+    // 原文（animation-range/text-indent 等臂豁免同型——有效性 computed 期
+    // 替换重裁）。驱动：css-sizing aspect-ratio-invalid 11F/box-sizing-invalid
+    // 7F/height-invalid 4F（白名单表外放行时代 store 原文读回回显即 Fail）。
+    // https://drafts.csswg.org/css-sizing-4/#aspect-ratio-property
+    // https://drafts.csswg.org/css-box-4/#box-sizing
+    // https://drafts.csswg.org/css-sizing-3/#width
+    if matches!(prop.as_str(), "aspect-ratio" | "box-sizing" | "height") && value_has_substitution_function(v) {
+        return true;
     }
     let mut scratch = ComputedStyle::default();
     apply_property_value(&mut scratch, &prop, v)
@@ -3675,6 +4706,74 @@ fn extract_random_args(value: &str) -> Vec<String> {
     out
 }
 
+/// 旧槽族门口径（k99 刀 α 的 fallback 臂）：值内每个 `random(` 调用族随属性
+/// 槽校验（[`values::random_family_allowed`]），全过 → true。结构残缺（文法
+/// None）不在此裁——SENTINEL 替换 None 已 fail-closed 拒，能进本臂的值文法
+/// 结构均成立。仅被替换产物过属性文法 fail 的 random 值消费（transform 复合
+/// 槽 catch-all 族放行／width 槽 angle 族拒，单测 random_grammar_gate 双钉）。
+fn random_family_slot_allowed(prop: &str, v: &str) -> bool {
+    extract_random_args(v)
+        .iter()
+        .all(|args| match values::parse_random_args(args) {
+            Some(spec) => values::random_family_allowed(prop, spec.family),
+            // 不可达面（替换 Some 蕴含结构成立），防御放行旧口径。
+            None => true,
+        })
+}
+
+/// palette-mix 原文内单层 `calc(<percentage> * <number>)` 折叠
+///（wptfyi-css kc5r94 刀——random() 整数叶替换产物 `calc(90% * 1)` 期望
+/// 折叠展开形 `'90%'`；浮点 draw 同折叠，shared 自比恒等）。其余 calc 段
+/// 原文保留。FIXME: 仅单层乘法形；`+`/`-`/`/` 与嵌套 calc 语料零钉形未实现。
+fn fold_palette_mix_percent_calc(value: &str) -> String {
+    let lower = value.to_ascii_lowercase();
+    let mut out = String::with_capacity(value.len());
+    let mut i = 0usize;
+    while let Some(rel) = lower[i..].find("calc(") {
+        let start = i + rel;
+        out.push_str(&value[i..start]);
+        // 平衡括号找闭 `)`（string 内 `)` 误剥面：palette-mix 实参含 string
+        // 源形语料零钉形，简单深度扫描够用——FIXME 同上）。
+        let mut depth = 1i32;
+        let bytes = lower.as_bytes();
+        let mut j = start + 5;
+        while j < bytes.len() && depth > 0 {
+            match bytes[j] {
+                b'(' => depth += 1,
+                b')' => depth -= 1,
+                _ => {}
+            }
+            j += 1;
+        }
+        if depth != 0 {
+            // 不闭合：原文余段直出。
+            out.push_str(&value[start..]);
+            return out;
+        }
+        let inner = value[start + 5..j - 1].trim();
+        if let Some(folded) = fold_percent_times_number(inner) {
+            out.push_str(&folded);
+        } else {
+            out.push_str(&value[start..j]);
+        }
+        i = j;
+    }
+    out.push_str(&value[i..]);
+    out
+}
+
+/// `X% * M` 形折叠（两侧 trim；% 尾解析 f64、number 位 f64）——成功返折叠串
+/// `format!("{}%", v)`（f64 Display 最短形，90.0→'90'），否则 None 原文保留。
+fn fold_percent_times_number(inner: &str) -> Option<String> {
+    let star = inner.find('*')?;
+    let left = inner[..star].trim();
+    let right = inner[star + 1..].trim();
+    let pct = left.strip_suffix('%')?.trim();
+    let l: f64 = pct.parse().ok()?;
+    let r: f64 = right.parse().ok()?;
+    Some(format!("{}%", l * r))
+}
+
 /// 值内替换/未接线函数形检测（math 门豁免集）：var()/env()/attr()（替换
 /// 函数——parse 树不可达，substitution 后型别在 computed 期）；random()/
 /// random-item()（自有文法门，validate_decl_value 既有臂）；progress()/if()/
@@ -3685,7 +4784,7 @@ fn value_has_substitution_function(value: &str) -> bool {
     // parse 树可达，progress-invalid 语料空参/错位 no-clamp/混型由通用 math 门
     // 文法裁决拒收；含 var()/attr() 等替换函数的组合形仍由其余 needle 豁免走
     // 延迟替换语义）。
-    const NEEDLES: [&str; 8] = [
+    const NEEDLES: [&str; 9] = [
         "var(",
         "env(",
         "attr(",
@@ -3694,6 +4793,10 @@ fn value_has_substitution_function(value: &str) -> bool {
         "if(",
         "calc-size(",
         "url(",
+        // k246（css-values-5 §inherit-notation）：有效 inherit( 形延迟替换
+        // ——z-index 白名单槽 `inherit(--z, 4)` 此前 oracle 无父级 ctx 必拒，
+        // 豁免后 store 原文、compute 期 4.45 站随父级 custom 表重裁。
+        "inherit(",
     ];
     let lower = value.to_ascii_lowercase();
     NEEDLES.iter().any(|n| lower.contains(n))
@@ -4057,6 +5160,35 @@ mod t54_validate_decl_value_tests {
     use super::*;
 
     #[test]
+    fn k118_dashed_fn_call_grammar_gate() {
+        // k118（css-mixins-1 §function-rule）：dashed-function 调用实参文法
+        // pre-arm——坏词元（`!`/`;`/`}`/`]`）/空实参/块非独占/空块体/保留形
+        //（首 dashed-ident 次 `:`，csswg-drafts#11749）拒；嵌套调用递归；
+        // 合法形放行；custom property 豁免（任意 token 流）；无调用值零漂移。
+        // https://drafts.csswg.org/css-mixins-1/#function-rule
+        assert!(!validate_decl_value("top", "--func(!)"));
+        assert!(!validate_decl_value("top", "--func(;)"));
+        assert!(!validate_decl_value("top", "--func(})"));
+        assert!(!validate_decl_value("top", "--func(])"));
+        assert!(!validate_decl_value("top", "--func(asdf,)"));
+        assert!(!validate_decl_value("top", "--func(a,,b)"));
+        assert!(!validate_decl_value("top", "--func(123 {})"));
+        assert!(!validate_decl_value("top", "--func({})"));
+        assert!(!validate_decl_value("top", "--func( --myident : )"));
+        assert!(!validate_decl_value("top", "--func(--bar(!))"));
+        // 合法形放行（含嵌套调用与非首保留形对照）。
+        assert!(validate_decl_value("top", "--func(auto, 100px)"));
+        assert!(validate_decl_value("top", "--func(--bar(), --baz(--fez()))"));
+        assert!(validate_decl_value("top", "--func({1},{2})"));
+        assert!(validate_decl_value("top", "--func(50px --myident:)"));
+        // custom property 豁免。
+        assert!(validate_decl_value("--x", "--func(!)"));
+        // 无调用值零漂移。
+        assert!(validate_decl_value("top", "auto"));
+        assert!(validate_decl_value("top", "var(--func)"));
+    }
+
+    #[test]
     fn whitelist_properties_reject_invalid_math_forms() {
         // WPT invalid 面（acos-asin-atan-atan2-invalid.html）：无参/坏单位/悬空
         // 运算符形整体拒绝。
@@ -4065,6 +5197,55 @@ mod t54_validate_decl_value_tests {
         assert!(!validate_decl_value("transform", "rotate(asin(1deg + )"));
         assert!(!validate_decl_value("rotate", "asin()"));
         assert!(!validate_decl_value("z-index", "round(1dag)"));
+    }
+
+    #[test]
+    fn sizing_write_gate_aspect_ratio_box_sizing_height_verdicts() {
+        // aspect-ratio/box-sizing/height 写面文法门（apply 既有臂 oracle 裁决，
+        // dummy style 与 CSS.supports 同口径）。WPT css-sizing 三 invalid 页
+        // （aspect-ratio-invalid 11/box-sizing-invalid 7/height-invalid 4）驱动：
+        // 白名单表外放行时代 invalid 形 store 原文、读回回显即 Fail。
+        assert!(!validate_decl_value("aspect-ratio", "auto / 5"));
+        assert!(!validate_decl_value("aspect-ratio", "auto / 16"));
+        assert!(!validate_decl_value("aspect-ratio", "16 9"));
+        assert!(!validate_decl_value("aspect-ratio", "16px / 9px"));
+        assert!(!validate_decl_value("aspect-ratio", "16 / -9"));
+        assert!(!validate_decl_value("aspect-ratio", "1 invalid"));
+        assert!(!validate_decl_value("aspect-ratio", "invalid 1.5"));
+        assert!(!validate_decl_value("aspect-ratio", "auto 1 / 1 auto"));
+        assert!(!validate_decl_value("aspect-ratio", "16 /"));
+        assert!(!validate_decl_value("aspect-ratio", "auto 16 /"));
+        assert!(!validate_decl_value("aspect-ratio", "16 / auto"));
+        // 刀 k209（css-sizing-4 §aspect-ratio `||` 组合序自由）：auto 后缀形受理
+        //（aspect-ratio-valid "16 auto" assert_not_equals 门 + computed 页
+        // "0 auto" assert_true 门 2F 驱动）；双 auto 超 `||` 各至多一上限拒收。
+        assert!(validate_decl_value("aspect-ratio", "16 auto"));
+        assert!(validate_decl_value("aspect-ratio", "0 auto"));
+        assert!(!validate_decl_value("aspect-ratio", "auto 16 auto"));
+        assert!(!validate_decl_value("aspect-ratio", "auto auto"));
+        assert!(!validate_decl_value("aspect-ratio", "16 auto auto"));
+        assert!(!validate_decl_value("box-sizing", "margin-box"));
+        assert!(!validate_decl_value("box-sizing", "padding-box"));
+        assert!(!validate_decl_value("box-sizing", "fill-box"));
+        assert!(!validate_decl_value("box-sizing", "stroke-box"));
+        assert!(!validate_decl_value("box-sizing", "view-box"));
+        assert!(!validate_decl_value("box-sizing", "content-box border-box"));
+        assert!(!validate_decl_value("box-sizing", "content-box, border-box"));
+        assert!(!validate_decl_value("height", "none"));
+        assert!(!validate_decl_value("height", "min-content max-content"));
+        assert!(!validate_decl_value("height", "-10%"));
+        assert!(!validate_decl_value("height", "-0.5em"));
+        // 合法形（探针矩阵假阴性核查域）与替换函数豁免（height var 形防
+        // oracle 误拒＝真回退）。
+        assert!(validate_decl_value("aspect-ratio", "auto"));
+        assert!(validate_decl_value("aspect-ratio", "16 / 9"));
+        assert!(validate_decl_value("aspect-ratio", "auto 16"));
+        assert!(validate_decl_value("box-sizing", "border-box"));
+        assert!(validate_decl_value("height", "0"));
+        assert!(validate_decl_value("height", "calc(10px + 2%)"));
+        assert!(validate_decl_value("height", "stretch"));
+        assert!(validate_decl_value("height", "var(--h)"));
+        assert!(validate_decl_value("aspect-ratio", "var(--ar)"));
     }
 
     #[test]
@@ -4502,8 +5683,10 @@ mod t54_validate_decl_value_tests {
     fn passthrough_faces_return_true() {
         // 白名单外属性放行（parser 假阴性兼容面零回退）。width 已入白名单
         //（g16 random() 文法门槽，见 [`Self::random_grammar_gate`]），钉例换
-        // 同槽位未入表的 height。
-        assert!(validate_decl_value("height", "not-a-width-grammar"));
+        // 同槽位未入表的 height；k200 height 亦入表（sizing 写面文法门，
+        // 见 [`Self::sizing_write_gate_aspect_ratio_box_sizing_height_verdicts`]），
+        // 钉例再换未入表的 padding-top。
+        assert!(validate_decl_value("padding-top", "not-a-width-grammar"));
         assert!(validate_decl_value("unknown-prop", "anything"));
         // shorthand 放行（apply 链无展开臂）。
         assert!(validate_decl_value("margin", "10px 20px"));
@@ -4650,11 +5833,210 @@ mod t54_validate_decl_value_tests {
         // ——文法 valid，槽位拒）；嵌套形放行（transform 复合槽无语料钉面）。
         assert!(!validate_decl_value("width", "random(10deg, 20deg)"));
         assert!(validate_decl_value("transform", "scale(random(1px, 5px))"));
+        // k99 刀 α SENTINEL 预替换判决钉面：替换产物文法 valid 即放行（旧槽族
+        // 门误杀形翻面——rotate `<number>{3}` 轴位/corner 形 random 叶/嵌套
+        // fixed-random），fallback 臂上条 transform 钉面保持。
+        assert!(validate_decl_value("rotate", "random(1, 0) random(1, 0) 1 90deg"));
+        assert!(validate_decl_value("corner-shape", "superellipse(random(3, 1))"));
+        assert!(validate_decl_value(
+            "translate",
+            "random(fixed random(-2, -1), 10%, 100%)"
+        ));
         // 非 random width 值零漂移（oracle 通道既序）。
         assert!(validate_decl_value("width", "10px"));
         assert!(validate_decl_value("width", "auto"));
         assert!(validate_decl_value("width", "calc(50% - 10px)"));
         assert!(validate_decl_value("width", "min-content"));
+        // k108 unresolvable 刀 defer 钉（css-anchor-position-1 #anchor-size-fn）：
+        // random() 实参含 anchor-size( 计算期方可解函数——写面文法放行 defer
+        // compute 面（SENTINEL 哨兵不可判可解性，None 误丢弃＝早前声明胜≠
+        // spec IACVT 回落 initial）。WPT random-unresolvable-argument min/max
+        // 两形逐钉。
+        assert!(validate_decl_value("width", "random(0px, anchor-size(width), 100px)"));
+        assert!(validate_decl_value("width", "random(anchor-size(width), 100px, 1px)"));
+    }
+
+    #[test]
+    fn calc_size_grammar_gate() {
+        // css-values-5 §8 calc-size() 写面文法门（calc-size-parsing 语料
+        // 53 拒形 + 35 接受形逐钉；插值页 inline 端点形同钉防 P2F）。
+        // valid 接受面（parsing 页 35 形 + 插值页 transitions 端点/setup 形）。
+        for (prop, v) in [
+            ("width", "calc-size(auto, size)"),
+            ("min-width", "calc-size(auto, size)"),
+            ("height", "calc-size(auto, size)"),
+            ("min-height", "calc-size(auto, size)"),
+            ("width", "calc-size(max-content, size)"),
+            ("max-width", "calc-size(max-content, size)"),
+            ("max-height", "calc-size(max-content, size)"),
+            ("min-width", "calc-size(max-content, size)"),
+            ("block-size", "calc-size(max-content, size)"),
+            ("inline-size", "calc-size(max-content, size)"),
+            ("max-block-size", "calc-size(max-content, size)"),
+            ("max-inline-size", "calc-size(max-content, size)"),
+            ("min-block-size", "calc-size(max-content, size)"),
+            ("min-inline-size", "calc-size(max-content, size)"),
+            ("width", "calc-size(fit-content, size)"),
+            ("width", "calc-size(stretch, size)"),
+            ("width", "calc-size(stretch, 0px + size * -0.3)"),
+            ("width", "calc-size(any, 25em)"),
+            ("width", "calc-size(any, 40%)"),
+            ("width", "calc-size(any, 31% + 12px)"),
+            ("width", "calc-size(any, 50px + 30%)"),
+            ("width", "calc-size(any, 50px)"),
+            ("width", "calc-size(50%, size)"),
+            ("width", "calc-size(auto, size * 2)"),
+            ("width", "calc-size(auto, 0px + size * -0.5)"),
+            ("width", "calc-size(min-content, -30px + size * 1.3)"),
+            ("width", "calc-size(fit-content, -3px + size * 1.3)"),
+            ("width", "calc-size(10px, sign(size) * size)"),
+            ("width", "calc-size(calc-size(any, 30px), size)"),
+            ("width", "calc-size(calc-size(min-content, size), size)"),
+            ("width", "calc-size(calc-size(2in, 30px), 25em)"),
+            ("width", "calc-size(30px, 25em)"),
+            ("width", "calc-size(0px, 0px)"),
+            ("flex-basis", "calc-size(any, 50px)"),
+            ("flex-basis", "calc-size(auto, size)"),
+            ("flex-basis", "calc-size(min-content, size)"),
+            ("flex-basis", "calc-size(max-content, size)"),
+            ("flex-basis", "calc-size(fit-content, size)"),
+            ("flex-basis", "calc-size(content, size)"),
+            // 替换函数族放行（parse 树不可达，computed 期替换重裁）。
+            ("width", "calc-size(any, var(--x))"),
+            ("width", "calc-size(var(--basis), 30px)"),
+            // 非 calc-size 尺寸值零漂移（门 None 回落既有通道）。
+            ("width", "10px"),
+            ("width", "auto"),
+            ("width", "min-content"),
+            ("width", "calc(50% - 10px)"),
+            ("height", "fit-content"),
+            ("flex-basis", "content"),
+        ] {
+            assert!(validate_decl_value(prop, v), "{prop}: {v} 应放行");
+        }
+        // max-* 槽 auto basis + size 词元拒（css-values-5 §8 size 注记——
+        // max-* 槽自引成环；width/height/min-*/flex-basis 同形放行上行已钉）。
+        assert!(
+            !validate_decl_value("max-width", "calc-size(auto, size)"),
+            "max-width auto+size 应拒"
+        );
+        assert!(
+            !validate_decl_value("max-height", "calc-size(auto, size)"),
+            "max-height auto+size 应拒"
+        );
+        assert!(
+            !validate_decl_value("max-block-size", "calc-size(auto, size)"),
+            "max-block-size auto+size 应拒"
+        );
+        // basis 文法拒面：none/size 非关键词集（6 槽语料）。
+        for prop in ["width", "height", "min-width", "min-height", "max-width", "max-height"] {
+            assert!(
+                !validate_decl_value(prop, "calc-size(none, size)"),
+                "{prop} none basis 应拒"
+            );
+        }
+        // content 仅 flex-basis 合法（width 槽拒）。
+        for prop in ["width", "height", "max-width", "max-height", "min-width", "min-height"] {
+            assert!(
+                !validate_decl_value(prop, "calc-size(content, size)"),
+                "{prop} content basis 应拒"
+            );
+        }
+        // sum 拒面：裸关键词/any basis + size/嵌套 calc-size。
+        assert!(!validate_decl_value("width", "calc-size(any, size)"), "any+size 应拒");
+        assert!(
+            !validate_decl_value("width", "calc-size(any, fit-content)"),
+            "裸关键词 sum 应拒"
+        );
+        assert!(
+            !validate_decl_value("width", "calc-size(any, max-content)"),
+            "裸关键词 sum 应拒"
+        );
+        assert!(
+            !validate_decl_value("width", "calc-size(any, min-content)"),
+            "裸关键词 sum 应拒"
+        );
+        assert!(
+            !validate_decl_value("width", "calc-size(any, calc-size(10px, sign(size) * size))"),
+            "sum 位嵌套应拒"
+        );
+        assert!(
+            !validate_decl_value("width", "calc-size(any, calc-size(any, 10px))"),
+            "sum 位嵌套应拒"
+        );
+        // 单参形拒（0 组顶层逗号）。
+        assert!(!validate_decl_value("width", "calc-size(30px)"));
+        assert!(!validate_decl_value("width", "calc-size(min(30px, 2em))"));
+        assert!(!validate_decl_value("width", "calc-size(any)"));
+        assert!(!validate_decl_value("width", "calc-size(calc-size(any, 30px))"));
+        assert!(!validate_decl_value("width", "calc-size(size)"));
+        assert!(!validate_decl_value("width", "calc-size(fit-content)"));
+        assert!(!validate_decl_value(
+            "width",
+            "calc-size(calc-size(fit-content, size * 2))"
+        ));
+        assert!(!validate_decl_value("width", "calc-size(calc-size(30px))"));
+        assert!(!validate_decl_value("width", "calc-size()"));
+        // basis 拒面：math 函数非 basis 文法、裸数形、负值。
+        assert!(!validate_decl_value("width", "calc-size(0, 0px)"), "裸数 basis 应拒");
+        assert!(!validate_decl_value("width", "calc-size(-30px, 0px)"), "负 basis 应拒");
+        // sum 裸数形拒。
+        assert!(!validate_decl_value("width", "calc-size(0px, 0)"), "裸数 sum 应拒");
+        assert!(!validate_decl_value("width", "calc-size(0, 0)"), "双裸数应拒");
+        // 数学函数内嵌 calc-size 整拒（§8：calc-size 非数学函数实参面——
+        // calc/min/max/clamp/sign/abs/progress/cos/atan2/sqrt/hypot/round/
+        // mod/rem 全族，parsing 页 21 形）。
+        for v in [
+            "calc(calc-size(auto, size))",
+            "calc(50px * sign(calc-size(auto, size)))",
+            "calc(calc-size(auto, size) + calc-size(auto, size))",
+            "calc(abs(calc-size(auto, size)))",
+            "calc(100px * progress(calc-size(auto, size) from calc-size(auto, 0px) to calc-size(auto, size)))",
+            "calc(100px * progress(calc-size(auto, size) from 0px to 100px))",
+            "calc(100px * progress(50px from calc-size(auto, 0px) to calc-size(auto, size)))",
+            "min(calc-size(auto, 0px), calc-size(auto, size))",
+            "calc(min(calc-size(auto, 0px), calc-size(auto, size)))",
+            "max(calc-size(auto, 0px), calc-size(auto, size))",
+            "calc(max(calc-size(auto, 0px), calc-size(auto, size)))",
+            "clamp(calc-size(auto, 0px), calc-size(auto, 30px), calc-size(auto, size))",
+            "calc(clamp(calc-size(auto, 0px), calc-size(auto, 30px), calc-size(auto, size)))",
+            "calc(cos(calc-size(auto, 0px)))",
+            "calc(atan2(calc-size(auto, size), calc-size(auto, 50px)))",
+            "calc(sqrt(calc-size(auto, 0px)))",
+            "calc(hypot(calc-size(auto, size * 0.5), calc-size(auto, size)))",
+            "calc(round(calc-size(auto, size * 0.5), calc-size(auto, size)))",
+            "calc(round(calc-size(auto, size * 0.5)))",
+            "calc(mod(calc-size(auto, size * 0.5), calc-size(auto, size)))",
+            "calc(rem(calc-size(auto, size * 0.5), calc-size(auto, size)))",
+            "calc(12% + calc-size(any, 31%))",
+        ] {
+            let prop = if v.contains("12%") { "height" } else { "width" };
+            assert!(!validate_decl_value(prop, v), "{prop}: {v} 应拒");
+        }
+        // 大小写不敏感拒面（CSS ident ci）。
+        assert!(!validate_decl_value("width", "CALC-SIZE(ANY, SIZE)"));
+        assert!(validate_decl_value("width", "CALC-SIZE(ANY, 30PX)"));
+        // 多跨度/尾残形拒（非单一函数跨度）。
+        assert!(!validate_decl_value(
+            "width",
+            "calc-size(any, 30px) calc-size(any, 40px)"
+        ));
+        assert!(!validate_decl_value("width", "calc-size(any, 30px) garbage"));
+        // 更长 ident 不误伤（foo-calc-size( 非本门域——回落既有通道原文放行）。
+        assert!(validate_decl_value("width", "foo-calc-size(any, 30px)"));
+    }
+
+    #[test]
+    fn interpolate_size_grammar_gate() {
+        // css-values-5 §interpolate-size 写面文法门（interpolate-size-parsing
+        // 语料：valid 2 形 + invalid 3 形）。valid 放行 store 原文；invalid 拒。
+        assert!(validate_decl_value("interpolate-size", "numeric-only"));
+        assert!(validate_decl_value("interpolate-size", "allow-keywords"));
+        assert!(validate_decl_value("interpolate-size", "NUMERIC-ONLY"));
+        assert!(!validate_decl_value("interpolate-size", "auto"));
+        assert!(!validate_decl_value("interpolate-size", "none"));
+        assert!(!validate_decl_value("interpolate-size", "100%"));
+        assert!(validate_decl_value("interpolate-size", "var(--x)"));
     }
 
     #[test]
@@ -4902,8 +6284,9 @@ mod t54_validate_decl_value_tests {
         // 字体为 font 相对单位基准——合成期经 [`ComputedStyle::parent_font_size`]
         // 注入（inheritance 预应用段，font-property-unit-cycles 期望 parent em
         // 30 与自身 font-size 10 分离驱动）；独立 apply（无父上下文）回落自身
-        // font_size。容器 30px → em 30/ex·cap 24/ch 15/ic 30（派生度量
-        // 0.8/0.5/1.0）。tan(atan2(y, x)) = y/x（弧度无精度损失面）。
+        // font_size。容器 30px → em 30/ex·cap 24/ch 30/ic 30（派生度量
+        // 0.8/1.0/1.0——ch 兜底 1em，8b70cb9fe）。tan(atan2(y, x)) = y/x
+        //（弧度无精度损失面）。
         let mut style = ComputedStyle::default();
         style.font_size = LengthValue::Px(10.0);
         style.parent_font_size = Some(30.0);
@@ -4924,6 +6307,8 @@ mod t54_validate_decl_value_tests {
         ));
         assert_eq!(style.font_weight, FontWeightValue::Absolute(30));
 
+        // ch 兜底 1em（8b70cb9fe fontcycle 刀——css-values-4 §5.1.2 Ahem 口径，
+        // calc 内 ch 叶与直解臂同口径不分裂）：1ch = 30px → weight 30。
         let mut style = ComputedStyle::default();
         style.font_size = LengthValue::Px(30.0);
         assert!(apply_property_value(
@@ -4931,7 +6316,7 @@ mod t54_validate_decl_value_tests {
             "font-weight",
             "calc(1 * tan(atan2(1ch, 1px)))"
         ));
-        assert_eq!(style.font_weight, FontWeightValue::Absolute(15));
+        assert_eq!(style.font_weight, FontWeightValue::Absolute(30));
 
         // css-fonts-4 §font-weight-numeric：calc 形值域 clamp（语料 calc(0)
         // valid、computed 1；calc(-100) → 1）。
@@ -5357,17 +6742,263 @@ mod calc_size_definite_tests {
         let mut style = ComputedStyle::default();
         assert!(apply_property_value(&mut style, "flex-basis", "calc-size(any, 155px)"));
         assert!(matches!(style.flex_basis, FlexBasisValue::Length(_)));
-        // indefinite（sum 含 `size`）→ 声明拒收（落既有臂失败路径），槽保持初始
+        // indefinite（sum 含 `size`）→ S2b 分层受理：承载槽捕获（layout 期
+        // basis→px 解析），height 声明值保持 Auto
         let mut style = ComputedStyle::default();
-        assert!(!apply_property_value(
+        assert!(apply_property_value(
             &mut style,
             "height",
             "calc-size(auto, size * 1.5)"
         ));
         assert_eq!(style.height, LengthValue::Auto);
+        assert!(style.calc_size_slots.as_ref().is_some_and(|s| s.height.is_some()));
         // 非 sizing 属性不触发本臂（calc-size 非 <length-percentage> 槽文法）
         let mut style = ComputedStyle::default();
         assert!(!apply_property_value(&mut style, "margin-top", "calc-size(any, 10px)"));
+    }
+
+    /// S2a：definite px basis + `size` 词元代换（css-values-5 §8——definite
+    /// basis 下 `size` 解析为 basis、整值 definite，computed 期可求值）。
+    /// px 字面与嵌套 definite calc-size basis 代换入 sum；intrinsic/%/any
+    /// basis 与嵌套 indefinite 维持拒收（槽保持初始，intrinsic 刀挂账）。
+    /// driving：calc-size-height/width/-box-sizing 语料 definite basis 靶面
+    ///（83px×3=249、calc-size(any,300px) 嵌套×2=600、11px×2=22）。
+    #[test]
+    fn calc_size_s2a_size_token_basis_substitution() {
+        // 提取面：px 字面 basis 代换（大小写/空白/无空白乘形）
+        assert_eq!(
+            calc_size_definite_sum("calc-size(83px, size * 3)").as_deref(),
+            Some("calc(83px * 3)")
+        );
+        assert_eq!(
+            calc_size_definite_sum("calc-size(11px, size*2)").as_deref(),
+            Some("calc(11px*2)")
+        );
+        // 嵌套 definite basis（内层 any+definite sum → 300px）
+        assert_eq!(
+            calc_size_definite_sum("calc-size(calc-size(any, 300px), size * 2)").as_deref(),
+            Some("calc(300px * 2)")
+        );
+        // 混合 % sum：size 代换后 % 叶保持（Calc 槽布局期解析）
+        assert_eq!(
+            calc_size_definite_sum("calc-size(83px, size + 31%)").as_deref(),
+            Some("calc(83px + 31%)")
+        );
+        // 拒面维持：intrinsic/%/any basis 与嵌套 indefinite（内层 sum 含 size）
+        assert_eq!(calc_size_definite_sum("calc-size(auto, size * 1.5)"), None);
+        assert_eq!(calc_size_definite_sum("calc-size(min-content, size / 2)"), None);
+        assert_eq!(calc_size_definite_sum("calc-size(31%, size)"), None);
+        assert_eq!(calc_size_definite_sum("calc-size(any, size * 3)"), None);
+        assert_eq!(
+            calc_size_definite_sum("calc-size(calc-size(min-content, size), size)"),
+            None
+        );
+        // 落槽面：代换形 → Calc 槽且无上下文求值 = 期望 px（83*3=249）
+        let mut style = ComputedStyle::default();
+        assert!(apply_property_value(&mut style, "height", "calc-size(83px, size * 3)"));
+        let LengthValue::Calc(expr) = &style.height else {
+            panic!("height 应落 Calc 槽");
+        };
+        assert_eq!(values::eval_calc(expr, None), Some(249.0));
+        // 嵌套 definite basis 端到端（内层 any,300px → 300px；外 size*2 → 600）
+        let mut style = ComputedStyle::default();
+        assert!(apply_property_value(
+            &mut style,
+            "height",
+            "calc-size(calc-size(any, 300px), size * 2)"
+        ));
+        let LengthValue::Calc(expr) = &style.height else {
+            panic!("嵌套代换形应落 Calc 槽");
+        };
+        assert_eq!(values::eval_calc(expr, None), Some(600.0));
+        // box-sizing 页靶形：11px*2 → 22
+        let mut style = ComputedStyle::default();
+        assert!(apply_property_value(&mut style, "height", "calc-size(11px, size*2)"));
+        let LengthValue::Calc(expr) = &style.height else {
+            panic!("代换形应落 Calc 槽");
+        };
+        assert_eq!(values::eval_calc(expr, None), Some(22.0));
+        // sign(size) 组合形（文法门已放行族）：basis 10px 代换后可求值落槽
+        let mut style = ComputedStyle::default();
+        assert!(apply_property_value(
+            &mut style,
+            "width",
+            "calc-size(10px, sign(size) * size)"
+        ));
+        let LengthValue::Calc(expr) = &style.width else {
+            panic!("sign 组合形应落 Calc 槽");
+        };
+        assert_eq!(values::eval_calc(expr, None), Some(10.0));
+        // intrinsic basis 形：S2b 分层受理（承载槽捕获，layout 期 basis→px
+        // 解析）——声明受理、槽原文置位、height 声明值保持 Auto（taffy 侧
+        // 由 calc_size pass 修正）
+        let mut style = ComputedStyle::default();
+        assert!(apply_property_value(
+            &mut style,
+            "height",
+            "calc-size(auto, size * 1.5)"
+        ));
+        assert_eq!(style.height, LengthValue::Auto);
+        assert_eq!(
+            style.calc_size_slots.as_ref().and_then(|s| s.height.as_deref()),
+            Some("calc-size(auto, size * 1.5)")
+        );
+    }
+
+    #[test]
+    fn calc_size_s2b_slot_capture_and_clear() {
+        // 非 definite 形（intrinsic basis）→ 承载槽捕获 + 声明受理
+        let mut style = ComputedStyle::default();
+        assert!(apply_property_value(
+            &mut style,
+            "flex-basis",
+            "calc-size(min-content, size / 2)"
+        ));
+        assert_eq!(
+            style.calc_size_slots.as_ref().and_then(|s| s.flex_basis.as_deref()),
+            Some("calc-size(min-content, size / 2)")
+        );
+        // 后声明胜出：plain 值清位（级联按序 apply，晚到 plain 值废早前捕获）
+        assert!(apply_property_value(&mut style, "flex-basis", "auto"));
+        assert!(style.calc_size_slots.as_ref().unwrap().flex_basis.is_none());
+        // min/max 捕获（k184 扩全：interpolate-size 动画消费端（engine 符号
+        // 插值串化）与 min/max gCS 承载槽 echo 同步落地，S2b v3 伪通过池
+        // 转真实语义；捕获域与布局期 SlotField Min/Max 解析域对齐）
+        assert!(apply_property_value(
+            &mut style,
+            "max-width",
+            "calc-size(stretch, size / 2 - 10%)"
+        ));
+        assert_eq!(
+            style.calc_size_slots.as_ref().and_then(|s| s.max_width.as_deref()),
+            Some("calc-size(stretch, size / 2 - 10%)")
+        );
+        assert!(apply_property_value(
+            &mut style,
+            "min-height",
+            "calc-size(fit-content, 100px + size)"
+        ));
+        assert_eq!(
+            style.calc_size_slots.as_ref().and_then(|s| s.min_height.as_deref()),
+            Some("calc-size(fit-content, 100px + size)")
+        );
+        // 后声明胜出（min/max 同口径）
+        assert!(apply_property_value(&mut style, "max-width", "200px"));
+        assert!(style.calc_size_slots.as_ref().unwrap().max_width.is_none());
+        // 非 calc-size 值零漂移（槽不置位）
+        let mut style = ComputedStyle::default();
+        assert!(apply_property_value(&mut style, "width", "auto"));
+        assert!(style.calc_size_slots.is_none());
+        // 文法非法形不捕获（落既有拒收）
+        let mut style = ComputedStyle::default();
+        assert!(!apply_property_value(&mut style, "width", "calc-size(min-content)"));
+        assert!(style.calc_size_slots.is_none());
+    }
+
+    #[test]
+    fn calc_size_k187_definite_slot_capture() {
+        // k187：width/height definite calc-size 形（sum 无 `size` 词元）落 Calc
+        // 恒量包裹（串化层输出解析态 "50px"——transition 端点捕获塌缩根）的
+        // 同时补落声明原文承载槽——before-change 端点保持 calc-size 形入 k186
+        // 折叠域矩阵（页锚 height [auto]→[calc-size(any, 50px)] 80 案恒终值
+        // 红根）。
+        let mut style = ComputedStyle::default();
+        assert!(apply_property_value(&mut style, "height", "calc-size(any, 50px)"));
+        let LengthValue::Calc(expr) = &style.height else {
+            panic!("height definite calc-size 应落 Calc 槽");
+        };
+        assert_eq!(values::eval_calc(expr, None), Some(50.0));
+        assert_eq!(
+            style.calc_size_slots.as_ref().and_then(|s| s.height.as_deref()),
+            Some("calc-size(any, 50px)")
+        );
+        // width 同形（页锚 width CT 臂 80 案同根）。
+        let mut style = ComputedStyle::default();
+        assert!(apply_property_value(&mut style, "width", "calc-size(any, 30px)"));
+        let LengthValue::Calc(expr) = &style.width else {
+            panic!("width definite calc-size 应落 Calc 槽");
+        };
+        assert_eq!(values::eval_calc(expr, None), Some(30.0));
+        assert_eq!(
+            style.calc_size_slots.as_ref().and_then(|s| s.width.as_deref()),
+            Some("calc-size(any, 30px)")
+        );
+        // min/max 维持清位（gCS resolved 串化消费面 k184 形不动）。
+        let mut style = ComputedStyle::default();
+        assert!(apply_property_value(&mut style, "max-width", "calc-size(any, 30px)"));
+        let LengthValue::Calc(expr) = &style.max_width else {
+            panic!("max-width definite calc-size 应落 Calc 槽");
+        };
+        assert_eq!(values::eval_calc(expr, None), Some(30.0));
+        assert!(style.calc_size_slots.as_ref().is_none_or(|s| s.max_width.is_none()));
+        // flex-basis 同维持清位。
+        let mut style = ComputedStyle::default();
+        assert!(apply_property_value(&mut style, "flex-basis", "calc-size(any, 40px)"));
+        assert!(style.calc_size_slots.as_ref().is_none_or(|s| s.flex_basis.is_none()));
+        // 后声明胜出：definite calc-size 覆写早前 intrinsic 捕获（槽原位替换）。
+        let mut style = ComputedStyle::default();
+        assert!(apply_property_value(&mut style, "height", "calc-size(auto, size * 2)"));
+        assert!(apply_property_value(&mut style, "height", "calc-size(any, 70px)"));
+        let LengthValue::Calc(expr) = &style.height else {
+            panic!("覆写后 height 应落 Calc 槽");
+        };
+        assert_eq!(values::eval_calc(expr, None), Some(70.0));
+        assert_eq!(
+            style.calc_size_slots.as_ref().and_then(|s| s.height.as_deref()),
+            Some("calc-size(any, 70px)")
+        );
+    }
+
+    #[test]
+    fn k230_flex_basis_intrinsic_keyword_slot_capture() {
+        // k230（css-flexbox-1 §7.1.1 `<'flex-basis'> = content | <'width'>`）：
+        // 裸 intrinsic 关键字 flex-basis 补落承载槽——converter 关键字塌
+        // length(0) 零布局信息，S2b 裸关键字臂（layout-engine calc_size.rs
+        // resolve_slot_px k230）按 css-sizing-3 §5.1 内容基解析。plain/definite
+        // 形维持清位（后声明胜出与 width/height 槽同构）。
+        let mut style = ComputedStyle::default();
+        assert!(apply_property_value(&mut style, "flex-basis", "min-content"));
+        assert_eq!(
+            style.calc_size_slots.as_ref().and_then(|s| s.flex_basis.as_deref()),
+            Some("min-content")
+        );
+        // 大小写归一（捕获原文小写 trim）。
+        assert!(apply_property_value(&mut style, "flex-basis", "Content"));
+        assert_eq!(
+            style.calc_size_slots.as_ref().and_then(|s| s.flex_basis.as_deref()),
+            Some("content")
+        );
+        assert!(apply_property_value(&mut style, "flex-basis", "  fit-content "));
+        assert_eq!(
+            style.calc_size_slots.as_ref().and_then(|s| s.flex_basis.as_deref()),
+            Some("fit-content")
+        );
+        // plain px / auto 清位（级联晚到废早前捕获）。
+        assert!(apply_property_value(&mut style, "flex-basis", "120px"));
+        assert!(style.calc_size_slots.as_ref().is_none_or(|s| s.flex_basis.is_none()));
+        assert!(apply_property_value(&mut style, "flex-basis", "max-content"));
+        assert_eq!(
+            style.calc_size_slots.as_ref().and_then(|s| s.flex_basis.as_deref()),
+            Some("max-content")
+        );
+        assert!(apply_property_value(&mut style, "flex-basis", "auto"));
+        assert!(style.calc_size_slots.as_ref().is_none_or(|s| s.flex_basis.is_none()));
+        // 带参 fit-content 形不捕（文法窄门，维持既有拒收零漂移）。
+        let mut style = ComputedStyle::default();
+        assert!(apply_property_value(&mut style, "flex-basis", "fit-content(80%)"));
+        assert!(style.calc_size_slots.as_ref().is_none_or(|s| s.flex_basis.is_none()));
+        // width 槽写不串扰 flex-basis 槽（各槽独立清位域）。
+        let mut style = ComputedStyle::default();
+        assert!(apply_property_value(&mut style, "flex-basis", "content"));
+        assert!(apply_property_value(
+            &mut style,
+            "width",
+            "calc-size(max-content, size)"
+        ));
+        assert_eq!(
+            style.calc_size_slots.as_ref().and_then(|s| s.flex_basis.as_deref()),
+            Some("content")
+        );
     }
 }
 

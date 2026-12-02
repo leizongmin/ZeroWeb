@@ -16,13 +16,13 @@ description: 从 docs/learnings 提炼 ZeroWeb 工程不变式。在本仓编写
 
 | 改动入口 | 必读条目 |
 |---|---|
-| CSS parser / shorthand | #1–2、#10、#21、#41；触碰热路径加 #23 |
+| CSS parser / shorthand | #1–2、#10、#21、#41、#43；触碰热路径加 #23 |
 | 字体 / shaping / 缓存 | #3–5、#8；性能改动加 #11 |
 | 绘制 / 合成 / 帧复用 | #6–8、#12–14、#17、#36 |
 | 布局 / 后处理 pass | #18、#29、#34、#36 |
 | IPC / 同步脚本 / 宿主桥 | #12–15、#24–25、#30、#32、#40 |
 | 存储 / 并发缓存 | #16、#19、#22、#38 |
-| 性能 / 测试工具 | #9–11、#17–20、#23、#27–28、#31、#33、#35、#37、#39；shim 循环加 #26 |
+| 性能 / 测试工具 | #9–11、#17–20、#23、#27–28、#31、#33、#35、#37、#39、#42、#44；shim 循环加 #26 |
 
 ## 与「简单至上」的关系
 
@@ -32,7 +32,7 @@ ZeroWeb 中一切来自网页的输入（HTML/CSS/JS 传值）都是**不可信�
 
 以下场景可临时放宽（合入 main 前必须恢复，放宽结束自动恢复全部）：
 
-- 原型 / spike：#7 像素等价、#11 性能三件套、#23 定向性能门禁、#26 trap 域成本模型、#27 产物目录隔离、#28 执行体证据核验、#29 pass 归因与臂覆盖审计、#33 双侧影响预核对、#34 Path B 信号镜像臂、#35 归因采样协议、#36 代理判据阈值校准与多门成对改、#37 切片伪影与真债判别、#39 判读恰集化可先单跑看方向、#41 通道探查与挂点核对可先单跑看方向，合入前补全验证
+- 原型 / spike：#7 像素等价、#11 性能三件套、#23 定向性能门禁、#26 trap 域成本模型、#27 产物目录隔离、#28 执行体证据核验、#29 pass 归因与臂覆盖审计、#33 双侧影响预核对、#34 Path B 信号镜像臂、#35 归因采样协议、#36 代理判据阈值校准与多门成对改、#37 切片伪影与真债判别、#39 判读恰集化可先单跑看方向、#41 通道探查与挂点核对可先单跑看方向、#42 期望形折叠通道探查与期望形分类可先单跑看方向、#43 域普查与分域门可先单域看方向（合入前全谱双域跑）、#44 双腿同 profile 与死态排除可先单跑看方向（收账前双腿对齐复跑定谳），合入前补全验证
 - 紧急热修复且用户确认：#11 可先单跑，事后补同条件配对对照
 
 任何场景下不可放宽：#1、#2、#16、#21、#31（信任边界与数据丢失）。
@@ -180,9 +180,9 @@ cargo 的产物身份（package ID / `-C metadata`）不区分 path 依赖在不
 
 ### 28. 执行体代码版本必须以最终链接产物内容为证据
 
-Fresh 输出、构建耗时、`deps/` 下 rlib 的字符串检索、对另一个 bin 的 `-p` 构建，都不是「该二进制包含某段代码」的证据：deps/ 下同一 crate 可并存多个 fingerprint 变体，独立 bin target 不在其他包的构建闭包内（修 shim 后 `-p zero-browser` 不会重编实际执行它的 zero-renderer）。探针、A/B、对账等行为验证前，先对将要执行的产物本体核验：`nm <bin> | grep <新符号>`（base 应 0 命中）或 `grep -a -c <特征串> <bin>`；主进程二进制 grep 不到 shim 字符串属链接器 GC 正常现象，核验对象必须是实际执行该代码的进程二进制。
+Fresh 输出、构建耗时、`deps/` 下 rlib 的字符串检索、对另一个 bin 的 `-p` 构建，都不是「该二进制包含某段代码」的证据：deps/ 下同一 crate 可并存多个 fingerprint 变体，独立 bin target 不在其他包的构建闭包内（修 shim 后 `-p zero-browser` 不会重编实际执行它的 zero-renderer）。探针、A/B、对账等行为验证前，先对将要执行的产物本体核验：`nm <bin> | grep <新符号>`（base 应 0 命中）或 `grep -a -c <特征串> <bin>`；主进程二进制 grep 不到 shim 字符串属链接器 GC 正常现象，核验对象必须是实际执行该代码的进程二进制。反向陷阱同样成立：字面量特征串 0 命中**不构成「未烙入」的反证**——串经运行时折行（注释换行劈开）或 format! 编译期 piece 切分后，源文件与二进制里都不存在连续字节串，strings+grep 恒空。烙入核验优先符号门（新增函数名 b1 符号表可检出、b0 为零，不依赖字面量连续性）；必须用字面量门时，选串先在源文件实测单行连续存在（优先代码标识符与构建期字面量，不用 commit message 措辞），format! 串按占位符逐 piece 拼接；单门假阴性先三角验证（双 bin md5 差分＋符号门＋源码 grep）再定「自拒 vs 毒化」，不据单门弃跑整块电池。
 
-依据：[cargo Fresh 与多 rlib 变体](../../../docs/learnings/bugs/2026-10/2026-10-07-cargo-fresh-multirlib-not-base-evidence.md)、[shim 修复未进 renderer 二进制](../../../docs/learnings/bugs/2026-10/2026-10-07-renderer-shim-not-in-browser-binary.md)。
+依据：[cargo Fresh 与多 rlib 变体](../../../docs/learnings/bugs/2026-10/2026-10-07-cargo-fresh-multirlib-not-base-evidence.md)、[shim 修复未进 renderer 二进制](../../../docs/learnings/bugs/2026-10/2026-10-07-renderer-shim-not-in-browser-binary.md)、[二进制签名串折行切分——sig 门选串三律](../../../docs/learnings/bugs/2026-11/2026-11-09-binary-sig-string-line-wrap-split.md)、[format! 占位符切分面标记——字面量 FM 门假阴性](../../../docs/learnings/bugs/2026-11/2026-11-22-format-placeholder-splits-face-marker-literal.md)——后两例同结论不同切分机制。
 
 ### 29. 布局输出是 pass 叠加态：归因按 pass 粒度 kill-switch，加臂先审计门控覆盖与回填覆盖
 
@@ -244,11 +244,13 @@ paint/layout 常用可测量代理（盒高、inline 高度和）近似不可直
 
 依据：[match 判别式临时 MutexGuard 存活整个 match——臂内再锁自死锁](../../../docs/learnings/bugs/2026-11/2026-11-08-match-scrutinee-mutex-guard-deadlock.md)。
 
-### 39. 门禁判读必须恰集计数与键清单，存在性形门（EXIT=0、P>0、剥页名子串键）会放行空转与错面
+### 39. 门禁与 A/B 差分判读必须恰集计数与键清单——存在性形门放行空转，键域漂移与采样截断伪装回归
 
 凡判定批跑/腿/探针「是否跑对」的判读式，必须落在恰集上：`passed == N && N > 0`（N 用 preflight 实测定谳的期望用例数）、失败键恰集清单，判读键保留页名全前缀且与计数同域。存在性形判据只证「有东西通过」，不证「被测面完整执行且是目标面」，三类空溃在门下全部洗白成绿：libtest 对空匹配过滤器恒 EXIT=0（`--exact` 裸名/短前缀 → `0 passed; 3844 filtered out` 假绿，`--exact` 还须落在 `--` 之后）；探针页 include 链缺 `/common/subset-tests.js` 整页空转只剩探针本体 P=1，P>0 门放行刀体零覆盖；FILTER 子串匹配拉入探针页、judge 剥页名后探针键与语料键同形碰撞，误计 P2F/虚增 new-row。恰集门顺带防条目静默漂移：语料条目改名/删除立即使期望数失配红出，而非假绿。
 
-依据：[cargo test --exact 裸名 0P 假绿 EXIT=0](../../../docs/learnings/bugs/2026-11/2026-11-11-cargo-test-exact-needs-full-path.md)、[探针页缺 subset-tests.js 空转假绿](../../../docs/learnings/bugs/2026-11/2026-11-11-probe-missing-subset-tests-include-idle-false-green.md)、[FILTER 子串拉入探针页页键碰撞](../../../docs/learnings/bugs/2026-11/2026-11-11-filter-substring-pulls-probe-page-page-keyed-judge.md)——同日三例独立成文，构建侧同族先例见 #12。
+差分对账是同族纪律的假回归方向：A/B Pass 集比较默认两侧键集与采样深度同域，该假设破坏时键差全部记成 REGRESSED——子测名由序列化参与生成时，序列化变更=全语料改名，签名差呈大面积 REG 但逐页 gained/lost 完美配对且 Pass→Fail=0，先配对分解再定谳；页级墙钟截断使两侧到达深度随机不等，「未跑到」记成 REGRESSED，对可疑 REG 页双臂提高 CASE_WALL_S 复跑，SET-IDENTICAL 即窗口伪影，不转抄进收账。
+
+依据：[cargo test --exact 裸名 0P 假绿 EXIT=0](../../../docs/learnings/bugs/2026-11/2026-11-11-cargo-test-exact-needs-full-path.md)、[探针页缺 subset-tests.js 空转假绿](../../../docs/learnings/bugs/2026-11/2026-11-11-probe-missing-subset-tests-include-idle-false-green.md)、[FILTER 子串拉入探针页页键碰撞](../../../docs/learnings/bugs/2026-11/2026-11-11-filter-substring-pulls-probe-page-page-keyed-judge.md)——假绿三例同日独立成文；[typed-om toString 参与子测命名——序列化变更伪装全语料回归](../../../docs/learnings/bugs/2026-11/2026-11-20-typedom-tostring-subtest-rename-masquerade.md)、[CASE_WALL_S 截断窗假回归](../../../docs/learnings/bugs/2026-11/2026-11-20-wpt-case-wall-truncation-fake-regression.md)——假回归两例同日独立成文，两方向同族，构建侧先例见 #12。
 
 ### 40. shim 暴露给页面 JS 的平台对象必须挂接口原型，平面对象让原型定向写污染 Object.prototype
 
@@ -261,3 +263,21 @@ js_dom_shim 暴露给页面 JS 的全局平台对象（navigator/location/histor
 setProperty shim 写面（宽收落库、回显即断言面）、CSS.supports（known-properties 白名单 + apply oracle 真跑）、cascade 求值面（apply.rs 门）互不知情，只改/只挂其中一条，其余通道行为不变：校验门挂 cascade 面、靶页断言读 CSSOM 写面回显 → 实现正确、单测全绿、靶页零位移；Rust parse 已放宽、插值页仍全灭于 supports 前置门（初始归因误诊成 parse 缺面）。新属性刀动手前先追靶页断言读什么（`cssRules[].cssText`/getter 回显/supports 门）反推执行通道，把门挂到该通道既有分派枢纽（`_zwNormalizeDeclValue`/`__zw_validate_decl_value`/`__zw_style_shorthand_expand`，优先白名单接入 + 分派臂，不新开通道）；白名单接入 = 该属性值首次进入全部通用前置门（random/sibling-index/math/css-wide），接入前用语料最野合法值（非 ASCII/转义/calc）跑全通道探针，不能只测新写的分派臂。本条属探查/挂点核对类验证纪律：原型阶段可先单通道看方向，合入前双通道核全。
 
 依据：[CSSOM 写面 vs cascade 面通道分离——校验门挂错通道零位移](../../../docs/learnings/bugs/2026-11/2026-11-18-cssom-write-face-vs-cascade-gate-channel-split.md)、[CSS.supports 与 setProperty 双通道文法分叉](../../../docs/learnings/patterns/2026-11/2026-11-16-css-supports-vs-setproperty-channel-divergence.md)。
+
+### 42. 比较类断言的期望形只认比较通道的折叠产物——期望形分类与合成目标以 fail message expected 字段（或 fold(expected)）为源，测试名内嵌声明串属输入声明域不是期望形
+
+WPT 插值族 harness 把 expected 串 setProperty 到参考元素再静态 gCS 读回作比较值，静态 apply 拒收的串落 underlying 折叠形；断言文本 `should be [...]` 与 subtest 名内嵌的 from/to 声明串都是折叠前原串/输入声明，不是比较目标。期望形分类、合成串设计、通道绕开判定必须落在折叠域：合成串 ∈ 声明形域、expected ∈ 折叠形域，两域零交集时发射越多损失越大；b0 对折叠伪影键的 Pass 常由巧合对称承载（宽松 parse 塌 0px／echo 通道产折叠形），「某通道可否绕开」的判据是 expected 侧从哪条链折叠而来，不是产出语义是否更正确。判读矛盾先查分类/解析层：未知句式独立成桶、兜底桶可观测，禁止静默并入值形桶。本条属判读/探查类验证纪律，原型阶段可先单跑看方向。
+
+依据：[expected 串经参考元素静态 gCS 折叠](../../../docs/learnings/bugs/2026-11/2026-11-23-wpt-interp-harness-expected-folds-via-static-gcs.md)、[名内声明串不是期望形——形状分类假锚](../../../docs/learnings/bugs/2026-11/2026-11-24-wpt-interp-subtest-name-shapes-are-not-expected-forms.md) 两篇独立印证；同窗 [形态普查正则漏配伪桶](../../../docs/learnings/bugs/2026-11/2026-11-23-wpt-shape-census-regex-miss-phantom-bucket.md) 佐证分类层假源同族。
+
+### 43. 动画/合成代数的连续/离散判据必须按能力开关与端点域分域——一套矩阵判两域必错半边
+
+动画插值与 composition-add 的兼容代数（连续 lerp vs 离散翻转、合成受理 vs 回退）落实现前必须先普查语料页族的**能力开关与域**：`interpolate-size: allow-keywords` 全带（css-values 页族）与全缺（css-sizing 页族）的两代页族对同一形状臂期望相反；composition-add（underlying 在场、端点已预合成 px）与 replace 插值（无 underlying）两域对同一端点对的连续/离散判定可以相反——裸 intrinsic⊕plain 在前者离散跳变、在后者连续符号形；auto 基在 min/max 串化域是合法符号基、在 width/height fold 域恒离散，域分治优于全域统一。一套 compatible 矩阵判两域必错半边，症状是 solo 页全绿、全谱电池大面积 P2F 且首跑 P2F 往往是刀自身的越域（27 P2F 全部消失于分域门），别急着归因 flake。离散判据挂组合失败形而非端点类型；判腿值形先做线性拟合（got 序列对某 lerp(a,b) 拟合吻合＝连续通道在跑），一测即分。
+
+依据：[composition-add 组合代数按 allow-keywords 分域——两代页族同形臂反期](../../../docs/learnings/bugs/2026-11/2026-11-30-composite-algebra-interpolate-size-domain-gate.md)、[sizing 符号插值串化——add 组合域 vs replace 插值域判据分域](../../../docs/learnings/bugs/2026-11/2026-11-30-sizing-symbolic-interp-resolved-value-split.md) 两篇独立印证，后者同日三轮追修同母题复现。
+
+### 44. WPT 电池 A/B 双腿必须同构建 profile 且产物同新鲜度；整页 Timeout＋子测全 Pass＋solo 复跑不复现＝harness 侧死态签名
+
+对照腿与实验腿任一实验条件不同域，超时敏感子测（首个 fire 类 async_test）固定劈叉成「可复现 3/3 抽红、挂点固定」的真 REG 外形：release 基线配 debug 实验臂时红在构建 profile 域，逐臂 bisect 的树集合不覆盖该维度——「红不在任何可 checkout 的源码域」正是 profile/环境错位的归因信号，先对齐双腿 profile 与产物新鲜度（接 #12/#28 的产物证据门）再跑实验与判读。runner 窗口 load 丢失另有死态伪象：页级 Timeout 叠在子测全 Pass 之上、solo 页过滤复跑必不复现，逐臂 bisect 同样全红（红在 runner 会话态不在代码）。「可复现」不构成真 REG 证据；可疑页双臂 solo 复跑、伪象臂差消失（SET-IDENTICAL，接 #39 假回归方向）即环境伪影，不转抄收账。本条属判读/探查类验证纪律：原型阶段可单腿快跑看方向，收账前双腿同 profile 复跑定谳。
+
+依据：[WPT A/B 双腿 profile 错位伪 REG](../../../docs/learnings/bugs/2026-12/2026-12-02-wpt-ab-profile-mismatch-false-reg.md)、[wpt-runner 窗口 load 丢失死态 wobble](../../../docs/learnings/bugs/2026-12/2026-12-01-wpt-runner-window-load-miss-phase3-wobble.md) 两篇独立印证；同窗 [改 shim 后 stale runner 探针矛盾](../../../docs/learnings/bugs/2026-12/2026-12-01-wpt-runner-stale-binary-probe-mismatch.md) 同族，落 #12/#28 既有维度。

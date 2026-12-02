@@ -11,6 +11,11 @@ use serde::{Deserialize, Serialize};
 use zero_page_runtime::{HtmlActionRequest, HtmlUserAction};
 use zero_webview::{WebView, WebViewConfig};
 
+/// CHMETRIC testharness-font-stack-wiring face 判别字面（电池 FM 门 rodata 探针，
+/// `#[used]` 防链接裁除——先例 MATHFN_FACE_MARKER / CALCSIZE_FACE_MARKER）。
+#[used]
+static CHMETRIC_FACE_MARKER: &str = "CHMETRIC testharness-font-stack-wiring";
+
 pub(crate) const CASE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// web-api-batch2 两 corpus（clipboard-apis / fullscreen）单案时限。上游
@@ -176,6 +181,13 @@ pub const CANVAS_TOP_LEVEL_FILES: &[&str] = &[
     "html/canvas/offscreen/2d.conformance.requirements.missingargs.html",
     "html/canvas/offscreen/OffscreenCanvas-ctx-font-sibling-index-invalid.tentative.html",
     "html/canvas/offscreen/set-proprietary-font-names-001-crash.html",
+];
+
+/// wptfyi-html DC-2 批七：offscreen 顶层 `.worker.js` 用例（`run_canvas_worker_cases`
+/// 的目录扫描不覆盖；与 fetch-canvas-subset.sh CANVAS_TOP_FILES 同步）。
+const CANVAS_WORKER_TOP_LEVEL_FILES: &[&str] = &[
+    "html/canvas/offscreen/2d.conformance.requirements.basics.worker.js",
+    "html/canvas/offscreen/2d.conformance.requirements.missingargs.worker.js",
 ];
 
 /// R56h：WPT 套件内部语义冲突用例（skip 清单，NotRun 中性状态）。
@@ -1464,10 +1476,20 @@ pub fn run_canvas_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, V
     };
 
     let mut cases = Vec::new();
-    for subdir in CANVAS_TEST_SUBDIRS.iter().chain(
-        // R34xx（2026-08-15）：顶层 testharness 用例（目录扫描不覆盖）。
-        ["html/canvas/element"].iter(),
-    ) {
+    for subdir in CANVAS_TEST_SUBDIRS
+        .iter()
+        .chain(
+            // wptfyi-html DC-2 批七：offscreen 主线程 .html 面（OffscreenCanvas
+            // 构造器门见结果归因；.worker.js 变体仍归 canvas-worker 套件）。
+            CANVAS_OFFSCREEN_SUBDIRS.iter(),
+        )
+        .chain(
+            // R34xx（2026-08-15）：顶层 testharness 用例（目录扫描不覆盖）；批七补
+            // offscreen 顶层链入口（CANVAS_TOP_LEVEL_FILES 的 offscreen 条目此前
+            // 无扫描路径——死配置）。
+            ["html/canvas/element", "html/canvas/offscreen"].iter(),
+        )
+    {
         let dir = wpt_root.join(subdir);
         let entries: Vec<_> = match std::fs::read_dir(&dir) {
             Ok(entries) => entries.flatten().collect(),
@@ -1479,9 +1501,9 @@ pub fn run_canvas_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, V
             if path.extension().is_none_or(|ext| ext != "html") {
                 continue;
             }
-            // 顶层文件只取 CANVAS_TOP_LEVEL_FILES 清单内（目录内其余为 reftest-format
-            // 对（-ref/expected）与范围外文件）。
-            if *subdir == "html/canvas/element" {
+            // 顶层伪目录只取 CANVAS_TOP_LEVEL_FILES 清单内（目录内其余为
+            // reftest-format 对（-ref/expected）与范围外文件）。
+            if *subdir == "html/canvas/element" || *subdir == "html/canvas/offscreen" {
                 let relative = format!("{}/{}", subdir, name);
                 if !CANVAS_TOP_LEVEL_FILES.contains(&relative.as_str()) {
                     continue;
@@ -1630,7 +1652,15 @@ pub fn run_dom_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<
             }
             let variants = case_variants(&source);
             if variants.is_empty() {
-                let results = run_testharness_html(wpt_root, &relative, &source, &harness_source, CASE_TIMEOUT);
+                // 刀83（wptfyi-dom）：dom 案面 wptserve substitution 补齐——dom 路径
+                // 此前零页面级替换（token 案仅 incumbent 链五页），`{{location[...]}}`
+                // 等字面残留令 iframe src URL 解析失败（挂死根因，见
+                // apply_wpt_substitutions_for_page 注）。替换只动行内 token 不动行数
+                //（CSP 位置表按原始 source 预计算，行号稳定）。
+                let (page_scheme, page_authority) = testharness_page_anchor(&relative);
+                let substituted =
+                    apply_wpt_substitutions_for_page(&source, page_scheme, page_authority, &format!("/{relative}"));
+                let results = run_testharness_html(wpt_root, &relative, &substituted, &harness_source, CASE_TIMEOUT);
                 cases.push((relative, results));
                 continue;
             }
@@ -1638,7 +1668,94 @@ pub fn run_dom_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<
             // 0 subtest 空转，跳过防超时伪败；case 名带 query 区分，与上游 dashboard 对齐）。
             for variant in variants {
                 let case_name = format!("{relative}{variant}");
-                let results = run_testharness_html(wpt_root, &case_name, &source, &harness_source, CASE_TIMEOUT);
+                // 刀83：variant 分支同款页面级替换（location[path] 取无 query 页路径，
+                // 锚点判定用 relative 防 query 尾干扰 ends_with 谓词）。
+                let (page_scheme, page_authority) = testharness_page_anchor(&relative);
+                let substituted =
+                    apply_wpt_substitutions_for_page(&source, page_scheme, page_authority, &format!("/{relative}"));
+                let results = run_testharness_html(wpt_root, &case_name, &substituted, &harness_source, CASE_TIMEOUT);
+                cases.push((case_name, results));
+            }
+        }
+    }
+
+    // 刀79（wptfyi-dom DC-2）：dom/ 顶级 idlharness 接口面（idlharness.any.js worker
+    // 形态 + idlharness.window.js 含 ?include/?exclude 两 META variant）。此前不跑＝
+    // 资产缺席（WebIDLParser.js 为 wpt build 期生成物、interfaces/*.idl 为 webref
+    // 提取生成物——clipboard/timing/net-api idlharness 先例），按 2026-10-22 用户
+    // 裁决③ webgl 先例补拉（fetch-dom-subset.sh 常驻化），runner 侧 webgl 形收集：
+    // META support 内联 + any_js_window_wrapper 包窗；variant 逐 query 跑（js-dom
+    // R329 先例，subset-tests-by-key.js 按 location.search 过滤 idl_array）。
+    let mut idl_paths: Vec<std::path::PathBuf> = match std::fs::read_dir(wpt_root.join("dom")) {
+        Ok(entries) => entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                name.starts_with("idlharness.") && (name.ends_with(".any.js") || name.ends_with(".window.js"))
+            })
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    idl_paths.sort();
+    for path in idl_paths {
+        let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+        let relative = format!("dom/{file_name}");
+        if filter.is_some_and(|filter| !relative.contains(filter)) {
+            continue;
+        }
+        let case_source = match read_corpus_to_string(&path) {
+            Ok(source) => source,
+            Err(error) => {
+                cases.push((
+                    relative,
+                    vec![HarnessSubtestResult {
+                        name: "load WPT case".into(),
+                        status: HarnessStatus::Fail,
+                        message: Some(error.to_string()),
+                    }],
+                ));
+                continue;
+            }
+        };
+        // META support 内联（webgl 形）：全部 script= 均仓库根相对（/resources/…、
+        // /common/…），缺文件时逐 script 记账 Fail。
+        let mut support_sources = Vec::new();
+        let mut support_failed = false;
+        for script in wpt_meta_scripts(&relative, &case_source) {
+            let support_path = wpt_root.join(script.trim_start_matches('/'));
+            match read_corpus_to_string(support_path) {
+                Ok(source) => support_sources.push((script, source)),
+                Err(error) => {
+                    cases.push((
+                        relative.clone(),
+                        vec![HarnessSubtestResult {
+                            name: format!("load dom idlharness support {script}"),
+                            status: HarnessStatus::Fail,
+                            message: Some(error.to_string()),
+                        }],
+                    ));
+                    support_failed = true;
+                    break;
+                }
+            }
+        }
+        if support_failed {
+            continue;
+        }
+        let support_refs = support_sources
+            .iter()
+            .map(|(name, source)| (name.as_str(), source.as_str()))
+            .collect::<Vec<_>>();
+        let html = any_js_window_wrapper(&relative, &support_refs, &case_source);
+        let variants = case_meta_variants(&case_source);
+        if variants.is_empty() {
+            let results = run_testharness_html(wpt_root, &relative, &html, &harness_source, CASE_TIMEOUT);
+            cases.push((relative, results));
+        } else {
+            for variant in variants {
+                let case_name = format!("{relative}{variant}");
+                let results = run_testharness_html(wpt_root, &case_name, &html, &harness_source, CASE_TIMEOUT);
                 cases.push((case_name, results));
             }
         }
@@ -1997,7 +2114,14 @@ pub(crate) fn case_variants(source: &str) -> Vec<String> {
         } else if let Some(stripped) = tail.strip_prefix('\'') {
             stripped.split('\'').next().unwrap_or("")
         } else {
-            tail.split_whitespace().next().unwrap_or("")
+            // HTML 词法：未引号属性值止于空白或闭合 `>`（HTML Standard · 13.2.5.6
+            // attribute value (unquoted) state）——interestfor meta
+            // `<meta name=variant content=?method=hover>` 标签紧贴值结束，旧空白
+            // 切片把 `>` 带入键形，首跑 19 键（interestfor 10 + popovers
+            // popover-focus-2 3 + command-and-commandfor invalid-element-types 6）
+            // miss wpt.fyi 分母同名无 `>` 键（wptfyi-html DC-2 批六首跑溢出 39 键
+            // 中 19 键此因，修复后重跑归位、共享键零漂移实证）。
+            tail.split(|c: char| c.is_whitespace() || c == '>').next().unwrap_or("")
         };
         if !value.is_empty() {
             out.push(value.to_string());
@@ -3694,17 +3818,95 @@ fn run_corpus_subdirs(
     filter: Option<&str>,
     case_skipped: fn(&str, &str) -> bool,
 ) -> Vec<(String, Vec<HarnessSubtestResult>)> {
-    run_corpus_subdirs_ext(wpt_root, subdirs, &["html"], filter, case_skipped)
+    run_corpus_subdirs_ext(wpt_root, subdirs, &["html"], filter, case_skipped, false)
+}
+
+/// `<page>.headers` sidecar 的 enforce 面 CSP → head 内 `<meta http-equiv>`
+/// 注入（DC-2 切片 5 刀③④，trusted-types enforcement 页 CSP 头通道）：
+/// runner 无响应头投递，上游 wptserve 按 sidecar 下发 HTTP 头——以 meta
+/// 等价预处置（spec CSP3 §meta-element：head 内多政策并集、任一阻止即阻止；
+/// TT shim `_zwTtEnforced` 惰性扫描同读此面）。
+/// https://www.w3.org/TR/CSP3/#delivery-html-meta-element
+/// 只取 enforce 面 `Content-Security-Policy:`（RO 面引擎无 violation 事件
+/// 通道，挂账不动）；键精确全键匹配（大小写不敏感，不吞 `-Report-Only`
+/// 前缀碰撞）；无 sidecar / 无 enforce 政策 → 原文零变化。
+fn inject_csp_sidecar_meta(root: &Path, page_relative: &str, source: &str) -> String {
+    // 刀㊻（wptfyi-dom s10k47）：`.sub.headers` 变体回退——reporting-check-report
+    // Window 两页上游 sidecar 命名 `{page}.sub.headers`（`{page}.headers` 无
+    // 文件）；模板值（`{{$id:uuid()}}`）随原文保留，键解析与非 CSP 键跳过
+    // 不受影响。仅 trusted-types 套件开启面（调用点旗标），其余套件零变化。
+    let sidecar = match read_corpus_to_string(root.join(format!("{page_relative}.headers"))) {
+        Ok(text) => text,
+        Err(_) => match read_corpus_to_string(root.join(format!("{page_relative}.sub.headers"))) {
+            Ok(text) => text,
+            Err(_) => return source.to_string(),
+        },
+    };
+    let mut policies = Vec::new();
+    for line in sidecar.lines() {
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        // RO 面同通道入树（刀㉖ RO monitoring）：Report-Only 键以独立 http-equiv
+        // meta 注入，shim `_zwTtParseCsp` 按 report-only 面解析。语料页注记「RO
+        // 指令不支持 meta 形态」针对页面内 meta——此处由 .headers sidecar 转注入，
+        // 是运行器载荷通道非页面声明（CSP3 §cspro-header）。
+        let report_only = key.trim().eq_ignore_ascii_case("content-security-policy-report-only");
+        if !report_only && !key.trim().eq_ignore_ascii_case("content-security-policy") {
+            continue;
+        }
+        let policy = value.trim();
+        if !policy.is_empty() {
+            policies.push((report_only, policy));
+        }
+    }
+    if policies.is_empty() {
+        return source.to_string();
+    }
+    let mut metas = String::new();
+    for (report_only, policy) in policies {
+        let escaped = policy.replace('"', "&quot;");
+        let http_equiv = if report_only {
+            "Content-Security-Policy-Report-Only"
+        } else {
+            "Content-Security-Policy"
+        };
+        metas.push_str(&format!("<meta http-equiv=\"{http_equiv}\" content=\"{escaped}\">\n"));
+    }
+    // head 开标签后插入（extract 管道面仅 head 内 meta 生效；语料页全有
+    // head，无 head 兜底文档首前插——meta 前置不影响 shim 侧惰性扫描）。
+    let lower = source.to_lowercase();
+    if let Some(head_pos) = lower.find("<head") {
+        let after_tag = &lower[head_pos + 5..];
+        // 词边界防 `<header` 误匹配；head 必先于任何 body 内 header 出现。
+        let is_boundary = after_tag
+            .chars()
+            .next()
+            .is_some_and(|c| c == '>' || c.is_whitespace() || c == '/');
+        if is_boundary && let Some(gt_off) = source[head_pos..].find('>') {
+            let insert_at = head_pos + gt_off + 1;
+            let mut out = String::with_capacity(source.len() + metas.len());
+            out.push_str(&source[..insert_at]);
+            out.push_str(&metas);
+            out.push_str(&source[insert_at..]);
+            return out;
+        }
+    }
+    format!("{metas}{source}")
 }
 
 /// [`run_corpus_subdirs`] 的扩展名变体（gap-batch1 cors 面：上游 topdir 主面
 /// 用 `.htm` 扩展名，observers 等既有 .html 调用方走缺省委托不受影响）。
+/// `inject_csp_sidecar` 仅 trusted-types 套件开启（刀③④ enforcement 头通道；
+/// 全 wpt-data 有 215 个 sidecar 横跨 12 目录，全局开启会放大到其他套件
+/// 账面——其余套件按需逐套件评估后再开）。
 fn run_corpus_subdirs_ext(
     wpt_root: &Path,
     subdirs: &[&str],
     exts: &[&str],
     filter: Option<&str>,
     case_skipped: fn(&str, &str) -> bool,
+    inject_csp_sidecar: bool,
 ) -> Vec<(String, Vec<HarnessSubtestResult>)> {
     let harness_source = match read_corpus_to_string(wpt_root.join("resources/testharness.js")) {
         Ok(source) => source,
@@ -3744,11 +3946,14 @@ fn run_corpus_subdirs_ext(
             if filter.is_some_and(|filter| !relative.contains(filter)) {
                 continue;
             }
-            let Ok(source) = read_corpus_to_string(&path) else {
+            let Ok(mut source) = read_corpus_to_string(&path) else {
                 continue;
             };
             if case_skipped(&relative, &source) {
                 continue;
+            }
+            if inject_csp_sidecar {
+                source = inject_csp_sidecar_meta(wpt_root, &relative, &source);
             }
             // variant 用例逐 query 跑（R329 同款；基础 URL 上游 harness 不注册 = 空转）。
             // editing B2：input-events getTargetRanges 语料 4 文件 `<meta name=variant>`
@@ -3937,6 +4142,11 @@ pub fn run_secure_contexts_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(
 ///   （security-csp 同款内容规则）
 fn gap_batch1_case_skipped(relative: &str, source: &str) -> bool {
     let name = relative.rsplit('/').next().unwrap_or(relative);
+    // `zz-` 前缀探针页不过筛（诊断逃逸口；wptfyi-dom s10k150 quirks iframe 面
+    // 定谳用），跳过规则对其余语料页不变。
+    if name.starts_with("zz-") {
+        return false;
+    }
     if name.ends_with("-ref.html") || name.ends_with("-notref.html") || name.contains("-manual.") {
         return true;
     }
@@ -3947,6 +4157,26 @@ fn gap_batch1_case_skipped(relative: &str, source: &str) -> bool {
         || source.contains("new Worker(")
         || source.contains("SharedWorker(")
         || source.contains("navigator.serviceWorker")
+}
+
+/// quirks 套件专用筛减（s10k150）：基座规则（ref/manual/非 testharness/Worker/
+/// serviceWorker 排除）保持，仅放开 `<iframe` 排除——unitless-length 与
+/// hashless-hex-color 六个 mode 页（quirks/no-quirks/limited-quirks）iframe 形态
+/// 是测试本体（父文档内 test()，iframe 只承载 style/test/ref 元素与
+/// getComputedStyle），runner iframe 管道已支持（zz-k125 探针 s0-s2 全过定谳）。
+/// 非 testharness 形态仍排（reftest 主面归 reftest 通道，goal 划界同域）。
+fn quirks_case_skipped(relative: &str, source: &str) -> bool {
+    let name = relative.rsplit('/').next().unwrap_or(relative);
+    if name.starts_with("zz-") {
+        return false;
+    }
+    if name.ends_with("-ref.html") || name.ends_with("-notref.html") || name.contains("-manual.") {
+        return true;
+    }
+    if !source.contains("/resources/testharness") {
+        return true;
+    }
+    source.contains("new Worker(") || source.contains("SharedWorker(") || source.contains("navigator.serviceWorker")
 }
 
 /// quirks corpus pinned upstream subset（quirks 模式判定 R5346 的上游对位面）：
@@ -3962,8 +4192,10 @@ pub const QUIRKS_SUBDIRS: &[&str] = &[
 
 /// domparsing corpus pinned upstream subset（DOMParser/XMLSerializer shim
 /// part02.js R3019 的上游对位面）。
-// FIXME: .xhtml 变体面（parseFromString XML 文档形态）由扩展名过滤排除——
-// runner 页锚只认 .html，XML 变体面记 runner 管道限制（goal evidence 对账）。
+// .xhtml 变体面（innerhtml-01/03/05、createContextualFragment-xhtml、
+// insert_adjacent_html-xhtml、xml-serialization）自 DP-① 起入扫——页锚扩
+// 展名清单加 xhtml（页内容仍走 HTML 解析管线，XML 文档形态断言面残 F 记
+// 对账，见 goal DC-2 切片 6）。
 pub const DOMPARSING_SUBDIRS: &[&str] = &["domparsing", "domparsing/tentative"];
 
 /// domxpath corpus pinned upstream subset（XPathEvaluator shim part06.js
@@ -3998,16 +4230,37 @@ pub const IMPORT_MAPS_SUBDIRS: &[&str] = &[
     "import-maps/csp",
 ];
 
+/// sanitizer-api corpus pinned upstream subset（wptfyi-dom DC-2 切片 4，DC-1
+/// 优先序第三簇）：28 页全顶层，testharness 形态。`support/` 为 helper 资产
+/// 不扫（wai-aria manual/ 先例）。TrustedTypes/Sanitizer API 当前引擎缺位
+/// （DC-1 三缺：语料+通道+API 的 API 面），通道先建、失败面按簇对账。
+pub const SANITIZER_SUBDIRS: &[&str] = &["sanitizer-api"];
+
+/// trusted-types corpus pinned upstream subset（wptfyi-dom DC-2 切片 4，DC-1
+/// 优先序第三簇）：225 页全顶层，testharness 形态。`support/` 全是 iframe/
+/// worker 载体页与 helper 脚本，不扫（wai-aria manual/ 先例）；fetch 脚本
+/// 已按 skip 谓词同域双保险落盘。
+pub const TRUSTED_TYPES_SUBDIRS: &[&str] = &["trusted-types"];
+
 /// Run the pinned upstream quirks window subset
 /// （gap-batch1 goal M1 / DC-2）。filter 按路径子串过滤。
 pub fn run_quirks_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
-    run_corpus_subdirs(wpt_root, QUIRKS_SUBDIRS, filter, gap_batch1_case_skipped)
+    run_corpus_subdirs(wpt_root, QUIRKS_SUBDIRS, filter, quirks_case_skipped)
 }
 
 /// Run the pinned upstream DOMParsing window subset
 /// （gap-batch1 goal M1 / DC-2）。filter 按路径子串过滤。
+// DP-①：扩展名清单加 xhtml——.xhtml 变体页（6 页）入扫，其余套件构造性
+// 零变化（各自清单不变）。
 pub fn run_domparsing_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
-    run_corpus_subdirs(wpt_root, DOMPARSING_SUBDIRS, filter, gap_batch1_case_skipped)
+    run_corpus_subdirs_ext(
+        wpt_root,
+        DOMPARSING_SUBDIRS,
+        &["html", "xhtml"],
+        filter,
+        gap_batch1_case_skipped,
+        false,
+    )
 }
 
 /// Run the pinned upstream domxpath window subset
@@ -4034,6 +4287,7 @@ pub fn run_cors_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec
         &["html", "htm"],
         filter,
         gap_batch1_case_skipped,
+        false,
     )
 }
 
@@ -4041,6 +4295,26 @@ pub fn run_cors_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec
 /// （gap-batch1 goal M1 / DC-2）。filter 按路径子串过滤。
 pub fn run_import_maps_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
     run_corpus_subdirs(wpt_root, IMPORT_MAPS_SUBDIRS, filter, gap_batch1_case_skipped)
+}
+
+/// Run the pinned upstream sanitizer-api window subset
+/// （wptfyi-dom DC-2 切片 4）。filter 按路径子串过滤。
+pub fn run_sanitizer_api_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
+    run_corpus_subdirs(wpt_root, SANITIZER_SUBDIRS, filter, gap_batch1_case_skipped)
+}
+
+/// Run the pinned upstream trusted-types window subset
+/// （wptfyi-dom DC-2 切片 4）。filter 按路径子串过滤。
+pub fn run_trusted_types_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
+    // 刀③④：TT enforcement 页 CSP 头通道——sidecar `<meta>` 注入仅本套件开启。
+    run_corpus_subdirs_ext(
+        wpt_root,
+        TRUSTED_TYPES_SUBDIRS,
+        &["html"],
+        filter,
+        gap_batch1_case_skipped,
+        true,
+    )
 }
 
 // ── gap-batch1 M3：LIKELY 五面通道（2026-11-06 按甄别池入账）──
@@ -4635,6 +4909,16 @@ fn net_api_case_uses_http_page(case_name: &str) -> bool {
     NET_API_CORPUS_SUBDIRS.iter().any(|dir| case_name.starts_with(dir)) && !case_name.contains("wpt_flags=https")
 }
 
+/// 刀105（wptfyi-html Origin.from）：html/browsers/origin/api 页锚 http :8000——
+/// 上游 wptserve 形态下页面 origin 与 get_host_info().ORIGIN（http://{{host}}:
+/// {{ports[http][0]}} 替换值 http://wpt.test:8000）全等；runner 默认锚
+/// https://wpt.test 与 ORIGIN 形撕裂（origin-from-global「Origin.from(globalThis)
+/// isSameOrigin(Origin.from(get_host_info().ORIGIN))」断言面）。net-api M2-S3b
+/// 页锚端口化同款先例。
+fn origin_api_case_uses_http_page(case_name: &str) -> bool {
+    case_name.starts_with("html/browsers/origin/api/")
+}
+
 /// s116：referrer corpus 页面 scheme 判定——referrer-strict-policies 前提「文档
 /// over HTTP」（断言文本与导入链均锚 http：https 文档令 `./resources` 包装导入
 /// https 化、checker 子请求成降级，origin 断言翻红）。webcrypto 同口径先例。
@@ -4890,6 +5174,13 @@ struct CorpusRunOptions {
     /// 腿，上报 `.any.worker.js` 键（gap 对账映射 `.any.worker.html` 分母变体）——
     /// 默认关，各通道既有账分母不动。
     worker_variants: bool,
+    /// wptfyi-html DC-2 批三十二（html worker lane）：`.any.js` window 腿按
+    /// `META: global=` 分道（[`crate::testharness_workers::workers_any_js_lane`]
+    /// 同判定）——dedicatedworker-only/sharedworker/serviceworker-only 源不跑
+    /// window 腿（wpt.fyi 分母无该源 .any.html 键；批四 META 门自 skip 谓词迁来
+    /// 的腿级形态，判定按多行 META 并集比批四首行版更全）。默认关（各通道既有账
+    /// 分母不动；`worker_variants` 需与它同开，否则 worker-only 源两头都不跑）。
+    window_lane_by_meta: bool,
     /// runner-net-infra M2（D4）：websockets 子树 wss 变体枚举（追加键，
     /// 仅 net-api 通道——最小分母）。
     ws_wss_variants: bool,
@@ -4961,8 +5252,18 @@ fn run_any_js_corpus_subdirs_with_helpers_variants(
             // （runner 无 HTTP/2 WS 栈，`.h2.` 口径延伸，M0 审计 92 实例记账）。
             let ws_wss_enumeration = options.ws_wss_variants && relative.starts_with("websockets/");
             if is_any_js {
-                let results = run_any_js_window_case(wpt_root, &relative, &source, &harness_source);
-                cases.push((relative.clone(), results));
+                // wptfyi-html DC-2 批三十二（html worker lane）：window 腿按 META
+                // 分道——`window_lane_by_meta` 开时 worker-only 源（global= 缺
+                // window token）不跑 window 腿（批四 META 门自 skip 谓词迁来的腿级
+                // 形态，[`workers_any_js_lane`] 多行并集判定）；缺省源（无 META）lane
+                // 判 Window，与批四「缺省保持全全局语义」一致。默认关。
+                let window_lane = !options.window_lane_by_meta
+                    || crate::testharness_workers::workers_any_js_lane(&source)
+                        == crate::testharness_workers::AnyJsLane::Window;
+                if window_lane {
+                    let results = run_any_js_window_case(wpt_root, &relative, &source, &harness_source);
+                    cases.push((relative.clone(), results));
+                }
                 // wptfyi-runtime DC-2（encoding worker 变体面）：`.any.js` 源追加
                 // dedicated worker 腿，上报 `.any.worker.js` 键（对账映射
                 // `.any.worker.html` 分母变体）。分道判定（缺省双变体 /
@@ -5238,6 +5539,18 @@ pub fn run_form_url_encoding_cases(wpt_root: &Path, filter: Option<&str>) -> Vec
 pub const HTML_SYNTAX_CORPUS_SUBDIRS: &[&str] = &[
     "html/syntax/charset",
     "html/syntax/parsing",
+    // wptfyi-html DC-2 批十一（docs/goal/wptfyi-html.md）：html/syntax/parsing/template
+    // 子树补扫——flat 扫描不递归（本表头注），depth-2 叶子目录此前整枝漏扫（批八
+    // 分母对账「无扫描链」面主项）：22 键 ~323 子测试（summary-chrome 4b26db8978），
+    // crashtests/ 记账面不扫。fetch 同步见 goals/40 脚本 template 补拉块。
+    "html/syntax/parsing/template/additions-to-foster-parenting",
+    "html/syntax/parsing/template/additions-to-the-in-body-insertion-mode",
+    "html/syntax/parsing/template/additions-to-the-in-frameset-insertion-mode",
+    "html/syntax/parsing/template/additions-to-the-in-head-insertion-mode",
+    "html/syntax/parsing/template/additions-to-the-in-table-insertion-mode",
+    "html/syntax/parsing/template/appending-to-a-template",
+    "html/syntax/parsing/template/clearing-the-stack-back-to-a-given-context",
+    "html/syntax/parsing/template/creating-an-element-for-the-token",
     "html/syntax/parsing-html-fragments",
     "html/syntax/serializing-html-fragments",
     "html/syntax/serializing-xml-fragments",
@@ -5286,6 +5599,135 @@ pub const HTML_SYNTAX_CORPUS_SUBDIRS: &[&str] = &[
     "html/webappapis/update-rendering",
     "html/webappapis/user-prompts",
     "html/webappapis/user-prompts/cannot-show-simple-dialogs",
+    // wptfyi-html DC-2 批五（docs/goal/wptfyi-html.md）：html/browsers 簇计分
+    // 目录——清单按 pin 31597693 git trees 与分母（wptfyi summary-chrome 4b26db8978）
+    // 逐键对齐（通道内 234 键 1,441 子测试：the-window-object 自有 84 键 629 +
+    // origin 150 键 812）。不计分面：named-access-on-the-window-object 归 DOM 套件
+    // slice28 既有记账域（防跨套件重复计账）、security-window pin 无目录（快照
+    // 漂移 124 子测试挂账）、open-close/non_automated 与 garbage-collection/
+    // non-automated 分母 0 键；resources/support 助资产目录只拉不扫（fetch 脚本
+    // 58 头注释）。
+    "html/browsers/the-window-object",
+    "html/browsers/the-window-object/accessing-other-browsing-contexts",
+    "html/browsers/the-window-object/garbage-collection-and-browsing-contexts",
+    "html/browsers/the-window-object/open-close",
+    "html/browsers/origin",
+    "html/browsers/origin/api",
+    "html/browsers/origin/cross-origin-objects",
+    "html/browsers/origin/inheritance",
+    "html/browsers/origin/origin-keyed-agent-clusters",
+    "html/browsers/origin/origin-keyed-agent-clusters/1-iframe",
+    "html/browsers/origin/origin-keyed-agent-clusters/2-iframes",
+    "html/browsers/origin/origin-keyed-agent-clusters/getter-special-cases",
+    "html/browsers/origin/origin-keyed-agent-clusters/iframe-navigation",
+    "html/browsers/origin/origin-keyed-agent-clusters/popups",
+    "html/browsers/origin/relaxing-the-same-origin-restriction",
+    // wptfyi-html DC-2 批六（docs/goal/wptfyi-html.md）：html/semantics 补簇计分
+    // 目录——html-semantics 套件 9 扫描根（HTML_SEMANTICS_TEST_SUBDIRS：8 元素域
+    // + links）之外的 10 簇互补面，防跨套件重复计账。links 簇不收：html-semantics
+    // 套件第 9 扫描根已认领（fetch 25 五叶 + 该 goal 账本 links 119P/20F/4T 在
+    // 账），通道若收则周跑聚合金重复计账（本批首版误收 11 簇，2026-11-21 复核
+    // 剔除）。清单按 pin 31597693 git trees 与分母（wptfyi summary-chrome）逐键
+    // 对齐（通道内 10 簇 428 键 6,444 子测试 chrome 全过 6,041：popovers 127 键
+    // 3,918 最大单簇（chrome 过 3,902）+ the-button-element 812 + selectors 413 +
+    // permission-element 382；sections 顶层 headingoffset 3 键 107 子测试）。
+    // 不计分面：resources/support 助资产目录只拉不扫（fetch 脚本 59 头注释）、
+    // obsolete/crashtests 分母 2 键 0 子测试随簇扫入诚实记 0；the-h1-h2-h3-h4-h5-
+    // and-h6-elements 子目录分母 0 键只拉不扫（headingoffset 计分在 sections 顶层）。
+    "html/semantics/disabled-elements",
+    "html/semantics/edits",
+    "html/semantics/edits/the-del-element",
+    "html/semantics/edits/the-ins-element",
+    "html/semantics/interestfor",
+    "html/semantics/menu",
+    "html/semantics/menu/tentative",
+    "html/semantics/obsolete",
+    "html/semantics/obsolete/crashtests",
+    "html/semantics/permission-element",
+    "html/semantics/permission-element/camera",
+    "html/semantics/permission-element/geolocation-element",
+    "html/semantics/permission-element/install",
+    "html/semantics/permission-element/microphone",
+    "html/semantics/permission-element/permission-icon",
+    "html/semantics/permission-element/usermedia",
+    "html/semantics/permission-element/usermedia/legacy-mode",
+    "html/semantics/popovers",
+    "html/semantics/sections",
+    "html/semantics/selectors/case-sensitivity",
+    "html/semantics/selectors/pseudo-classes",
+    "html/semantics/the-button-element",
+    "html/semantics/the-button-element/command-and-commandfor",
+    // wptfyi-html DC-3 批十八（docs/goal/wptfyi-html.md）：html/semantics/
+    // scripting-1 模块脚本 .any.js window 形计分目录——5 平铺叶子、14 源（fetch 59
+    // 脚本批十八块显式单文件拉取）。.html 形不入本通道：scripting-1 .html 由 25
+    // 脚本带入 html-sem 分片、html-semantics 套件计分（HTML_SEMANTICS_TEST_SUBDIRS
+    // scripting-1 根），收之则聚合金重复计账（批六防重同款）。worker-only 源叶
+    // 不入表：microtasks 7 源与 import-meta 3 源 META: global= 无 window（批四
+    // META 门不生成 window 形键，分母同形），dynamic-import/microtasks 另 2 源
+    // 同门——worker 通道域挂账，worker-lane 批次随 .worker.html 形整批议。
+    "html/semantics/scripting-1/the-script-element/json-module",
+    "html/semantics/scripting-1/the-script-element/module/dynamic-import",
+    "html/semantics/scripting-1/the-script-element/module/dynamic-import/microtasks",
+    "html/semantics/scripting-1/the-script-element/module/top-level-await",
+    "html/semantics/scripting-1/the-script-element/text-module",
+    // wptfyi-html DC-2 批三十一（docs/goal/wptfyi-html.md）：html/semantics 根级
+    // 两键——interfaces.html（438 子测试，elements.forEach × createElementNS/
+    // createElement/DOMParser 三变体断言接口链）与 rellist-feature-detection.html
+    // （4 子测试，link/a/area/form relList）。html-semantics 套件 9 扫描根与本表
+    // 补簇目录均不覆盖根级文件（fetch 25/59 只拉子目录），分母中从未入账；flat
+    // 扫描仅取根下 .html（interfaces.js 非 .any.js/.window.js 不入账，helper 由
+    // 页内 script src 引用）。fetch 脚本 64 显式单文件拉取；防跨套件重复计账：
+    // 根级两键此前零认领，收之不与 html-semantics 套件重叠。
+    "html/semantics",
+    // wptfyi-html DC-2 批三十三（docs/goal/wptfyi-html.md）：deep leaves worker
+    // lane 收口——批十八挂账「microtasks 7 源 worker-lane 批次随 .worker.html 形
+    // 整批议」兑现 + canvas/refresh 深 leaf 首接入（syntax 通道 flat read_dir 非
+    // 递归，深层叶子须显式列根——批八「depth-2 叶子整枝漏扫」同形勘误）。
+    // 分母对齐（summary-chrome @pin 31597693 逐键）：microtasks classic worker 腿
+    // 3 键 3 subs（checkpoint-importScripts + nothrow/throw-importScripts；
+    // -module 形 4 源腿级 [`workers_any_js_lane`] Skip＝分母外同形）+ canvas 根
+    // 7 键 66 subs（historical 双源 3 + canvas-css-random 1 + color.window 15 +
+    // createImageBitmap-resolves-in-task 双腿 47）+ canvas-context 2 键 2 subs
+    // （2d.getContext.options 双腿；**2d.canvas.context.*.html 14 页归 canvas 套件**
+    // ——run_canvas_cases 批七链先 claim，本通道谓词目录门排除）+ refresh/
+    // subresource 双腿 2 键 5 subs＝本通道 14 键 76 subs（域分母 28 键 90 subs 中
+    // canvas 套件认领 14 键 14 subs）。
+    // 防跨套件重复计账（批六/批十八先例）：microtasks .html 计分页归
+    // html-semantics 套件（scripting-1 根递归，skip 谓词目录门排除）；canvas-
+    // context .html 归 canvas 套件（批七链先 claim，谓词目录门同款）；import-
+    // attributes 源 window token 与 html-sem claim 面重叠（25 脚本语料在盘、
+    // 腿级 AnyJsLane::Window 与 worker variant 并存无单腿放行机制）整目录挂账
+    // 不列根；imagebitmap 目录整域推迟仅白名单单文件；refresh .html/.window.js
+    // navigation 面单页模型挂账（谓词白名单同域）。
+    "html/semantics/scripting-1/the-script-element/microtasks",
+    "html/canvas",
+    "html/canvas/offscreen/canvas-context",
+    "html/canvas/element/manual/imagebitmap",
+    "html/browsers/browsing-the-web/navigating-across-documents/refresh",
+    // wptfyi-html DC-2 批三十四（docs/goal/wptfyi-html.md）：html/interaction/
+    // focus 域非 tentative 计分面首接入——批三十四候选笔（分母全域差集三分类）
+    // 第一落地批。域全分母 210 键 842 subs（summary-chrome @pin 31597693 逐键，
+    // chrome 全过）：本批接 6 根非 tentative 面（根直下 17 键 82 含 composed.
+    // window 腿＋sequential 7 键 134＋the-autofocus-attribute 27 键 38＋
+    // processing-model 10 键 35＋focus-management 3 键 8＋document-level-focus-
+    // apis 2 键 5）；让渡 1 键＝sequential/focus-tabindex-default-value.html
+    // （HTML_INTERACTION_CASES DC-1 时代 testharness-html 套件既有账，
+    // run_html_interaction_cases 实证）；focusgroup（含 focusreset/optional，
+    // 138 键 476 subs）与域内 .tentative 形推迟挂账＝spec 未定域零分子价值，
+    // 语料随树在盘备用。语法通道 flat read_dir 非递归：support//resources/
+    // helper 子目录不落扫描面（document-level support 2、processing-model
+    // support 1、sequential resources 1、autofocus resources 10 均不入账）。
+    // 防跨套件重复计账（learnings 2026-11-29 全源码根集前缀匹配流程）：grep 全
+    // testharness*.rs 根集——html/interaction 零根覆盖（206 根差集实证）＝零
+    // claim 冲突，唯一命中 HTML_INTERACTION_CASES 单文件数组即上述让渡键
+    // （skip 谓词门排除）；autofocus resources/utils.js 为 25 脚本既有拉取
+    // （幂等）。
+    "html/interaction/focus",
+    "html/interaction/focus/sequential-focus-navigation-and-the-tabindex-attribute",
+    "html/interaction/focus/the-autofocus-attribute",
+    "html/interaction/focus/processing-model",
+    "html/interaction/focus/focus-management",
+    "html/interaction/focus/document-level-focus-apis",
 ];
 
 /// html-syntax corpus 共用运行面筛减规则（fetch 脚本头注释同域，双保险）：
@@ -5320,9 +5762,70 @@ fn html_syntax_case_skipped(relative: &str, source: &str) -> bool {
     if relative == "html/dom/idlharness.https.html" {
         return false;
     }
-    // wptfyi-html DC-2 批四（docs/goal/wptfyi-html.md）：html/webappapis 簇 .https
-    // 命名面解锁——runner 恒 https://wpt.test、isSecureContext 恒真（idlharness
-    // carveout 同前提），protocol.https.html 等 8 键不落 .https 命名排除；
+    // 批三十二（html worker lane）：idlharness.any.js worker 形解锁——
+    // `META: global=dedicatedworker` 单腿源（wpt.fyi 分母仅 .any.worker.html 单键
+    // 808 子测试），window 腿由腿级 META 分道自然不跑；此处只放行 skip 谓词（
+    // `idlharness.` 命名门原批四先收）。资产 WebIDLParser.js/idlharness.js/
+    // interfaces/html.idl 已在 corpus（对端刀79 fetch-dom-subset 常驻化承）。
+    if relative == "html/dom/idlharness.any.js" {
+        return false;
+    }
+    // wptfyi-html DC-2 批三十三（deep leaves worker lane）新根防跨套件重复
+    // 计账与挂账面（fetch 脚本 65 头注释同域双保险）：
+    // - microtasks .html 计分页归 html-semantics 套件（HTML_SEMANTICS_TEST_
+    //   SUBDIRS scripting-1 根递归；批十八「.html 形不入本通道」防重口径同款）——
+    //   本通道只收其 .any.js classic worker 腿（批十八挂账兑现）。
+    // - canvas-context .html 计分页归 canvas 套件（run_canvas_cases 批七链
+    //   CANVAS_OFFSCREEN_SUBDIRS 主线程 .html 面——批七列根时语料不在盘零实际
+    //   跑，本批拉取后定向腿实证 14 键已在 canvas 套件账全过＝先 claim；批十八
+    //   口径同款本通道只收 2d.getContext.options.any.js 双腿，canvas 套件不跑
+    //   .any.js 变体）。
+    // - imagebitmap 目录整域 .html 推迟（canvas 绘制面单独评估），白名单仅放
+    //   createImageBitmap-resolves-in-task.any.js（window+dedicated 双腿）——
+    //   余文件语料零在盘，白名单门防 re-pin 补拉静默错跑（批四 worker 门先例）。
+    // - refresh 根 .html/.window.js 为 navigation 面（meta refresh / location
+    //   reload / javascript: URL——跨 navigation 管道，runner 单页模型挂账），
+    //   白名单仅放 subresource.any.js（子资源加载计时，navigation 无关）。
+    if relative.starts_with("html/semantics/scripting-1/the-script-element/microtasks/") && relative.ends_with(".html")
+    {
+        return true;
+    }
+    if relative.starts_with("html/canvas/offscreen/canvas-context/") && relative.ends_with(".html") {
+        return true;
+    }
+    if relative.starts_with("html/canvas/element/manual/imagebitmap/")
+        && name != "createImageBitmap-resolves-in-task.any.js"
+    {
+        return true;
+    }
+    if relative.starts_with("html/browsers/browsing-the-web/navigating-across-documents/refresh/")
+        && name != "subresource.any.js"
+    {
+        return true;
+    }
+    // wptfyi-html DC-2 批三十四（interaction focus 域，fetch 脚本 66 头注释同域
+    // 双保险）：
+    // - sequential/focus-tabindex-default-value.html 让渡 testharness-html 套件
+    //   （HTML_INTERACTION_CASES DC-1 时代既有账，run_html_interaction_cases 实
+    //   证在跑）——防双计让渡门（批十八「.html 形不入本通道」口径同款）。
+    // - 域内 .tentative.html 推迟挂账（spec 未定域零分子价值）：@pin 树实证
+    //   2 键均在根直下（sequential-focus-navigation-starting-point /
+    //   setSequentialFocusStartingPoint）；域限定前缀门防 re-pin 新增 tentative
+    //   静默错跑（批四 worker 门先例）。
+    if relative
+        == "html/interaction/focus/sequential-focus-navigation-and-the-tabindex-attribute/focus-tabindex-default-value.html"
+    {
+        return true;
+    }
+    if relative.starts_with("html/interaction/focus/") && relative.ends_with(".tentative.html") {
+        return true;
+    }
+    // wptfyi-html DC-2 批四/批五/批六（docs/goal/wptfyi-html.md）：html/webappapis、
+    // html/browsers 与 html/semantics 补簇 .https 命名面解锁——runner 恒
+    // https://wpt.test、isSecureContext 恒真（idlharness carveout 同前提），
+    // webappapis protocol.https.html 等 8 键、browsers
+    // window-properties.https.html（178 子测试，批五最大单面）、semantics
+    // permission-element 16 键 + menu tentative 1 键等不落 .https 命名排除；
     // reftest/idlharness 命名门与 iframe/worker 内容门不变，protocol-handler-* 非
     // manual 案按 unsupported_testdriver_dependencies 整案 Unsupported 诚实记账。
     // -manual 命名门扩 `-manual.https.html` 复合形——wpt.fyi 分母不含 manual 案，
@@ -5332,7 +5835,10 @@ fn html_syntax_case_skipped(relative: &str, source: &str) -> bool {
         || name.ends_with("-manual.https.html")
         || name.ends_with("-ref.html")
         || name.ends_with("-notref.html")
-        || (name.ends_with(".https.html") && !relative.starts_with("html/webappapis/"))
+        || (name.ends_with(".https.html")
+            && !relative.starts_with("html/webappapis/")
+            && !relative.starts_with("html/browsers/")
+            && !relative.starts_with("html/semantics/"))
         || name.starts_with("idlharness.")
     {
         return true;
@@ -5352,15 +5858,10 @@ fn html_syntax_case_skipped(relative: &str, source: &str) -> bool {
     // requires-success.any.js = dedicatedworker,sharedworker）无 window 全局，
     // 不生成 window 形键（wpt.fyi 分母同形无 .any.html 键，window 形跑 Atomics.wait
     // 假阳性 Pass）；缺省（无 META 行）保持全全局语义（atob 23 源先例）。
-    if relative.ends_with(".js")
-        && let Some((_, globals)) = source.split_once("META: global=")
-        && !globals
-            .split(['\n', '\r'])
-            .next()
-            .is_some_and(|line| line.split(',').any(|token| token.trim() == "window"))
-    {
-        return true;
-    }
+    // 批三十二勘误：此门本体删除、语义迁至腿级（枚举器 `window_lane_by_meta`，
+    // [`workers_any_js_lane`] 多行并集判定）——skip 谓词在腿分派前执行，留在这里会
+    // 连 worker 腿一并挡掉（dedicatedworker-only 源 = .any.worker.html 分母主形）；
+    // `.window.js` 语料 156 源零非 window META（2026-11-29 扫描实证），迁移零既有键漂移。
     source.contains("rel=match")
         || source.contains("rel=\"match\"")
         || source.contains("content='http'")
@@ -5381,7 +5882,8 @@ fn html_syntax_case_skipped(relative: &str, source: &str) -> bool {
 /// 替代基础键，wpt.fyi 分母 variant URL 独立键同形）。本 corpus 内变体页 =
 /// html/dom innertext-with-white-spaces.html（12 variant）、html/dom/
 /// idlharness.https.html（3 variant，同上解锁注记）、html5lib_url/write/
-/// write_single（write-mode 面，单 synthetic Fail 形态分母不变）。
+/// write_single（批八起 170 变体键真执行——语料 .dat 补齐 + 投递改写
+/// data-run-type 透传，见 [`open_tag_passthrough_attrs`]）。
 pub fn run_html_syntax_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
     run_any_js_corpus_subdirs_with_helpers_variants(
         wpt_root,
@@ -5395,8 +5897,65 @@ pub fn run_html_syntax_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(Stri
             // dir-*/lang-*/dataset 95 子测试 + innertext multiple-text-nodes 1）——
             // corpus 在盘（40-html-syntax-compat.sh 拉取面），此前通道只收 .html 形。
             window_forms: true,
+            // wptfyi-html DC-2 批三十二（html worker lane）：`.any.js` dedicated
+            // 变体腿接入——47 键 1,728 子测试 worker 面（dom idlharness.any.worker
+            // 808 最大单面 + atob 380 + structured-clone 137 + scripting-1 module
+            // 形 267 + origin/api 94；summary-chrome 对齐口径）。window 腿 META
+            // 分道同开（批四 META 门自 skip 谓词迁来；worker-only 源不再两头落空）。
+            // infra 通道三车道 collector 先例（messagechannel.any.worker 115P 在账
+            // 批四十九实证）；CI 墙钟增量以批三十二本地 probe 实测入账。
+            worker_variants: true,
+            window_lane_by_meta: true,
             ..CorpusRunOptions::default()
         },
+    )
+}
+
+/// wptfyi-html DC-2 批十二：speculative-parsing 族 corpus 扫描目录（63 脚本头
+/// 注释同域双保险）。3 个平铺目录只含计分顶页——framed/nonspec 助页在
+/// `resources/` 子目录（不列即不扫，静态伺服承载 iframe 载入；`.py` 端点走
+/// py-route，63 脚本头注释）。
+pub const HTML_SPECULATIVE_CORPUS_SUBDIRS: &[&str] = &[
+    "html/syntax/speculative-parsing/generated/page-load",
+    "html/syntax/speculative-parsing/generated/document-write",
+    "html/syntax/speculative-parsing/expect-no-linked-resources",
+];
+
+/// [`HTML_SPECULATIVE_CORPUS_SUBDIRS`] 用例排除规则（63 脚本头注释零执行记账面
+/// runner 侧镜像，双保险）。`relative` 为 wpt-data 相对路径，`source` 为用例原文。
+///
+/// - 助资产目录 `*/resources/`（双保险——扫描目录本身平铺不含子目录）
+/// - 无 `testharness` 引用页（双保险——三目录顶页均引 testharness.js）
+/// - popup 面（`window.open`——expect-no-linked-resources 负案经
+///   `test_driver.bless` + `window.open(…, '_blank')` 载子窗取自身 stash；
+///   runner 无弹窗管理，infra/semantics 先例同门控）
+///
+/// 注意**不落** infra/semantics 的 iframe 内容门：本族 iframe（顶页载
+/// framed/nonspec 助页）正是执行机制本体——entity-matrix 25,606 先例同管道
+/// （R115 iframe + onload + 子文档脚本），xhtml-syntax 通道同款放行。
+fn speculative_case_skipped(relative: &str, source: &str) -> bool {
+    if relative.contains("/resources/") {
+        return true;
+    }
+    if relative.ends_with(".html") && !source.contains("testharness") {
+        return true;
+    }
+    source.contains("window.open")
+}
+
+/// Run the pinned upstream html/syntax/speculative-parsing family
+/// （wptfyi-html DC-2 批十二——预加载扫描器执行面 127 键备料基线）。filter 按
+/// 路径子串过滤（如 `document-write`、`img-src`——按域抽样验证）。leg-1 无
+/// 扫描器，实测 126 键 50 Pass / 76 TO（pass 面为引擎 loader 怪癖而非扫描器
+/// 语义——批十二证据），批十二 leg-2 扫描器刀后此面重排（分母 chrome 118/127）。
+pub fn run_html_speculative_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
+    run_any_js_corpus_subdirs_with_helpers_variants(
+        wpt_root,
+        HTML_SPECULATIVE_CORPUS_SUBDIRS,
+        filter,
+        speculative_case_skipped,
+        &[],
+        CorpusRunOptions::default(),
     )
 }
 
@@ -5630,6 +6189,11 @@ fn indexeddb_window_wrapper(path: &str, support: &[(&str, &str)], case_source: &
 }
 
 pub(crate) fn any_js_window_wrapper(path: &str, support: &[(&str, &str)], case_source: &str) -> String {
+    // 刀86（wptfyi-dom）：骨架补 `<div id=log></div>` 对齐 wptserve 对 .any.js /
+    // .window.js 的标准页面包装（上游 wptserve handler 生成同款 log 容器）——
+    // idlharness 接口成员测试的 obj 表达式依赖它（如 dom.idl Node 面的
+    // `document.querySelector("[id]").attributes[0]`，缺元素时求值抛
+    // "Cannot read properties of null"＝75 行 obj-eval 集中假败）。
     let mut source = String::new();
     for (name, script) in support {
         let script = apply_wpt_substitutions(script);
@@ -5647,6 +6211,7 @@ pub(crate) fn any_js_window_wrapper(path: &str, support: &[(&str, &str)], case_s
         "<!doctype html><meta charset=\"utf-8\">{timeout_meta}\
          <script src=\"/resources/testharness.js\"></script>\
          <script src=\"/resources/testharnessreport.js\"></script>\
+         <div id=log></div>\
          <script>{source}</script>"
     )
 }
@@ -5745,6 +6310,81 @@ pub(crate) fn wpt_js_has_long_timeout(source: &str) -> bool {
     source
         .lines()
         .any(|line| line.trim().eq_ignore_ascii_case("// META: timeout=long"))
+}
+
+/// testharness 页面锚点（scheme/authority）单一判定源——run 路径
+/// `prepare_document_state` 页 URL 与 wptserve substitution `{{location[...]}}`
+/// token 值共用（刀83：token 面此前仅静态集 {{host}}/{{domains}}/{{ports}}，dom
+/// 语料 incumbent 链页 `{{location[scheme]}}/{{location[path]}}` 字面残留 →
+/// iframe src URL 解析失败 → load 永不派发 → 父页 onload 不触发 → pending:1
+/// 恒 Timeout）。谓词语义与原内联块逐字保留，仅抽函数。
+fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
+    // net-api M5-S1：websockets 用例页面走 http origin——上游 `?default` 变体语义
+    // 即 http 页面 + ws 连接（constants.sub.js 判 `location.protocol === 'https:'`
+    // 翻 wss 分支；runner 无 TLS fixture，wss 变体不在度量面）。通道级 scheme 翻转
+    // 是 P3 挂账另案（两前置审计），此处仅 websockets 用例局部生效。
+    // net-api M5-S5（M4-S27 记账翻转）：net-api 六 corpus 页锚 http（上游 ?default
+    // 变体语义——access-control/cors-origin/integrity/response-url/url a-element 的
+    // http: 形态期望面解锁）；其余通道维持 https（service-workers 等 secure-context
+    // 面 scheme 门不动）。websockets 先行特例被本判定覆盖（同 http）。
+    // webcrypto-compat 残留收口：WebCryptoAPI 无 `.https.` 中缀案同 http（上游
+    // 文件名双态语义，historical.any.js 断言非安全上下文面；webcrypto_case_uses_http_page）。
+    let page_scheme = if net_api_case_uses_http_page(case_name)
+        || crate::testharness_webcrypto::webcrypto_case_uses_http_page(case_name)
+        || referrer_case_uses_http_page(case_name)
+        || link_style_error_case_uses_http_page(case_name)
+        || crate::testharness_page_state::page_state_case_uses_http_page(case_name)
+        || origin_api_case_uses_http_page(case_name)
+    {
+        "http"
+    } else {
+        "https"
+    };
+    // navigation-compat M2-S10：location_port 单案 origin 端口化（https 案锚上游
+    // :9443 形态；谓词注释见 navigation_case_uses_ported_origin）。
+    let page_authority = if navigation_case_uses_ported_origin(case_name) {
+        "wpt.test:9443"
+    } else if net_api_case_uses_http_page(case_name) || origin_api_case_uses_http_page(case_name) {
+        // net-api 二期 M2-S3b：net-api 页锚端口化 wpt.test:8000——上游 wptserve
+        // 形态下 get_host_info().HTTP_ORIGIN = http://wpt.test:8000（{{ports[http][0]}}
+        // 替换值）与页锚 origin 全等，同源判定不再撕裂（access-control-and-redirects
+        // 「same-origin redirect」面：:8000 端点此前被按跨源预检、无 ACAO 即翻红）。
+        // 非默认端口替换形与 `new URL().origin` 序列化形一致（:8000 保留），s116
+        // :80 默认端口两形撕裂面不复现。ref/page-state http 家族维持无端口锚不动。
+        "wpt.test:8000"
+    } else {
+        "wpt.test"
+    };
+    (page_scheme, page_authority)
+}
+
+/// wptserve substitution 页面上下文层——`{{location[...]}}` 五 token（上游
+/// wptserve per-request location dict；值取自页面锚点）。host 取 authority 全形
+/// （Host 头语义，非默认端口保留——self-origin.sub.html `self.origin` 对
+/// `{{location[scheme]}}://{{location[host]}}` 断言即此形）；server 恒 host:port
+/// 形（上游无默认端口绑定，缺省补 scheme 默认端口——值仅参与 URL 构造，fetch
+/// 通道按路径分发与端口无关）；port 显式优先、缺省回落 scheme 默认；path 含前导
+/// `/`、query 剥离（上游 location[path] = request_path 无 query）。静态 token 集
+/// 委托 [`apply_wpt_substitutions`]（先 location 层后静态表——静态表不含
+/// location token，序不敏感）。
+pub(crate) fn apply_wpt_substitutions_for_page(source: &str, scheme: &str, authority: &str, path: &str) -> String {
+    let path = path.split(['?', '#']).next().unwrap_or(path);
+    let hostname = authority.split(':').next().unwrap_or(authority);
+    let explicit_port = authority.split_once(':').map(|(_, port)| port.to_string());
+    let default_port = if scheme == "https" { "443" } else { "80" };
+    let port = explicit_port.clone().unwrap_or_else(|| default_port.to_string());
+    let server = match &explicit_port {
+        Some(explicit) => format!("{hostname}:{explicit}"),
+        None => format!("{hostname}:{default_port}"),
+    };
+    apply_wpt_substitutions(
+        &source
+            .replace("{{location[scheme]}}", scheme)
+            .replace("{{location[path]}}", path)
+            .replace("{{location[host]}}", authority)
+            .replace("{{location[port]}}", &port)
+            .replace("{{location[server]}}", &server),
+    )
 }
 
 pub(crate) fn apply_wpt_substitutions(source: &str) -> String {
@@ -6560,9 +7200,12 @@ fn wpt_data_script_fetcher_with_stash(
             // .sub 模板替换与主读路径同全集（{{hosts[alt][]}} 字面残留会使 URL 解析
             // 抛 SyntaxError，跨源 muted-errors 案期望的 NetworkError 前置走样）。
             let case_source = apply_wpt_substitutions(&case_source);
+            // 批三十二：META script 内联（读盘在合成期完成——importScripts 引擎 eval
+            // 函数作用域缺口，见 [`crate::testharness_workers::synthesize_any_worker_source`] 注）。
             return Ok(crate::testharness_workers::synthesize_any_worker_source(
                 worker_relative,
                 &case_source,
+                &root,
             ));
         }
         let full = root.join(clean);
@@ -8341,21 +8984,57 @@ pub fn run_canvas_worker_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(St
                 ));
                 continue;
             }
-            // 主页面：testharness.js 内联 + fetch_tests_from_worker 聚合 worker。
-            let page = format!(
-                "<!DOCTYPE html><html><body><canvas id='c' width='10' height='10'></canvas>\
-                 <script src='/resources/testharness.js'></script>\
-                 <script>\
-                 fetch_tests_from_worker(new Worker('/{relative}'));\
-                 </script></body></html>"
-            );
-            let results = run_testharness_html_inner(wpt_root, &relative, &page, &harness_source, &[], CASE_TIMEOUT);
+            let results = run_canvas_worker_case(wpt_root, &harness_source, &relative);
             // worker 内嵌脚本经 __zw_fetch_script 取（source 变量仅为存在性检查）。
             let _ = source;
             cases.push((relative, results));
         }
     }
+    // wptfyi-html DC-2 批七：offscreen 顶层 .worker.js 用例（目录扫描不覆盖——
+    // 与 fetch-canvas-subset.sh CANVAS_TOP_FILES 同步）。
+    for relative in CANVAS_WORKER_TOP_LEVEL_FILES {
+        let path = wpt_root.join(relative);
+        if !path.is_file() {
+            continue;
+        }
+        let source = match read_corpus_to_string(&path) {
+            Ok(source) => source,
+            Err(error) => {
+                cases.push((
+                    (*relative).to_string(),
+                    vec![HarnessSubtestResult {
+                        name: "load WPT worker case".into(),
+                        status: HarnessStatus::Fail,
+                        message: Some(error.to_string()),
+                    }],
+                ));
+                continue;
+            }
+        };
+        if filter.is_some_and(|filter| !relative.contains(filter)) {
+            continue;
+        }
+        let results = run_canvas_worker_case(wpt_root, &harness_source, relative);
+        // worker 内嵌脚本经 __zw_fetch_script 取（source 变量仅为存在性检查）。
+        let _ = source;
+        cases.push(((*relative).to_string(), results));
+    }
     cases
+}
+
+/// 单个 offscreen `.worker.js` 变体执行（wptfyi-html DC-2 批七自目录/顶层两扫描
+/// 链收敛）：包 `fetch_tests_from_worker(new Worker(...))` 主页面，经
+/// [`run_testharness_html_inner`] 同款轮询执行，返回与主线程用例同构结果。
+fn run_canvas_worker_case(wpt_root: &Path, harness_source: &str, relative: &str) -> Vec<HarnessSubtestResult> {
+    // 主页面：testharness.js 内联 + fetch_tests_from_worker 聚合 worker。
+    let page = format!(
+        "<!DOCTYPE html><html><body><canvas id='c' width='10' height='10'></canvas>\
+         <script src='/resources/testharness.js'></script>\
+         <script>\
+         fetch_tests_from_worker(new Worker('/{relative}'));\
+         </script></body></html>"
+    );
+    run_testharness_html_inner(wpt_root, relative, &page, harness_source, &[], CASE_TIMEOUT)
 }
 
 /// R34xx：`fetch()` 的 wpt-data 本地处理器（2d.composite.image.* 等用例经
@@ -8412,6 +9091,19 @@ fn wpt_data_fetch_handler_with_stash(
     // 恒空，跨案泄漏面自清；M3 get-set-cookie.py 同款先例）。cors-cookie.py 的「cookie
     // 是否随跨源请求送达」另由 credentials mode include 判定（FetchRequest.credentials）。
     let es_cookie_stash: std::sync::Arc<Mutex<std::collections::BTreeMap<String, String>>> = std::sync::Arc::default();
+    // wptfyi-html 批十二：html/syntax/speculative-parsing/resources/stash.py 端点
+    // 的案级 stash（uuid → put 记录的 encodingcheck + 头序列文本；put 覆写、
+    // take 取走清空——上游 wptserve server.stash.put/take 语义 1:1。同一 uuid
+    // 先后两次 put（speculative 页 + nonspec 助页）、顶页两次 take 取走——take
+    // 清空恰承载「取后重放」序列。handler per-case 构建，案内键自清、跨案零泄漏，
+    // 同 beacon_stash 先例）。
+    let speculative_stash: std::sync::Arc<Mutex<HashMap<String, String>>> = std::sync::Arc::default();
+    // wptfyi-html 批十三：query-encoding 资源面 stash.py 端点的案级 stash
+    //（`?id=` uuid 键 → put 记录的 q 原文；put 覆写、take 取走清空——上游
+    // wptserve server.stash.put/take 语义 1:1。css/svg 面 poll_for_stash 每
+    // 200ms take 直至命中。handler per-case 构建，案内键自清、跨案零泄漏，
+    // 同 speculative_stash 先例）。
+    let query_encoding_stash: std::sync::Arc<Mutex<HashMap<String, String>>> = std::sync::Arc::default();
     let serve_custom_stash = serve_custom_stash.unwrap_or_else(|| std::sync::Arc::clone(&SERVE_CUSTOM_RESPONSE_STASH));
     let vary_value_override = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
     // http-cache goal M1-b：request-cache 族 cache.py 端点的案级观察 stash（键 =
@@ -8441,6 +9133,8 @@ fn wpt_data_fetch_handler_with_stash(
         img_and_stash: std::sync::Arc::clone(&img_and_stash),
         get_set_cookie_stash: std::sync::Arc::clone(&get_set_cookie_stash),
         es_cookie_stash: std::sync::Arc::clone(&es_cookie_stash),
+        speculative_stash: std::sync::Arc::clone(&speculative_stash),
+        query_encoding_stash: std::sync::Arc::clone(&query_encoding_stash),
         vary_value_override: std::sync::Arc::clone(&vary_value_override),
         cache_py_stash: std::sync::Arc::clone(&cache_py_stash),
         http_cache_py_stash,
@@ -9125,6 +9819,12 @@ pub(crate) fn wpt_static_resource_headers(path: &str) -> Vec<(String, String)> {
         Some("text/css")
     } else if path.ends_with(".json") {
         Some("application/json")
+    } else if path.ends_with(".xml") {
+        // wptfyi-dom 刀126（s10k151）：`.xml` 静态 MIME——上游 wptserve mime.types
+        // 同款 `text/xml`。缺映射时 XHR/fetch 响应无 content-type，shim responseXML
+        // 门（spec 无 MIME 不猜）恒 null → domxpath/xml_xpath_runner.html 整页
+        // onload 异常（~1,024 test 未注册）→ 整页 Timeout。
+        Some("text/xml")
     } else if path.ends_with(".png") {
         Some("image/png")
     } else if path.ends_with(".jpg") || path.ends_with(".jpeg") {
@@ -9360,8 +10060,11 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
     }
 
     let html = prepare_harness_html(source, harness_source, inline_extras, wpt_root, case_name);
-    // R130：crash 用例判定（prepare_harness_html 同款判定——无 testharness 引用的纯脚本页）。
-    let has_harness_ref = source.contains("/resources/testharness.js") || source.contains("testharnessreport.js");
+    // R130：crash 用例判定（prepare_harness_html 同款判定——无 testharness.js 引用的
+    // 纯脚本页）。k111：report-only 页（引 report 不引 testharness.js）harness 占
+    // report 位后同享 crash PASS 语义——原 `|| report` 使该形页落 Timeout 伪失败
+    //（脚本正常完成后无独立 completion 通道的盲区，见 prepare_harness_html k111 注）。
+    let has_harness_ref = source.contains("/resources/testharness.js");
     let scripts = zero_engine::extract_page_scripts(&html);
     let script_lengths = scripts
         .iter()
@@ -9442,41 +10145,7 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
         ..WebViewConfig::default()
     });
     case_timer.done("new");
-    // net-api M5-S1：websockets 用例页面走 http origin——上游 `?default` 变体语义
-    // 即 http 页面 + ws 连接（constants.sub.js 判 `location.protocol === 'https:'`
-    // 翻 wss 分支；runner 无 TLS fixture，wss 变体不在度量面）。通道级 scheme 翻转
-    // 是 P3 挂账另案（两前置审计），此处仅 websockets 用例局部生效。
-    // net-api M5-S5（M4-S27 记账翻转）：net-api 六 corpus 页锚 http（上游 ?default
-    // 变体语义——access-control/cors-origin/integrity/response-url/url a-element 的
-    // http: 形态期望面解锁）；其余通道维持 https（service-workers 等 secure-context
-    // 面 scheme 门不动）。websockets 先行特例被本判定覆盖（同 http）。
-    // webcrypto-compat 残留收口：WebCryptoAPI 无 `.https.` 中缀案同 http（上游
-    // 文件名双态语义，historical.any.js 断言非安全上下文面；webcrypto_case_uses_http_page）。
-    let page_scheme = if net_api_case_uses_http_page(case_name)
-        || crate::testharness_webcrypto::webcrypto_case_uses_http_page(case_name)
-        || referrer_case_uses_http_page(case_name)
-        || link_style_error_case_uses_http_page(case_name)
-        || crate::testharness_page_state::page_state_case_uses_http_page(case_name)
-    {
-        "http"
-    } else {
-        "https"
-    };
-    // navigation-compat M2-S10：location_port 单案 origin 端口化（https 案锚上游
-    // :9443 形态；谓词注释见 navigation_case_uses_ported_origin）。
-    let page_authority = if navigation_case_uses_ported_origin(case_name) {
-        "wpt.test:9443"
-    } else if net_api_case_uses_http_page(case_name) {
-        // net-api 二期 M2-S3b：net-api 页锚端口化 wpt.test:8000——上游 wptserve
-        // 形态下 get_host_info().HTTP_ORIGIN = http://wpt.test:8000（{{ports[http][0]}}
-        // 替换值）与页锚 origin 全等，同源判定不再撕裂（access-control-and-redirects
-        // 「same-origin redirect」面：:8000 端点此前被按跨源预检、无 ACAO 即翻红）。
-        // 非默认端口替换形与 `new URL().origin` 序列化形一致（:8000 保留），s116
-        // :80 默认端口两形撕裂面不复现。ref/page-state http 家族维持无端口锚不动。
-        "wpt.test:8000"
-    } else {
-        "wpt.test"
-    };
+    let (page_scheme, page_authority) = testharness_page_anchor(case_name);
     webview.prepare_document_state(&format!("{page_scheme}://{page_authority}/{case_name}"));
     let page_url = format!("{page_scheme}://{page_authority}/{case_name}");
     // M3 扩批：播放泵时钟原点（tab_worker pump_epoch 同款——registry play/tick 共用
@@ -9486,6 +10155,24 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
     // 页面（2d.text.drawing.style.fontKerning 等）默认字体度量/kerning 面依赖。需
     // resolve_font_id 大小写不敏感修复配套（否则 CanvasTest 显式族 miss 回退 sans-serif）。
     webview.load_canvas_system_sans_font();
+    // CHMETRIC testharness-font-stack-wiring：resolver + per-family 度量接线——
+    // testharness 路径此前零注入（reftest harness/生产 renderer 均有同款配方，
+    // R1259/R3993/R4373/R4377 字体栈），generic 族文本度量落 layout 内建默认、
+    // style 侧 font_relative_metrics 恒空 → ch/ex 落 1em/0.8em 兜底
+    //（css-values line-break-ch-unit 97F：宽度 i×1em vs 真实 '0' advance，
+    // i+1 字恒不换行）。css-fonts-4 #first-available-font：字体相对单位按
+    // first available font 求值，须与 layout 文本度量同源（zeroweb-guidelines #3
+    // 度量单一 owner——同 loader 派生两侧）。create_font_loader 内建进程级
+    // OnceLock（首调 ~0.5s，之后 duplicate 复用）；度量面既有阀门
+    // ZW_FIRST_AVAILABLE_FONT_METRICS=0 可整体关闭。
+    let font_stack_loader = crate::reftest::reftest_fonts::create_font_loader();
+    webview.set_font_resolver(font_stack_loader.build_font_resolver());
+    webview.set_font_metric_map(font_stack_loader.build_line_metric_map());
+    // 进程级兜底：gCS/pending view/全量兜底的独立 StyleSystem 通道（每次
+    // StyleSystem::new()）与上面 pipeline 实例同源同映射——ch 盒宽与
+    // getComputedStyle 口径合一（line-break-ch-unit wrap 97F 的 JS-appended
+    // 节点几何走 pending view 现算，仅接 pipeline 实例不覆盖该通道）。
+    zero_style_system::set_process_font_metric_map(&crate::reftest::reftest_fonts::build_style_metric_map());
     case_timer.done("font");
     let external_css = webview.fetch_page_images(&html, &page_url);
     webview.load_html(&html, Some(&external_css));
@@ -10052,10 +10739,60 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
         for dispatch_script in test262_worker_host::take_dispatch_scripts() {
             let _ = webview.execute_script(&dispatch_script);
         }
+        // js-dom R342：动画时钟泵——页面脚本设置的 transition/animation 需要第二轮
+        // re-style + 时钟 tick 才产生事件（run_page_scripts 只执行脚本不重渲染）。
+        // 真实时间作时钟源：probe 循环的墙钟间隔自然推进 30ms/100ms 量级测试动画；
+        // 事件经 engine 的 script_gen 脚本派发进 shim（与 renderer 同汇流点）。
+        // 刀74（css-animations event-dispatch 30F 簇修复，刀73 定谳根因）：闭包化——
+        // 帧驱动臂把本泵提到 rAF tick 之前（见下 R3254-KP4 注），OFF 臂保持既有
+        // observer → pump 步序零扰动。
+        let pump_animation_events = |webview: &mut WebView| {
+            let now_secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs_f64())
+                .unwrap_or(0.0);
+            if webview.pump_animation_clock(now_secs) {
+                // 刀71：批量原子派发——单事件逐脚本派发时，前序脚本的监听器可同步
+                // removeChild（async_test cleanup）使 live DOM 位移，同批后续脚本按
+                // 旧 selector 错投兄弟元素；批量脚本先统一解析全部目标再派发。
+                let transitions = webview.take_pending_transition_events();
+                if !transitions.is_empty() {
+                    let items: Vec<(String, String, String, f64)> = transitions
+                        .into_iter()
+                        .map(|ev| {
+                            (
+                                ev.selector,
+                                ev.kind.as_event_type().to_string(),
+                                ev.property,
+                                ev.elapsed,
+                            )
+                        })
+                        .collect();
+                    let _ = webview.execute_script(&zero_engine::script_dispatch_transition_events_batch(&items));
+                }
+                let animations = webview.take_pending_animation_events();
+                if !animations.is_empty() {
+                    let items: Vec<(String, String, String, f64)> = animations
+                        .into_iter()
+                        .map(|ev| (ev.selector, ev.kind.as_event_type().to_string(), ev.name, ev.elapsed))
+                        .collect();
+                    let _ = webview.execute_script(&zero_engine::script_dispatch_animation_events_batch(&items));
+                }
+            }
+        };
         // R3254-KP4：帧驱动 rAF 派发（opt-in）——每轮 probe 一帧，时间戳取 case 启动
         // 起的墙钟 ms（spec DOMHighResTimeStamp 单调；shim `__zw_raf_tick` 在 OFF 时
         // 早返零开销）。rAF 内重注册进下一帧队列（shim 快照语义）。
+        // 刀74：帧驱动臂按 spec update the rendering 步序——「update animations and
+        // send events」（css-animations-1 § 4：animationstart/end/iteration 在渲染更新
+        // 边界派发）先于「run the animation frame callbacks」（HTML § updating the
+        // rendering processing model，intersection observer 再后）。tick 先行时
+        // waitForAnimationFrames(2)（testcommon fastEventsTimeout）恰在本拍耗尽 2 帧窗、
+        // timeout 断言先于同拍 animationstart settle＝EventWatcher wait_for 恒假超时
+        // （刀73 根因）；泵先行则事件先 resolve、timeout 回调见 waitingFor=null 静默
+        // 让位（testharness.js EventWatcher timeout 首卫）。
         if raf_frame_driven {
+            pump_animation_events(&mut webview);
             let raf_ms = playback_clock_origin.elapsed().as_secs_f64() * 1000.0;
             let _ = webview.execute_script(&format!("__zw_raf_tick({raf_ms});"));
         }
@@ -10067,35 +10804,12 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
         //（evidence/2026-09-11-m1-observers-wpt-baseline.md）。回调内 DOM 写走 native
         // 绑定直改 live doc + sync_render_after_native_dom 重渲染（execute_script 既有
         // 路径），rect 快照随渲染刷新，下一轮 tick 读到新几何。无 observer 注册时 shim
-        // 侧空表早返，零开销。
+        // 侧空表早返，零开销。刀74：帧驱动臂置于 tick 后（spec update the rendering 中
+        // intersection observer 步再后于 animation frame callbacks）；OFF 臂保持既有
+        // observer → pump 步序。
         let _ = webview.execute_script("if(globalThis.__zw_observers_tick)globalThis.__zw_observers_tick();");
-        // js-dom R342：动画时钟泵——页面脚本设置的 transition/animation 需要第二轮
-        // re-style + 时钟 tick 才产生事件（run_page_scripts 只执行脚本不重渲染）。
-        // 真实时间作时钟源：probe 循环的墙钟间隔自然推进 30ms/100ms 量级测试动画；
-        // 事件经 engine 的 script_gen 脚本派发进 shim（与 renderer 同汇流点）。
-        {
-            let now_secs = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_secs_f64())
-                .unwrap_or(0.0);
-            if webview.pump_animation_clock(now_secs) {
-                for ev in webview.take_pending_transition_events() {
-                    let _ = webview.execute_script(&zero_engine::script_dispatch_transition_event(
-                        &ev.selector,
-                        ev.kind.as_event_type(),
-                        &ev.property,
-                        ev.elapsed,
-                    ));
-                }
-                for ev in webview.take_pending_animation_events() {
-                    let _ = webview.execute_script(&zero_engine::script_dispatch_animation_event(
-                        &ev.selector,
-                        ev.kind.as_event_type(),
-                        &ev.name,
-                        ev.elapsed,
-                    ));
-                }
-            }
+        if !raf_frame_driven {
+            pump_animation_events(&mut webview);
         }
         // M3 扩批：播放泵——registry 有播放中源时按单调时钟推进（帧 tick + 音频泵；
         // 时钟原点与桥 play(0) 对齐——tab_worker pump_epoch 同契约）。changed 帧注入
@@ -10137,7 +10851,7 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
                 eprintln!("[zw-settle] poll dirty={} pos=({last_x},{last_y})", dirty.trim());
             }
             if dirty.trim() == "1" {
-                let (hit_sel, hx, hy) =
+                let (hit_sel, _pw_s, hx, hy) =
                     resolve_pointer_target(&mut webview, "", last_x, last_y, true, &mut td_refresh_ver);
                 if debug {
                     eprintln!("[zw-settle] hit={hit_sel} at ({hx},{hy})");
@@ -10519,9 +11233,16 @@ fn prepare_harness_html(
     // 对无 testharness 引用的用例：预置 harness 内联（插首部——先于用例脚本执行），
     // 用例脚本跑完 0 注册测试 + all_done 后 phase=4，下方 run 路径对「completed
     // without reporting registered tests」按页面脚本未抛错 = PASS 计（crash 语义）。
-    let has_harness_ref = source.contains("/resources/testharness.js") || source.contains("testharnessreport.js");
-    let mut html = if has_harness_ref {
+    // k111：`|| testharnessreport.js` 让 report-only 页（引 report 不引 testharness.js
+    //——domxpath/xpath-evaluate-crash.html 上游形态）进 testharness.js replace 分支
+    // 却标签 miss → harness 整块丢失 → 0 声明页无 completion 通道 30s 伪 Timeout
+    //（脚本抛错时 run_page_scripts_strict 报错为终态掩盖了此盲区）。report 标签在
+    // 时 harness 直接占 report 位（下方 report 清空 replace 随之 miss 无操作，script
+    // 元素总数不变——s354 序号对齐保住）。
+    let mut html = if source.contains("/resources/testharness.js") {
         replace_script_source(source, "/resources/testharness.js", &harness)
+    } else if source.contains("/resources/testharnessreport.js") {
+        replace_script_source(source, "/resources/testharnessreport.js", &harness)
     } else {
         inject_harness_script_before_page_scripts(source, &harness)
     };
@@ -10895,8 +11616,15 @@ pub(crate) fn inline_local_scripts(html: &str, wpt_root: &Path, case_path: &str,
                         kv.strip_prefix("pipe=")
                             .is_some_and(|v| v == "sub" || v.starts_with("sub("))
                     });
+                    // wptfyi-html DC-2 批十：`.sub.js`/`pipe=sub` 臂补 `{{GET[name]}}`
+                    // 替换（wptfyi-html master.md 批九刀位——query-encoding resolve-url.js
+                    // `?encoding=utf-8&pipe=sub` 的 {{GET[encoding]}} 此前字面残留 →
+                    // expected_current undefined → scheme 面 4×5 键假 Fail；fetch 通道
+                    // M4-S22 与文档通道 wpt_apply_get_query_substitutions 已有同语义，
+                    // 本臂对齐静态内联面）。替换源=脚本自身 src 查询（wptserve 每请求
+                    // 语义），残留占位符 → 空串（上游缺参语义，同 helper）。
                     let c = if combined.ends_with(".sub.js") || pipe_sub {
-                        apply_wpt_substitutions(&c)
+                        wpt_apply_get_query_substitutions(apply_wpt_substitutions(&c), src_query)
                     } else {
                         c
                     };
@@ -11082,6 +11810,9 @@ pub(crate) fn inline_local_scripts(html: &str, wpt_root: &Path, case_path: &str,
                 // https://html.spec.whatwg.org/multipage/scripting.html#execute-the-script-block
                 let onload_attr = script_event_handler_attr(open, "onload");
                 let onerror_attr = script_event_handler_attr(open, "onerror");
+                // wptfyi-html 批八：名单外原标签属性透传（data-run-type 面板，
+                // open_tag_passthrough_attrs 头注释）。
+                let other_attr = open_tag_passthrough_attrs(open);
                 // s255：module 单元判定 + 投递单元标记（load/error 尾按标记查回元素
                 // ——currentScript 版尾片在 module 体恒死代码，见尾片函数注记）。
                 let is_module_unit = matches!(
@@ -11168,7 +11899,7 @@ pub(crate) fn inline_local_scripts(html: &str, wpt_root: &Path, case_path: &str,
                     ""
                 };
                 output.push_str(&format!(
-                    "<script{id_attr}{nonce_attr}{nomodule_attr}{type_attr}{async_attr}{onload_attr}{onerror_attr}{unit_attr} data-zw-inlined data-inline=\""
+                    "<script{id_attr}{nonce_attr}{nomodule_attr}{type_attr}{async_attr}{onload_attr}{onerror_attr}{unit_attr}{other_attr} data-zw-inlined data-inline=\""
                 ));
                 output.push_str(&combined);
                 output.push_str("\">");
@@ -11418,6 +12149,103 @@ fn script_event_handler_attr(open_tag: &str, name: &str) -> String {
         Some(v) if !v.is_empty() => format!(" {}=\"{}\"", name, v.replace('&', "&amp;").replace('"', "&quot;")),
         _ => String::new(),
     }
+}
+
+/// 内联投递改写的**其余原标签属性透传**（wptfyi-html 批八，docs/goal/wptfyi-html.md）：
+/// 既有保真族（nonce/nomodule/type/id/onload/onerror，s92/s94/s100/s108 各自单独保真）
+/// 与调度消费面（src 由 data-inline 记录、defer/async 由 script_sched_unit 消费后剥除、
+/// for/event 保走 s94 的不透传口径）之外，原 `<script>` 开标签属性原样保留——html5lib
+/// 驱动三件套（html/syntax/parsing/html5lib_url/write/write_single.html，170 变体键）
+/// 以 `<script src="resources/test.js" data-run-type="…">` 承载运行形态，test.js 经
+/// `document.currentScript.dataset.runType` 读取；投递改写丢弃该属性后 dataset 读空，
+/// 170 变体键整批落「html5lib-runner setup」synthetic Fail（runType=undefined 实测）。
+/// 扫描器按引号态切属性 span（值内 `>`/空白不封口），名单外属性原文携带（引号形态
+/// 与转义保持）。投递产自标记（data-zw-inlined/data-inline/data-zw-unit）防御性列入
+/// 名单（幂等重入不双发）。
+/// https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+fn open_tag_passthrough_attrs(open_tag: &str) -> String {
+    const SKIP: &[&str] = &[
+        "src",
+        "defer",
+        "async",
+        "type",
+        "id",
+        "nonce",
+        "nomodule",
+        "onload",
+        "onerror",
+        "for",
+        "event",
+        "data-zw-inlined",
+        "data-inline",
+        "data-zw-unit",
+    ];
+    let bytes = open_tag.as_bytes();
+    let Some(lt) = bytes.iter().position(|b| *b == b'<') else {
+        return String::new();
+    };
+    let mut i = lt + 1;
+    // 跳过标签名（到空白 / `=` / `>` / `/` 止）。
+    while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'=' && bytes[i] != b'>' && bytes[i] != b'/'
+    {
+        i += 1;
+    }
+    let mut out = String::new();
+    loop {
+        // 属性间隙孤立 `/`（`<script src="a" />` 自闭形）：before-attribute-name-state
+        // 对 solidus 折返（非 void 元素自闭 flag 为 parse error 但继续解析后随属性，
+        // 标签照常处理）——消费它防零推进死循环；无引号值内的 `/` 属值面，不受此臂。
+        // https://html.spec.whatwg.org/multipage/parsing.html#before-attribute-name-state
+        if i < bytes.len() && bytes[i] == b'/' {
+            i += 1;
+            continue;
+        }
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= bytes.len() || bytes[i] == b'>' {
+            break;
+        }
+        let attr_start = i;
+        while i < bytes.len()
+            && !bytes[i].is_ascii_whitespace()
+            && bytes[i] != b'='
+            && bytes[i] != b'>'
+            && bytes[i] != b'/'
+        {
+            i += 1;
+        }
+        let name = open_tag[attr_start..i].to_ascii_lowercase();
+        // 值（`=` 后：引号串到配对闭引号——值内 `>`/空白属值面；无引号到空白/`>`）。
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i < bytes.len() && bytes[i] == b'=' {
+            i += 1;
+            while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            if i < bytes.len() && (bytes[i] == b'"' || bytes[i] == b'\'') {
+                let quote = bytes[i];
+                i += 1;
+                while i < bytes.len() && bytes[i] != quote {
+                    i += 1;
+                }
+                if i < bytes.len() {
+                    i += 1;
+                }
+            } else {
+                while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'>' {
+                    i += 1;
+                }
+            }
+        }
+        if !SKIP.contains(&name.as_str()) {
+            out.push(' ');
+            out.push_str(&open_tag[attr_start..i]);
+        }
+    }
+    out
 }
 
 /// s100：内联投递脚本的 load/error 事件投递尾——解析器外链被内联后无取回环节，
@@ -11775,7 +12603,7 @@ fn resolve_pointer_target(
     off_y: f32,
     absolute: bool,
     last_refresh_ver: &mut u64,
-) -> (String, f32, f32) {
+) -> (String, String, f32, f32) {
     // 命令执行时点结构性刷新——泵后刷新受 shim 序列化一 turn 滞后：命令批与
     // remove→re-append 的回程变更可同批到达（泵 turn 提交 live 状态、下一 turn 才进
     // 序列化），gBCR 停在移除态。命令前重读一次 shim html（mutation 代际门控——同代
@@ -11798,7 +12626,7 @@ fn resolve_pointer_target(
 var el=document.querySelector({sel});\
 var px={ox},py={oy};\
 if(el){{var r=el.getBoundingClientRect();if(r&&r.width>0){{px=r.left+r.width/2+px;py=r.top+r.height/2+py;}}}}\
-var best=null,bestArea=Infinity;\
+var best=null,bestArea=Infinity;var _zwPw109='';\
 var all=document.querySelectorAll('body, body *');\
 for(var i=0;i<all.length;i++){{var e=all[i];if(!e.getBoundingClientRect)continue;\
 var r=e.getBoundingClientRect();\
@@ -11820,19 +12648,34 @@ else if(sh==='circle'&&cs.length>=3){{var dx=lx-cs[0],dy=ly-cs[1];inside=dx*dx+d
 else if(sh==='poly'&&cs.length>=6){{var inn=false,jj=0,kk=cs.length/2-1;for(;jj<cs.length/2;kk=jj++){{var xi=cs[jj*2],yi=cs[jj*2+1],xj=cs[kk*2],yj=cs[kk*2+1];if(((yi>ly)!==(yj>ly))&&(lx<(xj-xi)*(ly-yi)/(yj-yi)+xi))inn=!inn;}}inside=inn;}}\
 if(inside){{best=a;break;}}}}\
 if(best&&best.tagName&&String(best.tagName).toLowerCase()==='area')break;}}\
+if(best&&String(best.tagName).toUpperCase()==='ZW-PSEUDO'){{_zwPw109=(best.getAttribute&&best.getAttribute('data-zw-pseudo'))||'';var _zwPwG109=0;while(best&&String(best.tagName).toUpperCase()==='ZW-PSEUDO'&&_zwPwG109++<8){{best=best.parentElement;}}}}\
 if(best&&String(best.tagName).toUpperCase()==='IFRAME'){{return '@zwframe:'+((best.__zwSelector||(best.id?'#'+best.id:''))||'')+'|'+px+'|'+py;}}\
 var msel=(globalThis._zwDialogModalTopSel?globalThis._zwDialogModalTopSel():'');\
 if(msel){{try{{var st='';var ss=document.styleSheets;for(var si=0;si<ss.length;si++){{var on=ss[si].ownerNode;if(on&&on.textContent)st+=on.textContent;}}\
 if(/::backdrop\\s*\\{{[^}}]*display\\s*:\\s*none/i.test(st))msel='html';}}catch(_eMh){{}}}}\
-return (best?((best.__zwSelector||(best.id?'#'+best.id:''))||''):msel)+'|'+px+'|'+py;}})()",
+return (_zwPw109?'@zwpw='+_zwPw109+'|':'')+(best?((best.__zwSelector||(best.id?'#'+best.id:''))||''):msel)+'|'+px+'|'+py;}})()",
         sel = sel_js,
         ox = off_x,
         oy = off_y,
     );
     let out = match webview.execute_script(&script) {
         Ok(out) => out,
-        Err(_) => return (origin_sel.to_string(), off_x, off_y),
+        Err(_) => return (origin_sel.to_string(), String::new(), off_x, off_y),
     };
+    // 刀109' Face D（wptfyi-dom，click-on-absolute-pseudo）：伪元素替身命中标记剥离——
+    // 扫描 best 落在 zw-pseudo（合成节点平局后者胜＋双实例视图）时 JS 侧已按宿主
+    // parentElement 重定目标并把伪类名以 `@zwpw=<name>|` 前缀随返回串携带；此处
+    // 剥前缀得 (hostSel, pseudoName, x, y)，pseudoName 透传 pointer 序列的
+    // pseudoTarget 槽（down 携单例、up 时点重判——mousedown listener 移除伪元素后
+    // up 解析即空 → click 槽显式 null）。
+    let mut out = out.trim().to_string();
+    let mut pseudo_name = String::new();
+    if let Some(rest) = out.strip_prefix("@zwpw=")
+        && let Some(sep) = rest.find('|')
+    {
+        pseudo_name = rest[..sep].to_string();
+        out = rest[sep + 1..].to_string();
+    }
     if runner_flags().td_debug {
         eprintln!(
             "[ptr-resolve] origin={origin_sel} off=({off_x},{off_y}) abs={absolute} out={}",
@@ -11863,13 +12706,13 @@ return (best?((best.__zwSelector||(best.id?'#'+best.id:''))||''):msel)+'|'+px+'|
         _ => hit,
     };
     match (x, y) {
-        (Some(x), Some(y)) if !hit.is_empty() => (hit, x, y),
+        (Some(x), Some(y)) if !hit.is_empty() => (hit, pseudo_name, x, y),
         // uievents-compat 尾簇 18：命中为空但坐标有效 → 以 body 落点 + **计算坐标**
         //（指针可移出任何元素盒到文档空白区——真浏览器事件落 html/body；旧版回落
         // origin + RAW offset 使坐标错页（(0,186)）——range_input 纵向拖拽取值断链
         // 实证：GBCR 算得 (93,202) 被弃用，move 派到 (0,186) 左上角）。
-        (Some(x), Some(y)) => ("body".to_string(), x, y),
-        _ => (origin_sel.to_string(), off_x, off_y),
+        (Some(x), Some(y)) => ("body".to_string(), String::new(), x, y),
+        _ => (origin_sel.to_string(), String::new(), off_x, off_y),
     }
 }
 
@@ -11888,9 +12731,9 @@ fn mut_hover_settle_if_dirty(webview: &mut WebView, last_pointer: &Option<(f32, 
     if dirty.trim() != "1" {
         return;
     }
-    let (hit_sel, hx, hy) = resolve_pointer_target(webview, "", *last_x, *last_y, true, td_refresh_ver);
+    let (hit_sel, _pw, hx, hy) = resolve_pointer_target(webview, "", *last_x, *last_y, true, td_refresh_ver);
     if runner_flags().td_debug {
-        eprintln!("[zw-settle-cmd] hit={hit_sel} at ({hx},{hy})");
+        eprintln!("[zw-settle-cmd] hit={hit_sel} pw={_pw} at ({hx},{hy})");
     }
     let script = zero_engine::script_mut_hover_settle(&hit_sel, hx, hy);
     let _ = webview.execute_script(&script);
@@ -12030,7 +12873,7 @@ fn apply_testdriver_command(
             // delta 由 webview 镜像算，跳过 `__zw_pointer_move` 合成（防双派）与
             // 悬停结算/跨界序（锁定态光标不可达其他元素，boundary 序无意义）。
             if webview.pointer_lock_target().is_some() {
-                let (_, px, py) = resolve_pointer_target(webview, &selector, off_x, off_y, absolute, td_refresh_ver);
+                let (_, _, px, py) = resolve_pointer_target(webview, &selector, off_x, off_y, absolute, td_refresh_ver);
                 *last_pointer = Some((px, py));
                 let _ = webview.apply_locked_pointer_move(px, py);
                 return None;
@@ -12043,7 +12886,8 @@ fn apply_testdriver_command(
             if !drag_suppress {
                 mut_hover_settle_if_dirty(webview, last_pointer, td_refresh_ver);
             }
-            let (hit_sel, px, py) = resolve_pointer_target(webview, &selector, off_x, off_y, absolute, td_refresh_ver);
+            let (hit_sel, _pw_mv, px, py) =
+                resolve_pointer_target(webview, &selector, off_x, off_y, absolute, td_refresh_ver);
             // pointerlock-compat M3 s2（RFC §6.3）：位移流在事件源算 delta——自上一
             // move 步位置的差，i64 截断（spec movement 为 long）；首步无前位 → 0。
             let (mv_x, mv_y) = match *last_pointer {
@@ -12119,13 +12963,14 @@ fn apply_testdriver_command(
             // pointerlock-compat M3 s3 路由（RFC §6.7）：锁定态 down 改道锁目标
             // （mousedown 经 apply_locked_pointer_button；跳过合成序/悬停结算）。
             if webview.pointer_lock_target().is_some() {
-                let (_, px, py) = resolve_pointer_target(webview, &selector, off_x, off_y, absolute, td_refresh_ver);
+                let (_, _, px, py) = resolve_pointer_target(webview, &selector, off_x, off_y, absolute, td_refresh_ver);
                 *last_pointer = Some((px, py));
                 let _ = webview.apply_locked_pointer_button(zero_webview::LockedButtonPhase::Down, button, px, py);
                 return None;
             }
             mut_hover_settle_if_dirty(webview, last_pointer, td_refresh_ver);
-            let (hit_sel, px, py) = resolve_pointer_target(webview, &selector, off_x, off_y, absolute, td_refresh_ver);
+            let (hit_sel, pw_down, px, py) =
+                resolve_pointer_target(webview, &selector, off_x, off_y, absolute, td_refresh_ver);
             *last_pointer = Some((px, py));
             // R4600：down 步前置 focus 同过 `globalThis._zwFocusSel` 门（click 命令
             // 同款；mousedown 默认动作门在 sequence 头已二次把关，双门幂等——不可
@@ -12135,7 +12980,7 @@ fn apply_testdriver_command(
                 sel = serde_json::to_string(&hit_sel).unwrap_or_else(|_| "null".into())
             );
             let _ = webview.execute_script(&focus_script);
-            let script = zero_engine::script_pointer_down_sequence(&hit_sel, px, py, &pointer_type, button);
+            let script = zero_engine::script_pointer_down_sequence(&hit_sel, px, py, &pointer_type, button, &pw_down);
             let _ = webview.execute_script(&script);
             // dnd-compat M3：down 步并行武装拖放会话（drag_source_eligible 命中仲裁）；
             // 新按下重置鼠标面抑制（dragstart 未重判）。
@@ -12170,7 +13015,7 @@ fn apply_testdriver_command(
             // （mouseup；click 组合语义经 shim `__zw_pointer_up_sequence` 的合成管线
             // 不在本入口——锁定 click 语料未钉）。
             if webview.pointer_lock_target().is_some() {
-                let (_, px, py) = resolve_pointer_target(webview, &selector, off_x, off_y, absolute, td_refresh_ver);
+                let (_, _, px, py) = resolve_pointer_target(webview, &selector, off_x, off_y, absolute, td_refresh_ver);
                 *last_pointer = Some((px, py));
                 let _ = webview.apply_locked_pointer_button(zero_webview::LockedButtonPhase::Up, button, px, py);
                 return None;
@@ -12182,7 +13027,8 @@ fn apply_testdriver_command(
             if !drag_suppress {
                 mut_hover_settle_if_dirty(webview, last_pointer, td_refresh_ver);
             }
-            let (hit_sel, px, py) = resolve_pointer_target(webview, &selector, off_x, off_y, absolute, td_refresh_ver);
+            let (hit_sel, pw_up, px, py) =
+                resolve_pointer_target(webview, &selector, off_x, off_y, absolute, td_refresh_ver);
             *last_pointer = Some((px, py));
             if drag_suppress {
                 let _ = webview.apply_drag_input(zero_webview::DragPointerPhase::Up, px, py);
@@ -12197,6 +13043,7 @@ fn apply_testdriver_command(
                 &pointer_type,
                 button,
                 &ancestor_chain,
+                &pw_up,
             );
             let _ = webview.execute_script(&script);
             if pointer_injection == PointerStepInjection::DragStateMachine {
@@ -12914,7 +13761,7 @@ fn apply_testdriver_command(
             let dx = parse(parts[2]);
             let dy = parse(parts[3]);
             let absolute = text.starts_with('@');
-            let (hit, px, py) = resolve_pointer_target(webview, &selector, ox, oy, absolute, td_refresh_ver);
+            let (hit, _pw_wh, px, py) = resolve_pointer_target(webview, &selector, ox, oy, absolute, td_refresh_ver);
             if runner_flags().td_debug {
                 eprintln!("[wheel-scroll] hit={hit} at ({px},{py}) delta=({dx},{dy})");
             }
@@ -13634,6 +14481,17 @@ mod tests {
         // 形、secure-context 命名页仍排除。
         assert!(html_syntax_case_skipped("html/dom/idlharness.any.worker.html", ""));
         assert!(html_syntax_case_skipped("html/dom/usvstring-reflection.https.html", ""));
+        // 批三十二（html worker lane）：worker 形源解锁——skip 谓词放行
+        // `.any.js` 主形（dedicatedworker-only，.any.worker.html 分母单键）；
+        // window/worker 腿分派归枚举器 `window_lane_by_meta`（批四 META 门迁腿级，
+        // 见函数体勘误注），skip 谓词不再挡 worker 主形。
+        assert!(!html_syntax_case_skipped(
+            "html/dom/idlharness.any.js",
+            "// META: global=dedicatedworker\n\
+             // META: script=/resources/WebIDLParser.js\n\
+             // META: script=/resources/idlharness.js\n\
+             idl_test(['html'], [], () => {});",
+        ));
         // DC-2 批四：webappapis 簇 .https 命名面解锁（secure-context 执行前提同上），
         // 但簇内 -manual 命名门（含 `-manual.https.html` 复合形——空源断言会走
         // testharness 引用门造成假阳性，须带真实 harness 引用）与簇外 .https 仍
@@ -13660,9 +14518,36 @@ mod tests {
             "html/webappapis/microtask-queuing/queue-microtask.any.js",
             "test(() => {});",
         ));
-        assert!(html_syntax_case_skipped(
+        // 批三十二勘误：worker-only 源不再由本谓词排除（批四 META 门本体迁移腿级
+        // ——skip 谓词先于腿分派执行，留在谓词会连 worker 腿一并挡掉）。window 腿
+        // 缺席由枚举器 `window_lane_by_meta` 判定（dedicatedworker,sharedworker 无
+        // window token → 不跑 window 腿），worker 腿照常（dedicatedworker token
+        // 在列，`.any.worker.html` 分母有键）。
+        assert!(!html_syntax_case_skipped(
             "html/webappapis/scripting/processing-model-2/integration-with-the-javascript-agent-formalism/requires-success.any.js",
             "// META: global=dedicatedworker,sharedworker\ntest(() => {});",
+        ));
+        // DC-2 批五：browsers 簇 .https 命名面解锁（window-properties.https.html
+        // 178 子测试——批五最大单面）；簇外 .https（上方 syntax 断言）与簇内
+        // -manual 复合形（批四 webappapis 断言）仍排除，carveout 不跨门。
+        assert!(!html_syntax_case_skipped(
+            "html/browsers/the-window-object/window-properties.https.html",
+            r#"<script src="/resources/testharness.js"></script>"#,
+        ));
+        assert!(!html_syntax_case_skipped(
+            "html/browsers/origin/api/origin-from-string.any.js",
+            "test(() => {});",
+        ));
+        // DC-2 批六：semantics 补簇 .https 命名面解锁（permission-element 16 键 +
+        // menu tentative 1 键）；簇外 .https（上方 syntax 断言）仍排除，carveout
+        // 不跨门；idlharness.https.html 命名门优先于簇解锁照常排除。
+        assert!(!html_syntax_case_skipped(
+            "html/semantics/permission-element/granted-selector.https.html",
+            r#"<script src="/resources/testharness.js"></script>"#,
+        ));
+        assert!(html_syntax_case_skipped(
+            "html/semantics/menu/tentative/idlharness.https.html",
+            r#"<script src="/resources/testharness.js"></script>"#,
         ));
         // 变体解析：双引号 content 保真（`(Document|Window)` 括号/管道字符原样入键）。
         let source = r#"<meta name="variant" content="?include=(Document|Window)">
@@ -13745,6 +14630,60 @@ mod tests {
             .expect("内联单元 data-inline 记录在场");
         let unit = &html[body_start.saturating_sub(200)..body_start];
         assert!(!unit.contains("data-zw-harness"), "页面内容单元不得打基建标记: {unit}");
+    }
+
+    // wptfyi-html 批八（docs/goal/wptfyi-html.md）：内联投递改写其余原标签属性透传
+    //——html5lib 驱动三件套以 data-run-type 承载运行形态（test.js 读
+    // currentScript.dataset.runType），投递丢弃后 170 变体键整批 synthetic Fail
+    //（runType=undefined 实测）。红态：投递标签无 data-run-type。
+    #[test]
+    fn inline_delivery_passthrough_attrs_keeps_data_run_type() {
+        // 扫描器单元面：引号态切 span（值内 `>` 不封口）、裸属性携带、名单剥除。
+        assert_eq!(
+            open_tag_passthrough_attrs(r#"<script src="a.js" data-run-type="url" class="x" defer id="s1">"#,),
+            r#" data-run-type="url" class="x""#
+        );
+        assert_eq!(
+            open_tag_passthrough_attrs(r#"<script data-title="a > b" async nomodule src='a.js' data-k>”"#,),
+            r#" data-title="a > b" data-k"#
+        );
+        assert_eq!(open_tag_passthrough_attrs("<script>"), "");
+        // 自闭形孤立 `/`（属性间隙折返消费，非 void 元素照常解析后随属性——
+        // 修复前空名属性零推进死循环）。
+        assert_eq!(
+            open_tag_passthrough_attrs(r#"<script src="a.js" data-run-type="url"/>"#),
+            r#" data-run-type="url""#
+        );
+        assert_eq!(open_tag_passthrough_attrs("<script/>"), "");
+        // 投递端到端面：外链脚本改写后名单外属性逐字在投递标签上。
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("wpt-data");
+        let harness_source = std::fs::read_to_string(root.join("resources/testharness.js")).expect("harness source");
+        let html = prepare_harness_html(
+            r#"<html><head>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+</head><body>
+<script src="resources/test.js" data-run-type="url" class="probecls" defer></script>
+</body></html>"#,
+            &harness_source,
+            &[],
+            &root,
+            "html/syntax/parsing/html5lib_url.html",
+        );
+        // 投递开标签面：data-inline 记录为投递标签尾属性——其前 ~160 字符即开标签
+        //（harness 壳自身的 `<script src=` 排版字面不在本面）。
+        let record_pos = html
+            .find(r#"data-inline="html/syntax/parsing/resources/test.js""#)
+            .expect("投递单元 data-inline 记录在场");
+        let delivery_open = &html[record_pos.saturating_sub(160)..record_pos];
+        assert!(
+            delivery_open.contains(r#" data-run-type="url""#) && delivery_open.contains(r#" class="probecls""#),
+            "投递标签携带名单外属性（原文顺序）: {delivery_open}",
+        );
+        assert!(
+            !delivery_open.contains("defer") && !delivery_open.contains(" src="),
+            "投递标签不携带 src/defer（调度消费面剥除口径不变）: {delivery_open}",
+        );
     }
 
     #[test]
@@ -16246,6 +17185,33 @@ async_test(function(test) {
     }
 
     #[test]
+    fn inline_local_scripts_pipe_sub_get_tokens_substitute_from_src_query() {
+        // wptfyi-html DC-2 批十：pipe=sub 臂的 `{{GET[name]}}` 替换源=脚本自身 src
+        // 查询（wptserve 每请求语义）——query-encoding resolve-url.js
+        // `?encoding=utf-8&pipe=sub` 的 {{GET[encoding]}} 字面残留致 expected_current
+        // undefined（scheme 面 4×5 键假 Fail）。回归锚：替换值、百分号解码、残留
+        // 占位符空串三臂。
+        let root = std::env::temp_dir().join("zw-batch10-pipe-sub-get-test");
+        let case_dir = "html/infrastructure/urls/resolving-urls/query-encoding";
+        std::fs::create_dir_all(root.join(case_dir).join("resources")).unwrap();
+        std::fs::write(
+            root.join(case_dir).join("resources/resolve-url.js"),
+            "var enc = '{{GET[encoding]}}';\nvar q = '{{GET[q]}}';\nvar gone = '{{GET[missing]}}';",
+        )
+        .unwrap();
+        let html = "<!doctype html><body><script \
+             src=\"resources/resolve-url.js?encoding=utf-8&q=%C3%A5&pipe=sub\"></script></body>";
+        let out = inline_local_scripts(html, &root, &format!("{case_dir}/utf-8.html"), None);
+        assert!(out.contains("var enc = 'utf-8';"), "GET 值须按 src 查询替换: {out}");
+        assert!(out.contains("var q = '\u{00E5}';"), "GET 值须百分号解码: {out}");
+        assert!(
+            out.contains("var gone = '';") && !out.contains("{{GET["),
+            "残留占位符须空串: {out}"
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
     fn inline_local_scripts_module_non_scripty_src_error_delivery_s266() {
         // s266（module MIME 门）：module 外链静态文件投递面按 spec fetch a single
         // module script——响应非 JavaScript MIME 为网络错误：error 投递尾 + 体不
@@ -17379,5 +18345,33 @@ globalThis.test(function() {
             1
         ));
         assert!(harness_probe_is_terminal(true, &serde_json::Value::Null, 2));
+    }
+
+    // wptfyi-html DC-2 批七：canvas 扫描链扩展断言——offscreen .html 面链入主套件
+    //（run_canvas_cases 链加 CANVAS_OFFSCREEN_SUBDIRS + html/canvas/offscreen 顶层
+    // 伪目录）、worker 套件补 offscreen 顶层 .worker.js 清单。跑套件级验证在
+    // testharness-canvas / testharness-canvas-worker（语料依赖，不入单测）。
+    #[test]
+    fn canvas_scan_chains_cover_offscreen_faces() {
+        // offscreen 顶层白名单条目均为 offscreen 伪目录直下键（新链入口的可扫描前提；
+        // 此前这些条目无扫描路径——死配置）。
+        for f in CANVAS_TOP_LEVEL_FILES
+            .iter()
+            .filter(|f| f.starts_with("html/canvas/offscreen/"))
+        {
+            assert_eq!(f.split('/').count(), 4, "offscreen 顶层键须直下: {f}");
+        }
+        // worker 顶层清单同为 offscreen 直下 .worker.js 形。
+        for f in CANVAS_WORKER_TOP_LEVEL_FILES {
+            assert!(
+                f.starts_with("html/canvas/offscreen/") && f.ends_with(".worker.js"),
+                "{f}"
+            );
+            assert_eq!(f.split('/').count(), 4, "offscreen 顶层键须直下: {f}");
+        }
+        // offscreen 目录清单与 element 目录清单不相交（链式扫描重复入列会双计键）。
+        for d in CANVAS_OFFSCREEN_SUBDIRS {
+            assert!(!CANVAS_TEST_SUBDIRS.contains(d), "{d}");
+        }
     }
 }

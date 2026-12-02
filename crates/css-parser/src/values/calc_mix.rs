@@ -15,7 +15,12 @@
 //!   angle 叶 parse 期已 Number 化（弧度），以项值原文顶层角度单位判定。
 
 use super::parse_extended::{CalcMathType, calc_expr_math_type};
-use super::types::{CalcContext, CalcExpr, LengthValue};
+use super::types::{CalcContext, CalcExpr, LengthValue, TreeCountingFn};
+
+/// k249 bin 指纹（DCE 防剥课：#[used] static，strings 可验）。
+#[used]
+#[allow(dead_code)]
+static K249_CALC_MIX_FACE: [u8; 22] = *b"ZW-K249-CALCMIX-FACE01";
 
 /// calc-mix() 项权重。
 #[derive(Debug, Clone, PartialEq)]
@@ -187,8 +192,11 @@ pub(crate) fn mix_math_type(items: &[CalcMixItem], value_has_angle_unit: &[bool]
 }
 
 /// 权重表达式求值：百分比叶直读数值（`50%` → 50.0，无 parent 基准换算——
-/// 权重是归一化系数非长度），算术递归。非百分比族树返 None。
-pub(crate) fn eval_weight_expr(expr: &CalcExpr) -> Option<f64> {
+/// 权重是归一化系数非长度），算术递归。k249：tree-counting 权重叶随
+/// [`CalcContext`] 兄弟真值求值（`calc-mix(1 calc(50% * sibling-index()),
+/// 3 50%)` 页形）；无 DOM 视图 None fail-closed（项求值与叶求值同口径）。
+/// 非百分比族树返 None。
+pub(crate) fn eval_weight_expr(expr: &CalcExpr, ctx: &CalcContext) -> Option<f64> {
     match expr {
         CalcExpr::Length(LengthValue::Percentage(p)) => Some(*p),
         // 负百分比权重经 parse_factor 负号族保持重写为 `0px - <pct>`——0px
@@ -196,9 +204,15 @@ pub(crate) fn eval_weight_expr(expr: &CalcExpr) -> Option<f64> {
         // 权重树，权重树内 Px 叶只能来自该重写 artifact）。
         CalcExpr::Length(LengthValue::Px(v)) => Some(*v),
         CalcExpr::Number(n) => Some(*n),
+        // k249：tree-counting 叶（css-values-5 §tree-counting——<integer> 归
+        // <number> 型别，权重树文法门 expr_has_percentage_leaf 本就放行）。
+        CalcExpr::TreeCounting(f) => match f {
+            TreeCountingFn::SiblingIndex => ctx.sibling_ordinal.map(|v| v as f64),
+            TreeCountingFn::SiblingCount => ctx.sibling_count.map(|v| v as f64),
+        },
         CalcExpr::BinaryOp(a, op, b) => {
-            let x = eval_weight_expr(a)?;
-            let y = eval_weight_expr(b)?;
+            let x = eval_weight_expr(a, ctx)?;
+            let y = eval_weight_expr(b, ctx)?;
             match op {
                 super::types::CalcOp::Add => Some(x + y),
                 super::types::CalcOp::Subtract => Some(x - y),
@@ -224,7 +238,7 @@ pub(crate) fn eval_mix(items: &[CalcMixItem], ctx: &CalcContext) -> Option<f64> 
                 sum_explicit += p;
             }
             Some(CalcMixWeight::Expr(e)) => {
-                let p = eval_weight_expr(e)?;
+                let p = eval_weight_expr(e, ctx)?;
                 let p = p.clamp(0.0, 100.0); // NaN clamp 仍 NaN → 下游自然传播。
                 weights.push(p);
                 sum_explicit += p;

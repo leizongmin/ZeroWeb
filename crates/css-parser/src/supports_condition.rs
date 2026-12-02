@@ -224,6 +224,26 @@ fn parse_primary(input: &str) -> Option<SupportsCondition> {
         return Some(SupportsCondition::GeneralEnclosed(input.to_string()));
     }
 
+    // at-rule() 函数（CSS Conditional 5 §supports-at-rule：<supports-at-rule-fn>
+    // = `at-rule( <at-keyword-token> )`；wptfyi-css k167
+    // at-supports-at-rule-serialization 26F）。参数 = 单个 at-keyword-token
+    //（`@` 起头 ident，转义按 css-syntax decode——`\31 23` → `123`）；空白
+    // 规范化由 canonical 序列化达成（`at-rule( @media )` → `at-rule(@media)`）。
+    // 非单 token 形（`at-rule(@a b)`/空参）→ 落 general-enclosed（恒 false，
+    // 布尔组合仍合法参与——css-supports-036 语义）。
+    // https://drafts.csswg.org/css-conditional-5/#supports-at-rule
+    if let Some(rest) = strip_function_prefix(input, "at-rule")
+        && let Some(inner) = rest.strip_suffix(')')
+    {
+        let arg = inner.trim();
+        if let Some(name) = arg.strip_prefix('@')
+            && let Some(decoded) = decode_at_keyword_ident(name)
+        {
+            return Some(SupportsCondition::AtRule(decoded));
+        }
+        return Some(SupportsCondition::GeneralEnclosed(input.to_string()));
+    }
+
     // 括号包裹：单个匹配括号对
     if let Some(inner) = strip_one_paren_pair(input) {
         let inner = inner.trim();
@@ -321,9 +341,205 @@ fn split_top_level<'a>(input: &'a str, keyword: &str) -> Vec<&'a str> {
     parts
 }
 
+/// at-keyword-token 参数解码：`<ident>` 序列（转义按 css-syntax-3
+/// #consume-an-escaped-code-point——1-6 hex 位＋可选单个终止空白，或非 hex
+/// 单字面，EOF → U+FFFD）。全串须构成单一 ident 残余空 → None。
+/// driving: at-supports-at-rule-serialization `@a\ b`/`@\31 23`/`@--\31 23`。
+/// https://drafts.csswg.org/css-syntax-3/#consume-an-escaped-code-point
+fn decode_at_keyword_ident(raw: &str) -> Option<String> {
+    let chars: Vec<char> = raw.chars().collect();
+    if chars.is_empty() {
+        return None;
+    }
+    let mut out = String::with_capacity(raw.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\\' {
+            i += 1;
+            // EOF 转义 → U+FFFD（css-syntax §consume an escaped code point）。
+            if i >= chars.len() {
+                out.push('\u{FFFD}');
+                break;
+            }
+            let e = chars[i];
+            if e.is_ascii_hexdigit() {
+                let mut val: u32 = e.to_digit(16).unwrap();
+                let mut n = 1;
+                while n < 6 && i + n < chars.len() && chars[i + n].is_ascii_hexdigit() {
+                    val = val * 16 + chars[i + n].to_digit(16).unwrap();
+                    n += 1;
+                }
+                i += n;
+                // 单个终止空白消费（值不含它）。
+                if i < chars.len() && matches!(chars[i], ' ' | '\t' | '\n' | '\r' | '\x0C') {
+                    i += 1;
+                }
+                out.push(char::from_u32(val).unwrap_or('\u{FFFD}'));
+            } else {
+                // 非 hex → 字面单字符（含空白转义 `\ `）。
+                out.push(e);
+                i += 1;
+            }
+        } else if matches!(c,
+            'a'..='z' | 'A'..='Z' | '0'..='9' | '_' | '-' | '\u{80}'..='\u{10ffff}')
+        {
+            out.push(c);
+            i += 1;
+        } else {
+            // 非 ident 字符且非转义 → 双 token 形（`@a b`）非法。
+            return None;
+        }
+    }
+    Some(out)
+}
+
+/// 引擎已识别（结构化解析或 CSSOM 已知）的 at-rule 名集合——`at-rule()`
+/// 特征求值单源（css-conditional-5 §supports-at-rule：at-rule 为 supported
+/// 即真）。§2.1.2 定义：处理器「在任何上下文都会接受以该 at-keyword 开头的
+/// at-rule」即视为支持。<https://drafts.csswg.org/css-conditional-5/#at-rules>
+/// 集合 = css-parser 顶层结构化 Rule 名（parser/mod.rs）＋ @function/
+/// @mixin（css-mixins-1 通道）＋ @swash（font-feature-values §sub-at-rule 名）。
+/// @charset 不在集合：规范明注「@charset 不是合法 at-rule，故按此定义不受
+/// 支持」（css-syntax 3 @charset 为编码声明伪规则）；@starting-style 等引擎
+/// 未接受名不在集合（诚实 false）。
+pub fn is_known_at_rule(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "media"
+            | "import"
+            | "namespace"
+            | "supports"
+            | "container"
+            | "layer"
+            | "keyframes"
+            | "font-face"
+            | "font-feature-values"
+            | "font-palette-values"
+            | "page"
+            | "property"
+            | "counter-style"
+            | "position-try"
+            | "function"
+            | "mixin"
+            | "swash"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_parse_at_rule_feature() {
+        // k167：at-rule() 特征（css-conditional-5 §supports-at-rule）——单
+        // at-keyword-token；空白规范化交 canonical 序列化；转义 decode。
+        assert_eq!(
+            parse_supports_condition("at-rule(@supports)").unwrap(),
+            SupportsCondition::AtRule("supports".to_string())
+        );
+        assert_eq!(
+            parse_supports_condition("at-rule( @media )").unwrap(),
+            SupportsCondition::AtRule("media".to_string())
+        );
+        // 转义 decode：`\ `（字面空白）、hex  escape＋终止空白、多段复合。
+        assert_eq!(
+            parse_supports_condition("at-rule(@a\\ b)").unwrap(),
+            SupportsCondition::AtRule("a b".to_string())
+        );
+        assert_eq!(
+            parse_supports_condition("at-rule(@\\31 23)").unwrap(),
+            SupportsCondition::AtRule("123".to_string())
+        );
+        assert_eq!(
+            parse_supports_condition("at-rule(@--\\31 23)").unwrap(),
+            SupportsCondition::AtRule("--123".to_string())
+        );
+        assert_eq!(
+            parse_supports_condition("at-rule(@support\\73)").unwrap(),
+            SupportsCondition::AtRule("supports".to_string())
+        );
+        // 非 at-keyword 形（空参/多 token）→ general-enclosed 保形。
+        assert_eq!(
+            parse_supports_condition("at-rule()").unwrap(),
+            SupportsCondition::GeneralEnclosed("at-rule()".to_string())
+        );
+        assert_eq!(
+            parse_supports_condition("at-rule(@a b)").unwrap(),
+            SupportsCondition::GeneralEnclosed("at-rule(@a b)".to_string())
+        );
+    }
+
+    #[test]
+    fn test_at_rule_canon_serialization() {
+        // canonical 单源：组合树＋at-keyword escape 重编码（页判据三转义形——
+        // `--123` 无需转义直写、`a b` → `a\ b`、前导数字 → `\31 23`）。
+        use crate::serialize::supports_condition_canon;
+        assert_eq!(
+            supports_condition_canon(&SupportsCondition::AtRule("supports".to_string())),
+            "at-rule(@supports)"
+        );
+        assert_eq!(
+            supports_condition_canon(&SupportsCondition::AtRule("--123".to_string())),
+            "at-rule(@--123)"
+        );
+        assert_eq!(
+            supports_condition_canon(&SupportsCondition::AtRule("a b".to_string())),
+            "at-rule(@a\\ b)"
+        );
+        assert_eq!(
+            supports_condition_canon(&SupportsCondition::AtRule("123".to_string())),
+            "at-rule(@\\31 23)"
+        );
+        // and/or/not 组合：at-rule 与 decl 混合（页判据组合域）。
+        assert_eq!(
+            supports_condition_canon(&parse_supports_condition("at-rule(@supports) and (color: red)").unwrap()),
+            "at-rule(@supports) and (color: red)"
+        );
+        assert_eq!(
+            supports_condition_canon(&parse_supports_condition("(color: red) or at-rule(@doesnotexist)").unwrap()),
+            "(color: red) or at-rule(@doesnotexist)"
+        );
+        assert_eq!(
+            supports_condition_canon(&parse_supports_condition("not at-rule(@media)").unwrap()),
+            "not at-rule(@media)"
+        );
+        // 空白规范化：`at-rule( @supports )` → `at-rule(@supports)`。
+        assert_eq!(
+            supports_condition_canon(&parse_supports_condition("at-rule( @supports )").unwrap()),
+            "at-rule(@supports)"
+        );
+    }
+
+    #[test]
+    fn test_known_at_rule_set() {
+        // 求值集合单源：已实现名 true；未实现名（@starting-style）与任意名 false。
+        for known in [
+            "media",
+            "supports",
+            "import",
+            "container",
+            "layer",
+            "keyframes",
+            "font-face",
+            "font-feature-values",
+            "page",
+            "property",
+            "counter-style",
+            "position-try",
+            "function",
+            "mixin",
+        ] {
+            assert!(is_known_at_rule(known), "{known} 应为已知 at-rule");
+        }
+        assert!(is_known_at_rule("MEDIA"), "名大小写不敏感");
+        assert!(!is_known_at_rule("doesnotexist"));
+        assert!(
+            !is_known_at_rule("charset"),
+            "@charset 非合法 at-rule（css-conditional-5 §2.1.2 注）"
+        );
+        assert!(!is_known_at_rule("starting-style"), "未实现名诚实 false");
+    }
 
     #[test]
     fn test_parse_property_condition() {

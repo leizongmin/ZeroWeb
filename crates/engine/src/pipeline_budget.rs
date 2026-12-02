@@ -167,6 +167,10 @@ impl RenderPipeline {
                 self.form_control_values.clear();
                 self.form_control_compositions.clear();
                 self.cached_layout = Some(result.layout.clone());
+                // T102 审查修复（tv F1/df D1）：本臂三输入（cached_doc/cached_styles/
+                // cached_layout）已换代即置脏 hit_test 复用槽——漏置脏则下一帧复用臂
+                // 先于输入核对返回上一页快照（跨页命中/elementFromPoint 错乱）。
+                self.invalidate_hit_test_cache();
                 // 动画时钟注册（全量在 Style 步内联；keyframes registry 同名
                 // 覆盖幂等，重复注册无累积）。
                 self.animation_clock
@@ -226,7 +230,12 @@ impl RenderPipeline {
                     );
                     self.style_system
                         .set_viewport(self.viewport_width as f64, self.viewport_height as f64);
+                    // K3 探针（T105）：预算带路径域标签——compute_styles 的 k3style
+                    // flush 行落 kind=band（gCS 桥/矩形重排等其他全量调用方落 other，
+                    // 分析器按域归带）。遥测专用，样式计算零改动。
+                    zero_style_system::probe::set_scope("band");
                     session.styles = self.style_system.compute_styles(doc, &session.stylesheets);
+                    zero_style_system::probe::set_scope("other");
                     if let Some(doc_mut) = session.doc.as_mut() {
                         inject_pseudo_text_nodes(doc_mut, &mut session.styles, &session.stylesheets);
                     }
@@ -269,6 +278,10 @@ impl RenderPipeline {
                 BudgetStep::Layout => {
                     let doc = session.doc.as_ref().expect("parse must run before layout");
                     let start = Instant::now();
+                    // T112 layout 探针域标签：预算带路径置 band，返回复位 other——
+                    // 带外调用方（gCS 桥等）落 other 域，判读按域归带（T105 k3style
+                    // set_scope 同形制）。
+                    zero_layout_engine::layout_probe::set_scope("band");
                     let (img_sizes, img_ratios, img_no_ratio) = self.build_img_intrinsic_all(doc);
                     session.layout_result = Some(self.layout_engine.compute_with_img_intrinsic(
                         doc,
@@ -277,6 +290,7 @@ impl RenderPipeline {
                         img_ratios,
                         img_no_ratio,
                     ));
+                    zero_layout_engine::layout_probe::set_scope("other");
                     session.timings.layout_ms = start.elapsed().as_secs_f64() * 1000.0;
                     session.step = BudgetStep::Paint;
                 }
@@ -361,13 +375,18 @@ impl RenderPipeline {
                         viewport_width: layout.viewport_width,
                         viewport_height: layout.viewport_height,
                         paint_skip_node_ids: layout.paint_skip_node_ids.clone(),
+                        grid_resolved_tracks: layout.grid_resolved_tracks.clone(),
                     };
                     self.cached_layout = Some(LayoutResult {
                         root: layout.root.clone(),
                         viewport_width: layout.viewport_width,
                         viewport_height: layout.viewport_height,
                         paint_skip_node_ids: layout.paint_skip_node_ids.clone(),
+                        grid_resolved_tracks: layout.grid_resolved_tracks.clone(),
                     });
+                    // T102 审查修复（tv F1/df D1）：Complete 臂三输入已换代即置脏
+                    // hit_test 复用槽（生产导航主路径，同指纹命中臂语义）。
+                    self.invalidate_hit_test_cache();
 
                     let dirty_rects = vec![(0.0, 0.0, self.viewport_width, self.viewport_height)];
                     // M2-S1b 缺口收口：缓存本次导出（声明 + 已修复作用域）供增量臂
@@ -512,8 +531,12 @@ impl RenderPipeline {
             viewport_width: layout_result.viewport_width,
             viewport_height: layout_result.viewport_height,
             paint_skip_node_ids: layout_result.paint_skip_node_ids.clone(),
+            grid_resolved_tracks: layout_result.grid_resolved_tracks.clone(),
         };
         self.cached_layout = Some(layout_result);
+        // T102 审查修复：本函数换 cached_doc/cached_layout 即置脏 hit_test 复用槽
+        // （当前全仓零调用方＝死路径，与上方三表同清的"防复活"语义对齐）。
+        self.invalidate_hit_test_cache();
 
         let dirty_rects = vec![(
             visible_rect.origin.x,

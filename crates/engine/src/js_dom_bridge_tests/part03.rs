@@ -1293,8 +1293,9 @@ fn test_get_computed_style_numeric_special() {
     assert_eq!(computed_style_property(html, "#n", "flex-shrink"), "0");
     assert_eq!(computed_style_property(html, "#n", "order"), "3");
     assert_eq!(computed_style_property(html, "#n", "flex-basis"), "120px");
-    // aspect-ratio: ZeroWeb 只存合并比值 → 数值（Chrome 返 "16 / 9"，diverge，已记 known-limitation）。
-    assert_eq!(computed_style_property(html, "#n", "aspect-ratio"), "1.77778");
+    // aspect-ratio: gCS 分量保形 "w / h"（kc5r100 刀 β 落 aspect_ratio_wh，
+    // Chrome 序列化形态对齐——旧合并形 "1.77778 / 1" diverge 消解）。
+    assert_eq!(computed_style_property(html, "#n", "aspect-ratio"), "16 / 9");
 
     // 默认值（ZeroWeb initial：flex-grow=0、flex-shrink=1、order=0、flex-basis=auto、aspect-ratio=auto）。
     assert_eq!(computed_style_property(html, "#plain", "flex-grow"), "0");
@@ -1397,10 +1398,10 @@ fn test_get_computed_style_filter() {
     );
     // hue-rotate 角度为 deg。
     assert_eq!(computed_style_property(html, "#hue", "filter"), "hue-rotate(90deg)");
-    // drop-shadow：3 长度 px + 颜色解析为 rgb()。
+    // drop-shadow：color 前置 + 3 长度 px（kc5r100 刀 β 对齐上游 Chrome 形）。
     assert_eq!(
         computed_style_property(html, "#shadow", "filter"),
-        "drop-shadow(2px 4px 6px rgb(255, 0, 0))"
+        "drop-shadow(rgb(255, 0, 0) 2px 4px 6px)"
     );
     // 默认 none。
     assert_eq!(computed_style_property(html, "#def", "filter"), "none");
@@ -1884,8 +1885,9 @@ fn test_get_computed_style_text_break_cluster() {
     assert_eq!(computed_style_property(html, "#def", "overflow-wrap"), "normal");
     assert_eq!(computed_style_property(html, "#ow-word", "overflow-wrap"), "break-word");
     assert_eq!(computed_style_property(html, "#ow-any", "overflow-wrap"), "anywhere");
-    // hyphens：ZeroWeb 默认 none（diverge：CSS 规范/Chromium 初值 manual）。
-    assert_eq!(computed_style_property(html, "#def", "hyphens"), "none");
+    // hyphens：初始值 manual（css-text-4 §hyphens-property，刀 M4-a 前为 none
+    // diverge）。<https://drafts.csswg.org/css-text-4/#hyphens-property>
+    assert_eq!(computed_style_property(html, "#def", "hyphens"), "manual");
     assert_eq!(computed_style_property(html, "#hyph-auto", "hyphens"), "auto");
     assert_eq!(computed_style_property(html, "#hyph-manual", "hyphens"), "manual");
     // line-break 默认 auto。

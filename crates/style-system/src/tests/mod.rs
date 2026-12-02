@@ -6,13 +6,54 @@ mod apply_coverage_extra;
 mod basic;
 mod color_scheme_synthesis;
 mod coverage_round3;
+/// k121：dashed-function 产物元素级 CSS 宽关键字落地钉测。
+mod custom_keyword_landing;
 mod custom_properties_sharing;
 mod edge;
 mod first_letter;
 mod font_feature_values;
+/// k126：函数求值端 attr() 替换＋attr-security taint 钉测。
+mod function_attr_substitution;
+/// k124：`@function` 体条件规则组钉测。
+mod function_conditionals;
+/// k125：标准属性值域 `<dashed-function>` 替换钉测。
+mod function_standard_property;
 mod helpers;
 mod incremental_oracle;
+/// k123：会话内 inherit() 记法父栈帧替换钉测。
+mod inherit_substitution;
 mod inline_style;
+/// k158：@function 体 @container 条件域钉测（and 组合＋style query 全祖先资格）。
+mod k158_container_cond_pins;
+/// k159：@function result descriptor 域 revert-layer/revert-rule 关键字回退钉测
+///（csswg-drafts#10443 判据页端到端）。
+mod k159_revert_result_pins;
+/// k163：style-query 内层组合域钉测（括号等值/not/and-or/unknown 守卫）。
+mod k163_style_query_pins;
+/// k164：style() Range 数学比较域钉测（单位换算/零 number 跨类/var-calc-env/链）。
+mod k164_style_range_pins;
+/// k165：style() Range attr() 操作数域钉测（typed kind 门/untyped string invalid/token 回退）。
+mod k165_attr_operand_pins;
+/// k244：::placeholder 槽 font 存储位 + 作者 color 显式性位（css-pseudo-4 §4）。
+mod k244_placeholder_explicit;
+/// k245：rotate/scale 独立属性 trig 域 sibling 通道钉面（css-values-5 §tree-counting）。
+mod k245_trig_sibling;
+/// k246：inherit(--name[, fallback]) 函数钉面（css-values-5 §inherit-notation）。
+mod k246_inherit_function;
+/// k246：inherit() 全管线钉面（级联门→4.45 父表替换站→apply）。
+mod k246_inherit_pipeline;
+/// k247：inherit() within if()——4.45 产物 zwif 凭据窄放行臂钉面。
+mod k247_inherit_if;
+/// k248：`@property` 注册 custom property typed `<length>` 求值站钉面。
+mod k248_property_typed_length;
+/// k249：calc-mix() apply 期折叠＋tree-counting 权重叶钉面。
+mod k249_calc_mix;
+/// k250：typed arithmetic 整数槽真值 ctx＋负零符号位钉面。
+mod k250_typed_arith_int_slot;
+/// k135：伪元素存储槽 background 判据扩面（CSS Shadow Parts §3.2.2）。
+mod kc5r135_slot_gate;
+/// k136：异种伪元素槽表＋first-line/first-letter part 通道 plumbing。
+mod kc5r136_other_slots;
 mod matcher_coverage;
 mod matcher_coverage2;
 mod matcher_coverage3;
@@ -25,11 +66,15 @@ mod registered_property;
 mod review_r3345;
 mod root_font_units;
 mod shadow_host_segment;
+/// k133：`::part(<ident-list>)` 段级联测试（CSS Shadow Parts §3.2.2）。
+mod shadow_part_segment;
 /// 45 号 M2：`::slotted` 段级联测试。
 mod shadow_slotted_segment;
 mod shorthand_coverage;
 /// g19：sibling-index()/sibling-count() 兄弟序位置 + 端到端。
 mod sibling_tree_counting;
 mod style_system_coverage;
+/// k122：style() 冒号等值类型感知比较钉测。
+mod typed_style_query;
 mod ua_dialog_overlay;
 mod ua_dialog_visibility;

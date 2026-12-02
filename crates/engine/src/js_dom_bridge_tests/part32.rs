@@ -1487,7 +1487,7 @@ var hits = 0;
 var n2 = {};
 Object.defineProperty(n2, 'nodeType', { get: function () { hits++; return 1; } });
 var plain = Object.create(globalThis.HTMLHtmlElement.prototype);
-plain.nodeType = 1; plain.nodeName = 'HTML'; plain.tagName = 'HTML';
+_zwK91Set(plain, 'nodeType', 1); _zwK91Set(plain, 'nodeName', 'HTML'); plain.tagName = 'HTML'; // 刀91 写点迁移
 globalThis.__premise = plain.appendChild === globalThis.Node.prototype.appendChild;
 // PR #78 双审查加固（测试角色 Low-1/2）：前提钉防「钉空转」——appendChild 双侧
 // 皆缺失时 undefined === undefined 恒真（空洞通过）；路由前提钉死「真走兜底分支」

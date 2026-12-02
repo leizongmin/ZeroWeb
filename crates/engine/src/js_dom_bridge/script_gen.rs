@@ -235,6 +235,8 @@ pub fn script_dispatch_transition_event(selector: &str, event_type: &str, proper
 /// `event_type` = `'animationstart'`（首次进入活跃间隔，elapsedTime=0）/ `'animationend'`（有限动画完成）/
 /// `'animationiteration'`（迭代边界，infinite 循环回调）；三者 init dict 完全相同
 /// （CSS Animations §animationstart / §animationend / §animationiteration），仅事件名不同。
+/// 派发前咨询 shim `__zw_anim_engine_fired`（刀76）：返回 true 时跳过派发与前缀
+/// 别名（已接管槽对迟到/重复引擎事件的抑制裁决，css-animations-2 §event-dispatch）。
 /// AnimationEvent 构造器在 shim part05:1383 注册。
 pub fn script_dispatch_animation_event(selector: &str, event_type: &str, name: &str, elapsed: f64) -> String {
     let sel = escape_js_string(selector);
@@ -246,8 +248,66 @@ pub fn script_dispatch_animation_event(selector: &str, event_type: &str, name: &
         "0".to_string()
     };
     format!(
-        "(function(){{var _e=document.querySelector('{sel}');if(_e){{try{{if(typeof _zwQueryWrapIdentity==='function')_e=_zwQueryWrapIdentity('{sel}');_e.dispatchEvent(new AnimationEvent('{ty}',{{animationName:'{nm}',elapsedTime:{elapsed_str},bubbles:true}}));}}catch(_x){{}}\
-         try{{if(typeof __zw_dispatch_prefixed_alias==='function')__zw_dispatch_prefixed_alias(_e,'{ty}','{nm}',{elapsed_str});}}catch(_x2){{}}}}}})();"
+        "(function(){{var _sup=false;var _e=document.querySelector('{sel}');if(_e){{try{{if(typeof _zwQueryWrapIdentity==='function')_e=_zwQueryWrapIdentity('{sel}');\
+         try{{if(typeof __zw_anim_engine_fired==='function')_sup=!!__zw_anim_engine_fired('{sel}','{ty}','{nm}',_e);}}catch(_xM){{}}\
+         if(!_sup)_e.dispatchEvent(new AnimationEvent('{ty}',{{animationName:'{nm}',elapsedTime:{elapsed_str},bubbles:true}}));}}catch(_x){{}}}}\
+         if(_e&&!_sup){{try{{if(typeof __zw_dispatch_prefixed_alias==='function')__zw_dispatch_prefixed_alias(_e,'{ty}','{nm}',{elapsed_str});}}catch(_x2){{}}}}}})();"
+    )
+}
+
+/// 构造「批量原子派发动画事件」的脚本（刀71，css-animations §animationstart/§animationend/
+/// §animationiteration 事件派发序）。逐事件单脚本派发时，前序脚本的监听器可同步变更 DOM
+/// （async_test cleanup 的 removeChild 等）使 live DOM 位置漂移，同批后续脚本的
+/// `querySelector(旧 selector)` 错投兄弟元素（WPT dom/events/EventListener-invoke-legacy
+/// 「unexpected animationend event」实证：同批 transitionend 脚本内 removeChild 后，
+/// animationend 脚本按旧 nth-child 错投/落空）。批量脚本先把全部目标解析为元素引用
+/// （对象引用免疫后续位移），再逐个派发；单事件语义逐项一致（`_zwQueryWrapIdentity`
+/// 包装解析 + 标准 `AnimationEvent` + `__zw_dispatch_prefixed_alias` 前缀别名）。
+/// `events` 元组 = (selector, event_type, animationName, elapsedTime)。
+pub fn script_dispatch_animation_events_batch(events: &[(String, String, String, f64)]) -> String {
+    script_dispatch_events_batch_impl(events, "AnimationEvent", "animationName")
+}
+
+/// 构造「批量原子派发过渡事件」的脚本（刀71，css-transitions §transitionrun/
+/// §transitionstart/§transitionend）。目标解析与派发序的批内原子化理由同
+/// [`script_dispatch_animation_events_batch`]；单事件语义与
+/// [`script_dispatch_transition_event`] 一致。
+/// `events` 元组 = (selector, event_type, propertyName, elapsedTime)。
+pub fn script_dispatch_transition_events_batch(events: &[(String, String, String, f64)]) -> String {
+    script_dispatch_events_batch_impl(events, "TransitionEvent", "propertyName")
+}
+
+/// [`script_dispatch_animation_events_batch`] / [`script_dispatch_transition_events_batch`]
+/// 共用模板：仅事件构造器与 init dict 键名不同。
+fn script_dispatch_events_batch_impl(events: &[(String, String, String, f64)], ctor: &str, init_key: &str) -> String {
+    let items: Vec<String> = events
+        .iter()
+        .map(|(selector, event_type, name, elapsed)| {
+            let elapsed = *elapsed;
+            let elapsed_str = if elapsed.is_finite() && elapsed >= 0.0 {
+                format!("{elapsed}")
+            } else {
+                "0".to_string()
+            };
+            format!(
+                "['{}','{}','{}',{}]",
+                escape_js_string(selector),
+                escape_js_string(event_type),
+                escape_js_string(name),
+                elapsed_str
+            )
+        })
+        .collect();
+    format!(
+        "(function(){{var _zwIsAnimCtor={is_anim};var EV=[{items}];var TG=[];for(var i=0;i<EV.length;i++){{var t=null;try{{t=document.querySelector(EV[i][0]);if(t&&typeof _zwQueryWrapIdentity==='function')t=_zwQueryWrapIdentity(EV[i][0]);}}catch(_x){{}}TG.push(t);}}\
+         for(var i=0;i<EV.length;i++){{var _e=TG[i];if(!_e)continue;var e=EV[i];var _sup=false;\
+         try{{if(_zwIsAnimCtor&&typeof __zw_anim_engine_fired==='function')_sup=!!__zw_anim_engine_fired(EV[i][0],e[1],e[2],_e);}}catch(_xM){{}}\
+         if(!_sup)try{{_e.dispatchEvent(new {ctor}(e[1],{{'{init_key}':e[2],elapsedTime:e[3],bubbles:true}}));}}catch(_x){{}}\
+         if(!_sup)try{{if(typeof __zw_dispatch_prefixed_alias==='function')__zw_dispatch_prefixed_alias(_e,e[1],e[2],e[3]);}}catch(_x2){{}}}}}})();",
+        items = items.join(","),
+        ctor = ctor,
+        init_key = init_key,
+        is_anim = if ctor == "AnimationEvent" { "true" } else { "false" },
     )
 }
 
@@ -338,11 +398,13 @@ pub fn script_pointer_down_sequence(
     client_y: f32,
     pointer_type: &str,
     button: i16,
+    pseudo_name: &str,
 ) -> String {
     let sel = escape_js_string(selector);
     let pty = escape_js_string(pointer_type);
+    let pse = escape_js_string(pseudo_name);
     format!(
-        "if(typeof __zw_pointer_down_sequence==='function')__zw_pointer_down_sequence('{sel}',{client_x},{client_y},'{pty}',{button});"
+        "if(typeof __zw_pointer_down_sequence==='function')__zw_pointer_down_sequence('{sel}',{client_x},{client_y},'{pty}',{button},'{pse}');"
     )
 }
 
@@ -351,7 +413,9 @@ pub fn script_pointer_down_sequence(
 /// pointerup →（未取消时）mouseup → click/auxclick 组合（同目标连击 dblclick；
 /// 跨目标 click@最近公共祖先；非主键 auxclick）。downSel = down 步的命中元素选择器
 /// （click 组合的 down 侧落点；空串回落 shim 内记录值）。chain = up 落点祖先选择器
-/// 链（'|' 分隔，近祖优先——touch 抬起悬停拆除的 leave 锚回退）。
+/// 链（'|' 分隔，近祖优先——touch 抬起悬停拆除的 leave 锚回退）。pseudoName = up
+/// 解析点伪元素类名（刀109' Face D——空串 = 伪元素已移除/未命中，mouseup/click
+/// pseudoTarget 槽显式 null）。
 pub fn script_pointer_up_sequence(
     up_selector: &str,
     down_selector: &str,
@@ -360,13 +424,15 @@ pub fn script_pointer_up_sequence(
     pointer_type: &str,
     button: i16,
     ancestor_chain: &str,
+    pseudo_name: &str,
 ) -> String {
     let up = escape_js_string(up_selector);
     let down = escape_js_string(down_selector);
     let pty = escape_js_string(pointer_type);
     let chain = escape_js_string(ancestor_chain);
+    let pse = escape_js_string(pseudo_name);
     format!(
-        "if(typeof __zw_pointer_up_sequence==='function')__zw_pointer_up_sequence('{up}','{down}',{client_x},{client_y},'{pty}',{button},'{chain}');"
+        "if(typeof __zw_pointer_up_sequence==='function')__zw_pointer_up_sequence('{up}','{down}',{client_x},{client_y},'{pty}',{button},'{chain}','{pse}');"
     )
 }
 
@@ -604,14 +670,31 @@ if(typeof e.setSelectionRange==='function')e.setSelectionRange({selection_start}
 
 /// 读取文本控件当前 value 与 DOM 选区，返回 JSON 数组字符串。
 ///
+/// 刀64（wptfyi-dom）：mEl（物化形）value/selection 经宿主 store/querySelector
+/// 路径不达（探针实证快照读空值→删除族 plan 全 noop）——shim helper
+/// `__zw_text_control_state`（td registry 命中 mEl 时读活对象本体）前置，非 mEl
+/// 形态返 null 落回原 querySelector 路径零变化。
+///
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#textFieldSelection
 pub fn script_text_control_snapshot(selector: &str) -> String {
     let esc_sel = escape_js_string(selector);
     format!(
-        "(function(){{var el=document.querySelector('{esc_sel}');\
+        "(function(){{\
+var _k64s=(typeof __zw_text_control_state==='function')?__zw_text_control_state('{esc_sel}'):null;\
+if(_k64s)return _k64s;\
+var el=document.querySelector('{esc_sel}');\
 if(!el)return '';\
 return JSON.stringify([String(el.value||''),Number(el.selectionStart||0),Number(el.selectionEnd||0)]);}})()"
     )
+}
+
+/// 构造「ForwardDelete 删 caret 后字符/选区」的 shim 脚本（刀64 原子管线）。
+///
+/// 语义见 shim `__zw_text_forward_delete`（JS 禁用时宿主保持计划管线落穿）。
+/// https://w3c.github.io/uievents/#keysDelete
+pub fn script_text_forward_delete(selector: &str) -> String {
+    let esc_sel = escape_js_string(selector);
+    format!("__zw_text_forward_delete('{esc_sel}')")
 }
 
 /// 构造「宿主焦点治理」脚本（slice22 focus governance）：宿主驱动焦点迁移（mousedown 默认
@@ -1593,11 +1676,25 @@ fn script_run_classic_page_impl(code: &str, script_index: usize, source_url: Opt
         // 锚定「首行非帧行」——quickjs 首帧行含消息子串（如 `new Error('eval')`
         // 的 'eval' ⊂ 'at <eval>…'）时子串命中会把消息顶掉，帧行形状一律前置
         // 消息。V8 字节形状（首行含消息且非帧行）保持原样返回。
-        // security-hardening M2-s6：`(0,globalThis.__zwRealEval||eval)`——eval 门禁
-        // per-script 包装（webview 侧）会把 globalThis.eval 换成检查包装，本机制自身的
-        // 页面脚本执行必须走**原生 eval**（包装安装片段先捕获 __zwRealEval；无门禁时
-        // 回落 eval，语义同为间接 eval 全局作用域）。
-        "globalThis.__zw_set_current_script&&globalThis.__zw_set_current_script({idx});\nglobalThis.{g}=undefined;\ntry{{(0,globalThis.__zwRealEval||eval)({code_literal}{export_suffix});}}catch(__zw_e){{globalThis.{g}=function(e){{var m='';try{{m=(e&&e.message!==undefined)?String(e.message):String(e);}}catch(_em){{m='';}}var s='';try{{s=(e&&e.stack)?String(e.stack):'';}}catch(_es){{s='';}}if(!s)return m;var nl=s.indexOf('\\n');var head=nl<0?s:s.slice(0,nl);var v8=m&&head.indexOf(m)>=0&&!/^\\s*at\\s/.test(head);return v8?s:(m?m+'\\n'+s:s);}}(__zw_e);}}\nfinally{{globalThis.__zw_clear_current_script&&globalThis.__zw_clear_current_script();}}",
+        // security-hardening M2-s6：页面脚本执行必须走**原生 eval**——globalThis.eval
+        // 上的包装不进执行体（「run a classic script」非 eval 编译）。刀㉙（s10k29）：
+        // 快照改 `__zwNativeEval`（shim 装配期原生 eval 引用，part01 顶）——宿主
+        // M2-s6 eval 包装退役，SHIMW universal eval 门（part14 §5.5）持久替换
+        // globalThis.eval，走它会给脚本执行体二次过 TT/CSP eval 门（008/009
+        // 判据族同型崩）；无 shim 裸沙箱回落 eval，语义同为间接 eval 全局作用域。
+        // 刀㉙返修四（k29 solo2 判读）：wrapper 前缀加 TT/CSP eval 门惰性装置
+        // 检查点（install-only）——初始页面 classic 脚本不经 part03 DOM prepare
+        // 路径（Rust 侧 extract+wrapper 直执行），5634 装置钩子对语料页面永不
+        // 触发（diag3 探针：pre-installed=undefined＋手动钩子后 eval(TS)→2/
+        // eval(str)→EvalError 实证门体与解析面全通，唯触发缺失）。检查点读
+        // _zwTtParseCsp() fresh 状态（enforced/RO/script-src 无 unsafe-eval 即装，
+        // part14 §5.5 装置语义同源）；install-only 不与宿主 webview M2-s6
+        // per-script 头决策冲突（webview else 臂 uninstall + 本检查点 meta 臂
+        // reinstall 两权并存）；无 meta 页零安装（指纹缓存，每脚本一次属性读）。
+        // FIXME: runner 多页进程跨页泄漏（persistent 全局 __zwEvalGateInstalled
+        // 不随页复位——TT 语料页序依赖，meta-less 页 direct eval 闭包语义有损；
+        // per-page 复位点须避让 webview per-script 头决策权）。
+        "globalThis.__zw_set_current_script&&globalThis.__zw_set_current_script({idx});globalThis.__zwMaybeInstallEvalGate&&globalThis.__zwMaybeInstallEvalGate();\nglobalThis.{g}=undefined;\ntry{{(0,globalThis.__zwNativeEval||eval)({code_literal}{export_suffix});}}catch(__zw_e){{globalThis.{g}=function(e){{var m='';try{{m=(e&&e.message!==undefined)?String(e.message):String(e);}}catch(_em){{m='';}}var s='';try{{s=(e&&e.stack)?String(e.stack):'';}}catch(_es){{s='';}}if(!s)return m;var nl=s.indexOf('\\n');var head=nl<0?s:s.slice(0,nl);var v8=m&&head.indexOf(m)>=0&&!/^\\s*at\\s/.test(head);return v8?s:(m?m+'\\n'+s:s);}}(__zw_e);}}\nfinally{{globalThis.__zw_clear_current_script&&globalThis.__zw_clear_current_script();}}",
         idx = script_index,
         g = PAGE_SCRIPT_ERROR_GLOBAL
     )

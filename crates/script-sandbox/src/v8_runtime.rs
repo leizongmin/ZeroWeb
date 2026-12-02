@@ -465,13 +465,33 @@ fn host_callback_invoke(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgu
         return;
     }
     let n = args.length();
-    let strs: Vec<String> = (0..n)
-        .filter_map(|i| args.get(i).to_string(scope).map(|s| s.to_rust_string_lossy(scope)))
-        .collect();
+    // OP-139 桥接参数快径（T87 bilibili 归因：属性读族每次宿主调用 2 小参数，
+    // 2250 万次/风暴 × Vec 头堆分配）：≤4 参走栈上定长数组免 Vec 分配，>4 参回
+    // 落原路径；转换语义与原 filter_map 逐位一致（ToString 抛弃的参不占位）。
+    // OPTIMIZATION: 宿主回调以 1-2 参为绝对主流（属性读族/tag/ns/text 读），
+    // Vec 头分配在百万次/风暴量级下可省；单参 String 分配保留（回调签名 &[String]）。
+    const INLINE_ARGS: usize = 4;
+    let mut inline_buf: [String; INLINE_ARGS] = std::array::from_fn(|_| String::new());
+    let vec_buf: Vec<String>;
+    let strs: &[String] = if n <= INLINE_ARGS as i32 {
+        let mut used = 0usize;
+        for i in 0..n {
+            if let Some(s) = args.get(i).to_string(scope).map(|s| s.to_rust_string_lossy(scope)) {
+                inline_buf[used] = s;
+                used += 1;
+            }
+        }
+        &inline_buf[..used]
+    } else {
+        vec_buf = (0..n)
+            .filter_map(|i| args.get(i).to_string(scope).map(|s| s.to_rust_string_lossy(scope)))
+            .collect();
+        &vec_buf
+    };
     // P105 诊断：慢宿主调用归因（crate::HOST_CALL_TRACE 注释）。
     let _trace = if *crate::HOST_CALL_TRACE {
         let nm = HOST_CALLBACK_NAMES.with(|names| names.borrow().get(idx as usize).and_then(|slot| slot.clone()));
-        crate::HostCallTraceGuard::arm(nm.as_deref().unwrap_or("__zw_idx_unknown"), &strs)
+        crate::HostCallTraceGuard::arm(nm.as_deref().unwrap_or("__zw_idx_unknown"), strs)
     } else {
         None
     };
@@ -480,16 +500,96 @@ fn host_callback_invoke(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgu
             .get(idx as usize)
             .and_then(|slot| slot.as_ref())
             .map(|cb| match cb {
-                HostCallback::Plain(cb) => cb(&strs),
+                HostCallback::Plain(cb) => cb(strs),
                 // s373：scoped 变体转借调用窗 scope（V8 回调期 isolate 自然 entered，
                 // 闭包内 tc_scope 派生 TryCatch 子域做 parse 判定——异常落子域
                 // TryCatch 不毒化外层执行流，契约字符串回传 JS 侧合成错误对象）。
-                HostCallback::Scoped(cb) => cb(scope, &strs),
+                HostCallback::Scoped(cb) => cb(scope, strs),
             })
             .unwrap_or_default()
     });
     if let Some(s) = v8::String::new(scope, &result) {
         rv.set(s.into());
+    }
+}
+
+/// 刀③③b（wptfyi-dom DC-2 切片 5）：Function 构造器 TT 编译门跳板工厂（V8 侧）。
+///
+/// 注册宿主全局 `__zwTtMakeCompileTrampoline(idx)`：按 idx 返回可构造跳板函数，
+/// 调用/构造时从 JS 注册表 `__zwTtTrampReg[idx]` 取 `{orig, gate, sink}`，以
+/// `(orig, args 数组, sink)` 调 gate 决定透传或门控。设计约束与 QuickJS 侧
+/// [`QuickJSSandbox::install_tt_compile_trampoline`] 逐条一致：宿主函数不推 JS
+/// 帧（编译归因保持）、gate 异常挂起即透传（rv 不置值，V8 在回调返回后传播
+/// 挂起异常）、orig/gate/sink 存 JS 侧注册表。FunctionTemplate 产物天然可构造。
+fn tt_trampoline_factory_invoke(
+    scope: &mut v8::PinScope,
+    args: v8::FunctionCallbackArguments,
+    mut rv: v8::ReturnValue,
+) {
+    let Some(idx_key) = args.get(0).to_string(scope) else {
+        return;
+    };
+    let data: v8::Local<v8::Value> = idx_key.into();
+    let tmpl = v8::FunctionTemplate::builder(tt_trampoline_invoke)
+        .data(data)
+        .build(scope);
+    if let Some(function) = tmpl.get_function(scope) {
+        rv.set(function.into());
+    }
+}
+
+/// 刀③③b 跳板单次调用体（V8）：注册表取 `{orig, gate, sink}`，参数装 JS 数组
+/// 后交 gate 分派；gate 返回值即跳板返回值（含 `new` 形态——返回对象即构造结果）。
+fn tt_trampoline_invoke(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    let data_v = args.data();
+    let Some(idx_key) = data_v.to_string(scope) else {
+        return;
+    };
+    let context = scope.get_current_context();
+    let global = context.global(scope);
+    let Some(reg_key) = v8::String::new(scope, "__zwTtTrampReg") else {
+        return;
+    };
+    let Some(reg_v) = global.get(scope, reg_key.into()) else {
+        return;
+    };
+    let Some(reg) = reg_v.to_object(scope) else {
+        return;
+    };
+    let Some(entry_v) = reg.get(scope, idx_key.into()) else {
+        return;
+    };
+    let Some(entry) = entry_v.to_object(scope) else {
+        return;
+    };
+    let (Some(orig_key), Some(gate_key), Some(sink_key)) = (
+        v8::String::new(scope, "orig"),
+        v8::String::new(scope, "gate"),
+        v8::String::new(scope, "sink"),
+    ) else {
+        return;
+    };
+    let Some(orig) = entry.get(scope, orig_key.into()) else {
+        return;
+    };
+    let Some(gate_v) = entry.get(scope, gate_key.into()) else {
+        return;
+    };
+    let Some(sink) = entry.get(scope, sink_key.into()) else {
+        return;
+    };
+    let Ok(gate) = v8::Local::<v8::Function>::try_from(gate_v) else {
+        return;
+    };
+    let arr = v8::Array::new(scope, args.length());
+    for i in 0..args.length() {
+        arr.set_index(scope, i as u32, args.get(i));
+    }
+    let call_args = [orig, arr.into(), sink];
+    // gate 抛错（EvalError 等）= call 返 None 且异常已挂起：rv 不置值，
+    // 回调返回后 V8 传播挂起异常（gate 的 EvalError 原样到页面）。
+    if let Some(result) = gate.call(scope, orig, &call_args) {
+        rv.set(result);
     }
 }
 
@@ -662,11 +762,41 @@ impl Drop for MicrotasksExplicitGuard {
     }
 }
 
+/// T117 G2 new_space 调参臂：env `ZW_V8_MAX_SEMI_SPACE_MB` → V8
+/// `--max-semi-space-size` flag 拼装（纯函数，env 解析与拼装可单测）。
+///
+/// 语义（披露口径）：
+/// - 未设（`None`）/空串/`"0"` → `Ok(None)`：不注入，用 V8 默认。`"0"` 与未设
+///   运行行为相同，区别仅在 env 显式性（显式不注入 vs 默认不注入）；
+/// - 非零非负整数 `n`（单位 MiB，对应 V8 `max_semi_space_size` 的 MB 计值）
+///   → `Ok(Some("--max-semi-space-size={n}"))`；
+/// - 其余（非数字/负数/溢出）→ `Err(原文)`：调用方 warn 一次后按不注入处理。
+fn semi_space_flag_from_value(raw: Option<&str>) -> Result<Option<String>, String> {
+    let Some(s) = raw else {
+        return Ok(None);
+    };
+    let s = s.trim();
+    if s.is_empty() {
+        return Ok(None);
+    }
+    match s.parse::<usize>() {
+        Ok(0) => Ok(None),
+        Ok(n) => Ok(Some(format!("--max-semi-space-size={n}"))),
+        Err(_) => Err(s.to_string()),
+    }
+}
+
 /// 确保V8平台已初始化。
 ///
 /// P1b S1：engine 的原生 DOM 绑定（`zero_engine::dom_bindings`）现直接依赖 v8 crate，
 /// 需在自建 Isolate 前确保平台初始化。本函数经 `pub use v8_runtime::*` 公开（feature-gated v8），
 /// 进程级 `Once` 防重复初始化（V8 平台初始化须全局一次）。
+///
+/// `ZW_V8_MAX_SEMI_SPACE_MB`（T117 G2 调参臂）：非零非负整数时在平台初始化前注入
+/// `--max-semi-space-size={n}`（单位 MiB）——[`semi_space_flag_from_value`] 全语义。
+/// **全局性**：`set_flags_from_string` 影响进程内所有 isolate（单次、平台初始化前），
+/// 与 [`SandboxConfig`] 的 heap_limit/SetHeapLimits（per-isolate total heap 上限）
+/// 是不同机制；未设/空/`0`＝零行为（不注入），解析失败 warn 一次后不注入。
 pub fn ensure_v8_initialized() {
     V8_INIT.call_once(|| {
         // ShadowRealm 内建（ECMA-262 §ShadowRealm——V8 内核已实现，harmony flag
@@ -678,6 +808,17 @@ pub fn ensure_v8_initialized() {
         // renderer 全 isolate 一致生效（wptfyi-runtime DC-3 收口，test262
         // dynamic-import source-phase 簇 91 案 parse 面 + 拒绝语义）。
         v8::V8::set_flags_from_string("--js-source-phase-imports");
+        // T117 G2 new_space 调参臂：env 门控 semi-space 上限（默认不设＝零行为），
+        // 同为平台初始化前注入、全 isolate 可见。
+        let semi_raw = std::env::var("ZW_V8_MAX_SEMI_SPACE_MB").ok();
+        match semi_space_flag_from_value(semi_raw.as_deref()) {
+            Ok(Some(flag)) => v8::V8::set_flags_from_string(&flag),
+            Ok(None) => {}
+            Err(raw) => tracing::warn!(
+                value = %raw,
+                "ZW_V8_MAX_SEMI_SPACE_MB 不可解析为非负整数，忽略（不注入 semi-space 上限 flag）"
+            ),
+        }
         let platform = v8::new_default_platform(0, false).make_shared();
         // SAFETY: V8平台初始化在进程生命周期内只调用一次，
         // 且在所有Isolate创建之前完成。
@@ -1461,6 +1602,18 @@ impl V8Sandbox {
             }
         }
 
+        // 刀③③b：Function 构造器 TT 编译门跳板工厂——**无条件**安装（上面的
+        // 回调块以注册非空为条件，本工厂不依赖注册面；part14 以 typeof 守卫）。
+        {
+            let global = context.global(try_catch);
+            let tmpl = v8::FunctionTemplate::builder(tt_trampoline_factory_invoke).build(try_catch);
+            if let Some(function) = tmpl.get_function(try_catch)
+                && let Some(key) = v8::String::new(try_catch, "__zwTtMakeCompileTrampoline")
+            {
+                let _ = global.set(try_catch, key.into(), function.into());
+            }
+        }
+
         // 编译脚本
         let code_str = v8::String::new(try_catch, code)
             .ok_or_else(|| ScriptError::InvalidInput("failed to create V8 string".into()))?;
@@ -1821,6 +1974,47 @@ impl V8Sandbox {
         Some(isolate.get_heap_statistics().used_heap_size())
     }
 
+    /// T108 仪拍 A：isolate 堆 per-space 快照（聚合页级面＋各 space 逐项）。
+    /// 仅 `ZW_RENDERER_V8_SPACE_TRACE` 仪拍路径经 worker 命令边界调用（须在
+    /// isolate 线程执行）。
+    pub fn heap_space_stats(&mut self) -> Option<crate::HeapSpaceStats> {
+        let isolate = self.isolate.as_mut()?;
+        // SAFETY: 同 heap_used_bytes——栈式 enter/exit 配对。
+        unsafe {
+            isolate.enter();
+        }
+        let _enter_guard = IsolateEnterGuard { isolate };
+        let stats = isolate.get_heap_statistics();
+        let space_count = isolate.number_of_heap_spaces();
+        let mut spaces = Vec::with_capacity(space_count);
+        for index in 0..space_count {
+            let Some(space) = isolate.get_heap_space_statistics(index) else {
+                continue;
+            };
+            spaces.push(crate::HeapSpaceStat {
+                name: space.space_name().to_string_lossy().into_owned(),
+                size: space.space_size() as u64,
+                used: space.space_used_size() as u64,
+                available: space.space_available_size() as u64,
+                physical: space.physical_space_size() as u64,
+            });
+        }
+        let code = isolate
+            .get_heap_code_and_metadata_statistics()
+            .map(|c| c.code_and_metadata_size() as u64);
+        Some(crate::HeapSpaceStats {
+            total_heap_size: stats.total_heap_size() as u64,
+            total_physical_size: stats.total_physical_size() as u64,
+            used_heap_size: stats.used_heap_size() as u64,
+            malloced_memory: stats.malloced_memory() as u64,
+            external_memory: stats.external_memory() as u64,
+            peak_malloced_memory: stats.peak_malloced_memory() as u64,
+            total_allocated_bytes: stats.total_allocated_bytes(),
+            code_and_metadata_size: code,
+            spaces,
+        })
+    }
+
     /// P1b S2 escape-hatch：进入持久 V8 Context，在 raw scope + context 内执行 `f`。
     ///
     /// 供 [`Sandbox::install_native_bindings`] 安装原生 DOM 绑定（`ObjectTemplate`/
@@ -2055,6 +2249,9 @@ impl crate::Sandbox for V8Sandbox {
     }
     fn heap_used_bytes(&mut self) -> Option<usize> {
         V8Sandbox::heap_used_bytes(self)
+    }
+    fn heap_space_stats(&mut self) -> Option<crate::HeapSpaceStats> {
+        V8Sandbox::heap_space_stats(self)
     }
     /// R-baidu2/P3 slice-2：取走未捕获异常报告（message listener + promise-reject
     /// 回调经 isolate slot 收集）。
@@ -2507,6 +2704,45 @@ mod tests {
         // 第二次 execute 复用缓存 Context，回调仍可用。
         let r2 = sandbox.execute("__zw_greet('again')").unwrap();
         assert_eq!(r2.value, "hi again");
+    }
+
+    #[test]
+    fn test_host_callback_inline_args_conversion_op139() {
+        // OP-139 快径（INLINE_ARGS=4）：≤4 参走栈缓冲。可转换参数语义须与原
+        // filter_map 路径逐位一致（JS ToString 语义到达回调，含非字符串值）；
+        // 转换失败（如 Symbol ToString）在 V8 下必带 pending exception，execute
+        // 以 TypeError 向脚本传播——新旧路径转换调用相同，语义同构（「丢弃不占
+        // 位」仅是转换失败面的防御性兜底，无可无错触发面）。>4 参落 Vec 后备
+        // 路径语义不变。
+        let mut sandbox = V8Sandbox::new().unwrap();
+        sandbox.register_callback(
+            "__zw_argprobe",
+            Box::new(|args| format!("n={}:{}", args.len(), args.join("|"))),
+        );
+        // 全字符串 3 参（快径）：逐位到达。
+        let r1 = sandbox.execute("__zw_argprobe('a', 'bb', 'ccc')").unwrap();
+        assert_eq!(r1.value, "n=3:a|bb|ccc", "快径 3 参全转换成功逐位到达");
+        // 恰 4 参（快径上界）：与 Vec 路径无语义差。
+        let r2 = sandbox.execute("__zw_argprobe('a', 'bb', 'ccc', 'dddd')").unwrap();
+        assert_eq!(r2.value, "n=4:a|bb|ccc|dddd", "快径恰 4 参上界逐位到达");
+        // 非字符串可转换值（快径）：JS ToString 语义到达（null/42/true）。
+        let r3 = sandbox.execute("__zw_argprobe('a', null, 42, true)").unwrap();
+        assert_eq!(
+            r3.value, "n=4:a|null|42|true",
+            "非字符串可转换值按 JS ToString 语义逐位到达"
+        );
+        // 5 参落 Vec 后备路径：语义一致。
+        let r4 = sandbox
+            .execute("__zw_argprobe('a', 'bb', 'ccc', 'dddd', 'ee')")
+            .unwrap();
+        assert_eq!(r4.value, "n=5:a|bb|ccc|dddd|ee", "5 参走 Vec 后备语义一致");
+        // 转换失败（Symbol ToString 抛弃）→ TypeError 向脚本传播（新旧同构）。
+        let e5 = sandbox.execute("__zw_argprobe('a', Symbol('s'), 'ccc')").unwrap_err();
+        let m5 = format!("{e5:?}");
+        assert!(
+            m5.contains("Cannot convert a Symbol value to a string"),
+            "转换失败传播 TypeError（新旧路径转换调用相同），实际：{m5}"
+        );
     }
 
     // ── t8p（webview deterministic replay 二次方退化根因）：同名重注册须替换不累积 ──
@@ -4556,6 +4792,35 @@ mod tests {
                 .unwrap()
                 .value,
             "TypeError"
+        );
+    }
+
+    // T117 G2 new_space 调参臂：env 值 → flag 拼装纯函数全语义（未设/空/显式
+    // "0"＝不注入；非零非负整数＝完整 flag 拼装；解析失败＝Err 交调用方 warn）。
+    #[test]
+    fn semi_space_flag_from_value_semantics_t117() {
+        // 未设 → None（零行为）。
+        assert_eq!(semi_space_flag_from_value(None), Ok(None));
+        // 空串/全空白 → None。
+        assert_eq!(semi_space_flag_from_value(Some("")), Ok(None));
+        assert_eq!(semi_space_flag_from_value(Some("   ")), Ok(None));
+        // 显式 "0" 与未设运行行为相同（均用 V8 默认），区别仅在 env 显式性。
+        assert_eq!(semi_space_flag_from_value(Some("0")), Ok(None));
+        // 非零值 → 完整 flag 拼装（MiB 计值）；容忍环境噪音空白。
+        assert_eq!(
+            semi_space_flag_from_value(Some("4")),
+            Ok(Some("--max-semi-space-size=4".to_string()))
+        );
+        assert_eq!(
+            semi_space_flag_from_value(Some(" 8 ")),
+            Ok(Some("--max-semi-space-size=8".to_string()))
+        );
+        // 解析失败 → Err(原文)（调用方 warn 一次后不注入）。
+        assert_eq!(semi_space_flag_from_value(Some("abc")), Err("abc".to_string()));
+        assert_eq!(semi_space_flag_from_value(Some("-4")), Err("-4".to_string()));
+        assert_eq!(
+            semi_space_flag_from_value(Some("99999999999999999999")),
+            Err("99999999999999999999".to_string())
         );
     }
 }

@@ -400,6 +400,7 @@ mod tests {
                 viewport_width: 100.0,
                 viewport_height: 100.0,
                 paint_skip_node_ids: std::collections::HashSet::new(),
+                grid_resolved_tracks: Default::default(),
             },
             crate::pipeline::PipelineTimings {
                 parse_ms: 0.0,

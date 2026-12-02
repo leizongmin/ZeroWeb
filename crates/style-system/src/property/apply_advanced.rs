@@ -48,10 +48,10 @@ fn parse_non_negative_time_list(value: &str) -> Option<Vec<f64>> {
 
 // https://drafts.csswg.org/css-transitions-1/#transition-delay-property
 // https://drafts.csswg.org/css-animations-1/#animation-delay
-fn parse_time_list(value: &str) -> Option<Vec<f64>> {
+fn parse_time_list(value: &str, font_size_px: Option<f64>) -> Option<Vec<f64>> {
     let mut out = Vec::new();
     for part in split_top_level_commas(value)? {
-        out.push(values::parse_time(part)?);
+        out.push(values::parse_time_with_font(part, font_size_px)?);
     }
     Some(out)
 }
@@ -270,23 +270,20 @@ enum ContainIntrinsicLonghand {
 /// 接受可选 `auto` 前缀 + `none | <length [0,∞]>`（如 `auto 100px`、`100px`、
 /// `auto none`）。`auto` 在静态无 remembered-size 模型下按显式值处理（与
 /// contain-intrinsic-size 简写一致）。
-fn parse_cis_longhand(value: &str) -> Option<ContainIntrinsicLonghand> {
+fn parse_cis_longhand(value: &str) -> Option<(bool, ContainIntrinsicLonghand)> {
     let v = value.trim();
-    // 剥可选 `auto` 前缀（须独立 token）。
-    let v = if v.len() >= 5 && v.as_bytes()[..4].eq_ignore_ascii_case(b"auto") && v.as_bytes()[4].is_ascii_whitespace()
-    {
-        v[4..].trim()
-    } else {
-        v
-    };
+    // 剥可选 `auto` 前缀（须独立 token），旗标回传（css-sizing-4 §8 computed 值
+    // 保留 auto 关键字——gCS 串化回显 `auto <len>`）。
+    let auto = v.len() >= 5 && v.as_bytes()[..4].eq_ignore_ascii_case(b"auto") && v.as_bytes()[4].is_ascii_whitespace();
+    let v = if auto { v[4..].trim() } else { v };
     if v.eq_ignore_ascii_case("none") {
-        return Some(ContainIntrinsicLonghand::None);
+        return Some((auto, ContainIntrinsicLonghand::None));
     }
     // https://drafts.csswg.org/css-sizing-4/#intrinsic-size-override
     // <length> 的 <length-percentage> math 形式（如 `clamp(100px, 50vw, 300px)`）。
     let length = values::parse_length(v)
         .or_else(|| values::parse_math_function(v).map(|expr| LengthValue::Calc(Box::new(expr))))?;
-    contain_intrinsic_length_is_valid(v, &length).then_some(ContainIntrinsicLonghand::Length(length))
+    contain_intrinsic_length_is_valid(v, &length).then_some((auto, ContainIntrinsicLonghand::Length(length)))
 }
 
 fn contain_intrinsic_length_is_valid(raw: &str, value: &LengthValue) -> bool {
@@ -403,7 +400,7 @@ fn position_value_to_computed(
 
 /// R5193：当前样式上已归一化的计算字号（R4643 font-size 预解析保证 Px；级联外
 /// 路径非 Px 残留按根字号回落，与 inheritance.rs parent_font_size_px 口径一致）。
-fn own_font_size_px(style: &ComputedStyle) -> f64 {
+pub(crate) fn own_font_size_px(style: &ComputedStyle) -> f64 {
     match style.font_size {
         LengthValue::Px(v) if v.is_finite() && v > 0.0 => v,
         _ => crate::computed::ROOT_FONT_SIZE,
@@ -860,6 +857,9 @@ fn bg_image_value_to_computed(
     match v {
         zero_css_parser::values::BackgroundImageValue::None => BackgroundImageComputedValue::None,
         zero_css_parser::values::BackgroundImageValue::Url(url) => BackgroundImageComputedValue::Url(url),
+        zero_css_parser::values::BackgroundImageValue::UrlWithModifiers(url, mods) => {
+            BackgroundImageComputedValue::UrlWithModifiers(url, mods)
+        }
         zero_css_parser::values::BackgroundImageValue::Gradient(g) => BackgroundImageComputedValue::Gradient(g),
         zero_css_parser::values::BackgroundImageValue::Filtered { image, filters } => {
             BackgroundImageComputedValue::Filtered {
@@ -978,7 +978,7 @@ pub fn apply_advanced_property_value(
                 style.individual_rotate = None;
                 return true;
             }
-            if let Some(f) = values::parse_individual_rotate(value) {
+            if let Some(f) = values::parse_individual_rotate(value, Some(own_font_size_px(style)), sibling) {
                 style.individual_rotate = Some(f);
                 return true;
             }
@@ -990,7 +990,7 @@ pub fn apply_advanced_property_value(
                 style.individual_scale = None;
                 return true;
             }
-            if let Some(f) = values::parse_individual_scale(value) {
+            if let Some(f) = values::parse_individual_scale(value, Some(own_font_size_px(style)), sibling) {
                 style.individual_scale = Some(f);
                 return true;
             }
@@ -1174,6 +1174,14 @@ pub fn apply_advanced_property_value(
         }
         "perspective-origin" => {
             // https://drafts.csswg.org/css-transforms-2/#perspective-origin-property
+            // none 形受理存原文（css-typed-om perspective-origin.html syntax
+            // 'none' 臂语料驱动；css-transforms/parsing perspective-origin 三页
+            // 无 none 臂无矛盾）。数值槽保持 initial 50% 50%——none 计算值
+            // 语义（无透视原点）未建模 FIXME，typed-om computed 面由 part10
+            // declared 保形臂回 keyword 形。
+            if value.trim().eq_ignore_ascii_case("none") {
+                return true;
+            }
             if let Some((x, y)) = parse_origin_xy(value) {
                 style.perspective_origin_x = x;
                 style.perspective_origin_y = y;
@@ -1225,7 +1233,7 @@ pub fn apply_advanced_property_value(
             return true;
         }
         "transition-delay" => {
-            let Some(delays) = parse_time_list(value) else {
+            let Some(delays) = parse_time_list(value, Some(own_font_size_px(style))) else {
                 return false;
             };
             style.transition_delay = delays;
@@ -1334,7 +1342,7 @@ pub fn apply_advanced_property_value(
             return true;
         }
         "animation-delay" => {
-            let Some(delays) = parse_time_list(value) else {
+            let Some(delays) = parse_time_list(value, Some(own_font_size_px(style))) else {
                 return false;
             };
             style.animation_delay = delays;
@@ -1899,6 +1907,10 @@ pub fn apply_advanced_property_value(
             if let Some(v) = values::parse_pointer_events(value) {
                 style.pointer_events = match v {
                     zero_css_parser::values::PointerEventsValue::Auto => PointerEventsValue::Auto,
+                    // bounding-box（css-ui-4 §pointer-events：HTML 元素新值域，
+                    // css-typed-om pointer-events.html syntax 'bounding-box'
+                    // 臂语料驱动）；命中测试行为同 auto（hit_test 判 None 除外）。
+                    zero_css_parser::values::PointerEventsValue::BoundingBox => PointerEventsValue::BoundingBox,
                     zero_css_parser::values::PointerEventsValue::None => PointerEventsValue::None,
                     zero_css_parser::values::PointerEventsValue::VisiblePainted => PointerEventsValue::VisiblePainted,
                     zero_css_parser::values::PointerEventsValue::VisibleFill => PointerEventsValue::VisibleFill,
@@ -2147,60 +2159,47 @@ pub fn apply_advanced_property_value(
             }
         }
         // ── Columns 简写属性 ──
-        // columns: <column-width> <column-count>
-        // 单值时按类型判断：纯数字 → column-count，带单位 → column-width
+        // css-multicol-2 §4.5：`[ <'column-width'> || <'column-count'> ] [ /
+        // <'column-height'> ]?`——slash 前组 width/count 顺序无关（整数 ≥1 →
+        // count、长度（含 unitless zero）→ width、`auto` 补空闲槽），slash 段 =
+        // column-height。槽缺省按简写 reset 语义归 auto。R3749：math 函数内部
+        // 空白不是组件边界。CSS.supports apply oracle 与插值 canonical 串回灌
+        // 共用本臂。
+        // https://drafts.csswg.org/css-multicol-2/#propdef-columns
         "columns" => {
-            // R3749：math 函数内部空白不是组件边界（`columns: 2 calc(6em + 5px)`）。
-            let Some(parts) = crate::shorthand::split_top_level_whitespace(value) else {
-                return false;
-            };
-            if parts.len() == 2 {
-                // https://drafts.csswg.org/css-multicol-1/#columns
-                let parsed = if let (Some(count), Some(width)) = (
-                    values::parse_column_count(parts[0]),
-                    values::parse_column_width(parts[1]),
-                ) {
-                    Some((count, width))
-                } else if let (Some(width), Some(count)) = (
-                    values::parse_column_width(parts[0]),
-                    values::parse_column_count(parts[1]),
-                ) {
-                    Some((count, width))
+            if let Some((w, c, h)) = values::columns_shorthand_slots(value) {
+                if let Some(tok) = w.as_deref().filter(|t| !t.eq_ignore_ascii_case("auto")) {
+                    match values::parse_column_width(tok) {
+                        Some(ColumnWidthValue::Length(l)) => {
+                            style.column_width = ColumnWidthComputedValue::Length(l);
+                        }
+                        Some(ColumnWidthValue::Auto) | None => return false,
+                    }
                 } else {
-                    None
-                };
-
-                if let Some((count, width)) = parsed {
-                    style.column_count = match count {
-                        ColumnCountValue::Auto => ColumnCountComputedValue::Auto,
-                        ColumnCountValue::Number(n) => ColumnCountComputedValue::Number(n),
-                    };
-                    style.column_width = match width {
-                        ColumnWidthValue::Auto => ColumnWidthComputedValue::Auto,
-                        ColumnWidthValue::Length(l) => ColumnWidthComputedValue::Length(l),
-                    };
-                    return true;
-                }
-            } else if parts.len() == 1 {
-                // CSS Multi-column spec: 单值时，正整数优先解析为 column-count，
-                // 长度值解析为 column-width。先尝试 column-count，再尝试 column-width。
-                // 这确保 `columns: 3` 设置 column-count: 3 而非 column-width: 3px。
-                if let Some(v) = values::parse_column_count(parts[0]) {
-                    style.column_count = match v {
-                        ColumnCountValue::Auto => ColumnCountComputedValue::Auto,
-                        ColumnCountValue::Number(n) => ColumnCountComputedValue::Number(n),
-                    };
                     style.column_width = ColumnWidthComputedValue::Auto;
-                    return true;
                 }
-                if let Some(v) = values::parse_column_width(parts[0]) {
-                    style.column_width = match v {
-                        ColumnWidthValue::Auto => ColumnWidthComputedValue::Auto,
-                        ColumnWidthValue::Length(l) => ColumnWidthComputedValue::Length(l),
-                    };
+                if let Some(tok) = c.as_deref().filter(|t| !t.eq_ignore_ascii_case("auto")) {
+                    match values::parse_column_count(tok) {
+                        Some(ColumnCountValue::Number(n)) => {
+                            style.column_count = ColumnCountComputedValue::Number(n);
+                        }
+                        Some(ColumnCountValue::Auto) | None => return false,
+                    }
+                } else {
                     style.column_count = ColumnCountComputedValue::Auto;
-                    return true;
                 }
+                style.column_height = match h.as_deref() {
+                    Some(tok) if !tok.eq_ignore_ascii_case("auto") => {
+                        match values::parse_length(tok)
+                            .or_else(|| values::parse_math_function(tok).map(|expr| LengthValue::Calc(Box::new(expr))))
+                        {
+                            Some(len) => ColumnHeightComputedValue::Length(len),
+                            None => return false,
+                        }
+                    }
+                    _ => ColumnHeightComputedValue::Auto,
+                };
+                return true;
             }
         }
         // ── ColumnCount 属性 ──
@@ -2388,58 +2387,91 @@ pub fn apply_advanced_property_value(
             if v.eq_ignore_ascii_case("none") {
                 style.contain_intrinsic_width = None;
                 style.contain_intrinsic_height = None;
+                style.contain_intrinsic_width_auto = false;
+                style.contain_intrinsic_height_auto = false;
                 return true;
             }
             // https://drafts.csswg.org/css-sizing-4/#intrinsic-size-override
-            // 收集长度 token，忽略 `auto` 关键字（静态无 remembered size，auto 按显式长度处理）。
+            // 分轴收集（css-sizing-4 §8）`none | <length> | auto <length>` 轴文法：
+            // `auto` 两形——前缀形 `auto <len|none>{1,2}`（首 token，作用于随后全部
+            // 轴：`auto 1px 1px` 双轴均 auto）与单轴对形 `<axis> auto <len|none>`
+            //（`1px auto 1px` 第二轴 auto）。轴旗标入 `contain_intrinsic_*_auto`
+            //（gCS 串化回显 `auto <len>`，css-sizing-4 computed 值保留关键字）。
+            // 裸 `auto`（无随从 token）拒——computed 存储形无 bare-auto 表达（FIXME：
+            // 随 remembered-size 模型补）。
             // R3751：math 函数内部空白不是组件边界（`calc(100px + 2em) min(300px, 50vh)`）。
-            let mut lens = Vec::new();
+            let mut axes: Vec<Option<LengthValue>> = Vec::new();
+            let mut autos: Vec<bool> = Vec::new();
             let Some(tokens) = crate::shorthand::split_top_level_whitespace(v) else {
                 return false;
             };
-            for token in tokens {
-                if token.eq_ignore_ascii_case("auto") {
-                    continue;
+            // 轴值 token 统一入口：none / <length> / math 形（合法性同旧口径）。
+            let axis_value = |token: &str| -> Option<Option<LengthValue>> {
+                if token.eq_ignore_ascii_case("none") {
+                    return Some(None);
                 }
-                let Some(length) = values::parse_length(token)
-                    .or_else(|| values::parse_math_function(token).map(|expr| LengthValue::Calc(Box::new(expr))))
-                else {
-                    return false;
-                };
-                if !contain_intrinsic_length_is_valid(token, &length) {
-                    return false;
+                let length = values::parse_length(token)
+                    .or_else(|| values::parse_math_function(token).map(|expr| LengthValue::Calc(Box::new(expr))))?;
+                contain_intrinsic_length_is_valid(token, &length).then_some(Some(length))
+            };
+            let mut i = 0usize;
+            // 前缀形判据：首 token 为 `auto`（css-sizing-4 §8 `auto <len|none>{1,2}`）
+            // ——随后全部轴均带 auto 旗标；否则单轴对形，仅 `auto <len|none>` 对轴带旗标。
+            let prefix = tokens.first().is_some_and(|t| t.eq_ignore_ascii_case("auto"));
+            while i < tokens.len() && axes.len() < 2 {
+                let (val, auto, step);
+                if tokens[i].eq_ignore_ascii_case("auto") {
+                    let Some(v) = tokens.get(i + 1).and_then(|t| axis_value(t)) else {
+                        return false;
+                    };
+                    val = v;
+                    auto = true;
+                    step = 2;
+                } else {
+                    let Some(v) = axis_value(tokens[i]) else {
+                        return false;
+                    };
+                    val = v;
+                    auto = prefix;
+                    step = 1;
                 }
-                lens.push(length);
+                axes.push(val);
+                autos.push(auto);
+                i += step;
             }
-            match lens.len() {
-                1 => {
-                    style.contain_intrinsic_width = Some(lens[0].clone());
-                    style.contain_intrinsic_height = Some(lens[0].clone());
-                    return true;
-                }
-                2 => {
-                    style.contain_intrinsic_width = Some(lens[0].clone());
-                    style.contain_intrinsic_height = Some(lens[1].clone());
-                    return true;
-                }
-                _ => {}
+            if i != tokens.len() || axes.is_empty() {
+                return false;
+            }
+            {
+                let (w, h, wa, ha) = if axes.len() == 1 {
+                    (axes[0].clone(), axes[0].clone(), autos[0], autos[0])
+                } else {
+                    (axes[0].clone(), axes[1].clone(), autos[0], autos[1])
+                };
+                style.contain_intrinsic_width = w;
+                style.contain_intrinsic_height = h;
+                style.contain_intrinsic_width_auto = wa;
+                style.contain_intrinsic_height_auto = ha;
+                return true;
             }
         }
         "contain-intrinsic-width" => {
-            if let Some(v) = parse_cis_longhand(value) {
+            if let Some((auto, v)) = parse_cis_longhand(value) {
                 style.contain_intrinsic_width = match v {
                     ContainIntrinsicLonghand::None => None,
                     ContainIntrinsicLonghand::Length(l) => Some(l),
                 };
+                style.contain_intrinsic_width_auto = auto;
                 return true;
             }
         }
         "contain-intrinsic-height" => {
-            if let Some(v) = parse_cis_longhand(value) {
+            if let Some((auto, v)) = parse_cis_longhand(value) {
                 style.contain_intrinsic_height = match v {
                     ContainIntrinsicLonghand::None => None,
                     ContainIntrinsicLonghand::Length(l) => Some(l),
                 };
+                style.contain_intrinsic_height_auto = auto;
                 return true;
             }
         }
@@ -2448,20 +2480,22 @@ pub fn apply_advanced_property_value(
         // swap_writing_mode_axes 负责，同 inline-size/block-size）。接受可选 `auto` 前缀
         //（静态无 remembered size，auto 按显式长度处理，与 contain-intrinsic-size 简写一致）。
         "contain-intrinsic-inline-size" => {
-            if let Some(v) = parse_cis_longhand(value) {
+            if let Some((auto, v)) = parse_cis_longhand(value) {
                 style.contain_intrinsic_width = match v {
                     ContainIntrinsicLonghand::None => None,
                     ContainIntrinsicLonghand::Length(l) => Some(l),
                 };
+                style.contain_intrinsic_width_auto = auto;
                 return true;
             }
         }
         "contain-intrinsic-block-size" => {
-            if let Some(v) = parse_cis_longhand(value) {
+            if let Some((auto, v)) = parse_cis_longhand(value) {
                 style.contain_intrinsic_height = match v {
                     ContainIntrinsicLonghand::None => None,
                     ContainIntrinsicLonghand::Length(l) => Some(l),
                 };
+                style.contain_intrinsic_height_auto = auto;
                 return true;
             }
         }

@@ -12,11 +12,18 @@
 
 use zero_css_parser::values::{TransformFunction as Tf, TransformValue, parse_transform};
 
-use crate::js_dom_bridge::computed_style::transform_to_css;
+use crate::js_dom_bridge::computed_style::{transform_function_to_css, transform_list_matrix_2d, transform_to_css};
 
 /// 插值 `transform` 属性两个计算值字符串，返回插值结果的序列化形态；返回 `None`
 /// 表示不可插值（调用方按 `t > 0.5` 离散切换，css-transforms-2 同款回退）。
-pub(crate) fn interpolate_transform_value(from: &str, to: &str, t: f64) -> Option<String> {
+/// `matrix_fallback`：同种函数配对失败后的异种 2D matrix 分解插值升级臂——动画
+/// 咨询通道（css-animations/waapi/keyframe）恒 `true`（css-transforms-2
+/// #interpolation-of-transforms 配对失败按矩阵插值）；可插值性 gate
+///（`interpolate_property_value_strict`）与 registered @property 面传 `false`——
+/// allow-discrete 离散过渡与非注册属性离散语义依赖 gate 保持 None（007 页
+/// allow-discrete 12 P2F 教训：gate 与 consult 同开 fallback → 离散步进被连续
+/// matrix 插值覆盖）。
+pub(crate) fn interpolate_transform_value(from: &str, to: &str, t: f64, matrix_fallback: bool) -> Option<String> {
     let from_v = parse_transform(from)?;
     let to_v = parse_transform(to)?;
     match (from_v, to_v) {
@@ -34,10 +41,53 @@ pub(crate) fn interpolate_transform_value(from: &str, to: &str, t: f64) -> Optio
             Some(transform_to_css(&out))
         }
         (TransformValue::List(fl), TransformValue::List(tl)) => {
-            let out = lerp_lists(&fl, &tl, t)?;
-            Some(transform_to_css(&out))
+            // 同种函数逐参插值优先（保 % 单位/逐函数语义）；异种 2D 升 matrix 分解
+            // 插值（css-transforms-2 #interpolation-of-transforms：函数列表无法逐项
+            // 配对时按矩阵插值）。k239 起必然出现 matrix ↔ 函数列表混形态：WAAPI
+            // neutral/inherit 端点由 shim 缺帧合成读 gCS（matrix face）物化，对侧
+            // 为函数列表——旧离散回退塌成端点值（006 页 8 P2F＝got 恒 from/to）。
+            if let Some(out) = lerp_lists(&fl, &tl, t) {
+                return Some(transform_to_css(&out));
+            }
+            if !matrix_fallback {
+                return None;
+            }
+            // 真 2D 门：含 3D 形（rotateX/Y 投影、translate3d/scale3d 丢 z、scaleZ
+            // 恒等投影、matrix3d 投影）不入回退——2D 投影有损，translateZ 对塌恒等
+            // matrix（钉测 test_3d_functions_discrete 教训），3D 对保离散语义。
+            if !fl.iter().all(is_2d_function) || !tl.iter().all(is_2d_function) {
+                return None;
+            }
+            let fm = transform_list_matrix_2d(&fl)?;
+            let tm = transform_list_matrix_2d(&tl)?;
+            let m = lerp_matrix(
+                fm[0], fm[1], fm[2], fm[3], fm[4], fm[5], //
+                tm[0], tm[1], tm[2], tm[3], tm[4], tm[5], t,
+            )?;
+            Some(transform_function_to_css(&m))
         }
     }
+}
+
+/// 真 2D 函数判定（[`interpolate_transform_value`] matrix 回退门）：3D 形与其
+/// 2D 投影形不入回退——投影有损（见 List-List 臂注）。
+fn is_2d_function(f: &Tf) -> bool {
+    matches!(
+        f,
+        Tf::Translate(_, _)
+            | Tf::TranslateMixed(..)
+            | Tf::TranslateXMixed(..)
+            | Tf::TranslateYMixed(..)
+            | Tf::TranslateX(_)
+            | Tf::TranslateY(_)
+            | Tf::Rotate(_)
+            | Tf::RotateZ(_)
+            | Tf::Scale(_, _)
+            | Tf::ScaleX(_)
+            | Tf::ScaleY(_)
+            | Tf::Skew(_, _)
+            | Tf::Matrix(..)
+    )
 }
 
 /// 对侧函数序列的恒等对应列表；含 3D 函数（无恒等插值语义）→ `None`。
@@ -291,7 +341,7 @@ mod tests {
     use super::*;
 
     fn interp(from: &str, to: &str, t: f64) -> Option<String> {
-        interpolate_transform_value(from, to, t)
+        interpolate_transform_value(from, to, t, true)
     }
 
     #[test]
@@ -345,10 +395,38 @@ mod tests {
     }
 
     #[test]
-    fn test_mismatched_lists_discrete() {
-        // 长度不同 / 函数异种 → None（调用方离散切换）。
-        assert_eq!(interp("translate(10px)", "rotate(90deg)", 0.5), None);
-        assert_eq!(interp("translate(10px)", "translate(10px) scale(2)", 0.5), None);
+    fn test_mismatched_lists_matrix_fallback() {
+        // 长度不同 / 函数异种：k239 前 None（调用方离散切换）。
+        // k239：同数异种列表 fallback=true 升 matrix 分解插值（css-transforms-2
+        // 配对失败按矩阵插值）；fallback=false（strict gate / registered 面）保 None
+        // 离散。异数列表（5 函数 vs 1 函数）matrix 组合后仍可分解插值——同升级。
+        assert_eq!(
+            interp("translate(10px)", "rotate(90deg)", 0.5),
+            Some("matrix(0.707107, 0.707107, -0.707107, 0.707107, 5, 0)".to_string())
+        );
+        assert_eq!(
+            interpolate_transform_value("translate(10px)", "rotate(90deg)", 0.5, false),
+            None
+        );
+        assert_eq!(
+            interp("translate(10px)", "translate(10px) scale(2)", 0.5),
+            Some("matrix(1.5, 0, 0, 1.5, 10, 0)".to_string())
+        );
+    }
+
+    #[test]
+    fn test_waapi_neutral_matrix_endpoint_fallback() {
+        // k239 006 页形：WAAPI neutral/inherit 端点 shim 缺帧合成读 gCS（matrix
+        // face）物化 ↔ 函数列表对侧——异种 2D 升 matrix 插值；旧离散回退塌端点值
+        //（at(±t) got 恒 from/to，8 P2F）。at(2) 外域不钳（lerp 线性外推）。
+        assert_eq!(
+            interp("matrix(1, 0, 0, 1, 10, 0)", "translate(20px)", 0.25),
+            Some("matrix(1, 0, 0, 1, 12.5, 0)".to_string())
+        );
+        assert_eq!(
+            interp("matrix(1, 0, 0, 1, 30, 0)", "translate(20px)", 2.0),
+            Some("matrix(1, 0, 0, 1, 10, 0)".to_string())
+        );
     }
 
     #[test]

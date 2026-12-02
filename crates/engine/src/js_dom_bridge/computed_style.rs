@@ -13,12 +13,12 @@ use zero_css_parser::values::{
     AlignmentValue, AnimationCompositionValue, AnimationDirectionValue, AnimationFillModeValue,
     AnimationPlayStateValue, AnimationRangeShape, AnimationRangeSide, BackgroundEdge, BoxSizingValue, CalcContext,
     CalcExpr, CalcMixItem, CalcMixWeight, CalcOp, ClearValue, ClipPathRadius, ClipPathValue, ColorFunctionSpec,
-    ColorHueMethod, ColorInterpolation, ColorInterpolationSpace, ColorValue, ConicGradient, ContentListItem,
-    DisplayValue, FlexDirectionValue, FlexWrapValue, FloatValue, FontStyleValue, FontWeightValue, GradientColorStop,
+    ColorHueMethod, ColorInterpolation, ColorInterpolationSpace, ColorMixSpace, ColorValue, ConicGradient,
+    ContentListItem, FlexDirectionValue, FlexWrapValue, FloatValue, FontStyleValue, FontWeightValue, GradientColorStop,
     GradientDirection, LengthValue, ListStylePositionValue, ListStyleTypeValue, OverflowValue, PolygonFillRule,
-    PositionValue, RadialGradient, RadialShape, RadialSize, StepPosition, TimingFunctionValue, TransformFunction,
-    TransformValue, UnaryMathOp, VisibilityValue, eval_calc_with_context, parse_animation_range_side, parse_calc,
-    parse_length, range_offset_elides,
+    PositionValue, RadialGradient, RadialShape, RadialSize, RelativeColorFunc, StepPosition, TimingFunctionValue,
+    TransformFunction, TransformValue, UnaryMathOp, VisibilityValue, eval_calc_with_context,
+    parse_animation_range_side, parse_calc, parse_length, range_offset_elides,
 };
 use zero_dom::{Document, NodeId, NodeKind, parse_html};
 use zero_style_system::{
@@ -31,22 +31,23 @@ use zero_style_system::{
     BorderImageWidthComputedComponent, BorderImageWidthComputedValue, BorderSpacingComputedValue, BorderStyleValue,
     BoxDecorationBreakValue, BoxShadowComputedValue, BreakInsideValue, BreakValue, CaptionSideValue,
     CaretColorComputedValue, CaretShapeComputedValue, ColumnCountComputedValue, ColumnFillComputedValue,
-    ColumnHeightComputedValue, ColumnSpanComputedValue, ColumnWidthComputedValue, ComputedStyle, ContainComputedValue,
-    ContainerType, ContentComputedValue, ContentVisibilityValue, CounterActionValue, CursorValue, DirectionValue,
-    EmptyCellsComputedValue, FilterComputedValue, FlexBasisValue, FontFeatureSettingsValue, FontKerningValue,
-    FontOpticalSizingValue, FontSizeAdjustBasis, FontSizeAdjustMetric, FontSizeAdjustValue, FontVariantAlternatesValue,
-    FontVariantCapsValue, FontVariantEastAsianValue, FontVariantNumericValue, FontVariantPositionValue,
-    FontVariationSettingsValue, GridAutoFlowValue, GridLineValue, HyphensComputedValue, ImageRenderingValue,
-    IsolationValue, JustifyItemsValue, JustifySelfValue, LineBreakValue, LineHeightValue, ListStyleImageComputedValue,
+    ColumnHeightComputedValue, ColumnSpanComputedValue, ColumnWidthComputedValue, ColumnWrapComputedValue,
+    ComputedStyle, ContainComputedValue, ContainerType, ContentComputedValue, ContentVisibilityValue,
+    CounterActionValue, CursorValue, DirectionValue, EmptyCellsComputedValue, FilterComputedValue, FlexBasisValue,
+    FontFeatureSettingsValue, FontKerningValue, FontOpticalSizingValue, FontSizeAdjustBasis, FontSizeAdjustMetric,
+    FontSizeAdjustValue, FontVariantAlternatesValue, FontVariantCapsValue, FontVariantEastAsianValue,
+    FontVariantNumericValue, FontVariantPositionValue, FontVariationSettingsValue, GridAutoFlowValue, GridLineValue,
+    HyphenateCharacterValue, HyphenateLimitCharsValue, HyphensComputedValue, ImageRenderingValue, IsolationValue,
+    JustifyItemsValue, JustifySelfValue, LineBreakValue, LineHeightValue, ListStyleImageComputedValue,
     MaskClipComputedValue, MaskCompositeComputedValue, MaskGeometryBoxComputedValue, MaskModeComputedValue,
     MixBlendModeComputedValue, ObjectFitComputedValue, OffsetPositionValue, OffsetRotateValue, OutlineStyleValue,
     OverflowWrapValue, PointerEventsValue, QuotesComputedValue, ResizeValue, ScrollPadding,
     ScrollbarGutterComputedValue, ScrollbarWidthComputedValue, ShapeOutsideComputedValue, StyleSystem, TabSizeValue,
     TableLayoutValue, TextAlignLastValue, TextAlignValue, TextDecorationLineValue, TextDecorationStyleValue,
-    TextDecorationThicknessValue, TextEmphasisPositionValue, TextEmphasisStyleValue, TextOverflowValue,
-    TextShadowComputedValue, TextTransformValue, TextWrapComputedValue, TouchActionValue, TransformStyleValue,
-    UnicodeBidiValue, UserSelectValue, VerticalAlignValue, WhiteSpaceValue, WillChangeValue, WordBreakValue,
-    WritingModeValue, ZIndexValue,
+    TextDecorationThicknessValue, TextEmphasisPositionValue, TextEmphasisStyleValue, TextJustifyValue,
+    TextOverflowValue, TextShadowComputedValue, TextTransformValue, TextWrapComputedValue, TouchActionValue,
+    TransformStyleValue, UnicodeBidiValue, UserSelectValue, VerticalAlignValue, WhiteSpaceValue, WillChangeValue,
+    WordBreakValue, WritingModeValue, ZIndexValue,
 };
 
 use super::{DomMutation, apply_remove_style, apply_style_property, find_by_selector};
@@ -133,22 +134,61 @@ pub(super) fn compute_styles_for_doc(
     // impl-005：持久实例（暖 CascadeCache 跨代命中）替代每代冷启动。
     let mut sys = take_persisted_style_system();
     sys.set_viewport(vw, vh);
-    // s168（html-semantics M2）：shadow 作用域条目在场 → per-scope 全量级联（CSS
-    // Scoping：shadow 表只作用本树）。无条目 `compute_styles` 逐位一致——纯 light
-    // 页零开销。本函数是静态/handle 视图/全量兜底三通道共汇点，一处融合全覆盖。
+    // s168（html-semantics M2）：shadow 作用域在场 → per-scope 全量级联（CSS
+    // Scoping：shadow 表只作用本树）。k131：scopes 全集 = 外链条目 + 文档 shadow
+    // 树内联 `<style>`（[`collect_all_shadow_scopes`]）——此前只接外链条目，
+    // declarative 内联表在判读面整体缺位。无 shadow 树 `compute_styles` 逐位一致
+    // ——纯 light 页零开销。本函数是静态/handle 视图/全量兜底三通道共汇点，一处
+    // 融合全覆盖。
     let shadow_entries = super::computed_style_cache::active_shadow_css_entries();
     let t0 = std::time::Instant::now();
-    let styles = if shadow_entries.is_empty() {
+    let scopes = crate::pipeline::collect_all_shadow_scopes(doc, &shadow_entries, css);
+    let styles = if scopes.is_empty() {
         sys.compute_styles(doc, &sheets)
     } else {
-        let scopes = crate::pipeline::collect_shadow_scoped_sheets(doc, &shadow_entries);
-        if scopes.is_empty() {
-            sys.compute_styles(doc, &sheets)
-        } else {
-            sys.compute_styles_with_shadow(doc, &sheets, &scopes)
-        }
+        sys.compute_styles_with_shadow(doc, &sheets, &scopes)
     };
     let t_match = t0.elapsed();
+    // k157：shadow 作用域 @keyframes 喂入 cssa 咨询面（注册站字面化）——
+    // 断点1 gCS 面：shadow `<style>` 只入级联 scopes，文档级 sheets 喂点
+    //（computed_style_cache note_stylesheets 三处）不含 shadow keyframes →
+    // `--anim` 名不在 cssa CLOCK → 声明式动画对 shadow 元素咨询 None 全回落
+    // 级联（function-shadow-animations 判据页三键根因）。compute 后置＝
+    // scope_fn_tables/custom_functions 双表新鲜（style-system lib.rs gather
+    // 站）；逐 scope 字面化（tree-scoped 函数遮蔽文档同名 decoy）后注册。
+    // 静态/handle 视图/全量兜底三通道共汇本函数（s168）——一处喂入全覆盖。
+    // 渲染管线 clock 喂点不在本刀域（FIXME(k157+)：管线渲染 stamping 面）。
+    // <https://drafts.csswg.org/css-shadow-1/#css-tree-scoped-reference>
+    if !scopes.is_empty() {
+        let media_ctx = zero_css_parser::media_query::MediaContext::new(vw, vh);
+        // tree-scoped 同名 keyframes 合并（css-shadow-1 §css-tree-scoped-name）：
+        // cssa registry 全局单名——多 scope 同名规则按块序对齐做**声明并集**
+        //（各 scope 值已按本 scope 函数表字面化，并集后逐属性值正确；同名同
+        // 属性冲突 last-wins；块数不等不合并回退 last-wins）。判据页三 shadow
+        // 同名 --anim 属性集互异（width／--length／--untyped），无并集则单名
+        // 注册互相覆盖＝仅末位 scope 属性集存活（solo 实证）。FIXME(k157+)：
+        // per-scope 采样站装链求值宽刀（同名同属性冲突的真树名语义）。
+        let mut merged: Vec<zero_css_parser::ast::KeyframesRule> = Vec::new();
+        for scope in &scopes {
+            for rule in crate::pipeline::flatten_conditional_rules(&scope.sheets, &media_ctx) {
+                if let zero_css_parser::ast::Rule::Keyframes(mut kf) = rule {
+                    sys.literalize_keyframes_rule(doc, Some(scope.root), &mut kf);
+                    if let Some(base) = merged.iter_mut().find(|m| m.name == kf.name)
+                        && base.keyframes.len() == kf.keyframes.len()
+                    {
+                        for (b, s) in base.keyframes.iter_mut().zip(kf.keyframes.iter()) {
+                            b.declarations.extend(s.declarations.iter().cloned());
+                        }
+                        continue;
+                    }
+                    merged.push(kf);
+                }
+            }
+        }
+        if !merged.is_empty() {
+            super::cssa_registry::note_keyframes_literalized(&merged);
+        }
+    }
     stash_style_system(sys);
     if *diag {
         eprintln!(
@@ -168,8 +208,13 @@ pub(super) fn compute_styles_for_doc(
 /// #26 trap 域成本）。与 `__zw_get_computed_style` 消费**同一** (doc, styles) 源与
 /// 同一序列化函数，且镜像其四层覆盖 consult（query_style_override → js_anim →
 /// transition → cssa，含 transition before-change style 观测登记）——批量值与逐元素
-/// 查询在级联与动画/过渡覆盖面上逐位一致。记录 `sel\x1fdisplay\x1fvisibility`、`|` 连接（两分隔符均不出现在
-/// 引擎生成的唯一选择器中——query_all_tagged 同约定）。sibling 上下文传 None：仅
+/// 查询在级联与动画/过渡覆盖面上逐位一致。记录 `sel\x1fdisplay\x1fvisibility\x1fwhite-space\x1ftext-transform`、
+/// `|` 连接（两分隔符均不出现在
+/// 引擎生成的唯一选择器中——query_all_tagged 同约定）。white-space/text-transform
+/// 两列为刀94/95（CSS white-space 折叠 / text-transform 变换，main 侧 innerText
+/// 管线）融合扩展：收集器 white-space/text-transform 生效值判定消费 computed
+///（级联含继承），批量命中对象须携带同源端值——同一 gcs_consult 四层覆盖链
+///（inline style override 站生效）。sibling 上下文传 None：仅
 /// left/top/right/bottom 的 calc 树计数消费 sibling（CSS Values 5 §tree-counting），
 /// display/visibility 无依赖。限定 light 子树：ShadowRoot 不属宿主 childNodes
 ///（DOM §4.2 attachShadow），template 内容不属 light 树（HTML §4.12 template
@@ -231,36 +276,52 @@ pub(super) fn innertext_bulk_styles_doc(
                     if let Some(v) = super::transition_registry::query_override_for_sel(sel, prop, style, None) {
                         return Some(v);
                     }
-                    if let Some(v) = super::cssa_registry::query_override_for_sel(sel, prop, style, parent) {
+                    if let Some(v) = super::cssa_registry::query_override_for_sel(sel, prop, style, parent, None) {
                         return Some(v);
                     }
                     None
                 };
-            let (display, visibility) = styles.get(&node).map_or((String::new(), String::new()), |style| {
-                // transition before-change style 观测链——与逐元素 miss 臂同序同源
-                //（每元素一次、prop 无关；css-transitions §2）：bulk 读与 base 上
-                // innerText 逐元素 gCS 遍历产生同一登记序列，后续过渡的前值观测
-                // 不因批量通道缺席。
-                if let Some(prev) =
-                    super::transition_registry::take_last_style(super::transition_registry::World::Gen, &sel)
-                {
-                    super::transition_registry::register_from_style_change(
-                        super::transition_registry::World::Gen,
-                        &sel,
-                        &prev,
-                        style,
-                        doc,
-                        node,
-                    );
-                }
-                super::transition_registry::store_last_style(super::transition_registry::World::Gen, &sel, style);
-                (
-                    gcs_consult(&sel, "display", style, parent_style)
-                        .unwrap_or_else(|| serialize_computed_property_with_sibling(style, "display", None)),
-                    gcs_consult(&sel, "visibility", style, parent_style)
-                        .unwrap_or_else(|| serialize_computed_property_with_sibling(style, "visibility", None)),
-                )
-            });
+            let (display, visibility, white_space, text_transform) =
+                styles
+                    .get(&node)
+                    .map_or((String::new(), String::new(), String::new(), String::new()), |style| {
+                        // transition before-change style 观测链——与逐元素 miss 臂同序同源
+                        //（每元素一次、prop 无关；css-transitions §2）：bulk 读与 base 上
+                        // innerText 逐元素 gCS 遍历产生同一登记序列，后续过渡的前值观测
+                        // 不因批量通道缺席。
+                        if let Some(prev) =
+                            super::transition_registry::take_last_style(super::transition_registry::World::Gen, &sel)
+                        {
+                            super::transition_registry::register_from_style_change(
+                                super::transition_registry::World::Gen,
+                                &sel,
+                                &prev,
+                                style,
+                                doc,
+                                node,
+                            );
+                        }
+                        super::transition_registry::store_last_style(
+                            super::transition_registry::World::Gen,
+                            &sel,
+                            style,
+                        );
+                        (
+                            gcs_consult(&sel, "display", style, parent_style)
+                                .unwrap_or_else(|| serialize_computed_property_with_sibling(style, "display", None)),
+                            gcs_consult(&sel, "visibility", style, parent_style)
+                                .unwrap_or_else(|| serialize_computed_property_with_sibling(style, "visibility", None)),
+                            // 刀94/95 融合扩展（见函数头注）：white-space / text-transform 端值
+                            // 同链 consult——不可动画属性，覆盖面实际只 query_style_override
+                            //（inline style 变更后批量值同步）与级联端值两臂在位。
+                            gcs_consult(&sel, "white-space", style, parent_style).unwrap_or_else(|| {
+                                serialize_computed_property_with_sibling(style, "white-space", None)
+                            }),
+                            gcs_consult(&sel, "text-transform", style, parent_style).unwrap_or_else(|| {
+                                serialize_computed_property_with_sibling(style, "text-transform", None)
+                            }),
+                        )
+                    });
             if !out.is_empty() {
                 out.push('|');
             }
@@ -269,6 +330,10 @@ pub(super) fn innertext_bulk_styles_doc(
             out.push_str(&display);
             out.push('\x1f');
             out.push_str(&visibility);
+            out.push('\x1f');
+            out.push_str(&white_space);
+            out.push('\x1f');
+            out.push_str(&text_transform);
         }
         for &child in &data.children {
             stack.push(child);
@@ -497,6 +562,120 @@ pub fn serialize_computed_property(style: &ComputedStyle, prop: &str) -> String 
 /// [`serialize_computed_property`] sibling ctx 变体（CSS Values 5 §tree-counting，
 /// g19）：inset 槽含 sibling-index()/sibling-count() 叶的 Calc 树以注入 ctx 求值
 /// 串化——tree-counting 页 `left: calc(10% + 100px * sibling-index())` →
+/// k133（CSSOM-1 §dom-window-getcomputedstyle 第二参）：伪元素计算样式读取——
+/// 从 originating element 的伪元素存储槽取对应伪样式并 serialize 属性。
+/// k136：`::first-line`/`::first-letter` 存储槽接线（此前 None 本体回落）＋异种
+/// 槽表（`other_pseudos`，exact-key 查表——`highlight(name)` 函数形按全形键，
+/// 实参不匹配 = 槽 miss 本体回落）。槽存在但调用方指定的属性未实现序列化时由
+/// 既有 serialize 路径裁决。
+/// `pseudo` 为归一化小写名（不带冒号前缀）。
+pub fn serialize_pseudo_element_property(
+    style: &ComputedStyle,
+    pseudo: &str,
+    prop: &str,
+    sibling: Option<(u64, u64)>,
+) -> Option<String> {
+    let ps = match pseudo {
+        "before" => style.before_pseudo.as_deref(),
+        "after" => style.after_pseudo.as_deref(),
+        "marker" => style.marker_pseudo.as_deref(),
+        "placeholder" => style.placeholder_pseudo.as_deref(),
+        "selection" => style.selection_pseudo.as_deref(),
+        // k136：first-line/first-letter 存储槽（style-system compute helpers；
+        // part 通道 k136 plumbing 后 `::part(x)::first-line` 形可存）。
+        "first-line" => style.first_line_pseudo.as_deref(),
+        "first-letter" => style.first_letter_pseudo.as_deref(),
+        // k136：异种槽表 exact-key 查表（键归一形同 style-system 检索键——静态名
+        // 裸键、`highlight(name)` 全形；miss = 本体回落，css-pseudo-4 §2 无规则
+        // 伪元素读形与 originating 元素一致）。
+        other => style
+            .other_pseudos
+            .as_deref()
+            .and_then(|slots| slots.iter().find(|(k, _)| k.as_ref() == other))
+            .map(|(_, s)| s.as_ref()),
+    };
+    // 槽 miss（伪元素无匹配规则/未触发计算）→ originating 元素自身计算值：
+    // css-pseudo-4 §2 伪元素样式依 originating element 上下文成立，无规则时 gCS
+    // 第二参读形与元素自身一致（Chrome 同形）。k133 判读回退对齐：values 域
+    // attr-pseudo-elem-invalidation/random-computed 第三参读形键依赖此宽容面
+    //（旧 shim 丢弃第三参＝恒元素自身）。k136 异种槽表 miss 同口径（本体回落）。
+    Some(match ps {
+        Some(slot) => serialize_computed_property_with_sibling(slot, prop, sibling),
+        None => serialize_computed_property_with_sibling(style, prop, sibling),
+    })
+}
+
+/// k136（CSSOM-1 §dom-window-getcomputedstyle 第二参归一 × css-pseudo-4
+/// §highlight-selectors）：gCS 第二参归一——legacy 单冒号双冒号同剥（cssom-1
+/// 参数归一口径，k133 既有），名单内名直通；`highlight(<arg>)` 函数形按实参
+/// 归一（trim 外围空白＋CSS escape 解码＋小写）产出全形检索键（与 style-system
+/// 页扫描检索键同形——读形 `::highlight( n\61me )` → 检索键 `highlight(name)`，
+/// getComputedStyle-pseudo-with-argument 五别名形 driving）。名单外/残缺形
+/// → None（调用方按无第三参处理＝本体回落；`length` 断言面 shim 侧恒 0，
+/// 非法形语义空洞等价）。高亮名大小写：解析器 Functional 臂实参 ascii_lowercase
+/// 归一（同口径），读形同步小写——真实浏览器 case-sensitive（FIXME 近似，解析
+/// 侧既有口径）。
+pub fn normalize_pseudo_element_arg(raw: &str) -> Option<String> {
+    let lc = raw.to_ascii_lowercase();
+    let name = lc.strip_prefix("::").or_else(|| lc.strip_prefix(':')).unwrap_or(&lc);
+    match name {
+        "before"
+        | "after"
+        | "marker"
+        | "placeholder"
+        | "selection"
+        | "first-line"
+        | "first-letter"
+        | "backdrop"
+        | "details-content"
+        | "file-selector-button"
+        | "grammar-error"
+        | "search-text"
+        | "spelling-error"
+        | "target-text" => Some(name.to_string()),
+        n if n.starts_with("highlight(") => {
+            // CSSOM API 语法容忍无闭合括号（`::highlight(name\t` 可解析形，
+            // getComputedStyle-pseudo-with-argument parsable 名单）；实参须为
+            // <ident-name>（css-pseudo-4 §highlight-selectors——`::highlight(1)`/
+            // `::highlight($)` nonParsable 名单钉面，非 ident 实参拒）。
+            let inner = n.strip_prefix("highlight(")?;
+            let inner = inner.strip_suffix(')').unwrap_or(inner);
+            let trimmed = inner.trim();
+            if trimmed.is_empty() {
+                return None;
+            }
+            // CSS escape 解码（CSS Syntax §4.3.7，tokenizer 既有算法）——读形
+            // `\61 ` 实参别名与规则侧解码 ident 同值（getComputedStyle-pseudo-
+            // with-argument `n\61me` 形）。
+            let decoded = zero_css_parser::Tokenizer::css_unescape(trimmed);
+            let d = decoded.trim();
+            if is_pseudo_arg_ident(d) {
+                Some(format!("highlight({d})"))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+/// highlight 实参 `<ident-name>` 校验（CSS Syntax §4.3.3 ident 生产式最小面）：
+/// 首字符 ident-start（字母/`_`/`-`/非 ASCII），余字符 ident-char（字母数字/
+/// `_`/`-`/非 ASCII）。语义与 css-parser tokenizer `is_ident_start`/
+/// `is_ident_char` 同源（私有关联函数不跨 crate 复用，此处最小本地镜像）；
+/// 不复用本文件 [`is_css_ident`](font-family 引号判据)——该判据 ASCII-only
+///（非 ASCII 字体名恒引号是既有序列化行为），highlight 实参须放行非 ASCII。
+fn is_pseudo_arg_ident(s: &str) -> bool {
+    let is_start = |c: char| c.is_ascii_alphabetic() || c == '_' || c == '-' || !c.is_ascii();
+    let is_char = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-' || !c.is_ascii();
+    let mut chars = s.chars();
+    match chars.next() {
+        Some(c) if is_start(c) => {}
+        _ => return false,
+    }
+    chars.all(is_char)
+}
+
 /// `calc(10% + 200px)`（#test 序 2）断言驱动。主通道 Calc 求值无 sibling ctx
 /// fail-soft ''，其余形态委托主通道零漂移。`sibling` 由调用方（cache/gcs 线程，
 /// 有 doc+node 上下文）经 [`zero_style_system::sibling_position`] 计算。
@@ -524,11 +703,57 @@ pub fn serialize_computed_property_with_sibling(
             return calc_computed_to_css(expr, font_size_px, Some((ordinal, count))).unwrap_or_default();
         }
     }
-    serialize_computed_property_impl(style, prop)
+    // k240：sibling 穿线不限于 inset 臂——`--` 注册属性计算面（RegCtx）同
+    // ctx 消费（值含 tree-counting 叶才参与，其余零漂移）。
+    serialize_computed_property_impl(style, prop, sibling)
 }
 
+/// JS `getComputedStyle` 读面串化（k239 分通道刀）。transform 属性 resolved
+/// value 返 matrix 串（css-transforms-1：computed transform 为矩阵；Chromium
+/// gCS().transform 口径——testTransformValuesCloseTo/assert_interpolation 期望
+/// 侧同形驱动）；其余属性与全部内部通道（transition 端点捕获
+/// [`super::transition_registry`]、animation underlying
+///（animation.rs `generic_underlying_value`））经共享串化器维持函数列表
+/// canonical——matrix 形端点会把 transition 插值推入 atan2 分解通道（角度回绕
+/// ＋分量舍入），k239 电池 transf 103 P2F 根因即此。
+/// <https://drafts.csswg.org/css-transforms-1/#serialization-of-transform>
+pub(crate) fn serialize_gcs_property_with_sibling(
+    style: &ComputedStyle,
+    prop: &str,
+    sibling: Option<(u64, u64)>,
+) -> String {
+    if prop.trim().eq_ignore_ascii_case("transform") {
+        return transform_matrix_to_css(&style.transform);
+    }
+    serialize_computed_property_with_sibling(style, prop, sibling)
+}
+
+/// 动画/过渡咨询串的 gCS 读面 matrix 升形（k239 分通道刀补面）。咨询串来自
+/// 插值引擎函数列表 canonical（animation.rs transform 插值臂输出）；活动过渡/
+/// 动画下 Chromium gCS().transform 读数同为 resolved matrix——CSS Transitions
+/// 咨询 override 直出函数列表串会与期望侧（静态声明经
+/// [`serialize_gcs_property_with_sibling`] matrix face）断言不等。解析失败
+///（离散切换字面等）回落原串。
+/// <https://drafts.csswg.org/css-transforms-1/#serialization-of-transform>
+pub(crate) fn gcs_face_transform_override(prop: &str, consult: Option<String>) -> Option<String> {
+    let s = consult?;
+    if !prop.trim().eq_ignore_ascii_case("transform") {
+        return Some(s);
+    }
+    match zero_css_parser::values::parse_transform(&s) {
+        Some(tv) => Some(transform_matrix_to_css(&tv)),
+        None => Some(s),
+    }
+}
+
+/// 未注册且链上无声明的 custom 名序列化哨兵（NUL 前缀防与合法计算值碰撞）。
+/// part01 gCS 代理两读面翻译：索引访问 → `undefined`、getPropertyValue →
+/// `''`（CSSOM gCS 对象对缺失 custom 名无属性——Chrome/Firefox 同形；
+/// random-computed P14 `test_random_equals(computedValue, undefined)` 钉面）。
+pub(crate) const ZW_CUSTOM_ABSENT: &str = "\u{0}zw-absent";
+
 /// [`serialize_computed_property`] 主实现（sibling 变体委托兜底）。
-fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str) -> String {
+fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: Option<(u64, u64)>) -> String {
     // css-variables-1：自定义属性名 case-sensitive（禁 lowercase 归一），且不经
     // kebab 属性分支——计算值 = 指定 token 流经 var() 完整替换（使用点上下文 =
     // 元素自身 custom_properties；环检测 resolve_var 既有）。未声明返 ''（同标准属性）。
@@ -550,6 +775,10 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str) -> String
         let ctx = super::registered_properties::RegCtx {
             font_size_px,
             line_height_px: line_height_px_of(&style.line_height, font_size_px),
+            // k240：静态 gCS 读面 tree-counting ctx（`--num: sibling-index()`
+            // 注册属性按元素兄弟序求值；serialize_computed_property 无 sibling
+            // 通道传 None 维持 fail-closed）。
+            sibling,
         };
         if super::registered_properties::registration_known(raw_name) {
             return super::registered_properties::computed_value(raw_name, &style.custom_properties, ctx)
@@ -558,13 +787,21 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str) -> String
         // DF-2（R5114 返修）：环引用/未定义无 fallback → resolve_var_checked 返 None =
         // css-variables-1 guaranteed-invalid，序列化为空串（Chrome 同）。常规属性路径
         // 维持 resolve_var 现状（invalid → 初始/继承值）。
-        return style.custom_properties.get(raw_name).map_or_else(String::new, |v| {
-            zero_style_system::resolve_var_checked(
-                v,
-                &super::registered_properties::substitution_view(&style.custom_properties, ctx),
-            )
-            .unwrap_or_default()
-        });
+        // γ4（css-properties-values-api）：未注册且链上无声明的 custom 名 → 哨兵
+        // ZW_CUSTOM_ABSENT（part01 gCS 代理翻译：索引访问 → undefined、
+        // getPropertyValue → ''——CSSOM gCS 对象对缺失 custom 名无属性，Chrome/
+        // Firefox 同形；random-computed P14 `test_random_equals(computedValue,
+        // undefined)` 钉面）。已声明的环引用 invalid 维持 ''（DF-2 面）。
+        return style.custom_properties.get(raw_name).map_or_else(
+            || ZW_CUSTOM_ABSENT.to_string(),
+            |v| {
+                zero_style_system::resolve_var_checked(
+                    v,
+                    &super::registered_properties::substitution_view(&style.custom_properties, ctx),
+                )
+                .unwrap_or_default()
+            },
+        );
     }
     let p = raw_name.to_ascii_lowercase();
     // CSS Values 5 §9.3：random() % 叶不可解析的计算值保留形（`random(fixed
@@ -583,7 +820,10 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str) -> String
     };
     let length = |lv: &LengthValue| length_to_css(lv, font_size_px);
     match p.as_str() {
-        "display" => display_value_str(&style.display),
+        // css-display-3 §serialization canonical 串（k238）：单词变体直映＋组合
+        // Canonical 捕获原串；单值 flow 折叠 `block`（display 值无继承、无布局期
+        // 折叠——计算值串即声明 canonical 形）。
+        "display" => style.display.canonical_str().to_string(),
         "position" => position_value_str(&style.position),
         "visibility" => visibility_value_str(&style.visibility),
         "opacity" => {
@@ -599,14 +839,14 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str) -> String
                 format!("{o}")
             }
         }
-        "color" => color_to_css(&crate::resolve_color_current(&style.color, element_color)),
+        "color" => color_computed_to_css(&style.color, element_color),
         // color-scheme：decl 承载 computed 值串（显式声明存 CSSOM 规范形；无声明后代
         // 经继承链承父 computed 值——Inherited: yes，输出父值即继承语义；仅根/链首
         // 未声明（含 meta color-scheme——meta 只入 used-scheme fallback 不改 computed
         // 属性，语料 assert gCS(root).colorScheme === 'normal' 钉死）返初始值 'normal'
         //（css-color-adjust-1 https://drafts.csswg.org/css-color-adjust-1/#color-scheme-prop ）。
         "color-scheme" => style.color_scheme_decl.clone().unwrap_or_else(|| "normal".to_string()),
-        "background-color" => color_to_css(&crate::resolve_color_current(&style.background_color, element_color)),
+        "background-color" => color_computed_to_css(&style.background_color, element_color),
         // ── fill / stroke（R4280/R5187 SVG2 presentation 色值）── gCS 读出面（此前
         // 读数缺位：system-color-compute getPropertyValue("fill"/"stroke") 返 ''，
         // specified/inherited 同空串 assert_not_equals 失败）。None = 未声明未继承 →
@@ -662,10 +902,32 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str) -> String
         // ── 长度族（计算值；resolve_computed_style 已把主要相对单位解析为 Px）──
         "width" => length(&style.width),
         "height" => length(&style.height),
-        "min-width" => length(&style.min_width),
-        "min-height" => length(&style.min_height),
-        "max-width" => max_size_to_css(&style.max_width, font_size_px),
-        "max-height" => max_size_to_css(&style.max_height, font_size_px),
+        // k184：calc-size 承载槽 echo 优先（计算值保留声明形，cssom-1 min/max
+        // 非 resolved 特例），槽空回落 typed 槽串化零漂移。
+        "min-width" => {
+            let slot = style.calc_size_slots.as_ref().and_then(|s| s.min_width.as_deref());
+            sizing_computed_with_slot(slot, &style.min_width, false, font_size_px)
+        }
+        "min-height" => {
+            let slot = style.calc_size_slots.as_ref().and_then(|s| s.min_height.as_deref());
+            sizing_computed_with_slot(slot, &style.min_height, false, font_size_px)
+        }
+        // G1A marker（电池 FM 门）＋css-values-5 §interpolate-size 计算值
+        // 回读（存储站在 style-system，非继承）。
+        // https://drafts.csswg.org/css-values-5/#interpolate-size
+        "interpolate-size" => style.interpolate_size.as_str().to_string(),
+        // KA2-FACE max-none-identity: css-sizing-3 §5.2 max-* 无 auto 计算值
+        //（computed ∈ none/length/%/min-content/max-content/fit-content）——
+        // 槽内 Auto 变体（级联 none 声明写入径）computed 语境归一 none；
+        // min-* auto 保 "auto"（§5.1）。
+        "max-width" => {
+            let slot = style.calc_size_slots.as_ref().and_then(|s| s.max_width.as_deref());
+            sizing_computed_with_slot(slot, &style.max_width, true, font_size_px)
+        }
+        "max-height" => {
+            let slot = style.calc_size_slots.as_ref().and_then(|s| s.max_height.as_deref());
+            sizing_computed_with_slot(slot, &style.max_height, true, font_size_px)
+        }
         "margin-top" => length(&style.margin_top),
         "margin-right" => length(&style.margin_right),
         "margin-bottom" => length(&style.margin_bottom),
@@ -718,7 +980,7 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str) -> String
                 corner_kind_computed(&style.corner_shape.corner(2)),
                 corner_kind_computed(&style.corner_shape.corner(3)),
             ];
-            crate::dom_bindings::css_style_declaration::corner_shape_fold(&s[0], &s[1], &s[2], &s[3])
+            corner_shape_fold(&s[0], &s[1], &s[2], &s[3])
         }
         "corner-top-shape" | "corner-block-start-shape" => corner_pair_join(
             corner_kind_computed(&style.corner_shape.corner(0)),
@@ -763,8 +1025,13 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str) -> String
         // outline-width：real browser getComputedStyle 返 computed 值（medium→3px），
         // 与 border-width 不同——outline-width 的 used 值不因 outline-style:none 归零
         // （outline 不绘制但宽度保留）。旧实现误套 border-width 的 none→0px 规则致 default
-        // 返 "0px" 与 Chromium "3px" diverge（R2754 oracle 核实）。
-        "outline-width" => length(&style.outline_width),
+        // 返 "0px" 与 Chromium "3px" diverge（R2754 oracle 核实）。正宽 used 取整同
+        // border-width（floor＋(0,1) 钳 1px——k166 border-width-rounding oracle；
+        // none 归零门不套，medium 3px floor 恒等不受扰）。
+        "outline-width" => match &style.outline_width {
+            LengthValue::Px(v) => floor_used_width_to_css(*v),
+            other => length(other),
+        },
         "font-size" => length(&style.font_size),
         "top" => length(&style.top),
         "right" => length(&style.right),
@@ -926,6 +1193,33 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str) -> String
         "border-right-style" => border_style_str(&style.border_right_style),
         "border-bottom-style" => border_style_str(&style.border_bottom_style),
         "border-left-style" => border_style_str(&style.border_left_style),
+        // ── border-style 简写 gCS 读出 ── 四边聚合（此前读数缺位返 ''，
+        // nested-query-containers 页 cs.borderStyle 空串 32F——display/border
+        // 规则链与 @container 求值全通，唯聚合读数缺位）。序列化同 border-color
+        // 聚合通道：CSSOM 简写最短形去重 l==r 时 b==t 且 r==t → 1 值，b==t →
+        // 2 值「top right」，否则 3 值；l≠r → 4 值（top right bottom left 序）。
+        // https://drafts.csswg.org/cssom-1/#serialize-a-css-value
+        "border-style" => {
+            let sides = [
+                border_style_str(&style.border_top_style),
+                border_style_str(&style.border_right_style),
+                border_style_str(&style.border_bottom_style),
+                border_style_str(&style.border_left_style),
+            ];
+            if sides[3] == sides[1] {
+                if sides[2] == sides[0] {
+                    if sides[1] == sides[0] {
+                        sides[0].clone()
+                    } else {
+                        format!("{} {}", sides[0], sides[1])
+                    }
+                } else {
+                    format!("{} {} {}", sides[0], sides[1], sides[2])
+                }
+            } else {
+                sides.join(" ")
+            }
+        }
         "outline-style" => outline_style_str(&style.outline_style),
         // ── 复合枚举/列表族（R2710）──
         "font-family" => font_family_to_css(&style.font_family),
@@ -957,6 +1251,24 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str) -> String
         "flex-grow" => format_num(style.flex_grow, ""),
         "flex-shrink" => format_num(style.flex_shrink, ""),
         "order" => style.order.to_string(),
+        // css-math-3 §math-depth：computed <integer> 裸整数串（random wrapper 键
+        // test_random_shared_by_property 走 `[property]` 与 getPropertyValue 两路，
+        // 同表驱动）。<https://drafts.csswg.org/css-math-3/#propdef-math-depth>
+        "math-depth" => style.math_depth.to_string(),
+        // css-view-transitions-1 §view-transition-name-prop：computed ident 串
+        //（ident() 拼接产物已按 CSSOM serialize 转义存槽；'none' 字面态直返）。
+        // <https://drafts.csswg.org/css-view-transitions/#view-transition-name-prop>
+        "view-transition-name" => style.view_transition_name.clone(),
+        // css-fonts-4 §font-palette-prop（kc5r94 刀）：字段原文回显（keyword/
+        // --dashed-ident/palette-mix 折叠形；% 叶 random 保留形由 :390
+        // random_computed 表前置查询承接，不落字段）。
+        // <https://drafts.csswg.org/css-fonts-4/#font-palette-prop>
+        "font-palette" => style.font_palette.clone(),
+        // css-scroll-animations-1 §animation-timeline（kc5r95 刀）：字段原文
+        // 回显（keyword/--dashed-ident/scroll()/view() 直求值形；random 保留
+        // 形由 :390 random_computed 表前置查询承接，不落字段）。
+        // <https://drafts.csswg.org/css-scroll-animations-1/#animation-timeline>
+        "animation-timeline" => style.animation_timeline.clone(),
         "flex-basis" => flex_basis_str(&style.flex_basis, font_size_px),
         // ── flex / flex-flow 简写（R2754）── flex="<grow> <shrink> <basis>"（恒 3 段）；
         // flex-flow="<direction> <wrap>"（恒 2 段）。Chromium oracle 锚定（flex:1→"1 1 0%"）。
@@ -966,8 +1278,13 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str) -> String
             flex_direction_str(&style.flex_direction),
             flex_wrap_str(&style.flex_wrap)
         ),
-        "aspect-ratio" => aspect_ratio_str(style.aspect_ratio, style.aspect_ratio_auto),
+        "aspect-ratio" => aspect_ratio_str(style.aspect_ratio, style.aspect_ratio_wh, style.aspect_ratio_auto),
         // ── transform（R2715）── CSS Transforms L1/L2 计算值 = 函数列表（Chromium 返 resolved matrix，diverge）。
+        // k239：共享串化器维持函数列表 canonical——transition 端点捕获
+        //（transition_registry）与 animation underlying（animation.rs
+        // generic_underlying_value）复用本串化器；matrix 形端点会把 transition
+        // 插值推入 atan2 分解通道（角度回绕＋分量舍入）。JS gCS 读面 matrix
+        // 分通道见 [`serialize_gcs_property_with_sibling`]。
         "transform" => transform_to_css(&style.transform),
         // ── individual transforms（R4201）── rotate/translate/scale 计算值发射；缺臂曾致
         // math 函数值 parse 成功但 getComputedStyle 返缺省（WPT values-trig computed 面全红根因）。
@@ -1114,6 +1431,11 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str) -> String
         "overflow-wrap" => overflow_wrap_to_css(&style.overflow_wrap),
         "hyphens" => hyphens_to_css(&style.hyphens),
         "line-break" => line_break_to_css(&style.line_break),
+        // ── CSS Text 断字族（wptfyi-css 刀 TEXT-INTERP，css-text-3 §5.3 /
+        // css-text-4 §5.4/§5.5/§6）── gCS 支持面＝插值语料 from/to 值支持门。
+        "text-justify" => text_justify_to_css(&style.text_justify),
+        "hyphenate-limit-chars" => hyphenate_limit_chars_to_css(&style.hyphenate_limit_chars),
+        "hyphenate-character" => hyphenate_character_to_css(&style.hyphenate_character),
         // ── vertical-align / unicode-bidi / empty-cells（R2729）── 单值关键字枚举。
         "vertical-align" => vertical_align_to_css(&style.vertical_align, font_size_px),
         "unicode-bidi" => unicode_bidi_to_css(&style.unicode_bidi),
@@ -1193,6 +1515,10 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str) -> String
         "column-height" => column_height_to_css(&style.column_height, font_size_px),
         "column-fill" => column_fill_str(&style.column_fill),
         "column-span" => column_span_str(&style.column_span),
+        // css-multicol-2 #cwr column-wrap 串化（kc5r84 wrap 链闭账臂①）：缺臂时
+        // gCS 恒 '' → discrete-no-interpolation 42 键 vacuous Pass、reset 页 gCS
+        // assert 恒败。
+        "column-wrap" => column_wrap_str(&style.column_wrap),
         // ── columns / column-rule 简写（R2755）── longhand 早覆（上方）；简写 CSSOM 重组
         // （columns 省 auto / column-rule 省 none style），Chromium 150 oracle 锚定。
         "columns" => columns_shorthand_to_css(
@@ -1453,6 +1779,32 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str) -> String
             font_size_px,
         ),
         "border" => border_shorthand(style, element_color, font_size_px),
+        // ── border-width 简写 gCS 读出（k166）── 四边聚合（此前读数缺位返 ''，
+        // border-width-rounding 页 borderWidth 空串 11F）。各边 used 值经
+        // [`border_width_to_css`]（none/hidden 归零＋正宽 floor 取整钳 1px）；
+        // 序列化同 border-color 聚合通道：CSSOM 简写最短形去重（1/2/3/4 值）。
+        // https://drafts.csswg.org/cssom-1/#serialize-a-css-value
+        "border-width" => {
+            let sides = [
+                border_width_to_css(&style.border_top_width, &style.border_top_style, font_size_px),
+                border_width_to_css(&style.border_right_width, &style.border_right_style, font_size_px),
+                border_width_to_css(&style.border_bottom_width, &style.border_bottom_style, font_size_px),
+                border_width_to_css(&style.border_left_width, &style.border_left_style, font_size_px),
+            ];
+            if sides[3] == sides[1] {
+                if sides[2] == sides[0] {
+                    if sides[1] == sides[0] {
+                        sides[0].clone()
+                    } else {
+                        format!("{} {}", sides[0], sides[1])
+                    }
+                } else {
+                    format!("{} {} {}", sides[0], sides[1], sides[2])
+                }
+            } else {
+                sides.join(" ")
+            }
+        }
         // ── outline 简写（R2754）── "<color> <style> <width>"（与 border 的 width-style-color
         // 顺序相反！恒 3 段含 none/0px；Chromium oracle：default "rgb(0,0,0) none 3px"）。
         "outline" => format!(
@@ -1487,10 +1839,35 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str) -> String
         "grid-row" => grid_line_pair_to_css(&style.grid_row_start, &style.grid_row_end),
         "grid-area" => grid_area_to_css(style),
         // ── containment 簇（R2741）── content-visibility（3 关键字，初值 visible）+
-        // contain-intrinsic-width/height（Option<LengthValue>，None→none，CSS Sizing 4 初值 none）。
+        // contain-intrinsic-width/height（Option<LengthValue>，None→none，CSS Sizing 4 初值
+        // none；KC-4：auto 旗标回显 `auto <len>` 前缀）。
         "content-visibility" => content_visibility_str(&style.content_visibility),
-        "contain-intrinsic-width" => opt_length_to_css(&style.contain_intrinsic_width, font_size_px),
-        "contain-intrinsic-height" => opt_length_to_css(&style.contain_intrinsic_height, font_size_px),
+        "contain-intrinsic-width" => cis_axis_to_css(
+            &style.contain_intrinsic_width,
+            style.contain_intrinsic_width_auto,
+            font_size_px,
+        ),
+        "contain-intrinsic-height" => cis_axis_to_css(
+            &style.contain_intrinsic_height,
+            style.contain_intrinsic_height_auto,
+            font_size_px,
+        ),
+        // KC-4（css-sizing-4 §8）：简写聚合臂——双轴 computed 序列化，相等折叠单轴
+        //（`5px 5px`→"5px"、`auto 1px auto 1px`→"auto 1px"），不等按 width height 展开
+        //（`1px auto 1px`→"1px auto 1px"）。FIXME: 垂直书写模式未做 block/inline 轴交换。
+        "contain-intrinsic-size" => {
+            let w = cis_axis_to_css(
+                &style.contain_intrinsic_width,
+                style.contain_intrinsic_width_auto,
+                font_size_px,
+            );
+            let h = cis_axis_to_css(
+                &style.contain_intrinsic_height,
+                style.contain_intrinsic_height_auto,
+                font_size_px,
+            );
+            if w == h { w } else { format!("{w} {h}") }
+        }
         // ── counter-increment / counter-reset（R2742）── Vec<CounterActionValue>，空→none；
         // 否则空格分隔 `name integer` 列表（value=None 时取默认：increment=1 / reset=0）。
         "counter-increment" => counter_action_to_css(&style.counter_increment, 1),
@@ -1504,7 +1881,9 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str) -> String
         "transition-behavior" => string_list_to_css(&style.transition_behavior, "normal"),
         "animation-name" => string_list_to_css(&style.animation_name, "none"),
         "animation-duration" => time_list_to_css(&style.animation_duration, "0s", true),
-        "animation-delay" => time_list_to_css(&style.animation_delay, "0s", false),
+        // css-animations-1 legacy alias（k108 刀池 alias 刀）：-webkit-animation-delay
+        // 别名读回与标准名同值（random() 种子 canonical 化后两读恒等）。
+        "animation-delay" | "-webkit-animation-delay" => time_list_to_css(&style.animation_delay, "0s", false),
         "animation-iteration-count" => iter_count_list_to_css(&style.animation_iteration_count),
         "animation-direction" => enum_list_to_css(&style.animation_direction, "normal", animation_direction_str),
         "animation-fill-mode" => enum_list_to_css(&style.animation_fill_mode, "none", animation_fill_mode_str),
@@ -1609,6 +1988,49 @@ fn color_to_css(c: &zero_render_foundation::color::Color) -> String {
             super::canvas::serialize_alpha(c.a)
         )
     }
+}
+
+/// color/background-color gCS 串化（css-color-4 §computed）：现代色形——
+/// color() srgb 站/相对色 rgb 输出/color-mix in srgb——保 `color(srgb f64)`
+/// canonical 形不坍缩 legacy u8（paint 臂注释同规约「computed 序列化保真由
+/// computed_style 读原始变体」，本函数是其消费实现；f64 核
+/// [`crate::paint::color`] mix_srgb_f64/resolve_relative_color_rgb_f64 不量化，
+/// 键② 25.5/255=0.1 精确形依赖）。其余变体（Rgba/Named/Hsla/Transparent/
+/// CurrentColor/非 srgb 空间）经 resolve_color_current 走既有 rgb/rgba u8
+/// 串化零漂移。driving: random-computed 键②/键③——station 替换产物
+/// concrete 色形落级联后计算值面唯一观察口。
+/// <https://drafts.csswg.org/css-color-4/#computed-colors>
+fn color_computed_to_css(c: &ColorValue, element_color: &ColorValue) -> String {
+    match c {
+        ColorValue::ColorFunction(f) if f.space.as_ref() == "srgb" => color_function_to_css(f),
+        ColorValue::Mix(spec) if spec.space == ColorMixSpace::Srgb => color_srgb_form_to_css(crate::mix_srgb_f64(
+            crate::resolve_color_current(&spec.c1.color, element_color),
+            spec.c1.percentage,
+            crate::resolve_color_current(&spec.c2.color, element_color),
+            spec.c2.percentage,
+        )),
+        ColorValue::RelativeColor(spec) if spec.func == RelativeColorFunc::Rgb => {
+            let origin = crate::resolve_color_current(&spec.origin, element_color);
+            color_srgb_form_to_css(crate::resolve_relative_color_rgb_f64(spec, origin))
+        }
+        _ => color_to_css(&crate::resolve_color_current(c, element_color)),
+    }
+}
+
+/// [r,g,b (0-255), a (0-1)] → `color(srgb R G B[ / A])`（format_num 最短十
+/// 进制，Chromium computed 口径同 [`color_function_to_css`]；alpha∈[0,1) 附
+/// ` / a`）。
+fn color_srgb_form_to_css(m: [f64; 4]) -> String {
+    let mut s = format!(
+        "color(srgb {} {} {})",
+        format_num(m[0] / 255.0, ""),
+        format_num(m[1] / 255.0, ""),
+        format_num(m[2] / 255.0, "")
+    );
+    if m[3] < 1.0 {
+        s.push_str(&format!(" / {}", format_num(m[3], "")));
+    }
+    s
 }
 
 /// caret-color：CSS UI 光标颜色（auto | <color>）。Auto→auto（CSS UI 4 初值，Chromium 返 auto）；
@@ -2313,6 +2735,17 @@ fn column_span_str(s: &ColumnSpanComputedValue) -> String {
     .to_string()
 }
 
+/// column-wrap：css-multicol-2 #cwr 列溢出换行。Auto（初值）/Wrap/Nowrap（与
+/// apply_advanced 静态臂同词表）。
+fn column_wrap_str(w: &ColumnWrapComputedValue) -> String {
+    match w {
+        ColumnWrapComputedValue::Auto => "auto",
+        ColumnWrapComputedValue::Wrap => "wrap",
+        ColumnWrapComputedValue::Nowrap => "nowrap",
+    }
+    .to_string()
+}
+
 // ── CSS Multi-column / Lists / Text-decoration 简写（R2755）─────────────────
 // 复用上方 longhand helper 做 CSSOM 重组；oracle 锚定本地 Chromium 150（见
 // docs/learnings/patterns/2026-08/2026-08-05-local-chromium-getcomputedstyle-oracle.md）。
@@ -2557,6 +2990,8 @@ fn offset_rotate_to_css(v: Option<&OffsetRotateValue>) -> String {
     }
 }
 
+// LP computed 串化（css-values-4 §8.5 computed <length-percentage>）。
+// pub(crate)：animation underlying 补键（rule-inset 槽）同源复用。
 // ── 刀 CS-1（css-borders-4 §corner-shaping）：corner 族 computed 助手 ──
 
 /// CornerShapeKind → computed superellipse 数值形（关键字全折叠——语料
@@ -2620,6 +3055,24 @@ fn corner_pair_join(a: String, b: String) -> String {
     if a == b { a } else { format!("{a} {b}") }
 }
 
+/// corner-shape 4 角读面折叠（1-4 值 canonical 短形：4 同→1、ABAB→2、
+/// [A,B,C,B]→3、余 4）——css-parser `fold_corner_shape_list` 同语义引擎侧镜像
+///（私有单源不跨 crate 导出，两端以语料向量锚定同形）。computed 串化站与
+/// dom_bindings 写面站（css_style_declaration.rs）同 crate 复用；原置于
+/// v8-gated dom_bindings 致 no-v8 构建断（bc8fb7bbe 引入），移本站两站共用。
+pub(crate) fn corner_shape_fold(tl: &str, tr: &str, br: &str, bl: &str) -> String {
+    if tl == tr && tr == br && br == bl {
+        return tl.into();
+    }
+    if tl == br && tr == bl {
+        return format!("{tl} {tr}");
+    }
+    if tr == bl {
+        return format!("{tl} {tr} {br}");
+    }
+    format!("{tl} {tr} {br} {bl}")
+}
+
 /// 双角组 computed 连接（pair 边简写，' / ' 组间；两角等值→单组折叠——
 /// 语料 'corner-top: 0px round'→'normal' 单组锚）。
 fn corner_group_join2(style: &ComputedStyle, a: usize, b: usize, font_size_px: f64) -> String {
@@ -2637,7 +3090,13 @@ pub(crate) fn length_to_css(lv: &LengthValue, font_size_px: f64) -> String {
         LengthValue::Auto => "auto".to_string(),
         LengthValue::MinContent => "min-content".to_string(),
         LengthValue::MaxContent => "max-content".to_string(),
-        LengthValue::FitContent(_) => "fit-content".to_string(),
+        // css-sizing-3 §5.2 fit-content(<length-percentage>)：gCS computed 串化
+        // 保参量形（% 内参保留 / 纯绝对内参已由 cascade resolve 为 px——
+        // computed.rs resolve_length_field R3925）；此前整串丢参量
+        // "fit-content"（css-sizing parsing/min-*-computed 页 2F/页根因）。
+        LengthValue::FitContent(inner) => {
+            format!("fit-content({})", length_to_css(inner, font_size_px))
+        }
         // 含 % 的 calc：computed 通道 canonical 化（css-values-4 §10.11——静态项
         // 求值 + % 项保留）；不可 canonical 化 → ''（fail-soft，与既有行为一致）。
         // geometric used 通道 % 需 layout 解析（模块头 in-master 限制），该桶挂账。
@@ -2691,24 +3150,73 @@ pub(super) fn calc_computed_to_css(expr: &CalcExpr, font_size_px: f64, sibling: 
     {
         return Some(format_num(v, "px"));
     }
-    // ② 含 % 项：加法脊项化 → canonical 序拼装（% 项在前、其余保序）。
+    // ①′ 多参（≥2 实参）min()/max() 含 %：形保留（css-values-4 §10.8
+    // computed——实参逐个走本函数求值（静态叶→px、% 叶保留），函数名与实参序
+    // 原样输出；全静态多参已由 ① 塌缩为极值 px 不进本臂）。此前多参含 % 项化
+    // fail-closed → `''`（validity 写面 gCS 空串根因，minmax-length-percent-
+    // serialize `min(20px, 10%)` text-indent/margin-left 写入 24F 驱动）。
+    // 单实参 min/max 按规范应坍缩为实参简化形（css-values-4 §8.6 calc 简化，
+    // `max(1%)`→`1%`、`max(1px + 1%)`→`calc(...)`），但 b0 单实参面（computed
+    // 页 30+2 案 used-value 等价、serialize 页坍缩形 5 案）走既有径恒等——
+    // 本刀不触碰（len>=2 门），坍缩留后续刀。r5 实证：无门时单实参进本臂
+    // 33 P2F。
+    if let CalcExpr::Min(args) | CalcExpr::Max(args) = expr
+        && args.len() >= 2
+        && calc_has_percentage_leaf(expr)
+    {
+        let mut outs = Vec::with_capacity(args.len());
+        for a in args {
+            outs.push(match a {
+                // 嵌套数学函数节点递归全式串化（保函数形）。
+                CalcExpr::Min(_) | CalcExpr::Max(_) | CalcExpr::Clamp { .. } => {
+                    calc_computed_to_css(a, font_size_px, sibling)?
+                }
+                // 和差树/叶实参：无 calc() 壳内联 canonical 和串（css-values-4
+                // §10.8——min/max 实参即简化和串，包 calc() 壳非 canonical；
+                // minmax-length-percent-serialize `min(10% + 30px, 5% + 80px)`
+                // computed 钉面）。
+                _ => format_calc_terms_impl(&calc_terms(a, &ctx)?, false),
+            });
+        }
+        let name = if matches!(expr, CalcExpr::Min(_)) { "min" } else { "max" };
+        return Some(format!("{}({})", name, outs.join(", ")));
+    }
+    // ② 含 % 项：加法脊项化 → canonical 序拼装（% 项殿前、同族项合并——
+    // css-values-4 §10.7.1 同型项相加；`calc(min(10% + 1px) + max(1em + 10%)
+    // + min(10% + 20px))` 展开后合并为 `calc(30% + 37px)` 钉面）。
     let terms = calc_terms(expr, &ctx)?;
-    let mut pcts: Vec<f64> = Vec::new();
-    let mut pxs: Vec<f64> = Vec::new();
+    Some(format_calc_terms_impl(&terms, true))
+}
+
+/// 项化 canonical 组装（css-values-4 §10.7.1）：% 项殿前、同族项相加合并、
+/// 零 px 项丢弃（% 项含 0 保留——`calc(0% + 10px)` → `calc(0% + 10px)` 语料
+/// 既有锚）；单项解包裸形（`10%`/`16px`）、多项 `wrap` 套 calc() 壳（顶层
+/// 包装形；min/max 实参内联裸形）；全空项 → "0px"。无 % 叶树不产 % 项。
+fn format_calc_terms_impl(terms: &[CompTerm], wrap: bool) -> String {
+    let mut has_pct = false;
+    let mut pct_sum = 0.0_f64;
+    let mut px_sum = 0.0_f64;
     for t in terms {
-        match t {
-            CompTerm::Pct(v) => pcts.push(v),
-            CompTerm::Px(v) => pxs.push(v),
+        match *t {
+            CompTerm::Pct(v) => {
+                has_pct = true;
+                pct_sum += v;
+            }
+            CompTerm::Px(v) => px_sum += v,
         }
     }
-    pxs.retain(|v| *v != 0.0); // 零 px 项丢弃；% 项（含 0%）保留
-    let mut parts: Vec<(f64, &'static str)> = pcts.into_iter().map(|v| (v, "%")).collect();
-    parts.extend(pxs.into_iter().map(|v| (v, "px")));
+    let mut parts: Vec<(f64, &'static str)> = Vec::with_capacity(2);
+    if has_pct {
+        parts.push((pct_sum, "%"));
+    }
+    if px_sum != 0.0 {
+        parts.push((px_sum, "px"));
+    }
     match parts.len() {
-        0 => Some("0px".to_string()),
-        1 => Some(format_num(parts[0].0, parts[0].1)),
+        0 => "0px".to_string(),
+        1 => format_num(parts[0].0, parts[0].1),
         _ => {
-            let mut s = String::from("calc(");
+            let mut s = String::new();
             for (i, (v, u)) in parts.iter().enumerate() {
                 if i == 0 {
                     s.push_str(&format_num(*v, u));
@@ -2718,8 +3226,7 @@ pub(super) fn calc_computed_to_css(expr: &CalcExpr, font_size_px: f64, sibling: 
                     s.push_str(&format!(" - {}", format_num(-v, u)));
                 }
             }
-            s.push(')');
-            Some(s)
+            if wrap { format!("calc({})", s) } else { s }
         }
     }
 }
@@ -2732,8 +3239,9 @@ enum CompTerm {
 }
 
 /// 加法脊项化：Add/Subtract 展平（符号沿 Subtract 右臂传播）；静态子树求值
-/// 为 px 项；`%` 叶保留为 % 项；calc-mix() 字面权重面求值/全零塌缩；其余
-/// （乘除含 %、Expr 权重、未知函数值项、非折叠 min/max/clamp 含 %）→ None。
+/// 为 px 项；`%` 叶保留为 % 项；calc-mix() 字面权重面求值/全零塌缩；标量乘除
+/// 分配项化（k233e）；其余（Expr 权重、未知函数值项、非折叠 min/max/clamp 含
+/// %、非标量乘除）→ None。
 fn calc_terms(expr: &CalcExpr, ctx: &CalcContext) -> Option<Vec<CompTerm>> {
     match expr {
         CalcExpr::BinaryOp(l, CalcOp::Add, r) => {
@@ -2745,6 +3253,37 @@ fn calc_terms(expr: &CalcExpr, ctx: &CalcContext) -> Option<Vec<CompTerm>> {
             let mut t = calc_terms(l, ctx)?;
             t.extend(calc_terms(r, ctx)?.into_iter().map(neg_term));
             Some(t)
+        }
+        // 刀 k233e（wptfyi-css，2026-12-02）：标量乘除分配项化——css-values-4
+        // §10.7.1 calc 简化（<length-percentage> 和差树 × <number> 逐项分配
+        // 缩放；÷ 同型除数门）。此前含 % 乘除树落兜底臂 fail-closed → gCS 空
+        //（calc-interpolation text-indent 期望侧嵌套组合形
+        // calc(((50% - 25px) * 0.75) + ((100% - 10px) * 0.25)) 20F——写面与
+        // 平坦/括号和形通道全通，唯序列化项化缺口）。标量侧判据
+        // calc_expr_is_number（§10.5 型别表 <number>，长度/角度/% 叶非标量）；
+        // 非标量形/除零/非有限标量恒等兜底臂原语义。嵌套乘树经 calc_terms
+        // 递归展开（解析期 MAX_CALC_DEPTH 界内）。
+        // https://drafts.csswg.org/css-values-4/#calc-simplification
+        CalcExpr::BinaryOp(l, CalcOp::Multiply, r) => {
+            let (scalar, inner) = if zero_css_parser::values::calc_expr_is_number(l) {
+                (l, r)
+            } else if zero_css_parser::values::calc_expr_is_number(r) {
+                (r, l)
+            } else {
+                return static_or_pct_fallback(expr, ctx);
+            };
+            let s = eval_calc_with_context(scalar, ctx)?;
+            scale_terms(calc_terms(inner, ctx)?, s)
+        }
+        CalcExpr::BinaryOp(l, CalcOp::Divide, r) => {
+            if !zero_css_parser::values::calc_expr_is_number(r) {
+                return static_or_pct_fallback(expr, ctx);
+            }
+            let s = eval_calc_with_context(r, ctx)?;
+            if !s.is_finite() || s == 0.0 {
+                return static_or_pct_fallback(expr, ctx);
+            }
+            scale_terms(calc_terms(l, ctx)?, 1.0 / s)
         }
         CalcExpr::Length(LengthValue::Percentage(v)) => Some(vec![CompTerm::Pct(*v)]),
         // min()/max() 单参恒等（css-values-4 §10.4：min(A) ≡ A、max(A) ≡ A）——
@@ -2781,6 +3320,32 @@ fn neg_term(t: CompTerm) -> CompTerm {
         CompTerm::Pct(v) => CompTerm::Pct(-v),
         CompTerm::Px(v) => CompTerm::Px(-v),
     }
+}
+
+/// k233e：乘除兜底（非标量形/除零/非有限标量）——恒等原兜底臂语义
+///（静态子树 → px 项；含 % 复合形 fail-closed）。
+fn static_or_pct_fallback(expr: &CalcExpr, ctx: &CalcContext) -> Option<Vec<CompTerm>> {
+    if calc_has_percentage_leaf(expr) {
+        None
+    } else {
+        eval_calc_with_context(expr, ctx).map(|v| vec![CompTerm::Px(v)])
+    }
+}
+
+/// k233e：标量缩放项表（非有限标量 fail-closed → 整串空，原兜底等价）。
+fn scale_terms(terms: Vec<CompTerm>, s: f64) -> Option<Vec<CompTerm>> {
+    if !s.is_finite() {
+        return None;
+    }
+    Some(
+        terms
+            .into_iter()
+            .map(|t| match t {
+                CompTerm::Pct(v) => CompTerm::Pct(v * s),
+                CompTerm::Px(v) => CompTerm::Px(v * s),
+            })
+            .collect(),
+    )
 }
 
 /// 子树是否含 `%` 叶（桥层本地 walker——css-parser 的
@@ -2877,49 +3442,99 @@ fn mix_terms(items: &[CalcMixItem], ctx: &CalcContext) -> Option<Vec<CompTerm>> 
 /// 序列化 `border-*-width` 的计算值。real browser getComputedStyle 对 border-width 返 used 值：
 /// `border-style: none/hidden` → `"0px"`（ZeroWeb computed 值保留 specified 宽度供 inherit，
 /// 见 `computed.rs` csswg #2768 注；gCS 须对齐 Chromium 的 used 行为，故 none/hidden 归零）。
+/// used 值取整：正宽 floor 到整数 device px，(0,1) 域钳 min 1px——0.1px→"1px"、1.5px→"1px"、
+/// 2.999px→"2px"、0px 保持 "0px"（css-backgrounds-3 §border-width；border-width-rounding
+/// 页全表 Chromium oracle 锚，k166）。
 fn border_width_to_css(width: &LengthValue, style: &BorderStyleValue, font_size_px: f64) -> String {
     match style {
         BorderStyleValue::None | BorderStyleValue::Hidden => "0px".to_string(),
-        _ => length_to_css(width, font_size_px),
+        _ => match width {
+            LengthValue::Px(v) => floor_used_width_to_css(*v),
+            other => length_to_css(other, font_size_px),
+        },
     }
 }
 
-/// 序列化 `max-width`/`max-height` 的计算值。ZeroWeb 用 `Px(f64::INFINITY)` 表示 initial 值
-/// `none`（见 `default_impl.rs`），real browser getComputedStyle 对 max-size:none 返 `"none"`。
-fn max_size_to_css(lv: &LengthValue, font_size_px: f64) -> String {
+/// border/outline 宽 used 值取整串化：正宽 floor 整数 px、(0,1) 域钳 min 1px、
+/// ≤0 归 "0px"（k166——border-width-rounding 页 oracle：可见样式下 0.1px→"1px"／
+/// 1.5px→"1px"／2.999px→"2px"／0px→"0px"）。outline 同取整但不套 none→0px 门
+///（R2754 oracle：outline 宽不因 style:none 归零）。
+fn floor_used_width_to_css(v: f64) -> String {
+    if v <= 0.0 {
+        return "0px".to_string();
+    }
+    let floored = v.floor();
+    format_num(if floored < 1.0 { 1.0 } else { floored }, "px")
+}
+
+/// 序列化 `min-width`/`min-height`/`max-width`/`max-height` 的计算值。
+/// ZeroWeb 用 `Px(f64::INFINITY)` 表示 max-* initial 值 `none`（见
+/// `default_impl.rs`），real browser getComputedStyle 对 max-size:none 返 `"none"`。
+/// css-sizing-3 §5.1/§5.2 min/max 非负域：calc() 可语法合法产生负结果
+/// （`calc(10px - 0.5em)`），computed 通道静态可求值负结果钳 0px（WPT
+/// parsing/min-*-computed 期望口径）；含 % 项保留 calc 形不钳（钳制需
+/// layout 基准，挂账 used 期）。
+fn sizing_length_to_css(lv: &LengthValue, font_size_px: f64) -> String {
     match lv {
         LengthValue::Px(v) if v.is_infinite() => "none".to_string(),
-        _ => length_to_css(lv, font_size_px),
+        LengthValue::Px(v) if *v < 0.0 => "0px".to_string(),
+        LengthValue::Calc(expr) => match calc_computed_to_css(expr, font_size_px, None) {
+            // 纯静态负结果钳 0px；canonical 串含 '%' 即 % 项保留形，不钳。
+            Some(s) if !s.contains('%') && s.starts_with('-') => "0px".to_string(),
+            other => other.unwrap_or_default(),
+        },
+        other => length_to_css(other, font_size_px),
     }
 }
 
-fn display_value_str(d: &DisplayValue) -> String {
-    match d {
-        DisplayValue::Block => "block",
-        DisplayValue::Inline => "inline",
-        DisplayValue::InlineBlock => "inline-block",
-        DisplayValue::Flex => "flex",
-        DisplayValue::InlineFlex => "inline-flex",
-        DisplayValue::Grid => "grid",
-        DisplayValue::InlineGrid => "inline-grid",
-        DisplayValue::None => "none",
-        DisplayValue::Contents => "contents",
-        DisplayValue::Flow => "flow",
-        DisplayValue::FlowRoot => "flow-root",
-        DisplayValue::RunIn => "run-in",
-        DisplayValue::ListItem => "list-item",
-        DisplayValue::Table => "table",
-        DisplayValue::InlineTable => "inline-table",
-        DisplayValue::TableRow => "table-row",
-        DisplayValue::TableCell => "table-cell",
-        DisplayValue::TableCaption => "table-caption",
-        DisplayValue::TableColumn => "table-column",
-        DisplayValue::TableColumnGroup => "table-column-group",
-        DisplayValue::TableRowGroup => "table-row-group",
-        DisplayValue::TableHeaderGroup => "table-header-group",
-        DisplayValue::TableFooterGroup => "table-footer-group",
+/// min/max 尺寸槽计算值串化（k184，css-values-5 §8 × cssom-1）：calc-size()
+/// 非 definite 形经写面承载槽捕获（style-system calc_size_slot_capture），
+/// 计算值 = 承载原文 echo（min/max 不在 cssom-1 §resolved value 特例集——
+/// width/height 走 used px，本四属性计算值保留声明形）。槽空回落 typed 槽
+/// 既有串化零漂移。
+/// https://drafts.csswg.org/css-values-5/#calc-size
+/// https://drafts.csswg.org/cssom-1/#resolved-value-special-case-property-width-height
+fn sizing_computed_with_slot(slot: Option<&str>, typed: &LengthValue, max_norm: bool, font_size_px: f64) -> String {
+    if let Some(raw) = slot {
+        return raw.to_string();
     }
-    .to_string()
+    let s = if max_norm {
+        sizing_length_to_css(&max_size_computed_norm(typed), font_size_px)
+    } else {
+        sizing_length_to_css(typed, font_size_px)
+    };
+    // R5508 裸 fit-content（apply 层 FitContent(100%) 别名存储）gCS 回显裸关键字
+    //（css-sizing-3 §5.2 propdef；Chrome 同形——k184 消费链（interpolate-size
+    // 组合对 underlying 重建）需要裸关键字形）。显式 `fit-content(100%)` 拼写与
+    // 裸关键字收敛于同存储（R5508），回显同形；corpus 无 min/max 轴
+    // fit-content(100%) 回显断言页（width 轴唯一依赖页走 used-px 域不触本臂）。
+    // https://drafts.csswg.org/css-sizing-3/#valdef-width-fit-content
+    if s == "fit-content(100%)" {
+        "fit-content".to_string()
+    } else {
+        s
+    }
+}
+
+// KA2-FACE max-none-identity
+/// G1A 刀电池 A/B 烙印（b0 剥 face 时随父版消失；零引用，`#[used]` 保证
+/// rodata 携带——判别只认代码字面 ASCII，KA2_FACE_MARKER 先例）。
+#[used]
+static INTERPOLATE_SIZE_G1A_BRIDGE_MARKER: &str = "INTERPOLATE-SIZE storage";
+
+/// MATHFN-LENPERC 刀电池 A/B 烙印（computed min/max 形保留臂；b0 剥 face 时
+/// 随父版消失；零引用，`#[used]` 保证 rodata 携带，勿 deref）。
+#[used]
+static MATHFN_LENPERC_BRIDGE_MARKER: &str = "MATHFN-LENPERC computed min-max form";
+
+/// 刀 CSINTERP-KA2：max-* 计算值 Auto 归一（css-sizing-3 §5.2）——max-* 无
+/// auto 计算值，槽内 Auto（级联 none 声明写入径）按 none 槽表示归一
+///（`Px(INFINITY)`，串化经 [`sizing_length_to_css`] 出 "none"）。
+fn max_size_computed_norm(lv: &LengthValue) -> LengthValue {
+    match lv {
+        LengthValue::Auto => LengthValue::Px(f64::INFINITY),
+        other => other.clone(),
+    }
 }
 
 fn position_value_str(p: &PositionValue) -> String {
@@ -3045,7 +3660,7 @@ fn settings_computed_join(items: Vec<([u8; 4], String)>) -> String {
             None => deduped.push((tag, rendered)),
         }
     }
-    deduped.sort_by_key(|item| item.0);
+    deduped.sort_by_key(|x| x.0);
     deduped
         .into_iter()
         .map(|(_, rendered)| rendered)
@@ -3536,6 +4151,7 @@ fn mix_blend_mode_str(m: &MixBlendModeComputedValue) -> String {
 fn pointer_events_str(p: &PointerEventsValue) -> String {
     match p {
         PointerEventsValue::Auto => "auto",
+        PointerEventsValue::BoundingBox => "bounding-box",
         PointerEventsValue::None => "none",
         PointerEventsValue::VisiblePainted => "visiblePainted",
         PointerEventsValue::VisibleFill => "visibleFill",
@@ -3644,17 +4260,169 @@ fn flex_basis_str(b: &FlexBasisValue, font_size_px: f64) -> String {
     }
 }
 
-/// aspect-ratio：None/auto → `auto`；Some(r) 无 auto → 数值；Some(r) + auto → `auto <r>`。
-///
-/// **已知 diverge**：ZeroWeb 只存合并比值（`Option<f32>`），不保留原始 `w / h`——故
-/// `aspect-ratio: 16 / 9`（Chrome 返 `"16 / 9"`）序列化为 `"1.7778"`。单数值（`2`）与 auto
-/// 路径与 Chromium 一致。
-fn aspect_ratio_str(ratio: Option<f32>, auto: bool) -> String {
-    match (ratio, auto) {
-        (None, _) => "auto".to_string(),
-        (Some(r), false) => format_num(r as f64, ""),
-        (Some(r), true) => format!("auto {}", format_num(r as f64, "")),
+/// aspect-ratio：解析声明带分量原形 (w, h) → `w / h`（含 auto → `auto w / h`）
+/// 保形串化——Chrome 计算值返原形（css-sizing-4 §serialize-a-ratio：
+/// `"16 / 9"`／bare `2` 返 `"2 / 1"`；kc5r100 刀 β 落分量存储，random-computed
+/// `3 / 9` 钉面，旧合并形 `1.7778 / 1` diverge 消解）；动画插值车道无分量
+///（合并值）→ `x / 1` 规范形（`0.25 / 1`，刀 FAM-F 形不变）；None → `auto`。
+fn aspect_ratio_str(ratio: Option<f32>, wh: Option<(f32, f32)>, auto: bool) -> String {
+    let prefix = if auto { "auto " } else { "" };
+    match (wh, ratio) {
+        (Some((w, h)), _) => {
+            format!("{prefix}{} / {}", format_num(w as f64, ""), format_num(h as f64, ""))
+        }
+        (None, None) => "auto".to_string(),
+        (None, Some(r)) => format!("{prefix}{} / 1", format_num(r as f64, "")),
     }
+}
+
+/// transform gCS matrix 串化（k239：wptfyi-css calc-angle-values 27F／
+/// calc-infinity-nan-computed rotate 15F 的 `testTransformValuesCloseTo` helper
+/// 全族驱动——helper 对 gCS `transform` 串剥 `matrix(` 壳拆分量 approx equals）。
+///
+/// Chromium `getComputedStyle().transform` 对非 none 值返 **resolved matrix**
+///（css-transforms-1 #transform-property computed value）；gCS 读面与其对齐，独立
+/// 入口不共用 [`transform_to_css`]——动画 keyframe underlying 序列化维持函数列表
+/// 口径不动（k233 动画域解耦，gCS 读面与 keyframe 串化分通道）。
+///
+/// 2D 矩阵乘积口径与渲染侧 `paint/transform.rs` 分解一致：translate 百分比在
+/// computed 级不解析（无 border-box 参照）→ 0；非有限分量钳 0（css-values-4 §10.10：
+/// transform 非有限值按 0 参与矩阵化——WPT `rotate(calc(infinity * 1deg))` ==
+/// `rotate(0deg)` oracle）。真 3D 形（rotate3d/perspective/不可投影 matrix3d）无
+/// 投影语义，回落函数列表（维持既有行为）。
+/// <https://drafts.csswg.org/css-transforms-1/#transform-property>
+fn transform_matrix_to_css(t: &TransformValue) -> String {
+    match t {
+        TransformValue::None => "none".to_string(),
+        TransformValue::List(fns) => match transform_list_matrix_2d(fns) {
+            Some([a, b, c, d, e, f]) => format!(
+                "matrix({}, {}, {}, {}, {}, {})",
+                css_matrix_num(a),
+                css_matrix_num(b),
+                css_matrix_num(c),
+                css_matrix_num(d),
+                css_matrix_num(e),
+                css_matrix_num(f),
+            ),
+            None => fns.iter().map(transform_function_to_css).collect::<Vec<_>>().join(" "),
+        },
+    }
+}
+
+/// matrix 分量数字串：`-0` 归 `0`（f64 相等比较覆盖）；Rust f64 Display 即最短
+/// 往返表示，与 JS `Number.prototype.toString`（Chromium matrix 分量格式）同形。
+fn css_matrix_num(v: f64) -> String {
+    let v = if v == 0.0 { 0.0 } else { v };
+    format!("{}", v)
+}
+
+/// 非有限分量钳 0（css-values-4 §10.10 transform 通道口径，见 [`transform_matrix_to_css`]）。
+fn finite_or_zero(v: f64) -> f64 {
+    if v.is_finite() { v } else { 0.0 }
+}
+
+/// 角度/轴分量 canonical 量化（k239 补面）：format_num 6 位有效往返。插值/动画
+/// 咨询串出同一条 canonical（`interpolate_transform_value` 经 [`transform_to_css`]
+/// format_num 输出），gCS matrix face 三角函数输入须对齐同一量化角——store 全精度
+/// 角与 consult 量化角差 ~0.004°，tan 在大角 sec²≈21 放大越 roundNumbers(2) 比较
+/// 边界（r2 电池 transf 12 P2F＝skewX/skewY 17.5rad 系：静态 tan(17.5rad) 与
+/// 升形 tan(1002.68deg) 分道）。非有限入参原样返（保持 [`finite_or_zero`] 0 化）。
+fn css_quant(v: f64) -> f64 {
+    if !v.is_finite() {
+        return v;
+    }
+    format_num(v, "").parse::<f64>().unwrap_or(v)
+}
+
+/// 函数列表 → 2D 矩阵乘积（行主序 `[a, b, c, d, e, f]`）。含真 3D 形返 None。
+///
+/// 各函数 2D 分解与渲染侧 `paint/transform.rs` 逐函数分解同口径（rotateX/rotateY
+/// 的轴投影、translate3d 丢 z、scale3d/scaleZ 的 2D 形）；`Rotate3d`/`Perspective`
+/// 渲染侧为恒等近似、无独立矩阵语义，返 None 回落。k239 起角度/轴分量经
+/// [`css_quant`] canonical 量化（口径见该函数）；`pub(crate)` 复用于
+/// animation/transform_interp 异种 2D matrix 插值回退。
+pub(crate) fn transform_list_matrix_2d(fns: &[TransformFunction]) -> Option<[f64; 6]> {
+    let (mut a, mut b, mut c, mut d, mut e, mut f) = (1.0_f64, 0.0, 0.0, 1.0, 0.0, 0.0);
+    for func in fns {
+        let (fa, fb, fc, fd, ftx, fty) = match func {
+            TransformFunction::Translate(dx, dy) => (1.0, 0.0, 0.0, 1.0, finite_or_zero(*dx), finite_or_zero(*dy)),
+            TransformFunction::TranslateMixed(tx, txp, ty, typ) => (
+                1.0,
+                0.0,
+                0.0,
+                1.0,
+                if *txp { 0.0 } else { finite_or_zero(*tx) },
+                if *typ { 0.0 } else { finite_or_zero(*ty) },
+            ),
+            TransformFunction::TranslateXMixed(tx, txp) => {
+                (1.0, 0.0, 0.0, 1.0, if *txp { 0.0 } else { finite_or_zero(*tx) }, 0.0)
+            }
+            TransformFunction::TranslateYMixed(ty, typ) => {
+                (1.0, 0.0, 0.0, 1.0, 0.0, if *typ { 0.0 } else { finite_or_zero(*ty) })
+            }
+            TransformFunction::TranslateX(dx) => (1.0, 0.0, 0.0, 1.0, finite_or_zero(*dx), 0.0),
+            TransformFunction::TranslateY(dy) => (1.0, 0.0, 0.0, 1.0, 0.0, finite_or_zero(*dy)),
+            TransformFunction::Rotate(deg) | TransformFunction::RotateZ(deg) => {
+                let rad = css_quant(finite_or_zero(*deg)).to_radians();
+                (rad.cos(), rad.sin(), -rad.sin(), rad.cos(), 0.0, 0.0)
+            }
+            TransformFunction::Scale(sx, sy) => {
+                let sy = sy.unwrap_or(*sx);
+                (finite_or_zero(*sx), 0.0, 0.0, finite_or_zero(sy), 0.0, 0.0)
+            }
+            TransformFunction::ScaleX(sx) => (finite_or_zero(*sx), 0.0, 0.0, 1.0, 0.0, 0.0),
+            TransformFunction::ScaleY(sy) => (1.0, 0.0, 0.0, finite_or_zero(*sy), 0.0, 0.0),
+            // scaleZ 的 2D 投影恒等（渲染侧 R3832 同口径）。
+            TransformFunction::ScaleZ(_) => (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
+            TransformFunction::Skew(ax, ay) => {
+                let tan_ax = css_quant(finite_or_zero(*ax)).to_radians().tan();
+                let tan_ay = ay
+                    .map(|v| css_quant(finite_or_zero(v)).to_radians().tan())
+                    .unwrap_or(0.0);
+                (1.0, tan_ay, tan_ax, 1.0, 0.0, 0.0)
+            }
+            // rotateX/rotateY 轴投影（渲染侧 R3833 同口径：rotX(θ) → scaleY 投影形）。
+            TransformFunction::RotateX(deg) => {
+                let cos = css_quant(finite_or_zero(*deg)).to_radians().cos();
+                (1.0, 0.0, 0.0, cos, 0.0, 0.0)
+            }
+            TransformFunction::RotateY(deg) => {
+                let cos = css_quant(finite_or_zero(*deg)).to_radians().cos();
+                (cos, 0.0, 0.0, 1.0, 0.0, 0.0)
+            }
+            TransformFunction::Translate3d(dx, dy, _) => (1.0, 0.0, 0.0, 1.0, finite_or_zero(*dx), finite_or_zero(*dy)),
+            TransformFunction::Scale3d(sx, sy, _) => (finite_or_zero(*sx), 0.0, 0.0, finite_or_zero(*sy), 0.0, 0.0),
+            TransformFunction::Matrix(ma, mb, mc, md, me, mf) => (
+                finite_or_zero(*ma),
+                finite_or_zero(*mb),
+                finite_or_zero(*mc),
+                finite_or_zero(*md),
+                finite_or_zero(*me),
+                finite_or_zero(*mf),
+            ),
+            // R5191：matrix3d 2D 投影形展开；真 3D 形投影失败回落。
+            TransformFunction::Matrix3d(m) => {
+                let (ma, mb, mc, md, me, mf) = crate::paint::transform::matrix3d_2d_projection(m)?;
+                (ma, mb, mc, md, me, mf)
+            }
+            TransformFunction::Rotate3d(_, _, _, _) | TransformFunction::Perspective(_) => return None,
+        };
+
+        // 矩阵右乘：current = current * func（与渲染侧乘序一致）。
+        let new_a = a * fa + c * fb;
+        let new_b = b * fa + d * fb;
+        let new_c = a * fc + c * fd;
+        let new_d = b * fc + d * fd;
+        let new_e = a * ftx + c * fty + e;
+        let new_f = b * ftx + d * fty + f;
+        a = new_a;
+        b = new_b;
+        c = new_c;
+        d = new_d;
+        e = new_e;
+        f = new_f;
+    }
+    Some([a, b, c, d, e, f])
 }
 
 /// transform：按 CSS Transforms L1/L2 计算值序列化为**函数列表**（none / 空格分隔函数）。
@@ -3759,11 +4527,14 @@ fn filter_function_to_css(f: &FilterComputedValue, element_color: &ColorValue) -
         F::Saturate(n) => format!("saturate({})", format_num(*n as f64, "")),
         F::Sepia(n) => format!("sepia({})", format_num(*n as f64, "")),
         F::DropShadow(x, y, blur, color) => format!(
+            // 计算值串化 color 前置（上游 Chrome 形：`drop-shadow(rgb(0, 128, 0)
+            // 100px 0px 0px)`，drop-shadow-currentcolor-inheritance 语料钉面；
+            // kc5r100 刀 β P07——旧序 color 尾置 random-computed 等值断言误红）。
             "drop-shadow({} {} {} {})",
+            color_to_css(&crate::resolve_color_current(color, element_color)),
             format_num(*x as f64, "px"),
             format_num(*y as f64, "px"),
             format_num(*blur as f64, "px"),
-            color_to_css(&crate::resolve_color_current(color, element_color)),
         ),
         // R4273：url() 引用原样回序列化（含前导 #）。
         F::Url(r) => format!("url({r})"),
@@ -3790,7 +4561,7 @@ fn backface_visibility_str(b: &BackfaceVisibilityValue) -> String {
 
 /// perspective：CSS Transforms 2 计算值。ZeroWeb 用 `Px(0.0)` 表示 initial 值 `none`
 ///（见 `default_impl.rs` / `apply` 的 `none→Px(0.0)`），real browser getComputedStyle 对
-/// perspective:none 返 `"none"`（对齐 [`max_size_to_css`] 的 INFINITY→none 模式）。
+/// perspective:none 返 `"none"`（对齐 [`sizing_length_to_css`] 的 INFINITY→none 模式）。
 fn perspective_to_css(lv: &LengthValue, font_size_px: f64) -> String {
     match lv {
         LengthValue::Px(v) if *v == 0.0 => "none".to_string(),
@@ -4431,6 +5202,12 @@ fn image_layer_list_to_css(
             // #valdef-light-dark-none）：透明图像序列化，区别于顶层 none。
             BackgroundImageComputedValue::TransparentImage => "image(rgba(0, 0, 0, 0))".to_string(),
             BackgroundImageComputedValue::Url(u) => format!("url(\"{u}\")"),
+            // css-values-5 §request-url-modifiers：计算值保留已知修饰符
+            //（字母序 canonical、未知丢弃、url 串恒引号形）——computed 页
+            // test_computed_value 读回等值断言。
+            BackgroundImageComputedValue::UrlWithModifiers(u, mods) => {
+                format!("url(\"{u}\"{})", zero_css_parser::canonical_url_modifier_list(mods))
+            }
             BackgroundImageComputedValue::Gradient(GradientValue::Linear(g)) => {
                 linear_gradient_to_css(g, element_color, font_size_px)
             }
@@ -4494,6 +5271,10 @@ fn image_set_option_to_css(
     use zero_css_parser::values::{BackgroundImageValue, GradientValue, ImageSetResolution};
     let mut out = match &*opt.image {
         BackgroundImageValue::Url(u) => format!("url(\"{u}\")"),
+        // css-values-5：image-set 槽带修饰符 url 同 canonical 口径（未知丢弃）
+        BackgroundImageValue::UrlWithModifiers(u, mods) => {
+            format!("url(\"{u}\"{})", zero_css_parser::canonical_url_modifier_list(mods))
+        }
         BackgroundImageValue::Gradient(GradientValue::Linear(g)) => {
             linear_gradient_to_css(g, element_color, font_size_px)
         }
@@ -4957,6 +5738,13 @@ fn opt_length_to_css(lv: &Option<LengthValue>, font_size_px: f64) -> String {
         None => "none".to_string(),
         Some(l) => length_to_css(l, font_size_px),
     }
+}
+
+/// contain-intrinsic 单轴 computed 序列化：auto 旗标回显 `auto <len>` 前缀
+///（css-sizing-4 §8，computed 值保留 auto 关键字）；None→"none"。
+fn cis_axis_to_css(lv: &Option<LengthValue>, auto: bool, font_size_px: f64) -> String {
+    let body = opt_length_to_css(lv, font_size_px);
+    if auto { format!("auto {body}") } else { body }
 }
 
 /// 把 `Option<String>`（grid-template-* / grid-auto-* 等存原始 specified 串的字段）序列化为 CSS：
@@ -5584,6 +6372,38 @@ fn word_break_to_css(w: &WordBreakValue) -> String {
     .to_string()
 }
 
+/// text-justify：CSS Text 4 §6 单值序列化。初值 auto。
+fn text_justify_to_css(v: &TextJustifyValue) -> String {
+    match v {
+        TextJustifyValue::Auto => "auto",
+        TextJustifyValue::None => "none",
+        TextJustifyValue::InterWord => "inter-word",
+        TextJustifyValue::InterCharacter => "inter-character",
+        TextJustifyValue::Distribute => "distribute",
+    }
+    .to_string()
+}
+
+/// hyphenate-limit-chars：CSS Text 4 §5.4 序列化——none/auto 关键字直通；
+/// 整数列表按书写序空格连接（computed value = specified，插值语料 oracle 形）。
+fn hyphenate_limit_chars_to_css(v: &HyphenateLimitCharsValue) -> String {
+    match v {
+        HyphenateLimitCharsValue::None => "none".to_string(),
+        HyphenateLimitCharsValue::Auto => "auto".to_string(),
+        HyphenateLimitCharsValue::Integers(list) => list.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(" "),
+    }
+}
+
+/// hyphenate-character：CSS Text 4 §5.5 序列化——auto 直通；<string> 按双引号
+/// 串再序列化（css-values-3 §7.1 serialize a string，复用 content/quotes 同款
+/// 转义通道）。初值 auto。
+fn hyphenate_character_to_css(v: &HyphenateCharacterValue) -> String {
+    match v {
+        HyphenateCharacterValue::Auto => "auto".to_string(),
+        HyphenateCharacterValue::Str(s) => css_string_to_css(s),
+    }
+}
+
 /// overflow-wrap：CSS Text `<overflow-wrap>` 单值序列化。初值 normal。
 fn overflow_wrap_to_css(w: &OverflowWrapValue) -> String {
     match w {
@@ -5594,7 +6414,8 @@ fn overflow_wrap_to_css(w: &OverflowWrapValue) -> String {
     .to_string()
 }
 
-/// hyphens：CSS Text 单值序列化。ZeroWeb 初值 None（diverge：CSS 规范初值 manual，Chromium 返 manual）。
+/// hyphens：CSS Text 单值序列化。初值 manual（css-text-4 §hyphens-property；
+/// 刀 M4-a 前为 None diverge）。<https://drafts.csswg.org/css-text-4/#hyphens-property>
 fn hyphens_to_css(h: &HyphensComputedValue) -> String {
     match h {
         HyphensComputedValue::None => "none",
@@ -5952,10 +6773,11 @@ mod computed_calc_serialize_tests {
     //! 语料驱动：calc-mix-serialize.tentative / calc-mix-computed.tentative
     //! （挂账 43F 桶 Tier 1 面；width used %-形挂 layout 桶不在本面）。
 
-    use super::{calc_computed_to_css, format_num, length_to_css};
+    use super::{aspect_ratio_str, calc_computed_to_css, filter_function_to_css, format_num, length_to_css};
     use zero_css_parser::values::{
         CalcExpr, CalcMixItem, CalcMixWeight, CalcOp, LengthValue, TreeCountingFn, UnaryMathOp,
     };
+    use zero_style_system::FilterComputedValue;
 
     fn px(v: f64) -> CalcExpr {
         CalcExpr::Length(LengthValue::Px(v))
@@ -6097,8 +6919,52 @@ mod computed_calc_serialize_tests {
             length_to_css(&calc(CalcExpr::Max(vec![add(px(96.0), pct(1.0))])), 16.0),
             "calc(1% + 96px)"
         );
-        // 多参含 % 不项化（fail-closed，语料无驱动）→ ''。
-        assert_eq!(length_to_css(&calc(CalcExpr::Min(vec![px(1.5), pct(10.0)])), 16.0), "");
+        // 多参含 % 不项化：MATHFN-LENPERC v3 起 min/max 形保留（css-values-4
+        // computed 期 % 不可解析的 math 表达式保形输出，语料无驱动）。
+        assert_eq!(
+            length_to_css(&calc(CalcExpr::Min(vec![px(1.5), pct(10.0)])), 16.0),
+            "min(1.5px, 10%)"
+        );
+    }
+
+    #[test]
+    fn min_max_args_serialize_without_calc_wrapper() {
+        // css-values-4 §10.8：min/max 实参为简化和串，无 calc() 壳（k237）。
+        // minmax-length-percent-serialize `min(10% + 30px, 5em + 5%)` computed
+        // = `min(10% + 30px, 5% + 80px)`（em 按 font 16px 绝对化、实参内 % 殿前
+        // 排序），包壳形 `min(calc(10% + 30px), …)` 为旧缺陷形。
+        assert_eq!(
+            length_to_css(
+                &calc(CalcExpr::Min(vec![add(pct(10.0), px(30.0)), add(em(5.0), pct(5.0))])),
+                16.0
+            ),
+            "min(10% + 30px, 5% + 80px)"
+        );
+        assert_eq!(
+            length_to_css(
+                &calc(CalcExpr::Max(vec![add(pct(10.0), px(30.0)), add(em(5.0), pct(5.0))])),
+                16.0
+            ),
+            "max(10% + 30px, 5% + 80px)"
+        );
+    }
+
+    #[test]
+    fn same_family_terms_merge_in_computed() {
+        // css-values-4 §10.7.1 同型项相加合并（k237）：单参 min/max 解包展开
+        // 后和项合并——calc(min(10% + 1px) + max(1em + 10%) + min(10% + 20px))
+        // = 30% + (1 + 16 + 20)px → `calc(30% + 37px)` 钉面。
+        let expr = add(
+            add(
+                CalcExpr::Min(vec![add(pct(10.0), px(1.0))]),
+                CalcExpr::Max(vec![add(em(1.0), pct(10.0))]),
+            ),
+            CalcExpr::Min(vec![add(pct(10.0), px(20.0))]),
+        );
+        assert_eq!(length_to_css(&calc(expr), 16.0), "calc(30% + 37px)");
+        // 零 px 项合并丢弃 / 零 % 项保留（既有语料锚在新组装下恒等）。
+        assert_eq!(length_to_css(&calc(add(pct(10.0), px(0.0))), 16.0), "10%");
+        assert_eq!(length_to_css(&calc(add(pct(0.0), px(10.0))), 16.0), "calc(0% + 10px)");
     }
 
     #[test]
@@ -6129,6 +6995,40 @@ mod computed_calc_serialize_tests {
         assert_eq!(format_num(16.0, "px"), "16px");
         assert_eq!(format_num(0.5, "%"), "0.5%");
         assert_eq!(format_num(0.0, "px"), "0px");
+    }
+
+    #[test]
+    fn aspect_ratio_str_component_and_merged_forms() {
+        // kc5r100 刀 β P06：解析声明分量原形保形串化（`3 / 9` 钉面；Chrome
+        // `16 / 9` 形，css-sizing-4 §serialize-a-ratio）；插值车道无分量回落
+        // `r / 1` 规范形（刀 FAM-F `0.25 / 1` 形不变）；None → `auto`。
+        assert_eq!(aspect_ratio_str(Some(3.0 / 9.0), Some((3.0, 9.0)), false), "3 / 9");
+        assert_eq!(aspect_ratio_str(Some(3.0 / 9.0), Some((3.0, 9.0)), true), "auto 3 / 9");
+        assert_eq!(aspect_ratio_str(Some(2.0), Some((2.0, 1.0)), false), "2 / 1");
+        // 合并值无分量（插值采样产物）→ 旧规范形零漂移。
+        assert_eq!(aspect_ratio_str(Some(0.25), None, false), "0.25 / 1");
+        assert_eq!(aspect_ratio_str(Some(1.5), None, true), "auto 1.5 / 1");
+        assert_eq!(aspect_ratio_str(None, None, true), "auto");
+        assert_eq!(aspect_ratio_str(None, None, false), "auto");
+        // 刀 k209（css-sizing-4 computed 值 + aspect-ratio-computed 语料 4F）：
+        // 零分量退化比 wh 槽保形串化（apply 侧 aspect_ratio=None 布局槽不进
+        // 本函数 ratio 参数——wh 首臂直接命中分量原形）。
+        assert_eq!(aspect_ratio_str(None, Some((0.0, 9.0)), false), "0 / 9");
+        assert_eq!(aspect_ratio_str(None, Some((16.0, 0.0)), false), "16 / 0");
+        assert_eq!(aspect_ratio_str(None, Some((0.0, 1.0)), true), "auto 0 / 1");
+    }
+
+    #[test]
+    fn drop_shadow_filter_color_first_serialization() {
+        // kc5r100 刀 β P07：计算值串化 color 前置（上游 Chrome 形，random-computed
+        // `drop-shadow(rgb(0, 0, 0) 3px 6px 9px)` 等值断言钉面）。
+        use zero_css_parser::values::ColorValue;
+        let f = FilterComputedValue::DropShadow(3.0, 6.0, 9.0, ColorValue::CurrentColor);
+        let element = ColorValue::Rgba(0, 0, 0, 255);
+        assert_eq!(
+            filter_function_to_css(&f, &element),
+            "drop-shadow(rgb(0, 0, 0) 3px 6px 9px)"
+        );
     }
 
     #[test]
@@ -6766,5 +7666,116 @@ mod rule_inset_gcs_serialization_tests {
         st.row_rule_inset_junction_start = px(10.0);
         st.row_rule_inset_junction_end = px(10.0);
         assert_eq!(serialize_computed_property(&st, "rule-inset"), "10px");
+    }
+}
+
+#[cfg(test)]
+mod k239_transform_matrix_gcs_tests {
+    //! k239 gCS transform matrix 串化钉面（wptfyi-css calc-angle-values /
+    //! calc-infinity-nan-computed helper oracle 形：matrix 壳分量 approx equals）。
+
+    use super::transform_matrix_to_css;
+    use zero_css_parser::values::TransformFunction;
+
+    #[test]
+    fn none_and_identity_and_translate() {
+        // none 恒等；translate(10px, 20px) 平移分量直入 e/f（WPT helper 页基础形）。
+        assert_eq!(
+            transform_matrix_to_css(&zero_css_parser::values::TransformValue::None),
+            "none"
+        );
+        let lst = |fs: Vec<TransformFunction>| zero_css_parser::values::TransformValue::List(fs);
+        assert_eq!(
+            transform_matrix_to_css(&lst(vec![TransformFunction::Translate(10.0, 20.0)])),
+            "matrix(1, 0, 0, 1, 10, 20)"
+        );
+        // rotate(0deg) = 单位旋转。
+        assert_eq!(
+            transform_matrix_to_css(&lst(vec![TransformFunction::Rotate(0.0)])),
+            "matrix(1, 0, 0, 1, 0, 0)"
+        );
+    }
+
+    #[test]
+    fn skew_angle_canonical_quantized_matrix_face() {
+        // k239 补面：matrix face 三角输入经 css_quant（format_num 6 位往返）与
+        // 插值咨询串同角——store 全精度角 1002.6761414789406°（skewX(17.5rad) 经
+        // 57.29577951308232 转 deg）与 consult 量化角 1002.68° 在 tan/sec²≈21 放大
+        // 下差 1.4e-3 越 roundNumbers(2) 比较边界（r2 电池 transf skew 12 P2F 根因：
+        // 静态 tan(17.5rad)=-4.445981 vs 升形 tan(1002.68deg)=-4.444583）。
+        let tv = zero_css_parser::values::parse_transform("skew(1002.6761414789406deg)").expect("parse deg");
+        let fns = match &tv {
+            zero_css_parser::values::TransformValue::List(f) => f.as_slice(),
+            _ => unreachable!("skew parses to list"),
+        };
+        let m = super::transform_list_matrix_2d(fns).expect("2d");
+        let expect_c = (1002.68f64).to_radians().tan();
+        assert_eq!(m[2], expect_c, "c = tan(quantized canonical deg)");
+        let tv2 = zero_css_parser::values::parse_transform("skewX(17.5rad)").expect("parse rad");
+        let fns2 = match &tv2 {
+            zero_css_parser::values::TransformValue::List(f) => f.as_slice(),
+            _ => unreachable!("skewX parses to list"),
+        };
+        let m2 = super::transform_list_matrix_2d(fns2).expect("2d rad");
+        assert_eq!(m2[2], expect_c, "rad 声明量化后同角同 tan");
+    }
+
+    #[test]
+    fn rotate_quarter_precision_and_scale() {
+        // rotate(90deg)：cos/sin f64 误差在 1e-16 量级（helper epsilon 1e-4 面内）。
+        let lst = |fs: Vec<TransformFunction>| zero_css_parser::values::TransformValue::List(fs);
+        let s = transform_matrix_to_css(&lst(vec![TransformFunction::Rotate(90.0)]));
+        let inner = s
+            .strip_prefix("matrix(")
+            .and_then(|r| r.strip_suffix(')'))
+            .expect("matrix shell");
+        let parts: Vec<f64> = inner.split(", ").map(|p| p.parse::<f64>().expect("number")).collect();
+        assert_eq!(parts.len(), 6);
+        assert!((parts[0] - 0.0).abs() < 1e-12, "a={}", parts[0]);
+        assert!((parts[1] - 1.0).abs() < 1e-12, "b={}", parts[1]);
+        assert!((parts[2] + 1.0).abs() < 1e-12, "c={}", parts[2]);
+        assert!((parts[3] - 0.0).abs() < 1e-12, "d={}", parts[3]);
+        // rotate(45deg) 后接 translate(5px, 0)：乘序 current*func——平移随旋转转。
+        let s = transform_matrix_to_css(&lst(vec![
+            TransformFunction::Rotate(45.0),
+            TransformFunction::Translate(5.0, 0.0),
+        ]));
+        let inner = s
+            .strip_prefix("matrix(")
+            .and_then(|r| r.strip_suffix(')'))
+            .expect("shell");
+        let p: Vec<f64> = inner.split(", ").map(|x| x.parse::<f64>().unwrap()).collect();
+        assert!(
+            (p[4] - 5.0_f64 * (std::f64::consts::FRAC_1_SQRT_2)).abs() < 1e-12,
+            "e={}",
+            p[4]
+        );
+        assert!(
+            (p[5] - 5.0_f64 * (std::f64::consts::FRAC_1_SQRT_2)).abs() < 1e-12,
+            "f={}",
+            p[5]
+        );
+    }
+
+    #[test]
+    fn nonfinite_angle_clamps_to_zero_and_pct_translate_zero() {
+        // css-values-4 §10.10 transform 非有限钳 0：rotate(∞deg) == rotate(0deg)
+        //（calc-infinity-nan-computed oracle）；% translate computed 级不解析 → 0。
+        let lst = |fs: Vec<TransformFunction>| zero_css_parser::values::TransformValue::List(fs);
+        assert_eq!(
+            transform_matrix_to_css(&lst(vec![TransformFunction::Rotate(f64::INFINITY)])),
+            "matrix(1, 0, 0, 1, 0, 0)"
+        );
+        assert_eq!(
+            transform_matrix_to_css(&lst(vec![TransformFunction::Rotate(f64::NAN)])),
+            "matrix(1, 0, 0, 1, 0, 0)"
+        );
+        assert_eq!(
+            transform_matrix_to_css(&lst(vec![TransformFunction::TranslateMixed(50.0, true, 0.0, false)])),
+            "matrix(1, 0, 0, 1, 0, 0)"
+        );
+        // 真 3D 形回落函数列表（维持既有行为）。
+        let s = transform_matrix_to_css(&lst(vec![TransformFunction::Rotate3d(1.0, 0.0, 0.0, 45.0)]));
+        assert_eq!(s, "rotate3d(1, 0, 0, 45deg)");
     }
 }

@@ -448,6 +448,126 @@ fn tail_iah_pending(
     })
 }
 
+// 刀121（wptfyi-dom s10k141 翻转窗，2026-12-02）：SIH pending 存在性判定的增量
+// 扫描状态——与 [`TAIL_IAH_SCAN`] 同构（同代内队列只增不减、applied 只推进），
+// 谓词换 `SetInnerHtml` 计数。查询回调以「队列 pending 尾存在 SIH」为 stale 过滤
+// 门（见 [`pending_sih_stale_ids`]）：无 SIH 窗口走零扫描快路径，全语料零额外成本。
+thread_local! {
+    static TAIL_SIH_SCAN:
+        RefCell<Option<(Arc<std::sync::Mutex<Vec<DomMutation>>>, usize, usize, usize, usize)>> =
+        const { RefCell::new(None) };
+}
+
+/// 刀121 stale 过滤门谓词：pending 尾 `[applied..count)` 存在 `SetInnerHtml`。
+/// 扫描结构与摊销语义同 [`tail_iah_pending`]（同区间同谓词，仅换谓词与返回方向）；
+/// 调用方须已持有队列锁。
+fn tail_sih_present(
+    mutations: &Arc<std::sync::Mutex<Vec<DomMutation>>>,
+    guard: &[DomMutation],
+    drain_gen: usize,
+    applied: usize,
+    count: usize,
+) -> bool {
+    TAIL_SIH_SCAN.with(|slot| {
+        let mut st = slot.borrow_mut();
+        let valid = st.as_ref().is_some_and(|(arc, dgen, lo, hi, _)| {
+            Arc::ptr_eq(arc, mutations) && *dgen == drain_gen && *lo <= applied && *hi <= guard.len()
+        });
+        if !valid {
+            *st = Some((Arc::clone(mutations), drain_gen, applied, applied, 0));
+        }
+        let (_, _, lo, hi, sih) = st.as_mut().expect("tracker set above");
+        // 左侧：applied 推进——剔除 `[lo..applied)` 段计数（一次性补扫，摊销 O(1)）。
+        if applied > *lo {
+            let drop = guard[*lo..applied]
+                .iter()
+                .filter(|m| matches!(**m, DomMutation::SetInnerHtml { .. }))
+                .count();
+            *sih -= drop.min(*sih);
+            *lo = applied;
+        }
+        // 右侧：队列增长——增量并入新段。
+        if count > *hi {
+            let add = guard[*hi..count]
+                .iter()
+                .filter(|m| matches!(**m, DomMutation::SetInnerHtml { .. }))
+                .count();
+            *sih += add;
+            *hi = count;
+        }
+        *sih > 0
+    })
+}
+
+/// 刀121：pending SIH 窗口旧子树的 stale 节点 id 集——**仅** `__zw_query_match_sih`/
+/// `__zw_query_all_sih` 变体回调的命中过滤面（刀121b 分派门：shim setter 旗标
+/// `__zwSihLocalView` on 才启用，页面可见 qS/qSA 两出口；其余读点零变化）。
+///
+/// 机制（翻转窗定谳，zz-k121a-qsroute-probe 52 dump 实证）：`innerHTML=` 写入以
+/// [`DomMutation::SetInnerHtml`] 入 journal，apply 在脚本批间落地；窗口内
+/// [`with_query_view_doc`] 的 `live_ok` 谓词只数 InsertAdjacentHtml、R57 重放面同样
+/// 排除 SIH（R3029 removedNodes 读旧子语义依赖该排除）→ 查询直读 apply 前旧树：
+/// qS 命中**上一代**子树（第 3/4/5 轮 trap 翻转、qSA 新旧双计 form0=2）。本函数在
+/// 服务 doc（live 或视图）内解析每个 pending SIH 的目标，把其**现存子树全体元素**
+/// 标 stale；查询命中点 ∈ 集即剔除 → host 返回 miss → shim pending plain 臂
+///（R51c/R145/R3902b）以本地解析视图回退——与页面 innerHTML 本地视图同代同身份
+///（k120 plain face 提交管线直达）。新子不在 host 视图内（本函数不物化 SIH），
+/// 故残余命中只可能来自 SIH 目标子树之外的 live 真实元素——canonical 选择器
+/// 下游可解析性不变。
+///
+/// 边界保持：定位读通道（`_realTag`/`__zw_get_tag`/`__zw_get_attr`/tagged 批量
+/// 枚举）不过滤（R3029 removedNodes.tagName 读旧子）；`Remove`/`SetOuterHtml`
+/// 不入集（R47 remove 后 querySelector 仍命中；FIXME(k121): SetOuterHtml 旧体
+/// 过滤待挂账）；apply 落地后游标推进 → 窗口空 → 既有语义逐位恢复。
+/// https://dom.spec.whatwg.org/#dom-parentnode-innerhtml
+fn pending_sih_stale_ids(doc: &zero_dom::Document, mutations: &Arc<std::sync::Mutex<Vec<DomMutation>>>) -> Vec<u64> {
+    let mut out = Vec::new();
+    // R342 同窗竞防（与 [`with_query_view_doc`] 头部同型）：count 与本锁之间队列
+    // 可能被旁路清零——len < count 即窗口失义，空集返回（过滤降级为不过滤，正确性
+    // 安全：apply 落地后查询本就应直读 live）。
+    let count = mutations.lock().unwrap_or_else(|e| e.into_inner()).len();
+    if count == 0 {
+        return out;
+    }
+    let applied = MUT_APPLIED_CURSOR.with(|cursor| cursor.get()).min(count);
+    {
+        let g = mutations.lock().unwrap_or_else(|e| e.into_inner());
+        if g.len() < count {
+            return out;
+        }
+        let drain_gen = MUT_DRAIN_GEN.load(std::sync::atomic::Ordering::Relaxed);
+        if !tail_sih_present(mutations, &g, drain_gen, applied, count) {
+            return out;
+        }
+    }
+    let g = mutations.lock().unwrap_or_else(|e| e.into_inner());
+    let end = count.min(g.len());
+    let start = applied.min(end);
+    for m in &g[start..end] {
+        if let DomMutation::SetInnerHtml { selector, .. } = m {
+            // SIH 目标解析失败（目标自身被更早窗口移除等）→ 跳过该条；shim 本地
+            // latest-wins 视图兜底语义不受影响。journal 选择器为 unique_selector
+            // 生成面（在快照内唯一定位），首命中即目标。
+            if let Some(t) = doc.query_selector(doc.root(), selector) {
+                collect_stale_subtree_ids(doc, t, &mut out);
+            }
+        }
+    }
+    out
+}
+
+/// 刀121：`node` 现存子树的全部元素 id（不含 node 本体——`innerHTML=` 替换的是
+/// 子代，目标容器自身对 `#container` 形态查询仍有效命中）。命中过滤只需
+/// 「命中点 ∈ 集」单查：子树内每个元素都已入集，无须祖先链上行。
+fn collect_stale_subtree_ids(doc: &zero_dom::Document, node: zero_dom::NodeId, out: &mut Vec<u64>) {
+    for c in doc.child_nodes(node) {
+        if matches!(doc.get(c).map(|n| &n.kind), Some(zero_dom::NodeKind::Element(_))) {
+            out.push(crate::hit_test::node_id_to_u64(c));
+        }
+        collect_stale_subtree_ids(doc, c, out);
+    }
+}
+
 /// 测试播种（part94 stale 臂钉专用，t-p126 返修 DEF-1/DEF-2）：向 [`QUERY_REPARSE`]
 /// 入账一次指定成本的解析——`window_spent` 一击穿透预算且 `backoff = cost`（封顶
 /// 4s），使窗口内后续 `decide` 稳定返回 `Stale`；仅测试构建可见。
@@ -791,21 +911,21 @@ pub fn register_dom_callbacks(
             // offsetWidth/offsetLeft/gBCR 全体读到写前几何（css-anchor-position
             // position-area 族 ~190F 根因：write→read 同 turn，drain 只在 execute_script
             // 尾）。miss 回落快照旧行为（零回归）。
-            // 门控收窄：pending 区间须全为 inline style 族变更（
-            // [`DomMutation::is_inline_style_family`]）——类/textContent/结构性变更
-            // 下现算视图等值性无实证（真态缺口在册：writing-mode 组合 anchor 不变式
-            // ~864F、position-try fallback 状态机 ~131F，探针 zz-g36probe-wm001-drain
-            // 证基线该群全为陈旧读伪通过），门关闭回落快照旧行为不扩大暴露面；
-            // position-area 语料写形（`style.positionArea = v`）为纯 style 族放行。
+            // k229：门全开——pending 窗口非空即走视图现算（族别限制撤除）。沿革：
+            // s423 原门收窄 inline style 族（等值性当时无实证，保守不扩大暴露面）；
+            // k229 判别链实证逐级放宽——attr 族（classList/dataset 收敛 SetAttr/
+            // RemoveAttr 变体，k229-arm-probe：纯 class 窗读链全 50）仍被
+            // checkLayout 页真形关死（`cloneNode(true)`＋`after()` 结构变更与
+            // class/dataset 混窗——011 script 序 clone → class → dataset → after
+            // → 读）。全开依据：视图重放走与 drain **同一权威 applier**
+            // （`apply_dom_mutations_full`，bug 同源非近似），D2 无门臂全族重放
+            // 生产先例在册（insets 语料动态元素群）；窗口空（drain 后）回落快照
+            // 旧行为零扰动。P2F 风险（重放失配页伪翻）交电池账本仲裁。
             // len 直读免大队列 clone——仅 pending 窗口内才 clone 重放。
             // https://drafts.csswg.org/cssom-view/#ref-for-getboundingclientrect
             let style_version = rs_mut.lock().map(|l| l.len()).unwrap_or(0);
             let applied_cursor = MUT_APPLIED_CURSOR.with(|cursor| cursor.get()).min(style_version);
-            let style_family_only = style_version > applied_cursor
-                && rs_mut
-                    .lock()
-                    .map(|l| l[applied_cursor..].iter().all(DomMutation::is_inline_style_family))
-                    .unwrap_or(false);
+            let style_family_only = style_version > applied_cursor;
             if style_family_only
                 && let Some((x, y, w, h)) = super::computed_style_cache::pending_view_selector_rect(
                     &rs_html.lock().unwrap_or_else(|e| e.into_inner()).clone(),
@@ -837,15 +957,47 @@ pub fn register_dom_callbacks(
                     });
                     match hit {
                         Some(id) => id,
-                        None => return String::new(),
+                        None => {
+                            // D2（CSSOM-INSETS-USEDECHO 刀，2026-11-22）：双路径解析
+                            // 皆 miss + pending 窗口 → handle 视图现算 rect（
+                            // [`computed_style_cache::pending_view_selector_rect`]，不
+                            // 带 style_family_only 门）。本臂只服务「无处解析」人群——
+                            // 动态构建元素（insets 语料页面 DOM 全为 createElement 产
+                            // 物）渲染快照/live doc/查询视图皆无从承载，旧行为空串 →
+                            // shim 本地 definite 兜底/0；快照在册元素（含
+                            // css-anchor-position 陈旧读伪通过群）走上方命中面/既有
+                            // s423 门，零扰动。img 面由 [`pending_view_selector_rect`]
+                            // 内 s437 排除（s284 雷区保形）；drain 后窗口门关闭回落空
+                            // 串旧行为。
+                            // https://drafts.csswg.org/cssom-view/#ref-for-getboundingclientrect
+                            let style_version = rs_mut.lock().map(|l| l.len()).unwrap_or(0);
+                            let applied_cursor = MUT_APPLIED_CURSOR.with(|cursor| cursor.get()).min(style_version);
+                            if style_version > applied_cursor
+                                && let Some((x, y, w, h)) = super::computed_style_cache::pending_view_selector_rect(
+                                    &rs_html.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                                    MUT_DRAIN_GEN.load(Ordering::Relaxed),
+                                    style_version,
+                                    DOM_VIEW_GEN.load(Ordering::Relaxed),
+                                    applied_cursor,
+                                    sel,
+                                    || rs_mut.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                                )
+                            {
+                                return format!("{x},{y},{w},{h}");
+                            }
+                            return String::new();
+                        }
                     }
                 }
             };
-            let map = rect_snapshot.lock().unwrap_or_else(|e| e.into_inner());
-            match map.get(&node_id) {
-                Some((x, y, w, h)) => format!("{x},{y},{w},{h}"),
-                None => String::new(),
+            let snap_hit = {
+                let map = rect_snapshot.lock().unwrap_or_else(|e| e.into_inner());
+                map.get(&node_id).map(|(x, y, w, h)| format!("{x},{y},{w},{h}"))
+            };
+            if let Some(out) = snap_hit {
+                return out;
             }
+            String::new()
         }),
     );
 
@@ -923,6 +1075,30 @@ pub fn register_dom_callbacks(
         }),
     );
 
+    // 刀121b（wptfyi-dom s10k141 续）：SIH stale 过滤**变体**回调。刀121 曾把过
+    // 滤直接接进 `__zw_query_match`，r155 红测定谳其价值前提是「新代可回退」：
+    // plain SetInnerHtml 生产方＝setter/replaceChildren 管道（恒登记 `_ihAdded`/
+    // `_zwSelPendingParent` 本地视图），journal 直接埋入的宿主 harness 态无回退
+    // 面，过滤造「活元素不可查询」洞。shim 侧按 setter 旗标 `__zwSihLocalView`
+    // 分派（part06 document.querySelector/querySelectorAll 注记）——本回调只在
+    // 旗标 on 时被调用；`__zw_query_match` 本体与内部调用方（canonical 解析/
+    // TreeWalker body 解析/枚举面）恒原语义零变化。
+    let html = Arc::clone(dom_html);
+    let m = Arc::clone(mutations);
+    sandbox.register_callback(
+        "__zw_query_match_sih",
+        Box::new(move |args| {
+            let sel = args.first().map(String::from).unwrap_or_default();
+            with_query_view_doc(&html, &m, |doc, served_stale| {
+                let ctx = uniq_sel_ctx(&html, &m, doc, served_stale);
+                // 刀121：SIH pending 窗口旧子树 stale 过滤（见
+                // [`pending_sih_stale_ids`]）——空集快路径与既有通道逐位一致。
+                let stale = pending_sih_stale_ids(doc, &m);
+                query_match_selector_doc_cached_sih(doc, ctx, &sel, &stale)
+            })
+        }),
+    );
+
     // d63 刀（wptfyi-editing）：D3 caret 重锚域 fresh 查询通道——跳过粘性 canonical
     // memo 直接重算（见 [`query_match_selector_doc_fresh`]）。页面可见 querySelector
     // 仍走 `__zw_query_match`（粘性身份域零变化）。
@@ -947,6 +1123,22 @@ pub fn register_dom_callbacks(
             with_query_view_doc(&html, &m, |doc, served_stale| {
                 let ctx = uniq_sel_ctx(&html, &m, doc, served_stale);
                 query_all_selector_list_doc_cached(doc, ctx, &sel)
+            })
+        }),
+    );
+
+    // 刀121b：同 [`__zw_query_match_sih`] 的 qSA 过滤变体（消「新旧双计」形态；
+    // 分派门同 part06 注记）。
+    let html = Arc::clone(dom_html);
+    let m = Arc::clone(mutations);
+    sandbox.register_callback(
+        "__zw_query_all_sih",
+        Box::new(move |args| {
+            let sel = args.first().map(String::from).unwrap_or_default();
+            with_query_view_doc(&html, &m, |doc, served_stale| {
+                let ctx = uniq_sel_ctx(&html, &m, doc, served_stale);
+                let stale = pending_sih_stale_ids(doc, &m);
+                query_all_selector_list_doc_cached_sih(doc, ctx, &sel, &stale)
             })
         }),
     );
@@ -1139,7 +1331,9 @@ pub fn register_dom_callbacks(
     // 深臂数据源，消旧浅路径每元素两次全文档重解析的 O(元素数 × 文档大小) 二次
     // 建树。arg[1] elem_sel 定位取子（HTML ns 全文档解析）；arg[2] ctx_ns /
     // arg[3] scripting（'0' = inert）语义与 `__zw_parse_html_child_nodes` 相同。
-    // 条目形态 `deep_entry_json`（template contents 内联为 children）。
+    // arg[4] ctx_tag（宿主元素 local name，s10k60 innerHTML 视图同 context 面）
+    // 有值时走真实 context 片段解析。条目形态 `deep_entry_json`（template
+    // contents 内联为 children）。
     sandbox.register_callback(
         "__zw_parse_html_subtree",
         Box::new(|args: &[String]| -> String {
@@ -1147,7 +1341,8 @@ pub fn register_dom_callbacks(
             let sel = args.get(1).map(String::as_str).unwrap_or("");
             let ctx_ns = args.get(2).map(String::as_str).filter(|s| !s.is_empty());
             let scripting = args.get(3).map(|s| s != "0").unwrap_or(true);
-            parse_html_subtree_deep_json(html, sel, ctx_ns, scripting)
+            let ctx_tag = args.get(4).map(String::as_str).filter(|s| !s.is_empty());
+            parse_html_subtree_deep_json(html, sel, ctx_ns, scripting, ctx_tag)
         }),
     );
 
@@ -1164,6 +1359,20 @@ pub fn register_dom_callbacks(
             let scripting = args.get(3).map(|s| s != "0").unwrap_or(true);
             let ctx_tag = args.get(4).map(String::as_str).filter(|s| !s.is_empty());
             parse_html_subtree_deep_json_unsafe(html, sel, ctx_ns, ctx_tag, scripting)
+        }),
+    );
+
+    // k120（wptfyi-html，2026-12-02）：文档级深 JSON——iframe text/html 载荷的
+    // 文档级树构建（DOCTYPE + 文档层子；html5lib url-flavor serializeTree 数据源，
+    // body 寻址的 `__zw_parse_html_subtree` 不含 DOCTYPE/文档层形态）。条目形态 =
+    // deep_entry_json + 文档级 `k:"D"` DOCTYPE 条目。arg[1] scripting（'0' = inert）
+    // 语义同 `__zw_parse_html_subtree`。
+    sandbox.register_callback(
+        "__zw_parse_html_document_deep",
+        Box::new(|args: &[String]| -> String {
+            let html = args.first().map(String::as_str).unwrap_or("");
+            let scripting = args.get(1).map(|s| s != "0").unwrap_or(true);
+            parse_html_document_deep_json(html, scripting)
         }),
     );
 
@@ -1903,13 +2112,67 @@ pub fn register_dom_callbacks(
 
     // `CSSStyleSheet.cssRules` 读（R2808）——解析 `<style>` 元素文本 → StyleRule 序列化为
     // `\x1f`（规则间）/`\x1e`（selectorText·cssText）wire。供 shim document.styleSheets[].cssRules。
+    // k147（css-mixins function-invalidation『Prepending a rule』）：wire 读面 pending 变更
+    // 叠加——flushToOwner/cleanup 的写（SetText、createElement+replaceChild 结构换元）drain
+    // 前不入快照，冷缓存 cssRules 读拿到旧元素文本 → flush 混入陈旧规则 → 同名 @function
+    // collect 后扫胜（css-mixins-1 §2.1.1）裁决翻转。队列空零开销走原快照路径；非空走
+    // [`query_style_text_from_pending_mutations`]（apply 按批序消费；叠加后元素不存在回落
+    // 快照——只修「在但文本陈旧」，移除面语义不变）。
     let html = Arc::clone(dom_html);
+    let mwire = Arc::clone(mutations);
     sandbox.register_callback(
         "__zw_style_rules",
         Box::new(move |args| {
             let sel = args.first().map(String::from).unwrap_or_default();
+            let list = mwire.lock().unwrap_or_else(|e| e.into_inner());
+            if list.is_empty() {
+                drop(list);
+                let snap = html.lock().unwrap_or_else(|e| e.into_inner());
+                return style_rules_wire(&snap, &sel);
+            }
             let snap = html.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(text) = query_style_text_from_pending_mutations(&snap, &list, &sel) {
+                return style_rules_text(&text);
+            }
             style_rules_wire(&snap, &sel)
+        }),
+    );
+
+    // k147：sheet client cache 失效谓词（shim getRules 暖缓存校验）——pending 变更
+    // apply 后会改写本 selector 元素文本（flush SetText / cleanup 结构换元）或结构
+    // 类变异在场（元素换代，文本恒等时文本差分看不到——diag6/probe5『Deleting a
+    // rule』实证）时返 '1'，shim 据此弃缓存重建（`__zw_style_rules` 读面 pending
+    // 叠加保文本新鲜）。病灶：id 全局绑定按换代快照（NPO backing drain 换代刷新），
+    // cleanup replaceChild 后 bare id 仍绑旧元素 wrapper → 同一 sheet 对象暖缓存
+    // 短路（`if (rulesCache) return`）→ flushToOwner 按混入陈旧规则的缓存重建文本
+    // → 同名 @function 后扫胜裁决翻转（css-mixins-1 §2.1.1）。队列空/'0' 恒快路径，
+    // 既有行为零变化。
+    // k148（css-mixins function-invalidation『Deleting a rule』）：**applied 漂移臂**
+    // ——drain 后（gen bump）队列恒空，pending/结构双臂恒 '0'，而暖缓存内容（t2/t3
+    // 的 CSSOM 写累积）≠ 快照当代元素（cleanup replaceChild 同 id 换元后快照＝原文）
+    // → deleteRule 作用错代规则集（rules.n=2 删 0 剩 10px 实证）。shim 携**活缓存现
+    // 序列化**（arg[1]，flushToOwner 同式 filter+join——构建期 wire 戳在 insertRule
+    // 改缓存后≠缓存现态，判据页 t3 假阴性实证）作比对基准：host 双侧 canonical 化
+    // 后 wire 比对，恒等 ⇔ 缓存内容即当前元素内容（同文本换元构造性同 wire＝无需
+    // 失效），漂移即弃缓存重建。gen 门在 shim 侧（代际未变零回调 parse——R-baidu2
+    // 重解析风暴预算守卫同口径）。
+    let html = Arc::clone(dom_html);
+    let mstale = Arc::clone(mutations);
+    sandbox.register_callback(
+        "__zw_style_rules_stale",
+        Box::new(move |args| {
+            let sel = args.first().map(String::from).unwrap_or_default();
+            let cache_text = args.get(1).filter(|s| !s.is_empty());
+            let list = mstale.lock().unwrap_or_else(|e| e.into_inner());
+            if list.is_empty() && cache_text.is_none() {
+                return "0".into();
+            }
+            let snap = html.lock().unwrap_or_else(|e| e.into_inner());
+            if style_rules_stale_for(&snap, &list, &sel, cache_text.map(|s| s.as_str())) {
+                "1".into()
+            } else {
+                "0".into()
+            }
         }),
     );
 
@@ -2335,6 +2598,7 @@ pub fn register_dom_callbacks(
     // apply 中 no-op，applied view 同样稳定），本回调先 consult 变更列表（同批 setAttribute/removeAttribute
     // 在 render apply 前不入快照），命中 SetAttr→新值 / RemoveAttr→空串（absent）；无命中回落 **applied view**
     //（R57 FV M3：同批插入元素的结构属性可见）。闭合 removeAttribute 后 getAttribute 仍返旧值的 stale gap（R2993）。
+    // OP-139：热路径经 [`resolved_attr_lw`] 共享备忘（TAG_MEMO 同键族），override/快查语义不变。
     let html = Arc::clone(dom_html);
     let m = Arc::clone(mutations);
     sandbox.register_callback(
@@ -2343,12 +2607,7 @@ pub fn register_dom_callbacks(
             if args.len() < 2 {
                 return String::new();
             }
-            let list = m.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(ov) = sel_attr_override(&list, &args[0], &args[1]) {
-                return ov.unwrap_or_default();
-            }
-            drop(list);
-            with_query_view_doc(&html, &m, |doc, _| query_attr_from_html_doc(doc, &args[0], &args[1]))
+            resolved_attr_lw(&html, &m, &args[0], &args[1]).unwrap_or_default()
         }),
     );
 
@@ -2535,10 +2794,31 @@ pub fn register_dom_callbacks(
             }
             let sel = &args[0];
             let prop = &args[1];
+            // kc5r105 刀 ε gen2：第三参 `'floor'`＝CSM 通道 floor 截断形（part10
+            // computedStyleMap width/height 面直呼；gCS 串通道两参恒 half-down 形，
+            // 双通道双形语义见 computed_style_cache::used_size_from_border_box 尾注）。
+            let floor_form = args.get(2).map(|s| s == "floor").unwrap_or(false);
+            // k133（CSSOM-1 §dom-window-getcomputedstyle 第二参透传）：第三参伪元素形
+            // 与 kc5r105 'floor' 形互斥双语义分派。命中名单 → 读取 originating
+            // element 伪元素存储槽投影（serialize_pseudo_element_property），其余伪
+            // 元素不透传，保持本体回落行为。k134 起与 handle 通道同归一同名单。
+            // k133 第三参伪元素归一；k136 扩面：first-line/first-letter 存储槽 +
+            // 异种槽表（backdrop/details-content/file-selector-button/grammar-error/
+            // highlight(name)/search-text/spelling-error/target-text）＋highlight()
+            // 实参归一——归一逻辑单点在
+            // [`super::computed_style::normalize_pseudo_element_arg`]（两通道同口径）。
+            let pseudo_elt = args
+                .get(2)
+                .map(|s| s.as_str())
+                .and_then(super::computed_style::normalize_pseudo_element_arg);
             // M2-S2a：动画查询覆盖先于级联与缓存（整体替代——与 compositor「干净基线上
             // 采样」镜像，RFC §2.1）。命中即返回采样值（动画属性零底层计算）；未命中
-            // （flag 关 / 属性未导出）回落既有级联路径零干扰。
-            if let Some(value) = super::computed_style_cache::query_style_override(sel, prop) {
+            // （flag 关 / 属性未导出）回落既有级联路径零干扰。k178：伪元素读形跳过
+            //（伪样式不参与宿主动画采样导出——k134 handle 通道同口径，伪元素投影
+            // 先于元素级通道）。
+            if pseudo_elt.is_none()
+                && let Some(value) = super::computed_style_cache::query_style_override(sel, prop)
+            {
                 return value;
             }
             let snap = html.lock().unwrap_or_else(|e| e.into_inner());
@@ -2589,28 +2869,164 @@ pub fn register_dom_callbacks(
             // 同 selector 命中 → 直接 serialize（O(1)）——g19：带 populate 时缓存的
             // sibling 位（同元素多次查询逐次带 ctx，tree-counting 叶不 fail-soft）。
             if let Some((style, sibling)) = map.get(sel) {
+                // k178（CSSOM-1 §dom-window-getcomputedstyle 第二参）：伪元素读形
+                // 先于动画/echo 元素级通道投影——伪样式不参与 WAAPI/transition/
+                // CSSA 咨询、used-value echo、min-auto、insets、grid resolved 等
+                // 元素级通道（k134 handle 通道同口径，其投影位在 consult 前实证）。
+                // 此前投影位在 echo 门后：伪元素 width/height 读形被宿主 used
+                // echo 拦截恒返宿主 rect 值（勘形四探针实证 `::before` height
+                // 恒宿主 used 0px 而 display 落投影 'block'——门序违本通道
+                // k133 注释声明口径）。伪元素无布局 rect（view 通道无伪盒），
+                // 槽计算值串化即正确投影。
+                // https://drafts.csswg.org/cssom-1/#dom-window-getcomputedstyle
+                if let Some(pseudo) = &pseudo_elt {
+                    return serialize_pseudo_element_property(style, pseudo, prop, *sibling).unwrap_or_default();
+                }
                 // WAAPI JS 动画注册表咨询（wptfyi-css 动画值进 gCS 刀，2026-11-15）
                 // ——命中返回插值覆盖值（缓存基样式零污染）；表空 O(1) None 落
                 // 既有级联序列化零干扰。位置同 M2-S2a query_style_override 镜像：
-                // 动画值整体替代该属性，不与底层级联混合。
-                if let Some(v) = super::js_anim_registry::query_override_for_sel(sel, prop, style, *sibling) {
+                // 动画值整体替代该属性，不与底层级联混合。KC-5-r5 K-fold：命中串
+                // 为折叠集关键字 ∩ width/height → 假想值折叠 used px（序不变，
+                // 折叠 None 回落下方 echo 静态通道）。
+                // k180 端点对折叠（r74 K-FOLD-EXIT，selector 通道前置）：三 lane
+                // 端点对 → 域门 → 双端布局折叠 px lerp；开区间中点值归本臂，
+                // 端点钳（t≤0/t≥1 单值链 raw calc-size 串）由下方单值 post-fold
+                // 折叠域臂承责。域外/折叠 None 回落单值链零漂移。
+                let pair_px = super::computed_style_cache::fold_sizing_pair_for_selector(
+                    sel,
+                    prop,
+                    style,
+                    snap.as_str(),
+                    doc_drain_gen,
+                    style_version,
+                    || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                );
+                // k186：pair 折叠 declined 抑制位 take（consult 构建位消费，
+                // js_anim 先答短路亦不漏）——真置位跳过本 lane 单值臂（% 基
+                // 不定未启动过渡恒终值，gCS 回落静态终值）。
+                let transition_declined = super::transition_registry::take_pair_fold_declined();
+                let consult = super::js_anim_registry::query_override_for_sel(sel, prop, style, *sibling)
+                    .or_else(|| {
+                        // CSS Transition 咨询（wptfyi-css Transition 通道刀，2026-11-16）——同
+                        // jsanim consult 位镜像：活跃过渡条目按墙钟插值覆盖，表空 O(1) None。
+                        if transition_declined {
+                            None
+                        } else {
+                            super::transition_registry::query_override_for_sel(sel, prop, style, *sibling)
+                        }
+                    })
+                    .or_else(|| {
+                        // CSS Animations 声明式咨询（wptfyi-css 刀 E，2026-11-17）——
+                        // @keyframes + animation-* 的同步读通道（cssa_registry 模块注释）；
+                        // 无 animation-name 元素 O(1) None 零干扰。parent=None（刀 K1）：
+                        // animation-name 写入 bump style_version 清 per-selector map，start
+                        // 锚定恒落下方 miss 路径（doc+styles 在场传父 computed）；本命中
+                        // 臂 ENTRIES 已锚 start 不再消费 parent。
+                        super::cssa_registry::query_override_for_sel(sel, prop, style, None, *sibling)
+                    });
+                // k239：transform 咨询串 gCS 读面 matrix 升形（分通道补面）。
+                let consult = super::computed_style::gcs_face_transform_override(prop, consult);
+                let chosen = pair_px.or_else(|| {
+                    super::computed_style_cache::fold_consult_for_selector(
+                        consult,
+                        sel,
+                        prop,
+                        style,
+                        snap.as_str(),
+                        doc_drain_gen,
+                        style_version,
+                        || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                    )
+                });
+                if let Some(v) = chosen {
                     return v;
                 }
-                // CSS Transition 咨询（wptfyi-css Transition 通道刀，2026-11-16）——同
-                // jsanim consult 位镜像：活跃过渡条目按墙钟插值覆盖，表空 O(1) None。
-                if let Some(v) = super::transition_registry::query_override_for_sel(sel, prop, style, *sibling) {
+                // gCS width/height used-value echo（CALC-SIZE-RESOLVED-S1，
+                // 2026-11-21）——CSSOM-1 §resolved value：非 inline/none 元素
+                // width/height resolved value = used value。动画三咨询未命中后、
+                // 静态级联串化前按布局 rect 回填 used px（门集与回落语义见
+                // computed_style_cache::used_size_for_selector）。
+                // https://drafts.csswg.org/cssom-1/#resolved-value-special-case-property-width-height
+                if let Some(v) = super::computed_style_cache::used_size_for_selector(
+                    sel,
+                    prop,
+                    style,
+                    snap.as_str(),
+                    doc_drain_gen,
+                    style_version,
+                    || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                    floor_form,
+                ) {
                     return v;
                 }
-                // CSS Animations 声明式咨询（wptfyi-css 刀 E，2026-11-17）——
-                // @keyframes + animation-* 的同步读通道（cssa_registry 模块注释）；
-                // 无 animation-name 元素 O(1) None 零干扰。parent=None（刀 K1）：
-                // animation-name 写入 bump style_version 清 per-selector map，start
-                // 锚定恒落下方 miss 路径（doc+styles 在场传父 computed）；本命中
-                // 臂 ENTRIES 已锚 start 不再消费 parent。
-                if let Some(v) = super::cssa_registry::query_override_for_sel(sel, prop, style, None) {
+                // gCS min-width/min-height 'auto' resolved 0px 门（CALC-SIZE-RESOLVED-S3，
+                // 2026-11-21）——cssom §resolved value + csswg #11716：computed `auto`
+                // 默认 0px，aspect-ratio 指定/flex·grid item 保 `auto`，display:none
+                // 自身或祖先恒 0px（门序见 computed_style_cache::min_size_auto_resolved_for_selector）。
+                if let Some(v) = super::computed_style_cache::min_size_auto_resolved_for_selector(
+                    sel,
+                    prop,
+                    style,
+                    snap.as_str(),
+                    doc_drain_gen,
+                    style_version,
+                    || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                ) {
                     return v;
                 }
-                return serialize_computed_property_with_sibling(style, prop, *sibling);
+                // gCS inset 族 resolved-value echo（CSSOM-INSETS-USEDECHO v1，
+                // 2026-11-22）——CSSOM-1 §resolved value：定位元素 top/right/bottom/
+                // left resolved = used（布局 rect 读回）。门集与回落语义见
+                // computed_style_insets::resolved_inset_for_selector。
+                // https://drafts.csswg.org/cssom-1/#resolved-value-special-case-property-like-top
+                if let Some(v) = super::computed_style_insets::resolved_inset_for_selector(
+                    sel,
+                    prop,
+                    style,
+                    snap.as_str(),
+                    doc_drain_gen,
+                    style_version,
+                    || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                ) {
+                    return v;
+                }
+                // gCS margin 族 resolved-value echo（CSSOM-MARGIN-USEDECHO k237）——
+                // CSSOM-1 §resolved value：margin 四属性 resolved = used（块流
+                // 语境 Calc 形按父 content 宽求值）。门集与回落语义见
+                // computed_style_margins::resolved_margin_for_selector。
+                // https://drafts.csswg.org/cssom-1/#resolved-values
+                if let Some(v) = super::computed_style_margins::resolved_margin_for_selector(
+                    sel,
+                    prop,
+                    style,
+                    snap.as_str(),
+                    doc_drain_gen,
+                    style_version,
+                    || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                ) {
+                    return v;
+                }
+                // gCS grid-template-columns/rows resolved used-value echo（刀 A'，
+                // css-grid 81 页盘子）——CSSOM resolved value special case + CSS
+                // Grid §7.2.6：生成 grid 容器盒的元素 resolved = used 轨道 px 串
+                //（隐式轨在内）；非 grid/display:none resolved = computed 回落静
+                // 态串化。门集与缓存见 computed_style_cache::grid_resolved_for_selector。
+                // https://drafts.csswg.org/css-grid-1/#resolved-track-list
+                if let Some(v) = super::computed_style_cache::grid_resolved_for_selector(
+                    sel,
+                    prop,
+                    style,
+                    snap.as_str(),
+                    doc_drain_gen,
+                    style_version,
+                    || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                ) {
+                    return v;
+                }
+                // k133：伪元素读取投影已前移至命中臂首（k178——echo 门序修正，
+                // 此处仅剩本体 serialize）。k239：gCS 读面分通道（transform
+                // matrix face）。
+                return super::computed_style::serialize_gcs_property_with_sibling(style, prop, *sibling);
             }
             // 未命中：E14 per-generation 缓存（parsed doc + 全文档样式按 (html, drain_gen,
             // style_version) 代际复用，同代际新 selector 仅 O(节点) 查找——真站每 tick 几十
@@ -2634,10 +3050,15 @@ pub fn register_dom_callbacks(
                             // map 换代即清，会被 harness 两阶段穿插读清掉前值——
                             // per-identity 快照只在本元素读点更新，穿插写零干扰）。
                             // 登记期严格门过滤非插值对，echo 池零扰动。
+                            // r80 刀 R2 锚定保留读＋收口追刀判据分离（View 通道同批）：
+                            // peek→登记→锚前移按 [`style_change_advances_anchor`]
+                            //（机制未确立读保留防毒化；其余换代一律前移——
+                            // before-change style 与登记成败解耦，View 通道注释
+                            // 详证）。首次读存种子。
                             if let Some(prev) =
-                                super::transition_registry::take_last_style(super::transition_registry::World::Gen, sel)
+                                super::transition_registry::peek_last_style(super::transition_registry::World::Gen, sel)
                             {
-                                super::transition_registry::register_from_style_change(
+                                let _ = super::transition_registry::register_from_style_change(
                                     super::transition_registry::World::Gen,
                                     sel,
                                     &prev,
@@ -2645,14 +3066,32 @@ pub fn register_dom_callbacks(
                                     doc,
                                     node,
                                 );
+                                if super::transition_registry::style_change_advances_anchor(style) {
+                                    super::transition_registry::take_last_style(
+                                        super::transition_registry::World::Gen,
+                                        sel,
+                                    );
+                                    super::transition_registry::store_last_style(
+                                        super::transition_registry::World::Gen,
+                                        sel,
+                                        style,
+                                    );
+                                }
+                            } else {
+                                super::transition_registry::store_last_style(
+                                    super::transition_registry::World::Gen,
+                                    sel,
+                                    style,
+                                );
                             }
-                            super::transition_registry::store_last_style(
-                                super::transition_registry::World::Gen,
-                                sel,
-                                style,
-                            );
                             (
-                                serialize_computed_property_with_sibling(style, prop, sibling),
+                                // k133：伪元素读取投影同命中路径口径。
+                                if let Some(pseudo) = &pseudo_elt {
+                                    serialize_pseudo_element_property(style, pseudo, prop, sibling).unwrap_or_default()
+                                } else {
+                                    // k239：gCS 读面分通道（transform matrix face）。
+                                    super::computed_style::serialize_gcs_property_with_sibling(style, prop, sibling)
+                                },
                                 (style.clone(), sibling),
                                 // 刀 K1：父元素 computed 快照（animation-name 写入
                                 // bump style_version 清 map → start 锚定恒落本
@@ -2672,17 +3111,136 @@ pub fn register_dom_callbacks(
             // CSS Transition 咨询（同 cache-hit 臂镜像）——以新算基样式查覆盖值。
             let trans_override = super::transition_registry::query_override_for_sel(sel, prop, &entry.0, entry.1);
             // CSS Animations 声明式咨询（同 cache-hit 臂镜像，刀 E）；刀 K1 传父
-            // computed（'inherit' 端点解析源）。
+            // computed（'inherit' 端点解析源）。k240：sibling ctx（entry.1 咨询点
+            // 既有值，同 js_anim 臂口径）。
             let cssa_override =
-                super::cssa_registry::query_override_for_sel(sel, prop, &entry.0, parent_style.as_ref());
+                super::cssa_registry::query_override_for_sel(sel, prop, &entry.0, parent_style.as_ref(), entry.1);
+            // KC-5-r5 K-fold（2026-11-23）：三咨询首命中折叠集关键字 ∩ width/height
+            // → 假想值折叠 used px（entry move 前消费基样式；序=原三臂返回序）。
+            // 折叠 None 回落下方 used-size echo 静态通道。
+            // k180 端点对折叠（同 cache-hit 臂镜像，selector 通道前置）：三 lane
+            // 端点对 → 域门 → 双端布局折叠 px lerp；开区间中点值归本臂，端点钳由
+            // 下方单值 post-fold 折叠域臂承责。域外/折叠 None 回落单值链零漂移。
+            let pair_px = super::computed_style_cache::fold_sizing_pair_for_selector(
+                sel,
+                prop,
+                &entry.0,
+                snap.as_str(),
+                doc_drain_gen,
+                style_version,
+                || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+            );
+            let consult = pair_px.or_else(|| {
+                // k186：pair 折叠 declined 抑制位 take（miss 臂 trans_override
+                // 先于 pair_px 计算——取位在 consult 构建位消费）——真置位剔除
+                // 本 lane 单值臂（% 基不定未启动过渡恒终值，gCS 回落静态）。
+                let trans_override = if super::transition_registry::take_pair_fold_declined() {
+                    None
+                } else {
+                    trans_override
+                };
+                super::computed_style_cache::fold_consult_for_selector(
+                    anim_override.or(trans_override).or(cssa_override),
+                    sel,
+                    prop,
+                    &entry.0,
+                    snap.as_str(),
+                    doc_drain_gen,
+                    style_version,
+                    || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                )
+            });
+            // k239：transform 咨询串 gCS 读面 matrix 升形（分通道补面）。
+            let consult = super::computed_style::gcs_face_transform_override(prop, consult);
+            // gCS width/height used-value echo（CALC-SIZE-RESOLVED-S1，同 cache-hit
+            // 臂镜像）——静态串化 `value` 返回前按布局 rect 回填 used px。先算后
+            // 返：entry 在 map.insert 被 move，echo 咨询须在 move 前消费 &entry.0；
+            // 返回位仍在动画三咨询后（spec 序：动画覆盖整体替代先于 used 回填）。
+            let used_size_echo = super::computed_style_cache::used_size_for_selector(
+                sel,
+                prop,
+                &entry.0,
+                snap.as_str(),
+                doc_drain_gen,
+                style_version,
+                || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                floor_form,
+            );
+            // gCS min-width/min-height 'auto' resolved 0px 门（CALC-SIZE-RESOLVED-S3，
+            // 同 cache-hit 臂镜像）——先算后返：entry 在 map.insert 被 move，咨询须在
+            // move 前消费 &entry.0；返回位仍在动画三咨询与 S1 echo 后（spec 序不扰）。
+            let min_size_echo = super::computed_style_cache::min_size_auto_resolved_for_selector(
+                sel,
+                prop,
+                &entry.0,
+                snap.as_str(),
+                doc_drain_gen,
+                style_version,
+                || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+            );
+            // gCS inset 族 resolved-value echo（CSSOM-INSETS-USEDECHO v1，同
+            // cache-hit 臂镜像）——先算后返：entry 在 map.insert 被 move，咨询须在
+            // move 前消费 &entry.0；返回位在动画三咨询与 S1/S3 echo 后（spec 序不扰）。
+            let insets_echo = super::computed_style_insets::resolved_inset_for_selector(
+                sel,
+                prop,
+                &entry.0,
+                snap.as_str(),
+                doc_drain_gen,
+                style_version,
+                || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+            );
+            // gCS margin 族 resolved-value echo（CSSOM-MARGIN-USEDECHO k237，同
+            // cache-hit 臂镜像）——先算后返：entry 在 map.insert 被 move，咨询须在
+            // move 前消费 &entry.0；返回位在动画三咨询与 S1/S3/insets echo 后
+            //（spec 序不扰）。
+            // https://drafts.csswg.org/cssom-1/#resolved-values
+            let margin_echo = super::computed_style_margins::resolved_margin_for_selector(
+                sel,
+                prop,
+                &entry.0,
+                snap.as_str(),
+                doc_drain_gen,
+                style_version,
+                || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+            );
+            // gCS grid-template-columns/rows resolved used-value echo（刀 A'，同
+            // cache-hit 臂镜像）——先算后返：entry 在 map.insert 被 move，咨询须
+            // 在 move 前消费 &entry.0；返回位在三咨询与 S1/S3/insets echo 后
+            //（spec 序不扰）。
+            // https://drafts.csswg.org/css-grid-1/#resolved-track-list
+            let grid_echo = super::computed_style_cache::grid_resolved_for_selector(
+                sel,
+                prop,
+                &entry.0,
+                snap.as_str(),
+                doc_drain_gen,
+                style_version,
+                || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+            );
             map.insert((*sel).clone(), entry);
-            if let Some(v) = anim_override {
+            // k178（同 cache-hit 臂口径）：伪元素读形闭包内已投影终值，宿主级
+            // consult/echo 通道（动画/transition/CSSA/used/min-auto/insets/grid）
+            // 全部以宿主 style/rect 为源——不消费，防宿主 used 值截胡投影。
+            if pseudo_elt.is_some() {
+                return value;
+            }
+            if let Some(v) = consult {
                 return v;
             }
-            if let Some(v) = trans_override {
+            if let Some(v) = used_size_echo {
                 return v;
             }
-            if let Some(v) = cssa_override {
+            if let Some(v) = min_size_echo {
+                return v;
+            }
+            if let Some(v) = insets_echo {
+                return v;
+            }
+            if let Some(v) = margin_echo {
+                return v;
+            }
+            if let Some(v) = grid_echo {
                 return v;
             }
             value
@@ -2886,6 +3444,24 @@ pub fn register_dom_callbacks(
             if args.len() < 2 {
                 return String::new();
             }
+            // k134（CSSOM-1 §dom-window-getcomputedstyle 第二参透传）：第三参伪元素形
+            // 与 selector 通道（`__zw_get_computed_style`）同归一同名单——shim handle
+            // 臂透传后在此分派投影（cssom-1 §pseudo-element 参数归一口径）。
+            // k133 第三参伪元素归一；k136 扩面：first-line/first-letter 存储槽 +
+            // 异种槽表（backdrop/details-content/file-selector-button/grammar-error/
+            // highlight(name)/search-text/spelling-error/target-text）＋highlight()
+            // 实参归一——归一逻辑单点在
+            // [`super::computed_style::normalize_pseudo_element_arg`]（两通道同口径）。
+            let pseudo_elt = args
+                .get(2)
+                .map(|s| s.as_str())
+                .and_then(super::computed_style::normalize_pseudo_element_arg);
+            // k135（css-shadow innerHTML 物化子元素 gCS 读形）：第四参 shadow 地址
+            //（`"<rootHandle>:<childOrdinal>"` 单跳，shim handle 臂随读上传；伪元素
+            // 无参读形以空串占位第三参）——shim innerHTML 物化产物是 detached 双子
+            // handle（t8r，正置表/forward 均无 in-tree 绑定），视图槽按地址解析真树
+            // 节点。解析语义见 [`computed_style_cache::computed_style_by_handle`]。
+            let shadow_addr = args.get(3).map(|s| s.as_str()).filter(|s| !s.is_empty());
             let snap = html.lock().unwrap_or_else(|e| e.into_inner());
             // R3030：style_version = mutations.len()（同 `__zw_get_computed_style` 键
             // 契约——inline style 变更单调换代）。
@@ -2905,6 +3481,8 @@ pub fn register_dom_callbacks(
                 applied,
                 &args[0],
                 &args[1],
+                pseudo_elt.as_deref(),
+                shadow_addr,
                 Some(&*forward),
                 || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
             )
@@ -2939,6 +3517,7 @@ pub fn register_dom_callbacks(
     // `__zw_get_attr_lw`）。先 consult 变更列表：命中 SetAttr→"1" / RemoveAttr→"0"；无命中回落
     // **applied view**（R57 FV M3：同批插入元素的属性存在性可见）。闭合 removeAttribute 后
     // hasAttribute 恒 true 的 stale gap（R2993 latent）。
+    // OP-139：热路径经 [`resolved_attr_lw`] 共享备忘（TAG_MEMO 同键族），override/快查语义不变。
     let html = Arc::clone(dom_html);
     let m = Arc::clone(mutations);
     sandbox.register_callback(
@@ -2947,17 +3526,11 @@ pub fn register_dom_callbacks(
             if args.len() < 2 {
                 return "0".to_string();
             }
-            let list = m.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(ov) = sel_attr_override(&list, &args[0], &args[1]) {
-                return if ov.is_some() { "1" } else { "0" }.to_string();
+            if resolved_attr_lw(&html, &m, &args[0], &args[1]).is_some() {
+                "1".into()
+            } else {
+                "0".into()
             }
-            drop(list);
-            let r = with_query_view_doc(&html, &m, |doc, _| {
-                find_by_selector(doc, &args[0])
-                    .map(|n| doc.get_attribute(n, &args[1]).is_some())
-                    .unwrap_or(false)
-            });
-            if r { "1".into() } else { "0".into() }
         }),
     );
 
@@ -3536,6 +4109,30 @@ pub fn register_dom_callbacks(
 
     let m = Arc::clone(mutations);
     sandbox.register_callback(
+        "__zw_style_flush_barrier",
+        Box::new(move |_args| {
+            // 刀72：gCS 强制样式更新（style change event 边界）入队口——队列尾非
+            // barrier 才插 [`DomMutation::StyleFlushBarrier`]（同一 drain 窗内连续
+            // 属性读只落一个标记；热路径：gCS 每属性读一次锁检＋尾元素检，R3030
+            // style_version 同锁级成本）。不用「自上界 barrier 起新增条数」判定：
+            // drain 清空重长后 len 与陈旧界撞相等（len==prev）时会静默吞掉整个
+            // drain 窗的边界（EventListener-invoke-legacy run4 T6 实证）。队列为空
+            // （drain 刚清空）时尾为 None → 照插：空段 apply 早退、边界快照取当
+            // 前 cached_styles，正是该窗后续变更的正确 before-change vintage。泵
+            // apply 按 barrier 切段保留 before-change 基线（webview
+            // apply_pending_shared_mutations 分段路径）。
+            // https://drafts.csswg.org/cssom-1/#ref-for-force-a-style-update
+            let mut list = m.lock().unwrap_or_else(|e| e.into_inner());
+            if !matches!(list.last(), Some(DomMutation::StyleFlushBarrier)) {
+                list.push(DomMutation::StyleFlushBarrier);
+            }
+            drop(list);
+            "ok".into()
+        }),
+    );
+
+    let m = Arc::clone(mutations);
+    sandbox.register_callback(
         "__zw_set_style",
         Box::new(move |args| {
             if args.len() >= 3 {
@@ -4035,6 +4632,27 @@ pub fn register_dom_callbacks(
         }),
     );
 
+    // r80（properties-value clone-gcs 修复，2026-11-24）：clone 重解析子树的 handle
+    // 视图重绑回调——宿主已经 SetInnerHtmlOnHandle 物化真实子树，shim 重建臂铸的
+    // handle 需重绑到物化 attached 节点（语义见 [`DomMutation::BindHandleByPath`]）。
+    // path 口径同 `__zw_append_child_handle_path`（逗号连接 child-index 串）。
+    let m = Arc::clone(mutations);
+    sandbox.register_callback(
+        "__zw_bind_handle_by_path",
+        Box::new(move |args| {
+            if args.len() >= 3 {
+                m.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(DomMutation::BindHandleByPath {
+                        anchor_handle: args[0].clone(),
+                        path: parse_child_path(&args[1]),
+                        handle: args[2].clone(),
+                    });
+            }
+            "ok".into()
+        }),
+    );
+
     let m = Arc::clone(mutations);
     sandbox.register_callback(
         "__zw_append_child_sel_path",
@@ -4514,6 +5132,28 @@ pub fn register_dom_callbacks(
         }),
     );
 
+    // dc2-s10k33（刀㉝）：handle-only 元素 insertAdjacentHTML（变体文档见
+    // [`DomMutation::InsertAdjacentHtmlOnHandle`]）——apply 侧复用
+    // [`insert_adjacent_html`] 核心（position 规范化/context element/兄弟位
+    // parent 遍历与 sel 面同一函数路径）。
+    // https://w3c.github.io/dom/#dom-element-insertadjacenthtml
+    let m = Arc::clone(mutations);
+    sandbox.register_callback(
+        "__zw_insert_adjacent_html_on_handle",
+        Box::new(move |args| {
+            if args.len() >= 3 {
+                m.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(DomMutation::InsertAdjacentHtmlOnHandle {
+                        handle: args[0].clone(),
+                        position: args[1].clone(),
+                        html: args[2].clone(),
+                    });
+            }
+            "ok".into()
+        }),
+    );
+
     // `HTMLCanvasElement.getContext('2d')`（R2795，canvas slice 1）——host 持 CanvasRegistry（上下文表 + 渐变表），
     // `__zw_canvas_op(handle, op, ...args)` 串参派发（详见 [`canvas_context_op`]）。getContext2d 创建
     // 上下文返 id；getImageData 返 "w:h;r,g,b,a,..."；其余 op 返 "ok"。host 未注册 → shim no-throw 回落。
@@ -4677,6 +5317,167 @@ pub fn register_dom_callbacks(
                         ),
                     }))
                     .collect::<Vec<_>>(),
+            })
+            .to_string()
+        }),
+    );
+
+    // wptfyi-css 刀 k114＋k115：@function 规则文法＋CSSOM 结构化面单源回调
+    //（css-mixins-1 §2.1.1 `<function-parameter-list>` 严格文法＋§3
+    // CSSFunctionRule 接口面——shim 构造表 replaceSync 空体保留门＋insertRule
+    // 写面＋_makeFnRule 结构化物化共用，`__zw_parse_property_rule` 单实现双
+    // 通道同型）。shim 两种调用形：整规则与仅 prelude（replaceSync `}` 切分器
+    // 产形）——后者补 ` {}` 成整规则文（文法门只看 prelude）。非法返空串
+    //（调用方裁决语义：replaceSync 空体丢弃形恒同 / insertRule 抛 SyntaxError）。
+    // k115 canonical 序列化域：type() 剥壳展开（`type(<length> | auto)` →
+    // `<length> | auto`，None/`type(*)` → `*`——getParameters/returnType/cssText
+    // 共用单源）；body 折叠（首现位置＋末值，css-mixins-1 §4 后者胜）；canonical
+    // cssText（css-syntax-3 #serialize-an-identifier escape 重编码——AST decoded
+    // 名经 escape_css_ident 保留转义痕迹 `\9 ` 形）；prelude/body 分离（shim
+    // mutation 重建 rule.cssText 拼装用）。纯函数，无 DOM 状态。
+    // https://drafts.csswg.org/css-mixins-1/#function-rule
+    sandbox.register_callback(
+        "__zw_parse_function_rule",
+        Box::new(|args: &[String]| -> String {
+            // k147：canonical 域（type() 剥壳展开＋prelude 拼装＋body 折叠）移出
+            // 共享 [`super::css_wire::function_rule_canon`]——wire `@function` 臂
+            // 同源（cssText canonical 形 WPT at-function-cssom 键域：联合形保壳/
+            // 单分量形剥壳/`*` 整段略去；getParameters/returnType 接口面恒剥壳）。
+            // k146：@supports 条件轻序列化（css-conditional-4 §support-definition
+            // ——WPT at-function-cssom 不钉 conditionText 形）。k167：委托
+            // css-parser serialize 单源 supports_condition_canon（at-rule() 特征
+            // canonical ＋ at-keyword escape 重编码同源）。
+            fn supports_cond_text(c: &zero_css_parser::ast::SupportsCondition) -> String {
+                zero_css_parser::serialize::supports_condition_canon(c)
+            }
+            // k146：body 条目树节点序列化（css-mixins-1 §conditional-rules CSSOM
+            // 物化——shim `_makeFnBodyTree` 树形物化臂共用单源）。折叠面
+            // decls/cssText 键不动（上方折叠只取平面 Decl，零回归）；supports
+            // 臂物化，media/container skip FIXME(k146+)。
+            fn fn_body_item_json(item: &zero_css_parser::ast::FunctionBodyItem) -> serde_json::Value {
+                match item {
+                    zero_css_parser::ast::FunctionBodyItem::Decl(d) => serde_json::json!({
+                        "type": "decl",
+                        "name": d.name,
+                        "value": d.value,
+                    }),
+                    zero_css_parser::ast::FunctionBodyItem::Conditional(g) => match &g.kind {
+                        zero_css_parser::ast::FunctionCondKind::Supports(c) => serde_json::json!({
+                            "type": "cond",
+                            "kind": "supports",
+                            "condition": supports_cond_text(c),
+                            "children": g
+                                .children
+                                .iter()
+                                .map(fn_body_item_json)
+                                .collect::<Vec<_>>(),
+                        }),
+                        // FIXME(k146+): @media/@container 组 CSSOM 物化（wire
+                        // 条件组臂未建模——skip 节点 shim 端省略不物化）。
+                        _ => serde_json::json!({ "type": "skip" }),
+                    },
+                }
+            }
+            let text = args.first().map(String::as_str).unwrap_or("");
+            let trimmed = text.trim_end();
+            let owned;
+            let rule_text = if trimmed.ends_with('}') {
+                trimmed
+            } else {
+                owned = format!("{trimmed} {{}}");
+                owned.as_str()
+            };
+            let sheet = zero_css_parser::Parser::parse_stylesheet(rule_text);
+            let Some(zero_css_parser::ast::Rule::Function(rule)) = sheet.rules.first() else {
+                return String::new();
+            };
+            // k147：canonical 域单源（wire `@function` 臂同款）。k124：折叠面只取
+            // 平面声明项（条件组不进 decls/cssText）。k146：条件组改由 bodyItems
+            // 树供 shim 物化（`@supports` 臂 → CSSSupportsRule 子规则——
+            // §conditional-rules CSSOM 面），折叠形保持 k124 语义零回归。
+            let canon = super::css_wire::function_rule_canon(rule);
+            let body = if canon.style_text.is_empty() {
+                "{ }".to_string()
+            } else {
+                format!("{{ {} }}", canon.style_text)
+            };
+            serde_json::json!({
+                "name": rule.name,
+                "params": canon
+                    .params
+                    .iter()
+                    .map(|(n, t, d)| serde_json::json!([n, t, d]))
+                    .collect::<Vec<_>>(),
+                "returns": canon.returns_canon,
+                "decls": canon
+                    .folded
+                    .iter()
+                    .map(|(n, v)| serde_json::json!([n, v]))
+                    .collect::<Vec<_>>(),
+                "bodyItems": rule
+                    .body
+                    .iter()
+                    .map(fn_body_item_json)
+                    .collect::<Vec<_>>(),
+                "prelude": canon.prelude,
+                "styleText": canon.style_text,
+                "cssText": format!("{} {}", canon.prelude, body),
+            })
+            .to_string()
+        }),
+    );
+
+    // wptfyi-css 刀 k167：@supports 条件 canonical 化单源回调（css-conditional-5
+    // §supports-at-rule＋cssom-1 CSSSupportsRule；shim replaceSync 空体保留门＋
+    // insertRule 写面共用——`__zw_parse_function_rule` 单实现双通道同型）。
+    // prelude 交 [`parse_supports_condition`]（at-rule() 特征已入 AST）＋
+    // serialize `supports_condition_canon` 单源（at-keyword escape 重编码）。
+    // 非法返空串（调用方裁决语义：replaceSync 空体丢弃形恒同 / insertRule 落
+    // 通用保形臂不抛——写面校验语义不变零回归）。纯函数，无 DOM 状态。
+    // https://drafts.csswg.org/css-conditional-5/#supports-at-rule
+    sandbox.register_callback(
+        "__zw_parse_supports_rule",
+        Box::new(|args: &[String]| -> String {
+            let prelude = args.first().map(String::as_str).unwrap_or("");
+            let Some(cond) = zero_css_parser::parse_supports_condition(prelude) else {
+                return String::new();
+            };
+            serde_json::json!({
+                "condition": zero_css_parser::serialize::supports_condition_canon(&cond),
+            })
+            .to_string()
+        }),
+    );
+
+    // wptfyi-css 刀 k117：@mixin 规则 CSSOM 结构化面单源回调（css-mixins-1 §cssom
+    // CSSMixinRule/CSSResultRule 物化＋shim insertRule 写面共用——k115
+    // __zw_parse_function_rule 单实现双通道同型）。canonical cssText＋cssRules
+    // 物化树从 raw body tokens 单源重建（[`mixin_css::parse_mixin_rule`]——编译
+    // AST「裸声明合成 &」与显式 & 块同构歧义不进来）。非法返空串（调用方裁决
+    // 语义：insertRule 抛 SyntaxError；wire 失配不发射）。纯函数，无 DOM 状态。
+    // https://drafts.csswg.org/css-mixins-1/#cssom
+    sandbox.register_callback(
+        "__zw_parse_mixin_rule",
+        Box::new(|args: &[String]| -> String {
+            fn child_json(c: &super::mixin_css::MixinChild) -> serde_json::Value {
+                serde_json::json!({
+                    "kind": c.kind,
+                    "selectorText": c.selector_text,
+                    "styleText": c.style_text,
+                    "cssText": c.css_text,
+                    "synthetic": c.synthetic,
+                    "rules": c.children.iter().map(child_json).collect::<Vec<_>>(),
+                })
+            }
+            let text = args.first().map(String::as_str).unwrap_or("");
+            let Some(parts) = super::mixin_css::parse_mixin_rule(text) else {
+                return String::new();
+            };
+            serde_json::json!({
+                "name": parts.name,
+                "paramsText": parts.params_text,
+                "cssText": parts.css_text,
+                "rules": parts.children.iter().map(child_json).collect::<Vec<_>>(),
             })
             .to_string()
         }),
@@ -4850,6 +5651,95 @@ pub fn register_dom_callbacks(
         }),
     );
 
+    // wptfyi-css 刀 k238（css-display-3 §display-property/§serialization +
+    // CSSOM-1 §setproperty）：display 声明写门（shim `_zwNormalizeDeclValue`
+    // display 臂消费）。文法＋canonical 序列化单源
+    // [`zero_css_parser::values::parse_display_canonical`]：组合文法槽位校验
+    //（outside || inside || list-item 互斥、box/internal/legacy 独占类单词整值）
+    // ＋canonical 等价短形折叠（`block flow`→`block`、`inline flex`→`inline-flex`、
+    // `block flow-root list-item`→`flow-root list-item`）；非法组合返 "null" 拒
+    //（赋值忽略保留原值，T47 DF-3 同语义——此前整值原文回显：invalid 组合
+    // 55 形全受理）。尾部 !important 由 shim 臂剥离后传入（appearance 臂同款
+    // 协议）；CSS-wide keyword 放行 echo 小写（Cascading 4 §7.1-7.4）；var() 保形
+    // 放行（替换后声明路径再校验）。纯函数，无 DOM 状态。
+    // https://drafts.csswg.org/css-display-3/
+    sandbox.register_callback(
+        "__zw_display_normalize_decl",
+        Box::new(|args: &[String]| -> String {
+            let value = args.first().map(String::as_str).unwrap_or("");
+            let core = value.trim();
+            let lower = core.to_ascii_lowercase();
+            if matches!(
+                lower.as_str(),
+                "inherit" | "initial" | "unset" | "revert" | "revert-layer"
+            ) {
+                return lower;
+            }
+            if core.contains("var(") {
+                return core.to_string();
+            }
+            // !important 尾巴已由 shim 臂剥离后传入（appearance 臂同款协议）
+            match zero_css_parser::values::parse_display_canonical(core) {
+                Some((s, _)) => s,
+                None => "null".to_string(),
+            }
+        }),
+    );
+
+    // wptfyi-css 刀 SIZING-GRAMMAR（css-sizing-3 §5.1 min-width/§5.2 max-width
+    // ＋CSSOM-1 §setproperty）：min-*/max-* 尺寸四属性声明写门（shim
+    // `_zwNormalizeDeclValue` sizing 臂消费）。值域裁决单点
+    // [`sizing_decl_normalize`]——非法返 "null" 拒（setProperty 不落库，T47
+    // DF-3 同语义）；合法返 canonical 串（`0`→`0px` CSSOM-1 serialize 唯一
+    // 重写点；CSS-wide echo 小写；其余保形）。JS 臂按 kebab 属性名精确匹配，
+    // 宿主无 camelCase 面（grid 臂防御折叠先例不适用）。纯函数，无 DOM 状态。
+    // 非 v8 腿回落 "null"（拒写），与 grid/APC「双引擎缺席回落同口径」先例
+    // 一致（R5334）。
+    sandbox.register_callback(
+        "__zw_sizing_normalize_decl",
+        Box::new(|args: &[String]| -> String {
+            let prop = args.first().map(String::as_str).unwrap_or("");
+            let value = args.get(1).map(String::as_str).unwrap_or("");
+            #[cfg(feature = "v8")]
+            {
+                match sizing_decl_normalize(prop, value) {
+                    Some(v) => v,
+                    None => "null".to_string(),
+                }
+            }
+            #[cfg(not(feature = "v8"))]
+            {
+                let _ = (prop, value);
+                "null".to_string()
+            }
+        }),
+    );
+
+    // wptfyi-css 刀 KC-3（css-sizing-4 §8 contain-intrinsic-size 族写门，shim
+    // `_zwNormalizeDeclValue` cis 臂消费）：五属性声明值整值委托宿主
+    // [`cis_decl_normalize`] 单点——非法返 "null" 拒（setProperty 不落库）；
+    // 合法 reject-only echo（canonical 折叠挂 KC-4）；CSS-wide echo 小写；
+    // var()/math 透传。非 v8 腿回落 "null"（拒写，sizing R5334 同口径）。
+    sandbox.register_callback(
+        "__zw_cis_normalize_decl",
+        Box::new(|args: &[String]| -> String {
+            let prop = args.first().map(String::as_str).unwrap_or("");
+            let value = args.get(1).map(String::as_str).unwrap_or("");
+            #[cfg(feature = "v8")]
+            {
+                match cis_decl_normalize(prop, value) {
+                    Some(v) => v,
+                    None => "null".to_string(),
+                }
+            }
+            #[cfg(not(feature = "v8"))]
+            {
+                let _ = (prop, value);
+                "null".to_string()
+            }
+        }),
+    );
+
     // wptfyi-css DC-2 组 F 批（css-anchor-position-1）：`position-area` 声明值
     // canonical 化整值委托（shim `_zwNormalizeDeclValue` 臂消费——非法整值返 "null"
     // 拒写，合法返 canonical 串；CSS-wide 归小写、var() 原文保形）。实现复用
@@ -4862,6 +5752,34 @@ pub fn register_dom_callbacks(
             #[cfg(feature = "v8")]
             {
                 match crate::dom_bindings::position_area::canonicalize_decl(value) {
+                    Some(v) => v,
+                    None => "null".to_string(),
+                }
+            }
+            #[cfg(not(feature = "v8"))]
+            {
+                let _ = value;
+                "null".to_string()
+            }
+        }),
+    );
+
+    // wptfyi-css 刀 k168（css-contain-3 §container-shorthand + CSSOM-1
+    // §setproperty）：container 简写声明门（shim `_zwNormalizeDeclValue`
+    // container 臂消费）——文法校验＋canonical 序列化整值委托（grid/
+    // position_area G1 单实现双通道同型）。单源
+    // [`zero_style_system::container_shorthand_canonical`]（parse_container_name/
+    // parse_container_type_computed 双 oracle 复用，与样式表 expand 简写展开
+    // 同判据）；非法整值返 'null' 拒（赋值忽略保留原值，T47 DF-3 同语义）；
+    // CSS-wide keyword echo 小写在 Rust 侧收口。回调未注册（兜底链）不校验
+    // 零漂移。纯函数，无 DOM 状态。
+    sandbox.register_callback(
+        "__zw_container_normalize_decl",
+        Box::new(|args: &[String]| -> String {
+            let value = args.first().map(String::as_str).unwrap_or("");
+            #[cfg(feature = "v8")]
+            {
+                match zero_style_system::container_shorthand_canonical(value) {
                     Some(v) => v,
                     None => "null".to_string(),
                 }
@@ -5065,7 +5983,21 @@ pub fn register_dom_callbacks(
             // 同 normalize 回调回落口径。
             #[cfg(feature = "v8")]
             {
-                if crate::dom_bindings::grid_cssom::SUPPORTED_STYLE_PROPS.contains(&camel_to_kebab_name(name).as_str())
+                // k162：并集引擎全量支持面 [`zero_style_system::PropertyRegistry::
+                // known_properties`]（registry 单源——与 `CSS.supports(prop,
+                // css-wide keyword)` 置顶臂 [`decl_supported`] 同清单），收口两
+                // 通道支持性一致性：CSS-supports-CSSStyleDeclaration 语料全谱
+                // `assert_equals(CSS.supports(p, "inherit"), p in style)` 依赖
+                // 两侧同源，此前本回调仅窄清单（grid 家族+核心簇，DC-2 grid
+                // 批次），`in` 对清单外引擎支持属性恒 false → supports true ≠
+                // in false 全谱挂。camelCase→kebab 折叠后双清单并集比对（窄
+                // 清单补充面保持——known_properties 表外项）。vendor 前缀属性
+                // 双清单皆不含 → in false = supports false 恒等（页
+                // `_webkit_cased` assert_false 键语义保持）。
+                // <https://www.w3.org/TR/cssom-1/#cssstyledeclaration-supported-property-names>
+                let kebab = camel_to_kebab_name(name);
+                if crate::dom_bindings::grid_cssom::SUPPORTED_STYLE_PROPS.contains(&kebab.as_str())
+                    || zero_style_system::PropertyRegistry::known_properties().contains(&kebab.as_str())
                 {
                     "true".to_string()
                 } else {
@@ -5244,6 +6176,269 @@ fn camel_to_kebab_name(name: &str) -> String {
     out
 }
 
+/// wptfyi-css 刀 SIZING-GRAMMAR：min-*/max-* 尺寸四属性声明写门值域裁决
+/// （[`__zw_sizing_normalize_decl`] 回调体）。合法返 canonical 串，非法返
+/// None（宿主转 "null" 拒写）。
+///
+/// 值域（css-sizing-3 §5.1/§5.2）：`<length [0,∞]> | <percentage [0,∞]> |
+/// calc()/数学函数 | auto（min-* 专属）| none（max-* 专属）| min-content |
+/// max-content | fit-content | fit-content(<length-percentage [0,∞]>)`。
+/// CSS-wide keyword 放行 echo 小写（Cascading 4 §7.1-7.4，APC 臂同口径）；
+/// var()/env()（替换期裁决）、anchor()/anchor-size()（shim anchor-func 臂
+/// 前置校验，本臂在其后 fall-through 序）、calc-size()（apply 期
+/// `apply_calc_size_definite` 裁决）、random()（替换＋apply 期裁决）透传。
+/// thin/medium/thick 显式拒——parse_length 借道 border-width 关键字面映射
+/// Px(1/3/5)，尺寸文法无此关键字（`sizing_length_is_valid` 同口径先例）。
+/// `0`→`0px` 为 CSSOM-1 §serialize 的 canonical 唯一重写点（valid 语料
+/// serialization 期望靶）。
+#[cfg(feature = "v8")]
+fn sizing_decl_normalize(prop: &str, raw: &str) -> Option<String> {
+    let is_min = prop == "min-width" || prop == "min-height";
+    let is_max = prop == "max-width" || prop == "max-height";
+    if !is_min && !is_max {
+        return None;
+    }
+    let core = raw.trim();
+    if core.is_empty() {
+        return Some(String::new());
+    }
+    let lower = core.to_ascii_lowercase();
+    // CSS-wide keyword：echo 小写（上下文无关，Cascading 4 §7.1-7.4）
+    if matches!(
+        lower.as_str(),
+        "initial" | "inherit" | "unset" | "revert" | "revert-layer"
+    ) {
+        return Some(lower);
+    }
+    // 替换期/专臂裁决函数形：原文透传（有效性由 var 替换、anchor-func 臂、
+    // apply_calc_size_definite、random 替换＋apply 通道各自持有）。
+    if ["var(", "env(", "anchor(", "anchor-size(", "calc-size(", "random("]
+        .iter()
+        .any(|f| core.contains(f))
+    {
+        return Some(core.to_string());
+    }
+    // 属性专属关键字：auto 仅 min-*（css-sizing-3 §5.1）、none 仅 max-*
+    //（§5.2——max-invalid 语料 auto 拒收靶；min-* none 拒）。
+    if lower == "auto" {
+        return is_min.then(|| core.to_string());
+    }
+    if lower == "none" {
+        return is_max.then(|| core.to_string());
+    }
+    // 共享 intrinsic 关键字（裸 fit-content 槽语义由 apply 侧
+    // map_bare_fit_content_avail 承载，写门 echo 保形）。
+    if matches!(lower.as_str(), "min-content" | "max-content" | "fit-content") {
+        return Some(core.to_string());
+    }
+    // border-width 关键字借道面（parse_length 映 Px(1/3/5)）显式拒。
+    if matches!(lower.as_str(), "thin" | "medium" | "thick") {
+        return None;
+    }
+    // fit-content(<length-percentage [0,∞]>)：内参独立非负文法——负值/
+    // border-width 关键字/截断片段（括号不平衡，parse_basic B 臂同守卫）拒。
+    if lower.starts_with("fit-content(") && core.ends_with(')') {
+        let inner = core["fit-content(".len()..core.len() - 1].trim();
+        let inner_lower = inner.to_ascii_lowercase();
+        if inner.is_empty()
+            || inner.starts_with('-')
+            || matches!(inner_lower.as_str(), "thin" | "medium" | "thick")
+            || inner.matches('(').count() != inner.matches(')').count()
+        {
+            return None;
+        }
+        if zero_css_parser::values::parse_length(inner).is_none()
+            && zero_css_parser::values::parse_math_function(inner).is_none()
+        {
+            return None;
+        }
+        return Some(core.to_string());
+    }
+    // 裸负值拒（-10% / -0.5em——单位族数值叶子在字符串层判，parse_length
+    // 单位变体数十个不在 Rust 侧逐一展开枚举）。
+    if core.starts_with('-') {
+        return None;
+    }
+    // `0`→`0px`（CSSOM-1 §serialize a css value：长度零 canonical px 形；
+    // 裸零 parse_length 已收）。
+    if core == "0" {
+        return Some("0px".to_string());
+    }
+    // <length-percentage> 词面 / calc() 数学函数（负结果 parse 期合法——
+    // computed 期钳零由 gCS sizing_length_to_css 承担）。
+    if zero_css_parser::values::parse_length(core).is_some()
+        || zero_css_parser::values::parse_math_function(core).is_some()
+    {
+        return Some(core.to_string());
+    }
+    None
+}
+
+/// wptfyi-css 刀 KC-3（css-sizing-4 §8 contain-intrinsic-size 族写门）：五属性
+/// 声明值裁决单点（shim `_zwNormalizeDeclValue` cis 臂经
+/// `__zw_cis_normalize_decl` 消费）。per-axis ＝ `none | auto <length [0,∞]> |
+/// <length [0,∞)>`，简写 1–2 轴（`auto` 吸附后随长度 token 组成单轴）、长手
+/// `[auto ](none | <length [0,∞]>)`（`auto none` 按 apply 臂
+/// `parse_cis_longhand` 现行为放行——engine/门一致性优先）。非法返 `None`
+///（宿主转 "null" 拒写，T47 DF-3 同语义）；合法 echo 保形（reject-only；
+/// canonical 折叠与 gCS 聚合挂 KC-4）。CSS-wide keyword echo 小写；
+/// var()/env()/anchor()/anchor-size()/calc-size()/random() 原文透传（sizing
+/// 臂同口径）。文法按上游 contain-intrinsic-size-{invalid,valid}.html 双
+/// census 反推（40 拒收＋24 保形恰集）。纯函数，无 DOM 状态。
+/// https://drafts.csswg.org/css-sizing-4/#intrinsic-size-override
+#[cfg(feature = "v8")]
+fn cis_decl_normalize(prop: &str, raw: &str) -> Option<String> {
+    let is_shorthand = prop == "contain-intrinsic-size";
+    let is_longhand = matches!(
+        prop,
+        "contain-intrinsic-width"
+            | "contain-intrinsic-height"
+            | "contain-intrinsic-block-size"
+            | "contain-intrinsic-inline-size"
+    );
+    if !is_shorthand && !is_longhand {
+        return None;
+    }
+    let core = raw.trim();
+    if core.is_empty() {
+        return Some(String::new());
+    }
+    let lower = core.to_ascii_lowercase();
+    // CSS-wide keyword：echo 小写（上下文无关，Cascading 4 §7.1-7.4，sizing 臂同口径）
+    if matches!(
+        lower.as_str(),
+        "initial" | "inherit" | "unset" | "revert" | "revert-layer"
+    ) {
+        return Some(lower);
+    }
+    // 替换期/专臂裁决函数形：原文透传（有效性由 var 替换、anchor-func 臂、
+    // apply_calc_size_definite、random 替换＋apply 通道各自持有）。
+    if ["var(", "env(", "anchor(", "anchor-size(", "calc-size(", "random("]
+        .iter()
+        .any(|f| core.contains(f))
+    {
+        return Some(core.to_string());
+    }
+    if is_shorthand {
+        // 简写 1–2 轴循环：`auto` 吸附后随长度 token（裸 auto / auto 吸附
+        // 非 length——`auto`、`auto legacy`、`1px auto auto`、`1px 1px auto`
+        // 句尾裸 auto——全拒）；`none` 独立单轴 token。
+        // KC-4：逐轴收集 token 原文（单空格 join），双轴 token 级等值
+        //（大小写不敏感）→ 折叠返回首轴（css-sizing-4 §8 简写序列化，
+        // `5px 5px`→"5px"、`auto 1px auto 1px`→"auto 1px"）。
+        let tokens = cis_split_top_level(core)?;
+        let mut axes: Vec<String> = Vec::new();
+        let mut i = 0usize;
+        while i < tokens.len() {
+            let (axis, step) = if tokens[i].eq_ignore_ascii_case("auto") {
+                let next = tokens.get(i + 1)?;
+                if !cis_axis_value_ok(next) {
+                    return None;
+                }
+                ([tokens[i], next].join(" "), 2usize)
+            } else {
+                if !(tokens[i].eq_ignore_ascii_case("none") || cis_axis_value_ok(tokens[i])) {
+                    return None;
+                }
+                (tokens[i].to_string(), 1usize)
+            };
+            axes.push(axis);
+            if axes.len() > 2 {
+                return None;
+            }
+            i += step;
+        }
+        if axes.is_empty() {
+            return None;
+        }
+        if axes.len() == 2 && axes[0].eq_ignore_ascii_case(&axes[1]) {
+            return Some(axes.remove(0));
+        }
+    } else {
+        // 长手：可选独立 `auto` 前缀（字节级判与 apply 臂 parse_cis_longhand
+        // 同界——`auto` 后须空白），剥后整值单轴校验。
+        let trimmed = core.trim_start();
+        let rest = if trimmed.len() >= 5
+            && trimmed.as_bytes()[..4].eq_ignore_ascii_case(b"auto")
+            && trimmed.as_bytes()[4].is_ascii_whitespace()
+        {
+            trimmed[4..].trim_start()
+        } else {
+            trimmed
+        };
+        if !(rest.eq_ignore_ascii_case("none") || cis_axis_value_ok(rest)) {
+            return None;
+        }
+    }
+    Some(core.to_string())
+}
+
+/// KC-3：单轴值合法性＝非负 <length>（含 math 形）。border-width 关键字借道
+///（parse_length 映 Px(1/3/5)）与 intrinsic/stretch keyword 显式拒；百分比
+///（token 尾 `%`）与裸负值拒（<length [0,∞]> 非负域）；math 形整体
+/// <length-percentage> ＋常量值非负（R3751 同界，apply 臂
+/// contain_intrinsic_length_is_valid 镜像）。
+#[cfg(feature = "v8")]
+fn cis_axis_value_ok(token: &str) -> bool {
+    let tl = token.trim().to_ascii_lowercase();
+    if matches!(
+        tl.as_str(),
+        "thin" | "medium" | "thick" | "auto" | "min-content" | "max-content" | "fit-content" | "stretch" | "none"
+    ) {
+        return false;
+    }
+    if token.trim_start().starts_with('-') || token.ends_with('%') {
+        return false;
+    }
+    // 字符串级 keyword/百分比预滤后，parse_length 余下命中均为真实长度单位
+    //（含单位零）。math 分支：整体 <length-percentage> ＋常量非负（非常量
+    // var 混形已在上文透传臂放行，不达此处）。
+    if zero_css_parser::values::parse_length(token).is_some() {
+        return true;
+    }
+    match zero_css_parser::values::parse_math_function(token) {
+        Some(expr) => {
+            zero_css_parser::values::calc_expr_is_length_percentage(&expr)
+                && zero_css_parser::values::eval_calc(&expr, None).is_none_or(|v| v.is_finite() && v >= 0.0)
+        }
+        None => false,
+    }
+}
+
+/// KC-3：顶层空白切分（括号深度零时切分——math 函数内部空白非组件边界，
+/// apply 臂 R3751 同守卫；`)` 过多（深度 <0）返 None）。
+#[cfg(feature = "v8")]
+fn cis_split_top_level(value: &str) -> Option<Vec<&str>> {
+    let mut tokens = Vec::new();
+    let mut depth: i32 = 0;
+    let mut start: Option<usize> = None;
+    for (i, ch) in value.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth < 0 {
+                    return None;
+                }
+            }
+            c if c.is_ascii_whitespace() && depth == 0 => {
+                if let Some(s) = start.take() {
+                    tokens.push(&value[s..i]);
+                }
+                continue;
+            }
+            _ => {}
+        }
+        if start.is_none() {
+            start = Some(i);
+        }
+    }
+    if let Some(s) = start {
+        tokens.push(&value[s..]);
+    }
+    Some(tokens)
+}
+
 /// js-dom M3 R100：清空 mutation 历史（文档换代——`load_html` 调用；旧页记录在新页无效）。
 pub fn clear_mutation_history() {
     MUTATION_HISTORY.with(|h| h.borrow_mut().clear());
@@ -5311,7 +6506,7 @@ fn query_history_tag(handle: &str) -> String {
     sync_mutation_history_inbox();
     history_state_tag(handle)
 }
-fn sel_handle_map_snapshot() -> Arc<Mutex<HashMap<String, String>>> {
+pub(super) fn sel_handle_map_snapshot() -> Arc<Mutex<HashMap<String, String>>> {
     FORWARD_HANDLE_MAP.with(|slot| {
         slot.borrow()
             .clone()
@@ -5509,6 +6704,96 @@ thread_local! {
     static TAG_MEMO: std::cell::RefCell<
         Option<((Arc<std::sync::Mutex<String>>, Arc<std::sync::Mutex<Vec<DomMutation>>>, usize, usize, usize), std::collections::HashMap<String, String>)>,
     > = const { std::cell::RefCell::new(None) };
+}
+
+// `__zw_get_attr_lw` / `__zw_has_attr_lw` 共享热路径备忘（OP-139，T87 bilibili 归因：
+// 怪物跳墙钟 70-75% 为宿主桥接、属性读族占 77%+——get_attr_lw 38.9% + has_attr_lw
+// 38.4% + handle 变体 5.8%，单怪物跳 88.3 万次调用）。`(视图键, sel) → (attr → 值)`
+// 二层嵌套：值 = lw 解析 tri-state `Option<String>`（`Some(v)`=属性存在值 v；`None`=
+// absent——override RemoveAttr、快照无属性、元素不存在三种 absent 在两个回调渲染同
+// 值：get→''、has→'0'，故两回调共享同一 tri-state）。外层 sel→内层 attr 二层查免查
+// 询键分配（`HashMap<String,_>::get(&str)` 走 Borrow）。视图键同 [`TAG_MEMO`] 五元组
+//（dom_arc/mut_arc/count/drain_gen/view_gen，与 QueryViewEntry 命中键同一恒等式）：
+// override 是队列纯函数（Arc+len+drain 决定）、视图查询是视图纯函数（Arc+gens 决定）
+// ⇒ 同键下 (sel,attr) 的 lw 值确定，备忘命中与重算逐值等价。队列追加/drain/快照就
+// 地换代（view_gen）任一变化即整体失效（无跨视图污染）；键存 Arc 克隆——ABA 免疫
+// 同 [`TAG_MEMO`]。
+thread_local! {
+    static ATTR_LW_MEMO: std::cell::RefCell<
+        Option<(
+            (
+                Arc<std::sync::Mutex<String>>,
+                Arc<std::sync::Mutex<Vec<DomMutation>>>,
+                usize,
+                usize,
+                usize,
+            ),
+            std::collections::HashMap<String, std::collections::HashMap<String, Option<String>>>,
+        )>,
+    > = const { std::cell::RefCell::new(None) };
+}
+
+/// [`ATTR_LW_MEMO`] 消费：`__zw_get_attr_lw`/`__zw_has_attr_lw` 共享的 lw 属性值解
+/// 析——备忘命中免 override 全列逆序扫 + 视图文档查询；未命中解析并写入备忘。返回
+/// tri-state：`Some(v)` = 属性存在值 `v`（override SetAttr 或快照命中），`None` =
+/// absent（override RemoveAttr / 快照无属性 / 元素不存在）。
+// OPTIMIZATION: bilibili 反应波对同 (sel,attr) 重复读为主（初始化潮 jQuery/框架模
+// 式），备忘把每次 O(列长) override 扫 + O(树) 选择器定位塌缩为每视图键一次。
+fn resolved_attr_lw(
+    html: &Arc<std::sync::Mutex<String>>,
+    m: &Arc<std::sync::Mutex<Vec<DomMutation>>>,
+    sel: &str,
+    attr: &str,
+) -> Option<String> {
+    let count = m.lock().unwrap_or_else(|e| e.into_inner()).len();
+    let drain_gen = MUT_DRAIN_GEN.load(Ordering::Relaxed);
+    let view_gen = DOM_VIEW_GEN.load(Ordering::Relaxed);
+    let key_fresh = |k: &(
+        Arc<std::sync::Mutex<String>>,
+        Arc<std::sync::Mutex<Vec<DomMutation>>>,
+        usize,
+        usize,
+        usize,
+    )| {
+        Arc::ptr_eq(&k.0, html) && Arc::ptr_eq(&k.1, m) && k.2 == count && k.3 == drain_gen && k.4 == view_gen
+    };
+    if let Some(v) = ATTR_LW_MEMO.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .filter(|(k, _)| key_fresh(k))
+            .and_then(|(_, map)| map.get(sel).and_then(|inner| inner.get(attr)).cloned())
+    }) {
+        return v;
+    }
+    let resolved = {
+        let list = m.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(ov) = sel_attr_override(&list, sel, attr) {
+            ov
+        } else {
+            drop(list);
+            with_query_view_doc(html, m, |doc, _| {
+                find_by_selector(doc, sel).and_then(|n| doc.get_attribute(n, attr))
+            })
+        }
+    };
+    ATTR_LW_MEMO.with(|slot| {
+        let mut guard = slot.borrow_mut();
+        let stale = guard.as_ref().map(|(k, _)| !key_fresh(k)).unwrap_or(true);
+        if stale {
+            *guard = Some((
+                (Arc::clone(html), Arc::clone(m), count, drain_gen, view_gen),
+                std::collections::HashMap::new(),
+            ));
+        }
+        guard
+            .as_mut()
+            .expect("entry ensured")
+            .1
+            .entry(sel.to_string())
+            .or_default()
+            .insert(attr.to_string(), resolved.clone());
+    });
+    resolved
 }
 
 // `__zw_get_tag_handle` 的增量 handle→tag 备忘（t8c，TAG_MEMO 的 handle 对偶）：

@@ -15,10 +15,11 @@ use std::sync::{Arc, Mutex};
 pub(crate) use crate::testharness::{
     CachePyStash, CredentialCookieStash, HARNESS_LOADED_TAIL_CALL, HARNESS_REPORTER_SOURCE, ServeCustomResponseStash,
     WPT_TOKEN_STASH, ZW_ONE_PX_PNG, ZW_S288_404_PNG, ZW_S295_BLUE_10, ZW_S295_GREEN_100,
-    apply_harness_completion_patch, apply_wpt_substitutions, es_status_reconnect_response, inline_local_scripts,
-    serve_interactions_stylesheet, sniff_document_encoding, wpt_add_fetch_metadata, wpt_apply_get_query_substitutions,
-    wpt_cache_py_fixture, wpt_load_error_events_response, wpt_pipe_headers, wpt_pipe_status, wpt_query_value,
-    wpt_query_value_bytes, wpt_sidecar_headers, wpt_static_resource_headers, wpt_status_text, wpt_url_path,
+    apply_harness_completion_patch, apply_wpt_substitutions_for_page, es_status_reconnect_response,
+    inline_local_scripts, serve_interactions_stylesheet, sniff_document_encoding, wpt_add_fetch_metadata,
+    wpt_apply_get_query_substitutions, wpt_cache_py_fixture, wpt_load_error_events_response, wpt_pipe_headers,
+    wpt_pipe_status, wpt_query_value, wpt_query_value_bytes, wpt_sidecar_headers, wpt_static_resource_headers,
+    wpt_status_text, wpt_url_path,
 };
 // 47 号 http-cache goal M3：fetch/http-cache 端点族 stash 类型回供构建点
 //（testharness.rs PyEndpointCtx 构建处显式注记用）。
@@ -50,6 +51,15 @@ pub(crate) struct PyEndpointCtx {
     pub(crate) img_and_stash: Arc<Mutex<HashMap<String, u32>>>,
     pub(crate) get_set_cookie_stash: Arc<Mutex<std::collections::BTreeMap<String, (String, bool)>>>,
     pub(crate) es_cookie_stash: Arc<Mutex<std::collections::BTreeMap<String, String>>>,
+    // wptfyi-html 批十二：speculative-parsing stash.py 端点（put 覆写 / take 取走
+    // 清空——上游 wptserve server.stash 语义；键 = token() uuid）。per-case 构建、
+    // 案内键自清，语义注记见构建点（testharness.rs wpt_data_fetch_handler_with_stash）。
+    pub(crate) speculative_stash: Arc<Mutex<HashMap<String, String>>>,
+    // wptfyi-html 批十三：query-encoding 资源面 stash.py 端点（`?id=` uuid 键 →
+    // put 记录的 q 原文；put 覆写、take 取走清空——上游 wptserve server.stash
+    // 语义）。per-case 构建、案内键自清、跨案零泄漏，语义注记见构建点
+    //（testharness.rs wpt_data_fetch_handler_with_stash）。
+    pub(crate) query_encoding_stash: Arc<Mutex<HashMap<String, String>>>,
     pub(crate) vary_value_override: Arc<Mutex<Option<String>>>,
     pub(crate) cache_py_stash: CachePyStash,
     // 47 号 http-cache goal M3：fetch/http-cache 语料端点（resources/http-cache.py
@@ -647,6 +657,39 @@ fn py_routes() -> &'static [PyRoute] {
             ),
             handle: route_load_error_events,
         },
+        // wptfyi-html 批十二：speculative-parsing 族两端点（63 脚本头注释——put/take
+        // stash 语义 + slow.py stall 脚本即返）。
+        PyRoute {
+            matches: PyRouteMatch::Exact("html/syntax/speculative-parsing/resources/stash.py"),
+            handle: route_speculative_stash,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("common/slow.py"),
+            handle: route_slow_py,
+        },
+        // wptfyi-html 批十三：query-encoding 族四端点（resolve-url.js 资源/编码
+        // 面备料——resource.py 多型资源回显、blank.py 编码空页、stash.py q 原文
+        // 回读、css-tmpl.py 编码样式表模板）。
+        PyRoute {
+            matches: PyRouteMatch::Exact(
+                "html/infrastructure/urls/resolving-urls/query-encoding/resources/resource.py",
+            ),
+            handle: route_query_encoding_resource,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("html/infrastructure/urls/resolving-urls/query-encoding/resources/blank.py"),
+            handle: route_query_encoding_blank,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("html/infrastructure/urls/resolving-urls/query-encoding/resources/stash.py"),
+            handle: route_query_encoding_stash,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact(
+                "html/infrastructure/urls/resolving-urls/query-encoding/resources/css-tmpl.py",
+            ),
+            handle: route_query_encoding_css_tmpl,
+        },
     ]
 }
 
@@ -751,8 +794,27 @@ pub(crate) fn dispatch(
                 // __zw_harness_results/__zw_harness_complete 装配），与静态路径
                 // prepare_harness_html 移除 report 标签内联 reporter 等价。
                 HARNESS_REPORTER_SOURCE.as_bytes().to_vec()
-            } else if clean.ends_with(".sub.js") {
-                apply_wpt_substitutions(&String::from_utf8_lossy(&bytes)).into_bytes()
+            } else if clean.ends_with(".sub.js") || clean.ends_with(".sub.html") {
+                // 刀83（wptfyi-dom）：.sub.html 服务端替换（上游 wptserve 对 .sub.*
+                // 文件做全集替换，M5-S1 .sub.js 先例）——incumbent 链 subframe 页
+                // `document.domain="{{host}}"` 与嵌套 iframe src `{{location[...]}}/
+                // {{domains[www2]}}` token 此前字面残留，链二跳即断。location 层按
+                // **请求自身** URL 上下文取值（上游 per-request 语义——subframe 的
+                // {{location[path]}} 是 subframe 路径非顶层页路径）。
+                let frame_scheme = req.url.split("://").next().unwrap_or("https");
+                let frame_authority = req
+                    .url
+                    .split_once("://")
+                    .map(|(_, rest)| rest.split('/').next().unwrap_or("wpt.test"))
+                    .unwrap_or("wpt.test");
+                let frame_path = wpt_url_path(&req.url);
+                apply_wpt_substitutions_for_page(
+                    &String::from_utf8_lossy(&bytes),
+                    frame_scheme,
+                    frame_authority,
+                    frame_path,
+                )
+                .into_bytes()
             } else {
                 bytes
             };

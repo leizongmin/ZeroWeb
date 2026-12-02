@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+tracing = { workspace = true }
 url = { workspace = true }
 
 [features]
@@ -16,8 +17,7 @@ v8 = ["dep:v8"]
 quickjs = ["dep:rquickjs"]
 
 [dependencies.v8]
-version = "150.2.0"
-default-features = false
+workspace = true
 optional = true
 
 [dependencies.rquickjs]

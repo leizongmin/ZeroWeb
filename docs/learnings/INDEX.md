@@ -5,8 +5,38 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（300）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（330）
 
+- 2026-12-02 [WPT A/B 双腿必须同构建 profile——release 对照配 debug 实验臂产生整页 Timeout 伪 REG](bugs/2026-12/2026-12-02-wpt-ab-profile-mismatch-false-reg.md) — testing
+- 2026-12-01 [wpt-runner 窗口 load 丢失致整页 Timeout wobble（phase 3 死态签名）](bugs/2026-12/2026-12-01-wpt-runner-window-load-miss-phase3-wobble.md) — tests/wpt-runner, crates/engine
+- 2026-12-01 [改 shim 后探针验证必须重建 runner 二进制——`-p zero-engine` 不重建消费方](bugs/2026-12/2026-12-01-wpt-runner-stale-binary-probe-mismatch.md) — engine,wpt-runner
+- 2026-12-01 [temp index 手术提交的树基竞态与修复配方](bugs/2026-12/2026-12-01-temp-index-commit-head-race.md)
+- 2026-12-01 [关键帧空值声明幽灵键挡 underlying fill——interpolation-testcommon 中性块的 `from:''` 实际发射 `from {prop:;}`](bugs/2026-12/2026-12-01-keyframes-empty-decl-neutral-fill.md) — engine, tests/wpt-runner
+- 2026-11-30 [wrapper 替换导出函数身份时 realm 归属必须双路镜像——属性印记＋Map 登记是独立世界](bugs/2026-11/2026-11-30-wrapper-realm-dual-path-mirror.md) — engine
+- 2026-11-30 [WPT composition % 对：整值折叠 by construction，勿拆组件、勿信巧合 Pass](bugs/2026-11/2026-11-30-wpt-pct-pair-whole-value-fold.md) — engine
+- 2026-11-30 [sizing 符号插值串化：gCS resolved-value 二分与符号基判序](bugs/2026-11/2026-11-30-sizing-symbolic-interp-resolved-value-split.md) — engine, style-system
+- 2026-11-30 [composition-add 组合代数必须按 interpolate-size:allow-keywords 分域——两代 WPT 页族同形臂反期语义](bugs/2026-11/2026-11-30-composite-algebra-interpolate-size-domain-gate.md) — zero-engine
+- 2026-11-29 [WPT 语料接线防双计核证必须对全源码根集做前缀匹配](bugs/2026-11/2026-11-29-wpt-corpus-claim-audit-full-root-set.md) — zero-wpt-runner
+- 2026-11-27 [运行时全局包装是车道无关的，文本级门变换是车道特定的——每条执行车道都要独立落点](bugs/2026-11/2026-11-27-eval-gate-lane-specific-transform.md) — engine,webview
+- 2026-11-25 [mock 属性 ns 保真必须走 R190 印记约定，写 DOM 字段名被读面静默忽略](bugs/2026-11/2026-11-25-mock-attr-ns-r190-stamp-convention.md) — engine, dom
+- 2026-11-24 [WPT interp 断言名内嵌的 from/to 声明串不是期望形——按名字形状分类期望值产生系统性假锚](bugs/2026-11/2026-11-24-wpt-interp-subtest-name-shapes-are-not-expected-forms.md) — engine, style-system, wpt-runner
+- 2026-11-24 [旧基 worktree 驻留多轮后 wholesale 提交＝跨流碰撞；法证三步与修复分工](bugs/2026-11/2026-11-24-stale-worktree-wholesale-commit-collision-repair.md) — engine,dom,docs
+- 2026-11-24 [pipefail 下 `strings | grep -q` 存在性检查恒假阴性](bugs/2026-11/2026-11-24-pipefail-grep-q-sigpipe-false-negative.md) — 构建与测试
+- 2026-11-23 [WPT 键名形态普查正则漏配 additive/neutral 句式产生伪桶](bugs/2026-11/2026-11-23-wpt-shape-census-regex-miss-phantom-bucket.md) — tests/wpt-runner
+- 2026-11-23 [WPT JSON 键级差分必须 (corpus, page, name) 三元组键控](bugs/2026-11/2026-11-23-wpt-json-keyed-diff-needs-corpus-page-name.md) — wpt-runner,engineering-process
+- 2026-11-23 [WPT interpolation harness 的 expected 串经参考元素静态 gCS 折叠](bugs/2026-11/2026-11-23-wpt-interp-harness-expected-folds-via-static-gcs.md) — engine, style-system
+- 2026-11-23 [电池判读防真绿：runner JSON 两种形态与 transcript 续行消息](bugs/2026-11/2026-11-23-runner-json-two-shapes-and-tx-continuation-lines.md) — testing
+- 2026-11-23 [engine 默认 v8 主通道：QuickJS-only 宿主桥改动在主回归通道静默失效](bugs/2026-11/2026-11-23-engine-default-v8-channel.md) — engine,script-sandbox
+- 2026-11-22 [WPT interpolation 页 b0「全过」可能是双空串空洞通过：加 serialize 臂触发 unmask 型 P2F](bugs/2026-11/2026-11-22-wpt-interp-harness-vacuous-pass-unmask.md) — zero-engine, tests/wpt-runner
+- 2026-11-22 [shim sel 域同 turn 可观测性：元素种子面优先于镜像 MO 桶链](bugs/2026-11/2026-11-22-shim-view-observability-seeds-vs-mo-buckets.md) — engine
+- 2026-11-22 [同一二进制跨进程翻转：random() 文档指针种子使单案 A/B 差分掷币](bugs/2026-11/2026-11-22-random-docseed-process-lottery.md) — css-parser, style-system, engine, wpt-runner
+- 2026-11-22 [format! 占位符在二进制里切分面标记——字面量 FM 门假阴性](bugs/2026-11/2026-11-22-format-placeholder-splits-face-marker-literal.md) — engine, wpt-runner
+- 2026-11-22 [动画时序域页的 flake 与回归归因：单窗三 bin 探针无隔离力](bugs/2026-11/2026-11-22-animation-timing-page-flake-vs-regression.md) — tests/wpt-runner
+- 2026-11-21 [wpt-runner suite 名＝wpt-data 目录名直映，cssom 系目录不带 css- 前缀](bugs/2026-11/2026-11-21-wpt-runner-suite-name-is-directory-name.md) — wpt-runner,rally
+- 2026-11-21 [双错相消型 P2F：修复 bug 对一侧会揭穿配对侧同源 bug](bugs/2026-11/2026-11-21-pair-cancelled-bugs-unmasked-by-single-side-fix.md) — engine,testing
+- 2026-11-21 [knife 电池序列化门互排除设计的互指死锁](bugs/2026-11/2026-11-21-knife-serialize-gate-mutual-exclusion-deadlock.md) — build,testing
+- 2026-11-21 [JS shim 转发函数形参恒绑定使 arguments.length 判分支恒真，显式传 undefined 参短路被调方默认查找](bugs/2026-11/2026-11-21-js-forwarding-arguments-length-branch-short-circuit.md) — engine
+- 2026-11-21 [corpus 腿判不了按需 fetch 未落库的页面——电池发射前必须核靶页在库](bugs/2026-11/2026-11-21-corpus-legs-miss-unfetched-pages.md) — wpt-runner,testing
 - 2026-11-20 [WPT A/B 电池 CASE_WALL_S 截断窗制造假回归——Pass 集比对把「未跑到」记成 REGRESSED](bugs/2026-11/2026-11-20-wpt-case-wall-truncation-fake-regression.md) — zero-wpt-runner,testing
 - 2026-11-20 [typed-om 组件 toString 参与 WPT 子测试命名——序列化变更伪装成全语料大面积回归](bugs/2026-11/2026-11-20-typedom-tostring-subtest-rename-masquerade.md) — engine,tests/wpt-runner
 - 2026-11-20 [Promise executor 外的 settle helper 引用 executor 参数——ReferenceError 被 catch 静默吞，promise 永不决](bugs/2026-11/2026-11-20-promise-executor-scope-referenceerror-swallowed.md) — zero-engine
@@ -308,8 +338,15 @@
 - 2026-07-29 [reftest-upstream 大目录触发 test-guard OOM 杀进程（fail-list 捕获空致误判）](bugs/2026-07/2026-07-29-reftest-upstream-large-dir-testguard-oom.md) — tests/wpt-runner（cmd_reftest_upstream）, scripts/test-guard.rs（OOM 包裹器）
 - 2026-07-25 [product-smoke 输出 PNG 路径陷阱（stale 文件致假 bug 误判）](bugs/2026-07/2026-07-25-product-smoke-png-stale-trap.md) — tests/wpt-runner（cmd_product_smoke）, legacy/product smoke 诊断流程
 
-## Patterns — 可复用代码模式与最佳实践（49）
+## Patterns — 可复用代码模式与最佳实践（56）
 
+- 2026-11-30 [注册面外 CSS 属性的继承接线三点](patterns/2026-11/2026-11-30-outside-registry-property-inheritance-wiring.md) — zero-style-system
+- 2026-11-30 [电池窗内 pull/rebase 使判读域漂移——双臂 A/B 对现 HEAD 基线收口](patterns/2026-11/2026-11-30-battery-judge-domain-drift-dual-arm-ab.md) — tests/wpt-runner
+- 2026-11-29 [工厂闭包捕获变量槽：Proxy 包装必须重指派形](patterns/2026-11/2026-11-29-proxy-wrap-must-rebind-factory-closure.md) — zero-engine
+- 2026-11-29 [JS 查找表对象必须用 Object.create(null)](patterns/2026-11/2026-11-29-js-lookup-table-null-prototype.md) — zero-engine
+- 2026-11-29 [语料缺口分析先核 pin 存在性——「本地缺失且分母存在」≠「可拉缺口」](patterns/2026-11/2026-11-29-corpus-gap-analysis-pin-existence-first.md) — tests/wpt-runner,wptfyi-html
+- 2026-11-22 [幂律插值的 fp 残差必须走 CSSOM 序列化口径——裸 Display 破坏规范形比较](patterns/2026-11/2026-11-22-interpolated-fp-serialize-via-canon-formatter.md) — engine
+- 2026-11-21 [通道活性基线页实证：已落刀同通道页全绿即免引擎接线](patterns/2026-11/2026-11-21-channel-liveness-baseline-proof.md) — css-parser, engine
 - 2026-11-20 [电池中断后用冻结二进制补腿，不重跑整批](patterns/2026-11/2026-11-20-frozen-binary-battery-completion.md) — wpt-runner
 - 2026-11-18 [V8Sandbox 钉测 JSON.stringify 快照断言的 Debug 双层转义](patterns/2026-11/2026-11-18-v8s-sandbox-pin-json-debug-escaping.md) — crates/engine
 - 2026-11-16 [跨进程仪拍锚提取：时间线归属法与 stderr 前缀伪影](patterns/2026-11/2026-11-16-trace-anchor-timeline-attribution.md) — apps/renderer,apps/compositor,bench
@@ -412,8 +449,9 @@
 - 2026-08-07 [WPT reftest @font-face loader 缓存：键必须等于构造函数输入（+Arc 共享解析结果）](performance/2026-08/2026-08-07-wpt-reftest-font-face-cache.md) — tests/wpt-runner/src/reftest.rs（FRESH_LOADER_CACHE）, crates/render-foundation/src/font/loader.rs（FontLoader::duplicate, fonts: HashMap<u32, Arc<fontdue::Font>>）
 - 2026-08-07 [CJK 字形栅格化重尾优化：FreeType face 缓存 + 采样哈希](performance/2026-08/2026-08-07-cjk-raster-face-cache.md)
 
-## Platform — 平台与环境相关经验（59）
+## Platform — 平台与环境相关经验（60）
 
+- 2026-11-24 [face 指纹探针进 bin：未引用 pub const 被 release DCE 剥离，须 #[used] static 字节数组](platform/2026-11/2026-11-24-used-static-face-fingerprint-bin-survival.md) — engine,build
 - 2026-11-18 [glibc 专属分配器符号要跟 libc 依赖用同一个 cfg 门](platform/2026-11/2026-11-18-glibc-symbol-cfg-parity.md) — apps/browser, apps/renderer, crates/runtime-config
 - 2026-11-15 [systemd-run --scope 不支持 -p TimeoutSec——Unknown assignment 立即失败，超时兜底须放脚本内](platform/2026-11/2026-11-15-systemd-run-scope-no-timeoutsec.md) — tooling
 - 2026-11-15 [巡查 join 管线必须全链 LC_ALL=C](platform/2026-11/2026-11-15-patrol-join-lc-all-c-collation.md) — wpt-runner,engineering-practice

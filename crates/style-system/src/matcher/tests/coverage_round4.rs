@@ -187,6 +187,7 @@ fn test_evaluate_container_condition_no_context() {
     let rule = ContainerRule {
         name: None,
         condition: ContainerCondition::Size(ContainerSizeCondition {
+            range_text: None,
             feature: "width".into(),
             value: "400px".into(),
             operator: None,
@@ -473,6 +474,14 @@ fn r4126_multi_condition_or_and_equality() {
             zero_css_parser::ast::ContainerCondition::Size(s) => s,
             zero_css_parser::ast::ContainerCondition::InlineSize(s) => s,
             zero_css_parser::ast::ContainerCondition::Style { .. } => panic!("应为尺寸条件段"),
+            zero_css_parser::ast::ContainerCondition::Not(_) => panic!("应为尺寸条件段"),
+            zero_css_parser::ast::ContainerCondition::And(..) => panic!("应为尺寸条件段"),
+            // k160 新变体（Or/True/Unknown/Named 修订；k164 StyleRange）——测试锚等式段恒为 Size 形
+            zero_css_parser::ast::ContainerCondition::Or(..)
+            | zero_css_parser::ast::ContainerCondition::Named(..)
+            | zero_css_parser::ast::ContainerCondition::True
+            | zero_css_parser::ast::ContainerCondition::Unknown(_)
+            | zero_css_parser::ast::ContainerCondition::StyleRange { .. } => panic!("应为尺寸条件段"),
         };
         assert_eq!(size.operator.as_deref(), Some("="), "等式运算符");
     } else {

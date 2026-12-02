@@ -1988,3 +1988,139 @@ fn test_inline_vframe_overflow_keeps_replaced_padding() {
         );
     }
 }
+
+/// BFC-INLINE-MARGIN：display:inline-block 建立独立 BFC（CSS2 §9.4.1）——
+/// taffy 输入层 overflow:Hidden 抑制 taffy 父子 margin 折叠（§8.3.1），
+/// 容器高度须含首子 margin-box（calc-size-height-box-sizing 容器断言
+/// 期望 22＝19 border-box＋2 mt＋1 mb，折叠形 got 20＝mt 被折出）。
+/// 无前置 float 文档（float_precedes gate 关面）恒开。
+#[test]
+fn bfc_inline_margin_inline_block_taffy_isolation() {
+    let mut doc = Document::new();
+    let root = doc.root();
+    let html = doc.create_element("html");
+    doc.append_child(root, html).unwrap();
+    let body = doc.create_element("body");
+    doc.append_child(html, body).unwrap();
+    let container = doc.create_element("div");
+    doc.append_child(body, container).unwrap();
+    let child = doc.create_element("div");
+    doc.append_child(container, child).unwrap();
+
+    let mut styles = HashMap::new();
+    let mut container_style = ComputedStyle::default();
+    container_style.display = DisplayValue::InlineBlock;
+    styles.insert(container, container_style);
+
+    let (taffy_tree, _root_id, taffy_to_dom) = build_layout_tree(
+        &doc,
+        &styles,
+        800.0,
+        600.0,
+        std::collections::HashMap::new(),
+        std::collections::HashMap::new(),
+    );
+    let container_taffy = find_taffy_for_dom(&taffy_to_dom, container);
+    let style = taffy_tree.style(container_taffy).unwrap();
+    assert_eq!(
+        style.overflow.x,
+        taffy::style::Overflow::Hidden,
+        "inline-block BFC 隔离应设 taffy overflow-x Hidden（父子 margin 折叠抑制）: {:?}",
+        style.overflow.x
+    );
+    assert_eq!(
+        style.overflow.y,
+        taffy::style::Overflow::Hidden,
+        "inline-block BFC 隔离应设 taffy overflow-y Hidden: {:?}",
+        style.overflow.y
+    );
+}
+
+/// R5512（css-sizing-4 §5.2 stretch-fit）：replaced 元素 min/max stretch 不是 definite
+/// 长度——树期替换约束表不得当 definite 钳制 size。旧径 resolve(Stretch) 落 other_px
+/// 归 0，把 canvas max-inline-size:stretch 钳到 0.5 地板（content 0.5+frame→11×11 塌缩；
+/// css-sizing/stretch 电池 +8 F2P）。布局期钳制由 converter R4224 percent(1.0) +
+/// postprocess stretch 臂承担。
+#[test]
+fn r5512_replaced_stretch_max_not_definite_in_constraint_table() {
+    let mut doc = Document::new();
+    let root = doc.root();
+    let html = doc.create_element("html");
+    doc.append_child(root, html).unwrap();
+    let body = doc.create_element("body");
+    doc.append_child(html, body).unwrap();
+    let canvas = doc.create_element("canvas");
+    doc.append_child(body, canvas).unwrap();
+
+    let mut styles = HashMap::new();
+    let mut canvas_style = ComputedStyle::default();
+    canvas_style.width = LengthValue::Px(55.0);
+    canvas_style.height = LengthValue::Px(20.0);
+    canvas_style.max_width = LengthValue::Stretch;
+    styles.insert(canvas, canvas_style);
+
+    let (taffy_tree, _root_id, taffy_to_dom) = build_layout_tree(
+        &doc,
+        &styles,
+        800.0,
+        600.0,
+        std::collections::HashMap::new(),
+        std::collections::HashMap::new(),
+    );
+    let canvas_taffy = find_taffy_for_dom(&taffy_to_dom, canvas);
+    let style = taffy_tree.style(canvas_taffy).unwrap();
+    assert_eq!(
+        style.size.width,
+        taffy::style::Dimension::length(55.0),
+        "max-inline-size:stretch 非 definite——树期不得钳制声明宽 55（R5512 塌 0.5 回归）: {:?}",
+        style.size.width
+    );
+    assert_eq!(
+        style.size.height,
+        taffy::style::Dimension::length(20.0),
+        "同上高度侧: {:?}",
+        style.size.height
+    );
+    assert!(
+        resolve_tree_definite_real_length(&LengthValue::Stretch, &ComputedStyle::default()).is_none(),
+        "resolve_tree_definite_real_length(Stretch) 应为 None（非 definite）"
+    );
+}
+
+/// R5538（css-sizing-4 §4.1）：attr 双 auto + CSS 指定 aspect-ratio——树期注入按指定比
+/// 推导 used 高 h = w/r（attr 只供自然比）。旧径双 definite attr 值压住 taffy 比传送，
+/// canvas 15×15 + ar:2 注入 (15,15)，应 (15, 7.5)（replaced-element-043 p0 形树期锚）。
+#[test]
+fn r5538_canvas_attr_both_auto_css_ratio_injection() {
+    let doc = zero_dom::parse_html(r#"<html><body><canvas width="15" height="15"></canvas></body></html>"#);
+    let canvas = doc.get_elements_by_tag_name("canvas")[0];
+    let mut styles = HashMap::new();
+    let mut canvas_style = ComputedStyle::default();
+    canvas_style.width = LengthValue::Auto;
+    canvas_style.height = LengthValue::Auto;
+    canvas_style.aspect_ratio = Some(2.0);
+    styles.insert(canvas, canvas_style);
+
+    let (taffy_tree, _root_id, taffy_to_dom) = build_layout_tree(
+        &doc,
+        &styles,
+        800.0,
+        600.0,
+        std::collections::HashMap::new(),
+        std::collections::HashMap::new(),
+    );
+    let canvas_taffy = find_taffy_for_dom(&taffy_to_dom, canvas);
+    let style = taffy_tree.style(canvas_taffy).unwrap();
+    assert_eq!(
+        style.size.width,
+        taffy::style::Dimension::length(15.0),
+        "attr 宽保持 15: {:?}",
+        style.size.width
+    );
+    assert_eq!(
+        style.size.height,
+        taffy::style::Dimension::length(7.5),
+        "CSS ar:2 → 树期注入 h=w/r=7.5（旧径 15）: {:?}",
+        style.size.height
+    );
+}

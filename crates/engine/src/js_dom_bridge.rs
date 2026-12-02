@@ -33,6 +33,16 @@ pub use computed_style::*;
 mod computed_style_cache;
 pub use computed_style_cache::*;
 
+// gCS inset 族 resolved-value echo（刀 CSSOM-INSETS-USEDECHO，OM 流 2026-11-22）——
+// 定位元素 top/right/bottom/left used 回读（v1 absolute/fixed），从
+// computed_style_cache used-size 族拆出。
+pub(crate) mod computed_style_insets;
+
+// gCS margin 族 resolved-value echo（刀 CSSOM-MARGIN-USEDECHO k237，2026-12-02）——
+// 块流语境 Calc 形 margin used px 回读（CSSOM-1 §resolved value），与
+// computed_style_insets 同型拆分。
+pub(crate) mod computed_style_margins;
+
 // WAAPI JS 动画注册表（wptfyi-css 动画值进 gCS 刀，2026-11-15）——Element.animate
 // 产物的引擎侧求值通道，gCS 两通道序列化前咨询。pub(crate)：callbacks 注册点与
 // computed_style_cache handle 通道消费。
@@ -54,6 +64,14 @@ pub(crate) mod registered_properties;
 // 泵帧不介入）。keyframes 经 computed_style_cache 代际重建喂入，per-identity
 // 动画状态首咨询锚 start。pub(crate)：消费点同 transition_registry。
 pub(crate) mod cssa_registry;
+
+// tree-counting 值串求值器（wptfyi-css k240，2026-12-02）——任意属性形值串中
+// sibling-index()/sibling-count() 及含叶 calc() span 折字面量（css-values-5
+// §tree-counting）。注册自定义属性读面走 registered_properties 分型臂内求值；
+// 本模块服务动画 tick 端点与咨询串的字符串级预折（`scale: 0.7 calc(0.2 *
+// sibling-index())`→`0.7 0.6` 等）。pub(crate)：animation.rs tick 链与
+// cssa_registry 咨询消费。
+pub(crate) mod tree_counting;
 
 // WebCrypto host 实现（R2973 从本文件拆出，控制主文件行数）。纯字节级 crypto，无 DOM/CSS 依赖。
 mod crypto;
@@ -120,6 +138,7 @@ pub use script_gen::*;
 
 // CSS 选择器 / 样式规则 wire 序列化（R3001 从本文件拆出，控制主文件行数）。zero_css_parser AST → CSS 字符串。
 mod css_wire;
+mod mixin_css;
 pub use css_wire::*;
 
 /// 一条 DOM 变更记录（由 JS shim 经 `__zw_*` 回调产生）。
@@ -293,6 +312,29 @@ pub enum DomMutation {
         path: Vec<u32>,
         /// 子节点句柄。
         child_handle: String,
+    },
+    /// r80（properties-value clone-gcs 修复，2026-11-24）：clone 深克隆重解析子树的
+    /// handle **视图重绑**。宿主经 [`DomMutation::SetInnerHtmlOnHandle`] 已把克隆子树
+    /// 物化为真实 attached 节点，而 shim 克隆臂（part04 s125）经 `_wcRebuildAsHandle`
+    /// 为各子铸的新 handle 是 **detached 复制岛**——CreateElement/深层 append 的
+    /// journal 已入，但顶层放置只写 JS registry `_handleChildren[nh]`（无 wire
+    /// append）。by-handle 读（gCS/样式）经 nodes 表解析到 detached 节点 →
+    /// `compute_styles_for_doc` 只算 attached → `styles.get` miss → fallback 空串
+    /// （wholesale "" 形根因）。本变体**不修改宿主树**：按「锚 handle + child-index
+    /// 下行路径」把 handle 在 nodes 表覆盖重绑到已物化的 attached 节点。路径口径
+    /// k140 起 childNodes 全节点序**滤 ShadowRoot 位次**（k139 `@path:` 臂同款——
+    /// shim 重解析视图与宿主 replace_inner_html 同源同串且视图无 SR，HTML context
+    /// 下子序一致；TEMPLATE/SELECT 等 context 敏感解析面待后续切片）。r80 clone 臂
+    /// 之外，k140 起 t8r innerHTML（part04）与 setHTMLUnsafe（part05）物化臂同发
+    /// 本变体（岛 handle 重绑到 SetInnerHtml 物化的 attached 节点）。
+    BindHandleByPath {
+        /// 锚祖先句柄（已物化子树的根，如 clone 根 create 句柄）。
+        anchor_handle: String,
+        /// 自锚下行的 child-index 路径（每级按 childNodes 全节点序）。
+        path: Vec<u32>,
+        /// 待重绑的节点句柄（此前由 [`Self::CreateElement`] 注册；重绑后指向 attached
+        /// 物化节点，原 detached 复制节点失去别名——无父无样式计算，无消费面）。
+        handle: String,
     },
     /// `parent.insertBefore(child, ref)` — 父节点为选择器，参考节点为选择器。
     InsertBefore {
@@ -497,6 +539,23 @@ pub enum DomMutation {
         /// 待解析的 HTML 片段。
         html: String,
     },
+    /// [`Self::InsertAdjacentHtml`] 的 create 句柄对偶——handle-only 元素
+    ///（createElement 动态产物，无 selector）的 insertAdjacentHTML 四位置。
+    /// beforebegin/afterend 经 [`insert_adjacent_html`] 的 parent 遍历在宿主树
+    /// 定位（context element 同 sel 面：兄弟位取目标父），afterbegin/beforeend
+    /// 锚自身。dc2-s10k33（刀㉝）：旧 shim 对无 sel 元素的兄弟位走 per-kid
+    /// `parent.insertBefore`，M 域解析子（无 handle）落 s165 分支发
+    /// `child_handle: undefined` wire → host handles 表 miss 静默丢
+    ///（WPT TT 语料动态 div beforebegin/afterend 钉面）。
+    /// https://w3c.github.io/dom/#dom-element-insertadjacenthtml
+    InsertAdjacentHtmlOnHandle {
+        /// 节点句柄。
+        handle: String,
+        /// 位置关键字（不区分大小写）。
+        position: String,
+        /// 待解析的 HTML 片段。
+        html: String,
+    },
     /// `element.insertAdjacentText(position, text)`（P1a）——把文本作为**字面 Text 节点**
     ///（不解析 HTML）按 position 插入。区别于 [`Self::InsertAdjacentHtml`]（解析片段）。
     InsertAdjacentText {
@@ -664,6 +723,18 @@ pub enum DomMutation {
         /// 元素序路径：`-` 连接的 0-based 元素 index 逐跳下行（`"0"` = 根直接子）。
         child_path: String,
     },
+    /// getComputedStyle 强制样式更新（style change event 边界）标记——刀72。shim
+    /// `globalThis.getComputedStyle` 属性读前经 `__zw_style_flush_barrier` 入队（宿主
+    /// 侧队列尾非 barrier 才 push，同一 drain 窗连续属性读只落一个标记）。
+    /// spec：强制样式更新结束一次 style change event，其后 mutation 的过渡检测以
+    /// 本次更新的计算值为 before-change style——泵 apply 分段消费：barrier 切段，
+    /// 段 apply 后快照 `cached_styles`，多界快照按「节点最早出现界」折叠作基线，
+    /// seed 给动画钟首次 tick。缺此边界时同轮「建元素+gCS flush+改类」批（WPT
+    /// dom/events webkit-transition-end-event 形）单步 apply 把终态样式写入基线
+    /// （old==new），transition 永不启动。apply 侧 no-op（不落 DOM）。
+    /// https://drafts.csswg.org/css-transitions-1/#starting-of-transitions
+    /// https://drafts.csswg.org/cssom-1/#ref-for-force-a-style-update
+    StyleFlushBarrier,
 }
 
 impl DomMutation {
@@ -671,9 +742,10 @@ impl DomMutation {
     /// `style` 属性内容写入，sel 与 handle 两身份面）。rect 现算视图臂（
     /// [`computed_style_cache`] pending view）以此作门控——纯 style 族 pending 下
     /// 视图现算几何与渲染快照 drain 后真值一致（语料三形态探针实证：span-all/
-    /// none/top-left + wm 组合 anchor 几何逐值吻合）；类/textContent/结构性变更
+    /// none/top-left + wm 组合 anchor 几何逐值吻合）；textContent/结构性变更
     /// 以下视图等值性无实证（真态缺口在册：writing-mode 组合 anchor 不变式、
-    /// position-try fallback 状态机），门关闭回落快照旧行为。
+    /// position-try fallback 状态机），门关闭回落快照旧行为。k229：门族别限制
+    /// 撤除（窗口非空即现算，见 js_dom_bridge/callbacks gBCR 臂注）。
     pub fn is_inline_style_family(&self) -> bool {
         match self {
             DomMutation::SetStyle { .. }
@@ -1759,6 +1831,20 @@ pub fn apply_dom_mutations_full(
                 });
                 continue;
             }
+            // dc2-s10k33（刀㉝）：同上方 on-handle 梯口径——handle 跨批未入
+            // ephemeral 表时翻译成 sel 对偶（镜 SetInnerHtmlOnHandle→SetInnerHtml）。
+            DomMutation::InsertAdjacentHtmlOnHandle {
+                ref handle,
+                position,
+                html,
+            } if !handles.contains_key(handle) && persistent_sel(handle).is_some() => {
+                pending.push_front(DomMutation::InsertAdjacentHtml {
+                    selector: persistent_sel(handle).unwrap_or_default(),
+                    position,
+                    html,
+                });
+                continue;
+            }
             DomMutation::AppendChildByHandle {
                 ref parent_handle,
                 child_handle,
@@ -1821,6 +1907,11 @@ pub fn apply_dom_mutations_full(
             DomMutation::SetFormValue { .. } | DomMutation::SetFormComposition { .. } => {
                 // 当前值由渲染管线的 retained 表单状态持有，不写回内容属性。
             }
+            DomMutation::StyleFlushBarrier => {
+                // 刀72：style change event 边界标记，不落 DOM——泵 apply 按 barrier
+                // 切段快照 before-change 基线（webview apply_pending_shared_mutations
+                // 分段路径）；直达本函数的调用方（视图重放等）把该标记当 no-op 跳过。
+            }
             DomMutation::FocusChanged { .. } => {
                 // 焦点状态由宿主（renderer）消费，不写 DOM。
             }
@@ -1831,7 +1922,7 @@ pub fn apply_dom_mutations_full(
                 // 45 号 shadow-dom-rendering M1：shadow 树内 focus() 地址铸造（不写 DOM，
                 // 同 [`DomMutation::FocusChanged`] 语义）——rootHandle（同批 [`DomMutation::AttachShadow`]
                 // 已注册）→ ShadowRoot 节点 → 元素序链下行 → s176 zwsh 定位选择器。解析
-                // 失败（根未注册/链越界/嵌套 shadow 宿主不可达）→ 静默无注入（无稳定
+                // 失败（根未注册/链越界）→ 静默无注入（无稳定
                 // 地址 = 焦点不落 retained 状态，R3254-M7' 空串同口径）。
                 let resolved = resolve_focus_shadow_address(doc, &handles, root_handle, child_path);
                 if resolved.is_none() {
@@ -2094,6 +2185,48 @@ pub fn apply_dom_mutations_full(
                     continue;
                 };
                 doc.append_child(parent, child).map_err(|e| e.to_string())?;
+            }
+            // r80：视图重绑——锚 handle 解析 + 路径下行 + nodes 表覆盖插入；宿主树
+            // 零改动（语义见变体文档）。锚/路径失配按 R125 lenient 口径 no-op；目标
+            // handle 未注册（无 CreateElement 前置）同口径跳过——重绑语义要求
+            // nodes 表已有该键，静默插入新键会把「shim 未铸 handle」的缺陷面翻译成
+            // 误绑定。
+            DomMutation::BindHandleByPath {
+                anchor_handle,
+                path,
+                handle,
+            } => {
+                let Some(anchor) = handles.get(&anchor_handle).copied() else {
+                    continue;
+                };
+                // k140（css-shadow 岛形统一 bind，2026-11-26）：spec childNodes 口径
+                // **本地下行滤 ShadowRoot 位次**（k139 SlotAssign `@path:` 臂同款——
+                // 引擎模型 SR 挂宿主 children 而 shim `__zw_child_nodes` 无 SR，原生
+                // 序 path 在含 SR 容器（宿主/影子树内宿主）整体错位，重绑会落到 SR
+                // 节点。SR 过滤后无 SR 容器零漂移；[`walk_child_path`] 是 t7 语义面
+                // （corpus 固化口径）不动。
+                let mut cur = anchor;
+                let mut hit = true;
+                for &idx in &path {
+                    let kids: Vec<NodeId> = doc
+                        .child_nodes(cur)
+                        .into_iter()
+                        .filter(|&c| !matches!(doc.get(c).map(|n| &n.kind), Some(NodeKind::ShadowRoot(_))))
+                        .collect();
+                    match kids.get(idx as usize).copied() {
+                        Some(next) => cur = next,
+                        None => {
+                            hit = false;
+                            break;
+                        }
+                    }
+                }
+                if !hit {
+                    continue;
+                }
+                if handles.contains_key(&handle) {
+                    handles.insert(handle.clone(), cur);
+                }
             }
             DomMutation::InsertBefore {
                 parent_selector,
@@ -2434,6 +2567,18 @@ pub fn apply_dom_mutations_full(
                         );
                     }
                 }
+            }
+            DomMutation::InsertAdjacentHtmlOnHandle { handle, position, html } => {
+                // dc2-s10k33（刀㉝）：同 [`DomMutation::SetInnerHtmlOnHandle`] lenient
+                // 口径；核心复用 [`insert_adjacent_html`]（position 规范化/context
+                // element 选取与 sel 面同一函数路径，兄弟位 parent 遍历宿主树内完成）。
+                let Some(node) = handles.get(&handle).copied() else {
+                    tracing::warn!(
+                        "apply DOM mutations: insert_adjacent_html_on_handle unresolvable handle {handle} skipped"
+                    );
+                    continue;
+                };
+                insert_adjacent_html(doc, node, &position, &html)?;
             }
             DomMutation::SetInnerHtmlOnHandle { handle, html } => {
                 // T68 第六面：同 [`DomMutation::SetAttrOnHandle`] lenient 口径。
@@ -2790,12 +2935,56 @@ pub fn apply_dom_mutations_full(
                     .ok_or_else(|| format!("slot_assign: no slot {slot_ref}"))?;
                 let mut assigned = Vec::with_capacity(nodes.len());
                 for node_ref in nodes {
-                    let id = handles
-                        .get(node_ref)
-                        .copied()
-                        .or_else(|| persistent_nodes.as_deref().and_then(|p| p.get(node_ref).copied()))
-                        .or_else(|| doc.query_selector_including_shadow(node_ref))
-                        .ok_or_else(|| format!("slot_assign: no node {node_ref}"))?;
+                    // k139（css-shadow changing-002 断链根因，shim FIXME(45-M3+)
+                    // 消除面）：路径形引用 `"@path:<anchorRef>|<idx.chain>"`——无
+                    // handle 无 selector 的节点（sel 路径 innerHTML 解析代理产物 /
+                    // plain 世界 Text）按位置镜像寻址：anchor 走本 arm 既有三级
+                    // 解析，链沿 childNodes 全节点序下行（[`walk_child_path`]——
+                    // t7/R80 同口径，shim `__zw_child_nodes` JSON 序一致）。spec
+                    // slot.assign 参数是对象身份通道
+                    //（dom.spec.whatwg.org/#dom-slot-assign）；路径是身份不可达
+                    // 时的位置镜像，只由 shim assign 臂上传，非该前缀走既有三级
+                    // 零漂移。
+                    let id = if let Some(rest) = node_ref.strip_prefix("@path:") {
+                        let Some((anchor_ref, chain)) = rest.split_once('|') else {
+                            return Err(format!("slot_assign: malformed path ref {node_ref}"));
+                        };
+                        let anchor = handles
+                            .get(anchor_ref)
+                            .copied()
+                            .or_else(|| persistent_nodes.as_deref().and_then(|p| p.get(anchor_ref).copied()))
+                            .or_else(|| doc.query_selector_including_shadow(anchor_ref))
+                            .ok_or_else(|| format!("slot_assign: no path anchor {anchor_ref}"))?;
+                        let idxs = chain
+                            .split('.')
+                            .map(|s| s.parse::<u32>())
+                            .collect::<Result<Vec<_>, _>>()
+                            .map_err(|_| format!("slot_assign: bad path chain {node_ref}"))?;
+                        // spec childNodes 口径下行：ShadowRoot 不占位次（引擎模型 SR
+                        // 挂宿主 children——shim `__zw_child_nodes` 无 SR，k138
+                        // replace_all_sweep_children 同款过滤）。[`walk_child_path`]
+                        // 是 t7 语义面（口径已由 corpus 固化），此处本地下行不过它。
+                        let mut cur = anchor;
+                        for &idx in &idxs {
+                            let kids: Vec<NodeId> = doc
+                                .child_nodes(cur)
+                                .into_iter()
+                                .filter(|&c| !matches!(doc.get(c).map(|n| &n.kind), Some(NodeKind::ShadowRoot(_))))
+                                .collect();
+                            cur = kids
+                                .get(idx as usize)
+                                .copied()
+                                .ok_or_else(|| format!("slot_assign: path miss {node_ref}"))?;
+                        }
+                        cur
+                    } else {
+                        handles
+                            .get(node_ref)
+                            .copied()
+                            .or_else(|| persistent_nodes.as_deref().and_then(|p| p.get(node_ref).copied()))
+                            .or_else(|| doc.query_selector_including_shadow(node_ref))
+                            .ok_or_else(|| format!("slot_assign: no node {node_ref}"))?
+                    };
                     assigned.push(id);
                 }
                 doc.set_manual_assigned_nodes(slot, assigned);
@@ -2972,8 +3161,11 @@ fn style_prop_key(property: &str) -> String {
 
 fn merge_style_property(style: &str, property: &str, value: &str) -> String {
     let prop_key = style_prop_key(property);
-    let mut parts: Vec<String> = style
-        .split(';')
+    // 顶层感知切分（同 parse_inline_style 读面——`if(...;...)` 嵌套分号
+    // 非终止符；写面裸 split 曾使下一笔 setProperty 的去重切分截断既有
+    // if() 声明，css-values-5 §if-notation k111 刀实证）。
+    let mut parts: Vec<String> = zero_css_parser::parser::split_top_level_semicolons(style)
+        .into_iter()
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(String::from)
@@ -3002,8 +3194,9 @@ fn merge_style_property(style: &str, property: &str, value: &str) -> String {
 ///（区别于 [`merge_style_property`] 对空值仍 push `prop: `）。
 fn remove_style_property(style: &str, property: &str) -> String {
     let prop_key = style_prop_key(property);
-    style
-        .split(';')
+    // 顶层感知切分（同 merge_style_property 写面——嵌套分号不截断）。
+    zero_css_parser::parser::split_top_level_semicolons(style)
+        .into_iter()
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .filter(|p| p.split(':').next().map(style_prop_key).unwrap_or_default() != prop_key)
@@ -3021,8 +3214,26 @@ fn apply_remove_style(doc: &mut Document, node: NodeId, property: &str) {
 /// 顶层节点追加。NodeId 版（selector 查找由调用方负责）——polyfill 路径（[`Self`]
 /// 内 `__zw_set_inner_html` 等）与 native 原生路径（P1b `dom_bindings::element`
 /// innerHTML setter，R3123）共用。spec `dom-element-innerhtml`。
+/// k138：replace-all 的扫除域——宿主子列表中的 [`NodeKind::ShadowRoot`] 节点不在
+/// spec childNodes（引擎把 shadow root 挂宿主子列表的模型差异），innerHTML/
+/// replaceChildren/setHTMLUnsafe 的 replace-all 只触 childNodes——扫除时跳过
+/// shadow root 子（host.shadowRoot 存活＝has-slotted-query-selector replaceChildren
+/// 空态嵌套根可解的根修；此前 sweep 无条件摘根＝嵌套根静默 detach）。
+/// https://dom.spec.whatwg.org/#concept-node-replace-all
+fn replace_all_sweep_children(doc: &Document, parent: NodeId) -> Vec<NodeId> {
+    doc.get(parent)
+        .map(|n| {
+            n.children
+                .iter()
+                .copied()
+                .filter(|&c| !matches!(doc.get(c).map(|n| &n.kind), Some(NodeKind::ShadowRoot(_))))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 pub(crate) fn replace_inner_html(doc: &mut Document, parent: NodeId, html: &str) -> Result<(), String> {
-    let children: Vec<NodeId> = doc.get(parent).map(|n| n.children.clone()).unwrap_or_default();
+    let children = replace_all_sweep_children(doc, parent);
     for child in children {
         doc.remove_child(parent, child).map_err(|e| e.to_string())?;
     }
@@ -3073,7 +3284,7 @@ pub(crate) fn replace_inner_html(doc: &mut Document, parent: NodeId, html: &str)
 /// Batch 1 教训：两端必须同态，防快照回环分叉）。
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-sethtmlunsafe
 pub(crate) fn replace_inner_html_unsafe(doc: &mut Document, parent: NodeId, html: &str) -> Result<(), String> {
-    let children: Vec<NodeId> = doc.get(parent).map(|n| n.children.clone()).unwrap_or_default();
+    let children = replace_all_sweep_children(doc, parent);
     for child in children {
         doc.remove_child(parent, child).map_err(|e| e.to_string())?;
     }
@@ -3123,6 +3334,31 @@ fn fragment_top_level_children(frag_doc: &Document) -> Vec<NodeId> {
         .unwrap_or_default()
 }
 
+/// html context 片段产物的 head/body 壳剥除（dc2-s10k9 刀⑨）：把顶层子中 HTML ns 的
+/// `head`/`body` 元素替换为其 children（壳自身不保留、属性随壳丢弃，Chrome 实证形状）。
+/// 仅展平一层（壳内的内容子树原样保留）。仅 [`insert_adjacent_html`] 的 html context
+/// 面使用——其他 context 产物无壳（body context 下 head token 走 parse error 丢弃）。
+fn flatten_head_body_children(frag_doc: &Document, kids: Vec<NodeId>) -> Vec<NodeId> {
+    const HTML_NS: &str = "http://www.w3.org/1999/xhtml";
+    let mut out = Vec::with_capacity(kids.len());
+    for kid in kids {
+        let is_shell = matches!(
+            frag_doc.get(kid).map(|n| &n.kind),
+            Some(NodeKind::Element(e))
+                if e.namespace() == HTML_NS
+                    && (e.local_name() == "head" || e.local_name() == "body")
+        );
+        if is_shell {
+            if let Some(n) = frag_doc.get(kid) {
+                out.extend(n.children.iter().copied());
+            }
+        } else {
+            out.push(kid);
+        }
+    }
+    out
+}
+
 fn copy_subtree_from(doc: &mut Document, src_doc: &Document, src_id: NodeId) -> NodeId {
     let src_node = match src_doc.get(src_id) {
         Some(n) => n,
@@ -3144,6 +3380,14 @@ fn copy_subtree_from(doc: &mut Document, src_doc: &Document, src_id: NodeId) -> 
                 Some(p) => doc.create_element_ns(ns, &format!("{p}:{local}")),
                 None => doc.create_element_ns(ns, local),
             };
+            // 刀㊽（sanitizer-api）：is-value 随子树拷贝移植——frag 解析文档侧表
+            //（DomBuilder `create_element` 印记）→ 目标文档，NodeId 换代重登记。
+            // `replace_inner_html`/`replace_inner_html_unsafe`/`with_query_view_doc`
+            // 烘焙的片段拼接全经本函数，is-value 生命期（removeAttribute 后序列化
+            // 重物化 `is="value"`）在两端文档间延续。
+            if let Some(isv) = src_doc.is_value(src_id) {
+                doc.set_is_value(new_id, isv.to_string());
+            }
             for attr in &elem.attributes {
                 // R3206：保留外部命名空间属性的 prefix + ns（spec setAttributeNS 语义）。
                 // 旧实现恒走 set_attribute(local)，把 `xlink:href` 的 xlink prefix + 命名空间丢为
@@ -3355,7 +3599,23 @@ fn insert_adjacent_html(doc: &mut Document, node: NodeId, position: &str, html: 
         && doc.scripting_enabled();
     let frag_doc = parse_html_fragment_with_scripting(html, &context_ns, &context_local, scripting);
     let kids = fragment_top_level_children(&frag_doc);
-    let frag_nodes: Vec<NodeId> = kids.into_iter().map(|k| copy_subtree_from(doc, &frag_doc, k)).collect();
+    // dc2-s10k9（刀⑨）：html context 面（beforebegin/afterend 于 head/body 元素＝context
+    // 取父＝html 根；afterbegin/beforeend 于 html 根自身）产物剥壳——spec 链（reset
+    // insertion mode 的 html 分支 head 指针 null → before head）让 `<p>` 级输入产生
+    // implied `<head>`/`<body>` 包裹，原样插入将出现重复 head/body（WPT
+    // insert_adjacent_html.html「implied <body>/<head>」脸）。Chrome 实证（headless 158
+    // 探针）：IAH 于 html 元素面对显式 `<head>…</head><body>…</body>` 与纯文本输入一律
+    // 展平 head/body 的 children、壳不落文档；innerHTML setter 不剥（同源解析产物
+    // `<head></head><body>…</body>` 原样保留）故只在本函数消费端剥。ccf 无此需求
+    //（spec #dom-range-createcontextualfragment 步骤 6 html context 重定向 body）。
+    let frag_nodes: Vec<NodeId> = if context_ns == "http://www.w3.org/1999/xhtml" && context_local == "html" {
+        flatten_head_body_children(&frag_doc, kids)
+    } else {
+        kids
+    }
+    .into_iter()
+    .map(|k| copy_subtree_from(doc, &frag_doc, k))
+    .collect();
     insert_nodes_at_position(doc, &frag_nodes, node, position)
 }
 
@@ -3476,7 +3736,7 @@ pub fn apply_mutations_to_html_with_handles(
 /// [`DomMutation::AttachShadow`] 注册进 `handles`）→ ShadowRoot 节点 → `child_path`
 /// 元素序链（`-` 连接 0-based 元素 index，逐跳只数元素子）下行 → s176 zwsh 域定位
 /// 选择器（[`shadow_scoped_selector`]：host 段 light 树唯一选择器 + local 段根子树内
-/// 唯一；嵌套 shadow 宿主不可达 → None）。返回 None = 无稳定地址，消费方按「无注入」
+/// 唯一；嵌套 shadow 宿主走嵌套 zwsh 地址回落）。返回 None = 无稳定地址，消费方按「无注入」
 /// 处理（R3254-M7' 空串同口径）。
 fn resolve_focus_shadow_address(
     doc: &Document,
@@ -3531,6 +3791,31 @@ pub fn query_all_selector_list_doc(doc: &Document, selector: &str) -> String {
 /// S1c memo 变体（worker 热查询回调专用，见 [`UniqSelCtx`]）。
 pub fn query_all_selector_list_doc_cached(doc: &Document, ctx: UniqSelCtx, selector: &str) -> String {
     query_all_selector_list_doc_ctx(doc, Some(ctx), selector)
+}
+
+/// 刀121（wptfyi-dom s10k141 翻转窗，2026-12-02）：pending `SetInnerHtml` 窗口的
+/// 全查 stale 过滤变体——剔除被 `innerHTML=` 替换掉的旧子树命中（id 集语义见
+/// callbacks [`pending_sih_stale_ids`]），余序 doc 序不变；`stale` 空即与
+/// [`query_all_selector_list_doc_cached`] 逐位一致（无 SIH 窗口快路径）。
+/// 消除翻转窗「新旧双计」形态（zz-k121a 探针 form0=2：qSA 同时返回 apply 前旧
+/// form 与 pending plain 回落的新 form）。
+/// https://dom.spec.whatwg.org/#dom-parentnode-queryselectorall
+pub fn query_all_selector_list_doc_cached_sih(
+    doc: &Document,
+    ctx: UniqSelCtx,
+    selector: &str,
+    stale: &[u64],
+) -> String {
+    if stale.is_empty() {
+        return query_all_selector_list_doc_cached(doc, ctx, selector);
+    }
+    let root = doc.root();
+    doc.query_selector_all(root, zero_dom::trim_ascii_ws(selector))
+        .into_iter()
+        .filter(|id| !stale.contains(&crate::hit_test::node_id_to_u64(*id)))
+        .filter_map(|id| unique_selector_for_node_ctx(doc, Some(ctx), id))
+        .collect::<Vec<_>>()
+        .join("|")
 }
 
 fn query_all_selector_list_doc_ctx(doc: &Document, ctx: Option<UniqSelCtx>, selector: &str) -> String {
@@ -3871,9 +4156,36 @@ pub fn child_nodes_json_ctx(html: &str, elem_sel: &str, context_ns: Option<&str>
 /// O(元素数 × 文档大小) 二次建树（legacy-mb chars 文档 13k span 单次 iframe 装载
 /// ≥90s 超看门狗，250→4000 span 12.7→85ms/span 陡增实证）；本回调 host 解析一次、
 /// 深 JSON 一次下发，建树 O(n)。
-pub fn parse_html_subtree_deep_json(html: &str, elem_sel: &str, context_ns: Option<&str>, scripting: bool) -> String {
+pub fn parse_html_subtree_deep_json(
+    html: &str,
+    elem_sel: &str,
+    context_ns: Option<&str>,
+    scripting: bool,
+    context_local: Option<&str>,
+) -> String {
     match context_ns {
         None | Some("http://www.w3.org/1999/xhtml") => {
+            // s10k60（sanitizer-api html5lib-basics `.innerHTML matches
+            // .setHTMLUnsafe`）：ctx_tag 在值时走真实 context 片段解析（与
+            // [`parse_html_subtree_deep_json_unsafe`] 同形，opt-in 不物化——
+            // innerHTML 视图 handle 容器读面与引擎写链同 context；此前 body
+            // 包裹全文档解析把 table context 的 `<td>` 丢弃、与 setHTMLUnsafe
+            // 视图分叉）。缺省（无 ctx_tag）全文档 body 寻址零变化。
+            // https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-parsing-algorithm
+            if let Some(ctx) = context_local.filter(|s| !s.is_empty()) {
+                let ctx_lc = ctx.to_ascii_lowercase();
+                let frag = zero_dom::parse_html_fragment_with_scripting(
+                    html,
+                    "http://www.w3.org/1999/xhtml",
+                    &ctx_lc,
+                    scripting,
+                );
+                let entries: Vec<String> = fragment_top_level_children(&frag)
+                    .into_iter()
+                    .filter_map(|c| deep_entry_json(&frag, c))
+                    .collect();
+                return format!("[{}]", entries.join(","));
+            }
             // 视图解析（opt-in 不物化，同 [`child_nodes_json_full`] HTML 分支注）。
             let mut doc = zero_dom::parse_html_with_scripting_unmaterialized(html, scripting);
             // 与 `parse_html_element_json_full` 同款 no-ns 标记还原（查询前）。
@@ -3899,6 +4211,42 @@ pub fn parse_html_subtree_deep_json(html: &str, elem_sel: &str, context_ns: Opti
     }
 }
 
+/// k120（wptfyi-html，2026-12-02）：**文档级**深 JSON（`__zw_parse_html_document_deep`
+/// 回调）——iframe text/html 载荷的文档级树构建数据源。html5lib url-flavor 族
+/// （html/syntax/parsing/html5lib_url.html?file=*）serializeTree 需要
+/// `document.childNodes` = [DOCTYPE, html, …顶层注释]，body 寻址的
+/// [`parse_html_subtree_deep_json`] 只发 body 子、无 DOCTYPE/文档层形态。
+/// 条目形态 = [`deep_entry_json`]（T/C/E，template contents 内联）＋文档级
+/// `k:"D"` DOCTYPE 条目（html5ever 解析产物 [`zero_dom::DocumentTypeData`] 的
+/// name/public/system 三元组）。spec 解析入口 = html5ever 全文档解析
+///（https://html.spec.whatwg.org/multipage/parsing.html）。
+pub fn parse_html_document_deep_json(html: &str, scripting: bool) -> String {
+    let mut doc = zero_dom::parse_html_with_scripting_unmaterialized(html, scripting);
+    // 与 [`parse_html_subtree_deep_json`] 全文档臂同款 no-ns 标记还原（查询前）。
+    doc.apply_empty_ns_markers();
+    let root = doc.root();
+    let entries: Vec<String> = doc
+        .child_nodes(root)
+        .iter()
+        .filter_map(|&k| document_level_entry_json(&doc, k))
+        .collect();
+    format!("[{}]", entries.join(","))
+}
+
+/// [`parse_html_document_deep_json`] 条目发射：文档层 DOCTYPE 发 `k:"D"`，
+/// 其余节点透传 [`deep_entry_json`]。
+fn document_level_entry_json(doc: &Document, id: NodeId) -> Option<String> {
+    if let Some(zero_dom::NodeKind::DocumentType(dt)) = doc.get(id).map(|n| &n.kind) {
+        return Some(format!(
+            "{{\"k\":\"D\",\"name\":{},\"pub\":{},\"sys\":{}}}",
+            json_str(&dt.name),
+            json_str(dt.public_id.as_deref().unwrap_or("")),
+            json_str(dt.system_id.as_deref().unwrap_or("")),
+        ));
+    }
+    deep_entry_json(doc, id)
+}
+
 /// [`parse_html_subtree_deep_json`] 的**物化**变体（s180/gethtml，M3 Batch 2）——
 /// `setHTMLUnsafe` 视图数据源（`__zw_parse_html_subtree_unsafe` 回调）。解析走
 /// 物化面（文档路径 [`zero_dom::parse_html_with_scripting`] / 片段路径
@@ -3920,10 +4268,18 @@ pub fn parse_html_subtree_deep_json_unsafe(
     match context_ns {
         None | Some("http://www.w3.org/1999/xhtml") => {
             if let Some(ctx) = context_local.filter(|s| !s.is_empty()) {
+                // s10k60（sanitizer-api sethtml-unsafety script context）：context
+                // 归一小写——spec fragment parsing 的 context local name 是小写形
+                //（token 化产物），html5ever `tokenizer_state_for_context_elem` /
+                // `reset_insertion_mode` 按 interned 小写名匹配；shim `_realTag`
+                // 产 tagName 大写形，大写传入恒落 Data/InBody（script/title/
+                // textarea 等 rawtext tokenizer 态与 table 族插入模式从未生效）。
+                // https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-parsing-algorithm
+                let ctx_lc = ctx.to_ascii_lowercase();
                 let frag = zero_dom::parse_html_fragment_with_scripting_materialized(
                     html,
                     "http://www.w3.org/1999/xhtml",
-                    ctx,
+                    &ctx_lc,
                     scripting,
                 );
                 let entries: Vec<String> = fragment_top_level_children(&frag)
@@ -3956,9 +4312,34 @@ pub fn parse_html_subtree_deep_json_unsafe(
 }
 
 /// [`deep_entry_json`] 的物化变体：元素条目追加 `sr` 字段（声明式根存在时）——
-/// `{"m":mode,"d":delegatesFocus,"c":clonable,"s":serializable,"nodes":[深条目]}`；
+/// `{"m":mode,"d":delegatesFocus,"c":clonable,"s":serializable,"rt":referenceTarget,"nodes":[深条目]}`；
 /// ShadowRoot 子自常规 children 剥离（被 sr 字段消费，template 已物化移除——与
 /// 视图构建的 sr 注册一一对应）。
+/// 深条目属性 JSON（`deep_entry_json` / `deep_entry_json_unsafe` 共用）——
+/// `{"n":qname,"v":value}`；刀⑬（dc2-s10k13，2026-11-25）：adjust foreign
+/// attributes 命中形（spec 表内 `xlink:`/`xml:`/`xmlns` 前缀归 ns）追加
+/// `ans`/`al`/`ap` 三字段供 shim 端 Attr ns 保真（isEqualNode 的 (ns,local,value)
+/// 配对＋Attr namespaceURI/prefix/localName getters）。表外任意前缀形（如
+/// `xmlns:foo`）解析器保持 null ns＋整 qname local——省字段，shim 端
+/// localName 回落整 qname（与 setAttribute 语义一致）。
+/// https://html.spec.whatwg.org/multipage/parsing.html#adjust-foreign-attributes
+fn deep_attr_entry_json(a: &zero_dom::Attribute) -> String {
+    let qname = match a.name.prefix.as_deref() {
+        Some(p) if !p.is_empty() => format!("{}:{}", p, a.name.local.as_ref()),
+        _ => a.name.local.to_string(),
+    };
+    let mut out = format!("{{\"n\":{},\"v\":{}", json_str(&qname), json_str(&a.value));
+    if !a.name.ns.is_empty() && &*a.name.ns != "http://www.w3.org/1999/xhtml" {
+        out.push_str(&format!(",\"ans\":{}", json_str(&a.name.ns)));
+        out.push_str(&format!(",\"al\":{}", json_str(a.name.local.as_ref())));
+        if let Some(p) = a.name.prefix.as_deref().filter(|p| !p.is_empty()) {
+            out.push_str(&format!(",\"ap\":{}", json_str(p)));
+        }
+    }
+    out.push('}');
+    out
+}
+
 fn deep_entry_json_unsafe(doc: &Document, id: NodeId) -> Option<String> {
     let node = doc.get(id)?;
     match &node.kind {
@@ -3966,17 +4347,14 @@ fn deep_entry_json_unsafe(doc: &Document, id: NodeId) -> Option<String> {
         NodeKind::Comment(c) => Some(format!("{{\"k\":\"C\",\"v\":{}}}", json_str(&c.content))),
         NodeKind::Element(e) => {
             let tag = json_str(e.local_name());
-            let attrs: Vec<String> = e
-                .attributes
-                .iter()
-                .map(|a| {
-                    let qname = match a.name.prefix.as_deref() {
-                        Some(p) if !p.is_empty() => format!("{}:{}", p, a.name.local.as_ref()),
-                        _ => a.name.local.to_string(),
-                    };
-                    format!("{{\"n\":{},\"v\":{}}}", json_str(&qname), json_str(&a.value))
-                })
-                .collect();
+            // 刀②（sanitizer-api，2026-11-22）：foreign ns 透传——与
+            // [`deep_entry_json`] 同款（HTML ns 归缺省不发；snap.ns 通道消费）。
+            let ns_field = if e.namespace() == "http://www.w3.org/1999/xhtml" {
+                String::new()
+            } else {
+                format!(",\"ns\":{}", json_str(e.namespace()))
+            };
+            let attrs: Vec<String> = e.attributes.iter().map(deep_attr_entry_json).collect();
             let sr_field = shadow_root_entry_json(doc, id);
             let raw_kids = match doc.template_contents_children(id) {
                 tpl_kids if !tpl_kids.is_empty() => tpl_kids,
@@ -3993,8 +4371,9 @@ fn deep_entry_json_unsafe(doc: &Document, id: NodeId) -> Option<String> {
             // sr_field 自带前导逗号且可能为空，必须拼在元素对象闭括号**内**，
             // 否则产出非法 JSON、shim 端 JSON.parse 静默回退未物化臂（42 号 M3 勘根）。
             Some(format!(
-                "{{\"k\":\"E\",\"tag\":{},\"attrs\":[{}],\"children\":[{}]{}}}",
+                "{{\"k\":\"E\",\"tag\":{}{},\"attrs\":[{}],\"children\":[{}]{}}}",
                 tag,
+                ns_field,
                 attrs.join(","),
                 kids.join(","),
                 sr_field,
@@ -4004,15 +4383,15 @@ fn deep_entry_json_unsafe(doc: &Document, id: NodeId) -> Option<String> {
     }
 }
 
-/// 声明式根条目（`,"sr":{"m":..,"d":..,"c":..,"s":..,"nodes":[..]}`；无根时空串）
+/// 声明式根条目（`,"sr":{"m":..,"d":..,"c":..,"s":..,"rt":..,"nodes":[..]}`；无根时空串）
 /// ——[`deep_entry_json_unsafe`] 元素臂消费。mode 键用 `m`、状态位用 `d`/`c`/`s`
-///（delegatesFocus/clonable/serializable）——与 shim `_zwDeclarativeShadowHydrate`
-/// 注册表字段一一对应。
+///（delegatesFocus/clonable/serializable）、referenceTarget 用 `rt`——与 shim
+/// `_zwDeclarativeShadowHydrate` 注册表字段一一对应。
 fn shadow_root_entry_json(doc: &Document, host: NodeId) -> String {
     let Some(root) = doc.shadow_root(host) else {
         return String::new();
     };
-    let (mode, df, cl, srl) = match doc.get(root).map(|n| &n.kind) {
+    let (mode, df, cl, srl, rt, cer) = match doc.get(root).map(|n| &n.kind) {
         Some(NodeKind::ShadowRoot(d)) => (
             match d.mode {
                 zero_dom::ShadowRootMode::Open => "open",
@@ -4021,6 +4400,8 @@ fn shadow_root_entry_json(doc: &Document, host: NodeId) -> String {
             d.delegates_focus,
             d.clonable,
             d.serializable,
+            d.reference_target.as_deref(),
+            d.custom_element_registry,
         ),
         _ => return String::new(),
     };
@@ -4029,11 +4410,17 @@ fn shadow_root_entry_json(doc: &Document, host: NodeId) -> String {
         .iter()
         .filter_map(|&k| deep_entry_json_unsafe(doc, k))
         .collect();
+    // DC-2 RT 首切片：工厂域声明式根视图（_zwAttachDeclarativeSRView）同字段读面。
+    // s10-registries 刀③：`r` 键＝shadowrootcustomelementregistry 属性存在性——
+    // shim 视图侧以 null registry 粘滞槽印记消费（adopt 不重钉面）。
+    let rt_json = rt.map(json_str).unwrap_or_else(|| "null".to_string());
     format!(
-        ",\"sr\":{{\"m\":\"{mode}\",\"d\":{},\"c\":{},\"s\":{},\"nodes\":[{}]}}",
+        ",\"sr\":{{\"m\":\"{mode}\",\"d\":{},\"c\":{},\"s\":{},\"r\":{},\"rt\":{},\"nodes\":[{}]}}",
         df,
         cl,
         srl,
+        cer,
+        rt_json,
         entries.join(",")
     )
 }
@@ -4067,31 +4454,35 @@ fn deep_entry_json(doc: &Document, id: NodeId) -> Option<String> {
         NodeKind::Comment(c) => Some(format!("{{\"k\":\"C\",\"v\":{}}}", json_str(&c.content))),
         NodeKind::Element(e) => {
             let tag = json_str(e.local_name());
+            // 刀②（sanitizer-api，2026-11-22）：foreign ns 透传——SVG/MathML 元素
+            // 条目携带真实 ns（shim `_zwMEl` 的 snap.ns 通道消费；HTML ns 归缺省
+            // 不发，零字节膨胀）。物化 mock 树此前恒 XHTML 兜底：sanitizer 允许表
+            // 按 ns 匹配（string shorthand=XHTML，SVG `<svg>` 不得命中 XHTML
+            // "svg" 条目）、`namespaced elements` 语料断言、html5lib 树比对
+            //（isEqualNode ns 六元组）全歪。camelCase 由解析器 adjust SVG tag
+            // names 保证（`local_name()` 即调整后值，`foreignObject` 等）。
+            let ns_field = if e.namespace() == "http://www.w3.org/1999/xhtml" {
+                String::new()
+            } else {
+                format!(",\"ns\":{}", json_str(e.namespace()))
+            };
             // 深条目属性名发**限定名**（prefix:local）——SVG 等 foreign context 片段
             // 解析把 xlink:href 拆成 prefix+local，只发 local 会丢前缀（plain 工厂
             // 侧按「名含冒号」派生 NS 元数据的既有口径拿到 href → 克隆属性
             // namespaceURI 断言 null，WPT dom Node-cloneNode-svg 回归实证）。HTML
             // context 属性 prefix 为 None，与原 local-only 输出逐字节一致。
             // （2026-10-28 encoding-legacy-mb M1 对账发现并修复。）
-            let attrs: Vec<String> = e
-                .attributes
-                .iter()
-                .map(|a| {
-                    let qname = match a.name.prefix.as_deref() {
-                        Some(p) if !p.is_empty() => format!("{}:{}", p, a.name.local.as_ref()),
-                        _ => a.name.local.to_string(),
-                    };
-                    format!("{{\"n\":{},\"v\":{}}}", json_str(&qname), json_str(&a.value))
-                })
-                .collect();
+            // 刀⑬：ns 三元组经 [`deep_attr_entry_json`] 共享臂（与 unsafe 发射同源）。
+            let attrs: Vec<String> = e.attributes.iter().map(deep_attr_entry_json).collect();
             let kids_src = match doc.template_contents_children(id) {
                 tpl_kids if !tpl_kids.is_empty() => tpl_kids,
                 _ => doc.child_nodes(id),
             };
             let kids: Vec<String> = kids_src.iter().filter_map(|&k| deep_entry_json(doc, k)).collect();
             Some(format!(
-                "{{\"k\":\"E\",\"tag\":{},\"attrs\":[{}],\"children\":[{}]}}",
+                "{{\"k\":\"E\",\"tag\":{}{},\"attrs\":[{}],\"children\":[{}]}}",
                 tag,
+                ns_field,
                 attrs.join(","),
                 kids.join(",")
             ))
@@ -4150,11 +4541,23 @@ pub fn template_contents_json_doc(doc: &Document, elem_sel: &str) -> String {
                     _ => doc.child_nodes(id),
                 };
                 let kids: Vec<String> = kids_src.iter().filter_map(|&k| deep_entry(doc, k)).collect();
+                // 刀②续（s10-registries DC-2，2026-11-24）：contents 条目携带声明式
+                // shadow root——主文档模板 contents 在 doc parse 时已物化（engine 侧
+                // ShadowRoot 挂 host 影子槽，childNodes 不可见，本 walker 无从发现）。
+                // 经 [`shadow_root_entry_json`] 下发同款 `sr` 字段（unsafe 深 JSON 同形
+                // 契约：前导逗号、拼在闭括号内），shim `_zwMBuildDeepEntry` 消费挂
+                // `_zwAttachDeclarativeSRView` 视图——content 视图 host.shadowRoot 非
+                // null + clonable 根随 content.cloneNode 重建（`_wcRebuildAsHandle`
+                // 经 `_zwTransferDeclarativeSR` 转登）。innerHTML/DOMParser 视图走
+                // [`parse_template_contents_deep_json`]（opt-in 不物化），零影响。
+                // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+                let sr_field = shadow_root_entry_json(doc, id);
                 Some(format!(
-                    "{{\"k\":\"E\",\"tag\":{},\"attrs\":[{}],\"children\":[{}]}}",
+                    "{{\"k\":\"E\",\"tag\":{},\"attrs\":[{}],\"children\":[{}] {}}}",
                     tag,
                     attrs.join(","),
-                    kids.join(",")
+                    kids.join(","),
+                    sr_field
                 ))
             }
             _ => None,
@@ -4190,7 +4593,7 @@ pub fn declarative_shadow_deep_json_doc(doc: &Document, elem_sel: &str) -> Strin
     let Some(root) = doc.shadow_root(host) else {
         return String::new();
     };
-    let (mode, df, cl, srl) = match doc.get(root).map(|n| &n.kind) {
+    let (mode, df, cl, srl, rt, cer) = match doc.get(root).map(|n| &n.kind) {
         Some(NodeKind::ShadowRoot(d)) => (
             match d.mode {
                 zero_dom::ShadowRootMode::Open => "open",
@@ -4199,6 +4602,8 @@ pub fn declarative_shadow_deep_json_doc(doc: &Document, elem_sel: &str) -> Strin
             d.delegates_focus,
             d.clonable,
             d.serializable,
+            d.reference_target.as_deref(),
+            d.custom_element_registry,
         ),
         _ => return String::new(),
     };
@@ -4209,11 +4614,19 @@ pub fn declarative_shadow_deep_json_doc(doc: &Document, elem_sel: &str) -> Strin
         .collect();
     // s180/gethtml：状态位随注册数据下发（shim hydrate 读 d/c/s 填
     // _shadowHandleMeta——re-attach 校验与 getHTML 资格判据）。
+    // DC-2 RT 首切片：referenceTarget 随注册数据下发（rt 缺省 null——shim
+    // hydrate 同名字段；声明式捕获见 document/shadow.rs）。
+    // https://dom.spec.whatwg.org/#shadowroot-reference-target
+    // s10-registries 刀③：`r` 键＝shadowrootcustomelementregistry 属性存在性
+    //（shim hydrate 侧 null registry 粘滞槽印记消费）。
+    let rt_json = rt.map(json_str).unwrap_or_else(|| "null".to_string());
     format!(
-        "{{\"mode\":\"{mode}\",\"d\":{},\"c\":{},\"s\":{},\"nodes\":[{}]}}",
+        "{{\"mode\":\"{mode}\",\"d\":{},\"c\":{},\"s\":{},\"r\":{},\"rt\":{},\"nodes\":[{}]}}",
         df,
         cl,
         srl,
+        cer,
+        rt_json,
         entries.join(",")
     )
 }
@@ -5593,6 +6006,96 @@ pub fn query_text_from_pending_mutations(html: &str, mutations: &[DomMutation], 
         .map(|_| query_text_from_html_doc(&doc, selector))
 }
 
+/// style wire 读面 pending 叠加（k147 css-mixins function-invalidation『Prepending a
+/// rule』）——队列非空时全量 apply 到快照副本后查 selector 元素 textContent。与
+/// [`query_text_from_pending_mutations`] 的差异：触发面放宽到「队列非空」（style 表文本
+/// 可被 SetText/handle 写/结构换元任一路径改写，逐变体枚举易漏；apply 按批序消费——
+/// flush SetText 先于 cleanup 换元时，latest-wins 快路径会取到已销毁旧元素的文本）；
+/// 元素 apply 后不存在（被移除）返 None 回退快照——只修「元素仍在但文本陈旧」，
+/// 移除面语义不变。
+pub fn query_style_text_from_pending_mutations(
+    html: &str,
+    mutations: &[DomMutation],
+    selector: &str,
+) -> Option<String> {
+    let mut doc = parse_html(html);
+    if apply_dom_mutations(&mut doc, mutations).is_err() {
+        return None;
+    }
+    find_by_selector(&doc, selector)?;
+    Some(query_text_from_html_doc(&doc, selector))
+}
+
+/// k147（css-mixins function-invalidation『Deleting a rule』）：pending 队列是否含结构类
+/// 变异（改树成员关系——插入/移除/子树替换）。cleanup 的 replaceChild 同 id 换元形态
+/// 实证：换元候选文本恒等（原始规则文本重建）时文本差分失效谓词看不到元素换代，
+/// sheet 暖缓存跨换代短路 → deleteRule 按陈旧缓存重建（删错条目，gCS 恒旧值）。
+/// sheet 缓存按 spec 绑定 stylesheet 实例（元素换代 = 新表），谓词保守失效——重建走
+/// `__zw_style_rules` 读面 pending 叠加恒取当下真值，宁多重建不漏换代。
+fn pending_has_structural_mutation(mutations: &[DomMutation]) -> bool {
+    mutations.iter().any(|m| {
+        matches!(
+            m,
+            DomMutation::Remove { .. }
+                | DomMutation::RemoveHandle { .. }
+                | DomMutation::AppendChild { .. }
+                | DomMutation::AppendChildByHandle { .. }
+                | DomMutation::AppendChildByHandleSel { .. }
+                | DomMutation::AppendChildByHandlePath { .. }
+                | DomMutation::AppendChildBySelPath { .. }
+                | DomMutation::AppendFragmentChildren { .. }
+                | DomMutation::BindHandleByPath { .. }
+                | DomMutation::InsertBefore { .. }
+                | DomMutation::InsertBeforeByHandle { .. }
+                | DomMutation::InsertBeforeByHandleHandle { .. }
+                | DomMutation::InsertChildAt { .. }
+                | DomMutation::RemoveChildAt { .. }
+                | DomMutation::RemoveChildAtPath { .. }
+                | DomMutation::InsertAdjacentHtmlByPath { .. }
+                | DomMutation::SetInnerHtml { .. }
+                | DomMutation::SetInnerHtmlOnHandle { .. }
+                | DomMutation::SetInnerHtmlUnsafe { .. }
+                | DomMutation::SetInnerHtmlOnHandleUnsafe { .. }
+                | DomMutation::InsertFragmentBefore { .. }
+        )
+    })
+}
+
+/// k147 sheet 缓存失效谓词的结构臂（[`pending_has_structural_mutation`]）暴露给
+/// `__zw_style_rules_stale` 回调的判定面。
+/// k148（css-mixins function-invalidation『Deleting a rule』）：
+/// `cache_text` = shim sheet **活缓存现序列化**（flushToOwner 同式 filter `__zwImport`
+/// ＋cssText join，经 `__zw_style_rules_stale` arg[1] 传入）。Some 时启用 **applied
+/// 漂移臂**：pending 双臂干净后，当前快照 wire 与缓存文本 canonical wire 比对——
+/// 不等即暖缓存内容 ≠ 当代元素内容（同 id replaceChild 换元：t2/t3 的 CSSOM 写
+/// 留在缓存/旧代元素上，快照＝新元素原文）。判据页 t3 实证：构建期 wire 戳作基准
+/// 是假阴性（insertRule 改缓存后戳≠缓存现态，快照 F10 vs 戳 F10 恒等漏检 [F20,F10]
+/// 污染）——基准必须跟缓存现态走。canonical 双侧化抹平序列化噪声；恒等 ⇔ 缓存
+/// 内容即当前内容（同文本换元构造性同 wire＝无需失效），不误杀。开销：仅 gen 门
+/// 开启（shim 侧 `_zwApplyGeneration` 戳比对）才携带基准——steady-state 暖读零
+/// parse，与 R-baidu2 重解析风暴预算守卫同口径。`None` 保持 k147 原语义（调用方
+/// 零改动）。
+pub fn style_rules_stale_for(html: &str, mutations: &[DomMutation], selector: &str, cache_text: Option<&str>) -> bool {
+    // 快路径：队列空且无漂移基准 → 恒净（保持 k147 前零 parse 成本形）。
+    if mutations.is_empty() && cache_text.is_none() {
+        return false;
+    }
+    let snap_text = query_text_from_html(html, selector);
+    let text_changed = matches!(
+        query_style_text_from_pending_mutations(html, mutations, selector),
+        Some(t) if t != snap_text
+    );
+    if text_changed || pending_has_structural_mutation(mutations) {
+        return true;
+    }
+    // k148 applied 漂移臂：pending 干净后 wire 级比对（缓存文本 canonical 化 vs
+    // 快照 canonical 化——只对真实规则集漂移翻 '1'）。
+    cache_text.is_some_and(|ct| {
+        crate::js_dom_bridge::css_wire::style_rules_wire(html, selector)
+            != crate::js_dom_bridge::css_wire::style_rules_text(ct)
+    })
+}
+
 /// 从已记录变更中查询 create 句柄上的属性（脚本执行期间只读）。
 pub fn query_attr_from_mutations(mutations: &[DomMutation], handle: &str, name: &str) -> String {
     // 逆序扫描，latest-wins：最近的 SetAttrOnHandle 决定值，最近的 RemoveAttrOnHandle 表 absent（R2993）。
@@ -6230,6 +6733,17 @@ pub(crate) fn match_media_to_json(query: &str, width: f64, height: f64) -> Strin
     format!(r#"{{"matches":{},"media":{}}}"#, matches, json_str(query))
 }
 
+/// 刀 MOTION-3 Slice 1 电池 A/B 烙印（b0 剥 face 时随父版消失；零引用，
+/// `#[used]` 保证 rodata 携带，勿 deref）——函数符号会被 release 内联抹除，
+/// 电池判别只认代码字面 ASCII（CALCSIZE_FACE_MARKER 先例）。
+#[used]
+pub(crate) static MOTION3_FACE_MARKER: &str = "MOTION3 css-supports-gate";
+
+/// 刀 GRID-PLACESHORT 电池 A/B 烙印（b0 剥 face 时随父版消失；零引用，
+/// `#[used]` 保证 rodata 携带，勿 deref）。
+#[used]
+pub(crate) static GRID_PLACESHORT_MARKER: &str = "GRID-PLACESHORT placement shorthand supports";
+
 /// CSS.supports 特性检测（供 JS shim `CSS.supports(prop,val?)` 经 `__zw_css_supports` 回调消费）。
 ///
 /// 两参形式 `supports(prop, val)`：ZW 是否 apply 该声明（known-property gate + [`apply_property_value_with_quirks`]）。
@@ -6402,6 +6916,84 @@ fn decl_supported(style: &mut zero_style_system::ComputedStyle, prop: &str, val:
         return !zero_style_system::expand_shorthands(&[("mask".to_string(), val.to_string(), false, (0, 0, 0))])
             .is_empty();
     }
+    // 刀 k212：`flex` 简写 supports 门前置（transition/mask 臂同型——known_properties
+    // 注册表只列长手，尾部注册表门对简写名恒假；支持性 = 简写可展开，
+    // expand_flex 文法单源——none/auto/initial/位序分量全经该文法，k212 三值形
+    // 逐分量门拒收 grow/shrink 非 number 或 basis 非文法形）。
+    // driving: css-sizing stretch/parsing.html test_shorthand_value 第 4 键
+    // CSS.supports 前置门。
+    // https://drafts.csswg.org/css-flexbox-1/#flex-property
+    if prop == "flex" {
+        return !zero_style_system::expand_shorthands(&[("flex".to_string(), val.to_string(), false, (0, 0, 0))])
+            .is_empty();
+    }
+    // 刀 GRID-PLACESHORT：grid placement 简写三属性 supports 前置（font/
+    // transition/mask 臂同型——known_properties 注册表只列长手，尾部注册
+    // 表门对简写名恒假；支持性 = 简写文法可解析，matcher mod.rs 分派臂与
+    // apply 写面臂同一解析单点）。
+    // driving: grid-column/row-shortest-serialization 31F + grid-area-computed
+    // 19F（computed-testcommon `CSS.supports(prop, v)` 前置门整页翻红）。
+    // https://drafts.csswg.org/css-grid-2/#placement-shorthands
+    if matches!(
+        prop.to_ascii_lowercase().as_str(),
+        "grid-column" | "grid-row" | "grid-area"
+    ) {
+        return match prop.to_ascii_lowercase().as_str() {
+            "grid-area" => zero_style_system::property::parse_grid_area_shorthand(val).is_some(),
+            _ => zero_style_system::property::parse_grid_line_shorthand(val).is_some(),
+        };
+    }
+    // css-values-5 §interpolate-size：属性在 known_properties 注册表外
+    //（decl_supported 尾门 contains 恒假 → interpolate-size-interpolation
+    // 页 `CSS.supports('interpolate-size', v)` 前置门整页翻红），文法面由
+    // 写面 validate_decl_value interpolate-size 分派臂同一解析单点裁决
+    //（`numeric-only | allow-keywords`，替换函数形放行）。
+    // https://drafts.csswg.org/css-values-5/#interpolate-size
+    if prop == "interpolate-size" {
+        return zero_style_system::validate_decl_value(prop, val);
+    }
+    // css-view-transitions-1 §view-transition-name-prop（kc5r93 刀）：vtn 文法
+    // 面由写面 validate_decl_value 同源裁决——ident() 外壳解析时形
+    //（`ident(5px)`）CSS.supports 恒真（arbitrary substitution function 解析时
+    // 只验外壳，非 ident-arg+ 形 computed 期 apply 裁决丢 → gCS 'none'）；
+    // computed-testcommon `CSS.supports(property, specified)` 前置门依赖。
+    // 尾门 apply-on-dummy 是 computed 语义裁决，外壳形恒拒 → 前置门假阴性
+    //（ident-function-computed 3 键驱动）。
+    // <https://drafts.csswg.org/css-values-5/#ident>
+    if prop.eq_ignore_ascii_case("view-transition-name") {
+        return zero_style_system::validate_decl_value(prop, val);
+    }
+    // css-fonts-4 §font-palette-prop（kc5r94 刀）：文法面由写面
+    // validate_decl_value 同源裁决——random() specified（`palette-mix(...
+    // random(1, 0)...)`）解析时恒真（css-values-5 §9 random 自有文法门，
+    // 替换在 computed 期）；尾门 apply-on-dummy computed 语义裁决同 vtn
+    // 假阴性形（random-computed CSS.supports 前置门 :430/:431 依赖）。
+    // <https://drafts.csswg.org/css-fonts-4/#font-palette-prop>
+    if prop.eq_ignore_ascii_case("font-palette") {
+        return zero_style_system::validate_decl_value(prop, val);
+    }
+    // css-scroll-animations-1 §animation-timeline（kc5r95 刀）：文法面由写面
+    // validate_decl_value 同源裁决——random() specified（`view(...
+    // random(1px, 300000px)...)`）解析时恒真（css-values-5 §9 random 自有
+    // 文法门，替换在 computed 期）；尾门 apply-on-dummy computed 语义裁决
+    // 同 vtn 假阴性形（random-computed CSS.supports 前置门 :432/:478 依赖）。
+    // <https://drafts.csswg.org/css-scroll-animations-1/#animation-timeline>
+    if prop.eq_ignore_ascii_case("animation-timeline") {
+        return zero_style_system::validate_decl_value(prop, val);
+    }
+    // css-values-5 §8 calc-size()：尺寸槽值含 `calc-size(` 按文法门裁决
+    //（支持性=解析层判定）——不定形（sum 含 `size` 词元/keyword basis）在
+    // layout 期才解 used size，apply oracle fail-closed 恒拒 → supports
+    // 假阴性（interpolation-testcommon calc-size 插值页 support 断言桶，
+    // MOTION-3 Slice 1）。None（var()/env()/attr()/random() 替换形/非尺寸
+    // 槽域）落既有通用通道零漂移；definite/invalid 形裁决与 apply oracle
+    // 恒等。
+    // https://drafts.csswg.org/css-values-5/#calc-size
+    if val.contains("calc-size(")
+        && let Some(verdict) = zero_style_system::calc_size_decl_supports_verdict(&prop.to_ascii_lowercase(), val)
+    {
+        return verdict;
+    }
     zero_style_system::PropertyRegistry::known_properties().contains(&prop)
         // sibling 哨兵 (1,1)：支持性判定与兄弟序无关（CSS Values 5 §tree-counting，
         // tree-counting 页 `CSS.supports('z-index', 'calc(2 * sibling-index())')`
@@ -6442,7 +7034,22 @@ fn eval_supports_cond_ast(
     use zero_css_parser::SupportsCondition;
     match cond {
         SupportsCondition::Property(prop, val) => decl_supported(style, prop, val),
-        SupportsCondition::Selector(_) => true,
+        SupportsCondition::Selector(sel) => {
+            // k132 selector-validity 刀：scoped 校验——影子域选择器走非宽容文法
+            // 通道（css-conditional-3 §supports-general：selector() 恒非宽容；
+            // zero_dom `selector_is_supports_valid` Supports 模式——`:is()`/
+            // `:where()` 实参递归严格，判据形 `::part(x):is(:first-child)` false）。
+            // 影子域三族：`::part()`/`::slotted()` 影子伪元素 + `:host`/`:host-context`
+            // 宿主伪类（判据页 host-parsing/host-context-parsing invalid 臂——
+            // `:host(.a + .b)` 等坏实参形 supports 须 false）。域外保持
+            // permissive true（ZW 支持选择器，含 :has() 等已实现——原语义零漂移）。
+            let lc = sel.to_ascii_lowercase();
+            if lc.contains("::part") || lc.contains("::slotted") || lc.contains(":host") {
+                zero_dom::selector_is_supports_valid(sel)
+            } else {
+                true
+            }
+        }
         // R3880：font-format()/font-tech() 为浏览器级能力谓词（CSS Fonts 4 §11），
         // 与元素样式无关——opentype/truetype/woff/woff2/collection 与
         // features-opentype/color-colrv0/v1 等主流技术恒支持（与 style-system
@@ -6466,6 +7073,11 @@ fn eval_supports_cond_ast(
         SupportsCondition::And(conds) => conds.iter().all(|c| eval_supports_cond_ast(c, style)),
         SupportsCondition::Or(conds) => conds.iter().any(|c| eval_supports_cond_ast(c, style)),
         SupportsCondition::Not(c) => !eval_supports_cond_ast(c, style),
+        // k167：at-rule() 特征求值（css-conditional-5 §supports-at-rule）——
+        // at-rule 名为引擎已识别集合即真（is_known_at_rule 单源；未实现名如
+        // @starting-style/@doesnotexist 形诚实 false）。
+        // https://drafts.csswg.org/css-conditional-5/#supports-at-rule
+        SupportsCondition::AtRule(name) => zero_css_parser::supports_condition::is_known_at_rule(name),
         SupportsCondition::GeneralEnclosed(_) => false,
     }
 }
@@ -6619,6 +7231,100 @@ pub fn generate_js_dom_shim() -> &'static str {
         // 三角/exponent calc；hsl/hwb none 保形序列化；color() 跨空间 gamma）。
         // 后挂覆盖 part11-color.js 的 computed 别名（declared 归一仍走前者）。
         s.push_str(include_str!("js_dom_shim/part11-computed-color.js"));
+        // part12（2026-11-22 wptfyi-dom DC-2 切片 5 刀①）：Trusted Types API
+        // 工厂核心面（trustedTypes.createPolicy/is*/getAttributeType/
+        // getPropertyType/defaultPolicy/emptyHTML/emptyScript + TrustedHTML/
+        // TrustedScript/TrustedScriptURL/TrustedTypePolicy/TrustedTypePolicyFactory
+        // 接口对象，is* 走 WeakSet 内部品牌、unenforced 面重复名容忍——
+        // w3c/webappsec-trusted-types spec）。零新 Rust 桥、零 sink 改动
+        // （enforcement CSP 门为刀③），自包含 IIFE 同 part10/11 先例。
+        // 收口 trusted-types 语料 wholesale "trustedTypes is not defined"
+        // 149 处（切片 4 census）。划界与映射表见文件头注释。
+        // https://w3c.github.io/webappsec-trusted-types/dist/spec/
+        s.push_str(include_str!("js_dom_shim/part12-trusted-types.js"));
+        // part13（2026-11-22 wptfyi-dom DC-2 切片 5 刀②）：Sanitizer API 构造面 +
+        // Element/ShadowRoot.setHTML/setHTMLUnsafe options 挂接 +
+        // Document.parseHTML(Unsafe)（Sanitizer 类 canonicalization/TypeError
+        // 矩阵/get() 排序/十 modifiers/removeUnsafe/默认配置 121 元素 58 属性
+        // 全表/安全基线/javascript: 值剥离——wicg/sanitizer-api spec）。
+        // materialize-then-filter 管线（物化视图过滤 → `_zwMSerialize` 净串 →
+        // 既有写链），零新 Rust 桥；收口 sanitizer-api 语料 wholesale
+        // "Sanitizer is not defined" 104 处（切片 4 census）。划界（parseHTML
+        // 全文档保真、sanitize()、PI 树域往返）见文件头 FIXME。
+        // https://wicg.github.io/sanitizer-api/
+        s.push_str(include_str!("js_dom_shim/part13-sanitizer.js"));
+        // part14（2026-11-23 wptfyi-dom DC-2 切片 5 刀③a）：Trusted Types sink
+        // enforcement 基座——meta CSP 惰性扫描 + 属性 sink 判定表 + script sink
+        // 包装（eval/Function/setTimeout/setInterval）。链尾 globalThis 契约
+        // （part12/13 同制）；事件处理器名单消费 part13 导出。
+        s.push_str(include_str!("js_dom_shim/part14-trusted-sinks.js"));
+        // part15（2026-11-23 wptfyi-dom DC-2 切片 7）：declarative-partial-updates
+        // 位置方法族实现体（appendHTML/prependHTML/beforeHTML/afterHTML/
+        // replaceWithHTML ± Unsafe + stream*HTML 次序壳）。链尾 globalThis 契约
+        // （part12/13/14 同制）；方法分派经 part04 get trap / part05 has trap
+        // 挂接（late-bound `__zwPosHtml`/`__zwPosStream`，R1835 先例形态）；
+        // 消毒/解析消费 part13 导出（__zwSanResolveOptions/__zwSanFilterList/
+        // __zwSanBridge.fragmentAddedUnsafe）。
+        // https://github.com/WICG/declarative-partial-updates
+        s.push_str(include_str!("js_dom_shim/part15-positional.js"));
+        // part16（2026-11-29 wptfyi-dom DC-2 刀80）：IDL 接口原型面系统性挂载——
+        // 成员表（part16-idl-table.js，pinned dom.idl+fullscreen.idl 一次性生成）
+        // 驱动常量形覆写（构造器 face {w:false,e:true,c:false}）＋缺席接口最小
+        // 构造＋prototype 槽三 false 冻结＋静态操作＋属性/操作路由转发挂原型＋
+        // inheritance 原型链/接口对象链 relink＋__zwHasIdlProtoFace 链走查钩
+        //（part05 has trap 迟绑钩消费）。enumerable:false（R3042/R3046 枚举契约
+        // 页钉；idlharness enumerable 断言 206F 留档已知偏差）。链尾 globalThis
+        // 契约（part12-15 同制）；须在全部 part 原型 population 之后求值（只装
+        // 缺席面，不替换既有实现供给）。
+        s.push_str(include_str!("js_dom_shim/part16-idl-table.js"));
+        s.push_str(include_str!("js_dom_shim/part16-idl-proto.js"));
+        // part16（2026-11-29 wptfyi-dom DC-2 刀80）：接口原型结构合规——接口对象
+        // prototype 槽三 false 冻结（trial2 writable 槽 60F）＋Node/Event/
+        // NodeIterator/NodeList 原型成员路由转发挂载（原型缺席 223/188 族）＋
+        // NodeFilter/XPathResult 构造器常量面。enumerable:false（R3042/R3046 枚举
+        // 契约页钉；idlharness enumerable 断言 206F 留档为已知偏差，注释详证）。
+        // 自包含 IIFE 同 part12-15 先例，仅消费 globalThis 公开接口面。
+        s.push_str(include_str!("js_dom_shim/part16-interface-proto.js"));
+        // 刀122：html.idl HTML* 界面族成员表＋路由挂载（idlharness.https.html
+        // include=HTML.+ 单页 2725F 面）。75 接口 752 成员（attr 649/op 90/
+        // const 13，GlobalEventHandlers 等 mixin 经 `includes` 并入；attr extra
+        // 位 8/16/32/64＝缺席供给类型化缺省 ''/false/0/null），存在性/接口对象父
+        // 链＋原型父链修复/prototype 槽冻结/非枚举化/祖先链供给跳过（engine
+        // click/focus 行为透传）/既有成员重裹时 `__zwK80Route` 标记传播＋路由
+        // op/accessor 打标（R98 set trap 让位反射臂＋补装门覆盖安装，丢标＝CE
+        // 反射写劫持回环落 own 槽零 attributeChanged，k117e 钉测实证）自包含
+        // IIFE。生成器 /tmp/k122-gen.py v5（html.idl 全量解析）。
+        s.push_str(include_str!("js_dom_shim/part17-html-idl.js"));
+        // 刀123：idlharness exclude=(Document|Window|HTML.+) 界面族成员表＋路由挂载
+        //（idlharness.https.html exclude 变体单页 1162F 面）。82 目标接口＋祖先闭包
+        //（闭包只修接口对象/原型父链供父链断言；成员不并面——part16 已覆盖 Node/
+        // Event 族，勿翻 enumerable 契约）。挂载臂/标记契约同 part17（
+        // `__zwK80Route` 传播/打标；祖先链供给跳过）；增量：接口对象 length＝ctor
+        // minOverloadLength、缺席 stub 按 idl constructor 声明分可 new 空实例/
+        // Illegal constructor 两形、[Unscopable] 面 @@unscopables 值对象（null 原型、
+        // 只含声名）、B2 身份链接——新建接口对象激活 idlharness proper-type
+        // instanceof 强断言（idlharness.js assert_type_is `type in self` 分支），
+        // 引擎真实例须 proto 链 stub 原型：急切全局 history/navigation 由 part18
+        // 认领臂 setPrototypeOf，惰性工厂 ValidityState（part03 两处）/TimeRanges
+        //（part04 played＋part06 seekable 两返回）工厂返回前链接（own 成员全供给，
+        // stub 原型不劫持读路径）；既有引擎接口（Location/Storage/Range 等）已有
+        // 实例链接勿动。生成器 /tmp/k123-gen.py v1（13 份 idl 全量解析；B2 认领臂
+        // 为手写段，重跑生成器需保留）。配件：part01b TrackEvent [[Call]] 守卫
+        //（part18 ctor 链后修使 existence 测试首次推进到 [[Call]] 检查——call 形
+        // 不抛 TypeError 且惰性补链会以 plain 赋值 constructor（enumerable）污染
+        // 后续断言）。k124 增量：D 臂对既有引擎 ctor 开放（_k123EnsureProto 经
+        // gOPD 只认 data 槽原型对象，accessor 槽/prototype 槽仍一律不写）——既有形
+        // 语义：op 已有形自洽不重裹（req 收紧有破真调用风险）、常量锁形覆盖
+        //（writable:false/enumerable:true/configurable:false 值透传）、accessor
+        // 已有包装 wrong-this 抛（真实例透传）；链后修加 _k123IsStub 守卫防改写
+        // 宿主链形。安全界：通道族（MessagePort/MessageChannel/MessageEvent/
+        // Worker/SharedWorker）全世界禁宿主形挂载（_k123HostBlock）——成员挂载
+        // 截断 runner↔worker 通道（.any.worker 全页 Timeout 实证）；worker 世界
+        // 余量＝EventSource（part05 纯函数自动原型）＋缺席名 stub 形。微任务排空期
+        // 不可探测世界（接口名括号读在排空期未装、worker 影子体共享 document 面
+        // ——三种探测全挂实证），勿改回 world 门。配件：part05 EventSource
+        // [[Call]] 守卫（k123 TrackEvent 同款）。
+        s.push_str(include_str!("js_dom_shim/part18-exclude-idl.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

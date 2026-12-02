@@ -23,6 +23,7 @@ mod testharness_css_corpus;
 mod testharness_dnd;
 mod testharness_editing_corpus;
 mod testharness_fileapi;
+mod testharness_html_infra;
 mod testharness_html_rendering;
 mod testharness_html_semantics;
 mod testharness_page_state;
@@ -72,6 +73,8 @@ Commands:
                        corpus (wptfyi-html goal DC-1)
   testharness-html-rendering  Run imported html/rendering UA-style testharness corpus
                        (wptfyi-html goal DC-2)
+  testharness-html-infra  Run imported html/infrastructure + small-cluster testharness
+                       corpus (wptfyi-html goal DC-2)
   testharness-keyboard  Run imported keyboard testharness cases (keyboard-default-actions goal M1 / DC-1)
   testharness-uievents  Run imported uievents/pointerevents testharness corpus (uievents-compat goal M1 / DC-1)
   testharness-touch-events  Run imported touch-events constructor/attribute face testharness
@@ -289,6 +292,10 @@ Commands:
                        (gap-batch1 goal M1 / DC-2)
   testharness-import-maps  Run imported import-maps testharness cases
                        (gap-batch1 goal M1 / DC-2)
+  testharness-sanitizer-api  Run imported sanitizer-api testharness cases
+                       (wptfyi-dom goal DC-2)
+  testharness-trusted-types  Run imported trusted-types testharness cases
+                       (wptfyi-dom goal DC-2)
   testharness-referrer-policy  Run imported referrer-policy testharness cases
                        (gap-batch1 goal M3)
   testharness-input-events  Run imported input-events testharness cases
@@ -589,6 +596,7 @@ fn run_main() {
         "testharness-html-semantics" => cmd_testharness_html_semantics(&options, filter.as_deref()),
         "testharness-xhtml-syntax" => cmd_testharness_xhtml_syntax(&options, filter.as_deref()),
         "testharness-html-rendering" => cmd_testharness_html_rendering(&options, filter.as_deref()),
+        "testharness-html-infra" => cmd_testharness_html_infra(&options, filter.as_deref()),
         "testharness-page-state" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_page_state::run_page_state_cases(wpt_root, filter)
         }),
@@ -714,6 +722,8 @@ fn run_main() {
         "testharness-subresource-integrity" => cmd_testharness_subresource_integrity(&options, filter.as_deref()),
         "testharness-cors" => cmd_testharness_cors(&options, filter.as_deref()),
         "testharness-import-maps" => cmd_testharness_import_maps(&options, filter.as_deref()),
+        "testharness-sanitizer-api" => cmd_testharness_sanitizer_api(&options, filter.as_deref()),
+        "testharness-trusted-types" => cmd_testharness_trusted_types(&options, filter.as_deref()),
         "testharness-referrer-policy" => cmd_testharness_referrer_policy(&options, filter.as_deref()),
         "testharness-input-events" => cmd_testharness_input_events(&options, filter.as_deref()),
         "testharness-preload" => cmd_testharness_preload(&options, filter.as_deref()),
@@ -732,6 +742,7 @@ fn run_main() {
         "testharness-encoding-legacy-mb" => cmd_testharness_encoding_legacy_mb(&options, filter.as_deref()),
         "testharness-form-url-encoding" => cmd_testharness_form_url_encoding(&options, filter.as_deref()),
         "testharness-html-syntax" => cmd_testharness_html_syntax(&options, filter.as_deref()),
+        "testharness-html-speculative" => cmd_testharness_html_speculative(&options, filter.as_deref()),
         "testharness-navigation" => cmd_testharness_navigation(&options, filter.as_deref()),
         "testharness-service-workers" => cmd_testharness_service_workers(&options, filter.as_deref()),
         "testharness-service-workers-fetch" => cmd_testharness_service_workers_fetch(&options, filter.as_deref()),
@@ -1771,6 +1782,52 @@ fn cmd_testharness_html_rendering(options: &CliOptions, filter: Option<&str>) {
     }
 }
 
+/// `testharness-html-infra` 子命令 — 跑导入的 html/infrastructure + 小簇搭车
+/// （obsolete/links/meta/scripting/select）testharness 用例（wptfyi-html goal
+/// DC-2 批九）。
+///
+/// 用例由 `scripts/goals/62-wptfyi-html-infra.sh` 拉到 `wpt-data/html/`
+/// （gitignored）。零执行记账域见 `testharness_html_infra`（skip 规则两侧同源）。
+/// 退出码与基线语义同 testharness-html-rendering。filter 按路径子串透传：
+/// `make testharness-html-infra FILTER=query-encoding`。
+fn cmd_testharness_html_infra(options: &CliOptions, filter: Option<&str>) {
+    let wpt_root = options
+        .wpt_data
+        .as_deref()
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("tests/wpt-runner/wpt-data"));
+    let jobs = effective_jobs(options);
+    eprintln!("Using {jobs} test job(s).");
+    let cases = testharness_html_infra::run_html_infra_cases(&wpt_root, filter, jobs);
+    let failed = cases.iter().any(|(_, results)| {
+        results
+            .iter()
+            .any(|result| result.status != testharness::HarnessStatus::Pass)
+    });
+
+    match options.format {
+        OutputFormat::Json => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&cases).unwrap_or_else(|_| "[]".into())
+            );
+        }
+        OutputFormat::Text | OutputFormat::Tap => {
+            for (case, results) in &cases {
+                for result in results {
+                    println!("{:?} {case} :: {}", result.status, result.name);
+                    if let Some(message) = &result.message {
+                        println!("  {message}");
+                    }
+                }
+            }
+        }
+    }
+    if failed || cases.is_empty() {
+        std::process::exit(1);
+    }
+}
+
 /// `testharness-web-components` 子命令 — 跑导入的上游 Web Components testharness
 /// 用例（web-components goal M1 / DC-1——custom-elements / shadow-dom /
 /// the-template-element 三目录 window 可执行面基线）。
@@ -2503,6 +2560,24 @@ fn cmd_testharness_import_maps(options: &CliOptions, filter: Option<&str>) {
     });
 }
 
+/// `testharness-sanitizer-api` / `testharness-trusted-types` 子命令 — 跑导入的
+/// 上游 sanitizer-api / trusted-types corpus（wptfyi-dom goal DC-2 切片 4，DC-1
+/// 优先序第三簇；fetch 走 `fetch-sanitizer-tt-subset.sh` WPT_REV pin sparse 克隆）。
+/// TrustedTypes/Sanitizer API 引擎缺位为 DC-1 已记账三缺之一，基线首跑只记
+/// 通过率（agent `--format json` 捕获写 evidence/），不作为 land 门禁。filter
+/// 按路径子串透传：make testharness-sanitizer-api FILTER=api。
+fn cmd_testharness_sanitizer_api(options: &CliOptions, filter: Option<&str>) {
+    run_observers_cmd(options, filter, |wpt_root, filter| {
+        testharness::run_sanitizer_api_cases(wpt_root, filter)
+    });
+}
+
+fn cmd_testharness_trusted_types(options: &CliOptions, filter: Option<&str>) {
+    run_observers_cmd(options, filter, |wpt_root, filter| {
+        testharness::run_trusted_types_cases(wpt_root, filter)
+    });
+}
+
 /// `testharness-referrer-policy` / `testharness-input-events` /
 /// `testharness-preload` / `testharness-wai-aria` / `testharness-storage`
 /// 子命令 — 跑导入的上游 gap-batch1 五 corpus（referrer-policy / input-events
@@ -2685,6 +2760,21 @@ fn cmd_testharness_form_url_encoding(options: &CliOptions, filter: Option<&str>)
 fn cmd_testharness_html_syntax(options: &CliOptions, filter: Option<&str>) {
     run_observers_cmd(options, filter, |wpt_root, filter| {
         testharness::run_html_syntax_cases(wpt_root, filter)
+    });
+}
+
+/// `testharness-html-speculative` 子命令 — wptfyi-html DC-2 批十二：跑
+/// html/syntax/speculative-parsing 族 corpus（127 键——63 page-load iframe 形 +
+/// 63 document-write 形 + 1 expect-no-linked-resources popup 负案 skip 记账）。
+/// 用例由 `tests/wpt-runner/scripts/goals/63-wptfyi-html-speculative-parsing.sh`
+/// 拉到 `wpt-data/`（gitignored）。退出码语义与 testharness-html-syntax 一致
+/// （有用例非 Pass 或用例集为空 → 1）；leg-1 无扫描器，实测 50 Pass / 76 TO
+/// （pass 面为引擎 loader 怪癖而非扫描器语义——批十二证据），leg-2 engine
+/// 扫描器刀后此面重排。filter 按路径子串透传：
+/// make testharness-html-speculative FILTER=document-write（按域抽样验证）。
+fn cmd_testharness_html_speculative(options: &CliOptions, filter: Option<&str>) {
+    run_observers_cmd(options, filter, |wpt_root, filter| {
+        testharness::run_html_speculative_cases(wpt_root, filter)
     });
 }
 

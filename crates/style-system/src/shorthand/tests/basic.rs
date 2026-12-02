@@ -369,6 +369,38 @@ fn test_flex_three_values() {
     assert_eq!(result[2].1, "100px"); // basis
 }
 
+// ── k212：三值形逐分量文法门 ──
+
+#[test]
+/// k212：`flex: 1 0 stretch` 三值展开（stretch/parsing.html :33 目标形）——
+/// grow/shrink 须 <number>，basis 位经 parse_flex_basis 文法单源（k206
+/// Stretch 过门臂同源，sizing 关键字识别）。
+fn k212_flex_three_values_stretch_basis() {
+    let result = expand_one("flex", "1 0 stretch", false, (0, 0, 1));
+    assert_eq!(result.len(), 3);
+    assert_eq!(result[0], ("flex-grow".into(), "1".into(), false, (0, 0, 1)));
+    assert_eq!(result[1], ("flex-shrink".into(), "0".into(), false, (0, 0, 1)));
+    assert_eq!(result[2], ("flex-basis".into(), "stretch".into(), false, (0, 0, 1)));
+}
+
+#[test]
+/// k212：三值文法门拒收非法形——`<'flex-grow'>`/`<'flex-shrink'>` 位非
+/// <number>、`<'flex-basis'>` 位非文法，整条简写展开返回空（supports 门
+/// 判伪真的堵口）。
+fn k212_flex_three_values_rejects_invalid_components() {
+    // grow 位非 number。
+    assert!(expand_one("flex", "stretch 1 2", false, (0, 0, 1)).is_empty());
+    // shrink 位非 number。
+    assert!(expand_one("flex", "1 bogus auto", false, (0, 0, 1)).is_empty());
+    // basis 位非文法。
+    assert!(expand_one("flex", "1 0 bogus", false, (0, 0, 1)).is_empty());
+    // 超分量仍拒（文法只有三槽）。
+    assert!(expand_one("flex", "1 0 auto 9", false, (0, 0, 1)).is_empty());
+    // 对照：合法三值形与数字/关键字基不误伤。
+    assert_eq!(expand_one("flex", "1 auto", false, (0, 0, 1)).len(), 3);
+    assert_eq!(expand_one("flex", "1 0%", false, (0, 0, 1)).len(), 3);
+}
+
 // ── R3750：flex spaced math basis ──
 
 #[test]
@@ -395,7 +427,8 @@ fn r3750_flex_three_values_spaced_math_basis() {
 
 #[test]
 /// R3750：未闭合 math 拒绝整条简写展开；混类型 math 由 longhand apply 拒绝
-///（flex 简写展开是 passthrough，不做组件级 grammar 校验——与既有 `2 1 100px` 路径一致）。
+///（双值位 passthrough；k212 起三值形经逐分量文法门，math 基由 parse_flex_basis
+/// 类型检查放行）。
 fn r3750_flex_rejects_invalid_math_basis() {
     assert!(expand_one("flex", "1 calc(100px + 2em", false, (0, 0, 1)).is_empty());
 
@@ -807,7 +840,9 @@ fn test_background_rejects_unknown_or_duplicate_color_components() {
     assert!(expand_one("background", "red sparkle", false, (0, 0, 1)).is_empty());
     assert!(expand_one("background", "center / top", false, (0, 0, 1)).is_empty());
     assert!(expand_one("background", "red url(my image.png)", false, (0, 0, 1)).is_empty());
-    assert!(expand_one("background", "center url(\"image.png\" extra)", false, (0, 0, 1)).is_empty());
+    // css-values-5 §request-url-modifiers：尾随 ident＝unknown 修饰符容忍
+    // 剥离，整条合法展开（css-values-4 时代拒）。
+    assert!(!expand_one("background", "center url(\"image.png\" extra)", false, (0, 0, 1)).is_empty());
 
     let result = expand_one(
         "background",

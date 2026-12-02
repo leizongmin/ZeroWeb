@@ -1,6 +1,6 @@
 //! 渲染管线 — 编排 HTML→CSS→Layout→Paint 全流程。
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Instant;
@@ -18,8 +18,8 @@ use zero_render_foundation::primitive::{PaintAnimationScope, RenderPrimitives, R
 use zero_style_system::ComputedStyle;
 use zero_style_system::StyleSystem;
 
-use crate::animation::AnimationClock;
 use crate::animation::compositor_export::{ExportedAnimationDeclaration, ExportedAnimationSet};
+use crate::animation::{AnimationClock, AnimationState};
 use crate::dirty::DirtyTracker;
 use crate::hit_test;
 use crate::paint::Painter;
@@ -96,6 +96,9 @@ pub struct TransitionEvent {
     pub kind: TransitionEventKind,
     /// 元素选择器（unique_selector_for_node 产出）。
     pub selector: String,
+    /// 推送时元素 key（NodeId::as_ffi）——DOM 换代 flush 按此重锚 selector（刀71）。
+    /// 0 = 推送方无 NodeId（renderer cssa 路径），重锚时原样保留。
+    pub node_key: u64,
     /// 属性名（propertyName）。
     pub property: String,
     /// 时长（elapsedTime，秒；run/start=0，end=duration）。
@@ -109,6 +112,9 @@ pub struct AnimationEvent {
     pub kind: AnimationEventKind,
     /// 元素选择器（unique_selector_for_node 产出）。
     pub selector: String,
+    /// 推送时元素 key（NodeId::as_ffi）——DOM 换代 flush 按此重锚 selector（刀71）。
+    /// 0 = 推送方无 NodeId（renderer cssa 路径），重锚时原样保留。
+    pub node_key: u64,
     /// 动画名（animationName）。
     pub name: String,
     /// 时长（elapsedTime，秒）。
@@ -299,6 +305,20 @@ pub struct RenderPipeline {
     pub(crate) frame_fingerprint_cache: frame_fingerprint::FrameFingerprintCache,
     /// 缓存的布局结果。
     pub(crate) cached_layout: Option<LayoutResult>,
+    /// T102（K2 publish 组装税摊销）：主线程命中测试快照复用槽。`from_document`
+    /// 全量重建（LayoutBox 树深拷＋逐元素 meta 字符串＋唯一 selector O(N²) 构建）是
+    /// publish 组装段最大单面（T102 探针 cnblogs 18.4ms/90.6%，probe-split.json），
+    /// 而加载相逐级 publish 间 doc/layout/styles 三输入常不变（T97 实测重/基线图元
+    /// 计数相同）。失效模型：三输入字段（`cached_doc`/`cached_layout`/`cached_styles`）
+    /// 任一被替换即置脏（见 `invalidate_hit_test_cache` 调用点）——DOM mutation 均
+    /// 经样式+布局重算路径（`apply_dom_mutations_and_render` 族），故字段替换覆盖
+    /// 全部内容变化；导航换代替换 `cached_doc` 同理。`RefCell` 与 `cached_doc` 同源
+    /// 单线程约束（无并发 borrow）；`Arc` 而非 `Rc` 因下游 js_worker 共享槽跨线程
+    /// 消费（`HitTestCache` 已为 Send+Sync——既有 `Arc::new(cache.clone())` 路径为证）。
+    pub(crate) hit_test_cache: RefCell<Option<std::sync::Arc<hit_test::HitTestCache>>>,
+    /// T102 诊断：最近一次 [`Self::build_hit_test_cache`] 是否命中复用槽（1=复用）。
+    /// ZW_RESIZE_TRACE 遥测消费（`publish assemble` 行 `hitreuse=` 字段）。
+    pub(crate) hit_test_last_reuse: Cell<bool>,
     /// 缓存的 DOM（用于命中测试）。`Rc<RefCell<Document>>` 共享（P1b L1a，R3106）——
     /// 原生 DOM 绑定（engine::dom_bindings）经 [`Self::cached_doc_shared`] 取同一句柄，
     /// 读/写同一 live Document（闭合 R3097 read-only 快照限制；详见
@@ -666,6 +686,8 @@ impl RenderPipeline {
             text_selections: Vec::new(),
             ce_caret_spec: None,
             cached_layout: None,
+            hit_test_cache: RefCell::new(None),
+            hit_test_last_reuse: Cell::new(false),
             cached_doc: None,
             cached_css_text: None,
             cached_stylesheets: Vec::new(),
@@ -787,126 +809,20 @@ impl RenderPipeline {
         HashMap<NodeId, f32>,
         HashMap<NodeId, (Option<f32>, Option<f32>)>,
     ) {
-        let mut sizes = HashMap::new();
-        let mut ratios = HashMap::new();
-        let mut no_ratio = HashMap::new();
-        for img_id in doc.get_elements_by_tag_name("img") {
-            // s306：src → srcset → picture/source 有效图源，paint 键与 shim
-            // select-an-image-source 选源同口径（R4162 首候选近似 → 密度择优）。
-            // 选源 None 时回落旧首候选近似取键——全候选 invalid 且无 src 的
-            // broken 形态（r5386 '9e999…x'）密度折算面恒 +Inf → dim 0，键
-            // 缺席会把该面从 dim 0 退化成无条目 NaN（shim naturalWidth 0 面）。
-            let src =
-                crate::img_selected_source_url(doc, img_id, self.viewport_width as f64, self.viewport_height as f64)
-                    .or_else(|| crate::effective_img_src(doc, img_id));
-            if let Some(src) = src {
-                let key = crate::paint::image_resource_key(&src, self.document_url.as_deref());
-                if let Some(&size) = self.image_sizes.get(&key) {
-                    sizes.insert(img_id, size);
-                }
-                if let Some(&ratio) = self.image_ratios.get(&key) {
-                    ratios.insert(img_id, ratio);
-                }
-                if let Some(&dims) = self.image_no_ratio.get(&key) {
-                    no_ratio.insert(img_id, dims);
-                }
-                // s219：密度折算（spec density-corrected intrinsic dimensions
-                // https://html.spec.whatwg.org/multipage/images.html#density-corrected-intrinsic-width-and-height
-                // ——选中像素密度作用 layout 固有尺寸，布局盒/clientWidth 同源
-                // ；与 shim naturalWidth 密度校正同语义面。比率不折（(w/d)/
-                // (h/d) = w/h）；picture `source` 分支不在本面）。
-                if (sizes.contains_key(&img_id) || no_ratio.contains_key(&img_id))
-                    && let Some(d) = extract::img_selected_pixel_density(
-                        doc,
-                        img_id,
-                        self.viewport_width as f64,
-                        self.viewport_height as f64,
-                    )
-                {
-                    let ds = d as f32;
-                    if let Some(s) = sizes.get_mut(&img_id) {
-                        *s = (s.0 / ds, s.1 / ds);
-                    }
-                    if let Some(nr) = no_ratio.get_mut(&img_id) {
-                        nr.0 = nr.0.map(|v| v / ds);
-                        nr.1 = nr.1.map(|v| v / ds);
-                    }
-                }
-            }
-        }
-        // R34xx：canvas 固有尺寸 = width/height 内容属性（HTML spec §4.8.11——
-        // "rules for parsing non-negative integers" 前导数字；缺省 300/150）。
-        // getComputedStyle(canvas).width === "100px" 断言
-        //（2d.canvas.host.size.attributes.parse.*——'100.999' → 100、'0x100' → 0）。
-        for canvas_id in doc.get_elements_by_tag_name("canvas") {
-            let w = Self::parse_nonnegative_int_attr(doc.get_attribute(canvas_id, "width")).unwrap_or(300.0);
-            let h = Self::parse_nonnegative_int_attr(doc.get_attribute(canvas_id, "height")).unwrap_or(150.0);
-            sizes.insert(canvas_id, (w, h));
-        }
-        // media-playback M1b：video 固有尺寸 = 解码首帧尺寸（image_sizes 键 =
-        // image_resource_key(src)）。仅当调用方注入了解码尺寸时生效——生产侧尚未
-        // 接解码器时 map 为空，video 布局保持占位行为（零回归）。
-        // https://html.spec.whatwg.org/multipage/media.html#video-media-elements
-        //（videoWidth/videoHeight = 媒体资源的固有尺寸）。
-        for video_id in doc.get_elements_by_tag_name("video") {
-            if let Some(src) = doc.get_attribute(video_id, "src").filter(|s| !s.trim().is_empty()) {
-                let key = crate::paint::image_resource_key(&src, self.document_url.as_deref());
-                if let Some(&size) = self.image_sizes.get(&key) {
-                    sizes.insert(video_id, size);
-                }
-            }
-        }
-        // R4159：object/embed/applet 位图资源的固有尺寸桥接（HTML §4.8 embedded
-        // content）。R3995 已把三元素的资源接入解码（harness extract_replaced_resource_srcs
-        // / webview extract）与 paint（paint_img_element 发 ImagePrimitive），但本函数此前
-        // 只遍历 img/canvas/video——解码出的固有尺寸从不落到 NodeId，tree.rs 的
-        // apply_replaced_element_sizing（`img_intrinsic_sizes.get`）查不到 → 无 width/height
-        // 属性的 `<object data=png>` 布局塌 0×0（margin-border-padding-003 的 div3 应
-        // 48×16 内容盒实塌 0；replaced-intrinsic-005 同链）。仅当解码尺寸已在 image_sizes
-        // 且为**真实固有尺寸**时注入：ratio-only SVG（无确定固有维，usvg pixmap
-        // 是 default-size bogus）不注入——其替换元素固有语义归 R3995 余账
-        //（replaced-element-020 保持归档态）。no-ratio SVG 一维 abs 时按真实维注入
-        // no_ratio map（005 → 60×150）；双维全缺失（002 的隐式 100%×100%）不注入保持
-        // 基线塌 0。无解码保持占位行为（零回归）。
-        // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-object-element
-        for replaced_id in doc.get_elements_by_tag_names(&["object", "embed", "applet"]) {
-            let attr = match doc.get(replaced_id) {
-                Some(n) => match &n.kind {
-                    NodeKind::Element(e) => match e.local_name() {
-                        "object" => "data",
-                        _ => "src",
-                    },
-                    _ => continue,
-                },
-                None => continue,
-            };
-            if let Some(src) = doc.get_attribute(replaced_id, attr).filter(|s| !s.trim().is_empty()) {
-                let key = crate::paint::image_resource_key(&src, self.document_url.as_deref());
-                // no-ratio SVG（一维 abs + 另一维缺失 + 无 viewBox，如 005 的 width=60px）：
-                // 真实固有维走 no_ratio map（tree.rs no-ratio 分支对缺失维回退 default
-                // object size 300/150——005 应 60×150）。双维全缺失（002 的隐式 100%×100%）
-                // 不注入——default 300×150 会把红 rect 放大可见，保持基线塌 0 行为。
-                if let Some(&dims) = self.image_no_ratio.get(&key) {
-                    if dims.0.is_some() || dims.1.is_some() {
-                        no_ratio.insert(replaced_id, dims);
-                    }
-                    continue;
-                }
-                // R4160：ratio-only SVG（viewBox 比、无确定固有维）桥 ratios map——
-                // tree.rs R2440 的 `aspect-ratio: auto <ratio>` 固有比优先 +
-                // ratio-only 分支消费（replaced-element-020：viewBox 1:1 + `auto 5/1`
-                // + width:100px 应 100×100）。仅比无确定维，sizes/no_ratio 不注入
-                //（防 default-size bogus pixmap 参与替换元素 sizing，R4159 教训）。
-                if let Some(&ratio) = self.image_ratios.get(&key) {
-                    ratios.insert(replaced_id, ratio);
-                    continue;
-                }
-                if let Some(&size) = self.image_sizes.get(&key) {
-                    sizes.insert(replaced_id, size);
-                }
-            }
-        }
-        (sizes, ratios, no_ratio)
+        let snapshot = ImgResourceSnapshot {
+            sizes: self.image_sizes.clone(),
+            ratios: self.image_ratios.clone(),
+            no_ratio: self.image_no_ratio.clone(),
+            document_url: self.document_url.clone(),
+            viewport: (self.viewport_width, self.viewport_height),
+        };
+        // 刀173：主布局构造产物同步发布静态桥区槽——js_dom_bridge 的重建布局
+        //（gCS used echo / pending 视图 rect）经 [`build_img_intrinsic_tables`]
+        // 读同一快照构造 per-node 表，与主布局同源（此前桥区裸 compute 无解码
+        // 固有尺寸，img/grid 页面 used 值塌 0——grid-minimum-size-grid-items-021
+        // 90F 勘根）。
+        set_active_img_resource(std::sync::Arc::new(snapshot));
+        build_img_intrinsic_tables(doc, &active_img_resource_snapshot())
     }
 
     /// R2439：`content:url()` 普通元素 element-becomes-replaced 的 sizing pass。
@@ -1282,6 +1198,7 @@ impl RenderPipeline {
         // R342：宿主两步 apply 预置的过渡基线（before-change style）——一次性消费。
         if let Some(baseline) = self.pending_transition_baseline.take() {
             self.cached_styles = baseline;
+            self.invalidate_hit_test_cache();
         }
         let stylesheets = self.cached_stylesheets.clone();
         let doc = doc_rc.borrow();
@@ -1322,6 +1239,7 @@ impl RenderPipeline {
         let styles = compute_styles_for_doc(&mut self.style_system, &doc, &stylesheets);
         drop(doc);
         self.cached_styles = styles;
+        self.invalidate_hit_test_cache();
     }
 
     /// [`Self::tick_animation_clock`] 与渲染路径共用的「重算样式 + 时钟 tick + 事件
@@ -1347,6 +1265,11 @@ impl RenderPipeline {
                 }
             }
         }
+        // T102 审查修复（tv F2）：本 helper 经 mem::replace 写 `cached_styles`（动画
+        // pump 路径 `tick_animation_clock` 与渲染路径共用），样式基线已换代即置脏
+        // hit_test 复用槽——漏置脏则 pump 后命中快照陈旧（hidden/pointer-events
+        // 过期元素仍可命中）。渲染路径尾部既有置脏与此幂等。
+        self.invalidate_hit_test_cache();
 
         // 5. 启动动画并应用插值覆盖（事件 → pending 缓冲，宿主取用派发）。
         for (nid, kind, name, elapsed) in
@@ -1356,6 +1279,7 @@ impl RenderPipeline {
                 self.pending_animation_events.push(AnimationEvent {
                     kind,
                     selector: sel,
+                    node_key: nid.data().as_ffi(),
                     name,
                     elapsed,
                 });
@@ -1385,30 +1309,33 @@ impl RenderPipeline {
                 Some((*nid, sel))
             };
             for r in self.transition_clock.drain_just_run() {
-                if let Some((_, sel)) = map_sel(&r.element_key) {
+                if let Some((nid, sel)) = map_sel(&r.element_key) {
                     self.pending_transition_events.push(TransitionEvent {
                         kind: TransitionEventKind::Run,
                         selector: sel,
+                        node_key: nid.data().as_ffi(),
                         property: r.property,
                         elapsed: 0.0,
                     });
                 }
             }
             for s in self.transition_clock.drain_just_started() {
-                if let Some((_, sel)) = map_sel(&s.element_key) {
+                if let Some((nid, sel)) = map_sel(&s.element_key) {
                     self.pending_transition_events.push(TransitionEvent {
                         kind: TransitionEventKind::Start,
                         selector: sel,
+                        node_key: nid.data().as_ffi(),
                         property: s.property,
                         elapsed: 0.0,
                     });
                 }
             }
             for fin in self.transition_clock.drain_just_finished() {
-                if let Some((_, sel)) = map_sel(&fin.element_key) {
+                if let Some((nid, sel)) = map_sel(&fin.element_key) {
                     self.pending_transition_events.push(TransitionEvent {
                         kind: TransitionEventKind::End,
                         selector: sel,
+                        node_key: nid.data().as_ffi(),
                         property: fin.property,
                         elapsed: fin.duration,
                     });
@@ -1442,6 +1369,7 @@ impl RenderPipeline {
                         self.pending_transition_events.push(TransitionEvent {
                             kind: TransitionEventKind::Cancel,
                             selector: sel,
+                            node_key: nid.data().as_ffi(),
                             property,
                             elapsed,
                         });
@@ -1457,6 +1385,7 @@ impl RenderPipeline {
                         self.pending_animation_events.push(AnimationEvent {
                             kind: AnimationEventKind::Cancel,
                             selector: sel,
+                            node_key: nid.data().as_ffi(),
                             name,
                             elapsed,
                         });
@@ -1577,6 +1506,7 @@ impl RenderPipeline {
         self.form_control_values.clear();
         self.form_control_compositions.clear();
         self.cached_doc = Some(Rc::new(RefCell::new(doc)));
+        self.invalidate_hit_test_cache();
         // R100：doc 全量重建（slotmap 换代）——旧 handle→NodeId 全部失效。
         self.persistent_handle_nodes.clear();
         // DOM 已替换：CSS 解析缓存失效（新文档的 <style>/meta 内容可能不同）。
@@ -1587,8 +1517,10 @@ impl RenderPipeline {
             viewport_width: layout_result.viewport_width,
             viewport_height: layout_result.viewport_height,
             paint_skip_node_ids: layout_result.paint_skip_node_ids.clone(),
+            grid_resolved_tracks: layout_result.grid_resolved_tracks.clone(),
         };
         self.cached_layout = Some(layout_result);
+        self.invalidate_hit_test_cache();
 
         make_render_result(
             primitives,
@@ -1637,14 +1569,42 @@ impl RenderPipeline {
     }
 
     /// 构建主线程只读命中测试快照（与当前缓存 DOM/布局一致）。
-    pub fn build_hit_test_cache(&self) -> Option<hit_test::HitTestCache> {
+    ///
+    /// OPTIMIZATION（T102/K2 publish 组装税摊销）：`from_document` 全量重建是
+    /// publish 组装段最大单面（探针 cnblogs 18.4ms/90.6%，probe-split.json），
+    /// 而相邻 publish 间 doc/layout/styles 三输入常不变（T97 重/基线图元计数
+    /// 相同）。本方法跨调用复用上一次快照（失效模型见 [`Self::hit_test_cache`]），
+    /// 命中时仅 `Arc` 克隆（指针计数，深拷消失）；任一输入字段被替换即经
+    /// [`Self::invalidate_hit_test_cache`] 置空、下次全量重建。复用与否记录于
+    /// [`Self::hit_test_last_reuse`] 供 `publish assemble` 遥测判读。
+    pub fn build_hit_test_cache(&self) -> Option<std::sync::Arc<hit_test::HitTestCache>> {
+        if let Some(cache) = self.hit_test_cache.borrow().clone() {
+            self.hit_test_last_reuse.set(true);
+            return Some(cache);
+        }
         let doc = self.cached_doc.as_ref()?.borrow();
         let layout = self.cached_layout.as_ref()?;
-        Some(hit_test::HitTestCache::from_document(
+        let cache = std::sync::Arc::new(hit_test::HitTestCache::from_document(
             &doc,
             &layout.root,
             &self.cached_styles,
-        ))
+        ));
+        *self.hit_test_cache.borrow_mut() = Some(cache.clone());
+        self.hit_test_last_reuse.set(false);
+        Some(cache)
+    }
+
+    /// T102：三输入字段（`cached_doc`/`cached_layout`/`cached_styles`）任一被
+    /// 替换即调用——置空命中测试复用槽，下次 [`Self::build_hit_test_cache`]
+    /// 全量重建。调用点覆盖该三字段的全部赋值处（含 pipeline_budget.rs 预算
+    /// 两臂与动画 pump 路径——审查修复 tv F1/df D1/tv F2）。
+    pub(crate) fn invalidate_hit_test_cache(&self) {
+        *self.hit_test_cache.borrow_mut() = None;
+    }
+
+    /// T102：最近一次 [`Self::build_hit_test_cache`] 是否命中复用槽（遥测读数）。
+    pub fn hit_test_last_reuse(&self) -> bool {
+        self.hit_test_last_reuse.get()
     }
 
     /// uievents-compat M3 尾簇 4：导航边界清跨批 detached 片段 stash（webview 载入
@@ -1685,6 +1645,171 @@ impl RenderPipeline {
     pub fn clear_sel_renames(&mut self) {
         self.sel_renames.clear();
     }
+}
+
+/// 刀173：主布局 img 资源状态快照（resource 表 + 文档 URL + viewport）——
+/// [`Pipeline::build_img_intrinsic_all`] 每次构造时发布到线程内槽
+/// （[`ACTIVE_IMG_RESOURCE`]），静态桥区重建布局读同槽构造 per-node 表。
+#[derive(Clone)]
+pub(crate) struct ImgResourceSnapshot {
+    pub sizes: HashMap<u64, (f32, f32)>,
+    pub ratios: HashMap<u64, f32>,
+    pub no_ratio: HashMap<u64, (Option<f32>, Option<f32>)>,
+    pub document_url: Option<String>,
+    pub viewport: (f32, f32),
+}
+
+thread_local! {
+    static ACTIVE_IMG_RESOURCE: std::cell::RefCell<Option<std::sync::Arc<ImgResourceSnapshot>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// 发布主布局资源快照（线程内最新者胜——同线程同步布局序，无并发覆盖面）。
+pub(crate) fn set_active_img_resource(snapshot: std::sync::Arc<ImgResourceSnapshot>) {
+    ACTIVE_IMG_RESOURCE.with(|cell| *cell.borrow_mut() = Some(snapshot));
+}
+
+/// 取当前快照（无主布局发生过 → None，桥区重建臂按空表回落＝旧行为）。
+pub(crate) fn active_img_resource_snapshot() -> std::sync::Arc<ImgResourceSnapshot> {
+    ACTIVE_IMG_RESOURCE.with(|cell| {
+        cell.borrow().clone().unwrap_or_else(|| {
+            std::sync::Arc::new(ImgResourceSnapshot {
+                sizes: HashMap::new(),
+                ratios: HashMap::new(),
+                no_ratio: HashMap::new(),
+                document_url: None,
+                viewport: (0.0, 0.0),
+            })
+        })
+    })
+}
+/// 刀173：img/canvas/video/object/embed/applet 固有尺寸表构造——主布局与静态桥区
+/// 重建布局（js_dom_bridge gCS used echo / pending 视图 rect / sizing 关键字折算）
+/// 共用的单点实现（各分支语义注释保留原样）。`snap` 为主布局发布的
+/// [`ImgResourceSnapshot`]（resource 表 + document_url + viewport）。
+pub(crate) fn build_img_intrinsic_tables(
+    doc: &Document,
+    snap: &ImgResourceSnapshot,
+) -> (
+    HashMap<NodeId, (f32, f32)>,
+    HashMap<NodeId, f32>,
+    HashMap<NodeId, (Option<f32>, Option<f32>)>,
+) {
+    let mut sizes = HashMap::new();
+    let mut ratios = HashMap::new();
+    let mut no_ratio = HashMap::new();
+    for img_id in doc.get_elements_by_tag_name("img") {
+        // s306：src → srcset → picture/source 有效图源，paint 键与 shim
+        // select-an-image-source 选源同口径（R4162 首候选近似 → 密度择优）。
+        // 选源 None 时回落旧首候选近似取键——全候选 invalid 且无 src 的
+        // broken 形态（r5386 '9e999…x'）密度折算面恒 +Inf → dim 0，键
+        // 缺席会把该面从 dim 0 退化成无条目 NaN（shim naturalWidth 0 面）。
+        let src = crate::img_selected_source_url(doc, img_id, snap.viewport.0 as f64, snap.viewport.1 as f64)
+            .or_else(|| crate::effective_img_src(doc, img_id));
+        if let Some(src) = src {
+            let key = crate::paint::image_resource_key(&src, snap.document_url.as_deref());
+            if let Some(&size) = snap.sizes.get(&key) {
+                sizes.insert(img_id, size);
+            }
+            if let Some(&ratio) = snap.ratios.get(&key) {
+                ratios.insert(img_id, ratio);
+            }
+            if let Some(&dims) = snap.no_ratio.get(&key) {
+                no_ratio.insert(img_id, dims);
+            }
+            // s219：密度折算（spec density-corrected intrinsic dimensions
+            // https://html.spec.whatwg.org/multipage/images.html#density-corrected-intrinsic-width-and-height
+            // ——选中像素密度作用 layout 固有尺寸，布局盒/clientWidth 同源
+            // ；与 shim naturalWidth 密度校正同语义面。比率不折（(w/d)/
+            // (h/d) = w/h）；picture `source` 分支不在本面）。
+            if (sizes.contains_key(&img_id) || no_ratio.contains_key(&img_id))
+                && let Some(d) =
+                    extract::img_selected_pixel_density(doc, img_id, snap.viewport.0 as f64, snap.viewport.1 as f64)
+            {
+                let ds = d as f32;
+                if let Some(s) = sizes.get_mut(&img_id) {
+                    *s = (s.0 / ds, s.1 / ds);
+                }
+                if let Some(nr) = no_ratio.get_mut(&img_id) {
+                    nr.0 = nr.0.map(|v| v / ds);
+                    nr.1 = nr.1.map(|v| v / ds);
+                }
+            }
+        }
+    }
+    // R34xx：canvas 固有尺寸 = width/height 内容属性（HTML spec §4.8.11——
+    // "rules for parsing non-negative integers" 前导数字；缺省 300/150）。
+    // getComputedStyle(canvas).width === "100px" 断言
+    //（2d.canvas.host.size.attributes.parse.*——'100.999' → 100、'0x100' → 0）。
+    for canvas_id in doc.get_elements_by_tag_name("canvas") {
+        let w = RenderPipeline::parse_nonnegative_int_attr(doc.get_attribute(canvas_id, "width")).unwrap_or(300.0);
+        let h = RenderPipeline::parse_nonnegative_int_attr(doc.get_attribute(canvas_id, "height")).unwrap_or(150.0);
+        sizes.insert(canvas_id, (w, h));
+    }
+    // media-playback M1b：video 固有尺寸 = 解码首帧尺寸（image_sizes 键 =
+    // image_resource_key(src)）。仅当调用方注入了解码尺寸时生效——生产侧尚未
+    // 接解码器时 map 为空，video 布局保持占位行为（零回归）。
+    // https://html.spec.whatwg.org/multipage/media.html#video-media-elements
+    //（videoWidth/videoHeight = 媒体资源的固有尺寸）。
+    for video_id in doc.get_elements_by_tag_name("video") {
+        if let Some(src) = doc.get_attribute(video_id, "src").filter(|s| !s.trim().is_empty()) {
+            let key = crate::paint::image_resource_key(&src, snap.document_url.as_deref());
+            if let Some(&size) = snap.sizes.get(&key) {
+                sizes.insert(video_id, size);
+            }
+        }
+    }
+    // R4159：object/embed/applet 位图资源的固有尺寸桥接（HTML §4.8 embedded
+    // content）。R3995 已把三元素的资源接入解码（harness extract_replaced_resource_srcs
+    // / webview extract）与 paint（paint_img_element 发 ImagePrimitive），但本函数此前
+    // 只遍历 img/canvas/video——解码出的固有尺寸从不落到 NodeId，tree.rs 的
+    // apply_replaced_element_sizing（`img_intrinsic_sizes.get`）查不到 → 无 width/height
+    // 属性的 `<object data=png>` 布局塌 0×0（margin-border-padding-003 的 div3 应
+    // 48×16 内容盒实塌 0；replaced-intrinsic-005 同链）。仅当解码尺寸已在 image_sizes
+    // 且为**真实固有尺寸**时注入：ratio-only SVG（无确定固有维，usvg pixmap
+    // 是 default-size bogus）不注入——其替换元素固有语义归 R3995 余账
+    //（replaced-element-020 保持归档态）。no-ratio SVG 一维 abs 时按真实维注入
+    // no_ratio map（005 → 60×150）；双维全缺失（002 的隐式 100%×100%）不注入保持
+    // 基线塌 0。无解码保持占位行为（零回归）。
+    // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-object-element
+    for replaced_id in doc.get_elements_by_tag_names(&["object", "embed", "applet"]) {
+        let attr = match doc.get(replaced_id) {
+            Some(n) => match &n.kind {
+                NodeKind::Element(e) => match e.local_name() {
+                    "object" => "data",
+                    _ => "src",
+                },
+                _ => continue,
+            },
+            None => continue,
+        };
+        if let Some(src) = doc.get_attribute(replaced_id, attr).filter(|s| !s.trim().is_empty()) {
+            let key = crate::paint::image_resource_key(&src, snap.document_url.as_deref());
+            // no-ratio SVG（一维 abs + 另一维缺失 + 无 viewBox，如 005 的 width=60px）：
+            // 真实固有维走 no_ratio map（tree.rs no-ratio 分支对缺失维回退 default
+            // object size 300/150——005 应 60×150）。双维全缺失（002 的隐式 100%×100%）
+            // 不注入——default 300×150 会把红 rect 放大可见，保持基线塌 0 行为。
+            if let Some(&dims) = snap.no_ratio.get(&key) {
+                if dims.0.is_some() || dims.1.is_some() {
+                    no_ratio.insert(replaced_id, dims);
+                }
+                continue;
+            }
+            // R4160：ratio-only SVG（viewBox 比、无确定固有维）桥 ratios map——
+            // tree.rs R2440 的 `aspect-ratio: auto <ratio>` 固有比优先 +
+            // ratio-only 分支消费（replaced-element-020：viewBox 1:1 + `auto 5/1`
+            // + width:100px 应 100×100）。仅比无确定维，sizes/no_ratio 不注入
+            //（防 default-size bogus pixmap 参与替换元素 sizing，R4159 教训）。
+            if let Some(&ratio) = snap.ratios.get(&key) {
+                ratios.insert(replaced_id, ratio);
+                continue;
+            }
+            if let Some(&size) = snap.sizes.get(&key) {
+                sizes.insert(replaced_id, size);
+            }
+        }
+    }
+    (sizes, ratios, no_ratio)
 }
 
 /// T71 返修（DF-1 根修）：[`RenderPipeline::rebind_handle_node`] 的结果分类——
@@ -2050,6 +2175,7 @@ impl RenderPipeline {
         self.form_control_values.clear();
         self.form_control_compositions.clear();
         self.cached_doc = Some(Rc::new(RefCell::new(doc)));
+        self.invalidate_hit_test_cache();
         // R100：doc 全量重建（slotmap 换代）——旧 handle→NodeId 全部失效。
         self.persistent_handle_nodes.clear();
         // M2-S1b：缓存本次导出（声明 + 已修复作用域）供增量臂携带；flag 关恒 None。
@@ -2061,6 +2187,7 @@ impl RenderPipeline {
             None
         };
         self.cached_styles = styles;
+        self.invalidate_hit_test_cache();
         // R342：缓存 stylesheets——runner 的动画时钟泵（tick_animation_clock）依赖
         // 此缓存对 cached_doc 重算样式（与 render_with_dom_mutations_persistent 对齐）。
         self.cached_stylesheets = stylesheets;
@@ -2073,8 +2200,10 @@ impl RenderPipeline {
             viewport_width: layout_result.viewport_width,
             viewport_height: layout_result.viewport_height,
             paint_skip_node_ids: layout_result.paint_skip_node_ids.clone(),
+            grid_resolved_tracks: layout_result.grid_resolved_tracks.clone(),
         };
         self.cached_layout = Some(layout_result);
+        self.invalidate_hit_test_cache();
 
         make_render_result(
             primitives,
@@ -2140,8 +2269,10 @@ impl RenderPipeline {
             viewport_width: layout_result.viewport_width,
             viewport_height: layout_result.viewport_height,
             paint_skip_node_ids: layout_result.paint_skip_node_ids.clone(),
+            grid_resolved_tracks: layout_result.grid_resolved_tracks.clone(),
         };
         self.cached_layout = Some(layout_result);
+        self.invalidate_hit_test_cache();
 
         (primitives, styles, layout)
     }
@@ -2208,6 +2339,7 @@ impl RenderPipeline {
         // compute_styles_for_doc 保 shadow scope 处理，R5478-R5481 重构形态。）
         regraft_pseudo_standin_styles(doc, &mut styles);
         self.cached_styles = styles.clone();
+        self.invalidate_hit_test_cache();
         self.apply_source_dimension_defaults(doc, &mut styles);
 
         // 计算布局
@@ -2220,7 +2352,9 @@ impl RenderPipeline {
             viewport_width: layout_result.viewport_width,
             viewport_height: layout_result.viewport_height,
             paint_skip_node_ids: layout_result.paint_skip_node_ids.clone(),
+            grid_resolved_tracks: layout_result.grid_resolved_tracks.clone(),
         });
+        self.invalidate_hit_test_cache();
 
         // 仅绘制脏区域内的节点
         let mut painter = Painter::new();
@@ -2265,6 +2399,7 @@ impl RenderPipeline {
     pub fn repaint_cached_viewport(&mut self, css: &str) -> Option<RenderResult> {
         let total_start = Instant::now();
         let doc_rc = self.cached_doc.take()?;
+        self.invalidate_hit_test_cache();
         let dirty = zero_render_foundation::geometry::Rect::new(0.0, 0.0, self.viewport_width, self.viewport_height);
         // CSS 解析缓存：外部 css 文本相同（cached_doc 未变——render_html 族替换时已置
         // None 失效）直接复用解析结果，免每帧重新 tokenize+parse 全部 CSS。take 出 Rc 后放回
@@ -2291,12 +2426,14 @@ impl RenderPipeline {
         };
         self.cached_stylesheets = stylesheets;
         self.cached_doc = Some(doc_rc);
+        self.invalidate_hit_test_cache();
         let layout_ref = self.cached_layout.as_ref()?;
         let layout = LayoutResult {
             root: layout_ref.root.clone(),
             viewport_width: layout_ref.viewport_width,
             viewport_height: layout_ref.viewport_height,
             paint_skip_node_ids: layout_ref.paint_skip_node_ids.clone(),
+            grid_resolved_tracks: layout_ref.grid_resolved_tracks.clone(),
         };
         let dirty_rects = vec![(0.0, 0.0, self.viewport_width, self.viewport_height)];
         // M2-S1b：声明携带最近全量帧导出（本路径不重导出；None → 空）；作用域为
@@ -2362,6 +2499,7 @@ impl RenderPipeline {
         persistent: Option<&HashMap<String, String>>,
     ) -> Result<(Option<RenderResult>, Option<String>, HashMap<String, String>), String> {
         let doc_rc = self.cached_doc.take().ok_or("no cached document")?;
+        self.invalidate_hit_test_cache();
         let all_form_value_only = !mutations.is_empty()
             && mutations
                 .iter()
@@ -2420,6 +2558,7 @@ impl RenderPipeline {
                     // "no cached document"（一次坏 mutation 拖死整个页面的后续脚本执行）。
                     drop(doc);
                     self.cached_doc = Some(doc_rc);
+                    self.invalidate_hit_test_cache();
                     return Err(e);
                 }
             };
@@ -2463,6 +2602,7 @@ impl RenderPipeline {
             //（cached_doc 未换代、handle 表/表单值保持有效），渲染由宿主在批量
             // 边界 `render_after_deferred_batch` 统一执行一次。
             self.cached_doc = Some(doc_rc);
+            self.invalidate_hit_test_cache();
             None
         } else if all_form_value_only {
             let r = {
@@ -2470,6 +2610,7 @@ impl RenderPipeline {
                 self.paint_form_value_mutations(&doc, mutations)
             };
             self.cached_doc = Some(doc_rc);
+            self.invalidate_hit_test_cache();
             r
         } else if all_paint_only {
             let r = {
@@ -2477,6 +2618,7 @@ impl RenderPipeline {
                 self.paint_only_incremental(&doc, mutations, css)
             };
             self.cached_doc = Some(doc_rc.clone());
+            self.invalidate_hit_test_cache();
             // R342：paint-only 分支不刷新 cached_stylesheets——inline `transition` 声明
             // 进不了时钟泵的注册表，tick 检测不到 transition-property（探针实证：
             // `el.style.transition`+`el.style.opacity` 两 mutation 后泵恒 0 事件）。
@@ -2502,6 +2644,13 @@ impl RenderPipeline {
             // 无法重锚——从表剔除（后续引用该 handle 的写 mutation 走 lenient 跳过，
             // JS 侧读仍经共享队列 latest-wins 兜底，渲染像素级正确性为已知限制）。
             let rescued: Vec<(String, String)> = handle_selectors.iter().map(|(h, s)| (h.clone(), s.clone())).collect();
+            // 刀71：动画实例随 slotmap 换代按唯一选择器抢救（与 handle/form-value 同模式）；
+            // pending 事件按 node_key 重锚（engine doc 落后 live DOM 的位移在此收敛）。
+            let rescued_anims = {
+                let doc = doc_rc.borrow();
+                self.reanchor_pending_event_selectors(&doc);
+                self.rescue_animations_before_reparse(&doc)
+            };
             let result = self.render_html(&snapshot, css);
             if let Some(doc) = self.cached_doc.as_ref() {
                 let doc = doc.borrow();
@@ -2510,6 +2659,7 @@ impl RenderPipeline {
                         self.persistent_handle_nodes.insert(h, id);
                     }
                 }
+                Self::restore_animations_after_reparse(&mut self.animation_clock, &doc, rescued_anims);
             }
             if let Some(values) = retained_form_values {
                 self.restore_form_control_values(values);
@@ -2517,6 +2667,79 @@ impl RenderPipeline {
             Some(result)
         };
         Ok((result, html_snapshot, handle_selectors))
+    }
+
+    /// DOM 换代（render_html 重解析，slotmap 换代 NodeId 全灭）前抢救动画实例：
+    /// 按旧 doc 的唯一选择器导出 [`AnimationClock`] 全量状态——与 handle/form-value
+    /// 抢救同模式。缺这一步时幸存元素的动画占位按旧 key 成孤儿，下一轮样式 tick
+    /// 按新实例重启 → animationstart/animationend 二次派发（刀71 实证：
+    /// dom/events/EventListener-invoke-legacy「unexpected animationend event」）。
+    fn rescue_animations_before_reparse(&self, doc: &Document) -> Vec<(String, Vec<AnimationState>)> {
+        self.animation_clock
+            .export_animations()
+            .into_iter()
+            .filter_map(|(key, anims)| {
+                let nid = NodeId::from(slotmap::KeyData::from_ffi(key));
+                crate::js_dom_bridge::unique_selector_for_node(doc, nid).map(|sel| (sel, anims))
+            })
+            .collect()
+    }
+
+    /// DOM 换代（flush 应用结构 mutation 后、重解析前）重锚 pending 过渡/动画事件的
+    /// selector：事件推送时的 selector 可能已被同期 removeChild 等位移（engine doc
+    /// 经 dispatch 的渲染路径 tick 时仍未 flush——live DOM 领先 engine doc），按
+    /// `node_key`（推送时 NodeId，reparse 前恒有效）重新生成唯一 selector；元素已
+    /// 脱档的事件按移除语义丢弃（css-animations-1 §animationcancel）。
+    /// `node_key == 0`（renderer cssa 路径，无 NodeId）原样保留。
+    fn reanchor_pending_event_selectors(&mut self, doc: &Document) {
+        let reanchor = |events: &mut Vec<AnimationEvent>| {
+            events.retain_mut(|ev| {
+                if ev.node_key == 0 {
+                    return true;
+                }
+                let nid = NodeId::from(slotmap::KeyData::from_ffi(ev.node_key));
+                if doc.get(nid).is_none() {
+                    return false;
+                }
+                if let Some(sel) = crate::js_dom_bridge::unique_selector_for_node(doc, nid) {
+                    ev.selector = sel;
+                }
+                true
+            });
+        };
+        reanchor(&mut self.pending_animation_events);
+        self.pending_transition_events.retain_mut(|ev| {
+            if ev.node_key == 0 {
+                return true;
+            }
+            let nid = NodeId::from(slotmap::KeyData::from_ffi(ev.node_key));
+            if doc.get(nid).is_none() {
+                return false;
+            }
+            if let Some(sel) = crate::js_dom_bridge::unique_selector_for_node(doc, nid) {
+                ev.selector = sel;
+            }
+            true
+        });
+    }
+
+    /// DOM 换代后按唯一选择器重锚抢救出的动画实例到新 NodeId；无法重锚的条目按
+    /// 移除语义丢弃（css-animations-1 §animationcancel：动画实例随元素脱离文档销毁）。
+    /// 取 `clock` 参数而非 `&mut self`——调用点处于 cached_doc 的 `Ref` 借用下，
+    /// 字段级互斥借用可编译、整体 `&mut self` 不可。
+    fn restore_animations_after_reparse(
+        clock: &mut AnimationClock,
+        doc: &Document,
+        rescued: Vec<(String, Vec<AnimationState>)>,
+    ) {
+        let entries: Vec<(u64, Vec<AnimationState>)> = rescued
+            .into_iter()
+            .filter_map(|(sel, anims)| {
+                let nid = doc.query_selector(doc.root(), sel.trim())?;
+                Some((nid.data().as_ffi(), anims))
+            })
+            .collect();
+        clock.restore_animations(entries);
     }
 
     /// 在因其他 DOM 变更重建文档后，保留未受影响控件的 live value。
@@ -2536,7 +2759,8 @@ impl RenderPipeline {
     /// 脚本批量边界（`defer_render` 置位期间累积的 DOM 变更）的统一渲染出口。
     ///
     /// 与 [`Self::render_with_dom_mutations_persistent`] 全量臂的尾段同语义：
-    /// `render_html` 全量重建 + handle→selector 重锚 + 表单 live value 保留——
+    /// `render_html` 全量重建 + handle→selector 重锚 + 表单 live value 保留 +
+    /// 动画实例按唯一选择器抢救重锚（刀71）——
     /// `render_html` 重解析使 slotmap 换代，批量期间 apply 建立的 handle NodeId
     /// 全灭，按 `reanchor`（批量期间各次 apply 产出的 handle→唯一选择器累积）
     /// 在新 doc 上重新锚定。
@@ -2560,6 +2784,16 @@ impl RenderPipeline {
             }
             None => HashMap::new(),
         };
+        // 刀71：动画实例随 slotmap 换代按唯一选择器抢救（与表单值 selector 锚点同窗）；
+        // pending 事件按 node_key 重锚（engine doc 落后 live DOM 的位移在此收敛）。
+        let rescued_anims: Vec<(String, Vec<AnimationState>)> = match self.cached_doc.clone() {
+            Some(doc_rc) => {
+                let doc = doc_rc.borrow();
+                self.reanchor_pending_event_selectors(&doc);
+                self.rescue_animations_before_reparse(&doc)
+            }
+            None => Vec::new(),
+        };
         let result = self.render_html(html, css);
         if let Some(doc) = self.cached_doc.as_ref() {
             let doc = doc.borrow();
@@ -2568,6 +2802,7 @@ impl RenderPipeline {
                     self.persistent_handle_nodes.insert(h.clone(), id);
                 }
             }
+            Self::restore_animations_after_reparse(&mut self.animation_clock, &doc, rescued_anims);
         }
         self.restore_form_control_values(retained);
         result
@@ -2676,6 +2911,7 @@ impl RenderPipeline {
                 viewport_width: layout.viewport_width,
                 viewport_height: layout.viewport_height,
                 paint_skip_node_ids: layout.paint_skip_node_ids.clone(),
+                grid_resolved_tracks: layout.grid_resolved_tracks.clone(),
             },
             PipelineTimings {
                 paint_ms,
@@ -2765,6 +3001,7 @@ impl RenderPipeline {
             // 首帧（render_html 路径不维护 cached_styles）：全量计算并作为 base。
             let s = compute_styles_for_doc(&mut self.style_system, doc, &stylesheets);
             self.cached_styles = s;
+            self.invalidate_hit_test_cache();
         } else {
             self.style_system
                 .compute_styles_incremental(doc, &stylesheets, &changed, &mut self.cached_styles);
@@ -2814,6 +3051,7 @@ impl RenderPipeline {
                 viewport_width: layout.viewport_width,
                 viewport_height: layout.viewport_height,
                 paint_skip_node_ids: layout.paint_skip_node_ids.clone(),
+                grid_resolved_tracks: layout.grid_resolved_tracks.clone(),
             },
             PipelineTimings {
                 style_count: 1,
@@ -3755,6 +3993,10 @@ pub(crate) fn inject_pseudo_text_nodes(
             // 合成节点打标记（serialization 排除面，见 NodeData::synthetic——zinc
             // 定谳的序列化泄漏第三分量）。
             doc.get_mut(el).expect("just-created node").synthetic = true;
+            // 刀109' Face D（wptfyi-dom，click-on-absolute-pseudo）：替身携伪类名——
+            // runner 指针扫描命中替身时按宿主重定目标并透传伪类名给 shim
+            // pseudoTarget 槽（合成节点不进序列化，属性不泄漏）。
+            doc.set_attribute(el, "data-zw-pseudo", if is_before { "::before" } else { "::after" });
             if !text_blank {
                 let text_id = doc.create_text_node(&text);
                 doc.get_mut(text_id).expect("just-created node").synthetic = true;
@@ -3807,6 +4049,8 @@ pub(crate) fn inject_pseudo_text_nodes(
         let insert_target = if has_box_semantics {
             let box_id = doc.create_element("zw-pseudo");
             doc.get_mut(box_id).expect("just-created node").synthetic = true;
+            // 刀109' Face D：伪类名印记（runner 指针重定目标透传面，同上文）。
+            doc.set_attribute(box_id, "data-zw-pseudo", if is_before { "::before" } else { "::after" });
             styles.insert(box_id, pseudo_style);
             // img 自身干净替换元素样式（UA img 语义：InlineBlock；border/padding/margin 归零，
             // 边框属外层伪元素盒）——尺寸由 image_sizes 固有注入（build_img_intrinsic_all）。
@@ -3845,6 +4089,8 @@ pub(crate) fn inject_pseudo_text_nodes(
         pseudo_style.content = ContentComputedValue::Normal;
         let box_id = doc.create_element("zw-pseudo");
         doc.get_mut(box_id).expect("just-created node").synthetic = true;
+        // 刀109' Face D：伪类名印记（runner 指针重定目标透传面，同上文）。
+        doc.set_attribute(box_id, "data-zw-pseudo", if is_before { "::before" } else { "::after" });
         styles.insert(box_id, pseudo_style);
         let mut child_ids: Vec<NodeId> = Vec::new();
         for part in parts {
@@ -4049,7 +4295,6 @@ pub(crate) fn collect_stylesheets_with_parsed_external(
     parsed_css: Option<&Stylesheet>,
     viewport: (f64, f64),
 ) -> Vec<Stylesheet> {
-    let mut stylesheets = Vec::new();
     // meta color-scheme 不在此合成根级声明（旧实现 R2285/R2286 注入最低优先级
     // `html { color-scheme: … }` stylesheet，已移除）：HTML §4.2.5.3 meta 只改文档
     // used-scheme，不改根元素 computed color-scheme（gCS 序列化须保持 "normal"），
@@ -4062,21 +4307,15 @@ pub(crate) fn collect_stylesheets_with_parsed_external(
     // 外链槽位级联序 FIXME 的槽侧根）。条目集由 shim 覆盖门保证为全量；条目空
     // 回落 blob 前置形态（静态解析路径 / 未触发 recompute 的页逐位不变）。
     let entries = crate::js_dom_bridge::active_external_css_entries();
-    if entries.is_empty() {
-        if !css.is_empty() {
-            match parsed_css {
-                Some(sheet) => stylesheets.push(sheet.clone()),
-                None => stylesheets.push(zero_css_parser::Parser::parse_stylesheet(css)),
-            }
-        }
-        for style_id in &style_ids {
-            if let Some(sheet) = style_sheet_if_eligible(doc, *style_id, viewport) {
-                stylesheets.push(sheet);
-            }
-        }
+    // k131：两分支各产表文本序列（位次 = 聚合 order），adopted 汇总文本尾接后统一
+    // 携文档级 `@mixin` 聚合逐表 parse——adopted 内 `@mixin` 定义参与跨表展开
+    //（CSSOM author 源末位；判据页 mixin-shadow-dom host3 赖 adopted 定义聚合）。
+    // memo 门 i==0 语义保持（交错分支无 blob 首表，不沿用 memo）。
+    let (mut texts, pre_parsed) = if entries.is_empty() {
+        (document_sheet_texts(doc, css, &style_ids, viewport), parsed_css)
     } else {
-        stylesheets = collect_interleaved_external(doc, &entries, &style_ids, viewport);
-    }
+        (collect_interleaved_texts(doc, &entries, &style_ids, viewport), None)
+    };
     // Constructable stylesheets（CSSOM）：`document.adoptedStyleSheets` /
     // `ShadowRoot.adoptedStyleSheets` 的汇总规则文本（进程级共享槽：js worker 经
     // `__zw_set_adopted_css` 写、本渲染线程读——R-t2qq 返修 D1；reftest harness 走
@@ -4084,19 +4323,40 @@ pub(crate) fn collect_stylesheets_with_parsed_external(
     // 级联序 = document sheets **之后**（CSSOM author
     // 源顺序，https://drafts.csswg.org/cssom/#dom-documentorshadowroot-adoptedstylesheets
     // ——document 表、adopted 表同属 author origin，adopted 按文档序尾接）。空串不产表
-    //（无 adopted 语义逐位不变）。
+    //（无 adopted 语义逐位不变）。k131：并入聚合序列尾位携 defs parse（此前独立
+    // 单表 parse——无聚合 defs，adopted 内 `@apply` 不展开）。
     let adopted_css = crate::js_dom_bridge::active_adopted_css();
     if !adopted_css.is_empty() {
-        stylesheets.push(zero_css_parser::Parser::parse_stylesheet(&adopted_css));
+        let order = texts.len() as u32;
+        texts.push((order, adopted_css.to_string()));
     }
-    stylesheets
+    parse_sheets_with_doc_mixins(texts, pre_parsed)
 }
 
-/// `<style>` sheet 装配三门（s160）：①type 门（精确匹配 `text/css`）、②media 门
-///（不匹配 → 不入级联）、③disabled 内容属性门；过门后取文本（CDATA 剥除 + XML
-/// #PCDATA 实体解码，R4022）产表。s167 从 [`collect_stylesheets_with_parsed_external`]
-/// 提取——blob 路径与交错路径（[`collect_interleaved_external`]）共用。
-fn style_sheet_if_eligible(doc: &Document, style_id: NodeId, viewport: (f64, f64)) -> Option<Stylesheet> {
+/// k131：文档面表文本序列（blob 外部 css 首表 + 各 `<style>` 文本，文档序位次 =
+/// 聚合 order）——[`collect_stylesheets_with_parsed_external`] 第一分支与 shadow
+/// 作用域收集 [`document_mixin_defs`] 共用单源（保证 defs 聚合与 document 面解析
+/// 一致）。三门语义见 [`style_eligible_text`]。
+fn document_sheet_texts(doc: &Document, css: &str, style_ids: &[NodeId], viewport: (f64, f64)) -> Vec<(u32, String)> {
+    let mut texts: Vec<(u32, String)> = Vec::new();
+    if !css.is_empty() {
+        texts.push((0, css.to_string()));
+    }
+    for style_id in style_ids {
+        if let Some(t) = style_eligible_text(doc, *style_id, viewport) {
+            let order = texts.len() as u32;
+            texts.push((order, t));
+        }
+    }
+    texts
+}
+
+/// `<style>` sheet 装配三门（s160）＋文本提取（k116 拆分）：①type 门（精确匹配
+/// `text/css`）、②media 门（不匹配 → 不入级联）、③disabled 内容属性门；过门后取
+/// 文本（CDATA 剥除 + XML #PCDATA 实体解码，R4022）返回——调用方先以此聚合
+/// 文档级 `@mixin`（`MixinDefs::collect`），再携聚合逐表
+/// `parse_stylesheet_with_mixins`。三门语义逐字节不变。
+fn style_eligible_text(doc: &Document, style_id: NodeId, viewport: (f64, f64)) -> Option<String> {
     // ⓪ s413（html-semantics M2）：声明式 CSS module parse 期身份标记——宿主载入期
     // 对 type=module style 元素插入（webview prepare_declarative_style_modules）。
     // tentative 提案：元素 kind 在 parse 期固定——后续移除 type/specifier、移除重插
@@ -4170,7 +4430,99 @@ fn style_sheet_if_eligible(doc: &Document, style_id: NodeId, viewport: (f64, f64
     if css_text.is_empty() {
         return None;
     }
-    Some(zero_css_parser::Parser::parse_stylesheet(&css_text))
+    Some(css_text)
+}
+
+/// k131：shadow 作用域 `@apply` 展开的文档级 `@mixin` 聚合——表文本与 document
+/// 面解析同源单源（entries 空 → [`document_sheet_texts`]、非空 →
+/// [`collect_interleaved_texts`]），adopted 汇总尾接（与
+/// [`collect_stylesheets_with_parsed_external`] 聚合序列一致，仅省 memo 首表）。
+/// `css` = 通道在手的外部 blob 文本；pipeline shadow 收集通道不在手传 ""——
+/// FIXME 外链 blob `@mixin` 不参与该通道 shadow 展开（gCS 通道 css 在手为准绳）。
+/// media 门视口取 gCS pending 视图 viewport（g49 先例——签名免穿）。无 `@mixin`
+/// 文档 `MixinDefs::collect` 零成本 bail，聚合空 → 调用方回落单表 parse。
+fn document_mixin_defs(doc: &Document, css: &str) -> zero_css_parser::MixinDefs {
+    let viewport = crate::js_dom_bridge::gcs_viewport_dims();
+    let style_ids = doc.get_elements_by_tag_name("style");
+    let entries = crate::js_dom_bridge::active_external_css_entries();
+    let mut texts = if entries.is_empty() {
+        document_sheet_texts(doc, css, &style_ids, viewport)
+    } else {
+        collect_interleaved_texts(doc, &entries, &style_ids, viewport)
+    };
+    let adopted_css = crate::js_dom_bridge::active_adopted_css();
+    if !adopted_css.is_empty() {
+        let order = texts.len() as u32;
+        texts.push((order, adopted_css.to_string()));
+    }
+    let mut defs = zero_css_parser::MixinDefs::new();
+    for (order, text) in &texts {
+        defs.collect(*order, text);
+    }
+    defs
+}
+
+/// k131 shadow 作用域表高段聚合序（scope 定义同名胜 document 预填——per-host
+/// 文本以 `BASE + 位次` 注册，document 面 order 为低位次；k117 同层晚序裁决使
+/// scope 定义覆盖 document 同名）。u32 高段，与文档序位次无碰撞。
+const SHADOW_SCOPE_ORDER_BASE: u32 = 1 << 31;
+
+/// k131：shadow 作用域表文本序列携 defs 聚合 parse——`@apply` 跨表可见（shadow
+/// 内定义块在 apply 块之后＝host2 形、document/adopted 预填定义＝host1/host3
+/// 形）；`doc_defs` = [`document_mixin_defs`] 文档级预填（scope 定义不回灌
+/// document 面——CSS Scoping 树作用域隔离，host4 红线）。聚合空逐表回落单程
+/// parse（逐位旧形）；表内无 `@apply` 单表 parse（展开站免入，defs 已在聚合轮
+/// 建好）。
+fn parse_shadow_scoped_sheets(texts: Vec<(u32, String)>, doc_defs: &zero_css_parser::MixinDefs) -> Vec<Stylesheet> {
+    let mut defs = doc_defs.clone();
+    for (order, text) in &texts {
+        defs.collect(SHADOW_SCOPE_ORDER_BASE + *order, text);
+    }
+    if defs.is_empty() {
+        return texts
+            .into_iter()
+            .map(|(_, text)| zero_css_parser::Parser::parse_stylesheet(&text))
+            .collect();
+    }
+    texts
+        .into_iter()
+        .map(|(order, text)| {
+            if text.contains("@apply") {
+                zero_css_parser::Parser::parse_stylesheet_with_mixins(&text, &defs, SHADOW_SCOPE_ORDER_BASE + order)
+            } else {
+                zero_css_parser::Parser::parse_stylesheet(&text)
+            }
+        })
+        .collect()
+}
+
+/// k116：表文本序列（文档序位次）→ 文档级 `@mixin` 聚合 → 逐表携注册 parse。
+/// 聚合空（全文档无 `@mixin`）逐表回落单程 [`Parser::parse_stylesheet`]（逐位
+/// 旧形）；`pre_parsed` = blob 路径 memo 形的首表（外部 css）已解析结果——沿用
+/// 门＝聚合空或该表文本无 `@apply`（注册表不参与其展开，memo 键单表文本仍
+/// 充分）；否则弃用重 parse 携聚合（跨表定义参与展开裁决）。
+fn parse_sheets_with_doc_mixins(texts: Vec<(u32, String)>, pre_parsed: Option<&Stylesheet>) -> Vec<Stylesheet> {
+    let mut defs = zero_css_parser::MixinDefs::new();
+    for (order, text) in &texts {
+        defs.collect(*order, text);
+    }
+    let mut out = Vec::with_capacity(texts.len());
+    for (i, (order, text)) in texts.into_iter().enumerate() {
+        if i == 0
+            && (defs.is_empty() || !text.contains("@apply"))
+            && let Some(sheet) = pre_parsed
+        {
+            out.push(sheet.clone());
+            continue;
+        }
+        let sheet = if defs.is_empty() {
+            zero_css_parser::Parser::parse_stylesheet(&text)
+        } else {
+            zero_css_parser::Parser::parse_stylesheet_with_mixins(&text, &defs, order)
+        };
+        out.push(sheet);
+    }
+    out
 }
 
 /// s167：外链条目**文档序交错**装配——`get_elements_by_tag_names(&["style","link"])`
@@ -4180,7 +4532,7 @@ fn style_sheet_if_eligible(doc: &Document, style_id: NodeId, viewport: (f64, f64
 /// 文档序）。
 /// - style 节点：先消费锚定其上的 @import 取回条目（s164 通道文本；spec import 表
 ///   先于该表自身后继规则级联——旧合并通道 blob 前置对单 style 页同相对序，多源页
-///   由本装配归位），再推 base sheet（三门共用 [`style_sheet_if_eligible`]）。
+///   由本装配归位），再推 base sheet（三门共用 [`style_eligible_text`]）。
 /// - link 节点：消费锚定条目文本；走查期再核 rel/href 资格（下发与换代间 rel 变更
 ///   窗口——不合格消费即弃，不尾接复活已移除表）。
 /// - 未锚定条目尾接（selector 漂移/节点已移除——保留「表在场」注册语义，位置近似；
@@ -4188,12 +4540,14 @@ fn style_sheet_if_eligible(doc: &Document, style_id: NodeId, viewport: (f64, f64
 ///
 /// 媒体门不在 link 条目侧重复：shim 下发文本已按 live media wrap（s161 overlay 门），
 /// 静态路径在 webview 取回期门（s161 加载期门）。
-fn collect_interleaved_external(
+/// k131：外链条目文档序交错表文本序列（位次 = 聚合 order）——style 节点先消费
+/// 锚定 @import 条目再推 base 表文本，link 节点消费锚定条目，未锚定条目尾接。
+fn collect_interleaved_texts(
     doc: &Document,
     entries: &[(String, String)],
     style_ids: &[NodeId],
     viewport: (f64, f64),
-) -> Vec<Stylesheet> {
+) -> Vec<(u32, String)> {
     let mut entry_by_node: HashMap<NodeId, usize> = HashMap::new();
     for (idx, (sel, _)) in entries.iter().enumerate() {
         if let Some(nid) = crate::js_dom_bridge::find_by_selector(doc, sel) {
@@ -4203,7 +4557,10 @@ fn collect_interleaved_external(
     let style_set: std::collections::HashSet<NodeId> = style_ids.iter().copied().collect();
     let link_set: std::collections::HashSet<NodeId> = doc.get_elements_by_tag_name("link").into_iter().collect();
     let mut consumed = vec![false; entries.len()];
-    let mut out = Vec::new();
+    // k116 两轮式：先按交错序收表文本（位次即聚合 order），聚合后携注册逐表
+    // parse——@import 取回文本（含 `@mixin` 定义）参与文档级聚合（driving:
+    // mixin-from-import），聚合空回落单程逐位旧形。
+    let mut texts: Vec<(u32, String)> = Vec::new();
     for id in doc.get_elements_by_tag_names(&["style", "link"]) {
         if style_set.contains(&id) {
             // s164 style @import 取回条目：锚定消费，先于 base sheet（import 位次）。
@@ -4213,11 +4570,13 @@ fn collect_interleaved_external(
                 consumed[idx] = true;
                 let text = &entries[idx].1;
                 if !text.is_empty() {
-                    out.push(zero_css_parser::Parser::parse_stylesheet(text));
+                    let order = texts.len() as u32;
+                    texts.push((order, text.clone()));
                 }
             }
-            if let Some(sheet) = style_sheet_if_eligible(doc, id, viewport) {
-                out.push(sheet);
+            if let Some(t) = style_eligible_text(doc, id, viewport) {
+                let order = texts.len() as u32;
+                texts.push((order, t));
             }
         } else if link_set.contains(&id) {
             let Some(&idx) = entry_by_node.get(&id) else {
@@ -4229,16 +4588,18 @@ fn collect_interleaved_external(
             }
             let text = &entries[idx].1;
             if !text.is_empty() {
-                out.push(zero_css_parser::Parser::parse_stylesheet(text));
+                let order = texts.len() as u32;
+                texts.push((order, text.clone()));
             }
         }
     }
     for (idx, (_, text)) in entries.iter().enumerate() {
         if !consumed[idx] && !text.is_empty() {
-            out.push(zero_css_parser::Parser::parse_stylesheet(text));
+            let order = texts.len() as u32;
+            texts.push((order, text.clone()));
         }
     }
-    out
+    texts
 }
 
 /// s167：link 条目走查期资格复核——rel 分词含 `stylesheet`（WHATWG ASCII whitespace
@@ -4255,32 +4616,35 @@ fn link_entry_eligible(doc: &Document, id: NodeId) -> bool {
 /// Scoping：shadow 表只作用于本 shadow 树（与文档表互不可见）——条目按 host 键
 /// 分组（发现序），宿主锚定（sel 形 `find_by_selector`——宿主在 light 域；miss 回落
 /// `query_selector_including_shadow`——嵌套 shadow 内宿主）后取 `doc.shadow_root`。
-/// `@handle` 形宿主暂不锚定（代际槽路径无 nodes map，FIXME 记账）。表文本按序逐条
-/// parse（同 [`collect_interleaved_external`] 形态；shadow 条目低频）。锚定失败条目
-/// 组跳过（表在场语义——宿主漂移不误入文档级联）。
+/// `@handle` 形宿主暂不锚定（代际槽路径无 nodes map，FIXME 记账）。k131：per-host
+/// 表文本经 [`parse_shadow_scoped_sheets`] 携文档 defs 聚合 parse（shadow 内
+/// `@apply` 可见 document/adopted/host 组内定义）；`css` = 通道在手的外部 blob
+/// 文本（defs 聚合单源，见 [`document_mixin_defs`]）。锚定失败条目组跳过（表在场
+/// 语义——宿主漂移不误入文档级联）。
 pub(crate) fn collect_shadow_scoped_sheets(
     doc: &Document,
     entries: &[(String, String, String)],
+    css: &str,
 ) -> Vec<zero_style_system::ShadowScopeStylesheets> {
     if entries.is_empty() {
         return Vec::new();
     }
+    let doc_defs = document_mixin_defs(doc, css);
     let mut order: Vec<String> = Vec::new();
-    let mut by_host: HashMap<String, Vec<Stylesheet>> = HashMap::new();
+    let mut by_host: HashMap<String, Vec<(u32, String)>> = HashMap::new();
     for (host_key, _, text) in entries {
         if !by_host.contains_key(host_key) {
             order.push(host_key.clone());
         }
         if !text.is_empty() {
-            by_host
-                .entry(host_key.clone())
-                .or_default()
-                .push(zero_css_parser::Parser::parse_stylesheet(text));
+            let host_texts = by_host.entry(host_key.clone()).or_default();
+            let order = host_texts.len() as u32;
+            host_texts.push((order, text.clone()));
         }
     }
     let mut out = Vec::new();
     for host_key in order {
-        let sheets = by_host.remove(&host_key).unwrap_or_default();
+        let texts = by_host.remove(&host_key).unwrap_or_default();
         if host_key.starts_with('@') {
             continue;
         }
@@ -4292,53 +4656,90 @@ pub(crate) fn collect_shadow_scoped_sheets(
         let Some(root) = doc.shadow_root(host_id) else {
             continue;
         };
+        let sheets = parse_shadow_scoped_sheets(texts, &doc_defs);
         out.push(zero_style_system::ShadowScopeStylesheets { root, sheets });
     }
     out
 }
 
+/// k131（Face A）：gCS 通道 shadow scopes 全集——外链条目 per-host 表（s168）＋
+/// 文档 shadow 树内联 `<style>`（45-M1 [`collect_inline_shadow_scopes`]）合并
+///（同 root 条目 sheets 并序：外链条目先、内联表后）。此前 gCS 判读通道只接
+/// 外链条目——declarative 内联表在判读面整体缺位（zwsh 寻址已解析 shadow 内
+/// 元素、级联却无 scope 表 = mixin-shadow-dom 判读黑的根因面）。
+pub(crate) fn collect_all_shadow_scopes(
+    doc: &Document,
+    entries: &[(String, String, String)],
+    css: &str,
+) -> Vec<zero_style_system::ShadowScopeStylesheets> {
+    let mut scopes = collect_shadow_scoped_sheets(doc, entries, css);
+    let inline = collect_inline_shadow_scopes(doc, css);
+    if inline.is_empty() {
+        return scopes;
+    }
+    if scopes.is_empty() {
+        return inline;
+    }
+    for scope in inline {
+        match scopes.iter_mut().find(|s| s.root == scope.root) {
+            Some(existing) => existing.sheets.extend(scope.sheets),
+            None => scopes.push(scope),
+        }
+    }
+    scopes
+}
+
 /// 45 号 M1（CSS Scoping §3，https://drafts.csswg.org/css-scoping/#declarations-in-shadow-trees）：
 /// shadow 树内联 `<style>` 作用域表收集——每个 shadow root 一个 [`ShadowScopeStylesheets`]，
 /// 作者级联源 = 本树 `<style>`（树序）。走查本 shadow 子树、**跳过嵌套 ShadowRoot 子树**
-///（各归其作用域）；`<style>` 过 [`style_sheet_if_eligible`] 三门（type/media/disabled）
-/// 与文档面同语义。无 shadow 树 / 树内无表 → 空向量（调用方回落 [`StyleSystem::compute_styles`]，
-/// 非 shadow 页零行为变化、仅一次 shadow_root_ids 扫描开销）。
+///（各归其作用域）；`<style>` 过 [`style_eligible_text`] 三门（type/media/disabled）与
+/// 文档面同语义。无 shadow 树 / 树内无表 → 空向量（调用方回落 [`StyleSystem::compute_styles`]，
+/// 非 shadow 页零行为变化、仅一次 shadow_root_ids 扫描开销）。k131：表文本经
+/// [`parse_shadow_scoped_sheets`] 携文档 defs 聚合 parse（shadow 内 `@apply` 跨表
+/// 可见）；`css` = 通道在手的外部 blob 文本（defs 聚合单源，见 [`document_mixin_defs`]）。
 ///
 /// FIXME(45-M2+)：`<link rel=stylesheet>` 外部表与 `ShadowRoot.adoptedStyleSheets` 不在
 /// 本收集面（M1 语料为树内联 `<style>`；外部表经 gCS 通道 [`collect_shadow_scoped_sheets`]
 /// 已接，主管线待 M2 一并接入）。
-pub(crate) fn collect_inline_shadow_scopes(doc: &Document) -> Vec<zero_style_system::ShadowScopeStylesheets> {
+pub(crate) fn collect_inline_shadow_scopes(
+    doc: &Document,
+    css: &str,
+) -> Vec<zero_style_system::ShadowScopeStylesheets> {
     // g49：`<style media>` 门视口取 pending 视图布局 viewport 真值（未接线宿主回落
     // 1280×800）——签名免穿（compute_styles_for_doc 六调用点链路不扩散）；管线会话
     // resize 后本值不随动，媒体门在 shadow 内联表上取 shim 安装期视口（可接受近似，
     // 文档面链路为准绳）。
     let viewport = crate::js_dom_bridge::gcs_viewport_dims();
+    let doc_defs = document_mixin_defs(doc, css);
     let mut out = Vec::new();
     for root in doc.shadow_root_ids() {
-        let mut sheets = Vec::new();
-        collect_shadow_inline_sheets(doc, root, &mut sheets, viewport);
-        if !sheets.is_empty() {
+        let mut texts = Vec::new();
+        collect_shadow_inline_texts(doc, root, &mut texts, viewport);
+        if !texts.is_empty() {
+            let sheets = parse_shadow_scoped_sheets(texts, &doc_defs);
             out.push(zero_style_system::ShadowScopeStylesheets { root, sheets });
         }
     }
     out
 }
 
-/// [`collect_inline_shadow_scopes`] 的树序走查：元素 `<style>` 过门收表；嵌套
-/// ShadowRoot 子树整体跳过（其 `<style>` 属该层作用域）；其余元素递归下降。
-fn collect_shadow_inline_sheets(doc: &Document, node: NodeId, sheets: &mut Vec<Stylesheet>, viewport: (f64, f64)) {
+/// [`collect_inline_shadow_scopes`] 的树序走查：元素 `<style>` 过门收**文本**
+///（k131 位次 = 聚合 order）；嵌套 ShadowRoot 子树整体跳过（其 `<style>` 属该层
+/// 作用域）；其余元素递归下降。
+fn collect_shadow_inline_texts(doc: &Document, node: NodeId, texts: &mut Vec<(u32, String)>, viewport: (f64, f64)) {
     for child in doc.child_nodes(node) {
         match doc.get(child).map(|n| &n.kind) {
             Some(NodeKind::Element(e)) if e.name.local.as_ref().eq_ignore_ascii_case("style") => {
-                if let Some(sheet) = style_sheet_if_eligible(doc, child, viewport) {
-                    sheets.push(sheet);
+                if let Some(text) = style_eligible_text(doc, child, viewport) {
+                    let order = texts.len() as u32;
+                    texts.push((order, text));
                 }
             }
             // 嵌套 shadow 树：整棵子树不进本级收集（CSS Scoping：树内 `<style>`
             // 只影响本树——嵌套树走其自身 ShadowRoot 的作用域条目）。
             Some(NodeKind::ShadowRoot(_)) => {}
             Some(NodeKind::Element(_)) => {
-                collect_shadow_inline_sheets(doc, child, sheets, viewport);
+                collect_shadow_inline_texts(doc, child, texts, viewport);
             }
             _ => {}
         }
@@ -4354,7 +4755,10 @@ pub(crate) fn compute_styles_for_doc(
     doc: &Document,
     stylesheets: &[Stylesheet],
 ) -> HashMap<NodeId, ComputedStyle> {
-    let shadow_scopes = collect_inline_shadow_scopes(doc);
+    // k131：内联 scope 表携文档 defs 聚合 parse；blob 外部 css 文本本通道不在手
+    //（stylesheets 已由调用方解析传入）——FIXME 外链 blob `@mixin` 不参与 pipeline
+    // 通道 shadow 展开（gCS 通道 [`collect_all_shadow_scopes`] css 在手为准绳）。
+    let shadow_scopes = collect_inline_shadow_scopes(doc, "");
     if shadow_scopes.is_empty() {
         style_system.compute_styles(doc, stylesheets)
     } else {
@@ -4554,8 +4958,12 @@ pub(crate) fn apply_animation_overrides(
         })
         .collect();
 
-    // elem_key(u64) → NodeId 索引（drain_just_finished 返 element_key:u64，须映射回 NodeId）。
-    let key_to_nid: HashMap<u64, NodeId> = animated_ids.iter().cloned().collect();
+    // elem_key(u64) → NodeId 索引。刀76：以全样式集为域（name 移除取消面的元素
+    // 已退出 animated 过滤集——animation-name 清空后 filter 不再命中，但 NodeId
+    // 仍在 styles，须可映射回元素派发 animationcancel）。
+    let key_to_nid: HashMap<u64, NodeId> = styles.keys().map(|id| (id.data().as_ffi(), *id)).collect();
+    // 刀76：本轮 processed 元素集（name 移除对账的缺席元素判定域）。
+    let processed_keys: std::collections::HashSet<u64> = animated_ids.iter().map(|(k, _)| *k).collect();
 
     for (elem_key, node_id) in animated_ids {
         let Some(style) = styles.get(&node_id) else {
@@ -4568,6 +4976,17 @@ pub(crate) fn apply_animation_overrides(
             .and_then(|d| d.parent_node(node_id))
             .and_then(|pid| styles.get(&pid));
         clock.start_from_computed_style(elem_key, style, current_time, parent_style);
+
+        // 刀76（css-animations-2 §animations）：computed animation-name 列表对账——
+        // 上一轮列表中本轮不再出现的名字使动画失联 → 取消（animationcancel，
+        // 排序见 drain 处注）。过滤口径与 start_from_computed_style 一致。
+        let current_names: Vec<String> = style
+            .animation_name
+            .iter()
+            .filter(|n| !n.is_empty() && *n != "none")
+            .cloned()
+            .collect();
+        clock.reconcile_name_list(elem_key, &current_names, current_time);
 
         // R342：animation-delay 变更的 seek 语义——运行中的动画按当前 computed delay
         // 更新（WPT 在 animationstart 回调里改 delay 负值 seek 迭代边界）。
@@ -4589,6 +5008,19 @@ pub(crate) fn apply_animation_overrides(
 
         // 推进时钟并获取插值属性
         let mut props = clock.tick(elem_key, current_time);
+        // k180（css-values-5 §8，2026-11-30 切片 r6）：calc-size 形 width/height
+        // 插值不落样式槽——共享 applier 对嵌套/复杂表达式形部分解错值，槽污染
+        // 顶掉 consult 链（canonicalize 字面域门 / fold 消费端门 / echo 静态）
+        // 按形分信的服务（r6 切片嵌套臂 got 100px vs 级联静态 400px 实证）。
+        // k182（2026-11-30）：bare sizing 关键字形同域排除——kw 端点对的离散
+        // 翻转/连续 lerp 服务在 gCS consult 链按 interpolate-size 分域，泵槽
+        // 离散翻转值先写会顶掉 allow-keywords 页连续 lerp（css-values-5
+        // §interpolate-size）。普通 px 插值产出不受影响（引擎 tick 数值域）。
+        props.retain(|p| {
+            !matches!(p.name.as_str(), "width" | "height")
+                || !(crate::js_dom_bridge::js_anim_registry::is_calc_size_form(&p.value)
+                    || crate::js_dom_bridge::js_anim_registry::is_bare_sizing_keyword(&p.value))
+        });
         // M2-S1b：已导出通道的插值不落样式——paint 中性化基线 + compositor 采样
         // 承担该属性的可见值（RFC §2.3-1/3）。
         if let Some(set) = compositor_export {
@@ -4603,18 +5035,30 @@ pub(crate) fn apply_animation_overrides(
         }
     }
 
+    // 刀76：先对账缺席元素（name 全移除/文档移除的已登记元素以空列表对账 →
+    // animationcancel；须在 tick 后调用以捕获本轮所有移除形态）。
+    clock.reconcile_absent_elements(&processed_keys, current_time);
+    // 刀76（css-animations-2 §animation-composite-order）：drain 本轮 name 移除取消
+    // → 置于 start 之前（cancel 事件按取消时刻排序且排在未取消位置之前——同一
+    // style tick 的替换形「旧名 cancel + 新名 start」cancel 先派，event-dispatch
+    // 「Replacing a running animation」族断言序）。
+    let mut events: Vec<(NodeId, AnimationEventKind, String, f64)> = clock
+        .drain_just_cancelled()
+        .into_iter()
+        .filter_map(|c| {
+            key_to_nid
+                .get(&c.element_key)
+                .map(|nid| (*nid, AnimationEventKind::Cancel, c.name, c.elapsed))
+        })
+        .collect();
     // R3251（CSS Animations §animationstart）：drain 本轮新启动动画 → 映射 element_key→NodeId，返
     // (NodeId, Start, name, elapsedTime=0)。置首（spec：animationstart 先于 animationend/animationiteration
     // 派发，即使同帧——瞬时动画先 start 再 end）。
-    let mut events: Vec<(NodeId, AnimationEventKind, String, f64)> = clock
-        .drain_just_started()
-        .into_iter()
-        .filter_map(|s| {
-            key_to_nid
-                .get(&s.element_key)
-                .map(|nid| (*nid, AnimationEventKind::Start, s.name, 0.0))
-        })
-        .collect();
+    events.extend(clock.drain_just_started().into_iter().filter_map(|s| {
+        key_to_nid
+            .get(&s.element_key)
+            .map(|nid| (*nid, AnimationEventKind::Start, s.name, 0.0))
+    }));
     // R3249：drain 本轮新完成动画 → 映射 element_key→NodeId，返 (NodeId, End, name, elapsedTime) 供调用方派发。
     events.extend(clock.drain_just_finished().into_iter().filter_map(|fin| {
         key_to_nid
@@ -6913,5 +7357,65 @@ img { height: auto; box-sizing: border-box; padding-top: 50px; display: block; }
             (w - 200.0).abs() < 1.0 && (h - 150.0).abs() < 1.0,
             "R4165: 属性自然尺寸 200×100 + padding 50 应 border-box 200×150，实际 {w}×{h}"
         );
+    }
+}
+
+#[cfg(test)]
+mod k116_mixin_cross_sheet_tests {
+    use super::*;
+
+    /// k116 跨表 `@apply` 展开（blob 路径两轮式聚合）：两 `<style>` 块 apply/
+    /// define 分离（mixin-cross-stylesheet 形）——聚合后表 A @apply 命中表 B
+    /// 定义展开。此前的 per-parse 注册表下表 A registry 空、red 保持（F 形）。
+    #[test]
+    fn collect_cross_sheet_mixin_apply_expands() {
+        let html = r#"<html><head>
+            <style>div { color: red; @apply --m1; }</style>
+            <style>@mixin --m1() { @result { color: green; } }</style>
+            </head><body><div id="t">x</div></body></html>"#;
+        let doc = zero_dom::parse_html(html);
+        let sheets = collect_stylesheets(&doc, "", (800.0, 600.0));
+        assert_eq!(sheets.len(), 2, "两 <style> 各产一表");
+        // 表 A（order 0）parse 携聚合：@result 直声明形提升为独立同选择器规则
+        //（div color green，源序后到——级联后者胜 red）。
+        let expanded = sheets[0].rules.iter().any(|r| match r {
+            zero_css_parser::Rule::Style(sr) => sr
+                .declarations
+                .iter()
+                .any(|d| d.property == "color" && d.value == "green"),
+            _ => false,
+        });
+        assert!(expanded, "表 A 应含跨表展开产物（div color: green）");
+    }
+
+    /// k116 导入域形（interleaved 路径）：@import 取回文本（entries 锚定 style
+    /// 条目，`imported-sheet-with-mixin.css` 形）参与文档级聚合——base 表 @apply
+    /// 展开（mixin-from-import 机制等价；runner 域 fetch 落表后走本路径）。
+    #[test]
+    fn collect_interleaved_imported_mixin_text_aggregates() {
+        let html = r#"<html><head>
+            <style id="s1">@import 'imported.css';
+            div { color: red; @apply --m1; }</style>
+            </head><body><div id="t">x</div></body></html>"#;
+        let doc = zero_dom::parse_html(html);
+        let entries = vec![(
+            "#s1".to_string(),
+            "@mixin --m1() {\n  @result {\n    color: green;\n  }\n}".to_string(),
+        )];
+        let sheets = parse_sheets_with_doc_mixins(
+            collect_interleaved_texts(&doc, &entries, &doc.get_elements_by_tag_name("style"), (800.0, 600.0)),
+            None,
+        );
+        assert_eq!(sheets.len(), 2, "import 条目表 + base 表");
+        // base 表（sheets[1]）携聚合展开：div 规则含 green 提升产物。
+        let base = &sheets[1];
+        let expanded = base.rules.iter().any(|r| match r {
+            zero_css_parser::Rule::Style(sr) => sr
+                .declarations
+                .iter()
+                .any(|d| d.property == "color" && d.value == "green"),
+            _ => false,
+        });
+        assert!(expanded, "base 表应含导入域展开产物（div color: green）");
     }
 }

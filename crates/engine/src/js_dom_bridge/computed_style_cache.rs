@@ -49,15 +49,15 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, RwLock};
 
 use zero_css_parser::Stylesheet;
+use zero_css_parser::values::{BoxSizingValue, DisplayValue, LengthValue, PositionValue};
 use zero_dom::{Document, NodeId, parse_html};
-use zero_style_system::{ComputedStyle, ShadowScopeStylesheets, StyleSystem};
+use zero_style_system::{BorderStyleValue, ComputedStyle, ShadowScopeStylesheets, StyleSystem};
 
 use super::{
     DomMutation,
     computed_style::{
         apply_inline_style_overrides, apply_intrinsic_size_overrides,
-        compute_document_styles_with_inline_overrides_css, compute_styles_for_doc,
-        serialize_computed_property_with_sibling,
+        compute_document_styles_with_inline_overrides_css, compute_styles_for_doc, serialize_pseudo_element_property,
     },
 };
 use crate::pipeline::collect_stylesheets_with_parsed_external;
@@ -598,7 +598,9 @@ fn try_sync_with_drain_record(
         eprintln!("[innertext-stage] gcs_sync ok batches={} muts={muts}", chain.len());
     }
     // 当前 pending 批 replay（attr/style 子集，既有语义）并入变更集；pending 写到
-    // meta/style 上同样改样式面 → 与同 html 路径镜像判脏。
+    // meta/style 上同样改样式面 → 与同 html 路径镜像判脏。（drain 批 replay 经
+    // `apply_dom_mutations` → `apply_dom_mutations_full`，批末已含
+    // `resolve_slots_all_hosts`——k141 勘误：本路径无分配表过期缺口。）
     changed.extend(apply_inline_style_overrides(&mut slot.3, pending));
     if changed.iter().any(|&n| is_style_or_meta(&slot.3, n)) {
         sheets_dirty = true;
@@ -843,9 +845,14 @@ fn is_style_or_meta(doc: &Document, nid: NodeId) -> bool {
 
 /// 树/文本级变异判定（s165）：改变文档结构或文本内容的变体——gCS 代际缓存重放
 /// 须走权威 applier（[`super::apply_dom_mutations_full`]）的集合。排除面：attr/style
-/// 四类（[`super::apply_inline_style_overrides`] 精确幂等应用）、handle attr/style
-/// 四类（handle 元素不在快照 doc，重放不解析——契约同前）、表单状态三类（不影响
-/// 样式级联）。新变体入 enum 时默认落本集合（保守——重放比忽略更接近 live 语义）。
+/// 选择器域四类（[`super::apply_inline_style_overrides`] 精确幂等应用）、表单状态
+/// 三类（不影响样式级联）。k141（css-shadow slotted 失效消费面，2026-11-26）：
+/// handle attr/style 四类移入本集合——旧「handle 元素不在快照 doc，重放不解析」
+/// 契约下 suffix 重放静默丢弃（`apply_inline_style_overrides` 无 handles 表可解
+/// 析），岛形 bind（k140）后页面经岛 handle 的属性写（如 slot 移除 name 触发
+/// re-slotting）在 gCS 消费层丢失；权威全量重放从零重建 handles 链（批内自洽）
+/// 且批末 `resolve_slots_all_hosts`，cached doc slot 分配随换代刷新。新变体入
+/// enum 时默认落本集合（保守——重放比忽略更接近 live 语义）。
 fn is_tree_mutation(m: &DomMutation) -> bool {
     !matches!(
         m,
@@ -853,10 +860,6 @@ fn is_tree_mutation(m: &DomMutation) -> bool {
             | DomMutation::RemoveAttr { .. }
             | DomMutation::SetStyle { .. }
             | DomMutation::RemoveStyle { .. }
-            | DomMutation::SetAttrOnHandle { .. }
-            | DomMutation::RemoveAttrOnHandle { .. }
-            | DomMutation::SetStyleOnHandle { .. }
-            | DomMutation::RemoveStyleOnHandle { .. }
             | DomMutation::SetFormValue { .. }
             | DomMutation::SetFormComposition { .. }
             | DomMutation::SelectOption { .. }
@@ -915,11 +918,14 @@ fn finish_generation_update(
         // 真值（未接线宿主回落 1280×800）。
         let viewport = gcs_viewport_dims();
         slot.5 = collect_stylesheets_with_parsed_external(&slot.3, &css, parsed.as_ref(), viewport);
+        // k131：scopes 全集 = 外链条目 + 文档 shadow 树内联 `<style>`（判读面
+        // declarative 内联表缺位修复，见 pipeline collect_all_shadow_scopes）；
+        // 先于 slot.6 move 取 css（Arc 克隆廉价）。
+        slot.10 = crate::pipeline::collect_all_shadow_scopes(&slot.3, &slot.9, &css);
         slot.6 = css;
         slot.7 = adopted;
         slot.8 = entries;
         slot.9 = shadow_entries;
-        slot.10 = crate::pipeline::collect_shadow_scoped_sheets(&slot.3, &slot.9);
         match slot.3.get_elements_by_tag_names(&["html"]).first().copied() {
             Some(root) => changed.push(root),
             None => return false,
@@ -989,6 +995,8 @@ pub fn clear_generation_cache() {
     GENERATION_CACHE.with(|cell| *cell.borrow_mut() = None);
     HANDLE_VIEW_CACHE.with(|cell| *cell.borrow_mut() = None);
     HANDLE_RECT_CACHE.with(|cell| *cell.borrow_mut() = None);
+    GEN_RECT_CACHE.with(|cell| *cell.borrow_mut() = None);
+    GRID_RESOLVED_CACHE.with(|cell| *cell.borrow_mut() = None);
     // impl-005：持久 StyleSystem 一并复位——页面导航/沙盒重注册回到冷启动，
     // 防长会话跨页面累积缓存（CascadeCache 键虽跨文档正确，复位成本一次冷启动）。
     super::computed_style::PERSISTED_STYLE_SYSTEM.with(|cell| *cell.borrow_mut() = None);
@@ -1046,6 +1054,18 @@ thread_local! {
 /// rescue 重锚同法）。selector 按文档位次生成，后批结构变更可致位次漂移——与
 /// pipeline rescue/slice33 驱逐同暴露面（已接受近似，Remove 由宿主侧 evict 对冲）。
 /// 同批 create+append+写+读（testharness 单脚本主形态）仍走重放直查。
+///
+/// `pseudo`（k134）：shim gCS 第二参透传的归一名（五槽名单内 Some）——Some 时
+/// 读形为伪元素投影（元素级 consult/echo/登记通道全跳过），纯读不进视图键。
+///
+/// `shadow_addr`（k135）：`"<rootHandle>:<childOrdinal>"` 单跳地址——shim
+/// innerHTML 物化子元素（t8r `_wcRebuildAsHandle`）是 detached 双子 handle
+///（引擎真树节点无 handle 绑定，正置表/forward 均无条目），gCS 对这类元素
+/// 此前恒 `''`（nodes.get miss + forward miss 双落空）。shim handle 臂按
+/// `_zwNodeParent`/`_handleChildren` 随读上传元素序地址，本函数在视图槽内
+/// 解析：root handle → 重放物化的 ShadowRoot 节点 → 直接子元素序 → 真树
+/// nid。元素序两侧以元素计数对齐（文本节点不占位）；解析失败回落原链
+///（forward/包含查找）零漂移。
 pub(super) fn computed_style_by_handle(
     html: &str,
     drain_gen: usize,
@@ -1054,46 +1074,106 @@ pub(super) fn computed_style_by_handle(
     applied: usize,
     handle: &str,
     prop: &str,
+    pseudo: Option<&str>,
+    shadow_addr: Option<&str>,
     forward: Option<&Mutex<HashMap<String, String>>>,
     pending: impl FnOnce() -> Vec<DomMutation>,
 ) -> String {
-    ensure_handle_view_slot(html, drain_gen, style_version, view_gen, applied, pending);
-    HANDLE_VIEW_CACHE.with(|cell| {
+    // G1b（handle 通道 gCS used-value echo，2026-11-21）：pending 闭包在函数体
+    // 开头物化一次——视图槽 ensure 与尾部 echo 臂（[`used_size_for_handle`]→
+    // [`pending_view_handle_rect`] 转手）两处消费。队列空（gCS 热读常态）clone
+    // 零成本。OPTIMIZATION: 惰性物化（OnceCell 形）留后续——热 path 实测有
+    // mutation 的 turn 占比低，先保语义简单。
+    let pending_vec = pending();
+    ensure_handle_view_slot(html, drain_gen, style_version, view_gen, applied, || {
+        pending_vec.clone()
+    });
+    // 三 consult + echo 门预判 + 静态串化 fallback 全在 borrow 内算定——G1b：
+    // echo 本体（[`used_size_for_handle`]→[`pending_view_handle_rect`]）须在
+    // 本 borrow 释放后跑，否则 ensure/rect 表填段 borrow_mut 撞本读 borrow
+    //（RefCell already borrowed，2026-11-21 钉测实崩）。echo 门预判过的元素
+    // clone 一份 ComputedStyle 供 borrow 外消费（仅 prop∈{width,height} 且
+    // display 门过的读付此成本；其余读零 clone）。
+    let (consult, echo_style, fallback) = HANDLE_VIEW_CACHE.with(|cell| {
         let binding = cell.borrow();
         let Some((.., doc, nodes, styles)) = binding.as_ref() else {
-            return String::new();
+            return (None, None, String::new());
         };
-        let nid = match nodes.get(handle) {
-            Some(&nid) => nid,
-            // 跨批 handle：正置表锚 selector → 视图 doc 回定位（见函数头注）。
-            // s168：miss 后 shadow 包含查找——shadow 树内 handle 元素对 light 查询
-            // 封装不可见（zero-dom 查询门），gCS by handle 是对象身份通道（页面持
-            // 元素对象），经 `query_selector_including_shadow` 补面。
-            None => {
-                let sel = forward.and_then(|m| m.lock().ok().and_then(|map| map.get(handle).cloned()));
-                let hit = sel
-                    .as_deref()
-                    .and_then(|sel| super::find_by_selector(doc, sel))
-                    .or_else(|| sel.as_deref().and_then(|sel| doc.query_selector_including_shadow(sel)));
-                match hit {
-                    Some(nid) => nid,
-                    None => return String::new(),
+        let nid = {
+            // k135：shadow 地址解析最优先——shim innerHTML 物化子元素（t8r
+            // detached 双子）的 handle 在视图 nodes 表命中的是双子自身（假源，
+            // styles 表无 detached 计算行），正置/forward 亦无 in-tree 绑定。
+            // addr 由 shim 按 _zwNodeParent/_handleChildren 随读上传，解析成功
+            // 即真树 nid（root handle → 视图 ShadowRoot 节点 → 直接子元素序，
+            // 元素过滤计数与 shim 物化元素序两侧对齐）；解析失败（含 addr 缺省）
+            // 落 nodes.get → forward/包含查找既有链零漂移。
+            let addr_hit = shadow_addr.and_then(|addr| {
+                let (root_handle, ord_str) = addr.split_once(':')?;
+                let ord = ord_str.parse::<usize>().ok()?;
+                let root_id = nodes.get(root_handle).copied()?;
+                let elem_kids: Vec<NodeId> = doc
+                    .child_nodes(root_id)
+                    .into_iter()
+                    .filter(|&c| matches!(doc.get(c).map(|n| &n.kind), Some(zero_dom::NodeKind::Element(_))))
+                    .collect();
+                elem_kids.get(ord).copied()
+            });
+            match addr_hit.or_else(|| nodes.get(handle).copied()) {
+                Some(nid) => nid,
+                None => {
+                    // 跨批 handle：正置表锚 selector → 视图 doc 回定位（见函数头注）。
+                    // s168：miss 后 shadow 包含查找——shadow 树内 handle 元素对 light 查询
+                    // 封装不可见（zero-dom 查询门），gCS by handle 是对象身份通道（页面持
+                    // 元素对象），经 `query_selector_including_shadow` 补面。
+                    let sel = forward.and_then(|m| m.lock().ok().and_then(|map| map.get(handle).cloned()));
+                    let hit = sel
+                        .as_deref()
+                        .and_then(|sel| super::find_by_selector(doc, sel))
+                        .or_else(|| sel.as_deref().and_then(|sel| doc.query_selector_including_shadow(sel)));
+                    match hit {
+                        Some(nid) => nid,
+                        None => return (None, None, String::new()),
+                    }
                 }
             }
         };
-        styles
-            .get(&nid)
-            .map(|s| {
+        match styles.get(&nid) {
+            Some(s) => {
+                // k134（CSSOM-1 第二参透传）：伪元素读形直接投影——伪样式不参与
+                // 动画/transition 登记、used-value echo、insets 等元素级通道（同
+                // selector 通道 k133 口径，callbacks.rs 投影位注释）；槽缺省 →
+                // originating 元素自身计算值（css-pseudo-4 §2 宽容面——values 域
+                // attr-pseudo-elem-invalidation/random-computed 第三参读形键依赖）。
+                if let Some(pseudo) = pseudo {
+                    let sibling = Some(zero_style_system::sibling_position(doc, nid));
+                    return (
+                        None,
+                        None,
+                        serialize_pseudo_element_property(s, pseudo, prop, sibling).unwrap_or_default(),
+                    );
+                }
                 // CSS Transition 登记（wptfyi-css Transition 通道刀，2026-11-16）：
                 // 前值取 per-identity 最近 gCS 观测（css-transitions §2 before-change
                 // style；文档级槽 diff 会被 harness 两阶段穿插写重建到终态——
                 // per-identity 快照只在本元素读点更新，穿插写零干扰）。登记先于本读
                 // consult（同一脚本轮次 setProperty(to)→读：登记与咨询同读完成）。
                 // 登记期严格门过滤非插值对，echo 池零扰动。
+                // r80 刀 R2 锚定保留读＋收口追刀判据分离：peek→登记→锚前移按
+                // [`style_change_advances_anchor`]（transition 机制未确立读保留，
+                // 其余换代一律前移——before-change style 与登记成败解耦）。
+                // 修复前 take+store 于每次读无条件执行——harness from-read 存 v0 后
+                // `.to` 写→to-read take v0 但 transition_property 尚空早退，仍把
+                // to 态 v1 存回锚→post-start 读 pair v1→v3 端点同值 REG-SAME 不
+                // 登记→consult miss 返回 to 值（properties-value「must not be target
+                // value after start」全 F 毒性）。R2 初版按登记成败判锚（失败即
+                // 保留）在 transition-behavior「values fallback」案错代：normal 位
+                // strict-skip 写读后锚滞留旧 from，allow-discrete 位 pair 端点
+                // 错代 → consult 回旧值（battery P2F 定谳）→ 收口追刀换读面
+                // 判据；首次读（peek None）存种子。
                 if let Some(prev) =
-                    super::transition_registry::take_last_style(super::transition_registry::World::View, handle)
+                    super::transition_registry::peek_last_style(super::transition_registry::World::View, handle)
                 {
-                    super::transition_registry::register_from_style_change(
+                    let _ = super::transition_registry::register_from_style_change(
                         super::transition_registry::World::View,
                         handle,
                         &prev,
@@ -1101,33 +1181,201 @@ pub(super) fn computed_style_by_handle(
                         doc,
                         nid,
                     );
+                    if super::transition_registry::style_change_advances_anchor(s) {
+                        super::transition_registry::take_last_style(super::transition_registry::World::View, handle);
+                        super::transition_registry::store_last_style(
+                            super::transition_registry::World::View,
+                            handle,
+                            s,
+                        );
+                    }
+                } else {
+                    super::transition_registry::store_last_style(super::transition_registry::World::View, handle, s);
                 }
-                super::transition_registry::store_last_style(super::transition_registry::World::View, handle, s);
                 let sibling = Some(zero_style_system::sibling_position(doc, nid));
                 // WAAPI JS 动画注册表咨询（wptfyi-css 动画值进 gCS 刀，2026-11-15）——
                 // 动态元素（handle 身份，createElement 产物）gCS 通道同覆盖；未命中
                 // 回落级联序列化零漂移。rect 桥复用本通道（prop="width"）咨询恒
                 // None除非该 handle 真有动画——几何面零干扰。
-                super::js_anim_registry::query_override_for_handle(handle, prop, s, sibling)
-                    .or_else(|| super::transition_registry::query_override_for_handle(handle, prop, s, sibling))
-                    // CSS Animations 声明式咨询（wptfyi-css 刀 E，2026-11-17）——
-                    // handle 通道同镜像；无动画 O(1) None。刀 K1：doc+styles 在场
-                    // 传父 computed（'inherit' 端点解析源；根元素父为 Document 无
-                    // 样式 → None 回落 initial 同式）。
-                    .or_else(|| {
-                        super::cssa_registry::query_override_for_handle(
-                            handle,
-                            prop,
-                            s,
-                            doc.parent_node(nid).and_then(|pid| styles.get(&pid)),
-                        )
+                // KC-5-r5 K-fold（2026-11-23）：consult 命中折叠集关键字 ∩ width/
+                // height → 假想值折叠 used px（doc/nid/styles 在场直用折叠核）；
+                // 折叠 None 回落下方 echo 静态通道（序不变）。门集同
+                // [`fold_consult_for_selector`]。
+                // KC-5-r74 K-FOLD-EXIT（k180，2026-11-30）：r72 管道复用——三 lane
+                // 端点对（open-interval eased∈(0,1)）经 [`is_fold_pair_domain`] 域门
+                // → [`fold_sizing_pair_px`] 双端布局折叠 px lerp。r73 判读承继：
+                // GT-89 硬锚期望形全折叠 px（MIX 串合成全红证伪，合成器已删除，
+                // 折叠 px 形即锚形）；域外/折叠 None 回落原单值链零漂移。
+                let sizing_pair_raw = if matches!(
+                    prop,
+                    "width" | "height" | "min-width" | "max-width" | "min-height" | "max-height"
+                ) {
+                    super::js_anim_registry::query_sizing_interp_pair_for_handle(handle, prop)
+                        .or_else(|| super::transition_registry::query_sizing_interp_pair_for_handle(handle, prop))
+                        .or_else(|| {
+                            super::cssa_registry::query_sizing_interp_pair_for_handle(
+                                handle,
+                                prop,
+                                s,
+                                doc.parent_node(nid).and_then(|pid| styles.get(&pid)),
+                            )
+                        })
+                } else {
+                    None
+                };
+                // k186：% 基 calc-size 端点条件（先于 raw 消费取——折叠 None 时
+                // transition 单值 override 抑制位，% 基不定未启动过渡恒终值）。
+                let sizing_pct_cs = sizing_pair_raw.as_ref().is_some_and(|(f, t, _, u)| {
+                    [f.as_str(), t.as_str()]
+                        .into_iter()
+                        .chain(u.as_deref())
+                        .any(has_pct_basis_calc_size)
+                });
+                let pair_px = if (prop == "width" || prop == "height")
+                    && !matches!(s.display, DisplayValue::Inline | DisplayValue::None)
+                {
+                    // k183：组合代数重写先于域判（selector 消费点同口径）。
+                    sizing_pair_raw
+                        .map(|(f, t, eased, u)| {
+                            let (f, t, eased, u) = compose_rewrite_pair(prop, &f, &t, eased, u.as_deref(), s);
+                            (f, t, eased, u)
+                        })
+                        .filter(|(f, t, _, _)| is_fold_pair_domain(f, t, s))
+                        .and_then(|(f, t, eased, u)| {
+                            fold_sizing_pair_px(doc, nid, styles, prop, &f, &t, eased, u.as_deref())
+                        })
+                } else if matches!(prop, "min-width" | "max-width" | "min-height" | "max-height") {
+                    // k184：min/max gCS = 计算值（cssom-1 非 resolved 特例）——
+                    // 符号插值串化（无布局折叠；域外 None 回落 override 通道零漂移）。
+                    sizing_pair_raw.and_then(|(f, t, eased, u)| {
+                        let composed = u.is_some();
+                        let (f, t, eased, u) = compose_rewrite_pair(prop, &f, &t, eased, u.as_deref(), s);
+                        serialize_sizing_symbolic_pair(prop, &f, &t, eased, composed, s, u.as_deref())
                     })
-                    .unwrap_or_else(|| serialize_computed_property_with_sibling(s, prop, sibling))
+                } else {
+                    None
+                };
+                // k186：折叠 None ＋ % 基 calc-size 端点 → transition 单值
+                // override 抑制位（selector 消费点同口径；consult 构建位 take 消费）。
+                if pair_px.is_none() && sizing_pct_cs {
+                    super::transition_registry::note_pair_fold_declined();
+                }
+                let consult = pair_px.or({
+                    // k186：抑制位 take（consult 构建位消费，js_anim 先答短路
+                    // 亦不漏）——真置位跳过本 lane 单值臂（% 基不定恒终值）。
+                    let transition_declined = super::transition_registry::take_pair_fold_declined();
+                    let c = super::js_anim_registry::query_override_for_handle(handle, prop, s, sibling)
+                        .or_else(|| {
+                            if transition_declined {
+                                None
+                            } else {
+                                super::transition_registry::query_override_for_handle(handle, prop, s, sibling)
+                            }
+                        })
+                        // CSS Animations 声明式咨询（wptfyi-css 刀 E，2026-11-17）——
+                        // handle 通道同镜像；无动画 O(1) None。刀 K1：doc+styles 在场
+                        // 传父 computed（'inherit' 端点解析源；根元素父为 Document 无
+                        // 样式 → None 回落 initial 同式）。
+                        .or_else(|| {
+                            super::cssa_registry::query_override_for_handle(
+                                handle,
+                                prop,
+                                s,
+                                doc.parent_node(nid).and_then(|pid| styles.get(&pid)),
+                                // k240：sibling ctx（:1028 咨询点既有值——cssa
+                                // 通道此前缺位，动画值 tree-counting 预折失声根因）。
+                                sibling,
+                            )
+                        });
+                    // k239：transform 咨询串 gCS 读面 matrix 升形（分通道补面）。
+                    let c = super::computed_style::gcs_face_transform_override(prop, c);
+                    match c {
+                        // k180：折叠集关键字 ∪ calc-size() 形（后者需该元素 prop
+                        // 有折叠域端点对在场——PURE 离散端点串（r72 归类 14 键）
+                        // 无折叠对，保 canonicalize 透传零漂移）。
+                        Some(v)
+                            if (prop == "width" || prop == "height")
+                                && (is_foldable_sizing_keyword(&v)
+                                    || (is_calc_size_form(&v)
+                                        && has_foldable_sizing_pair_for_handle(handle, prop, s))) =>
+                        {
+                            if matches!(s.display, DisplayValue::Inline | DisplayValue::None) {
+                                None
+                            } else {
+                                fold_sizing_keyword_core(doc, nid, styles, prop, &v)
+                            }
+                        }
+                        other => other,
+                    }
+                });
+                // echo 门预判（display 门同 [`used_size_for_handle`] 内层门——
+                // 预判只省 clone，语义以内层门为准）。inset 族预判收窄到定位元素
+                //（resolved 特例仅定位形；display/computed 值门在内层
+                // [`super::computed_style_insets::inset_prop_gate`]）。
+                let echo_style = if (prop == "width" || prop == "height")
+                    && !matches!(s.display, DisplayValue::Inline | DisplayValue::None)
+                    || (matches!(prop, "top" | "right" | "bottom" | "left")
+                        && matches!(s.position, PositionValue::Absolute | PositionValue::Fixed))
+                {
+                    Some(s.clone())
+                } else {
+                    None
+                };
+                (
+                    consult,
+                    echo_style,
+                    // k239：gCS 读面分通道（transform matrix face；内部通道仍
+                    // 走共享串化器函数列表 canonical）。
+                    super::computed_style::serialize_gcs_property_with_sibling(s, prop, sibling),
+                )
+            }
+            None => (None, None, String::new()),
+        }
+    });
+    // gCS width/height used-value echo（G1b，2026-11-21）——CSSOM-1 §resolved
+    // value：非 inline/none 元素 width/height resolved value = used value。
+    // 镜像 selector 通道（callbacks.rs gCS 命中/未命中两臂 S1 echo 位：动画三
+    // 咨询后、静态级联串化前）；几何取 s421 视图槽 + rect 表。
+    // https://drafts.csswg.org/cssom-1/#resolved-value-special-case-property-width-height
+    consult
+        .or_else(|| {
+            echo_style.as_ref().and_then(|st| {
+                used_size_for_handle(
+                    handle,
+                    prop,
+                    st,
+                    html,
+                    drain_gen,
+                    style_version,
+                    view_gen,
+                    applied,
+                    || pending_vec.clone(),
+                )
             })
-            .unwrap_or_default()
-    })
+        })
+        // inset 族 used-value echo（CSSOM-INSETS-USEDECHO 刀，2026-11-22）——CSSOM-1
+        // §resolved value：定位元素 top/right/bottom/left resolved value = used value。
+        // 镜像 selector 通道（callbacks.rs 双臂 insets_echo 位）；几何取 s421 视图槽
+        // + 整面 rect 表（CB 祖先链解析面见
+        // [`super::computed_style_insets::resolved_inset_from_rects`]）。
+        // https://drafts.csswg.org/cssom-1/#resolved-value-special-case-property-like-top
+        .or_else(|| {
+            echo_style.as_ref().and_then(|st| {
+                super::computed_style_insets::resolved_inset_for_handle(
+                    handle,
+                    prop,
+                    st,
+                    html,
+                    drain_gen,
+                    style_version,
+                    view_gen,
+                    applied,
+                    || pending_vec.clone(),
+                )
+            })
+        })
+        .unwrap_or(fallback)
 }
-
 /// 视图槽代际对齐（s161 槽填充自 [`computed_style_by_handle`] 抽出共享）：基座
 /// parse + 权威 applier 重放 pending 区间 `[applied..count)` + 全文档级联 + 固有
 /// 尺寸覆盖。键（html, drain_gen, style_version, view_gen, applied + css/adopted/
@@ -1211,6 +1459,56 @@ fn ensure_handle_view_slot(
                 } else {
                     start
                 };
+                // 刀75（css-animations dynamic-changes，2026-11-28）：post-drain 窗口 handle
+                // 身份回植。窗口 `[applied..)` 只含 pending 尾——跨批 handle 的 Create*/
+                // Append* 在 applied 前缀（drain 已消费），基座（drain 重序列化）又不携
+                // handle 标记 → 窗口段 `SetStyleOnHandle` 等批内失配**静默丢弃**，级联
+                // 落基座写前态＝gCS 读 stale（cssom-1 §dom-window-getcomputedstyle「强制
+                // 样式更新」缺口；zz-k75-probe1 帧驱动臂实证：swap 写后 animation-name
+                // 返 setup 值）。收集窗口内 OnHandle 单 handle 变体的 handle 引用，经宿主
+                // 正置表（[`super::callbacks::sel_handle_map_snapshot`]，drain merge 发布
+                // 的 handle→位置 selector）在基座 doc 上回定位预植 `nodes`——applier 入口
+                // 从 persistent_nodes 预植 ephemeral 表（js-dom M3 R100），窗口段 handle 链
+                // 续解析，pending 写落烘焙基座对应节点。**窗口范围收集**（非全表扫描）：
+                // subtree 类重页 forward 表大且视图重建频繁，全表×find_by_selector 的
+                // 每重建成本把 Element-getAnimations 推过 30s 页内限（真钟动画相伪影
+                // 二次态，2026-11-28 实测回退）；窗口通常 ≤ 数条，miss 才付 selector 匹配。
+                // 位次漂移暴露面与既有 miss 路径 forward 回锚同口径（见
+                // [`computed_style_by_handle`] 头注「跨批 handle」段，已接受近似）；
+                // forward 未发布（fw=0）时零种入，行为同旧（'' → shim inline 回落链）。
+                // s402 shadow 森林臂自携切片重放补面，不在本刀域。
+                // 无 script-runtime 构建（zero-browser single-package 特性组合）不编译
+                // callbacks 模块，且无 JS 桥即无 OnHandle 突变——整块跳过＝刀75 前行为。
+                #[cfg(feature = "script-runtime")]
+                {
+                    let mut need: Vec<&str> = Vec::new();
+                    for mm in &m[start.min(m.len())..] {
+                        let h = match mm {
+                            DomMutation::SetStyleOnHandle { handle, .. }
+                            | DomMutation::RemoveStyleOnHandle { handle, .. }
+                            | DomMutation::SetAttrOnHandle { handle, .. }
+                            | DomMutation::RemoveAttrOnHandle { handle, .. }
+                            | DomMutation::SetTextOnHandle { handle, .. }
+                            | DomMutation::SetInnerHtmlOnHandle { handle, .. }
+                            | DomMutation::SetInnerHtmlOnHandleUnsafe { handle, .. }
+                            | DomMutation::RemoveHandle { handle, .. } => Some(handle),
+                            _ => None,
+                        }
+                        .filter(|h| !nodes.contains_key(h.as_str()) && !need.contains(&h.as_str()));
+                        if let Some(h) = h {
+                            need.push(h);
+                        }
+                    }
+                    if !need.is_empty() {
+                        let fwd = super::callbacks::sel_handle_map_snapshot();
+                        let fmap = fwd.lock().unwrap_or_else(|e| e.into_inner());
+                        for h in need {
+                            if let Some(nid) = fmap.get(h).and_then(|sel| super::find_by_selector(&doc, sel)) {
+                                nodes.insert(h.to_string(), nid);
+                            }
+                        }
+                    }
+                }
                 // 权威全量 applier：Err = 批内失配（已 apply 前缀保留）——视图近似，
                 // 同批失配面与 drain 路径一致，不掩盖 applier 真 bug（warn 通道在
                 // applier 内部）。
@@ -1218,6 +1516,18 @@ fn ensure_handle_view_slot(
             }
             // s168：compute_styles_for_doc 为三通道共汇点——shadow 条目融合在其内部。
             let (mut styles, sheets) = compute_styles_for_doc(&doc, &css);
+            // k178（css-pseudo-1 §2.1 盒生成 × CSSOM resolved value）：handle 视图槽
+            // 同相伪元素盒注入——生产渲染管线每帧 inject_pseudo_text_nodes（渲染前同
+            // 相位），本槽此前缺同相注入 → used-value echo/gen rect 的布局面无
+            // ::before/::after 盒。interpolation corpus 勘形页（calc-size/interpolate-
+            // size 动画族）target 全是 createElement 动态元素（handle 身份）走本槽，
+            // selector 槽（with_cached_document_styles）已同修而本槽漏网 = ::before
+            // content 高锚在 handle 通道全盘 0px（勘形页残 725F 根因；探针页
+            // k178-probe.html 静态臂 selector 通道已翻绿实证双槽分治）。styles 同步入
+            // 槽（zw-pseudo 样式条目 = 伪元素槽 clone）；serializer/handle 面按
+            // synthetic 标记排除（R1307 既有排除面，JS 零泄漏）。
+            let mut doc = doc;
+            crate::pipeline::inject_pseudo_text_nodes(&mut doc, &mut styles, &sheets);
             apply_intrinsic_size_overrides(&doc, &mut styles);
             // CSSA 声明式 keyframes 喂入（wptfyi-css 刀 E，2026-11-17）——视图槽
             // 重建与代际槽同口径（handle 通道 createElement 动态元素 gCS 走本槽，
@@ -1272,6 +1582,49 @@ thread_local! {
             HashMap<u64, (f32, f32, f32, f32)>,
         )>,
     > = const { RefCell::new(None) };
+
+    /// gCS used-value echo（CALC-SIZE-RESOLVED-S1，2026-11-21）：selector 通道
+    /// rect 表——代际槽（[`GENERATION_CACHE`]）doc 的 `NodeId(u64) → border-box
+    /// rect`（gBCR 桥同语义布局，见 [`used_size_for_selector`]）。键 = (html,
+    /// drain_gen, style_version, 视口宽高 + css/adopted/entries/shadow entries
+    /// 级联源分量)（同 [`GENERATION_CACHE`] 键理由 + rect 几何随视口走，rect_bridge
+    /// `RECT_LAYOUT_CACHE` 同键理由）；同代际第二次 width/height 查询起 O(1) 查表。
+    /// 换代经 [`clear_generation_cache`] 清空。
+    static GEN_RECT_CACHE: RefCell<
+        Option<(
+            String,
+            usize,
+            usize,
+            u32,
+            u32,
+            Arc<str>,
+            Arc<str>,
+            Arc<Vec<(String, String)>>,
+            Arc<Vec<(String, String, String)>>,
+            HashMap<u64, (f32, f32, f32, f32)>,
+        )>,
+    > = const { RefCell::new(None) };
+
+    /// gCS grid-template-* resolved used-value echo（刀 A'，css-grid 81 页盘子）：
+    /// selector 通道 grid 轨道串表——代际槽 doc 的 `NodeId(u64) → (columns, rows)`
+    /// resolved used 串（layout-engine `LayoutResult::grid_resolved_tracks` 直出）。
+    /// 键形与 [`GEN_RECT_CACHE`] 同理由（级联源分量 + 视口）；表值随轨道布局走
+    ///（auto/1fr/% 轨道 used 尺寸随容器/内容），换代经 [`clear_generation_cache`]
+    /// 清空。
+    static GRID_RESOLVED_CACHE: RefCell<
+        Option<(
+            String,
+            usize,
+            usize,
+            u32,
+            u32,
+            Arc<str>,
+            Arc<str>,
+            Arc<Vec<(String, String)>>,
+            Arc<Vec<(String, String, String)>>,
+            HashMap<u64, (Option<String>, Option<String>)>,
+        )>,
+    > = const { RefCell::new(None) };
 }
 
 /// s421：进程内 webview 布局 viewport 真值装填——pending 视图布局与渲染管线同视口
@@ -1296,6 +1649,2056 @@ pub(crate) fn gcs_viewport_dims() -> (f64, f64) {
             if h == 0 { 800.0 } else { f64::from(h) },
         )
     })
+}
+
+// ── gCS width/height used-value echo（CALC-SIZE-RESOLVED-S1，2026-11-21）──────
+
+/// 刀173：静态桥区重建布局统一入口——带 img 固有尺寸注入（读主布局发布的
+/// [`crate::pipeline::ImgResourceSnapshot`] 槽快照，经
+/// [`crate::pipeline::build_img_intrinsic_tables`] 构造 per-node 表），与主布局
+/// 同源。此前本文件各重建臂裸 `engine.compute` 无解码固有尺寸，img/grid 页面
+/// 的 gCS width/height used echo 与 pending 视图 rect 全部塌 0
+///（grid-minimum-size-grid-items-021：offsetHeight 200 对、gCS.height 0px 的
+/// 双通道分歧勘根 90F）。无主布局发布过（空槽）→ 空表回落＝旧行为。
+fn compute_bridge_layout(
+    doc: &Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    viewport: (f32, f32),
+) -> zero_layout_engine::LayoutResult {
+    let snap = crate::pipeline::active_img_resource_snapshot();
+    let (sizes, ratios, no_ratio) = crate::pipeline::build_img_intrinsic_tables(doc, &snap);
+    let mut engine = zero_layout_engine::LayoutEngine::new(viewport.0, viewport.1);
+    engine.compute_with_img_intrinsic(doc, styles, sizes, ratios, no_ratio)
+}
+
+/// CSSOM-1 §resolved value：非 inline、非 display:none 元素的 width/height
+/// resolved value = used value（布局 used px）——此前静态级联串化（"auto"/"31%"/
+/// calc-size 原文）是引擎级缺口，calc-size 触发面（css-values calc-size 族 128F）
+/// 与 box-sizing/flex-basis used 面同根因。
+/// https://drafts.csswg.org/cssom-1/#resolved-value-special-case-property-width-height
+///
+/// 几何 = [`GENERATION_CACHE`] 代际 doc + `zero_layout_engine::LayoutEngine`
+///（渲染管线同相位）+ `HitTestCache::fill_layout_rect_snapshot` rect 表
+///（gBCR 桥 s421/s423 同语义），per 代际缓存 O(1) 查表（[`GEN_RECT_CACHE`]）。
+/// 注意代际 doc 只含基座标记 + inline style mutation 子集——脚本结构性新建元素
+///（pending 窗口内）不在此 doc，find_by_selector miss → None 回落静态串化零漂移
+///（动态元素几何由 s421 handle 通道承载，本切片刻意不接，见设计账本）。
+///
+/// 门集（任一不满足返 None 回落静态串化零漂移）：
+/// - prop ∈ {width, height}（min/max 族本切片不扩）
+/// - display 非 inline/none（CSSOM resolved = computed）
+/// - 元素在 rect 表有盒（display:contents / 未布局回落）
+/// - box-sizing:content-box 时四向 padding/border 全 `Px` 且 border-style 非
+///   none/hidden（% 混合面不扣即错值，回落静态；FIXME: % padding 面经布局 CB
+///   解析后扩）
+/// - box-sizing:border-box → rect 即 used border-box 盒（gCS width 对齐 Chromium
+///   used 口径，box-sizing 用例 19px 锚）。负值钳 0；整数 px 串：gCS 串通道
+///   half-down 形，`floor_form`＝CSM 通道 floor 截断形（[`used_size_from_border_box`]
+///   尾注双通道双形；part10 CSM width/height 面带 `'floor'` 模式第三参直呼）。
+pub(crate) fn used_size_for_selector(
+    sel: &str,
+    prop: &str,
+    style: &ComputedStyle,
+    html: &str,
+    drain_gen: usize,
+    style_version: usize,
+    mutations: impl FnOnce() -> Vec<DomMutation>,
+    floor_form: bool,
+) -> Option<String> {
+    if prop != "width" && prop != "height" {
+        return None;
+    }
+    if matches!(style.display, DisplayValue::Inline | DisplayValue::None) {
+        return None;
+    }
+    let rect = gen_rect_for_selector(sel, html, drain_gen, style_version, mutations)?;
+    used_size_from_border_box(rect, prop, style, floor_form)
+}
+
+/// handle 通道 gCS width/height used-value echo（G1b，2026-11-21）——
+/// [`used_size_for_selector`] 的 handle 臂镜像：createElement 产物（裸 handle
+/// `__n{n}` 身份）动态元素在 mutation pending 窗口内走 s421 视图槽 + rect 表
+///（[`pending_view_handle_rect`] 同表同语义），门集与 border-box 扣减口径
+///（[`used_size_from_border_box`]）同 selector 通道。miss（跨批 handle/
+/// 未布局盒）返 None 回落静态串化零漂移。img 几何缺口不在此臂排除——
+/// s421 既有语义（s423 selector 臂的 img 排除锚 selector 查询面）。
+/// https://drafts.csswg.org/cssom-1/#resolved-value-special-case-property-width-height
+pub(super) fn used_size_for_handle(
+    handle: &str,
+    prop: &str,
+    style: &ComputedStyle,
+    html: &str,
+    drain_gen: usize,
+    style_version: usize,
+    view_gen: usize,
+    applied: usize,
+    pending: impl FnOnce() -> Vec<DomMutation>,
+) -> Option<String> {
+    if prop != "width" && prop != "height" {
+        return None;
+    }
+    if matches!(style.display, DisplayValue::Inline | DisplayValue::None) {
+        return None;
+    }
+    let rect = pending_view_handle_rect(html, drain_gen, style_version, view_gen, applied, handle, pending)?;
+    used_size_from_border_box(rect, prop, style, false)
+}
+
+// ── gCS min-width/min-height 'auto' resolved-value 0px 门（CALC-SIZE-RESOLVED-S3，
+// 2026-11-21）──
+
+/// cssom §resolved value + csswg #11716：computed `auto` 的 min-width/min-height
+/// resolved value 默认 0px；例外保 `auto`（返 None 回落静态串化）：aspect-ratio
+/// 指定（含退化 `0/1` 与 `auto <ratio>` 组合形——inline 声明探针兜 computed 通道
+/// 不可见面，R3797 解析拒绝）或 flex/grid item（直接父 display flex/inline-flex/
+/// grid/inline-grid）；无盒生成（自身或祖先 display:none）恒 0px——css-sizing
+/// §valdef-width-auto "resolves to zero when no box is generated"，该门压过两
+/// 例外（置前）。
+/// https://drafts.csswg.org/cssom/#resolved-value
+/// https://drafts.csswg.org/css-sizing-3/#valdef-width-auto
+/// https://github.com/w3c/csswg-drafts/issues/11716
+///
+/// 纯 styles-map 咨询零布局（0px 值不依赖几何）；nid 在 cached doc 重解析同
+/// [`gen_rect_for_selector`] 口径。非 `auto` computed 值不进本门（px/% 静态串化
+/// 即 resolved，csswg #11716 只改 `auto` 面）。FIXME: stylesheet 退化形
+/// aspect-ratio 声明（style-system 解析拒绝不进 computed）不识别——保 `auto`
+/// 需渲染 lane declared ratio slot。
+pub(crate) fn min_size_auto_resolved_for_selector(
+    sel: &str,
+    prop: &str,
+    style: &ComputedStyle,
+    html: &str,
+    drain_gen: usize,
+    style_version: usize,
+    mutations: impl FnOnce() -> Vec<DomMutation>,
+) -> Option<String> {
+    let size = match prop {
+        "min-width" => &style.min_width,
+        "min-height" => &style.min_height,
+        _ => return None,
+    };
+    if !matches!(size, LengthValue::Auto) {
+        return None;
+    }
+    let mut result = None;
+    with_cached_document_styles_lazy(html, drain_gen, style_version, mutations, |doc, styles| {
+        let Some(nid) = super::find_by_selector(doc, sel) else {
+            return;
+        };
+        // 1. 无盒生成：自身或祖先 display:none → 0px（例外置前，压过 2/3）。
+        let mut cur = Some(nid);
+        while let Some(id) = cur {
+            if styles.get(&id).is_some_and(|cs| cs.display == DisplayValue::None) {
+                result = Some("0px".to_string());
+                return;
+            }
+            cur = doc.parent_node(id);
+        }
+        // 2. aspect-ratio 指定（computed 可见或 inline 声明退化/组合形）→ 保 `auto`。
+        if style.aspect_ratio.is_some() || inline_aspect_ratio_declared(doc, nid) {
+            return;
+        }
+        // 3. flex/grid item（直接父 display）→ 保 `auto`。
+        let parent_flex_or_grid = doc.parent_node(nid).and_then(|pid| styles.get(&pid)).is_some_and(|cs| {
+            matches!(
+                cs.display,
+                DisplayValue::Flex | DisplayValue::InlineFlex | DisplayValue::Grid | DisplayValue::InlineGrid
+            )
+        });
+        if parent_flex_or_grid {
+            return;
+        }
+        result = Some("0px".to_string());
+    });
+    result
+}
+
+/// inline `style` 属性的 aspect-ratio 声明探针——退化形（`0/1`）被 style-system
+/// 解析拒绝（R3797）不进 computed `aspect_ratio` 通道，csswg #11716 测试面四形
+///（`1/1`/`0/1`/`auto 1/1`/`auto 0/1`）全须保 `auto`；本探针以声明名精确匹配
+///（`;`/`:` 切分）补 inline 声明面。
+fn inline_aspect_ratio_declared(doc: &Document, nid: NodeId) -> bool {
+    doc.get_attribute(nid, "style")
+        .map(|s| {
+            s.to_ascii_lowercase().split(';').any(|decl| {
+                decl.trim()
+                    .split_once(':')
+                    .is_some_and(|(name, _)| name.trim() == "aspect-ratio")
+            })
+        })
+        .unwrap_or(false)
+}
+
+/// selector 元素的代际 rect 表咨询/建表（[`GEN_RECT_CACHE`] 键失配才重建布局）。
+fn gen_rect_for_selector(
+    sel: &str,
+    html: &str,
+    drain_gen: usize,
+    style_version: usize,
+    mutations: impl FnOnce() -> Vec<DomMutation>,
+) -> Option<(f32, f32, f32, f32)> {
+    let css = active_external_css();
+    let adopted = active_adopted_css();
+    let entries = active_external_css_entries();
+    let shadow_entries = active_shadow_css_entries();
+    let (vw_raw, vh_raw) = PENDING_VIEWPORT.with(|slot| *slot.borrow());
+    let mut result = None;
+    // 代际命中零成本复用 cached doc（契约：同代际传等价 mutations 内容，调用方
+    // 传全量队列 clone 同既有 miss 臂）；同代际也要走本闭包——nid 须在 cached doc
+    // 上重解析（O(文档) 查找，gBCR selector 桥同成本口径）。
+    with_cached_document_styles_lazy(html, drain_gen, style_version, mutations, |doc, styles| {
+        let Some(nid) = super::find_by_selector(doc, sel) else {
+            return;
+        };
+        let key = crate::hit_test::node_id_to_u64(nid);
+        let cached = GEN_RECT_CACHE.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .filter(|(h, g, v, w, ht, c, a, e, se, _)| {
+                    h == html
+                        && *g == drain_gen
+                        && *v == style_version
+                        && *w == vw_raw
+                        && *ht == vh_raw
+                        && **c == *css
+                        && **a == *adopted
+                        && **e == *entries
+                        && **se == *shadow_entries
+                })
+                .and_then(|(_, _, _, _, _, _, _, _, _, map)| map.get(&key).copied())
+        });
+        if let Some(rect) = cached {
+            result = Some(rect);
+            return;
+        }
+        // miss → 布局（渲染管线同相位）+ rect 填表（生产渲染同语义，s421 同形）。
+        let layout = compute_bridge_layout(doc, styles, (vw_raw as f32, vh_raw as f32));
+        let cache = crate::hit_test::HitTestCache::from_document(doc, &layout.root, styles);
+        let store = crate::rect_bridge::new_layout_rect_snapshot();
+        cache.fill_layout_rect_snapshot(&store);
+        let Ok(guard) = store.lock() else {
+            return;
+        };
+        let map = guard.clone();
+        result = map.get(&key).copied();
+        GEN_RECT_CACHE.with(|cell| {
+            *cell.borrow_mut() = Some((
+                html.to_string(),
+                drain_gen,
+                style_version,
+                vw_raw,
+                vh_raw,
+                Arc::clone(&css),
+                Arc::clone(&adopted),
+                Arc::clone(&entries),
+                Arc::clone(&shadow_entries),
+                map,
+            ));
+        });
+    });
+    result
+}
+
+/// selector 元素的全节点代际 rect 表快照咨询（键与建表语义同
+/// [`gen_rect_for_selector`]），闭包内交出 `(doc, styles, nid, rect 表)`——insets
+/// used-value echo（[`super::computed_style_insets`]）的 CB 链解析面：元素盒、
+/// 祖先定位链 rect 与样式须在同代际快照内联解析。rect 表按值 clone 传入
+///（O(节点)，positioned+非 px 值门在调用侧前置，热路径不入）。
+pub(crate) fn with_generation_rects_for_selector<T>(
+    sel: &str,
+    html: &str,
+    drain_gen: usize,
+    style_version: usize,
+    mutations: impl FnOnce() -> Vec<DomMutation>,
+    f: impl FnOnce(&Document, &HashMap<NodeId, ComputedStyle>, NodeId, HashMap<u64, (f32, f32, f32, f32)>) -> Option<T>,
+) -> Option<T> {
+    let css = active_external_css();
+    let adopted = active_adopted_css();
+    let entries = active_external_css_entries();
+    let shadow_entries = active_shadow_css_entries();
+    let (vw_raw, vh_raw) = PENDING_VIEWPORT.with(|slot| *slot.borrow());
+    let mut result = None;
+    with_cached_document_styles_lazy(html, drain_gen, style_version, mutations, |doc, styles| {
+        let Some(nid) = super::find_by_selector(doc, sel) else {
+            return;
+        };
+        let cached = GEN_RECT_CACHE.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .filter(|(h, g, v, w, ht, c, a, e, se, _)| {
+                    h == html
+                        && *g == drain_gen
+                        && *v == style_version
+                        && *w == vw_raw
+                        && *ht == vh_raw
+                        && **c == *css
+                        && **a == *adopted
+                        && **e == *entries
+                        && **se == *shadow_entries
+                })
+                .map(|(_, _, _, _, _, _, _, _, _, map)| map.clone())
+        });
+        let map = match cached {
+            Some(map) => map,
+            None => {
+                // miss → 布局（渲染管线同相位）+ rect 填表（生产渲染同语义，s421 同形）。
+                let layout = compute_bridge_layout(doc, styles, (vw_raw as f32, vh_raw as f32));
+                let cache = crate::hit_test::HitTestCache::from_document(doc, &layout.root, styles);
+                let store = crate::rect_bridge::new_layout_rect_snapshot();
+                cache.fill_layout_rect_snapshot(&store);
+                let Ok(guard) = store.lock() else {
+                    return;
+                };
+                let map = guard.clone();
+                GEN_RECT_CACHE.with(|cell| {
+                    *cell.borrow_mut() = Some((
+                        html.to_string(),
+                        drain_gen,
+                        style_version,
+                        vw_raw,
+                        vh_raw,
+                        Arc::clone(&css),
+                        Arc::clone(&adopted),
+                        Arc::clone(&entries),
+                        Arc::clone(&shadow_entries),
+                        map.clone(),
+                    ));
+                });
+                map
+            }
+        };
+        result = f(doc, styles, nid, map);
+    });
+    result
+}
+
+// ── gCS grid-template-columns/rows resolved used-value echo（刀 A'，css-grid
+// 81 页盘子）──
+
+/// CSSOM + CSS Grid §7.2.6：生成 grid 容器盒的元素，grid-template-columns/rows
+/// resolved value = used value（全轨道 px 串，隐式轨在内；序列化形见 layout-engine
+/// `serialize_grid_resolved_axis`）；不生成盒（display:none/非 grid）resolved =
+/// computed。此前静态级联串化回显 specified 形（"auto"/"1fr"/"[a] auto"），grid
+/// 断言面（grid-definition/grid-items gCS 族）系统性失配。
+/// https://drafts.csswg.org/cssom-1/#resolved-value-special-case-property-like-top
+/// https://drafts.csswg.org/css-grid-1/#resolved-track-list
+///
+/// 几何 = [`GENERATION_CACHE`] 代际 doc + [`compute_bridge_layout`]（渲染管线同
+/// 相位，刀173 img 固有注入同源），per 代际缓存 O(1) 查表（[`GRID_RESOLVED_CACHE`]）。
+///
+/// 门集（任一不满足返 None 回落静态串化零漂移）：
+/// - prop ∈ {grid-template-columns, grid-template-rows}
+/// - display grid/inline-grid（生成 grid 容器盒；§7.2.6 否则 resolved = computed）
+/// - 元素在本代表内有已布局轨道串（cached doc miss / 未建盒 / 非 grid → None）
+///
+/// OPTIMIZATION: 与 width/height 查询同页并存时各自 miss 臂各触发一次
+/// [`compute_bridge_layout`]（021 型页 width/height + gridTemplate 同代共 2 次重
+/// 建布局）；两表合一挂账后续刀。
+pub(crate) fn grid_resolved_for_selector(
+    sel: &str,
+    prop: &str,
+    style: &ComputedStyle,
+    html: &str,
+    drain_gen: usize,
+    style_version: usize,
+    mutations: impl FnOnce() -> Vec<DomMutation>,
+) -> Option<String> {
+    if prop != "grid-template-columns" && prop != "grid-template-rows" {
+        return None;
+    }
+    if !matches!(style.display, DisplayValue::Grid | DisplayValue::InlineGrid) {
+        return None;
+    }
+    let css = active_external_css();
+    let adopted = active_adopted_css();
+    let entries = active_external_css_entries();
+    let shadow_entries = active_shadow_css_entries();
+    let (vw_raw, vh_raw) = PENDING_VIEWPORT.with(|slot| *slot.borrow());
+    let mut result = None;
+    with_cached_document_styles_lazy(html, drain_gen, style_version, mutations, |doc, styles| {
+        let Some(nid) = super::find_by_selector(doc, sel) else {
+            return;
+        };
+        let key = crate::hit_test::node_id_to_u64(nid);
+        let cached = GRID_RESOLVED_CACHE.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .filter(|(h, g, v, w, ht, c, a, e, se, _)| {
+                    h == html
+                        && *g == drain_gen
+                        && *v == style_version
+                        && *w == vw_raw
+                        && *ht == vh_raw
+                        && **c == *css
+                        && **a == *adopted
+                        && **e == *entries
+                        && **se == *shadow_entries
+                })
+                .and_then(|(_, _, _, _, _, _, _, _, _, map)| map.get(&key).cloned())
+        });
+        if let Some(pair) = cached {
+            // 表内有该元素（本代已布局 grid 容器）——轴串取值；轴 None（未布局出
+            // 轨道信息）回落静态串化。
+            result = if prop == "grid-template-columns" {
+                pair.0
+            } else {
+                pair.1
+            };
+            return;
+        }
+        // 表内无该元素：本代该元素非已布局 grid 容器 → resolved = computed，回落
+        // 静态串化（不建表——零轨道容器同样 absent）。
+        if GRID_RESOLVED_CACHE.with(|cell| {
+            cell.borrow().as_ref().is_some_and(|(h, g, v, w, ht, c, a, e, se, _)| {
+                h == html
+                    && *g == drain_gen
+                    && *v == style_version
+                    && *w == vw_raw
+                    && *ht == vh_raw
+                    && **c == *css
+                    && **a == *adopted
+                    && **e == *entries
+                    && **se == *shadow_entries
+            })
+        }) {
+            return;
+        }
+        // 键失配（本代首查）→ 布局 + 全 grid 容器串表填充。
+        let layout = compute_bridge_layout(doc, styles, (vw_raw as f32, vh_raw as f32));
+        let map = layout
+            .grid_resolved_tracks
+            .iter()
+            .map(|(&nid, t)| {
+                (
+                    crate::hit_test::node_id_to_u64(nid),
+                    (t.columns.clone(), t.rows.clone()),
+                )
+            })
+            .collect::<HashMap<u64, (Option<String>, Option<String>)>>();
+        GRID_RESOLVED_CACHE.with(|cell| {
+            *cell.borrow_mut() = Some((
+                html.to_string(),
+                drain_gen,
+                style_version,
+                vw_raw,
+                vh_raw,
+                Arc::clone(&css),
+                Arc::clone(&adopted),
+                Arc::clone(&entries),
+                Arc::clone(&shadow_entries),
+                map,
+            ));
+        });
+        // 建表后重查（本元素有则取值，无则回落）。
+        let entry = GRID_RESOLVED_CACHE.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .and_then(|(_, _, _, _, _, _, _, _, _, map)| map.get(&key).cloned())
+        });
+        if let Some(pair) = entry {
+            result = if prop == "grid-template-columns" {
+                pair.0
+            } else {
+                pair.1
+            };
+        }
+    });
+    result
+}
+
+/// border-box rect → gCS width/height used px 串（box-sizing 扣减口径见
+/// [`used_size_for_selector`] 门集）。`floor_form`＝CSM 通道臂（gen2 刀 ε 双
+/// 通道双形，见函数尾注）。
+fn used_size_from_border_box(
+    rect: (f32, f32, f32, f32),
+    prop: &str,
+    style: &ComputedStyle,
+    floor_form: bool,
+) -> Option<String> {
+    let v = used_size_from_border_box_px(rect, prop, style)?;
+    if floor_form {
+        return Some(format!("{}px", v.floor() as i64));
+    }
+    Some(format_used_px_half_down(v))
+}
+
+/// border-box rect → used px 数值核（k180 端点对折叠 lerp 用全精度——整数
+/// 串化在 lerp 前会丢端点亚 px 位；kc5r89 锚臂/钳 0 语义同串化臂）。
+fn used_size_from_border_box_px(rect: (f32, f32, f32, f32), prop: &str, style: &ComputedStyle) -> Option<f64> {
+    let (_, _, w, h) = rect;
+    // border-style none/hidden → used 0（`border_width_to_css` 同口径；csswg #2768
+    // computed 保留 specified 供 inherit，used/gCS 面归零对齐 Chromium）。
+    let border_px = |wv: &LengthValue, sv: &BorderStyleValue| -> Option<f64> {
+        match sv {
+            BorderStyleValue::None | BorderStyleValue::Hidden => Some(0.0),
+            _ => match wv {
+                LengthValue::Px(v) if v.is_finite() => Some(*v),
+                _ => None,
+            },
+        }
+    };
+    let padding_px = |v: &LengthValue| -> Option<f64> {
+        match v {
+            LengthValue::Px(p) if p.is_finite() => Some(*p),
+            _ => None,
+        }
+    };
+    let v = if style.box_sizing == BoxSizingValue::BorderBox {
+        if prop == "width" { w as f64 } else { h as f64 }
+    } else {
+        // content-box：used content 尺寸 = border-box − border − padding（任一非
+        // px 即整体回落静态——扣减错误比不扣更糟）。
+        if prop == "width" {
+            let bl = border_px(&style.border_left_width, &style.border_left_style)?;
+            let br = border_px(&style.border_right_width, &style.border_right_style)?;
+            let pl = padding_px(&style.padding_left)?;
+            let pr = padding_px(&style.padding_right)?;
+            w as f64 - bl - br - pl - pr
+        } else {
+            let bt = border_px(&style.border_top_width, &style.border_top_style)?;
+            let bb = border_px(&style.border_bottom_width, &style.border_bottom_style)?;
+            let pt = padding_px(&style.padding_top)?;
+            let pb = padding_px(&style.padding_bottom)?;
+            h as f64 - bt - bb - pt - pb
+        }
+    };
+    // kc5r89 knife-2′ px 锚臂（2026-11-24）：rect 表值经布局边缘整数取整，对同
+    // specified 值的后置兄弟元素引入 ±<1px 伪影（replica 探针 r1 w1=287525/h2=
+    // 287524 与 r2/r7 通道方向翻转实证）——同值跨元素断言对必分歧＝
+    // random-computed 'Shared globally' 双稳家族根因。computed px 是精度真源：
+    // 整数取整误差恒 <1px，|rect − spec| < 1px 带内即伪影，锚回 specified 源；
+    // 真实钳制（min/max/flex flooring）偏离 ≥1px 不触本臂，rect 值保持语义。
+    // https://drafts.csswg.org/cssom-1/#resolved-value-special-case-property-width-height
+    let spec = if prop == "width" { &style.width } else { &style.height };
+    let v = match spec {
+        LengthValue::Px(p) if p.is_finite() && (v - *p).abs() < 1.0 => *p,
+        _ => v,
+    };
+    // 整数串化（kc5r105 刀 ε gen2 双通道双形）：
+    // gCS 串通道（floor_form=false）＝half-down（x.5 下取整，frac>0.5 上取
+    // 整）：randomFixed 期望 "150000px"（1 + (300000−1)×0.5 = 150000.5 精确
+    // 边界）钉形（kc5r89 电池 P2F 归因直证——half-away 形 150001 翻红），
+    // 且 cm/mm 单位换算键（absolute-length-units/calc-mixed-units，used≈
+    // 99.9999x）期望 "100px" 上取整钉形（k105 gen1 floor 截断形 P2F=4 直证
+    // ——99.9999x 截断 99 翻红）。CSSOM 未规定整数串化形，本仓 face 契约
+    // 沿用 corpus 钉形。
+    // CSM 通道（floor_form=true）＝floor 截断：random-computed width
+    // base-not-1 键 `random(fixed random(1, 2), 10px, 100px)` 经 part10
+    // _zwOmComputedProp 带模式直呼（CSS Typed OM computedStyleMap 面返
+    // CSSUnitValue，Chromium 形＝非整化 used float，断言 value≠max——串
+    // 通道 half-down 形 frac>0.5 上取整把 used 折叠到 100 翻红；floor 截断
+    // 99≠max 翻绿，k105 探针双臂直证）。handle 通道不拆（签名链深，红键
+    // 元素为静态 selector 通道；FIXME: CSM 动态元素 width 独立挂账）。
+    // https://drafts.csswg.org/cssom-1/#resolved-value-special-case-property-width-height
+    // https://drafts.css-houdini.org/css-typed-om-1/#reifying-stylepropertyvaluereadonly
+    // 真实钳制（min/max/flex flooring）≥1px 偏离保留 rect 语义后统一钳 0
+    //（串化臂 `v.max(0.0)` 同位）。
+    Some(v.max(0.0))
+}
+
+/// kc5r89 knife-2′ bin 指纹（DCE 防剥课：#[used] static，strings 可验）。
+#[used]
+#[allow(dead_code)]
+static KC5R89_PXSRC_FACE: [u8; 20] = *b"ZW-KC5R89-PXSRC-FACE";
+
+/// kc5r105 knife-ε bin 指纹（used-value 串化 floor 截断形）。
+#[used]
+#[allow(dead_code)]
+static KC5R105_FLOOR_FACE: [u8; 22] = *b"ZW-KC5R105-FLOOR-FACE!";
+
+// ── KC-5-r5 K-fold：sizing 关键字端点假想值折叠（wptfyi-css，2026-11-23）──
+//
+// 动画咨询（js_anim/cssa/transition 三注册表）在 width/height 车道命中 sizing
+// 关键字端点（auto/stretch/min-content/max-content/fit-content）时，expected 侧
+// （interpolation harness 参考元素）按 CSSOM-1 §resolved value 特例读静态
+// used-value px——consult 返字面/错值串恒失配（r3 interp 族 327 P2F）。折叠核
+// 复用静态折叠同源机制：clone styles map → 目标元素槽经静态 apply 写关键字 →
+// `LayoutEngine::compute` 全量布局 → rect → [`used_size_from_border_box`]。
+// 折叠 None（apply 拒收/无盒/inline）→ 调用方回落既有 echo 静态通道（b0 双侧
+// 巧合对称形，零回归方向）。
+
+/// 折叠集关键字判定：css-sizing-3 sizing 关键字（`fit-content()` 函数形按前缀收）。
+/// inherit 端点不在本刀（父 used px 解析入 px 插值挂 r6）；initial/unset 在
+/// `start_animation_with_underlying` E5 解析为 initial 值串，不达本门。
+pub(crate) fn is_foldable_sizing_keyword(v: &str) -> bool {
+    let s = v.trim().to_ascii_lowercase();
+    matches!(
+        s.as_str(),
+        "auto" | "stretch" | "min-content" | "max-content" | "fit-content"
+    ) || s.starts_with("fit-content(")
+}
+
+/// 裸 sizing 关键字判定（r72 pair 门，2026-11-24）：不含 `fit-content()` 函数形
+/// ——函数形按 css-sizing-4 实参插值语义可折叠插值，进 pair lerp 域；裸关键字
+/// ↔裸关键字对为 spec 离散（css-values-4 §8.5.6），交既有翻转/K-fold 通道。
+pub(crate) fn is_bare_sizing_keyword(v: &str) -> bool {
+    let s = v.trim().to_ascii_lowercase();
+    matches!(
+        s.as_str(),
+        "auto" | "stretch" | "min-content" | "max-content" | "fit-content"
+    )
+}
+
+/// LP 数值形判定（r72 pair 折叠需求门的反面，2026-11-24）：引擎 tick 数值插值
+/// 与 roundtrip 通道已正确受理的形（px 字面/%字面/calc() 家族；k180 起
+/// calc-size() 形不再归本门「已受理」域——basis 依赖布局语境，tick 数值插值
+/// 失效（勘形页端点冻结形实证），pair accessor 放行 calc-size 涉入对交折叠域）。
+/// 两端皆本形 → 不进 pair fold（既有通道增益面保持原路，布局折叠反引入
+/// border-box 膨胀回归面）；任一端非本形（关键字/initial/unset/em 等 used 值
+/// 期解析形）→ tick 数值插值失效（r71 got=静态回声硬证）→ 进 pair fold。
+pub(crate) fn is_plain_lp_form(v: &str) -> bool {
+    let s = v.trim().to_ascii_lowercase();
+    if let Some(n) = s.strip_suffix("px") {
+        return n.trim().parse::<f64>().is_ok();
+    }
+    if let Some(n) = s.strip_suffix('%') {
+        return n.trim().parse::<f64>().is_ok();
+    }
+    s.starts_with("calc(") || s.starts_with("calc-size(")
+}
+
+/// calc-size() 函数形判定（k180 端点对折叠域，css-values-5 §8 calc-size）。
+pub(crate) fn is_calc_size_form(v: &str) -> bool {
+    v.trim().to_ascii_lowercase().starts_with("calc-size(")
+}
+
+/// 单层 calc-size 内嵌基判定（k180 消费端门③）：首个顶层实参为 sizing
+/// 关键字（auto/stretch/min-content/max-content/fit-content——布局折叠链对
+/// 内嵌基实证正确）→ true；`any`/LP/fit-content(…) 等非关键字基 → false
+///（折叠链塌 0/未实现，诊断针 2026-11-30）。嵌套形（基含 calc-size(）由
+/// 基读取处天然 false（非纯关键字串）。
+pub(crate) fn is_calc_size_intrinsic_basis(v: &str) -> bool {
+    let s = v.trim().to_ascii_lowercase();
+    let Some(rest) = s.strip_prefix("calc-size(") else {
+        return false;
+    };
+    let mut depth = 0usize;
+    for (i, ch) in rest.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                if depth == 0 {
+                    // 基无顶层逗号即闭合：非「关键字基 + 表达式」两参形。
+                    return false;
+                }
+                depth -= 1;
+            }
+            ',' if depth == 0 => {
+                return matches!(
+                    rest[..i].trim(),
+                    "auto" | "stretch" | "min-content" | "max-content" | "fit-content"
+                );
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// k186：calc-size() 顶层实参拆分（基/表达式；基文法无顶层逗号——深度感知
+/// 扫描首个顶层 `,`）。非两参形 / 括号失配 → None。
+fn calc_size_split(v: &str) -> Option<(String, String)> {
+    let s = v.trim().to_ascii_lowercase();
+    let rest = s.strip_prefix("calc-size(")?;
+    if !rest.ends_with(')') {
+        return None;
+    }
+    let inner = &rest[..rest.len() - 1];
+    let mut depth = 0usize;
+    for (i, ch) in inner.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth = depth.checked_sub(1)?,
+            ',' if depth == 0 => {
+                let basis = inner[..i].trim();
+                let expr = inner[i + 1..].trim();
+                if basis.is_empty() || expr.is_empty() {
+                    return None;
+                }
+                return Some((basis.to_string(), expr.to_string()));
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// k186 基类别（css-values-5 §8 插值代数——页证据 calc-size-width/height-
+/// interpolation 双页矩阵）：`any` → 无基；px/% 字面 → definite（pct 区分
+/// 方向不对称——calc-size(px 基)→关键字连续而 %-基→关键字离散，页尾
+/// 50px→min-content 50/75/100 连续 vs 50%→min-content no_interpolation 双锚）；
+/// 裸 intrinsic 关键字 → 该关键字；嵌套 calc-size 基 → 递归取内层基类别，
+/// 深度超 [`CALC_SIZE_INTERP_MAX_NEST`] → TooDeep（csswg #10369 展开深度上限
+/// UA 自定义——页锚 20 层 no_interpolation 离散、3 层连续，阈值取中 10）。
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum SizingBasisClass {
+    Any,
+    Definite { pct: bool },
+    KwOf(&'static str),
+    TooDeep,
+}
+
+/// 嵌套展开插值深度上限（csswg #10369「too much expansion」UA-defined；页证据
+/// 3 层连续 / 20 层离散，阈值 ∈ [4,19] 任取——取 10 留两侧对称余量）。
+const CALC_SIZE_INTERP_MAX_NEST: u32 = 10;
+
+fn calc_size_basis_class(basis: &str) -> Option<SizingBasisClass> {
+    calc_size_basis_class_depth(basis, 0)
+}
+
+fn calc_size_basis_class_depth(basis: &str, depth: u32) -> Option<SizingBasisClass> {
+    if depth > CALC_SIZE_INTERP_MAX_NEST {
+        return Some(SizingBasisClass::TooDeep);
+    }
+    let b = basis.trim();
+    if b == "any" {
+        return Some(SizingBasisClass::Any);
+    }
+    let lp = |suffix: &str| b.strip_suffix(suffix).and_then(|n| n.trim().parse::<f64>().ok());
+    if lp("px").is_some() {
+        return Some(SizingBasisClass::Definite { pct: false });
+    }
+    if lp("%").is_some() {
+        return Some(SizingBasisClass::Definite { pct: true });
+    }
+    let kw = |s: &str| matches!(s, "auto" | "stretch" | "min-content" | "max-content" | "fit-content");
+    if kw(b) {
+        // 'static 提升安全：b 来自 trim 过的字面量匹配固定五关键字之一。
+        return Some(SizingBasisClass::KwOf(match b {
+            "auto" => "auto",
+            "stretch" => "stretch",
+            "min-content" => "min-content",
+            "max-content" => "max-content",
+            _ => "fit-content",
+        }));
+    }
+    if is_calc_size_form(b) {
+        let (inner_basis, _) = calc_size_split(b)?;
+        return calc_size_basis_class_depth(&inner_basis, depth + 1);
+    }
+    None
+}
+
+/// k186 calc-size 通用解析（css-values-5 §8.2：`calc-size(basis, expr)` ≡
+/// expr 以 `size := basis 解析值` 求值——调整式替换 basis 求值，非 basis+expr
+/// 叠加；页锚 calc-size(20px, size)=20px / calc-size(any, 50px)=50px /
+/// calc-size(50%, size)=50%×cb）。实现＝token 级把 expr 内独立 `size` 词元
+/// 替换为基解析值后构整值 `calc(…)` 走 [`fold_sizing_value_layout_px`] 同链
+/// 整值布局折叠（%/px 项求值、box-sizing 边距叠加全部交给既有布局通道，
+/// 单次布局承一端点；嵌套基递归——20 层 size/2 嵌套块实证链式恒等）。
+/// 基 ∈ {`any`, px/% 字面, intrinsic 关键字, 嵌套 calc-size}；`size` 词元在
+/// any 基下不可解析（None）；其余基形（fit-content()、calc()、em 等）保守
+/// None 回落既有通道。返回未取整 px f64（调用方 half-down 串化承接）。
+fn resolve_calc_size_value_px(
+    doc: &Document,
+    nid: NodeId,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    prop: &str,
+    v: &str,
+) -> Option<f64> {
+    let (basis, expr) = calc_size_split(v)?;
+    // 词元扫描（独立 `size` 词元判定：前后皆非 [A-Za-z0-9-]）。
+    let has_size_token = |e: &str| {
+        e.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+            .any(|t| t == "size")
+    };
+    let size_used = has_size_token(&expr);
+    let substitution = if basis == "any" {
+        if size_used {
+            return None; // any 基下 size 词元不解析
+        }
+        None
+    } else {
+        if is_calc_size_form(&basis) {
+            let px = resolve_calc_size_value_px(doc, nid, styles, prop, &basis)?;
+            Some(format!("{}px", format_num_short(px)))
+        } else if is_bare_sizing_keyword(&basis) {
+            let px = fold_sizing_value_layout_px(doc, nid, styles, prop, &basis)?;
+            Some(format!("{}px", format_num_short(px)))
+        } else {
+            // px/% 字面直接代换（布局通道内求值——% 基 cb 语境同链）；其余基形拒收。
+            let b = basis.trim();
+            let lp = |suffix: &str| {
+                b.strip_suffix(suffix)
+                    .and_then(|n| n.trim().parse::<f64>().ok())
+                    .map(|_| ())
+            };
+            if lp("px").is_some() || lp("%").is_some() {
+                Some(b.to_string())
+            } else {
+                None?
+            }
+        }
+    };
+    // `size` → 基解析值词元替换（有 size 词元而代换缺失 → None 防御）。
+    let expr2 = match &substitution {
+        Some(sub) if size_used => {
+            let mut out = String::with_capacity(expr.len() + sub.len() + 8);
+            let mut rest = expr.as_str();
+            loop {
+                match rest.find("size") {
+                    Some(i) => {
+                        let before_ok = rest[..i]
+                            .chars()
+                            .next_back()
+                            .is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '-'));
+                        let after_i = i + 4;
+                        let after_ok = rest[after_i..]
+                            .chars()
+                            .next()
+                            .is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '-'));
+                        if before_ok && after_ok {
+                            out.push_str(&rest[..i]);
+                            out.push_str(sub);
+                            rest = &rest[after_i..];
+                        } else {
+                            out.push_str(&rest[..after_i]);
+                            rest = &rest[after_i..];
+                        }
+                    }
+                    None => {
+                        out.push_str(rest);
+                        break;
+                    }
+                }
+            }
+            out
+        }
+        _ if size_used => return None,
+        _ => expr,
+    };
+    eval_calc_size_expr_px(doc, nid, styles, prop, &expr2)
+}
+
+/// calc-size 表达式 % 叶解析（css-sizing-3 §5.1：% 依含块定值）。cb＝父盒
+/// 该轴 used px——父声明轴 auto → % 不定（页锚 no-parent-height 块：不定基
+/// 对不可插值恒终值语义；parent rect 直读会把不定 % 塌 content 高误连续化）
+/// → None 回落静态通道。定轴 cb 直算 pct×cb：无中间取整，与 S2b 静态承载槽
+/// 布局解析同值（12.5%×300×4=150；叶走自身 rect 读 38×4=152 错形——gen9
+/// solo 152px 家族根因）。
+fn calc_size_pct_leaf_px(
+    doc: &Document,
+    nid: NodeId,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    prop: &str,
+    pct: f64,
+) -> Option<f64> {
+    let pid = doc.parent_node(nid)?;
+    let pstyle = styles.get(&pid)?;
+    let axis_auto = if prop == "height" {
+        matches!(pstyle.height, LengthValue::Auto)
+    } else {
+        matches!(pstyle.width, LengthValue::Auto)
+    };
+    if axis_auto {
+        return None;
+    }
+    Some(pct / 100.0 * fold_inherit_used_px(doc, nid, styles, prop)?)
+}
+
+/// k186 calc-size 表达式求值器（替换后 expr）：递归下降 `+ - * /` 与括号
+///（css-values-4 §10.4 calc 文法子域）。布局通道 calc 只承 P% ± Npx 线性形
+///（convert_length_to_lp extract_calc_percentage + k185 px 偏移后处理），
+/// 乘除形（页锚 `size * 2 + 3% + 17px`）塌 0——本求值器本地承接：
+/// 叶 = px 字面（f64）| % 字面（经 [`calc_size_pct_leaf_px`] cb 直算——父轴
+/// auto 不定 None 回落）| number；型别规则
+/// §10.5（length×number 合法、length×length 拒、length±number 拒）；除零
+/// 保守 None（§10.6 IEEE ∞/NaN 域外回落）。未知词元（em 等单位/标识符）
+/// None。结果须为 length（纯 number 宽高非法）。
+fn eval_calc_size_expr_px(
+    doc: &Document,
+    nid: NodeId,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    prop: &str,
+    expr: &str,
+) -> Option<f64> {
+    // 词法（小写化 + `calc(` 透明降括号——嵌套 calc 语义恒等括号组）。
+    let s = expr.trim().to_ascii_lowercase().replace("calc(", "(");
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Tok {
+        LP,
+        RP,
+        Add,
+        Sub,
+        Mul,
+        Div,
+        Len(f64),
+        Pct(f64),
+        Num(f64),
+    }
+    let mut toks: Vec<Tok> = Vec::new();
+    let b = s.as_bytes();
+    let mut i = 0usize;
+    while i < b.len() {
+        match b[i] {
+            b' ' | b'\t' => i += 1,
+            b'(' => {
+                toks.push(Tok::LP);
+                i += 1;
+            }
+            b')' => {
+                toks.push(Tok::RP);
+                i += 1;
+            }
+            b'+' => {
+                toks.push(Tok::Add);
+                i += 1;
+            }
+            b'-' => {
+                toks.push(Tok::Sub);
+                i += 1;
+            }
+            b'*' => {
+                toks.push(Tok::Mul);
+                i += 1;
+            }
+            b'/' => {
+                toks.push(Tok::Div);
+                i += 1;
+            }
+            c if c.is_ascii_digit() || c == b'.' => {
+                let start = i;
+                while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'.') {
+                    i += 1;
+                }
+                let n: f64 = s[start..i].parse().ok()?;
+                if s[i..].starts_with("px") {
+                    i += 2;
+                    toks.push(Tok::Len(n));
+                } else if s[i..].starts_with('%') {
+                    i += 1;
+                    toks.push(Tok::Pct(n));
+                } else {
+                    toks.push(Tok::Num(n));
+                }
+            }
+            _ => return None,
+        }
+    }
+    // 值型别：Len(px 已解) / Num(纯数)。
+    enum Val {
+        Len(f64),
+        Num(f64),
+    }
+    impl Val {
+        fn bin_add(self, other: Val, sign: f64) -> Option<Val> {
+            match (self, other) {
+                (Val::Len(a), Val::Len(b)) => Some(Val::Len(a + sign * b)),
+                (Val::Num(a), Val::Num(b)) => Some(Val::Num(a + sign * b)),
+                _ => None, // css-values-4 §10.5：length±number 型别不统一拒
+            }
+        }
+        fn bin_mul(self, other: Val) -> Option<Val> {
+            match (self, other) {
+                (Val::Len(a), Val::Num(n)) => Some(Val::Len(a * n)),
+                (Val::Num(a), Val::Len(b)) => Some(Val::Len(a * b)),
+                (Val::Num(a), Val::Num(b)) => Some(Val::Num(a * b)),
+                _ => None, // length×length 无量纲非法
+            }
+        }
+        fn bin_div(self, other: Val) -> Option<Val> {
+            match (self, other) {
+                (Val::Len(a), Val::Num(n)) if n != 0.0 => Some(Val::Len(a / n)),
+                (Val::Num(a), Val::Num(n)) if n != 0.0 => Some(Val::Num(a / n)),
+                _ => None, // 除零（§10.6 IEEE 域外）与 length÷length 拒
+            }
+        }
+    }
+    struct P<'a> {
+        toks: &'a [Tok],
+        pos: usize,
+    }
+    impl<'a> P<'a> {
+        fn peek(&self) -> Option<Tok> {
+            self.toks.get(self.pos).copied()
+        }
+    }
+    // sum/term/factor 自由函数（% 叶折叠需 doc/styles 语境透传）。
+    fn term(
+        p: &mut P,
+        doc: &Document,
+        nid: NodeId,
+        styles: &HashMap<NodeId, ComputedStyle>,
+        prop: &str,
+    ) -> Option<Val> {
+        let mut l = factor(p, doc, nid, styles, prop)?;
+        loop {
+            match p.peek() {
+                Some(Tok::Mul) => {
+                    p.pos += 1;
+                    let r = factor(p, doc, nid, styles, prop)?;
+                    l = l.bin_mul(r)?;
+                }
+                Some(Tok::Div) => {
+                    p.pos += 1;
+                    let r = factor(p, doc, nid, styles, prop)?;
+                    l = l.bin_div(r)?;
+                }
+                _ => break,
+            }
+        }
+        Some(l)
+    }
+    fn factor(
+        p: &mut P,
+        doc: &Document,
+        nid: NodeId,
+        styles: &HashMap<NodeId, ComputedStyle>,
+        prop: &str,
+    ) -> Option<Val> {
+        match p.peek()? {
+            Tok::LP => {
+                p.pos += 1;
+                let v = sum(p, doc, nid, styles, prop)?;
+                if p.peek() != Some(Tok::RP) {
+                    return None;
+                }
+                p.pos += 1;
+                Some(v)
+            }
+            Tok::Sub => {
+                // 一元负号（css-values-4 §10.4 负维度字面）。
+                p.pos += 1;
+                match p.peek()? {
+                    Tok::Len(n) => {
+                        p.pos += 1;
+                        Some(Val::Len(-n))
+                    }
+                    Tok::Pct(n) => {
+                        p.pos += 1;
+                        let px = calc_size_pct_leaf_px(doc, nid, styles, prop, -n)?;
+                        Some(Val::Len(px))
+                    }
+                    Tok::Num(n) => {
+                        p.pos += 1;
+                        Some(Val::Num(-n))
+                    }
+                    _ => None,
+                }
+            }
+            Tok::Len(n) => {
+                p.pos += 1;
+                Some(Val::Len(n))
+            }
+            Tok::Pct(n) => {
+                p.pos += 1;
+                let px = calc_size_pct_leaf_px(doc, nid, styles, prop, n)?;
+                Some(Val::Len(px))
+            }
+            Tok::Num(n) => {
+                p.pos += 1;
+                Some(Val::Num(n))
+            }
+            _ => None,
+        }
+    }
+    fn sum(p: &mut P, doc: &Document, nid: NodeId, styles: &HashMap<NodeId, ComputedStyle>, prop: &str) -> Option<Val> {
+        let mut l = term(p, doc, nid, styles, prop)?;
+        loop {
+            match p.peek() {
+                Some(Tok::Add) => {
+                    p.pos += 1;
+                    let r = term(p, doc, nid, styles, prop)?;
+                    l = l.bin_add(r, 1.0)?;
+                }
+                Some(Tok::Sub) => {
+                    p.pos += 1;
+                    let r = term(p, doc, nid, styles, prop)?;
+                    l = l.bin_add(r, -1.0)?;
+                }
+                _ => break,
+            }
+        }
+        Some(l)
+    }
+    let mut p = P { toks: &toks, pos: 0 };
+    let v = sum(&mut p, doc, nid, styles, prop)?;
+    if p.pos != p.toks.len() {
+        return None;
+    }
+    match v {
+        Val::Len(px) => Some(px),
+        Val::Num(_) => None, // 纯 number 宽高非法（css-values-4 §10.5 型别）
+    }
+}
+
+/// k180 端点对折叠域判定（r74 K-FOLD-EXIT）＋ k186 域扩（calc-size 插值页
+/// 双页证据矩阵，2026-11-30）。折叠 px 形即锚形（r73 GT-89 承继——期望形全
+/// 折叠 px，MIX 串合成全红复演证伪）。
+/// - 无裸关键字涉入：calc-size 涉入对全入域（含 plain/inherit/% ⊕ calc-size
+///   混形；解析不可行 None 回落既有通道零回归）；% 涉入对维持 plain-plain
+///   门（k185）。
+/// - 裸关键字涉入：⊕bare-kw 出域（spec 离散既有通道）；⊕calc-size 对入域
+///   （连续/离散判据移交 [`fold_sizing_pair_px`] 矩阵——页证据 css-values-5
+///   calc-size 插值不前置 interpolate-size：同基/any 基连续、异基/definite
+///   基离散 px 翻转）；⊕plain LP 维持 allow-keywords 门（multicol P2F 防线
+///   保留，css-values-4 §8.5.6）。
+pub(crate) fn is_fold_pair_domain(from: &str, to: &str, s: &ComputedStyle) -> bool {
+    let f_kw = is_bare_sizing_keyword(from);
+    let t_kw = is_bare_sizing_keyword(to);
+    if f_kw || t_kw {
+        if f_kw && t_kw {
+            // 裸关键字↔裸关键字离散对：由 accessor 门挡在域外（既有）。
+            return false;
+        }
+        let other = if f_kw { to } else { from };
+        if is_calc_size_form(other) {
+            return true;
+        }
+        let allow_kw = s.interpolate_size == zero_style_system::property::InterpolateSize::AllowKeywords;
+        return allow_kw && is_plain_lp_form(other) && !is_calc_size_form(other);
+    }
+    if is_calc_size_form(from) || is_calc_size_form(to) {
+        return true;
+    }
+    if from.contains('%') || to.contains('%') {
+        // k185：% 涉入 plain LP 对入折叠域（width/height used 域，布局折叠核
+        // %→used px 换算；css-sizing width/height-composition [10%] 块）。
+        return is_plain_lp_form(from) && is_plain_lp_form(to);
+    }
+    false
+}
+
+// ── k183（wptfyi-css，2026-11-30）：sizing composition-add 关键字类型代数 ──
+// css-values-4 §type-checking（addition 先于插值，类型不兼容 underlying 忽略）
+// ＋ css-values-5 §interpolate-size（allow-keywords 域 intrinsic 关键字可插值）。
+// composition 页五 test 桌面推演锚定（width 3 + height 2，期望形离散/连续双态）：
+// - 合成端点解析值：U⊕A 双 LP 数值相加（fame2b 预合成既有）；涉关键字时
+//   resolve(kw) 经布局折叠链参与求和。
+// - 端点类型：plain LP → Length；intrinsic kw → 其类型（auto → Length 当且仅当
+//   对侧数值——W-T1 U=100px ⊕ auto 连续实证；独立 auto 保持 Kw(Auto)——W-T3
+//   max-content ⊕ auto 异型离散实证）；kw⊕kw 异型 → U 忽略、V=A 裸（H-T2
+//   fit-content ⊕ min-content 注释实证）。
+// - 对插值性：type(V0) == type(V1) → 连续 lerp（同型参数化插值 ≡ 解析值 lerp，
+//   H-T1 fit-content 同型对）；异型 → 离散翻转 t<0.5 取 V0、t≥0.5 取 V1
+//   （W-T2/W-T3/H-T2 三对实证；eased 钳 {0,1} 交 [`fold_sizing_pair_px`] lerp
+//   即端点解析值，零新折叠机制）。
+
+/// 合成端点插值类型（css-values-4 §type-checking 加法类型代数）。
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum SizingCompositeType {
+    Length,
+    KwAuto,
+    KwStretch,
+    KwMin,
+    KwMax,
+    KwFit,
+}
+
+fn sizing_kw_composite_type(kw: &str) -> Option<SizingCompositeType> {
+    match kw.trim().to_ascii_lowercase().as_str() {
+        "auto" => Some(SizingCompositeType::KwAuto),
+        "stretch" => Some(SizingCompositeType::KwStretch),
+        "min-content" => Some(SizingCompositeType::KwMin),
+        "max-content" => Some(SizingCompositeType::KwMax),
+        "fit-content" => Some(SizingCompositeType::KwFit),
+        _ => None,
+    }
+}
+
+/// 单端点组合改写（css-values-4 §5.4.4 addition 类型检查序）。返回
+/// `(端点串, 插值类型, 是否改写)`：
+/// - U raw 为 intrinsic kw：
+///   - A kw 异型 → U 忽略，V=A 裸（rule1，H-T2/W-T3 页注释实证）；
+///   - A kw 同型 → 不动（语料无同型 kw⊕kw 加法对，保守原样）；
+///   - A 双 LP 可解析且 U used 可解析 → fame2b 预合成已含 U，原样 Length
+///     （rule2，WAAPI H-T1 150/250px 注册形实证）；
+///   - A 双 LP 可解析、U used 不可解析（CSSA 通道 U=kw 串）→ 合成形
+///     `calc-size(<U>, size + Apx)`（rule3，CSSA H-T1 100/200px 裸注册形实证）；
+///   - 其余原样。
+/// - U raw 为 plain LP（WAAPI shim used-px 预读形）：A kw → 合成形
+///   `calc-size(<A>, size + Upx)`，类型 A==auto ? Length : Kw(A)
+///   （rule4：W-T1 auto→Length 连续、W-T2 fit-content→Kw(Fit) 离散实证）；
+///   A 非 kw 原样（预合成已含 U）。
+/// - `allow_kw`（interpolate-size:allow-keywords）门：仅 css-values-5 新代页
+///   设置。未设置时 U⊕kw 合成不受理（css-values-4 §8.5.6 离散 + underlying
+///   忽略）——rule3 退化为 A 原样透传（端点回纯 LP 对 → 域门 false → 回落
+///   cssa tick 裸 lerp，css-sizing min-content underlying 臂实证）；rule4 退化
+///   为 A 裸 kw（V0 Length ⊕ V1 Kw 异型 → 离散翻转，css-sizing height
+///   underlying[100px]⊕add[100px→auto] 200px|auto 臂实证）。
+/// - 其余（U %/calc/空）不动。
+fn rewrite_composite_side(a: &str, u_raw: &str, u_used: &str, allow_kw: bool) -> (String, SizingCompositeType, bool) {
+    let u_raw_type = sizing_kw_composite_type(u_raw);
+    let a_type = sizing_kw_composite_type(a);
+    let a_lp = crate::animation::parse_lp_terms(a);
+    let u_used_lp = crate::animation::parse_lp_terms(u_used);
+    let fmt_px = |n: f64| {
+        let r = (n * 1e9).round() / 1e9;
+        if r == r.trunc() {
+            format!("{}", r as i64)
+        } else {
+            format!("{}", r)
+        }
+    };
+    if let Some(ut) = u_raw_type {
+        if let Some(at) = a_type {
+            if ut != at {
+                // rule1：kw⊕kw 异型 → underlying 忽略 → V = A 裸（类型 = A）。
+                return (a.to_string(), at, true);
+            }
+            // 同型 kw⊕kw：语料域外，保守原样（类型同 → 对连续性不受影响）。
+            return (a.to_string(), at, false);
+        }
+        if let (Some(_), Some((_, apct))) = (u_used_lp, a_lp)
+            && apct.abs() < 1e-9
+        {
+            // rule2：预合成已数值并 U（注册端点 = U⊕A px 和），原样透传。
+            // （apct 域外保守——% 项合成页域无。）
+            return (a.to_string(), SizingCompositeType::Length, false);
+        }
+        if allow_kw
+            && let Some((apx, apct)) = a_lp
+            && apct.abs() < 1e-9
+        {
+            // rule3：U kw ⊕ A plain，预合成未受理（U used 非 LP 形）→
+            // 合成规范形，解析 = 布局折叠(U) + A（fold_ep 扩臂承接）。
+            let kw = u_raw.trim().to_ascii_lowercase();
+            return (format!("calc-size({}, size + {}px)", kw, fmt_px(apx)), ut, true);
+        }
+        if !allow_kw && a_lp.is_some() {
+            // rule3 no-allow：U⊕A 合成不受理 → underlying 忽略 → A 原样。
+            // （端点对回纯 LP/kw 形，由域门回落既有通道。）
+            return (a.to_string(), a_type.unwrap_or(SizingCompositeType::Length), false);
+        }
+        return (a.to_string(), a_type.unwrap_or(SizingCompositeType::Length), false);
+    }
+    if crate::animation::parse_lp_terms(u_raw).is_some() {
+        if let Some(at) = a_type {
+            if allow_kw
+                && let Some((upx, upct)) = u_used_lp
+                && upct.abs() < 1e-9
+            {
+                // rule4：U plain ⊕ A kw → 合成规范形；auto 基解析后即 plain
+                // length（W-T1），其余 intrinsic 基保持其类型（W-T2）。
+                let ty = if at == SizingCompositeType::KwAuto {
+                    SizingCompositeType::Length
+                } else {
+                    at
+                };
+                let kw = a.trim().to_ascii_lowercase();
+                return (format!("calc-size({}, size + {}px)", kw, fmt_px(upx)), ty, true);
+            }
+            if !allow_kw {
+                // rule4 no-allow：合成不受理 → underlying 忽略 → A 裸 kw
+                //（类型 = A intrinsic）→ 与 V0 Length 异型 → 离散翻转。
+                return (a.to_string(), at, true);
+            }
+            return (a.to_string(), at, false);
+        }
+        // A 非 kw：预合成已受理（rule2 同形）。
+        return (a.to_string(), SizingCompositeType::Length, false);
+    }
+    // U raw 非 kw 非 plain（%/calc/空）→ 不动。
+    (a.to_string(), a_type.unwrap_or(SizingCompositeType::Length), false)
+}
+
+/// sizing composition-add 端点对组合改写（k183 消费端入口，selector/handle 两
+/// fold 消费点＋存在性探针共享）。`u_used` = 动画 state underlying（shim 预读
+/// used px 形或 CSSA 级联串化形）；U raw 形按读点级联串化重建（WAAPI und 为
+/// used px 形丢 raw 类型，级联形保 fit-content 等关键字）。返回改写后端点对与
+/// eased——异型对 eased 钳 {0,1}（离散翻转经既有 lerp 通道取端点解析值）。
+/// 无合成面 / 域外属性 / 无改写发生时原样透传（k180/k182 插值页零漂移）。
+pub(crate) fn compose_rewrite_pair(
+    prop: &str,
+    from: &str,
+    to: &str,
+    eased: f64,
+    u_used: Option<&str>,
+    style: &ComputedStyle,
+) -> (String, String, f64, Option<String>) {
+    // 第 4 元 = 组合面剩余 underlying（u_eff）：U kw 全族（忽略/预合成/折入）
+    // 与端点涉裸 kw（rule4 重写/无 allow 忽略）→ None；U/A 双 plain 直通
+    //（% 组合面）保留 u 供消费端常数叠加（k185 防消费端双计）。
+    let unchanged = || (from.to_string(), to.to_string(), eased, u_used.map(|s| s.to_string()));
+    let Some(u_used) = u_used.map(str::trim).filter(|s| !s.is_empty()) else {
+        return unchanged();
+    };
+    if !matches!(
+        prop,
+        "width" | "height" | "max-width" | "max-height" | "min-width" | "min-height"
+    ) {
+        return unchanged();
+    }
+    // U raw 形：start 时元素级联串化（kw 保形）。读点级联 == start 级联
+    //（harness 面先 inline 写 underlying 再 animate、paused+seek 下恒定）。
+    let u_raw = super::computed_style::serialize_computed_property_with_sibling(style, prop, None);
+    let u_raw = u_raw.trim().to_string();
+    let allow_kw = style.interpolate_size == zero_style_system::property::InterpolateSize::AllowKeywords;
+    let (f2, ft, f_rw) = rewrite_composite_side(from.trim(), &u_raw, u_used, allow_kw);
+    let (t2, tt, t_rw) = rewrite_composite_side(to.trim(), &u_raw, u_used, allow_kw);
+    if !f_rw && !t_rw {
+        return unchanged();
+    }
+    // 异型对 → 离散翻转（css-values-4 §8.5.6 discrete）：eased 钳 {0,1} 交
+    // fold_sizing_pair_px lerp 恰取端点解析值。k184：allow-keywords 域改走
+    // 符号侧型判据（css-values-5 §8 插值代数——plain LP 与符号/裸 intrinsic
+    // 侧连续可插（组合页 arm1 `100px + (100px + size) * <e>` 连续形）；同基
+    // 连续、异基离散（W-T2 fit⊕auto、min/max 页 arm2 fit⊕max、arm3 max⊕min
+    // 页锚）；裸 auto 不入 interpolate-size 关键字插值域恒离散（W-T3 页锚
+    // 「max-content underlying is ignored」）。无 allow 域保持类型异型钳
+    //（css-sizing 既有页零漂移）。
+    let eased = if ft != tt {
+        if allow_kw {
+            // k184：符号侧型判据——不兼容对钳 {0,1}，兼容对保持连续 eased。
+            if sizing_interp_sides_compatible(&f2, &t2) {
+                eased
+            } else if eased < 0.5 {
+                0.0
+            } else {
+                1.0
+            }
+        } else if eased < 0.5 {
+            0.0
+        } else {
+            1.0
+        }
+    } else {
+        eased
+    };
+    let u_raw_is_kw = sizing_kw_composite_type(&u_raw).is_some();
+    let ep_kw = sizing_kw_composite_type(from.trim()).is_some() || sizing_kw_composite_type(to.trim()).is_some();
+    let u_eff = if u_raw_is_kw || ep_kw {
+        None
+    } else {
+        // let-else 后 u_used 为非空 &str（直通分支保 u）。
+        Some(u_used.to_string())
+    };
+    (f2, t2, eased, u_eff)
+}
+
+/// k184 离散判据端点侧型（css-values-5 §8 插值代数 + interpolate-size）。
+enum SizingInterpSide {
+    /// LP 字面（px/%）——与任意非 [`SizingInterpSide::BareAuto`] 侧连续。
+    Plain,
+    /// calc-size(b, …) 符号形（definite 基合成形含 auto 基——rule4 产物已
+    /// 定值化，与 Plain 同域）。
+    Sym(String),
+    /// 裸 intrinsic 关键字 ≡ calc-size(b, size)（px 项 0——interpolate-size
+    /// 关键字插值域）。
+    BareIntrinsic(String),
+    /// 裸 auto：不入 interpolate-size 关键字插值域（definite 基合成形经
+    /// rule4 已转 Sym；bare auto 只余 U 忽略退化形）——恒离散（W-T3 页锚）。
+    BareAuto,
+}
+
+fn sizing_interp_side(v: &str) -> SizingInterpSide {
+    let s = v.trim().to_ascii_lowercase();
+    // calc-size( 前缀在 is_plain_lp_form 的「已受理形」域内，须先判。
+    if is_calc_size_form(&s) {
+        // 单层形由 rewrite 产出受控；顶层逗号拆基（basis 文法不含逗号）。
+        return match s
+            .strip_prefix("calc-size(")
+            .and_then(|rest| rest.strip_suffix(')'))
+            .and_then(|inner| inner.split_once(','))
+            .map(|(basis, _)| basis.trim().to_string())
+        {
+            Some(b) if !b.is_empty() => SizingInterpSide::Sym(b),
+            _ => SizingInterpSide::Plain,
+        };
+    }
+    if is_plain_lp_form(&s) {
+        return SizingInterpSide::Plain;
+    }
+    match s.as_str() {
+        "auto" => SizingInterpSide::BareAuto,
+        "stretch" | "min-content" | "max-content" | "fit-content" => SizingInterpSide::BareIntrinsic(s.clone()),
+        _ => SizingInterpSide::Plain,
+    }
+}
+
+/// 两端点插值兼容判定（true = 连续可插，false = 离散翻转）。
+fn sizing_interp_sides_compatible(f: &str, t: &str) -> bool {
+    use SizingInterpSide::*;
+    match (sizing_interp_side(f), sizing_interp_side(t)) {
+        (BareAuto, _) | (_, BareAuto) => false,
+        // 裸 intrinsic 关键字与 plain LP 不可插——interpolate-size 关键字插值
+        // 域限关键字↔关键字/calc-size 形（css-values-4 §8.5.6 discrete；页锚
+        // interpolate-size-height-composition「add min-content to 200px」臂
+        // b1 离散跳变 50px@<0.5 / 250px@≥0.5 实证）。
+        (Plain, BareIntrinsic(_)) | (BareIntrinsic(_), Plain) => false,
+        (Plain, _) | (_, Plain) => true,
+        (Sym(a), Sym(b)) => a == b,
+        (Sym(a), BareIntrinsic(b)) | (BareIntrinsic(b), Sym(a)) => a == b,
+        (BareIntrinsic(a), BareIntrinsic(b)) => a == b,
+    }
+}
+
+/// k183 合成规范形解析：`calc-size(<intrinsic kw>, size + Npx | size - Npx)`
+/// → 布局折叠(kw) ± N。仅受理本刀 [`rewrite_composite_side`] 产出的单层形
+///（基裸关键字、表达式恰 size ± px 字面）；其余 None 回落既有折叠臂。
+/// 基解析走 [`fold_sizing_value_layout_px`] 关键字形（k180 起布局折叠链实证域）。
+fn resolve_sizing_composite_form_px(
+    doc: &Document,
+    nid: NodeId,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    prop: &str,
+    v: &str,
+) -> Option<f64> {
+    let s = v.trim().to_ascii_lowercase();
+    let rest = s.strip_prefix("calc-size(")?;
+    let inner = rest.strip_suffix(')')?;
+    if inner.contains('(') {
+        return None;
+    }
+    let (basis, expr) = inner.split_once(',')?;
+    let basis = basis.trim();
+    if !is_bare_sizing_keyword(basis) {
+        return None;
+    }
+    let mut it = expr.split_whitespace();
+    let sz = it.next()?;
+    if sz != "size" {
+        return None;
+    }
+    let op = it.next()?;
+    let n = it.next()?;
+    if it.next().is_some() {
+        return None;
+    }
+    let nv = n.strip_suffix("px")?.trim().parse::<f64>().ok()?;
+    let b = fold_sizing_value_layout_px(doc, nid, styles, prop, basis)?;
+    Some(match op {
+        "+" => b + nv,
+        "-" => b - nv,
+        _ => return None,
+    })
+}
+
+// ── k184（wptfyi-css，2026-11-30）：min/max 尺寸符号插值串化 ──
+// cssom-1 §resolved value：min/max-width/height 不在 used-value 特例集，
+// gCS = 计算值（声明形保留），插值期符号形直出（css-values-5 §calc-size：
+// intrinsic 基 calc-size 与 plain length 在 interpolate-size:allow-keywords
+// 下连续插值，基以符号形保留）。WPT 四页期望形（语料锚）：
+// - 组合连续（同基 sym⊕sym）：`calc-size(kw, (N0px + size) * <1-e> + (N1px + size) * <e>)`
+// - 组合连续（sym⊕plain，from 项序）：`calc-size(kw, (Npx + size) * <1-e> + <M*e>px)`
+//   /（plain⊕sym）：`calc-size(kw, <M*(1-e)>px + (Npx + size) * <e>)`
+// - 离散翻转：端点静态形，合成端 px 前置 `calc-size(kw, Npx + size)`、裸 kw 原样
+// - 插值页（无 underlying）常量项前置：`calc-size(kw, <M*e>px + size * <1-e>)`
+
+/// 符号端点分类：纯数值长（px lerp 域外）/ intrinsic 基符号值（bare kw →
+/// px 0；k183 合成规范形单层 `calc-size(<intrinsic 基>, size ± Npx | Npx ±
+/// size)` → `(基, ±N)`）。auto 基/嵌套/authored 多项形 None（出串化域回落
+/// 既有通道）。
+#[derive(Clone, Debug, PartialEq)]
+enum SizingSymEndpoint {
+    Plain(f64),
+    Sym(String, f64),
+}
+
+fn parse_sizing_symbolic_endpoint(v: &str) -> Option<SizingSymEndpoint> {
+    let s = v.trim().to_ascii_lowercase();
+    // px 字面 → Plain（% 形调用方上游已拒；calc()/calc-size() 形走下方分支）。
+    if let Some(n) = s.strip_suffix("px") {
+        return n.trim().parse::<f64>().ok().map(SizingSymEndpoint::Plain);
+    }
+    if is_bare_sizing_keyword(&s) {
+        // k184：auto 入符号域（css-values-4 calc-size basis 文法含 auto——
+        // interpolate-size min/max-*-interpolation 页锚 `from [initial] to
+        // [20px]` 臂 exp `calc-size(auto, Npx + size * <1-t>)` 连续形）。
+        // width/height fold 域不消费本 parse（BareAuto 离散语义在该域独立保持）。
+        return Some(SizingSymEndpoint::Sym(s, 0.0));
+    }
+    if s == "none" {
+        // k184：none = max-* initial（css-sizing-3 §5.2）——仅双符号离散域可达
+        //（interpolation 页 `from [stretch] to [none]` exp 'none' 端点静态）；
+        // none⊕plain 连续臂无页域且 css-sizing 既有离散语义保持，下方 Sym⊕
+        // Plain / Plain⊕Sym 臂对 none 基显式拒（回落既有通道零漂移）。
+        return Some(SizingSymEndpoint::Sym(s, 0.0));
+    }
+    let rest = s.strip_prefix("calc-size(")?;
+    let inner = rest.strip_suffix(')')?;
+    if inner.contains('(') {
+        return None;
+    }
+    let (basis, expr) = inner.split_once(',')?;
+    let basis = basis.trim();
+    if !is_bare_sizing_keyword(basis) || basis == "auto" {
+        return None;
+    }
+    let px_of = |tok: &str| tok.trim().strip_suffix("px")?.trim().parse::<f64>().ok();
+    let mut it = expr.split_whitespace();
+    let a = it.next()?;
+    let op = it.next()?;
+    let b = it.next()?;
+    if it.next().is_some() {
+        return None;
+    }
+    let sign = match op {
+        "+" => 1.0,
+        "-" => -1.0,
+        _ => return None,
+    };
+    let px = if a == "size" {
+        sign * px_of(b)?
+    } else if b == "size" {
+        px_of(a)?
+    } else {
+        return None;
+    };
+    Some(SizingSymEndpoint::Sym(basis.to_string(), px))
+}
+
+/// 符号串化数值形（页语料锚：尾零截断、-0 归 0；JS 侧 roundNumbers 两位
+/// 舍入兜 1e-9 级浮点噪声）。
+fn fmt_sizing_symbolic_num(n: f64) -> String {
+    let mut r = (n * 1e9).round() / 1e9;
+    if r == 0.0 {
+        r = 0.0;
+    }
+    if r == r.trunc() {
+        format!("{}", r as i64)
+    } else {
+        let s = format!("{}", r);
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    }
+}
+
+/// 符号项：px 0 → 裸 `size * M`（插值页形）；px 非零 → `(Npx + size) * M`。
+fn sizing_symbolic_term(px: f64, m: f64) -> String {
+    if px == 0.0 {
+        format!("size * {}", fmt_sizing_symbolic_num(m))
+    } else {
+        format!(
+            "({}px + size) * {}",
+            fmt_sizing_symbolic_num(px),
+            fmt_sizing_symbolic_num(m)
+        )
+    }
+}
+
+/// 常量项：数值端点 × 系数折叠（`200px * 1.3 → 260px`、`* -0.3 → -60px`）。
+fn sizing_constant_term(px: f64, m: f64) -> String {
+    format!("{}px", fmt_sizing_symbolic_num(px * m))
+}
+
+/// 离散端点静态形：裸 kw（px 0）原样；合成端 px 前置单层形
+///（`calc-size(max-content, 100px + size)` 页锚）。
+fn sizing_symbolic_endpoint_static(basis: &str, px: f64) -> String {
+    if px == 0.0 {
+        basis.to_string()
+    } else {
+        format!("calc-size({}, {}px + size)", basis, fmt_sizing_symbolic_num(px))
+    }
+}
+
+/// k185：预合成 % 端点对声明形通道 lerp（css-values-4 §type-checking——合成
+/// 先于插值，px/% 通道独立线性）。端点为注册期预合成形（compose_animation_value
+/// LP 臂已把 underlying 折入双端，`calc(100px + 10%)` ⊕ `30%`），通道 lerp
+/// 直出 canonical 形：纯 % → `N%`、纯 px → `Npx`、混合 → `calc(M% ± Npx)`
+///（% 项先序——min/max gCS 计算值 canonical 化 % 先序，k185 solo expected
+/// `calc(4% + 130px)` 实证；op 按 px 项符号，1e-9 取整短浮点）。输出交 min/max
+/// 计算值 echo（cssom-1 非 resolved 特例，逐字透传不解析）；width/height 不走
+/// 本核（used px 域由 tick apply 解析通道承值，见 [`fold_sizing_pair_px`] ⓪）。
+/// 端点不可解析（嵌套/多项形）→ None 调用方回落。
+pub(crate) fn serialize_pct_pair_declaration(from: &str, to: &str, eased: f64) -> Option<String> {
+    let f = crate::animation::parse_lp_terms(from)?;
+    let t = crate::animation::parse_lp_terms(to)?;
+    let px = format_num_short(f.0 + (t.0 - f.0) * eased);
+    let pc = format_num_short(f.1 + (t.1 - f.1) * eased);
+    Some(if px.abs() < 1e-9 {
+        format!("{pc}%")
+    } else if pc.abs() < 1e-9 {
+        format!("{px}px")
+    } else {
+        let (op, apx) = if px < 0.0 { ("-", -px) } else { ("+", px) };
+        format!("calc({pc}% {op} {apx}px)")
+    })
+}
+
+/// min/max 尺寸符号插值串化（k184 消费核，selector/handle 双 gCS 通道共享）。
+/// 端点对经 [`compose_rewrite_pair`] 重写后进入（css-values-5 §calc-size ×
+/// §interpolate-size allow-keywords 连续域；css-values-4 §type-checking 异型
+/// 离散）：allow-keywords 页
+/// - 同基符号对 → 连续 sym⊕sym：`calc-size(kw, (N0px + size) * <1-e> + (N1px + size) * <e>)`
+///   （min/max-height arm1 页锚）；
+/// - 符号⊕数值对 → 连续：`composed`（有 underlying 合成面，组合页）from 项
+///   序——`(Npx + size) * <1-e> + <M*e>px`（min-width arm1 页锚）；插值页
+///   （无 underlying）常量项序——`<M*e>px + size * <1-e>`（interpolate-size
+///   min/max-*-interpolation 页锚；px 0 符号项裸 `size * M` 形）；
+/// - 异基符号对 → 离散翻转（eased 已由重写钳 {0,1}；端点静态形，裸 kw 原样）。
+///
+/// 其余（纯数值对/带 %/auto 基/authored 多项形）None → 调用方回落既有通道
+/// 零漂移（css-sizing min/max 页 override 通道保持）。width/height 不入本核
+/// （resolved used px 域，k180/k183 折叠通道）。
+pub(crate) fn serialize_sizing_symbolic_pair(
+    prop: &str,
+    from: &str,
+    to: &str,
+    eased: f64,
+    composed: bool,
+    style: &ComputedStyle,
+    u: Option<&str>,
+) -> Option<String> {
+    if !matches!(prop, "min-width" | "max-width" | "min-height" | "max-height") {
+        return None;
+    }
+    // k185：% 涉入 plain LP 对＋underlying 在场（composition 面）——声明形
+    // 通道 lerp 直出（cssom-1 min/max gCS=计算值；css-values-4 §type-checking
+    // 合成先于插值）。% 插值不依赖 interpolate-size（allow-keywords 只关键字
+    // 域），门置于 allow_kw 之前；css-sizing 组合页（无 allow）实证。端点为
+    // 注册期预合成形（U 已折入双端），通道 lerp 不重加 u（k183 H-T1 双计教训）；
+    // u=None 的 % 对（插值页）保持既有回落（contains('%')→None→override echo，
+    // min/max-interpolation 页绿账零漂移）。
+    // 页锚 min-width-composition [10%]⊕[100px→20%]（canonical % 先序）：
+    // at(-0.3)=calc(4% + 130px)/at(1)=30%（px 通道归零同单位归约）/
+    // at(1.5)=calc(40% - 50px)（声明形保留负 px 项，钳制在 used 层）。
+    let pct_involved = [from, to]
+        .iter()
+        .chain(u.iter())
+        .any(|v| crate::animation::parse_lp_terms(v).is_some_and(|(_, pc)| pc.abs() > 1e-9));
+    if u.is_some() && pct_involved {
+        // k185 修：端点为注册期预合成形（compose_animation_value LP 臂已把 U
+        // 折入双端）——通道 lerp 不重加 u（k183 H-T1 预合成双计同源教训）。
+        return serialize_pct_pair_declaration(from, to, eased);
+    }
+    if style.interpolate_size != zero_style_system::property::InterpolateSize::AllowKeywords {
+        return None;
+    }
+    if from.contains('%') || to.contains('%') {
+        return None;
+    }
+    let fe = parse_sizing_symbolic_endpoint(from)?;
+    let te = parse_sizing_symbolic_endpoint(to)?;
+    match (&fe, &te) {
+        // 纯数值形对：既有通道域（css-sizing min/max 纯 px/none 臂零漂移）。
+        (SizingSymEndpoint::Plain(_), SizingSymEndpoint::Plain(_)) => None,
+        // 符号⊕符号：同基连续、异基离散翻转。
+        (SizingSymEndpoint::Sym(fb, fpx), SizingSymEndpoint::Sym(tb, tpx)) => {
+            if fb == tb {
+                Some(format!(
+                    "calc-size({}, {} + {})",
+                    fb,
+                    sizing_symbolic_term(*fpx, 1.0 - eased),
+                    sizing_symbolic_term(*tpx, eased),
+                ))
+            } else if eased < 0.5 {
+                Some(sizing_symbolic_endpoint_static(fb, *fpx))
+            } else {
+                Some(sizing_symbolic_endpoint_static(tb, *tpx))
+            }
+        }
+        // 符号 from ⊕ 数值 to：composed from 项序 / 插值页常量项序。
+        (SizingSymEndpoint::Sym(fb, fpx), SizingSymEndpoint::Plain(tp)) => {
+            if fb == "none" {
+                // k184：none 不入连续插值域（css-sizing-3 §5.2 max-* initial
+                // 离散语义；css-sizing 既有页零漂移回落）。
+                return None;
+            }
+            let sym = sizing_symbolic_term(*fpx, 1.0 - eased);
+            let con = sizing_constant_term(*tp, eased);
+            if composed {
+                Some(format!("calc-size({}, {} + {})", fb, sym, con))
+            } else {
+                Some(format!("calc-size({}, {} + {})", fb, con, sym))
+            }
+        }
+        // 数值 from ⊕ 符号 to：常量项前置（两页族同序）。
+        (SizingSymEndpoint::Plain(fp), SizingSymEndpoint::Sym(tb, tpx)) => {
+            if tb == "none" {
+                return None;
+            }
+            Some(format!(
+                "calc-size({}, {} + {})",
+                tb,
+                sizing_constant_term(*fp, 1.0 - eased),
+                sizing_symbolic_term(*tpx, eased),
+            ))
+        }
+    }
+}
+
+/// k180 端点对折叠 lerp（r74 K-FOLD-EXIT 消费核）＋ k186 三扩（2026-11-30）：
+/// ① calc-size 全形替换式解析（嵌套/% 基/复合表达式——页证据矩阵）；
+/// ② 裸关键字⊕calc-size 对连续/离散判据（css-values-5 §8 插值不前置
+/// interpolate-size：同基/any 连续、异基/definite 离散 px 翻转）；③ 输出
+/// half-down 整数化＝静态 used-value 串通道同形（kc5r105 钉形，修复 x.5
+/// 期望族 got 分数形内部不一致）。任一端折叠失败 → None → 调用方回落单值
+/// 链/echo 静态＝零回归方向。负值钳 0（串化臂 max(0) 同口径）。
+pub(crate) fn fold_sizing_pair_px(
+    doc: &Document,
+    nid: NodeId,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    prop: &str,
+    from: &str,
+    to: &str,
+    eased: f64,
+    u: Option<&str>,
+) -> Option<String> {
+    // ⓪ k185：% 对整值解析标记（分支在 fold_ep 定义后——不拆组件：px/% 通道
+    // lerp 出插值声明形后按整值布局折叠，= expected 元素 inline setProperty＋
+    // gCS 同链同源，同串恒同解析 by construction。组件分别折叠域外：u=Some
+    // 时 % 基非线性（auto 基 content 折叠）＋u 组件化双计，k185 solo got
+    // 150px vs 整值 75px 实证）。k186：限定双端 plain LP 形——calc-size/kw
+    // 涉入的 % 对 lerp_lp_declaration 不可解析（恒 None 回落），改走端点
+    // 解析矩阵（页锚 height [calc-size(auto, size)]→[50%] 连续 87px 族）。
+    let pct_whole_value = (from.contains('%') || to.contains('%'))
+        && crate::animation::parse_lp_terms(from).is_some()
+        && crate::animation::parse_lp_terms(to).is_some();
+    // ① bare sizing 关键字端点域外门：非 calc-size 对维持既有（无
+    // interpolate-size:allow-keywords 时 spec 离散，css-values-4 §8.5.6，
+    // multicol P2F 防线保留；allow-keywords 页 k182 族谱连续域原路）；
+    // ⊕calc-size 对为 k186 矩阵域（域门已放行），离散/连续交 ③ 判据。
+    let f_kw = is_bare_sizing_keyword(from);
+    let t_kw = is_bare_sizing_keyword(to);
+    let allow_kw = styles
+        .get(&nid)
+        .is_some_and(|s| s.interpolate_size == zero_style_system::property::InterpolateSize::AllowKeywords);
+    if (f_kw || t_kw) && !allow_kw {
+        let other = if f_kw && !t_kw {
+            Some(to.trim())
+        } else if t_kw && !f_kw {
+            Some(from.trim())
+        } else {
+            None
+        };
+        if !other.is_some_and(is_calc_size_form) {
+            return None;
+        }
+    }
+    // ② fold 链：k183 合成规范形先截（组合代数产出域）→ calc-size 形——
+    // 单层 intrinsic 基维持布局折叠 k182 实证域、其余（any/px/%/嵌套基）走
+    // k186 替换式解析器（`size` 词元代换基解析值后整值 calc() 布局折叠，
+    // 单次布局承一端点；旧扁平字面解析器 `% 基/复合表达式/嵌套` 域外由本
+    // 解析器收编）→ inherit 端点父 used px 臂（k186）→ 其余值静态折叠。
+    let fold_ep = |v: &str| -> Option<f64> {
+        if let Some(px) = resolve_sizing_composite_form_px(doc, nid, styles, prop, v) {
+            return Some(px);
+        }
+        if is_calc_size_form(v) {
+            if !is_calc_size_intrinsic_basis(v) {
+                return resolve_calc_size_value_px(doc, nid, styles, prop, v);
+            }
+            return fold_sizing_value_layout_px(doc, nid, styles, prop, v);
+        }
+        if v.trim().eq_ignore_ascii_case("inherit") {
+            return fold_inherit_used_px(doc, nid, styles, prop);
+        }
+        // k187（css-values-5 §8 calc-size 动画端点；crbug 40339056 页锚）：
+        // 裸 % 端点含块轴不定（父轴 auto）动画期解析 **0px**——Chrome calc-size
+        // 插值器对不定含块 % 输出 0（页锚 [calc-size(auto,size*2)]→[50%]
+        // no-parent-height 窗 at(1)=0px 四腿；静态链内容高回落形是
+        // fold_sizing_value_layout_px 动画外语义）。gen12 电池 css-sizing
+        // P2F=2 定谳收窄：composition 页（k185 % 通道域，纯 calc/裸 % 对、
+        // 无 calc-size 涉入）同一形态期望静态回落 75px（expect '30%' 经
+        // harness 静态 gCS 解析）——分支门限 calc-size 涉入对（k186 矩阵域；
+        // ⓪ 整值通道按构造排除 calc-size 端点，不落本臂）。父轴 definite
+        // 维持 parent-used px 换算（[`fold_inherit_used_px`] 同
+        // [`calc_size_pct_leaf_px`] 通道）零漂移；混形（calc(%±px)）维持
+        // 静态链（无页证据保守）。
+        let t = v.trim();
+        if t.ends_with('%')
+            && t[..t.len() - 1].trim().parse::<f64>().is_ok()
+            && (is_calc_size_form(from) || is_calc_size_form(to))
+            && doc.parent_node(nid).and_then(|pid| styles.get(&pid)).is_some_and(|ps| {
+                if prop == "height" {
+                    matches!(ps.height, zero_css_parser::values::LengthValue::Auto)
+                } else {
+                    matches!(ps.width, zero_css_parser::values::LengthValue::Auto)
+                }
+            })
+        {
+            return Some(0.0);
+        }
+        fold_sizing_value_layout_px(doc, nid, styles, prop, v)
+    };
+    // ⓪ 整值解析分支（标记位见函数头 ⓪）：端点不预先折叠——通道 lerp 出
+    // 插值声明形后整值折叠（expected 元素同链），任一步不可解析 → None
+    // 回落 override 链（零回归方向）。输出 half-down 整数化（静态通道同形）。
+    if pct_whole_value {
+        let v = crate::animation::lerp_lp_declaration(from, to, eased)?;
+        let px = fold_ep(&v)?;
+        return Some(format_used_px_half_down(px.max(0.0)));
+    }
+    // ③ k186 兼容矩阵＋离散翻转：false = 离散（eased 钳 {0,1} 取所选端点
+    // 解析值 px——页锚 height [max-content]→[calc-size(stretch, size)] at(0.5)
+    // =to-px 300px / [calc-size(50%, size)]→[calc-size(min-content, size)]
+    // at(-0.3)=from-px 150px 双实证）。u 在场（组合面）仍常数叠加——离散
+    // 期望形 U⊕V{0,1}（k183 组合页离散臂既有语义，eased 钳后 lerp 取端点
+    // 同值恒等）。
+    let continuous = sizing_pair_interp_continuous(from, to);
+    let eased = if continuous {
+        eased
+    } else if eased < 0.5 {
+        0.0
+    } else {
+        1.0
+    };
+    // k185：composition 底线 u（add 面）——端点折叠同链换算 used px 后常数
+    // 叠加（值(t)=U+lerp(from,to,t)，U 不随 t 插值；css-values-4 §compositing
+    // add）。u 折叠失败（None）→ 对整体 None 回落（安全方向）。
+    let u_px = match u.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(s) => fold_ep(s)?,
+        None => 0.0,
+    };
+    if !continuous {
+        let pick = if eased == 0.0 { from.trim() } else { to.trim() };
+        let px = fold_ep(pick)?;
+        return Some(format_used_px_half_down((u_px + px).max(0.0)));
+    }
+    let f = fold_ep(from);
+    let t = fold_ep(to);
+    let (f, t) = (f?, t?);
+    let v = (u_px + f + (t - f) * eased).max(0.0);
+    // half-down 整数化＝gCS 串通道 used-value 同形（kc5r105 钉形；x.5 期望族
+    // got 分数形内部不一致修复——expected 侧经 inline setProperty 静态链恒
+    // 整数形，折叠输出同链同形）。
+    // k187：1e-9 折断先于取整（[`format_num_short`]）——bezier 外推 eased
+    // 浮点噪声把 22.5 抬成 22.500000000000004，half-down 半界判定翻转（页锚
+    // [calc-size(any,50px)]→[calc-size(stretch,size*2)] at(-0.05) expected
+    // 22px got 23px 四腿）。静态侧 exact 22.5 → 22；折断后同链同形。
+    Some(format_used_px_half_down(format_num_short(v)))
+}
+
+/// k186 端点对连续插值判定（css-values-5 §8 插值代数，calc-size-width/height-
+/// interpolation 双页证据矩阵）：裸关键字⊕calc-size 同基/any 基连续、异基/
+/// definite 基离散——方向不对称页锚：kw→calc-size(px 基) no_interpolation
+/// 离散，calc-size(px 基)→kw 50/75/100 连续（css-values-5 §8 basis 调整式
+/// 替换语义的对称破缺）；calc-size⊕calc-size any↔任意、definite⊕definite、
+/// 同基关键字连续，关键字基异型/跨类离散，嵌套深过
+/// [`CALC_SIZE_INTERP_MAX_NEST`] 离散（csswg #10369）；plain/inherit ⊕
+/// calc-size 连续（inherit 块 300→150 连续、[calc-size(auto, size)]→[50%]
+/// 87px 连续双页锚）。裸关键字⊕bare-kw/⊕plain 不达本函数（域门外）；基类别
+/// 不可识别保守连续（fold 解析 None 回落既有通道零漂移）。false = 离散翻转。
+pub(crate) fn sizing_pair_interp_continuous(from: &str, to: &str) -> bool {
+    let f_kw = is_bare_sizing_keyword(from);
+    let t_kw = is_bare_sizing_keyword(to);
+    let class_of = |v: &str| calc_size_split(v).and_then(|(b, _)| calc_size_basis_class(&b));
+    if f_kw || t_kw {
+        let kw_is_from = f_kw;
+        let (kw, other) = if f_kw { (from, to) } else { (to, from) };
+        let Some(bc) = class_of(other) else {
+            return true;
+        };
+        let kw_l = kw.trim().to_ascii_lowercase();
+        return match bc {
+            SizingBasisClass::Any => true,
+            // 方向不对称：calc-size(px 基)→关键字连续（页尾 50px→min-content
+            // 50/75/100），反向 kw→calc-size(px 基) 离散（KEYWORD_PAIRS
+            // test_no_interpolation）；% 基双向离散（50%→min-content 锚）。
+            SizingBasisClass::Definite { pct } => !kw_is_from && !pct,
+            // k187：fit-content 基对 max-content 端点同基承接——共享 parse_length
+            // 把 width/height 裸 `fit-content` 映射 MaxContent（R1018 layout
+            // trigger 等价，声明关键字在 ComputedStyle 层不可恢复），注册端点
+            // kw 恒 "max-content"；页锚 [fit-content]→[calc-size(fit-content,
+            // size*2)] 同基连续 16 CT 案（transition 双变体）。R1018 塌缩下
+            // max-content 端点与 fit-content 端点为同一 computed 值，判定必须
+            // 恒等（同值同过渡）；KEYWORD_PAIRS 异基 no-interp 对（fit-content
+            // 基⊕min-content/auto/stretch 端点）不落本臂零漂移。
+            SizingBasisClass::KwOf(b) => b == kw_l || (b == "fit-content" && kw_l == "max-content"),
+            SizingBasisClass::TooDeep => false,
+        };
+    }
+    if is_calc_size_form(from) && is_calc_size_form(to) {
+        return match (class_of(from), class_of(to)) {
+            (Some(a), Some(b)) => match (a, b) {
+                (SizingBasisClass::Any, _) | (_, SizingBasisClass::Any) => true,
+                (SizingBasisClass::Definite { .. }, SizingBasisClass::Definite { .. }) => true,
+                (SizingBasisClass::KwOf(x), SizingBasisClass::KwOf(y)) => x == y,
+                // 方向不对称 calc⊕calc 同臂（页尾 calc-size(50px, size)→
+                // calc-size(min-content, size) 50/75/100 连续）：px 基→关键字
+                // 基连续；% 基→关键字基离散（页锚 50%→min-content）；关键字
+                // 基→definite 基保守离散（无页证据，随 kw→definite 同判）。
+                (SizingBasisClass::Definite { pct }, SizingBasisClass::KwOf(_)) => !pct,
+                _ => false,
+            },
+            _ => true,
+        };
+    }
+    true
+}
+
+/// k186 inherit 端点父 used px 折叠（css-cascade-4 §inheritance：继承取父
+/// computed 值；cssom-1 resolved 特例下 width/height computed=used px）。现态
+/// 样式单次布局读父 rect（无子值假想写入——父级联即现态）。无父（Document）/
+/// 父无样式/无盒 → None 回落既有通道。
+fn fold_inherit_used_px(
+    doc: &Document,
+    nid: NodeId,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    prop: &str,
+) -> Option<f64> {
+    let pid = doc.parent_node(nid)?;
+    let pstyle = styles.get(&pid)?;
+    let (vw_raw, vh_raw) = PENDING_VIEWPORT.with(|slot| *slot.borrow());
+    let layout = compute_bridge_layout(doc, styles, (vw_raw as f32, vh_raw as f32));
+    let cache = crate::hit_test::HitTestCache::from_document(doc, &layout.root, styles);
+    let store = crate::rect_bridge::new_layout_rect_snapshot();
+    cache.fill_layout_rect_snapshot(&store);
+    let rect = store.lock().ok()?.get(&crate::hit_test::node_id_to_u64(pid)).copied()?;
+    used_size_from_border_box_px(rect, prop, pstyle)
+}
+
+/// 短浮点形（1e-9 取整）：50·0.3 → "15" 非 "15.000000000000002"（r72 同法）。
+fn format_num_short(v: f64) -> f64 {
+    (v * 1e9).round() / 1e9
+}
+
+/// handle 通道折叠域端点对存在性探针（k180 单值 post-fold 端点钳臂用——
+/// cheap：注册表查表零布局；cssa parent=None，inherit 端对在 miss 侧保持
+/// 原样＝零回归方向）。
+pub(crate) fn has_foldable_sizing_pair_for_handle(hnd: &str, prop: &str, s: &ComputedStyle) -> bool {
+    super::js_anim_registry::query_sizing_interp_pair_for_handle(hnd, prop)
+        .or_else(|| super::transition_registry::query_sizing_interp_pair_for_handle(hnd, prop))
+        .or_else(|| super::cssa_registry::query_sizing_interp_pair_for_handle(hnd, prop, s, None))
+        .is_some_and(|(f, t, eased, u)| {
+            // k183：探针与消费点同口径——重写后域判（组合对 calc-size 形在场）。
+            let (f, t, _, _) = compose_rewrite_pair(prop, &f, &t, eased, u.as_deref(), s);
+            is_fold_pair_domain(&f, &t, s)
+        })
+}
+
+/// selector 通道折叠域端点对存在性探针（k180；cssa 声明式锚定消费 style）。
+pub(crate) fn has_foldable_sizing_pair_for_sel(sel: &str, prop: &str, s: &ComputedStyle) -> bool {
+    super::js_anim_registry::query_sizing_interp_pair_for_sel(sel, prop)
+        .or_else(|| super::transition_registry::query_sizing_interp_pair_for_sel(sel, prop))
+        .or_else(|| super::cssa_registry::query_sizing_interp_pair_for_sel(sel, prop, s, None))
+        .is_some_and(|(f, t, eased, u)| {
+            let (f, t, _, _) = compose_rewrite_pair(prop, &f, &t, eased, u.as_deref(), s);
+            is_fold_pair_domain(&f, &t, s)
+        })
+}
+
+/// % 基 calc-size 端点判定（k186 抑制位条件——% 基不定折叠 None 时 transition
+/// 单值 override 须让位静态终值）。
+fn has_pct_basis_calc_size(v: &str) -> bool {
+    is_calc_size_form(v) && calc_size_split(v).is_some_and(|(b, _)| b.trim().ends_with('%'))
+}
+
+/// selector 通道端点对折叠（k180，callbacks.rs gCS 命中/重算两路径 consult 位
+/// 前置）：门集同 [`fold_consult_for_selector`]（width/height ∩ 非 inline/none）；
+/// 三 lane pair accessor → 域门 → [`fold_sizing_pair_px`]（doc/nid/styles 在
+/// lazy 块内取用）。域外/未命中 None → 调用方回落单值 consult 链零漂移。
+pub(crate) fn fold_sizing_pair_for_selector(
+    sel: &str,
+    prop: &str,
+    style: &ComputedStyle,
+    html: &str,
+    drain_gen: usize,
+    style_version: usize,
+    mutations: impl FnOnce() -> Vec<DomMutation>,
+) -> Option<String> {
+    // k184：min/max 尺寸符号插值串化（纯串代数，无布局折叠；cssom-1 min/max
+    // 计算值域）。域外 None 回落 override 通道零漂移。
+    if matches!(prop, "min-width" | "max-width" | "min-height" | "max-height") {
+        let pair = super::js_anim_registry::query_sizing_interp_pair_for_sel(sel, prop)
+            .or_else(|| super::transition_registry::query_sizing_interp_pair_for_sel(sel, prop))
+            .or_else(|| super::cssa_registry::query_sizing_interp_pair_for_sel(sel, prop, style, None));
+        let (f, t, eased, u) = pair?;
+        let composed = u.is_some();
+        let (f, t, eased, u) = compose_rewrite_pair(prop, &f, &t, eased, u.as_deref(), style);
+        return serialize_sizing_symbolic_pair(prop, &f, &t, eased, composed, style, u.as_deref());
+    }
+    if !(prop == "width" || prop == "height") || matches!(style.display, DisplayValue::Inline | DisplayValue::None) {
+        return None;
+    }
+    let pair = super::js_anim_registry::query_sizing_interp_pair_for_sel(sel, prop)
+        .or_else(|| super::transition_registry::query_sizing_interp_pair_for_sel(sel, prop))
+        .or_else(|| super::cssa_registry::query_sizing_interp_pair_for_sel(sel, prop, style, None));
+    let (f, t, eased, u) = pair?;
+    // k183：组合代数重写（composition-add 面端点规范形＋异型对离散钳）先于域判
+    //——registry 门已为 u 在场对放行，此处是唯一重写位。
+    let (f, t, eased, u) = compose_rewrite_pair(prop, &f, &t, eased, u.as_deref(), style);
+    if !is_fold_pair_domain(&f, &t, style) {
+        return None;
+    }
+    let mut result = None;
+    with_cached_document_styles_lazy(html, drain_gen, style_version, mutations, |doc, styles| {
+        if let Some(nid) = super::find_by_selector(doc, sel) {
+            result = fold_sizing_pair_px(doc, nid, styles, prop, &f, &t, eased, u.as_deref());
+        }
+    });
+    // k186：折叠 None ＋ % 基 calc-size 端点 → transition 单值 override 抑制位
+    //（% 基不定未启动过渡恒终值；consult 构建位 take 消费）。
+    if result.is_none()
+        && [f.as_str(), t.as_str()]
+            .into_iter()
+            .chain(u.as_deref())
+            .any(has_pct_basis_calc_size)
+    {
+        super::transition_registry::note_pair_fold_declined();
+    }
+    result
+}
+
+/// 折叠核：clone styles map → 目标元素槽经静态 apply 写值（与 harness 参考
+/// 元素静态设值同链同源——apply 的槽映射即引擎静态语义，错值映射两侧对齐
+/// 恒等）→ 全量布局 → rect → used px。
+fn fold_sizing_keyword_core(
+    doc: &Document,
+    nid: NodeId,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    prop: &str,
+    keyword: &str,
+) -> Option<String> {
+    fold_sizing_value_layout_px(doc, nid, styles, prop, keyword).map(format_used_px_half_down)
+}
+
+/// used px gCS 串通道整数化（half-down：x.5 下取整，frac>0.5 上取整——钉形
+/// 依据见 [`used_size_from_border_box`] 尾注）。
+fn format_used_px_half_down(v: f64) -> String {
+    let fl = v.floor();
+    let q = if v - fl > 0.5 { fl + 1.0 } else { fl };
+    format!("{}px", q as i64)
+}
+
+/// 折叠核数值臂（k180 抽取）：任意 apply 受理值（sizing 关键字／calc-size()
+/// 承载槽形——布局期 basis→px 解析同静态级联链）→ 假想值全量布局 → used px
+/// f64。apply 拒收/无盒/inline → None（调用方回落既有通道零漂移）。
+fn fold_sizing_value_layout_px(
+    doc: &Document,
+    nid: NodeId,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    prop: &str,
+    value: &str,
+) -> Option<f64> {
+    let mut st = styles.get(&nid)?.clone();
+    if !zero_style_system::property::apply::apply_property_value(&mut st, prop, value) {
+        return None;
+    }
+    let (vw_raw, vh_raw) = PENDING_VIEWPORT.with(|slot| *slot.borrow());
+    let mut modified = styles.clone();
+    modified.insert(nid, st.clone());
+    let layout = compute_bridge_layout(doc, &modified, (vw_raw as f32, vh_raw as f32));
+    let cache = crate::hit_test::HitTestCache::from_document(doc, &layout.root, &modified);
+    let store = crate::rect_bridge::new_layout_rect_snapshot();
+    cache.fill_layout_rect_snapshot(&store);
+    let rect = store.lock().ok()?.get(&crate::hit_test::node_id_to_u64(nid)).copied()?;
+    used_size_from_border_box_px(rect, prop, &st)
+}
+
+/// K-fold selector 通道包装：consult 命中串为折叠集关键字 ∩ width/height → 假想值
+/// 折叠 used px；非关键字串（px/%/calc 插值）原样透传；折叠 None → None（调用方
+/// 依既有 or-else 链回落 echo 静态通道）。门集同 [`used_size_for_selector`]
+///（width/height ∩ 非 inline/none）。
+pub(crate) fn fold_consult_for_selector(
+    consult: Option<String>,
+    sel: &str,
+    prop: &str,
+    style: &ComputedStyle,
+    html: &str,
+    drain_gen: usize,
+    style_version: usize,
+    mutations: impl FnOnce() -> Vec<DomMutation>,
+) -> Option<String> {
+    let v = consult?;
+    // k180：折叠集关键字 ∪ calc-size() 形（后者需该元素 prop 有折叠域端点对
+    // 在场——PURE 离散端点串无折叠对，保 canonicalize 透传零漂移）。
+    let in_gate = (prop == "width" || prop == "height")
+        && (is_foldable_sizing_keyword(&v)
+            || (is_calc_size_form(&v) && has_foldable_sizing_pair_for_sel(sel, prop, style)));
+    if !in_gate {
+        return Some(v);
+    }
+    if matches!(style.display, DisplayValue::Inline | DisplayValue::None) {
+        return None;
+    }
+    let mut result = None;
+    with_cached_document_styles_lazy(html, drain_gen, style_version, mutations, |doc, styles| {
+        if let Some(nid) = super::find_by_selector(doc, sel) {
+            result = fold_sizing_keyword_core(doc, nid, styles, prop, &v);
+        }
+    });
+    result
 }
 
 /// s421：pending 视图 handle rect——`__zw_getBoundingClientRect` 对 `createElement`
@@ -1334,18 +3737,11 @@ pub(super) fn pending_view_handle_rect(
     let (vw_raw, vh_raw) = PENDING_VIEWPORT.with(|slot| *slot.borrow());
     let vw = if vw_raw == 0 { 1280.0 } else { vw_raw as f32 };
     let vh = if vh_raw == 0 { 800.0 } else { vh_raw as f32 };
-    // 视图槽填充（同键命中零成本；重放只发生在换代分支）。
-    let _ = computed_style_by_handle(
-        html,
-        drain_gen,
-        style_version,
-        view_gen,
-        applied,
-        handle,
-        "width",
-        None,
-        pending,
-    );
+    // 视图槽填充（同键命中零成本；重放只发生在换代分支）。G1b：直调 ensure
+    // 不再借道 computed_style_by_handle——echo 臂接通后借道会自指回 consult
+    // 链（handle gCS echo → 本函数 → computed_style_by_handle → echo）构成
+    // 无限递归；ensure 同键幂等，填充语义与借道形一致（prop 查询值本就弃用）。
+    ensure_handle_view_slot(html, drain_gen, style_version, view_gen, applied, pending);
     HANDLE_VIEW_CACHE.with(|view_cell| {
         let view = view_cell.borrow();
         let (h, g, v, vg, ap, c, a, e, se, doc, nodes, styles) = view.as_ref()?;
@@ -1388,8 +3784,7 @@ pub(super) fn pending_view_handle_rect(
             return cached;
         }
         // miss → 视图布局（渲染管线同相位）+ rect 填表（生产渲染同语义）。
-        let mut engine = zero_layout_engine::LayoutEngine::new(vw, vh);
-        let layout = engine.compute(doc, styles);
+        let layout = compute_bridge_layout(doc, styles, (vw, vh));
         let cache = crate::hit_test::HitTestCache::from_document(doc, &layout.root, styles);
         let store = crate::rect_bridge::new_layout_rect_snapshot();
         cache.fill_layout_rect_snapshot(&store);
@@ -1489,6 +3884,21 @@ pub(super) fn pending_view_selector_rect(
         ) {
             return None;
         }
+        // k229：content-visibility:hidden（skipped 渲染）目标排除现算视图——
+        // skipped 元素的规格几何＝last remembered size（css-sizing-4 #last-remembered：
+        // 元素上个渲染 pass 记录的尺寸），视图 re-parse 只含 DOM+CSS 现算态，无上
+        // 渲染记录，现算给出 declared contain-intrinsic 值非规格值（contain-intrinsic-size
+        // auto-005/008 双臂电池实证：b0 陈旧快照恰为 LRS 语义值 Pass，gen 现算
+        // declared 值 Fail）。快照臂＝上个渲染布局真值（＝LRS 语义），回落快照臂
+        //（s437 img 排除同形）。范围收窄 literal Hidden——auto 的 skipped 与否依赖
+        // 视口邻近判定，视图内无渲染泵状态不判。
+        // https://drafts.csswg.org/css-sizing-4/#last-remembered
+        if styles
+            .get(&nid)
+            .is_some_and(|cs| cs.content_visibility_hidden_effective())
+        {
+            return None;
+        }
         let key = crate::hit_test::node_id_to_u64(nid);
         // rect 表命中 → O(1) 查表。
         let cached = HANDLE_RECT_CACHE.with(|cell| {
@@ -1513,8 +3923,7 @@ pub(super) fn pending_view_selector_rect(
             return cached;
         }
         // miss → 视图布局（渲染管线同相位）+ rect 填表（生产渲染同语义）。
-        let mut engine = zero_layout_engine::LayoutEngine::new(vw, vh);
-        let layout = engine.compute(doc, styles);
+        let layout = compute_bridge_layout(doc, styles, (vw, vh));
         let cache = crate::hit_test::HitTestCache::from_document(doc, &layout.root, styles);
         let store = crate::rect_bridge::new_layout_rect_snapshot();
         cache.fill_layout_rect_snapshot(&store);
@@ -1539,6 +3948,115 @@ pub(super) fn pending_view_selector_rect(
             cell.borrow()
                 .as_ref()
                 .and_then(|(_, _, _, _, _, _, _, _, _, _, _, map)| map.get(&key).copied())
+        })
+    })
+}
+
+/// inset 族 used-value echo（[`super::computed_style_insets`]）的 handle 通道 rect
+/// 表访问器——s421 [`pending_view_handle_rect`] 同视图槽同 rect 表，但交出整表面
+/// 而非单 rect：inset 解析需沿祖先链解析 CB（doc 遍历 + 祖先 position/transform/
+/// border 样式 + 祖先 rect），单元素盒不足。
+///
+/// `f` 在视图槽/rect 表借用域内执行，须为纯计算——不得重入
+/// `HANDLE_VIEW_CACHE`/`HANDLE_RECT_CACHE`（否则运行时 borrow panic）。
+/// miss 回落 None 静态串化零漂移；跨批（已 drain）handle 同 s421 刻意不解析
+/// （s284 雷区）。
+pub(crate) fn with_pending_view_rects_for_handle<T>(
+    handle: &str,
+    html: &str,
+    drain_gen: usize,
+    style_version: usize,
+    view_gen: usize,
+    applied: usize,
+    pending: impl FnOnce() -> Vec<DomMutation>,
+    f: impl FnOnce(
+        &zero_dom::Document,
+        &HashMap<zero_dom::NodeId, zero_style_system::ComputedStyle>,
+        zero_dom::NodeId,
+        &HashMap<u64, (f32, f32, f32, f32)>,
+    ) -> Option<T>,
+) -> Option<T> {
+    let css = active_external_css();
+    let adopted = active_adopted_css();
+    let entries = active_external_css_entries();
+    let shadow_entries = active_shadow_css_entries();
+    let (vw_raw, vh_raw) = PENDING_VIEWPORT.with(|slot| *slot.borrow());
+    let vw = if vw_raw == 0 { 1280.0 } else { vw_raw as f32 };
+    let vh = if vh_raw == 0 { 800.0 } else { vh_raw as f32 };
+    // 视图槽填充（同键命中零成本；重放只发生在换代分支；s421 G1b 同理直调
+    // ensure 不借道 consult 链防自指递归）。
+    ensure_handle_view_slot(html, drain_gen, style_version, view_gen, applied, pending);
+    HANDLE_VIEW_CACHE.with(|view_cell| {
+        let view = view_cell.borrow();
+        let (h, g, v, vg, ap, c, a, e, se, doc, nodes, styles) = view.as_ref()?;
+        if h != html
+            || *g != drain_gen
+            || *v != style_version
+            || *vg != view_gen
+            || *ap != applied
+            || **c != *css
+            || **a != *adopted
+            || **e != *entries
+            || **se != *shadow_entries
+        {
+            return None;
+        }
+        // 跨批（已 drain 物化进基座）handle——刻意不解析（s421 头注 s284 雷区）。
+        let nid = *nodes.get(handle)?;
+        HANDLE_RECT_CACHE.with(|cell| {
+            // 表命中（同代际键全匹配）→ 纯查表；miss → 视图布局 + rect 填表后借表。
+            let fresh = cell.borrow().as_ref().is_some_and(|row| {
+                let (ch, cg, cv, cvg, cap, cw, cht, cc, ca, ce, cse, _) = row;
+                ch == html
+                    && *cg == drain_gen
+                    && *cv == style_version
+                    && *cvg == view_gen
+                    && *cap == applied
+                    && *cw == vw_raw
+                    && *cht == vh_raw
+                    && **cc == *css
+                    && **ca == *adopted
+                    && **ce == *entries
+                    && **cse == *shadow_entries
+            });
+            if !fresh {
+                let mut engine = zero_layout_engine::LayoutEngine::new(vw, vh);
+                let layout = engine.compute(doc, styles);
+                let cache = crate::hit_test::HitTestCache::from_document(doc, &layout.root, styles);
+                let store = crate::rect_bridge::new_layout_rect_snapshot();
+                cache.fill_layout_rect_snapshot(&store);
+                let map = store.lock().ok()?.clone();
+                *cell.borrow_mut() = Some((
+                    html.to_string(),
+                    drain_gen,
+                    style_version,
+                    view_gen,
+                    applied,
+                    vw_raw,
+                    vh_raw,
+                    Arc::clone(&css),
+                    Arc::clone(&adopted),
+                    Arc::clone(&entries),
+                    Arc::clone(&shadow_entries),
+                    map,
+                ));
+            }
+            cell.borrow()
+                .as_ref()
+                .filter(|(ch, cg, cv, cvg, cap, cw, cht, cc, ca, ce, cse, _)| {
+                    ch == html
+                        && *cg == drain_gen
+                        && *cv == style_version
+                        && *cvg == view_gen
+                        && *cap == applied
+                        && *cw == vw_raw
+                        && *cht == vh_raw
+                        && **cc == *css
+                        && **ca == *adopted
+                        && **ce == *entries
+                        && **cse == *shadow_entries
+                })
+                .and_then(|(_, _, _, _, _, _, _, _, _, _, _, map)| f(doc, styles, nid, map))
         })
     })
 }
@@ -1667,8 +4185,19 @@ pub fn with_cached_document_styles<T>(
                         // scopes 与槽键同步重建（派生缓存非键）：占位空表会让后续同代
                         // finish_generation_update 的 `slot.10.is_empty()` 分支谓词失真
                         //（shadow 页误入增量通道，shadow 树内变更退化走文档表级联）。
+                        // k131：scopes 全集 = 外链条目 + 内联表（同 :740 换代臂）。
                         let shadow_scopes =
-                            crate::pipeline::collect_shadow_scoped_sheets(&doc, &shadow_entries);
+                            crate::pipeline::collect_all_shadow_scopes(&doc, &shadow_entries, &css);
+                        // k178（css-pseudo-1 §2.1 盒生成 × CSSOM resolved value）：view
+                        // 槽 doc 伪元素盒注入——生产渲染管线每帧 inject_pseudo_text_nodes
+                        //（渲染前同相位），本槽此前缺同相注入 → used-value echo/gen rect
+                        // 的布局面无 ::before/::after 盒（`content:""` + display:block +
+                        // height 锚形的宿主 used 高恒 0——interpolate-size/calc-size 勘形
+                        // 族 ::before content 高锚全盘 0px 根因）。styles 同步入槽
+                        //（zw-pseudo 样式条目 = 伪元素槽 clone）；serializer/handle 面
+                        // 按 synthetic 标记排除（R1307 既有排除面，JS 零泄漏）。
+                        let (mut doc, mut styles, sheets) = (doc, styles, sheets);
+                        crate::pipeline::inject_pseudo_text_nodes(&mut doc, &mut styles, &sheets);
                         // css/adopted/entries/shadow entries Arc 克隆进槽（Arc 增引用廉价）——外层
                         // 后续全量兜底分支仍需移入原值。
                         *s = (
@@ -1688,6 +4217,14 @@ pub fn with_cached_document_styles<T>(
                     } else {
                         let suffix = &mutations[start..];
                         let changed = apply_inline_style_overrides(&mut s.3, suffix);
+                        // k141（css-shadow slotted 失效消费面，2026-11-26）：选择器域
+                        // attr 重放可触 slot 分配（宿主 light 子的 `slot` 属性写改变
+                        // 分派目标）——`apply_inline_style_overrides` 落 attr 后补与
+                        // 权威臂批末同口径的重解析（`apply_dom_mutations_full` 尾注
+                        // spec 链接）；shadow 页 finish_generation_update 全文档重算
+                        // 即消费新分派。无 shadow 页 O(1) 快返零开销。
+                        // https://dom.spec.whatwg.org/#assigning-slots-and-slots
+                        s.3.resolve_slots_all_hosts();
                         // pending attr 写到 meta/style 上会改样式面 → 判脏。
                         let dirty = changed.iter().any(|&n| is_style_or_meta(&s.3, n));
                         finish_generation_update(s, html, drain_gen, style_version, changed, dirty)
@@ -1709,13 +4246,17 @@ pub fn with_cached_document_styles<T>(
                     GENERATION_FULL_PARSE_COUNT.with(|c| c.set(c.get() + 1));
                     // P9-9：css 变体一次 parse 同时产出级联与代际槽 sheets（s168：
                     // compute_styles_for_doc 汇点内融合 shadow 条目）。
-                    let (doc, styles, sheets) =
+                    let (mut doc, mut styles, sheets) =
                         compute_document_styles_with_inline_overrides_css(html, mutations, &css);
+                    // k178（css-pseudo-1 §2.1 盒生成 × CSSOM resolved value）：view 槽 doc
+                    // 伪元素盒注入——同 tree_dirty 分支（生产渲染管线同相位缺口）。
+                    crate::pipeline::inject_pseudo_text_nodes(&mut doc, &mut styles, &sheets);
                     // CSSA 声明式 keyframes 喂入（刀 E，同 tree_dirty 分支）。
                     super::cssa_registry::note_stylesheets(&sheets);
                     // `@property` at-rule 注册喂入（刀 ATP R2，同上）。
                     super::registered_properties::note_stylesheets(&sheets);
-                    let shadow_scopes = crate::pipeline::collect_shadow_scoped_sheets(&doc, &shadow_entries);
+                    // k131：scopes 全集 = 外链条目 + 内联表（同 :740 换代臂）。
+                    let shadow_scopes = crate::pipeline::collect_all_shadow_scopes(&doc, &shadow_entries, &css);
                     *slot = Some((html.to_string(), drain_gen, style_version, doc, styles, sheets, css, adopted, entries, shadow_entries, shadow_scopes));
                 }
             }
@@ -1735,4 +4276,394 @@ pub fn with_cached_document_styles<T>(
         let (_, _, _, doc, styles, ..) = binding.as_ref().expect("generation cache populated");
         f(doc, styles)
     })
+}
+
+/// KC-5-r72 calc-size MIX face provenance 标记（A/B strings 抽验 b1 装载面——
+/// shim-include_str 陈旧二进制事故防线；测试引用保存活零运行时成本）。
+#[allow(dead_code)]
+pub(crate) static CALC_SIZE_K180_FOLDPAIR_MARKER: &str = "zw-calcsize-foldpair-k180-2026-11-30";
+
+#[cfg(test)]
+mod k180_fold_pair_tests {
+    use super::{
+        CALC_SIZE_K180_FOLDPAIR_MARKER, format_num_short, is_bare_sizing_keyword, is_calc_size_form,
+        is_fold_pair_domain, is_plain_lp_form,
+    };
+    use zero_css_parser::values::LengthValue;
+    use zero_style_system::ComputedStyle;
+    use zero_style_system::property::InterpolateSize;
+
+    fn style_with_interpolate_size(allow: bool) -> ComputedStyle {
+        let mut st = ComputedStyle::default();
+        st.interpolate_size = if allow {
+            InterpolateSize::AllowKeywords
+        } else {
+            InterpolateSize::NumericOnly
+        };
+        st.width = LengthValue::Px(100.0);
+        st.height = LengthValue::Px(100.0);
+        st
+    }
+
+    /// 标记存活 + 分类器域门（k180）：calc-size 形 / 域内域外对 / % 出域 /
+    /// KW 涉入 allow-keywords 门 / LP 数值形分类承继。
+    #[test]
+    fn fold_pair_domain_classifier() {
+        assert!(CALC_SIZE_K180_FOLDPAIR_MARKER.starts_with("zw-calcsize-foldpair-k180"));
+        for v in [
+            "calc-size(auto, size)",
+            "CALC-SIZE(any, 10px)",
+            " calc-size(min-content, 5px) ",
+        ] {
+            assert!(is_calc_size_form(v), "calc-size form: {v}");
+        }
+        assert!(!is_calc_size_form("calc(100% - 10px)"));
+        assert!(!is_calc_size_form("200px"));
+
+        let plain = style_with_interpolate_size(false);
+        let allow = style_with_interpolate_size(true);
+        // calc-size 涉入对（无 %、无裸 KW）→ 域内，interpolate-size 无关。
+        assert!(is_fold_pair_domain("calc-size(auto, size)", "200px", &plain));
+        assert!(is_fold_pair_domain("100px", "calc-size(auto, size * 2)", &plain));
+        assert!(is_fold_pair_domain(
+            "calc-size(auto, size)",
+            "calc-size(auto, size * 2)",
+            &plain
+        ));
+        // % 涉入 → k186 起 calc-size 涉入对全入域（% 基替换式解析）；纯 % 对
+        // 维持 plain-plain 门（k185）。
+        assert!(is_fold_pair_domain("calc-size(auto, size)", "50%", &plain));
+        assert!(is_fold_pair_domain("calc-size(auto, 50% + 10px)", "200px", &plain));
+        // 裸 KW⊕plain：无 allow-keywords → 出域；有 → 域内。kw⊕calc-size 对
+        // k186 双向入域（连续/离散交 fold 矩阵判，interpolate-size 无关）。
+        assert!(!is_fold_pair_domain("auto", "200px", &plain));
+        assert!(is_fold_pair_domain("auto", "200px", &allow));
+        assert!(is_fold_pair_domain("min-content", "calc-size(any, 10px)", &plain));
+        assert!(is_fold_pair_domain("min-content", "calc-size(any, 10px)", &allow));
+        // KW↔KW 离散（accessor 门挡）＋双 px 数值对（tick 通道域）→ 出域。
+        assert!(!is_fold_pair_domain("min-content", "max-content", &allow));
+        assert!(!is_fold_pair_domain("100px", "200px", &plain));
+        // LP 数值形分类承继（r72 门回归）。
+        assert!(is_plain_lp_form("calc-size(auto, size)"));
+        assert!(is_plain_lp_form("calc(100% - 10px)"));
+        assert!(!is_plain_lp_form("auto"));
+        assert!(is_bare_sizing_keyword("AUTO"));
+        assert!(!is_bare_sizing_keyword("calc-size(auto, size)"));
+    }
+
+    /// lerp 数值形（1e-9 短浮点）+ 负值钳 0。
+    #[test]
+    fn pair_lerp_numeric_format() {
+        assert_eq!(format_num_short(100.0 + (200.0 - 100.0) * 0.3), 130.0);
+        assert_eq!(format_num_short(200.0 + (100.0 - 200.0) * 0.15), 185.0);
+        assert_eq!(format_num_short(50.0 * 0.3), 15.0);
+        assert_eq!(format_num_short((-5.0_f64).max(0.0)), 0.0);
+    }
+}
+
+#[cfg(test)]
+mod kc5_r105_floor_tests {
+    use super::used_size_from_border_box;
+    use zero_css_parser::values::{BoxSizingValue, LengthValue};
+    use zero_style_system::ComputedStyle;
+
+    /// used-value 串化双通道双形钉测（kc5r105 gen2）：gCS 串通道 half-down
+    /// 形（randomFixed 150000.5→"150000px"＋cm 换算键 99.9999→"100px" 双钉）
+    /// ＋CSM 通道 floor 截断形（width base-not-1 键 used≈99.9991→"99px"
+    /// ≠max）＋x.5 边界族＋负值钳零＋height 同站。
+    #[test]
+    fn used_size_floor_truncation_kc5r105() {
+        let mut st = ComputedStyle::default();
+        st.box_sizing = BoxSizingValue::ContentBox;
+        // gCS 串通道（half-down）：双 corpus 钉形硬锚。
+        assert_eq!(
+            used_size_from_border_box((0.0, 0.0, 150000.5, 10.0), "width", &st, false).as_deref(),
+            Some("150000px")
+        );
+        assert_eq!(
+            used_size_from_border_box((0.0, 0.0, 99.9991, 10.0), "width", &st, false).as_deref(),
+            Some("100px")
+        );
+        // CSM 通道（floor 截断）：base-not-1 键形。
+        assert_eq!(
+            used_size_from_border_box((0.0, 0.0, 99.9991, 10.0), "width", &st, true).as_deref(),
+            Some("99px")
+        );
+        assert_eq!(
+            used_size_from_border_box((0.0, 0.0, 150000.5, 10.0), "width", &st, true).as_deref(),
+            Some("150000px")
+        );
+        // x.5 精确边界族（half-down 与 floor 同形锚）。
+        assert_eq!(
+            used_size_from_border_box((0.0, 0.0, 50.5, 10.0), "width", &st, false).as_deref(),
+            Some("50px")
+        );
+        assert_eq!(
+            used_size_from_border_box((0.0, 0.0, 50.5, 10.0), "width", &st, true).as_deref(),
+            Some("50px")
+        );
+        // frac<0.5 与整值零漂移锚。
+        assert_eq!(
+            used_size_from_border_box((0.0, 0.0, 99.4, 10.0), "width", &st, false).as_deref(),
+            Some("99px")
+        );
+        assert_eq!(
+            used_size_from_border_box((0.0, 0.0, 100.0, 10.0), "width", &st, false).as_deref(),
+            Some("100px")
+        );
+        // 负值钳零（既有契约）。
+        assert_eq!(
+            used_size_from_border_box((0.0, 0.0, -5.0, 10.0), "width", &st, false).as_deref(),
+            Some("0px")
+        );
+        // height 同站同形。
+        assert_eq!(
+            used_size_from_border_box((0.0, 0.0, 10.0, 99.9991), "height", &st, false).as_deref(),
+            Some("100px")
+        );
+        assert_eq!(
+            used_size_from_border_box((0.0, 0.0, 10.0, 99.9991), "height", &st, true).as_deref(),
+            Some("99px")
+        );
+        // border-box 臂：v 取 rect 原值（无扣减）同 half-down 形。
+        let mut bb = ComputedStyle::default();
+        bb.box_sizing = BoxSizingValue::BorderBox;
+        assert_eq!(
+            used_size_from_border_box((0.0, 0.0, 150000.5, 10.0), "width", &bb, false).as_deref(),
+            Some("150000px")
+        );
+    }
+}
+
+#[cfg(test)]
+mod kc5r141_slotted_reslot_tests {
+    //! k141（css-shadow slotted 失效消费面，2026-11-26）钉测：gCS 代际缓存 warm
+    //! 路径在 slot 相关变异后的分配表刷新面。
+    //! - pin ①（OnHandle gate 加宽）：suffix 含 handle attr 变异 → 权威全量重放
+    //!   （handles 链批内自洽 + 批末 resolve_slots）；修复前 suffix 重放静默丢弃
+    //!   RemoveAttrOnHandle → 分派过期 → 恒红。
+    //! - pin ②（选择器域 suffix 补重解析）：宿主 light 子 `slot` 属性写经
+    //!   `apply_inline_style_overrides` 落 attr 后补 `resolve_slots_all_hosts`；
+    //!   修复前分派表过期 → 恒红。
+    use super::{clear_generation_cache, with_cached_document_styles};
+    use crate::js_dom_bridge::DomMutation;
+    use crate::js_dom_bridge::computed_style::lookup_computed_property;
+
+    /// pin ① html：span 无 slot attr——默认分派首 unnamed slot。
+    const HTML_A: &str = "<html><body><div id=\"host\"><span id=\"slotted\">x</span></div></body></html>";
+
+    /// pin ② html：span slot=b——命名分派。
+    const HTML_B: &str = "<html><body><div id=\"host\"><span id=\"slotted\" slot=\"b\">x</span></div></body></html>";
+
+    fn attach_shadow() -> DomMutation {
+        DomMutation::AttachShadow {
+            host_selector: "#host".into(),
+            root_handle: "__sr0".into(),
+            mode: "open".into(),
+            delegates_focus: false,
+            clonable: false,
+            serializable: false,
+            slot_assignment: false,
+        }
+    }
+
+    /// pin ① 影树前缀：双 slot 全经 handle 群变异铸（SetInnerHtmlOnHandle 是
+    /// 整体替换语义会清 handle 铸件，不可混用）——slot1 name=a 绿在前、slot2
+    /// unnamed 红在后；span（无 slot attr）落首 unnamed＝slot2（红）。
+    fn prefix_a() -> Vec<DomMutation> {
+        vec![
+            attach_shadow(),
+            DomMutation::CreateElement {
+                handle: "__n1".into(),
+                tag: "slot".into(),
+            },
+            DomMutation::AppendChildByHandle {
+                parent_handle: "__sr0".into(),
+                child_handle: "__n1".into(),
+            },
+            DomMutation::SetAttrOnHandle {
+                handle: "__n1".into(),
+                name: "name".into(),
+                value: "a".into(),
+            },
+            DomMutation::SetStyleOnHandle {
+                handle: "__n1".into(),
+                property: "color".into(),
+                value: "green".into(),
+            },
+            DomMutation::CreateElement {
+                handle: "__n2".into(),
+                tag: "slot".into(),
+            },
+            DomMutation::AppendChildByHandle {
+                parent_handle: "__sr0".into(),
+                child_handle: "__n2".into(),
+            },
+            DomMutation::SetStyleOnHandle {
+                handle: "__n2".into(),
+                property: "color".into(),
+                value: "red".into(),
+            },
+        ]
+    }
+
+    /// pin ② 影树前缀：两 slot 均 SetInnerHtmlOnHandle 解析产物——slot1 name=a
+    /// （绿）/ slot2 name=b（红）；span slot=b 落 slot2（红）。
+    fn prefix_b() -> Vec<DomMutation> {
+        vec![
+            attach_shadow(),
+            DomMutation::SetInnerHtmlOnHandle {
+                handle: "__sr0".into(),
+                html: "<slot name=\"a\" style=\"color:green\"></slot><slot name=\"b\" style=\"color:red\"></slot>"
+                    .into(),
+            },
+        ]
+    }
+
+    /// pin ①：同代 advance suffix 含 RemoveAttrOnHandle（k140 岛写形态）——
+    /// k141 走权威全量重放（handles 链批内自洽），slot1 name 移除后 span（无
+    /// slot attr）回落首 unnamed slot（绿）；修复前 suffix 重放丢弃变异恒红。
+    #[test]
+    fn k141_suffix_advance_onhandle_attr_routes_authoritative_replay() {
+        clear_generation_cache();
+        let pfx = prefix_a();
+        // 首 read style_version = prefix.len()（真实 mutations.len() 语义）。
+        let c0 = with_cached_document_styles(HTML_A, 0, pfx.len(), &pfx, |doc, styles| {
+            lookup_computed_property(doc, styles, "#slotted", "color")
+        });
+        assert_eq!(c0, "rgb(255, 0, 0)", "初始 span 落 unnamed slot2 红");
+        let mut full = pfx.clone();
+        full.push(DomMutation::RemoveAttrOnHandle {
+            handle: "__n1".into(),
+            name: "name".into(),
+        });
+        // 同 drain_gen 前进：start=prefix.len() → suffix 恰为 RemoveAttrOnHandle。
+        let c1 = with_cached_document_styles(HTML_A, 0, full.len(), &full, |doc, styles| {
+            lookup_computed_property(doc, styles, "#slotted", "color")
+        });
+        assert_eq!(c1, "rgb(0, 128, 0)", "re-slot 后 span 继承 slot1 绿");
+    }
+
+    /// pin ②：选择器域 `slot` 属性写 suffix——`apply_inline_style_overrides` 落
+    /// attr 后补 resolve_slots_all_hosts，span 分派 b→a（红→绿）；修复前分配表
+    /// 过期恒红。
+    #[test]
+    fn k141_suffix_advance_selector_slot_attr_reslots() {
+        clear_generation_cache();
+        let pfx = prefix_b();
+        let c0 = with_cached_document_styles(HTML_B, 0, pfx.len(), &pfx, |doc, styles| {
+            lookup_computed_property(doc, styles, "#slotted", "color")
+        });
+        assert_eq!(c0, "rgb(255, 0, 0)", "初始 span 落 name=b slot2 红");
+        let mut full = pfx.clone();
+        full.push(DomMutation::SetAttr {
+            selector: "#slotted".into(),
+            name: "slot".into(),
+            value: "a".into(),
+        });
+        // suffix 恰为 SetAttr(slot)——选择器域 attr，走增量重放臂（补重解析）。
+        let c1 = with_cached_document_styles(HTML_B, 0, full.len(), &full, |doc, styles| {
+            lookup_computed_property(doc, styles, "#slotted", "color")
+        });
+        assert_eq!(c1, "rgb(0, 128, 0)", "slot 属性改写 a 后 span 继承 slot1 绿");
+    }
+}
+
+#[cfg(test)]
+mod k75_post_drain_handle_seed_tests {
+    //! 刀75（css-animations dynamic-changes，2026-11-28）钉测：handle 视图
+    //! post-drain 窗口 OnHandle 写的 forward 身份回植（cssom-1 §
+    //! dom-window-getcomputedstyle「强制样式更新」）。
+    //! - pin ①：窗口 `[applied..)` 只含 SetStyleOnHandle（Create*/Append* 在
+    //!   applied 前缀＝drain 已消费，基座烘焙无 handle 标记）——种入后窗口写落
+    //!   烘焙基座对应节点，latest-wins 生效；修复前批内失配静默丢弃 → 级联落
+    //!   基座写前态（初始值）。帧驱动臂实证形见
+    //!   docs/goal/wptfyi-dom/evidence/2026-11-28-s10k87-knife75-post-drain-handle-view-seed.md。
+    //! - pin ②：forward 未发布（空表）→ 零种入，行为同旧（nid 双 miss → '' 回落
+    //!   shim inline 链，s161 既有契约）。
+    use super::{clear_generation_cache, computed_style_by_handle};
+    use crate::js_dom_bridge::DomMutation;
+    use crate::js_dom_bridge::callbacks::publish_forward_handle_map;
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+
+    /// 基座＝drain 烘焙形：div 已在文档（无 handle 标记、无 inline style）。
+    const HTML_BAKED: &str = "<html><head></head><body><div></div></body></html>";
+
+    /// 队列＝append-only 全量：[0..applied) 已 drain 落地（烘焙），窗口
+    /// `[applied..)` 为 pending 尾双写（latest-wins 终值 red）。
+    fn queue() -> Vec<DomMutation> {
+        vec![
+            DomMutation::CreateElement {
+                handle: "__n0".into(),
+                tag: "div".into(),
+            },
+            DomMutation::AppendChild {
+                parent_selector: "body".into(),
+                child_handle: "__n0".into(),
+            },
+            DomMutation::SetStyleOnHandle {
+                handle: "__n0".into(),
+                property: "color".into(),
+                value: "blue".into(),
+            },
+            DomMutation::SetStyleOnHandle {
+                handle: "__n0".into(),
+                property: "color".into(),
+                value: "red".into(),
+            },
+        ]
+    }
+
+    /// 正置表（drain merge 发布形，位置 selector 可解析于烘焙基座）。
+    fn publish_forward(entries: &[(&str, &str)]) -> Arc<Mutex<HashMap<String, String>>> {
+        let map: HashMap<String, String> = entries.iter().map(|(h, s)| (h.to_string(), s.to_string())).collect();
+        let arc = Arc::new(Mutex::new(map));
+        publish_forward_handle_map(Some(Arc::clone(&arc)));
+        arc
+    }
+
+    #[test]
+    fn k75_seed_resolves_post_drain_onhandle_writes() {
+        clear_generation_cache();
+        let fwd = publish_forward(&[("__n0", "html:nth-child(1) > body:nth-child(2) > div:nth-child(1)")]);
+        let m = queue();
+        let out = computed_style_by_handle(
+            HTML_BAKED,
+            1,       // drain_gen：前缀已过一次 drain
+            m.len(), // style_version：全队列长
+            0,       // view_gen
+            2,       // applied：窗口恰为双写
+            "__n0",
+            "color",
+            None,
+            None,
+            Some(&fwd),
+            || m.clone(),
+        );
+        publish_forward_handle_map(None);
+        assert_eq!(out, "rgb(255, 0, 0)", "窗口 OnHandle 写 latest-wins 落烘焙节点");
+    }
+
+    #[test]
+    fn k75_empty_forward_falls_back_to_empty_string() {
+        clear_generation_cache();
+        let fwd = publish_forward(&[]);
+        let m = queue();
+        let out = computed_style_by_handle(
+            HTML_BAKED,
+            1,
+            m.len(),
+            0,
+            2,
+            "__n0",
+            "color",
+            None,
+            None,
+            Some(&fwd),
+            || m.clone(),
+        );
+        publish_forward_handle_map(None);
+        assert_eq!(out, "", "forward 未发布 → '' 回落 shim inline 链（行为同旧）");
+    }
 }

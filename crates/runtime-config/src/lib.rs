@@ -224,9 +224,24 @@ pub const ENVIRONMENT_VARIABLES: &[EnvironmentVariable] = &[
         description: "js worker 命令成本普查（t7 诊断基座）：按命令类型周期性输出执行次数/累计耗时/单次最大耗时；值 1=true 输出 tracing，值为路径则追加写该文件",
     },
     EnvironmentVariable {
+        name: "ZW_K3_STYLE_PROBE",
+        default: "disabled",
+        description: "style 三分探针（T105 K3 spike 诊断基座）：compute_styles 内部 selector matching/cascade/computed value 分相计时 + DOM/样式表指纹逐带落盘（k3style 行）；值为路径则追加写该文件，1/0/off 均关闭；默认关闭时零行为差",
+    },
+    EnvironmentVariable {
+        name: "ZEROWEB_LAYOUT_PROBE",
+        default: "disabled",
+        description: "layout 五面探针（T112 G1 spike 诊断基座）：compute_with_img_intrinsic 内部 taffy 各趟 compute/extract/树构建计时、measure 闭包分趟计数、taffy 缓存命中账、后处理 walk 家族分组计时 + 跨带布局相关样式逐文本节点差分率逐带落盘（layoutprobe 行，taffy-local 缓存计数同门）；值为路径则追加写该文件，1/0/off 均关闭；默认关闭时零行为差",
+    },
+    EnvironmentVariable {
         name: "ZEROWEB_NAV_TRIM",
         default: "enabled",
         description: "导航落定延迟回收（T13）：`0` 关闭 nav_trim/worker_trim 分配器归还（S3 GC hint 不受此门）",
+    },
+    EnvironmentVariable {
+        name: "ZEROWEB_IDLE_TRIM",
+        default: "enabled",
+        description: "renderer 主环静默期 malloc_trim 归还（T104 G2）：`0` 关闭 idle trim（静默 ≥5s 触发，活动沿由待办/rAF/媒体播放/脚本执行 recency 窗判定）",
     },
     EnvironmentVariable {
         name: "ZEROWEB_MALLOC_TUNE",
@@ -242,6 +257,26 @@ pub const ENVIRONMENT_VARIABLES: &[EnvironmentVariable] = &[
         name: "ZEROWEB_WARM_IDLE_REARM",
         default: "disabled",
         description: "暖槽闲置回收后自动重 arm 保温（T13 S8 实验臂）：`1` 启用",
+    },
+    EnvironmentVariable {
+        name: "ZW_RENDERER_V8_SPACE_TRACE",
+        default: "disabled",
+        description: "V8 per-space 页级堆统计（T108 仪拍 A）：isolate 各 heap space committed/physical 页面 5s 窗 JSONL（renderer-v8spaces 行）；值 `1`=`true` 输出 tracing，值为路径则追加写该文件；默认关闭时零行为差",
+    },
+    EnvironmentVariable {
+        name: "ZW_RENDERER_MALLOC_STATS_DUMP",
+        default: "disabled",
+        description: "glibc malloc_info 分 arena 账（T108 仪拍 B，仅 linux-gnu glibc）：5s 窗向值路径追加 `<!-- zw-malloc-info t=<epoch ms> seq=<n> -->` 标记 + 完整 XML 文档（逐 arena system/mmap 账与 bins 明细）；仅接受路径值，`1`/`0` 均关闭；默认关闭时零行为差",
+    },
+    EnvironmentVariable {
+        name: "ZW_RENDERER_MMAP_TRACE",
+        default: "disabled",
+        description: "renderer 进程 /proc/self/maps 周期差分（T108 仪拍 C）：匿名 ≥512KiB 段新现/消失/伸缩 1s 窗事件 JSONL（renderer-vma 行，含 64MiB 对齐父址判别面）；值 `1`=`true` 输出 tracing，值为路径则追加写该文件；默认关闭时零行为差",
+    },
+    EnvironmentVariable {
+        name: "ZEROWEB_V8_PRESSURE_RELEASE",
+        default: "disabled",
+        description: "V8 主动内存压还（T109 G2）：`1` 启用页面隐藏沿与 renderer 主环静默沿（连续无活动 ≥5s，判定面同 idle trim）的 isolate 全堆 GC（`low_memory_notification`，isolate 线程命令边界执行）；默认关闭时零行为差",
     },
 ];
 

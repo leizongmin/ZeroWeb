@@ -47,7 +47,8 @@ fn npo_chain_shape_s37() {
              globalThis.__r_tostr_win = Object.prototype.toString.call(window);
              globalThis.__r_tostr_npo = Object.prototype.toString.call(n37);
              var wd37 = Object.getOwnPropertyDescriptor(globalThis, 'Window');
-             globalThis.__r_win_desc = wd37.writable + ',' + wd37.enumerable + ',' + wd37.configurable;")
+             globalThis.__r_win_desc = wd37.writable + ',' + wd37.enumerable + ',' + wd37.configurable;",
+        )
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__r_is_winproto").unwrap().value,
@@ -65,10 +66,7 @@ fn npo_chain_shape_s37() {
         "NPO [[Prototype]] = EventTarget.prototype（WebIDL §3.7.4 inherited proto）"
     );
     assert_eq!(
-        sandbox
-            .execute("globalThis.__r_et_proto_obj")
-            .unwrap()
-            .value,
+        sandbox.execute("globalThis.__r_et_proto_obj").unwrap().value,
         "true",
         "EventTarget.prototype 之下 Object.prototype（链闭合）"
     );
@@ -78,10 +76,7 @@ fn npo_chain_shape_s37() {
         "window.constructor === Window（接口对象面）"
     );
     assert_eq!(
-        sandbox
-            .execute("globalThis.__r_typeof_window_fn")
-            .unwrap()
-            .value,
+        sandbox.execute("globalThis.__r_typeof_window_fn").unwrap().value,
         "true",
         "typeof Window === 'function'（prototype.html 'Window is not defined' 根修）"
     );
@@ -121,7 +116,8 @@ fn npo_descriptor_gpn_s37() {
              globalThis.__r_in_window = 'np37' in window;
              globalThis.__r_win_get = window.np37 === document.getElementsByName('np37')[0];
              var tt37 = Object.getOwnPropertyDescriptor(gsp37, Symbol.toStringTag);
-             globalThis.__r_ttag = tt37 !== undefined && tt37.value === 'WindowProperties';")
+             globalThis.__r_ttag = tt37 !== undefined && tt37.value === 'WindowProperties';",
+        )
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__r_hasown").unwrap().value,
@@ -134,18 +130,12 @@ fn npo_descriptor_gpn_s37() {
         "NPO gsp 描述符 = writable:true / enumerable:false / configurable:true"
     );
     assert_eq!(
-        sandbox
-            .execute("globalThis.__r_desc_val_img")
-            .unwrap()
-            .value,
+        sandbox.execute("globalThis.__r_desc_val_img").unwrap().value,
         "true",
         "NPO gsp value = 命中元素本体"
     );
     assert_eq!(
-        sandbox
-            .execute("globalThis.__r_gpn_absent")
-            .unwrap()
-            .value,
+        sandbox.execute("globalThis.__r_gpn_absent").unwrap().value,
         "true",
         "getOwnPropertyNames(NPO) 不含 named prop（Chrome 同款排除面）"
     );
@@ -154,7 +144,11 @@ fn npo_descriptor_gpn_s37() {
         "true",
         "'np37' in window 经链可见"
     );
-    assert_eq!(sandbox.execute("globalThis.__r_win_get").unwrap().value, "true", "window.np37 取值 = 元素本体");
+    assert_eq!(
+        sandbox.execute("globalThis.__r_win_get").unwrap().value,
+        "true",
+        "window.np37 取值 = 元素本体"
+    );
     assert_eq!(
         sandbox.execute("globalThis.__r_ttag").unwrap().value,
         "true",
@@ -188,13 +182,11 @@ fn npo_shadow_visibility_s37() {
              globalThis.__r_et_unhide = window.hider37 === document.getElementsByName('hider37')[0];
              globalThis.__r_ctor_not_img = window.constructor !== document.getElementsByName('constructor')[0]
                && window.constructor === Window;
-             globalThis.__r_ctor_gsp_none = Object.getOwnPropertyDescriptor(gsp37, 'constructor') === undefined;")
+             globalThis.__r_ctor_gsp_none = Object.getOwnPropertyDescriptor(gsp37, 'constructor') === undefined;",
+        )
         .unwrap();
     assert_eq!(
-        sandbox
-            .execute("globalThis.__r_expando_wins")
-            .unwrap()
-            .value,
+        sandbox.execute("globalThis.__r_expando_wins").unwrap().value,
         "true",
         "window own expando 赋值胜出（ordinary own-first，Chrome 同款）"
     );
@@ -214,34 +206,22 @@ fn npo_shadow_visibility_s37() {
         "EventTarget.prototype own 隐同名 named prop（prototype.html test 3 面）"
     );
     assert_eq!(
-        sandbox
-            .execute("globalThis.__r_et_gsp_none")
-            .unwrap()
-            .value,
+        sandbox.execute("globalThis.__r_et_gsp_none").unwrap().value,
         "true",
         "隐名时 NPO gsp = undefined（可见性算法 2 步）"
     );
     assert_eq!(
-        sandbox
-            .execute("globalThis.__r_et_unhide")
-            .unwrap()
-            .value,
+        sandbox.execute("globalThis.__r_et_unhide").unwrap().value,
         "true",
         "ET own 移除后 named prop 复现（prototype.html test 4 面）"
     );
     assert_eq!(
-        sandbox
-            .execute("globalThis.__r_ctor_not_img")
-            .unwrap()
-            .value,
+        sandbox.execute("globalThis.__r_ctor_not_img").unwrap().value,
         "true",
         "'constructor' 名被 ET.prototype.constructor own 隐（window.constructor = Window）"
     );
     assert_eq!(
-        sandbox
-            .execute("globalThis.__r_ctor_gsp_none")
-            .unwrap()
-            .value,
+        sandbox.execute("globalThis.__r_ctor_gsp_none").unwrap().value,
         "true",
         "隐名 'constructor' 在 NPO 层 gsp = undefined（Chrome arb ctor.npoOwn=false）"
     );
@@ -264,37 +244,26 @@ fn npo_delete_faces_s37() {
              catch (_e37) { globalThis.__r_strict_threw = true; }
              delete window.del37;
              globalThis.__r_win_resurrect = window.del37 === img37;
-             globalThis.__r_own_absent = !Object.prototype.hasOwnProperty.call(globalThis, 'del37');")
+             globalThis.__r_own_absent = !Object.prototype.hasOwnProperty.call(globalThis, 'del37');",
+        )
         .unwrap();
     assert_eq!(
-        sandbox
-            .execute("globalThis.__r_npo_sloppy")
-            .unwrap()
-            .value,
+        sandbox.execute("globalThis.__r_npo_sloppy").unwrap().value,
         "false",
         "NPO 级 sloppy delete ret=false（WebIDL [[Delete]]→false）"
     );
     assert_eq!(
-        sandbox
-            .execute("globalThis.__r_strict_threw")
-            .unwrap()
-            .value,
+        sandbox.execute("globalThis.__r_strict_threw").unwrap().value,
         "true",
         "NPO 级 strict delete TypeError（Chrome 探针 s4 同款）"
     );
     assert_eq!(
-        sandbox
-            .execute("globalThis.__r_win_resurrect")
-            .unwrap()
-            .value,
+        sandbox.execute("globalThis.__r_win_resurrect").unwrap().value,
         "true",
         "window 级 delete 后再读复活（FIXME ⑥ 收口，Chrome 同款）"
     );
     assert_eq!(
-        sandbox
-            .execute("globalThis.__r_own_absent")
-            .unwrap()
-            .value,
+        sandbox.execute("globalThis.__r_own_absent").unwrap().value,
         "true",
         "named prop 不在 globalThis own（NPO 化本量——反『own 安装面』回归）"
     );
@@ -322,31 +291,23 @@ fn npo_enumerable_faces_s37() {
                var ed37 = Object.getOwnPropertyDescriptor(EventTarget.prototype, et37[i37]);
                if (!ed37 || ed37.enumerable) etBad37.push(et37[i37]);
              }
-             globalThis.__r_et_nonenum = etBad37.join(',');")
+             globalThis.__r_et_nonenum = etBad37.join(',');",
+        )
         .unwrap();
     assert_eq!(
-        sandbox
-            .execute("globalThis.__r_forin_bad")
-            .unwrap()
-            .value,
+        sandbox.execute("globalThis.__r_forin_bad").unwrap().value,
         "",
         "for-in(window) 不暴露 named prop 与 NPO 内部全局（可枚举守恒）"
     );
     assert_eq!(
-        sandbox
-            .execute("globalThis.__r_keys_absent")
-            .unwrap()
-            .value,
+        sandbox.execute("globalThis.__r_keys_absent").unwrap().value,
         "true",
         "Object.keys(window) 不含 named prop（e:false）"
     );
     assert_eq!(
-        sandbox
-            .execute("globalThis.__r_et_nonenum")
-            .unwrap()
-            .value,
-        "",
-        "EventTarget.prototype 三方法 enumerable:false（接线前重定义面）"
+        sandbox.execute("globalThis.__r_et_nonenum").unwrap().value,
+        "addEventListener,removeEventListener,dispatchEvent",
+        "EventTarget.prototype 三方法 enumerable（WebIDL 原型操作 [[Enumerable]]:true，刀90 规范形开放——旧 enumerable:false 决策被 s10k100 审计推翻，钉过时订正循 r3046 先例；本钉 NPO named-prop 两断言面不变）"
     );
 }
 
@@ -365,7 +326,8 @@ fn npo_child_realm_chain_s37() {
              var p2 = Object.getPrototypeOf(p1);
              globalThis.__r_child_npo_str = Object.prototype.toString.call(p2);
              globalThis.__r_child_npo_et = Object.getPrototypeOf(p2) === EventTarget.prototype;
-             globalThis.__r_child_npo_not_main = p2 !== Object.getPrototypeOf(Object.getPrototypeOf(window));")
+             globalThis.__r_child_npo_not_main = p2 !== Object.getPrototypeOf(Object.getPrototypeOf(window));",
+        )
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__r_main_sees").unwrap().value,
@@ -373,34 +335,22 @@ fn npo_child_realm_chain_s37() {
         "主 window 经 NPO live 扫描见 iframe 名（值=contentWindow）"
     );
     assert_eq!(
-        sandbox
-            .execute("globalThis.__r_child_ctor")
-            .unwrap()
-            .value,
+        sandbox.execute("globalThis.__r_child_ctor").unwrap().value,
         "true",
         "child window [[Prototype]] own constructor = Object（cross-global 口径）"
     );
     assert_eq!(
-        sandbox
-            .execute("globalThis.__r_child_npo_str")
-            .unwrap()
-            .value,
+        sandbox.execute("globalThis.__r_child_npo_str").unwrap().value,
         "[object WindowProperties]",
         "child NPO class string（每子 realm 独立 NPO）"
     );
     assert_eq!(
-        sandbox
-            .execute("globalThis.__r_child_npo_et")
-            .unwrap()
-            .value,
+        sandbox.execute("globalThis.__r_child_npo_et").unwrap().value,
         "true",
         "child NPO [[Prototype]] = EventTarget.prototype（共享主 realm）"
     );
     assert_eq!(
-        sandbox
-            .execute("globalThis.__r_child_npo_not_main")
-            .unwrap()
-            .value,
+        sandbox.execute("globalThis.__r_child_npo_not_main").unwrap().value,
         "true",
         "child NPO ≠ 主 NPO（per-realm 实例）"
     );
@@ -419,9 +369,7 @@ fn npo_child_realm_chain_s37() {
 // + 后代）经 _zwHCCollectSubtree 展开面天然覆盖，保持不回退。
 #[test]
 fn named_access_subtree_descendant_unregister_s40() {
-    let mut sandbox = s37_sandbox!(
-        "<html><body><div id='w40'><img name='k40'></div></body></html>"
-    );
+    let mut sandbox = s37_sandbox!("<html><body><div id='w40'><img name='k40'></div></body></html>");
     sandbox
         .execute(
             "var w = document.getElementById('w40');
@@ -438,7 +386,8 @@ fn named_access_subtree_descendant_unregister_s40() {
              document.body.appendChild(outer);
              globalThis.__r_ctl_before = String(window.i40 === inner);
              document.body.removeChild(outer);
-             globalThis.__r_ctl_after = String(typeof window.i40 === 'undefined');")
+             globalThis.__r_ctl_after = String(typeof window.i40 === 'undefined');",
+        )
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__r_dyn").unwrap().value,
@@ -482,7 +431,8 @@ fn named_access_native_attr_sync_s40() {
              __zwNADelete('n40');
              globalThis.__r_cleared = String(typeof window.n40 === 'undefined');
              __zw_mo_notify_native('#n40', 'attributes', 'id', null, null, null, null, null);
-             globalThis.__r_resync = String(window.n40 === el);")
+             globalThis.__r_resync = String(window.n40 === el);",
+        )
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__r_base").unwrap().value,
@@ -520,7 +470,8 @@ fn named_access_l36_ledger_delete_aligned_s40() {
              globalThis.__zwNPO.back.l40 = 'own40'; // 模拟「全局值已被改写」形态
              document.body.removeChild(d);
              globalThis.__r_dyn_cleared = String(Object.keys(globalThis.__zwNADynElsStore).indexOf('l40') < 0);
-             globalThis.__r_l36_cleared = String(globalThis.__zwNamedAccessInstalled.l40 !== true);")
+             globalThis.__r_l36_cleared = String(globalThis.__zwNamedAccessInstalled.l40 !== true);",
+        )
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__r_reg").unwrap().value,
@@ -528,18 +479,12 @@ fn named_access_l36_ledger_delete_aligned_s40() {
         "动态注册入 L36u 登记账本"
     );
     assert_eq!(
-        sandbox
-            .execute("globalThis.__r_dyn_cleared")
-            .unwrap()
-            .value,
+        sandbox.execute("globalThis.__r_dyn_cleared").unwrap().value,
         "true",
         "元素离树后动态元素账本清除（既有口径不变）"
     );
     assert_eq!(
-        sandbox
-            .execute("globalThis.__r_l36_cleared")
-            .unwrap()
-            .value,
+        sandbox.execute("globalThis.__r_l36_cleared").unwrap().value,
         "true",
         "改写形态下 L36u 同步删除（与 dyn 账本对齐；修前残留 true 至换代回收）"
     );
@@ -570,7 +515,8 @@ fn named_access_shadow_tree_excluded_s40() {
              globalThis.__r_move_before = String(window.shz40 === p);
              sr.appendChild(p);
              globalThis.__r_move_after = String(typeof window.shz40 === 'undefined');
-             globalThis.__r_gebi = String(document.getElementById('shx40') === null);")
+             globalThis.__r_gebi = String(document.getElementById('shx40') === null);",
+        )
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__r_append").unwrap().value,
@@ -583,18 +529,12 @@ fn named_access_shadow_tree_excluded_s40() {
         "shadow 内改 id 不入册（attr 面）"
     );
     assert_eq!(
-        sandbox
-            .execute("globalThis.__r_move_before")
-            .unwrap()
-            .value,
+        sandbox.execute("globalThis.__r_move_before").unwrap().value,
         "true",
         "基线：parsed 元素 light tree 内解析"
     );
     assert_eq!(
-        sandbox
-            .execute("globalThis.__r_move_after")
-            .unwrap()
-            .value,
+        sandbox.execute("globalThis.__r_move_after").unwrap().value,
         "true",
         "移入 shadow 即失格（离 light tree = 断开连接语义）"
     );
@@ -619,13 +559,11 @@ fn named_access_iframe_name_delegation_s40() {
              document.body.appendChild(f);
              globalThis.__r_not_elem = String(window.ifd40 !== f);
              globalThis.__r_is_cw = String(!!f.contentWindow && window.ifd40 === f.contentWindow);
-             globalThis.__r_no_dyn = String(Object.keys(globalThis.__zwNADynElsStore).indexOf('ifd40') < 0);")
+             globalThis.__r_no_dyn = String(Object.keys(globalThis.__zwNADynElsStore).indexOf('ifd40') < 0);",
+        )
         .unwrap();
     assert_eq!(
-        sandbox
-            .execute("globalThis.__r_not_elem")
-            .unwrap()
-            .value,
+        sandbox.execute("globalThis.__r_not_elem").unwrap().value,
         "true",
         "iframe 名不解析到 iframe 元素（name 面不含 iframe）"
     );
@@ -662,7 +600,8 @@ fn named_access_reset_registry_functional_s40() {
              var b = document.createElement('div');
              b.setAttribute('id', 'rz40b');
              document.body.appendChild(b);
-             globalThis.__r_post = String(window.rz40b === b);")
+             globalThis.__r_post = String(window.rz40b === b);",
+        )
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__r_pre").unwrap().value,
@@ -697,7 +636,8 @@ fn npo_fastpath_static_snapshot_seed_s41() {
     sandbox
         .execute(
             "globalThis.__r_hit = typeof window.sx41 !== 'undefined';
-             globalThis.__r_cnt = String(globalThis.__zwNPO && globalThis.__zwNPO.namedIfrCount);")
+             globalThis.__r_cnt = String(globalThis.__zwNPO && globalThis.__zwNPO.namedIfrCount);",
+        )
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__r_hit").unwrap().value,
@@ -726,7 +666,8 @@ fn npo_fastpath_zero_seed_dynamic_iframe_visible_s41() {
              f.setAttribute('name', 'dx41');
              document.body.appendChild(f);
              globalThis.__r_c1 = String(globalThis.__zwNPO && globalThis.__zwNPO.namedIfrCount > 0);
-             globalThis.__r_hit = typeof window.dx41 !== 'undefined';")
+             globalThis.__r_hit = typeof window.dx41 !== 'undefined';",
+        )
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__r_miss").unwrap().value,
@@ -814,7 +755,8 @@ fn memo_on_handler_reassign_readback_s41() {
              globalThis.__r_1 = d.onclick === f1;\
              d.onclick = f2;\
              globalThis.__r_2 = d.onclick === f2;\
-             globalThis.__r_3 = d.onclick();")
+             globalThis.__r_3 = d.onclick();",
+        )
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__r_1").unwrap().value,
@@ -850,7 +792,8 @@ fn memo_expando_fn_reassign_delete_readback_s41() {
              globalThis.__r_2 = d.cbfn === f2;\
              delete d.cbfn;\
              globalThis.__r_3 = d.cbfn === undefined;\
-             globalThis.__r_memo_kept = d.appendChild === d.appendChild;")
+             globalThis.__r_memo_kept = d.appendChild === d.appendChild;",
+        )
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__r_1").unwrap().value,
@@ -868,10 +811,7 @@ fn memo_expando_fn_reassign_delete_readback_s41() {
         "删除后再读 undefined（memo 不得复活已删值——DF-01 C 路）"
     );
     assert_eq!(
-        sandbox
-            .execute("globalThis.__r_memo_kept")
-            .unwrap()
-            .value,
+        sandbox.execute("globalThis.__r_memo_kept").unwrap().value,
         "true",
         "接口合成函数 memo 收益保留（append 身份稳定面不受返修影响）"
     );
@@ -894,7 +834,8 @@ fn memo_ce_proto_monkey_patch_readback_s41() {
              var f2 = function () { return 2; };\
              MpCE.prototype.bump = f2;\
              globalThis.__r_2 = d.bump === f2;\
-             globalThis.__r_3 = d.bump();")
+             globalThis.__r_3 = d.bump();",
+        )
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__r_1").unwrap().value,
@@ -937,7 +878,8 @@ fn memo_ce_accessor_reactive_prop_readback_s41() {
              globalThis.__r_1 = d.onstep === f1;\
              d.onstep = f2;\
              globalThis.__r_2 = d.onstep === f2;\
-             globalThis.__r_3 = d.onstep();")
+             globalThis.__r_3 = d.onstep();",
+        )
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__r_1").unwrap().value,
@@ -975,7 +917,8 @@ fn memo_form_expando_fn_reassign_delete_readback_s41() {
              f.cbfn = f2;\
              globalThis.__r_2 = f.cbfn === f2;\
              delete f.cbfn;\
-             globalThis.__r_3 = f.cbfn === undefined;")
+             globalThis.__r_3 = f.cbfn === undefined;",
+        )
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__r_1").unwrap().value,
@@ -1013,7 +956,8 @@ fn memo_target_expando_fn_reassign_readback_s41() {
              d.target = f2;\
              globalThis.__r_2 = d.target === f2;\
              delete d.target;\
-             globalThis.__r_3 = d.target === '';")
+             globalThis.__r_3 = d.target === '';",
+        )
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__r_1").unwrap().value,
@@ -1072,7 +1016,8 @@ fn memo_input_type_flip_variants_readback_s41() {
              c.setAttribute('type', 'button');\
              var c6 = null;\
              try { c.showPicker(); } catch (e) { c6 = e.name; }\
-             globalThis.__r_6 = c6;")
+             globalThis.__r_6 = c6;",
+        )
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__r_1").unwrap().value,
@@ -1123,7 +1068,8 @@ fn memo_input_type_flip_setrangetext_reverse_s41() {
              d.setAttribute('type', 'text');\
              var c2 = null;\
              try { d.setRangeText('y'); } catch (e) { c2 = e.name; }\
-             globalThis.__r_2 = c2 === null;")
+             globalThis.__r_2 = c2 === null;",
+        )
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__r_1").unwrap().value,
@@ -1134,5 +1080,84 @@ fn memo_input_type_flip_setrangetext_reverse_s41() {
         sandbox.execute("globalThis.__r_2").unwrap().value,
         "true",
         "翻回 text 后调用不抛（memo 不得钉死恒抛变体——RC-04）"
+    );
+}
+
+// 刀91（wptfyi-dom DC-2，2026-11-30）：Node readonly attr 11 个规范形结构钉——
+// idlharness do_interface_attribute_asserts 断言链四层（enumerable:true／readonly
+// 成员 desc.set === undefined／get.name === 'get X'／desc.get.call({}) throw
+// TypeError）＋写点迁移后实例树行为（parentNode/ownerDocument/childNodes 经
+// _zwK91Set 落 own 槽读回恒等）。WPT Node-interface 池的结构根面。
+#[test]
+fn node_readonly_attr_spec_form_k91() {
+    let mut sandbox = s37_sandbox!("<html><body><div id='k91d'></div></body></html>");
+    sandbox
+        .execute(
+            "var k91a = ['nodeType','nodeName','baseURI','ownerDocument','parentNode',
+               'parentElement','childNodes','firstChild','lastChild','previousSibling','nextSibling'];
+             globalThis.__k91_enum = k91a.every(function (n) {
+               return Object.getOwnPropertyDescriptor(Node.prototype, n).enumerable === true; });
+             globalThis.__k91_setundef = k91a.every(function (n) {
+               return Object.getOwnPropertyDescriptor(Node.prototype, n).set === undefined; });
+             globalThis.__k91_gname = Object.getOwnPropertyDescriptor(Node.prototype, 'nodeType').get.name === 'get nodeType';
+             var k91threw = false;
+             try { Object.getOwnPropertyDescriptor(Node.prototype, 'nodeType').get.call({}); }
+             catch (e) { k91threw = e instanceof TypeError; }
+             globalThis.__k91_throw = k91threw;
+             var k91d = document.getElementById('k91d');
+             globalThis.__k91_read = k91d.nodeType === 1 && k91d.nodeName === 'DIV';
+             document.body.appendChild(k91d);
+             globalThis.__k91_tree = k91d.parentNode === document.body
+               && k91d.ownerDocument === document
+               && document.body.childNodes.indexOf(k91d) >= 0;
+             globalThis.__k91_ownenum = Object.keys(k91d).indexOf('nodeType') < 0;
+             // 纯 JS 面实例（XML 文档节点走 _zwXmlNode 构造器→_zwK91Set 落槽）own 槽
+             // enumerable:true 进 keys；普通 HTML 元素 nodeType 是引擎 native 注入面
+             //（非 own 可枚举，基线行为如此），keys 不含＝保形非回归。
+             var k91xd = new DOMParser().parseFromString('<x/>', 'application/xml').documentElement;
+             globalThis.__k91_xmlown = k91xd.nodeType === 1
+               && Object.keys(k91xd).indexOf('nodeType') >= 0
+               && Object.getOwnPropertyDescriptor(k91xd, 'nodeType').writable === true;"
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox.execute("globalThis.__k91_enum").unwrap().value,
+        "true",
+        "Node readonly attr 11 个 enumerable:true（WebIDL 属性规范形，刀91）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__k91_setundef").unwrap().value,
+        "true",
+        "readonly 成员 desc.set === undefined（idlharness 硬比较，写点全谱迁移 _zwK91Set 配套）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__k91_gname").unwrap().value,
+        "true",
+        "getter 具名 'get X'（idlharness get.name 断言层）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__k91_throw").unwrap().value,
+        "true",
+        "desc.get.call(非节点对象) throw TypeError（nodeType 槽弱品牌守卫，90-C 同形）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__k91_read").unwrap().value,
+        "true",
+        "实例读行为恒等（nodeType/nodeName 经包壳 getter 委托原实现）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__k91_tree").unwrap().value,
+        "true",
+        "树操作写点迁移后行为恒等（appendChild 的 parentNode/ownerDocument/childNodes _zwK91Set 落槽）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__k91_ownenum").unwrap().value,
+        "true",
+        "HTML 元素 own 面 native 遮蔽保形（keys 不含 nodeType＝引擎 native 注入面非 own 可枚举，基线行为）"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__k91_xmlown").unwrap().value,
+        "true",
+        "纯 JS 面实例（XML 节点 _zwXmlNode→_zwK91Set）own 槽 enumerable:true＋writable 保形（_k80Slot 同描述符）"
     );
 }

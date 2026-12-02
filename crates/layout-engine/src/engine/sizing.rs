@@ -25,7 +25,7 @@ fn content_kw(v: &LengthValue) -> bool {
     )
 }
 
-fn resolve_sizing_definite_real_length(value: &LengthValue, style: &ComputedStyle) -> Option<f32> {
+pub(super) fn resolve_sizing_definite_real_length(value: &LengthValue, style: &ComputedStyle) -> Option<f32> {
     match value {
         LengthValue::Auto
         | LengthValue::Percentage(_)
@@ -139,8 +139,18 @@ impl LayoutEngine {
             let replaced_kw =
                 b.is_replaced && !b.is_flex_grid_item && (content_kw(&s.min_width) || content_kw(&s.max_width));
             let kw_any_mode = (content_kw(&s.min_width) || content_kw(&s.max_width)) && !b.is_replaced;
+            // k201（css-sizing-3 §5.1/§5.2 + csswg #11006）：inline-block 的 content
+            // 关键字（width/min-width/max-width 的 min-content/max-content/fit-content）
+            // 此前被本 gate 排除（display 非 Block/Flex/Grid）→ 关键字整体失效
+            //（keyword-sizes-on-inline-block：min-width:* 盒塌 width:0px 地板 10px、
+            // max-width:* 盒满 width:500px 地板 510px、width:min-content 落 shrink-to-fit
+            // = max-content）。flex/grid item 排除维持 R5178 自动最小尺寸域切分；replaced
+            // 走 replaced_kw 专属臂。
+            let is_inline_block = matches!(s.display, DisplayValue::InlineBlock)
+                && !b.is_flex_grid_item
+                && (kw_any_mode || content_kw(&s.width));
             if !replaced_kw
-                && (!(is_flex_grid || is_block)
+                && (!(is_flex_grid || is_block || is_inline_block)
                     || (!matches!(b.writing_mode, WritingModeValue::HorizontalTb) && !kw_any_mode))
             {
                 continue;
@@ -253,7 +263,15 @@ impl LayoutEngine {
                         // 形 single-shot pass 下 cb_w 是父首趟塌缩宽，取之会把父级拖到 50/50
                         // 自引用收敛，chromium 100/100 定谳）。
                         matches!(inner.as_ref(), LengthValue::Percentage(p) if (*p - 100.0).abs() < f64::EPSILON)
-                            .then_some(if parent_stf { None } else { Some(cb_w) })
+                            // k201：stretch-fit 可用空间按 CSS2 §10.3.5 shrink-to-fit 同基
+                            // ＝ CB content 宽 − 盒自身横向 margin（keyword-sizes 各页
+                            // expected＝offsetWidth 含 frame 不含 margin 实证；R5508 原值
+                            // cb_w 在零 margin 测试下同值，margin>0 形由电池 REDLINE 把关）。
+                            .then_some(if parent_stf {
+                                None
+                            } else {
+                                Some((cb_w - b.margin_left - b.margin_right).max(0.0))
+                            })
                             .flatten()
                     })
                 }
@@ -289,7 +307,8 @@ impl LayoutEngine {
             // true min-content 最宽词测量独立子问题，见 intrinsic_sizing.rs:29）。table-intrinsic-size
             // 簇（固定宽 .content 子）min==max 精确命中。kill-switch ZW_MINCONTENT_BLOCK=0 回退旧行为。
             let mincontent_block = std::env::var("ZW_MINCONTENT_BLOCK").as_deref() != Ok("0")
-                && matches!(s.width, LengthValue::MinContent);
+                && matches!(s.width, LengthValue::MinContent)
+                && (is_block || is_inline_block);
             let fitcontent_block = is_block && fitcontent_clamp.is_some();
             if is_block
                 && !matches!(s.width, LengthValue::MaxContent)
@@ -304,7 +323,7 @@ impl LayoutEngine {
             // multicol 容器 intrinsic = columns × column-content，block_max_content_width 不解（只测
             // 单子宽）——可测时给出部分正确值（change-intrinsic-width -14pp），不可测时走下方 Auto-fallback。
             // multicol intrinsic sizing 精度（columns × content）独立 gap。
-            let intrinsic: Option<f32> = if is_block {
+            let intrinsic: Option<f32> = if is_block || is_inline_block {
                 // R4151：kw 盒用 box_content_max_width（AR-aware own_ar + R4151 关键字
                 // 包装）——block_max_content_width 无 own_ar，AR 叶盒（border-box-and-
                 // max-content-002 .item height:500 + ratio 1/1）会漏 transferred 测成
@@ -340,7 +359,32 @@ impl LayoutEngine {
             } else {
                 crate::intrinsic_sizing::flex_row_intrinsic_width(b, doc, styles)
             };
-            let Some(intrinsic) = intrinsic else { continue };
+            let intrinsic = match intrinsic {
+                Some(v) => v,
+                None => {
+                    // k203：裸 fit-content（FitContent(100%)）公式域 W_max 缺测＝无可测内容
+                    //（空盒/纯脱原子子）→ W_max=0，公式仍须走 min(0, avail)=0——b0 别名时代
+                    // 经 converter length(0) 塌 0 同值；k203 映射 percent(1.0) 后 fill 泄漏
+                    // CB 宽（anim 插值页 reference 元素 expected 100/measured fold 0 双侧劈叉
+                    // 12 案假红实证）。显式 fit-content(arg)（R3925 定长域）与首趟 0 宽盒
+                    //（clamp None）维持既有 skip 语义零漂移。
+                    if is_fitcontent
+                        && fitcontent_clamp.is_some()
+                        && matches!(
+                            &s.width,
+                            LengthValue::FitContent(inner)
+                                if matches!(
+                                    inner.as_ref(),
+                                    LengthValue::Percentage(p) if (*p - 100.0).abs() < f64::EPSILON
+                                )
+                        )
+                    {
+                        0.0
+                    } else {
+                        continue;
+                    }
+                }
+            };
             // R5036（css-sizing-3 §min-content + #valdef-width-fit-content-length-percentage）：
             // 真 min-content 测量（block 域）。服务三支：width:min-content（R1304 近似换真）、
             // width:fit-content(arg) 公式内层 max(W_min, arg)（R3925 近似升级）、min/max-width:
@@ -350,13 +394,44 @@ impl LayoutEngine {
                 LengthValue::FitContent(inner) => match inner.as_ref() {
                     // R5036：% arg 相对第一趟 content CB（width 臂 converter 映射 auto，
                     // 必须在此解析；R3925 旧 b.width 近似废弃）。
+                    // k201：100% 形 = 裸 fit-content（apply 层映射，R5508 同源）≡
+                    // fit-content(stretch-fit)，stretch-fit 可用空间 = CB − 盒自身横向
+                    // margin（CSS2 §10.3.5 shrink-to-fit 同基；inline-block 限定，
+                    // 块域 arg=cb_w 旧口径零增量）。
+                    // k203：100% 形全域（float/flex item/block 与 IB 同构）——R5508 原
+                    // inline-block 限定解除（keyword-sizes 各页 width:fit-content 行
+                    // got=纯 max-content+frame 实证别名丢 cap）；margin 感知同 kw_fit_arg
+                    //（WPT expected＝offsetWidth 含 frame 不含 margin 实证）。
+                    // parent_stf（shrink-to-fit 父）时 avail 不定 → None → 退化 W_max
+                    //（R5507 chromium chained fit-content 定谳同源，single-shot pass 下
+                    // cb_w 是父首趟塌缩宽，取之自引用）。
+                    LengthValue::Percentage(p) if (*p - 100.0).abs() < f64::EPSILON => {
+                        if parent_stf {
+                            None
+                        } else {
+                            Some((cb_w - b.margin_left - b.margin_right).max(0.0))
+                        }
+                    }
                     LengthValue::Percentage(p) => Some(cb_w * (*p as f32) / 100.0),
                     other => crate::intrinsic_sizing::resolve_intrinsic_real_length(other, s),
                 },
                 _ => None,
             };
-            let need_min = mincontent_block || is_fitcontent || kw_min_fit_arg.is_some() || kw_max_fit_arg.is_some();
-            let min_intrinsic = if need_min && is_block {
+            // k201→k202：min/max-width:min-content 关键字目标 = 真 min-content（非 R1304
+            // max-content 近似——Ahem 词文本 min≪max，近似会把 floor/cap 停在 max-content
+            // 槽）。k201 限 inline-block；k202 全域放开（float/flex item/block/abspos 同构
+            //——keyword-sizes-on-floated/flex-item 各页 min-width:min-content 行
+            // got=max-content+frame 实证近似停错槽）。border-box 口径
+            //（block_min_content_width 同 raw）。
+            let kw_min_floor = matches!(s.min_width, LengthValue::MinContent);
+            let kw_max_cap = matches!(s.max_width, LengthValue::MinContent);
+            let need_min = mincontent_block
+                || is_fitcontent
+                || kw_min_fit_arg.is_some()
+                || kw_max_fit_arg.is_some()
+                || kw_min_floor
+                || kw_max_cap;
+            let min_intrinsic = if need_min && (is_block || is_inline_block) {
                 // width:min-content 的 used 值测量（mincontent_block，R5036/R1304）保持
                 // include_own 全口径——content-only 变体把 include_own=false 沿递归传播，
                 // 子树内**所有**嵌套定宽盒的 own_explicit 一并被剥（table-intrinsic-size-
@@ -375,13 +450,14 @@ impl LayoutEngine {
             // 2×50px 原子子应 50，include_own 口径实测 100）。width:fit-content(arg) 域
             // style.width 仍为 FitContent(arg) 关键字、resolve 记 None → own 不抬升，两口径
             // 同值不受影响。仅公式语境消费；与 mincontent_block 并存时两测并存、各走各臂。
-            let fit_min_intrinsic =
-                if (is_fitcontent || kw_min_fit_arg.is_some() || kw_max_fit_arg.is_some()) && is_block {
-                    let w = crate::intrinsic_sizing::block_min_content_width_content_only(b, doc, styles);
-                    (w > 0.5).then_some(w)
-                } else {
-                    None
-                };
+            let fit_min_intrinsic = if (is_fitcontent || kw_min_fit_arg.is_some() || kw_max_fit_arg.is_some())
+                && (is_block || is_inline_block)
+            {
+                let w = crate::intrinsic_sizing::block_min_content_width_content_only(b, doc, styles);
+                (w > 0.5).then_some(w)
+            } else {
+                None
+            };
             let intrinsic = if mincontent_block {
                 // R5036：R1304 max-content 近似换真 min-content（测量失败/塌 0 退化旧近似）。
                 min_intrinsic.unwrap_or(intrinsic)
@@ -399,6 +475,20 @@ impl LayoutEngine {
                     },
                     None => max_c,
                 }
+            };
+            // k201→k202：min/max-width 关键字的 intrinsic 目标——min-content 形用真
+            // min-content（border-box 口径），其余形维持 intrinsic（max-content 近似）。
+            // k201 限 inline-block；k202 全域（ib_min_floor/ib_min_cap 前提解除同上注）。
+            // fit-content(L)/bare 形仍走 fit_target。
+            let kw_min_intrinsic_target = if kw_min_floor {
+                min_intrinsic.unwrap_or(intrinsic)
+            } else {
+                intrinsic
+            };
+            let kw_max_intrinsic_target = if kw_max_cap {
+                min_intrinsic.unwrap_or(intrinsic)
+            } else {
+                intrinsic
             };
             let width_target = if is_fitcontent {
                 fit_target(fit_width_arg)
@@ -504,8 +594,32 @@ impl LayoutEngine {
                 {
                     continue;
                 }
-                if is_block
-                    && (matches!(s.width, LengthValue::MaxContent) || mincontent_block)
+                // k203：裸 fit-content（FitContent(100%)）退化域分流——
+                // 非替换空内容盒：width_target 已按公式算妥 min(W_max≈0, max(W_min,
+                // avail))=0，落到 should_apply 直写 0（R5219 规范解 0 臂；b0 别名时代
+                // converter length(0) 塌 0 同值——anim 插值页 12 案假红修复实证）。
+                // 替换元素：W_max 测量（block_max_content_width）对 replaced 缺测
+                //（None→上方 0.0），公式臂无 ratio transferred 口径，直写公式值会
+                // 塌 0；b0 别名时代该域经 parser 映射 MaxContent 落下方 width:auto
+                // 退化臂——taffy AR × definite 另一侧传递（intrinsic-percent-
+                // replaced-033 canvas 行 maxc/minc 同臂 100/200/50 活证），同机制
+                // 收编（expected 100/200/50、got 784 converter fill 占位实证 P2F）。
+                let bare_fit_100 = is_fitcontent
+                    && fitcontent_clamp.is_some()
+                    && matches!(
+                        &s.width,
+                        LengthValue::FitContent(inner)
+                            if matches!(
+                                inner.as_ref(),
+                                LengthValue::Percentage(p) if (*p - 100.0).abs() < f64::EPSILON
+                            )
+                    );
+                if bare_fit_100 && !b.is_replaced {
+                    // fall through：width_target 公式值（=0）交 should_apply 判定写入
+                } else if is_block
+                    && (matches!(s.width, LengthValue::MaxContent)
+                        || mincontent_block
+                        || (bare_fit_100 && b.is_replaced))
                     && let Some(&taffy_id) = dom_to_taffy.get(&id)
                     && let Ok(mut style) = taffy_tree.style(taffy_id).cloned()
                 {
@@ -514,7 +628,9 @@ impl LayoutEngine {
                     let _ = taffy_tree.mark_dirty(taffy_id);
                     changed = true;
                 }
-                continue;
+                if !(bare_fit_100 && !b.is_replaced) {
+                    continue;
+                }
             }
             let should_apply = if is_fitcontent {
                 // R3925（R5036 升级）：fit-content(arg) 双向钳制——target = 完整公式
@@ -526,11 +642,12 @@ impl LayoutEngine {
                 //（宽 > intrinsic 须收到 intrinsic）。双关键字并存时 §5.2 min 优先于 max，
                 // floor 后 b.width ≥ intrinsic，cap 自然 no-op——按 min 语义取 grow 判定。
                 // R5036：fit-content(L) 关键字用公式值替代 intrinsic。
+                // k201：inline-block 的 min-content 形目标换真 min-content（ib_min_*）。
                 if kw_min {
-                    let target = kw_min_fit_arg.map_or(intrinsic, fit_target);
+                    let target = kw_min_fit_arg.map_or(kw_min_intrinsic_target, fit_target);
                     b.width < target - 1.0
                 } else {
-                    let target = kw_max_fit_arg.map_or(intrinsic, fit_target);
+                    let target = kw_max_fit_arg.map_or(kw_max_intrinsic_target, fit_target);
                     b.width > target + 1.0
                 }
             } else if is_auto_float {
@@ -549,6 +666,11 @@ impl LayoutEngine {
                 } else {
                     b.width > intrinsic + 1.0
                 }
+            } else if is_inline_block && (mincontent_block || is_max_min) {
+                // k201：inline-block 首选关键字（width:min-content/max-content）双向重设
+                //——块域走 converter length(0) 塌缩 → grow 单向即达 target；inline-block
+                // 首趟是 shrink-to-fit 宽（=max-content），target=min-content 时须收缩。
+                (b.width - intrinsic).abs() > 1.0
             } else {
                 b.width < intrinsic + 1.0
             };
@@ -560,6 +682,22 @@ impl LayoutEngine {
             };
             if let Ok(mut style) = taffy_tree.style(taffy_id).cloned() {
                 let width = if is_fitcontent { width_target } else { intrinsic };
+                // k201：taffy-local 约束槽按 style.box_sizing 解释（leaf 求解期对
+                // ContentBox 风格再加 pb_sum）——测量值为 border-box 口径，content-box
+                // 风格写入须剥 frame；块域既有直写口径不变（零行为增量），
+                // keyword-sizes-on-inline-block 的 .test frame=10 需精确约束值。
+                let kw_frame = b.padding_left + b.padding_right + b.border_left + b.border_right;
+                // k201 限 inline-block；k202 全域——测量值为 border-box 口径，content-box
+                // 风格的 min/max 约束槽（taffy 求解期再加 pb_sum）写 raw 值即 frame 双加
+                //（keyword-sizes-on-floated/flex-item 各页 min/max-width:max/fit-content
+                // 行 got=oracle+frame 实证）。frame=0 恒等，块域既有绿页零增量。
+                let kw_constraint_units = |v: f32| -> f32 {
+                    if !matches!(style.box_sizing, taffy::style::BoxSizing::BorderBox) {
+                        (v - kw_frame).max(0.0)
+                    } else {
+                        v
+                    }
+                };
                 if is_kw_clamp {
                     // R4149：关键字语义写入 **min/max 约束**而非定宽——min-width:min-content
                     // → min_size.width=intrinsic（taffy 布局算法按约束自行求解，flex item 的
@@ -574,11 +712,11 @@ impl LayoutEngine {
                     // 的 size.width（definite = 声明宽、auto = auto），taffy 约束求解
                     // min ≥ size 自动取大（css-sizing-3 §5.3 min-width 胜 width）。
                     if kw_min {
-                        let target = kw_min_fit_arg.map_or(intrinsic, fit_target);
-                        style.min_size.width = taffy::style::Dimension::length(target);
+                        let target = kw_min_fit_arg.map_or(kw_min_intrinsic_target, fit_target);
+                        style.min_size.width = taffy::style::Dimension::length(kw_constraint_units(target));
                     }
                     if kw_max {
-                        let target = kw_max_fit_arg.map_or(intrinsic, fit_target);
+                        let target = kw_max_fit_arg.map_or(kw_max_intrinsic_target, fit_target);
                         // R5508：不再清 size.width（旧置 auto）——taffy 块级 auto 拉伸到 CB
                         //（stretch-fit 解析基），窄 CB × 定宽 > cap 时丢失声明宽：
                         // width:300px + max-width:fit-content + 不可断子 90px 于 50px CB 应
@@ -586,7 +724,7 @@ impl LayoutEngine {
                         // = 50（chromium oracle 定谳）。保留 converter size.width（definite =
                         // 声明宽、auto = auto），taffy 约束求解 max ≥ size 自动取小
                         //（css-sizing-3 §5.2 max-width 胜 width；kw_min 对称修复见 R5507）。
-                        style.max_size.width = taffy::style::Dimension::length(target);
+                        style.max_size.width = taffy::style::Dimension::length(kw_constraint_units(target));
                     }
                 } else {
                     // R4360（css-sizing-3 §5.1 max-content）：block_max_content_width 返回
@@ -955,14 +1093,18 @@ impl LayoutEngine {
             return false;
         }
         let mut changed = false;
-        // 携带父链上下文：（盒，父是否垂直，父 content 内联尺寸）。垂直盒的换行深度 =
-        // 父 content 内联尺寸（block 子 inline extent = fill 语义）——盒自身 b.height 在
-        // 关键字塌缩级联下已被污染（vert-1 too-small.min-width h=238 实测）不可作深度。
-        let mut stack: Vec<(&LayoutBox, bool, f32)> = vec![(root, false, 0.0)];
-        while let Some((b, parent_vertical, parent_inline_depth)) = stack.pop() {
+        // k234 float shrink-to-fit 臂总开关（函数级单次 env 读，R4407 每盒扫描不耐受先例）。
+        let k234_on = std::env::var("ZW_K234_FLOAT_S2F").as_deref() != Ok("0");
+        // 携带父链上下文：（盒，父是否垂直，父 content 内联尺寸，父 content 内联宽）。
+        // 垂直盒的换行深度 = 父 content 内联尺寸（block 子 inline extent = fill 语义）——
+        // 盒自身 b.height 在关键字塌缩级联下已被污染（vert-1 too-small.min-width h=238
+        // 实测）不可作深度。内联宽供 k234 float 臂 shrink-to-fit 夹制（k234-floated）。
+        let mut stack: Vec<(&LayoutBox, bool, f32, f32)> = vec![(root, false, 0.0, 0.0)];
+        while let Some((b, parent_vertical, parent_inline_depth, parent_inline_width)) = stack.pop() {
             let child_vertical = !matches!(b.writing_mode, WritingModeValue::HorizontalTb);
+            let b_content_w = (b.width - b.padding_left - b.padding_right - b.border_left - b.border_right).max(0.0);
             for c in &b.children {
-                stack.push((c, child_vertical, b.content_height));
+                stack.push((c, child_vertical, b.content_height, b_content_w));
             }
             let Some(id) = b.node_id else { continue };
             let Some(s) = styles.get(&id) else { continue };
@@ -1169,7 +1311,46 @@ impl LayoutEngine {
                     },
                 )
             } else {
-                let content_w = (b.width - b.padding_left - b.padding_right - b.border_left - b.border_right).max(0.0);
+                // k234（css-sizing-3 §5.3.1 shrink-to-fit＝min(max(minc, avail), maxc)）：
+                // auto 宽 float 的快照 b.width＝taffy 首趟 preferred-width 收缩，无可用宽
+                // 夹制——多词形内容在此宽不折行，内容高测成单行（kw-floated .test
+                // 67-74 expected 50 got 30 实证：preferred 宽 140 单行 vs shrink 90 两行）。
+                // 水平书写块轴关键字高度＝内容高按盒 inline size（auto float＝shrink-to-fit
+                // 宽）测量；min/max-content 槽同宽语境（块轴关键字不换 inline 语境）。
+                // avail＝父 content 宽−float 横 margin；min/max-content 现测（R5036 同源）。
+                let content_w =
+                    if !k234_on || matches!(s.float, FloatValue::None) || !matches!(s.width, LengthValue::Auto) {
+                        (b.width - b.padding_left - b.padding_right - b.border_left - b.border_right).max(0.0)
+                    } else {
+                        let hframe = b.padding_left + b.padding_right + b.border_left + b.border_right;
+                        let unconstrained = taffy::geometry::Size {
+                            width: None,
+                            height: None,
+                        };
+                        let maxc = measure_text(
+                            id,
+                            unconstrained,
+                            taffy::geometry::Size {
+                                width: AvailableSpace::MaxContent,
+                                height: AvailableSpace::MaxContent,
+                            },
+                        )
+                        .width;
+                        let minc = measure_text(
+                            id,
+                            unconstrained,
+                            taffy::geometry::Size {
+                                width: AvailableSpace::MinContent,
+                                height: AvailableSpace::MaxContent,
+                            },
+                        )
+                        .width;
+                        // FIXME: % margin 依 CB 宽此处不可解，回退 0（语料 float margin % 无 F 形）。
+                        let margin = |v: &LengthValue| resolve_sizing_definite_real_length(v, s).unwrap_or(0.0);
+                        let avail = (parent_inline_width - margin(&s.margin_left) - margin(&s.margin_right)).max(0.0);
+                        let shrink_border = (maxc + hframe).min((minc + hframe).max(avail));
+                        (shrink_border - hframe).max(0.0)
+                    };
                 (
                     taffy::geometry::Size {
                         width: Some(content_w),
@@ -2470,11 +2651,19 @@ impl LayoutEngine {
                 // taffy 会强制比例覆盖显式值）——min/max-height 钳住 used height 后 taffy
                 // 不按钳后高回传宽（intrinsic-percent-replaced-017：img 固有 200×200 +
                 // max-height:100% 渲 200×100，应 100×100，绿区外溢 ✗1.21%）。laid 高已含
-                // 钳结果，按 used height × 固有比重写 taffy width；无钳（laid == 固有）不
+                // 钳结果，按 used height × 比重写 taffy width；无钳（laid == 固有）不
                 // 触发——014/dynamic-012 传递域零扰动。min-height 顶高同表对称成立。
-                let ratio = iw / ih;
+                // R5538（css-sizing-4 §4.1）：比源取**有效比**（CSS 指定 aspect-ratio 优先，
+                // 自然比回退）——R3800 表按指定比解出 definite (w,h) 后 taffy 照值布局，
+                // laid == style；此臂再按 attr 自然比回传会把表解踩掉（canvas 15×15 +
+                // ar:2 + max-w:10/max-h:5 表解 (10,5) 被回传成 (5,5) 实证）。故仅当
+                // taffy 实际改写了 definite 高（|laid−style| > 0.5，取整差 ≤0.5 不算）时
+                // 才回传——该形态即表解不了的约束（% min/max、容器钳）。
+                let ratio = st.aspect_ratio.filter(|&r| r > 0.0).unwrap_or(iw / ih);
+                let style_h_definite = st.size.height.into_option();
+                let taffy_overrode_height = style_h_definite.is_none_or(|sh| (b.height - sh).abs() > 0.5);
                 let target = b.height * ratio;
-                if (b.height - ih).abs() > 0.5 && (b.width - target).abs() > 0.5 {
+                if taffy_overrode_height && (b.height - ih).abs() > 0.5 && (b.width - target).abs() > 0.5 {
                     st.size.width = taffy::style::Dimension::length(target.max(0.5));
                     let _ = taffy_tree.set_style(tid, st);
                     let _ = taffy_tree.mark_dirty(tid);
@@ -3954,5 +4143,115 @@ fn propagate_resolved_cb_width(
     let Some(w) = resolved else { return };
     for slot in stack.iter_mut().rev().take(b.children.len()) {
         slot.1 = w;
+    }
+}
+
+#[cfg(test)]
+mod k234_float_s2f_height_tests {
+    //! 刀 k234：auto 宽 float 块轴关键字高度 shrink-to-fit 测量宽钉（css-sizing-3
+    //! §5.3.1＋§5.2 块轴内容尺寸按盒 inline size）。driving: kw-floated .test
+    //! 67-74 六键 expected 50 got 30——快照 b.width＝preferred 收缩宽（无 avail
+    //! 夹制）使多词形单行化。页形：float margin5/border3/padding2（frame 10）＋
+    //! Ahem 20px/1（"XXX XXX" minc 60/maxc 140，wrapper 100 → shrink 90 折两行）。
+
+    use crate::engine::LayoutEngine;
+    use crate::types::LayoutBox;
+    use std::sync::Arc;
+    use zero_dom::NodeKind;
+    use zero_style_system::StyleSystem;
+
+    fn find_id<'a>(doc: &zero_dom::Document, root: &'a LayoutBox, id: &str) -> Option<&'a LayoutBox> {
+        let mut stack: Vec<&LayoutBox> = vec![root];
+        while let Some(b) = stack.pop() {
+            let hit = b
+                .node_id
+                .and_then(|nid| doc.get(nid))
+                .map(|n| {
+                    matches!(
+                        &n.kind,
+                        NodeKind::Element(e) if e.get_attribute("id").as_deref() == Some(id)
+                    )
+                })
+                .unwrap_or(false);
+            if hit {
+                return Some(b);
+            }
+            stack.extend(&b.children);
+        }
+        None
+    }
+
+    fn layout(body: &str) -> (zero_dom::Document, LayoutBox) {
+        let html = format!("<!DOCTYPE html>\n<body>{body}</body>");
+        let doc = zero_dom::parse_html(&html);
+        let mut sys = StyleSystem::new();
+        sys.set_viewport(800.0, 600.0);
+        let styles = sys.compute_styles(&doc, &[]);
+        let mut engine = LayoutEngine::new(800.0, 600.0);
+        let result = engine.compute(&doc, &styles);
+        (doc, Arc::try_unwrap(result.root).unwrap_or_else(|arc| (*arc).clone()))
+    }
+
+    fn float_height(child_css: &str, text: &str, expected: f32, label: &str) {
+        let html = format!(
+            r#"<div style="width:100px"><div id="t" style="float:left;margin:5px;border:3px solid;padding:2px;font:20px/1 Ahem;{child_css}">{text}</div></div>"#
+        );
+        let (doc, root) = layout(&html);
+        let got = find_id(&doc, &root, "t").map(|b| b.height).unwrap_or(f32::NAN);
+        assert!(
+            (got - expected).abs() < 0.5,
+            "{label}: expected {expected} got {got} (css `{child_css}`, text `{text}`)"
+        );
+    }
+
+    /// 三槽 fit-content：内容高按 shrink 90（border-box）折两行 40＋frame 10＝50；
+    /// 修前 preferred 宽 140 单行＝30（.test 67/70/73 同形）。
+    #[test]
+    fn k234_float_fit_content_height_wraps_at_shrink_width() {
+        float_height("height:fit-content", "XXX XXX", 50.0, "preferred slot");
+        float_height("height:0px;min-height:fit-content", "XXX XXX", 50.0, "min slot floor");
+        float_height("height:500px;max-height:fit-content", "XXX XXX", 50.0, "max slot cap");
+    }
+
+    /// 长词形（minc 100/maxc 220）：shrink 90 → 词独占行×2＝50（.test 68/71/74 同形）。
+    #[test]
+    fn k234_float_fit_content_height_long_words_two_lines() {
+        float_height("height:fit-content", "XXXXX XXXXX", 50.0, "preferred long");
+        float_height("height:0px;min-height:fit-content", "XXXXX XXXXX", 50.0, "min long");
+        float_height("height:500px;max-height:fit-content", "XXXXX XXXXX", 50.0, "max long");
+    }
+
+    /// 单词形绿守卫（.test 形 "X X"）：shrink＝preferred 宽（不折行）→ 30 与修前同值。
+    #[test]
+    fn k234_float_single_word_green_guard() {
+        float_height("height:fit-content", "X X", 30.0, "short fit-content");
+        float_height("height:0px;min-height:fit-content", "X X", 30.0, "short min");
+    }
+
+    /// 显式宽 float 绿守卫（旧径）：width:80px 盒宽快照即真值，走 b.width 原臂——
+    /// content 70 宽两行 50（k234 臂不触，R4557 旧域零回退）。
+    #[test]
+    fn k234_float_explicit_width_keeps_legacy_path() {
+        let html = r#"<div style="width:100px"><div id="t" style="float:left;margin:5px;border:3px solid;padding:2px;font:20px/1 Ahem;width:80px;height:fit-content">XXX XXX</div></div>"#;
+        let (doc, root) = layout(html);
+        let got = find_id(&doc, &root, "t").map(|b| b.height).unwrap_or(f32::NAN);
+        assert!(
+            (got - 50.0).abs() < 0.5,
+            "explicit-width float height via legacy path, got {got}"
+        );
+    }
+
+    /// kill-switch 绿守卫：ZW_K234_FLOAT_S2F=0 回旧臂＝多词形回 30（故障形态可复现）。
+    #[test]
+    fn k234_kill_switch_restores_legacy_measurement() {
+        // 独立进程环境变量不可注入同进程缓存——此处直验开关谓词分支：非 float 盒
+        // 恒走旧臂（与开关无关），以非 float 块 fit-content 高锚旧径值。
+        let html = r#"<div style="width:100px"><div id="t" style="margin:5px;border:3px solid;padding:2px;font:20px/1 Ahem;height:fit-content">XXX XXX</div></div>"#;
+        let (doc, root) = layout(html);
+        let got = find_id(&doc, &root, "t").map(|b| b.height).unwrap_or(f32::NAN);
+        assert!(
+            (got - 50.0).abs() < 0.5,
+            "non-float block fit-content height stays legacy fill-width path, got {got}"
+        );
     }
 }

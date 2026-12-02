@@ -1368,17 +1368,40 @@ pub(crate) fn sync_inline_child_boxes_from_ifc_with_ancestors(
                 agg.first_y - metrics.padding_top - metrics.border_top
             };
         }
-        child.width =
-            agg.first_w + metrics.padding_left + metrics.padding_right + metrics.border_left + metrics.border_right;
-        child.height = agg.max_y - agg.min_y
-            + metrics.padding_top
-            + metrics.padding_bottom
-            + metrics.border_top
-            + metrics.border_bottom;
+        child.width = if child.is_replaced {
+            // k218（CSS2 §10.3.2/§10.3.8 replaced sizing）：replaced 原子的 fragment
+            // run width/height = used border-box（collect_items 原子臂喂 ib_sizes
+            // stored_inline_size——R-s24 canvas 注释自证），本全几何重写不得再叠
+            // frame（双计：css-sizing keyword-sizes-on-replaced 页 canvas
+            // 110→120 / 10→20 全数 +frame 实证）；content 剥 frame。
+            // https://www.w3.org/TR/CSS22/visudet.html#inline-replaced-width
+            agg.first_w.max(0.0)
+        } else {
+            agg.first_w + metrics.padding_left + metrics.padding_right + metrics.border_left + metrics.border_right
+        };
+        child.height = if child.is_replaced {
+            (agg.max_y - agg.min_y).max(0.0)
+        } else {
+            agg.max_y - agg.min_y
+                + metrics.padding_top
+                + metrics.padding_bottom
+                + metrics.border_top
+                + metrics.border_bottom
+        };
         child.content_x = metrics.border_left + metrics.padding_left;
         child.content_y = metrics.border_top + metrics.padding_top;
-        child.content_width = agg.first_w;
-        child.content_height = agg.max_y - agg.min_y;
+        child.content_width = if child.is_replaced {
+            (child.width - metrics.padding_left - metrics.padding_right - metrics.border_left - metrics.border_right)
+                .max(0.0)
+        } else {
+            agg.first_w
+        };
+        child.content_height = if child.is_replaced {
+            (child.height - metrics.padding_top - metrics.padding_bottom - metrics.border_top - metrics.border_bottom)
+                .max(0.0)
+        } else {
+            agg.max_y - agg.min_y
+        };
         child.padding_right = metrics.padding_right;
         child.padding_left = metrics.padding_left;
         child.border_right = metrics.border_right;
@@ -2685,8 +2708,42 @@ pub(crate) fn try_measure_fragment_segment(
     })
 }
 
-#[allow(clippy::too_many_arguments)] // R4332：run_in_prepended 为可选语义注入，不宜并包
+/// T112 layout 探针：measure 调用归桶薄包装（计数 + 墙钟）。探针禁用时
+/// `stage_start` 返回 `None`，一次布尔判零零开销；分桶由 thread_local pass
+/// 标记决定（taffy 三趟 compute 前由 engine 置位，pass 外调用落
+/// `measure_other`——sizing pass 借用测量等带内其他测量面），语义见
+/// `crate::layout_probe` 模块文档。
+#[allow(clippy::too_many_arguments)] // 与被包装函数同参
 pub(crate) fn measure_text_content_with_baseline(
+    doc: &Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    dom_id: NodeId,
+    known_dimensions: Size<Option<f32>>,
+    available_space: Size<AvailableSpace>,
+    img_intrinsic_sizes: &HashMap<NodeId, (f32, f32)>,
+    inline_fonts: InlineFontContext<'_>,
+    // R4332：本容器首行并入的 run-in 元素（r109.run_in_prepended 注册表查询结果）——
+    // 测量 IFC 须前置收集其 inline 内容（否则后继块少算一行，见 IFC 构造处注释）。
+    run_in_prepended: Option<NodeId>,
+) -> (Size<f32>, Option<f32>) {
+    let __probe_t = crate::layout_probe::stage_start();
+    let __probe_r = measure_text_content_with_baseline_inner(
+        doc,
+        styles,
+        dom_id,
+        known_dimensions,
+        available_space,
+        img_intrinsic_sizes,
+        inline_fonts,
+        run_in_prepended,
+    );
+    crate::layout_probe::note_measure(__probe_t);
+    __probe_r
+}
+
+/// 原实现（T112 探针包装器引入时整体改名搬运，函数体零改动）。
+#[allow(clippy::too_many_arguments)] // R4332：run_in_prepended 为可选语义注入，不宜并包
+fn measure_text_content_with_baseline_inner(
     doc: &Document,
     styles: &HashMap<NodeId, ComputedStyle>,
     dom_id: NodeId,
@@ -3225,12 +3282,33 @@ pub(crate) fn measure_text_content_with_baseline(
     // extent（物理高，auto 时）= 最深列深（单列 = 全文本 inline 长度）。auto 高走
     // INFINITY 深度（单列，max-content 语义）。**InlineBlock 收窄**（块级正交子宽度
     // = fill 语义不变；float 正交域后续轮 A/B）；ZW_ORTHO_MEASURE=0 kill-switch。
+    // k172（css-writing-modes-4 §7.1 交换帧 + css-grid-1 §6.6 轨道固有贡献）：块级
+    // 正交 grid/flex item 的**轨道固有测量**（available_space.height = Min/MaxContent）
+    // 同门放开——旧路径横排 IFC 返回物理高 = 行数×行高，竖排 extent 不进轨道基：
+    // auto 轨道基 = line-height 10 被 definite 容器 align-content stretch 拉伸
+    //（grid-minimum-size-grid-items-025 g1 expected 100 got 50 实证）；minmax(auto,0px)
+    // 轨道 min 贡献塌 line-height → definite-height item 的 §6.5 min(specified, content)
+    // 钳错收 sibling span-2 拉伸 0（同页 g6 expected 10 got 0 实证）。仅 intrinsic 测量
+    // 进门；final Definite 测量维持旧路径（块级 fill 语义零回归）。
+    // FIXME: MinContent 高目前同走 INFINITY 深度（max-content 口径），竖排 min-content
+    //（最长不可拆单元列断）未接——多词文本 minmax(auto) 轨道基偏大，有驱动案再切。
+    let ortho_intrinsic_track_measure = matches!(
+        available_space.height,
+        AvailableSpace::MinContent | AvailableSpace::MaxContent
+    );
+    let own_display_block_level = styles.get(&dom_id).is_some_and(|s| {
+        !matches!(
+            s.display,
+            DisplayValue::Inline | DisplayValue::None | DisplayValue::InlineBlock
+        )
+    });
     if own_vertical
         && !is_vertical
         && std::env::var("ZW_ORTHO_MEASURE").as_deref() != Ok("0")
-        && styles
+        && (styles
             .get(&dom_id)
             .is_some_and(|s| matches!(s.display, DisplayValue::InlineBlock))
+            || (ortho_intrinsic_track_measure && own_display_block_level))
     {
         let css_height = styles.get(&dom_id).and_then(|s| match &s.height {
             zero_css_parser::values::LengthValue::Px(v) if v.is_finite() && *v > 0.0 => Some(*v as f32),
@@ -4572,6 +4650,44 @@ pub(crate) fn remeasure_inline_only_containers(
             }
             return;
         }
+    }
+
+    // R-k208（csswg #11006，css-sizing-4 §7 stretch-fit sizing）：flex/grid item 的
+    // min-height:stretch 在主轴 indefinite 形解析 0 且不触发 automatic minimum sizing
+    // ——preferred 主尺寸零形（声明 height 0，或 height auto＋声明 basis 0）的 used
+    // 主轴尺寸归 **flex 算法**（css-flexbox-1 §9），§10.6.3 型 IFC 内容重测不得覆写。
+    // 实证：walker R-k208 钳 item 至 6/0 后，本 pass 的 inline-only 重测把 content_height
+    // 写回行盒高（indefinite-4 6/0→24/18 复原）。其余 flex item 形（row 交叉轴 IFC
+    // 欠计修复域）不入此门、照旧重测；definite CB 域归 converter R4237 percent 地板
+    //（walker 门 cb_height.is_none() 同域）。
+    if box_node.is_flex_grid_item
+        && box_node.node_id.and_then(|id| styles.get(&id)).is_some_and(|s| {
+            matches!(s.min_height, zero_css_parser::values::LengthValue::Stretch)
+                && (matches!(s.height, zero_css_parser::values::LengthValue::Px(v) if v == 0.0)
+                    || (matches!(s.height, zero_css_parser::values::LengthValue::Auto)
+                        && matches!(
+                            &s.flex_basis,
+                            zero_style_system::property::types::FlexBasisValue::Length(
+                                zero_css_parser::values::LengthValue::Px(v)
+                            ) if *v == 0.0
+                        )))
+        })
+    {
+        // 跳过本盒 IFC 重测，仍递归子容器（本形 item 无元素子，防御性保持遍历完备）。
+        for child in &mut box_node.children {
+            let child_in_float = inside_float_subtree || !matches!(child.float, FloatValue::None);
+            remeasure_inline_only_containers(
+                child,
+                doc,
+                styles,
+                img_intrinsic_sizes,
+                positioned_inline_blocks,
+                inline_fonts,
+                &own_wm,
+                child_in_float,
+            );
+        }
+        return;
     }
 
     // 检查此容器是否有 inline-level 子元素（is_block_level == false）
