@@ -4142,6 +4142,11 @@ pub fn run_secure_contexts_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(
 ///   （security-csp 同款内容规则）
 fn gap_batch1_case_skipped(relative: &str, source: &str) -> bool {
     let name = relative.rsplit('/').next().unwrap_or(relative);
+    // `zz-` 前缀探针页不过筛（诊断逃逸口；wptfyi-dom s10k150 quirks iframe 面
+    // 定谳用），跳过规则对其余语料页不变。
+    if name.starts_with("zz-") {
+        return false;
+    }
     if name.ends_with("-ref.html") || name.ends_with("-notref.html") || name.contains("-manual.") {
         return true;
     }
@@ -4152,6 +4157,26 @@ fn gap_batch1_case_skipped(relative: &str, source: &str) -> bool {
         || source.contains("new Worker(")
         || source.contains("SharedWorker(")
         || source.contains("navigator.serviceWorker")
+}
+
+/// quirks 套件专用筛减（s10k150）：基座规则（ref/manual/非 testharness/Worker/
+/// serviceWorker 排除）保持，仅放开 `<iframe` 排除——unitless-length 与
+/// hashless-hex-color 六个 mode 页（quirks/no-quirks/limited-quirks）iframe 形态
+/// 是测试本体（父文档内 test()，iframe 只承载 style/test/ref 元素与
+/// getComputedStyle），runner iframe 管道已支持（zz-k125 探针 s0-s2 全过定谳）。
+/// 非 testharness 形态仍排（reftest 主面归 reftest 通道，goal 划界同域）。
+fn quirks_case_skipped(relative: &str, source: &str) -> bool {
+    let name = relative.rsplit('/').next().unwrap_or(relative);
+    if name.starts_with("zz-") {
+        return false;
+    }
+    if name.ends_with("-ref.html") || name.ends_with("-notref.html") || name.contains("-manual.") {
+        return true;
+    }
+    if !source.contains("/resources/testharness") {
+        return true;
+    }
+    source.contains("new Worker(") || source.contains("SharedWorker(") || source.contains("navigator.serviceWorker")
 }
 
 /// quirks corpus pinned upstream subset（quirks 模式判定 R5346 的上游对位面）：
@@ -4220,7 +4245,7 @@ pub const TRUSTED_TYPES_SUBDIRS: &[&str] = &["trusted-types"];
 /// Run the pinned upstream quirks window subset
 /// （gap-batch1 goal M1 / DC-2）。filter 按路径子串过滤。
 pub fn run_quirks_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
-    run_corpus_subdirs(wpt_root, QUIRKS_SUBDIRS, filter, gap_batch1_case_skipped)
+    run_corpus_subdirs(wpt_root, QUIRKS_SUBDIRS, filter, quirks_case_skipped)
 }
 
 /// Run the pinned upstream DOMParsing window subset
