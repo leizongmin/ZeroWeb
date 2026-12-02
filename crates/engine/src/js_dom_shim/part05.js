@@ -3331,6 +3331,13 @@
       }
       try { if (doc.head && doc.head.childNodes) doc.head.childNodes.length = 0; } catch (_e122h) {}
       try { docEl.childNodes.length = 0; } catch (_e122d) {}
+      // 刀123（wptfyi-dom s10k148）：setHTMLUnsafe 物化门——declarative shadow root
+      // 随解析物化（spec HTML parsing §declarative shadow roots；scoped-registry-append
+      // F1-F4 共享根因：mock doc setHTMLUnsafe 不物化 DSR ＝ host.shadowRoot null，
+      // probe1 P3b/P4 `sr=false` 实证）。flag 模式与 s180 document.write 同款
+      //（`_makeDetachedDocument` ensureTree 消费 `doc.__zwUnsafeMaterialize`）。
+      // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+      try { doc.__zwUnsafeMaterialize = true; } catch (_eK123m) {}
       try { if (doc.body) doc.body.innerHTML = String(html == null ? '' : html); } catch (_e122b2) {}
     };
     try { doc.body.innerHTML = bodyInner; } catch (_eB) {}
@@ -7751,6 +7758,13 @@
       win.customElements = typeof _zwMakeCERegistry === 'function'
         ? _zwMakeCERegistry({ realm: true, doc: doc })
         : globalThis.customElements;
+      // 刀123（wptfyi-dom s10k148）：CustomElementRegistry 接口构造器转发——
+      // `new win.CustomElementRegistry()`（scoped-registry-append scoped 实例构造面，
+      // probe1 P3/P9 `typeof win.CustomElementRegistry === 'undefined'` 实证缺面）。
+      // polyfill 单 realm：主 window 构造器直引（R181 同模式；构造产物走 iface 实例
+      // 闭包 own 方法面）。
+      // https://html.spec.whatwg.org/multipage/custom-elements.html#customelementregistry
+      try { if (globalThis.CustomElementRegistry) win.CustomElementRegistry = globalThis.CustomElementRegistry; } catch (_eK123cerF) {}
       var _r181Table = globalThis.__zwHtmlTagIface || {};
       for (var _r181Tag in _r181Table) {
         if (!Object.prototype.hasOwnProperty.call(_r181Table, _r181Tag)) continue;
@@ -8113,6 +8127,16 @@
         Object.setPrototypeOf(root, globalThis.ShadowRoot.prototype);
       }
     } catch (_eDsrSp) {}
+    // 刀123（wptfyi-dom s10k148）：视图 own appendChild——共享体 `_zwCeViewAppendChild`
+    //（part03）。通用原型 appendChild 不回链 parentNode＝插入后 registry 链解析落
+    // ownerDocument（探针 L5 par=false/post=null 实证，I2 面）；连接视图补插入盖印/
+    // 升级走查（detached 视图零触达）。
+    // https://dom.spec.whatwg.org/#concept-node-insert
+    try {
+      if (typeof _zwCeViewAppendChild === 'function') {
+        root.appendChild = function (cK123v) { return _zwCeViewAppendChild(root, cK123v); };
+      }
+    } catch (_eVapK123) {}
     var nodes = Array.isArray(sr.nodes) ? sr.nodes : [];
     for (var _dsrI = 0; _dsrI < nodes.length; _dsrI++) {
       var _dsrC = (typeof _zwMBuildDeepTreeNode === 'function') ? _zwMBuildDeepTreeNode(nodes[_dsrI], root, scripting) : null;
@@ -8130,6 +8154,149 @@
   // shadowRoot 读三面走 handle 域既有通道）。内容直接挂 sr 视图子（镜像构建跳过
   // ——mirrored/contentBound 先置位）；engine 绑定经 `__zw_declare_fragment` 一次性
   // 补上（hydrate 同款——此后 AppendChildByHandle 入根正常解析）。
+  // 刀123（wptfyi-dom s10k148）：克隆 DSR echo 消费——宿主 light 子仅含已物化声明式
+  // 根时，引擎 SetInnerHtmlOnHandle 重解析物化引擎侧根，而 JS 视图把
+  // `<template shadowrootmode>` 以普通模板形态存留（视图解析不物化）——克隆的
+  // `_shadowRoots` 注册缺席＋echo 模板滞留 light 子＝internals.shadowRoot 读 null
+  //（CustomElementRegistry-upgrade「clone.elementInternals.shadowRoot」3F 共享根因，
+  // zz 探针 P1 cloneKids=2 实证 echo 存活）。本臂把 echo 模板转成视图域 SR
+  //（_zwAttachDeclarativeSRView 同形影子根）＋ handle 域注册（_zwTransferDeclarativeSR
+  // 同形登记——宿主 detached 无 sel，hydrate 通道不可达），嵌套 echo 递归内联消费
+  //（upstream：内层 DSR 模板同被解析消费，不存活为 light 子）。
+  // https://dom.spec.whatwg.org/#concept-node-clone
+  function _zwBuildEchoSRViewFromTemplate(tpl) {
+    if (!tpl || tpl.nodeType !== 1) return null;
+    var _tEcho = '';
+    try { _tEcho = String(tpl.tagName || '').toUpperCase(); } catch (_eEchoTg) { _tEcho = ''; }
+    if (_tEcho !== 'TEMPLATE') return null;
+    var _mode = '';
+    try { _mode = String(tpl.getAttribute('shadowrootmode') || ''); } catch (_eEchoM) { _mode = ''; }
+    if (!_mode) return null;
+    var root = {
+      nodeType: 11,
+      nodeName: '#shadow-root',
+      mode: _mode === 'closed' ? 'closed' : 'open',
+      host: null,
+      delegatesFocus: false,
+      clonable: false,
+      serializable: false,
+      referenceTarget: null,
+      declarative: true,
+      childNodes: [],
+    };
+    try { root.delegatesFocus = tpl.hasAttribute('shadowrootdelegatesfocus'); } catch (_eEchoD) {}
+    try { root.clonable = tpl.hasAttribute('shadowrootclonable'); } catch (_eEchoC) {}
+    try { root.serializable = tpl.hasAttribute('shadowrootserializable'); } catch (_eEchoS) {}
+    try {
+      var _rtEcho = tpl.getAttribute('shadowrootreferencetarget');
+      root.referenceTarget = (_rtEcho == null) ? null : String(_rtEcho);
+    } catch (_eEchoRt) {}
+    if (typeof _zwCeIsRegNullMark === 'function') {
+      try {
+        if (tpl.hasAttribute('shadowrootcustomelementregistry')) root._zwCERegistry = _ZW_CE_DECL_NULL_REG;
+      } catch (_eEchoCer) {}
+    }
+    try {
+      Object.defineProperty(root, 'firstChild', { configurable: true, get: function () { return this.childNodes.length ? this.childNodes[0] : null; } });
+      Object.defineProperty(root, 'lastChild', { configurable: true, get: function () { return this.childNodes.length ? this.childNodes[this.childNodes.length - 1] : null; } });
+    } catch (_eEchoFc) {}
+    try {
+      if (globalThis.ShadowRoot && globalThis.ShadowRoot.prototype) {
+        Object.setPrototypeOf(root, globalThis.ShadowRoot.prototype);
+      }
+    } catch (_eEchoSp) {}
+    try {
+      if (typeof _zwCeViewAppendChild === 'function') {
+        root.appendChild = function (cK123e) { return _zwCeViewAppendChild(root, cK123e); };
+      }
+    } catch (_eEchoVap) {}
+    var _echoKids = null;
+    try { _echoKids = tpl.content && tpl.content.childNodes; } catch (_eEchoTc) { _echoKids = null; }
+    if (_echoKids && typeof _echoKids.length === 'number') {
+      for (var _echoKi = 0; _echoKi < _echoKids.length; _echoKi++) {
+        var _echoK = _echoKids[_echoKi];
+        if (!_echoK) continue;
+        root.childNodes.push(_echoK);
+        try { _zwK91Set(_echoK, 'parentNode', root); } catch (_eEchoPn) {}
+      }
+    }
+    return root;
+  }
+  // 嵌套 echo 内联消费——元素视图 light 子里的 shadowrootmode 模板逐个转 SR 视图
+  //（host 反链＋own shadowRoot 直落——刀89-B 同形；removed from light 子序列），
+  // SR 内容递归（内层内层模板同消费）。
+  function _zwConsumeEchoSRInViews(kids) {
+    if (!kids || typeof kids.length !== 'number') return;
+    for (var _cei = 0; _cei < kids.length; _cei++) {
+      var _cek = kids[_cei];
+      if (!_cek || _cek.nodeType !== 1) continue;
+      var _ceKids = null;
+      try { _ceKids = _cek.childNodes; } catch (_eCeKc) { continue; }
+      if (!_ceKids || typeof _ceKids.length !== 'number') continue;
+      for (var _cej = _ceKids.length - 1; _cej >= 0; _cej--) {
+        var _cejK = _ceKids[_cej];
+        var _ceSr = _zwBuildEchoSRViewFromTemplate(_cejK);
+        if (!_ceSr) continue;
+        _ceSr.host = _cek;
+        _ceKids.splice(_cej, 1);
+        try { _cek.__zwDeclarativeSR = _ceSr; } catch (_eCeDsr2) {}
+        try { Object.defineProperty(_cek, 'shadowRoot', { value: _ceSr, writable: true, enumerable: true, configurable: true }); } catch (_eCeSrd2) {}
+        _zwConsumeEchoSRInViews(_ceSr.childNodes);
+      }
+    }
+  }
+  // 克隆顶层 echo 消费入口（part04 cloneNode deep 臂调人）——顶层 echo 模板转
+  // 视图域 SR＋handle 域注册，模板 splice 出视图序列（物化循环/r80 bind 对位随之
+  // 排除）；顶层非 echo 元素子仍走嵌套内联消费（宿主 light 子混 Elements＋DSR 形）。
+  function _zwConsumeCloneEchoSR(views, hostHandle) {
+    if (!views || typeof views.length !== 'number' || hostHandle == null) return;
+    for (var _ccj = views.length - 1; _ccj >= 0; _ccj--) {
+      var _ccv = views[_ccj];
+      var _ccSr = _zwBuildEchoSRViewFromTemplate(_ccv);
+      if (!_ccSr) continue;
+      _zwDsHandleCounter++;
+      var _ccRoot = '__ds' + _zwDsHandleCounter;
+      _fragmentHandles[_ccRoot] = true;
+      _shadowHandles[_ccRoot] = true;
+      _shadowHandleMeta[_ccRoot] = { hostSel: '', hostHandle: hostHandle, mode: _ccSr.mode, slotAssignment: 'named',
+        delegatesFocus: !!_ccSr.delegatesFocus, clonable: !!_ccSr.clonable, serializable: !!_ccSr.serializable,
+        referenceTarget: (_ccSr.referenceTarget == null) ? null : String(_ccSr.referenceTarget),
+        // available-to-internals 创建时点恒真（同 transfer 面注——declarative 根经
+        // internals 直读不分 open/closed）。
+        availInternals: true,
+        declarative: true, mirrored: true, contentBound: true };
+      _handleChildren[_ccRoot] = _ccSr.childNodes;
+      _shadowRoots[_elKey('', hostHandle)] = { handle: _ccRoot, mode: _ccSr.mode, declarative: true };
+      try {
+        if (typeof __zw_declare_fragment === 'function') __zw_declare_fragment(_ccRoot);
+      } catch (_eCcfrag) {}
+      var _ccOwn;
+      try { _ccOwn = _ccSr._zwCERegistry; } catch (_eCccer) { _ccOwn = undefined; }
+      if (_zwCeIsRegNullMark(_ccOwn)) {
+        try { _wrapHandle(_ccRoot)._zwCERegistry = _ccOwn; } catch (_eCccer2) {}
+      } else if (_ccOwn === undefined && typeof _zwCeDocDefault === 'function') {
+        // 刀123（wptfyi-dom s10k148）：无 cer 属性 DSR 克隆根盖宿主文档默认
+        //（R5433 命令式臂经 `_attachShadow` 刀④缺席默认同形——echo 消费臂绕过
+        // _attachShadow 直建注册，补盖章后 initialize 根非 null 短路门可读显式
+        // 槽；CustomElementRegistry-initialize「no-op on a subtree with a
+        // non-null registry」1F 根因）。transfer 臂（模板 contents 克隆）不补：
+        // 面向跨文档 adopt，预盖主文档默认会钉死 adopt 重解析（f242seq face B）。
+        // https://dom.spec.whatwg.org/#concept-node-clone
+        try {
+          var _ccHostDoc = globalThis.document;
+          try {
+            var _ccHostEl = _wrapHandle(hostHandle);
+            _ccHostDoc = (_ccHostEl && _ccHostEl.ownerDocument) || globalThis.document;
+          } catch (_eCchd) {}
+          var _ccDefReg = _zwCeDocDefault(_ccHostDoc);
+          if (_ccDefReg) _wrapHandle(_ccRoot)._zwCERegistry = _ccDefReg;
+        } catch (_eCccd) {}
+      }
+      try { _ccSr.host = _wrapHandle(hostHandle); } catch (_eCcHost) {}
+      _zwConsumeEchoSRInViews(_ccSr.childNodes);
+      views.splice(_ccj, 1);
+    }
+  }
   function _zwTransferDeclarativeSR(srcNode, dstProxy) {
     var sr = srcNode && srcNode.__zwDeclarativeSR;
     var h = dstProxy && dstProxy.__zwHandle;
@@ -8142,8 +8309,61 @@
     _shadowHandleMeta[rootHandle] = { hostSel: '', hostHandle: h, mode: sr.mode, slotAssignment: 'named',
       delegatesFocus: !!sr.delegatesFocus, clonable: !!sr.clonable, serializable: !!sr.serializable,
       referenceTarget: (sr.referenceTarget == null) ? null : String(sr.referenceTarget),
+      // 刀123（wptfyi-dom s10k148）：声明式根 available-to-internals 创建时点恒真
+      //（ElementInternals.shadowRoot getter 门——旧缺字段使 internals.shadowRoot 对
+      // 全部 DSR 返 null；CustomElementRegistry-upgrade「clone.elementInternals
+      // .shadowRoot」3F 共享根因实证）。attachShadow 面（8509 区）保持创建时点求值
+      // 不变（pre-attached 根不暴露，element-internals-shadowroot 第 7 块）。
+      // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-elementinternals-shadowroot
+      availInternals: true,
       declarative: true, mirrored: true, contentBound: true };
-    _handleChildren[rootHandle] = (sr.childNodes || []).slice();
+    // 刀123（wptfyi-dom s10k148）跨 face 污染修复：转登**克隆件**而非共享源视图
+    // 包装对象。旧 `.slice()` 只拷数组壳——kid 包装对象与源 `__zwDeclarativeSR`
+    // 视图全共享（seq 探针 TdSR src=源div dst=克隆div＋face B bXf===face A aSx 同
+    // 一 JS 对象实证）：face A 经克隆 shadow appendChild 直接改写源 template-2
+    // content 视图，face B 转登再共享同一包装＝幻影 new-foo 跨 face 传染
+    //（scoped-registry-append face 242 整页 1F 根因；最小单 face 页通过＝刀123
+    // 语义本身正确）。spec clone steps——克隆件声明式 shadow root 子树随克隆复
+    // 制；registry 槽随克隆继承（s9-registries 刀①），parentNode 反链新根 wrap。
+    // https://dom.spec.whatwg.org/#concept-node-clone
+    _handleChildren[rootHandle] = (function () {
+      var _tdCloned = [];
+      var _tdSrcKids = sr.childNodes || [];
+      // 源视图根 DECL_NULL 印（shadowrootcustomelementregistry 产物）→ 无槽克隆
+      // 件补盖 DECL_NULL（`_zwCloneDeclarativeSRView` `_c123StampWalk` 同形）：contents
+      // 克隆件＝DSR null 域解析产物（spec 创建域＝根 registry），DECL_NULL sticky
+      // 使 adopt walk 跳过＋scoped SR qSA 补章（仅 unset 面）不误盖文档默认。
+      var _tdRootSlot;
+      try { _tdRootSlot = sr._zwCERegistry; } catch (_eTdRs123) { _tdRootSlot = undefined; }
+      var _tdDeclNull = (typeof _zwCeIsRegNullMark === 'function') && _zwCeIsRegNullMark(_tdRootSlot);
+      function _tdStampWalk123(n2s) {
+        if (!n2s || typeof n2s !== 'object' || n2s.nodeType !== 1) return;
+        var _tdOwn;
+        try { _tdOwn = (typeof _zwCeElRegSlots !== 'undefined') ? _zwCeElRegSlots.get(n2s) : undefined; } catch (_eTdOg123) { _tdOwn = undefined; }
+        if (_tdOwn === undefined && _tdDeclNull && typeof _zwCeElRegSlots !== 'undefined') {
+          try { _zwCeElRegSlots.set(n2s, _ZW_CE_DECL_NULL_REG); } catch (_eTdSt123) {}
+        }
+        var _tdK2 = n2s.childNodes;
+        if (_tdK2 && typeof _tdK2.length === 'number') {
+          for (var _tdKi2 = 0; _tdKi2 < _tdK2.length; _tdKi2++) _tdStampWalk123(_tdK2[_tdKi2]);
+        }
+      }
+      for (var _tdKi = 0; _tdKi < _tdSrcKids.length; _tdKi++) {
+        var _tdK = _tdSrcKids[_tdKi];
+        if (!_tdK) continue;
+        var _tdCc = (typeof _zwDeepCloneEl === 'function') ? _zwDeepCloneEl(_tdK, true) : null;
+        if (!_tdCc) continue;
+        // 槽位随 `_zwDeepCloneEl` 克隆继承（s9-registries 刀①）；无槽件按根域
+        // DECL_NULL 补章（上方 walk）。**不可剥离**：seq 探针实证全剥后克隆 x-foo
+        // 落 unset → scoped SR qSA 补章 _docEff → 显式 null 印 new-foo 父链被盖
+        // 文档默认（face A expected null but got object）；不补章同形（qSA 直接
+        // 命中克隆件）。补 DECL_NULL 后 sticky 跳过＝null 域语义保持。
+        _tdStampWalk123(_tdCc);
+        try { if (typeof _zwK91Set === 'function') _zwK91Set(_tdCc, 'parentNode', _wrapHandle(rootHandle)); } catch (_eTdPn123) {}
+        _tdCloned.push(_tdCc);
+      }
+      return _tdCloned;
+    })();
     _shadowRoots[key] = { handle: rootHandle, mode: sr.mode, declarative: true };
     try {
       if (typeof __zw_declare_fragment === 'function') __zw_declare_fragment(rootHandle);
@@ -8191,6 +8411,11 @@
       // 缺省 null）。
       // https://dom.spec.whatwg.org/#shadowroot-reference-target
       referenceTarget: (_dsInfo.rt == null) ? null : String(_dsInfo.rt),
+      // 刀123（wptfyi-dom s10k148）：available-to-internals 创建时点恒真（同上方
+      // transfer 面注——declarative 根经 internals 直读不分 open/closed，
+      // CustomElementRegistry-upgrade 克隆链消费面）。
+      // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-elementinternals-shadowroot
+      availInternals: true,
       declarative: true, mirrored: false };
     _shadowRoots[key] = { handle: rootHandle, mode: _dsMode, declarative: true };
     // s10-registries 刀③：shadowrootcustomelementregistry 属性随 hydrate（`r` 键）——

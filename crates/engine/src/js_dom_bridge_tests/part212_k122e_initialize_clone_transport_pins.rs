@@ -17,7 +17,10 @@
 //    null 印由克隆转登 DECL_NULL 承载（initialize.html nested 双面）。SR 对象
 //    本身非盖章面（walk 仅元素臂）；attachShadow 域 SR wrapper `_zwCERegistry`
 //    为 live accessor、initialize 印章写静默丢＝挂账（语料面全部 DSR 域，无
-//    attachShadow SR 印章断言）。
+//    attachShadow SR 印章断言）。刀123（s10k148）订正 e4 判据：k122e 旧面
+//    n1===r4 是 resolver 宿主链爬升泄漏形——cer-less SR 缺席默认＝宿主 node
+//    document registry（upgrade.html face 4 / spec initialize inclusive
+//    descendants；详见 e4 面注）， SR 边界内读宿主文档默认而非宿主槽。
 // ④ idl mask 身份归一——`_zwIdlOwnMask` get trap `t[p]` 读侧恒以 raw target 为
 //    receiver（probe3 chainHit=OTHER 分离实证）：工厂时 bind 键 raw、页面
 //    initialize 键 mask proxy → 读面（this=raw）恒 miss＝initialize 写面直读
@@ -73,9 +76,14 @@ try { (function () {
     && csr3b.customElementRegistry === window.customElements);
   globalThis.__p.push('e3:' + (ok3 ? 'nested' : 'BAD:outer=' + !!csr3 + ',b=' + !!b3
     + ',inner=' + !!csr3b + ',c=' + !!(csr3b && csr3b.querySelector('x-k122e-c'))));
-  // ④ initialize 嵌套影子树不下行（命令式面，scoped 实例判据）：null 域文档根
-  //    initialize 盖外影子树为 scoped 实例；嵌套 SR 与其子不被盖（读面 live
-  //    回落宿主文档默认 null——非 scoped 实例即未盖印判据）。
+  // ④ initialize 浅树盖印＋嵌套影子树不下行（命令式面）。刀123 订正（s10k148，
+  //    wptfyi-dom）：k122e 旧判据 n1===r4 是宿主链爬升泄漏形（resolver SR 臂越
+  //    SR 边界读到 h4 槽）——living standard initialize 步 4 只遍历 inclusive
+  //    descendants（不进影子树）；cer-less SR 缺席默认＝宿主 node document
+  //    registry（CustomElementRegistry-upgrade.html face 4 实证：scoped 树内
+  //    cer-less DSR 读全局＝宿主文档域非宿主槽链）；no-BC Document 未关联＝
+  //    null（scoped-registry-initialize face 1）。本面锚：根 h4 与浅树后代 lk4
+  //    盖 r4；SR 边界内 sr4/n1/nsr/n2 读 null（d4 无关联文档默认）。
   var r4 = new CustomElementRegistry();
   var d4 = new Document();
   var h4 = d4.createElement('div');
@@ -85,14 +93,18 @@ try { (function () {
   var nsr = n1.attachShadow({ mode: 'open' });
   nsr.innerHTML = '<x-k122e-n2></x-k122e-n2>';
   var n2 = nsr.querySelector('x-k122e-n2');
+  var lk4 = d4.createElement('div');
+  h4.appendChild(lk4);
   r4.initialize(h4);
-  // 判据域注记：n2（嵌套 SR 内容）读面经 resolver host 槽链越界解析 r4＝
-  // attachShadow 无槽嵌套 SR 的既有解析域分歧（语料嵌套面全 DSR DECL_NULL 边界
-  // 承载、13/0 通过）——本钉只锚盖章面：后代 n1 盖 r4、嵌套 SR 对象不被盖。
-  var ok4 = n1.customElementRegistry === r4 && nsr.customElementRegistry !== r4;
-  globalThis.__p.push('e4:' + (ok4 ? 'nondescent' : 'BAD:sr4=' + String(sr4.customElementRegistry === r4)
-    + ',n1=' + String(n1.customElementRegistry === r4)
-    + ',nsr=' + String(nsr.customElementRegistry === r4) + ',n2=' + String(n2.customElementRegistry === r4)));
+  var ok4 = h4.customElementRegistry === r4 && lk4.customElementRegistry === r4
+    && sr4.customElementRegistry === null && n1.customElementRegistry === null
+    && nsr.customElementRegistry === null && n2.customElementRegistry === null;
+  globalThis.__p.push('e4:' + (ok4 ? 'nondescent' : 'BAD:h4=' + String(h4.customElementRegistry === r4)
+    + ',lk=' + String(lk4.customElementRegistry === r4)
+    + ',sr4=' + String(sr4.customElementRegistry === null)
+    + ',n1=' + String(n1.customElementRegistry === null)
+    + ',nsr=' + String(nsr.customElementRegistry === null)
+    + ',n2=' + String(n2.customElementRegistry === null)));
   // ⑤ 根已持非 null registry 短路：option 关联元素遭全局 initialize no-op
   //    （不覆盖 r5）；已初始化子树根（r5 印）遭全局 initialize 整体 no-op，
   //    后代保持 r5（initialize.html「different registry」面锚）。

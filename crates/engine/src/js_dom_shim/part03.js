@@ -12571,6 +12571,106 @@
       } catch (_e156oh) {}
     }
 
+  // 刀123（wptfyi-dom s10k148）：声明式影子根视图克隆传输（spec
+  // https://dom.spec.whatwg.org/#concept-node-clone——shadow roots 随宿主元素克隆；
+  // scoped-registry-append F1-F5 共享根因：mock 世界 cloneNode 丢
+  // `__zwDeclarativeSR` ＝ clone.shadowRoot null，probe1 P4 实证）。视图根按源视图
+  // 字段重建（ShadowRoot 原型/firstChild/lastChild 面 mirror
+  // `_zwAttachDeclarativeSRView`）；cer 槽印记随复制（null 印 sticky）；cer 域
+  //（null 印）后代无 own slot 补 DECL_NULL 盖印——候选 null 域随克隆钉扎（reparent
+  // 后链解析会漂移到插入文档默认，「Connecting a custom element candidate with null
+  // registry does not set the registry」插入保持面）。own 槽源（parse 属性快照）
+  // 经 _zwDeepCloneEl s9 槽复制保持，盖印跳过。
+  // 刀123（wptfyi-dom s10k148）：mock 世界 SR 视图插入臂共享体——`_zwAttachDeclarativeSRView`
+  // （part05）与 `_zwCloneDeclarativeSRView`（下方）产物 own appendChild 消费。通用
+  // 原型 appendChild 不回链 parentNode 也不触发连接域盖印（探针 L5 par=false/post=null
+  // 实证——I2「Inserting a node cloned from a template with null registry into a
+  // scoped shadow root should set global registry」）。推送 childNodes + parentNode
+  // 重链；视图已连接（host 链含 Document）→ `_zwCeAdoptStampSubtree` 插入盖印/升级
+  // 走查（detached 视图零触达，F5 detached 树面）。
+  // https://dom.spec.whatwg.org/#concept-node-insert
+  function _zwCeViewAppendChild(view, c) {
+    if (!c || typeof c !== 'object') return c;
+    try { (view.childNodes || (view.childNodes = [])).push(c); } catch (_eVpK123) { return c; }
+    try { if (typeof _zwK91Set === 'function') _zwK91Set(c, 'parentNode', view); else c.parentNode = view; } catch (_eVp2K123) {}
+    try {
+      var _vN = view, _vG = 0, _vDoc = null;
+      while (_vN && _vG++ < 64) {
+        var _vNt = 0;
+        try { _vNt = _vN.nodeType; } catch (_eVntK123) { break; }
+        if (_vNt === 9) { _vDoc = _vN; break; }
+        try { _vN = (_vN.host != null) ? _vN.host : _vN.parentNode; } catch (_eVpnK123) { break; }
+      }
+      if (_vDoc && typeof _zwCeAdoptStampSubtree === 'function') {
+        _zwCeAdoptStampSubtree(c, _vDoc);
+      }
+    } catch (_eVwK123) {}
+    return c;
+  }
+  function _zwCloneDeclarativeSRView(src, clone, view) {
+    if (!clone || !view) return null;
+    var root = {
+      nodeType: 11,
+      nodeName: '#shadow-root',
+      mode: view.mode === 'closed' ? 'closed' : 'open',
+      host: clone,
+      delegatesFocus: !!view.delegatesFocus,
+      clonable: !!view.clonable,
+      serializable: !!view.serializable,
+      referenceTarget: (view.referenceTarget == null) ? null : String(view.referenceTarget),
+      declarative: true,
+      childNodes: [],
+    };
+    var _c123Slot;
+    try { _c123Slot = view._zwCERegistry; } catch (_e123vs) { _c123Slot = undefined; }
+    if (_c123Slot !== undefined) {
+      try { root._zwCERegistry = _c123Slot; } catch (_e123vr) {}
+    }
+    try {
+      Object.defineProperty(root, 'firstChild', { configurable: true, get: function () { return this.childNodes.length ? this.childNodes[0] : null; } });
+      Object.defineProperty(root, 'lastChild', { configurable: true, get: function () { return this.childNodes.length ? this.childNodes[this.childNodes.length - 1] : null; } });
+    } catch (_e123fg) {}
+    try {
+      if (globalThis.ShadowRoot && globalThis.ShadowRoot.prototype) {
+        Object.setPrototypeOf(root, globalThis.ShadowRoot.prototype);
+      }
+    } catch (_e123sp) {}
+    var _c123DeclNull = (typeof _zwCeIsRegNullMark === 'function') && _zwCeIsRegNullMark(_c123Slot);
+    function _c123StampWalk(n2) {
+      if (!n2 || typeof n2 !== 'object' || n2.nodeType !== 1) return;
+      var _c123Own;
+      try { _c123Own = (typeof _zwCeElRegSlots !== 'undefined') ? _zwCeElRegSlots.get(n2) : undefined; } catch (_e123og) { _c123Own = undefined; }
+      if (_c123Own === undefined && typeof _zwCeElRegSlots !== 'undefined') {
+        try { _zwCeElRegSlots.set(n2, _ZW_CE_DECL_NULL_REG); } catch (_e123st) {}
+      }
+      var _c123k = n2.childNodes;
+      if (_c123k && typeof _c123k.length === 'number') {
+        for (var _c123i = 0; _c123i < _c123k.length; _c123i++) _c123StampWalk(_c123k[_c123i]);
+      }
+    }
+    var _c123Kids = view.childNodes;
+    if (_c123Kids && typeof _c123Kids.length === 'number') {
+      for (var _c123Ki = 0; _c123Ki < _c123Kids.length; _c123Ki++) {
+        var _c123Cc = _zwDeepCloneEl(_c123Kids[_c123Ki], true);
+        if (!_c123Cc) continue;
+        try { if (typeof _zwK91Set === 'function') _zwK91Set(_c123Cc, 'parentNode', root); } catch (_e123pn) {}
+        if (_c123DeclNull) _c123StampWalk(_c123Cc);
+        root.childNodes.push(_c123Cc);
+      }
+    }
+    try { clone.__zwDeclarativeSR = root; } catch (_e123at) {}
+    // 刀89-B 同款：DSR 视图造后赋值被升级档 accessor set:undefined 静默丢——own 直落。
+    try { Object.defineProperty(clone, 'shadowRoot', { value: root, writable: true, enumerable: true, configurable: true }); } catch (_e123ad) {}
+    // 刀123（wptfyi-dom s10k148）：视图 own appendChild——共享体 `_zwCeViewAppendChild`
+    //（上方）。通用原型 appendChild 不回链 parentNode＝插入后 registry 链解析落
+    // ownerDocument（探针 L5 实证）；连接视图补插入盖印/升级走查。
+    try {
+      if (typeof _zwCeViewAppendChild === 'function') {
+        root.appendChild = function (cK123v) { return _zwCeViewAppendChild(root, cK123v); };
+      }
+    } catch (_eVapK123) {}
+    return root;
+  }
   // R156：deepClone 提出 cloneNode 回调外（与查询基建同因——_zwParseEl.cloneNode 等
   // 跨点复用；保持与 _zwMOuterHtml 同模块作用域）。
   var _zwDeepCloneEl = function (n, deepKids) {
@@ -12649,6 +12749,19 @@
               o2.appendChild(cc);
             }
           }
+        }
+        // 刀123（wptfyi-dom s10k148）：声明式影子根视图随克隆传输——F1-F5 共享
+        // 根因（见 `_zwCloneDeclarativeSRView` 注）。仅深克隆传输（spec clone
+        // steps——shadow root 随「includes children」分支；浅克隆 host.shadowRoot
+        // 保持 null，shadow-dom 克隆断言面）。子树经视图克隆臂独立递归。
+        if (deepKids) {
+          try {
+            var _k123SrcSr = null;
+            try { _k123SrcSr = n.__zwDeclarativeSR; } catch (_eK123gs) { _k123SrcSr = null; }
+            if (_k123SrcSr && typeof _zwCloneDeclarativeSRView === 'function') {
+              _zwCloneDeclarativeSRView(n, o2, _k123SrcSr);
+            }
+          } catch (_eK123sr) {}
         }
         o = o2;
       } else if (n.nodeType === 4 || n.nodeType === 7) {
@@ -14103,7 +14216,9 @@
       // CustomElementRegistry.prototype.upgrade 按本 registry 状态升级树内
       // connectable 元素）。走查内异常吞掉不打断整树（spec 每元素独立升级语义）。
       upgrade: function (root) {
-        try { _ceUpgradeSubtree(root, childInstance); } catch (_eK122dUp) {}
+        // 刀123：SR 边界级联（_k123Cascade=true——upgrade() 面 per-SR governing
+        // registry 再派发；见 _ceUpgradeSubtree SR 臂注）。
+        try { _ceUpgradeSubtree(root, childInstance, true); } catch (_eK122dUp) {}
       },
       // 同主 registry：Chromium 相容面（语义与依据见 part03 主 registry 注）。
       polyfillWrapFlushCallback: function (_callback) {},
@@ -14222,30 +14337,41 @@
       if (_nt === 11) {
         var _sr;
         try { _sr = _cur._zwCERegistry; } catch (_eCeSr) { _sr = undefined; }
-        if (_sr !== undefined) return _zwCeIsRegNullMark(_sr) ? null : _sr;
+        if (_sr !== undefined) {
+          return _zwCeIsRegNullMark(_sr) ? null : _sr;
+        }
         // k3 刀③：DSR declarative→null 早退删除——null 粘滞仅 shadowrootcustomelementregistry
         // 属性产物（slot 印 _ZW_CE_DECL_NULL_REG，hydrate/view/transfer 三面盖章；引擎
-        // deep JSON `r` 键出桥）。无属性 DSR 无显式槽 → 越界到 host → doc 默认 live 解析
-        //（上游 ShadowRoot-init-declarative 14/19/24/29/36 断言面——子 null 仅属性根，
-        // attachShadow 默认 registry 走文档域）。
+        // deep JSON `r` 键出桥）。无属性 DSR 无显式槽 → **最近 shadow-including 祖先
+        // SR 边界截断**（刀123，wptfyi-dom s10k148）：该 SR 的 registry＝宿主 node
+        // document 默认，不沿 host 链爬进外层 SR 槽（upgrade.html s9——cer-less 内层
+        // DSR 内 a-b 经外层 initialize 槽误判 scoped；upstream lookup 语义＝nearest
+        // shadow root 无属性即宿主文档域）。effective-global 非 scoped 域读在 walk
+        // 盖章后恒有 slot 命中，不触本臂（66/0 复证）。
+        // https://github.com/whatwg/html/issues/10854
+        var _k123HostDoc = null;
+        try { _k123HostDoc = _cur.host && _cur.host.ownerDocument; } catch (_eCeHdK) { _k123HostDoc = null; }
+        if (_k123HostDoc) {
+          try { return _zwCeDocDefault(_k123HostDoc); } catch (_eCeHdD) { /* fallthrough */ }
+        }
         try { _cur = _cur.host; } catch (_eCeHost) { break; }
         continue;
       }
       if (_nt === 9) return _zwCeDocDefault(_cur);
       if (_nt === 1) {
-        var _sl;
-        try { _sl = _zwCeElRegSlots.get(_cur); } catch (_eCeSl) { _sl = undefined; }
+        var _sl, _slSrc = 'none';
+        try { _sl = _zwCeElRegSlots.get(_cur); if (_sl !== undefined) _slSrc = 'own'; } catch (_eCeSl) { _sl = undefined; }
         if (_sl === undefined) {
           // 刀122d：身份 miss 回落 handle 键副表（同 _zwCeRegHandleStamps 注）——
           // 引擎侧查询产物新身份解析 null 印域（getter/升级路由与视图身份同读）。
           try {
             var _slH = _cur.__zwHandle;
             if (_slH != null && _zwCeRegHandleStamps[_slH] !== undefined) {
-              _sl = _zwCeRegHandleStamps[_slH];
+              _sl = _zwCeRegHandleStamps[_slH]; _slSrc = 'hdl';
             }
           } catch (_eCeSlH) { _sl = undefined; }
         }
-        if (_sl !== undefined) return (_sl === _ZW_CE_NULL_REG) ? null : _sl;
+        if (_sl !== undefined) return _zwCeIsRegNullMark(_sl) ? null : _sl;
         // 刀122a（wptfyi-dom）：parse-time customelementregistry 判定——快照属性读
         //（__zw_has_attr 纯初始解析源）替代刀① live 读。live 读把 set-after-parse/
         // 构造器内置也当 parse 面（attribute 页 3 案 set-after-parse 断言反向——
@@ -14334,6 +14460,9 @@
     try {
       var _pnSlot = (typeof _zwCeElRegSlots !== 'undefined') ? _zwCeElRegSlots.get(el) : undefined;
       if (_pnSlot === _ZW_CE_NULL_REG) return true;
+      // 刀123（wptfyi-dom s10k148）：declarative null 印同钉（cer 域候选克隆不升级
+      // ——append 页 assert_false instanceof 面；标记与显式 null 同族身份比较）。
+      if (_pnSlot != null && typeof _zwCeIsRegNullMark === 'function' && _zwCeIsRegNullMark(_pnSlot)) return true;
       // 刀122d：身份 miss（槽 undefined）回落 handle 键副表 null 印（同
       // _zwCeRegHandleStamps 注）；槽已定义非 null 保持原序落 attr 快照门。
       if (_pnSlot === undefined) {
@@ -14364,7 +14493,10 @@
   // 全挂 __zwCeScopedActive 门——未用 scoped API 页面零触碰零开销。
   function _zwCeAdoptStampSubtree(root, doc) {
     root = _zwCeUnwrapIdl(root);
-    if (!globalThis.__zwCeScopedActive) return;
+    // 刀123（wptfyi-dom s10k148）：门扩 parse-stamp（与 `_zwCeElPinnedNull` 同门形）
+    // ——DSR 页面（静态 shadowroot 模板，无 scoped 活性）插入盖印/升级扫描仍可达
+    //（scoped-registry-append I1 realm-global define-only 面）。
+    if (!globalThis.__zwCeScopedActive && !_zwCePageHasParseStamp()) return;
     var _docReg = null;
     try { _docReg = _zwCeDocDefault(doc); } catch (_eCeDsD) { _docReg = null; }
     var _docEff = (_docReg && _docReg.__zwCeIsScoped !== true) ? _docReg : _ZW_CE_NULL_REG;
@@ -14389,7 +14521,7 @@
           // exclusive DF：孩子按 spec 直接落新文档 registry（effective）。
           var _fk = n.childNodes;
           if (_fk && typeof _fk.length === 'number') {
-            for (var _fi = 0; _fi < _fk.length; _fi++) _walk(_fk[_fi], _docEff, true);
+            for (var _fi = 0; _fi < _fk.length; _fi++) _walk(_fk[_fi], _docEff, true, false);
           }
           return;
         }
@@ -14430,20 +14562,46 @@
       if (_nt === 1) {
         var _sl;
         try { _sl = _zwCeElRegSlots.get(n); } catch (_eCeSl2) { _sl = undefined; }
-        if (_sl !== undefined && (_sl === _ZW_CE_NULL_REG || _sl.__zwCeIsScoped !== true)) {
+        // 刀123（wptfyi-dom s10k148）：declarative null 印 slot sticky skip——**仅
+        // DECL_NULL**（`__zwCeDeclarative` 印）cer 域候选克隆（
+        // `_zwCloneDeclarativeSRView` 后代盖印）不随 adopt/插入重解析；显式
+        // `null` option（`_ZW_CE_NULL_REG`，同属 null mark 族）**不粘滞**——
+        // effective-global T1/T2/T4/T6/T8/T9 非 scoped 域 adopt 落新文档 registry
+        //（首版只查 `_zwCeIsRegNullMark` 双哨兵误伤显式 null 印＝12F 根因）。
+        var _k123DeclSticky = (_sl !== undefined && _sl !== null
+          && typeof _zwCeIsRegNullMark === 'function' && _zwCeIsRegNullMark(_sl)
+          && _sl.__zwCeDeclarative === true);
+        if (_sl !== undefined && !_k123DeclSticky
+            && (_sl === _ZW_CE_NULL_REG || _sl.__zwCeIsScoped !== true)) {
           var _ownNull = _sl === _ZW_CE_NULL_REG;
           // spec：own 非空（global）或父为 null/exclusive DF → 新文档 registry；
-          // 否则 lookup(parent)（父 own，已按树序处理）。
+          // 否则 lookup(parent)（父 own，已按树序处理）——target 经 _eff 收敛：
+          // 显式 null 在 scoped 父域落 null（append 228 面／effective-global T3），
+          // 在非 scoped 域落新文档 registry（effective-global T1/T2/T4/T6/T8/T9）。
+          // （刀123 复核：ownNull 粘滞 null 形已证伪——effective-global T1 显式
+          // null+unset 父 append 新文档读 winG。）
           var _target = (!_ownNull || _exclusiveDFParent) ? _docEff : _parentReg;
           try { _zwCeElRegSlots.set(n, _eff(_target)); _zwCeRegStampHandleKey(n, _eff(_target)); } catch (_eCeEs2) {}
+        } else if (_sl === undefined
+            && _docEff !== _ZW_CE_NULL_REG && _parentReg !== _ZW_CE_NULL_REG) {
+          // 刀123（wptfyi-dom s10k148）：unset 元素插入连接域盖印文档默认（spec
+          // concept-node-adopt 后代重解析元素面——scoped SR 链读不被继承，
+          // I2/A3/D(noattr) 插入面；null 域父链/doc 默认缺席不落印，链读自落 null，
+          // detached 树（F5）零触达）。
+          try { _zwCeElRegSlots.set(n, _docEff); _zwCeRegStampHandleKey(n, _docEff); _sl = _docEff; } catch (_eCeEs123) {}
         }
-        // 孩子的父值：已 stamp 值；无 slot 元素＝新文档域 global 语义。
+        // 刀123（wptfyi-dom s10k148）：插入升级扫描——盖印后定义在场即构造（I1/
+        // D(noattr) instanceof 面）。`_ceUpgradeElIfRegistered` 自带钉扎早退
+        //（null 印/declarative 印不升级）与已升级原型短路，已定义普通标签零动作。
+        try { if (typeof _ceUpgradeElIfRegistered === 'function') _ceUpgradeElIfRegistered(n); } catch (_eCeUp123) {}
+        // 孩子的父值：已 stamp 值；无 slot 元素＝父链解析传导（刀123——212 面内层
+        // x-foo 链读 SR null 域，落 doc 默认会把 null 域后代错盖全局）。
         var _myEff;
         try {
           var _sl2 = _zwCeElRegSlots.get(n);
-          _myEff = (_sl2 === undefined) ? _docEff
+          _myEff = (_sl2 === undefined) ? _parentReg
             : ((_sl2 === _ZW_CE_NULL_REG) ? _ZW_CE_NULL_REG : _eff(_sl2));
-        } catch (_eCeMy) { _myEff = _docEff; }
+        } catch (_eCeMy) { _myEff = _parentReg; }
         var _ck = n.childNodes;
         if (_ck && typeof _ck.length === 'number') {
           for (var _ci = 0; _ci < _ck.length; _ci++) _walk(_ck[_ci], _myEff, false);
@@ -14453,6 +14611,12 @@
         // 入口续走：显式 slot 走 SR 臂重钉（declarative 无 slot 维持 null 钉扎语义）。
         var _srRec = null;
         try { _srRec = n.shadowRoot; } catch (_eCeSrr) { _srRec = null; }
+        if ((!_srRec || typeof _srRec !== 'object') && typeof _wrapHandle === 'function') {
+          // 刀123（wptfyi-dom s10k148）：trap handle 域 host→SR 下行——shadowRoot
+          // accessor 在 wrap 面（raw 句柄对象无 accessor——SR 子树零下行＝scoped/
+          // null 域后代零走查，探针 T6 isolated 臂实证）。
+          try { _srRec = _wrapHandle(n.__zwHandle).shadowRoot; } catch (_eCeSrrK) { _srRec = null; }
+        }
         if (_srRec && typeof _srRec === 'object') _walk(_srRec, _myEff, false);
         return;
       }
@@ -16056,7 +16220,8 @@
         }
       } catch (_eK122dThis) { _k122dReg = undefined; }
       try {
-        _ceUpgradeSubtree(root, _k122dReg);
+        // 刀123：upgrade() 面 SR 边界级联（同 childInstance.upgrade 臂注）。
+        _ceUpgradeSubtree(root, _k122dReg, true);
       } catch (_e) {}
     },
     // polyfillWrapFlushCallback（Chromium 相容面，非 HTML spec API）：webcomponents
@@ -16799,7 +16964,7 @@
     // 链——平面 walk 逐候选调用时会对每候选重走整子树（O(N·depth) trap 往返），
     // 故递归上提到子树入口。
   }
-  function _ceUpgradeSubtree(root, _k122dReg) {
+  function _ceUpgradeSubtree(root, _k122dReg, _k123Cascade) {
     // 刀122d（wptfyi-dom s10k146）：shadow-including 先序栈式——host 元素访问后其
     // shadow 子树先于 light 子树下行（DOM spec shadow-including tree order；
     // upgrade.html「shadow-including descendants (and not descendants)」面——旧
@@ -16831,7 +16996,36 @@
         if (_nU.nodeType === 1) {
           var _srU = null;
           try { _srU = _nU.shadowRoot; } catch (_eSrU) { _srU = null; }
-          if (_srU && _srU.nodeType === 11) _stkU.push(_srU);
+          if (_srU && _srU.nodeType === 11) {
+            // 刀123（wptfyi-dom s10k148）：SR 边界级联再派发（仅 upgrade() 调用面
+            // ——_k123Cascade；define 文档走查保持候选过滤单 registry 零 delta）。
+            // upgrade.html「upgrade should not upgrade a candidate element not
+            // associated with a registry」117-118 断言面：scoped upgrade 走查 cd
+            // 升级后，其 cer-less 内层 DSR（registry＝宿主文档默认 global）内的
+            // a-b 须按 global 表升级（GlobalABElement）——SR own 槽（scoped 实例/
+            // null 印记）或无槽回落宿主文档默认 govern 子树；与 walk registry 不一致
+            // 时以 SR 域 registry 再入（null 域无升级来源仅栈下行，内层异构域到达时
+            // 再派发）。同 registry／全局 walk＋全局 SR 恒 plain push（零 delta）。
+            var _k123SrReg;
+            try { _k123SrReg = _srU._zwCERegistry; } catch (_eK123Srs) { _k123SrReg = undefined; }
+            if (_k123SrReg !== undefined && typeof _zwCeIsRegNullMark === 'function'
+                && _zwCeIsRegNullMark(_k123SrReg)) _k123SrReg = null;
+            if (_k123SrReg === undefined && typeof _zwCeDocDefault === 'function') {
+              try {
+                var _k123SrDoc = (_srU.host && _srU.host.ownerDocument) || globalThis.document;
+                _k123SrReg = _zwCeDocDefault(_k123SrDoc) || null;
+              } catch (_eK123Srd) { _k123SrReg = null; }
+            }
+            var _k123Dispatch = true;
+            if (_k123SrReg === null) _k123Dispatch = false;
+            else if (_k123SrReg === _k122dReg) _k123Dispatch = false;
+            else if (_k122dReg === undefined && _k123SrReg === globalThis.customElements) _k123Dispatch = false;
+            if (_k123Cascade && _k123Dispatch) {
+              _ceUpgradeSubtree(_srU, _k123SrReg, true);
+            } else {
+              _stkU.push(_srU);
+            }
+          }
         } else if (_nU.nodeType === 9) {
           // R220 双树：iframe doc 的 body/head 未链入 docEl（doc.childNodes 直走
           // docEl）——文档根三视图齐压（_zwCeRealmDefineUpgradeWalk 同形）。
@@ -32375,7 +32569,10 @@ return e;
       if (!_tree) {
         // R5001 M3 片 a：detached 文档 scripting disabled——本地树 noscript 按
         // markup 解析 + `__zwTreeScripting=false` 序列化印章（转义分支）。
-        _tree = _zwMBuildBodyTree(bodyHtml, '', false);
+        // 刀123（wptfyi-dom s10k148）：`doc.__zwUnsafeMaterialize` flag 消费——
+        // setHTMLUnsafe 落印后懒解析按物化档重建（declarative shadow root 随解析
+        // 物化；s180 document.write 同款 flag 形）。
+        _tree = _zwMBuildBodyTree(bodyHtml, '', false, doc.__zwUnsafeMaterialize === true);
         // R167（L2-d3b）/ R168（d3b2）：**树根独占** doc 印章——ownerDocument
         // accessor 沿 `_zwOwnerDetDoc` 读源 doc（detached doc 的 body 视图对象
         // 与 `_tree` 根是两个对象，链在树根断——无印章则归一节点回落主
@@ -34322,7 +34519,7 @@ return e;
             ? this : (doc !== globalThis.document ? doc : null);
           if (_tgtAn && _tgtAn._zwCERegistry !== undefined
               && _rAn && typeof _rAn === 'object') {
-            (function _rAnAdopt(n2) {
+            var _rAnAdoptFn = function (n2) {
               if (!n2 || typeof n2 !== 'object') return;
               try {
                 if (n2.__zwSelector) {
@@ -34344,10 +34541,20 @@ return e;
               }
               var _kAn = n2.childNodes;
               if (_kAn && typeof _kAn.length === 'number') {
-                for (var _iAn = 0; _iAn < _kAn.length; _iAn++) _rAnAdopt(_kAn[_iAn]);
+                for (var _iAn = 0; _iAn < _kAn.length; _iAn++) _rAnAdoptFn(_kAn[_iAn]);
               }
-            })(_rAn);
+            };
+            _rAnAdoptFn(_rAn);
             try { if (typeof _zwCeAdoptStampSubtree === 'function') _zwCeAdoptStampSubtree(_rAn, _tgtAn); } catch (_eCeAn) {}
+            // 刀123（wptfyi-dom s10k148）：主文档转发可能重包装（mock plain 输入——
+            // 探针 L9 ident=false 实证，盖章落重包装域原对象零触达＝adoptNode 后读数
+            // 停留旧 null 域）——原 identity 子树同步补章同域（测试读原对象；spec
+            // adoptNode 返回 node 本体，双域注册表语义须一致）。
+            // https://dom.spec.whatwg.org/#dom-document-adoptnode
+            if (_rAn !== node) {
+              try { _rAnAdoptFn(node); } catch (_eAnOrig) {}
+              try { if (typeof _zwCeAdoptStampSubtree === 'function') _zwCeAdoptStampSubtree(node, _tgtAn); } catch (_eCeAn2) {}
+            }
           }
         } catch (_eAnTgt) {}
         return _rAn;

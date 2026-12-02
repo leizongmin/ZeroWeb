@@ -8579,6 +8579,17 @@
                       var _s125Views = (typeof _zwFragmentAddedUnsafe === 'function' && ih.indexOf('shadowrootmode') >= 0)
                         ? _zwFragmentAddedUnsafe(ih, nh)
                         : _zwFragmentAdded(ih, nh);
+                      // 刀123（wptfyi-dom s10k148）：克隆 DSR echo 消费——顶层
+                      // shadowrootmode 模板转视图域 SR＋handle 域 `_shadowRoots`
+                      // 注册（detached 克隆宿主无 sel，hydrate 通道不可达），echo
+                      // 模板退出 light 子序列（upstream 解析消费语义；注册缺席＋
+                      // echo 滞留＝internals 读 null 的 CustomElementRegistry-upgrade
+                      // 3F 共享根因）。
+                      try {
+                        if (typeof _zwConsumeCloneEchoSR === 'function' && String(ih || '').indexOf('shadowrootmode') >= 0) {
+                          _zwConsumeCloneEchoSR(_s125Views, nh);
+                        }
+                      } catch (_eK123Echo) {}
                       if (_r185SrcNs === '') {
                         var _s125Mat = [];
                         for (var _s125i = 0; _s125i < _s125Views.length; _s125i++) {
@@ -8956,6 +8967,18 @@
                 if (_k122clSlot !== undefined) _zwCeBindRegistry(_wrapHandle(nh), _k122clSlot);
               }
             } catch (_eCe122cl) {}
+            // 刀123（wptfyi-dom s10k148）：trap 世界克隆构造面（spec
+            // https://dom.spec.whatwg.org/#concept-node-clone——克隆经
+            // create-an-element，定义在场即构造；CustomElementRegistry-upgrade
+            // 「clone.elementInternals」3F 共享根因：升级源克隆不跑 ctor，probe1
+            // P6 `cloneIof=false` 实证）。工厂世界同款原语（`_zwDeepCloneEl` 尾
+            // `_ceUpgradeElIfRegistered`）——自带钉扎早退（`_zwCeElPinnedNull` 含
+            // 刀123 declarative 印臂）与已升级原型短路，候选克隆/普通标签零动作。
+            try {
+              if (typeof _ceUpgradeElIfRegistered === 'function') {
+                _ceUpgradeElIfRegistered(_wrapHandle(nh));
+              }
+            } catch (_eK123clup) {}
             return _wrapHandle(nh);
           };
         }

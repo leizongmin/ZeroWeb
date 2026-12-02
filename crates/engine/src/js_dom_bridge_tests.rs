@@ -582,3 +582,7 @@ include!("js_dom_bridge_tests/part211_k122d_upgrade_walk_pins.rs");
 // 归一（slot/印读写统一 raw 键——belonging 三文档族修复面）常驻回归钉面
 //（面注释见文件头）。
 include!("js_dom_bridge_tests/part212_k122e_initialize_clone_transport_pins.rs");
+// 刀123（wptfyi-dom s10k148）：DSR 转登深克隆（跨 face 污染修复）＋克隆件
+// DECL_NULL 盖印（null 域语义保持）＋cer-less 克隆根宿主文档默认盖章
+//（initialize no-op 门显式槽可见）常驻回归钉面（面注释见文件头）。
+include!("js_dom_bridge_tests/part213_k123_dsr_clone_transfer_pins.rs");
