@@ -11127,6 +11127,43 @@
           } catch (_e192ds) {}
           return node;
         };
+        // 刀126（wptfyi-dom s10k151）：detached XML 文档 getElementsByTagNameNS
+        // 本树平扫——纯 JS detached doc 的原型链 native Document 方法 `this` 非
+        // 原生柄抛 Illegal invocation（domxpath/xml_xpath_runner.html
+        // `new_doc.getElementsByTagNameNS(ns, local)` 断言尾消费面，全测 1,024F
+        // 根因）。平扫 d.childNodes（含 adoptNode 移入的 _zwXmlNode 轻量子树），
+        // ns/local '*' 通配；'' ns 归一 null（XML 树元素 namespaceURI null）。
+        // https://dom.spec.whatwg.org/#dom-document-getelementsbytagnamens
+        d.getElementsByTagNameNS = function (nsArg, localArg) {
+          // R130（js-dom M4）：WebIDL 必参缺省 TypeError（namespace/localName 双必选
+          //——dom/idlharness「calling getElementsByTagNameNS(...) on xmlDoc with too
+          // few arguments must throw TypeError」断言面）。
+          if (arguments.length < 2) {
+            throw new globalThis.TypeError(
+              "Failed to execute 'getElementsByTagNameNS' on 'Document': 2 arguments required, but only " + arguments.length + " present.");
+          }
+          var wantedNs = (nsArg == null || nsArg === '*') ? '*' : String(nsArg);
+          var wantedLocal = arguments.length >= 2 ? String(localArg == null ? '' : localArg) : '';
+          var out = [];
+          (function _k126Walk(n2) {
+            if (!n2) return;
+            var k2 = n2.childNodes;
+            if (!k2 || typeof k2.length !== 'number') return;
+            for (var i2 = 0; i2 < k2.length; i2++) {
+              var c2 = k2[i2];
+              if (!c2 || (c2.nodeType | 0) !== 1) continue;
+              var qn = String(c2.tagName != null ? c2.tagName : '');
+              var ln = String(c2.localName != null ? c2.localName : (qn.indexOf(':') >= 0 ? qn.slice(qn.indexOf(':') + 1) : qn));
+              var ens;
+              try { ens = (c2.namespaceURI == null) ? null : String(c2.namespaceURI); } catch (_e126ns) { ens = null; }
+              var nsOk = wantedNs === '*' || ens === (wantedNs === '' ? null : wantedNs);
+              var lnOk = wantedLocal === '*' || ln === wantedLocal;
+              if (nsOk && lnOk) out.push(c2);
+              _k126Walk(c2);
+            }
+          })(d);
+          return out;
+        };
         // R130（js-dom M4）：qualifiedName 非空 → 创建 documentElement（spec
         // `dom-domimplementation-createdocument` 步骤 5「If qualifiedName is not empty:
         // append its element」——WPT createDocument 全非 throw 用例的

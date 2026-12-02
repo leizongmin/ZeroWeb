@@ -6816,6 +6816,20 @@
     },
     configurable: true,
   });
+  // 刀126（wptfyi-dom s10k151）：firstElementChild（ParentNode 成员，dom spec
+  // #dom-parentnode-firstelementchild）——XML 轻量树（_zwXmlParseDoc 产物）读首
+  // 元素子；无元素子返 null。domxpath/xml_xpath_runner.html `tree.firstElementChild`
+  // 采纳臂消费面（undefined → adoptNode 非节点形整页 onload 异常）。
+  // https://dom.spec.whatwg.org/#dom-parentnode-firstelementchild
+  Object.defineProperty(_zwXmlNode.prototype, 'firstElementChild', {
+    get: function () {
+      for (var i = 0; i < this.childNodes.length; i++) {
+        if (this.childNodes[i].nodeType === 1) return this.childNodes[i];
+      }
+      return null;
+    },
+    configurable: true,
+  });
   Object.defineProperty(_zwXmlNode.prototype, 'textContent', {
     get: function () {
       var out = '';
@@ -6831,6 +6845,18 @@
   _zwXmlNode.prototype.getAttribute = function (n) {
     var v = this._attrs[String(n)];
     return v == null ? null : v;
+  };
+  // 刀126（wptfyi-dom s10k151）：hasAttribute/getAttributeNames（Element 属性 API
+  // 最小面）——XML 轻量树 XPath attribute 轴枚举（_zxAttrNodes 的
+  // getAttributeNames/hasAttribute 消费面；缺席时异常被轴侧吞空 → `@xml:id`
+  // 类前缀属性谓词恒 0 匹配，domxpath 语料整页 0 报）。
+  // https://dom.spec.whatwg.org/#dom-element-hasattribute
+  // https://dom.spec.whatwg.org/#dom-element-attributenames
+  _zwXmlNode.prototype.hasAttribute = function (n) {
+    return Object.prototype.hasOwnProperty.call(this._attrs, String(n));
+  };
+  _zwXmlNode.prototype.getAttributeNames = function () {
+    return Object.keys(this._attrs);
   };
   // s10k30 刀㉚（wptfyi-dom）：Document.createElementNS——XML doc（_zwXmlNode 9）
   // 无该方法，WPT adopted-callback shadow 变体
@@ -6895,7 +6921,15 @@
           i = ce < 0 ? n : ce + 3;
           continue;
         }
-        var de = src.indexOf('>', lt); // 注释 / DOCTYPE（宽松——不解析内部）
+        // 刀126（wptfyi-dom s10k151）：注释按 `-->` 定界（XML 1.0 §2.5——注释体可含
+        // `<`/`>`，旧 `indexOf('>')` 跳过遇注释内 `<xpath>`/`<tree>` 类文本会把
+        // 伪标签当元素压栈，domxpath/xml_xpath_tests.xml 头注释即整树嵌错根）。
+        if (src.indexOf('<!--', lt) === lt) {
+          var cme = src.indexOf('-->', lt + 4);
+          i = cme < 0 ? n : cme + 3;
+          continue;
+        }
+        var de = src.indexOf('>', lt); // DOCTYPE（宽松——不解析内部）
         i = de < 0 ? n : de + 1;
         continue;
       }

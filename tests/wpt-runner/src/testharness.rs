@@ -9819,6 +9819,12 @@ pub(crate) fn wpt_static_resource_headers(path: &str) -> Vec<(String, String)> {
         Some("text/css")
     } else if path.ends_with(".json") {
         Some("application/json")
+    } else if path.ends_with(".xml") {
+        // wptfyi-dom 刀126（s10k151）：`.xml` 静态 MIME——上游 wptserve mime.types
+        // 同款 `text/xml`。缺映射时 XHR/fetch 响应无 content-type，shim responseXML
+        // 门（spec 无 MIME 不猜）恒 null → domxpath/xml_xpath_runner.html 整页
+        // onload 异常（~1,024 test 未注册）→ 整页 Timeout。
+        Some("text/xml")
     } else if path.ends_with(".png") {
         Some("image/png")
     } else if path.ends_with(".jpg") || path.ends_with(".jpeg") {
