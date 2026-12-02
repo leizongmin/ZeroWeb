@@ -647,6 +647,25 @@ fn register_property_if_changed(
     };
     let from = norm_ep(&from);
     let to = norm_ep(&to);
+    // k233：±∞ calc 端点捕获折叠（css-values-4 §10.9.2 escape at computed-value
+    // time——transition 通道按 computed（已折叠）值插值：calc(±infinity * Npx)
+    // 折 i64 域端 px 串（gCS ∞ 探针同形），登记门 parse ✓ 启动 → 线性缩放插值；
+    // keyframe 通道保 raw 串走真 ∞ 饱和语义——页面双通道期望分流锚
+    // calc-interpolation.html transitions 线性 vs animations 饱和。负乘数形
+    // calc(-1px * infinity) 语料缺 FIXME(inf-neg-mult-sign)。
+    let fold_ep = |v: &str| -> String {
+        if v.contains("infinity") {
+            if v.contains("-infinity") {
+                "-9223372036854775808px".to_string()
+            } else {
+                "9223372036854775807px".to_string()
+            }
+        } else {
+            v.to_string()
+        }
+    };
+    let from = fold_ep(&from);
+    let to = fold_ep(&to);
     if from.is_empty() || to.is_empty() || from == to {
         return false;
     }

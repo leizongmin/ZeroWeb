@@ -1778,15 +1778,14 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
             }
         }
         // wptfyi-css composite-add 刀（2026-11-15）：text-indent px 端点严格解析
-        // 插值——既有 px 列表臂为宽松解析（关键字端点取 0 数值化），此处关键字
-        // 端点须保离散语义故独立成臂；解析失败回落离散切换（css-values-4
-        // §8.5.6，边界 ≥ 0.5 → to）。原含 min/max-sizing 四属性，r2 fame2b LP
-        // 插值臂（本函数前段 :846 六长手）覆盖同面且更广（px/% 双 term），
-        // r3 收窄本臂清 unreachable pattern 遮蔽（纯 px 对两臂输出等价）。
-        "text-indent" => match (parse_px_strict(from), parse_px_strict(to)) {
-            (Some(fv), Some(tv)) => format!("{:.2}px", lerp(fv, tv, t)),
-            _ if t >= 0.5 => to.to_string(),
-            _ => from.to_string(),
+        // 插值——关键字端点保离散语义；解析失败回落离散切换（css-values-4
+        // §8.5.6，边界 ≥ 0.5 → to）。k233：改委托 [`interpolate_text_indent_lp`]
+        //（% 轴 `calc(P% + Npx)` 混合形发射＋em 折叠，页锚 calc-interpolation
+        // 0%→100px / 0em→100px 族）。
+        "text-indent" => match interpolate_text_indent_lp(from, to, t) {
+            Some(v) => v,
+            None if t >= 0.5 => to.to_string(),
+            None => from.to_string(),
         },
         // wptfyi-css 基本形状族刀（css-shapes-2 §interpolating-shape）：clip-path
         // 同构逐分量插值（clip_interp）；异构/单位失配/calc 端点离散切换。
@@ -2515,6 +2514,10 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
         // by computed value——auto/content/min-* /fit-content 关键字端点经
         // [`parse_lp_terms`] 拒 → None 不启动过渡，静态跳终值）。
         | "flex-basis"
+        // k233：text-indent 进 LP 逐 token 门（computed 保形属性 %/calc 串捕获形
+        // 可解析——页锚 calc-interpolation 0%→100px 过渡通道；求值端走
+        // [`interpolate_text_indent_lp`] % 轴混合形，宽松臂 :1786 委托同体）。
+        | "text-indent"
         | "transform-origin" => interpolate_lp_token_strict(from, to, t),
         // wptfyi-css mask-border 刀：严格通道委托宽松臂（端点解析失败已在其内落
         // 离散翻转=保守基线；全局关键字端点的父链/initial 解析在通道进臂前完成
@@ -2865,7 +2868,9 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
             let ta = parse_px_strict(to)?;
             Some(format!("{:.2}px", lerp(fa, ta, t)))
         }
-        "text-indent" | "min-width" | "max-width" | "min-height" | "max-height" => {
+        // k233：text-indent 移入前段 LP 逐 token 门（% 轴端点对真插值）——保留
+        // 即 unreachable pattern 遮蔽（r3 fame2b 同款纪律）。
+        "min-width" | "max-width" | "min-height" | "max-height" => {
             let fv = parse_px_strict(from)?;
             let tv = parse_px_strict(to)?;
             Some(format!("{:.2}px", lerp(fv, tv, t)))
@@ -3576,8 +3581,10 @@ fn parse_px_strict(s: &str) -> Option<f64> {
 /// 串形（strict px 臂既有输出，零回归），含 % token 走 [`render_lp_terms`]
 /// canonical 形。strict/Lenient 双臂共用（css-values-4 §8.5.6）。
 fn interpolate_lp_token_strict(from: &str, to: &str, t: f64) -> Option<String> {
-    let fp: Vec<&str> = from.split_whitespace().collect();
-    let tp: Vec<&str> = to.split_whitespace().collect();
+    // k233：calc 内外层空白感知切分——'calc(50% - 25px)' 单 token 保形（原
+    // split_whitespace 把 calc 内部空格拆散 → len>2 误拒，left calc 对全灭根因）。
+    let fp = split_top_ws(from);
+    let tp = split_top_ws(to);
     if fp.is_empty() || fp.len() != tp.len() || fp.len() > 2 {
         return None;
     }
@@ -3585,10 +3592,21 @@ fn interpolate_lp_token_strict(from: &str, to: &str, t: f64) -> Option<String> {
     for (f, s) in fp.iter().zip(tp.iter()) {
         let (fpx, fpc) = parse_lp_terms(f)?;
         let (tpx, tpc) = parse_lp_terms(s)?;
-        let (px, pct) = (lerp(fpx, tpx, t), lerp(fpc, tpc, t));
+        // % 通道 ±∞ 端点域外（语料缺），拒 = 离散回落。
+        if !fpc.is_finite() || !tpc.is_finite() {
+            return None;
+        }
+        // k233：px 通道 ±∞ 端点按 css-values-4 §10.14 math interpolation
+        // `(1−t)·VA + t·VB` 逐项 NaN 审查形求值（§10.9.2：0·±∞ 项积 NaN 审查 0）
+        // ——页锚 calc-interpolation 0px→calc(infinity * 1px)：animations 通道
+        // raw ∞ 端点 at(0) 期望 0px、其余 ±∞ 流 saturation；transitions 通道
+        // 捕获折叠有限大值（transition_registry fold）线性缩放。
+        let px = lerp_va_math(fpx, tpx, t);
+        let px = if !px.is_finite() { saturate_inf_length(px) } else { px };
+        let pct = lerp(fpc, tpc, t);
         out.push(if fpc == 0.0 && tpc == 0.0 {
             // 纯 px 对（含零 % 系数）：px 域串化。
-            format!("{:.2}px", px)
+            format_px_num(px)
         } else if fpx == 0.0 && tpx == 0.0 {
             // r80 刀 R2：纯 % 对（transform-origin '0% 50%'→'100% 50%'）按 %
             // 域串化——此前 % 对 px 系数恒 0 误走 px 形，gCS % 形端点往返断裂。
@@ -3626,6 +3644,121 @@ pub(crate) fn lerp_lp_declaration(from: &str, to: &str, t: f64) -> Option<String
     })
 }
 
+// ── k233（wptfyi-css，2026-12-02）：calc-interpolation 页插值域——±∞ 端点、
+// calc 二项 token 化、em 折叠、text-indent % 轴混合形 ──
+
+/// k233：css-values-4 §10.14 math interpolation `(1−t)·VA + t·VB` 逐项 NaN
+/// 审查形（§10.9.2：0·±∞ 项积 NaN 审查 0）——端点恒等 t=0/1 免特判，∞ 端点
+/// 中间进度自然 ±∞ 流 saturation 臂。页锚 0px→calc(infinity * 1px) 双通道全 at。
+fn lerp_va_math(va: f64, vb: f64, t: f64) -> f64 {
+    let mut a = (1.0 - t) * va;
+    let mut b = t * vb;
+    if a.is_nan() {
+        a = 0.0;
+    }
+    if b.is_nan() {
+        b = 0.0;
+    }
+    a + b
+}
+
+/// k233：±∞ 长度钳实现上下限（css-values-4 §10.9.2 infinite → context limit；
+/// 本引擎限 = i64 域端，gCS format_num 同形——期望侧 style→gCS→format_num
+/// 收敛恒等，页探针 D6-D8 锚）。
+fn saturate_inf_length(v: f64) -> f64 {
+    if v > 0.0 {
+        9223372036854775807.0
+    } else {
+        -9223372036854775808.0
+    }
+}
+
+/// k233：px 数值串化——小值 `{:.2}px` 既有串形零漂移；|v| ≥ 2^53 浮点整数
+/// 精度域外走 i64 cast 形（2^62 → 4611686018427387904px、2^63 → i64::MAX
+/// 9223372036854775807px 饱和、−2^63 → i64::MIN 精确），与 gCS format_num
+/// 出口同形（页 calc-interpolation ∞ 族双通道期望收敛锚）。
+fn format_px_num(v: f64) -> String {
+    if v.abs() < 9.007199254740992e15 {
+        format!("{:.2}px", v)
+    } else {
+        format!("{}px", v as i64)
+    }
+}
+
+/// k233：JS number→string 最短形裁剪（'25'/'-25'/'12.5'/'0'；负零归一——
+/// normalizeValue roundNumbers 对无小数点整数不触碰，token 须两侧同形）。
+fn js_trim_num(v: f64) -> String {
+    let mut s = format!("{:.2}", v);
+    if s.ends_with('0') {
+        s = s.trim_end_matches('0').trim_end_matches('.').to_string();
+    }
+    if s == "-0" {
+        s = "0".to_string();
+    }
+    s
+}
+
+/// k233：calc 内外层空白感知 token 切分——'calc(50% - 25px)' 单 token 保形
+/// （split_whitespace 把 calc 内部空格拆散 → len>2 误拒，left calc 对全灭根因；
+/// 无括号值切分与 split_whitespace 恒等）。
+fn split_top_ws(s: &str) -> Vec<&str> {
+    let mut out: Vec<&str> = Vec::new();
+    let mut depth = 0usize;
+    let mut start: Option<usize> = None;
+    for (i, ch) in s.char_indices() {
+        match ch {
+            '(' => {
+                depth += 1;
+                start.get_or_insert(i);
+            }
+            ')' => depth = depth.saturating_sub(1),
+            c if c.is_whitespace() && depth == 0 => {
+                if let Some(b) = start.take() {
+                    out.push(&s[b..i]);
+                }
+            }
+            _ => {
+                start.get_or_insert(i);
+            }
+        }
+    }
+    if let Some(b) = start {
+        out.push(&s[b..]);
+    }
+    out
+}
+
+/// k233：text-indent 插值专用体（computed 保形属性——gCS '0%' 保形、em 折
+/// '0px'、calc verbatim echo，探针 D1/D2/D3/D14/D15 锚）。% 轴涉入对发
+/// `calc(P% + Npx)` 页 canonical 形（% 项先序、px 恒 '+' 带符号——页 126 行
+/// 'calc(0% + -25px)' 锚；gCS calc(0% + 0px)→'0%' 零项折叠已有，D15）；纯 px
+/// 对维持 format_px_num（em 端点 parse 期折叠，期望侧 gCS('0em')='0px' 收敛）。
+/// t=0 且 % 轴涉入回 from verbatim（'0%' 期望形）；端点不可解析 None 离散。
+fn interpolate_text_indent_lp(from: &str, to: &str, t: f64) -> Option<String> {
+    let axis = from.contains('%') || to.contains('%') || from.contains("calc(") || to.contains("calc(");
+    if axis && t == 0.0 {
+        return Some(from.to_string());
+    }
+    let (fpx, fpc) = parse_lp_terms(from)?;
+    let (tpx, tpc) = parse_lp_terms(to)?;
+    if !fpx.is_finite() || !tpx.is_finite() || !fpc.is_finite() || !tpc.is_finite() {
+        return None;
+    }
+    let (px, pct) = (lerp_va_math(fpx, tpx, t), lerp(fpc, tpc, t));
+    Some(if axis {
+        // css-values-4 §10.5 calc 混合和形负项以减号串化——`calc(0% + -25px)`
+        // 非合法项形（负外推 t<0 域，语料锚 at(-0.25) 期望 `calc(0% - 25px)`）。
+        let px_seg = if px < 0.0 {
+            format!(" - {}px", js_trim_num(-px))
+        } else {
+            format!(" + {}px", js_trim_num(px))
+        };
+        format!("calc({}%{})", js_trim_num(pct), px_seg)
+    } else {
+        format_px_num(px)
+    })
+}
+
 /// 判「预合成已否受理」（与 start 泳道 [`compose_animation_value`] 同解析器同界）。
 pub(crate) fn parse_lp_terms(s: &str) -> Option<(f64, f64)> {
     let t = s.trim();
@@ -3639,8 +3772,18 @@ pub(crate) fn parse_lp_terms(s: &str) -> Option<(f64, f64)> {
         let v: f64 = p.trim().parse().ok()?;
         return Some((0.0, v));
     }
+    // k233：em/rem 端点 16px 基近似折叠——插值通道无元素样式上下文（注册自定义
+    // 属性臂同款 FIXME(regprop-fs) 先例，本文件 :842 锚）；语料锚 0em→100px。
+    if let Some(p) = t.strip_suffix("rem") {
+        let v: f64 = p.trim().parse().ok()?;
+        return Some((v * 16.0, 0.0));
+    }
+    if let Some(p) = t.strip_suffix("em") {
+        let v: f64 = p.trim().parse().ok()?;
+        return Some((v * 16.0, 0.0));
+    }
     let inner = t.strip_prefix("calc(")?.strip_suffix(')')?.trim();
-    // 顶层恰两 term `A <op> B`（op ∈ {+,-}；语料形无嵌套/min/max）。
+    // 顶层恰两 term `A <op> B`（op ∈ {+,-,*}；语料形无嵌套/min/max）。
     let mut terms = inner.split_whitespace();
     let a = terms.next()?;
     let op = terms.next()?;
@@ -3653,11 +3796,28 @@ pub(crate) fn parse_lp_terms(s: &str) -> Option<(f64, f64)> {
         if let Some(v) = parse_px_strict(x) {
             return Some((v, false));
         }
+        // k233：±∞ 乘数项（css-values-4 §10.7 infinite 计算值）——页锚
+        // calc(infinity * 1px)；仅乘法臂受理（加减 ∞ 语料缺拒 = 离散回落）。
+        if x == "infinity" {
+            return Some((f64::INFINITY, false));
+        }
+        if x == "-infinity" {
+            return Some((f64::NEG_INFINITY, false));
+        }
         let p = x.strip_suffix('%')?;
         Some((p.trim().parse().ok()?, true))
     };
     let (av, a_pct) = parse_term(a)?;
     let (bv, b_pct) = parse_term(b)?;
+    if op == "*" {
+        // k233：乘法形仅 ±∞ × <length>（§10.7 calc(infinity * 1px) 形；∞×∞ 与
+        // 普通乘积域外拒）；符号按负因子数取反。任意乘数下 ∞ 积幅值恒 ∞。
+        if a_pct || b_pct || !(av.is_infinite() ^ bv.is_infinite()) {
+            return None;
+        }
+        let sign = if (av < 0.0) ^ (bv < 0.0) { -1.0 } else { 1.0 };
+        return Some((if sign > 0.0 { f64::INFINITY } else { f64::NEG_INFINITY }, 0.0));
+    }
     if a_pct == b_pct {
         return None; // 同型两项非本刀产出形（折叠已在 render 期完成），拒
     }
@@ -6463,8 +6623,13 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
             }
         }
         "text-indent" => {
-            if let Some(px) = parse_px_strict(value) {
-                style.text_indent = LengthValue::Px(px);
+            // k233：动画值回写扩 %/calc 混合形（LengthValue::Percentage/Calc 槽，
+            // 静态 decl 通道 D14 往返同形；关键字域不入——动画值恒数值形，解析
+            // 失败保级联值原语义）。
+            if let Some(v @ (LengthValue::Px(_) | LengthValue::Percentage(_) | LengthValue::Calc(_))) =
+                zero_css_parser::values::parse_length(value)
+            {
+                style.text_indent = v;
             }
         }
         // css-gaps 刀 B：rule-width/rule-color 列表动画值回写（CSS Animations/WAAPI
@@ -11333,5 +11498,71 @@ mod tests {
         // 跨形 none↔auto 结构不可插值 → None（调用方离散切换，WPT
         // test_no_interpolation 语义）
         assert_eq!(interpolate_cis_value(true, "none 15px", "auto 20px 15px", 0.3), None);
+    }
+
+    // ── 刀 k233：calc-interpolation 页插值域钉测（±∞ 端点、calc 二项
+    // token 化、em 折叠、text-indent % 轴混合形）──────────────────────
+    // 期望表取 wpt.fyi css/values/animations/calc-interpolation.html 电池键
+    //（css-values 四腿 F2P=8 键级 recon 证据）＋css-values-4 §10.7/§10.14。
+
+    /// em/rem 16px 基折叠＋±∞ 乘数项解析（css-values-4 §10.7 infinite
+    /// 计算值；乘法臂域外拒：% 参乘、双普通乘积）。
+    #[test]
+    fn test_k233_parse_lp_terms_em_rem_infinity() {
+        assert_eq!(parse_lp_terms("2em"), Some((32.0, 0.0)));
+        assert_eq!(parse_lp_terms("1rem"), Some((16.0, 0.0)));
+        assert_eq!(parse_lp_terms("calc(infinity * 1px)"), Some((f64::INFINITY, 0.0)));
+        assert_eq!(parse_lp_terms("calc(1px * -infinity)"), Some((f64::NEG_INFINITY, 0.0)));
+        assert_eq!(parse_lp_terms("calc(50% * 2)"), None);
+        assert_eq!(parse_lp_terms("calc(2px * 3px)"), None);
+    }
+
+    /// calc 二项 token 对受理（split_top_ws 括深感知保形，F3 left calc 对
+    /// split_whitespace 拆散误拒根因钉）＋±∞ 端点 lerp 饱和（css-values-4
+    /// §10.14 math interpolation：0·∞ NaN 审查 0 项；i64 域端 clamp）。
+    #[test]
+    fn test_k233_strict_calc_pair_and_infinity_saturation() {
+        assert_eq!(
+            interpolate_lp_token_strict("0px", "calc(50% - 25px)", 0.5),
+            Some("calc(-12.50px + 25.00%)".to_string())
+        );
+        // t=0：0·∞ 项积 NaN 审查 0 → 端点 0px（页锚 Transitions at(0)）
+        assert_eq!(
+            interpolate_lp_token_strict("0px", "calc(infinity * 1px)", 0.0),
+            Some("0.00px".to_string())
+        );
+        // t=1：∞ 饱和 i64 域端（页锚 at(1) 期望 +2^63 clamp 串形）
+        assert_eq!(
+            interpolate_lp_token_strict("0px", "calc(infinity * 1px)", 1.0),
+            Some("9223372036854775807px".to_string())
+        );
+        assert_eq!(
+            interpolate_lp_token_strict("calc(infinity * 1px)", "0px", 1.0),
+            Some("0.00px".to_string())
+        );
+    }
+
+    /// text-indent % 轴混合形：t=0 端点原样（电池 F5 at(0) 期望 `0%`）、
+    /// 中程 % 先序形、负 px 项减号串形（css-values-4 §10.5 项序）、纯 px
+    /// 对既有串形（电池 F4 0em 折叠键锚）。
+    #[test]
+    fn test_k233_text_indent_lp_axis_forms() {
+        assert_eq!(interpolate_text_indent_lp("0%", "100px", 0.0), Some("0%".to_string()));
+        assert_eq!(
+            interpolate_text_indent_lp("0%", "100px", 0.5),
+            Some("calc(0% + 50px)".to_string())
+        );
+        assert_eq!(
+            interpolate_text_indent_lp("0%", "100px", -0.25),
+            Some("calc(0% - 25px)".to_string())
+        );
+        assert_eq!(
+            interpolate_text_indent_lp("0em", "100px", 0.5),
+            Some("50.00px".to_string())
+        );
+        assert_eq!(
+            interpolate_text_indent_lp("calc(0% + 0px)", "100px", 0.0),
+            Some("calc(0% + 0px)".to_string())
+        );
     }
 }
