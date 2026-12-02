@@ -245,3 +245,77 @@ fn test_kc5r136_shadow_scope_rule_collected() {
         .expect("槽键应为 target-text");
     assert_eq!(st.1.color, ColorValue::Rgba(5, 6, 7, 255));
 }
+
+/// k243：异种槽门 +font 位——font-only 声明（font_size/font_weight 差异）也存
+/// 槽（k135 bg 位/k242 first-letter/line 同型）。attr()% font-only 页形此前不存
+/// 槽 → gCS 回落宿主；other_pseudos 无 paint 消费＝纯 gCS 读面。
+#[test]
+fn test_k243_other_pseudo_font_slot() {
+    let (doc, div) = make_plain_page();
+    let mut sys = StyleSystem::new();
+    let styles = sys.compute_styles_with_shadow(
+        &doc,
+        &parse(
+            "::backdrop { font-size: 24px; }\n\
+             ::details-content { font-size: 26px; }\n\
+             ::file-selector-button { font-size: 28px; }",
+        ),
+        &[],
+    );
+    let slots = styles
+        .get(&div)
+        .expect("元素样式应在表内")
+        .other_pseudos
+        .as_ref()
+        .expect("font-only 规则应命中 k243 门存异种槽");
+    for (key, px) in [
+        ("backdrop", 24.0),
+        ("details-content", 26.0),
+        ("file-selector-button", 28.0),
+    ] {
+        let st = slots
+            .iter()
+            .find(|(k, _)| k.as_ref() == key)
+            .unwrap_or_else(|| panic!("槽键 {key} 应存在"));
+        assert!(
+            matches!(st.1.font_size, zero_css_parser::values::LengthValue::Px(v) if (v - px).abs() < 0.01),
+            "{key} 槽 font_size 应 {px}px，got {:?}",
+            st.1.font_size
+        );
+    }
+}
+
+/// k243：::marker 门 +font 位（css-pseudo-4 #content-properties ::marker 允许
+/// font 属性）——font-only ::marker 规则存槽（此前 content/color/letter-spacing
+/// 三位门漏 font → gCS 回落宿主）。
+#[test]
+fn test_k243_marker_font_slot() {
+    let mut doc = Document::new();
+    let root = doc.root();
+    let html = doc.create_element("html");
+    doc.append_child(root, html).unwrap();
+    let body = doc.create_element("body");
+    doc.append_child(html, body).unwrap();
+    let ol = doc.create_element("ol");
+    doc.append_child(body, ol).unwrap();
+    let li = doc.create_element("li");
+    doc.append_child(ol, li).unwrap();
+    let mut sys = StyleSystem::new();
+    let styles = sys.compute_styles_with_shadow(&doc, &parse("::marker { font-size: 24px; font-weight: 300; }"), &[]);
+    let marker = styles
+        .get(&li)
+        .expect("li 样式应在表内")
+        .marker_pseudo
+        .as_ref()
+        .expect("::marker font-only 规则应命中 k243 门存槽");
+    assert!(
+        matches!(marker.font_size, zero_css_parser::values::LengthValue::Px(v) if (v - 24.0).abs() < 0.01),
+        "::marker 槽 font_size 应 24px，got {:?}",
+        marker.font_size
+    );
+    assert_eq!(
+        marker.font_weight,
+        crate::property::types::FontWeightValue::Absolute(300),
+        "::marker 槽 font_weight 应 300"
+    );
+}

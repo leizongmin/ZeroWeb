@@ -1204,9 +1204,17 @@ impl StyleSystem {
                 );
                 // R3911：letter-spacing/word-spacing 等 ::marker 支持的文本属性也触发存储
                 //（css-pseudo-4 #content-properties；driving: marker-letter-spacing 显式臂）。
+                // k243：font 位同入（::marker 允许 font 属性，css-pseudo-4
+                // #content-properties）——paint 消费域不读槽 font_size（marker 字号走
+                // originating 元素，text_list marker 绘制），font-only 槽 Some 化三消费
+                // 字段（color/variation/letter-spacing）同值＝渲染零变化，仅扩 gCS 第
+                // 二参投影读面（attr() font-only invalidation 页形）。
+                // <https://drafts.csswg.org/css-pseudo-4/#marker-pseudo>
                 if !matches!(marker.content, property::types::ContentComputedValue::Normal)
                     || marker.color != elem_style.color
                     || marker.letter_spacing != elem_style.letter_spacing
+                    || marker.font_size != elem_style.font_size
+                    || marker.font_weight != elem_style.font_weight
                 {
                     computed.marker_pseudo = Some(marker);
                 }
@@ -1549,7 +1557,16 @@ impl StyleSystem {
                         Some(key),
                         shadow_view,
                     );
-                    if st.color != elem_style.color || !matches!(st.background_color, ColorValue::Transparent) {
+                    // k243：门 +font 位（font_size/font_weight 差异也存储）——k135 bg
+                    // 位/k242 first-letter/line 槽门同型；attr()% font-only 声明此前不
+                    // 存槽 → gCS 回落宿主。other_pseudos 无 paint/布局消费（k136 注，
+                    // 伪盒未生成）＝门扩展零行为面，纯 gCS 第二参投影读面。
+                    // <https://drafts.csswg.org/css-pseudo-4/#pseudo-element>
+                    if st.color != elem_style.color
+                        || !matches!(st.background_color, ColorValue::Transparent)
+                        || st.font_size != elem_style.font_size
+                        || st.font_weight != elem_style.font_weight
+                    {
                         other_slots.push((Box::from(&**key), st));
                     }
                 }
