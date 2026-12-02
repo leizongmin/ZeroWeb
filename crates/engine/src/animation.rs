@@ -6625,10 +6625,21 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         "text-indent" => {
             // k233：动画值回写扩 %/calc 混合形（LengthValue::Percentage/Calc 槽，
             // 静态 decl 通道 D14 往返同形；关键字域不入——动画值恒数值形，解析
-            // 失败保级联值原语义）。
-            if let Some(v @ (LengthValue::Px(_) | LengthValue::Percentage(_) | LengthValue::Calc(_))) =
-                zero_css_parser::values::parse_length(value)
-            {
+            // 失败保级联值原语义）。k233b：parse_length 数学臂只受理 min/max 形
+            //（纯 calc 在 types.rs 数学臂显式 return None）——插值输出
+            // calc(0% + 50px) 形落 None → canonicalize ser1==ser0 → underlying
+            // 回显（text-indent transitions F 簇）。回落 parse_math_function 并
+            // 依 calc_expr_math_type 同型门（LengthPercentage）受理，域与 decl
+            // 通道 fold_math_specified(MathFoldKind::Length) 一致；time/number/
+            // invalid 型不入。
+            let parsed = zero_css_parser::values::parse_length(value).or_else(|| {
+                zero_css_parser::values::parse_math_function(value).and_then(|expr| {
+                    (zero_css_parser::values::parse_extended::calc_expr_math_type(&expr)
+                        == zero_css_parser::values::parse_extended::CalcMathType::LengthPercentage)
+                        .then_some(LengthValue::Calc(Box::new(expr)))
+                })
+            });
+            if let Some(v @ (LengthValue::Px(_) | LengthValue::Percentage(_) | LengthValue::Calc(_))) = parsed {
                 style.text_indent = v;
             }
         }
