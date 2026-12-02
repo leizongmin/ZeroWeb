@@ -392,9 +392,11 @@ var _k123IdlTargets = [
         var cur = _k123CtorOf(iName);
         var proto;
         if (cur) {
-          // v4: 既有 ctor 一律不碰——宿主接口形态自洽；任何 prototype 槽写
-          //（含 partial descriptor）触发引擎构造器原型重初始化（v2 实证），
-          // 读槽则冲掉 part02 已装 accessor（diag5/7 实证）。
+          // v4/k128: 既有 ctor 槽面修正开放到 gOPD data 槽——v2「槽写触发引擎
+          // 构造器原型重初始化」按 zz-probe-k128 v2 全 47 失败接口实证破除：
+          // 装载后 microtask 时点（本 IIFE 同位）data 槽 gOPD 读＋保值冻结恒等
+          //（ident=same、原型成员全存活、槽后 {w:false,e:false,c:false}）；
+          // accessor 槽禁区不变（getter 副作用面，EnsureProto 同纪律不调不写）。
           proto = null;
           // 既有 ctor 名/length 形修正（idlharness name/length 断言面；差异才动）
           try {
@@ -414,6 +416,29 @@ var _k123IdlTargets = [
           if (pd && pd.enumerable) {
             Object.defineProperty(globalThis, iName, { value: cur, writable: pd.writable, enumerable: false, configurable: pd.configurable });
           }
+          // k128: 宿主形 prototype 槽冻结（proto_obj 断言面 {w,e,c} 全 false）。
+          // 保值冻结＝只改槽描述符不换原型对象（probe ident=same 实证）；仅 data
+          // 槽、有差异才动（全 false 槽跳过＝v2/v3 全冻结态零触碰）；链修例外
+          //（TrackEvent 惰性 prototype 槽重指形 part01b——c:false 阻断重指）跳过。
+          try {
+            if (!_k126ChainBlock[iName]) {
+              var fpd = Object.getOwnPropertyDescriptor(cur, 'prototype');
+              if (fpd && 'value' in fpd && fpd.value && (fpd.writable || fpd.enumerable)) {
+                Object.defineProperty(cur, 'prototype', { value: fpd.value, writable: false, enumerable: false, configurable: false });
+              }
+              // k128: 原型 constructor 槽形修正（ctor_prop 断言面 {w:true,e:false,
+              // c:true} 且值恒等接口对象）——事件族 part02 工厂赋值形 enumerable:true
+              //（SubmitEvent 等 zz-probe 实证）改 e:false；值≠接口对象一并归位。
+              var fproto = fpd && 'value' in fpd ? fpd.value : null;
+              if (fproto && typeof fproto === 'object') {
+                var cpd = Object.getOwnPropertyDescriptor(fproto, 'constructor');
+                if (cpd && 'value' in cpd && cpd.configurable &&
+                    (cpd.enumerable || !cpd.writable || cpd.value !== cur)) {
+                  Object.defineProperty(fproto, 'constructor', { value: cur, writable: true, enumerable: false, configurable: true });
+                }
+              }
+            }
+          } catch (_eK128Fr) {}
         } else {
           // 缺席接口 stub（有 ctor 声明＝可 new 空实例；call 形抛 TypeError）
           var newable = typeof _k123IdlCtorNew !== 'undefined' && _k123IdlCtorNew[iName] === 1;
@@ -918,6 +943,27 @@ var _k123IdlTargets = [
         })(members[kj][0], members[kj][1], members[kj][2], members[kj][3]);
       }
     })(_k123Names[_k127i]);
+  }
+
+  // ── k128: 单例供体创建面——window.external 引擎缺位（must-be-primary-interface
+  //＋Stringification 等断言面）。供体＝Object.create(接口原型)（primary interface
+  // 断言面＝getPrototypeOf 恒等）＋原型 @@toStringTag（Stringification 断言面＝
+  // class string）；成员继承走既有原型 route 形（品牌 instanceof 过即承接）。
+  // window 世界门（worker 无 window.external，k127 同纪律）。
+  if (typeof globalThis.document !== 'undefined') {
+    try {
+      var _k128ExtProto = _k123EnsureProto('External');
+      if (_k128ExtProto && typeof globalThis.external === 'undefined') {
+        try {
+          Object.defineProperty(_k128ExtProto, Symbol.toStringTag, { value: 'External', writable: false, enumerable: false, configurable: true });
+        } catch (_eK128Et) {}
+        Object.defineProperty(globalThis, 'external', { value: Object.create(_k128ExtProto), writable: true, enumerable: false, configurable: true });
+      }
+    } catch (_eK128Ex) {}
+    // location.ancestorOrigins 同面本刀核实不可达：引擎 location 系 Proxy，
+    // defineProperty trap 对未知属性恒 falsish（zz-probe-k128d 实证
+    // TypeError: trap returned falsish）——own accessor 落位须引擎白名单侧
+    // 供真语义（[SameObject] 空表 DOMStringList），挂账另刀。
   }
   }); // v4: queueMicrotask 回调收口
 })();
