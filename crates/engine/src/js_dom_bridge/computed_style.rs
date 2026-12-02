@@ -14,10 +14,10 @@ use zero_css_parser::values::{
     AnimationPlayStateValue, AnimationRangeShape, AnimationRangeSide, BackgroundEdge, BoxSizingValue, CalcContext,
     CalcExpr, CalcMixItem, CalcMixWeight, CalcOp, ClearValue, ClipPathRadius, ClipPathValue, ColorFunctionSpec,
     ColorHueMethod, ColorInterpolation, ColorInterpolationSpace, ColorMixSpace, ColorValue, ConicGradient,
-    ContentListItem, FlexDirectionValue, FlexWrapValue, FloatValue, FontStyleValue, FontWeightValue,
-    GradientColorStop, GradientDirection, LengthValue, ListStylePositionValue, ListStyleTypeValue, OverflowValue,
-    PolygonFillRule, PositionValue, RadialGradient, RadialShape, RadialSize, RelativeColorFunc, StepPosition,
-    TimingFunctionValue, TransformFunction, TransformValue, UnaryMathOp, VisibilityValue, eval_calc_with_context,
+    ContentListItem, FlexDirectionValue, FlexWrapValue, FloatValue, FontStyleValue, FontWeightValue, GradientColorStop,
+    GradientDirection, LengthValue, ListStylePositionValue, ListStyleTypeValue, OverflowValue, PolygonFillRule,
+    PositionValue, RadialGradient, RadialShape, RadialSize, RelativeColorFunc, StepPosition, TimingFunctionValue,
+    TransformFunction, TransformValue, UnaryMathOp, VisibilityValue, eval_calc_with_context,
     parse_animation_range_side, parse_calc, parse_length, range_offset_elides,
 };
 use zero_dom::{Document, NodeId, parse_html};
@@ -494,6 +494,44 @@ pub fn serialize_computed_property_with_sibling(
         }
     }
     serialize_computed_property_impl(style, prop)
+}
+
+/// JS `getComputedStyle` 读面串化（k239 分通道刀）。transform 属性 resolved
+/// value 返 matrix 串（css-transforms-1：computed transform 为矩阵；Chromium
+/// gCS().transform 口径——testTransformValuesCloseTo/assert_interpolation 期望
+/// 侧同形驱动）；其余属性与全部内部通道（transition 端点捕获
+/// [`super::transition_registry`]、animation underlying
+///（animation.rs `generic_underlying_value`））经共享串化器维持函数列表
+/// canonical——matrix 形端点会把 transition 插值推入 atan2 分解通道（角度回绕
+/// ＋分量舍入），k239 电池 transf 103 P2F 根因即此。
+/// <https://drafts.csswg.org/css-transforms-1/#serialization-of-transform>
+pub(crate) fn serialize_gcs_property_with_sibling(
+    style: &ComputedStyle,
+    prop: &str,
+    sibling: Option<(u64, u64)>,
+) -> String {
+    if prop.trim().eq_ignore_ascii_case("transform") {
+        return transform_matrix_to_css(&style.transform);
+    }
+    serialize_computed_property_with_sibling(style, prop, sibling)
+}
+
+/// 动画/过渡咨询串的 gCS 读面 matrix 升形（k239 分通道刀补面）。咨询串来自
+/// 插值引擎函数列表 canonical（animation.rs transform 插值臂输出）；活动过渡/
+/// 动画下 Chromium gCS().transform 读数同为 resolved matrix——CSS Transitions
+/// 咨询 override 直出函数列表串会与期望侧（静态声明经
+/// [`serialize_gcs_property_with_sibling`] matrix face）断言不等。解析失败
+///（离散切换字面等）回落原串。
+/// <https://drafts.csswg.org/css-transforms-1/#serialization-of-transform>
+pub(crate) fn gcs_face_transform_override(prop: &str, consult: Option<String>) -> Option<String> {
+    let s = consult?;
+    if !prop.trim().eq_ignore_ascii_case("transform") {
+        return Some(s);
+    }
+    match zero_css_parser::values::parse_transform(&s) {
+        Some(tv) => Some(transform_matrix_to_css(&tv)),
+        None => Some(s),
+    }
 }
 
 /// 未注册且链上无声明的 custom 名序列化哨兵（NUL 前缀防与合法计算值碰撞）。
@@ -1026,6 +1064,11 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str) -> String
         ),
         "aspect-ratio" => aspect_ratio_str(style.aspect_ratio, style.aspect_ratio_wh, style.aspect_ratio_auto),
         // ── transform（R2715）── CSS Transforms L1/L2 计算值 = 函数列表（Chromium 返 resolved matrix，diverge）。
+        // k239：共享串化器维持函数列表 canonical——transition 端点捕获
+        //（transition_registry）与 animation underlying（animation.rs
+        // generic_underlying_value）复用本串化器；matrix 形端点会把 transition
+        // 插值推入 atan2 分解通道（角度回绕＋分量舍入）。JS gCS 读面 matrix
+        // 分通道见 [`serialize_gcs_property_with_sibling`]。
         "transform" => transform_to_css(&style.transform),
         // ── individual transforms（R4201）── rotate/translate/scale 计算值发射；缺臂曾致
         // math 函数值 parse 成功但 getComputedStyle 返缺省（WPT values-trig computed 面全红根因）。
@@ -3955,6 +3998,155 @@ fn aspect_ratio_str(ratio: Option<f32>, wh: Option<(f32, f32)>, auto: bool) -> S
         (None, None) => "auto".to_string(),
         (None, Some(r)) => format!("{prefix}{} / 1", format_num(r as f64, "")),
     }
+}
+
+/// transform gCS matrix 串化（k239：wptfyi-css calc-angle-values 27F／
+/// calc-infinity-nan-computed rotate 15F 的 `testTransformValuesCloseTo` helper
+/// 全族驱动——helper 对 gCS `transform` 串剥 `matrix(` 壳拆分量 approx equals）。
+///
+/// Chromium `getComputedStyle().transform` 对非 none 值返 **resolved matrix**
+///（css-transforms-1 #transform-property computed value）；gCS 读面与其对齐，独立
+/// 入口不共用 [`transform_to_css`]——动画 keyframe underlying 序列化维持函数列表
+/// 口径不动（k233 动画域解耦，gCS 读面与 keyframe 串化分通道）。
+///
+/// 2D 矩阵乘积口径与渲染侧 `paint/transform.rs` 分解一致：translate 百分比在
+/// computed 级不解析（无 border-box 参照）→ 0；非有限分量钳 0（css-values-4 §10.10：
+/// transform 非有限值按 0 参与矩阵化——WPT `rotate(calc(infinity * 1deg))` ==
+/// `rotate(0deg)` oracle）。真 3D 形（rotate3d/perspective/不可投影 matrix3d）无
+/// 投影语义，回落函数列表（维持既有行为）。
+/// <https://drafts.csswg.org/css-transforms-1/#transform-property>
+fn transform_matrix_to_css(t: &TransformValue) -> String {
+    match t {
+        TransformValue::None => "none".to_string(),
+        TransformValue::List(fns) => match transform_list_matrix_2d(fns) {
+            Some([a, b, c, d, e, f]) => format!(
+                "matrix({}, {}, {}, {}, {}, {})",
+                css_matrix_num(a),
+                css_matrix_num(b),
+                css_matrix_num(c),
+                css_matrix_num(d),
+                css_matrix_num(e),
+                css_matrix_num(f),
+            ),
+            None => fns.iter().map(transform_function_to_css).collect::<Vec<_>>().join(" "),
+        },
+    }
+}
+
+/// matrix 分量数字串：`-0` 归 `0`（f64 相等比较覆盖）；Rust f64 Display 即最短
+/// 往返表示，与 JS `Number.prototype.toString`（Chromium matrix 分量格式）同形。
+fn css_matrix_num(v: f64) -> String {
+    let v = if v == 0.0 { 0.0 } else { v };
+    format!("{}", v)
+}
+
+/// 非有限分量钳 0（css-values-4 §10.10 transform 通道口径，见 [`transform_matrix_to_css`]）。
+fn finite_or_zero(v: f64) -> f64 {
+    if v.is_finite() { v } else { 0.0 }
+}
+
+/// 角度/轴分量 canonical 量化（k239 补面）：format_num 6 位有效往返。插值/动画
+/// 咨询串出同一条 canonical（`interpolate_transform_value` 经 [`transform_to_css`]
+/// format_num 输出），gCS matrix face 三角函数输入须对齐同一量化角——store 全精度
+/// 角与 consult 量化角差 ~0.004°，tan 在大角 sec²≈21 放大越 roundNumbers(2) 比较
+/// 边界（r2 电池 transf 12 P2F＝skewX/skewY 17.5rad 系：静态 tan(17.5rad) 与
+/// 升形 tan(1002.68deg) 分道）。非有限入参原样返（保持 [`finite_or_zero`] 0 化）。
+fn css_quant(v: f64) -> f64 {
+    if !v.is_finite() {
+        return v;
+    }
+    format_num(v, "").parse::<f64>().unwrap_or(v)
+}
+
+/// 函数列表 → 2D 矩阵乘积（行主序 `[a, b, c, d, e, f]`）。含真 3D 形返 None。
+///
+/// 各函数 2D 分解与渲染侧 `paint/transform.rs` 逐函数分解同口径（rotateX/rotateY
+/// 的轴投影、translate3d 丢 z、scale3d/scaleZ 的 2D 形）；`Rotate3d`/`Perspective`
+/// 渲染侧为恒等近似、无独立矩阵语义，返 None 回落。k239 起角度/轴分量经
+/// [`css_quant`] canonical 量化（口径见该函数）；`pub(crate)` 复用于
+/// animation/transform_interp 异种 2D matrix 插值回退。
+pub(crate) fn transform_list_matrix_2d(fns: &[TransformFunction]) -> Option<[f64; 6]> {
+    let (mut a, mut b, mut c, mut d, mut e, mut f) = (1.0_f64, 0.0, 0.0, 1.0, 0.0, 0.0);
+    for func in fns {
+        let (fa, fb, fc, fd, ftx, fty) = match func {
+            TransformFunction::Translate(dx, dy) => (1.0, 0.0, 0.0, 1.0, finite_or_zero(*dx), finite_or_zero(*dy)),
+            TransformFunction::TranslateMixed(tx, txp, ty, typ) => (
+                1.0,
+                0.0,
+                0.0,
+                1.0,
+                if *txp { 0.0 } else { finite_or_zero(*tx) },
+                if *typ { 0.0 } else { finite_or_zero(*ty) },
+            ),
+            TransformFunction::TranslateXMixed(tx, txp) => {
+                (1.0, 0.0, 0.0, 1.0, if *txp { 0.0 } else { finite_or_zero(*tx) }, 0.0)
+            }
+            TransformFunction::TranslateYMixed(ty, typ) => {
+                (1.0, 0.0, 0.0, 1.0, 0.0, if *typ { 0.0 } else { finite_or_zero(*ty) })
+            }
+            TransformFunction::TranslateX(dx) => (1.0, 0.0, 0.0, 1.0, finite_or_zero(*dx), 0.0),
+            TransformFunction::TranslateY(dy) => (1.0, 0.0, 0.0, 1.0, 0.0, finite_or_zero(*dy)),
+            TransformFunction::Rotate(deg) | TransformFunction::RotateZ(deg) => {
+                let rad = css_quant(finite_or_zero(*deg)).to_radians();
+                (rad.cos(), rad.sin(), -rad.sin(), rad.cos(), 0.0, 0.0)
+            }
+            TransformFunction::Scale(sx, sy) => {
+                let sy = sy.unwrap_or(*sx);
+                (finite_or_zero(*sx), 0.0, 0.0, finite_or_zero(sy), 0.0, 0.0)
+            }
+            TransformFunction::ScaleX(sx) => (finite_or_zero(*sx), 0.0, 0.0, 1.0, 0.0, 0.0),
+            TransformFunction::ScaleY(sy) => (1.0, 0.0, 0.0, finite_or_zero(*sy), 0.0, 0.0),
+            // scaleZ 的 2D 投影恒等（渲染侧 R3832 同口径）。
+            TransformFunction::ScaleZ(_) => (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
+            TransformFunction::Skew(ax, ay) => {
+                let tan_ax = css_quant(finite_or_zero(*ax)).to_radians().tan();
+                let tan_ay = ay
+                    .map(|v| css_quant(finite_or_zero(v)).to_radians().tan())
+                    .unwrap_or(0.0);
+                (1.0, tan_ay, tan_ax, 1.0, 0.0, 0.0)
+            }
+            // rotateX/rotateY 轴投影（渲染侧 R3833 同口径：rotX(θ) → scaleY 投影形）。
+            TransformFunction::RotateX(deg) => {
+                let cos = css_quant(finite_or_zero(*deg)).to_radians().cos();
+                (1.0, 0.0, 0.0, cos, 0.0, 0.0)
+            }
+            TransformFunction::RotateY(deg) => {
+                let cos = css_quant(finite_or_zero(*deg)).to_radians().cos();
+                (cos, 0.0, 0.0, 1.0, 0.0, 0.0)
+            }
+            TransformFunction::Translate3d(dx, dy, _) => (1.0, 0.0, 0.0, 1.0, finite_or_zero(*dx), finite_or_zero(*dy)),
+            TransformFunction::Scale3d(sx, sy, _) => (finite_or_zero(*sx), 0.0, 0.0, finite_or_zero(*sy), 0.0, 0.0),
+            TransformFunction::Matrix(ma, mb, mc, md, me, mf) => (
+                finite_or_zero(*ma),
+                finite_or_zero(*mb),
+                finite_or_zero(*mc),
+                finite_or_zero(*md),
+                finite_or_zero(*me),
+                finite_or_zero(*mf),
+            ),
+            // R5191：matrix3d 2D 投影形展开；真 3D 形投影失败回落。
+            TransformFunction::Matrix3d(m) => {
+                let (ma, mb, mc, md, me, mf) = crate::paint::transform::matrix3d_2d_projection(m)?;
+                (ma, mb, mc, md, me, mf)
+            }
+            TransformFunction::Rotate3d(_, _, _, _) | TransformFunction::Perspective(_) => return None,
+        };
+
+        // 矩阵右乘：current = current * func（与渲染侧乘序一致）。
+        let new_a = a * fa + c * fb;
+        let new_b = b * fa + d * fb;
+        let new_c = a * fc + c * fd;
+        let new_d = b * fc + d * fd;
+        let new_e = a * ftx + c * fty + e;
+        let new_f = b * ftx + d * fty + f;
+        a = new_a;
+        b = new_b;
+        c = new_c;
+        d = new_d;
+        e = new_e;
+        f = new_f;
+    }
+    Some([a, b, c, d, e, f])
 }
 
 /// transform：按 CSS Transforms L1/L2 计算值序列化为**函数列表**（none / 空格分隔函数）。
@@ -7198,5 +7390,116 @@ mod rule_inset_gcs_serialization_tests {
         st.row_rule_inset_junction_start = px(10.0);
         st.row_rule_inset_junction_end = px(10.0);
         assert_eq!(serialize_computed_property(&st, "rule-inset"), "10px");
+    }
+}
+
+#[cfg(test)]
+mod k239_transform_matrix_gcs_tests {
+    //! k239 gCS transform matrix 串化钉面（wptfyi-css calc-angle-values /
+    //! calc-infinity-nan-computed helper oracle 形：matrix 壳分量 approx equals）。
+
+    use super::transform_matrix_to_css;
+    use zero_css_parser::values::TransformFunction;
+
+    #[test]
+    fn none_and_identity_and_translate() {
+        // none 恒等；translate(10px, 20px) 平移分量直入 e/f（WPT helper 页基础形）。
+        assert_eq!(
+            transform_matrix_to_css(&zero_css_parser::values::TransformValue::None),
+            "none"
+        );
+        let lst = |fs: Vec<TransformFunction>| zero_css_parser::values::TransformValue::List(fs);
+        assert_eq!(
+            transform_matrix_to_css(&lst(vec![TransformFunction::Translate(10.0, 20.0)])),
+            "matrix(1, 0, 0, 1, 10, 20)"
+        );
+        // rotate(0deg) = 单位旋转。
+        assert_eq!(
+            transform_matrix_to_css(&lst(vec![TransformFunction::Rotate(0.0)])),
+            "matrix(1, 0, 0, 1, 0, 0)"
+        );
+    }
+
+    #[test]
+    fn skew_angle_canonical_quantized_matrix_face() {
+        // k239 补面：matrix face 三角输入经 css_quant（format_num 6 位往返）与
+        // 插值咨询串同角——store 全精度角 1002.6761414789406°（skewX(17.5rad) 经
+        // 57.29577951308232 转 deg）与 consult 量化角 1002.68° 在 tan/sec²≈21 放大
+        // 下差 1.4e-3 越 roundNumbers(2) 比较边界（r2 电池 transf skew 12 P2F 根因：
+        // 静态 tan(17.5rad)=-4.445981 vs 升形 tan(1002.68deg)=-4.444583）。
+        let tv = zero_css_parser::values::parse_transform("skew(1002.6761414789406deg)").expect("parse deg");
+        let fns = match &tv {
+            zero_css_parser::values::TransformValue::List(f) => f.as_slice(),
+            _ => unreachable!("skew parses to list"),
+        };
+        let m = super::transform_list_matrix_2d(fns).expect("2d");
+        let expect_c = (1002.68f64).to_radians().tan();
+        assert_eq!(m[2], expect_c, "c = tan(quantized canonical deg)");
+        let tv2 = zero_css_parser::values::parse_transform("skewX(17.5rad)").expect("parse rad");
+        let fns2 = match &tv2 {
+            zero_css_parser::values::TransformValue::List(f) => f.as_slice(),
+            _ => unreachable!("skewX parses to list"),
+        };
+        let m2 = super::transform_list_matrix_2d(fns2).expect("2d rad");
+        assert_eq!(m2[2], expect_c, "rad 声明量化后同角同 tan");
+    }
+
+    #[test]
+    fn rotate_quarter_precision_and_scale() {
+        // rotate(90deg)：cos/sin f64 误差在 1e-16 量级（helper epsilon 1e-4 面内）。
+        let lst = |fs: Vec<TransformFunction>| zero_css_parser::values::TransformValue::List(fs);
+        let s = transform_matrix_to_css(&lst(vec![TransformFunction::Rotate(90.0)]));
+        let inner = s
+            .strip_prefix("matrix(")
+            .and_then(|r| r.strip_suffix(')'))
+            .expect("matrix shell");
+        let parts: Vec<f64> = inner.split(", ").map(|p| p.parse::<f64>().expect("number")).collect();
+        assert_eq!(parts.len(), 6);
+        assert!((parts[0] - 0.0).abs() < 1e-12, "a={}", parts[0]);
+        assert!((parts[1] - 1.0).abs() < 1e-12, "b={}", parts[1]);
+        assert!((parts[2] + 1.0).abs() < 1e-12, "c={}", parts[2]);
+        assert!((parts[3] - 0.0).abs() < 1e-12, "d={}", parts[3]);
+        // rotate(45deg) 后接 translate(5px, 0)：乘序 current*func——平移随旋转转。
+        let s = transform_matrix_to_css(&lst(vec![
+            TransformFunction::Rotate(45.0),
+            TransformFunction::Translate(5.0, 0.0),
+        ]));
+        let inner = s
+            .strip_prefix("matrix(")
+            .and_then(|r| r.strip_suffix(')'))
+            .expect("shell");
+        let p: Vec<f64> = inner.split(", ").map(|x| x.parse::<f64>().unwrap()).collect();
+        assert!(
+            (p[4] - 5.0_f64 * (std::f64::consts::FRAC_1_SQRT_2)).abs() < 1e-12,
+            "e={}",
+            p[4]
+        );
+        assert!(
+            (p[5] - 5.0_f64 * (std::f64::consts::FRAC_1_SQRT_2)).abs() < 1e-12,
+            "f={}",
+            p[5]
+        );
+    }
+
+    #[test]
+    fn nonfinite_angle_clamps_to_zero_and_pct_translate_zero() {
+        // css-values-4 §10.10 transform 非有限钳 0：rotate(∞deg) == rotate(0deg)
+        //（calc-infinity-nan-computed oracle）；% translate computed 级不解析 → 0。
+        let lst = |fs: Vec<TransformFunction>| zero_css_parser::values::TransformValue::List(fs);
+        assert_eq!(
+            transform_matrix_to_css(&lst(vec![TransformFunction::Rotate(f64::INFINITY)])),
+            "matrix(1, 0, 0, 1, 0, 0)"
+        );
+        assert_eq!(
+            transform_matrix_to_css(&lst(vec![TransformFunction::Rotate(f64::NAN)])),
+            "matrix(1, 0, 0, 1, 0, 0)"
+        );
+        assert_eq!(
+            transform_matrix_to_css(&lst(vec![TransformFunction::TranslateMixed(50.0, true, 0.0, false)])),
+            "matrix(1, 0, 0, 1, 0, 0)"
+        );
+        // 真 3D 形回落函数列表（维持既有行为）。
+        let s = transform_matrix_to_css(&lst(vec![TransformFunction::Rotate3d(1.0, 0.0, 0.0, 45.0)]));
+        assert_eq!(s, "rotate3d(1, 0, 0, 45deg)");
     }
 }

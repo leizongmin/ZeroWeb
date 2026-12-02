@@ -1747,7 +1747,11 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         // 离散边界 css-values-4 §8.5.6：progress < 0.5 → from，**≥ 0.5 → to**
         //（wptfyi-css 动画值进 gCS 刀校准——expectFlip(f,t,0.5) 在 at=0.5 期望 to，
         // 旧实现严格 > 恒差半帧）。
-        "transform" => match transform_interp::interpolate_transform_value(from, to, t) {
+        // k239：matrix_fallback=true——异种 2D 列表升 matrix 分解插值
+        //（css-transforms-2 #interpolation-of-transforms）；WAAPI neutral/inherit
+        // 端点经 gCS matrix face 物化后与函数列表对侧异种，旧离散回退塌端点值
+        //（006 页 8 P2F）。strict gate（下方 strict 臂）保 false 离散语义。
+        "transform" => match transform_interp::interpolate_transform_value(from, to, t, true) {
             Some(v) => v,
             None if t >= 0.5 => to.to_string(),
             None => from.to_string(),
@@ -2703,7 +2707,9 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
         }
         "offset-path" => clip_interp::interpolate_offset_path(from, to, t),
         "filter" | "backdrop-filter" => interpolate_filter_list(from, to, t),
-        "transform" => transform_interp::interpolate_transform_value(from, to, t),
+        // k239：matrix_fallback=false——可插值性 gate 不收异种 2D（allow-discrete
+        // 离散过渡依赖 gate None 判离散；与咨询臂 true 分通道，007 页 12 P2F 教训）。
+        "transform" => transform_interp::interpolate_transform_value(from, to, t, false),
         "clip-path" => clip_interp::interpolate_clip_path(from, to, t),
         // 同构 basic-shape 端点真插值；裸 <shape-box>/none 参与形 None（= 非
         // animatable 对不启动过渡，css-transitions §starting-of-transitions）。

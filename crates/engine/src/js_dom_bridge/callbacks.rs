@@ -2876,6 +2876,8 @@ pub fn register_dom_callbacks(
                         // 臂 ENTRIES 已锚 start 不再消费 parent。
                         super::cssa_registry::query_override_for_sel(sel, prop, style, None)
                     });
+                // k239：transform 咨询串 gCS 读面 matrix 升形（分通道补面）。
+                let consult = super::computed_style::gcs_face_transform_override(prop, consult);
                 let chosen = pair_px.or_else(|| {
                     super::computed_style_cache::fold_consult_for_selector(
                         consult,
@@ -2974,8 +2976,9 @@ pub fn register_dom_callbacks(
                     return v;
                 }
                 // k133：伪元素读取投影已前移至命中臂首（k178——echo 门序修正，
-                // 此处仅剩本体 serialize）。
-                return serialize_computed_property_with_sibling(style, prop, *sibling);
+                // 此处仅剩本体 serialize）。k239：gCS 读面分通道（transform
+                // matrix face）。
+                return super::computed_style::serialize_gcs_property_with_sibling(style, prop, *sibling);
             }
             // 未命中：E14 per-generation 缓存（parsed doc + 全文档样式按 (html, drain_gen,
             // style_version) 代际复用，同代际新 selector 仅 O(节点) 查找——真站每 tick 几十
@@ -3038,7 +3041,8 @@ pub fn register_dom_callbacks(
                                 if let Some(pseudo) = &pseudo_elt {
                                     serialize_pseudo_element_property(style, pseudo, prop, sibling).unwrap_or_default()
                                 } else {
-                                    serialize_computed_property_with_sibling(style, prop, sibling)
+                                    // k239：gCS 读面分通道（transform matrix face）。
+                                    super::computed_style::serialize_gcs_property_with_sibling(style, prop, sibling)
                                 },
                                 (style.clone(), sibling),
                                 // 刀 K1：父元素 computed 快照（animation-name 写入
@@ -3097,6 +3101,8 @@ pub fn register_dom_callbacks(
                     || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
                 )
             });
+            // k239：transform 咨询串 gCS 读面 matrix 升形（分通道补面）。
+            let consult = super::computed_style::gcs_face_transform_override(prop, consult);
             // gCS width/height used-value echo（CALC-SIZE-RESOLVED-S1，同 cache-hit
             // 臂镜像）——静态串化 `value` 返回前按布局 rect 回填 used px。先算后
             // 返：entry 在 map.insert 被 move，echo 咨询须在 move 前消费 &entry.0；

@@ -2347,7 +2347,9 @@ fn interpolate_scalar(kind: TypeKind, from: &str, to: &str, t: f64, font_size_px
             }
         }
         TypeKind::TransformList | TypeKind::TransformFunction => {
-            crate::animation::transform_interp::interpolate_transform_value(from, to, t)
+            // k239：matrix_fallback=false——注册面维持既有离散语义（css-properties-
+            // values-api-1 四子型连续轴外离散；异种升级不入此通道零回归）。
+            crate::animation::transform_interp::interpolate_transform_value(from, to, t, false)
         }
         // 引号串/ident/url()/image：离散插值（css-properties-values-api-1 §animation
         // 「either the value is interpolated or discrete」——四子型无连续轴）。

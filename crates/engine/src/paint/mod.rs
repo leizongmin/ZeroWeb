@@ -13,7 +13,9 @@ pub(crate) mod svg_filter_functions;
 pub(crate) mod svg_filter_taint;
 pub(crate) mod svg_shape_disable;
 pub(crate) mod svg_style_sanitize;
-mod transform;
+// k239：pub(crate)——gCS transform matrix 串化复用 matrix3d_2d_projection（同 crate
+// js_dom_bridge 消费；渲染域逻辑零改动，仅可见性放开）。
+pub(crate) mod transform;
 
 // Re-export all public items so `pub use paint::*` in lib.rs works unchanged.
 pub use color::*;

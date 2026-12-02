@@ -57,8 +57,7 @@ use super::{
     DomMutation,
     computed_style::{
         apply_inline_style_overrides, apply_intrinsic_size_overrides,
-        compute_document_styles_with_inline_overrides_css, compute_styles_for_doc,
-        serialize_computed_property_with_sibling, serialize_pseudo_element_property,
+        compute_document_styles_with_inline_overrides_css, compute_styles_for_doc, serialize_pseudo_element_property,
     },
 };
 use crate::pipeline::collect_stylesheets_with_parsed_external;
@@ -1096,6 +1095,8 @@ pub(super) fn computed_style_by_handle(
                                 doc.parent_node(nid).and_then(|pid| styles.get(&pid)),
                             )
                         });
+                    // k239：transform 咨询串 gCS 读面 matrix 升形（分通道补面）。
+                    let c = super::computed_style::gcs_face_transform_override(prop, c);
                     match c {
                         // k180：折叠集关键字 ∪ calc-size() 形（后者需该元素 prop
                         // 有折叠域端点对在场——PURE 离散端点串（r72 归类 14 键）
@@ -1131,7 +1132,9 @@ pub(super) fn computed_style_by_handle(
                 (
                     consult,
                     echo_style,
-                    serialize_computed_property_with_sibling(s, prop, sibling),
+                    // k239：gCS 读面分通道（transform matrix face；内部通道仍
+                    // 走共享串化器函数列表 canonical）。
+                    super::computed_style::serialize_gcs_property_with_sibling(s, prop, sibling),
                 )
             }
             None => (None, None, String::new()),
