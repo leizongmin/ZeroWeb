@@ -2624,7 +2624,7 @@
   // contentType 'application/xml'（R81 `new Document()` 同款语义）；XHTML：HTML 解析 +
   // namespaceURI HTMLNS。文档模型复用 `_makeDetachedDocument`（查询/mutation/Range 全可用），
   // docEl.textContent 供用例 load 断言。
-  function _zwMakeIframeDoc(kind, markup, charsetLabel) {
+  function _zwMakeIframeDoc(kind, markup, charsetLabel, fullDoc) {
     // B1 切片 2（editing goal d22）：传 undefined（非 ''）——R130 title 合成分支
     // 的门是 `title !== undefined`，'' 会给每个 iframe 文档的 headEl 视图塞一个
     // 空壳 `<title></title>`（真实浏览器里 srcdoc 的 title 是解析产物，在 body
@@ -3812,6 +3812,238 @@
         return _r206bR;
       };
     } catch (_e206bwrap) {}
+    // k120（wptfyi-html，2026-12-02）：data:/blob: text/html 载荷的**文档级树**
+    //（fullDoc＝_zwFinishIframeEntry data/blob 臂按刀㊺d 印章 `entry._zwDataHtml43`
+    // 传入）——html5lib url-flavor 族（html/syntax/parsing/html5lib_url.html?file=*
+    // 的 serializeTree）需要 document 级 [DOCTYPE, html, …顶层注释] 与真解析树：
+    // 既有 body 视图 doc.childNodes＝body 内容子（R140 getter）＋regex docEl
+    //（R216/R222），无 DOCTYPE/public·system id/属性 ns 面，body 内容经 regex
+    // 抽取非真解析。宿主 `__zw_parse_html_document_deep`（html5ever 全文档一次
+    // 解析＋文档级 DOCTYPE 条目）→ `_zwMBuildDeepTreeNode` 建 _zwMEl 树。
+    // **只覆盖本印章臂**——srcdoc/about:blank/http 子文档维持既有语义（R220
+    // 教训：docEl.childNodes 链 head/body 曾致 Range 语料 -158P；本臂语料近乎
+    // 全红＝零既有绿面）。回调缺席/解析异常回落既有路径零行为变化。
+    // https://html.spec.whatwg.org/multipage/parsing.html#tree-construction
+    if (fullDoc && kind === 'html' && typeof __zw_parse_html_document_deep === 'function') {
+      try {
+        var _k120deep = JSON.parse(__zw_parse_html_document_deep(String(markup || ''), '1'));
+        if (Array.isArray(_k120deep)) {
+          var _k120DocKids = [];
+          var _k120Html = null, _k120Head = null, _k120Body = null, _k120Dt = null;
+          for (var _k120i = 0; _k120i < _k120deep.length; _k120i++) {
+            var _k120e = _k120deep[_k120i];
+            if (!_k120e) continue;
+            if (_k120e.k === 'D') {
+              // k120 续：bogus DOCTYPE（`<!DOCTYPE>`）宿主发空名——须原样保空串
+              //（serializeTree `if (node.name)` 空名发 `<!DOCTYPE >`；`|| 'html'`
+              // 兜底会把伪象翻成 `<!DOCTYPE html>`，doctype01/tests6 钉面）。
+              _k120Dt = {
+                nodeType: 10, nodeName: String(_k120e.name || ''),
+                name: String(_k120e.name || ''),
+                publicId: String(_k120e.pub || ''), systemId: String(_k120e.sys || ''),
+                nodeValue: null, childNodes: [], parentNode: doc,
+              };
+              _k120DocKids.push(_k120Dt);
+              continue;
+            }
+            var _k120n = _zwMBuildDeepTreeNode(_k120e, doc, true);
+            if (_k120n) {
+              if (!_k120Html && _k120n.nodeType === 1
+                  && String(_k120n.localName || '').toLowerCase() === 'html') {
+                _k120Html = _k120n;
+                var _k120hk = _k120n.childNodes || [];
+                for (var _k120j = 0; _k120j < _k120hk.length; _k120j++) {
+                  var _k120hc = _k120hk[_k120j];
+                  if (_k120hc && _k120hc.nodeType === 1) {
+                    var _k120hl = String(_k120hc.localName || '').toLowerCase();
+                    if (_k120hl === 'head' && !_k120Head) _k120Head = _k120hc;
+                    else if (_k120hl === 'body' && !_k120Body) _k120Body = _k120hc;
+                  }
+                }
+              }
+              _k120DocKids.push(_k120n);
+            }
+          }
+          // serializeTree attr 面：_zwMEl attrs 数组项 {name,value} 补 localName/
+          // namespaceURI（walk 全树一遍；HTML ns 无前缀属性 → null——spec Attr
+          // 项读形；前缀项经 _zwMApplyAttrNsMeta 的 local/ns 元数据取值）。
+          var _k120EnrichAttrs = function (n) {
+            if (!n || typeof n !== 'object') return;
+            var ats = n.__zwAttrsArr;
+            if (!Array.isArray(ats)) {
+              ats = (n.nodeType === 1 && Array.isArray(n.attributes)) ? n.attributes : null;
+            }
+            if (ats) {
+              for (var ai = 0; ai < ats.length; ai++) {
+                var a = ats[ai];
+                if (!a || a.localName !== undefined) continue;
+                a.localName = (a.local != null) ? String(a.local) : String(a.name);
+                a.namespaceURI = (a.ns != null) ? String(a.ns) : null;
+              }
+            }
+            var cs = n.childNodes;
+            if (Array.isArray(cs)) for (var ci = 0; ci < cs.length; ci++) _k120EnrichAttrs(cs[ci]);
+          };
+          for (var _k120ei = 0; _k120ei < _k120DocKids.length; _k120ei++) _k120EnrichAttrs(_k120DocKids[_k120ei]);
+          // k120 续①：bogus comment → PI 视图判别（doc 级后处理，builder 不动）。
+          // url-flavor 语料规则（processing-instructions.dat 全族核验）：C 条目
+          // `?…` 剥尾 '?' 后，target=leading [A-Za-z_][A-Za-z0-9_-]*（无冒号/点，
+          // 非 xml 前缀 ci），后随 end/whitespace/'?' 才转 PI 视图（data=rest 去
+          // 首尾空白）；否则保 Comment（`<?xml …>`/`<?a$>`/`<?data.v1>` 族）。
+          // part03 通用臂的 R123 空格门语义不同（mutation 语料），不在共享面改——
+          // 本面只服务 url-flavor serializeTree 消费（PI 臂 `<?target data?>` 读形）。
+          // https://html.spec.whatwg.org/multipage/parsing.html#bogus-comment-state
+          var _k120PiSwap = function (kids) {
+            if (!kids || !kids.length) return;
+            for (var pi = 0; pi < kids.length; pi++) {
+              var pk = kids[pi];
+              if (!pk) continue;
+              if (Array.isArray(pk.childNodes) && pk.childNodes.length) _k120PiSwap(pk.childNodes);
+              if (pk.nodeType !== 8 && pk.nodeType !== 7) continue;
+              // 判别源：Comment 取 data；PI 取 target/data 重组（builder R123 臂先转
+              // 的 PI 面在此按语料规则重裁——本面树上全部 PI 皆 bogus comment 派生）。
+              var pcv = (pk.nodeType === 7)
+                ? '?' + String(pk.target == null ? '' : pk.target)
+                  + (pk.data ? ' ' + String(pk.data) : '')
+                : String(pk.nodeValue == null ? '' : pk.nodeValue);
+              if (pcv.charAt(0) !== '?') continue;
+              // 剥尾 '?' 只属 Comment 面（bogus comment 的 `?>` 终结歧义）；PI 重组
+              // 面的 target/data 已是终值，data 尾 '?' 是真数据（`<?something ?\t   ??>`
+              // 钉面——剥掉会把 data 尾 '?' 丢进尾空白）。
+              var pcore = (pk.nodeType === 7)
+                ? pcv.slice(1)
+                : ((pcv.length > 1 && pcv.charAt(pcv.length - 1) === '?') ? pcv.slice(1, -1) : pcv.slice(1));
+              var pm = /^([A-Za-z_][A-Za-z0-9_-]*)/.exec(pcore);
+              var pok = pm && !/^xml[A-Za-z0-9_-]*$/i.test(pm[1]);
+              if (pok) {
+                var prest = pcore.slice(pm[1].length);
+                pok = (prest === '' || prest.charAt(0) === '?' || /\s/.test(prest.charAt(0)));
+              }
+              if (!pok) {
+                // 不合格：builder 已转的 PI 回落 Comment（`?target[ data]` 原文重建，
+                // `<?xml …>` 族钉面）；Comment 面原位不动。
+                if (pk.nodeType === 7) {
+                  try { kids[pi] = _zwMComment(pcv, pk.parentNode); } catch (_eK120pi2) {}
+                }
+                continue;
+              }
+              var prest2 = pcore.slice(pm[1].length);
+              // data 只剥首侧空白（target 后的 ws run）；尾侧空白保留——
+              // `<?t d > ?>` 钉 `<?t d ?>`＝data `d ` 尾空格在 `?>` 前原样发射。
+              var pdata = prest2.replace(/^\s+/, '');
+              try {
+                kids[pi] = _zwMPiFromBogus('?' + pm[1] + ' ' + pdata + '?', pk.parentNode);
+              } catch (_eK120pi) {}
+            }
+          };
+          _k120PiSwap(_k120DocKids);
+          // k120 续②：template contents 搬移——deep JSON 把 contents 内联进
+          // template children，而 serializeTree 对 template 双走 content.childNodes
+          // ＋childNodes（spec：template 无元素子，contents 在独立 fragment）＝
+          // 双发射（template/tests18 钉面）。搬移＝子数组挪进 content 视图、
+          // childNodes 清空；视图沿用工厂 getter 全面（querySelector/ownerDocument
+          // 族），childNodes 覆写为搬移数组。只动本面产物（fresh 树零外部引用）。
+          // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+          var _k120TplMove = function (kids) {
+            if (!kids || !kids.length) return;
+            for (var ti = 0; ti < kids.length; ti++) {
+              var tk = kids[ti];
+              if (!tk || !Array.isArray(tk.childNodes)) continue;
+              _k120TplMove(tk.childNodes);
+              if (tk.nodeType !== 1
+                  || String(tk.tagName || '').toUpperCase() !== 'TEMPLATE'
+                  || !tk.childNodes.length) continue;
+              // 只搬 HTML ns 模板（spec contents 属 HTML template；foreign ns 的
+              // `<template>` 是普通 SVG/MathML 元素——子留在 childNodes，template.dat
+              // svg 臂钉面）。
+              var _k120Ns = String(tk.namespaceURI || 'http://www.w3.org/1999/xhtml');
+              if (_k120Ns !== 'http://www.w3.org/1999/xhtml') continue;
+              try {
+                var _k120SavedKids = tk.childNodes;
+                var _k120Fv = (typeof tk.content !== 'undefined') ? tk.content : null;
+                if (!_k120Fv || _k120Fv.nodeType !== 11) continue;
+                tk.childNodes = [];
+                // IIFE 捕获搬移数组（getter 闭包按 template 实例隔离——var 函数
+                // 作用域共享会让嵌套模板的视图读到外层最后一次的数组）。
+                (function (_k120Tk) {
+                  var _k120Cv = Object.create(_k120Fv);
+                  Object.defineProperty(_k120Cv, 'childNodes', { configurable: true, get: function () { return _k120Tk; } });
+                  Object.defineProperty(_k120Cv, 'hasChildNodes', { configurable: true, value: function () { return _k120Tk.length > 0; } });
+                  tk._zwContentView = _k120Cv;
+                })(_k120SavedKids);
+              } catch (_eK120tpl) {}
+            }
+          };
+          _k120TplMove(_k120DocKids);
+          // normalize（spec dom #concept-node-normalize）：空 Text 移除＋独占相邻
+          // Text 合并（递归全树；serializeTree 序列化前的文组合并步）。
+          var _k120NormKids = function (kids) {
+            if (!kids || !kids.length) return;
+            for (var i = 0; i < kids.length; i++) {
+              var c = kids[i];
+              if (c && Array.isArray(c.childNodes) && c.childNodes.length) _k120NormKids(c.childNodes);
+            }
+            var w = 0;
+            for (var j = 0; j < kids.length; j++) {
+              var c2 = kids[j];
+              if (c2 && c2.nodeType === 3) {
+                var prev = w > 0 ? kids[w - 1] : null;
+                if (prev && prev.nodeType === 3) {
+                  var merged = String(prev.nodeValue) + String(c2.nodeValue);
+                  _zwK91Set(prev, 'nodeValue', merged);
+                  prev.data = merged;
+                  prev.textContent = merged;
+                  continue;
+                }
+                if (String(c2.nodeValue) === '') continue;
+              }
+              kids[w++] = c2;
+            }
+            kids.length = w;
+          };
+          doc.normalize = function () { _k120NormKids(_k120DocKids); };
+          // 文档级面覆写（getter 全 configurable 可重定义；旧 body 视图/regex
+          // docEl 对象弃用——serializeTree/scripted 消费面统一走真树）。
+          Object.defineProperty(doc, 'childNodes', { configurable: true, get: function () { return _k120DocKids; } });
+          Object.defineProperty(doc, 'children', { configurable: true, get: function () {
+            var out = [];
+            for (var i = 0; i < _k120DocKids.length; i++) {
+              if (_k120DocKids[i] && _k120DocKids[i].nodeType === 1) out.push(_k120DocKids[i]);
+            }
+            return out;
+          } });
+          Object.defineProperty(doc, 'firstChild', { configurable: true, get: function () { return _k120DocKids.length ? _k120DocKids[0] : null; } });
+          Object.defineProperty(doc, 'lastChild', { configurable: true, get: function () { return _k120DocKids.length ? _k120DocKids[_k120DocKids.length - 1] : null; } });
+          if (_k120Html) {
+            Object.defineProperty(doc, 'documentElement', { configurable: true, get: function () { return _k120Html; } });
+          }
+          if (_k120Head) {
+            Object.defineProperty(doc, 'head', { configurable: true, get: function () { return _k120Head; } });
+          }
+          if (_k120Body) {
+            Object.defineProperty(doc, 'body', { configurable: true, get: function () { return _k120Body; } });
+            // R206b 动态脚本通道随 body 换树重挂（上方包装读的旧 body 视图已被
+            // 本 defineProperty 替换——append SCRIPT 的执行面保持）。
+            try {
+              var _k120BA = _k120Body.appendChild;
+              _k120Body.appendChild = function (c) {
+                var _k120r = _k120BA.apply(this, arguments);
+                try {
+                  if (c && c.nodeType === 1 && String(c.tagName || '').toUpperCase() === 'SCRIPT'
+                      && typeof _zwRunIframeDynamicScript === 'function') {
+                    _zwRunIframeDynamicScript(doc, c);
+                  }
+                } catch (_eK120ds) {}
+                return _k120r;
+              };
+            } catch (_eK120ba) {}
+          }
+          if (_k120Dt) {
+            Object.defineProperty(doc, 'doctype', { configurable: true, get: function () { return _k120Dt; } });
+          }
+        }
+      } catch (_eK120doc) {}
+    }
     return doc;
   }
   // R206b：iframe 子文档 body 动态 script 的执行体（同 IIFE，工厂上方包装消费）。

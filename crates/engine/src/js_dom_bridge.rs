@@ -4198,6 +4198,42 @@ pub fn parse_html_subtree_deep_json(
     }
 }
 
+/// k120（wptfyi-html，2026-12-02）：**文档级**深 JSON（`__zw_parse_html_document_deep`
+/// 回调）——iframe text/html 载荷的文档级树构建数据源。html5lib url-flavor 族
+/// （html/syntax/parsing/html5lib_url.html?file=*）serializeTree 需要
+/// `document.childNodes` = [DOCTYPE, html, …顶层注释]，body 寻址的
+/// [`parse_html_subtree_deep_json`] 只发 body 子、无 DOCTYPE/文档层形态。
+/// 条目形态 = [`deep_entry_json`]（T/C/E，template contents 内联）＋文档级
+/// `k:"D"` DOCTYPE 条目（html5ever 解析产物 [`zero_dom::DocumentTypeData`] 的
+/// name/public/system 三元组）。spec 解析入口 = html5ever 全文档解析
+///（https://html.spec.whatwg.org/multipage/parsing.html）。
+pub fn parse_html_document_deep_json(html: &str, scripting: bool) -> String {
+    let mut doc = zero_dom::parse_html_with_scripting_unmaterialized(html, scripting);
+    // 与 [`parse_html_subtree_deep_json`] 全文档臂同款 no-ns 标记还原（查询前）。
+    doc.apply_empty_ns_markers();
+    let root = doc.root();
+    let entries: Vec<String> = doc
+        .child_nodes(root)
+        .iter()
+        .filter_map(|&k| document_level_entry_json(&doc, k))
+        .collect();
+    format!("[{}]", entries.join(","))
+}
+
+/// [`parse_html_document_deep_json`] 条目发射：文档层 DOCTYPE 发 `k:"D"`，
+/// 其余节点透传 [`deep_entry_json`]。
+fn document_level_entry_json(doc: &Document, id: NodeId) -> Option<String> {
+    if let Some(zero_dom::NodeKind::DocumentType(dt)) = doc.get(id).map(|n| &n.kind) {
+        return Some(format!(
+            "{{\"k\":\"D\",\"name\":{},\"pub\":{},\"sys\":{}}}",
+            json_str(&dt.name),
+            json_str(dt.public_id.as_deref().unwrap_or("")),
+            json_str(dt.system_id.as_deref().unwrap_or("")),
+        ));
+    }
+    deep_entry_json(doc, id)
+}
+
 /// [`parse_html_subtree_deep_json`] 的**物化**变体（s180/gethtml，M3 Batch 2）——
 /// `setHTMLUnsafe` 视图数据源（`__zw_parse_html_subtree_unsafe` 回调）。解析走
 /// 物化面（文档路径 [`zero_dom::parse_html_with_scripting`] / 片段路径

@@ -3826,7 +3826,10 @@
           + String(effectiveUrl).replace(/&/g, '&amp;').replace(/"/g, '&quot;')
           + '"></body></html>';
       }
-      entry.doc = _zwMakeIframeDoc(kind, body, _zwFrameCharset);
+      // k120（wptfyi-html，2026-12-02）：data:/blob: text/html 载荷（刀㊺d 印章
+      // `_zwDataHtml43` 同源判别）传 fullDoc——文档级树构建见 part05
+      // _zwMakeIframeDoc 尾段（html5lib url-flavor 族 serializeTree 数据源）。
+      entry.doc = _zwMakeIframeDoc(kind, body, _zwFrameCharset, entry._zwDataHtml43 === true);
       // 刀㊹b（wptfyi-dom s10k44b）face P：**网络交付帧 = 自有政策容器**——
       // spec CSP §policy-containers：本地 scheme（about:srcdoc/data:/blob:）继承
       // 父容器，网络交付自取自家 delivery。finish 管线被 srcdoc/data:/blob: 先截

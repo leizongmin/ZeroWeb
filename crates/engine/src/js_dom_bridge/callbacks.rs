@@ -1314,6 +1314,20 @@ pub fn register_dom_callbacks(
         }),
     );
 
+    // k120（wptfyi-html，2026-12-02）：文档级深 JSON——iframe text/html 载荷的
+    // 文档级树构建（DOCTYPE + 文档层子；html5lib url-flavor serializeTree 数据源，
+    // body 寻址的 `__zw_parse_html_subtree` 不含 DOCTYPE/文档层形态）。条目形态 =
+    // deep_entry_json + 文档级 `k:"D"` DOCTYPE 条目。arg[1] scripting（'0' = inert）
+    // 语义同 `__zw_parse_html_subtree`。
+    sandbox.register_callback(
+        "__zw_parse_html_document_deep",
+        Box::new(|args: &[String]| -> String {
+            let html = args.first().map(String::as_str).unwrap_or("");
+            let scripting = args.get(1).map(|s| s != "0").unwrap_or(true);
+            parse_html_document_deep_json(html, scripting)
+        }),
+    );
+
     // 诊断日志桥（ZW_DBG_LOG=1 时输出 stderr）——页面/shim 打点定位长尾案的分段
     // 耗时与硬终止死点（结果 all-or-nothing 时的观测窗口）。
     sandbox.register_callback(
