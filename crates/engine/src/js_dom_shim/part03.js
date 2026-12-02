@@ -24856,8 +24856,21 @@
     if (v !== undefined) return v;
     var t = '';
     try { t = String(_realTag(sel, handle) || ''); } catch (_e127tf) { t = ''; }
-    if (++_zwTagSeenFastN >= 100000) _zwTagSeenFastClear();
-    _zwTagSeenFast[k] = t;
+    // 刀127.2（r155 template/LABEL 两钉回归，2026-12-03）：宿主回调缺席窗不得存档。
+    // bridge 测试惯序是 `execute(generate_js_dom_shim())` 先于 `register_dom_callbacks`
+    //（200+ 测试文件），装载/首建窗内 `_realTag` 只能落 `_tagFromSel` 启发式——此刻
+    // 存档把启发式 DIV 钉死到 epoch 翻转，而纯注册序无 apply 无 drain、指纹不翻 →
+    // 注册后宿主臂已可用仍命中毒值（#tpl→DIV→content 门 string 臂→elems:0；
+    // #lb→DIV→LABEL 转发断）。挂载是 execute 开头对全注册面一次性挂（v8_runtime
+    // install 窗先于任何脚本），裸 `__zw_get_tag` 在场即整个回调面在场——单门判
+    // 「宿主视图可用」。生产序（register 先于 shim 装载）恒真，缓存语义零变化；
+    // 宿主在场但 miss 的 DIV 兜底窗仍照旧由 epoch 翻转服务（本门只拦「宿主不在场」
+    // 的伪真值，r155 两钉即此形：诊断 hastag/ghastag 双 undefined、HOSTLOG:never、
+    // 注册后 STAGE:host:head@head 同作用域命中——两个计算窗分裂实证）。
+    if (typeof __zw_get_tag === 'function') {
+      if (++_zwTagSeenFastN >= 100000) _zwTagSeenFastClear();
+      _zwTagSeenFast[k] = t;
+    }
     return t;
   }
   // t7（bilibili 稳态轮询满核）：_zwSelNs 的批量灌注口——`__zw_query_all_tagged`
