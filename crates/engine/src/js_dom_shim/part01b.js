@@ -104,6 +104,14 @@
   //（NOT_SUPPORTED_ERR——part06 createEvent map 不入此 type）。
   // https://html.spec.whatwg.org/multipage/media.html#the-trackevent-interface
   function TrackEvent(type, options) {
+    // [[Call]] face（WebIDL es-interface-call；idlharness "interface object didn't throw
+    // TypeError when called as a function" 断言面）：call 形必须 TypeError，且不得触发
+    // 惰性补链（无 new 调用换 prototype 会以 plain 赋值 constructor（enumerable）污染
+    // 后续 constructor 断言——k123 实证：part18 ctor 链后修使 existence 测试首次推进到
+    // [[Call]] 检查而暴露）。
+    if (!(this instanceof TrackEvent)) {
+      throw new TypeError("Constructor TrackEvent requires 'new'");
+    }
     // prototype 惰性链接：本 part 装载早于 part05 的 globalThis.Event 定义（shim 拼接序），
     // 装载期链接会落 Object.prototype（instanceof Event 断言失败）——首次构造时补链一次。
     var _teProto = TrackEvent.prototype;

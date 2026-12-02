@@ -7234,6 +7234,25 @@ pub fn generate_js_dom_shim() -> &'static str {
         // 反射写劫持回环落 own 槽零 attributeChanged，k117e 钉测实证）自包含
         // IIFE。生成器 /tmp/k122-gen.py v5（html.idl 全量解析）。
         s.push_str(include_str!("js_dom_shim/part17-html-idl.js"));
+        // 刀123：idlharness exclude=(Document|Window|HTML.+) 界面族成员表＋路由挂载
+        //（idlharness.https.html exclude 变体单页 1162F 面）。82 目标接口＋祖先闭包
+        //（闭包只修接口对象/原型父链供父链断言；成员不并面——part16 已覆盖 Node/
+        // Event 族，勿翻 enumerable 契约）。挂载臂/标记契约同 part17（
+        // `__zwK80Route` 传播/打标；祖先链供给跳过）；增量：接口对象 length＝ctor
+        // minOverloadLength、缺席 stub 按 idl constructor 声明分可 new 空实例/
+        // Illegal constructor 两形、[Unscopable] 面 @@unscopables 值对象（null 原型、
+        // 只含声名）、B2 身份链接——新建接口对象激活 idlharness proper-type
+        // instanceof 强断言（idlharness.js assert_type_is `type in self` 分支），
+        // 引擎真实例须 proto 链 stub 原型：急切全局 history/navigation 由 part18
+        // 认领臂 setPrototypeOf，惰性工厂 ValidityState（part03 两处）/TimeRanges
+        //（part04 played＋part06 seekable 两返回）工厂返回前链接（own 成员全供给，
+        // stub 原型不劫持读路径）；既有引擎接口（Location/Storage/Range 等）已有
+        // 实例链接勿动。生成器 /tmp/k123-gen.py v1（13 份 idl 全量解析；B2 认领臂
+        // 为手写段，重跑生成器需保留）。配件：part01b TrackEvent [[Call]] 守卫
+        //（part18 ctor 链后修使 existence 测试首次推进到 [[Call]] 检查——call 形
+        // 不抛 TypeError 且惰性补链会以 plain 赋值 constructor（enumerable）污染
+        // 后续断言）。
+        s.push_str(include_str!("js_dom_shim/part18-exclude-idl.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

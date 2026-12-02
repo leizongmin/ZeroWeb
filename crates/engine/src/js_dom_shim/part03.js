@@ -19092,6 +19092,13 @@
     // R57（FV M1）：ValidityState 实例标识（radio-valueMissing 的
     // assert_class_string——Object.prototype.toString 须 [object ValidityState]）。
     try { _vs[Symbol.toStringTag] = 'ValidityState'; } catch (_e) {}
+    // k123-B2: 实例身份链接（k123 新建 ValidityState 接口对象激活 idlharness
+    // proper-type instanceof 强断言——26 个表单控件 validity 断言面；own 成员
+    // 全供给，stub 原型不劫持读路径）。工厂页面期运行，stub 已由 part18 建好。
+    try {
+      var _vsP = (typeof globalThis.ValidityState === 'function') && globalThis.ValidityState.prototype;
+      if (_vsP) Object.setPrototypeOf(_vs, _vsP);
+    } catch (_eVsP) {}
     return _vs;
   }
 
@@ -27669,6 +27676,11 @@
         && !rangeOverflow,
     };
     try { _vs2[Symbol.toStringTag] = 'ValidityState'; } catch (_e) {}
+    // k123-B2: 实例身份链接（同 _vs 位——proper-type instanceof 强断言面）。
+    try {
+      var _vs2P = (typeof globalThis.ValidityState === 'function') && globalThis.ValidityState.prototype;
+      if (_vs2P) Object.setPrototypeOf(_vs2, _vs2P);
+    } catch (_eVs2P) {}
     return _vs2;
   }
   var _zwDescValidity = { get: _zwValidityGet, configurable: true };
