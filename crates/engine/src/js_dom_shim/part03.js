@@ -25166,8 +25166,13 @@
     }
     // 刀127：兜底臂落章——handle-only 的 DIV 兜底同入章（负缓存；epoch 翻转即清，
     // apply 后宿主印章出现由新 epoch 重读服务）。
+    // s897：host tag 桥缺席窗不落负缓存——与上方 `_zwTagFast` dict 门同根同判
+    //（刀127.2 单门判宿主视图在场）：注册序/装载窗内 `_realTag` 宿主臂死、走到
+    // 本兜底臂，`_tagFromSel` 启发式 DIV 无失效通道，钉死 handle 负缓存。
     var _h39f = _tagFromSel(sel);
-    if (handle && !sel) _zwH39SeenSet(handle, _h39f);
+    if (handle && !sel && typeof __zw_get_tag === 'function') {
+      _zwH39SeenSet(handle, _h39f);
+    }
     return _h39f;
   }
   // R3254-K3（keyboard goal，2026-09-07）：sel → pending 解析节点归一。insertAdjacentHTML/
