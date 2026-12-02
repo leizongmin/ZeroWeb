@@ -2007,6 +2007,25 @@
               _r90Ctor = null;
             }
           }
+          // 刀122d（wptfyi-dom s10k146）：升级章门——全局 proto 路由只对已升级元素
+          // 生效（spec custom-elements-upgrades：未升级 autonomous 候选原型恒
+          // HTMLElement，ctor.prototype 经升级置位写入 user proto——trap 顶先序已
+          // 承载升级产物）。章未盖章（_ceUpgraded 无条目）且未显式置原型的 hyphen
+          // 名候选不得被全局表路由劫持（upgrade.html「must not yet be upgraded」
+          // assert_false 面——R90 动态路由使 define 后未升级元素读出 instanceof
+          // true＝读侧伪升级，物理升级未发生）。失败开放：_proxyCache 消零 purge
+          // 窗／章表不可读保持旧行为（零查表页零成本——仅 _r90Ctor 命中即已定义
+          // 名页面付费一次 WeakMap 读）。
+          // https://html.spec.whatwg.org/multipage/custom-elements.html#custom-elements-upgrades
+          if (_r90Ctor && _r90Tag.indexOf('-') >= 0) {
+            var _k122dPx = (_proxyCache && _proxyCache[key]) || null;
+            var _k122dUp = true;
+            try {
+              _k122dUp = (typeof _ceUpgraded !== 'undefined' && _ceUpgraded && _k122dPx)
+                ? !!_ceUpgraded.get(_k122dPx) : true;
+            } catch (_eK122dUp) { _k122dUp = true; }
+            if (!_k122dUp) _r90Ctor = null;
+          }
           if (typeof _r90Ctor === 'function' && _r90Ctor.prototype) return _r90Ctor.prototype;
         }
         if (_gp.HTMLElement && _gp.HTMLElement.prototype) {
@@ -4566,6 +4585,14 @@
             && typeof _zwCeExtractRegistryOption === 'function') {
           try { shadow._zwCERegistry = _zwCeExtractRegistryOption(init); } catch (_eCeSrF) {}
           if (shadow._zwCERegistry && shadow._zwCERegistry !== _ZW_CE_NULL_REG) globalThis.__zwCeScopedActive = true;
+          // 刀122d（wptfyi-dom s10k146）：shadow 根入关联根表（define 时文档归组走查
+          // 的关联序来源——早于 define 的 imperative SR 候选经此升级；null 印记不入）。
+          try {
+            if (shadow._zwCERegistry && shadow._zwCERegistry !== _ZW_CE_NULL_REG
+                && typeof _zwCeRegRootsPush === 'function') {
+              _zwCeRegRootsPush(shadow._zwCERegistry, shadow);
+            }
+          } catch (_eCeSrRt) {}
         }
         // WC-M1（web-components goal，2026-09-10）：mutation 面同 part03 R194b 修复
         //（appendChild/insertBefore/removeChild——fragment 展平 + 摘旧父 + 反链）。
@@ -8470,6 +8497,11 @@
         var _srRegH = _zwCeExtractRegistryOption(init);
         _srWrap._zwCERegistry = _srRegH;
         if (_srRegH && _srRegH !== _ZW_CE_NULL_REG) globalThis.__zwCeScopedActive = true;
+        // 刀122d（wptfyi-dom s10k146）：shadow 根入关联根表（define 时文档归组走查
+        // 关联序来源；null 印记不入）。
+        if (_srRegH && _srRegH !== _ZW_CE_NULL_REG && typeof _zwCeRegRootsPush === 'function') {
+          _zwCeRegRootsPush(_srRegH, _srWrap);
+        }
       } catch (_eCeSrH) {}
     } else if (typeof _zwCeDocDefault === 'function') {
       // s10-registries 刀④：attachShadow **缺席默认**＝元素 node document 的

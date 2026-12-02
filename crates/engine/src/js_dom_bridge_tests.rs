@@ -572,3 +572,8 @@ include!("js_dom_bridge_tests/part209_k122b_importnode_pins.rs");
 // 刀122c（wptfyi-dom s10k144）：innerHTML 重建臂 createElement option 域传递＋
 // 模板 contents null 域＋R90 getPrototypeOf trap 槽门钉面（面注释见文件头）。
 include!("js_dom_bridge_tests/part210_k122c_regtrap_pins.rs");
+// 刀122d（wptfyi-dom s10k146）：升级走查顺序算法＋registry.upgrade 参数化
+// belonging＋contents 域 define 候选抑制＋scoped define 主文档走查＋章门常驻
+// 回归钉面＋createElementNS HTML ns 创建时点 eager 升级（REG 修复钉面）
+//（面注释见文件头）。
+include!("js_dom_bridge_tests/part211_k122d_upgrade_walk_pins.rs");

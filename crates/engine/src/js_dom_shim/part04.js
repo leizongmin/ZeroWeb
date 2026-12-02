@@ -2643,7 +2643,12 @@
             function _r145StampNoBc(el) {
               if (!el || el.nodeType !== 1) return;
               try { el._zwCeNoBc = true; } catch (_e145nb) {}
-              try { if (typeof _zwCeElRegSlots !== 'undefined' && typeof _ZW_CE_NULL_REG !== 'undefined') _zwCeElRegSlots.set(el, _ZW_CE_NULL_REG); } catch (_e145sl) {}
+              try {
+                if (typeof _zwCeElRegSlots !== 'undefined' && typeof _ZW_CE_NULL_REG !== 'undefined') {
+                  _zwCeElRegSlots.set(el, _ZW_CE_NULL_REG);
+                  if (typeof _zwCeRegStampHandleKey === 'function') _zwCeRegStampHandleKey(el, _ZW_CE_NULL_REG);
+                }
+              } catch (_e145sl) {}
               var ks = null;
               try { ks = el.childNodes; } catch (_e145kb) { ks = null; }
               if (ks && typeof ks.length === 'number') {
@@ -17598,15 +17603,28 @@
                       ? _ZW_CE_NULL_REG : _k8SrSlot;
                   }
                 } else {
-                  // 刀⑧ v2 收尾：TEMPLATE 容器跳过元素 ctx——spec fragment 解析对
-                  // template context 用 contents owner document（无 BC → null 域），
-                  // 主文档模板 contents 语义面＝文档 registry（语料 Element-innerHTML
-                  // 「innerHTML on a template with a scoped registry should use the
-                  // scoped registry of the document」——template 自身 option 印不传播）。
-                  // https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
+                  // 刀⑧ v2 收尾：元素容器 ctx——`_zwCeResolveElementRegistry`（own 槽 →
+                  // 祖先 → 文档默认）解析域，归一后传 `_wcRebuildAsHandle` 盖重建产物
+                  // own 印（fragment 解析 appropriate registry——Face A 全局 createElement
+                  // 盖印否则阻断 disconnected 元素 walk-up；主文档全局域值恒等零 delta，
+                  // 缺省域 undefined＝零 delta）。
+                  // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-innerhtml
                   var _k8IsTpl = false;
                   try { _k8IsTpl = (typeof _realTag === 'function') && _realTag(null, handle) === 'TEMPLATE'; } catch (_eK8Tpl) { _k8IsTpl = false; }
-                  if (!_k8IsTpl) {
+                  if (_k8IsTpl) {
+                    // 刀122d（wptfyi-dom s10k146）：TEMPLATE 容器 contents 域 null——spec
+                    // fragment 解析对 template context 用 contents owner document（无 BC →
+                    // look-up-a-custom-element-definition 恒 null，contents 产物不升级不落
+                    // 全局印；upgrade.html「Elements inside a template contents」面——k⑧v2
+                    // 旧形跳过 ctx 落全局域致 contents 候选被 registry.upgrade 物理升级）。
+                    // 语料 Element-innerHTML 面 161「createContextualFragment on a range
+                    // inside a template should use null registry」同口径；面 177 断言在
+                    // body.append（adopt 重解析）之后，contents 域仅作用于 parse 产物。
+                    // 与刀122c 重建臂（part03 _wcRebuildAsHandle TEMPLATE 子树 null）同域
+                    // 收口；模板自身 option 印不传播（`_zwCeElRegSlots` 盖在产物上）。
+                    // https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
+                    _k8CtxSlot = _ZW_CE_NULL_REG;
+                  } else {
                     var _k8ElPx = (typeof _wrapHandle === 'function') ? _wrapHandle(handle) : null;
                     var _k8ElRes = (_k8ElPx && typeof _zwCeResolveElementRegistry === 'function')
                       ? _zwCeResolveElementRegistry(_k8ElPx) : undefined;

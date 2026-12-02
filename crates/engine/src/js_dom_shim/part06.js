@@ -8788,7 +8788,7 @@
         try { _k8Doc = el.ownerDocument || globalThis.document; } catch (_eK8od) { _k8Doc = globalThis.document; }
         var _k8Reg = null;
         try { _k8Reg = _zwCeDocDefault(_k8Doc); } catch (_eK8dd) { _k8Reg = null; }
-        if (_k8Reg) { try { _zwCeElRegSlots.set(el, _k8Reg); } catch (_eK8cs) {} }
+        if (_k8Reg) { try { _zwCeElRegSlots.set(el, _k8Reg); if (typeof _zwCeRegStampHandleKey === 'function') _zwCeRegStampHandleKey(el, _k8Reg); } catch (_eK8cs) {} }
       }
       if (!_ceOptPresent && globalThis.customElements && typeof globalThis.customElements.get === 'function') {
         var _wcLc = String(tag).toLowerCase();
@@ -8957,7 +8957,9 @@
       // 标记协议覆盖）。保持 `|| null` 语义。
       if (handle) _nsHandles[handle] = { qualifiedName: _q, namespace: (_nsStr || null), htmlUpper: _htmlUpper };
       // s9-registries 刀①：createElementNS 第三参 {customElementRegistry} 关联 slot
-      //（getter 断言面；HTML ns scoped 定义名升级走查留刀②——非 HTML ns 按 spec 不升级）。
+      //（getter 断言面；非 HTML ns 按 spec 不升级。定义走查升级面——registries/
+      // Document-createElementNS「upgrade candidate ... upgraded when the element is
+      // defined」append 走查——仍留刀②；创建时点 eager 面刀122d 补齐见下方门）。
       var _nsEl = _wrapHandle(handle);
       if (options && typeof options === 'object' && 'customElementRegistry' in options
           && typeof _zwCeExtractRegistryOption === 'function' && typeof _zwCeBindRegistry === 'function') {
@@ -8969,7 +8971,37 @@
         try { _k8NsDoc = _nsEl.ownerDocument || globalThis.document; } catch (_eK8od2) { _k8NsDoc = globalThis.document; }
         var _k8NsReg = null;
         try { _k8NsReg = _zwCeDocDefault(_k8NsDoc); } catch (_eK8dd2) { _k8NsReg = null; }
-        if (_k8NsReg) { try { _zwCeElRegSlots.set(_nsEl, _k8NsReg); } catch (_eK8cs2) {} }
+        if (_k8NsReg) { try { _zwCeElRegSlots.set(_nsEl, _k8NsReg); if (typeof _zwCeRegStampHandleKey === 'function') _zwCeRegStampHandleKey(_nsEl, _k8NsReg); } catch (_eK8cs2) {} }
+      }
+      // 刀122d（wptfyi-dom s10k146）：HTML ns 命中已注册 custom element → 创建时点
+      // eager 升级（spec concept-create-element 步骤 6，与上方 createElement 臂同形；
+      // 补 s9 刀①留刀②创建面欠账）。原缺口：本臂曾只盖 slot，创建即注册名恒靠
+      // R90 trap 读侧伪升级过 instanceof——刀122d 章门（part05）抑制伪升级后
+      // registries/Document-createElementNS「global registry by default／specified
+      // global registry」两面塌陷 REG 定谳，本门物理补章。option 分支仅查 effective
+      // registry（spec 无全局回落），显式 null 不构造，非 HTML ns 不走查
+      //（'urn:example' 命名空间检查面）。lookup 只认 localName（spec custom element
+      // definition 按 local name 查表——'p:my-autonomous' prefix 形查
+      // 'my-autonomous'）。
+      // https://dom.spec.whatwg.org/#concept-create-element
+      if (_nsStr === 'http://www.w3.org/1999/xhtml') {
+        var _k122dNsOpt = (typeof _zwCeExtractRegistryOption === 'function')
+          ? _zwCeExtractRegistryOption(options) : null;
+        var _k122dNsPresent = (options && typeof options === 'object' && 'customElementRegistry' in options) ? true : false;
+        var _k122dNsLc = String(_loc).toLowerCase();
+        var _k122dNsCtor = null;
+        if (_k122dNsPresent && _k122dNsOpt && _k122dNsOpt !== _ZW_CE_NULL_REG) {
+          var _k122dNsTbl = null;
+          try { _k122dNsTbl = _zwCeRegEntries.get(_k122dNsOpt); } catch (_eK122dNsT) { _k122dNsTbl = null; }
+          var _k122dNsEnt = (_k122dNsTbl) ? (_k122dNsTbl[_k122dNsLc] || null) : null;
+          if (_k122dNsEnt && typeof _k122dNsEnt.ctor === 'function') _k122dNsCtor = _k122dNsEnt.ctor;
+        } else if (!_k122dNsPresent && globalThis.customElements
+            && typeof globalThis.customElements.get === 'function') {
+          try { _k122dNsCtor = globalThis.customElements.get(_k122dNsLc) || null; } catch (_eK122dNsG) { _k122dNsCtor = null; }
+        }
+        if (_k122dNsCtor && typeof _k122dNsCtor === 'function' && _k122dNsCtor.prototype) {
+          _ceRunCtor(_k122dNsCtor, _nsEl, true);
+        }
       }
       // 刀94：createElementNS 产物同款 mask（Element 接收者 NS 族 getAttributeNS/
       // setAttributeNS 等 8 行少参门；idlharness element 接收者经 createElement 臂，
@@ -10843,7 +10875,11 @@
                   try { _srcReg = src.customElementRegistry; } catch (_eK122bSg2) { _srcReg = undefined; }
                 }
                 if (_srcReg === null) {
-                  try { _zwCeElRegSlots.set(dst, mode === 'pr' ? _ZW_CE_NULL_REG : _k122bEff); } catch (_eK122bSs) {}
+                  var _k122dDstSlot = (mode === 'pr') ? _ZW_CE_NULL_REG : _k122bEff;
+                  try {
+                    _zwCeElRegSlots.set(dst, _k122dDstSlot);
+                    if (typeof _zwCeRegStampHandleKey === 'function') _zwCeRegStampHandleKey(dst, _k122dDstSlot);
+                  } catch (_eK122bSs) {}
                 }
                 var _dstReg;
                 try { _dstReg = _zwCeResolveElementRegistry(dst); } catch (_eK122bDg) { _dstReg = undefined; }
