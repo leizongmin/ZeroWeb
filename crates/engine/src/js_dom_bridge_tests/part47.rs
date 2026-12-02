@@ -231,8 +231,11 @@ fn compaction_exemption_appl45_generation_lifecycle_s47() {
     expect(&mut fails, "__r47_gen_img", "1");
     assert!(
         fails.is_empty(),
-        "压实豁免条目寿命观测（诊断：ex_qs=false ⇒ 压实丢弃了 _zwAppl45 条目；\
-         gen_qsa=0 ⇒ E2 未清、stale id 条目经漏斗误杀换代后重挂节点）：\n{}",
+        "压实豁免条目寿命观测（诊断 k127.3 探针定谳 2026-12-03：ex_qs 过＝removed 表\
+         在案且压实豁免未被撤；ex_qsa 红＝part06 R161 QSA tag 臂 pending 合并无 \
+         removed 剔除——漏斗正确滤掉 host 命中后条目从 pending 数组占位复活，与 \
+         s45/s46 统一根因；gen_qsa=0 ⇒ E2 未清、stale id 条目经漏斗误杀换代后重挂\
+         节点）：\n{}",
         fails.join("\n")
     );
 }

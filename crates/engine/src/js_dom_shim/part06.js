@@ -8583,6 +8583,16 @@
           // 刀127：墓碑跳过（本臂无 R346 in-doc 门、含 detached 命中面，不走 in-doc
           // tag 索引；数组占位由印记剔除）。
           if (_zwHCDeadSet && _zwHCDeadSet.has(pn161)) continue;
+          // s10k152（k127.3，隔离探针 FN/GATE 定谳）：removed 表身份剔除——apply 后
+          // 跨代际 remove 的快照真移除条目**不打墓碑印记**（part05 `_zwHCLiveInvalidate`
+          // remove 路径 slice45/46 门注记：其仍是快照节点身份，走 removed 表语义），
+          // 而本臂无 in-doc 门、`_elKeyOf` dedup 键域恒不匹配（相邻既有缺陷）→ 漏斗
+          // 正确滤掉 host 命中（FN[#dyn45=>true] 实证）后，条目仍从 pending 数组占位
+          // 被本扫重新并回——s45/s46/s47 三钉 after_qsa/ex_qsa 红面统一根因（计数
+          // 算术闭合：漏斗后 host 命中＋合并复活＝红值）。removed 与 pending-added
+          // 语义互斥，身份直查 O(1)；re-add 复活（part05 :17936 splice）语义不变。
+          // https://dom.spec.whatwg.org/#concept-node-list-alive
+          if (typeof _zwPRSet === 'function' && _zwPRSet().has(pn161)) continue;
           try {
             if (String(pn161.tagName) !== wantTag161) continue;
             var k161 = null;
@@ -8611,6 +8621,9 @@
               if (_r161ObjSet.has(_r161dn)) continue;
               _r161ObjSet.add(_r161dn);
             }
+            // s10k152（k127.3）：deep 扫产物同门——removed 条目身份剔除（root 层有
+            // in-doc 门结构性已挡，此为对称防；顶层数组扫同因同修见上）。
+            if (typeof _zwPRSet === 'function' && _zwPRSet().has(_r161dn)) continue;
             var _k161d = null;
             try { _k161d = _r161dn.__zwHandle ? ('@' + _r161dn.__zwHandle) : (_r161dn.id ? ('id:' + _r161dn.id) : null); } catch (_e161kd) {}
             if (_k161d && seen161[_k161d]) continue;

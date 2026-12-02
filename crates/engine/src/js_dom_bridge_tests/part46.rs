@@ -184,9 +184,13 @@ fn sel_form_move_apply_remove_document_query_stale_s46() {
     }
     assert!(
         fails.is_empty(),
-        "sel-form remove 后 document 面查询 stale 观测（诊断：after_qsa/after_qs 红 ⇒ \
-         R51c 消零门第 3 合取元（__zwHandle）对 sel-form 恒假，移除不入 _zwPendingRemoved，\
-         漏斗无剔除依据；gen2 红 ⇒ 换代不自愈，另案）：\n{}",
+        "sel-form remove 后 document 面查询 stale 观测（诊断 k127.3 二次订正 \
+         2026-12-03：修前 solo 三抽均为双面红——after_qs 红属既有 solo 语境缺口\
+         （qS 命中串形式与 removed sel 键不配的漏斗输入归一缺位，原全量批仅 \
+         after_qsa 红是并行线程上下文形态，另案挂账）；after_qsa 红＝本刀已修的 \
+         part06 R161 QSA tag 臂 pending 合并无 removed 剔除——R379 保留的 PA 条目\
+         在漏斗滤掉 host 命中后从数组占位复活，与 s45/s47 统一根因；gen2 红 ⇒ \
+         换代不自愈，另案）：\n{}",
         fails.join("\n")
     );
 }

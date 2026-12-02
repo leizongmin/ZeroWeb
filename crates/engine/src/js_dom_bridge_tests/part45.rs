@@ -198,8 +198,11 @@ fn handle_form_remove_document_query_stale_s45() {
     expect(&mut fails, "__r_s45_rb_gen2_div", "0");
     assert!(
         fails.is_empty(),
-        "handle-form remove 后 document 面查询 stale 观测（诊断：after_id=false ⇒ 层1 消零对冲\
-         未入 removed 表；after_id=true 且 QS/QSA stale ⇒ 层2 漏斗不收 handle-form）：\n{}",
+        "handle-form remove 后 document 面查询 stale 观测（诊断 k127.3 探针定谳 \
+         2026-12-03：记账与漏斗两侧均正确工作——GATE paOut=false 直入 removed 表、\
+         FN 反查过滤 host 命中；红值＝part06 R161 QSA tag 臂 pending 合并无 removed \
+         剔除，快照真移除条目（不打墓碑印记）从数组占位复活。QS/gEBI 面无此合并\
+         路径故恒过）：\n{}",
         fails.join("\n")
     );
 }
