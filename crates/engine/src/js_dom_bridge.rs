@@ -7216,6 +7216,16 @@ pub fn generate_js_dom_shim() -> &'static str {
         // 契约页钉；idlharness enumerable 断言 206F 留档为已知偏差，注释详证）。
         // 自包含 IIFE 同 part12-15 先例，仅消费 globalThis 公开接口面。
         s.push_str(include_str!("js_dom_shim/part16-interface-proto.js"));
+        // 刀122：html.idl HTML* 界面族成员表＋路由挂载（idlharness.https.html
+        // include=HTML.+ 单页 2725F 面）。75 接口 752 成员（attr 649/op 90/
+        // const 13，GlobalEventHandlers 等 mixin 经 `includes` 并入；attr extra
+        // 位 8/16/32/64＝缺席供给类型化缺省 ''/false/0/null），存在性/接口对象父
+        // 链＋原型父链修复/prototype 槽冻结/非枚举化/祖先链供给跳过（engine
+        // click/focus 行为透传）/既有成员重裹时 `__zwK80Route` 标记传播＋路由
+        // op/accessor 打标（R98 set trap 让位反射臂＋补装门覆盖安装，丢标＝CE
+        // 反射写劫持回环落 own 槽零 attributeChanged，k117e 钉测实证）自包含
+        // IIFE。生成器 /tmp/k122-gen.py v5（html.idl 全量解析）。
+        s.push_str(include_str!("js_dom_shim/part17-html-idl.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

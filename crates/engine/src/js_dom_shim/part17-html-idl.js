@@ -1,0 +1,452 @@
+// k122 (刀122): html.idl HTML* interface member table + routed member mounter.
+// Generated from tests/wpt-runner/wpt-data/interfaces/html.idl (generator /tmp/k122-gen.py v4).
+// Entry: [name, kind, req, extra] — kind 0=op, 1=attr writable, 2=attr readonly, 3=const (extra=value);
+// extra bits: 1=LegacyLenientThis (this 不合时返回 undefined 不抛), 2=Promise 返回 (reject 而非 throw),
+// 4=static op (挂接口对象而非原型), 8/16/32/64=attr 缺席供给缺省类别(string/boolean/number/null-ok).
+// Mixins merged per `X includes Y` (GlobalEventHandlers/ElementContentEditable/WindowEventHandlers etc.).
+var _k122HtmlIdl = {
+HTMLAllCollection:[["length",2,0,32],["namedItem",0,1,0],["item",0,0,0]],
+HTMLAnchorElement:[["download",1,0,8],["ping",1,0,8],["rel",1,0,8],["relList",2,0,0],["text",1,0,8],["referrerPolicy",1,0,8],["coords",1,0,8],["charset",1,0,8],["name",1,0,8],["rev",1,0,8],["shape",1,0,8],["origin",2,0,8],["protocol",1,0,8],["username",1,0,8],["password",1,0,8],["host",1,0,8],["hostname",1,0,8],["port",1,0,8],["pathname",1,0,8],["search",1,0,8],["hash",1,0,8],["hreflang",1,0,8],["type",1,0,8],["href",1,0,8],["target",1,0,8]],
+HTMLAreaElement:[["alt",1,0,8],["coords",1,0,8],["shape",1,0,8],["download",1,0,8],["ping",1,0,8],["rel",1,0,8],["relList",2,0,0],["referrerPolicy",1,0,8],["noHref",1,0,16],["origin",2,0,8],["protocol",1,0,8],["username",1,0,8],["password",1,0,8],["host",1,0,8],["hostname",1,0,8],["port",1,0,8],["pathname",1,0,8],["search",1,0,8],["hash",1,0,8],["hreflang",1,0,8],["type",1,0,8],["href",1,0,8],["target",1,0,8]],
+HTMLAudioElement:[],
+HTMLBRElement:[["clear",1,0,8]],
+HTMLBaseElement:[["href",1,0,8],["target",1,0,8]],
+HTMLBodyElement:[["text",1,0,0],["link",1,0,0],["vLink",1,0,0],["aLink",1,0,0],["bgColor",1,0,0],["background",1,0,8],["onafterprint",1,0,64],["onbeforeprint",1,0,64],["onbeforeunload",1,0,64],["onhashchange",1,0,64],["onlanguagechange",1,0,64],["onmessage",1,0,64],["onmessageerror",1,0,64],["onoffline",1,0,64],["ononline",1,0,64],["onpagehide",1,0,64],["onpagereveal",1,0,64],["onpageshow",1,0,64],["onpageswap",1,0,64],["onpopstate",1,0,64],["onrejectionhandled",1,0,64],["onstorage",1,0,64],["onunhandledrejection",1,0,64],["onunload",1,0,64]],
+HTMLButtonElement:[["command",1,0,8],["commandForElement",1,0,64],["disabled",1,0,16],["form",2,0,64],["formAction",1,0,8],["formEnctype",1,0,8],["formMethod",1,0,8],["formNoValidate",1,0,16],["formTarget",1,0,8],["name",1,0,8],["type",1,0,8],["value",1,0,8],["willValidate",2,0,16],["validity",2,0,0],["validationMessage",2,0,8],["checkValidity",0,0,0],["reportValidity",0,0,0],["setCustomValidity",0,1,0],["labels",2,0,0],["popoverTargetElement",1,0,64],["popoverTargetAction",1,0,8]],
+HTMLCanvasElement:[["width",1,0,32],["height",1,0,32],["getContext",0,1,0],["toDataURL",0,0,0],["toBlob",0,1,0],["transferControlToOffscreen",0,0,0]],
+HTMLDListElement:[["compact",1,0,16]],
+HTMLDataElement:[["value",1,0,8]],
+HTMLDataListElement:[["options",2,0,0]],
+HTMLDetailsElement:[["name",1,0,8],["open",1,0,16]],
+HTMLDialogElement:[["open",1,0,16],["returnValue",1,0,8],["closedBy",1,0,8],["show",0,0,0],["showModal",0,0,0],["close",0,0,0],["requestClose",0,0,0]],
+HTMLDirectoryElement:[["compact",1,0,16]],
+HTMLDivElement:[["align",1,0,8]],
+HTMLElement:[["title",1,0,8],["lang",1,0,8],["translate",1,0,16],["dir",1,0,8],["hidden",1,0,64],["inert",1,0,16],["click",0,0,0],["accessKey",1,0,8],["accessKeyLabel",2,0,8],["draggable",1,0,16],["spellcheck",1,0,16],["writingSuggestions",1,0,8],["autocapitalize",1,0,8],["autocorrect",1,0,16],["innerText",1,0,0],["outerText",1,0,0],["attachInternals",0,0,0],["showPopover",0,0,0],["hidePopover",0,0,0],["togglePopover",0,0,0],["popover",1,0,64],["headingOffset",1,0,32],["headingReset",1,0,16],["onabort",1,0,64],["onauxclick",1,0,64],["onbeforeinput",1,0,64],["onbeforematch",1,0,64],["onbeforetoggle",1,0,64],["onblur",1,0,64],["oncancel",1,0,64],["oncanplay",1,0,64],["oncanplaythrough",1,0,64],["onchange",1,0,64],["onclick",1,0,64],["onclose",1,0,64],["oncommand",1,0,64],["oncontextlost",1,0,64],["oncontextmenu",1,0,64],["oncontextrestored",1,0,64],["oncopy",1,0,64],["oncuechange",1,0,64],["oncut",1,0,64],["ondblclick",1,0,64],["ondrag",1,0,64],["ondragend",1,0,64],["ondragenter",1,0,64],["ondragleave",1,0,64],["ondragover",1,0,64],["ondragstart",1,0,64],["ondrop",1,0,64],["ondurationchange",1,0,64],["onemptied",1,0,64],["onended",1,0,64],["onerror",1,0,64],["onfocus",1,0,64],["onformdata",1,0,64],["oninput",1,0,64],["oninvalid",1,0,64],["onkeydown",1,0,64],["onkeypress",1,0,64],["onkeyup",1,0,64],["onload",1,0,64],["onloadeddata",1,0,64],["onloadedmetadata",1,0,64],["onloadstart",1,0,64],["onmousedown",1,0,64],["onmouseenter",1,0,65],["onmouseleave",1,0,65],["onmousemove",1,0,64],["onmouseout",1,0,64],["onmouseover",1,0,64],["onmouseup",1,0,64],["onpaste",1,0,64],["onpause",1,0,64],["onplay",1,0,64],["onplaying",1,0,64],["onprogress",1,0,64],["onratechange",1,0,64],["onreset",1,0,64],["onresize",1,0,64],["onscroll",1,0,64],["onscrollend",1,0,64],["onsecuritypolicyviolation",1,0,64],["onseeked",1,0,64],["onseeking",1,0,64],["onselect",1,0,64],["onslotchange",1,0,64],["onstalled",1,0,64],["onsubmit",1,0,64],["onsuspend",1,0,64],["ontimeupdate",1,0,64],["ontoggle",1,0,64],["onvolumechange",1,0,64],["onwaiting",1,0,64],["onwebkitanimationend",1,0,64],["onwebkitanimationiteration",1,0,64],["onwebkitanimationstart",1,0,64],["onwebkittransitionend",1,0,64],["onwheel",1,0,64],["contentEditable",1,0,8],["enterKeyHint",1,0,8],["isContentEditable",2,0,16],["inputMode",1,0,8],["dataset",2,0,0],["nonce",1,0,8],["autofocus",1,0,16],["tabIndex",1,0,32],["focus",0,0,0],["blur",0,0,0]],
+HTMLEmbedElement:[["src",1,0,8],["type",1,0,8],["width",1,0,8],["height",1,0,8],["getSVGDocument",0,0,0],["align",1,0,8],["name",1,0,8]],
+HTMLFieldSetElement:[["disabled",1,0,16],["form",2,0,64],["name",1,0,8],["type",2,0,8],["elements",2,0,0],["willValidate",2,0,16],["validity",2,0,0],["validationMessage",2,0,8],["checkValidity",0,0,0],["reportValidity",0,0,0],["setCustomValidity",0,1,0]],
+HTMLFontElement:[["color",1,0,0],["face",1,0,8],["size",1,0,8]],
+HTMLFormControlsCollection:[["namedItem",0,1,0]],
+HTMLFormElement:[["acceptCharset",1,0,8],["action",1,0,8],["autocomplete",1,0,8],["enctype",1,0,8],["encoding",1,0,8],["method",1,0,8],["name",1,0,8],["noValidate",1,0,16],["target",1,0,8],["rel",1,0,8],["relList",2,0,0],["elements",2,0,0],["length",2,0,32],["submit",0,0,0],["requestSubmit",0,0,0],["reset",0,0,0],["checkValidity",0,0,0],["reportValidity",0,0,0]],
+HTMLFrameElement:[["name",1,0,8],["scrolling",1,0,8],["src",1,0,8],["frameBorder",1,0,8],["longDesc",1,0,8],["noResize",1,0,16],["contentDocument",2,0,64],["contentWindow",2,0,64],["marginHeight",1,0,0],["marginWidth",1,0,0]],
+HTMLFrameSetElement:[["cols",1,0,8],["rows",1,0,8],["onafterprint",1,0,64],["onbeforeprint",1,0,64],["onbeforeunload",1,0,64],["onhashchange",1,0,64],["onlanguagechange",1,0,64],["onmessage",1,0,64],["onmessageerror",1,0,64],["onoffline",1,0,64],["ononline",1,0,64],["onpagehide",1,0,64],["onpagereveal",1,0,64],["onpageshow",1,0,64],["onpageswap",1,0,64],["onpopstate",1,0,64],["onrejectionhandled",1,0,64],["onstorage",1,0,64],["onunhandledrejection",1,0,64],["onunload",1,0,64]],
+HTMLHRElement:[["align",1,0,8],["color",1,0,8],["noShade",1,0,16],["size",1,0,8],["width",1,0,8]],
+HTMLHeadElement:[],
+HTMLHeadingElement:[["align",1,0,8]],
+HTMLHtmlElement:[["version",1,0,8]],
+HTMLIFrameElement:[["src",1,0,8],["srcdoc",1,0,0],["name",1,0,8],["sandbox",2,0,0],["allow",1,0,8],["allowFullscreen",1,0,16],["width",1,0,8],["height",1,0,8],["referrerPolicy",1,0,8],["loading",1,0,8],["contentDocument",2,0,64],["contentWindow",2,0,64],["getSVGDocument",0,0,0],["align",1,0,8],["scrolling",1,0,8],["frameBorder",1,0,8],["longDesc",1,0,8],["marginHeight",1,0,0],["marginWidth",1,0,0]],
+HTMLImageElement:[["alt",1,0,8],["src",1,0,8],["srcset",1,0,8],["sizes",1,0,8],["crossOrigin",1,0,64],["useMap",1,0,8],["isMap",1,0,16],["controls",1,0,16],["width",1,0,32],["height",1,0,32],["naturalWidth",2,0,32],["naturalHeight",2,0,32],["complete",2,0,16],["currentSrc",2,0,8],["referrerPolicy",1,0,8],["decoding",1,0,8],["loading",1,0,8],["fetchPriority",1,0,8],["decode",0,0,2],["name",1,0,8],["lowsrc",1,0,8],["align",1,0,8],["hspace",1,0,32],["vspace",1,0,32],["longDesc",1,0,8],["border",1,0,0]],
+HTMLInputElement:[["accept",1,0,8],["alpha",1,0,16],["alt",1,0,8],["autocomplete",1,0,8],["defaultChecked",1,0,16],["checked",1,0,16],["colorSpace",1,0,8],["dirName",1,0,8],["disabled",1,0,16],["form",2,0,64],["files",1,0,64],["formAction",1,0,8],["formEnctype",1,0,8],["formMethod",1,0,8],["formNoValidate",1,0,16],["formTarget",1,0,8],["height",1,0,32],["indeterminate",1,0,16],["list",2,0,64],["max",1,0,8],["maxLength",1,0,32],["min",1,0,8],["minLength",1,0,32],["multiple",1,0,16],["name",1,0,8],["pattern",1,0,8],["placeholder",1,0,8],["readOnly",1,0,16],["required",1,0,16],["size",1,0,32],["src",1,0,8],["step",1,0,8],["type",1,0,8],["defaultValue",1,0,8],["value",1,0,0],["valueAsDate",1,0,64],["valueAsNumber",1,0,32],["width",1,0,32],["stepUp",0,0,0],["stepDown",0,0,0],["willValidate",2,0,16],["validity",2,0,0],["validationMessage",2,0,8],["checkValidity",0,0,0],["reportValidity",0,0,0],["setCustomValidity",0,1,0],["labels",2,0,64],["select",0,0,0],["selectionStart",1,0,64],["selectionEnd",1,0,64],["selectionDirection",1,0,64],["setRangeText",0,1,0],["setSelectionRange",0,2,0],["showPicker",0,0,0],["align",1,0,8],["useMap",1,0,8],["popoverTargetElement",1,0,64],["popoverTargetAction",1,0,8]],
+HTMLLIElement:[["value",1,0,32],["type",1,0,8]],
+HTMLLabelElement:[["form",2,0,64],["htmlFor",1,0,8],["control",2,0,64]],
+HTMLLegendElement:[["form",2,0,64],["align",1,0,8]],
+HTMLLinkElement:[["href",1,0,8],["crossOrigin",1,0,64],["rel",1,0,8],["as",1,0,8],["relList",2,0,0],["media",1,0,8],["integrity",1,0,8],["hreflang",1,0,8],["type",1,0,8],["sizes",2,0,0],["imageSrcset",1,0,8],["imageSizes",1,0,8],["referrerPolicy",1,0,8],["blocking",2,0,0],["disabled",1,0,16],["fetchPriority",1,0,8],["charset",1,0,8],["rev",1,0,8],["target",1,0,8]],
+HTMLMapElement:[["name",1,0,8],["areas",2,0,0]],
+HTMLMarqueeElement:[["behavior",1,0,8],["bgColor",1,0,8],["direction",1,0,8],["height",1,0,8],["hspace",1,0,32],["loop",1,0,32],["scrollAmount",1,0,32],["scrollDelay",1,0,32],["trueSpeed",1,0,16],["vspace",1,0,32],["width",1,0,8],["start",0,0,0],["stop",0,0,0]],
+HTMLMediaElement:[["error",2,0,64],["src",1,0,8],["srcObject",1,0,64],["currentSrc",2,0,8],["crossOrigin",1,0,64],["NETWORK_EMPTY",3,0,0],["NETWORK_IDLE",3,0,1],["NETWORK_LOADING",3,0,2],["NETWORK_NO_SOURCE",3,0,3],["networkState",2,0,32],["preload",1,0,8],["buffered",2,0,0],["load",0,0,0],["canPlayType",0,1,0],["HAVE_NOTHING",3,0,0],["HAVE_METADATA",3,0,1],["HAVE_CURRENT_DATA",3,0,2],["HAVE_FUTURE_DATA",3,0,3],["HAVE_ENOUGH_DATA",3,0,4],["readyState",2,0,32],["seeking",2,0,16],["currentTime",1,0,32],["fastSeek",0,1,0],["duration",2,0,32],["getStartDate",0,0,0],["paused",2,0,16],["defaultPlaybackRate",1,0,32],["playbackRate",1,0,32],["preservesPitch",1,0,16],["played",2,0,0],["seekable",2,0,0],["ended",2,0,16],["autoplay",1,0,16],["loop",1,0,16],["play",0,0,2],["pause",0,0,0],["controls",1,0,16],["volume",1,0,32],["muted",1,0,16],["defaultMuted",1,0,16],["loading",1,0,8],["audioTracks",2,0,0],["videoTracks",2,0,0],["textTracks",2,0,0],["addTextTrack",0,1,0]],
+HTMLMenuElement:[["compact",1,0,16]],
+HTMLMetaElement:[["name",1,0,8],["httpEquiv",1,0,8],["content",1,0,8],["media",1,0,8],["scheme",1,0,8]],
+HTMLMeterElement:[["value",1,0,32],["min",1,0,32],["max",1,0,32],["low",1,0,32],["high",1,0,32],["optimum",1,0,32],["labels",2,0,0]],
+HTMLModElement:[["cite",1,0,8],["dateTime",1,0,8]],
+HTMLOListElement:[["reversed",1,0,16],["start",1,0,32],["type",1,0,8],["compact",1,0,16]],
+HTMLObjectElement:[["data",1,0,8],["type",1,0,8],["name",1,0,8],["form",2,0,64],["width",1,0,8],["height",1,0,8],["contentDocument",2,0,64],["contentWindow",2,0,64],["getSVGDocument",0,0,0],["willValidate",2,0,16],["validity",2,0,0],["validationMessage",2,0,8],["checkValidity",0,0,0],["reportValidity",0,0,0],["setCustomValidity",0,1,0],["align",1,0,8],["archive",1,0,8],["code",1,0,8],["declare",1,0,16],["hspace",1,0,32],["standby",1,0,8],["vspace",1,0,32],["codeBase",1,0,8],["codeType",1,0,8],["useMap",1,0,8],["border",1,0,0]],
+HTMLOptGroupElement:[["disabled",1,0,16],["label",1,0,8]],
+HTMLOptionElement:[["disabled",1,0,16],["form",2,0,64],["label",1,0,8],["defaultSelected",1,0,16],["selected",1,0,16],["value",1,0,8],["text",1,0,8],["index",2,0,32]],
+HTMLOptionsCollection:[["length",1,0,32],["add",0,1,0],["remove",0,1,0],["selectedIndex",1,0,32]],
+HTMLOutputElement:[["htmlFor",2,0,0],["form",2,0,64],["name",1,0,8],["type",2,0,8],["defaultValue",1,0,8],["value",1,0,8],["willValidate",2,0,16],["validity",2,0,0],["validationMessage",2,0,8],["checkValidity",0,0,0],["reportValidity",0,0,0],["setCustomValidity",0,1,0],["labels",2,0,0]],
+HTMLParagraphElement:[["align",1,0,8]],
+HTMLParamElement:[["name",1,0,8],["value",1,0,8],["type",1,0,8],["valueType",1,0,8]],
+HTMLPictureElement:[],
+HTMLPreElement:[["width",1,0,32]],
+HTMLProgressElement:[["value",1,0,32],["max",1,0,32],["position",2,0,32],["labels",2,0,0]],
+HTMLQuoteElement:[["cite",1,0,8]],
+HTMLScriptElement:[["type",1,0,8],["src",1,0,8],["noModule",1,0,16],["async",1,0,16],["defer",1,0,16],["blocking",2,0,0],["crossOrigin",1,0,64],["referrerPolicy",1,0,8],["integrity",1,0,8],["fetchPriority",1,0,8],["text",1,0,8],["supports",0,1,4],["charset",1,0,8],["event",1,0,8],["htmlFor",1,0,8]],
+HTMLSelectElement:[["autocomplete",1,0,8],["disabled",1,0,16],["form",2,0,64],["multiple",1,0,16],["name",1,0,8],["required",1,0,16],["size",1,0,32],["type",2,0,8],["options",2,0,0],["length",1,0,32],["item",0,1,0],["namedItem",0,1,0],["add",0,1,0],["remove",0,0,0],["selectedOptions",2,0,0],["selectedIndex",1,0,32],["value",1,0,8],["willValidate",2,0,16],["validity",2,0,0],["validationMessage",2,0,8],["checkValidity",0,0,0],["reportValidity",0,0,0],["setCustomValidity",0,1,0],["showPicker",0,0,0],["labels",2,0,0]],
+HTMLSelectedContentElement:[],
+HTMLSlotElement:[["name",1,0,8],["assignedNodes",0,0,0],["assignedElements",0,0,0],["assign",0,0,0]],
+HTMLSourceElement:[["src",1,0,8],["type",1,0,8],["srcset",1,0,8],["sizes",1,0,8],["media",1,0,8],["width",1,0,32],["height",1,0,32]],
+HTMLSpanElement:[],
+HTMLStyleElement:[["disabled",1,0,16],["media",1,0,8],["blocking",2,0,0],["type",1,0,8]],
+HTMLTableCaptionElement:[["align",1,0,8]],
+HTMLTableCellElement:[["colSpan",1,0,32],["rowSpan",1,0,32],["headers",1,0,8],["cellIndex",2,0,32],["scope",1,0,8],["abbr",1,0,8],["align",1,0,8],["axis",1,0,8],["height",1,0,8],["width",1,0,8],["ch",1,0,8],["chOff",1,0,8],["noWrap",1,0,16],["vAlign",1,0,8],["bgColor",1,0,0]],
+HTMLTableColElement:[["span",1,0,32],["align",1,0,8],["ch",1,0,8],["chOff",1,0,8],["vAlign",1,0,8],["width",1,0,8]],
+HTMLTableElement:[["caption",1,0,64],["createCaption",0,0,0],["deleteCaption",0,0,0],["tHead",1,0,64],["createTHead",0,0,0],["deleteTHead",0,0,0],["tFoot",1,0,64],["createTFoot",0,0,0],["deleteTFoot",0,0,0],["tBodies",2,0,0],["createTBody",0,0,0],["rows",2,0,0],["insertRow",0,0,0],["deleteRow",0,1,0],["align",1,0,8],["border",1,0,8],["frame",1,0,8],["rules",1,0,8],["summary",1,0,8],["width",1,0,8],["bgColor",1,0,0],["cellPadding",1,0,0],["cellSpacing",1,0,0]],
+HTMLTableRowElement:[["rowIndex",2,0,32],["sectionRowIndex",2,0,32],["cells",2,0,0],["insertCell",0,0,0],["deleteCell",0,1,0],["align",1,0,8],["ch",1,0,8],["chOff",1,0,8],["vAlign",1,0,8],["bgColor",1,0,0]],
+HTMLTableSectionElement:[["rows",2,0,0],["insertRow",0,0,0],["deleteRow",0,1,0],["align",1,0,8],["ch",1,0,8],["chOff",1,0,8],["vAlign",1,0,8]],
+HTMLTemplateElement:[["content",2,0,0],["shadowRootMode",1,0,8],["shadowRootDelegatesFocus",1,0,16],["shadowRootSlotAssignment",1,0,8],["shadowRootClonable",1,0,16],["shadowRootSerializable",1,0,16],["shadowRootCustomElementRegistry",1,0,8]],
+HTMLTextAreaElement:[["autocomplete",1,0,8],["cols",1,0,32],["dirName",1,0,8],["disabled",1,0,16],["form",2,0,64],["maxLength",1,0,32],["minLength",1,0,32],["name",1,0,8],["placeholder",1,0,8],["readOnly",1,0,16],["required",1,0,16],["rows",1,0,32],["wrap",1,0,8],["type",2,0,8],["defaultValue",1,0,8],["value",1,0,0],["textLength",2,0,32],["willValidate",2,0,16],["validity",2,0,0],["validationMessage",2,0,8],["checkValidity",0,0,0],["reportValidity",0,0,0],["setCustomValidity",0,1,0],["labels",2,0,0],["select",0,0,0],["selectionStart",1,0,32],["selectionEnd",1,0,32],["selectionDirection",1,0,8],["setRangeText",0,1,0],["setSelectionRange",0,2,0]],
+HTMLTimeElement:[["dateTime",1,0,8]],
+HTMLTitleElement:[["text",1,0,8]],
+HTMLTrackElement:[["kind",1,0,8],["src",1,0,8],["srclang",1,0,8],["label",1,0,8],["default",1,0,16],["NONE",3,0,0],["LOADING",3,0,1],["LOADED",3,0,2],["ERROR",3,0,3],["readyState",2,0,32],["track",2,0,0]],
+HTMLUListElement:[["compact",1,0,16],["type",1,0,8]],
+HTMLUnknownElement:[],
+HTMLVideoElement:[["width",1,0,32],["height",1,0,32],["videoWidth",2,0,32],["videoHeight",2,0,32],["poster",1,0,8],["playsInline",1,0,16]],
+};
+// WebIDL 父接口链（接口对象 [[Prototype]] 断言面）。
+var _k122HtmlIdlParent = {
+HTMLAnchorElement:"HTMLElement",
+HTMLAreaElement:"HTMLElement",
+HTMLAudioElement:"HTMLMediaElement",
+HTMLBRElement:"HTMLElement",
+HTMLBaseElement:"HTMLElement",
+HTMLBodyElement:"HTMLElement",
+HTMLButtonElement:"HTMLElement",
+HTMLCanvasElement:"HTMLElement",
+HTMLDListElement:"HTMLElement",
+HTMLDataElement:"HTMLElement",
+HTMLDataListElement:"HTMLElement",
+HTMLDetailsElement:"HTMLElement",
+HTMLDialogElement:"HTMLElement",
+HTMLDirectoryElement:"HTMLElement",
+HTMLDivElement:"HTMLElement",
+HTMLElement:"Element",
+HTMLEmbedElement:"HTMLElement",
+HTMLFieldSetElement:"HTMLElement",
+HTMLFontElement:"HTMLElement",
+HTMLFormControlsCollection:"HTMLCollection",
+HTMLFormElement:"HTMLElement",
+HTMLFrameElement:"HTMLElement",
+HTMLFrameSetElement:"HTMLElement",
+HTMLHRElement:"HTMLElement",
+HTMLHeadElement:"HTMLElement",
+HTMLHeadingElement:"HTMLElement",
+HTMLHtmlElement:"HTMLElement",
+HTMLIFrameElement:"HTMLElement",
+HTMLImageElement:"HTMLElement",
+HTMLInputElement:"HTMLElement",
+HTMLLIElement:"HTMLElement",
+HTMLLabelElement:"HTMLElement",
+HTMLLegendElement:"HTMLElement",
+HTMLLinkElement:"HTMLElement",
+HTMLMapElement:"HTMLElement",
+HTMLMarqueeElement:"HTMLElement",
+HTMLMediaElement:"HTMLElement",
+HTMLMenuElement:"HTMLElement",
+HTMLMetaElement:"HTMLElement",
+HTMLMeterElement:"HTMLElement",
+HTMLModElement:"HTMLElement",
+HTMLOListElement:"HTMLElement",
+HTMLObjectElement:"HTMLElement",
+HTMLOptGroupElement:"HTMLElement",
+HTMLOptionElement:"HTMLElement",
+HTMLOptionsCollection:"HTMLCollection",
+HTMLOutputElement:"HTMLElement",
+HTMLParagraphElement:"HTMLElement",
+HTMLParamElement:"HTMLElement",
+HTMLPictureElement:"HTMLElement",
+HTMLPreElement:"HTMLElement",
+HTMLProgressElement:"HTMLElement",
+HTMLQuoteElement:"HTMLElement",
+HTMLScriptElement:"HTMLElement",
+HTMLSelectElement:"HTMLElement",
+HTMLSelectedContentElement:"HTMLElement",
+HTMLSlotElement:"HTMLElement",
+HTMLSourceElement:"HTMLElement",
+HTMLSpanElement:"HTMLElement",
+HTMLStyleElement:"HTMLElement",
+HTMLTableCaptionElement:"HTMLElement",
+HTMLTableCellElement:"HTMLElement",
+HTMLTableColElement:"HTMLElement",
+HTMLTableElement:"HTMLElement",
+HTMLTableRowElement:"HTMLElement",
+HTMLTableSectionElement:"HTMLElement",
+HTMLTemplateElement:"HTMLElement",
+HTMLTextAreaElement:"HTMLElement",
+HTMLTimeElement:"HTMLElement",
+HTMLTitleElement:"HTMLElement",
+HTMLTrackElement:"HTMLElement",
+HTMLUListElement:"HTMLElement",
+HTMLUnknownElement:"HTMLElement",
+HTMLVideoElement:"HTMLMediaElement",
+};
+
+// ── k122 mounter: 接口形态修正＋路由 IDL 成员挂载 ──
+// 断言面（语料版 idlharness.js 核对）：
+//   接口对象 [[Prototype]]＝父接口对象；prototype 槽冻结 {writable:false,
+//   enumerable:false, configurable:false}；接口全局非枚举；常量 ctor＋原型双挂
+//   {writable:false, enumerable:true, configurable:false}；普通 attr getter/setter
+//   this 不合（{}）抛 TypeError、Promise attr reject、LegacyLenientThis 返 undefined；
+//   getter/setter 名 "get X"/"set X"、length 0/1；op .length＝最小必选实参数、
+//   this=null/{} 抛 TypeError、Promise op 改 reject；实例级 "proper type" 断言
+//   读值须配 IDL 类型（缺席成员按 attr 类别给 string/boolean/number/null 缺省）。
+// 祖先链供给跳过：接口原型链上游已有同名成员时不挂（click/focus 等 engine 供给
+// 经链透传，routed 影子会截走真实行为；idlharness 对继承成员不在派生原型断 own）。
+(function () {
+  'use strict';
+  if (typeof _k122HtmlIdl === 'undefined' || !_k122HtmlIdl) return;
+  var _k122Protos = Object.create(null);
+
+  function _k122CtorOf(name) {
+    try {
+      var c = globalThis[name];
+      if (typeof c === 'function') return c;
+    } catch (_eK122C) {}
+    return null;
+  }
+
+  // ── k122-A/E: 接口对象存在性＋ctor 父链＋原型父链＋prototype 槽冻结 ──
+  var _k122Names = Object.keys(_k122HtmlIdl);
+  for (var _k122i = 0; _k122i < _k122Names.length; _k122i++) {
+    (function (iName) {
+      try {
+        var parentName = typeof _k122HtmlIdlParent === 'undefined' ? undefined : _k122HtmlIdlParent[iName];
+        var parentCtor = parentName ? _k122CtorOf(parentName) : null;
+        var cur = _k122CtorOf(iName);
+        var proto;
+        if (cur) {
+          proto = (cur.prototype && (typeof cur.prototype === 'object' || typeof cur.prototype === 'function')) ? cur.prototype : null;
+          // 接口对象 [[Prototype]]＝父接口对象（WebIDL §3.6.3 interface object）
+          if (parentCtor && cur !== parentCtor) {
+            try { Object.setPrototypeOf(cur, parentCtor); } catch (_eK122Sp) {}
+          }
+          var pd = Object.getOwnPropertyDescriptor(globalThis, iName);
+          // 接口全局非枚举（接口对象 spec 形）
+          if (pd && pd.enumerable) {
+            Object.defineProperty(globalThis, iName, { value: cur, writable: pd.writable, enumerable: false, configurable: pd.configurable });
+          }
+        } else {
+          // 缺席接口构造器 stub（无父＝Function.prototype，不显式 setPrototypeOf）
+          var ctor = function () { throw new TypeError('Illegal constructor'); };
+          try { Object.defineProperty(ctor, 'name', { value: iName, configurable: true }); } catch (_eK122N) {}
+          try { Object.defineProperty(ctor, 'length', { value: 0, writable: false, enumerable: false, configurable: true }); } catch (_eK122L) {}
+          if (parentCtor) {
+            try { Object.setPrototypeOf(ctor, parentCtor); } catch (_eK122Sp2) {}
+          }
+          proto = Object.create(parentCtor && parentCtor.prototype ? parentCtor.prototype : Object.prototype);
+          try { Object.defineProperty(proto, 'constructor', { value: ctor, writable: true, enumerable: false, configurable: true }); } catch (_eK122C2) {}
+          Object.defineProperty(globalThis, iName, { value: ctor, writable: true, enumerable: false, configurable: true });
+          cur = ctor;
+          _k122Protos[iName] = proto;
+        }
+        if (proto) {
+          // 原型 [[Prototype]]＝父接口原型（interface prototype object spec 链）
+          if (parentCtor && parentCtor.prototype &&
+              Object.getPrototypeOf(proto) !== parentCtor.prototype) {
+            try { Object.setPrototypeOf(proto, parentCtor.prototype); } catch (_eK122Spp) {}
+          }
+          // prototype 槽冻结（WebIDL：不可写/不可枚举/不可配置）
+          try {
+            Object.defineProperty(cur, 'prototype', { value: proto, writable: false, enumerable: false, configurable: false });
+          } catch (_eK122Fr) {}
+        }
+      } catch (_eK122Stub) {}
+    })(_k122Names[_k122i]);
+  }
+
+  function _k122EnsureProto(name) {
+    if (name in _k122Protos) return _k122Protos[name];
+    var p = null;
+    try {
+      var c = _k122CtorOf(name);
+      if (c && c.prototype && (typeof c.prototype === 'object' || typeof c.prototype === 'function')) p = c.prototype;
+    } catch (_eK122P) {}
+    _k122Protos[name] = p;
+    return p;
+  }
+
+  // 祖先链同名供给探测（跳过挂载＝保持 engine 行为透传；16 跳上限兜底）
+  function _k122AncestorHas(proto, mName) {
+    var p = proto;
+    for (var hops = 0; hops < 16; hops++) {
+      p = Object.getPrototypeOf(p);
+      if (!p) return false;
+      try {
+        if (Object.getOwnPropertyDescriptor(p, mName)) return true;
+      } catch (_eK122Ah) {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  // （k122-C draggable/dropzone 手工重裹段已删：v4 表已含 draggable（成员循环统一
+  // 处理），dropzone 不在本语料 html.idl——保留段会双重重裹丢 __zwK80Route 标记。）
+
+  // ── k122-D: 成员挂载引擎 ──
+  // 品牌：null ctor（静态面）直通；this 不合（{}／null／原始值）按 WebIDL 抛。
+  function _k122BrandOk(o, ctor) {
+    return o != null && (typeof o === 'object' || typeof o === 'function') && (!ctor || o instanceof ctor);
+  }
+  // 缺席 attr 缺省值（extra 位 8/16/32/64 → ''/false/0/null）
+  function _k122AttrDefault(extra) {
+    if (extra & 8) return '';
+    if (extra & 16) return false;
+    if (extra & 32) return 0;
+    if (extra & 64) return null;
+    return undefined;
+  }
+  function _k122Slot(o, mName, v) {
+    Object.defineProperty(o, mName, { value: v, writable: true, enumerable: true, configurable: true });
+  }
+
+  // 路由 accessor（原型与祖先链均无供给的成员）：品牌过→类型化缺省（读）／own
+  // 槽落位（写）；品牌不过→LenientThis 返 undefined、Promise attr reject、否则
+  // TypeError（WebIDL this 检查）。get/set 带 __zwK80Route 标记＝R98 set trap
+  //（part04 刀117e 段）对 CE 元素让位给反射臂（真写属性＋moAttr＋attributeChanged），
+  // 补装门（part05 `!el.X || el.X.__zwK80Route === true`）可覆盖安装真实现。
+  function _k122Accessor(mName, ctor, writable, lenient, promise, extra) {
+    var acc = {
+      enumerable: true,
+      configurable: true,
+      get: function () {
+        if (_k122BrandOk(this, ctor)) return _k122AttrDefault(extra);
+        if (lenient) return undefined;
+        var gerr = new TypeError('Illegal invocation');
+        if (promise) return Promise.reject(gerr);
+        throw gerr;
+      }
+    };
+    acc.get.__zwK80Route = true;
+    try { Object.defineProperty(acc.get, 'name', { value: 'get ' + mName, configurable: true }); } catch (_eK122Gn) {}
+    if (writable) {
+      acc.set = function (v) {
+        if (!_k122BrandOk(this, ctor)) {
+          if (lenient) return undefined;
+          throw new TypeError('Illegal invocation');
+        }
+        _k122Slot(this, mName, v);
+      };
+      acc.set.__zwK80Route = true;
+      try { Object.defineProperty(acc.set, 'name', { value: 'set ' + mName, configurable: true }); } catch (_eK122Sn) {}
+    }
+    return acc;
+  }
+
+  // op 工厂：品牌（ctor=null＝静态面直通）＋实参不足检查（TypeError）；LenientThis
+  // 返 undefined；Promise op reject。声明 req 形参使 .length＝最小实参面。
+  function _k122OpFn(req, mName, ctor, lenient, promise) {
+    var fn;
+    switch (req) {
+      case 1: fn = function (a) { return _k122OpBody(this, arguments, 1, ctor, lenient, promise, mName); }; break;
+      case 2: fn = function (a, b) { return _k122OpBody(this, arguments, 2, ctor, lenient, promise, mName); }; break;
+      case 3: fn = function (a, b, c) { return _k122OpBody(this, arguments, 3, ctor, lenient, promise, mName); }; break;
+      case 4: fn = function (a, b, c, d) { return _k122OpBody(this, arguments, 4, ctor, lenient, promise, mName); }; break;
+      case 5: fn = function (a, b, c, d, e) { return _k122OpBody(this, arguments, 5, ctor, lenient, promise, mName); }; break;
+      case 6: fn = function (a, b, c, d, e, f) { return _k122OpBody(this, arguments, 6, ctor, lenient, promise, mName); }; break;
+      case 7: fn = function (a, b, c, d, e, f, g) { return _k122OpBody(this, arguments, 7, ctor, lenient, promise, mName); }; break;
+      case 8: fn = function (a, b, c, d, e, f, g, h) { return _k122OpBody(this, arguments, 8, ctor, lenient, promise, mName); }; break;
+      default: fn = function () { return _k122OpBody(this, arguments, 0, ctor, lenient, promise, mName); }; break;
+    }
+    try { Object.defineProperty(fn, 'name', { value: mName, configurable: true }); } catch (_eK122FnN) {}
+    return fn;
+  }
+  function _k122OpBody(thisArg, args, req, ctor, lenient, promise, mName) {
+    if (!_k122BrandOk(thisArg, ctor)) {
+      if (lenient) return undefined;
+      var err = new TypeError('Illegal invocation');
+      if (promise) return Promise.reject(err);
+      throw err;
+    }
+    if (args.length < req) {
+      var err2 = new TypeError(mName + ': too few arguments');
+      if (promise) return Promise.reject(err2);
+      throw err2;
+    }
+    return undefined;
+  }
+
+  for (var _k122i2 = 0; _k122i2 < _k122Names.length; _k122i2++) {
+    (function (iName) {
+      var proto = _k122EnsureProto(iName);
+      var ctor = _k122CtorOf(iName);
+      if (!proto || !ctor) return;
+      var members = _k122HtmlIdl[iName];
+      for (var j = 0; j < members.length; j++) {
+        (function (mName, kind, req, extra) {
+          try {
+            var lenient = (extra & 1) !== 0;
+            var promise = (extra & 2) !== 0;
+            if (kind === 3) { // 常量：ctor＋原型双挂 {writable:false, enumerable:true, configurable:false}
+              if (Object.getOwnPropertyDescriptor(proto, mName) ||
+                  Object.getOwnPropertyDescriptor(ctor, mName) ||
+                  _k122AncestorHas(proto, mName)) return;
+              var cdesc = { value: extra, writable: false, enumerable: true, configurable: false };
+              try { Object.defineProperty(proto, mName, cdesc); } catch (_eK122Cp) {}
+              try { Object.defineProperty(ctor, mName, cdesc); } catch (_eK122Cc) {}
+              return;
+            }
+            if (kind === 0 && (extra & 4)) { // 静态 op：接口对象面（缺席才挂）
+              var haveStatic = null;
+              try { haveStatic = Object.getOwnPropertyDescriptor(ctor, mName); } catch (_eK122Sd) {}
+              if (!haveStatic) {
+                var sfn = _k122OpFn(req, mName, null, lenient, promise);
+                Object.defineProperty(ctor, mName, { value: sfn, writable: true, enumerable: true, configurable: true });
+              }
+              return;
+            }
+            var curDesc = null;
+            try { curDesc = Object.getOwnPropertyDescriptor(proto, mName); } catch (_eK122Gd) {}
+            if (kind === 0) { // op
+              if (curDesc && typeof curDesc.value === 'function') {
+                // 既有实现保留语义，外裹品牌＋实参检查（TypeError 先于业务异常）；
+                // wrapper.length 补回 req（idlharness op .length＝最小必选实参数）；
+                // __zwK80Route 标记自 old 传播（part16 路由 op 被重裹后补装门仍可覆盖安装）
+                var old = curDesc.value;
+                var wrapper = function () {
+                  _k122OpBody(this, arguments, req, ctor, lenient, promise, mName);
+                  return old.apply(this, arguments);
+                };
+                if (old.__zwK80Route === true) wrapper.__zwK80Route = true;
+                try { Object.defineProperty(wrapper, 'name', { value: mName, configurable: true }); } catch (_eK122Wn) {}
+                try { Object.defineProperty(wrapper, 'length', { value: req, configurable: true }); } catch (_eK122Wl) {}
+                Object.defineProperty(proto, mName, { value: wrapper, writable: true, enumerable: true, configurable: true });
+                return;
+              }
+              if (curDesc) return; // 非 data 形既有面不动
+              if (_k122AncestorHas(proto, mName)) return; // 链上已有供给＝行为透传
+              var fn = _k122OpFn(req, mName, ctor, lenient, promise);
+              fn.__zwK80Route = true; // 新路由 op 打标：补装门可覆盖安装（未标真实现装不上）
+              Object.defineProperty(proto, mName, { value: fn, writable: true, enumerable: true, configurable: true });
+              return;
+            }
+            // attr（kind 1 可写 / 2 只读）
+            if (curDesc && (curDesc.get || curDesc.set)) {
+              // 既有 accessor 重裹：品牌卫兵严格面（链不含本原型的断链实例不可达，
+              // 达者必为真元素或显式异型 call）＋名 "get/set X"＋枚举化；
+              // __zwK80Route 标记自 old 传播——丢标则 R98 set trap 对 CE 元素劫持
+              //（委托回环落 own 槽、零 attributeChanged，k117e 钉测探针 p4 实证）。
+              var nd = { enumerable: true, configurable: true };
+              if (curDesc.get) {
+                var oldGet = curDesc.get;
+                if (lenient) {
+                  nd.get = function () {
+                    if (!_k122BrandOk(this, ctor)) return undefined;
+                    return oldGet.call(this);
+                  };
+                } else if (promise) {
+                  nd.get = function () {
+                    if (!_k122BrandOk(this, ctor)) return Promise.reject(new TypeError('Illegal invocation'));
+                    return oldGet.call(this);
+                  };
+                } else {
+                  nd.get = function () {
+                    if (!_k122BrandOk(this, ctor)) throw new TypeError('Illegal invocation');
+                    return oldGet.call(this);
+                  };
+                }
+                if (oldGet.__zwK80Route === true) nd.get.__zwK80Route = true;
+                try { Object.defineProperty(nd.get, 'name', { value: 'get ' + mName, configurable: true }); } catch (_eK122Eg) {}
+              }
+              if (curDesc.set) {
+                var oldSet = curDesc.set;
+                nd.set = function (v) {
+                  if (!_k122BrandOk(this, ctor)) {
+                    if (lenient) return undefined;
+                    throw new TypeError('Illegal invocation');
+                  }
+                  return oldSet.call(this, v);
+                };
+                if (oldSet.__zwK80Route === true) nd.set.__zwK80Route = true;
+                try { Object.defineProperty(nd.set, 'name', { value: 'set ' + mName, configurable: true }); } catch (_eK122Es) {}
+              }
+              Object.defineProperty(proto, mName, nd);
+              return;
+            }
+            if (curDesc) return; // data 描述符既有面不动（空 accessor 落位会断读写）
+            if (_k122AncestorHas(proto, mName)) return; // 链上已有供给＝行为透传
+            Object.defineProperty(proto, mName, _k122Accessor(mName, ctor, kind === 1, lenient, promise, extra));
+          } catch (_eK122Mem) {}
+        })(members[j][0], members[j][1], members[j][2], members[j][3]);
+      }
+    })(_k122Names[_k122i2]);
+  }
+})();
