@@ -367,6 +367,12 @@ var _k123IdlTargets = [
   // 节点供体不挂 ShadowRoot 品牌链）。
   var _k123RewrapBlock = Object.create(null);
   _k123RewrapBlock['ShadowRoot'] = 1;
+  // k126: 链修例外名单——TrackEvent 走惰性原型替换形（part01b 构造器
+  // `instanceof globalThis.Event` 守卫＋prototype 槽重指安装 track accessor），
+  // 链修预满足守卫后新原型永不安装＝m3xii 翻红（track 恒 null）实证；其余全仓
+  // `.prototype =` 赋值均为装载期一次性（守卫不依赖后置链态），不冲突。
+  var _k126ChainBlock = Object.create(null);
+  _k126ChainBlock['TrackEvent'] = 1;
 
   function _k123CtorOf(name) {
     try {
@@ -474,6 +480,32 @@ var _k123IdlTargets = [
         try { Object.setPrototypeOf(cc, pc); } catch (_eK123Pc) {}
       }
     })(_k123Names[_k123i3]);
+  }
+
+  // k126: 宿主形链修——仅错链才动（正链不触碰）。
+  // 宿主形链常被先行 part 接到别物（throwing-function 原型/自造基对象），
+  // WPT「prototype of X is not Y」断言面 ×36 实证（ErrorEvent/HashChangeEvent/
+  // PopStateEvent/TextTrack 族/Navigation 族/事件族/通道族 MessagePort·Worker·
+  // SharedWorker 等）；接口对象 ←→ 父接口对象、原型 ←→ 父原型双形修正。
+  // 链修只动 [[Prototype]] 指针不触成员槽——通道族挂载禁区（HostBlock）不适用，
+  // 真实例 own/proto 槽影蔽链上新增成员；englib＋worker 页兜底实证。
+  for (var _k123i4 = 0; _k123i4 < _k123Names.length; _k123i4++) {
+    (function (iName) {
+      if (_k126ChainBlock[iName]) return;
+      var pn = _k123IdlParent[iName];
+      if (!pn) return;
+      var cp = _k123EnsureProto(iName);
+      var pp = _k123EnsureProto(pn);
+      if (cp && pp && pp !== Object.prototype && cp !== pp &&
+          Object.getPrototypeOf(cp) !== pp) {
+        try { Object.setPrototypeOf(cp, pp); } catch (_eK126Ps) {}
+      }
+      var pc = _k123CtorOf(pn);
+      var cc = _k123CtorOf(iName);
+      if (pc && cc && cc !== pc && Object.getPrototypeOf(cc) !== pc) {
+        try { Object.setPrototypeOf(cc, pc); } catch (_eK126Pc) {}
+      }
+    })(_k123Names[_k123i4]);
   }
 
   function _k123EnsureProto(name) {
@@ -660,7 +692,26 @@ var _k123IdlTargets = [
               if (curDesc && typeof curDesc.value === 'function') {
                 // k124: 既有形 op 形自洽——重裹 req 收紧有破真调用风险（too-few 断言挂账
                 // 换零行为回归，精准修改纪律）；stub 形 wrapper 路径保留（k123 已验证）。
-                if (isHost) return;
+                if (isHost) {
+                  // k126: 既有形 op 元数据修形（零行为差）——WPT operation 断言量 fn.name
+                  //／fn.length（ES2015+ 均 configurable），defineProperty 直改既有 fn 不
+                  // 包装不收紧 req（too-few 行为面 25F 另案试点）。实证：53F（37 name＋
+                  // 16 length，CanvasGradient/CustomElementRegistry/OffscreenCanvas 等面）。
+                  var hfn = curDesc.value;
+                  try {
+                    var hnd = Object.getOwnPropertyDescriptor(hfn, 'name');
+                    if (hnd && hnd.configurable && hnd.value !== mName) {
+                      Object.defineProperty(hfn, 'name', { value: mName, configurable: true });
+                    }
+                  } catch (_eK126Hn) {}
+                  try {
+                    var hld = Object.getOwnPropertyDescriptor(hfn, 'length');
+                    if (typeof req === 'number' && hld && hld.configurable && hld.value !== req) {
+                      Object.defineProperty(hfn, 'length', { value: req, configurable: true });
+                    }
+                  } catch (_eK126Hl) {}
+                  return;
+                }
                 var old = curDesc.value;
                 var wrapper = function () {
                   _k123OpBody(this, arguments, req, ctor, lenient, promise, mName);
