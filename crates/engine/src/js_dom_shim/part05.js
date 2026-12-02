@@ -19134,6 +19134,19 @@
 
   function _appendVariadic(sel, handle, args) {
     var added = [];
+    // 刀124（wptfyi-dom s10k149）：容器域解析前置——展平直子臂（args 循环内）与
+    // 尾部 added 走查共用；根 `_parentReg`＝容器域解析值（spec concept-node-adopt
+    // 后代重解析的 lookup(parent)——同文档 scoped 容器下显式 null 子保持 null，
+    // global 容器下 contents 域 null 印产物重域文档默认）。解析失败回落
+    // undefined＝走查旧 `_docEff` 根语义（跨文档 adopt 臂不受影响）。
+    var _k124Pr;
+    try {
+      var _k124Cx = handle ? ((typeof _wrapHandle === 'function') ? _wrapHandle(handle) : null)
+        : ((sel && typeof _wrapSelector === 'function') ? _wrapSelector(sel) : null);
+      if (_k124Cx && typeof _zwCeResolveElementRegistry === 'function') {
+        _k124Pr = _zwCeResolveElementRegistry(_k124Cx);
+      }
+    } catch (_eK124pr) { _k124Pr = undefined; }
     // 刀㊽（wptfyi-dom s10k48）：sel 容器字符串项缓冲——同批连续字符串**单次**委派
     // _insertAdjacentVariadic（prepend 全对形＝单漏斗调用；逐项三连委派实证散架：
     // 桶/live 双机制各记一次序，视图实文本 3,2,1 反序＋空心壳复计 7 项）。非字符串项
@@ -19199,6 +19212,14 @@
             // ——shadow root 站 listener key 对上位）。
             try { if (typeof _zwForceParentLink === 'function' && typeof _makeProxy === 'function') _zwForceParentLink(_r4600c, _makeProxy(null, handle)); } catch (_e4600pl) {}
           }
+          // 刀124（wptfyi-dom s10k149）：展平直子同款域重钉——frag 本体展平后为空，
+          // 尾部 added 走查触达不到直子（刀② _zwCeFragKids 同形漏章教训）；contents
+          // 域 null 印直子插入 handle 容器后按 adopt 重解析重钉（容器域第 3 参同上）。
+          try {
+            if (_r4600c.nodeType === 1 && typeof _zwCeAdoptStampSubtree === 'function') {
+              _zwCeAdoptStampSubtree(_r4600c, globalThis.document, _k124Pr);
+            }
+          } catch (_eK124fk) {}
         }
         added.push(item);
       } else if (item && typeof item === 'object' && item.__zwSelector
@@ -19258,6 +19279,31 @@
       }
     }
     _r48flushStr();
+    // 刀124（wptfyi-dom s10k149，2026-12-02）：主文档插入域重钉——spec
+    // concept-node-adopt 后代重解析的 ParentNode.append/replaceChildren 漏斗面。
+    // 模板 contents（contents owner doc 无 browsing context）/解析域产物携 null 印
+    // 槽（刀122a E6/刀122d 盖章），插入主文档后 stale 槽使链读恒 null
+    //（Element-innerHTML「innerHTML on a template with a scoped registry should use
+    // the scoped registry of the document」揭穿面——刀124 F-A 主文档 getter 修复前
+    // 断言两侧恒 null 空转假绿）。iframe doc body 走 R191/R368 既有臂、SR 视图走
+    // 刀123 _zwCeViewAppendChild，均零变化；本走查自带 __zwCeScopedActive/
+    // parse-stamp 门——非 scoped 页零触碰零开销。位置在脚本执行/调用方
+    // _ceApplyConn 之前：重钉＋构造升级先于 connected 派发（spec 顺序）。
+    // https://dom.spec.whatwg.org/#concept-node-adopt
+    // https://github.com/whatwg/html/issues/10854
+    // 根 `_parentReg`＝容器域解析值（函数头 `_k124Pr`，第 3 参）——同文档插入
+    // scoped 容器下显式 null 子保持 null（Document-importNode 嵌套 null 域孙面，
+    // 无参 `_docEff` 根值会把孙重钉 global＝「expected null but got object」REG）。
+    for (var _k124ai = 0; _k124ai < added.length; _k124ai++) {
+      var _k124an = added[_k124ai];
+      try {
+        if (_k124an && typeof _k124an === 'object'
+            && (_k124an.nodeType === 1 || _k124an.nodeType === 11)
+            && typeof _zwCeAdoptStampSubtree === 'function') {
+          _zwCeAdoptStampSubtree(_k124an, globalThis.document, _k124Pr);
+        }
+      } catch (_eK124ai) {}
+    }
     // M2-S4P（navigation-compat create-script-set-location）：动态 classic 脚本执行——
     // spec「prepare the script element」：inline（textContent 非空）脚本连接入文档即同步执行。
     // appendChild 分支同语义在 R387（part04）；本函数是 append/replaceChildren 的共享插入

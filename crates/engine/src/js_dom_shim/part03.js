@@ -14491,7 +14491,16 @@
   // 属性探测未落（FIXME 刀②续：D(noattr)/D(attr-null) 双面共占，翻转面随 DSR
   // 模板克隆物化刀同落）。exclusive DF（非 shadow 的 11 型）：孩子直接落 doc 默认。
   // 全挂 __zwCeScopedActive 门——未用 scoped API 页面零触碰零开销。
-  function _zwCeAdoptStampSubtree(root, doc) {
+  function _zwCeAdoptStampSubtree(root, doc, _rootParentReg) {
+    // 刀124（wptfyi-dom s10k149）：第 3 参＝根节点插入容器的域解析值（spec
+    // concept-node-adopt 后代重解析的 lookup(parent) 规则——ownNull 根 `_target =
+    // _parentReg` 须取**实际父**域，非新文档默认）。跨文档 adopt 臂（R191/R368/SR
+    // 视图）不传＝回落 `_docEff`（整树移入新文档，父域即新文档域，既有语义零变
+    // 化）；主文档 append 漏斗（刀124 part05 `_appendVariadic` 钩）传容器解析值
+    // ——scoped 容器下显式 null 子保持 null（Document-importNode 嵌套 null 域孙
+    // 面），global 容器（body）下模板 contents null 印产物重域文档默认
+    //（Element-innerHTML「innerHTML on a template with a scoped registry」面）。
+    // https://github.com/whatwg/html/issues/10854
     root = _zwCeUnwrapIdl(root);
     // 刀123（wptfyi-dom s10k148）：门扩 parse-stamp（与 `_zwCeElPinnedNull` 同门形）
     // ——DSR 页面（静态 shadowroot 模板，无 scoped 活性）插入盖印/升级扫描仍可达
@@ -14620,7 +14629,7 @@
         if (_srRec && typeof _srRec === 'object') _walk(_srRec, _myEff, false);
         return;
       }
-    })(root, _docEff, false);
+    })(root, (_rootParentReg !== undefined) ? _rootParentReg : _docEff, false);
   }
   // initialize 共享体（主实例 + 子实例；initRoots 仅子实例传入）。
   // Document root：全局 registry 恒 NotSupportedError（非 scoped registry 不关联文档）；

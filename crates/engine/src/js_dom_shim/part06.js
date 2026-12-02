@@ -10749,7 +10749,15 @@
       // 进入 cloneNode 拷贝分发会因克隆子树 text-ref 插入未打通使响应式二次 render
       // 不落地（e2e_lit_library 实证）。Vue 走 content.cloneNode 直调，不消费本入口。
       // sel 形态视图不带标记，继续走既有拷贝分发（part27 createTestTree 依赖）。
-      if (node.nodeType === 11 && node.__zwTplViewSelfImport) return node;
+      // 刀124（wptfyi-dom s10k149）：早退收窄到非 options 形——lit 消费面
+      // `importNode(content)` 一参（deep 非 object）保持「返回视图本体」；options
+      // 对象形（WPT registries importNode template content 族——{selfOnly:false}/
+      // {customElementRegistry}）走真克隆（t8i 视图 cloneNode → R145 内联真
+      // fragment，克隆件 noBc＋null 槽盖印）→ 刀122b 走查接管域归一＋升级（探针
+      // zz-k124-fb 实证：早退使 dst===src 同 handle，registry/升级全不达——fb1/2/3
+      // 三 F 根因）。spec：importNode 克隆 contents，registry 按 options/源解析。
+      // https://dom.spec.whatwg.org/#dom-document-importnode
+      if (node.nodeType === 11 && node.__zwTplViewSelfImport && typeof deep !== 'object') return node;
       var copy;
       if (typeof node.cloneNode === 'function') copy = node.cloneNode(isDeep);
       else return node;
@@ -10874,12 +10882,38 @@
                 if (_srcReg === undefined) {
                   try { _srcReg = src.customElementRegistry; } catch (_eK122bSg2) { _srcReg = undefined; }
                 }
+                // 刀124（wptfyi-dom s10k149）：期望域从「源 null 才重钉」推广为
+                // 「dst 公共域 ≠ 期望域即重钉」——克隆臂重建产物携全局域伪影
+                //（探针 zz-k124-fb t6 实证：emptyRegistry 域源克隆后被全局重解析
+                // ＋全局升级 proto GlobalSomeElement；期望＝源 emptyRegistry 域保持
+                // 不升级「clone using target's registry if non-null, including when
+                // it's not the global registry」）。期望域：源 null →（'pr' null 印 |
+                // 'fb' eff）；源非 null → 源域保持（spec：克隆 registry 按源/options
+                // 解析，options 仅在源 null 时作 fallback）。幂等：dst 域已对齐
+                //（主文档全局域值恒等）零写入零 delta。
+                // https://github.com/whatwg/html/issues/10854
+                var _k124WantSlot, _k124WantPub;
                 if (_srcReg === null) {
-                  var _k122dDstSlot = (mode === 'pr') ? _ZW_CE_NULL_REG : _k122bEff;
-                  try {
-                    _zwCeElRegSlots.set(dst, _k122dDstSlot);
-                    if (typeof _zwCeRegStampHandleKey === 'function') _zwCeRegStampHandleKey(dst, _k122dDstSlot);
-                  } catch (_eK122bSs) {}
+                  _k124WantSlot = (mode === 'pr') ? _ZW_CE_NULL_REG : _k122bEff;
+                  _k124WantPub = (mode === 'pr') ? null : _k122bEff;
+                } else if (_srcReg != null) {
+                  _k124WantSlot = _srcReg;
+                  _k124WantPub = _srcReg;
+                }
+                if (_k124WantSlot !== undefined) {
+                  var _k124DstNow;
+                  try { _k124DstNow = _zwCeResolveElementRegistry(dst); } catch (_eK124Dn) { _k124DstNow = undefined; }
+                  if (_k124DstNow === undefined) {
+                    try { _k124DstNow = dst.customElementRegistry; } catch (_eK124Dn2) { _k124DstNow = undefined; }
+                  }
+                  var _k124DstPub = (_k124DstNow !== undefined && typeof _zwCeIsRegNullMark === 'function'
+                    && _zwCeIsRegNullMark(_k124DstNow)) ? null : _k124DstNow;
+                  if (_k124DstPub !== _k124WantPub) {
+                    try {
+                      _zwCeElRegSlots.set(dst, _k124WantSlot);
+                      if (typeof _zwCeRegStampHandleKey === 'function') _zwCeRegStampHandleKey(dst, _k124WantSlot);
+                    } catch (_eK122bSs) {}
+                  }
                 }
                 var _dstReg;
                 try { _dstReg = _zwCeResolveElementRegistry(dst); } catch (_eK122bDg) { _dstReg = undefined; }
@@ -10923,6 +10957,20 @@
                   var _isTpl = false;
                   try { _isTpl = String(dst.tagName || '').toUpperCase() === 'TEMPLATE'; } catch (_eK122bT) {}
                   _k122bEl(src, dst, mode);
+                  // 刀124（wptfyi-dom s10k149）：影树走查 descend——DSR 克隆根的
+                  // shadow root（R5433 `_attachShadow` 重建）不在 childNodes 链上，
+                  // 本走查旧形不达（探针 zz-k124-fb fd 实证：cer DSR 宿主克隆
+                  // shadow 内容被全局重解析＋全局升级，null 域粘滞破——「importNode
+                  // should preserve null-ness」根因）。src/dst 双侧 shadowRoot 均在
+                  // （open＋clonable 克隆才双侧非 null）→ 'pr' preserve 配对下行；
+                  // closed SR shadowRoot 读 null 双侧对称跳过，零影响。
+                  // https://github.com/whatwg/html/issues/10854
+                  try {
+                    var _k124ss = src.shadowRoot, _k124ds = dst.shadowRoot;
+                    if (_k124ss && _k124ds && (_k124ss.nodeType | 0) === 11 && (_k124ds.nodeType | 0) === 11) {
+                      _k122bWalk(_k124ss, _k124ds, 'pr');
+                    }
+                  } catch (_eK124sr) {}
                   if (_isTpl) {
                     try {
                       var _sc = src.content, _dc = dst.content;
@@ -13888,7 +13936,7 @@
         Object.setPrototypeOf(_docTarget, globalThis.HTMLDocument.prototype);
       }
     } catch (_eNP) {}
-    globalThis.document = new Proxy(_docTarget, {
+    var _docProxy = new Proxy(_docTarget, {
       get: function (t, prop) {
         // spec https://dom.spec.whatwg.org/#interface-childnode：ChildNode mixin
         //（before/after/replaceWith/remove）挂 Element/CharacterData/DocumentType，
@@ -13900,6 +13948,15 @@
         // 实现真缺席——仅 get 返 undefined 不够，`'remove' in document` 为真时
         // with 的 HasBinding 仍绑定（返回 undefined 也吞裸名）。
         if (prop === 'remove') return undefined;
+        // 刀124（wptfyi-dom s10k149）：主文档 accessor getter 以 proxy 为 receiver
+        // ——get trap `t[prop]` 以 raw target 为 receiver，_zwCeDocGetter 主文档
+        // 身份分支（this === globalThis.document）恒失配落 _zwCeDocDefault(raw)
+        // → null（Document-customElementRegistry.html「customElementRegistry on
+        // a document should return window.customElements by default」1F 根因；
+        // iframe doc 走 own `_zwCERegistry` 槽早退不经本分支，零影响）。窄面：
+        // 仅 customElementRegistry accessor 换 receiver，其余读面零变化。
+        // https://github.com/whatwg/html/issues/10854
+        if (prop === 'customElementRegistry') return Reflect.get(t, prop, _docProxy);
         // https://html.spec.whatwg.org/multipage/#dom-document-nameditem
         // shim 内部探针（`__zw` 前缀命名空间——handle/sel 印记读）不做 named 查找：
         // R262/R350/R351 的 live-range 爬链与身份键读每行数百次触达 document 包装
@@ -13941,6 +13998,7 @@
         return prop in t;
       },
     });
+    globalThis.document = _docProxy;
   })();
   Object.defineProperty(globalThis.document, 'defaultView', {
     get: function() { return globalThis.window; }
@@ -14995,6 +15053,66 @@
           // plain 深条目全支持——与 doctype 对象同款跨 part 引用先例）。
           // https://dom.spec.whatwg.org/#dom-node-isequalnode
           isEqualNode: function (other) { return _zwIsEqualNode(frag, other); },
+          // 刀124（wptfyi-dom s10k149）：ParentNode 方法面——spec DocumentFragment 是
+          // ParentNode（querySelector/querySelectorAll 缺席使语料 registry face 断言
+          // 首查询即 TypeError：Element-innerHTML「createContextualFragment on a range
+          // inside a template/an element with scoped registry」两 F 直接根因）。产物
+          // 为快照域 plain 节点（无 sel/handle，host 查询通道不达）——DFS 子树自匹配：
+          // 纯 tag 形按 localName，其余委托节点自身 matches（缺席/false 从宽，不抛）。
+          // 本面旧版无成员——无既有消费面，新增只翻 F 不触 P。
+          // https://dom.spec.whatwg.org/#parentnode
+          querySelector: function (sel) {
+            var _q = String(sel == null ? '' : sel);
+            var _tag = /^[\w-]+$/.test(_q) ? _q.toLowerCase() : null;
+            var _hit = null;
+            (function _k124QsDfs(n) {
+              if (_hit || !n || typeof n !== 'object') return;
+              var ks = null;
+              try { ks = n.childNodes; } catch (_eK124Qk) { ks = null; }
+              if (!ks || typeof ks.length !== 'number') return;
+              for (var i = 0; i < ks.length; i++) {
+                var c = ks[i];
+                if (!c || (c.nodeType | 0) !== 1) continue;
+                var ok = false;
+                if (_tag != null) {
+                  var ln = '';
+                  try { ln = String(c.localName || c.tagName || '').toLowerCase(); } catch (_eK124Ql) { ln = ''; }
+                  ok = (ln === _tag);
+                } else {
+                  try { ok = !!(typeof c.matches === 'function' && c.matches(_q)); } catch (_eK124Qm) { ok = false; }
+                }
+                if (ok) { _hit = c; return; }
+                _k124QsDfs(c);
+              }
+            })(frag);
+            return _hit;
+          },
+          querySelectorAll: function (sel) {
+            var _q = String(sel == null ? '' : sel);
+            var _tag = /^[\w-]+$/.test(_q) ? _q.toLowerCase() : null;
+            var _out = [];
+            (function _k124QsaDfs(n) {
+              if (!n || typeof n !== 'object') return;
+              var ks = null;
+              try { ks = n.childNodes; } catch (_eK124Qk2) { ks = null; }
+              if (!ks || typeof ks.length !== 'number') return;
+              for (var i = 0; i < ks.length; i++) {
+                var c = ks[i];
+                if (!c || (c.nodeType | 0) !== 1) continue;
+                var ok = false;
+                if (_tag != null) {
+                  var ln = '';
+                  try { ln = String(c.localName || c.tagName || '').toLowerCase(); } catch (_eK124Ql2) { ln = ''; }
+                  ok = (ln === _tag);
+                } else {
+                  try { ok = !!(typeof c.matches === 'function' && c.matches(_q)); } catch (_eK124Qm2) { ok = false; }
+                }
+                if (ok) _out.push(c);
+                _k124QsaDfs(c);
+              }
+            })(frag);
+            return _out;
+          },
         };
         if (typeof __zw_parse_fragment_children === 'function' && typeof _zwMBuildDeepEntry === 'function') {
           try {
@@ -15077,6 +15195,77 @@
           }
           if (typeof globalThis.__zwTtCspDirty === 'function') globalThis.__zwTtCspDirty(); // 返修②：HTML sink 写面后置 enforcement 脏位（注入 meta 同块内生效，013 face）
         } catch (_eCcfK19) {}
+        // 刀124（wptfyi-dom s10k149）：fragment 解析 appropriate registry——产物域
+        // 盖章＋候选升级。ctx 域（whatwg/html#10854，与 part04 innerHTML 刀122d 同
+        // 口径）：TEMPLATE 元素 context → contents owner document（无 BC → null 域，
+        // 产物不升级不落全局印）；其余元素 context → `_zwCeResolveElementRegistry`
+        //（null 印归一 null 域）。产物经主文档快照物化，无显式槽 resolve 落文档默认
+        //＝全局域伪影（探针 zz-k124-fc 实证：scoped div ctx 产物 reg=global 且
+        // WrongNewElement 升级风险面、template ctx reg=global——「createContextual
+        // Fragment on a range inside a template should use null registry / inside an
+        // element with scoped registry should use the scoped registry」两 F 根因）。
+        // scoped 域候选按该 registry 定义升级（`_ceRunCtor`/原型回退，与 importNode
+        // 刀122b `_k122bEl` 同构）；null 域连字符候选 pin HTMLElement.prototype
+        //（未升级候选前置原型）。无 element context（body 回落）不盖章＝既有文档
+        // 默认回落零变化。产品物化路径本不升级（proto HTMLElement 已实证），本走查
+        // 是 scoped 域唯一升级时机。
+        // https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
+        // https://github.com/whatwg/html/issues/10854
+        (function () {
+          var _k124CtxSlot, _k124CtxPub;
+          try {
+            if (element && (element.nodeType | 0) === 1) {
+              var _k124ln = String(element.localName || element.tagName || '').toLowerCase();
+              if (_k124ln === 'template') {
+                _k124CtxSlot = _ZW_CE_NULL_REG; _k124CtxPub = null;
+              } else {
+                var _k124res = (typeof _zwCeResolveElementRegistry === 'function')
+                  ? _zwCeResolveElementRegistry(element) : undefined;
+                if (_k124res === undefined || (typeof _zwCeIsRegNullMark === 'function' && _zwCeIsRegNullMark(_k124res))) {
+                  _k124CtxSlot = _ZW_CE_NULL_REG; _k124CtxPub = null;
+                } else {
+                  _k124CtxSlot = _k124res; _k124CtxPub = _k124res;
+                }
+              }
+            } else {
+              _k124CtxSlot = undefined; _k124CtxPub = undefined;
+            }
+          } catch (_eK124Ce) { _k124CtxSlot = undefined; _k124CtxPub = undefined; }
+          if (_k124CtxSlot === undefined) return;
+          var _k124Dm = function (n) {
+            if (!n || typeof n !== 'object') return;
+            if ((n.nodeType | 0) === 1) {
+              try {
+                _zwCeElRegSlots.set(n, _k124CtxSlot);
+                if (typeof _zwCeRegStampHandleKey === 'function') _zwCeRegStampHandleKey(n, _k124CtxSlot);
+              } catch (_eK124st) {}
+              var _nm = '';
+              try { _nm = String(n.localName || n.tagName || '').toLowerCase(); } catch (_eK124nm2) { _nm = ''; }
+              var _ctor = (_k124CtxPub && typeof _k124CtxPub.get === 'function' && _nm) ? _k124CtxPub.get(_nm) : undefined;
+              if (typeof _ctor === 'function' && typeof _ceRunCtor === 'function') {
+                var _up = false;
+                try { _up = n instanceof _ctor; } catch (_eK124io) { _up = false; }
+                if (!_up) {
+                  try { _ceRunCtor(_ctor, n, true); } catch (_eK124uc) {}
+                  var _up2 = false;
+                  try { _up2 = n instanceof _ctor; } catch (_eK124io2) { _up2 = false; }
+                  if (!_up2) {
+                    try { Object.setPrototypeOf(n, _ctor.prototype); } catch (_eK124fp) {}
+                  }
+                }
+              } else if (_nm.indexOf('-') >= 0 && _nm.indexOf(':') < 0
+                  && globalThis.HTMLElement && globalThis.HTMLElement.prototype) {
+                try { Object.setPrototypeOf(n, globalThis.HTMLElement.prototype); } catch (_eK124pn) {}
+              }
+            }
+            var ks = null;
+            try { ks = n.childNodes; } catch (_eK124kd) { ks = null; }
+            if (ks && typeof ks.length === 'number') {
+              for (var ki = 0; ki < ks.length; ki++) _k124Dm(ks[ki]);
+            }
+          };
+          for (var _k124di = 0; _k124di < frag.childNodes.length; _k124di++) _k124Dm(frag.childNodes[_k124di]);
+        })();
         return frag;
       },
       _indexOf: function (parent, node) {

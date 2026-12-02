@@ -586,3 +586,7 @@ include!("js_dom_bridge_tests/part212_k122e_initialize_clone_transport_pins.rs")
 // DECL_NULL 盖印（null 域语义保持）＋cer-less 克隆根宿主文档默认盖章
 //（initialize no-op 门显式槽可见）常驻回归钉面（面注释见文件头）。
 include!("js_dom_bridge_tests/part213_k123_dsr_clone_transfer_pins.rs");
+// 刀124（wptfyi-dom s10k149）：scoped registries 残面四族收敛（主文档 getter
+// 身份域／importNode options 形真克隆＋期望域重钉＋影树下行／CCF 域盖章＋查询
+// 方法面）常驻回归钉面（面注释见文件头）。
+include!("js_dom_bridge_tests/part214_k124_registries_face_pins.rs");
