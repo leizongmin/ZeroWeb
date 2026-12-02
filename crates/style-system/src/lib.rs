@@ -2003,7 +2003,14 @@ impl StyleSystem {
         // R5320（CSS2 §5.12.1 切片 2 bg 位）：background-color 与元素不同也
         // 存储——bg-only 页（`p:first-line { background: green }`）此前 None
         // → paint 侧无伪样式可取（c25-pseudo-elmnt-000 driving）。
-        (first_line.color != elem_style.color || first_line.background_color != elem_style.background_color)
+        // k242（css-values-5 §tree-counting）：font 位——font-size/font-weight
+        // 差异也存储（gCS 第二参投影读面依赖槽；paint 侧 font 消费仍是 IFC
+        // 分词切片域 FIXME 挂账不变，storage 仅扩 gCS 读面零 paint 行为）。
+        // sibling-function-invalidation ::first-line font 位 driving。
+        (first_line.color != elem_style.color
+            || first_line.background_color != elem_style.background_color
+            || first_line.font_size != elem_style.font_size
+            || first_line.font_weight != elem_style.font_weight)
             .then(|| Box::new(first_line))
     }
 
@@ -2069,7 +2076,13 @@ impl StyleSystem {
         //（pseudo-elements-after-part `::part(mypart)::first-letter { background }`
         // gCS 读形）此前 color-only 门不存。paint 侧 bg 消费自带 Transparent
         // 过滤（first_letter_bg_color filter），透明 bg 误存无行为面。
-        (first_letter.color != elem_style.color || first_letter.background_color != elem_style.background_color)
+        // k242：font 位同 first-line（font-size/font-weight 差异也存储——gCS
+        // 第二参投影读面；paint 消费域不变）。sibling-function-invalidation
+        // ::first-letter font 位 driving。
+        (first_letter.color != elem_style.color
+            || first_letter.background_color != elem_style.background_color
+            || first_letter.font_size != elem_style.font_size
+            || first_letter.font_weight != elem_style.font_weight)
             .then(|| Box::new(first_letter))
     }
 

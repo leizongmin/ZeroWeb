@@ -826,7 +826,20 @@ pub fn resolve_computed_style_with_container(
             v * font_size_context * font_context.parent.map_or(1.0, |metrics| metrics.ic_width)
         }
         LengthValue::Ric(v) if root_ic_units_enabled => v * font_context.root_ic_width.unwrap_or(ROOT_FONT_SIZE),
-        other => resolve_length(other, font_size_context, viewport_width, viewport_height),
+        // k242：font-size 特殊臂同穿 container/sibling——此前走 4 参 resolve_length
+        //（ctx 全 None），Calc 内 tree-counting 叶 0 折叠（sibling-function-
+        // invalidation ::before/::after font-size 位根因）；cq 单位随既有口径。
+        // <https://drafts.csswg.org/css-values-5/#tree-counting>
+        other => resolve_length_with_container(
+            other,
+            font_size_context,
+            viewport_width,
+            viewport_height,
+            None,
+            RootRelativeMetrics::default(),
+            container,
+            sibling,
+        ),
     };
     // https://drafts.csswg.org/css-fonts-5/#descdef-font-face-size-adjust
     // https://drafts.csswg.org/css-fonts-4/#font-size-adjust-prop
@@ -900,7 +913,19 @@ pub fn resolve_computed_style_with_container(
     // `max-height: 4lh` / `4.5lh`，4×32px=128 应非 4×1.2em）。Number 系数 × font-size、
     // Normal 按非 Ahem 常数比 1.164（与 layout text_metrics 同源近似）。
     let used_line_height_px = match &resolved.line_height {
-        LineHeightValue::Length(l) => resolve_length(l, font_size_px, viewport_width, viewport_height),
+        // k242：line-height 长度形同穿 container/sibling（font-size 特殊臂同型漏点
+        // ——Calc 内 tree-counting 叶 0 折叠）。
+        // <https://drafts.csswg.org/css-values-5/#tree-counting>
+        LineHeightValue::Length(l) => resolve_length_with_container(
+            l,
+            font_size_px,
+            viewport_width,
+            viewport_height,
+            None,
+            RootRelativeMetrics::default(),
+            container,
+            sibling,
+        ),
         LineHeightValue::Number(n) => font_size_px * n,
         LineHeightValue::Normal => font_size_px * 1.164,
     };

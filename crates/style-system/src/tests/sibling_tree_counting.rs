@@ -129,3 +129,120 @@ fn computed_resolve_font_weight_sibling_count() {
         "font-weight 应解析 30（sibling-count()=3）"
     );
 }
+
+/// k242：element 路径 font-size 长度族——font-size 特殊臂（em/% 语义 = 父基，
+/// 不走 resolve_length_field）此前调 4 参 `resolve_length`（ctx 全 None），
+/// Calc 内 tree-counting 叶 0 折叠。`#t { font-size: calc(10px *
+/// sibling-index()); }` 第 2 子（共 3）应 20px。
+/// <https://drafts.csswg.org/css-values-5/#tree-counting>
+#[test]
+fn computed_resolve_font_size_sibling_index() {
+    let html = r#"<html><head><style>
+        #t { font-size: calc(10px * sibling-index()); }
+    </style></head><body><div>
+        <div id="rm"></div><div id="t"></div><div></div>
+    </div></body></html>"#;
+    let doc = parse_html(html);
+    let stylesheets = vec![zero_css_parser::Parser::parse_stylesheet(
+        "#t { font-size: calc(10px * sibling-index()); }",
+    )];
+    let mut sys = crate::StyleSystem::new();
+    sys.set_viewport(800.0, 600.0);
+    let styles = sys.compute_styles(&doc, &stylesheets);
+    let t = doc.query_selector(doc.root(), "#t").expect("#t");
+    let s = styles.get(&t).expect("style");
+    assert!(
+        matches!(s.font_size, zero_css_parser::values::LengthValue::Px(v) if (v - 20.0).abs() < 0.01),
+        "font_size 应解析 20px（sibling-index()=2），got {:?}",
+        s.font_size
+    );
+}
+
+/// k242：::before 槽 sibling ctx（伪元素 sibling 位 = originating element，
+/// g19 口径）——页形 sibling-function-invalidation #t3 位：`#t3::before
+/// { content: ""; font-size: calc(10px * sibling-index()); font-weight:
+/// calc(10 * sibling-count()); }`，#t3 为父 div 第 2 个元素子（共 3）→
+/// fontSize 20px / fontWeight 30。
+#[test]
+fn before_pseudo_slot_sibling_font() {
+    let html = r#"<html><head><style>
+        #t3::before { content: ""; font-size: calc(10px * sibling-index()); font-weight: calc(10 * sibling-count()); }
+    </style></head><body><div>
+        <div id="rm3"></div><div id="t3"></div><div></div>
+    </div></body></html>"#;
+    let doc = parse_html(html);
+    let stylesheets = vec![zero_css_parser::Parser::parse_stylesheet(
+        "#t3::before { content: \"\"; font-size: calc(10px * sibling-index()); font-weight: calc(10 * sibling-count()); }",
+    )];
+    let mut sys = crate::StyleSystem::new();
+    sys.set_viewport(800.0, 600.0);
+    let styles = sys.compute_styles(&doc, &stylesheets);
+    let t3 = doc.query_selector(doc.root(), "#t3").expect("#t3");
+    let s = styles.get(&t3).expect("style");
+    let ps = s
+        .before_pseudo
+        .as_deref()
+        .expect("::before 槽应存储（content 命中 String 门）");
+    assert!(
+        matches!(ps.font_size, zero_css_parser::values::LengthValue::Px(v) if (v - 20.0).abs() < 0.01),
+        "::before 槽 font_size 应随宿主 sibling-index()=2 解析 20px，got {:?}",
+        ps.font_size
+    );
+    assert_eq!(
+        ps.font_weight,
+        crate::property::types::FontWeightValue::Absolute(30),
+        "::before 槽 font_weight 应 30（sibling-count()=3）"
+    );
+}
+
+/// k242：::first-letter/::first-line 槽存储门 font 位——此前门仅 color/bg 差异，
+/// font-only 声明不存槽 → gCS 第二参回落宿主（UA 默认 16px）。font_size/
+/// font_weight 差异也存储（k135 bg 位先例同型；paint 消费域不变）。
+#[test]
+fn first_letter_line_pseudo_slot_font_storage() {
+    let html = r#"<html><head><style>
+        #t5::first-letter { font-size: calc(10px * sibling-index()); font-weight: calc(10 * sibling-count()); }
+        #t6::first-line { font-size: calc(10px * sibling-count()); }
+    </style></head><body><div>
+        <div id="rm5"></div><div id="t5">X</div><div>X</div>
+    </div>
+    <div><div id="rm6"></div><div>X</div><div id="t6">X</div><div>X</div></div>
+    </body></html>"#;
+    // t5 页形：父 div 三子（rm5/t5/X div）→ count=3。
+    let doc = parse_html(html);
+    let css = "#t5::first-letter { font-size: calc(10px * sibling-index()); font-weight: calc(10 * sibling-count()); }\n\
+               #t6::first-line { font-size: calc(10px * sibling-count()); }";
+    let stylesheets = vec![zero_css_parser::Parser::parse_stylesheet(css)];
+    let mut sys = crate::StyleSystem::new();
+    sys.set_viewport(800.0, 600.0);
+    let styles = sys.compute_styles(&doc, &stylesheets);
+    // t5：父 div 子序 rm5=1、t5=2、div=3 → sibling-index()=2 → 20px；count=3 → 30。
+    let t5 = doc.query_selector(doc.root(), "#t5").expect("#t5");
+    let s5 = styles.get(&t5).expect("style");
+    let fl = s5
+        .first_letter_pseudo
+        .as_deref()
+        .expect("::first-letter 槽应存储（font_size 差异命中 k242 门）");
+    assert!(
+        matches!(fl.font_size, zero_css_parser::values::LengthValue::Px(v) if (v - 20.0).abs() < 0.01),
+        "::first-letter 槽 font_size 应 20px，got {:?}",
+        fl.font_size
+    );
+    assert_eq!(
+        fl.font_weight,
+        crate::property::types::FontWeightValue::Absolute(30),
+        "::first-letter 槽 font_weight 应 30"
+    );
+    // t6：子序 rm6=1、div=2、t6=3、div=4 → count=4 → 40px。
+    let t6 = doc.query_selector(doc.root(), "#t6").expect("#t6");
+    let s6 = styles.get(&t6).expect("style");
+    let fln = s6
+        .first_line_pseudo
+        .as_deref()
+        .expect("::first-line 槽应存储（font_size 差异命中 k242 门）");
+    assert!(
+        matches!(fln.font_size, zero_css_parser::values::LengthValue::Px(v) if (v - 40.0).abs() < 0.01),
+        "::first-line 槽 font_size 应 40px（sibling-count()=4），got {:?}",
+        fln.font_size
+    );
+}
