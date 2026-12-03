@@ -4317,6 +4317,55 @@ pub fn run_trusted_types_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(St
     )
 }
 
+/// webidl corpus pinned upstream subset（wptfyi-dom 池地图「webidl 语料导入」
+/// 簇；fetch 走 `fetch-webidl-subset.sh` 同 pin sparse 克隆）。平铺叶目录
+/// 显式列举（含 ecmascript-binding 三子叶）；support/ 资产不按案跑。
+pub const WEBIDL_SUBDIRS: &[&str] = &[
+    "webidl",
+    "webidl/ecmascript-binding",
+    "webidl/ecmascript-binding/es-exceptions",
+    "webidl/ecmascript-binding/legacy-platform-object",
+];
+
+/// Run the pinned upstream webidl window subset。`.any.js` window 腿经
+/// [`run_any_js_corpus_subdirs`] 包窗通道；`.window.js` 窗体（5 源，wpt.fyi
+/// 分母 `.window.html` 键）按 net-api `extra_forms` 先例开启。worker 腿
+/// （8 源 dedicatedworker 分母）本刀不接——encoding `worker_variants` 先例
+/// 可抄，挂账。
+pub fn run_webidl_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
+    run_any_js_corpus_subdirs_with_helpers_variants(
+        wpt_root,
+        WEBIDL_SUBDIRS,
+        filter,
+        webidl_case_skipped,
+        &[],
+        CorpusRunOptions {
+            window_forms: true,
+            ..CorpusRunOptions::default()
+        },
+    )
+}
+
+/// webidl pinned subset 运行面筛减规则（fetch 脚本头注释同域，双保险）：
+/// - `webidl/ecmascript-binding/support/`（iframe fixture/helper 资产，不按案跑）
+/// - `allow-shared.https.html`（SecureContext 前提，html-semantics 先例）
+/// - source 含 `<iframe`——current-realm/has-instance 跨 realm iframe 面（按内容
+///   判定，clipboard/fullscreen 先例）
+/// - `constructors.html`——运行时动态建 iframe 装载 support 页（内容判定挡不住，
+///   显式名点）
+fn webidl_case_skipped(relative: &str, source: &str) -> bool {
+    if relative.starts_with("webidl/ecmascript-binding/support") {
+        return true;
+    }
+    if relative == "webidl/ecmascript-binding/allow-shared.https.html" {
+        return true;
+    }
+    if relative == "webidl/ecmascript-binding/constructors.html" {
+        return true;
+    }
+    source.contains("<iframe")
+}
+
 // ── gap-batch1 M3：LIKELY 五面通道（2026-11-06 按甄别池入账）──
 // 池甄别见 evidence/2026-11-06-m0-likely-facet-triage.md；数值门 = 各面干跑
 // 基线 P 数（零回落约束，control plane 预登记规则），storage 引擎缺口全域

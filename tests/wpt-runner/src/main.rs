@@ -724,6 +724,7 @@ fn run_main() {
         "testharness-import-maps" => cmd_testharness_import_maps(&options, filter.as_deref()),
         "testharness-sanitizer-api" => cmd_testharness_sanitizer_api(&options, filter.as_deref()),
         "testharness-trusted-types" => cmd_testharness_trusted_types(&options, filter.as_deref()),
+        "testharness-webidl" => cmd_testharness_webidl(&options, filter.as_deref()),
         "testharness-referrer-policy" => cmd_testharness_referrer_policy(&options, filter.as_deref()),
         "testharness-input-events" => cmd_testharness_input_events(&options, filter.as_deref()),
         "testharness-preload" => cmd_testharness_preload(&options, filter.as_deref()),
@@ -2575,6 +2576,17 @@ fn cmd_testharness_sanitizer_api(options: &CliOptions, filter: Option<&str>) {
 fn cmd_testharness_trusted_types(options: &CliOptions, filter: Option<&str>) {
     run_observers_cmd(options, filter, |wpt_root, filter| {
         testharness::run_trusted_types_cases(wpt_root, filter)
+    });
+}
+
+/// `testharness-webidl` 子命令 — 跑导入的上游 webidl corpus（wptfyi-dom 池
+/// 地图「webidl 语料导入」簇；fetch 走 `fetch-webidl-subset.sh` WPT_REV pin
+/// sparse 克隆，idl_test 的 `/interfaces/webidl.idl` 由 page fetch 静态文件
+/// 通道供源——webgl idlharness 先例）。worker 腿不接（挂账），window 腿 +
+/// `.window.js` 窗体先行。filter 按路径子串透传。
+fn cmd_testharness_webidl(options: &CliOptions, filter: Option<&str>) {
+    run_observers_cmd(options, filter, |wpt_root, filter| {
+        testharness::run_webidl_cases(wpt_root, filter)
     });
 }
 
