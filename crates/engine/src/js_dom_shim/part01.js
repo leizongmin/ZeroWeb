@@ -559,6 +559,9 @@
   // 实例身份单独缓存（_elementTextTrack）。
   var _textTracksCache = {};
   var _elementTextTrack = {};
+  // 刀151：AudioTrackList/VideoTrackList 集合身份缓存（element key → list 对象）——
+  // audioTracks/videoTracks getter same object 面（headless 无媒体解码头 → 恒空表）。
+  var _mediaTrackListCache = {};
   // media-elements M3 扩批 X：由 track 元素构造/取回关联 TextTrack 实例（`track.track`
   // get trap 与 textTracks 集合同步共用工厂——spec「associated text track」，same object
   // 身份经 _elementTextTrack 以元素 key 缓存）。mode：default 属性存在 → 'showing'，

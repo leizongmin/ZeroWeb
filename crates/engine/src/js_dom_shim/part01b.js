@@ -7,11 +7,18 @@
   // https://html.spec.whatwg.org/multipage/media.html#dom-audio
   function HTMLAudioElement() { throw new TypeError('Illegal constructor'); }
   globalThis.HTMLAudioElement = globalThis.HTMLAudioElement || HTMLAudioElement;
-  HTMLMediaElement.NETWORK_EMPTY = 0; HTMLMediaElement.NETWORK_IDLE = 1;
-  HTMLMediaElement.NETWORK_LOADING = 2; HTMLMediaElement.NETWORK_NO_SOURCE = 3;
-  HTMLMediaElement.HAVE_NOTHING = 0; HTMLMediaElement.HAVE_METADATA = 1;
-  HTMLMediaElement.HAVE_CURRENT_DATA = 2; HTMLMediaElement.HAVE_FUTURE_DATA = 3;
-  HTMLMediaElement.HAVE_ENOUGH_DATA = 4;
+  // 刀151：WebIDL 常量锁形双挂（接口对象＋接口原型对象两处 own——{writable:false,
+  // enumerable:true, configurable:false}）。旧纯赋值 writable:true 且缺原型侧：
+  // part17 k122 常量分支见 ctor own 属性即早退（既有形跳过），原型 9 常量恒缺、
+  // 夹具 assert_inherits 27F＋interface object 可写性 9F＋prototype missing 9F。
+  // https://webidl.spec.whatwg.org/#es-constants
+  var _k151Consts = { NETWORK_EMPTY: 0, NETWORK_IDLE: 1, NETWORK_LOADING: 2, NETWORK_NO_SOURCE: 3,
+    HAVE_NOTHING: 0, HAVE_METADATA: 1, HAVE_CURRENT_DATA: 2, HAVE_FUTURE_DATA: 3, HAVE_ENOUGH_DATA: 4 };
+  Object.keys(_k151Consts).forEach(function (cn) {
+    var cdesc = { value: _k151Consts[cn], writable: false, enumerable: true, configurable: false };
+    Object.defineProperty(HTMLMediaElement, cn, cdesc);
+    Object.defineProperty(HTMLMediaElement.prototype, cn, cdesc);
+  });
   globalThis.HTMLMediaElement = globalThis.HTMLMediaElement || HTMLMediaElement;
   // media-elements M3 扩批 LVI：HTMLMediaElement.prototype.preservesPitch accessor
   //（spec dom-media-preservespitch——纯 IDL 属性，无内容属性；getter 缺省 true）。WPT

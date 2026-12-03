@@ -30832,7 +30832,14 @@
         }
       };
       node.load = function () { _dmMs._zwSettled = false; _dmSettle(); };
-      node.canPlayType = function (_type) { return ''; };
+      node.canPlayType = function (_type) {
+        // 刀151：req=1 arity 门（`_zwMEl` 挂载路径——selector trap 臂同门；k150
+        // 双臂同门配方）。
+        if (arguments.length < 1) {
+          throw new TypeError("Failed to execute 'canPlayType' on 'HTMLMediaElement': 1 argument required, but only 0 present.");
+        }
+        return '';
+      };
       Object.defineProperty(node, 'paused', {
         get: function () { return !_dmMs.playing; },
         configurable: true,
@@ -40844,6 +40851,11 @@ return e;
             'audio/mp4': { audio: ['aac', 'mp4a.40.2'], video: [] }
           };
           return function (type) {
+            // 刀151：WebIDL 参数转换先于算法体（req=1——0 参 TypeError；idlharness
+            // too-few 断言 video/audio/Audio 三夹具此前静默返 '' 全红）。k150 同配方。
+            if (arguments.length < 1) {
+              throw new TypeError("Failed to execute 'canPlayType' on 'HTMLMediaElement': 1 argument required, but only 0 present.");
+            }
             var _t = String(type == null ? '' : type);
             // 容器名 = 分号前的媒体类型段（trim；大小写不敏感——MIME 语义）。
             var _semi = _t.indexOf(';');
@@ -40897,9 +40909,27 @@ return e;
         // 手动段在后——spec text-tracks-in-media-elements；track-node-add-remove /
         // track-texttracks 断言面）。
         // https://html.spec.whatwg.org/multipage/media.html#dom-media-addtexttrack
-        if ((prop === 'textTracks' || prop === 'addTextTrack') &&
+        if ((prop === 'textTracks' || prop === 'addTextTrack' || prop === 'audioTracks' || prop === 'videoTracks') &&
             (_zwTagFast(sel, handle) === 'AUDIO' || _zwTagFast(sel, handle) === 'VIDEO')) {
           var _ttKey = key;
+          // 刀151：audioTracks/videoTracks（spec dom-media-audiotracks/videotracks——
+          // HTMLMediaElement 可空轨道表属性；headless 无媒体解码头 → 恒空表。idlharness
+          // assert_in_array(typeof, ["object","function"]) 断言面——此前 undefined 全红；
+          // same object 经 _mediaTrackListCache 元素 key 缓存）。AudioTrackList/
+          // VideoTrackList 接口对象＋原型由 part18 k123 机既有铸造（EventTarget 链）。
+          if (prop === 'audioTracks' || prop === 'videoTracks') {
+            var _mtlIf = (prop === 'audioTracks') ? 'AudioTrackList' : 'VideoTrackList';
+            var _mtlEntry = _mediaTrackListCache[_ttKey] || (_mediaTrackListCache[_ttKey] = {});
+            if (!_mtlEntry[prop]) {
+              try {
+                var _mtlCtor = globalThis[_mtlIf];
+                _mtlEntry[prop] = (typeof _mtlCtor === 'function' && _mtlCtor.prototype)
+                  ? Object.create(_mtlCtor.prototype)
+                  : {};
+              } catch (_eK151Mtl) { _mtlEntry[prop] = {}; }
+            }
+            return _mtlEntry[prop];
+          }
           var _ttEntry = _textTracksCache[_ttKey] || (_textTracksCache[_ttKey] = { tracks: [], list: null, manual: [] });
           if (prop === 'textTracks') {
             // 扩批 X：track 子树序段 + 手动段全量重排（list 身份不变）。
