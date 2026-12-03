@@ -435,22 +435,38 @@
           cur += cc;
         }
         args.push(cur);
+        // none 恒等参（css-values-4 §funcdef-clamp none 语义＋css-color-4
+        // §missing：min()/max() 与 clamp() 的**裸 none 实参**为恒等元——min/max
+        // 忽略该参、clamp 仅 MIN/MAX 位省界；VAL 位 none／`-none`／和与嵌套
+        // 函数内 none 非恒等位 → 普通表达式求值 NaN 拒）。驱动: css-values
+        // clamp-color-computed（clamp(none, 30, 33) 族应解析）/
+        // clamp-color-invalid（clamp(10, none, 20) 应拒）。
+        // <https://drafts.csswg.org/css-values-4/#funcdef-clamp>
         var vals = [];
         for (var j = 0; j < args.length; j++) {
+          if (args[j].trim().toLowerCase() === 'none') { vals.push(null); continue; }
           var ev = _zwCCEval(args[j]);
           if (ev !== ev) return NaN;
           vals.push(ev);
         }
-        var pct = vals[0].pct;
-        for (var k = 1; k < vals.length; k++) if (vals[k].pct !== pct || vals[k].ang !== vals[0].ang) return NaN;
-        var pick = vals[0];
+        var ty = null;
+        for (var k = 0; k < vals.length; k++) {
+          if (vals[k] === null) continue;
+          if (ty === null) { ty = vals[k]; continue; }
+          if (vals[k].pct !== ty.pct || vals[k].ang !== ty.ang) return NaN;
+        }
+        if (ty === null) return NaN; // 全 none 实参恒等空集 fail-closed（语料未钉）
+        var pick = ty;
         if (fname === 'min') {
-          for (var k2 = 1; k2 < vals.length; k2++) if (vals[k2].v < pick.v) pick = vals[k2];
+          for (var k2 = 0; k2 < vals.length; k2++) if (vals[k2] !== null && vals[k2].v < pick.v) pick = vals[k2];
         } else if (fname === 'max') {
-          for (var k3 = 1; k3 < vals.length; k3++) if (vals[k3].v > pick.v) pick = vals[k3];
+          for (var k3 = 0; k3 < vals.length; k3++) if (vals[k3] !== null && vals[k3].v > pick.v) pick = vals[k3];
         } else {
-          // clamp(min, val, max)
-          pick = { v: Math.min(Math.max(vals[1].v, vals[0].v), vals[2].v), pct: pct };
+          // clamp(min, val, max)：VAL 位 none 非法；MIN/MAX 位 none 省界。
+          if (vals.length !== 3 || vals[1] === null) return NaN;
+          var lo = vals[0] === null ? -Infinity : vals[0].v;
+          var hi = vals[2] === null ? Infinity : vals[2].v;
+          pick = { v: Math.min(Math.max(vals[1].v, lo), hi), pct: ty.pct };
         }
         return pick;
       }
@@ -2690,6 +2706,81 @@
     return true;
   }
 
+  // 刀 K254（css-values-4 §funcdef-clamp＋§calc，css-color-4 §serializing）：
+  // plain（非 from 相对形）色函数含**裸 math 函数分量**（clamp/min/max/abs/
+  // sign/progress 等函数形起头；calc() 包裹形既有管线可解析，不在刀面）声明
+  // 面：裸 math 分量逐个 _zwCCEval 求值折具体值（none 恒等规则由 _zwCCEval
+  // 承担）→ 重建 concrete modern 形走既有管线 parse/resolve/序列化（declared
+  // 面即折叠，gCS 读面零改动——`rgb(clamp(10, 20, 30) 0 0)` → `rgb(20, 0, 0)`）。
+  // 任一求值 NaN／重建解析失败 → null 拒（写门丢弃＋CSS.supports 前置钩
+  // false 同源——`rgb(clamp(10, none, 20) 0 0)` none 在 VAL 位、`-none`、
+  // progress(none…) 等非法形在此拒）。legacy 逗号形（depth-0 逗号）、relative
+  // 形、无裸 math 分量形 → undefined 交既有臂/基座零漂移。
+  // FIXME(legacy-math): legacy 逗号语法 math 分量形未建模（语料未钉）。
+  // FIXME(bg-color-math): background-color 同形未接（前置钩 prop 门在 part06）。
+  // <https://drafts.csswg.org/css-values-4/#funcdef-clamp>
+  function _zwCCDeclPlainMath(core) {
+    var m = /^(rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color)\(([\s\S]*)\)$/i.exec(core);
+    if (!m) return undefined;
+    if (_zwCCTryRelative(m[2])) return undefined;
+    var inner = m[2];
+    var d0 = 0;
+    for (var i0 = 0; i0 < inner.length; i0++) {
+      var c0 = inner.charAt(i0);
+      if (c0 === '(') d0++;
+      else if (c0 === ')') d0 = d0 > 0 ? d0 - 1 : 0;
+      else if (c0 === ',' && d0 === 0) return undefined;
+    }
+    var mod = _zwCCSplitModern(inner);
+    var fnL = m[1].toLowerCase();
+    if (fnL === 'color' && mod.comps && mod.comps.length) {
+      mod = { comps: mod.comps.slice(1), alpha: mod.alpha }; // 首 token 空间名非分量
+    }
+    if (!mod.comps || mod.comps.length !== 3) return undefined;
+    var fnRe = /^[a-zA-Z][a-zA-Z0-9-]*\(/;
+    var touched = false;
+    var numTxt = function (v) {
+      if (v !== v || v === Infinity || v === -Infinity) return null;
+      if (Number.isInteger(v)) return String(v);
+      var s = v.toFixed(10).replace(/0+$/, '').replace(/\.$/, '');
+      return s === '' || s === '-' ? null : s;
+    };
+    var rebuild = [];
+    for (var j = 0; j < mod.comps.length; j++) {
+      var st = String(mod.comps[j]).trim();
+      if (fnRe.test(st) && !/^calc\(/i.test(st)) {
+        var ev = _zwCCEval(st);
+        if (ev !== ev) return null;
+        var tx = numTxt(ev.v);
+        if (tx === null) return null;
+        rebuild.push(tx + (ev.pct ? '%' : ev.ang ? 'deg' : ''));
+        touched = true;
+      } else rebuild.push(st);
+    }
+    var alphaT = mod.alpha != null ? String(mod.alpha).trim() : null;
+    if (alphaT != null && fnRe.test(alphaT) && !/^calc\(/i.test(alphaT)) {
+      var ev2 = _zwCCEval(alphaT);
+      if (ev2 !== ev2) return null;
+      var tx2 = numTxt(ev2.v);
+      if (tx2 === null) return null;
+      alphaT = tx2 + (ev2.pct ? '%' : '');
+      touched = true;
+    }
+    if (!touched) return undefined;
+    var text2 = fnL + '(' + rebuild.join(' ') + (mod.alpha != null ? ' / ' + alphaT : '') + ')';
+    var ast;
+    try { ast = _zwCCParseColorValue(text2); } catch (_ePM1) { return null; }
+    if (!ast) return null;
+    var rv;
+    try { rv = _zwCCResolve(ast, null, 0); } catch (_ePM2) { return null; }
+    if (!rv) return null;
+    var out2;
+    try { out2 = _zwCCSerialResolve(rv); } catch (_ePM3) { return null; }
+    if (!out2) return null;
+    return out2;
+  }
+  // ZW-K254-COLORMATH-FACE
+
   // relative 色函数声明面。返规范串 | null（语法无效，拒）| undefined（非
   // 相对形，交基座）。
   function _zwCCDeclRelative(core) {
@@ -3005,6 +3096,7 @@
       if (fnL === 'rgb' || fnL === 'rgba' || fnL === 'hsl' || fnL === 'hsla' || fnL === 'hwb'
         || fnL === 'lab' || fnL === 'lch' || fnL === 'oklab' || fnL === 'oklch' || fnL === 'color') {
         out = _zwCCDeclRelative(t);
+        if (out === undefined) out = _zwCCDeclPlainMath(t); // K254 plain math 分量臂
       } else if (fnL === 'color-mix') {
         out = _zwCCDeclMix(t);
       } else if (fnL === 'contrast-color') {
