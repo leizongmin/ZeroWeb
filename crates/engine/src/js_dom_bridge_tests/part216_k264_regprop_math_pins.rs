@@ -82,6 +82,11 @@ fn test_k264_strict_lane_custom_property() {
 #[cfg(feature = "script-runtime")]
 #[test]
 fn test_k264_supports_custom_property() {
+    // `--` 空名保留（css-variables-1 §2 custom-property：dashed-ident 除
+    // `--` 本身 reserved——WPT variable-empty-name-reserved
+    // `assert_false(CSS.supports("--", "initial"))` 锚定；k264b P2F 收口）。
+    assert!(!rp::supports_declaration("--", "initial"));
+    assert!(!rp::supports_declaration("--", "10px"));
     // 未注册：任意有效 declaration-value 真；括号失衡亦真（css-variables-1
     // 值面 permissive——upstream register-property-syntax-parsing
     // `assert_valid("*", "unmatched opening bracket is valid :(")` 同锚）。

@@ -396,6 +396,14 @@ fn contains_env_function(s: &str) -> bool {
 /// <https://drafts.css-houdini.org/css-properties-values-api-1/#the-syntax-descriptor>
 #[cfg(feature = "script-runtime")]
 pub(crate) fn supports_declaration(prop: &str, val: &str) -> bool {
+    // `--` 空名为保留名：custom property 名＝dashed-ident，恰 `--`（空名）
+    // 保留——名字面拒收先于值文法。
+    // <https://drafts.csswg.org/css-variables-1/#custom-property>
+    // WPT css-variables variable-empty-name-reserved
+    // `assert_false(CSS.supports("--", "initial"))` 锚定（k264b P2F 收口）。
+    if prop == "--" {
+        return false;
+    }
     let v = val.trim();
     if v.is_empty() || !valid_declaration_value(v) {
         return false;
