@@ -17,7 +17,7 @@
 3. **导出接线**：`local_export_bindings` 同缺 → 体首导出 getter 缺失。
 4. **deferred 提升**：函数提升判定同缺。
 
-修法：四处 declaration 清单一并补 `async function `（tc39 [ExportDeclaration:HoistableDeclaration](https://tc39.es/ecma262/#prod-ExportDeclaration) 含 AsyncFunctionDeclaration）；`transform_export` 新增 async function 臂只发裸声明（接线由体首 getter 承担）。commit `8df9906cc`（es_module.rs +64/−3，fetch-sanitizer-tt-subset.sh +14/−1）。
+修法：四处 declaration 清单一并补 `async function `（tc39 [ExportDeclaration:HoistableDeclaration](https://tc39.es/ecma262/#prod-ExportDeclaration) 含 AsyncFunctionDeclaration）；`transform_export` 新增 async function 臂只发裸声明（接线由体首 getter 承担）。commit `a46240936`（es_module.rs +64/−3，fetch-sanitizer-tt-subset.sh +14/−1；发射号 `8df9906cc`，rebase 并入上游 `0f02ee039` 重放号变）。
 
 **语料闭包**：`event-handler-attributes.mjs` 按接口暴露条件 fetch `/interfaces/html.idl`、encrypted-media.idl（`HTMLMediaElement` in self）、svg-animations.idl（`SVGAnimationElement` in self）；后两 idl 从 pin sparse 补拉（fetch 脚本入清单+MISSING 报错）。缺文件 → regexp match null → promise_setup 拒绝 → 0 tests。
 
