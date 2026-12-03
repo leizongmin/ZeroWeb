@@ -3190,7 +3190,7 @@ fn test_location_reflects_pushstate_replacestate_r3005() {
     sandbox
         .execute(
             "history.replaceState({ p: 3 }, '', '/c'); globalThis.__pRep = location.pathname; globalThis.__sRep = history.state.p;\
-             history.pushState({ p: 9 }); globalThis.__pNoUrl = location.pathname;\
+             history.pushState({ p: 9 }, ''); globalThis.__pNoUrl = location.pathname;\
              globalThis.__href1 = location.href;",
         )
         .unwrap();
@@ -3200,7 +3200,7 @@ fn test_location_reflects_pushstate_replacestate_r3005() {
     assert_eq!(sandbox.execute("globalThis.__pBack").unwrap().value, "/a", "back() 后 location.pathname=/a");
     assert_eq!(sandbox.execute("globalThis.__pRep").unwrap().value, "/c", "replaceState('/c') 后 location.pathname=/c（替换当前 entry URL）");
     assert_eq!(sandbox.execute("globalThis.__sRep").unwrap().value, "3", "replaceState state.p=3");
-    assert_eq!(sandbox.execute("globalThis.__pNoUrl").unwrap().value, "/c", "pushState 无 url 不改 location（保持 /c）");
+    assert_eq!(sandbox.execute("globalThis.__pNoUrl").unwrap().value, "/c", "pushState 空串 url 不改 location（保持 /c——M2-S3 ①空串≡当前文档 URL；刀144 arity 钉面更新：单参调用形 spec 非法 req=2，Chrome 同抛）");
     assert_eq!(sandbox.execute("globalThis.__href1").unwrap().value, "https://example.com/c", "location.href 绝对 URL");
 }
 

@@ -8201,6 +8201,10 @@
     return out + '</' + qname + '>';
   }
   globalThis.XMLSerializer.prototype.serializeToString = function (node) {
+    // 刀144：req arity 门（node required——0 参旧形静默返空串）。
+    if (arguments.length < 1) {
+      throw new TypeError("Failed to execute 'serializeToString' on 'XMLSerializer': 1 argument required, but only 0 present.");
+    }
     if (node == null) return '';
     if (node.nodeType === 2) return ''; // Attr → 空串（spec）
     var st = { pm: new Map(), idx: 1, xmlMime: false };
@@ -9361,6 +9365,11 @@
     // SecurityError DOMException。M2-S4B：先同步派 navigate（'push'，WPT navigate-history-pushState
     // navigationType 断言）——preventDefault 则中止（无 entry 无 CCE）；intercept → handler 生命周期。
     pushState: function (state, _unused, url) {
+      // 刀144：req arity 门（state/title 均 required——0 参旧形静默推进真实
+      // entry 副作用，too-few 断言期望 TypeError）。
+      if (arguments.length < 2) {
+        throw new TypeError("Failed to execute 'pushState' on 'History': 2 arguments required, but only 0 present.");
+      }
       // M2-S4P：速率限制前置（spec——超限静默 no-op，不派 navigate 无 entry）。
       if (!_histRateAllow()) return;
       var oldHref = globalThis.location.href;
@@ -9393,6 +9402,10 @@
     // M2-S4：Navigation API replace 面（保 key 新 id + 旧 entry detach + 'replace' 同步派）。
     // M2-S4B：navigate 'replace' 先行（WPT navigate-history-replaceState），防中止/拦截同 pushState。
     replaceState: function (state, _unused, url) {
+      // 刀144：req arity 门（同 pushState）。
+      if (arguments.length < 2) {
+        throw new TypeError("Failed to execute 'replaceState' on 'History': 2 arguments required, but only 0 present.");
+      }
       // M2-S4P：速率限制前置（同 pushState——push/replace 共享同一窗）。
       if (!_histRateAllow()) return;
       var oldHref = globalThis.location.href;
@@ -11242,12 +11255,20 @@
       return String(u.href);
     };
     globalThis.Navigator.prototype.registerProtocolHandler = function (scheme, url, _title) {
+      // 刀144：req arity 门（scheme/url 均 required）。
+      if (arguments.length < 2) {
+        throw new TypeError("Failed to execute 'registerProtocolHandler' on 'Navigator': 2 arguments required, but only 0 present.");
+      }
       var href = globalThis.__zwPHandlerValidate(scheme, url, 'registerProtocolHandler');
       globalThis.__zwPHandlerRegistry[String(scheme).replace(/[A-Z]/g, function (c) {
         return String.fromCharCode(c.charCodeAt(0) + 32);
       })] = href;
     };
     globalThis.Navigator.prototype.unregisterProtocolHandler = function (scheme, url) {
+      // 刀144：req arity 门（同 registerProtocolHandler）。
+      if (arguments.length < 2) {
+        throw new TypeError("Failed to execute 'unregisterProtocolHandler' on 'Navigator': 2 arguments required, but only 0 present.");
+      }
       var href = globalThis.__zwPHandlerValidate(scheme, url, 'unregisterProtocolHandler');
       var key = String(scheme).replace(/[A-Z]/g, function (c) {
         return String.fromCharCode(c.charCodeAt(0) + 32);

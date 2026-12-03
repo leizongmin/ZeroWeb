@@ -2120,6 +2120,11 @@
           // 实证）。
           // https://wicg.github.io/sanitizer-api/ #dom-element-sethtmlunsafe
           return function (value, options) {
+            // 刀144：req arity 门（idlharness too-few 面——proxy trap fn 影蔽
+            // k123 stub 自带门，须源面补；双域＝元素/ShadowRoot 容器 proxy 同 trap）。
+            if (arguments.length < 1) {
+              throw new TypeError("Failed to execute 'setHTMLUnsafe' on 'Element': 1 argument required, but only 0 present.");
+            }
             // 刀③b②（trusted-types）：setHTMLUnsafe sink（spec
             // #dom-element-sethtmlunsafe——(TrustedHTML or DOMString)，sink 名
             // "Element setHTMLUnsafe"/"ShadowRoot setHTMLUnsafe"（容器 handle 经
@@ -2152,6 +2157,10 @@
           // script 类容器 context check）。
           // https://wicg.github.io/sanitizer-api/ #dom-element-sethtml
           return function (value, options) {
+            // 刀144：req arity 门（同 setHTMLUnsafe trap 影蔽路径）。
+            if (arguments.length < 1) {
+              throw new TypeError("Failed to execute 'setHTML' on 'Element': 1 argument required, but only 0 present.");
+            }
             globalThis.__zwSanSetHtml(sel, handle, null, value, options, true);
           };
         }
@@ -13632,6 +13641,11 @@
         //    重指同源；nextSibling 按 position 取插入位后继，host apply 前定位稳定）。
         if (prop === 'insertAdjacentHTML') {
           return function(position, text) {
+            // 刀144：req arity 门（proxy trap fn 影蔽原型门——createElement 夹具
+            // 属性访问恒经本臂，0 参旧形走 position 归一落 SyntaxError）。
+            if (arguments.length < 2) {
+              throw new TypeError("Failed to execute 'insertAdjacentHTML' on 'Element': 2 arguments required, but only 0 present.");
+            }
             // 刀③b②（trusted-types）：insertAdjacentHTML sink（spec
             // #the-insertadjacenthtml-method 步骤 1——compliantString 先于
             // position/context 判定，sink "Element insertAdjacentHTML"；语料同名页

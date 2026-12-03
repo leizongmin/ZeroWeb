@@ -12931,6 +12931,11 @@
   // trap 世界 proxy 走 part04:12752 特判先于原型，本臂零可达。
   // https://w3c.github.io/dom/#dom-element-insertadjacenthtml
   _zwDefProtoMethod(globalThis.Element.prototype, 'insertAdjacentHTML', function (position, text) {
+    // 刀144：req arity 门（position/text 均 required——0 参走 position 归一落
+    // SyntaxError DOMException，too-few 断言期望 TypeError）。
+    if (arguments.length < 2) {
+      throw new TypeError("Failed to execute 'insertAdjacentHTML' on 'Element': 2 arguments required, but only 0 present.");
+    }
     var node = this;
     if (typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()
         && typeof globalThis.__zwTtSinkValue === 'function'
