@@ -286,3 +286,61 @@ fn p112_bulk_matches_gcs_under_css_animation() {
         "批量记录 visibility == gCS（consult 双 None 一致；记录流不缺动画元素）"
     );
 }
+
+/// part112 ws/tt 段位 parity 钉（pr311 TV-3 后续任务）：批量记录流 5 段契约
+/// （sel\x1fdisplay\x1fvisibility\x1fwhite-space\x1ftext-transform——engine 侧
+/// `innertext_bulk_styles_doc` 刀94/95 融合 5 段扩展、shim part01.js
+/// `_segs.length>=5` 门）+ white-space/text-transform 段 == 逐元素 gCS（同
+/// gcs_consult 闭包同 serialize 函数，computed_style.rs 发射端注释）。此前钉面
+/// 仅触 nth(1)/nth(2)（display/visibility），ws/tt 错位只能靠 WPT innertext
+/// 套件歧视——本钉补单元面：①5 段长度契约（段数漂移即整记录被 shim 门丢弃，
+/// 显式断言给出精确信息）；②级联显式值 parity（pre/uppercase、nowrap/
+/// lowercase）；③继承消费值 parity（子元素无自身值继承父值——computed 含
+/// 继承，两通道同源端值）。white-space/text-transform 不可动画 ⇒ consult
+/// 有效臂仅 inline override 与级联端值（发射端注释），动画 consult 镜像面
+/// 已由 display/visibility 四测承重，不在此重复。
+#[test]
+fn p112_bulk_ws_tt_segments_match_gcs() {
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let mut sandbox = p112_sandbox(
+        "https://wpt.test/g2b/innertext-bulk-wstt.html",
+        "<html><head><style>\
+         #p1{white-space:pre;text-transform:uppercase}\
+         #p2{white-space:nowrap;text-transform:lowercase}\
+         </style></head><body>\
+         <p id=\"p1\">Aa Bb</p>\
+         <div id=\"p2\"><span id=\"c1\">Cc Dd</span></div>\
+         </body></html>",
+    );
+    let out = sandbox
+        .execute(
+            "function seg(id){\
+               var el = document.getElementById(id);\
+               var gcs = getComputedStyle(el);\
+               var bulk = __zw_innertext_styles(document.body.__zwSelector || '');\
+               var rec = bulk.split('|').map(function(r){return r.split('\\u001f');}).find(function(f){return f[0] === el.__zwSelector;});\
+               return {ws: gcs.whiteSpace, tt: gcs.textTransform, n: rec ? rec.length : 0, s3: rec ? rec[3] : null, s4: rec ? rec[4] : null};\
+             }\
+             JSON.stringify({p1: seg('p1'), p2: seg('p2'), c1: seg('c1')})",
+        )
+        .unwrap()
+        .value;
+    let parsed: serde_json::Value = serde_json::from_str(&out).expect("json");
+    for key in ["p1", "p2", "c1"] {
+        let seg = &parsed[key];
+        assert_eq!(seg["n"], serde_json::json!(5), "{key}：批量记录恰 5 段（engine 5 段扩展在册＋shim _segs.length>=5 门放行）");
+        assert_eq!(seg["s3"], seg["ws"], "{key}：批量 white-space 段（hit[3]）== 逐元素 gCS.whiteSpace");
+        assert_eq!(seg["s4"], seg["tt"], "{key}：批量 text-transform 段（hit[4]）== 逐元素 gCS.textTransform");
+    }
+    assert_eq!(parsed["p1"]["s3"], serde_json::json!("pre"), "级联显式值：#p1 white-space=pre");
+    assert_eq!(parsed["p1"]["s4"], serde_json::json!("uppercase"), "级联显式值：#p1 text-transform=uppercase");
+    assert_eq!(parsed["p2"]["s3"], serde_json::json!("nowrap"), "级联显式值：#p2 white-space=nowrap");
+    assert_eq!(
+        parsed["c1"]["s3"], parsed["p2"]["s3"],
+        "继承消费：#c1 无自身值批量段继承 #p2 nowrap（computed 含继承，两通道同源端值）"
+    );
+    assert_eq!(
+        parsed["c1"]["s4"], parsed["p2"]["s4"],
+        "继承消费：#c1 批量 text-transform 段继承 #p2 lowercase"
+    );
+}
