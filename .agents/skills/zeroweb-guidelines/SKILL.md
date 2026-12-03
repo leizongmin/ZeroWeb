@@ -11,7 +11,7 @@ description: 从 docs/learnings 提炼 ZeroWeb 工程不变式。在本仓编写
 
 - 触发后整个编码任务期间持续生效，不因多轮对话或任务切换遗忘；仅当用户明确说「跳过准则」时暂停，恢复编码后自动重新生效。
 - 动代码前按改动选择主题，CR 时对照触碰到的条目；先核对适用条件，不把局部经验扩展为无条件禁令。
-- **权衡**：这些不变式倾向谨慎而非速度。小改动不必全量过 40 条，自行判断。
+- **权衡**：这些不变式倾向谨慎而非速度。小改动不必全量过 46 条，自行判断。
 - 本 skill 是领域层，叠加在 AGENTS.md 编码准则 / `lei-code-guidelines`（行为层）之上，不复述其行为规则。
 
 | 改动入口 | 必读条目 |
@@ -20,7 +20,7 @@ description: 从 docs/learnings 提炼 ZeroWeb 工程不变式。在本仓编写
 | 字体 / shaping / 缓存 | #3–5、#8；性能改动加 #11 |
 | 绘制 / 合成 / 帧复用 | #6–8、#12–14、#17、#36 |
 | 布局 / 后处理 pass | #18、#29、#34、#36 |
-| IPC / 同步脚本 / 宿主桥 | #12–15、#24–25、#30、#32、#40、#45 |
+| IPC / 同步脚本 / 宿主桥 | #12–15、#24–25、#30、#32、#40、#45、#46 |
 | 存储 / 并发缓存 | #16、#19、#22、#38 |
 | 性能 / 测试工具 | #9–11、#17–20、#23、#27–28、#31、#33、#35、#37、#39、#42、#44；shim 循环加 #26 |
 
@@ -287,3 +287,9 @@ WPT 插值族 harness 把 expected 串 setProperty 到参考元素再静态 gCS 
 bridge 测试惯序是 `execute(generate_js_dom_shim())` 先于 `register_dom_callbacks`（200+ 测试文件），宿主回调挂载发生在每次 `execute` 开头——shim 装载/首建窗全局没有宿主回调。给 shim 新增任何「miss 落兜底/启发式全链后写 dict 存档」型缓存前必须先问：装载窗首算的值会不会被存档？随后的纯 Rust 注册序（无 apply 无 drain、epoch 指纹不翻）清不清章？两者皆然就必须加宿主在场门（`typeof __zw_get_tag === 'function'` 才写），否则启发式兜底值（id-only sel 恒 DIV 一类）首算即入缓存并存活到期末，症状伪装成宿主侧缺陷：宿主直调全对、绿树单文件覆盖永不绿——毒是缓存机器与装载惯序的乘积，混合树归因判别力有限，先做计算窗/时序判别。在场门生产序恒真、缓存语义零变化，注册后首读 miss 自愈真值；payload 灌注型缓存（宿主缺席拿不到 payload 天然无毒）与仅宿主臂写入的表不在此列。
 
 依据：[shim 装载窗宿主缺席 × 新增缓存机器＝伪真值钉死](../../../docs/learnings/bugs/2026-12/2026-12-03-shim-load-window-host-absent-cache-poison.md)。本条是形制约束、无验证成本，不属于信任边界/防数据丢失，也不是可在原型阶段放宽的验证类——任何阶段默认生效。
+
+### 46. 共享 realm 原型上挂带 per-instance 状态的成员必须 receiver-keyed——闭包捕获只对挂载那一刻的实例正确
+
+worker 五族等接口的成员挂载运行在共享 realm：所有实例共用同一 prototype 对象，成员闭包捕获「mount 时那个实例」的 wctx 会被下一次挂载覆盖，先建实例的一切 bare 读（`self`、定时器序号、错误槽、location）经原型 getter 全部劫持到最新构造者——单 worker 页永不触发（探针全绿），破坏只在嵌套/先后多实例页显形，症状伪装成中继 pending。规则：per-instance 状态一律挂载时落接收者可见的隐藏槽（`_k<刀>*` 前缀不与 idl 成员名冲突），成员 getter/setter/op 先品牌门（`this` 非实例恒抛）再按 receiver 解析状态，闭包捕获值只兜底 `this` 缺席/装箱形；`self` getter 直接 `return this`，`with(self)` 编译体 `.call()` 同样传接收者。共享对象（原型、跨实例注册表、单例 host 对象）+ per-instance 状态＝必须运行时从 `this` 解析；同类必复现面：MessagePort/BroadcastChannel 通道族挂载、Worker.prototype 共享复用（R3089 族）。本条是形制约束、无验证成本，不属于信任边界/防数据丢失，也不是可在原型阶段放宽的验证类——任何阶段默认生效。
+
+依据：[共享 realm 原型成员挂载必须 receiver-keyed，闭包捕获即 misroute](../../../docs/learnings/patterns/2026-12/2026-12-03-shared-realm-proto-members-receiver-keyed.md)。
