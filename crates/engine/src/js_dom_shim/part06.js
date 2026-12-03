@@ -24629,7 +24629,6 @@
   // 600（已开始加载）→ 空集合。
   // https://html.spec.whatwg.org/multipage/media.html#dom-media-seekable
   globalThis.__zwMediaSeekableRanges = function (ms, key) {
-    var _idxErr = function () { throw new (globalThis.DOMException || Error)('IndexSizeError', 'IndexSizeError'); };
     var _ready = (ms && (ms.readyState | 0)) >= 1;
     var _dur = null;
     if (ms && ms.bridgeOn && ms.bridgeSrc && typeof globalThis.__zwVideoBridge === 'object') {
@@ -24649,25 +24648,11 @@
       } catch (_eSktSt) {}
     }
     if (!_ready || _dur == null || !(_dur > 0)) {
-      // k123-B2: 实例身份链接（k123 新建 TimeRanges 接口对象激活 proper-type
-      // instanceof 强断言面；own 成员供给，stub 原型不劫持读路径）。
-      var _trEmpty = { length: 0, start: _idxErr, end: _idxErr };
-      try {
-        var _trE = (typeof globalThis.TimeRanges === 'function') && globalThis.TimeRanges.prototype;
-        if (_trE) Object.setPrototypeOf(_trEmpty, _trE);
-      } catch (_eTrE) {}
-      return _trEmpty;
+      // k123-B2: 实例身份链接（TimeRanges 原型链接＋length/start/end accessor 由
+      // 共享工厂 _zwMakeTimeRangesInst 装——刀142 own 字面量面移除）。
+      return globalThis._zwMakeTimeRangesInst([]);
     }
-    var _trOne = {
-      length: 1,
-      start: function (i) { if (typeof i !== 'number' || i < 0 || i >= 1) _idxErr(); return 0; },
-      end: function (i) { if (typeof i !== 'number' || i < 0 || i >= 1) _idxErr(); return _dur; },
-    };
-    try {
-      var _trO = (typeof globalThis.TimeRanges === 'function') && globalThis.TimeRanges.prototype;
-      if (_trO) Object.setPrototypeOf(_trOne, _trO);
-    } catch (_eTrO) {}
-    return _trOne;
+    return globalThis._zwMakeTimeRangesInst([[0, _dur]]);
   };
   globalThis.__zw_commit_resource_element_state = function (tag, absUrl, outcome, width, height, durationMs) {
     try {

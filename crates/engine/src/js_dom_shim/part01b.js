@@ -54,7 +54,75 @@
   MediaError.MEDIA_ERR_DECODE = 3; MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED = 4;
   MediaError.prototype.MEDIA_ERR_ABORTED = 1; MediaError.prototype.MEDIA_ERR_NETWORK = 2;
   MediaError.prototype.MEDIA_ERR_DECODE = 3; MediaError.prototype.MEDIA_ERR_SRC_NOT_SUPPORTED = 4;
+  // 刀142：code/message readonly attr 原型化（k136 MessageEvent 同型——工厂 own
+  // writable 影蔽 assert_inherits「found on object」红面；实例槽 `_zwMe*` 供值，原型
+  // getter-only accessor（readonly 无 set——do_interface_attribute_asserts 面）＋
+  // 'get X' 名牌＋wrong-this 抛 TypeError。本 part 装载期原型已存在，装即落位；
+  // part18 k123 对已有成员跳过（k141 定谳）。
+  (function () {
+    var _meNames = ['code', 'message'];
+    for (var _meI = 0; _meI < _meNames.length; _meI++) {
+      (function (_nm) {
+        var _slot = '_zwMe' + _nm.charAt(0).toUpperCase() + _nm.slice(1);
+        var _g = function () {
+          if (this == null || typeof this !== 'object' || this[_slot] === undefined) {
+            throw new TypeError('Illegal invocation');
+          }
+          return this[_slot];
+        };
+        try { Object.defineProperty(_g, 'name', { value: 'get ' + _nm, configurable: true }); } catch (_e142mg) {}
+        Object.defineProperty(MediaError.prototype, _nm, { get: _g, set: undefined, enumerable: true, configurable: true });
+      }(_meNames[_meI]));
+    }
+  })();
   globalThis.MediaError = globalThis.MediaError || MediaError;
+  // 刀142：TimeRanges 实例共享工厂＋接口原型 accessor（seekable/buffered/played 三
+  // 工厂点 own 字面量挂载 own 影蔽红面 5 测——length proper-type＋start/end
+  // proper-type/too-few 双测）。ranges＝[startSec, endSec] 对数组；实例 `_zwTrRanges`
+  // 槽供值，原型 getter-only length＋start/end op（req arity 1 门——too-few 0 参
+  // TypeError；越界/非数值 IndexSizeError 语义保——既有调用面零变化）。接口对象由
+  // part18 k123 建——装须页面期（首次工厂调用）幂等，真 accessor 可配置覆盖 stub。
+  globalThis._zwInstallTimeRangesProto = function () {
+    var _p = (typeof globalThis.TimeRanges === 'function') && globalThis.TimeRanges.prototype;
+    if (!_p || _p._zwTrAccessors) return;
+    var _lenGet = function () {
+      if (this == null || typeof this !== 'object' || !this._zwTrRanges) {
+        throw new TypeError('Illegal invocation');
+      }
+      return this._zwTrRanges.length;
+    };
+    try { Object.defineProperty(_lenGet, 'name', { value: 'get length', configurable: true }); } catch (_e142tlg) {}
+    Object.defineProperty(_p, 'length', { get: _lenGet, set: undefined, enumerable: true, configurable: true });
+    var _trOp = function (nm, end_) {
+      var _fn = function (i) {
+        if (arguments.length < 1) {
+          throw new TypeError("Failed to execute '" + nm + "' on 'TimeRanges': 1 argument required, but only 0 present.");
+        }
+        if (this == null || typeof this !== 'object' || !this._zwTrRanges) {
+          throw new TypeError('Illegal invocation');
+        }
+        var _r = this._zwTrRanges;
+        if (typeof i !== 'number' || i < 0 || i >= _r.length) {
+          throw new (globalThis.DOMException || Error)('IndexSizeError', 'IndexSizeError');
+        }
+        return end_ ? _r[i][1] : _r[i][0];
+      };
+      try { Object.defineProperty(_fn, 'name', { value: nm, configurable: true }); } catch (_e142tro) {}
+      return _fn;
+    };
+    Object.defineProperty(_p, 'start', { value: _trOp('start', false), writable: true, enumerable: true, configurable: true });
+    Object.defineProperty(_p, 'end', { value: _trOp('end', true), writable: true, enumerable: true, configurable: true });
+    Object.defineProperty(_p, '_zwTrAccessors', { value: true, configurable: true });
+  };
+  globalThis._zwMakeTimeRangesInst = function (ranges) {
+    var _inst = { _zwTrRanges: ranges || [] };
+    globalThis._zwInstallTimeRangesProto();
+    try {
+      var _trP = (typeof globalThis.TimeRanges === 'function') && globalThis.TimeRanges.prototype;
+      if (_trP) Object.setPrototypeOf(_inst, _trP);
+    } catch (_eTrI) {}
+    return _inst;
+  };
   // media-elements M3：TextTrack 家族最小接口面——构造器均 Illegal constructor（spec：
   // TextTrack/TextTrackCueList/TextTrackList 由元素 API 产出，脚本不可直接 new；
   // TextTrackCue 历史构造器 r7742 移除——new 亦 TypeError，historical 用例断言面）。
@@ -184,21 +252,223 @@
   };
   // 兼容名（内部调用点）。
   globalThis._zwCueEnsureEventTarget = globalThis._zwEnsureEventTarget;
-  // on* 事件处理器 accessor 工厂（初值 null；赋 undefined → null——TextTrackCue-onenter
-  // 「assigning undefined」断言面）。挂实例（per-target 表避免污染 prototype）。
+  // 刀142：on* 事件处理器原型 accessor（初值 null；赋 undefined/null → null——
+  // TextTrackCue-onenter「assigning undefined」断言面同源语义）。原 own 挂载
+  //（_zwDefineTargetOnHandler）致 assert_inherits own 影蔽红面（TextTrack oncuechange
+  // ＋TextTrackList onaddtrack/onremovetrack），升接口原型：per-target 内表
+  // `_onHandlerProps` 供值，getter/setter 经 this 键存取——派发面
+  // _zwEnsureEventTarget 读 target['on'+type] 走原型 getter 同径。
   var _onHandlerProps = {}; // target -> { type: fn|null }
-  globalThis._zwDefineTargetOnHandler = function (target, type) {
-    _onHandlerProps[target] = _onHandlerProps[target] || {};
-    Object.defineProperty(target, 'on' + type, {
-      get: function () {
-        var v = _onHandlerProps[target] ? _onHandlerProps[target][type] : null;
-        return (v == null) ? null : v;
-      },
-      set: function (v) {
-        _onHandlerProps[target][type] = (v == null || v === undefined) ? null : v;
-      },
-      configurable: true,
+  globalThis._zwInstallProtoOnHandler = function (proto, type) {
+    if (!proto) return;
+    var _hName = 'on' + type;
+    // 可配置覆盖落位（运行时装须盖过 part18 k123 stub——k141 定谳；幂等由调用方
+    // installer 旗标保证，不靠 descriptor 探测）。
+    var _hGet = function () {
+      var m = _onHandlerProps[this];
+      return (m && m[type] != null) ? m[type] : null;
+    };
+    var _hSet = function (v) {
+      _onHandlerProps[this] = _onHandlerProps[this] || {};
+      _onHandlerProps[this][type] = (v == null || v === undefined) ? null : v;
+    };
+    try { Object.defineProperty(_hGet, 'name', { value: 'get ' + _hName, configurable: true }); } catch (_e142hg) {}
+    try { Object.defineProperty(_hSet, 'name', { value: 'set ' + _hName, configurable: true }); } catch (_e142hs) {}
+    Object.defineProperty(proto, _hName, { get: _hGet, set: _hSet, enumerable: true, configurable: true });
+  };
+  // 刀142：TextTrackCueList getCueById op 原型化（own 挂载 own 影蔽红面——proper-type
+  // ＋too-few 双测）。经 `this._zwHolder` 槽读真数组（工厂 _zwWrapCueListHolder 挂）；
+  // req arity 1 门（too-few 0 参 TypeError 面）＋品牌门（wrong-this 抛 TypeError）。
+  globalThis._zwInstallCueListProto = function () {
+    var _p = (typeof globalThis.TextTrackCueList === 'function') && globalThis.TextTrackCueList.prototype;
+    if (!_p || _p._zwClAccessors) return;
+    var _gcbi = function getCueById (id) {
+      if (this == null || typeof this !== 'object' || !this._zwHolder) {
+        throw new TypeError('Illegal invocation');
+      }
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'getCueById' on 'TextTrackCueList': 1 argument required, but only 0 present.");
+      }
+      var s = String(id);
+      // spec getCueById：id 空串恒 null（'If id is the empty string, return null'）。
+      if (s === '') return null;
+      var arr = this._zwHolder.arr;
+      for (var j = 0; j < arr.length; j++) {
+        if (arr[j] && arr[j].id === s) return arr[j];
+      }
+      return null;
+    };
+    Object.defineProperty(_p, 'getCueById', { value: _gcbi, writable: true, enumerable: true, configurable: true });
+    Object.defineProperty(_p, '_zwClAccessors', { value: true, configurable: true });
+  };
+  // 刀142：TextTrackList getTrackById op＋onaddtrack/onremovetrack handler 原型化
+  //（own 挂载 own 影蔽红面 4 测）。getTrackById 经 `this._zwHolder` 槽读真数组＋
+  // req arity 1 门；on* 经 _zwInstallProtoOnHandler。幂等装（工厂页面期运行）。
+  globalThis._zwInstallTextTrackListProto = function () {
+    var _p = (typeof globalThis.TextTrackList === 'function') && globalThis.TextTrackList.prototype;
+    if (!_p || _p._zwTtlAccessors) return;
+    var _gtbi = function getTrackById (id) {
+      if (this == null || typeof this !== 'object' || !this._zwHolder) {
+        throw new TypeError('Illegal invocation');
+      }
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'getTrackById' on 'TextTrackList': 1 argument required, but only 0 present.");
+      }
+      var arr = this._zwHolder.arr;
+      for (var j = 0; j < arr.length; j++) {
+        if (arr[j] && arr[j].id === String(id)) return arr[j];
+      }
+      return null;
+    };
+    Object.defineProperty(_p, 'getTrackById', { value: _gtbi, writable: true, enumerable: true, configurable: true });
+    globalThis._zwInstallProtoOnHandler(_p, 'addtrack');
+    globalThis._zwInstallProtoOnHandler(_p, 'removetrack');
+    Object.defineProperty(_p, '_zwTtlAccessors', { value: true, configurable: true });
+  };
+  // 刀142：TextTrack 接口成员原型化（k141 C2D／k136 MessageEvent 同型——工厂 own
+  // 挂载 assert_inherits own 影蔽红面 12 测：kind/label/language/id/mode/cues/
+  // activeCues/addCue/removeCue/oncuechange）。状态经 `this._zwTT` 槽供值（工厂建）；
+  // readonly 面 getter-only（kind/id/cues/activeCues——k123 表 typed 2 同型），
+  // readwrite 面带 set（mode/oncuechange——typed 1）；op 名牌具名函数表达式＋
+  // req arity 1 门（addCue/removeCue too-few 面）。幂等装。
+  globalThis._zwInstallTextTrackProto = function () {
+    var _p = (typeof globalThis.TextTrack === 'function') && globalThis.TextTrack.prototype;
+    if (!_p || _p._zwTTAccessors) return;
+    var _ttSlot = function (t) {
+      if (t == null || typeof t !== 'object' || !t._zwTT) {
+        throw new TypeError('Illegal invocation');
+      }
+      return t._zwTT;
+    };
+    var _zwTtRO = function (_nm, _rd) {
+      var _g = function () {
+        var s = _ttSlot(this);
+        return _rd ? _rd(s, this) : s[_nm];
+      };
+      try { Object.defineProperty(_g, 'name', { value: 'get ' + _nm, configurable: true }); } catch (_e142tg) {}
+      Object.defineProperty(_p, _nm, { get: _g, set: undefined, enumerable: true, configurable: true });
+    };
+    _zwTtRO('kind');
+    // label/language：关联 track 元素时实时反射 attr（getter 读元素 label/srclang——
+    // track 元素 attr 同步面）；addTextTrack 产物读槽固定初值。
+    _zwTtRO('label', function (s, t) {
+      var oe = t._zwOwnerEl;
+      if (oe) {
+        try {
+          var v = oe.getAttribute ? oe.getAttribute('label') : null;
+          return (v == null) ? '' : String(v);
+        } catch (_e142lb) { return ''; }
+      }
+      return String(s.label == null ? '' : s.label);
     });
+    _zwTtRO('language', function (s, t) {
+      var oe = t._zwOwnerEl;
+      if (oe) {
+        try {
+          var v = oe.getAttribute ? oe.getAttribute('srclang') : null;
+          return (v == null) ? '' : String(v);
+        } catch (_e142lg) { return ''; }
+      }
+      return String(s.language == null ? '' : s.language);
+    });
+    _zwTtRO('id');
+    // cues：disabled → null（spec）；否则重建排序视图（same list 对象）。
+    _zwTtRO('cues', function (s) {
+      if (s.mode === 'disabled' || !s.cuesGate()) return null;
+      globalThis._zwTextTrackRebuildCueList(s.cuesHolder, s.cueArr);
+      return s.cuesList;
+    });
+    // activeCues：**仅 mode gate**（disabled → null）——与 cues 的 readiness gate 非
+    // 对称（spec dom-texttrack-activecues；headless 近似——**仅播放中**（playing）取
+    // currentTime ∈ [start, end) 的 cue，非播放中恒空列表）。
+    _zwTtRO('activeCues', function (s, t) {
+      if (s.mode === 'disabled') return null;
+      var _now = null;
+      try {
+        var _me = s.mediaEl || t._zwOwnerEl;
+        var _ms = (typeof _mediaState !== 'undefined') && _me ? _mediaState[typeof _elKey === 'function' ? _elKey(_me.__zwSelector, _me.__zwHandle) : ''] : null;
+        if (_ms && (_ms.playing || _ms._zwMediaTimeKnown)) _now = Number(_ms.currentTime) || 0;
+      } catch (_eAc) {}
+      var _act = [];
+      if (_now != null) {
+        for (var i = 0; i < s.cueArr.length; i++) {
+          var c = s.cueArr[i];
+          if (c._zwStartTime <= _now && _now < c._zwEndTime) _act.push(c);
+        }
+      }
+      globalThis._zwTextTrackRebuildCueList(s.activeHolder, _act);
+      return s.activeList;
+    });
+    // mode：readwrite（枚举归一 setter——invalid/undefined 原样转 String 不命中三值
+    // → 保留旧值）＋same-object cues/activeCues 失效面；mode 有效值变更 → 所属
+    // TextTrackList 异步广播 change；disabled → hidden/showing 启动 track URL 处理。
+    var _mGet = function () { return _ttSlot(this).mode; };
+    var _mSet = function (v) {
+      var s = _ttSlot(this);
+      var str = String(v == null ? 'null' : v);
+      if (str !== 'disabled' && str !== 'hidden' && str !== 'showing') return; // invalid → 保留
+      var _wasDisabled = (s.mode === 'disabled');
+      var _prevMode = s.mode;
+      s.mode = str;
+      if (_prevMode !== str && this._zwOwnerList
+          && typeof globalThis._zwFireTracksChanged === 'function') {
+        globalThis._zwFireTracksChanged(this._zwOwnerList);
+      }
+      if (_wasDisabled && str !== 'disabled' && this._zwOwnerEl
+          && typeof globalThis._zwTrackScheduleLoad === 'function') {
+        try {
+          // mode gate bypass——本路径就是 spec 的「mode 变更启动加载」入口（**handle
+          // 恒传 null**——静态 HTML wrapper 的 handle 不在 mutations attr registry，
+          // sel 路径走宿主 HTML 快照）。
+          globalThis._zwTrackScheduleLoad(this._zwOwnerEl.__zwSelector || null, null);
+        } catch (_eModeT) {}
+      }
+    };
+    try { Object.defineProperty(_mGet, 'name', { value: 'get mode', configurable: true }); } catch (_e142mgn) {}
+    try { Object.defineProperty(_mSet, 'name', { value: 'set mode', configurable: true }); } catch (_e142msn) {}
+    Object.defineProperty(_p, 'mode', { get: _mGet, set: _mSet, enumerable: true, configurable: true });
+    globalThis._zwInstallProtoOnHandler(_p, 'cuechange');
+    // addCue：cue 已关联其它 track → 先从旧 track 移除（'adding a cue to two different
+    // tracks'）；已在本 track → no-op（'a track twice'）。
+    // https://w3c.github.io/webvtt/#dom-texttrack-addcue
+    var _addCue = function addCue (cue) {
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'addCue' on 'TextTrack': 1 argument required, but only 0 present.");
+      }
+      var s = _ttSlot(this);
+      if (!cue || typeof cue !== 'object') return;
+      if (cue._zwTrack === this) return;
+      if (cue._zwTrack && typeof cue._zwTrack.removeCue === 'function') {
+        try { cue._zwTrack.removeCue(cue); } catch (_eAo) {}
+      }
+      cue._zwTrack = this;
+      cue._zwAddOrder = ++s.addSeq;
+      s.cueArr.push(cue);
+      globalThis._zwCueEnsureEventTarget(cue);
+      // 即时同步已暴露的 list 对象（getter.html 断言 `var cues = t1.cues` 持旧引用，
+      // addCue 后 cues[0] 立即可见）。
+      globalThis._zwTextTrackRebuildCueList(s.cuesHolder, s.cueArr);
+    };
+    // removeCue：不在本 track → NotFoundError（removeCue NOT_FOUND_ERR 断言面）。
+    var _removeCue = function removeCue (cue) {
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'removeCue' on 'TextTrack': 1 argument required, but only 0 present.");
+      }
+      var s = _ttSlot(this);
+      var idx = -1;
+      for (var i = 0; i < s.cueArr.length; i++) { if (s.cueArr[i] === cue) { idx = i; break; } }
+      if (idx < 0) {
+        throw new (globalThis.DOMException || Error)(
+          'Failed to execute removeCue on TextTrack: The given cue is not listed in the textTrackList.',
+          'NotFoundError');
+      }
+      s.cueArr.splice(idx, 1);
+      if (cue._zwTrack === this) cue._zwTrack = null;
+      globalThis._zwTextTrackRebuildCueList(s.cuesHolder, s.cueArr);
+    };
+    Object.defineProperty(_p, 'addCue', { value: _addCue, writable: true, enumerable: true, configurable: true });
+    Object.defineProperty(_p, 'removeCue', { value: _removeCue, writable: true, enumerable: true, configurable: true });
+    Object.defineProperty(_p, '_zwTTAccessors', { value: true, configurable: true });
   };
   // VTTCue.prototype IDL accessor（startTime/endTime/text/id/pauseOnExit/track + onenter/onexit）。
   Object.defineProperty(VTTCue.prototype, 'startTime', {
@@ -573,15 +843,10 @@
         };
       };
     }
-    holder.target.getCueById = function (id) {
-      var s = String(id);
-      // spec getCueById：id 空串恒 null（'If id is the empty string, return null'）。
-      if (s === '') return null;
-      for (var j = 0; j < holder.arr.length; j++) {
-        if (holder.arr[j] && holder.arr[j].id === s) return holder.arr[j];
-      }
-      return null;
-    };
+    // 刀142：holder 反挂 target（原型 getCueById 经 `this._zwHolder` 槽读真数组——
+    // own 挂载 own 影蔽面移除）；接口原型 accessor 幂等装。
+    holder.target._zwHolder = holder;
+    globalThis._zwInstallCueListProto();
     return globalThis._zwMakeIndexedListProxy(holder, globalThis.TextTrackCueList);
   };
   // M3 扩批 X：第 5/6 参——id 反射关联 track 元素的 id 内容属性（readonly）；
@@ -591,13 +856,10 @@
   globalThis._zwMakeTextTrack = function (kind, label, language, mode, id, ownerEl, mediaEl) {
     var track = Object.create(globalThis.TextTrack.prototype);
     var _cueArr = [];
-    var _addOrderSeq = 0; // per-track cue 添加序（tie 排序用——后加者在前）
     var _cuesHolder = { arr: [], target: globalThis._zwMakeTextTrackCueList() };
     var _activeHolder = { arr: [], target: globalThis._zwMakeTextTrackCueList() };
     var _cuesList = globalThis._zwWrapCueListHolder(_cuesHolder);
     var _activeList = globalThis._zwWrapCueListHolder(_activeHolder);
-    var _ttMode = String(mode || 'disabled');
-    var _ttId = String(id == null ? '' : id);
     // M3 扩批 XII：cues 可用性 gate（track 元素产物）——track 资源未 settle 时
     // cues 恒 null（spec：cue list 由 parent media element 加载循环启动，启动前不可用；
     // cues「default attribute」断言面）。settle 由 _zwTrackScheduleLoad（data:/普通 URL
@@ -630,137 +892,29 @@
     // HTMLTrackElement（上游 track-active-cues 监听 trackElement.oncuechange 断言面；
     // HTMLTrackElement 与其 TextTrack 的事件转发面）。
     track._zwOwnerEl = ownerEl || null;
-    track.kind = String(kind);
-    globalThis._zwOwnDef(track, 'kind', String(kind)); // k124b：宿主原型 readonly accessor 赋值丢弃兜底
-    // label/language：关联元素时实时反射（getter 读 attr——track.label='baz' /
-    // removeAttribute('label') 同步面）；addTextTrack 产物固定初值。
-    Object.defineProperty(track, 'label', {
-      get: function () { return ownerEl ? _readAttr('label') : String(label == null ? '' : label); },
-      set: function (v) { label = String(v == null ? '' : v); },
-      configurable: true,
-    });
-    Object.defineProperty(track, 'language', {
-      get: function () { return ownerEl ? _readAttr('srclang') : String(language == null ? '' : language); },
-      set: function (v) { language = String(v == null ? '' : v); },
-      configurable: true,
-    });
-    // mode：枚举归一 setter（invalid/undefined 原样转 String 不命中三值 → 保留旧值；
-    // {toString:...} 经 String() 转换命中）+ same-object cues/activeCues 失效面。
-    Object.defineProperty(track, 'mode', {
-      get: function () { return _ttMode; },
-      set: function (v) {
-        var s = String(v == null ? 'null' : v);
-        if (s !== 'disabled' && s !== 'hidden' && s !== 'showing') return; // invalid → 保留
-        // M3 扩批 XV：mode 从 disabled 变更为 hidden/showing → 触发 track URL 处理
-        //（spec text track mode setter——「若 track 关联 track 元素且未加载，则启动
-        // track URL 处理」；timings-hour/magic-header/header-checks 经
-        // enableAllTextTracks 把非 default track 转 hidden 后 onload 断言面）。
-        var _wasDisabled = (_ttMode === 'disabled');
-        var _prevMode = _ttMode;
-        _ttMode = s;
-        // M3 扩批 XXI：mode **有效值变更** → 所属 TextTrackList 异步广播 change
-        //（反向链 _zwOwnerList 由集合同步/addTextTrack 回填；同值 setter 不派——
-        // track-change-event 断言单次派发面）。
-        if (_prevMode !== s && track._zwOwnerList
-            && typeof globalThis._zwFireTracksChanged === 'function') {
-          globalThis._zwFireTracksChanged(track._zwOwnerList);
-        }
-        if (_wasDisabled && s !== 'disabled' && ownerEl
-            && typeof globalThis._zwTrackScheduleLoad === 'function') {
-          try {
-            // mode gate bypass——本路径就是 spec 的「mode 变更启动加载」入口（绕过
-            // _zwScheduleChildTrackLoads 的 default 属性过滤）。**handle 恒传 null**：
-            // 静态 HTML wrapper 的 handle 不在 mutations attr registry（__zw_get_attr_handle
-            // 只读同步脚本写入），传 handle 会使 src 读空 → 误 error settle；sel 路径
-            // 走宿主 HTML 快照（静态/动态 attr 均真值）。
-            globalThis._zwTrackScheduleLoad(ownerEl.__zwSelector || null, null);
-          } catch (_eModeT) {}
-        }
-      },
-      configurable: true,
-    });
-    Object.defineProperty(track, 'id', {
-      get: function () { return _ttId; },
-      set: function () {},
-      configurable: true,
-    });
-    // cues：disabled → null（spec）；否则重建排序视图（same list 对象）。
-    Object.defineProperty(track, 'cues', {
-      get: function () {
-        if (_ttMode === 'disabled' || !_cuesGate()) return null;
-        globalThis._zwTextTrackRebuildCueList(_cuesHolder, _cueArr);
-        return _cuesList;
-      },
-      set: function () {},
-      configurable: true,
-    });
-    // activeCues：**仅 mode gate**（disabled → null）——与 cues 的 readiness gate 非对称
-    //（spec dom-texttrack-activecues「return null if the text track's mode is the text
-    // track disabled mode」；activeCues 断言面：track 资源未 settle 时亦非 null——
-    // detached video 上 t2.mode='showing' 后 activeCues 即列表）。headless 近似——
-    // **仅播放中**（playing）取 currentTime ∈ [start, end) 的 cue，非播放中恒空列表
-    //（activeCues 断言面：未播放 addCue 后 length 0；playing 后 length 1）。
-    Object.defineProperty(track, 'activeCues', {
-      get: function () {
-        if (_ttMode === 'disabled') return null;
-        var _now = null;
-        try {
-          var _me = mediaEl || ownerEl;
-          var _ms = (typeof _mediaState !== 'undefined') && _me ? _mediaState[typeof _elKey === 'function' ? _elKey(_me.__zwSelector, _me.__zwHandle) : ''] : null;
-          // M3 扩批（fixture-mounted 切片 2）：时刻有效性 gate——playing（播放推进中）
-          // 或**已建立媒体时刻**（seek 落点/播放钟推进过——march hook / seek sync 置
-          // _zwMediaTimeKnown）时按当前时刻取；否则空列表（video loading 断言面——
-          // 从未推进的元素无 active 时刻概念）。
-          if (_ms && (_ms.playing || _ms._zwMediaTimeKnown)) _now = Number(_ms.currentTime) || 0;
-        } catch (_eAc) {}
-        var _act = [];
-        if (_now != null) {
-          for (var i = 0; i < _cueArr.length; i++) {
-            var c = _cueArr[i];
-            if (c._zwStartTime <= _now && _now < c._zwEndTime) _act.push(c);
-          }
-        }
-        globalThis._zwTextTrackRebuildCueList(_activeHolder, _act);
-        return _activeList;
-      },
-      set: function () {},
-      configurable: true,
-    });
-    // addCue：cue 已关联其它 track → 先从旧 track 移除（'adding a cue to two different
-    // tracks' 断言 c1.track === t2）；已在本 track → no-op（'a track twice'）。
-    // https://w3c.github.io/webvtt/#dom-texttrack-addcue
-    track.addCue = function (cue) {
-      if (!cue || typeof cue !== 'object') return;
-      if (cue._zwTrack === track) return;
-      if (cue._zwTrack && typeof cue._zwTrack.removeCue === 'function') {
-        try { cue._zwTrack.removeCue(cue); } catch (_eAo) {}
-      }
-      cue._zwTrack = track;
-      cue._zwAddOrder = ++_addOrderSeq;
-      _cueArr.push(cue);
-      globalThis._zwCueEnsureEventTarget(cue);
-      // M3 扩批 XII：即时同步已暴露的 list 对象（getter.html 断言 `var cues = t1.cues`
-      // 持旧引用，addCue 后 cues[0] 立即可见）。
-      globalThis._zwTextTrackRebuildCueList(_cuesHolder, _cueArr);
+    // 刀142：IDL 成员全量下放接口原型（_zwInstallTextTrackProto——own 挂载
+    // assert_inherits own 影蔽红面），实例只建 `_zwTT` 槽供值（原型 accessor this
+    // 槽读）；`_zwCueArrInternal` 即槽内数组本体（闭包共享引用——march 钩子实时可见）。
+    track._zwTT = {
+      kind: String(kind),
+      label: String(label == null ? '' : label),
+      language: String(language == null ? '' : language),
+      mode: String(mode || 'disabled'),
+      id: String(id == null ? '' : id),
+      cueArr: _cueArr,
+      cuesHolder: _cuesHolder,
+      cuesList: _cuesList,
+      activeHolder: _activeHolder,
+      activeList: _activeList,
+      mediaEl: mediaEl,
+      cuesGate: _cuesGate,
+      addSeq: 0, // per-track cue 添加序（tie 排序用——后加者在前）
     };
-    // removeCue：不在本 track → NotFoundError（removeCue NOT_FOUND_ERR 断言面）。
     // M3 扩批（fixture-mounted 播放切片）：time-marches-on 推进面——实例上暴露内部
-    // cue 数组引用（闭包数组本体，addCue/removeCue/_zwClearCues 实时可见）+ per-track
+    // cue 数组引用（数组本体，addCue/removeCue/_zwClearCues 实时可见）+ per-track
     // active 状态表。全局钩子 _zwMediaTimeMarchesOn 消费。
     track._zwCueArrInternal = _cueArr;
     track._zwMarchState = [];
-    track.removeCue = function (cue) {
-      var idx = -1;
-      for (var i = 0; i < _cueArr.length; i++) { if (_cueArr[i] === cue) { idx = i; break; } }
-      if (idx < 0) {
-        throw new (globalThis.DOMException || Error)(
-          'Failed to execute removeCue on TextTrack: The given cue is not listed in the textTrackList.',
-          'NotFoundError');
-      }
-      _cueArr.splice(idx, 1);
-      if (cue._zwTrack === track) cue._zwTrack = null;
-      globalThis._zwTextTrackRebuildCueList(_cuesHolder, _cueArr);
-    };
     // M3 扩批 XIII：track URL 变更 → cue list 清空（spec「track URL 变更」处理——
     // src-clear-cues 断言面；宿主 _zwTrackScheduleLoad 重调度时调用）。
     track._zwClearCues = function () {
@@ -770,9 +924,9 @@
       _cueArr.length = 0;
       globalThis._zwTextTrackRebuildCueList(_cuesHolder, _cueArr);
     };
-    // EventTarget 面（oncuechange 断言面——on* 初值 null + 身份断言需 accessor）。
+    // EventTarget 面（oncuechange 断言面——初值 null 断言经原型 handler accessor）。
     globalThis._zwEnsureEventTarget(track);
-    globalThis._zwDefineTargetOnHandler(track, 'cuechange');
+    globalThis._zwInstallTextTrackProto();
     // M3 扩批 XII：cue 排序失效钩子——cue.startTime setter 修改后即时重排已暴露的
     // cues 列表（cues「changing order」断言面）。
     track._zwInvalidateCues = function () {
@@ -795,16 +949,11 @@
     // 索引 own-property 镜像（assert_array_equals hasOwnProperty 断言面）。
     globalThis._zwSyncListHolder(holder);
     list.item = function (i) { i = Number(i) | 0; return (i >= 0 && i < holder.arr.length) ? holder.arr[i] : null; };
-    list.getTrackById = function (id) {
-      for (var j = 0; j < holder.arr.length; j++) {
-        if (holder.arr[j] && holder.arr[j].id === String(id)) return holder.arr[j];
-      }
-      return null;
-    };
-    // EventTarget 面（onaddtrack/onremovetrack 断言面——on* 初值 null 断言需要 accessor）。
+    // 刀142：getTrackById/onaddtrack/onremovetrack 下放接口原型（own 挂载 own 影蔽
+    // 红面——_zwInstallTextTrackListProto）；length/item own 镜像语义不动（k124b）。
+    globalThis._zwInstallTextTrackListProto();
+    // EventTarget 面（dispatch/addEventListener——on* 经原型 handler accessor）。
     globalThis._zwEnsureEventTarget(list);
-    globalThis._zwDefineTargetOnHandler(list, 'addtrack');
-    globalThis._zwDefineTargetOnHandler(list, 'removetrack');
     // M3 扩批 XXXI：@@iterator（spec TextTrackList iterable——track-selection-metadata
     // 的 for...of video.textTracks 断言面；数组式值迭代器——holder.arr 快照）。
     if (typeof Symbol !== 'undefined' && Symbol.iterator && !list[Symbol.iterator]) {
@@ -911,10 +1060,9 @@
 
   function _zwMediaError(code, message) {
     var error = Object.create(globalThis.MediaError.prototype);
-    error.code = Number(code) || 0; error.message = String(message || '');
-    // k124b：宿主原型 readonly accessor 赋值丢弃兜底（code/message 实例载荷）
-    globalThis._zwOwnDef(error, 'code', Number(code) || 0);
-    globalThis._zwOwnDef(error, 'message', String(message || ''));
+    // 刀142：code/message 槽化（原型 accessor 供读——own writable 影蔽面移除）。
+    error._zwMeCode = Number(code) || 0;
+    error._zwMeMsg = String(message || '');
     return error;
   }
 

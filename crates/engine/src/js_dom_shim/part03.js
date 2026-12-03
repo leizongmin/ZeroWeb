@@ -18654,6 +18654,31 @@
     }
     return _bt;
   }
+  // 刀142：ValidityState 接口成员原型化（k136 MessageEvent 槽型——工厂对象字面量
+  // own 11 属性致 assert_inherits「found on object」own 影蔽红面）。值经实例
+  // `_zwVsSlots` 槽供值，原型 getter-only accessor（全 readonly——k123 表 typed 2
+  // 同型；'get X' 名牌＋wrong-this 抛 TypeError——do_interface_attribute_asserts 面）。
+  // 幂等装（工厂页面期运行——接口对象已由 part18 k123 建好，真 accessor 可配置覆盖
+  // stub，k141 定谳同径）。
+  globalThis._zwInstallValidityStateProto = function () {
+    var _p = (typeof globalThis.ValidityState === 'function') && globalThis.ValidityState.prototype;
+    if (!_p || _p._zwVsAccessors) return;
+    var _vsNames = ['valueMissing', 'typeMismatch', 'patternMismatch', 'tooLong', 'tooShort',
+      'rangeUnderflow', 'rangeOverflow', 'stepMismatch', 'badInput', 'customError', 'valid'];
+    for (var _vi = 0; _vi < _vsNames.length; _vi++) {
+      (function (_nm) {
+        var _g = function () {
+          if (this == null || typeof this !== 'object' || !this._zwVsSlots) {
+            throw new TypeError('Illegal invocation');
+          }
+          return this._zwVsSlots[_nm];
+        };
+        try { Object.defineProperty(_g, 'name', { value: 'get ' + _nm, configurable: true }); } catch (_e142vg) {}
+        Object.defineProperty(_p, _nm, { get: _g, set: undefined, enumerable: true, configurable: true });
+      }(_vsNames[_vi]));
+    }
+    Object.defineProperty(_p, '_zwVsAccessors', { value: true, configurable: true });
+  };
   function _validityState(key, sel, handle) {
     var hasCustom = _customValidity[key] != null && _customValidity[key] !== '';
     var tooLong = false, tooShort = false;
@@ -19114,12 +19139,13 @@
           } catch (_e5) {}
         }
       } catch (_e6) {}
-      var _vs = {
+      var _vs = { _zwVsSlots: {
         valueMissing: !_allV, typeMismatch: false, patternMismatch: false,
         tooLong: false, tooShort: false, rangeUnderflow: false, rangeOverflow: false,
         stepMismatch: false, badInput: false, customError: hasCustom,
         valid: _allV,
-      };
+      } };
+      globalThis._zwInstallValidityStateProto();
       return _vs;
     }
     // s209（html-semantics M2）：badInput——number 编辑器原文不可换算面（HTML
@@ -19132,19 +19158,20 @@
       var _biRaw = String(_numberEditor[key]);
       badInput = _biRaw !== '' && _zwNumberEditorValue(_biRaw) === '';
     }
-    var _vs = {
+    var _vs = { _zwVsSlots: {
       valueMissing: valueMissing, typeMismatch: typeMismatch, patternMismatch: patternMismatch,
       tooLong: tooLong, tooShort: tooShort, rangeUnderflow: rangeUnderflow, rangeOverflow: rangeOverflow,
       stepMismatch: stepMismatch, badInput: badInput, customError: hasCustom,
       valid: !hasCustom && !valueMissing && !typeMismatch && !patternMismatch && !rangeUnderflow
         && !rangeOverflow && !stepMismatch && !tooLong && !tooShort && !badInput,
-    };
+    } };
     // R57（FV M1）：ValidityState 实例标识（radio-valueMissing 的
     // assert_class_string——Object.prototype.toString 须 [object ValidityState]）。
     try { _vs[Symbol.toStringTag] = 'ValidityState'; } catch (_e) {}
     // k123-B2: 实例身份链接（k123 新建 ValidityState 接口对象激活 idlharness
-    // proper-type instanceof 强断言——26 个表单控件 validity 断言面；own 成员
-    // 全供给，stub 原型不劫持读路径）。工厂页面期运行，stub 已由 part18 建好。
+    // proper-type instanceof 强断言——26 个表单控件 validity 断言面）。工厂页面期
+    // 运行，stub 已由 part18 建好；刀142 起真 accessor 由本装挂（_zwVsSlots 槽供值）。
+    globalThis._zwInstallValidityStateProto();
     try {
       var _vsP = (typeof globalThis.ValidityState === 'function') && globalThis.ValidityState.prototype;
       if (_vsP) Object.setPrototypeOf(_vs, _vsP);
@@ -27845,15 +27872,17 @@
         }
       }
     }
-    var _vs2 = {
+    var _vs2 = { _zwVsSlots: {
       valueMissing: valueMissing, typeMismatch: typeMismatch, patternMismatch: patternMismatch,
       tooLong: false, tooShort: false, rangeUnderflow: rangeUnderflow, rangeOverflow: rangeOverflow,
       stepMismatch: false, badInput: false, customError: hasCustom,
       valid: !hasCustom && !valueMissing && !typeMismatch && !patternMismatch && !rangeUnderflow
         && !rangeOverflow,
-    };
+    } };
     try { _vs2[Symbol.toStringTag] = 'ValidityState'; } catch (_e) {}
-    // k123-B2: 实例身份链接（同 _vs 位——proper-type instanceof 强断言面）。
+    // k123-B2: 实例身份链接（同 _vs 位——proper-type instanceof 强断言面）；刀142 起
+    // 真 accessor 由 _zwInstallValidityStateProto 挂（_zwVsSlots 槽供值）。
+    globalThis._zwInstallValidityStateProto();
     try {
       var _vs2P = (typeof globalThis.ValidityState === 'function') && globalThis.ValidityState.prototype;
       if (_vs2P) Object.setPrototypeOf(_vs2, _vs2P);

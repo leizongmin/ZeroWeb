@@ -764,28 +764,13 @@
           // https://html.spec.whatwg.org/multipage/media.html#dom-media-played
           if (prop === 'played') {
             var _playedRanges = (_ms && _ms._zwPlayedRanges) ? _ms._zwPlayedRanges : [];
-            // k123-B2: 实例身份链接（k123 新建 TimeRanges 接口对象激活 proper-type
-            // instanceof 强断言面；own length/start/end 供给，stub 原型不劫持读路径）。
-            var _trPlayed = {
-              length: _playedRanges.length,
-              start: function (i) {
-                if (typeof i !== 'number' || i < 0 || i >= _playedRanges.length) {
-                  throw new (globalThis.DOMException || Error)('IndexSizeError', 'IndexSizeError');
-                }
-                return _playedRanges[i][0] / 1000;
-              },
-              end: function (i) {
-                if (typeof i !== 'number' || i < 0 || i >= _playedRanges.length) {
-                  throw new (globalThis.DOMException || Error)('IndexSizeError', 'IndexSizeError');
-                }
-                return _playedRanges[i][1] / 1000;
-              },
-            };
-            try {
-              var _trP = (typeof globalThis.TimeRanges === 'function') && globalThis.TimeRanges.prototype;
-              if (_trP) Object.setPrototypeOf(_trPlayed, _trP);
-            } catch (_eTrP) {}
-            return _trPlayed;
+            var _pairs = [];
+            for (var _piT = 0; _piT < _playedRanges.length; _piT++) {
+              _pairs.push([_playedRanges[_piT][0] / 1000, _playedRanges[_piT][1] / 1000]);
+            }
+            // k123-B2: 实例身份链接（TimeRanges 原型链接＋length/start/end accessor
+            // 由共享工厂 _zwMakeTimeRangesInst 装——刀142 own 字面量面移除）。
+            return globalThis._zwMakeTimeRangesInst(_pairs);
           }
           // loop IDL getter（M3 扩批 XXIV）：dirty 镜像优先（IDL setter 写
           // `_mediaState.loop`），未写回落 attr presence（loop 内容属性设初始态）。

@@ -11736,16 +11736,30 @@
       }
       data = isF16 ? new F16Ctor(w * h * 4) : new Uint8ClampedArray(w * h * 4);
     }
-    this.colorSpace = cs;
-    this.pixelFormat = fmt;
-    // k124b：宿主原型 readonly accessor 赋值丢弃兜底（colorSpace/pixelFormat 实例载荷）
-    globalThis._zwOwnDef(this, 'colorSpace', cs);
-    globalThis._zwOwnDef(this, 'pixelFormat', fmt);
-    Object.defineProperty(this, 'width', { value: w, writable: false, enumerable: true, configurable: false });
-    Object.defineProperty(this, 'height', { value: h, writable: false, enumerable: true, configurable: false });
-    Object.defineProperty(this, 'data', { value: data, writable: false, enumerable: true, configurable: false });
+    // 刀142：width/height/data/colorSpace/pixelFormat 槽化（k136 MessageEvent 同型
+    // ——own defineProperty 影蔽 assert_inherits「found on object」红面 5 测；实例
+    // `_zwIdSlots` 槽供值，原型 getter-only accessor 槽读）。
+    this._zwIdSlots = { width: w, height: h, data: data, colorSpace: cs, pixelFormat: fmt };
   }
   globalThis.ImageData = globalThis.ImageData || ImageData;
+  // 刀142：ImageData 五 readonly attr 原型 accessor（getter-only——readonly 无 set；
+  // 'get X' 名牌＋wrong-this 抛 TypeError；`_zwIdSlots` 槽供值）。本 part 装载期装
+  //（原型即建）；part18 k123 对已有成员跳过（k141 定谳）。
+  (function () {
+    var _idNames = ['width', 'height', 'data', 'colorSpace', 'pixelFormat'];
+    for (var _idI = 0; _idI < _idNames.length; _idI++) {
+      (function (_nm) {
+        var _g = function () {
+          if (this == null || typeof this !== 'object' || !this._zwIdSlots) {
+            throw new TypeError('Illegal invocation');
+          }
+          return this._zwIdSlots[_nm];
+        };
+        try { Object.defineProperty(_g, 'name', { value: 'get ' + _nm, configurable: true }); } catch (_e142ig) {}
+        Object.defineProperty(ImageData.prototype, _nm, { get: _g, set: undefined, enumerable: true, configurable: true });
+      }(_idNames[_idI]));
+    }
+  })();
   // workers-compat M3：原型 toStringTag（structured-clone-imagedata「''+e.data ===
   // '[object ImageData]'」面——Object.prototype.toString 无 toStringTag 落 [object Object]）。
   try { if (typeof Symbol === 'function' && Symbol.toStringTag) Object.defineProperty(globalThis.ImageData.prototype, Symbol.toStringTag, { value: 'ImageData', configurable: true }); } catch (_e5000id) {}
@@ -21374,18 +21388,33 @@
       } catch (_eOwnDp) { /* 非扩展实例：保赋值面（既有行为） */ }
     }
   };
-  function _zwSubclassPropSet(obj, p, o) {
+  function _zwSubclassPropSet(obj, p, o, proto) {
     var val;
     if (p.length > 4 && p[4]) {
       val = (o[p[1]] === undefined) ? p[2] : (p.length > 3 ? p[3](o[p[1]]) : o[p[1]]);
       var backing = '_zw_' + String(p[0]) + 'RO';
       try {
         obj[backing] = val;
-        Object.defineProperty(obj, p[0], {
-          get: function () { return this[backing]; },
-          enumerable: true,
-          configurable: true,
-        });
+        // 刀142：readonly 印从 own accessor 升级为槽＋原型 accessor（k136 MessageEvent
+        // 同型——own accessor 影蔽 assert_inherits「found on object」红面；ToggleEvent/
+        // CommandEvent/InterestEvent 三接口受益）。原型 accessor 幂等装（getter 带
+        // `_zwK142Ro` 印——覆盖 part18 k123 stub 且不随实例重建重装）；getter-only
+        //（readonly 无 set——assert_readonly 面）；'get X' 名牌＋wrong-this 抛
+        // TypeError（do_interface_attribute_asserts 面）。
+        if (proto) {
+          var _roDesc = Object.getOwnPropertyDescriptor(proto, String(p[0]));
+          if (!_roDesc || !_roDesc.get || !_roDesc.get._zwK142Ro) {
+            var _roGet = function () {
+              if (this == null || typeof this !== 'object' || this[backing] === undefined) {
+                throw new TypeError('Illegal invocation');
+              }
+              return this[backing];
+            };
+            try { Object.defineProperty(_roGet, 'name', { value: 'get ' + p[0], configurable: true }); } catch (_e142rg) {}
+            try { Object.defineProperty(_roGet, '_zwK142Ro', { value: true }); } catch (_e142rm) {}
+            Object.defineProperty(proto, String(p[0]), { enumerable: true, configurable: true, get: _roGet, set: undefined });
+          }
+        }
         return;
       } catch (_e106ro) { /* accessor 失败 → 回落数据属性（可写面兜底） */ }
       obj[p[0]] = val;
@@ -21440,8 +21469,9 @@
           var pS = chainS[iS];
           // net-api M3-S2：第 4 元为可选 IDL 转换器（ProgressEvent double/boolean 面）。
           // 刀106：第 5 元 readonly 印走 _zwSubclassPropSet（spec 三态门 + getter-only
-          // accessor），非 readonly 形赋值语义在 helper 内逐字保真。
-          _zwSubclassPropSet(this, pS, o);
+          // accessor——刀142 起槽＋原型 accessor 形），非 readonly 形赋值语义在 helper
+          // 内逐字保真。
+          _zwSubclassPropSet(this, pS, o, Ctor.prototype);
         }
         // R150：显式 offset init 印章（dispatch 期 offsetX 计算的跳过条件）。
         if (o.offsetX != null || o.offsetY != null) this._zwOffsetInit = true;
@@ -21467,7 +21497,7 @@
         // != null：null/undefined 用默认（spec init dict 缺省 → 默认值；显式 null → 默认，spec LegacyNull 不适用事件 init）。
         // net-api M3-S2：第 4 元为可选 IDL 转换器（ProgressEvent double/boolean 面）。
         // 刀106：readonly 印同 super 分支（_zwSubclassPropSet 内三门）。
-        _zwSubclassPropSet(ev, p, o);
+        _zwSubclassPropSet(ev, p, o, Ctor.prototype);
       }
       // R150：显式 offset init 印章（dispatch 期 offsetX 计算的跳过条件）。
       if (o.offsetX != null || o.offsetY != null) ev._zwOffsetInit = true;
@@ -21898,7 +21928,9 @@
     ['oldURL', 'oldURL', ''], ['newURL', 'newURL', ''],
   ]);
   _defineEventSubclass('PopStateEvent', 'Event', [
-    ['state', 'state', null],
+    // 刀142：state readonly 印（spec readonly attr——own writable 影蔽 assert_inherits
+    // 红面；刀106 readonly 形槽＋原型 accessor，恒等转换器保 any 值原样）。
+    ['state', 'state', null, function (v) { return v; }, true],
     // M2-S2（navigation-compat）：hasUAVisualTransition（HTML spec popstateevent——init dict
     // 布尔，缺省 false；WPT PopStateEvent 'Initial value ... must be false' + 合成派发注入面）。
     ['hasUAVisualTransition', 'hasUAVisualTransition', false],
@@ -22295,12 +22327,26 @@
     }
     var ev = _makeEvent(type, options);
     Object.setPrototypeOf(ev, FormDataEvent.prototype);
-    ev.formData = _fdVal;
-    globalThis._zwOwnDef(ev, 'formData', _fdVal); // k124b：宿主原型 readonly accessor 赋值丢弃兜底
+    // 刀142：formData 槽化（k136 MessageEvent 同型——own writable 影蔽 assert_inherits
+    // 红面；readonly 原型 accessor 供读）。
+    ev._zwFdeFormData = _fdVal;
     return ev;
   }
   FormDataEvent.prototype = Object.create(Event.prototype);
   FormDataEvent.prototype.constructor = FormDataEvent;
+  // 刀142：formData readonly 原型 accessor（getter-only——readonly 无 set；'get
+  // formData' 名牌＋wrong-this 抛 TypeError）。本 part 装载期装（原型即建）；
+  // part18 k123 对已有成员跳过。
+  (function () {
+    var _fdGet = function () {
+      if (this == null || typeof this !== 'object' || this._zwFdeFormData === undefined) {
+        throw new TypeError('Illegal invocation');
+      }
+      return this._zwFdeFormData;
+    };
+    try { Object.defineProperty(_fdGet, 'name', { value: 'get formData', configurable: true }); } catch (_e142fg) {}
+    Object.defineProperty(FormDataEvent.prototype, 'formData', { get: _fdGet, set: undefined, enumerable: true, configurable: true });
+  })();
   globalThis.FormDataEvent = globalThis.FormDataEvent || FormDataEvent;
 
   // AnimationEvent.animation（css-animations-1 §AnimationEvent——init dict 第4
