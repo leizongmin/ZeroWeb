@@ -2525,6 +2525,14 @@
               if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_tcrm) {} }
               _r145SelKids().push(c);
               _zwK91Set(c, 'parentNode',  _tplContent);
+              // 刀127.2（wptfyi-dom s10k155）：视图 registry 直写绕过 _mo_notify 汇流点，
+              // 必须显式 bump 父链代际——上方 pre-insert 摘旧父步读 `c.parentNode` 会
+              // 触发 R155 sweep miss（本 push 之前 registry 无 c），刀127 的 sweep memo
+              // （part03 _parentNodeFor `_zwR155Memo`）把 null 落进 `_zwParentLinkGen`
+              // 同代缓存；本 push 后同代读命中 stale null → ref.parentNode 恒 null →
+              // part15 位置方法 before/after/replaceWith 的 `parent == null` 静默返回
+              //（positional 三页 132F 根因）。bump 使 memo/父链缓存随代际失效。
+              if (typeof _zwParentLinkBump === 'function') _zwParentLinkBump();
               // s10k30 刀㉚（wptfyi-dom）：**adopt-only**——插入 template contents 只
               // adopt 进 contents owner document（adoptedCallback 派，node document
               // 变更），**不派 connected**（spec：template contents 是 inert 片段，
@@ -2557,6 +2565,9 @@
               if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_tibr) {} }
               if (ref == null || _tidx < 0) _tkids.push(c); else _tkids.splice(_tidx, 0, c);
               _zwK91Set(c, 'parentNode',  _tplContent);
+              // 刀127.2：同 appendChild——registry 直写后 bump 父链代际（R155 sweep
+              // memo 失效契约；pre-insert 摘旧父步的 miss 扫描先落 null memo）。
+              if (typeof _zwParentLinkBump === 'function') _zwParentLinkBump();
               // s10k30 刀㉚：同 appendChild adopt-only 臂注（contents inert，不派 connected）。
               try { if (typeof _ceApplyConn === 'function') _ceApplyConn(c, true, proxy._zwTplOwnerDoc, true); } catch (_tibce) {}
               return c;
@@ -2571,6 +2582,9 @@
               try { if (typeof _ceApplyConn === 'function') _ceApplyConn(c, false); } catch (_trce) {}
               _trkids.splice(_tridx, 1);
               _zwK91Set(c, 'parentNode',  null);
+              // 刀127.2：同 appendChild——registry 直写后 bump 父链代际（摘出后 miss
+              // 是新真相，需失效旧命中 memo 与父链缓存）。
+              if (typeof _zwParentLinkBump === 'function') _zwParentLinkBump();
               return c;
             },
             // DC-2 切片 7（wptfyi-dom，2026-11-23）：declarative-partial-updates
