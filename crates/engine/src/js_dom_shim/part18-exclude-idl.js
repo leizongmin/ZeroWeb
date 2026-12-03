@@ -1083,6 +1083,19 @@ var _k123IdlTargets = [
     })(_k123Names[_k127i]);
   }
 
+  // 刀139：Window 接口对象基链收口——k129 wrap 已把 self.EventTarget 全局槽换
+  // wrapper，part05 早装基链指向 raw ctor；idlharness interface object 测试
+  // getPrototypeOf(Window) === self.EventTarget 恒等断言面须指向最终槽值
+  //（Window 非 wrap 表名/非 stub 表名，globalThis.Window 仍为 part05 原函数，
+  // prototype slot 冻结不受 wrap 环扰动）。
+  try {
+    if (typeof globalThis.Window === 'function' &&
+        typeof globalThis.EventTarget === 'function' &&
+        Object.getPrototypeOf(globalThis.Window) !== globalThis.EventTarget) {
+      Object.setPrototypeOf(globalThis.Window, globalThis.EventTarget);
+    }
+  } catch (_eK139wo2) {}
+
   // ── k128: 单例供体创建面——window.external 引擎缺位（must-be-primary-interface
   //＋Stringification 等断言面）。供体＝Object.create(接口原型)（primary interface
   // 断言面＝getPrototypeOf 恒等）＋原型 @@toStringTag（Stringification 断言面＝
@@ -1095,7 +1108,34 @@ var _k123IdlTargets = [
         try {
           Object.defineProperty(_k128ExtProto, Symbol.toStringTag, { value: 'External', writable: false, enumerable: false, configurable: true });
         } catch (_eK128Et) {}
-        Object.defineProperty(globalThis, 'external', { value: Object.create(_k128ExtProto), writable: true, enumerable: false, configurable: true });
+        // 刀139：external 全形（html.idl partial Window [Replaceable,SameObject]
+        // readonly attribute External）——k128 数据属性 → own accessor（e:true——
+        // do_interface_attribute_asserts enumerable 面；品牌门＋'get external' 名牌＋
+        // Replaceable set）。getter 恒返回供体对象（SameObject）。
+        var _zw139ExtVal = Object.create(_k128ExtProto);
+        Object.defineProperty(globalThis, 'external', {
+          enumerable: true, configurable: true,
+          get: function () {
+            // 门形＝k102 三臂（本块 strict IIFE——sloppy 隐式 this 转换不生效，
+            // call(undefined) 须显式放行；call({}) 照抛）。
+            if (this !== undefined && this !== null && this !== globalThis) {
+              throw new TypeError('Illegal invocation');
+            }
+            return _zw139ExtVal;
+          },
+          set: function (v) {
+            if (this !== globalThis) throw new TypeError('Illegal invocation');
+            Object.defineProperty(globalThis, 'external',
+              { value: v, writable: true, enumerable: true, configurable: true });
+          },
+        });
+        try {
+          var _zw139ExtDesc = Object.getOwnPropertyDescriptor(globalThis, 'external');
+          Object.defineProperty(_zw139ExtDesc.get, 'name',
+            { value: 'get external', writable: false, enumerable: false, configurable: true });
+          Object.defineProperty(_zw139ExtDesc.set, 'name',
+            { value: 'set external', writable: false, enumerable: false, configurable: true });
+        } catch (_eK139extn) {}
       }
     } catch (_eK128Ex) {}
     // location.ancestorOrigins 同面本刀核实不可达：引擎 location 系 Proxy，

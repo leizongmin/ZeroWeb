@@ -9431,6 +9431,22 @@
       _hist_queueTraversal(d);
     },
   };
+  // 刀139：history 全形（html.idl 1841 readonly attribute History）——字面量对象
+  // 改 own accessor 承载（e:true/c:true＋品牌门＋'get history' 名牌）。getter 恒返
+  // 同一对象（[SameObject] 语义——idlharness self[name] === getter.call(undefined)
+  // 恒等断言面）；readonly 无 set（do_interface_attribute_asserts 3113 臂）。
+  var _zw139HistVal = globalThis.history;
+  Object.defineProperty(globalThis, 'history', {
+    enumerable: true, configurable: true,
+    get: function () {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      return _zw139HistVal;
+    },
+  });
+  try {
+    Object.defineProperty(Object.getOwnPropertyDescriptor(globalThis, 'history').get, 'name',
+      { value: 'get history', writable: false, enumerable: false, configurable: true });
+  } catch (_eK139hn) {}
 
   // R3059：导航后重置 history——真跨文档导航（anchor/form/JS redirect）加载新文档时，host 经
   // `set_dom_snapshot(new_url)`（url 变化）调本函数清旧页 _hist_entries（pushState/hash-setter 残留）。
@@ -9898,6 +9914,29 @@
     },
     dispatchEvent: function (ev) { return _navFire(ev && ev.type, undefined, _navCurrent()) !== false; },
   };
+  // 刀139：navigation 全形（html.idl partial Window [Replaceable] readonly attribute
+  // Navigation）——访问器包裹字面量对象（on* handler 块随后仍对对象本体
+  // defineProperty，不受 globalThis 访问器影响），Replaceable set＋品牌门＋名牌。
+  var _zw139NavVal = globalThis.navigation;
+  Object.defineProperty(globalThis, 'navigation', {
+    enumerable: true, configurable: true,
+    get: function () {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      return _zw139NavVal;
+    },
+    set: function (v) {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      Object.defineProperty(globalThis, 'navigation',
+        { value: v, writable: true, enumerable: true, configurable: true });
+    },
+  });
+  try {
+    var _zw139NvDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigation');
+    Object.defineProperty(_zw139NvDesc.get, 'name',
+      { value: 'get navigation', writable: false, enumerable: false, configurable: true });
+    Object.defineProperty(_zw139NvDesc.set, 'name',
+      { value: 'set navigation', writable: false, enumerable: false, configurable: true });
+  } catch (_eK139nvn) {}
   // on* IDL handler（onnavigate/onnavigatesuccess/onnavigateerror/oncurrententrychange）——
   // defineProperty accessor（setter 存 handler，派发期读取）。onnavigate 派发面属 ④-B。
   function _navDefineOn(type) {
@@ -9914,7 +9953,12 @@
   // M2-S4G：window.stop()——spec「stop loading」。headless 无网络加载可停；消费面 =
   // 进行中（precommit pending 或 handler 链）导航的中止（WPT precommitHandler-window-stop-
   // before-commit：stop() → 双 reject AbortError + navigateerror + 无提交）。
-  globalThis.stop = function () {
+  globalThis.stop = function stop() {
+    // 刀139：品牌门＋own 名（do_member_operation_asserts——wrong-this call({}) 抛
+    // TypeError；.name 钉 'stop'）。
+    if (this !== undefined && this !== null && this !== globalThis) {
+      throw new TypeError('Illegal invocation');
+    }
     var og = _navOngoing;
     if (og && og.abort) {
       _navOngoing = null;
@@ -13418,6 +13462,21 @@
       return _container;
     })()
   });
+  // 刀139：navigator 全形（html.idl readonly attribute Navigator）——Object.assign
+  // 产物改 own accessor 承载（品牌门＋'get navigator' 名牌＋readonly 无 set）。
+  // SameObject：getter 恒返同一对象（自引用恒等断言面）。
+  var _zw139NavObj = globalThis.navigator;
+  Object.defineProperty(globalThis, 'navigator', {
+    enumerable: true, configurable: true,
+    get: function () {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      return _zw139NavObj;
+    },
+  });
+  try {
+    Object.defineProperty(Object.getOwnPropertyDescriptor(globalThis, 'navigator').get, 'name',
+      { value: 'get navigator', writable: false, enumerable: false, configurable: true });
+  } catch (_eK139navn) {}
 
   // R3256：console 桥接宿主——page console.log/warn/error 等经 `__zw_console_log(level,msg)` 回调转发到宿主日志
   //（tracing）。旧实现全 no-op（page console 输出完全丢失，排障/WPT console 断言不可见）。序列化：string 直传，

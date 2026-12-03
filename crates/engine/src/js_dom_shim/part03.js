@@ -16319,6 +16319,21 @@
     } catch (_wcCERp) {}
     globalThis.CustomElementRegistry = _CERegistryIface;
   }
+  // 刀139：customElements 全形（html.idl readonly attribute CustomElementRegistry）——
+  // 访问器承载（CERegistryIface 原型接线已在上块完成，capture 恒等对象）。品牌门＋
+  // 'get customElements' 名牌＋readonly 无 set。
+  var _zw139CeVal = globalThis.customElements;
+  Object.defineProperty(globalThis, 'customElements', {
+    enumerable: true, configurable: true,
+    get: function () {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      return _zw139CeVal;
+    },
+  });
+  try {
+    Object.defineProperty(Object.getOwnPropertyDescriptor(globalThis, 'customElements').get, 'name',
+      { value: 'get customElements', writable: false, enumerable: false, configurable: true });
+  } catch (_eK139cen) {}
 
   // WC-M3（web-components goal，spec html-slot-element）：HTMLSlotElement 接口原型——
   // `name`（读自身 name 内容属性，无 → ''）与 `assignedNodes({flatten})`。slot 元素即
@@ -22471,9 +22486,17 @@
       prevD = globalThis.document;
       prevSlotW = '__zwActiveIframeWin' in globalThis ? globalThis.__zwActiveIframeWin : undefined;
       prevSlotD = '__zwActiveIframeDoc' in globalThis ? globalThis.__zwActiveIframeDoc : undefined;
-      globalThis.window = win;
-      globalThis.self = win;
-      if (doc != null) globalThis.document = doc;
+      // 刀139：window/self/document 已访问器化——swap 改槽 helper 路由（helper 缺席
+      // 回落 plain 赋值语义，保 shim 半装态零扰）；plain 赋值对访问器会静默失效
+      //（readonly 无 set）或 Replaceable 覆写破坏访问器形态（self/frames）。
+      if (typeof globalThis.__zwSwapWindowRef === 'function') globalThis.__zwSwapWindowRef(win);
+      else globalThis.window = win;
+      if (typeof globalThis.__zwSwapSelfRef === 'function') globalThis.__zwSwapSelfRef(win);
+      else globalThis.self = win;
+      if (doc != null) {
+        if (typeof globalThis.__zwSwapDocumentRef === 'function') globalThis.__zwSwapDocumentRef(doc);
+        else globalThis.document = doc;
+      }
       globalThis.__zwActiveIframeWin = win;
       if (doc != null) globalThis.__zwActiveIframeDoc = doc;
     }
@@ -22486,9 +22509,14 @@
         else globalThis.__zwActiveScriptCred = prevC;
       }
       if (win != null) {
-        globalThis.window = prevW;
-        globalThis.self = prevSelf;
-        if (doc != null) globalThis.document = prevD;
+        if (typeof globalThis.__zwSwapWindowRef === 'function') globalThis.__zwSwapWindowRef(prevW);
+        else globalThis.window = prevW;
+        if (typeof globalThis.__zwSwapSelfRef === 'function') globalThis.__zwSwapSelfRef(prevSelf);
+        else globalThis.self = prevSelf;
+        if (doc != null) {
+          if (typeof globalThis.__zwSwapDocumentRef === 'function') globalThis.__zwSwapDocumentRef(prevD);
+          else globalThis.document = prevD;
+        }
         if (prevSlotW === undefined) delete globalThis.__zwActiveIframeWin;
         else globalThis.__zwActiveIframeWin = prevSlotW;
         if (prevSlotD === undefined) delete globalThis.__zwActiveIframeDoc;

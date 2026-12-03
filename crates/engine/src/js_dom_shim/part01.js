@@ -18145,9 +18145,193 @@
     });
   // Window.origin 快照挪至 shim 安装尾（part07 闭合前）——part01 安装期
   // _hist_current 依赖未就绪，eager 求值 href() 翻车；数据属性理由见彼处注记。
-  globalThis.self = globalThis;
-  globalThis.top = globalThis;
-  globalThis.parent = globalThis;
+  // 刀139：self/top/parent 全形（html.idl 1838/1861/1863——self/parent
+  // [Replaceable] readonly WindowProxy?，top [LegacyUnforgeable] readonly）。旧 plain
+  // 数据属性 → idlharness is_global 分支「must have a getter expected function but got
+  // undefined」。getter 品牌门（desc.get.call({}) 须抛 TypeError）＋'get X' 名牌；
+  // Replaceable set＝CreateDataProperty 收 this 覆写访问器（k138 bar 同配方）。
+  // top [LegacyUnforgeable] → c:false 无 set；self 挂 __zwSwapSelfRef 闭包槽 helper
+  //（part03 iframe/timer 求值窗 swap 路由——plain 赋值对访问器静默失效，helper 注册
+  // 前回落 plain 赋值语义）。
+  var _zw139SelfSlot = globalThis;
+  Object.defineProperty(globalThis, 'self', {
+    enumerable: true, configurable: true,
+    get: function () {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      return _zw139SelfSlot;
+    },
+    set: function (v) {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      Object.defineProperty(globalThis, 'self',
+        { value: v, writable: true, enumerable: true, configurable: true });
+    },
+  });
+  try {
+    var _zw139SelfDesc = Object.getOwnPropertyDescriptor(globalThis, 'self');
+    Object.defineProperty(_zw139SelfDesc.get, 'name',
+      { value: 'get self', writable: false, enumerable: false, configurable: true });
+    Object.defineProperty(_zw139SelfDesc.set, 'name',
+      { value: 'set self', writable: false, enumerable: false, configurable: true });
+  } catch (_eK139sn) {}
+  globalThis.__zwSwapSelfRef = function (_zw139w) { _zw139SelfSlot = _zw139w; };
+  Object.defineProperty(globalThis, 'top', {
+    enumerable: true, configurable: false,
+    get: function () {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      return globalThis;
+    },
+  });
+  try {
+    Object.defineProperty(Object.getOwnPropertyDescriptor(globalThis, 'top').get, 'name',
+      { value: 'get top', writable: false, enumerable: false, configurable: true });
+  } catch (_eK139tn) {}
+  Object.defineProperty(globalThis, 'parent', {
+    enumerable: true, configurable: true,
+    get: function () {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      return globalThis;
+    },
+    set: function (v) {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      Object.defineProperty(globalThis, 'parent',
+        { value: v, writable: true, enumerable: true, configurable: true });
+    },
+  });
+  try {
+    var _zw139ParDesc = Object.getOwnPropertyDescriptor(globalThis, 'parent');
+    Object.defineProperty(_zw139ParDesc.get, 'name',
+      { value: 'get parent', writable: false, enumerable: false, configurable: true });
+    Object.defineProperty(_zw139ParDesc.set, 'name',
+      { value: 'set parent', writable: false, enumerable: false, configurable: true });
+  } catch (_eK139pn) {}
+  // 刀139：Window 主接口余员全形（html.idl 1840-1875）——name/status 普通 attr
+  //（槽 get/set，'' 初值）；closed readonly boolean（读 __zwMainWinClosed flag，
+  // part01b close() 置位）；opener [Replaceable] any（槽 null 初值）；clientInformation
+  // readonly（惰性读 globalThis.navigator——part02 晚装，SameObject 由 navigator
+  // accessor 承接）；originAgentCluster readonly false。全形＝own accessor＋品牌门
+  //＋get/set 名牌（idlharness is_global 分支＋do_interface_attribute_asserts）。
+  // https://html.spec.whatwg.org/multipage/window-object.html#dom-window-name
+  var _zw139NameVal = '';
+  Object.defineProperty(globalThis, 'name', {
+    enumerable: true, configurable: true,
+    get: function () {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      return _zw139NameVal;
+    },
+    set: function (v) {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      _zw139NameVal = String(v);
+    },
+  });
+  try {
+    var _zw139NameDesc = Object.getOwnPropertyDescriptor(globalThis, 'name');
+    Object.defineProperty(_zw139NameDesc.get, 'name',
+      { value: 'get name', writable: false, enumerable: false, configurable: true });
+    Object.defineProperty(_zw139NameDesc.set, 'name',
+      { value: 'set name', writable: false, enumerable: false, configurable: true });
+  } catch (_eK139nm) {}
+  var _zw139StatusVal = '';
+  Object.defineProperty(globalThis, 'status', {
+    enumerable: true, configurable: true,
+    get: function () {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      return _zw139StatusVal;
+    },
+    set: function (v) {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      _zw139StatusVal = String(v);
+    },
+  });
+  try {
+    var _zw139StDesc = Object.getOwnPropertyDescriptor(globalThis, 'status');
+    Object.defineProperty(_zw139StDesc.get, 'name',
+      { value: 'get status', writable: false, enumerable: false, configurable: true });
+    Object.defineProperty(_zw139StDesc.set, 'name',
+      { value: 'set status', writable: false, enumerable: false, configurable: true });
+  } catch (_eK139sm) {}
+  Object.defineProperty(globalThis, 'closed', {
+    enumerable: true, configurable: true,
+    get: function () {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      return globalThis.__zwMainWinClosed === true;
+    },
+  });
+  try {
+    Object.defineProperty(Object.getOwnPropertyDescriptor(globalThis, 'closed').get, 'name',
+      { value: 'get closed', writable: false, enumerable: false, configurable: true });
+  } catch (_eK139cn) {}
+  var _zw139OpenerVal = null;
+  Object.defineProperty(globalThis, 'opener', {
+    enumerable: true, configurable: true,
+    get: function () {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      return _zw139OpenerVal;
+    },
+    set: function (v) {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      Object.defineProperty(globalThis, 'opener',
+        { value: v, writable: true, enumerable: true, configurable: true });
+    },
+  });
+  try {
+    var _zw139OpDesc = Object.getOwnPropertyDescriptor(globalThis, 'opener');
+    Object.defineProperty(_zw139OpDesc.get, 'name',
+      { value: 'get opener', writable: false, enumerable: false, configurable: true });
+    Object.defineProperty(_zw139OpDesc.set, 'name',
+      { value: 'set opener', writable: false, enumerable: false, configurable: true });
+  } catch (_eK139on) {}
+  // clientInformation（html.idl 1874 [Replaceable] readonly Navigator——legacy
+  // alias of .navigator）→ set 须在（Replaceable 臂 3115）。
+  Object.defineProperty(globalThis, 'clientInformation', {
+    enumerable: true, configurable: true,
+    get: function () {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      return globalThis.navigator;
+    },
+    set: function (v) {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      Object.defineProperty(globalThis, 'clientInformation',
+        { value: v, writable: true, enumerable: true, configurable: true });
+    },
+  });
+  try {
+    var _zw139CinDesc = Object.getOwnPropertyDescriptor(globalThis, 'clientInformation');
+    Object.defineProperty(_zw139CinDesc.get, 'name',
+      { value: 'get clientInformation', writable: false, enumerable: false, configurable: true });
+    Object.defineProperty(_zw139CinDesc.set, 'name',
+      { value: 'set clientInformation', writable: false, enumerable: false, configurable: true });
+  } catch (_eK139cin) {}
+  Object.defineProperty(globalThis, 'originAgentCluster', {
+    enumerable: true, configurable: true,
+    get: function () {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      return false;
+    },
+  });
+  try {
+    Object.defineProperty(Object.getOwnPropertyDescriptor(globalThis, 'originAgentCluster').get, 'name',
+      { value: 'get originAgentCluster', writable: false, enumerable: false, configurable: true });
+  } catch (_eK139oacn) {}
+  // 刀139：blur/captureEvents/releaseEvents op 全形（html.idl 1867/1872-1873）——
+  // own 数据属性 {w:true,e:true,c:true}＋length 0＋own 名＋品牌门（wrong-this
+  // fn.call({}) 须抛 TypeError——do_member_operation_asserts 断言序）。
+  function _zw139NoOpGate() {
+    if (this !== undefined && this !== null && this !== globalThis) {
+      throw new TypeError('Illegal invocation');
+    }
+  }
+  Object.defineProperty(globalThis, 'blur', {
+    value: function blur() { _zw139NoOpGate.call(this); },
+    writable: true, enumerable: true, configurable: true,
+  });
+  Object.defineProperty(globalThis, 'captureEvents', {
+    value: function captureEvents() { _zw139NoOpGate.call(this); },
+    writable: true, enumerable: true, configurable: true,
+  });
+  Object.defineProperty(globalThis, 'releaseEvents', {
+    value: function releaseEvents() { _zw139NoOpGate.call(this); },
+    writable: true, enumerable: true, configurable: true,
+  });
   // k118（wptfyi-dom throw-on-dynamic-markup-insertion counter 腿）：顶层 `window.frameElement`
   // 恒 null（spec window-object #dom-frame-element——顶层 browsing context 无帧容器）。
   // 缺属性时页面裸引用 `frameElement`（对象字面量 shorthand）直接 ReferenceError——
@@ -18157,8 +18341,16 @@
   // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-frameelement
   Object.defineProperty(globalThis, 'frameElement', {
     enumerable: true, configurable: true,
-    get: function () { return null; },
+    get: function () {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      return null;
+    },
   });
+  // 刀139：getter 名牌（idlharness do_interface_attribute_asserts 'get frameElement'）。
+  try {
+    Object.defineProperty(Object.getOwnPropertyDescriptor(globalThis, 'frameElement').get, 'name',
+      { value: 'get frameElement', writable: false, enumerable: false, configurable: true });
+  } catch (_eK139fen) {}
   // R177（js-dom M4）：`window.frames`（HTML spec「window named access」的索引访问面
   // ——`frames[i]` = 文档树内第 i 个 iframe 的 contentWindow，`frames.length` = iframe
   // 数）。spec 上 `window.frames === window`（self 别名），真浏览器的索引/getter 语义
@@ -18235,7 +18427,40 @@
       },
     });
   }
-  globalThis.frames = _zwMakeFramesProxy(function () { return globalThis.document; });
+  // 刀139：frames 全形（html.idl 1859 [Replaceable] readonly WindowProxy）——访问器
+  // 包裹 R177 代理（值面逐字保留），品牌门＋Replaceable set（CreateDataProperty 覆写）
+  //＋get/set 名牌。getter 内 globalThis.document 读走 document 访问器槽值（swap 窗
+  // 语义不变）。
+  var _zw139FramesVal = _zwMakeFramesProxy(function () { return globalThis.document; });
+  Object.defineProperty(globalThis, 'frames', {
+    enumerable: true, configurable: true,
+    get: function () {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      // 刀139：frames instanceof Window（html.idl 1859 WindowProxy 经 idlharness
+      // 'typedef Window WindowProxy' 归一——assert_type_is 1134 臂恒等断言面）。
+      // Window 晚装（part05），惰性接一次；Proxy 无 setPrototypeOf trap 转发
+      // target，get/has/ownKeys trap 全拦 → 索引/named/枚举语义零变。
+      try {
+        if (typeof Window === 'function' &&
+            Object.getPrototypeOf(_zw139FramesVal) !== Window.prototype) {
+          Object.setPrototypeOf(_zw139FramesVal, Window.prototype);
+        }
+      } catch (_eK139fproto) {}
+      return _zw139FramesVal;
+    },
+    set: function (v) {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      Object.defineProperty(globalThis, 'frames',
+        { value: v, writable: true, enumerable: true, configurable: true });
+    },
+  });
+  try {
+    var _zw139FrDesc = Object.getOwnPropertyDescriptor(globalThis, 'frames');
+    Object.defineProperty(_zw139FrDesc.get, 'name',
+      { value: 'get frames', writable: false, enumerable: false, configurable: true });
+    Object.defineProperty(_zw139FrDesc.set, 'name',
+      { value: 'set frames', writable: false, enumerable: false, configurable: true });
+  } catch (_eK139frn) {}
   // html-semantics M2 切片 400：`window.length`（HTML spec Window 的
   // [Replaceable] 属性——当前文档树内嵌套浏览上下文计数）。计数面：iframe
   //（_iframeDocCache——win 已物化且未被 removeChild 移除，_zwSwDestroyed 印记）+
@@ -18276,8 +18501,24 @@
   // FIXME：[Replaceable] setter（赋值重定义为 data property）未落地。
   Object.defineProperty(globalThis, 'length', {
     enumerable: true, configurable: true,
-    get: function () { return _zwWindowLengthCount(); },
+    get: function () {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      return _zwWindowLengthCount();
+    },
+    set: function (v) {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      Object.defineProperty(globalThis, 'length',
+        { value: v, writable: true, enumerable: true, configurable: true });
+    },
   });
+  // 刀139：length Replaceable set＋get/set 名牌（do_interface_attribute_asserts 断言序）。
+  try {
+    var _zw139LenDesc = Object.getOwnPropertyDescriptor(globalThis, 'length');
+    Object.defineProperty(_zw139LenDesc.get, 'name',
+      { value: 'get length', writable: false, enumerable: false, configurable: true });
+    Object.defineProperty(_zw139LenDesc.set, 'name',
+      { value: 'set length', writable: false, enumerable: false, configurable: true });
+  } catch (_eK139len) {}
   // html-semantics M2 切片 404：`window[N]` 索引访问（Window 支持索引属性访问嵌套
   // browsing context 的 WindowProxy，树序；WindowProperties 异对象层）。活跃集合与
   // 计数口径同 `_zwWindowLengthCount`（iframe _iframeDocCache + object

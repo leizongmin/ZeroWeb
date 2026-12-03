@@ -23147,13 +23147,28 @@
   }
   var _zwNPONamed = _zwMakeNPO(EventTarget.prototype, _zwNPOMainLookup, 'WindowProperties');
   // Window 接口对象 + 原型（prototype.html "Window is not defined" 根修）。
-  function Window() {}
+  // 刀139：接口对象恒抛（idlharness interface object 测试——call/new 均
+  // assert_throws_js TypeError；Window 无 [Constructor] 成员）；基链挂
+  // EventTarget 接口对象（getPrototypeOf(Window) === EventTarget——WebIDL
+  // 接口对象 [[Prototype]]＝继承接口的接口对象，Window : EventTarget）。
+  // https://webidl.spec.whatwg.org/#es-interface
+  function Window() {
+    throw new TypeError('Illegal constructor');
+  }
   // constructor 描述符对齐 Chrome（w/e/c=true/false/true；默认函数原型 c=false）。
   Object.defineProperty(Window.prototype, 'constructor',
     { value: Window, writable: true, enumerable: false, configurable: true });
   Object.defineProperty(Window.prototype, Symbol.toStringTag,
     { value: 'Window', writable: false, enumerable: false, configurable: true });
   Object.setPrototypeOf(Window.prototype, _zwNPONamed);
+  try {
+    Object.setPrototypeOf(Window, globalThis.EventTarget);
+  } catch (_eK139wo) {}
+  // 刀139：prototype slot writable true→false（idlharness 原型对象测试 1796——
+  // 默认函数 slot {w:true,e:false,c:false}，writable 收口合法部分重定义）。
+  try {
+    Object.defineProperty(Window, 'prototype', { writable: false });
+  } catch (_eK139wp) {}
   try {
     Object.defineProperty(globalThis, 'Window',
       { value: Window, writable: true, enumerable: false, configurable: true });

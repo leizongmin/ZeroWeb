@@ -13839,7 +13839,23 @@
       globalThis.document.implementation = _zwIdlOwnMask(globalThis.document.implementation);
     }
   } catch (_e94impl) {}
-  globalThis.window = globalThis;
+  // 刀139：window 全形（html.idl 1837 [LegacyUnforgeable] readonly WindowProxy）——
+  // plain 自引用数据属性 → own accessor（e:true/c:false 无 set）＋品牌门＋'get window'
+  // 名牌。闭包槽初值＝globalThis；__zwSwapWindowRef helper 供 part03 求值窗 swap 路由
+  //（plain 赋值对 readonly 访问器静默失效）。
+  var _zw139WinSlot = globalThis;
+  Object.defineProperty(globalThis, 'window', {
+    enumerable: true, configurable: false,
+    get: function () {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      return _zw139WinSlot;
+    },
+  });
+  globalThis.__zwSwapWindowRef = function (_zw139w) { _zw139WinSlot = _zw139w; };
+  try {
+    Object.defineProperty(Object.getOwnPropertyDescriptor(globalThis, 'window').get, 'name',
+      { value: 'get window', writable: false, enumerable: false, configurable: true });
+  } catch (_eK139wn) {}
   // 刀67（wptfyi-dom s10k80）：Window 的 EventTarget 方法面＝**继承自
   // EventTarget.prototype**（恒等断言面，window-extends-event-target）——三自有槽
   // 指同一函数对象；window 接收者经 prototype 方法多态路由回 window 槽位路径
@@ -13973,7 +13989,15 @@
   // ⑤ 消息 structuredClone 深拷贝 + task 承载异步派发 MessageEvent 到自身（④ 工厂：
   //    trusted 印记 + undefined data 直置——without-ports/010 钉 e.data === undefined）。
   //    headless 单窗口：目标窗口即自身（跨 document 投递挂 navigation-compat M3 门槛）。
-  globalThis.postMessage = function (message, targetOriginOrOptions, transferArg) {
+  // 刀139：postMessage 全形（html.idl 1866——双 overload minOverloadLength=1）——
+  // 形参收 1（length 面）＋品牌门（do_member_operation_asserts wrong-this 抛
+  // TypeError）＋own 名（'postMessage' 已具）。尾参改走 arguments（语义逐字保留）。
+  globalThis.postMessage = function postMessage(message) {
+    if (this !== undefined && this !== null && this !== globalThis) {
+      throw new TypeError('Illegal invocation');
+    }
+    var targetOriginOrOptions = arguments[1];
+    var transferArg = arguments[2];
     var self = globalThis;
     if (arguments.length < 1) {
       throw new TypeError("Failed to execute 'postMessage' on 'Window': 1 argument required, but only 0 present.");
@@ -14253,7 +14277,23 @@
         return prop in t;
       },
     });
-    globalThis.document = _docProxy;
+    // 刀139：document 全形（html.idl 1849 [LegacyUnforgeable] readonly Document）——
+    // plain 数据属性 → own accessor（e:true/c:false 无 set）＋品牌门＋'get document'
+    // 名牌。闭包槽初值＝_docProxy；__zwSwapDocumentRef helper 供 part03 求值窗 swap
+    // 路由（plain 赋值对 readonly 访问器静默失效）。
+    var _zw139DocSlot = _docProxy;
+    Object.defineProperty(globalThis, 'document', {
+      enumerable: true, configurable: false,
+      get: function () {
+        if (this !== globalThis) throw new TypeError('Illegal invocation');
+        return _zw139DocSlot;
+      },
+    });
+    globalThis.__zwSwapDocumentRef = function (_zw139d) { _zw139DocSlot = _zw139d; };
+    try {
+      Object.defineProperty(Object.getOwnPropertyDescriptor(globalThis, 'document').get, 'name',
+        { value: 'get document', writable: false, enumerable: false, configurable: true });
+    } catch (_eK139dn) {}
   })();
   Object.defineProperty(globalThis.document, 'defaultView', {
     get: function() { return globalThis.window; }

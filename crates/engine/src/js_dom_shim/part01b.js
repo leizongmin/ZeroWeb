@@ -950,9 +950,28 @@
   // 不阻塞，但仍盖时间戳供 __zwEmitEventTiming 截 duration
   //（modal-dialog-interrupt-paint 断言 start+duration < processingEnd）。
   var _zwEvtModalAt = -1;
-  globalThis.alert = globalThis.alert || function alert(_message) { _zwEvtModalAt = _perfNow(); };
-  globalThis.confirm = globalThis.confirm || function confirm(_message) { _zwEvtModalAt = _perfNow(); return false; };
-  globalThis.prompt = globalThis.prompt || function prompt(_message, _defaultValue) { _zwEvtModalAt = _perfNow(); return null; };
+  // 刀139：op 全形钉面（do_member_operation_asserts 断言序）——length 按
+  // minOverloadLength（alert/confirm/prompt 全 optional → 0，参数改走 arguments）、
+  // own 名、品牌门（wrong-this fn.call({}) 须抛 TypeError）。
+  function _zw139WinGate() {
+    if (this !== undefined && this !== null && this !== globalThis) {
+      throw new TypeError('Illegal invocation');
+    }
+  }
+  globalThis.alert = globalThis.alert || function alert() {
+    _zw139WinGate.call(this);
+    _zwEvtModalAt = _perfNow();
+  };
+  globalThis.confirm = globalThis.confirm || function confirm() {
+    _zw139WinGate.call(this);
+    _zwEvtModalAt = _perfNow();
+    return false;
+  };
+  globalThis.prompt = globalThis.prompt || function prompt() {
+    _zw139WinGate.call(this);
+    _zwEvtModalAt = _perfNow();
+    return null;
+  };
   // 刀109' Face C（wptfyi-dom，remove-and-adopt-thcrash）：window.open() headless
   // 近似升级——about:blank 伴生窗口最小面替代 R2979 的纯 null（popup-blocked 语义
   // 使 open() 返 null，用例断言 `popup.document` 面直接 TypeError）。文档取
@@ -962,7 +981,9 @@
   // 惰性工厂运行时取，本段装载序早于 document 全量面）。headless 无用户手势 →
   // 无真窗口系统面，弹窗不装载 URL（url 参数忽略——about:blank 语义）。
   // https://html.spec.whatwg.org/multipage/#api-for-created-windows
-  globalThis.open = globalThis.open || function open(_url, _target, _features) {
+  globalThis.open = globalThis.open || function open() {
+    // 刀139：length 0（open 全 overload 参数 optional——minOverloadLength）＋品牌门。
+    _zw139WinGate.call(this);
     try {
       var _zwOpenDoc = null;
       var _zwOpenImpl = globalThis.document && globalThis.document.implementation;
@@ -994,8 +1015,8 @@
   // 文档已加载完毕 → 无进行中加载可中止 → no-op；不抛）。两者此前全缺，`window.print()`（打印按钮 /
   // 发票 / 收据页高频）/ `window.stop()`（慢加载中止 / 广告拦截 / abort 逻辑）抛 TypeError 中断后续脚本。
   // 同 alert/confirm/prompt/open（R2979）的 headless dismiss/no-op 语义。guard `||` 幂等（不覆盖既有定义）。
-  globalThis.print = globalThis.print || function print() {};
-  globalThis.stop = globalThis.stop || function stop() {};
+  globalThis.print = globalThis.print || function print() { _zw139WinGate.call(this); };
+  globalThis.stop = globalThis.stop || function stop() { _zw139WinGate.call(this); };
 
   // window.focus()（R5520 editing d19）—— HTML §7.3.2 Window 接口 focusing steps
   //（https://html.spec.whatwg.org/multipage/interaction.html#dom-window-focus）。
@@ -1004,7 +1025,7 @@
   // headless dismiss/no-op 语义（guard `||` 幂等）。此前全缺——编辑语料
   // include/editor-test-utils.js 消费面 `utils.window.focus()`（typing-around-link
   // 等 setup 首步）抛 TypeError 致整 promise_test unhandled rejection。
-  globalThis.focus = globalThis.focus || function focus() {};
+  globalThis.focus = globalThis.focus || function focus() { _zw139WinGate.call(this); };
 
   // M2-S4U（navigation-compat）：window.close()——script-closeable browsing context 关闭面
   //（https://html.spec.whatwg.org/multipage/window-object.html#dom-window-close；spec close
@@ -1013,6 +1034,9 @@
   // 限制）。WPT prompt-and-unload-script-closeable「onload close() → onbeforeunload →
   // onunload」。此前全缺——`window.close()` 抛 TypeError 中断后续脚本。
   globalThis.close = globalThis.close || function close() {
+    // 刀139：品牌门＋closed flag 置位（part01 closed getter 读 __zwMainWinClosed）。
+    _zw139WinGate.call(this);
+    try { globalThis.__zwMainWinClosed = true; } catch (_eK139cf) {}
     try {
       var _be = new Event('beforeunload', { cancelable: true });
       _dispatchToListeners(_elKey('html', null), _be, 'all', globalThis);
