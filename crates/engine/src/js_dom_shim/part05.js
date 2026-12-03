@@ -12139,6 +12139,9 @@
   // **fillRect 经 path 实现**（host fill_rect 便捷法不写 pixel_buffer，path-based fill 经 blit 写）。
   // **canvas 为 standalone 对象**（非 host-backed 元素 proxy——canvas 主要经 context 离屏绘制，不需 DOM
   // 树挂载；DOM 集成/appendChild 为 follow-up）。
+  // 刀153：五成员原型实装一次性挂载旗（见 _zwMakeCanvas 内 k153 守卫块）。
+  var _zwK153ProtoDone = false;
+
   function _zwMakeCanvas() {
     var el = {
       nodeType: 1,
@@ -12147,6 +12150,10 @@
       localName: 'canvas',
       style: {},
       _ctx: null,
+      // 刀153：width/height 缓存槽——五成员 own→原型迁移后 getter 缺省读位
+      //（原闭包 _cw/_ch 随工厂逐实例再生，迁移后按实例字段承载）。
+      _zwCW: 300,
+      _zwCH: 150,
       // R128：attributes 视图（WPT Node-cloneNode check_copy 读 copy.attributes.length——
       // 经 host 属性表构建的 NamedNodeMap 形数组；cloneNode 复制时重建）。
       attributes: []
@@ -12308,16 +12315,18 @@
     // bitmap（host resizeContext）+ 全部绘图状态（2d.canvas.host.initial.reset.2dstate
     // 的 canvas.width= 同值复位断言）。旧为普通数据属性：赋值不触达 host，canvas-host
     // 目录全族失败。归一化同 DOM set-trap（parseInt，NaN/负 → 0）。
-    var _cw = 300, _ch = 150;
-    var _zwSetCanvasDim = function (p, v) {
+    // 刀153：原闭包缓存 _cw/_ch → 实例字段 _zwCW/_zwCH（五成员 own→原型迁移后
+    // setter 服务原型 accessor，this 化传 target；R34xx 位面语义不动）。
+    var _zwSetCanvasDim = function (target, p, v) {
       // R34xx：WebIDL ToUint32（size.invalid.attributes.idl 的 200-2^32 → 200）。
       // R5009 片 d（M4 片 d）：mod 2^32 后 > maxInt → **default**（300/150——
       // reflected unsigned long 界外语义，WPT reflection-embedded
       // 'canvas.width IDL set 2147483648' getAttribute 期望 "300"）。
       var nv = _zwToUint32(v);
       if (nv > 2147483647) nv = (p === 'width') ? 300 : 150;
-      if (p === 'width') _cw = nv; else _ch = nv;
+      if (p === 'width') target._zwCW = nv; else target._zwCH = nv;
       // R57：同步 host 元素属性（append 后重解析的 canvas 尺寸正确）。
+      var _handle = target.__zwHandle;
       if (_handle && typeof __zw_set_attr_handle === 'function') {
         // DC-2 刀㉛：旧值先捕（meter R4002 同序——写后读恒等于新值，dispatch 的
         // 值真变门恒拒零派发）。
@@ -12334,48 +12343,68 @@
             && typeof _ce_dispatchAttrChange === 'function') {
             var _cvEntry = _ceEntryFor(_elKey(null, _handle), null, _handle);
             if (_cvEntry) {
-              _ce_dispatchAttrChange(_cvEntry, el, p, _cvOld, String(nv), null);
+              _ce_dispatchAttrChange(_cvEntry, target, p, _cvOld, String(nv), null);
             }
           }
         } catch (_eK31cv) {}
       }
-      if (el._ctx && typeof __zw_canvas_op === 'function') {
-        __zw_canvas_op(el._ctx._handle, 'resizeContext', String(_cw), String(_ch));
-        _zwResetCtxMirrors(el._ctx);
+      if (target._ctx && typeof __zw_canvas_op === 'function') {
+        __zw_canvas_op(target._ctx._handle, 'resizeContext', String(target._zwCW), String(target._zwCH));
+        _zwResetCtxMirrors(target._ctx);
       }
     };
-    Object.defineProperty(el, 'width', {
-      // R5009 片 e：getter 读属性反射（spec reflected unsigned long——missing →
-      // default 300；非法 → default）。setter 位面（复位 bitmap）不动。
-      // R5009 片 d：spec 非负整数解析（"-0" → 0 合法、"\v7"/nbsp → default 300）。
-      get: function () {
-        var raw = el.getAttribute('width');
-        if (raw == null) return _cw;
-        var n = _zwParseSpecNonneg(String(raw));
-        // R5009 片 e（M4 片 b）：> maxInt → default 300（reflection-embedded 实证）。
-        if (n == null || n > 2147483647) return 300;
-        return n;
-      },
-      set: function (v) { _zwSetCanvasDim('width', v); },
-      enumerable: true,
-      configurable: true
-    });
-    Object.defineProperty(el, 'height', {
-      get: function () {
-        var raw = el.getAttribute('height');
-        if (raw == null) return _ch;
-        var n = _zwParseSpecNonneg(String(raw));
-        if (n == null || n > 2147483647) return 150;
-        return n;
-      },
-      set: function (v) { _zwSetCanvasDim('height', v); },
-      enumerable: true,
-      configurable: true
-    });
-    el.getContext = function (type) {
+    // 刀153：width/height/getContext/toDataURL/toBlob 五成员 own→原型迁移
+    //（WPT idlharness HTML.+ 页 8F——assert_inherits 'found on object expected
+    // in prototype chain'：inherit 5＋too-few 3，根因五成员 own 挂载压原型）。
+    // R128 原型接线令 standalone 实例继承 HTMLCanvasElement.prototype——实装面
+    // this 化随迁原型（一次性守卫挂载，防覆盖页面期 monkey-patch），实例 own
+    // 缺席后 inherit 走原型。时序注：本块页面期首造 canvas 才跑，part17 k122
+    // 装配期 stub 不重裹页面期实装——WebIDL req 门与 .length 自备（idlharness
+    // proto op 断言 .length = minOverloadLength）：getContext/toBlob req=1
+    //（TypeError 必参门）、toDataURL req=0（全 optional，too-few 零调用直过）。
+    // part04 DOM-proxy trap 臂与 captureStream/transferControlToOffscreen
+    // 供应面不动。
+    // https://html.spec.whatwg.org/multipage/canvas.html#htmlcanvaselement
+    if (globalThis.HTMLCanvasElement && globalThis.HTMLCanvasElement.prototype &&
+        !_zwK153ProtoDone) {
+      var _k153P = globalThis.HTMLCanvasElement.prototype;
+      try {
+        Object.defineProperty(_k153P, 'width', {
+          // R5009 片 e：getter 读属性反射（spec reflected unsigned long——missing →
+          // default 300；非法 → default）。setter 位面（复位 bitmap）不动。
+          // R5009 片 d：spec 非负整数解析（"-0" → 0 合法、"\v7"/nbsp → default 300）。
+          get: function () {
+            var el = this;
+            var raw = el.getAttribute('width');
+            if (raw == null) return (typeof el._zwCW === 'number') ? el._zwCW : 300;
+            var n = _zwParseSpecNonneg(String(raw));
+            // R5009 片 e（M4 片 b）：> maxInt → default 300（reflection-embedded 实证）。
+            if (n == null || n > 2147483647) return 300;
+            return n;
+          },
+          set: function (v) { _zwSetCanvasDim(this, 'width', v); },
+          enumerable: true,
+          configurable: true
+        });
+        Object.defineProperty(_k153P, 'height', {
+          get: function () {
+            var el = this;
+            var raw = el.getAttribute('height');
+            if (raw == null) return (typeof el._zwCH === 'number') ? el._zwCH : 150;
+            var n = _zwParseSpecNonneg(String(raw));
+            if (n == null || n > 2147483647) return 150;
+            return n;
+          },
+          set: function (v) { _zwSetCanvasDim(this, 'height', v); },
+          enumerable: true,
+          configurable: true
+        });
       // R34xx：缺参 → TypeError（WebIDL 必参——2d.canvas.context.invalid.args 的
-      // canvas.getContext()）。
-      if (arguments.length === 0) throw new TypeError('getContext: missing contextType');
+      // canvas.getContext()）。刀153 原型实装（this 化，_handle 改读实例槽）。
+      var _k153Gc = function getContext(type) {
+        var el = this;
+        var _handle = el.__zwHandle || '';
+        if (arguments.length === 0) throw new TypeError('getContext: missing contextType');
       // M2（2026-10-22 webgl-compat goal）：'webgl'/'experimental-webgl' 经 part08
       // globalThis._zwMakeCtxWebGL 建 WebGL 上下文（同一 host 2d 位图作 drawing
       // buffer）；'webgl2' 实例面 M4 挂账 → null（接口对象已注册）。
@@ -12439,16 +12468,19 @@
       if (elDir === 'rtl' || elDir === 'ltr') {
         __zw_canvas_op(String(id), 'setDirection', elDir);
       }
-      return el._ctx;
-    };
-    // toDataURL（R2797，canvas slice 3）：PNG/JPEG 导出。host 编码 ctx.pixel_buffer（csv 字节）→
+        return el._ctx;
+      };
+      try { Object.defineProperty(_k153Gc, 'length', { value: 1, configurable: true }); } catch (_eK153GcL) {}
+      Object.defineProperty(_k153P, 'getContext', { value: _k153Gc, writable: true, enumerable: true, configurable: true });
+      // toDataURL（R2797，canvas slice 3）：PNG/JPEG 导出。host 编码 ctx.pixel_buffer（csv 字节）→
     // shim 转 Latin-1 → btoa → `data:<mime>;base64,...`（复用 btoa，无 base64 dep）。s423：type
     // 参数接通（spec #dom-canvas-todataurl 步骤——parse as MIME type 按 essence 比较；本引擎
     // 支持集 = image/png + image/jpeg，其余/非法回落 image/png，PNG fallback）。quality 仅
     // jpeg 消费（0..1 映射 1..=100，NaN/越界 → 92）。host 未注册 / 编码失败 → `data:,` 回落。
     // 无 ctx 时惰性创建。
-    el.toDataURL = function (_type, _quality) {
-      if (typeof __zw_canvas_op !== 'function') return 'data:,';
+      var _k153Td = function toDataURL(_type, _quality) {
+        var el = this;
+        if (typeof __zw_canvas_op !== 'function') return 'data:,';
       // R34xx（layers 目录）：层打开期间 toDataURL 抛 InvalidStateError
       //（2d.layer.malformed-operations）。
       if (el._ctx && el._ctx._inLayer) {
@@ -12481,7 +12513,10 @@
       var s = '';
       for (var i = 0; i < nums.length; i++) s += String.fromCharCode(+nums[i]);
       return 'data:' + _fmt + ';base64,' + btoa(s);
-    };
+      };
+      // 刀153：.length 补 0（idlharness proto op 断言 minOverloadLength——全 optional）。
+      try { Object.defineProperty(_k153Td, 'length', { value: 0, configurable: true }); } catch (_eK153TdL) {}
+      Object.defineProperty(_k153P, 'toDataURL', { value: _k153Td, writable: true, enumerable: true, configurable: true });
     // toBlob（R3296，HTMLCanvasElement）：异步 PNG/JPEG Blob 导出。镜像 toDataURL 的 host 编码路径
     //（`__zw_canvas_op(handle,'toDataURL',fmt,quality)` → CSV 字节），但产物为 `Blob`（type = 归一
     // 格式）经**回调**异步派发（spec：返 undefined，callback(blob|null) 在 microtask 触发，失败/无
@@ -12489,8 +12524,14 @@
     // 白名单，其余 PNG fallback；quality 仅 jpeg）。无 ctx 惰性创建。
     // 用途：canvas 导出库（html2canvas/fabric.js/Chart.js「Save as Image」）+ FormData 上传 + createObjectURL 预览。
     // https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#dom-canvas-toblob
-    el.toBlob = function (callback, _type, _quality) {
-      var cb = callback;
+      var _k153Tb = function toBlob(callback, _type, _quality) {
+        // 刀153：WebIDL 必参门（BlobCallback required——idlharness too-few 断言
+        // TypeError；k122 stub 不重裹页面期实装，门自备）。
+        if (arguments.length === 0) {
+          throw new TypeError("Failed to execute 'toBlob' on 'HTMLCanvasElement': 1 argument required, but only 0 present.");
+        }
+        var el = this;
+        var cb = callback;
       // R34xx（layers 目录）：层打开期间 toBlob 抛 InvalidStateError
       //（2d.layer.malformed-operations-with-promises）。
       if (el._ctx && el._ctx._inLayer) {
@@ -12529,7 +12570,14 @@
       });
       if (typeof cb === 'function') p.then(function (blob) { cb(blob); });
       return undefined; // spec：toBlob 返 undefined（非 Promise）
-    };
+      };
+      // 刀153：.length 补 1（idlharness proto op 断言 minOverloadLength——
+      // BlobCallback required）；挂载完置旗（一次性守卫，防覆盖页面期 patch）。
+      try { Object.defineProperty(_k153Tb, 'length', { value: 1, configurable: true }); } catch (_eK153TbL) {}
+      Object.defineProperty(_k153P, 'toBlob', { value: _k153Tb, writable: true, enumerable: true, configurable: true });
+        _zwK153ProtoDone = true;
+      } catch (_eK153Proto) {}
+    }
     // https://www.w3.org/TR/mediacapture-fromelement/#dom-htmlcanvaselement-capturestream
     // Minimal canvas capture stream surface. The synthetic video track is not
     // deserializable in Service Worker globals and is converted to messageerror.
