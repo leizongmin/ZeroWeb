@@ -9,6 +9,15 @@
 //! 86 vs 126）。对照实证：同一页去掉 display:block 即 ch=120/h=126（ZW 与 chrome
 //! oracle 同值），gate 逃逸为唯一病因。修复后 driver 3.98%→3.55%（残余 = 缺陷 2
 //! htb cell 内 vertical p 测量 w=0 + 缺陷 3 UA p margin 物理/逻辑域，见证据档挂账）。
+//!
+//! k173（行基正交臂回归修复，2026-12-04）：k172 让竖排 extent 进轨道/行高基后，本
+//! fixture 行高改由最高兄弟 cell 驱动（before cell 竖排 p 137.6 + UA margin 32 =
+//! 169）——chrome 同构（headless oracle：竖排 p 106.6+32=行 138.6 驱动，block td 盒
+//! 126 不拉伸＝匿名 cell wrapper 模型）。两处随迁：①表高 126→169（旧 126 系 k172 前
+//! 竖排贡献整压制的化石；ZW 169 vs chrome 138.6＝竖排 extent 逐字 advance 虚高挂账
+//! FIXME——ZW 137.6 vs chrome 106.6，真字体逐字 advance 修复时随迁）；②块化 data 盒
+//! 由拉伸 169/内容 163 回归自身 126/120（chrome 同值）＝position_cells 块化成员不
+//! 拉伸臂（kill-switch `ZW_TABLE_BLOCK_CELL_STRETCH=1` 回退整盒拉伸）。
 
 use zero_layout_engine::types::LayoutBox;
 use zero_layout_engine::{LayoutEngine, LayoutResult};
@@ -56,7 +65,9 @@ fn find_row_n(b: &LayoutBox, n_cells: usize) -> Option<&LayoutBox> {
 fn blocked_td_content_height_follows_final_column_width() {
     // 驱动案 ref 形态（真实 ref 页同构，p 无显式 margin 同 UA 域）：块化 td#data
     // 内容高按最终列宽 394 重排换行——6 行 × 20 = 120（+上下边框 6 = 盒高 126），
-    // 行高/表高随之 126。旧版本失败证据：残留压缩前 taffy 值 ch=80/h=86，行/表高 86。
+    // 盒不被行拉伸（k173 块化成员臂）；表高由最高兄弟 cell（竖排 p extent+margin）
+    // 行基驱动 169（k172 起竖排 extent 进基；k173 前化石值 126）。旧版本失败证据：
+    // 残留压缩前 taffy 值 ch=80/h=86（kill_switch 二进制锚定）。
     let nums: String = (1..=100)
         .map(|i| format!("{:02} ", if i == 100 { 0 } else { i }))
         .collect();
@@ -90,8 +101,8 @@ fn blocked_td_content_height_follows_final_column_width() {
     );
     let table = find_by_id(&r.root, "t", &doc).expect("表盒在树");
     assert!(
-        (table.height - 126.0).abs() < 0.5,
-        "表高应随块化 cell 增高至 126（chrome oracle 同值），实得 {}",
+        (table.height - 169.0).abs() < 0.5,
+        "表高应随最高兄弟 cell（竖排 p 137.6+UA margin 32）行基驱动至 169，实得 {}",
         table.height
     );
 }

@@ -2780,6 +2780,16 @@ fn position_cells(
     // 刀 k215：表自身 CB content 高——`height:stretch` 行展开 target 源。
     cb_content_h: Option<f32>,
 ) {
+    // k173（r5467 回归修复面）：块化结构成员（作者 `display:block` 的 td/th，
+    // CSS2 §17.2.1 表格内 cell 身份不变）不随行高拉伸——chrome 匿名 cell wrapper
+    // 模型：外层匿名 cell 拉伸到行高，内层 block 盒保持自身边框盒高（r5467 fixture
+    // chrome oracle 实证：竖排 p 驱动行 138.6，block td 盒 126 不拉伸、content 120
+    // 即按最终列宽重排真值）。旧径整盒拉伸并把 content_height 按盒缘差改写：行被
+    // 更高的兄弟 cell（正交竖排内容等）驱动增高时，块化 cell 的 content_height 被
+    // 行高污染（k172 正交轨道臂让竖排 extent 进行高基后暴露）。kill-switch
+    // `ZW_TABLE_BLOCK_CELL_STRETCH=1` 回退整盒拉伸（LazyLock 进程级单读，R5152 先例）。
+    static BLOCK_CELL_STRETCH: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var("ZW_TABLE_BLOCK_CELL_STRETCH").as_deref() == Ok("1"));
     // 表格内容宽度：auto-width（shrink-to-fit）表须用列宽之和 + spacing，而非
     // table_box.content_width（taffy 对 auto 表拉伸到容器宽，如 784）。apply_table_size_constraints
     // 后表盒会收缩到该值，但行/单元格在此处（收缩前）定位，须用同一收缩值，否则行（背景）
@@ -3443,7 +3453,21 @@ fn position_cells(
             // ½上下框, float-aware 内容高)，最高 cell 的 content+padding+½底框恰满
             // 行高；content_height 同步式按盒缘差计算，自动得整内容高。其余形态
             // （非真表容器 / separate 表 / 嵌套表例外臂无此保证）保持 R5241 guard。
-            let cell_height = if grid_shift_ok {
+            // k173：块化结构成员不拉伸（判定同 R5467 remeasure 结构臂 block 族）；
+            // 匿名 cell（无 node_id）与 TableCell/TableRow 等真 cell 语义维持拉伸。
+            let blockified_member = !*BLOCK_CELL_STRETCH
+                && cell_box.node_id.and_then(|id| styles.get(&id)).is_some_and(|s| {
+                    matches!(
+                        s.display,
+                        DisplayValue::Block | DisplayValue::ListItem | DisplayValue::FlowRoot | DisplayValue::Flow
+                    )
+                });
+            let cell_height = if blockified_member {
+                // 自身边框盒高（float-aware 内容高 + taffy/remeasure 现值兜底）——
+                // 无行高项：行被更高兄弟 cell 驱动增高时本盒保持自身高，content_height
+                // 仍按盒缘差得自身重排真值（r5467：126 盒/120 内容 vs 拉伸 169/163）。
+                cell_content_height.max(cell_box.height)
+            } else if grid_shift_ok {
                 row_height.max(cell_content_height)
             } else if collapse_half {
                 row_height.max(cell_content_height).max(cell_box.height)
