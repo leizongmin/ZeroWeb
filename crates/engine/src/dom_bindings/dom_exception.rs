@@ -5,12 +5,20 @@
 //! 按 **name**（+ code + `constructor === DOMException`）判定，故原生路径须抛真正的
 //! DOMException 实例（非 `v8::Exception::type_error`）。
 //!
-//! 设计：DOMException 是纯数据对象（`name`/`message`/`code`/`stack`），无 internal slot
-//! 指向 Rust——故用 `ObjectTemplate`（name/message/code 为自有属性，构造时 set）而非
-//! NodeId 模板。构造器经 [`build_and_register`] 注册全局；Rust 侧校验失败经
-//! [`throw_dom_exception`] 构造实例并抛。
+//! 设计（刀159 重写为 WebIDL interface object / interface prototype object 规范形）：
+//! DOMException 是纯数据对象，无 internal slot 指向 Rust——实例状态存 **v8 Private 槽**
+//! （页面完全不可见），`name`/`message`/`code` 为**原型 accessor**（enumerable/configurable
+//! true，getter 品牌门非平台 this 抛 TypeError，readonly 无 setter）。自有属性谱：
+//! 常量双面挂构造器与原型（{writable:false, enumerable:true, configurable:false}），
+//! `stack` 保留实例 own 空串（stack 簇挂账，见 fill_instance），实例其余 own 属性集为空
+//! （custom-bindings/constructor-behavior hasOwnProperty 面＋idlharness must-inherit）。
+//! 构造器经 [`build_and_register`] 注册全局（{writable:true, enumerable:false,
+//! configurable:true}）；Rust 侧校验失败经 [`throw_dom_exception`] 构造实例并抛。
+//! 与 shim polyfill part01b.js 同刀同形（A/B 等价）。
 //!
 //! spec：DOMException name↔code 表 https://webidl.spec.whatwg.org/#dfn-error-names-table
+//! spec：interface object https://webidl.spec.whatwg.org/#interface-object
+//! spec：interface prototype object https://webidl.spec.whatwg.org/#interface-prototype-object
 
 /// DOMException name → legacy code（spec error-names-table；0 = 无 legacy code）。
 ///
@@ -43,80 +51,121 @@ fn code_for_name(name: &str) -> u32 {
     }
 }
 
-/// 在给定对象（`new DOMException(...)` 的 `This` 或经构造器 new 的实例）上 set spec 自有属性。
-///
-/// 实例须经 DOMException 构造器 new（prototype = DOMException.prototype → `e.constructor
-/// === DOMException`，WPT `assert_throws_dom` 最后一步要求）。此前用 `Object::new` 建裸对象
-/// 导致 constructor === Object，native 路径所有 assert_throws_dom 失败（R5 修正）。
-fn fill_instance(scope: &mut v8::PinScope, obj: &v8::Local<v8::Object>, message: &str, name: &str) {
-    let set_str = |key: &str, val: &str| {
-        if let (Some(k), Some(v)) = (v8::String::new(scope, key), v8::String::new(scope, val)) {
-            let _ = obj.set(scope, k.into(), v.into());
-        }
-    };
-    let set_int = |key: &str, val: u32| {
-        if let Some(k) = v8::String::new(scope, key) {
-            let _ = obj.set(scope, k.into(), v8::Integer::new(scope, val as i32).into());
-        }
-    };
-    set_str("message", message);
-    set_str("name", name);
-    let code = code_for_name(name);
-    set_int("code", code);
-    // R209（js-dom M4）：legacy code 常量挂**实例**（可枚举）——WPT dom/common.js
-    // getDomExceptionName 经 `for (prop in e)` 找 `^[A-Z_]+_ERR$` 且值 === e.code
-    // 的 prop 反查异常名（mega-case 模拟异常消费路径）；与 polyfill part01b 的
-    // `_ZW_DE_LEGACY_BY_CODE` 实例挂点对齐（A/B 等价）。只挂 code≠0 的那一个。
-    if let Some(legacy) = legacy_name_for_code(code) {
-        set_int(legacy, code);
-    }
-    // stack：headless 无真调用栈，给空串（libs 读 .stack 容忍空）。
-    set_str("stack", "");
+/// legacy 常量全表（Web IDL §1.2 code 值；部分码无现代 name，仅常量）——构造器与原型
+/// 双面同 desc 挂载（DOMException-constants 语料对两对象各 own＋desc 断言）。
+const DE_CONSTANTS: &[(&str, u32)] = &[
+    ("INDEX_SIZE_ERR", 1),
+    ("DOMSTRING_SIZE_ERR", 2),
+    ("HIERARCHY_REQUEST_ERR", 3),
+    ("WRONG_DOCUMENT_ERR", 4),
+    ("INVALID_CHARACTER_ERR", 5),
+    ("NO_DATA_ALLOWED_ERR", 6),
+    ("NO_MODIFICATION_ALLOWED_ERR", 7),
+    ("NOT_FOUND_ERR", 8),
+    ("NOT_SUPPORTED_ERR", 9),
+    ("INUSE_ATTRIBUTE_ERR", 10),
+    ("INVALID_STATE_ERR", 11),
+    ("SYNTAX_ERR", 12),
+    ("INVALID_MODIFICATION_ERR", 13),
+    ("NAMESPACE_ERR", 14),
+    ("INVALID_ACCESS_ERR", 15),
+    ("VALIDATION_ERR", 16),
+    ("TYPE_MISMATCH_ERR", 17),
+    ("SECURITY_ERR", 18),
+    ("NETWORK_ERR", 19),
+    ("ABORT_ERR", 20),
+    ("URL_MISMATCH_ERR", 21),
+    ("QUOTA_EXCEEDED_ERR", 22),
+    ("TIMEOUT_ERR", 23),
+    ("INVALID_NODE_TYPE_ERR", 24),
+    ("DATA_CLONE_ERR", 25),
+];
+
+/// 实例状态 Private 槽键（for_api 按 isolate 全局名注册，静态固定键不回收）。
+const PRIV_NAME: &str = "DOMException#name";
+const PRIV_MESSAGE: &str = "DOMException#message";
+const PRIV_CODE: &str = "DOMException#code";
+
+fn priv_symbol<'s>(scope: &mut v8::PinScope<'s, '_>, tag: &str) -> v8::Local<'s, v8::Private> {
+    v8::Private::for_api(scope, v8::String::new(scope, tag))
 }
 
-/// code → legacy 常量名反查（实例挂点消费，见 [`fill_instance`]；与 part01b
-/// `_ZW_DE_LEGACY_BY_CODE` 表同源）。
-fn legacy_name_for_code(code: u32) -> Option<&'static str> {
-    match code {
-        1 => Some("INDEX_SIZE_ERR"),
-        2 => Some("DOMSTRING_SIZE_ERR"),
-        3 => Some("HIERARCHY_REQUEST_ERR"),
-        4 => Some("WRONG_DOCUMENT_ERR"),
-        5 => Some("INVALID_CHARACTER_ERR"),
-        6 => Some("NO_DATA_ALLOWED_ERR"),
-        7 => Some("NO_MODIFICATION_ALLOWED_ERR"),
-        8 => Some("NOT_FOUND_ERR"),
-        9 => Some("NOT_SUPPORTED_ERR"),
-        10 => Some("INUSE_ATTRIBUTE_ERR"),
-        11 => Some("INVALID_STATE_ERR"),
-        12 => Some("SYNTAX_ERR"),
-        13 => Some("INVALID_MODIFICATION_ERR"),
-        14 => Some("NAMESPACE_ERR"),
-        15 => Some("INVALID_ACCESS_ERR"),
-        16 => Some("VALIDATION_ERR"),
-        17 => Some("TYPE_MISMATCH_ERR"),
-        18 => Some("SECURITY_ERR"),
-        19 => Some("NETWORK_ERR"),
-        20 => Some("ABORT_ERR"),
-        21 => Some("URL_MISMATCH_ERR"),
-        22 => Some("QUOTA_EXCEEDED_ERR"),
-        23 => Some("TIMEOUT_ERR"),
-        24 => Some("INVALID_NODE_TYPE_ERR"),
-        25 => Some("DATA_CLONE_ERR"),
-        _ => None,
+/// IDL attribute getter 品牌门：this 须是 DE 实例（构造器填 [`PRIV_CODE`] 槽）。
+/// 非平台对象 this 抛 TypeError（idlharness "calling getter on wrong object type must
+/// throw TypeError"＋custom-bindings brand checks／原型直读面）。code=0（name=Error）
+/// 实例经 Private 槽存在性判别（0 值亦算已填）。
+fn de_brand_ok(scope: &mut v8::PinScope, this: v8::Local<v8::Object>) -> bool {
+    let p = priv_symbol(scope, PRIV_CODE);
+    this.get_private(scope, p).is_some_and(|v| !v.is_undefined())
+}
+
+/// 通用 getter 体：品牌门通过后读 [`PRIV_NAME`]/[`PRIV_MESSAGE`]/[`PRIV_CODE`] 槽。
+/// **accessor-property 形**（[`v8::ObjectTemplate::set_accessor_property`]，ES accessor
+/// 语义）：getter 是 FunctionTemplate 生成函数，invoked 时 `args.this()`＝receiver
+/// （v8 FFI 的 native data property 回调 [`v8::PropertyCallbackArguments`] 只暴露
+/// `holder()` 不暴露 receiver——holder 是安装 accessor 的原型对象，非实例，读不到
+/// Private 槽，故必须走 accessor-property 形）。
+fn de_slot_getter(
+    scope: &mut v8::PinScope,
+    args: v8::FunctionCallbackArguments,
+    mut rv: v8::ReturnValue<v8::Value>,
+    tag: &str,
+) {
+    let this = args.this();
+    if !de_brand_ok(scope, this) {
+        let msg = v8::String::new(scope, "Illegal invocation").unwrap();
+        scope.throw_exception(v8::Exception::type_error(scope, msg));
+        return;
     }
+    let p = priv_symbol(scope, tag);
+    if let Some(v) = this.get_private(scope, p) {
+        rv.set(v);
+    }
+}
+
+/// `name` accessor getter（readonly，无 setter）。
+fn native_de_name_getter(
+    scope: &mut v8::PinScope,
+    args: v8::FunctionCallbackArguments,
+    rv: v8::ReturnValue<v8::Value>,
+) {
+    de_slot_getter(scope, args, rv, PRIV_NAME);
+}
+
+/// `message` accessor getter（readonly，无 setter）。
+fn native_de_message_getter(
+    scope: &mut v8::PinScope,
+    args: v8::FunctionCallbackArguments,
+    rv: v8::ReturnValue<v8::Value>,
+) {
+    de_slot_getter(scope, args, rv, PRIV_MESSAGE);
+}
+
+/// `code` accessor getter（readonly，无 setter）。
+fn native_de_code_getter(
+    scope: &mut v8::PinScope,
+    args: v8::FunctionCallbackArguments,
+    rv: v8::ReturnValue<v8::Value>,
+) {
+    de_slot_getter(scope, args, rv, PRIV_CODE);
 }
 
 /// `new DOMException(message [, name])` 构造器 invoke（spec `webidl#dom-domexception-domexception`）。
 ///
-/// `message` 缺省 ""、`name` 缺省 "Error"。在 `args.this()`（new 调用时 prototype 已是
-/// DOMException.prototype）上 set 属性——保证 `instance.constructor === DOMException`。
-/// 非 `new` 调用（`DOMException(msg)` 无 new）：This 无正确 prototype，回退取全局构造器 new。
+/// `message` 缺省 ""、`name` 缺省 "Error"。实例状态经 [`fill_instance`] 写 Private 槽。
+/// 非 `new` 调用抛 TypeError（WebIDL 构造器语义；custom-bindings「Cannot construct
+/// without new」断言面）。
 pub(super) fn native_dom_exception_constructor_invoke(
     scope: &mut v8::PinScope,
     args: v8::FunctionCallbackArguments,
     mut rv: v8::ReturnValue<v8::Value>,
 ) {
+    // WebIDL 构造器必须 new（刀159：custom-bindings/constructor-behavior 无 new 面）。
+    if !args.is_construct_call() {
+        let msg = v8::String::new(scope, "Constructor DOMException requires 'new'").unwrap();
+        scope.throw_exception(v8::Exception::type_error(scope, msg));
+        return;
+    }
     // spec `webidl#dom-domexception-domexception`：message 缺省 ""、name 缺省 "Error"。
     // 注意 `string_arg` 对缺省/undefined 参数返 "undefined"（JS ToString），故须先判 undefined。
     // `new DOMException()`（无参）→ message="" name="Error"；`new DOMException('m')` → name="Error"。
@@ -133,16 +182,51 @@ pub(super) fn native_dom_exception_constructor_invoke(
         if n.is_empty() { "Error".to_string() } else { n }
     };
     let this = args.this();
-    // new 调用：This 的 prototype 是 DOMException.prototype → 直接 set。判据：This 的 constructor
-    // name 为 DOMException（FunctionTemplate new_instance 的 This 满足）。简化：new 调用恒用 This。
+    // new 调用：This 的 prototype 是 DOMException.prototype → Private 槽写在 This 上。
     fill_instance(scope, &this, &message, &name);
     rv.set(this.into());
 }
 
+/// 在给定对象（`new DOMException(...)` 的 `This`）上写 Private 槽实例状态。
+///
+/// 刀159 规范形：`name`/`message`/`code` 为原型 accessor（this 经品牌门读槽），实例
+/// own 属性集除 `stack` 外为空——custom-bindings hasOwnProperty 与 idlharness
+/// must-inherit（assert_inherits 非 own）断言面。旧 own 直写形（R5 fill）随之退役。
+fn fill_instance(scope: &mut v8::PinScope, obj: &v8::Local<v8::Object>, message: &str, name: &str) {
+    let mut set_priv_str = |tag: &str, val: &str| {
+        if let Some(v) = v8::String::new(scope, val) {
+            let p = priv_symbol(scope, tag);
+            let _ = obj.set_private(scope, p, v.into());
+        }
+    };
+    set_priv_str(PRIV_MESSAGE, message);
+    set_priv_str(PRIV_NAME, name);
+    let code = code_for_name(name);
+    let code_v = v8::Integer::new(scope, code as i32);
+    let code_p = priv_symbol(scope, PRIV_CODE);
+    let _ = obj.set_private(scope, code_p, code_v.into());
+    // stack：headless 无真调用栈，给空串（libs 读 .stack 容忍空）。**保留实例 own**
+    // ——stack 规范形（Error.prototype.stack accessor，实例非 own）依赖 Error 域 accessor
+    // 缺口补齐（DOMException-stack-accessor 语料 Error.prototype.stack accessor 断言族），
+    // stack 簇挂账另行收口；保留形与删除形对该簇 F/P 净差为零。
+    if let (Some(k), Some(v)) = (v8::String::new(scope, "stack"), v8::String::new(scope, "")) {
+        let _ = obj.set(scope, k.into(), v.into());
+    }
+    // R209（js-dom M4）：legacy code 常量的 WPT dom/common.js getDomExceptionName
+    // 消费路径是 `for (prop in e)`——for-in 含原型链可枚举属性，原型规范形常量
+    // （[`build_and_register`] {writable:false, enumerable:true} 双面挂载）即供值，
+    // **实例不再 own 挂点**（真浏览器 own 属性集为空）。
+}
+
 /// 注册全局 `DOMException` 构造器（`install_dom_bindings` 调）。
 ///
-/// 原型挂 `toString`（`"name: message"`，spec）+ legacy code 常量（`INDEX_SIZE_ERR` 等，
-/// 兼容旧代码读 `DOMException.SYNTAX_ERR`）。
+/// 刀159 规范形（本地 Chromium oracle；idlharness existence/constants/attributes 断言面）：
+/// 常量双面 {writable:false, enumerable:true, configurable:false}；name/message/code 为
+/// 原型 accessor（{enumerable:true, configurable:true}，getter 品牌门，readonly 无 setter）；
+/// @@toStringTag 'DOMException'（class-string 面）；prototype 槽 {writable:false,
+/// enumerable:false, configurable:false}；全局自有属性 {writable:true, enumerable:false,
+/// configurable:true}。无自有 `toString`——继承 Error.prototype.toString（"name: message"
+/// 语义经品牌门 getter 承担；custom-bindings「Inherits its toString() from Error.prototype」面）。
 pub(super) fn build_and_register(scope: &mut v8::PinScope, global: v8::Local<v8::Object>) {
     // 幂等：install_dom_bindings 在 webview native_dom=true 路径被多次调（run_page_scripts +
     // execute_script 各一次），每次建新 FunctionTemplate 会覆盖全局 DOMException → 抛出的异常
@@ -155,53 +239,77 @@ pub(super) fn build_and_register(scope: &mut v8::PinScope, global: v8::Local<v8:
         return;
     }
     let tmpl = v8::FunctionTemplate::builder(native_dom_exception_constructor_invoke).build(scope);
-    // 原型 toString：name + ": " + message（spec DOMException.prototype.toString）。
+    // prototype 槽 desc 规范形（idlharness「DOMException.prototype should not be writable」面）。
+    // https://webidl.spec.whatwg.org/#interface-prototype-object
+    tmpl.read_only_prototype();
     let proto = tmpl.prototype_template(scope);
-    let to_string = v8::FunctionTemplate::builder(native_dom_exception_to_string_invoke).build(scope);
-    if let Some(k) = v8::String::new(scope, "toString") {
-        proto.set(k.into(), to_string.into());
+    // legacy 常量双面挂载——原型侧 {writable:false, enumerable:true, configurable:false}
+    // （READ_ONLY|DONT_DELETE；enumerable 缺省 true）。构造器侧同 desc 于实例化后挂。
+    for (const_name, code) in DE_CONSTANTS {
+        let Some(k) = v8::String::new(scope, const_name) else {
+            continue;
+        };
+        let v = v8::Integer::new(scope, *code as i32);
+        proto.set_with_attr(
+            k.into(),
+            v.into(),
+            v8::PropertyAttribute::READ_ONLY | v8::PropertyAttribute::DONT_DELETE,
+        );
     }
-    // legacy code 常量（spec：DOMException.SYNTAX_ERR=12 等，挂构造器函数自身）。
-    let register_const = |name: &str, code: u32| {
-        if let (Some(f), Some(k)) = (tmpl.get_function(scope), v8::String::new(scope, name)) {
-            let _ = f.set(scope, k.into(), v8::Integer::new(scope, code as i32).into());
-        }
-    };
-    register_const("INDEX_SIZE_ERR", 1);
-    register_const("HIERARCHY_REQUEST_ERR", 3);
-    register_const("WRONG_DOCUMENT_ERR", 4);
-    register_const("INVALID_CHARACTER_ERR", 5);
-    register_const("NO_MODIFICATION_ALLOWED_ERR", 7);
-    register_const("NOT_FOUND_ERR", 8);
-    register_const("NOT_SUPPORTED_ERR", 9);
-    register_const("INUSE_ATTRIBUTE_ERR", 10);
-    register_const("INVALID_STATE_ERR", 11);
-    register_const("SYNTAX_ERR", 12);
-    register_const("INVALID_MODIFICATION_ERR", 13);
-    register_const("NAMESPACE_ERR", 14);
-    register_const("INVALID_ACCESS_ERR", 15);
-    register_const("TYPE_MISMATCH_ERR", 17);
-    register_const("SECURITY_ERR", 18);
-    register_const("NETWORK_ERR", 19);
-    register_const("ABORT_ERR", 20);
-    register_const("URL_MISMATCH_ERR", 21);
-    register_const("QUOTA_EXCEEDED_ERR", 22);
-    register_const("TIMEOUT_ERR", 23);
-    register_const("INVALID_NODE_TYPE_ERR", 24);
-    register_const("DATA_CLONE_ERR", 25);
+    // name/message/code 原型 accessor（readonly 属性无 setter——desc set:undefined；
+    // 非平台 this 经品牌门抛 TypeError）。{enumerable:true, configurable:true} 缺省形
+    //（PropertyAttribute::NONE）。accessor-property 形：getter 为 FunctionTemplate 生成
+    // 函数（ES accessor 语义，receiver 经 args.this()——见 [`de_slot_getter]）。
+    let name_tmpl = v8::FunctionTemplate::builder(native_de_name_getter).build(scope);
+    let message_tmpl = v8::FunctionTemplate::builder(native_de_message_getter).build(scope);
+    let code_tmpl = v8::FunctionTemplate::builder(native_de_code_getter).build(scope);
+    if let Some(k) = v8::String::new(scope, "name") {
+        proto.set_accessor_property(k.into(), Some(name_tmpl), None, v8::PropertyAttribute::NONE);
+    }
+    if let Some(k) = v8::String::new(scope, "message") {
+        proto.set_accessor_property(k.into(), Some(message_tmpl), None, v8::PropertyAttribute::NONE);
+    }
+    if let Some(k) = v8::String::new(scope, "code") {
+        proto.set_accessor_property(k.into(), Some(code_tmpl), None, v8::PropertyAttribute::NONE);
+    }
+    // @@toStringTag → Object.prototype.toString.call(inst) === "[object DOMException]"
+    //（class-string/Stringification 面）。规范 desc {writable:false, enumerable:false,
+    // configurable:false}。
+    let tag = v8::String::new(scope, "DOMException").unwrap();
+    let tag_sym = v8::Symbol::get_to_string_tag(scope);
+    proto.set_with_attr(
+        unsafe { v8::Local::<v8::Name>::cast_unchecked(tag_sym) },
+        tag.into(),
+        v8::PropertyAttribute::READ_ONLY | v8::PropertyAttribute::DONT_ENUM | v8::PropertyAttribute::DONT_DELETE,
+    );
 
     if let (Some(f), Some(key)) = (tmpl.get_function(scope), v8::String::new(scope, "DOMException")) {
         // prototype.constructor → DOMException function（spec：保证 `instance.constructor
         // === DOMException`，WPT assert_throws_dom 最后一步 `e.constructor === self.DOMException`
         // 要求）。FunctionTemplate prototype template 的 set 不接受 Local<Function>（V8 Fatal），
         // 亦不接受 tmpl 自身（循环 CHECK），故改为在 prototype **对象**（构造器 function 的
-        // `prototype` 属性，FunctionTemplate 实例化时自动建）上 set constructor——对象 set
-        // 接受任意 Value。R6 修复 R5 的 "wrong global"。
+        // `prototype` 属性，FunctionTemplate 实例化时自动建）上 define constructor——对象
+        // define_own_property 接受任意 Value；desc 规范形 {writable:true, enumerable:false,
+        // configurable:true}（DONT_ENUM——idlharness「constructor should not be enumerable」面）。
+        // R6 修复 R5 的 "wrong global"。
         let proto_obj = v8::String::new(scope, "prototype")
             .and_then(|pk| f.get(scope, pk.into()))
             .and_then(|v| v8::Local::<v8::Object>::try_from(v).ok());
         if let (Some(proto), Some(ck)) = (proto_obj, v8::String::new(scope, "constructor")) {
-            let _ = proto.set(scope, ck.into(), f.into());
+            let _ = proto.define_own_property(scope, ck.into(), f.into(), v8::PropertyAttribute::DONT_ENUM);
+        }
+        // legacy 常量构造器侧双面挂载（同原型侧 desc：READ_ONLY|DONT_DELETE）。
+        for (const_name, code) in DE_CONSTANTS {
+            let Some(k) = v8::String::new(scope, const_name) else {
+                continue;
+            };
+            let v = v8::Integer::new(scope, *code as i32);
+            let _ = f.define_own_property(
+                scope,
+                k.into(),
+                v.into(),
+                v8::PropertyAttribute::READ_ONLY | v8::PropertyAttribute::DONT_DELETE,
+            );
         }
         // R137（js-dom M4）：构造器静态 `name = "DOMException"`——WPT testharness 的
         // `assert_throws_dom(type, ctor, fn)` 按 `funcOrConstructor.name === "DOMException"`
@@ -230,35 +338,9 @@ pub(super) fn build_and_register(scope: &mut v8::PinScope, global: v8::Local<v8:
                 let _ = proto.set_prototype(scope, ep);
             }
         }
-        let _ = global.set(scope, key.into(), f.into());
-    }
-}
-
-/// `DOMException.prototype.toString()` → `"name: message"`（spec）。
-fn native_dom_exception_to_string_invoke(
-    scope: &mut v8::PinScope,
-    args: v8::FunctionCallbackArguments,
-    mut rv: v8::ReturnValue<v8::Value>,
-) {
-    let this = args.this();
-    // 读 this 自有属性字符串值（缺省返 fallback）。
-    let prop_str = |fallback: &str| -> String {
-        let Some(key) = v8::String::new(scope, fallback) else {
-            return String::new();
-        };
-        this.get(scope, key.into())
-            .and_then(|v| v.to_string(scope).map(|s| s.to_rust_string_lossy(scope)))
-            .unwrap_or_default()
-    };
-    let name = prop_str("name");
-    let message = prop_str("message");
-    let s = if message.is_empty() {
-        name
-    } else {
-        format!("{name}: {message}")
-    };
-    if let Some(v) = v8::String::new(scope, &s) {
-        rv.set(v.into());
+        // 全局自有属性 desc 规范形 {writable:true, enumerable:false, configurable:true}
+        //（idlharness「self's property "DOMException" should not be enumerable」面）。
+        let _ = global.define_own_property(scope, key.into(), f.into(), v8::PropertyAttribute::DONT_ENUM);
     }
 }
 

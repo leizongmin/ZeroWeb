@@ -1954,13 +1954,18 @@ fn test_dom_exception_r2776() {
             .value,
         "25|22|9"
     );
-    // 无 new 调用亦返 DOMException 实例（同 Error 语义）。
+    // 无 new 调用抛 TypeError（WebIDL 构造器规范形，刀159 收口——idlharness
+    // constructor-behavior「Cannot construct without new」面）。
+    // https://webidl.spec.whatwg.org/#interface-object
     assert_eq!(
         sandbox
-            .execute("DOMException('x', 'SyntaxError') instanceof DOMException")
+            .execute(
+                "try { DOMException('x', 'SyntaxError'); 'no-throw' } \
+                 catch (e) { (e instanceof TypeError) + '|' + e.message }"
+            )
             .unwrap()
             .value,
-        "true"
+        "true|Constructor DOMException requires 'new'"
     );
     // ★ 升级验收：btoa 抛 InvalidCharacterError DOMException（R2776 升级自裸 Error）。
     assert_eq!(

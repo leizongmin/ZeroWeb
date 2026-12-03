@@ -2294,88 +2294,151 @@
     NetworkError: 19, AbortError: 20, URLMismatchError: 21, QuotaExceededError: 22,
     TimeoutError: 23, InvalidNodeTypeError: 24, DataCloneError: 25
   };
-  // R209：code → legacy 常量名反查表（实例挂点消费，见 DOMException 构造器内注释）。
-  var _ZW_DE_LEGACY_BY_CODE = {
-    1: 'INDEX_SIZE_ERR', 2: 'DOMSTRING_SIZE_ERR', 3: 'HIERARCHY_REQUEST_ERR',
-    4: 'WRONG_DOCUMENT_ERR', 5: 'INVALID_CHARACTER_ERR', 6: 'NO_DATA_ALLOWED_ERR',
-    7: 'NO_MODIFICATION_ALLOWED_ERR', 8: 'NOT_FOUND_ERR', 9: 'NOT_SUPPORTED_ERR',
-    10: 'INUSE_ATTRIBUTE_ERR', 11: 'INVALID_STATE_ERR', 12: 'SYNTAX_ERR',
-    13: 'INVALID_MODIFICATION_ERR', 14: 'NAMESPACE_ERR', 15: 'INVALID_ACCESS_ERR',
-    16: 'VALIDATION_ERR', 17: 'TYPE_MISMATCH_ERR', 18: 'SECURITY_ERR',
-    19: 'NETWORK_ERR', 20: 'ABORT_ERR', 21: 'URL_MISMATCH_ERR', 22: 'QUOTA_EXCEEDED_ERR',
-    23: 'TIMEOUT_ERR', 24: 'INVALID_NODE_TYPE_ERR', 25: 'DATA_CLONE_ERR'
-  };
-  function DOMException(message, name) {
-    // 允许无 new 调用（同 Error 语义）。
-    var self = (this instanceof DOMException) ? this : Object.create(DOMException.prototype);
-    self.message = (message === undefined) ? '' : String(message);
-    self.name = (name === undefined) ? 'Error' : String(name);
-    self.code = _ZW_DE_CODE[self.name] || 0;
-    // R209（js-dom M4）：legacy code 常量挂**实例**（可枚举）——WPT dom/common.js
-    // getDomExceptionName 经 `for (prop in e)` 找 `/^[A-Z_]+_ERR$/` 且值 === e.code
-    // 的 prop 反查异常名（mega-case 的模拟异常消费路径）；真浏览器实例经原型链
-    // 可枚举可达这些 legacy 常量。只挂 code≠0 对应的一个（避免实例污染全 25 常量）。
-    if (self.code) {
-      var _r209Legacy = _ZW_DE_LEGACY_BY_CODE[self.code];
-      if (_r209Legacy) self[_r209Legacy] = self.code;
+  // 刀159（s10k159 webidl 簇 A/B）：实例状态改 Symbol 槽——真浏览器形态为「attributes
+  // 是原型 accessor、实例非 own」（custom-bindings/constructor-behavior 的
+  // hasOwnProperty 面与 idlharness must-inherit assert_inherits 非 own 断言）。
+  // Symbol 键不进 for-in/Object.keys/JSON.stringify/structuredClone 枚举。
+  var _zwDeMessage = Symbol('DOMException message');
+  var _zwDeName = Symbol('DOMException name');
+  var _zwDeCode = Symbol('DOMException code');
+  var _zwQeQuota = Symbol('QuotaExceededError quota');
+  var _zwQeRequested = Symbol('QuotaExceededError requested');
+  // IDL attribute getter 品牌门：this 须是 DE/QE 实例（构造器填 _zwDeCode 槽）。
+  // 非平台对象 this 抛 TypeError（idlharness "calling getter on wrong object type
+  // must throw TypeError"＋custom-bindings brand checks／prototype 直读面）。
+  function _zwDeBrandCheck(v) {
+    if (v === null || (typeof v !== 'object' && typeof v !== 'function') ||
+        v[_zwDeCode] === undefined) {
+      throw new TypeError('Illegal invocation');
     }
-    return self;
+  }
+  function DOMException(message, name) {
+    // WebIDL 构造器必须 new（custom-bindings「Cannot construct without new」）。
+    if (!(this instanceof DOMException)) {
+      throw new TypeError("Constructor DOMException requires 'new'");
+    }
+    this[_zwDeMessage] = (message === undefined) ? '' : String(message);
+    this[_zwDeName] = (name === undefined) ? 'Error' : String(name);
+    this[_zwDeCode] = _ZW_DE_CODE[this[_zwDeName]] || 0;
+    // R209（js-dom M4）：legacy code 常量的 WPT dom/common.js getDomExceptionName
+    // 消费路径是 `for (prop in e)` 找 `/^[A-Z_]+_ERR$/` 且值 === e.code 的 prop 反查
+    // 异常名（mega-case 的模拟异常消费路径）——for-in 含原型链可枚举属性，规范形原型
+    // 常量（下方 {writable:false, enumerable:true} 双面挂载）即供值，**实例不再 own
+    // 挂点**（真浏览器 own 属性集为空；旧 own 挂点会被原型非可写常量静默截挡＝死路径，
+    // 刀159 随规范形移除）。
+    // https://webidl.spec.whatwg.org/#interface-prototype-object
   }
   DOMException.prototype = Object.create(Error.prototype);
-  DOMException.prototype.constructor = DOMException;
-  DOMException.prototype.toString = function () {
-    return this.message === '' ? this.name : this.name + ': ' + this.message;
+  // 刀159（s10k159 webidl 簇 A/B）：WebIDL interface object / interface prototype
+  // object 规范形挂载（本地 Chromium oracle；idlharness existence/constants 断言面）。
+  // 常量双面 {writable:false, enumerable:true, configurable:false}；attributes 为原型
+  // accessor（enumerable/configurable:true，getter 具名 `get X`，readonly 无 setter，
+  // 非平台 this 抛 TypeError）；toStringTag 决定 class string（Stringification 面，
+  // toString 自有赋值删除——String(e) 须 "[object DOMException]"，"name: message"
+  // 语义由 Error.prototype.toString 经 getter 承担）；构造器函数属性 length/name 与
+  // prototype 槽 desc 同规范形。native flip（globalThis 已有原生构造器）时跳过发布，
+  // 原生形态自规范。
+  // https://webidl.spec.whatwg.org/#interface-object
+  // https://webidl.spec.whatwg.org/#interface-prototype-object
+  Object.defineProperty(DOMException.prototype, 'constructor',
+    { value: DOMException, writable: true, enumerable: false, configurable: true });
+  var _zwDeGetName = function getter() { _zwDeBrandCheck(this); return this[_zwDeName]; };
+  var _zwDeGetMessage = function getter() { _zwDeBrandCheck(this); return this[_zwDeMessage]; };
+  var _zwDeGetCode = function getter() { _zwDeBrandCheck(this); return this[_zwDeCode]; };
+  Object.defineProperty(_zwDeGetName, 'name', { value: 'get name', writable: false, enumerable: false, configurable: true });
+  Object.defineProperty(_zwDeGetMessage, 'name', { value: 'get message', writable: false, enumerable: false, configurable: true });
+  Object.defineProperty(_zwDeGetCode, 'name', { value: 'get code', writable: false, enumerable: false, configurable: true });
+  Object.defineProperty(DOMException.prototype, 'name', { get: _zwDeGetName, enumerable: true, configurable: true });
+  Object.defineProperty(DOMException.prototype, 'message', { get: _zwDeGetMessage, enumerable: true, configurable: true });
+  Object.defineProperty(DOMException.prototype, 'code', { get: _zwDeGetCode, enumerable: true, configurable: true });
+  Object.defineProperty(DOMException.prototype, Symbol.toStringTag,
+    { value: 'DOMException', writable: false, enumerable: false, configurable: true });
+  // legacy 常量（Web IDL §1.2 code 值；部分码无现代 name，仅常量）——接口对象与原型
+  // 对象双面同 desc（DOMException-constants 语料对两对象各 own＋desc 断言）。
+  var _ZW_DE_CONSTANTS = {
+    INDEX_SIZE_ERR: 1, DOMSTRING_SIZE_ERR: 2, HIERARCHY_REQUEST_ERR: 3,
+    WRONG_DOCUMENT_ERR: 4, INVALID_CHARACTER_ERR: 5, NO_DATA_ALLOWED_ERR: 6,
+    NO_MODIFICATION_ALLOWED_ERR: 7, NOT_FOUND_ERR: 8, NOT_SUPPORTED_ERR: 9,
+    INUSE_ATTRIBUTE_ERR: 10, INVALID_STATE_ERR: 11, SYNTAX_ERR: 12,
+    INVALID_MODIFICATION_ERR: 13, NAMESPACE_ERR: 14, INVALID_ACCESS_ERR: 15,
+    VALIDATION_ERR: 16, TYPE_MISMATCH_ERR: 17, SECURITY_ERR: 18, NETWORK_ERR: 19,
+    ABORT_ERR: 20, URL_MISMATCH_ERR: 21, QUOTA_EXCEEDED_ERR: 22, TIMEOUT_ERR: 23,
+    INVALID_NODE_TYPE_ERR: 24, DATA_CLONE_ERR: 25
   };
-  // legacy 常量（Web IDL §1.2 code 值；部分码无现代 name，仅常量）。
-  DOMException.INDEX_SIZE_ERR = 1;
-  DOMException.DOMSTRING_SIZE_ERR = 2;
-  DOMException.HIERARCHY_REQUEST_ERR = 3;
-  DOMException.WRONG_DOCUMENT_ERR = 4;
-  DOMException.INVALID_CHARACTER_ERR = 5;
-  DOMException.NO_DATA_ALLOWED_ERR = 6;
-  DOMException.NO_MODIFICATION_ALLOWED_ERR = 7;
-  DOMException.NOT_FOUND_ERR = 8;
-  DOMException.NOT_SUPPORTED_ERR = 9;
-  DOMException.INUSE_ATTRIBUTE_ERR = 10;
-  DOMException.INVALID_STATE_ERR = 11;
-  DOMException.SYNTAX_ERR = 12;
-  DOMException.INVALID_MODIFICATION_ERR = 13;
-  DOMException.NAMESPACE_ERR = 14;
-  DOMException.INVALID_ACCESS_ERR = 15;
-  DOMException.VALIDATION_ERR = 16;
-  DOMException.TYPE_MISMATCH_ERR = 17;
-  DOMException.SECURITY_ERR = 18;
-  DOMException.NETWORK_ERR = 19;
-  DOMException.ABORT_ERR = 20;
-  DOMException.URL_MISMATCH_ERR = 21;
-  DOMException.QUOTA_EXCEEDED_ERR = 22;
-  DOMException.TIMEOUT_ERR = 23;
-  DOMException.INVALID_NODE_TYPE_ERR = 24;
-  DOMException.DATA_CLONE_ERR = 25;
-  globalThis.DOMException = globalThis.DOMException || DOMException;
+  for (var _deCk in _ZW_DE_CONSTANTS) {
+    Object.defineProperty(DOMException, _deCk,
+      { value: _ZW_DE_CONSTANTS[_deCk], writable: false, enumerable: true, configurable: false });
+    Object.defineProperty(DOMException.prototype, _deCk,
+      { value: _ZW_DE_CONSTANTS[_deCk], writable: false, enumerable: true, configurable: false });
+  }
+  Object.defineProperty(DOMException, 'length', { value: 0, writable: false, enumerable: false, configurable: true });
+  Object.defineProperty(DOMException, 'name', { value: 'DOMException', writable: false, enumerable: false, configurable: true });
+  Object.defineProperty(DOMException, 'prototype', { writable: false, enumerable: false, configurable: false });
+  // globalThis 发布 desc（WebIDL interface object 自有属性
+  // {writable:true, enumerable:false, configurable:true}——赋值形态 enumerable:true
+  // 违规，existence-of-interface-object 断言面）。
+  if (!globalThis.DOMException) {
+    Object.defineProperty(globalThis, 'DOMException',
+      { value: DOMException, writable: true, enumerable: false, configurable: true });
+  }
 
   // QuotaExceededError 接口（spec WebIDL quotaexceedederror）——DOMException 子接口，
   // 带 requested/quota 附加属性（缺省 null）。webstorage setItem 配额抛它；WPT
   // assert_throws_quotaexceedederror 校验 e.constructor === self.QuotaExceededError。
-  // 实例属性直接填（不经 DOMException.call——V8 native 构造器 flip 后 globalThis
-  // 优先挂原生构造器，若 QE.prototype 链在原生侧，词法 polyfill 的
-  // `this instanceof DOMException` 判 false 会填替身对象，R384 同族坑）。
+  // 实例状态同样走 Symbol 槽＋原型 accessor 刀159 规范形（不经 DOMException.call——
+  // V8 native 构造器 flip 后 globalThis 优先挂原生构造器，若 QE.prototype 链在原生侧，
+  // 词法 polyfill 挂链会指向替身对象，R384 同族坑）。内部抛点单参形态保留（位置参数
+  // 兼容 webstorage/crypto 两消费点；dict options 语义挂账）。
   // https://webidl.spec.whatwg.org/#quotaexceedederror
   function QuotaExceededError(message, requested, quota) {
-    var self = (this instanceof QuotaExceededError)
-      ? this
-      : Object.create(QuotaExceededError.prototype);
-    self.message = (message === undefined) ? '' : String(message);
-    self.name = 'QuotaExceededError';
-    self.code = 22;
-    self.requested = (requested === undefined) ? null : requested;
-    self.quota = (quota === undefined) ? null : quota;
-    return self;
+    if (!(this instanceof QuotaExceededError)) {
+      throw new TypeError("Constructor QuotaExceededError requires 'new'");
+    }
+    this[_zwDeMessage] = (message === undefined) ? '' : String(message);
+    this[_zwDeName] = 'QuotaExceededError';
+    this[_zwDeCode] = 22;
+    this[_zwQeRequested] = (requested === undefined) ? null : requested;
+    this[_zwQeQuota] = (quota === undefined) ? null : quota;
   }
   QuotaExceededError.prototype = Object.create(
     (typeof globalThis.DOMException === 'function' ? globalThis.DOMException : DOMException).prototype);
-  QuotaExceededError.prototype.constructor = QuotaExceededError;
-  globalThis.QuotaExceededError = globalThis.QuotaExceededError || QuotaExceededError;
+  // 接口对象 [[Prototype]] 链（WebIDL interface object：继承接口的接口对象
+  // [[Prototype]] 指父接口对象——idlharness "prototype of QuotaExceededError
+  // is not DOMException" 断言面；链上连带继承 DE 常量）。
+  // https://webidl.spec.whatwg.org/#interface-object
+  Object.setPrototypeOf(QuotaExceededError,
+    (typeof globalThis.DOMException === 'function' ? globalThis.DOMException : DOMException));
+  Object.defineProperty(QuotaExceededError.prototype, 'constructor',
+    { value: QuotaExceededError, writable: true, enumerable: false, configurable: true });
+  var _zwQeGetQuota = function getter() { _zwDeBrandCheck(this); return this[_zwQeQuota]; };
+  var _zwQeGetRequested = function getter() { _zwDeBrandCheck(this); return this[_zwQeRequested]; };
+  Object.defineProperty(_zwQeGetQuota, 'name', { value: 'get quota', writable: false, enumerable: false, configurable: true });
+  Object.defineProperty(_zwQeGetRequested, 'name', { value: 'get requested', writable: false, enumerable: false, configurable: true });
+  Object.defineProperty(QuotaExceededError.prototype, 'quota', { get: _zwQeGetQuota, enumerable: true, configurable: true });
+  Object.defineProperty(QuotaExceededError.prototype, 'requested', { get: _zwQeGetRequested, enumerable: true, configurable: true });
+  // name/message/code 遮蔽 accessor（刀159）——runner 通道 QE.prototype 链在原生
+  // DOMException.prototype 上（idlharness 继承链断言面，不可改链），原生 accessor 的
+  // 品牌门读 native dom_bindings 的 v8 Private 槽，对 shim 构造器（JS Symbol 槽）实例
+  // 必抛 Illegal invocation（q.name/q.message/q.code 三读全炸）。三键各挂同 desc
+  // accessor 经本域 Symbol 槽供值；QuickJS 通道无原生侧，同形冗余无害。
+  var _zwQeGetName = function getter() { _zwDeBrandCheck(this); return this[_zwDeName]; };
+  var _zwQeGetMessage = function getter() { _zwDeBrandCheck(this); return this[_zwDeMessage]; };
+  var _zwQeGetCode = function getter() { _zwDeBrandCheck(this); return this[_zwDeCode]; };
+  Object.defineProperty(_zwQeGetName, 'name', { value: 'get name', writable: false, enumerable: false, configurable: true });
+  Object.defineProperty(_zwQeGetMessage, 'name', { value: 'get message', writable: false, enumerable: false, configurable: true });
+  Object.defineProperty(_zwQeGetCode, 'name', { value: 'get code', writable: false, enumerable: false, configurable: true });
+  Object.defineProperty(QuotaExceededError.prototype, 'name', { get: _zwQeGetName, enumerable: true, configurable: true });
+  Object.defineProperty(QuotaExceededError.prototype, 'message', { get: _zwQeGetMessage, enumerable: true, configurable: true });
+  Object.defineProperty(QuotaExceededError.prototype, 'code', { get: _zwQeGetCode, enumerable: true, configurable: true });
+  Object.defineProperty(QuotaExceededError.prototype, Symbol.toStringTag,
+    { value: 'QuotaExceededError', writable: false, enumerable: false, configurable: true });
+  Object.defineProperty(QuotaExceededError, 'length', { value: 0, writable: false, enumerable: false, configurable: true });
+  Object.defineProperty(QuotaExceededError, 'name', { value: 'QuotaExceededError', writable: false, enumerable: false, configurable: true });
+  Object.defineProperty(QuotaExceededError, 'prototype', { writable: false, enumerable: false, configurable: false });
+  if (!globalThis.QuotaExceededError) {
+    Object.defineProperty(globalThis, 'QuotaExceededError',
+      { value: QuotaExceededError, writable: true, enumerable: false, configurable: true });
+  }
 
   // spec DOM `validate`（Name production，`dom-document-createelement`）：判定 String(tag) 后的名
   // 是否合法 createElement 标签名。与 native dom_bindings is_valid_qualified_name 逻辑对齐（A/B 等价）：
