@@ -17887,18 +17887,46 @@
     // location-prototype-no-toString-valueOf 断言面）。旧形态为可配置对象字面量——
     // defineProperty 重定义/重写不被拒，stringifier 描述符不符。
     var loc = {};
+    // k137（idlharness exclude 页 Location own 面）：brand 检查 symbol 前移——get/set/op
+    // 三类成员全需品牌检查（WebIDL do_interface_attribute_asserts / do_member_operation_asserts
+    // 断言 get.call({})、set.call({})、op this=null/{} 恒 throw TypeError）。
+    var _zwLocBrand = Symbol('LocationBrand');
+    Object.defineProperty(loc, _zwLocBrand, { value: true });
+    function _zwLocBrandOk(t) { return !!t && t[_zwLocBrand] === true; }
     // 属性（attributes）→ own accessor：{get, set?, enumerable: true, configurable: false}。
-    // getter/setter 函数体与旧实现逐一等同（R3006/R3008/R3009 链路不动，只换属性描述符）。
+    // k137：accessor 全形面——get 名牌 'get X'（length 0），可写 attr 的 set 名牌 'set X'
+    //（length 1），get/set 调用品牌检查（wrong this 恒 TypeError）；委托函数体与旧实现
+    // 逐一等同（R3006/R3008/R3009 链路不动，只换属性描述符与函数名/length）。
     function defAcc(name, get, set) {
-      Object.defineProperty(loc, name, { get: get, set: set, enumerable: true, configurable: false });
+      var g = function () {
+        if (!_zwLocBrandOk(this)) throw new TypeError('Illegal invocation');
+        return get();
+      };
+      try { Object.defineProperty(g, 'name', { value: 'get ' + name, configurable: true }); } catch (_eK137Gn) {}
+      var desc = { get: g, enumerable: true, configurable: false };
+      if (set) {
+        var s = function (v) {
+          if (!_zwLocBrandOk(this)) throw new TypeError('Illegal invocation');
+          set(v);
+        };
+        try { Object.defineProperty(s, 'name', { value: 'set ' + name, configurable: true }); } catch (_eK137Sn) {}
+        desc.set = s;
+      }
+      Object.defineProperty(loc, name, desc);
     }
     defAcc('href', function () { return part('href'); },
       // R3008：location.href = v 经 _setLocationPart 整体替换 URL（navigation，_setLocationPart 在
       // part02 定义，同 IIFE 提升，setter 运行时就绪，typeof guard 防御）。
       function (v) { if (typeof _setLocationPart === 'function') _setLocationPart('href', v); });
-    defAcc('protocol', function () { return part('protocol'); });
-    defAcc('host', function () { return part('host'); });
-    defAcc('hostname', function () { return part('hostname'); });
+    // k137：protocol/host/hostname 写侧接通用 URL part setter（_setLocationPart 内
+    // `u[part] = value`，shim URL `_setPart` 覆盖 protocol/hostname/host 字段）——
+    // 旧形无 set（赋值静默丢），spec 三者均为可写 attribute（HTML #location-setters）。
+    defAcc('protocol', function () { return part('protocol'); },
+      function (v) { if (typeof _setLocationPart === 'function') _setLocationPart('protocol', v); });
+    defAcc('host', function () { return part('host'); },
+      function (v) { if (typeof _setLocationPart === 'function') _setLocationPart('host', v); });
+    defAcc('hostname', function () { return part('hostname'); },
+      function (v) { if (typeof _setLocationPart === 'function') _setLocationPart('hostname', v); });
     // M2-S1：port getter（旧整体缺席——WPT location_port 'location port'）+ 写侧（同 pathname
     // 的 _setLocationPart 通道：URL part setter 归一默认端口/剥非数字）。
     defAcc('port', function () { return part('port'); },
@@ -17912,21 +17940,59 @@
     defAcc('hash', function () { return part('hash'); },
       function (v) { if (typeof _setLocationHash === 'function') _setLocationHash(v); });
     defAcc('origin', function () { return part('origin'); });
+    // k137：[SameObject] ancestorOrigins（[LegacyUnforgeable] readonly attribute
+    // DOMStringList——顶层页无浏览上下文容器，祖先 origins 为空表；
+    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#location-ancestororigins）。
+    // DOMStringList 实例挂 k123 stub 原型（part18 晚于本函数运行 → 惰性首读创建）＋
+    // 实例缓存（SameObject 语义）；顺手补 stub 原型 @@toStringTag（primary interface/
+    // Stringification 断言 class string 面，k123 stub 原型不携此槽）。接口缺席 →
+    // 纯对象降级（原型链断言自然红，功能面不受扰）。
+    var _zwAOInstance = null;
+    defAcc('ancestorOrigins', function () {
+      if (_zwAOInstance === null) {
+        _zwAOInstance = {};
+        var _aoProto = globalThis.DOMStringList && globalThis.DOMStringList.prototype;
+        if (_aoProto) {
+          try {
+            Object.setPrototypeOf(_zwAOInstance, _aoProto);
+            if (!Object.getOwnPropertyDescriptor(_aoProto, Symbol.toStringTag)) {
+              Object.defineProperty(_aoProto, Symbol.toStringTag, {
+                value: 'DOMStringList', writable: false, enumerable: false, configurable: true,
+              });
+            }
+          } catch (_eK137AO) { _zwAOInstance = {}; }
+        }
+      }
+      return _zwAOInstance;
+    });
     // 操作（operations）→ own data：{value, writable: false, enumerable: true, configurable: false}。
-    function defOp(name, fn) {
-      Object.defineProperty(loc, name, { value: fn, writable: false, enumerable: true, configurable: false });
+    // k137：具名 + length = 最小重载实参（assign/replace 1、reload/toString 0）＋品牌
+    // 检查＋too-few throw TypeError（do_member_operation_asserts 断言 name/length/
+    // this=null/{} throw 与独立 too-few 测试面）。
+    function defOp(name, len, fn) {
+      var f = function () {
+        if (!_zwLocBrandOk(this)) throw new TypeError('Illegal invocation');
+        if (arguments.length < len) {
+          throw new TypeError("Failed to execute '" + name + "' on 'Location': " + len +
+            " argument" + (len > 1 ? 's' : '') + " required, but only " + arguments.length + " present.");
+        }
+        return fn.apply(this, arguments);
+      };
+      try { Object.defineProperty(f, 'name', { value: name, configurable: true }); } catch (_eK137On) {}
+      try { Object.defineProperty(f, 'length', { value: len, configurable: true }); } catch (_eK137Ol) {}
+      Object.defineProperty(loc, name, { value: f, writable: false, enumerable: true, configurable: false });
     }
     // R3009：assign/replace 导航方法（_locationAssign/_locationReplace 在 part02 定义，同 IIFE
     // 提升，运行时就绪，typeof guard 防御）。assign(url) ≡ location.href = url（MDN）；
     // replace(url) replace 当前 entry。
-    defOp('assign', function (url) { if (typeof _locationAssign === 'function') _locationAssign(url); });
-    defOp('replace', function (url) { if (typeof _locationReplace === 'function') _locationReplace(url); });
+    defOp('assign', 1, function (url) { if (typeof _locationAssign === 'function') _locationAssign(url); });
+    defOp('replace', 1, function (url) { if (typeof _locationReplace === 'function') _locationReplace(url); });
     // M2-S4U：location.reload() 接线 Navigation API reload 面（navigate 'reload' 事件 +
     // intercept 生命周期；headless 仍无真文档重载——no-op reapply 语义维持，与
     // navigation.reload() 同一 documented 近似）。原 no-op 存根不派事件——WPT
     // navigate-destination-getState-reload「location.reload() → onnavigate 'reload' +
     // destination.getState() 承继」超时根因。
-    defOp('reload', function () {
+    defOp('reload', 0, function () {
       if (globalThis.navigation && typeof globalThis.navigation.reload === 'function') {
         globalThis.navigation.reload();
       }
@@ -17935,13 +18001,8 @@
     // 函数（WebIDL es-stringifier——属性值为 getter 函数，调用时以 this 过 brand check 后返回
     // 属性值；[LegacyUnforgeable] → {writable: false, enumerable: true, configurable: false}。
     // WPT location-stringifier 断言 prop.writable === false——accessor 描述符无 writable（undefined）
-    // 即 fail，且 `location.toString()` 须可调用）。brand 经非枚举 symbol marker。
-    var _zwLocBrand = Symbol('LocationBrand');
-    Object.defineProperty(loc, _zwLocBrand, { value: true });
-    defOp('toString', function () {
-      if (!this || this[_zwLocBrand] !== true) throw new TypeError('Illegal invocation');
-      return part('href');
-    });
+    // 即 fail，且 `location.toString()` 须可调用）。k137：品牌/名牌/length 走 defOp 同形。
+    defOp('toString', 0, function () { return part('href'); });
     // spec location-defineownproperty：`valueOf` 落 own data（值 = Object.prototype.valueOf）、
     // 三旗全 false（WPT location-valueof 断言 location.valueOf === Object.prototype.valueOf +
     // 描述符）。
@@ -17992,6 +18053,23 @@
     function Location() { throw new TypeError('Illegal constructor'); }
     var proto = {};
     Object.defineProperty(proto, 'constructor', { value: Location, writable: true, configurable: true });
+    // k137：原型 stringifier 函数＋@@toStringTag（idlharness "interface: stringifier"
+    // 断言面——原型 own toString 函数 data 槽，stringifier 随 [LegacyUnforgeable]
+    // attribute href → {w:false, e:true, c:false}；调用品牌检查后返 href。WebIDL
+    // es-interfaces：原型对象 @@toStringTag {w:false, e:false, c:true} → 实例
+    // '[object Location]'（Stringification of window.location 断言面）。
+    // https://webidl.spec.whatwg.org/#es-stringifier
+    // https://webidl.spec.whatwg.org/#interface-prototype-object
+    var _zwLocStr = function toString() {
+      if (!this || !(this instanceof Location)) throw new TypeError('Illegal invocation');
+      return String(this);
+    };
+    Object.defineProperty(proto, 'toString', {
+      value: _zwLocStr, writable: false, enumerable: true, configurable: false,
+    });
+    Object.defineProperty(proto, Symbol.toStringTag, {
+      value: 'Location', writable: false, enumerable: false, configurable: true,
+    });
     Object.defineProperty(Location, 'prototype', {
       value: proto, writable: false, enumerable: false, configurable: false,
     });
