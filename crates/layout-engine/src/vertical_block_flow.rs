@@ -1658,6 +1658,123 @@ fn orthog_block_stf_child(
     }
 }
 
+/// R5467 缺陷 2（CSS Writing Modes §7.1 orthogonal flows 反向域 vrl-in-htb）：
+/// 水平父下的块级竖排子 auto 物理宽 = 自身 IFC Σ 列宽（行数 × 行高）。
+///
+/// 塌陷机制（chrome headless oracle 三角定谳，2026-12-04）：正交交换帧对**反向**
+/// 边（父 htb → 子 vertical）无测量臂——11.11 viv 臂 gate 限定父 vertical、11.12
+/// stf 臂只 fire 竖排父下的 htb 子，竖排 p 物理宽停留 taffy 塌值 0。oracle 实测：
+/// 单行 "Sentence&nbsp;before." p w=20 h=106.609（行高 1.25×16=20）、三行 <br>
+/// 分行 p w=60 h=41.312＝Σ 列宽模型；cell x=0 | p x=0 dx=0＝块流起始贴左无锚整。
+///
+/// gate（最小切片，viv 口径镜像）：父非 vertical + 子 vertical（反向正交边）；
+/// 子流内非 float/abs/fixed/multicol + display Block/ListItem + 物理宽 Auto
+///（MinContent/MaxContent/FitContent/显式宽 FIXME）；子盒树无流内元素子（纯
+/// inline 内容；inline 元素子域 R4469 口径 FIXME）；列断深度 = 自身 content_height
+///（compute_final 后可信，塌 0/inf 跳过）。
+///
+/// action：自身 IFC（with_vertical(true)）以 content_height 为列断深度重测 →
+/// width = Σ 列宽 + frame（min/max-width Px 钳同 viv 口径）；only-grow 守卫
+///（塌 0 域 grow 回真值；语义已对域不收缩）。x 不锚整（oracle dx=0）。intrinsic
+/// 贡献层（表列/shrink-to-fit 喂给）FIXME 另账。kill-switch
+/// `ZW_ORTHO_REVERSE_EXTENT=0`。
+pub(crate) fn orthog_reverse_block_extent(
+    root: &mut LayoutBox,
+    doc: &zero_dom::Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    inline_fonts: crate::inline_finalization::InlineFontContext<'_>,
+) {
+    if std::env::var("ZW_ORTHO_REVERSE_EXTENT").as_deref() == Ok("0") {
+        return;
+    }
+    orthog_reverse_extent_walk(root, doc, styles, inline_fonts, false);
+}
+
+fn orthog_reverse_extent_walk(
+    b: &mut LayoutBox,
+    doc: &zero_dom::Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    inline_fonts: crate::inline_finalization::InlineFontContext<'_>,
+    ancestor_vertical: bool,
+) {
+    let in_vertical = ancestor_vertical || b.writing_mode.is_vertical_block_flow();
+    for child in &mut b.children {
+        if !in_vertical {
+            orthog_reverse_extent_child(child, doc, styles, inline_fonts);
+        }
+        orthog_reverse_extent_walk(child, doc, styles, inline_fonts, in_vertical);
+    }
+}
+
+fn orthog_reverse_extent_child(
+    c: &mut LayoutBox,
+    doc: &zero_dom::Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    inline_fonts: crate::inline_finalization::InlineFontContext<'_>,
+) {
+    use zero_css_parser::values::LengthValue;
+    if !c.writing_mode.is_vertical_block_flow() {
+        return; // 反向域限定：仅竖排子
+    }
+    if c.is_absolute || c.is_fixed || c.is_multicol || !matches!(c.float, FloatValue::None) {
+        return; // 脱流盒自身 shrink-to-fit，不补偿。
+    }
+    let Some(id) = c.node_id else {
+        return;
+    };
+    let Some(s) = styles.get(&id) else {
+        return;
+    };
+    if !matches!(s.display, DisplayValue::Block | DisplayValue::ListItem) {
+        return;
+    }
+    // 物理宽 auto 限定（物理属性不换轴存储，style.width = 物理宽）。
+    if !matches!(s.width, LengthValue::Auto) {
+        return; // 显式宽/关键字域 FIXME
+    }
+    // 纯 inline 内容（盒树无流内元素子）——块子嵌套 extent 递归域 FIXME。
+    let has_in_flow_element_child = c
+        .children
+        .iter()
+        .any(|ch| !ch.is_absolute && !ch.is_fixed && matches!(ch.float, FloatValue::None));
+    if has_in_flow_element_child {
+        return;
+    }
+    // 列断深度 = content_height：compute_final 后终局可信；仍塌 0/inf 则跳过，
+    // 不按坏深度断列。
+    let depth = c.content_height;
+    if !depth.is_finite() || depth <= 0.5 {
+        return;
+    }
+    // R4463 同源真实 IFC 测量：Σ 列宽与 paint 同源（同 resolver + measure）。
+    let mut col_ctx = crate::inline::InlineFormattingContext::new(depth)
+        .with_vertical(true)
+        .with_vertical_rtl(matches!(c.writing_mode, WritingModeValue::VerticalRl))
+        .with_vertical_central_baselines(crate::inline_finalization::collect_vertical_central_baselines(
+            c, styles,
+        ));
+    col_ctx = crate::inline_finalization::configure_inline_fonts(col_ctx, inline_fonts, false);
+    col_ctx.layout(doc, id, styles);
+    if col_ctx.lines.is_empty() {
+        return; // 无行盒（空内容），不越权。
+    }
+    let block_extent = col_ctx.total_height();
+    let frame = c.border_left + c.border_right + c.padding_left + c.padding_right;
+    let (min_w, max_w) = match (&s.min_width, &s.max_width) {
+        (LengthValue::Px(lo), LengthValue::Px(hi)) => (*lo as f32, *hi as f32),
+        (LengthValue::Px(lo), _) => (*lo as f32, f32::MAX),
+        (_, LengthValue::Px(hi)) => (0.0, *hi as f32),
+        _ => (0.0, f32::MAX),
+    };
+    let new_width = (block_extent + frame).max(min_w).min(max_w);
+    if !new_width.is_finite() || new_width <= c.width + 0.5 {
+        return; // only-grow：塌 0 域 grow 回真值；语义已对域不收缩。
+    }
+    c.width = new_width;
+    c.content_width = block_extent;
+    // x 不锚整：htb 父块流起始贴左（oracle dx=0），盒右缘自由伸展。
+}
+
 /// Px 定长 margin 解析（auto/% → 0；% 相对 ICB 宽的换算域 FIXME，本臂不计）。
 fn resolve_margin_px(value: &LengthValue) -> f32 {
     if let LengthValue::Px(v) = value {

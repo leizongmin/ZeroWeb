@@ -1827,6 +1827,18 @@ impl LayoutEngine {
         );
         layout_probe::stage_end(layout_probe::StageId::WalkPhaseA, __probe_wp);
 
+        // 12.0 R5467 缺陷 2（CSS Writing Modes §7.1 反向正交 vrl-in-htb）：水平父下
+        // 块级竖排子 auto 物理宽 = 自身 IFC Σ 列宽（行数 × 行高，oracle 单行 20/三行
+        // 60）——正交交换帧对该边无测量臂，竖排 p 物理宽塌 taffy 值 0。须在
+        // compute_final 之后（列断深度 = content_height 终局可信）。kill-switch
+        // `ZW_ORTHO_REVERSE_EXTENT=0`。
+        crate::vertical_block_flow::orthog_reverse_block_extent(
+            &mut root_box,
+            doc,
+            styles,
+            self.inline_font_context(&font_overrides),
+        );
+
         // R5432（css-overflow-4 §block-ellipsis × CSS2 §10.3.8）：clamp 容器几何同步
         // ——taffy branch abspos 盒（无 measure 函数）的高/锚不感知 clamp cap，本
         // pass 读 compute_final 存储行盒收口（block-ellipsis-018：存储行 strut 25 vs

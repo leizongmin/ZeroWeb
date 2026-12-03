@@ -14,10 +14,16 @@
 //! fixture 行高改由最高兄弟 cell 驱动（before cell 竖排 p 137.6 + UA margin 32 =
 //! 169）——chrome 同构（headless oracle：竖排 p 106.6+32=行 138.6 驱动，block td 盒
 //! 126 不拉伸＝匿名 cell wrapper 模型）。两处随迁：①表高 126→169（旧 126 系 k172 前
-//! 竖排贡献整压制的化石；ZW 169 vs chrome 138.6＝竖排 extent 逐字 advance 虚高挂账
-//! FIXME——ZW 137.6 vs chrome 106.6，真字体逐字 advance 修复时随迁）；②块化 data 盒
-//! 由拉伸 169/内容 163 回归自身 126/120（chrome 同值）＝position_cells 块化成员不
-//! 拉伸臂（kill-switch `ZW_TABLE_BLOCK_CELL_STRETCH=1` 回退整盒拉伸）。
+//! 竖排贡献整压制的化石；ZW 169 vs chrome 138.6＝竖排 extent 虚高挂账 FIXME——
+//! 定性订正 2026-12-04：137.6 vs 106.6 是**单测域 estimate 兜底伪象**（裸
+//! LayoutEngine 无字体宿主落 estimate_char_width，137.6 = 启发式逐字和精确分解；
+//! 生产管线 ShapedAdvanceSource hmtx 默认接线，measure 点全走真实 advance），
+//! 非「真字体逐字 advance 生产缺陷」——单测宿主接入真实字体时随迁表高 169→138.6）；
+//! ②块化 data 盒由拉伸 169/内容 163 回归自身 126/120（chrome 同值）＝position_cells
+//! 块化成员不拉伸臂（kill-switch `ZW_TABLE_BLOCK_CELL_STRETCH=1` 回退整盒拉伸）。
+//! ③（同日缺陷 2 收账）本 fixture 竖排 p 物理宽 w=0 → 20（行高，oracle 同值）＝
+//! orthog_reverse_block_extent 反向正交补宽臂（engine 步 12.0，kill-switch
+//! `ZW_ORTHO_REVERSE_EXTENT=0`），钉面 r5467_orthog_reverse_block_extent.rs。
 
 use zero_layout_engine::types::LayoutBox;
 use zero_layout_engine::{LayoutEngine, LayoutResult};
