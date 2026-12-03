@@ -7,6 +7,7 @@
 - 门禁账：cargo fmt --all -- --check 零 diff；clippy -p zero-style-system --all-targets 0 lint（v2 后）；钉测 k253 10 passed；style-system --lib 2860P/4F＝预存红集恒同（aspect_ratio_divide_by_zero＋initial_value ×2＋parse_z_index_math_function——face 卸载同 4 红非本刀引入）。
 - 坑账：①**apply-on-dummy 三站课**（见勘形链）——环境位语义的哨兵只裁可解析性不产真值；②**压缩窗代际课**——compaction 摘要未承载 gen2 代际事件（v2 哨兵＋FACE2 重建），摘后分析继续对着陈旧 gen1 probe 结果（6P/7F）推演「矛盾未解」，实际写门已翻绿——压缩恢复后必先核最新代工件（bin md5/marker 代号/腿 JSON mtime）再续勘形；③runner CWD 相对 miss（发射窗一次更早尝试 597 页全 load-fail）——腿脚本发射前断言 `$PWD` = repo 根；④**在跑腿生死判定课**——「transcript 停写无汇总行」≠腿断气（缓冲间歇），只认 RC 标记行＋pgrep 腿进程在场，误判曾致 VOID 假账（05:00 判→05:04 腿净完反证）。
 - 挂账（k252 :9 行承接，container/CB z-index 三键已清）：typed_arithmetic 残 5F（width used 值 converter CB 宽贯穿 2 键＝[37] `max(1em + 2%, …)` 写门拒＋[62] `pow(50% / 1px, 1)` got 0px——layout-engine `convert_calc_dimension` 域挂账、[80] deg−turn NaN、201-term 长和 spec 待查、cycle 页 var 独立域）；引擎 CSS.supports cq 门（decl_supported 尾门第三站，peer 域）；生产面增量失效域核查（engine 调用方容器子树 changed 集）；rem 真值通道扩展（computed.rs 长度槽/@property typed 站）低风险续刀候选；其余承 k252 :9 行原文（@property typed 窄域外通道、container-query 8＋shadow 3＋tree-scoped 2＋gradient 4＋calc-mix 12、calc-mixed-units 8、attr() 63F、calc-interpolation 48F、EOF 宽容残域、keyframe 残页 10、ident 1、parsing 2、getAnimations flake 家族、伪元素 font 位 paint FIXME）。
+- 订正（勘误，k254 轮回写）：本块三处「钉测 10」为门禁时点计数（含 2 个 tmp_inline_* 页面通道诊断测试，其头注「诊断后删除」在提交前剥除）；**入库面 `k253_container_truth`＝8**（s1–s4＋r1–r4，8/8 在该次 10-passed 门禁轮内全过）。后续轮按 8 对账（NOTES-k253 勘误段同源）。
 
 **2026-12-03 02:3x · 刀 k252 typed arithmetic rem 根真值穿线＝电池 cv F2P=2/P2F=0 官方净增 +2·fmt/clippy/钉测 8/guard——收账（Active）**
 
