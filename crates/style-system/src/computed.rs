@@ -51,6 +51,9 @@ pub(crate) struct RootRelativeMetrics {
     cap_height: Option<f64>,
     ch_width: Option<f64>,
     ic_width: Option<f64>,
+    /// k256：根元素 computed font-size（px）真值——rem/Rlh 解析基
+    ///（css-values-4 §rem；None＝无根上下文，回落 [`ROOT_FONT_SIZE`] 约定）。
+    font_size: Option<f64>,
 }
 
 pub(crate) fn adjusted_font_relative_metrics(
@@ -202,7 +205,14 @@ fn resolve_length_inner(
         LengthValue::Rex(v) => v * root_metrics.x_height.unwrap_or(ROOT_FONT_SIZE * 0.8),
         LengthValue::Cap(v) => v * font_size * font_metrics.map_or(0.8, |metrics| metrics.cap_height),
         LengthValue::Rcap(v) => v * root_metrics.cap_height.unwrap_or(ROOT_FONT_SIZE * 0.8),
-        LengthValue::Rem(v) => v * ROOT_FONT_SIZE,
+        // k256：rem 基＝根元素 computed font-size 真值（css-values-4 §rem）——
+        // [`RootRelativeMetrics::font_size`] 由 resolve 入口从 k252
+        // `ComputedStyle.root_font_size` 环境位注入（根元素写自身最终 Px、子孙
+        // 继承父链位）；无上下文调用方（[`resolve_length`] 等独立入口）保持
+        // 16px 约定零漂移。font-size 属性自身 rem＝initial 值（同节例外），
+        // 走 font-size 特殊臂的 default metrics 不受本臂影响。
+        // <https://drafts.csswg.org/css-values-4/#rem>
+        LengthValue::Rem(v) => v * root_metrics.font_size.unwrap_or(ROOT_FONT_SIZE),
         // g24：sv*/lv*/dv* 与 vb/vi 为 provenance 变体（css-values-4
         // §viewport-relative-lengths），桌面单视口模型下解析等价基类单位：
         // vh 族 ≡ vb 族（块轴）、vw 族 ≡ vi 族（行轴）、sv* ≡ 基类。
@@ -310,7 +320,10 @@ fn resolve_length_inner(
             let ctx = zero_css_parser::values::CalcContext {
                 font_size: Some(font_size),
                 x_height: Some(font_size * font_metrics.map_or(0.8, |metrics| metrics.ex_height)),
-                root_font_size: Some(ROOT_FONT_SIZE),
+                // k256：calc 内 rem 叶同根真值基（css-values-4 §rem；None 回落
+                // 16 约定——独立调用方零漂移）。
+                // <https://drafts.csswg.org/css-values-4/#rem>
+                root_font_size: Some(root_metrics.font_size.unwrap_or(ROOT_FONT_SIZE)),
                 root_x_height: root_metrics.x_height,
                 cap_height: Some(font_size * font_metrics.map_or(0.8, |metrics| metrics.cap_height)),
                 root_cap_height: root_metrics.cap_height,
@@ -851,6 +864,12 @@ pub fn resolve_computed_style_with_container(
         cap_height: font_context.root_cap_height,
         ch_width: font_context.root_ch_width,
         ic_width: font_context.root_ic_width,
+        // k256：rem 基真值注入（k252 环境位——根元素写自身最终 Px，子孙经
+        // inheritance 预应用段继承父链位；None＝无树上下文回落 16 约定）。
+        // font-size 属性自身臂走上方 default metrics（rem＝initial 值例外，
+        // css-values-4 §rem）。
+        // <https://drafts.csswg.org/css-values-4/#rem>
+        font_size: style.root_font_size.map(f64::from),
     };
 
     let mut resolved = style.clone();
@@ -866,7 +885,10 @@ pub fn resolve_computed_style_with_container(
                 resolved.line_height = LineHeightValue::Length(LengthValue::Px(v * font_size_px));
             }
             LengthValue::Rem(v) => {
-                let rem_px = viewport_width.map(|_| 16.0).unwrap_or(16.0);
+                // k256：rem 基＝根元素 computed font-size 真值（css-values-4
+                // §rem；同 resolve_length_inner Rem 臂口径）。
+                // <https://drafts.csswg.org/css-values-4/#rem>
+                let rem_px = root_metrics.font_size.unwrap_or(ROOT_FONT_SIZE);
                 resolved.line_height = LineHeightValue::Length(LengthValue::Px(v * rem_px));
             }
             LengthValue::Percentage(v) => {

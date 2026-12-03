@@ -52,6 +52,8 @@ mod k249_calc_mix;
 mod k250_typed_arith_int_slot;
 mod k252_rem_root_truth;
 mod k253_container_truth;
+/// k256：rem 根真值长度槽（resolve 阶段 RootRelativeMetrics.font_size 注入）。
+mod k256_rem_length_truth;
 /// k135：伪元素存储槽 background 判据扩面（CSS Shadow Parts §3.2.2）。
 mod kc5r135_slot_gate;
 /// k136：异种伪元素槽表＋first-line/first-letter part 通道 plumbing。

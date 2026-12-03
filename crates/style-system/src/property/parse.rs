@@ -1215,6 +1215,11 @@ static K252_REM_ROOT_FACE: [u8; 21] = *b"ZW-K252-REMROOT-FACE2";
 #[allow(dead_code)]
 static K253_CB_WIDTH_FACE: [u8; 21] = *b"ZW-K253-CBWIDTH-FACE2";
 
+/// k256 bin 指纹（rem 根真值长度槽 resolve 注入；DCE 防剥课同 k250）。
+#[used]
+#[allow(dead_code)]
+static K256_REM_LENGTH_FACE: [u8; 23] = *b"ZW-K256-REMLENGTH-FACE1";
+
 pub(crate) fn eval_int_math_value(
     value: &str,
     sibling: Option<(u64, u64)>,
