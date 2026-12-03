@@ -3500,6 +3500,19 @@
     // legacy 形（named/hex/逗号 rgb·hsla）part11 输出口径与 T48 分词归一一致，
     // 统一走管线（零漂移——smoke oracle 全量对照绿）。
     if (propName === 'color' || propName === 'background-color' || propName === 'opacity') {
+      // k259 opacity 写门单权威前钩（css-values-4 §10.5）：math 形先过宿主
+      // validate_decl_value——JS 管线对 `calc(2 / 4) * 1px` 尾积形 lenient 折
+      // 0.5 抢跑（calc-numbers 语料：置值即拒保持前值 sentinel 0.9）；宿主拒
+      // → null 整值拒；单函数形（calc(2 / 4)）过钩交管线建模零漂移。random
+      // 臂同型先例（上方宿主裁决委托）。important 剥离同 random 臂。
+      // https://drafts.csswg.org/css-color-3/#opacity
+      if (propName === 'opacity'
+          && typeof globalThis.__zw_validate_decl_value === 'function') {
+        try {
+          var _opCore = raw.replace(/\s*!\s*important\s*$/i, '').trim();
+          if (globalThis.__zw_validate_decl_value('opacity', _opCore) === 'false') return null;
+        } catch (_eOPV) {}
+      }
       if (typeof globalThis.__zwColorNormalizeDecl === 'function') {
         try {
           var _cnv = globalThis.__zwColorNormalizeDecl(
