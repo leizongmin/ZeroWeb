@@ -27326,7 +27326,14 @@
   }
   // spec §4.10.21.3（#dom-cva-setcustomvalidity）步 1：Infra normalize-newlines
   // ——\r\n/\r 归一 \n 后存（与 part04 proxy 形同面；validationMessage 原样回读）。
-  function _zwMElSetCustomValidity(m) { this._customValidity = m == null ? '' : String(m).replace(/\r\n/g, '\n').replace(/\r/g, '\n'); }
+  // 刀150：req=1 arity 门（WebIDL 参数转换先于算法体——0 参 TypeError；k143/k144
+  // 同配方。共享 7 接口挂载：input/textarea/select/button/fieldset/object/output）。
+  function _zwMElSetCustomValidity(m) {
+    if (arguments.length < 1) {
+      throw new TypeError("Failed to execute 'setCustomValidity': 1 argument required, but only 0 present.");
+    }
+    this._customValidity = m == null ? '' : String(m).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  }
   // R57（FV M1）控件收集（纯递归——共享化直接上提模块级）。
   function _zwMCollectControls(n, out) {
     if (!n || !n.childNodes) return;
@@ -30056,11 +30063,14 @@
         } catch (_eK62tva) {}
       }
       node.setRangeText = function (replacement, start, end, selectionMode) {
-        if (tag === 'input' && !_k62IsTextCtrl()) {
-          throw new (globalThis.DOMException || Error)('input type does not support text selection', 'InvalidStateError');
-        }
+        // 刀150：WebIDL 参数转换先于算法体（req=1——0 参 TypeError 必须先于
+        // unsupported-elements InvalidStateError 判定；idlharness too-few 断言
+        // 17 非文本类类型此前撞 InvalidStateError 全红）。
         if (arguments.length < 1) {
           throw new TypeError("Failed to execute 'setRangeText': 1 argument required, but only 0 present.");
+        }
+        if (tag === 'input' && !_k62IsTextCtrl()) {
+          throw new (globalThis.DOMException || Error)('input type does not support text selection', 'InvalidStateError');
         }
         // 刀64：start/end 缺省取当前选区（spec 步 3-4——own 槽读，缺省 0/0）。
         if (start === undefined) start = (node._zwSelStart == null) ? 0 : node._zwSelStart;
@@ -30176,6 +30186,12 @@
       //（part01 `_zwLiveSel` 活读序）。
       // https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea/input-setselectionrange
       node.setSelectionRange = function (start, end, direction) {
+        // 刀150：WebIDL 参数转换先于算法体（req=2——0/1 参 TypeError 先于
+        // InvalidStateError 与静默 clamp；idlharness too-few 断言 23 input 夹具
+        // ＋textarea 全红面）。k123 表行 setSelectionRange req=2 编码既有。
+        if (arguments.length < 2) {
+          throw new TypeError("Failed to execute 'setSelectionRange': 2 arguments required, but only " + arguments.length + " present.");
+        }
         if (tag === 'input' && !_k62IsTextCtrl()) {
           throw new (globalThis.DOMException || Error)('input type does not support text selection', 'InvalidStateError');
         }
@@ -40078,6 +40094,11 @@ return e;
           _zwNoMemoMark();
           if (_isTextControl(sel, handle)) {
             return function(s, e, dir) {
+              // 刀150：WebIDL 参数转换先于算法体（req=2——0/1 参 TypeError；
+              // k123 表行 req=2 编码既有，trap 供给 fn 影蔽原生挂载＝k144 同型）。
+              if (arguments.length < 2) {
+                throw new TypeError("Failed to execute 'setSelectionRange': 2 arguments required, but only " + arguments.length + " present.");
+              }
               var len = _zwSelNormValue(sel, handle, key).length;
               var ne = _clampSelOffset(e, len);
               var ns = _clampSelOffset(s, len);
@@ -40111,7 +40132,14 @@ return e;
             };
           }
           if (_zwTagFast(sel, handle) === 'INPUT') {
-            return function() { _throwDom('InvalidStateError', 'input type does not support text selection'); };
+            return function() {
+              // 刀150：req=2 门先于 InvalidStateError（WebIDL 参数转换先于算法体；
+              // idlharness too-few 断言期望 TypeError）。
+              if (arguments.length < 2) {
+                throw new TypeError("Failed to execute 'setSelectionRange': 2 arguments required, but only " + arguments.length + " present.");
+              }
+              _throwDom('InvalidStateError', 'input type does not support text selection');
+            };
           }
         }
         // `el.setRangeText(replacement [, start [, end [, selectionMode]]])`（HTMLInputElement/textarea，
@@ -40125,7 +40153,14 @@ return e;
           _zwNoMemoMark();
           if (!_isTextControl(sel, handle)) {
             if (_zwTagFast(sel, handle) === 'INPUT') {
-              return function() { _throwDom('InvalidStateError', 'input type does not support text selection'); };
+              return function() {
+                // 刀150：req=1 门先于 InvalidStateError（WebIDL 参数转换先于算法体——
+                // idlharness too-few 17 非文本类类型此前撞 InvalidStateError 全红）。
+                if (arguments.length < 1) {
+                  throw new TypeError("Failed to execute 'setRangeText': 1 argument required, but only 0 present.");
+                }
+                _throwDom('InvalidStateError', 'input type does not support text selection');
+              };
             }
           } else {
             return function(replacement, start, end, selectionMode) {

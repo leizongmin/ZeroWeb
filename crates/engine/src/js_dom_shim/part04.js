@@ -7659,6 +7659,11 @@
         }
         if (prop === 'setCustomValidity') {
           return function(msg) {
+            // 刀150：WebIDL 参数转换先于算法体（req=1 arity 门——k143/k144 同配方，
+            // idlharness too-few 断言 6 接口 28F 面；trap 臂与 part03 挂载双臂同门）。
+            if (arguments.length < 1) {
+              throw new TypeError("Failed to execute 'setCustomValidity': 1 argument required, but only 0 present.");
+            }
             // spec §4.10.21.3（#dom-cva-setcustomvalidity）步 1：Infra
             // normalize-newlines——\r\n/\r 归一 \n 后存（validationMessage 原样回读）。
             _customValidity[key] = (msg == null) ? ''
