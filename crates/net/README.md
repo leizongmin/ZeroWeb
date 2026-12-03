@@ -8,8 +8,8 @@
 
 ## 协议支持
 
-- **HTTP/1.1** — 基础传输，始终可用。
-- **HTTP/2** — 默认启用（经 ALPN 协商）；设环境变量 `ZERO_HTTP2=0`（或 `false`）可退回 HTTP/1.1。
+- **HTTP/1.1** — 当前实际使用的传输，始终可用。
+- **HTTP/2** — 预留未启用：`ZERO_HTTP2` 环境变量旋钮与 `http2_enabled()` 判定已接线，但依赖的 reqwest `http2` feature（h2）当前未在 workspace 启用，运行时实际走 HTTP/1.1。
 - **HTTP/3（QUIC）** — **明确不支持**。不实现、不引入 QUIC/HTTP-3 依赖，也不支持 HTTP/3 优先级帧（RFC 9218）；后续如需支持须另立设计（见 `docs/specs/network-loading-p2-http2-rfc.md`）。
 
 ## 主要功能

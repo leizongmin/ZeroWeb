@@ -1,6 +1,6 @@
 [package]
 name = "zero-webdriver"
-description = "ZeroWeb WebDriver 服务 — W3C WebDriver 协议 M0 切片（wdspec 覆盖的第一步）"
+description = "ZeroWeb WebDriver 服务 — W3C WebDriver 协议 36 endpoint（webdriver 与 webdriver-screenshot 两 goal 已收口归档）"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

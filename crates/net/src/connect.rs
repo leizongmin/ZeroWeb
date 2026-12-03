@@ -63,7 +63,9 @@ pub(crate) fn build_blocking_client(user_agent: &str, timeout_secs: u64) -> Resu
     builder.build().map_err(map_reqwest_error)
 }
 
-/// 默认启用 HTTP/2；设 `ZERO_HTTP2=0` 可退回 HTTP/1.1。
+/// `ZERO_HTTP2` 旋钮默认开；设 `ZERO_HTTP2=0` 可退回 HTTP/1.1。
+/// 注意：reqwest `http2` feature（h2）当前未在 workspace 启用，实际传输为 HTTP/1.1，
+/// 本判定仅控制是否调用 `http1_only()` 与是否附加 RFC 9218 `Priority` 头。
 ///
 /// 供浏览器进程的流式 fetch 路径决定是否附加 RFC 9218 `Priority` 请求头。
 pub fn http2_enabled() -> bool {

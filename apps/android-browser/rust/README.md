@@ -30,7 +30,7 @@
 ```bash
 make android-apk            # 模拟器 Debug（x86_64）→ app/build/outputs/apk/emulator/debug/app-emulator-debug.apk
 make android-release-apk    # arm64 Release → app/build/outputs/apk/arm64/release/app-arm64-release.apk
-make android-renderer-apk   # arm64 Release + renderer feature（V8 从源码交叉编译；六项前置环境 + 代理，见 ../../../docs/goal/archive/android-browser/evidence/v8-renderer-path.md）
+make android-renderer-apk   # arm64 Release + renderer feature（V8 从源码交叉编译；六项前置环境 + 全程代理，准备过程记录在 android-browser goal 的本地 evidence，已按仓库策略移出版本库）
 ```
 
 - **依赖**：Android SDK platform 36、NDK（经 cargo-ndk 驱动）、rustup target `aarch64-linux-android` / `x86_64-linux-android`、JDK 17；`make android-preflight` 自校验
@@ -52,4 +52,4 @@ cargo test -p zero-android-browser
 
 - Android 浏览器实现 RFC：`docs/specs/android-browser-spec-rfc.md`
 - 多进程协议与 Android socket 传输：`crates/protocol/src/transport.rs`（`android_socket_transport_from_fd`）
-- 冒烟与验收证据：[docs/goal/archive/android-browser/evidence/](../../../docs/goal/archive/android-browser/evidence)（工具链 bootstrap、renderer 路径、CI 冒烟、真机验收清单等）
+- 冒烟与验收证据：android-browser goal 控制面 [docs/goal/archive/android-browser/master.md](../../../docs/goal/archive/android-browser/master.md)（其引用的 evidence 过程产物——工具链 bootstrap、renderer 路径、CI 冒烟、真机验收清单等——已按仓库策略移出版本库，不入 git）

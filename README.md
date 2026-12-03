@@ -42,7 +42,7 @@ DOM、CSS、布局、渲染、JavaScript 绑定、网络和安全边界都在这
 | 嵌入 API `ZeroWebView` | ✅ | 稳定 API 与 demo，接入 Service Worker、WASM 和安全检查 |
 | HTML / CSS 渲染 | 🚧 | 上游 WPT reftest 约 94.3% 通过（16,073 / 17,049，2026-11-27） |
 | JavaScript 与 DOM | 🚧 | V8 / QuickJS 双引擎，原生 DOM 绑定，Web Components、Worker、ES Modules；Test262 语言兼容基线 96.39% |
-| 网络、存储与安全 | ✅ | HTTP/1.1 和 HTTP/2、Cookie、IndexedDB、Cache API、OPFS、Service Worker；CSP、HSTS、混合内容阻止、站点隔离 |
+| 网络、存储与安全 | ✅ | HTTP/1.1、Cookie、IndexedDB、Cache API、OPFS、Service Worker；CSP、HSTS、混合内容阻止、站点隔离 |
 | 编辑与输入 | ✅ | contenteditable、Selection、键盘默认动作、剪贴板、全屏、拖放、指针锁定 |
 | 媒体 | 🚧 | VP9 / AV1 / H.264 视频，MP3 / Vorbis / Opus / AAC 音频，基础 Web Audio，MSE（MediaSource）流式喂片 |
 | 自动化与调试 | ✅ | WebDriver、CDP（可被 Playwright 驱动）、复用 Chrome DevTools 前端的调试面板 |
