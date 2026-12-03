@@ -1228,5 +1228,65 @@ var _k123IdlTargets = [
       })(_k146PluginFam[_k146pi]);
     }
   })();
+
+  // k147：桶 B op wrong-this 品牌门批量（12F——既有真实现 fn 无品牌门；NavigateEvent
+  // intercept/scroll 与 Navigator register/unregisterProtocolHandler 合参 wrong-this
+  // 走安全门抛 SecurityError 非 idlharness 期待的 TypeError，门截前置）。instanceof
+  // 判据（sloppy this=globalThis 异形同杀——刀146 Plugin 族配方）；实例链先勘察
+  // 全通（navigator Object.create(Navigator.prototype)／storage Object.create(
+  // Storage.prototype)／customElements setPrototypeOf 形——供体冲突零风险）。
+  // 真实例透传零差；底层 req 门（刀143/144）先序不变——wrong-this 断言合参调用
+  // 两门不冲突。enumerable/writable 原样传递（Storage 原型键 for-in 面——WPT
+  // storage 语料有枚举断言，不强改 true）。
+  (function () {
+    var _k147BrandOps = {
+      CustomElementRegistry: ['get', 'getName', 'upgrade'],
+      DataTransfer: ['setDragImage'],
+      XMLSerializer: ['serializeToString'],
+      Storage: ['key', 'getItem', 'setItem', 'removeItem', 'clear'],
+      StorageEvent: ['initStorageEvent'],
+      PluginArray: ['refresh'],
+      NavigateEvent: ['intercept', 'scroll'],
+      Navigator: ['registerProtocolHandler', 'unregisterProtocolHandler'],
+    };
+    var _k147Names = Object.keys(_k147BrandOps);
+    for (var _k147i = 0; _k147i < _k147Names.length; _k147i++) {
+      (function (iName) {
+        try {
+          var iface = globalThis[iName];
+          var proto = iface && iface.prototype;
+          if (!proto) return;
+          var ctor = (typeof _k123CtorOf === 'function') ? _k123CtorOf(iName) : iface;
+          var ops = _k147BrandOps[iName];
+          for (var _k147j = 0; _k147j < ops.length; _k147j++) {
+            (function (opName) {
+              var old = proto[opName];
+              if (typeof old !== 'function' || old.__zwK147Brand) return;
+              var oldDesc = null;
+              try { oldDesc = Object.getOwnPropertyDescriptor(proto, opName); } catch (_eK147Od) {}
+              var wOp = function () {
+                if (!_k123BrandOk(this, ctor)) throw new TypeError('Illegal invocation');
+                return old.apply(this, arguments);
+              };
+              wOp.__zwK147Brand = true;
+              try { Object.defineProperty(wOp, 'name', { value: opName, configurable: true }); } catch (_eK147On) {}
+              try {
+                var oldLen = Object.getOwnPropertyDescriptor(old, 'length');
+                if (oldLen && typeof oldLen.value === 'number') {
+                  Object.defineProperty(wOp, 'length', { value: oldLen.value, configurable: true });
+                }
+              } catch (_eK147Ol) {}
+              Object.defineProperty(proto, opName, {
+                value: wOp,
+                writable: oldDesc ? oldDesc.writable : true,
+                enumerable: oldDesc ? oldDesc.enumerable : true,
+                configurable: true,
+              });
+            })(ops[_k147j]);
+          }
+        } catch (_eK147P) {}
+      })(_k147Names[_k147i]);
+    }
+  })();
   }); // v4: queueMicrotask 回调收口
 })();
