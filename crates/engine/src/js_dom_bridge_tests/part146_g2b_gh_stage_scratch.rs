@@ -30,7 +30,7 @@ fn p142_gh_snapshot_stage_profile() {
     eprintln!("[p142] stage_compute_ms={}", compute_ms);
 
     // ③ innertext bulk（cached 变体——与生产回调同实现路径）。
-    let ctx = crate::js_dom_bridge::UniqSelCtx::new(0, 0, 0, 0, doc2.node_count());
+    let ctx = crate::js_dom_bridge::UniqSelCtx::new(0, 0, 0, 0, doc2.node_count() as u64);
     let t = std::time::Instant::now();
     let wire = crate::js_dom_bridge::computed_style::innertext_bulk_styles_doc(&doc2, &styles, "body", ctx);
     eprintln!("[p142] stage_bulk_ms={} wire_len={}", t.elapsed().as_millis(), wire.len());
@@ -49,7 +49,7 @@ fn p142_gh_snapshot_stage_profile() {
         1,
         &mutations,
         |doc, styles| {
-            let c = crate::js_dom_bridge::UniqSelCtx::new(0, 0, 1, 0, doc.node_count());
+            let c = crate::js_dom_bridge::UniqSelCtx::new(0, 0, 1, 0, doc.node_count() as u64);
             crate::js_dom_bridge::computed_style::innertext_bulk_styles_doc(doc, styles, "body", c)
         },
     );
@@ -67,7 +67,7 @@ fn p142_gh_snapshot_stage_profile() {
         1,
         &[],
         |doc, styles| {
-            let c = crate::js_dom_bridge::UniqSelCtx::new(0, 0, 1, 0, doc.node_count());
+            let c = crate::js_dom_bridge::UniqSelCtx::new(0, 0, 1, 0, doc.node_count() as u64);
             crate::js_dom_bridge::computed_style::innertext_bulk_styles_doc(doc, styles, "body", c)
         },
     );
@@ -88,7 +88,7 @@ fn p142_gh_snapshot_stage_profile() {
             ms,
             sheets.len()
         );
-        let ctx = crate::js_dom_bridge::UniqSelCtx::new(1, 0, 0, 0, doc.node_count());
+        let ctx = crate::js_dom_bridge::UniqSelCtx::new(1, 0, 0, 0, doc.node_count() as u64);
         let t = std::time::Instant::now();
         let wire4 = crate::js_dom_bridge::computed_style::innertext_bulk_styles_doc(&doc, &styles_css, "body", ctx);
         eprintln!("[p142] stage_bulk_extcss_ms={} wire_len={}", t.elapsed().as_millis(), wire4.len());
