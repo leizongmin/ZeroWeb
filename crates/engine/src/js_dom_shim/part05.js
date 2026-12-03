@@ -20859,7 +20859,13 @@
         return t;
       })(), {
       get: function(_t, key, receiver) {
-        if (typeof key !== 'string') return undefined;
+        if (typeof key !== 'string') {
+          // k146：toStringTag symbol 放行走原型链（Object.prototype.toString
+          // 沿链查 @@toStringTag——trap 吞 symbol 键则 String(dataset) 恒
+          // '[object Object]'，assert_class_string 断言红）。
+          if (key === Symbol.toStringTag) return Reflect.get(_t, key, receiver);
+          return undefined;
+        }
         if (key === 'then') return undefined; // 防 Promise 化误判
         // 可见键读属性；不可见键回落原型链（spec DOMStringMap 原型 shine-through——
         // WPT dataset-prototype.html `dataset.toString === Object.prototype.toString`、

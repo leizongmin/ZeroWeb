@@ -9444,6 +9444,13 @@
       _hist_queueTraversal(d);
     },
   };
+  // k146：History Stringification（assert_class_string '[object History]' 断言面）
+  // ——window.history 字面量形无 History 接口对象（Stringification 唯一可达面），
+  // own symbol toStringTag 直装（symbol 不进 gPN/gOPN 键面，零枚举差）。
+  try {
+    Object.defineProperty(globalThis.history, Symbol.toStringTag,
+      { value: 'History', configurable: true });
+  } catch (_eK146H) {}
   // 刀139：history 全形（html.idl 1841 readonly attribute History）——字面量对象
   // 改 own accessor 承载（e:true/c:true＋品牌门＋'get history' 名牌）。getter 恒返
   // 同一对象（[SameObject] 语义——idlharness self[name] === getter.call(undefined)

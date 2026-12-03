@@ -1157,5 +1157,76 @@ var _k123IdlTargets = [
     // TypeError: trap returned falsish）——own accessor 落位须引擎白名单侧
     // 供真语义（[SameObject] 空表 DOMStringList），挂账另刀。
   }
+  // k146：Stringification 桶 @@toStringTag 批量装载（exclude 页 14F——
+  // assert_class_string 断言面：接口原型 own 缺 toStringTag，Object.prototype
+  // .toString 沿链回落 '[object Object]'/'[object EventTarget]'/'[object Event]'）。
+  // globalThis 可达 12 名批量 own 装（已有 tag 不覆盖）；History 无接口对象
+  //（window.history 字面量形）own symbol 见 part02；localStorage/sessionStorage
+  // 共 Storage.prototype 一装两绿。
+  (function () {
+    // 缺席才装 9 名（无既有 tag）。
+    var _k146Tagged = ['DOMStringMap', 'MediaError', 'TextTrackCueList', 'TimeRanges',
+      'CanvasRenderingContext2D', 'DOMParser', 'XMLSerializer', 'Sanitizer', 'Storage'];
+    for (var _k146i = 0; _k146i < _k146Tagged.length; _k146i++) {
+      (function (iName) {
+        try {
+          var iface = globalThis[iName];
+          if (iface && iface.prototype && !iface.prototype[Symbol.toStringTag]) {
+            iface.prototype[Symbol.toStringTag] = iName;
+          }
+        } catch (_eK146T) {}
+      })(_k146Tagged[_k146i]);
+    }
+    // 强装 3 名（覆盖祖先 tag）：TextTrackList/TextTrack 原型被 _zwEnsureEventTarget
+    //（part01b 事件化装置）预装 'EventTarget'、FormDataEvent 被事件族工厂预装
+    // 'Event'——spec own toStringTag 恒最近接口名（Object.prototype.toString 找
+    // 链上最近 own，继承 EventTarget/Event 的接口 own 槽仍是自身名）。
+    var _k146ForceTag = ['TextTrackList', 'TextTrack', 'FormDataEvent'];
+    for (var _k146fi = 0; _k146fi < _k146ForceTag.length; _k146fi++) {
+      (function (iName) {
+        try {
+          var iface = globalThis[iName];
+          if (iface && iface.prototype) {
+            Object.defineProperty(iface.prototype, Symbol.toStringTag,
+              { value: iName, configurable: true });
+          }
+        } catch (_eK146Ft) {}
+      })(_k146ForceTag[_k146fi]);
+    }
+  })();
+
+  // k146：Plugin 族 item/namedItem 独立化＋品牌门（6F——PluginArray/MimeTypeArray/
+  // Plugin 各 2）。既有形两 op 共享同一 fn（k126 metadata 修形互覆——item 表序在前
+  // 被 namedItem 改回 name 'namedItem'）；各装独立 wrapper（name/length 各自正确）
+  // ＋品牌门（wrong-this this=null 恒 TypeError 'Illegal invocation'——桶 B 同刀145
+  // DataTransferItem 判据；真实例透传零差）。
+  (function () {
+    var _k146PluginFam = ['PluginArray', 'MimeTypeArray', 'Plugin'];
+    for (var _k146pi = 0; _k146pi < _k146PluginFam.length; _k146pi++) {
+      (function (iName) {
+        try {
+          var iface = globalThis[iName];
+          var proto = iface && iface.prototype;
+          var old = proto && proto.namedItem;
+          if (!proto || typeof old !== 'function') return;
+          var ctor = (typeof _k123CtorOf === 'function') ? _k123CtorOf(iName) : iface;
+          var wItem = function item() {
+            if (!_k123BrandOk(this, ctor)) throw new TypeError('Illegal invocation');
+            return old.apply(this, arguments);
+          };
+          try { Object.defineProperty(wItem, 'length', { value: 1, configurable: true }); } catch (_eK146Il) {}
+          var wNamed = function namedItem() {
+            if (!_k123BrandOk(this, ctor)) throw new TypeError('Illegal invocation');
+            return old.apply(this, arguments);
+          };
+          try { Object.defineProperty(wNamed, 'length', { value: 1, configurable: true }); } catch (_eK146Nl) {}
+          Object.defineProperty(proto, 'item',
+            { value: wItem, writable: true, enumerable: true, configurable: true });
+          Object.defineProperty(proto, 'namedItem',
+            { value: wNamed, writable: true, enumerable: true, configurable: true });
+        } catch (_eK146P) {}
+      })(_k146PluginFam[_k146pi]);
+    }
+  })();
   }); // v4: queueMicrotask 回调收口
 })();
