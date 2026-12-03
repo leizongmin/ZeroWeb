@@ -11620,6 +11620,23 @@
       // https://html.spec.whatwg.org/multipage/media.html#htmltrackelement
       if (globalThis.HTMLElement && globalThis.HTMLElement.prototype) {
         globalThis[_zn].prototype = Object.create(globalThis.HTMLElement.prototype);
+        // 刀152：prototype 换引用须随迁常量章（WebIDL 锁形 {writable:false,
+        // enumerable:true, configurable:false}）——刀152 起 part01b 原型侧已有常量
+        // own（k122 常量分支见 ctor own 即早退不再补挂），换引用后新原型裸缺＝
+        // idlharness interface prototype missing 4F＋夹具 inherit 4F 面还原。
+        var _k152Te = globalThis[_zn];
+        var _k152Names = ['NONE', 'LOADING', 'LOADED', 'ERROR'];
+        for (var _k152i = 0; _k152i < _k152Names.length; _k152i++) {
+          (function (cn) {
+            try {
+              var d = Object.getOwnPropertyDescriptor(_k152Te, cn);
+              if (d && !('get' in d) && !('set' in d)) {
+                Object.defineProperty(_k152Te.prototype, cn,
+                  { value: d.value, writable: false, enumerable: true, configurable: false });
+              }
+            } catch (_eK152Mig) {}
+          })(_k152Names[_k152i]);
+        }
       }
     }
   }

@@ -53,8 +53,15 @@
   function HTMLVideoElement() { throw new TypeError('Illegal constructor'); }
   globalThis.HTMLVideoElement = globalThis.HTMLVideoElement || HTMLVideoElement;
   function HTMLTrackElement() { throw new TypeError('Illegal constructor'); }
-  HTMLTrackElement.NONE = 0; HTMLTrackElement.LOADING = 1;
-  HTMLTrackElement.LOADED = 2; HTMLTrackElement.ERROR = 3;
+  // 刀152：WebIDL 常量锁形双挂（刀151 同根因同配方——纯赋值 writable:true 致
+  // part17 k122 常量分支既有形早退：ctor 锁形不达＋原型侧恒缺＝idlharness 12F）。
+  // https://webidl.spec.whatwg.org/#es-constants
+  var _k152Consts = { NONE: 0, LOADING: 1, LOADED: 2, ERROR: 3 };
+  Object.keys(_k152Consts).forEach(function (cn) {
+    var cdesc = { value: _k152Consts[cn], writable: false, enumerable: true, configurable: false };
+    Object.defineProperty(HTMLTrackElement, cn, cdesc);
+    Object.defineProperty(HTMLTrackElement.prototype, cn, cdesc);
+  });
   globalThis.HTMLTrackElement = globalThis.HTMLTrackElement || HTMLTrackElement;
   function MediaError() { throw new TypeError('Illegal constructor'); }
   MediaError.MEDIA_ERR_ABORTED = 1; MediaError.MEDIA_ERR_NETWORK = 2;
