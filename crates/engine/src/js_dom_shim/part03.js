@@ -20434,6 +20434,15 @@
           // css-sizing-4 §8 简写轴数归一为 spec 行为非噪声回落。
           var _zwMixable = _zwIsRuleInsetLonghand(_zup) || _zup.indexOf('contain-intrinsic-') === 0 ||
             _zwIsSizingLp(_zup) ||
+            // k264（wptfyi-css，2026-12-04）：custom property 单位 multiset 门豁免
+            //——注册 custom property 端点按 syntax 分型插值（css-properties-
+            // values-api-1 §animation），帧间单位串不约束插值性（'100deg' ↔
+            // 'calc(sign(20rem - 20px) * 180deg)' deg ≠ rem,px,deg → 整串 multiset
+            // 误杀不登记 → WAAPI 全 at 恒 underlying；variables-animation-math-
+            // functions WA 法 12 案锚定）。引擎 tick 臂 fold_math_endpoint 折叠
+            // 既有，登记放行即通。
+            // <https://drafts.css-houdini.org/css-properties-values-api-1/#animation-of-custom-properties>
+            _zup.indexOf('--') === 0 ||
             // 刀 k233d（wptfyi-css，2026-12-02）：text-indent 混合单位端点对
             //（0em→100px、0%→100px，calc-interpolation.html WA 通道 13F got 恒
             // underlying 0px）被 ④ 整串单位 multiset 误杀（em ≠ px、% ≠ px →

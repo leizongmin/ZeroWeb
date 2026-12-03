@@ -150,11 +150,10 @@ fn k263_length_reg_ex_parent_basis_192_nail() {
     // → 父基 0.8×30=24px（非 final-font 0.8×24=19.2）。
     let (mut doc, _html, _body, _div, p) = make_test_dom();
     doc.set_attribute(p, "id", "actual");
-    let css = format!(
-        "@property --zzl {{ syntax: \"<length>\"; inherits: false; initial-value: 0px; }}
-        div {{ font-size: 30px; }}
-        #actual {{ --zzl: calc(1px * tan(atan2(1ex, 1px))); font-size: var(--zzl); }}"
-    );
+    let css = "@property --zzl { syntax: \"<length>\"; inherits: false; initial-value: 0px; }
+        div { font-size: 30px; }
+        #actual { --zzl: calc(1px * tan(atan2(1ex, 1px))); font-size: var(--zzl); }"
+        .to_string();
     let mut sys = StyleSystem::new();
     let styles = sys.compute_styles(&doc, &[CssParser::parse_stylesheet(&css)]);
     assert!((tbl_f64(&sys, "--zzl") - 24.0).abs() < 1e-6, "parent basis ex");

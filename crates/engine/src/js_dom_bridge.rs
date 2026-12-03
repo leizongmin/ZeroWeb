@@ -6764,6 +6764,13 @@ pub(crate) fn css_supports(prop_or_text: &str, value: Option<&str>) -> bool {
 /// 声明是否被 ZW 支持（已知属性 + 值可 apply）。
 #[cfg(feature = "script-runtime")]
 fn decl_supported(style: &mut zero_style_system::ComputedStyle, prop: &str, val: &str) -> bool {
+    // k264：custom property 臂置顶——tail known_properties() 不含 `--` 名恒
+    // false（css.supports('--x', v) 全灭）；CSS-wide 关键字对注册 custom
+    // property 亦受理（Cascade 5 §css-wide-keywords），故须先于关键字门。
+    // <https://drafts.csswg.org/css-variables-1/#syntax>
+    if prop.starts_with("--") {
+        return registered_properties::supports_declaration(prop, val);
+    }
     // CSS Cascade 5 §css-wide-keywords：`CSS.supports(prop, <css-wide keyword>)`
     // 对任意已知属性恒真（inheritance/compute 通道解析，值文法无关——
     // interpolation-testcommon `from [initial]`/`to [inherit]` 前置门驱动）。

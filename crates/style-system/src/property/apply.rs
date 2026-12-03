@@ -5171,6 +5171,14 @@ fn random_item_calls_valid(value: &str, lower: &str) -> bool {
 fn transition_property_ident_valid(s: &str) -> bool {
     let mut chars = s.chars();
     match chars.next() {
+        // k264：dashed-ident（custom property 名 `--x`）入 transition-property
+        //（css-transitions-1 §transition-property-property <single-transition-
+        // property> = all | <custom-ident>；<dashed-ident> ⊂ <custom-ident>——
+        // WPT variables-animation-math-functions CSS Transitions 法
+        // `transitionProperty = '--my-angle'` 锚定；首版首字符门拒 `-` 形即
+        // 声明整体 invalid → transition_property 空 → 过渡永不启动）。
+        // <https://drafts.csswg.org/css-transitions-1/#transition-property-property>
+        Some('-') if s.starts_with("--") => {}
         Some(c) if c.is_ascii_alphabetic() || c == '_' || !c.is_ascii() => {}
         _ => return false,
     }

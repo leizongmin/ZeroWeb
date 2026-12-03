@@ -374,6 +374,63 @@ pub(crate) fn syntax_of(name: &str) -> Option<String> {
     })
 }
 
+/// env( 记号探测（token 感知——前邻 ident 字符的 `env(` 属更长 ident/函数名，
+/// 不计；supports 面占位放行用，与 [`contains_var_function`] 同向）。
+#[cfg(feature = "script-runtime")]
+fn contains_env_function(s: &str) -> bool {
+    let lower = s.to_ascii_lowercase();
+    let b = lower.as_bytes();
+    (0..b.len()).any(|i| b[i..].starts_with(b"env(") && (i == 0 || !is_ident_char_byte(b[i - 1])))
+}
+
+/// k264：custom property 声明支持面（decl_supported `--` 臂消费——
+/// `CSS.supports('--x', v)` 此前恒 false：tail known_properties() 不含
+/// custom 名，interpolation-testcommon `'from' value should be supported`
+/// 前置门全灭）。css-variables-1 §2：未注册 custom property 声明值语法面
+/// 任意 <declaration-value>；注册属性（css-properties-values-api-1 §3）
+/// 值按注册文法分型——取 canonicalize_value lenient 面（与计算通道同一
+/// 接收域，支持面不引入第二套文法）。CSS-wide 关键字与 var()/env() 占位
+/// 放行（替换/compute 通道语义，声明文法面恒受理）。calc/math 族形经
+/// css-parser 型别表族判兜底（[`math_family_matches`]）。
+/// <https://drafts.csswg.org/css-variables-1/#syntax>
+/// <https://drafts.css-houdini.org/css-properties-values-api-1/#the-syntax-descriptor>
+#[cfg(feature = "script-runtime")]
+pub(crate) fn supports_declaration(prop: &str, val: &str) -> bool {
+    let v = val.trim();
+    if v.is_empty() || !valid_declaration_value(v) {
+        return false;
+    }
+    if matches!(
+        v.to_ascii_lowercase().as_str(),
+        "inherit" | "initial" | "unset" | "revert" | "revert-layer"
+    ) {
+        return true;
+    }
+    // 未注册：custom property 语法上接任意有效声明值。
+    let Some(p) = lookup(prop) else {
+        return true;
+    };
+    if contains_var_function(v) || contains_env_function(v) {
+        return true;
+    }
+    if canonicalize_value(&p.syntax, v, RegCtx::with_font(16.0)).is_some() {
+        return true;
+    }
+    if let Some(expr) = zero_css_parser::values::parse_math_function(v) {
+        let fam = zero_css_parser::values::calc_expr_math_type(&expr);
+        let fam_ok = match &p.syntax {
+            SyntaxDescriptor::Universal | SyntaxDescriptor::Normal => true,
+            SyntaxDescriptor::Combined(comps) => comps
+                .iter()
+                .any(|c| c.kind.is_some_and(|k| math_family_accepts(k, fam, v))),
+        };
+        if fam_ok {
+            return true;
+        }
+    }
+    false
+}
+
 /// 全注册名 JSON 清单（刀 TD1：computedStyleMap iteration 枚举消费；字典序
 /// 输出——HashMap 迭代序不定，确定性供测试比对；双通道合并去重）。
 pub(crate) fn names_json() -> String {
@@ -824,6 +881,14 @@ fn canonicalize_scalar(kind: TypeKind, value: &str, ctx: RegCtx) -> Option<Strin
             if let Some(CalcAtom::Angle(d)) = calc_eval_strict(v, ctx.sibling) {
                 return Some(super::computed_style::format_num(d, "deg"));
             }
+            // k264：css-parser 数学通道兜底——注册门求值器拒 font-relative 原子
+            //（em/rem 属注册 initial-value 面语义），计算通道 font-relative 折
+            // ctx font（rem=ctx.font_size_px 基，css-values-4 §6）；sign() 族乘积
+            // 形同通道（`calc(sign(20rem - 20px) * 180deg)` WPT variables-
+            // animation 端点锚定）。族判/单位记号门见 fold_math_endpoint。
+            if let Some(s) = fold_math_endpoint(TypeKind::Angle, v) {
+                return Some(s);
+            }
             let deg = parse_angle(v)?;
             Some(super::computed_style::format_num(deg, "deg"))
         }
@@ -1105,8 +1170,8 @@ fn calc_mul_div(a: CalcAtom, b: CalcAtom, mul: bool) -> Option<CalcAtom> {
 
 /// 注册门 calc 解析求值器（css-values-4 §10 最小子面）：数字+单位原子
 ///（font-relative 原子即拒）、%/角度/时间/分辨率、`+ - * /` 分型算术、
-/// 括号与嵌套 calc()、`var(` 即拒。min()/max()/clamp() 未接
-///（FIXME(regprop-calc-fns)：注册门罕见形，语料面未覆盖）。
+/// 括号与嵌套 calc()、sign()/abs() 叶、`var(` 即拒。min()/max()/clamp()
+/// 未接（FIXME(regprop-calc-fns)：注册门罕见形，语料面未覆盖）。
 struct RegisterCalcParser<'a> {
     b: &'a [u8],
     i: usize,
@@ -1207,6 +1272,37 @@ impl<'a> RegisterCalcParser<'a> {
                 // ctx.sibling 不在场（注册校验/纯串化通道无 DOM 视图）→ None
                 // fail-closed（与 css-parser CalcContext 叶求值同口径）。
                 let rest = &self.b[self.i..];
+                // k264：sign() 叶（css-values-4 §10.10 sign-funcs——结果恒
+                // <number>，实参任意型别取原子数值符号；Pct/MixedLenPct 无
+                // 基线 fail-closed）。注册 initial-value 严格验证面扩函数族
+                //（register-property-sign-mixed-lengths 语料锚定
+                // `calc(15px + (sign(100vh - 10px) * 5px))` 形）。
+                // <https://drafts.csswg.org/css-values-4/#sign-funcs>
+                if starts_with_ci(rest, b"sign(") {
+                    self.i += 5;
+                    let a = self.parse_expr()?;
+                    self.skip_ws();
+                    if self.b.get(self.i) != Some(&b')') {
+                        return None;
+                    }
+                    self.i += 1;
+                    return Some(CalcAtom::Num(match a {
+                        CalcAtom::Num(v)
+                        | CalcAtom::Len(v)
+                        | CalcAtom::Angle(v)
+                        | CalcAtom::Time(v)
+                        | CalcAtom::Res(v) => {
+                            if v > 0.0 {
+                                1.0
+                            } else if v < 0.0 {
+                                -1.0
+                            } else {
+                                0.0
+                            }
+                        }
+                        CalcAtom::Pct(_) | CalcAtom::MixedLenPct(..) => return None,
+                    }));
+                }
                 let (name, val) = if starts_with_ci(rest, b"sibling-index") {
                     ("sibling-index", self.sibling?.0)
                 } else if starts_with_ci(rest, b"sibling-count") {
@@ -1226,6 +1322,31 @@ impl<'a> RegisterCalcParser<'a> {
                 }
                 self.i += 1;
                 Some(CalcAtom::Num(val as f64))
+            }
+            Some(&c) if c == b'a' || c == b'A' => {
+                // k264：abs() 叶（css-values-4 §10.10——结果随同族实参，家族
+                // 保持取数值绝对值；Pct/MixedLenPct 同 sign 口径 fail-closed
+                // ——% 基线不在注册门子面，混合形绝对值不可分量直拆）。
+                // <https://drafts.csswg.org/css-values-4/#sign-funcs>
+                let rest = &self.b[self.i..];
+                if !starts_with_ci(rest, b"abs(") {
+                    return None;
+                }
+                self.i += 4;
+                let a = self.parse_expr()?;
+                self.skip_ws();
+                if self.b.get(self.i) != Some(&b')') {
+                    return None;
+                }
+                self.i += 1;
+                Some(match a {
+                    CalcAtom::Num(v) => CalcAtom::Num(v.abs()),
+                    CalcAtom::Len(v) => CalcAtom::Len(v.abs()),
+                    CalcAtom::Angle(v) => CalcAtom::Angle(v.abs()),
+                    CalcAtom::Time(v) => CalcAtom::Time(v.abs()),
+                    CalcAtom::Res(v) => CalcAtom::Res(v.abs()),
+                    CalcAtom::Pct(_) | CalcAtom::MixedLenPct(..) => return None,
+                })
             }
             _ => None,
         }
@@ -1853,7 +1974,10 @@ fn valid_declaration_value(s: &str) -> bool {
 
 /// 通用值尾扫描（`<declaration-value>` 循环体共享面）：串 token 跳读、url( ci
 /// 特判交 [`scan_url_after_open`]、括号栈配对、顶层 `;`/`!` 拒。调用方可预置
-/// 栈与 i（valid_url_value 引号函数形续扫）。
+/// 栈与 i（valid_url_value 引号函数形续扫）。EOF 未闭合括号放行（css-variables-1
+/// custom property 值面 permissive——upstream register-property-syntax-parsing
+/// `assert_valid("*", "unmatched opening bracket is valid :(")` 锚定）。
+/// <https://drafts.csswg.org/css-variables-1/#syntax>
 fn scan_declaration_tail(b: &[u8], i: &mut usize, stack: &mut Vec<u8>) -> bool {
     while *i < b.len() {
         let c = b[*i];
@@ -2326,9 +2450,113 @@ fn interpolate_component(comp: &SyntaxComponent, from: &str, to: &str, t: f64, f
     }
 }
 
+/// k264：TypeKind ↔ css-values-4 §10.5 型别表族判（fold_math_endpoint /
+/// supports_declaration 共享面——sign(X) 恒 <number>、abs(A) 随同族实参）。
+/// FIXME(k264-lenpct)：LengthPercentage 族粗判不拒 px/% 混合形对纯 <length>
+/// 槽（spec <length> 语法拒 % 混合）；语料端点纯角族，混合形维持直通。
+fn math_family_matches(kind: TypeKind, fam: zero_css_parser::values::CalcMathType) -> bool {
+    matches!(
+        (kind, fam),
+        (TypeKind::Angle, zero_css_parser::values::CalcMathType::Angle)
+            | (
+                TypeKind::Length | TypeKind::LengthPercentage,
+                zero_css_parser::values::CalcMathType::LengthPercentage
+            )
+            | (
+                TypeKind::Number | TypeKind::Integer,
+                zero_css_parser::values::CalcMathType::Number
+            )
+            | (TypeKind::Time, zero_css_parser::values::CalcMathType::Time)
+            | (TypeKind::Resolution, zero_css_parser::values::CalcMathType::Resolution)
+    )
+}
+
+/// 角度单位记号探测（token 感知——数字段紧邻单位段、单位段后须边界字符；
+/// `180deg` 命中、`20rem`/`sign(`/`180degree` 不命中）。
+fn contains_angle_unit_token(s: &str) -> bool {
+    let lower = s.to_ascii_lowercase();
+    let b = lower.as_bytes();
+    let units: [&[u8]; 4] = [b"deg", b"grad", b"rad", b"turn"];
+    let n = b.len();
+    for i in 0..n {
+        if !b[i].is_ascii_digit() && b[i] != b'.' {
+            continue;
+        }
+        let mut j = i;
+        while j < n && (b[j].is_ascii_digit() || b[j] == b'.') {
+            j += 1;
+        }
+        if j == i {
+            continue;
+        }
+        for u in units {
+            if b[j..].starts_with(u) {
+                let after = j + u.len();
+                if after >= n || !(b[after].is_ascii_alphanumeric() || b[after] == b'_' || b[after] >= 0x80) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// k264：家族判 + 角族弧度数形兜底——css-parser parse 侧 deg/grad/rad/turn
+/// 原子即 Number 化弧度（无 Angle CalcExpr 变体），乘积/函数族产物类型塌缩
+/// Number（rlib 探针 `calc(sign(20rem - 20px) * 180deg)` type=Number
+/// eval=π 锚定）；原串含角度单位记号即认角族。裸 number 形 `calc(5)` 无单位
+/// 记号不认——spec <angle> 槽拒裸数。FIXME(k264-fam)：sign(Xdeg) 产物亦
+/// <number>，`calc(sign(20deg) * 5)` 会被本兜底误认角族（语料无锚；spec
+/// 精确分型待 CalcExpr 角度变体）。
+fn math_family_accepts(kind: TypeKind, fam: zero_css_parser::values::CalcMathType, raw: &str) -> bool {
+    if math_family_matches(kind, fam) {
+        return true;
+    }
+    matches!(
+        (kind, fam),
+        (TypeKind::Angle, zero_css_parser::values::CalcMathType::Number)
+    ) && contains_angle_unit_token(raw)
+}
+
+/// k264：math-function 端点折叠（css-values-4 §10——WPT variables-animation-
+/// math-functions 端点 `calc(sign(20rem - 20px) * 180deg)` 形；裸 token 端点
+/// parse_math_function 不中恒 None → 调用方原串直通零漂移）。求值用名义
+/// ctx（font/root 16px、视口 REGISTER_NOMINAL_VIEWPORT 同注册门口径）；
+/// 角族 parse 侧已 Number 化弧度 → deg 折回。家族不匹/含 %（parent_length
+/// 无基线）不折叠 → 离散 fallback。
+/// <https://drafts.csswg.org/css-values-4/#sign-funcs>
+fn fold_math_endpoint(kind: TypeKind, s: &str) -> Option<String> {
+    let expr = zero_css_parser::values::parse_math_function(s.trim())?;
+    if !math_family_accepts(kind, zero_css_parser::values::calc_expr_math_type(&expr), s.trim()) {
+        return None;
+    }
+    // FIXME(k264-lenpct)：MTLength 族粗判不拒 px/% 混合形对纯 <length> 槽
+    //（spec <length> 语法拒 % 混合）；语料端点纯角族，混合形维持直通。
+    let ctx = zero_css_parser::values::CalcContext {
+        font_size: Some(16.0),
+        root_font_size: Some(16.0),
+        viewport_width: Some(REGISTER_NOMINAL_VIEWPORT.0),
+        viewport_height: Some(REGISTER_NOMINAL_VIEWPORT.1),
+        ..Default::default()
+    };
+    let v = zero_css_parser::values::eval_calc_with_context(&expr, &ctx)?;
+    Some(match kind {
+        TypeKind::Angle => super::computed_style::format_num(v * 180.0 / std::f64::consts::PI, "deg"),
+        TypeKind::Time => super::computed_style::format_num(v, "s"),
+        TypeKind::Resolution => super::computed_style::format_num(v, "dppx"),
+        TypeKind::Length | TypeKind::LengthPercentage => super::computed_style::format_num(v, "px"),
+        _ => super::computed_style::format_num(v, ""),
+    })
+}
+
 /// 标量分型插值。
 fn interpolate_scalar(kind: TypeKind, from: &str, to: &str, t: f64, font_size_px: f64) -> Option<String> {
     let lerp = |a: f64, b: f64| a + (b - a) * t;
+    // k264：math-function 端点折叠（本文件 fold_math_endpoint）——先折叠后走
+    // 既有裸 token 解析，非 math 形零漂移。
+    let from = fold_math_endpoint(kind, from).unwrap_or_else(|| from.to_string());
+    let to = fold_math_endpoint(kind, to).unwrap_or_else(|| to.to_string());
+    let (from, to) = (from.as_str(), to.as_str());
     match kind {
         TypeKind::Angle => Some(super::computed_style::format_num(
             lerp(parse_angle(from.trim())?, parse_angle(to.trim())?),

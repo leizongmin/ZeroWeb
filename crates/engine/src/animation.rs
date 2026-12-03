@@ -2974,6 +2974,17 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
         "contain-intrinsic-size" | "contain-intrinsic-width" | "contain-intrinsic-height" => {
             interpolate_cis_value(property == "contain-intrinsic-size", from, to, t)
         }
+        // k264（wptfyi-css）：注册 custom property 过渡臂——委托
+        // registered_properties::interpolate（动画车道 interpolate_property_value
+        // `--` 臂同源；css-properties-values-api-1 §animation-of-custom-properties
+        // 注册属性按文法插值）。strict 车道此前无 `--` 臂 → 过渡不启动 →
+        // interpolation-testcommon CSS Transitions 法 36 案门后全灭。None =
+        // 端点不可插值 → 过渡不启动（css-transitions-1 §starting-of-transitions
+        // 非可插值对语义）。
+        // <https://drafts.css-houdini.org/css-properties-values-api-1/#animation-of-custom-properties>
+        _ if property.starts_with("--") => {
+            crate::js_dom_bridge::registered_properties::interpolate(property, from, to, t, 16.0)
+        }
         // 无臂属性：非 animatable 对（transition 不启动——咨询回落级联终值 echo）。
         _ => None,
     }

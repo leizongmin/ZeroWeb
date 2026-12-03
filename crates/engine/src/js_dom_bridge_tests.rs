@@ -618,3 +618,7 @@ include!("js_dom_bridge_tests/part214_k124_registries_face_pins.rs");
 // 刀127（wptfyi-dom s10k152）：pending 变异面四鲸修复（消零印记 adjust 快筛／
 // tag 索引挂载翻转／gEBI 选择器化快道）常驻回归钉面（面注释见文件头）。
 include!("js_dom_bridge_tests/part215_k127_hedge_gebi_tagidx_pins.rs");
+// 刀 k264（wptfyi-css，2026-12-04）：注册 custom property math 函数族三站收敛
+//（sign/abs 叶＋端点折叠＋supports 臂＋computed Angle 兜底＋CT strict `--` 臂
+// ＋transition-property dashed-ident）常驻回归钉面（面注释见文件头）。
+include!("js_dom_bridge_tests/part216_k264_regprop_math_pins.rs");

@@ -217,7 +217,15 @@ pub(crate) fn register_from_style_change(
         // 定谳 2026-11-18 neutral→url 取前块 stripes REGRESSED=60 形，本门
         // 即 knife-decomp masking 腿 P2F=30 清偿）。allow-discrete 位照常登记
         // （css-transitions-2 §transition-behavior-property 豁免面）。
-        if !allow_discrete && !TRANSITIONABLE_PROPERTIES.contains(&property.as_str()) {
+        // k264：custom property 显式名单位入管辖（css-variables-1 §3/
+        // css-transitions §animatable：transition-property 可点名 custom
+        // property，注册属性端点对经 strict 探针定插值性——`--` 名不在
+        // TRANSITIONABLE_PROPERTIES 字面清单，此前被本门 skip＝CT 车道
+        // 永不登记）。`all` 通配不含 custom property（css-transitions-1 §2
+        // all 匹配 longhand 面；interpolation-testcommon CSS transition:all
+        // 法对 `--` 自过滤 supportsProperty，双证）。
+        // <https://drafts.css-houdini.org/css-properties-values-api-1/#animation-of-custom-properties>
+        if !allow_discrete && !TRANSITIONABLE_PROPERTIES.contains(&property.as_str()) && !property.starts_with("--") {
             continue;
         }
         governing.insert(property.as_str(), (i, allow_discrete, dur, del, tf.clone()));
