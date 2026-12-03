@@ -114,6 +114,47 @@ fn test_font_settings_accept_quoted_tag_commas() {
     assert!(parse_font_variation_settings("'wght, 1").is_none());
 }
 
+/// k263（css-values-4 §10.5 math 函数可入 settings 数值/坐标位）：顶层感知
+/// split——math 形内嵌函数实参逗号（`atan2(1em, 1px)`）非项分隔，font 基
+/// 给定时整值可解析；顶层逗号分隔语义不回归。
+/// <https://drafts.csswg.org/css-fonts-4/#font-feature-settings-prop>
+#[test]
+fn k263_font_settings_math_suffix_top_level_comma() {
+    // math 整数位（font 基 16px：atan2(1em, 1px) → tan → 16.000…4 → round 16）。
+    assert_eq!(
+        parse_font_feature_settings_with_font(r#""tnum" calc(1 * tan(atan2(1em, 1px)))"#, Some(16.0)),
+        Some(FontFeatureSettingsValue::Features(vec![FontFeatureSetting {
+            tag: *b"tnum",
+            value: 16,
+        }]))
+    );
+    // variation 坐标位（f32 承载，不取整；eval f64→f32 就近——容差断言）。
+    let fvs = parse_font_variation_settings_with_font(r#""xhgt" calc(1 * tan(atan2(1em, 1px)))"#, Some(16.0))
+        .expect("fvs math suffix must parse with font basis");
+    let FontVariationSettingsValue::Settings(axes) = fvs else {
+        panic!("expected settings, got {fvs:?}");
+    };
+    assert_eq!(axes.len(), 1);
+    assert_eq!(axes[0].tag, *b"xhgt");
+    assert!((axes[0].value - 16.0).abs() < 1e-3, "got {}", axes[0].value);
+    // 顶层逗号仍分隔多项（math 项＋字面项混排）。
+    assert_eq!(
+        parse_font_feature_settings_with_font(r#""tnum" calc(1 * tan(atan2(1em, 1px))), "liga""#, Some(16.0)),
+        Some(FontFeatureSettingsValue::Features(vec![
+            FontFeatureSetting {
+                tag: *b"tnum",
+                value: 16,
+            },
+            FontFeatureSetting {
+                tag: *b"liga",
+                value: 1,
+            },
+        ]))
+    );
+    // None 基保持纯字面域（math 位不可求值 → 整值 None）。
+    assert!(parse_font_feature_settings(r#""tnum" calc(1 * tan(atan2(1em, 1px)))"#).is_none());
+}
+
 /// 测试 parse_color 边界条件：无效十六进制长度、超出范围的 rgb 分量、空 hwb
 #[test]
 fn test_parse_color_edge_cases() {

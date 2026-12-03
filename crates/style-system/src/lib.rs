@@ -4027,12 +4027,20 @@ impl StyleSystem {
         // k248：registered `<length>` typed 求值 own 级联门——gather 缓存读写
         // 双向旁路（同 own_zwmt_active 先例：typed 产物 font 依赖，缓存键无
         // font 维度）。站级扫描在 gather 建成后（4.5 前，见下方 k248 块）。
+        // k263：扩数值 syntax（<number>/<integer>/<angle>/<percentage>——
+        // calc 形 font 相对单位 typed 站同域，font 基依赖同缓存旁路缘由）。
         let own_typed_registered_active = cascaded.iter().any(|(k, _)| {
             k.starts_with("--")
-                && self
-                    .registered_properties
-                    .get(k)
-                    .is_some_and(|reg| reg.syntax.as_deref() == Some("<length>"))
+                && self.registered_properties.get(k).is_some_and(|reg| {
+                    matches!(
+                        reg.syntax.as_deref(),
+                        Some("<length>")
+                            | Some("<number>")
+                            | Some("<integer>")
+                            | Some("<angle>")
+                            | Some("<percentage>")
+                    )
+                })
         });
         self.custom_properties = if parent_shareable {
             parent_custom.clone()
@@ -4196,16 +4204,22 @@ impl StyleSystem {
         // <https://drafts.css-houdini.org/css-properties-values-api/#registering-custom-properties>
         if own_typed_registered_active {
             let font_px = own_font_size_px(cascaded, parent_style, self.viewport_width, self.viewport_height);
+            // k263：§2.7.1 环臂父基——本元素 font-* 槽声明 var() 引用本属性
+            // 即与元素 font-size 连边闭环 → font 相对单位按**父级** font 解析
+            //（font-* 槽 eval_font_slot_* 站同基约定；tentative 页
+            // 「uses parent <unit>」判例——19.2 双基分裂收口）。
+            let parent_font_px = parent_style
+                .map(|ps| match &ps.font_size {
+                    zero_css_parser::values::LengthValue::Px(v) => *v,
+                    _ => computed::ROOT_FONT_SIZE,
+                })
+                .unwrap_or(computed::ROOT_FONT_SIZE);
             let table = std::sync::Arc::make_mut(&mut self.custom_properties);
             let mut drop_keys: Vec<String> = Vec::new();
             for (k, v) in table.iter_mut() {
-                if !self
-                    .registered_properties
-                    .get(k)
-                    .is_some_and(|reg| reg.syntax.as_deref() == Some("<length>"))
-                {
+                let Some(reg) = self.registered_properties.get(k) else {
                     continue;
-                }
+                };
                 let lower = v.to_ascii_lowercase();
                 if ["var(", "env(", "attr(", "inherit(", "if("]
                     .iter()
@@ -4213,32 +4227,89 @@ impl StyleSystem {
                 {
                     continue;
                 }
-                // 首轮电池 P2F 收窄（font-property-unit-cycles.tentative）：
-                // 字体度量相对单位 ex/cap/ch/ic（r- 根变体为其子串）——
-                // resolve_length 默认度量对它们产 0，消费端 font-metrics
-                // 语义本站不可复现 → skip＝raw 直通保守保真（b0 行为零变）。
-                // calc 形按子串保守扫（误命中仅丢 typed 不改行为）。
-                // k258：lh/rlh 同门保 raw（css-properties-values-api-1
-                // §2.7.1：注册 `<length>` 值含 lh ↔ line-height 连边——typed
-                // px 归一会抹掉环信号，4.52 消费站据 raw lh 文本判环；非
-                // line-height 消费方经泛型 Lh 臂解析，观测同值）。
-                if ["ex", "cap", "ch", "ic", "lh"].iter().any(|m| lower.contains(m)) {
-                    continue;
-                }
-                // em 环守卫：font-size 级联胜者未解（var() 形/缺省）时本站
-                // font 基回落根 font——font-size 消费端 em 环语义＝父基
-                //（font-property-unit-cycles「uses parent em」），pre-resolve
-                // 会翻转 → 含 em（rem 为子串同覆盖，保守）值 skip＝raw。
-                let font_size_unresolved = cascaded.get("font-size").is_none_or(|raw| {
-                    let raw = raw.trim();
-                    raw.is_empty() || raw.to_ascii_lowercase().contains("var(")
-                });
-                if font_size_unresolved && lower.contains("em") {
-                    continue;
-                }
-                match typed_registered_length_px(v, font_px, self.viewport_width, self.viewport_height) {
-                    Some(px) => *v = px,
-                    None => drop_keys.push(k.clone()),
+                match reg.syntax.as_deref() {
+                    Some("<length>") => {
+                        // k258：lh/rlh 保 raw 先于 typed 臂（css-properties-
+                        // values-api-1 §2.7.1：注册 `<length>` 值含 lh ↔
+                        // line-height 连边——typed px 归一会抹掉环信号，4.52
+                        // 消费站据 raw lh 文本判环；calc 混写 em+lh 形同门）。
+                        if computed::contains_lh_rlh_unit(v) {
+                            continue;
+                        }
+                        // k263：calc 形＋font 相对单位 token（词边界精确，
+                        // em≠rem）——font-* 槽 var() 引用形＝父基（§2.7.1 环
+                        // 臂），否则自身 font 基（「no cycle uses element
+                        // <unit>」判例，metric ctx 补 cap/ic 缺口）；font-size
+                        // 未解（var() 形/缺省）非引用值含 em 保 raw（既有 em
+                        // 环守卫域——typed px 会抹 font-size em 环信号）。
+                        // plain 维量形维持下方既有 skip 域——unit-cycles
+                        // normative 页「may not be referenced」unset 判例不受扰。
+                        if lower.contains("calc(") && contains_font_relative_unit(&lower) {
+                            let referenced = font_slot_references_var(cascaded, k);
+                            let basis = if referenced { parent_font_px } else { font_px };
+                            let font_size_unresolved = !referenced
+                                && cascaded.get("font-size").is_none_or(|raw| {
+                                    let raw = raw.trim();
+                                    raw.is_empty() || raw.to_ascii_lowercase().contains("var(")
+                                });
+                            if !(font_size_unresolved && lower.contains("em")) {
+                                if let Some(px) = typed_registered_calc_font_unit_px(
+                                    v,
+                                    basis,
+                                    self.viewport_width,
+                                    self.viewport_height,
+                                ) {
+                                    *v = px;
+                                }
+                            }
+                            // 成败都离开——None 保 raw（新域保守，不删键：
+                            // raw 直通维持既有读面行为）。
+                            continue;
+                        }
+                        // 首轮电池 P2F 收窄（font-property-unit-cycles.tentative）：
+                        // 字体度量相对单位 ex/cap/ch/ic（r- 根变体为其子串）——
+                        // resolve_length 默认度量对它们产 0，消费端 font-metrics
+                        // 语义本站不可复现 → skip＝raw 直通保守保真（b0 行为零变）。
+                        // calc 形按子串保守扫（误命中仅丢 typed 不改行为）。
+                        // k258：lh/rlh 同门保 raw（css-properties-values-api-1
+                        // §2.7.1：注册 `<length>` 值含 lh ↔ line-height 连边——typed
+                        // px 归一会抹掉环信号，4.52 消费站据 raw lh 文本判环；非
+                        // line-height 消费方经泛型 Lh 臂解析，观测同值）。
+                        if ["ex", "cap", "ch", "ic", "lh"].iter().any(|m| lower.contains(m)) {
+                            continue;
+                        }
+                        // em 环守卫：font-size 级联胜者未解（var() 形/缺省）时本站
+                        // font 基回落根 font——font-size 消费端 em 环语义＝父基
+                        //（font-property-unit-cycles「uses parent em」），pre-resolve
+                        // 会翻转 → 含 em（rem 为子串同覆盖，保守）值 skip＝raw。
+                        let font_size_unresolved = cascaded.get("font-size").is_none_or(|raw| {
+                            let raw = raw.trim();
+                            raw.is_empty() || raw.to_ascii_lowercase().contains("var(")
+                        });
+                        if font_size_unresolved && lower.contains("em") {
+                            continue;
+                        }
+                        match typed_registered_length_px(v, font_px, self.viewport_width, self.viewport_height) {
+                            Some(px) => *v = px,
+                            None => drop_keys.push(k.clone()),
+                        }
+                    }
+                    // k263：数值 syntax calc 形 font 相对单位 typed 站（
+                    // css-properties-values-api-1 §2.4 computed value——数值
+                    // 分量计算值期解算；基判同 <length> 环臂）。非 calc 形/
+                    // 纯数值 calc 形维持读面 canonicalize（幂等，typed 直通
+                    // 预核）。None 保 raw 不删键（外形不符时 raw 直通同既有
+                    // 读面行为）。
+                    Some(syntax @ ("<number>" | "<integer>" | "<angle>" | "<percentage>"))
+                        if lower.contains("calc(") && contains_font_relative_unit(&lower) =>
+                    {
+                        let referenced = font_slot_references_var(cascaded, k);
+                        let basis = if referenced { parent_font_px } else { font_px };
+                        if let Some(typed) = typed_registered_numeric_value(v, syntax, basis) {
+                            *v = typed;
+                        }
+                    }
+                    _ => {}
                 }
             }
             for k in drop_keys {
@@ -5983,6 +6054,121 @@ fn typed_registered_length_px(
     };
     let px = zero_css_parser::values::eval_calc_with_context(&expr, &ctx)?;
     Some(format!("{px}px"))
+}
+
+/// k263：注册属性 calc 形 font 相对单位 typed 求值（css-properties-values-api-1
+/// §2.7.1 环臂/自身基共用核）——metric ctx 同 font_slot_calc_context Ahem
+/// 口径（ex/cap 0.8×、ch/ic 1.0×——resolve_length 默认度量产 0 的缺口收口），
+/// rem＝根 font 基（typed_registered_length_px 同式），font 基由调用方按
+/// §2.7.1 判定传入（font-* 槽 var() 引用＝父基，否则元素自身基）。返回
+/// None＝不可解 → 调用方保 raw。
+fn typed_registered_calc_font_unit_px(
+    text: &str,
+    basis_font_px: f64,
+    viewport_width: Option<f64>,
+    viewport_height: Option<f64>,
+) -> Option<String> {
+    let trimmed = text.trim();
+    let expr = zero_css_parser::values::parse_calc(trimmed)?;
+    let mut ctx = crate::property::parse::font_slot_calc_context(basis_font_px);
+    ctx.root_font_size = Some(computed::ROOT_FONT_SIZE);
+    ctx.viewport_width = viewport_width;
+    ctx.viewport_height = viewport_height;
+    let px = zero_css_parser::values::eval_calc_with_context(&expr, &ctx)?;
+    px.is_finite().then_some(format!("{px}px"))
+}
+
+/// k263：注册属性数值 syntax（<number>/<integer>/<angle>/<percentage>）calc
+/// 形 typed 求值（css-properties-values-api-1 §2.4：计算值期按 syntax 分量
+/// 类型化）。求值器＝font-* 槽站同源（eval_font_slot_math_number/
+/// percentage/angle_deg——font 相对实参按调用方传入的 §2.7.1 基准解析）；
+/// <integer> 计算值非整数四舍五入（css-values-4 §10.5 <integer> 位 round
+/// 口径，同 parse_font_feature_settings 整数位）。
+/// FIXME(k263+): rem/rlh 实参基准未定域挂账（tentative 语料无 r- 形）。
+fn typed_registered_numeric_value(text: &str, syntax: &str, basis_font_px: f64) -> Option<String> {
+    let trimmed = text.trim();
+    match syntax {
+        "<number>" => {
+            let v = crate::property::apply::eval_font_slot_math_number(trimmed, basis_font_px, None)?;
+            Some(format!("{v}"))
+        }
+        "<integer>" => {
+            let v = crate::property::apply::eval_font_slot_math_number(trimmed, basis_font_px, None)?;
+            Some(format!("{}", v.round() as i64))
+        }
+        "<percentage>" => {
+            let v = crate::property::apply::eval_font_slot_math_percentage(trimmed, basis_font_px)?;
+            Some(format!("{v}%"))
+        }
+        "<angle>" => {
+            let deg = crate::property::apply::eval_font_slot_math_angle_deg(trimmed, basis_font_px)?;
+            Some(format!("{deg}deg"))
+        }
+        _ => None,
+    }
+}
+
+/// k263：值文本是否含 font 相对单位 token（em/ex/cap/ch/ic——css-values-4
+/// §5.1.1 font-relative lengths；lh/rlh 族不入列——环信号域由
+/// [`computed::contains_lh_rlh_unit`] 前置守卫）。词边界扫描同
+/// contains_lh_rlh_unit 口径：单位前须紧邻数字/小数点（`1em`/`atan2(1em,·)`
+/// 命中；`2rem` 的 em 前邻 `r` 非数字不命中——rem 非环单位），数段起点前须
+/// 非字母数字（整 ident 不命中），单位后须非 ident 续字。入参须已小写化。
+fn contains_font_relative_unit(value_lower: &str) -> bool {
+    const UNITS: [&str; 5] = ["em", "ex", "cap", "ch", "ic"];
+    let bytes = value_lower.as_bytes();
+    for unit in UNITS {
+        let mut from = 0usize;
+        while let Some(rel) = value_lower[from..].find(unit) {
+            let start = from + rel;
+            let end = start + unit.len();
+            let prev = if start > 0 { bytes[start - 1] } else { b' ' };
+            if prev.is_ascii_digit() || prev == b'.' {
+                let mut num_start = start;
+                while num_start > 0 && (bytes[num_start - 1].is_ascii_digit() || bytes[num_start - 1] == b'.') {
+                    num_start -= 1;
+                }
+                let prev_ok = num_start == 0 || !bytes[num_start - 1].is_ascii_alphanumeric();
+                let rest = &value_lower[end..];
+                let next_ok = rest.is_empty() || rest.starts_with(|c: char| !(c.is_ascii_alphanumeric() || c == '-'));
+                if prev_ok && next_ok {
+                    return true;
+                }
+            }
+            from = end;
+        }
+    }
+    false
+}
+
+/// k263：本元素 font-* 槽（`font` 简写与 `font-` 前缀属性）级联声明是否
+/// var() 引用给定自订属性（css-properties-values-api-1 §2.7.1 环判定的
+/// 消费半边——font-size/font-weight 等槽引用注册 font 相对单位属性即连边
+/// 闭环，tentative 页「uses parent <unit>」判例基）。名边界核对（`--x` ≠
+/// `--x2` 前缀撞名——var( 名后须达值尾/右括号/逗号/空白，fallback 形同名
+/// 命中）。FIXME(k263+): `var( --x )` 空格形与转义名不识别（tentative 语
+/// 料紧凑形；替换器同域时对齐）。
+fn font_slot_references_var(cascaded: &HashMap<String, String>, name: &str) -> bool {
+    let needle = format!("var({name}");
+    for (p, v) in cascaded {
+        if p != "font" && !p.starts_with("font-") {
+            continue;
+        }
+        let mut from = 0usize;
+        while let Some(rel) = v[from..].find(&needle) {
+            let after = from + rel + needle.len();
+            let rest = &v[after..];
+            if rest.is_empty()
+                || rest.starts_with(')')
+                || rest.starts_with(',')
+                || rest.starts_with(|c: char| c.is_whitespace())
+            {
+                return true;
+            }
+            from = after;
+        }
+    }
+    false
 }
 
 /// 值文本是否含 ident 边界的 `inherit(` 调用（写门/替换站快门——大小写不

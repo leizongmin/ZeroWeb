@@ -2679,16 +2679,16 @@ pub(crate) fn eval_font_slot_math_number(value: &str, font_size: f64, sibling: O
 /// 父级字体基准 eval；弧度结果按双 provenance 转度（反三角/atan2 产出
 /// 节点或顶层角度单位叶——与 rotate 槽 parse_angle_or_math 同形，
 /// `calc(180deg)` 缺 provenance 会折成 3.14159deg）。
-fn eval_font_slot_math_oblique(value: &str, font_size: f64) -> Option<values::FontStyleValue> {
+/// <angle> 槽数学形 eval 核（度值）：型别门容 number/angle 两族（`atan2(1em,
+/// 1px)` 型别 <angle>；`tan(·)` 型别 <number>——角度平叶 parse_atom 期弧度
+/// Number 化）。font 相对实参按给定字体基准 eval；弧度结果按双 provenance
+/// 转度（反三角/atan2 产出节点或顶层角度单位叶——`calc(180deg)` 缺
+/// provenance 会折成 3.14159deg）。k263 注册属性 <angle> typed 站消费；
+/// oblique 槽共用本核（前缀剥离＋FontStyleValue 包装在调用方）。NaN/Inf
+/// 拒（None）——typed 表与 oblique 槽均不应承载非有限角度。
+pub(crate) fn eval_font_slot_math_angle_deg(value: &str, font_size: f64) -> Option<f64> {
     use values::CalcMathType;
     let rest = value.trim();
-    let lower = rest.to_ascii_lowercase();
-    let rest = if lower.starts_with("oblique") {
-        &rest["oblique".len()..]
-    } else {
-        return None;
-    };
-    let rest = rest.trim();
     let expr = values::parse_math_function(rest)?;
     match values::calc_expr_math_type(&expr) {
         CalcMathType::Number | CalcMathType::Angle => {}
@@ -2701,7 +2701,19 @@ fn eval_font_slot_math_oblique(value: &str, font_size: f64) -> Option<values::Fo
         } else {
             rad
         };
-    (!deg.is_infinite()).then_some(values::FontStyleValue::Oblique(Some(deg)))
+    deg.is_finite().then_some(deg)
+}
+
+fn eval_font_slot_math_oblique(value: &str, font_size: f64) -> Option<values::FontStyleValue> {
+    let rest = value.trim();
+    let lower = rest.to_ascii_lowercase();
+    let rest = if lower.starts_with("oblique") {
+        &rest["oblique".len()..]
+    } else {
+        return None;
+    };
+    let deg = eval_font_slot_math_angle_deg(rest, font_size)?;
+    Some(values::FontStyleValue::Oblique(Some(deg)))
 }
 
 /// font-stretch <percentage> 槽数学形 eval：% 保持型——Percentage 叶产出

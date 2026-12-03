@@ -1342,16 +1342,25 @@ pub fn parse_font_variation_settings_with_font(
 
 fn split_font_settings_list(value: &str) -> Option<Vec<&str>> {
     // https://drafts.csswg.org/css-fonts-4/#font-feature-settings-prop
+    // 顶层逗号感知：函数实参内逗号非分隔——math 整数位
+    // `"tnum" calc(1 * tan(atan2(1em, 1px)))` 的 atan2 实参逗号曾被当项
+    // 分隔（split 只感知引号态），suffix 破形整解析 None（font-property-
+    // unit-cycles settings 10 直写腿驱动）。括号深度计数（引号字面内
+    // 括号/逗号不计数）；变体设置坐标位（font-variation-settings）同此
+    // 分隔语义。
     let mut items = Vec::new();
     let mut quote = None;
     let mut start = 0;
+    let mut depth = 0usize;
 
     for (idx, ch) in value.char_indices() {
         match quote {
             Some(active) if ch == active => quote = None,
             Some(_) => {}
             None if ch == '\'' || ch == '"' => quote = Some(ch),
-            None if ch == ',' => {
+            None if ch == '(' || ch == '[' || ch == '{' => depth += 1,
+            None if ch == ')' || ch == ']' || ch == '}' => depth = depth.saturating_sub(1),
+            None if ch == ',' && depth == 0 => {
                 let item = value[start..idx].trim();
                 if item.is_empty() {
                     return None;
