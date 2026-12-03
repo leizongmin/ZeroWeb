@@ -8407,12 +8407,28 @@
       // ⑥ 其余（null/undefined/number/boolean/plain object/构造器等 invalidInputs 面）TypeError。
       throw new TypeError('Origin.from: invalid input');
     };
+    // 刀135：静态 op from 名牌（匿名赋值引擎不推断 name——idlharness「property
+    // has wrong .name expected from」断言面；k123 表 Host 形 static op 有既有槽
+    // 即跳过，metadata 修形不承接，须源面直挂；length 1＝`from(any)` 最小必选
+    // 参数数，函数签名已是）。
+    try {
+      Object.defineProperty(Origin.from, 'name',
+        { value: 'from', writable: false, enumerable: false, configurable: true });
+    } catch (_eK135Of) {}
     Object.defineProperty(Origin.prototype, 'opaque', {
       get: function () { return this._zwOpaqueId !== undefined; },
       configurable: true,
       enumerable: true,
     });
     Origin.prototype.isSameOrigin = function (other) {
+      // 刀135：this 品牌校验＋0 参 TypeError（WebIDL op wrong-this/too-few 两断言
+      // 面——idlharness「calling operation with this = null didn't throw TypeError」
+      // ＋「with too few arguments must throw TypeError」）。
+      // https://webidl.spec.whatwg.org/#es-operation
+      if (!(this instanceof Origin)) throw new TypeError('Illegal invocation');
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'isSameOrigin' on 'Origin': 1 argument required, but only 0 present.");
+      }
       if (!(other instanceof Origin)) return false;
       var oOpaque = this._zwOpaqueId !== undefined || other._zwOpaqueId !== undefined;
       if (oOpaque) return this._zwOpaqueId !== undefined && this._zwOpaqueId === other._zwOpaqueId;
@@ -8420,6 +8436,11 @@
       return a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
     };
     Origin.prototype.isSameSite = function (other) {
+      // 刀135：品牌＋0 参门同 isSameOrigin 臂。
+      if (!(this instanceof Origin)) throw new TypeError('Illegal invocation');
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'isSameSite' on 'Origin': 1 argument required, but only 0 present.");
+      }
       if (!(other instanceof Origin)) return false;
       var oOpaque = this._zwOpaqueId !== undefined || other._zwOpaqueId !== undefined;
       if (oOpaque) return this._zwOpaqueId !== undefined && this._zwOpaqueId === other._zwOpaqueId;
@@ -8428,6 +8449,14 @@
       if (a[0] !== b[0]) return false;
       return _zwRegistrable(a[1]) === _zwRegistrable(b[1]);
     };
+    // 刀135：接口原型 @@toStringTag（Stringification of new Origin() 断言面——
+    // class string 期望 [object Origin]；k128 External 原型同款）。
+    try {
+      if (typeof Symbol === 'function' && Symbol.toStringTag) {
+        Object.defineProperty(Origin.prototype, Symbol.toStringTag,
+          { value: 'Origin', configurable: true });
+      }
+    } catch (_eK135Ot) {}
     return Origin;
   })();
   globalThis.Origin = globalThis.Origin || Origin;

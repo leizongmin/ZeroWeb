@@ -12999,6 +12999,9 @@
   }
   globalThis.ImageBitmap = globalThis.ImageBitmap || ImageBitmap;
   ImageBitmap.prototype.close = function () {
+    // 刀135：this 品牌校验（idlharness「calling operation with this = null didn't
+    // throw TypeError」断言面——close 非 [LegacyLenientThis]，wrong-this 恒抛）。
+    if (!(this instanceof ImageBitmap)) throw new TypeError('Illegal invocation');
     // spec close()：位图释放，width/height 归零（只读属性经置 0 近似——数据属性面）。
     this._closed = true;
     this.width = 0;
@@ -23365,19 +23368,47 @@
     } catch (_eWorkerLocationUrl) {}
     return null;
   }
+  // 刀135：原型成员 this 品牌门（WebIDL 非 [Global] 接口原型 attr/stringifier
+  // wrong-this 恒抛——idlharness「attribute X」「calling stringifier with this =
+  // null didn't throw TypeError」断言面；sloppy 装箱 this=null→global 形不放行）。
+  // https://webidl.spec.whatwg.org/#es-attributes
+  function _zwK135LocBrand(t) {
+    if (!(t instanceof WorkerLocation)) throw new TypeError('Illegal invocation');
+    return t;
+  }
   WorkerLocation.prototype = {
     constructor: WorkerLocation,
-    get href() { return this._zwHref; },
-    get protocol() { var u = _zwWorkerLocationUrl(this); return u ? u.protocol : ''; },
-    get host() { var u = _zwWorkerLocationUrl(this); return u ? u.host : ''; },
-    get hostname() { var u = _zwWorkerLocationUrl(this); return u ? u.hostname : ''; },
-    get port() { var u = _zwWorkerLocationUrl(this); return u ? u.port : ''; },
-    get pathname() { var u = _zwWorkerLocationUrl(this); return u ? u.pathname : ''; },
-    get search() { var u = _zwWorkerLocationUrl(this); return u ? u.search : ''; },
-    get hash() { var u = _zwWorkerLocationUrl(this); return u ? u.hash : ''; },
-    get origin() { var u = _zwWorkerLocationUrl(this); return u ? u.origin : 'null'; },
-    toString: function () { return this._zwHref; }
+    get href() { return _zwK135LocBrand(this)._zwHref; },
+    get protocol() { var u = _zwWorkerLocationUrl(_zwK135LocBrand(this)); return u ? u.protocol : ''; },
+    get host() { var u = _zwWorkerLocationUrl(_zwK135LocBrand(this)); return u ? u.host : ''; },
+    get hostname() { var u = _zwWorkerLocationUrl(_zwK135LocBrand(this)); return u ? u.hostname : ''; },
+    get port() { var u = _zwWorkerLocationUrl(_zwK135LocBrand(this)); return u ? u.port : ''; },
+    get pathname() { var u = _zwWorkerLocationUrl(_zwK135LocBrand(this)); return u ? u.pathname : ''; },
+    get search() { var u = _zwWorkerLocationUrl(_zwK135LocBrand(this)); return u ? u.search : ''; },
+    get hash() { var u = _zwWorkerLocationUrl(_zwK135LocBrand(this)); return u ? u.hash : ''; },
+    get origin() { var u = _zwWorkerLocationUrl(_zwK135LocBrand(this)); return u ? u.origin : 'null'; },
+    toString: function () { return _zwK135LocBrand(this)._zwHref; }
   };
+  // 刀135：原型 getter get 名牌显式直挂（字面量 getter 引擎不推断「get X」名时
+  // idlharness「getter must have the name 'get X'」断言面兜底；已推断则幂等）。
+  try {
+    if (typeof Symbol === 'function' && Symbol.toStringTag) {
+      Object.defineProperty(WorkerLocation.prototype, Symbol.toStringTag,
+        { value: 'WorkerLocation', configurable: true });
+    }
+  } catch (_eK135Wlt) {}
+  (function () {
+    var _k135LocAttrs = ['href', 'protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash', 'origin'];
+    for (var _k135li = 0; _k135li < _k135LocAttrs.length; _k135li++) {
+      try {
+        var _k135lg = Object.getOwnPropertyDescriptor(WorkerLocation.prototype, _k135LocAttrs[_k135li]).get;
+        if (_k135lg && _k135lg.name !== 'get ' + _k135LocAttrs[_k135li]) {
+          Object.defineProperty(_k135lg, 'name',
+            { value: 'get ' + _k135LocAttrs[_k135li], writable: false, enumerable: false, configurable: true });
+        }
+      } catch (_eK135Ln) {}
+    }
+  })();
   // 刀131：原型 constructor {writable:true, enumerable:false, configurable:true}
   // ——字面量直挂 enumerable 与 WebIDL 接口原型 constructor 形相反（idlharness
   // worker 面「WorkerLocation.prototype.constructor should not be enumerable」1F）。
@@ -23440,7 +23471,11 @@
         if (isIdl) {
           getter = function () {
             if (!(this instanceof WorkerNavigator)) throw new TypeError('Illegal invocation');
-            return globalThis.navigator ? globalThis.navigator[key] : undefined;
+            var _v = globalThis.navigator ? globalThis.navigator[key] : undefined;
+            // 刀135：languages 为 FrozenArray<DOMString>（idlharness「Value should be
+            // frozen」断言面）——冻结副本返回，不动 window 世界源数组。
+            if (key === 'languages' && Array.isArray(_v)) return Object.freeze(_v.slice());
+            return _v;
           };
           try {
             Object.defineProperty(getter, 'name',
@@ -23455,6 +23490,14 @@
       })(keys[i]);
     }
   })();
+  // 刀135：接口原型 @@toStringTag（Stringification of self.navigator 断言面——
+  // class string 期望 [object WorkerNavigator]）。
+  try {
+    if (typeof Symbol === 'function' && Symbol.toStringTag) {
+      Object.defineProperty(WorkerNavigator.prototype, Symbol.toStringTag,
+        { value: 'WorkerNavigator', configurable: true });
+    }
+  } catch (_eK135Wnt) {}
   // M2（workers-compat DC-2）：importScripts/worker 脚本源抓取（data:/blob:/外链三源）。
   // blob: 同源校验同 Worker 构造 blob 分支（origin 可解析拒跨源、opaque 放行）；外链经
   // host __zw_fetch_script（MIME 判定在 fetcher 侧——runner 按扩展名/.headers sidecar
@@ -24040,6 +24083,7 @@
     this._zwRafPending = {}; // rAF 句柄 → 宿主定时器 id（cancel 派发映射）
     this._onmessage = null;
     this._onerror = null;
+    this._onmessageerror = null; // 刀135：onmessageerror attr accessor 后备槽
     this._scriptUrl = _zwUrlStr;
     this._resolvedScriptUrl = _zwResolvedUrl;
     this._handler = null; // worker 的 onmessage（脚本执行时经 wctx.onmessage setter 注入）
@@ -24294,6 +24338,16 @@
       };
       globalThis.DedicatedWorkerGlobalScope.prototype = Object.create(globalThis.WorkerGlobalScope.prototype);
       globalThis.DedicatedWorkerGlobalScope.prototype.constructor = globalThis.DedicatedWorkerGlobalScope;
+      // 刀135：接口原型 @@toStringTag（Stringification of self 断言面——
+      // EventTarget.prototype 自带 toStringTag='EventTarget' 会遮蔽链上缺
+      // 标记的接口 → [object EventTarget] 伪象；实例 String(self) 期望
+      // [object DedicatedWorkerGlobalScope]）。
+      try {
+        if (typeof Symbol === 'function' && Symbol.toStringTag) {
+          Object.defineProperty(globalThis.DedicatedWorkerGlobalScope.prototype, Symbol.toStringTag,
+            { value: 'DedicatedWorkerGlobalScope', configurable: true });
+        }
+      } catch (_eK135Dgs) {}
       Object.setPrototypeOf(globalThis.DedicatedWorkerGlobalScope, globalThis.WorkerGlobalScope);
       Object.defineProperty(globalThis.DedicatedWorkerGlobalScope, 'prototype',
         { writable: false, enumerable: false, configurable: false });
@@ -24320,6 +24374,13 @@
       if (_k132dgsPd && 'value' in _k132dgsPd && _k132dgsPd.writable) {
         Object.defineProperty(globalThis.DedicatedWorkerGlobalScope, 'prototype',
           { value: _k132dgsPd.value, writable: false, enumerable: false, configurable: false });
+      }
+      // 刀135：旧形补 @@toStringTag（前序页 guard skip 时既有原型无标记幂等补挂）。
+      var _k135Dgp = globalThis.DedicatedWorkerGlobalScope.prototype;
+      if (_k135Dgp && typeof Symbol === 'function' && Symbol.toStringTag &&
+          Object.getOwnPropertyDescriptor(_k135Dgp, Symbol.toStringTag) === undefined) {
+        Object.defineProperty(_k135Dgp, Symbol.toStringTag,
+          { value: 'DedicatedWorkerGlobalScope', configurable: true });
       }
     } catch (_eK132dgs) {}
     try { Object.setPrototypeOf(wctx, globalThis.DedicatedWorkerGlobalScope.prototype); } catch (_e) {}
@@ -24959,9 +25020,15 @@
       return globalThis.structuredClone(value, options);
     });
     _k134Op('createImageBitmap', 1, function (image) {
-      if (_k134ThisBad(this)) throw new TypeError('Illegal invocation');
+      // 刀135：Promise-returning op 的 wrong-this/two-few 以 rejected promise 结算
+      //（WebIDL 调用异常包装为 promise rejection——idlharness assert_unreached
+      //「Throws TypeError instead of rejecting promise」断言面，同步 throw 翻红）。
+      // https://webidl.spec.whatwg.org/#create-a-promise
+      if (_k134ThisBad(this)) {
+        return Promise.reject(new TypeError('Illegal invocation'));
+      }
       if (arguments.length < 1) {
-        throw new TypeError("Failed to execute 'createImageBitmap' on 'WorkerGlobalScope': 1 argument required, but only 0 present.");
+        return Promise.reject(new TypeError("Failed to execute 'createImageBitmap' on 'WorkerGlobalScope': 1 argument required, but only 0 present."));
       }
       return globalThis.createImageBitmap.apply(globalThis, arguments);
     });
@@ -25356,6 +25423,9 @@
   // onmessage 为 WebIDL EventHandler：callable 直调；对象经 handleEvent 分派（onmessage.worker.js
   // 「Setting onmessage to an object」面——set 存对象，投递位 handleEvent 调用）。
   Worker.prototype.postMessage = function (message, transfer) {
+    // 刀135：this 品牌校验（idlharness「calling operation with this = null didn't
+    // throw TypeError」断言面——sloppy 装箱 null this→global 会读/写 global._terminated）。
+    if (!(this instanceof Worker)) throw new TypeError('Illegal invocation');
     // workers-compat M3（DC-3）：0 参 TypeError（WebIDL message 必参——Worker-multi-port
     // 「empty postMessage throws TypeError」面）。
     if (arguments.length < 1) {
@@ -25458,8 +25528,20 @@
       }, 0);
     }
   };
+  // 刀135：op 元数据——length＝minOverloadLength 1（双 overload message 必参，
+  // 字面量形参 2 断言「wrong .length expected 1」）＋name 名牌（匿名赋值引擎不
+  // 推断 name；Worker 系 k123 HostBlock 名单，metadata 修形不承接，须源面直挂）。
+  try {
+    Object.defineProperty(Worker.prototype.postMessage, 'length',
+      { value: 1, writable: false, enumerable: false, configurable: true });
+    Object.defineProperty(Worker.prototype.postMessage, 'name',
+      { value: 'postMessage', writable: false, enumerable: false, configurable: true });
+  } catch (_eK135pn) {}
   // terminate()——终止 worker：后续派发跳过（_terminated 标记）。
   Worker.prototype.terminate = function () {
+    // 刀135：this 品牌校验（同 postMessage 臂——null this 装箱会把 _terminated
+    // 写上 global）。
+    if (!(this instanceof Worker)) throw new TypeError('Illegal invocation');
     this._terminated = true;
     // M3-S1a：宿主分支——真线程终止（host 摘表 + 强制中断 + bounded join），随后
     // Closed 事件回派发仅置 _closed（无页面可见事件，spec terminate 无 close 事件）。
@@ -25469,11 +25551,25 @@
       this._zwHostId = null;
     }
   };
+  // 刀135：terminate op 名牌（匿名赋值 name ''——idlharness「property has wrong
+  // .name expected terminate」断言面；length 0 签名已是）。
+  try {
+    Object.defineProperty(Worker.prototype.terminate, 'name',
+      { value: 'terminate', writable: false, enumerable: false, configurable: true });
+  } catch (_eK135tn) {}
+  // 刀135：EventHandler attr 三名 wrong-this 恒抛（idlharness「getting property
+  // on prototype object must throw TypeError」断言面）＋getter get 名牌/length 0
+  //（do_interface_attribute_asserts 断言 get.name==='get X'、get.length===0）。
+  // https://html.spec.whatwg.org/multipage/webappapis.html#event-handlers
   Object.defineProperty(Worker.prototype, 'onmessage', {
     configurable: true,
     enumerable: true,
-    get: function () { return this._onmessage || null; },
+    get: function () {
+      if (!(this instanceof Worker)) throw new TypeError('Illegal invocation');
+      return this._onmessage || null;
+    },
     set: function (cb) {
+      if (!(this instanceof Worker)) throw new TypeError('Illegal invocation');
       if (this._onmessage) this.removeEventListener('message', this._onmessage);
       if (typeof cb === 'function') {
         this._onmessage = cb;
@@ -25486,8 +25582,12 @@
   Object.defineProperty(Worker.prototype, 'onerror', {
     configurable: true,
     enumerable: true,
-    get: function () { return this._onerror || null; },
+    get: function () {
+      if (!(this instanceof Worker)) throw new TypeError('Illegal invocation');
+      return this._onerror || null;
+    },
     set: function (cb) {
+      if (!(this instanceof Worker)) throw new TypeError('Illegal invocation');
       if (this._onerror) this.removeEventListener('error', this._onerror);
       if (typeof cb === 'function') {
         this._onerror = cb;
@@ -25497,6 +25597,43 @@
       }
     },
   });
+  // 刀135：onmessageerror attr 缺位补形（MessageEventTarget mixin——idlharness
+  //「The prototype object must have a property onmessageerror」断言面；worker
+  // postMessage 序列化失败 messageerror 事件宿主面未落，accessor 惰性供给）。
+  Object.defineProperty(Worker.prototype, 'onmessageerror', {
+    configurable: true,
+    enumerable: true,
+    get: function () {
+      if (!(this instanceof Worker)) throw new TypeError('Illegal invocation');
+      return this._onmessageerror || null;
+    },
+    set: function (cb) {
+      if (!(this instanceof Worker)) throw new TypeError('Illegal invocation');
+      if (this._onmessageerror) this.removeEventListener('messageerror', this._onmessageerror);
+      if (typeof cb === 'function') {
+        this._onmessageerror = cb;
+        this.addEventListener('messageerror', cb);
+      } else {
+        this._onmessageerror = null;
+      }
+    },
+  });
+  (function () {
+    var _k135WNames = ['onmessage', 'onerror', 'onmessageerror'];
+    for (var _k135wi = 0; _k135wi < _k135WNames.length; _k135wi++) {
+      try {
+        var _k135wd = Object.getOwnPropertyDescriptor(Worker.prototype, _k135WNames[_k135wi]);
+        if (_k135wd && _k135wd.get && _k135wd.get.name !== 'get ' + _k135WNames[_k135wi]) {
+          Object.defineProperty(_k135wd.get, 'name',
+            { value: 'get ' + _k135WNames[_k135wi], writable: false, enumerable: false, configurable: true });
+        }
+        if (_k135wd && _k135wd.set && _k135wd.set.name !== 'set ' + _k135WNames[_k135wi]) {
+          Object.defineProperty(_k135wd.set, 'name',
+            { value: 'set ' + _k135WNames[_k135wi], writable: false, enumerable: false, configurable: true });
+        }
+      } catch (_k135wn) {}
+    }
+  })();
   globalThis.Worker = globalThis.Worker || Worker;
 
   // 刀㊹（wptfyi-dom s10k44）：SharedWorker——script-url sink TT 门同 Worker 镜像
@@ -26193,7 +26330,9 @@
     this._origin = resolved.origin; // MessageEvent.origin = 连接 URL origin 的序列化（§9.2.7 dispatch）
     this.readyState = EventSource.CONNECTING;
     this.withCredentials = !!(options && options.withCredentials);
-    this.onopen = null; this.onmessage = null; this.onerror = null;
+    // 刀135：onopen/onmessage/onerror own 槽删位——attr 归原型 accessor
+    //（part06 刀135 块；own 数据槽翻 assert_inherits「found on object expected
+    // in prototype chain」，内部后备槽 _zwOn* 由 accessor 供）。
     this._listeners = {};
     this._lastEventId = '';
     this._retryMs = 0; // reconnection time（retry 字段更新；0 = 走默认 5000——spec UA-defined）

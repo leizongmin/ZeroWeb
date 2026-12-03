@@ -5,7 +5,12 @@
   EventSource.CLOSED = 2;
   EventSource.prototype = {
     constructor: EventSource,
-    close: function () { this._closed = true; this.readyState = EventSource.CLOSED; },
+    close: function () {
+      // 刀135：op wrong-this 恒抛（idlharness「calling operation with this = null
+      // didn't throw TypeError」断言面——close 非 [LegacyLenientThis]）。
+      if (!(this instanceof EventSource)) throw new TypeError('Illegal invocation');
+      this._closed = true; this.readyState = EventSource.CLOSED;
+    },
     addEventListener: function (type, cb) {
       (this._listeners[type] || (this._listeners[type] = [])).push(cb);
     },
@@ -77,6 +82,43 @@
   EventSource.prototype.CONNECTING = 0;
   EventSource.prototype.OPEN = 1;
   EventSource.prototype.CLOSED = 2;
+  // 刀135：接口原型 @@toStringTag（Stringification of new EventSource(...) 断言面——
+  // EventTarget.prototype 自带 toStringTag='EventTarget' 遮蔽链上缺标记的接口）。
+  try {
+    if (typeof Symbol === 'function' && Symbol.toStringTag) {
+      Object.defineProperty(EventSource.prototype, Symbol.toStringTag,
+        { value: 'EventSource', configurable: true });
+    }
+  } catch (_eK135Est) {}
+  // 刀135：EventHandler attr 三名 own→prototype accessor 迁移——构造器 own 数据槽
+  // 翻 assert_inherits「found on object expected in prototype chain」（part05
+  // 构造臂同步删位）；存取走实例后备槽（_zwOn*），派发读 this['on'+type] 经
+  // getter 语义不变。accessor 形镜像 Worker.onmessage（wrong-this 恒抛＋get
+  // 名牌）；**不注册 listener**——_dispatch 对 handler 与 _listeners 各派一次，
+  // setter 落 listener 会双派发（现 own 槽语义：仅直读单派）。
+  // https://html.spec.whatwg.org/multipage/webappapis.html#event-handlers
+  (function () {
+    var _k135EsNames = ['open', 'message', 'error'];
+    for (var _k135ei = 0; _k135ei < _k135EsNames.length; _k135ei++) {
+      (function (_type) {
+        var _slot = '_zwOn' + _type;
+        var _get = function () {
+          if (!(this instanceof EventSource)) throw new TypeError('Illegal invocation');
+          return this[_slot] || null;
+        };
+        var _set = function (cb) {
+          if (!(this instanceof EventSource)) throw new TypeError('Illegal invocation');
+          this[_slot] = (cb && typeof cb === 'function') ? cb : null;
+        };
+        try {
+          Object.defineProperty(_get, 'name', { value: 'get on' + _type, writable: false, enumerable: false, configurable: true });
+          Object.defineProperty(_set, 'name', { value: 'set on' + _type, writable: false, enumerable: false, configurable: true });
+        } catch (_eK135Esn) {}
+        Object.defineProperty(EventSource.prototype, 'on' + _type,
+          { enumerable: true, configurable: true, get: _get, set: _set });
+      })(_k135EsNames[_k135ei]);
+    }
+  })();
   globalThis.EventSource = globalThis.EventSource || EventSource;
 
   // net-api M4-S20：品牌化 String 面（send-data-es-object——send(XHR 实例/ReadableStream)
