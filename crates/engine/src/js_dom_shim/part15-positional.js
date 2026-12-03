@@ -573,6 +573,13 @@
             parentS.insertBefore(rwWrapS, self);
             containerS = rwWrapS;
           } catch (_eRwPh) { rwWrapS = null; containerS = self; }
+        } else {
+          // 元素接收者自壳：创建即清旧子。ReplaceWith 语义 = 接收者被流内容
+          // 整体替换（spec placeholder = 新铸空占位元素，初始无子）；close 拆壳
+          // 把占位子提升到接收者位后摘壳——不清则旧子与新流子并列提升泄漏
+          //（语料 streamReplaceWithHTML 8 案 got "AB"/"AAB" 形根因；
+          // create_and_stream 接收者 innerHTML=old_html 后旧子即引擎侧在壳）。
+          try { while (containerS.firstChild) containerS.removeChild(containerS.firstChild); } catch (_eRwClr) {}
         }
       }
     } else if (_isTemplate(self)) {
@@ -592,8 +599,16 @@
     // 失效返 rejected promise（流 error）。
     var _p15AnchorDead = null;
     if (pos === 'before') {
+      // 模板路由同态（containerS = parentS.content 视图，ref.parentNode 引擎
+      // 侧读模板元素自身——K160 探针实证 pnNodeType=1/pnIsTplView=false）：
+      // 对创建时父 parentS 同样视为存活，否则模板 content 流逐写全拒
+      //（语料 streamBeforeHTML on child of HTMLTemplateElement 2F 根因）。
+      // 非模板路由 containerS === parentS，附加判定零变化。
       _p15AnchorDead = function () {
-        try { return refS.parentNode !== containerS; } catch (_eAbB) { return true; }
+        try {
+          var pnB = refS.parentNode;
+          return pnB !== containerS && pnB !== parentS;
+        } catch (_eAbB) { return true; }
       };
     } else if (pos === 'replaceWith') {
       var rwRefS = null;
@@ -614,8 +629,13 @@
         try { return ppFirstS.parentNode !== containerS; } catch (_eAbP2) { return true; }
       };
     } else if (pos === 'after') {
+      // 同 before 模板路由同态（containerS = content 视图 vs self.parentNode =
+      // 模板元素）——语料 streamAfterHTML on child of HTMLTemplateElement 2F 根因。
       _p15AnchorDead = function () {
-        try { return self.parentNode !== containerS; } catch (_eAbA) { return true; }
+        try {
+          var pnA = self.parentNode;
+          return pnA !== containerS && pnA !== parentS;
+        } catch (_eAbA) { return true; }
       };
     }
     // streamHTML 清容（创建即清；同容器活流计数豁免——WeakMap 键容 proxy/mock
