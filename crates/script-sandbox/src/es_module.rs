@@ -1894,7 +1894,7 @@ fn build_module_script_inner(
                 // 初始化；class 提前求值近似，语料无钉面）。const/let/var 声明臂
                 // 剥离关键词为顶层 var 赋值（getter 目标可见性，见上方预声明）。
                 let t = emitted.trim_start();
-                if t.starts_with("function ") || t.starts_with("class ") {
+                if t.starts_with("function ") || t.starts_with("async function ") || t.starts_with("class ") {
                     top_decls.push_str(&emitted);
                     continue;
                 }
@@ -2374,7 +2374,7 @@ fn module_provides_export(
         {
             return ExportResolution::Provides;
         }
-        for declaration in ["const ", "let ", "var ", "function ", "class "] {
+        for declaration in ["const ", "let ", "var ", "function ", "async function ", "class "] {
             if let Some(value) = rest.strip_prefix(declaration) {
                 if extract_binding_name(value) == name {
                     return ExportResolution::Provides;
@@ -2705,6 +2705,16 @@ fn transform_export(
     if let Some(decl) = clause.strip_prefix("function ") {
         let decl = rewrite_dynamic_imports(&rewrite_import_meta_refs(decl));
         return Ok(format!("  function {decl}\n"));
+    }
+    // `export async function Name` 声明与 `export function` 同为声明导出（tc39
+    // ExportDeclaration:HoistableDeclaration 含 AsyncFunctionDeclaration）——只发裸
+    // async 函数声明，接线由体首 getter（local_export_bindings）承担。旧缺臂落入
+    // 末尾原样保留 `export` 的回退路径 → 经典 IIFE SyntaxError（trusted-types
+    // set-event-handlers 语料 support/event-handler-attributes.mjs 首证）。
+    // https://tc39.es/ecma262/#prod-ExportDeclaration
+    if let Some(decl) = clause.strip_prefix("async function ") {
+        let decl = rewrite_dynamic_imports(&rewrite_import_meta_refs(decl));
+        return Ok(format!("  async function {decl}\n"));
     }
     if let Some(decl) = clause.strip_prefix("class ") {
         let decl = rewrite_dynamic_imports(&rewrite_import_meta_refs(decl));
@@ -3390,7 +3400,7 @@ fn local_export_bindings(clause: &str) -> Vec<(String, String)> {
         pairs.push(("default".to_string(), name.to_string()));
         return pairs;
     }
-    for prefix in ["const ", "let ", "var ", "function ", "class "] {
+    for prefix in ["const ", "let ", "var ", "function ", "async function ", "class "] {
         if let Some(decl) = clause.strip_prefix(prefix) {
             if let Some(names) = extract_destructuring_export_names(decl) {
                 for name in names {
@@ -7328,6 +7338,57 @@ globalThis.reportError = function (e) {{ globalThis.__errs.push(e && e.message);
             reported.lock().unwrap().as_deref(),
             Some("true|true|true|true"),
             "失败原值同记叶键与全祖先键（同对象跨键共享）"
+        );
+    }
+
+    /// `export async function` 声明导出钉——tc39 ExportDeclaration:HoistableDeclaration
+    /// 含 AsyncFunctionDeclaration，链接期 ResolveExport（module_provides_export 静态
+    /// 近似）与求值期导出面均须覆盖。旧 declaration 清单缺 `async function ` 形：
+    /// 静态 import 链接期报「does not provide an export named …」（trusted-types
+    /// set-event-handlers 语料 support/event-handler-attributes.mjs 首证）；动态
+    /// import/内联臂落 transform_export 末尾原样保留 `export` 的回退路径 → 经典
+    /// IIFE SyntaxError「Unexpected token 'export'」。
+    /// https://tc39.es/ecma262/#prod-ExportDeclaration
+    #[test]
+    fn test_export_async_function_declaration() {
+        let mut sb = EsModuleSandbox::new().unwrap();
+        sb.register_module(
+            "https://a.test/afn.mjs",
+            "export async function zzf() { return \"C\"; }",
+        );
+        // 入口体保持同步（TLA 会让 exports 异步 settle，namespace_json 快照面不可
+        // 观）——同步可观察面：链接期具名解析成功、绑定可调用、调用返 thenable。
+        let r = sb
+            .execute_module(
+                concat!(
+                    "import { zzf } from './afn.mjs';",
+                    "export const outKind = typeof zzf;",
+                    "export const outThenable = typeof zzf().then;",
+                ),
+                Some("https://a.test/entry.js"),
+            )
+            .unwrap();
+        assert_eq!(
+            (
+                r.namespace_json.contains("\"outKind\":\"function\""),
+                r.namespace_json.contains("\"outThenable\":\"function\""),
+            ),
+            (true, true),
+            "具名导入解析 + async 函数调用返 thenable：{}",
+            r.namespace_json
+        );
+    }
+
+    /// 同面动态 import 臂——转换体不得残留 `export` 关键词（经典 IIFE 求值面）。
+    #[test]
+    fn test_export_async_function_compiled_body_no_export_keyword() {
+        let mut registry = ModuleRegistry::new();
+        registry.register("https://a.test/afn2.mjs", "export async function zzg() { return 1; }");
+        let compiled = compile_dependency_iife("https://a.test/afn2.mjs", &registry).unwrap();
+        assert!(!compiled.contains("export "), "转换体残留 export 关键词：{compiled}");
+        assert!(
+            compiled.contains("async function zzg"),
+            "async 函数声明缺失：{compiled}"
         );
     }
 

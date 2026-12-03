@@ -12,6 +12,13 @@
 # - trusted-types — 全树（dedicated-tests/ support/ 等一并落盘；runner 侧
 #   子目录清单与 skip 谓词按内容规则排除 iframe/worker/非 testharness 形态，
 #   fetch 清单与 runner 清单同域双保险，security-csp 先例）。
+# - interfaces/encrypted-media.idl + interfaces/svg-animations.idl —
+#   set-event-handlers-content-attributes.tentative.html /
+#   TrustedTypePolicyFactory-getAttributeType-event-handler-content-attributes
+#   .tentative.html 的 support/event-handler-attributes.mjs 依赖闭包
+#   （HTMLMediaElement/SVGAnimationElement 接口暴露即 fetch；缺文件 →
+#   regexp match null → promise_setup 拒绝 → 页面 0 tests Timeout）。
+#   s10k157 刀157 语料补拉先例。
 #
 # resources/ 与 common/ 共享 harness 资产由 gap-batch1/security-csp 先批落盘，
 # 本脚本幂等哨兵不依赖它们；FORCE=1 重拉。
@@ -40,6 +47,8 @@ git -C "${TMP}/wpt" remote add origin https://github.com/web-platform-tests/wpt.
 git -C "${TMP}/wpt" sparse-checkout set --no-cone \
   "sanitizer-api/**" \
   "trusted-types/**" \
+  "interfaces/encrypted-media.idl" \
+  "interfaces/svg-animations.idl" \
   "resources/testharness.js" \
   "resources/testharnessreport.js" \
   "common/dispatcher/**" \
@@ -71,10 +80,14 @@ for corpus in sanitizer-api trusted-types; do
   fi
 done
 # 共享资产补齐（已存在则等值覆盖，同 pin 无漂移）。
-for asset in resources/testharness.js resources/testharnessreport.js; do
+for asset in resources/testharness.js resources/testharnessreport.js \
+  interfaces/encrypted-media.idl interfaces/svg-animations.idl; do
   if [[ -f "${TMP}/wpt/${asset}" ]]; then
     mkdir -p "${WPT_DATA}/$(dirname "${asset}")"
     cp "${TMP}/wpt/${asset}" "${WPT_DATA}/${asset}"
+  else
+    echo "MISSING asset ${asset} at ${WPT_REV}" >&2
+    exit 1
   fi
 done
 
