@@ -22724,12 +22724,23 @@
     globalThis._zwOwnDef(this, 'kind', kind);
     globalThis._zwOwnDef(this, 'type', type || '');
   }
+  // 品牌门（idlharness wrong-this 断言面：非 DataTransferItem receiver 恒抛
+  // TypeError 'Illegal invocation'；ctor 恒落 _data/_file own——判据对真实例
+  // 恒 false，对裸对象恒 true）。
+  function _k145DtItemBrandCheck(thisArg) {
+    if (thisArg == null || typeof thisArg !== 'object' ||
+        thisArg._data === undefined && thisArg._file === undefined) {
+      throw new TypeError('Illegal invocation');
+    }
+  }
   DataTransferItem.prototype.getAsString = function (callback) {
+    _k145DtItemBrandCheck(this);
     if (this.kind === 'string' && typeof callback === 'function') {
       try { callback(this._data); } catch (_e) {}
     }
   };
   DataTransferItem.prototype.getAsFile = function () {
+    _k145DtItemBrandCheck(this);
     return this.kind === 'file' ? this._file : null;
   };
   function DataTransferItemList(dt) {

@@ -10186,7 +10186,11 @@
     var destId = o.destRec ? o.destRec.id : (o.destId !== undefined ? o.destId : '');
     // M2-S4H：destination.sameDocument 按导航本源（hash-only/pushState=true、非 hash
     // href/assign/navigate=false——WPT navigate-anchor-download「sameDocument false」）。
-    var dest = new NavigationDestination(o.url, o.sameDocument === undefined ? true : !!o.sameDocument, destKey, destId, -1, bind);
+    // k145：NavigationDestination 进 k129 NoNew 名单（页 new 恒抛 Illegal
+    // constructor）——内部导航目标构造走 k130 原始 ctor 登记旁路（同 k136
+    // part02 SW 路先例；未 wrap 时回落全局槽）。
+    var _k145NdCtor = (globalThis._k130OrigCtor && globalThis._k130OrigCtor.NavigationDestination) || globalThis.NavigationDestination;
+    var dest = new _k145NdCtor(o.url, o.sameDocument === undefined ? true : !!o.sameDocument, destKey, destId, -1, bind);
     var ev = new NavigateEvent('navigate', {
       navigationType: o.navigationType || 'push',
       destination: dest,

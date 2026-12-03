@@ -395,9 +395,7 @@ var _k123IdlTargets = [
   // HTMLElement＝CE 基类且 wrap 本体翻面为负——k130 定向腿实证：wrap 换全局槽
   // 后 68 元素 ctor 的 ctor 链恒等断言（getPrototypeOf(ctor) === 全局槽父名）
   // 全翻红（链仍指原父对象），HTML.+ −68；回滚 wrap 名维持 k129 形，裸调/
-  // new-throw 两断言让价红（DataTransferItem/MessagePort/NavigationDestination
-  // 同理：part05 items ×3／SharedWorker 端口 ×2／part02 导航目标构造——new
-  // 维持委托＝机制零扰，new-throw 断言让价红）。
+  // new-throw 两断言让价红。
   var _k129NoNew = {
     HTMLUnknownElement: 1, HTMLFormControlsCollection: 1,
     RadioNodeList: 1, CanvasGradient: 1, CanvasPattern: 1,
@@ -406,8 +404,24 @@ var _k123IdlTargets = [
     // k130 让价翻案：内部分配全在 wrap 外——part05 中继/通道 ctor 闭包本名
     // （new MessagePort() 解析闭包绑定不落全局 wrapper）＋part02 SW 路
     // _k130OrigCtor 旁路；页 new 恒抛＝idlharness existence new-throw 断言翻绿。
-    MessagePort: 1
+    MessagePort: 1,
+    // k145：DataTransferItem/NavigationDestination 非构造收回（spec——实例仅
+    // DataTransferItemList/Navigation API 内部供给）。同 k136 翻案形：
+    // DataTransferItem 内部分配全在 wrap 外（part05 items ctor 闭包本名 ×3）；
+    // NavigationDestination part02 导航目标构造解析全局槽＝必中 wrapper，构造点
+    // 改走 _k130OrigCtor 登记旁路（wrap 时已登记原始 ctor）。
+    DataTransferItem: 1, NavigationDestination: 1
   };
+
+  // k145：TrackEvent.prototype 装载期兜底补链（idlharness 原型链断言不构造实例
+  // 即读——part01b 惰性补链仅首次构造触发，装载期链仍落 Object.prototype）。
+  // Event 已于 part05 就绪；此处补链后 part01b 惰性块判断 instanceof 恒真幂等跳过。
+  try {
+    if (globalThis.TrackEvent && globalThis.Event && globalThis.Event.prototype &&
+        !(TrackEvent.prototype instanceof globalThis.Event)) {
+      Object.setPrototypeOf(TrackEvent.prototype, globalThis.Event.prototype);
+    }
+  } catch (_eK145Te) {}
 
   function _k129WrapHost(iName, cur) {
   // k129: 宿主形接口对象裸调包装臂（iface_obj 断言面「didn't throw
@@ -425,7 +439,7 @@ var _k123IdlTargets = [
   try {
     var wfpd = Object.getOwnPropertyDescriptor(cur, 'prototype');
     var rcK129 = typeof Reflect !== 'undefined' && typeof Reflect.construct === 'function' ? Reflect.construct : null;
-    // 链修例外（TrackEvent＝part01b 惰性原型替换形 wrapper，裸调已抛）
+    // 链修例外（TrackEvent＝part01b 惰性补链形 wrapper，裸调已抛）
     // 不再包——保 part01b 守卫/重指时序。
     if (wfpd && 'value' in wfpd && wfpd.value &&
         (typeof wfpd.value === 'object' || typeof wfpd.value === 'function') &&

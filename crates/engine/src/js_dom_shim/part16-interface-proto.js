@@ -1684,8 +1684,38 @@
   }
   if (typeof globalThis.CustomStateSet !== 'function') {
     var _k117CS = function CustomStateSet() { throw new TypeError('Illegal constructor'); };
+    // 刀145：原型基底改 Object.prototype（idlharness 原型链断言
+    //「Object.getPrototypeOf(CustomStateSet.prototype) === Object.prototype」——
+    // Set.prototype 基底红）＋setlike<DOMString> 成员借用 Set.prototype 方法挂
+    // 原型 own（states getter 产真 Set 实例换本原型——receiver 持 [[SetData]]
+    // 内部槽，借法工作；size/@@iterator 同借 accessor/方法）。成员 enumerable:true
+    //（WebIDL 接口原型成员 enumerable——idlharness setlike enumerable 断言面；
+    // 实例仅 states getter 供给，无 own enumerable 键面污染）。
+    var _k117CSProto = Object.create(Object.prototype);
+    // keys 独立包装（Set.prototype.keys === values——借用名 'values' 撞 idlharness
+    // member name 断言；包装保持 name 'keys'）。
+    var _k117CSKeys = function keys() { return Set.prototype.values.call(this); };
+    var _k117CSMembers = {
+      add: Set.prototype.add, delete: Set.prototype.delete, has: Set.prototype.has,
+      clear: Set.prototype.clear, forEach: Set.prototype.forEach,
+      values: Set.prototype.values, keys: _k117CSKeys, entries: Set.prototype.entries,
+    };
+    for (var _k117CSi = 0, _k117CSNames = Object.keys(_k117CSMembers); _k117CSi < _k117CSNames.length; _k117CSi++) {
+      Object.defineProperty(_k117CSProto, _k117CSNames[_k117CSi], {
+        value: _k117CSMembers[_k117CSNames[_k117CSi]],
+        writable: true, enumerable: true, configurable: true,
+      });
+    }
+    Object.defineProperty(_k117CSProto, 'size', {
+      get: Object.getOwnPropertyDescriptor(Set.prototype, 'size').get,
+      enumerable: true, configurable: true,
+    });
+    Object.defineProperty(_k117CSProto, Symbol.iterator, {
+      value: Set.prototype[Symbol.iterator],
+      writable: true, enumerable: false, configurable: true,
+    });
     Object.defineProperty(_k117CS, 'prototype',
-      { value: Object.create(Set.prototype), writable: false, enumerable: false, configurable: false });
+      { value: _k117CSProto, writable: false, enumerable: false, configurable: false });
     Object.defineProperty(_k117CS.prototype, 'constructor',
       { value: _k117CS, writable: true, enumerable: false, configurable: true });
     Object.defineProperty(_k117CS.prototype, Symbol.toStringTag,

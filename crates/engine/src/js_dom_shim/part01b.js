@@ -181,19 +181,17 @@
       throw new TypeError("Constructor TrackEvent requires 'new'");
     }
     // prototype 惰性链接：本 part 装载早于 part05 的 globalThis.Event 定义（shim 拼接序），
-    // 装载期链接会落 Object.prototype（instanceof Event 断言失败）——首次构造时补链一次。
+    // 装载期链接会落 Object.prototype（instanceof Event 断言失败）——首次构造时补链
+    // 一次（part18 收尾另有装载期兜底补链——idlharness 原型链断言不构造即读）。
+    // 刀145：原地换链（setPrototypeOf）替代换原型对象赋值——赋值形把 prototype 槽
+    // 打成 writable:true（idlharness「prototype is not writable」断言红）；槽值
+    // 不变＋装载后 writable 单向降级（ES 特例：非 configurable 数据槽允许
+    // writable true→false）＝接口对象槽形 {w:false,e:false,c:false} 恒等。
+    // track accessor/@@toStringTag 已移装载期直装（不依赖 Event，无须惰性）——
+    // 惰性块只管补链，k145 兜底补链短路惰性块时两装载不丢。
     var _teProto = TrackEvent.prototype;
     if (!(globalThis.Event && globalThis.Event.prototype && _teProto instanceof globalThis.Event)) {
-      _teProto = Object.create((globalThis.Event && globalThis.Event.prototype) || Object.prototype);
-      _teProto.constructor = TrackEvent;
-      // track readonly accessor（赋值被吞——TrackEvent constructor「ev.track after
-      // assignment」断言面）。
-      Object.defineProperty(_teProto, 'track', {
-        get: function () { return this._zwTrackValue == null ? null : this._zwTrackValue; },
-        set: function () {},
-        configurable: true,
-      });
-      TrackEvent.prototype = _teProto;
+      Object.setPrototypeOf(_teProto, (globalThis.Event && globalThis.Event.prototype) || Object.prototype);
     }
     // 构造基座：globalThis.Event（运行时已就绪——part05 定义）。**不可用 _makeEvent**——
     // 该 helper 是 part03 IIFE 私有，本 part 作用域不可见（静默回落 {} 丢 type 面）。
@@ -207,6 +205,26 @@
     ev._zwTrackValue = (o.track == null) ? null : o.track;
     return ev;
   }
+  // 刀145：constructor enumerable:false 装载期重定义（function 声明自动原型对象
+  // constructor 槽 enumerable:true——idlharness constructor enumerable 断言红面）；
+  // track readonly accessor 装载期直装（读 _zwTrackValue 真值——基线惰性块覆盖形
+  // 提前，双参 {track:…} 断言恒绿）＋@@toStringTag（Stringification
+  //「[object TrackEvent]」断言面——原型链 Event.prototype 槽 'Event' 先祖，
+  // own 槽先行命中）。accessor 无 set 槽（readonly [[Set]] undefined——idlharness
+  //「setter must be undefined for readonly」断言面；sloppy 赋值到无 setter
+  // accessor 静默＝「ev.track after assignment」被吞语义保持）。
+  Object.defineProperty(TrackEvent.prototype, 'constructor',
+    { value: TrackEvent, writable: true, enumerable: false, configurable: true });
+  Object.defineProperty(TrackEvent.prototype, 'track', {
+    get: function () { return this._zwTrackValue == null ? null : this._zwTrackValue; },
+    configurable: true,
+  });
+  Object.defineProperty(TrackEvent.prototype, Symbol.toStringTag,
+    { value: 'TrackEvent', configurable: true });
+  // 刀145：prototype 槽 writable 单向降级（function 声明槽 {w:true,e:false,c:false}
+  // ——非 configurable 数据槽特例允许 w:true→false；idlharness「prototype is not
+  // writable」断言面）。
+  Object.defineProperty(TrackEvent, 'prototype', { writable: false });
   globalThis.TrackEvent = globalThis.TrackEvent || TrackEvent;
   // cue 的 EventTarget 面：on* handler + add/remove/dispatchEvent（最小派发——无冒泡）。
   // 复用 shim 通用 listener 机制不可行（cue 非 proxy 元素）——per-cue 内表。
