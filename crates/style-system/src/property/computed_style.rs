@@ -160,6 +160,16 @@ pub struct ComputedStyle {
     /// `calc(10em / 1rem)` z-index 族驱动；独立 apply/探测面 None 同
     /// [`Self::parent_font_size`] 口径。非可观察 CSS 值。
     pub root_font_size: Option<f32>,
+    /// rlh 求值环境位（根元素 used line-height px——css-values-4
+    /// #font-relative-lengths：rlh = 根元素 used line-height）。根元素按
+    /// cascaded line-height 胜者落位（Px 直存、Number = fs×n、Normal =
+    /// floor(fs×1.164) 与 layout `ZW_INT_FONT_METRICS` 默认开同式、lh/rlh
+    /// 形 = initial 度量例外基乘倍数）；非 Px 可解析形不写 = None 回落
+    /// 18px 约定（computed::INITIAL_ROOT_LINE_HEIGHT_PX 同源）。
+    /// 子孙继承父链位。k257 lh-rlh-on-root-001 / rlh-on-root-lengths 驱动；
+    /// 非 Px 形（Rem/Vw 字号或 Rem 行高）暂不写回落常数，FIXME 记档。
+    /// 非可观察 CSS 值。
+    pub root_line_height: Option<f32>,
     /// 容器基环境位（最近查询容器 content-box inline size px——css-contain-3
     /// §container-lengths：cq 单位按最近 container-type ≠ normal 祖先的
     /// content 尺寸求值）。查询容器写自身 content inline size（cascaded

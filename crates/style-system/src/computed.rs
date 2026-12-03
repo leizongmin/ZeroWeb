@@ -13,6 +13,18 @@ use crate::property::types::{ColumnHeightComputedValue, ColumnWidthComputedValue
 /// 默认根字体大小（px）。
 pub const ROOT_FONT_SIZE: f64 = 16.0;
 
+/// k257：根元素 initial 行高真值（px）——lh/rlh 的根例外基与 Rlh 缺省基。
+///
+/// ＝ layout `constant_normal_line_height(16, 1.164)` 于 `ZW_INT_FONT_METRICS`
+/// 默认开（floor）下的值：`floor(16 × 1.164) = 18.0`。与 layout 侧行盒
+/// 实测逐字节同源（lh-rlh-on-root-001 探针：initial strut = 18.0、
+/// 142px normal = floor(165.288) = 165 双点锚定；provider 未取整路径 18.625→19
+/// 与实测矛盾，排除）。css-values-4 #font-relative-lengths：根元素自身
+/// line-height/font-size 属性上的 lh/rlh 用 initial 值的字体度量。
+/// FIXME: layout `ZW_INT_FONT_METRICS=0` 时 layout 实值 18.624 与此常数分叉
+///（corpus 恒默认开，容差 1 内仍过；env 常数化暂记档）。
+pub(crate) const INITIAL_ROOT_LINE_HEIGHT_PX: f64 = 18.0;
+
 /// first available font 提供的字体相对单位度量（相对于 em）。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FontRelativeMetrics {
@@ -54,6 +66,10 @@ pub(crate) struct RootRelativeMetrics {
     /// k256：根元素 computed font-size（px）真值——rem/Rlh 解析基
     ///（css-values-4 §rem；None＝无根上下文，回落 [`ROOT_FONT_SIZE`] 约定）。
     font_size: Option<f64>,
+    /// k257：根元素 used line-height（px）真值——rlh 解析基（css-values-4
+    /// #font-relative-lengths；None＝无根上下文，回落
+    /// [`INITIAL_ROOT_LINE_HEIGHT_PX`]）。
+    line_height: Option<f64>,
 }
 
 pub(crate) fn adjusted_font_relative_metrics(
@@ -260,10 +276,10 @@ fn resolve_length_inner(
         // css-values-4 UA 惯例 1lh ≈ 1.2em 近似（line-clamp:auto 的 layout clamp 路径
         // 用元素真实 line-height 精确解析，不走此臂）。无字体上下文同近似。
         LengthValue::Lh(v) => v * font_size * 1.2,
-        // rlh = 根元素 used line-height（css-values-4 #lh 同节）。通用 resolve 无根
-        // line-height 上下文，同 1lh 臂的 1.2em UA 近似口径取根字号（layout 精确
-        // 路径暂未接 rlh——FIXME: root_line_height 上下文待 layout 侧接线）。
-        LengthValue::Rlh(v) => v * ROOT_FONT_SIZE * 1.2,
+        // rlh = 根元素 used line-height（css-values-4 #font-relative-lengths）。
+        // k257：基＝根真值位（k257 环境位下发，根写自身 used line-height Px、
+        // 子孙继承）；None＝无树上下文回落 [`INITIAL_ROOT_LINE_HEIGHT_PX`]。
+        LengthValue::Rlh(v) => v * root_metrics.line_height.unwrap_or(INITIAL_ROOT_LINE_HEIGHT_PX),
         // https://drafts.csswg.org/css-conditional-5/#container-lengths
         // cq 单位：按最近 container-type ≠ normal 祖先的 content 尺寸求值（R4124
         // 容器链顶）。cqi/cqb 水平书写 ≡ cqw/cqh（vertical writing-mode 轴交换与
@@ -839,6 +855,13 @@ pub fn resolve_computed_style_with_container(
             v * font_size_context * font_context.parent.map_or(1.0, |metrics| metrics.ic_width)
         }
         LengthValue::Ric(v) if root_ic_units_enabled => v * font_context.root_ic_width.unwrap_or(ROOT_FONT_SIZE),
+        // k257：font-size 属性自身 lh/rlh 根例外（css-values-4
+        // #font-relative-lengths 同节——根元素 font-size 上的 lh/rlh 用 initial
+        // 值的字体度量基，lh-rlh-on-root-001 断言 message 同文；基与 layout
+        // initial strut 同源＝[`INITIAL_ROOT_LINE_HEIGHT_PX`]）。非根＝自身
+        // used line-height 自引环，无 corpus 键保持既有泛型 1.2em 近似，
+        // FIXME: 精确环打破语义待 layout 侧供给。
+        LengthValue::Lh(v) | LengthValue::Rlh(v) if parent_font_size.is_none() => v * INITIAL_ROOT_LINE_HEIGHT_PX,
         // k242：font-size 特殊臂同穿 container/sibling——此前走 4 参 resolve_length
         //（ctx 全 None），Calc 内 tree-counting 叶 0 折叠（sibling-function-
         // invalidation ::before/::after font-size 位根因）；cq 单位随既有口径。
@@ -870,6 +893,10 @@ pub fn resolve_computed_style_with_container(
         // css-values-4 §rem）。
         // <https://drafts.csswg.org/css-values-4/#rem>
         font_size: style.root_font_size.map(f64::from),
+        // k257：rlh 基真值注入（k257 环境位——根元素写自身 used line-height，
+        // 子孙经 inheritance 预应用段继承父链位；None＝无树上下文回落
+        // [`INITIAL_ROOT_LINE_HEIGHT_PX`]）。
+        line_height: style.root_line_height.map(f64::from),
     };
 
     let mut resolved = style.clone();
@@ -926,6 +953,22 @@ pub fn resolve_computed_style_with_container(
                 let px = v * root_metrics.ic_width.unwrap_or(ROOT_FONT_SIZE);
                 resolved.line_height = LineHeightValue::Length(LengthValue::Px(px));
             }
+            // k257：line-height 属性自身 lh/rlh（css-values-4
+            // #font-relative-lengths；k257 前写门拒收，白名单放行后在此解析）。
+            // rlh ＝ 根 used line-height、lh ＝ 自身 used line-height（属性自引
+            // 环）。根自身臂取 [`INITIAL_ROOT_LINE_HEIGHT_PX`] 例外基**常数**
+            // ——根真值位存的是已乘倍数的 used 值（k257 环境位口径），再乘
+            // 即双计数；非根 rlh 乘根位正确、非根 lh 应为自身 used line-height
+            //（无 corpus 键暂以根位近似，FIXME: 精确环打破语义待 layout 供给）。
+            // <https://drafts.csswg.org/css-values-4/#font-relative-lengths>
+            LengthValue::Lh(v) | LengthValue::Rlh(v) => {
+                let base = if parent_font_size.is_none() {
+                    INITIAL_ROOT_LINE_HEIGHT_PX
+                } else {
+                    root_metrics.line_height.unwrap_or(INITIAL_ROOT_LINE_HEIGHT_PX)
+                };
+                resolved.line_height = LineHeightValue::Length(LengthValue::Px(v * base));
+            }
             _ => {}
         }
     }
@@ -955,6 +998,14 @@ pub fn resolve_computed_style_with_container(
         match field {
             LengthValue::Lh(v) => {
                 let px = *v * used_line_height_px;
+                *field = LengthValue::Px(px);
+            }
+            // k257：长度字段 rlh ＝ 根 used line-height（css-values-4
+            // #font-relative-lengths；根真值位，rlh-on-root-lengths
+            // `padding-left: 2rlh` 直靶——根自身 73px 位 ×2 = 146）。
+            // <https://drafts.csswg.org/css-values-4/#font-relative-lengths>
+            LengthValue::Rlh(v) => {
+                let px = *v * root_metrics.line_height.unwrap_or(INITIAL_ROOT_LINE_HEIGHT_PX);
                 *field = LengthValue::Px(px);
             }
             // R3774：calc() 内层的 lh（如 `calc(4lh + 2*4px)`）无法被顶层 Lh 分支触及，

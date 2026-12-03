@@ -708,7 +708,14 @@ fn line_height_length_is_valid(value: &LengthValue) -> bool {
         | LengthValue::Rch(v)
         | LengthValue::Ic(v)
         | LengthValue::Ric(v)
-        | LengthValue::Percentage(v) => v.is_finite() && *v >= 0.0,
+        | LengthValue::Percentage(v)
+        // k257：lh/rlh 放行（css-values-4 #font-relative-lengths——line-height
+        // 属性合法值域含全长度族，lh/rlh 亦长度形；k257 前白名单缺臂使
+        // `line-height: 1lh/2rlh` 写门拒收＝lh-rlh-on-root-001 8F 根因之一，
+        // T2/T3 探针 rlh=normal 实证）。解析臂在 resolve 站 line-height 特殊臂。
+        // <https://drafts.csswg.org/css-values-4/#font-relative-lengths>
+        | LengthValue::Lh(v)
+        | LengthValue::Rlh(v) => v.is_finite() && *v >= 0.0,
         _ => false,
     }
 }
@@ -1219,6 +1226,11 @@ static K253_CB_WIDTH_FACE: [u8; 21] = *b"ZW-K253-CBWIDTH-FACE2";
 #[used]
 #[allow(dead_code)]
 static K256_REM_LENGTH_FACE: [u8; 23] = *b"ZW-K256-REMLENGTH-FACE1";
+
+/// k257 bin 指纹（line-height 白名单 Lh/Rlh 放行＋根行高真值位；DCE 防剥课同 k250）。
+#[used]
+#[allow(dead_code)]
+static K257_LH_RLH_FACE: [u8; 19] = *b"ZW-K257-LHRLH-FACE1";
 
 pub(crate) fn eval_int_math_value(
     value: &str,

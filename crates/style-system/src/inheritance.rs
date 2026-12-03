@@ -9,7 +9,9 @@ use zero_css_parser::values::{ColorValue, FontWeightValue, LengthValue};
 use zero_dom::QuirksMode;
 
 use crate::cascade::CascadeOrder;
+use crate::computed::INITIAL_ROOT_LINE_HEIGHT_PX;
 use crate::property::apply_advanced::logical_alias_physical_slot;
+use crate::property::types::LineHeightValue;
 use crate::property::{
     ComputedStyle, PropertyRegistry, apply_initial_value, apply_property_value_with_quirks, inherit_property,
 };
@@ -144,6 +146,11 @@ pub fn compute_inherited_style_with_quirks(
     // 在下方 font-size 预应用落值后写自身最终 Px（非 Px 形不写 = None 回落
     // 16px 约定，与 parent_font_size_px 非 Px 口径同式）。
     style.root_font_size = parent_style.and_then(|p| p.root_font_size);
+    // k257：rlh 根真值环境位下发（css-values-4 #font-relative-lengths——rlh =
+    // 根元素 used line-height）。子孙复制父链位（根臂在下方预应用段按
+    // cascaded 胜者串落位）；根元素臂落自身 used line-height Px（形见
+    // 下方落位表）。
+    style.root_line_height = parent_style.and_then(|p| p.root_line_height);
     // k253：容器基环境位下发（css-contain-3 §container-lengths：cq 单位按
     // 最近 container-type ≠ normal 祖先的 content 尺寸求值）。子孙复制父链
     // 位（最近容器沿祖先链不变）；查询容器自身臂在主循环后按自身 cascaded
@@ -251,6 +258,35 @@ pub fn compute_inherited_style_with_quirks(
         && let LengthValue::Px(px) = style.font_size
     {
         style.root_font_size = Some(px as f32);
+    }
+    // k257：根元素行高真值环境位（css-values-4 #font-relative-lengths——rlh =
+    // 根元素 used line-height）。line-height 主循环才应用，而根自身长度字段
+    // rlh（`padding-left: 2rlh` 等）同循环即消费位——按 k252 同序论证在预应用
+    // 段按 cascaded 胜者串预落位。落位表：Px 直存；Number = fs×n（layout
+    // Number 路径精确式同源）；Normal = floor(fs×1.164)（layout
+    // constant_normal_line_height 于 ZW_INT_FONT_METRICS 默认开同式，initial
+    // strut 18.0 / 142px 165 双点探针锚定）；Lh/Rlh（根自身 line-height/
+    // font-size 属性）＝ initial 度量例外基乘倍数
+    //（INITIAL_ROOT_LINE_HEIGHT_PX）；其余字形（Rem/Ex 系 metrics 依赖）不写
+    // = None 回落 initial 常数，FIXME: 精确 used 值记档候选。
+    // <https://drafts.csswg.org/css-values-4/#font-relative-lengths>
+    if parent_style.is_none() {
+        let own_fs = parent_font_size_px(Some(&style));
+        style.root_line_height = match cascaded
+            .get("line-height")
+            .and_then(|raw| crate::property::parse::parse_line_height_with_font(raw, Some(own_fs)))
+        {
+            Some(LineHeightValue::Length(LengthValue::Px(v))) => Some(v as f32),
+            Some(LineHeightValue::Number(n)) => Some((own_fs * n) as f32),
+            Some(LineHeightValue::Normal) => Some((own_fs * 1.164).floor() as f32),
+            Some(LineHeightValue::Length(LengthValue::Lh(v) | LengthValue::Rlh(v))) => {
+                Some((INITIAL_ROOT_LINE_HEIGHT_PX * v) as f32)
+            }
+            // 无声明（initial Normal 16px 形）与非法声明同落 initial 基。
+            // FIXME: Rem/Ex 系 metrics 依赖字形——精确 used 值记档候选，
+            // 暂落 INITIAL_ROOT_LINE_HEIGHT_PX 约定（与 root_font_size 非 Px 口径同式）。
+            Some(LineHeightValue::Length(_)) | None => Some(INITIAL_ROOT_LINE_HEIGHT_PX as f32),
+        };
     }
     // R4448：逻辑属性（margin/padding/inset/border 的 -inline-/-block- 系列）延迟到
     // 主循环 + 继承完成后应用——其物理映射依赖元素**最终** writing-mode/sideways 标记，
