@@ -2200,13 +2200,16 @@ impl StyleSystem {
         // 由 compute 的早退门裁决（全段空＝早退回落元素样式 → 存储门
         // color/bg 恒等 → 不存），无需在此复刻 1.3 段双通道走查。
         let has_part_attr = doc.get_attribute_str(element, "part").is_some_and(|v| !v.is_empty());
+        // 探针容器上下文同 first-letter 探针（R4127 自身入链口径）——恒 None
+        // 会使 @container 内 ::first-line 规则对探针不可见，与完整 compute 分歧。
+        let fl_container_ctx = container_context_from_chain(&self.container_chain);
         if matcher::collect_pseudo_declarations_with_media(
             doc,
             element,
             stylesheets,
             rule_index,
             fl_media_ctx.as_ref(),
-            None,
+            fl_container_ctx.as_ref(),
             "first-line",
         )
         .is_empty()
@@ -2272,13 +2275,18 @@ impl StyleSystem {
         // k136：探针放宽同 first-line——part 属性廉价门（`::part(x)::first-letter`
         // 缀后形收集由 compute part 段裁决，早退门＋存储门兜底）。
         let has_part_attr = doc.get_attribute_str(element, "part").is_some_and(|v| !v.is_empty());
+        // 探针容器上下文同 placeholder/selection/scroll-button 探针（originating
+        // element 已由 attach 入链，R4127）——恒 None 会使 @container 内伪元素
+        // 规则对探针恒不可见（条件求值 false→collect 空→早退），与完整 compute
+        //（链顶构建 ctx）逐点分歧（DF-1 回归：@container ::first-letter 不存储）。
+        let fl_container_ctx = container_context_from_chain(&self.container_chain);
         if matcher::collect_pseudo_declarations_with_media(
             doc,
             element,
             stylesheets,
             rule_index,
             fl_media_ctx.as_ref(),
-            None,
+            fl_container_ctx.as_ref(),
             "first-letter",
         )
         .is_empty()
@@ -6612,7 +6620,19 @@ fn stylesheet_has_pseudo_rules(rules: &[zero_css_parser::ast::Rule]) -> bool {
                     return true;
                 }
             }
-            // 其余 @规则（@keyframes/@layer/@import/@font-face...）不含伪元素选择器
+            // 层叠层/条件组可达作用域同须穿透（merge 审查 DF-1 同形）：漏递归使
+            // @layer/@supports/@container 内伪元素规则的页被整块跳过伪挂载
+            //（attach_pseudo_elements 的 has_pseudo_rules 总门）。@keyframes/
+            // @import/@font-face 等仍不入（无内嵌选择器规则体或非级联域）。
+            zero_css_parser::ast::Rule::Layer(layer) if stylesheet_has_pseudo_rules(&layer.rules) => {
+                return true;
+            }
+            zero_css_parser::ast::Rule::Supports(supports) if stylesheet_has_pseudo_rules(&supports.rules) => {
+                return true;
+            }
+            zero_css_parser::ast::Rule::Container(container) if stylesheet_has_pseudo_rules(&container.rules) => {
+                return true;
+            }
             _ => {}
         }
     }
@@ -6956,6 +6976,18 @@ fn stylesheet_has_selection_rules(rules: &[zero_css_parser::ast::Rule]) -> bool 
                     return true;
                 }
             }
+            // 层叠层/条件组规则的内嵌规则列表同属可达作用域——漏递归会使
+            // @layer/@supports/@container 内的伪元素规则被页扫描误判缺席、
+            // 探针被门禁跳过、伪样式不存储（merge 审查 DF-1）。
+            zero_css_parser::ast::Rule::Layer(layer) if stylesheet_has_selection_rules(&layer.rules) => {
+                return true;
+            }
+            zero_css_parser::ast::Rule::Supports(supports) if stylesheet_has_selection_rules(&supports.rules) => {
+                return true;
+            }
+            zero_css_parser::ast::Rule::Container(container) if stylesheet_has_selection_rules(&container.rules) => {
+                return true;
+            }
             _ => {}
         }
     }
@@ -6984,6 +7016,21 @@ fn stylesheet_has_pseudo_element_rules(rules: &[zero_css_parser::ast::Rule], tai
                 {
                     return true;
                 }
+            }
+            // 同 stylesheet_has_selection_rules：Layer/Supports/Container 的
+            // 内嵌规则列表漏递归 ⇒ 旗标误 false ⇒ 伪样式不存储（DF-1）。
+            zero_css_parser::ast::Rule::Layer(layer) if stylesheet_has_pseudo_element_rules(&layer.rules, tail) => {
+                return true;
+            }
+            zero_css_parser::ast::Rule::Supports(supports)
+                if stylesheet_has_pseudo_element_rules(&supports.rules, tail) =>
+            {
+                return true;
+            }
+            zero_css_parser::ast::Rule::Container(container)
+                if stylesheet_has_pseudo_element_rules(&container.rules, tail) =>
+            {
+                return true;
             }
             _ => {}
         }

@@ -1305,6 +1305,26 @@ fn selection_pseudo_stored_on_text_inputs() {
     );
 }
 
+/// DF-1 回归钉（merge 审查，css-cascade-5 §layer）：@layer 内 `::selection` 规则
+/// 须穿透层叠层页扫描（`stylesheet_has_selection_rules` 与 `stylesheet_has_pseudo_rules`
+/// 总门曾漏 Rule::Layer 递归 → 旗标误 false → 整块伪挂载跳过 → selection_pseudo 不存）。
+#[test]
+fn selection_pseudo_inside_layer_block() {
+    use zero_css_parser::values::ColorValue;
+
+    let doc = parse_html(r#"<body><input id="a" type="text" value="Selected Text"></body>"#);
+    let css = zero_css_parser::parser::Parser::parse_stylesheet("@layer L { #a::selection { color: green } }");
+    let mut system = StyleSystem::new();
+    let styles = system.compute_styles(&doc, &[css]);
+    let a = &doc.get_elements_by_tag_name("input")[0];
+    let st = styles.get(a).expect("input styled");
+    assert!(
+        matches!(&st.selection_pseudo, Some(p) if matches!(&p.color, ColorValue::Rgba(0, 128, 0, _))),
+        "@layer 内 ::selection 应存储 selection_pseudo，got {:?}",
+        st.selection_pseudo
+    );
+}
+
 /// R5065（css-pseudo-4 §highlight-styling）：::selection 规则只改动非 bg/color 高亮
 /// 属性（text-decoration 族）时，UA 默认高亮表面入种子——bg=Highlight、color=
 /// HighlightText（active-selection-014 同构）。作者声明 color/bg（含显式同值）与

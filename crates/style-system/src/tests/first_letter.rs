@@ -60,3 +60,42 @@ fn test_first_line_rule_does_not_leak_into_first_letter() {
         "::first-line 规则不应触发 ::first-letter 存储"
     );
 }
+
+#[test]
+/// @layer 内 `::first-letter` 规则 → 伪元素页扫描须穿透层叠层（css-cascade-5
+/// §layer）。回归钉（merge 审查 DF-1）：扫描漏 Rule::Layer 使旗标误 false、
+/// 探针被跳过、伪样式不存储。
+fn test_first_letter_inside_layer_block() {
+    let css = "@layer L { div:first-letter { color: green; } }";
+    assert_eq!(
+        compute_first_letter_color(css),
+        Some(GREEN),
+        "@layer 内 ::first-letter 规则应存储伪元素 color"
+    );
+}
+
+#[test]
+/// @supports 内 `::first-letter` 规则（css-conditional-3）→ 同 DF-1 回归钉：
+/// 扫描漏 Rule::Supports 同形误 false。
+fn test_first_letter_inside_supports_block() {
+    let css = "@supports (color: red) { div:first-letter { color: green; } }";
+    assert_eq!(
+        compute_first_letter_color(css),
+        Some(GREEN),
+        "@supports 内 ::first-letter 规则应存储伪元素 color"
+    );
+}
+
+#[test]
+/// @container 内 `::first-letter` 规则（css-contain-3）→ 同 DF-1 回归钉：
+/// 扫描漏 Rule::Container 同形误 false。带 inline-size 容器祖先
+/// （显式 Px 宽静态推导，R4124）使条件可求值为真。
+fn test_first_letter_inside_container_block() {
+    let css = "body { container-type: inline-size; width: 100px; } \
+               @container (width > 10px) { div:first-letter { color: green; } }";
+    assert_eq!(
+        compute_first_letter_color(css),
+        Some(GREEN),
+        "@container 内 ::first-letter 规则应存储伪元素 color"
+    );
+}
