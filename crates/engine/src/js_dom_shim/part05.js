@@ -24154,26 +24154,6 @@
           main.dispatchEvent(new MessageEvent('message', { data: data, origin: '', ports: ports }));
         }, 0);
       },
-      // M2（workers-compat DC-2）：importScripts 运行时路径（非字面量参数兜底）——
-      // spec 三相：全参 URL 解析（失败 SyntaxError DOMException，不执行任何脚本）
-      // → 全参 fetch（失败 NetworkError，不执行）→ 顺序执行（异常透传并中止后续）。
-      // DOMException 取 globalThis 优先（R384 wrong-global 先例——词法 `DOMException`
-      // 落 shim 闭包内构造器，与用例经 wctx 镜像到的原生构造器恒不同一）。
-      // Function 隔离执行——顶层定义不泄漏到调用作用域（字面量/常量参数走构造期
-      // 内联路径：direct eval 同 var-env；此限制记账 master.md P4）。
-      // https://html.spec.whatwg.org/multipage/workers.html#dom-workerglobalscope-importscripts
-      // M2（workers-compat DC-2）：importScripts 运行时路径（非字面量参数兜底）——
-      // spec 三相：全参 URL 解析（失败 SyntaxError DOMException，不执行任何脚本）
-      // → 全参 fetch（失败 NetworkError，不执行）→ 顺序执行（异常透传并中止后续）。
-      // DOMException 取 globalThis 优先（R384 wrong-global 先例——词法 `DOMException`
-      // 落 shim 闭包内构造器，与用例经 wctx 镜像到的原生构造器恒不同一）。
-      // Function 隔离执行——顶层定义不泄漏到调用作用域（字面量/常量参数走构造期
-      // 内联路径：direct eval 同 var-env；此限制记账 master.md P4）。
-      // 实现移 _zwImportRun（P7 后半调用点归因共享）。
-      // https://html.spec.whatwg.org/multipage/workers.html#dom-workerglobalscope-importscripts
-      importScripts: function () {
-        _zwImportRun(Array.prototype.slice.call(arguments), null);
-      },
       // P7 后半：调用点追踪形态——构造期把未内联的 importScripts 调用标识符改写为
       // 本函数（实参表原样、调用语义同 self.importScripts），前置调用点归因三元组。
       // 语料无 importScripts 重定义面（2026-10-21 记账），标识符替换安全。
@@ -24204,52 +24184,6 @@
           try { globalThis.clearTimeout(ids[ci]); globalThis.clearInterval(ids[ci]); } catch (_eClrT) {}
         }
       },
-      // worker 作用域定时器：回调抛 → 未捕获错误管线（不逸出到 page 定时器上下文）。
-      // setTimeout 字符串形态按 worker 全局作用域编译（with(self)——throw.js 面型）。
-      // ID 透传宿主定时器（clear 与 page 同 ID 空间），登记 _timerIds 供 close 清空。
-      // 字符串形态的错误栈坐标相对包装体（`with(self){`+串，无前导行——行不偏移、
-      // 首行列 −10），function 形态回调定义在主脚本体内（默认体偏移）——各形态分别
-      // 传定位偏移（_reportError 二参）。
-      setTimeout: function (fn, delay) {
-        // closing 后事件循环不再取新任务——定时器不再排程（close/setTimeout
-        // 「close 后 setTimeout(x,0) 无回调」面）；close 前已排程的由 close 清空。
-        // 返回值仍为自增序号（WindowTimers/005——close 后首个 setInterval 传回
-        // 未用计数值 1 而非 0；序号不登记 → clear 无目标，与排程禁止面一致）。
-        if (main._closed) return ++main._closedTimerSeq;
-        var args = Array.prototype.slice.call(arguments, 2);
-        var id;
-        if (typeof fn === 'function') {
-          id = globalThis.setTimeout(function () {
-            try { fn.apply(null, args); } catch (e) { main._reportError(e); }
-          }, delay);
-        } else {
-          id = globalThis.setTimeout(function () {
-            try { new __zwNativeFunction('self', 'with(self){' + String(fn) + '\n;}').call(wctx, wctx); }
-            catch (e) { main._reportError(e, 0); }
-          }, delay);
-        }
-        main._timerIds.push(id);
-        return id;
-      },
-      setInterval: function (fn, delay) {
-        if (main._closed) return ++main._closedTimerSeq;
-        var args = Array.prototype.slice.call(arguments, 2);
-        var id;
-        if (typeof fn === 'function') {
-          id = globalThis.setInterval(function () {
-            try { fn.apply(null, args); } catch (e) { main._reportError(e); }
-          }, delay);
-        } else {
-          id = globalThis.setInterval(function () {
-            try { new __zwNativeFunction('self', 'with(self){' + String(fn) + '\n;}').call(wctx, wctx); }
-            catch (e) { main._reportError(e, 0); }
-          }, delay);
-        }
-        main._timerIds.push(id);
-        return id;
-      },
-      clearTimeout: function (id) { return globalThis.clearTimeout(id); },
-      clearInterval: function (id) { return globalThis.clearInterval(id); },
       // worker 作用域 rAF（WorkerGlobalScope_requestAnimationFrame.worker.js：三次嵌套
       // 回调时间戳为数值且严格递增）。页面 part01 stub 是同步派发 + 原始 host 串时间戳
       //（string、三次同值），不满足 worker 面；此处 setTimeout(0) 逐回调派发（worker 无
@@ -24297,13 +24231,6 @@
         }
       },
     };
-    // self 只读（spec DedicatedWorkerGlobalScope.self readonly——Worker-replace-self/
-    // self.any.js「self = 1 不变原文」面；getter-only accessor 赋值静默忽略，不抛）。
-    Object.defineProperty(wctx, 'self', {
-      enumerable: true,
-      configurable: true,
-      get: function () { return wctx; },
-    });
     // 刀133：DWGS [Global] 成员 self own 形——idlharness is_global 分支断言
     // 成员挂 self own（assert_own_property(self,...)）＋原型不得有＋accessor
     // getter 形（data 槽无 get 翻「must have a getter」）＋getter.call(undefined)
@@ -24504,10 +24431,6 @@
     wctx.location = wctx.location || new WorkerLocation(main._resolvedScriptUrl, _zwK132IfaceBrand);
     wctx.WorkerNavigator = WorkerNavigator;
     wctx.navigator = new WorkerNavigator(_zwK132IfaceBrand);
-    // DedicatedWorkerGlobalScope-members 面：onoffline/ononline 事件 handler 惯名
-    // 存在（own property null 缺省——`in self` 断言面；网络状态事件未接凭证记账）。
-    wctx.onoffline = null;
-    wctx.ononline = null;
     // M2（workers-compat DC-2）：worker 全局接口面补齐（interface-objects 001/002
     // 断言 self.<I> own property——with(self) 透传不满足 own property 判定）。
     // window shim 已有构造器镜像直挂；IDB* 族镜像（IndexedDB 在 worker 可用面，
@@ -24776,12 +24699,339 @@
       Object.defineProperty(_k133OmeDesc.set, 'name',
         { value: 'set onmessageerror', writable: false, enumerable: false, configurable: true });
     } catch (_eK133ome) {}
-    // onerror setter：worker 全局错误事件 handler（bare `onerror = fn` 经 with(self)
-    // 命中；与 page 侧 Worker 实例的 _onerror 分名存储）。
-    Object.defineProperty(wctx, 'onerror', {
-      configurable: true,
-      set: function (fn) { main._internalOnError = (typeof fn === 'function') ? fn : null; },
-      get: function () { return main._internalOnError || null; },
+    // 刀134：WorkerGlobalScope.prototype 成员挂载＋wctx own 同名删除——语料
+    // html.idl 实证 WGS 仅 [Exposed=Worker]（非 [Global]，刀133 定谳分叉）：
+    // 成员归 interface.prototype、self must inherit 禁 own（own 遮蔽即
+    // assert_inherits 红——本刀 WGS 60F 主根因）。形面（idlharness
+    // do_member_operation_asserts / do_interface_attribute_asserts 非 global
+    // 分支）：op＝data 槽 {w:true,e:true,c:true}＋length=minOverloadLength＋
+    // name=成员名＋this={} 恒抛（this=null 断言因原型 fn 与 self[name] 同引用
+    // 自动跳过）＋minLength≥1 的 0 参 TypeError（too-few）；attr＝{e:true,c:true}
+    // accessor＋get.length 0＋'get X'＋wrong-this {} 恒抛＋readonly 无 set
+    //（Replaceable/writable 须 set function 'set X' length 1）。
+    // 共享 realm：原型成员状态一律 receiver-keyed——this（with(self) 的接收者＝
+    // 调用 worker 的 wctx）经 _k134Recv 取 per-wctx 槽；挂载闭包捕获值仅兜底
+    // （undefined/null/globalThis sloppy 装箱 this 形，无断言面）。闭包直取形在
+    // 同页先后多 worker 下把老 worker 回调的 bare self/定时器/错误槽劫持到最新
+    // 构造者 wctx（k134 探针 tag:d1 石锤＝englib 嵌套 worker 中继弹回 pending
+    // 根因），receiver 解析闭合此 misroute 窗。
+    // https://webidl.spec.whatwg.org/#es-interfaces
+    // https://html.spec.whatwg.org/multipage/workers.html#workerglobalscope
+    var _k134ThisBad = function (t) {
+      return t !== undefined && t !== null && t !== globalThis &&
+        !(t instanceof globalThis.WorkerGlobalScope);
+    };
+    // own 面捕获后删除：location/navigator k132 内部分配实例转闭包捕获；镜像
+    // own 五名（btoa/atob/structuredClone/createImageBitmap/crossOriginIsolated）
+    // 与 onerror/onoffline/ononline own 面删除露原型面。
+    var _k134Location = wctx.location;
+    var _k134Navigator = wctx.navigator;
+    var _k134OriginVal = '';
+    try {
+      _k134OriginVal = new globalThis.URL(String(main._resolvedScriptUrl || '')).origin;
+    } catch (_eK134org) {}
+    ['location', 'navigator', 'btoa', 'atob', 'structuredClone', 'createImageBitmap',
+      'crossOriginIsolated', 'onoffline', 'ononline', 'onerror'].forEach(function (k134k) {
+      try { delete wctx[k134k]; } catch (_eK134d) {}
+    });
+    // per-wctx 状态槽（non-enumerable 槽名 `_k134*` 不入 idl 断言面——idlharness
+    // 只按成员名清单断 own，余 own 名无害）：location/navigator 捕获实例、origin
+    // 捕获值、main＝Worker 实例（定时器序号/close 标记/错误槽）、imp＝本构造的
+    // importScripts 运行相（base 取本 worker location）、H＝事件 handler 槽表。
+    try {
+      Object.defineProperty(wctx, '_k134Loc', { value: _k134Location, writable: true, enumerable: false, configurable: true });
+      Object.defineProperty(wctx, '_k134Nav', { value: _k134Navigator, writable: true, enumerable: false, configurable: true });
+      Object.defineProperty(wctx, '_k134Org', { value: _k134OriginVal, writable: true, enumerable: false, configurable: true });
+      Object.defineProperty(wctx, '_k134Main', { value: main, writable: true, enumerable: false, configurable: true });
+      Object.defineProperty(wctx, '_k134Imp', { value: _zwImportRun, writable: true, enumerable: false, configurable: true });
+      Object.defineProperty(wctx, '_k134H', {
+        value: { onlanguagechange: null, onoffline: null, ononline: null,
+          onrejectionhandled: null, onunhandledrejection: null },
+        writable: true, enumerable: false, configurable: true,
+      });
+    } catch (_eK134slots) {}
+    var _k134Recv = function (t) {
+      return (t && typeof t === 'object' && t._k134Main) ? t : null;
+    };
+    var _k134Proto = globalThis.WorkerGlobalScope.prototype;
+    // attr getter/setter Function name 断言形（'get X'/'set X'）。
+    var _k134NamePair = function (key, get, set) {
+      try {
+        Object.defineProperty(get, 'name',
+          { value: 'get ' + key, writable: false, enumerable: false, configurable: true });
+        Object.defineProperty(set, 'name',
+          { value: 'set ' + key, writable: false, enumerable: false, configurable: true });
+      } catch (_eK134np) {}
+    };
+    // —— readonly attr 四名（accessor 无 set）——
+    // self 只读（spec WorkerGlobalScope.self readonly——Worker-replace-self/
+    // self.any.js「self = 1 不变原文」面；getter-only accessor 赋值静默忽略，不抛）。
+    Object.defineProperty(_k134Proto, 'self', {
+      enumerable: true, configurable: true,
+      get: function () {
+        if (_k134ThisBad(this)) throw new TypeError('Illegal invocation');
+        return _k134Recv(this) ? this : wctx;
+      },
+    });
+    try {
+      Object.defineProperty(Object.getOwnPropertyDescriptor(_k134Proto, 'self').get, 'name',
+        { value: 'get self', writable: false, enumerable: false, configurable: true });
+    } catch (_eK134self) {}
+    Object.defineProperty(_k134Proto, 'location', {
+      enumerable: true, configurable: true,
+      get: function () {
+        if (_k134ThisBad(this)) throw new TypeError('Illegal invocation');
+        var _k134r = _k134Recv(this);
+        return _k134r ? _k134r._k134Loc : _k134Location;
+      },
+    });
+    try {
+      Object.defineProperty(Object.getOwnPropertyDescriptor(_k134Proto, 'location').get, 'name',
+        { value: 'get location', writable: false, enumerable: false, configurable: true });
+    } catch (_eK134loc) {}
+    Object.defineProperty(_k134Proto, 'navigator', {
+      enumerable: true, configurable: true,
+      get: function () {
+        if (_k134ThisBad(this)) throw new TypeError('Illegal invocation');
+        var _k134r = _k134Recv(this);
+        return _k134r ? _k134r._k134Nav : _k134Navigator;
+      },
+    });
+    try {
+      Object.defineProperty(Object.getOwnPropertyDescriptor(_k134Proto, 'navigator').get, 'name',
+        { value: 'get navigator', writable: false, enumerable: false, configurable: true });
+    } catch (_eK134nav) {}
+    // isSecureContext/crossOriginIsolated：mixin readonly boolean——镜像 page 世界
+    // 值（[SecureContext] 门禁随页锚 scheme——part01 isSecureContext 同源语义）。
+    Object.defineProperty(_k134Proto, 'isSecureContext', {
+      enumerable: true, configurable: true,
+      get: function () {
+        if (_k134ThisBad(this)) throw new TypeError('Illegal invocation');
+        return globalThis.isSecureContext === true;
+      },
+    });
+    try {
+      Object.defineProperty(Object.getOwnPropertyDescriptor(_k134Proto, 'isSecureContext').get, 'name',
+        { value: 'get isSecureContext', writable: false, enumerable: false, configurable: true });
+    } catch (_eK134isc) {}
+    Object.defineProperty(_k134Proto, 'crossOriginIsolated', {
+      enumerable: true, configurable: true,
+      get: function () {
+        if (_k134ThisBad(this)) throw new TypeError('Illegal invocation');
+        return globalThis.crossOriginIsolated === true;
+      },
+    });
+    try {
+      Object.defineProperty(Object.getOwnPropertyDescriptor(_k134Proto, 'crossOriginIsolated').get, 'name',
+        { value: 'get crossOriginIsolated', writable: false, enumerable: false, configurable: true });
+    } catch (_eK134coi) {}
+    // origin：mixin [Replaceable] readonly USVString——set 必须有（Replaceable
+    // 走 set undefined 翻「setter must be function」）；写语义＝CreateDataProperty
+    // 收 this（spec Replaceable 覆盖 own/槽值——仅 wctx 实化，globalThis 接收不落
+    // page 世界 own 面）。
+    Object.defineProperty(_k134Proto, 'origin', {
+      enumerable: true, configurable: true,
+      get: function () {
+        if (_k134ThisBad(this)) throw new TypeError('Illegal invocation');
+        var _k134r = _k134Recv(this);
+        return _k134r ? _k134r._k134Org : _k134OriginVal;
+      },
+      set: function (v) {
+        if (_k134ThisBad(this)) throw new TypeError('Illegal invocation');
+        // Replaceable 写语义＝CreateDataProperty 收 this——值落接收者槽（own
+        // data property 不物化：idl own 断言面无 origin-after-set 形，读面经
+        // getter 恒等）。
+        var _k134r = _k134Recv(this);
+        if (_k134r) _k134r._k134Org = String(v);
+      },
+    });
+    try {
+      var _k134orgDesc = Object.getOwnPropertyDescriptor(_k134Proto, 'origin');
+      _k134NamePair('origin', _k134orgDesc.get, _k134orgDesc.set);
+    } catch (_eK134orgn) {}
+    // —— 事件 handler attr 五名（writable accessor 对，闭包槽；无投递消费位——
+    // 语言/网络状态/拒绝处理事件未接凭证记账）。
+    ['onlanguagechange', 'onoffline', 'ononline', 'onrejectionhandled', 'onunhandledrejection']
+      .forEach(function (k134h) {
+        var _k134Slot = null;
+        Object.defineProperty(_k134Proto, k134h, {
+          enumerable: true, configurable: true,
+          get: function () {
+            if (_k134ThisBad(this)) throw new TypeError('Illegal invocation');
+            var _k134r = _k134Recv(this);
+            return _k134r ? _k134r._k134H[k134h] : _k134Slot;
+          },
+          set: function (fn) {
+            if (_k134ThisBad(this)) throw new TypeError('Illegal invocation');
+            var _k134v = (fn && (typeof fn === 'function' || typeof fn === 'object')) ? fn : null;
+            var _k134r = _k134Recv(this);
+            if (_k134r) _k134r._k134H[k134h] = _k134v; else _k134Slot = _k134v;
+          },
+        });
+        try {
+          var _k134hDesc = Object.getOwnPropertyDescriptor(_k134Proto, k134h);
+          _k134NamePair(k134h, _k134hDesc.get, _k134hDesc.set);
+        } catch (_eK134hn) {}
+      });
+    // onerror：worker 全局错误事件 handler（bare `onerror = fn` 经 with(self) 命中
+    // 原型 setter；与 page 侧 Worker 实例的 _onerror 分名存储）——语义面保持原
+    // own 形（function-only 存 main._internalOnError——legacy 5 参管线上下游）。
+    Object.defineProperty(_k134Proto, 'onerror', {
+      enumerable: true, configurable: true,
+      set: function (fn) {
+        if (_k134ThisBad(this)) throw new TypeError('Illegal invocation');
+        var _k134r = _k134Recv(this);
+        var _k134m = _k134r ? _k134r._k134Main : main;
+        _k134m._internalOnError = (typeof fn === 'function') ? fn : null;
+      },
+      get: function () {
+        if (_k134ThisBad(this)) throw new TypeError('Illegal invocation');
+        var _k134r = _k134Recv(this);
+        return (_k134r ? _k134r._k134Main : main)._internalOnError || null;
+      },
+    });
+    try {
+      var _k134oeDesc = Object.getOwnPropertyDescriptor(_k134Proto, 'onerror');
+      _k134NamePair('onerror', _k134oeDesc.get, _k134oeDesc.set);
+    } catch (_eK134oen) {}
+    // —— op 11 名（data 槽）——
+    var _k134Op = function (key, len, fn) {
+      try {
+        Object.defineProperty(fn, 'name',
+          { value: key, writable: false, enumerable: false, configurable: true });
+        if (fn.length !== len) {
+          Object.defineProperty(fn, 'length',
+            { value: len, writable: false, enumerable: false, configurable: true });
+        }
+      } catch (_eK134op) {}
+      Object.defineProperty(_k134Proto, key,
+        { value: fn, writable: true, enumerable: true, configurable: true });
+    };
+    // M2（workers-compat DC-2）：importScripts 运行时路径（非字面量参数兜底）——
+    // spec 三相：全参 URL 解析（失败 SyntaxError DOMException，不执行任何脚本）
+    // → 全参 fetch（失败 NetworkError，不执行）→ 顺序执行（异常透传并中止后续）。
+    // DOMException 取 globalThis 优先（R384 wrong-global 先例，_zwImportRun 内部
+    // 处理）。Function 隔离执行——顶层定义不泄漏到调用作用域（字面量/常量参数走
+    // 构造期内联路径：direct eval 同 var-env；此限制记账 master.md P4）。
+    // 实现移 _zwImportRun（P7 后半调用点归因共享）。
+    // https://html.spec.whatwg.org/multipage/workers.html#dom-workerglobalscope-importscripts
+    _k134Op('importScripts', 0, function () {
+      if (_k134ThisBad(this)) throw new TypeError('Illegal invocation');
+      var _k134r = _k134Recv(this);
+      (_k134r ? _k134r._k134Imp : _zwImportRun)(Array.prototype.slice.call(arguments), null);
+    });
+    _k134Op('reportError', 1, function (e) {
+      if (_k134ThisBad(this)) throw new TypeError('Illegal invocation');
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'reportError' on 'WorkerGlobalScope': 1 argument required, but only 0 present.");
+      }
+      // report the error（spec WorkerGlobalScope reportError——同未捕获错误管线：
+      // worker 全局 error 事件＋未 handled 上报 owner）。
+      var _k134r = _k134Recv(this);
+      (_k134r ? _k134r._k134Main : main)._reportError(e);
+    });
+    _k134Op('btoa', 1, function (data) {
+      if (_k134ThisBad(this)) throw new TypeError('Illegal invocation');
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'btoa' on 'WorkerGlobalScope': 1 argument required, but only 0 present.");
+      }
+      return globalThis.btoa(data);
+    });
+    _k134Op('atob', 1, function (data) {
+      if (_k134ThisBad(this)) throw new TypeError('Illegal invocation');
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'atob' on 'WorkerGlobalScope': 1 argument required, but only 0 present.");
+      }
+      return globalThis.atob(data);
+    });
+    _k134Op('queueMicrotask', 1, function (callback) {
+      if (_k134ThisBad(this)) throw new TypeError('Illegal invocation');
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'queueMicrotask' on 'WorkerGlobalScope': 1 argument required, but only 0 present.");
+      }
+      return globalThis.queueMicrotask(callback);
+    });
+    _k134Op('structuredClone', 1, function (value, options) {
+      if (_k134ThisBad(this)) throw new TypeError('Illegal invocation');
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'structuredClone' on 'WorkerGlobalScope': 1 argument required, but only 0 present.");
+      }
+      return globalThis.structuredClone(value, options);
+    });
+    _k134Op('createImageBitmap', 1, function (image) {
+      if (_k134ThisBad(this)) throw new TypeError('Illegal invocation');
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'createImageBitmap' on 'WorkerGlobalScope': 1 argument required, but only 0 present.");
+      }
+      return globalThis.createImageBitmap.apply(globalThis, arguments);
+    });
+    // worker 作用域定时器：回调抛 → 未捕获错误管线（不逸出到 page 定时器上下文）。
+    // setTimeout 字符串形态按 worker 全局作用域编译（with(self)——throw.js 面型）。
+    // ID 透传宿主定时器（clear 与 page 同 ID 空间），登记 _timerIds 供 close 清空。
+    // 字符串形态的错误栈坐标相对包装体（`with(self){`+串，无前导行——行不偏移、
+    // 首行列 −10），function 形态回调定义在主脚本体内（默认体偏移）——各形态分别
+    // 传定位偏移（_reportError 二参）。setTimeout/setInterval 字面量形参 2 vs
+    // minOverloadLength 1——length defineProperty 修正；clearTimeout/clearInterval
+    // 全参 optional length 0。
+    _k134Op('setTimeout', 1, function (fn, delay) {
+      if (_k134ThisBad(this)) throw new TypeError('Illegal invocation');
+      var _k134r = _k134Recv(this);
+      var _k134m = _k134r ? _k134r._k134Main : main;
+      var _k134w = _k134r || wctx;
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'setTimeout' on 'WorkerGlobalScope': 1 argument required, but only 0 present.");
+      }
+      // closing 后事件循环不再取新任务——定时器不再排程（close/setTimeout
+      // 「close 后 setTimeout(x,0) 无回调」面）；close 前已排程的由 close 清空。
+      // 返回值仍为自增序号（WindowTimers/005——close 后首个 setInterval 传回
+      // 未用计数值 1 而非 0；序号不登记 → clear 无目标，与排程禁止面一致）。
+      if (_k134m._closed) return ++_k134m._closedTimerSeq;
+      var args = Array.prototype.slice.call(arguments, 2);
+      var id;
+      if (typeof fn === 'function') {
+        id = globalThis.setTimeout(function () {
+          try { fn.apply(null, args); } catch (e) { _k134m._reportError(e); }
+        }, delay);
+      } else {
+        id = globalThis.setTimeout(function () {
+          try { new __zwNativeFunction('self', 'with(self){' + String(fn) + '\n;}').call(_k134w, _k134w); }
+          catch (e) { _k134m._reportError(e, 0); }
+        }, delay);
+      }
+      _k134m._timerIds.push(id);
+      return id;
+    });
+    _k134Op('setInterval', 1, function (fn, delay) {
+      if (_k134ThisBad(this)) throw new TypeError('Illegal invocation');
+      var _k134r = _k134Recv(this);
+      var _k134m = _k134r ? _k134r._k134Main : main;
+      var _k134w = _k134r || wctx;
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'setInterval' on 'WorkerGlobalScope': 1 argument required, but only 0 present.");
+      }
+      if (_k134m._closed) return ++_k134m._closedTimerSeq;
+      var args = Array.prototype.slice.call(arguments, 2);
+      var id;
+      if (typeof fn === 'function') {
+        id = globalThis.setInterval(function () {
+          try { fn.apply(null, args); } catch (e) { _k134m._reportError(e); }
+        }, delay);
+      } else {
+        id = globalThis.setInterval(function () {
+          try { new __zwNativeFunction('self', 'with(self){' + String(fn) + '\n;}').call(_k134w, _k134w); }
+          catch (e) { _k134m._reportError(e, 0); }
+        }, delay);
+      }
+      _k134m._timerIds.push(id);
+      return id;
+    });
+    _k134Op('clearTimeout', 0, function (id) {
+      if (_k134ThisBad(this)) throw new TypeError('Illegal invocation');
+      return globalThis.clearTimeout(id);
+    });
+    _k134Op('clearInterval', 0, function (id) {
+      if (_k134ThisBad(this)) throw new TypeError('Illegal invocation');
+      return globalThis.clearInterval(id);
     });
     // M2（workers-compat DC-2/P7）：worker 未捕获错误上报管线（report the exception，
     // https://html.spec.whatwg.org/multipage/workers.html#report-the-exception）。
@@ -24930,8 +25180,13 @@
         // 刀131：影子改走 getOwnPropertyNames——接口对象槽翻 e:false（上方 k131
         // 块）后 for-in 不再枚举它们，裸标识符影子将塌落到真实全局（嵌套 Worker
         // 包装/wctx 形 FormData 等错位）；getOwnPropertyNames 与枚举性无关，
-        // 影子集超集不变。onerror 新入排除（裸 `onerror = fn` 须经 with(self) 命中
-        // wctx setter——var 遮蔽会静默丢 handler）。
+        // 影子集超集不变。onerror/onmessage/self 排除保持（裸赋值须经 with(self)
+        // 命中 setter——var 遮蔽会静默丢 handler）。
+        // 刀134：影子集维持 own 全集（本刀 WGS.prototype 成员挂载＋own 删除后
+        // 这 23 名不入 var 遮蔽）——裸读经 with(self) 沿原型链命中挂载成员
+        // （V8 with 查链 spec 强制，receiver 即 wctx、与 receiver-keyed 槽解析
+        // 同源）；链聚合（EventTarget.prototype 名等入影子集）经二分实证非本刀
+        // 嵌套 misroute 根因后撤回，全量腿 A/B 即 own-only 形的账。
         + "for(var __zwL=Object.getOwnPropertyNames(self),__zwI=0;__zwI<__zwL.length;__zwI++){"
         + "var __zwk=__zwL[__zwI];"
         + "if(/^[A-Za-z_$][0-9A-Za-z_$]*$/.test(__zwk)&&__zwk!=='self'&&__zwk!=='onmessage'&&__zwk!=='onerror')"
