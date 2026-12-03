@@ -89,3 +89,34 @@ fn k260_attr_custom_prop_url_taint_guaranteed_invalid() {
     // --x guaranteed-invalid → var(--x, 7px) 走 fallback。
     assert_eq!(styles.get(&p).expect("p style").width, LengthValue::Px(7.0));
 }
+
+#[test]
+fn k261_attr_font_size_em_cycle_via_attr_iacvt() {
+    // css-properties-values-api-1 §2.7.1 Dependency Cycles via Relative
+    // Units（attr 通道形）：attr 产物引入 var() 引用注册 font 相对单位自订
+    // 属性——计算值 em↔元素 font-size 连边与 font-size 声明闭环 → IACVT
+    // （unset→继承父基 16px；attr-cycle「Cycle in non-custom property」钉面）。
+    // 窄域缘由见 lib.rs 环站注（注册表 engine 侧不可见，var 引入位代理）。
+    // https://drafts.css-houdini.org/css-properties-values-api-1/#dependency-cycles-via-relative-units
+    let (mut doc, _html, _body, _div, p) = make_test_dom();
+    doc.set_attribute(p, "id", "actual");
+    doc.set_attribute(p, "data-foo", "var(--data-baz)");
+    let css = "#actual { font-size: attr(data-foo type(*)); }";
+    let mut sys = StyleSystem::new();
+    let styles = sys.compute_styles(&doc, &[CssParser::parse_stylesheet(css)]);
+    assert_eq!(styles.get(&p).expect("p style").font_size, LengthValue::Px(16.0));
+}
+
+#[test]
+fn k261_attr_font_size_no_cycle_fallback_var_resolves() {
+    // 保护臂（attr-cycle「No cycle in non-custom property」48px 钉面）：
+    // var() 在声明 fallback 位＝非环引入——attr 级失败走 fallback，var 解析
+    // 未注册自订项 raw 直通，font-size em 父基 16→48px。
+    let (mut doc, _html, _body, _div, p) = make_test_dom();
+    doc.set_attribute(p, "id", "actual");
+    doc.set_attribute(p, "data-foo", "");
+    let css = "#actual { --bar: 3em; font-size: attr(unknown, var(--bar)); }";
+    let mut sys = StyleSystem::new();
+    let styles = sys.compute_styles(&doc, &[CssParser::parse_stylesheet(css)]);
+    assert_eq!(styles.get(&p).expect("p style").font_size, LengthValue::Px(48.0));
+}

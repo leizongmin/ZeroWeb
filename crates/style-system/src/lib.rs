@@ -3666,17 +3666,42 @@ impl StyleSystem {
                         let sub_has_attr = zero_css_parser::values::has_attr_call(&sub);
                         let nested_attr_resolvable =
                             sub_has_attr && zero_css_parser::values::substitute_attr_values(&sub, &reader).is_some();
+                        // font-size 例外：var() 产物交下游属性级代入会绕开
+                        // 注册属性 font 相对单位环检测（css-properties-values-api-1
+                        // §2.7——attr-cycle attr 32 钉面：--data-baz 注册
+                        // `<length>` 值 `3em` 求值依赖 font-size 成环）→ 保持
+                        // oracle 裁决（产物 var() 无法在 dummy 样式解 → IACVT
+                        // ＝环检测 unset 同果；font-property-unit-cycles 域
+                        // FIXME 整体挂账）。其余属性（mixin 参数 color 等）
+                        // token 代换无属性依赖 → 放行。
+                        let substitution_fn_skip = has_substitution_fn_call(&sub) && prop != "font-size";
                         if has_deferred
                             || prop.is_empty()
                             || prop.starts_with("--")
                             || has_dashed_function_call(&sub)
                             || decl_value_has_random(&sub)
-                            || has_substitution_fn_call(&sub)
+                            || substitution_fn_skip
                             || nested_attr_resolvable
                             || is_css_wide_keyword_value(&sub)
                         {
                             if tainted && prop.starts_with("--") {
                                 tainted_customs.push(prop.to_string());
+                            }
+                            // k261 font-size em 环窄站（css-properties-values-api-1
+                            // §2.7.1 Dependency Cycles via Relative Units，attr 通
+                            // 道形）：声明无 var() 而 attr() 产物引入 var() 引用、
+                            // 属性为 font-size——注册 font 相对单位自订属性计算值
+                            // （em↔元素 font-size 连边）与 font-size 声明（经 attr
+                            // 值引用该属性）闭环 → 整声明 invalid at computed-value
+                            // time（attr-cycle「Cycle in non-custom property」16px
+                            // 钉面；对照 no-cycle 形 var 在声明 fallback 位＝非环
+                            // 引入 48px 不受扰、嵌套 attr 全解产物无 var 同不受
+                            // 扰）。窄域缘由：注册表在 engine 侧 style-system 不
+                            // 可见——真值站＝注册表跨层桥接＋依赖边追踪
+                            //（font-property-unit-cycles 65F 族挂账域）。
+                            // FIXME(k261+): 注册表桥接后按注册 em 值精确连边。
+                            if prop == "font-size" && !has_substitution_fn_call(v) && has_substitution_fn_call(&sub) {
+                                return false;
                             }
                         } else if crate::property::apply::apply_property_value(
                             &mut crate::property::ComputedStyle::default(),
@@ -4345,7 +4370,9 @@ impl StyleSystem {
                             iacvt_props.push(prop.clone());
                         } else if has_dashed_function_call(&sub)
                             || decl_value_has_random(&sub)
-                            || has_substitution_fn_call(&sub)
+                            // font-size 例外同预级联站（注册属性 font 相对单位
+                            // 环检测缺口——§2.7；保持 oracle 裁决路径）。
+                            || (has_substitution_fn_call(&sub) && prop != "font-size")
                             || nested_attr_resolvable
                             || is_css_wide_keyword_value(&sub)
                         {
