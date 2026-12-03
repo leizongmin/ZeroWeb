@@ -608,7 +608,12 @@
       if (foldedSum.kind === 'raw') return foldedSum;
       return foldedSum; // foldSum 已产出渲染好的 {kind:'calc', text:'calc(...)'}
     }
-    // min/max/clamp：逗号分隔参数表，全数值解（任一未解 → 保原串）。
+    // min/max/clamp：逗号分隔参数表，全数值解（任一未解 → 保原串）；bare none
+    // 实参恒等（css-values-4 §funcdef-clamp none 语义——min/max 忽略 none 实参、
+    // clamp 仅 MIN/MAX 位省界；VAL 位 none/-none/算术内 none 不在本臂折叠——
+    // decl 面已拒，保原串零漂移。K255 computed 折叠臂，与 Rust parse face/
+    // part11-computed _zwCCEval none 臂三站同源）。
+    // <https://drafts.csswg.org/css-values-4/#funcdef-clamp>
     var args = [foldSum(root)];
     while (peek() && peek().t === ',') {
       next();
@@ -620,20 +625,29 @@
     var vals = [];
     for (var ai = 0; ai < args.length; ai++) {
       if (args[ai].kind === 'invalid') return null;
+      if (args[ai].kind === 'calc' && /^calc\(none\)$/i.test(args[ai].text)) { vals.push(null); continue; } // K255 bare none 恒等参
       if (args[ai].kind !== 'num') return { kind: 'raw', text: s };
       vals.push(args[ai]);
     }
     if (fname === 'clamp') {
       // clamp(min, val, max) = max(min, min(val, max))；corpus 期望保 calc 包裹。
-      if (vals.length !== 3 || vals[0].u !== vals[1].u || vals[1].u !== vals[2].u) return { kind: 'raw', text: s };
-      return { kind: 'num', v: Math.max(vals[0].v, Math.min(vals[1].v, vals[2].v)), u: vals[0].u };
+      if (vals.length !== 3 || vals[1] == null) return { kind: 'raw', text: s };
+      if ((vals[0] != null && vals[0].u !== vals[1].u)
+        || (vals[2] != null && vals[1].u !== vals[2].u)) return { kind: 'raw', text: s };
+      return { kind: 'num',
+        v: Math.max(vals[0] != null ? vals[0].v : -Infinity,
+                    Math.min(vals[1].v, vals[2] != null ? vals[2].v : Infinity)),
+        u: vals[1].u };
     }
     if (vals.length < 1) return { kind: 'raw', text: s };
-    var bv = vals[0];
-    for (var bi = 1; bi < vals.length; bi++) {
+    var bv = null;
+    for (var bi = 0; bi < vals.length; bi++) {
+      if (vals[bi] == null) continue; // K255 none 恒等参——min/max 忽略
+      if (bv == null) { bv = vals[bi]; continue; }
       if (vals[bi].u !== bv.u) return { kind: 'raw', text: s };
       bv = { kind: 'num', v: fname === 'min' ? Math.min(bv.v, vals[bi].v) : Math.max(bv.v, vals[bi].v), u: bv.u };
     }
+    if (bv == null) return { kind: 'raw', text: s }; // 全 none 实参——无恒等解，保原串
     return bv;
   }
 

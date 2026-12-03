@@ -56,6 +56,15 @@ static KC5R115_FN_CSSOM_FACE: [u8; 24] = *b"ZW-KC5R115-FN-CSSOM-FACE";
 #[used]
 static KC5R116_MIXIN_DOCSHEET_FACE: [u8; 27] = *b"ZW-KC5R116-MX-DOCSHEET-FACE";
 
+/// k255 色函数 math 分量臂 face 指纹（css-values-4 §10.8 math 分量槽＋
+/// §comp-func clamp none 实参＋§percentage-value sign 内 % 拒；rgb 现代形
+/// 任意 math 函数／legacy 逗号形 calc( 包裹——shim k254 写门边界镜像；
+/// DCE 防剥同 k112 形——#[used] static 字节数组物化 bin 指纹，供 A/B 判代
+/// provenance 法证 strings 直证）。
+#[used]
+#[allow(dead_code)]
+static K255_COLOR_MATH_FACE: [u8; 27] = *b"ZW-K255-COLORMATH-RUST-FACE";
+
 pub mod ast;
 pub mod media_query;
 pub mod parser;

@@ -312,17 +312,21 @@ fn parse_rgb_function(value: &str) -> Option<ColorValue> {
     let inner_str = strip_css_comments(value.get(start + 1..end)?);
     let inner = inner_str.trim();
 
-    // 现代斜杠 alpha（仅无逗号时）；遗留逗号 alpha 在第 4 分量。
-    let (main, slash_alpha) = if inner.contains(',') {
+    // K255：legacy 判据改 depth-0 逗号（`rgb(clamp(10, 20, 30) 0 0)` math 函数
+    // 内逗号不构成逗号语法——naive contains(',') 会把现代 math 形误判 legacy）。
+    let legacy = top_level_byte_index(inner, b',').is_some();
+    // 现代斜杠 alpha（仅无 depth-0 逗号时；'/' 判别同样 depth 感知——
+    // `rgb(calc(10 / 2) 0 0)` calc 内除号不作 alpha 分隔）；遗留逗号 alpha 在第 4 分量。
+    let (main, slash_alpha) = if legacy {
         (inner, None)
     } else {
-        match inner.split_once('/') {
-            Some((m, a)) => (m.trim(), Some(a.trim())),
+        match top_level_byte_index(inner, b'/') {
+            Some(i) => (inner[..i].trim(), Some(inner[i + 1..].trim())),
             None => (inner, None),
         }
     };
 
-    let comps: Vec<&str> = if main.contains(',') {
+    let comps: Vec<&str> = if legacy {
         let parts: Vec<&str> = main.split(',').map(str::trim).collect();
         // R34xx：空分量（尾部/连续逗号）→ 无效（2d.fillStyle.parse.invalid.rgb-1：
         // 'rgb(255.0, 0, 0,)' 应被拒绝）。
@@ -338,18 +342,18 @@ fn parse_rgb_function(value: &str) -> Option<ColorValue> {
         }
         parts
     } else {
-        main.split_whitespace().collect()
+        split_top_level_ws(main)
     };
     if !(3..=4).contains(&comps.len()) {
         return None;
     }
-    if slash_alpha.is_none() && !main.contains(',') && comps.len() != 3 {
+    if slash_alpha.is_none() && !legacy && comps.len() != 3 {
         return None;
     }
 
-    let r = parse_rgb_component(comps[0])?;
-    let g = parse_rgb_component(comps[1])?;
-    let b = parse_rgb_component(comps[2])?;
+    let r = parse_rgb_component_token(comps[0], legacy)?;
+    let g = parse_rgb_component_token(comps[1], legacy)?;
+    let b = parse_rgb_component_token(comps[2], legacy)?;
     let a = if let Some(ap) = slash_alpha {
         parse_rgb_alpha(ap)?
     } else if comps.len() == 4 {
@@ -359,6 +363,62 @@ fn parse_rgb_function(value: &str) -> Option<ColorValue> {
     };
 
     Some(ColorValue::Rgba(r, g, b, a))
+}
+
+/// K255：rgb 分量 token 解析分派——函数形 token（含 '('）走 math 分量臂，其余
+/// plain 文法不变。legacy 逗号形只收 calc( 包裹（裸 math 函数拒——shim k254
+/// 写门 plain-math 臂 depth-0 逗号形返 undefined 的边界镜像，两通道同判）。
+/// math 臂求值/型别失败 → None 拒（不落 plain 臂——函数形文本 plain parse 必败，
+/// 等价语义）。
+/// <https://drafts.csswg.org/css-values-4/#funcdef-clamp>
+fn parse_rgb_component_token(s: &str, legacy: bool) -> Option<u8> {
+    if s.contains('(') {
+        if !legacy || s.starts_with("calc(") {
+            // % 型 math 分量按 % 分量域折 0-255（parse_color_component % 口径
+            // 同式）；<number> 型直接入 0-255 域。
+            let (v, is_pct) = parse_rgb_math_component(s)?;
+            return Some(if is_pct {
+                (v / 100.0 * 255.0).round().clamp(0.0, 255.0) as u8
+            } else {
+                v.round().clamp(0.0, 255.0) as u8
+            });
+        }
+        return None;
+    }
+    parse_rgb_component(s)
+}
+
+/// K255：math 函数分量求值（css-values-4 §10.8 数学函数可用于 <number>|
+/// <percentage> 分量槽）。返（值, 是否 % 型「百分点」值）：纯 <number> 型树
+/// 按 parse 期哨兵口径求值（16px/800×600 约定基准，k250/k253 同式）；纯 % 型
+/// 树（calc_expr_is_pct_dimension_only——%±%、%×标量、%/% 同型百分比运算基准
+/// 消去）合成 100 基准求百分点值。sign() 实参内 % 叶恒拒（§percentage-value：
+/// 百分比不可消解时整计算 invalid，percentage-without-context 语料钉面）。
+/// NaN 拒（CSS 数值须有限，R34xx NaN SyntaxError 同口径）；±∞ 沿既有分量
+/// 溢出钳制语义收 0-255（0-255 域折算后）。
+/// <https://drafts.csswg.org/css-values-4/#calc-context>
+fn parse_rgb_math_component(s: &str) -> Option<(f64, bool)> {
+    let expr = parse_math_function(s)?;
+    if calc_expr_has_pct_under_sign(&expr) {
+        return None;
+    }
+    match calc_expr_math_type(&expr) {
+        CalcMathType::Number => {
+            let v = eval_calc_with_default_font(&expr)?;
+            if v.is_nan() {
+                return None;
+            }
+            Some((v, false))
+        }
+        CalcMathType::LengthPercentage if calc_expr_is_pct_dimension_only(&expr) => {
+            let v = eval_calc(&expr, Some(100.0))?;
+            if v.is_nan() {
+                return None;
+            }
+            Some((v, true))
+        }
+        _ => None,
+    }
 }
 
 /// rgb 分量（0-255 或 0%-100%）；CSS Color 4 `none` → 0。
@@ -704,6 +764,33 @@ fn top_level_byte_index(s: &str, target: u8) -> Option<usize> {
         }
     }
     None
+}
+
+/// K255：depth-0 空白切分（现代色语法分量分隔——math 函数内空白不分隔，
+/// `rgb(clamp(10, 20, 30) 0 0)` 主分量带嵌套逗号空白完整成 token）。空段丢弃
+/// （连续空白同 split_whitespace 语义）。
+fn split_top_level_ws(s: &str) -> Vec<&str> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0usize;
+    for (i, &b) in bytes.iter().enumerate() {
+        match b {
+            b'(' | b'[' => depth += 1,
+            b')' | b']' => depth = (depth - 1).max(0),
+            _ if depth == 0 && (b == b' ' || b == b'\t' || b == b'\n' || b == b'\r' || b == 0x0C) => {
+                if start < i {
+                    out.push(&s[start..i]);
+                }
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    if start < bytes.len() {
+        out.push(&s[start..]);
+    }
+    out
 }
 
 /// 解析 `color-mix(in <space> [<method> hue], <c1> [<p1>], <c2> [<p2>])`（CSS Color 4）。
