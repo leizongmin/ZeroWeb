@@ -13722,50 +13722,9 @@
   // 无条件覆盖（R3256 注记——描述符/原型链口径随本对象整体生效）。
   globalThis.console = _zwConsoleNamespace;
 
-  // `new Audio([src])`（HTMLAudioElement 构造器，R2835）——音效/播客/通知音频构造高频（`new Audio(url).play()`）。
-  // 返 createElement('audio') proxy（镜像 Image R2834），设 src；**无 new 调用抛 TypeError**
-  //（spec WebIDL constructor 语义——WPT the-audio-element/audio_constructor 断言面）；设
-  // preload='auto'（spec「The Audio() constructor must set the preload attribute to auto」）。
-  // headless 无音频设备——play/pause/load 语义桩见 part03 媒体方法段。`instanceof
-  // Audio`=false（shim 返 Proxy，同 Image/Option 谱，documented）。
-  // https://html.spec.whatwg.org/multipage/media.html#dom-audio
-  function Audio(src) {
-    if (!new.target && (!this || this.constructor !== Audio)) {
-      throw new globalThis.TypeError("Failed to construct 'Audio': Please use the 'new' operator, this DOM object constructor cannot be called as a function.");
-    }
-    var el = globalThis.document.createElement('audio');
-    try { el.setAttribute('preload', 'auto'); } catch (_eAP) {}
-    if (src !== undefined && src !== null) { try { el.setAttribute('src', String(src)); } catch (_e) {} }
-    else if (src === null) { try { el.setAttribute('src', 'null'); } catch (_eAS) {} }
-    return el;
-  }
-  globalThis.Audio = globalThis.Audio || Audio;
-
-  // `new Option(text, value, defaultSelected, selected)`（HTMLOptionElement 构造器，R2832）——动态选项
-  // 创建（`select.add(new Option('Apple','a'))` 动态下拉填充高频）。返 createElement('option') proxy，
-  // 设 text/value/selected；允许 new 与无 new（返值覆盖 this）。shim 元素为 Proxy 非 ctor 实例，故
-  // `instanceof Option` 不成立（documented；返回的 proxy 经 tagName='OPTION' + option.text 等可识别）。
-  // R3909（HTML §4.10.9 the-option-element 构造步）：
-  // ① selected 内容属性**只**随 defaultSelected 参（旧 `defaultSelected || selected` 把
-  //    第 4 参也反射成属性——「incongruous with defaultSelected」「does not set dirtiness」
-  //    hasAttribute(selected) 期望 false 断言面）；
-  // ② 构造尾落**显式初始 selectedness**（`_optSelectedClean`，dirtiness false）——≤3 参
-  //    恒 false（spec 注：三参以下覆盖初始 selectedness，即使第三参 true——「defaultSelected
-  //    only」selected 期望 false，属性存在但 selectedness 不跟随解析默认层）、第 4 参取其
-  //    真值（R3908b 读序 dirty → clean → 属性，clean 层见 part01/part03）。
-  function Option(text, value, defaultSelected, selected) {
-    var el = globalThis.document.createElement('option');
-    if (text !== undefined) { try { el.textContent = String(text); } catch (_e) {} }
-    if (value !== undefined) { try { el.setAttribute('value', String(value)); } catch (_e) {} }
-    if (defaultSelected) { try { el.setAttribute('selected', ''); } catch (_e2) {} }
-    try {
-      var _ocKey9 = (el.__zwHandle != null) ? ('@' + el.__zwHandle) : el.__zwSelector;
-      _optSelectedClean[_ocKey9] = (arguments.length >= 4) ? !!selected : false;
-    } catch (_e3) {}
-    return el;
-  }
-  globalThis.Option = globalThis.Option || Option;
-
+  // 刀155：Audio/Option 具名构造器迁 part03 class 置换块（named ctor facets——s294
+  // Image 同配方：global {w:true,e:false,c:true}＋prototype 锁形同一＋length 0＋无 new
+  // TypeError；工厂体逐字承 R2835/R2832/R3909 不变）。
   // `Storage` 接口对象（R4875）——HTML Web Storage 规范要求全局暴露 Storage 构造器；
   // 站点脚本以 `Storage` 标识符作为 DI token / `instanceof Storage` / Storage.prototype
   // 方法补丁引用（缺失时类定义期 ReferenceError 中止整段脚本，baidu aas.js 判例）。

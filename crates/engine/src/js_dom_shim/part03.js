@@ -11608,6 +11608,36 @@
       _znMediaWrapped.prototype = _znMediaProto;
       try { Object.setPrototypeOf(_znMediaWrapped, _znMediaCtor); } catch (_eMst) {}
       globalThis[_zn] = _znMediaWrapped;
+      // 刀155（wptfyi-html 具名构造器 facets 簇）：Audio named ctor 结构对齐（s294
+      // Image 同配方）。part02 函数声明裸赋值旧形三红面：global 属性 e:true、
+      // Audio.prototype 与接口原型非同一且非锁形（普通函数 prototype 槽不可
+      // defineProperty 改形）、length 1（src 全 optional→min length 0）。class 构造器
+      // .prototype 天生锁形 {w:false,e:false,c:false}＋无 new 原生 TypeError（WebIDL
+      // named ctor 步「If NewTarget is undefined, throw a TypeError」）——工厂体逐字承
+      // R2835（preload='auto'＋src 反射，含 null→'null' 面）。置换在包装 fn 定型
+      // （prototype 槽＋global 赋值）之后同迭代收口：接口对象 .prototype 整体置换
+      // （原生槽可写）＋类原型链承接 HTMLMediaElement.prototype（R4004 同形）＋类原
+      // 型 constructor 改指包装 fn（R290 幂等跳过已 own——指接口对象本体满足
+      // proto.constructor === interface object 断言）＋global {w:true,e:false,c:true}
+      // ＋length 0 defineProperty（class 原生 length 1 覆形）。
+      // https://html.spec.whatwg.org/multipage/media.html#dom-audio
+      // https://webidl.spec.whatwg.org/#named-constructor
+      if (_zn === 'HTMLAudioElement' && globalThis.HTMLMediaElement) {
+        var _zwAudioNamed = class Audio {
+          constructor(src) {
+            var el = globalThis.document.createElement('audio');
+            try { el.setAttribute('preload', 'auto'); } catch (_eAP) {}
+            if (src !== undefined && src !== null) { try { el.setAttribute('src', String(src)); } catch (_e) {} }
+            else if (src === null) { try { el.setAttribute('src', 'null'); } catch (_eAS) {} }
+            return el;
+          }
+        };
+        try { Object.setPrototypeOf(_zwAudioNamed.prototype, globalThis.HTMLMediaElement.prototype); } catch (_eK155ap) {}
+        try { globalThis[_zn].prototype = _zwAudioNamed.prototype; } catch (_eK155as) {}
+        try { _zwAudioNamed.prototype.constructor = globalThis[_zn]; } catch (_eK155ac) {}
+        try { Object.defineProperty(globalThis, 'Audio', { value: _zwAudioNamed, writable: true, enumerable: false, configurable: true }); } catch (_eK155ag) {}
+        try { Object.defineProperty(_zwAudioNamed, 'length', { value: 0, writable: false, enumerable: false, configurable: true }); } catch (_eK155al) {}
+      }
     } else if (_zn === 'HTMLTrackElement') {
       // 刀113：part01b 媒体族早建占位（NONE/LOADING/LOADED/ERROR 常量章＋Illegal
       // constructor）函数声明自带 .prototype（原生原型 Object.prototype）——上方
@@ -11790,7 +11820,46 @@
     try { Object.setPrototypeOf(_zwImageNamed.prototype, globalThis.HTMLElement.prototype); } catch (_e294ip) {}
     try { _zwImageNamed.prototype.constructor = globalThis.HTMLImageElement; } catch (_e294ic) {}
     try { globalThis.HTMLImageElement.prototype = _zwImageNamed.prototype; } catch (_e294is) {}
-    globalThis.Image = _zwImageNamed;
+    // 刀155：Image named ctor 余二红面——global 属性 enumerable false（WebIDL 属性形
+    // {w:true,e:false,c:true}，裸赋值 e:true 红 assert_false(desc.enumerable)）＋
+    // length 0（width/height 全 optional→minOverloadLength 0；class 原生 length 2 需
+    // defineProperty 覆形）。
+    try { Object.defineProperty(globalThis, 'Image', { value: _zwImageNamed, writable: true, enumerable: false, configurable: true }); } catch (_eK155ig) {}
+    try { Object.defineProperty(_zwImageNamed, 'length', { value: 0, writable: false, enumerable: false, configurable: true }); } catch (_eK155il) {}
+  })();
+  // 刀155：Option 具名构造器结构对齐（s294 Image 同配方）。part02 函数声明裸赋值旧
+  // 形四红面：global 属性 e:true、Option.prototype 与接口原型非同一且非锁形、
+  // length 4（四参全 optional→min length 0）、无 new 可调（WebIDL named ctor 不可
+  // 调用——class 原生 TypeError 收紧，spec「If NewTarget is undefined, throw a
+  // TypeError」）。工厂体逐字承 R2832/R3909：text/value/defaultSelected 反射＋构造尾
+  // 显式初始 selectedness（`_optSelectedClean` 落位 dirtiness false——selected 内容
+  // 属性只随 defaultSelected 参，≤3 参恒 false、第 4 参取真值，R3908b 读序
+  // dirty→clean→属性；part01 闭包直引，同 wrapper 作用域）。置换点在 loop/R290 之后：
+  // R290 先在旧 loop 原型补 constructor，置换后类原型自装 own 指接口对象同语义；
+  // HTMLOptionElement 为 loop 建链 stub 无包装层，prototype 槽原生可写。链修复：
+  // → HTMLElement.prototype（R4004 同形）。
+  // https://html.spec.whatwg.org/multipage/form-elements.html#the-option-element
+  // https://webidl.spec.whatwg.org/#named-constructor
+  (function () {
+    if (!globalThis.HTMLOptionElement || !globalThis.HTMLElement) return;
+    var _zwOptionNamed = class Option {
+      constructor(text, value, defaultSelected, selected) {
+        var el = globalThis.document.createElement('option');
+        if (text !== undefined) { try { el.textContent = String(text); } catch (_e) {} }
+        if (value !== undefined) { try { el.setAttribute('value', String(value)); } catch (_e2) {} }
+        if (defaultSelected) { try { el.setAttribute('selected', ''); } catch (_e3) {} }
+        try {
+          var _ocKey9 = (el.__zwHandle != null) ? ('@' + el.__zwHandle) : el.__zwSelector;
+          _optSelectedClean[_ocKey9] = (arguments.length >= 4) ? !!selected : false;
+        } catch (_e4) {}
+        return el;
+      }
+    };
+    try { Object.setPrototypeOf(_zwOptionNamed.prototype, globalThis.HTMLElement.prototype); } catch (_eK155op) {}
+    try { _zwOptionNamed.prototype.constructor = globalThis.HTMLOptionElement; } catch (_eK155oc) {}
+    try { globalThis.HTMLOptionElement.prototype = _zwOptionNamed.prototype; } catch (_eK155os) {}
+    try { Object.defineProperty(globalThis, 'Option', { value: _zwOptionNamed, writable: true, enumerable: false, configurable: true }); } catch (_eK155og) {}
+    try { Object.defineProperty(_zwOptionNamed, 'length', { value: 0, writable: false, enumerable: false, configurable: true }); } catch (_eK155ol) {}
   })();
   // R5238（html-semantics M2 切片 36）：HTMLDialogElement.prototype.requestClose——
   // plain 世界供给（_zwMEl 产物原型链 R125 已接本 prototype，detached/XML doc 的

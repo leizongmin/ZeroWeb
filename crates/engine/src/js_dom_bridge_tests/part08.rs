@@ -2257,11 +2257,16 @@ fn test_option_constructor_and_select_add_r2832() {
         "option.label 有属性用 label"
     );
 
-    // new Option 无 new 调用亦可（返 proxy）。
-    assert_eq!(
-        sandbox.execute("String(Option('X','x').tagName)").unwrap().value,
-        "OPTION",
-        "Option() 无 new 亦返 OPTION proxy"
+    // new Option 无 new 调用抛 TypeError（刀155 具名构造器收紧——WebIDL named ctor
+    // 步「If NewTarget is undefined, throw a TypeError」，class 原生错误；WPT named
+    // constructor without 'new' 断言面同型）。
+    assert!(
+        sandbox
+            .execute("String(Option('X','x').tagName)")
+            .unwrap_err()
+            .to_string()
+            .contains("TypeError"),
+        "Option() 无 new 抛 TypeError（named ctor 不可调用）"
     );
 
     // handle-based option 的 .selected 读：4th 参数 selected=true → 设 selected 属性 → .selected=true
