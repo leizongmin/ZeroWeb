@@ -11608,6 +11608,14 @@
       _znMediaWrapped.prototype = _znMediaProto;
       try { Object.setPrototypeOf(_znMediaWrapped, _znMediaCtor); } catch (_eMst) {}
       globalThis[_zn] = _znMediaWrapped;
+      // 刀156（wptfyi-html interface object name 2F）：包装 fn 是匿名函数表达式，
+      // `.name` 为空串——idlharness「interface object name」断言
+      // `HTMLAudioElement.name === 'HTMLAudioElement'` 红（上方 if 分支的建链 ctor
+      // 经 `new Function('return function ' + _zn + ...)` 命名，无此面）。WebIDL 接口
+      // 对象 name 属性标准函数形 {w:false,e:false,c:true}，defineProperty 覆形为
+      // 接口名（_zn 按迭代捕获，仅 Audio/Video 两臂生效）。
+      // https://webidl.spec.whatwg.org/#es-interface
+      try { Object.defineProperty(_znMediaWrapped, 'name', { value: _zn, writable: false, enumerable: false, configurable: true }); } catch (_eK156N) {}
       // 刀155（wptfyi-html 具名构造器 facets 簇）：Audio named ctor 结构对齐（s294
       // Image 同配方）。part02 函数声明裸赋值旧形三红面：global 属性 e:true、
       // Audio.prototype 与接口原型非同一且非锁形（普通函数 prototype 槽不可
