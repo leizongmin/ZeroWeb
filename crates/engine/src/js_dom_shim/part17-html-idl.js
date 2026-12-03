@@ -5,6 +5,10 @@
 // 4=static op (挂接口对象而非原型), 8/16/32/64=attr 缺席供给缺省类别(string/boolean/number/null-ok).
 // Mixins merged per `X includes Y` (GlobalEventHandlers/ElementContentEditable/WindowEventHandlers etc.).
 var _k122HtmlIdl = {
+// k140（刀140，2026-12-03）：partial interface Document 22 attr＋12 op（open 双
+// overload 一 own 名；parseHTML/parseHTMLUnsafe static 留 part13 供给点修——挂载机
+// 既有面跳过臂够不到）。
+Document:[["body",1,0,64],["cookie",1,0,8],["currentScript",2,0,64],["defaultView",2,0,64],["designMode",1,0,8],["dir",1,0,8],["domain",1,0,8],["embeds",2,0,0],["forms",2,0,0],["head",2,0,64],["hidden",2,0,16],["images",2,0,0],["lastModified",2,0,8],["links",2,0,0],["onreadystatechange",1,0,65],["onvisibilitychange",1,0,64],["plugins",2,0,0],["readyState",2,0,8],["referrer",2,0,8],["scripts",2,0,0],["title",1,0,8],["visibilityState",2,0,8],["close",0,0,0],["execCommand",0,1,0],["getElementsByName",0,1,0],["hasFocus",0,0,0],["open",0,0,0],["queryCommandEnabled",0,1,0],["queryCommandIndeterm",0,1,0],["queryCommandState",0,1,0],["queryCommandSupported",0,1,0],["queryCommandValue",0,1,0],["write",0,0,0],["writeln",0,0,0]],
 HTMLAllCollection:[["length",2,0,32],["namedItem",0,1,0],["item",0,0,0]],
 HTMLAnchorElement:[["download",1,0,8],["ping",1,0,8],["rel",1,0,8],["relList",2,0,0],["text",1,0,8],["referrerPolicy",1,0,8],["coords",1,0,8],["charset",1,0,8],["name",1,0,8],["rev",1,0,8],["shape",1,0,8],["origin",2,0,8],["protocol",1,0,8],["username",1,0,8],["password",1,0,8],["host",1,0,8],["hostname",1,0,8],["port",1,0,8],["pathname",1,0,8],["search",1,0,8],["hash",1,0,8],["hreflang",1,0,8],["type",1,0,8],["href",1,0,8],["target",1,0,8]],
 HTMLAreaElement:[["alt",1,0,8],["coords",1,0,8],["shape",1,0,8],["download",1,0,8],["ping",1,0,8],["rel",1,0,8],["relList",2,0,0],["referrerPolicy",1,0,8],["noHref",1,0,16],["origin",2,0,8],["protocol",1,0,8],["username",1,0,8],["password",1,0,8],["host",1,0,8],["hostname",1,0,8],["port",1,0,8],["pathname",1,0,8],["search",1,0,8],["hash",1,0,8],["hreflang",1,0,8],["type",1,0,8],["href",1,0,8],["target",1,0,8]],
@@ -83,6 +87,7 @@ HTMLVideoElement:[["width",1,0,32],["height",1,0,32],["videoWidth",2,0,32],["vid
 };
 // WebIDL 父接口链（接口对象 [[Prototype]] 断言面）。
 var _k122HtmlIdlParent = {
+Document:"Node",
 HTMLAnchorElement:"HTMLElement",
 HTMLAreaElement:"HTMLElement",
 HTMLAudioElement:"HTMLMediaElement",
@@ -448,5 +453,51 @@ HTMLVideoElement:"HTMLMediaElement",
         })(members[j][0], members[j][1], members[j][2], members[j][3]);
       }
     })(_k122Names[_k122i2]);
+  }
+})();
+
+// ── k140（刀140，2026-12-03）：Document 接口面补形尾块 ──
+// k122 路由臂对 6 集合 attr（embeds/forms/images/links/plugins/scripts）缺省
+// undefined——assert_type_is 接口型走 `value instanceof self.HTMLCollection`
+//（idlharness 1134 臂）须真集合实例。本块于 k122 挂载后覆写 6 accessor 为空
+// 集合缺省（原型直接 HTMLCollection.prototype 本体＝R120 形——length/item/
+// namedItem 走接口原型，'[object HTMLCollection]' class string）。主 document
+// proxy trap／detached 工厂 own 面先行遮本 accessor，覆写只达真缺席域。
+// 另补 Document.prototype.constructor own（spec {w:true,e:false,c:true}——
+// static too-few 断言 obj.constructor[name]（idlharness 2990）经此解析到
+// Document.parseHTML/parseHTMLUnsafe；此前 Document.prototype 无 constructor
+// own，new Document() 实例 constructor 经链落到上游接口）。
+// https://html.spec.whatwg.org/multipage/dom.html#the-document-interface
+(function () {
+  var _D = globalThis.Document;
+  if (!_D || !_D.prototype) return;
+  var _P = _D.prototype;
+  try {
+    Object.defineProperty(_P, 'constructor',
+      { value: _D, writable: true, enumerable: false, configurable: true });
+  } catch (_eK140C) {}
+  var _hp = (globalThis.HTMLCollection && globalThis.HTMLCollection.prototype)
+    ? globalThis.HTMLCollection.prototype : Object.prototype;
+  function _k140EmptyHC() {
+    var c = Object.create(_hp);
+    try {
+      Object.defineProperty(c, '__zwHC',
+        { value: function () { return []; }, writable: true, enumerable: false, configurable: true });
+    } catch (_eK140HC) {}
+    return c;
+  }
+  var _k140Cols = ['embeds', 'forms', 'images', 'links', 'plugins', 'scripts'];
+  for (var _k140i = 0; _k140i < _k140Cols.length; _k140i++) {
+    (function (nm) {
+      try {
+        var _k140g = function () {
+          if (!(this instanceof globalThis.Document)) throw new TypeError('Illegal invocation');
+          return _k140EmptyHC();
+        };
+        try { Object.defineProperty(_k140g, 'name', { value: 'get ' + nm, configurable: true }); } catch (_eK140N) {}
+        Object.defineProperty(_P, nm,
+          { get: _k140g, set: undefined, enumerable: true, configurable: true });
+      } catch (_eK140Col) {}
+    })(_k140Cols[_k140i]);
   }
 })();

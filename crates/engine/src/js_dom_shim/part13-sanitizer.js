@@ -1496,9 +1496,19 @@
       // 静态成员（partial interface Document { static ... }——首轮探针挂
       // prototype 致 "Document.parseHTML is not a function"，改挂接口对象）。
       if (!globalThis.Document.parseHTML) {
+        // 刀140：static op spec 形（idlharness do_member_operation_asserts 2346-2394——
+        // own data {w:true,e:true,c:true}＋length 1（minOverloadLength）＋'parseHTML'
+        // 名牌；too-few 2990/3000 经 obj.constructor[name] 解析后 0 参调用须 throw
+        // TypeError。options 改走尾参 arguments[1]——sanitizer 臂入参语义零变）。
+        var _zw140Ph = function (html) {
+          if (html === undefined) {
+            throw new TypeError("Failed to execute 'parseHTML' on 'Document': 1 argument required, but only 0 present.");
+          }
+          return _zwSanParseHtmlImpl(html, arguments[1], true);
+        };
+        try { Object.defineProperty(_zw140Ph, 'name', { value: 'parseHTML', configurable: true }); } catch (_e140PhN) {}
         Object.defineProperty(globalThis.Document, 'parseHTML', {
-          value: function (html, options) { return _zwSanParseHtmlImpl(html, options, true); },
-          writable: true, enumerable: false, configurable: true
+          value: _zw140Ph, writable: true, enumerable: true, configurable: true
         });
       }
       // parseHTMLUnsafe（part03 s180 已有单参实现）：包装两参形——sanitizer
@@ -1506,7 +1516,13 @@
       //（unsafe 面＝仅用户配置，无安全基线）。
       if (!globalThis.Document.__zwSanUnsafeWrapped && typeof globalThis.Document.parseHTMLUnsafe === 'function') {
         var _zwSanLegacyUnsafe = globalThis.Document.parseHTMLUnsafe;
-        globalThis.Document.parseHTMLUnsafe = function (html, options) {
+        globalThis.Document.parseHTMLUnsafe = function (html) {
+          // 刀140：length 钉 1（minOverloadLength，idlharness 2370-2373）＋0 参
+          // too-few throw（2990/3000）；options 尾参 arguments[1] 透传，语义零变。
+          if (html === undefined) {
+            throw new TypeError("Failed to execute 'parseHTMLUnsafe' on 'Document': 1 argument required, but only 0 present.");
+          }
+          var options = arguments[1];
           // 刀⑩：enforced 时 default policy createParserOptions 链（caller 无
           // options 传 {}——parsehtmlunsafe 语料「can inject a sanitizer config」
           // 无第二参脸；返回值校验 TypeError；TrustedParserOptions 印直通）。
@@ -1519,6 +1535,7 @@
           if (s === undefined || s === null) return _zwSanLegacyUnsafe(html);
           return _zwSanParseHtmlImpl(html, options, false);
         };
+        try { Object.defineProperty(globalThis.Document.parseHTMLUnsafe, 'name', { value: 'parseHTMLUnsafe', configurable: true }); } catch (_e140UnN) {}
         try { globalThis.Document.__zwSanUnsafeWrapped = true; } catch (_eWrap) {}
       }
     }

@@ -3588,7 +3588,17 @@
     try {
       Object.defineProperty(doc, 'defaultView', {
         configurable: true,
-        get: function () { return _r115WinRef; }
+        // 刀140：lazy 接 Window.prototype（k139 frames 同款——idlharness
+        // assert_type_is 1134 臂 `defaultView instanceof self.Window`；页内
+        // `typedef Window WindowProxy` 归一。win own 集零变，枚举/索引语义零扰）。
+        get: function () {
+          var w = _r115WinRef;
+          if (w && typeof globalThis.Window === 'function'
+              && !(w instanceof globalThis.Window)) {
+            try { Object.setPrototypeOf(w, globalThis.Window.prototype); } catch (_e140DV) {}
+          }
+          return w;
+        }
       });
     } catch (_eDV) { doc.defaultView = null; }
     doc.createElement = function (tag, options) {
@@ -3640,6 +3650,12 @@
     var _zwCdDps = 'p'; // defaultParagraphSeparator per-doc 状态（spec 初始 'p'）
     var _zwCdSwc = false; // styleWithCSS/usecss per-doc 状态
     doc.execCommand = function (commandId /*, showUI, value*/) {
+      // 刀140：required 实参 arity 门（idlharness too-few 2969-3007——0 参调用须
+      // throw TypeError 先于业务面；真调用集 defaultParagraphSeparator/createLink
+      // 传实参零扰）。
+      if (commandId === undefined) {
+        throw new TypeError("Failed to execute 'execCommand' on 'Document': 1 argument required, but only 0 present.");
+      }
       var cmd = String(commandId == null ? '' : commandId).toLowerCase();
       var sel = null;
       try { sel = doc.getSelection(); } catch (_eCdSel) { sel = null; }

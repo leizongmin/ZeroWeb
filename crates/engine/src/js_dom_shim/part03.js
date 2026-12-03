@@ -2880,6 +2880,12 @@
     // Document.prototype.contentType 真 getter 读槽（part16-interface-proto 尾块）。
     // 消费面（_isHtmlDoc 族 typeof 读）语义不变：undefined → 'text/html' 缺省真值面。
     d.__zwContentType = 'application/xml';
+    // 刀140（wptfyi-html）：R128 constructor getter 的 XML 分支例外印章——`new Document()`
+    // 是 XML 型但接口仍 Document（spec https://html.spec.whatwg.org/multipage/dombinding.html
+    // ＃new-document：constructor 为 Document；idlharness too-few static 断言沿
+    // `obj.constructor.parseHTML` own 检查，XMLDocument 接口对象无静态成员即红）。
+    // underscore 槽同 `__zwContentType` 走 mask 快照排除（assert_inherits own 面）。
+    d.__zwCtorDocument = true;
     d._docNS = null;
     // M2-S1：共享身份的 location own accessor 覆盖 detached 模板的 per-instance 闭包 getter
     //（dedup 断言 desc1.get === desc2.get + typeof desc.set === 'function'——旧模板无 setter）。
@@ -35146,7 +35152,13 @@ return e;
       // 插入本体 no-op 返 false（part06 DC-4 exec3 未知/无动作命令返 false
       // 同口径）。replay 窗豁免同 part04:12762。
       // https://w3c.github.io/webappsec-trusted-types/dist/spec/#enforcement-in-documents
+      // 刀140（wptfyi-html）：arity 门——idlharness too-few 断言 0 参调用须 throw
+      // TypeError（idlharness.js 3000 throwOrReject；detached 工厂产品 get 转发解析
+      // 到本 literal 版，part05/part13 同款门）。
       execCommand: function (commandId /*, showUI, value */) {
+        if (commandId === undefined) {
+          throw new TypeError("Failed to execute 'execCommand' on 'Document': 1 argument required, but only 0 present.");
+        }
         var cmd = String(commandId == null ? '' : commandId).toLowerCase();
         if (cmd !== 'inserthtml') return false;
         if (typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()
@@ -36161,6 +36173,9 @@ return e;
     try {
       Object.defineProperty(doc, 'constructor', {
         get: function () {
+          // 刀140：`new Document()` 印章短路（XML 型但接口对象仍 Document——
+          // too-few static 沿 obj.constructor 查 parseHTML own）。
+          if (doc.__zwCtorDocument) return globalThis.Document;
           var _isHtml = typeof doc.contentType === 'string' && doc.contentType.indexOf('html') >= 0;
           return _isHtml ? globalThis.Document : globalThis.XMLDocument;
         },
