@@ -23444,6 +23444,31 @@
   Object.defineProperty(Window.prototype, Symbol.toStringTag,
     { value: 'Window', writable: false, enumerable: false, configurable: true });
   Object.setPrototypeOf(Window.prototype, _zwNPONamed);
+  // 刀149：Window.prototype 不可变原型 exotic 面（WebIDL [Global] 接口原型对象
+  // immutable prototype exotic object——[[SetPrototypeOf]] 同值返 true、异值恒返
+  // false：Object.setPrototypeOf 抛 TypeError、__proto__ setter 抛、
+  // Reflect.setPrototypeOf 返 false）。plain object 无 [[SetPrototypeOf]] 内部
+  // 方法 JS 可见扩展点（ES OrdinarySetPrototypeOf 无钩子），以**透明转发
+  // Proxy** 承载：仅 getPrototypeOf/setPrototypeOf 两 trap 恒等转发（其余默认
+  // trap 全转发——转发型 trap 不触 V8 invariant：getPrototypeOf 对可扩展目标
+  // 自由返回；defineProperty/gOPD/ownKeys 保真不撒谎）。替换点在 NPO 接线后、
+  // prototype 槽冻结前（槽 desc 默认 {w:true,e:false,c:false}——仅改 value 合法；
+  // 下方 writable:false 冻结保留 Proxy 值）。全局命名属性链（globalThis 接线
+  // 23528 位、k139 frames/defaultView 惰性接 proto）走同一 Proxy 引用，恒等
+  // 断言（Object.getPrototypeOf(window) === Window.prototype）双侧同引成立。
+  // WPT idlharness.test_immutable_prototype（include=(Document|Window) 页
+  // interface prototype object 3F）。global platform object（window 即 V8 真全局
+  // ——Chrome ObjectTemplate::SetImmutableProto 模板臂）挂引擎域另案：ZeroWeb
+  // 全局 [[Prototype]] 由 shim setPrototypeOf 接线 NPO 链（23528 探针门），模板
+  // 不可变原型与该接线互斥，须模板-收养协同设计，另刀评估。
+  // https://webidl.spec.whatwg.org/#interface-prototype-object
+  var _k149WinRealProto = Window.prototype;
+  Object.defineProperty(Window, 'prototype', {
+    value: new Proxy(_k149WinRealProto, {
+      getPrototypeOf: function (_t149) { return Reflect.getPrototypeOf(_t149); },
+      setPrototypeOf: function (_t149, V149) { return V149 === Reflect.getPrototypeOf(_t149); },
+    }),
+  });
   try {
     Object.setPrototypeOf(Window, globalThis.EventTarget);
   } catch (_eK139wo) {}
@@ -24663,6 +24688,22 @@
             { value: 'DedicatedWorkerGlobalScope', configurable: true });
         }
       } catch (_eK135Dgs) {}
+      // 刀149：DWGS [Global] 接口原型同 Window.prototype 不可变原型 exotic 面
+      //（透明转发 Proxy，仅 getPrototypeOf/setPrototypeOf 两 trap——同值 true、
+      // 异值 false；其余默认 trap 全转发保真）。替换点在 prototype 槽冻结（下方
+      // writable:false）前：槽 desc 此刻为赋值形默认 {w:true,e:false,c:false}，
+      // 仅改 value 合法。wctx 接线（下方 setPrototypeOf(wctx, DWGS.prototype)）与
+      // 下方 k132 幂等补块（读槽 gOPD——值已非 writable 跳过）走同一 Proxy 引用。
+      // WPT idlharness.any.worker.js interface prototype object 3F；global
+      // platform object（self＝wctx 影子全局，JS 域 plain object）挂引擎域另案。
+      // https://webidl.spec.whatwg.org/#interface-prototype-object
+      var _k149DgsRealProto = globalThis.DedicatedWorkerGlobalScope.prototype;
+      Object.defineProperty(globalThis.DedicatedWorkerGlobalScope, 'prototype', {
+        value: new Proxy(_k149DgsRealProto, {
+          getPrototypeOf: function (_t149) { return Reflect.getPrototypeOf(_t149); },
+          setPrototypeOf: function (_t149, V149) { return V149 === Reflect.getPrototypeOf(_t149); },
+        }),
+      });
       Object.setPrototypeOf(globalThis.DedicatedWorkerGlobalScope, globalThis.WorkerGlobalScope);
       Object.defineProperty(globalThis.DedicatedWorkerGlobalScope, 'prototype',
         { writable: false, enumerable: false, configurable: false });
