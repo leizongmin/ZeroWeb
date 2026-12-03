@@ -12545,7 +12545,10 @@
             var transferred = [];
             var portIds = messageWire.transferredPortIds || [];
             for (var p = 0; p < portIds.length; p++) {
-              var port = new globalThis.MessagePort();
+              // k136：MessagePort 非构造（part18 _k129NoNew 页 new 恒抛）——SW 内部分配
+              // 走 _k130OrigCtor 登记表旁路（k130 原 ctor；注册前回落全局槽）。
+              var _k136Pctor = (globalThis._k130OrigCtor && globalThis._k130OrigCtor.MessagePort) || globalThis.MessagePort;
+              var port = new _k136Pctor();
               port._zwSwPortId = Number(portIds[p]);
               port._zwSwWorker = worker;
               _swPorts[String(port._zwSwPortId)] = port;

@@ -401,7 +401,12 @@ var _k123IdlTargets = [
   var _k129NoNew = {
     HTMLUnknownElement: 1, HTMLFormControlsCollection: 1,
     RadioNodeList: 1, CanvasGradient: 1, CanvasPattern: 1,
-    BeforeUnloadEvent: 1, PluginArray: 1, MimeTypeArray: 1, Plugin: 1
+    BeforeUnloadEvent: 1, PluginArray: 1, MimeTypeArray: 1, Plugin: 1,
+    // k136：MessagePort 非构造收回（spec——端口仅 MessageChannel/SW 内部供给）。
+    // k130 让价翻案：内部分配全在 wrap 外——part05 中继/通道 ctor 闭包本名
+    // （new MessagePort() 解析闭包绑定不落全局 wrapper）＋part02 SW 路
+    // _k130OrigCtor 旁路；页 new 恒抛＝idlharness existence new-throw 断言翻绿。
+    MessagePort: 1
   };
 
   function _k129WrapHost(iName, cur) {

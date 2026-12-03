@@ -25814,16 +25814,27 @@
 
   // MessageEvent——message 事件（Window.postMessage / MessagePort / BroadcastChannel 派发）。extends
   // Event（R2779），加 data/origin/source/ports。复用 _makeEvent 造数据对象 + 置 [[Prototype]]。
+  // k136（webmessaging IDL 形面）：五 readonly attr 从 own 物化降级内部槽 `_zwMe*`＋原型
+  // accessor（k81 Event 同型——idlharness assert_inherits 禁 own、interface: attribute 断言
+  // 要求原型 accessor 形＋get wrong-this 恒抛＋'get X' 名牌＋readonly 无 set）。
+  // https://html.spec.whatwg.org/multipage/web-messaging.html#the-messageevent-interface
   function MessageEvent(type, options) {
     var ev = _makeEvent(type, options);
     Object.setPrototypeOf(ev, MessageEvent.prototype);
     // workers-compat M2（DC-3）：`postMessage(undefined)` 的 e.data === undefined 面——
     // data 键存在性判定（`!== undefined` 会把序列化后的 undefined 误落 null 默认）。
-    ev.data = options && 'data' in options ? options.data : null;
-    ev.origin = (options && options.origin) || '';
-    ev.lastEventId = (options && options.lastEventId) || '';
-    ev.source = (options && options.source) || null;
-    ev.ports = Object.freeze(options && options.ports ? Array.prototype.slice.call(options.ports) : []); // spec frozen array（ports_readonly_array 钉 push 抛）
+    var _meData = options && 'data' in options ? options.data : null;
+    var _meSlots = {
+      _zwMeData: _meData,
+      _zwMeOrigin: (options && options.origin) || '',
+      _zwMeLastEventId: (options && options.lastEventId) || '',
+      _zwMeSource: (options && options.source) || null,
+      // spec frozen array（ports_readonly_array 钉 push 抛）
+      _zwMePorts: Object.freeze(options && options.ports ? Array.prototype.slice.call(options.ports) : []),
+    };
+    for (var _meKey in _meSlots) {
+      Object.defineProperty(ev, _meKey, { value: _meSlots[_meKey], writable: true, enumerable: false, configurable: true });
+    }
     return ev;
   }
   MessageEvent.prototype = Object.create(Event.prototype);
@@ -25831,6 +25842,46 @@
   // R5000 片 d 同款：原型 toStringTag（assert_class_string 的 [object MessageEvent] 面——
   // postMessage_event_properties / DedicatedWorkerGlobalScope/postMessage/message-event）。
   try { if (typeof Symbol === 'function' && Symbol.toStringTag) Object.defineProperty(MessageEvent.prototype, Symbol.toStringTag, { value: 'MessageEvent', configurable: true }); } catch (_e5000me) {}
+  // k136：五 readonly attr 原型 accessor（品牌门＋槽读＋'get X' 名牌＋length 0＋
+  // readonly 无 set——idlharness do_interface_attribute_asserts 断言面）。
+  var _zwK136MeAttrs = ['data', 'origin', 'lastEventId', 'source', 'ports'];
+  for (var _zwK136Mi = 0; _zwK136Mi < _zwK136MeAttrs.length; _zwK136Mi++) {
+    (function (_meName) {
+      var _meSlot = '_zwMe' + _meName.charAt(0).toUpperCase() + _meName.slice(1);
+      var _meGet = function () { return _zwK136MeBrand(this)[_meSlot]; };
+      try { Object.defineProperty(_meGet, 'name', { value: 'get ' + _meName, configurable: true }); } catch (_eK136MeN) {}
+      Object.defineProperty(MessageEvent.prototype, _meName, {
+        enumerable: true, configurable: true, get: _meGet, set: undefined,
+      });
+    }(_zwK136MeAttrs[_zwK136Mi]));
+  }
+  // k136：initMessageEvent 遗留初始化 op（spec init steps——重置 type/bubbles/cancelable
+  // 与五 attr 槽，ports 重新冻结快照；data/origin/lastEventId/source/ports 各带缺省）。
+  // 具名形 name/length 1 自洽＋品牌门＋type 必参 TypeError。
+  MessageEvent.prototype.initMessageEvent = function initMessageEvent(type) {
+    if (!(this instanceof MessageEvent)) throw new TypeError('Illegal invocation');
+    if (arguments.length < 1) {
+      throw new TypeError("Failed to execute 'initMessageEvent' on 'MessageEvent': 1 argument required, but only 0 present.");
+    }
+    var _meEvD = this._zwEvD;
+    if (_meEvD) {
+      _meEvD.type = String(type);
+      _meEvD.bubbles = !!(arguments.length >= 2 && arguments[1]);
+      _meEvD.cancelable = !!(arguments.length >= 3 && arguments[2]);
+    }
+    this._zwMeData = arguments.length >= 4 ? arguments[3] : null;
+    this._zwMeOrigin = arguments.length >= 5 ? arguments[4] : '';
+    this._zwMeLastEventId = arguments.length >= 6 ? arguments[5] : '';
+    this._zwMeSource = arguments.length >= 7 ? arguments[6] : null;
+    // k136：ports 走 sequence 转换（null/非序列 TypeError——messageevent-constructor
+    // 「Passing null for ports」钉；undefined 缺省 []）。
+    this._zwMePorts = Object.freeze(arguments.length >= 8 ? _zwConvertTransferSequence(arguments[7]) : []);
+  };
+  // k136：MessageEvent 品牌门（实例全经构造器 setPrototypeOf——instanceof 恒真）。
+  function _zwK136MeBrand(t) {
+    if (!(t instanceof MessageEvent)) throw new TypeError('Illegal invocation');
+    return t;
+  }
   globalThis.MessageEvent = globalThis.MessageEvent || MessageEvent;
 
   // SubmitEvent——submit 事件（form 提交，R2984）。extends Event，加 `submitter`（触发提交的按钮 proxy / null）。
@@ -26053,7 +26104,9 @@
     init = init || {};
     init.__zwTrusted = true; // R312 UA 派发通道印记（MessageEvent-trusted 钉 isTrusted=true）
     var ev = new MessageEvent(type, init);
-    ev.data = payload;
+    // k136：data 走内部槽直置（readonly accessor 上线后 `ev.data =` 赋值静默丢——
+    // payload === undefined 缺省语义保 without-ports/010 钉 e.data === undefined）。
+    ev._zwMeData = payload;
     try { ev._zwUaDispatch = true; } catch (_eUa) {}
     return ev;
   }
@@ -26095,7 +26148,9 @@
   // workers-compat M3：原型 toStringTag（Worker-messageport「String(evt.ports) ===
   // '[object MessagePort]'」面——Array join 逐项 String(port) 走 Object.prototype.toString）。
   try { if (typeof Symbol === 'function' && Symbol.toStringTag) Object.defineProperty(MessagePort.prototype, Symbol.toStringTag, { value: 'MessagePort', configurable: true }); } catch (_e5000mp) {}
-  MessagePort.prototype.postMessage = function (message, transfer) {
+  MessagePort.prototype.postMessage = function postMessage(message, transfer) {
+    // k136：品牌门（idlharness interface: operation wrong-this 断言面——spec 品牌检查）。
+    if (!(this instanceof MessagePort)) throw new TypeError('Illegal invocation');
     // spec port post message steps（#dom-messageport-postmessage）：message 必参（TypeError）。
     if (arguments.length < 1) {
       throw new TypeError("Failed to execute 'postMessage' on 'MessagePort': 1 argument required, but only 0 present.");
@@ -26149,7 +26204,12 @@
       other.dispatchEvent(ev);
     }, 0);
   };
-  MessagePort.prototype.start = function () {
+  // k136：length 1（IDL 双重载 minOverloadLength——idlharness .length 断言面；内部
+  // 双参调用零扰）＋'postMessage' 名牌（匿名赋值引擎不推断 name）。
+  try { Object.defineProperty(MessagePort.prototype.postMessage, 'length', { value: 1, configurable: true }); } catch (_eK136Pml) {}
+  try { Object.defineProperty(MessagePort.prototype.postMessage, 'name', { value: 'postMessage', configurable: true }); } catch (_eK136Pmn) {}
+  MessagePort.prototype.start = function start() {
+    if (!(this instanceof MessagePort)) throw new TypeError('Illegal invocation');
     this._zwStarted = true;
     var port = this;
     if (this._zwSwQueue && this._zwSwQueue.length > 0) {
@@ -26170,18 +26230,26 @@
       }, 0);
     }
   };
-  MessagePort.prototype.close = function () {
+  MessagePort.prototype.close = function close() {
+    if (!(this instanceof MessagePort)) throw new TypeError('Illegal invocation');
     this._closed = true;
     this._zwSwWorker = null;
     this._zwQueue.length = 0;
     if (this._other) this._other._other = null; // 断开配对
     this._other = null;
   };
+  // k136：onmessage accessor 品牌门＋'get onmessage'/'set onmessage' 名牌（idlharness
+  // interface: attribute 断言面——裸原型读恒抛）；注册语义原样（setter 内 addEventListener
+  // ＋start，无独立 handler 派发臂＝无双派发）。
   Object.defineProperty(MessagePort.prototype, 'onmessage', {
     configurable: true,
     enumerable: true,
-    get: function () { return this._onmessage || null; },
+    get: function () {
+      if (!(this instanceof MessagePort)) throw new TypeError('Illegal invocation');
+      return this._onmessage || null;
+    },
     set: function (cb) {
+      if (!(this instanceof MessagePort)) throw new TypeError('Illegal invocation');
       if (this._onmessage) this.removeEventListener('message', this._onmessage);
       if (typeof cb === 'function') {
         this._onmessage = cb;
@@ -26192,19 +26260,61 @@
       }
     },
   });
+  try {
+    var _k136Om = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'onmessage');
+    Object.defineProperty(_k136Om.get, 'name', { value: 'get onmessage', configurable: true });
+    Object.defineProperty(_k136Om.set, 'name', { value: 'set onmessage', configurable: true });
+  } catch (_eK136Omn) {}
+  // k136：onclose/onmessageerror handler accessor 缺席补形（spec EventHandler attr——
+  // idlharness interface: attribute 断言：accessor 形＋品牌门＋get/set 名牌＋set length 1）。
+  // 本 shim 无 close/messageerror 派发路径（close 仅置 _closed），setter 落槽不注册
+  // listener（k135 EventSource 同款——handler 与 _listeners 双注册会双派发）。
+  var _zwK136MpHandlers = ['onclose', 'onmessageerror'];
+  for (var _zwK136Mhi = 0; _zwK136Mhi < _zwK136MpHandlers.length; _zwK136Mhi++) {
+    (function (_mpType) {
+      var _mpSlot = '_zwOn' + _mpType.slice(2);
+      var _mpGet = function () {
+        if (!(this instanceof MessagePort)) throw new TypeError('Illegal invocation');
+        return this[_mpSlot] || null;
+      };
+      var _mpSet = function (cb) {
+        if (!(this instanceof MessagePort)) throw new TypeError('Illegal invocation');
+        this[_mpSlot] = (cb && typeof cb === 'function') ? cb : null;
+      };
+      try { Object.defineProperty(_mpGet, 'name', { value: 'get ' + _mpType, configurable: true }); } catch (_eK136Hgn) {}
+      try { Object.defineProperty(_mpSet, 'name', { value: 'set ' + _mpType, configurable: true }); } catch (_eK136Hsn) {}
+      Object.defineProperty(MessagePort.prototype, _mpType, { enumerable: true, configurable: true, get: _mpGet, set: _mpSet });
+    }(_zwK136MpHandlers[_zwK136Mhi]));
+  }
   globalThis.MessagePort = globalThis.MessagePort || MessagePort;
 
   // MessageChannel——双端口通信通道（port1/port2 互连，postMessage 经异步 message 事件派发到对端）。
+  // k136：port1/port2 从 own 物化降级内部槽 `_zwPort1/_zwPort2`＋原型 readonly accessor
+  // （idlharness interface: attribute 断言要求原型 accessor 形——品牌门＋'get X' 名牌＋
+  // readonly 无 set；k81 Event 同型降级）。
   function MessageChannel() {
     if (!(this instanceof MessageChannel)) return new MessageChannel();
     var p1 = new MessagePort();
     var p2 = new MessagePort();
     p1._other = p2;
     p2._other = p1;
-    this.port1 = p1;
-    this.port2 = p2;
+    this._zwPort1 = p1;
+    this._zwPort2 = p2;
   }
   globalThis.MessageChannel = globalThis.MessageChannel || MessageChannel;
+  var _zwK136McPorts = ['port1', 'port2'];
+  for (var _zwK136Mci = 0; _zwK136Mci < _zwK136McPorts.length; _zwK136Mci++) {
+    (function (_mcName, _mcSlot) {
+      var _mcGet = function () {
+        if (!(this instanceof MessageChannel)) throw new TypeError('Illegal invocation');
+        return this[_mcSlot];
+      };
+      try { Object.defineProperty(_mcGet, 'name', { value: 'get ' + _mcName, configurable: true }); } catch (_eK136McN) {}
+      Object.defineProperty(MessageChannel.prototype, _mcName, {
+        enumerable: true, configurable: true, get: _mcGet, set: undefined,
+      });
+    }(_zwK136McPorts[_zwK136Mci], '_zwPort' + (_zwK136Mci + 1)));
+  }
 
   // BroadcastChannel——同源广播通信（所有同名 channel 实例互收消息，**发送者不收自己**）。extends
   // EventTarget（R2779）。webmessaging-compat M2-P2（2026-10-12）spec 化
@@ -26241,7 +26351,9 @@
     enumerable: true,
     get: function () { return this._name; },
   });
-  BroadcastChannel.prototype.postMessage = function (message) {
+  BroadcastChannel.prototype.postMessage = function postMessage(message) {
+    // k136：品牌门（idlharness interface: operation wrong-this 断言面——spec 品牌检查）。
+    if (!(this instanceof BroadcastChannel)) throw new TypeError('Illegal invocation');
     // spec broadcast post message steps：message 必参 TypeError；close 后先于序列化抛
     // InvalidStateError（uncloneable 数据同抛 InvalidStateError，interface 钉）。
     if (arguments.length < 1) {
@@ -26266,7 +26378,8 @@
       }
     }, 0);
   };
-  BroadcastChannel.prototype.close = function () {
+  BroadcastChannel.prototype.close = function close() {
+    if (!(this instanceof BroadcastChannel)) throw new TypeError('Illegal invocation');
     if (this._closed) return;
     this._closed = true;
     var peers = _bc_registry[this._name];
