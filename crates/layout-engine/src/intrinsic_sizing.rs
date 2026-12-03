@@ -1399,7 +1399,25 @@ pub(crate) fn vertical_block_extent_intrinsic_width(
     // 行高与 IFC 行盒同源近似（resolve_font_metrics：显式值精确，normal 走常数比率
     // / per-font 真值域挂账）。
     let (_font_size, line_height) = crate::inline::resolve_font_metrics(Some(s));
-    let columns = 1.0 + forced_breaks as f32;
+    // R5467 缺陷 2‴（css-writing-modes-4 §7.1 + css-sizing-3 §5.1）：定深（CSS height
+    // definite Px）软换列数——列数 = 定深竖排 IFC 折列（词边界断行，`<br>` 硬断行自然
+    // 并入 lines；chrome oracle 2026-12-04：height:40px 长文本 w=80 = 4 列 × 行高 20，
+    // inline-block shrink-to-fit 容器跟随 80，旧 1+硬断行模型塌 20 = 子终局（步 12.0
+    // 同深度 IFC 已折 4 列 w=80）溢出裁切）。度量源 = 本子系统既有 estimate 兜底口径
+    //（intrinsic 链全线无 InlineFontContext：float shrink/表列/measurement 同域），
+    // 与 R4437 真面域跨源列数差挂账。不定深（Auto/关键字高）维持 1+硬断行——无约束
+    // 域单列（max-content 无软换锚点），2′ 域零变化。
+    let columns = match &s.height {
+        LengthValue::Px(v) if v.is_finite() && *v > 0.0 => {
+            let mut col_ctx = crate::inline::InlineFormattingContext::new(*v as f32)
+                .with_vertical(true)
+                .with_vertical_rtl(matches!(s.writing_mode, WritingModeValue::VerticalRl));
+            col_ctx.layout(doc, id, styles);
+            let n = col_ctx.lines.len();
+            if n > 0 { n as f32 } else { 1.0 + forced_breaks as f32 }
+        }
+        _ => 1.0 + forced_breaks as f32,
+    };
     let frame = box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
     Some((columns * line_height + frame).max(0.0))
 }
