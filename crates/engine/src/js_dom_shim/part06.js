@@ -3500,6 +3500,22 @@
     // legacy 形（named/hex/逗号 rgb·hsla）part11 输出口径与 T48 分词归一一致，
     // 统一走管线（零漂移——smoke oracle 全量对照绿）。
     if (propName === 'color' || propName === 'background-color' || propName === 'opacity') {
+      // k260 attr() 写门准入前钩（css-values-5 §attr-notations）：值含
+      // attr( 调用先过宿主 validate_decl_value 单权威——合法 attr 形原文
+      // 保形放行（色管线函数词不识别返 null 会整值误拒——attr-all-types
+      // background-color/color 10 形写面拒收根因），computed 期级联 4.75
+      // attr 重裁站承担替换与型别终裁（IACVT → 声明丢弃回落）。invalid
+      // 文法宿主拒 → null。random 臂同型先例。important 剥离同 random 臂。
+      // https://drafts.csswg.org/css-values-5/#attr-notations
+      if ((propName === 'color' || propName === 'background-color')
+          && raw.toLowerCase().indexOf('attr(') >= 0
+          && typeof globalThis.__zw_validate_decl_value === 'function') {
+        var _atCore = raw.replace(/\s*!\s*important\s*$/i, '').trim();
+        if (_atCore !== '' && globalThis.__zw_validate_decl_value(propName, _atCore) === 'false') {
+          return null;
+        }
+        return raw;
+      }
       // k259 opacity 写门单权威前钩（css-values-4 §10.5）：math 形先过宿主
       // validate_decl_value——JS 管线对 `calc(2 / 4) * 1px` 尾积形 lenient 折
       // 0.5 抢跑（calc-numbers 语料：置值即拒保持前值 sentinel 0.9）；宿主拒

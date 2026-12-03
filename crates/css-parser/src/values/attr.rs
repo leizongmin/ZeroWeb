@@ -51,6 +51,12 @@ pub enum AttrTypeSelector {
     /// `type( <syntax> )` 语法匹配（裸关键字型别名 string/number/length…
     /// 统一归一为 [`AttrSyntax`] 分量后走同一匹配器）。
     Syntax(AttrSyntax),
+    /// 裸关键字型别名（`attr(x number)` 等）：与 `type(<T>)` 同型别但匹配
+    /// **严格**——值须为字面 token，数学形不折叠（css-values-5 §attr：裸
+    /// 关键字 = 严格 token 语义；语料 bare number `calc(1 + 3)` invalid vs
+    /// `type(<number>)` `calc(3 + 3)` 折 6 双钉）。
+    /// <https://drafts.csswg.org/css-values-5/#attr-notations>
+    Keyword(AttrSyntax),
 }
 
 /// `type()` 语法（§attr-syntax `*`/`<T>`/union/裸 ident 分量；`+` 乘数只
@@ -361,7 +367,7 @@ fn parse_type_selector(tok: &str) -> Result<AttrTypeSelector, ()> {
         };
         return Ok(AttrTypeSelector::Syntax(parse_attr_syntax(inner)?));
     }
-    // 裸关键字型别名。
+    // 裸关键字型别名（严格匹配语义——见 [`AttrTypeSelector::Keyword`]）。
     for (kw, syn) in [
         ("string", AttrSyntax::String),
         ("color", AttrSyntax::Color),
@@ -375,7 +381,7 @@ fn parse_type_selector(tok: &str) -> Result<AttrTypeSelector, ()> {
         ("percentage", AttrSyntax::Percentage),
     ] {
         if lower == kw {
-            return Ok(AttrTypeSelector::Syntax(syn));
+            return Ok(AttrTypeSelector::Keyword(syn));
         }
     }
     // `<attr-unit>`：CSS 单位 token（字母串或 `%`）——单位合法性（未知单位
@@ -464,12 +470,26 @@ fn parse_syntax_component(alt: &str) -> Result<AttrSyntax, ()> {
 ///（`<length>`/`<number>` 数学形折叠——语料 `calc(3 + 3)`→`calc(6)`、
 /// `calc(1px + 3px)`→`calc(4px)` 钉面；其余命中分量原文透传）。
 fn match_syntax(syn: &AttrSyntax, raw: &str) -> Option<String> {
+    match_syntax_impl(syn, raw, false)
+}
+
+/// 严格变体（裸关键字型别名）：`<length>`/`<number>`/`<angle>`/`<time>`
+/// 分量不接受数学形折叠——字面 token 直查即拒（css-values-5 §attr 裸
+/// 关键字严格语义；语料 bare number `calc(1 + 3)` invalid 钉面）。
+/// <https://drafts.csswg.org/css-values-5/#attr-notations>
+fn match_syntax_strict(syn: &AttrSyntax, raw: &str) -> Option<String> {
+    match_syntax_impl(syn, raw, true)
+}
+
+fn match_syntax_impl(syn: &AttrSyntax, raw: &str, strict: bool) -> Option<String> {
     let v = raw.trim();
     match syn {
         AttrSyntax::Any => Some(v.to_string()),
         AttrSyntax::Length => {
             if super::parse_length(v).is_some() {
                 Some(v.to_string())
+            } else if strict {
+                None
             } else {
                 fold_math_value(v, super::serialize_math::MathFoldKind::Length)
             }
@@ -478,15 +498,28 @@ fn match_syntax(syn: &AttrSyntax, raw: &str) -> Option<String> {
         AttrSyntax::Number => {
             if v.parse::<f64>().is_ok() {
                 Some(v.to_string())
+            } else if strict {
+                None
             } else {
                 fold_math_value(v, super::serialize_math::MathFoldKind::Number)
             }
         }
         AttrSyntax::Integer => v.parse::<i64>().ok().map(|_| v.to_string()),
-        AttrSyntax::Angle => parse_dim_unit(v, &["deg", "grad", "rad", "turn"])
-            .or_else(|| fold_math_value(v, super::serialize_math::MathFoldKind::Angle)),
+        AttrSyntax::Angle => {
+            if strict {
+                parse_dim_unit(v, &["deg", "grad", "rad", "turn"])
+            } else {
+                parse_dim_unit(v, &["deg", "grad", "rad", "turn"])
+                    .or_else(|| fold_math_value(v, super::serialize_math::MathFoldKind::Angle))
+            }
+        }
         AttrSyntax::Time => {
-            parse_dim_unit(v, &["s", "ms"]).or_else(|| fold_math_value(v, super::serialize_math::MathFoldKind::Time))
+            if strict {
+                parse_dim_unit(v, &["s", "ms"])
+            } else {
+                parse_dim_unit(v, &["s", "ms"])
+                    .or_else(|| fold_math_value(v, super::serialize_math::MathFoldKind::Time))
+            }
         }
         AttrSyntax::Frequency => parse_dim_unit(v, &["hz", "khz"]),
         AttrSyntax::String => is_css_string(v).then(|| v.to_string()),
@@ -499,7 +532,7 @@ fn match_syntax(syn: &AttrSyntax, raw: &str) -> Option<String> {
         }
         AttrSyntax::Url => v.to_ascii_lowercase().starts_with("url(").then(|| v.to_string()),
         AttrSyntax::Ident(kw) => (v.to_ascii_lowercase() == *kw).then(|| v.to_string()),
-        AttrSyntax::Union(alts) => alts.iter().find_map(|a| match_syntax(a, v)),
+        AttrSyntax::Union(alts) => alts.iter().find_map(|a| match_syntax_impl(a, v, strict)),
         AttrSyntax::OneOrMore(base) => {
             // 空白分隔重复（语料 `<string>+` 形）——逐段匹配，原文拼接。
             let segs: Vec<&str> = v.split_ascii_whitespace().collect();
@@ -508,7 +541,7 @@ fn match_syntax(syn: &AttrSyntax, raw: &str) -> Option<String> {
             }
             let mut out = String::new();
             for (idx, seg) in segs.iter().enumerate() {
-                match_syntax(base, seg)?;
+                match_syntax_impl(base, seg, strict)?;
                 if idx > 0 {
                     out.push(' ');
                 }
@@ -565,24 +598,42 @@ fn is_css_string(v: &str) -> bool {
 /// 席/型不合时含替换回退 → 延迟 None（var 代入后重裁/重试）。
 /// <https://drafts.csswg.org/css-values-5/#attr-notation>
 pub fn eval_attr_call(call: &AttrCall, reader: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    eval_attr_call_impl(call, reader, false)
+}
+
+/// [`eval_attr_call`] 强制 fallback 变体（`Mode::FallbackForced` 臂）：跳过
+/// 型别匹配直接落 fallback 判定——属性缺失/型不合/产物无效三态统一走
+/// fallback（无 fallback 调用 → `None`＝IACVT，调用方丢整条声明）。
+fn eval_attr_call_impl(
+    call: &AttrCall,
+    reader: &dyn Fn(&str) -> Option<String>,
+    force_fallback: bool,
+) -> Option<String> {
     // 名/型位替换形：在场查名与型别解析都依赖 var 代入——延迟（写面
     // IACVT 同旧径；var 代入后重裁/操作数通道重试）。
     if call.head_substitution {
         return None;
     }
     let raw = reader(&call.name);
-    let resolved = match raw {
-        None => None,
-        Some(raw) => match &call.type_sel {
-            // 缺省字符串型：原文带引号（content `abc` → `"abc"` 语料钉面）。
-            AttrTypeSelector::DefaultString => Some(format!("\"{}\"", raw.replace('\\', "\\\\").replace('"', "\\\""))),
-            AttrTypeSelector::Unit(u) => raw
-                .trim()
-                .parse::<f64>()
-                .ok()
-                .map(|n| format!("{}{}", format_number_6dp(n), u)),
-            AttrTypeSelector::Syntax(syn) => match_syntax(syn, &raw),
-        },
+    let resolved = if force_fallback {
+        None
+    } else {
+        match raw {
+            None => None,
+            Some(raw) => match &call.type_sel {
+                // 缺省字符串型：原文带引号（content `abc` → `"abc"` 语料钉面）。
+                AttrTypeSelector::DefaultString => {
+                    Some(format!("\"{}\"", raw.replace('\\', "\\\\").replace('"', "\\\"")))
+                }
+                AttrTypeSelector::Unit(u) => raw
+                    .trim()
+                    .parse::<f64>()
+                    .ok()
+                    .map(|n| format!("{}{}", format_number_6dp(n), u)),
+                AttrTypeSelector::Syntax(syn) => match_syntax(syn, &raw),
+                AttrTypeSelector::Keyword(syn) => match_syntax_strict(syn, &raw),
+            },
+        }
     };
     match resolved {
         Some(v) => Some(v),
@@ -617,7 +668,9 @@ fn fallback_value(type_sel: &AttrTypeSelector, fb: &str) -> Option<String> {
     }
     match type_sel {
         AttrTypeSelector::DefaultString => Some(fb.to_string()),
-        AttrTypeSelector::Syntax(AttrSyntax::Ident(_)) => Some(fb.to_string()),
+        AttrTypeSelector::Syntax(AttrSyntax::Ident(_)) | AttrTypeSelector::Keyword(AttrSyntax::Ident(_)) => {
+            Some(fb.to_string())
+        }
         AttrTypeSelector::Unit(u) => {
             if let Ok(n) = fbt.parse::<f64>() {
                 Some(format!("{}{}", format_number_6dp(n), u))
@@ -627,7 +680,7 @@ fn fallback_value(type_sel: &AttrTypeSelector, fb: &str) -> Option<String> {
                 None
             }
         }
-        AttrTypeSelector::Syntax(syn) => {
+        AttrTypeSelector::Syntax(syn) | AttrTypeSelector::Keyword(syn) => {
             if syntax_all_dimension(syn) && is_numberish_token(fbt) {
                 None
             } else {
@@ -747,6 +800,19 @@ pub fn substitute_attr_values_checked<'a>(
     reader: &dyn Fn(&str) -> Option<String>,
 ) -> Option<(Cow<'a, str>, bool)> {
     substitute_attr_values_impl(value, reader, Mode::Strict).map(|(v, t, _)| (v, t))
+}
+
+/// [`substitute_attr_values_checked`] 的 fallback 强制变体（4.75 站 oracle
+/// 重试臂）：首趟替换产物对属性无效时，各调用跳过型别匹配直接取 fallback
+///——`type(*), anim` 产物 `attr(` → `anim`（css-values-5 §attr：产物无效
+/// fallback 胜）；调用无 fallback → 整值 IACVT。deferred 形同 Strict 拒
+///（Strict 模式语义——写面/后置站无延迟形）。
+/// <https://drafts.csswg.org/css-values-5/#attr-notations>
+pub fn substitute_attr_values_fallback_forced<'a>(
+    value: &'a str,
+    reader: &dyn Fn(&str) -> Option<String>,
+) -> Option<Cow<'a, str>> {
+    substitute_attr_values_impl(value, reader, Mode::FallbackForced).map(|(v, _, _)| v)
 }
 
 /// [`substitute_attr_values_checked`] 函数求值域宽松变体（k127）：Syntax
@@ -922,6 +988,12 @@ enum Mode<'m> {
     /// 回调参数＝引用原名，返回 Some(帧改名) / None（非帧键不改）。
     /// <https://drafts.csswg.org/css-values-5/#attr-notations>
     Mixin(&'m dyn Fn(&str) -> Option<String>),
+    /// 替换产物无效后的 fallback 强制臂（4.75 站 oracle 重试）：各调用跳过
+    /// 型别匹配直接取 fallback（无 fallback 调用 → 整值 IACVT）。css-values-5
+    /// §attr：替换产物对属性无效时 fallback 胜（语料 animation-name
+    /// `type(*), anim` 产物 `attr(` → `anim` 钉面）。
+    /// <https://drafts.csswg.org/css-values-5/#attr-notations>
+    FallbackForced,
 }
 
 fn substitute_attr_values_impl<'a>(
@@ -970,7 +1042,7 @@ fn substitute_attr_values_impl<'a>(
         let ordinal = call_ordinal;
         call_ordinal += 1;
         match mode {
-            Mode::Strict | Mode::FnDomain => {}
+            Mode::Strict | Mode::FnDomain | Mode::FallbackForced => {}
             Mode::Defer | Mode::Mixin(_) => {
                 if call.has_substitution {
                     // 延迟形：原文保留（last 不推进，span 由下轮/收尾拷贝
@@ -1021,7 +1093,7 @@ fn substitute_attr_values_impl<'a>(
                 continue;
             }
         }
-        let repl = eval_attr_call(&call, reader)?;
+        let repl = eval_attr_call_impl(&call, reader, matches!(mode, Mode::FallbackForced))?;
         out.push_str(&value[last..pos]);
         out.push_str(&repl);
         last = span_end;
@@ -1269,6 +1341,37 @@ mod tests {
         assert_eq!(
             substitute_attr_values("attr(data-foo type(<length>))", &r3).unwrap(),
             "10px"
+        );
+    }
+
+    #[test]
+    fn attr_bare_keyword_strict_and_fallback_forced() {
+        // 裸关键字严格语义（css-values-5 §attr；语料 bare number
+        // `calc(1 + 3)` invalid vs `type(<number>)` `calc(3 + 3)` 折 6 双钉
+        // ——attr-all-types font-weight 行）。
+        // https://drafts.csswg.org/css-values-5/#attr-notations
+        let rc = |_n: &str| -> Option<String> { Some("calc(1 + 3)".into()) };
+        assert!(substitute_attr_values("attr(data-foo number)", &rc).is_none());
+        assert!(substitute_attr_values("attr(data-foo length)", &rc).is_none());
+        assert!(substitute_attr_values("attr(data-foo angle)", &rc).is_none());
+        // 裸关键字字面命中。
+        let r10 = |_n: &str| -> Option<String> { Some("10".into()) };
+        assert_eq!(substitute_attr_values("attr(data-foo number)", &r10).unwrap(), "10");
+        // fallback 强制臂：首趟产物无效（type(*) 值 `attr(`）→ fallback 胜
+        //（语料 animation-name `type(*), anim` 行）。
+        let ra = |_n: &str| -> Option<String> { Some("attr(".into()) };
+        assert_eq!(
+            substitute_attr_values_fallback_forced("attr(data-foo type(*), anim)", &ra).unwrap(),
+            "anim"
+        );
+        // 强制臂无 fallback → IACVT（整值丢声明语义）。
+        assert!(substitute_attr_values_fallback_forced("attr(data-foo type(*))", &ra).is_none());
+        // 未知单位 `<attr-unit>`：首趟替换产物 `10xx`（产物无效——oracle
+        // 重试臂交 fallback；语料 `attr(data-foo xx, 3px)` width 行）。
+        assert_eq!(substitute_attr_values("attr(data-foo xx, 3px)", &r10).unwrap(), "10xx");
+        assert_eq!(
+            substitute_attr_values_fallback_forced("attr(data-foo xx, 3px)", &r10).unwrap(),
+            "3px"
         );
     }
 

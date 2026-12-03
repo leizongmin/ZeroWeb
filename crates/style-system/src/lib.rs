@@ -3600,7 +3600,8 @@ impl StyleSystem {
                 };
                 match checked {
                     Some((cow, tainted, deferred)) => {
-                        if !deferred.is_empty() {
+                        let has_deferred = !deferred.is_empty();
+                        if has_deferred {
                             attr_deferred_parts
                                 .entry(prop.to_string())
                                 .or_default()
@@ -3631,8 +3632,57 @@ impl StyleSystem {
                         if tainted && fetches_url(prop) {
                             return false;
                         }
+                        // k260（css-values-5 §attr-notations）：url 污染产物入
+                        // custom property → guaranteed-invalid（custom 属性不
+                        // 接纳 url 对象——attr-all-types `--x: attr(data-foo
+                        // type(<url>))` 行 expected unset 钉面）。声明整体丢
+                        // 弃（gCS 回 ''）；下游 var() 消费走无值/fallback 观测
+                        // 等价（attr-security 链既有 var_refs_custom 收口不受
+                        // 扰——声明已不在级联）。
+                        // <https://drafts.csswg.org/css-values-5/#attr-notations>
                         if tainted && prop.starts_with("--") {
-                            tainted_customs.push(prop.to_string());
+                            return false;
+                        }
+                        // k260 替换产物 oracle（css-values-5 §attr：产物对属性
+                        // 无效 → fallback 胜——语料 animation-name `type(*),
+                        // anim` 产物 `attr(` → `anim`、width `attr(data-foo xx,
+                        // 3px)` 产物 `10xx` → `3px` 双钉）。仅具体形产物检查
+                        //（deferred 形原文保留交 4.75 重裁站同臂）；hint 通道
+                        // 无属性名不裁；custom property 不经 apply oracle
+                        //（token 流文法任意文——css-variables-1 §2，apply 表
+                        // 无 -- 键，误裁会丢合法替换）。强制产物再过 oracle
+                        //（fallback 亦可无效），仍无效 → IACVT。
+                        // <https://drafts.csswg.org/css-values-5/#attr-notations>
+                        if has_deferred
+                            || prop.is_empty()
+                            || prop.starts_with("--")
+                            || has_dashed_function_call(&sub)
+                            || decl_value_has_random(&sub)
+                        {
+                            if tainted && prop.starts_with("--") {
+                                tainted_customs.push(prop.to_string());
+                            }
+                        } else if crate::property::apply::apply_property_value(
+                            &mut crate::property::ComputedStyle::default(),
+                            prop,
+                            &sub,
+                        ) {
+                            *v = sub;
+                            return true;
+                        } else {
+                            match zero_css_parser::values::substitute_attr_values_fallback_forced(v, &reader) {
+                                Some(std::borrow::Cow::Owned(sub2))
+                                    if crate::property::apply::apply_property_value(
+                                        &mut crate::property::ComputedStyle::default(),
+                                        prop,
+                                        &sub2,
+                                    ) =>
+                                {
+                                    *v = sub2;
+                                    return true;
+                                }
+                                _ => return false,
+                            }
                         }
                         *v = sub;
                         true
@@ -3986,7 +4036,19 @@ impl StyleSystem {
                         continue;
                     }
                     match zero_css_parser::values::substitute_attr_values(v, &reader) {
-                        Some(std::borrow::Cow::Owned(sub)) => *v = sub,
+                        Some(std::borrow::Cow::Owned(sub)) => {
+                            // css-values-5 §attr-notations：替换产物携带 url
+                            // → custom property guaranteed-invalid（custom
+                            // 属性不接纳 url 对象——语料 `--x: attr(data-foo
+                            // type(<url>))` 行 expected unset 钉面）。丢自身
+                            // 项（gCS 回 ''，同 IACVT 观测）。
+                            // <https://drafts.csswg.org/css-values-5/#attr-notations>
+                            if sub.to_ascii_lowercase().contains("url(") {
+                                iacvt.push(k.clone());
+                            } else {
+                                *v = sub;
+                            }
+                        }
                         Some(std::borrow::Cow::Borrowed(_)) => {}
                         None => iacvt.push(k.clone()),
                     }
@@ -4242,8 +4304,37 @@ impl StyleSystem {
                     Some((std::borrow::Cow::Owned(sub), tainted)) => {
                         if tainted && zero_css_parser::values::attr_target_fetches_url(prop) {
                             iacvt_props.push(prop.clone());
-                        } else {
+                        } else if has_dashed_function_call(&sub) || decl_value_has_random(&sub) {
+                            // 替换函数/求值函数后续站承担（4.755 dashed-function
+                            // /4.7 random）——oracle 文法域不覆盖函数形，先放行。
                             *val = sub;
+                        } else if crate::property::apply::apply_property_value(
+                            &mut crate::property::ComputedStyle::default(),
+                            prop,
+                            &sub,
+                        ) {
+                            *val = sub;
+                        } else {
+                            // 替换产物对属性无效 → fallback 强制臂重试
+                            //（css-values-5 §attr：产物无效 fallback 胜——
+                            // 语料 animation-name `type(*), anim` 产物
+                            // `attr(` → `anim`、width `attr(data-foo xx,
+                            // 3px)` 产物 `10xx` → `3px` 双钉）。强制产物
+                            // 再过 oracle（fallback 亦可无效），仍无效
+                            // → IACVT。
+                            // <https://drafts.csswg.org/css-values-5/#attr-notations>
+                            match zero_css_parser::values::substitute_attr_values_fallback_forced(val, &attr_reader) {
+                                Some(std::borrow::Cow::Owned(sub2))
+                                    if crate::property::apply::apply_property_value(
+                                        &mut crate::property::ComputedStyle::default(),
+                                        prop,
+                                        &sub2,
+                                    ) =>
+                                {
+                                    *val = sub2;
+                                }
+                                _ => iacvt_props.push(prop.clone()),
+                            }
                         }
                     }
                     // 无真调用（词假阳/全延迟残留——4.5 未代入的 env() 等）

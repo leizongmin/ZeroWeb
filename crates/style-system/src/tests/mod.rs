@@ -58,6 +58,7 @@ mod k256_rem_length_truth;
 mod k257_lh_rlh_root_truth;
 /// k258：line-height 依赖环消费站钉面（css-properties-values-api-1 §2.7.1）。
 mod k258_lh_cycle_iacvt;
+mod k260_attr_station_pins;
 /// k135：伪元素存储槽 background 判据扩面（CSS Shadow Parts §3.2.2）。
 mod kc5r135_slot_gate;
 /// k136：异种伪元素槽表＋first-line/first-letter part 通道 plumbing。

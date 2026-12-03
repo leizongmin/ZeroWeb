@@ -2543,7 +2543,13 @@
           return 'monospace';
         }
         if (raw) {
-          if (prop === 'font-family') return raw;
+          // k260（css-values-5 §attr-notations）：attr() 文本声明在 plain
+          // 爬升臂无替换语义——原文回显会把 IACVT 声明当有效源（attr-all-types
+          // font-family 缺属性形 spec 正确值 = 级联丢弃后回落，raw echo 即
+          // Fail）。含 attr( 调用视同无源继续上行（继承属性语义不变：
+          // IACVT → 继承/UA 回落；色管线对 attr 文本本就解析失败）。
+          // https://drafts.csswg.org/css-values-5/#attr-notations
+          if (prop === 'font-family' && raw.toLowerCase().indexOf('attr(') < 0) return raw;
           // DC-2 次批：现代色函数（hsl/rgb 现代空格语法、none 分量、hwb/lab
           // 族/color()/color-mix()/相对色）——`_zwPlainColorSpec` 只认 legacy
           // 形（named/hex/comma rgb·hsla），返空才落 part11 管线（零漂移：
