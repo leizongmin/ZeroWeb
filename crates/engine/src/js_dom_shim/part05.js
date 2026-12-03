@@ -12407,12 +12407,8 @@
       // s334：改读字典转换产物（不再直读 options——Get 次序归 spec 字典转换单点）。
       el._ctx._cs = _gcs.colorSpace;
       // R34xx：ctx.canvas 只读（spec——赋值忽略；2d.canvas.host.readonly）。
-      Object.defineProperty(el._ctx, 'canvas', {
-        value: el,
-        writable: false,
-        enumerable: true,
-        configurable: false
-      });
+      // k141：canvas 已上移原型只读 getter——链接改 `_canvas` 槽写（getter 转发）。
+      el._ctx._canvas = el;
       // R34xx：colorType 'float16' 上下文——绘制 float16 位图时记录原始浮点像素覆盖层
       //（createImageBitmap.srgb.rgba.float16 的越界值往返）。
       if (arguments.length > 1 && arguments[1] && typeof arguments[1] === 'object' &&
@@ -13412,14 +13408,13 @@
     // R34xx：原型切换后重注册分发器（Offscreen 原型须有方法转发层——
     // type.extend/replace.worker 的 fillRectGreen/fillRect 覆写）。
     _zwRegisterCtxDispatchers(this._ctx);
+    // k141：兄弟原型不共享 CTR 链（spec 兄弟接口）——accessor 同装（k123 stub
+    // prototype 可扩展、成员 configurable，装即覆盖）。
+    _zwInstallCtx2dAccessors(globalThis.OffscreenCanvasRenderingContext2D.prototype);
     // R34xx：ctx.canvas 只读指向 OffscreenCanvas 自身（worker canvas-host 的
-    // readonly/reference——ctx.canvas === canvas）。
-    Object.defineProperty(this._ctx, 'canvas', {
-      value: this,
-      writable: false,
-      enumerable: true,
-      configurable: false
-    });
+    // readonly/reference——ctx.canvas === canvas）。k141：改 `_canvas` 槽写
+    //（canvas 已上移原型只读 getter）。
+    this._ctx._canvas = this;
     // R34xx：colorType 'float16' 上下文——绘制 float16 位图时记录原始浮点像素覆盖层
     //（createImageBitmap.srgb.rgba.float16 越界值往返——OffscreenCanvas worker 变体同语义）。
     if (arguments.length > 1 && arguments[1] && typeof arguments[1] === 'object' &&
@@ -13494,6 +13489,9 @@
       configurable: false
     });
   }
+  // k141：28 个 IDL accessor 上移接口原型（见 _zwInstallCtx2dAccessors）——
+  // 急切注册点即装（k123 挂载机在 part18 后跑，成员已在则跳过）。
+  _zwInstallCtx2dAccessors(globalThis.CanvasRenderingContext2D.prototype);
   // s334：CanvasRenderingContext2DSettings 字典转换（spec 成员字母序 Get；colorSpace
   // 枚举经 ToString 可观察；undefined/null → 默认零 Get；非对象 → TypeError；离格
   // 枚举 → TypeError）。仅转换+校验面，不做宿主存储择别（alpha/desynchronized/
@@ -13533,6 +13531,606 @@
     }
     return true;
   }
+  // k141（wptfyi-html）：28 个 2D ctx IDL accessor 从 _zwMakeCtx2d 的 per-instance
+  // own defineProperty 上移到接口原型（spec WebIDL attribute 落 interface prototype
+  // object——ctx 实例 own 遮蔽致 idlharness assert_inherits 的 `!hasOwnProperty`
+  // 面全红＝exclude 页 proper-type 28F）。**双原型装**：CanvasRenderingContext2D
+  // .prototype 与 OffscreenCanvasRenderingContext2D.prototype（spec 兄弟接口，原型
+  // 链不共享——worker ctx setPrototypeOf 切换后同装，否则 worker canvas 回归）。
+  // 幂等旗标（工厂可重入）；k123 typed stubs 皆 configurable，后装直接覆盖。
+  // facet 口径：enumerable/configurable true＋'get X'/'set X' 名牌＋length 0/1
+  //（idlharness attribute 断言面，k125 同款）；bodies `h`→`this._handle`（receiver 基，
+  // 闭包 h 不再可用）。canvas 为只读 getter（赋值忽略——2d.canvas.host.readonly），
+  // 链接走 `_canvas` 槽写（getContext 三工厂）。
+  // https://webidl.spec.whatwg.org/#es-attributes
+  function _zwInstallCtx2dAccessors(proto) {
+    if (!proto || proto._zwCtx2dAccessors) return;
+    function _zwAccName(fn, name) {
+      try { Object.defineProperty(fn, 'name', { value: name, configurable: true }); } catch (_eK141An) {}
+    }
+    // ── canvas：只读 getter（链接点 part04:1161 / part05:12410 / OffscreenCanvas:13417 槽写）──
+    Object.defineProperty(proto, 'canvas', {
+      enumerable: true,
+      configurable: true,
+      get: function () { return this._canvas; }
+    });
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'canvas').get, 'get canvas');
+    // R3079：fillStyle/strokeStyle 接受颜色串或 CanvasGradient 对象。spec — 设渐变后 getter 返回该渐变对象。
+    // 渐变对象带 _zwGrad 标记（_zwMakeGradient）；命中走 setFillStyleGradient/setStrokeStyleGradient（host 查渐变
+    // 注册表克隆到 context 样式），否则按颜色串解析。
+    Object.defineProperty(proto, 'fillStyle', {
+      enumerable: true,
+      configurable: true,
+      set: function (v) {
+        if (v && typeof v === 'object' && v._zwGrad) {
+          this._fs = v;
+          __zw_canvas_op(this._handle, 'setFillStyleGradient', String(v._zwGrad));
+        } else if (v && typeof v === 'object' && v._zwPattern) {
+          this._fs = v;
+          __zw_canvas_op(this._handle, 'setFillStylePattern', String(v._zwPattern));
+          // s247：spec fillStyle/strokeStyle 设非 origin-clean CanvasPattern 即污染画布
+          //（HTML #dom-context-2d-fillstyle 设值步骤——"If value's origin-clean flag is
+          // false, then set this's canvas's origin-clean flag to false"；
+          // security.pattern.* 语料 set 后即换 'red' 仍断言 throw 证 set 时语义）。
+          if (v._zwPatUnclean) this._zwUnclean = true;
+        } else if (v && typeof v === 'object') {
+          // R34xx：color object（CSSRGB/CSSHSL/plain {r,g,b[,a]}——spec CSS Color 4；
+          // 2d.fillStyle.colorObject.* / CSSRGB / CSSHSL）。转换失败（不可转换对象）回落旧行为。
+          var _cs = _zwColorObjectToString(v);
+          if (_cs !== null) {
+            this._fs = _cs;
+            __zw_canvas_op(this._handle, 'setFillStyle', _cs);
+          } else {
+            this._fs = String(v);
+            __zw_canvas_op(this._handle, 'setFillStyle', String(v));
+          }
+        } else {
+          // R34xx：'currentColor' 设值时解析为 canvas 元素计算色（2d.fillStyle.parse.current.*）；
+          // 表达式内嵌 currentcolor（color-mix/相对色——2d.fillStyle.colormix.currentcolor）整体替换。
+          var _v = String(v);
+          if (_v.toLowerCase() === 'currentcolor') _v = _zwResolveCurrentColor(this.canvas);
+          else if (/currentcolor/i.test(_v)) _v = _v.replace(/currentcolor/gi, _zwResolveCurrentColor(this.canvas));
+          this._fs = _v;
+          __zw_canvas_op(this._handle, 'setFillStyle', _v);
+        }
+      },
+      get: function () {
+        // R34xx：颜色串读 host 规范化（opaque→#rrggbb / alpha→rgba(带空格)——与
+        // shadowColor 同款；2d.fillStyle.get.* 断言格式）。渐变/图案对象走本地缓存。
+        // CSS Color 4 输入（color-mix/相对色）→ host 返 color(srgb ...) 保留表示
+        //（2d.fillStyle.colormix/relativecolor）。
+        if (typeof this._fs === 'string' && typeof __zw_canvas_op === 'function') {
+          var v = String(this._fs);
+          if (v.indexOf('color-mix(') === 0 || v.indexOf('rgb(from ') === 0 ||
+              v.indexOf('hsl(from ') === 0 || v.indexOf('color(from ') === 0) {
+            var r4 = String(__zw_canvas_op(this._handle, 'parseColorCss4', v));
+            if (r4) return r4;
+          }
+          var r = String(__zw_canvas_op(this._handle, 'getFillStyle'));
+          if (r) return r;
+        }
+        return this._fs;
+      }
+    });
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'fillStyle').set, 'set fillStyle');
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'fillStyle').get, 'get fillStyle');
+    Object.defineProperty(proto, 'strokeStyle', {
+      enumerable: true,
+      configurable: true,
+      set: function (v) {
+        if (v && typeof v === 'object' && v._zwGrad) {
+          this._ss = v;
+          __zw_canvas_op(this._handle, 'setStrokeStyleGradient', String(v._zwGrad));
+        } else if (v && typeof v === 'object' && v._zwPattern) {
+          this._ss = v;
+          __zw_canvas_op(this._handle, 'setStrokeStylePattern', String(v._zwPattern));
+          // s247：set 时污染（同 fillStyle 注——HTML #dom-context-2d-strokestyle）。
+          if (v._zwPatUnclean) this._zwUnclean = true;
+        } else if (v && typeof v === 'object') {
+          // R34xx：color object（同 fillStyle；2d.strokeStyle.colorObject.*）。
+          var _cs = _zwColorObjectToString(v);
+          if (_cs !== null) {
+            this._ss = _cs;
+            __zw_canvas_op(this._handle, 'setStrokeStyle', _cs);
+          } else {
+            this._ss = String(v);
+            __zw_canvas_op(this._handle, 'setStrokeStyle', String(v));
+          }
+        } else {
+          // R34xx：'currentColor' 设值时解析（同 fillStyle）；表达式内嵌 currentcolor 替换。
+          var _v = String(v);
+          if (_v.toLowerCase() === 'currentcolor') _v = _zwResolveCurrentColor(this.canvas);
+          else if (/currentcolor/i.test(_v)) _v = _v.replace(/currentcolor/gi, _zwResolveCurrentColor(this.canvas));
+          this._ss = _v;
+          __zw_canvas_op(this._handle, 'setStrokeStyle', _v);
+        }
+      },
+      get: function () {
+        // R34xx：同 fillStyle getter（host 规范化 + CSS Color 4 保留表示——
+        // 2d.strokeStyle.colormix/relativecolor）。
+        if (typeof this._ss === 'string' && typeof __zw_canvas_op === 'function') {
+          var v = String(this._ss);
+          if (v.indexOf('color-mix(') === 0 || v.indexOf('rgb(from ') === 0 ||
+              v.indexOf('hsl(from ') === 0 || v.indexOf('color(from ') === 0) {
+            var r4 = String(__zw_canvas_op(this._handle, 'parseColorCss4', v));
+            if (r4) return r4;
+          }
+          var r = String(__zw_canvas_op(this._handle, 'getStrokeStyle'));
+          if (r) return r;
+        }
+        return this._ss;
+      }
+    });
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'strokeStyle').set, 'set strokeStyle');
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'strokeStyle').get, 'get strokeStyle');
+    Object.defineProperty(proto, 'lineWidth', {
+      enumerable: true,
+      configurable: true,
+      // R34xx：非法值（非有限/≤0）忽略保持旧值（spec：lineWidth 须为正有限数；
+      // 上游 2d.line.width.invalid）。
+      set: function (v) {
+        v = +v;
+        if (!isFinite(v) || v <= 0) return;
+        this._lw = v;
+        __zw_canvas_op(this._handle, 'setLineWidth', String(v));
+      },
+      get: function () { return this._lw; }
+    });
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'lineWidth').set, 'set lineWidth');
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'lineWidth').get, 'get lineWidth');
+    // globalAlpha：值须 ∈ [0,1]（非有限/越界忽略保持旧值——2d.composite.globalAlpha.range）。
+    Object.defineProperty(proto, 'globalAlpha', {
+      enumerable: true,
+      configurable: true,
+      set: function (v) {
+        v = +v;
+        if (!isFinite(v) || v < 0 || v > 1) return;
+        this._ga = v;
+        __zw_canvas_op(this._handle, 'setGlobalAlpha', String(v));
+      },
+      get: function () { return this._ga; }
+    });
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'globalAlpha').set, 'set globalAlpha');
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'globalAlpha').get, 'get globalAlpha');
+    // R3305：lineDashOffset（虚线动画 marching-ants 基础）。客户端镜像 + push host。
+    Object.defineProperty(proto, 'lineDashOffset', {
+      enumerable: true,
+      configurable: true,
+      set: function (v) { this._ldo = +v; __zw_canvas_op(this._handle, 'setLineDashOffset', String(v)); },
+      get: function () { return this._ldo; }
+    });
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'lineDashOffset').set, 'set lineDashOffset');
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'lineDashOffset').get, 'get lineDashOffset');
+    // R3305：imageSmoothingEnabled / imageSmoothingQuality（drawImage 缩放重采样控制）。
+    Object.defineProperty(proto, 'imageSmoothingEnabled', {
+      enumerable: true,
+      configurable: true,
+      set: function (v) { this._ise = !!v; __zw_canvas_op(this._handle, 'setImageSmoothingEnabled', this._ise ? '1' : '0'); },
+      get: function () { return this._ise; }
+    });
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'imageSmoothingEnabled').set, 'set imageSmoothingEnabled');
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'imageSmoothingEnabled').get, 'get imageSmoothingEnabled');
+    Object.defineProperty(proto, 'imageSmoothingQuality', {
+      enumerable: true,
+      configurable: true,
+      set: function (v) { this._isq = String(v); __zw_canvas_op(this._handle, 'setImageSmoothingQuality', String(v)); },
+      get: function () { return this._isq; }
+    });
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'imageSmoothingQuality').set, 'set imageSmoothingQuality');
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'imageSmoothingQuality').get, 'get imageSmoothingQuality');
+    Object.defineProperty(proto, 'lineJoin', {
+      enumerable: true,
+      configurable: true,
+      // R34xx：非法值（非 miter/round/bevel 精确匹配）忽略（spec：上游 2d.line.join.invalid）。
+      set: function (v) {
+        v = String(v);
+        if (v !== 'miter' && v !== 'round' && v !== 'bevel') return;
+        this._lj = v;
+        __zw_canvas_op(this._handle, 'setLineJoin', String(v));
+      },
+      get: function () { return this._lj; }
+    });
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'lineJoin').set, 'set lineJoin');
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'lineJoin').get, 'get lineJoin');
+    Object.defineProperty(proto, 'lineCap', {
+      enumerable: true,
+      configurable: true,
+      // R34xx：非法值（非 butt/round/square 精确匹配）忽略（spec：上游 2d.line.cap.invalid）。
+      set: function (v) {
+        v = String(v);
+        if (v !== 'butt' && v !== 'round' && v !== 'square') return;
+        this._lc = v;
+        __zw_canvas_op(this._handle, 'setLineCap', String(v));
+      },
+      get: function () { return this._lc; }
+    });
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'lineCap').set, 'set lineCap');
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'lineCap').get, 'get lineCap');
+    // ── slice R3304：文本/线连接状态属性（font / textAlign / textBaseline / direction / miterLimit）──
+    // Rust 后端早全（CanvasContext::set_font 等），此前缺 host op + JS shim 暴露 → ctx.font='20px Arial'
+    // no-op，measureText/fillText 恒用默认 10px。font setter 解析 CSS font 简写（host FontDescriptor::
+    // parse_css），非法串忽略（spec）；font getter 读 host 归一化串（解析后规范化，非原样回显）。
+    // textAlign/textBaseline/direction/miterLimit 用客户端镜像（免 host 往返，spec 值集封闭小）。
+    Object.defineProperty(proto, 'font', {
+      enumerable: true,
+      configurable: true,
+      set: function (v) {
+        v = String(v);
+        // R34xx：相对单位字号预解析（spec——解析基准为 canvas 元素 computed 样式：
+        // %/em 基准 = font-size（2d.text.font.parse.size.percentage 内联 144px → 50% =
+        // '72px serif'；无样式默认 10px → 1000% = '100px serif'）；lh 基准 = line-height
+        //（parent-style-relative-units：inline 30px/40px → 2em='60px'、2lh='80px'）。
+        // 斜杠行高后的单位不属字号（'10px/150%' 的 150% 是 line-height），以「单位前须为
+        // 行首或空白」排除。
+        var m = /(?:^|\s)(\d+(?:\.\d+)?)(em|lh|%)/.exec(v);
+        if (m) {
+          var baseFs = 10, baseLh = null;
+          try {
+            var fs = this.canvas && this.canvas.style && String(this.canvas.style.fontSize || '');
+            var fm = /^(\d+(?:\.\d+)?)px$/.exec(fs);
+            if (fm) baseFs = parseFloat(fm[1]);
+            var lh = this.canvas && this.canvas.style && String(this.canvas.style.lineHeight || '');
+            var lm = /^(\d+(?:\.\d+)?)px$/.exec(lh);
+            if (lm) baseLh = parseFloat(lm[1]);
+          } catch (_e) {}
+          var unit = m[2];
+          var mult = (unit === '%') ? parseFloat(m[1]) / 100 : parseFloat(m[1]);
+          var base = (unit === 'lh') ? (baseLh != null ? baseLh : baseFs) : baseFs;
+          var px = Math.round(base * mult * 100) / 100;
+          v = v.slice(0, m.index) + px + 'px' + v.slice(m.index + m[0].length);
+        }
+        this._font = v;
+        __zw_canvas_op(this._handle, 'setFont', String(v));
+      },
+      get: function () {
+        // 读 host 归一化串（host 解析失败时保持原值，故 host 为权威）。
+        var f = String(__zw_canvas_op(this._handle, 'getFont'));
+        if (f) this._font = f; // 同步客户端镜像
+        return this._font;
+      }
+    });
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'font').set, 'set font');
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'font').get, 'get font');
+    // R34xx：letterSpacing/wordSpacing（spec CanvasTextDrawingStyles——CSS <length>；
+    // 非法（非有限/负）忽略保持旧值——2d.text.drawing.style.invalid.spacing）。
+    Object.defineProperty(proto, 'letterSpacing', {
+      enumerable: true,
+      configurable: true,
+      set: function (v) {
+        v = String(v);
+        if (v === 'normal') v = '0px';
+        if (!/^[+-]?([0-9]*[.])?[0-9]+(px|em|rem|ex|ch|ic|cap|pt|pc|cm|mm|in|%)?$/i.test(v)) return;
+        this._ls = String(v).toLowerCase();
+        __zw_canvas_op(this._handle, 'setLetterSpacing', String(v));
+      },
+      get: function () { return this._ls; }
+    });
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'letterSpacing').set, 'set letterSpacing');
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'letterSpacing').get, 'get letterSpacing');
+    Object.defineProperty(proto, 'wordSpacing', {
+      enumerable: true,
+      configurable: true,
+      set: function (v) {
+        v = String(v);
+        if (v === 'normal') v = '0px';
+        if (!/^[+-]?([0-9]*[.])?[0-9]+(px|em|rem|ex|ch|ic|cap|pt|pc|cm|mm|in|%)?$/i.test(v)) return;
+        this._ws = String(v).toLowerCase();
+        __zw_canvas_op(this._handle, 'setWordSpacing', String(v));
+      },
+      get: function () { return this._ws; }
+    });
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'wordSpacing').set, 'set wordSpacing');
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'wordSpacing').get, 'get wordSpacing');
+    Object.defineProperty(proto, 'lang', {
+      enumerable: true,
+      configurable: true,
+      set: function (v) {
+        v = String(v);
+        this._lang = v;
+        // R34xx：'inherit' → canvas 元素 lang 属性（2d.text.measure.lang.inherit：
+        // canvas lang="tr" → ctx.lang='inherit' 解析为 'tr'）；无 → 'en'（默认）。
+        var resolved = v;
+        if (v === 'inherit') {
+          resolved = '';
+          try {
+            var el = this.canvas;
+            if (el && el.lang) resolved = String(el.lang);
+            else if (el && typeof el.getAttribute === 'function') resolved = String(el.getAttribute('lang') || '');
+          } catch (_e) {}
+          if (!resolved) resolved = 'en';
+        }
+        __zw_canvas_op(this._handle, 'setLang', String(resolved));
+      },
+      get: function () { return this._lang; }
+    });
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'lang').set, 'set lang');
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'lang').get, 'get lang');
+    Object.defineProperty(proto, 'fontKerning', {
+      enumerable: true,
+      configurable: true,
+      set: function (v) {
+        // R34xx：值大小写敏感（spec——'nORmal' 等混合大小写非法忽略，保持旧值）。
+        v = String(v);
+        if (v !== 'auto' && v !== 'normal' && v !== 'none') return;
+        this._fk = v;
+        __zw_canvas_op(this._handle, 'setFontKerning', String(v));
+      },
+      get: function () { return this._fk; }
+    });
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'fontKerning').set, 'set fontKerning');
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'fontKerning').get, 'get fontKerning');
+    Object.defineProperty(proto, 'fontStretch', {
+      enumerable: true,
+      configurable: true,
+      set: function (v) {
+        v = String(v);
+        if (['ultra-condensed', 'extra-condensed', 'condensed', 'semi-condensed', 'normal',
+             'semi-expanded', 'expanded', 'extra-expanded', 'ultra-expanded'].indexOf(v) < 0) return;
+        this._fst = v;
+        __zw_canvas_op(this._handle, 'setFontStretch', String(v));
+      },
+      get: function () { return this._fst; }
+    });
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'fontStretch').set, 'set fontStretch');
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'fontStretch').get, 'get fontStretch');
+    Object.defineProperty(proto, 'fontVariantCaps', {
+      enumerable: true,
+      configurable: true,
+      set: function (v) {
+        v = String(v);
+        if (['normal', 'small-caps', 'all-small-caps', 'petite-caps', 'all-petite-caps',
+             'unicase', 'titling-caps'].indexOf(v) < 0) return;
+        this._fvc = v;
+        __zw_canvas_op(this._handle, 'setFontVariantCaps', String(v));
+      },
+      get: function () { return this._fvc; }
+    });
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'fontVariantCaps').set, 'set fontVariantCaps');
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'fontVariantCaps').get, 'get fontVariantCaps');
+    Object.defineProperty(proto, 'textRendering', {
+      enumerable: true,
+      configurable: true,
+      set: function (v) {
+        v = String(v);
+        if (v !== 'auto' && v !== 'optimizeSpeed' && v !== 'optimizeLegibility' && v !== 'geometricPrecision') return;
+        this._tr = v;
+        __zw_canvas_op(this._handle, 'setTextRendering', String(v));
+      },
+      get: function () { return this._tr; }
+    });
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'textRendering').set, 'set textRendering');
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'textRendering').get, 'get textRendering');
+    // R34xx：ctx.filter（spec CanvasRenderingContext2D.filter——reset 目录的
+    // 状态复位面 + filters 目录的 API 表面）。**诚实范围**：值接受 + 复位语义；
+    // 实际滤镜渲染（blur/colorMatrix 等）未实现（headless 光栅不应用），filters
+    // 目录渲染面待 renderer 滤镜支持（记录，非本批）。
+    Object.defineProperty(proto, 'filter', {
+      enumerable: true,
+      configurable: true,
+      // R34xx（filters 目录）：CanvasFilter 对象 → 接受（getter 返对象本身——
+      // toString 断言）；字符串 → CSS filter list 校验（'none' / 函数列表；
+      // 非法串保持旧值——'this string is not a filter and should do nothing'）。
+      set: function (v) {
+        if (v && typeof v === 'object' && v._zwCanvasFilter) {
+          this._filter = v;
+          // R34xx（filters 渲染）：colorMatrix 滤镜 → host 矩阵（hueRotate/
+          // saturate/luminanceToAlpha/matrix 20 值）。
+          _zwApplyCanvasFilter(this, v);
+          return;
+        }
+        if (typeof v !== 'string') return;
+        if (v === 'none' || _zwValidFilterList(v)) {
+          this._filter = v;
+          // R56h（M3）：'none' 须清全量 host 滤镜状态（colorMatrix + dropShadow）——
+          // 只清 matrix 会让 dropShadow 残留到后续绘制（filter 回 none 后仍有阴影）。
+          if (v === 'none') {
+            __zw_canvas_op(this._handle, 'setFilterMatrix', '');
+            __zw_canvas_op(this._handle, 'setFilterDropShadow', '');
+          }
+          // R57（M3）：CSS filter 列表字符串的 drop-shadow() 函数 → host shadow 机制
+          //（与 CanvasFilter 对象同路）。'blur(5px)' 等其余函数不产生 shadow——清空。
+          // 2d.filter.drop-shadow-globalAlpha（oracle A/B 47%——字符串形式从未接线）。
+          // 语法：drop-shadow( <length>{2,3} <color>? )——offset 可为负、blur ≥ 0。
+          var _ds = '';
+          if (v !== 'none') {
+            var _m = /drop-shadow\(([\s\S]*)\)/.exec(v);
+            if (_m) {
+              // 括号深度扫描取 drop-shadow 参数（rgb() 内括号不拆），
+              // 深度 0 空白分词（rgb(255, 165, 0) 的逗号+空格整体为一个颜色 token）。
+              var _arg = _m[1], _depth = 0, _end = _arg.length;
+              for (var _i = 0; _i < _arg.length; _i++) {
+                var _ch = _arg[_i];
+                if (_ch === '(') _depth++;
+                if (_ch === ')') { if (_depth === 0) { _end = _i; break; } _depth--; }
+              }
+              var _toks = [];
+              var _cur = '';
+              for (var _k = 0; _k < _end; _k++) {
+                var _ch2 = _arg[_k];
+                if (/\s/.test(_ch2) && _depth === 0) {
+                  if (_cur) { _toks.push(_cur); _cur = ''; }
+                } else {
+                  if (_ch2 === '(') _depth++;
+                  if (_ch2 === ')') _depth--;
+                  _cur += _ch2;
+                }
+              }
+              if (_cur) _toks.push(_cur);
+              var _nums = [];
+              var _color = 'black';
+              for (var _j = 0; _j < _toks.length; _j++) {
+                var _p = _toks[_j];
+                if (/^-?\d*\.?\d+(px|em|rem|ex|ch|cm|mm|in|pt|pc|q|%)?$/.test(_p)) {
+                  var _n = parseFloat(_p);
+                  if (!isNaN(_n)) { _nums.push(_n); continue; }
+                }
+                _color = _p; // 其余 token 视为颜色
+              }
+              if (_nums.length >= 2) {
+                var _dx = _nums[0], _dy = _nums[1];
+                var _blur = _nums.length >= 3 ? Math.abs(_nums[2]) : 0;
+                _ds = [_dx, _dy, _blur, _color, 1].join('\x1f');
+              }
+            }
+          }
+          __zw_canvas_op(this._handle, 'setFilterDropShadow', _ds);
+        }
+      },
+      get: function () { return this._filter; }
+    });
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'filter').set, 'set filter');
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'filter').get, 'get filter');
+    Object.defineProperty(proto, 'textAlign', {
+      enumerable: true,
+      configurable: true,
+      // R34xx：非法值忽略保持旧值（spec：2d.text.align.invalid）。
+      set: function (v) {
+        v = String(v);
+        if (v !== 'start' && v !== 'end' && v !== 'left' && v !== 'right' && v !== 'center') return;
+        this._ta = v;
+        __zw_canvas_op(this._handle, 'setTextAlign', String(v));
+      },
+      get: function () { return this._ta; }
+    });
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'textAlign').set, 'set textAlign');
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'textAlign').get, 'get textAlign');
+    Object.defineProperty(proto, 'textBaseline', {
+      enumerable: true,
+      configurable: true,
+      // R34xx：非法值忽略保持旧值（spec：2d.text.baseline.invalid）。
+      set: function (v) {
+        v = String(v);
+        if (v !== 'alphabetic' && v !== 'top' && v !== 'hanging' && v !== 'middle' && v !== 'ideographic' && v !== 'bottom') return;
+        this._tb = v;
+        __zw_canvas_op(this._handle, 'setTextBaseline', String(v));
+      },
+      get: function () { return this._tb; }
+    });
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'textBaseline').set, 'set textBaseline');
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'textBaseline').get, 'get textBaseline');
+    Object.defineProperty(proto, 'direction', {
+      enumerable: true,
+      configurable: true,
+      // R34xx：非法值忽略保持旧值（spec：2d.text.direction.invalid）。
+      set: function (v) {
+        v = String(v);
+        if (v !== 'ltr' && v !== 'rtl' && v !== 'inherit') return;
+        this._dir = v;
+        __zw_canvas_op(this._handle, 'setDirection', String(v));
+      },
+      get: function () { return this._dir; }
+    });
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'direction').set, 'set direction');
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'direction').get, 'get direction');
+    Object.defineProperty(proto, 'miterLimit', {
+      enumerable: true,
+      configurable: true,
+      // R34xx：非法值（非有限/≤0）忽略保持旧值（spec：上游 2d.line.miter.invalid）。
+      set: function (v) {
+        v = +v;
+        if (!isFinite(v) || v <= 0) return;
+        this._ml = v;
+        __zw_canvas_op(this._handle, 'setMiterLimit', String(v));
+      },
+      get: function () { return this._ml; }
+    });
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'miterLimit').set, 'set miterLimit');
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'miterLimit').get, 'get miterLimit');
+    // ── slice 4：globalCompositeOperation / shadow / putImageData（R2798）──
+    // 客户端镜像串 + push host（同 lineJoin/lineCap 模式）。getter 取客户端镜像，免 host 往返。
+    // **已知限制**：composite 仅对 stroke/rect-blit 生效（host composite_pixel），path-based fillRect 不消费。
+    Object.defineProperty(proto, 'globalCompositeOperation', {
+      enumerable: true,
+      configurable: true,
+      // R34xx：非法值（非 spec 枚举/大小写不匹配）忽略保持旧值（spec：
+      // 2d.composite.operation.casesensitive/unrecognised）。
+      set: function (v) {
+        // R34xx：枚举值大小写敏感（'XOR' 非法忽略——casesensitive）；'clear' 为合法值
+        //（2d.composite.operation.clear 断言可设置）。
+        v = String(v);
+        var VALID = ['source-over','source-in','source-out','source-atop','destination-over',
+                     'destination-in','destination-out','destination-atop','lighter','copy','xor',
+                     'clear','multiply','screen','overlay','darken','lighten','color-dodge','color-burn',
+                     'hard-light','soft-light','difference','exclusion','hue','saturation','color','luminosity'];
+        if (VALID.indexOf(v) < 0) return;
+        this._gco = v;
+        __zw_canvas_op(this._handle, 'setCompositeOperation', String(v));
+      },
+      get: function () { return this._gco; }
+    });
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'globalCompositeOperation').set, 'set globalCompositeOperation');
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'globalCompositeOperation').get, 'get globalCompositeOperation');
+    Object.defineProperty(proto, 'shadowColor', {
+      enumerable: true,
+      configurable: true,
+      // R34xx：getter 读 host 规范化值（opaque→#rrggbb / alpha→rgba；无效设值被 host
+      // 忽略后 getter 返旧值——2d.shadow.attributes.shadowColor.valid/invalid）。host
+      // 不可用时回退本地缓存。
+      set: function (v) {
+        // R34xx：'currentColor' 设值时解析为 canvas 元素计算色（2d.shadow.attributes.
+        // shadowColor.current.basic/changed——spec：currentColor 取设值时刻的元素 color）。
+        var _v = String(v);
+        if (_v.toLowerCase() === 'currentcolor') _v = _zwResolveCurrentColor(this.canvas);
+        this._sc = _v;
+        __zw_canvas_op(this._handle, 'setShadowColor', _v);
+      },
+      get: function () {
+        if (typeof __zw_canvas_op === 'function') {
+          var r = String(__zw_canvas_op(this._handle, 'getShadowColor'));
+          if (r) return r;
+        }
+        return this._sc;
+      }
+    });
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'shadowColor').set, 'set shadowColor');
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'shadowColor').get, 'get shadowColor');
+    Object.defineProperty(proto, 'shadowBlur', {
+      enumerable: true,
+      configurable: true,
+      // R34xx：非法值（非有限/负）忽略保持旧值（spec：2d.shadow.attributes.shadowBlur.invalid）。
+      set: function (v) {
+        v = +v;
+        if (!isFinite(v) || v < 0) return;
+        this._sb = v;
+        __zw_canvas_op(this._handle, 'setShadowBlur', String(v));
+      },
+      get: function () { return this._sb; }
+    });
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'shadowBlur').set, 'set shadowBlur');
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'shadowBlur').get, 'get shadowBlur');
+    Object.defineProperty(proto, 'shadowOffsetX', {
+      enumerable: true,
+      configurable: true,
+      // R34xx：非有限值忽略（负偏移合法——2d.shadow.attributes.shadowOffset.invalid）。
+      set: function (v) {
+        v = +v;
+        if (!isFinite(v)) return;
+        this._sox = v;
+        __zw_canvas_op(this._handle, 'setShadowOffsetX', String(v));
+      },
+      get: function () { return this._sox; }
+    });
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'shadowOffsetX').set, 'set shadowOffsetX');
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'shadowOffsetX').get, 'get shadowOffsetX');
+    Object.defineProperty(proto, 'shadowOffsetY', {
+      enumerable: true,
+      configurable: true,
+      // R34xx：非有限值忽略。
+      set: function (v) {
+        v = +v;
+        if (!isFinite(v)) return;
+        this._soy = v;
+        __zw_canvas_op(this._handle, 'setShadowOffsetY', String(v));
+      },
+      get: function () { return this._soy; }
+    });
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'shadowOffsetY').set, 'set shadowOffsetY');
+    _zwAccName(Object.getOwnPropertyDescriptor(proto, 'shadowOffsetY').get, 'get shadowOffsetY');
+    // 旗标最后置位：defineProperty 任一步抛（不可扩展原型）则留待重试，不落半装态。
+    try {
+      Object.defineProperty(proto, '_zwCtx2dAccessors', { value: true, enumerable: false, configurable: true });
+    } catch (_eK141Flag) {}
+  }
   function _zwMakeCtx2d(h) {
     // R34xx：构造器须先于实例创建（原型链 Object.create；prototype 属性不可写/
     // 不可删，spec）。R49xx 起全局注册已提前到上方急切段（typeof 检测面），
@@ -13548,122 +14146,17 @@
         configurable: false
       });
     }
+    // k141：兜底重建路径同装 accessor（急切注册被页面 delete 后的重注册路径）。
+    _zwInstallCtx2dAccessors(globalThis.CanvasRenderingContext2D.prototype);
     var ctx = Object.create(globalThis.CanvasRenderingContext2D.prototype);
     ctx._handle = h;
     ctx._methods = {};
-    ctx.canvas = null;
+    // k141：canvas 走原型只读 getter，此处仅落 `_canvas` 槽（链接点写真元素——
+    // part04:1161 / part05:12410 / OffscreenCanvas getContext）。
+    ctx._canvas = null;
     ctx._fs = '#000000'; ctx._ss = '#000000'; ctx._lw = 1.0;
-    // R3079：fillStyle/strokeStyle 接受颜色串或 CanvasGradient 对象。spec — 设渐变后 getter 返回该渐变对象。
-    // 渐变对象带 _zwGrad 标记（_zwMakeGradient）；命中走 setFillStyleGradient/setStrokeStyleGradient（host 查渐变
-    // 注册表克隆到 context 样式），否则按颜色串解析。
-    Object.defineProperty(ctx, 'fillStyle', {
-      set: function (v) {
-        if (v && typeof v === 'object' && v._zwGrad) {
-          this._fs = v;
-          __zw_canvas_op(h, 'setFillStyleGradient', String(v._zwGrad));
-        } else if (v && typeof v === 'object' && v._zwPattern) {
-          this._fs = v;
-          __zw_canvas_op(h, 'setFillStylePattern', String(v._zwPattern));
-          // s247：spec fillStyle/strokeStyle 设非 origin-clean CanvasPattern 即污染画布
-          //（HTML #dom-context-2d-fillstyle 设值步骤——"If value's origin-clean flag is
-          // false, then set this's canvas's origin-clean flag to false"；
-          // security.pattern.* 语料 set 后即换 'red' 仍断言 throw 证 set 时语义）。
-          if (v._zwPatUnclean) this._zwUnclean = true;
-        } else if (v && typeof v === 'object') {
-          // R34xx：color object（CSSRGB/CSSHSL/plain {r,g,b[,a]}——spec CSS Color 4；
-          // 2d.fillStyle.colorObject.* / CSSRGB / CSSHSL）。转换失败（不可转换对象）回落旧行为。
-          var _cs = _zwColorObjectToString(v);
-          if (_cs !== null) {
-            this._fs = _cs;
-            __zw_canvas_op(h, 'setFillStyle', _cs);
-          } else {
-            this._fs = String(v);
-            __zw_canvas_op(h, 'setFillStyle', String(v));
-          }
-        } else {
-          // R34xx：'currentColor' 设值时解析为 canvas 元素计算色（2d.fillStyle.parse.current.*）；
-          // 表达式内嵌 currentcolor（color-mix/相对色——2d.fillStyle.colormix.currentcolor）整体替换。
-          var _v = String(v);
-          if (_v.toLowerCase() === 'currentcolor') _v = _zwResolveCurrentColor(this.canvas);
-          else if (/currentcolor/i.test(_v)) _v = _v.replace(/currentcolor/gi, _zwResolveCurrentColor(this.canvas));
-          this._fs = _v;
-          __zw_canvas_op(h, 'setFillStyle', _v);
-        }
-      },
-      get: function () {
-        // R34xx：颜色串读 host 规范化（opaque→#rrggbb / alpha→rgba(带空格)——与
-        // shadowColor 同款；2d.fillStyle.get.* 断言格式）。渐变/图案对象走本地缓存。
-        // CSS Color 4 输入（color-mix/相对色）→ host 返 color(srgb ...) 保留表示
-        //（2d.fillStyle.colormix/relativecolor）。
-        if (typeof this._fs === 'string' && typeof __zw_canvas_op === 'function') {
-          var v = String(this._fs);
-          if (v.indexOf('color-mix(') === 0 || v.indexOf('rgb(from ') === 0 ||
-              v.indexOf('hsl(from ') === 0 || v.indexOf('color(from ') === 0) {
-            var r4 = String(__zw_canvas_op(h, 'parseColorCss4', v));
-            if (r4) return r4;
-          }
-          var r = String(__zw_canvas_op(h, 'getFillStyle'));
-          if (r) return r;
-        }
-        return this._fs;
-      }
-    });
-    Object.defineProperty(ctx, 'strokeStyle', {
-      set: function (v) {
-        if (v && typeof v === 'object' && v._zwGrad) {
-          this._ss = v;
-          __zw_canvas_op(h, 'setStrokeStyleGradient', String(v._zwGrad));
-        } else if (v && typeof v === 'object' && v._zwPattern) {
-          this._ss = v;
-          __zw_canvas_op(h, 'setStrokeStylePattern', String(v._zwPattern));
-          // s247：set 时污染（同 fillStyle 注——HTML #dom-context-2d-strokestyle）。
-          if (v._zwPatUnclean) this._zwUnclean = true;
-        } else if (v && typeof v === 'object') {
-          // R34xx：color object（同 fillStyle；2d.strokeStyle.colorObject.*）。
-          var _cs = _zwColorObjectToString(v);
-          if (_cs !== null) {
-            this._ss = _cs;
-            __zw_canvas_op(h, 'setStrokeStyle', _cs);
-          } else {
-            this._ss = String(v);
-            __zw_canvas_op(h, 'setStrokeStyle', String(v));
-          }
-        } else {
-          // R34xx：'currentColor' 设值时解析（同 fillStyle）；表达式内嵌 currentcolor 替换。
-          var _v = String(v);
-          if (_v.toLowerCase() === 'currentcolor') _v = _zwResolveCurrentColor(this.canvas);
-          else if (/currentcolor/i.test(_v)) _v = _v.replace(/currentcolor/gi, _zwResolveCurrentColor(this.canvas));
-          this._ss = _v;
-          __zw_canvas_op(h, 'setStrokeStyle', _v);
-        }
-      },
-      get: function () {
-        // R34xx：同 fillStyle getter（host 规范化 + CSS Color 4 保留表示——
-        // 2d.strokeStyle.colormix/relativecolor）。
-        if (typeof this._ss === 'string' && typeof __zw_canvas_op === 'function') {
-          var v = String(this._ss);
-          if (v.indexOf('color-mix(') === 0 || v.indexOf('rgb(from ') === 0 ||
-              v.indexOf('hsl(from ') === 0 || v.indexOf('color(from ') === 0) {
-            var r4 = String(__zw_canvas_op(h, 'parseColorCss4', v));
-            if (r4) return r4;
-          }
-          var r = String(__zw_canvas_op(h, 'getStrokeStyle'));
-          if (r) return r;
-        }
-        return this._ss;
-      }
-    });
-    Object.defineProperty(ctx, 'lineWidth', {
-      // R34xx：非法值（非有限/≤0）忽略保持旧值（spec：lineWidth 须为正有限数；
-      // 上游 2d.line.width.invalid）。
-      set: function (v) {
-        v = +v;
-        if (!isFinite(v) || v <= 0) return;
-        this._lw = v;
-        __zw_canvas_op(h, 'setLineWidth', String(v));
-      },
-      get: function () { return this._lw; }
-    });
+    // k141：fillStyle/strokeStyle/lineWidth 等 28 IDL accessor 已上移原型
+    //（_zwInstallCtx2dAccessors——own 遮蔽致 idlharness assert_inherits 红）。
     ctx._methods.beginPath = function () { __zw_canvas_op(h, 'beginPath'); };
     ctx._methods.closePath = function () { __zw_canvas_op(h, 'closePath'); };
     ctx._methods.moveTo = function (x, y) {
@@ -14422,6 +14915,11 @@
       __zw_canvas_op(h, 'bezierCurveTo', String(cp1x), String(cp1y), String(cp2x), String(cp2y), String(x), String(y));
     };
     ctx._methods.ellipse = function (x, y, rx, ry, rotation, start, end, ccw) {
+      // k141（wptfyi-html）：WebIDL req arity 门——idlharness too-few 断言 0 参调用须
+      // throw TypeError（spec ellipse(x,y,rx,ry,rot,start,end[,ccw]) 7 required）。
+      if (arguments.length < 7) {
+        throw new TypeError('ellipse: 7 arguments required, but only ' + arguments.length + ' present');
+      }
       // R56e：负半径 → IndexSizeError（spec dom-context-2d-ellipse——
       // 2d.path.ellipse.basics：rx/ry < 0 抛，-0 与 0 合法）。
       // https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-ellipse
@@ -14455,6 +14953,11 @@
     //（负值/NaN）spec 抛 RangeError，lenient 过滤（headless 简化，避免中断脚本）。
     // https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-roundrect
     ctx._methods.roundRect = function (x, y, w, hh, radii) {
+      // k141（wptfyi-html）：WebIDL req arity 门（spec roundRect(x,y,w,h[,radii]) 4
+      // required——idlharness too-few 0 参调用须 throw TypeError）。
+      if (arguments.length < 4) {
+        throw new TypeError('roundRect: 4 arguments required, but only ' + arguments.length + ' present');
+      }
       // R34xx：任一参数非有限（NaN/Infinity）→ 忽略（spec：2d.path.roundrect.nonfinite）。
       if (!isFinite(+x) || !isFinite(+y) || !isFinite(+w) || !isFinite(+hh)) return;
       // R56（M8/DC-8）：radii 归一化对齐 spec dom-context-2d-roundrect——
@@ -14540,6 +15043,11 @@
     };
     // https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-ispointinstroke
     ctx._methods.isPointInStroke = function (x, y /*, fillRule */) {
+      // k141（wptfyi-html）：WebIDL req arity 门——spec isPointInStroke(x, y[, fillRule])
+      // 2 required（idlharness too-few 0 参调用须 throw TypeError）。
+      if (arguments.length < 2) {
+        throw new TypeError('isPointInStroke: 2 arguments required, but only ' + arguments.length + ' present');
+      }
       // R56h：Path2D 形式 isPointInStroke(path, x, y)（spec——首参为 Path2D 对象时
       // 走 path 变体；2d.path.isPointInStroke.basic.worker.js 的 path.rect 命中）。
       if (x && typeof x === 'object' && x._zwPath) {
@@ -14718,18 +15226,14 @@
       _zwResetCtxMirrors(this);
     };
     // globalAlpha / lineDash / lineJoin / lineCap：getter+setter（client-side 存值 + push host）。
+    // k141：globalAlpha 等 28 accessor 已上移原型（_zwInstallCtx2dAccessors），此处仅槽初始化。
     ctx._ga = 1.0;
-    Object.defineProperty(ctx, 'globalAlpha', {
-      // R34xx：值须 ∈ [0,1]（非有限/越界忽略保持旧值——2d.composite.globalAlpha.range）。
-      set: function (v) {
-        v = +v;
-        if (!isFinite(v) || v < 0 || v > 1) return;
-        this._ga = v;
-        __zw_canvas_op(h, 'setGlobalAlpha', String(v));
-      },
-      get: function () { return this._ga; }
-    });
     ctx._methods.setLineDash = function (segs) {
+      // k141（wptfyi-html）：WebIDL req arity 门——idlharness too-few 断言 0 参调用须
+      // throw TypeError（idlharness.js throwOrReject；spec setLineDash(segments) 1 required）。
+      if (arguments.length < 1) {
+        throw new TypeError('setLineDash: 1 argument required, but only 0 present');
+      }
       var s = (segs && segs.length != null) ? Array.prototype.join.call(segs, ',') : String(segs);
       __zw_canvas_op(h, 'setLineDash', s);
     };
@@ -14742,372 +15246,47 @@
     };
     // R3305：lineDashOffset（虚线动画 marching-ants 基础）。客户端镜像 + push host。
     ctx._ldo = 0;
-    Object.defineProperty(ctx, 'lineDashOffset', {
-      set: function (v) { this._ldo = +v; __zw_canvas_op(h, 'setLineDashOffset', String(v)); },
-      get: function () { return this._ldo; }
-    });
     // R3305：imageSmoothingEnabled / imageSmoothingQuality（drawImage 缩放重采样控制）。
     ctx._ise = true;
-    Object.defineProperty(ctx, 'imageSmoothingEnabled', {
-      set: function (v) { this._ise = !!v; __zw_canvas_op(h, 'setImageSmoothingEnabled', this._ise ? '1' : '0'); },
-      get: function () { return this._ise; }
-    });
     ctx._isq = 'high';
-    Object.defineProperty(ctx, 'imageSmoothingQuality', {
-      set: function (v) { this._isq = String(v); __zw_canvas_op(h, 'setImageSmoothingQuality', String(v)); },
-      get: function () { return this._isq; }
-    });
     ctx._lj = 'miter';
-    Object.defineProperty(ctx, 'lineJoin', {
-      // R34xx：非法值（非 miter/round/bevel 精确匹配）忽略（spec：上游 2d.line.join.invalid）。
-      set: function (v) {
-        v = String(v);
-        if (v !== 'miter' && v !== 'round' && v !== 'bevel') return;
-        this._lj = v;
-        __zw_canvas_op(h, 'setLineJoin', String(v));
-      },
-      get: function () { return this._lj; }
-    });
     ctx._lc = 'butt';
-    Object.defineProperty(ctx, 'lineCap', {
-      // R34xx：非法值（非 butt/round/square 精确匹配）忽略（spec：上游 2d.line.cap.invalid）。
-      set: function (v) {
-        v = String(v);
-        if (v !== 'butt' && v !== 'round' && v !== 'square') return;
-        this._lc = v;
-        __zw_canvas_op(h, 'setLineCap', String(v));
-      },
-      get: function () { return this._lc; }
-    });
     // ── slice R3304：文本/线连接状态属性（font / textAlign / textBaseline / direction / miterLimit）──
     // Rust 后端早全（CanvasContext::set_font 等），此前缺 host op + JS shim 暴露 → ctx.font='20px Arial'
     // no-op，measureText/fillText 恒用默认 10px。font setter 解析 CSS font 简写（host FontDescriptor::
     // parse_css），非法串忽略（spec）；font getter 读 host 归一化串（解析后规范化，非原样回显）。
     // textAlign/textBaseline/direction/miterLimit 用客户端镜像（免 host 往返，spec 值集封闭小）。
     ctx._font = '10px sans-serif';
-    Object.defineProperty(ctx, 'font', {
-      set: function (v) {
-        v = String(v);
-        // R34xx：相对单位字号预解析（spec——解析基准为 canvas 元素 computed 样式：
-        // %/em 基准 = font-size（2d.text.font.parse.size.percentage 内联 144px → 50% =
-        // '72px serif'；无样式默认 10px → 1000% = '100px serif'）；lh 基准 = line-height
-        //（parent-style-relative-units：inline 30px/40px → 2em='60px'、2lh='80px'）。
-        // 斜杠行高后的单位不属字号（'10px/150%' 的 150% 是 line-height），以「单位前须为
-        // 行首或空白」排除。
-        var m = /(?:^|\s)(\d+(?:\.\d+)?)(em|lh|%)/.exec(v);
-        if (m) {
-          var baseFs = 10, baseLh = null;
-          try {
-            var fs = this.canvas && this.canvas.style && String(this.canvas.style.fontSize || '');
-            var fm = /^(\d+(?:\.\d+)?)px$/.exec(fs);
-            if (fm) baseFs = parseFloat(fm[1]);
-            var lh = this.canvas && this.canvas.style && String(this.canvas.style.lineHeight || '');
-            var lm = /^(\d+(?:\.\d+)?)px$/.exec(lh);
-            if (lm) baseLh = parseFloat(lm[1]);
-          } catch (_e) {}
-          var unit = m[2];
-          var mult = (unit === '%') ? parseFloat(m[1]) / 100 : parseFloat(m[1]);
-          var base = (unit === 'lh') ? (baseLh != null ? baseLh : baseFs) : baseFs;
-          var px = Math.round(base * mult * 100) / 100;
-          v = v.slice(0, m.index) + px + 'px' + v.slice(m.index + m[0].length);
-        }
-        this._font = v;
-        __zw_canvas_op(h, 'setFont', String(v));
-      },
-      get: function () {
-        // 读 host 归一化串（host 解析失败时保持原值，故 host 为权威）。
-        var f = String(__zw_canvas_op(h, 'getFont'));
-        if (f) this._font = f; // 同步客户端镜像
-        return this._font;
-      }
-    });
     // R34xx：letterSpacing/wordSpacing（spec CanvasTextDrawingStyles——CSS <length>；
     // 非法（非有限/负）忽略保持旧值——2d.text.drawing.style.invalid.spacing）。
     ctx._ls = '0px';
-    Object.defineProperty(ctx, 'letterSpacing', {
-      set: function (v) {
-        v = String(v);
-        if (v === 'normal') v = '0px';
-        if (!/^[+-]?([0-9]*[.])?[0-9]+(px|em|rem|ex|ch|ic|cap|pt|pc|cm|mm|in|%)?$/i.test(v)) return;
-        this._ls = String(v).toLowerCase();
-        __zw_canvas_op(h, 'setLetterSpacing', String(v));
-      },
-      get: function () { return this._ls; }
-    });
     ctx._ws = '0px';
-    Object.defineProperty(ctx, 'wordSpacing', {
-      set: function (v) {
-        v = String(v);
-        if (v === 'normal') v = '0px';
-        if (!/^[+-]?([0-9]*[.])?[0-9]+(px|em|rem|ex|ch|ic|cap|pt|pc|cm|mm|in|%)?$/i.test(v)) return;
-        this._ws = String(v).toLowerCase();
-        __zw_canvas_op(h, 'setWordSpacing', String(v));
-      },
-      get: function () { return this._ws; }
-    });
     // R34xx：fontKerning/fontStretch/fontVariantCaps/textRendering（spec
     // CanvasTextDrawingStyles——值集封闭，客户端镜像 + host 校验；CanvasTest 单面字体
     // 下绘制效果为 no-op）。
     ctx._lang = 'inherit';
-    Object.defineProperty(ctx, 'lang', {
-      set: function (v) {
-        v = String(v);
-        this._lang = v;
-        // R34xx：'inherit' → canvas 元素 lang 属性（2d.text.measure.lang.inherit：
-        // canvas lang="tr" → ctx.lang='inherit' 解析为 'tr'）；无 → 'en'（默认）。
-        var resolved = v;
-        if (v === 'inherit') {
-          resolved = '';
-          try {
-            var el = this.canvas;
-            if (el && el.lang) resolved = String(el.lang);
-            else if (el && typeof el.getAttribute === 'function') resolved = String(el.getAttribute('lang') || '');
-          } catch (_e) {}
-          if (!resolved) resolved = 'en';
-        }
-        __zw_canvas_op(h, 'setLang', String(resolved));
-      },
-      get: function () { return this._lang; }
-    });
     ctx._fk = 'auto';
-    Object.defineProperty(ctx, 'fontKerning', {
-      set: function (v) {
-        // R34xx：值大小写敏感（spec——'nORmal' 等混合大小写非法忽略，保持旧值）。
-        v = String(v);
-        if (v !== 'auto' && v !== 'normal' && v !== 'none') return;
-        this._fk = v;
-        __zw_canvas_op(h, 'setFontKerning', String(v));
-      },
-      get: function () { return this._fk; }
-    });
     ctx._fst = 'normal';
-    Object.defineProperty(ctx, 'fontStretch', {
-      set: function (v) {
-        v = String(v);
-        if (['ultra-condensed', 'extra-condensed', 'condensed', 'semi-condensed', 'normal',
-             'semi-expanded', 'expanded', 'extra-expanded', 'ultra-expanded'].indexOf(v) < 0) return;
-        this._fst = v;
-        __zw_canvas_op(h, 'setFontStretch', String(v));
-      },
-      get: function () { return this._fst; }
-    });
     ctx._fvc = 'normal';
-    Object.defineProperty(ctx, 'fontVariantCaps', {
-      set: function (v) {
-        v = String(v);
-        if (['normal', 'small-caps', 'all-small-caps', 'petite-caps', 'all-petite-caps',
-             'unicase', 'titling-caps'].indexOf(v) < 0) return;
-        this._fvc = v;
-        __zw_canvas_op(h, 'setFontVariantCaps', String(v));
-      },
-      get: function () { return this._fvc; }
-    });
     ctx._tr = 'auto';
-    Object.defineProperty(ctx, 'textRendering', {
-      set: function (v) {
-        v = String(v);
-        if (v !== 'auto' && v !== 'optimizeSpeed' && v !== 'optimizeLegibility' && v !== 'geometricPrecision') return;
-        this._tr = v;
-        __zw_canvas_op(h, 'setTextRendering', String(v));
-      },
-      get: function () { return this._tr; }
-    });
     // R34xx：ctx.filter（spec CanvasRenderingContext2D.filter——reset 目录的
     // 状态复位面 + filters 目录的 API 表面）。**诚实范围**：值接受 + 复位语义；
     // 实际滤镜渲染（blur/colorMatrix 等）未实现（headless 光栅不应用），filters
     // 目录渲染面待 renderer 滤镜支持（记录，非本批）。
     ctx._filter = 'none';
-    Object.defineProperty(ctx, 'filter', {
-      // R34xx（filters 目录）：CanvasFilter 对象 → 接受（getter 返对象本身——
-      // toString 断言）；字符串 → CSS filter list 校验（'none' / 函数列表；
-      // 非法串保持旧值——'this string is not a filter and should do nothing'）。
-      set: function (v) {
-        if (v && typeof v === 'object' && v._zwCanvasFilter) {
-          this._filter = v;
-          // R34xx（filters 渲染）：colorMatrix 滤镜 → host 矩阵（hueRotate/
-          // saturate/luminanceToAlpha/matrix 20 值）。
-          _zwApplyCanvasFilter(this, v);
-          return;
-        }
-        if (typeof v !== 'string') return;
-        if (v === 'none' || _zwValidFilterList(v)) {
-          this._filter = v;
-          // R56h（M3）：'none' 须清全量 host 滤镜状态（colorMatrix + dropShadow）——
-          // 只清 matrix 会让 dropShadow 残留到后续绘制（filter 回 none 后仍有阴影）。
-          if (v === 'none') {
-            __zw_canvas_op(h, 'setFilterMatrix', '');
-            __zw_canvas_op(h, 'setFilterDropShadow', '');
-          }
-          // R57（M3）：CSS filter 列表字符串的 drop-shadow() 函数 → host shadow 机制
-          //（与 CanvasFilter 对象同路）。'blur(5px)' 等其余函数不产生 shadow——清空。
-          // 2d.filter.drop-shadow-globalAlpha（oracle A/B 47%——字符串形式从未接线）。
-          // 语法：drop-shadow( <length>{2,3} <color>? )——offset 可为负、blur ≥ 0。
-          var _ds = '';
-          if (v !== 'none') {
-            var _m = /drop-shadow\(([\s\S]*)\)/.exec(v);
-            if (_m) {
-              // 括号深度扫描取 drop-shadow 参数（rgb() 内括号不拆），
-              // 深度 0 空白分词（rgb(255, 165, 0) 的逗号+空格整体为一个颜色 token）。
-              var _arg = _m[1], _depth = 0, _end = _arg.length;
-              for (var _i = 0; _i < _arg.length; _i++) {
-                var _ch = _arg[_i];
-                if (_ch === '(') _depth++;
-                if (_ch === ')') { if (_depth === 0) { _end = _i; break; } _depth--; }
-              }
-              var _toks = [];
-              var _cur = '';
-              for (var _k = 0; _k < _end; _k++) {
-                var _ch2 = _arg[_k];
-                if (/\s/.test(_ch2) && _depth === 0) {
-                  if (_cur) { _toks.push(_cur); _cur = ''; }
-                } else {
-                  if (_ch2 === '(') _depth++;
-                  if (_ch2 === ')') _depth--;
-                  _cur += _ch2;
-                }
-              }
-              if (_cur) _toks.push(_cur);
-              var _nums = [];
-              var _color = 'black';
-              for (var _j = 0; _j < _toks.length; _j++) {
-                var _p = _toks[_j];
-                if (/^-?\d*\.?\d+(px|em|rem|ex|ch|cm|mm|in|pt|pc|q|%)?$/.test(_p)) {
-                  var _n = parseFloat(_p);
-                  if (!isNaN(_n)) { _nums.push(_n); continue; }
-                }
-                _color = _p; // 其余 token 视为颜色
-              }
-              if (_nums.length >= 2) {
-                var _dx = _nums[0], _dy = _nums[1];
-                var _blur = _nums.length >= 3 ? Math.abs(_nums[2]) : 0;
-                _ds = [_dx, _dy, _blur, _color, 1].join('\x1f');
-              }
-            }
-          }
-          __zw_canvas_op(h, 'setFilterDropShadow', _ds);
-        }
-      },
-      get: function () { return this._filter; }
-    });
     ctx._ta = 'start';
-    Object.defineProperty(ctx, 'textAlign', {
-      // R34xx：非法值忽略保持旧值（spec：2d.text.align.invalid）。
-      set: function (v) {
-        v = String(v);
-        if (v !== 'start' && v !== 'end' && v !== 'left' && v !== 'right' && v !== 'center') return;
-        this._ta = v;
-        __zw_canvas_op(h, 'setTextAlign', String(v));
-      },
-      get: function () { return this._ta; }
-    });
     ctx._tb = 'alphabetic';
-    Object.defineProperty(ctx, 'textBaseline', {
-      // R34xx：非法值忽略保持旧值（spec：2d.text.baseline.invalid）。
-      set: function (v) {
-        v = String(v);
-        if (v !== 'alphabetic' && v !== 'top' && v !== 'hanging' && v !== 'middle' && v !== 'ideographic' && v !== 'bottom') return;
-        this._tb = v;
-        __zw_canvas_op(h, 'setTextBaseline', String(v));
-      },
-      get: function () { return this._tb; }
-    });
     ctx._dir = 'inherit';
-    Object.defineProperty(ctx, 'direction', {
-      // R34xx：非法值忽略保持旧值（spec：2d.text.direction.invalid）。
-      set: function (v) {
-        v = String(v);
-        if (v !== 'ltr' && v !== 'rtl' && v !== 'inherit') return;
-        this._dir = v;
-        __zw_canvas_op(h, 'setDirection', String(v));
-      },
-      get: function () { return this._dir; }
-    });
     ctx._ml = 10;
-    Object.defineProperty(ctx, 'miterLimit', {
-      // R34xx：非法值（非有限/≤0）忽略保持旧值（spec：上游 2d.line.miter.invalid）。
-      set: function (v) {
-        v = +v;
-        if (!isFinite(v) || v <= 0) return;
-        this._ml = v;
-        __zw_canvas_op(h, 'setMiterLimit', String(v));
-      },
-      get: function () { return this._ml; }
-    });
     // ── slice 4：globalCompositeOperation / shadow / putImageData（R2798）──
     // 客户端镜像串 + push host（同 lineJoin/lineCap 模式）。getter 取客户端镜像，免 host 往返。
     // **已知限制**：composite 仅对 stroke/rect-blit 生效（host composite_pixel），path-based fillRect 不消费。
     ctx._gco = 'source-over';
-    Object.defineProperty(ctx, 'globalCompositeOperation', {
-      // R34xx：非法值（非 spec 枚举/大小写不匹配）忽略保持旧值（spec：
-      // 2d.composite.operation.casesensitive/unrecognised）。
-      set: function (v) {
-        // R34xx：枚举值大小写敏感（'XOR' 非法忽略——casesensitive）；'clear' 为合法值
-        //（2d.composite.operation.clear 断言可设置）。
-        v = String(v);
-        var VALID = ['source-over','source-in','source-out','source-atop','destination-over',
-                     'destination-in','destination-out','destination-atop','lighter','copy','xor',
-                     'clear','multiply','screen','overlay','darken','lighten','color-dodge','color-burn',
-                     'hard-light','soft-light','difference','exclusion','hue','saturation','color','luminosity'];
-        if (VALID.indexOf(v) < 0) return;
-        this._gco = v;
-        __zw_canvas_op(h, 'setCompositeOperation', String(v));
-      },
-      get: function () { return this._gco; }
-    });
     ctx._sc = 'rgba(0, 0, 0, 0)';
-    Object.defineProperty(ctx, 'shadowColor', {
-      // R34xx：getter 读 host 规范化值（opaque→#rrggbb / alpha→rgba；无效设值被 host
-      // 忽略后 getter 返旧值——2d.shadow.attributes.shadowColor.valid/invalid）。host
-      // 不可用时回退本地缓存。
-      set: function (v) {
-        // R34xx：'currentColor' 设值时解析为 canvas 元素计算色（2d.shadow.attributes.
-        // shadowColor.current.basic/changed——spec：currentColor 取设值时刻的元素 color）。
-        var _v = String(v);
-        if (_v.toLowerCase() === 'currentcolor') _v = _zwResolveCurrentColor(this.canvas);
-        this._sc = _v;
-        __zw_canvas_op(h, 'setShadowColor', _v);
-      },
-      get: function () {
-        if (typeof __zw_canvas_op === 'function') {
-          var r = String(__zw_canvas_op(h, 'getShadowColor'));
-          if (r) return r;
-        }
-        return this._sc;
-      }
-    });
     ctx._sb = 0;
-    Object.defineProperty(ctx, 'shadowBlur', {
-      // R34xx：非法值（非有限/负）忽略保持旧值（spec：2d.shadow.attributes.shadowBlur.invalid）。
-      set: function (v) {
-        v = +v;
-        if (!isFinite(v) || v < 0) return;
-        this._sb = v;
-        __zw_canvas_op(h, 'setShadowBlur', String(v));
-      },
-      get: function () { return this._sb; }
-    });
     ctx._sox = 0;
-    Object.defineProperty(ctx, 'shadowOffsetX', {
-      // R34xx：非有限值忽略（负偏移合法——2d.shadow.attributes.shadowOffset.invalid）。
-      set: function (v) {
-        v = +v;
-        if (!isFinite(v)) return;
-        this._sox = v;
-        __zw_canvas_op(h, 'setShadowOffsetX', String(v));
-      },
-      get: function () { return this._sox; }
-    });
     ctx._soy = 0;
-    Object.defineProperty(ctx, 'shadowOffsetY', {
-      // R34xx：非有限值忽略。
-      set: function (v) {
-        v = +v;
-        if (!isFinite(v)) return;
-        this._soy = v;
-        __zw_canvas_op(h, 'setShadowOffsetY', String(v));
-      },
-      get: function () { return this._soy; }
-    });
+    // k141：globalCompositeOperation/shadow 四件已上移原型（_zwInstallCtx2dAccessors）。
     // putImageData(imagedata, dx, dy)：序列化 data → csv，dx/dy/w/h 串参派发。host 1:1 写 pixel_buffer。
     ctx._methods.putImageData = function (img, dx, dy, dirtyX, dirtyY, dirtyW, dirtyH) {
       // R34xx（layers 目录）：层打开期间 putImageData 抛 InvalidStateError

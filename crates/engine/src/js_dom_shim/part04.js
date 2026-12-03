@@ -1158,12 +1158,9 @@
               // ctx.canvas === d 失败）+ 只读（spec readonly——ctx.canvas = x 忽略；
               // 2d.canvas.host.readonly 的赋值后仍 === d）。handle-only
               //（createElement 未挂载）仍 handle 键。
-              Object.defineProperty(ctx, 'canvas', {
-                value: sel ? _makeProxy(sel, null) : _makeProxy(null, handle),
-                writable: false,
-                enumerable: true,
-                configurable: false
-              });
+              // k141：canvas 已上移接口原型只读 getter（_zwInstallCtx2dAccessors）——
+              // 链接改 `_canvas` 槽写（getter 转发；identity 语义不变）。
+              ctx._canvas = sel ? _makeProxy(sel, null) : _makeProxy(null, handle);
               _zwCanvasCtx[key] = ctx;
               // R34xx：colorType 'float16' 上下文——绘制 float16 位图时记录原始浮点像素覆盖层
               //（createImageBitmap.srgb.rgba.float16 的越界值往返；DOM canvas 与 standalone
