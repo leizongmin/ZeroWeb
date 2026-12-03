@@ -1440,6 +1440,22 @@
           // get 侧已 named-first 故读值一致，写侧副作用差异无语料面，记账）。
           // https://heycam.github.io/webidl/#LegacyPlatformObjectGetOwnProperty
           return false;
+        } else if (prop === 'form'
+                   && (function () {
+                        try {
+                          var _k157fT = _zwTagFast(sel, handle);
+                          return _k157fT === 'LEGEND' || _k157fT === 'OPTION';
+                        } catch (_eK157fs) { return false; }
+                      })()) {
+          // k157（wptfyi-html，2026-12-04）：LEGEND/OPTION `form` readonly set 拒臂——
+          // 同簇 gOPD M2-S202 own-accessor 臂删除后，赋值本落 R3069 expando 臂
+          //（_expando store → gOPD R3046 暴露臂现形 own data，readonly 面破＋
+          // assert_inherits hasOwnProperty 面回红）。WebIDL readonly attribute 无
+          // setter：拒臂 return false，引擎按赋值点严格性分叉（sloppy 静默 / strict
+          // TypeError——上方 FORM named 臂同形，WPT form-nameditem l1 案钉态）。
+          // 值面 get trap `_zwLegendOptionForm` 臂供给不变。
+          // https://heycam.github.io/webidl/#LegacyPlatformObjectSet
+          return false;
         } else {
           // R3069：非 reflected 原始值 → expando（闭合 R3042 限制①）。real browser：自定义原始属性存 JS 对象非内容属性，
           // IDL 读回真值。旧 generic fallthrough 写内容属性但 get trap 无分支读 → 读返 undefined（correctness bug：
@@ -1800,24 +1816,13 @@
             return { value: _fnhD, writable: false, enumerable: false, configurable: true };
           }
         }
-        // M2-S202（2026-11-01）：legend/option form IDL 描述符——assert_readonly
-        // gOPD 链走 get-only accessor（无 [[Set]] 即 readonly 面；值 getter 复用
-        // `_zwLegendOptionForm` 与 get trap 同源）。
+        // k157（wptfyi-html，2026-12-04）：M2-S202 旧 legend/option form 合成 own
+        // accessor 描述符臂删除——WebIDL attribute 落接口原型非实例 own，合成 own 面
+        // 使 idlharness「must inherit property form with the proper type」
+        // assert_inherits hasOwnProperty 红（HTMLOptionElement ×2＋HTMLLegendElement
+        // ×1，k156 全量腿 3F）。值面＝part03 get trap `_zwLegendOptionForm` 臂不动；
+        // `in` 可见性＝上方 has 臂（k1679）＋target 预置（part03 _inNames）双通道不动。
         // https://html.spec.whatwg.org/multipage/form-elements.html#the-legend-element
-        if (prop === 'form'
-            && (function () {
-                 try {
-                   var _t202d = _zwTagFast(sel, handle);
-                   return _t202d === 'LEGEND' || _t202d === 'OPTION';
-                 } catch (_e202d) { return false; }
-               })()) {
-          return {
-            get: function () { return _zwLegendOptionForm(sel, handle, proxy); },
-            set: undefined,
-            enumerable: true,
-            configurable: true,
-          };
-        }
         return undefined;
       },
       // s137（html-semantics M2）：FORM named property 写面补全（defineProperty/

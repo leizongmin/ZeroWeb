@@ -15733,6 +15733,43 @@
       } catch (_eLb117dp) {}
     }
   })();
+  // k157（wptfyi-html，2026-12-04）：labelable 七接口 prototype labels own accessor。
+  // 根因＝labels 声明位在各接口（html.idl per-interface readonly attribute NodeList
+  // labels），HTMLElement.prototype 兜底 getter（上方安装）wrong-this 不抛
+  // TypeError＋接口原型无 own——idlharness「interface: attribute labels」
+  // assert_throws_js（原型裸取须抛）＋assert_own_property 双红面
+  //（Button/Input/Meter/Output/Progress/Select/TextArea 7F，k156 全量腿）。
+  // WebIDL attribute 形：{get:'get labels'名牌/length 0/wrong-this TypeError,
+  // set:undefined, e:true, c:true}；值面委托 _zwInternalsLabelsPlain117（与
+  // HTMLElement.prototype.labels 同语义）；k122 挂载器（part17，后于本块）见 own
+  // accessor 走重裹臂（品牌卫兵＋名牌复挂），跳挂臂（_k122AncestorHas）不再触达。
+  // trap 世界 proxy 实例读仍走 part04 get trap 臂先命中，本 accessor 消费面＝
+  // idlharness desc facets/wrong-this 断言与显式 get.call。
+  // https://html.spec.whatwg.org/multipage/forms.html#the-label-element
+  (function _zwInstallK157LabelsProto() {
+    var _k157Ifaces = ['HTMLButtonElement', 'HTMLInputElement', 'HTMLMeterElement',
+      'HTMLOutputElement', 'HTMLProgressElement', 'HTMLSelectElement', 'HTMLTextAreaElement'];
+    for (var _k157i = 0; _k157i < _k157Ifaces.length; _k157i++) {
+      (function (iName) {
+        var _k157Ctor = null;
+        try { _k157Ctor = globalThis[iName]; } catch (_eK157LbC) { _k157Ctor = null; }
+        if (!_k157Ctor || !_k157Ctor.prototype) return;
+        var _k157P = _k157Ctor.prototype;
+        if (Object.prototype.hasOwnProperty.call(_k157P, 'labels')) return;
+        try {
+          var _k157Get = function () {
+            if (!(this instanceof _k157Ctor)) throw new TypeError('Illegal invocation');
+            if (_zwIsLabelablePlain117(this)) return _zwInternalsLabelsPlain117(this);
+            return undefined;
+          };
+          try { Object.defineProperty(_k157Get, 'name', { value: 'get labels', configurable: true }); } catch (_eK157LbN) {}
+          try { Object.defineProperty(_k157Get, 'length', { value: 0, configurable: true }); } catch (_eK157LbL) {}
+          Object.defineProperty(_k157P, 'labels',
+            { get: _k157Get, set: undefined, enumerable: true, configurable: true });
+        } catch (_eK157Lb) {}
+      })(_k157Ifaces[_k157i]);
+    }
+  })();
   function _zwAttachInternals117(sel, handle) {
     var proxy117 = _makeProxy(sel, handle);
     // spec step 2：customized built-in（is 值非空）→ NotSupportedError。
