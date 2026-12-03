@@ -258,6 +258,10 @@ pub(crate) fn box_content_max_width(
     doc: &Document,
     styles: &HashMap<NodeId, ComputedStyle>,
 ) -> f32 {
+    // R5467 缺陷 2′：竖排块盒 intrinsic 物理宽 = 块轴 extent（border-box，见 helper 注）。
+    if let Some(w) = vertical_block_extent_intrinsic_width(box_node, doc, styles) {
+        return w;
+    }
     kw_aware_max_width(box_node, doc, styles, false, |b, d, s| {
         box_content_max_width_inner(b, d, s, true)
     })
@@ -271,6 +275,10 @@ pub(crate) fn box_content_max_width_content_only(
     doc: &Document,
     styles: &HashMap<NodeId, ComputedStyle>,
 ) -> f32 {
+    // R5467 缺陷 2′：竖排 extent 为内容基测量，content-only 口径同值（见 helper 注）。
+    if let Some(w) = vertical_block_extent_intrinsic_width(box_node, doc, styles) {
+        return w;
+    }
     kw_aware_max_width(box_node, doc, styles, true, |b, d, s| {
         box_content_max_width_inner(b, d, s, false)
     })
@@ -1331,6 +1339,85 @@ pub(crate) fn abspos_replaced_max_content(
     block_max_content_width(box_node, doc, styles)
 }
 
+/// R5467 缺陷 2′（orthogonal intrinsic，css-writing-modes-4 §7.1 + css-sizing-3
+/// §5.1/5.2）：反向正交域（htb 父内竖排块盒）的 intrinsic **物理宽** = 块轴 extent
+///（列数 × 行高 + frame），不是水平文本 advance 和。旧路径 text_content_max_width /
+/// dom_inline_text_max_width 按水平文本测 "Sentence before." → 137.6（单测 estimate
+/// 域），inline-block shrink-to-fit 容器被虚撑（chrome oracle 同构 20 = 单列行高
+/// 16×1.25；表列/float 域走 laid-out 口径此前已对）。列模型：max-content 无软换行
+/// 约束 → 列数 = 1 + 强制断行（`<br>`；R1747 分段域的竖排镜像——水平段沿块轴堆叠
+/// 取最宽段，竖排列沿块轴堆叠取和）；min-content 在块轴与 max-content 同值
+///（css-sizing-3 §5.1 块轴无 min/max 区分），两模式共用。
+/// 域门（orthog_reverse_extent_child 同形收窄）：竖排块流 + 纯 inline 内容（盒树无
+/// 流内子——裸文本不生成 LayoutBox，R4355；inline 元素子生成盒树子即 bail，嵌套
+/// extent 递归 FIXME）+ 宽 auto/content 关键字（定宽域 own_explicit /
+/// resolve_definite_intrinsic_width 旧口径照旧劫持不生效）。min/max-width 钳不入
+///（R5044：垂直书写 max_width 槽是逻辑 inline-size 别名、物理轴不同——
+/// table-intrinsic-size-004 实证）。fit-content() 参数钳、white-space pre 系 `\n`
+/// 强制断行、空盒 strut 域：FIXME 挂账。
+/// kill-switch `ZW_ORTHO_INTRINSIC_VERTICAL=0`。
+pub(crate) fn vertical_block_extent_intrinsic_width(
+    box_node: &LayoutBox,
+    doc: &Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+) -> Option<f32> {
+    if std::env::var("ZW_ORTHO_INTRINSIC_VERTICAL").as_deref() == Ok("0") {
+        return None;
+    }
+    let id = box_node.node_id?;
+    let s = styles.get(&id)?;
+    if !s.writing_mode.is_vertical_block_flow() {
+        return None;
+    }
+    // 定宽域不劫持；content 关键字（min/max/fit-content）即内容基测量，列模型就是
+    // 其真值。
+    if !matches!(
+        s.width,
+        LengthValue::Auto | LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
+    ) {
+        return None;
+    }
+    // 纯 inline 内容（盒树无流内子；OOF 子不占流）。
+    let has_in_flow_child = box_node
+        .children
+        .iter()
+        .any(|ch| !ch.is_absolute && !ch.is_fixed && matches!(ch.float, FloatValue::None));
+    if has_in_flow_child {
+        return None;
+    }
+    // 空内容（折叠后无文本且无 <br>）不劫持——旧路径自然测 0/frame。
+    let forced_breaks = count_br_children(id, doc);
+    let has_text = doc.get(id).is_some_and(|n| {
+        n.children.iter().any(|&c| {
+            doc.get(c)
+                .is_some_and(|cn| matches!(&cn.kind, zero_dom::NodeKind::Text(t) if !t.content.trim().is_empty()))
+        })
+    });
+    if forced_breaks == 0 && !has_text {
+        return None;
+    }
+    // 行高与 IFC 行盒同源近似（resolve_font_metrics：显式值精确，normal 走常数比率
+    // / per-font 真值域挂账）。
+    let (_font_size, line_height) = crate::inline::resolve_font_metrics(Some(s));
+    let columns = 1.0 + forced_breaks as f32;
+    let frame = box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
+    Some((columns * line_height + frame).max(0.0))
+}
+
+/// 直接 DOM 子元素里的 `<br>` 计数（强制断行 → 新列）。嵌套 inline 元素域已被纯
+/// inline 门排除（span 等生成盒树子即 bail）；display:none / OOF 子不生成盒树子，
+/// 同门排除。
+fn count_br_children(id: NodeId, doc: &Document) -> usize {
+    let Some(node) = doc.get(id) else { return 0 };
+    node.children
+        .iter()
+        .filter(|&&c| {
+            doc.get(c)
+                .is_some_and(|n| matches!(&n.kind, zero_dom::NodeKind::Element(e) if e.local_name() == "br"))
+        })
+        .count()
+}
+
 pub(crate) fn block_max_content_width(
     box_node: &LayoutBox,
     doc: &Document,
@@ -1651,6 +1738,11 @@ fn block_intrinsic_width_ex(
             .unwrap_or(0.0);
         let frame = box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
         return (own_definite + frame).max(0.0);
+    }
+    // R5467 缺陷 2′：竖排块盒 intrinsic 物理宽 = 块轴 extent（border-box，与尾部
+    // inner+frame 同口径；两模式同值——块轴无 min/max 区分，见 helper 注）。
+    if let Some(w) = vertical_block_extent_intrinsic_width(box_node, doc, styles) {
+        return w;
     }
     let mut inline_sum = 0.0f32;
     let mut block_max = 0.0f32;
