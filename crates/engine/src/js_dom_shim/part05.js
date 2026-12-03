@@ -2694,15 +2694,32 @@
     // 服务成熟度门前读（content_document_changes_only_after_load_matures 的
     // toString 面维持）与只读 contentDocument 案面。
     try {
+      // 刀138（wptfyi-html DC-2）：doc.location 访问器全形——[LegacyUnforgeable,
+      // PutForwards=href] readonly（html.idl Document.location 55 行）：e:true＋c:false
+      //（idlharness 3056/3059）＋品牌门（3079/3130 wrong-this throw TypeError；doc 产
+      // 自 _makeDetachedDocument，R2815 原型链 instanceof Document 过）＋set（PutForwards
+      // 臂 3119-3146：wrong-this throw；成熟度门前无 win 的 href 转发——_zwDocLoc href
+      // 仅读侧，赋值静默丢；win 物化后真写侧由 win.location 接管）。
+      // https://webidl.spec.whatwg.org/#PutForwards
       Object.defineProperty(doc, 'location', {
-        configurable: true,
+        enumerable: true, configurable: false,
         get: function () {
+          if (!(this instanceof Document)) throw new TypeError('Illegal invocation');
           var w = null;
           try { w = doc.defaultView || null; } catch (_eDocLocDv) {}
           if (w && w.location) return w.location;
           return _zwDocLoc;
         },
+        set: function (v) {
+          if (!(this instanceof Document)) throw new TypeError('Illegal invocation');
+          try { _zwDocLoc.href = String(v); } catch (_eK138dlSet) {}
+        },
       });
+      var _zwK138DocLocDesc = Object.getOwnPropertyDescriptor(doc, 'location');
+      Object.defineProperty(_zwK138DocLocDesc.get, 'name',
+        { value: 'get location', writable: false, enumerable: false, configurable: true });
+      Object.defineProperty(_zwK138DocLocDesc.set, 'name',
+        { value: 'set location', writable: false, enumerable: false, configurable: true });
     } catch (_eDocLocDef) {}
     // R141（js-dom M4）：`<meta charset>` → 文档编码归一化（WPT
     // Document-characterSet-normalization-1/2 654 subtest——iframe 子文档的

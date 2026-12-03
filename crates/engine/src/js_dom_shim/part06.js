@@ -28222,6 +28222,14 @@ function _zwIdlOwnMask(obj) {
     var n = names[i];
     if (n === 'toString' || n === 'valueOf' || n === 'constructor') continue;
     if (n.charAt(0) === '_') continue;
+    // 刀138（wptfyi-html DC-2）：`location` 不入快照——detached 文档模板字面量
+    // `get location()`（part03 34197）在 mask 时刻即入快照，把工厂/iframe 后写
+    // 的共享访问器一并藏进 gOPD/hasOwnProperty 盲区（idlharness Document fixture
+    // assert_own_property 全红根因）。unmask 后 gOPD 直读 target 现值（模板
+    // 访问器/工厂共享访问器/iframe 闭包访问器各归各形）；masked 对象类中仅
+    // detached 文档有 own location，元素/节点收掩面零漂移。
+    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-document-location
+    if (n === 'location') continue;
     // 刀94：canonical 索引 own（qSA NL proxy target 索引 / 用户 expando `el[0]=…`）
     // 不进快照——WebIDL 索引属性非接口成员，mask 藏匿会翻 own-props 枚举期望
     //（R198 qSA 列表 own-props 期望仅索引；NL 接收者的 item 门走动态链臂）。

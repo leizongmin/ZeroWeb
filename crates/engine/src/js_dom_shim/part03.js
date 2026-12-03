@@ -2847,8 +2847,26 @@
   // **同一函数身份**（WebIDL 属性 getter/setter 接口级共享；实例化时以 own property 形态
   // 装配 = LegacyUnforgeable 语义）。非浏览上下文文档 getter 恒 null；setter no-op（spec
   // document.location setter——location 为 null 即返回，无可导航目标）。
-  var _zwDocLocationGet = function locationGetter() { return null; };
-  var _zwDocLocationSet = function locationSetter(_v) { /* 无浏览上下文 → no-op */ };
+  // 刀138（wptfyi-html DC-2）：共享访问器全形——品牌门（idlharness
+  // do_interface_attribute_asserts 3079/3130 get.call({})/set.call({}) throw TypeError）
+  // ＋具名（3099/3145 'get location'/'set location'）＋length 0/1（3095/3141）。setter
+  // 品牌门后保持 no-op（PutForwards=href——非浏览上下文文档 location null，无 href
+  // 可转发，spec document.location setter location 为 null 即返回）。
+  // https://webidl.spec.whatwg.org/#PutForwards
+  var _zwDocLocationGet = function locationGetter() {
+    if (!(this instanceof Document)) throw new TypeError('Illegal invocation');
+    return null;
+  };
+  var _zwDocLocationSet = function locationSetter(_v) {
+    if (!(this instanceof Document)) throw new TypeError('Illegal invocation');
+    /* 无浏览上下文 → no-op */
+  };
+  try {
+    Object.defineProperty(_zwDocLocationGet, 'name',
+      { value: 'get location', writable: false, enumerable: false, configurable: true });
+    Object.defineProperty(_zwDocLocationSet, 'name',
+      { value: 'set location', writable: false, enumerable: false, configurable: true });
+  } catch (_eK138dln) {}
 
   globalThis.Document = globalThis.Document || function Document() {
     var d = _makeDetachedDocument('');
@@ -2865,9 +2883,11 @@
     d._docNS = null;
     // M2-S1：共享身份的 location own accessor 覆盖 detached 模板的 per-instance 闭包 getter
     //（dedup 断言 desc1.get === desc2.get + typeof desc.set === 'function'——旧模板无 setter）。
+    // 刀138：c:false（[LegacyUnforgeable] 不可配——idlharness 3059 assert_false）＋e:true
+    //（3056）；defineProperty 落 mask target 后于快照（part06 刀138 unmask 后 gOPD 直读）。
     try {
       Object.defineProperty(d, 'location', {
-        get: _zwDocLocationGet, set: _zwDocLocationSet, enumerable: true, configurable: true,
+        get: _zwDocLocationGet, set: _zwDocLocationSet, enumerable: true, configurable: false,
       });
     } catch (_eDocLoc) {}
     return d;

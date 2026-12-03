@@ -18085,13 +18085,64 @@
   // 面 + immutable-prototype 判「原 prototype」基准）。
   globalThis.Location = _makeLocationInterface();
   var _zwLocation = _makeLocation();
+  // 刀138（wptfyi-html DC-2）：`location` 全局访问器全形——[LegacyUnforgeable,
+  // PutForwards=href] readonly（html.idl Window.location 1841 行）：c:false（unforgeable
+  // 不可配）＋get/set 具名（idlharness do_interface_attribute_asserts 3099/3145 名牌）＋
+  // 品牌门（3079/3130 get.call({})/set.call({}) throw TypeError）。set 委托
+  // _setLocationPart('href')（PutForwards 语义不变）。卸下面 c:true 匿名形。
+  // https://webidl.spec.whatwg.org/#LegacyUnforgeable
+  // https://webidl.spec.whatwg.org/#PutForwards
   Object.defineProperty(globalThis, 'location', {
-    enumerable: true, configurable: true,
-    get: function () { return _zwLocation; },
+    enumerable: true, configurable: false,
+    get: function () {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      return _zwLocation;
+    },
     set: function (v) {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
       if (typeof _setLocationPart === 'function') _setLocationPart('href', String(v));
     },
   });
+  try {
+    var _zwGLocDesc = Object.getOwnPropertyDescriptor(globalThis, 'location');
+    Object.defineProperty(_zwGLocDesc.get, 'name',
+      { value: 'get location', writable: false, enumerable: false, configurable: true });
+    Object.defineProperty(_zwGLocDesc.set, 'name',
+      { value: 'set location', writable: false, enumerable: false, configurable: true });
+  } catch (_eK138gln) {}
+  // 刀138：Window bar 六成员（html.idl 1845-1850 [Replaceable] readonly BarProp）——
+  // own 访问器全形（e:true/c:true 非 unforgeable＋get/set 具名＋品牌门）；set＝
+  // Replaceable 写语义 CreateDataProperty 收 this（值落 own data 属性覆盖访问器，
+  // spec es-attributes Replaceable 臂）。值＝BarProp k123 stub 实例（assert_type_is
+  // instanceof 门）——BarProp 在 part18 晚装，惰性单例（k137 ancestorOrigins 同形）。
+  // https://html.spec.whatwg.org/multipage/nav-history-apis.html#barprop
+  ['locationbar', 'menubar', 'personalbar', 'scrollbars', 'statusbar', 'toolbar']
+    .forEach(function (k138bar) {
+      var _zwBarVal = null;
+      Object.defineProperty(globalThis, k138bar, {
+        enumerable: true, configurable: true,
+        get: function () {
+          if (this !== globalThis) throw new TypeError('Illegal invocation');
+          if (_zwBarVal === null) {
+            _zwBarVal = (typeof BarProp === 'function') ? Object.create(BarProp.prototype) : {};
+          }
+          return _zwBarVal;
+        },
+        set: function (v) {
+          if (this !== globalThis) throw new TypeError('Illegal invocation');
+          Object.defineProperty(globalThis, k138bar, {
+            value: v, writable: true, enumerable: true, configurable: true,
+          });
+        },
+      });
+      try {
+        var _zwBarDesc = Object.getOwnPropertyDescriptor(globalThis, k138bar);
+        Object.defineProperty(_zwBarDesc.get, 'name',
+          { value: 'get ' + k138bar, writable: false, enumerable: false, configurable: true });
+        Object.defineProperty(_zwBarDesc.set, 'name',
+          { value: 'set ' + k138bar, writable: false, enumerable: false, configurable: true });
+      } catch (_eK138bn) {}
+    });
   // Window.origin 快照挪至 shim 安装尾（part07 闭合前）——part01 安装期
   // _hist_current 依赖未就绪，eager 求值 href() 翻车；数据属性理由见彼处注记。
   globalThis.self = globalThis;
