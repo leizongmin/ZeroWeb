@@ -12,7 +12,6 @@
 //    回）、size 端点折叠内容高、eased 加权 lerp 中程/超程外插/负值钳 0。
 // https://drafts.csswg.org/css-values-5/#calc-size
 
-use crate::js_dom_bridge::computed_style::compute_document_styles;
 use crate::js_dom_bridge::computed_style_cache::{fold_sizing_pair_px, is_fold_pair_domain};
 use crate::js_dom_bridge::find_by_selector;
 use crate::js_dom_bridge::js_anim_registry;
