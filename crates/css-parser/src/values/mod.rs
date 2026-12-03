@@ -36,10 +36,10 @@ pub mod types;
 // Re-export all public items.
 pub use anchor::*;
 pub use attr::{
-    attr_calls_valid, attr_target_fetches_url, eval_attr_call, has_attr_call, has_attr_word, mixin_attr_chain,
-    strip_mixin_attr_marker, substitute_attr_values, substitute_attr_values_checked, substitute_attr_values_deferring,
-    substitute_attr_values_fallback_forced, substitute_attr_values_fn_domain, substitute_attr_values_mixin,
-    substitute_attr_values_readjudicate,
+    attr_calls_valid, attr_declares_url_type, attr_target_fetches_url, eval_attr_call, has_attr_call,
+    has_attr_in_var_call, has_attr_word, mixin_attr_chain, strip_mixin_attr_marker, substitute_attr_values,
+    substitute_attr_values_checked, substitute_attr_values_deferring, substitute_attr_values_fallback_forced,
+    substitute_attr_values_fn_domain, substitute_attr_values_mixin, substitute_attr_values_readjudicate,
 };
 pub use calc_mix::{CalcMixItem, CalcMixWeight};
 pub use color::*;

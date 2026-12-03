@@ -3632,32 +3632,48 @@ impl StyleSystem {
                         if tainted && fetches_url(prop) {
                             return false;
                         }
-                        // k260（css-values-5 §attr-notations）：url 污染产物入
-                        // custom property → guaranteed-invalid（custom 属性不
-                        // 接纳 url 对象——attr-all-types `--x: attr(data-foo
-                        // type(<url>))` 行 expected unset 钉面）。声明整体丢
-                        // 弃（gCS 回 ''）；下游 var() 消费走无值/fallback 观测
-                        // 等价（attr-security 链既有 var_refs_custom 收口不受
-                        // 扰——声明已不在级联）。
-                        // <https://drafts.csswg.org/css-values-5/#attr-notations>
-                        if tainted && prop.starts_with("--") {
+                        // k260.2（css-variables-2 §replace-a-var-function ＋
+                        // css-values-5 §attr-security）：var()/env() 实参位
+                        // attr() 调用使替换值整体 attr 污染——取 URL 属性消费
+                        // → 声明 invalid（variable-reference-name-substitution-
+                        // attr-taint 钉面：background-image var(attr(…)) → none；
+                        // width var(attr(…)) 非取 URL 面不受扰 → 10px）。
+                        // <https://drafts.csswg.org/css-values-5/#attr-security>
+                        if fetches_url(prop) && zero_css_parser::values::has_attr_in_var_call(v) {
                             return false;
                         }
-                        // k260 替换产物 oracle（css-values-5 §attr：产物对属性
-                        // 无效 → fallback 胜——语料 animation-name `type(*),
-                        // anim` 产物 `attr(` → `anim`、width `attr(data-foo xx,
-                        // 3px)` 产物 `10xx` → `3px` 双钉）。仅具体形产物检查
-                        //（deferred 形原文保留交 4.75 重裁站同臂）；hint 通道
-                        // 无属性名不裁；custom property 不经 apply oracle
-                        //（token 流文法任意文——css-variables-1 §2，apply 表
-                        // 无 -- 键，误裁会丢合法替换）。强制产物再过 oracle
-                        //（fallback 亦可无效），仍无效 → IACVT。
+                        // k260 S7 窄化（css-values-5 §attr-notations）：url 污染
+                        // 产物入 custom property，仅声明 <url> 型调用 →
+                        // guaranteed-invalid（attr-all-types `--x: attr(data-foo
+                        // type(<url>))` unset 钉面）；其余污染形（image-set(attr(
+                        // …)) 字符串形态等）原文保留＋登记——消费站 var_refs_custom
+                        // 收口（attr-security --x 形 gCS 须呈替换产物）。
                         // <https://drafts.csswg.org/css-values-5/#attr-notations>
+                        if tainted && prop.starts_with("--") {
+                            if zero_css_parser::values::attr_declares_url_type(v) {
+                                return false;
+                            }
+                            tainted_customs.push(prop.to_string());
+                        }
+                        // k260.2 替换产物 oracle（css-values-5 §attr：产物对属性
+                        // 无效 → 具体终形裁 IACVT、破形 attr( 残迹 fallback 胜）。
+                        // 续解形（var()/env() 引用、可再解 attr() 嵌套、裸
+                        // css-wide 关键字产物、deferred/hint/custom/random/
+                        // dashed-function）原文放行交后续站——oracle 误裁续解形
+                        // 会丢合法替换（k260 recon P2F 面：width var(attr(…)) 名
+                        // 位、mixin-parameters var() 参、attr-all-types 77/78
+                        // 双替换链、css-wide 关键字产物四形钉面）。
+                        let sub_has_attr = zero_css_parser::values::has_attr_call(&sub);
+                        let nested_attr_resolvable =
+                            sub_has_attr && zero_css_parser::values::substitute_attr_values(&sub, &reader).is_some();
                         if has_deferred
                             || prop.is_empty()
                             || prop.starts_with("--")
                             || has_dashed_function_call(&sub)
                             || decl_value_has_random(&sub)
+                            || has_substitution_fn_call(&sub)
+                            || nested_attr_resolvable
+                            || is_css_wide_keyword_value(&sub)
                         {
                             if tainted && prop.starts_with("--") {
                                 tainted_customs.push(prop.to_string());
@@ -3669,7 +3685,14 @@ impl StyleSystem {
                         ) {
                             *v = sub;
                             return true;
-                        } else {
+                        } else if sub_has_attr {
+                            // 替换产物仍含不可再解 attr( 残迹（`attr(` 破形）
+                            // → fallback 强制臂（css-values-5 §attr：产物无效
+                            // fallback 胜——语料 animation-name `type(*), anim`
+                            // 产物 `attr(` → `anim`、font-weight `type(<number>),
+                            // 10` 产物 `attr(` → `10`）。强制产物再过 oracle
+                            //（fallback 亦可无效），仍无效 → IACVT。
+                            // <https://drafts.csswg.org/css-values-5/#attr-notations>
                             match zero_css_parser::values::substitute_attr_values_fallback_forced(v, &reader) {
                                 Some(std::borrow::Cow::Owned(sub2))
                                     if crate::property::apply::apply_property_value(
@@ -3683,6 +3706,14 @@ impl StyleSystem {
                                 }
                                 _ => return false,
                             }
+                        } else {
+                            // 具体终形产物对属性文法无效 → IACVT（css-values-5
+                            // §attr：fallback 只覆盖 attr 级失败，属性文法级
+                            // 无效是声明级 invalid、不得 fallback 重试——
+                            // width `attr(data-foo type(<number>), 30px)` 产物
+                            // 10 → unset 钉面）。
+                            // <https://drafts.csswg.org/css-values-5/#attr-notations>
+                            return false;
                         }
                         *v = sub;
                         true
@@ -4302,11 +4333,25 @@ impl StyleSystem {
                 };
                 match checked {
                     Some((std::borrow::Cow::Owned(sub), tainted)) => {
+                        // k260.2 续解形豁免门（与预级联站同臂）：var()/env() 引
+                        // 用、可再解 attr() 嵌套、裸 css-wide 关键字产物、
+                        // dashed-function/random 后续站形——oracle 文法域不覆盖
+                        // 续解形，误裁会丢合法替换（width var(attr(…)) 名位、
+                        // mixin-parameters var() 参钉面）。
+                        let sub_has_attr = zero_css_parser::values::has_attr_call(&sub);
+                        let nested_attr_resolvable = sub_has_attr
+                            && zero_css_parser::values::substitute_attr_values(&sub, &attr_reader).is_some();
                         if tainted && zero_css_parser::values::attr_target_fetches_url(prop) {
                             iacvt_props.push(prop.clone());
-                        } else if has_dashed_function_call(&sub) || decl_value_has_random(&sub) {
+                        } else if has_dashed_function_call(&sub)
+                            || decl_value_has_random(&sub)
+                            || has_substitution_fn_call(&sub)
+                            || nested_attr_resolvable
+                            || is_css_wide_keyword_value(&sub)
+                        {
                             // 替换函数/求值函数后续站承担（4.755 dashed-function
-                            // /4.7 random）——oracle 文法域不覆盖函数形，先放行。
+                            // /4.7 random）；var()/attr() 续解与关键字产物按
+                            // 级联/变量语义处置——先放行。
                             *val = sub;
                         } else if crate::property::apply::apply_property_value(
                             &mut crate::property::ComputedStyle::default(),
@@ -4314,13 +4359,12 @@ impl StyleSystem {
                             &sub,
                         ) {
                             *val = sub;
-                        } else {
-                            // 替换产物对属性无效 → fallback 强制臂重试
-                            //（css-values-5 §attr：产物无效 fallback 胜——
-                            // 语料 animation-name `type(*), anim` 产物
-                            // `attr(` → `anim`、width `attr(data-foo xx,
-                            // 3px)` 产物 `10xx` → `3px` 双钉）。强制产物
-                            // 再过 oracle（fallback 亦可无效），仍无效
+                        } else if sub_has_attr {
+                            // 替换产物仍含不可再解 attr( 残迹（`attr(` 破形）
+                            // → fallback 强制臂重试（css-values-5 §attr：产物
+                            // 无效 fallback 胜——语料 animation-name
+                            // `type(*), anim` 产物 `attr(` → `anim`）。强制
+                            // 产物再过 oracle（fallback 亦可无效），仍无效
                             // → IACVT。
                             // <https://drafts.csswg.org/css-values-5/#attr-notations>
                             match zero_css_parser::values::substitute_attr_values_fallback_forced(val, &attr_reader) {
@@ -4335,6 +4379,14 @@ impl StyleSystem {
                                 }
                                 _ => iacvt_props.push(prop.clone()),
                             }
+                        } else {
+                            // 具体终形产物对属性文法无效 → IACVT（css-values-5
+                            // §attr：fallback 只覆盖 attr 级失败，属性文法级
+                            // 无效不得 fallback 重试——width
+                            // `attr(data-foo type(<number>), 30px)` 产物 10
+                            // → unset 钉面）。
+                            // <https://drafts.csswg.org/css-values-5/#attr-notations>
+                            iacvt_props.push(prop.clone());
                         }
                     }
                     // 无真调用（词假阳/全延迟残留——4.5 未代入的 env() 等）
@@ -6879,6 +6931,35 @@ fn cascaded_has_tree_counting(cascaded: &HashMap<String, String>) -> bool {
 /// 声明值含 random 函数词（`random`/`random-item` 共同前缀，ASCII 大小写
 /// 不敏感词级粗扫——精确调用识别在 css-parser 替换器内部；字符串字面/更长
 /// ident 内命中属无害假阳，替换器按词边界+括号配对甄别）。
+/// 值含 var()/env() 调用（词级粗扫，ASCII 大小写不敏感——k260.2 续解形
+/// oracle 豁免门；字符串字面内词假阳无害，假阳方向＝放行后续站＝
+/// k259 前行为）。
+pub(crate) fn has_substitution_fn_call(value: &str) -> bool {
+    let lower = value.to_ascii_lowercase();
+    let b = lower.as_bytes();
+    for i in 0..b.len() {
+        let hit = (b[i] == b'v' && lower[i..].starts_with("var(")) || (b[i] == b'e' && lower[i..].starts_with("env("));
+        if hit {
+            // 词边界：前邻非 ident 续字符（`xvar(` 不识别）。
+            let ok_prev = i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'-' || b[i - 1] == b'_');
+            if ok_prev {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// 替换产物为裸 CSS-wide 关键字（css-values-5 §attr：产物关键字按级联
+/// 关键字语义处置，非属性值文法——attr-css-wide-keywords 语料钉面
+/// font-style `attr(type(*))` 产物 `inherit` → normal）。
+fn is_css_wide_keyword_value(value: &str) -> bool {
+    matches!(
+        value.trim().to_ascii_lowercase().as_str(),
+        "inherit" | "initial" | "unset" | "revert" | "revert-layer"
+    )
+}
+
 pub(crate) fn decl_value_has_random(value: &str) -> bool {
     value.as_bytes().windows(6).any(|w| w.eq_ignore_ascii_case(b"random"))
 }

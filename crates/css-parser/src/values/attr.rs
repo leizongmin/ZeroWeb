@@ -175,6 +175,83 @@ pub fn has_attr_call(value: &str) -> bool {
     false
 }
 
+/// 值内任一 attr() 调用声明 `<url>` 型（`type(<url>)`/裸 `url` 别名——
+/// css-values-5 §attr-notations：url 型产物只能进取 URL 面，custom
+/// property 值域不接纳 url 对象 → 声明 guaranteed-invalid——attr-all-types
+/// `--x: attr(data-foo type(<url>))` unset 钉面）。文法 invalid 调用与
+/// union 分量不扫（FIXME: 随 corpus 扩面再定 union 语义）。
+pub fn attr_declares_url_type(value: &str) -> bool {
+    if !has_attr_word(value) {
+        return false;
+    }
+    scan_attr_calls(value).into_iter().any(|r| {
+        matches!(
+            r.ok().map(|c| c.type_sel),
+            Some(AttrTypeSelector::Syntax(AttrSyntax::Url) | AttrTypeSelector::Keyword(AttrSyntax::Url))
+        )
+    })
+}
+
+/// 值内 var()/env() 调用实参域含 attr() 调用（css-variables-2 §replace-
+/// a-var-function：var() 名实参由 attr 产物供给 → 替换值整体 attr 污染，
+/// 取 URL 属性消费 → 声明 invalid——variable-reference-name-substitution-
+/// attr-taint 语料钉面）。字符串字面内词不识别（同族扫描器口径）；非 var
+/// 函数域不跳过（var() 可嵌于 image-set() 等实参内——attr-security fallback
+/// 形钉面）。
+pub fn has_attr_in_var_call(value: &str) -> bool {
+    if !has_attr_word(value) {
+        return false;
+    }
+    let lower = value.to_ascii_lowercase();
+    let bytes = value.as_bytes();
+    let mut in_string: Option<u8> = None;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let ch = bytes[i];
+        if let Some(q) = in_string {
+            match ch {
+                b'\\' => i += 2,
+                c if c == q => {
+                    in_string = None;
+                    i += 1;
+                }
+                _ => i += 1,
+            }
+            continue;
+        }
+        match ch {
+            b'"' | b'\'' => {
+                in_string = Some(ch);
+                i += 1;
+            }
+            b'(' => {
+                // 回溯函数名（ident 续字符均 ASCII——括号前名节无多字节断点）。
+                let mut s = i;
+                while s > 0 && (bytes[s - 1].is_ascii_alphanumeric() || bytes[s - 1] == b'-' || bytes[s - 1] == b'_') {
+                    s -= 1;
+                }
+                let end = match_paren(&lower, i).map_or(bytes.len(), |c| c + 1);
+                if i >= end {
+                    break;
+                }
+                if &lower[s..i] == "var" || &lower[s..i] == "env" {
+                    let inner_end = end.min(bytes.len());
+                    let interior = &value[i + 1..inner_end.saturating_sub(1)];
+                    if has_attr_call(interior) {
+                        return true;
+                    }
+                    // var 域已按整体查过 attr——域内不再逐字走。
+                    i = end;
+                    continue;
+                }
+                i += 1;
+            }
+            _ => i += 1,
+        }
+    }
+    false
+}
+
 /// attr() 调用扫描结果：`Ok`＝文法 valid 调用；`Err`＝文法 invalid。
 type AttrScanResult = Result<AttrCall, ()>;
 
@@ -384,8 +461,9 @@ fn parse_type_selector(tok: &str) -> Result<AttrTypeSelector, ()> {
             return Ok(AttrTypeSelector::Keyword(syn));
         }
     }
-    // `<attr-unit>`：CSS 单位 token（字母串或 `%`）——单位合法性（未知单位
-    // 走下游 apply 型合，非本层文法拒——语料 `xx` 形）。
+    // `<attr-unit>`：CSS 单位 token（字母串或 `%`）——本层只裁 token 形，
+    // 单位已知性在替换期裁（未知单位触发 fallback——见
+    // [`is_known_css_unit`]；语料 `attr(data-foo xx, 3px)` fallback 钉面）。
     if lower == "%" || (!lower.is_empty() && lower.bytes().all(|b| b.is_ascii_alphabetic())) {
         return Ok(AttrTypeSelector::Unit(tok.to_string()));
     }
@@ -464,6 +542,22 @@ fn parse_syntax_component(alt: &str) -> Result<AttrSyntax, ()> {
         return Ok(AttrSyntax::Ident(alt.to_ascii_lowercase()));
     }
     Err(())
+}
+
+/// 已知 CSS 单位判定（css-values-4 全单位表，ASCII 大小写不敏感——语料
+/// `Hz`/`kHz` 大写形）。`<attr-unit>` 未知单位触发 fallback。
+fn is_known_css_unit(u: &str) -> bool {
+    matches!(
+        u.to_ascii_lowercase().as_str(),
+        // 长度（含 root-relative 前缀族与 sv/lv/dv 视口族）
+        "px" | "em" | "rem" | "ex" | "rex" | "cap" | "rcap" | "ch" | "rch" | "ic" | "ric" | "lh" | "rlh"
+        | "vw" | "svw" | "lvw" | "dvw" | "vh" | "svh" | "lvh" | "dvh" | "vi" | "svi" | "lvi" | "dvi"
+        | "vb" | "svb" | "lvb" | "dvb" | "vmin" | "svmin" | "lvmin" | "dvmin" | "vmax" | "svmax"
+        | "lvmax" | "dvmax" | "cm" | "mm" | "q" | "in" | "pt" | "pc"
+        // 角度/时间/频率/分辨率/百分比
+        | "deg" | "grad" | "rad" | "turn" | "s" | "ms" | "hz" | "khz" | "dpi" | "dpcm" | "dppx"
+        | "x" | "%"
+    )
 }
 
 /// 属性值按语法匹配（§attr-syntax 分量 vs 值文本整值匹配）。返回替换文本
@@ -625,11 +719,21 @@ fn eval_attr_call_impl(
                 AttrTypeSelector::DefaultString => {
                     Some(format!("\"{}\"", raw.replace('\\', "\\\\").replace('"', "\\\"")))
                 }
-                AttrTypeSelector::Unit(u) => raw
-                    .trim()
-                    .parse::<f64>()
-                    .ok()
-                    .map(|n| format!("{}{}", format_number_6dp(n), u)),
+                AttrTypeSelector::Unit(u) => {
+                    // `<attr-unit>`：值按 number 解析，单位须为已知 CSS 单
+                    // 位/%——未知单位触发 fallback（css-values-5
+                    // §attr-notations `<attr-type>`；语料 `attr(data-foo xx,
+                    // 3px)`→3px 钉面）。
+                    // <https://drafts.csswg.org/css-values-5/#attr-notations>
+                    if !is_known_css_unit(u) {
+                        None
+                    } else {
+                        raw.trim()
+                            .parse::<f64>()
+                            .ok()
+                            .map(|n| format!("{}{}", format_number_6dp(n), u))
+                    }
+                }
                 AttrTypeSelector::Syntax(syn) => match_syntax(syn, &raw),
                 AttrTypeSelector::Keyword(syn) => match_syntax_strict(syn, &raw),
             },
@@ -1366,9 +1470,10 @@ mod tests {
         );
         // 强制臂无 fallback → IACVT（整值丢声明语义）。
         assert!(substitute_attr_values_fallback_forced("attr(data-foo type(*))", &ra).is_none());
-        // 未知单位 `<attr-unit>`：首趟替换产物 `10xx`（产物无效——oracle
-        // 重试臂交 fallback；语料 `attr(data-foo xx, 3px)` width 行）。
-        assert_eq!(substitute_attr_values("attr(data-foo xx, 3px)", &r10).unwrap(), "10xx");
+        // 未知单位 `<attr-unit>`：替换期触发 fallback（css-values-5
+        // §attr-notations——单位非已知 CSS 单位即 fallback，语料
+        // `attr(data-foo xx, 3px)` width 行 3px 钉面）；强制臂同值。
+        assert_eq!(substitute_attr_values("attr(data-foo xx, 3px)", &r10).unwrap(), "3px");
         assert_eq!(
             substitute_attr_values_fallback_forced("attr(data-foo xx, 3px)", &r10).unwrap(),
             "3px"
