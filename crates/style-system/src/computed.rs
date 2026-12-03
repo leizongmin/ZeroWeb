@@ -527,6 +527,49 @@ pub(crate) fn declaration_has_container_unit(value: &str) -> bool {
     false
 }
 
+/// R-k258：值文本是否含 lh/rlh 单位（css-values-4 #font-relative-lengths）。
+///
+/// 词边界形同 [`declaration_has_container_unit`]：单位前须紧邻数字/小数点
+///（`2lh` / `calc(2lh + 1px)` 命中；`--unregistered-lh` 类 ident 不命中——
+/// 前缀数字段扫描排除非数字直邻），单位后不得跟字母数字/连字符。rlh 经
+/// `r` 前缀回退一格后同门校验（其 `lh` 子串处前邻 `r` 非数字，天然不误配）。
+/// 消费方＝4.52 依赖环站（css-properties-values-api-1 §2.7.1：注册
+/// `<length>` 值含 lh ↔ line-height 连边，var() 引用闭环 → 整声明 IACVT）。
+pub(crate) fn contains_lh_rlh_unit(value: &str) -> bool {
+    let lower = value.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    let mut from = 0usize;
+    while let Some(rel) = lower[from..].find("lh") {
+        let end = from + rel + 2;
+        // rlh 变体：`lh` 前直邻 `r` 时单位起点回退一格（r 前仍须数字段）。
+        let mut unit_start = from + rel;
+        if unit_start > 0 && bytes[unit_start - 1] == b'r' {
+            unit_start -= 1;
+        }
+        // 单位前须紧邻数字/小数点（`<number>` 部分）；裸 ident 不命中。
+        let has_number = unit_start > 0 && (bytes[unit_start - 1].is_ascii_digit() || bytes[unit_start - 1] == b'.');
+        if has_number {
+            // 跳过数字段后须达值首或非标识符字符（排除 `x2lh` 类整 ident）。
+            let mut num_start = unit_start;
+            while num_start > 0 && (bytes[num_start - 1].is_ascii_digit() || bytes[num_start - 1] == b'.') {
+                num_start -= 1;
+            }
+            // 负号形（`-3.5rlh`）随数字段前字节非标识符即命中——`a-2lh` 类
+            // 整 ident 误命中可接受（该值本非法，误落 IACVT 同观测）。
+            let prev_ok = num_start == 0 || !bytes[num_start - 1].is_ascii_alphanumeric();
+            let next_ok = lower[end..]
+                .chars()
+                .next()
+                .is_none_or(|c| !c.is_ascii_alphanumeric() && c != '-');
+            if prev_ok && next_ok {
+                return true;
+            }
+        }
+        from = from + rel + 2;
+    }
+    false
+}
+
 /// 递归解析 var()。返回 None 表示该值 invalid at computed-value-time
 ///（环引用、或无回退的未定义引用）—— 上层 [`resolve_var`] 据此回退到原值。
 fn resolve_var_recursive(
@@ -1384,6 +1427,23 @@ mod tests {
     use super::*;
     use crate::property::ComputedStyle;
     use zero_css_parser::values::{ColorValue, DisplayValue, LengthValue, PositionValue};
+
+    /// k258：contains_lh_rlh_unit 词边界钉面——命中形（裸/负号/calc/r 变体/
+    /// 大小写）与不命中形（ident 子串/无数字前缀/后缀延展）。
+    #[test]
+    fn k258_contains_lh_rlh_unit_boundaries() {
+        assert!(contains_lh_rlh_unit("2lh"));
+        assert!(contains_lh_rlh_unit("2rlh"));
+        assert!(contains_lh_rlh_unit("calc(2lh + 1px)"));
+        assert!(contains_lh_rlh_unit("-3.5rlh"));
+        assert!(contains_lh_rlh_unit("2LH"));
+        assert!(!contains_lh_rlh_unit("var(--unregistered-lh)"));
+        assert!(!contains_lh_rlh_unit("2px solid"));
+        assert!(!contains_lh_rlh_unit("lh"));
+        assert!(!contains_lh_rlh_unit("2lhx"));
+        assert!(!contains_lh_rlh_unit("x2lh"));
+        assert!(!contains_lh_rlh_unit("normal"));
+    }
 
     /// R4179（container-units-gradient 对案）：conic `at` 中心 / radial 中心尺寸的 cq
     /// 单位须在 compute 期解析为 Px——paint 期 resolve_position_with_font_size 无容器

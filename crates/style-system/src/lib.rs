@@ -4100,7 +4100,11 @@ impl StyleSystem {
                 // resolve_length 默认度量对它们产 0，消费端 font-metrics
                 // 语义本站不可复现 → skip＝raw 直通保守保真（b0 行为零变）。
                 // calc 形按子串保守扫（误命中仅丢 typed 不改行为）。
-                if ["ex", "cap", "ch", "ic"].iter().any(|m| lower.contains(m)) {
+                // k258：lh/rlh 同门保 raw（css-properties-values-api-1
+                // §2.7.1：注册 `<length>` 值含 lh ↔ line-height 连边——typed
+                // px 归一会抹掉环信号，4.52 消费站据 raw lh 文本判环；非
+                // line-height 消费方经泛型 Lh 臂解析，观测同值）。
+                if ["ex", "cap", "ch", "ic", "lh"].iter().any(|m| lower.contains(m)) {
                     continue;
                 }
                 // em 环守卫：font-size 级联胜者未解（var() 形/缺省）时本站
@@ -4126,6 +4130,44 @@ impl StyleSystem {
 
         // 4.5. 在级联值中解析 var() 引用
         let mut resolved_cascaded = resolve_var_in_cascaded(cascaded, &self.custom_properties);
+
+        // 4.52. k258：line-height 依赖环消费站（css-properties-values-api-1
+        // §2.7.1 Dependency Cycles via Relative Units——注册 `<length>` 自订
+        // 属性值含 lh/rlh 单位 → 与「当前元素 line-height」连边；line-height
+        // 声明经 var() 引用该属性即闭环 → 整声明 invalid at computed-value
+        // time（css-variables-1 §3：fallback 不触发，属性回 initial＝
+        // normal）。判据取代入后文本级残差：原声明文本无 lh/rlh 单位而 4.5
+        // 代入产物含 → 环引入（作者直写 fallback 形 `var(--undef, 2lh)` 的
+        // lh 在原文内＝非环引入，保留解析；直写 `line-height: 2lh` 无 var
+        // 不进本站——根例外解析语义＝k257 面）。JS registerProperty 通道
+        // 注册表在 engine 侧（style-system 表只见 @property 规则），raw 链
+        // 透传覆盖两通道同观测（unit-cycles「detected via var references」
+        // 链式形同判）；@property 通道 lh/rlh 由 typed 站 ③b 保 raw 直通。
+        // 拦截先于 4.6 简写展开——font 简写行高分量形不进本站（FIXME:
+        // k258+ 简写分量展开后重扫）。本刀窄域 line-height；font-size em 族
+        // 环（unit-cycles 同页预存 F）挂账未动。
+        // <https://drafts.css-houdini.org/css-properties-values-api-1/#dependency-cycles-via-relative-units>
+        {
+            let orig_has_lh = cascaded
+                .get("line-height")
+                .is_none_or(|raw| computed::contains_lh_rlh_unit(raw));
+            if !orig_has_lh {
+                let mut lh_cycle_drops: Vec<String> = Vec::new();
+                for (prop, val) in resolved_cascaded.iter_mut() {
+                    if prop == "line-height"
+                        && cascaded
+                            .get("line-height")
+                            .is_some_and(|raw| computed::contains_var_function(raw))
+                        && computed::contains_lh_rlh_unit(val)
+                    {
+                        lh_cycle_drops.push(prop.clone());
+                    }
+                }
+                for k in lh_cycle_drops {
+                    resolved_cascaded.remove(&k);
+                }
+            }
+        }
 
         // 4.45. k246（css-values-5 §inherit-notation）：常规属性值 inherit(
         // --name[, fallback]) 重裁站（序 var 后——4.5 代入产物若含 inherit(

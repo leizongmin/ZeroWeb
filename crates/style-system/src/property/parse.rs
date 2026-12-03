@@ -1232,6 +1232,11 @@ static K256_REM_LENGTH_FACE: [u8; 23] = *b"ZW-K256-REMLENGTH-FACE1";
 #[allow(dead_code)]
 static K257_LH_RLH_FACE: [u8; 19] = *b"ZW-K257-LHRLH-FACE1";
 
+/// k258 bin 指纹（line-height 依赖环消费站＋typed lh 保 raw；DCE 防剥课同 k250）。
+#[used]
+#[allow(dead_code)]
+static K258_LH_CYCLE_FACE: [u8; 21] = *b"ZW-K258-LHCYCLE-FACE1";
+
 pub(crate) fn eval_int_math_value(
     value: &str,
     sibling: Option<(u64, u64)>,
