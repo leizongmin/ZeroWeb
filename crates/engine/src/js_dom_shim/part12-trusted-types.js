@@ -226,6 +226,21 @@
    'onloadstart onmousedown onmouseenter onmouseleave onmousemove onmouseout ' +
    'onmouseover onmouseup onmousewheel onpaste onpause onplay onplaying onprogress ' +
    'onratechange onreset onresize onscroll onscrollend onsecuritypolicyviolation ' +
+   // 刀158（s10k157 语料 pin html.idl 四接口全集对齐，19 名缺口）：
+   // WindowEventHandlers mixin（body/frameset 反射面：onafterprint…onunload）＋
+   // GlobalEventHandlers oncommand（invoker commands）。TT 判定按属性名单不按
+   // 元素——div[onafterprint] 亦为 sink（TT spec
+   // #abstract-opdef-get-trusted-type-data-for-attribute，set-event-handlers
+   // 语料 DIV 臂实证）。
+   // https://html.spec.whatwg.org/multipage/webappapis.html#event-handlers-on-elements
+   'oncommand onafterprint onbeforeprint onbeforeunload onhashchange ' +
+   'onlanguagechange onmessage onmessageerror onoffline ononline onpagehide ' +
+   'onpagereveal onpageshow onpageswap onpopstate onrejectionhandled onstorage ' +
+   'onunhandledrejection onunload ' +
+   // onwaitingforkey（HTMLMediaElement encrypted-media 扩展）＋ onbegin
+   //（SVGAnimationElement）——语料 helper match[0] 只取首 interface 块未入主
+   // 循环名集，set-event-handlers 特例组字面钉面（div 设亦须咨询 policy）。
+   'onbegin onwaitingforkey ' +
    'onseeked onseeking onselect onslotchange onstalled onsuspend onsubmit ' +
    'ontimeupdate ontoggle onvolumechange onwaiting onwebkitanimationend ' +
    'onwebkitanimationiteration onwebkitanimationstart onwebkittransitionend onwheel')

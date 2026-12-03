@@ -81,6 +81,16 @@
    // Fullscreen API #api：Document/Element 事件处理器内容属性（onfullscreen*）——
    // s10k101：TT 页 for-in 枚举 div 原型链后升级面暴露 sink 缺口，setAttribute
    // 强制域（part14 __zwTtAttrSinkData 消费本表）与 sanitizer 删面须同拦。
+   // 刀158（s10k157 语料 pin html.idl 四接口全集对齐，19 名）：WindowEventHandlers
+   // mixin（body/frameset 反射面）＋ GlobalEventHandlers oncommand（invoker
+   // commands）——与 part12 同表副本，TT 属性 sink 判定与 sanitizer 删面同拦。
+   'oncommand onafterprint onbeforeprint onbeforeunload onhashchange ' +
+   'onlanguagechange onmessage onmessageerror onoffline ononline onpagehide ' +
+   'onpagereveal onpageshow onpageswap onpopstate onrejectionhandled onstorage ' +
+   'onunhandledrejection onunload ' +
+   // onwaitingforkey/onbegin——语料 helper match[0] 未入主循环名集，特例组字面
+   // 钉面（与 part12 同表副本纪律）。
+   'onbegin onwaitingforkey ' +
    'onseeked onseeking onselect onslotchange onstalled onsuspend onsubmit ' +
    'ontimeupdate ontoggle onvolumechange onwaiting onwebkitanimationend ' +
    'onwebkitanimationiteration onwebkitanimationstart onwebkittransitionend onwheel')
