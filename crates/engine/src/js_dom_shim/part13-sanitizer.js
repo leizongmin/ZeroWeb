@@ -636,6 +636,9 @@
     return null;
   }
   Sanitizer.prototype.allowElement = function (element) {
+    if (arguments.length < 1) {
+      throw new TypeError("Failed to execute 'allowElement' on 'Sanitizer': 1 argument required, but only 0 present.");
+    }
     var cfg = this.__zwSanCfg;
     var entry = _zwSanCanonElAllow(element);
     var hadAttrs = element !== null && typeof element === 'object' && element.attributes !== undefined;
@@ -790,6 +793,9 @@
   // removeElement：elements 方向 → 从 elements/rWC 剔；removeElements 方向 →
   // 从 rWC 剔并落 removeElements（已在则 false）；缺席则入 removeElements。
   Sanitizer.prototype.removeElement = function (element) {
+    if (arguments.length < 1) {
+      throw new TypeError("Failed to execute 'removeElement' on 'Sanitizer': 1 argument required, but only 0 present.");
+    }
     var cfg = this.__zwSanCfg;
     var entry = _zwSanCanonElPlain(element);
     if (cfg.elements) {
@@ -824,6 +830,9 @@
   // replaceElementWithChildren：缺席 rWC 且非替换件 → 从 elements/removeElements
   // 剔（若有）并入 rWC；已在 rWC 或非替换件 → false（无变化）。
   Sanitizer.prototype.replaceElementWithChildren = function (element) {
+    if (arguments.length < 1) {
+      throw new TypeError("Failed to execute 'replaceElementWithChildren' on 'Sanitizer': 1 argument required, but only 0 present.");
+    }
     var cfg = this.__zwSanCfg;
     var entry = _zwSanCanonElPlain(element);
     if (_zwSanIsNonReplaceable(entry.name, entry.namespace)) return false;
@@ -845,6 +854,9 @@
   // allowAttribute：attributes 方向 → 全局允许 + 各元素条目 attributes 剥冗余；
   // removeAttributes 方向 → 全局禁用追加 + 各元素条目 attributes 剥命中项。
   Sanitizer.prototype.allowAttribute = function (attribute) {
+    if (arguments.length < 1) {
+      throw new TypeError("Failed to execute 'allowAttribute' on 'Sanitizer': 1 argument required, but only 0 present.");
+    }
     var cfg = this.__zwSanCfg;
     var attr = _zwSanCanonAttrEntry(attribute);
     if (cfg.attributes) {
@@ -874,6 +886,9 @@
   // attributes 与 removeAttributes 命中项（modifiers 语料 removeAttribute
   // 双列表剥除案）。
   Sanitizer.prototype.removeAttribute = function (attribute) {
+    if (arguments.length < 1) {
+      throw new TypeError("Failed to execute 'removeAttribute' on 'Sanitizer': 1 argument required, but only 0 present.");
+    }
     var cfg = this.__zwSanCfg;
     var attr = _zwSanCanonAttrEntry(attribute);
     var changed = false;
@@ -919,6 +934,9 @@
   // 修正：在名单＝被禁——剥除恢复处理→true（config 页「Test
   // processingInstructions removal」{t1} 剥除→2 脸）；缺席＝默认处理→false。
   Sanitizer.prototype.allowProcessingInstruction = function (pi) {
+    if (arguments.length < 1) {
+      throw new TypeError("Failed to execute 'allowProcessingInstruction' on 'Sanitizer': 1 argument required, but only 0 present.");
+    }
     var cfg = this.__zwSanCfg;
     var item = _zwSanCanonPi(pi);
     if (cfg.processingInstructions) {
@@ -935,6 +953,9 @@
     return false;
   };
   Sanitizer.prototype.removeProcessingInstruction = function (pi) {
+    if (arguments.length < 1) {
+      throw new TypeError("Failed to execute 'removeProcessingInstruction' on 'Sanitizer': 1 argument required, but only 0 present.");
+    }
     var cfg = this.__zwSanCfg;
     var item = _zwSanCanonPi(pi);
     if (cfg.processingInstructions) {
@@ -951,9 +972,15 @@
     return true;
   };
   Sanitizer.prototype.setComments = function (v) {
+    if (arguments.length < 1) {
+      throw new TypeError("Failed to execute 'setComments' on 'Sanitizer': 1 argument required, but only 0 present.");
+    }
     this.__zwSanCfg.comments = v ? true : false;
   };
   Sanitizer.prototype.setDataAttributes = function (v) {
+    if (arguments.length < 1) {
+      throw new TypeError("Failed to execute 'setDataAttributes' on 'Sanitizer': 1 argument required, but only 0 present.");
+    }
     this.__zwSanCfg.dataAttributes = v ? true : false;
   };
   // removeUnsafe（#dom-sanitizer-removeunsafe）：allow 方向干净面零变化（默认
