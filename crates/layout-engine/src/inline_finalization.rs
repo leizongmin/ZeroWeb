@@ -5048,6 +5048,13 @@ pub(crate) fn remeasure_inline_only_containers(
         // 致多列误包裹/塌缩。仅 viv（vertical 父）放开——horizontal 父 vertical 容器
         // 维持旧值（corpus 现状通过，A/B 隔离回归面）。float 子树排除（§9.5 float 流
         // 依赖 taffy 原始几何；ortho-floats/clearance 翻红实证）。
+        // R5467 缺陷 2″（css-writing-modes-4 §7.1）：float 子树内的**正交**竖排文本盒
+        //（父 float 是 htb）同属 shrink-wrap 语境——旧门 viv 要求 vertical 父，本臂落到
+        // 约束测深 = content_width（单列行高 20）→ full_height = Σ 列宽写回
+        // content_height（双轴跨域误测），步 6.5 收缩臂把 taffy 已正确解的行内 extent
+        //（物理高 50.4）砍到 20（R5467 探针管线快照 6.5 前后实证）。该域无约束测深
+        // 语义与下方 inside_float_subtree 分支（1e6）自述一致，并入 viv 放行门；
+        // 子树含 float 的排除照旧（ortho-floats/clearance 回归面）。
         fn remeasure_subtree_has_float(b: &LayoutBox) -> bool {
             if b.float != FloatValue::None {
                 return true;
@@ -5056,7 +5063,7 @@ pub(crate) fn remeasure_inline_only_containers(
         }
         let viv = viv_remeasure
             && is_vertical
-            && parent_wm.is_vertical_block_flow()
+            && (parent_wm.is_vertical_block_flow() || inside_float_subtree)
             && !remeasure_subtree_has_float(box_node);
         let container_width = if viv {
             // R4459：float 子树 = shrink-wrap 语境（OOF 盒不被父行内尺寸 stretch 填充，
