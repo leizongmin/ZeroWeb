@@ -37746,7 +37746,32 @@ return e;
   // 同元素缓存（[SameObject]，WeakMap per proxy，t8e `_zwChildrenCollCache` 同机制）。
   var _zwOptionsCollCache = new WeakMap();
   var _zwSelOptsCollCache = new WeakMap();
+  // options.length 写语义共享（set trap 臂与原型 setter 状态闭包同源——R3909 截断/
+  // 扩容：多出 option 逐个 remove、缺位补空 option）。刀154：本函数与下方
+  // _zwOptionsCollection 都在巨 wrapper 闭包内；part17 k154 尾块（脚本顶层作用域）
+  // 经状态闭包间接消费，不直接引本 wrapper 局部符号。
+  function _zwK154SetOptionsLength(sel, handle, value) {
+    var _px2 = _makeProxy(sel, handle);
+    var _sl = _zwListOfOptions(sel, handle);
+    var _nl = _zwToUint32(value);
+    if (_nl < _sl.length) {
+      for (var _si = _sl.length - 1; _si >= _nl; _si--) {
+        try { _sl[_si].remove(); } catch (_eS) {}
+      }
+    } else {
+      for (var _sj = _sl.length; _sj < _nl; _sj++) {
+        try { _px2.appendChild(globalThis.document.createElement('option')); } catch (_eS2) {}
+      }
+    }
+  }
+
   function _zwOptionsCollection(sel, handle, key) {
+    // 刀154：length own accessor 的原型补挂放 part17 k154 尾块（装配期）——idlharness
+    // "interface: attribute length" 是 prototype 侧断言，先于实例测试（首个
+    // select.options 创建）跑，页面期首造触发＝太迟（探针腿实证 7/8 翻绿后本面仍红）。
+    // 实例状态闭包（len/setLen）在创建期存入 part17 顶层全局 _zwK154OCState
+    // （WeakMap 键夹具 proxy；闭包在 wrapper 闭包内构造，_zwListOfOptions 等局部
+    // 经作用域链可达；part17 顶层 getter/setter 只见全局与闭包，不越作用域）。
     var _px = _makeProxy(sel, handle);
     var _ocCached = _zwOptionsCollCache.get(_px);
     if (_ocCached) return _ocCached;
@@ -37785,6 +37810,11 @@ return e;
         // pre-insert 到 **before 的父**（option 在 optgroup 内时进该组，spec insert 步）。
         if (prop === 'add') {
           return function (element, before) {
+            // 刀154：必参门（idlharness too-few 面，minOverloadLength=1——0 参调用须
+            // TypeError；原 `before === element` 0 参早退 no-throw 会翻红该面）。
+            if (arguments.length === 0) {
+              throw new TypeError("Failed to execute 'add' on 'HTMLOptionsCollection': 1 argument required, but only 0 present.");
+            }
             if (before === element) return;
             // R3909：HierarchyRequestError 祖先检查（spec HTMLOptionsCollection add
             // 步 1——element 是 select 祖先即抛；select-add 断言面）。
@@ -37819,6 +37849,11 @@ return e;
         // remove(index)：list[index] 从其父移除（嵌套 option 亦然）；越界 no-op。
         if (prop === 'remove') {
           return function (i) {
+            // 刀154：必参门（too-few 面 minOverloadLength=1——0 参调用须 TypeError；
+            // 原 _zwToUint32(undefined)→0 会误删 option 0，门兼防数据丢失）。
+            if (arguments.length === 0) {
+              throw new TypeError("Failed to execute 'remove' on 'HTMLOptionsCollection': 1 argument required, but only 0 present.");
+            }
             var _ri = _zwToUint32(i);
             var _rl = _ocList();
             if (_ri >= _rl.length) return;
@@ -37877,16 +37912,9 @@ return e;
           return true;
         }
         if (prop === 'length') {
-          var _nl = _zwToUint32(value);
-          if (_nl < _sl.length) {
-            for (var _si = _sl.length - 1; _si >= _nl; _si--) {
-              try { _sl[_si].remove(); } catch (_eS) {}
-            }
-          } else {
-            for (var _sj = _sl.length; _sj < _nl; _sj++) {
-              try { _px2.appendChild(globalThis.document.createElement('option')); } catch (_eS2) {}
-            }
-          }
+          // 刀154：截断/扩容语义收敛到 _zwK154SetOptionsLength（原型 setter 同源共享，
+          // k150 修共享路径准则）。
+          _zwK154SetOptionsLength(sel, handle, value);
           return true;
         }
         if (_zwIsCanonicalIndex(prop)) {
@@ -37939,9 +37967,10 @@ return e;
       },
       getOwnPropertyDescriptor: function (_t, prop) {
         var _ocl9 = _ocList();
-        if (prop === 'length') {
-          return { value: _ocl9.length, enumerable: true, configurable: true, writable: true };
-        }
+        // 刀154：length own 合成臂删除——gOPD 报 own 即 idlharness assert_inherits
+        // 「length found on object expected in prototype chain」红根因（own-shadow
+        // 面）；`length` in actual 由 has trap 承接、值读走 get trap、写走 set trap，
+        // 三通道语义不变。
         if (typeof prop === 'string' && _zwIsCanonicalIndex(prop)) {
           var _n9 = Number(prop);
           if (_n9 < _ocl9.length) {
@@ -37951,6 +37980,22 @@ return e;
         }
         return Reflect.getOwnPropertyDescriptor(_t, prop);
       }
+    });
+    // 刀154：原型接线——无 setPrototypeOf trap 时转发落 **target**（target.[[Prototype]]
+    // 即换 HTMLOptionsCollection.prototype）：①idlharness primary interface 断言面
+    // assert_equals(getPrototypeOf(options), HTMLOptionsCollection.prototype)
+    // （idlharness.js:2840）；②has/get trap 未覆盖成员经 Reflect.has(_t)/默认转发走
+    // 新链命中 k122 own 成员 add/remove/selectedIndex（探针 v2 实证 k122 已挂）——
+    // assert_inherits `name in obj` 面。gOPD 仍 target own-only，hasOwnProperty 假
+    // 面不回归。实例状态入 WeakMap（原型 length accessor 实读实写通道）。
+    try {
+      if (globalThis.HTMLOptionsCollection && globalThis.HTMLOptionsCollection.prototype) {
+        Object.setPrototypeOf(_ocColl, globalThis.HTMLOptionsCollection.prototype);
+      }
+    } catch (_eK154Link) {}
+    _zwK154OCState.set(_ocColl, {
+      len: function () { return _zwListOfOptions(sel, handle).length; },
+      setLen: function (v) { _zwK154SetOptionsLength(sel, handle, v); }
     });
     _zwOptionsCollCache.set(_px, _ocColl);
     return _ocColl;

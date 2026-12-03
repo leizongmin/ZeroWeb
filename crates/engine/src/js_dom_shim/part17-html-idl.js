@@ -456,6 +456,49 @@ HTMLVideoElement:"HTMLMediaElement",
   }
 })();
 
+// ── k154（刀154，2026-12-04）：HTMLOptionsCollection.prototype length own 补挂 ──
+// k122 装配期对 length 按 _k122AncestorHas 祖先供给跳挂（HTMLCollection.prototype
+// 既有 length accessor），proto 缺 own 长度＝idlharness "interface: attribute
+// length" assert_own_property 面（html.idl HTMLOptionsCollection :length 声明位，
+// 接口成员须 own）。挂载必须在装配期完成：idlharness prototype 侧断言先于实例
+// 测试跑，页面期首造 select.options 才挂＝太迟（探针腿实证 7/8 翻绿后本面仍红）。
+// 实读/实写不走本 accessor：select.options 夹具是 Proxy，get/set trap 先截（真实
+// length/截断扩容语义在 part03 _zwOptionsCollection）；本 accessor 消费面＝
+// idlharness desc facets/wrong-this 断言与显式 get.call/set.call（实例状态经
+// part03 _zwK154OCState WeakMap 通道，弱引用不挡 GC）。时序税同 k153：k122 不重裹
+// 装配后实装——facet 自备（'get/set length' 名牌＋length 0/1＋wrong-this
+// TypeError；html.idl length 非 readonly，set 必备）。作用域边界：本 part 是脚本
+// 顶层作用域，part03 巨 wrapper 局部符号（_zwListOfOptions 等）不可直引——实例
+// 状态存 len/setLen 闭包（part03 创建期构造，经作用域链闭合 wrapper 局部），
+// 顶层 accessor 只触全局 WeakMap 与闭包。IIFE 装配期单次执行，无需页面期旗。
+var _zwK154OCState = new WeakMap();
+(function () {
+  if (!globalThis.HTMLOptionsCollection ||
+      !globalThis.HTMLOptionsCollection.prototype) return;
+  var _k154P = globalThis.HTMLOptionsCollection.prototype;
+  try {
+    var _k154Get = function () {
+      if (!(this instanceof globalThis.HTMLOptionsCollection)) {
+        throw new TypeError('Illegal invocation');
+      }
+      var _k154St = _zwK154OCState.get(this);
+      return _k154St ? _k154St.len() : 0;
+    };
+    var _k154Set = function (v) {
+      if (!(this instanceof globalThis.HTMLOptionsCollection)) {
+        throw new TypeError('Illegal invocation');
+      }
+      var _k154St = _zwK154OCState.get(this);
+      if (_k154St) _k154St.setLen(v);
+    };
+    try { Object.defineProperty(_k154Get, 'name', { value: 'get length', configurable: true }); } catch (_eK154GN) {}
+    try { Object.defineProperty(_k154Set, 'name', { value: 'set length', configurable: true }); } catch (_eK154SN) {}
+    try { Object.defineProperty(_k154Get, 'length', { value: 0, configurable: true }); } catch (_eK154GL) {}
+    try { Object.defineProperty(_k154Set, 'length', { value: 1, configurable: true }); } catch (_eK154SL) {}
+    Object.defineProperty(_k154P, 'length', { get: _k154Get, set: _k154Set, enumerable: true, configurable: true });
+  } catch (_eK154Proto) {}
+})();
+
 // ── k140（刀140，2026-12-03）：Document 接口面补形尾块 ──
 // k122 路由臂对 6 集合 attr（embeds/forms/images/links/plugins/scripts）缺省
 // undefined——assert_type_is 接口型走 `value instanceof self.HTMLCollection`
