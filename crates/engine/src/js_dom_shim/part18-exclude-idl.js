@@ -1288,5 +1288,54 @@ var _k123IdlTargets = [
       })(_k147Names[_k147i]);
     }
   })();
+  // k148：桶 E 零散（v4 回调内末序——k123 mounter 之后，后续无装置覆盖）。
+  // enumerable 七面（DataTransfer items/types/files＋ShadowRoot setHTML/
+  // setHTMLUnsafe/getHTML＋innerHTML＋Element insertAdjacentHTML）改源头定义点
+  //（part05/part03——mounter 表装 data/非 configurable 形 batch 翻转不可达）。
+  // ①BeforeUnloadEvent.returnValue：mounter 表装 data 槽不自然抛——覆盖换
+  // brand-gated accessor（「getting property on prototype object must throw
+  // TypeError」断言面；实例槽 __zwBueReturnValue 默认 ''——spec returnValue
+  // 默认空串）。②navigator.userActivation 原型链换 UserActivation.prototype
+  //（instanceof 断言面——own isActive/hasBeenActive getters 影蔽 k123 stub 读
+  // 真值保留）。两块独立 IIFE——①内 return 不得短路②（首轮探针回归根因）。
+  (function () {
+    try {
+      var bue = globalThis.BeforeUnloadEvent;
+      var proto = bue && bue.prototype;
+      if (!proto) return;
+      Object.defineProperty(proto, 'returnValue', {
+        get: function () {
+          if (!(this instanceof bue)) throw new TypeError('Illegal invocation');
+          var v = this.__zwBueReturnValue;
+          return v === undefined ? '' : v;
+        },
+        set: function (v) {
+          if (!(this instanceof bue)) throw new TypeError('Illegal invocation');
+          this.__zwBueReturnValue = v;
+        },
+        enumerable: true, configurable: true,
+      });
+      // k148：get/set 名牌（idlharness「getter/setter must have the name」接棒
+      // 断言面——returnValue 为非 readonly attr）。
+      try {
+        var _k148BueD = Object.getOwnPropertyDescriptor(proto, 'returnValue');
+        if (_k148BueD && _k148BueD.get && _k148BueD.get.name !== 'get returnValue') {
+          Object.defineProperty(_k148BueD.get, 'name', { value: 'get returnValue', configurable: true });
+        }
+        if (_k148BueD && _k148BueD.set && _k148BueD.set.name !== 'set returnValue') {
+          Object.defineProperty(_k148BueD.set, 'name', { value: 'set returnValue', configurable: true });
+        }
+      } catch (_eK148bn) {}
+    } catch (_eK148b) {}
+  })();
+  (function () {
+    try {
+      if (globalThis.navigator && globalThis.UserActivation && globalThis.UserActivation.prototype &&
+          navigator.userActivation &&
+          !(navigator.userActivation instanceof globalThis.UserActivation)) {
+        Object.setPrototypeOf(navigator.userActivation, globalThis.UserActivation.prototype);
+      }
+    } catch (_eK148ua) {}
+  })();
   }); // v4: queueMicrotask 回调收口
 })();

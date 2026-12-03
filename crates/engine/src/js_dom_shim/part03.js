@@ -2429,7 +2429,26 @@
         && !Object.getOwnPropertyDescriptor(globalThis.ShadowRoot.prototype, 'innerHTML')) {
       Object.defineProperty(globalThis.ShadowRoot.prototype, 'innerHTML', {
         configurable: true,
+        // k148：enumerable 补全（idlharness「property should be enumerable」接棒
+        // 断言面——WebIDL 接口原型成员 enumerable true）。
+        enumerable: true,
         get: function () {
+          // k148：品牌门（idlharness「getting property on prototype object must
+          // throw TypeError」断言面——this=prototype/plain 恒抛）。信号序＝原生槽
+          // 先、host 末：真实例（含 R366 跨 realm/工厂影子）childNodes/nodeType
+          // 原生可读即短路放行，不触 part16 品牌 host accessor——跨 realm 接收
+          // 者 instanceof 失败其抛 Illegal invocation，曾致 R366 新生红；前臂全
+          // 缺才探 host，品牌抛或 falsy（handle 缺席原型对象/裸对象）判 impostor。
+          if (!this || typeof this !== 'object') {
+            throw new TypeError('Illegal invocation');
+          }
+          var _k148sig = false;
+          try {
+            _k148sig = this.nodeType === 11 || this.childNodes !== undefined || !!this.host;
+          } catch (_eK148sig) {}
+          if (!_k148sig) {
+            throw new TypeError('Illegal invocation');
+          }
           var _r366s = '';
           var _r366k = this.childNodes || [];
           for (var _r366i = 0; _r366i < _r366k.length; _r366i++) {
@@ -2442,7 +2461,18 @@
           return _r366s;
         },
         set: function (v) {
-          // 刀⑩（dc2-s10k10）：TT 面——createHTML sink（sink 名 "ShadowRoot
+          // k148：品牌门（get 同形——原生槽短路在前、host 探测品牌抛垫底判 impostor）。
+          if (!this || typeof this !== 'object') {
+            throw new TypeError('Illegal invocation');
+          }
+          var _k148sig = false;
+          try {
+            _k148sig = this.nodeType === 11 || this.childNodes !== undefined || !!this.host;
+          } catch (_eK148sig) {}
+          if (!_k148sig) {
+            throw new TypeError('Illegal invocation');
+          }
+          // 刀⑩（dc2-s10k10）：TT 面——createHTML sink（sink 名 "ShadowRoot"
           // innerHTML"）先于 default policy createParserOptions 链＋sanitizer
           // 注入串级净化（净串走下方既有解析/升级链）。handle 域同面在 part04
           // trap innerHTML 臂（sink 名分型已接）。非 enforcement 页零变化。
@@ -2512,6 +2542,18 @@
           }
         },
       });
+      // k148：get/set 名牌（idlharness「getter/setter must have the name」接棒
+      // 断言面——innerHTML 为非 readonly attr，SetFunctionName(F, "get/set " +
+      // identifier)；名牌不换 fn 身份，R179 own 委托链零影响）。
+      try {
+        var _k148IhD = Object.getOwnPropertyDescriptor(globalThis.ShadowRoot.prototype, 'innerHTML');
+        if (_k148IhD && _k148IhD.get && _k148IhD.get.name !== 'get innerHTML') {
+          Object.defineProperty(_k148IhD.get, 'name', { value: 'get innerHTML', configurable: true });
+        }
+        if (_k148IhD && _k148IhD.set && _k148IhD.set.name !== 'set innerHTML') {
+          Object.defineProperty(_k148IhD.set, 'name', { value: 'set innerHTML', configurable: true });
+        }
+      } catch (_eK148ihn) {}
     }
   } catch (_e366proto) {}
   // s180/gethtml（M3 Batch 2）：ShadowRoot.prototype getHTML/setHTMLUnsafe——轻量域
@@ -2522,7 +2564,12 @@
     if (globalThis.ShadowRoot && globalThis.ShadowRoot.prototype
         && !Object.getOwnPropertyDescriptor(globalThis.ShadowRoot.prototype, 'getHTML')) {
       Object.defineProperty(globalThis.ShadowRoot.prototype, 'getHTML', {
-        value: function (options) {
+        // k148：品牌门＋name/length 补全（idlharness「invoking operation on
+        // prototype object must throw TypeError」＋「proper operation length」接棒
+        // 断言面——spec getHTML(optional GetHTMLOptions) 必选参 0 → length 0）。
+        // https://wicg.github.io/sanitizer-api/#dom-shadowroot-gethtml
+        value: function getHTML(options) {
+          if (!(this instanceof globalThis.ShadowRoot)) throw new TypeError('Illegal invocation');
           var kids = this.childNodes || [];
           if (typeof _zwGetHtmlKids180 === 'function') {
             return _zwGetHtmlKids180(null, null, kids, _zwGetHtmlOpts180(options));
@@ -2537,8 +2584,9 @@
           }
           return out;
         },
-        writable: true, configurable: true,
+        writable: true, enumerable: true, configurable: true,
       });
+      try { Object.defineProperty(globalThis.ShadowRoot.prototype.getHTML, 'length', { value: 0, configurable: true }); } catch (_eK148ghL) {}
     }
   } catch (_e180srgh) {}
   try {
@@ -2550,7 +2598,10 @@
         // 无 options 保持零消毒 legacy 行为。跨 part 只走 globalThis 契约——
         // 外层 IIFE 在 part06 尾闭合，链尾 part 顶层函数不可见）。
         // https://wicg.github.io/sanitizer-api/ #dom-shadowroot-sethtmlunsafe
-        value: function (value, options) {
+        value: function setHTMLUnsafe(value, options) {
+          // k148：品牌门＋name/length 补全（同 getHTML——spec setHTMLUnsafe(
+          // DOMString, optional) 必选参 1 → length 1）。
+          if (!(this instanceof globalThis.ShadowRoot)) throw new TypeError('Illegal invocation');
           // 刀⑩（dc2-s10k10）：TT 面——createHTML sink（sink 名 "ShadowRoot
           // setHTMLUnsafe"）先于 default policy createParserOptions 链（返回值
           // 校验 TypeError；processed.sanitizer 经 options 传 `__zwSanSetHtml`
@@ -2577,8 +2628,9 @@
           kids.length = 0;
           for (var i = 0; i < added.length; i++) if (added[i]) kids.push(added[i]);
         },
-        writable: true, configurable: true,
+        writable: true, enumerable: true, configurable: true,
       });
+      try { Object.defineProperty(globalThis.ShadowRoot.prototype.setHTMLUnsafe, 'length', { value: 1, configurable: true }); } catch (_eK148suL) {}
     }
     if (globalThis.ShadowRoot && globalThis.ShadowRoot.prototype
         && !Object.getOwnPropertyDescriptor(globalThis.ShadowRoot.prototype, 'setHTML')) {
@@ -2586,7 +2638,10 @@
       // context check 面；跨 part 只走 globalThis 契约同上）。
       // https://wicg.github.io/sanitizer-api/ #dom-shadowroot-sethtml
       Object.defineProperty(globalThis.ShadowRoot.prototype, 'setHTML', {
-        value: function (value, options) {
+        // k148：品牌门＋name/length 补全（同 setHTMLUnsafe——spec setHTML(
+        // DOMString, optional) 必选参 1 → length 1）。
+        value: function setHTML(value, options) {
+          if (!(this instanceof globalThis.ShadowRoot)) throw new TypeError('Illegal invocation');
           if (typeof globalThis.__zwSanSetHtml === 'function') {
             globalThis.__zwSanSetHtml(null, null, this, value, options, true);
             return;
@@ -2599,8 +2654,9 @@
           kids.length = 0;
           for (var i = 0; i < added.length; i++) if (added[i]) kids.push(added[i]);
         },
-        writable: true, configurable: true,
+        writable: true, enumerable: true, configurable: true,
       });
+      try { Object.defineProperty(globalThis.ShadowRoot.prototype.setHTML, 'length', { value: 1, configurable: true }); } catch (_eK148shL) {}
     }
   } catch (_e180srsu) {}
   // R366：shadow root 内容树查询（queryShadowTree）——与元素 own QSA（part05 R181/
@@ -12931,6 +12987,11 @@
   // trap 世界 proxy 走 part04:12752 特判先于原型，本臂零可达。
   // https://w3c.github.io/dom/#dom-element-insertadjacenthtml
   _zwDefProtoMethod(globalThis.Element.prototype, 'insertAdjacentHTML', function (position, text) {
+    // k148：品牌门（idlharness「invoking operation on prototype object must throw
+    // TypeError」接棒断言面——null-null 参自然落 SyntaxError DOMException 非
+    // TypeError，须显式门；真实例/mock setPrototypeOf 产物 instanceof 过零伪杀，
+    // trap 世界 proxy 走 part04 特判先于原型本臂零可达）。
+    if (!(this instanceof globalThis.Element)) throw new TypeError('Illegal invocation');
     // 刀144：req arity 门（position/text 均 required——0 参走 position 归一落
     // SyntaxError DOMException，too-few 断言期望 TypeError）。
     if (arguments.length < 2) {
@@ -12997,6 +13058,16 @@
       }
     }
   });
+  // k148：enumerable＋name 补全（idlharness「property should be enumerable」断言
+  // 面——_zwDefProtoMethod 恒 enumerable:false 助手形不可改，本成员单点翻转；
+  // fn.name 匿名形——spec op name 断言面）。
+  try {
+    var _k148Iah = Object.getOwnPropertyDescriptor(globalThis.Element.prototype, 'insertAdjacentHTML');
+    if (_k148Iah && _k148Iah.value) {
+      Object.defineProperty(_k148Iah.value, 'name', { value: 'insertAdjacentHTML', configurable: true });
+      Object.defineProperty(globalThis.Element.prototype, 'insertAdjacentHTML', { enumerable: true });
+    }
+  } catch (_eK148iah) {}
   _zwDefProtoMethod(globalThis.Element.prototype, 'webkitMatchesSelector', function (sel) {
     return globalThis.Element.prototype.matches.apply(this, arguments);
   });

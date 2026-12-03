@@ -4774,8 +4774,11 @@
             var protoDesc = Object.getOwnPropertyDescriptor(
               Object.getPrototypeOf(this) || {}, 'innerHTML');
             try { this.host._zwCreatorDoc = el._zwCreatorDoc; } catch (_e366h) {}
-            if (protoDesc && typeof protoDesc.set === 'function'
-                && protoDesc.set !== globalThis.ShadowRoot.prototype.innerHTML) {
+            // k148：identity 比对右侧原为 prototype innerHTML 读（调 getter）——
+            // k148 品牌门后该读对 prototype 接收者恒抛（idlharness「getting
+            // property on prototype object must throw TypeError」断言面）。clean
+            // 态该读恒返串非 fn、比对恒真＝de-facto 恒委托，去 clause 保行为不变。
+            if (protoDesc && typeof protoDesc.set === 'function') {
               protoDesc.set.call(this, v);
             } else {
               try { globalThis.ShadowRoot.prototype.innerHTML = v; } catch (_e366f) {}
@@ -22670,7 +22673,13 @@
   };
   DataTransfer.prototype.setDragImage = function (_img, _x, _y) { /* headless 无真拖拽图像，no-op */ };
   Object.defineProperty(DataTransfer.prototype, 'types', {
+    // k148：enumerable/configurable 补全（idlharness「property should be enumerable」
+    // 断言面——WebIDL 接口原型成员 enumerable+configurable 双 true）＋品牌门
+    //（「getting property on prototype object must throw TypeError」接棒断言面——
+    // WebIDL attr getter wrong-this 恒抛）。
+    // https://html.spec.whatwg.org/multipage/dnd.html#dom-datatransfer-types
     get: function () {
+      if (!(this instanceof DataTransfer)) throw new TypeError('Illegal invocation');
       // dnd-compat M2-S2：FrozenArray 语义（spec types getter 返 FrozenArray<DOMString>）——
       // Object.isFrozen ✓ + Array.isArray ✓；store 未变返同一对象（_dt_storeVer 缓存键）。
       // string types 按插入序在前，file 项非空 → 'Files' 恒末位。
@@ -22687,9 +22696,20 @@
       this._dt_typesCache = { ver: this._dt_storeVer, arr: arr };
       return arr;
     },
+    enumerable: true, configurable: true,
   });
+  // k148：getter 名牌（idlharness「getter must have the name 'get types'」接棒
+  // 断言面——WebIDL SetFunctionName(F, "get " + identifier)；items/files 由后置
+  // 既有工厂命名，types 不在其表）。
+  try {
+    var _k148TypesGet = Object.getOwnPropertyDescriptor(DataTransfer.prototype, 'types').get;
+    if (_k148TypesGet && _k148TypesGet.name !== 'get types') {
+      Object.defineProperty(_k148TypesGet, 'name', { value: 'get types', configurable: true });
+    }
+  } catch (_eK148tn) {}
   Object.defineProperty(DataTransfer.prototype, 'files', {
     get: function () {
+      if (!(this instanceof DataTransfer)) throw new TypeError('Illegal invocation');
       // R3902b：dt.files 须为 FileList 实例（HTML §4.10.5.4 input.files setter 接收
       // FileList——WPT files.html「setting <input type=file>.files from DataTransfer」
       // 断言面：dt.files 为裸数组时 setter TypeError）。视图按 store 版本缓存（file 项
@@ -22706,15 +22726,20 @@
       }
       return this._dt_filesView;
     },
+    enumerable: true, configurable: true,
   });
   // R2948 DataTransferItemList——dataTransfer.items 的实时视图（共享 owner 的 _dt_items store）。
   // 每次 access 返新视图对象（spec live DataTransferItemList），索引/length/item()/for-of 全走同一 store；
   // add/remove/clear 直接变更 store（捕获的 DataTransferItem 对象随 disabled mode 原位失效，datatransferitemlist-
   // remove.html 断言面）。item.add(data,type)=string item，item.add(file)=file item（File-like，按 .size 探测）。
   Object.defineProperty(DataTransfer.prototype, 'items', {
+    // k148：同 types/files——enumerable/configurable 补全＋品牌门（items getter
+    // 返视图对象不自然抛，wrong-this 接棒断言面须显式门）。
     get: function () {
+      if (!(this instanceof DataTransfer)) throw new TypeError('Illegal invocation');
       return new DataTransferItemList(this);
     },
+    enumerable: true, configurable: true,
   });
   // R2948 DataTransferItem——拖放项（kind='string'|'file'，type=MIME）。getAsString(cb) 异步回调字符串内容
   //（spec：微任务，headless 简化同步调 cb）；getAsFile() string→null，file→其 File-like 对象。
@@ -25995,6 +26020,51 @@
   }
   SharedWorker.prototype = Object.create(EventTarget.prototype);
   SharedWorker.prototype.constructor = SharedWorker;
+  // k148：原型 accessor 装置（idlharness「The prototype object must have a
+  // property port/onerror」存在性断言面）——实例 own port（构造器 this.port）/own
+  // onerror（defineProperty accessor）恒影蔽本原型形，读走 own 零行为差；进原型
+  // getter 者恒非实例（this=prototype/plain），port 返 null／onerror get null/set
+  // 静默。
+  Object.defineProperty(SharedWorker.prototype, 'port', {
+    // k148：品牌门（idlharness「getting property on prototype object must throw
+    // TypeError」接棒断言面）——实例 own port 恒影蔽，本原型 getter 只接非实例。
+    get: function () {
+      if (!(this instanceof globalThis.SharedWorker)) throw new TypeError('Illegal invocation');
+      return null;
+    },
+    enumerable: true, configurable: true,
+  });
+  // k148：getter 名牌（idlharness「getter must have the name 'get port'」接棒
+  // 断言面——readonly attr 无 setter 名面）。
+  try {
+    var _k148PortGet = Object.getOwnPropertyDescriptor(SharedWorker.prototype, 'port').get;
+    if (_k148PortGet && _k148PortGet.name !== 'get port') {
+      Object.defineProperty(_k148PortGet, 'name', { value: 'get port', configurable: true });
+    }
+  } catch (_eK148pn) {}
+  Object.defineProperty(SharedWorker.prototype, 'onerror', {
+    // k148：get/set 双门同形——writable attr setter wrong-this「setting property
+    // on prototype object must throw TypeError」同族断言面。
+    get: function () {
+      if (!(this instanceof globalThis.SharedWorker)) throw new TypeError('Illegal invocation');
+      return null;
+    },
+    set: function (_v) {
+      if (!(this instanceof globalThis.SharedWorker)) throw new TypeError('Illegal invocation');
+    },
+    enumerable: true, configurable: true,
+  });
+  // k148：get/set 名牌（idlharness「getter/setter must have the name」接棒断言面
+  // ——onerror 为非 readonly attr，setter 名/length/wrong-thi 三面俱全）。
+  try {
+    var _k148SwoD = Object.getOwnPropertyDescriptor(SharedWorker.prototype, 'onerror');
+    if (_k148SwoD && _k148SwoD.get && _k148SwoD.get.name !== 'get onerror') {
+      Object.defineProperty(_k148SwoD.get, 'name', { value: 'get onerror', configurable: true });
+    }
+    if (_k148SwoD && _k148SwoD.set && _k148SwoD.set.name !== 'set onerror') {
+      Object.defineProperty(_k148SwoD.set, 'name', { value: 'set onerror', configurable: true });
+    }
+  } catch (_eK148son) {}
   try {
     if (typeof Symbol === 'function' && Symbol.toStringTag) {
       Object.defineProperty(SharedWorker.prototype, Symbol.toStringTag, { value: 'SharedWorker', configurable: true });

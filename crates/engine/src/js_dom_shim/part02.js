@@ -11292,6 +11292,7 @@
   // Object.create 挂 Navigator.prototype 后 Object.assign 逐键复制——own 面
   //（键序/可枚举性/值）与原字面量恒等，仅 [[Prototype]] 换 Navigator.prototype
   //（WebIDL 平台对象品牌语义）。
+  var _zwNavLanguages = Object.freeze(['en-US', 'en']);
   globalThis.navigator = Object.assign(Object.create(globalThis.Navigator.prototype), {
     // https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-useragent
     userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) ZeroBrowser/__ZERO_BUILD_VERSION__ Chrome/120.0.0.0',
@@ -11304,7 +11305,9 @@
     vendorSub: '',
     platform: 'Win32',
     language: 'en-US',
-    languages: ['en-US', 'en'],
+    // k148：FrozenArray<DOMString> 语义（spec languages getter 返冻结数组恒同一
+    // 实例——idlharness「Value should be frozen」断言面）。getter 返冻结缓存。
+    get languages() { return _zwNavLanguages; },
     onLine: true,
     cookieEnabled: true,
     doNotTrack: null,
