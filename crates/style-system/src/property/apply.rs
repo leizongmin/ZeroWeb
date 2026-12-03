@@ -3294,7 +3294,7 @@ fn corner_prop_validate_grammar(prop: &str, v: &str) -> Option<bool> {
 /// shorthand 属性（apply 链无展开臂，展开在 cascade 层）与 css-wide keyword
 /// （Cascading 4 §7.3 上下文无关）同样放行。空值 = 声明移除，恒真。
 pub fn validate_decl_value(property: &str, value: &str) -> bool {
-    const VALIDATED_PROPERTIES: [&str; 114] = [
+    const VALIDATED_PROPERTIES: [&str; 116] = [
         "transform",
         "rotate",
         "scale",
@@ -3398,6 +3398,23 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         // https://drafts.csswg.org/css-shapes/#shape-margin-property
         "shape-margin",
         "shape-image-threshold",
+        // opacity 写面文法门（css-color-3 §opacity：<number [0,1]> |
+        // <percentage>——parse_opacity 单源；math 形须整值单函数：`calc(2 / 4)
+        // * 1px` 尾积拒（calc-numbers 语料置值即拒保持前值 sentinel；现存 math
+        // 通过键 census 全单函数形 calc(2 / 4)/calc(25% * 2)/min(50%, 60%)，
+        // 零翻转）。替换函数形放行 store 原文（computed 期替换重裁——counter
+        // 臂同口径）。白名单外时代 fail-open store→computed lenient eval 回显
+        // 即 got 0.5。分派臂见 [`validate_decl_value`] transform-origin-z 臂后。
+        // https://drafts.csswg.org/css-color-3/#opacity
+        "opacity",
+        // tab-size 写面文法门（css-text-3 §tab-size：<number [0,∞]> |
+        // <length [0,∞]>——parse_tab_size 单源（math eval 臂同源：valid 形
+        // calc(2 * 3)/calc(10px) 收；% 叶/混维/尾垃圾拒）。白名单接入即启用
+        // inline 写面拒收（文末 apply-on-dummy oracle 走 apply_advanced tab-size
+        // 臂同源判决；driving: calc-numbers 7F + signs-abs-invalid 4F——此前
+        // 白名单外放行 store→apply IACVT 落 initial 8）。
+        // https://drafts.csswg.org/css-text-3/#tab-size-property
+        "tab-size",
         // clip-path 写面文法门（css-masking-1 §the-clip-path：`<clip-source> |
         // [ <basic-shape> || <geometry-box> ] | none`）：apply 链既有臂裁决
         // （parse_clip_path 八函数全量 + 刀 S 文本级 canonical store 单源），
@@ -4598,6 +4615,26 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
             None => false,
         };
     }
+    // opacity 写面文法门（css-color-3 §opacity：<number [0,1]> | <percentage>
+    // ——parse_opacity 单源；math 形须整值单函数——`calc(2 / 4) * 1px` 尾积
+    // 拒（calc-numbers 语料置值即拒保持前值 sentinel 0.9；现存 math 通过键
+    // census 全单函数形，零翻转）。替换函数形放行 store 原文（computed 期
+    // 替换重裁——counter 臂同口径）。
+    // https://drafts.csswg.org/css-color-3/#opacity
+    if prop == "opacity" {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        // math 形：型别/槽族已由通用 math 门裁（progress(50%, 0px, 100px)
+        // Number 树收——progress_write_face_family_gate 钉面），可解析性
+        // compute 期 eval；本门只补整值单函数判决（`calc(2 / 4) * 1px` 尾积
+        // 拒——calc-numbers 语料置值即拒保持前值 sentinel；现存 math 通过键
+        // census 全单函数形，零翻转）。
+        if values::is_math_function_value(v) {
+            return is_single_spanning_math_value(v);
+        }
+        return values::parse_opacity(v).is_some();
+    }
     // aspect-ratio/box-sizing/height 写面文法门（css-sizing-4 §aspect-ratio、
     // css-box-4 §box-sizing、css-sizing-3 sizing 属性）：白名单接入后非替换
     // 函数形穿透文末 apply oracle（dummy style 单源判决，与 CSS.supports/
@@ -5028,6 +5065,18 @@ fn math_slot_family_valid(prop: &str, expr: &values::CalcExpr, raw: &str) -> boo
         // <angle> 槽容 number（角度产出弧度 Number 化与 bare-number-as-deg
         // 同口径）。
         "rotate" => matches!(mt, Angle | Number),
+        // <number [1,1000]> 槽（css-fonts-4 §font-weight-numeric）：number 树且
+        // 无 % 叶、无角度单位 token（角度叶 parse 期 Number 化——abs(0deg) 折
+        // calc(0) 形 provenance 扫描拒，opacity/scale 臂同法）——Length/% 叶/
+        // 混维 Addition（Invalid 无除法）树拒（signs-abs-invalid 语料 5 形：
+        // abs(0px)/abs(0deg)/abs(1%)/sign(10%)/sign(10px + 5rad) 置值即拒）。
+        // 值域 clamp 在 apply font-weight 臂（calc(0)→1 computed clamp 同口径，
+        // 既有钉测保持）；trig 实参跨度剥离（tan/atan2 产 number 合法域不受
+        // 扰——font-property-unit-cycles calc(1 * tan(atan2(1em, 1px))) 收）。
+        // https://drafts.csswg.org/css-fonts-4/#font-weight-numeric-values
+        "font-weight" => {
+            mt == Number && !calc_contains_percentage(expr) && !has_angle_unit_token(&strip_trig_argument_spans(raw))
+        }
         // 未知槽族：文法门已过，放行（FIXME: 逐 parser 族扩面）。
         _ => true,
     }
@@ -6704,6 +6753,62 @@ mod calc_size_definite_tests {
     use super::*;
 
     /// css-values-5 §calc-size() definite-sum 提取门（结构 + `size` 词元）。
+    #[test]
+    fn k259_writegate_math_family_pins() {
+        // font-weight（<number [1,1000]> 槽，css-fonts-4 §font-weight-numeric）：
+        // signs-abs-invalid 语料 5 形置值即拒（Length/Angle/% 叶/混维 Addition
+        // 树）；calc(0) 既有 clamp 口径保持（k181 钉面 :6350 同源）。
+        for v in ["abs(0px)", "abs(0deg)", "abs(1%)", "sign(10%)", "sign(10px + 5rad)"] {
+            assert!(!validate_decl_value("font-weight", v), "{v} 应拒");
+        }
+        assert!(validate_decl_value("font-weight", "calc(0)"));
+        assert!(validate_decl_value("font-weight", "700"));
+        // tab-size（<number [0,∞]> | <length [0,∞]>，css-text-3 §tab-size）：
+        // calc-numbers 7 拒形（% 叶/尾垃圾/前后垃圾）+ signs-abs-invalid 4 拒形
+        //（bare math 积/内层 % 叶毒化）；valid 数/长/math 形收（尾 fallback
+        // apply-on-dummy oracle → apply_advanced tab-size 臂 parse_tab_size 单源）。
+        for v in [
+            "calc(100%)",
+            "calc(10px) bla",
+            "calc(bla) 10px",
+            "abs(10%)",
+            "1px * sign(10%)",
+            "1px * sign(1em + 10%)",
+            "1px * sign(10px + 5rad)",
+        ] {
+            assert!(!validate_decl_value("tab-size", v), "{v} 应拒");
+        }
+        for v in ["4", "20px", "calc(2 * 3)", "calc(10px)"] {
+            assert!(validate_decl_value("tab-size", v), "{v} 应收");
+        }
+        // opacity（css-color-3 §opacity）：math 形须整值单函数——尾积拒
+        //（calc-numbers `calc(2 / 4) * 1px` 置值即拒保持前值 0.9）；单函数形
+        // 与 plain 数/% 收；替换函数形豁免。
+        assert!(!validate_decl_value("opacity", "calc(2 / 4) * 1px"));
+        assert!(validate_decl_value("opacity", "calc(2 / 4)"));
+        assert!(validate_decl_value("opacity", "0.5"));
+        assert!(validate_decl_value("opacity", "90%"));
+        assert!(validate_decl_value("opacity", "var(--o)"));
+    }
+
+    #[test]
+    fn k259_tab_size_math_eval_pins() {
+        // parse_tab_size math eval 臂（css-parser 单源，apply_advanced tab-size
+        // 臂落槽）：Number 树钳 0（整数控——分数树 IACVT，calc(2 / 4) 保持
+        // 拒收不存错值）；无 % LengthPercentage 树 px eval。
+        use crate::property::types::TabSizeValue;
+        let mut style = ComputedStyle::default();
+        assert!(apply_property_value(&mut style, "tab-size", "calc(2 * 3)"));
+        assert_eq!(style.tab_size, TabSizeValue::Number(6));
+        assert!(apply_property_value(&mut style, "tab-size", "calc(2 * -4)"));
+        assert_eq!(style.tab_size, TabSizeValue::Number(0));
+        assert!(apply_property_value(&mut style, "tab-size", "calc(10px)"));
+        assert_eq!(style.tab_size, TabSizeValue::Length(LengthValue::Px(10.0)));
+        // 分数树：widen 前拒收（calc-numbers `calc(2 / 4)`→0.5 键维持 Fail，
+        // got 由 initial 8 变 sentinel 保持——诚实 IACVT，不强存 round 错值）。
+        assert!(!apply_property_value(&mut style, "tab-size", "calc(2 / 4)"));
+    }
+
     #[test]
     fn calc_size_definite_sum_extraction() {
         // definite sum：basis 任意（含 intrinsic 关键词/嵌 definite calc-size）→ 包装串

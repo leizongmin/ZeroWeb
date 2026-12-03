@@ -749,6 +749,40 @@ pub fn parse_tab_size(value: &str) -> Option<TabSizeValue> {
     ) {
         return None;
     }
+    // css-values-4 §10.5 math 函数形（calc-numbers calc(2 * 3)/calc(2 / 4)/
+    // calc(10px) 语料钉面）：Number 树钳 0 取整（<number [0,∞]>，负值钳 0 与
+    // OM computed clamp 同口径）；无 % 叶 LengthPercentage 树 px eval 存
+    // Length（负长拒——槽域 [0,∞]）。% 叶/混维树拒（槽无 % 文法，calc(100%)
+    // 置值即拒；`1px * sign(10%)` 内层 % 叶毒化同拒）。em/rem 形求值需元素
+    // 字号（parse 期不可知）→ None（既有 IACVT 面不变；FIXME: math 树挂载
+    // TabSizeValue 后收编 em 形）。
+    // https://drafts.csswg.org/css-values-4/#math-function
+    if let Some(expr) = parse_math_function(value) {
+        return match calc_expr_math_type(&expr) {
+            CalcMathType::Number => eval_calc(&expr, None).and_then(|n| {
+                // <number [0,∞]>：math 形负值钳 0（css-values-4 §10.10 range
+                // check，OM computed clamp 同口径）；槽整数控 u32——分数树
+                // IACVT（calc(2 / 4) 应 0.5，widen 前不强存错值）。
+                // FIXME: Number 域放宽 f64（联动 engine 消费面）后收编 0.5 形。
+                let v = n.max(0.0);
+                if v.fract() == 0.0 {
+                    Some(TabSizeValue::Number(v as u32))
+                } else {
+                    None
+                }
+            }),
+            CalcMathType::LengthPercentage if !calc_expr_has_percentage_leaf(&expr) => {
+                eval_calc(&expr, None).and_then(|px| {
+                    if px >= 0.0 {
+                        Some(TabSizeValue::Length(LengthValue::Px(px)))
+                    } else {
+                        None
+                    }
+                })
+            }
+            _ => None,
+        };
+    }
     // 再尝试解析为长度值
     let length = parse_length(value)?;
     if !tab_size_length_is_valid(&length) {
