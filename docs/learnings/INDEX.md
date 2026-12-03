@@ -341,8 +341,9 @@
 - 2026-07-29 [reftest-upstream 大目录触发 test-guard OOM 杀进程（fail-list 捕获空致误判）](bugs/2026-07/2026-07-29-reftest-upstream-large-dir-testguard-oom.md) — tests/wpt-runner（cmd_reftest_upstream）, scripts/test-guard.rs（OOM 包裹器）
 - 2026-07-25 [product-smoke 输出 PNG 路径陷阱（stale 文件致假 bug 误判）](bugs/2026-07/2026-07-25-product-smoke-png-stale-trap.md) — tests/wpt-runner（cmd_product_smoke）, legacy/product smoke 诊断流程
 
-## Patterns — 可复用代码模式与最佳实践（56）
+## Patterns — 可复用代码模式与最佳实践（57）
 
+- 2026-12-03 [共享 realm 原型成员挂载必须 receiver-keyed，闭包捕获即 misroute](patterns/2026-12/2026-12-03-shared-realm-proto-members-receiver-keyed.md) — zero-engine
 - 2026-11-30 [注册面外 CSS 属性的继承接线三点](patterns/2026-11/2026-11-30-outside-registry-property-inheritance-wiring.md) — zero-style-system
 - 2026-11-30 [电池窗内 pull/rebase 使判读域漂移——双臂 A/B 对现 HEAD 基线收口](patterns/2026-11/2026-11-30-battery-judge-domain-drift-dual-arm-ab.md) — tests/wpt-runner
 - 2026-11-29 [工厂闭包捕获变量槽：Proxy 包装必须重指派形](patterns/2026-11/2026-11-29-proxy-wrap-must-rebind-factory-closure.md) — zero-engine
@@ -452,8 +453,9 @@
 - 2026-08-07 [WPT reftest @font-face loader 缓存：键必须等于构造函数输入（+Arc 共享解析结果）](performance/2026-08/2026-08-07-wpt-reftest-font-face-cache.md) — tests/wpt-runner/src/reftest.rs（FRESH_LOADER_CACHE）, crates/render-foundation/src/font/loader.rs（FontLoader::duplicate, fonts: HashMap<u32, Arc<fontdue::Font>>）
 - 2026-08-07 [CJK 字形栅格化重尾优化：FreeType face 缓存 + 采样哈希](performance/2026-08/2026-08-07-cjk-raster-face-cache.md)
 
-## Platform — 平台与环境相关经验（60）
+## Platform — 平台与环境相关经验（61）
 
+- 2026-12-04 [test-guard --compile-first 是二进制级 fail-fast：cargo --no-fail-fast 不生效，历史门禁腿均为前缀覆盖](platform/2026-12/2026-12-04-test-guard-compile-first-binary-fail-fast.md) — scripts/test-guard.rs, Makefile（make test）, 质量门禁
 - 2026-11-24 [face 指纹探针进 bin：未引用 pub const 被 release DCE 剥离，须 #[used] static 字节数组](platform/2026-11/2026-11-24-used-static-face-fingerprint-bin-survival.md) — engine,build
 - 2026-11-18 [glibc 专属分配器符号要跟 libc 依赖用同一个 cfg 门](platform/2026-11/2026-11-18-glibc-symbol-cfg-parity.md) — apps/browser, apps/renderer, crates/runtime-config
 - 2026-11-15 [systemd-run --scope 不支持 -p TimeoutSec——Unknown assignment 立即失败，超时兜底须放脚本内](platform/2026-11/2026-11-15-systemd-run-scope-no-timeoutsec.md) — tooling
