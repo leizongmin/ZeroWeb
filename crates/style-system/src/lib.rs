@@ -7702,6 +7702,13 @@ static K273_IFATTR_REVERT_FACE: [u8; 26] = *b"ZW-K273-IFATTR-REVERT-FACE";
 #[allow(dead_code)]
 static K274_EMPTY_SUBST_TRIM_FACE: [u8; 25] = *b"ZW-K274-EMPTY-SUBST-FACE1";
 
+/// k275 object-position 逻辑缘 flow-relative 物理映射刀指纹（css-values-5
+/// §4.2——position-computed.tentative test_writing_modes 8 组真值表，apply_
+/// advanced logical_edge_to_physical）。
+#[used]
+#[allow(dead_code)]
+static K275_OBJPOS_LOGICAL_EDGE_FACE: [u8; 29] = *b"ZW-K275-OBJPOS-LOGICAL-FACE01";
+
 /// kc5r92 math-depth 属性刀指纹（DCE 防剥课：#[used] static，strings 可验）。
 #[used]
 #[allow(dead_code)]

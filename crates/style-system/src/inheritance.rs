@@ -251,6 +251,45 @@ pub fn compute_inherited_style_with_quirks(
             }
         }
     }
+    // k275：writing-mode/direction 先行应用——object-position 逻辑缘关键字
+    // （x-start 等，css-values-5 §4.2）在 apply 期按元素 writing-mode/direction
+    // 物化为物理缘（apply_advanced `logical_edge_to_physical`），而主循环按
+    // 胜者 HashMap 迭代序应用属性（R4642 同族：相对顺序随进程随机——
+    // position-computed.tentative 18F 双相翻转实证）。规范上 flow-relative
+    // 映射按元素最终写向，与声明应用顺序无关。两属性均为继承属性：
+    // 非级联时先行继承（R5193 同形，主循环后默认 pass 重复为幂等复制）；
+    // 主循环重 apply 同值幂等（物化是 (wm,dir) 的纯函数）。
+    // <https://drafts.csswg.org/css-values-5/#position>
+    for pre in ["writing-mode", "direction"] {
+        if let Some(v) = cascaded.get(pre) {
+            match resolve_keyword(v, pre, parent_style) {
+                KeywordResolution::Concrete(v) => {
+                    apply_property_value_with_quirks(
+                        &mut style,
+                        pre,
+                        v,
+                        quirks_mode == QuirksMode::Quirks,
+                        prefers_dark,
+                        sibling,
+                    );
+                }
+                KeywordResolution::Initial => {
+                    apply_initial_value(&mut style, pre);
+                }
+                // 继承属性：inherit/unset/revert/revert-layer 回退父值或初始值
+                //（与主循环同语义）。
+                _ => {
+                    if let Some(parent) = parent_style {
+                        inherit_property(parent, &mut style, pre);
+                    } else {
+                        apply_initial_value(&mut style, pre);
+                    }
+                }
+            }
+        } else if let Some(parent) = parent_style {
+            inherit_property(parent, &mut style, pre);
+        }
+    }
     // k252：根元素 rem 基写自身最终 Px（含未声明 font-size 的 initial 16 形；
     // Em/Percentage 已 R4643 归一化落 Px；非 Px 形＝字体 metrics 单位保持 None
     // 回落 16px 约定，与 parent_font_size_px 非 Px 口径同式）。

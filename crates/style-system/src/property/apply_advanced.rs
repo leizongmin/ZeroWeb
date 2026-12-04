@@ -352,6 +352,53 @@ pub fn resolve_effect_length(lv: &zero_css_parser::values::LengthValue, style: &
 
 /// 将解析后的 `<position>` 值（`background-position` / `object-position` 共用同一语法）
 /// 转换为计算值。嵌套 `TwoValue`（非法）返回 `None`（调用方据此丢弃声明）。
+/// k275：逻辑缘 → 物理缘映射（依元素 writing-mode/direction；css-values-5 §4.2
+/// flow-relative 关键字）。真值表锚＝position-computed.tentative.html 8 组
+/// test_writing_modes（草案形，tentative 页钉）：
+/// - x 轴：horizontal-tb 按 direction（ltr→left / rtl→right，inline-start）；
+///   vertical 系按块流方向（rl→right / lr→left，R1785 sideways-* parse 期规范化
+///   后 x 映射同判）。
+/// - y 轴：horizontal-tb 恒 top/bottom（块轴向下）；vertical-rl 系（含 sideways-rl）
+///   按 direction（ltr→top / rtl→bottom）；vertical-lr 原生同 v-rl 判，sideways-lr
+///   按 direction 反转（行内 bottom-to-top：ltr→bottom / rtl→top）。
+///   FIXME(write-modes) 映射面销账；engine vertical 写入模式**布局**消费仍未实现
+///   （paint/布局侧消费域另账，不在本刀）。
+fn logical_edge_to_physical(
+    style: &ComputedStyle,
+    edge: zero_css_parser::values::BackgroundEdge,
+) -> zero_css_parser::values::BackgroundEdge {
+    use zero_css_parser::values::BackgroundEdge as E;
+    let rtl = style.direction == DirectionValue::Rtl;
+    let sideways = style.writing_mode_sideways_lr;
+    let x_start_left = match style.writing_mode {
+        WritingModeValue::HorizontalTb => !rtl,
+        WritingModeValue::VerticalRl => false,
+        WritingModeValue::VerticalLr => true,
+    };
+    let y_start_top = match style.writing_mode {
+        WritingModeValue::HorizontalTb => true,
+        WritingModeValue::VerticalRl => !rtl,
+        WritingModeValue::VerticalLr => {
+            if sideways {
+                rtl
+            } else {
+                !rtl
+            }
+        }
+    };
+    match edge {
+        E::XStart if x_start_left => E::Left,
+        E::XStart => E::Right,
+        E::XEnd if x_start_left => E::Right,
+        E::XEnd => E::Left,
+        E::YStart if y_start_top => E::Top,
+        E::YStart => E::Bottom,
+        E::YEnd if y_start_top => E::Bottom,
+        E::YEnd => E::Top,
+        physical => physical,
+    }
+}
+
 /// R2303 抽出：供 object-position 复用，避免 40 行转换逻辑重复。
 fn position_value_to_computed(
     v: zero_css_parser::values::BackgroundPositionValue,
@@ -364,15 +411,24 @@ fn position_value_to_computed(
         Bp::Right => BackgroundPositionComputedValue::Right,
         Bp::Top => BackgroundPositionComputedValue::Top,
         Bp::Bottom => BackgroundPositionComputedValue::Bottom,
-        // g47：逻辑边缘按 htb/ltr 物理映射物化（css-values-5 §4.2：computed = 物理
-        // <length-percentage> 对）。FIXME(write-modes)：flow-relative 映射应随元素
-        // writing-mode/direction（engine 尚无 vertical-rl 等写入模式布局），暂恒
-        // htb/ltr——position-computed.tentative 的 test_writing_modes 32 子测中仅
-        // 与恒定映射一致的写组可过。
-        Bp::XStart => BackgroundPositionComputedValue::Left,
-        Bp::XEnd => BackgroundPositionComputedValue::Right,
-        Bp::YStart => BackgroundPositionComputedValue::Top,
-        Bp::YEnd => BackgroundPositionComputedValue::Bottom,
+        // g47＋k275：逻辑边缘经 flow-relative 映射物化（css-values-5 §4.2：
+        // computed = 物理 <length-percentage> 对；htb/ltr 下与旧恒定映射一致）。
+        Bp::XStart => {
+            let physical = logical_edge_to_physical(style, BackgroundEdge::XStart);
+            background_edge_to_axis_keyword(physical)
+        }
+        Bp::XEnd => {
+            let physical = logical_edge_to_physical(style, BackgroundEdge::XEnd);
+            background_edge_to_axis_keyword(physical)
+        }
+        Bp::YStart => {
+            let physical = logical_edge_to_physical(style, BackgroundEdge::YStart);
+            background_edge_to_axis_keyword(physical)
+        }
+        Bp::YEnd => {
+            let physical = logical_edge_to_physical(style, BackgroundEdge::YEnd);
+            background_edge_to_axis_keyword(physical)
+        }
         Bp::Length(lv) => BackgroundPositionComputedValue::Length(resolve_bg_pos_length(lv, style)),
         Bp::Percent(pct) => BackgroundPositionComputedValue::Percent(pct),
         Bp::Calc(expr) => BackgroundPositionComputedValue::Calc(expr),
@@ -383,19 +439,28 @@ fn position_value_to_computed(
         }
         Bp::EdgeOffset { side, offset } => {
             // R2478：3/4 值「边缘+偏移」对 → computed EdgeOffset（offset 递归转换；
-            // offset 必为 Length/Percent/Calc，递归不产生关键字/TwoValue）。g47：
-            // 逻辑缘物化（XStart→Left 等，同上 FIXME(write-modes)）。
-            let side = match side {
-                BackgroundEdge::XStart => BackgroundEdge::Left,
-                BackgroundEdge::XEnd => BackgroundEdge::Right,
-                BackgroundEdge::YStart => BackgroundEdge::Top,
-                BackgroundEdge::YEnd => BackgroundEdge::Bottom,
-                physical => physical,
-            };
+            // offset 必为 Length/Percent/Calc，递归不产生关键字/TwoValue）。g47＋
+            // k275：逻辑缘同映射函数物化。
+            let side = logical_edge_to_physical(style, side);
             let oc = position_value_to_computed(*offset, style)?;
             BackgroundPositionComputedValue::EdgeOffset(side, Box::new(oc))
         }
     })
+}
+
+/// k275：物理缘枚举 → 单轴 computed 关键字（水平缘 Left/Right → 水平轴关键字；
+/// 垂直缘 Top/Bottom → 垂直轴关键字；输入必须已被 [`logical_edge_to_physical`]
+/// 物理化——逻辑缘落 panic 防御臂返回 Center 不产生）。
+fn background_edge_to_axis_keyword(edge: zero_css_parser::values::BackgroundEdge) -> BackgroundPositionComputedValue {
+    use zero_css_parser::values::BackgroundEdge as E;
+    match edge {
+        E::Left => BackgroundPositionComputedValue::Left,
+        E::Right => BackgroundPositionComputedValue::Right,
+        E::Top => BackgroundPositionComputedValue::Top,
+        E::Bottom => BackgroundPositionComputedValue::Bottom,
+        // 逻辑缘不可达（映射先行物化）；防御落 Center。
+        _ => BackgroundPositionComputedValue::Center,
+    }
 }
 
 /// R5193：当前样式上已归一化的计算字号（R4643 font-size 预解析保证 Px；级联外
