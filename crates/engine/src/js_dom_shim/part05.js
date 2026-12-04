@@ -1041,11 +1041,13 @@
           // previous value）。缓存内部值（getter 读缓存 → attr → ''）。
           var _nc5 = _reflectedAttrs[key] || (_reflectedAttrs[key] = {});
           _nc5.nonce = String(value);
-        } else if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean'
+        } else if ((p === 'target' && typeof _reflectedStringAttrOn === 'function'
+                    && _reflectedStringAttrOn(_zwTagFast(sel, handle), 'target') === null)
+            || (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean'
             && (typeof _reflectedStringAttrOn === 'function'
                 ? _reflectedStringAttrOn(_zwTagFast(sel, handle), p) === null
                 : _reflectedStringAttr(p) === null) && p !== 'href' && p !== 'size' && p !== 'label' && p !== 'as' && p !== 'crossorigin' && p !== 'span' && p !== 'scope' && p !== 'valign' && p !== 'scrollAmount' && p !== 'scrollDelay' && p !== 'trueSpeed' && p !== 'lowsrc' && p !== 'longDesc' && p !== 'data' && p !== 'codeBase' && p !== 'poster' && p !== 'decoding' && p !== 'loading' && p !== 'referrerPolicy' && !(_zwTagFast(sel, handle) === 'FRAMESET' && (p === 'cols' || p === 'rows'))
-            && !(p === 'name' && typeof _reflectedNameAttr === 'function' && _reflectedNameAttr(_zwTagFast(sel, handle), p) != null)) {
+            && !(p === 'name' && typeof _reflectedNameAttr === 'function' && _reflectedNameAttr(_zwTagFast(sel, handle), p) != null))) {
           // R3042：expando 属性（非原始值——function/object/array/null/undefined/symbol/bigint）。旧经 generic fallthrough
           // 写垃圾内容属性（`__zw_set_attr(sel, p, '[object Object]')` / 'function(){}'）且 get 读不回（undefined）。
           // real browser：expando 存于 JS 对象非内容属性。改存 per-element expando map（get trap 读回）。
@@ -1056,6 +1058,11 @@
           // null/object' 簇 getAttribute() 断言；旧 expando 拦截使属性未写 → getAttribute null）。
           // target expando 刀：`target` 经 [`_reflectedStringAttrOn`] tag 门——真反射 tag（a/area/form/link/base）
           // 维持 R5007 反射，非反射 tag（div 等）放行 expando（real browser `container.target = el` 普通 expando）。
+          // 刀175（wptfyi-html disabled-elements）：`target` 在非反射 tag 上**原始值赋值**
+          // 也落 expando（首项负门，全形态值型）——原刀只覆盖非原始值，字符串赋值仍经
+          // generic fallthrough 写内容属性，与 get 侧 tag 门（undefined）round-trip 断；
+          // real browser `input.target = 'x'` 普通 expando own property、getAttribute
+          // ('target') 恒 null。真反射 tag 门非 null 不入本臂，维持反射写。
           var _ex = _expando[key] || (_expando[key] = {});
           _ex[p] = value;
         } else if (p === 'src' && _zwTagFast(sel, handle) === 'SCRIPT') {

@@ -940,8 +940,12 @@ fn memo_form_expando_fn_reassign_delete_readback_s41() {
 /// 非反射 tag 的 target expando 函数换值回读：div.target=f1→读（reflected-
 /// 'target' expando 臂 part04 读 _expando）→覆盖 f2→再读须返 fn2。缺陷形态
 ///（OP-086 RC-03）：target 臂产物 memo 钉死旧值（反射 tag a/area/form/link/base
-/// 不经此臂，面=非反射元素单 prop）。删除腿按 carrier 语义断言：expando 删除
-/// 后回落 target 属性读空串（臂注释 miss 回落面），非 undefined。
+/// 不经此臂，面=非反射元素单 prop）。删除腿按刀175 修正语义断言（钉翻转——
+/// 旧 carrier 形「miss 回落 target 属性读空串」是 FLAT 未门控反射的产物，
+/// real browser 非反射 tag `.target` 无 IDL 属性，expando 删除后应 undefined；
+/// wptfyi-html disabled-elements event-propagate-disabled-keyboard 语料
+/// `firstElementChild ?? element.target ?? element` 链 '' 非 nullish 不穿透
+/// 24F 根修）。
 #[test]
 fn memo_target_expando_fn_reassign_readback_s41() {
     let mut sandbox = s37_sandbox!("<html><body></body></html>");
@@ -956,7 +960,7 @@ fn memo_target_expando_fn_reassign_readback_s41() {
              d.target = f2;\
              globalThis.__r_2 = d.target === f2;\
              delete d.target;\
-             globalThis.__r_3 = d.target === '';",
+             globalThis.__r_3 = d.target === undefined;",
         )
         .unwrap();
     assert_eq!(
@@ -972,7 +976,7 @@ fn memo_target_expando_fn_reassign_readback_s41() {
     assert_eq!(
         sandbox.execute("globalThis.__r_3").unwrap().value,
         "true",
-        "删除后回落属性读空串（memo 不得复活已删值——RC-03；carrier 语义=expando 删除后 miss 回落 target 属性读）"
+        "删除后返 undefined（memo 不得复活已删值——RC-03；刀175 钉翻转：非反射 tag 无 target IDL，expando miss 不回落属性读）"
     );
 }
 

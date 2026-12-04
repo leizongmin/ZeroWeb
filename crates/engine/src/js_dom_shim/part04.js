@@ -17076,20 +17076,19 @@
           ? _reflectedNameAttr(_zwTagFast(sel, handle), prop)
           : (_rsSvgGate && _zwIsSvgNsEl(sel, handle))
             ? null
-            : _reflectedStringAttr(prop);
+            : (prop === 'target' && typeof _reflectedStringAttrOn === 'function')
+              ? _reflectedStringAttrOn(_zwTagFast(sel, handle), prop)
+              : _reflectedStringAttr(prop);
         if (_rsAttr) {
-          // target expando 刀（get 侧回读优先级）：非反射 tag 上先查 expando（set 侧
-          // R3042 臂存对象值，回读此处优先于属性串——插值 harness
-          // `container.target` 回读对象续 `.style` 链，串化即 setup 崩），miss 回落
-          // 属性读（R3069 原始值写面 round-trip 与 setAttribute 面不变）。真反射
-          // tag（a/area/form/link/base）不经此臂——[`_reflectedStringAttrOn`] 判
-          // 'target' 时与属性读恒等。
-          if (prop === 'target' && typeof _reflectedStringAttrOn === 'function'
-              && _reflectedStringAttrOn(_zwTagFast(sel, handle), 'target') == null) {
-            var _exTgt = _expando[key];
-            // T79 OP-086（RC-03）：target expando 与已标 R3042 同一存值，动态面禁缓存。
-            if (_exTgt && Object.prototype.hasOwnProperty.call(_exTgt, 'target')) { _zwNoMemoMark(); return _exTgt.target; }
-          }
+          // 刀175（wptfyi-html disabled-elements）：`target` 读改走
+          // [`_reflectedStringAttrOn`] tag 门（R3042「target expando 刀」的 get 侧
+          // 收尾——原刀只加了门控函数、主调用方仍走 FLAT 未门控反射，非反射 tag
+          // `input.target` 返内容属性缺省 '' 非 undefined；event-propagate-
+          // disabled-keyboard 语料 `element.firstElementChild ?? element.target ??
+          // element` 链上 '' 非 nullish 不穿透 → target 解析成空串 24 案全炸
+          // dispatchEvent）。非反射 tag → null → 跳过本臂，expando（R3042 generic
+          // 读，存对象/原始值）与原型链兜底自然承接 undefined 语义；真反射 tag
+          //（a/area/form/link/base）反射读不变。
           if (handle) return __zw_get_attr_handle(handle, _rsAttr) || '';
           if (typeof __zw_get_attr_lw === 'function') return __zw_get_attr_lw(sel, _rsAttr) || '';
           return __zw_get_attr(sel, _rsAttr) || '';
