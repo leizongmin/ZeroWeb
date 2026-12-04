@@ -1111,7 +1111,7 @@
   globalThis.__zw_user_resize = function (w, h) {
     w = Number(w) || 0; h = Number(h) || 0;
     if (w < 0) w = 0; if (h < 0) h = 0;
-    globalThis.innerWidth = w; globalThis.innerHeight = h;
+    _zwK181InnerW = w; globalThis.innerHeight = h; // 刀181：innerWidth 走槽（宿主更新保 accessor 形，页面赋值才经 Replaceable 覆写转 data）
     globalThis.outerWidth = w; globalThis.outerHeight = h;
     try { if (typeof globalThis.dispatchEvent === 'function') globalThis.dispatchEvent(_makeEvent('resize')); } catch (_e) {}
     // R3255：resize 后重评估 matchMedia MQL——matches 翻转的派 'change'（响应式断点 JS 依赖）。typeof 守卫

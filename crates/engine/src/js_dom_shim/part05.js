@@ -24088,6 +24088,14 @@
     if (this !== undefined && this !== null && !(this instanceof Window)) {
       throw new TypeError('Illegal invocation');
     }
+    // 刀181：[Replaceable] set 抛脸——own non-configurable 上 CreateDataProperty
+    // 全 desc 覆写必败，真实调 defineProperty 让原生语义抛 TypeError（WPT
+    // replaceable-setter-throws event data 形）；configurable 上落槽（k102 形不变）。
+    var _k181d = Object.getOwnPropertyDescriptor(globalThis, 'event');
+    if (_k181d && !_k181d.configurable) {
+      Object.defineProperty(globalThis, 'event',
+        { value: v, writable: true, enumerable: true, configurable: true });
+    }
     _zwK102CurEv = v;
   };
   var _zwK102CurEv;

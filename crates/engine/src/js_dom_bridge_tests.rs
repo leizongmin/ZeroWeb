@@ -657,3 +657,6 @@ include!("js_dom_bridge_tests/part227_k179_es_exceptions_pins.rs");
 // 刀180（wptfyi-dom，2026-12-04）：WebIDL iterator prototype object 规范形落形——
 // per-interface 原型 @@toStringTag/M2-S2 链/live 语义常驻钉（面注释见文件头）。
 include!("js_dom_bridge_tests/part228_k180_iter_proto_pins.rs");
+// 刀181（wptfyi-dom，2026-12-04）：window [Replaceable] accessor 三键落形——
+// origin/innerWidth/event Replaceable set 抛 TypeError 面常驻钉（面注释见文件头）。
+include!("js_dom_bridge_tests/part229_k181_replaceable_pins.rs");

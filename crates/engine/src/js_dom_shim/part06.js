@@ -28342,6 +28342,15 @@
       };
       var _k174oSet = function (v) {
         _zwK174WinRecv(this);
+        // 刀181：[Replaceable] set 抛脸——own non-configurable 上 CreateDataProperty
+        // 全 desc 覆写必败，真实调 defineProperty 让原生语义抛 TypeError（WPT
+        // replaceable-setter-throws origin accessor 形）；configurable 上落槽
+        //（k174 形不变）。
+        var _k181d = Object.getOwnPropertyDescriptor(globalThis, 'origin');
+        if (_k181d && !_k181d.configurable) {
+          Object.defineProperty(globalThis, 'origin',
+            { value: v, writable: true, enumerable: true, configurable: true });
+        }
         _zwK174OriginSlot = String(v);
       };
       try { Object.defineProperty(_k174oGet, 'name', { value: 'get origin', configurable: true }); } catch (_eK174ogn) {}

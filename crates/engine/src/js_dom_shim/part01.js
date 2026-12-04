@@ -19101,7 +19101,35 @@
     top: 0,
     orientation: { type: 'landscape-primary', angle: 0 }
   };
-  globalThis.innerWidth = 1280;
+  // 刀181：innerWidth [Replaceable] accessor 化（旧 plain data 1280）——WPT
+  // replaceable-setter-throws-if-defineownproperty-fails innerWidth 1F 面。
+  // slot 形同 k102 event/k174 origin（accessor 永久保持；宿主 resize 钩子 part01b
+  // `__zw_user_resize` 改写槽保 accessor 形）；set：own non-configurable 上
+  // CreateDataProperty 全 desc 覆写必败——真实调 defineProperty 让原生语义抛
+  // TypeError，configurable 上落槽。品牌门 nullish 宽容（is_global「Gets on a
+  // global should not require an explicit this」）＋其余 receiver 抛。
+  // https://webidl.spec.whatwg.org/#Replaceable
+  var _zwK181InnerW = 1280;
+  Object.defineProperty(globalThis, 'innerWidth', {
+    enumerable: true, configurable: true,
+    get: function () {
+      if (this !== undefined && this !== null && this !== globalThis) {
+        throw new TypeError('Illegal invocation');
+      }
+      return _zwK181InnerW;
+    },
+    set: function (v) {
+      if (this !== undefined && this !== null && this !== globalThis) {
+        throw new TypeError('Illegal invocation');
+      }
+      var _k181d = Object.getOwnPropertyDescriptor(globalThis, 'innerWidth');
+      if (_k181d && !_k181d.configurable) {
+        Object.defineProperty(globalThis, 'innerWidth',
+          { value: v, writable: true, enumerable: true, configurable: true });
+      }
+      _zwK181InnerW = v;
+    },
+  });
   globalThis.innerHeight = 800;
   globalThis.outerWidth = 1280;
   globalThis.outerHeight = 800;
