@@ -28,3 +28,7 @@ k180 标签面回归（原型/实例 class string）＋eligible 推进（`proto.
 ## census
 
 本刀 **+1**（webidl）。实测轨 fold 挂账顺延：k173 基 91,424 起，k176 ~133＋k177 +3＋k178 +12＋k179 +11＋k180 +8＋k181 +3＋k182 +2＋k183 +2＋k184 +1＋k185 +1＋本刀 +1 并轨，下轮电池轮实测收账；DC-3 结论维持 s10k161 九腿判定。
+
+## 推送域注记（e242c14ac）
+
+push 前 origin 新到 ab9feb240（fix(layout-engine) R5467 正交竖排，仅 layout-engine 六文件）——与 shim/js_dom_bridge/zero-engine 域**零交集**，rebase 后判读域字节恒等延展成立，免复验（k182 判例域交集检查）。推送域 blob 四点绑定：part02 `e4cdb4228…`／part234 `54739961d…` md5 恒等＋master 刀186 条目=1＋bridge_tests 注册行=1（兄弟席 part235 注册行不入本刀提交域，留其工作区）。
