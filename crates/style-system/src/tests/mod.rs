@@ -61,6 +61,9 @@ mod k258_lh_cycle_iacvt;
 mod k260_attr_station_pins;
 /// k263：font 相对单位环基分层探针＋钉测（css-properties-values-api-1 §2.7.1）。
 mod k263_font_unit_cycle_pins;
+/// k266：CSS-wide 关键字作为 custom property 值钉面（css-variables-1 §2/§2.2＋
+/// css-variables-2 §defining-variables；gather 步骤 2.5）。
+mod k266_csswide_pins;
 /// k135：伪元素存储槽 background 判据扩面（CSS Shadow Parts §3.2.2）。
 mod kc5r135_slot_gate;
 /// k136：异种伪元素槽表＋first-line/first-letter part 通道 plumbing。

@@ -6357,6 +6357,33 @@ pub(crate) fn substitute_inherit_calls(
     Ok(work)
 }
 
+/// 自定义属性值位的 CSS-wide 关键字归类（[`gather_custom_properties`] 步骤 2.5
+/// 语义分派）。`default` 不在列（css-cascade-5 已弃用，语料无双臂消费面）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CustomPropCssWideKeyword {
+    Initial,
+    Inherit,
+    Unset,
+    Revert,
+    /// 裸字面量残余（@layer 低层回退已由 cascade slow path 消解后才落 gather）。
+    RevertLayer,
+}
+
+/// 值是否恰为一个 CSS-wide 关键字（剥首尾 ASCII 空白后唯一 token、ASCII 大小写
+/// 不敏感），返回归一归类。css-variables-2 §defining-variables「sole non-whitespace
+/// token」判定：关键字均为单 ident（无内部空白），trim+等值足以覆盖；含转义
+/// ident（`\69 nitial`）等罕见形态保守不识别（保留原文＝刀前行为）。
+fn css_wide_keyword_of(value: &str) -> Option<CustomPropCssWideKeyword> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "initial" => Some(CustomPropCssWideKeyword::Initial),
+        "inherit" => Some(CustomPropCssWideKeyword::Inherit),
+        "unset" => Some(CustomPropCssWideKeyword::Unset),
+        "revert" => Some(CustomPropCssWideKeyword::Revert),
+        "revert-layer" => Some(CustomPropCssWideKeyword::RevertLayer),
+        _ => None,
+    }
+}
+
 fn gather_custom_properties(
     cascaded: &HashMap<String, String>,
     inherited: &HashMap<String, String>,
@@ -6388,6 +6415,90 @@ fn gather_custom_properties(
             };
         } else {
             props.insert(k.clone(), v.clone());
+        }
+    }
+    // 2.5 CSS-wide 关键字作为 custom property 值。css-variables-1 §2「The CSS-wide
+    //    keywords can be used in custom properties, with the same meaning as in any
+    //    another property」＋§2.2「using the keyword `initial` will [reset the custom
+    //    property to the guaranteed-invalid value]」（guaranteed-invalid 序列化为空
+    //    串，var() 按缺席处置走 fallback）；css-variables-2 §defining-variables：值
+    //    经任意替换函数后「唯一非空白 token 的 CSS-wide 关键字」同等对待。语义：
+    //    initial＝注册取 initial-value、未注册（或注册缺初值）→ 除名
+    //    （guaranteed-invalid）；inherit＝父表计算值（注册 `inherits: false` 的显式
+    //    inherit 仍取父值——css-cascade-4 §3.2 显式继承胜过继承性开关）、父表缺名
+    //    回落 initial；unset＝inherits:false→initial、否则（custom 属性默认继承，
+    //    css-variables-1 §2 Inherited: yes）同 inherit；revert/revert-layer＝自身
+    //    声明级联回退——@layer 低层回退已由 cascade slow path（R2388/R5189）消解，
+    //    此处兜 cascade 无更低声明保留裸关键字的残余形态：除名交继承/初值兜底。
+    //    关键字经 var() 替换到达（`--y: var(--is-initial, inherit)`）同样生效：
+    //    `resolve_var_checked` 对合并表逐名解引用，环/未定义无 fallback → None →
+    //    保留原文零漂移。仅处理自身声明键（键序排序保证跨键引用自底向上）；父表
+    //    值在父元素 compute 期已按本节解析，不再复检。
+    //    <https://drafts.csswg.org/css-variables-1/#guaranteed-invalid>
+    //    <https://drafts.csswg.org/css-variables-2/#defining-variables>
+    let mut kw_keys: Vec<(&String, &String)> = cascaded.iter().filter(|(k, _)| k.starts_with("--")).collect();
+    kw_keys.sort();
+    for (k, raw) in kw_keys {
+        let keyword = css_wide_keyword_of(raw).or_else(|| {
+            if !computed::contains_var_function(raw) {
+                return None;
+            }
+            resolve_var_checked(raw, &props).and_then(|sub| css_wide_keyword_of(&sub))
+        });
+        let Some(keyword) = keyword else { continue };
+        // initial 语义：注册属性取 initial-value，其余 → 除名（guaranteed-invalid，
+        // 步骤 3 注册初值兜底只对注册属性补值——除名后注册缺初值仍缺席）。
+        let apply_initial = |props: &mut HashMap<String, String>, name: &str| match registered
+            .get(name)
+            .and_then(|r| r.initial_value.clone())
+        {
+            Some(iv) => {
+                props.insert(name.to_string(), iv);
+            }
+            None => {
+                props.remove(name);
+            }
+        };
+        match keyword {
+            CustomPropCssWideKeyword::Initial => apply_initial(&mut props, k),
+            CustomPropCssWideKeyword::Inherit => match inherited.get(k) {
+                Some(v) => {
+                    props.insert(k.clone(), v.clone());
+                }
+                None => apply_initial(&mut props, k),
+            },
+            CustomPropCssWideKeyword::Unset => {
+                if registered.get(k).map(|r| r.inherits).unwrap_or(true) {
+                    match inherited.get(k) {
+                        Some(v) => {
+                            props.insert(k.clone(), v.clone());
+                        }
+                        None => apply_initial(&mut props, k),
+                    }
+                } else {
+                    apply_initial(&mut props, k);
+                }
+            }
+            // revert/revert-layer：回退自身声明——「视同声明不存在」：恢复步骤 1
+            // 已继承的父表值（步骤 2 覆写须还原）；继承性关闭的注册属性按 unset
+            // 同径回初值（继承过滤在步骤 1 已行，恢复会越 `inherits: false`）。
+            // 无父值 → 除名交步骤 3 注册初值兜底。@layer 字面量形的低层回退已在
+            // cascade slow path（R2388/R5189）消解，此处只兜 cascade 无更低声明
+            // 保留裸关键字的残余形态。
+            CustomPropCssWideKeyword::Revert | CustomPropCssWideKeyword::RevertLayer => {
+                if registered.get(k).map(|r| r.inherits).unwrap_or(true) {
+                    match inherited.get(k) {
+                        Some(v) => {
+                            props.insert(k.clone(), v.clone());
+                        }
+                        None => {
+                            props.remove(k);
+                        }
+                    }
+                } else {
+                    props.remove(k);
+                }
+            }
         }
     }
     // 3. 注册属性的 initial-value 作为兜底默认（未显式声明/继承时）。这使得
@@ -7190,6 +7301,12 @@ fn decl_value_has_var_ref(value: &str) -> bool {
 #[used]
 #[allow(dead_code)]
 static KC5R91_VARIND_FACE: [u8; 21] = *b"ZW-KC5R91-VARIND-FACE";
+
+/// k266 css-wide 关键字 custom property 值刀指纹（DCE 防剥课：#[used] static，
+/// strings 可验；gather 步骤 2.5——variable-css-wide-keywords 33F 族直靶）。
+#[used]
+#[allow(dead_code)]
+static K266_CSSWIDE_FACE: [u8; 21] = *b"ZW-K266-CSSWIDE-FACE2";
 
 /// kc5r92 math-depth 属性刀指纹（DCE 防剥课：#[used] static，strings 可验）。
 #[used]

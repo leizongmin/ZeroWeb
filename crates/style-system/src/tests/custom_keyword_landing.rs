@@ -118,13 +118,14 @@ fn partial_value_keyword_stays_literal() {
 }
 
 #[test]
-/// 非产物路径不触：作者直书 `--x: initial`（无函数替换）保持字面——
-/// 本刀只作用于替换产物（套件域窄刀，页外零扩散）。
+/// 作者直书关键字路径（k121 窄刀界钉被 k266 有偿超越）：css-variables-1 §2
+/// `--tmp: initial`（未注册）→ guaranteed-invalid 除名，不再保字面。
+/// <https://drafts.csswg.org/css-variables-1/#guaranteed-invalid>
 fn authored_keyword_without_substitution_stays_literal() {
     let (doc, _html, _body, div, _p) = make_test_dom();
     let css = "#main { --tmp: initial; }";
     let mut sys = StyleSystem::new();
     let styles = sys.compute_styles(&doc, &[CssParser::parse_stylesheet(css)]);
     let cp = &styles.get(&div).expect("div 应有计算样式").custom_properties;
-    assert_eq!(cp.get("--tmp").map(String::as_str), Some("initial"));
+    assert_eq!(cp.get("--tmp").map(String::as_str), None);
 }
