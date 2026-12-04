@@ -954,15 +954,31 @@ fn apply_inner(
     //（overlap = ml_i + mr_{i+1} − 折叠值；折叠 = 双正 max/双负 min/异号和，
     // [`collapse_two_margins`]——旧求和口径对异号对恰等，双正/双负残留）。边
     // margin（首子 mr、末子 ml）不入对（chrome 69 案 5/30/6/20/8 逐位）；viv 与
-    // orthog 同律（viv-twin 69/34/8 恒等）。vlr 镜像对 = (mr_i, ml_{i+1}) 维持
-    // Σ 求和（restack 无臂，FIXME 有驱动案再收）；root 层链同债（多子 html 域）。
+    // orthog 同律（viv-twin 69/34/8 恒等）。vlr 镜像对已随 R4431 收口（见下）；
+    // root 层链同债（多子 html 域）。
     let vrl_pair = std::env::var("ZW_VRL_PAIR").as_deref() != Ok("0") && b.writing_mode == WritingModeValue::VerticalRl;
+    // R4431（R4429 镜像，vlr 块流折叠，2026-12-05 chrome oracle
+    // /tmp/zw-oracle4431/ 五案定谳）：vlr 块流方向左→右，物理相邻对 =
+    // (mr_i, ml_{i+1})，折叠同 [`collapse_two_margins`] 语义（pos-max 72 =
+    // 10+30+max(5,8)+20+4、neg-neg 49 = −3+30+8+20−6 负缘溢出 x=−3 不钳、
+    // three-chain 78/3/41/67 传递性逐位）。折叠 Σ 与 restack 同 vrl 臂镜像：
+    // extent = Σ outer − Σ 对重叠；cursor 自 content 左缘 0 递增
+    //（offset[k] = cursor，child.x = offset + ml——重定位子循环同约定）。
+    // 正交域 12.0b 2¹⁵ 臂维持 Σ 读算——≥2 子容器必经 12.7，宽写回终局覆盖
+    //（探针五案 p/d1/d2 逐位证实）；vlr viv 单子嵌套容器 extent 落 R4430
+    // vrl-only 读算门域之外，FIXME 挂账。穿透臂（R4430）仍限 vrl（vlr 穿透
+    // 无 oracle 驱动）。kill-switch 同 ZW_VRL_PAIR（=0 双向回 Σ）。
+    let vlr_pair = std::env::var("ZW_VRL_PAIR").as_deref() != Ok("0") && b.writing_mode == WritingModeValue::VerticalLr;
     let mut collapsed_extent = layout.content_width;
-    if vrl_pair {
+    if vrl_pair || vlr_pair {
         for pair in block_indices.windows(2) {
             let (l, r) = (&b.children[pair[0]], &b.children[pair[1]]);
-            collapsed_extent -= l.margin_left + r.margin_right
-                - crate::margin_collapse::collapse_two_margins(l.margin_left, r.margin_right);
+            let (a, c2) = if vlr_pair {
+                (l.margin_right, r.margin_left)
+            } else {
+                (l.margin_left, r.margin_right)
+            };
+            collapsed_extent -= a + c2 - crate::margin_collapse::collapse_two_margins(a, c2);
         }
     }
     let mut group_right = layout.content_width;
@@ -1035,6 +1051,23 @@ fn apply_inner(
             cursor -= c.width + c.margin_left;
         }
         group_right = collapsed_extent;
+    } else if vlr_pair {
+        // R4431：vlr 镜像 restack——块流左→右，cursor 自 content 左缘 0 递增；
+        // offset[k] = cursor（outer 系左缘，重定位子循环 +ml 回加）。k>0 扣回
+        // 物理相邻对 (prev.mr, c.ml) 的求和超出部分，终 cursor = collapsed_extent。
+        // three-chain 逐位：offset 0/33/65 → x 3/41/67、extent 78。
+        let mut cursor = 0.0_f32;
+        let mut prev_mr = 0.0_f32;
+        for (k, &i) in block_indices.iter().enumerate() {
+            let c = &b.children[i];
+            if k > 0 {
+                cursor -=
+                    prev_mr + c.margin_left - crate::margin_collapse::collapse_two_margins(prev_mr, c.margin_left);
+            }
+            prev_mr = c.margin_right;
+            layout.child_offsets[k].0 = cursor;
+            cursor += c.margin_left + c.width + c.margin_right;
+        }
     }
 
     // VRL-STACK 臂 2（kill-switch `ZW_VRL_XY_ALIGN=0`）：交叉轴 y——vertical 子
@@ -1127,8 +1160,8 @@ fn apply_inner(
             .and_then(|id| styles.get(&id))
             .is_some_and(|s| !matches!(s.width, LengthValue::Auto));
     let frame_w = b.border_left + b.border_right + b.padding_left + b.padding_right;
-    // R4429：vrl 宽随折叠链（collapsed_extent；vlr/ZW_VRL_PAIR=0 维持 Σ）。
-    let block_axis_extent = if vrl_pair {
+    // R4429/R4431：宽随折叠链（collapsed_extent；ZW_VRL_PAIR=0 双向回 Σ）。
+    let block_axis_extent = if vrl_pair || vlr_pair {
         collapsed_extent
     } else {
         layout.content_width
