@@ -41283,6 +41283,47 @@ return e;
                   : {};
               } catch (_eK151Mtl) { _mtlEntry[prop] = {}; }
             }
+            // 刀151 返修（video_size_preserved_after_ended 判例：videoTracks 空表 truthy
+            // 使 `if (video.videoTracks) assert_equals(length, 1)` got 0）：videoTracks
+            // 元数据真值——settle 链写入 _resourceStates.width>0（videoWidth 真值同源）
+            // 即资源有且仅有 1 条视频轨 → length 1＋indexed item（spec listed video
+            // tracks 随容器元数据给出；headless 无解码头，以 videoWidth>0 为单轨信号）。
+            // 升级走 TextTrackList 同款 holder＋indexed 只读 Proxy 机（_zwSyncListHolder
+            // own 镜像含 k124b length accessor 影蔽）；空表（未 settle/videoWidth 恒 0）
+            // 保持刀151 既有面（idl typeof 对象面零回归）。audioTracks 无 settle 真值
+            // 源，维持空表不动。
+            // https://html.spec.whatwg.org/multipage/media.html#dom-videotracklist-length
+            if (prop === 'videoTracks' && !_mtlEntry[prop]._zwHolder
+                && typeof globalThis._zwSyncListHolder === 'function'
+                && typeof globalThis._zwMakeIndexedListProxy === 'function'
+                && typeof _resourceStates !== 'undefined') {
+              var _rsVtl = _resourceStates[key];
+              if (_rsVtl && (_rsVtl.width | 0) > 0) {
+                try {
+                  var _vtTrack = (typeof globalThis.VideoTrack === 'function' && globalThis.VideoTrack.prototype)
+                    ? Object.create(globalThis.VideoTrack.prototype) : {};
+                  // headless 单视频轨镜像：kind 'main'（资源唯一轨）；selected true
+                  //（唯一轨默认选中）。readonly accessor 面 own 槽影蔽（同 length 形）。
+                  globalThis._zwOwnDef(_vtTrack, 'kind', 'main');
+                  globalThis._zwOwnDef(_vtTrack, 'selected', true);
+                  var _vtHolder = { arr: [_vtTrack], target: _mtlEntry[prop] };
+                  _mtlEntry[prop]._zwHolder = _vtHolder;
+                  _mtlEntry[prop].item = function (i) { i = Number(i) | 0; return (i >= 0 && i < _vtHolder.arr.length) ? _vtHolder.arr[i] : null; };
+                  globalThis._zwSyncListHolder(_vtHolder);
+                  if (typeof Symbol !== 'undefined' && Symbol.iterator && !_mtlEntry[prop][Symbol.iterator]) {
+                    _mtlEntry[prop][Symbol.iterator] = function () {
+                      var _vtArr = this._zwHolder.arr.slice(), _vtIdx = 0;
+                      return { next: function () {
+                        return _vtIdx < _vtArr.length
+                          ? { value: _vtArr[_vtIdx++], done: false }
+                          : { value: undefined, done: true };
+                      } };
+                    };
+                  }
+                  _mtlEntry[prop] = globalThis._zwMakeIndexedListProxy(_vtHolder, globalThis.VideoTrackList);
+                } catch (_eVtlUp) {}
+              }
+            }
             return _mtlEntry[prop];
           }
           var _ttEntry = _textTracksCache[_ttKey] || (_textTracksCache[_ttKey] = { tracks: [], list: null, manual: [] });
