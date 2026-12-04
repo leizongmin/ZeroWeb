@@ -1152,6 +1152,26 @@
     _zwEvtModalAt = _perfNow();
     return null;
   };
+  // 刀174（wptfyi-dom，2026-12-04）：window [Global] 成员品牌门——implicit-this
+  // 族（webidl global-object-implicit-this-value.any 7F）：getter/setter/operation
+  // 对不兼容 this（Object.create(globalThis)、Proxy(globalThis) 的 receiver 往返、
+  // 非 window 对象）须 TypeError（WebIDL attribute-getter step 1.1.2.1 /
+  // attribute-setter step 4.5.1 / create-operation-function step 2.1.2.1）；
+  // this null/undefined → 隐式全局（与 k139 弹窗门同臂）。frame win 接收者经
+  // _zwK174WinSet 集合放行（_zwMakeIframeWin 注册，cross-realm 变体另刀）。
+  // https://webidl.spec.whatwg.org/#dfn-attribute-getter
+  // https://webidl.spec.whatwg.org/#dfn-attribute-setter
+  // https://webidl.spec.whatwg.org/#dfn-create-operation-function
+  var _zwK174WinSet = new WeakSet();
+  function _zwK174WinOk(t) {
+    return t === undefined || t === null || t === globalThis ||
+      (t !== null && (typeof t === 'object' || typeof t === 'function') &&
+        _zwK174WinSet.has(t));
+  }
+  function _zwK174WinRecv(t) {
+    if (!_zwK174WinOk(t)) throw new TypeError('Illegal invocation');
+    return (t === undefined || t === null) ? globalThis : t;
+  }
   // 刀109' Face C（wptfyi-dom，remove-and-adopt-thcrash）：window.open() headless
   // 近似升级——about:blank 伴生窗口最小面替代 R2979 的纯 null（popup-blocked 语义
   // 使 open() 返 null，用例断言 `popup.document` 面直接 TypeError）。文档取
@@ -2540,6 +2560,9 @@
     return new Ctor(msg, 'InvalidCharacterError');
   }
   globalThis.btoa = function (s) {
+    // k174 window 品牌门（setInterval 同臂注——Reflect.apply(btoa, notGlobalObject)
+    // operation-throws 面）。
+    _zwK174WinRecv(this);
     s = String(s);
     var out = '';
     for (var i = 0; i < s.length; i += 3) {

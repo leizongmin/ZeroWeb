@@ -14122,8 +14122,11 @@
     Object.defineProperty(globalThis,
       (typeof propOverride === 'string' && propOverride) ? propOverride : ('on' + type), {
       configurable: true,
-      get: function () { return _winOnHandlers[type] || null; },
+      // k174 品牌门：不兼容 this（Object.create(globalThis)/Proxy receiver 往返）
+      // 抛 TypeError；null/undefined → 隐式全局（setter-null/undefined 面保持注册）。
+      get: function () { _zwK174WinRecv(this); return _winOnHandlers[type] || null; },
       set: function (fn) {
+        _zwK174WinRecv(this);
         var prev = _winOnHandlers[type];
         if (typeof prev === 'function') {
           _globalRemoveEventListener(type, type === 'error' ? (_winOnHandlerAdapters[type] || prev) : prev);
@@ -28266,6 +28269,42 @@
       }
     } catch (_eTmm) {}
   };
+
+  // ── 刀174（wptfyi-dom，2026-12-04）：window [Global] origin [Replaceable]
+  // accessor 化 ──（k174 块须在 shim 闭包内：消费 _zwK174WinRecv 门臂；
+  // part17+ 均为 shim IIFE 外的自包含 IIFE，仅能消费 globalThis 面。）part07
+  // boot 赋值 `globalThis.origin = ...` 旧形 data 属性（w:e:c:true）——
+  // global-object-implicit-this-value.any setter-throws（Object.create(globalThis)
+  // .origin = v 不抛＝F）与 setter-null/undef（getGlobalPropertyDescriptor
+  // ('origin').set 恒 undefined → 'Cannot read call'）两面根因。新形：品牌门
+  // accessor＋[Replaceable] 写语义沿 k102 event 先例＝闭包槽存储（访问器永久
+  // 保持，Chrome 赋值后 own 仍 accessor 同形；非字面 CreateDataProperty）；get
+  // 未覆写时动态读 location.origin（与旧 data 赋值同源，origin 漂移不滞留）。
+  // 安装序：本块（part06 闭包尾）先于 part07 boot 赋值执行——boot 赋值改经
+  // setter 落槽语义恒等；slot 未置时 getter 惰性动态读。sloppy 装箱使
+  // null/undefined this 恒 globalThis。
+  // https://webidl.spec.whatwg.org/#dfn-attribute-getter
+  // https://webidl.spec.whatwg.org/#dfn-attribute-setter
+  // https://webidl.spec.whatwg.org/#Replaceable
+  var _zwK174OriginSlot;
+  (function () {
+    try {
+      var _k174oGet = function () {
+        _zwK174WinRecv(this);
+        return _zwK174OriginSlot !== undefined ? _zwK174OriginSlot
+          : ((globalThis.location && globalThis.location.origin) || 'null');
+      };
+      var _k174oSet = function (v) {
+        _zwK174WinRecv(this);
+        _zwK174OriginSlot = String(v);
+      };
+      try { Object.defineProperty(_k174oGet, 'name', { value: 'get origin', configurable: true }); } catch (_eK174ogn) {}
+      try { Object.defineProperty(_k174oSet, 'name', { value: 'set origin', configurable: true }); } catch (_eK174osn) {}
+      try { Object.defineProperty(_k174oSet, 'length', { value: 1, configurable: true }); } catch (_eK174osl) {}
+      Object.defineProperty(globalThis, 'origin',
+        { get: _k174oGet, set: _k174oSet, enumerable: true, configurable: true });
+    } catch (_eK174org) {}
+  })();
 
 })();
 

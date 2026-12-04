@@ -632,3 +632,4 @@ include!("js_dom_bridge_tests/part218_k165b_xpath_proto_ops_pins.rs");
 // accessor／Document.prototype body 真算法／window [Replaceable] 写侧／relList
 // [PutForwards] 写侧（面注释见文件头）。
 include!("js_dom_bridge_tests/part219_k173_setter_argument_pins.rs");
+include!("js_dom_bridge_tests/part220_k174_implicit_this_pins.rs");

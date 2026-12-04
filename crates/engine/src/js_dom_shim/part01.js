@@ -9701,6 +9701,9 @@
     return handle;
   };
   globalThis.setInterval = function(fn, delay) {
+    // k174 window 品牌门（implicit-this operation-throws 面——不兼容 this 抛
+    // TypeError；sloppy 装箱使 null/undefined 恒 globalThis）。
+    _zwK174WinRecv(this);
     var handle = _timerId++;
     // ③③ script sink：同 setTimeout 臂（sink 名 'Window setInterval'）。
     if (typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()
@@ -9780,6 +9783,8 @@
   // 因 `__zwint:` 项未删而继续 re-arm）——HTML spec 中两族共享同一活动定时器列表。
   // https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#timer-initialisation-steps
   globalThis.clearTimeout = function(handle) {
+    // k174 window 品牌门（setInterval 同臂注）。
+    _zwK174WinRecv(this);
     var _ctTk = _timerIdKey(handle);
     delete globalThis.__zw_pending[_ctTk];
     delete globalThis.__zw_pending[_intervalIdKey(handle)];

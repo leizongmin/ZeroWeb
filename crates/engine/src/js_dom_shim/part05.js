@@ -8079,6 +8079,12 @@
       win.Window = _zwWinCtor399;
     } catch (_e37cw2) {}
     }
+    // 刀174（wptfyi-dom）：frame win 入 k174 window 品牌集合——win [Global] 成员
+    //（onX accessor/操作门）对 frame 接收者放行（WebIDL [Global] 成员对所有同构
+    // 全局有效，非仅主窗；global-object-implicit-this-value-cross-realm 面前置）。
+    // 主窗不注册：identity 臂（t === globalThis）已覆盖。IIFE 内 WeakSet 引用经由
+    // part01b 顶层 var 全局可见（shim 单脚本拼接作用域）。
+    try { _zwK174WinSet.add(win); } catch (_eK174reg) {}
     return win;
   }
 
@@ -23062,6 +23068,25 @@
     var _own = _r ? _r[kind] : undefined;
     if (typeof _own === 'function' && _own !== EventTarget.prototype[kind]) {
       return _own.apply(_r, args);
+    }
+    // 刀174（wptfyi-dom）：generic 臂前置 window 品牌门——ET.prototype 方法对
+    // window 形不兼容接收者（Proxy(globalThis) receiver 往返、Object.create(globalThis)
+    // 派生对象）不得静默落 _et_listeners 本体（WebIDL create-operation-function
+    // step 2.1.2.1 invalid this → TypeError；global-object-implicit-this-value
+    // operation-throws 面）。真 ET 实例与 frame win 恒带构造期 _et_listeners 槽
+    //（part05 factory 7913 同名槽）→ 放行；window 集合成员（_zwK174WinSet）放行
+    // （cross-realm 预留）。窗形判别＝globalThis 原型链派生（isPrototypeOf）或
+    // window 属性转发读（'location' in——Proxy(globalThis) 的 [[Has]] 转发命中）。
+    // 注意 throw 界限收窄：侧表 ET 实现（TextTrackList/TextTrackCue 经
+    // _zwEnsureEventTarget 的 _cueListeners 表、k122/k123 路由 Proxy 包裹接收者，
+    // englib m3xxi/m3xii 钉测面）无 _et_listeners 槽但恒为既有静默 sentinel 路径
+    // ——零回退保持；WPT operation-throws 仅要求 window 派生/往返形 throw。
+    // https://webidl.spec.whatwg.org/#dfn-create-operation-function
+    if (_r._et_listeners === undefined && !_zwK174WinOk(_r)) {
+      if (globalThis.isPrototypeOf(_r) ||
+          (_r && typeof _r === 'object' && 'location' in _r)) {
+        throw new TypeError('Illegal invocation');
+      }
     }
     return _zwEtGenericFall;
   }

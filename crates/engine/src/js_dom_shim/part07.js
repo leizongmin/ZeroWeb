@@ -788,5 +788,19 @@
   // _hist_current 依赖未就绪，eager 求值 href() 翻车）；runner 单文档页 origin
   // 装载即定，快照不腐化。
   // https://html.spec.whatwg.org/multipage/window-object.html#dom-window-origin
-  globalThis.origin = (globalThis.location && globalThis.location.origin) || 'null';
+  // 刀174（wptfyi-dom）：V8 runner 路径下 part06 闭包尾已挂品牌门 accessor
+  //（global-object-implicit-this-value setter-throws/setter-null 两面翻面）——
+  // boot 赋值让位（getter 惰性动态读 location.origin，boot 快照语义恒等；显式
+  // 写经 setter 落 k102 式闭包槽）。V8 对 `var origin = ...` 页面重声明按 spec
+  // CreateGlobalVarBinding 把可配置 accessor 转自有数据属性（cors-preflight-
+  // referrer 面不回退）；QuickJS 不落实该转换——QuickJS 通道若复用须回退本让位
+  // 门（判定已挂 accessor 即跳过，QuickJS 路径 part06 accessor 块同样在案）。
+  if (!(function () {
+    try {
+      var _dK174 = Object.getOwnPropertyDescriptor(globalThis, 'origin');
+      return _dK174 && typeof _dK174.get === 'function';
+    } catch (_eK174boot) { return false; }
+  })()) {
+    globalThis.origin = (globalThis.location && globalThis.location.origin) || 'null';
+  }
 })();
