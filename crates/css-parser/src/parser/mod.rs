@@ -747,14 +747,33 @@ impl<'a> Parser<'a> {
 
     /// 向前扫描（不消耗）判断当前位置是否起始一条嵌套规则（而非声明）。
     ///
-    /// 判据：当前为 `@keyword`（嵌套 @规则），或在顶层 `}` / `;` / EOF 之前出现顶层 `{`
-    ///（声明值不会含顶层 `{`，故此判据可靠）。`(`/`[`/Function 计入嵌套深度——值内的
+    /// 判据：当前为 `@keyword`（嵌套 @规则）、`--` 前缀 Ident 后随 `:`（声明），或
+    /// 在顶层 `}` / `;` / EOF 之前出现顶层 `{`。`(`/`[`/Function 计入嵌套深度——值内的
     /// `(...)`/`[...]` 块（如 `calc()`、属性值）中的 token 不误判。
     fn peek_starts_nested_rule(&self) -> bool {
         // 嵌套 @规则（`.a { @media print { ... } }`）由 `consume_nested_at_rule` 解析，
         // 编译时 body 相对父级重父化（`.a { @media { & {...} } }` → `@media { .a {...} }`）。
         if matches!(self.peek(), Token::AtKeyword(_)) {
             return true;
+        }
+        // 声明起始判别（刀 K276-DECLVAL）：当前为 `--` 前缀 Ident 且后随（跳过空白）
+        // `:` → 声明而非嵌套规则。custom property 值是任意 token 流
+        //（css-variables-1 §2 `<declaration-value>`），可含顶层 `{` 块与 `@keyword`
+        //（如 `--t: { }`、`--t: @media {}`），下方 `{` 扫描判据对之失效——此前该形
+        // 被误判为嵌套规则，声明整体丢失。仅限 `--` 前缀：普通 ident+`:`（如
+        // `a:hover { }`）无法与声明区分，仍按嵌套规则处理，行为不变。
+        // https://drafts.csswg.org/css-nesting-1/#parsing
+        if let Token::Ident(name) = self.peek()
+            && name.starts_with("--")
+        {
+            let mut j = self.pos + 1;
+            while let Some(tok) = self.tokens.get(j) {
+                match tok {
+                    Token::Whitespace => j += 1,
+                    Token::Colon => return false,
+                    _ => break,
+                }
+            }
         }
         let mut depth: i32 = 0;
         let mut i = self.pos;
@@ -2853,11 +2872,19 @@ impl<'a> Parser<'a> {
         // 收集值（直到分号或花括号）
         let mut value_parts = String::new();
         let mut important = false;
-        // 跟踪 () / [] 嵌套：CSS Syntax L3 中，值内的简单块（函数、calc 括号等）
-        // 作为单个 component value 消费，其内部的 ; / } 不应终止声明。
-        // 关键场景：`font-family: test(foo, Ahem` 中未匹配的 `(` 会使后续的
-        // `;` 和 `}` 都属于该 `(` 块，从而吞掉后续规则直到匹配的 `)`。
+        // 跟踪 () / [] / {} 嵌套：CSS Syntax L3 中，值内的简单块（函数、calc 括号、
+        // custom property `{}` 块等）作为单个 component value 消费，其内部的 ; / }
+        // 不应终止声明。关键场景：`font-family: test(foo, Ahem` 中未匹配的 `(` 会使
+        // 后续的 `;` 和 `}` 都属于该 `(` 块，从而吞掉后续规则直到匹配的 `)`。
         let mut group_depth: i32 = 0;
+        // <declaration-value> 括号配平栈（css-syntax-3 §5.4.4，刀 K276-DECLVAL）：
+        // 跟踪值内 opener 类型（1=`(` 2=`[` 3=`{`，Function 同 `(`），closer 须与栈顶
+        // 同型配平；closer 失配（无 opener 或 opener 异型，如 `]`、`(])`）→ 值非
+        // `<declaration-value>`（K276 门仅对 custom property 丢弃——其值文法即
+        // `<declaration-value>?`；标准属性交 apply 属性文法兜底，零漂移）。
+        // https://drafts.csswg.org/css-syntax-3/#declaration-value
+        let mut bracket_stack: Vec<u8> = Vec::new();
+        let mut bracket_mismatch = false;
 
         // 延迟空白：仅当后续有非空白 token 时才写入空格（首尾空白 token 不入值）。
         // 这样无需末尾 trim，**保留**值内由转义产生的空白（如 `red\9` → `red\t`，
@@ -2883,13 +2910,30 @@ impl<'a> Parser<'a> {
                 // 死循环无限 `format!`+`push_str` → OOM（曾反复整垮 tmux session）。
                 Token::Eof => break,
                 // Function token = `ident(`，隐含一个未闭合的 `(`，需要匹配的 `)`。
-                Token::Function(_) | Token::LParen | Token::LBracket => {
+                Token::Function(_) | Token::LParen | Token::LBracket | Token::LBrace => {
+                    bracket_stack.push(match self.peek() {
+                        Token::LBracket => 2,
+                        Token::LBrace => 3,
+                        _ => 1,
+                    });
                     group_depth += 1;
                     flush_ws!();
                     let _ = write!(value_parts, "{}", self.peek());
                     self.advance();
                 }
-                Token::RParen | Token::RBracket => {
+                Token::RParen | Token::RBracket | Token::RBrace => {
+                    // 同型配平检查（失配不弹栈，mismatch 粘滞——后续 accidental
+                    // 配对不洗白已发生的失配）。
+                    let want = match self.peek() {
+                        Token::RBracket => 2,
+                        Token::RBrace => 3,
+                        _ => 1,
+                    };
+                    if bracket_stack.last() == Some(&want) {
+                        bracket_stack.pop();
+                    } else {
+                        bracket_mismatch = true;
+                    }
                     group_depth = (group_depth - 1).max(0);
                     flush_ws!();
                     let _ = write!(value_parts, "{}", self.peek());
@@ -2944,6 +2988,19 @@ impl<'a> Parser<'a> {
         // validate_decl_value 与 shim hub 臂同源）。
         // https://drafts.csswg.org/css-mixins-1/#function-rule
         if !property.starts_with("--") && !crate::dashed_function_value_valid(&value) {
+            return None;
+        }
+
+        // 刀 K276-DECLVAL（css-variables-1 §2 + css-syntax-3 §5.4.4）声明值文法门：
+        // custom property 值文法是 `<declaration-value>?`——括号须同型配平，closer
+        // 失配（无 opener 或 opener 异型）→ 非法 token 流 → 整声明丢弃
+        //（None→skip_malformed_declaration 恢复，与「bad declaration」同语义；
+        // 驱动：test_variable_legal_values unbalanced 五形 `]`/`)`/`(])`/`[)]`/`(})`）。
+        // 标准属性不在此扩大丢弃面（closer 失配值由 apply 属性文法拒绝→cascade
+        // 丢弃，observable 同）。转义/字符串字面内的 closer 由 tokenizer 归类，
+        // 不入本门（`\]`→ident、`")"`→String）。
+        // https://drafts.csswg.org/css-variables-1/#syntax
+        if property.starts_with("--") && bracket_mismatch {
             return None;
         }
 

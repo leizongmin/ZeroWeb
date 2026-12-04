@@ -6545,6 +6545,147 @@ pub(crate) fn inherit_call_spans(lower: &str) -> Option<Vec<(usize, usize, usize
     Some(spans)
 }
 
+/// `var(` 调用实参跨度（css-variables-2 §funcdef-var 扫描核）。产出 (实参内容起点,
+/// 闭合右括号位) 表——引号字面内函数名不识别、前随 ident 字母属更长 ident
+///（`myvar(`）、实参内嵌套括号/引号状态感知（状态机口径同 [`inherit_call_spans`]）；
+/// 任一调用未闭合 → None。外层调用吞并内层调用跨度，内层由消费方对实参子串
+/// 复扫（[`var_call_args_valid`] 递归）。
+/// <https://drafts.csswg.org/css-variables-2/#funcdef-var>
+pub(crate) fn var_call_spans(lower: &str) -> Option<Vec<(usize, usize)>> {
+    let needle = b"var(";
+    let bytes = lower.as_bytes();
+    let mut spans = Vec::new();
+    let mut i = 0usize;
+    let mut in_string: Option<u8> = None;
+    let mut escaped = false;
+    while i < bytes.len() {
+        if escaped {
+            escaped = false;
+            i += 1;
+            continue;
+        }
+        let b = bytes[i];
+        if let Some(q) = in_string {
+            if b == b'\\' {
+                escaped = true;
+            } else if b == q {
+                in_string = None;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b'"' || b == b'\'' {
+            in_string = Some(b);
+            i += 1;
+            continue;
+        }
+        if i + needle.len() > bytes.len() || bytes[i..i + needle.len()] != needle[..] {
+            i += 1;
+            continue;
+        }
+        // ident 边界：前随 ident 字母属更长 ident（`no-var(`、`myvar(`）。
+        if i > 0 && (bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'-' || bytes[i - 1] == b'_') {
+            i += 1;
+            continue;
+        }
+        let args_start = i + needle.len();
+        // 括号配平扫描（引号感知）。
+        let mut depth = 1i32;
+        let mut j = args_start;
+        while j < bytes.len() {
+            if escaped {
+                escaped = false;
+                j += 1;
+                continue;
+            }
+            let bj = bytes[j];
+            if let Some(q) = in_string {
+                if bj == b'\\' {
+                    escaped = true;
+                } else if bj == q {
+                    in_string = None;
+                }
+            } else if bj == b'"' || bj == b'\'' {
+                in_string = Some(bj);
+            } else if bj == b'(' {
+                depth += 1;
+            } else if bj == b')' {
+                depth -= 1;
+                if depth == 0 {
+                    spans.push((args_start, j));
+                    i = j + 1;
+                    break;
+                }
+            }
+            j += 1;
+        }
+        if depth != 0 {
+            return None;
+        }
+        continue;
+    }
+    Some(spans)
+}
+
+/// var() 实参文法裁决（刀 K276-VARARGS，写门消费）：css-variables-2 §funcdef-var
+/// + css-values-5 §component-function-commas——name 实参自由形：
+/// - 非 `{}` 包裹形：非空（`var()`/`var(, 10px)` 拒），顶层无 `,`（顶层逗号引出
+///   fallback），顶层无 `{` 块（`--x {--y}` 拒——块与逗号混排须 `{}` 包裹）；
+/// - `{}` 包裹形（`var({--x, --y})`）：块内容非空（`var({})` 拒），块后仅允许
+///   `,fallback`（`{--x} --y` 拒）；
+/// - fallback 段（首顶层逗号后）任意 declaration-value 不裁决；内嵌 var() 对
+///   实参子串递归裁决。
+///   <https://drafts.csswg.org/css-variables-2/#funcdef-var>
+pub(crate) fn var_call_args_valid(lower: &str) -> bool {
+    let Some(spans) = var_call_spans(lower) else {
+        return false;
+    };
+    for (args_start, close_idx) in spans {
+        let args = &lower[args_start..close_idx];
+        if !var_call_single_args_valid(args) || !var_call_args_valid(args) {
+            return false;
+        }
+    }
+    true
+}
+
+/// 单个 var() 调用实参文法（不递归内嵌调用——递归在 [`var_call_args_valid`]）。
+fn var_call_single_args_valid(args: &str) -> bool {
+    let t = args.trim();
+    if t.is_empty() {
+        return false;
+    }
+    if let Some(rest) = t.strip_prefix('{') {
+        // `{}` 包裹形：块内容非空，块后仅 `,fallback`。
+        let Some(close_rel) = rest.find('}') else {
+            return false;
+        };
+        if rest[..close_rel].trim().is_empty() {
+            return false;
+        }
+        let after = rest[close_rel + 1..].trim_start();
+        return after.is_empty() || after.starts_with(',');
+    }
+    // 非 `{}` 包裹形：首顶层逗号前为 name 段——非空且不含顶层 `{`（顶层 `}`
+    // 块与裸 name 混排拒；嵌套 `(`/`[` 内的 `{` 不计——free-form 允许）。
+    let bytes = t.as_bytes();
+    let mut depth = 0i32;
+    let mut name_end = t.len();
+    for (k, &b) in bytes.iter().enumerate() {
+        match b {
+            b'(' | b'[' => depth += 1,
+            b')' | b']' => depth -= 1,
+            b'{' if depth == 0 => return false,
+            b',' if depth == 0 => {
+                name_end = k;
+                break;
+            }
+            _ => {}
+        }
+    }
+    !t[..name_end].trim().is_empty()
+}
+
 /// 实参文法裁决（写门消费）：空参（或纯空白）合法；非空首实参（顶层逗号
 /// 前段）trim 后须为 custom-property-name——`--` 前缀且余部为无空白 ident
 /// 字符（`inherit(!!, foo)`/`inherit(, foo)` 拒）。fallback 段任意平衡值
@@ -7708,6 +7849,13 @@ static K274_EMPTY_SUBST_TRIM_FACE: [u8; 25] = *b"ZW-K274-EMPTY-SUBST-FACE1";
 #[used]
 #[allow(dead_code)]
 static K275_OBJPOS_LOGICAL_EDGE_FACE: [u8; 29] = *b"ZW-K275-OBJPOS-LOGICAL-FACE01";
+
+/// k276 declaration-value 文法刀指纹（css-variables-1 §2 custom 值括号配平 +
+/// css-variables-2 §funcdef-var var() 写面实参文法——legal-values/var-parsing
+/// 语料；`#[used]` 防 DCE 剥除，电池 FM 门 strings 判别）。
+#[used]
+#[allow(dead_code)]
+static K276_DECLVAL_FACE: [u8; 27] = *b"ZW-K276-DECLVAL-GATE-FACE01";
 
 /// kc5r92 math-depth 属性刀指纹（DCE 防剥课：#[used] static，strings 可验）。
 #[used]

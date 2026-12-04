@@ -3732,6 +3732,22 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
             return false;
         }
     }
+    // var() 写面实参文法门（刀 K276-VARARGS，css-variables-2 §funcdef-var +
+    // css-values-5 §component-function-commas）：值含 `var(` 调用形时逐调用裁决
+    //——name 实参非空、非 `{}` 包裹形顶层无 `,`/`{` 块、包裹形块内容非空且块后
+    // 仅 `,fallback`（css-variables var-parsing 语料 7F 驱动：`var()`/`var({})`/
+    // `var(--x {--y})` 等此前经白名单槽原文透传 store）。位于白名单检查之前
+    //——width 等表内外槽同收口；invalid → 整拒；valid 放行 store 原文（compute
+    // 期 var 替换承担求值——computed.rs resolve_var 站）。custom property 值任意
+    // 文法豁免（`--x: var(--y {--z})` 的合法性在替换期判 guaranteed-invalid，
+    // 写面不裁决——同 math 门豁免口径）。
+    // https://drafts.csswg.org/css-variables-2/#funcdef-var
+    if !prop.starts_with("--") {
+        let lower = value.trim().to_ascii_lowercase();
+        if lower.contains("var(") && !crate::var_call_args_valid(&lower) {
+            return false;
+        }
+    }
     // calc-size 写面文法门（css-values-5 §8 calc-size()，tentative）：尺寸槽
     // 值含 `calc-size(` 调用即入本门——单一顶层双参形按 basis/sum 文法裁决，
     // 其余形（数学函数内嵌 calc-size/多跨度/括号残缺）整拒。位于白名单检查
