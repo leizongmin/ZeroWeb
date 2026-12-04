@@ -311,6 +311,35 @@ pub(super) fn build_and_register(scope: &mut v8::PinScope, global: v8::Local<v8:
                 v8::PropertyAttribute::READ_ONLY | v8::PropertyAttribute::DONT_DELETE,
             );
         }
+        // 刀159.1：attribute getter 函数名规范形——WebIDL §es-attributes「getter 函数
+        // 名＝"get " 拼接属性标识符」（idlharness「DOMException interface: attribute <id>」
+        // 断言 `Object.getOwnPropertyDescriptor(proto, id).get.name === "get <id>"`；
+        // accessor-property 生成函数默认名空串）。v8 crate 的 FunctionTemplate 未暴露
+        // SetName，且 getter Function 仅在实例化后才存在，故经 property descriptor 取
+        // getter 用 `Function::set_name` C++ 侧改名（同 R137 构造器改名路径）。
+        // https://webidl.spec.whatwg.org/#es-attributes
+        if let Some(proto) = proto_obj {
+            for attr in ["name", "message", "code"] {
+                let Some(k) = v8::String::new(scope, attr) else {
+                    continue;
+                };
+                let Some(desc) = proto
+                    .get_own_property_descriptor(scope, k.into())
+                    .and_then(|d| v8::Local::<v8::Object>::try_from(d).ok())
+                else {
+                    continue;
+                };
+                let Some(get_fn) = v8::String::new(scope, "get")
+                    .and_then(|gk| desc.get(scope, gk.into()))
+                    .and_then(|v| v8::Local::<v8::Function>::try_from(v).ok())
+                else {
+                    continue;
+                };
+                if let Some(n) = v8::String::new(scope, &format!("get {attr}")) {
+                    get_fn.set_name(n);
+                }
+            }
+        }
         // R137（js-dom M4）：构造器静态 `name = "DOMException"`——WPT testharness 的
         // `assert_throws_dom(type, ctor, fn)` 按 `funcOrConstructor.name === "DOMException"`
         // 分派构造器形态（非该名 → 把 ctor 当被测函数直接调用，"did not throw" 假失败；
