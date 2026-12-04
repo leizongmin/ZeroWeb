@@ -2939,6 +2939,22 @@ pub fn register_dom_callbacks(
                     style_version,
                     || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
                 );
+                // k282：动画 consult 串 origin 族盒解析升形——cssa/waapi keyframe
+                // 与 transition 采纳串是 %/calc 保形，而计算值百分比相对自身
+                // border box、Chromium gCS 全形解析 px（期望侧静态读经 K280/K281
+                // echo 已是 px 形）；门集与回落语义见
+                // computed_style_perspective_origin::consult_origin_box_resolve_for_selector。
+                // https://drafts.csswg.org/css-transforms-1/#transform-origin-property
+                let consult = super::computed_style_perspective_origin::consult_origin_box_resolve_for_selector(
+                    sel,
+                    prop,
+                    consult,
+                    style,
+                    snap.as_str(),
+                    doc_drain_gen,
+                    style_version,
+                    || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                );
                 let chosen = pair_px.or_else(|| {
                     super::computed_style_cache::fold_consult_for_selector(
                         consult,
@@ -3191,6 +3207,18 @@ pub fn register_dom_callbacks(
                 consult,
                 &entry.0,
                 sel,
+                snap.as_str(),
+                doc_drain_gen,
+                style_version,
+                || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+            );
+            // k282：动画 consult 串 origin 族盒解析升形（同 cache-hit 臂镜像）。
+            // https://drafts.csswg.org/css-transforms-1/#transform-origin-property
+            let consult = super::computed_style_perspective_origin::consult_origin_box_resolve_for_selector(
+                sel,
+                prop,
+                consult,
+                &entry.0,
                 snap.as_str(),
                 doc_drain_gen,
                 style_version,

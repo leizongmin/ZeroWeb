@@ -26,6 +26,12 @@ pub static KC5R82_FACE_MARKER: [u8; 20] = *b"zw-kc5r82-2026-11-24";
 #[used]
 pub static K265B_FACE_MARKER: &str = "zw-k265b-custom-prop-composite-2026-12-04";
 
+/// k282 face 指纹（wptfyi-css，2026-12-05）：transform-origin 轴级插值——
+/// 端点关键字归一（kw→槽值 %/px 形）＋三分量 z 轴拆分插值（臂 2/3）。仅作
+/// bin strings 指纹探针用，不入运行时路径。
+#[used]
+pub static K282_ORIGIN_AXES_FACE_MARKER: &str = "zw-k282-origin-axes-2026-12-05";
+
 // R5191：transform 函数列表插值（css-transforms-1 §13.2 unmatrix + 2D 函数逐参数）。
 pub(crate) mod transform_interp;
 // wptfyi-css 基本形状族刀（css-shapes-2 §interpolating-shape）：clip-path 同构
@@ -1059,19 +1065,34 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         | "border-bottom-right-radius"
         // 刀 k177：flex-basis（css-flexbox-1 §flex-basis-property <length-percentage>
         // ——px/%/calc 混合臂同门，auto/content 关键字端点离散回落）。
-        | "flex-basis"
-        | "transform-origin" => {
-            // 刀 K1：端点严格解析（parse_px_strict，composite-add 同法）——非
-            // <length> 端点（auto/min-content/全局关键字）不可插值 → 离散切换
-            //（css-values-4 §8.5.6 ≥0.5 → to）；原 0 化线性回退把关键字端点拉向
-            // 0px 假插值（inherit 无父端点实证 0→40px@0.5=20px 假值）。裸 0 是
-            // 合法 <length>（css-values-4 §5.2），计 0px 参与线性。
-            // r80 刀 R2：端点解析扩 [`interpolate_lp_token_strict`]（px/%/calc
-            // 逐 token，1-2 token 恒等门）——% 端点对真插值（consult 通道取样
-            // 期望中值形；flip 形 t<0.5 恒 from 会把展开取样断言 values[1]≠from
-            // 打假）。新进名：column-gap/border-*-radius/transform-origin（strict
-            // 同批——consult 委托 [`interpolate_property_value`] 走本臂）。
+        // 刀 K1：端点严格解析（parse_px_strict，composite-add 同法）——非
+        // <length> 端点（auto/min-content/全局关键字）不可插值 → 离散切换
+        //（css-values-4 §8.5.6 ≥0.5 → to）；原 0 化线性回退把关键字端点拉向
+        // 0px 假插值（inherit 无父端点实证 0→40px@0.5=20px 假值）。裸 0 是
+        // 合法 <length>（css-values-4 §5.2），计 0px 参与线性。
+        // r80 刀 R2：端点解析扩 [`interpolate_lp_token_strict`]（px/%/calc
+        // 逐 token，1-2 token 恒等门）——% 端点对真插值（consult 通道取样
+        // 期望中值形；flip 形 t<0.5 恒 from 会把展开取样断言 values[1]≠from
+        // 打假）。新进名：column-gap/border-*-radius（strict 同批——consult
+        // 委托 [`interpolate_property_value`] 走本臂）。
+        | "flex-basis" => {
             match interpolate_lp_token_strict(from, to, t) {
+                Some(v) => v,
+                None if t >= 0.5 => to.to_string(),
+                None => from.to_string(),
+            }
+        }
+        // k282：transform-origin 轴级插值前置——端点关键字归一（kw→槽值 %/px
+        // 形，cssa/waapi keyframe 端点是声明原文）＋三分量 z 轴拆分（LP 严格
+        // 插值器 2-token 上限外域）；端点解析失败回落 LP 严格既有语义（含离散
+        // 翻转）零漂移。独立臂（不并入上方 LP 共享臂）：origin 文法把单值
+        // calc 端点解析为 x 槽＋缺省 y（center 归一），axes 前置对单值属性
+        //（left/font-size 等）发射伪双分量串（电池 recon cv P2F=46 直证）。
+        // https://drafts.csswg.org/css-transforms-1/#transform-origin-property
+        "transform-origin" => {
+            match interpolate_transform_origin_axes(from, to, t)
+                .or_else(|| interpolate_lp_token_strict(from, to, t))
+            {
                 Some(v) => v,
                 None if t >= 0.5 => to.to_string(),
                 None => from.to_string(),
@@ -2609,8 +2630,14 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
         // k233：text-indent 进 LP 逐 token 门（computed 保形属性 %/calc 串捕获形
         // 可解析——页锚 calc-interpolation 0%→100px 过渡通道；求值端走
         // [`interpolate_text_indent_lp`] % 轴混合形，宽松臂 :1786 委托同体）。
-        | "text-indent"
-        | "transform-origin" => interpolate_lp_token_strict(from, to, t),
+        | "text-indent" => interpolate_lp_token_strict(from, to, t),
+        // k282：transform-origin 轴级插值（css-transforms-1 §transform-origin-
+        // property by computed value）——端点关键字归一＋三分量 z 轴拆分（臂
+        // 2/3）；端点解析失败回落 strict LP 既有语义零漂移。独立臂不与
+        // text-indent 共臂（同宽松臂教训：单 calc 端点经 origin 文法解析为
+        // x 槽＋缺省 y，axes 前置发射伪双分量串）。
+        "transform-origin" => interpolate_transform_origin_axes(from, to, t)
+            .or_else(|| interpolate_lp_token_strict(from, to, t)),
         // wptfyi-css mask-border 刀：严格通道委托宽松臂（端点解析失败已在其内落
         // 离散翻转=保守基线；全局关键字端点的父链/initial 解析在通道进臂前完成
         // ——刀 K1 cssa/gCS 父链同契约）。输出串经 gCS 同款格式器与期望恒等。
@@ -3678,6 +3705,63 @@ fn parse_px(s: &str) -> f64 {
 fn parse_px_strict(s: &str) -> Option<f64> {
     let s = s.trim();
     s.strip_suffix("px").and_then(|v| v.trim().parse().ok())
+}
+
+/// k282 臂 2/3：transform-origin 轴级插值（css-transforms-1 §transform-origin-
+/// property by computed value）。cssa/waapi keyframe 端点是声明原文，关键字
+/// （top/left/center…）不在 [`parse_lp_terms`] 文法域（拒 = 离散翻转）——先经
+/// `parse_transform_origin` 文法单源归一为槽值 %/px token；三分量形（x y z）
+/// 拆 xy 双 token ＋ z 单 token 两路 LP 严格插值（[`interpolate_lp_token_strict`]
+/// 2-token 上限外域，缺 z 侧按文法缺省 0px 补齐）。calc/其他单位叶保声明原文
+///（parse_lp_terms calc 单 token 域）。任一端点解析失败（CSS-wide 关键字/
+/// edge-offset 形/空串——中性块、transitions 槽外形同域）返 None 回落 strict
+/// LP 既有语义零漂移。
+/// https://drafts.csswg.org/css-transforms-1/#transform-origin-property
+fn interpolate_transform_origin_axes(from: &str, to: &str, t: f64) -> Option<String> {
+    use zero_css_parser::values::LengthValue;
+    let fs = zero_css_parser::values::parse_transform_origin(from)?;
+    let ts = zero_css_parser::values::parse_transform_origin(to)?;
+    // 关键字槽值（text 是关键字原文，不可复用）与数值槽统一按槽值出 canonical
+    // %/px token；其余叶保声明原文。
+    let token = |v: &LengthValue, text: &str| match v {
+        LengthValue::Percentage(p) => Some(format!("{p}%")),
+        LengthValue::Px(p) => Some(format!("{p}px")),
+        _ => Some(text.to_string()),
+    };
+    let fx = token(&fs.x, &fs.x_text)?;
+    let tx = token(&ts.x, &ts.x_text)?;
+    let fy = token(&fs.y, &fs.y_text)?;
+    let ty = token(&ts.y, &ts.y_text)?;
+    let mut out = interpolate_lp_token_strict(&format!("{fx} {fy}"), &format!("{tx} {ty}"), t)?;
+    if fs.z.is_some() || ts.z.is_some() {
+        // z 文法仅 <length>（无 %），缺侧补文法缺省 0px。
+        let fz = fs.z.as_ref().map_or(LengthValue::Px(0.0), |v| v.clone());
+        let tz = ts.z.as_ref().map_or(LengthValue::Px(0.0), |v| v.clone());
+        let z = interpolate_lp_token_strict(
+            &token(&fz, fs.z_text.as_deref().unwrap_or("0px"))?,
+            &token(&tz, ts.z_text.as_deref().unwrap_or("0px"))?,
+            t,
+        )?;
+        // z 分量发射门（语料锚 Chromium gCS 形）：z≠0 恒发射（插值页 pair1
+        // 中段/外推行）；z==0 仅当钳侧端点形自带 z（interpolation 页 to 端点
+        // 声明 0px → at(1) '50px 75px 0px'）——缺 z 端点钳行保持该端点自身
+        // 分量数（composition 页 add[60px 140px 20px]→replace[200px 100px]
+        // at(1) '200px 100px' 双分量）。区段中段（0<t<1）z==0 且双侧声明形
+        // 才发射（双侧都 3 分量形连续性）。
+        let z_zero = parse_lp_terms(&z).is_some_and(|(px, pct)| px == 0.0 && pct == 0.0);
+        let side_declares_z = if t <= 0.0 {
+            fs.z.is_some()
+        } else if t >= 1.0 {
+            ts.z.is_some()
+        } else {
+            fs.z.is_some() && ts.z.is_some()
+        };
+        if !z_zero || side_declares_z {
+            out.push(' ');
+            out.push_str(&z);
+        }
+    }
+    Some(out)
 }
 
 /// r80 刀 R2：LP 逐 token 严格插值共享体——1-2 token、token 数恒等 ∧ 全 token
@@ -11967,5 +12051,87 @@ mod tests {
         let v2 = p2.iter().find(|p| p.name == "--k265b-ic").expect("IC 迭代2 应产出值");
         assert_eq!(v2.value, "250deg", "acc=200deg → lerp(200, 300, .5)");
         crate::js_dom_bridge::registered_properties::clear_all();
+    }
+
+    /// 刀 k282 钉（wptfyi-css）：transform-origin 轴级插值——臂 2 关键字端点
+    /// 归一（cssa/waapi keyframe 端点是声明原文，strict LP 拒关键字=离散翻转
+    /// 根因）＋臂 3 三分量 z 轴拆分（strict LP 2-token 上限外域）。期望形锚
+    /// css-transforms/animation/transform-origin-interpolation.html 语料
+    ///（target 50×50 盒）与 transitions 通道既有 canonical 输出。
+    #[test]
+    fn test_k282_transform_origin_axes() {
+        // 臂 2：关键字端点归一（kw→槽值 % 形后走 LP 严格插值）。
+        assert_eq!(
+            interpolate_property_value("transform-origin", "top left", "bottom right", 0.3),
+            "30.00% 30.00%"
+        );
+        // 端点钳：@0/@1 恒端点槽值形（不回关键字原文）。
+        assert_eq!(
+            interpolate_property_value("transform-origin", "top left", "bottom right", 0.0),
+            "0.00% 0.00%"
+        );
+        assert_eq!(
+            interpolate_property_value("transform-origin", "top left", "bottom right", 1.0),
+            "100.00% 100.00%"
+        );
+        // 臂 2 ＋ %↔px 混合轴：y 轴 calc 混合 canonical 形（transitions 通道
+        // 同端点对既有输出恒等）。
+        assert_eq!(
+            interpolate_property_value("transform-origin", "center center", "0% 100px", 0.3),
+            "35.00% calc(30.00px + 35.00%)"
+        );
+        // 臂 3：三分量 z 轴拆分——xy 双 token ＋ z 单 token（纯 px 对 {:.2}px
+        // strict 形）。
+        assert_eq!(
+            interpolate_property_value("transform-origin", "0% 50% 5px", "100% 150% 0px", 0.6),
+            "60.00% 110.00% 2.00px"
+        );
+        // 臂 3 缺 z 侧补文法缺省 0px：对 "50px 75px 0px" 端点（transitions
+        // K281 echo 捕获形）@0 恒 from 形。
+        assert_eq!(
+            interpolate_property_value("transform-origin", "0% 50% 5px", "50px 75px 0px", 0.0),
+            "0.00px 50.00% 5.00px"
+        );
+        // 零漂移：纯数值对槽值 token 与声明原文恒等（strict LP 既有输出不变）。
+        assert_eq!(
+            interpolate_property_value("transform-origin", "0% 100px", "100% 150px", 0.3),
+            interpolate_property_value_strict("transform-origin", "0% 100px", "100% 150px", 0.3).unwrap()
+        );
+        // 回落：CSS-wide 关键字端点（文法域外）→ strict None → lenient 离散
+        // 翻转既有语义（≥0.5 → to）。
+        assert_eq!(
+            interpolate_property_value("transform-origin", "initial", "20px 20px", 0.6),
+            "20px 20px"
+        );
+        // 回落：空串端点（中性块 from:''）→ strict None → 离散翻转既有语义。
+        assert_eq!(interpolate_property_value("transform-origin", "", "20px 20px", 0.4), "");
+        // z 分量发射门：缺 z 端点钳行保持该端点分量数（composition 页语料锚
+        // add[60px 140px 20px]→replace[200px 100px] at(1) 双分量）。
+        assert_eq!(
+            interpolate_property_value("transform-origin", "100px 200px 100px", "200px 100px", 1.0),
+            "200.00px 100.00px"
+        );
+        // 双侧 z 声明：at(1) 保持 0px 三分量（interpolation 页语料锚
+        // '50px 75px 0px'＝to 端点 100%/150% × 50×50 盒盒解析）。
+        assert_eq!(
+            interpolate_property_value("transform-origin", "0% 50% 5px", "100% 150% 0px", 1.0),
+            "100.00% 150.00% 0.00px"
+        );
+        // 中段 z≠0 恒发射（composition 页 add→replace at(0.25) 三分量锚）。
+        assert_eq!(
+            interpolate_property_value("transform-origin", "100px 200px 100px", "200px 100px", 0.25),
+            "125.00px 175.00px 75.00px"
+        );
+        // 独立臂钉（电池 recon cv P2F=46 回归）：单值属性 calc 对不进 origin
+        // 轴级前置——origin 文法会把单 calc 端点解析为 x 槽＋缺省 y（center），
+        // 共臂时对 left 发射伪双分量串 "calc(…) 50.00%" 采纳失败静态回退。
+        assert_eq!(
+            interpolate_property_value("left", "calc(50% - 25px)", "calc(100% - 10px)", 0.5),
+            "calc(-17.50px + 75.00%)"
+        );
+        assert_eq!(
+            interpolate_property_value_strict("left", "calc(50% - 25px)", "calc(100% - 10px)", 0.5),
+            Some("calc(-17.50px + 75.00%)".to_string())
+        );
     }
 }

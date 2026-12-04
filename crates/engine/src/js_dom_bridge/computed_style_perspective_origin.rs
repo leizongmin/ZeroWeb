@@ -43,6 +43,10 @@ static K280_PERSPECTIVE_ORIGIN_BOX_FACE: &str = "ZW-K280-PERSPECTIVE-ORIGIN-BOX-
 #[used]
 static K281_TRANSFORM_ORIGIN_BOX_FACE: &str = "ZW-K281-TRANSFORM-ORIGIN-BOX-FACE1";
 
+/// K282 face 判别字面（动画 consult 串 origin 族盒解析升形；同上 rodata 探针）。
+#[used]
+static K282_ORIGIN_CONSULT_BOX_FACE: &str = "ZW-K282-ORIGIN-CONSULT-BOX-FACE1";
+
 /// selector 通道 gCS perspective-origin resolved-value echo。门集与回落语义见
 /// 模块头；几何取代际 rect 表（[`with_generation_rects_for_selector`]，insets
 /// selector 通道同咨询式）。
@@ -105,6 +109,99 @@ pub(crate) fn resolved_perspective_origin_for_handle(
             resolved_perspective_origin_from_rect(rect, prop, style, vw, vh)
         },
     )
+}
+
+/// k282 臂 1 共用核：动画三咨询采纳串（%/calc 保形）槽位化 tmp 样式。门序：
+/// consult 已答 → prop ∈ origin 族 → apply_advanced 单点槽位化（k281 文法单源
+/// [`values::parse_transform_origin`]，edge-offset/CSS-wide 关键字/空串拒收）→
+/// display 非 inline/none ∧ 槽值含非 Px 叶（纯 px 串对静态串化即 resolved，
+/// consult 直通零漂移）。返 None = 咨询串原样回落（不劣化既有基线）。
+/// https://drafts.csswg.org/css-transforms-1/#transform-origin-property
+fn origin_consult_resolve_style(prop: &str, consult: Option<&str>, style: &ComputedStyle) -> Option<ComputedStyle> {
+    let v = consult?;
+    if !matches!(prop, "perspective-origin" | "transform-origin") {
+        return None;
+    }
+    let mut tmp = style.clone();
+    if !zero_style_system::property::apply_advanced::apply_advanced_property_value(&mut tmp, prop, v, None) {
+        return None;
+    }
+    if !origin_prop_gate(prop, &tmp) {
+        return None;
+    }
+    Some(tmp)
+}
+
+/// selector 通道动画 consult 串 origin 族盒解析升形（k282 臂 1）——cssa/waapi
+/// keyframe 与 transition 采纳串是 %/calc 保形，而计算值百分比相对自身 border
+/// box、Chromium gCS 全形解析 px；期望侧静态读经 K280/K281 echo 已是 px 形，
+/// 动画产物需同口径盒解析。rect miss / 门拒回落原串（P2F-safe）。
+/// https://drafts.csswg.org/cssom-1/#resolved-value
+pub(crate) fn consult_origin_box_resolve_for_selector(
+    sel: &str,
+    prop: &str,
+    consult: Option<String>,
+    style: &ComputedStyle,
+    html: &str,
+    drain_gen: usize,
+    style_version: usize,
+    mutations: impl FnOnce() -> Vec<DomMutation>,
+) -> Option<String> {
+    let Some(tmp) = origin_consult_resolve_style(prop, consult.as_deref(), style) else {
+        return consult;
+    };
+    let (vw, vh) = gcs_viewport_dims();
+    let resolved = with_generation_rects_for_selector(
+        sel,
+        html,
+        drain_gen,
+        style_version,
+        mutations,
+        |_doc, _styles, nid, rects| {
+            let rect = *rects.get(&crate::hit_test::node_id_to_u64(nid))?;
+            resolved_perspective_origin_from_rect(rect, prop, &tmp, vw, vh)
+        },
+    );
+    Some(resolved.unwrap_or_else(|| consult.unwrap_or_default()))
+}
+
+/// handle 通道动画 consult 串 origin 族盒解析升形——createElement 产物走 s421
+/// 视图槽 + rect 表（[`resolved_perspective_origin_for_handle`] 同咨询式）；
+/// style=None（echo 预判 display 门外）原串直通零漂移。
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn consult_origin_box_resolve_for_handle(
+    handle: &str,
+    prop: &str,
+    consult: Option<String>,
+    style: Option<&ComputedStyle>,
+    html: &str,
+    drain_gen: usize,
+    style_version: usize,
+    view_gen: usize,
+    applied: usize,
+    pending: impl FnOnce() -> Vec<DomMutation>,
+) -> Option<String> {
+    let Some(st) = style else {
+        return consult;
+    };
+    let Some(tmp) = origin_consult_resolve_style(prop, consult.as_deref(), st) else {
+        return consult;
+    };
+    let (vw, vh) = gcs_viewport_dims();
+    let resolved = super::computed_style_cache::with_pending_view_rects_for_handle(
+        handle,
+        html,
+        drain_gen,
+        style_version,
+        view_gen,
+        applied,
+        pending,
+        |_doc, _styles, nid, rects| {
+            let rect = *rects.get(&crate::hit_test::node_id_to_u64(nid))?;
+            resolved_perspective_origin_from_rect(rect, prop, &tmp, vw, vh)
+        },
+    );
+    Some(resolved.unwrap_or_else(|| consult.unwrap_or_default()))
 }
 
 /// 共用门集（selector/handle 双通道同语义）：prop + display 非 inline/none +
@@ -417,5 +514,32 @@ mod k280_perspective_origin_tests {
         // FM 门 rodata 探针（bin 指纹门 gen/b0 双臂判据）。
         assert!(K280_PERSPECTIVE_ORIGIN_BOX_FACE.starts_with("ZW-K280-"));
         assert!(K281_TRANSFORM_ORIGIN_BOX_FACE.starts_with("ZW-K281-"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 刀 k282 钉：consult 槽位化核门序——prop 域外 None（直通）/ 文法域外
+    /// 关键字 None / 纯 px consult None（静态串化即 resolved，零漂移）/
+    /// display:none None（无盒不解析）/ 混合形槽位化 Some 且槽值已写入。
+    #[test]
+    fn test_k282_origin_consult_gate() {
+        let mut style = ComputedStyle::default();
+        style.display = DisplayValue::Block;
+        assert!(origin_consult_resolve_style("width", Some("50% 50%"), &style).is_none());
+        assert!(origin_consult_resolve_style("transform-origin", Some("initial"), &style).is_none());
+        assert!(origin_consult_resolve_style("transform-origin", Some("25px 25px"), &style).is_none());
+        assert!(origin_consult_resolve_style("perspective-origin", Some("0px 0px"), &style).is_none());
+        let mut hidden = ComputedStyle::default();
+        hidden.display = DisplayValue::None;
+        assert!(origin_consult_resolve_style("transform-origin", Some("50% 50%"), &hidden).is_none());
+        let tmp = origin_consult_resolve_style("transform-origin", Some("35% calc(35% + 30px)"), &style)
+            .expect("混合形应槽位化");
+        assert!(matches!(tmp.transform_origin_x, LengthValue::Percentage(_)));
+        let tmp2 =
+            origin_consult_resolve_style("transform-origin", Some("top left"), &style).expect("关键字端点应槽位化");
+        assert!(matches!(tmp2.transform_origin_x, LengthValue::Percentage(_)));
     }
 }

@@ -1358,6 +1358,25 @@ pub(super) fn computed_style_by_handle(
             || pending_vec.clone(),
         )
     });
+    // k282：动画 consult 串 origin 族盒解析升形（selector 通道镜像）——cssa/
+    // waapi/transition 采纳串 %/calc 保形 vs 期望侧静态 K280/K281 echo px 形；
+    // echo_style=None（display 门预判外）原串直通零漂移。门集与回落语义见
+    // computed_style_perspective_origin::consult_origin_box_resolve_for_handle。
+    // https://drafts.csswg.org/css-transforms-1/#transform-origin-property
+    let consult = consult.and_then(|v| {
+        super::computed_style_perspective_origin::consult_origin_box_resolve_for_handle(
+            handle,
+            prop,
+            Some(v),
+            echo_style.as_ref(),
+            html,
+            drain_gen,
+            style_version,
+            view_gen,
+            applied,
+            || pending_vec.clone(),
+        )
+    });
     consult
         .or_else(|| {
             echo_style.as_ref().and_then(|st| {
