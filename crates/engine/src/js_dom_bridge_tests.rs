@@ -625,3 +625,6 @@ include!("js_dom_bridge_tests/part216_k264_regprop_math_pins.rs");
 // 刀164b（wptfyi-dom，2026-12-04）：接口对象 ctor 链全域终修常驻钉面（七链
 // 恒等＋k126 既有域不回退，面注释见文件头）。
 include!("js_dom_bridge_tests/part217_k164b_iface_chain_pins.rs");
+// 刀165b（wptfyi-dom，2026-12-04）：Document.prototype XPathEvaluatorBase 三操作
+// name/length 描述符面常驻钉（面注释见文件头）。
+include!("js_dom_bridge_tests/part218_k165b_xpath_proto_ops_pins.rs");

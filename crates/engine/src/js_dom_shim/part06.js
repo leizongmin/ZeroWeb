@@ -13692,13 +13692,16 @@
   // createExpression/createNSResolver → fn-lang/fn-id/different-document 全簇
   // 「doc.evaluate is not a function」（domxpath 残簇 ~31F 同根因）。
   // ctx 缺省用 this.documentElement（非 globalThis.document——detached doc 自身语义）。
+  // 刀165b：具名函数表达式＋evaluate .length=2——描述符对象字面量匿名函数被
+  // 属性键推断 name="value"（声明形参 5 个→length 5）＝idlharness
+  // do_member_operation_asserts「wrong .name/.length」3F×2 变体。
   // https://dom.spec.whatwg.org/#interface-xpathevaluatorbase
   try {
     if (globalThis.Document && globalThis.Document.prototype) {
       var _k111DocP = globalThis.Document.prototype;
       if (!_k111DocP.evaluate) {
         Object.defineProperty(_k111DocP, 'evaluate', {
-          value: function (expression, contextNode, resolver, type, _result) {
+          value: function evaluate (expression, contextNode, resolver, type, _result) {
             if (this == null || this.nodeType !== 9) {
               throw new globalThis.TypeError("Illegal invocation - method 'evaluate' called on incompatible receiver");
             }
@@ -13713,10 +13716,14 @@
           // membership 面断言——旧 false 打红 6 子测）。
           writable: true, configurable: true, enumerable: true,
         });
+        // 刀165b：.length 覆写＝IDL 最小重载数（evaluate required 2——声明形参
+        // 5 个旧形 length 5 打红 do_member_operation_asserts「property has
+        // wrong .length」）。
+        try { Object.defineProperty(_k111DocP.evaluate, 'length', { value: 2, configurable: true }); } catch (_e111xle) {}
       }
       if (!_k111DocP.createExpression) {
         Object.defineProperty(_k111DocP, 'createExpression', {
-          value: function (expression, resolver) {
+          value: function createExpression (expression, resolver) {
             if (this == null || this.nodeType !== 9) {
               throw new globalThis.TypeError("Illegal invocation - method 'createExpression' called on incompatible receiver");
             }
@@ -13734,7 +13741,7 @@
       }
       if (!_k111DocP.createNSResolver) {
         Object.defineProperty(_k111DocP, 'createNSResolver', {
-          value: function (nodeResolver) {
+          value: function createNSResolver (nodeResolver) {
             if (this == null || this.nodeType !== 9) {
               throw new globalThis.TypeError("Illegal invocation - method 'createNSResolver' called on incompatible receiver");
             }
