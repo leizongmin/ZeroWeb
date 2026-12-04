@@ -1848,7 +1848,11 @@ fn orthog_reverse_extent_child(
                 .children
                 .iter()
                 .filter(|ch| !(ch.is_absolute || ch.is_fixed || !matches!(ch.float, FloatValue::None)))
-                .map(|ch| ch.y + ch.height)
+                // R5467 缺陷 2¹⁴（CSS2 §10.6.2 auto 高含子 margin box）：extent 计子
+                // trailing margin_bottom——旧径 y+h 漏尾 margin（div 30×20 mb:10 →
+                // extent 20 应 30，chrome oracle /tmp/zw-oracle214/ vdiv-mb 恒等）；
+                // leading margin_top 已随子 y 位移计入（mt 案两轴恒等）。
+                .map(|ch| ch.y + ch.height + ch.margin_bottom)
                 .fold(0.0_f32, f32::max);
             if extent.is_finite() && extent > 0.5 {
                 let frame_v = c.border_top + c.border_bottom + c.padding_top + c.padding_bottom;
