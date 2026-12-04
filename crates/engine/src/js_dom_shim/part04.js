@@ -5017,8 +5017,15 @@
             // `_zwStyleAttrDeclFilter`（幸存声明原文保形，非重序列化）。物化世界
             //（detached doc）同型臂在 part03 `_zwMElSetAttribute`。
             if (n === 'style') v = _zwStyleAttrDeclFilter(v);
+            // 刀167（wptfyi-html）：spec popover attribute change steps 前半——旧
+            // computed form 须**写前**捕获（落库后旧值不可读）；仅 showing 态捕获
+            //（非 showing 零增量，热路径单 key 查）。toggleAttribute/setAttributeNS
+            // 通道未钩（语料矩阵 set/remove/IDL 三通道钉面，FIXME(spec) 挂账）。
+            var _pv167Old = (n === 'popover' && _zwTopLayer[key])
+              ? _zwReadPopover(sel, handle) : undefined;
             if (handle) __zw_set_attr_handle(handle, n, v);
             else __zw_set_attr(sel, n, v);
+            if (_pv167Old !== undefined) _zwPvAttrChangeSteps(key, sel, handle, _pv167Old);
             // s433：name/id 内容属性写 bump FORM 具名集合 attr 纪元（`_zwFormAttrEpoch`，
             // part03 声明处注记——setAttribute 通道与 IDL 反射通道同口径失效）。
             if ((n === 'name' || n === 'id') && typeof _zwFormAttrEpoch === 'number') {
@@ -5406,9 +5413,13 @@
                 }
               }
             }
-            if (nLower === 'popover') {
-              delete _zwTopLayer[key];
-              _zwPvCleanupMode(key); // 刀117：静默隐同步 mode 出册 + hint stack parent 尾步
+            var _pv167RmOld; // 刀167：popover 移除写前捕获（见下方 popover 臂）
+            if (nLower === 'popover' && _zwTopLayer[key]) {
+              // 刀167：旧 computed form 写前捕获——showing 态移除走事件化 hide
+              //（attr change steps；原刀117 静默 delete 撤销，hide 钩子内含 mode
+              // 出册 + hint stack parent 尾步）。非 showing 静默出册语义由 hide
+              // 入口 _zwTopLayer 查保持（no-op）。
+              _pv167RmOld = _zwReadPopover(sel, handle);
             }
             if (nLower === 'open' && targetTag === 'DIALOG') {
               delete _zwDialogModal[key];
@@ -5435,6 +5446,7 @@
             else if (handle) __zw_set_attr_handle(handle, n, '');
             else if (typeof __zw_remove_attr === 'function') __zw_remove_attr(sel, n);
             else __zw_set_attr(sel, n, '');
+            if (_pv167RmOld !== undefined) _zwPvAttrChangeSteps(key, sel, handle, _pv167RmOld); // 刀167：attr change steps（移除 → 事件化 hide）
             // s433：name/id 移除同 bump FORM 具名集合 attr 纪元（past-names 案
             // removeAttribute('id') 后 named 集合 live 失效面，同 setAttribute 臂）。
             if ((n === 'name' || n === 'id') && typeof _zwFormAttrEpoch === 'number') {
@@ -13206,6 +13218,10 @@
                 globalThis.__zwImgTreeMutated5277(_rmParent ? _rmParent.__zwSelector : null, _rmParent ? _rmParent.__zwHandle : null, ceSelf, false, _rmNextEl);
               }
             } catch (_e5277trm3) {}
+            // 刀167：element remove steps 断连清理——showing popover 含于移除子树 →
+            // top-layer/mode 出册（静默形：remove 可见 popover 的事件派发面语料无钉，
+            // 见 part01 _zwPvDisconnectHide 注）。
+            try { _zwPvDisconnectHide(ceSelf); } catch (_ePv167rm) {}
           };
         }
         // `element.replaceWith(...nodesOrStrings)`：用新节点序列替换自身（self 级，区别于
@@ -18835,14 +18851,26 @@
           // R3071：popover enumerated setter。spec：null → removeAttribute（清 popover 元素身份）；余 → setAttribute
           //（getter 经 `_zwReadPopover` 映射 invalid→manual，real browser 一致）。不写 _reflectedAttrs 缓存
           //（getter 直读属性，无 sync set→get stale gap 风险——popover 读经属性而非缓存，与 title/lang/dir 不同）。
-          if (value === null) {
-            delete _zwTopLayer[key];
-            _zwPvCleanupMode(key); // 刀117：静默隐同步 mode 出册 + hint stack parent 尾步
+          // 刀167：①undefined 同 null（webidl-reflect nullable DOMString? 反射 setter
+          // 「V is null or undefined → remove content attribute」——IDL-reflect
+          // 「Setting undefined … should remove the content attribute」钉面，旧落
+          // else 臂写串 'undefined'）；②showing 态写后事件化 hide（attr change
+          // steps——原刀117 静默 delete 撤销；写前捕获旧 form，写后钩子比对）；
+          // ③实例层同步（s241 同口径——直写 wire 不经 setAttribute/trap remove，
+          // R122 实例层残留陈旧值经 getAttribute 兜底臂回显；matrix「Content
+          // attribute」钉面 mid-hide IDL 写后 getAttribute 读新值依赖此步）。
+          var _pv167IdlOld = _zwTopLayer[key] ? _zwReadPopover(sel, handle) : undefined;
+          if (value === null || value === undefined) {
             if (handle && typeof __zw_remove_attr_handle === 'function') __zw_remove_attr_handle(handle, 'popover');
             else if (!handle && typeof __zw_remove_attr === 'function') { __zw_remove_attr(sel, 'popover'); moAttr = 'popover'; }
+            try { _zwAttrInstRemoveByQName(key, 'popover'); } catch (_ePv167ri) {}
+            if (_pv167IdlOld !== undefined) _zwPvAttrChangeSteps(key, sel, handle, _pv167IdlOld);
           } else {
-            if (handle) __zw_set_attr_handle(handle, 'popover', String(value));
-            else { __zw_set_attr(sel, 'popover', String(value)); moAttr = 'popover'; }
+            var _pv167Val = String(value);
+            if (handle) __zw_set_attr_handle(handle, 'popover', _pv167Val);
+            else { __zw_set_attr(sel, 'popover', _pv167Val); moAttr = 'popover'; }
+            try { _zwAttrInstSyncNoNs(key, 'popover', _pv167Val); } catch (_ePv167si) {}
+            if (_pv167IdlOld !== undefined) _zwPvAttrChangeSteps(key, sel, handle, _pv167IdlOld);
           }
         } else if (p === 'popoverTargetElement') {
           // 刀111：spec §2.6.1 T? 反射 setter（popovertarget-reflection 全序钉面）——

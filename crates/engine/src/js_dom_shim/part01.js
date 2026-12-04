@@ -1306,10 +1306,16 @@
   // fireEvents 第 4 参（缺省 true）——栈 walk 的追加隐藏相传 false；同元素重入 hide
   //（beforetoggle 处理器内再 hidePopover）→ nestedHide 强制 false（spec element's popover hiding）。
   // https://html.spec.whatwg.org/multipage/popover.html#dom-hidepopover
-  function _zwHidePopover(key, sel, handle, fireEvents) {
+  // 刀167（wptfyi-html，2026-12-04）：第 5 参 attrChangeHide——popover attribute
+  // change steps 内驱 hide（part04 set/remove/IDL 三通道钩子）与 disconnect 隐的
+  // 内部形态：showing 态 popover 属性被移除后 hide 仍须走完（spec check popover
+  // validity 对 expectedToBeShowing=true 的缺属性返回 true 而非 NotSupportedError——
+  // 属性变更步先移属性后隐，beforetoggle 处理器内补设新值/再移除均容忍）。
+  // method 直调面（缺省 false）维持既有 NotSupportedError 钉面零变化。
+  function _zwHidePopover(key, sel, handle, fireEvents, attrChangeHide) {
     var _pivSrc = _zwPopoverTakeInvokerSourceR4400(key); // 刀107：invoker 命令源 take-at-entry（dialog R4400 同形）
     if (fireEvents === undefined) fireEvents = true;
-    if (_zwReadPopover(sel, handle) === null) throw new (globalThis.DOMException || DOMException)('hidePopover: not a popover element', 'NotSupportedError');
+    if (_zwReadPopover(sel, handle) === null && !attrChangeHide) throw new (globalThis.DOMException || DOMException)('hidePopover: not a popover element', 'NotSupportedError');
     if (!_zwTopLayer[key]) return;
     if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('hidePopover: element is not connected', 'InvalidStateError');
     var _p117Nested = !!_zwPvHiding[key];
@@ -1324,13 +1330,14 @@
         if (_p117Mode === 'hint') _zwPvHideStackUntil(key, 'Hint', fireEvents);
         if (_zwPvHintStackParent === key) _zwPvHideStackUntil(null, 'Hint', fireEvents);
         if (_p117Mode === 'auto') _zwPvHideStackUntil(key, 'Auto', fireEvents);
-        // walk 内 beforetoggle 可断连/摘属性 → 重校验（spec step 4 尾；method 面抛、walk 面吞）
-        if (_zwReadPopover(sel, handle) === null) throw new (globalThis.DOMException || DOMException)('hidePopover: not a popover element', 'NotSupportedError');
+        // walk 内 beforetoggle 可断连/摘属性 → 重校验（spec step 4 尾；method 面抛、walk 面吞）。
+        // 刀167：attrChangeHide 形缺属性容忍（处理器内移属性 → hide 仍走完，见入口注）。
+        if (_zwReadPopover(sel, handle) === null && !attrChangeHide) throw new (globalThis.DOMException || DOMException)('hidePopover: not a popover element', 'NotSupportedError');
         if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('hidePopover: element is not connected', 'InvalidStateError');
       }
       if (fireEvents) {
         if (!_dispatchWithBubble(key, sel, handle, _makeToggleEvent('beforetoggle', 'open', 'closed', true, _pivSrc))) return;
-        if (_zwReadPopover(sel, handle) === null) throw new (globalThis.DOMException || DOMException)('hidePopover: not a popover element', 'NotSupportedError');
+        if (_zwReadPopover(sel, handle) === null && !attrChangeHide) throw new (globalThis.DOMException || DOMException)('hidePopover: not a popover element', 'NotSupportedError');
         if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('hidePopover: element is not connected', 'InvalidStateError');
       }
       delete _zwTopLayer[key];
@@ -1339,6 +1346,46 @@
     } finally {
       _zwPvHideNest--;
       if (!_p117Nested) delete _zwPvHiding[key];
+    }
+  }
+  // 刀167（wptfyi-html，2026-12-04）：spec popover attribute change steps——showing 态
+  // popover 属性 set/remove/IDL 写后钩子。属性移除或 computed form 变化 → hide popover
+  // 算法（fireEvents=true——beforetoggle(newState=closed) 处理器可同步改值/移属性再落
+  // top-layer 清理与 toggle）。oldForm 由调用方**写前**捕获（快照落库后旧值不可读）；
+  // null（移除）与 undefined 归一比较。同 form（invalid→manual 同映射、大小写归一等）
+  // 零变化。hide/show 算法进行中（beforetoggle 处理器内改属性）重入静默——spec hiding
+  // flag 语义（元素 popover hiding 时 attribute change steps 的 hide 经 check validity
+  // 布尔 false 返回）。异常全吞（spec throwExceptions 面语料无钉——set/remove 调用方
+  // 不期望抛）。
+  // https://html.spec.whatwg.org/multipage/popover.html#the-popover-attribute
+  function _zwPvAttrChangeSteps(key, sel, handle, oldForm) {
+    if (!_zwTopLayer[key]) return;
+    if (_zwPvHiding[key] || _zwPvShowBusy) return;
+    var _pv167New;
+    try { _pv167New = _zwReadPopover(sel, handle); } catch (_ePv167r) { _pv167New = null; }
+    if (_pv167New === oldForm) return;
+    try { _zwHidePopover(key, sel, handle, true, true); } catch (_ePv167h) {}
+  }
+  // 刀167：element remove steps 断连静默清理——showing popover 含于移除子树 → top-layer
+  // 出册（事件面语料无钉：remove 可见 popover 的 beforetoggle/toggle 派发本刀不实现，
+  // FIXME(spec)：html/popover.html#removing-steps 的 fireEvents 形待事件序钉面出现再落）。
+  // 无 showing 项快返（remove 热路径零增量）；contains 经 proxy 域（移除根的子树链在
+  // JS 侧同步保留——handle 世界 _handleChildren splice 同步、contains 逐链可判）。
+  // https://html.spec.whatwg.org/multipage/popover.html#the-popover-attribute
+  function _zwPvDisconnectHide(removedRoot) {
+    if (!removedRoot) return;
+    var keys = Object.keys(_zwTopLayer);
+    if (!keys.length) return;
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      if (!_zwTopLayer[k]) continue;
+      var p = _proxyCache ? _proxyCache[k] : null;
+      if (!p) { delete _zwTopLayer[k]; _zwPvCleanupMode(k); continue; }
+      var contained = false;
+      try { contained = (p === removedRoot) || !!(removedRoot.contains && removedRoot.contains(p)); } catch (_ePv167c) {}
+      if (!contained) continue;
+      delete _zwTopLayer[k];
+      _zwPvCleanupMode(k);
     }
   }
   // R4200（html-semantics M2 切片 22）：dialog toggle 事件任务队列——R4009 details
