@@ -469,6 +469,18 @@ pub(super) fn float_multiline_store() -> bool {
     selected(*VALUE, || default_on("ZW_FLOAT_MULTILINE_STORE"))
 }
 
+/// R5467 缺陷 2¹¹（CSS2 §8.3 margin box + css-writing-modes-4 行内轴映射）：竖排
+/// IFC 原子子（InlineBlock 家族）行内轴（物理 Y）margin 三处断链——fragment y 漏
+/// leading margin_top、fragment margin_top/bottom 字段硬编码 0.0（挂账 img-margin
+/// 硬编码 0.0 原话）、extent 读 y+h 漏 trailing margin_bottom（深度游标 advance
+/// 早已计 margin，堆叠第二子位置对而 extent 不对的自洽病理）。oracle chrome
+/// img-margin 60×40 vs ZW 60×30。default-on；`ZW_ORTHO_FRAG_MARGIN=0` 回退
+/// fragment 边缘/字段旧口径（深度游标 advance 不受本开关管辖）。
+pub(super) fn orthog_frag_margin() -> bool {
+    static VALUE: LazyLock<bool> = LazyLock::new(|| default_on("ZW_ORTHO_FRAG_MARGIN"));
+    selected(*VALUE, || default_on("ZW_ORTHO_FRAG_MARGIN"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::select_value;

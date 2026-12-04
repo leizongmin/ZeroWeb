@@ -1905,7 +1905,9 @@ fn orthog_reverse_extent_child(
     let inline_extent = col_ctx
         .all_fragments()
         .iter()
-        .map(|f| f.y + f.height)
+        // R5467 缺陷 2¹¹：trailing margin_bottom 计入行内 extent（chrome
+        // img-margin 60×40＝5+30+5；margin 字段为 0 的文本 fragment 恒等）。
+        .map(|f| f.y + f.height + f.margin_bottom)
         .fold(0.0_f32, f32::max);
     // R5467 缺陷 2⁸（css-writing-modes-4 §7.1 交换帧堆叠错轴，2026-12-05 探针定谳，
     // run.md 2026-12-04T17:43 取证段）：含**非原子 inline 元素子**（纯文本 span 扁平

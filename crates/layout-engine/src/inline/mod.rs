@@ -2522,13 +2522,28 @@ impl InlineFormattingContext {
                         current_depth = 0.0;
                     }
 
+                    // R5467 缺陷 2¹¹：行内轴（物理 Y）margin 接通——leading
+                    // margin_top 计入 fragment y、margin 字段随项值落盘（extent
+                    // 读 y+h+margin_bottom 消费 trailing）；旧径 fragment y=游标、
+                    // 字段硬编码 0.0（挂账原话），深度游标 advance 早已计 margin。
+                    // 断列 fit 门（box_depth vs max_depth）margin-box 口径 FIXME。
+                    let frag_leading_margin = if runtime_flags::orthog_frag_margin() {
+                        box_info.margin_top
+                    } else {
+                        0.0
+                    };
+                    let frag_trailing_margin = if runtime_flags::orthog_frag_margin() {
+                        box_info.margin_bottom
+                    } else {
+                        0.0
+                    };
                     current_column.runs.push(TextFragment {
                         ws_override: None,
                         ruby_rt_ascent: 0.0,
                         glyph_ascent: 0.0,
                         glyph_descent: 0.0,
                         x: 0.0,
-                        y: current_depth,
+                        y: current_depth + frag_leading_margin,
                         width: box_col_width,
                         height: box_depth,
                         text: String::new(),
@@ -2542,8 +2557,8 @@ impl InlineFormattingContext {
                         margin_right: 0.0,
                         padding_left: 0.0,
                         padding_right: 0.0,
-                        margin_top: 0.0,
-                        margin_bottom: 0.0,
+                        margin_top: frag_leading_margin,
+                        margin_bottom: frag_trailing_margin,
                         baseline: box_info.baseline,
                         anchored_baseline_y: 0.0,
                     });
