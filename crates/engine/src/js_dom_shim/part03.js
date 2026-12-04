@@ -14373,10 +14373,27 @@
   _zwDefProtoMethod(globalThis.Node.prototype, 'appendChild', function (node) {
     return this.insertBefore(node, null);
   });
+  // 刀176（wptfyi-dom）：Element.prototype add/removeEventListener 真平台对象身份门
+  // ——本 own 壳遮蔽 EventTarget.prototype 三方法（元素链恒 own 快速命中），壳体
+  // 忽略 this 直挂全局表：Proxy(元素)/Object.create(元素) 等异形接收者静默注册
+  // ＝invalid-this-value-cross-realm operation 臂不抛（create-operation-function
+  // step 2.1.2.1 invalid this → TypeError）。门＝Node 链收窄＋k176 注册表放行
+  //（同 _zwEtRoute 刀176 臂口径；真实元素经创建咽喉已登记零漂移）；sloppy 装箱
+  // 使 nullish this（裸调用）装箱 globalThis 不入 Node 链，保持旧注册语义。
+  // https://webidl.spec.whatwg.org/#dfn-create-operation-function
+  function _zwK176EtRecvOk(recv) {
+    return !(typeof recv === 'object' && recv !== null
+      && globalThis.Node && globalThis.Node.prototype
+      && globalThis.Node.prototype.isPrototypeOf(recv)
+      && typeof globalThis.__zwK176StrictOk === 'function'
+      && !globalThis.__zwK176StrictOk(recv));
+  }
   _zwDefProtoMethod(globalThis.Element.prototype, 'addEventListener', function(type, fn, opts) {
+    if (!_zwK176EtRecvOk(this)) throw new TypeError('Illegal invocation');
     _globalAddEventListener(type, fn, opts);
   });
   _zwDefProtoMethod(globalThis.Element.prototype, 'removeEventListener', function(type, fn, opts) {
+    if (!_zwK176EtRecvOk(this)) throw new TypeError('Illegal invocation');
     _globalRemoveEventListener(type, fn, opts);
   });
 
@@ -34476,6 +34493,11 @@ return e;
           Object.setPrototypeOf(_r130TitleEl, globalThis.HTMLTitleElement.prototype);
         }
       } catch (_e130d) {}
+      // 刀176：真平台对象身份登记（k176 注册表——title 字面量元素不经 _zwMEl
+      // 工厂，无注册咽喉则 _zwDeepCloneEl 克隆递归读 title.attributes 撞
+      // k123 门 Illegal invocation；englib 30F 簇实证）。
+      try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(_r130TitleEl); } catch (_eK176te) {}
+      try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(_r130TitleText); } catch (_eK176tt2) {}
       headEl.childNodes.push(_r130TitleEl);
       // R179 修正：title 段经局部 `_r179HeadHtml` 并入 **detHtml 包装层**（非
       // bodyHtml——bodyHtml 前置会使 body.childNodes 视图多 head 子，

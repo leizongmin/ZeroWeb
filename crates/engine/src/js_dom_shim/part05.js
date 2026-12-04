@@ -3627,6 +3627,10 @@
           _zwCeBindRegistry(el, _zwCeExtractRegistryOption(options));
         }
       } catch (_eCe122ce) {}
+      // 刀176：真平台对象身份登记（k176 注册表——帧文档 createElement 字面量
+      // 产物；k122 armed accessor（如 customElementRegistry）读撞门（s10k3/k122
+      // clone pins 失败栈实证）。
+      try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(el); } catch (_eK176fcl) {}
       return el;
     };
     // R3254-E2 切片 6（editing goal，2026-09-07）：**document.getSelection**——spec
@@ -3803,6 +3807,8 @@
           _zwCeBindRegistry(el, _zwCeExtractRegistryOption(options));
         }
       } catch (_eK122eNsOpt) {}
+      // 刀176：身份登记同 createElement（帧文档 createElementNS 字面量产物）。
+      try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(el); } catch (_eK176fns) {}
       return el;
     };
     doc.createTextNode = function (text) {
@@ -3871,6 +3877,11 @@
       _zwMDefineSiblings(tn);
       try { Object.defineProperty(tn, 'length', { configurable: true, get: function () { return String(tn.data != null ? tn.data : '').length; } }); } catch (_eR209L) {}
       try { Object.setPrototypeOf(tn, globalThis.Text ? globalThis.Text.prototype : Object.prototype); } catch (_eT2) {}
+      // 刀176：真平台对象身份登记（k176 注册表——帧文档 createTextNode 字面量
+      // 产物经 _zwAttachCharacterDataMethods 武装 nodeType/data 访问器，无注册
+      // 咽喉则 appendChild 内部读 child.nodeType 撞门（iframe/range 族 englib
+      // 失败栈实证）。
+      try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(tn); } catch (_eK176ftn) {}
       return tn;
     };
     // R206b（webcrypto-compat-v3 1T 销案切片，2026-11-02）：iframe 子文档 body 的
@@ -16261,8 +16272,16 @@
       // record.target 身份对齐观察面（mutationobservers.js 断言 record.target === 观察的
       // PI 视图——_write 默认 target 是内部 comment 对象，identity 不等）。
       node.__zwNotifyTarget = piView;
+      // 刀176：真平台对象身份登记（k176 注册表——PI 视图链 ProcessingInstruction :
+      // CharacterData : Node 同 Node 链收窄域）。
+      try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(node); } catch (_eK176pv1) {}
+      try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(piView); } catch (_eK176pv2) {}
       return piView;
     }
+    // 刀176：真平台对象身份登记（k176 注册表——wire 世界 parsed 文本/注释视图
+    // 物化咽喉（childNodes 读取逐次造 fresh 对象），TreeWalker/appendChild/
+    // Range 内部读 armed nodeType/data 访问器撞门（r2803/C 探针 miss 实证）。
+    try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(node); } catch (_eK176pne) {}
     return node;
   }
   // data getter 的辅助（无 live 源时读本地缓存——_write 已同步）。

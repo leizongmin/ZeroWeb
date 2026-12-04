@@ -28652,6 +28652,10 @@ function _zwRegisterTextEl(el, handle, sel, text) {
   _zwTextElsByEl.set(el, entry);
   if (handle) _zwTextElsByHandle.set(handle, entry);
   if (sel) _zwTextElsBySel.set(sel, entry);
+  // 刀176：真平台对象身份登记（k176 注册表——主文档注册文本视图经
+  // _zwAttachCharacterDataMethods 族武装 nodeType/data 访问器，TreeWalker/
+  // appendChild 内部读撞门（r2803/englib 失败栈实证）。
+  try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(node); } catch (_eK176rte) {}
   // s10k19（刀⑲ TT script 身份门，2026-11-25）：本地文本视图 splitText/remove/
   // replaceWith——textContent=/innerHTML= 建的注册文本节点此前缺法（WPT
   // trusted-types/script-enforcement-001/002 "script.firstChild.splitText is not
