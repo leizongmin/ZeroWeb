@@ -26762,15 +26762,15 @@
   // 指压面标记（**pre-dispatch**——down listener 内 matches(':active') 即 observable，
   // active-observable/select-picker-hover 语料钉面）。目标解析：self/祖先最近 LABEL
   // → labeled control（R4003 label.control——htmlFor 与包含式均由 getter 面）；按下
-  // 控件自身时 control == 控件（同值）。disabled 控件不进按压态（激活门槛，键盘同门）。
+  // 控件自身时 control == 控件（同值）。刀177（whatwg/html PR #7465）：**disabled
+  // 控件照进按压态**（指针按压与激活门槛解耦——active-disabled 页「Clicking on a
+  // disabled button/input/textarea should make it match :active」钉面；键盘 Space
+  // 面 __zwKeyActiveGate 的 disabled 门保留——激活门槛语义不动）。
   globalThis.__zwSetActiveFromSel = function (sel, on) {
     try {
       if (!on) { __zw_set_doc_active(''); return; }
       var el = _zwActiveSelEl(sel);
       if (!el) return;
-      var dis = false;
-      try { dis = !!el.disabled; } catch (_eA5) { dis = false; }
-      if (dis) return;
       var tgt = el;
       var cur = el;
       for (var g = 0; cur && g < 8; g++) {

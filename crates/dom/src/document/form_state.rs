@@ -410,11 +410,17 @@ impl Document {
 }
 
 /// HTML spec 可禁用元素 tag 集（`:enabled`/`:disabled` 适用范围；HTML §4.10.18）。
-/// 注：spec「禁用」概念对 button/input/select/textarea/option/optgroup 适用；`<fieldset>`
-/// 自身虽可带 disabled，但属「禁用源」而非「被禁用控件」，故 `:disabled` 选择器对 fieldset
-/// 的匹配由样式系统按属性直判（此处不含 fieldset）。
+/// 含 `fieldset`——spec `:disabled` 匹配「a fieldset element that is a disabled
+/// fieldset」（自身带 disabled 属性或经祖先 disabled fieldset 传播——后者由本函数
+/// 门后 ③ 臂通用覆盖）；disabled.html 语料 `qSA(':disabled')` 期望集含 fieldset2
+/// 钉面（刀177）。style-system `:disabled` 的 fieldset 直判臂（matcher
+/// is_form_control_tag 不含 fieldset）分流不受本表影响。
+/// https://html.spec.whatwg.org/multipage/#selector-disabled
 pub(super) fn is_disableable_tag(tag: &str) -> bool {
-    matches!(tag, "button" | "input" | "select" | "textarea" | "option" | "optgroup")
+    matches!(
+        tag,
+        "button" | "input" | "select" | "textarea" | "option" | "optgroup" | "fieldset"
+    )
 }
 
 /// `:enabled` 用——node 是否为可禁用元素（NodeId 版）。
