@@ -1916,8 +1916,9 @@ fn test_html_table_delete_row_and_section_r3243() {
     assert!(out.contains("id=\"r0\""), "deleteRow(-1) 保留 r0\n{out}");
     assert!(!out.contains("id=\"r1\""), "deleteRow(-1) 移除末行 r1\n{out}");
 
-    // ③ deleteRow() 省略 index → 等价 -1（移除末行）——R5266：先重播种 pristine 快照
-    //（①② 的行删除留存 shim pending 视图，续跑已是空表语义非本步意图）。
+    // ③ deleteRow() 省略 index → TypeError（spec：deleteRow index 必选，WebIDL too-few
+    // 即抛；html.spec.whatwg.org/multipage/tables.html#dom-table-deleterow）——R5266：先重播种
+    // pristine 快照（①② 的行删除留存 shim pending 视图，续跑已是空表语义非本步意图）。
     *dom_html.lock().unwrap() = s1.clone();
     // R358/R3243：测试模拟就地换代 → 同步 bump 宿主视图缓存代际。
     crate::js_dom_bridge::bump_dom_view_gen();
@@ -1926,9 +1927,20 @@ fn test_html_table_delete_row_and_section_r3243() {
     mutations.lock().unwrap().clear();
     // 测试内 drain → 同步 bump drain 代际（增量视图链前提，见 MUT_DRAIN_GEN）。
     crate::js_dom_bridge::bump_mut_drain_gen();
-    sandbox.execute("document.getElementById('t').deleteRow();").unwrap();
+    sandbox.execute(
+        "globalThis.__errs = {};\
+         function _trap(fn) { try { fn(); return 'no-throw'; } catch (e) { return (e && e.name) ? e.name : 'unknown'; } }\
+         globalThis.__errs.deleteRow_req = _trap(function(){ document.getElementById('t').deleteRow(); });",
+    ).unwrap();
+    assert_eq!(
+        sandbox.execute("globalThis.__errs.deleteRow_req").unwrap().value, "TypeError",
+        "deleteRow() 省略 index 抛 TypeError（spec index 必选）"
+    );
     let out = apply(&s1);
-    assert!(!out.contains("id=\"r1\""), "deleteRow() 省略 index 移除末行\n{out}");
+    assert!(
+        out.contains("id=\"r0\"") && out.contains("id=\"r1\""),
+        "deleteRow() 0 参抛错后两行均保留\n{out}"
+    );
 
     // ④ tbody.insertRow() → 在 section 内追加（section-scoped）
     let s2 = "<html><body><table><tbody id='tb'><tr><td id='x'>x</td></tr></tbody></table></body></html>".to_string();

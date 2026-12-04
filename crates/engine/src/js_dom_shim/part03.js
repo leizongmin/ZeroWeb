@@ -1819,7 +1819,13 @@
   // 静态 API（WPT script-supports 5F；完整接口对象/instanceof 同一性挂账）。
   // https://html.spec.whatwg.org/multipage/scripting.html#dom-script-supports
   globalThis.HTMLScriptElement = globalThis.HTMLScriptElement || function HTMLScriptElement() {};
-  globalThis.HTMLScriptElement.supports = globalThis.HTMLScriptElement.supports || function (type) {
+  // k161（wptfyi-html）：具名函数表达式＋req=1 门——旧匿名形（|| 表达式无 NamedEvaluation
+  // 上下文）name='' ＝idlharness interface: operation supports 静态 op 名牌红；0 参静默
+  // 返 false＝too-few 红（WebIDL static boolean supports(DOMString) 必参）。
+  globalThis.HTMLScriptElement.supports = globalThis.HTMLScriptElement.supports || function supports(type) {
+    if (arguments.length < 1) {
+      throw new TypeError("Failed to execute 'supports' on 'HTMLScriptElement': 1 argument required, but only 0 present.");
+    }
     type = String(type);
     return type === 'classic' || type === 'module' || type === 'importmap' || type === 'speculationrules';
   };
@@ -40909,7 +40915,14 @@ return e;
           if (prop === 'options') return _zwOptionsCollection(sel, handle, key);
           if (prop === 'selectedOptions') return _zwSelectedOptionsCollection(sel, handle, key);
           if (prop === 'namedItem') {
-            return function (name) { return _zwOptionsCollection(sel, handle, key).namedItem(name); };
+            // k161（wptfyi-html）：namedItem(DOMString) req=1 门（旧 0 参静默查
+            // undefined 名＝too-few 红）。
+            return function (name) {
+              if (arguments.length < 1) {
+                throw new TypeError("Failed to execute 'namedItem' on 'HTMLSelectElement': 1 argument required, but only 0 present.");
+              }
+              return _zwOptionsCollection(sel, handle, key).namedItem(name);
+            };
           }
           // s324：HTMLSelectElement.selectedContentElement IDL getter（selectedcontentelement
           // 内容属性反射——id 经 document.getElementById 解析；未关联/悬空 id → null）。
@@ -40942,6 +40955,11 @@ return e;
         // 「option 祖先包住 select」案）。
         if (prop === 'add' && _zwIsSelectTag(sel, handle)) {
           return function (element, before) {
+            // k161（wptfyi-html）：add(element, before?) req=1 门（element 必参——旧 0 参
+            // 走 `!element` 早退静默吞＝too-few 红）。
+            if (arguments.length < 1) {
+              throw new TypeError("Failed to execute 'add' on 'HTMLSelectElement': 1 argument required, but only 0 present.");
+            }
             // sel 形（解析面，无 handle）同样受理——WPT select-add 祖先 option 为解析面
             // 代理，`!__zwHandle` 早退会静默吞掉 HierarchyRequestError。
             if (!element || (element.__zwHandle == null && !element.__zwSelector)) return undefined;
@@ -41838,8 +41856,16 @@ return e;
           var _drTag = (_zwTagFast(sel, handle) || '').split(':').pop();
           if (_drTag === 'TABLE' || _drTag === 'THEAD' || _drTag === 'TBODY' || _drTag === 'TFOOT') {
             return function(index) {
-              if (arguments.length === 0) index = -1;
-              else { index = Number(index); if (isNaN(index)) index = 0; }
+              // k161（wptfyi-html）：deleteRow(long) req=1 门（WebIDL 参数转换先于算法体
+              // ——旧 0 参缺省 index=-1 静默删末行＝idlharness too-few TypeError 红；
+              // spec deleteRow 的 index 是必参，insertRow 的才是 optional）。
+              // https://html.spec.whatwg.org/multipage/tables.html#dom-table-deleterow
+              if (arguments.length < 1) {
+                throw new TypeError("Failed to execute 'deleteRow' on '" +
+                  (_drTag === 'TABLE' ? 'HTMLTableElement' : 'HTMLTableSectionElement') +
+                  "': 1 argument required, but only 0 present.");
+              }
+              index = Number(index); if (isNaN(index)) index = 0;
               var rowsArr = _rowList(this);
               if (index < -1 || index >= rowsArr.length) {
                 _throwDom('IndexSizeError', 'index out of range');
@@ -41873,8 +41899,13 @@ return e;
         // https://html.spec.whatwg.org/multipage/tables.html#dom-tr-deletecell
         if (prop === 'deleteCell' && (_zwTagFast(sel, handle) || '').split(':').pop() === 'TR') {
           return function(index) {
-            if (arguments.length === 0) index = -1;
-            else { index = Number(index); if (isNaN(index)) index = 0; }
+            // k161（wptfyi-html）：deleteCell(long) req=1 门（旧 0 参缺省 index=-1 静默
+            // 删末格＝too-few 红；deleteRow 同刀）。未匹配时缺省 0 保持既有容错语义。
+            // https://html.spec.whatwg.org/multipage/tables.html#dom-tr-deletecell
+            if (arguments.length < 1) {
+              throw new TypeError("Failed to execute 'deleteCell' on 'HTMLTableRowElement': 1 argument required, but only 0 present.");
+            }
+            index = Number(index); if (isNaN(index)) index = 0;
             var cellsArr = _cellList(this);
             if (index < -1 || index >= cellsArr.length) {
               _throwDom('IndexSizeError', 'index out of range');
