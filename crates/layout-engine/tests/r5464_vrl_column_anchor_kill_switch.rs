@@ -1,8 +1,10 @@
 //! R5464 kill-switch 回退锚（独立进程，R3858 教训）：`ZW_VRL_COLUMN_CB_ANCHOR=0`
-//! 时 apply_inner 的 definite 容器 CB 右缘平移关闭，列组回旧 restack Σ 基准——
-//! restack 在 11.12 宽重解后跑（用新列宽），Σ=440：sb [420,440]、ob [20,420]、
-//! sa [0,20]，溢出 CB 400 右缘 40px。主判例 r5464_vrl_column_anchor.rs 断言相反
-//! 方向。
+//! 时 apply_inner 的 definite 容器 CB 右缘平移关闭，列组回链基锚定。链基随
+//! R4432 演进：definite 容器 cursor 链内锚 = content 右缘（400，chrome 律——
+//! q-defwidth 三案定谳同款），故 kill 态即 content-width 锚无 dx 态——restack
+//! 在 11.12 宽重解后跑（用新列宽）：sb [380,400]、ob [−20,380]、sa [−40,−20]，
+//! 溢出 CB 400 左缘 40px。R4429 前旧 Σ 基准态（sb [420,440]、ob [20,420]）随
+//! 链基切换退役。主判例 r5464_vrl_column_anchor.rs 断言相反方向。
 
 use zero_layout_engine::{LayoutEngine, LayoutResult};
 
@@ -37,7 +39,7 @@ fn find_ortho(root: &zero_layout_engine::types::LayoutBox) -> &zero_layout_engin
 }
 
 #[test]
-fn kill_switch_restores_legacy_sigma_anchor() {
+fn kill_switch_restores_content_width_chain_anchor() {
     // Rust 2024：set_var 为 unsafe（进程全局可变）；pass 入口首读 env 前生效
     //（R5461/R5462/R5463 同款模式）。
     unsafe { std::env::set_var("ZW_VRL_COLUMN_CB_ANCHOR", "0") };
@@ -54,11 +56,11 @@ div#ob { border: blue solid 3px; width: auto; writing-mode: horizontal-tb; } \
 p { margin: 1em 0; }";
     let r = compute(&html, css);
     let ob = find_ortho(&r.root);
-    // 旧形态：restack 以 Σ=440 为右起基准（新列宽），sb [420,440]、ob [20,420]、
-    // sa [0,20]——组溢出 CB 400 右缘 40px。
+    // R4432 kill 态：链基 = content 右缘 400（无 dx 平移），sb [380,400]、
+    // ob [−20,380]、sa [−40,−20]——组溢出 CB 400 左缘 40px。
     assert!(
-        (ob.x - 20.0).abs() < 0.5 && (ob.x + ob.width - 420.0).abs() < 0.5,
-        "kill-switch 应复现 ob Σ 锚定位 [20,420]，实得 [{},{}]",
+        (ob.x - (-20.0)).abs() < 0.5 && (ob.x + ob.width - 380.0).abs() < 0.5,
+        "kill-switch 应复现 ob content-width 锚定位 [-20,380]，实得 [{},{}]",
         ob.x,
         ob.x + ob.width
     );
@@ -86,7 +88,7 @@ p { margin: 1em 0; }";
     xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
     assert_eq!(xs.len(), 2, "两单行列在树");
     assert!(
-        (xs[0] - 0.0).abs() < 0.5 && (xs[1] - 420.0).abs() < 0.5,
-        "kill-switch 应复现 sentence 列 Σ 锚定位 {{0, 420}}，实得 {xs:?}"
+        (xs[0] - (-40.0)).abs() < 0.5 && (xs[1] - 380.0).abs() < 0.5,
+        "kill-switch 应复现 sentence 列 content-width 锚定位 {{-40, 380}}，实得 {xs:?}"
     );
 }

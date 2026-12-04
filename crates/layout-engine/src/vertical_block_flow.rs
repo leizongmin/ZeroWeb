@@ -988,22 +988,27 @@ fn apply_inner(
     // 减首子 mr/末子 ml），本盒自身 margin 与迁出值按 [`collapse_two_margins`]
     // 合并成本盒在父层的外显 margin（chrome q-own-margin-large 12/7：P
     // =max(7,5)+56+max(12,8)=75 逐位）。分缘 gate：该缘 border+padding>0 阻断
-    //（q-border 3px：P=3+61+8=72，缘内子缘照旧）；definite width 阻断（q-defwidth
-    // overflow quirk 独立域）；父块轴必须同向 viv（正交域容器 extent 含缘——69 案
-    // p 在 htb body 下 chrome P=69 缘不入穿透，本 gate 即 69 案钉保护）。写回
-    // LayoutBox margin 供父层 outer Σ/折叠对读真值（taffy 交换帧 junk 配对
-    // ml←首子.ml/mr←末子.mr 一并纠正）；cursor 链首子不再减 mr（迁出）。
-    // kill-switch 随 ZW_VRL_PAIR（=0 整链回 Σ，q-own-margin-large 探针
-    // P77/own 12 签名回退）。
+    //（q-border 3px：P=3+61+8=72，缘内子缘照旧）；父块轴必须同向 viv（正交域
+    // 容器 extent 含缘——69 案 p 在 htb body 下 chrome P=69 缘不入穿透，本 gate
+    // 即 69 案钉保护）。写回 LayoutBox margin 供父层 outer Σ/折叠对读真值
+    //（taffy 交换帧 junk 配对 ml←首子.ml/mr←末子.mr 一并纠正）；cursor 链首子
+    // 不再减 mr（迁出）。kill-switch 随 ZW_VRL_PAIR（=0 整链回 Σ，
+    // q-own-margin-large 探针 P77/own 12 签名回退）。
+    // R4432（CSS2 §8.3.1 分缘 size 律，2026-12-05 chrome oracle
+    // /tmp/zw-oracle4432/ 三案定谳）：起缘 collapse-through 不 conditioned on
+    // auto size（首子缘律——definite q-defwidth P70 = 65+5 迁出合并定谳；blocked
+    // 时首子 border-box 右缘贴 content 右缘、mr 留内 q-defwidth-border D1 30 =
+    // 65−5−30）；迄缘维持 width Auto 门（末子缘 height:auto 律的块轴镜像——
+    // q-defwidth P45/Q40·x0 eff_ml 0 定谳，definite 溢出 q-defwidth-narrow
+    // D2 −16 亦不迁）。definite 容器 cursor 链内锚 = content 右缘（content_width，
+    // R4566 width_definite_keep 同域不重写），group_right 同源（column_cb_anchor
+    // dx 对 definite 恒 0——三案 chrome d1/d2 无组平移定谳）。
+    let width_auto = b
+        .node_id
+        .and_then(|id| styles.get(&id))
+        .is_some_and(|s| matches!(s.width, LengthValue::Auto));
     let mut through_first = false;
-    if vrl_pair
-        && !block_indices.is_empty()
-        && parent_wm == &WritingModeValue::VerticalRl
-        && !b.is_absolute
-        && b.node_id
-            .and_then(|id| styles.get(&id))
-            .is_some_and(|s| matches!(s.width, LengthValue::Auto))
-    {
+    if vrl_pair && !block_indices.is_empty() && parent_wm == &WritingModeValue::VerticalRl && !b.is_absolute {
         let own_ml = b
             .node_id
             .and_then(|id| styles.get(&id))
@@ -1022,18 +1027,31 @@ fn apply_inner(
             .unwrap_or(b.margin_right);
         let first_mr = b.children[block_indices[0]].margin_right;
         let last_ml = b.children[*block_indices.last().expect("非空已门")].margin_left;
+        // R4432：起缘穿透不 conditioned on auto size；blocked 时写 style 真值
+        //（eff = own，junk 配对同纠）。
         if b.border_right + b.padding_right <= 0.5 {
             collapsed_extent -= first_mr;
             b.margin_right = crate::margin_collapse::collapse_two_margins(own_mr, first_mr);
             through_first = true;
+        } else {
+            b.margin_right = own_mr;
         }
-        if b.border_left + b.padding_left <= 0.5 {
+        // R4432：迄缘 width Auto 门维持；其余写 style 真值。
+        if width_auto && b.border_left + b.padding_left <= 0.5 {
             collapsed_extent -= last_ml;
             b.margin_left = crate::margin_collapse::collapse_two_margins(own_ml, last_ml);
+        } else {
+            b.margin_left = own_ml;
         }
     }
     if vrl_pair {
-        let mut cursor = collapsed_extent;
+        // R4432：内锚分 size——auto 容器 = 折叠 Σ 右缘（R4429 collapsed_extent，
+        // 宽度已重写自洽）；definite 容器 = content 右缘（content_width，盒宽
+        // 不重写——chrome q-defwidth D1 35 = 65−30 定谳）。group_right 同源：
+        // column_cb_anchor dx = content_width − group_right 对 definite 恒 0
+        //（三案 chrome d1/d2 无组平移定谳）。
+        let chain_origin = if width_auto { collapsed_extent } else { b.content_width };
+        let mut cursor = chain_origin;
         let mut prev_ml = 0.0_f32;
         for (k, &i) in block_indices.iter().enumerate() {
             let c = &b.children[i];
@@ -1050,7 +1068,7 @@ fn apply_inner(
             layout.child_offsets[k].0 = cursor - c.width - c.margin_left;
             cursor -= c.width + c.margin_left;
         }
-        group_right = collapsed_extent;
+        group_right = chain_origin;
     } else if vlr_pair {
         // R4431：vlr 镜像 restack——块流左→右，cursor 自 content 左缘 0 递增；
         // offset[k] = cursor（outer 系左缘，重定位子循环 +ml 回加）。k>0 扣回
@@ -2413,8 +2431,11 @@ fn orthog_reverse_extent_walk(
 /// outer − Σ 相邻对折叠重叠（R4429 同式）− 首子 mr/末子 ml（分缘 gate：该缘
 /// border+padding>0 不迁，q-border 3px chrome P=3+61+8=72 定谳）；eff = 本盒
 /// style margin 与迁出子缘按 [`collapse_two_margins`] 合并（chrome
-/// q-own-margin-large 12/7 → P75 定谳）。gate：流内子非空 + 自身 style width
-/// Auto（definite 域 q-defwidth overflow quirk 独立挂账不入）。单层读算——
+/// q-own-margin-large 12/7 → P75 定谳）。R4432 分缘 size 律（chrome
+/// /tmp/zw-oracle4432/ 三案定谳）：起缘不 conditioned on auto size（q-defwidth
+/// P70 = 65+5）；迄缘 width Auto 门（q-defwidth P45 eff_ml 0）；definite 容器
+/// 盒宽不重写，贡献 border-box = ch.width（extent 侧给 content 扣 frame——
+/// q-defwidth 65 / q-defwidth-border 68 定谳）。gate：流内子非空。单层读算——
 /// 子容器孙代穿透链 12.0b 时点未矫（FIXME：三级嵌套域走 12.7 apply_inner
 /// R4430 臂终局值，本臂不做递归穿透）。
 fn vrl_through_collapse_parts(ch: &LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) -> Option<(f32, f32, f32)> {
@@ -2429,9 +2450,7 @@ fn vrl_through_collapse_parts(ch: &LayoutBox, styles: &HashMap<NodeId, ComputedS
     }
     let sid = ch.node_id?;
     let s = styles.get(&sid)?;
-    if !matches!(s.width, LengthValue::Auto) {
-        return None;
-    }
+    let width_auto = matches!(s.width, LengthValue::Auto);
     let mut extent: f32 = inflow.iter().map(|g| g.width + g.margin_left + g.margin_right).sum();
     for pair in inflow.windows(2) {
         let (l, r) = (pair[0], pair[1]);
@@ -2450,9 +2469,13 @@ fn vrl_through_collapse_parts(ch: &LayoutBox, styles: &HashMap<NodeId, ComputedS
         extent -= inflow[0].margin_right;
         eff_mr = crate::margin_collapse::collapse_two_margins(own_mr, inflow[0].margin_right);
     }
-    if ch.border_left + ch.padding_left <= 0.5 {
+    if width_auto && ch.border_left + ch.padding_left <= 0.5 {
         extent -= inflow[inflow.len() - 1].margin_left;
         eff_ml = crate::margin_collapse::collapse_two_margins(own_ml, inflow[inflow.len() - 1].margin_left);
+    }
+    if !width_auto {
+        let frame = ch.border_left + ch.border_right + ch.padding_left + ch.padding_right;
+        return Some((ch.width - frame, eff_mr, eff_ml));
     }
     Some((extent, eff_mr, eff_ml))
 }
