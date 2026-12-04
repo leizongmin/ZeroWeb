@@ -23819,6 +23819,33 @@
   } catch (_e37wd) {
     globalThis.Window = Window;
   }
+  // k164（wptfyi-html）：Window 接口对象 @@hasInstance 子窗注册边——跨窗
+  // instanceof（idlharness assert_type_is `contentWindow instanceof self.Window`
+  // HTML.+ iframe/frame 2F）：子 win 原型链站子窗原型（k399 形
+  // win→childWinProto→WindowProperties），主 realm Window.prototype 恒等不在链上
+  // → 默认走查 false。浏览器同源跨窗 instanceof 返真（Chromium windowproxy
+  // 品牌面）；shim 以 k174 子窗注册表直判补边（_zwMakeIframeWin 单一咽喉登记，
+  // _zwK174WinSet）——零链扰动（k140 defaultView 换链形不适用 contentWindow：
+  // object-events 面先读 contentWindow 再断 `w instanceof w.Window`，换链切
+  // childWinProto37 会翻红）。非注册值保默认 OrdinaryHasInstance 走查零外溢。
+  // https://webidl.spec.whatwg.org/#ecmascript-interfaces
+  try {
+    Object.defineProperty(Window, Symbol.hasInstance, {
+      value: function (v) {
+        if (v !== null && (typeof v === 'object' || typeof v === 'function')) {
+          if (_zwK174WinSet.has(v)) return true;
+          var o = Object.getPrototypeOf(v);
+          var p = Window.prototype;
+          while (o) {
+            if (o === p) return true;
+            o = Object.getPrototypeOf(o);
+          }
+        }
+        return false;
+      },
+      writable: true, enumerable: false, configurable: true,
+    });
+  } catch (_eK164hi) {}
   // 刀102'：Window.event 规范 own 访问器（dom.idl partial Window
   // `[Replaceable] readonly attribute (Event or undefined) event`）。旧形＝dispatch
   // 赋值建 own 数据属性（gOPD 无 get）→ idlharness is_global 分支
