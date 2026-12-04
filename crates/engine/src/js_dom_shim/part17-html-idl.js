@@ -310,7 +310,20 @@ HTMLVideoElement:"HTMLMediaElement",
       enumerable: true,
       configurable: true,
       get: function () {
-        if (_k122BrandOk(this, ctor)) return _k122AttrDefault(extra);
+        if (_k122BrandOk(this, ctor)) {
+          // k194（wptfyi-dom）：contentWindow 缺省 null 前咨询孙代 no-src 帧惰性
+          // 物化钩（part05 __zwK194MaterializeFrame 经 globalThis 跨单元供给）。
+          // 仅子文档 createElement 产物等无 trap 路由元素会到达本臂——主文档
+          // iframe 的 contentWindow 读取被 part04 R115 trap 路由器拦截不到此；
+          // 钩内自守 src/srcdoc 与未插入树两门（维持缺省 null 旧行为）。
+          // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#process-the-iframe-attributes
+          if (mName === 'contentWindow'
+              && typeof globalThis.__zwK194MaterializeFrame === 'function') {
+            var _k194w = globalThis.__zwK194MaterializeFrame(this);
+            if (_k194w !== undefined) return _k194w;
+          }
+          return _k122AttrDefault(extra);
+        }
         // 刀176：LenientThis 逃逸收窄——Node 链接收者身份失败即抛（不静默；
         // WPT invalid-this getter 面），非 Node 链保留 lenient undefined（k175
         // worker 教训——收窄面只限 Node 链）。

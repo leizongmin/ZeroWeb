@@ -8380,6 +8380,55 @@
     return win;
   }
 
+  // k194（wptfyi-dom）：子文档动态 no-src 孙代 iframe 的 contentWindow 惰性物化钩。
+  // 主文档 iframe 的 contentWindow 读取被 part04 R115 trap 路由器拦截（frame key 物
+  // 化），而子文档（iframe 内文档）createElement 产物是包装元素（无 trap 路由），
+  // 读取落到 k122 路由 accessor 缺省 null——wptfyi-dom window-named-properties-object
+  // [[GetOwnProperty]] indexed 面的孙窗缺失根因。本钩经 globalThis 跨单元供
+  // part17 k122 accessor contentWindow 缺省臂前咨询（spec
+  // #process-the-iframe-attributes：iframe 插入文档即导航 about:blank，contentWindow
+  // 为其 WindowProxy）。物化形与 R115 k3 no-src fallback 同构：no-src entry＋win
+  // 记账、__r115SetWin/CERegistry 接线、元素印 __zwNestedEntry 保 identity 稳定；
+  // 合成 key 走 _zwPlainFrame::p 域不入宿主注册表（刀120 plain 帧惯例）。
+  // 三门：已印走印（identity）；带 src/srcdoc 维持 null 旧行为（真实导航管线另案
+  // FIXME）；未插入树（parentNode 链无 Document/DocumentFragment、isConnected 假）
+  // 无嵌套浏览上下文（spec：browsing context 随插入创建）——缺省 null 照旧。
+  // 返回 undefined＝不适用（accessor 缺省 null），非 null win 不经此返回。
+  // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#process-the-iframe-attributes
+  globalThis.__zwK194MaterializeFrame = function (el) {
+    try {
+      if (!el || typeof el !== 'object') return undefined;
+      var e7 = null;
+      try { e7 = el.__zwNestedEntry; } catch (_eK194g) { return undefined; }
+      if (e7) return e7.win || undefined;
+      var hasNav = false;
+      try { hasNav = el.getAttribute('src') != null || el.getAttribute('srcdoc') != null; } catch (_eK194a) {}
+      if (hasNav) return undefined;
+      var ins = false, cur = el, guard = 0;
+      while (cur && guard++ < 64) {
+        var nt = 0;
+        try { nt = cur.nodeType | 0; } catch (_eK194n) { break; }
+        if (nt === 9 || nt === 11) { ins = true; break; }
+        try { if (cur.isConnected === true) { ins = true; break; } } catch (_eK194c) {}
+        try { cur = cur.parentNode; } catch (_eK194p) { break; }
+      }
+      if (!ins) return undefined;
+      e7 = { doc: null, win: null, state: 'no-src', history: [], flags: {} };
+      try { e7.doc = _zwMakeIframeDoc('html', ''); } catch (_eK194d) {}
+      try {
+        var k194Key = '_zwPlainFrame::p' + (++_zwPlainFrameSeq);
+        _iframeDocCache[k194Key] = e7;
+        e7.win = _zwMakeIframeWin(e7.doc, k194Key, {});
+        try { if (e7.doc.__r115SetWin) e7.doc.__r115SetWin(e7.win); } catch (_eK194w) {}
+        try { if (e7.win && e7.win.customElements) e7.doc._zwCERegistry = e7.win.customElements; } catch (_eK194r) {}
+      } catch (_eK194win) {}
+      try { el.__zwNestedEntry = e7; } catch (_eK194stamp) {}
+      return e7.win || undefined;
+    } catch (_eK194top) {
+      return undefined;
+    }
+  };
+
   // R2926 Shadow DOM：抛 DOMException（无 DOMException 环境回落 Error + name）。
   // WC-M3 切片 7：经 globalThis.DOMException 构造（R126 同款教训——assert_throws_dom
   // "wrong global" 要求异常 ctor 与用例 realm 一致；词法裸名落 shim 闭包内构造器，
