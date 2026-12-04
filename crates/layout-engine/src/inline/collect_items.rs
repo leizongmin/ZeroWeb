@@ -1444,8 +1444,25 @@ is_isolated_bidi: style.is_some_and(|s| {
                         } else {
                             Self::inline_elem_has_nested_inline_block(doc, styles, child_id)
                         };
+                        // R5467 缺陷 2⁷（css-writing-modes-4 正交域，2026-12-04）：本臂
+                        // 旧门 `!self.vertical` 把竖排容器里 span 包裹的原子行内子整体
+                        // 挡在递归外——span 落 flatten（只收文本）原子零收集，且后续
+                        // FLAT_CHILD_WALK 递归（collect_flat_inline_children）的 Element
+                        // 分支同样只有 flatten 臂，img 落零宽/空 run（ZW_VPROBE7 插桩
+                        // 取证：vspan-img gate 全过仍 w=50/h=50，img 在递归子循环丢失；
+                        // 水平域同构走本臂完好 h=30 实证）。放行竖排走本臂递归（img 成
+                        // 递归容器直接子走 IFC img 原子臂，DOM 序保真，双趟同源——12.0
+                        // 臂 col_ctx 重测同 collect 路径自动受益）。纯文本 span 维持
+                        // flatten（竖排文本折列 D 域既有验证行为零扰动）。kill-switch
+                        // `ZW_ORTHO_SPAN_ATOM_WALK=0` 回退竖排全 flatten。
                         if Self::inline_box_model_recurse()
-                            && !self.vertical
+                            && (!self.vertical || {
+                                static ORTHO_SPAN_ATOM_WALK: std::sync::LazyLock<bool> =
+                                    std::sync::LazyLock::new(|| {
+                                        std::env::var("ZW_ORTHO_SPAN_ATOM_WALK").as_deref() != Ok("0")
+                                    });
+                                *ORTHO_SPAN_ATOM_WALK
+                            })
                             && child_has_nested_atomic
                         {
                             if runtime_flags::nested_atomic_signal() {

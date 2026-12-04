@@ -1667,6 +1667,41 @@ fn orthog_block_stf_child(
 /// R5467 缺陷 2（CSS Writing Modes §7.1 orthogonal flows 反向域 vrl-in-htb）：
 /// 水平父下的块级竖排子 auto 物理宽 = 自身 IFC Σ 列宽（行数 × 行高）。
 ///
+/// R5467 缺陷 2⁶ 原子行内子探针（子树递归）：原子盒可藏在 inline 载体（span）内
+/// ——R5467 缺陷 2⁷ 修复后 span 包裹的 img/inline-block 经 R1576 递归入 IFC，其
+/// LayoutBox 是容器盒的**孙子**，直接子探针漏检致高写不触发（vspan-img h 停留 50
+/// 转置伪影，2026-12-04 实证）。脱流盒（abs/fixed/float）不构成原子行内证（同臂
+/// 内联探针口径）。inline-block 级 display 或 replaced 元素（R4489 表）均计。
+fn subtree_has_atomic_inline_box(
+    c: &LayoutBox,
+    doc: &zero_dom::Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+) -> bool {
+    for ch in &c.children {
+        if ch.is_absolute || ch.is_fixed || !matches!(ch.float, FloatValue::None) {
+            continue;
+        }
+        if let Some(nid) = ch.node_id {
+            let atomic = styles.get(&nid).is_some_and(|st| {
+                matches!(
+                    st.display,
+                    DisplayValue::InlineBlock
+                        | DisplayValue::InlineFlex
+                        | DisplayValue::InlineGrid
+                        | DisplayValue::InlineTable
+                )
+            }) || crate::inline_block_split::is_replaced_element(&nid, doc);
+            if atomic {
+                return true;
+            }
+        }
+        if subtree_has_atomic_inline_box(ch, doc, styles) {
+            return true;
+        }
+    }
+    false
+}
+
 /// 塌陷机制（chrome headless oracle 三角定谳，2026-12-04）：正交交换帧对**反向**
 /// 边（父 htb → 子 vertical）无测量臂——11.11 viv 臂 gate 限定父 vertical、11.12
 /// stf 臂只 fire 竖排父下的 htb 子，竖排 p 物理宽停留 taffy 塌值 0。oracle 实测：
@@ -1837,23 +1872,7 @@ fn orthog_reverse_extent_child(
     // FIXME: direction:rtl 竖排（para_base_rtl）行内轴镜像后 run.y 系镜像坐标，此处
     // extent 读数退化为 c−min(y)（c=max(container_width+s, depth_end)）——shrink 域
     // 恒等写不劣于现状，grow 域仍正确；镜像感知 extent 待 R5503 后续刀。
-    let has_atomic_inline_child = c.children.iter().any(|ch| {
-        if ch.is_absolute || ch.is_fixed || !matches!(ch.float, FloatValue::None) {
-            return false;
-        }
-        let Some(nid) = ch.node_id else {
-            return false;
-        };
-        styles.get(&nid).is_some_and(|st| {
-            matches!(
-                st.display,
-                DisplayValue::InlineBlock
-                    | DisplayValue::InlineFlex
-                    | DisplayValue::InlineGrid
-                    | DisplayValue::InlineTable
-            )
-        }) || crate::inline_block_split::is_replaced_element(&nid, doc)
-    });
+    let has_atomic_inline_child = subtree_has_atomic_inline_box(c, doc, styles);
     let new_height = if matches!(s.height, LengthValue::Auto)
         && has_atomic_inline_child
         && inline_extent.is_finite()

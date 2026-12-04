@@ -119,7 +119,9 @@ fn img_with_text_mixed_extent_within_font_metric_tolerance() {
 #[test]
 fn text_only_container_height_identity_guard() {
     // 回归守卫：文本-only 域零扰动（无原子子不触高写，R4437 测量臂现状维持）。
-    // oracle h=158.44，ZW 估算 158（既有同值）。
+    // ZW 文本 advance = 158（本钉零扰动值）；chrome oracle 实测 139.72
+    //（/tmp/zw-oracle5 vlr case，2026-12-04 勘误——原注 "158.44" 无证据档案支持，
+    // 系误写；差 ≈18px 归挂账③字体度量族）。
     let (r, doc2) = layout(
         r#"<p id="p" style="writing-mode:vertical-rl;margin:0;font-size:16px;line-height:1.25">Hello World Example</p>"#,
     );
