@@ -404,12 +404,14 @@ fn r2014_print_page_size_margin_width_integration_end_to_end() {
     );
 }
 
-/// R2022：vertical-rl 文本朝向实证（R1820 复核 R1050/R1052「4-layer deadlock」）。
+/// R2022：vertical-rl 文本朝向实证（R5467 后翻转——R1050/R1052「4-layer deadlock」已解）。
 ///
 /// 渲染 `writing-mode:vertical-rl` 的 "WWW"，layout-tree dump 实测：vertical-rl div
-/// `writing_mode=VerticalRl` 已设但 **w=0**（inline-size 塌缩）——证 R1050「container_width=0」
-/// deadlock **仍存在**（vertical 文本的纵向 extent 未作 inline-size 测量）。R1820 recheck
-/// **确认** deadlock（非推翻）。vertical-mode 非可独立窄切片解锁。
+/// `writing_mode=VerticalRl` 已设且 w=46（单行块 extent ＝ 默认 line-height ≈ 40px 字号
+/// × 1.15）——R5467 竖排 extent 修复（651fe9712「收窄放行 flatten 折列」缺陷 2⁵、
+/// b0a4076e5 挂账⑤ 竖排反向 width 块轴关键字 extent）后 inline-size 不再塌缩，
+/// R1050「container_width=0」deadlock 已不存在。本测试翻转 pin：断言健康单行 extent
+///（≥ 字号，< 400 防 stretch 外溢），防回归到塌缩或溢胀。
 #[test]
 fn r2022_vertical_rl_container_width_zero_deadlock_confirmed() {
     let html = "<html><body style=\"margin:0\">\
@@ -430,10 +432,11 @@ fn r2022_vertical_rl_container_width_zero_deadlock_confirmed() {
         None
     }
     let vdiv = find_vertical(&root).expect("vertical-rl div 存在");
-    // R1050 container_width=0 deadlock 实测：vertical-rl div w=0（inline-size 塌缩）。
+    // R5467 修复后健康形：单行块 extent ＝ line-height（40px 字号默认 ≈ 46）。
+    // 下界 ≥ 字号（防回到 R1050 塌缩），上界 < 400（防 stretch/泄漏外溢）。
     assert!(
-        vdiv.width < 1.0,
-        "vertical-rl div inline-size 塌缩 (R1050 container_width=0 deadlock 实测确认)，got w={}",
+        vdiv.width >= 40.0 && vdiv.width < 400.0,
+        "vertical-rl div inline-size 须为健康单行 extent（≈line-height，R5467 修复后形），got w={}",
         vdiv.width
     );
 }
