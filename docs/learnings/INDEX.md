@@ -5,9 +5,11 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（337）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（339）
 
-- 2026-12-04 [shim 孤立 proxy 句柄复用悬垂——remove 释放句柄被新元素复用后陷阱串线](bugs/2026-12/2026-12-04-shim-stale-proxy-handle-reuse-cross-wiring.md) — zero-engine
+- 2026-12-05 [wpt-runner 探测环胶水裸读破表致整页 wholesale Fail——页级 Fail 行可能不是页面语义失败](bugs/2026-12/2026-12-05-wpt-runner-probe-glue-timers-hole-crash.md) — wpt-runner
+- 2026-12-05 [查询返回点铸柄（刀172）净负收益回退：三层机制实证与重启条件](bugs/2026-12/2026-12-05-mint-identity-casting-net-negative.md) — engine, webview
+- 2026-12-04 [shim 孤立 proxy 结构路径选择器过期——树变异后同路径解析到占位元素致串线](bugs/2026-12/2026-12-04-shim-stale-structural-selector-cross-wiring.md) — zero-engine
 - 2026-12-04 [shim sequence 收集×中间 JS 数组×毒化原型索引 accessor＝严格模式 TypeError（刀162b holey 案）](bugs/2026-12/2026-12-04-shim-sequence-collect-intermediate-array-proto-poison.md) — zero-engine
 - 2026-12-04 [shim `_proxyCache`/复活表只准存规范 proxy——plain wrapper 入缓存即委托自环](bugs/2026-12/2026-12-04-shim-proxy-cache-plain-wrapper-loop.md) — zero-engine
 - 2026-12-04 [js_dom_shim 闭包边界：part01 `(function(){` 起、part06 尾 `})();` 止，part07+ 全部闭包外](bugs/2026-12/2026-12-04-js-dom-shim-closure-boundary.md) — engine
@@ -345,8 +347,9 @@
 - 2026-07-29 [reftest-upstream 大目录触发 test-guard OOM 杀进程（fail-list 捕获空致误判）](bugs/2026-07/2026-07-29-reftest-upstream-large-dir-testguard-oom.md) — tests/wpt-runner（cmd_reftest_upstream）, scripts/test-guard.rs（OOM 包裹器）
 - 2026-07-25 [product-smoke 输出 PNG 路径陷阱（stale 文件致假 bug 误判）](bugs/2026-07/2026-07-25-product-smoke-png-stale-trap.md) — tests/wpt-runner（cmd_product_smoke）, legacy/product smoke 诊断流程
 
-## Patterns — 可复用代码模式与最佳实践（57）
+## Patterns — 可复用代码模式与最佳实践（58）
 
+- 2026-12-05 [电池批判读用 python Counter 多重集差取代 comm——collation 陷阱与 P-only 净差定位](patterns/2026-12/2026-12-05-batch-judge-multiset-counter-over-comm.md) — wpt-runner
 - 2026-12-03 [共享 realm 原型成员挂载必须 receiver-keyed，闭包捕获即 misroute](patterns/2026-12/2026-12-03-shared-realm-proto-members-receiver-keyed.md) — zero-engine
 - 2026-11-30 [注册面外 CSS 属性的继承接线三点](patterns/2026-11/2026-11-30-outside-registry-property-inheritance-wiring.md) — zero-style-system
 - 2026-11-30 [电池窗内 pull/rebase 使判读域漂移——双臂 A/B 对现 HEAD 基线收口](patterns/2026-11/2026-11-30-battery-judge-domain-drift-dual-arm-ab.md) — tests/wpt-runner
