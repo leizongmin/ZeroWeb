@@ -675,3 +675,7 @@ include!("js_dom_bridge_tests/part233_k185_blob_proto_size_pins.rs");
 // 刀186（wptfyi-dom，2026-12-05）：iterator prototype object next 品牌门——
 // ineligible receiver TypeError 判据面＋eligible 委托/跨接口双向回归常驻钉（面注释见文件头）。
 include!("js_dom_bridge_tests/part234_k186_iter_proto_next_pins.rs");
+// 刀187（wptfyi-dom，2026-12-05）：global 原型链不可变面收口——
+// global-immutable-prototype 子测①根因面（globalThis/EventTarget.prototype 异值
+// 拒设包装）＋透传/接线保形/链快照复刻重放常驻钉（面注释见文件头）。
+include!("js_dom_bridge_tests/part235_k187_global_immutable_proto_pins.rs");

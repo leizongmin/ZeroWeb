@@ -24212,11 +24212,58 @@
   // 接线主 window（spec：Window 全局的原型链站 WindowProperties 之下）。
   // ZeroWeb V8 全局 [[Prototype]] 可变（探针 s5 实证；Chrome 不可变=ImmutablePrototype
   // 面，本切片不追，残余申报）。
-  if (_zwV8ProtoProxyGetSemantics()) {
+  var _zwV8Semantics37 = _zwV8ProtoProxyGetSemantics();
+  if (_zwV8Semantics37) {
     try {
       Object.setPrototypeOf(globalThis, Window.prototype);
       _zwNPORef.wired = true;
     } catch (_e37sp) {}
+  }
+  // 刀187（wptfyi-dom 2026-12-05）：global 原型链不可变面收口（k149 挂账「另刀
+  // 评估」兑现）。WebIDL [Global] platform object 与链上 interface prototype
+  // object 均为 immutable prototype exotic object——[[SetPrototypeOf]] 同值返
+  // true、异值返 false。global-immutable-prototype.any.js 对 self 原型链 setup
+  // 快照每环断言 Object.setPrototypeOf 必抛（同值必过）。链五环形（探针实测）：
+  // globalThis → Window.prototype（k149 透明转发 Proxy 门）→ WindowProperties
+  // NPO（slice37 setPrototypeOf trap V===baseProto 门）→ EventTarget.prototype
+  // → Object.prototype。已抛三环＝k149 门／NPO 门／V8 内建（%Object.prototype%
+  // 内建 immutable-prototype face——内嵌 V8 实证抛「Immutable prototype object
+  // 'Object.prototype' cannot have their prototype set」）；缺环＝globalThis
+  // （真全局无 JS 可见 [[SetPrototypeOf]] 钩子——V8 ObjectTemplate::
+  // SetImmutableProto 模板臂与上方 NPO setPrototypeOf 接线互斥，模板-收养协同
+  // 另案）与 EventTarget.prototype（裸函数 prototype 槽普通对象）。
+  // 刀形＝Object.setPrototypeOf 宿主函数包装（非 Proxy 包裹——零身份漂移，
+  // EventTarget.prototype 上千引用站恒等保形）：不可变集（globalThis＋
+  // EventTarget.prototype，仅 wired 腿）异值抛 TypeError／同值放行原生 no-op；
+  // 其余 target 原生透传（接口链装配/iframe 工厂等 shim 全量 setPrototypeOf
+  // 调用零波及——审计：接线块后 shim/宿主 JS 无 bare globalThis 直设点）。
+  // 安装门复用接线探测结果：wired=false 腿（QuickJS slice36 own 安装面）不装，
+  // 零引擎分叉漂移；安装点在接线块后——接线 probe 与接线自身对 globalThis 的
+  // setPrototypeOf 走原生。wrapper 以 method 简写落 name/length 内建面
+  //（'setPrototypeOf'/2、无 own prototype 槽），赋值走既有 {w:true,e:false,
+  // c:false} 槽 enumerable 保形。
+  // https://webidl.spec.whatwg.org/#interface-prototype-object
+  // FIXME(webidl): __proto__ setter 与 Reflect.setPrototypeOf 对不可变集仍走
+  // 原生内部方法可实改原型（test-setting-immutable-prototype 三面判据未入
+  // webidl 语料）；真三面不可变须 Proxy/模板臂协同设计，另刀评估。
+  var _k187NativeSetPrototypeOf = Object.setPrototypeOf;
+  var _k187SetPrototypeOf = {
+    setPrototypeOf(target, proto) {
+      var _k187Imm = target === globalThis
+        || (globalThis.EventTarget && target === globalThis.EventTarget.prototype);
+      if (!_k187Imm) return _k187NativeSetPrototypeOf(target, proto);
+      if (proto !== null && typeof proto !== 'object' && typeof proto !== 'function') {
+        throw new TypeError('setPrototypeOf: proto must be an object or null');
+      }
+      if (proto !== Object.getPrototypeOf(target)) {
+        throw new TypeError(
+          'Immutable prototype object cannot have their prototype set');
+      }
+      return target;
+    },
+  };
+  if (_zwV8Semantics37) {
+    Object.setPrototypeOf = _k187SetPrototypeOf.setPrototypeOf;
   }
   // renderer 换代回收/登记面助手（js_worker 快照臂 JS；NPO 化后 own 不存在，
   // globalThis 读删须走 backing）。非可枚举（for-in 守恒）。
