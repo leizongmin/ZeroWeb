@@ -5852,7 +5852,7 @@
     if (!Object.prototype.hasOwnProperty.call(this._attrs, name)) return null;
     var v = this._attrs[name];
     var s = v == null ? '' : String(v);
-    return {
+    var _k176at = {
       nodeType: 2,
       name: name,
       nodeName: name,
@@ -5863,6 +5863,9 @@
       nodeValue: s,
       specified: true,
     };
+    // 刀176：真平台对象身份登记（k176 注册表）。
+    try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(_k176at); } catch (_eK176at) {}
+    return _k176at;
   };
   // charset 面（html-syntax-compat）：`rel` IDL 反射——link/a/area 元素的 rel
   // 反射同名内容属性（缺省 ''）；其余元素 undefined（无此接口）。WPT
@@ -7747,6 +7750,8 @@
           }
         },
       });
+      // 刀176：真平台对象身份登记（k176 注册表——createElementNS 同源复用本对象）。
+      try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(n); } catch (_eK176xn) {}
       return n;
     };
     d.createElementNS = function (ns, q) {
@@ -7772,11 +7777,14 @@
       };
     };
     d.createComment = function (text) {
-      return {
+      var _k176c = {
         nodeType: 8, nodeName: '#comment', data: String(text == null ? '' : text),
         get nodeValue() { return this.data; }, set nodeValue(v) { this.data = String(v == null ? '' : v); },
         parentNode: null, ownerDocument: d, childNodes: [],
       };
+      // 刀176：真平台对象身份登记（k176 注册表）。
+      try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(_k176c); } catch (_eK176c3) {}
+      return _k176c;
     };
     d.createCDATASection = function (text) {
       if (d._htmlDoc) {
@@ -7788,11 +7796,14 @@
       if (v.indexOf(']]>') >= 0) {
         throw new (globalThis.DOMException || Error)("Sequence ']]>' not allowed in CDATA sections.", 'InvalidCharacterError');
       }
-      return {
+      var _k176cd = {
         nodeType: 4, nodeName: '#cdata-section', data: v,
         get nodeValue() { return this.data; }, set nodeValue(v2) { this.data = String(v2 == null ? '' : v2); },
         parentNode: null, ownerDocument: d, childNodes: [],
       };
+      // 刀176：真平台对象身份登记（k176 注册表）。
+      try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(_k176cd); } catch (_eK176cd2) {}
+      return _k176cd;
     };
     // R123：PI 属性层（WPT processing-instruction-attributes xml-dom/xml-parser source）。
     // ① createProcessingInstruction：真 PI 视图节点（part03 _zwMPiFromBogus 同款属性五件套，
@@ -7832,7 +7843,7 @@
     // https://dom.spec.whatwg.org/#interface-documenttype
     if (_wf114 && _wf114.doctype) {
       try {
-        _zwK91Set(d, 'doctype', {
+        var _k176dt = {
           nodeType: 10,
           nodeName: _wf114.doctype.name,
           name: _wf114.doctype.name,
@@ -7841,7 +7852,10 @@
           ownerDocument: d,
           parentNode: null,
           childNodes: [],
-        });
+        };
+        // 刀176：真平台对象身份登记（k176 注册表）。
+        try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(_k176dt); } catch (_eK176dt3) {}
+        _zwK91Set(d, 'doctype', _k176dt);
       } catch (_e114dt) {}
     }
     Object.defineProperty(d, 'firstChild', {
@@ -7918,6 +7932,9 @@
         }
       } catch (_eR254s) {}
     }
+    // 刀176：解析文档真平台对象身份登记（k176 注册表——XML/DOMParser 文档
+    // querySelector 等经 k80 _guard Node 链身份臂，须登记放行）。
+    try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(d); } catch (_eK176pd) {}
     return d;
   };
 

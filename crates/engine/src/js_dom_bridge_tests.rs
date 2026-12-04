@@ -642,3 +642,8 @@ include!("js_dom_bridge_tests/part222_k271_shorthand_supports_pins.rs");
 // 刀 k273（wptfyi-css，2026-12-04）：attr() fallback revert 族关键字 supports
 // 窄门常驻钉（面注释见文件头）。
 include!("js_dom_bridge_tests/part223_k273_ifattr_revert_supports_pins.rs");
+// 刀176（wptfyi-dom，2026-12-04）：真平台对象身份注册表——invalid-this-value-
+// cross-realm 12 断言面主域等形常驻钉（面注释见文件头）。
+include!("js_dom_bridge_tests/part222_k176_invalid_this_pins.rs");
+// 刀176 探针（临时，诊断后删除）：ab_compare polyfill 面复现。
+include!("js_dom_bridge_tests/part223_k176_abprobe.rs");

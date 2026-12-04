@@ -790,8 +790,27 @@ var _k123IdlTargets = [
     return false;
   }
 
+  // 刀176：实例面（ctor 在场）加真平台对象身份臂（part01b k176 注册表）——
+  // instanceof 对 Object.create(实例)/Proxy(实例) 透明（invalid-this-value-
+  // cross-realm；attribute-setter step 4.5.1）。原型对象 own-constructor 回指豁免。
+  // 刀176 返修：身份咨询只收 Node 链接收者——k176 注册表登记面＝Node 产品
+  // 创建咽喉，非 Node 平台单例（history/navigator/storage/BroadcastChannel/
+  // 插件族）从未登记，全接口咨询会把整族成员误杀 Illegal invocation（englib
+  // 152F 实证：m3s3 帧族 history.length/state＋BroadcastChannel/canvas 族）。
+  // Node 链派生/Proxy 接收者照判（invalid-this-value 面），非 Node 链保留
+  // 纯 instanceof 语义（k125/k175 worker 教训同口径——收窄只限 Node 链）。
+  // https://webidl.spec.whatwg.org/#dfn-attribute-setter
   function _k123BrandOk(o, ctor) {
-    return o != null && (typeof o === 'object' || typeof o === 'function') && (!ctor || o instanceof ctor);
+    if (!(o != null && (typeof o === 'object' || typeof o === 'function') && (!ctor || o instanceof ctor))) {
+      return false;
+    }
+    if (ctor && typeof globalThis.__zwK176StrictOk === 'function'
+        && globalThis.Node && globalThis.Node.prototype
+        && globalThis.Node.prototype.isPrototypeOf(o)
+        && !globalThis.__zwK176StrictOk(o)) {
+      return false;
+    }
+    return true;
   }
   function _k123AttrDefault(extra) {
     if (extra & 8) return '';
@@ -813,7 +832,12 @@ var _k123IdlTargets = [
       configurable: true,
       get: function () {
         if (_k123BrandOk(this, ctor)) return _k123AttrDefault(extra);
-        if (lenient) return undefined;
+        // 刀176：LenientThis 逃逸收窄——Node 链接收者身份失败即抛（不静默），
+        // 非 Node 链保留 lenient undefined（k175 worker 教训——收窄只限 Node 链）。
+        if (lenient) {
+          if (typeof globalThis.__zwK176NodeBrand === 'function') globalThis.__zwK176NodeBrand(this);
+          return undefined;
+        }
         var gerr = new TypeError('Illegal invocation');
         if (promise) return Promise.reject(gerr);
         throw gerr;
@@ -824,7 +848,11 @@ var _k123IdlTargets = [
     if (writable) {
       acc.set = function (v) {
         if (!_k123BrandOk(this, ctor)) {
-          if (lenient) return undefined;
+          if (lenient) {
+            // 刀176：身份臂同 get 侧（attribute-setter step 4.5.1）。
+            if (typeof globalThis.__zwK176NodeBrand === 'function') globalThis.__zwK176NodeBrand(this);
+            return undefined;
+          }
           throw new TypeError('Illegal invocation');
         }
         _k123Slot(this, mName, v);
@@ -853,7 +881,11 @@ var _k123IdlTargets = [
   }
   function _k123OpBody(thisArg, args, req, ctor, lenient, promise, mName) {
     if (!_k123BrandOk(thisArg, ctor)) {
-      if (lenient) return undefined;
+      if (lenient) {
+        // 刀176：身份臂同 accessor（create-operation-function step 2.1.2.1）。
+        if (typeof globalThis.__zwK176NodeBrand === 'function') globalThis.__zwK176NodeBrand(thisArg);
+        return undefined;
+      }
       var err = new TypeError('Illegal invocation');
       if (promise) return Promise.reject(err);
       throw err;
@@ -1003,7 +1035,11 @@ var _k123IdlTargets = [
                 var oldSet = curDesc.set;
                 nd.set = function (v) {
                   if (!_k123BrandOk(this, ctor)) {
-                    if (lenient) return undefined;
+                    if (lenient) {
+                      // 刀176：身份臂（Node 链接收者收窄；非 Node 链保留 lenient）。
+                      if (typeof globalThis.__zwK176NodeBrand === 'function') globalThis.__zwK176NodeBrand(this);
+                      return undefined;
+                    }
                     throw new TypeError('Illegal invocation');
                   }
                   return oldSet.call(this, v);
@@ -1086,7 +1122,11 @@ var _k123IdlTargets = [
               if (capGet) {
                 nd.get = function () {
                   if (!_k123BrandOk(this, ctor)) {
-                    if (lenient) return undefined;
+                    if (lenient) {
+                      // 刀176：身份臂（Node 链接收者收窄；非 Node 链保留 lenient）。
+                      if (typeof globalThis.__zwK176NodeBrand === 'function') globalThis.__zwK176NodeBrand(this);
+                      return undefined;
+                    }
                     var gerr = new TypeError('Illegal invocation');
                     if (promise) return Promise.reject(gerr);
                     throw gerr;
@@ -1096,7 +1136,11 @@ var _k123IdlTargets = [
               } else {
                 nd.get = function () {
                   if (!_k123BrandOk(this, ctor)) {
-                    if (lenient) return undefined;
+                    if (lenient) {
+                      // 刀176：身份臂（Node 链接收者收窄；非 Node 链保留 lenient）。
+                      if (typeof globalThis.__zwK176NodeBrand === 'function') globalThis.__zwK176NodeBrand(this);
+                      return undefined;
+                    }
                     var gerr2 = new TypeError('Illegal invocation');
                     if (promise) return Promise.reject(gerr2);
                     throw gerr2;
@@ -1109,7 +1153,11 @@ var _k123IdlTargets = [
               if (capSet) {
                 nd.set = function (v) {
                   if (!_k123BrandOk(this, ctor)) {
-                    if (lenient) return undefined;
+                    if (lenient) {
+                      // 刀176：身份臂（Node 链接收者收窄；非 Node 链保留 lenient）。
+                      if (typeof globalThis.__zwK176NodeBrand === 'function') globalThis.__zwK176NodeBrand(this);
+                      return undefined;
+                    }
                     throw new TypeError('Illegal invocation');
                   }
                   return capSet.call(this, v);
@@ -1119,7 +1167,11 @@ var _k123IdlTargets = [
               } else if (kind === 1) {
                 nd.set = function (v) {
                   if (!_k123BrandOk(this, ctor)) {
-                    if (lenient) return undefined;
+                    if (lenient) {
+                      // 刀176：身份臂（Node 链接收者收窄；非 Node 链保留 lenient）。
+                      if (typeof globalThis.__zwK176NodeBrand === 'function') globalThis.__zwK176NodeBrand(this);
+                      return undefined;
+                    }
                     throw new TypeError('Illegal invocation');
                   }
                   _k127Backing[bkKey] = v;
@@ -1138,7 +1190,11 @@ var _k123IdlTargets = [
               var capFn = od.value;
               var wrapper = function () {
                 if (!_k123BrandOk(this, ctor)) {
-                  if (lenient) return undefined;
+                  if (lenient) {
+                    // 刀176：身份臂（Node 链接收者收窄）。
+                    if (typeof globalThis.__zwK176NodeBrand === 'function') globalThis.__zwK176NodeBrand(this);
+                    return undefined;
+                  }
                   var oerr = new TypeError('Illegal invocation');
                   if (promise) return Promise.reject(oerr);
                   throw oerr;
@@ -1400,3 +1456,7 @@ var _k123IdlTargets = [
   })();
   }); // v4: queueMicrotask 回调收口
 })();
+// 刀176：身份臂装载完成旗标——boot 期（shim 拼装/初始化内部读，早于各工厂
+// 咽喉登记）StrictOk/NodeBrand 全放行；本行在 part 拼装序列末尾执行，此后收窄
+// 生效（part01b 门侧检查 __zwK176Armed）。
+globalThis.__zwK176Armed = true;

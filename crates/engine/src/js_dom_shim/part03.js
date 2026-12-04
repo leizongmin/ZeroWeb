@@ -2209,6 +2209,8 @@
             Object.setPrototypeOf(shadow, globalThis.ShadowRoot.prototype);
           }
         } catch (_e194sp3) {}
+        // 刀176：真平台对象身份登记（k176 注册表）。
+        try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(shadow); } catch (_eK176sh3) {}
         // 刀101（wptfyi-html，2026-11-30）：own textContent/nodeValue 遮蔽——R194
         // 原型接 ShadowRoot.prototype 后链上有刀90-C 品牌包装的 Node.prototype
         // textContent/nodeValue accessor（part16-interface-proto）；轻量 shadow 无
@@ -3016,6 +3018,8 @@
       get lastChild() { return null; },
       isEqualNode: function (other) { return _zwIsEqualNode(dt, other); },
     };
+    // 刀176：真平台对象身份登记（k176 注册表）。
+    try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(dt); } catch (_eK176dt) {}
     return dt;
   }
   // 跨 part 导出（part13 漏斗消费——part 间非同闭包，函数声明不互见；同
@@ -12921,6 +12925,8 @@
         root.appendChild = function (cK123v) { return _zwCeViewAppendChild(root, cK123v); };
       }
     } catch (_eVapK123) {}
+    // 刀176：真平台对象身份登记（k176 注册表）。
+    try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(root); } catch (_eK176sr) {}
     return root;
   }
   // R156：deepClone 提出 cloneNode 回调外（与查询基建同因——_zwParseEl.cloneNode 等
@@ -27279,6 +27285,10 @@
     return null;
   }
   function _zwMElAddEventListener(type, listener, opts) {
+    // 刀176：own ET 面身份臂（create-operation-function step 2.1.2.1——WPT
+    // invalid-this operation 臂 `new Proxy(元素, {}).addEventListener(...)` 经此
+    // own 面；派生/Proxy receiver 抛，真身注册放行，k175 教训只收 Node 链）。
+    if (globalThis.__zwK176NodeBrand) globalThis.__zwK176NodeBrand(this);
     var _mEvListeners = this._zwMEvLs || (this._zwMEvLs = []);
     if (typeof listener !== 'function' && !(listener && typeof listener.handleEvent === 'function')) return;
     var cap = !!(opts && (typeof opts === 'object' ? opts.capture : opts));
@@ -27286,6 +27296,8 @@
     _mEvListeners.push({ type: String(type), fn: listener, capture: cap, once: once });
   }
   function _zwMElRemoveEventListener(type, listener, opts) {
+    // 刀176：身份臂同 addEventListener（ET 操作族同契约）。
+    if (globalThis.__zwK176NodeBrand) globalThis.__zwK176NodeBrand(this);
     var _mEvListeners = this._zwMEvLs || (this._zwMEvLs = []);
     var cap = !!(opts && (typeof opts === 'object' ? opts.capture : opts));
     var t = String(type);
@@ -28574,6 +28586,9 @@
 
   function _zwMElClick() {
     var node = this;
+    // 刀176：own 操作面身份臂（create-operation-function step 2.1.2.1——WPT
+    // invalid-this operation 臂 `Object.create(元素).click()` 经此 own 面）。
+    if (globalThis.__zwK176NodeBrand) globalThis.__zwK176NodeBrand(this);
     // s186：R313 disabled 表单元素 .click() 不派发（与 proxy 侧 part04 click() API
     // 同规——spec §activation「form-associated element disabled → 返 undefined 跳过
     // 激活行为」。WPT disabled-elements-01 "click() should not dispatch a click
@@ -29359,8 +29374,16 @@
   ['title', 'lang', 'dir'].forEach(function (p5000) {
     _zwDescReflectStr[p5000] = {
       configurable: true,
-      get: function () { var v = this.getAttribute(p5000); return v == null ? '' : String(v); },
-      set: function (v) { this.setAttribute(p5000, v == null ? '' : String(v)); },
+      get: function () {
+        // 刀176：own 反射访问器身份臂（attribute-getter step 1.1.2.1——own 面
+        // 不经原型 k122 门，在此收窄；真身经注册表放行零漂移）。
+        if (globalThis.__zwK176NodeBrand) globalThis.__zwK176NodeBrand(this);
+        var v = this.getAttribute(p5000); return v == null ? '' : String(v);
+      },
+      set: function (v) {
+        if (globalThis.__zwK176NodeBrand) globalThis.__zwK176NodeBrand(this);
+        this.setAttribute(p5000, v == null ? '' : String(v));
+      },
     };
   });
   // R154（js-dom M4）：boolean reflected 属性共享描述符表（spec HTML boolean attribute
@@ -29370,8 +29393,14 @@
    'multiple', 'readonly', 'autofocus', 'novalidate', 'defaultChecked'].forEach(function (p) {
     _zwDescBoolReflected[p] = {
       configurable: true,
-      get: function () { return this.hasAttribute(p); },
+      get: function () {
+        // 刀176：身份臂同 _zwDescReflectStr（WPT invalid-this getter 臂
+        // `Reflect.get(元素, 'hidden', 原型派生接收者)` 面经此 own 对）。
+        if (globalThis.__zwK176NodeBrand) globalThis.__zwK176NodeBrand(this);
+        return this.hasAttribute(p);
+      },
       set: function (v) {
+        if (globalThis.__zwK176NodeBrand) globalThis.__zwK176NodeBrand(this);
         if (v) { if (!this.hasAttribute(p)) this.setAttribute(p, ''); }
         else if (this.hasAttribute(p)) this.removeAttribute(p);
       },
@@ -29527,9 +29556,17 @@
       } catch (_e310od) {}
     }
   }
-  function _zwInnerHTMLGet() { var s = ''; for (var i = 0; i < this.childNodes.length; i++) s += _zwMSerialize(this.childNodes[i]); return s; }
+  function _zwInnerHTMLGet() {
+    // 刀176：own 访问器身份臂（attribute-getter step 1.1.2.1——M 家族 own 面
+    // 不经原型 k122/k123 门；派生/Proxy receiver 抛，真身注册放行）。
+    if (globalThis.__zwK176NodeBrand) globalThis.__zwK176NodeBrand(this);
+    var s = ''; for (var i = 0; i < this.childNodes.length; i++) s += _zwMSerialize(this.childNodes[i]); return s;
+  }
   function _zwInnerHTMLSet(v) {
     var node = this;
+    // 刀176：身份臂（attribute-setter step 4.5.1——WPT invalid-this setter 臂
+    // `Object.create(元素).innerHTML = ''` 经此 own 面）。
+    if (globalThis.__zwK176NodeBrand) globalThis.__zwK176NodeBrand(this);
     // 刀㉒（wptfyi-dom s10k22）：MEl innerHTML sink 门——secondary-document 语料
     // 'HTMLElement innerHTML throws' 脸（proxy 世界 part04:2435 特判先于原型，
     // 不达本 setter；setHTMLUnsafe plain 臂 part14 经 bypass 旗委托本 setter）。
@@ -30709,6 +30746,8 @@
             },
           };
           try { Object.setPrototypeOf(frag, globalThis.DocumentFragment.prototype); } catch (_wcVp) {}
+          // 刀176：真平台对象身份登记（k176 注册表）。
+          try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(frag); } catch (_eK176tf) {}
           node._zwContentView = frag;
           return frag;
         },
@@ -31175,6 +31214,8 @@
       });
       _dmMs._zwPlayFn = _dmPlay;
     }
+    // 刀176：真平台对象身份登记（k176 注册表——invalid-this-value 门用）。
+    try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(node); } catch (_eK176me) {}
     return node;
   }
   // R3018：id/class 属性 ↔ IDL 字段（node.id/node.className）同步，setAttribute/removeAttribute 后保持一致。
@@ -32112,8 +32153,24 @@
     // n.data 会失同步）。defineProperty 转 accessor 统一经 _setData。
     try {
       Object.defineProperty(n, 'data', {
-        get: function () { return n.__nv; },
-        set: function (v) { _setData(v); },
+        // 刀176：data 访问器加真平台对象身份臂——own 访问器（非数据槽）使
+        // Proxy(文本) [[Get]]/[[Set]] 的 receiver 全程保真到本函数（invalid-this-
+        // value-cross-realm data setter 面；数据槽会在原型门之前短路）。
+        // attribute-getter step 1.1.2.1 / attribute-setter step 4.5.1。
+        // https://webidl.spec.whatwg.org/#dfn-attribute-getter
+        // https://webidl.spec.whatwg.org/#dfn-attribute-setter
+        get: function () {
+          if (typeof globalThis.__zwK176StrictOk === 'function' && !globalThis.__zwK176StrictOk(this)) {
+            throw new TypeError('Illegal invocation');
+          }
+          return n.__nv;
+        },
+        set: function (v) {
+          if (typeof globalThis.__zwK176StrictOk === 'function' && !globalThis.__zwK176StrictOk(this)) {
+            throw new TypeError('Illegal invocation');
+          }
+          _setData(v);
+        },
         configurable: true, enumerable: true,
       });
       Object.defineProperty(n, 'nodeValue', {
@@ -32127,6 +32184,25 @@
         configurable: true, enumerable: true,
       });
     } catch (_eR202d) {}
+    // 刀176：Text nodeType own 数据槽 → own 访问器（同 data 身份臂——Proxy(text)
+    // 的 [[Get]] receiver 经自有访问器抛 TypeError，数据槽则短路全部原型门返回
+    // 3）。仅 Text（nodeType 3）换装：comment nodeType 另走 PI 工厂
+    // _zwK91Set 换装路径不动；本函数体内 R209/splitText 分支的 n.nodeType 读
+    // 均先于本换装（仍读字面量 own 槽）。
+    // https://webidl.spec.whatwg.org/#dfn-attribute-getter
+    if (n.nodeType === 3) {
+      try {
+        Object.defineProperty(n, 'nodeType', {
+          get: function () {
+            if (typeof globalThis.__zwK176StrictOk === 'function' && !globalThis.__zwK176StrictOk(this)) {
+              throw new TypeError('Illegal invocation');
+            }
+            return 3;
+          },
+          set: undefined, configurable: true, enumerable: true,
+        });
+      } catch (_eK176tnt) {}
+    }
   }
   function _zwMText(v, parent) { var t = String(v); var n = { nodeType: 3, nodeName: '#text', nodeValue: t, textContent: t, data: t, childNodes: [], children: [], hasChildNodes: function () { return false; }, contains: function (other) { return _zwNodeContains(n, other); }, compareDocumentPosition: function (other) { return _zwCompareDocumentPosition(n, other); }, parentNode: parent || null }; _zwMDefineSiblings(n); Object.defineProperty(n, 'firstChild', { get: function () { return null; }, configurable: true }); Object.defineProperty(n, 'lastChild', { get: function () { return null; }, configurable: true }); Object.defineProperty(n, 'parentElement', { get: function () { var p = n.parentNode; return p && p.nodeType === 1 ? p : null; }, configurable: true }); Object.defineProperty(n, 'length', { get: function () { return n.data.length; }, configurable: true }); Object.defineProperty(n, 'wholeText', { get: function () { var p = n.parentNode; if (!p || !p.childNodes) return n.data; var kids = p.childNodes, idx = -1, i2 = 0; for (i2 = 0; i2 < kids.length; i2++) { if (kids[i2] === n) { idx = i2; break; } } if (idx < 0) return n.data; var lo = idx, hi = idx; for (var l2 = idx - 1; l2 >= 0; l2--) { if (!kids[l2] || kids[l2].nodeType !== 3) break; lo = l2; } for (var h2 = idx + 1; h2 < kids.length; h2++) { if (!kids[h2] || kids[h2].nodeType !== 3) break; hi = h2; } var t2 = ''; for (var o2 = lo; o2 <= hi; o2++) { var c = kids[o2]; if (c && c.nodeType === 3) t2 += String(c.data != null ? c.data : ''); } return t2 || n.data; }, configurable: true });   /* R179：原型链 Text.prototype（spec Text : CharacterData : Node——`x instanceof Text` 断言；WPT node-creation-realm 的 innerHTML 解析子） */ try { Object.setPrototypeOf(n, (globalThis.Text && globalThis.Text.prototype) || (globalThis.Node ? globalThis.Node.prototype : Object.prototype)); } catch (_eR117t) {}
   // t8s1（site-compat bilibili-20261002-r1）：M 节点家族印章扩展到 Text——DOMParser
@@ -32139,9 +32215,11 @@
   // 其同文档 adopt 由 R192 identity 变为物化副本（spec adopt-node 要求返回自身）；
   // 当前无内部 adoptNode 调用方、无测试/站点消费面受害；如需 identity 保真再拆独立印章。
   try { Object.defineProperty(n, '__zwIsMEl', { value: true, enumerable: false }); } catch (_eMElTagT) {}
+  // 刀176：真平台对象身份登记（k176 注册表）。
+  try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(n); } catch (_eK176mt) {}
   _zwAttachCharacterDataMethods(n);
   return n; }
-  function _zwMComment(v, parent) { var t = String(v); var n = { nodeType: 8, nodeName: '#comment', nodeValue: t, textContent: t, data: t, childNodes: [], children: [], hasChildNodes: function () { return false; }, contains: function (other) { return _zwNodeContains(n, other); }, compareDocumentPosition: function (other) { return _zwCompareDocumentPosition(n, other); }, parentNode: parent || null }; _zwMDefineSiblings(n); Object.defineProperty(n, 'firstChild', { get: function () { return null; }, configurable: true }); Object.defineProperty(n, 'lastChild', { get: function () { return null; }, configurable: true }); Object.defineProperty(n, 'parentElement', { get: function () { var p = n.parentNode; return p && p.nodeType === 1 ? p : null; }, configurable: true }); Object.defineProperty(n, 'length', { get: function () { return n.data.length; }, configurable: true }); /* R179：原型链 Comment.prototype（spec Comment : CharacterData : Node——`x instanceof Comment` 断言；WPT node-creation-realm 的 cloneNode/importNode） */ try { if (globalThis.Comment && globalThis.Comment.prototype) Object.setPrototypeOf(n, globalThis.Comment.prototype); } catch (_e179n) {} /* t8s1：M 家族印章同 _zwMText——快照顶层裸 Comment adopt 物化同域（concept-node-adopt）。 */ try { Object.defineProperty(n, '__zwIsMEl', { value: true, enumerable: false }); } catch (_eMElTagC) {} _zwAttachCharacterDataMethods(n); return n; }
+  function _zwMComment(v, parent) { var t = String(v); var n = { nodeType: 8, nodeName: '#comment', nodeValue: t, textContent: t, data: t, childNodes: [], children: [], hasChildNodes: function () { return false; }, contains: function (other) { return _zwNodeContains(n, other); }, compareDocumentPosition: function (other) { return _zwCompareDocumentPosition(n, other); }, parentNode: parent || null }; _zwMDefineSiblings(n); Object.defineProperty(n, 'firstChild', { get: function () { return null; }, configurable: true }); Object.defineProperty(n, 'lastChild', { get: function () { return null; }, configurable: true }); Object.defineProperty(n, 'parentElement', { get: function () { var p = n.parentNode; return p && p.nodeType === 1 ? p : null; }, configurable: true }); Object.defineProperty(n, 'length', { get: function () { return n.data.length; }, configurable: true }); /* R179：原型链 Comment.prototype（spec Comment : CharacterData : Node——`x instanceof Comment` 断言；WPT node-creation-realm 的 cloneNode/importNode） */ try { if (globalThis.Comment && globalThis.Comment.prototype) Object.setPrototypeOf(n, globalThis.Comment.prototype); } catch (_e179n) {} /* t8s1：M 家族印章同 _zwMText——快照顶层裸 Comment adopt 物化同域（concept-node-adopt）。 */ try { Object.defineProperty(n, '__zwIsMEl', { value: true, enumerable: false }); } catch (_eMElTagC) {} try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(n); } catch (_eK176mc) {} _zwAttachCharacterDataMethods(n); return n; }
   // 递归建子树：entry = {k:'E',s:sel}/{k:'T',v}/{k:'C',v}（__zw_parse_html_child_nodes）。元素取快照 + 递归子。
   // R123：`<?...?>` 的 bogus comment（data '?…?'——tokenizer 在首个 '>' 结束并保留 '?' 前缀）
   // 转换为 PI 视图节点（nodeType 7）——Chrome「Parse processing instructions in HTML」后
@@ -33691,8 +33769,17 @@ return e;
       // 轻量 no-op（消费面此前 TypeError）。
       // https://html.spec.whatwg.org/#dom-focus
       focus: function () {},
-      querySelector: function (sel) { if (globalThis._zwQueryGuard) globalThis._zwQueryGuard(sel, arguments.length); return queryOne(sel); },
-      querySelectorAll: function (sel) { if (globalThis._zwQueryGuard) globalThis._zwQueryGuard(sel, arguments.length); return queryAll(sel); },
+      querySelector: function (sel) {
+        // 刀176：doc own 查询面身份臂（create-operation-function step 2.1.2.1——
+        // WPT invalid-this operation 臂 `doc.querySelector.call(原型派生接收者, '*')`
+        // 经此 own 面而非原型 k80 门；真身/跨文档真借调经注册表放行）。
+        if (globalThis.__zwK176NodeBrand) globalThis.__zwK176NodeBrand(this);
+        if (globalThis._zwQueryGuard) globalThis._zwQueryGuard(sel, arguments.length); return queryOne(sel);
+      },
+      querySelectorAll: function (sel) {
+        if (globalThis.__zwK176NodeBrand) globalThis.__zwK176NodeBrand(this);
+        if (globalThis._zwQueryGuard) globalThis._zwQueryGuard(sel, arguments.length); return queryAll(sel);
+      },
       // R132（js-dom M4）：body 的 set/has/get/removeAttribute 族（WPT Document-importNode
       // "Import an Attr node" 经 `doc.body.setAttributeNS(ns,'p:name','value')`——旧 plain
       // object 无方法直接 TypeError）。存入解析树（ensureTree 后 setAttribute）；NS 元数据
@@ -34207,12 +34294,16 @@ return e;
         Object.setPrototypeOf(docEl, globalThis.HTMLHtmlElement.prototype);
       }
     } catch (_e130a) {}
+    // 刀176：真平台对象身份登记（k176 注册表）。
+    try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(docEl); } catch (_eK176de) {}
     var headEl = { nodeType: 1, tagName: 'HEAD', nodeName: 'HEAD', localName: 'head', namespaceURI: 'http://www.w3.org/1999/xhtml', prefix: null, childNodes: [], hasChildNodes: function () { return headEl.childNodes.length > 0; }, get firstChild() { return headEl.childNodes.length ? headEl.childNodes[0] : null; }, get lastChild() { return headEl.childNodes.length ? headEl.childNodes[headEl.childNodes.length - 1] : null; } };
     try {
       if (globalThis.HTMLHeadElement && globalThis.HTMLHeadElement.prototype) {
         Object.setPrototypeOf(headEl, globalThis.HTMLHeadElement.prototype);
       }
     } catch (_e130b) {}
+    // 刀176：真平台对象身份登记（k176 注册表）。
+    try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(headEl); } catch (_eK176he) {}
     // s408（html-semantics M2，2026-11-12）：headEl 本地树三件套——R126 docEl 同款
     // 缺口补齐（non-parser-created-doc.html `doc.head.appendChild(style)`：headEl
     // 旧无本地方法，appendChild 落全局 Node.prototype 且 plain 子节点无效果——
@@ -34507,12 +34598,21 @@ return e;
         }
         return null;
       },
-      head: headEl,
+      get head() {
+        // 刀176：own head 数据面收窄为访问器（attribute-getter step 1.1.2.1——
+        // own 数据属性绕过原型 k122 门，WPT invalid-this getter 臂
+        // `Object.create(document).head` 经此 own 面；真身 doc 注册放行返 headEl）。
+        if (globalThis.__zwK176NodeBrand) globalThis.__zwK176NodeBrand(this);
+        return headEl;
+      },
       // M3 documents 簇（spec #dom-document-body getter）——html 元素的首个 body 或
       // frameset 子（HTML-ns）；无 document element / 非 HTML-ns root（createElementNS
       // ('http://example.org/test','html')）/ 无直接 body/frameset 子（x 内 body 不算）
       // → null。Document.body.html 10 个 null/identity/嵌套子测试的判定面。
       get body() {
+        // 刀176：骨架合成 body 咽喉登记（身份注册表——get body 各回落路径的产品
+        // 与 docEl 子同资格；真身接收者经此放行，幂等，零行为漂移）。
+        try { if (globalThis.__zwK176Reg && body) globalThis.__zwK176Reg(body); } catch (_eK176bdy) {}
         var _found = null;
         var _de = _detDocElement();
         if (_de) {
@@ -34594,8 +34694,18 @@ return e;
       // M3 documents 簇（spec #the-title-element-2）——getter/setter 共享体
       // _zwDocGetTitle/_zwDocSetTitle（title-07 createHTMLDocument null→「null」/
       // 折叠 6F + title-09 SVG 文档面 + title-not-in-html-svg null-ns no-op 面）。
-      get title() { return _zwDocGetTitle(this); },
-      set title(v) { _zwDocSetTitle(this, v); },
+      get title() {
+        // 刀176：own title 访问器身份臂（attribute-getter step 1.1.2.1——own 面
+        // 不经原型 k122 门；真身 doc 注册放行，派生/Proxy receiver 抛）。
+        if (globalThis.__zwK176NodeBrand) globalThis.__zwK176NodeBrand(this);
+        return _zwDocGetTitle(this);
+      },
+      set title(v) {
+        // 刀176：身份臂（attribute-setter step 4.5.1——WPT invalid-this setter
+        // 臂 `new Proxy(document, {}).title = ''` 经此 own 面）。
+        if (globalThis.__zwK176NodeBrand) globalThis.__zwK176NodeBrand(this);
+        _zwDocSetTitle(this, v);
+      },
       // M3 documents 簇：detached 文档三件套——readyState 恒 'complete'（无 browsing
       // context 文档脚本执行期已加载完，document-readyState.html 4F）；cookie-averse
       // 文档 cookie getter 恒 '' / setter no-op（document-cookie.html——旧 undefined）。
@@ -34919,8 +35029,17 @@ return e;
         }
         return c;
       },
-      querySelector: function (sel) { if (globalThis._zwQueryGuard) globalThis._zwQueryGuard(sel, arguments.length); return queryOne(sel); },
-      querySelectorAll: function (sel) { if (globalThis._zwQueryGuard) globalThis._zwQueryGuard(sel, arguments.length); return queryAll(sel); },
+      querySelector: function (sel) {
+        // 刀176：doc own 查询面身份臂（create-operation-function step 2.1.2.1——
+        // WPT invalid-this operation 臂 `doc.querySelector.call(原型派生接收者, '*')`
+        // 经此 own 面而非原型 k80 门；真身/跨文档真借调经注册表放行）。
+        if (globalThis.__zwK176NodeBrand) globalThis.__zwK176NodeBrand(this);
+        if (globalThis._zwQueryGuard) globalThis._zwQueryGuard(sel, arguments.length); return queryOne(sel);
+      },
+      querySelectorAll: function (sel) {
+        if (globalThis.__zwK176NodeBrand) globalThis.__zwK176NodeBrand(this);
+        if (globalThis._zwQueryGuard) globalThis._zwQueryGuard(sel, arguments.length); return queryAll(sel);
+      },
       // js-dom M4 R112：doc 级 getElementsByTagName/ClassName（WPT Event-dispatch-bubbles
       // targetsForDocumentChain `document.getElementsByTagName("body")[0]`——doc 旧只有
       // querySelector 族，此二方法只在 body 上）。语义同 body：查 detHtml 树。
@@ -35769,6 +35888,9 @@ return e;
           parentNode: null,
           ownerDocument: doc,
         };
+        // 刀176：真平台对象身份登记（k176 注册表；n7/n8 走 mask 咽喉已登记，
+        // n4 直返不经 mask）。
+        try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(n4); } catch (_eK176n4) {}
         // R179：原型链接 CDATASection.prototype（spec 接口链 CDATASection : Text :
         // CharacterData : Node——`x instanceof CDATASection` 需正确链；WPT
         // node-creation-realm 的 createCDATASection 断言）。
@@ -36115,6 +36237,8 @@ return e;
             return c;
           },
         };
+        // 刀176：真平台对象身份登记（k176 注册表）。
+        try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(frag); } catch (_eK176df) {}
         return frag;
       },
       // R15：detached doc 的 implementation（用例 doTest(doc,...) 经 doc.implementation.createDocumentType）。
@@ -36615,6 +36739,9 @@ return e;
         configurable: true, enumerable: false,
       });
     } catch (_e128cx) {}
+    // 刀176：detached 文档真平台对象身份登记（k176 注册表——frame 文档/new
+    // Document()/createHTMLDocument 产物全经本工厂；invalid-this-value 门用）。
+    try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(doc); } catch (_eK176dd) {}
     return doc;
   }
 

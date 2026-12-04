@@ -1172,6 +1172,57 @@
     if (!_zwK174WinOk(t)) throw new TypeError('Illegal invocation');
     return (t === undefined || t === null) ? globalThis : t;
   }
+  // 刀176（wptfyi-dom，2026-12-04）：真平台对象身份注册表——invalid-this-value
+  // cross-realm 族（webidl invalid-this-value-cross-realm 3F）：attribute-getter/
+  // setter 与 operation 的 this 检查＝「is a platform object that implements X」
+  //（WebIDL attribute-getter step 1.1.2.1 / attribute-setter step 4.5.1 /
+  // create-operation-function step 2.1.2.1），对 Object.create(实例)、
+  // Object.create(原型)、Proxy(实例) 三形，instanceof/getPrototypeOf/链判全部
+  // 透明（proxy 全转发；探针 k176-probe5 十一行为臂 no-throw/返值实证）。唯一
+  // 可靠身份＝创建咽喉登记 WeakSet（不可伪造；__zwIsMEl 印章为 own 属性可伪造
+  // 不采）。登记点＝wire _makeProxy/_zwIdlOwnMask 两咽喉＋M 家族工厂＋detached/
+  // parser/主文档字面量＋doctype/docfrag/shadow/Attr 工厂。门侧
+  // __zwK176StrictOk：身份过 OR 原型对象豁免（own constructor 回指——接口原型
+  // 对象非实例但读面合法，idlharness 原型直读面零漂移）。part16/17/18（闭包外）
+  // 经 globalThis 消费；part01b 咽喉执行早于其余 part 装载与工厂调用。
+  // https://webidl.spec.whatwg.org/#dfn-attribute-getter
+  // https://webidl.spec.whatwg.org/#dfn-attribute-setter
+  // https://webidl.spec.whatwg.org/#dfn-create-operation-function
+  globalThis.__zwK176Set = globalThis.__zwK176Set || new WeakSet();
+  globalThis.__zwK176Reg = function (o) {
+    try {
+      if (o && (typeof o === 'object' || typeof o === 'function')) {
+        globalThis.__zwK176Set.add(o);
+      }
+    } catch (_eK176r) {}
+    return o;
+  };
+  globalThis.__zwK176Has = function (o) {
+    try { return globalThis.__zwK176Set.has(o); } catch (_eK176h) { return false; }
+  };
+  globalThis.__zwK176ProtoOk = function (o) {
+    // 接口原型对象豁免：constructor 回指自身（沿链解析即可——派生对象经链拿到
+    // 的 constructor 指向接口函数，其 .prototype 是共享原型 ≠ 派生自身，恒不
+    // 豁免；own 要求过严会漏豁免未落 own 槽的原型对象）。
+    try { return !!o.constructor && o.constructor.prototype === o; } catch (_eK176p) { return false; }
+  };
+  globalThis.__zwK176StrictOk = function (o) {
+    // boot 期全放行：shim 拼装/初始化的内部读（如早期 document.title 代理读）
+    // 早于各工厂咽喉登记，收窄只在装载完（part18 尾置位 __zwK176Armed）后生效。
+    if (!globalThis.__zwK176Armed) return true;
+    return globalThis.__zwK176Has(o) || globalThis.__zwK176ProtoOk(o);
+  };
+  // Node 链接收者统一收窄门（刀176 各 own 面共享臂——命中即抛；原型对象经
+  // __zwK176ProtoOk 豁免、真身经注册表放行、派生/Proxy receiver 抛；boot 期
+  // （__zwK176Armed 未置位）零操作——同 __zwK176StrictOk 装载窗放行）。
+  // https://webidl.spec.whatwg.org/#dfn-attribute-getter
+  globalThis.__zwK176NodeBrand = function (o) {
+    if (!globalThis.__zwK176Armed) return;
+    if (typeof globalThis.__zwK176StrictOk === 'function' && globalThis.Node && globalThis.Node.prototype
+        && globalThis.Node.prototype.isPrototypeOf(o) && !globalThis.__zwK176StrictOk(o)) {
+      throw new TypeError('Illegal invocation');
+    }
+  };
   // 刀109' Face C（wptfyi-dom，remove-and-adopt-thcrash）：window.open() headless
   // 近似升级——about:blank 伴生窗口最小面替代 R2979 的纯 null（popup-blocked 语义
   // 使 open() 返 null，用例断言 `popup.document` 面直接 TypeError）。文档取

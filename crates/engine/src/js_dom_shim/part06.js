@@ -7850,6 +7850,9 @@
       } catch (_e) { return null; }
     },
     querySelector: function(sel) {
+      // 刀176：主文档 own 查询面身份臂（create-operation-function step 2.1.2.1——
+      // own 面不经原型 k80 门；真身经注册表放行，派生/Proxy receiver 抛）。
+      if (globalThis.__zwK176NodeBrand) globalThis.__zwK176NodeBrand(this);
       // s371（html-semantics）：compound 定位选择器（zwsh 前缀）分派——置于 R158
       // 守卫之前：守卫的 CSS 语法校验对引擎命名空间串抛 SyntaxError（`zwsh<len>:`
       // 形非 CSS 选择器，selector_is_valid 不识），且 `__zw_query_match` light
@@ -8571,6 +8574,8 @@
       return wire.split('|').filter(Boolean).map(_wrapSelector);
     },
     querySelectorAll: function(sel) {
+      // 刀176：身份臂同主文档 querySelector（own 查询面收窄）。
+      if (globalThis.__zwK176NodeBrand) globalThis.__zwK176NodeBrand(this);
       if (globalThis._zwQueryGuard) globalThis._zwQueryGuard(sel, arguments.length);
       var q = String(sel);
       // M3 扩批 XV：track 查询触发面（querySelectorAll('track') 静态形态）。
@@ -13432,6 +13437,9 @@
       _detachEventForKey(_elKey('html', null), type, fn);
     }
   };
+  // 刀176：主文档真平台对象身份登记（k176 注册表——invalid-this-value 门用；
+  // 主文档 title 等 k122 accessor 接收者身份）。
+  try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(globalThis.document); } catch (_eK176md) {}
   // R179（js-dom M4）：document.implementation 接 DOMImplementation.prototype
   //（spec 接口方法在 prototype；WPT node-creation-realm 的 `inner.DOMImplementation
   // .prototype.createDocumentType.call(document.implementation, ...)`——part03 建
@@ -14319,6 +14327,12 @@
         return prop in t;
       },
     });
+    // 刀176：主文档运行时身份登记（k176 注册表）——document 全局自刀139 起
+    // 是本代理的 accessor 视图（[LegacyUnforgeable] readonly），方法调用
+    // receiver=代理而 trap 内 `t[prop]` 调 own 访问器 receiver=target；双面
+    // 身份（_docTarget 已在注册点登记）都须过身份门，缺代理面则
+    // `document.querySelector` 等全部误杀 Illegal invocation。
+    try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(_docProxy); } catch (_eK176dp) {}
     // 刀139：document 全形（html.idl 1849 [LegacyUnforgeable] readonly Document）——
     // plain 数据属性 → own accessor（e:true/c:false 无 set）＋品牌门＋'get document'
     // 名牌。闭包槽初值＝_docProxy；__zwSwapDocumentRef helper 供 part03 求值窗 swap
@@ -28414,7 +28428,31 @@ function _zwIdlOwnMask(obj) {
       }
       return Reflect.getOwnPropertyDescriptor(t, p);
     },
-    get: function (t, p) {
+    get: function (t, p, receiver) {
+      // 刀176：外来 receiver 身份门（attribute-getter step 1.1.2.1）——派生/
+      // Proxy 接收者沿原型链经本 trap 解析（receiver ∉ {本代理, 裸 target}），
+      // armed 后走描述符链走查，命中访问器（get/set）即抛 TypeError——WPT
+      // invalid-this getter 臂 `Object.create(other.document).head` 面；数据/
+      // 函数面照旧（操作体门在 _k122BrandOk/_guard 层）。genuine 读
+      // receiver=本代理、内部 t[p] 不入本 trap，走查只在 foreign receiver
+      // 稀有分支，genuine 路径零成本零扰动。
+      // https://webidl.spec.whatwg.org/#dfn-attribute-getter
+      if (globalThis.__zwK176Armed && receiver !== undefined && receiver !== t
+          && receiver !== _k94proxy && typeof p === 'string' && p !== ''
+          && p.charAt(0) !== '_') {
+        var _k176cur = t, _k176hop = 0, _k176desc;
+        while (_k176cur && _k176hop < 10) {
+          try { _k176desc = Reflect.getOwnPropertyDescriptor(_k176cur, p); } catch (_eK176g) { _k176desc = undefined; }
+          if (_k176desc) {
+            if (_k176desc.get || _k176desc.set) {
+              throw new TypeError('Illegal invocation');
+            }
+            break;
+          }
+          _k176cur = Object.getPrototypeOf(_k176cur);
+          _k176hop++;
+        }
+      }
       var v = t[p];
       if (typeof v === 'function' && typeof p === 'string' && p !== ''
           && p.charAt(0) !== '_' && v._zwK93Arity === undefined
@@ -28450,6 +28488,13 @@ function _zwIdlOwnMask(obj) {
   });
   if (!_zwIdlMaskRev) _zwIdlMaskRev = new WeakMap();
   _zwIdlMaskRev.set(_k94proxy, obj);
+  // 刀176：mask 家族真平台对象身份登记（k176 注册表咽喉——doctype/主文档
+  // Text/Comment/k94 工厂返面全经本函数；invalid-this-value 门用）。
+  // 裸 target 同登记——get trap `t[p]` 以裸 target 为 receiver 调 own/继承
+  // 访问器（this=raw），真身读须过身份门；裸对象仅 trap 闭包内部可达，
+  // 登记不外泄用户派生面（Object.create(实例)/Proxy(实例) 仍未登记照抛）。
+  try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(obj); } catch (_eK176mkr) {}
+  try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(_k94proxy); } catch (_eK176mk) {}
   return _k94proxy;
 }
 function _zwTextEntryForEl(el) {

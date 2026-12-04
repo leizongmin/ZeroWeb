@@ -48,6 +48,18 @@
   var _deleg = new WeakMap();
   function _guard(o, proto) {
     if (o == null || o !== Object(o) || o === proto) throw new TypeError('Illegal invocation');
+    // 刀176：Node 链接收者真平台对象身份臂（invalid-this-value-cross-realm——
+    // Object.create(实例)/Proxy(实例) 经链判透明；k176 注册表创建咽喉登记）。
+    // 只对 Node 链收紧：非 Node 接口（AbortSignal/TextTrackList/TextTrackCue
+    // 侧表 ET、window/performance 自有面、worker wctx）接收者零漂移（k175 worker
+    // 20F 教训）。原型对象经 __zwK176ProtoOk own-constructor 回指豁免。
+    // https://webidl.spec.whatwg.org/#dfn-create-operation-function
+    if (typeof globalThis.__zwK176StrictOk === 'function'
+        && globalThis.Node && globalThis.Node.prototype
+        && globalThis.Node.prototype.isPrototypeOf(o)
+        && !globalThis.__zwK176StrictOk(o)) {
+      throw new TypeError('Illegal invocation');
+    }
   }
   // own 数据槽写（刀79 前 plain 域赋值语义；enumerable 同普通赋值）。
   function _slot(o, name, v) {
@@ -181,6 +193,16 @@
       set: (writable || !_upgrade) ? function (v) {
         var _o = this;
         if (_upgrade && I && !(_o instanceof I)) {
+          throw new TypeError('Illegal invocation');
+        }
+        // 刀176：setter 无 _guard 臂——真平台对象身份在此补（Node 链接收者；
+        // invalid-this-value-cross-realm data setter 面；attribute-setter step
+        // 4.5.1）。getter 侧经 _guard 的 k176 臂同语义。
+        // https://webidl.spec.whatwg.org/#dfn-attribute-setter
+        if (typeof globalThis.__zwK176StrictOk === 'function'
+            && globalThis.Node && globalThis.Node.prototype
+            && globalThis.Node.prototype.isPrototypeOf(_o)
+            && !globalThis.__zwK176StrictOk(_o)) {
           throw new TypeError('Illegal invocation');
         }
         if (_o === proto || _o == null || _o !== Object(_o)) return;

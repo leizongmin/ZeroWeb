@@ -882,6 +882,13 @@
       if (!(this instanceof _k103CD)) {
         throw new TypeError('Illegal invocation');
       }
+      // 刀176：真平台对象身份臂——instanceof 对 Object.create(实例)/Proxy(实例)
+      // 透明（invalid-this-value-cross-realm operation remove 面；create-operation-
+      // function step 2.1.2.1）。原型对象 own-constructor 回指豁免。
+      // https://webidl.spec.whatwg.org/#dfn-create-operation-function
+      if (typeof globalThis.__zwK176StrictOk === 'function' && !globalThis.__zwK176StrictOk(this)) {
+        throw new TypeError('Illegal invocation');
+      }
       var _k103p = this.parentNode;
       if (_k103p && typeof _k103p.removeChild === 'function') _k103p.removeChild(this);
     };
@@ -1212,6 +1219,16 @@
             }
             if (!(_k91np.isPrototypeOf(this)
                   || Object.prototype.hasOwnProperty.call(this, 'nodeType'))) {
+              throw new TypeError('Illegal invocation');
+            }
+            // 刀176：链判过后加真平台对象身份臂——Object.create(实例) 派生与
+            // Proxy(实例) 经 v5 链判全透明（invalid-this-value-cross-realm getter
+            // nodeType 面；attribute-getter step 1.1.2.1）。own nodeType 槽对象
+            // 不经本 getter（字面量域零漂移）；经此臂者＝链上无 own 槽的接收者
+            //（wire/mask/deleg 产品——k176 注册表全量登记）＋派生/proxy 刀位。
+            // 原型对象（Node 链上各接口原型直读）own-constructor 回指豁免。
+            // https://webidl.spec.whatwg.org/#dfn-attribute-getter
+            if (typeof globalThis.__zwK176StrictOk === 'function' && !globalThis.__zwK176StrictOk(this)) {
               throw new TypeError('Illegal invocation');
             }
             var v = og.apply(this, arguments);

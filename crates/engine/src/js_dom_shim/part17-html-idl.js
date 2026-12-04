@@ -268,8 +268,25 @@ HTMLVideoElement:"HTMLMediaElement",
 
   // ── k122-D: 成员挂载引擎 ──
   // 品牌：null ctor（静态面）直通；this 不合（{}／null／原始值）按 WebIDL 抛。
+  // 刀176：实例面（ctor 在场）加真平台对象身份臂（k176 注册表）——instanceof
+  // 对 Object.create(实例)/Object.create(原型)/Proxy(实例) 三形透明（invalid-this-
+  // value-cross-realm 12 断言；attribute-getter step 1.1.2.1）。原型对象经
+  // __zwK176ProtoOk own-constructor 回指豁免（接口原型直读面零漂移）。ctor=null
+  // 静态面直通保持（构造器接收者不注册，收紧即全抛）。
+  // https://webidl.spec.whatwg.org/#dfn-attribute-getter
   function _k122BrandOk(o, ctor) {
-    return o != null && (typeof o === 'object' || typeof o === 'function') && (!ctor || o instanceof ctor);
+    if (!(o != null && (typeof o === 'object' || typeof o === 'function') && (!ctor || o instanceof ctor))) {
+      return false;
+    }
+    // 刀176 返修：身份咨询只收 Node 链接收者（同 _k123BrandOk——非 Node 平台
+    // 单例不在 k176 创建咽喉注册表，全接口咨询整族误杀；englib 152F 实证）。
+    if (ctor && typeof globalThis.__zwK176StrictOk === 'function'
+        && globalThis.Node && globalThis.Node.prototype
+        && globalThis.Node.prototype.isPrototypeOf(o)
+        && !globalThis.__zwK176StrictOk(o)) {
+      return false;
+    }
+    return true;
   }
   // 缺席 attr 缺省值（extra 位 8/16/32/64 → ''/false/0/null）
   function _k122AttrDefault(extra) {
@@ -294,7 +311,13 @@ HTMLVideoElement:"HTMLMediaElement",
       configurable: true,
       get: function () {
         if (_k122BrandOk(this, ctor)) return _k122AttrDefault(extra);
-        if (lenient) return undefined;
+        // 刀176：LenientThis 逃逸收窄——Node 链接收者身份失败即抛（不静默；
+        // WPT invalid-this getter 面），非 Node 链保留 lenient undefined（k175
+        // worker 教训——收窄面只限 Node 链）。
+        if (lenient) {
+          if (typeof globalThis.__zwK176NodeBrand === 'function') globalThis.__zwK176NodeBrand(this);
+          return undefined;
+        }
         var gerr = new TypeError('Illegal invocation');
         if (promise) return Promise.reject(gerr);
         throw gerr;
@@ -305,7 +328,11 @@ HTMLVideoElement:"HTMLMediaElement",
     if (writable) {
       acc.set = function (v) {
         if (!_k122BrandOk(this, ctor)) {
-          if (lenient) return undefined;
+          if (lenient) {
+            // 刀176：身份臂同 get 侧（attribute-setter step 4.5.1）。
+            if (typeof globalThis.__zwK176NodeBrand === 'function') globalThis.__zwK176NodeBrand(this);
+            return undefined;
+          }
           throw new TypeError('Illegal invocation');
         }
         _k122Slot(this, mName, v);
@@ -336,7 +363,11 @@ HTMLVideoElement:"HTMLMediaElement",
   }
   function _k122OpBody(thisArg, args, req, ctor, lenient, promise, mName) {
     if (!_k122BrandOk(thisArg, ctor)) {
-      if (lenient) return undefined;
+      if (lenient) {
+        // 刀176：身份臂同 accessor（create-operation-function step 2.1.2.1）。
+        if (typeof globalThis.__zwK176NodeBrand === 'function') globalThis.__zwK176NodeBrand(thisArg);
+        return undefined;
+      }
       var err = new TypeError('Illegal invocation');
       if (promise) return Promise.reject(err);
       throw err;
@@ -414,7 +445,11 @@ HTMLVideoElement:"HTMLMediaElement",
                 var oldGet = curDesc.get;
                 if (lenient) {
                   nd.get = function () {
-                    if (!_k122BrandOk(this, ctor)) return undefined;
+                    if (!_k122BrandOk(this, ctor)) {
+                      // 刀176：身份臂同 _k122Accessor get（LenientThis 收窄）。
+                      if (typeof globalThis.__zwK176NodeBrand === 'function') globalThis.__zwK176NodeBrand(this);
+                      return undefined;
+                    }
                     return oldGet.call(this);
                   };
                 } else if (promise) {
@@ -435,7 +470,11 @@ HTMLVideoElement:"HTMLMediaElement",
                 var oldSet = curDesc.set;
                 nd.set = function (v) {
                   if (!_k122BrandOk(this, ctor)) {
-                    if (lenient) return undefined;
+                    if (lenient) {
+                      // 刀176：身份臂同 _k122Accessor set（LenientThis 收窄）。
+                      if (typeof globalThis.__zwK176NodeBrand === 'function') globalThis.__zwK176NodeBrand(this);
+                      return undefined;
+                    }
                     throw new TypeError('Illegal invocation');
                   }
                   return oldSet.call(this, v);

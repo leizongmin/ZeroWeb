@@ -2103,6 +2103,9 @@
         return true;
       }
     });
+    // 刀176：wire 家族真平台对象身份登记（k176 注册表咽喉——本函数尾＝全部
+    // wire proxy 产品的唯一缓存回写点；invalid-this-value 门用）。
+    try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(proxy); } catch (_eK176mp) {}
     _proxyCache[key] = proxy;
     return proxy;
   }
@@ -4757,6 +4760,8 @@
             Object.setPrototypeOf(shadow, globalThis.ShadowRoot.prototype);
           }
         } catch (_e194sp) {}
+        // 刀176：真平台对象身份登记（k176 注册表——工厂域 attachShadow 产品）。
+        try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(shadow); } catch (_eK176sh5) {}
         // R366（js-dom M1/M4 CE registry 专项 slice 2b）：innerHTML 委托原型 accessor
         //（ShadowRoot.prototype 的 node-document 路由 setter——R365 三法则 + per-realm
         // registry 升级）。WPT create-element-realm-after-adoption 经
@@ -7553,6 +7558,11 @@
         } catch (_e112ip) {}
         return IframeDOMParser;
       })(),
+      // 刀176：HTMLDocument 转发——invalid-this-value-cross-realm operation 面
+      // `Object.create(frame.HTMLDocument.prototype)` 作 querySelector 接收者；
+      // 主域 HTMLDocument 独立接口对象（≠Document），帧域缺名即 Object.create
+      // (undefined) 旁路（spec 畸形路径非真断言面）。主 realm 镜像同源共享。
+      HTMLDocument: globalThis.HTMLDocument,
       CharacterData: globalThis.CharacterData,
       Event: globalThis.Event,
       DOMException: globalThis.DOMException,
@@ -23258,6 +23268,18 @@
           (_r && typeof _r === 'object' && 'location' in _r)) {
         throw new TypeError('Illegal invocation');
       }
+    }
+    // 刀176：Node 链接收者真平台对象身份臂（invalid-this-value-cross-realm
+    // operation addEventListener 面——Proxy(元素) 接收者经路由臂透明落到本
+    // generic 臂；create-operation-function step 2.1.2.1）。k176 注册表登记
+    // 放行；只对 Node 链收紧（AbortSignal/TextTrackList 侧表、window 集合、
+    // worker wctx——链上无 Node.prototype——零漂移）。三方法共用本路由臂。
+    // https://webidl.spec.whatwg.org/#dfn-create-operation-function
+    if (typeof globalThis.__zwK176StrictOk === 'function'
+        && globalThis.Node && globalThis.Node.prototype
+        && globalThis.Node.prototype.isPrototypeOf(_r)
+        && !globalThis.__zwK176StrictOk(_r)) {
+      throw new TypeError('Illegal invocation');
     }
     return _zwEtGenericFall;
   }
