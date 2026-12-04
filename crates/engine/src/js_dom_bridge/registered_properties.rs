@@ -2660,7 +2660,11 @@ fn interpolate_scalar(kind: TypeKind, from: &str, to: &str, t: f64, font_size_px
         TypeKind::TransformList | TypeKind::TransformFunction => {
             // k239：matrix_fallback=false——注册面维持既有离散语义（css-properties-
             // values-api-1 四子型连续轴外离散；异种升级不入此通道零回归）。
-            crate::animation::transform_interp::interpolate_transform_value(from, to, t, false)
+            // 刀 k265b：前缀垫齐——ADD 单 kf 面 implicit-from=U（arity N）与预合成
+            // 端点 U⊕T＝concat（arity M>N）长度失配，短列表函数族序列为长列表前缀
+            // 时补恒等函数后逐项 lerp（见 [`pad_prefix_transform_pair`]）。
+            let (f, v) = pad_prefix_transform_pair(from, to);
+            crate::animation::transform_interp::interpolate_transform_value(&f, &v, t, false)
         }
         // 引号串/ident/url()/image：离散插值（css-properties-values-api-1 §animation
         // 「either the value is interpolated or discrete」——四子型无连续轴）。
@@ -3123,6 +3127,71 @@ fn identity_transform_function(
     })
 }
 
+/// transform 函数族标签（前缀垫齐的逐位同族核：translate/scale/rotate/skew 四族；
+/// matrix/3D/perspective 无恒等垫齐形 → None＝前缀不成立）。
+fn transform_function_family(f: &zero_css_parser::values::TransformFunction) -> Option<&'static str> {
+    use zero_css_parser::values::TransformFunction as Tf;
+    Some(match f {
+        Tf::Translate(_, _)
+        | Tf::TranslateMixed(_, _, _, _)
+        | Tf::TranslateXMixed(_, _)
+        | Tf::TranslateYMixed(_, _)
+        | Tf::TranslateX(_)
+        | Tf::TranslateY(_) => "translate",
+        Tf::Scale(_, _) | Tf::ScaleX(_) | Tf::ScaleY(_) | Tf::ScaleZ(_) => "scale",
+        Tf::Rotate(_) | Tf::RotateZ(_) => "rotate",
+        Tf::Skew(_, _) => "skew",
+        _ => return None,
+    })
+}
+
+/// `--` transform-list 插值前缀垫齐（刀 k265b，css-transforms-1 §2
+/// interpolation-of-transforms 前缀规则）：ADD 单 kf 面 implicit-from=U（arity
+/// N）与预合成端点 U⊕T＝concat（arity M>N）长度失配——短列表函数族序列为长
+/// 列表前缀时，短列表按位补长列表剩余函数的恒等形后逐项 lerp（tl-single 单 kf
+/// ADD 期望 `translateX(100px) translateX(150px)` ＝ lerp([tx100,tx0],
+/// [tx100,tx300], .5) 锚定；tl-multi 同型）。型序列非前缀（replace 端点异型
+/// matrix 面）或含不可垫齐函数 → 原样返回，len 失配离散回落语义不变。
+/// <https://drafts.csswg.org/css-transforms-1/#interpolation-of-transforms>
+fn pad_prefix_transform_pair(from: &str, to: &str) -> (String, String) {
+    let (Some(fl), Some(tl)) = (parse_transform_list(from), parse_transform_list(to)) else {
+        return (from.to_string(), to.to_string());
+    };
+    if fl.len() == tl.len() || fl.is_empty() || tl.is_empty() {
+        return (from.to_string(), to.to_string());
+    }
+    let (short, long, short_is_from) = if fl.len() < tl.len() {
+        (&fl, &tl, true)
+    } else {
+        (&tl, &fl, false)
+    };
+    let prefix_ok = short
+        .iter()
+        .zip(long.iter())
+        .all(|(s, l)| transform_function_family(s) == transform_function_family(l));
+    if !prefix_ok {
+        return (from.to_string(), to.to_string());
+    }
+    let mut padded: Vec<zero_css_parser::values::TransformFunction> = short.clone();
+    for l in &long[short.len()..] {
+        match identity_transform_function(l) {
+            Some(id) => padded.push(id),
+            None => return (from.to_string(), to.to_string()),
+        }
+    }
+    if short_is_from {
+        (
+            super::computed_style::transform_to_css(&zero_css_parser::values::TransformValue::List(padded)),
+            to.to_string(),
+        )
+    } else {
+        (
+            from.to_string(),
+            super::computed_style::transform_to_css(&zero_css_parser::values::TransformValue::List(padded)),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3564,5 +3633,34 @@ mod tests {
         assert_eq!(parse_lp_mixed("calc(1em + 10%)", 16.0), Some((16.0, 10.0)));
         assert_eq!(parse_lp_mixed("200% + 50px", 16.0), None);
         assert_eq!(parse_lp_mixed("calc(100deg + 1px)", 16.0), None);
+    }
+
+    /// 刀 k265b 前缀垫齐：ADD 单 kf 面 implicit-from 与 concat 端点长度失配——
+    /// 短列表函数族序列为长列表前缀 → 短侧补恒等（tl-single 单 kf ADD 锚定）；
+    /// 异型非前缀（replace mismatch 矩阵面）与同长原样。
+    #[test]
+    fn test_k265b_pad_prefix_transform_pair() {
+        // 前缀：from=[tx100] ⊂ to=[tx100,tx300] → from 垫 tx0
+        let (f, v) = pad_prefix_transform_pair("translateX(100px)", "translateX(100px) translateX(300px)");
+        assert_eq!(f, "translateX(100px) translateX(0px)");
+        assert_eq!(v, "translateX(100px) translateX(300px)");
+        // 反向：to 侧短 → to 垫
+        let (f, v) = pad_prefix_transform_pair("translateX(100px) translateX(300px)", "translateX(100px)");
+        assert_eq!(f, "translateX(100px) translateX(300px)");
+        assert_eq!(v, "translateX(100px) translateX(0px)");
+        // tl-multi 形：[tx,sc] ⊂ [tx,sc,tx,sc] → 垫 [tx0,sc1]
+        let (f, _) = pad_prefix_transform_pair(
+            "translateX(100px) scale(2)",
+            "translateX(100px) scale(2) translateX(300px) scale(3)",
+        );
+        assert_eq!(f, "translateX(100px) scale(2) translateX(0px) scale(1)");
+        // 异型非前缀：[tx,sc] vs [rot] 原样（离散回落不变）
+        let (f, v) = pad_prefix_transform_pair("translateX(100px) scale(2)", "rotate(180deg)");
+        assert_eq!(f, "translateX(100px) scale(2)");
+        assert_eq!(v, "rotate(180deg)");
+        // 同长原样
+        let (f, v) = pad_prefix_transform_pair("translateX(1px)", "translateX(2px)");
+        assert_eq!(f, "translateX(1px)");
+        assert_eq!(v, "translateX(2px)");
     }
 }
