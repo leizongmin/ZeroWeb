@@ -620,17 +620,32 @@ fn substitute_embedded_var_at(
     visiting: &mut Vec<String>,
     cycle_hit: &mut Option<String>,
 ) -> Option<String> {
+    // k284 刀面指纹（EOF 隐式闭合 var() 替换）：bin 内 grep -a 可验（DCE 课：
+    // const 未引用不物化，#[used] static 才落产物）。
+    #[used]
+    #[allow(dead_code)]
+    static K284_VAR_EOF_IMPLICIT_CLOSE_FACE: [u8; 25] = *b"ZW-K284-VAR-EOFCLOSE-FACE";
+
     let mut result = String::new();
     let mut idx = 0;
     while let Some(start) = find_var_function(value, idx) {
         result.push_str(&value[idx..start]);
         let inner_start = start + 4;
-        let end = find_matching_paren(value, inner_start)?;
+        // k284：EOF 隐式闭合（css-syntax-3 §5.3.3 consume-a-function——input
+        // 耗尽即返回 function，未闭 function 隐式收束不构成错误）：配平失败＝
+        // var 值域延伸到值末尾照常替换（missing-closing-nested-fallback 判例
+        // 两级 fallback 消费；刀前 None → 整值 IACVT → 声明原文回写 →
+        // box-shadow 解析失败）。已配平路径字节恒等。
+        // <https://drafts.csswg.org/css-syntax-3/#consume-a-function>
+        let (end, next) = match find_matching_paren(value, inner_start) {
+            Some(close) => (close, close + 1),
+            None => (value.len(), value.len()),
+        };
         let inner = &value[inner_start..end];
         let (name, fallback) = split_var_name_fallback(inner);
         let replacement = resolve_var_reference_at(name, fallback, custom_properties, visiting, cycle_hit)?;
         result.push_str(&replacement);
-        idx = end + 1;
+        idx = next;
     }
     result.push_str(&value[idx..]);
     Some(result)
@@ -1856,6 +1871,33 @@ mod tests {
         let custom = HashMap::new();
         let result = resolve_var("var(--undefined)", &custom);
         assert_eq!(result, "var(--undefined)"); // 返回原值
+    }
+
+    #[test]
+    fn test_k284_missing_closing_implicit_close_eof() {
+        // k284：EOF 隐式闭合（css-syntax-3 §5.3.3 consume-a-function——input
+        // 耗尽即返回 function，未闭 function 隐式收束不构成错误）。
+        // missing-closing-nested-fallback 判例：`var(--a, … var(--b, rgb(1,
+        // 255, 148)` 尾部双开括号在 EOF 收束，两级 fallback 照常消费（刀前
+        // find_matching_paren None → 整值 IACVT → 声明原文回写 → box-shadow
+        // 解析失败 → none）。
+        // <https://drafts.csswg.org/css-syntax-3/#consume-a-function>
+        let empty = HashMap::new();
+        assert_eq!(
+            resolve_var(
+                "var(--token-62be83f1, 10px 10px 10px 10px rgb(245, 245, 245), \
+                 0px 0px 4px 2px var(--token-63fea906, rgb(1, 255, 148)",
+                &empty,
+            ),
+            "10px 10px 10px 10px rgb(245, 245, 245), 0px 0px 4px 2px rgb(1, 255, 148)",
+        );
+        // 值恰在 `var(` 截断：空实参名不成立且无 fallback → 引用
+        // guaranteed-invalid（IACVT 原值回写），EOF 空切片路径不 panic。
+        assert_eq!(resolve_var("10px var(", &empty), "10px var(");
+        // 已闭合 var 不受影响（既有语义回归锚）。
+        let mut props = HashMap::new();
+        props.insert("--ok".to_string(), "4px 4px".to_string());
+        assert_eq!(resolve_var("var(--ok) rgb(0, 0, 0)", &props), "4px 4px rgb(0, 0, 0)");
     }
 
     #[test]
