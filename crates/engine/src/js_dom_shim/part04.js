@@ -18599,26 +18599,43 @@
             moAttr = 'class';
           }
         } else if (p === 'style') {
-          // js-dom M4 R122：`el.style = cssText`（spec CSSStyleDeclaration cssText setter——
-          // 「set the cssText attribute」写 style 内容属性为串）。旧落 generic fallthrough 进
-          // expando → hasAttribute('style') 恒 false（WPT "Toggling element with inline style
-          // should make inline style disappear"：toggleAttribute('style') 应移除真属性返 false，
-          // 旧误当 absent 加属性返 true）。null → 空串（LegacyNullToEmptyString）。
-          var _styV = value === null ? '' : String(value);
-          if (handle) __zw_set_attr_handle(handle, 'style', _styV);
-          else __zw_set_attr(sel, 'style', _styV);
-          // R122：同步实例层（同 className——直写 host 的同步面）。
+          // 刀163b：[PutForwards=cssText] 规范转发——Get(O, 'style')（target own 覆盖
+          // 经 get trap 参与臂以 proxy 为 receiver 调用：WPT put-forwards own-getter/
+          // fake-target/throw/null 案全在此参与）→ 非 Object → TypeError →
+          // Set(target, 'cssText', v, throw=false)（Reflect.set：普通失败静默——cssText
+          // non-writable 案不抛；setter 异常传播——覆盖 setter 案）。终点＝style proxy
+          // cssText 臂（host 写+MO notify+CE sync 全语义，T49 parse/serialize 规范形）。
+          // 旧 R122 直写 setAttribute 无转发面（转发族 7F 全 F）。
+          // https://webidl.spec.whatwg.org/#PutForwards
+          var _pfT = _makeProxy(sel, handle).style;
+          if (!(_pfT && (typeof _pfT === 'object' || typeof _pfT === 'function'))) {
+            throw new TypeError("Failed to set the 'style' property on 'Element': the provided value is not of type 'CSSStyleDeclaration'.");
+          }
+          Reflect.set(_pfT, 'cssText', value);
+          return true;
+        } else if (p === 'relList') {
+          // 刀163b：[PutForwards=rel] 写侧转发——relList 赋值（a/area/form/link HTML ns
+          // + SVG a；R374 get 侧反射读对应写侧，表外元素落 expando 常规语义）。
+          // DOMString 反射 null → 'null'（title/lang/dir 臂同款约定）。
+          // https://webidl.spec.whatwg.org/#PutForwards
+          var _pfRlTag = '', _pfRlNs = 'http://www.w3.org/1999/xhtml';
           try {
-            var _st122L = _zwAttrInstances.get(key);
-            if (_st122L) {
-              var _st122Hit = false;
-              for (var _st122i = 0; _st122i < _st122L.length; _st122i++) {
-                if (_st122L[_st122i].qname === 'style') { _st122L[_st122i].value = _styV; _st122Hit = true; break; }
-              }
-              if (!_st122Hit) _zwAttrInstUpsert(key, 'style', null, null, 'style', _styV);
+            if (handle && typeof _nsHandles !== 'undefined' && _nsHandles[handle]) {
+              _pfRlTag = String(_nsHandles[handle].qualifiedName || '').toLowerCase();
+              var _pfRlC = _pfRlTag.indexOf(':');
+              if (_pfRlC >= 0) _pfRlTag = _pfRlTag.slice(_pfRlC + 1);
+              _pfRlNs = _nsHandles[handle].namespace == null ? '' : String(_nsHandles[handle].namespace);
+            } else {
+              _pfRlTag = String(_zwTagFast(sel, handle) || '').toLowerCase();
             }
-          } catch (_eSt122) {}
-          moAttr = 'style';
+          } catch (_ePfRt) {}
+          var _pfRlHit = _pfRlNs === 'http://www.w3.org/1999/xhtml'
+            ? (_pfRlTag === 'a' || _pfRlTag === 'area' || _pfRlTag === 'link' || _pfRlTag === 'form')
+            : (_pfRlNs === 'http://www.w3.org/2000/svg' && _pfRlTag === 'a');
+          if (_pfRlHit) {
+            _makeProxy(sel, handle).setAttribute('rel', value === null ? 'null' : String(value));
+            return true;
+          }
         } else if (p === 'id') {
           // spec [LegacyNullToEmptyString]：null → 空串（非 "null"）。
           var idv = value === null ? '' : String(value);

@@ -563,6 +563,168 @@ fn test_canvas_setlinedash_sequence_k162b() {
 }
 
 #[test]
+fn test_put_forwards_style_k163b() {
+    // 刀163b：[PutForwards=cssText] 规范转发（WebIDL #PutForwards——Get(O,'style') 经
+    // 普通 [[Get]]（own 覆盖参与）→ 非 Object TypeError → Set(target,'cssText',v,
+    // throw=false)。put-forwards.html face 1/3/4/6/7 案；face 2/5 待 runner 侧
+    // CSSStyleDeclaration 接口全局暴露（挂账）。
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
+        "<html><body><div id='d'></div></body></html>".to_string(),
+    ));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
+    let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+
+    sandbox
+        .execute(
+            r#"
+      globalThis.__pfDesc = 'unset'; globalThis.__pfGetterCalled = 'unset';
+      globalThis.__pfColor2 = 'unset'; globalThis.__pfFake = 'unset';
+      globalThis.__pfReal = 'unset'; globalThis.__pfThrowName = 'unset';
+      globalThis.__pfNullName = 'unset'; globalThis.__pfIdentity = 'unset';
+      globalThis.__pfCssNull = 'unset';
+      try {
+        var d = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'style');
+        globalThis.__pfDesc = d ? ((d.get ? 'get' : 'noget') + (d.set ? '+set' : '+noset')) : 'none';
+        // face 1：own getter 覆盖参与——赋值经转发 Get 命中覆盖 getter，值落目标。
+        var el = document.createElement('div');
+        var st = el.style;
+        var getterCalled = false;
+        Object.defineProperty(el, 'style', {
+          get: function () { getterCalled = true; return st; },
+          set: d ? d.set : undefined
+        });
+        el.style = 'color: red';
+        globalThis.__pfGetterCalled = String(getterCalled);
+        globalThis.__pfColor2 = String(st.color);
+      } catch (e) { globalThis.__pfGetterCalled = 'ERR ' + String(e); }
+      try {
+        // face 3：own getter 返 fake 目标——转发写入 fake，原 style 不动。
+        var el2 = document.createElement('div');
+        var st2 = el2.style;
+        var fake = { cssText: 'original' };
+        var d2 = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'style');
+        Object.defineProperty(el2, 'style', {
+          get: function () { return fake; },
+          set: d2 ? d2.set : undefined
+        });
+        el2.style = 'color: green';
+        globalThis.__pfFake = String(fake.cssText);
+        globalThis.__pfReal = String(st2.cssText);
+      } catch (e2) { globalThis.__pfFake = 'ERR ' + String(e2); }
+      try {
+        // face 4：own getter 抛 SyntaxError——转发 Get 异常传播。
+        var el3 = document.createElement('div');
+        var d3 = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'style');
+        Object.defineProperty(el3, 'style', {
+          get: function () { throw new SyntaxError(); },
+          set: d3 ? d3.set : undefined
+        });
+        try { el3.style = 'color: green'; globalThis.__pfThrowName = 'no-throw'; }
+        catch (e3) { globalThis.__pfThrowName = e3.name; }
+        // face 6：own getter 返 null——TypeError。
+        var el4 = document.createElement('div');
+        var d4 = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'style');
+        Object.defineProperty(el4, 'style', {
+          get: function () { return null; },
+          set: d4 ? d4.set : undefined
+        });
+        try { el4.style = 'color: green'; globalThis.__pfNullName = 'no-throw'; }
+        catch (e4) { globalThis.__pfNullName = e4.name; }
+        // face 7：own cssText data non-writable——Set(throw=false) 静默 + [SameObject]
+        // identity + cssText 读回原值 null。
+        var el5 = document.createElement('div');
+        var st5 = el5.style;
+        Object.defineProperty(el5.style, 'cssText', { value: null, writable: false });
+        el5.style = 'color: green';
+        globalThis.__pfIdentity = String(el5.style === st5);
+        globalThis.__pfCssNull = String(el5.style.cssText);
+      } catch (e5) { globalThis.__pfIdentity = 'ERR ' + String(e5); }
+"#,
+        )
+        .unwrap();
+    assert_eq!(sandbox.execute("globalThis.__pfDesc").unwrap().value, "get+set", "原型 style accessor get+set 在位");
+    assert_eq!(sandbox.execute("globalThis.__pfGetterCalled").unwrap().value, "true", "face 1：own getter 覆盖被转发 Get 调用");
+    assert_eq!(sandbox.execute("globalThis.__pfColor2").unwrap().value, "red", "face 1：转发后目标 style 解析 color");
+    assert_eq!(sandbox.execute("globalThis.__pfFake").unwrap().value, "color: green", "face 3：fake 目标经转发更新");
+    assert_eq!(sandbox.execute("globalThis.__pfReal").unwrap().value, "", "face 3：原 style 值不被触碰");
+    assert_eq!(sandbox.execute("globalThis.__pfThrowName").unwrap().value, "SyntaxError", "face 4：own getter 异常传播");
+    assert_eq!(sandbox.execute("globalThis.__pfNullName").unwrap().value, "TypeError", "face 6：非 Object 返回 TypeError");
+    assert_eq!(sandbox.execute("globalThis.__pfIdentity").unwrap().value, "true", "face 7：[SameObject] identity");
+    assert_eq!(sandbox.execute("globalThis.__pfCssNull").unwrap().value, "null", "face 7：Set(throw=false) 静默且 own data 读回 null");
+}
+
+#[test]
+fn test_put_forwards_rel_list_k163b() {
+    // 刀163b：[PutForwards=rel] 写侧转发——a/area/form/link relList 赋值反射到 rel
+    // 内容属性（put-forwards.html B 族四案；get 侧 R374 反射读对应写侧）。
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
+        "<html><body><div id='d'></div></body></html>".to_string(),
+    ));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
+    let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+
+    sandbox
+        .execute(
+            r#"
+      globalThis.__pfRelInst = 'unset'; globalThis.__pfA = 'unset';
+      globalThis.__pfAClear = 'unset'; globalThis.__pfArea = 'unset';
+      globalThis.__pfForm = 'unset'; globalThis.__pfLink = 'unset';
+      globalThis.__pfDiv = 'unset';
+      try {
+        var a = document.createElement('a');
+        globalThis.__pfRelInst = String(a.relList instanceof DOMTokenList);
+        a.relList = 'noreferrer';
+        globalThis.__pfA = String(a.getAttribute('rel'));
+        a.relList = '';
+        globalThis.__pfAClear = String(a.getAttribute('rel'));
+        var area = document.createElement('area');
+        area.relList = 'noreferrer';
+        globalThis.__pfArea = String(area.getAttribute('rel'));
+        var f = document.createElement('form');
+        f.relList = 'noreferrer';
+        globalThis.__pfForm = String(f.getAttribute('rel'));
+        var l = document.createElement('link');
+        l.relList = 'stylesheet';
+        globalThis.__pfLink = String(l.getAttribute('rel'));
+        var dv = document.createElement('div');
+        dv.relList = 'x';
+        globalThis.__pfDiv = String(dv.getAttribute('rel'));
+      } catch (e) { globalThis.__pfA = 'ERR ' + String(e); }
+"#,
+        )
+        .unwrap();
+    assert_eq!(sandbox.execute("globalThis.__pfRelInst").unwrap().value, "true", "relList instanceof DOMTokenList");
+    assert_eq!(sandbox.execute("globalThis.__pfA").unwrap().value, "noreferrer", "a.relList 转发反射到 rel");
+    assert_eq!(sandbox.execute("globalThis.__pfAClear").unwrap().value, "", "清空反射（空串属性在位）");
+    assert_eq!(sandbox.execute("globalThis.__pfArea").unwrap().value, "noreferrer", "area.relList 转发");
+    assert_eq!(sandbox.execute("globalThis.__pfForm").unwrap().value, "noreferrer", "form.relList 转发");
+    assert_eq!(sandbox.execute("globalThis.__pfLink").unwrap().value, "stylesheet", "link.relList 转发");
+    assert_eq!(sandbox.execute("globalThis.__pfDiv").unwrap().value, "null", "表外元素不转发（div.relList 落 expando）");
+}
+
+#[test]
 fn test_canvas_path2d_r3306() {
     // R3306：Path2D（spec CanvasPath）——`new Path2D()` 可复用路径对象 + `ctx.fill(path)`/stroke(path)/clip(path)
     // 参数形式。此前 Path2D JS 构造器全缺，ctx.fill/stroke/clip 仅无参当前路径形式 → 路径库（chart.js/D3/SVG）

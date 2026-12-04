@@ -1717,7 +1717,16 @@
         },
         set: function (v) {
           if (typeof this.setAttribute !== 'function') return;
-          this.setAttribute('style', v == null ? '' : String(v));
+          // 刀163b：[PutForwards=cssText] 规范转发——Get(O, 'style')（own 覆盖经普通
+          // [[Get]] 参与）→ 非 Object → TypeError → Set(target, 'cssText', v,
+          // throw=false)（Reflect.set：普通失败静默、setter 异常传播——WPT
+          // put-forwards 七案）。旧直写 setAttribute('style') 无转发面。
+          // https://webidl.spec.whatwg.org/#PutForwards
+          var _pfT = this.style;
+          if (!(_pfT && (typeof _pfT === 'object' || typeof _pfT === 'function'))) {
+            throw new TypeError("Failed to set the 'style' property on 'Element': the provided value is not of type 'CSSStyleDeclaration'.");
+          }
+          Reflect.set(_pfT, 'cssText', v);
         },
       });
     } catch (_eHpStyle) {}
@@ -29790,6 +29799,10 @@
       has: function (_t, p) { return _zwStyleHas(p, propNames); },
       get: function (_t, p) {
         var ps = String(p);
+        // 刀163b：target own data 参与读（同 _styleProxy 臂——face 7 own data 读回）。
+        var _pfOwnG3 = null;
+        try { _pfOwnG3 = Object.getOwnPropertyDescriptor(_t, p); } catch (_ePfG3) { _pfOwnG3 = null; }
+        if (_pfOwnG3 && !('get' in _pfOwnG3 || 'set' in _pfOwnG3)) return _pfOwnG3.value;
         if (ps === 'cssText') return readRaw();
         if (ps === 'length') return propNames().length;
         if (ps === 'getPropertyValue') return function (name) { return readProp(name); };
@@ -29819,6 +29832,10 @@
       },
       set: function (_t, p, v) {
         var ps = String(p);
+        // 刀163b：target own 覆盖参与（同 _styleProxy 臂——Set(throw=false) 面）。
+        var _pfOwnS2 = null;
+        try { _pfOwnS2 = Object.getOwnPropertyDescriptor(_t, p); } catch (_ePfS2) { _pfOwnS2 = null; }
+        if (_pfOwnS2) return Reflect.set(_t, p, v);
         if (ps === 'cssText') {
           node.setAttribute('style', v == null ? '' : String(v));
           return true;
@@ -39025,6 +39042,11 @@ return e;
   }
 
   function _styleProxy(sel, handle) {
+    // 刀163b：[SameObject] per-element 缓存（part01 `_styleProxyCache` 声明）——每次
+    // 访问返同一 CSSStyleDeclaration（WPT put-forwards `assert_equals(element.style,
+    // element_style)` identity 断言；classList R19 同形）。
+    var _pfKey = _elKey(sel, handle);
+    if (_styleProxyCache[_pfKey]) return _styleProxyCache[_pfKey];
     var readRaw = function() {
       // R3194：sel 走 latest-wins（`__zw_get_style_lw` replay pending style mutation），闭合 sync set→read
       // stale（R3193 已知限制①）。R3199：handle 走 `__zw_get_style_lw_handle`（正序 replay SetStyleOnHandle/
@@ -39277,10 +39299,20 @@ return e;
         .map(function(s) { var c = s.indexOf(':'); return (c < 0 ? s : s.slice(0, c)).trim(); })
         .filter(Boolean);
     };
-    return new Proxy({}, {
+    var _pfStProxy = new Proxy({}, {
       has: function(_t, p) { return _zwStyleHas(p, propNames); },
       get: function(_t, p) {
         var ps = String(p);
+        // 刀163b：target own data 参与读（WPT put-forwards「setter returns false」案
+        // ——own cssText data property（value:null, writable:false）读回原值 null，
+        // 不落声明块读路径；accessor 覆盖暂不参与（face 2/5 待 CSSStyleDeclaration
+        // 接口全局暴露后接）。defineProperty 经默认 trap 落 target。
+        var _pfOwnG2 = null;
+        try { _pfOwnG2 = Object.getOwnPropertyDescriptor(_t, p); } catch (_ePfG2) { _pfOwnG2 = null; }
+        if (_pfOwnG2 && !('get' in _pfOwnG2 || 'set' in _pfOwnG2)) {
+          _zwNoMemoMark();
+          return _pfOwnG2.value;
+        }
         if (ps === 'cssText') return readRaw();
         if (ps === 'length') return propNames().length;
         if (ps === 'getPropertyValue') return function(name) { return readProp(name); };
@@ -39386,6 +39418,13 @@ return e;
       },
       set: function(_t, p, v) {
         var ps = String(p);
+        // 刀163b：target own 覆盖参与（WPT put-forwards target 覆盖案）——own data
+        // non-writable 静默拒绝（Set(…, throw=false) 面，face 7「Does not throw」）、
+        // writable 直写；accessor 覆盖委托 target 普通语义（Reflect.set，setter 异常
+        // 传播）。无 own 覆盖 → 下方声明块写臂零漂移。
+        var _pfOwnS = null;
+        try { _pfOwnS = Object.getOwnPropertyDescriptor(_t, p); } catch (_ePfS) { _pfOwnS = null; }
+        if (_pfOwnS) return Reflect.set(_t, p, v);
         if (ps === 'cssText') {
           // T49：整体写经声明块解析 + T48 归一 + 规范序列化（_parseDeclarations/
           // _zwSerializeDecls，与规则样式 cssText 写同一对管线，s249/T48 同源）——Blink
@@ -39417,6 +39456,9 @@ return e;
         return true;
       }
     });
+    // 刀163b：[SameObject] 缓存存档（R19 classList 同形——同元素 get 恒同一对象）。
+    _styleProxyCache[_pfKey] = _pfStProxy;
+    return _pfStProxy;
   }
 
   // M2-S6（navigation-compat，2026-10-10）：A/AREA 锚激活默认动作共享 helper——click()
@@ -41956,6 +41998,16 @@ return e;
           return _zwTaLiveText(handle);
         }
         if (prop === 'style') {
+          // 刀163b：target own 'style' 覆盖参与（WPT put-forwards——defineProperty 落
+          // proxy target；accessor getter 以 proxy 为 receiver 调用，data 直返）。
+          // 动态覆盖面禁 memo。无 own 覆盖 → _styleProxy 原路径（[SameObject] 缓存）。
+          var _pfOwnG = null;
+          try { _pfOwnG = Object.getOwnPropertyDescriptor(_t, 'style'); } catch (_ePfG) { _pfOwnG = null; }
+          if (_pfOwnG) {
+            _zwNoMemoMark();
+            if (_pfOwnG.get) return _pfOwnG.get.call(_makeProxy(sel, handle));
+            return _pfOwnG.value;
+          }
           return _styleProxy(sel, handle);
         }
         if (prop === 'classList') return _classListProxy(sel, handle);

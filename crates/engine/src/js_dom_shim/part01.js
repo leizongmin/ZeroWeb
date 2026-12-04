@@ -5742,6 +5742,12 @@
   // 旧实现每次 `_classListProxy` 新建 Proxy → identity 不等（classList assignment no-op 后再读得新对象）。
   // 经 `_clsProxyCache[key]` 缓存，同元素 get 始终返同一 proxy（与 `_proxyCache` 元素代理缓存同模式）。
   var _clsProxyCache = {};
+  // 刀163b：CSSStyleDeclaration（style）per-element 缓存——spec `style` IDL 属性
+  // [SameObject]（https://html.spec.whatwg.org/multipage/dom.html#dom-element-style，
+  // WebIDL §es-attributes SameObject 注记），WPT put-forwards
+  // `assert_equals(element.style, element_style)` 要求 identity 相等；classList R19
+  // 同模式（`_styleProxy` 每次 new Proxy → identity 不等）。
+  var _styleProxyCache = {};
   // ── 浏览器运行时桩（定时器、navigator、location 等）──
   var _timerId = 1;
   // queueMicrotask——调度 microtask（高频：每个异步库 / polyfill / 框架都用）。本 V8 embed 未暴露
