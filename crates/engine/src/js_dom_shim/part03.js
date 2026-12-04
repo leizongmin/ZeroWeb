@@ -13125,6 +13125,14 @@
     // `matches(':popover-open')` false 钉面）。
     // https://html.spec.whatwg.org/multipage/popover.html#the-popover-open-pseudo-class
     if (String(sel) === ':popover-open') return false;
+    // 刀180（wptfyi-html）：`:popover-closed` M-world 同轴臂——plain 元素不可进 trap
+    // 域 `_zwTopLayer`（R3071 状态机）→ 恒非 showing；命中条件只剩 popover 元素判定
+    //（enumerate 反射同源：属性缺省 null → 非 popover 元素不命中；任一现值均为
+    // popover 元素，spec `concept-popover` 装订）。
+    // https://html.spec.whatwg.org/multipage/popover.html#the-popover-open-pseudo-class
+    if (String(sel) === ':popover-closed') {
+      try { return this.getAttribute('popover') !== null; } catch (_e180mc) { return false; }
+    }
     if (typeof __zw_selector_valid === 'function' && __zw_selector_valid(String(sel)) !== '1') {
       throw new (globalThis.DOMException || Error)(
         "'" + String(sel) + "' is not a valid selector.", 'SyntaxError');

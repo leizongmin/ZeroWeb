@@ -7044,6 +7044,14 @@
             if (q === ':popover-open') {
               return !!_zwTopLayer[key] && _zwReadPopover(sel, handle) !== null && _zwIsConnected(sel, handle);
             }
+            // 刀180（wptfyi-html）：`:popover-closed` 同轴补臂——popover 元素（带 popover
+            // 属性）非 showing 即命中（spec 同页 :popover-closed 定义；showing = top-layer
+            // 成员，R5233 谓词取反）。matches(':popover-closed') 断言面（popover-attribute
+            // 谱系 assert_false(popover.matches(':popover-open')) 的补集形态）。
+            // https://html.spec.whatwg.org/multipage/popover.html#the-popover-open-pseudo-class
+            if (q === ':popover-closed') {
+              return _zwReadPopover(sel, handle) !== null && !_zwTopLayer[key];
+            }
             // 刀174（wptfyi-html）：`:heading` / `:heading(N)` 纯伪类——heading level
             // 判定（HTML PR #11086 headingoffset/headingreset 与 selectors 集成，
             // https://github.com/whatwg/html/pull/11086）。host 选择器引擎无该伪类
@@ -14935,6 +14943,32 @@
           return function(q) {
             // R158：非法选择器守卫（同 querySelector 分支）。
             if (globalThis._zwQueryGuard) globalThis._zwQueryGuard(q, arguments.length);
+            // 刀180（wptfyi-html）：`:popover-open`/`:popover-closed` **裸伪类** qSA 特判——
+            // host 选择器引擎静态面无 popover 运行时态（dom parse 刀180 起接纳为合法、
+            // 静态零命中），qSA(':popover-open') 原生路径恒空集（且刀180 前直接
+            // SyntaxError：light-dismiss-event-ordering 22F 红因）。裸形以 `[popover]`
+            // 超集查询＋R5233 同谓词过滤（复用元素自身 matches 通道——(key,sel,handle)
+            // 语境自持，showing 判定与 R5233 单点同源）；复合/组合器形（语料仅 7 处）
+            // 不特判，落 host 合法解析零命中语义；handle-based（detached）无 host
+            // 通道，维持保守空集。
+            // https://html.spec.whatwg.org/multipage/popover.html#the-popover-open-pseudo-class
+            if ((q === ':popover-open' || q === ':popover-closed') && sel
+                && typeof __zw_query_all_sub === 'function') {
+              var _k180sup = null;
+              try { _k180sup = __zw_query_all_sub(sel, '[popover]'); } catch (_e180q) { _k180sup = null; }
+              if (_k180sup !== null && _k180sup !== undefined) {
+                var _k180list = String(_k180sup).split('|').filter(Boolean);
+                var _k180out = [];
+                for (var _k180i = 0; _k180i < _k180list.length; _k180i++) {
+                  var _k180el = null;
+                  try { _k180el = _zwQueryWrapIdentity(_k180list[_k180i]); } catch (_e180w) { _k180el = null; }
+                  if (!_k180el) continue;
+                  try { if (_k180el.matches(String(q))) _k180out.push(_k180el); } catch (_e180m) {}
+                }
+                return _zwMakeCollection(_k180out, false);
+              }
+              // 超集查询失败（回调缺席/异常）→ 落原生路径（空集语义）。
+            }
             if (sel && typeof __zw_query_all_sub === 'function') {
               // R309（js-dom M4）：**pending-fused 子树查询**——同步 turn 内 innerHTML
               // 替换 / appendChild 等 mutation 经 host 异步 apply，快照查询对「刚写入

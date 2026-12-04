@@ -8633,6 +8633,31 @@
         } catch (_e) {}
         return _zwMakeCollection(out, false);
       }
+      // 刀180（wptfyi-html）：`:popover-open`/`:popover-closed` 裸伪类查询特判——
+      // host 选择器引擎静态面无 popover 运行时态（dom parse 刀180 起接纳为合法、
+      // 静态零命中），document qSA 裸形原生路径恒空集（且刀180 前直接 SyntaxError：
+      // light-dismiss-event-ordering 22F 红因）。R57 :invalid/:valid 同款超集枚举：
+      // `[popover]` 全量＋元素自身 matches 通道过滤（trap 世界 R5233/刀180 臂同
+      // 谓词——(key,sel,handle) 语境自持）。复合/组合器形（语料仅 7 处）不特判，
+      // 落 host 合法解析零命中语义。
+      // https://html.spec.whatwg.org/multipage/popover.html#the-popover-open-pseudo-class
+      if (q === ':popover-open' || q === ':popover-closed') {
+        var _k180out = [];
+        try {
+          var _k180sup = (typeof __zw_query_all === 'function')
+            ? String(__zw_query_all('[popover]') || '') : '';
+          var _k180seen = {};
+          var _k180list = _k180sup.split('|').filter(Boolean);
+          for (var _k180i = 0; _k180i < _k180list.length; _k180i++) {
+            var _k180el = _zwQueryWrapIdentity(_k180list[_k180i]);
+            var _k180sk = (_k180el && (_k180el.__zwSelector || _k180el.__zwHandle)) || ('h' + _k180i);
+            if (_k180seen[_k180sk]) continue;
+            _k180seen[_k180sk] = 1;
+            try { if (_k180el && _k180el.matches(q)) _k180out.push(_k180el); } catch (_e180m) {}
+          }
+        } catch (_e180q) {}
+        return _zwMakeCollection(_k180out, false);
+      }
       // 刀121b：SIH stale 过滤分派门（document.querySelector 主命中点注记）。
       var all = (globalThis.__zwSihLocalView === true
         && typeof __zw_query_all_sih === 'function')

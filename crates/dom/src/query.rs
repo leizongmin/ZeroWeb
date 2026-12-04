@@ -222,6 +222,15 @@ pub enum PseudoClass {
     /// 不可知 → 静态永不匹配（镜像 [`PseudoClass::Visited`]）。识别此伪类使复合选择器如
     /// `dialog:not(:modal)` 不再被当无效，与 CSS matcher 一致。
     Modal,
+    /// `:popover-open`/`:popover-closed`——popover 显示/隐藏态（HTML §6.12.2
+    /// https://html.spec.whatwg.org/multipage/popover.html#the-popover-open-pseudo-class）。
+    /// showing 态由 JS `showPopover()`/`hidePopover()` 激活（top-layer 成员资格），静态解析的
+    /// DOM 不可知 → 静态永不匹配（镜像 [`PseudoClass::Fullscreen`]/[`PseudoClass::Modal`]）。
+    /// 识别目的：`querySelectorAll(':popover-open')` 等裸/复合查询不再抛 SyntaxError
+    ///（light-dismiss-event-ordering 22F 红因），复合形落合法解析零命中语义；真实匹配在
+    /// engine shim JS 特判臂（R5233 matches + 刀180 qSA 裸形特判，运行时态不进静态引擎）。
+    PopoverOpen,
+    PopoverClosed,
     /// `:focus`——当前获得焦点的元素（CSS Selectors L3 §6.6.2 / DOM §3.3 Focus）。焦点为运行时
     /// 状态（engine JS 桥 `.focus()`/`.blur()` 注入 `Document`，`set_focus_element`），DOM 静态
     /// 解析不可知 → `querySelector` 恒不匹配（镜像 [`PseudoClass::Visited`]/[`PseudoClass::Fullscreen`]）。
@@ -599,6 +608,10 @@ impl SimpleSelector {
             // `:fullscreen`/`:modal`——运行时 top-layer 状态（JS requestFullscreen/showModal），
             // 静态解析的 DOM 不可知 → 永不匹配（matches_full=false，非延后——line 1604 早返）。
             PseudoClass::Fullscreen | PseudoClass::Modal => false,
+            // `:popover-open`/`:popover-closed`——运行时 top-layer 显示态（JS showPopover/
+            // hidePopover），静态不可知 → 永不匹配（同 :fullscreen/:modal；真实匹配在
+            // engine shim JS 特判臂 R5233/刀180）。
+            PseudoClass::PopoverOpen | PseudoClass::PopoverClosed => false,
             // `:focus`/`:focus-visible`/`:focus-within`——运行时焦点状态（JS .focus()/用户交互），
             // 静态解析的 DOM 不可知（matches_full=false，非延后——延后会在 `:not(:focus)` 等否定
             // 嵌套里把「延后 true」泄漏成真匹配，同 :target/:valid 家族的两阶段模型局限）。
@@ -1994,6 +2007,13 @@ fn parse_pseudo(name: &str, args: Option<&str>) -> Option<PseudoClass> {
         // 识别目的：使 `dialog:not(:modal)` 等复合选择器不被当无效（静默返空），与 CSS matcher 一致。
         "fullscreen" => Some(PseudoClass::Fullscreen),
         "modal" => Some(PseudoClass::Modal),
+        // `:popover-open`/`:popover-closed`——popover 显示/隐藏态（HTML §6.12.2），
+        // 运行时 top-layer 状态（JS showPopover/hidePopover 激活），静态解析不可知 →
+        // 识别为合法伪类但静态永不匹配（镜像 :fullscreen/:modal）。识别目的：使
+        // `querySelectorAll(':popover-open')` 不再抛 SyntaxError（light-dismiss
+        // event-ordering 22F 红因），真实匹配在 engine shim JS 特判臂。
+        "popover-open" => Some(PseudoClass::PopoverOpen),
+        "popover-closed" => Some(PseudoClass::PopoverClosed),
         // `:open`/`:closed`——dialog/details open 属性态（CSS Selectors L4
         // #open-state）。纯元素属性求值（matches_full 内直评）；select picker 态
         // 静态近似恒 false，见 PseudoClass::Open 注记。
