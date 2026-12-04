@@ -945,20 +945,43 @@ fn apply_inner(
     // (child[i].ml, child[i+1].mr)——oracle 页 `.vrl-ltr #a2 {margin-right:-600}`
     // 组合 Σ 模型给 a2 右缘 0、正确值 600（a1 左缘 100 − (a1.ml 100 + a2.mr
     // −600) 求和）。零水平 margin 页两式数学恒等，既绿页零位移预期。
-    // 基点 layout.content_width（Σ）：auto 容器 width 重写后 Σ 右缘 = 新 content
-    // 右缘；definite 容器经既有 R5464 dx 整组锚 b.content_width 右缘（组内间距
-    // 不变语义保持）。offset 按 outer 系存（border_left − ml，下游 +ml 回加）。
-    // FIXME(css-writing-modes-3 margin collapsing)：相邻块轴 margin 折叠未建模，
-    // 沿用 R4429 求和口径（pos+neg 异号对求和恰等于折叠值；同号双正对残留，
-    // oracle 有驱动案再收）。
-    if std::env::var("ZW_VRL_PAIR").as_deref() != Ok("0") && b.writing_mode == WritingModeValue::VerticalRl {
-        let mut cursor = layout.content_width;
+    // 基点 collapsed_extent（R4429 折叠 Σ，vrl）：auto 容器 width 重写后折叠 Σ
+    // 右缘 = 新 content 右缘；definite 容器经既有 R5464 dx 整组锚 b.content_width
+    // 右缘（组内间距不变语义保持）。offset 按 outer 系存（border_left − ml，下游
+    // +ml 回加）。
+    // R4429（CSS2 §8.3.1 相邻块轴 sibling margin 折叠，2026-12-05 chrome oracle
+    // /tmp/zw-oracle4429/ 分型定谳）：collapsed extent = Σ outer − Σ 相邻对重叠
+    //（overlap = ml_i + mr_{i+1} − 折叠值；折叠 = 双正 max/双负 min/异号和，
+    // [`collapse_two_margins`]——旧求和口径对异号对恰等，双正/双负残留）。边
+    // margin（首子 mr、末子 ml）不入对（chrome 69 案 5/30/6/20/8 逐位）；viv 与
+    // orthog 同律（viv-twin 69/34/8 恒等）。vlr 镜像对 = (mr_i, ml_{i+1}) 维持
+    // Σ 求和（restack 无臂，FIXME 有驱动案再收）；root 层链同债（多子 html 域）。
+    let vrl_pair = std::env::var("ZW_VRL_PAIR").as_deref() != Ok("0") && b.writing_mode == WritingModeValue::VerticalRl;
+    let mut collapsed_extent = layout.content_width;
+    if vrl_pair {
+        for pair in block_indices.windows(2) {
+            let (l, r) = (&b.children[pair[0]], &b.children[pair[1]]);
+            collapsed_extent -= l.margin_left + r.margin_right
+                - crate::margin_collapse::collapse_two_margins(l.margin_left, r.margin_right);
+        }
+    }
+    let mut group_right = layout.content_width;
+    if vrl_pair {
+        let mut cursor = collapsed_extent;
+        let mut prev_ml = 0.0_f32;
         for (k, &i) in block_indices.iter().enumerate() {
             let c = &b.children[i];
+            if k > 0 {
+                // 相邻 outer 盒重叠 = 求和口径超出折叠值部分，整盒右移回填。
+                cursor +=
+                    prev_ml + c.margin_right - crate::margin_collapse::collapse_two_margins(prev_ml, c.margin_right);
+            }
+            prev_ml = c.margin_left;
             cursor -= c.margin_right;
             layout.child_offsets[k].0 = cursor - c.width - c.margin_left;
             cursor -= c.width + c.margin_left;
         }
+        group_right = collapsed_extent;
     }
 
     // VRL-STACK 臂 2（kill-switch `ZW_VRL_XY_ALIGN=0`）：交叉轴 y——vertical 子
@@ -1004,7 +1027,8 @@ fn apply_inner(
             .and_then(|id| styles.get(&id))
             .is_some_and(|s| !matches!(s.width, LengthValue::Auto))
     {
-        let dx = b.content_width - layout.content_width;
+        // R4429：组右缘随折叠链（group_right；ZW_VRL_PAIR=0 兜底 Σ 链）。
+        let dx = b.content_width - group_right;
         if dx.abs() > 0.5 {
             for off in &mut layout.child_offsets {
                 off.0 += dx;
@@ -1050,10 +1074,16 @@ fn apply_inner(
             .and_then(|id| styles.get(&id))
             .is_some_and(|s| !matches!(s.width, LengthValue::Auto));
     let frame_w = b.border_left + b.border_right + b.padding_left + b.padding_right;
-    let new_width = layout.content_width + frame_w;
+    // R4429：vrl 宽随折叠链（collapsed_extent；vlr/ZW_VRL_PAIR=0 维持 Σ）。
+    let block_axis_extent = if vrl_pair {
+        collapsed_extent
+    } else {
+        layout.content_width
+    };
+    let new_width = block_axis_extent + frame_w;
     if !width_definite_keep && (new_width - b.width).abs() > 0.5 {
         b.width = new_width;
-        b.content_width = layout.content_width.max(0.0);
+        b.content_width = block_axis_extent.max(0.0);
         // R4459：float 盒宽度被 restack 改写后，step 5 float 定位用的旧宽已失效
         //（slr-047：定位宽 20 → x=772，Σ 新宽 840 → 内容几乎全出视口）——记入
         // 改写集，供 fix_vertical_float_intrinsic 重锚浮动缘。
@@ -2412,19 +2442,34 @@ fn orthog_reverse_extent_child(
             // R5467 缺陷 2¹⁵（css-writing-modes-3 §7.1 × CSS2 §10.3.3 块轴 margin-box
             // Σ，2026-12-05 chrome oracle 分型定谳 /tmp/zw-oracle215/）：同域容器物理
             // 宽（块轴）无测量臂——单块 ml-only ZW 30 应 40、ma 40 应 50、双块 69 案
-            // junk 直通。真值 = Σ 流内子 margin-box（w+ml+mr；58/69 双块案 Σ 口径）。
-            // vrl 从右缘 restack（R4429 求和口径 :958-960 同式；相邻块轴 margin 折叠
-            // max 未建模——69 案 d1.x 3px 偏＝折叠吸收，同 :951 FIXME 债不新增）；
+            // junk 直通。真值 = Σ 流内子 margin-box（w+ml+mr；58 双块案 Σ 口径）；
+            // vrl 相邻对折叠（R4429 CSS2 §8.3.1，chrome oracle /tmp/zw-oracle4429/
+            // 69 案 5/30/max(6,3)/20/8 = 69 逐位；apply_inner ZW_VRL_PAIR 同链）。
             // vlr restack 无 oracle 驱动挂账（宽写回 Σ 与方向无关照写，2¹⁰ extent
             // 无 wm 门先例）。门 = width Auto + !has_size()（inline-size 只抑行内轴
             // 不入宽门）；min/max-width Px 钳同口径；kill-switch 同入口门。
             if matches!(s.width, LengthValue::Auto) && !s.contain.has_size() {
-                let block_axis: f32 = c
+                let inflow: Vec<usize> = c
                     .children
                     .iter()
-                    .filter(|ch| !(ch.is_absolute || ch.is_fixed || !matches!(ch.float, FloatValue::None)))
-                    .map(|ch| ch.width + ch.margin_left + ch.margin_right)
+                    .enumerate()
+                    .filter(|(_, ch)| !(ch.is_absolute || ch.is_fixed || !matches!(ch.float, FloatValue::None)))
+                    .map(|(i, _)| i)
+                    .collect();
+                let mut block_axis: f32 = inflow
+                    .iter()
+                    .map(|&i| {
+                        let ch = &c.children[i];
+                        ch.width + ch.margin_left + ch.margin_right
+                    })
                     .sum();
+                if c.writing_mode == WritingModeValue::VerticalRl {
+                    for pair in inflow.windows(2) {
+                        let (l, r) = (&c.children[pair[0]], &c.children[pair[1]]);
+                        block_axis -= l.margin_left + r.margin_right
+                            - crate::margin_collapse::collapse_two_margins(l.margin_left, r.margin_right);
+                    }
+                }
                 if block_axis.is_finite() && block_axis > 0.5 {
                     let frame_h = c.border_left + c.border_right + c.padding_left + c.padding_right;
                     let (min_w, max_w) = match (&s.min_width, &s.max_width) {
@@ -2440,14 +2485,18 @@ fn orthog_reverse_extent_child(
                         c.content_width = block_axis;
                     }
                     // vrl 块流起始 = content 右缘，restack 到 margin-box 列位（子 y
-                    // 不动——taffy 行内轴位置终局可信，2¹⁰ extent 案同判）。
+                    // 不动——taffy 行内轴位置终局可信，2¹⁰ extent 案同判）；相邻对
+                    // 吃折叠重叠（R4429，同 apply_inner ZW_VRL_PAIR 链）。
                     if width_changed && c.writing_mode == WritingModeValue::VerticalRl && c.content_width > 0.5 {
                         let mut cursor = c.content_width;
-                        for ch in c
-                            .children
-                            .iter_mut()
-                            .filter(|ch| !(ch.is_absolute || ch.is_fixed || !matches!(ch.float, FloatValue::None)))
-                        {
+                        for (k, &i) in inflow.iter().enumerate() {
+                            if k > 0 {
+                                let prev_ml = c.children[inflow[k - 1]].margin_left;
+                                let cur_mr = c.children[i].margin_right;
+                                cursor +=
+                                    prev_ml + cur_mr - crate::margin_collapse::collapse_two_margins(prev_ml, cur_mr);
+                            }
+                            let ch = &mut c.children[i];
                             cursor -= ch.margin_right;
                             ch.x = cursor - ch.width;
                             cursor -= ch.width + ch.margin_left;
