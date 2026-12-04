@@ -30,6 +30,10 @@ V8 底座探针（resizable/growable 属性真值＋`maxByteLength`＋sab.js WAM
 - **bin md5 三点**：BEFORE=MID=AFTER `df06596c`（englib 前/后、webidl 后、dom 后四点恒零漂移＝工作树字节判读）。
 - fmt RC=0；拼接 shim node --check 过（34 chunks）。
 
+## 换基说明（推送域）
+
+push 前 rebase 并入上游 fix(layout-engine) `c0d0c55d6`（竖排块 trailing margin，改动面全在 `crates/layout-engine/`：vertical_block_flow＋两测试文件）——与刀183 域（`crates/engine/src/js_dom_shim/`＋js_dom_bridge_tests）**零相交**，rebase 无冲突。推送组合（HEAD cdf5e562c）的 shim/bridge 源码字节与判读域恒等（patch 域不相交的结构保证），判读绑定不依赖 bin 整体 md5（layout-engine 传入会漂但不在判读面），无需重跑腿——区别于 k182 换基复验（上游同为 fix(engine) 同 crate 才需字节复验）。
+
 ## census
 
 本刀 **+2**（webidl）。实测轨 fold 挂账顺延：k173 基 91,424 起，k176 ~133＋k177 +3＋k178 +12＋k179 +11＋k180 +8＋k181 +3＋k182 +2＋本刀 +2 并轨，下轮电池轮实测收账；DC-3 结论维持 s10k161 九腿判定。
