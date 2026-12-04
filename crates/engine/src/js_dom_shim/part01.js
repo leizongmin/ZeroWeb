@@ -4881,7 +4881,17 @@
     var _objMn = '';
     try { _objMn = handle ? __zw_get_attr_handle(handle, 'name') : (sel ? __zw_get_attr(sel, 'name') : ''); } catch (_eObjMn2) {}
     try { entry.win.name = String(_objMn || ''); } catch (_eObjMnw) {}
-    try { entry.win.location = _zwObjectLocation(entry, objKey, sel, handle); } catch (_eObjLocS) {}
+    // 刀175（wptfyi-dom）：location 安装改 defineProperty 数据属性直落——帧工厂
+    // location accessor 化后赋值形落 setter 走导航（String(location 对象) →
+    // '[object Object]' href 重载＝重物化内容 Blank、load 多派、href 读面漂移，
+    // englib s403-s406 5F 实证）；数据属性替换＝旧字面量语义（object win location
+    // 读面按 entry.doc._zwURL 现读，与帧 accessor 分立）。w/e/c 全真＝字面量同款。
+    try {
+      Object.defineProperty(entry.win, 'location', {
+        value: _zwObjectLocation(entry, objKey, sel, handle),
+        writable: true, enumerable: true, configurable: true,
+      });
+    } catch (_eObjLocS) {}
     if (String(_objMn || '') && typeof _zwNADefineNA === 'function') {
       var _objNaCur;
       try { _objNaCur = globalThis[_objMn]; } catch (_eObjNaR) { _objNaCur = undefined; }

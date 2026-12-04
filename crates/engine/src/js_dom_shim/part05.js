@@ -7900,27 +7900,191 @@
     win.clearTimeout = function (handle356) {
       if (typeof globalThis.clearTimeout === 'function') globalThis.clearTimeout(handle356);
     };
+    // 刀175（wptfyi-dom）：帧操作品牌门（create-operation-function step 2.1.2.1
+    // invalid this → TypeError；主窗 k174 同款 _zwK174WinRecv——帧 win 经工厂尾
+    // WeakSet 注册放行，sloppy 装箱 nullish → 主 globalThis 与主窗口径一致）。
+    // setTimeout/clearTimeout 帧包装不设门（主窗 k174 只门 setInterval/clearTimeout/
+    // btoa，clearInterval 未门——本处只对测试面 clearInterval/setInterval 对称设门，
+    // 不扩主窗残留面）。global-object-implicit-this-value-cross-realm
+    // operation-throws 面靶：other.clearInterval.call(notWindow, 0) → throw。
     win.setInterval = function (fn356i, delay356i) {
+      _zwK174WinRecv(this);
       if (typeof globalThis.setInterval !== 'function') return null;
       return globalThis.setInterval(fn356i, delay356i);
     };
     win.clearInterval = function (handle356i) {
+      _zwK174WinRecv(this);
       if (typeof globalThis.clearInterval === 'function') globalThis.clearInterval(handle356i);
     };
-    win.window = win;
-    win.self = win;
+    // 刀175（wptfyi-dom）：frame win [Global] 成员 accessor 化＋品牌门＋per-frame
+    // implicit-this（webidl global-object-implicit-this-value-cross-realm 5F 面）。
+    // WebIDL attribute-getter step 1.1.2.1 / attribute-setter step 4.5.1 /
+    // create-operation-function step 2.1.2.1：不兼容 this → TypeError；null/
+    // undefined this → 函数关联 realm 的全局＝本帧 win。与主窗 k174 门的关键分叉：
+    // sloppy 函数 this 装箱落主 realm globalThis，帧 accessor 以 "use strict"
+    // 保住 nullish this 原形再闭包路由到 win（spec implicit-this per-realm 对应
+    // 形；getter-null/setter-null/operation-null 三面依赖）。门集合复用 k174
+    // _zwK174WinSet（工厂尾注册本 win；显式 t === win 臂覆盖工厂期）。TypeError
+    // 为转发本体（R187）→ assert_throws_js(other.TypeError) 全等成立。
+    // [Replaceable]（self/parent）setter 在归一 receiver 上建数据属性
+    //（attribute-setter Replaceable 臂）；location setter ＝ location-object
+    // 赋值 → 导航（fragment-only 变更走同文档 hash 路径不重载——setter-null 面
+    // self/name 持久性前提）。
+    // https://webidl.spec.whatwg.org/#dfn-attribute-getter
+    // https://webidl.spec.whatwg.org/#dfn-attribute-setter
+    // https://webidl.spec.whatwg.org/#dfn-create-operation-function
+    var _zwK175Recv = function (t) {
+      if (t === undefined || t === null) return win;
+      if (t === win || t === globalThis ||
+          (t !== null && (typeof t === 'object' || typeof t === 'function') &&
+            _zwK174WinSet.has(t))) return t;
+      throw new TypeError('Illegal invocation');
+    };
+    var _k175Hist = win.history;
+    var _k175Parent = win.parent;
+    var _k175Loc = win.location;
+    var _k175Status = '';
+    var _k175On = {};
+    var _k175NameDesc = Object.getOwnPropertyDescriptor(win, 'name');
+    delete win.window; delete win.self;
+    delete win.history; delete win.parent; delete win.location; delete win.name;
+    Object.defineProperty(win, 'window', {
+      enumerable: true, configurable: true,
+      get: function () { 'use strict'; _zwK175Recv(this); return win; },
+      // readonly 属性：赋值静默忽略（非 configurable accessor 的 sloppy 赋值形）
+      set: function (_v) { 'use strict'; _zwK175Recv(this); }
+    });
+    Object.defineProperty(win, 'self', {
+      enumerable: true, configurable: true,
+      get: function () { 'use strict'; var _r = _zwK175Recv(this); return _r === win ? win : _r; },
+      set: function (v) {
+        'use strict';
+        var _r = _zwK175Recv(this);
+        Object.defineProperty(_r, 'self',
+          { value: v, writable: true, enumerable: true, configurable: true });
+      }
+    });
+    Object.defineProperty(win, 'history', {
+      enumerable: true, configurable: true,
+      get: function () { 'use strict'; _zwK175Recv(this); return _k175Hist; },
+      set: function (_v) { 'use strict'; _zwK175Recv(this); } // readonly
+    });
+    Object.defineProperty(win, 'parent', {
+      enumerable: true, configurable: true,
+      get: function () { 'use strict'; _zwK175Recv(this); return _k175Parent; },
+      set: function (v) {
+        'use strict';
+        var _r = _zwK175Recv(this);
+        Object.defineProperty(_r, 'parent',
+          { value: v, writable: true, enumerable: true, configurable: true });
+      }
+    });
+    Object.defineProperty(win, 'location', {
+      enumerable: true, configurable: true,
+      get: function () { 'use strict'; _zwK175Recv(this); return _k175Loc; },
+      set: function (v) {
+        'use strict';
+        _zwK175Recv(this);
+        var _cur = _k175Loc && _k175Loc.href ? String(_k175Loc.href) : 'about:blank';
+        var _next = iframeResolveHistoryUrl(v);
+        try {
+          if (typeof globalThis.URL === 'function') {
+            var _uCur = new globalThis.URL(_cur), _uNext = new globalThis.URL(_next);
+            if (_uCur.origin === _uNext.origin && _uCur.pathname === _uNext.pathname &&
+                _uCur.search === _uNext.search) {
+              _k175Loc.hash = _uNext.hash; // fragment-only → 同文档片段导航（M3-S2 hash 写侧）
+              return;
+            }
+          }
+        } catch (_eK175lu) {}
+        _k175Loc.href = v; // 跨文档 → 子发起导航（M3 href 写侧）
+      }
+    });
+    // screen：realm 单例转发主窗（同 realm 单实例，T66 face；readonly）
+    Object.defineProperty(win, 'screen', {
+      enumerable: true, configurable: true,
+      get: function () { 'use strict'; _zwK175Recv(this); return globalThis.screen; },
+      set: function (_v) { 'use strict'; _zwK175Recv(this); }
+    });
+    Object.defineProperty(win, 'status', {
+      enumerable: true, configurable: true,
+      get: function () { 'use strict'; _zwK175Recv(this); return _k175Status; },
+      set: function (v) { 'use strict'; _zwK175Recv(this); _k175Status = String(v); }
+    });
+    // window.name：getter 保持原形（忽略 this——getter-null 面.call(null)/裸调用
+    // 读闭包 bc 名）；setter 前置门后委托原闭包体（旧名 backing 清理语义不变）。
+    if (_k175NameDesc && typeof _k175NameDesc.set === 'function') {
+      var _k175NameSet0 = _k175NameDesc.set;
+      Object.defineProperty(win, 'name', {
+        enumerable: true, configurable: true,
+        get: _k175NameDesc.get,
+        set: function (v) { 'use strict'; _zwK175Recv(this); _k175NameSet0.call(win, v); }
+      });
+    }
+    // R5520 升级真 focusing steps：window focus → browsing context 容器（iframe 元素）
+    // 落主 document activeElement 锚（_zwMElFocused，R114 detached 臂同槽——part06
+    // getter 直读）。operation-null 面 document.activeElement.contentWindow ===
+    // other 消费。焦点事件序（blur/focusout/focus 派发）headless 不派（主窗
+    // globalThis.focus 同口径）；嵌套帧容器锚定仅扫本帧 proxy 反链，孙帧 FIXME。
+    win.focus = function () { 'use strict';
+      _zwK175Recv(this);
+      var _el = null;
+      try { _el = _proxyCache[frameKey] || null; } catch (_eK175pe) { _el = null; }
+      try {
+        if (_el && _el.contentWindow === win &&
+            (typeof _el.isConnected !== 'boolean' || _el.isConnected)) {
+          globalThis._zwMElFocused = _el;
+        }
+      } catch (_eK175f) {}
+    };
+    win.blur = function () { 'use strict'; _zwK175Recv(this); };
+    // 帧 onX accessor 家族（主窗 R2932/k174 同装置；per-frame 表——dispatchEvent
+    // 既有 win['on'+type] 直读自动收编）。onmessage/onpopstate 保留字面量数据槽
+    //（navigation-compat M3-S6 with-scope 预置面：裸赋值须落既有槽）。
+    [
+      'afterprint', 'beforeprint', 'beforeunload', 'hashchange', 'languagechange', 'messageerror',
+      'offline', 'online', 'pagehide', 'pageshow', 'rejectionhandled', 'storage', 'unhandledrejection',
+      'unload', 'load', 'error', 'resize', 'scroll',
+      'click', 'dblclick', 'auxclick', 'contextmenu', 'mousedown', 'mouseup', 'mousemove', 'mouseover', 'mouseout',
+      'mouseenter', 'mouseleave', 'pointerdown', 'pointerup', 'pointermove', 'pointerover', 'pointerout',
+      'pointerenter', 'pointerleave', 'pointercancel', 'gotpointercapture', 'lostpointercapture',
+      'keydown', 'keyup', 'input', 'beforeinput', 'change', 'submit', 'reset', 'invalid', 'select',
+      'wheel', 'drag', 'dragstart', 'dragend', 'dragenter', 'dragleave', 'dragover', 'drop',
+      'copy', 'cut', 'paste', 'abort', 'canplay', 'canplaythrough', 'durationchange', 'emptied', 'ended',
+      'loadeddata', 'loadedmetadata', 'loadstart', 'pause', 'play', 'playing', 'progress', 'ratechange',
+      'seeked', 'seeking', 'stalled', 'suspend', 'timeupdate', 'volumechange', 'waiting', 'toggle',
+      'animationstart', 'animationend', 'animationiteration', 'animationcancel',
+      'transitionstart', 'transitionend', 'transitionrun', 'transitioncancel',
+      'afterscriptexecute', 'beforescriptexecute', 'securitypolicyviolation', 'slotchange',
+      'beforematch', 'beforetoggle', 'cancel', 'close', 'command', 'contextlost',
+      'contextrestored', 'cuechange', 'formdata', 'keypress', 'scrollend',
+      'pagereveal', 'pageswap',
+    ].forEach(function (type) {
+      Object.defineProperty(win, 'on' + type, {
+        configurable: true, enumerable: true,
+        get: function () { 'use strict'; _zwK175Recv(this); return _k175On[type] || null; },
+        set: function (fn) { 'use strict'; _zwK175Recv(this); _k175On[type] = typeof fn === 'function' ? fn : null; }
+      });
+    });
+    // 刀175：帧 ET 方法品牌门（帧自有闭包实现此前忽略 this——Proxy(frame win)
+    // receiver 往返经 _zwEtRoute own 快速臂直落闭包体成静默 no-op；派生对象同。
+    // sloppy 装箱使 call(null)/裸调用 this=globalThis 放行——operation-null 面
+    // addEventListener/dispatchEvent 的 nullish 形保持注册/派发语义）。
     win.addEventListener = function (type, fn) {
+      _zwK175Recv(this);
       if (typeof type !== 'string' || typeof fn !== 'function') return;
       var key = String(type);
       (win._et_listeners[key] || (win._et_listeners[key] = [])).push(fn);
     };
     win.removeEventListener = function (type, fn) {
+      _zwK175Recv(this);
       var key = String(type);
       var list = win._et_listeners[key];
       if (!list) return;
       win._et_listeners[key] = list.filter(function (listener) { return listener !== fn; });
     };
     win.dispatchEvent = function (event) {
+      _zwK175Recv(this);
       if (!event || !event.type) throw new TypeError('Invalid event');
       var previousEvent = globalThis.event;
       _zwEvSetM(event, 'target', win);
@@ -23073,14 +23237,21 @@
     // window 形不兼容接收者（Proxy(globalThis) receiver 往返、Object.create(globalThis)
     // 派生对象）不得静默落 _et_listeners 本体（WebIDL create-operation-function
     // step 2.1.2.1 invalid this → TypeError；global-object-implicit-this-value
-    // operation-throws 面）。真 ET 实例与 frame win 恒带构造期 _et_listeners 槽
-    //（part05 factory 7913 同名槽）→ 放行；window 集合成员（_zwK174WinSet）放行
-    // （cross-realm 预留）。窗形判别＝globalThis 原型链派生（isPrototypeOf）或
-    // window 属性转发读（'location' in——Proxy(globalThis) 的 [[Has]] 转发命中）。
-    // 注意 throw 界限收窄：侧表 ET 实现（TextTrackList/TextTrackCue 经
-    // _zwEnsureEventTarget 的 _cueListeners 表、k122/k123 路由 Proxy 包裹接收者，
-    // englib m3xxi/m3xii 钉测面）无 _et_listeners 槽但恒为既有静默 sentinel 路径
-    // ——零回退保持；WPT operation-throws 仅要求 window 派生/往返形 throw。
+    // operation-throws 面）。window 集合成员（_zwK174WinSet：主窗 identity 臂＋
+    // frame win 工厂尾注册）放行。窗形判别＝globalThis 原型链派生（isPrototypeOf）
+    // 或 window 属性转发读（'location' in——Proxy(globalThis) 的 [[Has]] 转发命中）。
+    // 「无 _et_listeners 槽」前置保留（刀175 初版曾去除又恢复）：worker 作用域
+    // wctx 链 DedicatedWorkerGlobalScope.prototype → WorkerGlobalScope.prototype
+    // → EventTarget.prototype（k149 setPrototypeOf 接线）继承 ET 三方法且恒带
+    // 构造期槽＋自有 location——无前置门对 wctx.addEventListener 等恒 throw＝
+    // worker 语料全簇翻红（englib 20F 实证：消息回路 Illegal invocation）。
+    // cross-realm 帧 ET 门（operation-throws 面 Proxy(frame win)/派生对象接收者）
+    // 由帧工厂自有闭包门承担（刀175 addEventListener/removeEventListener/
+    // dispatchEvent 体门——Proxy get 转发帧自有门 fn ≠ 本原型方法落 own 快速臂
+    // → 体门 throw，不经本臂）。侧表 ET 实现（TextTrackList/
+    // TextTrackCue 经 _zwEnsureEventTarget 的 _cueListeners 表、k122/k123 路由
+    // Proxy 包裹接收者，englib m3xxi/m3xii 钉测面）无槽或非窗形
+    // → 仍走既有静默 sentinel 路径零回退。
     // https://webidl.spec.whatwg.org/#dfn-create-operation-function
     if (_r._et_listeners === undefined && !_zwK174WinOk(_r)) {
       if (globalThis.isPrototypeOf(_r) ||

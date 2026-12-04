@@ -633,3 +633,6 @@ include!("js_dom_bridge_tests/part218_k165b_xpath_proto_ops_pins.rs");
 // [PutForwards] 写侧（面注释见文件头）。
 include!("js_dom_bridge_tests/part219_k173_setter_argument_pins.rs");
 include!("js_dom_bridge_tests/part220_k174_implicit_this_pins.rs");
+// 刀175（wptfyi-dom，2026-12-04）：frame win [Global] 成员品牌门＋per-frame
+// implicit-this 常驻钉（面注释见文件头）。
+include!("js_dom_bridge_tests/part221_k175_frame_realm_pins.rs");
