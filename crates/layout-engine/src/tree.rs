@@ -142,6 +142,13 @@ pub(crate) fn quirks_pct_height_enabled() -> bool {
     *ON.get_or_init(|| std::env::var("ZW_QUIRK_PCT_HEIGHT").as_deref() != Ok("0"))
 }
 
+/// R5467 缺陷 2¹²：正交链交换帧 % 尺寸轴映射预解析开关（进程级单读，R5346 同款——
+/// per-node env::var 违 bench 热路径预算教训，R5108）。消费点 build_subtree 交换前。
+pub(crate) fn orthog_pct_axis_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("ZW_ORTHO_PCT_AXIS").as_deref() != Ok("0"))
+}
+
 /// R5346：quirks 模式百分比高的解析基准——自 `start` 的父链向上找最近「可解析确定
 /// 高」祖先：height 定值（Px/Em…）→ 即基准；height 百分比 → 对其父链递归同规则解析
 /// 再按比乘；auto/关键字 → 跳过继续向上（quirks height quirk：auto 高 CB 不阻断百分
@@ -4576,6 +4583,40 @@ fn build_subtree(
     // 和字符旋转由 paint 层的 GlyphPrimitive.rotation 字段控制。
     let is_vertical = parent_writing_mode.is_vertical_block_flow();
     if is_vertical {
+        // R5467 缺陷 2¹²（css-sizing-3 §5.2.2 + css-writing-modes-3 §7.3 正交链）：
+        // 交换帧 % 尺寸解析基址错位——taffy 把子 % 对父 taffy 槽可用空间解析，而
+        // 竖排容器的 taffy 槽是交换帧 junk（探针 2026-12-04：img height:50% 竖排
+        // auto p → 400＝50%×ICB 宽 800；definite CB 200 也不对父行内轴）。按轴映射
+        // 预解析：物理高（竖排行内轴）% 对 CB 行内尺寸（父 CSS height Px 定值）、
+        // 物理宽（竖排块轴）% 对 CB 块尺寸（父 CSS width Px 定值）；indefinite →
+        // 0（% 对 auto 高解析 auto，css-sizing §5.2.2——replaced 无固有/attr 信号
+        // → 用值 0，chrome oracle img 40×0；taffy auto 路径实测塌向可用空间 800
+        // 非 0，故直写 0。attr 不参与：CSS height 存在时 attr presentational hint
+        // 已被覆盖，img height=30 + height:50% oracle 亦 40×0。min/max % 钳 FIXME）。
+        // kill-switch `ZW_ORTHO_PCT_AXIS=0`（进程级单读，orthog_pct_axis_enabled）。
+        if orthog_pct_axis_enabled()
+            && let Some(ps) = doc.parent_node(dom_id).and_then(|p| styles.get(&p))
+        {
+            // Dimension 是 CompactLength 新类型（tag+value，% 为 [0,1] 分数）；
+            // calc() 值 tag 不同、此处不解析（FIXME）。
+            if taffy_style.size.height.tag() == taffy::style::CompactLength::PERCENT_TAG {
+                let frac = taffy_style.size.height.value();
+                taffy_style.size.height = match ps.height {
+                    LengthValue::Px(v) if v.is_finite() && v > 0.0 => taffy::style::Dimension::length(frac * v as f32),
+                    // indefinite → auto → replaced 无固有/attr 信号 → 用值 0；
+                    // taffy auto 在交换帧塌向可用空间（探针实测 800 非 0），
+                    // 故直写 0。非 replaced 的内容高语义 FIXME。
+                    _ => taffy::style::Dimension::length(0.0),
+                };
+            }
+            if taffy_style.size.width.tag() == taffy::style::CompactLength::PERCENT_TAG {
+                let frac = taffy_style.size.width.value();
+                taffy_style.size.width = match ps.width {
+                    LengthValue::Px(v) if v.is_finite() && v > 0.0 => taffy::style::Dimension::length(frac * v as f32),
+                    _ => taffy::style::Dimension::length(0.0),
+                };
+            }
+        }
         crate::converter::apply_vertical_writing_mode(&mut taffy_style);
     }
 
