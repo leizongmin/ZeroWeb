@@ -10380,7 +10380,17 @@
     // 数据属性）；页面持有的 proxy A 不携带该 own 键，R315 重挂翻转面零变化。
     if (child.__zwHandle && _proxyCache['@' + child.__zwHandle]
         && _proxyCache['@' + child.__zwHandle] !== child
-        && !Object.prototype.hasOwnProperty.call(child, 'addEventListener')) {
+        && !Object.prototype.hasOwnProperty.call(child, 'addEventListener')
+        // 刀170（wptfyi-html）：standalone canvas plain wrapper 同族禁翻——s393
+        // 不变量「翻转目标须是 shim proxy」的第二个家族。canvas 工厂产物是委托壳
+        //（刀106 own appendChild/click/gBCR + 刀170 own remove/popover 三方法——
+        // 各委托体内 `_makeProxy(null, h)` 再入），无 own addEventListener 故旧探针
+        // 不命中：一旦翻转入缓存，委托 `_makeProxy` 取回壳自身 → 自环 RangeError
+        //（防御性排除——下方 R4005 复活同不变量的实挂通道，k170v8 插桩实证本页
+        // 形 flip=0；但 append→re-append 未经理 purge 的序列翻转臂可达）。`_zwHandleCreateTag`
+        // 创建印精确圈定该家族（proxy 侧无此印），翻转跳过后委托恒取回 trap proxy 全实现。
+        && !(globalThis._zwHandleCreateTag
+             && globalThis._zwHandleCreateTag[child.__zwHandle] === 'canvas')) {
       _proxyCache['@' + child.__zwHandle] = child;
     }
     var arr = _handleChildren[parentHandle] || (_handleChildren[parentHandle] = []);
@@ -12883,6 +12893,50 @@
           get: function () { return _makeProxy(null, el.__zwHandle).childNodes; },
         });
       } catch (_eM3Cc180) {}
+      // 刀170（wptfyi-html）：DOM 集成成员补桥（上方 click/gBCR 委托同款）——
+      // standalone canvas 曾缺 getClientRects/offset 家族/popover 三方法/matches/
+      // remove/ownerDocument：popover-attribute-all-elements canvas 案
+      // 「el.getClientRects is not a function」×2＋showPopover 误落 part16 M-world
+      // 原型面（ownerDocument undefined → not fully active InvalidStateError）×10。
+      // 委托同 handle trap 代理共享实现（R3071 状态机/_zwPvHiddenByState 门/
+      // 刀169 per-call 几何门全继承——零重实现零漂移；_makeProxy per-key 缓存，
+      // 委托读形 O(1) 查表）。
+      el.remove = function () { return _makeProxy(null, el.__zwHandle).remove(); };
+      el.matches = function (s) { return _makeProxy(null, el.__zwHandle).matches(s); };
+      el.getClientRects = function () { return _makeProxy(null, el.__zwHandle).getClientRects(); };
+      el.showPopover = function (options) { return _makeProxy(null, el.__zwHandle).showPopover(options); };
+      el.hidePopover = function () { return _makeProxy(null, el.__zwHandle).hidePopover(); };
+      el.togglePopover = function (options) { return _makeProxy(null, el.__zwHandle).togglePopover(options); };
+      try {
+        Object.defineProperty(el, 'ownerDocument', {
+          configurable: true, enumerable: true,
+          get: function () { return _makeProxy(null, el.__zwHandle).ownerDocument; },
+        });
+        Object.defineProperty(el, 'offsetWidth', {
+          configurable: true, enumerable: true,
+          get: function () { return _makeProxy(null, el.__zwHandle).offsetWidth; },
+        });
+        Object.defineProperty(el, 'offsetHeight', {
+          configurable: true, enumerable: true,
+          get: function () { return _makeProxy(null, el.__zwHandle).offsetHeight; },
+        });
+        Object.defineProperty(el, 'clientWidth', {
+          configurable: true, enumerable: true,
+          get: function () { return _makeProxy(null, el.__zwHandle).clientWidth; },
+        });
+        Object.defineProperty(el, 'clientHeight', {
+          configurable: true, enumerable: true,
+          get: function () { return _makeProxy(null, el.__zwHandle).clientHeight; },
+        });
+        Object.defineProperty(el, 'offsetTop', {
+          configurable: true, enumerable: true,
+          get: function () { return _makeProxy(null, el.__zwHandle).offsetTop; },
+        });
+        Object.defineProperty(el, 'offsetLeft', {
+          configurable: true, enumerable: true,
+          get: function () { return _makeProxy(null, el.__zwHandle).offsetLeft; },
+        });
+      } catch (_eM3Cv170) {}
     }
     return el;
   }
@@ -18385,7 +18439,19 @@
           // 口径不变；仍持有时 `_makeProxy` miss 恢复原对象，identity 断修复）。
           if (typeof WeakRef === 'function' && typeof _zwProxyWeakResurrect !== 'undefined'
               && _zwProxyWeakResurrect && typeof _zwProxyWeakResurrect.set === 'function') {
-            try { _zwProxyWeakResurrect.set('@' + _rv.__zwHandle, new WeakRef(_rv)); } catch (_e4005wr) {}
+            try {
+              // 刀170（wptfyi-html）：复活对象优先取**规范 proxy**（此刻仍在缓存——
+              // 下一行才删）——remFlat 成员是树记账对象，handle 元素家族两者恒同
+              // 一（零变化），standalone canvas 家族（_recordHandleChild 推入的是
+              // 页面 plain wrapper——刀106/刀170 委托壳）则不同：stash plain 壳后
+              // 二次 remove 的 `_makeProxy` 缓存 miss 经 R4005 把壳复活为规范对象，
+              // 委托体内 `_makeProxy(null, h)` 取回壳自身 → remove 自环 RangeError
+              //（cleanup 内抛出打断 harness——popover-attribute-all-elements canvas
+              // dir/wm 案页挂死根因；s393「_makeProxy 契约恒返 proxy」同一不变量，
+              // 入缓存通道一为 R315 翻转、一为本表复活）。
+              var _r4005obj = _proxyCache['@' + _rv.__zwHandle] || _rv;
+              _zwProxyWeakResurrect.set('@' + _rv.__zwHandle, new WeakRef(_r4005obj));
+            } catch (_e4005wr) {}
           }
           // R52：消零节点的 proxy/expando 缓存清理（强引用泄漏 → V8 堆涨）。**仅清不参与子树
           // 遍历的表**——`_handleChildren`/`_zwNodeParent` 保留（invalidate 后的 CE 断连传播
