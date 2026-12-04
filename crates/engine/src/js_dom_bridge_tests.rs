@@ -669,3 +669,6 @@ include!("js_dom_bridge_tests/part231_k183_allow_resizable_pins.rs");
 // 刀184（wptfyi-dom，2026-12-05）：interface prototype object constructor own 遮蔽——
 // constructor-set-receiver 子测②根因面＋原型直设保形/live/delete 重放常驻钉（面注释见文件头）。
 include!("js_dom_bridge_tests/part232_k184_ctor_set_receiver_pins.rs");
+// 刀185（wptfyi-dom，2026-12-05）：Blob.prototype own size accessor 缺位——
+// builtin-function-properties 子测③根因面＋枚举序/实例遮蔽/File 链重放常驻钉（面注释见文件头）。
+include!("js_dom_bridge_tests/part233_k185_blob_proto_size_pins.rs");

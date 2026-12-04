@@ -5231,6 +5231,39 @@
   // class string '[object Blob]'（assert_class_string / String(blob) 断言面）——挂在
   // prototype 字面量赋值之后，避免被整体替换。
   Object.defineProperty(globalThis.Blob.prototype, Symbol.toStringTag, { value: 'Blob', configurable: true });
+  // k185（wptfyi-dom 2026-12-05）：Blob.prototype own `size` accessor——WebIDL readonly
+  // attribute 在 interface prototype object 上为 accessor property（get 为 function，
+  // enumerable/configurable: true，https://webidl.spec.whatwg.org/#es-attributes），
+  // 实例构造时 own 数据属性 `size` 遮蔽之。prototype 字面量此前只有方法，原型 accessor
+  // 形判据（WPT webidl/ecmascript-binding/builtin-function-properties.any.js 子测③
+  // assert_own_property(Blob.prototype, "size")）炸 missing。getter 体宽容：实例 own
+  // 遮蔽后不触发；无 own 时按底层 `_parts` 槽累加（`Object.create(Blob.prototype)` 等
+  // 裸链面返 0，不引入 strict brand check 行为迁移）。普通函数 ownKeys ["length","name"]
+  // 序天然满足子测③枚举判据（slice 方法序同引擎已证）。`type` 同 face 同构缺位——
+  // 无现判据收益，留待 fileapi 判据扩展时同形补全。
+  // FIXME(fileapi): Blob.prototype.type accessor 与本面同构，待 fileapi idlharness 判据。
+  Object.defineProperty(globalThis.Blob.prototype, 'size', {
+    get: function () {
+      // 累加逻辑内联、不走 `Blob._partSize`——标识符解析落 globalThis.Blob，克隆
+      // 分支「interface deleted from the global」场景（delete globalThis.Blob 后
+      // structuredClone 重建）getter 须无全局依赖可用（part61 m3 钉面）。逻辑同
+      // _partSize：string→UTF-8 长；AB/视图→byteLength；Blob→size（沿原型链读本
+      // accessor）；余 0。
+      var ps = this && this._parts;
+      if (!ps) return 0;
+      var s = 0;
+      for (var i = 0; i < ps.length; i++) {
+        var p = ps[i];
+        if (p == null) continue;
+        if (typeof p === 'string') s += _zw_utf8_encode(p).length;
+        else if (p.byteLength != null) s += p.byteLength | 0;
+        else if (p.size != null) s += p.size | 0;
+      }
+      return s;
+    },
+    configurable: true,
+    enumerable: true
+  });
   // workers-compat M3：Blob 构造器装载期快照——克隆分支据此判定/重建（battery
   // 「interface deleted from the global must still deserialize」在克隆期间
   // `delete globalThis.Blob`——global 查找失效而快照跨删除稳定；spec 反序列化走
