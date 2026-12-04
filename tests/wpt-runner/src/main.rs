@@ -895,7 +895,7 @@ fn cmd_testharness_constraints(options: &CliOptions, filter: Option<&str>) {
         }
     }
     if failed || cases.is_empty() {
-        std::process::exit(1);
+        exit_on_failed_or_empty(&cases);
     }
 }
 
@@ -931,7 +931,7 @@ fn cmd_testharness_html(options: &CliOptions, filter: Option<&str>) {
         }
     }
     if failed || cases.is_empty() {
-        std::process::exit(1);
+        exit_on_failed_or_empty(&cases);
     }
 }
 
@@ -967,7 +967,7 @@ fn cmd_testharness_canvas(options: &CliOptions, filter: Option<&str>) {
         }
     }
     if failed || cases.is_empty() {
-        std::process::exit(1);
+        exit_on_failed_or_empty(&cases);
     }
 }
 
@@ -1009,7 +1009,7 @@ fn cmd_testharness_canvas_worker(options: &CliOptions, filter: Option<&str>) {
         }
     }
     if failed || cases.is_empty() {
-        std::process::exit(1);
+        exit_on_failed_or_empty(&cases);
     }
 }
 
@@ -1052,7 +1052,7 @@ fn cmd_testharness_media(options: &CliOptions, filter: Option<&str>) {
         }
     }
     if failed || cases.is_empty() {
-        std::process::exit(1);
+        exit_on_failed_or_empty(&cases);
     }
 }
 
@@ -1092,7 +1092,7 @@ fn cmd_testharness_webaudio(options: &CliOptions, filter: Option<&str>) {
         }
     }
     if failed || cases.is_empty() {
-        std::process::exit(1);
+        exit_on_failed_or_empty(&cases);
     }
 }
 
@@ -1128,7 +1128,7 @@ fn cmd_testharness_dom(options: &CliOptions, filter: Option<&str>) {
         }
     }
     if failed || cases.is_empty() {
-        std::process::exit(1);
+        exit_on_failed_or_empty(&cases);
     }
 }
 
@@ -1172,7 +1172,7 @@ fn cmd_testharness_selection(options: &CliOptions, filter: Option<&str>) {
         }
     }
     if failed || cases.is_empty() {
-        std::process::exit(1);
+        exit_on_failed_or_empty(&cases);
     }
 }
 
@@ -1216,7 +1216,7 @@ fn cmd_testharness_keyboard(options: &CliOptions, filter: Option<&str>) {
         }
     }
     if failed || cases.is_empty() {
-        std::process::exit(1);
+        exit_on_failed_or_empty(&cases);
     }
 }
 
@@ -1262,7 +1262,7 @@ fn cmd_testharness_uievents(options: &CliOptions, filter: Option<&str>) {
         }
     }
     if failed || cases.is_empty() {
-        std::process::exit(1);
+        exit_on_failed_or_empty(&cases);
     }
 }
 
@@ -1307,7 +1307,7 @@ fn cmd_testharness_touch_events(options: &CliOptions, filter: Option<&str>) {
         }
     }
     if failed || cases.is_empty() {
-        std::process::exit(1);
+        exit_on_failed_or_empty(&cases);
     }
 }
 
@@ -1343,7 +1343,7 @@ fn cmd_testharness_indexeddb(options: &CliOptions, filter: Option<&str>) {
         }
     }
     if failed || cases.is_empty() {
-        std::process::exit(1);
+        exit_on_failed_or_empty(&cases);
     }
 }
 
@@ -1379,7 +1379,7 @@ fn cmd_testharness_cache_storage(options: &CliOptions, filter: Option<&str>) {
         }
     }
     if failed || cases.is_empty() {
-        std::process::exit(1);
+        exit_on_failed_or_empty(&cases);
     }
 }
 
@@ -1415,7 +1415,7 @@ fn cmd_testharness_fs(options: &CliOptions, filter: Option<&str>) {
         }
     }
     if failed || cases.is_empty() {
-        std::process::exit(1);
+        exit_on_failed_or_empty(&cases);
     }
 }
 
@@ -1458,7 +1458,7 @@ fn cmd_testharness_wasm(options: &CliOptions, filter: Option<&str>) {
         }
     }
     if failed || cases.is_empty() {
-        std::process::exit(1);
+        exit_on_failed_or_empty(&cases);
     }
 }
 
@@ -1504,7 +1504,7 @@ fn cmd_testharness_webstorage(options: &CliOptions, filter: Option<&str>) {
         }
     }
     if failed || cases.is_empty() {
-        std::process::exit(1);
+        exit_on_failed_or_empty(&cases);
     }
 }
 
@@ -1549,7 +1549,7 @@ fn cmd_testharness_compression(options: &CliOptions, filter: Option<&str>) {
         }
     }
     if failed || cases.is_empty() {
-        std::process::exit(1);
+        exit_on_failed_or_empty(&cases);
     }
 }
 
@@ -1593,7 +1593,7 @@ fn cmd_testharness_webgl(options: &CliOptions, filter: Option<&str>) {
         }
     }
     if failed || cases.is_empty() {
-        std::process::exit(1);
+        exit_on_failed_or_empty(&cases);
     }
 }
 
@@ -1639,7 +1639,7 @@ fn cmd_testharness_webcrypto(options: &CliOptions, filter: Option<&str>) {
         }
     }
     if failed || cases.is_empty() {
-        std::process::exit(1);
+        exit_on_failed_or_empty(&cases);
     }
 }
 
@@ -1688,7 +1688,7 @@ fn cmd_testharness_html_semantics(options: &CliOptions, filter: Option<&str>) {
         }
     }
     if failed || cases.is_empty() {
-        std::process::exit(1);
+        exit_on_failed_or_empty(&cases);
     }
 }
 
@@ -1734,7 +1734,7 @@ fn cmd_testharness_xhtml_syntax(options: &CliOptions, filter: Option<&str>) {
         }
     }
     if failed || cases.is_empty() {
-        std::process::exit(1);
+        exit_on_failed_or_empty(&cases);
     }
 }
 
@@ -1779,7 +1779,7 @@ fn cmd_testharness_html_rendering(options: &CliOptions, filter: Option<&str>) {
         }
     }
     if failed || cases.is_empty() {
-        std::process::exit(1);
+        exit_on_failed_or_empty(&cases);
     }
 }
 
@@ -1825,7 +1825,7 @@ fn cmd_testharness_html_infra(options: &CliOptions, filter: Option<&str>) {
         }
     }
     if failed || cases.is_empty() {
-        std::process::exit(1);
+        exit_on_failed_or_empty(&cases);
     }
 }
 
@@ -1870,7 +1870,7 @@ fn cmd_testharness_web_components(options: &CliOptions, filter: Option<&str>) {
         }
     }
     if failed || cases.is_empty() {
-        std::process::exit(1);
+        exit_on_failed_or_empty(&cases);
     }
 }
 
@@ -1884,6 +1884,17 @@ fn cmd_testharness_web_components(options: &CliOptions, filter: Option<&str>) {
 /// 大量 Fail 也只用于记录通过率（agent 经 `--json` 捕获后写 evidence/），不作为
 /// land 门禁。filter 按路径子串透传：make testharness-intersection-observer
 /// FILTER=root-margin。
+/// 用例失败或空集统一退出点——空集时先在 stderr 提示（filter 子串或 skip 规则
+/// 可能滤掉全部页面）。防「零字节 rc=1」被误读为进程崩溃：k194-b 判例＝探针页
+/// 源码含 `<iframe` 字面串被 `webidl_case_skipped` 静默滤空后 exit(1) 零输出，
+/// 被误诊为 innerHTML 片段管线进程崩溃（2026-12-05 翻案）。
+fn exit_on_failed_or_empty(cases: &[(String, Vec<testharness::HarnessSubtestResult>)]) -> ! {
+    if cases.is_empty() {
+        eprintln!("testharness: 0 cases matched after filter/skip rules (empty set, not a crash)");
+    }
+    std::process::exit(1);
+}
+
 fn run_observers_cmd<F>(options: &CliOptions, filter: Option<&str>, run_cases: F)
 where
     F: FnOnce(&std::path::Path, Option<&str>) -> Vec<(String, Vec<testharness::HarnessSubtestResult>)>,
@@ -1919,7 +1930,7 @@ where
         }
     }
     if failed || cases.is_empty() {
-        std::process::exit(1);
+        exit_on_failed_or_empty(&cases);
     }
 }
 
@@ -2861,7 +2872,7 @@ fn print_testharness_cases(options: &CliOptions, cases: &[(String, Vec<testharne
         }
     }
     if failed || cases.is_empty() {
-        std::process::exit(1);
+        exit_on_failed_or_empty(cases);
     }
 }
 ///
