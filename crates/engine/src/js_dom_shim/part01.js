@@ -216,7 +216,10 @@
       // select 上下文全部文本节点忽略。置 collect 体内——具名函数表达式绑定
       // 仅体内可见，外置 helper 不可达（ReferenceError）。
       var _selWalk = function (el, ws, tt, vis) {
-        var _k = (Array.isArray(el.childNodes)) ? el.childNodes
+        // 刀178：childNodes 门从 Array.isArray 改存在性——R140 Proxy-over-{} 后
+        // Array.isArray 恒 false（MOP 强制，真浏览器 NodeList 亦 false），raw 直装
+        // 节点仍 raw array；both length/indexOf 面可用。
+        var _k = el.childNodes ? el.childNodes
           : (Array.isArray(el.children) ? el.children : null);
         if (!_k) return;
         for (var _i = 0; _i < _k.length; _i++) {
@@ -273,7 +276,9 @@
         var _oTt = _ttOwnStyle(node);
         if (_oTt) tt = _oTt;
       }
-      var kids = (Array.isArray(node.childNodes)) ? node.childNodes
+      // 刀178：childNodes 门改存在性（R140 Proxy-over-{} 后 Array.isArray 恒 false
+      // ——同 _selWalk 注）。
+      var kids = node.childNodes ? node.childNodes
         : (Array.isArray(node.children) ? node.children : null);
       if (!kids) return;
       for (var i = 0; i < kids.length; i++) {
@@ -324,7 +329,7 @@
         // https://html.spec.whatwg.org/multipage/rendering.html#the-details-and-summary-elements
         if (tag === 'details' && !(c.getAttribute && c.getAttribute('open') !== null)) {
           var _dtKids = (Array.isArray(c.children) && c.children.length) ? c.children
-            : (Array.isArray(c.childNodes) ? c.childNodes : null);
+            : (c.childNodes ? c.childNodes : null); // 刀178：childNodes 门改存在性（同 _selWalk 注）
           if (_dtKids) for (var _dti = 0; _dti < _dtKids.length; _dti++) {
             var _dtc = _dtKids[_dti];
             if (_dtc && _dtc.nodeType === 1 && _dtc.tagName

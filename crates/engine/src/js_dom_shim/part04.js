@@ -3546,16 +3546,135 @@
           // 自身也在每次 get trap 命中缓存时执行（读时兜底）。
           var _r140Sync = globalThis._zwLiveNLSync || (globalThis._zwLiveNLSync = {});
           _r140Sync[_r140Key] = function () { _r140Refresh(_r140Arr); };
-          // 不换原型（Array 原生 keys/values/entries/forEach/Symbol.iterator 的 identity
-          // 断言需要 Array 原型链）；`instanceof NodeList` 经 NodeList 构造器的
-          // Symbol.hasInstance 认 live 承载数组（part03 NodeList 占位处注册，标记
-          // __zwLiveNL）。
-          _r140Arr.__zwLiveNL = true;
-          // R140：refresh 挂数组自身（缓存命中分支经 __zwRefresh 调——见上）。
+          // refresh 挂数组自身（刀178 起经 proxy get '__zwRefresh' 臂服务缓存命中分支）。
           _r140Arr.__zwRefresh = function () { _r140Refresh(_r140Arr); };
           _r140Refresh(_r140Arr);
-          _r140Cache[_r140Key] = _r140Arr;
-          return _r140Arr;
+          // 刀178（wptfyi-dom legacy-platform-object）：raw Array 承载换 **Proxy-over-{}**
+          // ——①canonical 索引 [[Set]] → false（Set.html strict 写 TypeError 面；raw
+          // Array 上写落实属性无 TypeError 通道，sloppy 静默全靠 refresh `length=n`
+          // 重灌抹除）；②Reflect.ownKeys 精确 ["0".."n-1"]（OwnPropertyKeys test1——raw
+          // Array length non-configurable 不可省、item/__zwLiveNL/__zwRefresh junk 泄
+          // 漏；{} target 全 configurable 可省）。raw arr 降为内部 store：refresh/
+          // _zwLiveNLSync 闭包仍原地维护，proxy trap 读时 refresh 后取值。
+          // 语料契约保持：Symbol.iterator/keys/values/entries/forEach = Array.prototype
+          // 同源（Node-childNodes 五 identity 断言）、item()/越界 undefined/`2 in list`
+          // false、hasOwnProperty 经 gOPD（assert_array_equals 调用面）、identity 经缓存、
+          // instanceof NodeList 经 __zwLiveNL 印记 get 臂（hasInstance 判据同步放宽
+          // Array.isArray 门——part03 NodeList 占位处）。内部消费面核对：part01d 只读
+          // length/索引/[].slice.call；part02 push/splice 站全在 plain 节点自有数组
+          //（_zwXmlNode/R189 轻量元素）；_zwMEl 直装对象自有数组——均不经本 trap。
+          // https://webidl.spec.whatwg.org/#es-legacy-platform-object-set
+          // https://webidl.spec.whatwg.org/#es-legacy-platform-object-ownpropertykeys
+          var _r140Target = {};
+          var _r140Proxy = new Proxy(_r140Target, {
+            getPrototypeOf: function () {
+              // 旧 raw Array 原型保持（Array.isArray true→false 翻转是 MOP 强制——
+              // proxy 无法伪造；NodeList instanceof 走 hasInstance 印记非原型链）。
+              return Array.prototype;
+            },
+            get: function (_t, prop, _recv) {
+              if (prop === Symbol.iterator) return Array.prototype[Symbol.iterator];
+              if (prop === 'keys' || prop === 'values' || prop === 'entries'
+                  || prop === 'forEach') {
+                return Array.prototype[prop];
+              }
+              if (prop === '__zwLiveNL') return true;
+              if (prop === '__zwRefresh') return function () { _r140Refresh(_r140Arr); };
+              if (prop === 'item') {
+                return function (i) {
+                  _r140Refresh(_r140Arr);
+                  i = Number(i) >>> 0;
+                  return i < _r140Arr.length ? _r140Arr[i] : null;
+                };
+              }
+              if (prop === 'length') {
+                _r140Refresh(_r140Arr);
+                return _r140Arr.length;
+              }
+              if (typeof prop === 'string' && _zwIsCanonicalIndex(prop)) {
+                _r140Refresh(_r140Arr);
+                var _r140n = Number(prop);
+                return _r140n < _r140Arr.length ? _r140Arr[_r140n] : undefined;
+              }
+              // 旧 raw Array 方法面镜像（刀178 dom 腿四页 58F 定谳：`p.childNodes.
+              // indexOf is not a function`——get trap fall-through 打在 {} target 的
+              // Object.prototype 链上，Array.prototype 方法（indexOf/filter/map/
+              // slice/join…）全丢；getPrototypeOf trap 只服务 instanceof/显式原型
+              // 读，不参与属性查找）。序＝target own（expando 覆盖，ordinary 语义）
+              // → Array.prototype → Reflect（Object.prototype 链）。
+              if (Object.prototype.hasOwnProperty.call(_t, prop)) return _t[prop];
+              if (Array.prototype[prop] !== undefined) return Array.prototype[prop];
+              return Reflect.get(_t, prop);
+            },
+            set: function (_t, prop, v) {
+              // spec §3.9 [[Set]]：canonical 索引、无 indexed setter（NodeList）→ false
+              //（V8：sloppy 静默/strict TypeError）。非索引（string/symbol）→ target
+              // expando（读回经 get target 回落）。
+              if (typeof prop === 'string' && _zwIsCanonicalIndex(prop)) return false;
+              _t[prop] = v;
+              return true;
+            },
+            has: function (_t, prop) {
+              if (prop === 'length' || prop === 'item' || prop === Symbol.iterator
+                  || prop === 'keys' || prop === 'values' || prop === 'entries'
+                  || prop === 'forEach' || prop === '__zwLiveNL' || prop === '__zwRefresh') {
+                return true;
+              }
+              if (typeof prop === 'string' && _zwIsCanonicalIndex(prop)) {
+                _r140Refresh(_r140Arr);
+                return Number(prop) < _r140Arr.length;
+              }
+              // Array.prototype 方法面 `in` 可见性（真数组同观测——indexOf in cn）。
+              if (Array.prototype[prop] !== undefined) return true;
+              return Reflect.has(_t, prop);
+            },
+            ownKeys: function (_t) {
+              // indices 升序（invariant：列出的键须有 gOPD——index 臂服务）+ target
+              // expando 去重（markers 滤除——spec own keys 无 item/length/内部印）。
+              _r140Refresh(_r140Arr);
+              var _r140Keys = [];
+              for (var _r140ki = 0; _r140ki < _r140Arr.length; _r140ki++) {
+                _r140Keys.push(String(_r140ki));
+              }
+              var _r140Own = Object.getOwnPropertyNames(_t);
+              for (var _r140oi = 0; _r140oi < _r140Own.length; _r140oi++) {
+                var _r140ok = _r140Own[_r140oi];
+                if (_r140ok === '__zwLiveNL' || _r140ok === '__zwRefresh') continue;
+                if (_r140Keys.indexOf(_r140ok) < 0) _r140Keys.push(_r140ok);
+              }
+              return _r140Keys;
+            },
+            getOwnPropertyDescriptor: function (_t, prop) {
+              if (typeof prop === 'string' && _zwIsCanonicalIndex(prop)) {
+                _r140Refresh(_r140Arr);
+                var _r140dn = Number(prop);
+                if (_r140dn < _r140Arr.length) {
+                  return { value: _r140Arr[_r140dn], writable: false, enumerable: true, configurable: true };
+                }
+                return undefined;
+              }
+              if (prop === '__zwLiveNL') {
+                return { value: true, writable: true, enumerable: false, configurable: true };
+              }
+              return Reflect.getOwnPropertyDescriptor(_t, prop);
+            },
+            defineProperty: function (_t, prop, desc) {
+              // canonical 索引（无 indexed setter）→ false（引擎 TypeError 通道）。
+              if (typeof prop === 'string' && _zwIsCanonicalIndex(prop)) return false;
+              return Reflect.defineProperty(_t, prop, desc);
+            },
+            deleteProperty: function (_t, prop) {
+              // canonical 索引 in-range → false（sloppy 静默/strict TypeError——
+              // spec [[Delete]] legacy platform 序；越界 target 无键 → ordinary true）。
+              if (typeof prop === 'string' && _zwIsCanonicalIndex(prop)) {
+                _r140Refresh(_r140Arr);
+                if (Number(prop) < _r140Arr.length) return false;
+              }
+              return Reflect.deleteProperty(_t, prop);
+            },
+          });
+          _r140Cache[_r140Key] = _r140Proxy;
+          return _r140Proxy;
         }
         if (prop === 'firstChild' || prop === 'lastChild') {
           // R49：firstChild/lastChild 同步消费 _zwLocalChildNodes（textContent=/innerHTML= 的本地

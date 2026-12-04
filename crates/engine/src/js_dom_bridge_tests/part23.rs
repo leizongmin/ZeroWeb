@@ -4409,8 +4409,14 @@ globalThis.__r290r = out.join('|');
         )
         .unwrap();
     let out = sandbox.execute("globalThis.__r290r").unwrap().value;
+    // 刀178：kidsArr 期望翻 'nl'——childNodes R140 raw Array → Proxy-over-{} 落形
+    //（wptfyi-dom OwnPropertyKeys ownKeys exact 断言强制 proxy——length
+    // non-configurable 不可省），Array.isArray 恒 false＝MOP 强制且真浏览器 NodeList
+    // 亦非数组（spec WebIDL §3.9 own keys 无 length）；kids=0 语义臂（remove 后
+    // registry 清空）不变。
+    // https://webidl.spec.whatwg.org/#es-legacy-platform-object-ownpropertykeys
     assert_eq!(
-        out, "appended=true|pn=true|kids=0|kidsArr=0",
+        out, "appended=true|pn=true|kids=0|kidsArr=nl",
         "R290 remove: handle-only child detaches (parentNode null) and parent registry drops it"
     );
 }

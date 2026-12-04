@@ -1882,9 +1882,15 @@
         // spec 返 NodeList 对象；shim 数组形态经标记近似）。
         // R198：静态 NodeList 升级为 Proxy 承载（plain target——length 劫持语义，
         // 见 _zwMakeCollection R198 块）后 Array.isArray false——补认 target 的
-        // `__zwNL` 印记；live childNodes 数组（__zwLiveNL）保持 Array 形态不变。
-        if (v && typeof v === 'object' && v.__zwNL === true) return true;
-        return Array.isArray(v) && (v.__zwLiveNL === true || v.__zwQSA === true);
+        // `__zwNL` 印记。
+        // 刀178：live childNodes 同升 Proxy 承载（part04 R140 块——[[Set]] canonical
+        // 索引 false ＋ ownKeys 精确 indices 两 WPT 面），标记读经 get trap `__zwLiveNL`
+        // 臂恒真——Array.isArray 门放宽为直接印记判定（raw Array 形态保留判据防旧产物）。
+        if (v && typeof v === 'object'
+            && (v.__zwNL === true || v.__zwLiveNL === true || v.__zwQSA === true)) {
+          return true;
+        }
+        return false;
       },
     });
   } catch (_e140hi) {}
@@ -22394,6 +22400,40 @@
         }
         return target[prop];
       },
+      // 刀178（wptfyi-dom DefineOwnProperty「no indexed property setter support」＋
+      // GetOwnProperty「getters and no setters」）：[[GetOwnProperty]] index 臂——DOMTokenList
+      // 无 indexed setter → {value, writable:false, enumerable:true, configurable:true}
+      //（越界 undefined；旧缺 trap 时 assert_prop_desc_equals 对 undefined desc 崩
+      // helper——该块 4 TypeError 断言全被首崩拖红的根因）。
+      // https://webidl.spec.whatwg.org/#es-legacy-platform-object-getownproperty
+      getOwnPropertyDescriptor: function (_t, prop) {
+        if (typeof prop === 'string' && /^\d+$/.test(prop)) {
+          var _clP = cur();
+          var _clI = +prop;
+          if (_clI >= 0 && _clI < _clP.length) {
+            return { value: _clP[_clI], writable: false, enumerable: true, configurable: true };
+          }
+        }
+        return undefined;
+      },
+      // 刀178：[[DefineOwnProperty]] canonical 索引臂——无 indexed setter → false
+      //（Object.defineProperty 引擎抛 TypeError；data/accessor 双形、越界 '1' 同 false——
+      // spec 索引判定先于 supported 判定）。非索引走 ordinary（target 承载，Reflect。
+      // https://webidl.spec.whatwg.org/#es-legacy-platform-object-defineownproperty
+      defineProperty: function (_t, prop, desc) {
+        if (typeof prop === 'string' && /^\d+$/.test(prop)) return false;
+        return Reflect.defineProperty(_t, prop, desc);
+      },
+      // 刀178（GetOwnProperty「getters and no setters」Object.keys/values 面）：own keys =
+      // indices 升序。方法面由 get trap 服务不落 own（target 方法/@@toStringTag 可省略——
+      // proxy ownKeys invariant 允许省略 configurable target own 键）；旧无 trap 时
+      // Reflect.ownKeys 泄 target 12 方法名＋2 symbols。
+      ownKeys: function (_t) {
+        var _clK = cur();
+        var _clKeys = [];
+        for (var _clKi = 0; _clKi < _clK.length; _clKi++) _clKeys.push(String(_clKi));
+        return _clKeys;
+      },
     });
     target[Symbol.iterator] = target.values;
     // 刀94（wptfyi-dom own 方法副本域残面）：classList proxy mask——DOMTokenList 接收者
@@ -28540,7 +28580,9 @@
     var _r5241Idx = -1;
     if (_r5241Plain) {
       try { _r5241Kids = _r5241P.childNodes; } catch (_e5241k) {}
-      if (Array.isArray(_r5241Kids)) {
+      // 刀178：Array.isArray 门改存在性（R140 Proxy-over-{} 后恒 false——同 part01
+      // _selWalk 注；raw 直装/proxy 两形 length+index 读等价）。
+      if (_r5241Kids) {
         for (var i5241 = 0; i5241 < _r5241Kids.length; i5241++) {
           if (_r5241Kids[i5241] === node) { _r5241Idx = i5241; break; }
         }
@@ -38509,6 +38551,13 @@ return e;
     var _dlCached = _zwOptionsCollCache.get(_px);
     if (_dlCached) return _dlCached;
     var _dlList = function () { return _zwDatalistOptionList(sel, handle); };
+    // 刀178（wptfyi-dom legacy-platform-object 四内方法）：fresh inner（live 视图逐读重建，
+    // s213 既有形）＋跨读持久 expando store（inner 每读重建不可承载 expando——Set/DefineOwn
+    // 'baz'/'bar' 案写后读回须命中）。expando store＝**proxy target `_t`**（刀178 englib
+    // 钉测定谳：独立侧表 c:false expando 与裸 target 的 gOPD 校验矛盾——『trap reported
+    // non-configurability』TypeError；ordinary defineProperty 缺省 configurable=false 落
+    // target 后 invariant 一致可读，s137 element proxy 同形）。
+    var _dlInner = function () { return _zwMakeCollection(_dlList(), true, null); };
     var _dlColl = new Proxy({}, {
       get: function (_t, prop) {
         if (typeof Symbol !== 'undefined' && prop === Symbol.iterator) {
@@ -38522,7 +38571,7 @@ return e;
         }
         if (prop === 'constructor') return globalThis.HTMLCollection;
         if (typeof prop !== 'string') return undefined;
-        var _inner = _zwMakeCollection(_dlList(), true, null);
+        var _inner = _dlInner();
         if (prop === 'length') return _inner.length;
         if (prop === 'item') return function (i) { return _inner.item(i); };
         if (prop === 'namedItem') return function (n) { return _inner.namedItem(n); };
@@ -38531,6 +38580,11 @@ return e;
           return _dn < _inner.length ? _inner.item(_dn) : undefined;
         }
         if (typeof Symbol !== 'undefined' && prop === Symbol.toStringTag) return 'HTMLCollection';
+        // 刀178：expando store 优先（own 遮蔽 named——spec own expando shadow 序），
+        // 再委托 fresh inner named/indexed getter（id/name 反射命中）。
+        if (Object.prototype.hasOwnProperty.call(_t, prop)) return _t[prop];
+        var _dlV = Reflect.get(_dlInner(), prop);
+        if (_dlV !== undefined) return _dlV;
         // 未匹配字符串属性回落 target 原型链（R3908 同款——hasOwnProperty 等
         // Object.prototype 方法可达，裸 undefined 会影子化）。
         return Reflect.get(_t, prop);
@@ -38539,6 +38593,11 @@ return e;
         if (prop === 'length') return true;
         if (typeof prop === 'string' && _zwIsCanonicalIndex(prop)) {
           return Number(prop) < _dlList().length;
+        }
+        // 刀178：expando/named `in` 面（与 ownKeys/gOPD 一致）。
+        if (typeof prop === 'string') {
+          if (Object.prototype.hasOwnProperty.call(_t, prop)) return true;
+          if (Reflect.getOwnPropertyDescriptor(_dlInner(), prop)) return true;
         }
         return Reflect.has(_t, prop);
       },
@@ -38554,7 +38613,49 @@ return e;
           }
           return undefined;
         }
+        // 刀178（GetOwnProperty/DefineOwnProperty「no named property setter support」）：
+        // named desc 委托 inner（{value, writable:false, enumerable:false, configurable:true}
+        // ——HTMLCollection [LegacyUnenumerableNamedProperties]）；expando desc 后备。
+        if (typeof prop === 'string') {
+          var _dlD = Reflect.getOwnPropertyDescriptor(_dlInner(), prop);
+          if (_dlD) return _dlD;
+        }
+        // 刀178：expando desc 经 target 直读（store＝target——见函数头注）。
         return Reflect.getOwnPropertyDescriptor(_t, prop);
+      },
+      // 刀178（Set.html 未测 HC、DefineOwnProperty「no named property setter support」）：
+      // HTMLCollection 无 indexed/named setter——canonical 索引与 visible named（inner
+      // gOPD 命中）→ false（sloppy 静默/strict TypeError——WPT strict `hc['foo']=` 断言）；
+      // 其余落 expando store（inner 每读重建不可承载）。
+      // https://webidl.spec.whatwg.org/#es-legacy-platform-object-set
+      set: function (_t, prop, value) {
+        if (typeof prop !== 'string') return true;
+        if (_zwIsCanonicalIndex(prop)) return false;
+        if (Reflect.getOwnPropertyDescriptor(_dlInner(), prop)) return false;
+        _t[prop] = value; // 刀178：expando 落 target（见函数头注）
+        return true;
+      },
+      // 刀178：[[DefineOwnProperty]] 同序——canonical 索引/visible named → false（引擎
+      // TypeError，'foo' data/accessor 三断言）；其余 expando（'bar' 案 option 未挂载 →
+      // define 成 store，读回经 get expando 臂）。
+      defineProperty: function (_t, prop, desc) {
+        if (typeof prop !== 'string') return Reflect.defineProperty(_t, prop, desc);
+        if (_zwIsCanonicalIndex(prop)) return false;
+        if (Reflect.getOwnPropertyDescriptor(_dlInner(), prop)) return false;
+        return Reflect.defineProperty(_t, prop, desc); // 刀178：expando 落 target（见函数头注）
+      },
+      // 刀178（GetOwnProperty Object.keys 面）：indices + named（inner ownKeys——named
+      // enumerable:false 不进 Object.keys 但进 Reflect.ownKeys）+ expando（去重）。
+      ownKeys: function (_t) {
+        var _dlKeys = Reflect.ownKeys(_dlInner());
+        var _dlSeen = {};
+        var _dli;
+        for (_dli = 0; _dli < _dlKeys.length; _dli++) _dlSeen[_dlKeys[_dli]] = true;
+        var _dlEx = Object.getOwnPropertyNames(_t);
+        for (_dli = 0; _dli < _dlEx.length; _dli++) {
+          if (!_dlSeen[_dlEx[_dli]]) { _dlKeys.push(_dlEx[_dli]); _dlSeen[_dlEx[_dli]] = true; }
+        }
+        return _dlKeys;
       }
     });
     // k160（wptfyi-html）：接 HTMLCollection.prototype——idlharness proper-type
@@ -39062,7 +39163,12 @@ return e;
             };
           };
         }
-        if (typeof p !== 'string') return undefined;
+        if (typeof p !== 'string') {
+          // 刀178：symbol expando 读臂（Set.html symbol 双案——写经 set trap 落 target，
+          // 此处 own 命中读回；symbol 早退臂须后置不截）。
+          if (Object.prototype.hasOwnProperty.call(_t, p)) return _t[p];
+          return undefined;
+        }
         var names = readNames();
         var idx = parseInt(p, 10);
         if (!isNaN(idx) && String(idx) === String(p) && idx >= 0 && idx < names.length) {
@@ -39075,6 +39181,11 @@ return e;
         if (typeof p === 'string' && supportedNames().indexOf(p) >= 0) {
           return attrObj(p);
         }
+        // 刀178（wptfyi-dom）：expando own 读臂——supported property name 之外的 string
+        //（Set.html「named property getter but not a setter」slotty/strict 双案写读回）与
+        // symbol（同页 symbol 双案）经 set trap 落 target（{}），此处 own 优先回落
+        //（expando 遮蔽 Object.prototype 同名——OrdinaryGet own 优先序）。
+        if (Object.prototype.hasOwnProperty.call(_t, p)) return _t[p];
         // js-dom M3 R96：Object.prototype 方法回落（hasOwnProperty/valueOf/isPrototypeOf 等）。
         // real NamedNodeMap 经原型链继承 Object.prototype——`obj.hasOwnProperty(prop)`（WPT
         // attributes.html getEnumerableOwnProps1 的 for-in own 过滤）可用。Proxy target {}
@@ -39091,6 +39202,8 @@ return e;
         // 否则索引被当 hole 跳过（map 出空槽）。匹配 real NamedNodeMap 的 array-like 语义。
         if (p === 'length') return true;
         if (typeof Symbol !== 'undefined' && p === Symbol.iterator) return true;
+        // 刀178：expando own 命中（与 gOPD/ownKeys 一致——`sym in attrs` 面）。
+        if (Object.prototype.hasOwnProperty.call(_t, p)) return true;
         if (typeof p !== 'string') return false;
         var names = readNames();
         var idx = parseInt(p, 10);
@@ -39101,7 +39214,7 @@ return e;
       // 断言 `Object.getOwnPropertyNames(el.attributes)` === [indices..., names...]。旧实现 Proxy 落
       // target（{}）→ 恒 []。ownKeys 须与 getOwnPropertyDescriptor 一致（invariant：ownKeys 列出的
       // 键须存在可描述）——descriptor 返 {enumerable, configurable: true} 数据属性近似。
-      ownKeys: function() {
+      ownKeys: function(_t) {
         // R122：ownKeys 的 named 段用 supportedNames（已剥 '\x00#k' 合成后缀），named getter /
         // gOPD / for-in 均经 supportedNames 一致（WPT getEnumerableOwnProps 期望数组无合成键）。
         var names = readNames();
@@ -39113,12 +39226,29 @@ return e;
         };
         for (var i = 0; i < names.length; i++) pushKey(String(i));
         for (var j = 0; j < supported.length; j++) pushKey(supported[j]);
+        // 刀178（wptfyi-dom OwnPropertyKeys test4/test5）：expando 段——own string 在
+        // indexed+named 之后（「even when they're added first」），symbol 段收尾
+        //（「symbols after strings, regardless of which ones got added first」）。target
+        //（{}）插入序即创建序；string/symbol 由 getOwnPropertyNames/Symbols 各自保序。
+        var _exNames = Object.getOwnPropertyNames(_t);
+        for (var _exi = 0; _exi < _exNames.length; _exi++) pushKey(_exNames[_exi]);
+        if (typeof Symbol === 'function') {
+          var _exSyms = Object.getOwnPropertySymbols(_t);
+          for (var _exsi = 0; _exsi < _exSyms.length; _exsi++) pushKey(_exSyms[_exsi]);
+        }
         return keys;
       },
       getOwnPropertyDescriptor: function(_t, p) {
         var names = readNames();
         if (p === 'length') {
           return { value: names.length, writable: false, enumerable: false, configurable: true };
+        }
+        // 刀178：expando own 描述符臂——symbol 键（Set.html symbol 双案面）与 string 键
+        //（{writable,enumerable,configurable} 全 true——OrdinarySet 创建形，spec [[Set]]
+        // 非 supported 名走 ordinary create data property）。先于 string-only 门（symbol
+        // 不受其截）。
+        if (Object.prototype.hasOwnProperty.call(_t, p)) {
+          return Object.getOwnPropertyDescriptor(_t, p);
         }
         if (typeof p !== 'string') return undefined;
         var idx = parseInt(p, 10);
@@ -39133,6 +39263,32 @@ return e;
           return { value: attrObj(String(p)), writable: false, enumerable: false, configurable: true };
         }
         return undefined;
+      },
+      // 刀178（wptfyi-dom Set.html 4F）：[[Set]]——spec §3.9 LegacyPlatformObjectSet：
+      // ① canonical 索引（无 indexed setter）→ false（sloppy 静默/strict TypeError）；
+      // ② visible named（无 named setter——NamedNodeMap 仅 named getter）→ false；
+      // ③ 其余（非可见 string、symbol）→ ordinary 落 target（expando data 属性，读回经
+      // get/gOPD expando 臂）。
+      // https://webidl.spec.whatwg.org/#es-legacy-platform-object-set
+      set: function(_t, p, v) {
+        if (typeof p === 'string') {
+          var _snIdx = parseInt(p, 10);
+          if (!isNaN(_snIdx) && String(_snIdx) === String(p) && _snIdx >= 0) return false;
+          if (supportedNames().indexOf(p) >= 0) return false;
+        }
+        _t[p] = v;
+        return true;
+      },
+      // 刀178：[[DefineOwnProperty]] 同序（canonical 索引/visible named → false →
+      // Object.defineProperty 引擎抛 TypeError；其余 ordinary 落 target——accessor
+      // expando 亦允许，spec [[DefineOwnProperty]] 步骤 4 OrdinaryDefineOwnProperty）。
+      defineProperty: function(_t, p, desc) {
+        if (typeof p === 'string') {
+          var _dpIdx = parseInt(p, 10);
+          if (!isNaN(_dpIdx) && String(_dpIdx) === String(p) && _dpIdx >= 0) return false;
+          if (supportedNames().indexOf(p) >= 0) return false;
+        }
+        return Reflect.defineProperty(_t, p, desc);
       }
     });
     _zwNNMCache[_nnmCacheKey] = _nnmProxy;

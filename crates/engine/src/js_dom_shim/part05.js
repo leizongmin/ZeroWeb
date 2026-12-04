@@ -1765,8 +1765,25 @@
         return prop in _t;
       },
       ownKeys: function() {
+        // 刀178（GetOwnProperty「indexed property getters and setters」Object.keys 面）：
+        // SELECT indexed setter 接口——indices 升序在前（enumerable:true 进 Object.keys），
+        // expando store 随后去重。FORM/其他标签保持 expando-only 既有形零漂移。
+        // https://webidl.spec.whatwg.org/#es-legacy-platform-object-ownpropertykeys
+        var _k178Keys = [];
+        if (_zwTagFast(sel, handle) === 'SELECT') {
+          try {
+            var _k178Opts = _zwListOfOptions(sel, handle);
+            for (var _k178i = 0; _k178i < _k178Opts.length; _k178i++) _k178Keys.push(String(_k178i));
+          } catch (_eK178ok) {}
+        }
         var _exO = _expando[key];
-        return _exO ? Object.keys(_exO) : [];
+        if (_exO) {
+          var _exK = Object.keys(_exO);
+          for (var _exKi = 0; _exKi < _exK.length; _exKi++) {
+            if (_k178Keys.indexOf(_exK[_exKi]) < 0) _k178Keys.push(_exK[_exKi]);
+          }
+        }
+        return _k178Keys;
       },
       getOwnPropertyDescriptor: function(_t, prop) {
         // s137（html-semantics M2）：target own non-configurable 如实上报（proxy
@@ -1796,6 +1813,23 @@
           var _nD = Number(prop);
           if (_nD < _fcD.length) {
             return { value: _fcD[_nD], writable: false, enumerable: true, configurable: true };
+          }
+        }
+        // 刀178（GetOwnProperty「indexed property getters and setters」＋DefineOwnProperty
+        //「indexed property setter support」desc 断言面）：SELECT indexed setter 接口——
+        // in-range canonical 索引 desc {value: option, writable:true, enumerable:true,
+        // configurable:true}（spec [[GetOwnProperty]] indexed-with-setter 形；越界 undefined
+        // ——空 select gOPD('0') undefined 断言）。FORM 同位臂既有（上方，writable:false）。
+        // https://webidl.spec.whatwg.org/#es-legacy-platform-object-getownproperty
+        if (typeof prop === 'string' && prop !== ''
+            && _zwTagFast(sel, handle) === 'SELECT' && _zwIsCanonicalIndex(prop)) {
+          var _k178SelOpts = null;
+          try { _k178SelOpts = _zwListOfOptions(sel, handle); } catch (_eK178so) {}
+          if (_k178SelOpts) {
+            var _k178N = Number(prop);
+            if (_k178N >= 0 && _k178N < _k178SelOpts.length) {
+              return { value: _k178SelOpts[_k178N], writable: true, enumerable: true, configurable: true };
+            }
           }
         }
         // s137：FORM named property 描述符——legacy named getter 语义：value =
@@ -1834,6 +1868,25 @@
       // 报 false（WPT new-name2 案 sloppy delete false / strict TypeError 面）。
       // https://heycam.github.io/webidl/#LegacyPlatformObjectGetOwnProperty
       defineProperty: function(_t, prop, desc) {
+        // 刀178（DefineOwnProperty「indexed property setter support」）：SELECT canonical
+        // 索引——accessor desc → false（引擎 TypeError）；data desc → invoke indexed
+        // setter（经 options 集合 set trap 同一实现——R3908 append/replace 语义，flags
+        // 忽略）→ true。
+        // https://webidl.spec.whatwg.org/#es-legacy-platform-object-defineownproperty
+        if (typeof prop === 'string' && prop !== ''
+            && _zwTagFast(sel, handle) === 'SELECT' && _zwIsCanonicalIndex(prop)) {
+          if (desc && (desc.get !== undefined || desc.set !== undefined)) return false;
+          try {
+            _zwOptionsCollection(sel, handle, key)[prop] = desc ? desc.value : undefined;
+          } catch (_eK178dp) { return false; }
+          // FIXME(k178)：configurable:false 显式 desc 的 truish 返回不可满足——V8 Proxy
+          // 不变量（[[DefineOwnProperty]] 步骤 17/18）要求 target 持有真 non-configurable，
+          // 而真 non-configurable 又不可被任何上层 proxy 隐藏或报 c:true（gOPD 步骤
+          // 12b/14a）→「define 不抛＋gOPD 观测 c:true」在 JS Proxy 架构上闭死；Chrome
+          // 原生平台对象（非 proxy）无此界。c 缺省 desc（configurable 未给）不进 17/18
+          // 校验窗，setter 正常落位。见 evidence 2026-12-04-knife178。
+          return true;
+        }
         if (typeof prop === 'string' && prop !== ''
             && _zwTagFast(sel, handle) === 'FORM'
             && prop !== 'item' && prop !== 'namedItem'
@@ -21265,6 +21318,38 @@
       }
       return null;
     };
+    // 刀178（wptfyi-dom DefineOwnProperty「named property setter support」）：named setter
+    // 核心从 set trap 抽出共享——spec §3.9 [[DefineOwnProperty]] 步骤 3（named-setter
+    // 接口）：accessor desc → false（引擎 TypeError）；data desc → 以 Desc.Value 调
+    // named setter（writable/enumerable/configurable 忽略）→ true。set trap 与
+    // defineProperty trap 双通道同源（校验/camel→kebab/实例层同步/MO record 全链共享）。
+    // https://webidl.spec.whatwg.org/#es-legacy-platform-object-defineownproperty
+    var _dsNamedSetter = function(key, value) {
+      // spec HTML #dom-dataset DOMStringMap setter：① 名含 '-' 后跟 ASCII 小写
+      // 字母 → SyntaxError；② 大写前插 '-' 转小写 + 'data-' 前缀（attrOf）；④ 结果
+      // 名非 valid attribute local name（DOM Standard #valid-attribute-local-name：
+      // 非空且不含 ASCII 空白/NUL/'/'/'>'——';'(;) 等合法名字符不拒）
+      // → InvalidCharacterError（WPT dataset-set.html 末组）。
+      if (/-[a-z]/.test(key)) {
+        throw new (globalThis.DOMException || Error)(
+          "Failed to set the '" + key + "' property on 'DOMStringMap': The property name contains a '-' followed by a lowercase letter, which is not allowed.",
+          'SyntaxError');
+      }
+      var name = attrOf(key);
+      if (/[\t\n\f\r \u0000/>]/.test(name)) {
+        throw new (globalThis.DOMException || Error)(
+          "Failed to set the '" + key + "' property on 'DOMStringMap': The property name is not a valid attribute local name.",
+          'InvalidCharacterError');
+      }
+      // 落属性经元素自身 setAttribute（实例层 upsert/class/反射缓存同步/MO record/CE
+      // attributeChangedCallback 全链共享——直接 __zw_set_attr* 只记 host mutation，
+      // R122 实例层残留使 hasAttribute 读 stale 旧值）。回调缺席才回落裸 host 写。
+      var pr = null;
+      try { pr = typeof _makeProxy === 'function' ? _makeProxy(sel, handle) : null; } catch (_eDsMk) {}
+      if (pr && typeof pr.setAttribute === 'function') pr.setAttribute(name, String(value));
+      else if (handle) __zw_set_attr_handle(handle, name, String(value));
+      else __zw_set_attr(sel, name, String(value));
+    };
     return new Proxy(
       (function () {
         var t = {};
@@ -21294,30 +21379,7 @@
       },
       set: function(_t, key, value) {
         if (typeof key !== 'string') return false;
-        // spec HTML #dom-dataset DOMStringMap setter：① 名含 '-' 后跟 ASCII 小写
-        // 字母 → SyntaxError；② 大写前插 '-' 转小写 + 'data-' 前缀（attrOf）；④ 结果
-        // 名非 valid attribute local name（DOM Standard #valid-attribute-local-name：
-        // 非空且不含 ASCII 空白/NUL/'/'/'>'——';'(;) 等合法名字符不拒）
-        // → InvalidCharacterError（WPT dataset-set.html 末组）。
-        if (/-[a-z]/.test(key)) {
-          throw new (globalThis.DOMException || Error)(
-            "Failed to set the '" + key + "' property on 'DOMStringMap': The property name contains a '-' followed by a lowercase letter, which is not allowed.",
-            'SyntaxError');
-        }
-        var name = attrOf(key);
-        if (/[\t\n\f\r \u0000/>]/.test(name)) {
-          throw new (globalThis.DOMException || Error)(
-            "Failed to set the '" + key + "' property on 'DOMStringMap': The property name is not a valid attribute local name.",
-            'InvalidCharacterError');
-        }
-        // 落属性经元素自身 setAttribute（实例层 upsert/class/反射缓存同步/MO record/CE
-        // attributeChangedCallback 全链共享——直接 __zw_set_attr* 只记 host mutation，
-        // R122 实例层残留使 hasAttribute 读 stale 旧值）。回调缺席才回落裸 host 写。
-        var pr = null;
-        try { pr = typeof _makeProxy === 'function' ? _makeProxy(sel, handle) : null; } catch (_eDsMk) {}
-        if (pr && typeof pr.setAttribute === 'function') pr.setAttribute(name, String(value));
-        else if (handle) __zw_set_attr_handle(handle, name, String(value));
-        else __zw_set_attr(sel, name, String(value));
+        _dsNamedSetter(key, value);
         return true;
       },
       has: function(_t, key) {
@@ -21357,6 +21419,23 @@
         var name = attrForVisibleKey(key);
         if (name === null) return undefined;
         return { configurable: true, enumerable: true, value: readAttr(name), writable: true };
+      },
+      // 刀178（wptfyi-dom DefineOwnProperty「named property setter support」4 断言面）：
+      // DOMStringMap 有 named setter → spec §3.9 步骤 3 对**任意** string 键生效（与
+      // creating 无关——WPT 'foo' 属性未存在时 defineProperty data 亦落 data-foo）：
+      // ① IsAccessorDescriptor（get/set 任一在场）→ false（Object.defineProperty 引擎
+      // 抛 TypeError）；② data desc → 调 named setter（Desc.Value；flags 忽略——
+      // defineProperty {writable:false,...} 后 gOPD 仍 {writable:true,...}）；③ symbol
+      // → OrdinaryDefineOwnProperty（target ordinary）。
+      // https://webidl.spec.whatwg.org/#es-legacy-platform-object-defineownproperty
+      defineProperty: function(_t, key, desc) {
+        if (typeof key !== 'string') return Reflect.defineProperty(_t, key, desc);
+        if (desc && (desc.get !== undefined || desc.set !== undefined)) return false;
+        _dsNamedSetter(key, desc ? desc.value : undefined);
+        // FIXME(k178)：configurable:false 显式 desc 同 element SELECT 臂天花板（V8
+        // Proxy 不变量闭死「define 不抛＋gOPD c:true」——见该臂 FIXME 注）。
+        // c 缺省 desc 不进校验窗，named setter 正常落位。
+        return true;
       }
     });
   }

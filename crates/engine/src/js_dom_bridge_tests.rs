@@ -648,3 +648,6 @@ include!("js_dom_bridge_tests/part222_k176_invalid_this_pins.rs");
 // 刀177（wptfyi-dom，2026-12-04）：document.all HTMLAllCollection 落形——
 // global-object-implicit-this-value document.all 3 断言面常驻钉（面注释见文件头）。
 include!("js_dom_bridge_tests/part225_k177_document_all_pins.rs");
+// 刀178（wptfyi-dom，2026-12-04）：legacy-platform-object 四内方法簇 14F 落形——
+// Set/DefineOwnProperty/GetOwnProperty/OwnPropertyKeys 六站点行为面常驻钉（面注释见文件头）。
+include!("js_dom_bridge_tests/part226_k178_lpo_pins.rs");
