@@ -315,6 +315,7 @@ impl RenderPipeline {
                     painter.viewport_w = self.viewport_width;
                     painter.viewport_h = self.viewport_height;
                     painter.paint_skip_nodes = layout.paint_skip_node_ids.clone();
+                    painter.viv_leaf_ifc_unconstrained = layout.viv_leaf_ifc_unconstrained_node_ids.clone();
                     // M2-S1b 缺口收口：导出通道表注入 painter（空表 = flag 关/无导出，
                     // paint 行为不变），paint 期收集动画作用域。
                     if let Some(set) = &session.export_set {
@@ -375,6 +376,7 @@ impl RenderPipeline {
                         viewport_width: layout.viewport_width,
                         viewport_height: layout.viewport_height,
                         paint_skip_node_ids: layout.paint_skip_node_ids.clone(),
+                        viv_leaf_ifc_unconstrained_node_ids: layout.viv_leaf_ifc_unconstrained_node_ids.clone(),
                         grid_resolved_tracks: layout.grid_resolved_tracks.clone(),
                     };
                     self.cached_layout = Some(LayoutResult {
@@ -382,6 +384,7 @@ impl RenderPipeline {
                         viewport_width: layout.viewport_width,
                         viewport_height: layout.viewport_height,
                         paint_skip_node_ids: layout.paint_skip_node_ids.clone(),
+                        viv_leaf_ifc_unconstrained_node_ids: layout.viv_leaf_ifc_unconstrained_node_ids.clone(),
                         grid_resolved_tracks: layout.grid_resolved_tracks.clone(),
                     });
                     // T102 审查修复（tv F1/df D1）：Complete 臂三输入已换代即置脏
@@ -509,6 +512,7 @@ impl RenderPipeline {
         painter.viewport_w = self.viewport_width;
         painter.viewport_h = self.viewport_height;
         painter.paint_skip_nodes = layout_result.paint_skip_node_ids.clone();
+        painter.viv_leaf_ifc_unconstrained = layout_result.viv_leaf_ifc_unconstrained_node_ids.clone();
         painter.paint_in_rect(&layout_result.root, &styles, &visible_rect, Some(&doc));
         let canvas_images = painter.canvas_images.clone();
         let primitives = painter.into_primitives();
@@ -531,6 +535,7 @@ impl RenderPipeline {
             viewport_width: layout_result.viewport_width,
             viewport_height: layout_result.viewport_height,
             paint_skip_node_ids: layout_result.paint_skip_node_ids.clone(),
+            viv_leaf_ifc_unconstrained_node_ids: layout_result.viv_leaf_ifc_unconstrained_node_ids.clone(),
             grid_resolved_tracks: layout_result.grid_resolved_tracks.clone(),
         };
         self.cached_layout = Some(layout_result);

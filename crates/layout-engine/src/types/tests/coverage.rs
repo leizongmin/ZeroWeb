@@ -270,6 +270,7 @@ fn test_layout_result_viewport() {
         viewport_width: 1024.0,
         viewport_height: 768.0,
         paint_skip_node_ids: Default::default(),
+        viv_leaf_ifc_unconstrained_node_ids: Default::default(),
         grid_resolved_tracks: Default::default(),
     };
     assert_eq!(result.viewport_width, 1024.0);
@@ -286,6 +287,7 @@ fn test_layout_result_with_children() {
         viewport_width: 800.0,
         viewport_height: 600.0,
         paint_skip_node_ids: Default::default(),
+        viv_leaf_ifc_unconstrained_node_ids: Default::default(),
         grid_resolved_tracks: Default::default(),
     };
     assert_eq!(result.root.children.len(), 2);
@@ -434,6 +436,7 @@ fn test_layout_result_snapshot_basic() {
         viewport_width: 800.0,
         viewport_height: 600.0,
         paint_skip_node_ids: Default::default(),
+        viv_leaf_ifc_unconstrained_node_ids: Default::default(),
         grid_resolved_tracks: Default::default(),
     };
     let snap = result.snapshot();
@@ -487,6 +490,7 @@ fn test_layout_result_snapshot_with_box_model() {
         viewport_width: 800.0,
         viewport_height: 600.0,
         paint_skip_node_ids: Default::default(),
+        viv_leaf_ifc_unconstrained_node_ids: Default::default(),
         grid_resolved_tracks: Default::default(),
     };
     let snap = result.snapshot();
@@ -567,6 +571,7 @@ fn test_layout_result_snapshot_flags() {
         viewport_width: 800.0,
         viewport_height: 600.0,
         paint_skip_node_ids: Default::default(),
+        viv_leaf_ifc_unconstrained_node_ids: Default::default(),
         grid_resolved_tracks: Default::default(),
     };
     let snap = result.snapshot();

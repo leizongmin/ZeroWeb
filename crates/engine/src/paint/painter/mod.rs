@@ -152,6 +152,14 @@ pub struct Painter {
     /// 故 paint 递归遍历到其 LayoutBox 时须跳过，避免双绘。来自 `LayoutResult::paint_skip_node_ids`。
     /// 默认空集（无 multi-inline block 容器的页面）。
     pub paint_skip_nodes: HashSet<NodeId>,
+    /// R5467 缺陷 2¹⁹（css-writing-modes-3 §7.1 viv 叶）：IFC 列断深度不约束
+    ///（INFINITY 单列）的 viv 叶 NodeId 集合。来自
+    /// `LayoutResult::viv_leaf_ifc_unconstrained_node_ids`（mixed 竖排 walk 在
+    /// extent heal 门全过点标记，2¹⁷/2¹⁸ 同臂 gate）。`paint_text` 的 R1099
+    /// 深度 pick 命中集时切 INFINITY——叶面经 2¹⁷/2¹⁸ 矫正后 `content_height`
+    /// 不再等于内容自然列深（域 A 塌 0、域 C 显式 height 单列宽），以其作深度
+    /// 逐字断列多列横排（chrome 单列纵溢）。默认空集。
+    pub viv_leaf_ifc_unconstrained: HashSet<NodeId>,
     /// CSS 计数器作用域栈（计数器名 → 各祖先作用域值，末元素为当前最内层作用域）。
     /// CSS2 §12.4.1：`counter-reset` 在元素上开启新作用域（push），子树结束后弹出（pop）；
     /// `counter(name)` 取最内层（末元素），`counters(name, sep)` 取全部作用域按 sep 拼接。
@@ -1601,6 +1609,7 @@ impl Painter {
             multicol_fragment_depth: 0,
             collapse_cell_phase: None,
             paint_skip_nodes: HashSet::new(),
+            viv_leaf_ifc_unconstrained: HashSet::new(),
             counters: HashMap::new(),
             bg_clip_text_color: Vec::new(),
             image_solid_colors: HashMap::new(),

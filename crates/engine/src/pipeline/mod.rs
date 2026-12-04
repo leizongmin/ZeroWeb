@@ -1485,6 +1485,7 @@ impl RenderPipeline {
         painter.viewport_w = self.viewport_width;
         painter.viewport_h = self.viewport_height;
         painter.paint_skip_nodes = layout_result.paint_skip_node_ids.clone();
+        painter.viv_leaf_ifc_unconstrained = layout_result.viv_leaf_ifc_unconstrained_node_ids.clone();
         painter.paint(&layout_result.root, &styles, Some(&doc));
         let canvas_images = painter.canvas_images.clone();
         let mut primitives = painter.into_primitives();
@@ -1517,6 +1518,7 @@ impl RenderPipeline {
             viewport_width: layout_result.viewport_width,
             viewport_height: layout_result.viewport_height,
             paint_skip_node_ids: layout_result.paint_skip_node_ids.clone(),
+            viv_leaf_ifc_unconstrained_node_ids: layout_result.viv_leaf_ifc_unconstrained_node_ids.clone(),
             grid_resolved_tracks: layout_result.grid_resolved_tracks.clone(),
         };
         self.cached_layout = Some(layout_result);
@@ -2117,6 +2119,7 @@ impl RenderPipeline {
         painter.viewport_w = self.viewport_width;
         painter.viewport_h = self.viewport_height;
         painter.paint_skip_nodes = layout_result.paint_skip_node_ids.clone();
+        painter.viv_leaf_ifc_unconstrained = layout_result.viv_leaf_ifc_unconstrained_node_ids.clone();
         // R4276：渲染侧 loader 可用性门控 painter 的 isolate 收集（未设置 = 旁路）。
         painter.set_font_loader_ready(self.font_loader.is_some());
         // M2-S1b：导出通道表注入 painter（空表 = flag 关，paint 行为不变）。
@@ -2200,6 +2203,7 @@ impl RenderPipeline {
             viewport_width: layout_result.viewport_width,
             viewport_height: layout_result.viewport_height,
             paint_skip_node_ids: layout_result.paint_skip_node_ids.clone(),
+            viv_leaf_ifc_unconstrained_node_ids: layout_result.viv_leaf_ifc_unconstrained_node_ids.clone(),
             grid_resolved_tracks: layout_result.grid_resolved_tracks.clone(),
         };
         self.cached_layout = Some(layout_result);
@@ -2261,6 +2265,7 @@ impl RenderPipeline {
         painter.viewport_w = self.viewport_width;
         painter.viewport_h = self.viewport_height;
         painter.paint_skip_nodes = layout_result.paint_skip_node_ids.clone();
+        painter.viv_leaf_ifc_unconstrained = layout_result.viv_leaf_ifc_unconstrained_node_ids.clone();
         painter.paint(&layout_result.root, &styles, Some(doc));
         let primitives = painter.into_primitives();
 
@@ -2269,6 +2274,7 @@ impl RenderPipeline {
             viewport_width: layout_result.viewport_width,
             viewport_height: layout_result.viewport_height,
             paint_skip_node_ids: layout_result.paint_skip_node_ids.clone(),
+            viv_leaf_ifc_unconstrained_node_ids: layout_result.viv_leaf_ifc_unconstrained_node_ids.clone(),
             grid_resolved_tracks: layout_result.grid_resolved_tracks.clone(),
         };
         self.cached_layout = Some(layout_result);
@@ -2352,6 +2358,7 @@ impl RenderPipeline {
             viewport_width: layout_result.viewport_width,
             viewport_height: layout_result.viewport_height,
             paint_skip_node_ids: layout_result.paint_skip_node_ids.clone(),
+            viv_leaf_ifc_unconstrained_node_ids: layout_result.viv_leaf_ifc_unconstrained_node_ids.clone(),
             grid_resolved_tracks: layout_result.grid_resolved_tracks.clone(),
         });
         self.invalidate_hit_test_cache();
@@ -2382,6 +2389,7 @@ impl RenderPipeline {
         painter.viewport_w = self.viewport_width;
         painter.viewport_h = self.viewport_height;
         painter.paint_skip_nodes = layout_result.paint_skip_node_ids.clone();
+        painter.viv_leaf_ifc_unconstrained = layout_result.viv_leaf_ifc_unconstrained_node_ids.clone();
         // M2-S1b：增量臂复用最近全量帧的导出通道表（不重跑分类），painter 照常
         // 发射作用域——本帧 draw_order 全新，缓存作用域区间不可跨帧复用。
         if self.compositor_animations
@@ -2433,6 +2441,7 @@ impl RenderPipeline {
             viewport_width: layout_ref.viewport_width,
             viewport_height: layout_ref.viewport_height,
             paint_skip_node_ids: layout_ref.paint_skip_node_ids.clone(),
+            viv_leaf_ifc_unconstrained_node_ids: layout_ref.viv_leaf_ifc_unconstrained_node_ids.clone(),
             grid_resolved_tracks: layout_ref.grid_resolved_tracks.clone(),
         };
         let dirty_rects = vec![(0.0, 0.0, self.viewport_width, self.viewport_height)];
@@ -2890,6 +2899,7 @@ impl RenderPipeline {
         painter.viewport_w = self.viewport_width;
         painter.viewport_h = self.viewport_height;
         painter.paint_skip_nodes = layout.paint_skip_node_ids.clone();
+        painter.viv_leaf_ifc_unconstrained = layout.viv_leaf_ifc_unconstrained_node_ids.clone();
         // M2-S1b：增量臂复用最近全量帧的导出通道表（同 incremental_paint 注释）。
         if self.compositor_animations
             && let Some((declarations, _)) = &self.compositor_export_cache
@@ -2911,6 +2921,7 @@ impl RenderPipeline {
                 viewport_width: layout.viewport_width,
                 viewport_height: layout.viewport_height,
                 paint_skip_node_ids: layout.paint_skip_node_ids.clone(),
+                viv_leaf_ifc_unconstrained_node_ids: layout.viv_leaf_ifc_unconstrained_node_ids.clone(),
                 grid_resolved_tracks: layout.grid_resolved_tracks.clone(),
             },
             PipelineTimings {
@@ -3051,6 +3062,7 @@ impl RenderPipeline {
                 viewport_width: layout.viewport_width,
                 viewport_height: layout.viewport_height,
                 paint_skip_node_ids: layout.paint_skip_node_ids.clone(),
+                viv_leaf_ifc_unconstrained_node_ids: layout.viv_leaf_ifc_unconstrained_node_ids.clone(),
                 grid_resolved_tracks: layout.grid_resolved_tracks.clone(),
             },
             PipelineTimings {

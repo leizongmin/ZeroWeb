@@ -1591,6 +1591,21 @@ impl super::Painter {
             // 多列容器使用列宽创建 IFC
             let ifc_width = if let Some(ref mc) = multicol_info {
                 mc.col_width
+            } else if is_vertical_wm
+                && vertical_decoration_free
+                && box_node
+                    .node_id
+                    .is_some_and(|id| self.viv_leaf_ifc_unconstrained.contains(&id))
+            {
+                // R5467 缺陷 2¹⁹（css-writing-modes-3 §7.1 viv 叶）：mixed 竖排
+                // walk 标记的 viv 叶（extent heal 2¹⁷/2¹⁸ 同臂，门全过点入集）
+                // 列断深度不约束——叶面矫正后 content_height 不再等于内容自然
+                // 列深（域 A 塌 0、域 C 显式 height 单列宽），stored 重放/重跑
+                // 以其作深度逐字断列多列横排（探针 /tmp/zw-p219/ m7/m2 18 列
+                // x 步进 -20；chrome 单列纵溢）。INFINITY = 单列 max-content
+                //（2¹⁸ orthog_mixed_viv_leaf_ifc_measure 同口径）；stored 宽度
+                // 匹配随之恒假，paint 重跑臂接管。
+                f32::INFINITY
             } else {
                 container_width
             };

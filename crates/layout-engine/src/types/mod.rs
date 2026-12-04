@@ -1052,6 +1052,17 @@ pub struct LayoutResult {
     /// 绘制（R639 part2），故须跳过 orphan LayoutBox 自身的递归绘制，避免双绘。
     /// 默认空集（无 multi-inline block 容器的页面）。
     pub paint_skip_node_ids: HashSet<NodeId>,
+    /// R5467 缺陷 2¹⁹（css-writing-modes-3 §7.1 viv 叶）：paint 期 IFC 列断深度
+    /// 须不约束（INFINITY 单列）的 viv 叶 NodeId 集合。
+    ///
+    /// mixed 竖排 walk（`orthog_mixed_block_extent`，2¹⁷/2¹⁸ extent 同臂）在 viv
+    /// 叶（parent vertical + 自身 style vertical + 无流内块子）extent heal 的门全
+    /// 过点标记。这些叶的盒面经矫正后，`content_height` 不再等于内容自然列深
+    ///（域 A 塌 0、域 C 显式 height 单列宽），stored IFC 与 paint 重跑 IFC 以其
+    /// 作列断深度 → 逐字断列多列横排溢出（探针 /tmp/zw-p219/：m7/m2 18 列
+    /// x 步进 -20，chrome 单列纵溢）。painter 命中集切 INFINITY 深度。默认空集；
+    /// 仅全量 compute 填充（增量路径不重跑 mixed walk）。
+    pub viv_leaf_ifc_unconstrained_node_ids: HashSet<NodeId>,
     /// 刀 A'（CSS Grid §7.2.6）：grid 容器的 grid-template-columns/rows resolved
     /// used 值串表——键 = grid 容器 DOM NodeId，值 = (columns, rows) 全轨道 used
     /// px 串（隐式+显式原序，见 [`GridResolvedTracks`]）。仅全量 compute 路径填表

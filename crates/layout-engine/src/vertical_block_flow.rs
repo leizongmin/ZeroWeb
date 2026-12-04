@@ -27,7 +27,7 @@
 
 #![allow(dead_code)]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use zero_css_parser::values::{DisplayValue, FloatValue, LengthValue, PositionValue};
 use zero_dom::NodeId;
@@ -1877,11 +1877,12 @@ pub(crate) fn orthog_mixed_block_extent(
     doc: &zero_dom::Document,
     styles: &HashMap<NodeId, ComputedStyle>,
     inline_fonts: crate::inline_finalization::InlineFontContext<'_>,
+    viv_leaves: &mut HashSet<NodeId>,
 ) {
     if std::env::var("ZW_MIXED_EXTENT").as_deref() == Ok("0") {
         return;
     }
-    orthog_mixed_extent_walk(root, doc, styles, inline_fonts, None, false);
+    orthog_mixed_extent_walk(root, doc, styles, inline_fonts, None, false, viv_leaves);
 }
 
 fn orthog_mixed_extent_walk(
@@ -1891,6 +1892,7 @@ fn orthog_mixed_extent_walk(
     inline_fonts: crate::inline_finalization::InlineFontContext<'_>,
     parent_style: Option<&ComputedStyle>,
     ancestor_float: bool,
+    viv_leaves: &mut HashSet<NodeId>,
 ) {
     // 域判定信源＝style writing_mode（真值）；盒 writing_mode 在竖排父下被下游
     // 写成父轴（DBG217 实证：htb 子盒 wm=vrl 继承），不可作混排域判据。
@@ -1902,7 +1904,7 @@ fn orthog_mixed_extent_walk(
     let in_float = ancestor_float || own_float;
     for child in &mut b.children {
         // bottom-up：先子孙后本盒（域 2 fold 读子须子已矫——域 A 置 0 在子层）。
-        orthog_mixed_extent_walk(child, doc, styles, inline_fonts, own_style, in_float);
+        orthog_mixed_extent_walk(child, doc, styles, inline_fonts, own_style, in_float, viv_leaves);
     }
     let Some(pstyle) = parent_style else {
         return;
@@ -1926,12 +1928,12 @@ fn orthog_mixed_extent_walk(
                     if orthog_mixed_has_block_child(b, styles) {
                         // 2¹⁶ viv fold 域，零重叠。
                     } else if orthog_mixed_has_inline_level_child(b, styles) {
-                        orthog_mixed_viv_leaf_inline_extent(b, doc, styles, inline_fonts);
+                        orthog_mixed_viv_leaf_inline_extent(b, doc, styles, inline_fonts, viv_leaves);
                     } else {
-                        orthog_mixed_viv_leaf_auto_extent(b, styles);
+                        orthog_mixed_viv_leaf_auto_extent(b, styles, viv_leaves);
                     }
                 } else {
-                    orthog_mixed_viv_leaf_column_width(b, doc, styles, inline_fonts);
+                    orthog_mixed_viv_leaf_column_width(b, doc, styles, inline_fonts, viv_leaves);
                 }
             }
         }
@@ -1981,7 +1983,11 @@ fn orthog_mixed_gate<'a>(c: &LayoutBox, styles: &'a HashMap<NodeId, ComputedStyl
 /// inline-level 元素子）height Auto → 盒高置 0（chrome m2/m5 纯文本 auto 塌 0，
 /// min/max_height Px 钳生效 m6 20×20）再钳。span/inline 元素子域归 2¹⁸ 域 B
 ///（m8 chrome 29.33 内容行盒撑高非塌 0）。有块子容器归 2¹⁶ viv fold。
-fn orthog_mixed_viv_leaf_auto_extent(c: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
+fn orthog_mixed_viv_leaf_auto_extent(
+    c: &mut LayoutBox,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    viv_leaves: &mut HashSet<NodeId>,
+) {
     use zero_css_parser::values::LengthValue;
     let Some(s) = orthog_mixed_gate(c, styles) else {
         return;
@@ -1998,6 +2004,11 @@ fn orthog_mixed_viv_leaf_auto_extent(c: &mut LayoutBox, styles: &HashMap<NodeId,
     });
     if has_block_child {
         return; // 有块子容器归 2¹⁶ viv fold 域，不重叠
+    }
+    // 2¹⁹：门全过＝oracle 域内 viv 叶，标记 paint IFC 列断深度不约束（chrome
+    // 裸文本 auto 叶塌 0 但字形单列纵溢；ZW depth-0 重跑逐字断列横排 junk）。
+    if let Some(id) = c.node_id {
+        viv_leaves.insert(id);
     }
     let (min_h, max_h) = match (&s.min_height, &s.max_height) {
         (LengthValue::Px(lo), LengthValue::Px(hi)) => (*lo as f32, *hi as f32),
@@ -2090,6 +2101,7 @@ fn orthog_mixed_viv_leaf_inline_extent(
     doc: &zero_dom::Document,
     styles: &HashMap<NodeId, ComputedStyle>,
     inline_fonts: crate::inline_finalization::InlineFontContext<'_>,
+    viv_leaves: &mut HashSet<NodeId>,
 ) {
     use zero_css_parser::values::LengthValue;
     if c.is_absolute || c.is_fixed || c.is_multicol || !matches!(c.float, FloatValue::None) {
@@ -2122,6 +2134,11 @@ fn orthog_mixed_viv_leaf_inline_extent(
     };
     if !block_extent.is_finite() || !inline_extent.is_finite() || inline_extent <= 0.5 {
         return;
+    }
+    // 2¹⁹：门全过＝oracle 域内 viv 叶，标记 paint IFC 列断深度不约束（chrome
+    // strut quirk 域；ZW 深度重跑/重放逐字断列横排 junk）。
+    if let Some(id) = c.node_id {
+        viv_leaves.insert(id);
     }
     let frame_h = c.border_left + c.border_right + c.padding_left + c.padding_right;
     let frame_v = c.border_top + c.border_bottom + c.padding_top + c.padding_bottom;
@@ -2162,6 +2179,7 @@ fn orthog_mixed_viv_leaf_column_width(
     doc: &zero_dom::Document,
     styles: &HashMap<NodeId, ComputedStyle>,
     inline_fonts: crate::inline_finalization::InlineFontContext<'_>,
+    viv_leaves: &mut HashSet<NodeId>,
 ) {
     use zero_css_parser::values::LengthValue;
     if c.is_absolute || c.is_fixed || c.is_multicol || !matches!(c.float, FloatValue::None) {
@@ -2194,6 +2212,11 @@ fn orthog_mixed_viv_leaf_column_width(
     };
     if !block_extent.is_finite() || block_extent <= 0.5 {
         return;
+    }
+    // 2¹⁹：门全过＝oracle 域内 viv 叶，标记 paint IFC 列断深度不约束（m7 chrome
+    // 显式 height 不作列断深度、单列纵溢；ZW content_height=20 重放逐字断列）。
+    if let Some(id) = c.node_id {
+        viv_leaves.insert(id);
     }
     let frame_h = c.border_left + c.border_right + c.padding_left + c.padding_right;
     let (min_w, max_w) = match (&s.min_width, &s.max_width) {

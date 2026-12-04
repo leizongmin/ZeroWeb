@@ -1871,11 +1871,13 @@ impl LayoutEngine {
         // orthog_viv_block_extent 之后（域 2 fold 读内层 viv 已矫高）、
         // orthog_reverse_block_extent 之前（reverse 只写块轴宽不相交）。
         // kill-switch `ZW_MIXED_EXTENT=0`。
+        let mut viv_leaf_ifc_set = HashSet::new();
         crate::vertical_block_flow::orthog_mixed_block_extent(
             &mut root_box,
             doc,
             styles,
             self.inline_font_context(&font_overrides),
+            &mut viv_leaf_ifc_set,
         );
 
         // 12.0b R5467 缺陷 2（CSS Writing Modes §7.1 反向正交 vrl-in-htb）：水平父下
@@ -2178,6 +2180,8 @@ impl LayoutEngine {
             viewport_width: self.viewport_width,
             viewport_height: self.viewport_height,
             paint_skip_node_ids: paint_skip_set,
+            // 2¹⁹：mixed walk 标记的 viv 叶（paint IFC 列断深度不约束）。
+            viv_leaf_ifc_unconstrained_node_ids: viv_leaf_ifc_set,
             grid_resolved_tracks,
         }
     }
@@ -2338,6 +2342,8 @@ impl LayoutEngine {
             viewport_height: self.viewport_height,
             // 增量路径不重跑 compute_final（无 Phase A orphan 回填），paint_skip 恒空。
             paint_skip_node_ids: HashSet::new(),
+            // 增量路径不重跑 mixed walk，2¹⁹ viv 叶标记集恒空（同 paint_skip 口径）。
+            viv_leaf_ifc_unconstrained_node_ids: HashSet::new(),
             // 刀 A' 表仅全量 compute 刷新（消费面＝gCS 静态桥重建臂恒走全量路径）。
             grid_resolved_tracks: HashMap::new(),
         };
