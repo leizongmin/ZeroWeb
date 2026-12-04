@@ -1205,15 +1205,18 @@ is_isolated_bidi: style.is_some_and(|s| {
                                 matches!(s.height, LengthValue::Px(v) if v.is_finite() && v <= 0.0)
                             });
                             if (w > 0.0 && h > 0.0) || (w > 0.0 && definite_zero_h) {
-                                // R5317（CSS2 §10.3.2）：img 原子参排尺寸 = border box。
-                                // 本臂 CSS w/h 为 content 尺寸，补 padding+border（口径与
-                                // border-box 声明豁免、kill-switch 见 img_atom_border_box_extra）；
-                                // stored_inline_size 已是 taffy border-box（postprocess 表）不重补。
-                                // 旧 content-box 口径：存面 build（水平 Path B 空 inline_block_sizes
-                                // 表）原子 30×30 与 layout 树 60×60 分裂 → 行盒围合 110 vs 170、glyph
-                                // 行 y93 应 123（c44-ln-box-001 实证）。非 img inline-block 元素的
-                                // content/border 口径分裂另案挂账。
-                                let (atom_bw, atom_bh) = if elem_data.local_name() == "img" && stored_inline_size.is_none() {
+                                // R5317（CSS2 §10.3.2）＋R5467 缺陷 2¹³（CSS2 §10.8.1）：
+                                // 原子参排尺寸 = border box。本臂 CSS w/h 为 content 尺寸，
+                                // 补 padding+border（口径与 border-box 声明豁免、kill-switch
+                                // 见 img_atom_border_box_extra）；stored_inline_size 已是
+                                // taffy border-box（postprocess 表）不重补。旧 content-box
+                                // 口径：存面 build（水平 Path B 空 inline_block_sizes 表）原子
+                                // 30×30 与 layout 树 60×60 分裂 → 行盒围合 110 vs 170、glyph
+                                // 行 y93 应 123（c44-ln-box-001 实证）。2¹³：extra 从 img 扩至
+                                // 全原子（非 img inline-block 的 content/border 口径分裂挂账
+                                // 销案——input 60×24 裸 CSS vs taffy 终盒 68×32，竖排列
+                                // extent 读 24 与绘制盒 32 分裂实证）。
+                                let (atom_bw, atom_bh) = if stored_inline_size.is_none() {
                                     style
                                         .map(crate::inline::img_atom_border_box_extra)
                                         .unwrap_or((0.0, 0.0))
