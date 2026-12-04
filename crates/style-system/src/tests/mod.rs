@@ -74,6 +74,9 @@ mod k271_cycle_channel_pins;
 /// k273：if()/attr() 替换产物 revert 族关键字级联重选钉（css-values-5
 /// §if-notation＋§attr-notations＋css-cascade-5 §7.3.6；4.76 站＋4.77 站）。
 mod k273_ifattr_revert_pins;
+/// k274：空值替换产物简写 pending 重展开 trim 钉（css-variables-1
+/// §substitute-a-var；4.6 站替换产物首尾空白放行，R2127 守卫域不变）。
+mod k274_empty_subst_pins;
 /// k135：伪元素存储槽 background 判据扩面（CSS Shadow Parts §3.2.2）。
 mod kc5r135_slot_gate;
 /// k136：异种伪元素槽表＋first-line/first-letter part 通道 plumbing。

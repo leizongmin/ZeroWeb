@@ -7695,6 +7695,13 @@ static K269_VARNAME_CYCLE_FACE: [u8; 26] = *b"ZW-K269-VARNAME-CYCLE-FACE";
 #[allow(dead_code)]
 static K273_IFATTR_REVERT_FACE: [u8; 26] = *b"ZW-K273-IFATTR-REVERT-FACE";
 
+/// k274 空值替换产物简写 pending 重展开 trim 刀指纹（DCE 防剥课：#[used]
+/// static，strings 可验；4.6 站替换产物首尾空白放行——variable-css-wide-
+/// keywords-after-substitution revert-layer 消费键直靶）。
+#[used]
+#[allow(dead_code)]
+static K274_EMPTY_SUBST_TRIM_FACE: [u8; 25] = *b"ZW-K274-EMPTY-SUBST-FACE1";
+
 /// kc5r92 math-depth 属性刀指纹（DCE 防剥课：#[used] static，strings 可验）。
 #[used]
 #[allow(dead_code)]

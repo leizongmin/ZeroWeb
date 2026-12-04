@@ -304,7 +304,15 @@ pub fn expand_pending_shorthands(
         let shorthand = &rest[..delim];
         // raw 已经 resolve_env_and_var 处理（var() 已代入）；仍含 var() = 解析失败 → 展开必失败。
         let raw = &rest[delim + 1..];
-        let expanded = expand_one(shorthand, raw, false, (0, 0, 0));
+        // k274（css-variables-1 §substitute-a-var）：替换产物以空白起始/收尾是
+        // 合法形——空值自定义属性代入后 `var(--e) green` → " green"。R2127
+        // 首尾空白守卫约束的是级联声明原文（consume_declaration deferred-ws
+        // 已保证无首尾空白 token），替换产物不受该不变式约束——trim 后交
+        // expand_one；转义空白形（`\0020 ` 文本形）不含字面空白字符，trim
+        // 零影响。产物整值空白/空 → trim 后空串 → 简写解析失败 → 长属性
+        // 移除（IACVT 同既有口径）。
+        // <https://drafts.csswg.org/css-variables-1/#substitute-a-var>
+        let expanded = expand_one(shorthand, raw.trim(), false, (0, 0, 0));
         let new_val = expanded
             .iter()
             .find(|(p, _, _, _)| p == prop)
