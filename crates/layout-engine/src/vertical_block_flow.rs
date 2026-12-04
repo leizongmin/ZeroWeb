@@ -1734,6 +1734,115 @@ pub(crate) fn orthog_reverse_block_extent(
     orthog_reverse_extent_walk(root, doc, styles, inline_fonts, false);
 }
 
+/// R5467 缺陷 2¹⁶（css-writing-modes-3 §7.1 viv × CSS2 §10.6.2，2026-12-05
+/// chrome oracle 定谳 /tmp/zw-oracle216/）：vertical-in-vertical 容器行内轴
+/// extent 塌 ICB——探针 n1：vrl→vrl→单叶 30×20 → inner 高 800（行内轴 junk
+/// 直通），外层 reverse 臂（2¹⁰）读 800 直通＝2¹⁰ 时代 FIXME「外层 extent 读
+/// 内层未矫盒高」精确命中。病理＝layout-time sizing 单子门不开（R5498 只给
+/// postprocess 传：自顶向下 Σ 子预解 junk；本函数 walk :556 注记）＋postprocess
+/// width-set 无 taffy 重跑不补高；双叶域（n2 50×40）layout-time width-set 顺带
+/// 已对。oracle：n1 P/IN 30×20、nmb P/IN 30×30（2¹⁴ fold 透传）、n2 50×40。
+///
+/// action：bottom-up 递归（子先矫、父层读已矫值）对 viv 域容器写 extent 高
+/// =max(子 y+h+mb) fold + frame_v（2¹⁰/2¹⁴ 同口径；已对域恒等零扰动——n2 案
+/// 恒等写守卫）。门 = height Auto + !contain（块子分支切片同 2¹⁰，无 inline-
+/// level 子）；块轴宽不触（Σ 链 layout-time/postprocess 既有臂已对）。调用点须
+/// 在 orthog_reverse_block_extent 之前（外层 reverse extent 读已矫内层）。
+/// kill-switch `ZW_VIV_EXTENT=0`。
+pub(crate) fn orthog_viv_block_extent(
+    root: &mut LayoutBox,
+    doc: &zero_dom::Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    inline_fonts: crate::inline_finalization::InlineFontContext<'_>,
+) {
+    if std::env::var("ZW_VIV_EXTENT").as_deref() == Ok("0") {
+        return;
+    }
+    orthog_viv_extent_walk(root, doc, styles, inline_fonts, false);
+}
+
+fn orthog_viv_extent_walk(
+    b: &mut LayoutBox,
+    doc: &zero_dom::Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    inline_fonts: crate::inline_finalization::InlineFontContext<'_>,
+    ancestor_vertical: bool,
+) {
+    let in_vertical = ancestor_vertical || b.writing_mode.is_vertical_block_flow();
+    for child in &mut b.children {
+        // bottom-up：先子孙后本盒（父 extent 读子须子已矫——与 reverse walk
+        // top-down 语义不同源，独立 walk 不共状态）。
+        orthog_viv_extent_walk(child, doc, styles, inline_fonts, in_vertical);
+    }
+    if ancestor_vertical && b.writing_mode.is_vertical_block_flow() {
+        orthog_viv_extent_child(b, doc, styles, inline_fonts);
+    }
+}
+
+fn orthog_viv_extent_child(
+    c: &mut LayoutBox,
+    _doc: &zero_dom::Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    _inline_fonts: crate::inline_finalization::InlineFontContext<'_>,
+) {
+    use zero_css_parser::values::LengthValue;
+    if c.is_absolute || c.is_fixed || c.is_multicol || !matches!(c.float, FloatValue::None) {
+        return; // 脱流盒与 multicol 容器自身 shrink-to-fit，不补偿。
+    }
+    let Some(id) = c.node_id else {
+        return;
+    };
+    let Some(s) = styles.get(&id) else {
+        return;
+    };
+    if !matches!(s.display, DisplayValue::Block | DisplayValue::ListItem) {
+        return;
+    }
+    // height Auto + containment 抑制（2¹⁰ 块子分支同门切片）；无 inline-level 子
+    //（混排/原子 inline 域 bail——2⁶/IFC 重测各域，读盒会吃到转置/伪影值）。
+    if !matches!(s.height, LengthValue::Auto) || s.contain.has_inline_size() || s.contain.has_size() {
+        return;
+    }
+    let has_inline_level_child = c.children.iter().any(|ch| {
+        if ch.is_absolute || ch.is_fixed || !matches!(ch.float, FloatValue::None) {
+            return false;
+        }
+        ch.node_id.and_then(|nid| styles.get(&nid)).is_some_and(|st| {
+            matches!(
+                st.display,
+                DisplayValue::Inline
+                    | DisplayValue::InlineBlock
+                    | DisplayValue::InlineFlex
+                    | DisplayValue::InlineGrid
+                    | DisplayValue::InlineTable
+            )
+        })
+    });
+    if has_inline_level_child {
+        return;
+    }
+    let extent = c
+        .children
+        .iter()
+        .filter(|ch| !(ch.is_absolute || ch.is_fixed || !matches!(ch.float, FloatValue::None)))
+        .map(|ch| ch.y + ch.height + ch.margin_bottom)
+        .fold(0.0_f32, f32::max);
+    if extent.is_finite() && extent > 0.5 {
+        let frame_v = c.border_top + c.border_bottom + c.padding_top + c.padding_bottom;
+        let (min_h, max_h) = match (&s.min_height, &s.max_height) {
+            (LengthValue::Px(lo), LengthValue::Px(hi)) => (*lo as f32, *hi as f32),
+            (LengthValue::Px(lo), _) => (*lo as f32, f32::MAX),
+            (_, LengthValue::Px(hi)) => (0.0, *hi as f32),
+            _ => (0.0, f32::MAX),
+        };
+        let new_height = (extent + frame_v).max(min_h).min(max_h);
+        if (new_height - c.height).abs() > 0.5 {
+            c.height = new_height;
+            c.content_height = extent;
+        }
+    }
+}
+
 fn orthog_reverse_extent_walk(
     b: &mut LayoutBox,
     doc: &zero_dom::Document,

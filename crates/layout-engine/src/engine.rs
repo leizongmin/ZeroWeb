@@ -1853,7 +1853,18 @@ impl LayoutEngine {
         );
         layout_probe::stage_end(layout_probe::StageId::WalkPhaseA, __probe_wp);
 
-        // 12.0 R5467 缺陷 2（CSS Writing Modes §7.1 反向正交 vrl-in-htb）：水平父下
+        // 12.0a R5467 缺陷 2¹⁶（css-writing-modes-3 §7.1 viv）：vertical-in-vertical
+        // 容器行内轴 extent 塌 ICB（vrl→vrl→单叶 30×20 → inner 高 800 直通）——
+        // bottom-up 递归先矫内层，外层 reverse 臂（下 12.0b）读已矫值。须在
+        // orthog_reverse_block_extent 之前。kill-switch `ZW_VIV_EXTENT=0`。
+        crate::vertical_block_flow::orthog_viv_block_extent(
+            &mut root_box,
+            doc,
+            styles,
+            self.inline_font_context(&font_overrides),
+        );
+
+        // 12.0b R5467 缺陷 2（CSS Writing Modes §7.1 反向正交 vrl-in-htb）：水平父下
         // 块级竖排子 auto 物理宽 = 自身 IFC Σ 列宽（行数 × 行高，oracle 单行 20/三行
         // 60）——正交交换帧对该边无测量臂，竖排 p 物理宽塌 taffy 值 0。须在
         // compute_final 之后（列断深度 = content_height 终局可信）。kill-switch
