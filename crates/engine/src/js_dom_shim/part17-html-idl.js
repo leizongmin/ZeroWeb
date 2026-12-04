@@ -710,3 +710,23 @@ var _zwK154OCState = new WeakMap();
     })(_k158Pf[_k158i][0], _k158Pf[_k158i][1]);
   }
 })();
+
+// ── k162（刀162，2026-12-04）：HTML.+ 页 stringifier 2＋HTMLOptionsCollection
+// class string 尾块（k122/k158 后装配期）──
+// HTMLOptionsCollection own @@toStringTag（select.options class string
+// '[object Object]'——链上无 own tag 落 Object builtinTag；k154 relink 后
+// instanceof 面已绿，唯 tag 缺）。own 判据用 gOPD（`!proto[tag]` 命中链上
+// 继承 tag 'HTMLCollection' 误跳过）。FCC 同件在 part05 k162 块（须 wrapper
+// helper）。anchor/area stringifier 面随 k162 在 part03 R5273 装机源头修形
+//（enumerable true），此处不另装（单一来源）。
+// https://html.spec.whatwg.org/multipage/dom.html#dom-stringifier
+(function () {
+  try {
+    var _k162Oc = globalThis.HTMLOptionsCollection;
+    if (_k162Oc && _k162Oc.prototype &&
+        !Object.getOwnPropertyDescriptor(_k162Oc.prototype, Symbol.toStringTag)) {
+      Object.defineProperty(_k162Oc.prototype, Symbol.toStringTag,
+        { value: 'HTMLOptionsCollection', writable: false, enumerable: false, configurable: true });
+    }
+  } catch (_eK162Oc) {}
+})();

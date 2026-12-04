@@ -15123,33 +15123,10 @@
               if (Object.getPrototypeOf(_fccC.prototype) !== _zwHCPrototype()) {
                 Object.setPrototypeOf(_fccC.prototype, _zwHCPrototype());
               }
-              if (!_fccC.prototype.__zwFccWired) {
-                Object.defineProperty(_fccC.prototype, '__zwFccWired',
-                  { value: true, enumerable: false, configurable: false });
-                Object.defineProperty(_fccC.prototype, 'namedItem', {
-                  value: function (name) {
-                    if (!this || !this.__zwHC) throw new TypeError('Illegal invocation');
-                    var s = String(name);
-                    if (s === '') return null;
-                    var els = this.__zwHC();
-                    var hits = [];
-                    for (var k = 0; k < els.length; k++) {
-                      var e = els[k];
-                      if (!e) continue;
-                      try {
-                        if (e.getAttribute) {
-                          if (e.getAttribute('id') === s) hits.push(e);
-                          else if (_zwIsHTMLNamespace(e) && e.getAttribute('name') === s) hits.push(e);
-                        }
-                      } catch (_eFNI) {}
-                    }
-                    if (hits.length === 1) return hits[0];
-                    if (hits.length > 1) return _zwMakeCollection(hits, false);
-                    return null;
-                  },
-                  writable: true, enumerable: false, configurable: true,
-                });
-              }
+              // k162（wptfyi-html）：namedItem 安装臂删除——迁 part05 装配期块
+              //（k154 时序税同形：idlharness 原型侧断言先于本惰性臂触发；装配期
+              // 版具名 fn＋length 1＋req 门＋enumerable true 全形，本臂匿名无门
+              // 旧形不再回装覆写）。
             }
           } catch (_eFccW) {}
           // named 语义（HTMLFormControlsCollection supported property names + 多匹配

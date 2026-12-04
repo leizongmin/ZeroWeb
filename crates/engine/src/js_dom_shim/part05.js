@@ -18678,6 +18678,65 @@
     return proxy;
   }
 
+  // k162（wptfyi-html）：HTMLFormControlsCollection.prototype 装配期成形——
+  // part04 form.elements 首造惰性接线对 idlharness 原型侧断言恒迟（k154 时序税
+  // 同形：「FCC interface: operation namedItem」assert_own_property 先于实例
+  // 测试跑，页面期首装＝太迟）。本块装载期（wrapper 闭包内，helper 函数声明
+  // 提升可达）装三件：
+  // ①FCC.prototype → _zwHCPrototype() 单例接线（承 part04 惰性 relink 语义，
+  //   提前到装配期）；
+  // ②own namedItem（WebIDL op 全形：具名 fn＋length 1＋enumerable true＋
+  //   req=1 too-few 门——form.elements 0 参红面同根，els.namedItem 经 get trap
+  //   转发落原型 fn；体逐字承 part04 原安装臂，品牌门 `this.__zwHC` 承旧形）；
+  // ③own @@toStringTag 'HTMLFormControlsCollection'（form.elements class string
+  //   面——链上 tag 'HTMLCollection' 先命中；own 判据用 gOPD，`!proto[tag]`
+  //   会命中继承 tag 误跳过）。
+  // part04 惰性安装臂随刀162 删除（单一来源）；relink 守卫保留（幂等）。
+  // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#htmlformcontrolscollection
+  try {
+    var _k162Fcc = globalThis.HTMLFormControlsCollection;
+    if (_k162Fcc && _k162Fcc.prototype) {
+      var _k162FccP = _k162Fcc.prototype;
+      if (Object.getPrototypeOf(_k162FccP) !== _zwHCPrototype()) {
+        Object.setPrototypeOf(_k162FccP, _zwHCPrototype());
+      }
+      if (!_k162FccP.__zwK162Done) {
+        Object.defineProperty(_k162FccP, '__zwK162Done',
+          { value: true, enumerable: false, configurable: false });
+        Object.defineProperty(_k162FccP, 'namedItem', {
+          value: function namedItem(name) {
+            if (arguments.length < 1) {
+              throw new TypeError("Failed to execute 'namedItem' on 'HTMLFormControlsCollection': 1 argument required, but only 0 present.");
+            }
+            if (!this || !this.__zwHC) throw new TypeError('Illegal invocation');
+            var s = String(name);
+            if (s === '') return null;
+            var els = this.__zwHC();
+            var hits = [];
+            for (var k = 0; k < els.length; k++) {
+              var e = els[k];
+              if (!e) continue;
+              try {
+                if (e.getAttribute) {
+                  if (e.getAttribute('id') === s) hits.push(e);
+                  else if (_zwIsHTMLNamespace(e) && e.getAttribute('name') === s) hits.push(e);
+                }
+              } catch (_eFNI) {}
+            }
+            if (hits.length === 1) return hits[0];
+            if (hits.length > 1) return _zwMakeCollection(hits, false);
+            return null;
+          },
+          writable: true, enumerable: true, configurable: true,
+        });
+      }
+      if (!Object.getOwnPropertyDescriptor(_k162FccP, Symbol.toStringTag)) {
+        Object.defineProperty(_k162FccP, Symbol.toStringTag,
+          { value: 'HTMLFormControlsCollection', writable: false, enumerable: false, configurable: true });
+      }
+    }
+  } catch (_eK162Fcc) {}
+
   // slice32（RP-3）：Window named access 多命中集合 live 语义（slice30 静态快照集合的
   // live 化）。三件套：①childList 变异（appendChild/removeChild 及子树）经既有
   // _zwLiveCollections 设施按 matches 同步维护（part01 _mo_notify 单一汇流点）；

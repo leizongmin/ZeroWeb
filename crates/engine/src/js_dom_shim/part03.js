@@ -12005,6 +12005,9 @@
   // 须挂接口原型；查询产物（_makeProxy trap proxy）不经原型链，由 get-trap R34xx 分支同语义
   // 供函数（本文件下方）。net-api constructor/006（`new WebSocket(<a>)` USVString 转换）
   // + 通用 `String(a)`/`'' + a` 断言面。
+  // k162（wptfyi-html）：enumerable false→true——WebIDL op 属性形 {w:true,e:true,c:true}，
+  // idlharness「interface: stringifier」desc 断言 enumerable 须 true（k161 全量腿
+  // 2F：anchor/area stringifier「property should be enumerable」）。
   ['HTMLAnchorElement', 'HTMLAreaElement'].forEach(function (_aStrI) {
     var C = globalThis[_aStrI];
     if (!C || !C.prototype) return;
@@ -12019,7 +12022,7 @@
             if (!(this instanceof C)) throw new TypeError('Illegal invocation');
             try { return String((this && this.href) || ''); } catch (_eWsaStr) { return ''; }
           },
-          writable: true, enumerable: false, configurable: true,
+          writable: true, enumerable: true, configurable: true,
         });
       } catch (_eAStr) {}
     }
@@ -38021,7 +38024,10 @@ return e;
             } };
           };
         }
-        if (typeof prop !== 'string') return undefined;
+        // k162（wptfyi-html）：非 string 键（symbol）转发 target——原恒 undefined
+        // 遮蔽 @@toStringTag（select.options class string '[object Object]' 红）；
+        // k146 dataset trap 判例同形。Symbol.iterator 特例臂已在上方先行。
+        if (typeof prop !== 'string') return Reflect.get(_t, prop);
         var _ol = _ocList();
         if (prop === 'length') return _ol.length;
         if (prop === 'item') return function (i) { var _n = _zwToUint32(i); return _n < _ol.length ? _ol[_n] : null; };
