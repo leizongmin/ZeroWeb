@@ -12767,7 +12767,14 @@
             _r188RootSelf = String(n.outerHTML);
           }
         }
-        var arr = JSON.parse(__zw_parse_html_query(src173, _zwK165SelAttrCi(sel, n), '1', url173, '1')); // R161: filter_synthetic（R173：url173 = :target 的 fragment 上下文；R188：head 同滤——host 侧）；k165 表属性值 ci 归一
+        // 刀176 追补：k165 包装入参必须传**已规范强制的 s173**（R161 边界
+        // `String(sel)`）而非裸 sel——wrapper 内 `String(sel == null ? '' : sel)`
+        // 空串合并会把 spec 强制形（qSA(null)→选择器 "null" 类型选择器）改写成
+        // 空 selector → 恒 0 命中（WPT ParentNode-querySelector-All
+        // "Element.querySelector(All) null/undefined" 8F；k176 帧子文档
+        // contentType 真值化使 iframe fixture 查询首次进入本 funnel 暴露潜伏面；
+        // matches funnel part04 先 `String(selector)` 再入 k165＝本修同形）。
+        var arr = JSON.parse(__zw_parse_html_query(src173, _zwK165SelAttrCi(s173, n), '1', url173, '1')); // R161: filter_synthetic（R173：url173 = :target 的 fragment 上下文；R188：head 同滤——host 侧）；k165 表属性值 ci 归一
         // R188（js-dom M4）：子树查询不含根自身——outerHTML 重解析把根元素自身放进
         // 查询面（spec `dom-parentnode-queryselectorall` 只查后代；WPT
         // ParentNode-querySelector-All "tree order" 断言 result[0] 是根的首子而非

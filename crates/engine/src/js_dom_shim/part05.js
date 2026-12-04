@@ -3156,6 +3156,12 @@
       try { Object.setPrototypeOf(_r177syntheticHtml, globalThis.Element ? globalThis.Element.prototype : Object.prototype); } catch (_e177p) {}
       docEl = _r177syntheticHtml;
     }
+    // 刀176：真平台对象身份登记（k176 注册表——帧子文档 documentElement 字面量
+    // （R207 提取）与合成（R177）两路径均绕过 _zwMEl 咽喉零登记，armed outerHTML
+    // 访问器读与 matches(':root'/'html') 链撞门 Illegal invocation（WPT
+    // Element-matches ":root/html" 簇实证）；body/head 视图已有登记不缺。
+    // docEl 缺席（空 markup）零操作。
+    try { if (docEl && globalThis.__zwK176Reg) globalThis.__zwK176Reg(docEl); } catch (_eK176fde) {}
     // R5520（editing d19）：docEl 属性**写侧** + focus 面——两条 docEl 路径
     //（mEl 提取 R292 只读 get/hasAttribute、R177 合成无属性面）此前均无
     // setAttribute（insertparagraph/delete-in-child-of-head tentative 族
@@ -12811,6 +12817,9 @@
     //（bitmap 不复制——spec cloneNode 浅/深均不复制 bitmap 内容）。
     el.cloneNode = function (_deep) {
       var c = _zwMakeCanvas();
+      // 刀176：真平台对象身份登记（k176 注册表——R128 canvas 克隆重建件同
+      // createElement 缺口，check_copy 读集撞门 Illegal invocation）。
+      try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(c); } catch (_eK176cvc) {}
       try {
         c.width = el.width;
         c.height = el.height;

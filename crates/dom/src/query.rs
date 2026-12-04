@@ -2253,8 +2253,14 @@ fn parse_simple_selector_ctx(
                 // R157：值反解 CSS 转义（先去引号——转义在引号内层）；
                 // R200：剥离值尾的大小写标志（`[attr=value i]`——空白 + i/I/s/S 收尾，
                 // spec 值后的可选 flag，进入值本体即误匹配）。
-                let value_raw = unescape_css_string(&strip_attr_quotes(value.trim()));
-                let (value, ci) = strip_attr_case_flag(&value_raw);
+                // 刀176（wptfyi-dom）：**先旗标后引号**——`[a="v" i]` 引号值带尾旗标
+                // 形，先剥引号因末字符非引号失配 → 值本体残留字面引号恒 miss（WPT
+                // Element-matches `#attr-value [align="center"]` 群实证：k176 门开
+                // （帧子文档 contentType 真值化）后 k165 CI 重写旗标首达本路径；k175
+                // 前旗标在此路径零可达＝潜伏面）。旗标判据（尾 char i/I/s/S＋前置
+                // 空白分隔）对引号内收尾 i 值（`[a="i"]`）不受扰——引号在末位非旗标形。
+                let (value_pre, ci) = strip_attr_case_flag(value.trim());
+                let value = unescape_css_string(&strip_attr_quotes(&value_pre));
                 let matcher = match op {
                     AttrOp::Includes => AttributeMatcher::Includes(value),
                     AttrOp::Exact => AttributeMatcher::Exact(value),

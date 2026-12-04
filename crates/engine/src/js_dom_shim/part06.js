@@ -8963,6 +8963,10 @@
       }
       if (tag.toLowerCase() === 'canvas') {
         var _zwCvEl = _zwMakeCanvas();
+        // 刀176：真平台对象身份登记（k176 注册表——canvas 特殊工厂产品绕过
+        // _zwMEl 咽喉零登记，armed 访问器族读撞门 Illegal invocation；WPT
+        // Node-cloneNode "createElement(canvas)" check_copy 读集实证）。
+        try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(_zwCvEl); } catch (_eK176cv) {}
         // DC-2 刀㉛：customized built-in canvas——standalone 工厂早 return 曾跳过
         // generic 升级面（is 未记内容属性、ctor 体不执行→ takeLog 无 constructed，
         // attributeChanged 亦无从派发——WPT reactions customized-builtins/
