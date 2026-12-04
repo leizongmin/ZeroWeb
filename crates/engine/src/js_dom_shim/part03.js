@@ -20190,8 +20190,9 @@
     //（interpolation-testcommon 三方法值域主通道）。finished+fill forwards 终态
     // 另有 _applyEndState inline 写通道（既有），本登记补 paused/seek 面值域。
     // identity 双缺（裸元素无 sel 无 handle）跳过——gCS 无键可咨询，行为与刀前一致。
-    // FIXME(property-indexed)：属性索引形 keyframes（{opacity:[0,1]}）不登记（数组
-    // 值逐帧展开待补）；corpus 面为 keyframe 数组形不受影响。
+    // FIXME(property-indexed)：非 custom 属性索引形 keyframes（{opacity:[0,1]}）
+    // 不登记（数组值逐帧展开待补）；`--` 面已由 k265a 展开（下方 _zwKf rebind，
+    // 仅登记 spec 面）；corpus 面为 keyframe 数组形不受影响。
     // 形状守卫（2026-11-15 A/B 定谳）：引擎 interpolate_property_value 不支持的
     // 形态不登记——读值回落级联/B0 通道，避免把既有通过面换成离散 fallback 裸串。
     // ① composite add/accumulate → 预合成改写（composite-add 刀 2026-11-15：v1
@@ -20229,6 +20230,46 @@
       }
     }
     var _zwKf = keyframes;
+    // 刀 k265a（wptfyi-css，2026-12-04）：属性索引形数组值展开（仅登记 spec 面）。
+    // 属性索引形（{ '--anim': ['100deg','200deg'] }）此前 _zwKf 原样进
+    // _zwWaapiSpecKeyframes——数组值逐属性跳过（该函数 Array 值 continue 臂）→
+    // 空帧 spec → 注册无输出、gCS 恒 underlying（pva custom-property-animation*
+    // 基础族 got=initial 法证；单值字符串形不经数组臂本就直通，零触及）。
+    // 形门收窄：对象形＋至少一属性值为 Array＋全部属性 `--` 前缀＋不带 meta 键
+    //（offset/easing/composite 的逐帧数组语义不展开——bail 维持原路径）才展开为
+    // keyframe 数组形（spans=最长属性数组、短数组末值补齐、offset 等分），仅改写
+    // 登记 spec；KeyframeEffect 仍持原始 keyframes（getKeyframes()/JS 对象面零
+    // 变化，composite-add 刀先例）。非 custom 属性索引形维持不登记（上方 FIXME
+    // 收窄保留——离散 fallback 回落风险不扩域）。带命名属性的空数组形
+    //（discrete_animation_test）被 Array isinstance 门挡回，全绿页零漂移。
+    // https://drafts.csswg.org/web-animations-1/#processing-a-property-indexed-keyframes-argument
+    if (_zwKf && typeof _zwKf === 'object' && !Array.isArray(_zwKf)
+        && _zwKf.offset === undefined && _zwKf.easing === undefined && _zwKf.composite === undefined) {
+      var _zwPiArr = false;
+      var _zwPiOk = true;
+      for (var _zwPik in _zwKf) {
+        if (Array.isArray(_zwKf[_zwPik])) { _zwPiArr = true; }
+        if (String(_zwPik).indexOf('--') !== 0) { _zwPiOk = false; break; }
+      }
+      if (_zwPiArr && _zwPiOk) {
+        var _zwPiSpans = 1;
+        for (var _zwPik2 in _zwKf) {
+          if (Array.isArray(_zwKf[_zwPik2]) && _zwKf[_zwPik2].length > _zwPiSpans) _zwPiSpans = _zwKf[_zwPik2].length;
+        }
+        var _zwPiKf = [];
+        for (var _zwPii = 0; _zwPii < _zwPiSpans; _zwPii++) {
+          var _zwPiF = { offset: (_zwPiSpans > 1) ? _zwPii / (_zwPiSpans - 1) : 0 };
+          for (var _zwPik3 in _zwKf) {
+            var _zwPiv = _zwKf[_zwPik3];
+            var _zwPis = Array.isArray(_zwPiv) ? _zwPiv[Math.min(_zwPii, _zwPiv.length - 1)] : _zwPiv;
+            if (_zwPis === null || (typeof _zwPis !== 'string' && typeof _zwPis !== 'number')) continue;
+            _zwPiF[_zwPik3] = String(_zwPis);
+          }
+          _zwPiKf.push(_zwPiF);
+        }
+        if (_zwPiKf.length > 0) _zwKf = _zwPiKf;
+      }
+    }
     // 刀 ANIMCOMP S2（2026-11-19，wptfyi-css）：均匀 add 影族引擎合成模式。逐属性
     // op 分类后，全部 add 属性 ∈ {text-shadow, box-shadow} 且各自全帧同 op（同一
     // op 串）→ keyframes 原样登记（spec.comp 动画级 op + spec.und shim gCS 预读
