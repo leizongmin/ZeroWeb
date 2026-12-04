@@ -948,7 +948,11 @@
           }
           // R5009 片 e（M4 片 b）：iframe/embed 的 width/height 是 **string** 反射
           // （elements-embedded 表）——收窄出 numeric 面（落 R3037 FLAT 串读）。
-          if ((rgTag === 'IMG' || rgTag === 'VIDEO' || rgTag === 'INPUT') && (prop === 'width' || prop === 'height')) {
+          // k159：SOURCE 入面——HTMLSourceElement width/height 是 dimension 属性反射
+          //（unsigned long，无 attr → 0；idlharness proper-type 断言 typeof number，
+          // 旧落 R3037 FLAT 串读返 ''）。IMG 渲染/naturalDim 特化臂 tag 门不含
+          // SOURCE（无 src 解析身份），走通用缺省 0。
+          if ((rgTag === 'IMG' || rgTag === 'VIDEO' || rgTag === 'INPUT' || rgTag === 'SOURCE') && (prop === 'width' || prop === 'height')) {
             // sync set→get 优先读缓存（setter 写数值）；无缓存则解析 width/height 内容属性（缺省/非负整数失败 → 0）。
             // R3204：sel 读源 latest-wins（`__zw_get_attr_lw`）反映同批 setAttribute。
             // R5009 片 d：INPUT 入面（input.width/height 是「unsigned long customGetter」
@@ -2964,6 +2968,48 @@
             } catch (_e) { return ''; }
           }
           return '';
+        }
+        // ── k159 值面臂（臂序在 R374 大臂之前——sizes/loop 键进 R374 门 miss 后
+        // 大臂返 undefined，探针实证 img.sizes/marquee.loop 旧值 undefined/boolean）──
+        // k159：img.sizes 是 DOMString 反射（HTML #dom-img-sizes——sizes 内容属性
+        // 直反射；link.sizes 才是 R374 DOMTokenList 面）。缺省 ''（idlharness
+        // proper-type 断言 typeof string）。
+        // https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-sizes
+        if (prop === 'sizes' && _zwTagFast(sel, handle) === 'IMG') {
+          var _k159szRaw = handle ? __zw_get_attr_handle(handle, 'sizes')
+            : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'sizes') : __zw_get_attr(sel, 'sizes'));
+          return String(_k159szRaw == null ? '' : _k159szRaw);
+        }
+        // k159：HTMLMarqueeElement loop/start（obsolete 接口，html.idl 语料保留面）。
+        // loop 是非 Reflect attr（IDL 内部状态面，Chrome 缺省 -1 infinite）——number
+        // 反射（attr 数字化，缺省 -1；idlharness proper-type 断言 typeof number，旧落
+        // R3037 presence 通道返 boolean）。start() 是 void start() operation——typeof
+        // function（no-op 状态面，与既有 stop 同形；旧落 R3037 number 反射）。
+        // https://html.spec.whatwg.org/multipage/obsolete.html#marquee-element
+        if (_zwTagFast(sel, handle) === 'MARQUEE' && (prop === 'loop' || prop === 'start')) {
+          if (prop === 'loop') {
+            var _k159mqL = handle ? __zw_get_attr_handle(handle, 'loop')
+              : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'loop') : __zw_get_attr(sel, 'loop'));
+            var _k159mqLn = parseInt(_k159mqL, 10);
+            return isNaN(_k159mqLn) ? -1 : _k159mqLn;
+          }
+          return function () {};
+        }
+        // k159：HTMLMapElement.areas——HTMLCollection rooted at map，filter 直接 area
+        // 元素子（HTML #dom-map-areas）。[SameObject] WeakMap 缓存＋rebuild 读重建
+        //（R5267 rows 同口径；旧无臂恒 undefined）。
+        // https://html.spec.whatwg.org/multipage/image-maps.html#dom-map-areas
+        if (prop === 'areas' && _zwTagFast(sel, handle) === 'MAP') {
+          var _k159amSelf = sel ? _wrapSelector(sel) : _wrapHandle(handle);
+          if (!_k159amSelf) return [];
+          var _k159amKey = _makeProxy(sel, handle);
+          var _k159amColl = _zwAreasCollCache.get(_k159amKey);
+          if (!_k159amColl) {
+            var _k159amRebuild = function () { return _zwTblChildAll(_k159amSelf, 'area', null); };
+            _k159amColl = _zwMakeHTMLCollection(_k159amRebuild(), { rebuild: _k159amRebuild });
+            _zwAreasCollCache.set(_k159amKey, _k159amColl);
+          }
+          return _k159amColl;
         }
         // R374（js-dom M4/DC-3）：**DOMTokenList 反射族**（WPT dom/lists
         // DOMTokenList-coverage-for-attributes）——relList（a/area/link → 'rel'）、
@@ -16480,12 +16526,18 @@
         // `attribute long width`——spec parse-integer 严格解析，范围 [minInt,maxInt]，
         // 失败/越界/缺省 → 0；hr.width 是 STRING 面（FLAT 表）故先 tag 门）。WPT
         // reflection-grouping 'pre.width' 簇。
-        if (prop === 'width' && _zwTagFast(sel, handle) === 'PRE') {
-          var _p5wRaw = handle
-            ? __zw_get_attr_handle(handle, 'width')
-            : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'width') : __zw_get_attr(sel, 'width'));
-          var _p5wN = _zwParseSpecInt(_p5wRaw);
-          return (_p5wN == null || _p5wN > 2147483647 || _p5wN < -2147483648) ? 0 : _p5wN;
+        if (prop === 'width') {
+          // k159：listing/xmp 是 pre 的 legacy 别名 tag（WHATWG HTML rendering.html
+          // #the-listing-element/#the-xmp-element——渲染为 pre，接口同 HTMLPreElement）；
+          // idlharness proper-type 断言 typeof number（旧落串反射 ''）。
+          var _k159pwTag = _zwTagFast(sel, handle);
+          if (_k159pwTag === 'PRE' || _k159pwTag === 'LISTING' || _k159pwTag === 'XMP') {
+            var _p5wRaw = handle
+              ? __zw_get_attr_handle(handle, 'width')
+              : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'width') : __zw_get_attr(sel, 'width'));
+            var _p5wN = _zwParseSpecInt(_p5wRaw);
+            return (_p5wN == null || _p5wN > 2147483647 || _p5wN < -2147483648) ? 0 : _p5wN;
+          }
         }
         // R5008 M3 片 d：crossOrigin enumerated（img/script/link/audio/video；放
         // R3037 MAP 查表**之前**——MAP 的 crossorigin 直读曾遮蔽 nullable 枚举语义，

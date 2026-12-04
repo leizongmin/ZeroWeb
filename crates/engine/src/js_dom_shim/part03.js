@@ -37927,6 +37927,9 @@ return e;
   // 同元素缓存（[SameObject]，WeakMap per proxy，t8e `_zwChildrenCollCache` 同机制）。
   var _zwOptionsCollCache = new WeakMap();
   var _zwSelOptsCollCache = new WeakMap();
+  // k159：map.areas HTMLCollection [SameObject] 缓存（键 = 元素 proxy，part04 get trap
+  // 臂消费；同 `_zwOptionsCollCache` 形——R5267 rows 缓存同机制）。
+  var _zwAreasCollCache = new WeakMap();
   // options.length 写语义共享（set trap 臂与原型 setter 状态闭包同源——R3909 截断/
   // 扩容：多出 option 逐个 remove、缺位补空 option）。刀154：本函数与下方
   // _zwOptionsCollection 都在巨 wrapper 闭包内；part17 k154 尾块（脚本顶层作用域）
