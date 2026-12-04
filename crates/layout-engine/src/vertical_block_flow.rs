@@ -1824,16 +1824,16 @@ fn orthog_reverse_extent_child(
     // R4398 竖排镜像：容器 white-space 旗标传播（pre/pre-line 的 `\n` 强制断列标记
     // 由 split 按此门产出，缺传则多行 pre 塌缩单列——extent 臂与终局 stored IFC
     //（inline_finalization 容器 white_space 同源 resolver）口径一致）。
+    let own_wm_rtl = matches!(c.writing_mode, WritingModeValue::VerticalRl);
+    let central_baselines = crate::inline_finalization::collect_vertical_central_baselines(c, styles);
     let mut col_ctx = crate::inline::InlineFormattingContext::new(depth)
         .with_vertical(true)
-        .with_vertical_rtl(matches!(c.writing_mode, WritingModeValue::VerticalRl))
+        .with_vertical_rtl(own_wm_rtl)
         .with_preserve_whitespace(crate::inline_finalization::resolve_preserve_for_ifc_measure(Some(s)))
         .with_break_at_newline(crate::inline_finalization::resolve_break_at_newline_for_ifc_measure(
             Some(s),
         ))
-        .with_vertical_central_baselines(crate::inline_finalization::collect_vertical_central_baselines(
-            c, styles,
-        ));
+        .with_vertical_central_baselines(central_baselines.clone());
     col_ctx = crate::inline_finalization::configure_inline_fonts(col_ctx, inline_fonts, false);
     col_ctx.layout(doc, id, styles);
     if col_ctx.lines.is_empty() {
@@ -1854,6 +1854,69 @@ fn orthog_reverse_extent_child(
         .iter()
         .map(|f| f.y + f.height)
         .fold(0.0_f32, f32::max);
+    // R5467 缺陷 2⁸（css-writing-modes-4 §7.1 交换帧堆叠错轴，2026-12-05 探针定谳，
+    // run.md 2026-12-04T17:43 取证段）：含**非原子 inline 元素子**（纯文本 span 扁平
+    // run 域）的容器——测量闭包不触发（有子盒不走 R4437）且原子高写门不中 → 容器
+    // taffy 高槽吃到子帧转置物理宽（span 盒 strut 20 → p content_height 20 → 本臂
+    // content_height 深度 IFC 每词断列 3 列：Σ列宽 60 写宽、extent 停 20，p 60×20 vs
+    // chrome 20×140）。该域 content_height 本身是转置伪影、不能作列断深度：同源
+    // col_ctx 无约束测深（INFINITY 单列 max-content，R4437/R4428 同语义）重测双轴。
+    // definite height 不触；原子域维持 content_height 深度口径（2⁶ 现状零扰动）。
+    fn subtree_has_inline_element_box(
+        c: &LayoutBox,
+        doc: &zero_dom::Document,
+        styles: &HashMap<NodeId, ComputedStyle>,
+    ) -> bool {
+        for ch in &c.children {
+            if ch.is_absolute || ch.is_fixed || !matches!(ch.float, FloatValue::None) {
+                continue;
+            }
+            if let Some(nid) = ch.node_id {
+                let inline_box = styles
+                    .get(&nid)
+                    .is_some_and(|st| matches!(st.display, DisplayValue::Inline))
+                    && !crate::inline_block_split::is_replaced_element(&nid, doc);
+                if inline_box {
+                    return true;
+                }
+            }
+            if subtree_has_inline_element_box(ch, doc, styles) {
+                return true;
+            }
+        }
+        false
+    }
+    let has_atomic_inline_child = subtree_has_atomic_inline_box(c, doc, styles);
+    let viv_span_heal = matches!(s.height, LengthValue::Auto)
+        && !has_atomic_inline_child
+        && subtree_has_inline_element_box(c, doc, styles)
+        && crate::inline_finalization::viv_inline_leaf_extent_enabled();
+    let (block_extent, inline_extent) = if viv_span_heal {
+        let heal_ctx = crate::inline::InlineFormattingContext::new(f32::INFINITY)
+            .with_vertical(true)
+            .with_vertical_rtl(own_wm_rtl)
+            .with_preserve_whitespace(crate::inline_finalization::resolve_preserve_for_ifc_measure(Some(s)))
+            .with_break_at_newline(crate::inline_finalization::resolve_break_at_newline_for_ifc_measure(
+                Some(s),
+            ))
+            .with_vertical_central_baselines(central_baselines.clone());
+        let mut heal_ctx = crate::inline_finalization::configure_inline_fonts(heal_ctx, inline_fonts, false);
+        heal_ctx.layout(doc, id, styles);
+        if heal_ctx.lines.is_empty() {
+            (block_extent, inline_extent)
+        } else {
+            (
+                heal_ctx.total_height(),
+                heal_ctx
+                    .all_fragments()
+                    .iter()
+                    .map(|f| f.y + f.height)
+                    .fold(0.0_f32, f32::max),
+            )
+        }
+    } else {
+        (block_extent, inline_extent)
+    };
     let frame = c.border_left + c.border_right + c.padding_left + c.padding_right;
     let frame_v = c.border_top + c.border_bottom + c.padding_top + c.padding_bottom;
     let (min_w, max_w) = match (&s.min_width, &s.max_width) {
@@ -1872,9 +1935,8 @@ fn orthog_reverse_extent_child(
     // FIXME: direction:rtl 竖排（para_base_rtl）行内轴镜像后 run.y 系镜像坐标，此处
     // extent 读数退化为 c−min(y)（c=max(container_width+s, depth_end)）——shrink 域
     // 恒等写不劣于现状，grow 域仍正确；镜像感知 extent 待 R5503 后续刀。
-    let has_atomic_inline_child = subtree_has_atomic_inline_box(c, doc, styles);
     let new_height = if matches!(s.height, LengthValue::Auto)
-        && has_atomic_inline_child
+        && (has_atomic_inline_child || viv_span_heal)
         && inline_extent.is_finite()
         && inline_extent > 0.5
     {

@@ -100,17 +100,25 @@ fn horizontal_span_img_identity_guard() {
 
 #[test]
 fn span_text_only_flatten_identity_guard() {
-    // 回归守卫：纯文本 span 域本刀零扰动（R1576 臂 child_has_nested_atomic 门不含
-    // 此域）。20 本身是**缺陷 2⁸**（2026-12-04 基线差分定谳既有：竖排容器 span 包裹
-    // 纯文本零收集，h=line-height 转置伪影；同文直排 ZW=158/chrome oracle≈140，
-    // /tmp/zw-oracle5 vlr=139.72——2⁸ 刀候选，修复时本钉翻臂为 158）。
+    // 回归守卫：纯文本 span 域列断深度伪影已由 2⁸ 刀修复（R1576 臂 child_has_nested_
+    // atomic 门不含此域；20 系 2026-12-04 基线差分定谳的既有病理——竖排容器 span
+    // 包裹纯文本 strut 高转置伪影毒化列断深度，p 60×20 三列；同文直排 ZW=158/
+    // chrome oracle≈140，/tmp/zw-oracle5 vlr=139.72）。修复后单列整深 = span 自身
+    // IFC 行内 extent 157.6（与直排 158 同族，残差属字体度量族挂账③；钉值翻臂
+    // 如原注释预告）。零扰动口径移交 r5467_orthog_span_text_extent.rs 直排/水平/
+    // 原子域恒等守卫。
     let (r, doc2) = layout(
         r#"<p id="p" style="writing-mode:vertical-rl;margin:0;font-size:16px;line-height:1.25"><span>Hello World Example</span></p>"#,
     );
     let p = find_by_id(&r.root, "p", &doc2).expect("p 在树");
     assert!(
-        (p.height - 20.0).abs() < 0.5,
-        "纯文本 span 容器物理高应维持既有值 20（缺陷 2⁸ 域，本刀零扰动），实得 {}",
+        (p.height - 157.6).abs() < 1.0,
+        "纯文本 span 容器物理高应为行内 extent 157.6（2⁸ 修复后单列整深），实得 {}",
         p.height
+    );
+    assert!(
+        (p.width - 20.0).abs() < 1.0,
+        "纯文本 span 容器物理宽应 = Σ列宽 20（单列），实得 {}",
+        p.width
     );
 }

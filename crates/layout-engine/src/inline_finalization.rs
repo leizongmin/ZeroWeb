@@ -164,6 +164,65 @@ pub(crate) fn configure_inline_fonts(
     context
 }
 
+/// R5467 缺陷 2⁸ kill-switch（默认开）：`ZW_VIV_INLINE_LEAF_EXTENT=0` 回退 strut 现状。
+pub(crate) fn viv_inline_leaf_extent_enabled() -> bool {
+    static ENABLED: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var("ZW_VIV_INLINE_LEAF_EXTENT").as_deref() != Ok("0"));
+    *ENABLED
+}
+
+/// R5467 缺陷 2⁸（css-writing-modes-4 §7.1 交换帧）：viv inline 叶（竖排容器内 wm
+/// 继承的 display:Inline 叶盒）内容同源重测——单列 max-content 口径（列断深度 =
+/// known height / CSS Px / INFINITY），返回 (行内 extent, 块轴 Σ列宽)。
+///
+/// 两处消费共用（口径恒等）：①`measure_text_content_with_baseline_inner` 测量臂
+///（taffy 交换帧 logical 口径：width=行内 extent→物理高槽、height=Σ列宽→物理宽槽）；
+/// ②5.4b strut 清臂（`float_positioning::walk_stretched_inline_extents`，物理高槽
+/// 修复，`max(strut, extent)` 单调收缩）。gate：display:Inline ＋ 非替换元素；
+/// run-in 前缀仅测量臂侧可得（5.4b 侧传 None，回退 strut 不放大）。
+pub(crate) fn viv_inline_leaf_extent(
+    dom_id: NodeId,
+    doc: &Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    inline_fonts: InlineFontContext<'_>,
+    known_height: Option<f32>,
+    run_in_prepended: Option<NodeId>,
+) -> Option<(f32, f32)> {
+    let style = styles.get(&dom_id)?;
+    if !matches!(style.display, DisplayValue::Inline) || crate::inline_block_split::is_replaced_element(&dom_id, doc) {
+        return None;
+    }
+    let css_height = match &style.height {
+        zero_css_parser::values::LengthValue::Px(v) if v.is_finite() && *v > 0.0 => Some(*v as f32),
+        _ => None,
+    };
+    let depth = known_height.or(css_height).unwrap_or(f32::INFINITY);
+    let mut leaf_ctx = crate::inline::InlineFormattingContext::new(depth)
+        .with_vertical(true)
+        .with_vertical_rtl(matches!(style.writing_mode, WritingModeValue::VerticalRl))
+        // R4398 竖排镜像：容器 white-space 旗标传播（R4437 臂同口径）。
+        .with_preserve_whitespace(resolve_preserve_for_ifc_measure(Some(style)))
+        .with_break_at_newline(resolve_break_at_newline_for_ifc_measure(Some(style)));
+    leaf_ctx = configure_inline_fonts(leaf_ctx, inline_fonts, false);
+    // R4332：run-in 前缀与主路径同源（行形状一致）。
+    if let Some(run_in_id) = run_in_prepended {
+        leaf_ctx.set_run_in_prepended(run_in_id);
+    }
+    leaf_ctx.layout(doc, dom_id, styles);
+    let inline_extent = leaf_ctx
+        .all_fragments()
+        .iter()
+        .map(|f| f.y + f.height)
+        .fold(0.0_f32, f32::max);
+    let block_extent = if leaf_ctx.lines.is_empty() {
+        let (fs, lh) = crate::inline::resolve_font_metrics(Some(style));
+        lh.max(fs)
+    } else {
+        leaf_ctx.total_height()
+    };
+    Some((inline_extent, block_extent))
+}
+
 /// R1099 Slice α-1 decoration-gate：vertical 容器子树是否含 text-decoration 或
 /// text-emphasis（非 None）。
 ///
@@ -3269,6 +3328,40 @@ fn measure_text_content_with_baseline_inner(
             Size {
                 width: known_dimensions.width.unwrap_or(inline_extent),
                 height: known_dimensions.height.unwrap_or_else(|| inline_ctx.total_height()),
+            },
+            None,
+        );
+    }
+    // R5467 缺陷 2⁸（css-writing-modes-4 §7.1 交换帧，2026-12-05 探针定谳，run.md
+    // 2026-12-04T17:43 取证段）：viv（自身 vertical ＋ 父 vertical——竖排容器内 wm
+    // 继承的 inline 叶盒，display:Inline）的内容测量——主路径水平模型把 strut
+    // line-height 写进物理高槽、行内 extent（最深列深）不写盒：span 盒 20×20
+    //（物理宽 20=Σ列宽 ✓，物理高 20=strut ✗ 应 157.6=span 自身 IFC max_ext），且
+    // strut 高向下毒化父容器 IFC 列断深度（depth=20 每词断列，p 60×20 vs chrome
+    // oracle 20×140；直排对照 depth=inf 单列 158 健康）。修 = viv inline 叶
+    // col_ctx 同源重测（R4437 正交臂式：深度 = known/CSS Px/INFINITY 单列
+    // max-content），返回交换帧 logical 口径（width=行内 extent→物理高槽、
+    // height=Σ列宽→物理宽槽，R4431 同形）。替换元素不触（无文本行盒）；definite
+    // height 不触（known 优先，窄门）。2⁷ 域 span>img 的 span 盒同族 strut 伪影
+    //（50×20）经本臂同愈（p 层本有 2⁶ 子树探针高写兜底，盒级愈后双保险一致）。
+    // kill-switch `ZW_VIV_INLINE_LEAF_EXTENT=0` 回退 strut 现状。
+    if viv_inline_leaf_extent_enabled()
+        && own_vertical
+        && is_vertical
+        && known_dimensions.height.is_none()
+        && let Some((inline_extent, block_extent)) = viv_inline_leaf_extent(
+            dom_id,
+            doc,
+            styles,
+            inline_fonts,
+            known_dimensions.height,
+            run_in_prepended,
+        )
+    {
+        return (
+            Size {
+                width: inline_extent,
+                height: block_extent,
             },
             None,
         );

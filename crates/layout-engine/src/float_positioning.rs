@@ -1643,7 +1643,6 @@ pub(crate) fn shrink_vertical_stretched_inline_extents(
     if !styles.values().any(|s| s.writing_mode.is_vertical_block_flow()) {
         return;
     }
-    let provider = inline_fonts.metric_provider;
     walk_stretched_inline_extents(
         root,
         &WritingModeValue::HorizontalTb,
@@ -1652,7 +1651,8 @@ pub(crate) fn shrink_vertical_stretched_inline_extents(
         false,
         doc,
         styles,
-        provider,
+        inline_fonts.metric_provider,
+        inline_fonts,
     );
 }
 
@@ -1689,6 +1689,7 @@ fn walk_stretched_inline_extents(
     doc: &Document,
     styles: &HashMap<NodeId, ComputedStyle>,
     provider: Option<&crate::inline::FontMetricProviderHandle>,
+    inline_fonts: crate::inline_finalization::InlineFontContext<'_>,
 ) {
     let own_vertical = b.writing_mode.is_vertical_block_flow();
     // 本盒子的子的泄漏参照（自本盒原始几何推导——本盒自身高度由父层在本 walk 返回后修复，
@@ -1718,6 +1719,7 @@ fn walk_stretched_inline_extents(
             doc,
             styles,
             provider,
+            inline_fonts,
         );
     }
 
@@ -1813,7 +1815,19 @@ fn walk_stretched_inline_extents(
         }
     } else {
         // inline 叶（无元素子）/ 原子容器的纯 inline 内容块级子 → strut。
-        inline_content_strut_extent(style, provider)
+        // R5467 缺陷 2⁸：viv（自身 vertical + 父 vertical）inline 叶优先同源重测内容
+        // 行内 extent（与测量臂 viv_inline_leaf_extent 口径恒等）——strut（line-height）
+        // 只是单行下限，800-stretch 清到 strut=20 保留伪影（span 20×20 vs chrome
+        // 20×140）并毒化父 IFC 列断深度（p 60×20 三列）。`max(strut, extent)` 单调：
+        // 空叶 / 重测 gate 不中回退 strut 现状（挂账⑦ span>br 域在非 leaf 臂不触）。
+        let strut = inline_content_strut_extent(style, provider);
+        if is_inline_leaf && own_vertical && crate::inline_finalization::viv_inline_leaf_extent_enabled() {
+            crate::inline_finalization::viv_inline_leaf_extent(id, doc, styles, inline_fonts, None, None)
+                .map(|(ext, _)| ext.max(strut))
+                .unwrap_or(strut)
+        } else {
+            strut
+        }
     };
     if extent <= 0.5 {
         return;
