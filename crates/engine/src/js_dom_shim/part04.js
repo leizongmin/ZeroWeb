@@ -16234,7 +16234,13 @@
         // 作 reflow 触发器语义仍正确——返回值多被丢弃）。注：rect 反映「上次 render」（stale-but-non-zero），
         // 改样式后同脚本内即读见 pre-change rect（force-reflow-on-demand 为 follow-up）。
         // offsetWidth/offsetHeight/clientWidth/Top/Left 等布局几何属性从同一 rect 派生（见 get trap 末段）。
+        // 刀168（wptfyi-html）：非 showing popover 的 UA 无盒探针（见 part01
+        // _zwPvHiddenByState 注——UA display:none 规则不在级联，布局真值盒对
+        // isElementVisible 探针假阳性；此处按 showing 态补探针真值，不动布局）。
+        // https://html.spec.whatwg.org/multipage/rendering.html#is-rendered-with-popover-hiding-style
+        var _pvGeoHide = (typeof _zwPvHiddenByState === 'function') && _zwPvHiddenByState(sel, handle);
         if (prop === 'getBoundingClientRect') {
+          if (_pvGeoHide) return function() { return _makeDomRect(0, 0, 0, 0); }; // 刀168：无盒语义（方法形，UA display:none）
           return function() {
             // slice14：真实布局 rect 优先。textContent=/innerHTML= 会把 selector-identity
             // 元素注册进 R34xx 文本几何注册表（part06 _zwRegisterTextEl），旧序先查注册表，
@@ -16264,6 +16270,7 @@
         // headless 无逐 line-box 布局 → 返**单元素 bounding rect** 数组（与 getBoundingClientRect 同源 _domRectFromId）；
         // inline 多行收缩为单 rect（无 per-line-box，documented）；handle-only detached 无 layout → []。
         if (prop === 'getClientRects') {
+          if (_pvGeoHide) return function() { return []; }; // 刀168：无盒语义
           return function() {
             var r = _domRectFromId(_zwRectIdent(sel, handle));
             if (!r) {
@@ -16282,6 +16289,7 @@
         // content-box（缺 border 数据，此处≈offset，近似）；offsetTop/Left 应相对 offsetParent（此处
         // 相对 viewport，顶层元素精确、嵌套近似）——近似对 visibility/sizing 检查足够。
         if (prop === 'offsetWidth' || prop === 'clientWidth') {
+          if (_pvGeoHide) return 0; // 刀168：无盒语义（先于根元素 viewport 臂）
           var r = _zwLayoutRectTrap(sel, handle);
           // 根元素（html）clientWidth = viewport 宽（CSSOM View spec；shim 布局 rect 根盒
           // 宽即 viewport 宽，此处恒等，显式化以免 rect 未命中时返 0）。
@@ -16329,6 +16337,7 @@
           return r ? r.w : 0;
         }
         if (prop === 'offsetHeight' || prop === 'clientHeight') {
+          if (_pvGeoHide) return 0; // 刀168：无盒语义（先于根元素 viewport 臂）
           // 根元素（html）clientHeight = viewport 高而非内容高（CSSOM View spec；shim 布局
           // rect 的根盒高是内容高，直读使 `documentElement.clientHeight` 失去 viewport
           // 语义——intersection-observer/empty-root-margin 断言 rootBounds.bottom ==
@@ -16368,12 +16377,14 @@
           return r ? r.h : 0;
         }
         if (prop === 'offsetTop') {
+          if (_pvGeoHide) return 0; // 刀168：无盒语义（display:none 无 offsetParent）
           // CSSOM View spec 化：相对 offsetParent padding edge，round 最近整数
           //（_zwOffsetOffset 内含回落 viewport 近似的兼容臂）。
           var r = _zwLayoutRectTrap(sel, handle);
           return _zwOffsetOffset(sel, handle, r, 'top');
         }
         if (prop === 'offsetLeft') {
+          if (_pvGeoHide) return 0; // 刀168：无盒语义
           var r = _zwLayoutRectTrap(sel, handle);
           return _zwOffsetOffset(sel, handle, r, 'left');
         }

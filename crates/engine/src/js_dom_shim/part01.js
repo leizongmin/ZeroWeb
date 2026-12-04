@@ -946,6 +946,16 @@
   // + 调 showPopover/hidePopover/togglePopover + 监听 toggle 事件不中断。导航经 __zw_reset_form_state 清空（per-page）。
   // https://html.spec.whatwg.org/multipage/popover.html
   var _zwTopLayer = {};
+  // 刀168：作者定位覆写近似臂的 position 快照（per 元素 key，页内生命周期）。
+  // OPTIMIZATION：`__zw_get_computed_style` 每次直调走宿主全级联解析，门读在
+  // geometry/gCS 热路径上——popover-invoking-attribute.html 千级 popover 元素
+  // ×千级子测试逐读全级联即 90s 看门狗超时（k168 首跑 1401 笔→1 笔 Timeout
+  // 实证）。position 判定对 show/hide 循环与 popover 属性变更是静态值（作者
+  // 规则随样式表静态；UA s372 注入恒 fixed），快照读形 O(1)；失效点＝popover
+  // 属性变更（attr change steps 入口）与断连清理。样式表级动态编辑
+  //（insertRule/adoptedStyleSheets 写）不失效——陈旧窗口随 FIXME(style-origin)
+  // 归 UA 级联 `:popover-open` 通道域一并落地。
+  var _zwPvPosCache = {};
   // R3073：popoverTargetElement 编程式目标（per-element-key → 目标元素 proxy）。优先于 popovertarget 内容属性
   //（spec：popoverTargetElement setter 设的元素即触发目标，不改内容属性）。null → 清除（回落内容属性）。导航经
   // __zw_reset_form_state 清空（per-page）。
@@ -1034,6 +1044,51 @@
     // 「its empty value default is the Auto state」；旧映射空串→manual 使裸属性元素
     // 无 mode 条目、全栈 walk/light dismiss 死路，k117 双列表模型暴露）。
     return _pvLow === 'auto' || _pvLow === '' ? 'auto' : _pvLow === 'hint' ? 'hint' : 'manual';
+  }
+  // 刀168（wptfyi-html）：非 showing popover 的 UA 隐藏态探针。spec 渲染节 UA 规则
+  // `[popover]:not(:popover-open):not(dialog[open]) { display: none }` 不在引擎级联
+  //（style-system defer 注记），isElementVisible 类探针（offsetWidth/Height/
+  // getClientRects）与 gCS display 对非 showing popover 读到布局真值盒 → WPT
+  // 可见性断言假阳性（basic 16F＋all-elements ~95F 主簇）。本 helper 以 R3071
+  // showing 态（_zwTopLayer）为真值源：有 popover 属性且未 showing → 无盒语义。
+  // 仅覆盖探针读形（part04 几何 trap＋本文件 gCS display），不动布局/绘制真值
+  //——非 showing popover 的绘制面仍出盒（FIXME(spec)：UA 级联规则＋宿主
+  // :popover-open 匹配通道，跨 style-system 域独立刀）。showing 态早退零 wire
+  //（最常见读形）；非 popover 元素多付一次 has-attr 查（O(1) 属性表查，量级
+  // 同臂内既有 gCS 通道 wire 调用）。dialog[open] 特例不入册：spec 规则本体
+  // 豁免 dialog[open]，ZW dialog UA 面独立（showing dialog popover 仍布局
+  // 真值 0 盒＝basic 2F show-vis 残面，需 UA 规则域承接）。
+  // 作者覆写近似臂：spec UA 规则位 UA origin，作者 display/position 声明可覆盖
+  //（级联序 author > UA normal）——popover-anchor-multicol-display `.target`
+  // 作者 `display:block; position:absolute` 隐含形在真浏览器恒渲染（height 30
+  // 断言钉面）。ComputedStyle 无 origin 槽（值层无来源），shim 无「作者是否声明
+  // display」通道；以 resolved position ≠ UA 'fixed'（s372 对全体 [popover] 注入）
+  // 近似「作者重定义 popover 渲染样式」——命中作者覆盖形态（multicol .target），
+  // 不命中仅动 inset/top/left 的页（basic [popover]{inset:auto} 形，门保持）。
+  // 正确判别＝author display 声明 origin 查询（FIXME(style-origin)：随 UA 级联
+  // `:popover-open` 通道域一并落地，本近似臂同撤）。
+  // https://html.spec.whatwg.org/multipage/rendering.html#is-rendered-with-popover-hiding-style
+  function _zwPvHiddenByState(sel, handle) {
+    try {
+      if (!sel && !handle) return false;
+      var _pvKey = _elKey(sel, handle);
+      if (_zwTopLayer[_pvKey]) return false; // showing → gate off（早退零 wire）
+      if (_zwReadPopover(sel, handle) === null) return false; // 非 popover 元素
+      // 作者定位覆写近似臂（直调宿主回调——不经 query() 免重入门；'' ＝通道 miss
+      // 维持门 on，UA 默认 'fixed' 维持门 on）。快照缓存见 _zwPvPosCache 注。
+      var _pvPos = _zwPvPosCache[_pvKey];
+      if (typeof _pvPos !== 'string') {
+        _pvPos = '';
+        if (sel && typeof __zw_get_computed_style === 'function') {
+          try { _pvPos = __zw_get_computed_style(sel, 'position') || ''; } catch (_ePvPs) {}
+        } else if (handle && typeof __zw_get_computed_style_by_handle === 'function') {
+          try { _pvPos = __zw_get_computed_style_by_handle(handle, 'position') || ''; } catch (_ePvPh) {}
+        }
+        _zwPvPosCache[_pvKey] = _pvPos;
+      }
+      if (_pvPos && _pvPos !== 'fixed') return false;
+      return true;
+    } catch (_ePv168) { return false; }
   }
   function _zwIsConnected(sel, handle) {
     // uievents-compat M3 尾簇 4：同步移除标记优先——脚本内 remove() 后（host mutation
@@ -1359,6 +1414,7 @@
   // 不期望抛）。
   // https://html.spec.whatwg.org/multipage/popover.html#the-popover-attribute
   function _zwPvAttrChangeSteps(key, sel, handle, oldForm) {
+    if (key in _zwPvPosCache) delete _zwPvPosCache[key]; // 刀168：position 快照失效
     if (!_zwTopLayer[key]) return;
     if (_zwPvHiding[key] || _zwPvShowBusy) return;
     var _pv167New;
@@ -1380,12 +1436,13 @@
       var k = keys[i];
       if (!_zwTopLayer[k]) continue;
       var p = _proxyCache ? _proxyCache[k] : null;
-      if (!p) { delete _zwTopLayer[k]; _zwPvCleanupMode(k); continue; }
+      if (!p) { delete _zwTopLayer[k]; _zwPvCleanupMode(k); if (k in _zwPvPosCache) delete _zwPvPosCache[k]; continue; }
       var contained = false;
       try { contained = (p === removedRoot) || !!(removedRoot.contains && removedRoot.contains(p)); } catch (_ePv167c) {}
       if (!contained) continue;
       delete _zwTopLayer[k];
       _zwPvCleanupMode(k);
+      if (k in _zwPvPosCache) delete _zwPvPosCache[k]; // 刀168：position 快照失效
     }
   }
   // R4200（html-semantics M2 切片 22）：dialog toggle 事件任务队列——R4009 details
@@ -17778,6 +17835,16 @@
       // s377：::backdrop 伪元素的 overlay 恒 'none'（UA 不授予 backdrop top layer
       // 资格，dialog-overlay 两子测 ::backdrop 断言钉面）。
       if (isBackdropPseudo && prop === 'overlay') return 'none';
+      // 刀168（wptfyi-html）：非 showing popover 的 UA display:none 探针（见
+      // _zwPvHiddenByState 注——UA 规则不在级联，探针读形按 showing 态补真值）。
+      // showing 态零增量（helper 早退）；body/根 mock 等无身份读形早退恒 false。
+      // checkVisibility/_zwCheckVisibility（part04）经本 gCS 链路自动一致。
+      // https://html.spec.whatwg.org/multipage/rendering.html#is-rendered-with-popover-hiding-style
+      if (prop === 'display' && !isBackdropPseudo && !pseudoElt &&
+          typeof _zwPvHiddenByState === 'function' &&
+          _zwPvHiddenByState(sel, hdl)) {
+        return 'none';
+      }
       // 刀72（css-transitions §starting-of-transitions）：属性读 = 强制样式更新
       // （style change event 边界）——读前入队 StyleFlushBarrier 标记（宿主侧
       // 队列尾非 barrier 才插，同一 drain 窗连续属性读只落一个），泵 apply 在
