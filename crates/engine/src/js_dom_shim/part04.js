@@ -2696,6 +2696,17 @@
           // contents 的同一 DocumentFragment，`t.content === t.content`）——旧实现每读
           // 新建视图字面量（t8i 形判探针 identity=false 实证）。视图为无内部状态的活读
           // 包装（childNodes 等 getter 每读现取 _r145SelKids），缓存不陈旧。
+          // k160（wptfyi-html）：content 视图接 DocumentFragment.prototype——idlharness
+          // proper-type 断言 instanceof DocumentFragment（旧 plain 视图字面量原型恒
+          // Object.prototype 红）。own 成员优先不受影响，仅补齐视图缺位成员的接口原型
+          // 解析面（prepend/append 等此前 undefined）；nodeType/childNodes/mutation
+          // 面零变化。
+          // https://html.spec.whatwg.org/multipage/scripting.html#dom-template-content
+          try {
+            if (globalThis.DocumentFragment && globalThis.DocumentFragment.prototype) {
+              Object.setPrototypeOf(_tplContent, globalThis.DocumentFragment.prototype);
+            }
+          } catch (_eK160tp) {}
           proxy._zwTplContentView = _tplContent;
           // t8i：handle 形态视图带自导入标记——importNode 对其保持修复前「返回视图
           // 本体」行为（lit 的 importNode(content) 消费面；克隆子树的 text-ref 插入
