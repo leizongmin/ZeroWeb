@@ -1205,13 +1205,17 @@ pub fn apply_advanced_property_value(
         }
         "transform-origin" => {
             // https://drafts.csswg.org/css-transforms-1/#transform-origin-property
-            if let Some((x, y)) = parse_origin_xy(value) {
+            // k281：文法单源 [`values::parse_transform_origin`]（写面 validate /
+            // fold canonical 同点）——关键字自然槽规则 + z `<length>` 位 +
+            // edge-offset 形拒（此前共用 parse_origin_xy 误收 4 值形且无 z 槽）。
+            if let Some(spec) = zero_css_parser::values::parse_transform_origin(value) {
                 // R5193：font 相对长度（em）按所属元素字号在计算值期绝对化——
                 // inherit 复制后不随子元素字号二次缩放（transform-inherit-origin-001）。
                 // % 保持到绘制期按参考框解析。
                 let font = own_font_size_px(style);
-                style.transform_origin_x = normalize_font_relative_length(x, font);
-                style.transform_origin_y = normalize_font_relative_length(y, font);
+                style.transform_origin_x = normalize_font_relative_length(spec.x, font);
+                style.transform_origin_y = normalize_font_relative_length(spec.y, font);
+                style.transform_origin_z = spec.z.map(|z| normalize_font_relative_length(z, font));
                 // R4109：声明显式 origin（含 50% 50%）——svg 侧初始 used value 0 0 仅限未声明。
                 style.transform_origin_declared = true;
                 return true;

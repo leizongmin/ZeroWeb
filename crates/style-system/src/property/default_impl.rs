@@ -242,6 +242,7 @@ impl Default for ComputedStyle {
             transform: zero_css_parser::values::TransformValue::None,
             transform_origin_x: LengthValue::Percentage(50.0),
             transform_origin_y: LengthValue::Percentage(50.0),
+            transform_origin_z: None,
             transform_origin_declared: false,
             // R4201：独立变换属性初始 none（css-transforms-2 §individual-transforms）。
             individual_translate: None,

@@ -457,6 +457,10 @@ pub struct ComputedStyle {
     pub transform_origin_x: LengthValue,
     /// transform-origin Y 分量。
     pub transform_origin_y: LengthValue,
+    /// transform-origin Z 分量（css-transforms-1 §transform-origin-property 三值形
+    /// `<length>` 位——k281 文法单源 [`values::parse_transform_origin`]；无声明
+    /// None，串化/几何消费省略 z。仅长度位，文法无百分比）。
+    pub transform_origin_z: Option<LengthValue>,
     /// R4109：author 是否声明过 transform-origin——CSS Transforms 1 §transform-origin：
     /// SVG 元素（无关联 CSS 布局盒）的 transform-origin **初始 used value = 0 0**（非
     /// 50% 50%）。声明显式值（含 50% 50%）照常按参考框解析；未声明时 svg 侧消费方

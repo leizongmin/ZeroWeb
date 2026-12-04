@@ -24,6 +24,7 @@ pub mod parse_rule_inset;
 pub mod parse_rule_style;
 pub mod parse_rule_width;
 pub mod parse_transform;
+pub mod parse_transform_origin;
 pub mod random;
 pub mod serialize_calc_size;
 pub mod serialize_gradient;
@@ -63,6 +64,9 @@ pub use parse_rule_inset::*;
 pub use parse_rule_style::*;
 pub use parse_rule_width::*;
 pub use parse_transform::*;
+pub use parse_transform_origin::{
+    TransformOriginSpec, canonicalize_transform_origin_specified, parse_transform_origin,
+};
 pub use random::{
     RANDOM_ITEM_UNRESOLVED_ITEM, RandomEvalContext, RandomFamily, RandomSpec, canonicalize_random_keys,
     parse_random_args, random_family_allowed, random_item_args_valid, rewrite_random_item_var_items,

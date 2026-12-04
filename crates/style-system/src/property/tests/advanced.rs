@@ -1438,7 +1438,15 @@ fn test_transform_origin_rejects_invalid_tail() {
     assert_eq!(style.transform_origin_x, LengthValue::Px(10.0));
     assert_eq!(style.transform_origin_y, LengthValue::Px(20.0));
 
-    assert!(!apply_property_value(&mut style, "transform-origin", "30px 40px 50px"));
+    // k281：三值形 `x y <length>`（css-transforms-1 §transform-origin-property z
+    // `<length>` 位——文法单源 parse_transform_origin）合法且落 z 槽；此前
+    // parse_origin_xy 无 z 槽误拒。应用后恢复基线再断言后续不变面。
+    assert!(apply_property_value(&mut style, "transform-origin", "30px 40px 50px"));
+    assert_eq!(style.transform_origin_x, LengthValue::Px(30.0));
+    assert_eq!(style.transform_origin_y, LengthValue::Px(40.0));
+    assert_eq!(style.transform_origin_z, Some(LengthValue::Px(50.0)));
+    assert!(apply_property_value(&mut style, "transform-origin", "10px 20px"));
+    assert_eq!(style.transform_origin_z, None);
     assert_eq!(style.transform_origin_x, LengthValue::Px(10.0));
     assert_eq!(style.transform_origin_y, LengthValue::Px(20.0));
 

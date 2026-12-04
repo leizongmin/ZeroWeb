@@ -1314,10 +1314,14 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
             }
             None => "normal".to_string(),
         },
-        // ── transform-origin（R2716）── 2 LengthValue 经 length_to_css，空格连接。
-        "transform-origin" => {
-            transform_origin_to_css(&style.transform_origin_x, &style.transform_origin_y, font_size_px)
-        }
+        // ── transform-origin（R2716；k281 z 分量三值形）── 2/3 LengthValue 经
+        // length_to_css，空格连接（z None 省略第三分量）。
+        "transform-origin" => transform_origin_to_css(
+            &style.transform_origin_x,
+            &style.transform_origin_y,
+            style.transform_origin_z.as_ref(),
+            font_size_px,
+        ),
         // ── contain（R2717）── CSS Containment L1/L2 计算值（关键字 / 位掩码组合）。
         "contain" => contain_to_css(&style.contain),
         // ── filter（R2718）── CSS Filter Effects 函数列表（空 Vec / None → none）。
@@ -4486,18 +4490,27 @@ pub(crate) fn transform_to_css(t: &TransformValue) -> String {
     }
 }
 
-/// transform-origin：按 CSS Transforms L1 计算值序列化为两个长度（空格连接）。
+/// transform-origin：按 CSS Transforms L1 计算值序列化为两/三个长度（空格连接）。
 ///
-/// 存储为 `transform_origin_x`/`transform_origin_y` 两个 `LengthValue`，默认均为 `50%`
-///（即关键字 `center` 的计算值）。经 [`length_to_css`]：px 指定值精确、百分比保留为 `N%`。
+/// 存储为 `transform_origin_x`/`transform_origin_y` 两个 `LengthValue`（＋k281
+/// `transform_origin_z: Option<LengthValue>` 三值形 z `<length>` 位），默认均为
+/// `50%`（即关键字 `center` 的计算值）。经 [`length_to_css`]：px 指定值精确、
+/// 百分比保留为 `N%`；z 有声明时追加第三分量（静态回落路径——box 解析 echo
+/// 见 [`super::computed_style_perspective_origin`] 同族门集）。
 ///
 /// **已知 diverge（同 transform / width·height used-value）**：Chromium getComputedStyle 对
 /// transform-origin 返 **used** 值（border-box 中心绝对 px，如 `100px 50px`）；CSS 规范 + Firefox
-/// 返**计算值**（百分比/指定 px）。ZeroWeb 返计算值（spec-correct）。单值 `center`/`top`/`left` 等
-/// 轴感知 `<position>` 关键字语法解析为独立 follow-up（当前 apply 仅解析长度，关键字降级为默认
-/// `50% 50%`，恰好等于 `center` 计算值，故 `center` 行为正确）。
-fn transform_origin_to_css(x: &LengthValue, y: &LengthValue, font_size_px: f64) -> String {
-    format!("{} {}", length_to_css(x, font_size_px), length_to_css(y, font_size_px))
+/// 返**计算值**（百分比/指定 px）。本静态串化返计算值（spec-correct）；k281 起
+/// echo 门集（perspective-origin 同族）在非 inline/none 盒上解析为 used px——
+/// 与 Chromium 一致（css-transforms parsing/transform-origin-computed 23 断言页
+/// 仲裁）。
+fn transform_origin_to_css(x: &LengthValue, y: &LengthValue, z: Option<&LengthValue>, font_size_px: f64) -> String {
+    let mut out = format!("{} {}", length_to_css(x, font_size_px), length_to_css(y, font_size_px));
+    if let Some(zv) = z {
+        out.push(' ');
+        out.push_str(&length_to_css(zv, font_size_px));
+    }
+    out
 }
 
 /// contain：按 CSS Containment L1/L2 计算值序列化。

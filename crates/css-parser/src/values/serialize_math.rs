@@ -6,6 +6,7 @@
 //! 折叠原语在此（css-parser 面）；调用方（inline style 读回/写面归一）按需接线。
 
 use super::calc_mix::{CalcMixItem, CalcMixWeight};
+use super::canonicalize_transform_origin_specified;
 use super::parse_extended::{
     calc_expr_has_anchor, calc_expr_has_angle_result, calc_expr_has_length, calc_expr_has_tree_counting,
     calc_expr_is_number, parse_counter_list_grammar,
@@ -1197,6 +1198,14 @@ pub fn fold_decl_specified(prop: &str, value: &str) -> Option<String> {
         //（invalid 形由写面 validate oracle 拒收同面）。
         // https://drafts.csswg.org/css-sizing-4/#aspect-ratio
         "aspect-ratio" => canonicalize_aspect_ratio_specified(v),
+        // 刀 K281（css-transforms-1 §transform-origin-property）：transform-origin
+        // 指定值 canonical 串化——水平轴先行 + 缺省轴补 center + z 缺省省略 +
+        // 关键字保形（`center left 6px` → `left center 6px`、`top` → `center
+        // top`；valid 页 11 形 canonical 表驱动）。单源解析
+        // [`parse_transform_origin`]（写面 validate / apply 槽位同点）；解析
+        // 失败 / substitution 形 None 保留原文零漂移。
+        // https://drafts.csswg.org/css-transforms-1/#transform-origin-property
+        "transform-origin" => canonicalize_transform_origin_specified(v),
         "text-indent" | "margin-top" | "margin-left" | "text-size-adjust" => {
             fold_math_specified(v, MathFoldKind::Length)
         }

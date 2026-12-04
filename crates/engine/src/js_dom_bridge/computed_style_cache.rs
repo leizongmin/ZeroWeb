@@ -1316,7 +1316,8 @@ pub(super) fn computed_style_by_handle(
                     && !matches!(s.display, DisplayValue::Inline | DisplayValue::None)
                     || (matches!(prop, "top" | "right" | "bottom" | "left")
                         && matches!(s.position, PositionValue::Absolute | PositionValue::Fixed))
-                    || (prop == "perspective-origin" && !matches!(s.display, DisplayValue::Inline | DisplayValue::None))
+                    || (matches!(prop, "perspective-origin" | "transform-origin")
+                        && !matches!(s.display, DisplayValue::Inline | DisplayValue::None))
                 {
                     Some(s.clone())
                 } else {

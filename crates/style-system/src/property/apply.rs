@@ -3306,7 +3306,7 @@ fn corner_prop_validate_grammar(prop: &str, v: &str) -> Option<bool> {
 /// shorthand 属性（apply 链无展开臂，展开在 cascade 层）与 css-wide keyword
 /// （Cascading 4 §7.3 上下文无关）同样放行。空值 = 声明移除，恒真。
 pub fn validate_decl_value(property: &str, value: &str) -> bool {
-    const VALIDATED_PROPERTIES: [&str; 116] = [
+    const VALIDATED_PROPERTIES: [&str; 117] = [
         "transform",
         "rotate",
         "scale",
@@ -3460,6 +3460,16 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         "clip-rule",
         "background-clip",
         "transition-timing-function",
+        // 刀 K281 transform-origin 写面文法门（css-transforms-1 §transform-origin-
+        // property）：单源 [`values::parse_transform_origin`] 裁决（关键字自然槽
+        // 规则 + z `<length>` 位 + edge-offset 形拒）——invalid 页 10 形（z %/关键字
+        // 位、4 值形、同轴对、混序关键字-值）此前白名单外放行 store 原文回显即
+        // Fail；valid 页 11 形 canonical 串化在 fold_decl_specified transform-origin
+        // 臂（写面四站共享）。substitution 函数形放行 store 原文（animation-range
+        // 臂同口径）。分派臂见 [`validate_decl_value`] 中段（transform-origin-z
+        // 臂前）。
+        // https://drafts.csswg.org/css-transforms-1/#transform-origin-property
+        "transform-origin",
         // knife TP 写面文法门（刀 R2 同族后继，独立电池收账）：
         // transition-property（css-transitions-1 §transition-property-
         // property：`none | <single-transition-property>#`，单项 = all |
@@ -4624,6 +4634,17 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         }
         let mut scratch = ComputedStyle::default();
         return apply_property_value(&mut scratch, &prop, &core.join(" "));
+    }
+    // transform-origin 写面文法门（css-transforms-1 §transform-origin-property）：
+    // 单源 [`values::parse_transform_origin`]（apply 链槽位臂 / fold canonical 臂
+    // 同点）——关键字自然槽 + z `<length>` + edge-offset 拒。substitution 函数形
+    // 放行 store 原文（animation-range 臂同口径——有效性 computed 期替换重裁）。
+    // https://drafts.csswg.org/css-transforms-1/#transform-origin-property
+    if prop == "transform-origin" {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        return values::parse_transform_origin(v).is_some();
     }
     // transform-origin-z（css-transforms-2 §transform-origin：z 分量 `<length>`——
     // 无 %，含 % 的 calc 树同拒）。registry 未收该属性（apply 链无臂）→ apply

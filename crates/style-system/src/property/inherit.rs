@@ -840,6 +840,7 @@ pub fn inherit_property(parent: &ComputedStyle, child: &mut ComputedStyle, prope
         "transform-origin" => {
             child.transform_origin_x = parent.transform_origin_x.clone();
             child.transform_origin_y = parent.transform_origin_y.clone();
+            child.transform_origin_z = parent.transform_origin_z.clone();
             child.transform_origin_declared = parent.transform_origin_declared;
             true
         }
@@ -1486,6 +1487,7 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
         "transform-origin" => {
             style.transform_origin_x = default_style.transform_origin_x;
             style.transform_origin_y = default_style.transform_origin_y;
+            style.transform_origin_z = default_style.transform_origin_z;
             style.transform_origin_declared = false;
             true
         }

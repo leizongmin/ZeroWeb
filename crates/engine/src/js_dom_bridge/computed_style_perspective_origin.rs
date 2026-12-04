@@ -1,4 +1,7 @@
-//! gCS perspective-origin resolved-value echo——刀 K280（wptfyi-css，2026-12-05）。
+//! gCS perspective-origin resolved-value echo——刀 K280（wptfyi-css，2026-12-05）；
+//! k281 同族扩面 transform-origin（css-transforms-1 §transform-origin-property，
+//! x/y 同 border box 基 + z `<length>` 第三分量，parsing/transform-origin-computed
+//! 23 断言页仲裁）。
 //!
 //! CSSOM-1 §resolved value + css-transforms-2 §perspective-origin-property：
 //! perspective-origin 计算值百分比相对**自身 border box 尺寸**，Chromium gCS 读数
@@ -11,10 +14,11 @@
 //! - css-transforms/transforms-support-calc.html 1F（calc 形）
 //!
 //! 门集（任一不满足返 None 回落静态串化零漂移，P2F-safe）：
-//! - prop == "perspective-origin"；
+//! - prop ∈ { "perspective-origin", "transform-origin" }（k281 同族扩面）；
 //! - display 非 inline/none（无盒不解析，同 used-size 门集口径）；
 //! - 元素在 rect 表有盒（display:contents / 未布局回落）；
-//! - 槽值含非 Px 叶（纯 px 对静态串化即 resolved，现役通过池零接触）。
+//! - 槽值含非 Px 叶（纯 px 对静态串化即 resolved，现役通过池零接触；
+//!   transform-origin z 声明非 Px 叶同入 echo 门——静态路径无法解析）。
 //!
 //! 几何 = [`super::computed_style_cache::GEN_RECT_CACHE`] 代际 rect 表
 //!（used-size/insets 同表同语义）；x 基 = border box 宽、y 基 = border box 高。
@@ -22,6 +26,7 @@
 //! 口径）；负值不钳（origin 允许负偏移，上游页 -60px/-10px 锚）。
 //! https://drafts.csswg.org/cssom-1/#resolved-value
 //! https://drafts.csswg.org/css-transforms-2/#perspective-origin-property
+//! https://drafts.csswg.org/css-transforms-1/#transform-origin-property
 
 use zero_css_parser::values::{CalcContext, DisplayValue, LengthValue};
 use zero_style_system::ComputedStyle;
@@ -33,6 +38,10 @@ use super::computed_style_cache::{gcs_viewport_dims, with_generation_rects_for_s
 /// 先例）。
 #[used]
 static K280_PERSPECTIVE_ORIGIN_BOX_FACE: &str = "ZW-K280-PERSPECTIVE-ORIGIN-BOX-FACE1";
+
+/// K281 face 判别字面（transform-origin 同族 echo 扩面；同上 rodata 探针）。
+#[used]
+static K281_TRANSFORM_ORIGIN_BOX_FACE: &str = "ZW-K281-TRANSFORM-ORIGIN-BOX-FACE1";
 
 /// selector 通道 gCS perspective-origin resolved-value echo。门集与回落语义见
 /// 模块头；几何取代际 rect 表（[`with_generation_rects_for_selector`]，insets
@@ -58,7 +67,7 @@ pub(crate) fn resolved_perspective_origin_for_selector(
         mutations,
         |_doc, _styles, nid, rects| {
             let rect = *rects.get(&crate::hit_test::node_id_to_u64(nid))?;
-            resolved_perspective_origin_from_rect(rect, style, vw, vh)
+            resolved_perspective_origin_from_rect(rect, prop, style, vw, vh)
         },
     )
 }
@@ -93,24 +102,42 @@ pub(crate) fn resolved_perspective_origin_for_handle(
         pending,
         |_doc, _styles, nid, rects| {
             let rect = *rects.get(&crate::hit_test::node_id_to_u64(nid))?;
-            resolved_perspective_origin_from_rect(rect, style, vw, vh)
+            resolved_perspective_origin_from_rect(rect, prop, style, vw, vh)
         },
     )
 }
 
 /// 共用门集（selector/handle 双通道同语义）：prop + display 非 inline/none +
-/// 槽值含非 Px 叶（x ∨ y 非 Px——纯 px 对静态串化即 resolved，P2F-safe）。
+/// 槽值含非 Px 叶（任一分量非 Px——纯 px（z 亦 Px/None）对静态串化即 resolved，
+/// P2F-safe）。k281 扩 transform-origin 同族（x/y/z 三分量，z 文法仅 `<length>`）。
 fn origin_prop_gate(prop: &str, style: &ComputedStyle) -> bool {
-    prop == "perspective-origin"
-        && !matches!(style.display, DisplayValue::Inline | DisplayValue::None)
-        && (!matches!(style.perspective_origin_x, LengthValue::Px(_))
-            || !matches!(style.perspective_origin_y, LengthValue::Px(_)))
+    if matches!(style.display, DisplayValue::Inline | DisplayValue::None) {
+        return false;
+    }
+    match prop {
+        "perspective-origin" => {
+            !matches!(style.perspective_origin_x, LengthValue::Px(_))
+                || !matches!(style.perspective_origin_y, LengthValue::Px(_))
+        }
+        "transform-origin" => {
+            !matches!(style.transform_origin_x, LengthValue::Px(_))
+                || !matches!(style.transform_origin_y, LengthValue::Px(_))
+                || style
+                    .transform_origin_z
+                    .as_ref()
+                    .is_some_and(|z| !matches!(z, LengthValue::Px(_)))
+        }
+        _ => false,
+    }
 }
 
 /// 布局落位 rect → box 解析 px 对（x 基 = border box 宽、y 基 = border box 高）。
-/// 任一轴求值 None 回落 None（静态串化零漂移）。
+/// 任一轴求值 None 回落 None（静态串化零漂移）。transform-origin 有 z 声明时
+/// 追加第三分量（`<length>` 无盒基——font 相对/calc 按元素字号求值；z 求值
+/// None 同样整体回落）。
 fn resolved_perspective_origin_from_rect(
     rect: (f32, f32, f32, f32),
+    prop: &str,
     style: &ComputedStyle,
     vw: f64,
     vh: f64,
@@ -126,13 +153,50 @@ fn resolved_perspective_origin_from_rect(
         Some(vw),
         Some(vh),
     );
-    let x = resolve_origin_axis(&style.perspective_origin_x, f64::from(w), font_px, vw, vh)?;
-    let y = resolve_origin_axis(&style.perspective_origin_y, f64::from(h), font_px, vw, vh)?;
-    Some(format!(
+    let (xv, yv) = if prop == "transform-origin" {
+        (&style.transform_origin_x, &style.transform_origin_y)
+    } else {
+        (&style.perspective_origin_x, &style.perspective_origin_y)
+    };
+    let x = resolve_origin_axis(xv, f64::from(w), font_px, vw, vh)?;
+    let y = resolve_origin_axis(yv, f64::from(h), font_px, vw, vh)?;
+    let mut out = format!(
         "{} {}",
         super::computed_style::format_num(x, "px"),
         super::computed_style::format_num(y, "px")
-    ))
+    );
+    if prop == "transform-origin"
+        && let Some(zv) = &style.transform_origin_z
+    {
+        let z = resolve_origin_z(zv, font_px, vw, vh)?;
+        out.push(' ');
+        out.push_str(&super::computed_style::format_num(z, "px"));
+    }
+    Some(out)
+}
+
+/// z 分量求值：Px 直出；% 文法不产（防御回落 None）；calc 无盒基（parent_length
+/// 不设——z 文法拒 % 叶，求值不触轴基）；其余单位叶（Em/Rem 等）`resolve_length`
+/// 统一求值。
+fn resolve_origin_z(v: &LengthValue, font_px: f64, vw: f64, vh: f64) -> Option<f64> {
+    match v {
+        LengthValue::Px(p) => Some(*p),
+        LengthValue::Percentage(_) => None,
+        LengthValue::Calc(expr) => {
+            let ctx = CalcContext {
+                font_size: Some(font_px),
+                root_font_size: Some(zero_style_system::computed::ROOT_FONT_SIZE),
+                viewport_width: Some(vw),
+                viewport_height: Some(vh),
+                ..Default::default()
+            };
+            zero_css_parser::values::eval_calc_with_context(expr, &ctx).filter(|v| v.is_finite())
+        }
+        other => {
+            let px = zero_style_system::computed::resolve_length(other, font_px, Some(vw), Some(vh));
+            px.is_finite().then_some(px)
+        }
+    }
 }
 
 /// 单轴求值：Px 直出；% 按 border box 对应轴基；Calc 经
@@ -182,12 +246,12 @@ mod k280_perspective_origin_tests {
         //（parse_origin_xy 归一）同通道。
         let s = style_with(LengthValue::Percentage(10.0), LengthValue::Percentage(50.0));
         assert_eq!(
-            resolved_perspective_origin_from_rect((0.0, 0.0, 200.0, 300.0), &s, 1280.0, 800.0),
+            resolved_perspective_origin_from_rect((0.0, 0.0, 200.0, 300.0), "perspective-origin", &s, 1280.0, 800.0),
             Some("20px 150px".to_string())
         );
         let s = style_with(LengthValue::Percentage(100.0), LengthValue::Percentage(100.0));
         assert_eq!(
-            resolved_perspective_origin_from_rect((0.0, 0.0, 200.0, 300.0), &s, 1280.0, 800.0),
+            resolved_perspective_origin_from_rect((0.0, 0.0, 200.0, 300.0), "perspective-origin", &s, 1280.0, 800.0),
             Some("200px 300px".to_string()),
             "bottom right 槽形 = 100% 100%"
         );
@@ -198,7 +262,7 @@ mod k280_perspective_origin_tests {
         // 20% 30px 混合对：x 按宽解析、y Px 直出。
         let s = style_with(LengthValue::Percentage(20.0), LengthValue::Px(30.0));
         assert_eq!(
-            resolved_perspective_origin_from_rect((0.0, 0.0, 200.0, 300.0), &s, 1280.0, 800.0),
+            resolved_perspective_origin_from_rect((0.0, 0.0, 200.0, 300.0), "perspective-origin", &s, 1280.0, 800.0),
             Some("40px 30px".to_string())
         );
     }
@@ -208,7 +272,7 @@ mod k280_perspective_origin_tests {
         // 负偏移合法（上游页 right 30% top -60px → 140px -60px 锚）。
         let s = style_with(LengthValue::Percentage(70.0), LengthValue::Px(-60.0));
         assert_eq!(
-            resolved_perspective_origin_from_rect((0.0, 0.0, 200.0, 300.0), &s, 1280.0, 800.0),
+            resolved_perspective_origin_from_rect((0.0, 0.0, 200.0, 300.0), "perspective-origin", &s, 1280.0, 800.0),
             Some("140px -60px".to_string())
         );
     }
@@ -225,7 +289,7 @@ mod k280_perspective_origin_tests {
         let mut s = style_with(LengthValue::Percentage(100.0), em_leaf);
         s.font_size = LengthValue::Px(40.0);
         assert_eq!(
-            resolved_perspective_origin_from_rect((0.0, 0.0, 200.0, 300.0), &s, 1280.0, 800.0),
+            resolved_perspective_origin_from_rect((0.0, 0.0, 200.0, 300.0), "perspective-origin", &s, 1280.0, 800.0),
             Some("200px -10px".to_string())
         );
     }
@@ -241,7 +305,13 @@ mod k280_perspective_origin_tests {
     fn gate_excludes_non_target_props_and_boxless_displays() {
         let s = style_with(LengthValue::Percentage(10.0), LengthValue::Percentage(50.0));
         assert!(origin_prop_gate("perspective-origin", &s), "% 对入 echo 门");
-        assert!(!origin_prop_gate("transform-origin", &s), "非本刀 prop 不入");
+        // k281：transform-origin 槽默认纯 px 对（50% 50% 是 %——非本 prop 槽位）；
+        // style_with 只置 perspective 槽，transform 槽保持默认 %——门按槽位判定
+        // （prop ∈ 门集但槽全 Px 才排除；此处 transform 槽默认 50% 50% 非 Px →
+        // 入门。改用纯 px transform 槽形断言排除面，见下方 k281 门测）。
+        let mut to = ComputedStyle::default();
+        to.display = DisplayValue::Block;
+        assert!(origin_prop_gate("transform-origin", &to), "默认 50% 50% 槽入 echo 门");
         for d in [DisplayValue::Inline, DisplayValue::None] {
             let mut boxed = style_with(LengthValue::Percentage(10.0), LengthValue::Percentage(50.0));
             boxed.display = d.clone();
@@ -256,9 +326,89 @@ mod k280_perspective_origin_tests {
     fn nonfinite_rect_falls_back() {
         let s = style_with(LengthValue::Percentage(10.0), LengthValue::Percentage(50.0));
         assert_eq!(
-            resolved_perspective_origin_from_rect((0.0, 0.0, f32::NAN, 300.0), &s, 1280.0, 800.0),
+            resolved_perspective_origin_from_rect((0.0, 0.0, f32::NAN, 300.0), "perspective-origin", &s, 1280.0, 800.0),
             None,
             "非有限 rect 回落静态串化"
+        );
+    }
+
+    // ── k281：transform-origin 同族门集与 z 分量串化 ──
+
+    fn transform_style(x: LengthValue, y: LengthValue, z: Option<LengthValue>) -> ComputedStyle {
+        let mut s = ComputedStyle::default();
+        s.transform_origin_x = x;
+        s.transform_origin_y = y;
+        s.transform_origin_z = z;
+        s.display = DisplayValue::Block;
+        s
+    }
+
+    #[test]
+    fn transform_origin_gate_slot_forms() {
+        // 默认槽（50% 50%，z None）入门；纯 px 对+z None 排除（静态即 resolved）。
+        // ComputedStyle::default() display = Inline（无盒门集排除形）——显式 Block。
+        let mut dflt = ComputedStyle::default();
+        dflt.display = DisplayValue::Block;
+        assert!(origin_prop_gate("transform-origin", &dflt));
+        let mut px = transform_style(LengthValue::Px(20.0), LengthValue::Px(150.0), None);
+        px.display = DisplayValue::Block;
+        assert!(!origin_prop_gate("transform-origin", &px), "纯 px 对+z None 排除");
+        // 纯 px 对 + z Px 亦排除（静态串化含 z 即 resolved——k281 序列化追加）。
+        let pxz = transform_style(
+            LengthValue::Px(20.0),
+            LengthValue::Px(150.0),
+            Some(LengthValue::Px(5.0)),
+        );
+        assert!(!origin_prop_gate("transform-origin", &pxz), "纯 px 三分量排除");
+        // z 非 Px（calc/em）入门。
+        let zcalc = transform_style(
+            LengthValue::Px(20.0),
+            LengthValue::Px(150.0),
+            Some(LengthValue::Em(0.5)),
+        );
+        assert!(origin_prop_gate("transform-origin", &zcalc), "z 非静态可解析形入门");
+        assert!(!origin_prop_gate("other-prop", &px), "非门集 prop 不入");
+    }
+
+    #[test]
+    fn transform_origin_box_resolution_with_z() {
+        // 200×300 盒（上游官方页锚）：10% → 20px/150px；bottom right → 200px 300px；
+        // z 恒第三分量（-1px bottom 5px → "-1px 300px 5px"）。
+        let s = transform_style(LengthValue::Percentage(10.0), LengthValue::Percentage(50.0), None);
+        assert_eq!(
+            resolved_perspective_origin_from_rect((0.0, 0.0, 200.0, 300.0), "transform-origin", &s, 1280.0, 800.0),
+            Some("20px 150px".to_string())
+        );
+        let z = transform_style(
+            LengthValue::Px(-1.0),
+            LengthValue::Percentage(100.0),
+            Some(LengthValue::Px(5.0)),
+        );
+        assert_eq!(
+            resolved_perspective_origin_from_rect((0.0, 0.0, 200.0, 300.0), "transform-origin", &z, 1280.0, 800.0),
+            Some("-1px 300px 5px".to_string())
+        );
+        // z calc-em 按元素 font-size（40px 锚：10px − 0.5em = −10px）。
+        let em_leaf = LengthValue::Calc(Box::new(zero_css_parser::values::CalcExpr::BinaryOp(
+            Box::new(zero_css_parser::values::CalcExpr::Length(LengthValue::Px(10.0))),
+            zero_css_parser::values::CalcOp::Subtract,
+            Box::new(zero_css_parser::values::CalcExpr::Length(LengthValue::Em(0.5))),
+        )));
+        let mut zc = transform_style(
+            LengthValue::Percentage(50.0),
+            LengthValue::Percentage(50.0),
+            Some(em_leaf),
+        );
+        zc.font_size = LengthValue::Px(40.0);
+        assert_eq!(
+            resolved_perspective_origin_from_rect((0.0, 0.0, 200.0, 300.0), "transform-origin", &zc, 1280.0, 800.0),
+            Some("100px 150px -10px".to_string())
+        );
+        // y 轴 calc 按盒高基（20% 30px 同族混合对——x 宽基/y 高基）。
+        let mixed = transform_style(LengthValue::Percentage(20.0), LengthValue::Px(30.0), None);
+        assert_eq!(
+            resolved_perspective_origin_from_rect((0.0, 0.0, 200.0, 300.0), "transform-origin", &mixed, 1280.0, 800.0),
+            Some("40px 30px".to_string())
         );
     }
 
@@ -266,5 +416,6 @@ mod k280_perspective_origin_tests {
     fn face_marker_present() {
         // FM 门 rodata 探针（bin 指纹门 gen/b0 双臂判据）。
         assert!(K280_PERSPECTIVE_ORIGIN_BOX_FACE.starts_with("ZW-K280-"));
+        assert!(K281_TRANSFORM_ORIGIN_BOX_FACE.starts_with("ZW-K281-"));
     }
 }
