@@ -4357,6 +4357,9 @@ impl StyleSystem {
         //（guaranteed-invalid：后代 gather 回落继承同名/注册初值——FIXME:
         // IACVT 细化同 attr() 站先例）。
         // <https://drafts.css-houdini.org/css-properties-values-api/#registering-custom-properties>
+        // k286：分型失败标记旁表（IACVT 标记，装配点挂 style；
+        // 非继承、每元素重算）。
+        let mut typed_invalid_custom_props: Vec<String> = Vec::new();
         if own_typed_registered_active {
             let font_px = own_font_size_px(cascaded, parent_style, self.viewport_width, self.viewport_height);
             // k263：§2.7.1 环臂父基——本元素 font-* 槽声明 var() 引用本属性
@@ -4469,6 +4472,13 @@ impl StyleSystem {
             }
             for k in drop_keys {
                 table.remove(&k);
+                // k286：分型失败＝invalid at computed-value time——标记旁表
+                // （engine gCS 直读落既有 computed_value initial 兜底＝
+                // registered-property-cssom「banana→0px」判例；替换视图剔除
+                // →消费端 var() 替换失败传播 IACVT＝var-reference-registered-
+                // properties「空串」判例；继承侧后代 gather initial 兜底不受扰。
+                // 表键缺席无法与未声明/合法空值区分，不能靠删键自表达）。
+                typed_invalid_custom_props.push(k);
             }
         }
 
@@ -5360,6 +5370,9 @@ impl StyleSystem {
         // gCS 表外返 "" 实证；typed 槽属性（stroke-width 等）走既有 apply
         // 路径不进表）。取 4.85 后 resolved_cascaded＝var() 已替换。
         style.svg_presentation_decl = collect_svg_presentation_decls(&resolved_cascaded);
+        // k285：typed 分型失败注册属性标记挂表（engine gCS guaranteed-invalid
+        // 消费——直读面与替换视图两点，见 js_dom_bridge computed_style）。
+        style.typed_invalid_custom_props = typed_invalid_custom_props;
         // 刀 I important-tier（css-cascade-4 §importance）：级联 important 胜出
         // 属性集挂表（Arc 共享 CascadeOutcome 派生面；动画施值门数据源，
         // animation.rs `apply_to_computed_style` 消费）。
@@ -7200,6 +7213,12 @@ thread_local! {
 #[used]
 #[allow(dead_code)]
 static K285_JSREG_BRIDGE_FACE: [u8; 25] = *b"ZW-K285-JSREG-BRIDGE-FACE";
+
+/// k286 face 指纹（bin 字节锚——`#[used]` 防 release DCE；电池链 gen 门
+/// grep 消费）。
+#[used]
+#[allow(dead_code)]
+static K286_TYPED_IACVT_SIDETAB_FACE: [u8; 32] = *b"ZW-K286-TYPED-IACVT-SIDETAB-FACE";
 
 /// k285：engine 注册真值单向推送镜像（`CSS.registerProperty` 成功后调用；
 /// 同名覆盖＝spec 后注册胜出）。`syntax` 为归一描述符内容（engine 侧注册

@@ -158,3 +158,42 @@ fn k285_js_registration_wins_over_property_rule() {
         other => panic!("expected px font-size, got {other:?}"),
     }
 }
+
+#[test]
+fn k285_marker_invalid_decl_stamped() {
+    // marker 数据面钉：typed 分型失败（注册 <length> 声明 red）→ 键裁除＋
+    // typed_invalid_custom_props 记名（engine gCS 直读据此落 computed_value
+    // initial 兜底＝registered-property-cssom「banana→0px」判例；替换视图
+    // 剔除该名＝消费端 var() IACVT 传播，var-reference-registered-properties
+    // 判例「空串」）。
+    let (mut doc, _html, _body, _div, p) = make_test_dom();
+    doc.set_attribute(p, "id", "actual");
+    let css = format!("{REG_LENGTH}\n#actual {{ --zzb: red; }}");
+    let mut sys = StyleSystem::new();
+    let styles = sys.compute_styles(&doc, &[CssParser::parse_stylesheet(&css)]);
+    let st = styles.get(&p).expect("p style");
+    assert!(
+        st.typed_invalid_custom_props.iter().any(|n| n == "--zzb"),
+        "invalid decl stamped into side table"
+    );
+    assert!(
+        !st.custom_properties.contains_key("--zzb"),
+        "invalid decl key dropped from table"
+    );
+}
+
+#[test]
+fn k285_marker_valid_decl_not_stamped() {
+    // 控制锚：合法 <length> 声明不装订标记（旁表恒空、表键保留）。
+    let (mut doc, _html, _body, _div, p) = make_test_dom();
+    doc.set_attribute(p, "id", "actual");
+    let css = format!("{REG_LENGTH}\n#actual {{ --zzb: 5px; }}");
+    let mut sys = StyleSystem::new();
+    let styles = sys.compute_styles(&doc, &[CssParser::parse_stylesheet(&css)]);
+    let st = styles.get(&p).expect("p style");
+    assert!(
+        st.typed_invalid_custom_props.is_empty(),
+        "valid decl must not stamp side table"
+    );
+    assert!(st.custom_properties.contains_key("--zzb"), "valid decl key kept");
+}

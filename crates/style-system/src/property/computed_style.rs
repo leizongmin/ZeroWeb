@@ -933,6 +933,18 @@ pub struct ComputedStyle {
     /// 使用点经 [`resolve_var`](crate::resolve_var) 完整解析）。继承属性：子元素共享父链
     /// Arc（自身声明覆盖时才重建）。供 getComputedStyle `--` 查询暴露（R5114）。
     pub custom_properties: CustomProperties,
+    /// k286（css-properties-values-api-1 invalid at computed-value time）：本元素
+    /// typed 站分型失败的注册自定义属性名——表键已裁（k248 ④ drop）。engine gCS
+    /// 读形消费两点：直读面落既有 computed_value「无声明值→initial」兜底
+    /// （registered 属性自身计算值＝initial，registered-property-cssom 判例
+    /// 「banana→0px」）、替换视图剔除该名（消费端 var() 替换失败 → IACVT 传播
+    /// ——var-reference-registered-properties 判例「invalid 声明的 registered 属性
+    /// 被未注册消费端引用得空串」）。继承侧不受扰：后代 gather initial 兜底＝
+    /// registered-properties-inheritance 判例「显式继承 invalid 父得 initial」。
+    /// 与表键缺席可区分（未声明/合法空值≠分型失败），故以旁表承载。非继承；
+    /// 每元素重算。
+    /// <https://drafts.css-houdini.org/css-properties-values-api-1/#registering-custom-properties>
+    pub typed_invalid_custom_props: Vec<String>,
     /// k277（SVG 2 Appendix M）：无 typed 槽的 SVG presentation 属性 → 级联胜者
     /// **指定值**承载表（var() 已替换——取 4.5 后 resolved_cascaded）。gCS 暴露
     /// face：表 miss 回属性初始值串（engine 侧初始值表）。非继承（FIXME(k277+):

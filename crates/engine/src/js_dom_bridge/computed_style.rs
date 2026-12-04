@@ -781,6 +781,12 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
             sibling,
         };
         if super::registered_properties::registration_known(raw_name) {
+            // k286：typed 分型失败（invalid at computed-value time）标记名表键
+            // 已被 typed 站裁除——直读经既有 computed_value「无声明值→initial」
+            // 兜底＝registered-property-cssom 判例「'banana' 仍算 initial
+            // '0px'」（registered 属性自身计算值永不落 guaranteed-invalid）。
+            // 消费端 face 见下方 unregistered 臂替换视图剔除。
+            // <https://drafts.css-houdini.org/css-properties-values-api-1/#registering-custom-properties>
             return super::registered_properties::computed_value(raw_name, &style.custom_properties, ctx)
                 .unwrap_or_default();
         }
@@ -795,11 +801,19 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         return style.custom_properties.get(raw_name).map_or_else(
             || ZW_CUSTOM_ABSENT.to_string(),
             |v| {
-                zero_style_system::resolve_var_checked(
-                    v,
-                    &super::registered_properties::substitution_view(&style.custom_properties, ctx),
-                )
-                .unwrap_or_default()
+                // k286：替换视图剔除分型失败标记名——消费端 var() 对 invalid
+                // registered 属性替换失败传播 IACVT（guaranteed-invalid 序列化
+                // ''＝var-reference-registered-properties 判例「invalid 声明的
+                // registered 属性被未注册消费端引用得空串」；视图 absent→
+                // initial 注入不适用）。registered 消费端经上方 computed_value
+                // 内部视图不受此剔除扰——FIXME(k286+): registered 消费端引用
+                // invalid registered 名应得自身 initial 而非对方 initial（语料
+                // 未观测，现形注入对方 initial）。
+                let mut view = super::registered_properties::substitution_view(&style.custom_properties, ctx);
+                for n in &style.typed_invalid_custom_props {
+                    view.remove(n);
+                }
+                zero_style_system::resolve_var_checked(v, &view).unwrap_or_default()
             },
         );
     }
