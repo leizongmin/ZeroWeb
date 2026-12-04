@@ -1008,23 +1008,23 @@ fn apply_inner(
         .and_then(|id| styles.get(&id))
         .is_some_and(|s| matches!(s.width, LengthValue::Auto));
     let mut through_first = false;
+    let own_ml = b
+        .node_id
+        .and_then(|id| styles.get(&id))
+        .map(|s| match &s.margin_left {
+            LengthValue::Px(v) => *v as f32,
+            _ => 0.0,
+        })
+        .unwrap_or(b.margin_left);
+    let own_mr = b
+        .node_id
+        .and_then(|id| styles.get(&id))
+        .map(|s| match &s.margin_right {
+            LengthValue::Px(v) => *v as f32,
+            _ => 0.0,
+        })
+        .unwrap_or(b.margin_right);
     if vrl_pair && !block_indices.is_empty() && parent_wm == &WritingModeValue::VerticalRl && !b.is_absolute {
-        let own_ml = b
-            .node_id
-            .and_then(|id| styles.get(&id))
-            .map(|s| match &s.margin_left {
-                LengthValue::Px(v) => *v as f32,
-                _ => 0.0,
-            })
-            .unwrap_or(b.margin_left);
-        let own_mr = b
-            .node_id
-            .and_then(|id| styles.get(&id))
-            .map(|s| match &s.margin_right {
-                LengthValue::Px(v) => *v as f32,
-                _ => 0.0,
-            })
-            .unwrap_or(b.margin_right);
         let first_mr = b.children[block_indices[0]].margin_right;
         let last_ml = b.children[*block_indices.last().expect("非空已门")].margin_left;
         // R4432：起缘穿透不 conditioned on auto size；blocked 时写 style 真值
@@ -1042,6 +1042,28 @@ fn apply_inner(
             b.margin_left = crate::margin_collapse::collapse_two_margins(own_ml, last_ml);
         } else {
             b.margin_left = own_ml;
+        }
+    }
+    // R4434（R4430/R4432 vlr 镜像，2026-12-05 chrome oracle /tmp/zw-oracle4434/
+    // 三案定谳）：vlr 块流左→右，起缘 = 物理 LEFT（首子 ml，gate border-left，
+    // 不 conditioned on auto size）、迄缘 = 物理 RIGHT（末子 mr，width Auto 门）；
+    // 父须同向 vlr viv。three-level-vlr R58 = 67−first_ml 3−last_mr 6、
+    // r-border-right R67（迄缘 border 阻断 eff_mr 0）逐位。
+    if vlr_pair && !block_indices.is_empty() && parent_wm == &WritingModeValue::VerticalLr && !b.is_absolute {
+        let first_ml = b.children[block_indices[0]].margin_left;
+        let last_mr = b.children[*block_indices.last().expect("非空已门")].margin_right;
+        if b.border_left + b.padding_left <= 0.5 {
+            collapsed_extent -= first_ml;
+            b.margin_left = crate::margin_collapse::collapse_two_margins(own_ml, first_ml);
+            through_first = true;
+        } else {
+            b.margin_left = own_ml;
+        }
+        if width_auto && b.border_right + b.padding_right <= 0.5 {
+            collapsed_extent -= last_mr;
+            b.margin_right = crate::margin_collapse::collapse_two_margins(own_mr, last_mr);
+        } else {
+            b.margin_right = own_mr;
         }
     }
     if vrl_pair {
@@ -1074,7 +1096,14 @@ fn apply_inner(
         // offset[k] = cursor（outer 系左缘，重定位子循环 +ml 回加）。k>0 扣回
         // 物理相邻对 (prev.mr, c.ml) 的求和超出部分，终 cursor = collapsed_extent。
         // three-chain 逐位：offset 0/33/65 → x 3/41/67、extent 78。
-        let mut cursor = 0.0_f32;
+        // R4434：穿透臂 vlr 镜像——首子缘迁出本盒左缘（through_first）时
+        // offset[0] = −first_ml（margin-box 越过本盒左缘，border-box 归 0——
+        // chrome three-level-vlr D1 local 0 定谳）。
+        let mut cursor = if through_first {
+            -b.children[block_indices[0]].margin_left
+        } else {
+            0.0_f32
+        };
         let mut prev_mr = 0.0_f32;
         for (k, &i) in block_indices.iter().enumerate() {
             let c = &b.children[i];
@@ -2440,6 +2469,10 @@ fn orthog_reverse_extent_walk(
 /// (content extent, eff 对)，贡献 border-box = extent + frame，本盒 Σ/折叠/
 /// 分缘迁移/effective 合并全走子 eff 对（单层 raw junk 配对致 p extent
 /// 67/77/70 应 69/75/72）；非竖排（正交 htb）子维持 raw outer 既有行为。
+/// R4434 wm 感知 vlr 分支（chrome /tmp/zw-oracle4434/ 三案定谳）：vlr 块流
+/// 左→右——折叠对 = (prev.eff_mr, next.eff_ml)（R4431 同对）、起缘 = 物理
+/// LEFT（首子 eff_ml，gate border-left）、迄缘 = 物理 RIGHT（末子 eff_mr，
+/// width Auto 门）；vrl 语义严格镜像（three-level-vlr R58/Q58/P67 逐位）。
 fn vrl_through_collapse_parts(ch: &LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) -> Option<(f32, f32, f32)> {
     use zero_css_parser::values::LengthValue;
     let inflow: Vec<&LayoutBox> = ch
@@ -2453,6 +2486,7 @@ fn vrl_through_collapse_parts(ch: &LayoutBox, styles: &HashMap<NodeId, ComputedS
     let sid = ch.node_id?;
     let s = styles.get(&sid)?;
     let width_auto = matches!(s.width, LengthValue::Auto);
+    let vlr = ch.writing_mode == WritingModeValue::VerticalLr;
     // (border-box 宽, eff_mr, eff_ml)：竖排子容器递归穿透，叶/正交子 raw。
     let contrib: Vec<(f32, f32, f32)> = inflow
         .iter()
@@ -2471,8 +2505,14 @@ fn vrl_through_collapse_parts(ch: &LayoutBox, styles: &HashMap<NodeId, ComputedS
         })
         .collect();
     let mut extent: f32 = contrib.iter().map(|t| t.0 + t.1 + t.2).sum();
-    for pair in contrib.windows(2) {
-        extent -= pair[0].2 + pair[1].1 - crate::margin_collapse::collapse_two_margins(pair[0].2, pair[1].1);
+    if vlr {
+        for pair in contrib.windows(2) {
+            extent -= pair[0].1 + pair[1].2 - crate::margin_collapse::collapse_two_margins(pair[0].1, pair[1].2);
+        }
+    } else {
+        for pair in contrib.windows(2) {
+            extent -= pair[0].2 + pair[1].1 - crate::margin_collapse::collapse_two_margins(pair[0].2, pair[1].1);
+        }
     }
     let px = |v: &LengthValue| match v {
         LengthValue::Px(v) => *v as f32,
@@ -2482,13 +2522,26 @@ fn vrl_through_collapse_parts(ch: &LayoutBox, styles: &HashMap<NodeId, ComputedS
     let own_mr = px(&s.margin_right);
     let mut eff_mr = own_mr;
     let mut eff_ml = own_ml;
-    if ch.border_right + ch.padding_right <= 0.5 {
-        extent -= contrib[0].1;
-        eff_mr = crate::margin_collapse::collapse_two_margins(own_mr, contrib[0].1);
-    }
-    if width_auto && ch.border_left + ch.padding_left <= 0.5 {
-        extent -= contrib[contrib.len() - 1].2;
-        eff_ml = crate::margin_collapse::collapse_two_margins(own_ml, contrib[contrib.len() - 1].2);
+    if vlr {
+        // R4434：vlr 起缘 = 物理 LEFT（首子 eff_ml），迄缘 = 物理 RIGHT（末子
+        // eff_mr，width Auto 门）——§8.3.1 分缘律镜像。
+        if ch.border_left + ch.padding_left <= 0.5 {
+            extent -= contrib[0].2;
+            eff_ml = crate::margin_collapse::collapse_two_margins(own_ml, contrib[0].2);
+        }
+        if width_auto && ch.border_right + ch.padding_right <= 0.5 {
+            extent -= contrib[contrib.len() - 1].1;
+            eff_mr = crate::margin_collapse::collapse_two_margins(own_mr, contrib[contrib.len() - 1].1);
+        }
+    } else {
+        if ch.border_right + ch.padding_right <= 0.5 {
+            extent -= contrib[0].1;
+            eff_mr = crate::margin_collapse::collapse_two_margins(own_mr, contrib[0].1);
+        }
+        if width_auto && ch.border_left + ch.padding_left <= 0.5 {
+            extent -= contrib[contrib.len() - 1].2;
+            eff_ml = crate::margin_collapse::collapse_two_margins(own_ml, contrib[contrib.len() - 1].2);
+        }
     }
     if !width_auto {
         let frame = ch.border_left + ch.border_right + ch.padding_left + ch.padding_right;
@@ -2661,6 +2714,12 @@ fn orthog_reverse_extent_child(
                         block_axis -= contrib[j - 1].2 + contrib[j].1
                             - crate::margin_collapse::collapse_two_margins(contrib[j - 1].2, contrib[j].1);
                     }
+                } else if c.writing_mode == WritingModeValue::VerticalLr {
+                    // R4434：vlr 镜像对 (prev.eff_mr, next.eff_ml)（R4431 同对）。
+                    for j in 1..contrib.len() {
+                        block_axis -= contrib[j - 1].1 + contrib[j].2
+                            - crate::margin_collapse::collapse_two_margins(contrib[j - 1].1, contrib[j].2);
+                    }
                 }
                 if block_axis.is_finite() && block_axis > 0.5 {
                     let frame_h = c.border_left + c.border_right + c.padding_left + c.padding_right;
@@ -2694,6 +2753,26 @@ fn orthog_reverse_extent_child(
                             cursor -= cur_mr;
                             ch.x = cursor - box_w;
                             cursor -= box_w + cur_ml;
+                        }
+                    } else if width_changed && c.writing_mode == WritingModeValue::VerticalLr && c.content_width > 0.5 {
+                        // R4434：vlr 镜像 restack——块流左→右，首子 margin-box 左缘 =
+                        // content 左缘 0（border-box x = eff_ml，迁出气泡留盒内——正交
+                        // 域缘不入穿透），相邻 border-box 推进 = box + fold
+                        // (prev.eff_mr, cur.eff_ml)（chrome three-level-vlr Q x3/
+                        // D2 local 38 逐位）。
+                        let mut border = 0.0_f32;
+                        let mut prev_mr = 0.0_f32;
+                        for (k, &i) in inflow.iter().enumerate() {
+                            let (box_w, cur_mr, cur_ml) = contrib[k];
+                            if k == 0 {
+                                border = cur_ml;
+                            } else {
+                                border += crate::margin_collapse::collapse_two_margins(prev_mr, cur_ml);
+                            }
+                            let ch = &mut c.children[i];
+                            ch.x = border;
+                            border += box_w;
+                            prev_mr = cur_mr;
                         }
                     }
                 }
