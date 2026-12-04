@@ -666,3 +666,6 @@ include!("js_dom_bridge_tests/part230_k182_style_decl_pins.rs");
 // 刀183（wptfyi-dom，2026-12-04）：BufferSource [AllowResizable] 边界——
 // allow-resizable 2F 根因面＋Response/Request/encodeInto 门重放常驻钉（面注释见文件头）。
 include!("js_dom_bridge_tests/part231_k183_allow_resizable_pins.rs");
+// 刀184（wptfyi-dom，2026-12-05）：interface prototype object constructor own 遮蔽——
+// constructor-set-receiver 子测②根因面＋原型直设保形/live/delete 重放常驻钉（面注释见文件头）。
+include!("js_dom_bridge_tests/part232_k184_ctor_set_receiver_pins.rs");

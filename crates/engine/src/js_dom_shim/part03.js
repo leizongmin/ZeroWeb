@@ -40392,6 +40392,20 @@ return e;
         // ctor 链中断、用户 ctor 体不执行）。放顶部（先于一切属性分支）——中间分支会先吞掉
         // 该名（R93 通用回落太靠后，赶不上）。
         if (prop === 'constructor') {
+          // k184（wptfyi-dom 2026-12-05）：实例 own expando 遮蔽先答——R3042 set trap
+          // 已把非原始值落 `_expando[key]`（own 数据属性），但本短路此前直走原型链，
+          // own 遮蔽不可达 → `span.constructor = v` 读回仍接口对象。OrdinaryGet own
+          // 优先序（ECMA-262 §10.4.5 [[GetOwnProperty]] → §10.1.8 OrdinaryGet 先 own
+          // 后链）；WPT interface-prototype-constructor-set-receiver 子测②「Prototype
+          // chain [[Set]] creates property on receiver」（WebIDL §3.6.9.3 interface
+          // prototype object：链 [[Set]] 须 CreateDataProperty on receiver，读回 v 且
+          // 原型 constructor 不变）。expando live 面（set/delete 可变）——no-memo
+          // 同本臂既有标记。
+          var _k184ex = _expando[key];
+          if (_k184ex && Object.prototype.hasOwnProperty.call(_k184ex, 'constructor')) {
+            _zwNoMemoMark();
+            return _k184ex['constructor'];
+          }
           var _cChain = _zwR98ProtoMemoFor(sel, handle, key).p;
           var _cGuard = 0;
           while (_cChain && _cGuard < 8) {
