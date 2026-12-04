@@ -1868,6 +1868,52 @@ fn orthog_reverse_extent_child(
                     c.content_height = extent;
                 }
             }
+            // R5467 缺陷 2¹⁵（css-writing-modes-3 §7.1 × CSS2 §10.3.3 块轴 margin-box
+            // Σ，2026-12-05 chrome oracle 分型定谳 /tmp/zw-oracle215/）：同域容器物理
+            // 宽（块轴）无测量臂——单块 ml-only ZW 30 应 40、ma 40 应 50、双块 69 案
+            // junk 直通。真值 = Σ 流内子 margin-box（w+ml+mr；58/69 双块案 Σ 口径）。
+            // vrl 从右缘 restack（R4429 求和口径 :958-960 同式；相邻块轴 margin 折叠
+            // max 未建模——69 案 d1.x 3px 偏＝折叠吸收，同 :951 FIXME 债不新增）；
+            // vlr restack 无 oracle 驱动挂账（宽写回 Σ 与方向无关照写，2¹⁰ extent
+            // 无 wm 门先例）。门 = width Auto + !has_size()（inline-size 只抑行内轴
+            // 不入宽门）；min/max-width Px 钳同口径；kill-switch 同入口门。
+            if matches!(s.width, LengthValue::Auto) && !s.contain.has_size() {
+                let block_axis: f32 = c
+                    .children
+                    .iter()
+                    .filter(|ch| !(ch.is_absolute || ch.is_fixed || !matches!(ch.float, FloatValue::None)))
+                    .map(|ch| ch.width + ch.margin_left + ch.margin_right)
+                    .sum();
+                if block_axis.is_finite() && block_axis > 0.5 {
+                    let frame_h = c.border_left + c.border_right + c.padding_left + c.padding_right;
+                    let (min_w, max_w) = match (&s.min_width, &s.max_width) {
+                        (LengthValue::Px(lo), LengthValue::Px(hi)) => (*lo as f32, *hi as f32),
+                        (LengthValue::Px(lo), _) => (*lo as f32, f32::MAX),
+                        (_, LengthValue::Px(hi)) => (0.0, *hi as f32),
+                        _ => (0.0, f32::MAX),
+                    };
+                    let new_width = (block_axis + frame_h).max(min_w).min(max_w);
+                    let width_changed = (new_width - c.width).abs() > 0.5;
+                    if width_changed {
+                        c.width = new_width;
+                        c.content_width = block_axis;
+                    }
+                    // vrl 块流起始 = content 右缘，restack 到 margin-box 列位（子 y
+                    // 不动——taffy 行内轴位置终局可信，2¹⁰ extent 案同判）。
+                    if width_changed && c.writing_mode == WritingModeValue::VerticalRl && c.content_width > 0.5 {
+                        let mut cursor = c.content_width;
+                        for ch in c
+                            .children
+                            .iter_mut()
+                            .filter(|ch| !(ch.is_absolute || ch.is_fixed || !matches!(ch.float, FloatValue::None)))
+                        {
+                            cursor -= ch.margin_right;
+                            ch.x = cursor - ch.width;
+                            cursor -= ch.width + ch.margin_left;
+                        }
+                    }
+                }
+            }
         }
         return;
     }
