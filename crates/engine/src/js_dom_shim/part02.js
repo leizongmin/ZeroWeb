@@ -4133,15 +4133,15 @@
     // 与 Headers live 语义同型）。
     entries: function () {
       var self = this;
-      return _zwHeadersLiveIter(function () { return self._p; }, function (p) { return [p[0], p[1]]; });
+      return _zwHeadersLiveIter(_zwInterfaceIterProto('URLSearchParams'), function () { return self._p; }, function (p) { return [p[0], p[1]]; });
     },
     keys: function () {
       var self = this;
-      return _zwHeadersLiveIter(function () { return self._p; }, function (p) { return p[0]; });
+      return _zwHeadersLiveIter(_zwInterfaceIterProto('URLSearchParams'), function () { return self._p; }, function (p) { return p[0]; });
     },
     values: function () {
       var self = this;
-      return _zwHeadersLiveIter(function () { return self._p; }, function (p) { return p[1]; });
+      return _zwHeadersLiveIter(_zwInterfaceIterProto('URLSearchParams'), function () { return self._p; }, function (p) { return p[1]; });
     },
     get size() { return this._p.length; }, // net-api M3-S3：size getter（urlsearchparams-size）
     toString: function () {
@@ -4860,15 +4860,15 @@
     },
     entries: function () {
       var self = this;
-      return _zwHeadersLiveIter(function () { return self._zwPairs(); }, function (p) { return [p[0], p[1]]; });
+      return _zwHeadersLiveIter(_zwInterfaceIterProto('Headers'), function () { return self._zwPairs(); }, function (p) { return [p[0], p[1]]; });
     },
     keys: function () {
       var self = this;
-      return _zwHeadersLiveIter(function () { return self._zwPairs(); }, function (p) { return p[0]; });
+      return _zwHeadersLiveIter(_zwInterfaceIterProto('Headers'), function () { return self._zwPairs(); }, function (p) { return p[0]; });
     },
     values: function () {
       var self = this;
-      return _zwHeadersLiveIter(function () { return self._zwPairs(); }, function (p) { return p[1]; });
+      return _zwHeadersLiveIter(_zwInterfaceIterProto('Headers'), function () { return self._zwPairs(); }, function (p) { return p[1]; });
     }
   };
   // 自身可迭代（for (const [k,v] of headers)）：[Symbol.iterator] → entries。
@@ -4876,18 +4876,33 @@
   // checkIteratorProperties——next 可写/可枚举/可配置 + 外层 proto === 迭代器迭代器原型）
   // + **live 语义**（每次 next 基于当前 header list 重算 pairs——header-setcookie
   // 「iterator is correctly updated with set-cookie changes」光标推进面）。
-  var _ZW_HEADERS_ITER_PROTO = (typeof Symbol !== 'undefined')
-    ? Object.create(Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]())))
-    : Object.prototype;
-  if (typeof Symbol !== 'undefined') {
-    Object.defineProperty(_ZW_HEADERS_ITER_PROTO, 'next', {
-      writable: true, enumerable: true, configurable: true,
-      value: function () { return { done: true, value: undefined }; }
-    });
+  // WebIDL iterator prototype object：per-interface 单例原型（URLSearchParams/Headers
+  // 各一），own @@toStringTag "<Interface> Iterator" {w:false,e:false,c:true}——
+  // class-string-iterator-prototype-object 面（原生 toString 经 Get 走原型链读 tag，
+  // null-prototype 实例/原型各自回落内置 Object 标签或保 own tag）。
+  // https://webidl.spec.whatwg.org/#iterator-prototype-object
+  var _ZW_ITER_PROTOS = {};
+  function _zwInterfaceIterProto(iface) {
+    if (Object.prototype.hasOwnProperty.call(_ZW_ITER_PROTOS, iface)) return _ZW_ITER_PROTOS[iface];
+    var proto = (typeof Symbol !== 'undefined')
+      ? Object.create(Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]())))
+      : Object.prototype;
+    if (typeof Symbol !== 'undefined') {
+      Object.defineProperty(proto, 'next', {
+        writable: true, enumerable: true, configurable: true,
+        value: function () { return { done: true, value: undefined }; }
+      });
+      Object.defineProperty(proto, Symbol.toStringTag, {
+        writable: false, enumerable: false, configurable: true,
+        value: iface + ' Iterator'
+      });
+    }
+    _ZW_ITER_PROTOS[iface] = proto;
+    return proto;
   }
-  function _zwHeadersLiveIter(getPairs, pick) {
+  function _zwHeadersLiveIter(proto, getPairs, pick) {
     var pos = 0;
-    var it = Object.create(_ZW_HEADERS_ITER_PROTO);
+    var it = Object.create(proto);
     it.next = function () {
       var pairs = getPairs();
       if (pos >= pairs.length) return { done: true, value: undefined };

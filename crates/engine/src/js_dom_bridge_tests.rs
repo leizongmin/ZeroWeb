@@ -654,3 +654,6 @@ include!("js_dom_bridge_tests/part226_k178_lpo_pins.rs");
 // 刀179（wptfyi-dom，2026-12-04）：es-exceptions 簇 11F 落形——stack accessor/
 // is-error/docEl pre-insert 守卫三站点行为面常驻钉（面注释见文件头）。
 include!("js_dom_bridge_tests/part227_k179_es_exceptions_pins.rs");
+// 刀180（wptfyi-dom，2026-12-04）：WebIDL iterator prototype object 规范形落形——
+// per-interface 原型 @@toStringTag/M2-S2 链/live 语义常驻钉（面注释见文件头）。
+include!("js_dom_bridge_tests/part228_k180_iter_proto_pins.rs");
