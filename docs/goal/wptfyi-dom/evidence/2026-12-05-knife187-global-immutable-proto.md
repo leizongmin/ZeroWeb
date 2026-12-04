@@ -30,9 +30,15 @@ wrapper 内建面三证（name/length/无 own prototype 槽）＋两环门面六
 - k186 批混装 englib 交叉证：4591P/6F＝基线 5＋其 pin 瞬态 1F（我方复跑该 pin ok）；其 b-webidl P 443＝432+1 翻行+10 **我方 probe1/probe2 骑其腿污染**（01:53 时 zz-k187-probe{,2}.html 尚在语料，01:59 删；COORD 已闭合归属，F 集零污染）。
 - 靶页 solo（FILTER=global-immutable-prototype）双子测全 Pass（刀后即时）；探针三页用后即删，批发射时语料零 zz 页。
 
-## 换基复验（推送域）
+## 换基复验（推送域 1a80d7631）
 
-push 前 rebase 并入上游 ab9feb240（fix(layout-engine) 正交竖排 viv 叶容器——layout crate，shim 零相交 k183 结构论证）＋e242c14ac（姊妹席 k186，part02 +21＝**同 shim 拼接体**）：本批混装树内容＝7b858d2f(part02 k186)＋part05(k187) 与推送域 shim/engine 面**逐字节恒等**（layout crate 不触 engine）——批三腿即推送域复验，无需重跑。rebase 后按 blob 对账核实入树字节。
+push 前 rebase（a1cac8f35→1a80d7631）并入上游四刀：ab9feb240（layout-engine crate，零 engine 交集）、e242c14ac（姊妹席 k186，本地 7b858d2f 同 diff 异基，rebase 判已上游自动 drop）、**21d344d32**（html 轨刀175 域：part04 +25/-25 R3042 get/set 门控收尾＋**part05 +11/-2 同文件异 hunk 无冲突合并**＋part38 钉面＋keyboard 页 24F 清零）＋b188aa1db（css k280 perspective-origin：纯 Rust 侧 computed_style 新文件零拼接面）。同拼接体（k182 判例）→ 推送域三腿复验（flock /tmp/k187-legs.lock，发射 02:32:15）：
+
+- webidl **434P/8F**＝F comm 对批腿双向空（REMOVED=0/ADDED=0）。
+- dom **60103P/2F/2T**＝F/T 四象限 comm 零迁移（批锚 T 行锚定 grep 3→2 差为未锚定计数含行内 Timeout 字样，anchored comm 恒等），ΔP−192 恰 Range 双页截断带回摆（k185 +192/k186 −162 同带，已知噪声形）；上游 keyboard 页增益在 html 语料不落 dom 面。
+- englib **4600P/5F**＝五预存红恒等（R138/t54/r41/r2979/wc_m1），+8P＝上游 b188aa1db/21d344d32 自带钉面增量（归因其 commit，非本刀域）。
+
+复验全净，推送域 shim/engine 面验证闭合。
 
 ## census
 
