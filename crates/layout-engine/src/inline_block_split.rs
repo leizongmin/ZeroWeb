@@ -595,6 +595,17 @@ pub(crate) fn compute_block_container_split(
     Some(converted)
 }
 
+/// R4437：竖排容器 contents unbox 扩展开关（进程级单读，R5346 教训——per-node
+/// env::var 违 bench 热路径预算，R5108）。`ZW_CONTENTS_UNBOX_VERT=0` 回 R1043
+/// 保守域：竖排容器下 contents 子不穿透，经 R3848 虚拟盒臂建为**无子匿名叶**
+///（元素子树整体丢弃病理——探针 2026-12-05 p{vrl}>c{contents}(d1..d3) 实证
+/// c w=0 无子、d1..d3 盒树缺席；chrome oracle /tmp/zw-oracle4437/ contents
+/// 透明 C 0×0、D 值与 R4435 案 A 逐位同）。
+pub(crate) fn contents_unbox_vert_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("ZW_CONTENTS_UNBOX_VERT").as_deref() != Ok("0"))
+}
+
 /// R3847：block 流容器对 `display: contents` 子元素的「穿透（unbox）」判定——
 /// tree 侧 `build_subtree`（tree.rs collect_block_flow_items）、IFC 侧
 /// `collect_inline_items`、paint 侧 `has_direct_paintable_text` 三处共用同一谓词，
@@ -603,19 +614,23 @@ pub(crate) fn compute_block_container_split(
 ///
 /// 谓词 = 容器无**非空白直接文本子** 且 非 R109 mixed（inline 含 block 子 / block 容器
 /// 文本+块混排）。R109 mixed 时 inline_block_split 层旧已跳过 contents（提升的块子不在
-/// 拆分序列），穿透反而丢子。限 horizontal-tb（vertical = R1043 域，维持旧行为）。
+/// 拆分序列），穿透反而丢子。R4437 起竖排容器随 [`contents_unbox_vert_enabled`]
+/// 扩展穿透（chrome contents 语义与书写模式无关，css-display-3 §2.3）；扩展前
+/// vertical 域维持 R1043 旧行为。
 pub fn block_flow_contents_unbox_on(
     doc: &Document,
     styles: &HashMap<NodeId, ComputedStyle>,
     container_id: NodeId,
 ) -> bool {
     use zero_style_system::property::types::WritingModeValue;
-    if styles.get(&container_id).is_some_and(|s| {
-        matches!(
-            s.writing_mode,
-            WritingModeValue::VerticalRl | WritingModeValue::VerticalLr
-        )
-    }) {
+    if !contents_unbox_vert_enabled()
+        && styles.get(&container_id).is_some_and(|s| {
+            matches!(
+                s.writing_mode,
+                WritingModeValue::VerticalRl | WritingModeValue::VerticalLr
+            )
+        })
+    {
         return false;
     }
     let has_direct_text_child = doc.child_nodes(container_id).iter().any(|&c| {

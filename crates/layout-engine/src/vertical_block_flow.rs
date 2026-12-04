@@ -166,6 +166,7 @@ pub fn apply_vertical_block_flow(
         column_cb_anchor,
         single_child_viv,
     );
+    normalize_vertical_root_extent(root, styles, icb_width);
     anchor_vrl_root_children(root, styles);
     let vrl_anchor_dx = anchor_vrl_root_box(root, icb_width);
     anchor_slr_root_children(root, icb_height);
@@ -294,6 +295,40 @@ fn anchor_vrl_root_box(root: &mut LayoutBox, icb_width: f32) -> f32 {
     delta
 }
 
+/// R4437：vertical 根盒 extent 归位（auto 宽收缩 → 视口填充）。
+///
+/// 病理（zw-oracle4437 contents-root-vrl 实证）：转置帧 taffy 对根盒 width:auto 按
+/// 子 shrink-to-fit（body display:contents 提升后子 = d1/d2 → w=54；同病理旧域
+/// body 空匿名叶 → w=0）——CSS2 §10.3.3 + css-writing-modes-3 §7.1：根元素 auto
+/// 块轴 extent = ICB 宽。chromium H w=780（20px 滚动条 gutter 后 clientWidth）实证。
+/// 本 pass 把 vertical 根盒（Rl/Lr）width/content_width 归位 icb_width（x=0 填充）；
+/// definite 宽（R4436 同律不钳）与 ≥icb 不动，taffy 已定位根（x>0.5）不干扰。
+/// 归位后 anchor_vrl_root_box delta=0 恒 no-op、anchor_vrl_root_children cursor
+/// 链以真 content 右缘起排（oracle d1 745/d2 721 逐位）。仅根层；
+/// `ZW_VIV_SIZING` 同族 kill-switch（与两根锚 pass 同门）。
+fn normalize_vertical_root_extent(root: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>, icb_width: f32) {
+    if std::env::var("ZW_VIV_SIZING").as_deref() == Ok("0") {
+        return;
+    }
+    if !matches!(
+        root.writing_mode,
+        WritingModeValue::VerticalRl | WritingModeValue::VerticalLr
+    ) {
+        return;
+    }
+    let width_auto = root
+        .node_id
+        .and_then(|id| styles.get(&id))
+        .is_some_and(|s| matches!(s.width, LengthValue::Auto));
+    if !width_auto || icb_width - root.width <= 0.5 || root.x > 0.5 {
+        return;
+    }
+    let frame = root.width - root.content_width;
+    root.x = 0.0;
+    root.width = icb_width;
+    root.content_width = icb_width - frame;
+}
+
 /// R5455：vrl 根锚定右移量对**视口-CB** abspos 盒的等量回退。
 ///
 /// 病理（background-position-vrl-018/020/022 @12.50% 实证）：taffy 以**静态父**作
@@ -406,15 +441,26 @@ fn anchor_vrl_root_children(root: &mut LayoutBox, styles: &HashMap<NodeId, Compu
         return;
     }
     // 组右缘起排：child.x = cursor − mr − w（cursor 自容器 content 右缘递减）。
+    // R4437：相邻 block 子折叠对补偿（R4429 vrl 对 (prev.ml, next.mr) 根层同律，
+    // CSS2 §8.3.1——求和口径超出折叠值部分回填 cursor；ZW_VRL_PAIR=0 回 raw Σ
+    // 链，与 apply_inner/2¹⁵ 折叠族同 kill-switch）。chrome oracle
+    // /tmp/zw-oracle4437/ contents-root-vrl（body display:contents 提升后根链
+    // 多子）：d1.x = 780−5−30 = 745、d2.x 721（gap 4 = fold(ml3, mr4)）逐位。
+    let pair_fold_on = std::env::var("ZW_VRL_PAIR").as_deref() != Ok("0");
     let mut cursor = root.content_width;
-    for &i in &block_children {
+    let mut prev_ml = 0.0_f32;
+    for (k, &i) in block_children.iter().enumerate() {
         let (w, ml, mr) = {
             let c = &root.children[i];
             (c.width, c.margin_left, c.margin_right)
         };
+        if k > 0 && pair_fold_on {
+            cursor += prev_ml + mr - crate::margin_collapse::collapse_two_margins(prev_ml, mr);
+        }
         cursor -= mr;
         root.children[i].x = (cursor - w).max(0.0);
         cursor -= w + ml;
+        prev_ml = ml;
     }
 }
 
@@ -955,7 +1001,8 @@ fn apply_inner(
     // [`collapse_two_margins`]——旧求和口径对异号对恰等，双正/双负残留）。边
     // margin（首子 mr、末子 ml）不入对（chrome 69 案 5/30/6/20/8 逐位）；viv 与
     // orthog 同律（viv-twin 69/34/8 恒等）。vlr 镜像对已随 R4431 收口（见下）；
-    // root 层链同债（多子 html 域）。
+    // root 层链同债已随 R4437 收口（anchor_vrl_root_children 折叠补偿，根链
+    // 多子域 = body display:contents 提升后）。
     let vrl_pair = std::env::var("ZW_VRL_PAIR").as_deref() != Ok("0") && b.writing_mode == WritingModeValue::VerticalRl;
     // R4431（R4429 镜像，vlr 块流折叠，2026-12-05 chrome oracle
     // /tmp/zw-oracle4431/ 五案定谳）：vlr 块流方向左→右，物理相邻对 =
