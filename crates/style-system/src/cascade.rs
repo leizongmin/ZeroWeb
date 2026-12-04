@@ -1369,6 +1369,18 @@ fn is_cascade_value_valid(property: &str, value: &str, quirks: bool, dummy: &mut
     if zero_css_parser::values::has_attr_call(value) {
         return zero_css_parser::values::attr_calls_valid(value);
     }
+    // CSS Values 5 §ident：ident() 替换函数形——外壳文法（全值形
+    // `ident( <declaration-value> )`：平衡定位 + 顶层逗号/块禁）valid →
+    // 延迟 compute 期求值后裁决（resolve_var 站 ident 替换 → apply oracle
+    // 消费，同 attr()/inherit() 提前放行口径）；实参位文法
+    //（<ident-arg>+，`ident(5px)`）compute 期裁决（求值失败 → IACVT unset
+    //——ident-function-substitution「not <ident-arg>+」unset 钉面）。部分值
+    // 形（`10px ident(...)`）不落本门（ident_call_outer_args 全值形限定）
+    // → 下方 apply oracle 既有拒收（FIXME(k279+): 部分形语料空，扩面挂账）。
+    // <https://drafts.csswg.org/css-values-5/#ident>
+    if let Some(inner) = crate::property::ident::ident_call_outer_args(value) {
+        return crate::property::ident::ident_declaration_value_valid(inner);
+    }
     // CSS Values 5 §if-notation：if() 替换函数形——k273 窄门：仅当值内出现
     // revert 族关键字（revert/revert-layer/revert-rule）时级联放行（4.76 站
     // 求值、产物交 4.77 站按消费声明重选，[`kw_subst_cutoff_select`] 候选探测

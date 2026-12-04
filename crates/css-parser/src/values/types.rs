@@ -2669,6 +2669,18 @@ pub fn is_math_function_value(value: &str) -> bool {
     NAMES.iter().any(|n| math_function_inner(value, n).is_some())
 }
 
+/// 值是否为**裸** tree-counting 函数形（整值恰为 `sibling-index()`/
+/// `sibling-count()`——css-values-5 §tree-counting：tree-counting 函数是
+/// math function 家族成员，parse_math_function 裸函数分支已收解析，但
+/// [`is_math_function_value`] 23 名单不含二者；本谓词供 <integer> 槽
+/// eval 门（style-system eval_int_math_value）窄桥该缺口——calc 包裹形
+/// 由既有 NAMES calc 臂覆盖，不落本谓词。
+/// <https://drafts.csswg.org/css-values-5/#tree-counting>
+pub fn is_bare_tree_counting_value(value: &str) -> bool {
+    let value = value.trim();
+    math_function_inner(value, "sibling-index").is_some() || math_function_inner(value, "sibling-count").is_some()
+}
+
 fn math_function_inner<'a>(value: &'a str, name: &str) -> Option<&'a str> {
     // https://drafts.csswg.org/css-values-4/#calc-notation
     let value = value.trim();

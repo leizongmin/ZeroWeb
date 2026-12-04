@@ -406,7 +406,15 @@ pub(crate) const SCOPE_IACVT: &str = "\u{0}zw-iacvt\u{0}";
 ///（无指数膨胀）。driving: WPT variable-declaration-48/49（var() 环致 6GB OOM）。
 pub fn resolve_var(value: &str, custom_properties: &HashMap<String, String>) -> String {
     let mut visiting = Vec::new();
-    resolve_var_recursive(value, custom_properties, &mut visiting).unwrap_or_else(|| value.to_string())
+    resolve_var_recursive(value, custom_properties, &mut visiting)
+        // k279：ident() 替换站（css-values-5 §ident，arbitrary substitution
+        // function）——var 求值产物（含被引 custom 属性原文 splice）与无 var
+        // 的直写值统一过 ident 求值；实参非 `<ident-arg>+` → None＝IACVT，
+        // 本入口容错语义维持原值透传（apply 对 raw 形拒收＝unset 同观测；
+        // gCS 读面走 [`resolve_var_checked`] None→''）。
+        // <https://drafts.csswg.org/css-values-5/#ident>
+        .and_then(|resolved| crate::property::ident::substitute_ident_calls(&resolved, None, None))
+        .unwrap_or_else(|| value.to_string())
 }
 
 /// [`resolve_var`] 的 Option 变体（DF-2，R5114 返修）：环引用或未定义且无 fallback 时
@@ -416,6 +424,11 @@ pub fn resolve_var(value: &str, custom_properties: &HashMap<String, String>) -> 
 pub fn resolve_var_checked(value: &str, custom_properties: &HashMap<String, String>) -> Option<String> {
     let mut visiting = Vec::new();
     resolve_var_recursive(value, custom_properties, &mut visiting)
+        // k279：ident() 替换站（同 [`resolve_var`] 注）——checked 语义下
+        // ident 求值失败同为 None（guaranteed-invalid；gCS 序列化面映射
+        // 空串，ident-function-substitution `ident(5px)`→'' 钉面）。
+        // <https://drafts.csswg.org/css-values-5/#ident>
+        .and_then(|resolved| crate::property::ident::substitute_ident_calls(&resolved, None, None))
 }
 
 /// if() 站条件操作数读取归因（k111，css-values-5 §if-notation 六规则）：
@@ -679,6 +692,13 @@ fn substitute_var_name_argument(
     // {} 包裹形剥壳（非整块形原样——混合花括号名交名解析判 invalid）。
     let material = crate::custom_function::unwrap_block_arg(trimmed);
     let substituted = resolve_var_recursive_at(&material, custom_properties, visiting, cycle_hit)?;
+    // k279：ident() 产物名位（css-values-5 §ident——「ident() 产物可作 var()
+    // 名字实参」，`var(ident("--" attr(...)))`／`var(ident("--myprop" calc(...)))`
+    // 形）：名字实参 var 代入后过 ident 替换再按名字解析。求值失败（非
+    // <ident-arg>+）→ None＝名字 guaranteed-invalid → 调用方走 fallback
+    // 既有语义。
+    // <https://drafts.csswg.org/css-values-5/#ident>
+    let substituted = crate::property::ident::substitute_ident_calls(&substituted, None, None)?;
     let candidate = substituted.trim();
     if is_custom_property_name(candidate) {
         Some(candidate.to_string())

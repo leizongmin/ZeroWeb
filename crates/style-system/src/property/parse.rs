@@ -1252,7 +1252,14 @@ pub(crate) fn eval_int_math_value(
     // math-function 识别门（calc-rounds-to-integer 语料）：§10.5 整数槽取整
     // 只适用数学函数形；裸字面（`10.1`/`1e1`）须走严格 <integer> 文法
     //（css-values-4 §5.2 <integer> 无指数/分数形），不得借 eval 臂取整复活。
-    if !values::is_math_function_value(value) {
+    // 裸 tree-counting 函数（`sibling-index()`/`sibling-count()`，css-values-5
+    // §tree-counting——math function 家族成员）与 §11.3 裸数学函数同口径进
+    // <integer> 槽求值：parse_math_function 裸函数分支已收解析（TreeCounting
+    // 叶型别 <number> 过 calc_expr_is_number），is_math_function_value 23 名单
+    // 不含二者——ident() <integer> 实参位裸形（ident-function-substitution
+    // `ident("vtl-" sibling-index())`）此前整槽 fail-closed 拒。
+    // <https://drafts.csswg.org/css-values-5/#tree-counting>
+    if !values::is_math_function_value(value) && !values::is_bare_tree_counting_value(value) {
         return None;
     }
     let expr = values::parse_math_function(value).or_else(|| values::parse_time_calc(value))?;
