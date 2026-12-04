@@ -23602,6 +23602,38 @@
     try { ctl.click(); } catch (_eFwd4004) {} finally { globalThis.__zwLblClickInProgress = false; }
   }
 
+  // 刀176（wptfyi-html disabled-elements，whatwg/html#5886 tentative）：disabled
+  // 表控件「站」判定＝propagate 页 shouldNotBubble 的 isFormControl 权威镜像：
+  // 自身 disabled 属性 + {BUTTON,INPUT,SELECT,TEXTAREA} + formAssociated CE
+  //（customElements registry 查询——语料 my-control 形）。**FIELDSET/OPTION
+  // 豁免**（fieldset-event-propagation「should not block click events from
+  // click()」钉 fieldset.click() 照派；propagate 页 isFormControl(fieldset)=false
+  // 同证——初版 strict 扩展集按 spec「listed element」推 FIELDSET/OPTION 入集，
+  // 定向腿 fieldset click() 案钉面否决后撤）。FIXME(#5886)：fieldset 禁继
+  //（disabled fieldset 内表控件的继承站）与 first legend 子豁免未实现——语料
+  // cases 无此形态，无钉面。
+  function _zwUaDisabledStation(sel, handle) {
+    var _k176tag = '';
+    try {
+      _k176tag = String((_realTag ? _realTag(sel, handle) : '') || '').split(':').pop().toUpperCase();
+    } catch (_eK176t) { return false; }
+    if (!_k176tag) return false;
+    var _k176dis = false;
+    try {
+      _k176dis = handle ? __zw_has_attr_handle(handle, 'disabled') === '1'
+        : (sel ? __zw_has_attr(sel, 'disabled') === '1' : false);
+    } catch (_eK176d) { return false; }
+    if (!_k176dis) return false;
+    if (_k176tag === 'BUTTON' || _k176tag === 'INPUT' || _k176tag === 'SELECT' || _k176tag === 'TEXTAREA') return true;
+    try {
+      if (globalThis.customElements && typeof globalThis.customElements.get === 'function') {
+        var _k176ctor = globalThis.customElements.get(_k176tag.toLowerCase());
+        if (_k176ctor && _k176ctor.formAssociated === true) return true;
+      }
+    } catch (_eK176f) {}
+    return false;
+  }
+
   function _dispatchWithBubble(targetKey, targetSel, targetHandle, event, targetSlot, receiverProxy, asyncDrain) {
     // d56r：跨族合并的 per-dispatch 去重印记复位——同一 event 对象重复 dispatchEvent
     // 须重新计次（spec 每次派发独立 invoke）。
@@ -23678,6 +23710,33 @@
     // InvalidStateError（WPT EventTarget-dispatchEvent "If the event's dispatch flag
     // is set"）。嵌套安全计数（listener 内派发其他 event 合法；finally 复位）。
     event._zwDispatching = (event._zwDispatching || 0) + 1;
+
+    // 刀176 臂①（whatwg/html#5886 tentative）trusted compat 事件抑制：UA 通道
+    // 刀176 臂①（whatwg/html#5886 tentative）trusted compat 事件抑制：UA 通道
+    //（宿主 script_dispatch 派发——`_zwUaDispatch` 印记）的 mousedown/mouseup/
+    // click/dblclick 目标为 disabled 表控件站时**全吞**（真实浏览器连 doc/win
+    // capture 都不进；auxclick 不入集——additional 页 shouldReceiveEvents =
+    // pointer 族 || auxclick 钉面；pointer 族/move 不受限；页面 dispatchEvent
+    // 无印记不受限——Event-dispatch-click「disabled checkbox should fire
+    // onclick」untrusted 全跑钉面）。el.click() API（`_zwSyntheticClick`）同面
+    // 早退（同一 station 集——Event-dispatch-click part 1/part 2 钉面：checked
+    // 不翻无 activation；R108 的 checkbox/radio 臂因本臂前置对 disabled 面不可
+    // 达，保留为防御）。
+    var _k176Ty = event && event.type;
+    var _k176Ua = event && event._zwUaDispatch === true;
+    var _k176Api = event && event._zwSyntheticClick === true;
+    if ((_k176Ua && (_k176Ty === 'mousedown' || _k176Ty === 'mouseup'
+          || _k176Ty === 'click' || _k176Ty === 'dblclick'))
+        || (_k176Api && _k176Ty === 'click')) {
+      var _k176Station = false;
+      try {
+        _k176Station = _zwUaDisabledStation(targetSel, targetHandle);
+      } catch (_eK176s) {}
+      if (_k176Station) {
+        event._zwDispatching = Math.max(0, (event._zwDispatching || 1) - 1);
+        return !event._defaultPrevented;
+      }
+    }
 
     // js-dom M4 R108：合成 click 的 pre-click activation（spec legacy-pre-activation——
     // 在任何 listener 之前执行；仅 MouseEvent 类 click，`new Event('click')` 不触发——
@@ -24055,6 +24114,30 @@
     // target 是 document/window 时，元素链（targetSel='html' 的祖先链）不应派发——document.dispatchEvent
     // 的 path 不含 html 元素站。用空元素链实现。
     var elemChain = (isDocTarget || isWinTarget) ? [] : chain;
+
+    // 刀176 臂②（whatwg/html#5886 tentative）：UA 通道 compat 族链截断——链上
+    // 首个 disabled 表控件站之前剪断（capture/bubble/composedPath 三面同步：
+    // cpPath 构建循环同用 elemChain；doc/win 虚站一并跳过——事件不达 root，
+    // propagate 页 getExpectedComposedPath 截断形不含 Window）。target 站全吞
+    // 已在臂①处理（target 不在 elemChain——链是祖先）；pointer 族/auxclick 不截；
+    // FIELDSET 不设站（豁免）——trusted click 穿 disabled fieldset 正常冒泡。
+    var _k176CutHit = false;
+    if (event && event._zwUaDispatch === true
+        && (event.type === 'mousedown' || event.type === 'mouseup'
+          || event.type === 'click' || event.type === 'dblclick')
+        && elemChain.length > 0) {
+      for (var _k176ci = 0; _k176ci < elemChain.length; _k176ci++) {
+        var _k176ce = _r114Entry(elemChain[_k176ci]);
+        var _k176cs = false;
+        try { _k176cs = _zwUaDisabledStation(_k176ce.sel, _k176ce.handle); } catch (_eK176c) {}
+        if (_k176cs) {
+          elemChain = elemChain.slice(0, _k176ci);
+          _k176CutHit = true;
+          break;
+        }
+      }
+      if (_k176CutHit) { passDoc = false; passWin = false; }
+    }
 
     // composedPath（R3244，DOM §4.3）：dispatch 期事件路径 = [target, ...祖先链, (document, window 若连入文档)]。
     // 祖先链经 _wrapSelector 转 proxy；连入文档（target 在 html 子树，__zw_contains 判）→ 追加 document + window

@@ -210,7 +210,14 @@ impl WebView {
             return Ok(WebViewUserActionResult::noop(ActionNoopReason::MissingTarget));
         };
         let html = self.cached_html.clone();
-        if zero_engine::is_effectively_disabled(&html, &selector) {
+        // 刀176（whatwg/html#5886 tentative）：Activate 对 disabled 目标**落穿**
+        // （宿主照常派发全序指针事件——pointer/mouse/click，compat 抑制由 shim
+        // UA 通道门承接：target 站全吞＋后裔链截断；真实浏览器对 disabled 控件
+        // 仍派 pointer 族，propagate 页 expectedEvents 钉面）；默认动作探测在
+        // state 臂强制 Generic（checked 翻转/导航/summary 副作用全不适用）。
+        // 非 Activate 动作（focus/键入等）保持 noop。
+        let disabled_target = zero_engine::is_effectively_disabled(&html, &selector);
+        if disabled_target && !matches!(request.action, HtmlUserAction::Activate) {
             return Ok(WebViewUserActionResult::noop(ActionNoopReason::DisabledTarget));
         }
         // R4008（html-semantics M2 切片 19）：label 本体激活的宿主转发探测。spec
@@ -405,6 +412,13 @@ impl WebView {
                 }
                 ActionTargetState::Text(state)
             }
+            // 刀176（whatwg/html#5886 tentative）：disabled 目标的激活——state 强制
+            // Generic（纯事件 plan：pointer 序＋click，无 prepare/rollback/commit/
+            // effects/followup）。Checkbox 翻转、Radio/Option/Summary/Navigate 副作用
+            // 探测全部不适用（真实浏览器 disabled 控件无激活行为；checkbox 页
+            // 「checked 不翻」＋implicit-submission「disabled submit button 无动作」
+            // 钉面——submit/Enter 通道另有 disabled 探测臂不经此处）。
+            HtmlUserAction::Activate if disabled_target => ActionTargetState::Generic,
             HtmlUserAction::Activate if zero_engine::is_checkbox(&html, &selector) => ActionTargetState::Checkbox {
                 checked: zero_engine::has_attribute(&html, &selector, "checked"),
             },
