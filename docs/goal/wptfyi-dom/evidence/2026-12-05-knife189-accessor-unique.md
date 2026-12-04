@@ -36,3 +36,12 @@ WPT `webidl/ecmascript-binding/attributes-accessors-unique-function-objects.html
 ## 推送域注记
 
 k190 席（k187/k188 作者）已认领 window-named-properties 1F（整页行 solo 定谳＝拼接体单行栈 TypeError，解剖在飞）；残池余 djcr 2F（iframe realm 基建）＋lpo/DefineOwnProperty 2F（k178 V8 Proxy 不变量天花板）＋window-named-properties 1F（k190 在飞）。part237 文件号已被本刀占用，k190 钉面应取 part238（已落碰撞警告 /tmp/K189-WRITER-NOTICE.txt）。
+
+## 换基复验补段（推送域 cdd47324a，04:06 复验批）
+
+推送时发现上游增量 d68984618（wptfyi-html 流刀176 #5886 disabled 站，part03 +83 行同拼接体异 hunk）落在我批判读基（f3b97d57c＋k190 runner 前身）与推送域之间——按 k185/k187 判例跑三腿复验（HEAD cdd47324a，bin 21632230，锁 /tmp/k189rv-legs.lock）：
+
+- **webidl（真域，zz-k190 探针已清零）**：443P/11F/0T。对 k189 批真域 comm＝REMOVED=1（window-named-properties 整页行）＋ADDED=7（该页 [[Delete]]/[[GetOwnProperty]]/[[Get]]×2/[[OwnPropertyKeys]]/[[Set]]×2 七子测真面解锁）＝**恰 k190 runner 刀交付注记「真面 7P/7F 十四行解锁」逐字互证，非回归非我域**；attributes-accessors-unique 行保持 P（本刀面在推送域稳定）。
+- **englib**：4608P/5F＝+6 测试来自上游 R5467 流 engine 增量（paint r5467_viv_leaf_paint_glyphs +88 行等），红集恰五预存（r138/t54/r41/r2979/wc_m1），part237 钉绿。
+- **dom**：60190P/3F/4T。**跨流 REG 发现**：ADDED F×2＝disabled 双页（刀176 域）——event-disabled-dynamic 整页 F 行+T 行、Event-dispatch-on-disabled-elements「Real clicks must not dispatch」子测 F；**solo 双页仲裁双确定性**（solo1 挂死 EXIT=2／solo2 8P/1F）＝非 wobble。归因分辨＝bin 基底对照：k189-b 批 bin 6723f5d6 已含 k190 runner 守卫而双页当时全过→同 runner 异 shim→**REG 源＝d68984618 shim station 非 k190 runner**。已落跨流发现通知 /tmp/K176-DOM-REG-FINDING.txt（刀176 对 dom 语料面在其验证窗外）。余漂移＝Range 双页截断带（dataChange 748→669 等）同前。本刀自面零机制交集不受扰。
+- dom 语料锚注记：推送域起 dom 锚含 +2F/+1T 刀176 足迹，后续轮次勿误归因本流刀面。
