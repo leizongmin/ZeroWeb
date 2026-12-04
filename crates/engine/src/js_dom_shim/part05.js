@@ -15304,7 +15304,35 @@
       if (arguments.length < 1) {
         throw new TypeError('setLineDash: 1 argument required, but only 0 present');
       }
-      var s = (segs && segs.length != null) ? Array.prototype.join.call(segs, ',') : String(segs);
+      // 刀162b：WebIDL sequence<unrestricted double> 转换补 @@iterator 协议（spec
+      // #es-sequence：GetMethod(V, @@iterator) 恰取一次，callable → 逐 next 收集
+      // until done；sequence-conversion.html generator/覆盖迭代器三案）。逐值直接拼串
+      // 不经中间 JS 数组——holey-array 案 Array.prototype['1'] getter 毒化窗口内对
+      // 新数组 push 走 [[Set]] 原型链（getter 无 setter 严格模式 TypeError），Chrome
+      // 绑定层用 C++ 内部收集等价规避。
+      // https://webidl.spec.whatwg.org/#es-sequence
+      var s = '';
+      if (segs && typeof segs === 'object') {
+        var it = segs[Symbol.iterator];
+        if (typeof it === 'function') {
+          var iter = it.call(segs);
+          var step;
+          var first = true;
+          while ((step = iter.next()) && !step.done) {
+            if (!first) s += ',';
+            s += String(+step.value);
+            first = false;
+          }
+        } else if (segs.length != null) {
+          // FIXME(spec): 纯 array-like 非 Array 且无索引 getter 按规范应 TypeError，
+          // 保守保留既有 array-like 接受面（canvas 语料无该形）。
+          s = Array.prototype.join.call(segs, ',');
+        } else {
+          throw new TypeError('setLineDash: argument could not be converted to a sequence');
+        }
+      } else {
+        throw new TypeError('setLineDash: argument could not be converted to a sequence');
+      }
       __zw_canvas_op(h, 'setLineDash', s);
     };
     // R3305：getLineDash 返展开后偶长数组（spec：奇长输入被复制拼成偶长）。从 host 读（权威，

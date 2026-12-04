@@ -506,6 +506,63 @@ fn test_canvas_dash_image_smoothing_r3305() {
 }
 
 #[test]
+fn test_canvas_setlinedash_sequence_k162b() {
+    // 刀162b：WebIDL sequence<unrestricted double> 转换补 @@iterator 协议（spec #es-sequence）——
+    // sequence-conversion.html generator/覆盖迭代器案。断言：① generator 实参按迭代收集 [4,5]；
+    // ② 数组 own @@iterator 覆盖优先且 GetMethod 恰取一次（callCount=1，值 [6,7] 非 [1,2]）；
+    // ③ 非对象实参 TypeError（spec Type(V) 非 Object 即抛）。
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
+        "<html><body><canvas id='cv' width='100' height='50'></canvas></body></html>".to_string(),
+    ));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
+    let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+
+    sandbox
+        .execute(
+            "var ctx = document.getElementById('cv').getContext('2d');\
+             function* gf() { yield 4; yield 5; }\
+             ctx.setLineDash(gf());\
+             globalThis.__genDash = JSON.stringify(ctx.getLineDash());\
+             var cc = 0;\
+             function* gf2() { yield 6; yield 7; }\
+             var arr = [1, 2];\
+             Object.defineProperty(arr, Symbol.iterator, { get: function () { ++cc; return gf2; } });\
+             ctx.setLineDash(arr);\
+             globalThis.__arrDash = JSON.stringify(ctx.getLineDash());\
+             globalThis.__arrCc = cc;\
+             var threw = 0; try { ctx.setLineDash(5); } catch (e) { threw = 1; }\
+             globalThis.__primThrow = threw;\
+             try {\
+               Object.defineProperty(Array.prototype, '1', { configurable: true, enumerable: true, get: function () { return 14; } });\
+               var holey = [13, , 15, 16];\
+               ctx.setLineDash(holey);\
+               globalThis.__holeyDash = JSON.stringify(ctx.getLineDash());\
+             } catch (e) { globalThis.__holeyErr = String(e); }",
+        )
+        .unwrap();
+    assert_eq!(sandbox.execute("globalThis.__genDash").unwrap().value, "[4,5]", "generator 实参按 @@iterator 收集 [4,5]");
+    assert_eq!(sandbox.execute("globalThis.__arrDash").unwrap().value, "[6,7]", "数组覆盖 @@iterator 优先（值 [6,7] 非 [1,2]）");
+    assert_eq!(sandbox.execute("globalThis.__arrCc").unwrap().value, "1", "GetMethod 恰取一次");
+    assert_eq!(sandbox.execute("globalThis.__primThrow").unwrap().value, "1", "非对象实参 TypeError");
+    let holey = sandbox
+        .execute("globalThis.__holeyDash || globalThis.__holeyErr")
+        .unwrap()
+        .value;
+    assert_eq!(holey, "[13,14,15,16]", "holey 数组原型 accessor 回退");
+}
+
+#[test]
 fn test_canvas_path2d_r3306() {
     // R3306：Path2D（spec CanvasPath）——`new Path2D()` 可复用路径对象 + `ctx.fill(path)`/stroke(path)/clip(path)
     // 参数形式。此前 Path2D JS 构造器全缺，ctx.fill/stroke/clip 仅无参当前路径形式 → 路径库（chart.js/D3/SVG）

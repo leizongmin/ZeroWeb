@@ -4051,6 +4051,9 @@
     if (typeof init === 'string') {
       this._p = _zw_usp_parse(init);
     } else if (typeof init === 'object') {
+      // 刀162b：@@iterator 恰取一次（spec #es-sequence GetMethod 单次语义——
+      // sequence-conversion.html callCount 断言；数组路径不用 it，纯对象 record/序列分派共用）。
+      var it = init[Symbol.iterator];
       if (Array.isArray(init)) {
         // net-api M3-S3：sequence 形态（sequence<sequence<StringValue>>）——数组优先于
         // forEach（Array.forEach 的 (val, index) 形态会把数组当 record 序列化成索引键）；
@@ -4061,6 +4064,19 @@
             throw new TypeError('URLSearchParams init sequence item must have exactly 2 elements');
           }
           this._p.push([String(pair[0]), String(pair[1])]);
+        }
+      } else if (typeof it === 'function') {
+        // 刀162b：非数组可迭代对象＝sequence 形态（WebIDL 重载解析：callable @@iterator
+        // 先于 record 匹配——逐 next 收集二元组，非二元组 → TypeError）。
+        // https://webidl.spec.whatwg.org/#es-sequence
+        var iter = it.call(init);
+        var step;
+        while ((step = iter.next()) && !step.done) {
+          var pair2 = step.value;
+          if (!pair2 || !pair2.length || pair2.length !== 2) {
+            throw new TypeError('URLSearchParams init sequence item must have exactly 2 elements');
+          }
+          this._p.push([String(pair2[0]), String(pair2[1])]);
         }
       } else if (typeof init.forEach === 'function') {
         var self = this;

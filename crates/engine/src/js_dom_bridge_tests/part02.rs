@@ -1172,6 +1172,57 @@ fn test_url_search_params_r2772() {
 }
 
 #[test]
+fn test_url_search_params_sequence_iterable_k162b() {
+    // 刀162b：非数组可迭代对象＝sequence 形态（WebIDL 重载解析：callable @@iterator 先于
+    // record 匹配，spec #es-sequence）——sequence-conversion.html「object with overridden
+    // Symbol.iterator」案。断言：① 对象覆盖 @@iterator（getter 恰取一次）→ 逐 next 收集
+    // 二元组；② 非二元组项 → TypeError；③ 纯对象字面量 record 形不变。
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+
+    // 可迭代对象（覆盖 @@iterator）→ 二元组收集；getter 恰取一次。
+    sandbox
+        .execute(
+            "var cc = 0;\
+             function* gf() { yield ['foo', 'bar']; yield ['baz', 'quux']; }\
+             var obj = {};\
+             Object.defineProperty(obj, Symbol.iterator, { get: function () { ++cc; return gf; } });\
+             var sp = new URLSearchParams(obj);\
+             globalThis.__uspGet1 = String(sp.get('foo'));\
+             globalThis.__uspGet2 = String(sp.get('baz'));\
+             globalThis.__uspCc = cc;",
+        )
+        .unwrap();
+    assert_eq!(sandbox.execute("globalThis.__uspGet1").unwrap().value, "bar", "可迭代对象二元组 [foo,bar] 收集");
+    assert_eq!(sandbox.execute("globalThis.__uspGet2").unwrap().value, "quux", "二元组 [baz,quux] 收集");
+    assert_eq!(sandbox.execute("globalThis.__uspCc").unwrap().value, "1", "GetMethod 恰取一次");
+    // 非二元组项 → TypeError。
+    sandbox
+        .execute(
+            "function* gf3() { yield 'not-a-pair'; }\
+             var obj2 = { };\
+             Object.defineProperty(obj2, Symbol.iterator, { get: function () { return gf3; } });\
+             globalThis.__uspThrow = 0;\
+             try { new URLSearchParams(obj2); } catch (e) { globalThis.__uspThrow = 1; }",
+        )
+        .unwrap();
+    assert_eq!(sandbox.execute("globalThis.__uspThrow").unwrap().value, "1", "非二元组项 TypeError");
+    // 纯对象字面量（无 @@iterator）record 形不变。
+    assert_eq!(
+        sandbox
+            .execute("new URLSearchParams({ x: '1', y: '2' }).toString()")
+            .unwrap()
+            .value,
+        "x=1&y=2"
+    );
+}
+
+#[test]
 fn test_structured_clone_r2773() {
     // R2773：structuredClone（深拷贝，postMessage/React state 高频）。递归 + 循环引用（WeakMap）。
     use zero_script_sandbox::{Sandbox, V8Sandbox};
