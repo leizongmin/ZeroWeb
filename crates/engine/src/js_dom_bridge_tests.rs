@@ -651,3 +651,6 @@ include!("js_dom_bridge_tests/part225_k177_document_all_pins.rs");
 // 刀178（wptfyi-dom，2026-12-04）：legacy-platform-object 四内方法簇 14F 落形——
 // Set/DefineOwnProperty/GetOwnProperty/OwnPropertyKeys 六站点行为面常驻钉（面注释见文件头）。
 include!("js_dom_bridge_tests/part226_k178_lpo_pins.rs");
+// 刀179（wptfyi-dom，2026-12-04）：es-exceptions 簇 11F 落形——stack accessor/
+// is-error/docEl pre-insert 守卫三站点行为面常驻钉（面注释见文件头）。
+include!("js_dom_bridge_tests/part227_k179_es_exceptions_pins.rs");

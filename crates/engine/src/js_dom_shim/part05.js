@@ -3149,6 +3149,15 @@
             for (var _k30fi = 0; _k30fi < _k30fc.length; _k30fi++) this.appendChild(_k30fc[_k30fi]);
             return c;
           }
+          // 刀179（wptfyi-dom es-exceptions）：pre-insert 校验——Document 子 →
+          // HierarchyRequestError（part03 docEl 同款；WPT exceptions.html "In
+          // iframe:" 消费面——about:blank 无根 markup 走本 synthetic docEl）。旧缺
+          // 守卫直接 reparent——doc 入 childNodes 后下方 adoptAll330 走查沿
+          // doc↔docEl childNodes 环无限递归 → RangeError 栈炸（探针栈直证）。
+          // https://dom.spec.whatwg.org/#concept-node-pre-insert
+          if (c.nodeType === 9) {
+            throw _zwDomException('Nodes of type 9 cannot be inserted.', 'HierarchyRequestError');
+          }
           if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_e177r) {} }
           _r177syntheticHtml.childNodes.push(c); _zwK91Set(c, 'parentNode',  _r177syntheticHtml);
           // s10k30 刀㉚（wptfyi-dom）：CE 连接派发先于 adopt 传播——spec
@@ -7740,7 +7749,22 @@
           return arg === undefined ? globalThis.Object() : globalThis.Object(arg);
         }
         BoundObject.prototype = globalThis.Object.prototype;
-        BoundObject.keys = globalThis.Object.keys;
+        // 刀179（wptfyi-dom es-exceptions）：R187 旧只转发 keys 一静态——iframe 语料
+        // exceptions.html "In iframe:" 消费 Object.getPrototypeOf → undefined 假面
+        //（探针 gPO=undefined 实证）。全静态逐键 desc 复制（{w,e,c} 保真；
+        // prototype/length/name 除外——prototype 上一行自挂、length/name 构造器
+        // 自有形不覆写）。
+        try {
+          var _r179ObjStatics = Object.getOwnPropertyNames(globalThis.Object);
+          for (var _r179si = 0; _r179si < _r179ObjStatics.length; _r179si++) {
+            var _r179sk = _r179ObjStatics[_r179si];
+            if (_r179sk === 'prototype' || _r179sk === 'length' || _r179sk === 'name') continue;
+            var _r179sd = Object.getOwnPropertyDescriptor(globalThis.Object, _r179sk);
+            if (_r179sd) {
+              try { Object.defineProperty(BoundObject, _r179sk, _r179sd); } catch (_e179so) {}
+            }
+          }
+        } catch (_e179statics) {}
         return BoundObject;
       })(),
       // R302（js-dom M4）：Function 转**绑定构造器**——产物（函数对象）印记

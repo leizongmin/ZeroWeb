@@ -85,6 +85,10 @@ const DE_CONSTANTS: &[(&str, u32)] = &[
 const PRIV_NAME: &str = "DOMException#name";
 const PRIV_MESSAGE: &str = "DOMException#message";
 const PRIV_CODE: &str = "DOMException#code";
+/// 刀179（wptfyi-dom es-exceptions）：stack 槽（headless 空串——`Error.prototype.stack`
+/// getter own 缺席时 fallback 读）＋is-error 品牌槽（`Error.isError` 覆写补判）。
+const PRIV_STACK: &str = "DOMException#stack";
+const PRIV_ISERR: &str = "DOMException#is-error-brand";
 
 fn priv_symbol<'s>(scope: &mut v8::PinScope<'s, '_>, tag: &str) -> v8::Local<'s, v8::Private> {
     v8::Private::for_api(scope, v8::String::new(scope, tag))
@@ -205,17 +209,117 @@ fn fill_instance(scope: &mut v8::PinScope, obj: &v8::Local<v8::Object>, message:
     let code_v = v8::Integer::new(scope, code as i32);
     let code_p = priv_symbol(scope, PRIV_CODE);
     let _ = obj.set_private(scope, code_p, code_v.into());
-    // stack：headless 无真调用栈，给空串（libs 读 .stack 容忍空）。**保留实例 own**
-    // ——stack 规范形（Error.prototype.stack accessor，实例非 own）依赖 Error 域 accessor
-    // 缺口补齐（DOMException-stack-accessor 语料 Error.prototype.stack accessor 断言族），
-    // stack 簇挂账另行收口；保留形与删除形对该簇 F/P 净差为零。
-    if let (Some(k), Some(v)) = (v8::String::new(scope, "stack"), v8::String::new(scope, "")) {
-        let _ = obj.set(scope, k.into(), v.into());
+    // 刀179（wptfyi-dom es-exceptions，proposal-error-stack-accessor）：stack 规范形
+    // ——实例 **非 own**（读面经 Error.prototype.stack accessor（build_and_register
+    // 装）→ own 缺席 → PRIV_STACK 槽 fallback）。旧 own 直写形（stack=""）截挡
+    // "does not have an own stack property" 断言。headless 无真调用栈，槽值空串
+    //（libs 读 .stack 容忍空）。PRIV_ISERR 品牌槽供 Error.isError 覆写补判
+    //（whatwg/webidl#1421 DOMException 判 error——原生 is_native_error 不识 DE）。
+    if let Some(v) = v8::String::new(scope, "") {
+        let p = priv_symbol(scope, PRIV_STACK);
+        let _ = obj.set_private(scope, p, v.into());
     }
+    let iserr_p = priv_symbol(scope, PRIV_ISERR);
+    let _ = obj.set_private(scope, iserr_p, v8::Boolean::new(scope, true).into());
     // R209（js-dom M4）：legacy code 常量的 WPT dom/common.js getDomExceptionName
     // 消费路径是 `for (prop in e)`——for-in 含原型链可枚举属性，原型规范形常量
     // （[`build_and_register`] {writable:false, enumerable:true} 双面挂载）即供值，
     // **实例不再 own 挂点**（真浏览器 own 属性集为空）。
+}
+
+/// 刀179：`Error.prototype.stack` getter——own data first（native Error 的 V8 own
+/// 形与 setter 装形保真）→ DOMException [`PRIV_STACK`] 槽 fallback → undefined。
+/// https://tc39.es/proposal-error-stack-accessor/
+fn native_error_stack_getter(
+    scope: &mut v8::PinScope,
+    args: v8::FunctionCallbackArguments,
+    mut rv: v8::ReturnValue<v8::Value>,
+) {
+    let this = args.this();
+    let Some(key) = v8::String::new(scope, "stack") else {
+        return;
+    };
+    // own 优先（desc 对象形取 value 字段；accessor 形 desc 无 value 字段 → undefined
+    // → 落槽 fallback）。
+    if let Some(desc) = this.get_own_property_descriptor(scope, key.into())
+        && let Ok(dobj) = v8::Local::<v8::Object>::try_from(desc)
+        && let Some(vk) = v8::String::new(scope, "value")
+        && let Some(v) = dobj.get(scope, vk.into())
+        && !v.is_undefined()
+    {
+        rv.set(v);
+        return;
+    }
+    let p = priv_symbol(scope, PRIV_STACK);
+    if let Some(v) = this.get_private(scope, p)
+        && !v.is_undefined()
+    {
+        rv.set(v);
+    }
+}
+
+/// 刀179：`Error.prototype.stack` setter——Error.prototype 本身 no-op（判据
+/// "setter ignores Error.prototype itself"：调用后仍须 accessor 形）；其余 receiver
+/// 装 own data {writable:true, enumerable:true, configurable:true}（NONE 缺省形，
+/// 判据体 desc 断言形）。
+fn native_error_stack_setter(
+    scope: &mut v8::PinScope,
+    args: v8::FunctionCallbackArguments,
+    _rv: v8::ReturnValue<v8::Value>,
+) {
+    let this = args.this();
+    let context = scope.get_current_context();
+    let global = context.global(scope);
+    let Some(ek) = v8::String::new(scope, "Error") else {
+        return;
+    };
+    let Some(err_ctor) = global
+        .get(scope, ek.into())
+        .and_then(|v| v8::Local::<v8::Function>::try_from(v).ok())
+    else {
+        return;
+    };
+    let Some(pk) = v8::String::new(scope, "prototype") else {
+        return;
+    };
+    let Some(err_proto) = err_ctor
+        .get(scope, pk.into())
+        .and_then(|v| v8::Local::<v8::Object>::try_from(v).ok())
+    else {
+        return;
+    };
+    if this.strict_equals(err_proto.into()) {
+        return;
+    }
+    let Some(key) = v8::String::new(scope, "stack") else {
+        return;
+    };
+    let _ = this.define_own_property(scope, key.into(), args.get(0), v8::PropertyAttribute::NONE);
+}
+
+/// 刀179：`Error.isError` 覆写——whatwg/webidl#1421 DOMException 判 error。原生
+/// branding 走 `v8::Value::is_native_error`（Error/TypeError/RangeError… 原生形）；
+/// DOMException 经 [`PRIV_ISERR`] 品牌槽补判（fill_instance 置位）。其余（普通对象/
+/// 原始值）false。
+// https://github.com/whatwg/webidl/pull/1421
+fn native_error_is_error(
+    scope: &mut v8::PinScope,
+    args: v8::FunctionCallbackArguments,
+    mut rv: v8::ReturnValue<v8::Value>,
+) {
+    let arg = args.get(0);
+    if arg.is_native_error() {
+        rv.set(v8::Boolean::new(scope, true).into());
+        return;
+    }
+    let is_err = v8::Local::<v8::Object>::try_from(arg)
+        .ok()
+        .and_then(|obj| {
+            let p = priv_symbol(scope, PRIV_ISERR);
+            obj.get_private(scope, p)
+        })
+        .is_some_and(|v| v.boolean_value(scope));
+    rv.set(v8::Boolean::new(scope, is_err).into());
 }
 
 /// 注册全局 `DOMException` 构造器（`install_dom_bindings` 调）。
@@ -370,6 +474,78 @@ pub(super) fn build_and_register(scope: &mut v8::PinScope, global: v8::Local<v8:
         // 全局自有属性 desc 规范形 {writable:true, enumerable:false, configurable:true}
         //（idlharness「self's property "DOMException" should not be enumerable」面）。
         let _ = global.define_own_property(scope, key.into(), f.into(), v8::PropertyAttribute::DONT_ENUM);
+
+        // 刀179（wptfyi-dom es-exceptions，proposal-error-stack-accessor＋
+        // whatwg/webidl#1421）：Error.prototype.stack accessor 化——desc 断言形
+        // {get,set,enumerable:false,configurable:true}（DONT_ENUM|DONT_DELETE）；
+        // getter own data first → DE PRIV_STACK 槽 fallback（见
+        // [`native_error_stack_getter`]）；setter Error.prototype 本身 no-op、其余
+        // receiver 装 own data（见 [`native_error_stack_setter`]）。已有 accessor
+        // （他通道装过）则跳过防双层包裹。Error.isError 覆写：原生 branding
+        //（is_native_error）＋DE PRIV_ISERR 品牌槽；desc 保原生形 {w:true,e:false,
+        // c:true}（DONT_ENUM）。幂等：本函数 has_dom_exception 早退门已保单次执行。
+        // https://tc39.es/proposal-error-stack-accessor/
+        if let Some(ek) = v8::String::new(scope, "Error")
+            && let Some(err_ctor) = global
+                .get(scope, ek.into())
+                .and_then(|v| v8::Local::<v8::Function>::try_from(v).ok())
+        {
+            if let (Some(pk), Some(sk)) = (v8::String::new(scope, "prototype"), v8::String::new(scope, "stack"))
+                && let Some(err_proto) = err_ctor
+                    .get(scope, pk.into())
+                    .and_then(|v| v8::Local::<v8::Object>::try_from(v).ok())
+            {
+                let has_accessor = err_proto
+                    .get_own_property_descriptor(scope, sk.into())
+                    .and_then(|d| v8::Local::<v8::Object>::try_from(d).ok())
+                    .and_then(|dobj| v8::String::new(scope, "get").and_then(|gk| dobj.get(scope, gk.into())))
+                    .is_some_and(|g| !g.is_undefined());
+                if !has_accessor {
+                    // function-accessor 形（v8 Object::set_accessor 的 native accessor
+                    // 回调只暴露 holder() 不暴露 receiver——刀159 de_slot_getter 同约束，
+                    // 实例无关读面必须走 FunctionCallbackArguments this() 形）——经
+                    // Object.defineProperty 装 {get,set,e:false,c:true} desc。
+                    let g_tmpl = v8::FunctionTemplate::builder(native_error_stack_getter).build(scope);
+                    let s_tmpl = v8::FunctionTemplate::builder(native_error_stack_setter).build(scope);
+                    if let (Some(gf), Some(sf)) = (g_tmpl.get_function(scope), s_tmpl.get_function(scope))
+                        && let Some(ok) = v8::String::new(scope, "Object")
+                        && let Some(dk) = v8::String::new(scope, "defineProperty")
+                        && let Some(obj_ctor) = global
+                            .get(scope, ok.into())
+                            .and_then(|v| v8::Local::<v8::Function>::try_from(v).ok())
+                        && let Some(dp_fn) = obj_ctor
+                            .get(scope, dk.into())
+                            .and_then(|v| v8::Local::<v8::Function>::try_from(v).ok())
+                    {
+                        let desc = v8::Object::new(scope);
+                        if let (Some(gk), Some(sk2), Some(ek2), Some(ck2)) = (
+                            v8::String::new(scope, "get"),
+                            v8::String::new(scope, "set"),
+                            v8::String::new(scope, "enumerable"),
+                            v8::String::new(scope, "configurable"),
+                        ) {
+                            let _ = desc.set(scope, gk.into(), gf.into());
+                            let _ = desc.set(scope, sk2.into(), sf.into());
+                            let _ = desc.set(scope, ek2.into(), v8::Boolean::new(scope, false).into());
+                            let _ = desc.set(scope, ck2.into(), v8::Boolean::new(scope, true).into());
+                        }
+                        let dp_args: Vec<v8::Local<v8::Value>> = vec![err_proto.into(), sk.into(), desc.into()];
+                        let _ = dp_fn.call(scope, v8::undefined(scope).into(), &dp_args);
+                    }
+                }
+            }
+            if let Some(iek) = v8::String::new(scope, "isError")
+                && err_ctor.get(scope, iek.into()).is_some_and(|v| v.is_function())
+                && let Some(tmpl_f) = v8::FunctionTemplate::builder(native_error_is_error)
+                    .build(scope)
+                    .get_function(scope)
+                && let Some(n) = v8::String::new(scope, "isError")
+            {
+                tmpl_f.set_name(n);
+                let _ =
+                    err_ctor.define_own_property(scope, iek.into(), tmpl_f.into(), v8::PropertyAttribute::DONT_ENUM);
+            }
+        }
     }
 }
 

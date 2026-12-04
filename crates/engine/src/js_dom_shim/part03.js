@@ -34249,6 +34249,16 @@ return e;
           for (var fi = 0; fi < fk.length; fi++) this.appendChild(fk[fi]);
           return c;
         }
+        // 刀179（wptfyi-dom es-exceptions）：pre-insert 校验——Document 子 →
+        // HierarchyRequestError（spec dom-node-pre-insert 步骤 1；part04 主路径
+        // `Nodes of type 9` 同形）。WPT exceptions.html "In iframe:" 消费面；旧缺
+        // 守卫直接 reparent——doc 入 docEl.childNodes 后下方 R330 adoptAll330 沿
+        // childNodes 环走 doc↔docEl 无限递归 → RangeError 栈炸（探针栈直证
+        // adoptAll330 帧）。insertBefore 同守卫（此处无 adopt 走查，旧形为静默环）。
+        // https://dom.spec.whatwg.org/#concept-node-pre-insert
+        if (c.nodeType === 9) {
+          throw _zwDomException('Nodes of type 9 cannot be inserted.', 'HierarchyRequestError');
+        }
         if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_e126a) {} }
         _r223SetParent(c, docEl);
         this.childNodes.push(c);
@@ -34329,6 +34339,12 @@ return e;
       },
       insertBefore: function (c, ref) {
         if (!c) return c;
+        // 刀179：Document 子 pre-insert 校验（appendChild 同款——此处无 adopt 走查，
+        // 旧形为静默 doc↔docEl childNodes 环）。
+        // https://dom.spec.whatwg.org/#concept-node-pre-insert
+        if (c.nodeType === 9) {
+          throw _zwDomException('Nodes of type 9 cannot be inserted.', 'HierarchyRequestError');
+        }
         if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_e126c) {} }
         var i = ref ? this.childNodes.indexOf(ref) : -1;
         if (i < 0) { _r223SetParent(c, docEl); this.childNodes.push(c); }
