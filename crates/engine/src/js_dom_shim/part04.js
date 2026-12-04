@@ -2999,7 +2999,8 @@
           // a/area/link + SVG a；WPT DOMTokenList-coverage-for-attributes "a.relList
           // in MathML namespace should be undefined" 钉面）。
           if (prop === 'relList'
-              && (_r374isHtmlNs ? (_r374clTag === 'a' || _r374clTag === 'area' || _r374clTag === 'link')
+              && (_r374isHtmlNs ? (_r374clTag === 'a' || _r374clTag === 'area' || _r374clTag === 'link'
+                                   || _r374clTag === 'form')
                                : (_r374clNs === 'http://www.w3.org/2000/svg' && _r374clTag === 'a'))) {
             // R5271：link.relList supported tokens（spec「limited to only known values」）——
             // link types 表中适用 link 元素的关键字全集，supports() 精确匹配（大小写敏感，
@@ -3020,6 +3021,14 @@
             // 现按 spec 抛 TypeError（dom-domtokenlist-supports，classList 5F 簇修），
             // a/area relList spec 实有 supported tokens（link types 子集，R5271 FIXME
             // 表未钉），传 [] 走精确匹配空表恒 false，不误抛。
+            // k158（wptfyi-html，2026-12-04）：FORM relList（html.idl [PutForwards=value]
+            // readonly DOMTokenList，idlharness proper-type 面实例读 undefined 红）——
+            // reflect 'rel' 内容属性；supported tokens 表 a/area 同款 []（rellist-
+            // feature-detection 表 form=a，与 R5271 FIXME 一并待钉）。
+            // https://html.spec.whatwg.org/multipage/forms.html#the-form-element
+            if (_r374isHtmlNs && _r374clTag === 'form') {
+              return _classListProxy(sel, handle, 'rel', []);
+            }
             return _classListProxy(sel, handle, 'rel', []);
           }
           if (prop === 'sandbox' && _r374isHtmlNs && _r374clTag === 'iframe') {

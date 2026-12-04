@@ -544,3 +544,49 @@ var _zwK154OCState = new WeakMap();
     })(_k140Cols[_k140i]);
   }
 })();
+
+// ── k158（刀158，2026-12-04）：[PutForwards=value] readonly DOMTokenList attr
+// 九 accessor set 补形 ──
+// k122 挂载器 readonly 一律 set:undefined——idlharness「interface: attribute X」对
+// [PutForwards]/[Replaceable]/非 readonly 断言 setter must be function（9F：Link/
+// Anchor/Area/Form relList＋Link sizes＋Link/Style/Script blocking＋Output htmlFor，
+// 刀157 全量腿）。classList 先例（part16-interface-proto k105）：保 getter 复定义
+// ＋set 转发 `this.<prop>.value = v`（PutForwards=value 语义）＋wrong-this 品牌门
+// （idlharness 后续断言 set.call({}) 须 TypeError＋length 1＋名 'set X' 全形）。
+// 实例读/写走引擎 proxy trap 不经此——消费面＝idlharness desc facets 与显式
+// set.call。本块置 part17 尾＝k122 装载期挂载后覆写（k140 尾块同位次）。
+// https://heycam.github.io/webidl/#PutForwards
+(function () {
+  var _k158Pf = [
+    ['HTMLAnchorElement', 'relList'],
+    ['HTMLAreaElement', 'relList'],
+    ['HTMLLinkElement', 'relList'],
+    ['HTMLFormElement', 'relList'],
+    ['HTMLLinkElement', 'sizes'],
+    ['HTMLLinkElement', 'blocking'],
+    ['HTMLStyleElement', 'blocking'],
+    ['HTMLScriptElement', 'blocking'],
+    ['HTMLOutputElement', 'htmlFor'],
+  ];
+  for (var _k158i = 0; _k158i < _k158Pf.length; _k158i++) {
+    (function (iName, prop) {
+      var _k158C = globalThis[iName];
+      var _k158P = _k158C && _k158C.prototype;
+      if (!_k158P) return;
+      var _k158D = null;
+      try { _k158D = Object.getOwnPropertyDescriptor(_k158P, prop); } catch (_eK158G) { return; }
+      if (!_k158D || typeof _k158D.get !== 'function') return;
+      if (typeof _k158D.set === 'function') return; // 幂等
+      var _k158Set = function (v) {
+        if (!(this instanceof _k158C)) throw new TypeError('Illegal invocation');
+        this[prop].value = v;
+      };
+      try { Object.defineProperty(_k158Set, 'name', { value: 'set ' + prop, configurable: true }); } catch (_eK158N) {}
+      try { Object.defineProperty(_k158Set, 'length', { value: 1, configurable: true }); } catch (_eK158L) {}
+      try {
+        Object.defineProperty(_k158P, prop,
+          { get: _k158D.get, set: _k158Set, enumerable: true, configurable: true });
+      } catch (_eK158Dp) {}
+    })(_k158Pf[_k158i][0], _k158Pf[_k158i][1]);
+  }
+})();
