@@ -1,0 +1,68 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>k192 probe: pollution arm dissection</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+"use strict";
+var _r = [];
+function slotAudit(name, coll) {
+  var parts = ['len=' + coll.length];
+  for (var i = 0; i < coll.length; i++) {
+    var has = false;
+    try { has = (i in coll); } catch (_e1) {}
+    var v;
+    try { v = coll[i]; } catch (_e2) { parts.push(i + ':READ-THROW'); continue; }
+    parts.push(i + ':' + (has ? 'in' : 'HOLE') + '/' + (v === undefined ? 'UNDEF' : (v && v.tagName ? String(v.tagName) + '@' + String(v.getAttribute('src') || 'inline').slice(0, 18) : typeof v)));
+  }
+  try { parts.push('okeys=' + JSON.stringify(Object.keys(coll))); } catch (e) { parts.push('OKEYS-THROW:' + ((e && e.message) || e).slice(0, 60)); }
+  _r.push(name + ' {' + parts.join(' | ') + '}');
+}
+function makeIframe() { var f = document.createElement('iframe'); document.body.append(f); var w = f.contentWindow; var wp = Object.getPrototypeOf(w.Window.prototype); return { w: w, wp: wp, f: f }; }
+
+var ARMS = {
+  t4: function (p) {
+    var e1 = p.w.document.createElement('iframe'); e1.name = 'hasOwnProperty'; p.w.document.body.append(e1);
+    var e2 = p.w.document.createElement('form'); e2.name = 'addEventListener'; p.w.document.body.append(e2);
+    var e3 = p.w.document.createElement('div'); e3.id = 'a'; p.w.document.body.append(e3);
+    var e4 = p.w.document.createElement('iframe'); e4.name = 0; p.w.document.body.append(e4);
+    p.w.Object.prototype.a = {};
+    p.w.EventTarget.prototype[0] = {};
+    var d = Object.getOwnPropertyDescriptor(p.wp, 'hasOwnProperty');
+    return 'hOP=' + String(d);
+  },
+  t8: function (p) {
+    p.w.EventTarget.prototype.a = 10;
+    p.w.Object.prototype[0] = 20;
+    return 'a10=' + String(p.wp.a) + ',idx=' + String(p.wp[0]);
+  },
+  t10: function (p) {
+    Object.defineProperty(p.w.Object.prototype, 1, { set: function () {} });
+    Object.defineProperty(p.w.EventTarget.prototype, 'b', { writable: false });
+    return 'done';
+  },
+  t11: function (p) {
+    Object.defineProperty(p.w.Object.prototype, 'b', { set: function () {} });
+    Object.defineProperty(p.w.EventTarget.prototype, 1, { writable: false });
+    return 'done';
+  }
+};
+
+var arms = ['t4', 't8', 't10', 't11'];
+for (var ai = 0; ai < arms.length; ai++) {
+  var name = arms[ai];
+  try {
+    var p = makeIframe();
+    var out = ARMS[name](p);
+    _r.push('ARM.' + name + ' ' + out);
+    p.f.remove();
+    slotAudit(name + '.gETB', document.getElementsByTagName('script'));
+    slotAudit(name + '.dS', document.scripts);
+  } catch (e) {
+    _r.push('ARM.' + name + ' THROW ' + ((e && e.message) || e).slice(0, 80));
+  }
+}
+
+throw new Error('K192ARMS ' + _r.join(' ### ').slice(0, 8000));
+</script>

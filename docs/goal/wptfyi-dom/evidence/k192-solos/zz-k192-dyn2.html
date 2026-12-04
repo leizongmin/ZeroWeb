@@ -1,0 +1,43 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>k192 probe: dynamic append post-pollution</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+"use strict";
+// 安全落账（页面数组 push 在污染下被分流）
+function _sp(arr, v) {
+  Object.defineProperty(arr, String(arr.length), { value: v, writable: true, enumerable: true, configurable: true });
+  return arr.length;
+}
+var _out = [];
+(function () {
+  var f = document.createElement('iframe');
+  document.body.append(f);
+  var w = f.contentWindow; if (!w) throw Error("no iframe w");
+  
+  f.remove();
+})();
+_sp(_out, 'step0 gETB=' + document.getElementsByTagName('script').length);
+var s1 = document.createElement('script');
+document.body.appendChild(s1);
+_sp(_out, 'step1 bodyKids=' + document.body.childNodes.length + ' gETB=' + document.getElementsByTagName('script').length);
+var s2 = document.createElement('script');
+document.body.appendChild(s2);
+_sp(_out, 'step2 bodyKids=' + document.body.childNodes.length + ' gETB=' + document.getElementsByTagName('script').length);
+var bk = document.body.childNodes;
+for (var i = 0; i < bk.length; i++) {
+  _sp(_out, 'bk[' + i + ']=' + String(i in bk) + '/' + String(bk[i] && bk[i].tagName) + '/own=' + String(Object.prototype.hasOwnProperty.call(bk, String(i))));
+}
+_sp(_out, 'step2 ds=' + document.scripts.length);
+var s3 = document.createElement('script');
+document.body.appendChild(s3);
+_sp(_out, 'step3 bodyKids=' + document.body.childNodes.length + ' gETB=' + document.getElementsByTagName('script').length + ' qSA=' + document.querySelectorAll('script').length);
+var q2 = document.querySelectorAll('script');
+for (var j = 0; j < q2.length; j++) {
+  _sp(_out, 'q2[' + j + ']=' + String(j in q2) + '/' + String(q2[j] && q2[j].tagName));
+}
+_sp(_out, 'okeys=' + (function () { try { return JSON.stringify(Object.keys(q2)); } catch (e) { return 'THROW:' + String((e && e.message) || e).slice(0, 60); } })());
+throw new Error('K192DYN ' + String(_out.join(' ### ')).slice(0, 8000));
+</script>

@@ -1,0 +1,32 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>k192 probe: safePush semantics standalone</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+"use strict";
+function _sp(arr, v) {
+  Object.defineProperty(arr, String(arr.length), { value: v, writable: true, enumerable: true, configurable: true });
+  return arr.length;
+}
+var _out = [];
+function _spO(v) {
+  Object.defineProperty(_out, String(_out.length), { value: v, writable: true, enumerable: true, configurable: true });
+  return _out.length;
+}
+Object.defineProperty(Object.prototype, 1, { set: function () {} });
+var t = [];
+_sp(t, 'a'); _sp(t, 'b'); _sp(t, 'c');
+_spO('t len=' + t.length);
+for (var i = 0; i < t.length; i++) _spO('t[' + i + ']=' + String(i in t) + '/' + String(t[i]));
+_spO('t okeys=' + JSON.stringify(Object.keys(t)));
+_spO('t gOPD1=' + JSON.stringify(Object.getOwnPropertyDescriptor(t, '1')));
+// dp 到已有洞的数组（length 语义）
+var u = [];
+Object.defineProperty(u, '0', { value: 'x', writable: true, enumerable: true, configurable: true });
+_spO('u len=' + u.length + ' u[0]=' + String(u[0]));
+Object.defineProperty(u, '1', { value: 'y', writable: true, enumerable: true, configurable: true });
+_spO('u len2=' + u.length + ' u[1]=' + String(u[1]));
+throw new Error('K192SP ' + String(_out.join(' ### ')).slice(0, 4000));
+</script>

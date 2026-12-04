@@ -1,0 +1,20 @@
+Pass webidl/ecmascript-binding/window-named-properties-object.html :: [[SetPrototypeOf]] and [[GetPrototypeOf]]
+Pass webidl/ecmascript-binding/window-named-properties-object.html :: [[PreventExtensions]] and [[IsExtensible]]
+Fail webidl/ecmascript-binding/window-named-properties-object.html :: [[GetOwnProperty]]
+  assert_equals: supported indexed property name typeof desc expected "object" but got "undefined"
+Pass webidl/ecmascript-binding/window-named-properties-object.html :: [[GetOwnProperty]] (named property visibility algorithm)
+Pass webidl/ecmascript-binding/window-named-properties-object.html :: [[DefineOwnProperty]]
+Pass webidl/ecmascript-binding/window-named-properties-object.html :: [[HasProperty]]
+Fail webidl/ecmascript-binding/window-named-properties-object.html :: [[Get]]
+  assert_equals: supported non-index property name expected Element node <form></form> but got object "[object Object]"
+Fail webidl/ecmascript-binding/window-named-properties-object.html :: [[Get]] (named property visibility algorithm)
+  assert_equals: supported indexed property name expected (number) 20 but got (object) object "[object Object]"
+Fail webidl/ecmascript-binding/window-named-properties-object.html :: [[Set]] (direct)
+  assert_equals: supported non-index property name expected (object) null but got (number) 10
+Pass webidl/ecmascript-binding/window-named-properties-object.html :: [[Set]] (prototype chain)
+Fail webidl/ecmascript-binding/window-named-properties-object.html :: [[Set]] (Reflect.set)
+  unsupported non-index property name expected true got false
+Fail webidl/ecmascript-binding/window-named-properties-object.html :: [[Delete]]
+  supported non-index property name expected (object) Element node <form></form> but got (number) 10
+Fail webidl/ecmascript-binding/window-named-properties-object.html :: [[OwnPropertyKeys]]
+  expected property 1 to be "present" but was "missing" (expected array ["0", "addEventListener", "removeEventListener", "dispatchEvent", "a"] got ["0", undefined, "removeEventListener", "dispatchEvent", "a"])
