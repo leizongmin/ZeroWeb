@@ -16240,8 +16240,16 @@
         // https://html.spec.whatwg.org/multipage/rendering.html#is-rendered-with-popover-hiding-style
         var _pvGeoHide = (typeof _zwPvHiddenByState === 'function') && _zwPvHiddenByState(sel, handle);
         if (prop === 'getBoundingClientRect') {
-          if (_pvGeoHide) return function() { return _makeDomRect(0, 0, 0, 0); }; // 刀168：无盒语义（方法形，UA display:none）
           return function() {
+            // 刀169：门判定**在函数体内 per-call 重评**（非 trap 期）——T79 memo 按
+            // (proxy, prop) 冻结方法产物：trap 期分支选出的 gate-on/gate-off 闭包被
+            // memo 永驻（k169 诊断实证：隐藏相首读 rects 后 show，门永不重评，
+            // rects 恒 0＝all-elements 88F「show 后应可见」簇根因；反向先 memo 真路径
+            // 函数则 hide 后仍返旧盒＝k168 误账「re-hidden 泄漏」）。方法体首行重评
+            // 保相位正确，memo 身份稳定收益不动。
+            if (typeof _zwPvHiddenByState === 'function' && _zwPvHiddenByState(sel, handle)) {
+              return _makeDomRect(0, 0, 0, 0); // 刀168：无盒语义（UA display:none）
+            }
             // slice14：真实布局 rect 优先。textContent=/innerHTML= 会把 selector-identity
             // 元素注册进 R34xx 文本几何注册表（part06 _zwRegisterTextEl），旧序先查注册表，
             // 已渲染元素的 gBCR 被 0 基文本量盒（[0,0,文字宽,ascent+descent]）劫持——突变
@@ -16270,15 +16278,33 @@
         // headless 无逐 line-box 布局 → 返**单元素 bounding rect** 数组（与 getBoundingClientRect 同源 _domRectFromId）；
         // inline 多行收缩为单 rect（无 per-line-box，documented）；handle-only detached 无 layout → []。
         if (prop === 'getClientRects') {
-          if (_pvGeoHide) return function() { return []; }; // 刀168：无盒语义
           return function() {
+            // 刀169：同 gBCR——门 per-call 重评（T79 memo 冻结面，见上注）。
+            if (typeof _zwPvHiddenByState === 'function' && _zwPvHiddenByState(sel, handle)) {
+              return []; // 刀168：无盒语义
+            }
             var r = _domRectFromId(_zwRectIdent(sel, handle));
             if (!r) {
               // s395：同 gBCR 的 handle-only 本地 definite 兜底。
               var _lr = _zwLocalDefiniteRect(sel, handle);
               if (_lr) r = _makeDomRect(_lr.x, _lr.y, _lr.w, _lr.h);
             }
-            return r ? [r] : [];
+            if (!r) {
+              // 刀169：showing popover top-layer 盒近似——spec showing popover 入
+              // top layer 渲染（UA fixed＋fit-content），ZW 布局无该盒（R-s31
+              // dialog 定位同源挂账；k169 诊断实证 clean 二进制上 showing 元素
+              // rects=0/ow=0/bcrW=0 而 gCS/matches/handle 全通道稳定——宿主真
+              // 无盒非身份 churn）。WPT isElementVisible 以 rects.length 为
+              // 「占盒」真值通道——宿主无盒时返单零 rect（显示态恒可见语义；
+              // 尺寸真值随 R-s31 布局域承接，FIXME(popover-box)）。隐藏态不入
+              // （gate 已返 []）；hide 后条目出册即失合成（k169 诊断钉 re-hidden）。
+              // https://drafts.csswg.org/css-position-4/#top-layer
+              try {
+                if (_zwTopLayer && _zwTopLayer[_elKey(sel, handle)]) return [_makeDomRect(0, 0, 0, 0)];
+              } catch (_ePvR169) {}
+              return [];
+            }
+            return [r];
           };
         }
         // 布局几何属性：offsetWidth/offsetHeight/clientWidth/clientHeight/offsetTop/offsetLeft。
