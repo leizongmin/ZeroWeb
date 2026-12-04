@@ -11221,7 +11221,12 @@ fn prepare_harness_html(
         // 预算内只排干约 1/3（hkdf/pbkdf2 worker 腿超时同机制）。同 at 二分取上限位
         // = ES2019 稳定 sort 的同 at push 序等价，派发序与旧实现逐条一致。
         var lo = 0, hi = timers.length;\n\
-        while (lo < hi) { var mid = (lo + hi) >> 1; if (timers[mid].at <= at) lo = mid + 1; else hi = mid; }\n\
+        // k190（wptfyi-dom 残池 window-named-properties 整页 crash 解剖收口）：页侧
+        // 污染可在队列留 undefined 空洞（实测形 [0]=hole + __zwtid:2 pending，
+        // 成因 FIXME 见 evidence/2026-12-05-knife190-*），裸 `timers[mid].at` 读即
+        // TypeError 整页 script error 零子测行。空洞按 +∞ 参与二分（插入点落在
+        // 空洞前）；正常路径无空洞，升序不变量仍由 insert/splice 自维持。
+        while (lo < hi) { var mid = (lo + hi) >> 1; var tm = timers[mid]; if (tm && tm.at <= at) lo = mid + 1; else hi = mid; }\n\
         timers.splice(lo, 0, { id: id, at: at });\n\
       };\n\
       // 队列同步移除（part01 clearTimeout/clearInterval probe-gated 调用，与
@@ -11232,7 +11237,8 @@ fn prepare_harness_html(
         var timers = globalThis.__zw_timers;\n\
         if (!timers) return;\n\
         for (var i = 0; i < timers.length; i++) {\n\
-          if (timers[i].id === id) { timers.splice(i, 1); return; }\n\
+          // k190 破表防御：空洞条目无 id，跳过（继续找后续真实条目）。\n\
+          if (timers[i] && timers[i].id === id) { timers.splice(i, 1); return; }\n\
         }\n\
       };\n\
       globalThis.__zw_fire_due_timers = function() {\n\
@@ -11257,9 +11263,13 @@ fn prepare_harness_html(
         if (limit === 1 && (globalThis.__zw_timers || []).length > 256) limit = 256;\n\
         for (var fired = 0; fired < limit; fired++) {\n\
           var timers = globalThis.__zw_timers;\n\
-          if (!timers || !timers.length || timers[0].at > now) break;\n\
+          if (!timers) break;\n\
+          // k190 破表防御：先排干队首空洞（污染实测形 [undefined, entry…]）——
+          // 空洞后的真实到期条目照常派发而非整页 crash；排干后首条必为对象。
+          while (timers.length && !timers[0]) timers.shift();\n\
+          if (!timers.length || timers[0].at > now) break;\n\
           var entry = timers.shift();\n\
-          var fn = globalThis.__zw_pending[entry.id];\n\
+          var fn = globalThis.__zw_pending && globalThis.__zw_pending[entry.id];\n\
           if (fn) { delete globalThis.__zw_pending[entry.id]; try { fn(); } catch (_e) {} }\n\
         }\n\
         // 返回队列余量供探测环 flood 门控（见 take_probe）。
@@ -12561,8 +12571,11 @@ fn take_probe(webview: &mut WebView, last_refresh_ver: &mut u64, probe_seen: usi
                var timers = globalThis.__zw_timers || [];\
                var graceDeadline = Date.now() + 1000;\
                for (var i = 0; i < timers.length; i++) {\
-                 if (timers[i].at > graceDeadline) break;\
-                 if (globalThis.__zw_pending && globalThis.__zw_pending[timers[i].id]) return false;\
+                 // k190 破表防御：空洞条目无 at/id 可读，跳过不断言、不 crash。
+                 var te = timers[i];\
+                 if (!te) continue;\
+                 if (te.at > graceDeadline) break;\
+                 if (globalThis.__zw_pending && globalThis.__zw_pending[te.id]) return false;\
                }\
                if (typeof globalThis.__zw_harness_state !== 'function') return false;\
                var st = globalThis.__zw_harness_state();\
@@ -12574,7 +12587,7 @@ fn take_probe(webview: &mut WebView, last_refresh_ver: &mut u64, probe_seen: usi
              test_function:typeof globalThis.test,\
              harness_hook:typeof globalThis.__zw_mark_harness_loaded,\
              state:typeof globalThis.__zw_harness_state==='function'?globalThis.__zw_harness_state():null,\
-             due_timer:(globalThis.__zw_timers||[]).length > 0 && (globalThis.__zw_timers||[])[0].at <= Date.now(),\
+             due_timer:(globalThis.__zw_timers||[]).length > 0 && !!(globalThis.__zw_timers||[])[0] && (globalThis.__zw_timers||[])[0].at <= Date.now(),\
              test_wait:!!(document.documentElement && document.documentElement.classList\
                && document.documentElement.classList.contains('test-wait')),\
              commands:(globalThis.__zw_td_queue||[]).splice(0)});\
@@ -15813,6 +15826,54 @@ addEventListener("load", function() {
         assert!(
             results.iter().all(|r| r.status == HarnessStatus::Pass),
             "双子测试须 Pass: {results:?}"
+        );
+    }
+
+    #[test]
+    fn polluted_timer_queue_survives_probe_pump_k190() {
+        // k190（wptfyi-dom 残池 window-named-properties-object.html 整页 crash 收口）：
+        // 页侧污染在 `__zw_timers` 队列留 undefined 空洞（真实指纹 [0]=hole +
+        // __zwtid:N pending；空洞成因 FIXME 归下一轮 RCA，见
+        // docs/goal/wptfyi-dom/evidence/2026-12-05-knife190-*）——修复前探测环首个
+        // 泵轮 `timers[0].at` 即 TypeError，take_probe Err → 整页 script error
+        // 零子测行；修复后泵排干队首空洞、探针 complete 环跳过空洞条目、空洞后
+        // 真实到期条目照常派发，页面正常收账。用 vendored 真 harness（机制在真
+        // async_test/pending 交互里，泵/探针都要走真轮询环）。
+        let html = r#"
+<script>globalThis.__zw_timers = [undefined];</script>
+<script src="/resources/testharness.js"></script>
+<script>
+async_test(function(t) {
+    setTimeout(function() { t.done(); }, 10);
+}, "k190 timer through polluted queue");
+</script>
+"#;
+        // vendored harness 不入库（wpt-data gitignored，`make fetch-wpt-data` 补拉）：
+        // 编译期 include_str! 会锁死新 checkout（CI）的 clippy/test 编译，改运行期
+        // 读取，缺失时跳过本钉。
+        let Ok(harness_js) =
+            read_corpus_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("wpt-data/resources/testharness.js"))
+        else {
+            eprintln!("skip: wpt-data/resources/testharness.js 未 vendored（gitignored）");
+            return;
+        };
+        let results = run_testharness_html(
+            Path::new("/nonexistent-wpt-root-for-tests"),
+            "k190-polluted-timer-queue.html",
+            html,
+            &harness_js,
+            // R5005 谱系：workspace 全量并行负载下 JS 启动 + 事件泵间歇超 2s，取宽。
+            Duration::from_secs(6),
+        );
+        assert_eq!(
+            results.len(),
+            1,
+            "队列空洞不得吞子测行（整页 script error 形）: {results:?}"
+        );
+        assert_eq!(
+            results[0].status,
+            HarnessStatus::Pass,
+            "timer 回调须越过空洞照常派发: {results:?}"
         );
     }
 

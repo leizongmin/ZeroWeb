@@ -1,0 +1,4 @@
+Fail webidl/ecmascript-binding/window-named-properties-object.html :: webidl/ecmascript-binding/window-named-properties-object.html
+  Script error: Runtime error: TypeError: Cannot read properties of undefined (reading 'at')
+    at <anonymous>:1:1025
+    at <anonymous>:1:1323

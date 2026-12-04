@@ -1,0 +1,9 @@
+# k190 钉面页 zz-k190-pin.html（page: globalThis.__zw_timers = [undefined] + async_test setTimeout(10)）
+# 修复前 bin（/tmp/k190-arm.bin md5 497b17a5b66bdedf43ebb7d218f6c85c = k188 批 bin）：
+Fail webidl/ecmascript-binding/zz-k190-pin.html :: webidl/ecmascript-binding/zz-k190-pin.html
+  Script error: Runtime error: TypeError: Cannot read properties of undefined (reading 'at')
+    at globalThis.__zw_fire_due_timers (<anonymous>:54:44)
+    at <anonymous>:1:68
+# 修复后 bin（target/release/zero-wpt-runner md5 c412e0295b2f12b6fe8b473323f17b8b）：
+Pass webidl/ecmascript-binding/zz-k190-pin.html :: k190 timer through polluted queue
+# 真实页修复后（window-named-properties-object.html）：14 行 7P/7F 全量收账（此前整页 script error 零子测行）

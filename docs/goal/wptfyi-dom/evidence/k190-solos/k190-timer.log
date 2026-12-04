@@ -1,0 +1,21 @@
+Pass webidl/ecmascript-binding/zz-k190-timer.html :: k190-timer-intercept
+Pass webidl/ecmascript-binding/zz-k190-timer.html :: [[SetPrototypeOf]] and [[GetPrototypeOf]]
+Pass webidl/ecmascript-binding/zz-k190-timer.html :: [[PreventExtensions]] and [[IsExtensible]]
+Fail webidl/ecmascript-binding/zz-k190-timer.html :: [[GetOwnProperty]]
+  assert_equals: supported indexed property name typeof desc expected "object" but got "undefined"
+Pass webidl/ecmascript-binding/zz-k190-timer.html :: [[GetOwnProperty]] (named property visibility algorithm)
+Pass webidl/ecmascript-binding/zz-k190-timer.html :: [[DefineOwnProperty]]
+Pass webidl/ecmascript-binding/zz-k190-timer.html :: [[HasProperty]]
+Fail webidl/ecmascript-binding/zz-k190-timer.html :: [[Get]]
+  assert_equals: supported non-index property name expected Element node <form></form> but got object "[object Object]"
+Fail webidl/ecmascript-binding/zz-k190-timer.html :: [[Get]] (named property visibility algorithm)
+  assert_equals: supported indexed property name expected (number) 20 but got (object) object "[object Object]"
+Fail webidl/ecmascript-binding/zz-k190-timer.html :: [[Set]] (direct)
+  assert_equals: supported non-index property name expected (object) null but got (number) 10
+Pass webidl/ecmascript-binding/zz-k190-timer.html :: [[Set]] (prototype chain)
+Fail webidl/ecmascript-binding/zz-k190-timer.html :: [[Set]] (Reflect.set)
+  Cannot read properties of undefined (reading 'nodeType')
+Fail webidl/ecmascript-binding/zz-k190-timer.html :: [[Delete]]
+  Cannot read properties of undefined (reading 'nodeType')
+Fail webidl/ecmascript-binding/zz-k190-timer.html :: [[OwnPropertyKeys]]
+  Cannot read properties of undefined (reading 'nodeType')
