@@ -43,6 +43,12 @@ pub(crate) mod computed_style_insets;
 // computed_style_insets 同型拆分。
 pub(crate) mod computed_style_margins;
 
+// gCS perspective-origin resolved-value echo（刀 K280，wptfyi-css 2026-12-05）——
+// 计算值百分比/关键字/calc 全形按自身 border box 解析 px 回读
+//（css-transforms-2 §perspective-origin-property），与 computed_style_insets
+// 同型拆分（selector/handle 双通道）。
+pub(crate) mod computed_style_perspective_origin;
+
 // WAAPI JS 动画注册表（wptfyi-css 动画值进 gCS 刀，2026-11-15）——Element.animate
 // 产物的引擎侧求值通道，gCS 两通道序列化前咨询。pub(crate)：callbacks 注册点与
 // computed_style_cache handle 通道消费。

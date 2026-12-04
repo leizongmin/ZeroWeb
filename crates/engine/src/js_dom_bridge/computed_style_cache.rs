@@ -1316,6 +1316,7 @@ pub(super) fn computed_style_by_handle(
                     && !matches!(s.display, DisplayValue::Inline | DisplayValue::None)
                     || (matches!(prop, "top" | "right" | "bottom" | "left")
                         && matches!(s.position, PositionValue::Absolute | PositionValue::Fixed))
+                    || (prop == "perspective-origin" && !matches!(s.display, DisplayValue::Inline | DisplayValue::None))
                 {
                     Some(s.clone())
                 } else {
@@ -1381,6 +1382,27 @@ pub(super) fn computed_style_by_handle(
         .or_else(|| {
             echo_style.as_ref().and_then(|st| {
                 super::computed_style_insets::resolved_inset_for_handle(
+                    handle,
+                    prop,
+                    st,
+                    html,
+                    drain_gen,
+                    style_version,
+                    view_gen,
+                    applied,
+                    || pending_vec.clone(),
+                )
+            })
+        })
+        // perspective-origin resolved-value echo（K280，2026-12-05）——css-transforms-2
+        // §perspective-origin-property：计算值百分比相对自身 border box，Chromium gCS
+        // 全形解析 px。镜像 selector 通道（callbacks.rs 双臂 K280 位）；几何取 s421
+        // 视图槽 + rect 表（门集与回落语义见
+        // [`super::computed_style_perspective_origin::resolved_perspective_origin_for_handle`]）。
+        // https://drafts.csswg.org/css-transforms-2/#perspective-origin-property
+        .or_else(|| {
+            echo_style.as_ref().and_then(|st| {
+                super::computed_style_perspective_origin::resolved_perspective_origin_for_handle(
                     handle,
                     prop,
                     st,

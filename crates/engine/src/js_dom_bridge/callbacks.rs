@@ -3036,6 +3036,23 @@ pub fn register_dom_callbacks(
                 ) {
                     return v;
                 }
+                // gCS perspective-origin resolved-value echo（K280，2026-12-05）——
+                // cssom §resolved value + css-transforms-2 §perspective-origin-
+                // property：计算值百分比相对自身 border box，Chromium gCS 全形
+                // 解析 px。门集与回落语义见
+                // computed_style_perspective_origin::resolved_perspective_origin_for_selector。
+                // https://drafts.csswg.org/css-transforms-2/#perspective-origin-property
+                if let Some(v) = super::computed_style_perspective_origin::resolved_perspective_origin_for_selector(
+                    sel,
+                    prop,
+                    style,
+                    snap.as_str(),
+                    doc_drain_gen,
+                    style_version,
+                    || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                ) {
+                    return v;
+                }
                 // k133：伪元素读取投影已前移至命中臂首（k178——echo 门序修正，
                 // 此处仅剩本体 serialize）。k239：gCS 读面分通道（transform
                 // matrix face）。
@@ -3245,6 +3262,20 @@ pub fn register_dom_callbacks(
                 style_version,
                 || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
             );
+            // gCS perspective-origin resolved-value echo（K280，同 cache-hit 臂
+            // 镜像）——先算后返：entry 在 map.insert 被 move，咨询须在 move 前
+            // 消费 &entry.0；返回位在三咨询与 S1/S3/insets/margin/grid echo 后
+            //（spec 序不扰）。
+            // https://drafts.csswg.org/css-transforms-2/#perspective-origin-property
+            let origin_echo = super::computed_style_perspective_origin::resolved_perspective_origin_for_selector(
+                sel,
+                prop,
+                &entry.0,
+                snap.as_str(),
+                doc_drain_gen,
+                style_version,
+                || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+            );
             map.insert((*sel).clone(), entry);
             // k178（同 cache-hit 臂口径）：伪元素读形闭包内已投影终值，宿主级
             // consult/echo 通道（动画/transition/CSSA/used/min-auto/insets/grid）
@@ -3268,6 +3299,9 @@ pub fn register_dom_callbacks(
                 return v;
             }
             if let Some(v) = grid_echo {
+                return v;
+            }
+            if let Some(v) = origin_echo {
                 return v;
             }
             value
