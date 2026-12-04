@@ -1674,8 +1674,11 @@ fn orthog_block_stf_child(
 /// 分行 p w=60 h=41.312＝Σ 列宽模型；cell x=0 | p x=0 dx=0＝块流起始贴左无锚整。
 ///
 /// gate（最小切片，viv 口径镜像）：父非 vertical + 子 vertical（反向正交边）；
-/// 子流内非 float/abs/fixed/multicol + display Block/ListItem + 物理宽 Auto
-///（MinContent/MaxContent/FitContent/显式宽 FIXME）；子盒树无流内元素子（纯
+/// 子流内非 float/abs/fixed/multicol + display Block/ListItem + 物理宽 Auto/
+/// min-content/max-content/fit-content(L)（挂账⑤：块轴关键字 = 内容 extent
+/// 双向写——关键字域 arm 外无恢复路径，taffy 塌值 0 直通终局，oracle 实证块轴
+/// fit-content arg 无钳语义；显式宽/stretch FIXME）；
+/// 子盒树无流内元素子（纯
 /// inline 内容；inline 元素子域 R4469 口径 FIXME）；列断深度 = 自身 content_height
 ///（compute_final 后可信，塌 0/inf 跳过）。
 ///
@@ -1734,9 +1737,21 @@ fn orthog_reverse_extent_child(
     if !matches!(s.display, DisplayValue::Block | DisplayValue::ListItem) {
         return;
     }
-    // 物理宽 auto 限定（物理属性不换轴存储，style.width = 物理宽）。
-    if !matches!(s.width, LengthValue::Auto) {
-        return; // 显式宽/关键字域 FIXME
+    // 物理宽 auto/块轴关键字限定（物理属性不换轴存储，style.width = 物理宽）。
+    // R5467 挂账⑤（css-sizing-3 §5.2）：竖排反向域 width:min-content/max-content/
+    // fit-content(L) 的块轴值 = 内容块轴 extent——正交交换帧对该反向边无测量臂，
+    // 关键字域旧门 bail 保留 taffy 塌值 0 直通终局（kill-switch 探针实得 0；Auto
+    // 域由本臂 only-grow 回真值）。oracle 2026-12-04：块轴关键字 = 内容 extent、
+    // fit-content arg 无钳语义（fit-content(10px)/fit-content(50px) 终局 = extent
+    // 20/60，min-content≡max-content≡auto）。关键字域双向写（塌 0 撤回真值，撤
+    // only-grow）；Auto 域维持 only-grow（R5467 缺陷 2 口径，语义已对域不收缩）。
+    // 显式 Px/%/stretch 维持不触。
+    let is_width_keyword = matches!(
+        s.width,
+        LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
+    );
+    if !matches!(s.width, LengthValue::Auto) && !is_width_keyword {
+        return; // 显式宽/stretch 域 FIXME
     }
     // 流内块级子 bail（块子嵌套 extent 递归域 FIXME）；inline 元素子放行——collect
     // 竖排不走 FLAT_CHILD_WALK（collect_items :1555），span 等经 build_flatten_run_
@@ -1798,8 +1813,11 @@ fn orthog_reverse_extent_child(
         _ => (0.0, f32::MAX),
     };
     let new_width = (block_extent + frame).max(min_w).min(max_w);
-    if !new_width.is_finite() || new_width <= c.width + 0.5 {
-        return; // only-grow：塌 0 域 grow 回真值；语义已对域不收缩。
+    if !new_width.is_finite() {
+        return;
+    }
+    if !is_width_keyword && new_width <= c.width + 0.5 {
+        return; // only-grow：塌 0 域 grow 回真值；语义已对域不收缩（Auto 域）。
     }
     c.width = new_width;
     c.content_width = block_extent;
