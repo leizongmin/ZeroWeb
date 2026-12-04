@@ -18943,10 +18943,19 @@
       }
     } catch (_e) {}
   }
-  Object.defineProperty(globalThis, 'scrollX', { configurable: true, get: function () { return _winScroll.left; } });
-  Object.defineProperty(globalThis, 'pageXOffset', { configurable: true, get: function () { return _winScroll.left; } });
-  Object.defineProperty(globalThis, 'scrollY', { configurable: true, get: function () { return _winScroll.top; } });
-  Object.defineProperty(globalThis, 'pageYOffset', { configurable: true, get: function () { return _winScroll.top; } });
+  // k173（wptfyi-dom）：视口几何属性写侧——CSSOM View 的 scrollX/pageXOffset/
+  // scrollY/pageYOffset（及 screenLeft/screenTop）在 real browser 均为 [Replaceable]
+  // readonly：赋值 CreateDataProperty 在 receiver 上建 own 数据属性（覆盖自身
+  // accessor，读回即赋值值——window.innerWidth = 100 同族行为）。旧 scrollX 族
+  // get-only（gOPD().set undefined）、screenLeft/screenTop 未挂载——WPT webidl
+  // setter-argument「[Replaceable] setter」3F。
+  // https://drafts.csswg.org/cssom-view/#extensions-to-the-window-interface
+  Object.defineProperty(globalThis, 'scrollX', { configurable: true, get: function () { return _winScroll.left; }, set: function (v) { Object.defineProperty(this, 'scrollX', { value: v, writable: true, enumerable: true, configurable: true }); } });
+  Object.defineProperty(globalThis, 'pageXOffset', { configurable: true, get: function () { return _winScroll.left; }, set: function (v) { Object.defineProperty(this, 'pageXOffset', { value: v, writable: true, enumerable: true, configurable: true }); } });
+  Object.defineProperty(globalThis, 'scrollY', { configurable: true, get: function () { return _winScroll.top; }, set: function (v) { Object.defineProperty(this, 'scrollY', { value: v, writable: true, enumerable: true, configurable: true }); } });
+  Object.defineProperty(globalThis, 'pageYOffset', { configurable: true, get: function () { return _winScroll.top; }, set: function (v) { Object.defineProperty(this, 'pageYOffset', { value: v, writable: true, enumerable: true, configurable: true }); } });
+  Object.defineProperty(globalThis, 'screenLeft', { configurable: true, get: function () { return 0; }, set: function (v) { Object.defineProperty(this, 'screenLeft', { value: v, writable: true, enumerable: true, configurable: true }); } });
+  Object.defineProperty(globalThis, 'screenTop', { configurable: true, get: function () { return 0; }, set: function (v) { Object.defineProperty(this, 'screenTop', { value: v, writable: true, enumerable: true, configurable: true }); } });
   globalThis.scrollTo = function (a, b) { _zwApplyScroll(_winScroll, a, b, false); _zwFireScroll(null, null, null); };
   globalThis.scroll = globalThis.scrollTo;
   globalThis.scrollBy = function (a, b) { _zwApplyScroll(_winScroll, a, b, true); _zwFireScroll(null, null, null); };

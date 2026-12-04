@@ -456,6 +456,126 @@ HTMLVideoElement:"HTMLMediaElement",
   }
 })();
 
+// ── k173（刀173，2026-12-04）：Document.prototype body 真算法＋relList
+// [PutForwards] 写侧（WPT webidl setter-argument 4F）──
+// k122 generic route 的两处缺口：① Document.body（kind 1 writable）set 臂＝品牌过即
+// `_k122Slot` 静默 own 槽——undefined 值（no-args IDL 缺省）无 throw，setter-argument
+// 「Object attribute setter should treat no arguments as undefined」期望
+// HierarchyRequestError；② relList（kind 2 readonly）get-only——gOPD().set undefined，
+// PutForward 测试 `.set` 读即 TypeError。本块在 k122 装配后重挂真 accessor，品牌卫兵
+// 自含（instanceof 前置，不依赖 k122 rewrap），名 "get/set X"／e:true+c:true 沿
+// k122 accessor 形（idlharness facet 面）。
+// spec https://html.spec.whatwg.org/multipage/dom.html#dom-document-body
+// https://webidl.spec.whatwg.org/#PutForwards
+(function () {
+  'use strict';
+  var _Doc = globalThis.Document;
+  if (_Doc && _Doc.prototype) {
+    // body getter：spec「body element＝html 元素首个 body/frameset 元素子」。消费面
+    // 仅 own face 缺席的 doc 形（singleton/detached 均自带 own accessor，proxy 恒走
+    // trap—— learnings #102 原型侧 accessor 对 proxy 不可达）与描述符 facet 显式
+    // get.call（idlharness assert_type_is：new Document() 无 documentElement → null
+    // ＝ HTMLElement? 合法缺省）。
+    var _k173BodyGet = function () {
+      if (!(this instanceof _Doc)) throw new TypeError('Illegal invocation');
+      var de = null;
+      try { de = this.documentElement; } catch (_eK173de) {}
+      if (!de || typeof de !== 'object') return null;
+      var kids = null;
+      try { kids = de.childNodes; } catch (_eK173kd) {}
+      if (!kids) return null;
+      for (var i = 0; i < kids.length; i++) {
+        var k = kids[i];
+        if (!k || k.nodeType !== 1) continue;
+        var ln = '';
+        try { ln = String(k.localName || '').toLowerCase(); } catch (_eK173l) { continue; }
+        var ns = null;
+        try { ns = k.namespaceURI || null; } catch (_eK173n) {}
+        if (ns === 'http://www.w3.org/1999/xhtml' && (ln === 'body' || ln === 'frameset')) return k;
+      }
+      return null;
+    };
+    // body setter：spec #dom-document-body 步骤——① 值非 body/frameset 元素即抛
+    // HierarchyRequestError（null/undefined 同落此步——IDL HTMLElement? 转换缺省
+    // null 非元素；k122 generic route 对 undefined 静默＝2F 根因）；② 非元素对象/
+    // 原始值走 IDL 转换层 TypeError（Document.body.html「Setting document.body to
+    // a string.」）；③ same-as-body 早退；④ 现首个 body/frameset 子 replace
+    //（insertBefore+remove 保后续兄弟——f2.nextSibling===f1）；⑤ 无 document
+    // element 抛 HierarchyRequestError；⑥ append 到 document element（root 非
+    // html 也 append——getter 读 null 面）。
+    var _k173BodySet = function (newBody) {
+      if (!(this instanceof _Doc)) throw new TypeError('Illegal invocation');
+      if (newBody == null) {
+        throw new (globalThis.DOMException || Error)(
+          "Failed to set the 'body' property on 'Document': the new value is not a body or frameset element.",
+          'HierarchyRequestError');
+      }
+      if (typeof newBody !== 'object' || (newBody.nodeType | 0) !== 1) {
+        throw new globalThis.TypeError(
+          "Failed to set the 'body' property on 'Document': parameter 1 is not of type 'HTMLElement'.");
+      }
+      var _ns = null, _ln = '';
+      try { _ns = newBody.namespaceURI || null; } catch (_eK173ns) {}
+      try { _ln = String(newBody.localName || '').toLowerCase(); } catch (_eK173ln) {}
+      if (_ns !== 'http://www.w3.org/1999/xhtml' || (_ln !== 'body' && _ln !== 'frameset')) {
+        throw new (globalThis.DOMException || Error)(
+          "Failed to set the 'body' property on 'Document': the new value is not a body or frameset element.",
+          'HierarchyRequestError');
+      }
+      var _de = null;
+      try { _de = this.documentElement; } catch (_eK173de2) {}
+      if (!_de || typeof _de !== 'object') {
+        throw new (globalThis.DOMException || Error)(
+          "Failed to set the 'body' property on 'Document': the Document has no document element.",
+          'HierarchyRequestError');
+      }
+      var _kids = null;
+      try { _kids = _de.childNodes; } catch (_eK173kd2) {}
+      if (_kids) {
+        for (var i = 0; i < _kids.length; i++) {
+          var sk = _kids[i];
+          if (!sk || sk.nodeType !== 1) continue;
+          var sn = null, sl = '';
+          try { sn = sk.namespaceURI || null; } catch (_eK173sn) {}
+          try { sl = String(sk.localName || '').toLowerCase(); } catch (_eK173sl) {}
+          if (sn === 'http://www.w3.org/1999/xhtml' && (sl === 'body' || sl === 'frameset')) {
+            if (sk === newBody) return;
+            _de.insertBefore(newBody, sk);
+            _de.removeChild(sk);
+            return;
+          }
+        }
+      }
+      _de.appendChild(newBody);
+    };
+    try { Object.defineProperty(_k173BodyGet, 'name', { value: 'get body', configurable: true }); } catch (_eK173bgn) {}
+    try { Object.defineProperty(_k173BodySet, 'name', { value: 'set body', configurable: true }); } catch (_eK173bsn) {}
+    Object.defineProperty(_Doc.prototype, 'body', { get: _k173BodyGet, set: _k173BodySet, enumerable: true, configurable: true });
+  }
+  // relList [PutForwards=rel] 写侧：a/area/link/form（HTML ns）四原型 accessor 补
+  // set——转发 `this.rel = value`（DOMString null→'null' 沿 k163b trap 臂约定；
+  // undefined→'undefined'）。读侧委托元素 get trap（R374 DOMTokenList 集合面，
+  // proxy 恒截不回落原型——无自环），品牌卫兵前置（invalid this → TypeError）。
+  var _k173RlIfaces = ['HTMLAnchorElement', 'HTMLAreaElement', 'HTMLLinkElement', 'HTMLFormElement'];
+  for (var _k173ri = 0; _k173ri < _k173RlIfaces.length; _k173ri++) {
+    (function (iName) {
+      var c = globalThis[iName];
+      if (!c || !c.prototype) return;
+      var _k173RlGet = function () {
+        if (!(this instanceof c)) throw new TypeError('Illegal invocation');
+        return this.relList;
+      };
+      var _k173RlSet = function (v) {
+        if (!(this instanceof c)) throw new TypeError('Illegal invocation');
+        this.setAttribute('rel', v === null ? 'null' : String(v));
+      };
+      try { Object.defineProperty(_k173RlGet, 'name', { value: 'get relList', configurable: true }); } catch (_eK173rg) {}
+      try { Object.defineProperty(_k173RlSet, 'name', { value: 'set relList', configurable: true }); } catch (_eK173rs) {}
+      Object.defineProperty(c.prototype, 'relList', { get: _k173RlGet, set: _k173RlSet, enumerable: true, configurable: true });
+    })(_k173RlIfaces[_k173ri]);
+  }
+})();
+
 // ── k154（刀154，2026-12-04）：HTMLOptionsCollection.prototype length own 补挂 ──
 // k122 装配期对 length 按 _k122AncestorHas 祖先供给跳挂（HTMLCollection.prototype
 // 既有 length accessor），proto 缺 own 长度＝idlharness "interface: attribute

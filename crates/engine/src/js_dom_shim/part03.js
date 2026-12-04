@@ -20015,6 +20015,27 @@
     this._finishedP = new Promise(function (r) { resolveFinish = r; });
     this._resolveFinish = resolveFinish;
   }
+  // k173（wptfyi-dom，2026-12-04）：Animation.prototype id 真 accessor——WPT webidl
+  // setter-argument「String attribute setter」4F 根因：gOPD(Animation.prototype,'id')
+  // 恒 undefined（旧仅 ctor own `this.id=''`，`.set` 读即 TypeError）。Web Animations
+  // #animation-id DOMString：品牌卫兵（this 非 Animation → TypeError——invalid-this
+  // ×3 值形 ×5 this 形）＋String 转换（setter.call(anim) 无参 → undefined →
+  // 'undefined' stringified）。ctor own 赋值 `this.id=''` 经 setter 落 WeakMap，
+  // 读侧初值 '' 面不变。
+  // https://www.w3.org/TR/web-animations-1/#animation-id
+  var _zwAnimIdStore = new WeakMap();
+  var _zwAnimIdGet = function () {
+    if (!(this instanceof Animation)) throw new TypeError('Illegal invocation');
+    var v = _zwAnimIdStore.get(this);
+    return v === undefined ? '' : v;
+  };
+  var _zwAnimIdSet = function (v) {
+    if (!(this instanceof Animation)) throw new TypeError('Illegal invocation');
+    _zwAnimIdStore.set(this, String(v));
+  };
+  try { Object.defineProperty(_zwAnimIdGet, 'name', { value: 'get id', configurable: true }); } catch (_eK173gn) {}
+  try { Object.defineProperty(_zwAnimIdSet, 'name', { value: 'set id', configurable: true }); } catch (_eK173sn) {}
+  Object.defineProperty(Animation.prototype, 'id', { get: _zwAnimIdGet, set: _zwAnimIdSet, enumerable: true, configurable: true });
   Animation.prototype._applyEndState = function (force) {
     var eff = this._effect;
     var end = eff && eff._endState;

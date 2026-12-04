@@ -11590,6 +11590,9 @@
     // 期望 HierarchyRequestError）。落地：现 body element（body 缺则 frameset——与 getter
     // 分派同口径）replace，均无 → append 到 documentElement。旧无 setter（赋值静默建
     // own 属性，getter 读回赋值值）。
+    // FIXME(k173): spec 步骤 1 对 null/undefined（IDL HTMLElement? 转换缺省）应抛
+    // HierarchyRequestError（非 TypeError）——本 own face 仍走 TypeError 臂（corpus 无
+    // 覆盖面）；Document.prototype 描述符面真算法见 part17 k173 块。
     set body(newBody) {
       if (!newBody || typeof newBody !== 'object' || (newBody.nodeType | 0) !== 1) {
         throw new globalThis.TypeError(

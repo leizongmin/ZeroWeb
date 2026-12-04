@@ -628,3 +628,7 @@ include!("js_dom_bridge_tests/part217_k164b_iface_chain_pins.rs");
 // 刀165b（wptfyi-dom，2026-12-04）：Document.prototype XPathEvaluatorBase 三操作
 // name/length 描述符面常驻钉（面注释见文件头）。
 include!("js_dom_bridge_tests/part218_k165b_xpath_proto_ops_pins.rs");
+// 刀173（wptfyi-dom，2026-12-04）：setter-argument 四面常驻钉——Animation id
+// accessor／Document.prototype body 真算法／window [Replaceable] 写侧／relList
+// [PutForwards] 写侧（面注释见文件头）。
+include!("js_dom_bridge_tests/part219_k173_setter_argument_pins.rs");

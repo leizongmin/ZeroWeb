@@ -4925,6 +4925,12 @@
             // 同步客户端缓存：class→_classCache、value→_inputValues，使 setAttribute 与
             // classList/className、.value getter 协作一致（否则后续 classList.add 读 stale 缓存丢值）。
             if (n === 'class') _classCache[key] = v;
+            // k173：DOMTokenList 反射族（R374 rel/sandbox/sizes/for/controlsList/
+            // blocking，后缀 ':attr' 键）缓存同步——setAttribute 与 relList 等 token
+            // 集合读协作（旧仅 class 同步，先读集合再写同名属性的顺序丢写入值；
+            // setter-argument PutForward 先读 relList.length 再经 [PutForwards] set
+            // 的顺序实证）。仅刷新 _classListProxy 已建的后缀键，无键属性零影响。
+            else if (_classCache[key + ':' + n] != null) _classCache[key + ':' + n] = v;
             else if (n === 'value') {
               // R2996：setAttribute('value') 重同步 defaultValue。R3902b：INPUT/TEXTAREA 已脏
               // （value IDL set / 克隆传播的 dirty value flag）时**不覆写** `_inputValues`
