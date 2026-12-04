@@ -31,3 +31,5 @@ wnp `[[GetOwnProperty]]` 面失败机制＝`appendIframeWithName`（测试 L240-
 ## 5 · 新缺陷发现：innerHTML 含 iframe 标签＝进程级静默崩溃（k194-b 候选挂账）
 
 k194-mat 探针 D3 臂（子文档 `body.innerHTML = '<iframe name="9"></iframe>'`）零字节日志 RC=1。三臂隔离（/tmp/k194-iso-{a,b,c}.log，bin d9e4d8f5）：a＝子文档 innerHTML **div** 正常完成（throw-dump 全文在案）；b＝**主文档** innerHTML iframe 零字节；c＝子文档 innerHTML iframe 零字节——**与文档域无关，innerHTML 赋值含 `<iframe>` 标签即杀 runner 进程**（初载 markup 解析路径不受累，语料在册页均走初载）。HEAD 基线归因：checkout 两刀面文件至 HEAD 重建 bin `3d6778d7…` 复跑 b 臂同形零字节——**先在缺陷，非本刀引入**（刀面文件回填后重建 md5 与首建恒等 d9e4d8f5，确定性域闭环）。修复域＝innerHTML 片段解析管线（宿主 Rust 侧 panic 或原生栈溢出嫌疑，未溯），独立刀面候选。
+
+> **2026-12-05 k194-b 翻案订正**：上述「进程级静默崩溃」结论**作废**——零字节 RC=1 实为 corpus skip 规则（`webidl_case_skipped` 按 `source.contains("<iframe")` 滤页）把三臂探针静默滤空后空用例集 exit(1) 零输出的正常退出形态，页面从未执行；innerHTML 含 iframe 主/子文档两面真实执行均正常（setter-ok/物化/IFRAME）。完整翻案链与落地面见 [k194b 翻案证据](2026-12-05-k194b-innerhtml-iframe-crash-refutation.md)。
