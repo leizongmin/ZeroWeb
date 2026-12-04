@@ -636,3 +636,6 @@ include!("js_dom_bridge_tests/part220_k174_implicit_this_pins.rs");
 // 刀175（wptfyi-dom，2026-12-04）：frame win [Global] 成员品牌门＋per-frame
 // implicit-this 常驻钉（面注释见文件头）。
 include!("js_dom_bridge_tests/part221_k175_frame_realm_pins.rs");
+// 刀 k271（wptfyi-css，2026-12-04）：简写属性 css-wide 关键字支持面常驻钉
+//（decl_supported 关键字臂 is_shorthand_property 补齐，面注释见文件头）。
+include!("js_dom_bridge_tests/part222_k271_shorthand_supports_pins.rs");

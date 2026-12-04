@@ -67,6 +67,10 @@ mod k266_csswide_pins;
 /// k269：var() 名字实参任意替换＋依赖环 guaranteed-invalid 钉面（css-variables-2
 /// §replace-a-var-function＋css-variables-1 §3.4 Cycles；gather 步骤 2.4）。
 mod k269_var_name_cycle_pins;
+/// k271：环边名字实参通道化＋if() 环语义委托＋attr 材料名字实参收口钉
+/// （css-variables-1 §3.4＋css-values-5 §if-notation S4/§attr-security；gather
+/// 步骤 2.4＋4.76 站＋级联前 attr drops 站）。
+mod k271_cycle_channel_pins;
 /// k135：伪元素存储槽 background 判据扩面（CSS Shadow Parts §3.2.2）。
 mod kc5r135_slot_gate;
 /// k136：异种伪元素槽表＋first-line/first-letter part 通道 plumbing。

@@ -6783,11 +6783,15 @@ fn decl_supported(style: &mut zero_style_system::ComputedStyle, prop: &str, val:
     // 已知属性恒真；revert-rule-in-fallback `CSS.supports('margin:revert-rule')`
     // 前置门驱动）。`--x:revert-rule` 形由上方 `--` 前缀臂先行放行。
     // <https://drafts.csswg.org/css-cascade-7/#revert-rule-keyword>
+    // k271：简写臂补齐（级联 5 §css-wide-keywords——关键字对简写同受理，
+    // known_properties() 仅长手注册表；is_shorthand_property 同表域）。
+    // <https://drafts.csswg.org/css-cascade-5/#default-keyword>
     if matches!(
         val.trim().to_ascii_lowercase().as_str(),
         "initial" | "inherit" | "unset" | "revert" | "revert-layer" | "revert-rule"
     ) {
-        return zero_style_system::PropertyRegistry::known_properties().contains(&prop);
+        return zero_style_system::PropertyRegistry::known_properties().contains(&prop)
+            || zero_style_system::shorthand::is_shorthand_property(prop);
     }
     // 组 F 批（css-anchor-position-1）：`position-area` 文法面由
     // [`dom_bindings::position_area`] 裁决（style-system 注册表不含该属性——

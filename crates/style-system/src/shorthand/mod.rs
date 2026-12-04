@@ -61,6 +61,17 @@ fn wide_keyword_to_longhands(
         .collect()
 }
 
+/// k271：属性是否为本模块在册简写（CSSOM 支持性查询臂——`known_properties()`
+/// 长手注册表不含简写名，`CSS.supports('margin: <css-wide 关键字>')` 对简写
+/// 恒 false；级联 5 §css-wide-keywords 关键字对简写同受理。驱动：
+/// revert-rule-in-fallback `CSS.supports('margin:revert-rule')` 前置门）。
+/// 覆盖面与 [`pending_shorthand_longhands`] 表同域（`all` 等表外简写仍
+/// false——FIXME: 随表扩展）。
+/// <https://drafts.csswg.org/css-cascade-5/#default-keyword>
+pub fn is_shorthand_property(property: &str) -> bool {
+    pending_shorthand_longhands(property).is_some()
+}
+
 /// R2873：常见简写属性展开后的长属性名集合（用于 `var()` pending-substitution）。
 ///
 /// 仅覆盖常见简写。未列出的简写在值含 `var()` 时走既有「展开失败 → 丢弃」行为（无回归，

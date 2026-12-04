@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use zero_css_parser::values::{CalcExpr, LengthValue};
 use zero_css_parser::{Token, Tokenizer};
 
+use crate::if_function;
 use crate::property::ComputedStyle;
 use crate::property::types::{ColumnHeightComputedValue, ColumnWidthComputedValue, FlexBasisValue, LineHeightValue};
 
@@ -752,7 +753,7 @@ fn find_var_function(value: &str, start: usize) -> Option<usize> {
 }
 
 /// 将 var() 内部内容拆为 `(name, Option<fallback>)`（按顶层逗号）。
-fn split_var_name_fallback(inner: &str) -> (&str, Option<&str>) {
+pub(crate) fn split_var_name_fallback(inner: &str) -> (&str, Option<&str>) {
     match find_top_level_comma(inner) {
         Some(pos) => (inner[..pos].trim(), Some(inner[pos + 1..].trim())),
         None => (inner.trim(), None),
@@ -760,7 +761,7 @@ fn split_var_name_fallback(inner: &str) -> (&str, Option<&str>) {
 }
 
 /// 在字符串中查找匹配的右括号。
-fn find_matching_paren(s: &str, start: usize) -> Option<usize> {
+pub(crate) fn find_matching_paren(s: &str, start: usize) -> Option<usize> {
     let bytes = s.as_bytes();
     let mut depth = 1;
     let mut i = start;
@@ -805,10 +806,20 @@ fn find_top_level_comma(s: &str) -> Option<usize> {
 /// - **链外引用节点不在环集**：`--x:var(--y,valid); --y:var(--a,valid)` 引
 ///   环链时 x/y 存活——环上属性除名后引用按缺席走 fallback（guaranteed-
 ///   invalid 引用语义），fallback 照常消费。
-/// - **边提取为扁平 var( 扫描**（不跳过整调用）：名字实参内嵌 var() 的字面
-///   名边照常收取（`--self: var(var(--self))` → 自环边）。纯名字链环
+/// - **边只经名字实参通道**（k271 修正）：每 var( 调用整体消费（advance
+///   越过匹配右括号），名字实参再入工作表递归展开（显式表、无递归栈）——
+///   fallback 内容非依赖通道不建边（csswg-drafts#11500：「unused fallback」
+///   形 `--outer: var(--unknown, var(--cycle-prop))` 全键存活）。名字实参
+///   内嵌 var() 的字面名边照常收取（`--self: var(var(--self))` → 自环边；
+///   `var(var(--b), var(--c))` → b/c 双边）。纯名字链环
 ///   （`--cyclic: var(var(--name))` 且 `--name` 值恰为字面名）静态边不可见，
 ///   由运行时替换就地捕获（[`substitute_var_name_argument`]），不进本站。
+/// - **含 if() 声明跳过静态边提取**（k271）：if() 条件与未取支路的 var()
+///   引用非「被求值依赖」（css-values-5 §if-notation S4——R4 first-match-
+///   wins 未取支路不求值；R1 环达被求值声明才整声明 IACVT）。静态建边会
+///   误除名（if-cycle.html key9/key13：条件经 `--y: var(--prop)` 引回被求
+///   值声明应走 R1 → ''，而非 2.4 静态除名同果）。跳过后本站不除名，环
+///   语义整归 4.76 if() 站求值期 `VarTextErr::UnderEval` 归因栈处置。
 /// - 边只计表内节点；`[`SCOPE_IACVT`]` 标记值无 var( 边，不入环。
 ///
 /// 在 gather 合并表（继承＋自身 raw）上调用；除名先于 CSS-wide 关键字步与
@@ -819,26 +830,42 @@ pub(crate) fn remove_var_cycles(props: &mut HashMap<String, String>) {
     if keys.is_empty() {
         return;
     }
-    // 边表：k → 该声明值内全部 var( 字面名引用（含嵌套与 fallback 内出现）。
+    // 边表：k → 名字实参通道可达的全部 var( 字面名引用（k271 起 fallback
+    // 内容不建边；含 if() 声明零边）。
     let mut adj: HashMap<&str, Vec<&str>> = HashMap::with_capacity(keys.len());
     for k in &keys {
         let Some(raw) = props.get(k) else { continue };
+        // k271：if() 声明整体跳过——条件/支路 var() 引用按 css-values-5
+        // §if-notation S4 规则由 4.76 站求值期处置（R4 未取支路不求值＝
+        // 无依赖边；R1 环达被求值声明归因）。
+        // <https://drafts.csswg.org/css-values-5/#if-notation>
+        if if_function::has_if_call(raw) {
+            adj.insert(k.as_str(), Vec::new());
+            continue;
+        }
         let mut outs: Vec<&str> = Vec::new();
-        let mut idx = 0usize;
-        // 扁平扫描：每个 var( 出现独立配对取名字实参（advance 仅越 "var("，
-        // 嵌套调用继续收边）；未闭合括号终止（与替换器防环口径一致）。
-        while let Some(off) = find_var_function(raw, idx) {
-            let inner_start = off + 4;
-            let Some(end) = find_matching_paren(raw, inner_start) else {
-                break;
-            };
-            let inner = &raw[inner_start..end];
-            let (name, _) = split_var_name_fallback(inner);
-            let nm = name.trim();
-            if is_custom_property_name(nm) {
-                outs.push(nm);
+        // 名字实参递归展开：显式工作表（无递归栈）。每个 var( 出现整调用
+        // 消费（advance 越匹配右括号→ fallback 不入边通道），名字实参非
+        // 纯名时入表续展；未闭合括号终止当前文本扫描（与替换器防环口径
+        // 一致）。总推入次数 ≤ var( 出现数 → 线性。
+        let mut work: Vec<&str> = vec![raw];
+        while let Some(text) = work.pop() {
+            let mut idx = 0usize;
+            while let Some(off) = find_var_function(text, idx) {
+                let inner_start = off + 4;
+                let Some(end) = find_matching_paren(text, inner_start) else {
+                    break;
+                };
+                let inner = &text[inner_start..end];
+                let (name, _) = split_var_name_fallback(inner);
+                let nm = name.trim();
+                if is_custom_property_name(nm) {
+                    outs.push(nm);
+                } else if nm.contains("var(") {
+                    work.push(nm);
+                }
+                idx = end + 1;
             }
-            idx = off + 4;
         }
         adj.insert(k.as_str(), outs);
     }

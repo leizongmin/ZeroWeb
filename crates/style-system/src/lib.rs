@@ -3747,6 +3747,29 @@ impl StyleSystem {
                     None => false,
                 }
             };
+            // k271：attr 材料自定义项登记（subst 改值前按原件收名——css-
+            // values-4 §attr-security：attr() 产物文本替换后词痕消失，仅凭
+            // `tainted` 旗（产物取 URL 形）漏 `type(*)` 名字产物形；经 var()
+            // 名字实参通道引用的消费声明在 drops 收口）。
+            // <https://drafts.csswg.org/css-values-4/#attr-security>
+            let mut attr_material_customs: Vec<String> = Vec::new();
+            fn collect_attr_material(out: &mut Vec<String>, p: &str, v: &str) {
+                if p.starts_with("--") && zero_css_parser::values::has_attr_word(v) && !out.iter().any(|n| n == p) {
+                    out.push(p.to_string());
+                }
+            }
+            for (p, v, ..) in matching.iter() {
+                collect_attr_material(&mut attr_material_customs, p, v);
+            }
+            for (p, v, ..) in host_matching.iter() {
+                collect_attr_material(&mut attr_material_customs, p, v);
+            }
+            for (p, v, ..) in slotted_matching.iter() {
+                collect_attr_material(&mut attr_material_customs, p, v);
+            }
+            for (p, v, _) in inline_decls.iter() {
+                collect_attr_material(&mut attr_material_customs, p, v);
+            }
             hints.retain_mut(|(_, v)| subst("", v));
             matching.retain_mut(|(p, v, ..)| subst(p, v));
             host_matching.retain_mut(|(p, v, ..)| subst(p, v));
@@ -3760,7 +3783,17 @@ impl StyleSystem {
             // 文法位放行前被文法拒意外遮蔽）。跨元素继承同名项不在本站视野
             //（FIXME: 污染旗标随 custom map 传递后按消费站收口）。
             // <https://drafts.csswg.org/css-values-4/#attr-security>
-            if !tainted_customs.is_empty() {
+            // k271 补名字实参通道（css-values-5 §attr-security＋css-variables-2
+            // §replace-a-var-function）：`--name: attr(…type(*))`（名字产物，
+            // 非 URL 形不入 tainted_customs）经 `var(var(--name))` 名字实参通
+            // 道引用时污染代入值整体（驱动：variable-reference-name-substitution
+            // -attr-taint 页 through-another-custom-property／earlier-value 两键）。
+            // 名字实参＝顶层逗号前段整段扫描（`var(var(--name))` 名字段内嵌
+            // var() 命中；值通道纯名引用不误伤——污染只对 <url> 生效）；fallback
+            // 非名字通道不扫。FIXME: 传递闭包（`--mid: var(--name)` 二跳链）未
+            // 建，语料未覆盖。
+            // <https://drafts.csswg.org/css-values-5/#attr-security>
+            if !tainted_customs.is_empty() || !attr_material_customs.is_empty() {
                 fn var_refs_custom(value: &str, name: &str) -> bool {
                     let mut from = 0;
                     while let Some(rel) = value[from..].find("var(") {
@@ -3776,10 +3809,31 @@ impl StyleSystem {
                     }
                     false
                 }
+                // 名字实参通道引用扫描：每 var( 调用整消费取名字段（顶层逗号
+                // 前段），字段内嵌 var() 引用即命中（`var(var(--name))`）。
+                fn var_name_arg_refs_custom(value: &str, name: &str) -> bool {
+                    let mut idx = 0usize;
+                    while let Some(rel) = value[idx..].find("var(") {
+                        let off = idx + rel;
+                        let inner_start = off + 4;
+                        let Some(end) = crate::computed::find_matching_paren(value, inner_start) else {
+                            return false;
+                        };
+                        let (name_part, _) = crate::computed::split_var_name_fallback(&value[inner_start..end]);
+                        if var_refs_custom(name_part, name) {
+                            return true;
+                        }
+                        idx = end + 1;
+                    }
+                    false
+                }
                 let drops = |prop: &str, v: &str| {
                     !prop.starts_with("--")
                         && zero_css_parser::values::attr_target_fetches_url(prop)
-                        && tainted_customs.iter().any(|name| var_refs_custom(v, name))
+                        && (tainted_customs.iter().any(|name| var_refs_custom(v, name))
+                            || attr_material_customs
+                                .iter()
+                                .any(|name| var_name_arg_refs_custom(v, name)))
                 };
                 matching.retain_mut(|(p, v, ..)| !drops(p, v));
                 host_matching.retain_mut(|(p, v, ..)| !drops(p, v));

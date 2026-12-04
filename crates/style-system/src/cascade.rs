@@ -17,6 +17,12 @@ use zero_css_parser::values::{LengthValue, parse_length};
 #[allow(dead_code)]
 static K270_REVERT_FAMILY_FACE: [u8; 29] = *b"ZW-K270-REVERT-FAMILY-FACE-01";
 
+// k271 刀面指纹（环边名字实参通道＋if() 环委托＋attr 材料名字实参收口＋
+// 简写关键字支持面）：bin 内 grep -a 可验。
+#[used]
+#[allow(dead_code)]
+static K271_CYCLE_CHANNEL_FACE: [u8; 28] = *b"ZW-K271-CYCLE-CHANNEL-FACE-1";
+
 /// CSS 声明来源。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Origin {
