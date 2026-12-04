@@ -1332,6 +1332,159 @@ pub(super) fn stretch_abspos_direct_cb(box_node: &mut LayoutBox, styles: &HashMa
     rec(box_node, styles);
 }
 
+/// k267 face 判别字面（电池 FM 门 rodata 探针，`#[used]` 防链接裁除——先例
+/// GLBREAK_FACE_MARKER）。
+#[used]
+static K267_DIRECT_CALC_INSET_FACE: &str = "ZW-K267-DIRECT-CALC-INSET-FACE1";
+
+/// k267（css-values-4 §8.1.2 calc 混合单位 + CSS2 §10.3.7/§10.6.4 定位方程）：直挂
+/// abspos（parent 即 CB）的**含 % calc inset** 定位重解析。
+///
+/// converter `convert_length_to_lpa` Calc 臂只保留 % 项（taffy LengthPercentageAuto
+/// 无 px+% 混合表示，R4136 margin 同谱系），直父 positioned 场景 taffy 直解 inset
+/// 丢 px 偏移——`left: calc(50% - 25px)` 渲染为纯 50%（zzz-k267 探针：50px CB
+/// got 25px 应 0px）。视口-CB（R5465）/根-CB（11.7）/隔层 nested-CB（R3858）三域
+/// 已有 [`resolve_abspos_calc_inset`] 全式求值，唯直挂域缺口；本 pass 补齐（R4155b
+/// `stretch_abspos_direct_cb` 直挂同域先例）。margin 方程（R5376）/rtl 过约束
+/// （R5377）镜像 nested-CB pass 臂。
+///
+/// 域门（零漂移面）：仅 absolute（fixed 走视口/fixed-CB 链既有 pass）；仅对应轴
+/// inset 为含 % Calc 时重写该轴——px/裸 %/auto inset taffy 直解已正确（zzz-k267
+/// bare-% 臂实证），不动；多列映射子跳过（oof_static_mapped，R5139 同门）。
+/// FIXME: `width:auto` + 双侧 calc-% inset 的 stretch 尺寸域同丢 px 偏移，本刀不触
+///（corpus calc-interpolation target 定宽不触；taffy 直解 % 域既有行为保持）。
+///
+/// kill-switch `ZW_ABSPOS_DIRECT_CALC_INSET=0` 回退（入口读一次，bench-gate
+/// 递归热路径不逐节点 env 查询——R5465 同款）。
+pub(super) fn reposition_abspos_direct_cb_calc_insets(
+    box_node: &mut LayoutBox,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    viewport_width: f32,
+    viewport_height: f32,
+) {
+    fn walk(
+        box_node: &mut LayoutBox,
+        current_box_origin_x: f32,
+        current_box_origin_y: f32,
+        styles: &HashMap<NodeId, ComputedStyle>,
+        viewport_width: f32,
+        viewport_height: f32,
+    ) {
+        use zero_css_parser::values::LengthValue;
+        let box_is_cb = box_node.is_abspos_cb;
+        // R5377：CB direction 取本盒（§10.3.7 过约束按 CB direction 选边）。
+        let cb_is_rtl = box_node
+            .node_id
+            .and_then(|nid| styles.get(&nid))
+            .is_some_and(|s| matches!(s.direction, zero_style_system::property::types::DirectionValue::Rtl));
+        // CB padding-box（nested-CB pass 递归同式：origin=border-box 原点+border，
+        // 尺寸=width−双边框）。
+        let cb_origin_x = current_box_origin_x + box_node.border_left;
+        let cb_origin_y = current_box_origin_y + box_node.border_top;
+        let cb_width = (box_node.width - box_node.border_left - box_node.border_right).max(0.0);
+        let cb_height = (box_node.height - box_node.border_top - box_node.border_bottom).max(0.0);
+        for child in &mut box_node.children {
+            if box_is_cb
+                && child.is_absolute
+                && !child.oof_static_mapped
+                && let Some(style) = child.node_id.and_then(|nid| styles.get(&nid))
+            {
+                // k267 域门：对应轴 inset 为含 % Calc 才重写该轴（px/裸 % taffy 直解
+                // 已正确，零漂移）。
+                let pct_calc = |v: &LengthValue| matches!(v, LengthValue::Calc(e) if crate::converter::calc_expr_contains_percentage(e));
+                if pct_calc(&style.left) {
+                    // CSS2 §10.3.7 定位方程镜像 nested-CB pass 臂（margin 方程 R5376 /
+                    // rtl 过约束 R5377 同款）。
+                    if let Some(px) = resolve_abspos_calc_inset(
+                        &style.left,
+                        &style.font_size,
+                        cb_width,
+                        viewport_width,
+                        viewport_height,
+                    ) {
+                        let ml_px =
+                            resolve_abspos_real_length(&style.margin_left, &style.font_size, cb_width, cb_height)
+                                .unwrap_or(0.0);
+                        let ml_used = solved_auto_margin_left(style, cb_width, px, child).unwrap_or(ml_px);
+                        let x_rel = if cb_is_rtl {
+                            rtl_overconstrained_right_anchor(style, cb_width, px, child)
+                        } else {
+                            None
+                        }
+                        .unwrap_or(px + ml_used);
+                        child.x =
+                            cb_origin_x + x_rel - current_box_origin_x - box_node.border_left - box_node.padding_left;
+                    }
+                } else if pct_calc(&style.right) && matches!(style.left, LengthValue::Auto) {
+                    // 右缘锚（§10.3.18 rule 2）镜像 nested-CB pass 臂：盒右缘 = CB 右
+                    // − right − margin-right。
+                    if let Some(right_px) = resolve_abspos_calc_inset(
+                        &style.right,
+                        &style.font_size,
+                        cb_width,
+                        viewport_width,
+                        viewport_height,
+                    ) {
+                        let mr_px =
+                            resolve_abspos_real_length(&style.margin_right, &style.font_size, cb_width, cb_height)
+                                .unwrap_or(0.0);
+                        let target_x = cb_origin_x + cb_width - right_px - mr_px - child.width;
+                        child.x = target_x - current_box_origin_x - box_node.border_left - box_node.padding_left;
+                    }
+                }
+                if pct_calc(&style.top) {
+                    // CSS2 §10.6.4 同方程（垂直轴无 rtl 选边；nested-CB pass 同构）。
+                    if let Some(px) = resolve_abspos_calc_inset(
+                        &style.top,
+                        &style.font_size,
+                        cb_height,
+                        viewport_width,
+                        viewport_height,
+                    ) {
+                        let mt_px =
+                            resolve_abspos_real_length(&style.margin_top, &style.font_size, cb_width, cb_height)
+                                .unwrap_or(0.0);
+                        child.y = cb_origin_y + px + mt_px
+                            - current_box_origin_y
+                            - box_node.border_top
+                            - box_node.padding_top;
+                    }
+                } else if pct_calc(&style.bottom) && matches!(style.top, LengthValue::Auto) {
+                    // 下缘锚（§10.3.18 rule 2）镜像 nested-CB pass 臂。
+                    if let Some(bottom_px) = resolve_abspos_calc_inset(
+                        &style.bottom,
+                        &style.font_size,
+                        cb_height,
+                        viewport_width,
+                        viewport_height,
+                    ) {
+                        let mb_px =
+                            resolve_abspos_real_length(&style.margin_bottom, &style.font_size, cb_width, cb_height)
+                                .unwrap_or(0.0);
+                        let target_y = cb_origin_y + cb_height - bottom_px - mb_px - child.height;
+                        child.y = target_y - current_box_origin_y - box_node.border_top - box_node.padding_top;
+                    }
+                }
+            }
+            // 递归原点累积（nested-CB pass 同式：child 坐标相对本盒 content）。
+            let child_box_origin_x = current_box_origin_x + box_node.border_left + box_node.padding_left + child.x;
+            let child_box_origin_y = current_box_origin_y + box_node.border_top + box_node.padding_top + child.y;
+            walk(
+                child,
+                child_box_origin_x,
+                child_box_origin_y,
+                styles,
+                viewport_width,
+                viewport_height,
+            );
+        }
+    }
+    if std::env::var("ZW_ABSPOS_DIRECT_CALC_INSET").as_deref() == Ok("0") {
+        return;
+    }
+    walk(box_node, 0.0, 0.0, styles, viewport_width, viewport_height);
+}
+
 /// 子树是否含 float 盒（R3929 同款谓词语义——float 参与 static position/可用宽计算）。
 pub(super) fn subtree_has_float(b: &LayoutBox) -> bool {
     if b.float != zero_css_parser::values::FloatValue::None {

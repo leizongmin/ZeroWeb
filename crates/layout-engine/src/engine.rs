@@ -1695,6 +1695,29 @@ impl LayoutEngine {
             }
         }
 
+        // 11.7a-2（k267，css-values-4 §8.1.2 calc 混合单位 + CSS2 §10.3.7/§10.6.4 定位
+        // 方程）：直挂 abspos（parent 即 CB）的含 % calc inset 定位重解析——converter
+        // LPA Calc 臂只保 % 项（taffy LengthPercentageAuto 无混合表示），直挂域 taffy
+        // 直解丢 px 偏移（zzz-k267 探针实证：calc(50% - 25px) 渲染为纯 50%）。视口/根/
+        // 隔层 nested 三域已有全式求值 pass，本 pass 补直挂缺口（R4155b 同域先例）。
+        // kill-switch `ZW_ABSPOS_DIRECT_CALC_INSET=0`（default-on）。
+        // OPTIMIZATION：预扫描（R3858 同款，contiguous styles 扫描 ~20µs）——无 absolute
+        // 元素持含 % calc inset 则跳过整树 walk。
+        let has_direct_calc_pct_inset = styles.values().any(|s| {
+            matches!(s.position, PositionValue::Absolute)
+                && [&s.left, &s.top, &s.right, &s.bottom]
+                    .iter()
+                    .any(|v| matches!(v, LengthValue::Calc(e) if crate::converter::calc_expr_contains_percentage(e)))
+        });
+        if has_direct_calc_pct_inset {
+            abspos::reposition_abspos_direct_cb_calc_insets(
+                &mut root_box,
+                styles,
+                self.viewport_width,
+                self.viewport_height,
+            );
+        }
+
         // 11.7b R4017（CSS2 §10.3.7 static position）：block-level abspos top/bottom 均
         // auto 的垂直静态位——taffy static_position 对「前驱 in-flow 兄弟高度后续增长」
         // 用过期值（absolute-replaced-width-037 族：两行 p 兄弟按单行算，abspos 静态位

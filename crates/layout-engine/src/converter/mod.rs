@@ -1682,7 +1682,7 @@ fn extract_calc_definite_upper_bound(expr: &zero_css_parser::values::CalcExpr, v
 
 /// calc 表达式是否含百分比叶子（与 style-system computed 的判定同语义：含百分比的
 /// 表达式无法在计算值阶段完全解析，保留到布局层）。
-fn calc_expr_contains_percentage(expr: &zero_css_parser::values::CalcExpr) -> bool {
+pub(crate) fn calc_expr_contains_percentage(expr: &zero_css_parser::values::CalcExpr) -> bool {
     use zero_css_parser::values::{CalcExpr, LengthValue};
     match expr {
         // anchor()/anchor-size() 叶求值需布局锚几何（fallback % 槽轴基）——
