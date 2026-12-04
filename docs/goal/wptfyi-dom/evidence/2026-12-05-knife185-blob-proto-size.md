@@ -22,6 +22,10 @@ prototype 字面量赋值后（toStringTag 同区）`Object.defineProperty(Blob.
 - **批 2**（bin BEFORE 7f1eee16→MID/AFTER 50a65dad）：webidl **432P/10F/0T**＝446−15＋1 闭合，F comm REMOVED=1 恰靶行/ADDED=0，靶页三测全 Pass。dom **60,079P/2F/3T**＝F/T 四象限双向空，ΔP−153 恰 Range 双页截断带（replaceData 688→624 −64＋dataChange 728→639 −89，已知 ±150 双页带；Blob accessor 与 Range 面零机制关联，页预算截断既有形态），余 383 页恒等。englib **4590P/5F**＝五预存红恒等＋part233 pin ok（+1）＋m3 克隆修复复绿。
 - fmt RC=0；拼接 shim node --check 34 chunks 过（批前批后双跑）。
 
+## 换基复验（推送域 198be9c25）
+
+push 前 rebase 并入上游刀174 `11c71e265`（feat(engine)：:heading 伪类＋headingOffset/headingReset IDL，改动面 part04 +52／part05 +65）——**同 shim 拼接体**（k182 判例适用），推送域三腿复验（flock /tmp/k185-legs.lock，bin 35c6dbdb 三点一致）：webidl 432P/10F/0T F 集对批 2 双向恒等；dom 60,271P/2F/3T F/T 双向空、ΔP+192 恰 Range 双页带回摆（dataChange +55/replaceData +137）余 383 页恒等（headingoffset 页不在 dom 语料，k174 增益不落本 goal 计分面）；englib 4590P/5F 五红恒等＋k184/k185 双 pin ok。刀174 为 get trap 新属性名分支，与 R95 constructor 短路（part03）/Blob accessor（part02）不同名不同域，机制零交互，复验实证恒等。
+
 ## census
 
 本刀 **+1**（webidl）。实测轨 fold 挂账顺延：k173 基 91,424 起，k176 ~133＋k177 +3＋k178 +12＋k179 +11＋k180 +8＋k181 +3＋k182 +2＋k183 +2＋k184 +1＋本刀 +1 并轨，下轮电池轮实测收账；DC-3 结论维持 s10k161 九腿判定。
