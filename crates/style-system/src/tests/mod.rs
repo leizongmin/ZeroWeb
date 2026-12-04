@@ -86,6 +86,8 @@ mod k276_varargs_pins;
 /// k277：SVG presentation 属性 specified 承载表＋cursor 8 向恒等枚举钉
 ///（SVG 2 Appendix M；variable-presentation-attribute 语料）。
 mod k277_svg_presentation_pins;
+/// k285：§2.7.1 相对单位环真值臂＋JS registerProperty 注册镜像桥钉测。
+mod k285_js_registry_bridge_pins;
 /// k135：伪元素存储槽 background 判据扩面（CSS Shadow Parts §3.2.2）。
 mod kc5r135_slot_gate;
 /// k136：异种伪元素槽表＋first-line/first-letter part 通道 plumbing。

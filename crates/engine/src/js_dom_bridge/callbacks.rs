@@ -840,6 +840,9 @@ pub fn register_dom_callbacks(
     // 2026-11-17）——文档作用域注册（spec §register-a-custom-property），旧页注册
     // 不跨导航泄漏。
     crate::js_dom_bridge::registered_properties::clear_all();
+    // k285：style-system JS 注册镜像桥同生命周期清空（与上方注册表
+    // clear_all 成对——旧页注册不跨导航泄漏，compute 期注册视图同步归零）。
+    zero_style_system::clear_js_registered_properties();
     // js-dom M3 R100：handle 计数器改 thread-local 单调持久——旧版每次
     // `register_dom_callbacks`（run_page_scripts / execute_script_with_dom / dispatch_event
     // 各自注册）都从 0 重启，跨注册的 `__zw_create_element` 返回碰撞的 `__n0`——
@@ -3621,7 +3624,19 @@ pub fn register_dom_callbacks(
                 Some(args[5].as_str())
             };
             match super::registered_properties::register(&args[0], syntax, ip, inh, pp, initial) {
-                Ok(()) => String::new(),
+                Ok(()) => {
+                    // k285：注册真值单向推送 style-system 镜像桥（compute 期
+                    // 注册视图第二通道——注册表重建点并入；文档重置成对清空
+                    // 见本文件 registered_properties::clear_all 调用点）。
+                    // 归一 syntax 回取（刚注册成功必有）。
+                    zero_style_system::note_js_registered_property(
+                        args[0].clone(),
+                        super::registered_properties::syntax_of(&args[0]),
+                        inh,
+                        initial.map(str::to_string),
+                    );
+                    String::new()
+                }
                 Err((kind, msg)) => format!(
                     "{}|{}",
                     match kind {

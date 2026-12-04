@@ -754,7 +754,7 @@ impl StyleSystem {
         // 兜底默认值（CSS Properties and Values API）。
         // s168：并集含 shadow 作用域表（漏并集会错注册兜底默认/错跳过 per-元素伪
         // 计算；scopes 空时 chain 迭代零开销）。
-        self.registered_properties = collect_registered_properties(
+        self.registered_properties = build_registered_properties(
             stylesheets
                 .iter()
                 .chain(shadow_scopes.iter().flat_map(|s| s.sheets.iter())),
@@ -1025,7 +1025,7 @@ impl StyleSystem {
             *styles = self.compute_styles(doc, stylesheets);
             return;
         }
-        self.registered_properties = collect_registered_properties(stylesheets);
+        self.registered_properties = build_registered_properties(stylesheets);
         // s220：注册表重建即换代——gather 组合缓存旧条目按键失配惰性逐出。
         self.registered_properties_gen = self.registered_properties_gen.wrapping_add(1);
         self.font_feature_values = collect_font_feature_values(stylesheets);
@@ -2329,7 +2329,7 @@ impl StyleSystem {
         stylesheets: &[Stylesheet],
         parent_style: Option<&ComputedStyle>,
     ) -> ComputedStyle {
-        self.registered_properties = collect_registered_properties(stylesheets);
+        self.registered_properties = build_registered_properties(stylesheets);
         // s220：注册表重建即换代——gather 组合缓存旧条目按键失配惰性逐出。
         self.registered_properties_gen = self.registered_properties_gen.wrapping_add(1);
         self.font_feature_values = collect_font_feature_values(stylesheets);
@@ -4744,6 +4744,37 @@ impl StyleSystem {
             }
         }
 
+        // k285：§2.7.1 plain em 环真值臂——判据在 var 代入（4.5）＋attr 重裁
+        //（4.75）之后：font-size 终形真实落在 font 相对单位 em 上＋原始级联
+        // 声明 var() 引用某注册 `<length>` plain em 值属性＝环 → font-size
+        // IACVT 继承回退 16px（css-values attr-cycle attr 33 判例——与 k263
+        // calc 形「uses parent <unit>」父基旁路分裂）。fallback 位 var() 未
+        // 消费形不触发（attr 主值胜出＝attr 36「unused fallback 无环」判
+        // 例，终形 5px 非 font 相对）；var 经属性值间接引入形不触发（attr
+        // 32——原始声明无 var 文本，k261 站已裁）。判据站位的必要性：raw
+        // 级联文本引用在 attr fallback 位属惰性依赖，只有替换后仍落在消费
+        // 值上才成环。FIXME(k285+): attr 主值本身产 em＋fallback 引用 em
+        // 注册属性的合取形按本文本判据误连边（语料无此形；精确 provenance
+        // 需 attr 求值链路记录）。rem 根基不连边（contains_font_relative_
+        // unit 词边界数字前缀，前驱 ident 字节排除）。
+        // <https://drafts.css-houdini.org/css-properties-values-api-1/#dependency-cycles-via-relative-units>
+        if resolved_cascaded
+            .get("font-size")
+            .is_some_and(|fs| contains_font_relative_unit(&fs.to_ascii_lowercase()))
+        {
+            let cycle = self.registered_properties.iter().any(|(k, reg)| {
+                reg.syntax.as_deref() == Some("<length>")
+                    && self
+                        .custom_properties
+                        .get(k)
+                        .is_some_and(|v| contains_font_relative_unit(&v.to_ascii_lowercase()))
+                    && font_slot_references_var(cascaded, k)
+            });
+            if cycle {
+                resolved_cascaded.remove("font-size");
+            }
+        }
+
         // 4.755. css-mixins-1 §3：`<dashed-function>` 替换站（k109）。站序＝
         // var 代入（4.5）后、attr 重裁（4.75）后、random 求值（4.7）前：
         // 实参按调用属性语境替换（§3 arbitrary substitution 先行），untyped
@@ -7143,6 +7174,73 @@ fn collect_registered_properties<'a>(
             }
         }
     }
+    map
+}
+
+// k285：JS `CSS.registerProperty` 运行时注册镜像桥（style-system compute 期
+// 注册视图的第二通道；协议详见 [`note_js_registered_property`]）。
+//
+// engine 侧注册表（`js_dom_bridge::registered_properties` thread_local）是
+// 注册真值；style-system 侧 [`RegisteredProperty`] 消费面（typed 站门/
+// gather 兜底/random 授权/fn_types）此前只见 `@property` 规则通道
+//（[`collect_registered_properties`]）——JS 注册不可见＝k261 FIXME 缺口
+//（attr-cycle attr 33 判例面）。镜像协议：engine 注册成功即推送、文档重置
+// 即清空（成对调用）；注册表重建点在规则收集之后并入快照（JS 后注册胜出
+// ＝spec 注册序语义近似），每 compute 入口重建即含最新注册（s220 换代键
+// 随之失配逐出）。engine 与 style-system 同进程同线程 compute，
+// thread_local 与 engine 注册表同模式。
+// <https://drafts.css-houdini.org/css-properties-values-api-1/#dom-css-registerproperty>
+thread_local! {
+    static JS_REGISTERED_PROPERTIES: std::cell::RefCell<HashMap<String, RegisteredProperty>> =
+        std::cell::RefCell::new(HashMap::new());
+}
+
+/// k285 face 指纹（bin 字节锚——`#[used]` 防 release DCE；电池链 gen 门
+/// grep 消费）。
+#[used]
+#[allow(dead_code)]
+static K285_JSREG_BRIDGE_FACE: [u8; 25] = *b"ZW-K285-JSREG-BRIDGE-FACE";
+
+/// k285：engine 注册真值单向推送镜像（`CSS.registerProperty` 成功后调用；
+/// 同名覆盖＝spec 后注册胜出）。`syntax` 为归一描述符内容（engine 侧注册
+/// 表回取），按 `@property` 通道同形小写归一——消费门窄域只匹配 typed
+/// 分量，ident 字面量大小写差异不受扰。
+pub fn note_js_registered_property(
+    name: String,
+    syntax: Option<String>,
+    inherits: bool,
+    initial_value: Option<String>,
+) {
+    JS_REGISTERED_PROPERTIES.with(|slot| {
+        slot.borrow_mut().insert(
+            name,
+            RegisteredProperty {
+                inherits,
+                initial_value,
+                syntax: syntax.map(|s| s.trim().to_ascii_lowercase()),
+            },
+        );
+    });
+}
+
+/// k285：文档重置清空镜像（engine 注册表 `clear_all` 成对调用——注册为
+/// 文档作用域，不跨导航泄漏）。
+pub fn clear_js_registered_properties() {
+    JS_REGISTERED_PROPERTIES.with(|slot| slot.borrow_mut().clear());
+}
+
+/// k285：镜像快照（注册表重建点并入——规则收集后 extend，JS 后注册胜出）。
+fn js_registered_properties_snapshot() -> HashMap<String, RegisteredProperty> {
+    JS_REGISTERED_PROPERTIES.with(|slot| slot.borrow().clone())
+}
+
+/// k285：注册表全量重建＝`@property` 规则收集＋JS 注册镜像并入。s220 换代
+/// 键随重建失效（每 compute 入口重建即含最新 JS 注册）。
+fn build_registered_properties<'a>(
+    stylesheets: impl IntoIterator<Item = &'a Stylesheet>,
+) -> HashMap<String, RegisteredProperty> {
+    let mut map = collect_registered_properties(stylesheets);
+    map.extend(js_registered_properties_snapshot());
     map
 }
 
