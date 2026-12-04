@@ -2266,7 +2266,7 @@
             return c;
           }
           if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_wcRm) {} }
-          shadow.childNodes.push(c);
+          _zwSafePush(shadow.childNodes, c);
           // WC-M3 切片 3：反链强写（_zwForceParentLink——克隆节点的 parentNode 可能是
           // R84 getter-only 访问器，裸赋值被吞使展平子残留旧容器链——slots-fallback 簇
           // assignedNodes 的 shadow root 上溯死路根因）。
@@ -12960,7 +12960,7 @@
         if (!_c123Cc) continue;
         try { if (typeof _zwK91Set === 'function') _zwK91Set(_c123Cc, 'parentNode', root); } catch (_e123pn) {}
         if (_c123DeclNull) _c123StampWalk(_c123Cc);
-        root.childNodes.push(_c123Cc);
+        _zwSafePush(root.childNodes, _c123Cc);
       }
     }
     try { clone.__zwDeclarativeSR = root; } catch (_e123at) {}
@@ -37238,7 +37238,7 @@ return e;
       var list = [];
       for (var i = 0; i < sels.length; i++) {
         var found = globalThis.document.querySelectorAll(sels[i]);
-        for (var j = 0; j < found.length; j++) list.push(found[j]);
+        for (var j = 0; j < found.length; j++) _zwSafePush(list, found[j]);
       }
       return list;
     }
@@ -37280,9 +37280,9 @@ return e;
         try {
           if (!el.getAttribute || el.getAttribute.__zwK80Route === true) continue;
           var idv = el.getAttribute('id');
-          if (idv && !seen[idv]) { seen[idv] = 1; out.push(idv); }
+          if (idv && !seen[idv]) { seen[idv] = 1; _zwSafePush(out, idv); }
           var nmv = _zwIsHTMLNamespace(el) ? el.getAttribute('name') : null;
-          if (nmv && !seen[nmv]) { seen[nmv] = 1; out.push(nmv); }
+          if (nmv && !seen[nmv]) { seen[nmv] = 1; _zwSafePush(out, nmv); }
         } catch (_eNk) {}
       }
       return out;
@@ -37365,7 +37365,7 @@ return e;
       ownKeys: function(_t) {
         var list = snapshot();
         var out = [];
-        for (var i = 0; i < list.length; i++) out.push(String(i));
+        for (var i = 0; i < list.length; i++) _zwSafePush(out, String(i));
         return out.concat(_lqcNamedNames(list));
       },
       getOwnPropertyDescriptor: function(_t, prop) {

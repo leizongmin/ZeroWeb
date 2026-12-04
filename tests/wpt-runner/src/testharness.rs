@@ -11227,7 +11227,22 @@ fn prepare_harness_html(
         // TypeError 整页 script error 零子测行。空洞按 +∞ 参与二分（插入点落在
         // 空洞前）；正常路径无空洞，升序不变量仍由 insert/splice 自维持。
         while (lo < hi) { var mid = (lo + hi) >> 1; var tm = timers[mid]; if (tm && tm.at <= at) lo = mid + 1; else hi = mid; }\n\
-        timers.splice(lo, 0, { id: id, at: at });\n\
+        // k192（wptfyi-dom 洞写者家族收口，2026-12-05）：共享原型 index key 污染\n\
+        //（WPT window-named-properties t10/t11 defineProperty setter /\n\
+        // writable:false 形）使一切经 [[Set]] 的数组写在该下标被分流——splice\n\
+        // 插入即逐位 Set，条目落进父原型 setter、队列留 undefined 值洞＝k190\n\
+        // 整页 crash 根因（FIXME 就此闭合）。每次 arm 现测分流探针（一次性数组\n\
+        // 写 [0] 后 length 仍 1＝干净）：干净走 splice 快路径，worker 腿 R3254-E2\n\
+        // O(log N) 二分插入不变量保留；分流走 defineProperty 逐位后移落位\n\
+        //（[[DefineOwnProperty]] 免分流，索引 define 自动延 length）。探针不缓存\n\
+        // ——污染发生在页运行中段（subtest 间），缓存会错过后至污染。\n\
+        var _zp = []; try { _zp[0] = 1; } catch (_eSP) {}\n\
+        if (_zp.length === 1) {\n\
+          timers.splice(lo, 0, { id: id, at: at });\n\
+        } else {\n\
+          for (var si = timers.length; si > lo; si--) { Object.defineProperty(timers, String(si), { value: timers[si - 1], writable: true, enumerable: true, configurable: true }); }\n\
+          Object.defineProperty(timers, String(lo), { value: { id: id, at: at }, writable: true, enumerable: true, configurable: true });\n\
+        }\n\
       };\n\
       // 队列同步移除（part01 clearTimeout/clearInterval probe-gated 调用，与
       // __zw_test_setTimeout 同款专用名模式；此前 no-op 使已取消条目残留队列，

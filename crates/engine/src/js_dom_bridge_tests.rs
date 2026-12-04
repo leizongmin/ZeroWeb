@@ -689,3 +689,6 @@ include!("js_dom_bridge_tests/part237_k189_accessor_unique_pins.rs");
 // 刀191（wptfyi-dom，2026-12-05）：WindowProperties NPO 三面——ownKeys
 // @@toStringTag＋子窗名查找 gOPD own 槽兜底＋枚举源空洞守卫冒烟常驻钉（面注释见文件头）。
 include!("js_dom_bridge_tests/part238_k191_npo_pins.rs");
+// 刀192（wptfyi-dom，2026-12-05）：共享原型 [[Set]] 分流防护——污染下集合三面
+// （gETB/document.scripts/qSA）槽位稠密＋ownKeys 完整＋页面侧分流边界钉常驻（面注释见文件头）。
+include!("js_dom_bridge_tests/part239_k192_hole_writer_pins.rs");

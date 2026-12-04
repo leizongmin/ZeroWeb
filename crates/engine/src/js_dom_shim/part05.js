@@ -1780,14 +1780,14 @@
         if (_zwTagFast(sel, handle) === 'SELECT') {
           try {
             var _k178Opts = _zwListOfOptions(sel, handle);
-            for (var _k178i = 0; _k178i < _k178Opts.length; _k178i++) _k178Keys.push(String(_k178i));
+            for (var _k178i = 0; _k178i < _k178Opts.length; _k178i++) _zwSafePush(_k178Keys, String(_k178i));
           } catch (_eK178ok) {}
         }
         var _exO = _expando[key];
         if (_exO) {
           var _exK = Object.keys(_exO);
           for (var _exKi = 0; _exKi < _exK.length; _exKi++) {
-            if (_k178Keys.indexOf(_exK[_exKi]) < 0) _k178Keys.push(_exK[_exKi]);
+            if (_k178Keys.indexOf(_exK[_exKi]) < 0) _zwSafePush(_k178Keys, _exK[_exKi]);
           }
         }
         return _k178Keys;
@@ -4175,7 +4175,7 @@
           Object.defineProperty(doc, 'children', { configurable: true, get: function () {
             var out = [];
             for (var i = 0; i < _k120DocKids.length; i++) {
-              if (_k120DocKids[i] && _k120DocKids[i].nodeType === 1) out.push(_k120DocKids[i]);
+              if (_k120DocKids[i] && _k120DocKids[i].nodeType === 1) _zwSafePush(out, _k120DocKids[i]);
             }
             return out;
           } });
@@ -4759,7 +4759,7 @@
             return c;
           }
           if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_wc5Rm) {} }
-          shadow.childNodes.push(c);
+          _zwSafePush(shadow.childNodes, c);
           _zwK91Set(c, 'parentNode',  shadow);
           // s10k30 刀㉚（wptfyi-dom）：CE 连接/adopt 派发——同 part03 R194b light
           // shadow 臂注（插入 shadow 树 = adopt 进 host 的 node document；连接态 =
@@ -4921,7 +4921,7 @@
           return c;
         }
         if (c && c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_e174r) {} }
-        el.childNodes.push(c); _zwK91Set(c, 'parentNode',  el);
+        _zwSafePush(el.childNodes, c); _zwK91Set(c, 'parentNode',  el);
         if (c && c.__zwHandle && typeof _zwUnmarkRemovedHandle === 'function') _zwUnmarkRemovedHandle(c.__zwHandle);
         _r308Invalidate(el);
         // WC-M1 切片 3：工厂元素的 CE 连接态派发（part03 _ceApplyConn 消费——
@@ -5021,14 +5021,14 @@
         }
         if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_eR209pr) {} }
         if (ref == null) {
-          _zwK91Set(c, 'parentNode',  el); el.childNodes.push(c);
+          _zwK91Set(c, 'parentNode',  el); _zwSafePush(el.childNodes, c);
           _r308Invalidate(el);
           return c;
         }
         // R279：ref 是 c 原位的**后继**（自插入重定向后）或普通 ref——摘除后按
         // identity 重定位（摘除可能使 ref 前移一位，indexOf 现算即正确）。
         var ri = el.childNodes.indexOf(ref);
-        if (ri < 0) { _zwK91Set(c, 'parentNode',  el); el.childNodes.push(c); _r308Invalidate(el); return c; }
+        if (ri < 0) { _zwK91Set(c, 'parentNode',  el); _zwSafePush(el.childNodes, c); _r308Invalidate(el); return c; }
         _zwK91Set(c, 'parentNode',  el);
         el.childNodes.splice(ri, 0, c);
         _r308Invalidate(el);
@@ -5356,7 +5356,7 @@
               } else {
                 hit = String(k.tagName || '').toLowerCase() === m[1].toLowerCase();
               }
-              if (hit) out.push(k);
+              if (hit) _zwSafePush(out, k);
               walk(k);
             }
           }
@@ -5414,12 +5414,12 @@
           var _n207 = arguments[_r207a];
           if (_n207 && typeof _n207 === 'object') {
             if (_n207.parentNode && _n207.parentNode.removeChild) { try { _n207.parentNode.removeChild(_n207); } catch (_e207m) {} }
-            _zwK91Set(_n207, 'parentNode',  el); el.childNodes.push(_n207);
+            _zwK91Set(_n207, 'parentNode',  el); _zwSafePush(el.childNodes, _n207);
           } else {
             // R209：字符串参数经 doc.createTextNode（完整方法面，同 textContent setter）。
             var _t209a = doc.createTextNode(String(_n207 == null ? '' : _n207));
             _zwK91Set(_t209a, 'parentNode',  el);
-            el.childNodes.push(_t209a);
+            _zwSafePush(el.childNodes, _t209a);
           }
         }
       };
@@ -5491,7 +5491,7 @@
                   return c;
                 }
                 if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_tcrmF) {} }
-                el.childNodes.push(c); _zwK91Set(c, 'parentNode',  el);
+                _zwSafePush(el.childNodes, c); _zwK91Set(c, 'parentNode',  el);
                 return c;
               },
               insertBefore: function (c, ref) {
@@ -10444,7 +10444,7 @@
     var out = [];
     for (var i = 0; i < kids.length; i++) {
       var k = kids[i];
-      if (k && k.nodeType === 1) out.push(k);
+      if (k && k.nodeType === 1) _zwSafePush(out, k);
     }
     return out;
   }
@@ -10499,11 +10499,11 @@
       // fragment flatten：移入 fragment 的已记录子节点，清空 fragment registry。
       var fkids = _handleChildren[child.__zwHandle];
       if (fkids) {
-        for (var i = 0; i < fkids.length; i++) arr.push(fkids[i]);
+        for (var i = 0; i < fkids.length; i++) _zwSafePush(arr, fkids[i]);
         _handleChildren[child.__zwHandle] = [];
       }
     } else {
-      arr.push(child);
+      _zwSafePush(arr, child);
     }
     // R140（js-dom M4）：live childNodes 同步——记录后刷新父与被 flatten fragment 的
     // live 数组（WPT Node-childNodes live collection：append 后旧引用 length 反映）。
@@ -11716,7 +11716,7 @@
       var elemKids = [];
       for (var i = 0; i < kids.length; i++) {
         var k = kids[i];
-        if (k && _hSafe(function () { return k.nodeType; }, 0) === 1) elemKids.push(k);
+        if (k && _hSafe(function () { return k.nodeType; }, 0) === 1) _zwSafePush(elemKids, k);
       }
       for (var j = 0; j < elemKids.length; j++) {
         var p = elemKids[j];
@@ -16863,7 +16863,7 @@
         var _ocrm = bucket.removed[_ocr];
         for (var _ocri = res.length - 1; _ocri >= 0; _ocri--) {
           if (res[_ocri] === _ocrm) {
-            res.splice(_ocri, 1);
+            _zwSafeRemoveAt(res, _ocri);
             if (_resSeen) _resSeen.delete(_ocrm);
             _ocMerged.delete(_ocrm);
             break;
@@ -16900,7 +16900,7 @@
         for (var r = 0; r < bucket.removed.length; r++) {
           var rm = bucket.removed[r];
           for (var ri = res.length - 1; ri >= 0; ri--) {
-            if (res[ri] === rm) { res.splice(ri, 1); break; }
+            if (res[ri] === rm) { _zwSafeRemoveAt(res, ri); break; }
           }
         }
       }
@@ -17092,9 +17092,11 @@
         }
         if (pos > res.length) pos = res.length;
       }
-      // OPTIMIZATION：尾插（pos === res.length，bulk 合并常态）走 push 免 O(res) memmove
-      // ——splice(pos,0,nd) 在 pos===res.length 时与 push 逐位等价。
-      if (pos >= res.length) res.push(nd); else res.splice(pos, 0, nd);
+      // OPTIMIZATION：尾插（pos === res.length，bulk 合并常态）走 _zwSafePush 免
+      // O(res) memmove——splice(pos,0,nd) 在 pos===res.length 时与 push 逐位等价。
+      // 中位插入走 _zwSafeInsertAt（splice 位移段经 [[Set]]，污染下丢条目——见
+      // _zwSafeRemoveAt 注）。
+      if (pos >= res.length) _zwSafePush(res, nd); else _zwSafeInsertAt(res, pos, nd);
       if (_resSeen) _resSeen.add(nd); // OPTIMIZATION：Set 与 res 成员同步（上注）
       _ocMerged.add(nd); // T84：并入缓存镜像——增量臂水位前条目 merged 已含即不再重放
     }
@@ -17111,11 +17113,48 @@
   // R50 起走 `_zwMakeHTMLCollection` Proxy 承载（legacy platform object 完整语义，见其头注释）。
   // `liveSpec`（可选，R50）：`{ matches(el) }`——childList mutation 后同步维护集合元素表
   // （_zwHCLiveInvalidate 经 matches 判定新增节点归属，纯 JS 端无 host 重查）。
+  // k192：共享原型 [[Set]] 分流防护 push——页面可污染共享 Object.prototype（setter 或纯
+  // data 属性，WPT window-named-properties-object t8/t10/t11 形），此后一切经 [[Set]] 的
+  // 数组写在对应下标被分流（Array.prototype.push spec 步骤即 Set(O,k,E,true)——探针实证
+  // push 亦分流）：shim 构建器丢元素（gETB slot1 HOLE）、runner stub timers 队列 [0] 洞
+  //（k190 整页 crash 根因，FIXME 就此闭合）、页面探针数组洞、HC 辅助 keys/names 表洞
+  //（ownKeys 枚举 undefined 键面）全族同根因。真浏览器无此面＝per-iframe realm 隔离
+  //（k183 域）；本防护只保 shim 数据路径，页面侧数组不代管（realm 隔离域）。
+  // defineProperty 走 [[DefineOwnProperty]] 免分流；索引 defineProperty 自动延 length，
+  // 无污染时与 push 观测语义恒等。仅 shim 内部使用，不暴露页面。
+  function _zwSafePush(arr, v) {
+    var i = arr.length;
+    try {
+      Object.defineProperty(arr, String(i), { value: v, writable: true, enumerable: true, configurable: true });
+    } catch (_eSP) { arr.push(v); }
+    return arr.length;
+  }
+  // k192（洞写者家族收口）：overlay 合并环的定点摘除/中位插入——splice 的位移段
+  // 同经 [[Set]]（左移写 slot i..、右移写 slot i+1..），index key 污染下位移位
+  // 条目落洞＝视图静默丢条目（R140/push 家族同根因）。defineProperty 逐位位移
+  // 走 [[DefineOwnProperty]] 免分流；O(N) 量级与 splice 位移同阶，尾插快路径
+  // （bulk 常态）仍走 _zwSafePush。
+  function _zwSafeRemoveAt(arr, i) {
+    var n = arr.length;
+    for (var k = i; k < n - 1; k++) {
+      Object.defineProperty(arr, String(k), { value: arr[k + 1], writable: true, enumerable: true, configurable: true });
+    }
+    arr.length = n - 1;
+    return arr;
+  }
+  function _zwSafeInsertAt(arr, i, v) {
+    var n = arr.length;
+    for (var k = n; k > i; k--) {
+      Object.defineProperty(arr, String(k), { value: arr[k - 1], writable: true, enumerable: true, configurable: true });
+    }
+    Object.defineProperty(arr, String(i), { value: v, writable: true, enumerable: true, configurable: true });
+    return arr;
+  }
   function _zwMakeCollection(arr, htmlCollection, liveSpec) {
     var a = arr || [];
     if (htmlCollection) {
       var els = [];
-      for (var _q = 0; _q < a.length; _q++) els.push(a[_q]);
+      for (var _q = 0; _q < a.length; _q++) _zwSafePush(els, a[_q]);
       // R50：同步脚本内已 append（快照未含）/ 已 remove（快照仍含）的元素按 matches 并入/剔除
       //（WPT own-props 顺序：append 后再取集合，快照查询看不到新元素）。
       if (liveSpec && typeof liveSpec.matches === 'function') {
@@ -17164,7 +17203,7 @@
           if (_pm) {
             var _pd2 = false;
             for (var _pj = 0; _pj < els.length; _pj++) if (els[_pj] === _pnd) { _pd2 = true; break; }
-            if (!_pd2) els.push(_pnd);
+            if (!_pd2) _zwSafePush(els, _pnd);
           }
         }
       }
@@ -17176,7 +17215,7 @@
     // defineProperty accessor（configurable:false），元素经 getter 读（不占 data slot）。
     // 元素值在包装前快照（a === arr 时 getter 读 a[idx] 会递归触发自身 getter）。
     var _elems = [];
-    for (var _j = 0; _j < a.length; _j++) _elems.push(a[_j]);
+    for (var _j = 0; _j < a.length; _j++) _zwSafePush(_elems, a[_j]);
     for (var _i = 0; _i < _elems.length; _i++) {
       (function (idx) {
         var d = Object.getOwnPropertyDescriptor(a, String(idx));
@@ -17216,7 +17255,13 @@
     // prototype 方法调用）经 trap 语义不变。`__zwNL` 印记落 target（get trap 直通）。
     var _r198Expando = null; // own defineProperty 劫持描述符（① 形态）
     var _r198Target = { __zwNL: true };
-    for (var _r198i = 0; _r198i < _elems.length; _r198i++) _r198Target[_r198i] = _elems[_r198i];
+    // k192：共享原型 index key 污染（WPT window-named-properties t10/t11 defineProperty
+    // setter 形）分流裸下标写——_r198Target 缺槽＝NodeList 代理 ownKeys/读面出洞
+    //（探针实证 okeys=["0","2"]、slot1 undefined）。defineProperty 走
+    // [[DefineOwnProperty]] 免分流，与旧写观测语义恒等。
+    for (var _r198i = 0; _r198i < _elems.length; _r198i++) {
+      Object.defineProperty(_r198Target, String(_r198i), { value: _elems[_r198i], writable: true, enumerable: true, configurable: true });
+    }
     // 刀105'（wptfyi-dom DC-2，2026-11-30）：NodeList.prototype 链面归一 Object.prototype
     //（spec interface-prototype-object——NodeList 无继承接口，原型链须 Object.prototype；
     // idlharness「prototype of NodeList.prototype is not Object.prototype」＋Array 链
@@ -17284,7 +17329,7 @@
         for (var _r198k = 0; _r198k < names.length; _r198k++) {
           if (names[_r198k] === '__zwNL' || names[_r198k] === '__zwQSA'
               || names[_r198k] === '__zwLiveNL' || names[_r198k] === 'item') continue;
-          out.push(names[_r198k]);
+          _zwSafePush(out, names[_r198k]);
         }
         return out;
       },
@@ -18302,7 +18347,7 @@
   }
   function _zwHCCollectSubtree(node, out) {
     if (!node) return;
-    out.push(node);
+    _zwSafePush(out, node);
     var h = node.__zwHandle;
     var kids = h ? (_handleChildren[h] || []) : null;
     // Parsed innerHTML children are lightweight local nodes, not handles. They
@@ -18483,10 +18528,10 @@
           if (_pbHitN === 0) _pbHits = [];
           _pbHits.push(_pr);
           _pbHitN++;
-          if (_s325InBase && !_pb.removedSet.has(_pr)) { _pb.removed.push(_pr); _pb.removedSet.add(_pr); }
+          if (_s325InBase && !_pb.removedSet.has(_pr)) { _zwSafePush(_pb.removed, _pr); _pb.removedSet.add(_pr); }
           continue;
         }
-        if (!_pb.removedSet.has(_pr)) { _pb.removed.push(_pr); _pb.removedSet.add(_pr); }
+        if (!_pb.removedSet.has(_pr)) { _zwSafePush(_pb.removed, _pr); _pb.removedSet.add(_pr); }
       }
       if (_pbHitN >= 8) {
         // T84：密集 filter 重建改写整个 added 数组（索引全变），增量缓存水位不可
@@ -18509,7 +18554,7 @@
       for (var pb2 = 0; pb2 < addFlat.length; pb2++) {
         var _pa = addFlat[pb2];
         if (!_pb.addedSet.has(_pa)) {
-          _pb.added.push(_pa); _pb.addedSet.add(_pa);
+          _zwSafePush(_pb.added, _pa); _pb.addedSet.add(_pa);
           // R382（editing-compat D2 簇）：首次桶登记代际戳（first-only，同 `_zwPaGen45`
           // 语义——重登记不得刷新，否则消费面的跨代际判定把已 apply 条目误判同 turn）。
           try { if (_pa && _pa._zwPaGen == null) _pa._zwPaGen = (typeof _zwApplyGeneration === 'function' ? _zwApplyGeneration() : 0); } catch (_ePbg) {}
@@ -18658,7 +18703,7 @@
         if (_wasPA[r3]) continue; // 曾 pending-added → 对冲消零，不记 removed
         var _rn = remFlat[r3];
         if (!_zwPRSet().has(_rn)) {
-          _zwPendingRemoved.push(_rn);
+          _zwSafePush(_zwPendingRemoved, _rn);
           _zwPendingRemovedSet.add(_rn);
           // 刀127：查询漏斗 memo 增量维护（memo 为 null 期间懒重建自含本条目，不双记）。
           if (_zwPRSelsMemo && _rn.__zwSelector) {
@@ -18676,7 +18721,16 @@
         // 刀127：re-register 解除死亡印记——消零后 re-append 的节点复活（adjust 快筛
         // 不得再跳过它；无此解除，印记会永久否决复活条目的 adjust 命中与压实保留）。
         if (_zwHCDeadSet) _zwHCDeadSet.delete(nd0);
-        if (!_zwPASet().has(nd0)) { _zwPendingAdded.push(nd0); _zwPendingAddedSet.add(nd0); _zwPAIdAdd(nd0); _zwPANameMark(nd0); _zwPAGen++; }
+        // k192（wptfyi-dom 洞写者家族收口，2026-12-05）：**k191 FIXME「写入者未定谳」
+        // 的写入者在此**——共享原型 index key 污染（WPT window-named-properties t10/t11
+        // defineProperty setter 形）使一切经 [[Set]] 的数组写在该下标被分流（push 的
+        // spec 步骤即 Set(O,k,E,true)）。pending/桶簿记是动态 append 在宿主 apply 滞后
+        // 窗口内的**唯一可见面**（文档级枚举 21347 遍历本表、childNodes 视图经桶 overlay
+        // 并入）：index '1' 被污染时第二次 append 的登记落洞——条目缺席＝gETB/body
+        // childNodes 一步滞后，洞位 undefined＝集合幻影槽（钉测 dyn 探针复现）。同族
+        // 簿记 push（removed 表/桶 added/removed/R371 合并/R51 fallback）一并换
+        // _zwSafePush（[[DefineOwnProperty]] 免分流，append 语义与 push 观测恒等）。
+        if (!_zwPASet().has(nd0)) { _zwSafePush(_zwPendingAdded, nd0); _zwPendingAddedSet.add(nd0); _zwPAIdAdd(nd0); _zwPANameMark(nd0); _zwPAGen++; }
         // 刀127：tag 索引刷新对**所有** addFlat 条目（含已 live 的——detached 容器先
         // 登记、后随容器整体挂载时，子孙 in-doc 状态随本批翻转，登记分支被 `!has` 挡住
         // 必须在此补登）。R346 孤儿排除/R5331 解析产物槽锚放行同门同源（判定从每查询
@@ -18729,7 +18783,7 @@
         for (var e = 0; e < els.length; e++) {
           var drop = false;
           for (var r = 0; r < remFlat.length; r++) if (els[e] === remFlat[r]) { drop = true; break; }
-          if (!drop) out.push(els[e]);
+          if (!drop) _zwSafePush(out, els[e]);
         }
         if (out.length !== els.length) lc.replace(out);
       }
@@ -19051,7 +19105,7 @@
         // supported-property-names：无 length/item/namedItem）。
         var els = current();
         var keys = [];
-        for (var i = 0; i < els.length; i++) keys.push(String(i));
+        for (var i = 0; i < els.length; i++) _zwSafePush(keys, String(i));
         var seen = {};
         for (var k = 0; k < els.length; k++) {
           var el = els[k];
@@ -19062,11 +19116,11 @@
           var names = [];
           try {
             if (el.getAttribute) {
-              var id = el.getAttribute('id'); if (id) names.push(id);
-              if (_isHtmlK) { var nm = el.getAttribute('name'); if (nm) names.push(nm); }
+              var id = el.getAttribute('id'); if (id) _zwSafePush(names, id);
+              if (_isHtmlK) { var nm = el.getAttribute('name'); if (nm) _zwSafePush(names, nm); }
             } else {
-              if (el.id) names.push(el.id);
-              if (_isHtmlK && el.name) names.push(el.name);
+              if (el.id) _zwSafePush(names, el.id);
+              if (_isHtmlK && el.name) _zwSafePush(names, el.name);
             }
           } catch (_e) {}
           for (var q = 0; q < names.length; q++) {
@@ -19074,14 +19128,14 @@
             if (name === '' || seen[name]) continue;
             if (_zwIsCanonicalIndex(name)) continue; // canonical 数字 name 走 indexed（spec 不重复暴露）
             seen[name] = true;
-            keys.push(name);
+            _zwSafePush(keys, name);
           }
         }
         var own = Object.getOwnPropertyNames(t);
         for (var oi = 0; oi < own.length; oi++) {
           var ok = own[oi];
           if (ok === '__zwHC') continue;
-          if (!seen[ok]) keys.push(ok);
+          if (!seen[ok]) _zwSafePush(keys, ok);
         }
         return keys;
       },
@@ -19099,7 +19153,9 @@
       },
     });
     if (liveSpec && typeof liveSpec.matches === 'function') {
-      _zwLiveCollections.push({
+      // k192：登记表 push 免分流——污染下裸 push 在 index key 洞位丢条目，
+      // mutation 扫描 `lc.dead` 读 undefined 崩（钉测实证）。
+      var _lcEntry = {
         matches: liveSpec.matches,
         elements: function () { return state.els; },
         replace: function (out) { state.els = out; },
@@ -19113,7 +19169,8 @@
         // 旧文档语义，spec 新文档集合不跨文档存活）。
         naName: liveSpec.naName || null,
         dead: false,
-      });
+      };
+      _zwSafePush(_zwLiveCollections, _lcEntry);
     }
     return proxy;
   }
@@ -19158,8 +19215,8 @@
               if (!e) continue;
               try {
                 if (e.getAttribute) {
-                  if (e.getAttribute('id') === s) hits.push(e);
-                  else if (_zwIsHTMLNamespace(e) && e.getAttribute('name') === s) hits.push(e);
+                  if (e.getAttribute('id') === s) _zwSafePush(hits, e);
+                  else if (_zwIsHTMLNamespace(e) && e.getAttribute('name') === s) _zwSafePush(hits, e);
                 }
               } catch (_eFNI) {}
             }
@@ -19327,8 +19384,8 @@
       if (has32 === m32) continue;
       var out32 = [];
       if (m32) {
-        for (var k32 = 0; k32 < els32.length; k32++) out32.push(els32[k32]);
-        out32.push(el);
+        for (var k32 = 0; k32 < els32.length; k32++) _zwSafePush(out32, els32[k32]);
+        _zwSafePush(out32, el);
         // slice42：并入成员按树序落位（spec：HTMLCollection 成员树序——末位 push
         // 近似收口）。此时点成员先于本 attr 变异入树、反链已记账，CDP 读数新鲜
         //（_zwNACollectMatches 安装序同款；NA 集合成员个位数常态，成本可忽略）。
@@ -19337,7 +19394,7 @@
           try { return (a42.compareDocumentPosition(b42) & 4) ? -1 : 1; } catch (_e42as) { return 0; }
         });
       } else {
-        for (var k2c = 0; k2c < els32.length; k2c++) if (els32[k2c] !== el) out32.push(els32[k2c]);
+        for (var k2c = 0; k2c < els32.length; k2c++) if (els32[k2c] !== el) _zwSafePush(out32, els32[k2c]);
       }
       lc32.replace(out32);
       _zwNAGlobalMorph(lc32.naName);
@@ -19485,7 +19542,7 @@
     var push36 = function (e36) {
       if (!e36 || e36.nodeType !== 1 || els36.indexOf(e36) >= 0) return;
       if (!_zwDocContains36(e36)) return;
-      els36.push(e36);
+      _zwSafePush(els36, e36);
     };
     // 刀84-b：gEBI 走查负过滤——账本示唯一载体且该载体必由既有通道采得
     //（extra 直传，或仍在 pending 集——pending 扫描谓词 `_zwNAElemMatches` 与
@@ -19744,7 +19801,7 @@
         try { cnA36 = _zwNACandidateName(an36); } catch (_e36ca) { cnA36 = null; }
         if (cnA36 !== null) {
           _zwNAIdOwnersAdd(an36, cnA36); // 刀84-b：载体入账（候选名零新增读）
-          if (names36.indexOf(cnA36) < 0) names36.push(cnA36);
+          if (names36.indexOf(cnA36) < 0) _zwSafePush(names36, cnA36);
         }
       }
       for (i36 = 0; i36 < names36.length; i36++) {
@@ -20724,7 +20781,7 @@
         var c = list[i];
         if (!c) continue;
         try {
-          if (c.id === lname || (c.getAttribute && c.getAttribute('name') === lname)) out.push(c);
+          if (c.id === lname || (c.getAttribute && c.getAttribute('name') === lname)) _zwSafePush(out, c);
         } catch (_eRNL) {}
       }
       return out;
@@ -20770,7 +20827,7 @@
       ownKeys: function () {
         var out = [];
         var l = current();
-        for (var i = 0; i < l.length; i++) out.push(String(i));
+        for (var i = 0; i < l.length; i++) _zwSafePush(out, String(i));
         return out;
       },
     });
@@ -20792,7 +20849,7 @@
         // 条件，HTML #dom-fieldset-elements；callback 页 fs1/fs2.elements 钉面）。
         var kTag117 = String(k.tagName || '');
         if (kTag117.indexOf('-') >= 0) {
-          try { if (_zwCeIsFace117(k) && _ceUpgraded.get(k)) out.push(k); } catch (_e117fsc) {}
+          try { if (_zwCeIsFace117(k) && _ceUpgraded.get(k)) _zwSafePush(out, k); } catch (_e117fsc) {}
           walkFs(k);
           continue;
         }
@@ -20801,7 +20858,7 @@
           if (k.tagName === 'INPUT') {
             try { _fsImg = String(k.getAttribute('type') || '').toLowerCase() === 'image'; } catch (_eFsI) {}
           }
-          if (!_fsImg) out.push(k);
+          if (!_fsImg) _zwSafePush(out, k);
         }
         walkFs(k);
       }
@@ -20818,7 +20875,7 @@
       try {
         if (c.id === name
             || (c.getAttribute && c.getAttribute('name') === name)) {
-          hits.push(c);
+          _zwSafePush(hits, c);
         }
       } catch (_eFNL) {}
     }
@@ -20954,7 +21011,7 @@
           if (_gidx != null) _keep = _gidx <= _ceil;
         }
       } catch (_eGateK) {}
-      if (_keep) _out.push(_ge);
+      if (_keep) _zwSafePush(_out, _ge);
     }
     return _out;
   }
@@ -21012,7 +21069,7 @@
         // s433：身份判定同主循环（proxy 恒元素；wrapper own nodeType 直读安全）。
         var _sIsEl = false;
         try { _sIsEl = (_se && ((_se.__zwSelector != null) || (_se.__zwHandle != null))); } catch (_eSis) { _sIsEl = false; }
-        if (_se && (_sIsEl || _se.nodeType === 1) && !_zwNonElNodeEntry(_se)) outStar.push(_se);
+        if (_se && (_sIsEl || _se.nodeType === 1) && !_zwNonElNodeEntry(_se)) _zwSafePush(outStar, _se);
       }
       return outStar;
     }
@@ -21131,7 +21188,7 @@
           if (qnCmp !== (isHtml ? inputLower : String(input))) continue;
         }
       }
-      out.push(el);
+      _zwSafePush(out, el);
     }
     // s365：script 标签交付门（非 NS 变体输入 ASCII 小写后比较；NS 变体 localName
     // 原样精确——'SCRIPT' 大写不门）。'*' 快道不门（无标签比较步骤，近似在册）。
@@ -21224,7 +21281,7 @@
       var k = el.__zwSelector || el.__zwHandle;
       if (k && seen.has(k)) return;
       if (k) seen.set(k, true);
-      out.push(el);
+      _zwSafePush(out, el);
     };
     var snapCount = 0;
     try {
@@ -21280,7 +21337,7 @@
           try {
             var _px = _wrapSelector(_one);
             push(_px);
-            _built.push(_px);
+            _zwSafePush(_built, _px);
           } catch (_e) {}
         }
         if (tagged) {
@@ -21341,7 +21398,7 @@
       for (var i = 0; i < kids.length; i++) {
         var k = kids[i];
         if (k && k.nodeType === 1) {
-          out.push(k);
+          _zwSafePush(out, k);
           walk(k);
         }
       }
@@ -23590,7 +23647,8 @@
     _zwRequireCallback5323(cb);
     var capture = opts === true || (opts && opts.capture) ? '|cap' : '';
     var key = type + capture;
-    (this._et_listeners[key] = this._et_listeners[key] || []).push(cb);
+    var _lstArr = (this._et_listeners[key] = this._et_listeners[key] || []);
+    _zwSafePush(_lstArr, cb);
   };
   EventTarget.prototype.removeEventListener = function (type, cb, opts) {
     var _r67 = _zwEtRoute('removeEventListener', this, arguments);

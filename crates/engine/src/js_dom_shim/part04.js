@@ -3527,10 +3527,18 @@
               }
             }
             // 同步到承载数组（length + 索引内容）。splice 保持数组非索引属性（item 等）。
+            // k192（wptfyi-dom 洞写者家族收口，2026-12-05）：索引同步写免分流——共享
+            // 原型 index key 污染（WPT window-named-properties t10/t11 defineProperty
+            // setter 形）使经 [[Set]] 的下标写被分流（正文注释见 part05 _zwSafePush），
+            // live childNodes 承载数组缺槽＝`document.body.childNodes` 读侧 undefined
+            // 值洞（钉测实证 slot1 undefined 而宿主视图完好）。defineProperty 走
+            // [[DefineOwnProperty]] 免分流；`length` 是 own 数据属性不经原型，赋值保留。
             var n = view.length;
             if (arr.length !== n) arr.length = n;
             for (var _r140i = 0; _r140i < n; _r140i++) {
-              if (arr[_r140i] !== view[_r140i]) arr[_r140i] = view[_r140i];
+              if (arr[_r140i] !== view[_r140i]) {
+                Object.defineProperty(arr, String(_r140i), { value: view[_r140i], writable: true, enumerable: true, configurable: true });
+              }
             }
             return n;
           };
@@ -10148,7 +10156,7 @@
                     }
                     if (!_r51FbB.removedSet || !_r51FbB.removedSet.has(child)) {
                       if (_r51FbB.removedSet) _r51FbB.removedSet.add(child);
-                      _r51FbB.removed.push(child);
+                      _zwSafePush(_r51FbB.removed, child);
                     }
                   }
                   try { if (globalThis._zwNotifyIteratorsRemove) globalThis._zwNotifyIteratorsRemove(child); } catch (_e51fi) {}
@@ -13499,7 +13507,7 @@
                       _r371dst._oc = null; _r371src._oc = null;
                       for (var _r371i = 0; _r371i < _r371src.added.length; _r371i++) {
                         var _r371n = _r371src.added[_r371i];
-                        if (_r371n && !_r371dst.addedSet.has(_r371n)) { _r371dst.added.push(_r371n); _r371dst.addedSet.add(_r371n); }
+                        if (_r371n && !_r371dst.addedSet.has(_r371n)) { _zwSafePush(_r371dst.added, _r371n); _r371dst.addedSet.add(_r371n); }
                       }
                     }
                     _zwPendingByParent.delete(sel);

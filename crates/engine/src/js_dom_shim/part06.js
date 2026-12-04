@@ -12,7 +12,8 @@
       this._closed = true; this.readyState = EventSource.CLOSED;
     },
     addEventListener: function (type, cb) {
-      (this._listeners[type] || (this._listeners[type] = [])).push(cb);
+      var _lstArr = (this._listeners[type] = this._listeners[type] || []);
+      _zwSafePush(_lstArr, cb);
     },
     removeEventListener: function (type, cb) {
       var arr = this._listeners[type];
@@ -186,11 +187,14 @@
         try { hitD = matchFn(ndD); } catch (_ePmD) {}
         if (hitD) {
           if (!collectAll) return ndD;
-          outD.push(ndD);
+          // k192：收集/行走栈 push 免分流——污染下 index '1' 洞位丢命中条目或吞
+          // 行走栈节点（深扫漏子树），消费方再把洞位 undefined 并进查询集合＝
+          // 尾随幻影槽（zz-k192-dyn 污染臂 qSA=7 vs 6 real 定谳）。
+          _zwSafePush(outD, ndD);
         }
         var csD = null;
         try { csD = ndD.childNodes; } catch (_ePcD) {}
-        if (csD && csD.length) for (var ciD = csD.length - 1; ciD >= 0; ciD--) stkD.push(csD[ciD]);
+        if (csD && csD.length) for (var ciD = csD.length - 1; ciD >= 0; ciD--) _zwSafePush(stkD, csD[ciD]);
       }
     }
     return outD;
@@ -754,7 +758,7 @@
         if (_hiSeen[_hiK]) continue;
         _hiSeen[_hiK] = 1;
       }
-      _hiOut.push(_hiEl);
+      _zwSafePush(_hiOut, _hiEl);
     }
     return _hiOut;
   }
@@ -7826,7 +7830,7 @@
       for (var i = 0; i < list.length; i++) {
         var found = globalThis.document.querySelectorAll(list[i]);
         for (var j = 0; j < found.length; j++) {
-          if (_zwIsHTMLNamespace(found[j])) out.push(found[j]);
+          if (_zwIsHTMLNamespace(found[j])) _zwSafePush(out, found[j]);
         }
       }
       // s365：script 集合交付门（同 getElementsByTagName 面——document.scripts 的
@@ -8623,7 +8627,7 @@
             seen[sk] = 1;
             try {
               var v = it.validity && it.validity.valid;
-              if ((wantInvalid && !v) || (!wantInvalid && v)) out.push(it);
+              if ((wantInvalid && !v) || (!wantInvalid && v)) _zwSafePush(out, it);
             } catch (_e) {}
           }
         } catch (_e) {}
@@ -8653,7 +8657,7 @@
           // identity 核对）——原 sel-Set 直比对 handle-form 移除条目失效。
           var _s44kept = [];
           for (var _s44k = 0; _s44k < _s44sels.length; _s44k++) {
-            if (!_zwHitPendingRemoved(_s44sels[_s44k])) _s44kept.push(_s44sels[_s44k]);
+            if (!_zwHitPendingRemoved(_s44sels[_s44k])) _zwSafePush(_s44kept, _s44sels[_s44k]);
           }
           _s44sels = _s44kept;
         } catch (_e44qsa) {}
@@ -8671,7 +8675,7 @@
       if (_k39ac && out161.length) {
         var _k39kept = [];
         for (var _k39i = 0; _k39i < out161.length; _k39i++) {
-          if (!_zwAttrConViolated(out161[_k39i], _k39ac)) _k39kept.push(out161[_k39i]);
+          if (!_zwAttrConViolated(out161[_k39i], _k39ac)) _zwSafePush(_k39kept, out161[_k39i]);
         }
         out161 = _k39kept;
       }
@@ -8703,7 +8707,7 @@
             var k161 = null;
             try { k161 = pn161.__zwHandle ? ('@' + pn161.__zwHandle) : (pn161.id ? ('id:' + pn161.id) : null); } catch (_e161k) {}
             if (k161 && seen161[k161]) continue;
-            out161.push(pn161);
+            _zwSafePush(out161, pn161);
           } catch (_e161p) {}
         }
         // 刀127.2：顶层扫不递归（sel 路径 _ihAdded 内层产物不在数组条目位）
@@ -8722,6 +8726,9 @@
         if (_r161Deep && _r161Deep.length) {
           for (var _r161di = 0; _r161di < _r161Deep.length; _r161di++) {
             var _r161dn = _r161Deep[_r161di];
+            // k191 同款枚举源空洞守卫（上游 _zwPendingDeepFind 收集数组洞位 undefined
+            // 不得并进查询集合——写入者已在 deep find 侧免分流，此为消费面兜底）。
+            if (!_r161dn) continue;
             if (_r161ObjSet) {
               if (_r161ObjSet.has(_r161dn)) continue;
               _r161ObjSet.add(_r161dn);
@@ -8733,7 +8740,7 @@
             try { _k161d = _r161dn.__zwHandle ? ('@' + _r161dn.__zwHandle) : (_r161dn.id ? ('id:' + _r161dn.id) : null); } catch (_e161kd) {}
             if (_k161d && seen161[_k161d]) continue;
             if (_k161d) seen161[_k161d] = 1;
-            out161.push(_r161dn);
+            _zwSafePush(out161, _r161dn);
           }
         }
       }
@@ -8783,7 +8790,7 @@
               try { k3902b = pn3902b.__zwHandle ? ('@' + pn3902b.__zwHandle) : (pn3902b.id ? ('id:' + pn3902b.id) : null); } catch (_e3902bk) {}
               if (k3902b && seen3902b[k3902b]) continue;
               seen3902b[k3902b || ('p' + pj3902b)] = 1;
-              out161.push(pn3902b);
+              _zwSafePush(out161, pn3902b);
             } catch (_e3902bmq) {}
           }
         }
@@ -8798,7 +8805,7 @@
           var _s81p = out161[_s81k];
           var _s81ps = _s81p ? _s81p.__zwSelector : null;
           if (_s81ps && _zwIdConViolated(_s81ps, _s81q)) continue;
-          _s81out.push(_s81p);
+          _zwSafePush(_s81out, _s81p);
         }
         if (_s81q.single && typeof _matchCompoundOf === 'function') {
           var _s81cands = _zwIdOverrideCandidates(_s81q);
@@ -12893,7 +12900,7 @@
           }
           try {
             if (!(this.childNodes)) _zwK91Set(this, 'childNodes',  []);
-            this.childNodes.push(c);
+            _zwSafePush(this.childNodes, c);
           } catch (_e152b) {}
         }
       }
@@ -15447,7 +15454,7 @@
             })(frag);
             return out;
           },
-          appendChild: function (c) { frag.childNodes.push(c); try { _zwK91Set(c, 'parentNode',  frag); } catch (_eCcfAp) {} return c; },
+          appendChild: function (c) { _zwSafePush(frag.childNodes, c); try { _zwK91Set(c, 'parentNode',  frag); } catch (_eCcfAp) {} return c; },
           // dc2-s10k9（刀⑨）：spec #dom-range-createcontextualfragment 返回的
           // DocumentFragment 须有 isEqualNode（Node 接口成员；WPT
           // createContextualFragment.html testEquivalence 9 脸
@@ -15537,7 +15544,7 @@
                 })(built);
               }
               try { if (!built.ownerDocument) _zwK91Set(built, 'ownerDocument',  doc); } catch (_eCcfOd) {}
-              frag.childNodes.push(built);
+              _zwSafePush(frag.childNodes, built);
             }
           } catch (_eCcf) {}
         }
@@ -29903,7 +29910,13 @@ function _zwCaretFromSelText(sel, end) {
     get onclose() { return this._zwOnClose || null; },
     set onclose(v) { _zwWsSetHandler(this, 'close', v, '_zwOnClose'); },
     addEventListener: function (type, cb) {
-      (this._listeners[type] || (this._listeners[type] = [])).push(cb);
+      var _lstArr = (this._listeners[type] = this._listeners[type] || []);
+      // k192（判读期 englib 曝光，t8k 五测 ReferenceError）：_zwSafePush 是
+      // part01..06 主 IIFE（闭于本文件 28391）闭包内名，WebSocket 单元 IIFE
+      // 不可见——跨单元只有 globalThis.__zw_* 出口约定。此处内联 defineProperty
+      // 索引写（走 [[DefineOwnProperty]] 免共享原型 index key 分流，见 part05
+      // _zwSafePush 头注），append 语义与 push 观测恒等。
+      Object.defineProperty(_lstArr, String(_lstArr.length), { value: cb, writable: true, enumerable: true, configurable: true });
     },
     removeEventListener: function (type, cb) {
       var arr = this._listeners[type];
