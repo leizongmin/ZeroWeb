@@ -2435,9 +2435,11 @@ fn orthog_reverse_extent_walk(
 /// /tmp/zw-oracle4432/ 三案定谳）：起缘不 conditioned on auto size（q-defwidth
 /// P70 = 65+5）；迄缘 width Auto 门（q-defwidth P45 eff_ml 0）；definite 容器
 /// 盒宽不重写，贡献 border-box = ch.width（extent 侧给 content 扣 frame——
-/// q-defwidth 65 / q-defwidth-border 68 定谳）。gate：流内子非空。单层读算——
-/// 子容器孙代穿透链 12.0b 时点未矫（FIXME：三级嵌套域走 12.7 apply_inner
-/// R4430 臂终局值，本臂不做递归穿透）。
+/// q-defwidth 65 / q-defwidth-border 68 定谳）。gate：流内子非空。R4433 递归
+/// 穿透读算（chrome /tmp/zw-oracle4433/ 三案定谳）：竖排子容器递归取
+/// (content extent, eff 对)，贡献 border-box = extent + frame，本盒 Σ/折叠/
+/// 分缘迁移/effective 合并全走子 eff 对（单层 raw junk 配对致 p extent
+/// 67/77/70 应 69/75/72）；非竖排（正交 htb）子维持 raw outer 既有行为。
 fn vrl_through_collapse_parts(ch: &LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) -> Option<(f32, f32, f32)> {
     use zero_css_parser::values::LengthValue;
     let inflow: Vec<&LayoutBox> = ch
@@ -2451,11 +2453,26 @@ fn vrl_through_collapse_parts(ch: &LayoutBox, styles: &HashMap<NodeId, ComputedS
     let sid = ch.node_id?;
     let s = styles.get(&sid)?;
     let width_auto = matches!(s.width, LengthValue::Auto);
-    let mut extent: f32 = inflow.iter().map(|g| g.width + g.margin_left + g.margin_right).sum();
-    for pair in inflow.windows(2) {
-        let (l, r) = (pair[0], pair[1]);
-        extent -= l.margin_left + r.margin_right
-            - crate::margin_collapse::collapse_two_margins(l.margin_left, r.margin_right);
+    // (border-box 宽, eff_mr, eff_ml)：竖排子容器递归穿透，叶/正交子 raw。
+    let contrib: Vec<(f32, f32, f32)> = inflow
+        .iter()
+        .map(|g| {
+            match if g.writing_mode.is_vertical_block_flow() {
+                vrl_through_collapse_parts(g, styles)
+            } else {
+                None
+            } {
+                Some((ext, eff_mr, eff_ml)) => {
+                    let frame = g.border_left + g.border_right + g.padding_left + g.padding_right;
+                    (ext + frame, eff_mr, eff_ml)
+                }
+                None => (g.width, g.margin_right, g.margin_left),
+            }
+        })
+        .collect();
+    let mut extent: f32 = contrib.iter().map(|t| t.0 + t.1 + t.2).sum();
+    for pair in contrib.windows(2) {
+        extent -= pair[0].2 + pair[1].1 - crate::margin_collapse::collapse_two_margins(pair[0].2, pair[1].1);
     }
     let px = |v: &LengthValue| match v {
         LengthValue::Px(v) => *v as f32,
@@ -2466,12 +2483,12 @@ fn vrl_through_collapse_parts(ch: &LayoutBox, styles: &HashMap<NodeId, ComputedS
     let mut eff_mr = own_mr;
     let mut eff_ml = own_ml;
     if ch.border_right + ch.padding_right <= 0.5 {
-        extent -= inflow[0].margin_right;
-        eff_mr = crate::margin_collapse::collapse_two_margins(own_mr, inflow[0].margin_right);
+        extent -= contrib[0].1;
+        eff_mr = crate::margin_collapse::collapse_two_margins(own_mr, contrib[0].1);
     }
     if width_auto && ch.border_left + ch.padding_left <= 0.5 {
-        extent -= inflow[inflow.len() - 1].margin_left;
-        eff_ml = crate::margin_collapse::collapse_two_margins(own_ml, inflow[inflow.len() - 1].margin_left);
+        extent -= contrib[contrib.len() - 1].2;
+        eff_ml = crate::margin_collapse::collapse_two_margins(own_ml, contrib[contrib.len() - 1].2);
     }
     if !width_auto {
         let frame = ch.border_left + ch.border_right + ch.padding_left + ch.padding_right;
