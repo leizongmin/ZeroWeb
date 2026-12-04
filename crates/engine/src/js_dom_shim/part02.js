@@ -4889,21 +4889,38 @@
   // null-prototype 实例/原型各自回落内置 Object 标签或保 own tag）。
   // https://webidl.spec.whatwg.org/#iterator-prototype-object
   var _ZW_ITER_PROTOS = {};
+  // k186（wptfyi-dom 2026-12-05）：iterator 实例品牌注册表——proto→WeakSet。WebIDL
+  // iterator prototype object 的 next 须对「ineligible receiver」（无本接口迭代器
+  // 内部槽的 this）抛 TypeError（https://webidl.spec.whatwg.org/#es-iterators
+  // 「next() throws TypeError when called on ineligible receiver」判据）；此前
+  // proto.next 是无门 stub（任意 this 返 {done:true}）。实例在 _zwHeadersLiveIter
+  // 创建时注册，门内 brand check 过后委托 receiver 的 own live next。
+  var _ZW_ITER_BRAND_MAP = (typeof Map !== 'undefined') ? new Map() : null;
   function _zwInterfaceIterProto(iface) {
     if (Object.prototype.hasOwnProperty.call(_ZW_ITER_PROTOS, iface)) return _ZW_ITER_PROTOS[iface];
     var proto = (typeof Symbol !== 'undefined')
       ? Object.create(Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]())))
       : Object.prototype;
     if (typeof Symbol !== 'undefined') {
+      var _zwIterNextGate = function () {
+        var b = _ZW_ITER_BRAND_MAP && _ZW_ITER_BRAND_MAP.get(proto);
+        if (!b || !b.has(this)) throw new TypeError("Illegal invocation");
+        // 品牌过但 own live next 缺席（实例被 delete it.next 等）——回落旧 stub 形，
+        // 不经 proto 自委托（避免门函数自递归）。
+        var own = this.next;
+        if (own === _zwIterNextGate || typeof own !== 'function') return { done: true, value: undefined };
+        return own.call(this);
+      };
       Object.defineProperty(proto, 'next', {
         writable: true, enumerable: true, configurable: true,
-        value: function () { return { done: true, value: undefined }; }
+        value: _zwIterNextGate
       });
       Object.defineProperty(proto, Symbol.toStringTag, {
         writable: false, enumerable: false, configurable: true,
         value: iface + ' Iterator'
       });
     }
+    if (_ZW_ITER_BRAND_MAP) _ZW_ITER_BRAND_MAP.set(proto, new WeakSet());
     _ZW_ITER_PROTOS[iface] = proto;
     return proto;
   }
@@ -4918,6 +4935,8 @@
       return { done: false, value: value };
     };
     if (typeof Symbol !== 'undefined') it[Symbol.iterator] = function () { return it; };
+    // k186：实例入品牌集（per-proto WeakSet）——proto.next 品牌门判据面。
+    if (_ZW_ITER_BRAND_MAP) { var _b = _ZW_ITER_BRAND_MAP.get(proto); if (_b) _b.add(it); }
     return it;
   }
   if (typeof Symbol !== 'undefined') {
