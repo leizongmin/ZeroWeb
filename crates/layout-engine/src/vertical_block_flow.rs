@@ -1843,6 +1843,192 @@ fn orthog_viv_extent_child(
     }
 }
 
+/// R5467 缺陷 2¹⁷（css-writing-modes-3 §7.1，2026-12-05 chrome oracle 定谳
+/// /tmp/zw-oracle217/）：viv 叶容器行内轴 extent 塌 ICB＋reverse 域容器行内轴
+/// extent 直通。writing-mode 为 CSS 继承属性——竖排容器内未显式声明的子块
+/// style wm 恒随父（vrl），本域实质＝viv 域叶容器（DBG217 walk 实证：探针
+/// HTML 无显式 htb，d style wm=vrl 继承）。oracle 十案：纯文本 auto 叶塌 0
+///（m2/m5 稳定 0，virtual-time 复核；min-height 钳生效 m6 20×20）；span 元素
+/// 子时内容行盒撑高（m8 20×29.33，IFC 深度域）；显式 height 直通（m4/m7/m10）；
+/// 显式 htb 子 shrink-to-fit 恒等（m9 96×20，上游已对）。病理＝2¹⁶ viv fold
+/// extent>0.5 门对叶容器（fold=0）不写，taffy 交换帧 fill 值（m2 文本 taffy
+/// 800×20）物理直通 20×800；postprocess 全 kill 定谳非臂写坏、文本子 measure
+/// 返 line_height 排除 measure 源。
+///
+/// action（bottom-up 递归，子先矫、父层 fold 读已矫值；域判定信源＝style
+/// writing_mode——盒 writing_mode 在竖排父下被下游写成父轴，不可作判据）：
+/// 域 A＝parent vertical ∧ own style vrl ∧ 纯流内无块子 ∧ 无 inline-level 元素
+/// 子：height Auto → 盒高置 0 再 min/max_height Px 钳（chrome auto 塌 0 语义；
+/// FIXME：spec §7.1 orthogonal auto block-size 应 content-based，chrome 实测
+/// 塌 0——兼容性刀追 oracle，spec 债挂账）。span 子域 bail 挂账（m8）；viv 叶
+/// 显式 height IFC 列宽 Σ 差挂账（m7 chrome 20 vs ZW 360）；多块兄弟重排域
+/// FIXME。有块子容器归 2¹⁶ viv fold，零重叠。
+/// 域 2＝parent htb ∧ own style vertical（12.0b reverse 臂同对象行内轴面补齐）：
+/// 有流内 Block/ListItem 子容器 height Auto → extent=max(子 y+h+mb) fold＋
+/// frame_v 双向写（0 合法——m2 p 矫 800→0、m6 p 钳 20；含文本无块子容器 bail
+/// 归 IFC 列深臂不触）。调用序须在 orthog_viv_block_extent（2¹⁶）之后——域 2
+/// fold 读内层 viv 已矫高；orthog_reverse_block_extent（12.0b）之前——reverse
+/// 只写块轴宽不相交。kill-switch `ZW_MIXED_EXTENT=0`。
+pub(crate) fn orthog_mixed_block_extent(root: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
+    if std::env::var("ZW_MIXED_EXTENT").as_deref() == Ok("0") {
+        return;
+    }
+    orthog_mixed_extent_walk(root, styles, None, false);
+}
+
+fn orthog_mixed_extent_walk(
+    b: &mut LayoutBox,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    parent_style: Option<&ComputedStyle>,
+    ancestor_float: bool,
+) {
+    // 域判定信源＝style writing_mode（真值）；盒 writing_mode 在竖排父下被下游
+    // 写成父轴（DBG217 实证：htb 子盒 wm=vrl 继承），不可作混排域判据。
+    let own_style = b.node_id.and_then(|id| styles.get(&id));
+    let own_style_wm = own_style
+        .map(|s| s.writing_mode.clone())
+        .unwrap_or_else(|| b.writing_mode.clone());
+    let own_float = !matches!(b.float, FloatValue::None);
+    let in_float = ancestor_float || own_float;
+    for child in &mut b.children {
+        // bottom-up：先子孙后本盒（域 2 fold 读子须子已矫——域 A 置 0 在子层）。
+        orthog_mixed_extent_walk(child, styles, own_style, in_float);
+    }
+    let Some(pstyle) = parent_style else {
+        return;
+    };
+    let pwm_v = pstyle.writing_mode.is_vertical_block_flow();
+    if pwm_v {
+        if own_style_wm.is_vertical_block_flow() {
+            // 域 A（viv 叶）：纯流内无块子容器 extent 置 0（oracle m2/m5/m6）。
+            // 父 height definite→子 fill 域 bail（s24 li：chrome 父 definite 400
+            // 下 li fill 400 非 0）；float 子树 bail（r1964：chrome float 域 auto
+            // 高=fit-content IFC 深 179.5 非 0，塌 0 域语义仅普通流）。
+            let parent_h_auto = matches!(pstyle.height, LengthValue::Auto);
+            if parent_h_auto && !in_float {
+                orthog_mixed_viv_leaf_auto_extent(b, styles);
+            }
+        }
+        // own style htb（显式 horizontal-tb 子，m9/m10）＝真混排域：m10 显式尺寸
+        // 恒等、m9 auto 高上游已对（shrink-to-fit 96×20）恒等 no-op。
+    } else if own_style_wm.is_vertical_block_flow() {
+        orthog_mixed_vrl_container_extent(b, styles);
+    }
+}
+
+/// 两域共享门切片（2¹⁶ viv_child 同构）：非脱流/multicol、display Block/ListItem、
+/// height Auto + containment 抑制、无流内 inline-level 元素子（m8 span 域 bail）。
+fn orthog_mixed_gate<'a>(c: &LayoutBox, styles: &'a HashMap<NodeId, ComputedStyle>) -> Option<&'a ComputedStyle> {
+    if c.is_absolute || c.is_fixed || c.is_multicol || !matches!(c.float, FloatValue::None) {
+        return None;
+    }
+    let id = c.node_id?;
+    let s = styles.get(&id)?;
+    if !matches!(s.display, DisplayValue::Block | DisplayValue::ListItem) {
+        return None;
+    }
+    if !matches!(s.height, LengthValue::Auto) || s.contain.has_inline_size() || s.contain.has_size() {
+        return None;
+    }
+    let has_inline_level_child = c.children.iter().any(|ch| {
+        if ch.is_absolute || ch.is_fixed || !matches!(ch.float, FloatValue::None) {
+            return false;
+        }
+        ch.node_id.and_then(|nid| styles.get(&nid)).is_some_and(|st| {
+            matches!(
+                st.display,
+                DisplayValue::Inline
+                    | DisplayValue::InlineBlock
+                    | DisplayValue::InlineFlex
+                    | DisplayValue::InlineGrid
+                    | DisplayValue::InlineTable
+            )
+        })
+    });
+    if has_inline_level_child {
+        return None;
+    }
+    Some(s)
+}
+
+/// 域 A：viv 叶容器（parent vertical ∧ own style vrl ∧ 纯流内无块子 ∧ 无
+/// inline-level 元素子）height Auto → 盒高置 0（chrome m2/m5 纯文本 auto 塌 0，
+/// min/max_height Px 钳生效 m6 20×20）再钳。span/inline 元素子域 bail（m8 chrome
+/// 29.33 内容行盒撑高，须 IFC 深度臂 FIXME 挂账）。有块子容器归 2¹⁶ viv fold。
+fn orthog_mixed_viv_leaf_auto_extent(c: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
+    use zero_css_parser::values::LengthValue;
+    let Some(s) = orthog_mixed_gate(c, styles) else {
+        return;
+    };
+    if !s.writing_mode.is_vertical_block_flow() {
+        return; // viv 叶域限定：style 判 own vrl（盒 wm 在竖排父下不可信）
+    }
+    let has_block_child = c.children.iter().any(|ch| {
+        !(ch.is_absolute || ch.is_fixed || !matches!(ch.float, FloatValue::None))
+            && ch
+                .node_id
+                .and_then(|nid| styles.get(&nid))
+                .is_some_and(|st| matches!(st.display, DisplayValue::Block | DisplayValue::ListItem))
+    });
+    if has_block_child {
+        return; // 有块子容器归 2¹⁶ viv fold 域，不重叠
+    }
+    let (min_h, max_h) = match (&s.min_height, &s.max_height) {
+        (LengthValue::Px(lo), LengthValue::Px(hi)) => (*lo as f32, *hi as f32),
+        (LengthValue::Px(lo), _) => (*lo as f32, f32::MAX),
+        (_, LengthValue::Px(hi)) => (0.0, *hi as f32),
+        _ => (0.0, f32::MAX),
+    };
+    let new_height = 0.0_f32.max(min_h).min(max_h);
+    if (new_height - c.height).abs() > 0.5 {
+        let frame_v = c.border_top + c.border_bottom + c.padding_top + c.padding_bottom;
+        c.height = new_height;
+        c.content_height = (new_height - frame_v).max(0.0);
+    }
+}
+
+/// 域 2：parent htb ∧ own vertical（reverse 域容器）行内轴 extent＝流内子
+/// y+h+mb fold＋frame_v 双向写（0 合法）。
+fn orthog_mixed_vrl_container_extent(c: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
+    use zero_css_parser::values::LengthValue;
+    let Some(s) = orthog_mixed_gate(c, styles) else {
+        return;
+    };
+    // fold 前置门：须有流内 Block/ListItem 元素子（纯文本无块子容器 bail——列深
+    // 归 IFC 臂；has_block_child 查 styles display，匿名盒不入）。
+    let has_block_child = c.children.iter().any(|ch| {
+        !(ch.is_absolute || ch.is_fixed || !matches!(ch.float, FloatValue::None))
+            && ch
+                .node_id
+                .and_then(|nid| styles.get(&nid))
+                .is_some_and(|st| matches!(st.display, DisplayValue::Block | DisplayValue::ListItem))
+    });
+    if !has_block_child {
+        return;
+    }
+    let extent = c
+        .children
+        .iter()
+        .filter(|ch| !(ch.is_absolute || ch.is_fixed || !matches!(ch.float, FloatValue::None)))
+        .map(|ch| ch.y + ch.height + ch.margin_bottom)
+        .fold(0.0_f32, f32::max);
+    if !extent.is_finite() {
+        return;
+    }
+    let frame_v = c.border_top + c.border_bottom + c.padding_top + c.padding_bottom;
+    let (min_h, max_h) = match (&s.min_height, &s.max_height) {
+        (LengthValue::Px(lo), LengthValue::Px(hi)) => (*lo as f32, *hi as f32),
+        (LengthValue::Px(lo), _) => (*lo as f32, f32::MAX),
+        (_, LengthValue::Px(hi)) => (0.0, *hi as f32),
+        _ => (0.0, f32::MAX),
+    };
+    let new_height = (extent + frame_v).max(min_h).min(max_h);
+    if (new_height - c.height).abs() > 0.5 {
+        c.height = new_height;
+        c.content_height = extent;
+    }
+}
+
 fn orthog_reverse_extent_walk(
     b: &mut LayoutBox,
     doc: &zero_dom::Document,

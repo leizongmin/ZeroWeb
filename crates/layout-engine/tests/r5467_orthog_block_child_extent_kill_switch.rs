@@ -25,9 +25,11 @@ fn find_by_id<'a>(b: &'a LayoutBox, id: &str, doc: &zero_dom::Document) -> Optio
 
 #[test]
 fn kill_switch_keeps_block_child_container_at_transposition_junk() {
-    // Rust 2024：set_var unsafe（进程级全局态）。
+    // Rust 2024：set_var unsafe（进程级全局态）。2¹⁷ 域 2 fold（ZW_MIXED_EXTENT）
+    // 同对象行内轴面——kill 集含之，隔离 2¹⁰ 臂贡献（链兜底会掩 junk 签名）。
     unsafe {
         std::env::set_var("ZW_ORTHO_REVERSE_EXTENT", "0");
+        std::env::set_var("ZW_MIXED_EXTENT", "0");
     }
     let html = r#"<html><body style="margin:0"><div id="p" style="writing-mode:vertical-rl;margin:0;font-size:16px;line-height:1.25"><div style="width:30px;height:20px;background:#ddd"></div><div style="width:30px;height:20px;background:#ccc"></div></div></body></html>"#;
     let doc = zero_dom::parse_html(html);
