@@ -1426,7 +1426,13 @@ pub(crate) fn vertical_block_extent_intrinsic_width(
         LengthValue::Px(v) if v.is_finite() && *v > 0.0 => {
             let mut col_ctx = crate::inline::InlineFormattingContext::new(*v as f32)
                 .with_vertical(true)
-                .with_vertical_rtl(matches!(s.writing_mode, WritingModeValue::VerticalRl));
+                .with_vertical_rtl(matches!(s.writing_mode, WritingModeValue::VerticalRl))
+                // R4398 竖排镜像：容器 white-space 旗标传播（pre/pre-line `\n` 强制
+                // 断列标记按此门产出；定深列数与终局 extent 臂同口径）。
+                .with_preserve_whitespace(crate::inline_finalization::resolve_preserve_for_ifc_measure(Some(s)))
+                .with_break_at_newline(crate::inline_finalization::resolve_break_at_newline_for_ifc_measure(
+                    Some(s),
+                ));
             col_ctx.layout(doc, id, styles);
             let n = col_ctx.lines.len();
             if n > 0 { n as f32 } else { 1.0 + forced_breaks as f32 }

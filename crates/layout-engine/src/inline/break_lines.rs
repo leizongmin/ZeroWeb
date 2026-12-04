@@ -352,10 +352,10 @@ impl InlineFormattingContext {
                                     + run.word_spacing;
                                 // R5379：记录本次折叠序列保留的单空格 advance（行尾
                                 // OOF 锚扣回用；序列后续空格被吞不覆盖此值）。
-                                last_collapsible_ws_advance = self
-                                    .advance_of(' ', run.font_id, run.font_size, run.is_ahem_font)
-                                    + run.letter_spacing
-                                    + run.word_spacing;
+                                last_collapsible_ws_advance =
+                                    self.advance_of(' ', run.font_id, run.font_size, run.is_ahem_font)
+                                        + run.letter_spacing
+                                        + run.word_spacing;
                             }
                             last_was_collapsible_ws = true;
                             last_content_owner = Some(run.node_id);
@@ -850,8 +850,7 @@ impl InlineFormattingContext {
                             };
                             current_line_had_oof_anchor = false;
                             // 新行重新计算浮动偏移
-                            let (mut new_left, new_avail) =
-                                self.effective_content_area(current_y, run.box_height());
+                            let (mut new_left, new_avail) = self.effective_content_area(current_y, run.box_height());
                             // R5469（CSS2 §9.5 rule 8「shortened line box too small to
                             // contain any further content → shifted downward until it
                             // either fits or there are no more floats present」）：fit 门
@@ -1318,12 +1317,10 @@ impl InlineFormattingContext {
                     // 截图实证）。门收窄到锚空行：R5322 判例（非 preserve br 空行全量换
                     // strut → ruby-align-001/001a 0.77→1.02 越阈翻红）不触——ruby 页行内
                     // 容非 OOF 锚。kill-switch `ZW_OOF_ANCHOR_LINE_STRUT=0` 回退 20px。
-                    let br_empty_line = matches!(item, InlineItem::Br)
-                        && current_line.height <= 0.0
-                        && runtime_flags::br_ifc_line();
+                    let br_empty_line =
+                        matches!(item, InlineItem::Br) && current_line.height <= 0.0 && runtime_flags::br_ifc_line();
                     if br_empty_line {
-                        current_line.height = if current_line_had_oof_anchor && runtime_flags::oof_anchor_line_strut()
-                        {
+                        current_line.height = if current_line_had_oof_anchor && runtime_flags::oof_anchor_line_strut() {
                             preserved_empty_line_strut
                         } else {
                             est_height
@@ -1574,9 +1571,11 @@ impl InlineFormattingContext {
             }
             let mut l = line_max;
             while l >= 1 {
-                let in_seq: Vec<bool> = frag_min_max.iter().map(|mm| mm.is_some_and(|(min, _)| min >= l)).collect();
-                let touches: Vec<bool> =
-                    frag_min_max.iter().map(|mm| mm.is_some_and(|mm| mm.1 >= l)).collect();
+                let in_seq: Vec<bool> = frag_min_max
+                    .iter()
+                    .map(|mm| mm.is_some_and(|(min, _)| min >= l))
+                    .collect();
+                let touches: Vec<bool> = frag_min_max.iter().map(|mm| mm.is_some_and(|mm| mm.1 >= l)).collect();
                 let mut i = 0;
                 while i < in_seq.len() {
                     if !in_seq[i] {
@@ -1591,8 +1590,9 @@ impl InlineFormattingContext {
                     // run 内片段须全一致 level（混合检测，见上方守卫注）。
                     let clean_left = i == 0 || !touches[i - 1];
                     let clean_right = j == touches.len() || !touches[j];
-                    let all_uniform =
-                        frag_min_max[i..j].iter().all(|mm| mm.is_none_or(|(min, max)| min == max));
+                    let all_uniform = frag_min_max[i..j]
+                        .iter()
+                        .all(|mm| mm.is_none_or(|(min, max)| min == max));
                     if j - i >= 2 && clean_left && clean_right && all_uniform {
                         mirror_reverse_fragment_xs(&mut line.runs[i..j]);
                     }
@@ -1663,6 +1663,28 @@ impl InlineFormattingContext {
         }
 
         for (word_idx, word) in words.iter().enumerate() {
+            // CSS Text 3 §3.1：pre/pre-wrap/pre-line 的 `\n` 是强制断行机会——水平域由
+            // break_items_into_lines 消费空词标记（R4398 消费臂「同 <br>」），竖排折列
+            // 旧径无对应消费点，标记词静默丢弃致多行 pre 塌缩单列（P5 探针 chrome
+            // 3 列 60 vs ZW 138 实证）。门 = 标记生产条件本身（split_into_words 仅容器
+            // preserve/break_at_newline 下为每个 `\n` 推空词标记）——精确消费 split
+            // 产物；span 级 white-space 混入 normal 容器（R3778 run 级 split 域）无
+            // 标记可产，残域同水平 FIXME。
+            if word.is_empty()
+                && (self.preserve_whitespace || self.break_at_newline)
+                && crate::inline::runtime_flags::vertical_forced_break()
+            {
+                // R5322 竖排镜像：连续 `\n`/首 `\n` 产出的空列仍占行高列宽（chrome
+                // oracle `a\n\nb` 3 列 60 实证，中段空行计入列数）；尾空列由
+                // break_items_into_columns flush 非空门裁除（chrome `a\n` 1 列实证）。
+                // pre-line 行尾悬挂空格裁剪（水平 R4398 `!preserve` 剥除臂）竖排
+                // 未镜像，残留空格 fragment 走 R4433 悬挂语义（FIXME 随跨源域迁）。
+                if current_column.runs.is_empty() {
+                    current_column.height = current_column.height.max(first.line_height);
+                }
+                self.push_vertical_column(current_column, current_depth);
+                continue;
+            }
             let char_count = word.chars().count();
             // 垂直模式下，单词的"高度" = 水平模式的宽度
             let mut word_height = self.advance_run_width(word, first) + first.letter_spacing * char_count as f32;
@@ -1828,9 +1850,7 @@ fn mirror_reverse_fragment_xs(runs: &mut [TextFragment]) {
     // 相邻内容间隙 − 右片段左装饰 − 左片段右装饰 = 装饰外净间隙（负 = 装饰
     // 重叠/紧贴，钳 0——反序后仍紧贴）。
     let plain_gaps: Vec<f32> = (1..n)
-        .map(|k| {
-            (runs[k].x - (runs[k - 1].x + runs[k - 1].width) - right_ext[k - 1] - left_ext[k]).max(0.0)
-        })
+        .map(|k| (runs[k].x - (runs[k - 1].x + runs[k - 1].width) - right_ext[k - 1] - left_ext[k]).max(0.0))
         .collect();
     let mut cursor = runs[0].x - left_ext[0];
     for new_pos in 0..n {

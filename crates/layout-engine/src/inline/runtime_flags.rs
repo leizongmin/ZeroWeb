@@ -166,6 +166,18 @@ pub(super) fn forced_break_ls_ps_enabled() -> bool {
     selected(*VALUE, || default_on("ZW_FORCED_BREAK_LS_PS"))
 }
 
+/// R4398 竖排镜像（css-text-3 §3.1 / §5.2）：竖排 IFC 折列消费 `\n` 强制断列标记
+/// ——水平域 break_items_into_lines 已有空词标记消费臂（pre/pre-line 多行各成行），
+/// 竖排 break_items_into_columns 旧径无对应消费点，标记词静默丢弃致多行 pre 塌缩
+/// 单列（R5467 挂账⑥：不定深 pre chrome 3 列 60 vs ZW 单列 138 实证）。空列 strut
+/// = 行高列宽（R5322 竖排镜像，中段空行计入列数，chrome oracle `a\n\nb` 3 列 60
+/// 实证；尾空列由折列 flush 非空门裁除，chrome `a\n` 1 列实证）。default-on；
+/// `ZW_VERTICAL_FORCED_BREAK=0` 回退标记丢弃旧行为。
+pub(super) fn vertical_forced_break() -> bool {
+    static VALUE: LazyLock<bool> = LazyLock::new(|| default_on("ZW_VERTICAL_FORCED_BREAK"));
+    selected(*VALUE, || default_on("ZW_VERTICAL_FORCED_BREAK"))
+}
+
 /// R5249：element-first 首槽 spacer——walk 站位上首内容为元素子时，外层自身
 /// ml+pl（R4332 折入含 border advance）以空文本零宽 run（归因外层自身）落首槽，
 /// fold 仍落自名 run、盒 x 主臂检测式不变（position-relative-033-ref：外 span

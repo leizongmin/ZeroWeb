@@ -3321,7 +3321,13 @@ fn measure_text_content_with_baseline_inner(
                 styles
                     .get(&dom_id)
                     .is_some_and(|s| matches!(s.writing_mode, WritingModeValue::VerticalRl)),
-            );
+            )
+            // R4398 竖排镜像：容器 white-space 旗标传播（pre/pre-line `\n` 强制断列
+            // 标记按此门产出）——measure 趟缺旗标时多行 pre 单列延伸，auto 高
+            //（inline extent = 最长列深）与块轴 extent 双双虚高（P5 探针 138 vs
+            // chrome 32 实证）。
+            .with_preserve_whitespace(resolve_preserve_for_ifc_measure(styles.get(&dom_id)))
+            .with_break_at_newline(resolve_break_at_newline_for_ifc_measure(styles.get(&dom_id)));
         col_ctx = configure_inline_fonts(col_ctx, inline_fonts, false);
         col_ctx.layout(doc, dom_id, styles);
         let block_extent = if col_ctx.lines.is_empty() {

@@ -1431,9 +1431,15 @@ fn viv_mixed_extent_child(
     // R4463 同源真实 IFC 测量：lines.len()/列宽与 paint 同源（同 resolver + measure）。
     // float 子由 collect_items 发 FloatAnchor（断行语义同 BlockBreak，无 strut）——
     // float 文本不入本容器列宽度量（CSS2 §9.5 脱流）。
+    // R4398 竖排镜像：容器 white-space 旗标传播（pre/pre-line 的 `\n` 强制断列标记
+    // 由 split 按此门产出，缺传则多行 pre 塌缩单列——与终局 stored IFC 同源 resolver）。
     let mut col_ctx = crate::inline::InlineFormattingContext::new(depth)
         .with_vertical(true)
         .with_vertical_rtl(matches!(c.writing_mode, WritingModeValue::VerticalRl))
+        .with_preserve_whitespace(crate::inline_finalization::resolve_preserve_for_ifc_measure(Some(s)))
+        .with_break_at_newline(crate::inline_finalization::resolve_break_at_newline_for_ifc_measure(
+            Some(s),
+        ))
         .with_vertical_central_baselines(crate::inline_finalization::collect_vertical_central_baselines(
             c, styles,
         ));
@@ -1765,9 +1771,16 @@ fn orthog_reverse_extent_child(
         return;
     }
     // R4463 同源真实 IFC 测量：Σ 列宽与 paint 同源（同 resolver + measure）。
+    // R4398 竖排镜像：容器 white-space 旗标传播（pre/pre-line 的 `\n` 强制断列标记
+    // 由 split 按此门产出，缺传则多行 pre 塌缩单列——extent 臂与终局 stored IFC
+    //（inline_finalization 容器 white_space 同源 resolver）口径一致）。
     let mut col_ctx = crate::inline::InlineFormattingContext::new(depth)
         .with_vertical(true)
         .with_vertical_rtl(matches!(c.writing_mode, WritingModeValue::VerticalRl))
+        .with_preserve_whitespace(crate::inline_finalization::resolve_preserve_for_ifc_measure(Some(s)))
+        .with_break_at_newline(crate::inline_finalization::resolve_break_at_newline_for_ifc_measure(
+            Some(s),
+        ))
         .with_vertical_central_baselines(crate::inline_finalization::collect_vertical_central_baselines(
             c, styles,
         ));
