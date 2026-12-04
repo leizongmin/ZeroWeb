@@ -6991,10 +6991,20 @@
             q = _zwK165SelAttrCi(q, proxy);
             if (q === ':invalid' || q === ':valid') {
               var _pvTag = _zwTagFast(sel, handle);
-              if (_pvTag !== 'INPUT' && _pvTag !== 'SELECT' && _pvTag !== 'TEXTAREA'
+              if (_pvTag === 'FIELDSET') {
+                // 刀179：fieldset 容器 :valid/:invalid 聚合**穿透落 host**——dom
+                // validation.rs 容器臂双形态齐备（is_invalid_element ②③ 原有；
+                // is_valid_element 刀179 补 :valid form/fieldset——spec
+                // #selector-valid/#selector-invalid「无/有无效候选后代」），matches
+                // 与 qSA/styling 通道同走权威判定。JS 侧 _validityState 无 fieldset
+                // 分支（candidate 通用路径会对容器误算 valid——不可直入）。
+                // FORM 保留 JS 聚合臂（R57 FV M3 runtime 面，下方分支不动）。
+              } else if (_pvTag !== 'INPUT' && _pvTag !== 'SELECT' && _pvTag !== 'TEXTAREA'
                   && _pvTag !== 'FORM') return false;
-              var _pvValid = _validityState(key, sel, handle).valid;
-              return q === ':valid' ? _pvValid : !_pvValid;
+              else {
+                var _pvValid = _validityState(key, sel, handle).valid;
+                return q === ':valid' ? _pvValid : !_pvValid;
+              }
             }
             // R3902（html-semantics M2）：`:focus`/`:focus-visible` 独立伪类——JS 侧焦点
             // 状态判定（Selectors L4 §13/§14 https://www.w3.org/TR/selectors-4/#focus-pseudo）。

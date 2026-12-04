@@ -19501,6 +19501,14 @@
         valid: _allV,
       } };
       globalThis._zwInstallValidityStateProto();
+      // 刀179：FORM 聚合臂补 proto 挂载（通用分支尾部同款）——缺挂时 `_vs.valid`
+      // 经 Object.prototype 直读为 undefined，`matches(':valid')` falsy、
+      // `matches(':invalid')` = !undefined 恒 true（空 form 探针实证；非 FORM 分支
+      // 一直有此挂载，FORM 臂 R57 FV M3 漏配）。
+      try {
+        var _vsPF = (typeof globalThis.ValidityState === 'function') && globalThis.ValidityState.prototype;
+        if (_vsPF) Object.setPrototypeOf(_vs, _vsPF);
+      } catch (_eVsPF) {}
       return _vs;
     }
     // s209（html-semantics M2）：badInput——number 编辑器原文不可换算面（HTML

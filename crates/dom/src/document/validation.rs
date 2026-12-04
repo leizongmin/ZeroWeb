@@ -71,10 +71,24 @@ impl Document {
 
     /// `:valid` 的权威判定（CSS Selectors L4 + HTML §4.10.20）。
     ///
-    /// 候选校验元素且无静态约束失败。`:valid` 的范围与 `:invalid` 的**候选元素**判定对称——
-    /// 非候选元素不匹配（HTML：button/output 等 barred 元素、form/fieldset 的 :invalid 祖先
-    /// 形态在 :valid 无对应形态——spec `selector-valid` 仅「candidates that satisfy」）。
+    /// spec `selector-valid` 三形态（https://html.spec.whatwg.org/multipage/semantics-other.html#selector-valid）：
+    /// ① 候选校验元素自身满足约束；② **form 元素**不是任何无效候选（候选且不满足约束）
+    /// 的 form owner（含无候选空 form——WPT valid-invalid「:valid matches form elements
+    /// that are not the form owner…」[form1] 钉面）；③ **fieldset 元素**无无效候选**后代**
+    ///（同页 [fieldset1] 钉面）。②③ 与 `is_invalid_element` 的聚合臂互补（:valid = 无
+    /// 无效候选，:invalid = 有），非候选元素不匹配。此前注释误读 spec 为「:valid 仅
+    /// candidates」——spec 原文 form/fieldset 两形态明写，刀179 勘误落臂。双引擎共享：
+    /// DOM `:valid` 选择器与 style-system CSS 匹配同走本函数（styling 面 8F 同根因）。
+    /// patternMismatch/typeMismatch 不在静态范围（见模块注）。
     pub fn is_valid_element(&self, node: NodeId) -> bool {
+        // ②③ 容器聚合（先于候选门——form/fieldset 非候选）。
+        let tag = self.element_local_name(node);
+        if tag == Some("form") {
+            return !self.has_invalid_candidate_in(node, false);
+        }
+        if tag == Some("fieldset") {
+            return !self.has_invalid_candidate_in(node, true);
+        }
         if !self.is_validation_candidate(node) {
             return false;
         }
