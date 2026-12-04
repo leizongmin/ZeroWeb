@@ -31,6 +31,10 @@ cssom-1 接口对象形：不可构造（`Illegal constructor` TypeError，new/�
 - **bin md5 三点**：BEFORE=MID=AFTER `b3aae933`（三腿零漂移＝工作树字节判读）。
 - fmt RC=0；拼接 shim node --check 过（34 chunks）。
 
+## 换基复验（推送域，HEAD bdc28d93b）
+
+push 前 rebase 并入上游 fix(engine) `5f90e6ab7`（刀173 showModal/popover：part01/part04）——本刀域（part03）不相交，但推送组合字节从未同跑。推送域复验（/tmp/k182-reverify-main.log launcher flock pid 3324208，23:43–23:45Z）：钉 solo 1P（PIN-EXIT=0）＋靶页 solo 11P（SOLO-EXIT=0）＋webidl 全腿 **428P/14F/0T**，F 集对 k181 基线 comm **REMOVED=2 恰 put-forwards ×2 / ADDED=0**，逐页 diff 唯靶页 9→11，36 页恒等——与判读域逐字节同形，上游并入零涟漪。
+
 ## census
 
 本刀 **+2**（webidl）。实测轨 fold 挂账顺延：k173 基 91,424 起，k176 ~133＋k177 +3＋k178 +12＋k179 +11＋k180 +8＋k181 +3＋本刀 +2 并轨，下轮电池轮实测收账（放大轨账面 94,138 同延）；DC-3 结论维持 s10k161 九腿判定。
@@ -38,5 +42,7 @@ cssom-1 接口对象形：不可构造（`Illegal constructor` TypeError，new/�
 ## 残面与下一步
 
 webidl 残池 **14F/11 页**：default-toJSON-cross-realm 2F＋allow-resizable 2F＋lpo/DefineOwnProperty 2F（k178 V8 Proxy 不变量天花板）＋iterator-prototype-object 1F（next 品牌检查）＋window-named-properties 1F＋no-regexp-special-casing 1F＋legacy-factor-function-subclass 1F＋interface-prototype-constructor-set-receiver 1F＋global-immutable-prototype 1F＋builtin-function-properties 1F＋attributes-accessors-unique-function-objects 1F。**下一刀候选：default-toJSON-cross-realm 2F**（跨 realm 对象身份）或 allow-resizable 2F（resizable ArrayBuffer ECMA 提案，需 V8 支持＋API 边界拒绝检查）。
+
+换基复验日志：/tmp/k182-rv-pin.log（推送域钉 solo）、/tmp/k182-rv-solo.log（推送域靶页 solo）、/tmp/k182-rv-webidl.log（推送域 webidl 全腿）、/tmp/k182-reverify-main.log（复验 launcher）。
 
 证据日志：/tmp/k182-pin.log（v1 钉 raw）、/tmp/k182-pin2.log（v2 双厂注册钉 raw）、/tmp/k182-pin3.log（终形钉）、/tmp/k182-solo.log（v1 靶页 raw）、/tmp/k182-solo2.log（终形靶页 11P/0F）、/tmp/k182-leg-{englib,webidl,dom}.log、/tmp/k182-legs-main.log（launcher）、/tmp/k181-leg-{webidl,dom}.log（k181 判读基线）、/tmp/k182-shim-concat.js（拼接语法查）、/tmp/k182-concat.js（拼接生成器）。
