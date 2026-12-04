@@ -1634,6 +1634,18 @@
         _zwCeExisting = null;
         return _zwCeEl;
       }
+      // k163（wptfyi-html）：非构造接口恒抛门——html.idl HTMLElement 无
+      // [Constructor]（https://html.spec.whatwg.org/multipage/dom.html#the-html-element-object；
+      // WebIDL §3.6.1 接口对象 [[Call]]/[[Construct]] 恒抛 TypeError）。k130 wrap
+      // 换全局槽曾翻 68 元素 ctor 链恒等断言故回滚——本门直修原 ctor 不换槽＝零
+      // 身份面扰动。先行两臂不受扰：R384 native 委托（new.target＝子类）、
+      // _zwCeExisting 升级注入（R94/R117h，super() 路径 new.target＝子类）；WC-M1
+      // 直构注册子类（new.target＝子类）过门零差。裸调（new.target undefined）与
+      // 直构（new.target＝本 ctor＝全局槽值）掷——idlharness「interface object
+      // didn't throw TypeError when called as a function/constructor」两断言转绿。
+      if (new.target === undefined || new.target === globalThis.HTMLElement) {
+        throw new TypeError('Illegal constructor');
+      }
       // WC-M1 切片 4（spec customized built-in constructor + autonomous constructor）：
       // `new klass()`（无升级在途）——klass 注册名反查 registry：customized built-in →
       // 建其 localName 元素；autonomous → 建同名元素。挂 new.target.prototype + is 属性
@@ -11797,7 +11809,11 @@
         } catch (_e290b) {}
       }
     }
-    var _r290all = _zwHtmlElementIfaces.concat(_zwSvgElementIfaces);
+    // HTMLFormElement 占位原型（R3019，part03 前段 Object.create 置换形）不入
+    // _zwHtmlElementIfaces——ctor 补装表同步列名（own constructor 缺＝idlharness
+    // ctor_prop「does not have own property constructor」红；k129 wrap 的原型
+    // constructor 重指以 own 在案为前提，缺席恒跳＝面残）。
+    var _r290all = ['HTMLFormElement'].concat(_zwHtmlElementIfaces).concat(_zwSvgElementIfaces);
     for (var _i290 = 0; _i290 < _r290all.length; _i290++) {
       var _c290 = globalThis[_r290all[_i290]];
       if (_c290 && _c290.prototype

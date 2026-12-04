@@ -730,3 +730,41 @@ var _zwK154OCState = new WeakMap();
     }
   } catch (_eK162Oc) {}
 })();
+
+// ── k163（刀163，2026-12-04）：iframe.sandbox [PutForwards=value] setter 尾块 ──
+// HTML spec：<iframe> sandbox＝[PutForwards=value, LegacyLenientThis] readonly
+// attribute DOMTokenList（https://html.spec.whatwg.org/multipage/iframe-embed-object.html
+// #dom-iframe-sandbox）——WebIDL §3.6.4 属性 setter 仅「readonly 且无
+// PutForwards/Replaceable」时缺席；PutForwards readonly 仍具 setter（赋值转发
+// Get(O, 'sandbox').value = v）。k122 路由臂 extra 位图无 PutForwards 维度＝
+// 只装 getter → idlharness「setter must be function for PutForwards…」红。
+// gOPD 取既有 getter 原样保形仅补 set（幂等：已有 set 跳过）。wrong-this 恒抛
+// TypeError（语料 html.idl:476 extattr＝[SameObject, PutForwards=value, Reflect]
+// 无 LegacyLenientThis——idlharness wrong-this 断言走 throw 分支）；length 1
+// ＋SetFunctionName 'set sandbox'（语料 idlharness.js §attr face 后继断言）。
+// https://webidl.spec.whatwg.org/#PutForwards
+(function () {
+  try {
+    var _k163If = globalThis.HTMLIFrameElement;
+    if (!_k163If || !_k163If.prototype) return;
+    var _k163D = Object.getOwnPropertyDescriptor(_k163If.prototype, 'sandbox');
+    if (!_k163D || !_k163D.get || _k163D.set) return;
+    var _k163Set = function (v) {
+      // this 不合接口恒抛（WebIDL §3.6.4「If validThis is false, throw a
+      // TypeError」——语料无 LegacyLenientThis）；shim 元素 instanceof 经
+      // getPrototypeOf trap 真命中，plain 对象/undefined 恒 false。
+      if (!(this instanceof _k163If)) {
+        throw new TypeError('Illegal invocation');
+      }
+      // [PutForwards=value]：Get(O, 'sandbox').value = v（DOMTokenList 值写）。
+      var list = this.sandbox;
+      if (list && (typeof list === 'object' || typeof list === 'function')) {
+        list.value = v;
+      }
+    };
+    try { Object.defineProperty(_k163Set, 'name', { value: 'set sandbox', configurable: true }); } catch (_eK163N) {}
+    try { Object.defineProperty(_k163Set, 'length', { value: 1, configurable: true }); } catch (_eK163L) {}
+    Object.defineProperty(_k163If.prototype, 'sandbox',
+      { get: _k163D.get, set: _k163Set, enumerable: _k163D.enumerable, configurable: _k163D.configurable });
+  } catch (_eK163Sb) {}
+})();

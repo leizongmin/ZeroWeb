@@ -719,6 +719,33 @@ var _k123IdlTargets = [
     }
   } catch (_eK164b) {}
 
+  // k163（wptfyi-html）：html.idl 父链终修——刀164b __zwIdlTable 半臂同形扩边。
+  // k122 装配期父接口对象读数＝k129 wrap 换手前基座（html.idl 名不进 _k123Idl＝
+  // k126 链修域外；__zwIdlTable 亦只含 dom.idl 边无 html 边）→ HTMLElement ctor
+  // [[Prototype]] 仍指换手前旧基座函数（探针实证 gPO(HTMLElement)===_k130OrigCtor
+  // .Element 而全局槽已是 wrapper）＝idlharness「prototype of HTMLElement is not
+  // Element」existence 面。修＝镜像 k126/刀164b ctor 半臂按 _k122HtmlIdlParent
+  //（part17 顶层的 html.idl 继承边表）只错修：getPrototypeOf(child)!==父 才动＝
+  // 幂等，正链零触碰（68 元素 ctor 链指 HTMLElement 未 wrap 恒等＝no-op；Document
+  // :Node 等边 k126 已按换手后槽修齐＝no-op）。原型半臂不动（wrap 保值挪 prototype
+  // 槽＝原型对象跨 wrap 恒等，k122 原型链不陈旧）。基座非函数跳过。
+  // https://webidl.spec.whatwg.org/#interface-object
+  try {
+    if (typeof _k122HtmlIdlParent !== 'undefined' && _k122HtmlIdlParent) {
+      var _k163Names = Object.keys(_k122HtmlIdlParent);
+      for (var _k163i = 0; _k163i < _k163Names.length; _k163i++) {
+        var _k163Cc = _k123CtorOf(_k163Names[_k163i]);
+        var _k163Pc = _k123CtorOf(_k122HtmlIdlParent[_k163Names[_k163i]]);
+        if (!_k163Cc || !_k163Pc || _k163Cc === _k163Pc) continue;
+        var _k163Cp = null;
+        try { _k163Cp = Object.getPrototypeOf(_k163Cc); } catch (_eK163G) { continue; }
+        if (_k163Cp !== _k163Pc) {
+          try { Object.setPrototypeOf(_k163Cc, _k163Pc); } catch (_eK163S) {}
+        }
+      }
+    }
+  } catch (_eK163) {}
+
   function _k123EnsureProto(name) {
     if (name in _k123Protos) return _k123Protos[name];
     var p = _k123Protos[name] || null;
