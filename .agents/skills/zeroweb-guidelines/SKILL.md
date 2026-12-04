@@ -11,7 +11,7 @@ description: 从 docs/learnings 提炼 ZeroWeb 工程不变式。在本仓编写
 
 - 触发后整个编码任务期间持续生效，不因多轮对话或任务切换遗忘；仅当用户明确说「跳过准则」时暂停，恢复编码后自动重新生效。
 - 动代码前按改动选择主题，CR 时对照触碰到的条目；先核对适用条件，不把局部经验扩展为无条件禁令。
-- **权衡**：这些不变式倾向谨慎而非速度。小改动不必全量过 46 条，自行判断。
+- **权衡**：这些不变式倾向谨慎而非速度。小改动不必全量过 47 条，自行判断。
 - 本 skill 是领域层，叠加在 AGENTS.md 编码准则 / `lei-code-guidelines`（行为层）之上，不复述其行为规则。
 
 | 改动入口 | 必读条目 |
@@ -20,7 +20,7 @@ description: 从 docs/learnings 提炼 ZeroWeb 工程不变式。在本仓编写
 | 字体 / shaping / 缓存 | #3–5、#8；性能改动加 #11 |
 | 绘制 / 合成 / 帧复用 | #6–8、#12–14、#17、#36 |
 | 布局 / 后处理 pass | #18、#29、#34、#36 |
-| IPC / 同步脚本 / 宿主桥 | #12–15、#24–25、#30、#32、#40、#45、#46 |
+| IPC / 同步脚本 / 宿主桥 | #12–15、#24–25、#30、#32、#40、#45–47 |
 | 存储 / 并发缓存 | #16、#19、#22、#38 |
 | 性能 / 测试工具 | #9–11、#17–20、#23、#27–28、#31、#33、#35、#37、#39、#42、#44；shim 循环加 #26 |
 
@@ -293,3 +293,7 @@ bridge 测试惯序是 `execute(generate_js_dom_shim())` 先于 `register_dom_ca
 worker 五族等接口的成员挂载运行在共享 realm：所有实例共用同一 prototype 对象，成员闭包捕获「mount 时那个实例」的 wctx 会被下一次挂载覆盖，先建实例的一切 bare 读（`self`、定时器序号、错误槽、location）经原型 getter 全部劫持到最新构造者——单 worker 页永不触发（探针全绿），破坏只在嵌套/先后多实例页显形，症状伪装成中继 pending。规则：per-instance 状态一律挂载时落接收者可见的隐藏槽（`_k<刀>*` 前缀不与 idl 成员名冲突），成员 getter/setter/op 先品牌门（`this` 非实例恒抛）再按 receiver 解析状态，闭包捕获值只兜底 `this` 缺席/装箱形；`self` getter 直接 `return this`，`with(self)` 编译体 `.call()` 同样传接收者。共享对象（原型、跨实例注册表、单例 host 对象）+ per-instance 状态＝必须运行时从 `this` 解析；同类必复现面：MessagePort/BroadcastChannel 通道族挂载、Worker.prototype 共享复用（R3089 族）。本条是形制约束、无验证成本，不属于信任边界/防数据丢失，也不是可在原型阶段放宽的验证类——任何阶段默认生效。
 
 依据：[共享 realm 原型成员挂载必须 receiver-keyed，闭包捕获即 misroute](../../../docs/learnings/patterns/2026-12/2026-12-03-shared-realm-proto-members-receiver-keyed.md)。
+
+### 47. shim 拼接体只有一层闭包：part01–part06 闭包内互见，part07+ 全局域只准消费 globalThis 公开面
+
+generate_js_dom_shim 把 part01…part18 按 include_str! 序拼成单脚本，但作用域只有一层：part01 首 `(function(){` 到 part06 尾 `})();` 才闭合，part01–06 顶层声明共享这层闭包跨文件互见；part07+（part01c–h、part02a、part07–18）运行在全局域，新块引用闭包内部符号＝运行时 ReferenceError（症状先像拼接顺序或提升失效，先 `grep -n '^})();'` 定闭合行，再对符号定义点/消费点做闭包内/外归位，勿先怀疑拼接序）。需要在 part07 boot 赋值前生效的属性形改装（data→accessor）必须落闭包内且早于 part07，boot 侧用 `Object.getOwnPropertyDescriptor(globalThis, prop)` 探测 accessor 已挂即让位，否则 boot 赋值把 accessor 静默顶回数据属性。本条是形制约束、无验证成本，不属于信任边界/防数据丢失，也不是可在原型阶段放宽的验证类——任何阶段默认生效。依据：[js_dom_shim 闭包边界：part01 起、part06 尾闭，part07+ 全部闭包外](../../../docs/learnings/bugs/2026-12/2026-12-04-js-dom-shim-closure-boundary.md)。
