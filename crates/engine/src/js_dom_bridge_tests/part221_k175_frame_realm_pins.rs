@@ -112,7 +112,7 @@ fn test_frame_realm_k175_pins() {
         .unwrap();
     let raw = sandbox.execute("globalThis.__k175").unwrap().value;
     assert!(
-        raw.contains("\"setup\":\"nowin\"") == false || raw.contains("\"te\":\"function\""),
+        !raw.contains("\"setup\":\"nowin\"") || raw.contains("\"te\":\"function\""),
         "帧 win 须物化且 TypeError 转发本体在场（R187 全等面）：{}", raw
     );
     assert!(
