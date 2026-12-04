@@ -12649,6 +12649,48 @@
       }
       return comp;
     }
+    // k165（wptfyi-html）：HTML §case-sensitivity-of-selectors 46 属性表——HTML
+    // 文档内 HTML 命名空间元素，下列属性的选择器**值匹配**恒 ASCII 不敏感（46 名
+    // 单全录 whatwg/html 表）。matches/查询的序列化往返线格式不带文档类型
+    //（_zwMOuterHtml 重按 HTML parse、host content_is_xml 不可知）→ shim 侧选
+    // 择器归一：上下文为 text/html 文档＋HTML 命名空间时，表内属性值匹配追加
+    // ` i` 旗标（host R200 ci 分支与 JS R299 _matchAttrOf 旗标解析恰等——
+    // Exact/Includes/Prefix/Suffix/Substring 五运算符全覆盖）。XML/XHTML/SVG 文
+    // 档（contentType 非 text/html）与非 HTML 命名空间上下文零改动＝敏感语义
+    // 保持。保守形：名段仅裸名（含转义/命名空间轴形态不识不改＝host 权威兜
+    // 底）、已有 i/s 旗标不重写、无 `[` 快返。
+    // https://html.spec.whatwg.org/multipage/semantics-other.html#case-sensitivity-of-selectors
+    var _zwK165CiAttrs = {
+      accept: 1, 'accept-charset': 1, align: 1, alink: 1, axis: 1, bgcolor: 1,
+      charset: 1, checked: 1, clear: 1, codetype: 1, color: 1, compact: 1,
+      declare: 1, defer: 1, dir: 1, direction: 1, disabled: 1, enctype: 1,
+      face: 1, frame: 1, hreflang: 1, 'http-equiv': 1, lang: 1, language: 1,
+      link: 1, media: 1, method: 1, multiple: 1, nohref: 1, noresize: 1,
+      noshade: 1, nowrap: 1, readonly: 1, rel: 1, rev: 1, rules: 1, scope: 1,
+      scrolling: 1, selected: 1, shape: 1, target: 1, text: 1, type: 1,
+      valign: 1, valuetype: 1, vlink: 1,
+    };
+    var _zwK165CiRe = /\[\s*([A-Za-z_][-A-Za-z0-9_]*)([*^$|~]?=)(\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\]\s]*))\s*([iIsS])?\s*\]/g;
+    function _zwK165SelAttrCi(sel, ctxNode) {
+      var s = String(sel == null ? '' : sel);
+      if (s.indexOf('[') < 0) return s;
+      try {
+        var doc = null;
+        try { doc = ctxNode && ctxNode.nodeType === 9 ? ctxNode : (ctxNode && ctxNode.ownerDocument) || null; } catch (_eK165od) { doc = null; }
+        if (!doc) return s;
+        var ct = '';
+        try { ct = String(doc.contentType); } catch (_eK165ct) { ct = ''; }
+        if (ct !== 'text/html') return s;
+        var nsNode = ctxNode.nodeType === 9 ? (doc.documentElement || null) : ctxNode;
+        var ns = '';
+        try { ns = String((nsNode && nsNode.namespaceURI) || ''); } catch (_eK165ns) { ns = ''; }
+        if (ns !== 'http://www.w3.org/1999/xhtml') return s;
+        return s.replace(_zwK165CiRe, function (m, name, op, val, flag) {
+          if (flag) return m;
+          return _zwK165CiAttrs[name.toLowerCase()] ? m.slice(0, -1) + ' i]' : m;
+        });
+      } catch (_eK165sac) { return s; }
+    }
     // includeSelf：matches 调用方（root === this 时）要求**含自身**语义——R188
     // 的 QSA 自剔在此形态下会把唯一候选（自身镜像）删光（editing-compat M2：
     // innerHTML 顶层解析产物 `el.matches('div')` 恒 false，探针 F3/F4/F5）。
@@ -12721,7 +12763,7 @@
             _r188RootSelf = String(n.outerHTML);
           }
         }
-        var arr = JSON.parse(__zw_parse_html_query(src173, String(sel), '1', url173, '1')); // R161: filter_synthetic（R173：url173 = :target 的 fragment 上下文；R188：head 同滤——host 侧）
+        var arr = JSON.parse(__zw_parse_html_query(src173, _zwK165SelAttrCi(sel, n), '1', url173, '1')); // R161: filter_synthetic（R173：url173 = :target 的 fragment 上下文；R188：head 同滤——host 侧）；k165 表属性值 ci 归一
         // R188（js-dom M4）：子树查询不含根自身——outerHTML 重解析把根元素自身放进
         // 查询面（spec `dom-parentnode-queryselectorall` 只查后代；WPT
         // ParentNode-querySelector-All "tree order" 断言 result[0] 是根的首子而非

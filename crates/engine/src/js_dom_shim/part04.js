@@ -6818,6 +6818,10 @@
             // 侧 dom validation.rs is_validation_candidate（input/select/
             // textarea）同源。
             var q = String(selector);
+            // k165（wptfyi-html）：表属性值 ASCII 不敏感归一（HTML
+            // §case-sensitivity-of-selectors——text/html 文档＋HTML 命名空间上下
+            // 文；XML 文档/异 ns 零改动。46 表＋归一形见 part03 _zwK165SelAttrCi）。
+            q = _zwK165SelAttrCi(q, proxy);
             if (q === ':invalid' || q === ':valid') {
               var _pvTag = _zwTagFast(sel, handle);
               if (_pvTag !== 'INPUT' && _pvTag !== 'SELECT' && _pvTag !== 'TEXTAREA'
