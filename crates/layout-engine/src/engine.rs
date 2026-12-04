@@ -1864,13 +1864,19 @@ impl LayoutEngine {
             self.inline_font_context(&font_overrides),
         );
 
-        // 12.0a2 R5467 缺陷 2¹⁷（css-writing-modes-3 §7.1）：viv 叶容器行内轴
+        // 12.0a2 R5467 缺陷 2¹⁷/2¹⁸（css-writing-modes-3 §7.1）：viv 叶容器行内轴
         // extent 塌 ICB（writing-mode 继承→纯文本 auto 叶 chrome 塌 0，ZW 800 直
-        // 通）＋reverse 域容器行内轴 extent fold——bottom-up 递归，须在
+        // 通；2¹⁸ 补 span 元素子 IFC 深度域 m8 20×29.33＋definite height 单列宽域
+        // m7 20×20）＋reverse 域容器行内轴 extent fold——bottom-up 递归，须在
         // orthog_viv_block_extent 之后（域 2 fold 读内层 viv 已矫高）、
         // orthog_reverse_block_extent 之前（reverse 只写块轴宽不相交）。
         // kill-switch `ZW_MIXED_EXTENT=0`。
-        crate::vertical_block_flow::orthog_mixed_block_extent(&mut root_box, styles);
+        crate::vertical_block_flow::orthog_mixed_block_extent(
+            &mut root_box,
+            doc,
+            styles,
+            self.inline_font_context(&font_overrides),
+        );
 
         // 12.0b R5467 缺陷 2（CSS Writing Modes §7.1 反向正交 vrl-in-htb）：水平父下
         // 块级竖排子 auto 物理宽 = 自身 IFC Σ 列宽（行数 × 行高，oracle 单行 20/三行
