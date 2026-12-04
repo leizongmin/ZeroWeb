@@ -230,6 +230,8 @@ pub enum PseudoClass {
     ///（light-dismiss-event-ordering 22F 红因），复合形落合法解析零命中语义；真实匹配在
     /// engine shim JS 特判臂（R5233 matches + 刀180 qSA 裸形特判，运行时态不进静态引擎）。
     PopoverOpen,
+    /// `:popover-closed`——popover 非显示态（HTML §6.12.2，与 [`PseudoClass::PopoverOpen`]
+    /// 同源识别动机：静态解析不可知 → 恒不匹配，识别使查询不抛 SyntaxError）。
     PopoverClosed,
     /// `:focus`——当前获得焦点的元素（CSS Selectors L3 §6.6.2 / DOM §3.3 Focus）。焦点为运行时
     /// 状态（engine JS 桥 `.focus()`/`.blur()` 注入 `Document`，`set_focus_element`），DOM 静态
