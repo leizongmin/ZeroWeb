@@ -966,6 +966,56 @@ fn apply_inner(
         }
     }
     let mut group_right = layout.content_width;
+    // R4430（CSS2 §8.3.1 collapse-through，viv 嵌套容器 margin 穿透，2026-12-05
+    // chrome oracle /tmp/zw-oracle4430/ 八案定谳）：viv 父下的 vrl auto 容器
+    //（本盒）块轴缘与首/末子缘相邻——子缘 margin 迁出本盒 border-box（extent
+    // 减首子 mr/末子 ml），本盒自身 margin 与迁出值按 [`collapse_two_margins`]
+    // 合并成本盒在父层的外显 margin（chrome q-own-margin-large 12/7：P
+    // =max(7,5)+56+max(12,8)=75 逐位）。分缘 gate：该缘 border+padding>0 阻断
+    //（q-border 3px：P=3+61+8=72，缘内子缘照旧）；definite width 阻断（q-defwidth
+    // overflow quirk 独立域）；父块轴必须同向 viv（正交域容器 extent 含缘——69 案
+    // p 在 htb body 下 chrome P=69 缘不入穿透，本 gate 即 69 案钉保护）。写回
+    // LayoutBox margin 供父层 outer Σ/折叠对读真值（taffy 交换帧 junk 配对
+    // ml←首子.ml/mr←末子.mr 一并纠正）；cursor 链首子不再减 mr（迁出）。
+    // kill-switch 随 ZW_VRL_PAIR（=0 整链回 Σ，q-own-margin-large 探针
+    // P77/own 12 签名回退）。
+    let mut through_first = false;
+    if vrl_pair
+        && !block_indices.is_empty()
+        && parent_wm == &WritingModeValue::VerticalRl
+        && !b.is_absolute
+        && b.node_id
+            .and_then(|id| styles.get(&id))
+            .is_some_and(|s| matches!(s.width, LengthValue::Auto))
+    {
+        let own_ml = b
+            .node_id
+            .and_then(|id| styles.get(&id))
+            .map(|s| match &s.margin_left {
+                LengthValue::Px(v) => *v as f32,
+                _ => 0.0,
+            })
+            .unwrap_or(b.margin_left);
+        let own_mr = b
+            .node_id
+            .and_then(|id| styles.get(&id))
+            .map(|s| match &s.margin_right {
+                LengthValue::Px(v) => *v as f32,
+                _ => 0.0,
+            })
+            .unwrap_or(b.margin_right);
+        let first_mr = b.children[block_indices[0]].margin_right;
+        let last_ml = b.children[*block_indices.last().expect("非空已门")].margin_left;
+        if b.border_right + b.padding_right <= 0.5 {
+            collapsed_extent -= first_mr;
+            b.margin_right = crate::margin_collapse::collapse_two_margins(own_mr, first_mr);
+            through_first = true;
+        }
+        if b.border_left + b.padding_left <= 0.5 {
+            collapsed_extent -= last_ml;
+            b.margin_left = crate::margin_collapse::collapse_two_margins(own_ml, last_ml);
+        }
+    }
     if vrl_pair {
         let mut cursor = collapsed_extent;
         let mut prev_ml = 0.0_f32;
@@ -977,7 +1027,10 @@ fn apply_inner(
                     prev_ml + c.margin_right - crate::margin_collapse::collapse_two_margins(prev_ml, c.margin_right);
             }
             prev_ml = c.margin_left;
-            cursor -= c.margin_right;
+            // R4430：首子 mr 已迁出本盒（through_first），不减。
+            if !(k == 0 && through_first) {
+                cursor -= c.margin_right;
+            }
             layout.child_offsets[k].0 = cursor - c.width - c.margin_left;
             cursor -= c.width + c.margin_left;
         }
@@ -2321,6 +2374,56 @@ fn orthog_reverse_extent_walk(
     }
 }
 
+/// R4430 viv collapse-through 子贡献读算（12.0b 2¹⁵ 臂用；只读不写——本盒
+/// LayoutBox margin 在 12.0b 时点仍是 taffy 交换帧 junk 配对，eff 侧必须走
+/// style 真值）。返回 (content_extent, eff_mr, eff_ml)：extent = Σ 流内子
+/// outer − Σ 相邻对折叠重叠（R4429 同式）− 首子 mr/末子 ml（分缘 gate：该缘
+/// border+padding>0 不迁，q-border 3px chrome P=3+61+8=72 定谳）；eff = 本盒
+/// style margin 与迁出子缘按 [`collapse_two_margins`] 合并（chrome
+/// q-own-margin-large 12/7 → P75 定谳）。gate：流内子非空 + 自身 style width
+/// Auto（definite 域 q-defwidth overflow quirk 独立挂账不入）。单层读算——
+/// 子容器孙代穿透链 12.0b 时点未矫（FIXME：三级嵌套域走 12.7 apply_inner
+/// R4430 臂终局值，本臂不做递归穿透）。
+fn vrl_through_collapse_parts(ch: &LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) -> Option<(f32, f32, f32)> {
+    use zero_css_parser::values::LengthValue;
+    let inflow: Vec<&LayoutBox> = ch
+        .children
+        .iter()
+        .filter(|g| !(g.is_absolute || g.is_fixed || !matches!(g.float, FloatValue::None)))
+        .collect();
+    if inflow.is_empty() {
+        return None;
+    }
+    let sid = ch.node_id?;
+    let s = styles.get(&sid)?;
+    if !matches!(s.width, LengthValue::Auto) {
+        return None;
+    }
+    let mut extent: f32 = inflow.iter().map(|g| g.width + g.margin_left + g.margin_right).sum();
+    for pair in inflow.windows(2) {
+        let (l, r) = (pair[0], pair[1]);
+        extent -= l.margin_left + r.margin_right
+            - crate::margin_collapse::collapse_two_margins(l.margin_left, r.margin_right);
+    }
+    let px = |v: &LengthValue| match v {
+        LengthValue::Px(v) => *v as f32,
+        _ => 0.0,
+    };
+    let own_ml = px(&s.margin_left);
+    let own_mr = px(&s.margin_right);
+    let mut eff_mr = own_mr;
+    let mut eff_ml = own_ml;
+    if ch.border_right + ch.padding_right <= 0.5 {
+        extent -= inflow[0].margin_right;
+        eff_mr = crate::margin_collapse::collapse_two_margins(own_mr, inflow[0].margin_right);
+    }
+    if ch.border_left + ch.padding_left <= 0.5 {
+        extent -= inflow[inflow.len() - 1].margin_left;
+        eff_ml = crate::margin_collapse::collapse_two_margins(own_ml, inflow[inflow.len() - 1].margin_left);
+    }
+    Some((extent, eff_mr, eff_ml))
+}
+
 fn orthog_reverse_extent_child(
     c: &mut LayoutBox,
     doc: &zero_dom::Document,
@@ -2456,18 +2559,34 @@ fn orthog_reverse_extent_child(
                     .filter(|(_, ch)| !(ch.is_absolute || ch.is_fixed || !matches!(ch.float, FloatValue::None)))
                     .map(|(i, _)| i)
                     .collect();
-                let mut block_axis: f32 = inflow
+                // R4430：viv 容器子走穿透贡献（内容 extent + eff margin 对，12.0b
+                // 时点子 margin 是 taffy junk 配对，读算见
+                // [`vrl_through_collapse_parts`]）；叶/不 gate 子维持 raw outer。
+                // kill-switch 随 ZW_VRL_PAIR（=0 全 raw 回退，同 apply_inner 链）。
+                let through_on = std::env::var("ZW_VRL_PAIR").as_deref() != Ok("0");
+                let contrib: Vec<(f32, f32, f32)> = inflow
                     .iter()
                     .map(|&i| {
                         let ch = &c.children[i];
-                        ch.width + ch.margin_left + ch.margin_right
+                        match if through_on {
+                            vrl_through_collapse_parts(ch, styles)
+                        } else {
+                            None
+                        } {
+                            // (border-box 宽, eff_mr, eff_ml)
+                            Some((extent, eff_mr, eff_ml)) => {
+                                let frame = ch.border_left + ch.border_right + ch.padding_left + ch.padding_right;
+                                (extent + frame, eff_mr, eff_ml)
+                            }
+                            None => (ch.width, ch.margin_right, ch.margin_left),
+                        }
                     })
-                    .sum();
+                    .collect();
+                let mut block_axis: f32 = contrib.iter().map(|t| t.0 + t.1 + t.2).sum();
                 if c.writing_mode == WritingModeValue::VerticalRl {
-                    for pair in inflow.windows(2) {
-                        let (l, r) = (&c.children[pair[0]], &c.children[pair[1]]);
-                        block_axis -= l.margin_left + r.margin_right
-                            - crate::margin_collapse::collapse_two_margins(l.margin_left, r.margin_right);
+                    for j in 1..contrib.len() {
+                        block_axis -= contrib[j - 1].2 + contrib[j].1
+                            - crate::margin_collapse::collapse_two_margins(contrib[j - 1].2, contrib[j].1);
                     }
                 }
                 if block_axis.is_finite() && block_axis > 0.5 {
@@ -2486,20 +2605,22 @@ fn orthog_reverse_extent_child(
                     }
                     // vrl 块流起始 = content 右缘，restack 到 margin-box 列位（子 y
                     // 不动——taffy 行内轴位置终局可信，2¹⁰ extent 案同判）；相邻对
-                    // 吃折叠重叠（R4429，同 apply_inner ZW_VRL_PAIR 链）。
+                    // 吃折叠重叠（R4429，同 apply_inner ZW_VRL_PAIR 链）。R4430：
+                    // 穿透子按 (border-box 宽, eff margin 对) 列位（chrome viv-nested
+                    // q.x = P−eff_mr−extent = 8 逐位）。
                     if width_changed && c.writing_mode == WritingModeValue::VerticalRl && c.content_width > 0.5 {
                         let mut cursor = c.content_width;
                         for (k, &i) in inflow.iter().enumerate() {
+                            let (box_w, cur_mr, cur_ml) = contrib[k];
                             if k > 0 {
-                                let prev_ml = c.children[inflow[k - 1]].margin_left;
-                                let cur_mr = c.children[i].margin_right;
+                                let prev_ml = contrib[k - 1].2;
                                 cursor +=
                                     prev_ml + cur_mr - crate::margin_collapse::collapse_two_margins(prev_ml, cur_mr);
                             }
                             let ch = &mut c.children[i];
-                            cursor -= ch.margin_right;
-                            ch.x = cursor - ch.width;
-                            cursor -= ch.width + ch.margin_left;
+                            cursor -= cur_mr;
+                            ch.x = cursor - box_w;
+                            cursor -= box_w + cur_ml;
                         }
                     }
                 }
