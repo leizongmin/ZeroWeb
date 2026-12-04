@@ -6779,9 +6779,13 @@ fn decl_supported(style: &mut zero_style_system::ComputedStyle, prop: &str, val:
     // 关键字值此处回落 false——canonicalize_decl 文法对关键字同拒，行为
     // 与臂前置等价，待族属性入注册表时一并修。
     // <https://drafts.csswg.org/css-cascade-5/#default-keyword>
+    // k270：`revert-rule` 同口径（css-cascade-7 §revert-rule——级联产物关键字
+    // 已知属性恒真；revert-rule-in-fallback `CSS.supports('margin:revert-rule')`
+    // 前置门驱动）。`--x:revert-rule` 形由上方 `--` 前缀臂先行放行。
+    // <https://drafts.csswg.org/css-cascade-7/#revert-rule-keyword>
     if matches!(
         val.trim().to_ascii_lowercase().as_str(),
-        "initial" | "inherit" | "unset" | "revert" | "revert-layer"
+        "initial" | "inherit" | "unset" | "revert" | "revert-layer" | "revert-rule"
     ) {
         return zero_style_system::PropertyRegistry::known_properties().contains(&prop);
     }

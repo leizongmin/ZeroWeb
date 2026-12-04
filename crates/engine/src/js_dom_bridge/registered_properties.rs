@@ -408,9 +408,12 @@ pub(crate) fn supports_declaration(prop: &str, val: &str) -> bool {
     if v.is_empty() || !valid_declaration_value(v) {
         return false;
     }
+    // k270：`revert-rule` 同口径（css-cascade-7 §revert-rule——revert-rule-
+    // in-fallback `CSS.supports('--x:revert-rule')` 前置门驱动）。
+    // <https://drafts.csswg.org/css-cascade-7/#revert-rule-keyword>
     if matches!(
         v.to_ascii_lowercase().as_str(),
-        "inherit" | "initial" | "unset" | "revert" | "revert-layer"
+        "inherit" | "initial" | "unset" | "revert" | "revert-layer" | "revert-rule"
     ) {
         return true;
     }

@@ -11,6 +11,12 @@ use crate::{
 };
 use zero_css_parser::values::{LengthValue, parse_length};
 
+// k270 刀面指纹（revert 族 var() 替换产物级联重解释）：bin 内 grep -a 可验
+//（DCE 课：const 未引用不物化，#[used] static 才落产物）。
+#[used]
+#[allow(dead_code)]
+static K270_REVERT_FAMILY_FACE: [u8; 29] = *b"ZW-K270-REVERT-FAMILY-FACE-01";
+
 /// CSS 声明来源。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Origin {
@@ -210,6 +216,17 @@ fn is_invalid_negative_length(property: &str, value: &str) -> bool {
     if !NEGATIVE_ILLEGAL_PROPS.contains(&property) {
         return false;
     }
+    // css-variables-1 §3：含 var()/env() 的 pending-substitution 值（含简写
+    // 哨兵形）级联期合法性不可判定——替换在 computed-value time，产物非法走
+    // IACVT 而非级联丢弃。提前放行待 compute 裁决（k270 revert-in-fallback：
+    // `margin: var(--unknown, revert)` 长手须能成为级联胜者）。
+    // <https://drafts.csswg.org/css-variables-1/#substitute-a-var>
+    if value.starts_with(crate::shorthand::ZWSP_SENTINEL_PREFIX)
+        || contains_var_function(value)
+        || contains_env_function(value)
+    {
+        return false;
+    }
     match parse_length(value) {
         Some(LengthValue::Px(p)) if p < 0.0 => true,
         Some(LengthValue::Em(e)) if e < 0.0 => true,
@@ -259,6 +276,17 @@ fn is_invalid_enum_value(property: &str, value: &str) -> bool {
         parse_float, parse_overflow, parse_position, parse_visibility,
     };
     if !ENUM_KEYWORD_PROPS.contains(&property) {
+        return false;
+    }
+    // css-variables-1 §3：含 var()/env() 的 pending-substitution 值（含简写
+    // 哨兵形）级联期合法性不可判定——`display: var(--unknown, revert)` 在
+    // parse_display 恒拒被误丢、低优先级声明冒胜（k270 revert-in-fallback
+    // display 键 got grid 实证）。提前放行待 compute 裁决（产物非法走 IACVT）。
+    // <https://drafts.csswg.org/css-variables-1/#substitute-a-var>
+    if value.starts_with(crate::shorthand::ZWSP_SENTINEL_PREFIX)
+        || contains_var_function(value)
+        || contains_env_function(value)
+    {
         return false;
     }
     let v = value.trim();
@@ -427,6 +455,7 @@ pub fn cascade_with_orders<'a>(
     HashMap<String, String>,
     HashMap<String, CascadeOrder>,
     HashMap<String, CustomKwFallback>,
+    HashMap<String, Vec<KwSubstDecl>>,
 ) {
     cascade_impl(declarations, quirks)
 }
@@ -443,6 +472,7 @@ fn cascade_impl<'a>(
     HashMap<String, String>,
     HashMap<String, CascadeOrder>,
     HashMap<String, CustomKwFallback>,
+    HashMap<String, Vec<KwSubstDecl>>,
 ) {
     // k159：revert-* 产物回退目标旁表（--* 多声明组预置两轴次优，消费臂
     // 不读表零误伤——见 compute_custom_kw_fallbacks）。须在 declarations 被
@@ -691,6 +721,13 @@ fn cascade_impl<'a>(
 
     let mut result = HashMap::new();
     let mut winner_orders: HashMap<String, CascadeOrder> = HashMap::new();
+    // k270：var() 替换产物 revert 族级联重解释旁表（css-variables-1 §3
+    // substitute-a-var＋css-cascade-4/5/7 revert 族）——胜者值含 var() 的属性
+    // 记录其全部声明（值＋order），compute 站替换产物为关键字时按消费声明位置
+    // 截止重选（[`kw_subst_cutoff_select`]）。字面关键字胜者已被上方 slow path
+    // 消解（值不含 var()），不入表。ZW_REVERT_LAYER=0 时整域关闭（与
+    // R2388/R5189 kill-switch 同域）。
+    let mut kw_subst_decls: HashMap<String, Vec<KwSubstDecl>> = HashMap::new();
 
     // kill-switch `ZW_REVERT_LAYER=0`（default-on）：进程运行中 env 不变，读一次。
     let revert_layer_active = std::env::var("ZW_REVERT_LAYER").as_deref() != Ok("0");
@@ -751,6 +788,7 @@ fn cascade_impl<'a>(
             if let Some(b) = best {
                 result.insert(property.to_string(), b.value.to_string());
                 winner_orders.insert(property.to_string(), b.order.clone());
+                record_kw_subst_decls(&mut kw_subst_decls, revert_layer_active, property, &decls, b.value);
             }
             continue;
         }
@@ -818,6 +856,7 @@ fn cascade_impl<'a>(
         if let Some(w) = winner.or(first_valid) {
             result.insert(property.to_string(), w.value.to_string());
             winner_orders.insert(property.to_string(), w.order.clone());
+            record_kw_subst_decls(&mut kw_subst_decls, revert_layer_active, property, &decls, w.value);
         }
     }
 
@@ -907,7 +946,7 @@ fn cascade_impl<'a>(
         }
     }
 
-    (result, winner_orders, custom_revert_fallbacks)
+    (result, winner_orders, custom_revert_fallbacks, kw_subst_decls)
 }
 
 /// KC-5-B：contain-intrinsic-size 简写值 → 双轴（css-sizing-4 §8 轴文法：
@@ -1040,6 +1079,112 @@ pub(crate) fn compute_custom_kw_fallbacks(
         }
     }
     out
+}
+
+/// k270：var() 替换产物 revert 族级联重解释旁表条目——单条声明的值与级联序。
+/// （css-variables-1 §3 substitute-a-var：替换产物 CSS-wide 关键字按消费声明在
+/// 级联层重解释；<https://drafts.csswg.org/css-variables-1/#substitute-a-var>）
+#[derive(Debug, Clone)]
+pub struct KwSubstDecl {
+    /// 声明值原文（含可能的 var() 形）。
+    pub value: String,
+    /// 声明级联序（与胜者旁表同源 `CascadeOrder`）。
+    pub order: CascadeOrder,
+}
+
+/// k270 旁表登记：胜者值含 var() 时记录该属性全部声明（值＋order）。
+/// 字面关键字胜者已被 slow path 消解（值不含 var()），不入表。
+fn record_kw_subst_decls(
+    table: &mut HashMap<String, Vec<KwSubstDecl>>,
+    active: bool,
+    property: &str,
+    decls: &[CascadedDeclaration<'_>],
+    winner_value: &str,
+) {
+    if active && contains_var_function(winner_value) {
+        table.insert(
+            property.to_string(),
+            decls
+                .iter()
+                .map(|d| KwSubstDecl {
+                    value: d.value.to_string(),
+                    order: d.order.clone(),
+                })
+                .collect(),
+        );
+    }
+}
+
+/// k270：var() 替换产物 revert 族级联截止重选（compute 站替换后代级联回退）。
+///
+/// 替换产物整值为 `revert`/`revert-layer`/`revert-rule` 时，按消费声明（pass-1
+/// 胜者，`winner_order`）的级联位置重解释——语义与字面关键字 slow path（R2388/
+/// R5189）一致：
+/// - `revert`：origin 截止——同 origin 全部上下文移除，取更低 origin 次优；
+/// - `revert-layer`：cascade context 截止——同 context 及以上移除（多层嵌套
+///   逐层更新），同 origin 更低 context 或更低 origin 次优；
+/// - `revert-rule`：排除消费声明自身（cascade-7 rule 粒度），取排序紧邻次优。
+///
+/// 剩余声明中出现字面 revert 族时链式更新截止（与 slow path 同款循环语义）。
+/// 截止耗尽（无参与声明）→ `None`＝保持现状（常规属性交 inheritance lone
+/// 关键字 ≈unset 解析；`--*` 键交 gather step 2.5 既有除名处置）。
+pub(crate) fn kw_subst_cutoff_select(
+    property: &str,
+    decls: &[KwSubstDecl],
+    winner_order: &CascadeOrder,
+    keyword: &str,
+    quirks: bool,
+    dummy: &mut ComputedStyle,
+) -> Option<(String, CascadeOrder)> {
+    // 与 slow path 同款：spec 语义键降序（R4245 important 分区层序反转）。
+    let mut sorted: Vec<&KwSubstDecl> = decls.iter().collect();
+    sorted.sort_by_key(|a| std::cmp::Reverse(cascade_slow_key(&a.order)));
+    let mut cutoff: Option<(Origin, CascadeCtx)> = None;
+    let mut revert_cutoff: Option<Origin> = None;
+    if keyword.eq_ignore_ascii_case("revert-layer") {
+        cutoff = Some((winner_order.origin, CascadeCtx::of(winner_order)));
+    } else if keyword.eq_ignore_ascii_case("revert") {
+        revert_cutoff = Some(winner_order.origin);
+    }
+    let exclude_self = keyword.eq_ignore_ascii_case("revert-rule");
+    for d in &sorted {
+        let valid = is_css_wide_keyword(&d.value)
+            || (!is_invalid_negative_length(property, &d.value)
+                && !is_invalid_enum_value(property, &d.value)
+                && is_cascade_value_valid(property, &d.value, quirks, dummy));
+        if !valid {
+            continue;
+        }
+        if exclude_self && d.order == *winner_order {
+            continue;
+        }
+        if is_revert_layer_value(&d.value) {
+            cutoff = Some((d.order.origin, CascadeCtx::of(&d.order)));
+            continue;
+        }
+        if is_revert_value(&d.value) {
+            revert_cutoff = Some(d.order.origin);
+            continue;
+        }
+        if let Some(origin) = &revert_cutoff {
+            // R5189 同款：revert 截止——同 origin 全部移除，只认更低 origin。
+            if (d.order.origin as u8) < (*origin as u8) {
+                return Some((d.value.clone(), d.order.clone()));
+            }
+            continue;
+        }
+        if let Some((origin, ctx)) = &cutoff {
+            // R2388 同款：同 origin 无更低上下文 → 行为同 revert 继续向更低
+            // origin 回退。
+            let lower_origin = (d.order.origin as u8) < (*origin as u8);
+            if lower_origin || (d.order.origin == *origin && ctx.allows_below(&d.order)) {
+                return Some((d.value.clone(), d.order.clone()));
+            }
+            continue;
+        }
+        return Some((d.value.clone(), d.order.clone()));
+    }
+    None
 }
 
 /// R4245：slow path 的 spec 语义排序键（降序）。
@@ -2934,5 +3079,152 @@ mod tests {
         let result3 = cascade(decls3, false);
         assert_eq!(result3.get("display"), None);
         assert!(result3.get("-webkit-box-flex-origin").is_none());
+    }
+
+    /// k270：替换产物 `revert` origin 截止——author 胜者回退 UA 次优；author
+    /// 非法声明（负 margin）不参与回退；无更低 origin 声明时耗尽返 None（交
+    /// inheritance lone 关键字 ≈unset）。driving: revert-in-fallback
+    /// （`margin: var(--unknown, revert)` 应回 UA 8px 而非初始 0px）。
+    #[test]
+    fn k270_revert_product_origin_cutoff() {
+        let ua = CascadeOrder::new(Origin::UserAgent, None, (0, 0, 0), 0, false);
+        let a0 = CascadeOrder::new(Origin::Author, None, (0, 0, 1), 0, false);
+        let a1 = CascadeOrder::new(Origin::Author, None, (0, 0, 1), 1, false);
+        let decls = vec![
+            KwSubstDecl {
+                value: "8px".to_string(),
+                order: ua.clone(),
+            },
+            KwSubstDecl {
+                value: "-1px".to_string(),
+                order: a0.clone(),
+            },
+            KwSubstDecl {
+                value: "var(--unknown, revert)".to_string(),
+                order: a1.clone(),
+            },
+        ];
+        let mut dummy = ComputedStyle::default();
+        let (value, order) =
+            kw_subst_cutoff_select("margin-top", &decls, &a1, "revert", false, &mut dummy).expect("UA 次优存在");
+        assert_eq!(value, "8px");
+        assert_eq!(order, ua.clone());
+        // 无更低 origin → 耗尽 None。
+        let only_author = vec![KwSubstDecl {
+            value: "var(--u, revert)".to_string(),
+            order: a1.clone(),
+        }];
+        assert!(kw_subst_cutoff_select("margin-top", &only_author, &a1, "revert", false, &mut dummy).is_none());
+    }
+
+    /// k270：替换产物 `revert-layer` cascade context 截止——高层胜者回退同
+    /// origin 低层声明。driving: revert-layer-in-fallback（layer2
+    /// `var(--unknown, revert-layer)` 应回 layer1 `--x:PASS`/`margin:1px`，
+    /// 而非父表继承值）。
+    #[test]
+    fn k270_revert_layer_product_context_cutoff() {
+        let l0 = CascadeOrder::new(Origin::Author, Some(0), (0, 1, 0), 0, false);
+        let l1 = CascadeOrder::new(Origin::Author, Some(1), (0, 1, 0), 1, false);
+        let decls = vec![
+            KwSubstDecl {
+                value: "1px".to_string(),
+                order: l0.clone(),
+            },
+            KwSubstDecl {
+                value: "var(--unknown, revert-layer)".to_string(),
+                order: l1.clone(),
+            },
+        ];
+        let mut dummy = ComputedStyle::default();
+        let (value, order) = kw_subst_cutoff_select("margin-left", &decls, &l1, "revert-layer", false, &mut dummy)
+            .expect("低层次优存在");
+        assert_eq!(value, "1px");
+        assert_eq!(order, l0);
+        // 全部同层（无更低上下文）→ 耗尽 None。
+        let same_layer = vec![
+            KwSubstDecl {
+                value: "2px".to_string(),
+                order: l1.clone(),
+            },
+            KwSubstDecl {
+                value: "var(--unknown, revert-layer)".to_string(),
+                order: l1.clone(),
+            },
+        ];
+        assert!(kw_subst_cutoff_select("margin-left", &same_layer, &l1, "revert-layer", false, &mut dummy).is_none());
+    }
+
+    /// k270：替换产物 `revert-rule` 排除消费声明自身取紧邻次优（cascade-7
+    /// rule 粒度）。driving: revert-rule-in-fallback（`padding-left:
+    /// var(--unknown, revert-rule)` 应回前一规则 `1px`）。
+    #[test]
+    fn k270_revert_rule_product_excludes_winner() {
+        let r0 = CascadeOrder::new(Origin::Author, None, (0, 1, 0), 0, false);
+        let r1 = CascadeOrder::new(Origin::Author, None, (0, 1, 0), 1, false);
+        let decls = vec![
+            KwSubstDecl {
+                value: "1px".to_string(),
+                order: r0.clone(),
+            },
+            KwSubstDecl {
+                value: "var(--unknown, revert-rule)".to_string(),
+                order: r1.clone(),
+            },
+        ];
+        let mut dummy = ComputedStyle::default();
+        let (value, order) = kw_subst_cutoff_select("padding-left", &decls, &r1, "revert-rule", false, &mut dummy)
+            .expect("紧邻次优存在");
+        assert_eq!(value, "1px");
+        assert_eq!(order, r0);
+    }
+
+    /// k270：胜者含 var() 时旁表登记全量声明（含低优先级与 UA origin 形）。
+    /// 字面关键字胜者不入表（slow path 已消解）。
+    #[test]
+    fn k270_kw_subst_decls_recorded_on_var_winner() {
+        let ua = CascadeOrder::new(Origin::UserAgent, None, (0, 0, 0), 0, false);
+        let a0 = CascadeOrder::new(Origin::Author, None, (0, 0, 1), 0, false);
+        let a1 = CascadeOrder::new(Origin::Author, None, (0, 0, 1), 1, false);
+        // ① 胜者含 var() → 登记 3 条声明。
+        let decls = vec![
+            CascadedDeclaration {
+                property: "display",
+                value: "block",
+                order: ua.clone(),
+            },
+            CascadedDeclaration {
+                property: "display",
+                value: "grid",
+                order: a0.clone(),
+            },
+            CascadedDeclaration {
+                property: "display",
+                value: "var(--unknown, revert)",
+                order: a1.clone(),
+            },
+        ];
+        let (result, _orders, _fallbacks, table) = cascade_with_orders(decls, false);
+        assert_eq!(
+            result.get("display").map(String::as_str),
+            Some("var(--unknown, revert)")
+        );
+        let recorded = table.get("display").expect("var() 胜者应登记旁表");
+        assert_eq!(recorded.len(), 3);
+        // ② 字面关键字胜者（revert slow path 消解回 UA）→ 不入表。
+        let decls2 = vec![
+            CascadedDeclaration {
+                property: "display",
+                value: "block",
+                order: ua,
+            },
+            CascadedDeclaration {
+                property: "display",
+                value: "revert",
+                order: a1,
+            },
+        ];
+        let (_r2, _o2, _f2, table2) = cascade_with_orders(decls2, false);
+        assert!(table2.get("display").is_none(), "字面 revert 胜者不入旁表");
+        let _ = a0;
     }
 }

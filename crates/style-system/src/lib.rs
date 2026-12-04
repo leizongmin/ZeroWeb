@@ -3956,7 +3956,7 @@ impl StyleSystem {
                 // R4449：级联同时产出各属性胜者 CascadeOrder 旁表——供 compute 延迟臂做
                 // logical/physical 别名消解（键名经 resolve_var/expand_pending_shorthands 变换
                 // 后保持稳定，旁表按键名对齐）。
-                let (cascaded, cascade_orders, custom_revert_fallbacks) =
+                let (cascaded, cascade_orders, custom_revert_fallbacks, kw_subst_decls) =
                     cascade::cascade_with_orders(declarations, quirks_mode == QuirksMode::Quirks);
                 // 刀 I important-tier（css-cascade-4 §importance）：胜者 order 带
                 // `!important` 的属性集——动画声明排序低于 important 声明，
@@ -3973,6 +3973,7 @@ impl StyleSystem {
                     cascaded,
                     orders: cascade_orders,
                     custom_revert_fallbacks,
+                    kw_subst_decls,
                     important_won_props: std::sync::Arc::new(important_won_props),
                 });
                 // attr 活跃元素：替换后值逐元素异（键=声明文本），不入共享缓存防毒化。
@@ -3993,7 +3994,7 @@ impl StyleSystem {
         // 不在缓存范围）。
         let expanded_with_layer = &outcome.expanded;
         let cascaded = &outcome.cascaded;
-        let cascade_orders = &outcome.orders;
+        let mut cascade_orders = &outcome.orders;
         let custom_revert_fallbacks = &outcome.custom_revert_fallbacks;
 
         // 4. 收集自定义属性（继承父元素 + 当前元素自身声明覆盖）
@@ -4319,6 +4320,85 @@ impl StyleSystem {
 
         // 4.5. 在级联值中解析 var() 引用
         let mut resolved_cascaded = resolve_var_in_cascaded(cascaded, &self.custom_properties);
+
+        // 4.53. k270：var() 替换产物 revert 族级联重解释（css-variables-1 §3
+        // substitute-a-var＋css-cascade-4 §revert / cascade-5 §revert-layer /
+        // cascade-7 §revert-rule）。字面关键字已在级联 slow path（R2388/R5189）
+        // 消解；替换产物（`margin: var(--unknown, revert)` → `revert`）到达本站
+        // 已晚于级联选择——按消费声明（pass-1 胜者）的级联位置做截止重选：
+        // revert＝origin 截止、revert-layer＝cascade context 截止、revert-rule＝
+        // 排除该声明自身取紧邻次优。旁表见 [`CascadeOutcome::kw_subst_decls`]。
+        // 探测形态三臂：--* 键 4.5 不代入（原样透传）、pending 哨兵（简写 var()
+        // 值）4.5 同样不代入——两臂就地补 `resolve_var_checked`；常规键取 4.5
+        // 产物。重选命中 → `resolved_cascaded` 覆写终值（哨兵形落明值后 4.6
+        // pending 展开自然跳过该长手）；`--*` 键同步 post-fix 自订表（gather
+        // 步骤 4 已按未重解释视图处置——step 2.5 关键字臂）；orders 旁表重绑
+        // （下游 dashed 作用域链与 inheritance 消费须见重选后 order）。重选耗尽
+        // （None）零动作：常规属性交 inheritance lone 关键字 ≈unset、`--*` 键
+        // 交 step 2.5 既有处置。
+        // <https://drafts.csswg.org/css-variables-1/#substitute-a-var>
+        let mut kw_orders_owned: Option<HashMap<String, CascadeOrder>> = None;
+        let mut kw_custom_fixups: Vec<(String, String)> = Vec::new();
+        if !outcome.kw_subst_decls.is_empty() {
+            let mut kw_dummy = ComputedStyle::default();
+            let kw_quirks = quirks_mode == QuirksMode::Quirks;
+            for (kw_prop, kw_decls) in &outcome.kw_subst_decls {
+                let kw_substituted = match cascaded.get(kw_prop).map(String::as_str) {
+                    Some(raw) if raw.starts_with(shorthand::ZWSP_SENTINEL_PREFIX) => computed::resolve_var_checked(
+                        raw.strip_prefix(shorthand::ZWSP_SENTINEL_PREFIX)
+                            .and_then(|s| s.split('\x01').nth(1))
+                            .unwrap_or(""),
+                        &self.custom_properties,
+                    ),
+                    Some(raw) if kw_prop.starts_with("--") => {
+                        computed::resolve_var_checked(raw, &self.custom_properties)
+                    }
+                    Some(_) => resolved_cascaded.get(kw_prop).cloned(),
+                    None => None,
+                };
+                let Some(kw_substituted) = kw_substituted else {
+                    continue;
+                };
+                let kw_name = kw_substituted.trim();
+                let kw_name = if kw_name.eq_ignore_ascii_case("revert") {
+                    "revert"
+                } else if kw_name.eq_ignore_ascii_case("revert-layer") {
+                    "revert-layer"
+                } else if kw_name.eq_ignore_ascii_case("revert-rule") {
+                    "revert-rule"
+                } else {
+                    continue;
+                };
+                let Some(kw_winner_order) = cascade_orders.get(kw_prop) else {
+                    continue;
+                };
+                if let Some((kw_value, kw_order)) = cascade::kw_subst_cutoff_select(
+                    kw_prop,
+                    kw_decls,
+                    kw_winner_order,
+                    kw_name,
+                    kw_quirks,
+                    &mut kw_dummy,
+                ) {
+                    resolved_cascaded.insert(kw_prop.clone(), kw_value.clone());
+                    kw_orders_owned
+                        .get_or_insert_with(|| (*cascade_orders).clone())
+                        .insert(kw_prop.clone(), kw_order);
+                    if kw_prop.starts_with("--") {
+                        kw_custom_fixups.push((kw_prop.clone(), kw_value));
+                    }
+                }
+            }
+        }
+        for (kw_prop, kw_value) in kw_custom_fixups {
+            let table = std::sync::Arc::make_mut(&mut self.custom_properties);
+            table.insert(kw_prop, kw_value);
+        }
+        let kw_orders_merged;
+        if let Some(owned) = kw_orders_owned {
+            kw_orders_merged = owned;
+            cascade_orders = &kw_orders_merged;
+        }
 
         // 4.52. k258：line-height 依赖环消费站（css-properties-values-api-1
         // §2.7.1 Dependency Cycles via Relative Units——注册 `<length>` 自订
@@ -6819,6 +6899,12 @@ struct CascadeOutcome {
     /// 消费，见 [`cascade::CustomKwFallback`]（`0` = revert-rule 轴，
     /// `1` = revert-layer 轴）。
     custom_revert_fallbacks: HashMap<String, cascade::CustomKwFallback>,
+    /// k270：var() 替换产物 revert 族级联重解释旁表（css-variables-1 §3
+    /// substitute-a-var）——pass-1 胜者值含 var() 的属性 → 其全部声明（值＋
+    /// order）。compute 站替换产物整值为 revert 族关键字时按消费声明位置截止
+    /// 重选（[`cascade::kw_subst_cutoff_select`]）。声明纯派生，组合缓存共享
+    /// 安全（与 `orders` 同据）。ZW_REVERT_LAYER=0 时表恒空＝域关闭。
+    kw_subst_decls: HashMap<String, Vec<cascade::KwSubstDecl>>,
     /// 刀 I important-tier（css-cascade-4 §importance）：胜出声明带 `!important`
     /// 的属性名集（升序——HashMap 迭代序不定，排序保 PartialEq 确定性）。
     /// 纯函数于 `orders` 派生一次，组合缓存共享，元素侧 `Arc` 克隆零拷贝。
