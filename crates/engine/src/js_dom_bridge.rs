@@ -6793,6 +6793,19 @@ fn decl_supported(style: &mut zero_style_system::ComputedStyle, prop: &str, val:
         return zero_style_system::PropertyRegistry::known_properties().contains(&prop)
             || zero_style_system::shorthand::is_shorthand_property(prop);
     }
+    // k273（css-values-5 §attr-notations＋css-cascade-5 §7.3.6）：attr()
+    // fallback 产物为 revert 族关键字的窄门——attr() 调用文法 valid 且值内
+    // 出现 revert 族关键字 → 判真（替换期产物交级联 4.53 站规则粒度重选，
+    // 支持性＝文法可解析——attr-revert-rule `CSS.supports('color:attr(
+    // data-unknown, revert-rule)')` 前置门驱动）。attr-security 页
+    // `${property} : ${value}` 判定值（产物文本）无 revert 族词 → 门外
+    // 零漂移；通用 attr() supports 放开（文法 valid 判真全域）挂账 FIXME。
+    // <https://drafts.csswg.org/css-values-5/#attr-notations>
+    if zero_css_parser::values::has_attr_call(val) && zero_style_system::contains_revert_family_keyword(val) {
+        return zero_css_parser::values::attr_calls_valid(val)
+            && (zero_style_system::PropertyRegistry::known_properties().contains(&prop)
+                || zero_style_system::shorthand::is_shorthand_property(prop));
+    }
     // 组 F 批（css-anchor-position-1）：`position-area` 文法面由
     // [`dom_bindings::position_area`] 裁决（style-system 注册表不含该属性——
     // computed-testcommon 每 test 以 `CSS.supports('position-area', v)` 前置门）。

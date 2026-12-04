@@ -4951,11 +4951,14 @@ impl StyleSystem {
         // <https://drafts.csswg.org/css-values-5/#if-notation>
         // k154：常规属性窄放开——唯 mixin @result 展开产物带 zwif 尾注
         //（mixins.rs Result ctx 发射）的声明进站；直写声明门照拦（attr-
-        // security-if 空洞 skip 稳持）。FIXME(k154+)：全值域放开挂账。
-        if resolved_cascaded
-            .iter()
-            .any(|(p, v)| if_function::has_if_call(v) && (p.starts_with("--") || v.contains("/* zwif */")))
-        {
+        // security-if 空洞 skip 稳持）。k273：第二凭据——值内出现 revert 族
+        // 关键字（级联 [`crate::cascade`] if() 窄放行臂同判）的常规属性声明
+        // 进站（if-function-revert-rule 语料直靶；产物交 4.77 站重选）。
+        // FIXME(k154+)：全值域放开挂账。
+        if resolved_cascaded.iter().any(|(p, v)| {
+            if_function::has_if_call(v)
+                && (p.starts_with("--") || v.contains("/* zwif */") || contains_revert_family_keyword(v))
+        }) {
             use slotmap::Key as _;
             // γ1 font-size 槽 % 基准（4.7 同式）。
             let if_parent_font_px = parent_style.map(|ps| match &ps.font_size {
@@ -4985,10 +4988,11 @@ impl StyleSystem {
             let mut if_custom_writes: Vec<(String, String)> = Vec::new();
             let mut iacvt_props: Vec<String> = Vec::new();
             for (prop, val) in resolved_cascaded.iter_mut() {
-                // S5 常规属性门（k154 窄放开形）：自订属性照常；常规属性
-                // 唯 zwif 尾注形进站（mixin 展开产物源凭据）。
+                // S5 常规属性门（k154 窄放开形＋k273 第二凭据）：自订属性照常；
+                // 常规属性 zwif 尾注形或 revert 族关键字形进站（mixin 展开产物
+                // 源凭据／if-function-revert-rule 直靶——产物交 4.77 重选）。
                 let is_custom = prop.starts_with("--");
-                let marked = !is_custom && val.contains("/* zwif */");
+                let marked = !is_custom && (val.contains("/* zwif */") || contains_revert_family_keyword(val));
                 if (!is_custom && !marked) || !if_function::has_if_call(val) {
                     continue;
                 }
@@ -5045,6 +5049,65 @@ impl StyleSystem {
                 for (name, value) in if_custom_writes {
                     table.insert(name, value);
                 }
+            }
+        }
+
+        // 4.77. k273：替换产物 revert 族关键字级联重解释站（css-values-5
+        // §attr-notations＋§if-notation：替换产物 CSS-wide 关键字按消费声明
+        // 级联语义——css-variables-1 §3 substitute-a-var 同域）。4.75/4.76
+        // 替换产物为裸 revert/revert-layer/revert-rule 时已晚于 4.53 站（var
+        // 产物同源问题 k270）——按消费声明（pass-1 胜者）级联位置截止重选
+        //（[`cascade::kw_subst_cutoff_select`]）。常规属性窄域：`--*` 键关键
+        // 字产物交 gather 步骤 2.5／k159 旁表既有处置（FIXME(k159+) 递归解释
+        // 域）；4.53 已重选成功的键产物非关键字（幂等——无目标残留关键字重
+        // 跑恒 None 零动作）；简写键 4.6 展开后缺席长手表（skip）。
+        // <https://drafts.csswg.org/css-variables-1/#substitute-a-var>
+        let kw_orders_merged77;
+        if !outcome.kw_subst_decls.is_empty() {
+            let mut kw_dummy = ComputedStyle::default();
+            let kw_quirks = quirks_mode == QuirksMode::Quirks;
+            let mut kw77_orders: Option<HashMap<String, CascadeOrder>> = None;
+            for (kw_prop, kw_decls) in &outcome.kw_subst_decls {
+                if kw_prop.starts_with("--") {
+                    continue;
+                }
+                let Some(kw_substituted) = resolved_cascaded.get(kw_prop) else {
+                    continue;
+                };
+                let kw_name = kw_substituted.trim();
+                let kw_name = if kw_name.eq_ignore_ascii_case("revert") {
+                    "revert"
+                } else if kw_name.eq_ignore_ascii_case("revert-layer") {
+                    "revert-layer"
+                } else if kw_name.eq_ignore_ascii_case("revert-rule") {
+                    "revert-rule"
+                } else {
+                    continue;
+                };
+                let Some(kw_winner_order) = cascade_orders.get(kw_prop) else {
+                    continue;
+                };
+                if let Some((kw_value, kw_order)) = cascade::kw_subst_cutoff_select(
+                    kw_prop,
+                    kw_decls,
+                    kw_winner_order,
+                    kw_name,
+                    kw_quirks,
+                    &mut kw_dummy,
+                ) {
+                    // 重选目标为声明值原文，可能仍含 var()（k272 ④ 同口径）——
+                    // 4.5 已过站，就地补解（解不开保原文＝apply IACVT 同既有
+                    // lone 关键字口径）。
+                    let kw_value = computed::resolve_var(&kw_value, &self.custom_properties);
+                    resolved_cascaded.insert(kw_prop.clone(), kw_value);
+                    kw77_orders
+                        .get_or_insert_with(|| (*cascade_orders).clone())
+                        .insert(kw_prop.clone(), kw_order);
+                }
+            }
+            if let Some(owned) = kw77_orders {
+                kw_orders_merged77 = owned;
+                cascade_orders = &kw_orders_merged77;
             }
         }
 
@@ -7568,12 +7631,30 @@ pub(crate) fn has_substitution_fn_call(value: &str) -> bool {
 
 /// 替换产物为裸 CSS-wide 关键字（css-values-5 §attr：产物关键字按级联
 /// 关键字语义处置，非属性值文法——attr-css-wide-keywords 语料钉面
-/// font-style `attr(type(*))` 产物 `inherit` → normal）。
+/// font-style `attr(type(*))` 产物 `inherit` → normal）。k273：`revert-rule`
+/// 入列（css-cascade-5 §7.3.6 cascade-dependent keyword）——产物放行后级联
+/// 按 [`crate::cascade`] k272 机制（旁表登记＋4.53 站规则粒度重选）消费；
+/// 常规属性 deferred 形（attr(var(--y), revert-rule)）产物经 4.77 站重选。
 fn is_css_wide_keyword_value(value: &str) -> bool {
     matches!(
         value.trim().to_ascii_lowercase().as_str(),
-        "inherit" | "initial" | "unset" | "revert" | "revert-layer"
+        "inherit" | "initial" | "unset" | "revert" | "revert-layer" | "revert-rule"
     )
+}
+
+/// 值内出现 revert 族关键字（revert/revert-layer/revert-rule）——k273 if()/
+/// attr() 产物重选窄门共用谓词（级联 if() 放行臂＋4.76 S5 常规属性进站凭据
+/// ＋4.77 站产物闸＋engine supports attr 窄门）。ident 词元级扫描（非 ident
+/// 边界切分）；字符串字面内命中属假阳，消费端均有 if()/attr() 结构门前置，
+/// 且 if() 支路字符串产物（content 等）误放行后按产物闸回退 benign。
+pub fn contains_revert_family_keyword(value: &str) -> bool {
+    value
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+        .any(|t| {
+            t.eq_ignore_ascii_case("revert")
+                || t.eq_ignore_ascii_case("revert-layer")
+                || t.eq_ignore_ascii_case("revert-rule")
+        })
 }
 
 pub(crate) fn decl_value_has_random(value: &str) -> bool {
@@ -7606,6 +7687,13 @@ static K266_CSSWIDE_FACE: [u8; 21] = *b"ZW-K266-CSSWIDE-FACE2";
 #[used]
 #[allow(dead_code)]
 static K269_VARNAME_CYCLE_FACE: [u8; 26] = *b"ZW-K269-VARNAME-CYCLE-FACE";
+
+/// k273 if()/attr() 产物 revert 族关键字重选刀指纹（DCE 防剥课：#[used]
+/// static，strings 可验；级联 if() 窄放行臂＋4.76 S5 第二凭据＋4.77 站＋
+/// 胜者旁表登记加宽——if-function-revert-rule/attr-revert-rule 3 键直靶）。
+#[used]
+#[allow(dead_code)]
+static K273_IFATTR_REVERT_FACE: [u8; 26] = *b"ZW-K273-IFATTR-REVERT-FACE";
 
 /// kc5r92 math-depth 属性刀指纹（DCE 防剥课：#[used] static，strings 可验）。
 #[used]

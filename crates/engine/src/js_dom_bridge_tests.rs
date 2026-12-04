@@ -639,3 +639,6 @@ include!("js_dom_bridge_tests/part221_k175_frame_realm_pins.rs");
 // 刀 k271（wptfyi-css，2026-12-04）：简写属性 css-wide 关键字支持面常驻钉
 //（decl_supported 关键字臂 is_shorthand_property 补齐，面注释见文件头）。
 include!("js_dom_bridge_tests/part222_k271_shorthand_supports_pins.rs");
+// 刀 k273（wptfyi-css，2026-12-04）：attr() fallback revert 族关键字 supports
+// 窄门常驻钉（面注释见文件头）。
+include!("js_dom_bridge_tests/part223_k273_ifattr_revert_supports_pins.rs");

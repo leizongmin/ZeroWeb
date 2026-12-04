@@ -1127,6 +1127,10 @@ pub struct KwSubstDecl {
 /// k272：胜者为裸 `revert-rule` 时同样登记——字面 `revert-rule` 不触发 slow path
 ///（非 revert/revert-layer），级联保留关键字交 4.53 站按规则粒度重选。
 /// 字面 revert/revert-layer 胜者已被 slow path 消解（值不含 var()），不入表。
+/// k273：胜者值含 attr()/if() 调用时同样登记——替换产物（attr fallback／if()
+/// 支路）可为 revert 族关键字，4.53 站 kw_name 门保证非关键字产物零动作，
+/// 4.77 站消费 post-substitution 产物（css-values-5 §attr-notations/
+/// §if-notation 产物关键字按消费声明级联语义）。
 fn record_kw_subst_decls(
     table: &mut HashMap<String, Vec<KwSubstDecl>>,
     active: bool,
@@ -1134,7 +1138,12 @@ fn record_kw_subst_decls(
     decls: &[CascadedDeclaration<'_>],
     winner_value: &str,
 ) {
-    if active && (contains_var_function(winner_value) || is_revert_rule_value(winner_value)) {
+    if active
+        && (contains_var_function(winner_value)
+            || is_revert_rule_value(winner_value)
+            || zero_css_parser::values::has_attr_call(winner_value)
+            || crate::if_function::has_if_call(winner_value))
+    {
         table.insert(
             property.to_string(),
             decls
@@ -1329,6 +1338,22 @@ fn is_cascade_value_valid(property: &str, value: &str, quirks: bool, dummy: &mut
     // https://drafts.csswg.org/css-values-5/#attr-notations
     if zero_css_parser::values::has_attr_call(value) {
         return zero_css_parser::values::attr_calls_valid(value);
+    }
+    // CSS Values 5 §if-notation：if() 替换函数形——k273 窄门：仅当值内出现
+    // revert 族关键字（revert/revert-layer/revert-rule）时级联放行（4.76 站
+    // 求值、产物交 4.77 站按消费声明重选，[`kw_subst_cutoff_select`] 候选探测
+    // 同经本臂）；无 revert 关键字的 if() 常规属性声明维持现行为（apply
+    // oracle 拒 raw 形 → 级联丢）——attr-security-if 页 17P 空洞 skip 与
+    // if-supports-quirks 判定赖此窄域（FIXME(k154+)：全值域放开挂账）。
+    // 只拦此前落到尾部 apply oracle 的 raw if() 形：含 inherit()/random() 调用
+    // 的 if() 交下方既有臂原序处置（k247 zwif 凭据链赖 inherit 臂放行进 4.76
+    //——k247_pipeline_inherit_within_if 首跑回归实证）。
+    // <https://drafts.csswg.org/css-values-5/#if-notation>
+    if crate::if_function::has_if_call(value)
+        && !crate::contains_inherit_call(value)
+        && !decl_value_has_random_word(value)
+    {
+        return crate::contains_revert_family_keyword(value);
     }
     // CSS Values 5 §inherit-notation：inherit() 替换函数形——真调用文法 valid
     //（空参/首实参 custom-property-name[+fallback]）→ 延迟 compute 期父表替换
@@ -3441,5 +3466,125 @@ mod tests {
         let (_r2, _o2, _f2, table2) = cascade_with_orders(decls2, false);
         assert!(table2.get("display").is_none(), "字面 revert 胜者不入旁表");
         let _ = a0;
+    }
+
+    /// k273：if() 窄放行臂——值含 if() 且出现 revert 族关键字 → 级联放行
+    ///（4.76 站求值、4.77 站按消费声明重选）；无 revert 关键字的 if() 维持
+    /// 拒（apply oracle 拒 raw 形同观测——attr-security-if 空洞 skip 稳持）。
+    #[test]
+    fn k273_if_decl_revert_keyword_cascade_admission() {
+        let mut dummy = ComputedStyle::default();
+        assert!(is_cascade_value_valid(
+            "color",
+            "if(style(--x:1000):red; else:revert-rule)",
+            false,
+            &mut dummy
+        ));
+        assert!(is_cascade_value_valid(
+            "color",
+            "if(style(--x:1000):revert-rule; else:red)",
+            false,
+            &mut dummy
+        ));
+        // 无 revert 关键字 → 窄门外维持拒（raw if() apply oracle 拒）。
+        assert!(!is_cascade_value_valid(
+            "color",
+            "if(style(--x):red; else:blue)",
+            false,
+            &mut dummy
+        ));
+        // 词元假阳隔离：字符串字面内 revert 词无 if() 结构不触本臂（walks
+        // 既有 apply oracle——color 文法拒字符串字面）。
+        assert!(!is_cascade_value_valid("color", "\"revert-rule\"", false, &mut dummy));
+    }
+
+    /// k273：胜者值含 attr()/if() 调用时旁表登记（替换产物可为 revert 族
+    /// 关键字——4.77 站消费；4.53 站 kw_name 门保证非关键字产物零动作）。
+    #[test]
+    fn k273_kw_subst_decls_recorded_on_if_attr_winners() {
+        let ua = CascadeOrder::new(Origin::UserAgent, None, (0, 0, 0), 0, false);
+        let a0 = CascadeOrder::new(Origin::Author, None, (0, 0, 1), 0, false);
+        let a1 = CascadeOrder::new(Origin::Author, None, (0, 0, 1), 1, false);
+        // ① 胜者含 if() → 登记。
+        let decls = vec![
+            CascadedDeclaration {
+                property: "color",
+                value: "green",
+                order: ua.clone(),
+            },
+            CascadedDeclaration {
+                property: "color",
+                value: "red",
+                order: a0.clone(),
+            },
+            CascadedDeclaration {
+                property: "color",
+                value: "if(style(--x:1000):red; else:revert-rule)",
+                order: a1.clone(),
+            },
+        ];
+        let (_r, _o, _f, table) = cascade_with_orders(decls, false);
+        assert!(table.get("color").is_some(), "if() 胜者应登记旁表");
+        // ② 胜者含 attr() → 登记。
+        let decls2 = vec![
+            CascadedDeclaration {
+                property: "color",
+                value: "green",
+                order: ua,
+            },
+            CascadedDeclaration {
+                property: "color",
+                value: "red",
+                order: a0,
+            },
+            CascadedDeclaration {
+                property: "color",
+                value: "attr(data-unknown, revert-rule)",
+                order: a1,
+            },
+        ];
+        let (_r2, _o2, _f2, table2) = cascade_with_orders(decls2, false);
+        assert!(table2.get("color").is_some(), "attr() 胜者应登记旁表");
+    }
+
+    /// k273：4.77 站消费形——胜者 if() 声明（rule1）产物 revert-rule，
+    /// 候选探测经 [`is_cascade_value_valid`] if() 窄放行臂不误丢，同规则
+    /// red 排除（rule_seq 粒度），落 rule0 green（if-function-revert-rule
+    /// 「works as a branch in if()」链）。
+    #[test]
+    fn k273_kw_subst_cutoff_select_admits_if_candidates() {
+        let mk = |pos: usize, seq: u32| CascadeOrder {
+            origin: Origin::Author,
+            layer_index: None,
+            specificity: (0, 1, 0),
+            position: pos,
+            important: false,
+            style_attribute: false,
+            tree_context: 0,
+            scope_root: None,
+            rule_seq: seq,
+        };
+        let r0 = mk(0, 0);
+        let r1a = mk(1, 1);
+        let r1b = mk(2, 1);
+        let decls = vec![
+            KwSubstDecl {
+                value: "green".to_string(),
+                order: r0.clone(),
+            },
+            KwSubstDecl {
+                value: "red".to_string(),
+                order: r1a,
+            },
+            KwSubstDecl {
+                value: "if(style(--x:1000):red; else:revert-rule)".to_string(),
+                order: r1b.clone(),
+            },
+        ];
+        let mut dummy = ComputedStyle::default();
+        let (value, order) =
+            kw_subst_cutoff_select("color", &decls, &r1b, "revert-rule", false, &mut dummy).expect("更低规则存在");
+        assert_eq!(value, "green");
+        assert_eq!(order, r0);
     }
 }
