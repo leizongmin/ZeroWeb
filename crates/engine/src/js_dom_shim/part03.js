@@ -20500,6 +20500,15 @@
         // WAAPI composition 残 90F got 恒 underlying（CSSA 同形 65P＝引擎链无恙唯
         // shim 门独病法证形）。
         var _zwIsTl = _zp === 'grid-template-columns' || _zp === 'grid-template-rows';
+        // 刀 k283（wptfyi-css，2026-12-05）：transform-origin 入引擎合成分类——
+        // css-transforms-1 §transform-origin-property 逐轴 LP 独立插值域（k282
+        // axes 臂），加法走端点预合成（animation.rs 域门＋compose 逐轴臂＋换道
+        // 名单）；混合 op 帧族（composition 页 chain3/4 replace↔add）走 _zwMbMixed
+        // 帧级 composite 保形透传（WAC mask-border 同形），引擎 ② 混合臂端点预
+        // 合成消费。shim 分类面此前不含 → _zwComposeAddKeyframes 白名单拒 →
+        // unsafe 不注册 → WAAPI 臂 got 恒 underlying（composition 页 26 WA 臂
+        // Fail 法证形）。
+        var _zwIsTo = _zp === 'transform-origin';
         // 刀 k265b（wptfyi-css，2026-12-04）：registered custom property（`--` 前缀）
         // 入引擎合成分类——css-properties-values-api-1 §animation 注册 syntax 可加域
         //（angle/number/length-percentage/color/transform-list 等逐型加法，Rust 侧
@@ -20509,10 +20518,10 @@
         // 行为恒等（utils.js animation_test 全 options 级 composite，帧族恒 uniform）。
         // 未注册 `--`：引擎 add_values None 回落动画值原样（replace 等效）。
         var _zwIsCp = _zp.indexOf('--') === 0;
-        if (!_zwIsCp && !_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
+        if (!_zwIsCp && !_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && !_zwIsTo && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
         var _u = _ops[0];
         for (var _oi = 1; _oi < _ops.length; _oi++) { if (_ops[_oi] !== _u) { _u = ''; break; } }
-        if ((_zwIsMb || _zwIsLp || _zwIsAr || _zwIsTl) && _u === '') { _zwMbMixed = true; continue; }
+        if ((_zwIsMb || _zwIsLp || _zwIsAr || _zwIsTl || _zwIsTo) && _u === '') { _zwMbMixed = true; continue; }
         if (_u !== 'add' && _u !== 'accumulate') { _zwEngOk = false; break; }
         if (_zwUniOp === '') { _zwUniOp = _u; }
         else if (_zwUniOp !== _u) { _zwEngOk = false; break; }

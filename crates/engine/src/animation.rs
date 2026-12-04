@@ -32,6 +32,13 @@ pub static K265B_FACE_MARKER: &str = "zw-k265b-custom-prop-composite-2026-12-04"
 #[used]
 pub static K282_ORIGIN_AXES_FACE_MARKER: &str = "zw-k282-origin-axes-2026-12-05";
 
+/// k283 face 指纹（wptfyi-css，2026-12-05）：transform-origin 合成域收口——
+/// 域门准入＋compose 逐轴 LP 加法臂＋均匀 add 预合成换道（web-animations-1
+/// §5.4.4 composite-then-interpolate）。仅作 bin strings 指纹探针用，不入
+/// 运行时路径。
+#[used]
+pub static K283_ORIGIN_COMPOSITION_FACE_MARKER: &str = "zw-k283-origin-composition-2026-12-05";
+
 // R5191：transform 函数列表插值（css-transforms-1 §13.2 unmatrix + 2D 函数逐参数）。
 pub(crate) mod transform_interp;
 // wptfyi-css 基本形状族刀（css-shapes-2 §interpolating-shape）：clip-path 同构
@@ -656,6 +663,60 @@ pub(crate) fn compose_animation_value(
         "width" | "height" | "max-width" | "max-height" | "min-width" | "min-height" => {
             match (parse_lp_terms(u), parse_lp_terms(animated)) {
                 (Some((upx, upc)), Some((apx, apc))) => render_lp_terms(upx + apx, upc + apc),
+                _ => animated.to_string(),
+            }
+        }
+        // 刀 k283：transform-origin 逐轴 LP 加法（web-animations-1 §5.4.4 addition
+        // + css-transforms-1 §transform-origin-property x/y/z 轴独立插值域）。两端点
+        // 经文法单源 [`zero_css_parser::values::parse_transform_origin`] 归一（关键
+        // 字槽 → % 槽值——right=100%/top=0%，同 k282 axes 插值臂；缺 z 补文法缺省
+        // 0px），x/y/z 逐轴 [`parse_lp_terms`] 双 term 相加（[`render_lp_terms`]
+        // canonical 串形：同单位化简 px/%，混合形 calc(Npx ± P%)）。合成端点回既有
+        // axes 插值通道，%/calc 叶由 k282 consult 盒解析升形（gCS px）。任一端点文法
+        // 拒 / 轴项不可解析（em 等非 LP 叶、非规范 calc 形）→ animated 原样（§5.4.4
+        // 不可加回落）；z 和为 0 折二分量形（axes 臂 z 发射门同口径——0px 尾分量
+        // gCS 串化省略）。
+        "transform-origin" => {
+            use zero_css_parser::values::LengthValue;
+            let to_terms = |v: &LengthValue, text: &str| -> Option<(f64, f64)> {
+                match v {
+                    LengthValue::Percentage(p) => Some((0.0, *p)),
+                    LengthValue::Px(p) => Some((*p, 0.0)),
+                    LengthValue::Calc(_) => parse_lp_terms(text),
+                    _ => None,
+                }
+            };
+            match (
+                zero_css_parser::values::parse_transform_origin(u),
+                zero_css_parser::values::parse_transform_origin(animated),
+            ) {
+                (Some(fs), Some(ts)) => {
+                    let mut out: Vec<String> = Vec::with_capacity(3);
+                    for (uv, ut, av, at) in [
+                        (&fs.x, fs.x_text.as_str(), &ts.x, ts.x_text.as_str()),
+                        (&fs.y, fs.y_text.as_str(), &ts.y, ts.y_text.as_str()),
+                    ] {
+                        let (Some((upx, upc)), Some((apx, apc))) = (to_terms(uv, ut), to_terms(av, at)) else {
+                            return animated.to_string();
+                        };
+                        out.push(render_lp_terms(upx + apx, upc + apc));
+                    }
+                    // z 文法仅 <length>（无 % 叶）；缺侧补 0px，和为 0 折二分量形。
+                    let fz = fs.z.clone().unwrap_or(LengthValue::Px(0.0));
+                    let tz = ts.z.clone().unwrap_or(LengthValue::Px(0.0));
+                    let fz_text = fs.z_text.as_deref().unwrap_or("0px");
+                    let tz_text = ts.z_text.as_deref().unwrap_or("0px");
+                    match (to_terms(&fz, fz_text), to_terms(&tz, tz_text)) {
+                        (Some((upx, upc)), Some((apx, apc))) if upc == 0.0 && apc == 0.0 => {
+                            let z = upx + apx;
+                            if z.abs() > 1e-9 {
+                                out.push(render_lp_terms(z, 0.0));
+                            }
+                        }
+                        _ => return animated.to_string(),
+                    }
+                    out.join(" ")
+                }
                 _ => animated.to_string(),
             }
         }
@@ -3747,14 +3808,20 @@ fn interpolate_transform_origin_axes(from: &str, to: &str, t: f64) -> Option<Str
         // 声明 0px → at(1) '50px 75px 0px'）——缺 z 端点钳行保持该端点自身
         // 分量数（composition 页 add[60px 140px 20px]→replace[200px 100px]
         // at(1) '200px 100px' 双分量）。区段中段（0<t<1）z==0 且双侧声明形
-        // 才发射（双侧都 3 分量形连续性）。
+        // 才发射（双侧都 3 分量形连续性）。刀 k283：外推行（t<0 / t>1）归
+        // 插值算术产物域——z==0 按 gCS 串化省略（composition 页 chain3
+        // replace[100px 200px 20px]→add[160px 40px] at(-0.25) 期望
+        // '75px 225px'，端点回显门误发射 '75px 225px 0px' 2F 法证形）。
         let z_zero = parse_lp_terms(&z).is_some_and(|(px, pct)| px == 0.0 && pct == 0.0);
-        let side_declares_z = if t <= 0.0 {
+        let side_declares_z = if t == 0.0 {
             fs.z.is_some()
-        } else if t >= 1.0 {
+        } else if t == 1.0 {
             ts.z.is_some()
-        } else {
+        } else if (0.0..=1.0).contains(&t) {
             fs.z.is_some() && ts.z.is_some()
+        } else {
+            // 外推行（t<0 / t>1）：值系算术外推非端点回显，z==0 省略。
+            false
         };
         if !z_zero || side_declares_z {
             out.push(' ');
@@ -5115,6 +5182,11 @@ impl AnimationClock {
                             // 异型轨 addend 回落由 [`compose_animation_value`] 臂承载）。
                             | "grid-template-columns"
                             | "grid-template-rows"
+                            // 刀 k283：transform-origin 逐轴 LP 加法（css-transforms-1
+                            // §transform-origin-property x/y/z 轴独立；web-animations-1
+                            // §5.4.4）——域门放开后由 [`compose_animation_value`]
+                            // transform-origin 臂逐轴 term 加法/文法拒回落。
+                            | "transform-origin"
                     ))
                 {
                     continue; // 域外：无定义加法 → replace 回落（规范退化语义）
@@ -5156,6 +5228,12 @@ impl AnimationClock {
                             | "max-height"
                             | "min-width"
                             | "min-height"
+                            // 刀 k283：transform-origin 同换道——合成端点（U ⊕ 端点，
+                            // [%compose_animation_value] transform-origin 臂）走既有
+                            // axes 插值通道（k282 关键字归一＋xy/z 分路；%/calc 叶 gCS
+                            // 读点 k282 consult 盒解析升形）。不入 post-compose：%
+                            // 项 lerp 后再叠加 underlying 会把关键字/% 域外化。
+                            | "transform-origin"
                     ) || pname.starts_with("--")
                     {
                         // 刀 k265b：registered custom property 同 v3 换道——端点
@@ -12133,5 +12211,178 @@ mod tests {
             interpolate_property_value_strict("left", "calc(50% - 25px)", "calc(100% - 10px)", 0.5),
             Some("calc(-17.50px + 75.00%)".to_string())
         );
+    }
+
+    /// 刀 k283 钉（wptfyi-css）：transform-origin 合成域——compose 逐轴 LP 加法
+    /// 臂（web-animations-1 §5.4.4 addition：px/% 逐 term、关键字槽归一、缺 z 补
+    /// 0px、z 和 0 折二分量、文法拒回落）＋均匀 add 预合成换道全链（合成端点
+    /// 先于插值——composite-then-interpolate）＋混合 op 臂（add 帧预合成、
+    /// replace 帧原文保留）。期望形锚 css-transforms/animation/
+    /// transform-origin-composition.html 语料（target 200×200 盒；合成端点 %/calc
+    /// 叶的 gCS 盒解析升形由 k282 consult 承担，不在本 clock 层）。
+    #[test]
+    fn test_k283_transform_origin_composition() {
+        use crate::animation::AnimationClock;
+        use zero_css_parser::values::{
+            AnimationCompositionValue, AnimationDirectionValue, AnimationFillModeValue, TimingFunctionValue,
+        };
+
+        let add = AnimationCompositionValue::Add;
+        // 逐轴 term 加法：px 对（chain1 端点）；z 双缺 → 和 0 折二分量形。
+        assert_eq!(
+            compose_animation_value("transform-origin", &add, Some("40px 60px"), "60px 40px"),
+            "100.00px 100.00px"
+        );
+        assert_eq!(
+            compose_animation_value("transform-origin", &add, Some("40px 60px"), "160px 140px 40px"),
+            "200.00px 200.00px 40.00px"
+        );
+        // 关键字槽归一（chain2 形）：right=100%/top=0% 槽值相加。
+        assert_eq!(
+            compose_animation_value("transform-origin", &add, Some("right top 20px"), "left top 80px"),
+            "100.00% 0.00% 100.00px"
+        );
+        // 混合单位轴：calc canonical 形（render_lp_terms px 项先序）。
+        assert_eq!(
+            compose_animation_value("transform-origin", &add, Some("50% 0px"), "20px 0px"),
+            "calc(20.00px + 50.00%) 0.00%"
+        );
+        // 回落（§5.4.4 不可加 → 动画值原样）：underlying 文法拒（auto）与
+        // 非 LP 叶（em）。
+        assert_eq!(
+            compose_animation_value("transform-origin", &add, Some("auto"), "10px 10px"),
+            "10px 10px"
+        );
+        assert_eq!(
+            compose_animation_value("transform-origin", &add, Some("1em 2em"), "10px 10px"),
+            "10px 10px"
+        );
+        // 外推行 z 发射门（chain3 at(-0.25) 语料锚）：合成对
+        // '100px 200px 20px' → '200px 100px 100px' 外推 z==0 → 省略尾分量
+        //（raw 层 {:.2}px 形；gCS 读点 canonicalize 去尾零 → 语料期望
+        // '75px 225px' 形）。
+        assert_eq!(
+            interpolate_property_value("transform-origin", "100px 200px 20px", "200px 100px 100px", -0.25),
+            "75.00px 225.00px"
+        );
+        // 外推 z≠0 恒发射（chain1 at(-0.25) 锚）。
+        assert_eq!(
+            interpolate_property_value("transform-origin", "60px 40px", "160px 140px 40px", -0.25),
+            "35.00px 15.00px -10.00px"
+        );
+
+        // 全链：均匀 add 预合成换道（chain1——underlying '40px 60px'，帧级
+        // animation-composition:add 声明）。合成端点先于插值：
+        // lerp(100px 100px, 200px 200px 40px, .5) = '150px 150px 20px'。
+        let mut clock = AnimationClock::default();
+        let rule = KeyframesRule {
+            name: "k283-anim".to_string(),
+            name_is_string: false,
+            keyframes: vec![
+                KeyframeBlock {
+                    selectors: vec![KeyframeSelector::From],
+                    declarations: vec![
+                        Declaration {
+                            property: "transform-origin".to_string(),
+                            value: "60px 40px".to_string(),
+                            important: false,
+                        },
+                        Declaration {
+                            property: "animation-composition".to_string(),
+                            value: "add".to_string(),
+                            important: false,
+                        },
+                    ],
+                },
+                KeyframeBlock {
+                    selectors: vec![KeyframeSelector::To],
+                    declarations: vec![
+                        Declaration {
+                            property: "transform-origin".to_string(),
+                            value: "160px 140px 40px".to_string(),
+                            important: false,
+                        },
+                        Declaration {
+                            property: "animation-composition".to_string(),
+                            value: "add".to_string(),
+                            important: false,
+                        },
+                    ],
+                },
+            ],
+        };
+        clock.register_keyframes(&rule);
+        let mut config = AnimationConfig {
+            name: "k283-anim".to_string(),
+            duration: 100.0,
+            delay: -50.0,
+            timing_function: TimingFunctionValue::Linear,
+            iteration_count: Some(1.0),
+            direction: AnimationDirectionValue::Normal,
+            fill_mode: AnimationFillModeValue::None,
+            current_time: 1000.0,
+            composition: AnimationCompositionValue::Replace,
+            underlying_values: HashMap::new(),
+            iteration_composite: false,
+        };
+        config
+            .underlying_values
+            .insert("transform-origin".to_string(), "40px 60px".to_string());
+        let style = ComputedStyle::default();
+        assert!(clock.start_animation_with_underlying(1, &config, Some(&style), None));
+        let props = clock.tick_ctx(1, 1000.0, None);
+        let v = props
+            .iter()
+            .find(|p| p.name == "transform-origin")
+            .expect("均匀 add 合成链应产出 transform-origin");
+        assert_eq!(v.value, "150.00px 150.00px 20.00px");
+
+        // 混合 op 全链（chain4——underlying '40px 60px 80px'，from add
+        // '60px 140px 20px' 预合成 '100px 200px 100px'、to replace '200px 100px'
+        // 原文保留）：lerp @.5 = '150px 150px 50px'（z 100→0 中段）。
+        let rule_mix = KeyframesRule {
+            name: "k283-anim-mix".to_string(),
+            name_is_string: false,
+            keyframes: vec![
+                KeyframeBlock {
+                    selectors: vec![KeyframeSelector::From],
+                    declarations: vec![
+                        Declaration {
+                            property: "transform-origin".to_string(),
+                            value: "60px 140px 20px".to_string(),
+                            important: false,
+                        },
+                        Declaration {
+                            property: "animation-composition".to_string(),
+                            value: "add".to_string(),
+                            important: false,
+                        },
+                    ],
+                },
+                KeyframeBlock {
+                    selectors: vec![KeyframeSelector::To],
+                    declarations: vec![Declaration {
+                        property: "transform-origin".to_string(),
+                        value: "200px 100px".to_string(),
+                        important: false,
+                    }],
+                },
+            ],
+        };
+        let mut clock2 = AnimationClock::default();
+        clock2.register_keyframes(&rule_mix);
+        let mut config2 = config.clone();
+        config2.name = "k283-anim-mix".to_string();
+        config2.underlying_values.clear();
+        config2
+            .underlying_values
+            .insert("transform-origin".to_string(), "40px 60px 80px".to_string());
+        assert!(clock2.start_animation_with_underlying(1, &config2, Some(&style), None));
+        let props2 = clock2.tick_ctx(1, 1000.0, None);
+        let v2 = props2
+            .iter()
+            .find(|p| p.name == "transform-origin")
+            .expect("混合 op 合成链应产出 transform-origin");
+        assert_eq!(v2.value, "150.00px 150.00px 50.00px");
     }
 }
