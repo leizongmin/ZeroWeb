@@ -30997,7 +30997,18 @@
     // 同语义（camelCase ↔ data-kebab、missing → undefined、delete 真移除），
     // 但直读本地 attrs 数组（经 getAttribute/setAttribute/removeAttribute），
     // 无 sel/handle 桥路径。
-    node.dataset = _zwMDatasetFor(node);
+    // 刀122 回归修（2026-12-04，CI weekly encoding face −360386 根因）：part17
+    // 在 HTMLElement.prototype 安装 dataset 路由 accessor（kind 2 readonly ＝
+    // getter-only；trap 供给面主文档 proxy 元素 get trap 先于原型不受影响），
+    // 本处 plain 赋值撞无 setter 访问器 sloppy 静默 no-op（同 刀80 set:undefined
+    // 吞赋值族、刀80b「readonly 落 own 槽」修复先例）→ 视图丢 own dataset →
+    // 读落原型 stub 返 undefined → decode 页零注册 Timeout。defineProperty 落
+    // own 数据属性绕开原型 accessor，槽形状与原赋值恒等（own enumerable/
+    // writable/configurable 全 true）。
+    Object.defineProperty(node, 'dataset', {
+      value: _zwMDatasetFor(node),
+      writable: true, enumerable: true, configurable: true,
+    });
     // WC-M3 切片 8 第九增量（web-components goal，spec slot's/slottable's name 的
     // attribute change steps → assign slottables → signal）：slot 的 name / slottable 的
     // slot 属性写入后队列 plain 世界 slotchange 分配面 diff（__zwQueuePlainSlotchange
