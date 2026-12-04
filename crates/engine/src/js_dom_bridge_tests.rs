@@ -622,3 +622,6 @@ include!("js_dom_bridge_tests/part215_k127_hedge_gebi_tagidx_pins.rs");
 //（sign/abs 叶＋端点折叠＋supports 臂＋computed Angle 兜底＋CT strict `--` 臂
 // ＋transition-property dashed-ident）常驻回归钉面（面注释见文件头）。
 include!("js_dom_bridge_tests/part216_k264_regprop_math_pins.rs");
+// 刀164b（wptfyi-dom，2026-12-04）：接口对象 ctor 链全域终修常驻钉面（七链
+// 恒等＋k126 既有域不回退，面注释见文件头）。
+include!("js_dom_bridge_tests/part217_k164b_iface_chain_pins.rs");

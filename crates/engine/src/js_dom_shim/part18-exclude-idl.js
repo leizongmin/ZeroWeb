@@ -685,6 +685,40 @@ var _k123IdlTargets = [
     })(_k123Names[_k123i4]);
   }
 
+  // 刀164b：__zwIdlTable 全域接口对象 ctor 链终修——k126 域只覆盖 exclude 页语料
+  // 表（_k123Names），dom.idl 存量族（Attr/CharacterData/Document/DocumentType/
+  // AbortSignal/CustomEvent/StaticRange）在 part16 relink 相之后被 k129 wrap 换
+  // 全局槽：子接口对象 [[Prototype]] 指向换手前旧基座函数（探针实证
+  // attrProto!==self.Node 而 attrProto.prototype===Node.prototype——wrap 保值
+  // 挪 prototype 槽），k126 链修因名不在表内从不回访＝idlharness
+  // 「prototype of X is not Y」existence 面 7 接口 ×2 变体全 F。
+  // 修＝镜像 k126 ctor 半臂按 __zwIdlTable（part16-idl-table 全域继承边）遍历，
+  // 只错修（getPrototypeOf(child)!==parent 才动＝幂等，正链零触碰——k126 已修
+  // 名与未 wrap 名同窗收敛）；原型半臂不动（wrap 保值挪槽＝原型对象跨 wrap
+  // 恒等，part16 relink 相原型链不陈旧；_k126ChainBlock 例外名单语义随之沿用
+  // ——TrackEvent ctor 半臂已由 k126 解锁承接）。基座非函数（对象形态接口
+  // XPathResult）跳过。全域表 parent 值为空串（无父）时跳过。
+  // https://webidl.spec.whatwg.org/#interface-object
+  try {
+    var _k164bT = globalThis.__zwIdlTable;
+    if (_k164bT) {
+      var _k164bNames = Object.keys(_k164bT);
+      for (var _k164bi = 0; _k164bi < _k164bNames.length; _k164bi++) {
+        var _k164bN = _k164bNames[_k164bi];
+        var _k164bPn = _k164bT[_k164bN] && _k164bT[_k164bN].i;
+        if (!_k164bPn) continue;
+        var _k164bCc = _k123CtorOf(_k164bN);
+        var _k164bPc = _k123CtorOf(_k164bPn);
+        if (!_k164bCc || !_k164bPc || _k164bCc === _k164bPc) continue;
+        var _k164bCp = null;
+        try { _k164bCp = Object.getPrototypeOf(_k164bCc); } catch (_eK164bG) { continue; }
+        if (_k164bCp !== _k164bPc) {
+          try { Object.setPrototypeOf(_k164bCc, _k164bPc); } catch (_eK164bS) {}
+        }
+      }
+    }
+  } catch (_eK164b) {}
+
   function _k123EnsureProto(name) {
     if (name in _k123Protos) return _k123Protos[name];
     var p = _k123Protos[name] || null;
