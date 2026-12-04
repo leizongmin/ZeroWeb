@@ -686,3 +686,6 @@ include!("js_dom_bridge_tests/part236_k188_legacy_factory_and_seq_pins.rs");
 // 刀189（wptfyi-dom，2026-12-05）：attributes accessors 唯一函数对象——
 // 全窗口接口原型 accessor get/set 身份普查常驻钉（面注释见文件头）。
 include!("js_dom_bridge_tests/part237_k189_accessor_unique_pins.rs");
+// 刀191（wptfyi-dom，2026-12-05）：WindowProperties NPO 三面——ownKeys
+// @@toStringTag＋子窗名查找 gOPD own 槽兜底＋枚举源空洞守卫冒烟常驻钉（面注释见文件头）。
+include!("js_dom_bridge_tests/part238_k191_npo_pins.rs");

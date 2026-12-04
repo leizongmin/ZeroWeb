@@ -8317,13 +8317,30 @@
           if (e37c) return e37c;
         } catch (_e37ce) {}
         var _zwChildTags37 = ['EMBED', 'FORM', 'IMG', 'OBJECT'];
+        // k191：name 读回退（FACE-B'）——子文档元素是 _zwParseEl 平面包装
+        //（非主 trap 代理），part17 路由 accessor 的 name setter 落 own 槽不写
+        // 内容属性（主文档 R3069 反射臂不覆盖 detached 包装域，探针 zz-k191-name
+        // 实证：子文档 `form.name='a'` 后 getAttribute('name')=null）。named
+        // properties 查找按 spec 语义读「元素之名」——内容属性缺席时经原生
+        // gOPD（平面对象绕 FORM named-first gate）读 IDL own 槽回退，两路
+        // setAttribute/IDL-set 合流。accessor 形（get/set 描述符）无 value 槽跳过。
+        var _zwNameOf37 = function (el37n) {
+          var nn37n = '';
+          try { nn37n = String(el37n.getAttribute('name') || ''); } catch (_e37ng) { return ''; }
+          if (nn37n) return nn37n;
+          try {
+            var d37n = Object.getOwnPropertyDescriptor(el37n, 'name');
+            if (d37n && 'value' in d37n && d37n.value != null) nn37n = String(d37n.value);
+          } catch (_e37nd) {}
+          return nn37n;
+        };
         for (var t37c = 0; t37c < _zwChildTags37.length; t37c++) {
           var cn37c = null;
           try { cn37c = _zwChildDoc37.getElementsByTagName(_zwChildTags37[t37c]); } catch (_e37ct) { cn37c = null; }
           if (!cn37c) continue;
           for (var j37c = 0; j37c < cn37c.length; j37c++) {
             var nn37c = '';
-            try { nn37c = String(cn37c[j37c].getAttribute('name') || ''); } catch (_e37cg) { continue; }
+            try { nn37c = _zwNameOf37(cn37c[j37c]); } catch (_e37cg) { continue; }
             if (nn37c === P) return cn37c[j37c];
           }
         }
@@ -8331,7 +8348,7 @@
           var fr37c = _zwChildDoc37.getElementsByTagName('iframe');
           for (var f37c = 0; f37c < fr37c.length; f37c++) {
             var fn37c = '';
-            try { fn37c = String(fr37c[f37c].getAttribute('name') || ''); } catch (_e37cf) { continue; }
+            try { fn37c = _zwNameOf37(fr37c[f37c]); } catch (_e37cf) { continue; }
             if (fn37c === P) {
               try { return fr37c[f37c].contentWindow || null; } catch (_e37cw) { return null; }
             }
@@ -21011,9 +21028,14 @@
       // wrapper（文本/注释，_wrapNodeEntry 产物）的 nodeType 是 own 属性不经 trap，
       // 直读安全。`__zwSelector`/`__zwHandle` 走 R351 顶部短路（内部键，named-first
       // 不涉），读取零臂成本。
+      // k191：枚举源空洞守卫（'*' 快道 `_se &&` 同款）——_zwDocAllElements 共享
+      // `_built` 快照数组/memo `out` 可携 undefined 空洞（写入者未定谳，FIXME 见
+      // master.md 刀191），主循环裸读 el.nodeType 撞洞即 TypeError 逃出 gETB 全
+      // 调用（WPT window-named-properties-object 7F＝harness get_script_url 的
+      // gETB('script') 上报路径二次 crash 实证）。空洞条目跳过＝'*' 快道既有口径。
       var _fIsEl = false;
-      try { _fIsEl = (el.__zwSelector != null) || (el.__zwHandle != null); } catch (_eFie) { _fIsEl = false; }
-      if (!_fIsEl && el.nodeType !== 1) continue;
+      try { _fIsEl = (el && ((el.__zwSelector != null) || (el.__zwHandle != null))); } catch (_eFie) { _fIsEl = false; }
+      if (!el || (!_fIsEl && el.nodeType !== 1)) continue;
       // s433 补门：身份通过≠元素——handle 空间 text/comment/PI wrapper（_zwNonElNodeEntry
       // 三表判读）。空 nsWant + '*' localName 恒真下 ns 读 null → ''=='' 放行（WPT
       // Element-getElementsByTagNameNS Empty string namespace：got 2 = text+comment）。
@@ -24051,7 +24073,13 @@
       preventExtensions: function () { return false; },
       setPrototypeOf: function (_t37, V) { return V === baseProto; },
       getPrototypeOf: function () { return baseProto; },
-      ownKeys: function () { return []; },
+      // k191：[[OwnPropertyKeys]]＝« @@toStringTag »（WebIDL §3.7.4 named properties
+      // object——无命名键暴露，唯 @@toStringTag 自有；gOPD 同键 configurable:true
+      // 故不变式安全）。旧返 []：WPT window-named-properties-object
+      // [[OwnPropertyKeys]] `assert_array_equals(Reflect.ownKeys(wp),[Symbol.toStringTag])`
+      // 断言面（gPN 过滤 symbol 后仍 []，for-in/JSON 面零漂移）。
+      // https://webidl.spec.whatwg.org/#named-properties-object
+      ownKeys: function () { return [Symbol.toStringTag]; },
     });
     return npo;
   }
