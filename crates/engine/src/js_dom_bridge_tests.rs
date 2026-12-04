@@ -679,3 +679,7 @@ include!("js_dom_bridge_tests/part234_k186_iter_proto_next_pins.rs");
 // global-immutable-prototype 子测①根因面（globalThis/EventTarget.prototype 异值
 // 拒设包装）＋透传/接线保形/链快照复刻重放常驻钉（面注释见文件头）。
 include!("js_dom_bridge_tests/part235_k187_global_immutable_proto_pins.rs");
+// 刀188（wptfyi-dom，2026-12-05）：webidl 残池双散单——legacy 工厂 NewTarget
+// 原型装配（Image/Audio/Option 子类面）＋MessageEventInit.ports @@iterator 序列
+// 转换常驻钉（面注释见文件头）。
+include!("js_dom_bridge_tests/part236_k188_legacy_factory_and_seq_pins.rs");

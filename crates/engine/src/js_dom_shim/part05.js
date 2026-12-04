@@ -26934,13 +26934,30 @@
     // workers-compat M2（DC-3）：`postMessage(undefined)` 的 e.data === undefined 面——
     // data 键存在性判定（`!== undefined` 会把序列化后的 undefined 误落 null 默认）。
     var _meData = options && 'data' in options ? options.data : null;
+    // k188（wptfyi-dom 2026-12-05）：ports sequence 转换走 @@iterator——旧
+    // Array.prototype.slice 只认 length/索引仿形，RegExp 等可迭代对象（无索引属性）
+    // 被静默转空数组。spec（WebIDL §3.2.1 convert to sequence，bbb2bde 去 RegExp
+    // 特判后）：GetMethod(V, @@iterator) 唯一路径——可迭代枚举、非可迭代 TypeError；
+    // 数组经迭代与 slice 同形零漂移。
+    // https://webidl.spec.whatwg.org/#es-sequence
+    var _mePortsSeq = [];
+    if (options && options.ports) {
+      var _gK188 = (typeof Symbol !== 'undefined' && Symbol.iterator) ? options.ports[Symbol.iterator] : undefined;
+      if (typeof _gK188 === 'function') {
+        var _itK188 = _gK188.call(options.ports);
+        var _stK188 = _itK188.next();
+        while (!_stK188.done) { _mePortsSeq.push(_stK188.value); _stK188 = _itK188.next(); }
+      } else {
+        throw new TypeError("Failed to construct 'MessageEvent': The provided value cannot be converted to a sequence.");
+      }
+    }
     var _meSlots = {
       _zwMeData: _meData,
       _zwMeOrigin: (options && options.origin) || '',
       _zwMeLastEventId: (options && options.lastEventId) || '',
       _zwMeSource: (options && options.source) || null,
       // spec frozen array（ports_readonly_array 钉 push 抛）
-      _zwMePorts: Object.freeze(options && options.ports ? Array.prototype.slice.call(options.ports) : []),
+      _zwMePorts: Object.freeze(_mePortsSeq),
     };
     for (var _meKey in _meSlots) {
       Object.defineProperty(ev, _meKey, { value: _meSlots[_meKey], writable: true, enumerable: false, configurable: true });

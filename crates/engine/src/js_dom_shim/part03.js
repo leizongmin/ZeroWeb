@@ -11674,6 +11674,14 @@
             try { el.setAttribute('preload', 'auto'); } catch (_eAP) {}
             if (src !== undefined && src !== null) { try { el.setAttribute('src', String(src)); } catch (_e) {} }
             else if (src === null) { try { el.setAttribute('src', 'null'); } catch (_eAS) {} }
+            // k188：NewTarget 原型装配同 Image（§3.6.4；Audio.prototype 已置换为
+            // HTMLMediaElement.prototype＝本类 new 恒等门跳过）。
+            var _ntK188 = new.target;
+            if (_ntK188 && _ntK188.prototype !== null && typeof _ntK188.prototype === 'object') {
+              if (_ntK188.prototype !== globalThis.HTMLMediaElement.prototype) {
+                try { Object.setPrototypeOf(el, _ntK188.prototype); } catch (_eK188ap) {}
+              }
+            }
             return el;
           }
         };
@@ -11863,6 +11871,18 @@
         var el = globalThis.document.createElement('img');
         if (width !== undefined) { try { el.setAttribute('width', String(width)); } catch (_e) {} }
         if (height !== undefined) { try { el.setAttribute('height', String(height)); } catch (_e) {} }
+        // k188（wptfyi-dom 2026-12-05）：NewTarget 原型装配——ctor 显式 return el
+        // 绕过 OrdinaryCreateFromConstructor 步，子类 new 的实例 proto 恒接口原型。
+        // spec（WebIDL §3.6.4 legacy factory functions）：实例 [[Prototype]] =
+        // Get(NewTarget, "prototype")（非对象回落 I.prototype）；本类 new 时
+        // Image.prototype 已置换为接口原型＝同对象，恒等门跳过 setPrototypeOf。
+        // https://webidl.spec.whatwg.org/#legacy-factory-functions
+        var _ntK188 = new.target;
+        if (_ntK188 && _ntK188.prototype !== null && typeof _ntK188.prototype === 'object') {
+          if (_ntK188.prototype !== globalThis.HTMLImageElement.prototype) {
+            try { Object.setPrototypeOf(el, _ntK188.prototype); } catch (_eK188ip) {}
+          }
+        }
         return el;
       }
     };
@@ -11901,6 +11921,14 @@
           var _ocKey9 = (el.__zwHandle != null) ? ('@' + el.__zwHandle) : el.__zwSelector;
           _optSelectedClean[_ocKey9] = (arguments.length >= 4) ? !!selected : false;
         } catch (_e4) {}
+        // k188：NewTarget 原型装配同 Image（§3.6.4；Option.prototype 已置换为
+        // HTMLOptionElement.prototype＝本类 new 恒等门跳过）。
+        var _ntK188 = new.target;
+        if (_ntK188 && _ntK188.prototype !== null && typeof _ntK188.prototype === 'object') {
+          if (_ntK188.prototype !== globalThis.HTMLOptionElement.prototype) {
+            try { Object.setPrototypeOf(el, _ntK188.prototype); } catch (_eK188op) {}
+          }
+        }
         return el;
       }
     };
