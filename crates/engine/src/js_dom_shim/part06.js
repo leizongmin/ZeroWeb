@@ -14261,6 +14261,24 @@
       return out;
     }
     var _docTarget = globalThis.document;
+    // 刀177（wptfyi-dom，2026-12-04）：document.all——HTMLAllCollection 实例落形
+    //（webidl global-object-implicit-this-value.any 3F：getter/setter/operation
+    // 以 document.all 为 this 须 TypeError——document.all 是对象非 undefined/null，
+    // WebIDL 内建恒 strict，不兼容 this 无 sloppy nullish→globalThis 替换豁免）。
+    // 旧 shim 无 document.all（恒 undefined）→ 三成员 sloppy 门在函数入口被
+    // this-rule 替换 nullish→globalThis 放行＝"did not throw"（probe2 实证
+    // undef=ok/obj=THROW 分裂）。修复＝主文档 get/has trap 顶部加 'all' own 臂
+    //（own IDL 属性优先级高于 named properties——html.spec legacy-dom-extensions
+    // #dom-document-all），集合体复用 _liveQueryCollection(null, _zwDocAllElements)
+    // 全形 HTMLCollection 语义（length/item/namedItem/iterator），per-document
+    // 单例缓存保 document.all === document.all 身份稳定。
+    // FIXME: [[IsHTMLDDA]] 语义（typeof 'undefined'/ToBoolean false/宽松等值 null）
+    // 纯 JS 不可仿真＝引擎级 DDA 刀挂账（k174 起在案）；当前 typeof 'object'/
+    // 真值形偏离 spec，语料零消费面（dom 语料 0 页、webidl 仅本判据页）实证无触。
+    // iframe 子文档 proxy 未挂本臂（主文档 only；k177 判据面主文档域）。
+    // https://html.spec.whatwg.org/multipage/legacy-dom-extensions.html#dom-document-all
+    // https://webidl.spec.whatwg.org/#dfn-attribute-getter
+    var _zwDocAllColl = null;
     // 原型接线（detached doc R128 同构）：document.constructor/__proto__ 面
     //（no-shadowing `document.constructor === HTMLDocument`、`document.__proto__ ===
     // HTMLDocument.prototype`）。own 属性优先，零既有读面变化。
@@ -14271,6 +14289,14 @@
     } catch (_eNP) {}
     var _docProxy = new Proxy(_docTarget, {
       get: function (t, prop) {
+        // 刀177：document.all own 臂（own IDL 属性优先于 named properties——
+        // 旧无此键时落到 named 查找/t[prop] 返 undefined）。单例缓存身份稳定。
+        if (prop === 'all') {
+          if (!_zwDocAllColl) {
+            _zwDocAllColl = _liveQueryCollection(null, function () { return _zwDocAllElements(); });
+          }
+          return _zwDocAllColl;
+        }
         // spec https://dom.spec.whatwg.org/#interface-childnode：ChildNode mixin
         //（before/after/replaceWith/remove）挂 Element/CharacterData/DocumentType，
         // Document 不含该 mixin——`document.remove` 应缺席。R238 泛型 remove 挂
@@ -14319,6 +14345,8 @@
         return t[prop];
       },
       has: function (t, prop) {
+        // 刀177：'all' in document === true（own IDL 属性，与 get 臂同口径）。
+        if (prop === 'all') return true;
         // `remove` 真缺席（同 get trap 顶注——ChildNode mixin 不含 Document）。
         if (prop === 'remove') return false;
         // 刀84：`_zw` 前缀内部命名空间豁免同 get trap（has 与 get 命名查找口径一致，

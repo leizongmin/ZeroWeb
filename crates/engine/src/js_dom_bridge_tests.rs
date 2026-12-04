@@ -645,3 +645,6 @@ include!("js_dom_bridge_tests/part223_k273_ifattr_revert_supports_pins.rs");
 // 刀176（wptfyi-dom，2026-12-04）：真平台对象身份注册表——invalid-this-value-
 // cross-realm 12 断言面主域等形常驻钉（面注释见文件头）。
 include!("js_dom_bridge_tests/part222_k176_invalid_this_pins.rs");
+// 刀177（wptfyi-dom，2026-12-04）：document.all HTMLAllCollection 落形——
+// global-object-implicit-this-value document.all 3 断言面常驻钉（面注释见文件头）。
+include!("js_dom_bridge_tests/part225_k177_document_all_pins.rs");
