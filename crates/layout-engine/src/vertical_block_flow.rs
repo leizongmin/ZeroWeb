@@ -1805,7 +1805,22 @@ fn orthog_reverse_extent_child(
         return; // 无行盒（空内容），不越权。
     }
     let block_extent = col_ctx.total_height();
+    // R5467 缺陷 2⁶（css-writing-modes-4 §7.1 交换帧轴约定错位）：含**原子行内子**
+    // （img/inline-block 等）的正交竖排容器物理高（行内 extent）= 最深列深。塌陷机制
+    // （ZW_VPROBE_DBG 插桩定谳 2026-12-04）：原子子有 taffy 子盒 → 容器测量闭包不触发
+    //（文本-only 容器无子盒走 R4437 测量臂，双轴正确）；子帧按「父书写模式」转置
+    //（tree.rs :883 轴交换 gate=父 wm：子帧 taffy h = 物理宽），父帧按「父的父 htb」
+    // 不转置（taffy h = 物理高）——子盒以转置尺寸堆进未转置父帧，容器 taffy 高槽吃到
+    // 子的物理宽（oracle img 50×30 → 容器高 50 应 30；ib 30×70 → 高 30 应 70；
+    // img-css 40×60 → 高 40 应 60）。双向覆写（转置伪影校正域，非 intrinsic sizing；
+    // 文本-only 域零扰动——无原子子不触，R4437 现状维持）。
+    let inline_extent = col_ctx
+        .all_fragments()
+        .iter()
+        .map(|f| f.y + f.height)
+        .fold(0.0_f32, f32::max);
     let frame = c.border_left + c.border_right + c.padding_left + c.padding_right;
+    let frame_v = c.border_top + c.border_bottom + c.padding_top + c.padding_bottom;
     let (min_w, max_w) = match (&s.min_width, &s.max_width) {
         (LengthValue::Px(lo), LengthValue::Px(hi)) => (*lo as f32, *hi as f32),
         (LengthValue::Px(lo), _) => (*lo as f32, f32::MAX),
@@ -1816,11 +1831,57 @@ fn orthog_reverse_extent_child(
     if !new_width.is_finite() {
         return;
     }
-    if !is_width_keyword && new_width <= c.width + 0.5 {
-        return; // only-grow：塌 0 域 grow 回真值；语义已对域不收缩（Auto 域）。
+    let width_changed = is_width_keyword || new_width > c.width + 0.5;
+    // 物理高写门：height:auto + 有原子行内子（转置伪影域限定）；min/max-height Px 钳
+    //（5.5 口径同宽）。双向覆写后 content_height = 最深列深（同 viv 域 R4428 语义）。
+    // FIXME: direction:rtl 竖排（para_base_rtl）行内轴镜像后 run.y 系镜像坐标，此处
+    // extent 读数退化为 c−min(y)（c=max(container_width+s, depth_end)）——shrink 域
+    // 恒等写不劣于现状，grow 域仍正确；镜像感知 extent 待 R5503 后续刀。
+    let has_atomic_inline_child = c.children.iter().any(|ch| {
+        if ch.is_absolute || ch.is_fixed || !matches!(ch.float, FloatValue::None) {
+            return false;
+        }
+        let Some(nid) = ch.node_id else {
+            return false;
+        };
+        styles.get(&nid).is_some_and(|st| {
+            matches!(
+                st.display,
+                DisplayValue::InlineBlock
+                    | DisplayValue::InlineFlex
+                    | DisplayValue::InlineGrid
+                    | DisplayValue::InlineTable
+            )
+        }) || crate::inline_block_split::is_replaced_element(&nid, doc)
+    });
+    let new_height = if matches!(s.height, LengthValue::Auto)
+        && has_atomic_inline_child
+        && inline_extent.is_finite()
+        && inline_extent > 0.5
+    {
+        let (min_h, max_h) = match (&s.min_height, &s.max_height) {
+            (LengthValue::Px(lo), LengthValue::Px(hi)) => (*lo as f32, *hi as f32),
+            (LengthValue::Px(lo), _) => (*lo as f32, f32::MAX),
+            (_, LengthValue::Px(hi)) => (0.0, *hi as f32),
+            _ => (0.0, f32::MAX),
+        };
+        Some((inline_extent + frame_v).max(min_h).min(max_h))
+    } else {
+        None
+    };
+    // 恒等写（|Δ|≤0.5）视同无变化，保持「语义已对域零扰动」口径。
+    let new_height = new_height.filter(|h| (h - c.height).abs() > 0.5);
+    if !width_changed && new_height.is_none() {
+        return;
     }
-    c.width = new_width;
-    c.content_width = block_extent;
+    if width_changed {
+        c.width = new_width;
+        c.content_width = block_extent;
+    }
+    if let Some(nh) = new_height {
+        c.height = nh;
+        c.content_height = inline_extent;
+    }
     // x 不锚整：htb 父块流起始贴左（oracle dx=0），盒右缘自由伸展。
 }
 
