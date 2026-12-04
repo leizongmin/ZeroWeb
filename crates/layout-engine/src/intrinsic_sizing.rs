@@ -1348,9 +1348,9 @@ pub(crate) fn abspos_replaced_max_content(
 /// 约束 → 列数 = 1 + 强制断行（`<br>`；R1747 分段域的竖排镜像——水平段沿块轴堆叠
 /// 取最宽段，竖排列沿块轴堆叠取和）；min-content 在块轴与 max-content 同值
 ///（css-sizing-3 §5.1 块轴无 min/max 区分），两模式共用。
-/// 域门（orthog_reverse_extent_child 同形收窄）：竖排块流 + 纯 inline 内容（盒树无
-/// 流内子——裸文本不生成 LayoutBox，R4355；inline 元素子生成盒树子即 bail，嵌套
-/// extent 递归 FIXME）+ 宽 auto/content 关键字（定宽域 own_explicit /
+/// 域门（orthog_reverse_extent_child 同形收窄）：竖排块流 + 无流内块级子（裸文本不
+/// 生成 LayoutBox，R4355；inline 元素子经 flatten run 参与 IFC 折列，2⁗ 放行；
+/// 块级流内子 bail）+ 宽 auto/content 关键字（定宽域 own_explicit /
 /// resolve_definite_intrinsic_width 旧口径照旧劫持不生效）。min/max-width 钳不入
 ///（R5044：垂直书写 max_width 槽是逻辑 inline-size 别名、物理轴不同——
 /// table-intrinsic-size-004 实证）。fit-content() 参数钳、white-space pre 系 `\n`
@@ -1377,22 +1377,37 @@ pub(crate) fn vertical_block_extent_intrinsic_width(
     ) {
         return None;
     }
-    // 纯 inline 内容（盒树无流内子；OOF 子不占流）。
-    let has_in_flow_child = box_node
-        .children
-        .iter()
-        .any(|ch| !ch.is_absolute && !ch.is_fixed && matches!(ch.float, FloatValue::None));
-    if has_in_flow_child {
+    // 流内**块级**子 bail（块子走 R109 独立块盒，列模型不覆盖）；inline 级盒树子
+    // 放行——2‴ 列模型以 IFC 折列计列，flatten run（collect :1555 竖排不走
+    // FLAT_CHILD_WALK、build_flatten_run_for_element 整子树扁平化）与直子文本同
+    // 参与词边界折列（D 域探针实证：终局趟 span 单 run 正常折 4 列）。2′ 旧门
+    // 「inline 元素子即 bail」是列模型尚无 IFC 折列时的域收窄，嵌套 extent 递归
+    // FIXME 由本折列域取代；OOF/float 子不占流照旧排除。
+    let has_in_flow_block_child = box_node.children.iter().any(|ch| {
+        if ch.is_absolute || ch.is_fixed || !matches!(ch.float, FloatValue::None) {
+            return false;
+        }
+        match ch.node_id.and_then(|nid| styles.get(&nid)) {
+            Some(st) => !matches!(
+                st.display,
+                DisplayValue::Inline
+                    | DisplayValue::InlineBlock
+                    | DisplayValue::InlineFlex
+                    | DisplayValue::InlineGrid
+                    | DisplayValue::InlineTable
+            ),
+            // 无样式信息保守 bail（不劫持旧路径）。
+            None => true,
+        }
+    });
+    if has_in_flow_block_child {
         return None;
     }
-    // 空内容（折叠后无文本且无 <br>）不劫持——旧路径自然测 0/frame。
+    // 空内容（折叠后无文本且无 <br>）不劫持——旧路径自然测 0/frame。2⁗：判定改
+    // DOM 子树递归——span 包裹形态（文本全在 inline 子树）直子无非空文本节点，
+    // 直子判定曾致 D 域整形态 bail 回水平路径（intrinsic 深度错配病理源头之一）。
     let forced_breaks = count_br_children(id, doc);
-    let has_text = doc.get(id).is_some_and(|n| {
-        n.children.iter().any(|&c| {
-            doc.get(c)
-                .is_some_and(|cn| matches!(&cn.kind, zero_dom::NodeKind::Text(t) if !t.content.trim().is_empty()))
-        })
-    });
+    let has_text = subtree_has_visible_text(id, doc, styles);
     if forced_breaks == 0 && !has_text {
         return None;
     }
@@ -1422,9 +1437,10 @@ pub(crate) fn vertical_block_extent_intrinsic_width(
     Some((columns * line_height + frame).max(0.0))
 }
 
-/// 直接 DOM 子元素里的 `<br>` 计数（强制断行 → 新列）。嵌套 inline 元素域已被纯
-/// inline 门排除（span 等生成盒树子即 bail）；display:none / OOF 子不生成盒树子，
-/// 同门排除。
+/// 直接 DOM 子元素里的 `<br>` 计数（强制断行 → 新列）。span 等嵌套 inline 子内的
+/// `<br>` 不计——flatten run 整子树文本扁平化（collect_text_excluding），其中
+/// `<br>` 折叠不产 `InlineItem::Br` 强制断列，与定深 IFC 折列 lines 口径两端一致
+///（FIXME：flatten 域嵌套 br 强制断列）；display:none / OOF 子不生成盒树子，同门排除。
 fn count_br_children(id: NodeId, doc: &Document) -> usize {
     let Some(node) = doc.get(id) else { return 0 };
     node.children
@@ -1434,6 +1450,36 @@ fn count_br_children(id: NodeId, doc: &Document) -> usize {
                 .is_some_and(|n| matches!(&n.kind, zero_dom::NodeKind::Element(e) if e.local_name() == "br"))
         })
         .count()
+}
+
+/// DOM 子树是否含非空白文本（空内容判定）。剪枝与 IFC collect 同源：display:none /
+/// abs/fixed / float 子树不入宿主 IFC（collect_items 同臂），其文本不计。
+fn subtree_has_visible_text(id: NodeId, doc: &Document, styles: &HashMap<NodeId, ComputedStyle>) -> bool {
+    let Some(node) = doc.get(id) else { return false };
+    for &c in &node.children {
+        let Some(cn) = doc.get(c) else { continue };
+        match &cn.kind {
+            zero_dom::NodeKind::Text(t) if !t.content.trim().is_empty() => return true,
+            zero_dom::NodeKind::Element(_) => {
+                if let Some(st) = styles.get(&c) {
+                    if matches!(st.display, DisplayValue::None) {
+                        continue;
+                    }
+                    if matches!(st.position, PositionValue::Absolute | PositionValue::Fixed) {
+                        continue;
+                    }
+                    if !matches!(st.float, FloatValue::None) {
+                        continue;
+                    }
+                }
+                if subtree_has_visible_text(c, doc, styles) {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 pub(crate) fn block_max_content_width(

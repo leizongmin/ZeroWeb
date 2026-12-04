@@ -1732,12 +1732,30 @@ fn orthog_reverse_extent_child(
     if !matches!(s.width, LengthValue::Auto) {
         return; // 显式宽/关键字域 FIXME
     }
-    // 纯 inline 内容（盒树无流内元素子）——块子嵌套 extent 递归域 FIXME。
-    let has_in_flow_element_child = c
-        .children
-        .iter()
-        .any(|ch| !ch.is_absolute && !ch.is_fixed && matches!(ch.float, FloatValue::None));
-    if has_in_flow_element_child {
+    // 流内块级子 bail（块子嵌套 extent 递归域 FIXME）；inline 元素子放行——collect
+    // 竖排不走 FLAT_CHILD_WALK（collect_items :1555），span 等经 build_flatten_run_
+    // for_element 整子树扁平化成 run，与本臂 IFC 折列同源（词边界断行；D 域探针
+    // 2026-12-04：span 包裹长文本终局趟 depth=20 单 run 正常折 4 列，旧门 bail 致
+    // extent 停留 taffy 交换帧塌缩值 20、子内容 80 溢出裁切 = R5467 缺陷 2⁵）。
+    // float/abs/fixed 子照旧不计数（float 文本脱流不入容器列宽度量，CSS2 §9.5）。
+    // 匿名载体（无 node_id）保守 bail。
+    let has_in_flow_block_child = c.children.iter().any(|ch| {
+        if ch.is_absolute || ch.is_fixed || !matches!(ch.float, FloatValue::None) {
+            return false;
+        }
+        match ch.node_id.and_then(|nid| styles.get(&nid)) {
+            Some(st) => !matches!(
+                st.display,
+                DisplayValue::Inline
+                    | DisplayValue::InlineBlock
+                    | DisplayValue::InlineFlex
+                    | DisplayValue::InlineGrid
+                    | DisplayValue::InlineTable
+            ),
+            None => true,
+        }
+    });
+    if has_in_flow_block_child {
         return;
     }
     // 列断深度 = content_height：compute_final 后终局可信；仍塌 0/inf 则跳过，
