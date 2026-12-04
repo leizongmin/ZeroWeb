@@ -1229,18 +1229,40 @@
         // Hint 栈 walk 恒跑（ancestor null → 全 hint 隐）；Auto 栈 walk 仅 effectiveType=auto
         //（spec show popover 算法 Auto-or-Hint 分支两步——Hint 先于 Auto，types-with-hints
         // ordering「hint popovers should be closed before auto popovers」事件序钉面）。
-        _zwPvHideStackUntil(_p117Ancestor ? _p117Ancestor.k : null, 'Hint', true);
-        if (_p117Eff === 'auto') _zwPvHideStackUntil(_p117Ancestor ? _p117Ancestor.k : null, 'Auto', true);
+        _zwPvHideStackUntil(_p117Ancestor ? _p117Ancestor.k : null, 'Hint', true, false);
+        if (_p117Eff === 'auto') _zwPvHideStackUntil(_p117Ancestor ? _p117Ancestor.k : null, 'Auto', true, false);
         // walk 内 beforetoggle 可断连/摘属性 → 重校验（刀110 ④既有面，扩到双 walk 后）
         var _p110Type3 = _zwReadPopover(sel, handle); // dismiss 后 type-changed/断连重校验
         if (_p110Type3 !== _p110Type2) throw new (globalThis.DOMException || DOMException)('showPopover: popover type changed during show', 'InvalidStateError');
         if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('showPopover: element is not connected', 'InvalidStateError');
         _zwPvMode[key] = _p117Eff; // opened in popover mode 落位（manual 不入册——无列表成员资格）
       }
+      // 刀171：shouldRestoreFocus 预判（spec 步 12/15.8）——topmost auto or hint popover
+      // null（本元素尚未入 top layer，双栈列表空）＝本 popover 是首栈项才捕获 previously
+      // focused element（步 24 落位）。manual 恒 false（步 15 块外）——manual hide 不还原
+      // 焦点（popover-focus『manual does not restore focus』断言面）。
+      var _pv5400Cap = false;
+      if (_p110Type2 === 'auto' || _p110Type2 === 'hint') {
+        if (_zwPvStackList('auto').length === 0 && _zwPvStackList('hint').length === 0) _pv5400Cap = true;
+      }
       _zwTopLayer[key] = true;
       // spec：effectiveType=Hint 且 ancestor mode=auto → document's hint stack parent = ancestor
       //（top layer 入册后落位——hint stack parent 恒为 auto 项，hint-hierarchy weirdness 1/4/5 栈形钉面）。
       if (_p117Eff === 'hint' && _p117Ancestor && _zwPvMode[_p117Ancestor.k] === 'auto') _zwPvHintStackParent = _p117Ancestor.k;
+      // 刀171：popover focusing steps（spec 步 16/17/23/24）——重显清簿记（16）；
+      // originallyFocusedElement 在 focusing steps 前捕获（17，焦点迁移前焦点锚）；
+      // 步 23 无条件跑（manual 亦然——button-click 测试 manual 臂焦点迁移断言面）；
+      // 步 24 条件落位（首栈项且属性未失——focusing steps 派发的 focus 事件监听器
+      // 可同步摘属性）。
+      // https://html.spec.whatwg.org/multipage/popover.html#showing-a-popover
+      // https://html.spec.whatwg.org/multipage/popover.html#popover-focusing-steps
+      delete _expando[key + '::pvPrevFocusedR5400'];
+      var _pv5400Orig = null;
+      try { _pv5400Orig = _zwDialogFocusedElR4600(); } catch (_ePv5400O) {}
+      try { _zwPvFocusingStepsR5400(sel, handle); } catch (_ePv5400F) {}
+      if (_pv5400Cap && _pv5400Orig) {
+        try { if (_zwReadPopover(sel, handle) !== null) _expando[key + '::pvPrevFocusedR5400'] = _pv5400Orig; } catch (_ePv5400S) {}
+      }
       _dispatchWithBubble(key, sel, handle, _makeToggleEvent('toggle', 'closed', 'open', false, _pivSrc));
     } finally {
       _zwPvShowBusy = false;
@@ -1284,9 +1306,11 @@
   //（不在含 null → 0），slice(lastHide) 反序逐 hide；其后「追加隐藏相」（extra hiding
   // phase：walk 期间 beforetoggle 处理器内新 show 的非 toRemain 项以 fireEvents=false
   // 再隐）。逐 hide 的 throwExceptions=false 以 try/catch 吞错等价（walk 驱动的 hide
-  // 静默；method 直调面仍抛）。
+  // 静默；method 直调面仍抛）。刀171：第 4 参 focusRestore（spec focusPreviousElement，
+  // 线程化下探——show walk/showModal/light dismiss 传 false，hide 内部 walk 透传）；
+  // 缺省 undefined → _zwHidePopover 默认 true。
   // https://html.spec.whatwg.org/multipage/popover.html#hide-popover-stack-until
-  function _zwPvHideStackUntil(endpointKey, stackType, fireEvents) {
+  function _zwPvHideStackUntil(endpointKey, stackType, fireEvents, focusRestore) {
     var list = _zwPvStackList(stackType);
     var lastHide = 0;
     if (endpointKey != null) {
@@ -1297,7 +1321,7 @@
     var remain = list.slice(0, lastHide);
     for (var j = list.length - 1; j >= lastHide; j--) {
       var t = list[j];
-      try { if (_zwTopLayer[t.k]) _zwHidePopover(t.k, t.s, t.h, fireEvents); } catch (_ePvHd) {}
+      try { if (_zwTopLayer[t.k]) _zwHidePopover(t.k, t.s, t.h, fireEvents, undefined, focusRestore); } catch (_ePvHd) {}
     }
     var list2 = _zwPvStackList(stackType);
     for (var m = list2.length - 1; m >= 0; m--) {
@@ -1307,7 +1331,7 @@
         if (remain[n].k === t2.k) { inRemain = true; break; }
       }
       if (inRemain) continue;
-      try { if (_zwTopLayer[t2.k]) _zwHidePopover(t2.k, t2.s, t2.h, false); } catch (_ePvXp) {}
+      try { if (_zwTopLayer[t2.k]) _zwHidePopover(t2.k, t2.s, t2.h, false, undefined, focusRestore); } catch (_ePvXp) {}
     }
   }
   // 刀117：mode/top-layer 清理尾步（hide popover 算法 cleanup 与属性移除静默面共用）
@@ -1316,6 +1340,27 @@
     delete _zwPvMode[key];
     if (_zwPvHintStackParent === key) { _zwPvHintStackParent = null; return; }
     if (_zwPvStackList('hint').length === 0) _zwPvHintStackParent = null;
+  }
+  // 刀171：popover focusing steps（spec「perform the popover focusing steps」）——
+  // ①dialog 元素走 dialog focusing steps（dialog-as-popover 初始焦点算法面：无 autofocus
+  // 走 focus delegate 首个 sequential focusable 后代、有 autofocus 焦点 dialog 本体）；
+  // ②subject 自带 autofocus → 焦点 subject；③否则 autofocus delegate（树序首 [autofocus]
+  // 且 focusable area 的后代——spec interaction.html#autofocus-delegate 的 "other" 形，
+  // 复用 R4600 扫描）；④null → 不动焦点（无 autofocus 且不可聚焦 popover 面——default
+  // popover 断言面）。focusing steps 执行走 R5257 no-scroll 变体（UA 级聚焦不滚视口）。
+  // spec「allow focus steps」门 defer（单文档 runner 恒 active，dialog 面同款省略）。
+  // https://html.spec.whatwg.org/multipage/popover.html#popover-focusing-steps
+  // https://html.spec.whatwg.org/multipage/interaction.html#autofocus-delegate
+  function _zwPvFocusingStepsR5400(sel, handle) {
+    var p = null;
+    try { p = _makeProxy(sel, handle); } catch (_ePv5400P) { return; }
+    if (!p) return;
+    try { if (_zwDialogTagR4600(p) === 'dialog') { _zwDialogFocusingStepsR4600(sel, handle, false); return; } } catch (_ePv5400D) {}
+    var control = null;
+    try { if (p.hasAttribute('autofocus')) control = p; } catch (_ePv5400A) {}
+    if (!control) control = _zwDialogAutofocusDelegateR4600(p);
+    if (!control) return;
+    _zwDialogRunFocusingStepsR4600(control);
   }
   // 刀117：spec「nearest inclusive open popover」栈序近似（light dismiss down/up 两腿
   // 共用）——combined（auto++hint）列表反走首个 flat 包含 target 的 mode 项；manual/
@@ -1372,9 +1417,12 @@
   // validity 对 expectedToBeShowing=true 的缺属性返回 true 而非 NotSupportedError——
   // 属性变更步先移属性后隐，beforetoggle 处理器内补设新值/再移除均容忍）。
   // method 直调面（缺省 false）维持既有 NotSupportedError 钉面零变化。
-  function _zwHidePopover(key, sel, handle, fireEvents, attrChangeHide) {
+  function _zwHidePopover(key, sel, handle, fireEvents, attrChangeHide, focusRestore) {
     var _pivSrc = _zwPopoverTakeInvokerSourceR4400(key); // 刀107：invoker 命令源 take-at-entry（dialog R4400 同形）
     if (fireEvents === undefined) fireEvents = true;
+    // 刀171：spec focusPreviousElement 缺省 true（hidePopover/togglePopover/invoker
+    // hide/close request 面）；light dismiss、show walk、showModal 显式 false。
+    if (focusRestore === undefined) focusRestore = true;
     if (_zwReadPopover(sel, handle) === null && !attrChangeHide) throw new (globalThis.DOMException || DOMException)('hidePopover: not a popover element', 'NotSupportedError');
     if (!_zwTopLayer[key]) return;
     if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('hidePopover: element is not connected', 'InvalidStateError');
@@ -1387,9 +1435,9 @@
       if (_p117Mode === 'auto' || _p117Mode === 'hint') {
         // 栈 walk（spec 步序 4，先于元素自身 beforetoggle）：Hint 列表成员 → Hint 栈；
         // hint stack parent 本体 → 全 Hint 栈；Auto 列表成员 → Auto 栈。
-        if (_p117Mode === 'hint') _zwPvHideStackUntil(key, 'Hint', fireEvents);
-        if (_zwPvHintStackParent === key) _zwPvHideStackUntil(null, 'Hint', fireEvents);
-        if (_p117Mode === 'auto') _zwPvHideStackUntil(key, 'Auto', fireEvents);
+        if (_p117Mode === 'hint') _zwPvHideStackUntil(key, 'Hint', fireEvents, focusRestore);
+        if (_zwPvHintStackParent === key) _zwPvHideStackUntil(null, 'Hint', fireEvents, focusRestore);
+        if (_p117Mode === 'auto') _zwPvHideStackUntil(key, 'Auto', fireEvents, focusRestore);
         // walk 内 beforetoggle 可断连/摘属性 → 重校验（spec step 4 尾；method 面抛、walk 面吞）。
         // 刀167：attrChangeHide 形缺属性容忍（处理器内移属性 → hide 仍走完，见入口注）。
         if (_zwReadPopover(sel, handle) === null && !attrChangeHide) throw new (globalThis.DOMException || DOMException)('hidePopover: not a popover element', 'NotSupportedError');
@@ -1403,6 +1451,26 @@
       delete _zwTopLayer[key];
       _zwPvCleanupMode(key); // mode 出册 + hint stack parent 尾步（本体被隐或 hint 列表空 → null）
       if (fireEvents) _dispatchWithBubble(key, sel, handle, _makeToggleEvent('toggle', 'open', 'closed', false, _pivSrc));
+      // 刀171：popover hiding focusing steps（spec hide popover 步 19/20）——previously
+      // focused 非空（读即清，重开重捕获）且 focusRestore（spec focusPreviousElement）
+      // 且当前焦点锚是 popover shadow-including inclusive 后代 → 对 previously focused
+      // 跑 focusing steps（R5257 no-scroll 变体——UA 级还原不滚视口）。焦点从未迁移
+      // （default popover：焦点在 popover 外）→ 锚判定 false 焦点原地；manual 不捕获
+      // → 不还原（button-click manual 臂断言面）；priorFocus 已移除 → focus() no-op
+      // 焦点不动（corner cases『focused element has been removed』断言面）。包含判定
+      // 与 R4600 close-the-dialog 同口径（contains＋flat＋shadow-including 三通道）。
+      // https://html.spec.whatwg.org/multipage/popover.html#hiding-a-popover
+      var _pv5400Pf = _expando[key + '::pvPrevFocusedR5400'];
+      delete _expando[key + '::pvPrevFocusedR5400'];
+      if (_pv5400Pf && focusRestore) {
+        var _pv5400Ok = false;
+        try {
+          var _pv5400P = _proxyCache ? _proxyCache[key] : null;
+          var _pv5400Cur = _zwDialogFocusedElR4600();
+          _pv5400Ok = !!(_pv5400P && _pv5400Cur && (_pv5400Cur === _pv5400P || (_pv5400P.contains && _pv5400P.contains(_pv5400Cur)) || _zwLdFlatContains(_pv5400P, _pv5400Cur) || _zwDialogShadowInclContains(_pv5400P, _pv5400Cur)));
+        } catch (_ePv5400R) { _pv5400Ok = false; }
+        if (_pv5400Ok) _zwDialogRunFocusingStepsR4600(_pv5400Pf);
+      }
     } finally {
       _zwPvHideNest--;
       if (!_p117Nested) delete _zwPvHiding[key];
@@ -1425,7 +1493,7 @@
     var _pv167New;
     try { _pv167New = _zwReadPopover(sel, handle); } catch (_ePv167r) { _pv167New = null; }
     if (_pv167New === oldForm) return;
-    try { _zwHidePopover(key, sel, handle, true, true); } catch (_ePv167h) {}
+    try { _zwHidePopover(key, sel, handle, true, true, true); } catch (_ePv167h) {}
   }
   // 刀167：element remove steps 断连静默清理——showing popover 含于移除子树 → top-layer
   // 出册（事件面语料无钉：remove 可见 popover 的 beforetoggle/toggle 派发本刀不实现，
@@ -1441,13 +1509,14 @@
       var k = keys[i];
       if (!_zwTopLayer[k]) continue;
       var p = _proxyCache ? _proxyCache[k] : null;
-      if (!p) { delete _zwTopLayer[k]; _zwPvCleanupMode(k); if (k in _zwPvPosCache) delete _zwPvPosCache[k]; continue; }
+      if (!p) { delete _zwTopLayer[k]; _zwPvCleanupMode(k); if (k in _zwPvPosCache) delete _zwPvPosCache[k]; delete _expando[k + '::pvPrevFocusedR5400']; continue; }
       var contained = false;
       try { contained = (p === removedRoot) || !!(removedRoot.contains && removedRoot.contains(p)); } catch (_ePv167c) {}
       if (!contained) continue;
       delete _zwTopLayer[k];
       _zwPvCleanupMode(k);
       if (k in _zwPvPosCache) delete _zwPvPosCache[k]; // 刀168：position 快照失效
+      delete _expando[k + '::pvPrevFocusedR5400']; // 刀171：disconnect 隐不还原焦点（spec hide popover(element, false, …)），簿记同清
     }
   }
   // R4200（html-semantics M2 切片 22）：dialog toggle 事件任务队列——R4009 details
@@ -1593,6 +1662,29 @@
     //（modal-dialog-in-visibility-hidden），拍间轮询通道该断言面恒 stale。
     // 全量推送 AllSels 现值幂等，嵌套 showModal 无序漂移。
     if (typeof __zw_set_modal_state === 'function') { try { __zw_set_modal_state(_zwDialogModalAllSelsRaw()); } catch (_eMs) {} }
+    // 刀171：show a modal dialog 隐 popover（spec：hide popovers until(document,
+    // dialog's nearest inclusive open popover, false, true)——endpoint 非 null 时栈中
+    // endpoint 及其祖先保持打开：dialog 嵌在 popover 内（top-layer-nesting『with
+    // dialog』data-stay-open 断言面）不得被模态误隐。nearest inclusive open popover
+    // 复用刀117 light dismiss 共用近似 _zwPvLdEndpoint（combined 栈反走首个 flat 包含
+    // dialog 的 auto/hint 项；manual/dialog 无 mode 条目不作 endpoint——endpoint null
+    // ＝dialog 在一切 popover 之外全隐，popover-top-layer-interactions『A Modal Dialog
+    // should close a Popover』无关 popover 关闭面）。focusPreviousElement=false → 不还原
+    // 焦点（焦点归 dialog focusing steps，popover-focus『prior element should *not* get
+    // focus when a modal dialog is shown』断言面）。endpoint 为 hint → autoEndpoint 走
+    // hint stack parent（hide-popovers-until 双栈步）。dialog 已入 top layer、模态栈已
+    // 推进 → 隐 popover 派发的 focus 事件监听器经模态焦点门（s28）。
+    // https://html.spec.whatwg.org/multipage/interactive-elements.html#dom-dialog-showmodal
+    // https://html.spec.whatwg.org/multipage/popover.html#hide-popovers-until
+    // https://html.spec.whatwg.org/multipage/popover.html#nearest-inclusive-open-popover
+    try {
+      var _pvDgEp = null;
+      try { _pvDgEp = _zwPvLdEndpoint(_makeProxy(sel, handle)); } catch (_eDgPvEp) {}
+      var _pvEpK = _pvDgEp ? _pvDgEp.k : null;
+      var _pvEpHint = !!_pvDgEp && _zwPvMode[_pvEpK] === 'hint';
+      _zwPvHideStackUntil(_pvEpK, 'Hint', true, false);
+      _zwPvHideStackUntil(_pvEpHint ? _zwPvHintStackParent : _pvEpK, 'Auto', true, false);
+    } catch (_eDgPvHide) {}
     // R4600：Set previously focused element = focused element → run the dialog
     // focusing steps（spec show a modal dialog 步——标模态后、toggle 排程前）。
     try { _expando[key + '::prevFocusedR4600'] = _zwDialogFocusedElR4600(); } catch (_eDgPf2) {}
@@ -2529,8 +2621,8 @@
             var _luK = _luEnd ? _luEnd.k : null;
             if ((popDown.k || null) === (_luK || null)) {
               var _luIsHint = !!_luEnd && _zwPvMode[_luEnd.k] === 'hint';
-              _zwPvHideStackUntil(_luK, 'Hint', true);
-              _zwPvHideStackUntil(_luIsHint ? _zwPvHintStackParent : _luK, 'Auto', true);
+              _zwPvHideStackUntil(_luK, 'Hint', true, false);
+              _zwPvHideStackUntil(_luIsHint ? _zwPvHintStackParent : _luK, 'Auto', true, false);
             }
           }
         }
