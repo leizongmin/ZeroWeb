@@ -6,4 +6,4 @@ Fail webidl/ecmascript-binding/zz-k190-pin.html :: webidl/ecmascript-binding/zz-
     at <anonymous>:1:68
 # 修复后 bin（target/release/zero-wpt-runner md5 c412e0295b2f12b6fe8b473323f17b8b）：
 Pass webidl/ecmascript-binding/zz-k190-pin.html :: k190 timer through polluted queue
-# 真实页修复后（window-named-properties-object.html）：14 行 7P/7F 全量收账（此前整页 script error 零子测行）
+# 真实页修复后（window-named-properties-object.html）：13 行 6P/7F 全量收账（此前整页 script error 零子测行；初记 14/7P 系误计已勘误）

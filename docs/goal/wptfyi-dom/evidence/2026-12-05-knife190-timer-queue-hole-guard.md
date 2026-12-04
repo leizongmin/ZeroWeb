@@ -36,7 +36,7 @@ Fail webidl/ecmascript-binding/window-named-properties-object.html
 
 ## 真 face 解锁（本刀 census 增益）
 
-window-named-properties-object.html 修复后 14 行 7P/7F 全量收账（此前整页行吞噬）：
+window-named-properties-object.html 修复后 13 行 6P/7F 全量收账（此前整页行吞噬；插桩期「14 行 7P/7F」系误计，solo/电池双侧实域 6P/7F 勘误在档）：
 
 - F：`[[GetOwnProperty]]`（indexed desc 缺失）、`[[Get]]`（返回 `[object Object]` 非宿主 form 元素）、`[[Get]]` visibility（indexed 同形）、`[[Set]] (direct)`（不抛且值滞留 10）、`[[Set]] (Reflect.set)` / `[[Delete]]` / `[[OwnPropertyKeys]]`（shim trap 内部 `nodeType` 读 undefined crash）
 - P：SetPrototypeOf/PreventExtensions/gOPD-visibility/DefineOwnProperty/HasProperty/Set-prototype-chain
@@ -53,4 +53,12 @@ window-named-properties-object.html 修复后 14 行 7P/7F 全量收账（此前
 
 ## 批程与判读
 
-见 master.md 刀190 条目（批锚 = 本 evidence 提交域；webidl F comm 预期 REMOVED=1 页级行 / ADDED=7 命名子测行，dom 零迁移）。
+批 flock /tmp/k190-legs.lock 发射 03:43:21 HEAD b38d10493，源码冻结 md5 `aef86cc1`；bin 四照会＝三腿全程 `c412e029` 冻结（03:38 工作树编译态，含兄弟席 k189 在飞 WIP 字节）、AFTER 漂 `21632230`＝k189 席提交后重建（批窗外，判读域不受扰）。
+
+- **webidl**（TIME_LIMIT=2400，44s 全语料走完，rc=2＝make 对 runner rc=1 有 F 行常态传递，只留痕）：436P/6F → **443P/11F**。全行多重集 comm（python Counter，collation 陷阱免疫）：F REMOVED=2 恰双归——①本刀目标 wholesale 页级行；②`attributes-accessors-unique-function-objects` 1F＝k189 席修复字节随我批 bin 入账（归其条目）。F ADDED=7 恰七命名子测行。P-only diff 双向净（零 P 丢失）：+1 attributes（k189）+6 命名 P。T 双向零。
+- **dom**（TIME_LIMIT=2400，10.5min）：59,822P/2F/4T → **60,157P/2F/3T**。真 F 双向恒零迁移；T−1＝`Range-mutations-deleteData` 整页 Timeout，solo 复跑全 Pass 子测行＝wobble 抽签形复证（k189 条目同形解析；Range 双页 ±150+ 截断带既有噪声族，F 零差排除）；ΔP+335 全落 Range 回摆带。
+- **runner bin 单测**（test-guard --compile-first 4G/8G/900s）：**330P/0F/76I** rc=0，含刀内常驻钉 polluted_timer_queue_survives_probe_pump_k190。
+- 批判读域判读脚本对账：comm 通道（LC_ALL=C sort）在 dom 语料行上两度「not in sorted order」顽抗，终判换 python Counter 多重集差（±计数精确、collation 免疫）——后续批程判读脚本以此为准（k174 comm 剥前缀判例的延伸）。
+
+census 增益 = **+6**（window-named 命名 6P；attributes +1 归 k189 条目）。批程结果详录见 master.md 刀190 条目。
+
