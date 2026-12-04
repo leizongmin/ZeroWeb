@@ -11,18 +11,28 @@ use zero_dom::NodeId;
 /// `element.matches(selector)`——元素是否匹配选择器（含组合器，querySelectorAll 全匹配语义）。
 /// 求全匹配集，判 elem 是否在集中。供 `__zw_matches` 回调 → shim `el.matches()`。
 pub fn element_matches_test_selector(html: &str, elem_sel: &str, test_sel: &str) -> bool {
-    // M2-S196：字符串路径逐次现 parse（快照初态无按压态）——`__zw_matches` 不走
-    // `with_query_view_doc` 注入面，此处补注入（[`sync_active_state`] 幂等覆盖）。
+    // M2-S196：字符串路径逐次现 parse（快照初态无按压态）——字符串路径自注按压态
+    //（[`sync_active_state`] 幂等覆盖）；视图路径改由 [`with_query_view_doc`] 各臂注入。
     let mut doc = parse_html(html);
     sync_active_state(&mut doc);
-    let Some(node) = find_by_selector(&doc, elem_sel) else {
+    element_matches_test_selector_doc(&doc, elem_sel, test_sel)
+}
+
+/// [`element_matches_test_selector`] 的文档核心（刀178）——在**给定文档**上求匹配集。
+/// `__zw_matches` 回调改接 [`with_query_view_doc_attr_fresh`] 视图路径（pending
+/// 属性级 mutation 重放后现行态）时复用；字符串路径保留 parse+委托（静态测试与
+/// 既有调用面不变）。按压态注入由调用方负责（字符串路径 parse 后自注；视图路径
+/// 各臂已注入——`with_query_view_doc_mode` 的 live/命中/重建臂 `sync_active_state`
+/// 幂等覆盖）。
+pub fn element_matches_test_selector_doc(doc: &zero_dom::Document, elem_sel: &str, test_sel: &str) -> bool {
+    let Some(node) = find_by_selector(doc, elem_sel) else {
         return false;
     };
     // s176（html-semantics M2）：匹配域 = 元素所在树（spec：matches 按元素 root 的
     // tree 求值）。shadow 内容经 compound 定位选择器寻址进 shadow 树后，匹配集若从
     // doc root 求会被封装门剪空（shadow 子树缺席）——元素在 shadow 树内时以 shadow
     // 根为求值根。https://dom.spec.whatwg.org/#dom-element-matches
-    let scope = shadow_scope_root(&doc, node);
+    let scope = shadow_scope_root(doc, node);
     doc.query_selector_all(scope, zero_dom::trim_ascii_ws(test_sel))
         .into_iter()
         .any(|n| n == node)
@@ -32,10 +42,19 @@ pub fn element_matches_test_selector(html: &str, elem_sel: &str, test_sel: &str)
 /// 无匹配返空串。沿 parent_node 链（含自身）逐层判全匹配集（含组合器）。供 `__zw_closest` 回调
 /// → shim `el.closest()`（返元素 proxy 或 null）。
 pub fn closest_matching_selector(html: &str, elem_sel: &str, test_sel: &str) -> String {
-    // M2-S196：同 `element_matches_test_selector`——字符串路径补按压态注入。
+    // M2-S196：同 `element_matches_test_selector`——字符串路径自注按压态。
     let mut doc = parse_html(html);
     sync_active_state(&mut doc);
-    let Some(start) = find_by_selector(&doc, elem_sel) else {
+    closest_matching_selector_doc(&doc, elem_sel, test_sel)
+}
+
+/// [`closest_matching_selector`] 的文档核心（刀178 拆分）——在**给定文档**上求最近
+/// 匹配祖先。`__zw_closest` 回调保持字符串路径（s82 handle 链爬升钉面依赖
+/// 「host miss → shim registry 回落」前提，视图命中改写返回 sel 即破链）——本核心
+/// 当前仅字符串包装委托消费，保留 doc 形态与 [`element_matches_test_selector_doc`]
+/// 对称。按压态注入同 [`element_matches_test_selector_doc`]。
+pub fn closest_matching_selector_doc(doc: &zero_dom::Document, elem_sel: &str, test_sel: &str) -> String {
+    let Some(start) = find_by_selector(doc, elem_sel) else {
         return String::new();
     };
     // R153（js-dom M4）：`:scope` 伪类的 closest 作用域语义——spec selectors-4 §6.4
@@ -47,7 +66,7 @@ pub fn closest_matching_selector(html: &str, elem_sel: &str, test_sel: &str) -> 
     // https://dom.spec.whatwg.org/#dom-element-closest
     let sel_raw = zero_dom::trim_ascii_ws(test_sel);
     let resolved_sel = if sel_raw.contains(":scope") {
-        match unique_selector_for_node(&doc, start) {
+        match unique_selector_for_node(doc, start) {
             Some(unique) => replace_scope_tokens(sel_raw, &unique),
             None => sel_raw.to_string(),
         }
@@ -63,7 +82,7 @@ pub fn closest_matching_selector(html: &str, elem_sel: &str, test_sel: &str) -> 
     // dialog（form-submit-dialog-shadow 跨界提交——s176 实地址化后暴露的真缺口）。
     // https://dom.spec.whatwg.org/#dom-element-closest
     // https://dom.spec.whatwg.org/#shadow-trees
-    let root = shadow_scope_root(&doc, start);
+    let root = shadow_scope_root(doc, start);
     let matched: std::collections::HashSet<NodeId> = doc
         .query_selector_all(root, zero_dom::trim_ascii_ws(&resolved_sel))
         .into_iter()
@@ -77,8 +96,8 @@ pub fn closest_matching_selector(html: &str, elem_sel: &str, test_sel: &str) -> 
         if matched.contains(&n) {
             // shadow 内容命中：全局唯一选择器被封装门拒识——回落 compound 定位
             // 选择器（[`shadow_content_entry_selector`]，同 `node_entry_json` 口径）。
-            return unique_selector_for_node(&doc, n)
-                .or_else(|| shadow_content_entry_selector(&doc, n))
+            return unique_selector_for_node(doc, n)
+                .or_else(|| shadow_content_entry_selector(doc, n))
                 .unwrap_or_default();
         }
         cur = doc.parent_node(n);

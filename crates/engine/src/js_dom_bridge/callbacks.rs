@@ -32,6 +32,14 @@ thread_local! {
     /// 注册地址复用时会服务 stale 视图）。
     static VIEW_DOC_CACHE:
         RefCell<Option<(ViewDocKey, zero_dom::Document)>> = const { RefCell::new(None) };
+
+    /// 刀178：attr_fresh 模式（[`with_query_view_doc_attr_fresh`]——qSA/matches 查询
+    /// 通道，重放集含属性级 SetAttr/RemoveAttr）的**独立**缓存槽。键不含模式字段，
+    /// 与 [`VIEW_DOC_CACHE`] 共槽会让 attr_fresh 构建的视图（属性已重放）经 O(1)
+    /// 命中臂供给原模式通道（attr map/MO/oldvalue 捕获等 live 臂语义依赖方）——
+    /// 属性重放泄漏即 p116/r45 形回归；分槽后命中/链增量/stale 判定天然模式内闭合。
+    static VIEW_DOC_CACHE_FRESH:
+        RefCell<Option<(ViewDocKey, zero_dom::Document)>> = const { RefCell::new(None) };
 }
 
 /// T13 S4：清空当前线程的查询视图文档缓存槽（文档代际复位收口调用）。
@@ -40,6 +48,9 @@ thread_local! {
 /// 下次同键查询前；导航复位时显式置空提前释放（单槽 cache 语义不变，下次查询重建）。
 pub fn clear_view_doc_cache() {
     VIEW_DOC_CACHE.with(|slot| {
+        *slot.borrow_mut() = None;
+    });
+    VIEW_DOC_CACHE_FRESH.with(|slot| {
         *slot.borrow_mut() = None;
     });
 }
@@ -77,9 +88,17 @@ struct ViewDocKey {
 /// - 属性级（SetAttr/RemoveAttr/SetStyle/SetFormValue/SetAttrOnHandle…）**不应用**——
 ///   属性读取经 latest-wins 队列（`__zw_has_attr_lw`/`__zw_get_attr_lw`）已覆盖，且
 ///   部分既有测试断言「查询反映 pending 前」语义（R3190 `[data-x]` 存在性选择器）；
+///   刀178 勘定：attr map wire（`__zw_get_attr_map_lw` elem 解析）、MO attributeOldValue
+///   写前捕获（`__zw_get_attr_lw('#old')` 按调用侧 sel 解析）、attributes 集合 NS
+///   registry 合并、checked/label 转发激活读链均依赖 **live 臂特有逻辑**，属性重放
+///   进本模式即 p116/r45/r155/r116 形回归——这些通道恒走本函数（原模式）；
 /// - handle 链（CreateElement/AppendChild/SetAttrOnHandle…）**不应用**——pending 元素
 ///   由 shim 侧本地 registry 回落（R51c：querySelector('#fresh') === el 须同一 proxy
-///   身份——host 命中会包成 sel-based proxy 破坏 `===`）。
+///   身份——host 命中会包成 sel-based proxy 破坏 `===`）；id/name 属性变更同理
+///   （见 [`with_query_view_doc_attr_fresh`]）；
+/// - Remove/SetInnerHtml/SetOuterHtml 不应用（R3029/R47：被移除/替换子树元素的
+///   proxy 读须回落快照；remove 后 querySelector 仍命中钉面；IAH 的重置窗/基座
+///   去重筛减见下方 `structural` 构建处）。
 ///
 /// R-baidu3 文档直读形态：在缓存条目维护的**已应用视图文档**上执行查询闭包
 /// `f`（消字符串视图的 serialize + re-parse 往返）。`live_ok` = 队列无 pending
@@ -91,6 +110,41 @@ struct ViewDocKey {
 pub(crate) fn with_query_view_doc<R>(
     html: &Arc<std::sync::Mutex<String>>,
     mutations: &Arc<std::sync::Mutex<Vec<DomMutation>>>,
+    f: impl FnOnce(&zero_dom::Document, bool) -> R,
+) -> R {
+    with_query_view_doc_mode(html, mutations, false, f)
+}
+
+/// 刀178 attr_fresh 查询模式——`with_query_view_doc` 的属性级重放变体，**仅供选择器
+/// 匹配通道**（`__zw_query_all`/`__zw_matches`；`__zw_closest`/`__zw_query_match` 因
+/// s81 补偿链与 handle 链身份钉面保持原模式）。差异两点：
+///
+/// - `live_ok` 追加属性级门（pending 尾含 SetAttr/RemoveAttr 即落视图）——live doc
+///   不含未 drain 属性态，伪类（:disabled/:checked 等）与属性选择器匹配面同样陈旧
+///   （disabled.html 动态六案实证；latest-wins 读通道只覆盖属性**读取**，不覆盖
+///   选择器**匹配**）；
+/// - 重放集扩入 SetAttr/RemoveAttr，但**排除身份属性 id/name**——身份属性变更有
+///   shim 侧补偿链权威（s81 `_zwSelIdConstraint` 拉真/R125 gEBI 表/named access
+///   取值算法，前提 = host 对改名后寻址 miss 而回落 live 语义）；视图若含改名，
+///   host 命中包成 sel-based proxy 即破 `===` 身份（englib s81/P26/paren-depth/r5279
+///   四簇实证）。value 属性（disabled/checked/required/readonly/class/data-*）无此
+///   前提，重放安全。
+///
+/// 缓存走 [`VIEW_DOC_CACHE_FRESH`] 独立槽（模式隔离，见该槽注）。
+pub(crate) fn with_query_view_doc_attr_fresh<R>(
+    html: &Arc<std::sync::Mutex<String>>,
+    mutations: &Arc<std::sync::Mutex<Vec<DomMutation>>>,
+    f: impl FnOnce(&zero_dom::Document, bool) -> R,
+) -> R {
+    with_query_view_doc_mode(html, mutations, true, f)
+}
+
+/// [`with_query_view_doc`]/[`with_query_view_doc_attr_fresh`] 共享主体；`attr_fresh`
+/// 切换 live_ok 谓词、重放集与缓存槽（差异面见两包装 doc）。
+fn with_query_view_doc_mode<R>(
+    html: &Arc<std::sync::Mutex<String>>,
+    mutations: &Arc<std::sync::Mutex<Vec<DomMutation>>>,
+    attr_fresh: bool,
     f: impl FnOnce(&zero_dom::Document, bool) -> R,
 ) -> R {
     // uievents-compat 尾簇 13：视图基座**钉定**在首见时点 html（按 drain_gen 代际——
@@ -109,6 +163,9 @@ pub(crate) fn with_query_view_doc<R>(
     // R57 字符串路径的 structural.is_empty()/base_live 传播逐点一致（结构性插入一旦
     // 入队即 false；全空即 true）。true 且 live doc 已发布 → 闭包直读 live（js-dom
     // M1 L2 R102，[`with_query_doc_live_aware`] 同语义），视图文档根本不用建。
+    // 刀178 attr_fresh 模式：属性级 op（SetAttr/RemoveAttr）同判 false——live doc
+    // 不含未 drain 属性态（伪类/属性选择器匹配面同样陈旧），落视图路径经属性重放
+    // 取现值。原模式只看 structural（属性级 op 不触发视图——live 臂逻辑依赖方语义不变）。
     let live_ok = {
         let mut_guard = mutations.lock().unwrap_or_else(|e| e.into_inner());
         // R342 返修（PR #77 双审查 D1）：count（:84 锁外读）与本锁之间队列可能被
@@ -124,7 +181,11 @@ pub(crate) fn with_query_view_doc<R>(
             // ShadowRoot 域每测试 setHTMLUnsafe 落视图路径的实测斜率载体，
             // Q1 队列加速 11× 互证）。增量扫描状态语义逐位一致（同区间同谓词）。
             let drain_gen = MUT_DRAIN_GEN.load(std::sync::atomic::Ordering::Relaxed);
-            tail_iah_pending(mutations, &mut_guard, drain_gen, applied, count)
+            if attr_fresh {
+                tail_attr_pending(mutations, &mut_guard, drain_gen, applied, count)
+            } else {
+                tail_iah_pending(mutations, &mut_guard, drain_gen, applied, count)
+            }
         }
     };
     // FnOnce 单次调用：live 命中即消费；miss 时经 Option 还回落。
@@ -162,7 +223,13 @@ pub(crate) fn with_query_view_doc<R>(
     // 文档的不变式）。Arc::ptr_eq 对着条目持有的克隆比较——旧 epoch 的条目活着
     // 时地址不可能被新 Arc 复用（ABA 免疫）。借用跨 `f`：同 [`with_query_doc`]
     // 的 thread_local 约束面（`f` 纯文档遍历，不得再入查询回调）。
-    VIEW_DOC_CACHE.with(|slot| {
+    // 刀178：双模式分槽（[`VIEW_DOC_CACHE_FRESH`] 注——键无模式字段，共槽即泄漏）。
+    let cache_slot = if attr_fresh {
+        &VIEW_DOC_CACHE_FRESH
+    } else {
+        &VIEW_DOC_CACHE
+    };
+    cache_slot.with(|slot| {
         let mut cache_guard = slot.borrow_mut();
         let hit = cache_guard.as_ref().is_some_and(|(key, _)| {
             Arc::ptr_eq(&key.dom_arc, html)
@@ -286,8 +353,8 @@ pub(crate) fn with_query_view_doc<R>(
             // R342：count（本函数入口锁外读）与本锁之间队列可能被清（脚本执行前
             // 归账 clear——`clear_mutations_fresh` 补 bump 后窗已收窄到纳秒级交错，
             // 但防御不可省：未来任何旁路 bump 的清零点都复发）。len < count 即
-            // 「只增长」前提破——空集降级（doc 分支已选 parse/基座，structural
-            // 本就只取 InsertAdjacentHtml 子集，latest-wins 属性面兜底），不越界。
+            // 「只增长」前提破——空集降级（doc 分支已选 parse/基座，重放集本就只取
+            // InsertAdjacentHtml＋属性级子集），不越界。
             if mut_guard.len() < count {
                 Vec::new()
             } else {
@@ -308,12 +375,28 @@ pub(crate) fn with_query_view_doc<R>(
                         _ => None,
                     })
                     .collect();
+                // 刀178（attr_fresh 模式 only）：重放集扩入属性级 SetAttr/RemoveAttr
+                //（按队列序与 IAH 交织——分批会丢改名后结构插入的选择器解析，R45 批内
+                // 追链按队列序重放即天然生效）。spec 查询须反映现行 DOM：伪类
+                //（:disabled/:checked 等）与属性选择器匹配读视图 doc 属性态，
+                // latest-wins 读通道（`__zw_has_attr_lw`）不覆盖匹配面（disabled.html
+                // 动态六案实证；https://dom.spec.whatwg.org/#dom-parentnode-queryselector）。
+                // 身份属性 id/name 排除：其变更有 shim 侧补偿链权威（s81 拉真/R125
+                // gEBI 表/named access 取值算法，前提 = host miss 回落 live 语义）；
+                // 视图含改名 → host 命中包成 sel-based proxy 破 `===` 身份（englib
+                // s81/P26/paren-depth/r5279 四簇实证）。名字按入队小写契约，ASCII
+                // 大小写不敏感兜底（setAttribute('ID') 引擎层已小写，防御非契约）。
                 let kept: Vec<usize> = mut_guard[replay_start..count]
                     .iter()
                     .enumerate()
                     .filter(|(i, m)| match m {
                         DomMutation::InsertAdjacentHtml { selector, .. } => {
                             last_reset.get(selector.as_str()).is_none_or(|&r| r < *i)
+                        }
+                        // 属性级 op 不受 SIH 重置窗筛减（属性作用在容器元素自身，子树
+                        // 重置不影响其属性态）；下臂基座去重筛亦仅作用于 IAH。
+                        DomMutation::SetAttr { name, .. } | DomMutation::RemoveAttr { name, .. } => {
+                            attr_fresh && !name.eq_ignore_ascii_case("id") && !name.eq_ignore_ascii_case("name")
                         }
                         _ => false,
                     })
@@ -350,7 +433,9 @@ pub(crate) fn with_query_view_doc<R>(
         if !structural.is_empty() {
             // apply 失败回落：增量步保留旧基座（缺新增插入——字符串路径
             // `unwrap_or(base)` 同型；全量步回落未应用 parse——`unwrap_or_else(|_| snap)`
-            // 同型）。当前元素属性由 `__zw_has_attr_lw` latest-wins 兜底。
+            // 同型）。属性级重放（刀178，attr_fresh 模式）经 `apply_dom_mutations`
+            // lenient 臂——失配 selector warn+跳过；属性读通道 `__zw_has_attr_lw`
+            // latest-wins 语义不变。
             let _ = apply_dom_mutations(&mut doc, &structural);
         }
         // M2-S196：视图产物（解析基座 + 结构重放）不含运行时事件态——落缓存与
@@ -395,21 +480,72 @@ pub(crate) fn with_query_view_doc<R>(
     })
 }
 
-// Batch 3 楔死收口：`with_query_view_doc` live_ok 判定的增量扫描状态——
-// `(mut_arc, drain_gen, lo, hi, iah)`，`iah` = 队列 `[lo..hi)` 内
-// `InsertAdjacentHtml` 出现次数。同 drain 代内队列只增不减 ⇒ `hi` 只增（右侧增量
-// 扫新段）；applied 游标只在脚本间推进（[`MUT_APPLIED_CURSOR`] 注）⇒ `lo` 左侧
-// 剔除每代摊销 O(1)；队列换代（Arc 身份或 drain_gen 变、或区间失配）整体重建。
+// Batch 3 楔死收口：`with_query_view_doc_mode` live_ok 判定的增量扫描状态——
+// `(mut_arc, drain_gen, lo, hi, iah, attrs)`，`iah`/`attrs` = 队列 `[lo..hi)` 内
+// `InsertAdjacentHtml` / 属性级 op（`SetAttr`/`RemoveAttr`）出现次数。同 drain 代内
+// 队列只增不减 ⇒ `hi` 只增（右侧增量扫新段）；applied 游标只在脚本间推进
+//（[`MUT_APPLIED_CURSOR`] 注）⇒ `lo` 左侧剔除每代摊销 O(1)；队列换代（Arc 身份或
+// drain_gen 变、或区间失配）整体重建。刀178：双谓词（[`tail_iah_pending`] 原模式
+// 只看 `iah`／[`tail_attr_pending`] attr_fresh 看双计数）**共享同一增量状态**——
+// 计数维护与谓词取值解耦，两模式交替调用零 thrash（按谓词分槽会让每次切换整体
+// 重建 O(N)）。
 thread_local! {
     static TAIL_IAH_SCAN:
-        RefCell<Option<(Arc<std::sync::Mutex<Vec<DomMutation>>>, usize, usize, usize, usize)>> =
+        RefCell<Option<(Arc<std::sync::Mutex<Vec<DomMutation>>>, usize, usize, usize, usize, usize)>> =
         const { RefCell::new(None) };
 }
 
-/// live_ok 谓词：pending 尾 `[applied..count)` 是否无 `InsertAdjacentHtml`。
-/// 调用方须已持有队列锁（`guard` 为其切片视图）；语义与逐次
-/// `guard[applied..count].iter().any(InsertAdjacentHtml)` 逐位一致，仅扫描量降为
-/// 每代摊销 O(新增段)。
+/// live_ok 谓词的共享增量计数底座：维护并返回 `(iah, attrs)`——队列 pending 尾
+/// `[applied..count)` 内 `InsertAdjacentHtml` / 属性级 op（`SetAttr`/`RemoveAttr`）
+/// 出现次数。调用方须已持有队列锁（`guard` 为其切片视图）。
+fn tail_scan_counts(
+    mutations: &Arc<std::sync::Mutex<Vec<DomMutation>>>,
+    guard: &[DomMutation],
+    drain_gen: usize,
+    applied: usize,
+    count: usize,
+) -> (usize, usize) {
+    TAIL_IAH_SCAN.with(|slot| {
+        let mut st = slot.borrow_mut();
+        let valid = st.as_ref().is_some_and(|(arc, dgen, lo, hi, ..)| {
+            Arc::ptr_eq(arc, mutations) && *dgen == drain_gen && *lo <= applied && *hi <= guard.len()
+        });
+        if !valid {
+            *st = Some((Arc::clone(mutations), drain_gen, applied, applied, 0, 0));
+        }
+        let (_, _, lo, hi, iah, attrs) = st.as_mut().expect("tracker set above");
+        // 左侧：applied 推进——剔除 `[lo..applied)` 段计数（一次性补扫，摊销 O(1)）。
+        if applied > *lo {
+            for m in &guard[*lo..applied] {
+                match m {
+                    DomMutation::InsertAdjacentHtml { .. } => *iah = iah.saturating_sub(1),
+                    DomMutation::SetAttr { .. } | DomMutation::RemoveAttr { .. } => {
+                        *attrs = attrs.saturating_sub(1);
+                    }
+                    _ => {}
+                }
+            }
+            *lo = applied;
+        }
+        // 右侧：队列增长——增量并入新段。
+        if count > *hi {
+            for m in &guard[*hi..count] {
+                match m {
+                    DomMutation::InsertAdjacentHtml { .. } => *iah += 1,
+                    DomMutation::SetAttr { .. } | DomMutation::RemoveAttr { .. } => *attrs += 1,
+                    _ => {}
+                }
+            }
+            *hi = count;
+        }
+        (*iah, *attrs)
+    })
+}
+
+/// live_ok 谓词（原模式）：pending 尾 `[applied..count)` 无 `InsertAdjacentHtml`。
+/// 调用方须已持有队列锁；语义与逐次 any 扫描逐位一致，仅扫描量降为每代摊销
+/// O(新增段)。属性级 op 不入本谓词——live 臂逻辑依赖方（attr map wire/MO
+/// oldvalue 捕获/attributes NS 合并）语义不变。
 fn tail_iah_pending(
     mutations: &Arc<std::sync::Mutex<Vec<DomMutation>>>,
     guard: &[DomMutation],
@@ -417,35 +553,22 @@ fn tail_iah_pending(
     applied: usize,
     count: usize,
 ) -> bool {
-    TAIL_IAH_SCAN.with(|slot| {
-        let mut st = slot.borrow_mut();
-        let valid = st.as_ref().is_some_and(|(arc, dgen, lo, hi, _)| {
-            Arc::ptr_eq(arc, mutations) && *dgen == drain_gen && *lo <= applied && *hi <= guard.len()
-        });
-        if !valid {
-            *st = Some((Arc::clone(mutations), drain_gen, applied, applied, 0));
-        }
-        let (_, _, lo, hi, iah) = st.as_mut().expect("tracker set above");
-        // 左侧：applied 推进——剔除 `[lo..applied)` 段计数（一次性补扫，摊销 O(1)）。
-        if applied > *lo {
-            let drop = guard[*lo..applied]
-                .iter()
-                .filter(|m| matches!(**m, DomMutation::InsertAdjacentHtml { .. }))
-                .count();
-            *iah -= drop.min(*iah);
-            *lo = applied;
-        }
-        // 右侧：队列增长——增量并入新段。
-        if count > *hi {
-            let add = guard[*hi..count]
-                .iter()
-                .filter(|m| matches!(**m, DomMutation::InsertAdjacentHtml { .. }))
-                .count();
-            *iah += add;
-            *hi = count;
-        }
-        *iah == 0
-    })
+    tail_scan_counts(mutations, guard, drain_gen, applied, count).0 == 0
+}
+
+/// live_ok 谓词（刀178 attr_fresh）：pending 尾无 `InsertAdjacentHtml` **且**无属性级
+/// op（`SetAttr`/`RemoveAttr`）——live doc 不含未 drain 属性态，伪类/属性选择器匹配
+/// 须落视图路径经属性重放取现值（disabled.html 动态六案实证）。调用方须已持有
+/// 队列锁。
+fn tail_attr_pending(
+    mutations: &Arc<std::sync::Mutex<Vec<DomMutation>>>,
+    guard: &[DomMutation],
+    drain_gen: usize,
+    applied: usize,
+    count: usize,
+) -> bool {
+    let (iah, attrs) = tail_scan_counts(mutations, guard, drain_gen, applied, count);
+    iah == 0 && attrs == 0
 }
 
 // 刀121（wptfyi-dom s10k141 翻转窗，2026-12-02）：SIH pending 存在性判定的增量
@@ -459,8 +582,8 @@ thread_local! {
 }
 
 /// 刀121 stale 过滤门谓词：pending 尾 `[applied..count)` 存在 `SetInnerHtml`。
-/// 扫描结构与摊销语义同 [`tail_iah_pending`]（同区间同谓词，仅换谓词与返回方向）；
-/// 调用方须已持有队列锁。
+/// 扫描结构与摊销语义同 [`tail_iah_pending`]（同区间同谓词，仅换谓词与返回方向；
+/// 增量底座独立成槽，与 [`tail_scan_counts`] 计数器互不共享）；调用方须已持有队列锁。
 fn tail_sih_present(
     mutations: &Arc<std::sync::Mutex<Vec<DomMutation>>>,
     guard: &[DomMutation],
@@ -1123,7 +1246,11 @@ pub fn register_dom_callbacks(
         "__zw_query_all",
         Box::new(move |args| {
             let sel = args.first().map(String::from).unwrap_or_default();
-            with_query_view_doc(&html, &m, |doc, served_stale| {
+            // 刀178：attr_fresh 查询模式——qSA 是伪类/属性选择器匹配面的主通道
+            //（disabled.html 动态六案实证），属性级 pending 重放取现值；id/name
+            // 排除保 s81 补偿链身份（见 [`with_query_view_doc_attr_fresh`]）。
+            // E2-二分临时：回原模式验证 s46。
+            with_query_view_doc_attr_fresh(&html, &m, |doc, served_stale| {
                 let ctx = uniq_sel_ctx(&html, &m, doc, served_stale);
                 query_all_selector_list_doc_cached(doc, ctx, &sel)
             })
@@ -2094,18 +2221,28 @@ pub fn register_dom_callbacks(
 
     // `element.matches(selector)` / `element.closest(selector)`——元素查询 API（直接消费选择器引擎，
     // 含组合器）。elem_sel = 元素唯一选择器（proxy 持有），test_sel = 待测选择器。
+    // 刀178：matches 改接 attr_fresh 视图路径（同 `__zw_query_all`）——原字符串路径
+    // 对同 turn 属性写恒陈旧（伪类 :checked/:required 等无 JS 特判补偿臂——
+    // s212/:focus/:modal/:defined/R4200 臂已补偿的面经本臂前各臂先行，不受影响）；
+    // qSA(':checked') length=1 而 matches(':checked') false 的双通道分歧（探针
+    // zz-diag-k178 d2/d3 实证）即本臂陈旧所致。id/name 重放排除保身份（见
+    // [`with_query_view_doc_attr_fresh`]）。closest 保持字符串路径——s82 handle 链
+    // 爬升钉面依赖「host miss → shim registry 回落」前提，视图命中改写返回 sel
+    // 即破链（englib handle_element_closest_s82 实证），且无已知匹配面收益。
     let html = Arc::clone(dom_html);
+    let m = Arc::clone(mutations);
     sandbox.register_callback(
         "__zw_matches",
         Box::new(move |args| {
             let elem_sel = args.first().map(String::from).unwrap_or_default();
             let test_sel = args.get(1).map(String::from).unwrap_or_default();
-            let snap = html.lock().unwrap_or_else(|e| e.into_inner());
-            if element_matches_test_selector(&snap, &elem_sel, &test_sel) {
-                "1".into()
-            } else {
-                "0".into()
-            }
+            with_query_view_doc_attr_fresh(&html, &m, |doc, _| {
+                if element_matches_test_selector_doc(doc, &elem_sel, &test_sel) {
+                    "1".into()
+                } else {
+                    "0".into()
+                }
+            })
         }),
     );
 

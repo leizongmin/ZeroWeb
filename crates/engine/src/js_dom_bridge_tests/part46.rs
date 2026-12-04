@@ -230,6 +230,13 @@ fn qsa_pending_tag_dedup_identity_s46() {
         let mut guard = mutations.lock().unwrap_or_else(|e| e.into_inner());
         guard.drain(..).collect()
     };
+    // drain ⇒ bump 不变式（[`MUT_DRAIN_GEN`] 注）：手工 drain 同为 drain 站点——
+    // 缺 bump 时视图缓存键 (ptr, count, drain_gen, view_gen) 在「drain 后 count 回
+    // 同值 + dom_html 就地改写」下精确命中 pre-drain 条目（刀178 attr_fresh 槽实证：
+    // shim 初始化期 matches 查询在 qSA 前缓存 count=0 空基座视图，raw qSA 命中陈旧
+    // 空视图返 ""）。真实 drain 站点（js_worker/user_actions/apply_recorded_mutations）
+    // 均配对 bump；测试侧手工 drain 对齐同契约。
+    crate::js_dom_bridge::callbacks::bump_mut_drain_gen();
     assert!(!batch1.is_empty(), "批 N 必须产出 mutation 记录（createElement/append）");
     crate::js_dom_bridge::callbacks::append_mutation_history(&batch1);
     let mut persistent: std::collections::HashMap<String, String> = std::collections::HashMap::new();
