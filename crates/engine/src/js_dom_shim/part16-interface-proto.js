@@ -1723,8 +1723,15 @@
         writable: true, enumerable: true, configurable: true,
       });
     }
+    // k189（wptfyi-dom 2026-12-05）：每份 accessor 属性拷贝须有独立内建函数对象
+    //（attributes-accessors-unique-function-objects 全窗口审计面）——借来的
+    // Set.size 原生 getter 包独立包装函数再挂 own（借法语义不变：receiver 持
+    // [[SetData]] 内部槽），name 保形 'get size'（WebIDL getter 命名）。
+    var _k117CSSizeGet = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get;
+    var _k117CSSizeFn = function () { return _k117CSSizeGet.call(this); };
+    Object.defineProperty(_k117CSSizeFn, 'name', { value: 'get size', configurable: true });
     Object.defineProperty(_k117CSProto, 'size', {
-      get: Object.getOwnPropertyDescriptor(Set.prototype, 'size').get,
+      get: _k117CSSizeFn,
       enumerable: true, configurable: true,
     });
     Object.defineProperty(_k117CSProto, Symbol.iterator, {

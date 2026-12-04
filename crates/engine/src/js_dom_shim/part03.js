@@ -1812,10 +1812,18 @@
   // 回归钉实证：enumerable:true 曾把 scrollTop/scrollLeft 混入元素 expando 键）。
   // gOPD 描述符不受 enumerable 影响（polyfill 解引用面只要 {get,set} 存在）。
   try {
+    // k189（wptfyi-dom 2026-12-05）：每份 accessor 属性拷贝须有独立内建函数对象
+    //（WebIDL https://webidl.spec.whatwg.org/#idl-attributes；attributes-accessors-
+    // unique-function-objects 全窗口审计面）——scrollTop/scrollLeft 四向各立函数，
+    // 行为保持委托共享实现不变。
+    var _zwScrlTopGet = function () { return _zwScrlAccGet.call(this); };
+    var _zwScrlTopSet = function (v) { return _zwScrlAccSet.call(this, v); };
+    var _zwScrlLeftGet = function () { return _zwScrlAccGet.call(this); };
+    var _zwScrlLeftSet = function (v) { return _zwScrlAccSet.call(this, v); };
     Object.defineProperty(globalThis.Element.prototype, 'scrollTop',
-      { get: _zwScrlAccGet, set: _zwScrlAccSet, enumerable: false, configurable: true });
+      { get: _zwScrlTopGet, set: _zwScrlTopSet, enumerable: false, configurable: true });
     Object.defineProperty(globalThis.Element.prototype, 'scrollLeft',
-      { get: _zwScrlAccGet, set: _zwScrlAccSet, enumerable: false, configurable: true });
+      { get: _zwScrlLeftGet, set: _zwScrlLeftSet, enumerable: false, configurable: true });
   } catch (_eScrlAccDef) {}
   // R3019：DOM 接口构造器占位——库（DOMPurify 等）常做 `x instanceof HTMLFormElement` /
   // `el.attributes instanceof NamedNodeMap` / `node.content instanceof DocumentFragment` 校验。

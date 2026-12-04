@@ -683,3 +683,6 @@ include!("js_dom_bridge_tests/part235_k187_global_immutable_proto_pins.rs");
 // 原型装配（Image/Audio/Option 子类面）＋MessageEventInit.ports @@iterator 序列
 // 转换常驻钉（面注释见文件头）。
 include!("js_dom_bridge_tests/part236_k188_legacy_factory_and_seq_pins.rs");
+// 刀189（wptfyi-dom，2026-12-05）：attributes accessors 唯一函数对象——
+// 全窗口接口原型 accessor get/set 身份普查常驻钉（面注释见文件头）。
+include!("js_dom_bridge_tests/part237_k189_accessor_unique_pins.rs");
