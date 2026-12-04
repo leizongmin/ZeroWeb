@@ -898,12 +898,20 @@ pub(crate) fn shrink_vertical_blocks_to_content(
 /// （内容更宽或显式宽度时为 no-op）。与 R129 float-shrink / R138 table-shrink 同谱系，
 /// 但作用对象是 inline-block——其子元素已是正确尺寸（如显式 width 的 block），
 /// 故仅收缩盒尺寸本身，不重排子元素。
+/// R5467 缺陷 2⁹ kill-switch（默认开）：`ZW_ORTHO_MIXED_ASSEMBLY=0` 回退 junk 深度
+/// 现状（正交反向域原子子容器列断深度/行内 extent 写回均不生效）。
+fn orthog_mixed_assembly_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("ZW_ORTHO_MIXED_ASSEMBLY").as_deref() != Ok("0"))
+}
+
 pub(crate) fn shrink_inline_blocks_to_content(
     box_node: &mut LayoutBox,
     doc: &zero_dom::Document,
     styles: &HashMap<NodeId, ComputedStyle>,
     inline_fonts: crate::inline_finalization::InlineFontContext<'_>,
     parent_wm: &WritingModeValue,
+    parent_avail_y: Option<f32>,
 ) {
     let own_horizontal = matches!(box_node.writing_mode, WritingModeValue::HorizontalTb);
     if !own_horizontal
@@ -1148,8 +1156,26 @@ pub(crate) fn shrink_inline_blocks_to_content(
             let depth = match &cs.height {
                 zero_css_parser::values::LengthValue::Px(v) if v.is_finite() && *v > 0.0 => Some(*v as f32),
                 _ if has_atomic_child => {
-                    let fallback = box_node.height - frame_h;
-                    (fallback > 0.5).then_some(fallback)
+                    // R5467 缺陷 2⁹（css-writing-modes-3 §7.3 orthogonal sizing）：正交反向域
+                    //（父 htb）auto 行内尺寸（CSS height Auto）原子子容器的列断深度 =
+                    // plain-block CB 链提供的行内可用空间（indefinite 链 → ICB 行内尺寸），
+                    // 非自身 taffy 块向堆叠伪迹（taffy 对含原子子容器给 max 子高 junk——
+                    // span-img 探针 p ch=70/80：ib 70 恰满列，img 100>70 被断到第二列 →
+                    // Σ列宽 80 自洽化，oracle 单列 50×100）。
+                    // viv（父亦 vertical）维持 junk 回落（R5459 fill 后 content_height 近真值
+                    // 惯例不变）；flex/grid/abspos CB（parent_avail_y=None）同回落。
+                    if orthog_mixed_assembly_enabled()
+                        && !box_node.is_absolute
+                        && matches!(parent_wm, WritingModeValue::HorizontalTb)
+                        && let Some(avail) = parent_avail_y
+                        && avail.is_finite()
+                        && avail > 0.5
+                    {
+                        Some(avail)
+                    } else {
+                        let fallback = box_node.height - frame_h;
+                        (fallback > 0.5).then_some(fallback)
+                    }
                 }
                 _ => None,
             };
@@ -1194,6 +1220,43 @@ pub(crate) fn shrink_inline_blocks_to_content(
                     if (border_box - box_node.width).abs() > 0.5 {
                         box_node.width = border_box;
                         box_node.content_width = block_extent;
+                    }
+                    // R5467 缺陷 2⁹：行内 extent 写回——auto 行内尺寸（CSS height Auto）
+                    // 容器物理高 = 装配行延伸（max frag y+h），替代 taffy 堆叠伪迹；下游
+                    // adjust_inline_block_positions（R965）以 content_height 为列断深度、
+                    // content_width 为块轴锚，写回后其重排与本臂单列装配自然同形。限同一
+                    // 正交反向域（父 htb + 非 abspos）；min/max-height Px 钳制（em/rem 已
+                    // 解析落 Px）；%/关键字钳 FIXME 有驱动案再收。
+                    if orthog_mixed_assembly_enabled()
+                        && !box_node.is_absolute
+                        && matches!(parent_wm, WritingModeValue::HorizontalTb)
+                        && matches!(cs.height, zero_css_parser::values::LengthValue::Auto)
+                    {
+                        let inline_extent = col_ctx
+                            .all_fragments()
+                            .iter()
+                            .map(|f| f.y + f.height)
+                            .fold(0.0_f32, f32::max);
+                        if inline_extent.is_finite() && inline_extent > 0.5 {
+                            let (min_h, max_h) = match (&cs.min_height, &cs.max_height) {
+                                (
+                                    zero_css_parser::values::LengthValue::Px(lo),
+                                    zero_css_parser::values::LengthValue::Px(hi),
+                                ) => (*lo as f32, *hi as f32),
+                                (zero_css_parser::values::LengthValue::Px(lo), _) => (*lo as f32, f32::MAX),
+                                (_, zero_css_parser::values::LengthValue::Px(hi)) => (0.0, *hi as f32),
+                                _ => (0.0, f32::MAX),
+                            };
+                            let frame_v = box_node.border_top
+                                + box_node.border_bottom
+                                + box_node.padding_top
+                                + box_node.padding_bottom;
+                            let new_h = (inline_extent + frame_v).max(min_h).min(max_h);
+                            if (new_h - box_node.height).abs() > 0.5 {
+                                box_node.content_height = new_h - frame_v;
+                                box_node.height = new_h;
+                            }
+                        }
                     }
                 }
             }
@@ -1594,8 +1657,26 @@ pub(crate) fn shrink_inline_blocks_to_content(
     }
 
     let own_wm = box_node.writing_mode.clone();
+    // R5467 缺陷 2⁹：向子传播「plain-block CB 链行内可用空间」（物理 Y extent）。
+    // 仅 Block/ListItem 链承接（flex/grid/abspos CB 语义不同，None = 子回落 junk 深度
+    // 旧行为）；链上 Px definite 高层截断继承（R5462 同款：definite → 自身 used，
+    // indefinite → 继承上行，根 = ICB 行内尺寸）。
+    let own_style = box_node.node_id.and_then(|id| styles.get(&id));
+    let own_plain_block = own_style.is_some_and(|s| matches!(s.display, DisplayValue::Block | DisplayValue::ListItem));
+    let child_avail_y = if own_plain_block {
+        let own_definite_h = own_style.is_some_and(
+            |s| matches!(s.height, zero_css_parser::values::LengthValue::Px(v) if v.is_finite() && v > 0.0),
+        );
+        if own_definite_h {
+            Some(box_node.content_height)
+        } else {
+            parent_avail_y
+        }
+    } else {
+        None
+    };
     for child in &mut box_node.children {
-        shrink_inline_blocks_to_content(child, doc, styles, inline_fonts, &own_wm);
+        shrink_inline_blocks_to_content(child, doc, styles, inline_fonts, &own_wm, child_avail_y);
     }
 }
 

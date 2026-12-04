@@ -1498,6 +1498,9 @@ impl LayoutEngine {
             styles,
             self.inline_font_context(&font_overrides),
             &root_cb_wm,
+            // R5467 缺陷 2⁹：根的 CB = ICB（css-writing-modes-3 §7.3 orthogonal
+            // indefinite 链约束 = ICB 行内尺寸）——链上 auto 高层继承此值。
+            Some(self.viewport_height),
         );
 
         // 5.7 后处理（R109 §9.2.1.1）：split inline 的匿名块片段收缩到文本宽 +
