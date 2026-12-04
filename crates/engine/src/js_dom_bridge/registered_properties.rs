@@ -2428,29 +2428,33 @@ fn interpolate_component(comp: &SyntaxComponent, from: &str, to: &str, t: f64, f
         None => (from.trim() == to.trim() && from.trim() == comp.ident).then(|| comp.ident.clone()),
         Some(kind) => match comp.list {
             ListMarker::Single => interpolate_scalar(kind, from, to, t, font_size_px),
+            // 刀 k265b：切分改顶层感知 [`split_value_items`]（括号/串感知）——
+            // 裸 `split(',')`/`split_whitespace` 会切开 `rgb(100, 100, 100)` 项内
+            // 逗号/空白，项数虚增恒不等 → 整值离散（color#/+ plain 2+2F 根因，
+            // canonicalize 通道同助手）。
             ListMarker::Space => {
-                let f: Vec<&str> = from.split_whitespace().collect();
-                let v: Vec<&str> = to.split_whitespace().collect();
+                let f = split_value_items(from, false);
+                let v = split_value_items(to, false);
                 if f.len() != v.len() || f.is_empty() {
                     return None;
                 }
                 let out: Option<Vec<String>> = f
                     .iter()
                     .zip(v.iter())
-                    .map(|(a, b)| interpolate_scalar(kind, a, b, t, font_size_px))
+                    .map(|(a, b)| interpolate_scalar(kind, a.trim(), b.trim(), t, font_size_px))
                     .collect();
                 out.map(|v| v.join(" "))
             }
             ListMarker::Comma => {
-                let f: Vec<&str> = from.split(',').collect();
-                let v: Vec<&str> = to.split(',').collect();
+                let f = split_value_items(from, true);
+                let v = split_value_items(to, true);
                 if f.len() != v.len() || f.is_empty() {
                     return None;
                 }
                 let out: Option<Vec<String>> = f
                     .iter()
                     .zip(v.iter())
-                    .map(|(a, b)| interpolate_scalar(kind, a, b, t, font_size_px))
+                    .map(|(a, b)| interpolate_scalar(kind, a.trim(), b.trim(), t, font_size_px))
                     .collect();
                 out.map(|v| v.join(", "))
             }
@@ -2602,31 +2606,30 @@ fn interpolate_scalar(kind: TypeKind, from: &str, to: &str, t: f64, font_size_px
             }
         }
         TypeKind::LengthPercentage => {
-            let f = parse_lp(from.trim(), font_size_px)?;
-            let v = parse_lp(to.trim(), font_size_px)?;
+            // 刀 k265b：混形端点扩展——裸 token 解析失败落 [`parse_lp_mixed`]
+            //（ADD 端点预合成串 `calc(a% + bpx)` / IC 端点改写形回流本臂，
+            // web-animations-1 §5.4.4 端点预合成 × css-values-4 §8.5.6
+            // interpolation-calc 混合）。纯形对保持既有单形串化零漂移。
+            let f = parse_lp(from.trim(), font_size_px);
+            let v = parse_lp(to.trim(), font_size_px);
             match (f, v) {
-                ((a, "px"), (b, "px")) => Some(super::computed_style::format_num(lerp(a, b), "px")),
-                ((a, "%"), (b, "%")) => Some(super::computed_style::format_num(lerp(a, b), "%")),
-                // px↔% 混合 → calc(a% + bpx)（css-values-4 §8.5.6 interpolation-calc；
-                // 语料 0%→100px at .5 期望 `calc(50% + 50px)` 形）。
-                ((a, au), (b, bu)) => {
-                    let pct = lerp(if au == "%" { a } else { 0.0 }, if bu == "%" { b } else { 0.0 });
-                    let px = lerp(if au == "px" { a } else { 0.0 }, if bu == "px" { b } else { 0.0 });
-                    if px.abs() < 1e-9 {
-                        Some(super::computed_style::format_num(pct, "%"))
-                    } else if px < 0.0 {
-                        Some(format!(
-                            "calc({} - {})",
-                            super::computed_style::format_num(pct, "%"),
-                            super::computed_style::format_num(-px, "px")
-                        ))
-                    } else {
-                        Some(format!(
-                            "calc({} + {})",
-                            super::computed_style::format_num(pct, "%"),
-                            super::computed_style::format_num(px, "px")
-                        ))
-                    }
+                (Some((a, "px")), Some((b, "px"))) => Some(super::computed_style::format_num(lerp(a, b), "px")),
+                (Some((a, "%")), Some((b, "%"))) => Some(super::computed_style::format_num(lerp(a, b), "%")),
+                // px↔% 混合 / calc 混形端点 → 分量 lerp → calc(a% + bpx)
+                //（css-values-4 §8.5.6 interpolation-calc；语料 0%→100px at .5
+                // 期望 `calc(50% + 50px)` 形，串化与加法臂同 [`render_lp_mixed`]）。
+                _ => {
+                    let rep = |s: &str| -> Option<(f64, f64)> {
+                        match parse_lp(s, font_size_px) {
+                            Some((v, "%")) => Some((v, 0.0)),
+                            Some((v, _)) => Some((0.0, v)),
+                            // parse_lp_mixed 返回 (px, pct)——此处统一 (pct, px) 序。
+                            None => parse_lp_mixed(s, font_size_px).map(|(px, pct)| (pct, px)),
+                        }
+                    };
+                    let (fp, fx) = rep(from.trim())?;
+                    let (tp, tx) = rep(to.trim())?;
+                    Some(render_lp_mixed(lerp(fp, tp), lerp(fx, tx)))
                 }
             }
         }
@@ -2670,6 +2673,454 @@ fn color_channels(s: &str) -> Option<(f64, f64, f64, f64)> {
     let cv = zero_css_parser::values::parse_color(s.trim())?;
     let c = crate::paint::color_value_to_render(&cv);
     Some((c.r as f64, c.g as f64, c.b as f64, c.a as f64))
+}
+
+// ── 刀 k265b（wptfyi-css，2026-12-04）：registered custom property 加法域 ──
+// css-properties-values-api-1 §animation + web-animations-1 §5.4.4 addition /
+// web-animations-2 §3.4 iteration composite——注册 syntax 分型加法（animation.rs
+// ANIMCOMP 域门 `--` 准入后由 [`crate::animation::compose_animation_value`]
+// `--` 臂与 tick IC 变体消费）。
+// <https://drafts.css-houdini.org/css-properties-values-api-1/#animation-of-custom-properties>
+// <https://drafts.csswg.org/web-animations-1/#combining-values>
+
+/// registered custom property 加法（composite add/accumulate 端点预合成）：
+/// 标量同单位数值加；LP 分量加（px/% 各自相加，混形 serialize `calc(a% + bpx)`
+/// 与插值臂串化同形，可回流 [`parse_lp_mixed`]）；Color 逐通道加并终值钳
+/// [0,255]；transform-list = 列表拼接（tl-single ADD 期望 `translateX(100px)
+/// translateX(250px)` 锚定 concat）；transform-function 同名单函数参数加
+///（scale 恒等中心 a+b−1）。列表（`+`/`#`）逐项加，项数不等 → None（长度不等
+/// 离散语义保持）。任一型不可加（string/ident/url/image、matrix/3D 函数、组合
+/// 文法无可加分量、未注册）→ None，调用方回落动画值原样（replace 等效退化）。
+pub(crate) fn add_values(name: &str, a: &str, b: &str) -> Option<String> {
+    let (syntax, _) = registration_of(name)?;
+    add_by_syntax(&syntax, a.trim(), b.trim(), false)
+}
+
+/// iterationComposite accumulate 组合（web-animations-2 §3.4 iteration 累加）：
+/// 与 [`add_values`] 同型，唯 transform-list 组合语义为**同名函数逐参加**
+///（scale a+b−1——tl-multi IC 期望 `scale(9.5)` = lerp(3⊕7, 4⊕7, .5) 锚定）
+/// 而非列表拼接。
+pub(crate) fn accumulate_values(name: &str, a: &str, b: &str) -> Option<String> {
+    let (syntax, _) = registration_of(name)?;
+    add_by_syntax(&syntax, a.trim(), b.trim(), true)
+}
+
+/// 按注册文法分型加法（组合文法取首个两侧可加分量，[`interpolate_syntax`] 同法）。
+fn add_by_syntax(syntax: &SyntaxDescriptor, a: &str, b: &str, acc: bool) -> Option<String> {
+    match syntax {
+        SyntaxDescriptor::Universal | SyntaxDescriptor::Normal => None,
+        SyntaxDescriptor::Combined(components) => components.iter().find_map(|comp| add_by_component(comp, a, b, acc)),
+    }
+}
+
+/// 单分量加法（列表 marker 逐项，项数不等 → None）。
+fn add_by_component(comp: &SyntaxComponent, a: &str, b: &str, acc: bool) -> Option<String> {
+    let kind = comp.kind?;
+    match comp.list {
+        ListMarker::Single => add_scalar(kind, a, b, acc),
+        ListMarker::Space => {
+            let f = split_value_items(a, false);
+            let v = split_value_items(b, false);
+            if f.len() != v.len() || f.is_empty() {
+                return None;
+            }
+            let out: Option<Vec<String>> = f
+                .iter()
+                .zip(v.iter())
+                .map(|(x, y)| add_scalar(kind, x.trim(), y.trim(), acc))
+                .collect();
+            out.map(|v| v.join(" "))
+        }
+        ListMarker::Comma => {
+            let f = split_value_items(a, true);
+            let v = split_value_items(b, true);
+            if f.len() != v.len() || f.is_empty() {
+                return None;
+            }
+            let out: Option<Vec<String>> = f
+                .iter()
+                .zip(v.iter())
+                .map(|(x, y)| add_scalar(kind, x.trim(), y.trim(), acc))
+                .collect();
+            out.map(|v| v.join(", "))
+        }
+    }
+}
+
+/// 标量分型加法。`acc` 仅区分 transform-list 组合语义（拼接 vs 同名逐参加）。
+fn add_scalar(kind: TypeKind, a: &str, b: &str, acc: bool) -> Option<String> {
+    let fmt = super::computed_style::format_num;
+    match kind {
+        TypeKind::Angle => Some(fmt(parse_angle(a)? + parse_angle(b)?, "deg")),
+        TypeKind::Time => Some(fmt(parse_time(a)? + parse_time(b)?, "s")),
+        TypeKind::Resolution => Some(fmt(parse_resolution(a)? + parse_resolution(b)?, "dppx")),
+        TypeKind::Number => Some(fmt(a.trim().parse::<f64>().ok()? + b.trim().parse::<f64>().ok()?, "")),
+        TypeKind::Integer => Some(format!(
+            "{}",
+            (a.trim().parse::<f64>().ok()? + b.trim().parse::<f64>().ok()?).round() as i64
+        )),
+        TypeKind::Percentage => Some(fmt(pct_value(a)? + pct_value(b)?, "%")),
+        TypeKind::Length => {
+            let (x, xu) = parse_lp(a, 16.0)?;
+            let (y, yu) = parse_lp(b, 16.0)?;
+            // <length> 语法纯 px 加法域（% 端点非法，interpolate_scalar Length
+            // 臂同界）。
+            if xu != "px" || yu != "px" {
+                return None;
+            }
+            Some(fmt(x + y, "px"))
+        }
+        TypeKind::LengthPercentage => {
+            let rep = |s: &str| -> Option<(f64, f64, bool, bool)> {
+                match parse_lp(s, 16.0) {
+                    Some((v, "%")) => Some((v, 0.0, true, false)),
+                    Some((v, _)) => Some((0.0, v, false, true)),
+                    None => parse_lp_mixed(s, 16.0).map(|(px, pct)| (pct, px, true, true)),
+                }
+            };
+            let (ap, ax, apc, apx) = rep(a)?;
+            let (bp, bx, bpc, bpx) = rep(b)?;
+            let (p, x) = (ap + bp, ax + bx);
+            // 纯形对保持单形串化（px+px → px、%+% → %）；混形 calc 与插值臂同形。
+            Some(if !(apc || bpc) {
+                fmt(x, "px")
+            } else if !(apx || bpx) {
+                fmt(p, "%")
+            } else {
+                render_lp_mixed(p, x)
+            })
+        }
+        TypeKind::Color => {
+            let x = color_channels(a)?;
+            let y = color_channels(b)?;
+            Some(render_rgb_channels(x.0 + y.0, x.1 + y.1, x.2 + y.2, x.3 + y.3))
+        }
+        TypeKind::TransformList => {
+            let fl = parse_transform_list(a)?;
+            let tl = parse_transform_list(b)?;
+            if acc {
+                Some(super::computed_style::transform_to_css(
+                    &zero_css_parser::values::TransformValue::List(accumulate_transform_lists(&fl, &tl)?),
+                ))
+            } else {
+                // 加法 = 列表拼接（css-transforms addition；`none` 一侧 = 空表恒等）。
+                let mut out = fl;
+                out.extend(tl);
+                Some(super::computed_style::transform_to_css(
+                    &zero_css_parser::values::TransformValue::List(out),
+                ))
+            }
+        }
+        TypeKind::TransformFunction => {
+            // 同名单函数参数加（语料 translateX/scale；异名 → None）。
+            let fl = parse_transform_list(a)?;
+            let tl = parse_transform_list(b)?;
+            if fl.len() != 1 || tl.len() != 1 {
+                return None;
+            }
+            Some(super::computed_style::transform_to_css(
+                &zero_css_parser::values::TransformValue::List(accumulate_transform_lists(&fl, &tl)?),
+            ))
+        }
+        // 引号串/ident/url()/image 无定义加法（css-properties-values-api-1 §animation
+        // 四子型离散域）。
+        TypeKind::StringKind | TypeKind::CustomIdent | TypeKind::UrlKind | TypeKind::ImageKind => None,
+    }
+}
+
+/// `50%` → 50.0（css-values-4 §percentage 数值域）。
+fn pct_value(s: &str) -> Option<f64> {
+    s.trim().strip_suffix('%')?.trim().parse::<f64>().ok()
+}
+
+/// rgb/rgba 通道终值串化（钳 [0,255] 后整型面；alpha<255 走最短十进制
+/// serialize_alpha 口径，与 [`interpolate_scalar`] Color 臂同形）。
+fn render_rgb_channels(r: f64, g: f64, b: f64, a: f64) -> String {
+    let cl = |v: f64| v.round().clamp(0.0, 255.0) as u8;
+    if a >= 255.0 {
+        format!("rgb({}, {}, {})", cl(r), cl(g), cl(b))
+    } else {
+        format!(
+            "rgba({}, {}, {}, {})",
+            cl(r),
+            cl(g),
+            cl(b),
+            super::canvas::serialize_alpha(cl(a))
+        )
+    }
+}
+
+/// LP 混形串化（% 分量优先：px≈0 → 纯 % 形、负 px → `calc(a% - bpx)`、否则
+/// `calc(a% + bpx)`——与 [`interpolate_scalar`] LengthPercentage 混形臂同串化器，
+/// 期望串 `calc(250% + 100px)` 锚定）。
+fn render_lp_mixed(pct: f64, px: f64) -> String {
+    let fmt = super::computed_style::format_num;
+    if px.abs() < 1e-9 {
+        fmt(pct, "%")
+    } else if px < 0.0 {
+        format!("calc({} - {})", fmt(pct, "%"), fmt(-px, "px"))
+    } else {
+        format!("calc({} + {})", fmt(pct, "%"), fmt(px, "px"))
+    }
+}
+
+/// LP 混形 calc 端点解析 → (px, pct)：`calc(a% + bpx)`/`calc(a% - bpx)` 及两项
+/// 反序形（插值臂/加法臂串化形，css-values-4 §8.5.6 interpolation-calc 混合）。
+/// 两项上限、无括号嵌套；单位域 %/px/em/rem（font 相对按名义 16px 折 px，与
+/// [`parse_lp`] 同口径）；其余 → None（调用方回落离散/原文）。
+fn parse_lp_mixed(s: &str, font_size_px: f64) -> Option<(f64, f64)> {
+    let rest = s.trim().strip_prefix("calc(")?.trim_start();
+    let rest = rest.strip_suffix(')')?.trim();
+    if rest.contains('(') {
+        return None; // 函数/嵌套形不认
+    }
+    let b = rest.as_bytes();
+    let mut px = 0.0f64;
+    let mut pct = 0.0f64;
+    let mut seen = 0usize;
+    let mut sign = 1.0f64;
+    let mut i = 0usize;
+    while i < b.len() {
+        while i < b.len() && (b[i] == b' ' || b[i] == b'\t') {
+            i += 1;
+        }
+        if i >= b.len() {
+            break;
+        }
+        if seen > 0 {
+            // 项间符号（canonical 形空格分隔 +/-）
+            if b[i] != b'+' && b[i] != b'-' {
+                return None;
+            }
+            sign = if b[i] == b'-' { -1.0 } else { 1.0 };
+            i += 1;
+            while i < b.len() && (b[i] == b' ' || b[i] == b'\t') {
+                i += 1;
+            }
+        }
+        let start = i;
+        while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'.' || b[i] == b'-' || b[i] == b'+') {
+            i += 1;
+        }
+        if i == start {
+            return None;
+        }
+        let num: f64 = rest[start..i].parse().ok()?;
+        let ustart = i;
+        while i < b.len() && (b[i].is_ascii_alphabetic() || b[i] == b'%') {
+            i += 1;
+        }
+        match &rest[ustart..i] {
+            "%" => pct += sign * num,
+            "px" => px += sign * num,
+            "em" => px += sign * num * font_size_px,
+            "rem" => px += sign * num * 16.0,
+            _ => return None,
+        }
+        seen += 1;
+        if seen > 2 {
+            return None;
+        }
+    }
+    (seen == 2).then_some((px, pct))
+}
+
+/// iterationComposite accumulate tick 值合成（web-animations-2 §3.4）：第
+/// `iteration` 迭代（0 基，≥1 才进本臂）值 = lerp(F ⊕ acc, T ⊕ acc, t)，acc =
+/// T 组合 `iteration` 次（线性域 ≡ lerp(F,T,t) ⊕ acc；angle IC 期望 250 =
+/// lerp(200,300,.5) 锚定 acc=2×T）。Color 走 **post-add**：先 lerp(F,T,t) 再加
+/// acc 通道、终值钳 [0,255]——端点预加形会让组合端点在 parse 时钳 255 截断
+///（color# IC item2 期望 250 = lerp(200,300,.5)，需 >255 端点不钳）。其余型
+/// 端点改写后走既有 [`interpolate_syntax`]（LP 混形 calc 端点回流
+/// [`parse_lp_mixed`]；tl 同名函数逐参加）。未注册/不可加 → None，调用方回落
+/// 既有插值通道（replace 语义，刀前行为）。
+pub(crate) fn compose_accum_value(name: &str, from: &str, to: &str, t: f64, iteration: u64) -> Option<String> {
+    let (syntax, _) = registration_of(name)?;
+    let acc = fold_accumulate(name, to.trim(), iteration)?;
+    // Color post-add 分型（含列表逐项）；其余型端点改写 + 既有插值通道。
+    if let SyntaxDescriptor::Combined(components) = &syntax
+        && let Some(comp) = components.iter().find(|c| c.kind == Some(TypeKind::Color))
+    {
+        return compose_accum_color(comp, from.trim(), to.trim(), &acc, t);
+    }
+    let f2 = accumulate_values(name, from.trim(), &acc)?;
+    let t2 = accumulate_values(name, to.trim(), &acc)?;
+    interpolate_syntax(&syntax, &f2, &t2, t, 16.0)
+}
+
+/// acc 折叠：T 组合 `iteration` 次（`iteration` ≥1 门由调用方保证；语料 seek
+/// 2.5×dur → iteration=2 → 单次组合 = 2×T）。
+fn fold_accumulate(name: &str, to: &str, iteration: u64) -> Option<String> {
+    let mut acc = to.to_string();
+    for _ in 1..iteration.max(1) {
+        acc = accumulate_values(name, &acc, to)?;
+    }
+    Some(acc)
+}
+
+/// Color IC post-add 合成（单值/列表逐项；通道 lerp 后加 acc、终值钳 [0,255]）。
+fn compose_accum_color(comp: &SyntaxComponent, from: &str, to: &str, acc: &str, t: f64) -> Option<String> {
+    let scalar = |f: &str, v: &str, a: &str| -> Option<String> {
+        let fv = color_channels(f)?;
+        let tv = color_channels(v)?;
+        let av = color_channels(a)?;
+        let lerp = |x: f64, y: f64| x + (y - x) * t;
+        Some(render_rgb_channels(
+            lerp(fv.0, tv.0) + av.0,
+            lerp(fv.1, tv.1) + av.1,
+            lerp(fv.2, tv.2) + av.2,
+            lerp(fv.3, tv.3) + av.3,
+        ))
+    };
+    match comp.list {
+        ListMarker::Single => scalar(from, to, acc),
+        ListMarker::Space => {
+            let f = split_value_items(from, false);
+            let v = split_value_items(to, false);
+            let a = split_value_items(acc, false);
+            if f.len() != v.len() || a.len() != v.len() || f.is_empty() {
+                return None;
+            }
+            let out: Option<Vec<String>> = f
+                .iter()
+                .zip(v.iter().zip(a.iter()))
+                .map(|(x, (y, z))| scalar(x.trim(), y.trim(), z.trim()))
+                .collect();
+            out.map(|v| v.join(" "))
+        }
+        ListMarker::Comma => {
+            let f = split_value_items(from, true);
+            let v = split_value_items(to, true);
+            let a = split_value_items(acc, true);
+            if f.len() != v.len() || a.len() != v.len() || f.is_empty() {
+                return None;
+            }
+            let out: Option<Vec<String>> = f
+                .iter()
+                .zip(v.iter().zip(a.iter()))
+                .map(|(x, (y, z))| scalar(x.trim(), y.trim(), z.trim()))
+                .collect();
+            out.map(|v| v.join(", "))
+        }
+    }
+}
+
+/// transform 值解析 → 函数列表（`none` = 空表恒等；解析失败 → None）。
+fn parse_transform_list(s: &str) -> Option<Vec<zero_css_parser::values::TransformFunction>> {
+    match zero_css_parser::values::parse_transform(s.trim())? {
+        zero_css_parser::values::TransformValue::List(l) => Some(l),
+        zero_css_parser::values::TransformValue::None => Some(Vec::new()),
+    }
+}
+
+/// transform 函数列表逐项同名加（`a.len() != b.len()` → None——tl accumulate
+/// 端点改写前由 [`pad_additive_frames`] 垫齐；异名/异型函数 → None）。
+fn accumulate_transform_lists(
+    a: &[zero_css_parser::values::TransformFunction],
+    b: &[zero_css_parser::values::TransformFunction],
+) -> Option<Vec<zero_css_parser::values::TransformFunction>> {
+    if a.len() != b.len() {
+        return None;
+    }
+    a.iter()
+        .zip(b.iter())
+        .map(|(x, y)| add_transform_function(x, y))
+        .collect()
+}
+
+/// transform 同名函数参数加（translate 族参数和、rotate/skew 角度和、scale 族
+/// 恒等中心 a+b−1——css-transforms addition + web-animations-2 accumulation；
+/// matrix/3D/perspective 无标量加法定义 → None 回落离散）。
+fn add_transform_function(
+    a: &zero_css_parser::values::TransformFunction,
+    b: &zero_css_parser::values::TransformFunction,
+) -> Option<zero_css_parser::values::TransformFunction> {
+    use zero_css_parser::values::TransformFunction as Tf;
+    Some(match (a, b) {
+        (Tf::Translate(x, y), Tf::Translate(x2, y2)) => Tf::Translate(x + x2, y + y2),
+        (Tf::TranslateMixed(ax, ap, ay, ayp), Tf::TranslateMixed(bx, bp, by, byp)) if ap == bp && ayp == byp => {
+            Tf::TranslateMixed(ax + bx, *ap, ay + by, *ayp)
+        }
+        (Tf::TranslateXMixed(x, p), Tf::TranslateXMixed(y, q)) if p == q => Tf::TranslateXMixed(x + y, *p),
+        (Tf::TranslateYMixed(x, p), Tf::TranslateYMixed(y, q)) if p == q => Tf::TranslateYMixed(x + y, *p),
+        (Tf::TranslateX(x), Tf::TranslateX(y)) => Tf::TranslateX(x + y),
+        (Tf::TranslateY(x), Tf::TranslateY(y)) => Tf::TranslateY(x + y),
+        (Tf::Rotate(x), Tf::Rotate(y)) => Tf::Rotate(x + y),
+        (Tf::RotateZ(x), Tf::RotateZ(y)) => Tf::RotateZ(x + y),
+        // scale 恒等中心：s1 ⊕ s2 = s1 + s2 − 1（1 为恒等，tl-multi IC 锚定）。
+        (Tf::Scale(x, xo), Tf::Scale(y, yo)) => {
+            Tf::Scale(x + y - 1.0, xo.as_ref().zip(yo.as_ref()).map(|(p, q)| p + q - 1.0))
+        }
+        (Tf::ScaleX(x), Tf::ScaleX(y)) => Tf::ScaleX(x + y - 1.0),
+        (Tf::ScaleY(x), Tf::ScaleY(y)) => Tf::ScaleY(x + y - 1.0),
+        (Tf::ScaleZ(x), Tf::ScaleZ(y)) => Tf::ScaleZ(x + y - 1.0),
+        (Tf::Skew(x, xo), Tf::Skew(y, yo)) => Tf::Skew(x + y, xo.as_ref().zip(yo.as_ref()).map(|(p, q)| p + q)),
+        _ => return None,
+    })
+}
+
+/// ADD 端点垫齐（tl 单 kf 面显式帧 concat 后与 neutral/underlying 帧 arity 失
+/// 配——tl-single 单 kf ADD 期望 `translateX(100px) translateX(150px)`：F 垫
+/// `translateX(0px)` 恒等后逐项 lerp）。仅 `<transform-list>` 单值形；取最长帧
+/// 为模板，短帧按位置补同名恒等函数（translate 族 0、scale 族 1、rotate/skew
+/// 0deg）。非该域 / 解析失败 → None（调用方跳过垫齐）。
+pub(crate) fn pad_additive_frames(name: &str, vals: &[String]) -> Option<Vec<String>> {
+    let (syntax, _) = registration_of(name)?;
+    let SyntaxDescriptor::Combined(components) = &syntax else {
+        return None;
+    };
+    components
+        .iter()
+        .find(|c| c.kind == Some(TypeKind::TransformList) && c.list == ListMarker::Single)?;
+    let mut parsed: Vec<Vec<zero_css_parser::values::TransformFunction>> = Vec::with_capacity(vals.len());
+    let mut max_len = 0usize;
+    for v in vals {
+        let l = parse_transform_list(v)?;
+        max_len = max_len.max(l.len());
+        parsed.push(l);
+    }
+    let tmpl = parsed.iter().find(|l| l.len() == max_len)?;
+    let mut out = Vec::with_capacity(vals.len());
+    for l in &parsed {
+        if l.len() == max_len {
+            out.push(super::computed_style::transform_to_css(
+                &zero_css_parser::values::TransformValue::List(l.clone()),
+            ));
+            continue;
+        }
+        let mut padded = l.clone();
+        for t_fn in &tmpl[l.len()..max_len] {
+            padded.push(identity_transform_function(t_fn)?);
+        }
+        out.push(super::computed_style::transform_to_css(
+            &zero_css_parser::values::TransformValue::List(padded),
+        ));
+    }
+    Some(out)
+}
+
+/// 变元恒等函数（同变体保序——translate 族 0 / scale 族 1 / rotate·skew 0deg；
+/// 3D/matrix/perspective 无恒等垫形 → None，调用方放弃垫齐）。
+fn identity_transform_function(
+    f: &zero_css_parser::values::TransformFunction,
+) -> Option<zero_css_parser::values::TransformFunction> {
+    use zero_css_parser::values::TransformFunction as Tf;
+    Some(match f {
+        Tf::Translate(_, _) => Tf::Translate(0.0, 0.0),
+        Tf::TranslateMixed(_, ap, _, ayp) => Tf::TranslateMixed(0.0, *ap, 0.0, *ayp),
+        Tf::TranslateXMixed(_, p) => Tf::TranslateXMixed(0.0, *p),
+        Tf::TranslateYMixed(_, p) => Tf::TranslateYMixed(0.0, *p),
+        Tf::TranslateX(_) => Tf::TranslateX(0.0),
+        Tf::TranslateY(_) => Tf::TranslateY(0.0),
+        Tf::Rotate(_) => Tf::Rotate(0.0),
+        Tf::RotateZ(_) => Tf::RotateZ(0.0),
+        Tf::Scale(_, o) => Tf::Scale(1.0, o.map(|_| 1.0)),
+        Tf::ScaleX(_) => Tf::ScaleX(1.0),
+        Tf::ScaleY(_) => Tf::ScaleY(1.0),
+        Tf::ScaleZ(_) => Tf::ScaleZ(1.0),
+        Tf::Skew(_, o) => Tf::Skew(0.0, o.map(|_| 0.0)),
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
@@ -2975,5 +3426,143 @@ mod tests {
             .is_ok()
         );
         clear_all();
+    }
+
+    // ── 刀 k265b：registered custom property 加法域钉测 ──
+
+    /// add_values 分型加法（web-animations-1 §5.4.4）：标量同单位加 / LP 分量
+    /// 加（混形 calc 串化）/ color 通道加 / tl concat / tf 同名加。
+    /// 语料期望锚：pva additivity 页（angle 350 / LP calc(250% + 100px) /
+    /// color rgb(200, 200, 200) / tl concat / tf 350）。
+    #[test]
+    fn test_k265b_add_values() {
+        clear_all();
+        assert!(register("--a1", Some("<angle>"), true, false, true, Some("100deg")).is_ok());
+        assert_eq!(add_values("--a1", "200deg", "100deg").as_deref(), Some("300deg"));
+        assert!(register("--a2", Some("<length-percentage>"), true, false, true, Some("100px")).is_ok());
+        assert_eq!(
+            add_values("--a2", "200%", "100px").as_deref(),
+            Some("calc(200% + 100px)")
+        );
+        // 纯形对保持单形串化。
+        assert_eq!(add_values("--a2", "50px", "60px").as_deref(), Some("110px"));
+        assert_eq!(add_values("--a2", "50%", "60%").as_deref(), Some("110%"));
+        assert!(register("--a3", Some("<color>"), true, false, true, Some("rgb(100, 100, 100)")).is_ok());
+        assert_eq!(
+            add_values("--a3", "rgb(50, 50, 50)", "rgb(150, 150, 150)").as_deref(),
+            Some("rgb(200, 200, 200)")
+        );
+        assert!(
+            register(
+                "--a4",
+                Some("<transform-list>"),
+                true,
+                false,
+                true,
+                Some("translateX(0px)")
+            )
+            .is_ok()
+        );
+        assert_eq!(
+            add_values("--a4", "translateX(100px)", "translateX(250px)").as_deref(),
+            Some("translateX(100px) translateX(250px)")
+        );
+        assert!(
+            register(
+                "--a5",
+                Some("<transform-function>"),
+                true,
+                false,
+                true,
+                Some("translateX(0px)")
+            )
+            .is_ok()
+        );
+        assert_eq!(
+            add_values("--a5", "translateX(100px)", "translateX(250px)").as_deref(),
+            Some("translateX(350px)")
+        );
+        // 列表逐项加 + 项数不等 None。
+        assert!(register("--a6", Some("<angle>+"), true, false, true, Some("50deg 100deg")).is_ok());
+        assert_eq!(
+            add_values("--a6", "150deg 200deg", "50deg 100deg").as_deref(),
+            Some("200deg 300deg")
+        );
+        assert_eq!(add_values("--a6", "150deg", "50deg 100deg"), None);
+        // 未注册 `--` → None（调用方回落动画值原样）。
+        assert_eq!(add_values("--nope", "1deg", "2deg"), None);
+        clear_all();
+    }
+
+    /// accumulate_values 与 add_values 分叉：transform-list 同名函数逐参加
+    ///（scale 恒等中心 a+b−1——tl-multi IC 期望 scale(9.5) 锚定）。
+    #[test]
+    fn test_k265b_accumulate_values() {
+        clear_all();
+        assert!(
+            register(
+                "--c1",
+                Some("<transform-list>"),
+                true,
+                false,
+                true,
+                Some("translateX(0px)")
+            )
+            .is_ok()
+        );
+        assert_eq!(
+            accumulate_values("--c1", "translateX(0px) scale(3)", "translateX(200px) scale(4)").as_deref(),
+            Some("translateX(200px) scale(6)")
+        );
+        assert_eq!(
+            accumulate_values("--c1", "translateX(0px)", "translateX(100px)").as_deref(),
+            Some("translateX(100px)")
+        );
+        assert!(register("--c2", Some("<angle>"), true, false, true, Some("0deg")).is_ok());
+        assert_eq!(accumulate_values("--c2", "0deg", "100deg").as_deref(), Some("100deg"));
+        clear_all();
+    }
+
+    /// compose_accum_value IC tick 合成：angle acc=2×T（i=2 lerp(200,300,.5)=250
+    /// 语料锚）/ color post-add（lerp(0,100,.5)+200=250，>255 组合端点不截断）/
+    /// LP 混形端点回流（calc(200%+50px)↔300% → calc(250% + 25px) 语料锚）。
+    #[test]
+    fn test_k265b_compose_accum_value() {
+        clear_all();
+        assert!(register("--d1", Some("<angle>"), true, false, true, Some("100deg")).is_ok());
+        assert_eq!(
+            compose_accum_value("--d1", "0deg", "100deg", 0.5, 2).as_deref(),
+            Some("250deg")
+        );
+        assert!(register("--d2", Some("<color>"), true, false, true, Some("black")).is_ok());
+        assert_eq!(
+            compose_accum_value("--d2", "rgb(0, 0, 0)", "rgb(100, 100, 100)", 0.5, 2).as_deref(),
+            Some("rgb(250, 250, 250)")
+        );
+        assert!(register("--d3", Some("<length-percentage>"), true, false, true, Some("100px")).is_ok());
+        assert_eq!(
+            compose_accum_value("--d3", "50px", "100%", 0.5, 2).as_deref(),
+            Some("calc(250% + 25px)")
+        );
+        // 迭代 1（acc=1×T）与未注册回落 None。
+        assert_eq!(
+            compose_accum_value("--d1", "0deg", "100deg", 0.5, 1).as_deref(),
+            Some("150deg")
+        );
+        assert_eq!(compose_accum_value("--nope", "0deg", "100deg", 0.5, 2), None);
+        clear_all();
+    }
+
+    /// parse_lp_mixed：插值/加法臂串化形回流（% 先 + px 后、反序、负项）；
+    /// 嵌套与单位域外不认。
+    #[test]
+    fn test_k265b_parse_lp_mixed() {
+        assert_eq!(parse_lp_mixed("calc(200% + 50px)", 16.0), Some((50.0, 200.0)));
+        assert_eq!(parse_lp_mixed("calc(50px + 200%)", 16.0), Some((50.0, 200.0)));
+        assert_eq!(parse_lp_mixed("calc(200% - 50px)", 16.0), Some((-50.0, 200.0)));
+        assert_eq!(parse_lp_mixed("calc(10% + 10%)", 16.0), Some((0.0, 20.0)));
+        assert_eq!(parse_lp_mixed("calc(1em + 10%)", 16.0), Some((16.0, 10.0)));
+        assert_eq!(parse_lp_mixed("200% + 50px", 16.0), None);
+        assert_eq!(parse_lp_mixed("calc(100deg + 1px)", 16.0), None);
     }
 }

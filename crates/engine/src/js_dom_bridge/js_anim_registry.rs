@@ -138,6 +138,9 @@ pub fn register(sel: Option<&str>, hnd: Option<&str>, spec_json: &str) -> u64 {
         Some("accumulate") => AnimationCompositionValue::Accumulate,
         _ => AnimationCompositionValue::Replace,
     };
+    // 刀 k265b：iterationComposite accumulate 透传（web-animations-2 §3.4——shim
+    // spec `ic` 字段；缺省/其他值 false = replace，刀前行为恒等）。
+    let iteration_composite = spec.get("ic").and_then(Json::as_str) == Some("accumulate");
     let mut underlying_values = std::collections::HashMap::new();
     if let Some(und) = spec.get("und").and_then(Json::as_object) {
         for (k, v) in und {
@@ -236,6 +239,7 @@ pub fn register(sel: Option<&str>, hnd: Option<&str>, spec_json: &str) -> u64 {
                 current_time: 0.0,
                 composition,
                 underlying_values,
+                iteration_composite,
             },
         )
     });

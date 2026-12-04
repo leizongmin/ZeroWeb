@@ -208,6 +208,7 @@ fn ensure_anchored(
         // active_elapsed = (now - now) - delay = -delay，harness -50s 钉
         // progress = 50/100 = 0.5（css-animations-1 §animations 负 delay）。
         let config = AnimationConfig {
+            iteration_composite: false,
             name: name.to_string(),
             duration: style.animation_duration.first().copied().unwrap_or(0.0),
             delay: style.animation_delay.first().copied().unwrap_or(0.0),

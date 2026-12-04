@@ -19,6 +19,13 @@ use std::collections::HashMap;
 #[used]
 pub static KC5R82_FACE_MARKER: [u8; 20] = *b"zw-kc5r82-2026-11-24";
 
+/// k265b face 指纹（wptfyi-css，2026-12-04）：`--` composite 族收口——registered
+/// custom property 分型加法域（add_values/accumulate_values）、ANIMCOMP `--` 准入、
+/// iterationComposite accumulate tick 变体。仅作 bin strings 指纹探针用（ASCII
+/// 字面入二进制 strings 门），不入运行时路径。
+#[used]
+pub static K265B_FACE_MARKER: &str = "zw-k265b-custom-prop-composite-2026-12-04";
+
 // R5191：transform 函数列表插值（css-transforms-1 §13.2 unmatrix + 2D 函数逐参数）。
 pub(crate) mod transform_interp;
 // wptfyi-css 基本形状族刀（css-shapes-2 §interpolating-shape）：clip-path 同构
@@ -111,6 +118,11 @@ pub struct AnimationState {
     /// 合成与端点预合成的 U 侧。CSSA 通道 start 时从元素 computed 捕获；WAAPI
     /// 通道由 shim gCS 预读经 [`AnimationConfig::underlying_values`] 注入。
     pub underlying_values: HashMap<String, String>,
+    /// 刀 k265b：iterationComposite accumulate（web-animations-2 §3.4）——活跃
+    /// 相位 tick 第 `iteration` 迭代（0 基）端点按 `V ⊕ (iteration×T)` 累加后
+    /// 插值（`interpolate_keyframes_accumulate` 变体；fill/finished 终态未做
+    /// 迭代累加 FIXME(k265b-fill-ic)）。缺省 false（replace，刀前行为恒等）。
+    pub iteration_composite: bool,
 }
 
 /// 动画启动配置。
@@ -138,6 +150,10 @@ pub struct AnimationConfig {
     /// 刀 ANIMCOMP S2：WAAPI shim 预读 underlying（属性 → computed 值串）；CSSA
     /// 通道留空——start 时由元素 computed 捕获（[`Self::default`] 空表）。
     pub underlying_values: HashMap<String, String>,
+    /// 刀 k265b：iterationComposite accumulate 透传（web-animations-2 §3.4；
+    /// WAAPI shim spec `ic` 字段解析；CSSA 通道无 CSS 设定形恒 false）。
+    /// 缺省 false（replace，刀前行为恒等）。
+    pub iteration_composite: bool,
 }
 
 impl Default for AnimationConfig {
@@ -153,6 +169,7 @@ impl Default for AnimationConfig {
             current_time: 0.0,
             composition: AnimationCompositionValue::Replace,
             underlying_values: HashMap::new(),
+            iteration_composite: false,
         }
     }
 }
@@ -602,6 +619,16 @@ pub(crate) fn compose_animation_value(
     if u.is_empty() || u.eq_ignore_ascii_case("none") {
         return animated.to_string();
     }
+    // 刀 k265b：registered custom property 分型加法（css-properties-values-api-1
+    // §animation + web-animations-1 §5.4.4 addition——angle/number/LP/color/
+    // transform-list 等逐型，见 [`crate::js_dom_bridge::registered_properties::
+    // add_values`]）。不可加型（未注册/string/ident/matrix…）→ None 回落动画值
+    // 原样（replace 等效退化语义）。add ≡ accumulate 单迭代域（§5.4.4 注记），
+    // op 分型由调用方域门保证。
+    if name.starts_with("--") {
+        return crate::js_dom_bridge::registered_properties::add_values(name, u, animated.trim())
+            .unwrap_or_else(|| animated.to_string());
+    }
     match name {
         "text-shadow" | "box-shadow" => format!("{u}, {animated}"),
         // 刀 FAM-F：aspect-ratio 不可加（css-values-4 §combine-ratio not-additive）
@@ -806,6 +833,57 @@ pub fn interpolate_between_with_timing(
         let to_r = crate::js_dom_bridge::tree_counting::resolve_tree_counting_str(to_value, sibling)
             .unwrap_or_else(|| to_value.to_string());
         let interpolated = interpolate_property_value(name, &from_r, &to_r, local);
+        result.push(InterpolatedProperty {
+            name: name.clone(),
+            value: interpolated,
+        });
+    }
+
+    result
+}
+
+/// 刀 k265b：accumulate 段插值变体——[`interpolate_between_with_timing`] 同构
+/// （重叠帧/归一化/段 timing/tree-counting 预折全恒等），唯注册 custom property
+///（`--` 前缀）在插值前按 web-animations-2 §3.4 iteration composite 端点累加
+///（[`crate::js_dom_bridge::registered_properties::compose_accum_value`]；
+/// None 回落既有插值通道 = replace 语义，未注册 `--` 刀前行为恒等）。
+/// <https://drafts.csswg.org/web-animations-2/#iteration-composites>
+fn interpolate_between_with_timing_accumulate(
+    from: &KeyframePoint,
+    to: &KeyframePoint,
+    progress: f64,
+    global_timing: &TimingFunctionValue,
+    sibling: Option<(u64, u64)>,
+    iteration: u64,
+) -> Vec<InterpolatedProperty> {
+    let mut result = Vec::new();
+    let span = to.offset - from.offset;
+    if span.abs() < 1e-9 {
+        for (name, value) in &to.properties {
+            result.push(InterpolatedProperty {
+                name: name.clone(),
+                value: value.clone(),
+            });
+        }
+        return result;
+    }
+
+    let normalized = ((progress - from.offset) / span).clamp(0.0, 1.0);
+    let timing = from.timing.as_ref().unwrap_or(global_timing);
+    let local = apply_timing_function(normalized, timing);
+
+    for (name, to_value) in &to.properties {
+        let from_value = from.properties.get(name).map(|s| s.as_str()).unwrap_or("");
+        let from_r = crate::js_dom_bridge::tree_counting::resolve_tree_counting_str(from_value, sibling)
+            .unwrap_or_else(|| from_value.to_string());
+        let to_r = crate::js_dom_bridge::tree_counting::resolve_tree_counting_str(to_value, sibling)
+            .unwrap_or_else(|| to_value.to_string());
+        let interpolated = if name.starts_with("--") && iteration > 0 {
+            crate::js_dom_bridge::registered_properties::compose_accum_value(name, &from_r, &to_r, local, iteration)
+                .unwrap_or_else(|| interpolate_property_value(name, &from_r, &to_r, local))
+        } else {
+            interpolate_property_value(name, &from_r, &to_r, local)
+        };
         result.push(InterpolatedProperty {
             name: name.clone(),
             value: interpolated,
@@ -4915,30 +4993,46 @@ impl AnimationClock {
                 // [`compose_animation_value`] 臂；域外回落 raw 会把不可加 add
                 // 帧当 replace 参与插值，WPT ANIMCOMP at(0.5) 期望 1/1 实测
                 // 0.71/1）。
-                if !matches!(
-                    pname.as_str(),
-                    "text-shadow"
-                        | "box-shadow"
-                        | "vertical-align"
-                        | "mask-border-slice"
-                        | "mask-border-width"
-                        | "mask-border-outset"
-                        | "aspect-ratio"
-                        // fame2b：sizing 六长手 length-percentage（web-animations-1
-                        // §5.4.4 addition；css-sizing-3 值域）——域门放开后由
-                        // [`compose_animation_value`] LP 臂逐 term 加法/不可加回落。
-                        | "width"
-                        | "height"
-                        | "max-width"
-                        | "max-height"
-                        | "min-width"
-                        | "min-height"
-                        // 刀 k179：grid-template-* 轨道列表逐轨加法（css-grid-1
-                        // #interpolation-of-grid-template-columns-and-rows addition；
-                        // 异型轨 addend 回落由 [`compose_animation_value`] 臂承载）。
-                        | "grid-template-columns"
-                        | "grid-template-rows"
-                ) {
+                // 可合成域门：影列表（css-text-decor-3 §text-shadow /
+                // css-backgrounds-3 §box-shadow——add 语义 = 列表追加）+
+                // vertical-align（<length> 同单位数值加）+ mask-border 三长手
+                //（刀 MB：css-masking-1 §3.5–3.9 逐槽同型求和，见
+                // [`compose_animation_value`] 臂）+ aspect-ratio（刀 FAM-F：
+                // 非可加准入——add 帧预合成＝有效值取 underlying，见
+                // [`compose_animation_value`] 臂；域外回落 raw 会把不可加 add
+                // 帧当 replace 参与插值，WPT ANIMCOMP at(0.5) 期望 1/1 实测
+                // 0.71/1）。
+                // 刀 k265b：registered custom property（`--` 前缀）准入——加法
+                // 分型走 [`compose_animation_value`] `--` 臂
+                //（registered_properties::add_values；css-properties-values-api-1
+                // §animation 注册 syntax 可加域）。未注册 `--` 臂内 None 回落动画
+                // 值原样（replace 等效）。
+                if !(pname.starts_with("--")
+                    || matches!(
+                        pname.as_str(),
+                        "text-shadow"
+                            | "box-shadow"
+                            | "vertical-align"
+                            | "mask-border-slice"
+                            | "mask-border-width"
+                            | "mask-border-outset"
+                            | "aspect-ratio"
+                            // fame2b：sizing 六长手 length-percentage（web-animations-1
+                            // §5.4.4 addition；css-sizing-3 值域）——域门放开后由
+                            // [`compose_animation_value`] LP 臂逐 term 加法/不可加回落。
+                            | "width"
+                            | "height"
+                            | "max-width"
+                            | "max-height"
+                            | "min-width"
+                            | "min-height"
+                            // 刀 k179：grid-template-* 轨道列表逐轨加法（css-grid-1
+                            // #interpolation-of-grid-template-columns-and-rows addition；
+                            // 异型轨 addend 回落由 [`compose_animation_value`] 臂承载）。
+                            | "grid-template-columns"
+                            | "grid-template-rows"
+                    ))
+                {
                     continue; // 域外：无定义加法 → replace 回落（规范退化语义）
                 }
                 let u = match underlying_values.get(pname) {
@@ -4978,7 +5072,15 @@ impl AnimationClock {
                             | "max-height"
                             | "min-width"
                             | "min-height"
-                    ) {
+                    ) || pname.starts_with("--")
+                    {
+                        // 刀 k265b：registered custom property 同 v3 换道——端点
+                        // 预合成（U ⊕ 端点，[`compose_animation_value`] `--` 臂 →
+                        // registered_properties::add_values 分型）后走既有插值通道
+                        //（LP 混形 calc 端点回流插值 LP 臂；tl 拼接端点逐项插值）。
+                        // 不入 compose_result post-compose：tl concat 非仿射必须
+                        // 端点级拼接（post-compose 会把 U 拼到 lerp 结果后，单 kf
+                        // 面中性端点双拼），sc 恒等中心加法同理端点级。
                         for point in &mut keyframes {
                             let op = point.composition.clone().unwrap_or_else(|| config.composition.clone());
                             if !is_add(&op) {
@@ -4986,6 +5088,23 @@ impl AnimationClock {
                             }
                             if let Some(v) = point.properties.get_mut(pname) {
                                 *v = compose_animation_value(pname, &op, Some(&u), v.trim());
+                            }
+                        }
+                        // tl 单 kf 面：中性/underlying 帧 arity 与 concat 端点失配
+                        // → 同名恒等函数垫齐（tl-single 单 kf ADD 期望
+                        // `translateX(100px) translateX(150px)` 锚定 F 垫 tx0px）。
+                        if pname.starts_with("--") {
+                            let mut refs: Vec<&mut String> = keyframes
+                                .iter_mut()
+                                .filter_map(|p| p.properties.get_mut(pname))
+                                .collect();
+                            let vals: Vec<String> = refs.iter().map(|s| (*s).clone()).collect();
+                            if let Some(padded) =
+                                crate::js_dom_bridge::registered_properties::pad_additive_frames(pname, &vals)
+                            {
+                                for (r, p) in refs.iter_mut().zip(padded.iter()) {
+                                    **r = p.clone();
+                                }
                             }
                         }
                         // k183（css-values-5 §interpolate-size 合成面）：sizing 六长手
@@ -5031,6 +5150,7 @@ impl AnimationClock {
             composition: config.composition.clone(),
             compose_result,
             underlying_values,
+            iteration_composite: config.iteration_composite,
         };
 
         self.active_animations.entry(element_id).or_default().push(state);
@@ -5170,6 +5290,7 @@ impl AnimationClock {
             self.start_animation_with_underlying(
                 element_id,
                 &AnimationConfig {
+                    iteration_composite: false,
                     name: name.clone(),
                     duration,
                     delay,
@@ -5325,9 +5446,22 @@ impl AnimationClock {
             // 段起点帧的 timing（回落全局）映射段内归一化进度（CSS Animations §keyframes）。
             // 全局 timing 不再扭曲整体进度（多段动画的段选址须用线性进度）。
             // 刀 ANIMCOMP S2：活跃相位插值输出同走结果合成（均匀 add = U ⊕ lerp）。
+            // 刀 k265b：iterationComposite accumulate 第 2+ 迭代走端点累加变体
+            //（web-animations-2 §3.4；`anim.iteration` 为 0 基当前迭代，迭代 0
+            // 累加恒等 replace 同走基线通道）。
             let props = compose_tick_props(
                 anim,
-                interpolate_keyframes(&anim.keyframes, directed, &anim.timing_function, sibling),
+                if anim.iteration_composite && anim.iteration > 0 {
+                    interpolate_keyframes_accumulate(
+                        &anim.keyframes,
+                        directed,
+                        &anim.timing_function,
+                        sibling,
+                        anim.iteration,
+                    )
+                } else {
+                    interpolate_keyframes(&anim.keyframes, directed, &anim.timing_function, sibling)
+                },
             );
             all_props.extend(props);
         }
@@ -5752,6 +5886,20 @@ fn interpolate_keyframes(
     //——normalized=1.0 走端点 blend，产出经 canonicalize/apply 过 gCS 串化器与
     // WPT 期望（at(1) 混合公式形，如 rule-inset 跨单位对 `calc(0% + 1px)`）对齐；
     // apply 解析两形同值，渲染面零漂移（wptfyi-css 刀 E，2026-11-17）。
+    let (from_idx, to_idx) = select_keyframe_segment(keyframes, progress);
+
+    interpolate_between_with_timing(
+        &keyframes[from_idx],
+        &keyframes[to_idx],
+        progress,
+        global_timing,
+        sibling,
+    )
+}
+
+/// 段选址（progress 所在区间 [i, i+1]；progress 落末帧不选末帧自身——语义注释
+/// 见 [`interpolate_keyframes`]；[`interpolate_keyframes_accumulate`] 同享）。
+fn select_keyframe_segment(keyframes: &[KeyframePoint], progress: f64) -> (usize, usize) {
     let mut from_idx = 0;
     for (i, kf) in keyframes.iter().enumerate() {
         if kf.offset <= progress && i + 1 < keyframes.len() {
@@ -5760,14 +5908,45 @@ fn interpolate_keyframes(
             break;
         }
     }
-    let to_idx = (from_idx + 1).min(keyframes.len() - 1);
+    (from_idx, (from_idx + 1).min(keyframes.len() - 1))
+}
 
-    interpolate_between_with_timing(
+/// 刀 k265b：iterationComposite accumulate 活跃相位插值（web-animations-2 §3.4
+/// iteration composite）——`iteration` 迭代（0 基，调用方 `> 0` 门）注册
+/// custom property 端点按 `V ⊕ (iteration×T)` 累加后插值（见
+/// [`crate::js_dom_bridge::registered_properties::compose_accum_value`]）。
+/// 段选址/timing/非 `--` 属性路径与 [`interpolate_keyframes`] 恒等（零漂移）；
+/// fill/finished 终态未做迭代累加 FIXME(k265b-fill-ic)（语料 seek 2.5×dur 全
+/// 活跃相位面）。
+/// <https://drafts.csswg.org/web-animations-2/#iteration-composites>
+fn interpolate_keyframes_accumulate(
+    keyframes: &[KeyframePoint],
+    progress: f64,
+    global_timing: &TimingFunctionValue,
+    sibling: Option<(u64, u64)>,
+    iteration: u64,
+) -> Vec<InterpolatedProperty> {
+    if keyframes.is_empty() {
+        return Vec::new();
+    }
+    if keyframes.len() == 1 {
+        return keyframes[0]
+            .properties
+            .iter()
+            .map(|(k, v)| InterpolatedProperty {
+                name: k.clone(),
+                value: v.clone(),
+            })
+            .collect();
+    }
+    let (from_idx, to_idx) = select_keyframe_segment(keyframes, progress);
+    interpolate_between_with_timing_accumulate(
         &keyframes[from_idx],
         &keyframes[to_idx],
         progress,
         global_timing,
         sibling,
+        iteration,
     )
 }
 
@@ -7655,6 +7834,7 @@ mod tests {
         clock.start_animation(
             element_id,
             &AnimationConfig {
+                iteration_composite: false,
                 name: name.to_string(),
                 duration,
                 delay,
@@ -10043,6 +10223,7 @@ mod tests {
         assert!(clock.start_animation_with_underlying(
             1,
             &AnimationConfig {
+                iteration_composite: false,
                 name: "rev".to_string(),
                 duration: 2.0,
                 delay: 0.0,
@@ -10085,6 +10266,7 @@ mod tests {
         assert!(clock.start_animation_with_underlying(
             1,
             &AnimationConfig {
+                iteration_composite: false,
                 name: "rev2".to_string(),
                 duration: 2.0,
                 delay: 0.0,
@@ -10135,6 +10317,7 @@ mod tests {
         assert!(clock.start_animation_with_underlying(
             7,
             &AnimationConfig {
+                iteration_composite: false,
                 name: "anim".to_string(),
                 duration: 100.0,
                 delay: 0.0,
@@ -10334,6 +10517,7 @@ mod tests {
         let mut style = ComputedStyle::default();
         style.shape_margin = LengthValue::Px(10.0);
         let config = AnimationConfig {
+            iteration_composite: false,
             name: "gm-neutral".to_string(),
             duration: 2.0,
             delay: 0.0,
@@ -10585,6 +10769,7 @@ mod tests {
             ],
         ));
         let config = AnimationConfig {
+            iteration_composite: false,
             name: "kw".into(),
             duration: 1.0,
             delay: 0.0,
@@ -10614,6 +10799,7 @@ mod tests {
             ],
         ));
         let config2 = AnimationConfig {
+            iteration_composite: false,
             name: "kw2".into(),
             ..config
         };
@@ -10640,6 +10826,7 @@ mod tests {
         let mut parent = ComputedStyle::default();
         parent.width = LengthValue::Px(90.0);
         let config = AnimationConfig {
+            iteration_composite: false,
             name: "inh".into(),
             duration: 2.0,
             delay: 0.0,
@@ -10667,6 +10854,7 @@ mod tests {
             vec![(0.0, vec![("width", "inherit")]), (100.0, vec![("width", "40px")])],
         ));
         let config = AnimationConfig {
+            iteration_composite: false,
             name: "inh0".into(),
             duration: 2.0,
             delay: 0.0,
@@ -11125,6 +11313,7 @@ mod tests {
             color: zero_css_parser::values::ColorValue::Rgba(255, 165, 0, 255),
         }];
         let config = AnimationConfig {
+            iteration_composite: false,
             name: "tsunset".into(),
             duration: 2.0,
             delay: 0.0,
@@ -11158,6 +11347,7 @@ mod tests {
         let mut style = ComputedStyle::default();
         style.color = zero_css_parser::values::ColorValue::Rgba(0, 128, 0, 255);
         let config = AnimationConfig {
+            iteration_composite: false,
             name: "tscc".into(),
             duration: 2.0,
             delay: 0.0,
@@ -11192,6 +11382,7 @@ mod tests {
         ));
         let style = ComputedStyle::default();
         let config = AnimationConfig {
+            iteration_composite: false,
             name: "bgpos".into(),
             duration: 2.0,
             delay: 0.0,
@@ -11296,6 +11487,7 @@ mod tests {
         // underlying text-shadow（模拟 harness inline 写入）经 gCS 序列化器捕获，
         // default text-shadow = none → 单位元恒等：t=0.5 应为纯 lerp 值。
         let config = AnimationConfig {
+            iteration_composite: false,
             name: "tsadd".into(),
             duration: 2.0,
             delay: 0.0,
@@ -11374,6 +11566,7 @@ mod tests {
         assert!(clock.start_animation_with_underlying(
             1,
             &AnimationConfig {
+                iteration_composite: false,
                 name: "anim".to_string(),
                 duration: 100.0,
                 delay: 0.0,
@@ -11396,6 +11589,7 @@ mod tests {
         assert!(clock.start_animation_with_underlying(
             1,
             &AnimationConfig {
+                iteration_composite: false,
                 name: "anim2".to_string(),
                 duration: 100.0,
                 delay: 0.0,
@@ -11433,6 +11627,7 @@ mod tests {
         assert!(clock.start_animation_with_underlying(
             1,
             &AnimationConfig {
+                iteration_composite: false,
                 name: "anim".to_string(),
                 duration: 1.0,
                 delay: 0.0,
@@ -11475,6 +11670,7 @@ mod tests {
         assert!(clock.start_animation_with_underlying(
             1,
             &AnimationConfig {
+                iteration_composite: false,
                 name: "anim".to_string(),
                 duration: 100.0,
                 delay: 0.0,
@@ -11513,6 +11709,7 @@ mod tests {
         assert!(clock.start_animation_with_underlying(
             7,
             &AnimationConfig {
+                iteration_composite: false,
                 name: "anim2".to_string(),
                 duration: 100.0,
                 delay: 0.0,
@@ -11652,5 +11849,119 @@ mod tests {
             interpolate_text_indent_lp("calc(0% + 0px)", "100px", 0.0),
             Some("calc(0% + 0px)".to_string())
         );
+    }
+
+    /// 刀 k265b 集成钉（wptfyi-css）：`--` composite 族全链——ANIMCOMP `--` 准入
+    /// → 端点预合成（add_values）→ 既有插值通道。语料锚 angle additivity：
+    /// U=100deg、[200deg, 300deg] add @ iteration2/0.5 = 350deg。
+    #[test]
+    fn test_k265b_custom_prop_add_precompose() {
+        crate::js_dom_bridge::registered_properties::clear_all();
+        assert!(
+            crate::js_dom_bridge::registered_properties::register(
+                "--k265b-add",
+                Some("<angle>"),
+                true,
+                false,
+                true,
+                Some("100deg")
+            )
+            .is_ok()
+        );
+        let mut clock = AnimationClock::new();
+        let rule = make_keyframes(
+            "k265badd",
+            vec![
+                (0.0, vec![("--k265b-add", "200deg")]),
+                (100.0, vec![("--k265b-add", "300deg")]),
+            ],
+        );
+        clock.register_keyframes(&rule);
+        let mut und = HashMap::new();
+        und.insert("--k265b-add".to_string(), "100deg".to_string());
+        assert!(clock.start_animation_with_underlying(
+            1,
+            &AnimationConfig {
+                iteration_composite: false,
+                name: "k265badd".to_string(),
+                duration: 1.0,
+                delay: 0.0,
+                timing_function: TimingFunctionValue::Linear,
+                iteration_count: Some(3.0),
+                direction: AnimationDirectionValue::Normal,
+                fill_mode: AnimationFillModeValue::None,
+                current_time: 0.0,
+                composition: AnimationCompositionValue::Add,
+                underlying_values: und,
+            },
+            None,
+            None,
+        ));
+        // 2.5×dur → 迭代 2、段内进度 0.5（utils.js animation_test seek 语义）。
+        let props = clock.tick(1, 2.5);
+        let v = props
+            .iter()
+            .find(|p| p.name == "--k265b-add")
+            .expect("ADD 应产出 --k265b-add");
+        assert_eq!(v.value, "350deg", "端点预合成 U⊕F/U⊕T 后 lerp(300, 400, .5)");
+        crate::js_dom_bridge::registered_properties::clear_all();
+    }
+
+    /// 刀 k265b 集成钉：iterationComposite accumulate tick 变体——angle IC 语料
+    /// 锚 U=100、[0deg, 100deg] accumulate @ iteration2/0.5 = 250deg
+    ///（acc=2×T=200deg → lerp(200, 300, .5)）。
+    #[test]
+    fn test_k265b_custom_prop_iteration_composite_tick() {
+        crate::js_dom_bridge::registered_properties::clear_all();
+        assert!(
+            crate::js_dom_bridge::registered_properties::register(
+                "--k265b-ic",
+                Some("<angle>"),
+                true,
+                false,
+                true,
+                Some("100deg")
+            )
+            .is_ok()
+        );
+        let mut clock = AnimationClock::new();
+        let rule = make_keyframes(
+            "k265bic",
+            vec![
+                (0.0, vec![("--k265b-ic", "0deg")]),
+                (100.0, vec![("--k265b-ic", "100deg")]),
+            ],
+        );
+        clock.register_keyframes(&rule);
+        assert!(clock.start_animation_with_underlying(
+            1,
+            &AnimationConfig {
+                iteration_composite: true,
+                name: "k265bic".to_string(),
+                duration: 1.0,
+                delay: 0.0,
+                timing_function: TimingFunctionValue::Linear,
+                iteration_count: Some(3.0),
+                direction: AnimationDirectionValue::Normal,
+                fill_mode: AnimationFillModeValue::None,
+                current_time: 0.0,
+                composition: AnimationCompositionValue::Replace,
+                underlying_values: HashMap::new(),
+            },
+            None,
+            None,
+        ));
+        // tick 须单调前进：迭代 0 恒等 replace（基线通道零漂移）→ 迭代 1
+        //（acc=1×T）→ 迭代 2（acc=2×T）。
+        let p0 = clock.tick(1, 0.5);
+        let v0 = p0.iter().find(|p| p.name == "--k265b-ic").expect("IC 迭代0 应产出值");
+        assert_eq!(v0.value, "50deg", "iteration=0 累加恒等 → lerp(0, 100, .5)");
+        let p1 = clock.tick(1, 1.5);
+        let v1 = p1.iter().find(|p| p.name == "--k265b-ic").expect("IC 迭代1 应产出值");
+        assert_eq!(v1.value, "150deg", "acc=100deg → lerp(100, 200, .5)");
+        let p2 = clock.tick(1, 2.5);
+        let v2 = p2.iter().find(|p| p.name == "--k265b-ic").expect("IC 迭代2 应产出值");
+        assert_eq!(v2.value, "250deg", "acc=200deg → lerp(200, 300, .5)");
+        crate::js_dom_bridge::registered_properties::clear_all();
     }
 }

@@ -20340,7 +20340,16 @@
         // WAAPI composition 残 90F got 恒 underlying（CSSA 同形 65P＝引擎链无恙唯
         // shim 门独病法证形）。
         var _zwIsTl = _zp === 'grid-template-columns' || _zp === 'grid-template-rows';
-        if (!_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
+        // 刀 k265b（wptfyi-css，2026-12-04）：registered custom property（`--` 前缀）
+        // 入引擎合成分类——css-properties-values-api-1 §animation 注册 syntax 可加域
+        //（angle/number/length-percentage/color/transform-list 等逐型加法，Rust 侧
+        // registered_properties::add_values 分型承载）。uniform-only 准入：混合 op
+        // 帧族不进 _zwMbMixed 名单（下方条件不含 _zwIsCp）→ _zwEngOk=false → 回落
+        // _zwComposeAddKeyframes（属性索引 Array 值 null）→ unsafe 不登记，与刀前
+        // 行为恒等（utils.js animation_test 全 options 级 composite，帧族恒 uniform）。
+        // 未注册 `--`：引擎 add_values None 回落动画值原样（replace 等效）。
+        var _zwIsCp = _zp.indexOf('--') === 0;
+        if (!_zwIsCp && !_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
         var _u = _ops[0];
         for (var _oi = 1; _oi < _ops.length; _oi++) { if (_ops[_oi] !== _u) { _u = ''; break; } }
         if ((_zwIsMb || _zwIsLp || _zwIsAr || _zwIsTl) && _u === '') { _zwMbMixed = true; continue; }
@@ -20577,6 +20586,11 @@
           // JSON 序列化丢弃 undefined（rs 侧缺省 replace，刀前行为恒等）。
           comp: _zwEngComp || undefined,
           und: _zwEngUnd || undefined,
+          // 刀 k265b：iterationComposite accumulate 透传（web-animations-2 §3.4
+          // iteration composite——第 i 迭代端点 V ⊕ (i×T) 累加，Rust AnimationConfig
+          // iteration_composite 门承载 tick 期变体插值）。undefined 由 JSON 序列化
+          // 丢弃（rs 侧缺省 false，刀前行为恒等）。
+          ic: (effectOptions && effectOptions.iterationComposite === 'accumulate') ? 'accumulate' : undefined,
         };
         // 帧端点 'inherit' 解析（刀 A1b R2，2026-11-18）：css-cascade-4 §inheritance /
         // web-animations-1 §5.4.15 computed keyframes——关键帧 'inherit' = 父元素该
@@ -20667,7 +20681,12 @@
             for (_zmi = 0; _zmi < 2; _zmi++) {
               var _zmSide = _zmi === 0 ? 0 : 1;
               if (!_zwMs[_zmSide]) continue;
-              var _zmFrame = { o: _zmSide, p: {} };
+              // 刀 k265b：合成端点帧显式 replace（web-animations-1 §5.3.4 implicit
+              // keyframes——缺失端点帧 = underlying 值且 composite **replace**，不
+              // 继承动画级 op）。无 `c` 时帧 effective op 回落动画级 add，单 kf add
+              // 面垫入端点会被引擎 ② 预合成（U⊕U≠U）破坏 lerp 形；对 replace 动画
+              // 声明 effective op 恒等零漂移（build_keyframes_rule 白名单收 'replace'）。
+              var _zmFrame = { o: _zmSide, c: 'replace', p: {} };
               var _zmVal = '';
               for (var _zmProp in _zwPs) {
                 try {

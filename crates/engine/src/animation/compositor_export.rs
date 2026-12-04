@@ -226,6 +226,7 @@ pub fn export_composable_animations(
                 Some(AnimationPlayStateValue::Paused)
             );
             let config = AnimationConfig {
+                iteration_composite: false,
                 name: name.clone(),
                 duration: style.animation_duration.get(idx).copied().unwrap_or(0.0),
                 delay: style.animation_delay.get(idx).copied().unwrap_or(0.0),
