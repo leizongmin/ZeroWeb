@@ -1812,6 +1812,59 @@ fn orthog_reverse_extent_child(
         }
     });
     if has_in_flow_block_child {
+        // R5467 缺陷 2¹⁰（css-writing-modes-4 §7.1 交换帧轴约定错位，2026-12-04
+        // block-child-div oracle 定谳，run.md 20:23 侦察段）：含**流内块级子**的
+        // 竖排反向域容器物理高被 taffy 交换帧转置成 Σ子宽（单块 30×70 → 容器高 30
+        // 应 70；双块 30×70+20×40 → 高 50 应 70；双块 30×20×2 → 高 60 应 20——
+        // junk 可大于真值，双向覆写）。子盒 y/h 为 vertical_block_flow 终局物理值
+        //（chrome 同形：块流向水平堆列，oracle w=Σ列宽/max 高）。最小切片：
+        // height Auto 域；混排（含 inline-level 子）bail——原子子盒转置域由 2⁶
+        // 高写臂/IFC 重测负责，此处读盒会吃到转置值；嵌套竖排容器递归域 FIXME
+        //（外层 extent 读内层未矫盒高，沿旧 bail 注记）。min/max-height Px 钳
+        //（2⁶ 高写口径）；kill-switch 同 `ZW_ORTHO_REVERSE_EXTENT` 入口门。
+        let has_inline_level_child = c.children.iter().any(|ch| {
+            if ch.is_absolute || ch.is_fixed || !matches!(ch.float, FloatValue::None) {
+                return false;
+            }
+            ch.node_id.and_then(|nid| styles.get(&nid)).is_some_and(|st| {
+                matches!(
+                    st.display,
+                    DisplayValue::Inline
+                        | DisplayValue::InlineBlock
+                        | DisplayValue::InlineFlex
+                        | DisplayValue::InlineGrid
+                        | DisplayValue::InlineTable
+                )
+            })
+        });
+        // css-contain-1 §3：inline-size/size containment 的内联轴（竖排 = 物理高）
+        // 尺寸不含内容贡献——extent 读盒即违抑制语义（r4194 红集差分捕获），bail。
+        if matches!(s.height, LengthValue::Auto)
+            && !has_inline_level_child
+            && !s.contain.has_inline_size()
+            && !s.contain.has_size()
+        {
+            let extent = c
+                .children
+                .iter()
+                .filter(|ch| !(ch.is_absolute || ch.is_fixed || !matches!(ch.float, FloatValue::None)))
+                .map(|ch| ch.y + ch.height)
+                .fold(0.0_f32, f32::max);
+            if extent.is_finite() && extent > 0.5 {
+                let frame_v = c.border_top + c.border_bottom + c.padding_top + c.padding_bottom;
+                let (min_h, max_h) = match (&s.min_height, &s.max_height) {
+                    (LengthValue::Px(lo), LengthValue::Px(hi)) => (*lo as f32, *hi as f32),
+                    (LengthValue::Px(lo), _) => (*lo as f32, f32::MAX),
+                    (_, LengthValue::Px(hi)) => (0.0, *hi as f32),
+                    _ => (0.0, f32::MAX),
+                };
+                let new_height = (extent + frame_v).max(min_h).min(max_h);
+                if (new_height - c.height).abs() > 0.5 {
+                    c.height = new_height;
+                    c.content_height = extent;
+                }
+            }
+        }
         return;
     }
     // 列断深度 = content_height：compute_final 后终局可信；仍塌 0/inf 则跳过，
