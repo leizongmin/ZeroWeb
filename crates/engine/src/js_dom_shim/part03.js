@@ -29830,6 +29830,42 @@
     return false;
   }
 
+  // 刀182：CSSStyleDeclaration 全局构造器——WPT put-forwards F2/F5 在
+  // `Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, 'cssText')`
+  // 即 ReferenceError（shim 此前无该全局：inline style 仅以 style proxy 物化，
+  // 无接口对象）。cssom-1 接口对象形：不可构造（Illegal constructor）；prototype
+  // 挂语料消费的唯一成员 cssText accessor——经 WeakMap（两工厂注册 target/proxy
+  // 双键）取回读写闭包对落 style attribute：_zwMStyleProxy（node 后端，plain 形）
+  // raw 透传（T52 mini-impl 边界：不 trim/归一）；_styleProxy（sel/handle 后端，
+  // proxy 族元素 get trap 'style' 分支产物）走其 cssText 写臂同形（parse/
+  // serialize 管线）。无注册 this（非本厂实例）抛 Illegal invocation（WebIDL
+  // attribute this 门）。F2 闭合路径：defineProperty own accessor 落 target
+  //（proxy 无 defineProperty trap 默认转发）→ 转发经 set trap own 臂
+  // `Reflect.set(_t, p, v)`（receiver=target）→ wrapper `descriptor.set.call
+  // (target)` → WeakMap 命中闭包落库 → `.color` 经 get trap readProp 读回。
+  // corpus 引用面唯 put-forwards.html 一页（新全局零扰动）。
+  // https://www.w3.org/TR/cssom-1/#dom-cssstyledeclaration-csstext
+  var _zwStyleDeclNodes = new WeakMap();
+  function CSSStyleDeclaration() {
+    throw new TypeError('Illegal constructor');
+  }
+  Object.defineProperty(globalThis, 'CSSStyleDeclaration',
+    { value: CSSStyleDeclaration, writable: true, enumerable: true, configurable: true });
+  Object.defineProperty(CSSStyleDeclaration.prototype, 'cssText', {
+    enumerable: true,
+    configurable: true,
+    get: function () {
+      var _k182b = _zwStyleDeclNodes.get(this);
+      if (!_k182b) throw new TypeError('Illegal invocation');
+      return String(_k182b.get());
+    },
+    set: function (v) {
+      var _k182b = _zwStyleDeclNodes.get(this);
+      if (!_k182b) throw new TypeError('Illegal invocation');
+      _k182b.set(v);
+    },
+  });
+
   function _zwMStyleProxy(node) {
     var readRaw = function () {
       var v = node.getAttribute('style');
@@ -30005,7 +30041,11 @@
       if (v !== '') out.push(want + ': ' + v);
       node.setAttribute('style', out.join('; '));
     };
-    return new Proxy({}, {
+    // 刀182：WeakMap 注册（target/proxy 双键，闭包对 get=readRaw/set=raw 透传）
+    // ——prototype cssText accessor 经 this 取回（F2 wrapper `descriptor.set.call`
+    // 的 receiver 是 target；直调形 this=proxy 同覆盖）。
+    var _k182t = {};
+    var _k182p = new Proxy(_k182t, {
       has: function (_t, p) { return _zwStyleHas(p, propNames); },
       get: function (_t, p) {
         var ps = String(p);
@@ -30054,6 +30094,13 @@
         return true;
       }
     });
+    var _k182w = {
+      get: readRaw,
+      set: function (v) { node.setAttribute('style', v == null ? '' : String(v)); }
+    };
+    _zwStyleDeclNodes.set(_k182t, _k182w);
+    _zwStyleDeclNodes.set(_k182p, _k182w);
+    return _k182p;
   }
 
   function _zwMEl(snap, parent) {
@@ -39760,7 +39807,35 @@ return e;
         .map(function(s) { var c = s.indexOf(':'); return (c < 0 ? s : s.slice(0, c)).trim(); })
         .filter(Boolean);
     };
-    var _pfStProxy = new Proxy({}, {
+    // 刀182：cssText 整体写单源闭包——trap 臂与 WeakMap 注册共用（prototype
+    // cssText setter 经 this 命中注册闭包落库）。T49：整体写经声明块解析 + T48
+    // 归一 + 规范序列化（_parseDeclarations/_zwSerializeDecls，与规则样式 cssText
+    // 写同一对管线，s249/T48 同源）——Blink cssText setter parse-reserialize 语义
+    //（CSSOM §the-cssstyledeclaration-interface cssText attribute + CSS Style
+    // Attributes §2）。非法 <color> 声明整体丢弃（T47 DF-3 逐声明判定）；null →
+    // ''（WebIDL [LegacyNullToEmptyString]）。DF-2（T49 返修）：声明切分经
+    // _zwSplitDeclSegs 引号/注释感知——url("a;b")/content:"a;b" 引号形、`/* ; */`
+    // 注释形、`\"` 转义引号整值落库（基线整体原文落库保真已复原，t49fix 钉锁往返）。
+    // **已知限制**（与规则样式路径同源继承）：① url() 非引号形值内 `;` 仍按声明
+    // 分隔（切分不做括号配对）；② 读侧逐属性（readDeclValue/propNames）维持朴素
+    // 切分——值内引号分号声明的逐属性读回截断、注释残段（如 '*/'）计入
+    // length/item 名集，均为基线即有边界（基线原文落库同输入同形），cssText/
+    // getAttribute 原文往返已保真（t49fix 钉锁读侧现形）。
+    // https://www.w3.org/TR/cssom-1/#the-cssstyledeclaration-interface
+    // https://www.w3.org/TR/css-style-attr/#parsing
+    var _k182Write = function (v) {
+      var text = _zwSerializeDecls(_parseDeclarations(String(v == null ? '' : v)));
+      var _ceOldSt = (typeof _ce_attrValue === 'function')
+        ? _ce_attrValue(sel, handle, 'style') : null;
+      if (handle) __zw_set_attr_handle(handle, 'style', text);
+      else __zw_set_attr(sel, 'style', text);
+      _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style' });
+      // OM-16：cssText 臂真写内容属性——old 取 pre-attr 捕获（_ce_attrValue
+      // absent → null），new 即串行化文本；操作窗内延迟合窗（part10 clear）。
+      _zwStyleCeSyncDeferred(sel, handle, text, _ceOldSt);
+    };
+    var _pfStT = {};
+    var _pfStProxy = new Proxy(_pfStT, {
       has: function(_t, p) { return _zwStyleHas(p, propNames); },
       get: function(_t, p) {
         var ps = String(p);
@@ -39887,36 +39962,21 @@ return e;
         try { _pfOwnS = Object.getOwnPropertyDescriptor(_t, p); } catch (_ePfS) { _pfOwnS = null; }
         if (_pfOwnS) return Reflect.set(_t, p, v);
         if (ps === 'cssText') {
-          // T49：整体写经声明块解析 + T48 归一 + 规范序列化（_parseDeclarations/
-          // _zwSerializeDecls，与规则样式 cssText 写同一对管线，s249/T48 同源）——Blink
-          // cssText setter parse-reserialize 语义（CSSOM §the-cssstyledeclaration-interface
-          // cssText attribute + CSS Style Attributes §2）。非法 <color> 声明整体丢弃
-          //（T47 DF-3 逐声明判定）；null → ''（WebIDL [LegacyNullToEmptyString]）。
-          // DF-2（T49 返修）：声明切分经 _zwSplitDeclSegs 引号/注释感知——url("a;b")/
-          // content:"a;b" 引号形、`/* ; */` 注释形、`\"` 转义引号整值落库（基线整体
-          // 原文落库保真已复原，t49fix 钉锁往返）。**已知限制**（与规则样式路径同源
-          // 继承）：① url() 非引号形值内 `;` 仍按声明分隔（切分不做括号配对）；② 读
-          // 侧逐属性（readDeclValue/propNames）维持朴素切分——值内引号分号声明的逐属
-          // 性读回截断、注释残段（如 '*/'）计入 length/item 名集，均为基线即有边界
-          //（基线原文落库同输入同形），cssText/getAttribute 原文往返已保真（t49fix
-          // 钉锁读侧现形）。
-          // https://www.w3.org/TR/cssom-1/#the-cssstyledeclaration-interface
-          // https://www.w3.org/TR/css-style-attr/#parsing
-          var text = _zwSerializeDecls(_parseDeclarations(String(v == null ? '' : v)));
-          var _ceOldSt = (typeof _ce_attrValue === 'function')
-            ? _ce_attrValue(sel, handle, 'style') : null;
-          if (handle) __zw_set_attr_handle(handle, 'style', text);
-          else __zw_set_attr(sel, 'style', text);
-          _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style' });
-          // OM-16：cssText 臂真写内容属性——old 取 pre-attr 捕获（_ce_attrValue
-          // absent → null），new 即串行化文本；操作窗内延迟合窗（part10 clear）。
-          _zwStyleCeSyncDeferred(sel, handle, text, _ceOldSt);
+          // 刀182：整体写抽 _k182Write 单源（T49/DF-2 语义注记随闭包定义）——
+          // trap 臂与 prototype cssText setter（WeakMap 注册闭包）同体。
+          _k182Write(v);
           return true;
         }
         setProp(ps, v);
         return true;
       }
     });
+    // 刀182：WeakMap 注册（target/proxy 双键，闭包对 get=readRaw/set=_k182Write）
+    // ——prototype cssText accessor 经 this 取回（F2 wrapper receiver=target；
+    // 直调形 this=proxy 同覆盖）。
+    var _k182B = { get: readRaw, set: _k182Write };
+    _zwStyleDeclNodes.set(_pfStT, _k182B);
+    _zwStyleDeclNodes.set(_pfStProxy, _k182B);
     // 刀163b：[SameObject] 缓存存档（R19 classList 同形——同元素 get 恒同一对象）。
     _styleProxyCache[_pfKey] = _pfStProxy;
     return _pfStProxy;

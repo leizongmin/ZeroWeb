@@ -660,3 +660,6 @@ include!("js_dom_bridge_tests/part228_k180_iter_proto_pins.rs");
 // 刀181（wptfyi-dom，2026-12-04）：window [Replaceable] accessor 三键落形——
 // origin/innerWidth/event Replaceable set 抛 TypeError 面常驻钉（面注释见文件头）。
 include!("js_dom_bridge_tests/part229_k181_replaceable_pins.rs");
+// 刀182（wptfyi-dom，2026-12-04）：CSSStyleDeclaration 全局构造器落形——
+// put-forwards F2/F5 根因面＋F2/F5/F7 重放常驻钉（面注释见文件头）。
+include!("js_dom_bridge_tests/part230_k182_style_decl_pins.rs");
