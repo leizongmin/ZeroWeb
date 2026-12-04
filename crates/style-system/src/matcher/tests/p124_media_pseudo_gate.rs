@@ -47,7 +47,7 @@ fn collect_all(
     media_ctx: &MediaContext,
     pseudo: Option<&str>,
     precomputed: bool,
-) -> Vec<(String, String, bool, (u32, u32, u32), Option<usize>)> {
+) -> Vec<(String, String, bool, (u32, u32, u32), Option<usize>, u32)> {
     let sheets = std::slice::from_ref(sheet);
     let index = if precomputed {
         build_stylesheet_index_with_media(sheets, Some(media_ctx))
@@ -195,7 +195,7 @@ fn full_walk(
     el: zero_dom::NodeId,
     media_ctx: &MediaContext,
     pseudo: &str,
-) -> Vec<(String, String, bool, (u32, u32, u32), Option<usize>)> {
+) -> Vec<(String, String, bool, (u32, u32, u32), Option<usize>, u32)> {
     let mut results = Vec::new();
     let mut layer_counter: usize = 0;
     let mut layer_map = std::collections::HashMap::new();

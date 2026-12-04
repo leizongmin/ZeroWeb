@@ -78,6 +78,7 @@ fn bench_cascade(c: &mut Criterion) {
                             style_attribute: false,
                             tree_context: 0,
                             scope_root: None,
+                            rule_seq: i as u32,
                         },
                     )
                 })

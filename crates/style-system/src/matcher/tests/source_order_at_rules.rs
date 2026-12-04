@@ -9,13 +9,13 @@ use zero_css_parser::Parser;
 use zero_css_parser::media_query::MediaContext;
 use zero_dom::parse_html;
 
-fn background_of(decls: &[(String, String, bool, (u32, u32, u32), Option<usize>)]) -> String {
+fn background_of(decls: &[(String, String, bool, (u32, u32, u32), Option<usize>, u32)]) -> String {
     // 模拟级联 tie-break：同特异性按收集顺序后者胜（列表序 = 源码序）
     decls
         .iter()
         .rev()
-        .find(|(p, _, _, _, _)| p == "background")
-        .map(|(_, v, _, _, _)| v.clone())
+        .find(|(p, ..)| p == "background")
+        .map(|(_, v, ..)| v.clone())
         .unwrap_or_default()
 }
 

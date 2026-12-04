@@ -552,7 +552,7 @@ fn test_pseudo_element_declaration_routing() {
     );
     let mut got_content = false;
     let mut got_color = false;
-    for (prop, val, _, _, _) in &pseudo_decls {
+    for (prop, val, ..) in &pseudo_decls {
         if prop == "content" {
             assert!(val.contains('X'), "content value: {val}");
             got_content = true;
@@ -573,7 +573,7 @@ fn test_pseudo_element_declaration_routing() {
         None,
         None,
     );
-    for (prop, _, _, _, _) in &own_decls {
+    for (prop, ..) in &own_decls {
         assert!(prop != "content", "元素本体不应收到伪元素的 content 声明");
     }
 

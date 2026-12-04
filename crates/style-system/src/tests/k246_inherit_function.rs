@@ -62,17 +62,17 @@ fn k246_gather_accumulates_chain_against_parent_map() {
     e1_map.insert("--v".to_string(), "e1".to_string());
     let e2_own: HashMap<String, String> = [("--v".to_string(), "e2 inherit(--v)".to_string())].into();
     let registered: HashMap<String, RegisteredProperty> = HashMap::new();
-    let e2_map = gather_custom_properties(&e2_own, &e1_map, &registered);
+    let e2_map = gather_custom_properties(&e2_own, &e1_map, &registered, &HashMap::new());
     assert_eq!(e2_map.get("--v").map(String::as_str), Some("e2 e1"));
 
     // e3 站：inherited = e2 计算表，own = "e3 inherit(--v)" → "e3 e2 e1"。
     let e3_own: HashMap<String, String> = [("--v".to_string(), "e3 inherit(--v)".to_string())].into();
-    let e3_map = gather_custom_properties(&e3_own, &e2_map, &registered);
+    let e3_map = gather_custom_properties(&e3_own, &e2_map, &registered, &HashMap::new());
     assert_eq!(e3_map.get("--v").map(String::as_str), Some("e3 e2 e1"));
 
     // IACVT：own 查无其名且无 fallback → 键回落 inherited 同名（丢自身项）。
     let own_missing: HashMap<String, String> = [("--w".to_string(), "x inherit(--nope)".to_string())].into();
-    let dropped = gather_custom_properties(&own_missing, &e1_map, &registered);
+    let dropped = gather_custom_properties(&own_missing, &e1_map, &registered, &HashMap::new());
     assert!(!dropped.contains_key("--w"));
 }
 

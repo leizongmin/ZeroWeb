@@ -2689,7 +2689,13 @@ impl StyleSystem {
         } else {
             1
         };
-        matching.extend(part_matching_shadow);
+        // k272：part 段 rule_seq 独立 vec 计数（0 基）——并入主段时加段偏移
+        // 1_000_000 防与主匹配段同值误组（同组＝revert-rule 回退排除域）。
+        matching.extend(
+            part_matching_shadow
+                .into_iter()
+                .map(|(p, v, i, s, l, q)| (p, v, i, s, l, q + 1_000_000)),
+        );
         let doc_part_matching = std::mem::take(&mut part_matching_doc);
         // K3 探针（T105）：match 相闭合（matcher 主匹配 + 宿主段 + slotted 段收集完）。
         if let Some(t) = k3t.as_mut() {
@@ -3878,7 +3884,11 @@ impl StyleSystem {
                 // + 宿主段（45 号 M1，仅 host 元素非空）。末三位 = style 属性标志、
                 // tree_context（CSS Scoping §5 树上下文轴，cascade.rs CascadeOrder）与
                 // 声明 origin 树作用域根（k131 Face C——4.755 站按胜者作用域链查函数表；
-                // 排序不消费该轴，cascade.rs CascadeOrder::scope_root）。
+                // 排序不消费该轴，cascade.rs CascadeOrder::scope_root）。末位 = k272
+                // rule_seq（声明所属样式规则标识；段间偏移防同值误组——各段独立
+                // vec 计数，matching 主段原值、part 并入段 +1_000_000（上方合并点）、
+                // doc_part/host/slotted 段 +2/3/4_000_000、hints u32::MAX-3、内联
+                // u32::MAX-2；同段内同值＝同规则）。
                 #[allow(clippy::type_complexity)]
                 let mut expanded_with_layer: Vec<(
                     String,
@@ -3889,6 +3899,7 @@ impl StyleSystem {
                     bool,
                     u8,
                     Option<NodeId>,
+                    u32,
                 )> = Vec::new();
                 if !hints.is_empty() {
                     #[allow(clippy::type_complexity)]
@@ -3897,10 +3908,20 @@ impl StyleSystem {
                         .map(|(p, v)| (p.clone(), v.clone(), false, (0, 0, 0)))
                         .collect();
                     for (prop, val, imp, spec) in shorthand::expand_shorthands(&canon_random_inputs(input)) {
-                        expanded_with_layer.push((prop, val, imp, spec, None, false, own_tree_ctx, element_scope_root));
+                        expanded_with_layer.push((
+                            prop,
+                            val,
+                            imp,
+                            spec,
+                            None,
+                            false,
+                            own_tree_ctx,
+                            element_scope_root,
+                            u32::MAX - 3,
+                        ));
                     }
                 }
-                for (property, value, important, specificity, layer_index) in &matching {
+                for (property, value, important, specificity, layer_index, rule_seq) in &matching {
                     let input = vec![(property.clone(), value.clone(), *important, *specificity)];
                     let expanded = shorthand::expand_shorthands(&canon_random_inputs(input));
                     for (prop, val, imp, spec) in expanded {
@@ -3913,35 +3934,66 @@ impl StyleSystem {
                             false,
                             own_tree_ctx,
                             element_scope_root,
+                            *rule_seq,
                         ));
                     }
                 }
                 // k133：文档表 part 声明独立展开——保持外树上下文（tree_context=0），
                 // §6.1 normal 外树胜/important 内树反转由 cascade 轴完成。
-                for (property, value, important, specificity, layer_index) in &doc_part_matching {
+                for (property, value, important, specificity, layer_index, rule_seq) in &doc_part_matching {
                     let input = vec![(property.clone(), value.clone(), *important, *specificity)];
                     let expanded = shorthand::expand_shorthands(&canon_random_inputs(input));
                     for (prop, val, imp, spec) in expanded {
-                        expanded_with_layer.push((prop, val, imp, spec, *layer_index, false, 0, element_scope_root));
+                        expanded_with_layer.push((
+                            prop,
+                            val,
+                            imp,
+                            spec,
+                            *layer_index,
+                            false,
+                            0,
+                            element_scope_root,
+                            rule_seq + 2_000_000,
+                        ));
                     }
                 }
                 // 45 号 M1：宿主段声明展开——tree_context=1（shadow 树上下文）。
                 // 仅本元素为 shadow host 且其树有样式表时非空（收集见上方步骤 1）。
-                for (property, value, important, specificity, layer_index) in &host_matching {
+                for (property, value, important, specificity, layer_index, rule_seq) in &host_matching {
                     let input = vec![(property.clone(), value.clone(), *important, *specificity)];
                     let expanded = shorthand::expand_shorthands(&canon_random_inputs(input));
                     for (prop, val, imp, spec) in expanded {
-                        expanded_with_layer.push((prop, val, imp, spec, *layer_index, false, 1, host_scope_root));
+                        expanded_with_layer.push((
+                            prop,
+                            val,
+                            imp,
+                            spec,
+                            *layer_index,
+                            false,
+                            1,
+                            host_scope_root,
+                            rule_seq + 3_000_000,
+                        ));
                     }
                 }
                 // 45 号 M2：slotted 段声明展开——tree_context=1（shadow 树上下文，同
                 // 宿主段；css-cascade-5 §6.1：外树 normal 胜 shadow 段 normal、important
                 // 反转）。仅被分配元素非空（收集见上方步骤 1.2）。
-                for (property, value, important, specificity, layer_index) in &slotted_matching {
+                for (property, value, important, specificity, layer_index, rule_seq) in &slotted_matching {
                     let input = vec![(property.clone(), value.clone(), *important, *specificity)];
                     let expanded = shorthand::expand_shorthands(&canon_random_inputs(input));
                     for (prop, val, imp, spec) in expanded {
-                        expanded_with_layer.push((prop, val, imp, spec, *layer_index, false, 1, slotted_scope_root));
+                        expanded_with_layer.push((
+                            prop,
+                            val,
+                            imp,
+                            spec,
+                            *layer_index,
+                            false,
+                            1,
+                            slotted_scope_root,
+                            rule_seq + 4_000_000,
+                        ));
                     }
                 }
                 if !inline_decls.is_empty() {
@@ -3958,7 +4010,17 @@ impl StyleSystem {
                         // k131 Face C：内联声明归属元素所在树（作用域根同主匹配段）。
                         // k133：part 竞争窗内内联声明随元素所在树（shadow 内树）升
                         // tree_context（§6.1 外树 part 规则 normal 胜内联）。
-                        expanded_with_layer.push((prop, val, imp, spec, None, true, own_tree_ctx, element_scope_root));
+                        expanded_with_layer.push((
+                            prop,
+                            val,
+                            imp,
+                            spec,
+                            None,
+                            true,
+                            own_tree_ctx,
+                            element_scope_root,
+                            u32::MAX - 2,
+                        ));
                     }
                 }
                 // UA 展开列表（原 1.7 尾段：借用在 declarations 构造，此处随 outcome 缓存）。
@@ -3987,7 +4049,17 @@ impl StyleSystem {
                 }
                 for (
                     position,
-                    (property, value, important, specificity, layer_index, style_attribute, tree_context, scope_root),
+                    (
+                        property,
+                        value,
+                        important,
+                        specificity,
+                        layer_index,
+                        style_attribute,
+                        tree_context,
+                        scope_root,
+                        rule_seq,
+                    ),
                 ) in expanded_with_layer.iter().enumerate()
                 {
                     declarations.push(CascadedDeclaration {
@@ -4002,6 +4074,7 @@ impl StyleSystem {
                             style_attribute: *style_attribute,
                             tree_context: *tree_context,
                             scope_root: *scope_root,
+                            rule_seq: *rule_seq,
                         },
                     });
                 }
@@ -4135,15 +4208,21 @@ impl StyleSystem {
             // fallback——IACVT）→ 丢自身项（回落继承同名——FIXME:
             // guaranteed-invalid 语义细化）。
             // https://drafts.csswg.org/css-values-5/#attr-notations
-            let cached = if own_attr_active || own_zwmt_active || own_typed_registered_active {
-                None
-            } else {
-                self.custom_gather_cache.iter().rev().find(|(k, _)| {
-                    k.registered_gen == self.registered_properties_gen
-                        && std::sync::Arc::ptr_eq(&k.parent, parent_custom)
-                        && k.own_custom == own_custom
-                })
-            };
+            // k272：revert-layer/revert-rule 替换产物消费 k159 旁表（级联段序——
+            // 层/规则回退目标），gather 结果多出旁表依赖：缓存键＝声明文本不含
+            // 级联段序（同声明异层栈的组合回退目标异值）——旁表非空时跳过缓存
+            // 读写防毒化（attr 先例同款；revert 族页罕见，常态零开销）。
+            let own_revert_fallback_active = !custom_revert_fallbacks.is_empty();
+            let cached =
+                if own_attr_active || own_zwmt_active || own_typed_registered_active || own_revert_fallback_active {
+                    None
+                } else {
+                    self.custom_gather_cache.iter().rev().find(|(k, _)| {
+                        k.registered_gen == self.registered_properties_gen
+                            && std::sync::Arc::ptr_eq(&k.parent, parent_custom)
+                            && k.own_custom == own_custom
+                    })
+                };
             if let Some((_, hit)) = cached {
                 hit.clone()
             } else if own_attr_active {
@@ -4181,12 +4260,14 @@ impl StyleSystem {
                     &view,
                     parent_custom,
                     &self.registered_properties,
+                    custom_revert_fallbacks,
                 ))
             } else {
                 let built = CustomProperties::new(gather_custom_properties(
                     cascaded,
                     parent_custom,
                     &self.registered_properties,
+                    custom_revert_fallbacks,
                 ));
                 if self.custom_gather_cache.len() >= CUSTOM_GATHER_CACHE_CAP {
                     self.custom_gather_cache.remove(0);
@@ -4194,7 +4275,7 @@ impl StyleSystem {
                 // k153：own_zwmt_active（typed 绑定标记）不入缓存——产物
                 // font 依赖，缓存键无 font 维度（旁路读写见 own_zwmt_active
                 // 检测点）。
-                if !own_zwmt_active && !own_typed_registered_active {
+                if !own_zwmt_active && !own_typed_registered_active && !own_revert_fallback_active {
                     self.custom_gather_cache.push((
                         CustomGatherKey {
                             parent: std::sync::Arc::clone(parent_custom),
@@ -4434,6 +4515,15 @@ impl StyleSystem {
                     kw_quirks,
                     &mut kw_dummy,
                 ) {
+                    // k272：重选目标为声明值原文，可能仍含 var()（revert-rule-to-var：
+                    // 回退目标＝前一规则的 `var(--green)`）——常规属性 4.5 已过站，
+                    // 就地补解（解不开保原文＝apply IACVT 同既有 lone 关键字口径）；
+                    // `--*` 键保原文落表（表持声明文本，消费期 resolve_var 解引用）。
+                    let kw_value = if kw_prop.starts_with("--") {
+                        kw_value
+                    } else {
+                        computed::resolve_var(&kw_value, &self.custom_properties)
+                    };
                     resolved_cascaded.insert(kw_prop.clone(), kw_value.clone());
                     kw_orders_owned
                         .get_or_insert_with(|| (*cascade_orders).clone())
@@ -6501,6 +6591,9 @@ enum CustomPropCssWideKeyword {
     Revert,
     /// 裸字面量残余（@layer 低层回退已由 cascade slow path 消解后才落 gather）。
     RevertLayer,
+    /// k272：裸字面/替换产物 `revert-rule`（css-cascade-5 §7.3.6）——消费
+    /// k159 旁表槽 0 规则粒度回退目标。
+    RevertRule,
 }
 
 /// 值是否恰为一个 CSS-wide 关键字（剥首尾 ASCII 空白后唯一 token、ASCII 大小写
@@ -6514,6 +6607,7 @@ fn css_wide_keyword_of(value: &str) -> Option<CustomPropCssWideKeyword> {
         "unset" => Some(CustomPropCssWideKeyword::Unset),
         "revert" => Some(CustomPropCssWideKeyword::Revert),
         "revert-layer" => Some(CustomPropCssWideKeyword::RevertLayer),
+        "revert-rule" => Some(CustomPropCssWideKeyword::RevertRule),
         _ => None,
     }
 }
@@ -6522,6 +6616,7 @@ fn gather_custom_properties(
     cascaded: &HashMap<String, String>,
     inherited: &HashMap<String, String>,
     registered: &HashMap<String, RegisteredProperty>,
+    custom_revert_fallbacks: &HashMap<String, cascade::CustomKwFallback>,
 ) -> HashMap<String, String> {
     let mut props: HashMap<String, String> = HashMap::new();
     // 1. 继承父元素的自定义属性。`inherits: false` 的注册属性不继承——在子元素重置为
@@ -6569,9 +6664,10 @@ fn gather_custom_properties(
     //    （guaranteed-invalid）；inherit＝父表计算值（注册 `inherits: false` 的显式
     //    inherit 仍取父值——css-cascade-4 §3.2 显式继承胜过继承性开关）、父表缺名
     //    回落 initial；unset＝inherits:false→initial、否则（custom 属性默认继承，
-    //    css-variables-1 §2 Inherited: yes）同 inherit；revert/revert-layer＝自身
-    //    声明级联回退——@layer 低层回退已由 cascade slow path（R2388/R5189）消解，
-    //    此处兜 cascade 无更低声明保留裸关键字的残余形态：除名交继承/初值兜底。
+    //    css-variables-1 §2 Inherited: yes）同 inherit；revert＝自身声明级联回退、
+    //    revert-layer/revert-rule＝k272 层/规则粒度级联回退（k159 旁表目标消费，
+    //    见各臂注）——字面量形的低层回退已由 cascade slow path（R2388/R5189）消解，
+    //    此处兜 var() 替换产物与 slow path 耗尽残余形态。
     //    关键字经 var() 替换到达（`--y: var(--is-initial, inherit)`）同样生效：
     //    `resolve_var_checked` 对合并表逐名解引用，环/未定义无 fallback → None →
     //    保留原文零漂移。仅处理自身声明键（键序排序保证跨键引用自底向上）；父表
@@ -6621,13 +6717,54 @@ fn gather_custom_properties(
                     apply_initial(&mut props, k);
                 }
             }
-            // revert/revert-layer：回退自身声明——「视同声明不存在」：恢复步骤 1
-            // 已继承的父表值（步骤 2 覆写须还原）；继承性关闭的注册属性按 unset
-            // 同径回初值（继承过滤在步骤 1 已行，恢复会越 `inherits: false`）。
-            // 无父值 → 除名交步骤 3 注册初值兜底。@layer 字面量形的低层回退已在
-            // cascade slow path（R2388/R5189）消解，此处只兜 cascade 无更低声明
-            // 保留裸关键字的残余形态。
-            CustomPropCssWideKeyword::Revert | CustomPropCssWideKeyword::RevertLayer => {
+            // k272：revert-rule/revert-layer 替换产物层/规则粒度级联回退——
+            // cascade-5 §7.3.5「as if no rules were specified in the current
+            // cascade layer」/§7.3.6「as if the current style rule had not been
+            // present at all」。字面量形（无 var()）的低层回退已由 cascade slow
+            // path（R2388/R5189）消解——到达本臂者＝var() 替换产物（级联期关键字
+            // 不可见）或 slow path 耗尽的裸残余。k159 旁表
+            //（[`cascade::compute_custom_kw_fallbacks`]）预记回退目标：槽 0 =
+            // revert-rule 异规则次优、槽 1 = revert-layer 低上下文次优；命中即
+            // 按级联重选语义取目标值（不问继承性——§7.3.5 回退按层不按继承）。
+            // 无目标 → 保留裸关键字残余口径（revert 同款除名/继承兜底）。
+            // <https://drafts.csswg.org/css-cascade-5/#revert-layer-keyword>
+            // <https://drafts.csswg.org/css-cascade-5/#revert-rule-keyword>
+            CustomPropCssWideKeyword::RevertLayer => match custom_revert_fallbacks.get(k).and_then(|f| f.1.clone()) {
+                Some(target) => {
+                    props.insert(k.clone(), target);
+                }
+                None => {
+                    if registered.get(k).map(|r| r.inherits).unwrap_or(true) {
+                        match inherited.get(k) {
+                            Some(v) => {
+                                props.insert(k.clone(), v.clone());
+                            }
+                            None => {
+                                props.remove(k);
+                            }
+                        }
+                    } else {
+                        props.remove(k);
+                    }
+                }
+            },
+            CustomPropCssWideKeyword::RevertRule => {
+                match custom_revert_fallbacks.get(k).and_then(|f| f.0.clone()) {
+                    Some(target) => {
+                        props.insert(k.clone(), target);
+                    }
+                    // 链式字面 revert-rule 目标不在此递归解释——FIXME(k159+)：
+                    // 4.53 站链式截止覆盖级联重选面；此处无目标按残余口径兜底。
+                    None => {
+                        props.remove(k);
+                    }
+                }
+            }
+            // revert：回退自身声明——「视同声明不存在」：恢复步骤 1 已继承的父表
+            // 值（步骤 2 覆写须还原）；继承性关闭的注册属性按 unset 同径回初值
+            //（继承过滤在步骤 1 已行，恢复会越 `inherits: false`）。无父值 →
+            // 除名交步骤 3 注册初值兜底。
+            CustomPropCssWideKeyword::Revert => {
                 if registered.get(k).map(|r| r.inherits).unwrap_or(true) {
                     match inherited.get(k) {
                         Some(v) => {
@@ -6817,14 +6954,17 @@ struct CascadeKeySources {
     /// CSS2 Appendix D 表现提示（`collect_presentational_hints` 输出）。
     hints: Vec<(String, String)>,
     /// 选择器匹配收集（`matcher::collect_matching_declarations_with_media` /
-    /// `collect_pseudo_declarations_with_media` 输出）。
-    matching: Vec<(String, String, bool, (u32, u32, u32), Option<usize>)>,
+    /// `collect_pseudo_declarations_with_media` 输出）。k272：六元组尾位
+    /// rule_seq（同规则声明组标识）入键——revert-rule 产物回退目标随规则
+    /// 分组异值，position 不区分分组（两规则各一条 vs 单规则两条同内容
+    /// 声明 position 序相同）。
+    matching: Vec<(String, String, bool, (u32, u32, u32), Option<usize>, u32)>,
     /// 45 号 M1：宿主段收集（`collect_host_declarations_with_media` 输出，
     /// tree_context=1 级联段；非 host 元素恒空）。
-    host_matching: Vec<(String, String, bool, (u32, u32, u32), Option<usize>)>,
+    host_matching: Vec<(String, String, bool, (u32, u32, u32), Option<usize>, u32)>,
     /// 45 号 M2：slotted 段收集（`collect_slotted_declarations_with_media` 输出，
     /// tree_context=1 级联段；非被分配元素恒空）。
-    slotted_matching: Vec<(String, String, bool, (u32, u32, u32), Option<usize>)>,
+    slotted_matching: Vec<(String, String, bool, (u32, u32, u32), Option<usize>, u32)>,
     /// 内联 style 属性（`parse_inline_style` 输出）。
     inline: Vec<(String, String, bool)>,
     /// UA 默认注入（`ua_decl_inputs`，含 hidden/UA display/dialog/svg/td-th/body/h1-6 等）。
@@ -6837,9 +6977,9 @@ struct CascadeKeySources {
 #[derive(Debug)]
 struct CascadeKeyRef<'a> {
     hints: &'a [(String, String)],
-    matching: &'a [(String, String, bool, (u32, u32, u32), Option<usize>)],
-    host_matching: &'a [(String, String, bool, (u32, u32, u32), Option<usize>)],
-    slotted_matching: &'a [(String, String, bool, (u32, u32, u32), Option<usize>)],
+    matching: &'a [(String, String, bool, (u32, u32, u32), Option<usize>, u32)],
+    host_matching: &'a [(String, String, bool, (u32, u32, u32), Option<usize>, u32)],
+    slotted_matching: &'a [(String, String, bool, (u32, u32, u32), Option<usize>, u32)],
     inline: &'a [(String, String, bool)],
     ua: &'a [(String, String, bool, (u32, u32, u32), Option<usize>)],
     quirks: bool,
@@ -6849,9 +6989,9 @@ struct CascadeKeyRef<'a> {
 ///（[`cascade_key_eq`]）保证。owned/借用两形态共用同一函数，保证同键同哈希。
 fn cascade_key_hash(
     hints: &[(String, String)],
-    matching: &[(String, String, bool, (u32, u32, u32), Option<usize>)],
-    host_matching: &[(String, String, bool, (u32, u32, u32), Option<usize>)],
-    slotted_matching: &[(String, String, bool, (u32, u32, u32), Option<usize>)],
+    matching: &[(String, String, bool, (u32, u32, u32), Option<usize>, u32)],
+    host_matching: &[(String, String, bool, (u32, u32, u32), Option<usize>, u32)],
+    slotted_matching: &[(String, String, bool, (u32, u32, u32), Option<usize>, u32)],
     inline: &[(String, String, bool)],
     ua: &[(String, String, bool, (u32, u32, u32), Option<usize>)],
     quirks: bool,
@@ -6870,7 +7010,7 @@ fn cascade_key_hash(
         mix_str(&mut h, p);
         mix_str(&mut h, v);
     }
-    for (p, v, imp, spec, layer) in matching {
+    for (p, v, imp, spec, layer, rule_seq) in matching {
         mix_str(&mut h, p);
         mix_str(&mut h, v);
         mix(&mut h, &[*imp as u8]);
@@ -6878,8 +7018,9 @@ fn cascade_key_hash(
         mix(&mut h, &spec.1.to_ne_bytes());
         mix(&mut h, &spec.2.to_ne_bytes());
         mix(&mut h, &layer.map(|l| l as u64 + 1).unwrap_or(0).to_ne_bytes());
+        mix(&mut h, &rule_seq.to_ne_bytes());
     }
-    for (p, v, imp, spec, layer) in host_matching {
+    for (p, v, imp, spec, layer, rule_seq) in host_matching {
         mix_str(&mut h, p);
         mix_str(&mut h, v);
         mix(&mut h, &[*imp as u8]);
@@ -6887,8 +7028,9 @@ fn cascade_key_hash(
         mix(&mut h, &spec.1.to_ne_bytes());
         mix(&mut h, &spec.2.to_ne_bytes());
         mix(&mut h, &layer.map(|l| l as u64 + 1).unwrap_or(0).to_ne_bytes());
+        mix(&mut h, &rule_seq.to_ne_bytes());
     }
-    for (p, v, imp, spec, layer) in slotted_matching {
+    for (p, v, imp, spec, layer, rule_seq) in slotted_matching {
         mix_str(&mut h, p);
         mix_str(&mut h, v);
         mix(&mut h, &[*imp as u8]);
@@ -6896,6 +7038,7 @@ fn cascade_key_hash(
         mix(&mut h, &spec.1.to_ne_bytes());
         mix(&mut h, &spec.2.to_ne_bytes());
         mix(&mut h, &layer.map(|l| l as u64 + 1).unwrap_or(0).to_ne_bytes());
+        mix(&mut h, &rule_seq.to_ne_bytes());
     }
     for (p, v, imp) in inline {
         mix_str(&mut h, p);
@@ -6931,10 +7074,10 @@ fn cascade_key_eq(a: &CascadeKeyRef<'_>, b: &CascadeKeySources) -> bool {
 /// 结果不缓存——仅未命中分支局部用于 declarations 构造，命中后无消费方。
 #[derive(Debug)]
 struct CascadeOutcome {
-    /// 非 UA 段展开结果（hints+matching+host+inline，八元组：末三位 style 属性标志、
-    /// tree_context——45 号 M1、声明 origin 树作用域根——k131 Face C），即
-    /// `expanded_with_layer`；后半段 author width/height 判定（select/input
-    /// intrinsic sizing 门）仍从它读取。
+    /// 非 UA 段展开结果（hints+matching+host+inline，九元组：末四位 style 属性标志、
+    /// tree_context——45 号 M1、声明 origin 树作用域根——k131 Face C、
+    /// rule_seq 规则组标识——k272），即 `expanded_with_layer`；后半段
+    /// author width/height 判定（select/input intrinsic sizing 门）仍从它读取。
     expanded: Vec<(
         String,
         String,
@@ -6944,6 +7087,7 @@ struct CascadeOutcome {
         bool,
         u8,
         Option<NodeId>,
+        u32,
     )>,
     /// `cascade_with_orders` 输出（步骤 4 起按 `&` 消费，Arc 共享不可变安全）。
     cascaded: HashMap<String, String>,
@@ -7549,6 +7693,13 @@ static KC5R111_IF_FACE: [u8; 18] = *b"ZW-KC5R111-IF-FACE";
 #[used]
 #[allow(dead_code)]
 static KC5R112_IF_FN_FACE: [u8; 21] = *b"ZW-KC5R112-IF-FN-FACE";
+
+/// k272 revert-rule 刀指纹（rule_seq 规则粒度回退轴——关键字识别＋4.53 站链式
+/// 规则截止＋gather 步骤 2.5 旁表消费臂＋级联缓存键 rule_seq 维度；DCE 防剥
+/// 同 k112 形——#[used] static 字节数组物化 bin 指纹）。
+#[used]
+#[allow(dead_code)]
+static K272_REVERTRULE_FACE: [u8; 23] = *b"ZW-K272-REVERTRULE-FACE";
 
 /// 级联输入声明 random key 展开前 canonical 化（CSS Values 5 §9.4.1）：
 /// omitted/auto key 以**原声明属性名**展开（`margin: V1 V2` → `ua-margin-1` /

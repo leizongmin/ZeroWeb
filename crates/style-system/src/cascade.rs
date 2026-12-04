@@ -67,6 +67,12 @@ pub struct CascadeOrder {
     /// `<dashed-function>` 替换站按声明作用域链查函数注册表（内层屏蔽外层、链尾落
     /// 文档表）。
     pub scope_root: Option<zero_dom::NodeId>,
+    /// k272（css-cascade-5 §7.3.6 `revert-rule` 按**样式规则**回滚——
+    /// https://drafts.csswg.org/css-cascade-5/#revert-rule-keyword）：声明所属样式规则
+    /// 标识（matcher `push_style_rule_decls` 入口快照；同一次出栈的声明同值）。
+    /// `revert-rule` 重选排除同值组的全部声明（规则视同不存在）；排序不消费该轴。
+    /// UA 段/表现提示/内联段为段内合成值（段间加偏移防跨段同值误组）。
+    pub rule_seq: u32,
 }
 
 impl CascadeOrder {
@@ -87,6 +93,7 @@ impl CascadeOrder {
             style_attribute: false,
             tree_context: 0,
             scope_root: None,
+            rule_seq: 0,
         }
     }
 
@@ -1072,8 +1079,26 @@ pub(crate) fn compute_custom_kw_fallbacks(
         let mut sorted: Vec<&CascadedDeclaration<'_>> = decls.clone();
         // R4245 排序键复用（important 分区层序反转同 slow path 语义）。
         sorted.sort_by_key(|a| std::cmp::Reverse(cascade_slow_key(&a.order)));
-        // revert-rule：排序序紧邻次优（rule 粒度——同 context 或更低都算）。
-        let rule = sorted.get(1).map(|d| d.value.trim().to_string());
+        // revert-rule：排序序中首个**异规则**且非链中字面 `revert-rule` 的次优
+        //（k272 rule_seq 粒度——§7.3.6 规则视同不存在：同规则靠前声明不作回退
+        // 目标；中间规则的字面 revert-rule 按重放语义续入排除集，
+        // revert-rule-custom-property rule3→rule2→rule1 链）。回退值仍为其他
+        // 关键字（--g() 调用文本递归产物等）不在此递归解释——FIXME(k159+)：
+        // 由消费臂按关键字语义续解。
+        let mut excluded_rules: std::collections::HashSet<u32> = std::collections::HashSet::new();
+        excluded_rules.insert(sorted[0].order.rule_seq);
+        let mut rule: Option<String> = None;
+        for d in &sorted {
+            if excluded_rules.contains(&d.order.rule_seq) {
+                continue;
+            }
+            if is_revert_rule_value(d.value) {
+                excluded_rules.insert(d.order.rule_seq);
+                continue;
+            }
+            rule = Some(d.value.trim().to_string());
+            break;
+        }
         // revert-layer：剔除排序首位所属 cascade context 后的次优（context 粒度）。
         let top_ctx = CascadeCtx::of(&sorted[0].order);
         let layer = sorted
@@ -1099,7 +1124,9 @@ pub struct KwSubstDecl {
 }
 
 /// k270 旁表登记：胜者值含 var() 时记录该属性全部声明（值＋order）。
-/// 字面关键字胜者已被 slow path 消解（值不含 var()），不入表。
+/// k272：胜者为裸 `revert-rule` 时同样登记——字面 `revert-rule` 不触发 slow path
+///（非 revert/revert-layer），级联保留关键字交 4.53 站按规则粒度重选。
+/// 字面 revert/revert-layer 胜者已被 slow path 消解（值不含 var()），不入表。
 fn record_kw_subst_decls(
     table: &mut HashMap<String, Vec<KwSubstDecl>>,
     active: bool,
@@ -1107,7 +1134,7 @@ fn record_kw_subst_decls(
     decls: &[CascadedDeclaration<'_>],
     winner_value: &str,
 ) {
-    if active && contains_var_function(winner_value) {
+    if active && (contains_var_function(winner_value) || is_revert_rule_value(winner_value)) {
         table.insert(
             property.to_string(),
             decls
@@ -1129,11 +1156,15 @@ fn record_kw_subst_decls(
 /// - `revert`：origin 截止——同 origin 全部上下文移除，取更低 origin 次优；
 /// - `revert-layer`：cascade context 截止——同 context 及以上移除（多层嵌套
 ///   逐层更新），同 origin 更低 context 或更低 origin 次优；
-/// - `revert-rule`：排除消费声明自身（cascade-7 rule 粒度），取排序紧邻次优。
+/// - `revert-rule`：规则截止（k272，css-cascade-5 §7.3.6「as if the current
+///   style rule had not been present at all」）——消费声明所属**样式规则**的
+///   全部声明一并排除（同块靠前声明同规则同灭），取其余排序次优；链式：余下
+///   声明为字面 `revert-rule` 时其规则续入排除集（revert-rule-basic「A chain
+///   of revert-rule works」）。
 ///
-/// 剩余声明中出现字面 revert 族时链式更新截止（与 slow path 同款循环语义）。
-/// 截止耗尽（无参与声明）→ `None`＝保持现状（常规属性交 inheritance lone
-/// 关键字 ≈unset 解析；`--*` 键交 gather step 2.5 既有除名处置）。
+/// 剩余声明中出现字面 revert/revert-layer 时链式更新截止（与 slow path 同款
+/// 循环语义）。截止耗尽（无参与声明）→ `None`＝保持现状（常规属性交
+/// inheritance lone 关键字 ≈unset 解析；`--*` 键交 gather step 2.5 既有除名处置）。
 pub(crate) fn kw_subst_cutoff_select(
     property: &str,
     decls: &[KwSubstDecl],
@@ -1152,7 +1183,12 @@ pub(crate) fn kw_subst_cutoff_select(
     } else if keyword.eq_ignore_ascii_case("revert") {
         revert_cutoff = Some(winner_order.origin);
     }
-    let exclude_self = keyword.eq_ignore_ascii_case("revert-rule");
+    // k272：revert-rule 规则排除集（胜者规则种子；链式字面 revert-rule 续入）。
+    let rule_cutoff = keyword.eq_ignore_ascii_case("revert-rule");
+    let mut excluded_rules: std::collections::HashSet<u32> = std::collections::HashSet::new();
+    if rule_cutoff {
+        excluded_rules.insert(winner_order.rule_seq);
+    }
     for d in &sorted {
         let valid = is_css_wide_keyword(&d.value)
             || (!is_invalid_negative_length(property, &d.value)
@@ -1161,8 +1197,14 @@ pub(crate) fn kw_subst_cutoff_select(
         if !valid {
             continue;
         }
-        if exclude_self && d.order == *winner_order {
-            continue;
+        if rule_cutoff {
+            if excluded_rules.contains(&d.order.rule_seq) {
+                continue;
+            }
+            if is_revert_rule_value(&d.value) {
+                excluded_rules.insert(d.order.rule_seq);
+                continue;
+            }
         }
         if is_revert_layer_value(&d.value) {
             cutoff = Some((d.order.origin, CascadeCtx::of(&d.order)));
@@ -1354,6 +1396,8 @@ fn decl_value_has_random_word(value: &str) -> bool {
 }
 
 /// 是否为 CSS-wide 关键字（合法，但非 apply 直接解析，由 inheritance/compute 处理）。
+/// k272：`revert-rule` 入列（css-cascade-5 §7.3.6 cascade-dependent keyword，
+/// 全属性合法）——级联合法门放行后由 4.53 站按规则粒度截止重选消费。
 fn is_css_wide_keyword(value: &str) -> bool {
     let v = value.trim();
     v.eq_ignore_ascii_case("inherit")
@@ -1361,6 +1405,12 @@ fn is_css_wide_keyword(value: &str) -> bool {
         || v.eq_ignore_ascii_case("unset")
         || v.eq_ignore_ascii_case("revert")
         || v.eq_ignore_ascii_case("revert-layer")
+        || v.eq_ignore_ascii_case("revert-rule")
+}
+
+/// 值是否为 `revert-rule` 关键字（k272 旁表登记触发条件）。
+fn is_revert_rule_value(value: &str) -> bool {
+    value.trim().eq_ignore_ascii_case("revert-rule")
 }
 
 /// 从样式表中收集所有匹配的声明。
@@ -3165,8 +3215,30 @@ mod tests {
     /// var(--unknown, revert-rule)` 应回前一规则 `1px`）。
     #[test]
     fn k270_revert_rule_product_excludes_winner() {
-        let r0 = CascadeOrder::new(Origin::Author, None, (0, 1, 0), 0, false);
-        let r1 = CascadeOrder::new(Origin::Author, None, (0, 1, 0), 1, false);
+        // k272：rule 粒度排除按 rule_seq——两条声明须异规则（构造字面量带
+        // 段内序号；CascadeOrder::new 恒 0 会同规则互杀）。
+        let r0 = CascadeOrder {
+            origin: Origin::Author,
+            layer_index: None,
+            specificity: (0, 1, 0),
+            position: 0,
+            important: false,
+            style_attribute: false,
+            tree_context: 0,
+            scope_root: None,
+            rule_seq: 10,
+        };
+        let r1 = CascadeOrder {
+            origin: Origin::Author,
+            layer_index: None,
+            specificity: (0, 1, 0),
+            position: 1,
+            important: false,
+            style_attribute: false,
+            tree_context: 0,
+            scope_root: None,
+            rule_seq: 11,
+        };
         let decls = vec![
             KwSubstDecl {
                 value: "1px".to_string(),
@@ -3182,6 +3254,143 @@ mod tests {
             .expect("紧邻次优存在");
         assert_eq!(value, "1px");
         assert_eq!(order, r0);
+    }
+
+    /// k272：字面 `revert-rule` 链式回退——连续两条规则都写 revert-rule 时
+    /// 逐规则续入排除集，落链底首条实体声明（cascade-5 §7.3.6「as if the
+    /// current style rule had not been present at all」逐条重放）。driving:
+    /// revert-rule-custom-property.html rule3→rule2→rule1 链。
+    #[test]
+    fn k272_revert_rule_chains_through_multiple_rules() {
+        let mk = |pos: usize, seq: u32| CascadeOrder {
+            origin: Origin::Author,
+            layer_index: None,
+            specificity: (0, 1, 0),
+            position: pos,
+            important: false,
+            style_attribute: false,
+            tree_context: 0,
+            scope_root: None,
+            rule_seq: seq,
+        };
+        // rule1(seq10)=green、rule2(seq11)=revert-rule、rule3(seq12)=
+        // revert-rule（胜者）→ 链式排除 rule3/rule2，落 rule1 green。
+        let r1 = mk(0, 10);
+        let r2 = mk(1, 11);
+        let r3 = mk(2, 12);
+        let decls = vec![
+            KwSubstDecl {
+                value: "green".to_string(),
+                order: r1.clone(),
+            },
+            KwSubstDecl {
+                value: "revert-rule".to_string(),
+                order: r2.clone(),
+            },
+            KwSubstDecl {
+                value: "revert-rule".to_string(),
+                order: r3.clone(),
+            },
+        ];
+        let mut dummy = ComputedStyle::default();
+        let (value, order) =
+            kw_subst_cutoff_select("color", &decls, &r3, "revert-rule", false, &mut dummy).expect("链底存在");
+        assert_eq!(value, "green");
+        assert_eq!(order, r1);
+    }
+
+    /// k272：同块早前声明一并消失——胜者规则（同 rule_seq）内更早实体声明
+    /// 不回退可见（cascade-5 §7.3.6 规则粒度：整条规则如同不存在）。
+    #[test]
+    fn k272_revert_rule_excludes_winner_rule_earlier_decls() {
+        let mk = |pos: usize, seq: u32| CascadeOrder {
+            origin: Origin::Author,
+            layer_index: None,
+            specificity: (0, 1, 0),
+            position: pos,
+            important: false,
+            style_attribute: false,
+            tree_context: 0,
+            scope_root: None,
+            rule_seq: seq,
+        };
+        // rule0(seq0)=red；rule1(seq1) 含 green(pos0)+revert-rule(pos1 胜者)
+        // → 同块 green 一并排除，落 rule0 red。
+        let r0 = mk(0, 0);
+        let r1a = mk(1, 1);
+        let r1b = mk(2, 1);
+        let decls = vec![
+            KwSubstDecl {
+                value: "red".to_string(),
+                order: r0.clone(),
+            },
+            KwSubstDecl {
+                value: "green".to_string(),
+                order: r1a,
+            },
+            KwSubstDecl {
+                value: "revert-rule".to_string(),
+                order: r1b.clone(),
+            },
+        ];
+        let mut dummy = ComputedStyle::default();
+        let (value, order) =
+            kw_subst_cutoff_select("color", &decls, &r1b, "revert-rule", false, &mut dummy).expect("更低规则存在");
+        assert_eq!(value, "red");
+        assert_eq!(order, r0);
+    }
+
+    /// k272：custom property 回退旁表槽 0 链式——rule3/rule2 字面
+    /// `revert-rule` 续入排除集，槽 0 落 rule1 green（gather RevertRule 臂
+    /// 直取，driving: revert-rule-custom-property.html 全绿链）。
+    #[test]
+    fn k272_custom_kw_fallback_slot0_chains_revert_rule() {
+        let mk = |pos: usize, seq: u32| CascadeOrder {
+            origin: Origin::Author,
+            layer_index: None,
+            specificity: (0, 1, 0),
+            position: pos,
+            important: false,
+            style_attribute: false,
+            tree_context: 0,
+            scope_root: None,
+            rule_seq: seq,
+        };
+        let decls = vec![
+            CascadedDeclaration {
+                property: "--x",
+                value: "green",
+                order: mk(0, 10),
+            },
+            CascadedDeclaration {
+                property: "--x",
+                value: "revert-rule",
+                order: mk(1, 11),
+            },
+            CascadedDeclaration {
+                property: "--x",
+                value: "revert-rule",
+                order: mk(2, 12),
+            },
+        ];
+        let fb = compute_custom_kw_fallbacks(&decls);
+        assert_eq!(fb.get("--x").and_then(|f| f.0.clone()), Some("green".to_string()));
+        // 同规则双声明：同块靠前声明不作回退目标（规则粒度）——单规则页槽 0 无处
+        // 可去（None 不入表）。
+        let same_rule = vec![
+            CascadedDeclaration {
+                property: "--y",
+                value: "red",
+                order: mk(0, 5),
+            },
+            CascadedDeclaration {
+                property: "--y",
+                value: "revert-rule",
+                order: mk(1, 5),
+            },
+        ];
+        let fb2 = compute_custom_kw_fallbacks(&same_rule);
+        assert!(fb2.get("--y").and_then(|f| f.0.clone()).is_none());
     }
 
     /// k270：胜者含 var() 时旁表登记全量声明（含低优先级与 UA origin 形）。

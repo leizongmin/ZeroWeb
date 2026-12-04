@@ -6,8 +6,11 @@
 /// k164：style() Range 数学比较求值（独立模块——本文件超 2000 行上限不再扩）。
 pub(crate) mod style_range;
 
-/// 匹配声明结果类型：(属性名, 属性值, 是否important, 特异性, 层索引)
-pub(crate) type MatchingDecl = (String, String, bool, (u32, u32, u32), Option<usize>);
+/// 匹配声明结果类型：(属性名, 属性值, 是否important, 特异性, 层索引, 规则序)
+/// k272：第 6 元 `rule_seq` ＝ [`push_style_rule_decls`] 入口 `results.len()`
+/// 快照——同一次规则出栈的全部声明同值（css-cascade-5 §7.3.6 `revert-rule`
+/// 按**样式规则**回滚需要规则身份；同规则声明在级联重选中一体排除）。
+pub(crate) type MatchingDecl = (String, String, bool, (u32, u32, u32), Option<usize>, u32);
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -4547,6 +4550,8 @@ fn collect_style_rule_decls(
 /// 将已命中 Style 规则的声明推入收集结果（specificity 按命中选择器计）。
 /// 45 号 M1 起 [`collect_host_declarations_with_media`] 与常规收集共用此出栈路径，
 /// 保证 justify-all 双声明展开等收集层语义两边一致。
+/// k272：入口 `results.len()` 快照为 `rule_seq`（同规则同值；选择器多次命中即
+/// 多次出栈，各自成组——cascade 每个命中＝独立声明组）。
 fn push_style_rule_decls(
     style_rule: &zero_css_parser::ast::StyleRule,
     selector: &Selector,
@@ -4554,6 +4559,7 @@ fn push_style_rule_decls(
     current_layer: Option<usize>,
 ) {
     let spec = zero_css_parser::selector::specificity(selector);
+    let rule_seq = results.len() as u32;
     for decl in &style_rule.declarations {
         // CSS Text 3 §7.1：`text-align: justify-all` = justify +
         // text-align-last: justify（末行也两端对齐）。在 declaration 收集层
@@ -4567,6 +4573,7 @@ fn push_style_rule_decls(
                 decl.important,
                 spec,
                 current_layer,
+                rule_seq,
             ));
             results.push((
                 "text-align-last".to_string(),
@@ -4574,6 +4581,7 @@ fn push_style_rule_decls(
                 decl.important,
                 spec,
                 current_layer,
+                rule_seq,
             ));
         } else {
             results.push((
@@ -4582,6 +4590,7 @@ fn push_style_rule_decls(
                 decl.important,
                 spec,
                 current_layer,
+                rule_seq,
             ));
         }
     }

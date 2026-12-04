@@ -703,7 +703,7 @@ s + * { color: gray; }
     let has_color = |el: NodeId, v: &str| {
         collect_matching_declarations_with_media(&doc, el, &sheets, &index, None, None)
             .iter()
-            .any(|(p, val, _, _, _)| p == "color" && val == v)
+            .any(|(p, val, ..)| p == "color" && val == v)
     };
     let spans = elements_by_tags(&doc, &["span"]);
     assert_eq!(spans.len(), 2, "两 span（s1/s2）");
@@ -849,7 +849,7 @@ p[lang] { color: pink; }
     let has = |el: NodeId, prop: &str, v: &str| {
         collect_matching_declarations_with_media(&doc, el, &sheets, &index, None, None)
             .iter()
-            .any(|(p, val, _, _, _)| p == prop && val == v)
+            .any(|(p, val, ..)| p == prop && val == v)
     };
     let by_tag = |t: &str, i: usize| elements_by_tags(&doc, &[t])[i];
     let div_h = by_tag("div", 0);
