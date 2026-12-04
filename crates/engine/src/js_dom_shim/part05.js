@@ -10937,6 +10937,71 @@
     }
     return null;
   }
+  // 刀174（wptfyi-html）：`:heading`/`:heading(N)` 纯伪类形态识别（part04 matches
+  // 特判消费）。返 -1＝无参 `:heading`、1..9＝有参 level、-2＝heading 形但参数非法
+  //（前导零/0/≥10——CSS <integer> 无前导零，落宿主链按既有 invalid 语义抛）、
+  // null＝非 heading 形（不特判）。
+  function _zwMatchHeadingSelector(q) {
+    var _k174m = /^:heading(?:\(\s*(\d{1,4})\s*\))?$/.exec(String(q));
+    if (!_k174m) return null;
+    if (_k174m[1] === undefined) return -1;
+    if (!/^[1-9]$/.test(_k174m[1])) return -2;
+    return _k174m[1] | 0;
+  }
+
+  // 刀174：heading level 判定（HTML PR #11086 headingoffset/headingreset，
+  // https://github.com/whatwg/html/pull/11086）。expected -1＝`:heading`（有无
+  // level 即匹配）、1..9＝`:heading(N)`（level 相等）。语义（headingoffset-and-
+  // headingreset＋mutations 两页全 case 反推，五组嵌套/reset 值验算通过）：
+  // ① 仅 h1-h6（HTML）有 heading level，默认 1..6；
+  // ② 链＝shadow 感知树父链（parentNode 链＋null 时 `.host` 边续爬——getRootNode
+  //    composed 同型；slot 分配不参与——「slot's headingoffset does not affect」
+  //    钉面），**倒序**（根方向→self）累积：站上元素有 headingreset → 累积清零
+  //   （阻断已爬祖先继承——resetInteraction「reset blocks outer」钉面），每站
+  //    += max(headingoffset, 0)（负值钳 0——nested ±values 钉面）；
+  // ③ aria-level 不覆写（PR #11086 最终版移除——语料钉面 h1 offset9 aria-level=3
+  //    data-expected-offset=9：level=clamp(1+9)=9）；
+  // ④ clamp [1,9]；headingoffset 属性值非法按 0（testInvalid 钉面）。
+  // detached handle 元素（createElement('h1') 未 append）链＝[self]，:heading 仍
+  // 匹配（and-headingreset 首案钉面）。 FIXME: qSA/closest/复合选择器宿主通道。
+  function _zwHeadingLevelMatches(sel, handle, proxy, expected) {
+    var _k174tag = '';
+    try { _k174tag = String(_zwTagFast(sel, handle) || '').toUpperCase(); } catch (_eK174t) { _k174tag = ''; }
+    var _k174hm = /^H([1-6])$/.exec(_k174tag);
+    if (!_k174hm) return false;
+    var _k174lv = _k174hm[1] | 0;
+    var _k174chain = [proxy];
+    var _k174cur = proxy;
+    var _k174g = 0;
+    while (_k174cur && _k174g++ < 64) {
+      var _k174p = null;
+      try { _k174p = _k174cur.parentNode; } catch (_eK174p) { _k174p = null; }
+      if (!_k174p) {
+        try { if (_k174cur.host !== undefined && _k174cur.host) _k174p = _k174cur.host; } catch (_eK174h) { _k174p = null; }
+      }
+      if (!_k174p || _k174p === _k174cur) break;
+      _k174chain.push(_k174p);
+      _k174cur = _k174p;
+    }
+    var _k174acc = 0;
+    for (var _k174i = _k174chain.length - 1; _k174i >= 0; _k174i--) {
+      var _k174el = _k174chain[_k174i];
+      var _k174rst = false;
+      try { _k174rst = _k174el.hasAttribute('headingreset') === true; } catch (_eK174r) { _k174rst = false; }
+      if (_k174rst) _k174acc = 0;
+      var _k174off = null;
+      try { _k174off = _k174el.getAttribute('headingoffset'); } catch (_eK174o) { _k174off = null; }
+      if (_k174off !== null && _k174off !== undefined && _k174off !== '') {
+        var _k174ov = parseInt(String(_k174off).trim(), 10);
+        if (!isNaN(_k174ov) && _k174ov > 0) _k174acc += _k174ov;
+      }
+    }
+    _k174lv += _k174acc;
+    if (_k174lv < 1) _k174lv = 1;
+    if (_k174lv > 9) _k174lv = 9;
+    return expected === -1 ? true : _k174lv === expected;
+  }
+
   function _zwHandleClosest(handle, selector) {
     var anchor = (typeof _r100SelOfHandle === 'function') ? _r100SelOfHandle(handle) : null;
     if (anchor && typeof __zw_closest === 'function') {

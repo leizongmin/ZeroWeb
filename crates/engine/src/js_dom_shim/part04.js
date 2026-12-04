@@ -4718,6 +4718,28 @@
         // WC-M3（web-components goal）：`el.slot` IDL 反射读（HTMLElement slot → slot
         // 内容属性，缺省 ''）与 `el.assignedSlot`（light DOM 节点被分配的 slot——本 shim
         // 的分配视图：沿宿主方向找 shadow root，其内 name 匹配的 slot）。
+        // 刀174（wptfyi-html）：headingOffset/headingReset IDL 反射（HTML PR #11086）
+        // ——任意元素皆有（headingoffset 语料 div.headingOffset=3 影响子 h1 面）。
+        // getter 解析失败返 0（testInvalid「invalid headingoffset → headingOffset 0」
+        // 钉面）；headingReset 反映 headingreset 内容属性有无。
+        if (prop === 'headingOffset') {
+          try {
+            var _k174ho = (handle && typeof __zw_get_attr_handle === 'function')
+              ? __zw_get_attr_handle(handle, 'headingoffset')
+              : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'headingoffset') : '');
+            if (_k174ho === null || _k174ho === undefined || _k174ho === '') return 0;
+            var _k174hov = parseInt(String(_k174ho).trim(), 10);
+            return isNaN(_k174hov) ? 0 : _k174hov;
+          } catch (_eK174ho) { return 0; }
+        }
+        if (prop === 'headingReset') {
+          try {
+            var _k174hrr = (handle && typeof __zw_has_attr_handle === 'function')
+              ? __zw_has_attr_handle(handle, 'headingreset') === '1'
+              : (typeof __zw_has_attr === 'function' ? __zw_has_attr(sel, 'headingreset') === '1' : false);
+            return _k174hrr === true;
+          } catch (_eK174hr) { return false; }
+        }
         if (prop === 'slot') {
           var _wcSlotV = '';
           try {
@@ -7003,6 +7025,18 @@
             // https://html.spec.whatwg.org/multipage/popover.html#the-popover-open-pseudo-class
             if (q === ':popover-open') {
               return !!_zwTopLayer[key] && _zwReadPopover(sel, handle) !== null && _zwIsConnected(sel, handle);
+            }
+            // 刀174（wptfyi-html）：`:heading` / `:heading(N)` 纯伪类——heading level
+            // 判定（HTML PR #11086 headingoffset/headingreset 与 selectors 集成，
+            // https://github.com/whatwg/html/pull/11086）。host 选择器引擎无该伪类
+            //（:focus/:modal 同款 JS 侧特判设计）——headingoffset 语料 91F 全部是
+            // matches 纯形 SyntaxError。`_zwMatchHeadingSelector` 返 -2＝heading 形
+            // 但参数非法 → 不特判，落宿主链按既有 invalid 语义抛 SyntaxError。
+            // FIXME: qSA/closest/复合选择器（`div:heading(1)`）宿主通道未实现
+            //（headingoffset 语料全 matches 纯形）。
+            var _k174hm = _zwMatchHeadingSelector(q);
+            if (_k174hm !== null && _k174hm !== -2) {
+              return _zwHeadingLevelMatches(sel, handle, proxy, _k174hm);
             }
             // 刀㊽（sanitizer-api，2026-11-27）：`:defined` 裸伪类同 turn 判定——host
             // `__zw_matches` 读已 apply 快照，同 turn 新建/消毒写入子树的锚不可解析恒
@@ -17311,6 +17345,24 @@
             _r5432Chain = Object.getPrototypeOf(_r5432Chain);
             _r5432Guard++;
           }
+        }
+        // 刀174（wptfyi-html）：headingOffset/headingReset IDL setter 反射（HTML PR
+        // #11086）。headingOffset=数字串写内容属性（0 同写——mutations cleanup
+        // `headingOffset = 0` 后 attr "0" 解析 0 无 offset 语义）；非有限数按 String(v)
+        // 直写（语料只覆盖整数形）。headingReset true→置属性、false→移除。
+        if (p === 'headingOffset') {
+          try {
+            var _k174sov = String(value);
+            _makeProxy(sel, handle).setAttribute('headingoffset', _k174sov);
+          } catch (_eK174so) {}
+          return true;
+        }
+        if (p === 'headingReset') {
+          try {
+            if (value) _makeProxy(sel, handle).setAttribute('headingreset', '');
+            else _makeProxy(sel, handle).removeAttribute('headingreset');
+          } catch (_eK174sr) {}
+          return true;
         }
         // js-dom M3 R98：symbol-keyed 写直入 expando（普通对象语义——symbol 永不映射内容
         // 属性）。lit createProperty 的 accessor fallback `set(t){this[s]=t}`（s = Symbol()）
