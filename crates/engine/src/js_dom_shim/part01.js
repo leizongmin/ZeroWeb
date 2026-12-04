@@ -192,8 +192,45 @@
       }
       try { return globalThis.getComputedStyle ? globalThis.getComputedStyle(el) : null; } catch (_e) { return null; }
     };
-    (function collect(node, ws, tt) {
+    // 刀166：visibility plain 二级通道——engine gCS 对 plain 元素（innerHTML
+    // 产物，无 __zwSelector/__zwHandle）host miss 恒返 ''（plain 兜底名单仅
+    // color/font-size/font-family/background-color/opacity/position-area/
+    // font-weight，visibility 不在其列——part01 gCS get/getPropertyValue 尾臂），
+    // 收集器取不到计算真值。bulk/host 命中（真值含继承级联）非空即用不受扰；
+    // 仅 gCS 空读时直调 __zwPlainComputed 继承走查臂（part01c 刀166 臂——自
+    // elt 上行首个可解析声明，无源返初值 'visible'）。双通道皆缺退化沿线程
+    // 参数继承。
+    var _visOf = function (el, fallback) {
+      if (el && typeof globalThis.__zwPlainComputed === 'function') {
+        try {
+          var _v = globalThis.__zwPlainComputed(el, 'visibility');
+          if (_v) return String(_v);
+        } catch (_eVis) {}
+      }
+      return fallback || 'visible';
+    };
+    (function collect(node, ws, tt, vis, skipDispPrune) {
       if (!node) return;
+      // 刀166：select 渲染项走查 helper（语义见 collect select 臂注）。option 项
+      // 块界收集自身内容；optgroup 自身块界后同规则下钻；其余元素透明下钻；
+      // select 上下文全部文本节点忽略。置 collect 体内——具名函数表达式绑定
+      // 仅体内可见，外置 helper 不可达（ReferenceError）。
+      var _selWalk = function (el, ws, tt, vis) {
+        var _k = (Array.isArray(el.childNodes)) ? el.childNodes
+          : (Array.isArray(el.children) ? el.children : null);
+        if (!_k) return;
+        for (var _i = 0; _i < _k.length; _i++) {
+          var _e = _k[_i]; if (!_e || _e.nodeType !== 1) continue;
+          var _tg = _e.tagName ? String(_e.tagName).toLowerCase() : '';
+          if (_tg === 'option') {
+            _flush('block'); collect(_e, ws, tt, vis, true); _flush('block');
+          } else if (_tg === 'optgroup') {
+            _flush('block'); _selWalk(_e, ws, tt, vis); _flush('block');
+          } else {
+            _selWalk(_e, ws, tt, vis);
+          }
+        }
+      };
       var t = node.nodeType;
       if (t === 3 || t === 4) {
         var _txt = node.nodeValue != null ? node.nodeValue
@@ -202,10 +239,27 @@
       }
       if (t === 9) t = 1; // Document 子列表按元素遍历
       if (t !== 1) return;
-      // 根元素自身可见性：可解析（有 selector）时 display:none / visibility hidden 直接空。
-      // t-g2b R6：批量站点根可见性同走批量记录流（miss 回落 gCS）。
+      // 根元素 display:none 仍整枝剪除（CSS2.1 §9.2.1 none 子树不可被子代 display
+      // 覆写）。t-g2b R6：批量站点根可见性同走批量记录流（miss 回落 gCS）。
+      // skipDispPrune（刀166）：select walk 根层豁免——engine 级联对 option/optgroup
+      // 的 display:none 是布局 widget 近似（style-system ua_default_display
+      // R1679 ZW_SELECT_SUPPRESS_OPTIONS：ZW 无 select popup shadow tree，抑制
+      // option 盒由 paint_select_value 绘按钮文本），非渲染文本真值；innerText
+      // 语义 select 渲染其选项（getter.html「contents of options preserved」）。
+      // 仅豁免 option 根层剪枝（bulk/host 记录不可辨作者 none 与 widget 抑制），
+      // option 子树内后代仍走通用剪枝；plain 世界 option 经 _zwUaDisplay 本就
+      // 'block'，豁免零增量。
       var _rCs = _styleOf(node);
-      if (_rCs && (_rCs.display === 'none' || _rCs.visibility === 'hidden' || _rCs.visibility === 'collapse')) return;
+      if (_rCs && _rCs.display === 'none' && !skipDispPrune) return;
+      // 刀166（wptfyi-html，2026-12-04）：visibility 改线程不剪枝——hidden/collapse
+      // 元素盒仍在（块界/原子边机制保留），仅文本馈入门控；后代可显式 visible
+      // 覆写（getter.html「visibility:visible child rendered」钉面）。计算真值
+      // （bulk/host 级联含继承；plain 元素 gCS 空读走 _visOf 二级通道直调
+      // __zwPlainComputed 继承走查臂解析全链）非空即用；退化（双通道缺）沿
+      // 线程参数继承。
+      // https://drafts.csswg.org/css-visibility/#visibility
+      var _nv = (_rCs && _rCs.visibility) ? String(_rCs.visibility) : _visOf(node, vis);
+      var _nodeVisible = _nv === 'visible';
       // white-space 生效值：computed（含继承）→ 自身 style attr / pre 族 → 父链继承。
       if (_rCs && _rCs.whiteSpace) ws = String(_rCs.whiteSpace);
       else {
@@ -226,28 +280,25 @@
         var c = kids[i]; if (!c) continue;
         var ct = c.nodeType;
         if (ct === 3 || ct === 4) {
+          if (!_nodeVisible) continue; // 刀166：hidden/collapse 元素自身文本不馈入
           var ctxt = c.nodeValue != null ? c.nodeValue
             : (c.data != null ? c.data : (c.textContent != null ? c.textContent : ''));
           _feed(_ttApply(String(ctxt), tt), _mode(ws)); continue;
         }
         if (ct !== 1) continue;
         var tag = c.tagName ? String(c.tagName).toLowerCase() : '';
-        if (tag === 'script' || tag === 'style' || tag === 'noscript' || tag === 'template' || tag === 'head' || tag === 'title') continue;
         if (tag === 'br') { _flush('br'); continue; }
-        if (tag === 'textarea' || tag === 'select' || tag === 'input') {
-          // input 系 replaced 原子行内（刀96 段边界：挂起空格先兑现——"abc <input>"
-          // 端界不吞、后随段行首空格保留）；textarea/select 值馈入维持旧合并形态
-          // 零扰动（无钉面不扩面）。
-          if (tag === 'input' && _pend && _cur !== '') { _cur += ' '; }
-          var iv = c.value; _feed(iv != null ? String(iv) : '', 2);
-          if (tag === 'input') { _pend = false; _afterAtomic = true; }
-          continue;
-        }
-        // 刀96：replaced 原子行内按标签先行判定（UA 表 img/canvas 落 'inline' 兜底、
-        // display 通道不可辨原子性。
-        var _atomic = (tag === 'img' || tag === 'canvas');
+        if (tag === 'noscript' || tag === 'template' || tag === 'head' || tag === 'title') continue;
+        // 刀166：svg defs/stop 非渲染子树（HTML §rendered text collection：SVG 非
+        // renderable 子元素内容不渲染——getter.html svg defs/stop 2F）。rp 不在此
+        // 恒 skip——UA display:none 默认 skip 但作者显式 display:block 渲染为块
+        // （getter.html「display:block <rp>」2F），走下方 script/style 同款覆写臂。
+        if (tag === 'defs' || tag === 'stop') continue;
         // t-g2b R6 批量站点：可见性/原子性判定样式取批量记录流（miss 回落 gCS）。
         var cs = _styleOf(c);
+        // 刀166：display:none 剪枝保留（子代 display 不可覆写——CSS2.1 §9.2.1）；
+        // visibility 不再剪枝（线程化，见 collect 入口注）。
+        if (cs && cs.display === 'none') continue;
         // 子元素 text-transform 生效值（刀95）：computed → 自身 style accessor/attr
         // → 继承父值（CSS 继承属性语义）。
         var ctt = tt;
@@ -256,13 +307,77 @@
           var _cTt = _ttOwnStyle(c);
           if (_cTt) ctt = _cTt;
         }
+        // 子元素 visibility 生效值：计算真值非空即用（bulk/host 含继承；plain
+        // 走 _visOf 二级通道），退化沿 _nv 继承。
+        var _cv = (cs && cs.visibility) ? String(cs.visibility) : _visOf(c, _nv);
+        // 刀166：script/style display 覆写臂——UA display:none（slice26 表/host
+        // UA 级联）仍跳；作者显式非 none display → 块渲染（getter.html
+        // 「display:block <script>/<style> is rendered」2F）。
+        // https://html.spec.whatwg.org/multipage/rendering.html#hidden-elements
+        if (tag === 'script' || tag === 'style' || tag === 'rp') {
+          if (!(cs && cs.display && cs.display !== 'none')) continue;
+          _flush('block'); collect(c, ws, ctt, _cv); _flush('block');
+          continue;
+        }
+        // 刀166：未展开 details 只渲染首个 summary 子（HTML 渲染节 details 内部
+        // shadow 树——非 open 态第二 slot content-visibility:hidden）。
+        // https://html.spec.whatwg.org/multipage/rendering.html#the-details-and-summary-elements
+        if (tag === 'details' && !(c.getAttribute && c.getAttribute('open') !== null)) {
+          var _dtKids = (Array.isArray(c.children) && c.children.length) ? c.children
+            : (Array.isArray(c.childNodes) ? c.childNodes : null);
+          if (_dtKids) for (var _dti = 0; _dti < _dtKids.length; _dti++) {
+            var _dtc = _dtKids[_dti];
+            if (_dtc && _dtc.nodeType === 1 && _dtc.tagName
+                && String(_dtc.tagName).toLowerCase() === 'summary') {
+              _flush('block'); collect(_dtc, ws, ctt, _cv); _flush('block');
+              break;
+            }
+          }
+          continue;
+        }
+        // 刀166：select 渲染项走查（HTML 渲染节 select widget＝选项列表渲染）——
+        // select 上下文忽略全部文本节点（「<select> containing text node child」
+        // 钉面）；option → 块界收集自身内容（「contents of options preserved」）；
+        // optgroup 块界后同规则下钻（嵌套 optgroup 含 optgroup 忽略——
+        // 「<optgroup> containing <optgroup>」钉面）；其余元素透明下钻（深混
+        // 「<option>one</option><div><optgroup>…<div><option><span>two」→
+        // one\ntwo 钉面）。空项空行被装配 ⑤ 弃行规则吸收。
+        // https://html.spec.whatwg.org/multipage/rendering.html#the-select-element
+        if (tag === 'select') {
+          _selWalk(c, ws, ctt, _cv);
+          continue;
+        }
+        // 刀166：option/optgroup 脱离 select（div 直挂形）＝块界渲染子内容。
+        // skipDispPrune 同 select walk 根层豁免（见 collect 入口注——bulk/host
+        // 通道 option 记录承载布局 widget 抑制非渲染文本真值）。
+        if (tag === 'option' || tag === 'optgroup') {
+          _flush('block'); collect(c, ws, ctt, _cv, true); _flush('block');
+          continue;
+        }
+        // 刀166：replaced 元素内容忽略族——iframe/audio/video/object 与表值控件
+        // textarea/input 原子行内边距机制保留（"abc <input> def"→"abc  def" 钉面），
+        // 内容不馈入（getter.html「contents ignored」12F；textarea/input 旧值馈入
+        // 撤销——替换元素渲染自身 widget 位图而非 light-DOM 子内容）。
+        // https://html.spec.whatwg.org/multipage/rendering.html#replaced-elements
+        if (tag === 'iframe' || tag === 'audio' || tag === 'video' || tag === 'object'
+            || tag === 'textarea' || tag === 'input') {
+          if (_pend && _cur !== '') { _cur += ' '; }
+          _pend = false;
+          _afterAtomic = true;
+          continue;
+        }
+        // 刀96：replaced 原子行内按标签先行判定（UA 表 img/canvas 落 'inline' 兜底、
+        // display 通道不可辨原子性。
+        var _atomic = (tag === 'img' || tag === 'canvas');
         if (cs) {
-          if (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse') continue;
           var d = cs.display;
           // 块级判定优先于标签原子性（getter.html：replaced 元素显式 display:block
-          // 仍发块界换行 "abc\ndef"——原子性只对非块级 display 生效）。
+          // 仍发块界换行 "abc\ndef"——原子性只对非块级 display 生效）；replaced
+          // 块位只发块界不收内容（内容忽略语义不变）。
           if (d === 'block' || d === 'flex' || d === 'grid' || d === 'table' || d === 'list-item' || d === 'table-row' || /^block/.test(d)) {
-            _flush('block'); collect(c, ws, ctt); _flush('block');
+            _flush('block');
+            if (!_atomic) collect(c, ws, ctt, _cv);
+            _flush('block');
             continue;
           }
         }
@@ -271,21 +386,25 @@
         // 盒 spec 位本无换行），两侧空白段互不合并（"abc <img> def"→"abc  def" 双
         // 空格＝两侧各兑现一空格）、端界空格兑现存活（"abc <img>"→"abc "）、内部
         // 独立段首末 trim（inline-block 内容 " def "→"def"，"abc <span ib> def </span>
-        // ghi"→"abc def ghi"）。无 cs 的 replaced 兜底同臂。
+        // ghi"→"abc def ghi"）。无 cs 的 replaced 兜底同臂；replaced 内容忽略（刀166）。
         if (_atomic || (cs && (d === 'inline-block' || d === 'inline-flex' || d === 'inline-grid' || d === 'inline-table'))) {
           if (_pend && _cur !== '') { _cur += ' '; }
           _pend = false;
           _afterAtomic = false;
+          if (_atomic) {
+            _afterAtomic = true;
+            continue;
+          }
           _interiorSkip = true;
-          collect(c, ws, ctt);
+          collect(c, ws, ctt, _cv);
           _interiorSkip = false;
           if (_pend) _pend = false; // 内部段末挂起空格 trim
           _afterAtomic = true;
           continue;
         }
-        collect(c, ws, ctt);
+        collect(c, ws, ctt, _cv);
       }
-    })(root, 'normal', _zwRootTt || 'none');
+    })(root, 'normal', _zwRootTt || 'none', 'visible');
     _flush('edge');
     // get the text steps ④⑤⑥（函数头注释③）：空行弃行＝两侧皆块界/序列边。
     var _out = '';
@@ -17689,6 +17808,13 @@
       // script/head/style/title 调 .show() 会入 iframe 分支（Chrome 同款分支；活体可见轴
       // 回归由 baidu 首页锚 + sugrec 链 fix26 轮验证钉住）。
       if (tag === 'script' || tag === 'head' || tag === 'style' || tag === 'title') return 'none';
+      // 刀166（wptfyi-html）：rp 同 UA sheet none——HTML 渲染节 ruby 段
+      // `rp { display: none; }`（getter.html innerText lone/ruby <rp> skip 钉面；
+      // plain world 前落 'inline' 兜底，收集器 script/style/rp 覆写臂以
+      // computed 非 none 判作者覆写时误渲染）。消费面同 slice26 hidden 组：
+      // jQuery css_defaultDisplay 以非 'none'/非空跳 iframe 兜底，Chrome 同款分支。
+      // https://html.spec.whatwg.org/multipage/rendering.html#the-css-user-agent-style-sheet-and-presentational-hints
+      if (tag === 'rp') return 'none';
       // slice26：center/legend 补入 block 集（同 UA sheet 15.3.3 flow content 列表——
       // `address, blockquote, center, …, legend, … { display: block; }`；老式布局页消费面）。
       var block = { address: 1, article: 1, aside: 1, blockquote: 1, center: 1, dd: 1, details: 1, dialog: 1, div: 1, dl: 1, dt: 1, fieldset: 1, figcaption: 1, figure: 1, footer: 1, form: 1, h1: 1, h2: 1, h3: 1, h4: 1, h5: 1, h6: 1, header: 1, hgroup: 1, hr: 1, legend: 1, main: 1, menu: 1, nav: 1, ol: 1, option: 1, p: 1, pre: 1, section: 1, summary: 1, table: 1, ul: 1 };

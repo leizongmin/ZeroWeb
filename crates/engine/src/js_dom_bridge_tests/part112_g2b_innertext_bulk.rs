@@ -1,8 +1,10 @@
 // part112 — t-g2b R6：innerText 批量样式通道钉面。契约：`_zwGetInnerText` 经
 // `__zw_innertext_styles`（`innertext_bulk_styles_doc` 记录流）一次宿主往返取子树
 // display/visibility，与逐元素 getComputedStyle 查询逐位一致（同代际键同序列化）；
-// hidden/visibility-hidden 子树排除、script/style/template 排除、br 换行、表单
-// value（shim IDL 面，bulk 不承载）维持。
+// hidden/visibility-hidden 子树排除、script/style/template 排除、br 换行维持。
+// 刀166（wptfyi-html getter.html replaced 钉面）改约：input/textarea 替换元素
+// 值/内容不馈入（widget 位图渲染；刀96 旧值馈入撤销），select 选项渲染文本经
+// 渲染走查块界收集。
 // 已知近似边界（R3028/R3260 v2 既有，非本钉面）：sel 根存在同 turn 写后读文本分歧
 // 时（part04 innerText getter B1 快捷臂 latest-wins ≠ 快照）直接返原文拼接、绕过
 // 渲染感知收集器——动态 append 场景经该臂，与本通道无关（part112 前期诊断实证
@@ -61,11 +63,15 @@ fn p112_innertext_bulk_channel_render_aware_semantics() {
         .value;
     let parsed: serde_json::Value = serde_json::from_str(&out).expect("json");
     let it = parsed["it"].as_str().unwrap_or_default();
-    // 包含面：可见文本 + 表单 value（shim IDL 面——bulk 只承载样式，不承载 value）。
+    // 包含面：可见文本 + select 选项渲染文本。刀166（wptfyi-html getter.html
+    // replaced 钉面）：input/textarea 为替换元素——widget 位图渲染，值/内容不馈入
+    // （刀96 旧值馈入撤销；getter.html「<input>/<textarea> contents ignored」F→P）；
+    // select 选项经渲染走查块界收集（option 内容 preserved 钉面）。
+    // https://html.spec.whatwg.org/multipage/rendering.html#replaced-elements
     assert!(it.contains("para1"), "可见文本包含（innerText 基面）");
-    assert!(it.contains("typedval"), "input value 经 IDL getter 包含（bulk 不承载 value）");
-    assert!(it.contains("taval"), "textarea value 包含");
-    assert!(it.contains("optval"), "select value 包含");
+    assert!(!it.contains("typedval"), "input 替换元素内容忽略（刀166 getter.html 钉面）");
+    assert!(!it.contains("taval"), "textarea 替换元素内容忽略（刀166 getter.html 钉面）");
+    assert!(it.contains("optval"), "select 选项渲染文本包含（刀166 option 走查块界收集）");
     assert!(it.contains('\n'), "br/block 换行面包含");
     // 排除面：display:none 子树、visibility:hidden 子树、script/style/template 内容。
     assert!(!it.contains("hidtext"), "display:none 子树排除（批量值判定）");

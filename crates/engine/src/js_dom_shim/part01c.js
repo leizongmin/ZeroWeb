@@ -2578,6 +2578,30 @@
       // 由值面消费点 __zw_ce_value_query 填（englib p99 外部 CSS 钉测回归定谳）。
       return '';
     }
+    if (prop === 'visibility') {
+      // 刀166（wptfyi-html，2026-12-04）：visibility 继承走查——plain 元素
+      //（innerHTML 产物未落 host snapshot，无 __zwSelector/handle）host miss
+      // 返 '' 使 innerText 收集器 visibility 剔除恒不生效（getter.html
+      // visibility:hidden/collapse 11F 根因；display 臂同缺口由 slice24/R5009
+      // 既有回落覆盖）。自 elt 上行首个可解析声明（CSS Cascading 4 §7.3：
+      // 'inherit' 续上行；'initial'/'unset'/'revert'/'revert-layer' → 初值
+      // visible）；invalid 值按未声明处理续上行（cascade is_invalid_enum_value
+      // 同语义）。无源 → 初值 'visible'（继承属性无声明即初值）。
+      // https://drafts.csswg.org/css-visibility/#visibility
+      node = elt; guard = 0;
+      while (node && node.nodeType === 1 && guard++ < 256) {
+        var _visRaw = _zwPlainDecl(node, 'visibility');
+        if (_visRaw) {
+          var _visS = String(_visRaw).trim().toLowerCase();
+          if (_visS === 'visible' || _visS === 'hidden' || _visS === 'collapse') return _visS;
+          if (_visS === 'inherit') { node = node.parentNode; continue; }
+          if (_visS === 'initial' || _visS === 'unset' || _visS === 'revert'
+              || _visS === 'revert-layer') return 'visible';
+        }
+        node = node.parentNode;
+      }
+      return 'visible';
+    }
     return '';
   };
 
