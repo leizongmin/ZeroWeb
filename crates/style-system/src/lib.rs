@@ -3577,10 +3577,16 @@ impl StyleSystem {
             // 各站无从重认。
             // <https://drafts.csswg.org/css-values-4/#attr-security>
             let mut tainted_customs: Vec<String> = Vec::new();
+            // k278：attr 环检测 guard（css-values-5 Appendix A substitution
+            // context——每声明替换前设置声明属性名重置环状态，替换后查 prop
+            // 域环标记按 IACVT 收口）。
+            // <https://drafts.csswg.org/css-values-5/#attr-cycles>
+            let mut attr_guards = zero_css_parser::values::AttrCycleGuards::new();
             let mut subst = |prop: &str, v: &mut String| -> bool {
                 if !zero_css_parser::values::has_attr_word(v) {
                     return true;
                 }
+                attr_guards.set_declaration_prop(prop);
                 // k151：带帧尾注展开声明 → mixin 帧域通道（实参替换形延迟同
                 // Defer；Syntax 型别属性值 splice＋帧改名——attr 代入产物续解
                 // 经本站先置值走 4.5 var 站，css-mixins-1 §mixin-args）。
@@ -3602,10 +3608,23 @@ impl StyleSystem {
                     // var()/env() 的 deferred 形不求值不拒——原文保留至 4.75 重裁站
                     //（var 代入后 attr 调用具体化重评）。具体形照常求值。
                     // https://drafts.csswg.org/css-values-5/#attr-notations
-                    zero_css_parser::values::substitute_attr_values_deferring(v.as_str(), &reader)
+                    zero_css_parser::values::substitute_attr_values_deferring_guarded(
+                        v.as_str(),
+                        &reader,
+                        &mut attr_guards,
+                    )
                 };
                 match checked {
                     Some((cow, tainted, deferred)) => {
+                        // k278：attr→var 环边命中声明属性（材料 var(--self) 引
+                        // 用本声明——css-values-5 §attr-cycles「Cycle with
+                        // var()」形：guard «"property", --self» 撞活跃域 →
+                        // property replacement 顶层 guaranteed-invalid）→ 声明
+                        // IACVT，attr() 级 fallback 不救。
+                        // <https://drafts.csswg.org/css-values-5/#attr-cycles>
+                        if attr_guards.declaration_prop_is_cyclic() {
+                            return false;
+                        }
                         let has_deferred = !deferred.is_empty();
                         if has_deferred {
                             attr_deferred_parts

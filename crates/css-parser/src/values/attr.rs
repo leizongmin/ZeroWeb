@@ -328,6 +328,46 @@ fn match_paren(s: &str, open: usize) -> Option<usize> {
     None
 }
 
+/// pos 是否落在值内某个顶层 `if(` 调用 span 内（k278 if() 域环失效保留
+/// 判据）。字面跳越＋括号配平同主扫描器口径（字符串内 `if(` 不计）。
+fn pos_inside_if_call(value: &str, lower: &str, pos: usize) -> bool {
+    let bytes = lower.as_bytes();
+    let mut i = 0usize;
+    let mut in_string: Option<u8> = None;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = in_string {
+            if b == b'\\' {
+                i += 2;
+                continue;
+            }
+            if b == q {
+                in_string = None;
+            }
+            i += 1;
+            continue;
+        }
+        match b {
+            b'"' | b'\'' => in_string = Some(b),
+            b'i' if i + 3 <= bytes.len()
+                && bytes[i + 1] == b'f'
+                && bytes[i + 2] == b'('
+                && attr_word_boundary(value, i) =>
+            {
+                match match_paren(lower, i + 2) {
+                    // 配平失败不前跳——逐字节续扫（残形交下游裁决）。
+                    Some(close) if i < pos && pos <= close => return true,
+                    Some(close) => i = close,
+                    None => {}
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    false
+}
+
 /// 单个 attr() 实参文法裁决（`<attr-name> <attr-type>? , <declaration-value>?`）。
 pub(crate) fn parse_attr_call(args: &str) -> AttrScanResult {
     // 实参按顶层逗号切分（括号配平——fallback 可含函数逗号）。
@@ -692,7 +732,125 @@ fn is_css_string(v: &str) -> bool {
 /// 席/型不合时含替换回退 → 延迟 None（var 代入后重裁/重试）。
 /// <https://drafts.csswg.org/css-values-5/#attr-notation>
 pub fn eval_attr_call(call: &AttrCall, reader: &dyn Fn(&str) -> Option<String>) -> Option<String> {
-    eval_attr_call_impl(call, reader, false)
+    let mut guards = AttrCycleGuards::new();
+    eval_attr_call_impl(call, reader, false, &mut guards)
+}
+
+/// 刀 k278 face 指纹（ASCII 代码字面——bin `strings`/grep -a 代际验证）。
+#[used]
+pub static K278_FACE: &[u8] = b"zw-k278-attr-cycle-guards\n";
+
+/// attr() 材料域环检测 guard（css-values-5 Appendix A substitution
+/// context）：材料替换时 guard `«"attribute", name»`，声明替换时 guard
+/// `«"property", name»`；attempt guard 撞活跃同名 context → 环区间（匹配
+/// 点到栈顶）全部标 cyclic——标记在本次声明替换期间持久，后续 guard 命中
+/// 已标名直接判环（Appendix A：nested 函数可在 step 2 标记外层 context，
+/// substitute 收尾检查捕捉）。attr 域 cyclic → 该调用材料失效走 fallback
+/// 重选（FAILURE 路径——attr-cycle 14/16/17/28/29 形）；prop 域 cyclic →
+/// property replacement 顶层 guaranteed-invalid（声明 IACVT，fallback 不
+/// 救——attr-cycle 2/3/6/9/10 形）。
+/// <https://drafts.csswg.org/css-values-5/#attr-cycles>
+pub struct AttrCycleGuards {
+    /// 活跃 attr 材料域栈（attr 名 ASCII 小写，push/pop 对称）。
+    attr_stack: Vec<String>,
+    /// 正在替换的声明属性名（ASCII 小写；`None` ＝ 非属性域调用）。
+    prop: Option<String>,
+    /// 已标 cyclic 的 attr 名——持久到声明替换结束。
+    cyclic_attrs: std::collections::BTreeSet<String>,
+    /// prop 域 cyclic 标记——subst 调用方查验后按声明 IACVT 处置。
+    prop_cyclic: bool,
+}
+
+impl Default for AttrCycleGuards {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl AttrCycleGuards {
+    /// 新 guard（空栈、无声明属性、无环标记）。
+    pub fn new() -> Self {
+        Self {
+            attr_stack: Vec::new(),
+            prop: None,
+            cyclic_attrs: std::collections::BTreeSet::new(),
+            prop_cyclic: false,
+        }
+    }
+
+    /// 声明替换起点：设置声明属性名并重置环状态（guard 生命周期＝单条
+    /// 声明的 property replacement；跨声明不得携带标记）。
+    pub fn set_declaration_prop(&mut self, prop: &str) {
+        self.prop = if prop.is_empty() {
+            None
+        } else {
+            Some(prop.to_ascii_lowercase())
+        };
+        self.attr_stack.clear();
+        self.cyclic_attrs.clear();
+        self.prop_cyclic = false;
+    }
+
+    /// 本声明属性是否已判环（subst 调用方按 IACVT 丢声明处置）。
+    pub fn declaration_prop_is_cyclic(&self) -> bool {
+        self.prop_cyclic
+    }
+
+    /// 环标记：`name` 撞活跃 guard——栈顶到匹配名的区间全部标 cyclic
+    ///（栈保持不动：hit 层不 push、各层 pop 对称，区间内层靠 cyclic 持久
+    /// 标记短路；`name` 不在栈（已标重遇）时只标记自身）。
+    fn mark_cycle_from(&mut self, name: &str) {
+        self.cyclic_attrs.insert(name.to_string());
+        for top in self.attr_stack.iter().rev() {
+            let matched = top == name;
+            self.cyclic_attrs.insert(top.clone());
+            if matched {
+                break;
+            }
+        }
+    }
+}
+
+/// 值内首个 var()/env() 引用的 custom property 名（词边界扫描、字符串字
+/// 面内不识别——`rename_substitution_words` 同状态机只读形；attr 材料
+/// 环边判定的引用名提取）。
+fn first_var_ref(value: &str) -> Option<&str> {
+    let lower = value.to_ascii_lowercase();
+    let mut in_string: Option<char> = None;
+    let mut chars = value.char_indices().peekable();
+    while let Some((pos, ch)) = chars.next() {
+        if let Some(q) = in_string {
+            if ch == '\\' {
+                if let Some(&(_, esc)) = chars.peek() {
+                    let _ = esc;
+                    chars.next();
+                }
+            } else if ch == q {
+                in_string = None;
+            }
+            continue;
+        }
+        if ch == '"' || ch == '\'' {
+            in_string = Some(ch);
+            continue;
+        }
+        if !attr_word_boundary(value, pos) || (!lower[pos..].starts_with("var(") && !lower[pos..].starts_with("env(")) {
+            continue;
+        }
+        let mut j = pos + 4;
+        while matches!(value[j..].chars().next(), Some(c) if c.is_whitespace()) {
+            j += 1;
+        }
+        let rest = &value[j..];
+        let end = rest
+            .find(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'))
+            .unwrap_or(rest.len());
+        let name = &rest[..end];
+        if name.starts_with("--") {
+            return Some(name);
+        }
+    }
+    None
 }
 
 /// [`eval_attr_call`] 强制 fallback 变体（`Mode::FallbackForced` 臂）：跳过
@@ -702,13 +860,26 @@ fn eval_attr_call_impl(
     call: &AttrCall,
     reader: &dyn Fn(&str) -> Option<String>,
     force_fallback: bool,
+    guards: &mut AttrCycleGuards,
 ) -> Option<String> {
     // 名/型位替换形：在场查名与型别解析都依赖 var 代入——延迟（写面
     // IACVT 同旧径；var 代入后重裁/操作数通道重试）。
     if call.head_substitution {
         return None;
     }
-    let raw = reader(&call.name);
+    // 材料域 guard（css-values-5 §8.7.1 step 6 ＋ Appendix A substitution
+    // context）：撞活跃 attr 名（直接重引）或已标 cyclic（持久标记）→ 环
+    // 区间标 cyclic、材料域失效——FAILURE 路径走 fallback 重选（attr-cycle
+    // 14/17/28/29 形）；未撞则压栈建立本调用材料域。
+    // <https://drafts.csswg.org/css-values-5/#attr-cycles>
+    let name_lc = call.name.to_ascii_lowercase();
+    let hit_cycle = guards.attr_stack.contains(&name_lc) || guards.cyclic_attrs.contains(&name_lc);
+    if hit_cycle {
+        guards.mark_cycle_from(&name_lc);
+    } else {
+        guards.attr_stack.push(name_lc.clone());
+    }
+    let raw = if hit_cycle { None } else { reader(&call.name) };
     let resolved = if force_fallback {
         None
     } else {
@@ -716,6 +887,8 @@ fn eval_attr_call_impl(
             None => None,
             Some(raw) => match &call.type_sel {
                 // 缺省字符串型：原文带引号（content `abc` → `"abc"` 语料钉面）。
+                // step 5 字面形态——材料不替换不递归（attr-cycle 136/145
+                // 裸 attr() 串化形钉面：var()/attr() 词在串化产物中保留）。
                 AttrTypeSelector::DefaultString => {
                     Some(format!("\"{}\"", raw.replace('\\', "\\\\").replace('"', "\\\"")))
                 }
@@ -734,11 +907,54 @@ fn eval_attr_call_impl(
                             .map(|n| format!("{}{}", format_number_6dp(n), u))
                     }
                 }
-                AttrTypeSelector::Syntax(syn) => match_syntax(syn, &raw),
+                AttrTypeSelector::Syntax(syn) => {
+                    // step 6：材料先替换后按 <syntax> 解析。材料含 attr()
+                    // 嵌套 → 同 guard 域递归替换（内层撞活跃 attr 名 → 环
+                    // 区间标 cyclic、内层调用走各自 fallback）；递归后本名
+                    // 被标 cyclic（嵌套环标记持久传播）→ 材料失效——外层
+                    // fallback 胜（attr-cycle 17 链式环逐层 fallback、29
+                    // 双 attr 自引形）。
+                    // <https://drafts.csswg.org/css-values-5/#attr-cycles>
+                    let substituted = if has_attr_word(&raw) {
+                        // 材料内嵌调用 IACVT（无 fallback）→ 材料失效。
+                        substitute_attr_values_impl(&raw, reader, Mode::Strict, guards)
+                            .map(|(cow, _, _)| cow.into_owned())
+                    } else {
+                        Some(raw)
+                    };
+                    // 材料环收尾：嵌套替换已把本名标 cyclic → 材料失效。
+                    let substituted = substituted.filter(|_| !guards.cyclic_attrs.contains(&name_lc));
+                    match substituted {
+                        None => None,
+                        Some(material) => {
+                            // attr→var 环边（Appendix A `«"property", name»`
+                            // guard）：材料引用本声明属性 → prop 域标 cyclic
+                            //（声明 IACVT——fallback 不救，subst 调用方收口）
+                            // ＋材料失效走 attr 级 fallback（prop 级由调用方
+                            // 覆盖）。非本声明引用 → 材料透传交 4.5 var 站
+                            // 接力（typed 型别解析对替换词文本失败 → fallback
+                            // 胜——attr-cycle 20 形）。
+                            // <https://drafts.csswg.org/css-values-5/#attr-cycles>
+                            let cyclic_var = first_var_ref(&material)
+                                .is_some_and(|var_name| guards.prop.as_deref() == Some(&var_name.to_ascii_lowercase()));
+                            if cyclic_var {
+                                guards.prop_cyclic = true;
+                                None
+                            } else {
+                                match_syntax(syn, &material)
+                            }
+                        }
+                    }
+                }
                 AttrTypeSelector::Keyword(syn) => match_syntax_strict(syn, &raw),
             },
         }
     };
+    if !hit_cycle {
+        guards.attr_stack.pop();
+    }
+    // cyclic 材料域失效 → FAILURE 路径（fallback 重选——attr 域环只杀材料；
+    // prop 域由 declaration_prop_is_cyclic 收口覆盖）。
     match resolved {
         Some(v) => Some(v),
         None => match call.fallback.as_deref() {
@@ -747,7 +963,23 @@ fn eval_attr_call_impl(
             // 径——不透传残 var 毒化写面；操作数通道由原文 var 代入后重
             // 试语义等价）。
             Some(fb) if tok_contains_substitution(fb) => None,
-            Some(fb) => fallback_value(&call.type_sel, fb),
+            Some(fb) => {
+                // fallback 含 attr() 嵌套 → 同 guard 域递归替换（attr-cycle
+                // 16 fallback attr(data-bar)、6 fallback attr(data-bar
+                // type(*)) 形——后者材料 var 引用本声明属性 → prop 域环、
+                // 递归 IACVT → 整体 None）；fallback 域内嵌调用自身
+                // IACVT → 整体 None（无二次 fallback）。
+                // <https://drafts.csswg.org/css-values-5/#attr-cycles>
+                let fb_resolved = if has_attr_word(fb) {
+                    match substitute_attr_values_impl(fb, reader, Mode::Strict, guards) {
+                        Some((cow, _, _)) => cow.into_owned(),
+                        None => return None,
+                    }
+                } else {
+                    fb.to_string()
+                };
+                fallback_value(&call.type_sel, &fb_resolved)
+            }
         },
     }
 }
@@ -903,7 +1135,8 @@ pub fn substitute_attr_values_checked<'a>(
     value: &'a str,
     reader: &dyn Fn(&str) -> Option<String>,
 ) -> Option<(Cow<'a, str>, bool)> {
-    substitute_attr_values_impl(value, reader, Mode::Strict).map(|(v, t, _)| (v, t))
+    let mut guards = AttrCycleGuards::new();
+    substitute_attr_values_impl(value, reader, Mode::Strict, &mut guards).map(|(v, t, _)| (v, t))
 }
 
 /// [`substitute_attr_values_checked`] 的 fallback 强制变体（4.75 站 oracle
@@ -916,7 +1149,8 @@ pub fn substitute_attr_values_fallback_forced<'a>(
     value: &'a str,
     reader: &dyn Fn(&str) -> Option<String>,
 ) -> Option<Cow<'a, str>> {
-    substitute_attr_values_impl(value, reader, Mode::FallbackForced).map(|(v, _, _)| v)
+    let mut guards = AttrCycleGuards::new();
+    substitute_attr_values_impl(value, reader, Mode::FallbackForced, &mut guards).map(|(v, _, _)| v)
 }
 
 /// [`substitute_attr_values_checked`] 函数求值域宽松变体（k127）：Syntax
@@ -931,7 +1165,8 @@ pub fn substitute_attr_values_fn_domain<'a>(
     value: &'a str,
     reader: &dyn Fn(&str) -> Option<String>,
 ) -> Option<(Cow<'a, str>, bool)> {
-    substitute_attr_values_impl(value, reader, Mode::FnDomain).map(|(v, t, _)| (v, t))
+    let mut guards = AttrCycleGuards::new();
+    substitute_attr_values_impl(value, reader, Mode::FnDomain, &mut guards).map(|(v, t, _)| (v, t))
 }
 
 /// [`substitute_attr_values_checked`] 的延迟形容错变体：实参含 var()/env()
@@ -946,7 +1181,22 @@ pub fn substitute_attr_values_deferring<'a>(
     value: &'a str,
     reader: &dyn Fn(&str) -> Option<String>,
 ) -> Option<(Cow<'a, str>, bool, Vec<usize>)> {
-    substitute_attr_values_impl(value, reader, Mode::Defer)
+    let mut guards = AttrCycleGuards::new();
+    substitute_attr_values_impl(value, reader, Mode::Defer, &mut guards)
+}
+
+/// [`substitute_attr_values_deferring`] 的环检测变体（k278）：调用方跨多条
+/// 声明复用同一 [`AttrCycleGuards`]——每声明替换前按 [`AttrCycleGuards::
+/// set_declaration_prop`] 设置声明属性名（重置环状态），替换后按
+/// [`AttrCycleGuards::declaration_prop_is_cyclic`] 查验 prop 域环标记（true
+/// → 声明 IACVT）。其余语义同 deferring 形。
+/// <https://drafts.csswg.org/css-values-5/#attr-cycles>
+pub fn substitute_attr_values_deferring_guarded<'a>(
+    value: &'a str,
+    reader: &dyn Fn(&str) -> Option<String>,
+    guards: &mut AttrCycleGuards,
+) -> Option<(Cow<'a, str>, bool, Vec<usize>)> {
+    substitute_attr_values_impl(value, reader, Mode::Defer, guards)
 }
 
 /// 延迟形重裁变体（var 代入后）：按 [`substitute_attr_values_deferring`
@@ -961,7 +1211,8 @@ pub fn substitute_attr_values_readjudicate<'a>(
     reader: &dyn Fn(&str) -> Option<String>,
     expected_parts: &[usize],
 ) -> Option<(Cow<'a, str>, bool)> {
-    substitute_attr_values_impl(value, reader, Mode::Readjudicate(expected_parts)).map(|(v, t, _)| (v, t))
+    let mut guards = AttrCycleGuards::new();
+    substitute_attr_values_impl(value, reader, Mode::Readjudicate(expected_parts), &mut guards).map(|(v, t, _)| (v, t))
 }
 
 /// k151：值尾帧链尾注提取（css-parser mixins.rs `append_attr_frame_marker`
@@ -1071,7 +1322,8 @@ pub fn substitute_attr_values_mixin<'a>(
     reader: &dyn Fn(&str) -> Option<String>,
     rename: &dyn Fn(&str) -> Option<String>,
 ) -> Option<(Cow<'a, str>, bool, Vec<usize>)> {
-    substitute_attr_values_impl(value, reader, Mode::Mixin(rename))
+    let mut guards = AttrCycleGuards::new();
+    substitute_attr_values_impl(value, reader, Mode::Mixin(rename), &mut guards)
 }
 
 enum Mode<'m> {
@@ -1104,6 +1356,7 @@ fn substitute_attr_values_impl<'a>(
     value: &'a str,
     reader: &dyn Fn(&str) -> Option<String>,
     mode: Mode<'_>,
+    guards: &mut AttrCycleGuards,
 ) -> Option<(Cow<'a, str>, bool, Vec<usize>)> {
     if !has_attr_word(value) {
         return Some((Cow::Borrowed(value), false, Vec::new()));
@@ -1197,7 +1450,33 @@ fn substitute_attr_values_impl<'a>(
                 continue;
             }
         }
-        let repl = eval_attr_call_impl(&call, reader, matches!(mode, Mode::FallbackForced))?;
+        let cyclic_before = guards.cyclic_attrs.len();
+        let repl = match eval_attr_call_impl(&call, reader, matches!(mode, Mode::FallbackForced), guards) {
+            Some(r) => r,
+            None => {
+                // k278：if() 域内调用的 attr 域环失效不裁整值——调用原文
+                // 保留交 4.76 if 站条件/支路通道（css-values-5 Appendix A
+                // substitution context：条件内 attr() 属 style-query 域，环
+                // 失效＝条件假走 else 支路；value 级整值 IACVT 会吞支路——
+                // if-cycle #28 判例）。prop 域环边（材料 var 引用声明属性
+                // ——guard «"property", name»）与非环失效（属性缺席/型不
+                // 合）维持整值 None。
+                // <https://drafts.csswg.org/css-values-5/#attr-cycles>
+                let cycle_failure = guards.cyclic_attrs.len() > cyclic_before
+                    || guards.cyclic_attrs.contains(&call.name.to_ascii_lowercase());
+                if cycle_failure && pos_inside_if_call(value, &lower, pos) {
+                    out.push_str(&value[last..pos]);
+                    out.push_str(&value[pos..span_end]);
+                    last = span_end;
+                    replaced = true;
+                    while chars.peek().is_some_and(|&(p, _)| p < span_end) {
+                        chars.next();
+                    }
+                    continue;
+                }
+                return None;
+            }
+        };
         out.push_str(&value[last..pos]);
         out.push_str(&repl);
         last = span_end;
@@ -1556,5 +1835,152 @@ mod tests {
         );
         // angle 维度型拒 number-calc（语料 156 钉面）。
         assert!(substitute_attr_values("attr(t type(<angle>), calc(10 + 20))", &r).is_none());
+    }
+
+    // ---- k278：attr() 环检测（css-values-5 Appendix A substitution
+    // context——attr-cycle.html 十键直钉，subst 站 Defer 通道）----
+
+    /// 表驱动 reader（attr 名 → 属性值，ASCII 大小写不敏感）。
+    fn cycle_reader<'a>(table: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
+        move |name: &str| {
+            table
+                .iter()
+                .find(|(n, _)| n.eq_ignore_ascii_case(name))
+                .map(|(_, v)| v.to_string())
+        }
+    }
+
+    /// subst 站通道求值（Defer 模式＋声明属性 guard）→（产物，prop 环标记）。
+    fn cycle_eval(value: &str, reader: &dyn Fn(&str) -> Option<String>, prop: &str) -> (Option<String>, bool) {
+        let mut guards = AttrCycleGuards::new();
+        guards.set_declaration_prop(prop);
+        let out = substitute_attr_values_deferring_guarded(value, reader, &mut guards);
+        (
+            out.map(|(cow, _, _)| cow.into_owned()),
+            guards.declaration_prop_is_cyclic(),
+        )
+    }
+
+    #[test]
+    fn attr_cycle_domain_cycles_iacvt() {
+        // attr-cycle 2：自引环无 fallback → 材料失效 → 整值 IACVT。
+        let r = cycle_reader(&[("data-foo", "attr(data-foo type(*))")]);
+        let (out, cyc) = cycle_eval("attr(data-foo type(*))", &r, "--y");
+        assert_eq!(out, None);
+        assert!(!cyc);
+        // attr-cycle 3：传递环（data-foo→data-bar→data-foo）无 fallback → IACVT。
+        let r = cycle_reader(&[("data-foo", "attr(data-bar type(*))"), ("data-bar", "attr(data-foo)")]);
+        let (out, cyc) = cycle_eval("attr(data-foo type(*))", &r, "--y");
+        assert_eq!(out, None);
+        assert!(!cyc);
+    }
+
+    #[test]
+    fn attr_cycle_var_edge_marks_declaration() {
+        // attr-cycle 6：fallback 域嵌套 attr 材料引声明属性 → prop 环标记＋整值 IACVT。
+        let r = cycle_reader(&[("data-foo", "attr(data-foo type(*))"), ("data-bar", "var(--x)")]);
+        let (out, cyc) = cycle_eval("attr(data-foo type(*), attr(data-bar type(*)))", &r, "--x");
+        assert_eq!(out, None);
+        assert!(cyc);
+        // attr-cycle 9/10：材料 var 引用声明属性 → attr 级 fallback 胜但 prop
+        // 环标记（subst 调用方按标记丢声明——gCS ""，fallback 不救）。
+        let r = cycle_reader(&[("data-foo", "var(--x)")]);
+        let (out, cyc) = cycle_eval("attr(data-foo type(<length>), 3px)", &r, "--x");
+        assert_eq!(out.as_deref(), Some("3px"));
+        assert!(cyc);
+        let r = cycle_reader(&[("data-foo", "var(--x, 11px)")]);
+        let (out, cyc) = cycle_eval("attr(data-foo type(<length>), 3px)", &r, "--x");
+        assert_eq!(out.as_deref(), Some("3px"));
+        assert!(cyc);
+    }
+
+    #[test]
+    fn attr_cycle_attr_domain_fallback_wins() {
+        // attr-cycle 14：attr 域自引环 → fallback 11px（非 prop 环）。
+        let r = cycle_reader(&[("data-foo", "attr(data-foo type(*))")]);
+        let (out, cyc) = cycle_eval("attr(data-foo type(*), 11px)", &r, "--y");
+        assert_eq!(out.as_deref(), Some("11px"));
+        assert!(!cyc);
+        // attr-cycle 16：环 → fallback 裸 attr 串化 "abc"。
+        let r = cycle_reader(&[("data-foo", "attr(data-foo type(*))"), ("data-bar", "abc")]);
+        let (out, cyc) = cycle_eval("attr(data-foo type(*), attr(data-bar))", &r, "--y");
+        assert_eq!(out.as_deref(), Some("\"abc\""));
+        assert!(!cyc);
+        // attr-cycle 17：链式环（data-foo→bar→baz→data-foo）逐层 fallback →
+        // 最外 1px 胜（cyclic 持久标记逐层杀材料）。
+        let r = cycle_reader(&[
+            ("data-foo", "attr(data-bar type(*), 2px)"),
+            ("data-bar", "attr(data-baz type(*), 3px)"),
+            ("data-baz", "attr(data-foo type(*), 4px)"),
+        ]);
+        let (out, cyc) = cycle_eval("attr(data-foo type(*), 1px)", &r, "--y");
+        assert_eq!(out.as_deref(), Some("1px"));
+        assert!(!cyc);
+    }
+
+    #[test]
+    fn attr_cycle_broken_material_fallback() {
+        // attr-cycle 28：未闭合材料（EOF 恢复形 `attr(data-foo`）→ 内层重引
+        // 撞 guard → fallback abc。
+        let r = cycle_reader(&[("data-foo", "attr(data-foo")]);
+        let (out, cyc) = cycle_eval("attr(data-foo type(*), abc)", &r, "--x");
+        assert_eq!(out.as_deref(), Some("abc"));
+        assert!(!cyc);
+        // attr-cycle 29：双 attr 互引（裸形材料域 data-bar→foo→data-bar）→
+        // 环撞 → fallback abc。
+        let r = cycle_reader(&[
+            ("data-foo", "attr(data-bar type(*), fallback)"),
+            ("data-bar", "attr(data-foo) attr(data-bar)"),
+        ]);
+        let (out, cyc) = cycle_eval("attr(data-foo type(*), abc)", &r, "--x");
+        assert_eq!(out.as_deref(), Some("abc"));
+        assert!(!cyc);
+    }
+
+    #[test]
+    fn attr_no_cycle_material_var_transit() {
+        // attr-cycle 20 形：材料 var 引用非本声明属性 → fallback 胜、无环标记。
+        let r = cycle_reader(&[("data-foo", "var(--y)"), ("--y", "attr(data-foo)")]);
+        let (out, cyc) = cycle_eval("attr(data-foo type(<custom-ident>), 3px)", &r, "--x");
+        assert_eq!(out.as_deref(), Some("3px"));
+        assert!(!cyc);
+        // attr-cycle 136 形：type(*) 材料 attr+var 混合（var 引非声明属性）→
+        // attr 段消化、var 词透传交 4.5 var 站——不得 IACVT。
+        let r = cycle_reader(&[
+            ("data-foo", "attr(data-bar, 11) var(--x, 3)"),
+            ("data-bar", "var(--x)"),
+            ("--x", "attr(data-foo)"),
+        ]);
+        let (out, cyc) = cycle_eval("attr(data-foo type(*))", &r, "--y");
+        assert_eq!(out.as_deref(), Some("\"var(--x)\" var(--x, 3)"));
+        assert!(!cyc);
+    }
+
+    #[test]
+    fn attr_cycle_inside_if_keeps_call_text() {
+        // if-cycle #28：if() 域内调用 attr 域环失效 → 调用原文保留（条件假走
+        // else 支路交 if 站）——value 级替换不裁整值。
+        let r = cycle_reader(&[("data-foo", "attr(data-foo type(*))")]);
+        let (out, cyc) = cycle_eval("if(style(--x: attr(data-foo type(*))): a; else: b)", &r, "--prop");
+        assert_eq!(
+            out.as_deref(),
+            Some("if(style(--x: attr(data-foo type(*))): a; else: b)")
+        );
+        assert!(!cyc);
+        // 环外同形维持整值 IACVT（subst 调用方声明级收口依赖）。
+        let (out, cyc) = cycle_eval("attr(data-foo type(*))", &r, "--prop");
+        assert_eq!(out, None);
+        assert!(!cyc);
+        // if() 域外函数实参（非 if() span）环失效维持整值 IACVT。
+        let (out, cyc) = cycle_eval("calc(1px + attr(data-foo type(*)))", &r, "--prop");
+        assert_eq!(out, None);
+        assert!(!cyc);
+        // prop 域环边（材料 var 引用声明属性）即使位于 if() 内也维持整值
+        // None＋声明级标记（guard «"property", name» 顶层 guaranteed-invalid
+        // ——fallback 不救，if 站不接力）。
+        let r = cycle_reader(&[("data-f", "var(--prop)")]);
+        let (out, cyc) = cycle_eval("if(style(--x: attr(data-f type(*))): a; else: b)", &r, "--prop");
+        assert_eq!(out, None);
+        assert!(cyc);
     }
 }
