@@ -1640,6 +1640,19 @@
     if (_r5250OwnDoc && _r5250OwnDoc !== globalThis.document) {
       throw new globalThis.DOMException('showModal: document is not fully active', 'InvalidStateError');
     }
+    // 刀173：spec「show a modal dialog」步 5——subject 在 popover showing state → 抛
+    // InvalidStateError（先于 beforetoggle；popover-top-layer-nesting「top layer element
+    // *is* a popover」dialog 臂断言面：showPopover 后 showModal 静默返回 → 测试
+    // assert_unreached 红）。判据＝`_zwPvMode` 落位（仅 showPopover 写、hide 清，1238/
+    // 1340 同生灭）＋top-layer 成员双查：modal dialog 经 showModal 入 top-layer 不落
+    // mode（part04 R5233 :popover-open 近似差注），故 mode+topLayer 即「popover
+    // showing state」精确形。beforetoggle 内 showPopover 的写后重查中止面（spec 步 9，
+    // 静默不开不抛）在下方 1645 保持。
+    // https://html.spec.whatwg.org/multipage/interactive-elements.html#dom-dialog-showmodal
+    // https://html.spec.whatwg.org/multipage/popover.html#popover-showing-state
+    if (_zwPvMode[key] && _zwTopLayer[key]) {
+      throw new globalThis.DOMException('showModal: element is already a showing popover', 'InvalidStateError');
+    }
     if (!_dispatchWithBubble(key, sel, handle, _makeToggleEvent('beforetoggle', 'closed', 'open', true, invokerSrc))) return;
     if (!_zwIsConnected(sel, handle)) return; // beforetoggle 内被移除 → 中止（不开、无 toggle）
     if (_zwTopLayer[key]) return; // beforetoggle 内 showPopover → showing → 中止

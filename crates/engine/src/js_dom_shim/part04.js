@@ -6397,7 +6397,21 @@
               try { void options.screen; } catch (_eO2) {}
             }
             var proxy = _makeProxy(sel, handle);
-            // ② ready check（调用时）：connected + 命名空间。
+            // 刀173：showing popover 判定——`_zwPvMode` 仅 showPopover 落位、hide 清
+            //（part01 1238/1340 同生灭），modal dialog 入 top-layer 不落 mode（本文件
+            // R5233 :popover-open 近似差注同款），mode+topLayer 双查即「popover showing state」。
+            // spec「fullscreen element ready check」末项：元素 namespace 非 HTML 或其
+            // popover visibility state 为 hidden——showing popover 的 HTML 元素不满足 →
+            // 步 5 error 置位 → 步 10.2 TypeError reject（popover-top-layer-nesting
+            // 「top layer element *is* a popover」fullscreen 臂断言面：请求 resolve →
+            // assert_unreached 红）。SVG svg/MathML math 面 ready check 首项即 true，
+            // popover 项不适用（popover 属性是 HTML 全局属性，非 HTML ns 无此态）。
+            // https://fullscreen.spec.whatwg.org/#api-fullscreen
+            // https://html.spec.whatwg.org/multipage/popover.html#popover-showing-state
+            function _fsInShowingPopover() {
+              return !!(_zwPvMode[key] && _zwTopLayer[key]);
+            }
+            // ② ready check（调用时）：connected + 命名空间 + popover visibility。
             function _fsReadyOk() {
               var connected = true;
               try { connected = proxy.isConnected !== false; } catch (_eI) {}
@@ -6407,13 +6421,13 @@
               // （parsed HTML 元素 / 旧路径）→ 默认放行（HTML 元素恒合法；parsed <svg>/<math> 同款放行）。
               if (handle && typeof _nsHandles !== 'undefined' && _nsHandles[handle]) {
                 var ns = _nsHandles[handle].namespace;
-                if (ns === 'http://www.w3.org/1999/xhtml') return true;
+                if (ns === 'http://www.w3.org/1999/xhtml') return !_fsInShowingPopover();
                 var local = String(_nsHandles[handle].qualifiedName || '').split(':').pop().toLowerCase();
                 if (ns === 'http://www.w3.org/2000/svg' && local === 'svg') return true;
                 if (ns === 'http://www.w3.org/1998/Math/MathML' && local === 'math') return true;
                 return false;
               }
-              return true;
+              return !_fsInShowingPopover();
             }
             // error 路径：异步派 fullscreenerror（元素优先，detached 回落 document）+ TypeError 拒绝。
             // **次序**：reject 先入列（promise reaction jobs），事件派发经微任务随后——WPT timing 案
