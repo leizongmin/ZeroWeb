@@ -1763,41 +1763,53 @@ fn walk_stretched_inline_extents(
             DisplayValue::InlineBlock | DisplayValue::InlineTable | DisplayValue::InlineFlex | DisplayValue::InlineGrid
         );
         if !is_atomic {
-            return;
-        }
-        // 原子容器：有沿块轴堆叠的流内子（block 级 / table-internal，行内 extent = 最高子，
-        // 子已自底向上修复）→ max(子 outer extent)；纯文本叶 → strut；其余（嵌套 inline
-        // 元素子）保守跳过。
-        let is_blockish = |c: &LayoutBox| -> bool {
-            c.node_id
-                .and_then(|cid| styles.get(&cid))
-                .map(|s| {
-                    !matches!(
-                        s.display,
-                        DisplayValue::Inline
-                            | DisplayValue::InlineBlock
-                            | DisplayValue::InlineFlex
-                            | DisplayValue::InlineGrid
-                            | DisplayValue::InlineTable
-                    )
-                })
-                .unwrap_or(c.is_block_level)
-        };
-        let max_block_child = b
-            .children
-            .iter()
-            .filter(|c| is_blockish(c) && !c.is_absolute && !c.is_fixed && matches!(c.float, FloatValue::None))
-            .map(|c| c.height + c.margin_top + c.margin_bottom)
-            .fold(0.0_f32, f32::max);
-        if max_block_child > 0.5 {
-            max_block_child
-        } else if doc.child_nodes(id).iter().any(|&c| {
-            doc.get(c)
-                .is_some_and(|n| matches!(n.kind, zero_dom::NodeKind::Element(_)))
-        }) {
-            return;
-        } else {
+            // R5467 挂账⑦（css-writing-modes-4 §7.1 交换帧）：含元素子的 inline 元素
+            //（span>br 等）旧保守跳过——交换帧 cross 槽把其物理高 stretch 到容器泄漏
+            // 值且无清臂兜底（无元素子 inline 叶走 strut 清臂，本域 return 保留垃圾：
+            // P2 探针 span 40×800 vs chrome 37×8，800=可用深）。修 = 同款 strut 清除
+            //（行高口径；残差属 R4468 叶臂同款字体度量域挂账④）。**仅 inline 域**：
+            // 块级等其余非原子类型保持跳过——根链行内 fill 语义（R4460/R5498
+            // html/body/div/p 级联 fill、R5459 非 float 子树 584 哨戒）strut 清除会
+            // 破坏级联 fill（stash 隔离差分腿 A 七红实证）。
+            if !matches!(style.display, DisplayValue::Inline) {
+                return;
+            }
             inline_content_strut_extent(style, provider)
+        } else {
+            // 原子容器：有沿块轴堆叠的流内子（block 级 / table-internal，行内 extent = 最高子，
+            // 子已自底向上修复）→ max(子 outer extent)；纯文本叶 → strut；其余（嵌套 inline
+            // 元素子）保守跳过。
+            let is_blockish = |c: &LayoutBox| -> bool {
+                c.node_id
+                    .and_then(|cid| styles.get(&cid))
+                    .map(|s| {
+                        !matches!(
+                            s.display,
+                            DisplayValue::Inline
+                                | DisplayValue::InlineBlock
+                                | DisplayValue::InlineFlex
+                                | DisplayValue::InlineGrid
+                                | DisplayValue::InlineTable
+                        )
+                    })
+                    .unwrap_or(c.is_block_level)
+            };
+            let max_block_child = b
+                .children
+                .iter()
+                .filter(|c| is_blockish(c) && !c.is_absolute && !c.is_fixed && matches!(c.float, FloatValue::None))
+                .map(|c| c.height + c.margin_top + c.margin_bottom)
+                .fold(0.0_f32, f32::max);
+            if max_block_child > 0.5 {
+                max_block_child
+            } else if doc.child_nodes(id).iter().any(|&c| {
+                doc.get(c)
+                    .is_some_and(|n| matches!(n.kind, zero_dom::NodeKind::Element(_)))
+            }) {
+                return;
+            } else {
+                inline_content_strut_extent(style, provider)
+            }
         }
     } else {
         // inline 叶（无元素子）/ 原子容器的纯 inline 内容块级子 → strut。
