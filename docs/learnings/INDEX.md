@@ -5,8 +5,12 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（333）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（337）
 
+- 2026-12-04 [shim 孤立 proxy 句柄复用悬垂——remove 释放句柄被新元素复用后陷阱串线](bugs/2026-12/2026-12-04-shim-stale-proxy-handle-reuse-cross-wiring.md) — zero-engine
+- 2026-12-04 [shim sequence 收集×中间 JS 数组×毒化原型索引 accessor＝严格模式 TypeError（刀162b holey 案）](bugs/2026-12/2026-12-04-shim-sequence-collect-intermediate-array-proto-poison.md) — zero-engine
+- 2026-12-04 [shim `_proxyCache`/复活表只准存规范 proxy——plain wrapper 入缓存即委托自环](bugs/2026-12/2026-12-04-shim-proxy-cache-plain-wrapper-loop.md) — zero-engine
+- 2026-12-04 [js_dom_shim 闭包边界：part01 `(function(){` 起、part06 尾 `})();` 止，part07+ 全部闭包外](bugs/2026-12/2026-12-04-js-dom-shim-closure-boundary.md) — engine
 - 2026-12-03 [shim 装载窗宿主缺席 × 新增缓存机器＝伪真值钉死（r155 template/LABEL 两钉回归）](bugs/2026-12/2026-12-03-shim-load-window-host-absent-cache-poison.md) — zero-engine
 - 2026-12-03 [共享漏斗修复后必须普查不经漏斗的回落路径（镜像缺口三连实证）](bugs/2026-12/2026-12-03-shared-funnel-bypass-path-mirror-gap.md) — js_dom_shim, js_dom_bridge_tests
 - 2026-12-02 [WPT A/B 双腿必须同构建 profile——release 对照配 debug 实验臂产生整页 Timeout 伪 REG](bugs/2026-12/2026-12-02-wpt-ab-profile-mismatch-false-reg.md) — testing
