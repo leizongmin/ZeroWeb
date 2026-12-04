@@ -9179,7 +9179,22 @@
     if (!sawClosing) throw new TypeError('Missing multipart/form-data close-delimiter');
     return fd;
   }
+  // webidl [AllowResizable]/[AllowShared] 边界（https://webidl.spec.whatwg.org/#AllowResizable）：
+  // BodyInit 的 BufferSource（Response body / Request body）两注解皆无——resizable
+  // ArrayBuffer 或 growable SharedArrayBuffer 背书（本体或视图）抛 TypeError。fixed
+  // AB / fixed SAB（SAB 构造不被 V8 隔离态阻断）不拦。Response 与 Request 两提取路径
+  // 经 _zwResponseBodyBytes 共享一门（刀183，allow-resizable 面）。
+  function _zwRejectResizableBufferSource(body) {
+    var _k183buf = null;
+    if (typeof ArrayBuffer !== 'undefined' && body instanceof ArrayBuffer) _k183buf = body;
+    else if (typeof SharedArrayBuffer !== 'undefined' && body instanceof SharedArrayBuffer) _k183buf = body;
+    else if (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView && ArrayBuffer.isView(body)) _k183buf = body.buffer;
+    if (_k183buf && (_k183buf.resizable === true || _k183buf.growable === true)) {
+      throw new TypeError('resizable or growable ArrayBuffer is not allowed here');
+    }
+  }
   function _zwResponseBodyBytes(body) {
+    _zwRejectResizableBufferSource(body);
     if (body instanceof Uint8Array) return body;
     if (typeof ArrayBuffer !== 'undefined' && body instanceof ArrayBuffer) return new Uint8Array(body);
     if (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView && ArrayBuffer.isView(body)) {

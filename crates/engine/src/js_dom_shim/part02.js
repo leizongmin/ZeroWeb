@@ -1661,6 +1661,13 @@
       if (!(typeof Uint8Array !== 'undefined' && dst instanceof Uint8Array)) {
         throw new TypeError("Failed to execute 'encodeInto' on 'TextEncoder': parameter 2 is not of type 'Uint8Array'.");
       }
+      // webidl [AllowShared] BufferSource 无 [AllowResizable]——growable SAB /
+      // resizable AB 背书 destination 抛 TypeError（fixed SAB 背书放行＝AllowShared
+      // 面；https://webidl.spec.whatwg.org/#AllowResizable，刀183）。
+      var _k183dstBuf = dst.buffer;
+      if (_k183dstBuf && (_k183dstBuf.resizable === true || _k183dstBuf.growable === true)) {
+        throw new TypeError("Failed to execute 'encodeInto' on 'TextEncoder': resizable or growable ArrayBuffer destination is not allowed.");
+      }
       str = String(str == null ? '' : str);
       var read = 0, written = 0;
       var i = 0;

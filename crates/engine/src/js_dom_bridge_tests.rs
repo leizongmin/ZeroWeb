@@ -663,3 +663,6 @@ include!("js_dom_bridge_tests/part229_k181_replaceable_pins.rs");
 // 刀182（wptfyi-dom，2026-12-04）：CSSStyleDeclaration 全局构造器落形——
 // put-forwards F2/F5 根因面＋F2/F5/F7 重放常驻钉（面注释见文件头）。
 include!("js_dom_bridge_tests/part230_k182_style_decl_pins.rs");
+// 刀183（wptfyi-dom，2026-12-04）：BufferSource [AllowResizable] 边界——
+// allow-resizable 2F 根因面＋Response/Request/encodeInto 门重放常驻钉（面注释见文件头）。
+include!("js_dom_bridge_tests/part231_k183_allow_resizable_pins.rs");
