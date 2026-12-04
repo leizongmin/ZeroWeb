@@ -3839,7 +3839,7 @@ fn split_top_ws(s: &str) -> Vec<&str> {
 /// parse_math_function 并依 calc_expr_math_type 同型门（LengthPercentage）
 /// 受理，域与 decl 通道 fold_math_specified(MathFoldKind::Length) 一致；
 /// time/number/invalid 型不入。
-fn parse_lp_anim_value(value: &str) -> Option<LengthValue> {
+pub(crate) fn parse_lp_anim_value(value: &str) -> Option<LengthValue> {
     zero_css_parser::values::parse_length(value).or_else(|| {
         zero_css_parser::values::parse_math_function(value).and_then(|expr| {
             (zero_css_parser::values::parse_extended::calc_expr_math_type(&expr)
@@ -6186,16 +6186,20 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         // k233c：inset 四臂动画值回写（css-position-3 §inset-properties）。插值
         // 侧 strict LP 臂单（:950 区/:2490 区）已含 top/right/bottom/left——apply
         // 写臂缺席 → canonicalize ser1==ser0 → underlying 回显（calc-interpolation
-        // left ∞ 对 transitions 族根因）。只收纯 px 形：∞ 对经 k233 fold_ep 捕获端
-        // i64 域折叠后插值输出恒 `N.NNpx`（写槽→gCS px 回显＝期望 used px 形）；
-        // calc 混合形不入——gCS inset 回显保持 computed calc 串而 WPT 期望为容器
-        // 基折叠 used px（resolved-value 域，k237 margin 同族机制），写入即
-        // ser 错位翻 P2F（电池实证 at(0)/at(1.25) 四键）——挂账 peer
-        // resolved-value 在途域。auto/关键字域不入。
+        // left ∞ 对 transitions 族根因）。∞ 对经 k233 fold_ep 捕获端 i64 域折叠后
+        // 插值输出恒 `N.NNpx`（写槽→gCS px 回显＝期望 used px 形）。
+        // k268：写臂扩 %/calc 混合形（Px|Percentage|Calc 槽，text-indent 臂同形，
+        // 共享 [`parse_lp_anim_value`]）。k233c 只收纯 px 的顾虑（写入后 consult
+        // 保持 computed calc 串而 WPT 期望容器基折叠 used px，ser 错位翻 P2F——
+        // 当时电池实证 at(0)/at(1.25) 四键）由同刀 consult 读点 % 绝对化收口
+        //（[`crate::js_dom_bridge::computed_style_insets`] consult_inset_used_for_*：
+        // 定位元素 % 按 CB 对应轴求值后 gCS 返 used px；解析不出回落既有 echo 链
+        // 零漂移）。auto/关键字域不入。
         // https://drafts.csswg.org/css-position/#inset-properties
         "top" | "right" | "bottom" | "left" => {
-            if let Some(LengthValue::Px(v)) = parse_lp_anim_value(value) {
-                let v = LengthValue::Px(v);
+            if let Some(v @ (LengthValue::Px(_) | LengthValue::Percentage(_) | LengthValue::Calc(_))) =
+                parse_lp_anim_value(value)
+            {
                 match name {
                     "top" => style.top = v,
                     "right" => style.right = v,

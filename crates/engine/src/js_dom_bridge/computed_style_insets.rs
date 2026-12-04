@@ -282,3 +282,192 @@ fn border_px(wv: &LengthValue, sv: &BorderStyleValue) -> Option<f64> {
 fn format_inset_px(v: f32) -> String {
     format!("{}px", v.round() as i64)
 }
+
+// ── k268：动画 consult 串 % 涉 inset used 化 ────────────────────────────
+
+/// k268 face 判别字面（电池 FM 门 rodata 探针，`#[used]` 防链接裁除——k267
+/// abspos.rs 先例）。
+#[used]
+static K268_CONSULT_INSET_USED_FACE: &str = "ZW-K268-CONSULT-INSET-USED-FACE1";
+
+/// consult 串 used 化门：prop ∈ inset 四属性 ∧ 元素定位（absolute/fixed——left
+/// 对 static 无定位效应，动画域同不在）∧ consult 含 '%'（纯 px 已是 used 形）。
+fn consult_inset_gate(prop: &str, style: &ComputedStyle, consult: &str) -> bool {
+    matches!(prop, "top" | "right" | "bottom" | "left")
+        && matches!(style.position, PositionValue::Absolute | PositionValue::Fixed)
+        && consult.contains('%')
+}
+
+/// 求值核：consult 串 LP 文法解析 → % 项按 CB 对应轴绝对化 → used px。
+/// 纯 px 直通原串（已是 used 形）；文法拒/非有限回落 None → 调用方既有
+/// echo 链零漂移。% 基与 [`over_constrained_computed_fallback`] 同式
+///（`CalcContext::parent_length` = CB padding 盒对应轴，R5465 基）。
+fn consult_inset_used_core(consult: &str, axis: f64) -> Option<String> {
+    match crate::animation::parse_lp_anim_value(consult)? {
+        LengthValue::Px(_) => Some(consult.to_string()),
+        LengthValue::Percentage(p) => Some(format_inset_px((p / 100.0 * axis) as f32)),
+        LengthValue::Calc(expr) => {
+            let ctx = zero_css_parser::values::CalcContext {
+                parent_length: Some(axis),
+                ..Default::default()
+            };
+            zero_css_parser::values::eval_calc_with_context(&expr, &ctx)
+                .filter(|v| v.is_finite())
+                .map(|v| format_inset_px(v as f32))
+        }
+        _ => Some(consult.to_string()),
+    }
+}
+
+/// handle 通道（computed_style_cache gCS 读点 consult 位后置）：定位元素动画
+/// consult 串 % 绝对化。动画值 consult-only 通道不入 layout——rect 读回
+///（[`resolved_inset_from_rects`]）反映静态级联位，对动画中值失义；此处按 CB
+/// 对应轴求值补 used 形。门（[`consult_inset_gate`]）外直通；门内无 CB 几何/
+/// 文法拒回落 None → 调用方既有 echo 链（rect 读回静态）零漂移。
+pub(crate) fn consult_inset_used_for_handle(
+    prop: &str,
+    consult: String,
+    style: Option<&ComputedStyle>,
+    handle: &str,
+    html: &str,
+    drain_gen: usize,
+    style_version: usize,
+    view_gen: usize,
+    applied: usize,
+    pending: impl FnOnce() -> Vec<DomMutation>,
+) -> Option<String> {
+    let Some(st) = style else { return Some(consult) };
+    if !consult_inset_gate(prop, st, &consult) {
+        return Some(consult);
+    }
+    let (vw, vh) = gcs_viewport_dims();
+    super::computed_style_cache::with_pending_view_rects_for_handle(
+        handle,
+        html,
+        drain_gen,
+        style_version,
+        view_gen,
+        applied,
+        pending,
+        |doc, styles, nid, rects| {
+            containing_block_padding_rect(&st.position, nid, doc, styles, rects, vw as f32, vh as f32).and_then(
+                |(cb, _)| {
+                    let axis = if prop == "top" || prop == "bottom" { cb.3 } else { cb.2 };
+                    consult_inset_used_core(&consult, axis as f64)
+                },
+            )
+        },
+    )
+}
+
+/// selector 通道（callbacks.rs gCS 命中/未命中两臂 consult 位后置）——门与求值
+/// 同 [`consult_inset_used_for_handle`]，几何取 selector rect 通道。consult miss
+///（None）原样透传 None。
+pub(crate) fn consult_inset_used_for_selector(
+    prop: &str,
+    consult: Option<String>,
+    style: &ComputedStyle,
+    sel: &str,
+    html: &str,
+    drain_gen: usize,
+    style_version: usize,
+    mutations: impl FnOnce() -> Vec<DomMutation>,
+) -> Option<String> {
+    let consult = consult?;
+    if !consult_inset_gate(prop, style, &consult) {
+        return Some(consult);
+    }
+    let (vw, vh) = gcs_viewport_dims();
+    with_generation_rects_for_selector(
+        sel,
+        html,
+        drain_gen,
+        style_version,
+        mutations,
+        |doc, styles, nid, rects| {
+            containing_block_padding_rect(&style.position, nid, doc, styles, &rects, vw as f32, vh as f32).and_then(
+                |(cb, _)| {
+                    let axis = if prop == "top" || prop == "bottom" { cb.3 } else { cb.2 };
+                    consult_inset_used_core(&consult, axis as f64)
+                },
+            )
+        },
+    )
+}
+
+#[cfg(test)]
+mod k268_consult_inset_used_tests {
+    use super::*;
+
+    fn gate_style(position: PositionValue) -> ComputedStyle {
+        let mut s = ComputedStyle::default();
+        s.position = position;
+        s
+    }
+
+    /// 定位元素 consult 混合 calc @CB 50px：插值四点 used px（calc-interpolation
+    /// transitions 族期望域——at(0.25)=10px/at(0.5)=20px/at(1.25)=50px/at(-0.25)
+    /// =-10px 外推）。
+    #[test]
+    fn mixed_calc_resolves_used_px() {
+        assert_eq!(
+            consult_inset_used_core("calc(62.5% - 21.25px)", 50.0),
+            Some("10px".into())
+        );
+        assert_eq!(consult_inset_used_core("calc(75% - 17.5px)", 50.0), Some("20px".into()));
+        assert_eq!(
+            consult_inset_used_core("calc(112.5% - 6.25px)", 50.0),
+            Some("50px".into())
+        );
+        assert_eq!(
+            consult_inset_used_core("calc(37.5% - 28.75px)", 50.0),
+            Some("-10px".into())
+        );
+        // at(0) 端点形（from calc(50% - 25px) @50px）＝0px。
+        assert_eq!(consult_inset_used_core("calc(50% - 25px)", 50.0), Some("0px".into()));
+    }
+
+    /// top/bottom 取 CB 高轴；裸 % 形同通道。
+    #[test]
+    fn vertical_axis_and_bare_pct() {
+        // 62.5%·80 − 21.25px = 28.75 → used 取整 29px（format_inset_px round 口径）。
+        assert_eq!(
+            consult_inset_used_core("calc(62.5% - 21.25px)", 80.0),
+            Some("29px".into())
+        );
+        assert_eq!(consult_inset_used_core("25%", 80.0), Some("20px".into()));
+    }
+
+    /// 纯 px 与 px-only calc 求值等值直通（gate 层无 '%' 串本不达 core，此为
+    /// core 直测的求值面）；文法拒回落 None。
+    #[test]
+    fn px_passthrough_and_reject() {
+        assert_eq!(consult_inset_used_core("25px", 50.0), Some("25px".into()));
+        assert_eq!(consult_inset_used_core("calc(10px + 5px)", 50.0), Some("15px".into()));
+        // auto parse_length 关键字臂受理 → 原串直通（gate 层无 '%' 本不达 core）。
+        assert_eq!(consult_inset_used_core("auto", 50.0), Some("auto".into()));
+    }
+
+    /// 门：inset 四属性 ∧ 定位 ∧ 含 '%'；static/纯 px/域外 prop 直通。
+    #[test]
+    fn gate_truth_table() {
+        let abs = gate_style(PositionValue::Absolute);
+        assert!(consult_inset_gate("left", &abs, "calc(10% + 1px)"));
+        assert!(!consult_inset_gate(
+            "left",
+            &gate_style(PositionValue::Static),
+            "calc(10% + 1px)"
+        ));
+        assert!(!consult_inset_gate("left", &abs, "25px"));
+        assert!(!consult_inset_gate("width", &abs, "calc(10% + 1px)"));
+        let mut fixed = gate_style(PositionValue::Fixed);
+        fixed.position = PositionValue::Fixed;
+        assert!(consult_inset_gate("top", &fixed, "10%"));
+    }
+
+    /// face 判别字面在位（bin FM 门用）。
+    #[test]
+    fn face_marker_present() {
+        assert!(!K268_CONSULT_INSET_USED_FACE.is_empty());
+    }
+}

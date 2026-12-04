@@ -2925,6 +2925,20 @@ pub fn register_dom_callbacks(
                     });
                 // k239：transform 咨询串 gCS 读面 matrix 升形（分通道补面）。
                 let consult = super::computed_style::gcs_face_transform_override(prop, consult);
+                // k268：动画 consult 串 % 涉 inset（定位元素）used 绝对化——
+                // 门（inset 四属性 ∧ 定位 ∧ 含 '%'）外直通零漂移；门内解析不出
+                // 回落 None→下方既有 echo 链。
+                // https://drafts.csswg.org/cssom-1/#resolved-value-special-case-property-like-top
+                let consult = super::computed_style_insets::consult_inset_used_for_selector(
+                    prop,
+                    consult,
+                    style,
+                    sel,
+                    snap.as_str(),
+                    doc_drain_gen,
+                    style_version,
+                    || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                );
                 let chosen = pair_px.or_else(|| {
                     super::computed_style_cache::fold_consult_for_selector(
                         consult,
@@ -3151,6 +3165,20 @@ pub fn register_dom_callbacks(
             });
             // k239：transform 咨询串 gCS 读面 matrix 升形（分通道补面）。
             let consult = super::computed_style::gcs_face_transform_override(prop, consult);
+            // k268：动画 consult 串 % 涉 inset（定位元素）used 绝对化（同
+            // cache-hit 臂镜像）——门外直通零漂移；门内解析不出回落 None→
+            // 下方既有 echo 链。
+            // https://drafts.csswg.org/cssom-1/#resolved-value-special-case-property-like-top
+            let consult = super::computed_style_insets::consult_inset_used_for_selector(
+                prop,
+                consult,
+                &entry.0,
+                sel,
+                snap.as_str(),
+                doc_drain_gen,
+                style_version,
+                || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+            );
             // gCS width/height used-value echo（CALC-SIZE-RESOLVED-S1，同 cache-hit
             // 臂镜像）——静态串化 `value` 返回前按布局 rect 回填 used px。先算后
             // 返：entry 在 map.insert 被 move，echo 咨询须在 move 前消费 &entry.0；

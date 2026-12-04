@@ -1129,6 +1129,14 @@ fn query_core(
                     | "background-position-x"
                     | "background-position-y"
                     | "object-position"
+                    // k268：text-indent at(1) 期望 mix 形 `calc(0% + 100px)`
+                    //（css-text-3 §text-indent computed 保形族，% 轴涉入对插值
+                    // 发 `calc(P% + Npx)` canonical 形）——k233 strict 臂与
+                    // canonicalize 写臂（apply_single_property text-indent 扩
+                    // %/calc 槽）俱在位，仅本例外清单缺名：early-exit 回 echo
+                    // 级联形欠混合位（mask-position 先例同病理）。纯 px 对插值
+                    // 臂 t=1 与 echo 恒等零扰动。
+                    | "text-indent"
                     | "column-rule-inset-cap-start"
                     | "column-rule-inset-cap-end"
                     | "column-rule-inset-junction-start"

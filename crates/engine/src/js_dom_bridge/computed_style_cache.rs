@@ -1337,6 +1337,25 @@ pub(super) fn computed_style_by_handle(
     // 镜像 selector 通道（callbacks.rs gCS 命中/未命中两臂 S1 echo 位：动画三
     // 咨询后、静态级联串化前）；几何取 s421 视图槽 + rect 表。
     // https://drafts.csswg.org/cssom-1/#resolved-value-special-case-property-width-height
+    // k268：动画 consult 串 % 涉 inset（定位元素）used 绝对化——动画值
+    // consult-only 不入 layout，rect 读回反映静态级联位；% 按 CB 对应轴求值后
+    // 返 used px（cssom-1 §resolved value 特例族）。门（inset 四属性 ∧ 定位 ∧
+    // 含 '%'）外直通零漂移；门内解析不出回落 None→下方既有 echo 链。
+    // https://drafts.csswg.org/cssom-1/#resolved-value-special-case-property-like-top
+    let consult = consult.and_then(|v| {
+        super::computed_style_insets::consult_inset_used_for_handle(
+            prop,
+            v,
+            echo_style.as_ref(),
+            handle,
+            html,
+            drain_gen,
+            style_version,
+            view_gen,
+            applied,
+            || pending_vec.clone(),
+        )
+    });
     consult
         .or_else(|| {
             echo_style.as_ref().and_then(|st| {
