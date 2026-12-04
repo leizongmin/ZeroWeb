@@ -622,10 +622,75 @@ fn substitute_embedded_var_at(
     Some(result)
 }
 
+/// 解析单个 `var(名字, fallback)` 引用的环归因变体（归因语义见
+/// [`resolve_var_recursive_at`]）。名字实参非字面 `<custom-property-name>`
+/// 时先走任意替换通道（[`substitute_var_name_argument`]，css-variables-2
+/// §replace-a-var-function）；字面名直达 [`resolve_var_reference_literal`]
+///（刀前快路径字节恒等）。
+fn resolve_var_reference_at(
+    name: &str,
+    fallback: Option<&str>,
+    custom_properties: &HashMap<String, String>,
+    visiting: &mut Vec<String>,
+    cycle_hit: &mut Option<String>,
+) -> Option<String> {
+    if is_custom_property_name(name) {
+        return resolve_var_reference_literal(name, fallback, custom_properties, visiting, cycle_hit);
+    }
+    // k269：name 实参本身是任意替换值——先替换、再按名字解析（详注见
+    // [`substitute_var_name_argument`]）。替换失败（链环/未定义）或替换产物
+    // 不是单个 `<custom-property-name>` → 引用 guaranteed-invalid → fallback
+    // 照常消费（css-properties-values-api §fallbacks-in-var-references：名
+    // 不成立则无注册 syntax 可校，fallback 不做 syntax 校验）。
+    // <https://drafts.csswg.org/css-variables-2/#replace-a-var-function>
+    let Some(parsed) = substitute_var_name_argument(name, custom_properties, visiting, cycle_hit) else {
+        return fallback.and_then(|f| resolve_var_recursive_at(f, custom_properties, visiting, cycle_hit));
+    };
+    resolve_var_reference_literal(&parsed, fallback, custom_properties, visiting, cycle_hit)
+}
+
+/// k269：var() 名字实参的任意替换与再解析（css-variables-2 §replace-a-var-
+/// function：实参「is an arbitrary substitution value」——先经替换函数代入、
+/// 产物 trim 后按单个 `<custom-property-name>` 解析）。
+///
+/// - `{}` 包裹形（css-values-5 §component-function-commas free-form
+///   production）：整实参恰为一个块时先剥壳再替换，块内顶层逗号不参与实参
+///   分裂（[`find_top_level_comma`] 花括号感知）。
+/// - 替换在调用方 visiting 栈上进行：经名字实参回指调用方自身声明的环
+///   （`--self: var(var(--self))`）由既有 visiting 环检测就地捕获——「looking
+///   up the referenced property implies property replacement」（§replace-a-
+///   var-function 注）。
+/// - 产物多 token（`--other --other`）、非名 token（维度/字符串/`--`）→
+///   None → 调用方走 fallback；产物为合法名 → 返回该名供字面路径查询。
+///
+/// 返回 `Some(名字)`＝替换产物解析为合法自定义属性名；`None`＝名字
+/// guaranteed-invalid（调用方按 fallback 语义处置）。
+fn substitute_var_name_argument(
+    name: &str,
+    custom_properties: &HashMap<String, String>,
+    visiting: &mut Vec<String>,
+    cycle_hit: &mut Option<String>,
+) -> Option<String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    // {} 包裹形剥壳（非整块形原样——混合花括号名交名解析判 invalid）。
+    let material = crate::custom_function::unwrap_block_arg(trimmed);
+    let substituted = resolve_var_recursive_at(&material, custom_properties, visiting, cycle_hit)?;
+    let candidate = substituted.trim();
+    if is_custom_property_name(candidate) {
+        Some(candidate.to_string())
+    } else {
+        None
+    }
+}
+
 /// 解析单个 `var(--name, fallback)` 引用的环归因变体（归因语义见
 /// [`resolve_var_recursive_at`]）：环命中记 `cycle_hit`，回退成功解出则清除
-///（环被回退逃逸＝非 invalid，归因随之撤销）。
-fn resolve_var_reference_at(
+///（环被回退逃逸＝非 invalid，归因随之撤销）。`name` 须已是字面
+/// `<custom-property-name>`。
+fn resolve_var_reference_literal(
     name: &str,
     fallback: Option<&str>,
     custom_properties: &HashMap<String, String>,
@@ -657,7 +722,18 @@ fn resolve_var_reference_at(
         visiting.push(name.to_string());
         let resolved = resolve_var_recursive_at(raw, custom_properties, visiting, cycle_hit);
         visiting.pop();
-        return resolved;
+        if resolved.is_some() {
+            return resolved;
+        }
+        // k269（css-variables-1 §3.1）：被引用属性解析失败（链上环/未定义无
+        // fallback）＝该属性 guaranteed-invalid——引用侧 fallback 照常消费，
+        // 消费属性不连带 IACVT。fallback 成功解出＝环被逃逸，归因随之撤销
+        //（与环分支「回退逃逸清 hit」同口径）。
+        let fb = fallback.and_then(|f| resolve_var_recursive_at(f, custom_properties, visiting, cycle_hit));
+        if fb.is_some() {
+            *cycle_hit = None;
+        }
+        return fb;
     }
     fallback.and_then(|f| resolve_var_recursive_at(f, custom_properties, visiting, cycle_hit))
 }
@@ -699,19 +775,99 @@ fn find_matching_paren(s: &str, start: usize) -> Option<usize> {
     if depth == 0 { Some(i - 1) } else { None }
 }
 
-/// 查找字符串中顶层的逗号（不在括号内的）。
+/// 查找字符串中顶层的逗号（不在括号或花括号块内的）。
+///
+/// k269 加花括号深度：`var({--x, --y})` 的块内逗号不参与名字/fallback 分裂
+///（css-values-5 §component-function-commas free-form production——块形实参
+/// 整体为名字材料）。
 fn find_top_level_comma(s: &str) -> Option<usize> {
     let bytes = s.as_bytes();
     let mut depth = 0;
     for (i, &b) in bytes.iter().enumerate() {
         match b {
-            b'(' => depth += 1,
-            b')' => depth -= 1,
+            b'(' | b'{' => depth += 1,
+            b')' | b'}' => depth -= 1,
             b',' if depth == 0 => return Some(i),
             _ => {}
         }
     }
     None
+}
+
+/// k269：自定义属性 var() 依赖环检测——环上属性按 guaranteed-invalid 处置
+/// ＝从合并表除名（css-variables-1 §3.4 Cycles）。
+///
+/// 语义锚（variable-cycles.html 判例）：
+/// - **fallback 不救环**：`--a:var(--b,cycle); --b:var(--c,cycle);
+///   --c:var(--a,cycle)` 三者全 guaranteed-invalid（刀前 fallback 文本逃逸
+///   ＝回显 "cycle"，与规范相反）；自环/双环刀前已由 visiting 栈捕获（无
+///   fallback 即 None），本站把三环及以上补齐为同一处置。
+/// - **链外引用节点不在环集**：`--x:var(--y,valid); --y:var(--a,valid)` 引
+///   环链时 x/y 存活——环上属性除名后引用按缺席走 fallback（guaranteed-
+///   invalid 引用语义），fallback 照常消费。
+/// - **边提取为扁平 var( 扫描**（不跳过整调用）：名字实参内嵌 var() 的字面
+///   名边照常收取（`--self: var(var(--self))` → 自环边）。纯名字链环
+///   （`--cyclic: var(var(--name))` 且 `--name` 值恰为字面名）静态边不可见，
+///   由运行时替换就地捕获（[`substitute_var_name_argument`]），不进本站。
+/// - 边只计表内节点；`[`SCOPE_IACVT`]` 标记值无 var( 边，不入环。
+///
+/// 在 gather 合并表（继承＋自身 raw）上调用；除名先于 CSS-wide 关键字步与
+/// 注册 initial 兜底，使消费端（步骤 2.5/4.5/gCS）一致按缺席处置。
+/// <https://drafts.csswg.org/css-variables-1/#cycles>
+pub(crate) fn remove_var_cycles(props: &mut HashMap<String, String>) {
+    let keys: Vec<String> = props.keys().cloned().collect();
+    if keys.is_empty() {
+        return;
+    }
+    // 边表：k → 该声明值内全部 var( 字面名引用（含嵌套与 fallback 内出现）。
+    let mut adj: HashMap<&str, Vec<&str>> = HashMap::with_capacity(keys.len());
+    for k in &keys {
+        let Some(raw) = props.get(k) else { continue };
+        let mut outs: Vec<&str> = Vec::new();
+        let mut idx = 0usize;
+        // 扁平扫描：每个 var( 出现独立配对取名字实参（advance 仅越 "var("，
+        // 嵌套调用继续收边）；未闭合括号终止（与替换器防环口径一致）。
+        while let Some(off) = find_var_function(raw, idx) {
+            let inner_start = off + 4;
+            let Some(end) = find_matching_paren(raw, inner_start) else {
+                break;
+            };
+            let inner = &raw[inner_start..end];
+            let (name, _) = split_var_name_fallback(inner);
+            let nm = name.trim();
+            if is_custom_property_name(nm) {
+                outs.push(nm);
+            }
+            idx = off + 4;
+        }
+        adj.insert(k.as_str(), outs);
+    }
+    // 自可达＝环：per-key 迭代 DFS（E 小，O(V·E) 足够；免递归栈）。
+    let cyclic: Vec<String> = keys.iter().filter(|k| var_ref_reaches_self(&adj, k)).cloned().collect();
+    for k in cyclic {
+        props.remove(&k);
+    }
+}
+
+/// `from` 沿引用边能否自达（环判据）。迭代 DFS＋visited 集。
+fn var_ref_reaches_self(adj: &HashMap<&str, Vec<&str>>, from: &str) -> bool {
+    let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    let mut stack: Vec<&str> = Vec::new();
+    if let Some(outs) = adj.get(from) {
+        stack.extend(outs.iter().copied());
+    }
+    while let Some(n) = stack.pop() {
+        if n == from {
+            return true;
+        }
+        if !seen.insert(n) {
+            continue;
+        }
+        if let Some(outs) = adj.get(n) {
+            stack.extend(outs.iter().copied());
+        }
+    }
+    false
 }
 
 /// 解析值中嵌入的所有 `env()` 调用（CSS Environment Values）。
@@ -1634,11 +1790,18 @@ mod tests {
 
     #[test]
     fn test_resolve_var_rejects_invalid_custom_property_name() {
+        // k269 更新（css-variables-2 §replace-a-var-function）：名字实参先替换
+        // 再按 <custom-property-name> 解析——非法名＝引用 guaranteed-invalid，
+        // fallback 照常消费（驱动：variable-reference-name-substitution.html
+        // 「invalid substituted name falls back」＝fallback 语义同构；刀前钉
+        // 的「整引用回原文」是 css-variables-1 旧文法门语义，已废）。无
+        // fallback 时仍 None（→ IACVT）。
         let custom = HashMap::new();
-        assert_eq!(resolve_var("var(color, blue)", &custom), "var(color, blue)");
-        assert_eq!(resolve_var("var(, blue)", &custom), "var(, blue)");
-        assert_eq!(resolve_var("var(--color blue, red)", &custom), "var(--color blue, red)");
-        assert_eq!(resolve_var("var(--color(), red)", &custom), "var(--color(), red)");
+        assert_eq!(resolve_var("var(color, blue)", &custom), "blue");
+        assert_eq!(resolve_var("var(, blue)", &custom), "blue");
+        assert_eq!(resolve_var("var(--color blue, red)", &custom), "red");
+        assert_eq!(resolve_var("var(--color(), red)", &custom), "red");
+        assert_eq!(resolve_var_checked("var(color)", &custom), None);
     }
 
     #[test]

@@ -64,6 +64,9 @@ mod k263_font_unit_cycle_pins;
 /// k266：CSS-wide 关键字作为 custom property 值钉面（css-variables-1 §2/§2.2＋
 /// css-variables-2 §defining-variables；gather 步骤 2.5）。
 mod k266_csswide_pins;
+/// k269：var() 名字实参任意替换＋依赖环 guaranteed-invalid 钉面（css-variables-2
+/// §replace-a-var-function＋css-variables-1 §3.4 Cycles；gather 步骤 2.4）。
+mod k269_var_name_cycle_pins;
 /// k135：伪元素存储槽 background 判据扩面（CSS Shadow Parts §3.2.2）。
 mod kc5r135_slot_gate;
 /// k136：异种伪元素槽表＋first-line/first-letter part 通道 plumbing。

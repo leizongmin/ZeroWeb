@@ -679,7 +679,13 @@ fn test_var_fallback_in_pipeline() {
     assert_eq!(div_style.color, ColorValue::Rgba(0, 0, 255, 255));
 }
 
-/// var() 第一参数不是 custom property name 时，整条声明按 computed-value-time invalid 处理。
+/// var() 名字实参非 custom property name 且无 fallback 时，整条声明按
+/// computed-value-time invalid 处理（k269 更新：css-variables-2 §replace-a-
+/// var-function 名字实参任意替换语义——非法名＝引用 guaranteed-invalid，
+/// 带 fallback 时消费 fallback；刀前钉的「有 fallback 也整声明 invalid」为
+/// css-variables-1 旧文法门语义，已废。驱动：
+/// variable-reference-name-substitution.html「invalid substituted name falls
+/// back」）。
 #[test]
 fn test_var_invalid_custom_property_name_in_pipeline() {
     let (doc, _html, _body, div, _p) = make_test_dom();
@@ -690,7 +696,7 @@ fn test_var_invalid_custom_property_name_in_pipeline() {
             selectors: vec![make_tag_selector("div")],
             declarations: vec![Declaration {
                 property: "color".to_string(),
-                value: "var(color, blue)".to_string(),
+                value: "var(color, fallback-blue)".to_string(),
                 important: false,
             }],
             apply_expanded: false,

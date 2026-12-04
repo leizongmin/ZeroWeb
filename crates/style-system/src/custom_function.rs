@@ -1146,8 +1146,9 @@ pub(crate) fn classify_css_wide_keyword(value: &str) -> Option<CssWideKeyword> {
 /// 作实参）；只剥一层（`{{}}` → `{}`——内容仍为块值，「Passing {} as
 /// argument」）；非整体块（首块中途闭合，`{a}{b}`）与无块形原样返回。
 /// 剥壳后空内容返回空串（调用方按缺席处置——空块调用形 k118 写面已拒，
-/// 此臂为嵌套/变量间接形兜底）。
-fn unwrap_block_arg(arg: &str) -> String {
+/// 此臂为嵌套/变量间接形兜底）。k269 var() 名字实参 {} 包裹形剥壳同源复用
+///（css-values-5 §component-function-commas free-form production）。
+pub(crate) fn unwrap_block_arg(arg: &str) -> String {
     let a = arg.trim();
     if !(a.starts_with('{') && a.ends_with('}') && a.len() >= 2) {
         return a.to_string();
