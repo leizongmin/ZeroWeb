@@ -83,6 +83,9 @@ mod k275_objpos_logical_pins;
 /// k276：var() 写面实参文法钉（css-variables-2 §funcdef-var＋css-values-5
 /// §component-function-commas；var-parsing 18 形＋嵌套递归＋custom 豁免）。
 mod k276_varargs_pins;
+/// k277：SVG presentation 属性 specified 承载表＋cursor 8 向恒等枚举钉
+///（SVG 2 Appendix M；variable-presentation-attribute 语料）。
+mod k277_svg_presentation_pins;
 /// k135：伪元素存储槽 background 判据扩面（CSS Shadow Parts §3.2.2）。
 mod kc5r135_slot_gate;
 /// k136：异种伪元素槽表＋first-line/first-letter part 通道 plumbing。

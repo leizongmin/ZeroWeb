@@ -3500,6 +3500,26 @@
     // legacy 形（named/hex/逗号 rgb·hsla）part11 输出口径与 T48 分词归一一致，
     // 统一走管线（零漂移——smoke oracle 全量对照绿）。
     if (propName === 'color' || propName === 'background-color' || propName === 'opacity') {
+      // 刀 k277（css-variables-1 §substitute-a-var）：opacity 声明值替换函数形
+      //（var()/env()/attr() 族）原文保形放行——下方色管线函数词不识别 var 返
+      // null 整值误拒（variable-presentation-attribute opacity Value Test got
+      // "1" 实证：声明写面已丢 → compute 期 IACVT 回初始）。宿主
+      // validate_decl_value 单权威裁决（k260 attr 钩同型）：'false' → null 拒
+      //（坏 var 文法 k276 门拦截）；否则保形，computed 期 4.5 站替换重裁。
+      // 回调未注册（兜底链）不校验零漂移。
+      // https://drafts.csswg.org/css-variables-1/#substitute-a-var
+      if (propName === 'opacity'
+          && (raw.toLowerCase().indexOf('var(') >= 0
+              || raw.toLowerCase().indexOf('env(') >= 0
+              || raw.toLowerCase().indexOf('attr(') >= 0)
+          && typeof globalThis.__zw_validate_decl_value === 'function') {
+        var _opSubCore = raw.replace(/\s*!\s*important\s*$/i, '').trim();
+        if (_opSubCore !== ''
+            && globalThis.__zw_validate_decl_value('opacity', _opSubCore) === 'false') {
+          return null;
+        }
+        return raw;
+      }
       // k260 attr() 写门准入前钩（css-values-5 §attr-notations）：值含
       // attr( 调用先过宿主 validate_decl_value 单权威——合法 attr 形原文
       // 保形放行（色管线函数词不识别返 null 会整值误拒——attr-all-types

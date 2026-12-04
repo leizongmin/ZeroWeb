@@ -51,14 +51,19 @@ impl super::Painter {
             CursorValue::NotAllowed => Color::rgba(200, 0, 0, 200), // 深红 — 禁止光标
             CursorValue::Grab | CursorValue::Grabbing => Color::rgba(139, 69, 19, 200), // 棕色 — 抓取
             CursorValue::ColResize | CursorValue::EwResize => Color::rgba(0, 128, 128, 200), // 青色 — 水平调整
+            CursorValue::EResize | CursorValue::WResize => Color::rgba(0, 128, 128, 200), // 青色 — 水平调整（k277 单向族）
             CursorValue::RowResize | CursorValue::NsResize => Color::rgba(128, 128, 0, 200), // 橄榄 — 垂直调整
-            CursorValue::None => Color::rgba(200, 200, 200, 100),  // 浅灰 — 无光标
-            CursorValue::Progress => Color::rgba(0, 0, 200, 200),  // 蓝色 — 进度
-            CursorValue::Cell => Color::rgba(0, 200, 0, 200),      // 绿色 — 单元格
-            CursorValue::Copy => Color::rgba(100, 100, 255, 200),  // 淡蓝 — 复制
-            CursorValue::Alias => Color::rgba(200, 100, 0, 200),   // 深橙 — 别名
-            CursorValue::AllScroll => Color::rgba(128, 128, 128, 200), // 灰色 — 全方向滚动
-            CursorValue::ZoomIn | CursorValue::ZoomOut => Color::rgba(200, 200, 0, 200), // 黄色 — 缩放
+            CursorValue::NResize | CursorValue::SResize => Color::rgba(128, 128, 0, 200), // 橄榄 — 垂直调整（k277 单向族）
+            CursorValue::NeResize | CursorValue::NwResize | CursorValue::SeResize | CursorValue::SwResize => {
+                Color::rgba(128, 128, 128, 200)
+            } // 灰色 — 对角调整（k277）
+            CursorValue::None => Color::rgba(200, 200, 200, 100),                         // 浅灰 — 无光标
+            CursorValue::Progress => Color::rgba(0, 0, 200, 200),                         // 蓝色 — 进度
+            CursorValue::Cell => Color::rgba(0, 200, 0, 200),                             // 绿色 — 单元格
+            CursorValue::Copy => Color::rgba(100, 100, 255, 200),                         // 淡蓝 — 复制
+            CursorValue::Alias => Color::rgba(200, 100, 0, 200),                          // 深橙 — 别名
+            CursorValue::AllScroll => Color::rgba(128, 128, 128, 200),                    // 灰色 — 全方向滚动
+            CursorValue::ZoomIn | CursorValue::ZoomOut => Color::rgba(200, 200, 0, 200),  // 黄色 — 缩放
         };
 
         // 在元素右上角绘制 4×4 指示方块

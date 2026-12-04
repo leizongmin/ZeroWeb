@@ -1559,6 +1559,23 @@ pub enum CursorValue {
     NsResize,
     /// ew-resize。
     EwResize,
+    /// n-resize（CSS UI 4 §cursor：单向调整关键字族；k277 恒等枚举——
+    /// 此前折叠进 NsResize/EwResize 使 gCS 回显失配）。
+    NResize,
+    /// s-resize。
+    SResize,
+    /// e-resize。
+    EResize,
+    /// w-resize。
+    WResize,
+    /// ne-resize。
+    NeResize,
+    /// nw-resize。
+    NwResize,
+    /// se-resize。
+    SeResize,
+    /// sw-resize。
+    SwResize,
     /// none。
     None,
     /// progress。

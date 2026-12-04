@@ -1309,6 +1309,36 @@ fn cascade_slow_key(order: &CascadeOrder) -> (bool, u8, u8, u64, (u32, u32, u32)
 /// driving：keywords-000（`background: "red"` string 值 apply 拒绝 → 丢，下个合法 green 胜出）。
 /// 未知属性 apply 亦返 false → 丢（CSS：未知属性忽略；ZW 原本 apply 也忽略，渲染不变）。
 fn is_cascade_value_valid(property: &str, value: &str, quirks: bool, dummy: &mut ComputedStyle) -> bool {
+    // k277（SVG 2 Appendix M presentation attributes）：无 typed 槽子集——
+    // 承载通道属性，声明值级联面不裁（apply 无臂 oracle 必拒；gCS 暴露面吃
+    // 指定值 echo，合法性域=值域外的 token 流保形）。var()/CSS-wide 同口径
+    // 提前放行；替换函数形交 4.5 站替换后仍由本表承载（值即终形）。
+    // <https://drafts.fxtf.org/svg2/attendee.html#presentation-attributes>
+    if matches!(
+        property,
+        "alignment-baseline"
+            | "baseline-shift"
+            | "color-interpolation-filters"
+            | "dominant-baseline"
+            | "fill-opacity"
+            | "fill-rule"
+            | "flood-color"
+            | "flood-opacity"
+            | "glyph-orientation-vertical"
+            | "kerning"
+            | "lighting-color"
+            | "stop-color"
+            | "stop-opacity"
+            | "stroke-dasharray"
+            | "stroke-dashoffset"
+            | "stroke-linecap"
+            | "stroke-linejoin"
+            | "stroke-miterlimit"
+            | "stroke-opacity"
+            | "text-anchor"
+    ) {
+        return true;
+    }
     if property.starts_with("--")
         // pending-substitution 哨兵形（zw-random-pending，kc5r88 Arm B；R2873 var
         // 哨兵此前经下方 contains_var_function 文本扫描早出——random 哨兵 payload

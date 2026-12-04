@@ -1345,6 +1345,32 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         // 本串化器，字面恒等）。
         // https://drafts.fxtf.org/css-masking-1/#the-clip-rule
         "clip-rule" => style.clip_rule.as_css_str().to_string(),
+        // ── SVG presentation 属性（k277，SVG 2 Appendix M）──无 typed 槽子集：
+        // 指定值承载表直读（4.5 后 resolved 值），miss 回初始值串
+        //（variable-presentation-attribute default 判据面）；stroke-width 走
+        // typed 槽（apply 期 parse_stroke_width 已承载，% 保形序列化）。
+        // <https://drafts.fxtf.org/svg2/attendee.html#presentation-attributes>
+        "alignment-baseline" => svg_presentation_or_initial(style, &p, "baseline"),
+        "baseline-shift" => svg_presentation_or_initial(style, &p, "baseline"),
+        "color-interpolation-filters" => svg_presentation_or_initial(style, &p, ""),
+        "dominant-baseline" => svg_presentation_or_initial(style, &p, "auto"),
+        "fill-opacity" => svg_presentation_or_initial(style, &p, "1"),
+        "fill-rule" => svg_presentation_or_initial(style, &p, "nonzero"),
+        "flood-color" => svg_presentation_or_initial(style, &p, ""),
+        "flood-opacity" => svg_presentation_or_initial(style, &p, "1"),
+        "glyph-orientation-vertical" => svg_presentation_or_initial(style, &p, "auto"),
+        "kerning" => svg_presentation_or_initial(style, &p, "auto"),
+        "lighting-color" => svg_presentation_or_initial(style, &p, ""),
+        "stop-color" => svg_presentation_or_initial(style, &p, ""),
+        "stop-opacity" => svg_presentation_or_initial(style, &p, "1"),
+        "stroke-dasharray" => svg_presentation_or_initial(style, &p, "none"),
+        "stroke-dashoffset" => svg_presentation_or_initial(style, &p, "0px"),
+        "stroke-linecap" => svg_presentation_or_initial(style, &p, "butt"),
+        "stroke-linejoin" => svg_presentation_or_initial(style, &p, "miter"),
+        "stroke-miterlimit" => svg_presentation_or_initial(style, &p, "4"),
+        "stroke-opacity" => svg_presentation_or_initial(style, &p, "1"),
+        "text-anchor" => svg_presentation_or_initial(style, &p, "start"),
+        "stroke-width" => length_to_css(&style.stroke_width, font_size_px),
         // css-shapes-1 §shape-outside：同 basic-shape 族串化器 + 裸 <shape-box>。
         "shape-outside" => shape_outside_to_css(&style.shape_outside, font_size_px),
         // css-shapes-1 §shape-margin-property：非负 length-percentage computed
@@ -3700,6 +3726,18 @@ fn z_index_str(z: &ZIndexValue) -> String {
     }
 }
 
+/// k277：SVG presentation 属性 gCS 暴露——指定值承载表命中回原文（var 已替换
+/// 的 specified 形），miss 回初始值串（variable-presentation-attribute default
+/// 判据面）。
+/// <https://drafts.fxtf.org/svg2/attendee.html#presentation-attributes>
+fn svg_presentation_or_initial(style: &ComputedStyle, prop: &str, initial: &str) -> String {
+    style
+        .svg_presentation_decl
+        .get(prop)
+        .cloned()
+        .unwrap_or_else(|| initial.to_string())
+}
+
 fn cursor_str(c: &CursorValue) -> String {
     match c {
         CursorValue::Auto => "auto",
@@ -3717,6 +3755,15 @@ fn cursor_str(c: &CursorValue) -> String {
         CursorValue::RowResize => "row-resize",
         CursorValue::NsResize => "ns-resize",
         CursorValue::EwResize => "ew-resize",
+        // k277：单向/角向调整族恒等串化（CSS UI 4 §cursor）。
+        CursorValue::NResize => "n-resize",
+        CursorValue::SResize => "s-resize",
+        CursorValue::EResize => "e-resize",
+        CursorValue::WResize => "w-resize",
+        CursorValue::NeResize => "ne-resize",
+        CursorValue::NwResize => "nw-resize",
+        CursorValue::SeResize => "se-resize",
+        CursorValue::SwResize => "sw-resize",
         CursorValue::None => "none",
         CursorValue::Progress => "progress",
         CursorValue::Cell => "cell",

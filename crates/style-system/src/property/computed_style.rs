@@ -929,6 +929,14 @@ pub struct ComputedStyle {
     /// 使用点经 [`resolve_var`](crate::resolve_var) 完整解析）。继承属性：子元素共享父链
     /// Arc（自身声明覆盖时才重建）。供 getComputedStyle `--` 查询暴露（R5114）。
     pub custom_properties: CustomProperties,
+    /// k277（SVG 2 Appendix M）：无 typed 槽的 SVG presentation 属性 → 级联胜者
+    /// **指定值**承载表（var() 已替换——取 4.5 后 resolved_cascaded）。gCS 暴露
+    /// face：表 miss 回属性初始值串（engine 侧初始值表）。非继承（FIXME(k277+):
+    /// SVG-2 继承组（fill/stroke 族、text-anchor、writing-mode、cursor、
+    /// pointer-events 等）子元素未声明应承接父值——语料无断言页，挂账）。空表
+    /// 起步零分配（`empty_custom_properties` 共享）。
+    /// <https://drafts.fxtf.org/svg2/attendee.html#presentation-attributes>
+    pub svg_presentation_decl: CustomProperties,
     /// CSS Values 5 §9.3：random() % 叶不可解析（unresolvable percentage）的
     /// **计算值保留形**——属性 → `random(fixed <R>, ...)` 文本（key 换显式
     /// fixed）。全数值可解析的 random 调用在 compute 期原位替换进级联文本
@@ -1228,6 +1236,20 @@ impl ComputedStyle {
                     .unwrap_or(u64::MAX),
             );
             for (k, v) in props.iter() {
+                total = total.saturating_add(k.len() as u64).saturating_add(v.len() as u64);
+            }
+        }
+        // k277 svg_presentation_decl 共享表：同 custom_properties 口径（Arc 去重）。
+        let svg_props_ptr = std::sync::Arc::as_ptr(&self.svg_presentation_decl) as usize;
+        if seen_props.insert(svg_props_ptr) {
+            let svg_props = &*self.svg_presentation_decl;
+            total = total.saturating_add(
+                (std::mem::size_of::<String>() * 2)
+                    .saturating_mul(svg_props.capacity())
+                    .try_into()
+                    .unwrap_or(u64::MAX),
+            );
+            for (k, v) in svg_props.iter() {
                 total = total.saturating_add(k.len() as u64).saturating_add(v.len() as u64);
             }
         }

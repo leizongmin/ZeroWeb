@@ -5305,6 +5305,11 @@ impl StyleSystem {
         // g21：random % 叶 fixed-echo 保留形挂表（compute 期承载；非继承，
         // 每元素独立——gCS 序列化直读，见 4.7 步）。
         style.random_computed = random_computed;
+        // k277（SVG 2 Appendix M）：无 typed 槽的 SVG presentation 属性指定值
+        // 承载（gCS 暴露 face——variable-presentation-attribute 语料 20 属性
+        // gCS 表外返 "" 实证；typed 槽属性（stroke-width 等）走既有 apply
+        // 路径不进表）。取 4.85 后 resolved_cascaded＝var() 已替换。
+        style.svg_presentation_decl = collect_svg_presentation_decls(&resolved_cascaded);
         // 刀 I important-tier（css-cascade-4 §importance）：级联 important 胜出
         // 属性集挂表（Arc 共享 CascadeOutcome 派生面；动画施值门数据源，
         // animation.rs `apply_to_computed_style` 消费）。
@@ -5691,6 +5696,25 @@ fn collect_presentational_hints(doc: &Document, element: NodeId) -> Vec<(String,
                 v.to_string()
             };
             hints.push(("font-size".to_string(), val));
+        }
+    }
+
+    // k277（SVG2 Appendix M presentation attributes：stroke-width 对任意 SVG
+    // 命名空间元素有效）：attr 值映射 CSS stroke-width hint（作者源 (0,0,0)）。
+    // var() 形原文透传走级联 var 替换（variable-presentation-attribute box1-3：
+    // stroke-width="var(--stroke1)" + inline --stroke1: 10px → computed 10px）。
+    // 无单位数字 = 用户单位翻译 px（R5198 同口径）。
+    if elem.namespace() == "http://www.w3.org/2000/svg"
+        && let Some(v) = elem_attr(elem, "stroke-width")
+    {
+        let v = v.trim();
+        if !v.is_empty() {
+            let val = if v.parse::<f64>().is_ok() {
+                format!("{v}px")
+            } else {
+                v.to_string()
+            };
+            hints.push(("stroke-width".to_string(), val));
         }
     }
 
@@ -6199,6 +6223,58 @@ fn html_body_link_color(doc: &Document) -> Option<String> {
         .next()
         .and_then(|body| doc.get_attribute(body, "link"))
         .map(|c| normalize_html_color(&c))
+}
+
+/// k277（SVG 2 Appendix M presentation attributes）：无 typed 槽的 SVG
+/// presentation 属性 → 级联胜者指定值承载表收集。var() 已替换（取 4.85 后
+/// resolved_cascaded）；CSS-wide 关键字不进表（lone 关键字交主循环 keyword
+/// 臂 ≈unset 既有口径）；无命中返回共享空表（零分配）。继承承接
+/// FIXME(k277+) 挂账（语料无断言页）。
+/// <https://drafts.fxtf.org/svg2/attendee.html#presentation-attributes>
+fn collect_svg_presentation_decls(resolved: &HashMap<String, String>) -> CustomProperties {
+    const SVG_PRESENTATION_PROPS: [&str; 20] = [
+        "alignment-baseline",
+        "baseline-shift",
+        "color-interpolation-filters",
+        "dominant-baseline",
+        "fill-opacity",
+        "fill-rule",
+        "flood-color",
+        "flood-opacity",
+        "glyph-orientation-vertical",
+        "kerning",
+        "lighting-color",
+        "stop-color",
+        "stop-opacity",
+        "stroke-dasharray",
+        "stroke-dashoffset",
+        "stroke-linecap",
+        "stroke-linejoin",
+        "stroke-miterlimit",
+        "stroke-opacity",
+        "text-anchor",
+    ];
+    let mut table = std::collections::HashMap::new();
+    for name in SVG_PRESENTATION_PROPS {
+        if let Some(v) = resolved.get(name) {
+            let v = v.trim();
+            if v.is_empty() {
+                continue;
+            }
+            let lower = v.to_ascii_lowercase();
+            if matches!(
+                lower.as_str(),
+                "inherit" | "initial" | "unset" | "revert" | "revert-layer"
+            ) {
+                continue;
+            }
+            table.insert(name.to_string(), v.to_string());
+        }
+    }
+    if table.is_empty() {
+        return ComputedStyle::empty_custom_properties();
+    }
+    std::sync::Arc::new(table)
 }
 
 fn parse_inline_style(style_attr: &str) -> Vec<(String, String, bool)> {
@@ -7856,6 +7932,14 @@ static K275_OBJPOS_LOGICAL_EDGE_FACE: [u8; 29] = *b"ZW-K275-OBJPOS-LOGICAL-FACE0
 #[used]
 #[allow(dead_code)]
 static K276_DECLVAL_FACE: [u8; 27] = *b"ZW-K276-DECLVAL-GATE-FACE01";
+
+/// k277 SVG presentation 承载刀指纹（SVG 2 Appendix M 20 属性 specified 承载
+/// 表 + gCS 暴露 + stroke-width typed 臂 + cursor 8 向恒等枚举——
+/// variable-presentation-attribute 语料；`#[used]` 防 DCE 剥除，电池 FM 门
+/// strings 判别）。
+#[used]
+#[allow(dead_code)]
+static K277_SVGP_FACE: [u8; 24] = *b"ZW-K277-SVGP-BOOT-FACE01";
 
 /// kc5r92 math-depth 属性刀指纹（DCE 防剥课：#[used] static，strings 可验）。
 #[used]

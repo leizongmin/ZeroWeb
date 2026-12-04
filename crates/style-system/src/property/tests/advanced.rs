@@ -802,22 +802,22 @@ fn test_cursor_via_css_parser_pipeline() {
     assert!(apply_property_value(&mut style, "cursor", "HELP"));
     assert_eq!(style.cursor, CursorValue::Help);
 
-    // 方向性 resize 映射到 style-system 的 NsResize/EwResize
+    // 方向性 resize 恒等枚举（k277：gCS 回显保形——折叠语义随枚举补全移除）
     assert!(apply_property_value(&mut style, "cursor", "n-resize"));
-    assert_eq!(style.cursor, CursorValue::NsResize);
+    assert_eq!(style.cursor, CursorValue::NResize);
 
     assert!(apply_property_value(&mut style, "cursor", "s-resize"));
-    assert_eq!(style.cursor, CursorValue::NsResize);
+    assert_eq!(style.cursor, CursorValue::SResize);
 
     assert!(apply_property_value(&mut style, "cursor", "e-resize"));
-    assert_eq!(style.cursor, CursorValue::EwResize);
+    assert_eq!(style.cursor, CursorValue::EResize);
 
     assert!(apply_property_value(&mut style, "cursor", "w-resize"));
-    assert_eq!(style.cursor, CursorValue::EwResize);
+    assert_eq!(style.cursor, CursorValue::WResize);
 
     // 无效值返回 false
     assert!(!apply_property_value(&mut style, "cursor", "invalid-cursor"));
-    assert_eq!(style.cursor, CursorValue::EwResize); // 上一个有效值
+    assert_eq!(style.cursor, CursorValue::WResize); // 上一个有效值
 }
 
 #[test]
