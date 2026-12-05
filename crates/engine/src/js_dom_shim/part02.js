@@ -6867,6 +6867,35 @@
         _ceApplyConn(c, true, _wcXDoc);
       }
     } catch (_wcCeXml) {}
+    // k199（s10k199）：handle/sel 元素子插入即收养进本文档（spec
+    // https://dom.spec.whatwg.org/#concept-node-adopt 步 4「node's node document =
+    // this」——WPT Document-createElement XHR insert 面 node-document 检查消费面；
+    // probe2 zz7 实证 handle 元素 get trap 不回 expando parentNode 赋值，parent 检查
+    // 不可达，唯一可达面是 ownerDocument 章）。章目标由 this 上行链判得（plain
+    // expando 链可达 nodeType 9）。**落章位次在后于上方 CE 连接 hook**——v1 先章后
+    // hook 时 adoptedCallback 旧域检测读 el.ownerDocument 已见本文档、old==new 判
+    // 同域跳过派发（adopted-callback.html XHR insert 面 battery REG 实证）；
+    // Document-createElement 检查在 createElement 返回后才读章，此位次两消费面
+    // 兼容。removeChild 不反向清章：spec 移除步不变更 node document，唯 adoption
+    // 变更。
+    try {
+      if (c && c.nodeType === 1 && (c.__zwHandle || c.__zwSelector)) {
+        var _k199Xd = null, _k199Xc = this, _k199Xg = 0;
+        while (_k199Xc && _k199Xg++ < 64) {
+          if (_k199Xc.nodeType === 9) { _k199Xd = _k199Xc; break; }
+          _k199Xc = _k199Xc.parentNode;
+        }
+        if (_k199Xd) {
+          if (c.__zwHandle) {
+            if (!globalThis.__zwAdoptDocByHandle) globalThis.__zwAdoptDocByHandle = {};
+            globalThis.__zwAdoptDocByHandle[String(c.__zwHandle)] = _k199Xd;
+          } else {
+            if (!globalThis.__zwAdoptDocBySel) globalThis.__zwAdoptDocBySel = {};
+            globalThis.__zwAdoptDocBySel[String(c.__zwSelector)] = _k199Xd;
+          }
+        }
+      }
+    } catch (_eK199xs) {}
     return c;
   };
   // 刀㉟（wptfyi-dom）：_zwXmlNode 树（XHR responseXML doc 等）旧无 removeChild
@@ -7092,6 +7121,57 @@
       if (doc.childNodes[di].nodeType === 1) { doc.documentElement = doc.childNodes[di]; break; }
     }
     doc.contentType = 'application/xml';
+    // k199（s10k199）：adoptNode 面（spec
+    // https://dom.spec.whatwg.org/#concept-node-adopt——WPT Document-createElement
+    // XHR responseXML adopt/adopt-back 面；probe2 zz7 实证 _zwXmlNode 文档此前无
+    // adoptNode（TypeError: doc.adoptNode is not a function）。步序：文档入参抛
+    // NotSupportedError（#dom-document-adoptnode）→ 旧父非空先摘（步 1）→ 子树
+    // node document 章（步 2-3：handle/sel 走全局表、plain 节点走 __zwAdoptDoc191
+    // defineProperty——part03 委托面同款）→ 返回 node 本体。ownerDocument 读经
+    // part01/part04/part05 章读面消费。
+    doc.adoptNode = function (node) {
+      if (!node || typeof node !== 'object' || typeof node.nodeType !== 'number') {
+        throw new (globalThis.TypeError || TypeError)(
+          "Failed to execute 'adoptNode' on 'Document': parameter 1 is not of type 'Node'.");
+      }
+      if (node.nodeType === 9) {
+        throw new (globalThis.DOMException || Error)(
+          "Failed to execute 'adoptNode' on 'Document': The node cannot be adopted as it is a Document.",
+          'NotSupportedError');
+      }
+      try {
+        if (node.parentNode && typeof node.parentNode.removeChild === 'function') {
+          node.parentNode.removeChild(node);
+        }
+      } catch (_eK199ad) {}
+      var _k199AdoptRec = function (n2) {
+        if (!n2 || typeof n2 !== 'object') return;
+        try {
+          if (n2.__zwSelector) {
+            if (!globalThis.__zwAdoptDocBySel) globalThis.__zwAdoptDocBySel = {};
+            globalThis.__zwAdoptDocBySel[String(n2.__zwSelector)] = doc;
+          }
+        } catch (_eK199as) {}
+        if (n2.__zwHandle) {
+          if (!globalThis.__zwAdoptDocByHandle) globalThis.__zwAdoptDocByHandle = {};
+          globalThis.__zwAdoptDocByHandle[String(n2.__zwHandle)] = doc;
+        } else if (n2.nodeType === 1 || n2.nodeType === 3 || n2.nodeType === 8) {
+          try { n2.__zwAdoptDoc191 = doc; } catch (_eK199ao) {}
+          try {
+            Object.defineProperty(n2, 'ownerDocument', {
+              get: function () { return n2.__zwAdoptDoc191 || undefined; },
+              configurable: true,
+            });
+          } catch (_eK199ao2) {}
+        }
+        var _k199Kids = n2.childNodes;
+        if (_k199Kids && typeof _k199Kids.length === 'number') {
+          for (var _k199i = 0; _k199i < _k199Kids.length; _k199i++) _k199AdoptRec(_k199Kids[_k199i]);
+        }
+      };
+      _k199AdoptRec(node);
+      return node;
+    };
     return doc;
   };
   // net-api M5-S12：XML essence 判定（xhr.spec set a document response——text/xml /

@@ -9960,7 +9960,9 @@
               // ready-state 的 host 通道缺口根因之一）。
               try { if (typeof _zwUnmarkRemoved === 'function') _zwUnmarkRemoved(_r334ChildSel); } catch (_e334um) {}
               // R5250：sel 子重插清除收养章（XLV 同款对称面——showModal fully-active 门）。
+              // k199：handle 子同款（Leg C detached 收养回流面；主树重挂路径收养章门）。
               try { if (typeof _zwUnmarkAdoptDocSel === 'function') _zwUnmarkAdoptDocSel(_r334ChildSel); } catch (_e5250um2) {}
+              try { if (child && child.__zwHandle && typeof _zwUnmarkAdoptDocHandle === 'function' && _zwK199RecvMainTree(handle, sel)) _zwUnmarkAdoptDocHandle(child.__zwHandle); } catch (_e5250um3) {}
               try {
                 // （_r334OldSel 已在 wire 前读取——XLV）
                 // R334：removed record 的兄弟字段——wire 前的兄弟 getter 快照。
@@ -10022,9 +10024,15 @@
             // 下方 child 分支清除——墓碑消费点唯一化。child 的墓碑清除不受影响。
             if (child && child.__zwSelector) _zwUnmarkRemoved(child.__zwSelector);
             // R5250：重插主文档树清除 sel 收养章（showModal fully-active 门对称面——
-            // 回插后 node document 恢复 active document）。
+            // 回插后 node document 恢复 active document）。k199：handle 键控同款
+            //（__zwAdoptDocByHandle 表——Leg C detached 收养回流面，DOMPurify
+            // templateDoc 工作流免疫），带 _zwK199RecvMainTree 接收者主文档树门——
+            // 接收者带子文档章（R330 iframe/XML 插入域）时插入＝收养进该子文档，
+            // 不得触发清除。
             if (sel) _zwUnmarkAdoptDocSel(sel);
+            if (handle && typeof _zwUnmarkAdoptDocHandle === 'function' && _zwK199RecvMainTree(handle, sel)) _zwUnmarkAdoptDocHandle(handle);
             if (child && child.__zwSelector) _zwUnmarkAdoptDocSel(child.__zwSelector);
+            if (child && child.__zwHandle && typeof _zwUnmarkAdoptDocHandle === 'function' && _zwK199RecvMainTree(handle, sel)) _zwUnmarkAdoptDocHandle(child.__zwHandle);
             // selection-compat M2 C3 收敛（2026-11-04）：**无 handle 子挂 handle 容器
             // （fragment/shadow——目标 sel 空）的移动语义**。spec concept-node-pre-insert
             // 步 1「先从旧父摘除」的旧父视图半边此前缺失：fall-through 只 registry push
@@ -10494,7 +10502,9 @@
                   if (ca86 && ca86.__zwHandle) _zwUnmarkRemovedHandle(ca86.__zwHandle);
                   if (ca86 && ca86.__zwSelector && typeof _zwUnmarkRemoved === 'function') _zwUnmarkRemoved(ca86.__zwSelector);
                   // R5250：append 重插清除 sel 收养章（fully-active 门对称面）。
+                  // k199：handle 键控同款（主树接收者门）。
                   if (ca86 && ca86.__zwSelector && typeof _zwUnmarkAdoptDocSel === 'function') _zwUnmarkAdoptDocSel(ca86.__zwSelector);
+                  if (ca86 && ca86.__zwHandle && typeof _zwUnmarkAdoptDocHandle === 'function' && _zwK199RecvMainTree(handle, sel)) _zwUnmarkAdoptDocHandle(ca86.__zwHandle);
                 }
               }
               // R2994 connectedCallback：子树按父连接态传播（父连入 → 子树连入；未观察/非 custom 仅传播）。
@@ -11917,7 +11927,9 @@
               // focusing steps 让 focusin 真实触发后暴露的面）。
               try { if (typeof _zwUnmarkRemoved === 'function') _zwUnmarkRemoved(_r334bChildSel); } catch (_e334bum) {}
               // R5250：带位变体重插清除 sel 收养章（R334 appendChild 同款对称面）。
+              // k199：handle 键控同款（主树接收者门）。
               try { if (typeof _zwUnmarkAdoptDocSel === 'function') _zwUnmarkAdoptDocSel(_r334bChildSel); } catch (_e5250um) {}
+              try { if (newNode && newNode.__zwHandle && typeof _zwUnmarkAdoptDocHandle === 'function' && _zwK199RecvMainTree(handle, sel)) _zwUnmarkAdoptDocHandle(newNode.__zwHandle); } catch (_e5250um4) {}
               try {
                 var _r334bOldSel = null, _r334bOldHnd = null;
                 try {

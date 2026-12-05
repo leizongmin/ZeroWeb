@@ -9118,7 +9118,22 @@
             var _cvIsName = String(options.is);
             var _cvEntryC = globalThis.__zwCERegistryLookup(_cvIsName, 'canvas');
             if (_cvEntryC && typeof _cvEntryC.ctor === 'function' && _cvEntryC.ctor.prototype) {
-              _ceRunCtor(_cvEntryC.ctor, _zwCvEl, true);
+              // k199：customized built-in canvas 面同挂 sync-create 健全检查（spec
+              // #concept-create-element——standalone 工厂产品同样受检查链约束）。
+              var _k199OrigDocC = null;
+              try { _k199OrigDocC = _zwCvEl.ownerDocument || null; } catch (_eK199odC) {}
+              _ceRunCtor(_cvEntryC.ctor, _zwCvEl, true, undefined, true);
+              if (Object.getPrototypeOf(_zwCvEl) === _cvEntryC.ctor.prototype && _zwK199SyncCreateSanity(_zwCvEl, _k199OrigDocC)) {
+                try {
+                  var _k199UnkC = _k117hRollbackProto(_zwCvEl);
+                  if (_k199UnkC && Object.getPrototypeOf(_zwCvEl) !== _k199UnkC) Object.setPrototypeOf(_zwCvEl, _k199UnkC);
+                } catch (_eK199rbC) {}
+                try {
+                  globalThis._zwReportListenerError(
+                    new (globalThis.DOMException || TypeError)('custom element constructor modified the element during creation', 'NotSupportedError'),
+                    _k117hCtorRealmWin(_cvEntryC.ctor));
+                } catch (_eK199rpC) {}
+              }
               _zwCvEl.setAttribute('is', _cvIsName);
             }
           } catch (_eCvCbi) {}
@@ -9194,7 +9209,27 @@
           ? globalThis.__zwCERegistryLookup(_wcIsName, _wcLc) : null;
         var _r90Ctor = _wcEntry ? _wcEntry.ctor : globalThis.customElements.get(_wcLc);
         if (typeof _r90Ctor === 'function' && _r90Ctor.prototype) {
-          _ceRunCtor(_r90Ctor, el, true);
+          // k199（s10k199）：sync-create 构造后健全检查（spec
+          // https://dom.spec.whatwg.org/#concept-create-element「Otherwise」支——ctor
+          // 体执行完若属性表非空/有子节点/父非空/节点文档≠创建文档任一成立，抛
+          // NotSupportedError 并置「failed」态（_k117hRollbackProto 回滚近似；异常经
+          // _zwReportListenerError 上报，assert_reports 以 window.onerror 同步窗承载）。
+          // 先取构造前 ownerDocument 快照（ctor 内 adoptNode 对比基）；升级失败臂
+          //（ctor 体自身抛错已上报）跳过检查——spec 异常支只报构造异常不叠发。
+          var _k199OrigDoc = null;
+          try { _k199OrigDoc = el.ownerDocument || null; } catch (_eK199od) {}
+          _ceRunCtor(_r90Ctor, el, true, undefined, true);
+          if (Object.getPrototypeOf(el) === _r90Ctor.prototype && _zwK199SyncCreateSanity(el, _k199OrigDoc)) {
+            try {
+              var _k199Unk = _k117hRollbackProto(el);
+              if (_k199Unk && Object.getPrototypeOf(el) !== _k199Unk) Object.setPrototypeOf(el, _k199Unk);
+            } catch (_eK199rb) {}
+            try {
+              globalThis._zwReportListenerError(
+                new (globalThis.DOMException || TypeError)('custom element constructor modified the element during creation', 'NotSupportedError'),
+                _k117hCtorRealmWin(_r90Ctor));
+            } catch (_eK199rp) {}
+          }
           if (_wcIsName != null && typeof el.setAttribute === 'function') {
             try { el.setAttribute('is', _wcIsName); } catch (_eIsAttr) {}
           }
@@ -9219,7 +9254,22 @@
           }
           if (!_wcEntryS) _wcEntryS = _ceTbl[_wcLcS] || null;
           if (_wcEntryS && typeof _wcEntryS.ctor === 'function' && _wcEntryS.ctor.prototype) {
-            _ceRunCtor(_wcEntryS.ctor, el, true);
+            // k199：scoped registry 面同挂 sync-create 健全检查（spec
+            // #concept-create-element 全 effective registry 一致；结构同全局面）。
+            var _k199OrigDocS = null;
+            try { _k199OrigDocS = el.ownerDocument || null; } catch (_eK199odS) {}
+            _ceRunCtor(_wcEntryS.ctor, el, true, undefined, true);
+            if (Object.getPrototypeOf(el) === _wcEntryS.ctor.prototype && _zwK199SyncCreateSanity(el, _k199OrigDocS)) {
+              try {
+                var _k199UnkS = _k117hRollbackProto(el);
+                if (_k199UnkS && Object.getPrototypeOf(el) !== _k199UnkS) Object.setPrototypeOf(el, _k199UnkS);
+              } catch (_eK199rbS) {}
+              try {
+                globalThis._zwReportListenerError(
+                  new (globalThis.DOMException || TypeError)('custom element constructor modified the element during creation', 'NotSupportedError'),
+                  _k117hCtorRealmWin(_wcEntryS.ctor));
+              } catch (_eK199rpS) {}
+            }
             if (_wcIsNameS != null && typeof el.setAttribute === 'function') {
               try { el.setAttribute('is', _wcIsNameS); } catch (_eIsAttrS) {}
             }

@@ -16021,7 +16021,7 @@
   // _k117hRollbackProto 的 autonomous 判定，所有升级面对称）；保留形参位兼容
   // createElement 面调用点。历史：v1 无条件回滚／v3 仅 createElement 面回滚均被
   // cbie/parser-fallsback 双页分歧证伪，v4 终形见 _k117hRollbackProto 头注。
-  function _ceRunCtorInner(ctor, el, rollbackOnThrow, _k119WalkEntry) {
+  function _ceRunCtorInner(ctor, el, rollbackOnThrow, _k119WalkEntry, _k199CreateFace) {
     // 先查章、先盖章再执行 ctor 体（spec：ctor 执行前已置 custom 态——ctor 体内同步再入
     // 升级面不重放）。el 恒为对象（walk/创建面只传元素节点），WeakMap 读写不触及元素自身
     // trap，不会抛。
@@ -16110,7 +16110,28 @@
           } catch (_eK119Rp) {}
           el = _eS358Ret;
         } else {
-          _eS358Ctor = new TypeError("custom element constructor returned a value that is not the element being upgraded");
+          // k199（s10k199）：createElement 面（_k199CreateFace，仅 part06 三 create
+          // 工厂传位）return-override 为**跨名元素节点**时，spec
+          // #concept-create-element 检查链在返回对象上逐段校验至「If result's local
+          // name is not equal to localName」步抛 NotSupportedError（先于该步的
+          // attrs/children/parent/document 检查对异常名不敏感——WPT
+          // Document-createElement「constructor returns a div」断言异常名
+          // NotSupportedError）。clone/innerHTML/importNode/walk 升级面维持
+          // #upgrade-a-custom-element 步 10.4 SameValue TypeError（v1 无 createFace
+          // 位时 clone 面「returns another element」TypeError 钉面被误改抛
+          // NotSupportedError——battery REG 实证；同名元素／非元素 object／Text
+          // 同维持 TypeError 近似）。FIXME: 同名元素 createElement 面应接受返回
+          // 元素（spec result = returned object），树序/盖章机械未接。
+          var _k199NameThrow = false;
+          if (!_k119WalkEntry && _k199CreateFace) {
+            try {
+              _k199NameThrow = _eS358Ret.nodeType === 1
+                && String(_eS358Ret.localName || '').toLowerCase() !== String(el.localName || '').toLowerCase();
+            } catch (_eK199Nm) { _k199NameThrow = false; }
+          }
+          _eS358Ctor = _k199NameThrow
+            ? new (globalThis.DOMException || TypeError)('custom element constructor returned a custom element of the wrong type', 'NotSupportedError')
+            : new TypeError("custom element constructor returned a value that is not the element being upgraded");
         }
       }
       if (_eS358Ctor) {
@@ -16158,6 +16179,24 @@
     } catch (_e117fa) {}
     return el;
   }
+  // k199（s10k199）：sync-create 构造后健全检查谓词（spec
+  // https://dom.spec.whatwg.org/#concept-create-element「Otherwise」支检查链步 1-4：
+  // ctor 体执行完 attribute list 非空 / 有 children / parent 非空 / node document ≠
+  // 创建文档 任一成立 ⇒ 抛 NotSupportedError；「failed」态由调用面 _k117hRollbackProto
+  // 回滚近似）。检查只挂 createElement 升级面；walk/clone/innerHTML 升级面（
+  // #upgrade-a-custom-element）无此检查——构造期变异在升级面合法。读取全程 try 包裹：
+  // 变异同步可见性经 zz-k199-probe3 五形态实证（attrs/childNodes/parentNode 读面）。
+  function _zwK199SyncCreateSanity(el, origDoc) {
+    try {
+      if (el.attributes && el.attributes.length > 0) return true;
+      if (el.childNodes && el.childNodes.length > 0) return true;
+      if (el.parentNode != null) return true;
+      var _k199od = null;
+      try { _k199od = el.ownerDocument; } catch (_eK199od2) {}
+      if (_k199od != null && origDoc != null && _k199od !== origDoc) return true;
+    } catch (_eK199s) {}
+    return false;
+  }
   // k117i：升级在途深度计包装——全部升级路径（createElement 即升级／define 走查／
   // connect 重升级／clone 重升级）统一经此进出；`:defined` 臂查 `_zwCeUpgDepth`
   //（ctor 体执行窗内 `:defined` 恒 false——pseudo-class-defined「during an upgrade」
@@ -16189,9 +16228,9 @@
       return (scr.compareDocumentPosition(el) & 4) !== 0;
     } catch (_eK119To) { return false; }
   }
-  function _ceRunCtor(ctor, el, rollbackOnThrow, _k119WalkEntry) {
+  function _ceRunCtor(ctor, el, rollbackOnThrow, _k119WalkEntry, _k199CreateFace) {
     _zwCeUpgDepth++;
-    try { return _ceRunCtorInner(ctor, el, rollbackOnThrow, _k119WalkEntry); } finally { _zwCeUpgDepth--; }
+    try { return _ceRunCtorInner(ctor, el, rollbackOnThrow, _k119WalkEntry, _k199CreateFace); } finally { _zwCeUpgDepth--; }
   }
   var _CE_RESERVED = {
     'annotation-xml': 1, 'color-profile': 1, 'font-face': 1, 'font-face-src': 1,
@@ -26486,6 +26525,28 @@
   function _zwUnmarkAdoptDocSel(sel) {
     if (sel && globalThis.__zwAdoptDocBySel) delete globalThis.__zwAdoptDocBySel[sel];
   }
+  // k199（s10k199）：handle 键控收养章清除——R5250 sel 面同款对称（handle 表
+  // __zwAdoptDocByHandle 重插主文档树即脱离收养文档，spec concept-node-adopt）。Leg C
+  // 收养域拓宽（detached 文档 adoptNode 落章）后的消费面免疫：detached 收养→主树重插
+  // 回流（DOMPurify templateDoc 工作流形）不留陈旧章，ownerDocument 读回落 host 共享
+  // 态＝主文档。
+  function _zwUnmarkAdoptDocHandle(h) {
+    if (h && globalThis.__zwAdoptDocByHandle) delete globalThis.__zwAdoptDocByHandle[h];
+  }
+  // k199 v2：接收者主文档树判据——两键收养章缺席或指主文档才允许触发清除；任一键
+  // 指子文档（iframe/XML R330 域——part05 adoptAll330 插入面写 subtree 章，注释明写
+  // 消费页 change-document-HTMLNess）＝插入即收养进该子文档，禁触发清除。v1 无此门
+  // 时主面后置 unmark 删掉 R330 章＝后续 getElementsByTagName 新查询回落主文档
+  // HTML 小写语义（battery REG 实证，expected [A,A] got [a,A]）。
+  function _zwK199RecvMainTree(h, s) {
+    try {
+      var t1 = (h && globalThis.__zwAdoptDocByHandle) ? globalThis.__zwAdoptDocByHandle[String(h)] : undefined;
+      var t2 = (s && globalThis.__zwAdoptDocBySel) ? globalThis.__zwAdoptDocBySel[String(s)] : undefined;
+      if (t1 != null && t1 !== globalThis.document) return false;
+      if (t2 != null && t2 !== globalThis.document) return false;
+      return true;
+    } catch (_eK199rmt) { return false; }
+  }
   function _zwIsRemoved(sel) { return !!(sel && _zwRemovedSels[sel]); }
   // js-dom M4 R86：handle 移除标记（sel 版同款语义）——removeChild/remove 的 handle 节点
   // 标记已移除，NodeIterator/TreeWalker 的 order 快照扫描跳过（spec：迭代集合是 live 的，
@@ -35677,14 +35738,17 @@ return e;
         // detached/DOMPurify 查询域先例（R3019）；iframe 子文档 adopt（spec
         // concept-node-adopt——adopt 进 THIS 文档）须落本文档：ownerDocument
         // 重指 + CE registry adopt 重赋值（effective-global-registry 语料
-        // adoptedByNewDocument 臂）。域判据＝本文档带 per-realm CE registry
-        // slot（part05 R365 只对 iframe 文档置位）；detached 文档零触碰。
+        // adoptedByNewDocument 臂）。k199（s10k199）：域判据从「带 per-realm CE
+        // registry slot（part05 R365 只对 iframe 文档置位）」拓宽为**任意非主文档**
+        //（detached 系 template/newDoc/clone/createHTMLDocument/createDocument 同受
+        // spec concept-node-adopt 约束——WPT Document-createElement adopt 面七文档
+        // 形 ownerDocument 断言）；主树重插回流由 _zwUnmarkAdoptDocHandle/sel 对称
+        // 清除兜住（DOMPurify templateDoc 工作流不留陈旧章）。
         // https://dom.spec.whatwg.org/#concept-node-adopt
         try {
           var _tgtAn = (this && this.nodeType === 9 && this !== globalThis.document)
             ? this : (doc !== globalThis.document ? doc : null);
-          if (_tgtAn && _tgtAn._zwCERegistry !== undefined
-              && _rAn && typeof _rAn === 'object') {
+          if (_tgtAn && _rAn && typeof _rAn === 'object') {
             var _rAnAdoptFn = function (n2) {
               if (!n2 || typeof n2 !== 'object') return;
               try {
