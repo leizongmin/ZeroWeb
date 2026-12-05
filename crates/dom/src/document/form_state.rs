@@ -114,10 +114,18 @@ impl Document {
         false
     }
 
-    /// `:read-write` 权威判定（CSS Basic UI + HTML spec「mutable」）——可编辑文本控件：
-    /// `<textarea>` 或文本可编辑 type 的 `<input>`，且**非禁用**（含 `<fieldset disabled>`
-    /// 祖先传播，经 [`Self::is_effectively_disabled`]）且无 `readonly`。与 style-system CSS
-    /// `:read-write` 同源（保证 DOM 选择器与 CSS 一致）。注：`contenteditable` 未实现。
+    /// `:read-write` 权威判定（HTML spec selector-read-write，CSS Basic UI 同源）。
+    /// spec 三类 user-alterable：
+    /// ① `readonly` 属性适用的 `input` 且 mutable（无 `readonly` 且非 disabled，含
+    ///    `<fieldset disabled>` 祖先传播，经 [`Self::is_effectively_disabled`]）；
+    /// ② 无 `readonly` 且非 disabled 的 `textarea`；
+    /// ③ editing host 或 editable 的元素且**非 input/textarea**（spec 原文「and are
+    ///    neither input elements nor textarea elements」——编辑宿主臂对表单文本控件
+    ///    不生效，readonly/disabled 判定独占；WPT readwrite-readonly set5：编辑宿主内
+    ///    readonly/disabled input 仍 ：read-only）。其余全部 HTML 元素归 `:read-only`
+    ///（调用方 complement 语义）。与 style-system CSS `:read-write` 同源（保证 DOM
+    /// 选择器与 CSS 一致）。
+    /// https://html.spec.whatwg.org/multipage/semantics-other.html#selector-read-write
     pub fn is_effectively_read_write(&self, node: NodeId) -> bool {
         let (tag, has_readonly, has_disabled_attr, input_type) =
             match self.nodes.get(node).and_then(|n| match &n.kind {
@@ -132,22 +140,54 @@ impl Document {
                 Some(t) => t,
                 None => return false,
             };
-        if has_readonly {
-            return false;
+        match tag.as_str() {
+            // ①/②：input/textarea 由表单规则独占判定（③ 明确排除二者——编辑宿主内
+            // readonly/disabled 或非文本型 input 仍 ：read-only，WPT set5 ci1/ci2 面）。
+            "input" | "textarea" => {
+                if has_readonly {
+                    return false;
+                }
+                // input：readonly 仅适用文本型 type（[`is_text_editable_input_type`] 即
+                // spec「readonly applies」集，含 date/number）；其余 type 非 user-alterable。
+                if tag == "input" && !is_text_editable_input_type(&input_type) {
+                    return false;
+                }
+                // 禁用控件只读（含 fieldset 传播禁用）。
+                if has_disabled_attr || self.is_effectively_disabled(node) {
+                    return false;
+                }
+                true
+            }
+            // ③：editing host 或 editable（其余全部 HTML 元素归 ：read-only 补集）。
+            _ => self.is_editing_host_or_editable(node),
         }
-        let is_text_editable = match tag.as_str() {
-            "textarea" => true,
-            "input" => is_text_editable_input_type(&input_type),
-            _ => false,
-        };
-        if !is_text_editable {
-            return false;
+    }
+
+    /// ③ 臂：元素是 editing host 或 editable（HTML §6.8「contenteditable」状态机 +
+    /// `designMode`）。editing host = `contenteditable` 处 **true / plaintext-only /
+    /// 空（empty value default = True）** 状态的 HTML 元素，或 designMode on 文档的
+    /// 子元素（html）——后者整树 editable（后代沿编辑宿主继承）。属性状态机：
+    /// 缺省/invalid 值 = Inherit（沿父链继续上行），`false` = 不编辑且**截断继承**。
+    /// https://html.spec.whatwg.org/multipage/interaction.html#contenteditable
+    /// https://html.spec.whatwg.org/multipage/interaction.html#editing-hosts
+    fn is_editing_host_or_editable(&self, node: NodeId) -> bool {
+        // designMode on：html 为 editing host → 全文档元素均 user-alterable。
+        if self.design_mode {
+            return true;
         }
-        // 禁用控件只读（含 fieldset 传播禁用）。
-        if has_disabled_attr || self.is_effectively_disabled(node) {
-            return false;
+        let mut cur = Some(node);
+        while let Some(n) = cur {
+            match self.get_attribute(n, "contenteditable").map(|v| v.to_ascii_lowercase()) {
+                // true / plaintext-only / 空 → editing host（含 empty value default）。
+                Some(ref v) if v.is_empty() || v == "true" || v == "plaintext-only" => return true,
+                // false → 本元素不可编辑，且更深的祖先编辑宿主不再传导（inherit 截断）。
+                Some(v) if v == "false" => return false,
+                // 缺省（None）或 invalid 值 → Inherit 状态，沿父链上行。
+                _ => {}
+            }
+            cur = self.parent_element_node(n);
         }
-        true
+        false
     }
 
     /// 元素 local_name（小写原始 tag）；非元素返 None。多处表单状态伪类求值共用。

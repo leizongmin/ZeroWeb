@@ -168,6 +168,13 @@ pub struct Document {
     /// 呈现 + getComputedStyle）待渲染流 A2 appearance:base-select 交付后镜像
     /// `inject_focus_state` 逐帧注入，语料现只钉 DOM 查询面。
     filtered_options: Vec<NodeId>,
+    /// 运行时文档级编辑模式（`document.designMode`，HTML §6.8.2）。shim setter 经
+    /// engine 桥线程局槽逐查询注入（镜像 `filtered_options` 通道）；解析不携带
+    ///（编辑态只在 engine shim JS 栈）。判定面见 `form_state` 子模块
+    ///（`is_effectively_read_write` 编辑宿主臂）。FIXME（渲染面挂账，同
+    /// `active_element`）：CSS 样式面无注入通道，语料现只钉 DOM 查询面。
+    /// https://html.spec.whatwg.org/multipage/interaction.html#designMode
+    design_mode: bool,
     /// p125 位置索引的字段化驻留（T63 churn 治理，见模块顶 [`QueryPosIndex`] 注）。
     /// 失效契约：结构变化（children 写点）调 [`Self::invalidate_query_pos_index`]
     /// 全清——宁过勿漏（索引是纯缓存，重算恢复，清空无语义风险；漏清则伪类
@@ -231,6 +238,7 @@ impl Document {
             modal_dialogs: Vec::new(),
             active_element: None,
             filtered_options: Vec::new(),
+            design_mode: false,
             query_pos_index: std::cell::RefCell::new(HashMap::new()),
             selector_chain_cache: std::cell::RefCell::new(HashMap::new()),
             simple_selector_cache: std::cell::RefCell::new(HashMap::new()),
@@ -270,6 +278,7 @@ impl Document {
             modal_dialogs: Vec::new(),
             active_element: None,
             filtered_options: Vec::new(),
+            design_mode: false,
             query_pos_index: std::cell::RefCell::new(HashMap::new()),
             selector_chain_cache: std::cell::RefCell::new(HashMap::new()),
             simple_selector_cache: std::cell::RefCell::new(HashMap::new()),
@@ -1621,6 +1630,14 @@ impl Document {
     /// `filtered` 子模块（`is_filtered_option`）。
     pub fn set_filtered_options(&mut self, ids: Vec<NodeId>) {
         self.filtered_options = ids;
+    }
+
+    /// 注入运行时文档级编辑模式（`document.designMode`；shim setter 经 engine 桥
+    /// 线程局槽逐查询注入，镜像 `set_filtered_options` 通道）。判定面见 `form_state`
+    /// 子模块（`is_effectively_read_write` 编辑宿主臂）。
+    /// https://html.spec.whatwg.org/multipage/interaction.html#designMode
+    pub fn set_design_mode(&mut self, on: bool) {
+        self.design_mode = on;
     }
 
     /// 获取文档 referrer（`document.referrer` 读，spec `dom-document-referrer`）。

@@ -7014,6 +7014,23 @@
                 return q === ':valid' ? _pvValid : !_pvValid;
               }
             }
+            // k184（wptfyi-html）：`:in-range`/`:out-of-range` 运行时值臂——input IDL
+            // `.value` 写走 dirty 缓存（spec dirty value flag，不写内容属性），宿主 dom
+            // validation.rs 静态面读内容属性不可见（刀179 勘界课静态/runtime 分歧同源）。
+            // 脏值元素由 `_zwK184RangeSuffering` JS 语义求值（候选门＋范围限制＋suffering，
+            // 含 type=range clamp 与反转范围落缝）；非脏/非 input/不可解析透传宿主静态
+            // 权威面（纯属性文档行为零变化）。仅裸形特判，复合/组合器形落 host
+            //（语料无此用法 FIXME）。
+            // https://html.spec.whatwg.org/multipage/semantics-other.html#selector-in-range
+            if (q === ':in-range' || q === ':out-of-range') {
+              if (_zwTagFast(sel, handle) === 'INPUT' && _inputValuesSet[key] === true) {
+                var _k184suf = _zwK184RangeSuffering(proxy, sel, handle, key);
+                if (_k184suf) {
+                  var _k184oor = _k184suf[0] || _k184suf[1];
+                  return q === ':out-of-range' ? _k184oor : !_k184oor;
+                }
+              }
+            }
             // R3902（html-semantics M2）：`:focus`/`:focus-visible` 独立伪类——JS 侧焦点
             // 状态判定（Selectors L4 §13/§14 https://www.w3.org/TR/selectors-4/#focus-pseudo）。
             // host 选择器匹配对快照新 parse 恒 `focus_element: None`（焦点只存 JS
@@ -7242,6 +7259,17 @@
                 if (_rdRo) _rdRw = false;
               }
               if (_rdRw && _rdDis) _rdRw = false;
+              // k184（wptfyi-html）：③ 臂——editing host 或 editable（HTML
+              // §contenteditable/designMode；dom form_state.rs ③ 臂同源镜像）。
+              // spec「and are neither input elements nor textarea elements」——表单臂
+              // 独占：input/textarea 不因宿主祖先翻转（WPT readwrite-readonly set5：
+              // 编辑宿主内 readonly/disabled input 仍 ：read-only）；非表单元素
+              //（p/div/custom-el）沿父链 editing host（contenteditable true/空/
+              // plaintext-only 命中、false 截断）＋designMode on 整树。
+              // https://html.spec.whatwg.org/multipage/semantics-other.html#selector-read-write
+              if (!_rdRw && _rdTag !== 'TEXTAREA' && _rdTag !== 'INPUT') {
+                try { _rdRw = _zwK184EditingHost(proxy); } catch (_eRdEh) { _rdRw = false; }
+              }
               return q === ':read-write' ? _rdRw : !_rdRw;
             }
             // k138（css-shadow-1 §3.2.5）：裸 `:has-slotted` 活体判定（:focus/:modal

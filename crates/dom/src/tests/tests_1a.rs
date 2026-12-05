@@ -2607,6 +2607,141 @@ fn test_query_selector_validation_pseudo_classes_r3284() {
     );
 }
 
+// k184（wptfyi-html）：`:read-write` 编辑宿主臂（contenteditable/designMode）＋
+// `:in-range`/`:out-of-range` 修正面——type=range 隐式 [0,100] ＋ clamp 恒在域、反转范围
+//（min>max）落缝判定、候选校验门（disabled/readonly 排除）。语义锚 HTML spec
+// selector-read-write / selector-in-range / has-a-reversed-range / range-state。
+#[test]
+fn test_read_write_editing_host_and_range_reversed_k184() {
+    let doc = parse_html(
+        "<html><body>\
+         <p id='plain'>plain</p>\
+         <div id='host' contenteditable='true'><p id='inner'>x</p>\
+           <input id='host-ro' readonly value='1'>\
+           <input id='host-dis' disabled value='2'>\
+           <input id='host-ok' value='3'>\
+           <input id='host-btn' type='button' value='b'>\
+         </div>\
+         <div id='barrier' contenteditable='false'><div id='inside' contenteditable='true'>y</div></div>\
+         <custom-el id='ce-host' contenteditable=''>z</custom-el>\
+         <input id='rng0' type='range' value='50'>\
+         <input id='rng-lo' type='range' min='2' max='7' value='1'>\
+         <input id='rng-hi' type='range' min='2' max='7' value='9'>\
+         <input id='rng-empty' type='range' min='2' max='7'>\
+         <input id='rev-in' type='time' min='21:00' max='03:00' value='22:00'>\
+         <input id='rev-max' type='time' min='21:00' max='03:00' value='02:00'>\
+         <input id='rev-gap' type='time' min='21:00' max='03:00' value='12:00'>\
+         <input id='cand-dis' type='number' min='2' max='7' value='5' disabled>\
+         <input id='cand-ro' type='number' min='2' max='7' value='5' readonly>\
+         </body></html>",
+    );
+    let root = doc.root();
+    let ids_of = |doc: &Document, sels: &[NodeId]| -> Vec<String> {
+        sels.iter().filter_map(|id| doc.get_attribute(*id, "id")).collect()
+    };
+
+    // :read-write 编辑宿主臂（静态，designMode off）：
+    // host（contenteditable=true）与后代 inner/host-ok 命中；表单臂独占：host-ro（readonly）、
+    // host-dis（disabled）仍只读，host-btn（type=button 非 readonly-适用）不因宿主臂翻转。
+    let rw = ids_of(&doc, &doc.query_selector_all(root, ":read-write"));
+    assert!(rw.contains(&"host".to_string()), "editing host 应匹配 :read-write");
+    assert!(
+        rw.contains(&"inner".to_string()),
+        "编辑宿主后代应匹配 :read-write（editable）"
+    );
+    assert!(
+        rw.contains(&"host-ok".to_string()),
+        "宿主内普通文本 input 应匹配（表单臂）"
+    );
+    assert!(
+        !rw.contains(&"host-ro".to_string()),
+        "宿主内 readonly input 仍只读（③ 排除 input）"
+    );
+    assert!(!rw.contains(&"host-dis".to_string()), "宿主内 disabled input 仍只读");
+    assert!(
+        !rw.contains(&"host-btn".to_string()),
+        "宿主内 type=button 不因宿主臂翻转"
+    );
+    // false 截断继承：barrier（contenteditable=false）不编辑，但其内显式 true 的 inside 自身
+    // 为新 editing host 命中；plain 无宿主祖先不命中。
+    assert!(!rw.contains(&"barrier".to_string()), "contenteditable=false 应只读");
+    assert!(
+        rw.contains(&"inside".to_string()),
+        "false 屏障内显式 true 自身仍为 editing host"
+    );
+    assert!(!rw.contains(&"plain".to_string()), "无宿主祖先的普通元素应 :read-only");
+    // 空值 = True 状态（empty value default）→ 自定义元素为 editing host。
+    assert!(
+        rw.contains(&"ce-host".to_string()),
+        "contenteditable='' 应为 editing host"
+    );
+
+    // :in-range type=range：隐式 [0,100] ＋ clamp——rng0（value=50）在域；rng-lo/rng-hi
+    //（value 被 clamp 进 [2,7]）恒在域；rng-empty 无 value 不匹配。
+    let ir = ids_of(&doc, &doc.query_selector_all(root, ":in-range"));
+    assert!(
+        ir.contains(&"rng0".to_string()),
+        "type=range 无 min/max 应命中隐式 [0,100]"
+    );
+    assert!(
+        ir.contains(&"rng-lo".to_string()),
+        "type=range value 低于 min 应被 clamp 在域"
+    );
+    assert!(
+        ir.contains(&"rng-hi".to_string()),
+        "type=range value 高于 max 应被 clamp 在域"
+    );
+    assert!(!ir.contains(&"rng-empty".to_string()), "type=range 无 value 不匹配");
+    // 反转范围（min>max）：合法域 = ≥min 或 ≤max → rev-in（22:00≥21:00）、rev-max（02:00≤03:00）
+    // 在域；rev-gap（12:00 落缝）越界。
+    assert!(ir.contains(&"rev-in".to_string()), "反转范围 ≥min 侧应在域");
+    assert!(ir.contains(&"rev-max".to_string()), "反转范围 ≤max 侧应在域");
+    assert!(
+        !ir.contains(&"rev-gap".to_string()),
+        "反转范围落缝（>max 且 <min）应越界"
+    );
+    // 候选校验门：disabled/readonly bar → 不匹配（即使 value 在区间内）。
+    assert!(
+        !ir.contains(&"cand-dis".to_string()),
+        "disabled 非 校验候选不应匹配 :in-range"
+    );
+    assert!(
+        !ir.contains(&"cand-ro".to_string()),
+        "readonly 非校验候选不应匹配 :in-range"
+    );
+
+    // :out-of-range 反转范围落缝；clamp 侧与 disabled/readonly 候选皆不匹配。
+    let oor = ids_of(&doc, &doc.query_selector_all(root, ":out-of-range"));
+    assert!(oor.contains(&"rev-gap".to_string()), "反转范围落缝应匹配 :out-of-range");
+    assert!(!oor.contains(&"rev-in".to_string()), "反转范围 ≥min 侧不应越界");
+    assert!(!oor.contains(&"rev-max".to_string()), "反转范围 ≤max 侧不应越界");
+    assert!(!oor.contains(&"rng-lo".to_string()), "clamp 后不应越界");
+    assert!(
+        !oor.contains(&"cand-dis".to_string()),
+        "disabled 不应匹配 :out-of-range"
+    );
+    assert!(!oor.contains(&"cand-ro".to_string()), "readonly 不应匹配 :out-of-range");
+
+    // designMode（mut doc）：置 on → 全树 user-alterable（html 为 editing host）；置 off 复原。
+    let mut doc = parse_html("<html><body><p id='p1'>a</p><input id='ro-in' readonly value='x'></body></html>");
+    let root = doc.root();
+    let in_rw = |doc: &Document, id: &str| {
+        doc.get_element_by_id(id)
+            .is_some_and(|n| doc.is_effectively_read_write(n))
+    };
+    assert!(!in_rw(&doc, "p1"), "designMode off 时普通元素只读");
+    doc.set_design_mode(true);
+    assert!(in_rw(&doc, "p1"), "designMode on 整树 user-alterable");
+    // ③ 臂排除 input：readonly input 即使 designMode on 仍表单臂独占判定（只读）。
+    assert!(
+        !in_rw(&doc, "ro-in"),
+        "designMode on 不翻转 readonly input（③ 排除 input）"
+    );
+    doc.set_design_mode(false);
+    assert!(!in_rw(&doc, "p1"), "designMode off 复原");
+    assert!(!in_rw(&doc, "ro-in"), "designMode off 后 readonly input 复为只读");
+}
+
 // R3285：DOM querySelector 兄弟组合器（`+` 相邻兄弟 / `~` 通用兄弟，CSS Selectors L3 §14.3/§14.4）。
 // CSS 解析器 + style-system matcher 支持全部四种组合器（Descendant/Child/NextSibling/SubsequentSibling），
 // 但 DOM query.rs SelectorChain 旧仅支持 Descendant/Child——`querySelectorAll("h1 + p")` / `"h1 ~ p"`

@@ -839,6 +839,26 @@ thread_local! {
     static DOC_FILTERED_SELECTORS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+// k184（wptfyi-html，2026-12-05）：`document.designMode` 槽——shim setter（part06
+// `_zwDesignMode`，R3261）经 `__zw_set_doc_design_mode` 写入；`:read-write`/`:read-only`
+// 编辑宿主臂（zero-dom `is_effectively_read_write` ③ 臂）按文档级编辑模式把整树判为
+// user-alterable。归属模型同 [`DOC_ACTIVE_SELECTOR`]：per-document 状态、查询闭包同线程
+// 消费，thread_local 即正确归属；逐查询经 [`sync_active_state`] 单漏斗注入
+// `Document::set_design_mode`。**跨页残留对策**：bool 槽无选择器 miss 降级通道（corpus
+// 实证 form-controls-id-removal-crash.html 置 on 后不清除），shim 安装（每页 fresh realm
+// 重估）即在 `_zwDesignMode` 初始化处回写 '0' 清槽，保证新文档从 off 起步。
+// https://html.spec.whatwg.org/multipage/semantics-other.html#selector-read-write
+thread_local! {
+    static DOC_DESIGN_MODE: std::cell::RefCell<bool> = const { std::cell::RefCell::new(false) };
+}
+
+/// k184：把 designMode 槽注入文档（bool 全文档态，无解析失败面；幂等无条件覆盖）。
+/// 槽 false 为常态直写零变化（绝大多数文档不启用编辑模式）。
+fn sync_design_mode_state(doc: &mut Document) {
+    let on = DOC_DESIGN_MODE.with(|slot| *slot.borrow());
+    doc.set_design_mode(on);
+}
+
 /// s326：把过滤态槽解析进文档（选择器列表 → NodeId，逐条 [`find_by_selector`]
 /// 求值；解析失败 = 目标已离开文档视图，跳过该项）。槽空即零成本直返（热路径
 /// 全部既有查询零变化——无 filterable 输入的文档不产生槽写入）。
@@ -867,6 +887,8 @@ fn sync_active_state(doc: &mut Document) {
     // 既有查询路径（live doc / 视图缓存 / 字符串 re-parse / matches / closest）
     // 经本函数单漏斗继承，`:filtered` 与 `:active` 同批可见。
     sync_filtered_state(doc);
+    // k184：designMode 同一构建点注入（`:read-write` 编辑宿主臂全文档态）。
+    sync_design_mode_state(doc);
 }
 
 /// t8b：structural path 快速通道——识别 [`structural_path_selector`] 生成的

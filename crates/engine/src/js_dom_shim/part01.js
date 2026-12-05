@@ -3581,6 +3581,104 @@
     var lo = (raw == null || raw === '') ? '' : _zwASCIILower(String(raw));
     return (lo !== '' && _INPUT_TYPE_KEYWORDS.indexOf(' ' + lo + ' ') >= 0) ? lo : 'text';
   }
+  // k184（wptfyi-html）：`:in-range`/`:out-of-range` 运行时值求值（dom validation.rs
+  // `range_suffering`＋`is_validation_candidate` 镜像）——value 取 dirty 缓存优先
+  //（IDL `.value` 写置 _inputValuesSet，不写内容属性——spec dirty value flag，宿主
+  // 静态面不可见），回落内容属性 lw 读。返 null = 两伪类皆否（非 range-applicable
+  // type / 值空或不可解析 / 无范围限制）；`[under, over]` = suffering from an
+  // underflow / an overflow。type=range 隐式 [0,100] 且 value sanitization clamp
+  // → 恒在域；反转范围（min>max，#has-a-reversed-range）合法域 = ≥min 或 ≤max，
+  // 落缝（>max 且 <min）双越界。时间日期类 ISO 串字典序 = 时间序（dom
+  // RangeVal::Temporal 同源；JS 字符串比较按 UTF-16 码元，ASCII 域同字节序）。
+  // https://html.spec.whatwg.org/multipage/semantics-other.html#selector-in-range
+  // https://html.spec.whatwg.org/multipage/input.html#has-a-reversed-range
+  function _zwK184ParseDec(s) {
+    s = String(s).replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '');
+    var neg = false;
+    if (s.charAt(0) === '-') { neg = true; s = s.slice(1); }
+    else if (s.charAt(0) === '+') { s = s.slice(1); }
+    var parts = s.split('.');
+    if (parts.length > 2) return null;
+    var ip = parts[0], fp = parts.length > 1 ? parts[1] : '';
+    // dom parse_decimal 镜像：int 段空（含「.5」与整体空）返 null；int/frac 须全数字；
+    // frac 取前 3 位（不足补 0，超出截断）——×1000 整数比较。
+    if (ip === '' || !/^[0-9]+$/.test(ip)) return null;
+    if (fp !== '' && !/^[0-9]+$/.test(fp)) return null;
+    var total = Number(ip) * 1000 + Number((fp + '000').slice(0, 3));
+    return neg ? -total : total;
+  }
+  function _zwK184ParseTemp(s) {
+    s = String(s).replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '');
+    // dom parse_temporal 镜像：非空 + 仅字母/数字/-:空格+ + 长度 ≤24（零填充定宽上限）。
+    if (s === '' || s.length > 24 || !/^[0-9A-Za-z:\- +]+$/.test(s)) return null;
+    return s;
+  }
+  function _zwK184RangeSuffering(proxy, sel, handle, key) {
+    try {
+      var ty = _zwNormalizeInputType(handle ? __zw_get_attr_handle(handle, 'type')
+        : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'type') : __zw_get_attr(sel, 'type')));
+      var parse;
+      if (ty === 'number' || ty === 'range') parse = _zwK184ParseDec;
+      else if (ty === 'date' || ty === 'datetime-local' || ty === 'month'
+          || ty === 'week' || ty === 'time') parse = _zwK184ParseTemp;
+      else return null;
+      // 候选门（dom is_validation_candidate 镜像）：readonly 属性或 effectively
+      // disabled（`_zwFeDisabled` s215 共享帮手——fieldset 传染＋首 legend 豁免与
+      // s212 同源）非候选。**wire 契约**：`__zw_get_attr_lw` miss 返空串非 null
+      //（unwrap_or_default）——布尔属性在场判定必走 `__zw_has_attr_lw`（'1'/'0'）。
+      var _k184a = function (name) {
+        return handle ? __zw_get_attr_handle(handle, name)
+          : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, name) : __zw_get_attr(sel, name));
+      };
+      var _k184has = function (name) {
+        if (handle && typeof __zw_has_attr_handle === 'function') return __zw_has_attr_handle(handle, name) === '1';
+        if (typeof __zw_has_attr_lw === 'function') return __zw_has_attr_lw(sel, name) === '1';
+        return false;
+      };
+      if (_k184has('readonly')) return null;
+      try { if (_zwFeDisabled(sel, handle)) return null; } catch (_e184d) {}
+      var raw = (_inputValues[key] != null && _inputValuesSet[key] === true)
+        ? String(_inputValues[key]) : _k184a('value');
+      if (raw == null) return null;
+      raw = String(raw);
+      if (raw === '') return null;
+      var v = parse(raw);
+      if (v === null) return null;
+      // type=range：隐式 [0,100] ＋ clamp 语义吸收声明越界 → 恒在域（dom 同）。
+      if (ty === 'range') return [false, false];
+      var lo = parse(_k184a('min') || '');
+      var hi = parse(_k184a('max') || '');
+      if (lo === null && hi === null) return null;
+      if (lo !== null && hi !== null && lo > hi) {
+        var gap = (v > hi && v < lo);
+        return [gap, gap];
+      }
+      return [(lo !== null && v < lo), (hi !== null && v > hi)];
+    } catch (_e184r) { return null; }
+  }
+  // k184（wptfyi-html）：`:read-write` ③ 臂——元素是 editing host 或 editable（dom
+  // form_state.rs `is_editing_host_or_editable` 镜像；仅非 input/textarea 元素到达——
+  // 表单臂独占判定，spec 原文「and are neither input elements nor textarea elements」）。
+  // designMode on（`_zwDesignMode` part06 setter 同源 JS 状态，同 turn 可见）→ 整树
+  // user-alterable；否则沿父链查 `contenteditable`：空/true/plaintext-only → editing
+  // host；false → 截断继承；缺省/invalid → Inherit 续上行。
+  // https://html.spec.whatwg.org/multipage/interaction.html#contenteditable
+  function _zwK184EditingHost(proxy) {
+    if (_zwDesignMode === 'on') return true;
+    var p = proxy;
+    var _k184guard = 0;
+    while (p != null && _k184guard++ < 256) {
+      var ce = null;
+      try { ce = p.getAttribute('contenteditable'); } catch (_e184ce) { ce = null; }
+      if (ce != null) {
+        var cv = String(ce).toLowerCase();
+        if (cv === '' || cv === 'true' || cv === 'plaintext-only') return true;
+        if (cv === 'false') return false;
+      }
+      try { p = p.parentElement; } catch (_e184pe) { return false; }
+    }
+    return false;
+  }
   // s194（html-semantics M2）：email 单值清洗——trim 首尾 ASCII 空白 +
   // 域部（最后一个 '@' 之后）经 `__zw_domain_to_ascii` IDN→punycode
   //（HTML §4.10.5.5 E-mail state value；email-value-idn.html 钉态）。

@@ -4255,6 +4255,21 @@ pub fn register_dom_callbacks(
         }),
     );
 
+    // k184（wptfyi-html，2026-12-05）：`document.designMode` 写通道——shim setter
+    // （part06 `_zwDesignMode`，R3261）把 'on'/'off' 归一为 '1'/'0' 写入
+    // [`DOC_DESIGN_MODE`] 槽，查询面经 [`sync_active_state`] 单漏斗注入。查询面无
+    // retained Document 可直写，`__zw_set_doc_active` 同型。spec：designMode on 使
+    // html（Document 子元素）成为 editing host → 整树 `:read-write`。
+    // https://html.spec.whatwg.org/multipage/semantics-other.html#selector-read-write
+    sandbox.register_callback(
+        "__zw_set_doc_design_mode",
+        Box::new(|args| {
+            let on = args.first().map(|v| v == "1").unwrap_or(false);
+            DOC_DESIGN_MODE.with(|slot| *slot.borrow_mut() = on);
+            "ok".into()
+        }),
+    );
+
     // s326（html-semantics M2 切片 326）：`:filtered` 过滤态写通道——shim 过滤算法
     // （filterable select，whatwg/html #12050 谱系）在输入值变化重算后写入被滤
     // option 唯一选择器的 `\u001f` 连接串（空串 = 无过滤态；选择器是 CSS

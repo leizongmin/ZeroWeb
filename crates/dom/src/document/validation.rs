@@ -95,23 +95,80 @@ impl Document {
         !(self.value_missing(node) || self.range_underflow(node) || self.range_overflow(node))
     }
 
-    /// `:in-range` 的权威判定（CSS Selectors L4 + HTML §4.10.20「Suffering from being out of range」）。
+    /// `:in-range` 的权威判定（HTML spec selector-in-range，CSS Selectors L4 同名）。
     ///
-    /// range-applicable type（number/range/date/time/datetime-local/month/week）的 input，**有 value**
-    /// 且 value 落在 [min, max]（min/max 为声明边界，缺省侧不约束）。无 value（空）不匹配
-    /// （既不在范围也不在范围外）。
+    /// spec 三前提：**候选约束校验**（disabled/readonly bar，经 [`Self::is_validation_candidate`]）＋
+    /// **有范围限制**（min/max 声明任一，或 type=range 隐式 [0,100]）＋ 非 underflow/overflow。
+    /// 无 value（空）或 value 不可解析不匹配（既不在范围也不在范围外）。
+    /// https://html.spec.whatwg.org/multipage/semantics-other.html#selector-in-range
     pub fn is_in_range_element(&self, node: NodeId) -> bool {
-        // 有 value 且 min/max 至少一侧声明；range_order 返 Some(ord) 仅当 value 可解析。
-        // in-range = ord 不是 Less（越下界）也不是 Greater（越上界），即 Equal（含落在区间内）。
-        matches!(self.range_order(node).1, Some(std::cmp::Ordering::Equal))
+        self.is_validation_candidate(node) && self.range_suffering(node) == Some((false, false))
     }
 
-    /// `:out-of-range` 的权威判定（`:in-range` 的补集语义）。
+    /// `:out-of-range` 的权威判定（spec selector-out-of-range：候选＋有范围限制＋
+    /// suffering from an underflow or an overflow）。
     pub fn is_out_of_range_element(&self, node: NodeId) -> bool {
-        matches!(
-            self.range_order(node).1,
-            Some(std::cmp::Ordering::Less | std::cmp::Ordering::Greater)
-        )
+        self.is_validation_candidate(node) && matches!(self.range_suffering(node), Some((under, over)) if under || over)
+    }
+
+    /// 范围满足态求值（`:in-range`/`:out-of-range` 共用；validity 面
+    /// `range_underflow`/`range_overflow` 仍走 [`Self::range_order`] 不动）。
+    ///
+    /// 返 `None` = 两伪类皆否：非 input / type 非 range-applicable / value 空或不可解析 /
+    /// 无范围限制。`Some((under, over))`：
+    /// - **type=range**：隐式默认范围 [0,100]（min/max 缺省即 0/100，spec range state），
+    ///   且 value 经 value sanitization clamp 进范围 → 恒 `(false, false)`（声明值越界也
+    ///   被夹持，WPT inrange-outofrange range2/range3 面）。
+    /// - **反转范围**（min>max 双声明，spec「has a reversed range」）：合法域 = value≥min
+    ///   或 value≤max，落缝（value>max 且 value<min）同时 underflow 与 overflow。
+    /// - **常规**：underflow = value<min（min 声明侧），overflow = value>max（max 声明侧）。
+    /// https://html.spec.whatwg.org/multipage/input.html#range-state-(type=range)（隐式默认域）
+    /// https://html.spec.whatwg.org/multipage/input.html#has-a-reversed-range
+    fn range_suffering(&self, node: NodeId) -> Option<(bool, bool)> {
+        let Some(tag) = self.element_local_name(node) else {
+            return None;
+        };
+        if tag != "input" {
+            return None;
+        }
+        let ty = self
+            .get_attribute(node, "type")
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let parse = range_value_type(&ty)?;
+        let Some(value) = self.get_attribute(node, "value").filter(|v| !v.is_empty()) else {
+            return None;
+        };
+        let Some(val) = parse(&value) else {
+            // value 存在但不可解析（如 number input 含非数字）→ 既不 :in-range 也不 :out-of-range。
+            return None;
+        };
+        if ty == "range" {
+            // 隐式 [0,100] ＋ clamp：value 恒在范围内（声明 min/max 已被夹持语义吸收）。
+            return Some((false, false));
+        }
+        let min = self
+            .get_attribute(node, "min")
+            .filter(|v| !v.is_empty())
+            .and_then(|m| parse(&m));
+        let max = self
+            .get_attribute(node, "max")
+            .filter(|v| !v.is_empty())
+            .and_then(|m| parse(&m));
+        if min.is_none() && max.is_none() {
+            // 无声明边界 → 非约束（spec：in-range/out-of-range 仅适用有范围限制的元素）。
+            return None;
+        }
+        if let (Some(lo), Some(hi)) = (min, max) {
+            if lo > hi {
+                // 反转范围：落缝（>max 且 <min）同时 suffering from an underflow and an overflow。
+                let gap = val > hi && val < lo;
+                return Some((gap, gap));
+            }
+        }
+        let under = min.is_some_and(|lo| val < lo);
+        let over = max.is_some_and(|hi| val > hi);
+        Some((under, over))
     }
 
     // ── 内部判定助手 ─────────────────────────────────────────────────────
@@ -250,15 +307,23 @@ impl Document {
     }
 }
 
-/// 可比较的范围值（数值或归一化时间戳）。
-type RangeVal = i128;
+/// 可比较的范围值（数值或时间日期序数）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum RangeVal {
+    /// 数值类（number/range）：十进制值 ×1000（3 位小数精度，避开 f64 比较）。
+    Decimal(i128),
+    /// 时间日期类：属性串字节零填充定宽数组，逐字节字典序比较 = 时间序（ISO
+    /// 定宽格式；0 字节小于任何内容字节，前缀串排前——`02:00` < `02:00:00`
+    /// 语义保持）。k184 勘误：原 base-128 打包进 `i128` 在 datetime-local
+    /// `2012-11-28T23:59:59`（19 字节 × 7bit = 133bit）溢出返 `None`，致该型
+    /// 既不 ：in-range 也不 ：out-of-range（validity 面 rangeOrder 同吃）。
+    Temporal([u8; 24]),
+}
 
 /// range-applicable input type 的值解析器：返回把属性串解析为可比较 `RangeVal` 的闭包。
 ///
 /// - 数值类（number/range）：解析为整数 ×1000（保留 3 位小数精度，避开 f64 比较）。
-/// - 日期/时间类：解析为「归一化可比序数」（ISO 字符串逐字节比较已对齐字典序=时序，故直接转
-///   `i128` 的 ASCII 字节哈希近似——但为确定性，这里用字符级字典序比较的代理：因 RangeVal 为
-///   整数，日期类转成其归一化 YYYYMMDD... 整数）。
+/// - 日期/时间类：保留属性串原始字节（ISO 定宽格式字典序=时间序，逐字节比较）。
 fn range_value_type(ty: &str) -> Option<fn(&str) -> Option<RangeVal>> {
     match ty {
         "number" | "range" => Some(parse_decimal),
@@ -302,14 +367,14 @@ fn parse_decimal(s: &str) -> Option<RangeVal> {
     if neg {
         total = -total;
     }
-    Some(total)
+    Some(RangeVal::Decimal(total))
 }
 
-/// 解析时间日期类（date/month/week/time/datetime-local）为可比较 `i128`。
+/// 解析时间日期类（date/month/week/time/datetime-local）为可比较 [`RangeVal`]。
 ///
-/// 这些类型的合法值均为「定宽前导补零」的 ISO 格式（如 `2026-08-12`、`13:45`、`2026-W32`），
-/// 字典序与时间序一致——故把字符串字节作为基 128 大整数（每个 ASCII 字节 ≤127，作为「数字」
-/// 拼接）。范围比较 = 字典序 = 时间序。非法格式（解析失败）返 None。
+/// 这些类型的合法值均为「定宽前导补零」的 ISO 格式（如 `2026-08-12`、`13:45`、
+/// `2026-W32`、`2012-11-28T23:59:59`），字典序与时间序一致——保留原始字节零填充
+/// 定宽，逐字节比较即时间序。非法格式或超长（>24 字节，合法格式不会出现）返 None。
 fn parse_temporal(s: &str) -> Option<RangeVal> {
     let s = s.trim();
     // 粗校验：非空 + 仅含 ASCII 可见字符（字母/数字/-:T W）。
@@ -320,13 +385,13 @@ fn parse_temporal(s: &str) -> Option<RangeVal> {
     {
         return None;
     }
-    // 基 128 大整数：每字节作为一个「数字」，base 128 保证乘法不溢出 i128（最多 ~18 字节仍安全，
-    // date/datetime-local 串长 ≤ 16）。
-    let mut acc: i128 = 0;
-    for b in s.bytes() {
-        acc = acc.checked_mul(128)?.checked_add((b as i128).min(127))?;
+    let bytes = s.as_bytes();
+    if bytes.len() > 24 {
+        return None;
     }
-    Some(acc)
+    let mut buf = [0u8; 24];
+    buf[..bytes.len()].copy_from_slice(bytes);
+    Some(RangeVal::Temporal(buf))
 }
 
 #[cfg(test)]
@@ -335,10 +400,10 @@ mod tests {
 
     #[test]
     fn decimal_parsing_basic() {
-        assert_eq!(parse_decimal("5"), Some(5000));
-        assert_eq!(parse_decimal("5.5"), Some(5500));
-        assert_eq!(parse_decimal("-5.5"), Some(-5500));
-        assert_eq!(parse_decimal("0.001"), Some(1));
+        assert_eq!(parse_decimal("5"), Some(RangeVal::Decimal(5000)));
+        assert_eq!(parse_decimal("5.5"), Some(RangeVal::Decimal(5500)));
+        assert_eq!(parse_decimal("-5.5"), Some(RangeVal::Decimal(-5500)));
+        assert_eq!(parse_decimal("0.001"), Some(RangeVal::Decimal(1)));
         assert_eq!(parse_decimal("abc"), None);
     }
 
@@ -348,6 +413,13 @@ mod tests {
         let a = parse_temporal("2026-01-01").unwrap();
         let b = parse_temporal("2026-12-31").unwrap();
         assert!(a < b);
+        // k184 勘误回归：datetime-local 19 字节（原 base-128 打包溢出返 None）。
+        let dt = parse_temporal("2012-11-28T23:59:59").expect("datetime-local 不应溢出");
+        let lo = parse_temporal("2008-03-12T23:59:59").unwrap();
+        let hi = parse_temporal("2015-02-13T23:59:59").unwrap();
+        assert!(lo < dt && dt < hi);
+        // 前缀串排前：`02:00` < `02:00:00`。
+        assert!(parse_temporal("02:00").unwrap() < parse_temporal("02:00:00").unwrap());
     }
 
     #[test]

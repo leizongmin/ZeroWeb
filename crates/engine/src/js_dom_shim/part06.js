@@ -636,6 +636,10 @@
   // headless 不真启用编辑（无真文本编辑/光标/输入处理）→ setter 仅存储，documented 惰性；让富文本编辑器
   //（TinyMCE/CKEditor 全屏模式）/笔记/测试工具读 `document.designMode === 'on'` 或设值不抛 TypeError。
   var _zwDesignMode = 'off';
+  // k184（wptfyi-html）：designMode 宿主槽 per-page 复位——bool 槽无选择器 miss 降级
+  //（corpus 实证有页置 'on' 后不清除），fresh realm 每页重估至此即清上页残留，保证
+  // 新文档 `:read-write` 判定从 off 起步（engine 桥 DOC_DESIGN_MODE / sync_active_state）。
+  if (typeof __zw_set_doc_design_mode === 'function') __zw_set_doc_design_mode('0');
 
   // document.activeElement 焦点追踪。null = 无焦点（activeElement 回落 body）；非空 = 焦点元素 key
   //（_elKey(sel,handle)）。focus()/blur() 经 Proxy get trap 操作。纯状态追踪，无真输入焦点/无事件派发。
@@ -8658,6 +8662,29 @@
         } catch (_e180q) {}
         return _zwMakeCollection(_k180out, false);
       }
+      // k184（wptfyi-html）：`:in-range`/`:out-of-range` 裸伪类查询特判——input IDL
+      // `.value` 脏值（_inputValuesSet）宿主静态面不可见，直查漏动态写后的伪类态。
+      // 超集枚举 input 全量＋元素自身 matches 过滤（刀180 :popover-open 同款结构）：
+      // 脏值元素落 part04 k184 运行时臂（JS 语义），其余穿宿主静态权威面——纯属性
+      // 文档逐元素结果与直查恒等，文档序保持。复合/组合器形不特判落 host。
+      // https://html.spec.whatwg.org/multipage/semantics-other.html#selector-in-range
+      if (q === ':in-range' || q === ':out-of-range') {
+        var _k184out = [];
+        try {
+          var _k184sup = (typeof __zw_query_all === 'function')
+            ? String(__zw_query_all('input') || '') : '';
+          var _k184seen = {};
+          var _k184list = _k184sup.split('|').filter(Boolean);
+          for (var _k184i = 0; _k184i < _k184list.length; _k184i++) {
+            var _k184el = _zwQueryWrapIdentity(_k184list[_k184i]);
+            var _k184sk = (_k184el && (_k184el.__zwSelector || _k184el.__zwHandle)) || ('h' + _k184i);
+            if (_k184seen[_k184sk]) continue;
+            _k184seen[_k184sk] = 1;
+            try { if (_k184el && _k184el.matches(q)) _k184out.push(_k184el); } catch (_e184m) {}
+          }
+        } catch (_e184q) {}
+        return _zwMakeCollection(_k184out, false);
+      }
       // 刀121b：SIH stale 过滤分派门（document.querySelector 主命中点注记）。
       var all = (globalThis.__zwSihLocalView === true
         && typeof __zw_query_all_sih === 'function')
@@ -10814,6 +10841,11 @@
     set designMode(v) {
       var s = String(v == null ? '' : v).toLowerCase();
       _zwDesignMode = (s === 'on') ? 'on' : 'off';
+      // k184（wptfyi-html）：`:read-write` 编辑宿主臂需要宿主面 designMode——写桥线程
+      // 局槽（DOC_DESIGN_MODE），逐查询 sync 进 Document（`__zw_set_doc_active` 同型；
+      // designMode on → html 为 editing host，整树 user-alterable）。
+      // https://html.spec.whatwg.org/multipage/semantics-other.html#selector-read-write
+      if (typeof __zw_set_doc_design_mode === 'function') __zw_set_doc_design_mode(s === 'on' ? '1' : '0');
     },
     // `document.createTreeWalker(root, whatToShow, filter)` / `createNodeIterator(...)`——DOM 子树遍历器
     //（库 / sanitizer / a11y tree walker 高频）。whatToShow 掩码 + acceptNode FILTER_ACCEPT/REJECT/SKIP。
