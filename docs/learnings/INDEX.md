@@ -5,9 +5,14 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（339）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（344）
 
+- 2026-12-05 [WPT support 判官形走对象枚举时，实现侧可枚举内部槽是全局假红面（k197a 判读实证）](bugs/2026-12/2026-12-05-wpt-support-judge-enumerable-internal-slots.md) — engine
 - 2026-12-05 [wpt-runner 探测环胶水裸读破表致整页 wholesale Fail——页级 Fail 行可能不是页面语义失败](bugs/2026-12/2026-12-05-wpt-runner-probe-glue-timers-hole-crash.md) — wpt-runner
+- 2026-12-05 [DOM shim 按单元 IIFE 切分——跨单元引用主 IIFE 闭包内名＝运行时 ReferenceError，只有 englib 全量能曝光](bugs/2026-12/2026-12-05-shim-iife-unit-scope-cross-call.md) — engine
+- 2026-12-05 [runnerbin 门禁红名册先分 PoisonError 与断言红——既有红 panic 的锁中毒级联不入失败集账](bugs/2026-12/2026-12-05-reftest-gate-poison-cascade-red.md) — zero-wpt-runner, testing
+- 2026-12-05 [投影化属性读面泄漏进写核验读回＝静默丢写](bugs/2026-12/2026-12-05-projected-attr-face-breaks-write-verify-readback.md) — engine
+- 2026-12-05 [oracle 证据域≠泛化域——兼容臂按证据树形谓词收域，旧套件绿≠语义正确](bugs/2026-12/2026-12-05-oracle-evidence-domain-not-generalization-domain.md) — layout-engine
 - 2026-12-05 [查询返回点铸柄（刀172）净负收益回退：三层机制实证与重启条件](bugs/2026-12/2026-12-05-mint-identity-casting-net-negative.md) — engine, webview
 - 2026-12-04 [shim 孤立 proxy 结构路径选择器过期——树变异后同路径解析到占位元素致串线](bugs/2026-12/2026-12-04-shim-stale-structural-selector-cross-wiring.md) — zero-engine
 - 2026-12-04 [shim sequence 收集×中间 JS 数组×毒化原型索引 accessor＝严格模式 TypeError（刀162b holey 案）](bugs/2026-12/2026-12-04-shim-sequence-collect-intermediate-array-proto-poison.md) — zero-engine
@@ -460,8 +465,9 @@
 - 2026-08-07 [WPT reftest @font-face loader 缓存：键必须等于构造函数输入（+Arc 共享解析结果）](performance/2026-08/2026-08-07-wpt-reftest-font-face-cache.md) — tests/wpt-runner/src/reftest.rs（FRESH_LOADER_CACHE）, crates/render-foundation/src/font/loader.rs（FontLoader::duplicate, fonts: HashMap<u32, Arc<fontdue::Font>>）
 - 2026-08-07 [CJK 字形栅格化重尾优化：FreeType face 缓存 + 采样哈希](performance/2026-08/2026-08-07-cjk-raster-face-cache.md)
 
-## Platform — 平台与环境相关经验（61）
+## Platform — 平台与环境相关经验（62）
 
+- 2026-12-05 [spec 文本与 WPT 测试期望矛盾时按 WPT 契约落 Chrome 形——wptfyi-cache 快照是浏览器实测权威记录](platform/2026-12/2026-12-05-wpt-expectation-vs-spec-text-adjudication.md) — tests/wpt-runner, wptfyi-html
 - 2026-12-04 [test-guard --compile-first 是二进制级 fail-fast：cargo --no-fail-fast 不生效，历史门禁腿均为前缀覆盖](platform/2026-12/2026-12-04-test-guard-compile-first-binary-fail-fast.md) — scripts/test-guard.rs, Makefile（make test）, 质量门禁
 - 2026-11-24 [face 指纹探针进 bin：未引用 pub const 被 release DCE 剥离，须 #[used] static 字节数组](platform/2026-11/2026-11-24-used-static-face-fingerprint-bin-survival.md) — engine,build
 - 2026-11-18 [glibc 专属分配器符号要跟 libc 依赖用同一个 cfg 门](platform/2026-11/2026-11-18-glibc-symbol-cfg-parity.md) — apps/browser, apps/renderer, crates/runtime-config
