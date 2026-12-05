@@ -1119,6 +1119,19 @@ fn tokenize_combinators(s: &str) -> Vec<(&str, Combinator)> {
     while i < len {
         match bytes[i] {
             b'(' | b'[' => {
+                // 刀181（wptfyi-html popover-focus-3/4）：组合器后紧邻括号开启
+                //（`#a>[b]`/`#a > [b]` 形——`[attr]` 可作 compound 首成分）——显式
+                // 组合器 pending 只在「段内普通字符」臂冲刷，括号臂原先不冲刷，
+                // 边界永不入列 → 整串当单 compound 解析失败 → 查询恒空。
+                // depth==0 进入括号前先冲刷 pending 显式符号；depth>0 的括号是
+                // 属性值/伪类实参内部，与段边界无关。
+                // https://drafts.csswg.org/selectors-4/#complex（compound 可仅含
+                // 属性选择器，组合器后紧邻合法）。
+                if depth == 0
+                    && let Some(comb) = pending_explicit.take()
+                {
+                    boundaries.push((pending_explicit_idx, comb));
+                }
                 depth += 1;
                 last_was_segment_char = true;
             }
@@ -2686,6 +2699,53 @@ mod tests {
         let toks = tokenize_combinators("a    b");
         assert_eq!(toks.len(), 2);
         assert_eq!(toks[0].1, Combinator::Descendant);
+    }
+
+    // 刀181（wptfyi-html popover-focus-3/4）：组合器后紧邻括号开启的段切分——
+    // `[attr]` 作 compound 首成分时（`#id>[popover]`），显式组合器 pending 原先
+    // 不在括号开启臂冲刷 → 整串单 compound 解析失败 → 查询恒空。
+    #[test]
+    fn test_tokenize_combinators_bracket_after_combinator_k181() {
+        // `>` 紧邻 `[`（无空格）。
+        let toks = tokenize_combinators("#a>[b]");
+        assert_eq!(toks.len(), 2, "close-coupled: {toks:?}");
+        assert_eq!(toks[0].0, "#a");
+        assert_eq!(toks[0].1, Combinator::Child);
+        assert_eq!(toks[1].0, "[b]");
+        // `>` 前带空白（`#a > [b]`）——符号起点含前导空白，左段不得吞符号。
+        let toks = tokenize_combinators("#a > [b]");
+        assert_eq!(toks.len(), 2, "spaced: {toks:?}");
+        assert_eq!(toks[0].0, "#a");
+        assert_eq!(toks[0].1, Combinator::Child);
+        assert_eq!(toks[1].0, "[b]");
+        // 链中段：`[b] > span` 与 `#a > [b] > span`（首段括号开启不再误吞）。
+        let toks = tokenize_combinators("[b] > span");
+        assert_eq!(toks.len(), 2);
+        assert_eq!(toks[0].1, Combinator::Child);
+        assert_eq!(toks[1].0, "span");
+        let toks = tokenize_combinators("#a > [b] > span");
+        assert_eq!(toks.len(), 3);
+        assert_eq!(toks[0].0, "#a");
+        assert_eq!(toks[1].0, "[b]");
+        assert_eq!(toks[2].0, "span");
+        assert_eq!(toks[1].1, Combinator::Child);
+        // `+`/`~` 同面（组合器三符号共享 pending 通道）。
+        assert_eq!(tokenize_combinators("a + [b]")[0].1, Combinator::NextSibling);
+        assert_eq!(tokenize_combinators("a ~ [b]")[0].1, Combinator::SubsequentSibling);
+        // 链级解析 + 文档级行为：`#id>[popover]` 两段 Child，且查询命中。
+        let chain = parse_selector_chain("#wrap>[popover]").unwrap();
+        assert_eq!(chain.parts.len(), 2);
+        assert_eq!(chain.combinators, vec![Combinator::Child]);
+        let doc = crate::parse_html(
+            "<html><body><div id=\"wrap\"><button></button>\
+             <div popover id=\"wrap-p\"></div></div></body></html>",
+        );
+        let root = doc.root();
+        let hits = doc.query_selector_all(root, "#wrap>[popover]");
+        assert_eq!(hits.len(), 1, "#wrap>[popover] should hit the popover div");
+        assert!(doc.query_selector(root, "#wrap>[popover]").is_some());
+        // 无该属性的子元素不误命中（谓词真实评估）。
+        assert!(doc.query_selector_all(root, "#wrap>[nonexist]").is_empty());
     }
 
     /// R3299：`is_valid_custom_element_name` 字符集校验（HTML spec PotentialCustomElementName）。

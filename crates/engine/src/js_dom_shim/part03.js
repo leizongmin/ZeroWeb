@@ -24604,6 +24604,20 @@
           // dismiss 案 test_driver.click(showmodalbutton) 断言面）。submit/reset
           // 仍不落本段——runner click 命令 S4J submit_script 承接，本段只补 invoker。
           try { _zwInvokerCommandActivate(_r112Act.sel, _r112Act.handle); } catch (_e4400b) {}
+          // 刀181（wptfyi-html popover-focus-3/4）：popovertarget 声明式触发同位补面
+          // ——spec popover target activation steps 与 invoker commands 同为 button
+          // click default action（https://html.spec.whatwg.org/multipage/popover.html
+          // #popover-target-activation）。UA 通道键盘/指针合成 click 均为
+          // MouseEvent 实例（script_dispatch_dom_event PointerEvent 形/指针管线）→
+          // instanceof 门把下方 R4400 finally 段整体挡住，本臂是宿主通道唯一激活点
+          // ——此前只补了 commandfor（focus-3 popovertarget 变体 sendEnter 后
+          // popover 未开、同页 commandfor 变体全过实证通道分叉）。两函数按各自
+          // 内容属性独立寻靶、无 both-set 语料，零双激活面。
+          try {
+            _zwPopoverTargetActivate(
+              (typeof _elKey === 'function' && _r112Act.sel) ? _elKey(_r112Act.sel, _r112Act.handle) : '',
+              _r112Act.sel, _r112Act.handle);
+          } catch (_e181pt2) {}
         } else if (_r112Act.type === 'act:option' && event._zwUaDispatch === true) {
           // R5530（html-semantics M2 切片 430）：UA 通道坐标点击落 listbox
           // option——选中翻转激活（HTML 渲染规范 §the-select-element-2 listbox
@@ -24678,6 +24692,19 @@
         try { _r4400Act = _zwFindClickActivation(targetSel, targetHandle, false); } catch (_e4400a) { _r4400Act = null; }
         if (_r4400Act && _r4400Act.type === 'act:button') {
           try { _zwInvokerCommandActivate(_r4400Act.sel, _r4400Act.handle); } catch (_e4400b) {}
+          // 刀181（wptfyi-html popover-focus-3/4）：popovertarget 声明式触发同位补面
+          // ——spec popover target activation steps 与 invoker commands 同为 button
+          // click default action（https://html.spec.whatwg.org/multipage/popover.html
+          // #popover-target-activation）。本 finally 段只达**泛型 Event** UA click
+          //（instanceof 门排除 MouseEvent/Pointer——键盘/指针合成 click 的宿主激活
+          // 在上方 R108 act:button 臂同刀补面）；此前 popovertarget 激活只在 part04
+          // click() API/页面 dispatchEvent 代理臂（7799）。两函数按各自内容属性
+          // 独立寻靶、无 both-set 语料，零双激活面。
+          try {
+            _zwPopoverTargetActivate(
+              (typeof _elKey === 'function' && _r4400Act.sel) ? _elKey(_r4400Act.sel, _r4400Act.handle) : '',
+              _r4400Act.sel, _r4400Act.handle);
+          } catch (_e181pt) {}
         } else if (_r4400Act && _r4400Act.type === 'act:details') {
           try { _zwDetailsActivateR4400(_r4400Act.sel, _r4400Act.handle); } catch (_e4400d) {}
         }
