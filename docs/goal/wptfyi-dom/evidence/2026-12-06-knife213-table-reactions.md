@@ -50,6 +50,12 @@
 - **ΔP 页级闭合**（全电池仅 4 页漂移）：HTMLTableElement +10＋TableSection +2＋TableRow +1（刀面）＋gethtml +16（兄弟流负载截断 wobble 族——k212 轮该页 −560、本轮 +16 回弹，在案噪声族）＝**ΔP=+29 算术闭合**。
 - 终判：**零 REG，13F 全收编**。
 
+## 提交字节构成核验（判读域→入库域对账）
+
+- 提交 `9cbd80bd8` 的 part03 blob md5 `60fdca2a…` ≠ 电池锚 `1d608374…`——差异经 release bin 内嵌 shim 跨度抽取（include_str! 逐字嵌入，bin mtime 05:37＝判读构建）定谳：**bin 内 part03 md5＝电池锚恒等**，现文件差量恰为**刀k197 两个 hunk**（iAH `__zwViewSel` 镜像＋`:dir` plain 臂，兄弟流提交 `b8a30bfaf` 经 autostash pull 并入工作树后随本刀同批入库）。
+- 结构三证：`b8a30bfaf ∈ ancestors(9cbd80bd8)`＝k197 在祖先（非树快照覆写）；`9cbd80bd8` 自身 diff part03/part05 **k197 行数=0**＝纯 k213 hunk；bin 跨度 vs 提交内容 diff 仅 k197 添加＝**k213 hunk 字节恒等**（判读 hunk 与入库 hunk 同一字节）。k213×k197 交互面自守卫（k197 臂 `__zwViewSel` 槽空即跳过＝innerHTML plain 产物零触达）。
+- 合并字节收敛核验（重建 bin＝提交字节）：reactions/HTMLTable 三页 **13P/0F**＋reactions/Document **12P/0F**，刀面与 k212 面在合并域持绿。
+
 ## census
 
 92,457 ＋ 13（表格家族 13F）→ **92,470**，距 DC-3 线 ≥94,093 差 **1,623**。
