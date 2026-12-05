@@ -87,6 +87,74 @@ fn mathfn_idl_write_and_gcs_read_pins() {
     }
 }
 
+/// 刀k304 EOF 写面隐式闭合全链钉（probeAT59 同款序）：EOF 形 animation-duration
+/// IDL 写入 → CSS.supports 放行 → specified echo 补全形（style 属性声明串恒
+/// 平衡——未闭合原样存会使声明块消费吞后续声明＝chain3 33 键 NaN 级联）→
+/// gCS inf 饱和串化 → 同元素后续 transition-delay/scale 写入读回正常（毒化
+/// 守卫序）。css-syntax-3 §5.3.9 consume-function + CSSOM-1 §setproperty。
+#[test]
+fn mathfn_k304_eof_write_face_balance_pins() {
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let html = "<html><body><div id=\"t\"></div></body></html>";
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(html.to_string()));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
+    let canvas_registry: Arc<Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        Arc::new(Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    register_dom_callbacks(
+        &mut sandbox,
+        &mutations,
+        &dom_html,
+        &page_url,
+        &canvas_registry,
+        None,
+    );
+    // probeAT59 序：EOF 形写入 → supports 前置断言 → canary 双属性。
+    let g = "\
+        var el = document.querySelector('#t');\
+        globalThis.__s1 = CSS.supports('animation-duration', 'calc(max(infinity * 1s, 10s)');\
+        el.style.animationDuration = 'calc(max(infinity * 1s, 10s)';\
+        globalThis.__echo = el.style.animationDuration;\
+        globalThis.__g1 = getComputedStyle(el).animationDuration;\
+        el.style.transitionDelay = 'calc(-infinity* 1s)';\
+        globalThis.__g2 = getComputedStyle(el).transitionDelay;\
+        el.style.scale = 'calc(infinity)';\
+        globalThis.__g3 = getComputedStyle(el).scale;";
+    sandbox.execute(g).unwrap();
+    let mut read = |k: &str| sandbox.execute(k).unwrap().value;
+    assert_eq!(read("globalThis.__s1"), "true", "CSS.supports EOF form");
+    // specified echo＝shim 读侧 declared 折叠语义（max(inf*1s,10s)≡inf*1s；
+    // k302 opacity 钉 calc(NaN) 同族既有语义，非本刀引入；WPT helper 只读
+    // gCS 不受影响）。断言锁折叠形而非补全形。
+    assert_eq!(
+        read("globalThis.__echo"),
+        "calc(infinity * 1s)",
+        "specified echo folded form"
+    );
+    assert_eq!(
+        read("globalThis.__g1"),
+        "9223372036854775807s",
+        "gCS animation-duration EOF form"
+    );
+    assert_eq!(
+        read("globalThis.__g2"),
+        "-9223372036854775808s",
+        "canary transition-delay after EOF write"
+    );
+    assert_eq!(
+        read("globalThis.__g3"),
+        "9223372036854775807",
+        "canary scale after EOF write"
+    );
+}
+
 /// k302 F1 钉测：opacity 嵌套聚合 specified echo（serialize-number 页 3F 直靶
 /// 通道——test_specified_serialization 读 style.opacity 非回 gCS）。_zwCJoinRaw
 /// id token 值渲染＋函数调用 spacing 修后，嵌套原子折叠出 calc(NaN)。

@@ -1991,27 +1991,29 @@ fn test_font_weight_values_pipeline() {
     assert_eq!(style.font_weight, FontWeightValue::Normal);
 }
 
-/// k303 撤收存证（chain3 电池双臂 probe 定谳后 time 臂整臂回退）：style-system
-/// 级 EOF 容纳（validate/apply 双站 [inf]）与 engine CSSOM 写面不一致——
-/// supports 放行后 WPT helper（computed-testcommon.js `style[prop]=''` 先清
-/// 再写）使 EOF 形首次真写入，写面存病态值读 0s 且毒化后续 animatable gCS
-/// （同页 transition-delay/rotate/scale/translate 33 键 NaN 级联）。supports
-/// 与写面契约必须同步：写面未接补全前 supports 保持拒（b0 保护性现状）。
-/// 整臂修复（写面 eval/conversion 病态值 censor＋supports 复纳）挂账 k304。
+/// 刀k304 EOF 写面契约同步钉（k303 撤收钉翻新）：time EOF 形 `calc(max(
+/// infinity * 1s, 10s)` 在 style-system apply 站按 css-syntax-3 §5.3.9
+/// consume-function 容错文法预补全后解析为 [inf]（CSS.supports 两参通道
+/// decl_supported→apply_property_value_with_quirks 与本站同源——放行与
+/// engine CSSOM 写面补全 [`math_value_eof_balance`] 契约同步，k303 教训：
+/// supports 放行先于写面就绪＝helper 先清再写使 EOF 形首次真写入、未闭合
+/// 原样存致声明块吞后续声明 33 键毒化）。@supports 规则通道
+///（matcher/supports.rs 两 helper）同款预补全三处同形。
 #[test]
-fn test_time_list_eof_write_face_contract_k303() {
-    // style-system 端 EOF 形仍拒（与 engine 写面拒一致——chain3 撤收态）。
-    assert!(!validate_decl_value(
-        "animation-duration",
-        "calc(max(infinity * 1s, 10s)"
-    ));
+fn test_time_list_eof_write_face_contract_k304() {
+    // EOF 形 apply 放行＝[inf]（k303 撤收态的翻转——契约已同步）。
     let mut style = ComputedStyle::default();
-    assert!(!apply_property_value(
+    assert!(apply_property_value(
         &mut style,
         "animation-duration",
         "calc(max(infinity * 1s, 10s)"
     ));
-    // balanced 形通道照常（撤收零外溢）。
+    assert_eq!(style.animation_duration, vec![f64::INFINITY]);
+    // transition-delay time 门同款（probeAT59 canary 通道）。
+    let mut td = ComputedStyle::default();
+    assert!(apply_property_value(&mut td, "transition-delay", "calc(-infinity* 1s)"));
+    assert_eq!(td.transition_delay, vec![f64::NEG_INFINITY]);
+    // balanced 形通道照常（k303 撤收零外溢形不变）。
     let mut t = ComputedStyle::default();
     assert!(apply_property_value(
         &mut t,

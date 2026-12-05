@@ -2304,9 +2304,10 @@ pub fn parse_calc(value: &str) -> Option<CalcExpr> {
 /// 共享前处理（parse error 但块消费）——尾部缺失右括号按字符级计数补全。
 /// 仅补不删：多余右括号仍 invalid；函数值文法无字符串 token，字符级括号
 /// 计数安全。数学槽两入口共用（[`parse_math_function`] 通用槽 /
-/// [`parse_time_calc`] time 槽）。
+/// [`parse_time_calc`] time 槽）；刀k304 起 CSSOM 写面（engine
+/// `math_value_eof_balance`）与 style-system supports/apply 预处理同源消费。
 /// https://www.w3.org/TR/css-syntax-3/#consume-function
-pub(crate) fn balance_eof_parens(value: &str) -> std::borrow::Cow<'_, str> {
+pub fn balance_eof_parens(value: &str) -> std::borrow::Cow<'_, str> {
     let open = value.matches('(').count();
     let close = value.matches(')').count();
     if open > close {

@@ -681,15 +681,23 @@ fn split_top_level_commas(value: &str) -> Option<Vec<&str>> {
     Some(items)
 }
 
+// 刀k304（css-syntax-3 §5.3.9 consume-function EOF 容错文法）：@supports 规则
+// 通道与 CSS.supports 两参通道（apply_property_value_with_quirks，apply_advanced
+// 同款预处理）契约同步——EOF 形预补全后进逗号切分与解析。未补全时
+// comma_list_supported 末尾 depth!=0 守卫与 item 解析双站拒（b0 保护性现状，
+// k303 撤收存证）。
+// https://www.w3.org/TR/css-syntax-3/#consume-function
 fn non_negative_time_list_supported(value: &str) -> bool {
-    comma_list_supported(value, |item| {
+    let value = values::balance_eof_parens(value);
+    comma_list_supported(&value, |item| {
         values::parse_animation_duration(item)
             .is_some_and(|time| matches!(time, values::AnimationDurationValue::Time(_, _)))
     })
 }
 
 fn time_list_supported(value: &str) -> bool {
-    comma_list_supported(value, |item| values::parse_time(item).is_some())
+    let value = values::balance_eof_parens(value);
+    comma_list_supported(&value, |item| values::parse_time(item).is_some())
 }
 
 fn timing_function_list_supported(value: &str) -> bool {

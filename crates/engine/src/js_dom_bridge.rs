@@ -3178,6 +3178,56 @@ fn apply_style_property(doc: &mut Document, node: NodeId, property: &str, value:
     doc.set_attribute(node, "style", &merged);
 }
 
+/// 刀k304 电池臂指纹（b0 剥 face 时随父版消失；零引用，`#[used]` 保证
+/// rodata 携带，勿 deref）。
+#[used]
+pub(crate) static K304_EOF_WRITEFACE_MARKER: &str = "ZW-K304-MATH-EOFBAL!";
+
+/// 刀k304：CSSOM 写面数学函数值 EOF 隐式闭合。值首词元为 css-values-4 §10
+/// 数学函数家族（含 css-sizing-4 calc-size / css-values-5 calc-mix、progress 族）
+/// 时，字符级 `(`/`)` 差额补右括号（css-syntax-3 §5.3.9 consume-function：EOF
+/// 截断函数块按容错文法 parse error 但块消费——上游浏览器序列化平衡形）。
+/// 未闭合原样存会使 style 属性声明块重消费时未闭合 function 吞后续声明
+///（[`zero_css_parser`] consume_declaration 的 group_depth 门），EOF 形
+/// animation-duration 写入后同元素后续 transition-delay/scale 声明被吞＝
+/// calc-infinity-nan-computed 页 33 键 NaN 级联。函数开头窄门排除字符串/
+/// URL 值（`content: "("`、`url(...)` 零接触）；函数值文法无字符串 token，
+/// 字符级括号计数安全（[`zero_css_parser::values::balance_eof_parens`]
+/// 同论证——本函数转调其补全）。仅补不删：平衡形 Borrowed 恒等零漂移。
+/// https://drafts.csswg.org/css-syntax-3/#consume-function
+fn math_value_eof_balance(value: &str) -> std::borrow::Cow<'_, str> {
+    let v = value.trim();
+    let Some(paren) = v.find('(') else {
+        return std::borrow::Cow::Borrowed(value);
+    };
+    let math_fn = matches!(
+        v[..paren].trim_end().to_ascii_lowercase().as_str(),
+        "calc"
+            | "min"
+            | "max"
+            | "clamp"
+            | "round"
+            | "mod"
+            | "rem"
+            | "hypot"
+            | "sqrt"
+            | "pow"
+            | "log"
+            | "exp"
+            | "abs"
+            | "sign"
+            | "progress"
+            | "media-progress"
+            | "container-progress"
+            | "calc-size"
+            | "calc-mix"
+    );
+    if !math_fn {
+        return std::borrow::Cow::Borrowed(value);
+    }
+    zero_css_parser::values::balance_eof_parens(v)
+}
+
 /// style 声明去重键：css-variables-1 自定义属性名 case-sensitive——`--` 前缀名保留
 /// 原样（DF-5，R5114 返修：旧全 lowercase 归一使 `--Foo`/`--foo` 在 inline style 去重
 /// 时互相覆盖）；其余属性名仍 ASCII lowercase（HTML inline style 既有归一语义）。
@@ -3214,10 +3264,12 @@ fn merge_style_property(style: &str, property: &str, value: &str) -> String {
     }
     // css-anchor-1 canonical serialization：anchor()/anchor-size() 参数序归一（锚元素
     // dashed-ident 固定在前）；自定义属性值 spec 语义原样保留（values::anchor 模块头注）。
+    // 刀k304：非 custom 值先过数学函数 EOF 隐式闭合（[`math_value_eof_balance`]）——
+    // 写面存储前补全，style 属性声明串恒平衡形。
     let canonical_value = if prop_key.starts_with("--") {
         value.trim().to_string()
     } else {
-        zero_css_parser::values::canonicalize_anchor_functions(value.trim())
+        zero_css_parser::values::canonicalize_anchor_functions(&math_value_eof_balance(value))
     };
     // 刀k198：style 属性 IDL 写重序列化形带尾分号（HTML §change a style attribute
     // → serialize a CSS declaration block 逐声明 `name: value;`——custom-elements

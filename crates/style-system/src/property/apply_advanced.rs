@@ -30,9 +30,17 @@ fn caret_color_computed(v: zero_css_parser::values::CaretColorValue) -> CaretCol
     }
 }
 
+// 刀k304（css-syntax-3 §5.3.9 consume-function EOF 容错文法）：time 列表臂
+// 预补全——尾部缺失右括号按字符级计数隐式闭合后进标准解析（仅补不删）。
+// 与 engine CSSOM 写面（`math_value_eof_balance`）契约同步：写面补全后
+// cascade 恒收平衡形，本预处理服务 CSS.supports 两参通道
+//（decl_supported→apply_property_value_with_quirks）与直接 apply 臂。
+// calc-infinity-nan-computed EOF 形 `calc(max(infinity * 1s, 10s)` 语料驱动。
+// https://www.w3.org/TR/css-syntax-3/#consume-function
 fn parse_non_negative_time_list(value: &str) -> Option<Vec<f64>> {
+    let value = zero_css_parser::values::balance_eof_parens(value);
     let mut out = Vec::new();
-    for part in split_top_level_commas(value)? {
+    for part in split_top_level_commas(&value)? {
         let time = values::parse_animation_duration(part)?;
         match time {
             zero_css_parser::values::AnimationDurationValue::Time(n, zero_css_parser::values::TimeUnit::S) => {
@@ -48,9 +56,11 @@ fn parse_non_negative_time_list(value: &str) -> Option<Vec<f64>> {
 
 // https://drafts.csswg.org/css-transitions-1/#transition-delay-property
 // https://drafts.csswg.org/css-animations-1/#animation-delay
+// EOF 容错同 [`parse_non_negative_time_list`]（刀k304 契约同步）。
 fn parse_time_list(value: &str, font_size_px: Option<f64>) -> Option<Vec<f64>> {
+    let value = zero_css_parser::values::balance_eof_parens(value);
     let mut out = Vec::new();
-    for part in split_top_level_commas(value)? {
+    for part in split_top_level_commas(&value)? {
         out.push(values::parse_time_with_font(part, font_size_px)?);
     }
     Some(out)
