@@ -946,6 +946,16 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
                 None => false,
             }
         }
+        // k188 支持性注册面（CSS.supports 前置门）与 R5128 实验域 gate 解耦：gate 关
+        // （ZW_LOGICAL_SIZE 未设）时六逻辑 sizing 属性 initial 仍须有臂——apply 正常
+        // 路径（apply_property_value）有对称非 gate 臂；未定态回落 horizontal-tb
+        // 映射（同 R5128 未定态口径）。
+        "inline-size" | "block-size" | "min-inline-size" | "min-block-size" | "max-inline-size" | "max-block-size" => {
+            match crate::property::apply_advanced::logical_alias_physical_slot(property, style, false) {
+                Some(physical) => apply_initial_value(style, &physical),
+                None => false,
+            }
+        }
         "margin-top" => {
             style.margin_top = default_style.margin_top;
             true

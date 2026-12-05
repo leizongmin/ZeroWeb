@@ -191,11 +191,17 @@ fn parse_z_index_math_function() {
             other => panic!("z-index: {value} 应解析为 Integer({expected})，实际 {other:?}"),
         }
     }
-    // 非法面：长度叶（<length> 混入 integer 槽）、角度产出函数、域外 asin、单参 round。
+    // 非法面：长度叶（<length> 混入 integer 槽）、角度产出函数、域外 asin。
     assert!(parse_z_index("calc(10px)").is_none(), "z-index: 10px 应拒绝");
     assert!(parse_z_index("atan2(1, 2)").is_none(), "z-index: atan2 角度结果应拒绝");
     assert!(parse_z_index("acos(2)").is_none(), "z-index: acos(2) 域外应拒绝");
-    assert!(parse_z_index("round(1.4)").is_none(), "z-index: 单参 round 应拒绝");
+    // css-values-4 §10.3：round(<strategy>?, value, stride?) 单 value 形合法，
+    // stride 缺省 +1（旧断言「单参应拒绝」误读文法；round(1.4)=1 与两参形同值）。
+    assert_eq!(
+        parse_z_index("round(1.4)"),
+        Some(ZIndexValue::Integer(1)),
+        "z-index: 单参 round(X) stride 缺省 +1"
+    );
 }
 
 #[test]

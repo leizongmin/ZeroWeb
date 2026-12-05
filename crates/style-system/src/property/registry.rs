@@ -33,6 +33,12 @@ impl PropertyRegistry {
             // （见 default_impl.rs R428-R437 注释）。须与 default 一致。R2637 纠偏。
             "min-width" | "min-height" => Some(Length(LengthValue::Auto)),
             "max-width" | "max-height" => Some(Length(LengthValue::Px(f64::INFINITY))),
+            // css-logical-1 §4：逻辑 sizing 属性 initial 值随物理映射槽——inline-size→
+            // width、block-size→height（auto）；min- 族 auto；max- 族 +inf。k188 支持
+            // 性注册面（CSS.supports 前置门）与 initial 表解耦缺口勘形——known_properties
+            // 完整性交叉验证（test_initial_value_completeness）要求注册面全覆盖。
+            "inline-size" | "block-size" | "min-inline-size" | "min-block-size" => Some(Length(LengthValue::Auto)),
+            "max-inline-size" | "max-block-size" => Some(Length(LengthValue::Px(f64::INFINITY))),
             "margin-top" | "margin-right" | "margin-bottom" | "margin-left" => Some(Length(LengthValue::Px(0.0))),
             "padding-top" | "padding-right" | "padding-bottom" | "padding-left" => Some(Length(LengthValue::Px(0.0))),
             "box-sizing" => Some(BoxSizing(BoxSizingValue::ContentBox)),

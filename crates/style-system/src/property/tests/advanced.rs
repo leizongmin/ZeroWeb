@@ -430,7 +430,9 @@ fn test_apply_property_aspect_ratio_divide_by_zero() {
     let mut style = ComputedStyle::default();
     assert!(apply_property_value(&mut style, "aspect-ratio", "1 / 0"));
     assert_eq!(style.aspect_ratio, None);
-    assert_eq!(style.aspect_ratio_wh, None);
+    // k209 修订（css-sizing-4 computed 值 4F）：wh 槽保分量原形（computed 串化
+    // "1 / 0"），布局槽 aspect_ratio 维持 None（R3797 防线，content-based sizing）。
+    assert_eq!(style.aspect_ratio_wh, Some((1.0, 0.0)));
 }
 
 #[test]
