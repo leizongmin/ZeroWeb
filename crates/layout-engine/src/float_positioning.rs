@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 use zero_css_parser::values::{ColorValue, DisplayValue, FlexDirectionValue, FloatValue, LengthValue};
 use zero_dom::{Document, NodeId};
+use zero_style_system::property::types::BorderStyleValue;
 use zero_style_system::{ComputedStyle, WritingModeValue};
 
 use crate::types::LayoutBox;
@@ -2554,12 +2555,77 @@ pub(crate) fn adjust_float_positions_with_context(
             } else if !content_child_widths.is_empty() || floated_children_width > 0.0 {
                 let available_border_box = (container_width - child.margin_left - child.margin_right).max(0.0);
                 let frame = child.padding_left + child.padding_right + child.border_left + child.border_right;
-                if std::env::var("ZW_FLOAT_STF_ARM").as_deref() == Ok("0")
+                if child.writing_mode == WritingModeValue::VerticalRl
+                    && !child.writing_mode_sideways_lr
+                    && std::env::var("ZW_VRL_FLOAT_STF_PRE").as_deref() != Ok("0")
+                    && child
+                        .node_id
+                        .and_then(|id| styles.get(&id))
+                        .is_some_and(|s| matches!(s.width, LengthValue::Auto))
+                {
+                    // R4456（css-writing-modes-3 §7.1 + CSS2 §10.3.5）：vrl float 物理
+                    // 宽 = 块轴跨度 = Σ 流内子 margin-box 宽（列堆叠），非 htb 语义的
+                    // 最宽子。旧 R5044 口径（max 子宽+frame）给 vrl-006 形 preferred
+                    // 60（最宽列 20+frame 40），step 5 earliest-fit 以 60 步进 = 相邻
+                    // float 重叠 40px（真案文本形 taffy 全宽 800 同根呈现 y 阶梯）。
+                    // chrome oracle /tmp/zw-p4443/oracle-float/vrl006.html：外宽 120 =
+                    // Σ 列 80 + 左框 40（含 border-top/left/bottom 各 20 的两侧投影）。
+                    // definite width 不入（显式值权威，旧臂对 explicit 亦覆盖——域收窄）。
+                    // content_width 记 content 域（used − frame）。
+                    let st = child.node_id.and_then(|id| styles.get(&id));
+                    // frame 从 ComputedStyle 取：真案 vrl-006 的 LayoutBox border 字段
+                    // 是 taffy 转置 NaN junk（SIGMA2 实证 pl+pr+bl+br=NaN → pref=
+                    // NaN.max(0)=0 → used=0 恒不写；子列 finite 时 junk 不显）。计算值
+                    // 已解析为 Px（engine.rs border_w 同口径：style none/hidden → 0）。
+                    let frame_style = st.map(|s| {
+                        let px = |l: &LengthValue| match l {
+                            LengthValue::Px(n) if n.is_finite() => *n as f32,
+                            _ => 0.0,
+                        };
+                        let bw = |w: &LengthValue, bs: &BorderStyleValue| match bs {
+                            BorderStyleValue::None | BorderStyleValue::Hidden => 0.0,
+                            _ => px(w),
+                        };
+                        px(&s.padding_left)
+                            + px(&s.padding_right)
+                            + bw(&s.border_left_width, &s.border_left_style)
+                            + bw(&s.border_right_width, &s.border_right_style)
+                    });
+                    let frame_eff = frame_style.unwrap_or(frame);
+                    let sum_outer: f32 = child
+                        .children
+                        .iter()
+                        .filter(|c| !c.is_absolute && !c.is_fixed)
+                        .map(|c| c.margin_left + c.width + c.margin_right)
+                        .sum();
+                    let preferred_border_box = (sum_outer + frame_eff).max(0.0);
+                    // R5044 地板仅在测量 finite 时参与：真案 vrl-006（文本子列）的
+                    // taffy 转置 junk 使 block_min_content_width 可测出 inf——inf 地板
+                    // 顶穿 used = inf、`inf < inf` 恒假，臂对真案整体失效（插桩实证
+                    // sum=80 finite、old_w=inf、终态仍 y 阶梯）。junk 地板按 0 处理。
+                    let bmw = crate::intrinsic_sizing::block_min_content_width(child, doc, styles);
+                    let floor = if bmw.is_finite() {
+                        (bmw + frame_eff).max(0.0)
+                    } else {
+                        0.0
+                    };
+                    let used_border_box = preferred_border_box.min(available_border_box).max(floor);
+                    if sum_outer.is_finite()
+                        && used_border_box.is_finite()
+                        && used_border_box < child.width
+                        && used_border_box > 0.5
+                    {
+                        child.width = used_border_box;
+                        child.content_width = (used_border_box - frame_eff).max(0.0);
+                    }
+                } else if std::env::var("ZW_FLOAT_STF_ARM").as_deref() == Ok("0")
                     // R5368 域门：仅水平书写模式走内在测量臂——vertical-rl/srl float 的
                     // shrink-to-fit 须轴感知测量（block-flow-direction-vrl-006 四
                     // vertical-rl float：本臂字形列重排 blue+15200/yellow−15200 实证），
                     // 旧 R5044 臂（taffy 宽 preferred）对 vertical 维持原样；垂直
-                    // shrink-to-fit 归 writing-mode 深域（既有避让清单）。
+                    // shrink-to-fit 归 writing-mode 深域（既有避让清单）。R4456：vrl
+                    // auto-width float 已由上方 Σ 口径臂接管，此处仅余 kill-switch 回退
+                    // 与 definite-width/slr/srl 域。
                     || !matches!(child.writing_mode, WritingModeValue::HorizontalTb)
                 {
                     // R5368 kill-switch：旧 R5044 臂原样（preferred = taffy 子布局宽
