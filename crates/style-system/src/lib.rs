@@ -4362,6 +4362,9 @@ impl StyleSystem {
         let mut typed_invalid_custom_props: Vec<String> = Vec::new();
         if own_typed_registered_active {
             let font_px = own_font_size_px(cascaded, parent_style, self.viewport_width, self.viewport_height);
+            // k287：根元素位（rem 环域判定——rem 根基仅在根元素 font-size
+            // 槽自引成环，§2.7.1）。
+            let at_root = parent_style.is_none();
             // k263：§2.7.1 环臂父基——本元素 font-* 槽声明 var() 引用本属性
             // 即与元素 font-size 连边闭环 → font 相对单位按**父级** font 解析
             //（font-* 槽 eval_font_slot_* 站同基约定；tentative 页
@@ -4387,11 +4390,10 @@ impl StyleSystem {
                 }
                 match reg.syntax.as_deref() {
                     Some("<length>") => {
-                        // k258：lh/rlh 保 raw 先于 typed 臂（css-properties-
-                        // values-api-1 §2.7.1：注册 `<length>` 值含 lh ↔
-                        // line-height 连边——typed px 归一会抹掉环信号，4.52
-                        // 消费站据 raw lh 文本判环；calc 混写 em+lh 形同门）。
-                        if computed::contains_lh_rlh_unit(v) {
+                        // k258：calc 混写 lh 形保 raw 先于 k263 臂（lh 在 calc
+                        // 求值器无环信号域——k258 消费站据 raw lh 文本判环；
+                        // plain lh 形归下方 k287 单位分路域）。
+                        if lower.contains("calc(") && computed::contains_lh_rlh_unit(v) {
                             continue;
                         }
                         // k263：calc 形＋font 相对单位 token（词边界精确，
@@ -4424,27 +4426,53 @@ impl StyleSystem {
                             // raw 直通维持既有读面行为）。
                             continue;
                         }
-                        // 首轮电池 P2F 收窄（font-property-unit-cycles.tentative）：
-                        // 字体度量相对单位 ex/cap/ch/ic（r- 根变体为其子串）——
-                        // resolve_length 默认度量对它们产 0，消费端 font-metrics
-                        // 语义本站不可复现 → skip＝raw 直通保守保真（b0 行为零变）。
-                        // calc 形按子串保守扫（误命中仅丢 typed 不改行为）。
-                        // k258：lh/rlh 同门保 raw（css-properties-values-api-1
-                        // §2.7.1：注册 `<length>` 值含 lh ↔ line-height 连边——typed
-                        // px 归一会抹掉环信号，4.52 消费站据 raw lh 文本判环；非
-                        // line-height 消费方经泛型 Lh 臂解析，观测同值）。
-                        if ["ex", "cap", "ch", "ic", "lh"].iter().any(|m| lower.contains(m)) {
-                            continue;
-                        }
-                        // em 环守卫：font-size 级联胜者未解（var() 形/缺省）时本站
-                        // font 基回落根 font——font-size 消费端 em 环语义＝父基
-                        //（font-property-unit-cycles「uses parent em」），pre-resolve
-                        // 会翻转 → 含 em（rem 为子串同覆盖，保守）值 skip＝raw。
-                        let font_size_unresolved = cascaded.get("font-size").is_none_or(|raw| {
+                        // k287：plain 维量形按单位分路（css-properties-values-api-1
+                        // §2.7.1 Dependency Cycles via Relative Units——环域判定
+                        // 精确到单位与槽消费关系；词边界 parse_length 类型分路
+                        // 取代既有 ex/ch/lh 子串门＋em 守卫）：
+                        // · cap/ic/r- 根变体族——本站无度量/根基 ctx，保 raw
+                        //   （既有 skip 域——resolve_length 默认度量产 0）；
+                        // · rem——根基独立于槽（仅根元素 font-size 槽引用成环，
+                        //   归 4.75 k287 环站）；非环域 typed 绝对化 '2rem'→
+                        //   '32px'（gCS 读面 rem×元素 font 漂移根除）；
+                        // · lh/rlh——line-height 槽（k258 域）或 font-size 槽
+                        //   引用成环（lh→line-height→font-size 依赖链）；非环
+                        //   域 typed 绝对化 @ 自身行高基；
+                        // · em/ex/ch——font-size 槽 var() 形（含直引用，引用形
+                        //   ⊆ var( 子串形）保 raw 归 4.75 k287 环站走查；槽已解
+                        //   （字面）或缺省（基＝父 font，own_font_size_px k287
+                        //   缺省臂）→ 声明元素绝对化（unit-cycles「Inherited
+                        //   lengths with em/ex units may be used」判例族）。
+                        let fs_var_form = cascaded.get("font-size").is_some_and(|raw| {
                             let raw = raw.trim();
                             raw.is_empty() || raw.to_ascii_lowercase().contains("var(")
                         });
-                        if font_size_unresolved && lower.contains("em") {
+                        let skip_raw = match zero_css_parser::values::parse_length(v.trim()) {
+                            Some(zero_css_parser::values::LengthValue::Rem(_)) => {
+                                at_root && font_slot_references_var(cascaded, k)
+                            }
+                            Some(zero_css_parser::values::LengthValue::Lh(_))
+                            | Some(zero_css_parser::values::LengthValue::Rlh(_)) => {
+                                font_slot_references_var(cascaded, k) || line_height_slot_references_var(cascaded, k)
+                            }
+                            Some(zero_css_parser::values::LengthValue::Em(_))
+                            | Some(zero_css_parser::values::LengthValue::Ex(_))
+                            | Some(zero_css_parser::values::LengthValue::Ch(_)) => fs_var_form,
+                            Some(
+                                zero_css_parser::values::LengthValue::Cap(_)
+                                | zero_css_parser::values::LengthValue::Ic(_)
+                                | zero_css_parser::values::LengthValue::Rex(_)
+                                | zero_css_parser::values::LengthValue::Rcap(_)
+                                | zero_css_parser::values::LengthValue::Rch(_)
+                                | zero_css_parser::values::LengthValue::Ric(_),
+                            ) => true,
+                            // 绝对单位/视口/数值形 → 直落 typed 求值（既有域）。
+                            Some(_) => false,
+                            // 不可分型残形（多 token/未知单位族）——既有子串门兜底
+                            // 保 raw（'rex' 等可分型族已归上臂）。
+                            None => ["ex", "cap", "ch", "ic", "lh"].iter().any(|m| lower.contains(m)),
+                        };
+                        if skip_raw {
                             continue;
                         }
                         match typed_registered_length_px(v, font_px, self.viewport_width, self.viewport_height) {
@@ -4754,34 +4782,97 @@ impl StyleSystem {
             }
         }
 
-        // k285：§2.7.1 plain em 环真值臂——判据在 var 代入（4.5）＋attr 重裁
-        //（4.75）之后：font-size 终形真实落在 font 相对单位 em 上＋原始级联
-        // 声明 var() 引用某注册 `<length>` plain em 值属性＝环 → font-size
-        // IACVT 继承回退 16px（css-values attr-cycle attr 33 判例——与 k263
-        // calc 形「uses parent <unit>」父基旁路分裂）。fallback 位 var() 未
-        // 消费形不触发（attr 主值胜出＝attr 36「unused fallback 无环」判
-        // 例，终形 5px 非 font 相对）；var 经属性值间接引入形不触发（attr
-        // 32——原始声明无 var 文本，k261 站已裁）。判据站位的必要性：raw
-        // 级联文本引用在 attr fallback 位属惰性依赖，只有替换后仍落在消费
-        // 值上才成环。FIXME(k285+): attr 主值本身产 em＋fallback 引用 em
-        // 注册属性的合取形按本文本判据误连边（语料无此形；精确 provenance
-        // 需 attr 求值链路记录）。rem 根基不连边（contains_font_relative_
-        // unit 词边界数字前缀，前驱 ident 字节排除）。
+        // k287：§2.7.1 Dependency Cycles via Relative Units 传递环站（取代
+        // k285 直引环臂——直引形含于链走查）。判据在 var 代入（4.5）＋attr
+        // 重裁（4.75）之后：槽代入终形真实落在环单位上（懒正确入口——attr
+        // fallback 未消费形终形无单位不进站，attr 36 判例）→ 从槽 raw 级联
+        // var() 引用名 BFS 展开 raw 表链：注册 <length> plain 形（calc 形
+        // k263 已父基裁定离场）且链单位内容命中槽环判据＝环成员 → 表值裁
+        // initial；可达成员的非成员键（传递桥——「detected via var
+        // references」簇与 var-reference-unit-cycles 桥键）→ 除名
+        //（guaranteed-invalid，消费端 var() 替换失败传播）；链外消费者声明
+        // 原样保留（gCS 读面据裁后表替换/落 fallback）。槽后果：font-size
+        // 裁除（IACVT 继承回退）；line-height 槽 k258（4.52）已裁。环判据
+        // 按槽分域：font-size 槽 em/ex/ch＋lh/rlh（lh→line-height→font-size
+        // 依赖链）＋根元素 rem（根基自引）；line-height 槽 lh/rlh（em/ex 与
+        // line-height 无依赖边非环）。
+        // FIXME(k287+): attr 主值产环单位＋fallback 引用环单位注册属性的
+        // 合取形按 raw 种子误连边（k285 同域挂账，语料无此形）。
         // <https://drafts.css-houdini.org/css-properties-values-api-1/#dependency-cycles-via-relative-units>
-        if resolved_cascaded
-            .get("font-size")
-            .is_some_and(|fs| contains_font_relative_unit(&fs.to_ascii_lowercase()))
         {
-            let cycle = self.registered_properties.iter().any(|(k, reg)| {
-                reg.syntax.as_deref() == Some("<length>")
-                    && self
-                        .custom_properties
-                        .get(k)
-                        .is_some_and(|v| contains_font_relative_unit(&v.to_ascii_lowercase()))
-                    && font_slot_references_var(cascaded, k)
+            let at_root = parent_style.is_none();
+            let fs_slot_cycle_unit = resolved_cascaded.get("font-size").is_some_and(|fs| {
+                let lo = fs.to_ascii_lowercase();
+                contains_font_relative_unit(&lo)
+                    || computed::contains_lh_rlh_unit(&lo)
+                    || (at_root && contains_rem_unit(&lo))
             });
-            if cycle {
-                resolved_cascaded.remove("font-size");
+            // line-height 槽 k258 裁除后键缺席——raw var 形时按表重算代入
+            // 产物判门（4.5 同式 resolve_env_and_var）。
+            let lh_slot_substituted = resolved_cascaded.get("line-height").cloned().unwrap_or_else(|| {
+                cascaded
+                    .get("line-height")
+                    .map(|raw| computed::resolve_env_and_var(raw, &self.custom_properties))
+                    .unwrap_or_default()
+            });
+            let lh_slot_cycle_unit = computed::contains_lh_rlh_unit(&lh_slot_substituted.to_ascii_lowercase());
+            let mut members: Vec<String> = Vec::new();
+            let mut bridges: Vec<String> = Vec::new();
+            let mut fs_cycle_hit = false;
+            if fs_slot_cycle_unit {
+                let seeds = cascaded
+                    .get("font-size")
+                    .map(|raw| var_reference_names(raw))
+                    .unwrap_or_default();
+                let (m, b) = walk_relative_unit_cycle(
+                    &self.custom_properties,
+                    &self.registered_properties,
+                    &seeds,
+                    |lo: &str| {
+                        contains_font_relative_unit(lo)
+                            || computed::contains_lh_rlh_unit(lo)
+                            || (at_root && contains_rem_unit(lo))
+                    },
+                );
+                fs_cycle_hit = !m.is_empty();
+                members.extend(m);
+                bridges.extend(b);
+            }
+            if lh_slot_cycle_unit {
+                let seeds = cascaded
+                    .get("line-height")
+                    .map(|raw| var_reference_names(raw))
+                    .unwrap_or_default();
+                let (m, b) = walk_relative_unit_cycle(
+                    &self.custom_properties,
+                    &self.registered_properties,
+                    &seeds,
+                    computed::contains_lh_rlh_unit,
+                );
+                members.extend(m);
+                bridges.extend(b);
+            }
+            if !members.is_empty() || !bridges.is_empty() {
+                // 成员优先于桥（同键双域命中——em＋lh 混写形以成员 initial
+                // 裁定胜出）。
+                bridges.retain(|b| !members.iter().any(|m| m == b));
+                let table = std::sync::Arc::make_mut(&mut self.custom_properties);
+                for m in members {
+                    match self.registered_properties.get(&m).and_then(|r| r.initial_value.clone()) {
+                        Some(iv) => {
+                            table.insert(m, iv);
+                        }
+                        None => {
+                            table.remove(&m);
+                        }
+                    }
+                }
+                for b in bridges {
+                    table.remove(&b);
+                }
+                if fs_cycle_hit {
+                    resolved_cascaded.remove("font-size");
+                }
             }
         }
 
@@ -5705,7 +5796,13 @@ fn resolve_var_in_cascaded(
             if k.starts_with("--") {
                 (k.clone(), v.clone())
             } else {
-                (k.clone(), computed::resolve_env_and_var(v, custom_properties))
+                // k287：var() 代入产物 env() 残留再裁（css-env-1——自定义属
+                // 性值内嵌 env(test, 0px) 经 var() 引入消费属性；首遍 env 先
+                // 行只裁原文形，产物残留 env( 恒留 → 消费属性解析失败
+                // IACVT）。无 env( 残留时二次扫描零替换原样返回（contains
+                // 预门零代价）。
+                let after = computed::resolve_env_and_var(v, custom_properties);
+                (k.clone(), computed::resolve_env(&after).unwrap_or(after))
             }
         })
         .collect()
@@ -6406,8 +6503,11 @@ fn typed_length_px(text: &str, font_px: f64) -> Option<String> {
 /// 胜者：Px 直取；em/% 相对**父 font-size**（font-size 自身 em/% 语义＝父基，
 /// resolve_computed_style_with_container font-size 臂同式）；rem 根基；他单位
 /// 走 resolve_length 父基；var/函数形未解（4.5 在后）回落根 font——窄域记档
-/// FIXME(k153+): font-size: var(...) 等未解形。mixin 参数绑定（k153 zwmt 站）
-/// 与 registered custom property typed 求值（k248 站）共消费。
+/// FIXME(k153+): font-size: var(...) 等未解形。k287：声明缺省＝继承父计算
+/// font（css-fonts-4 §font-size inherited 语义——嵌套深度根 font 回落＝错
+/// 基；registered <length> 声明元素 em/lh 绝对化非环域按父 font）。mixin
+/// 参数绑定（k153 zwmt 站）与 registered custom property typed 求值（k248
+/// 站）共消费。
 fn own_font_size_px(
     cascaded: &HashMap<String, String>,
     parent_style: Option<&ComputedStyle>,
@@ -6420,27 +6520,28 @@ fn own_font_size_px(
             _ => computed::ROOT_FONT_SIZE,
         })
         .unwrap_or(computed::ROOT_FONT_SIZE);
-    cascaded
-        .get("font-size")
-        .and_then(|raw| {
-            let raw = raw.trim();
-            if raw.is_empty() || raw.to_ascii_lowercase().contains("var(") {
-                return None;
-            }
-            match zero_css_parser::values::parse_length(raw)? {
-                zero_css_parser::values::LengthValue::Px(v) => Some(v),
-                zero_css_parser::values::LengthValue::Em(v) => Some(v * parent_font_px),
-                zero_css_parser::values::LengthValue::Percentage(v) => Some(v / 100.0 * parent_font_px),
-                zero_css_parser::values::LengthValue::Rem(v) => Some(v * computed::ROOT_FONT_SIZE),
-                other => Some(computed::resolve_length(
-                    &other,
-                    parent_font_px,
-                    viewport_width,
-                    viewport_height,
-                )),
-            }
-        })
-        .unwrap_or(computed::ROOT_FONT_SIZE)
+    let resolved = cascaded.get("font-size").and_then(|raw| {
+        let raw = raw.trim();
+        if raw.is_empty() || raw.to_ascii_lowercase().contains("var(") {
+            return None;
+        }
+        match zero_css_parser::values::parse_length(raw)? {
+            zero_css_parser::values::LengthValue::Px(v) => Some(v),
+            zero_css_parser::values::LengthValue::Em(v) => Some(v * parent_font_px),
+            zero_css_parser::values::LengthValue::Percentage(v) => Some(v / 100.0 * parent_font_px),
+            zero_css_parser::values::LengthValue::Rem(v) => Some(v * computed::ROOT_FONT_SIZE),
+            other => Some(computed::resolve_length(
+                &other,
+                parent_font_px,
+                viewport_width,
+                viewport_height,
+            )),
+        }
+    });
+    match cascaded.get("font-size") {
+        Some(_) => resolved.unwrap_or(computed::ROOT_FONT_SIZE),
+        None => parent_font_px,
+    }
 }
 
 /// k248：registered custom property typed `<length>` 求值（css-properties-
@@ -6541,9 +6642,15 @@ fn typed_registered_numeric_value(text: &str, syntax: &str, basis_font_px: f64) 
 /// 命中；`2rem` 的 em 前邻 `r` 非数字不命中——rem 非环单位），数段起点前须
 /// 非字母数字（整 ident 不命中），单位后须非 ident 续字。入参须已小写化。
 fn contains_font_relative_unit(value_lower: &str) -> bool {
-    const UNITS: [&str; 5] = ["em", "ex", "cap", "ch", "ic"];
+    contains_word_boundary_units(value_lower, &["em", "ex", "cap", "ch", "ic"])
+}
+
+/// k287：词边界单位扫描共用核（contains_font_relative_unit 与 rem 门同式
+/// 去重）。单位前须紧邻数字/小数点（数段起点前须非字母数字——整 ident 不
+/// 命中），单位后须非 ident 续字。入参须已小写化。
+fn contains_word_boundary_units(value_lower: &str, units: &[&str]) -> bool {
     let bytes = value_lower.as_bytes();
-    for unit in UNITS {
+    for unit in units {
         let mut from = 0usize;
         while let Some(rel) = value_lower[from..].find(unit) {
             let start = from + rel;
@@ -6565,6 +6672,12 @@ fn contains_font_relative_unit(value_lower: &str) -> bool {
         }
     }
     false
+}
+
+/// k287：值文本是否含词边界 rem 单位（根元素 font-size 槽环门——rem 根基
+/// 独立于非根 font-size 槽，仅根元素自引成环，§2.7.1）。入参须已小写化。
+fn contains_rem_unit(value_lower: &str) -> bool {
+    contains_word_boundary_units(value_lower, &["rem"])
 }
 
 /// k263：本元素 font-* 槽（`font` 简写与 `font-` 前缀属性）级联声明是否
@@ -6595,6 +6708,151 @@ fn font_slot_references_var(cascaded: &HashMap<String, String>, name: &str) -> b
         }
     }
     false
+}
+
+/// k287：line-height 槽级联声明 var() 引用探测（font_slot_references_var
+/// 对应物——lh/rlh 环域消费半边，k287 typed 站分路域）。名边界核对同域
+///（`--x` ≠ `--x2` 前缀撞名）。FIXME: `var( --x )` 空格形与转义名不识别
+///（font_slot_references_var 同域）。
+fn line_height_slot_references_var(cascaded: &HashMap<String, String>, name: &str) -> bool {
+    let needle = format!("var({name}");
+    let Some(v) = cascaded.get("line-height") else {
+        return false;
+    };
+    let mut from = 0usize;
+    while let Some(rel) = v[from..].find(&needle) {
+        let after = from + rel + needle.len();
+        let rest = &v[after..];
+        if rest.is_empty()
+            || rest.starts_with(')')
+            || rest.starts_with(',')
+            || rest.starts_with(|c: char| c.is_whitespace())
+        {
+            return true;
+        }
+        from = after;
+    }
+    false
+}
+
+/// k287：值文本 var() 实参名提取（k287 环站种子/链展开——紧凑 `var(--name`
+/// 形；词边界核对：名后须达值尾或非 ident 续字，fallback 形同名命中）。
+/// 种子用途属保守超集：未消费 fallback 名多提不误裁（环站门在槽代入终形）。
+/// FIXME: `var( --x )` 空格形不识别（font_slot_references_var 同域）。
+fn var_reference_names(text: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut from = 0usize;
+    while let Some(rel) = text[from..].find("var(--") {
+        let after = from + rel + 6;
+        let rest = &text[after..];
+        let end = rest
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+            .unwrap_or(rest.len());
+        if end > 0 {
+            names.push(format!("--{}", &rest[..end]));
+        }
+        from = after;
+    }
+    names
+}
+
+/// k287：var() 调用剥除（链单位内容传播——fallback 未消费形不参与单位判
+/// 定：`var(--x, 3em)` 剥除后 fallback 单位不入判）。括号配对深度扫描；
+/// 未配对残形剥至值尾（保守——单位内容不增判）。
+fn strip_var_calls(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut idx = 0usize;
+    while let Some(rel) = text[idx..].find("var(") {
+        let start = idx + rel;
+        out.push_str(&text[idx..start]);
+        let open = start + 3;
+        let mut depth = 1usize;
+        let mut end = open + 1;
+        while end < text.len() && depth > 0 {
+            match text.as_bytes()[end] {
+                b'(' => depth += 1,
+                b')' => depth -= 1,
+                _ => {}
+            }
+            end += 1;
+        }
+        idx = end;
+    }
+    out.push_str(&text[idx..]);
+    out
+}
+
+/// k287：§2.7.1 传递环链走查——从槽 var() 引用种子沿 raw 表引用关系 BFS
+///（visited 环安全；深度 64 键顶——病态深链保守放弃，超出键不展开），
+/// 逆序自底向上传播两位：单位内容位（var() 剥除后本键单位＋子键传播位）
+/// 与成员亲和位（自身成员或后代达成员）。返回 (members, bridges)：
+/// 成员＝注册 `<length>`＋plain 形（无 calc——k263 typed 站已父基裁定离场）
+/// ＋单位内容命中槽环判据；桥＝可达成员的非成员键（值依赖被裁成员 →
+/// guaranteed-invalid）。两表均 discovery 序。
+fn walk_relative_unit_cycle(
+    table: &HashMap<String, String>,
+    registered: &HashMap<String, RegisteredProperty>,
+    seeds: &[String],
+    unit_pred: impl Fn(&str) -> bool,
+) -> (Vec<String>, Vec<String>) {
+    const MAX_CHAIN_KEYS: usize = 64;
+    let mut discovery: Vec<String> = Vec::new();
+    let mut children: HashMap<String, Vec<String>> = HashMap::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut queue: std::collections::VecDeque<String> = seeds.iter().cloned().collect();
+    while let Some(name) = queue.pop_front() {
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        if discovery.len() >= MAX_CHAIN_KEYS {
+            break;
+        }
+        let Some(raw) = table.get(&name) else {
+            continue;
+        };
+        discovery.push(name.clone());
+        let kids: Vec<String> = var_reference_names(raw)
+            .into_iter()
+            .filter(|r| table.contains_key(r))
+            .collect();
+        for r in &kids {
+            queue.push_back(r.clone());
+        }
+        children.insert(name, kids);
+    }
+    let mut unit_content: HashMap<String, bool> = HashMap::new();
+    for name in discovery.iter().rev() {
+        let raw = &table[name];
+        let own = unit_pred(&strip_var_calls(&raw.to_ascii_lowercase()));
+        let thru = children[name]
+            .iter()
+            .any(|c| unit_content.get(c).copied().unwrap_or(false));
+        unit_content.insert(name.clone(), own || thru);
+    }
+    let members: Vec<String> = discovery
+        .iter()
+        .filter(|n| {
+            matches!(registered.get(*n), Some(reg) if reg.syntax.as_deref() == Some("<length>"))
+                && !table[*n].to_ascii_lowercase().contains("calc(")
+                && unit_content.get(*n).copied().unwrap_or(false)
+        })
+        .cloned()
+        .collect();
+    let member_set: std::collections::HashSet<&String> = members.iter().collect();
+    let mut reach_member: HashMap<String, bool> = HashMap::new();
+    for name in discovery.iter().rev() {
+        let r = member_set.contains(name)
+            || children[name]
+                .iter()
+                .any(|c| reach_member.get(c).copied().unwrap_or(false));
+        reach_member.insert(name.clone(), r);
+    }
+    let bridges: Vec<String> = discovery
+        .iter()
+        .filter(|n| !member_set.contains(*n) && reach_member.get(*n).copied().unwrap_or(false))
+        .cloned()
+        .collect();
+    (members, bridges)
 }
 
 /// 值文本是否含 ident 边界的 `inherit(` 调用（写门/替换站快门——大小写不
@@ -7219,6 +7477,12 @@ static K285_JSREG_BRIDGE_FACE: [u8; 25] = *b"ZW-K285-JSREG-BRIDGE-FACE";
 #[used]
 #[allow(dead_code)]
 static K286_TYPED_IACVT_SIDETAB_FACE: [u8; 32] = *b"ZW-K286-TYPED-IACVT-SIDETAB-FACE";
+
+/// k287 face 指纹（bin 字节锚——`#[used]` 防 release DCE；电池链 gen 门
+/// grep 消费）。
+#[used]
+#[allow(dead_code)]
+static K287_UNIT_CYCLE_FULL_FACE: [u8; 30] = *b"ZW-K287-UNIT-CYCLE-FULL-FACE00";
 
 /// k285：engine 注册真值单向推送镜像（`CSS.registerProperty` 成功后调用；
 /// 同名覆盖＝spec 后注册胜出）。`syntax` 为归一描述符内容（engine 侧注册

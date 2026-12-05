@@ -124,8 +124,9 @@ fn p4_authored_fallback_lh_kept() {
 }
 
 /// p5：非 line-height 消费方不受环站影响——height: var(--lhp)（--lhp: 2lh）
-/// 正常解析（§2.7.1 边只对 line-height）。typed ③b 保 raw 后走度量近似
-/// 臂（11px×1.164×2 ≈ 25.608——泛型 Lh 近似 FIXME 域，容差 0.05）。
+/// 正常解析（§2.7.1 边只对 line-height/font-size 槽）。k287 裁定取代：非环
+/// 域 typed 声明元素绝对化（2×11×1.2＝26.4，css-values-4 UA 惯例 1lh≈1.2em
+/// 近似基——旧观测 25.608 为消费端 1.164 基残形）。
 #[test]
 fn p5_non_line_height_consumer_resolves() {
     let t = compute_style_for(
@@ -137,8 +138,8 @@ fn p5_non_line_height_consumer_resolves() {
         ],
     );
     assert!(
-        matches!(t.height, LengthValue::Px(v) if (v - 25.608).abs() < 0.05),
-        "非 line-height 消费方无环边 → 正常解析（typed skip 不改观测），got {:?}",
+        matches!(t.height, LengthValue::Px(v) if (v - 26.4).abs() < 0.05),
+        "非 line-height 消费方无环边 → typed 绝对化 26.4，got {:?}",
         t.height
     );
 }

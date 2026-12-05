@@ -83,28 +83,32 @@ fn k248_substitution_residue_stays_raw() {
     assert_eq!(computed_custom(html, css, "#t", "--x").as_deref(), Some("var(--y)"));
 }
 
-/// k248-s5：em 环守卫——font-size 胜者 var() 形（font-property-unit-cycles
-/// 「uses parent em」消费端语义本站不可复现）→ 含 em 值原样保留 raw。
+/// k248-s5（k287 裁定取代）：slot calc 形引用 em 注册属性（font-size:
+/// calc(var(--x) * 2)）＝font-size 依赖 --x、--x 含 em 依赖 font-size →
+/// §2.7.1 环成员 → 表值裁 initial（k287 环站走查；旧契约「保 raw」按
+/// unit-cycles normative 环判据取代）。
 #[test]
-fn k248_em_cycle_font_size_var_stays_raw() {
+fn k248_em_slot_calc_ref_cycle_stamped_initial() {
     let css = r#"
         @property --x { syntax: "<length>"; inherits: true; initial-value: 0px; }
         #t { --x: 1em; font-size: calc(var(--x) * 2); }
     "#;
     let html = r#"<html><head></head><body><div id="t"></div></body></html>"#;
-    assert_eq!(computed_custom(html, css, "#t", "--x").as_deref(), Some("1em"));
+    assert_eq!(computed_custom(html, css, "#t", "--x").as_deref(), Some("0px"));
 }
 
-/// k248-s6：字体度量单位（ch/ex/cap/ic——resolve_length 默认度量产 0，
-/// 消费端 font-metrics 语义）→ 原样保留 raw。
+/// k248-s6（k287 裁定取代）：字体度量单位 ch/ex——font-size 槽已解（字面
+/// 20px）非环域 → typed 声明元素绝对化（1ch＝'0' advance 1.0×、1ex＝
+/// 0.8×Ahem 口径——k287 单位分路；旧契约「resolve_length 度量产 0 保 raw」
+/// 随槽臂/typed 基收口取代）。
 #[test]
-fn k248_font_metric_units_stay_raw() {
+fn k248_font_metric_units_absolutized() {
     let css = r#"
         @property --a { syntax: "<length>"; inherits: true; initial-value: 0px; }
         @property --b { syntax: "<length>"; inherits: true; initial-value: 0px; }
         #t { font-size: 20px; --a: 1ch; --b: 1ex; }
     "#;
     let html = r#"<html><head></head><body><div id="t"></div></body></html>"#;
-    assert_eq!(computed_custom(html, css, "#t", "--a").as_deref(), Some("1ch"));
-    assert_eq!(computed_custom(html, css, "#t", "--b").as_deref(), Some("1ex"));
+    assert_eq!(computed_custom(html, css, "#t", "--a").as_deref(), Some("20px"));
+    assert_eq!(computed_custom(html, css, "#t", "--b").as_deref(), Some("16px"));
 }

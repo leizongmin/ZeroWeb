@@ -88,6 +88,9 @@ mod k276_varargs_pins;
 mod k277_svg_presentation_pins;
 /// k285：§2.7.1 相对单位环真值臂＋JS registerProperty 注册镜像桥钉测。
 mod k285_js_registry_bridge_pins;
+/// k287：§2.7.1 相对单位环全判据钉——声明元素绝对化（em/ex/rem/lh）＋
+/// 传递环成员裁 initial＋未注册桥键除名＋font-size 槽 ch 父基＋env 产物再裁。
+mod k287_unit_cycle_pins;
 /// k135：伪元素存储槽 background 判据扩面（CSS Shadow Parts §3.2.2）。
 mod kc5r135_slot_gate;
 /// k136：异种伪元素槽表＋first-line/first-letter part 通道 plumbing。

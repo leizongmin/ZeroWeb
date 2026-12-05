@@ -258,10 +258,11 @@ fn k263_typed_literal_passthrough() {
 }
 
 #[test]
-fn k263_unit_cycles_plain_forms_untouched() {
-    // unit-cycles normative 页保护钉：plain 维量形（2em）与 lh 形（2lh）不入
-    // calc 环臂——表保 raw（「may not be referenced」unset 判例与 k258 lh
-    // 环信号域不扰）。
+fn k263_unit_cycles_plain_forms_k287_superseded() {
+    // k287 裁定取代（旧契约「plain 形不入环臂保 raw」）：--u 2em 被
+    // font-size var() 引用＝环成员 → 表值裁 initial 0px；--v 2lh 无槽引用
+    // ＝非环域 → typed 声明元素绝对化（font-size 胜者 var(--u) var 形窄解
+    // 基＝根 16 → 2×16×1.2＝38.4；环裁定后元素终 font 同 16 一致）。
     let (mut doc, _html, _body, _div, p) = make_test_dom();
     doc.set_attribute(p, "id", "actual");
     let css = "@property --u { syntax: \"<length>\"; inherits: false; initial-value: 0px; }
@@ -269,8 +270,8 @@ fn k263_unit_cycles_plain_forms_untouched() {
         #actual { font-size: 10px; --u: 2em; --v: 2lh; font-size: var(--u); }";
     let mut sys = StyleSystem::new();
     sys.compute_styles(&doc, &[CssParser::parse_stylesheet(css)]);
-    assert_eq!(sys.custom_properties.get("--u").map(String::as_str), Some("2em"));
-    assert_eq!(sys.custom_properties.get("--v").map(String::as_str), Some("2lh"));
+    assert_eq!(sys.custom_properties.get("--u").map(String::as_str), Some("0px"));
+    assert_eq!(sys.custom_properties.get("--v").map(String::as_str), Some("38.4px"));
 }
 
 #[test]

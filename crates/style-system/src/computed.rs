@@ -1097,8 +1097,11 @@ pub fn resolve_computed_style_with_container(
         LengthValue::Ex(v) if root_font_units_enabled => {
             v * font_size_context * font_context.parent.map_or(0.8, |metrics| metrics.ex_height)
         }
+        // k287：ch 基＝父 font×'0' advance，无度量 ctx 缺省 1.0×（Ahem '0'
+        // advance 口径——与 resolve_length 泛型 Ch 臂 map_or(1.0) 同源；槽臂
+        // 0.5 分裂＝unit-cycles font-size/margin ch 迭代判例分裂根因）。
         LengthValue::Ch(v) if root_font_units_enabled => {
-            v * font_size_context * font_context.parent.map_or(0.5, |metrics| metrics.ch_width)
+            v * font_size_context * font_context.parent.map_or(1.0, |metrics| metrics.ch_width)
         }
         LengthValue::Rex(v) if root_font_units_enabled => {
             v * font_context.root_x_height.unwrap_or(ROOT_FONT_SIZE * 0.8)
