@@ -8320,7 +8320,7 @@
       });
     };
     // slice37（NPO cross-global）：子 realm 命名属性链——win → childWinProto → childNPO
-    // → EventTarget.prototype（共享主 realm）→ Object.prototype（cross-global-npo.html
+    // → EventTarget.prototype → Object.prototype（cross-global-npo.html
     // 五层 [[Get]]/[[GetOwnProperty]] 走查面）。childNPO live 查询 child doc（spec
     // named objects 每读求值；子 realm 不维护 slice36 注册表——主注册表只服务主
     // window，子 doc 静态面足够目标用例）。id 面 getElementById；name 面 embed/form/
@@ -8328,9 +8328,45 @@
     // contentWindow。隐名判定复用 _zwMakeNPO 可见性面（EventTarget.prototype.constructor
     // own 遮 "constructor"——子 window 同主 window 口径）。
     // 引擎分叉（接线处申报）：QuickJS 不接子 realm NPO 链（同理保基线子窗口链）。
+    // 刀197f（wptfyi-dom window-named-properties-object 6F 收口）：per-win 内建
+    // 原型新鲜化——spec 每 realm 独立 intrinsic 原型（HTML iframe contentWindow
+    // 每帧新 realm）。此前 baseProto 共享主 EventTarget.prototype：同页多 iframe
+    // 对 w.Object.prototype / w.EventTarget.prototype 的影子写互相毒化（
+    // GetOwnProperty-visibility 案写 Object.prototype.a 后 [[Get]] 案同名 named
+    // prop 被遮断→6F；真引擎每帧新 realm 无此串扰，两案判据互斥只有独立
+    // intrinsic 才同时成立）。cloneOP 沿主 Object.prototype 继承内建（hasOwnProperty
+    // 等跨域共享、own 面恒空→影子写落 clone own 不触主链）；cloneETp own 面
+    // 逐描述符拷贝主 EventTarget.prototype（addEventListener/dispatchEvent 等方法
+    // 引用同一主函数——wp 原型链走查与 w.EventTarget.prototype 读恒等）。
+    // w.Object/w.EventTarget 以 main-ctor Proxy 包装：prototype 槽换 clone、其余
+    // （静态方法/call/construct）透传主构造器——静态面与 instanceof 主原型链零
+    // 漂移。w.TypeError 等其余 intrinsic 不克隆（assert_throws_js(w.TypeError)
+    // instanceof 面吃主 TypeError 一致性）。
     if (globalThis.__zwNPO && globalThis.__zwNPO.wired) {
     try {
       var _zwChildDoc37 = doc;
+      var _zwCloneOP37 = Object.create(null);
+      var _zwCloneETp37 = Object.create(_zwCloneOP37);
+      (function () {
+        // cloneOP own 面逐键拷贝主 Object.prototype（内建 hasOwnProperty/
+        // isPrototypeOf/toString/__proto__ accessor 等——可见性走查的 shadow 面
+        // 与 wp 链上方法读同形）；proto 恒 null：wp 链恰为 win → childWinProto
+        // → NPO → cloneETp → cloneOP → null 五跳（cross-global-npo.html 走查
+        // 期望值恰五层，第 6 跳 shift() undefined 即崩——若 cloneOP 续主链会
+        // 多出 hop6 mainOP 触发）。拷贝后主 Object.prototype 自身不进 wp 链。
+        var _opOwn37 = Reflect.ownKeys(globalThis.Object.prototype);
+        for (var _opI37 = 0; _opI37 < _opOwn37.length; _opI37++) {
+          var _opD37 = null;
+          try { _opD37 = Object.getOwnPropertyDescriptor(globalThis.Object.prototype, _opOwn37[_opI37]); } catch (_e37od) { _opD37 = null; }
+          if (_opD37) { try { Object.defineProperty(_zwCloneOP37, _opOwn37[_opI37], _opD37); } catch (_e37op) {} }
+        }
+        var _etOwn37 = Reflect.ownKeys(globalThis.EventTarget.prototype);
+        for (var _etI37 = 0; _etI37 < _etOwn37.length; _etI37++) {
+          var _etD37 = null;
+          try { _etD37 = Object.getOwnPropertyDescriptor(globalThis.EventTarget.prototype, _etOwn37[_etI37]); } catch (_e37cd) { _etD37 = null; }
+          if (_etD37) { try { Object.defineProperty(_zwCloneETp37, _etOwn37[_etI37], _etD37); } catch (_e37cp) {} }
+        }
+      })();
       var _zwChildLookup37 = function (P) {
         if (typeof P !== 'string' || !P) return null;
         try {
@@ -8377,7 +8413,7 @@
         } catch (_e37ci) {}
         return null;
       };
-      var _zwChildNPO37 = _zwMakeNPO(globalThis.EventTarget.prototype, _zwChildLookup37, 'WindowProperties');
+      var _zwChildNPO37 = _zwMakeNPO(_zwCloneETp37, _zwChildLookup37, 'WindowProperties');
       var _zwChildWinProto37 = Object.create(_zwChildNPO37);
       Object.defineProperty(_zwChildWinProto37, 'constructor',
         { value: Object, writable: true, enumerable: false, configurable: true });
@@ -8390,6 +8426,56 @@
       var _zwWinCtor399 = function Window() {};
       _zwWinCtor399.prototype = _zwChildWinProto37;
       win.Window = _zwWinCtor399;
+      // k197f：child win 内建构造器 per-win clone——fresh 函数持 clone .prototype
+      //（own 槽 value 换克隆，invariant 安全），call/construct 透传主构造器
+      //（new w.Object() 经 GetPrototypeFromConstructor(newTarget) 得 clone 原型——
+      // 产物 instanceof w.EventTarget 成立、跨 realm 不 instanceof 主 ctor 同
+      // spec）；静态读 target-miss 转发主构造器。**不做** main-ctor get-trap
+      // Proxy：函数 .prototype 是 target 不可配置 own，get trap 返 clone 触 V8
+      // get 不变量（'get' on proxy: property 'prototype' is a read-only and
+      // non-configurable data property on the proxy target——实测）。
+      var _zwCtorClone37 = function (mainCtor37, name37, len37, cloneProto37) {
+        var holder37 = { p: null };
+        var _zwCtorF37 = function () {
+          var nt37 = typeof new.target === 'function' ? new.target : null;
+          if (nt37 === null) return Reflect.apply(mainCtor37, undefined, arguments);
+          var out37 = null;
+          if (nt37 === _zwCtorF37 || nt37 === holder37.p) {
+            try {
+              out37 = Reflect.construct(mainCtor37, arguments, holder37.p);
+            } catch (_e37cf) {
+              // 主构造器拒外来 newTarget（shim EventTarget 严格自检 new.target
+              // 恒等——Event-dispatch-throwing-multiple-globals 的
+              // `new w2.EventTarget()` 实测 Illegal constructor）→ 以主构造器自身
+              // newTarget 构造（产物 proto 面保持主 EventTarget.prototype：主方法
+              // brand 判 proto 恒等，换 clone 面触发 Illegal invocation——实测；
+              // 语料无 `new w.EventTarget()` instanceof 消费面，clone 面语义挂账）。
+              out37 = Reflect.construct(mainCtor37, arguments, mainCtor37);
+            }
+          } else {
+            out37 = Reflect.construct(mainCtor37, arguments, nt37);
+          }
+          // R187 印记复刻：旧 win.Object 绑定构造器给产物印 `_zwRealmWin = win`
+          //（dispatch 错误路由以 `listener._zwRealmWin || __zwRealmOf.get`
+          // 定向 callback 关联 realm 的 window）——克隆覆盖 R187 后印记断链，
+          // EventListener-handleEvent-cross-realm 3F（error 恒 undefined）。
+          try { out37._zwRealmWin = win; } catch (_e37rw) {}
+          return out37;
+        };
+        try { Object.defineProperty(_zwCtorF37, 'name', { value: name37 }); } catch (_e37cn) {}
+        try { Object.defineProperty(_zwCtorF37, 'length', { value: len37 }); } catch (_e37cl) {}
+        Object.defineProperty(_zwCtorF37, 'prototype', { value: cloneProto37 });
+        holder37.p = new Proxy(_zwCtorF37, {
+          get: function (_t37c, k37c) {
+            var v37c = Reflect.get(_t37c, k37c);
+            if (v37c !== undefined) return v37c;
+            return Reflect.get(mainCtor37, k37c);
+          },
+        });
+        return holder37.p;
+      };
+      try { win.Object = _zwCtorClone37(globalThis.Object, 'Object', 1, _zwCloneOP37); } catch (_e37ob) {}
+      try { win.EventTarget = _zwCtorClone37(globalThis.EventTarget, 'EventTarget', 0, _zwCloneETp37); } catch (_e37eb) {}
     } catch (_e37cw2) {}
     }
     // 刀174（wptfyi-dom）：frame win 入 k174 window 品牌集合——win [Global] 成员
