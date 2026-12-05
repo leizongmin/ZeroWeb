@@ -23,6 +23,15 @@ use crate::{NodeIdMap, NodeIdSet};
 use zero_style_system::WritingModeValue;
 use zero_style_system::property::types::ColumnSpanComputedValue;
 
+/// k299 face 指纹（bin 字节锚——`#[used]` 防 release DCE；电池链 gen 门 grep 消费）。
+/// css-values-5 §8 calc-size() 四修：①auto/intrinsic basis 口径跟 box-sizing；
+/// ②声明宽恢复臂（sync_inline_block_positions_from_ifc unconstrained 门补
+/// calc-size 槽判据）；③容器收缩贡献臂按槽形分信（intrinsic_sizing）；
+/// ④min-content 块级子递归恒计自身定尺宽。
+#[used]
+#[allow(dead_code)]
+static K299_CALCSIZE_WBS_FACE: [u8; 26] = *b"ZW-K299-CALCSIZE-WBS-FACE0";
+
 /// slice13：inline 盒 content area **dormant 常数上报臂**开关（默认开，"0" 关断）。
 /// 门控范围（slice13 返修起）：仅 dormant 常数臂（`inline_reported_rect` 记录 +
 /// 锚定值只记录不上树）；R4383 provider 臂（count==1 锚定入树）是既有行为，
@@ -1595,7 +1604,16 @@ fn sync_inline_block_positions_from_ifc(
         // 传递（R4149-R4151 域）；②带 min/max-width 约束的元素——恢复声明宽会打掉钳制
         //（inline-replaced-height-010/011、max/min-width-applies-to-012 实证回归）。
         let unconstrained = styles.get(&child_id).is_some_and(|s| {
-            matches!(s.min_width, LengthValue::Auto) && matches!(s.max_width, LengthValue::Px(v) if v.is_infinite())
+            matches!(s.min_width, LengthValue::Auto)
+                && matches!(s.max_width, LengthValue::Px(v) if v.is_infinite())
+                // k299（css-values-5 §8 calc-size）：min/max-width 槽承载 calc-size 时
+                // 约束由布局期槽解析落账（used 值已含钳制），而 `style.min/max_width`
+                // 保持计算初值（Auto / Px(INFINITY)）——上方两判据看不见该约束，放行
+                // 声明宽恢复会打掉钳制（calc-size-width-box-sizing case12：
+                // width:200px + max-width 槽 taffy 已钳 26 被恢复成 212 实证）。
+                && !s.calc_size_slots.as_ref().is_some_and(|sl| {
+                    sl.min_width.is_some() || sl.max_width.is_some()
+                })
         });
         if !child.is_replaced
             && unconstrained

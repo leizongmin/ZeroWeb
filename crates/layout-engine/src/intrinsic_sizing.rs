@@ -866,6 +866,67 @@ fn box_content_max_width_inner(
                 // shrink。仅 display:Inline：inline-block/flex/grid 有自身盒模型，outer_w 真实有效
                 //（height-computed-001 等），不走此路。default-off 待全量 A/B 验证 net≥0。
                 inline_sum += box_content_max_width(child, doc, styles).max(0.0);
+            } else if child.node_id.and_then(|cid| styles.get(&cid)).is_some_and(|s| {
+                matches!(
+                    s.display,
+                    DisplayValue::InlineBlock
+                        | DisplayValue::InlineFlex
+                        | DisplayValue::InlineGrid
+                        | DisplayValue::InlineTable
+                )
+            }) && child
+                .node_id
+                .and_then(|cid| styles.get(&cid))
+                .and_then(|s| s.calc_size_slots.as_ref())
+                .is_some_and(|sl| sl.width.is_some() || sl.min_width.is_some() || sl.max_width.is_some())
+            {
+                // k299（css-values-5 §8 calc-size）：width 族承载槽的 inline-block 族
+                // 子——used 宽已由布局期槽解析落账（engine/calc_size basis pass 写
+                // taffy size/max_size），laid outer 宽即终值贡献；递归内在测量会无视
+                // 槽解析值打回内容近似（box-sizing 页 container 22/215 vs 期望 29/41
+                // 实证：case12 target declared 200 经 max 槽钳 26，递归测 19）。
+                // ①width 槽：taffy 定尺；②max-width 槽＋declared definite 宽：taffy
+                // = min(declared, max) 同为终值——两者 outer_w 可信。
+                // ③min-width-only／max 槽＋width auto：auto 拉伸未定尺——保留递归测
+                // 量，按槽钳贡献（css-sizing-3 §5.2 contribution clamp；basis 语境
+                // fail-closed None＝不钳），min 下限在前、max 上限在后。
+                let cs = child.node_id.and_then(|cid| styles.get(&cid));
+                let slots = cs.and_then(|c| c.calc_size_slots.as_ref());
+                let child_frame = child.padding_left + child.padding_right + child.border_left + child.border_right;
+                let trusted = slots.is_some_and(|sl| {
+                    sl.width.is_some()
+                        || (sl.max_width.is_some()
+                            && cs.and_then(|c| resolve_intrinsic_real_length(&c.width, c)).is_some())
+                });
+                let w = if trusted {
+                    // outer_w 已含 ml+mr（循环头 child.width + ml + mr）。
+                    outer_w
+                } else {
+                    let mut bb = box_content_max_width(child, doc, styles);
+                    let (fs, _) = crate::inline::resolve_font_metrics(cs);
+                    let s = cs.expect("臂门已证 styles.get 命中");
+                    if let Some(min_px) = slots.and_then(|sl| sl.min_width.as_deref()).and_then(|raw| {
+                        crate::engine::calc_size::resolve_slot_px_for_shrink(child, doc, styles, s, raw, f64::from(fs))
+                    }) {
+                        bb = bb.max(min_px + child_frame);
+                    }
+                    if let Some(max_px) = slots.and_then(|sl| sl.max_width.as_deref()).and_then(|raw| {
+                        crate::engine::calc_size::resolve_slot_px_for_shrink(child, doc, styles, s, raw, f64::from(fs))
+                    }) {
+                        bb = bb.min(max_px + child_frame);
+                    }
+                    (bb + ml + mr).max(0.0)
+                };
+                let w = w.max(0.0);
+                if mixed_walk_on {
+                    // br 分段同款入账（与下方两臂一致：walk 在 inline-block 族停止贡
+                    // 献 0，原子宽归段回调消费，全局不入 inline_sum 防双段求和）。
+                    if let Some(cid) = child.node_id {
+                        ib_atom_seg.insert(cid, w);
+                    }
+                } else {
+                    inline_sum += w;
+                }
             } else if mixed_walk_on
                 && std::env::var("ZW_IB_DESTRETCH").as_deref() != Ok("0")
                 && child.node_id.and_then(|cid| styles.get(&cid)).is_some_and(|s| {
@@ -2017,8 +2078,11 @@ fn block_intrinsic_width_ex(
                 // 时换行堆叠，逐 float 独立断点取 max）——max 近似经 fit-content 贡献钳制
                 // 链放大（R5037 clamp min_width 地板 → float 地板）即翻转绿案。definite
                 // width 子由递归自身 own_explicit 口径处理（R4149：min-content 贡献 =
-                // specified 宽）；include_own_width 透传（content-only 语境同口径）。
-                _ if min_mode => block_intrinsic_width_ex(child, doc, styles, true, include_own_width),
+                // specified 宽）；include_own_width 恒传 true——content-only 只排除
+                // **被测盒自身**的 declared width，子是独立盒，其定尺宽即子贡献
+                // （k299 css-values-5 §8：透传 false 使 width:7px 块级子贡献 0，
+                // min-content basis=0 毒化 calc-size(min-content) 解析）。
+                _ if min_mode => block_intrinsic_width_ex(child, doc, styles, true, true),
                 // R5368（css-sizing-3 §5.1）：max 模式 block 子贡献同受自身 max-width cap +
                 // min-width 地板（inline 子路径 R5368 前既有；block 子此前裸测——同案行3/4
                 // float 内子 min-width:160px，float max-content 220 测 180）。
@@ -2026,7 +2090,9 @@ fn block_intrinsic_width_ex(
             })
             .unwrap_or_else(|| {
                 if min_mode {
-                    block_intrinsic_width_ex(child, doc, styles, true, include_own_width)
+                    // k299：同上——子递归恒计自身定尺宽（max 模式经
+                    // box_content_max_width→inner(true) 已含，两模式口径对齐）。
+                    block_intrinsic_width_ex(child, doc, styles, true, true)
                 } else {
                     box_content_max_width(child, doc, styles)
                 }

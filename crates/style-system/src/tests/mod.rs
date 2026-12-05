@@ -116,6 +116,9 @@ mod k293_inherit_computed_pins;
 /// k298：attr() EOF 恢复尾残片剥除全管线钉（css-syntax-3 consume-a-function
 /// EOF 恢复＋css-values-5 §attr-notations；`}`/`;` 残片剥除＋invalid 保持拒）。
 mod k298_attr_eof_tail_pins;
+/// k299：calc-size() width 轴 intrinsic basis 槽布局期解析钉（css-values-5
+/// §calc-size × box-sizing；capture→pass 双臂勘形链）。
+mod k299_calcsize_width_boxsizing_pins;
 /// k135：伪元素存储槽 background 判据扩面（CSS Shadow Parts §3.2.2）。
 mod kc5r135_slot_gate;
 /// k136：异种伪元素槽表＋first-line/first-letter part 通道 plumbing。

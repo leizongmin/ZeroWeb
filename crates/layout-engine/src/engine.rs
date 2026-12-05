@@ -245,7 +245,7 @@ use flex_collapse::apply_flex_collapsed_strut_migration;
 // css-values-5 §8 S2b：calc-size 非 definite 值承载槽布局期解析 pass
 //（intrinsic/stretch/%/auto basis 表＋`size` 词元代换＋数学求值）。impl 块
 // 随 mod 激活，Self::apply_calc_size_basis_resolution 调用。
-mod calc_size;
+pub(crate) mod calc_size;
 /// 刀 k210：替换元素 height:stretch 迁移真值（margin 扣减＋frame 剥离＋min/max
 /// 关键字迁移目标＋indefinite 父高退 auto 自然宽；css-sizing-4 §stretch-fit-sizing）。
 mod replaced_stretch;
@@ -1309,7 +1309,6 @@ impl LayoutEngine {
         //（R715 实证：Length 与 left/right % relative inset 应用，仅 top/bottom % 不应用）。
         // 此 pass 后处理补上 top/bottom % delta（Px + 水平 % 已由 taffy 处理，无 double-count）。
         apply_block_relative_percent_insets(&mut root_box, styles, self.viewport_height);
-
         // CSS §10.3.3：根元素（如 <html>）margin-left/right 均为 auto 且边框盒宽度小于
         // 视口时应水平居中。taffy 对**嵌套** block 正确处理 auto margin 居中，但对**根
         // 节点**不应用（根无父级提供居中上下文，taffy 把根左对齐到 0）。此处补上根居中。

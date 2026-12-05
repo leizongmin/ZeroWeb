@@ -174,14 +174,12 @@ impl LayoutEngine {
                     viewport_width as f64,
                     viewport_height as f64,
                 );
-                let Some(px) = resolved else {
-                    continue;
-                };
+                let Some(px) = resolved else { continue };
                 set(px, field, &mut st);
                 touched = true;
             }
             if touched {
-                let _ = taffy_tree.set_style(tid, st);
+                let _ = taffy_tree.set_style(tid, st.clone());
                 let _ = taffy_tree.mark_dirty(tid);
                 changed = true;
             }
@@ -298,6 +296,8 @@ fn resolve_basis_px(
     vh: f64,
 ) -> Option<f32> {
     let lb = basis.trim();
+    // k299：width 轴 own-dimension 换算的 frame（border+padding 左右和）。
+    let frame_w = b.padding_left + b.padding_right + b.border_left + b.border_right;
     if lb.starts_with("calc-size(") {
         let (inner_basis, inner_sum) = zero_style_system::calc_size_parts(lb)?;
         let inner_px = resolve_basis_px(
@@ -333,36 +333,31 @@ fn resolve_basis_px(
         // ::before 伪元素子贡献（200px 父/100px 子），content-only 变体丢
         // 子贡献测 0 → 52 案 P2F（REDLINE 电池实证），width 槽须旧径。
         "max-content" | "content" if !axis_h => {
-            if is_flex_basis_slot {
-                Some(crate::intrinsic_sizing::box_content_max_width_content_only(
-                    b, doc, styles,
-                ))
-            } else {
-                Some(crate::intrinsic_sizing::block_max_content_width(b, doc, styles))
-            }
+            // k299：basis 关键词 = intrinsic **size**（css-sizing-3 §3，content-based，
+            // 不含自身 specified width）——contribution 口径会把 declared width 当
+            // 测量（box-sizing 页 max-width 案 declared 200→400 应 content 7×2=14
+            // 实证），width/min/max 槽与 flex-basis 槽同走 content-only 族＋
+            // box-sizing 同口径换算（automatic size 语境，box-sizing 页
+            // border-box 19/content-box 7 对照）。
+            Some(basis_w_in_own_dimension(
+                crate::intrinsic_sizing::box_content_max_width_content_only(b, doc, styles),
+                s,
+                frame_w,
+            ))
         }
         "min-content" if !axis_h => {
-            if is_flex_basis_slot {
-                Some(crate::intrinsic_sizing::block_min_content_width_content_only(
-                    b, doc, styles,
-                ))
-            } else {
-                Some(crate::intrinsic_sizing::block_min_content_width(b, doc, styles))
-            }
+            // k299：同上——content-only 基＋box-sizing 同口径。
+            Some(basis_w_in_own_dimension(
+                crate::intrinsic_sizing::block_min_content_width_content_only(b, doc, styles),
+                s,
+                frame_w,
+            ))
         }
         "fit-content" if !axis_h => {
-            let (min_c, max_c) = if is_flex_basis_slot {
-                (
-                    crate::intrinsic_sizing::block_min_content_width_content_only(b, doc, styles),
-                    crate::intrinsic_sizing::box_content_max_width_content_only(b, doc, styles),
-                )
-            } else {
-                (
-                    crate::intrinsic_sizing::block_min_content_width(b, doc, styles),
-                    crate::intrinsic_sizing::block_max_content_width(b, doc, styles),
-                )
-            };
-            Some(max_c.min(min_c.max(cb.max(0.0))))
+            // k299：content-only 基 fit-content 公式＋box-sizing 同口径换算。
+            let min_c = crate::intrinsic_sizing::block_min_content_width_content_only(b, doc, styles);
+            let max_c = crate::intrinsic_sizing::box_content_max_width_content_only(b, doc, styles);
+            Some(basis_w_in_own_dimension(max_c.min(min_c.max(cb.max(0.0))), s, frame_w))
         }
         // H 刀（高度轴 intrinsic 测量机器）：块容器 intrinsic block-size＝
         // 流内块子高和（css-sizing-3 #intrinsic-sizes-_block）；fit-content
@@ -423,7 +418,9 @@ fn resolve_basis_px(
             }
             let min_c = crate::intrinsic_sizing::block_min_content_width(b, doc, styles);
             let max_c = crate::intrinsic_sizing::block_max_content_width(b, doc, styles);
-            Some(max_c.min(min_c.max(cb.max(0.0))))
+            // k299：shrink-to-fit automatic size 与 box-sizing 同口径（box-sizing 页
+            // inline-block auto basis border 19/content 7 实证）。
+            Some(basis_w_in_own_dimension(max_c.min(min_c.max(cb.max(0.0))), s, frame_w))
         }
         _ => {
             if axis_h && !parent_cb_definite && lb.contains('%') {
@@ -544,6 +541,65 @@ fn basis_h_in_own_dimension(content: f32, s: &ComputedStyle, frame: f32) -> f32 
         (content + frame).max(0.0)
     } else {
         content.max(0.0)
+    }
+}
+
+/// k299（css-values-5 §calc-size × css-sizing-3 §5.3 automatic size）：width 轴
+/// basis 与 box-sizing 同口径——contribution 测量为 border-box 口径（含自身
+/// frame），content-box 元素换算 content 口径（−frame 钳 0）；border-box 保持。
+/// box-sizing 页实证：inline-block auto basis content-box 7 / border-box 19
+///（`calc-size(auto, size * 2)` expected 14/38）；height 轴同构
+/// [`basis_h_in_own_dimension`] 已分口径（height 页 15P 对照锚）。插值页
+/// contribution 锚无 frame（±0 恒等不扰）。
+fn basis_w_in_own_dimension(border_box: f32, s: &ComputedStyle, frame: f32) -> f32 {
+    if matches!(s.box_sizing, zero_css_parser::values::BoxSizingValue::BorderBox) {
+        border_box.max(0.0)
+    } else {
+        (border_box - frame).max(0.0)
+    }
+}
+
+/// k299（css-values-5 §calc-size）：承载槽 shrink 期重解析——postprocess
+/// inline-block 收缩目标的 min/max 钳制源。pass 期解析已 set 进 taffy
+/// min/max_size，但 taffy 对交叉轴拉伸无 min 收钳方向，auto 收缩发生在
+/// shrink walk（float_positioning::shrink_inline_blocks_to_content），
+/// 须重解。统一产出 **content 口径**（收缩目标域，border-box 元素 −frame
+/// 换算）。需包含块宽/视口宽的 basis 形（stretch/%/fit-content/viewport
+/// 单位）fail-closed None＝不钳（回落既有内容收缩，§8 indefinite 回落
+/// 属性自动行为）。
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn resolve_slot_px_for_shrink(
+    b: &LayoutBox,
+    doc: &Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    s: &ComputedStyle,
+    raw: &str,
+    font_px: f64,
+) -> Option<f32> {
+    let lb = raw.trim();
+    let probe = zero_style_system::calc_size_parts(lb)
+        .map(|(basis, _)| basis.trim().to_string())
+        .unwrap_or_else(|| lb.to_string());
+    let needs_ctx = probe == "stretch"
+        || probe == "fit-content"
+        || probe.contains('%')
+        || probe.split(|c: char| !c.is_ascii_alphanumeric()).any(|t| {
+            matches!(
+                t,
+                "vw" | "vh" | "vmin" | "vmax" | "svw" | "svh" | "lvw" | "lvh" | "dvw" | "dvh" | "vi" | "vb"
+            )
+        });
+    if needs_ctx {
+        return None;
+    }
+    let px = resolve_basis_px(
+        b, doc, styles, s, lb, 0.0, font_px, false, false, true, false, None, None, 0.0, 0.0,
+    )?;
+    let frame = b.padding_left + b.padding_right + b.border_left + b.border_right;
+    if matches!(s.box_sizing, zero_css_parser::values::BoxSizingValue::BorderBox) {
+        Some((px - frame).max(0.0))
+    } else {
+        Some(px.max(0.0))
     }
 }
 

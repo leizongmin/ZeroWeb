@@ -1328,7 +1328,17 @@ pub(crate) fn shrink_inline_blocks_to_content(
                 )
             })
         });
-        if is_shrinkable && width_auto {
+        // k299（css-values-5 §calc-size）：width 承载槽在场时本臂让位——capture
+        // 臂保持 style.width=Auto（width_auto 门失效），但 taffy 重排已按槽解析
+        // 定尺（engine/calc_size pass set size.width），再按内容收缩会把解析值
+        // 打回（box-sizing 页 `calc-size(auto, size * 2)` taffy 38 → 收缩 19 实证；
+        // content-box 口径 taffy 26 同理）。min/max-only 槽案仍进臂（taffy 交叉轴
+        // 拉伸无 min 收钳方向），由下方槽钳制臂处理。
+        let width_slot_present = box_node
+            .node_id
+            .and_then(|id| styles.get(&id))
+            .is_some_and(|s| s.calc_size_slots.as_ref().is_some_and(|sl| sl.width.is_some()));
+        if is_shrinkable && width_auto && !width_slot_present {
             // 内容最大宽度（max-content）。R1017：InlineFlex/InlineGrid 当 box_content_max_width
             // 测得 0（aspect-ratio 空 item 等 box_content 无法度量）时，fallback 到专用 flex_intrinsic
             //（含 aspect-ratio transferred + container-cross 推导）；否则保留 box_content_max_width
@@ -1366,7 +1376,7 @@ pub(crate) fn shrink_inline_blocks_to_content(
             //（空内容语义由 R4033/R4406 carve-out 管界）。width:max-content 保持 max-content；
             // width:fit-content（裸形经 parser 映射 MaxContent）不改——available-space cap
             // 独立子问题（本 pass 无 CB 宽上下文）。
-            let content_max_w = if box_node
+            let mut content_max_w = if box_node
                 .node_id
                 .and_then(|id| styles.get(&id))
                 .is_some_and(|s| matches!(s.width, LengthValue::MinContent))
@@ -1380,6 +1390,29 @@ pub(crate) fn shrink_inline_blocks_to_content(
             } else {
                 (intrinsic_border_box - frame).max(0.0)
             };
+            // k299（css-values-5 §calc-size）：min/max-only 承载槽钳制——收缩目标
+            // = clamp(内容收缩, min_slot, max_slot)（css-sizing-3 §5.3 automatic
+            // size 的 min/max 约束；content 口径统一）。槽解析需 CB/视口语境的
+            // basis 形 fail-closed None＝不钳（engine/calc_size
+            // ::resolve_slot_px_for_shrink；box-sizing 页 min/max-width 4 案实证）。
+            if let Some(cs) = box_node.node_id.and_then(|id| styles.get(&id))
+                && cs
+                    .calc_size_slots
+                    .as_ref()
+                    .is_some_and(|sl| sl.min_width.is_some() || sl.max_width.is_some())
+            {
+                let slots = cs.calc_size_slots.as_ref().expect("上式保证");
+                let (fs, _lh) = crate::inline::resolve_font_metrics(Some(cs));
+                let clamp_px = |raw: &str| {
+                    crate::engine::calc_size::resolve_slot_px_for_shrink(box_node, doc, styles, cs, raw, f64::from(fs))
+                };
+                if let Some(min_px) = slots.min_width.as_deref().and_then(clamp_px) {
+                    content_max_w = content_max_w.max(min_px);
+                }
+                if let Some(max_px) = slots.max_width.as_deref().and_then(clamp_px) {
+                    content_max_w = content_max_w.min(max_px);
+                }
+            }
             // R4033（CSS2 §10.3.9 shrink-to-fit）：空内容 inline-block（content_max_w=0）
             // 的 shrink 目标 = frame（padding+border）而非跳过——旧 `> 0.0` guard 使
             // 「只有边框/padding 的 inline-block」保持 taffy 拉伸宽，边框画在拉伸盒右缘
