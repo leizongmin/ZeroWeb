@@ -658,6 +658,189 @@ fn size_vertical_orphan_caption(
     true
 }
 
+/// R5473：vertical caption 带块级子臂（块轴 restack + extent + 行内轴）。
+///
+/// 病理（block-flow-direction-vrl-019/srl-059 + chrome oracle /tmp/zw-p4443/e5473/
+/// p1-p4 探针实证）：vertical `display:table-caption` 含块级 div 子时，caption-as-table
+/// retrofit（R4436）gate 无子盒不接 → 空网格 shrink_table_to_block_content 按 htb
+/// 语义收缩（cap w=单列）→ 子几何留 taffy 交换帧 junk：vrl 子列左起向右堆（方向反，
+/// chrome 右起向左，css-writing-modes-3 §3.1 块流右到左）、cap 块轴 extent 塌单列
+///（p2 3 子 w=20 应 60）、显式 height 丢（p1 height:180px 实 h=100）、子块轴 junk
+/// 传染（p3 显式 20px 实 40）。
+///
+/// 修（css-writing-modes-3 §7.1 块级子行内尺寸 fill + §7.3 块流方向 + CSS2 §17.4.1
+/// caption 语义）：
+/// - cap 行内轴（物理高）= definite CSS height + 纵向 frame；auto = max 块子行内
+///   outer；
+/// - cap 块轴（物理宽）= Σ 块子块轴 outer；
+/// - 子 restack：vrl 首子贴物理右缘向左堆、vlr 左起向右（outer 口径含 margin）；
+///   y = cap 纵向 frame 后起点 + mt；
+/// - 子块轴尺寸：style width Px 直算 + frame + margin；Auto → taffy c.width
+///   （已是 border-box，真案 border 子 40=列宽 20+border 20；再附加会双计）+ margin；
+/// - 子行内轴：style height Px 直算 + frame；Auto → fill cap 行内 content（§7.1），
+///   R1978 inline_layout_width 同步保 paint Path A。
+///
+/// gate：vertical wm + TableCaption + ≥1 块级（Block/ListItem）子；脱流子（float/
+/// abs/fixed）在场整臂 bail（float 流定位依赖 taffy 原始几何，R4428 同律）；% margin
+/// bail（案体域无 %）。kill-switch `ZW_CAPTION_VBLOCK=0`。
+fn layout_vertical_caption_with_block_children(
+    table_box: &mut LayoutBox,
+    styles: &HashMap<NodeId, ComputedStyle>,
+) -> bool {
+    if std::env::var("ZW_CAPTION_VBLOCK").as_deref() == Ok("0") {
+        return false;
+    }
+    use zero_css_parser::values::LengthValue;
+    if !table_box.writing_mode.is_vertical_block_flow() {
+        return false;
+    }
+    let Some(cap_id) = table_box.node_id else {
+        return false;
+    };
+    let Some(cs) = styles.get(&cap_id) else {
+        return false;
+    };
+    if !matches!(cs.display, DisplayValue::TableCaption) {
+        return false;
+    }
+    if !table_box.children.is_empty()
+        && table_box
+            .children
+            .iter()
+            .any(|c| c.is_absolute || c.is_fixed || !matches!(c.float, FloatValue::None))
+    {
+        return false;
+    }
+    // 块级子谓词（Block/ListItem）。% margin 子 bail 整臂（未探域）。
+    // (子索引, mt, mb, ml, mr)
+    type ChildMetrics = Vec<(usize, f32, f32, f32, f32)>;
+    let child_metrics: Option<ChildMetrics> = table_box
+        .children
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let s = c.node_id.and_then(|nid| styles.get(&nid))?;
+            if !matches!(s.display, DisplayValue::Block | DisplayValue::ListItem) {
+                return None;
+            }
+            let px = |v: &LengthValue| -> Option<f32> {
+                match v {
+                    LengthValue::Px(v) if v.is_finite() && *v >= 0.0 => Some(*v as f32),
+                    LengthValue::Auto => Some(0.0),
+                    _ => None,
+                }
+            };
+            let mt = px(&s.margin_top)?;
+            let mb = px(&s.margin_bottom)?;
+            let ml = px(&s.margin_left)?;
+            let mr = px(&s.margin_right)?;
+            Some((i, mt, mb, ml, mr))
+        })
+        .collect();
+    let Some(child_metrics) = child_metrics else {
+        return false;
+    };
+    if child_metrics.is_empty() {
+        return false;
+    }
+    // 子行内轴显式 outer（style height Px 直算）；auto 子 fill cap 行内 content。
+    let frame_v_of = |c: &LayoutBox| {
+        let raw = c.border_top + c.border_bottom + c.padding_top + c.padding_bottom;
+        if raw.is_finite() { raw } else { 0.0 }
+    };
+    let frame_h_of = |c: &LayoutBox| {
+        let raw = c.border_left + c.border_right + c.padding_left + c.padding_right;
+        if raw.is_finite() { raw } else { 0.0 }
+    };
+    // 阶段 1：解析子行内 box 高（border-box）＋块轴 margin-box outer（游标口径）。
+    // 块轴 outer：Px→px+frame_h+margin；Auto→taffy c.width（border-box 含 border）+margin。
+    let mut inline_box_h = vec![0.0_f32; table_box.children.len()];
+    let mut auto_inline = vec![false; table_box.children.len()];
+    let mut block_outer = vec![0.0_f32; table_box.children.len()];
+    for (i, _mt, _mb, ml, mr) in &child_metrics {
+        let c = &table_box.children[*i];
+        let Some(s) = c.node_id.and_then(|nid| styles.get(&nid)) else {
+            return false;
+        };
+        let frame_v = frame_v_of(c);
+        let frame_h = frame_h_of(c);
+        let margins_h = ml + mr;
+        match &s.width {
+            LengthValue::Px(v) if v.is_finite() && *v >= 0.0 => block_outer[*i] = *v as f32 + frame_h + margins_h,
+            LengthValue::Auto => {
+                // taffy c.width 已是 border-box（含水平 border/padding）——真案
+                // vrl-019 border 子 taffy 40=列宽 20+border 20，直接用；再附加
+                // bl/br 会双计（40+20=60 vs chrome oracle 40 实证）。
+                let cw = if c.width.is_finite() { c.width } else { 0.0 };
+                block_outer[*i] = cw + margins_h;
+            }
+            _ => return false,
+        }
+        match &s.height {
+            LengthValue::Px(v) if v.is_finite() && *v >= 0.0 => inline_box_h[*i] = *v as f32 + frame_v,
+            LengthValue::Auto => auto_inline[*i] = true,
+            _ => return false,
+        }
+    }
+    // 阶段 2：cap 行内轴 = definite height or max 块子显式 outer；auto 子 fill
+    //（§7.1：box 高 = cap 行内 content − mt − mb）。
+    let cap_frame_v = frame_v_of(table_box);
+    let cap_frame_h = frame_h_of(table_box);
+    let cap_content_inline = match &cs.height {
+        LengthValue::Px(v) if v.is_finite() && *v > 0.0 => *v as f32,
+        LengthValue::Auto => {
+            let explicit_max = inline_box_h.iter().cloned().fold(0.0_f32, f32::max);
+            if auto_inline.iter().any(|a| *a) {
+                return false; // auto cap × auto 子嵌套域未探，bail（安全向回旧径）
+            }
+            explicit_max
+        }
+        _ => return false,
+    };
+    if cap_content_inline <= 0.0 {
+        return false;
+    }
+    for (i, mt, mb, _ml, _mr) in &child_metrics {
+        if auto_inline[*i] {
+            inline_box_h[*i] = (cap_content_inline - mt - mb).max(0.0);
+        }
+    }
+    // 阶段 3：写 cap 盒几何。
+    let total_block: f32 = block_outer.iter().sum();
+    table_box.content_width = total_block;
+    table_box.width = total_block + cap_frame_h;
+    table_box.content_height = cap_content_inline;
+    table_box.height = cap_content_inline + cap_frame_v;
+    // 阶段 4：子 restack＋尺寸重写。vrl 首子贴物理右缘向左堆、vlr 左起向右；
+    // y = cap 纵向 frame 后起点 + mt（顶对齐，行内轴无累计游标）。
+    let is_rl = matches!(table_box.writing_mode, WritingModeValue::VerticalRl);
+    let mut cursor = if is_rl { total_block } else { 0.0 };
+    for (i, mt, _mb, ml, mr) in &child_metrics {
+        let c = &mut table_box.children[*i];
+        let frame_v = frame_v_of(c);
+        let frame_h = frame_h_of(c);
+        let outer = block_outer[*i];
+        let x = if is_rl {
+            let bx = cursor - outer + ml;
+            cursor -= outer;
+            bx
+        } else {
+            let bx = cursor + ml;
+            cursor += outer;
+            bx
+        };
+        c.x = x;
+        c.y = cap_frame_v + mt;
+        c.width = outer - ml - mr;
+        c.height = inline_box_h[*i];
+        c.content_width = (c.width - frame_h).max(0.0);
+        c.content_height = (c.height - frame_v).max(0.0);
+        // R1978 惯例：行内轴重写后同步 inline_layout_width 保 paint Path A。
+        c.inline_layout_width = c.content_height;
+    }
+    true
+}
+
 /// R5097（CSS Tables §17.2.1 匿名 cell）：display:table/inline-table 根的**直接散文本子**
 ///（无 cell/row 元素包装）——build_grid 零行落入空表臂时，按匿名 cell 语义把表收缩适应到
 /// 文本的 max-content 宽 + IFC 高。旧路径落 shrink_table_to_block_content 无块子可收
@@ -833,6 +1016,12 @@ fn layout_table_inner(
         //（R4432 cell 固有宽 viv 臂同谱系，ZW_VIV_SIZING kill-switch 同族）。
         // 仅纯 inline 内容（无子盒）触达；含 block 子的 caption 维持既有 shrink 路径。
         if size_vertical_orphan_caption(table_box, doc, styles, inline_fonts) {
+            return;
+        }
+        // R5473：含块级子的 vertical caption——chrome oracle 同构 restack 臂（方向/
+        // extent/显式高三病理，css-writing-modes-3 §3.1/§7.1/§7.3）。gate 收窄，
+        // 不触达则维持既有 htb 语义 shrink。
+        if layout_vertical_caption_with_block_children(table_box, styles) {
             return;
         }
         // R5097：直接散文本子 → 匿名 cell 收缩适应（CSS Tables §17.2.1）。
