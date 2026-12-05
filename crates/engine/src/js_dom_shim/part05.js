@@ -12341,6 +12341,10 @@
   // invalid 臂 TypeError 判官形）。
   function _zwK197ArgMatrix(other) {
     if (other && other._m) return other;
+    // k197e：DOMMatrixInit 为 optional dictionary（geometry-1 multiply/preMultiplySelf/
+    // matrixTransform 均可缺参）——null/undefined 落空字典＝单位阵（newobject
+    // multiply() 无参 [NewObject] 判官形；此前 FixupDict(undefined) TypeError）。
+    if (other == null) return { m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], is2D: true };
     var r = _zwK197FixupDict(other);
     return _zwK197FromM(r.m, r.is2D);
   }
@@ -12380,10 +12384,19 @@
   // rotate = self · RZ(rz) · RY(ry) · RX(rx)（003 rotateAll 判官形）；零角跳步保 2D
   // 旗标（RX/RY 基阵 is2D=false，rotate(0,0,θ) 须保持 2D）；全零角仍返新实例
   // （newobject [NewObject] 判官形）。
+  // k197e：geometry-1 rotate step 1（https://drafts.fxtf.org/geometry-1/#dom-dommatrixreadonly-rotate）
+  // ——rotY/rotZ 均未传（WebIDL optional 缺席语义，显式 undefined 同缺席）时
+  // rotZ←rotX、rotX←0：rotate(angle) 单参形落 Z 轴 2D 旋转（003「test rotate() 2d」
+  // 期望臂 getRotationMatrix(0,0,1,-90)／rotateFromVector 期望臂 rotate(45/90)／
+  // invert-preserves-2d rotate is2D 判官形）；三参 rotate(90,0,0) 仍走 RX
+  // （003「test rotate() order」链式判官形）。
   _zwMRP.rotate = function () {
     var rx = arguments[0] == null ? 0 : +arguments[0];
     var ry = arguments[1] == null ? 0 : +arguments[1];
     var rz = arguments[2] == null ? 0 : +arguments[2];
+    var ryGiven = arguments.length > 1 && arguments[1] !== undefined;
+    var rzGiven = arguments.length > 2 && arguments[2] !== undefined;
+    if (!ryGiven && !rzGiven) { rz = rx; rx = 0; }
     var res = this;
     if (rz !== 0) res = _zwK197Compose(res, _zwK197RotZM(rz));
     if (ry !== 0) res = _zwK197Compose(res, _zwK197RotYM(ry));
@@ -12548,7 +12561,8 @@
     return _zwK197Assign(this, _zwK197Mul(this, _zwK197TranslateM(arguments[0] == null ? 0 : +arguments[0], arguments[1] == null ? 0 : +arguments[1], arguments[2] == null ? 0 : +arguments[2])));
   };
   DOMMatrix.prototype.scaleSelf = function () { return _zwK197Assign(this, _zwK197ScaleChain(this, arguments, true)); };
-  DOMMatrix.prototype.scaleNonUniformSelf = function () { return _zwK197Assign(this, _zwK197ScaleChain(this, arguments, false)); };
+  // k197e：scaleNonUniformSelf 已从 spec 移除（fxtf commit 99e3212 historical 清理，
+  // historical.html「must be nuked」判官形）；只读形 scaleNonUniform 保留。
   DOMMatrix.prototype.scale3dSelf = function () {
     var s = arguments[0] == null ? 1 : +arguments[0];
     var ox = arguments[1] == null ? 0 : +arguments[1];
@@ -12563,11 +12577,17 @@
     var rx = arguments[0] == null ? 0 : +arguments[0];
     var ry = arguments[1] == null ? 0 : +arguments[1];
     var rz = arguments[2] == null ? 0 : +arguments[2];
-    var res = this;
-    if (rz !== 0) res = _zwK197Compose(res, _zwK197RotZM(rz));
-    if (ry !== 0) res = _zwK197Compose(res, _zwK197RotYM(ry));
-    if (rx !== 0) res = _zwK197Compose(res, _zwK197RotXM(rx));
-    return this;
+    // k197e：同 rotate step 1（单参形 rotZ←rotX、rotX←0）；组合结果写回自身（spec
+    // rotateSelf 变异面——typed-om expectedRotate.rotateSelf(90) 判官形依赖；此前
+    // 组合后未赋值＝静默 no-op）。
+    var ryGiven = arguments.length > 1 && arguments[1] !== undefined;
+    var rzGiven = arguments.length > 2 && arguments[2] !== undefined;
+    if (!ryGiven && !rzGiven) { rz = rx; rx = 0; }
+    var res = { m: this._m, is2D: this._2d };
+    if (rz !== 0) res = _zwK197Mul(res, _zwK197RotZM(rz));
+    if (ry !== 0) res = _zwK197Mul(res, _zwK197RotYM(ry));
+    if (rx !== 0) res = _zwK197Mul(res, _zwK197RotXM(rx));
+    return _zwK197Assign(this, res);
   };
   DOMMatrix.prototype.rotateFromVectorSelf = function () {
     var x = arguments[0] == null ? 0 : +arguments[0];

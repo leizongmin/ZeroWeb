@@ -11664,6 +11664,12 @@
     Object.defineProperty(p, 'left', { get: function () { return Math.min(this.x, this.x + this.width); }, enumerable: true });
     Object.defineProperty(p, 'right', { get: function () { return Math.max(this.x, this.x + this.width); }, enumerable: true });
     Object.defineProperty(p, 'bottom', { get: function () { return Math.max(this.y, this.y + this.height); }, enumerable: true });
+    // k197e：x/y/width/height 只读 accessor 读内部槽（DOMPointReadOnly x/y/z/w 同形；
+    // 此前构造器 own data prop 直写＝赋值可假变）。getter-only：sloppy 赋值静默 no-op
+    // （DOMRect-002 readonly set 判官形）。
+    ['x', 'y', 'width', 'height'].forEach(function (name) {
+      Object.defineProperty(p, name, { get: function () { return this['_' + name]; }, enumerable: true, configurable: true });
+    });
     p.toJSON = function () {
       return { x: this.x, y: this.y, top: this.top, left: this.left,
                right: this.right, bottom: this.bottom,
@@ -11675,19 +11681,30 @@
   // NaN/±Infinity 原样保留（R56 同款 `== null` 门——旧 `+x || 0` 把构造入参 NaN 吞成 0，
   // DOMRect-nan 8F 与 DOMQuad getBounds Infinity 面 bounds 全零的共享根因）。
   function DOMRectReadOnly(x, y, width, height) {
-    this.x = (x == null) ? 0 : +x; this.y = (y == null) ? 0 : +y;
-    this.width = (width == null) ? 0 : +width; this.height = (height == null) ? 0 : +height;
+    // k197e：内部槽 _x/_y/_width/_height（DOMPointReadOnly _x.._w 同族 plain field）；
+    // 公有 x/y/width/height 走原型只读 accessor（_zwDomRectProto）。unrestricted
+    // double：NaN/±Infinity 原样保留（R56 `== null` 门同上）。
+    this._x = (x == null) ? 0 : +x; this._y = (y == null) ? 0 : +y;
+    this._width = (width == null) ? 0 : +width; this._height = (height == null) ? 0 : +height;
   }
   DOMRectReadOnly.prototype = _zwDomRectProto(true);
   // DOMRect：spec §3.3，继承 DOMRectReadOnly（gBCR / getClientRects 返回类型，可读写）。
   function DOMRect(x, y, width, height) {
-    this.x = (x == null) ? 0 : +x; this.y = (y == null) ? 0 : +y;
-    this.width = (width == null) ? 0 : +width; this.height = (height == null) ? 0 : +height;
+    DOMRectReadOnly.call(this, x, y, width, height);
   }
   // DOMRect 继承 DOMRectReadOnly prototype（spec is-a 关系，`new DOMRect() instanceof DOMRectReadOnly` 成立）。
   DOMRect.prototype = Object.create(DOMRectReadOnly.prototype);
   // 保持 constructor 指向 DOMRect（Object.create 后修正）。
   Object.defineProperty(DOMRect.prototype, 'constructor', { value: DOMRect, writable: true, configurable: true });
+  // k197e：DOMRect 可写面（子类原型 accessor 遮蔽基类只读 getter；setter `+v` 与
+  // DOMPoint 同形——null→0/undefined→NaN）。
+  ['x', 'y', 'width', 'height'].forEach(function (name) {
+    Object.defineProperty(DOMRect.prototype, name, {
+      get: function () { return this['_' + name]; },
+      set: function (v) { this['_' + name] = +v; },
+      enumerable: true, configurable: true
+    });
+  });
   globalThis.DOMRectReadOnly = globalThis.DOMRectReadOnly || DOMRectReadOnly;
   globalThis.DOMRect = globalThis.DOMRect || DOMRect;
   // k197d：类串面（assert_class_string → Object.prototype.toString，WPT geometry 簇
@@ -11697,6 +11714,12 @@
     Object.defineProperty(DOMRectReadOnly.prototype, Symbol.toStringTag, { value: 'DOMRectReadOnly', configurable: true });
     Object.defineProperty(DOMRect.prototype, Symbol.toStringTag, { value: 'DOMRect', configurable: true });
   }
+  // k197e：fromRect 静态（spec §3.2/§3.3 [NewObject]；字典 null/undefined 落空字典＝
+  // 全零——DOMRect-002 fromRect ×2 判官形；instanceof 面（DOMRect.fromRect 产物同时
+  // instanceof DOMRectReadOnly/DOMRect、DOMRectReadOnly.fromRect 产物非 DOMRect）由
+  // 共享原型链闭合）。
+  DOMRectReadOnly.fromRect = function (o) { o = (o == null) ? {} : o; return new DOMRectReadOnly(o.x, o.y, o.width, o.height); };
+  DOMRect.fromRect = function (o) { o = (o == null) ? {} : o; return new DOMRect(o.x, o.y, o.width, o.height); };
   // DOMRectList（spec https://drafts.fxtf.org/geometry-1/#DOMRectList）——getClientRects
   // 返回类型（k197d 语义化收编：此前各 getClientRects 位返裸 Array，语料 DOMRectList
   // 「instanceof Array 恒假」/「item()」/「is exposed」四测红＋structured-serialization
