@@ -495,21 +495,18 @@ fn anchor_slr_chain_arm(b: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyl
         })
         .map(|(i, _)| i)
         .collect();
-    if block_children.is_empty() {
+    if block_children.is_empty() || b.content_height <= 0.0 {
         return;
     }
-    // fill 真值校验：content_height ≥ Σ 子 margin-box 高（stacked 假 fill 跳过）。
-    let sum_mb: f32 = block_children
-        .iter()
-        .map(|&i| {
-            let c = &b.children[i];
-            c.margin_top + c.height + c.margin_bottom
-        })
-        .sum();
-    if b.content_height + 0.5 < sum_mb {
-        return;
-    }
+    // R4454b 逐子行内 extent 真值校验：slr 块级子水平并列（块轴＝水平，x 分离），
+    // 不占行内 extent——早期 Σ 子 margin-box 堆叠校验是 vlr/vrl 直觉错置（p fill 形
+    // Σ=684>584 挡锚实证）。逐子 h ≤ 行内 extent 才锚：fill 子（h==extent）公式自
+    // 然落 y=0 无扰动，extent junk/塌缩形（子 h 超 extent）不锚。
     for &i in &block_children {
+        let h = b.children[i].height + b.children[i].margin_top + b.children[i].margin_bottom;
+        if h > b.content_height + 0.5 {
+            continue;
+        }
         let c = &mut b.children[i];
         let new_y = (b.content_height - c.margin_bottom - c.height).max(0.0);
         if (c.y - new_y).abs() > 0.5 {

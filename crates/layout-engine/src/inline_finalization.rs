@@ -5110,14 +5110,16 @@ pub(crate) fn remeasure_inline_only_containers(
         // total_height（Σ 列宽 = 块轴 extent）写回 content_height（内联轴），对垂直盒
         // 是双轴跨域误测：vert-1 trio 盒 fill 120 被深度 45 的 9 列包裹高 130 覆写
         // （134/130 残差实证）。垂直盒 inline extent = fill/包含块语义 taffy 已解
-        // （R4562 垂直臂），仅 R4459 float 臂（shrink-wrap 语境）保留。sideways-lr/rl
-        // 盒不在本分支 is_vertical 域（水平 IFC 旧路径 corpus 通过 slr-009 维持），
-        // 不在排除内。
+        // （R4562 垂直臂），仅 R4459 float 臂（shrink-wrap 语境）保留。
+        // R4454b：slr 标记盒（writing_mode_sideways_lr，wm==VerticalLr）同权纳入排除
+        // ——本分支对 slr 盒 viv 置真（父 vertical 链）后以行内可用深度换行、Σ 列宽
+        // 写回 content_height，同为双轴跨域误测（slr-066 形 p fill 584 被砍 36）。
+        // 「slr-009 维持」旧理由系 R4562 时代状态——R4453 extent walk 收敛后 slr 盒
+        // extent 回 taffy/vertical_block_flow 链（ICB 链叶 fill）。
         && !(matches!(
             box_node.writing_mode,
             WritingModeValue::VerticalRl | WritingModeValue::VerticalLr
-        ) && !box_node.writing_mode_sideways_lr
-            && !inside_float_subtree)
+        ) && !inside_float_subtree)
         && let Some(dom_id) = box_node.node_id
         && let Some(style) = styles.get(&dom_id)
         // R4920b（CSS2 §9.4.1/§9.5：float 建立 IFC，inline-level 子按行内流排布）：
