@@ -112,6 +112,28 @@ pub fn is_empty_block(box_node: &LayoutBox) -> bool {
         && box_node.content_height == 0.0
 }
 
+/// CSS 2.1 §8.3.1 的 N 路 margin 链折叠（ adjoining margin 集合一次合并）。
+///
+/// 两两折叠（[`collapse_two_margins`]）顺序应用会丢信息——{5, −2, 8} 顺序折叠
+/// 得 8（5−2=3 再与 8 折叠取 max），规范 N 路语义为 max 正 + min 负 = 6。混合
+/// 符号链（塌穿资格子串 negatives 兄弟）必须整链一次合并。
+pub fn collapse_margin_chain(values: &[f32]) -> f32 {
+    if values.is_empty() {
+        return 0.0;
+    }
+    let all_non_neg = values.iter().all(|&v| v >= 0.0);
+    let all_non_pos = values.iter().all(|&v| v <= 0.0);
+    if all_non_neg {
+        values.iter().cloned().fold(0.0_f32, f32::max)
+    } else if all_non_pos {
+        values.iter().cloned().fold(0.0_f32, f32::min)
+    } else {
+        let max_pos = values.iter().fold(0.0_f32, |a, &v| a.max(v));
+        let min_neg = values.iter().fold(0.0_f32, |a, &v| a.min(v));
+        max_pos + min_neg
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

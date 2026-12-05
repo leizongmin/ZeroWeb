@@ -25,9 +25,8 @@
 //! CSS2 机械原样（mid border=max(own,首子集) 并入、内容子 start-margin 同并入、
 //! 末子 end-margin max 并入容器输出）；混合链＝置位留内（边界即泄漏通道）。
 //! 本文件 transposed_content_start/end_margin 两钉钉 (b) 链 chrome 真值，
-//! mixed_chain_guard 钉 (c) 边界（e/d 位置 chrome 真值）；transposed_through
-//! 钉 r 探针 mid/e 并入真值（d/outer 现值＋R5469 FIXME，见下方挂账段）。
-//! 兄弟间 gap 塌穿不受影响。
+//! mixed_chain_guard 钉 (c) 边界（chrome 真值）；transposed_through 钉 r 探针
+//! 全链真值（d/outer 随 R5469 翻 chrome 值）。兄弟间 gap 塌穿不受影响。
 //!
 //! 附带修复：R4465 挂账残差①（ml25 kid y=40 幻影）随之灭——kid (40,0) 与
 //! chrome 全等（本文件 r5468_ml25_abs_position_matches_chrome 钉）。
@@ -35,19 +34,13 @@
 //! 残差挂账（域外）：pt25 kid 显式 height 被 §7.1 行内 extent fill 拉伸
 //!（chrome border-box 90、ZW 200）——R4465 挂账②维持。
 //!
-//! R5469 挂账（本刀精化定谳新域）：塌穿资格子（空盒）在 12.7/viv restack
-//!（R1544/R4429/R4431 相邻折叠模型）未做**对内合并**——chrome 把塌穿子的
-//! start/end margin 对折叠成单一 margin 渲染一次（r 探针：e 的 16/16 → d
-//! 贴 content 缘 x=16、outer 224=16+200+8；n 探针：container 216=16+200），
-//! ZW restack 把该对渲染两次（子 position 偏移＋下一兄弟 gap）且 extent 按
-//! 满额 margin-box Σ 计（d x=32、outer 240、container 232）。判定依据：
-//! chrome probe-fcv-min7/8（2026-12-05）＋scratch 六变体判别（B 仅 mL16 恒
-//! 等／D Σ 全额 332／F 后置同病）；taffy 侧机械（R5468 旗标修正后）frame
-//! 值已＝chrome（插桩 committed=216 实证），分歧仅在 ZW restack 覆写层。
-//! 修复面＝apply_inner 的 vrl_pair/vlr_pair cursor 逻辑＋viv 臂塌穿子资格
-//! 判定（R4429 69 案 oracle 域，需独立刀＋全量差分）。transposed_content_
-//! start_margin_merges／end_margin 两钉不受此病（无塌穿子），已钉 chrome
-//! 真值全绿。
+//! R5469（塌穿资格子 restack 对内合并，独立刀 r5469_empty_collapse_through.rs
+//! ＋oracle /tmp/zw-p4443/e5469/ 八问）已修：塌穿资格子（空盒）在 restack
+//! 相邻折叠模型（R1544/R4429/R4431）曾按满额 margin-box 渲染两次（d x=32、
+//! outer 240、container 232），R5469 起按 CSS2 §8.3.1 collapse-through 对内
+//! 合并渲染一次——本文件 transposed_through／mixed_chain_guard 两钉翻 chrome
+//! 真值（d x=16、outer 224、container 216）。kill-switch `ZW_VM_EMPTY_
+//! COLLAPSE=0` 回旧值（r5469 kill bin 独立进程）。
 use zero_dom::Document;
 use zero_layout_engine::LayoutResult;
 use zero_style_system::StyleSystem;
@@ -240,17 +233,19 @@ fn r5468_transposed_through_child_merges_at_container_border() {
         e
     );
     let d = rect_of(&doc, "d", &r);
+    // R5469 后：塌穿子 e 的 16/16 对内合并渲染一次，d 贴 content 缘 x=16（chrome
+    // r 探针真值；R5469 前双渲染 32）。
     assert!(
-        (d.0 - 32.0).abs() < 0.5 && (d.1 - 8.0).abs() < 0.5,
-        "d pos {:?} != ZW 现值 (32,8)（FIXME R5469：chrome (16,8)，塌穿子对内合并后翻）",
+        (d.0 - 16.0).abs() < 0.5 && (d.1 - 8.0).abs() < 0.5,
+        "d pos {:?} != chrome (16,8)（R5469 塌穿子对内合并）",
         d
     );
     let outer = rect_of(&doc, "outer", &r);
-    // 宽 240=16+216+8（FIXME R5469：chrome 224=16+200+8，塌穿对合并后翻）；
-    // 高 800=行内 extent fill 拉伸（chrome 116=8+100+8）——R4465 挂账②既有族。
+    // 宽 224=16+200+8（chrome r 探针真值；R5469 前满额 Σ 240）；高 800=行内
+    // extent fill 拉伸（chrome 116=8+100+8）——R4465 挂账②既有族。
     assert!(
-        (outer.2 - 240.0).abs() < 0.5 && (outer.3 - 800.0).abs() < 0.5,
-        "outer size {:?} != ZW 现值 240x800（FIXME R5469 宽/chrome 224、R4465②高/chrome 116）",
+        (outer.2 - 224.0).abs() < 0.5 && (outer.3 - 800.0).abs() < 0.5,
+        "outer size {:?} != chrome 224x800（R5469 宽；高=R4465②）",
         outer
     );
 }
@@ -329,9 +324,8 @@ fn r5468_transposed_end_margin_max_merges_into_output() {
 /// e x=16 留内偏移（非并入）、d 贴容器 content 缘（x=16）——与
 /// transposed_through_child_merges_at_container_border 的 mid=16 形成边界
 /// 对照：同一空子形态，混合链留内、同竖排链并入。
-/// FIXME(R5469 挂账)：容器 extent ZW 现值 232（=e 满额 margin-box 32+200，
-/// restack Σ 口径），chrome 216（=塌穿对合并 16+200）。按现值钉（回归守卫）；
-/// R5469 修 restack 塌穿子语义后翻 216。
+/// R5469 后：容器 extent 216（=塌穿对合并 16+200，chrome n 探针真值；
+/// R5469 前满额 Σ 232）。
 #[test]
 fn r5468_mixed_chain_guard_empty_child_stays_inside() {
     let html = r#"<html style="margin:0;padding:0"><body style="margin:0;padding:0"><div id="container" style="writing-mode:vertical-lr;margin:0"><div id="e" style="margin-left:16px;margin-right:16px"></div><div id="d" style="width:200px;height:100px;background:#eee"></div></div></body></html>"#;
@@ -340,8 +334,8 @@ fn r5468_mixed_chain_guard_empty_child_stays_inside() {
 
     let container = rect_of(&doc, "container", &r);
     assert!(
-        (container.0 - 0.0).abs() < 0.5 && (container.2 - 232.0).abs() < 0.5,
-        "container {:?} != ZW 现值 (0,0,232,100)（FIXME R5469：chrome (0,0,216,100)，塌穿对合并后翻）",
+        (container.0 - 0.0).abs() < 0.5 && (container.2 - 216.0).abs() < 0.5,
+        "container {:?} != chrome (0,0,216,100)（R5469 塌穿对内合并）",
         container
     );
     let e = rect_of(&doc, "e", &r);
@@ -351,11 +345,10 @@ fn r5468_mixed_chain_guard_empty_child_stays_inside() {
         e
     );
     let d = rect_of(&doc, "d", &r);
-    // FIXME(R5469)：chrome d x=16（塌穿对渲染一次），ZW 现值 32（e 对渲染两次：
-    // 偏移 16＋gap 16）。
+    // R5469 后：d x=16（塌穿对渲染一次，chrome 真值；R5469 前双渲染 32）。
     assert!(
-        (d.0 - 32.0).abs() < 0.5,
-        "d x {:?} != ZW 现值 32（FIXME R5469：chrome 16，塌穿对内合并后翻）",
+        (d.0 - 16.0).abs() < 0.5,
+        "d x {:?} != chrome 16（R5469 塌穿子对内合并）",
         d.0
     );
 }
