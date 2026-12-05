@@ -4425,15 +4425,16 @@ fn deep_entry_json_unsafe(doc: &Document, id: NodeId) -> Option<String> {
     }
 }
 
-/// 声明式根条目（`,"sr":{"m":..,"d":..,"c":..,"s":..,"rt":..,"nodes":[..]}`；无根时空串）
+/// 声明式根条目（`,"sr":{"m":..,"d":..,"c":..,"s":..,"rt":..,"asas":..,"nodes":[..]}`；无根时空串）
 /// ——[`deep_entry_json_unsafe`] 元素臂消费。mode 键用 `m`、状态位用 `d`/`c`/`s`
 ///（delegatesFocus/clonable/serializable）、referenceTarget 用 `rt`——与 shim
-/// `_zwDeclarativeShadowHydrate` 注册表字段一一对应。
+/// `_zwDeclarativeShadowHydrate` 注册表字段一一对应。刀206：`asas` 键＝
+/// shadowrootadoptedstylesheets authored 原值（克隆链工厂域视图/transfer 重解析面）。
 fn shadow_root_entry_json(doc: &Document, host: NodeId) -> String {
     let Some(root) = doc.shadow_root(host) else {
         return String::new();
     };
-    let (mode, sa, df, cl, srl, rt, cer) = match doc.get(root).map(|n| &n.kind) {
+    let (mode, sa, df, cl, srl, rt, cer, asas) = match doc.get(root).map(|n| &n.kind) {
         Some(NodeKind::ShadowRoot(d)) => (
             match d.mode {
                 zero_dom::ShadowRootMode::Open => "open",
@@ -4448,6 +4449,7 @@ fn shadow_root_entry_json(doc: &Document, host: NodeId) -> String {
             d.serializable,
             d.reference_target.as_deref(),
             d.custom_element_registry,
+            d.adopted_stylesheets.as_deref(),
         ),
         _ => return String::new(),
     };
@@ -4460,13 +4462,20 @@ fn shadow_root_entry_json(doc: &Document, host: NodeId) -> String {
     // s10-registries 刀③：`r` 键＝shadowrootcustomelementregistry 属性存在性——
     // shim 视图侧以 null registry 粘滞槽印记消费（adopt 不重钉面）。
     let rt_json = rt.map(json_str).unwrap_or_else(|| "null".to_string());
+    // 刀206（wptfyi-dom）：`asas` 键随工厂域条目下发（与 declarative_shadow_deep
+    // `asas` 键同源同口径）——克隆链 `_zwFragmentAddedUnsafe` 工厂域视图
+    //（_zwAttachDeclarativeSRView）携带 authored 原值，`_zwTransferDeclarativeSR`
+    // 据此对克隆根重解析装表（cloneNode 共享 sheet 身份面）。
+    // https://github.com/whatwg/html/pull/12339
+    let asas_json = asas.map(json_str).unwrap_or_else(|| "null".to_string());
     format!(
-        ",\"sr\":{{\"m\":\"{mode}\",\"d\":{},\"c\":{},\"s\":{},\"r\":{},\"rt\":{},\"sa\":\"{sa}\",\"nodes\":[{}]}}",
+        ",\"sr\":{{\"m\":\"{mode}\",\"d\":{},\"c\":{},\"s\":{},\"r\":{},\"rt\":{},\"sa\":\"{sa}\",\"asas\":{},\"nodes\":[{}]}}",
         df,
         cl,
         srl,
         cer,
         rt_json,
+        asas_json,
         entries.join(",")
     )
 }

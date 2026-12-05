@@ -8682,6 +8682,10 @@
       // DC-2 RT 首切片：自有数据字段（无 __zwHandle，原型访问器的 meta 面不可达
       // ——影子字段供直读；赋值经 own 数据属性影子写，值面同态）。
       referenceTarget: (sr.rt == null) ? null : String(sr.rt),
+      // 刀206（wptfyi-dom）：shadowrootadoptedstylesheets authored 原值（engine 工厂
+      // 域 sr JSON `asas` 键）——transfer 重解析载体（同 referenceTarget 影子字段形）。
+      // https://github.com/whatwg/html/pull/12339
+      asas: (sr.asas == null) ? null : String(sr.asas),
       declarative: true,
       childNodes: [],
     };
@@ -8772,6 +8776,13 @@
       var _rtEcho = tpl.getAttribute('shadowrootreferencetarget');
       root.referenceTarget = (_rtEcho == null) ? null : String(_rtEcho);
     } catch (_eEchoRt) {}
+    // 刀206（wptfyi-dom）：shadowrootadoptedstylesheets authored 原值随克隆传输串
+    // 回读（_zwCloneSrTemplatePrefix 注入标记；absent null / present-and-empty ''）。
+    // https://github.com/whatwg/html/pull/12339
+    try {
+      var _asasEcho = tpl.getAttribute('shadowrootadoptedstylesheets');
+      root.asas = (_asasEcho == null) ? null : String(_asasEcho);
+    } catch (_eEchoAsas) { root.asas = null; }
     if (typeof _zwCeIsRegNullMark === 'function') {
       try {
         if (tpl.hasAttribute('shadowrootcustomelementregistry')) root._zwCERegistry = _ZW_CE_DECL_NULL_REG;
@@ -8843,6 +8854,10 @@
         slotAssignment: (_ccSr.slotAssignment === 'manual') ? 'manual' : 'named',
         delegatesFocus: !!_ccSr.delegatesFocus, clonable: !!_ccSr.clonable, serializable: !!_ccSr.serializable,
         referenceTarget: (_ccSr.referenceTarget == null) ? null : String(_ccSr.referenceTarget),
+        // 刀206（wptfyi-dom）：authored shadowrootadoptedstylesheets 原值（echo 视图
+        // asas 字段——_zwBuildEchoSRViewFromTemplate 回读）——注册后共享体重解析。
+        // https://github.com/whatwg/html/pull/12339
+        asas: (_ccSr.asas == null) ? null : String(_ccSr.asas),
         // available-to-internals 创建时点恒真（同 transfer 面注——declarative 根经
         // internals 直读不分 open/closed）。
         availInternals: true,
@@ -8852,6 +8867,9 @@
       try {
         if (typeof __zw_declare_fragment === 'function') __zw_declare_fragment(_ccRoot);
       } catch (_eCcfrag) {}
+      // 刀206（wptfyi-dom）：SRAS 克隆重解析（共享体；sel 空 scope 记录跳过）。
+      // https://github.com/whatwg/html/pull/12339
+      try { _zwSrasResolveSheets(_ccRoot, '', _ccSr.asas); } catch (_eCcSras) {}
       var _ccOwn;
       try { _ccOwn = _ccSr._zwCERegistry; } catch (_eCccer) { _ccOwn = undefined; }
       if (_zwCeIsRegNullMark(_ccOwn)) {
@@ -8895,6 +8913,11 @@
       slotAssignment: (sr.slotAssignment === 'manual') ? 'manual' : 'named',
       delegatesFocus: !!sr.delegatesFocus, clonable: !!sr.clonable, serializable: !!sr.serializable,
       referenceTarget: (sr.referenceTarget == null) ? null : String(sr.referenceTarget),
+      // 刀206（wptfyi-dom）：authored shadowrootadoptedstylesheets 原值随克隆转移
+      //（工厂域/echo 视图 asas 字段）——注册后经共享体重解析（克隆共享 sheet 身份
+      // 判据面；序列化回写面同源）。
+      // https://github.com/whatwg/html/pull/12339
+      asas: (sr.asas == null) ? null : String(sr.asas),
       // 刀123（wptfyi-dom s10k148）：声明式根 available-to-internals 创建时点恒真
       //（ElementInternals.shadowRoot getter 门——旧缺字段使 internals.shadowRoot 对
       // 全部 DSR 返 null；CustomElementRegistry-upgrade「clone.elementInternals
@@ -8954,6 +8977,10 @@
     try {
       if (typeof __zw_declare_fragment === 'function') __zw_declare_fragment(rootHandle);
     } catch (_eTdfrag) {}
+    // 刀206（wptfyi-dom）：SRAS 克隆重解析（共享体；sel 空＝detached 克隆宿主，
+    // scope 记录跳过——sheet 实例经 URL 缓存与源根共享身份）。
+    // https://github.com/whatwg/html/pull/12339
+    try { _zwSrasResolveSheets(rootHandle, '', sr.asas); } catch (_eTdSras) {}
     // s10-registries 刀③：shadowrootcustomelementregistry 印随视图转登——判据是视图
     // 根的 _zwCERegistry 槽（_zwAttachDeclarativeSRView 盖的 _ZW_CE_DECL_NULL_REG），
     // 非 sr.r：视图对象无 r 键（属性存在性在工厂域已消费成槽印记），恒 undefined。
@@ -8965,6 +8992,57 @@
     }
     // 刀89-B：转登 wrap 造后赋值同模式静默丢——own 直落（迁移模式第 7 例）。
     try { Object.defineProperty(dstProxy, 'shadowRoot', { value: _wrapHandle(rootHandle), writable: true, enumerable: true, configurable: true }); } catch (_eTdwrap) {}
+  }
+  // 刀206（wptfyi-dom）：SRAS 解析共享体——hydrate/transfer 双登记面共用。rawValue
+  // null＝属性缺席（零动作，含命令式根 undefined 形）；空白切说明符逐个经
+  // `__zw_importmap_resolve`（miss 返空＝静默跳过），data:text/css 载荷
+  // percent-decode 后 constructable sheet **按 URL 缓存共享实例**（同文档同说明符
+  // 同一 sheet 对象——cloneNode「克隆共享已解析表」判据面）。列表落
+  // _zwShadowAdoptedByKey（adoptedStyleSheets getter 读形），表文本落
+  // _zwSrasScopeRecords 经 _zwSsRecomputeExt 走 shadow 作用域 wire；sel 空
+  //（detached 克隆宿主）scope 记录跳过——engine 锚定面 sel 形 find_by_selector
+  // 首匹配限制，克隆树样式挂账（handle 形记录需 persistent handle 表入 gCS 路径）。
+  // **不调 _zwAdoptedPush()**：装表只为读面，级联走 scope 表，避免 sheet 文本混入
+  // 文档级 adopted 槽波及 light DOM。
+  // FIXME(spec-deep)：非 data: URL 需 fetch 异步装表（ResolveAdoptedStyleSheets，
+  // whatwg/html#12339），现语料仅 data: 形——非 data: 说明符静默跳过。
+  // https://github.com/whatwg/html/pull/12339
+  function _zwSrasResolveSheets(rootHandle, sel, rawValue) {
+    if (rawValue == null || typeof __zw_importmap_resolve !== 'function') return;
+    var _srasSpecs = String(rawValue).split(/[\t\n\x0C\r ]+/);
+    var _srasSheets = [];
+    var _srasTexts = [];
+    for (var _srasI = 0; _srasI < _srasSpecs.length; _srasI++) {
+      var _srasSpec = _srasSpecs[_srasI];
+      if (!_srasSpec) continue;
+      var _srasUrl = '';
+      try {
+        _srasUrl = String(__zw_importmap_resolve(_srasSpec,
+          String(globalThis.location && globalThis.location.href || 'about:blank')) || '');
+      } catch (_eSrasR) { _srasUrl = ''; }
+      if (!_srasUrl) continue;
+      var _srasSheet = _zwSrasSheetByUrl[_srasUrl];
+      if (!_srasSheet) {
+        if (_srasUrl.slice(0, 14) !== 'data:text/css,') continue;
+        var _srasCss = _srasUrl.slice(14);
+        try { _srasCss = decodeURIComponent(_srasCss); } catch (_eSrasD) {}
+        try {
+          _srasSheet = new globalThis.CSSStyleSheet();
+          _srasSheet.replaceSync(_srasCss);
+        } catch (_eSrasS) { continue; }
+        _zwSrasSheetByUrl[_srasUrl] = _srasSheet;
+        _zwSrasTextByUrl[_srasUrl] = _srasCss;
+      }
+      _srasSheets.push(_srasSheet);
+      _srasTexts.push(String(_zwSrasTextByUrl[_srasUrl] || ''));
+    }
+    if (_srasSheets.length) {
+      _zwShadowAdoptedByKey[rootHandle] = _srasSheets;
+      if (sel && typeof _zwSsRecomputeExt === 'function') {
+        _zwSrasScopeRecords[String(sel)] = _srasTexts.join('\n');
+        try { _zwSsRecomputeExt(); } catch (_eSrasP) {}
+      }
+    }
   }
   function _zwDeclarativeShadowHydrate(key, sel, handle) {
     if (_shadowRoots[key]) return true;
@@ -9002,6 +9080,12 @@
       // 缺省 null）。
       // https://dom.spec.whatwg.org/#shadowroot-reference-target
       referenceTarget: (_dsInfo.rt == null) ? null : String(_dsInfo.rt),
+      // 刀206（wptfyi-dom）：shadowrootadoptedstylesheets **authored 原值**随注册
+      // 数据下发（engine deep JSON `asas` 键；缺省 null）——序列化回写面
+      //（_zwResolveRoot180 → _zwGetHtmlImpl/_zwSerNode180 模板形发射）与克隆链
+      // transfer 重解析（_zwCloneSrTemplatePrefix 模板串回注）共用本载体。
+      // https://github.com/whatwg/html/pull/12339
+      asas: (_dsInfo.asas == null) ? null : String(_dsInfo.asas),
       // 刀123（wptfyi-dom s10k148）：available-to-internals 创建时点恒真（同上方
       // transfer 面注——declarative 根经 internals 直读不分 open/closed，
       // CustomElementRegistry-upgrade 克隆链消费面）。
@@ -9015,55 +9099,9 @@
     if (_dsInfo.r) {
       try { _wrapHandle(rootHandle)._zwCERegistry = _ZW_CE_DECL_NULL_REG; } catch (_eDscer3) {}
     }
-    // 刀205（wptfyi-dom）：shadowrootadoptedstylesheets 声明式解析（`asas` 键＝模板
-    // 属性**原值**，缺省 null）。whitespace 切说明符，逐个经 `__zw_importmap_resolve`
-    //（import map 全算法宿主回调；miss 返空＝静默跳过——invalid specifier 面）；
-    // data:text/css 载荷 percent-decode 后 new CSSStyleSheet + replaceSync 装表，
-    // resolved URL 缓存共享实例（同文档同说明符同一 sheet 对象）。列表落
-    // _zwShadowAdoptedByKey（adoptedStyleSheets getter 读形——length/实例判据），
-    // 表文本落 _zwSrasScopeRecords 经 _zwSsRecomputeExt 走 shadow 作用域 wire
-    //（CSS Scoping per-root 级联——文档 adopted 槽不分树，declarative 面不走文档
-    // 槽直推）。**不调 _zwAdoptedPush()**：装表只为读面，级联走 scope 表，避免
-    // sheet 文本混入文档级 adopted 槽波及 light DOM。
-    // FIXME(spec-deep)：非 data: URL 需 fetch 异步装表（ResolveAdoptedStyleSheets，
-    // whatwg/html#12339），现语料仅 data: 形——非 data: 说明符静默跳过。
-    // https://github.com/whatwg/html/pull/12339
-    if (_dsInfo.asas != null && typeof __zw_importmap_resolve === 'function') {
-      var _srasSpecs = String(_dsInfo.asas).split(/[\t\n\x0C\r ]+/);
-      var _srasSheets = [];
-      var _srasTexts = [];
-      for (var _srasI = 0; _srasI < _srasSpecs.length; _srasI++) {
-        var _srasSpec = _srasSpecs[_srasI];
-        if (!_srasSpec) continue;
-        var _srasUrl = '';
-        try {
-          _srasUrl = String(__zw_importmap_resolve(_srasSpec,
-            String(globalThis.location && globalThis.location.href || 'about:blank')) || '');
-        } catch (_eSrasR) { _srasUrl = ''; }
-        if (!_srasUrl) continue;
-        var _srasSheet = _zwSrasSheetByUrl[_srasUrl];
-        if (!_srasSheet) {
-          if (_srasUrl.slice(0, 14) !== 'data:text/css,') continue;
-          var _srasCss = _srasUrl.slice(14);
-          try { _srasCss = decodeURIComponent(_srasCss); } catch (_eSrasD) {}
-          try {
-            _srasSheet = new globalThis.CSSStyleSheet();
-            _srasSheet.replaceSync(_srasCss);
-          } catch (_eSrasS) { continue; }
-          _zwSrasSheetByUrl[_srasUrl] = _srasSheet;
-          _zwSrasTextByUrl[_srasUrl] = _srasCss;
-        }
-        _srasSheets.push(_srasSheet);
-        _srasTexts.push(String(_zwSrasTextByUrl[_srasUrl] || ''));
-      }
-      if (_srasSheets.length) {
-        _zwShadowAdoptedByKey[rootHandle] = _srasSheets;
-        if (sel && typeof _zwSsRecomputeExt === 'function') {
-          _zwSrasScopeRecords[String(sel)] = _srasTexts.join('\n');
-          try { _zwSsRecomputeExt(); } catch (_eSrasP) {}
-        }
-      }
-    }
+    // 刀205（wptfyi-dom）＋刀206：SRAS 解析入共享体 `_zwSrasResolveSheets`
+    //（hydrate/transfer 双登记面共用——刀206 克隆链同解析语义）。
+    _zwSrasResolveSheets(rootHandle, sel, _dsInfo.asas);
     return true;
   }
 
@@ -9901,7 +9939,12 @@
     var _rr180Cer = meta.declarative === true;
     try { _rr180Cer = _rr180Cer && rootObj._zwCERegistry !== undefined; } catch (_eRrCer) { _rr180Cer = false; }
     return { mode: meta.mode, delegatesFocus: meta.delegatesFocus, clonable: meta.clonable,
-      serializable: meta.serializable, cerEligible: _rr180Cer, kids: kids };
+      serializable: meta.serializable, cerEligible: _rr180Cer, kids: kids,
+      // 刀206（wptfyi-dom）：authored shadowrootadoptedstylesheets 原值随根解析下发
+      //（hydrate/transfer meta 载体；命令式根无此字段＝undefined，序列化发射面
+      // `!= null` 门跳过——spec 仅声明式回写）。
+      // https://github.com/whatwg/html/pull/12339
+      asas: meta.asas };
   }
 
   // 根存在判定（**不含资格**——`_zwResolveRoot180` 对未资格根返 null，echo 剔除
@@ -9941,6 +9984,11 @@
     if (meta.delegatesFocus) tpl += ' shadowrootdelegatesfocus=""';
     if (meta.serializable) tpl += ' shadowrootserializable=""';
     tpl += ' shadowrootclonable=""';
+    // 刀206（wptfyi-dom）：shadowrootadoptedstylesheets authored 原值随克隆传输串
+    // 回注——engine 克隆树重解析物化捕获（k205 shadow.rs 捕获臂）＋JS 视图
+    // _zwFragmentAddedUnsafe/echo 双臂经模板属性回读，transfer 共享体重解析。
+    // https://github.com/whatwg/html/pull/12339
+    if (meta.asas != null) tpl += ' shadowrootadoptedstylesheets="' + _zwMEscapeAttr(meta.asas) + '"';
     // 刀⑧ cer 存在性判据同 _zwResolveRoot180 注册表臂（声明式 + wrapper 槽位非
     // undefined——hydrate/transfer 按 sr.r 盖 DECL_NULL，initialize 换实例）。
     var _k122eCer = false;
@@ -10036,6 +10084,10 @@
       if (sr180.delegatesFocus) mid += ' shadowrootdelegatesfocus=""';
       if (sr180.serializable) mid += ' shadowrootserializable=""';
       if (sr180.clonable) mid += ' shadowrootclonable=""';
+      // 刀206（wptfyi-dom）：shadowrootadoptedstylesheets authored 原值回写（同
+      // _zwGetHtmlImpl pre 面——嵌套宿主 outerHTML/getHTML 子序列化共用）。
+      // https://github.com/whatwg/html/pull/12339
+      if (sr180.asas != null) mid += ' shadowrootadoptedstylesheets="' + _zwMEscapeAttr(sr180.asas) + '"';
       // s10-registries 刀⑧：customelementregistry 存在性回写（spec 序末位，与引擎
       // serializer 同序；判据 _zwResolveRoot180 cerEligible 面）。
       // https://html.spec.whatwg.org/multipage/parsing.html#serialising-html-fragments
@@ -10098,6 +10150,11 @@
         if (selfSR.delegatesFocus) pre += ' shadowrootdelegatesfocus=""';
         if (selfSR.serializable) pre += ' shadowrootserializable=""';
         if (selfSR.clonable) pre += ' shadowrootclonable=""';
+        // 刀206（wptfyi-dom）：shadowrootadoptedstylesheets authored 原值回写
+        //（getHTML round-trip 判据面；absent＝null 不发射，present-and-empty 空串
+        // 发射 `=""`；属性转义同既有机器）。
+        // https://github.com/whatwg/html/pull/12339
+        if (selfSR.asas != null) pre += ' shadowrootadoptedstylesheets="' + _zwMEscapeAttr(selfSR.asas) + '"';
         // s10-registries 刀⑧：同 _zwSerNode180 mid 面（回写存在性）。
         if (selfSR.cerEligible) pre += ' shadowrootcustomelementregistry=""';
         pre += '>';

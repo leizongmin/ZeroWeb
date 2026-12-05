@@ -249,6 +249,18 @@ fn serialize_node_inner_ctx(doc: &Document, id: NodeId, parent_tag: Option<&str>
                 output.push_str(&escape_html(target));
                 output.push('"');
             }
+            // 刀206（wptfyi-dom）：`shadowrootadoptedstylesheets` authored 原值回写
+            //（whatwg/html#12339——同 referenceTarget 序形；None 不回写，
+            // present-and-empty 空串回写 `=""`）。序列化→重解析回环经 materialize
+            // 捕获（shadow.rs 两臂）闭合；克隆传输链 ih 携标记＝引擎重解析直接
+            // 物化克隆根 adopted_stylesheets。与 shim getHTML 模板形态
+            //（_zwGetHtmlImpl/_zwSerNode180 刀206 发射面）逐字节对齐。
+            // https://github.com/whatwg/html/pull/12339
+            if let Some(value) = &data.adopted_stylesheets {
+                output.push_str(" shadowrootadoptedstylesheets=\"");
+                output.push_str(&escape_html(value));
+                output.push('"');
+            }
             // s10-registries 刀⑧（DC-2，2026-11-24）：`shadowrootcustomelementregistry`
             // 布尔存在性回写（spec 序末位，上注〔未落〕补齐）——序列化→重解析回环保
             // 独立 registry 槽声明：materialize 读回（shadow.rs 两臂 get_attribute
