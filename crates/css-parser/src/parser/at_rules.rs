@@ -1795,7 +1795,9 @@ pub fn split_top_level_commas(text: &str) -> Vec<&str> {
 
 /// 顶层分号切分（css-values-5 §if-notation 声明切面单源）：声明列表/
 /// if() 子句的 `;` 分隔——`()` 函数嵌套（if()/style() 内分号非终止符）
-/// 与 `[]{}` 深度感知＋字符串字面（`"a;b"` 内分号不识别，`\` 转义跳越）。
+/// 与 `[]{}` 深度感知＋字符串字面（`"a;b"` 内分号不识别，`\` 转义跳越）
+/// ＋注释（`/* a;b */` 内分号不识别——R4441 vlr-017 实证，注释内 `;`
+/// 误切产生假声明边界）。
 /// 杂散闭括号钳零不吞后随段。空尾段丢弃（空段内保留，调用方 trim 跳越）。
 /// inline style 属性解析（style-system parse_inline_style）与 js_dom_bridge
 /// merge/remove 写面同源复用——裸 split(';') 曾在 `if(style(--x: 3): v;
@@ -1825,6 +1827,14 @@ pub fn split_top_level_semicolons(text: &str) -> Vec<&str> {
                 i = j + 1;
                 continue;
             }
+            b'/' if i + 1 < bytes.len() && bytes[i + 1] == b'*' => {
+                // 注释整段跳越（分号不识别）；未闭合 `/*` 吞其后剩余。
+                i = match text[i..].find("*/") {
+                    Some(rel) => i + rel + 2,
+                    None => bytes.len(),
+                };
+                continue;
+            }
             b'(' | b'[' | b'{' => depth += 1,
             b')' | b']' | b'}' => depth = (depth - 1).max(0),
             b';' if depth == 0 => {
@@ -1840,6 +1850,110 @@ pub fn split_top_level_semicolons(text: &str) -> Vec<&str> {
         out.push(tail);
     }
     out
+}
+
+/// 剥除 CSS 注释 `/* ... */`（声明切面词法预处理——tokenizer 快路径绕过
+/// consume_comment 时注释滞留字符串：inline style 属性、DOM style 写面。
+/// R4441 vlr-017 实证 `margin-left: 4em; /* c */ overflow: hidden` 行内注释
+/// 使 `/* c */ overflow` 属性名污染查表丢弃，整声明失效）。语义对齐
+/// CSS Syntax §comments 与 §url-token：
+/// - 注释以**单空格替换**（注释是词法分隔符，`120/*c*/75%` 不得拼成 `12075%`）；
+/// - 未闭合 `/*` 吞其后剩余（consume_comment EOF 语义）；
+/// - 字符串字面 `"..."`/`'...'` 内 `/*` 非注释（`\` 转义跳越；未闭合字符串
+///   吞其后剩余原样保留——bad-string 语义）；
+/// - 未加引号 `url(...)` 内 `/*` 是合法 url code point 非注释——`url(a/*b)`
+///   原样（`url(` 前贴 ident 字符时不视为 url 函数；url 态内字符串感知，
+///   未闭合吞尾原样）。
+///
+/// <https://drafts.csswg.org/css-syntax-3/#comments>
+pub fn strip_css_comments(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
+            out.push(' ');
+            i = match text[i..].find("*/") {
+                Some(rel) => i + rel + 2,
+                None => bytes.len(),
+            };
+            continue;
+        }
+        if bytes[i] == b'"' || bytes[i] == b'\'' {
+            let q = bytes[i];
+            let start = i;
+            let mut j = i + 1;
+            loop {
+                if j >= bytes.len() {
+                    // 未闭合字符串吞尾原样（内含 `/*` 不剥）。
+                    j = bytes.len();
+                    break;
+                }
+                if bytes[j] == b'\\' {
+                    j += 2;
+                    // 对齐字符边界（转义目标可能是多字节字符）。
+                    while j < bytes.len() && (bytes[j] & 0xC0) == 0x80 {
+                        j += 1;
+                    }
+                    continue;
+                }
+                if bytes[j] == q {
+                    j += 1;
+                    break;
+                }
+                j += 1;
+            }
+            out.push_str(&text[start..j.min(bytes.len())]);
+            i = j;
+            continue;
+        }
+        if (bytes[i] == b'u' || bytes[i] == b'U')
+            && i + 4 <= bytes.len()
+            && (bytes[i + 1] | 0x20) == b'r'
+            && (bytes[i + 2] | 0x20) == b'l'
+            && bytes[i + 3] == b'('
+            && !ident_byte(i.checked_sub(1).map(|p| bytes[p]))
+        {
+            // 未加引号 url(：扫到首个字符串外 `)`，内含 `/*` 原样。
+            let start = i;
+            let mut j = i + 4;
+            while j < bytes.len() {
+                if bytes[j] == b'"' || bytes[j] == b'\'' {
+                    let q = bytes[j];
+                    j += 1;
+                    while j < bytes.len() && bytes[j] != q {
+                        if bytes[j] == b'\\' {
+                            j += 1;
+                        }
+                        j += 1;
+                    }
+                    j += 1;
+                    continue;
+                }
+                if bytes[j] == b')' {
+                    break;
+                }
+                j += 1;
+            }
+            let end = j.min(bytes.len());
+            out.push_str(&text[start..end]);
+            i = end;
+            continue;
+        }
+        let c = text[i..].chars().next().expect("字节索引处必有字符");
+        out.push(c);
+        i += c.len_utf8();
+    }
+    out
+}
+
+/// ident 组成字节（ident 边界判定——`curl(` 的 `url(` 前缀不视为 url 函数）。
+/// ASCII 字母/数字/`-`/`_` 及非 ASCII（保守：非 ASCII 前缀按 ident 一部分）。
+fn ident_byte(b: Option<u8>) -> bool {
+    match b {
+        Some(c) => c >= 0x80 || c == b'-' || c == b'_' || c.is_ascii_alphanumeric(),
+        None => false,
+    }
 }
 
 #[cfg(test)]
@@ -1872,5 +1986,75 @@ mod split_top_level_semicolons_tests {
             split_top_level_semicolons("content: \"a\\\";b\"; ) ; color: red"),
             vec!["content: \"a\\\";b\"", " ) ", " color: red"]
         );
+    }
+
+    #[test]
+    fn comment_semicolon_not_split() {
+        // R4441：注释内分号非声明边界；未闭合注释吞尾。
+        assert_eq!(
+            split_top_level_semicolons("color: red /* a;b */; width: 1px"),
+            vec!["color: red /* a;b */", " width: 1px"]
+        );
+        assert_eq!(
+            split_top_level_semicolons("color: red /* 未闭合 ;"),
+            vec!["color: red /* 未闭合 ;"]
+        );
+        // 字符串内 `/*` 不是注释起点（字符串臂优先）。
+        assert_eq!(
+            split_top_level_semicolons("content: \"/*a;b*/\"; color: red"),
+            vec!["content: \"/*a;b*/\"", " color: red"]
+        );
+    }
+}
+
+#[cfg(test)]
+mod strip_css_comments_tests {
+    use super::strip_css_comments;
+
+    #[test]
+    fn comment_replaced_by_single_space() {
+        // 注释是词法分隔符：空格替换（`120/*c*/75%` 不得拼成 `12075%`）。
+        assert_eq!(strip_css_comments("120/* c */75%"), "120 75%");
+        assert_eq!(strip_css_comments("/* c */ width: 100px"), "  width: 100px");
+    }
+
+    #[test]
+    fn unclosed_comment_swallows_rest() {
+        // 未闭合注释替换单空格＋原文注释前空格保留（双空格）。
+        assert_eq!(strip_css_comments("width /* c"), "width  ");
+        assert_eq!(strip_css_comments("a /* x */ b"), "a   b");
+    }
+
+    #[test]
+    fn string_literal_comment_kept() {
+        assert_eq!(
+            strip_css_comments("content: \"/* not c */\""),
+            "content: \"/* not c */\""
+        );
+        assert_eq!(strip_css_comments("content: '/*'"), "content: '/*'");
+        // 转义引号：\" 后注释照剥；未闭合字符串吞尾原样。
+        assert_eq!(strip_css_comments("x: \"a\\\"/*\" ; y /* c */"), "x: \"a\\\"/*\" ; y  ");
+        assert_eq!(strip_css_comments("x: \"unclosed /* keep"), "x: \"unclosed /* keep");
+    }
+
+    #[test]
+    fn unquoted_url_comment_kept() {
+        assert_eq!(strip_css_comments("url(a/*b)"), "url(a/*b)");
+        assert_eq!(
+            strip_css_comments("background: url(a/*b) /* c */"),
+            "background: url(a/*b)  "
+        );
+        // 带引号 url 由字符串态覆盖；url 态内字符串感知（`)` 在字符串内不终止）。
+        assert_eq!(strip_css_comments("url(\"a/*b\")"), "url(\"a/*b\")");
+        assert_eq!(strip_css_comments("url(\"a)b\"/*c*/)"), "url(\"a)b\"/*c*/)");
+        // 前贴 ident 字符（curl(）不视为 url 函数——注释照剥。
+        assert_eq!(strip_css_comments("curl(a/*b*/c)"), "curl(a c)");
+    }
+
+    #[test]
+    fn multibyte_comment_removal_no_panic() {
+        // 多字节字符与注释混排（边界对齐）。
+        assert_eq!(strip_css_comments("色/* c */值"), "色 值");
+        assert_eq!(strip_css_comments("x: \"日\\\"月\"/* c */"), "x: \"日\\\"月\" ");
     }
 }

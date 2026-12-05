@@ -2,6 +2,7 @@
 
 use super::color_math::*;
 use super::*;
+use crate::parser::strip_css_comments;
 
 // ── 解析函数 ────────────────────────────────────────────────────────
 
@@ -733,23 +734,9 @@ fn main_uses_comma_syntax(inner: &str) -> bool {
     inner.contains(',')
 }
 
-/// 移除 CSS 注释 `/* ... */`（CSS Color 4 允许颜色分量间穿插注释，如
-/// `hsl(120/* c */75%/* c */50%)`）。注释是**词法分隔符**，故以空格替换（而非删除），
-/// 避免把 `120/* c */75%` 拼成 `12075%`。未闭合的 `/*` 丢弃其后剩余内容。
-fn strip_css_comments(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut rest = s;
-    while let Some(start) = rest.find("/*") {
-        out.push_str(&rest[..start]);
-        out.push(' ');
-        rest = match rest[start..].find("*/") {
-            Some(end_rel) => &rest[start + end_rel + 2..],
-            None => "",
-        };
-    }
-    out.push_str(rest);
-    out
-}
+// strip_css_comments 单源于 parser::at_rules（R4441：字符串/url 感知共享版；
+// 颜色分量间注释如 `hsl(120/* c */75%/* c */50%)` 同语义——空格替换、未闭合
+// 吞尾），经文件头 use 引入，调用点不动。
 
 /// 返回**顶层**（括号深度 0）首个目标字符的字节位置，无则 None。
 fn top_level_byte_index(s: &str, target: u8) -> Option<usize> {

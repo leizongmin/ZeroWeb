@@ -6446,11 +6446,17 @@ fn collect_svg_presentation_decls(resolved: &HashMap<String, String>) -> CustomP
 
 fn parse_inline_style(style_attr: &str) -> Vec<(String, String, bool)> {
     let mut declarations = Vec::new();
+    // 先剥 CSS 注释——inline style 快路径绕过 tokenizer consume_comment，注释
+    // 滞留字符串使 `/* c */ overflow` 属性名污染查表丢弃（整声明失效）、注释内
+    // `;` 产生假边界（R4441 vlr-017 WPT 实证）。字符串/url 感知（`content: "/*"`、
+    // `url(a/*b)` 原样）。
+    // <https://drafts.csswg.org/css-syntax-3/#comments>
+    let stripped = zero_css_parser::parser::strip_css_comments(style_attr);
     // 按分号分割声明——顶层感知（`()` 嵌套/字符串字面内 `;` 非终止符；
     // `if(style(--x: 3): v; else: w)` 整值保持——裸 split(';') 截断曾阻塞
     // if() inline 声明，css-values-5 §if-notation k111 刀实证）。
     // <https://drafts.csswg.org/css-values-5/#if-notation>
-    for decl in zero_css_parser::parser::split_top_level_semicolons(style_attr) {
+    for decl in zero_css_parser::parser::split_top_level_semicolons(&stripped) {
         let decl = decl.trim();
         if decl.is_empty() {
             continue;

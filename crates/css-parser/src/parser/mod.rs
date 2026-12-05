@@ -13,6 +13,7 @@ mod mixins;
 pub(crate) mod property_validate;
 pub use at_rules::split_top_level_commas;
 pub use at_rules::split_top_level_semicolons;
+pub use at_rules::strip_css_comments;
 pub use helpers::{resolve_page_margin_px, resolve_page_size_px};
 /// k116 跨 crate 导出桥：`mod mixins` 私有（内部类型 `pub(super)` 不外泄），
 /// 聚合载体经本层 `pub use` 提升（lib.rs `pub use parser::MixinDefs`）。

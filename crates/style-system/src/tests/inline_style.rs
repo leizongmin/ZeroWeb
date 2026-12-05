@@ -125,6 +125,40 @@ fn test_inline_style_no_attribute() {
     assert_eq!(style.width, LengthValue::Auto);
 }
 
+// ── 2b. 行内注释（R4441：inline style 快路径绕过 tokenizer consume_comment，
+// `/* c */ overflow` 属性名污染查表丢弃＝整声明失效；vlr-017 WPT 实证）───
+
+#[test]
+fn test_inline_style_leading_comment_property_name() {
+    // 注释前缀污染属性名——剥注释后声明生效。
+    let (doc, div) = make_doc_with_inline_style("/* c */ overflow: hidden");
+    let stylesheets = CssParser::parse_stylesheet("");
+    let mut sys = StyleSystem::new();
+    let style = sys.compute_element_style(&doc, div, &[], None);
+    assert_eq!(style.overflow_x, OverflowValue::Hidden);
+}
+
+#[test]
+fn test_inline_style_trailing_comment_next_declaration() {
+    // vlr-017 真实形态：注释尾随上一声明、下一声明属性名被污染。
+    let (doc, div) = make_doc_with_inline_style("width: 100px; /* block-start margin */ overflow: hidden");
+    let stylesheets = CssParser::parse_stylesheet("");
+    let mut sys = StyleSystem::new();
+    let style = sys.compute_element_style(&doc, div, &[], None);
+    assert_eq!(style.width, LengthValue::Px(100.0));
+    assert_eq!(style.overflow_x, OverflowValue::Hidden);
+}
+
+#[test]
+fn test_inline_style_comment_inside_value() {
+    // 值内注释（词法分隔符——空格替换不拼 token）。
+    let (doc, div) = make_doc_with_inline_style("width: calc(100px /* c */ + 50px)");
+    let stylesheets = CssParser::parse_stylesheet("");
+    let mut sys = StyleSystem::new();
+    let style = sys.compute_element_style(&doc, div, &[], None);
+    assert_eq!(style.width, LengthValue::Px(150.0));
+}
+
 // ── 3. 简写属性展开 ────────────────────────────────────────────────
 
 #[test]
