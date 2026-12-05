@@ -14267,7 +14267,14 @@
     var payload = (typeof structuredClone === 'function') ? structuredClone(message) : message;
     var ports = Object.freeze(_zwConsumeTransferList(transferList, null));
     _zwDetachTransferables(transferList);
-    var ev = _zwMakeMessageEvent('message', { data: payload, origin: origin, source: self, ports: ports }, payload);
+    var ev = _zwMakeMessageEvent('message', {
+      data: payload, origin: origin, ports: ports,
+      // k188（wptfyi-html）：aux 上下文 postToOpener 的 source 槽位——aux 脚本
+      // 执行期 `__zwActiveIframeWin` 置位（part01 脚本包裹桥），e.source = 开窗侧
+      // win（companion 消费 e.source.close() 清理语义）；主窗自投递无槽位回 self。
+      // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-window-postmessage
+      source: (globalThis.__zwActiveIframeWin != null ? globalThis.__zwActiveIframeWin : self)
+    }, payload);
     setTimeout(function () {
       try {
         // s336 R3：postMessage 面派发走逐 listener 微任务链（宿主任务栈空——

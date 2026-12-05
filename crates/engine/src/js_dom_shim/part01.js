@@ -4597,6 +4597,35 @@
       if (entry.flags && entry.flags.aux) {
         try { entry.win.opener = entry.flags.opener != null ? entry.flags.opener : null; } catch (_eAuxOp) {}
         try { entry.win.close = function () {}; } catch (_eAuxCl) {}
+        // k188：named target——子窗 window.name 落 target 名（noopener-target 页
+        // 断 data.name＝window.name；name setter 步 navigable target name）
+        try { if (entry.flags.targetName != null) entry.win.name = String(entry.flags.targetName); } catch (_eK188tn) {}
+        // k188（wptfyi-html）：window.open aux 面——barprop popup 语义＋几何。
+        // auxPopup 为 boolean 时按 windowType 预置 bar 六成员 visible（is-popup-
+        // barprop payload 读 window.locationbar.visible 回投 opener 断言）；
+        // 几何 getter 读 window.open 解析的 auxGeom（features width=401 等落
+        // entry 级几何，opener 断 `assert_equals(data.width, 401)` 真语义），
+        // 未命中（非 open 通道，如 s431 form target=_blank）回落主窗 stub。
+        // https://html.spec.whatwg.org/multipage/window-object.html#window-open-steps
+        if (entry.flags.auxPopup != null) {
+          ['locationbar', 'menubar', 'personalbar', 'scrollbars', 'statusbar', 'toolbar']
+            .forEach(function (_k188bp) {
+              try { entry.win[_k188bp] = { visible: !entry.flags.auxPopup }; } catch (_eK188bp) {}
+            });
+        }
+        var _zwAuxGeom = entry.flags.auxGeom || {};
+        ['innerWidth', 'innerHeight', 'outerWidth', 'outerHeight', 'screenX', 'screenY']
+          .forEach(function (_k188g) {
+            try {
+              Object.defineProperty(entry.win, _k188g, {
+                configurable: true, enumerable: true,
+                get: function () {
+                  if (_zwAuxGeom[_k188g] != null) return _zwAuxGeom[_k188g];
+                  var v = globalThis[_k188g]; return v == null ? 0 : v;
+                }
+              });
+            } catch (_eK188g) {}
+          });
       }
       entry.state = 'done';
       entry.url = typeof effectiveUrl === 'string' && effectiveUrl ? effectiveUrl : url;
@@ -19029,6 +19058,14 @@
           if (this !== globalThis) throw new TypeError('Illegal invocation');
           if (_zwBarVal === null) {
             _zwBarVal = (typeof BarProp === 'function') ? Object.create(BarProp.prototype) : {};
+            // k188：主窗/普通 frame 全局非 popup → visible true（BarProp visible
+            // getter 步＝非 popup；IDL 表缺省 boolean false 仅兜 idlharness 面）。
+            // aux open 通道经 finish 管线 auxPopup 预置覆盖（part01 aux 块）。
+            // https://html.spec.whatwg.org/multipage/window-object.html#barprop-visible-getter
+            try {
+              Object.defineProperty(_zwBarVal, 'visible',
+                { configurable: true, enumerable: true, get: function () { return true; } });
+            } catch (_eK188bv) {}
           }
           return _zwBarVal;
         },

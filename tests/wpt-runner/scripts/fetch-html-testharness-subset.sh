@@ -22,6 +22,14 @@ FILES=(
   # （blank.html 上游 content-length: 0）——下载守卫用 -f 存在性检查，
   # -s 会拒收空文件。
   "common/blank.html"
+  # open-close 域 window.open 页（is-popup-barprop/message-opener 回路）的
+  # postMessage 适配层——缺失时 open-features/window-open 页 async_test 全挂
+  # （k188 勘察：148F 中 132F 语料缺此文件）。runner 内建 testdriver 适配只兜
+  # testdriver.js 缺失，不兜本文件。
+  "common/PrefixedPostMessage.js"
+  # autofill 页 support 脚本（input-autocomplete 簇断言机——parsing 断言面），
+  # 缺失时该域 async_test 挂起（刀188 落位）。
+  "css/support/parsing-testcommon.js"
   "html/semantics/forms/the-output-element/output.html"
   "html/semantics/forms/the-input-element/input-whitespace.html"
   "html/interaction/focus/sequential-focus-navigation-and-the-tabindex-attribute/focus-tabindex-default-value.html"

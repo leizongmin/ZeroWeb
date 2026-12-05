@@ -1228,14 +1228,176 @@
   // 使 open() 返 null，用例断言 `popup.document` 面直接 TypeError）。文档取
   // createHTMLDocument（R81 工厂自带 head+body，跨文档 appendChild 采纳链把主文档
   // body 移入——ownerDocument 翻转断言面）；opener/closed/close/focus/blur 最小面。
-  // target/features/导航/location/视觉视口均缺（FIXME：按语料消费面渐进补齐——
-  // 惰性工厂运行时取，本段装载序早于 document 全量面）。headless 无用户手势 →
-  // 无真窗口系统面，弹窗不装载 URL（url 参数忽略——about:blank 语义）。
-  // https://html.spec.whatwg.org/multipage/#api-for-created-windows
+  // k188（wptfyi-html）真开窗臂：features 分词＋noopener/noreferrer/popup 判定＋
+  // URL 装载（合成 aux entry 管线，s432 锚 _blank 同款 flags 通道——opener/auxPopup
+  // 预置见 part01 finish aux 块）＋伴生窗一致性几何/location/name 面。此前 url
+  // 参数忽略致 PrefixedPostMessage 消息回路（open-features 148F 簇）永挂 page-
+  // Timeout。spec：tokenize a features string（分隔符 ASCII 空白/`=`/`,`；name
+  // ASCII 小写化；值 legacy 布尔）＋window opening steps（noreferrer→noopener；
+  // 无瞬态激活＋features 空→非弹窗，含 "popup"→按值，否则非空→弹窗；noopener/
+  // noreferrer→返 null 伴生窗仍开）。headless 无视窗系统 → 特征值不落几何。
+  // https://html.spec.whatwg.org/multipage/window-object.html#window-open-steps
   globalThis.open = globalThis.open || function open() {
     // 刀139：length 0（open 全 overload 参数 optional——minOverloadLength）＋品牌门。
     _zw139WinGate.call(this);
     try {
+      var _zwFeatStr = String(arguments.length >= 3 && arguments[2] != null ? arguments[2] : '');
+      var _zwFeat = {};
+      var _zwPos = 0, _zwN = _zwFeatStr.length;
+      function _zwWs(c) { return c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f'; }
+      function _zwSepC(c) { return _zwWs(c) || c === '=' || c === ','; }
+      while (_zwPos < _zwN) {
+        while (_zwPos < _zwN && _zwSepC(_zwFeatStr.charAt(_zwPos))) _zwPos++; // 跳前导分隔符（tokenize 步 3.2）
+        var _zwName = '';
+        while (_zwPos < _zwN && !_zwSepC(_zwFeatStr.charAt(_zwPos))) { _zwName += _zwFeatStr.charAt(_zwPos); _zwPos++; } // 步 3.3
+        var _zwLow = _zwName.toLowerCase();
+        // 步 3.4 名称归一化：screenx→left、screeny→top、innerwidth→width、
+        // innerheight→height（有序 map 同键后者覆盖）
+        if (_zwLow === 'screenx') _zwLow = 'left';
+        else if (_zwLow === 'screeny') _zwLow = 'top';
+        else if (_zwLow === 'innerwidth') _zwLow = 'width';
+        else if (_zwLow === 'innerheight') _zwLow = 'height';
+        // 步 3.5：跳空白逼近首个 `=`（`,` 或非分隔符即断）
+        while (_zwPos < _zwN && _zwFeatStr.charAt(_zwPos) !== '=') {
+          var _c35 = _zwFeatStr.charAt(_zwPos);
+          if (_c35 === ',' || !_zwSepC(_c35)) break;
+          _zwPos++;
+        }
+        // 步 3.6：遇分隔符才收值——跳分隔符（`,` 即断）后收集非分隔符
+        // （`width==401` 值 '401'；值 ASCII 小写化）
+        var _zwVal = '';
+        if (_zwPos < _zwN && _zwSepC(_zwFeatStr.charAt(_zwPos))) {
+          while (_zwPos < _zwN && _zwSepC(_zwFeatStr.charAt(_zwPos))) {
+            if (_zwFeatStr.charAt(_zwPos) === ',') break;
+            _zwPos++;
+          }
+          while (_zwPos < _zwN && !_zwSepC(_zwFeatStr.charAt(_zwPos))) { _zwVal += _zwFeatStr.charAt(_zwPos); _zwPos++; }
+        }
+        if (_zwLow !== '') _zwFeat[_zwLow] = _zwVal.toLowerCase();
+      }
+      // parse a boolean feature（spec 步）：空串/"yes"/"true" 短路 true；余走整数
+      // 解析，fail→0，非零 true（"no"/"false"/"0.5" 均解析 fail→false）。
+      // https://html.spec.whatwg.org/multipage/window-object.html#boolean-feature
+      function _zwLegacyBool(v) {
+        var s = String(v == null ? '' : v).toLowerCase();
+        if (s === '') return true;
+        if (s === 'yes' || s === 'true') return true;
+        var n = _zwParseInt(s);
+        if (n === null) n = 0;
+        return n !== 0;
+      }
+      var _zwNoopener = false;
+      var _zwNoreferrer = false;
+      if (Object.prototype.hasOwnProperty.call(_zwFeat, 'noreferrer') && _zwLegacyBool(_zwFeat.noreferrer)) { _zwNoopener = true; _zwNoreferrer = true; }
+      if (Object.prototype.hasOwnProperty.call(_zwFeat, 'noopener') && _zwLegacyBool(_zwFeat.noopener)) _zwNoopener = true;
+      // window open steps 步 10：noopener/noreferrer 解析后即自 tokenized 集移除
+      // ——'noopener' 单特征移除后 tokenized 空 → popup 判定步 1 → 非 popup。
+      delete _zwFeat.noopener;
+      delete _zwFeat.noreferrer;
+      var _zwPopup;
+      var _zwFeatCount = 0;
+      for (var _zwFk in _zwFeat) { if (Object.prototype.hasOwnProperty.call(_zwFeat, _zwFk)) _zwFeatCount++; }
+      if (Object.prototype.hasOwnProperty.call(_zwFeat, 'popup')) _zwPopup = _zwLegacyBool(_zwFeat.popup);
+      // check if a popup window is requested（spec 六特征链；popup 键已短路）：
+      // location/toolbar 双 false → popup；menubar false → popup；resizable
+      // default true、false → popup；scrollbars/status default false、false →
+      // popup；全 true 才非 popup。tokenized 空（步 1）→ false。
+      // https://html.spec.whatwg.org/multipage/window-object.html#checking-if-a-popup-window-is-requested
+      else if (_zwFeatCount === 0) _zwPopup = false;
+      else {
+        var _zwF = function (n) { return Object.prototype.hasOwnProperty.call(_zwFeat, n); };
+        var _zwL1 = _zwF('location') ? _zwLegacyBool(_zwFeat.location) : false;
+        var _zwL2 = _zwF('toolbar') ? _zwLegacyBool(_zwFeat.toolbar) : false;
+        if (!_zwL1 && !_zwL2) _zwPopup = true;
+        else if (!_zwF('menubar') || !_zwLegacyBool(_zwFeat.menubar)) _zwPopup = true;
+        else if (_zwF('resizable') && !_zwLegacyBool(_zwFeat.resizable)) _zwPopup = true; // resizable default true
+        else if (!_zwF('scrollbars') || !_zwLegacyBool(_zwFeat.scrollbars)) _zwPopup = true;
+        else _zwPopup = !_zwF('status') || !_zwLegacyBool(_zwFeat.status);
+      }
+      // k188：geometry 特征解析（整数提取截断形——可选空白/符号＋数字序列，
+      // 首个非数字后忽略，无数字前缀 fail；语料语义 '405.5'→405、'-404.5'
+      // →-404、'405e1'→405，WPT 断言名 "value after first non-digit will be
+      // ignored"）。fail/0 → 忽略（non-integer 页 `width=0` 基线＝absence）；
+      // 正数 < 下限 → 下限，负数 → 下限（negative 页 width=1/-404 基线均最小
+      // 窗）；width/height 下限 100，left/top/screenX/screenY 下限 0。无 upper
+      // clamp（语料无窄屏钳形断言面）。
+      function _zwParseInt(v) {
+        var s = String(v == null ? '' : v);
+        var m = /^[ \t\n\r\f]*([+-]?[0-9]+)/.exec(s);
+        if (!m) return null;
+        var n = parseInt(m[1], 10);
+        return isNaN(n) ? null : n;
+      }
+      var _zwGeomRaw = {};
+      function _zwGeomSet(name, floor) {
+        if (!Object.prototype.hasOwnProperty.call(_zwFeat, name)) return;
+        var n = _zwParseInt(_zwFeat[name]);
+        if (n === null || n === 0) return;
+        _zwGeomRaw[name] = n < 0 ? floor : (n < floor ? floor : n);
+      }
+      _zwGeomSet('width', 100); _zwGeomSet('height', 100);
+      _zwGeomSet('left', 0); _zwGeomSet('top', 0);
+      // 名键经 tokenization 步 3.4 归一化——width/height 映 inner/outer 几何，
+      // left/top 映 screen 几何（screenLeft/screenTop 别名同步）
+      var _zwGeom188 = {
+        innerWidth: _zwGeomRaw.width,
+        innerHeight: _zwGeomRaw.height,
+        outerWidth: _zwGeomRaw.width,
+        outerHeight: _zwGeomRaw.height,
+        screenX: _zwGeomRaw.left,
+        screenY: _zwGeomRaw.top,
+        screenLeft: _zwGeomRaw.left,
+        screenTop: _zwGeomRaw.top
+      };
+      var _zwTargetName = arguments.length >= 2 && arguments[1] != null ? String(arguments[1]) : '';
+      // '_' 开头为 browsing context 关键字（_blank/_self/_parent/_top），不走
+      // named 复用 registry
+      var _zwIsNamed = _zwTargetName !== '' && _zwTargetName.charAt(0) !== '_';
+      var _zwOpenHref = 'about:blank';
+      try {
+        var _zwUrlArg = arguments.length >= 1 ? arguments[0] : undefined;
+        var _zwBaseU = (typeof globalThis._zwDocBaseURL === 'function')
+          ? globalThis._zwDocBaseURL() : String(globalThis.location.href || 'about:blank');
+        _zwOpenHref = new URL(_zwUrlArg == null || _zwUrlArg === '' ? 'about:blank' : String(_zwUrlArg), _zwBaseU).href;
+      } catch (_eK188u) { _zwOpenHref = 'about:blank'; }
+      // k188：named target 复用（rules for choosing a navigable existing 分支）
+      // ——同名再 open → 在既有窗装载（windowType existing，步 16 noopener 仅
+      // 抑制 set opener，既有 opener 关系保持——noopener-target 页断 haveOpener
+      // true），返同一 companion（noopener 激活返 null 但导航仍发生）。首开
+      // about:blank 无 entry（key null），复用时补建。
+      // https://html.spec.whatwg.org/multipage/document-urls.html#choosing-a-navigable
+      var _zwAuxKey = null;
+      if (_zwIsNamed && globalThis.__zwAuxOpenByName
+          && Object.prototype.hasOwnProperty.call(globalThis.__zwAuxOpenByName, _zwTargetName)
+          && typeof _zwLoadIframeEntry === 'function') {
+        var _zwReg = globalThis.__zwAuxOpenByName[_zwTargetName];
+        if (_zwOpenHref !== 'about:blank') {
+          try {
+            globalThis.__zwAuxOpenSeq = (globalThis.__zwAuxOpenSeq | 0) + 1;
+            var _zwRegKey = _zwReg.key || ('__zwAuxOpen:' + globalThis.__zwAuxOpenSeq);
+            _zwLoadIframeEntry(_zwRegKey, _zwOpenHref,
+              { aux: true, opener: globalThis, targetName: _zwTargetName,
+                referrer: _zwNoreferrer ? '' : undefined });
+            _zwReg.key = _zwRegKey; // blank 首开补建的 entry key 回写（companion href getter 消费）
+          } catch (_eK188r) {}
+        }
+        if (_zwNoopener) return null;
+        if (_zwReg.win != null) return _zwReg.win;
+      }
+      if (_zwOpenHref !== 'about:blank' && typeof _zwLoadIframeEntry === 'function') {
+        try {
+          globalThis.__zwAuxOpenSeq = (globalThis.__zwAuxOpenSeq | 0) + 1;
+          _zwAuxKey = '__zwAuxOpen:' + globalThis.__zwAuxOpenSeq;
+          _zwLoadIframeEntry(_zwAuxKey, _zwOpenHref,
+            { aux: true, opener: _zwNoopener ? null : globalThis, auxPopup: _zwPopup, auxGeom: _zwGeom188,
+              // noreferrer → 子窗 document.referrer 空（window open steps 步 12
+              // referrerPolicy no-referrer；windowFeature-values-target 断
+              // haveReferrer false）
+              referrer: _zwNoreferrer ? '' : undefined,
+              targetName: _zwTargetName !== '' ? _zwTargetName : undefined });
+        } catch (_eK188l) {}
+      }
+      if (_zwNoopener) return null;
       var _zwOpenDoc = null;
       var _zwOpenImpl = globalThis.document && globalThis.document.implementation;
       if (_zwOpenImpl && typeof _zwOpenImpl.createHTMLDocument === 'function') {
@@ -1250,11 +1412,72 @@
         document: _zwOpenDoc,
         opener: globalThis,
         closed: false,
+        name: _zwTargetName,
         close: function () { this.closed = true; },
         focus: function () {},
         blur: function () {}
       };
+      // k188：companion location 最小面（href 反映装载 URL）＋几何（features 解析
+      // 值优先——open_initial_size 断 `data.width == win.innerWidth` 同一特征值；
+      // 未命中回落主窗 stub）。
+      try {
+        var _zwOUrl = new URL(_zwOpenHref);
+        _zwOpenWin.location = {
+          href: _zwOUrl.href,
+          origin: _zwOUrl.origin,
+          host: _zwOUrl.host,
+          hostname: _zwOUrl.hostname,
+          port: _zwOUrl.port,
+          protocol: _zwOUrl.protocol,
+          pathname: _zwOUrl.pathname,
+          search: _zwOUrl.search,
+          hash: _zwOUrl.hash
+        };
+      } catch (_eK188loc) {
+        try { _zwOpenWin.location = { href: _zwOpenHref }; } catch (_eK188loc2) {}
+      }
+      // named 复用导航后 companion href 反映 entry 当前 URL（window-open-noopener
+      // ?indexed 断 `w1.location.href !== 'about:blank'`——同 navigable 装载语义）
+      try {
+        Object.defineProperty(_zwOpenWin.location, 'href', {
+          configurable: true, enumerable: true,
+          get: function () {
+            try {
+              if (_zwIsNamed && globalThis.__zwAuxOpenByName
+                  && globalThis.__zwAuxOpenByName[_zwTargetName]) {
+                var _zwRegK = globalThis.__zwAuxOpenByName[_zwTargetName].key;
+                var _zwEntryH = (_zwRegK != null && typeof _iframeDocCache !== 'undefined')
+                  ? _iframeDocCache[_zwRegK] : null;
+                if (_zwEntryH && _zwEntryH.url) return String(_zwEntryH.url);
+              }
+            } catch (_eK188uh) {}
+            return _zwOUrl ? _zwOUrl.href : _zwOpenHref;
+          }
+        });
+      } catch (_eK188uh2) {}
+      ['innerWidth', 'innerHeight', 'outerWidth', 'outerHeight', 'screenX', 'screenY', 'screenLeft', 'screenTop']
+        .forEach(function (_zwG) {
+          try {
+            Object.defineProperty(_zwOpenWin, _zwG, {
+              configurable: true, enumerable: true,
+              get: function () {
+                if (_zwGeom188[_zwG] != null) return _zwGeom188[_zwG];
+                var v = globalThis[_zwG]; return v == null ? 0 : v;
+              }
+            });
+          } catch (_eK188g) {}
+        });
       try { _zwOpenDoc.defaultView = _zwOpenWin; } catch (_eOpenDv) {}
+      // named 复用 registry 记录（含 about:blank 首开——key null 复用补建）
+      if (_zwIsNamed) {
+        try {
+          if (!globalThis.__zwAuxOpenByName) globalThis.__zwAuxOpenByName = {};
+          if (!globalThis.__zwAuxOpenByName[_zwTargetName]) {
+            globalThis.__zwAuxOpenByName[_zwTargetName] = { key: _zwAuxKey, win: null };
+          }
+          globalThis.__zwAuxOpenByName[_zwTargetName].win = _zwOpenWin;
+        } catch (_eK188reg) {}
+      }
       return _zwOpenWin;
     } catch (_eOpen) {
       return null;
