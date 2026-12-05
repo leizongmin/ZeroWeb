@@ -635,6 +635,16 @@ struct BuildContext {
     dfs_order: Vec<(NodeId, u32)>,
     /// R3808：带 clear 的块级元素集合（同上预计算）。
     r3808_cleared_block_nodes: HashSet<NodeId>,
+    /// R4452：根元素 DOM id（first element，通常 html）。
+    root_dom: Option<NodeId>,
+    /// R4452：根元素的有效帧 wm（R5498 根帧转置＋R4450 principal 传播后的
+    /// root_cb_wm）。根帧转置使根元素的 taffy 子树同帧（R5497 缺陷 4：混合帧
+    /// 对使 body 行内 fill 消费错轴），而根元素 computed wm 可仍为 htb
+    ///（body 显式 vertical 传播为 ICB 帧、html 自身值不参与裁决）——递归传
+    /// 子代帧时根元素须按 effective wm，按 computed 传会使 body 及其子代与
+    /// 根异帧：taffy 把首子列 gap margin 错折进物理 y（探针 zz_probe4452 Q1
+    /// body y=16/chrome 8，Q4 html 显式 vertical 同形全转置帧则正确）。
+    root_effective_wm: WritingModeValue,
 }
 
 impl BuildContext {
@@ -654,6 +664,8 @@ impl BuildContext {
             r3808_cleared_block_nodes: HashSet::new(),
             float_dfs_order: Vec::new(),
             dfs_order: Vec::new(),
+            root_dom: None,
+            root_effective_wm: WritingModeValue::HorizontalTb,
         }
     }
 
@@ -783,6 +795,9 @@ pub(crate) fn build_layout_tree_with_r109(
     //（css-writing-modes-3 §7.1）——根节点亦交换进 taffy，与 body 及以下同帧
     //（R5497 缺陷 4：混合帧对使 body 行内 fill 消费 ICB 物理宽而非行内轴）。
     let root_cb_wm = root_cb_writing_mode(doc, styles);
+    // R4452：根元素 effective 帧记入 ctx，递归传子代帧时按此（见字段注）。
+    ctx.root_dom = Some(first_element);
+    ctx.root_effective_wm = root_cb_wm.clone();
 
     let root_taffy_id = build_subtree(
         &mut ctx,
@@ -4836,6 +4851,15 @@ fn build_subtree(
                     child_taffy_ids.push(anon_taffy);
                 } else {
                     // 元素节点：正常递归构建
+                    // R4452：根元素的子代帧取传播后 effective wm——principal
+                    // 传播（R4450）使根帧转置时根 computed 仍可为 htb，按
+                    // computed 传会使 body 与根异帧（混合帧对，见
+                    // root_effective_wm 字段注）。
+                    let child_frame_wm = if ctx.root_dom == Some(dom_id) {
+                        ctx.root_effective_wm.clone()
+                    } else {
+                        own_writing_mode.clone()
+                    };
                     let child_taffy = build_subtree(
                         ctx,
                         doc,
@@ -4843,7 +4867,7 @@ fn build_subtree(
                         child_dom,
                         grid_areas.as_ref(),
                         false,
-                        own_writing_mode.clone(),
+                        child_frame_wm,
                         viewport_w,
                         viewport_h,
                     );

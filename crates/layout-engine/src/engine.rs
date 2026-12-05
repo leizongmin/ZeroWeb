@@ -2958,7 +2958,18 @@ impl LayoutEngine {
             (height - border_top - border_bottom - padding_top - padding_bottom).max(0.0)
         };
 
-        // 递归提取子节点（使用此元素自身的 writing mode）
+        // 递归提取子节点（使用此元素自身的 writing mode；R4452：根元素例外——
+        // taffy 树唯无父节点即根，其子代帧取传播后 effective wm（extract 根调用
+        // 传入的 root_cb_wm）。principal 传播（R4450）使根帧转置时根 computed 仍
+        // 可为 htb，按 computed 传会使 body 与根异帧（建树端 build_subtree 同构
+        // 特判，tree.rs root_effective_wm 字段注），taffy 把首子列 gap margin 错
+        // 折进物理 y（探针 zz_probe4452 Q1 body y=16/chrome 8，Q4 html 显式
+        // vertical 全转置帧则正确）。
+        let child_frame_wm = if taffy.parent(taffy_id).is_none() {
+            parent_writing_mode.clone()
+        } else {
+            own_writing_mode.clone()
+        };
         let children_taffy = taffy.children(taffy_id).unwrap_or_default();
         let mut children_boxes = Vec::with_capacity(children_taffy.len());
         for child_taffy in &children_taffy {
@@ -2967,7 +2978,7 @@ impl LayoutEngine {
                 *child_taffy,
                 taffy_to_dom,
                 styles,
-                &own_writing_mode,
+                &child_frame_wm,
                 doc,
                 r109,
                 matches!(
