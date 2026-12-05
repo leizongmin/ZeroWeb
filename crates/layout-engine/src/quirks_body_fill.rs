@@ -43,10 +43,15 @@ pub fn apply_quirks_body_fill(
         return;
     }
     // html auto 高才 fills（显式 height——含 100%——用户指定不干扰）。
+    // `calc-size(...)` 声明槽（style.height 保持级联原样 Auto＋原文入
+    // calc_size_slots，apply.rs 捕获口径）计算值是 calc-size 形非 auto
+    //（css-values-5 §8 保形进 computed）——显式声明不 fill（WPT
+    // calc-size-no-body-height-quirk-001：body `calc-size(auto, size)` 底边
+    // 贴文本；R4444 勘形）。
     let html_auto = root
         .node_id
         .and_then(|id| styles.get(&id))
-        .is_some_and(|s| matches!(s.height, zero_css_parser::values::LengthValue::Auto));
+        .is_some_and(height_slot_is_auto);
     if !html_auto {
         return;
     }
@@ -61,11 +66,20 @@ pub fn apply_quirks_body_fill(
             && child
                 .node_id
                 .and_then(|id| styles.get(&id))
-                .is_some_and(|s| matches!(s.height, zero_css_parser::values::LengthValue::Auto))
+                .is_some_and(height_slot_is_auto)
         {
             fill_icb_height(child, icb_height);
         }
     }
+}
+
+/// quirks fill 的「真 auto」判据：computed height 为 auto 且该槽未被
+/// `calc-size(...)` 声明占据（槽捕获保持级联原样 Auto——原文槽是显式声明的
+/// 保形物化，见模块文档）。R4444 修订（WPT calc-size-no-body-height-quirk-001
+/// 实证 R4443 gate 缺口）。
+fn height_slot_is_auto(s: &ComputedStyle) -> bool {
+    matches!(s.height, zero_css_parser::values::LengthValue::Auto)
+        && !s.calc_size_slots.as_ref().is_some_and(|sl| sl.height.is_some())
 }
 
 /// min-height 语义填充：内容超高（≥ICB）不动；否则 height→ICB（frame 保持——

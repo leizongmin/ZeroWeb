@@ -126,3 +126,17 @@ fn r4443_quirks_vertical_root_untouched_by_htb_arm() {
     assert_eq!(local_name(&r.root, &doc), "html");
     assert_h(&r.root, "vlr quirks root", 493.0);
 }
+
+/// ⑦（R4444）显式 `calc-size(auto, size)` 声明不 fill：style.height 槽保持级联
+/// 原样 Auto 但计算值是 calc-size 形非 auto（css-values-5 §8 保形进 computed；
+/// WPT calc-size-no-body-height-quirk-001 同形——body 底边贴文本＝内容高 40）。
+/// html 无声明仍真 auto fill ICB（背景透明不影响 ref 像素比较）。
+#[test]
+fn r4444_quirks_calc_size_height_not_filled() {
+    let (doc, r) = compute(
+        r#"<html style="margin:0"><body id="bd" style="margin:0;height:calc-size(auto, size)"><div style="width:30px;height:40px"></div></body></html>"#,
+    );
+    assert_h(&r.root, "calc-size html", 493.0);
+    let body = find_by_id(&r.root, "bd", &doc).expect("body 盒在");
+    assert_h(body, "calc-size body", 40.0);
+}
