@@ -14549,6 +14549,12 @@
             if (opts.doc.body) _zwCeRealmDefineUpgradeWalk(opts.doc.body, _k122nm, ctor, childInstance, 0);
             if (opts.doc.head) _zwCeRealmDefineUpgradeWalk(opts.doc.head, _k122nm, ctor, childInstance, 0);
             _zwCeRealmDefineUpgradeWalk(opts.doc, _k122nm, ctor, childInstance, 0);
+            // k200：documentElement 根——R177 合成 docEl（空 iframe 文档）不入
+            // doc.childNodes（R220 双树纪律），doc 根走查 miss 其子树（upgrading.html
+            // IFRAME C 面：连接后 define 不升级）。合成 docEl 子元素 resolve 沿
+            // parentNode→docEl→ownerDocument 命中 realm 槽（_zwCeResolveElementRegistry
+            // 尾臂）——根补上即门过。真实 docEl 重复走查由 P13 章门早退零重放。
+            if (opts.doc.documentElement) _zwCeRealmDefineUpgradeWalk(opts.doc.documentElement, _k122nm, ctor, childInstance, 0);
           } catch (_eCe122dw) {}
         }
         return _r122def;
@@ -14570,7 +14576,8 @@
       upgrade: function (root) {
         // 刀123：SR 边界级联（_k123Cascade=true——upgrade() 面 per-SR governing
         // registry 再派发；见 _ceUpgradeSubtree SR 臂注）。
-        try { _ceUpgradeSubtree(root, childInstance, true); } catch (_eK122dUp) {}
+        // k200：第 4 参 true＝disable-shadow 前置检查仅本 API 面激活。
+        try { _ceUpgradeSubtree(root, childInstance, true, true); } catch (_eK122dUp) {}
       },
       // 同主 registry：Chromium 相容面（语义与依据见 part03 主 registry 注）。
       polyfillWrapFlushCallback: function (_callback) {},
@@ -15281,7 +15288,31 @@
     if (!entry && isName && globalThis.__zwCERegistryLookup) {
       entry = globalThis.__zwCERegistryLookup(String(isName), tag);
     }
-    if (!entry) entry = _ce_registry[tag] || null;
+    // k200：全局表兜底收窄到主文档域（spec #look-up-a-custom-element-definition——
+    // definition lookup 按元素 node document 的 custom element registry）。旧无域
+    // 兜底使主文档定义升级任意文档域元素（upgrading.html E 面：主 create 元素插入
+    // no-bc 文档被误升级；镜像面＝iframe doc 域元素漏 realm 表升级→本路由同时补
+    // realm 条目表消费）。主文档域（ownerDocument 恒等 globalThis.document，R191
+    // adopt 章读面同源）表即 _ce_registry＝旧行为零变化；no-bc/轻量文档（doc 无
+    // _zwCERegistry 槽且非主文档）→ null 不升级。
+    if (!entry) {
+      var _k200UpReg = null;
+      try {
+        var _k200UpDoc = el.ownerDocument;
+        if (_k200UpDoc && typeof _zwCeDocDefault === 'function') _k200UpReg = _zwCeDocDefault(_k200UpDoc);
+      } catch (_eK200UpRg) { _k200UpReg = null; }
+      if (_k200UpReg) {
+        var _k200UpTbl = null;
+        try { _k200UpTbl = _zwCeRegEntries.get(_k200UpReg); } catch (_eK200UpTb) { _k200UpTbl = null; }
+        if (_k200UpTbl) {
+          entry = _k200UpTbl[tag] || null;
+          if (!entry && isName != null) {
+            var _k200UpE = _k200UpTbl[String(isName)];
+            if (_k200UpE && _k200UpE.ctor && _k200UpE.isCustomizedBuiltIn && _k200UpE.localName === tag) entry = _k200UpE;
+          }
+        }
+      }
+    }
     if (entry && entry.ctor && _zwK119HtmlNs(el)) { // 刀119：非 HTML ns 不升级（spec #look-up-a-custom-element-definition step 2）
       // 已是 custom 实例（原型已挂）不重放。_ceRunCtor = 升级原语：ctor + 初始 attr 派发
       // （克隆携带的 markup 属性在升级时初始派发——返修 F1，spec upgrade enqueue step）。
@@ -16021,11 +16052,31 @@
   // _k117hRollbackProto 的 autonomous 判定，所有升级面对称）；保留形参位兼容
   // createElement 面调用点。历史：v1 无条件回滚／v3 仅 createElement 面回滚均被
   // cbie/parser-fallsback 双页分歧证伪，v4 终形见 _k117hRollbackProto 头注。
-  function _ceRunCtorInner(ctor, el, rollbackOnThrow, _k119WalkEntry, _k199CreateFace) {
+  function _ceRunCtorInner(ctor, el, rollbackOnThrow, _k119WalkEntry, _k199CreateFace, _k200Entry) {
     // 先查章、先盖章再执行 ctor 体（spec：ctor 执行前已置 custom 态——ctor 体内同步再入
     // 升级面不重放）。el 恒为对象（walk/创建面只传元素节点），WeakMap 读写不触及元素自身
     // trap，不会抛。
     if (_ceUpgraded.get(el)) return el;
+    // k200：disable-shadow 升级前置检查（spec「upgrade a custom element」步 1——
+    // definition 的 disabledFeatures 含 'shadow' 且元素 shadow root 非空 → throw
+    // NotSupportedError；异常经 try-upgrade catch 段 report 不向调用方传播）。位次在
+    // 章前：升级从未开始，**不盖** _ceUpgraded 章、不换原型、不触发 k117h 回滚（区别
+    // 于 ctor 抛错面——回滚目标 HTMLUnknownElement 只服务「升级已启动后失败」）。
+    // k117h 面 upgrade-custom-element-error-event 与本臂互斥不重叠（彼处 disabledFeatures
+    // 缺省）。
+    // https://html.spec.whatwg.org/multipage/custom-elements.html#upgrading-a-custom-element
+    if (_k200Entry && _k200Entry.disabledFeatures && typeof _k200Entry.disabledFeatures.indexOf === 'function'
+        && _k200Entry.disabledFeatures.indexOf('shadow') >= 0) {
+      var _k200Sr = null;
+      try { _k200Sr = el.shadowRoot; } catch (_eK200Sr) { _k200Sr = null; }
+      if (_k200Sr != null && _k200Sr !== undefined && _k200Sr.nodeType === 11) {
+        var _k200Exc = new (globalThis.DOMException || Error)(
+          "Failed to execute 'upgrade' on 'CustomElementRegistry': the element's shadow root is non-null and the definition's disabled features include 'shadow'",
+          'NotSupportedError');
+        try { globalThis._zwReportListenerError(_k200Exc, _k117hCtorRealmWin(ctor)); } catch (_eK200Rp) {}
+        return el;
+      }
+    }
     _ceUpgraded.set(el, true);
     // 刀117b：`new klass()` 在途（WC-M1 createElement 升级）——只盖章＋挂原型不跑体
     // （ctor 已在外层执行栈上，体随外层链执行；嵌套全体执行曾致同一元素体双跑）。
@@ -16206,11 +16257,18 @@
   // 非 HTML ⇒ null」；svg/mathml ns 元素不查 registry 不升级。判定走 namespaceURI
   // getter（zz-k119-p-ns-probe zz2 实证解析 svg 元素该读面权威；`_zwIsSvgNsEl` 的
   // sel 路径被对象型 `__zwHandle` 真值短路返回 ''——zz5 实证——不可用）。ns 信息
-  // 缺失（undefined/null/''）保守按 HTML 处理（保持既有行为，仅显式非 HTML ns 拦截）。
+  // 缺失（undefined/''——plain `_zwMEl` 产物无 own ns 槽）保守按 HTML 处理；
+  // 刀200（upgrading.html adopt-back 面）：**显式 null** ns = XML 型文档产物
+  //（new Document()/createDocument(xml)/XHR responseXML——各工厂 defineProperty
+  // 直落 null，zz-k200b-probe F1 实证）判非 HTML ⇒ 不查 registry 不升级——adopt
+  // 回主文档插入后 proto 保持 Element.prototype（页 L80-86 else 臂）。sel/handle
+  // world getter 对 HTML 产物回落显式 xhtml（part04 R5000 miss 臂）、iframe HTML
+  // doc 显式 xhtml（part05 _zwIframeCreateElement）——均不受本收窄影响。
+  // https://html.spec.whatwg.org/multipage/custom-elements.html#look-up-a-custom-element-definition
   function _zwK119HtmlNs(n) {
     try {
       var ns = n ? n.namespaceURI : null;
-      return ns == null || ns === '' || ns === 'http://www.w3.org/1999/xhtml';
+      return ns === undefined || ns === '' || ns === 'http://www.w3.org/1999/xhtml';
     } catch (_eK119Ns) { return true; }
   }
   // 刀119：构造/升级分流树序判据——runner 全量树＋逐脚本模型下 define 升级面合流了
@@ -16228,9 +16286,9 @@
       return (scr.compareDocumentPosition(el) & 4) !== 0;
     } catch (_eK119To) { return false; }
   }
-  function _ceRunCtor(ctor, el, rollbackOnThrow, _k119WalkEntry, _k199CreateFace) {
+  function _ceRunCtor(ctor, el, rollbackOnThrow, _k119WalkEntry, _k199CreateFace, _k200Entry) {
     _zwCeUpgDepth++;
-    try { return _ceRunCtorInner(ctor, el, rollbackOnThrow, _k119WalkEntry, _k199CreateFace); } finally { _zwCeUpgDepth--; }
+    try { return _ceRunCtorInner(ctor, el, rollbackOnThrow, _k119WalkEntry, _k199CreateFace, _k200Entry); } finally { _zwCeUpgDepth--; }
   }
   var _CE_RESERVED = {
     'annotation-xml': 1, 'color-profile': 1, 'font-face': 1, 'font-face-src': 1,
@@ -16658,7 +16716,8 @@
       } catch (_eK122dThis) { _k122dReg = undefined; }
       try {
         // 刀123：upgrade() 面 SR 边界级联（同 childInstance.upgrade 臂注）。
-        _ceUpgradeSubtree(root, _k122dReg, true);
+        // k200：第 4 参 true＝disable-shadow 前置检查仅本 API 面激活。
+        _ceUpgradeSubtree(root, _k122dReg, true, true);
       } catch (_e) {}
     },
     // polyfillWrapFlushCallback（Chromium 相容面，非 HTML spec API）：webcomponents
@@ -17280,7 +17339,7 @@
 
   // R3269 upgrade 子树遍历：DFS（firstChild → nextSibling），对每个 Element 节点，tag 命中 registry 则
   // setPrototypeOf 升级 + 已连入 document 触发 connectedCallback。Text/Comment 跳过（无 tag）。
-  function _ceUpgradeNode(el, _k119WalkEntry, _k122dReg) {
+  function _ceUpgradeNode(el, _k119WalkEntry, _k122dReg, _k200Api) {
     var tag = _elTagName(el);
     if (tag) {
       var tagLc = tag.toLowerCase();
@@ -17337,7 +17396,21 @@
               ? _zwCeResolveElementRegistry(el) : null;
           } catch (_eK122dEf2) { _k122dEffR = null; }
           if (_k122dEffR && _k122dEffR !== globalThis.customElements) return;
-          entry = _ce_registry[tagLc];
+          // k200：全局表兜底收窄到主文档域（同 `_ceUpgradeElIfRegistered` 刀k200 臂
+          // ——definition lookup 按元素 node document registry；ownerDocument trap
+          // 先读 R191 adopt 章，adopt-back 面插入时序下章指向主文档即全局表）。主
+          // 文档域表＝_ce_registry 旧行为零变化；no-bc/轻量文档域 null 不升级；iframe
+          // doc 域消费 realm 条目表（connect 扫描镜像臂——probe IFRAME D/E 路径）。
+          var _k200CnReg = null;
+          try {
+            var _k200CnDoc = el.ownerDocument;
+            if (_k200CnDoc && typeof _zwCeDocDefault === 'function') _k200CnReg = _zwCeDocDefault(_k200CnDoc);
+          } catch (_eK200Cn) { _k200CnReg = null; }
+          var _k200CnTbl = null;
+          if (_k200CnReg) {
+            try { _k200CnTbl = _zwCeRegEntries.get(_k200CnReg); } catch (_eK200Cn2) { _k200CnTbl = null; }
+          }
+          entry = (_k200CnTbl && _k200CnTbl[tagLc]) || null;
         }
       }
       // WC-M1 切片 4：customized built-in 升级——is 内容属性命中（localName 匹配）。
@@ -17381,7 +17454,13 @@
           // upgrade step 的 ctor 执行 + enqueue step）。ctor 异常吞（`_ceRunCtor` 内 try/catch，
           // 升级失败不中断子树遍历）。`_ceRunCtor` 内部先盖章再执行 ctor 体——ctor 体内同步再入
           // 本 walk 不重放。
-          _ceRunCtor(entry.ctor, el, undefined, _k119WalkEntry);
+          // k200：disable-shadow 升级前置检查**仅 upgrade() API 面**激活（第 4 参
+          // _k200Api 由 _ceUpgradeSubtree 两 API 调用点置 true）——本函数同服务
+          // 连接/解析升级面，元素若带 DSR shadow root（engine 物化不查
+          // disabledFeatures，缺口在册），检查误抛且不盖章＝元素留为永久候选，
+          // 双站重试致整页挂死（declarative-with-disabled-shadow 电池/复跑双
+          // Timeout 实证；对照臂 disabledFeatures⊥DSR 两变体均完成）。
+          _ceRunCtor(entry.ctor, el, undefined, _k119WalkEntry, undefined, _k200Api ? entry : undefined);
         }
         // 升级后若已连入 document，触发 connectedCallback（spec：upgrade 已 connected 的元素触发回调）。
         // connect 派发独立于升级一次性（创建面升级 / define 前已连的元素首连仍由此派发）；重复派发
@@ -17416,7 +17495,7 @@
     // 链——平面 walk 逐候选调用时会对每候选重走整子树（O(N·depth) trap 往返），
     // 故递归上提到子树入口。
   }
-  function _ceUpgradeSubtree(root, _k122dReg, _k123Cascade) {
+  function _ceUpgradeSubtree(root, _k122dReg, _k123Cascade, _k200Api) {
     // 刀122d（wptfyi-dom s10k146）：shadow-including 先序栈式——host 元素访问后其
     // shadow 子树先于 light 子树下行（DOM spec shadow-including tree order；
     // upgrade.html「shadow-including descendants (and not descendants)」面——旧
@@ -17429,7 +17508,7 @@
     while (_stkU.length && _gU++ < 200000) {
       var _nU = _stkU.pop();
       if (!_nU || typeof _nU.nodeType !== 'number') continue;
-      _ceUpgradeNode(_nU, undefined, _k122dReg);
+      _ceUpgradeNode(_nU, undefined, _k122dReg, _k200Api);
       var _isTplU = false;
       if (_nU.nodeType === 1) {
         var _tgU = '';
@@ -17473,7 +17552,7 @@
             else if (_k123SrReg === _k122dReg) _k123Dispatch = false;
             else if (_k122dReg === undefined && _k123SrReg === globalThis.customElements) _k123Dispatch = false;
             if (_k123Cascade && _k123Dispatch) {
-              _ceUpgradeSubtree(_srU, _k123SrReg, true);
+              _ceUpgradeSubtree(_srU, _k123SrReg, true, _k200Api);
             } else {
               _stkU.push(_srU);
             }
@@ -18592,7 +18671,7 @@
   //   时记当下 root-walk 判得的树文档，断开时保留（供再连接比对）。判定链：
   //   上次记账文档 ≠ 本次树文档 → adopted；首次连接（无记账）→ 不派发（spec：新
   //   元素首次插入无 old document）。
-  function _ceApplyConn(rootProxy, connected, hintDoc, adoptOnly) {
+  function _ceApplyConn(rootProxy, connected, hintDoc, adoptOnly, _k200Synthetic) {
     // s10k30 刀㉚（wptfyi-dom）：registry 空表快径——全局与 scoped 表均无注册时
     // 任何连接/adopt/disconnect 派发都无观测面（回调不存在；记账消费面只有
     // define 后 upgrade walk，其重走树自身判定），跳过整树 walk。否则 shadow
@@ -18642,6 +18721,39 @@
       try { isElement = node.nodeType === 1; } catch (_eNt) { isElement = false; }
       if (ns || nh) {
         entry = _ceEntryFor(key, ns, nh);
+        // 刀200（upgrading.html iframe adopt+insert 面 L186 assert_true instanceof）：
+        // 主文档 createElement 产物（handle world 章）经合成 docEl appendChild 收养
+        // 插入 iframe 文档时，定义在 iframe per-realm registry（`_zwCERegistry` 槽）
+        // ——_ceEntryFor 只查主表（含 cbi 反查同读主表）恒 miss → 连接面无 entry
+        // 不升级。主表 miss 后按 node document 的默认 registry 反查，判据与 plain
+        // 分支 k117f 臂同源（非全局实例、非 null 印、有 .get），entry 形 {ctor} 一致。
+        // 不写 _ceEntryByKey 缓存（缓存只绑主表 gen，per-realm 定义可后到）。
+        // **synthetic 门**（`_k200Synthetic`，第 5 参）：与升级位门加宽同域——host
+        // 写流物化挂接站不反查（counter-construct 的 host 解析器升级站承载语义，
+        // shim 站反查会抢跑，见升级位门注释 A/B 定谳）。
+        // lookup 文档优先 walk 栈继承 hint（`_ceInhDoc`）：spec adopt 是 pre-insert
+        // 步——连接派发时 node document 已是新文档，但 R177 synthetic docEl 臂
+        //（part05 appendChild）CE 派发先于 adopt 传播（adoptedCallback oldDocument
+        // 语义），`node.ownerDocument` 此刻仍读旧文档——hint 是唯一新文档源；无
+        // hint 的既有路径回落 ownerDocument 零变化。
+        if (!entry && _k200Synthetic && typeof _zwTagFast === 'function') {
+          var _k200HTag = null;
+          try { _k200HTag = String(_zwTagFast(ns, nh) || '').toLowerCase(); } catch (_eK200ht) { _k200HTag = null; }
+          var _k200HDoc = (_ceInhDoc && _ceInhDoc !== globalThis.document) ? _ceInhDoc : null;
+          if (!_k200HDoc) {
+            try { _k200HDoc = node.ownerDocument || null; } catch (_eK200hd) { _k200HDoc = null; }
+          }
+          if (_k200HTag && _k200HDoc && _k200HDoc !== globalThis.document) {
+            var _k200HReg = null;
+            try { _k200HReg = _zwCeDocDefault(_k200HDoc); } catch (_eK200hr) { _k200HReg = null; }
+            if (_k200HReg && _k200HReg !== globalThis.customElements
+                && !_zwCeIsRegNullMark(_k200HReg) && typeof _k200HReg.get === 'function') {
+              var _k200HC = null;
+              try { _k200HC = _k200HReg.get(_k200HTag); } catch (_eK200hg) { _k200HC = null; }
+              if (typeof _k200HC === 'function') entry = { ctor: _k200HC };
+            }
+          }
+        }
       } else if (isElement) {
         // plain 元素（_zwMEl）：tag 反查 registry（_realTag 对无 sel/handle 回落 DIV，
         // 不能用——直接读 tagName/localName）。记账 key 经 _ceConnKeyFor（对象身份章）。
@@ -18732,8 +18844,27 @@
             try {
               var _k117iOd = null;
               try { _k117iOd = node.ownerDocument || null; } catch (_eK117iOd) { _k117iOd = null; }
+              // 刀200（upgrading.html iframe 面 L144/L186）：门在主文档臂外加宽——
+              // **仅合成树插入**（`_k200Synthetic`，part05 R177 synthetic docEl
+              // appendChild 传入）：ownerDocument 为带 per-realm registry 槽的文档
+              //（iframe doc `_zwCERegistry`，判据与 k117f 反查臂同源）时放行连接面
+              // 升级（entry 即 k117f 臂 {ctor}）。不无条件放行：counter-construct
+              // A/B 定谳（/tmp/k200-head-cc.log HEAD 11P/0F）其 iframe 是 host 真文档
+              // ——open/write/close 走 host 引擎，throw-on-dynamic counter 由
+              // **host 解析器升级站**置位（ctor 内 open 抛 InvalidStateError 是
+              // host 行为）；shim 连接面抢跑（先盖 `_ceUpgraded` 章）会使 host 站
+              // 跳过 → counter 丢失 → exception=null 5F REG（k200 首版实证）。
+              // 合成臂是纯 shim 树操作（无 host 解析器），是该补升级的唯一域。
+              var _k200ConnOk = _k117iOd == null || _k117iOd === globalThis.document;
+              if (!_k200ConnOk && _k200Synthetic) {
+                try {
+                  var _k200OdReg = _zwCeDocDefault(_k117iOd);
+                  _k200ConnOk = !!(_k200OdReg && _k200OdReg !== globalThis.customElements
+                    && !_zwCeIsRegNullMark(_k200OdReg) && typeof _k200OdReg.get === 'function');
+                } catch (_eK200Cc) { _k200ConnOk = false; }
+              }
               if (!_ceUpgraded.get(node) && entry.ctor && _zwK119HtmlNs(node) // 刀119：非 HTML ns 不升级
-                  && (_k117iOd == null || _k117iOd === globalThis.document)) {
+                  && _k200ConnOk) {
                 _ceRunCtor(entry.ctor, node);
               }
             } catch (_eK117iUp) {}
@@ -33572,7 +33703,18 @@
         // 无条件挂 HTML 子类 prototype，使 `new Document().createElement("DIV")
         // .constructor` 是 HTMLDivElement 而非 Element（WPT Document-constructor
         // "metadata" 断言 `=== Element`）。HTML 文档（_isHtmlDoc）维持 R125 子类链。
-        if (!_isHtmlDoc && globalThis.Element && globalThis.Element.prototype) {
+        // 刀200（upgrading.html createDocument 面 L51/L73 基线）：回落域按**显式
+        // null**（`doc._docNS === null`——产物 namespaceURI 同源 L33638 defineProperty
+        // ：undefined → xhtml 缺省）而非 contentType——XML 型产物（new Document
+        // part03:2988 / createDocument(xml) part06:11496 / XHR+SVG part05:2853/2865
+        // 各工厂显式 null）保持 Element.prototype；XHTML createDocument（_docNS =
+        // HTML ns）与 cloneNode 形（_makeDetachedDocument 不设 _docNS——undefined
+        // → xhtml 缺省，HTML 文档克隆语义）产物 ns 是 HTML ns，spec
+        // concept-create-element 的接口判定 C0 过 ns 门 → HTMLElement.prototype
+        //（R125 未知 tag 经 part05 R90 k200 臂落 HTMLElement.prototype；已知 tag
+        // 落 HTML 子类链）。
+        // https://dom.spec.whatwg.org/#concept-create-element
+        if (doc._docNS === null && globalThis.Element && globalThis.Element.prototype) {
           try { Object.setPrototypeOf(e, globalThis.Element.prototype); } catch (_e290xp) {}
         }
         // R5256（html-semantics M2 切片 51，2026-10-24）：detached 文档

@@ -2139,6 +2139,19 @@
           }
           var _iface = _gp.__zwHtmlTagIface && _gp.__zwHtmlTagIface[_ifaceTag];
           if (_iface && _gp[_iface] && _gp[_iface].prototype) return _gp[_iface].prototype;
+          // k200：potentially-a-custom-element（表外 valid custom element name）接口
+          // HTMLElement（spec HTML 元素接口表：valid 名未定义候选恒 HTMLElement——
+          // upgrading.html 16 面 `[[Prototype]]` 首断言根因；旧统一落 HTMLUnknownElement
+          // 与 k113 toStringTag 臂自相矛盾＝同元素 toString 'HTMLElement' /
+          // instanceof HTMLUnknownElement）。升级失败回滚元素（k117h）带 _zwUserProto
+          // 章，先于此分支返回——throw-custom-element 等 12 回滚面零变化；非 hyphen
+          // 名（'hi'/'unknown'）validName 恒否保持 unknown 桶。
+          // https://html.spec.whatwg.org/multipage/custom-elements.html#html-element-interface-for-potentially-custom-elements
+          if (_ifaceTag.indexOf('-') >= 0 && _gp.HTMLElement && _gp.HTMLElement.prototype
+              && typeof globalThis.__zwCeValidName === 'function'
+              && globalThis.__zwCeValidName(_ifaceTag)) {
+            return _gp.HTMLElement.prototype;
+          }
           // 无映射：未知 localName → HTMLUnknownElement（spec HTML 元素表外；WPT
           // Node-cloneNode "createElement(unknown)" 断言 original/copy 均 instanceof
           // HTMLUnknownElement——旧统一回落 HTMLElement.prototype 恒 false）。
@@ -3177,7 +3190,12 @@
           // https://html.spec.whatwg.org/multipage/custom-elements.html#enqueue-a-custom-element-callback-reaction
           try {
             if (c && c.nodeType === 1 && typeof _ceApplyConn === 'function') {
-              _ceApplyConn(c, true, doc);
+              // 刀200：第 5 参 synthetic 合成插入标记——纯 shim 树操作域（无 host
+              // 解析器），per-realm 升级位门加宽 + sel/handle per-realm 反查仅在此
+              // 域生效（host 写流物化站不传标记——counter-construct 的 host 解析器
+              // 升级站承载 throw-counter 语义，shim 站抢跑 = 5F REG，A/B 定谳见
+              // part03 升级位门注释）。
+              _ceApplyConn(c, true, doc, false, true);
             }
           } catch (_wcCe177) {}
           // R330（js-dom M4）：adopt 子树传播（spec concept-node-adopt——WPT

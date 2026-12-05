@@ -7121,6 +7121,27 @@
       if (doc.childNodes[di].nodeType === 1) { doc.documentElement = doc.childNodes[di]; break; }
     }
     doc.contentType = 'application/xml';
+    // k200（s10k200）：XML 文档 createElement 面（spec
+    // https://dom.spec.whatwg.org/#concept-create-element——XML 文档产物 namespace
+    // null、接口 Element；upgrading.html XHR 三面此前 createElement undefined
+    // TypeError）。元素即 _zwXmlNode（本工厂既有产物形）链尾接 Element.prototype
+    //（页 `[[Prototype]]` 断言读 getPrototypeOf——XML 文档期望 Element.prototype；
+    // [[Prototype]] 换接只动本实例，_zwXmlNode.prototype 共享面零触碰，text/comment
+    // 等 instanceof Element 不翻转）。host 树收养可入（probe DOCTYPES D 面 mock
+    // 元素同形先例；ns null 令 k119 ns 门恒否＝adopt-back 恒不升级，页 L84-86 else
+    // 分支钉面）。
+    doc.createElement = function (tag) {
+      var _k200Tag = String(tag == null ? '' : tag);
+      var el = new _zwXmlNode(1, _k200Tag);
+      el.namespaceURI = null;
+      el._attrs = {};
+      try {
+        if (globalThis.Element && globalThis.Element.prototype) {
+          Object.setPrototypeOf(el, globalThis.Element.prototype);
+        }
+      } catch (_eK200Ce) {}
+      return el;
+    };
     // k199（s10k199）：adoptNode 面（spec
     // https://dom.spec.whatwg.org/#concept-node-adopt——WPT Document-createElement
     // XHR responseXML adopt/adopt-back 面；probe2 zz7 实证 _zwXmlNode 文档此前无
