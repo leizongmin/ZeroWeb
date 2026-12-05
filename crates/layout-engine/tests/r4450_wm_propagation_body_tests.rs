@@ -50,8 +50,9 @@ fn assert_h(label: &str, got: f32, want: f32) {
 }
 
 /// ① 032 形：html 无声明＋body vertical-rl＋div 100×100。
-/// principal mode = vrl（body 传播）→ 根帧转置、根 extent 归位 ICB 宽 780、
-/// body 贴右缘 x=680（780−100）、div 贴 body 右缘起点（相对 x=0）。
+/// principal mode = vrl（body 传播）→ 根帧转置、根 extent shrink 锚右
+///（R4464 re-domain：taffy shrink 100 + anchor_vrl_root_box delta 680）、
+/// body 铺满根 content（局部 x=0，abs 680）、div 贴 body 右缘起点（相对 x=0）。
 #[test]
 fn r4450_body_vrl_propagates_root_frame() {
     let (doc, r) = compute(
@@ -62,11 +63,12 @@ fn r4450_body_vrl_propagates_root_frame() {
         "root box 字段应对齐 principal mode vrl，got {:?}",
         r.root.writing_mode
     );
-    assert_h("root w", r.root.width, 780.0);
+    assert_h("root w", r.root.width, 100.0);
     assert_h("root h", r.root.height, 493.0);
+    assert_h("root x (右缘锚定)", r.root.x, 680.0);
     let bd = find_by_id(&r.root, "bd", &doc).unwrap();
     assert_h("body w", bd.width, 100.0);
-    assert_h("body x (右缘锚定)", bd.x, 680.0);
+    assert_h("body x rel root (局部)", bd.x, 0.0);
     let d = find_by_id(&r.root, "d", &doc).unwrap();
     assert_h("d w", d.width, 100.0);
     // d 坐标相对 body（LayoutBox.x 相对父）——块流起点＝body 右缘处相对 0。
@@ -86,9 +88,10 @@ fn r4450_explicit_htb_root_does_not_block_propagation() {
         "显式 htb 根仍应传播 body vrl，got {:?}",
         r.root.writing_mode
     );
-    assert_h("root w", r.root.width, 780.0);
+    assert_h("root w", r.root.width, 100.0);
+    assert_h("root x (右缘锚定)", r.root.x, 680.0);
     let bd = find_by_id(&r.root, "bd", &doc).unwrap();
-    assert_h("body x", bd.x, 680.0);
+    assert_h("body x rel root (局部)", bd.x, 0.0);
     let d = find_by_id(&r.root, "d", &doc).unwrap();
     assert_h("d x rel body", d.x, 0.0);
 }
@@ -101,7 +104,8 @@ fn r4450_body_vlr_propagates_left_anchor() {
         r#"<html><body id="bd" style="writing-mode:vertical-lr;margin:0"><div id="d" style="width:100px;height:100px;background:blue"></div></body></html>"#,
     );
     assert!(matches!(r.root.writing_mode, WritingModeValue::VerticalLr));
-    assert_h("root w", r.root.width, 780.0);
+    // R4464 re-domain：vlr 根 auto 块轴 shrink（taffy 100），左锚 x=0。
+    assert_h("root w", r.root.width, 100.0);
     let bd = find_by_id(&r.root, "bd", &doc).unwrap();
     assert_h("body x (左缘)", bd.x, 0.0);
     let d = find_by_id(&r.root, "d", &doc).unwrap();
@@ -140,16 +144,19 @@ fn r4450_no_body_child_untouched() {
 }
 
 /// ⑥ 显式 vrl 根回归防护：html 自身 vertical-rl（既有绿案域）→ 传播臂与字段
-/// 写入均 no-op（root_cb_wm == 自身值），几何与本刀前一致（右缘锚定 680）。
+/// 写入均 no-op（root_cb_wm == 自身值）。R4464 re-domain 后根 shrink 锚右
+///（100@680），body 铺满 content（局部 0）——chrome 两形探针同律
+///（/tmp/zw-p4443/absprobe4437/cbody.xhtml：HTML 720x0x60 锚右）。
 #[test]
 fn r4450_explicit_vrl_root_unchanged() {
     let (doc, r) = compute(
         r#"<html style="writing-mode:vertical-rl"><body id="bd" style="margin:0"><div id="d" style="width:100px;height:100px;background:blue"></div></body></html>"#,
     );
     assert!(matches!(r.root.writing_mode, WritingModeValue::VerticalRl));
-    assert_h("root w", r.root.width, 780.0);
+    assert_h("root w", r.root.width, 100.0);
+    assert_h("root x (右缘锚定)", r.root.x, 680.0);
     let bd = find_by_id(&r.root, "bd", &doc).unwrap();
-    assert_h("body x", bd.x, 680.0);
+    assert_h("body x rel root (局部)", bd.x, 0.0);
     let d = find_by_id(&r.root, "d", &doc).unwrap();
     assert_h("d x rel body", d.x, 0.0);
 }

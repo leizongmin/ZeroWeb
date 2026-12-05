@@ -4,8 +4,10 @@
 //! vs chrome 3，d2 同步左移 3）。定谳律（chrome oracle /tmp/zw-oracle4438/，
 //! 2026-12-05，四案）：根元素 margin 不与子折叠 → 首子起缘 ml 留内部带
 //!（border-box x = ml，auto/definite 根同值）；相邻子物理相邻缘 max 折叠
-//!（R4435 同律）；根盒 extent 由 R4437 归位（auto 780/x0）覆盖，vrl definite
-//! 根右缘锚定（x 680 = 780−100）由既有 anchor_vrl_root_box 覆盖。kill 签名
+//!（R4435 同律）；根盒 extent auto = taffy shrink（R4464 re-domain：chrome vlr
+//! 根块轴 shrink 63（探针 /tmp/zw-p4443/absprobe4437/d1d2vlr.xhtml：HTML
+//! 0x0x63x513、d1 3/d2 39 逐位）＝taffy 逐位同，旧 R4437 归位 780 臂已移除），vrl definite 根右缘
+//! 锚定（x 680 = 780−100）由既有 anchor_vrl_root_box 覆盖。kill 签名
 //! ZW_VRL_PAIR=0 raw Σ d2.x 44（探针 /tmp/zw-p4438/probe-kill.log）。
 //!
 //! 四案 oracle 值：vlr 根 auto × child-wm vlr/htb 同值 d1.x 3、d2.x 39
@@ -69,7 +71,7 @@ fn vlr_root_auto_children_left_anchored_interior_start_margin() {
         d1d2_html("writing-mode:vertical-lr;")
     ));
     let f = |id| find_by_id(&r.root, id, &doc);
-    assert_root_html(&r, &doc, 780.0, 0.0);
+    assert_root_html(&r, &doc, 63.0, 0.0);
     assert_rect(f("d1"), 30.0, 3.0);
     assert_rect(f("d2"), 20.0, 39.0);
 }
@@ -82,7 +84,7 @@ fn vlr_root_children_chain_wm_agnostic() {
         d1d2_html("")
     ));
     let f = |id| find_by_id(&r.root, id, &doc);
-    assert_root_html(&r, &doc, 780.0, 0.0);
+    assert_root_html(&r, &doc, 63.0, 0.0);
     assert_rect(f("d1"), 30.0, 3.0);
     assert_rect(f("d2"), 20.0, 39.0);
 }

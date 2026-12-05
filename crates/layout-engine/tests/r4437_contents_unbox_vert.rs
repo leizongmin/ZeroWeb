@@ -7,10 +7,11 @@
 //! 1. 谓词竖排扩展（env `ZW_CONTENTS_UNBOX_VERT`，default-on，`=0` 回丢弃病理）——
 //!    案 a p vrl > c contents > d1/d2/d3：p 112 / c 无盒 / 77 / 34 / 6 chrome 逐位；
 //!    kill 域 p 0 / c 0 / 全 MISSING（探针 /tmp/zw-p4437/probe-kill-unbox.log）。
-//! 2. 根盒 extent 归位（normalize_vertical_root_extent，ZW_VIV_SIZING 同族门）——
-//!    案 b html vrl > body contents > d1/d2：taffy 根 shrink 54 → 归位 780，
-//!    R4429 根链折叠补偿 cursor 780 → d1 745/d2 721 chrome 逐位；
-//!    ZW_VRL_PAIR=0 raw Σ 签名 d2 718（探针 /tmp/zw-p4437/probe-kill-pair.log）。
+//! 2. 根盒 extent shrink 锚右（R4464 re-domain——R4437 旧 normalize 填满臂移除，
+//!    chrome 探针 /tmp/zw-p4443/absprobe4437/ 定谳 vrl 根 auto 块轴 = shrink-to-fit
+//!    锚右，taffy shrink 65 与 chrome 逐位同）——案 b html vrl > body contents >
+//!    d1/d2：根 65@715，R4429 根链折叠补偿 d1 局部 30（abs 745）/d2 局部 6
+//!    （abs 721）chrome 逐位。
 //!
 //! chrome oracle 页 /tmp/zw-oracle4437/contents-{block,root}-vrl.html（案 b 脚本用
 //! document.body rect + clientWidth 780 gutter 对齐）。
@@ -68,7 +69,7 @@ fn vrl_container_contents_children_preserved_chrome_parity() {
 }
 
 #[test]
-fn vrl_root_auto_extent_normalized_contents_root_chain_fold() {
+fn vrl_root_auto_extent_shrink_anchored_contents_root_chain_fold() {
     // 案 b：html vrl overflow hidden > body display:contents > d1/d2（viewport 780
     // 对齐 chrome clientWidth 20px gutter）。
     let html = r#"<html style="writing-mode:vertical-rl;margin:0;overflow:hidden"><body style="display:contents;margin:0"><div id="d1" style="writing-mode:vertical-rl;width:30px;height:40px;margin-left:3px;margin-right:5px;background:#eee"></div><div id="d2" style="writing-mode:vertical-rl;width:20px;height:30px;margin-left:6px;margin-right:4px;background:#ccc"></div></body></html>"#;
@@ -85,10 +86,14 @@ fn vrl_root_auto_extent_normalized_contents_root_chain_fold() {
         _ => None,
     });
     assert_eq!(root_tag.as_deref(), Some("html"), "根盒 = html 元素");
-    // 根盒 auto extent 归位 780（taffy shrink 54 病理）；R4429 根链折叠补偿：
-    // d1 = 780−5−30 = 745，d2 = 721（gap 4 = fold(ml3, mr4)）chrome 逐位。
-    assert!((r.root.width - 780.0).abs() < 0.5, "root width {} != 780", r.root.width);
-    assert!(r.root.x.abs() < 0.5, "root x {} != 0", r.root.x);
-    assert_rect(f("d1"), 30.0, 745.0);
-    assert_rect(f("d2"), 20.0, 721.0);
+    // R4464 re-domain：根盒 auto 块轴 extent = shrink-to-fit 锚右（chrome 探针
+    // /tmp/zw-p4443/absprobe4437/d1d2.xhtml，800 窗 ICB：HTML=735x0x65x513、
+    // d1 765/d2 741 → 780 ICB 折算 root 65@715、d1 745/d2 721——R4437 旧读数
+    // 780 fill 系 clientWidth 误当根宽）。taffy shrink 65 与 chrome 逐位同；
+    // anchor_vrl_root_box 锚右 delta = 780−65 = 715。R4429 根链折叠补偿局部
+    // 坐标：d1 = 65−5−30 = 30（abs 745）、d2 = 6（abs 721，fold(ml3,mr4) 4）。
+    assert!((r.root.width - 65.0).abs() < 0.5, "root width {} != 65", r.root.width);
+    assert!((r.root.x - 715.0).abs() < 0.5, "root x {} != 715", r.root.x);
+    assert_rect(f("d1"), 30.0, 30.0);
+    assert_rect(f("d2"), 20.0, 6.0);
 }

@@ -159,6 +159,11 @@ pub fn apply_vertical_block_flow(
     // R4454 slr 链上底锚开关（env 读一次，walk 内不逐节点读——bench-gate 教训同律）。
     let slr_chain_anchor = std::env::var("ZW_SLR_CHAIN_ANCHOR").as_deref() != Ok("0");
     let mut float_width_rewritten: Vec<NodeId> = Vec::new();
+    // R4464：restack/子锚合计位移基点——快照须取 **apply_inner 前**（taffy 原生
+    // 位）。apply_inner 的 viv restack 先行重排根层子（c5 形 body display:contents
+    // 提升双列：d1 taffy 0 → restack 100），若快照取 restack 后则 anchor 链读
+    // dx=0、漏回退该 100（绿罩 abs 750 = 650 + 漏回退 100，dump-c135 实证）。
+    let pre_restack_x: Vec<f32> = root.children.iter().map(|c| c.x).collect();
     apply_inner(
         root,
         styles,
@@ -167,10 +172,32 @@ pub fn apply_vertical_block_flow(
         &mut float_width_rewritten,
         column_cb_anchor,
         single_child_viv,
+        true,
     );
-    normalize_vertical_root_extent(root, styles, icb_width);
+    // R4464 re-domain：R4437 normalize_vertical_root_extent 的根盒填满臂移除。
+    // chrome 两形探针（/tmp/zw-p4443/absprobe4437/ c4437/cbody.xhtml，2026-12-05）：
+    // vrl 根 auto 块轴 extent = **shrink-to-fit 锚右**（contents 形与 normal body 形
+    // 同值 HTML=720x0x60x493@780——inline 轴物理高才 fill ICB），填满 800 使
+    // anchor_vrl_root_box delta 恒 0（R4455/R5455 链死）且根盒背景错位
+    //（background-position-vrl-018/020/022 红条落 0..100 裸露，R5455 0.00% 收口
+    // 回潮 25%→本刀前 14.50%）。根 shrink 交 taffy 原生 + anchor_vrl_root_box 锚右
+    // ＋R5455 abs 回退（delta≠0 复活）。
+    // R4464：子锚（R4429 vrl 右锚 / R4438 vlr 左锚）＋apply_inner viv restack 的
+    // **合计**位移（本点 x − taffy 基点）对被移子子树内**视口-CB** abs/fixed 盒的
+    // 等量回退（walk 在本 pass 末与 R5455 同点执行——float 重锚臂在后，其位移不
+    // 入 dx、不回退，FIXME 同病域不变）。11.5 视口重解析按 12.7 前的静态父链原点
+    // 落位（taffy 交换帧块流 LR 语义），位移把静态父移 delta 后 paint walk 沿静态
+    // 链累加把 delta 再计入 abs 子终位 → 双计（background-position-vrl-018 绿条
+    // abs 854 = 427 + 位移 427）。锚 fns 各自 gate 早退时 dx=0 自动跳过（含 htb 页
+    // 零扰动）。
     anchor_vrl_root_children(root, styles);
     anchor_vlr_root_children(root, styles);
+    let child_anchor_dx: Vec<f32> = root
+        .children
+        .iter()
+        .zip(&pre_restack_x)
+        .map(|(c, pre)| c.x - *pre)
+        .collect();
     let vrl_anchor_dx = anchor_vrl_root_box(root, icb_width);
     anchor_slr_root_children(root, icb_height);
     // R4454：slr 链上 auto 高容器块子底锚（R4444 根层臂的链上推广；extent 已终局
@@ -192,6 +219,14 @@ pub fn apply_vertical_block_flow(
     // R5455：根盒右移量对视口-CB abspos 盒的等量回退（float 修正后再算，链原点终态）。
     if vrl_anchor_dx != 0.0 {
         refix_icb_abspos_x_after_vrl_anchor(root, styles, vrl_anchor_dx);
+    }
+    // R4464：restack＋子锚合计位移回退（与 R5455 同点：float 臂位移不纳入；
+    // 两 walk 谓词同构——盒终位回退量 = 根锚 dx（全树）＋所属子树 dx，合计恰为
+    // 静态链自 11.5 起的位移和）。
+    for (c, dx) in root.children.iter_mut().zip(&child_anchor_dx) {
+        if dx.abs() > 0.5 {
+            rollback_icb_abspos_x_after_child_anchor(c, styles, *dx);
+        }
     }
     // R4460：vertical inline-block 的块级子行内尺寸泄漏修正。
     // fast path：无 vertical 样式页整臂跳过（泄漏 walk 全树 + 每节点 2 次 style 查表；
@@ -303,40 +338,6 @@ fn anchor_vrl_root_box(root: &mut LayoutBox, icb_width: f32) -> f32 {
     delta
 }
 
-/// R4437：vertical 根盒 extent 归位（auto 宽收缩 → 视口填充）。
-///
-/// 病理（zw-oracle4437 contents-root-vrl 实证）：转置帧 taffy 对根盒 width:auto 按
-/// 子 shrink-to-fit（body display:contents 提升后子 = d1/d2 → w=54；同病理旧域
-/// body 空匿名叶 → w=0）——CSS2 §10.3.3 + css-writing-modes-3 §7.1：根元素 auto
-/// 块轴 extent = ICB 宽。chromium H w=780（20px 滚动条 gutter 后 clientWidth）实证。
-/// 本 pass 把 vertical 根盒（Rl/Lr）width/content_width 归位 icb_width（x=0 填充）；
-/// definite 宽（R4436 同律不钳）与 ≥icb 不动，taffy 已定位根（x>0.5）不干扰。
-/// 归位后 anchor_vrl_root_box delta=0 恒 no-op、anchor_vrl_root_children cursor
-/// 链以真 content 右缘起排（oracle d1 745/d2 721 逐位）。仅根层；
-/// `ZW_VIV_SIZING` 同族 kill-switch（与两根锚 pass 同门）。
-fn normalize_vertical_root_extent(root: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>, icb_width: f32) {
-    if std::env::var("ZW_VIV_SIZING").as_deref() == Ok("0") {
-        return;
-    }
-    if !matches!(
-        root.writing_mode,
-        WritingModeValue::VerticalRl | WritingModeValue::VerticalLr
-    ) {
-        return;
-    }
-    let width_auto = root
-        .node_id
-        .and_then(|id| styles.get(&id))
-        .is_some_and(|s| matches!(s.width, LengthValue::Auto));
-    if !width_auto || icb_width - root.width <= 0.5 || root.x > 0.5 {
-        return;
-    }
-    let frame = root.width - root.content_width;
-    root.x = 0.0;
-    root.width = icb_width;
-    root.content_width = icb_width - frame;
-}
-
 /// R5455：vrl 根锚定右移量对**视口-CB** abspos 盒的等量回退。
 ///
 /// 病理（background-position-vrl-018/020/022 @12.50% 实证）：taffy 以**静态父**作
@@ -379,6 +380,49 @@ fn refix_icb_abspos_x_after_vrl_anchor(root: &mut LayoutBox, styles: &HashMap<No
         }
     }
     walk(root, 0.0, false, styles, anchor_dx);
+}
+
+/// R4464：根层子**合计位移**（apply_inner viv restack ＋ R4429/R4438 子锚，自
+/// taffy 基点量取）对被移子子树内**视口-CB** abs/fixed 盒的等量回退——R5455 根锚
+/// 回退的链上推广。
+///
+/// 同病理：11.5 视口重解析（`adjust_absolute_pct_to_viewport`）按 12.7 前的静态
+/// 父链原点落位（taffy 交换帧块流 LR 语义，vrl 首子贴 content 左缘），位移把静态
+/// 父移 delta 后 paint walk 沿静态链累加把 delta 再计入 abs 子终位 → 双计
+///（background-position-vrl-018 LAYOUT_DUMP：body taffy 位 x=8 → 锚定 435，绿条
+/// abs x=854 = 435 + pre-anchor 存值 419；chrome 427。R5455 仅覆盖根锚——R4437
+/// normalize 先填根使根锚 delta 恒 0；c5 形（body contents 提升双列）d1 的位移
+/// 全在 apply_inner restack——快照若取 restack 后则 dx=0 漏回退，故基点在
+/// apply_inner 前）。
+///
+/// 修法同 R5455：对静态链无 positioned 祖先的 abs/fixed 盒 `b.x -= dx`。**不触
+/// positioned 祖先 CB 的 abs 盒**——其 CB 盒随锚定同帧移动，回退会过度修正。
+/// 深层 viv restack（非根层容器内）/ float 重锚（R4459/R5457）位移的同病 FIXME：
+/// 有驱动案再探（本臂只回退根层子合计位移）。
+fn rollback_icb_abspos_x_after_child_anchor(b: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>, dx: f32) {
+    fn walk(
+        b: &mut LayoutBox,
+        off_x: f32,
+        positioned_ancestor: bool,
+        styles: &HashMap<NodeId, ComputedStyle>,
+        dx: f32,
+    ) {
+        let is_icb_cb = !positioned_ancestor && (b.is_absolute || b.is_fixed);
+        if is_icb_cb {
+            b.x -= dx;
+        }
+        let abs_x = off_x + b.x;
+        let self_positioned = b.is_absolute
+            || b.is_fixed
+            || b.node_id
+                .and_then(|id| styles.get(&id))
+                .is_some_and(|s| !matches!(s.position, PositionValue::Static));
+        let child_off_x = abs_x + b.padding_left + b.border_left;
+        for c in &mut b.children {
+            walk(c, child_off_x, positioned_ancestor || self_positioned, styles, dx);
+        }
+    }
+    walk(b, 0.0, false, styles, dx);
 }
 
 /// R4444：sideways-lr **根盒**子块底边（行内起点）锚定。
@@ -569,7 +613,11 @@ fn anchor_vrl_root_children(root: &mut LayoutBox, styles: &HashMap<NodeId, Compu
             cursor += prev_ml + mr - crate::margin_collapse::collapse_two_margins(prev_ml, mr);
         }
         cursor -= mr;
-        root.children[i].x = (cursor - w).max(0.0);
+        // R4464：去 .max(0.0) 钳——根 shrink 后子锚链位置相对 content 右缘可越出
+        // content 左缘（溢出方向 = vrl 块流向左），钳制破坏「abs 定位 = 根锚 delta
+        // S 无关」恒等式（R4437 形 d2 chrome 721：钳 726 / 无钳 721 逐位）。vlr 对称臂
+        // 同律。
+        root.children[i].x = cursor - w;
         cursor -= w + ml;
         prev_ml = ml;
     }
@@ -631,7 +679,9 @@ fn anchor_vlr_root_children(root: &mut LayoutBox, styles: &HashMap<NodeId, Compu
             cursor -= prev_mr + ml - crate::margin_collapse::collapse_two_margins(prev_mr, ml);
         }
         cursor += ml;
-        root.children[i].x = cursor.max(0.0);
+        // R4464：去 .max(0.0) 钳（vrl 对称臂同律——负 margin 链合法越 content 左缘，
+        // 钳制破坏根锚 delta S 无关恒等式）。
+        root.children[i].x = cursor;
         cursor += w + mr;
         prev_mr = mr;
     }
@@ -1107,6 +1157,8 @@ fn viv_subtree_has_float(b: &LayoutBox) -> bool {
     b.children.iter().any(viv_subtree_has_float)
 }
 
+// R4464：is_root 上穿（根盒穿透臂 gate，CSS2 §8.3.1 根 margin 不折叠）。
+#[allow(clippy::too_many_arguments)]
 fn apply_inner(
     b: &mut LayoutBox,
     styles: &HashMap<NodeId, ComputedStyle>,
@@ -1115,6 +1167,7 @@ fn apply_inner(
     float_width_rewritten: &mut Vec<NodeId>,
     column_cb_anchor: bool,
     allow_single_child_viv: bool,
+    is_root: bool,
 ) {
     // 先递归子（用本盒 wm 作子父 wm），再处理本盒——自底向上。
     let own_wm = b.writing_mode.clone();
@@ -1128,6 +1181,7 @@ fn apply_inner(
             float_width_rewritten,
             column_cb_anchor,
             allow_single_child_viv,
+            false,
         );
     }
 
@@ -1274,6 +1328,11 @@ fn apply_inner(
         && parent_wm == &WritingModeValue::VerticalRl
         && !b.is_absolute
         && !blc_blocks_through
+        // R4464：根盒不穿透（CSS2 §8.3.1 根元素 margin 不与任何盒折叠）——
+        // chrome 018 形探针（absonly/d1d2 族 + c1 dump 对照，2026-12-05）：根
+        // extent = body margin-box 373（body 缘 8/8 留内部带），穿透臂迁出后
+        // 357 使根锚 delta 虚大 16 且 body 局部落 −8。
+        && !is_root
     {
         let first_mr = b.children[block_indices[0]].margin_right;
         let last_ml = b.children[*block_indices.last().expect("非空已门")].margin_left;
@@ -1304,6 +1363,8 @@ fn apply_inner(
         && parent_wm == &WritingModeValue::VerticalLr
         && !b.is_absolute
         && !blc_blocks_through
+        // R4464：根盒不穿透（vrl 对称臂同律，§8.3.1）。
+        && !is_root
     {
         let first_ml = b.children[block_indices[0]].margin_left;
         let last_mr = b.children[*block_indices.last().expect("非空已门")].margin_right;
@@ -3440,6 +3501,7 @@ mod tests {
             &mut Vec::new(),
             true,
             false,
+            true,
         );
         let b1 = &container.children[0];
         let b2 = &container.children[1];
@@ -3470,6 +3532,7 @@ mod tests {
             &mut Vec::new(),
             true,
             false,
+            true,
         );
         let b1 = &container.children[0];
         let b2 = &container.children[1];
@@ -3491,6 +3554,7 @@ mod tests {
             &mut Vec::new(),
             true,
             false,
+            true,
         );
         assert_eq!(container.children[1].x, 50.0, "HorizontalTb 容器不应被改");
         assert_eq!(container.width, 800.0, "HorizontalTb 容器 width 不变");
@@ -3510,6 +3574,7 @@ mod tests {
             &mut Vec::new(),
             true,
             false,
+            true,
         );
         assert_eq!(container.width, 54.0, "正交单子 width 修正＝折叠 Σ（R4440 放开）");
     }
@@ -3531,6 +3596,7 @@ mod tests {
             &mut Vec::new(),
             true,
             false,
+            true,
         );
         // B1（DOM 首）右起：B1.x > B2.x（RTL），容器宽 = Σ 子宽 + frame = 104。
         assert!(
@@ -3569,6 +3635,7 @@ mod tests {
             &mut Vec::new(),
             true,
             false,
+            true,
         );
         assert_eq!(container.children[1].x, 50.0, "definite-width abspos 容器不应被改");
         assert_eq!(container.width, 800.0, "definite-width abspos 容器 width 不变");
@@ -3594,6 +3661,7 @@ mod tests {
             &mut Vec::new(),
             true,
             false,
+            true,
         );
         assert!(
             (container.width - 104.0).abs() < 0.5,
@@ -3616,6 +3684,7 @@ mod tests {
             &mut Vec::new(),
             true,
             false,
+            true,
         );
         assert_eq!(h_container.width, 800.0, "horizontal table-cell 容器 width 不变");
     }
@@ -3638,6 +3707,7 @@ mod tests {
             &mut Vec::new(),
             true,
             false,
+            true,
         );
         // 容器未被重定位（B2 保留错误的「对角」初值 x=50，width 不变）。
         assert_eq!(container.children[1].x, 50.0, "percent-margin 容器不应被重定位");
