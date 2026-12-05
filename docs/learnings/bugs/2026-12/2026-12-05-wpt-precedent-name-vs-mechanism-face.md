@@ -1,3 +1,4 @@
+---
 date: 2026-12-05
 modules: style-system,engine
 ---

@@ -5,15 +5,20 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（344）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（349）
 
+- 2026-12-06 [因子矩阵×判别电池定谳放行类毒化——k302b「必要载体∧零收益」仲裁与 solo/battery 同谱校验](bugs/2026-12/2026-12-06-poison-factor-matrix-discriminative-battery.md) — zero-wpt-runner,style-system,testing
+- 2026-12-06 [放行类修复的存储层清白＝假无辜证据（k302b ∞ 形 33 键毒化勘形教训）](bugs/2026-12/2026-12-06-over-acceptance-storage-clean-false-innocence.md) — style-system,engine,css-parser
 - 2026-12-05 [WPT support 判官形走对象枚举时，实现侧可枚举内部槽是全局假红面（k197a 判读实证）](bugs/2026-12/2026-12-05-wpt-support-judge-enumerable-internal-slots.md) — engine
 - 2026-12-05 [wpt-runner 探测环胶水裸读破表致整页 wholesale Fail——页级 Fail 行可能不是页面语义失败](bugs/2026-12/2026-12-05-wpt-runner-probe-glue-timers-hole-crash.md) — wpt-runner
+- 2026-12-05 [WPT 判例名指现象不指机制面——「invalid 序列化为空串」实为消费端 var() 形态，registered 属性自身直读＝initial](bugs/2026-12/2026-12-05-wpt-precedent-name-vs-mechanism-face.md) — style-system,engine
 - 2026-12-05 [DOM shim 按单元 IIFE 切分——跨单元引用主 IIFE 闭包内名＝运行时 ReferenceError，只有 englib 全量能曝光](bugs/2026-12/2026-12-05-shim-iife-unit-scope-cross-call.md) — engine
 - 2026-12-05 [runnerbin 门禁红名册先分 PoisonError 与断言红——既有红 panic 的锁中毒级联不入失败集账](bugs/2026-12/2026-12-05-reftest-gate-poison-cascade-red.md) — zero-wpt-runner, testing
 - 2026-12-05 [投影化属性读面泄漏进写核验读回＝静默丢写](bugs/2026-12/2026-12-05-projected-attr-face-breaks-write-verify-readback.md) — engine
 - 2026-12-05 [oracle 证据域≠泛化域——兼容臂按证据树形谓词收域，旧套件绿≠语义正确](bugs/2026-12/2026-12-05-oracle-evidence-domain-not-generalization-domain.md) — layout-engine
 - 2026-12-05 [查询返回点铸柄（刀172）净负收益回退：三层机制实证与重启条件](bugs/2026-12/2026-12-05-mint-identity-casting-net-negative.md) — engine, webview
+- 2026-12-05 [CE 双升级站：shim 连接面抢跑 host 解析器升级站会静默丢 host 侧语义](bugs/2026-12/2026-12-05-dual-ce-upgrade-station-shim-races-host-parser.md) — engine/js_dom_shim
+- 2026-12-05 [shim DOM 读路径种子消费不对称：innerHTML/childNodes 接种子而元素级查询源不接](bugs/2026-12/2026-12-05-dom-read-seed-consumption-asymmetry.md) — engine/js_dom_shim
 - 2026-12-04 [shim 孤立 proxy 结构路径选择器过期——树变异后同路径解析到占位元素致串线](bugs/2026-12/2026-12-04-shim-stale-structural-selector-cross-wiring.md) — zero-engine
 - 2026-12-04 [shim sequence 收集×中间 JS 数组×毒化原型索引 accessor＝严格模式 TypeError（刀162b holey 案）](bugs/2026-12/2026-12-04-shim-sequence-collect-intermediate-array-proto-poison.md) — zero-engine
 - 2026-12-04 [shim `_proxyCache`/复活表只准存规范 proxy——plain wrapper 入缓存即委托自环](bugs/2026-12/2026-12-04-shim-proxy-cache-plain-wrapper-loop.md) — zero-engine
