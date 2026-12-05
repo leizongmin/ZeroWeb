@@ -28017,6 +28017,53 @@
     } catch (_eK213del) {}
   })();
 
+  // 刀k214（wptfyi-dom reactions 簇 A2 3F）：HTMLAnchorElement.text /
+  // HTMLOptionElement.text / HTMLOutputElement.value / defaultValue 四 IDL setter
+  // 真 textContent 委托——k122 泛化 accessor set 臂落 own 槽（_k122Slot），值不入
+  // 树、旧 CE 子不摘（anchor.text='world' 后 innerHTML 仍 '<custom-element>…</
+  // custom-element>'、takeLog 空实证）。spec 四成员均 [CEReactions] LegacyNull
+  // ToEmptyString DOMString 且 setter 步＝textContent 赋值；HTMLOutputElement.
+  // value 沿语料 legacy 语义（reactions 判据体断言 setter 后 innerHTML==='world'，
+  // 早于 2023 default-value-override 重写面）。断连反应由 _zwTextContentSet k214
+  // 旧子派发臂承载。get 保留既有供给（宿主面零漂移）；无供给时补 textContent
+  // getter（spec get 语义，SetFunctionName 沿 k122 'get <name>' 形）。k122 装配
+  // 循环随后对本 accessor 重裹品牌卫兵保留 get+set；trap 世界 proxy get/set trap
+  // 先行供给同名 IDL＝本原型面对主文档零可达零回归。
+  // https://html.spec.whatwg.org/multipage/semantics.html#dom-a-text
+  // https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-text
+  // https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-value
+  (function () {
+    var _k214Specs = [
+      ['HTMLAnchorElement', 'text'],
+      ['HTMLOptionElement', 'text'],
+      ['HTMLOutputElement', 'value'],
+      ['HTMLOutputElement', 'defaultValue'],
+    ];
+    var _k214MakeTxtSet = function (mName) {
+      var _k214s = function (v) { this.textContent = v === null ? '' : String(v); };
+      try { Object.defineProperty(_k214s, 'name', { value: 'set ' + mName, configurable: true }); } catch (_eK214sn) {}
+      return _k214s;
+    };
+    for (var _k214si = 0; _k214si < _k214Specs.length; _k214si++) {
+      (function (iName, mName) {
+        try {
+          var proto = globalThis[iName] && globalThis[iName].prototype;
+          if (!proto) return;
+          var d = Object.getOwnPropertyDescriptor(proto, mName);
+          if (d && typeof d.set === 'function') return; // 真实 set 已在——让位
+          var _k214g = (d && d.get) ? d.get : function () { return this.textContent; };
+          if (!d || !d.get) {
+            try { Object.defineProperty(_k214g, 'name', { value: 'get ' + mName, configurable: true }); } catch (_eK214gn) {}
+          }
+          Object.defineProperty(proto, mName, {
+            get: _k214g, set: _k214MakeTxtSet(mName),
+            enumerable: true, configurable: true,
+          });
+        } catch (_eK214id) {}
+      })(_k214Specs[_k214si][0], _k214Specs[_k214si][1]);
+    }
+  })();
+
   // detached Document（供 document.implementation.createDocument/createHTMLDocument，R2815；R3013 queryable；
   // R3016 traversable）。
   // R3013：body 经 __zw_parse_html_query 支持可写可查——body.innerHTML setter 存解析源，querySelector 族
@@ -28287,7 +28334,18 @@
       if (!c || typeof c !== 'object') continue;
       var t = '';
       try { t = String(c.tagName || '').toUpperCase(); } catch (_e117ct) {}
-      if (t === 'OUTPUT') { try { c._zwOutputVal117 = undefined; } catch (_e117ov) {} }
+      if (t === 'OUTPUT') {
+        // 刀k214：镜像 trap s206 臂全套（part04:16761）——①string replace all with
+        // default value（override ?? 后代文本，读须先于清 override）②override := null
+        // ③脏值旗清。刀前仅清旗＝value setter 文本写臂落地后 getter 落脏文本
+        //（form-reset-callback「output 观察默认值」solo 复现仲裁面）。
+        try {
+          var _odv214 = c.defaultValue;
+          c.textContent = _odv214;
+          c._zwOutputDefault117 = undefined;
+          c._zwOutputVal117 = undefined;
+        } catch (_e117ov) {}
+      }
     }
     // 刀117d2 修正：reset 算法本体（reset 事件＋内建复位）恒同步（HTML
     // #resetting-a-form）；仅按钮激活臂传 true 时 formResetCallback 尾推微任务
@@ -30883,7 +30941,26 @@
     var s = v === null ? '' : String(v);
     // t7（js-dom P15）：被整体替换的旧 handle 子同步摘 host——与 R181 innerHTML
     // setter 的替换面同款，防只清 JS 世界残留幽灵。
-    for (var _t7t = 0; _t7t < node.childNodes.length; _t7t++) _zwT7EmitHostRemove(node.childNodes[_t7t], null, null);
+    // 刀k214（wptfyi-dom reactions HTMLAnchor/HTMLOutput 簇 A2 3F）：replace-all
+    // 旧元素子的 CE 断连派发——spec replace-all 逐 concept-node-remove 步骤触发
+    // CEReactions disconnectedCallback（旧子含 CE 后代即派）。本 setter 原只做 T7
+    // host 摘除；a.text/output.value/defaultValue IDL setter（k214 原型块）委托
+    // textContent 后，`<a><custom-element>…</custom-element></a>` 的 a.text='world'
+    // 须摘旧 CE 子并派 disconnected。派发面＝**顶层旧元素子**逐个 _ceApplyConn(
+    // child, false)（子树 walk 由函数自担；记账 was 门自守——未连接/未登记 CE 零
+    // 派发；登记表空 O(1) 快径使零 CE 页零开销）。派发先于 childNodes 整替（断开
+    // 记账读 parentNode 链判树文档——祖先链此刻未拆）。主文档 trap 世界 proxy set
+    // trap 先行供给同名 IDL，不经本 own accessor＝零可达零回归。
+    // https://dom.spec.whatwg.org/#concept-node-replace-all
+    for (var _t7t = 0; _t7t < node.childNodes.length; _t7t++) {
+      var _k214t7old = node.childNodes[_t7t];
+      _zwT7EmitHostRemove(_k214t7old, null, null);
+      try {
+        if (_k214t7old && _k214t7old.nodeType === 1 && typeof _ceApplyConn === 'function') {
+          _ceApplyConn(_k214t7old, false);
+        }
+      } catch (_eK214ta) {}
+    }
     _zwK91Set(node, 'childNodes',  s === '' ? [] : [_zwMText(s, node)]);
     // R310：Text 子继承创建域（spec：replace-all 的新节点属 node 的 node
     // document）——镜像 R181 解析子的 ownerDocument accessor。
@@ -32518,7 +32595,48 @@
           } catch (_e117os) {}
           return s;
         },
-        set: function (v) { this._zwOutputVal117 = v == null ? '' : String(v); },
+        set: function (v) {
+          // 刀k214（wptfyi-dom reactions HTMLOutputElement 簇 A2 1F）：镜像 trap 世界
+          // value setter 文本写臂（part04 刀117f OUTPUT 臂同配方）——String replace
+          // all 步写树（reactions「value ... disconnectedCallback」断言面；探针 K 臂
+          // 同形），断连派发由 _zwTextContentSet k214 旧子派发臂承载。脏值旗保留：
+          // 读态/同 turn 读回走旗面，form.reset() 清旗回落活文本（trap 世界 reset
+          // 语义一致——旗清后 value getter 活读 childNodes）。
+          // https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-value
+          var _ovk214 = v == null ? '' : String(v);
+          // 步① default value override 首写捕获活文本（trap 臂 part04:19954 同款）：
+          // s206 复位步读 override 回默认层——仅写文本不捕获时复位臂 defaultValue
+          // 读到脏文本、复位后 value getter 落 'updated' 非原生默认（电池
+          // form-reset-callback「output 观察默认值」仲裁面）。
+          if (this._zwOutputDefault117 === undefined) {
+            var _odk214 = '';
+            try {
+              for (var _oik214 = 0; _oik214 < this.childNodes.length; _oik214++) {
+                _odk214 += _zwMSerialize(this.childNodes[_oik214]);
+              }
+            } catch (_e117oc) {}
+            this._zwOutputDefault117 = _odk214;
+          }
+          this._zwOutputVal117 = _ovk214;
+          this.textContent = _ovk214;
+        },
+        configurable: true, enumerable: true
+      });
+      // OUTPUT.defaultValue（getter = override ?? 后代文本，与 value 同源——s206
+      // 复位臂 `_zwFormResetPlain117` 经此读默认层；setter = String replace all）。
+      // https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-defaultvalue
+      Object.defineProperty(node, 'defaultValue', {
+        get: function () {
+          if (this._zwOutputDefault117 !== undefined) return this._zwOutputDefault117;
+          var s = '';
+          try {
+            for (var di = 0; di < this.childNodes.length; di++) {
+              s += _zwMSerialize(this.childNodes[di]);
+            }
+          } catch (_e117ds) {}
+          return s;
+        },
+        set: function (v) { this.textContent = v == null ? '' : String(v); },
         configurable: true, enumerable: true
       });
     }

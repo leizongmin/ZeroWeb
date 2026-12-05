@@ -4520,6 +4520,114 @@
     if (typeof _ceApplyConn !== 'function') return;
     try { _ceApplyConn(node, connected, connected ? (docHint || null) : null); } catch (_e117sd) {}
   }
+  // 刀k214（wptfyi-dom reactions HTMLOptionsCollection 簇 A1 5F）：plain 世界
+  // select.options 集合改**委托 Proxy**——旧臂 `_zwMakeCollection(list, true)`
+  // 返 HTMLCollection 产物（无 add/remove/indexed set/length set），判据体四写面
+  // 全 `is not a function`/no-op。本臂镜像 part03 `_zwOptionsCollection` 主文档
+  // trap 臂的四 trap 覆盖（get/set/has/gOPD），写侧委托 select 元素原型 k117f 面
+  //（length set 截断/扩容、indexed set 摘除/替换/追加、add、remove——CEReactions
+  // 派发在 k117f 原语内自含），读侧同主文档臂口径（length/item/namedItem/规范
+  // 索引/@@iterator/Object.prototype 兜底；未实现 selectedIndex——语料无断言面，
+  // FIXME 挂账）。集合按 select 弱引用缓存（spec 同一对象返回；旧臂每次新建集
+  // 合实例）。原型链接线走 HTMLOptionsCollection.prototype（k162 @@toStringTag）。
+  // https://html.spec.whatwg.org/multipage/form-elements.html#htmloptionscollection
+  var _k117fSelCollCache = new WeakMap();
+  function _k117fSelCollOf(sel) {
+    var _scCached = _k117fSelCollCache.get(sel);
+    if (_scCached) return _scCached;
+    var _scList = function () { return _k117fSelOptions(sel); };
+    var _scColl = new Proxy({}, {
+      get: function (_t, prop) {
+        if (typeof Symbol !== 'undefined' && prop === Symbol.iterator) {
+          return function () {
+            var _si = 0;
+            return { next: function () {
+              var _sl = _scList();
+              return _si < _sl.length ? { value: _sl[_si++], done: false } : { value: undefined, done: true };
+            } };
+          };
+        }
+        // k162 同款：非 string 键（symbol）转发 target——@@toStringTag 经链命中
+        // HTMLOptionsCollection.prototype own tag。
+        if (typeof prop !== 'string') return Reflect.get(_t, prop);
+        var _sl = _scList();
+        if (prop === 'length') return _sl.length;
+        if (prop === 'item') return function (i) {
+          var _n = Math.floor(Number(i));
+          return (_n >= 0 && _n < _sl.length) ? _sl[_n] : null;
+        };
+        // namedItem——id 或 name 首匹配，miss → null（主文档臂同口径）。
+        if (prop === 'namedItem') {
+          return function (name) {
+            var _nm = String(name);
+            if (_nm === '') return null;
+            for (var _ni = 0; _ni < _sl.length; _ni++) {
+              var _no = _sl[_ni];
+              if (!_no) continue;
+              try { if (_no.getAttribute && _no.getAttribute('id') === _nm) return _no; } catch (_eId) {}
+              try { if (_no.getAttribute && _no.getAttribute('name') === _nm) return _no; } catch (_eNm) {}
+            }
+            return null;
+          };
+        }
+        // add/remove 写面委托 select 原型（before 元素臂/无参兜底语义在 k117f 内）。
+        if (prop === 'add') return function (element, before) { return sel.add(element, before); };
+        if (prop === 'remove') return function (i) { sel.remove(i); };
+        if (/^(0|[1-9][0-9]*)$/.test(prop)) {
+          var _in = Number(prop);
+          return _in < _sl.length ? _sl[_in] : undefined;
+        }
+        // 对象原型面方法兜底（主文档臂同款——runner assert_array_equals 读
+        // `actual.hasOwnProperty`）。
+        var _scP = Object.prototype[prop];
+        if (typeof _scP === 'function') return _scP;
+        return undefined;
+      },
+      set: function (_t, prop, value) {
+        if (typeof prop !== 'string') return true;
+        // length set 委托 select 原型 setter（截断逐 option 摘除派发 disconnected
+        // ＋扩容补空 option——k117f length setter）。
+        if (prop === 'length') { sel.length = value; return true; }
+        if (/^(0|[1-9][0-9]*)$/.test(prop)) {
+          var _sn = Number(prop);
+          // k117f indexed accessor 只覆盖 0..31（原型 32 位展开）——越界 no-op
+          //（FIXME: spec IndexSizeError/silence 面语料无断言；>31 裸委托会落
+          // select own 槽污染，明示丢弃）。
+          if (_sn > 31) return true;
+          sel[prop] = value; // 委托原型 indexed setter（null 摘除/替换/追加全派发）
+          return true;
+        }
+        return true;
+      },
+      has: function (_t, prop) {
+        if (prop === 'length') return true;
+        if (typeof prop === 'string' && /^(0|[1-9][0-9]*)$/.test(prop)) {
+          return Number(prop) < _scList().length;
+        }
+        return Reflect.has(_t, prop);
+      },
+      getOwnPropertyDescriptor: function (_t, prop) {
+        var _sl9 = _scList();
+        if (typeof prop === 'string' && /^(0|[1-9][0-9]*)$/.test(prop)) {
+          var _n9 = Number(prop);
+          if (_n9 < _sl9.length) {
+            return { value: _sl9[_n9], enumerable: true, configurable: true, writable: true };
+          }
+          return undefined;
+        }
+        return Reflect.getOwnPropertyDescriptor(_t, prop);
+      }
+    });
+    // 原型链接线（主文档臂同款）：get/has trap 未覆盖成员经链转发命中
+    // HTMLOptionsCollection.prototype（@@toStringTag 等）。
+    try {
+      if (globalThis.HTMLOptionsCollection && globalThis.HTMLOptionsCollection.prototype) {
+        Object.setPrototypeOf(_scColl, globalThis.HTMLOptionsCollection.prototype);
+      }
+    } catch (_eK214sl) {}
+    _k117fSelCollCache.set(sel, _scColl);
+    return _scColl;
+  }
   // 刀117f：HTMLSelectElement.remove(optional long index = 0) 的共享实现——spec 完全
   // 遮蔽 ChildNode.remove（无参 = remove(0) 摘 option，非自摘）。原型安装与 _zwMEl
   // own 盖章（解析形 select）共用同一函数体。
@@ -4551,7 +4659,7 @@
       configurable: true, enumerable: true,
       get: function () {
         if (_k117fMainDoc(this)) return undefined;
-        try { return _zwMakeCollection(_k117fSelOptions(this), true); } catch (_e117og) { return _zwMakeCollection([], true); }
+        return _k117fSelCollOf(this);
       },
     });
     Object.defineProperty(proto, 'length', {
