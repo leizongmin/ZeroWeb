@@ -12178,6 +12178,26 @@
       try { Object.setPrototypeOf(_k209TrWrapped, _k209TrCtor); } catch (_eK209TrS) {}
       globalThis[_zn] = _k209TrWrapped;
       try { Object.defineProperty(_k209TrWrapped, 'name', { value: _zn, writable: false, enumerable: false, configurable: true }); } catch (_eK209TrN) {}
+      // 刀k195：包装置换后 ctor own 常量章随迁（WebIDL 接口对象常量必须 own——
+      // idlharness 'constant … on interface object' assert_own_property 钉面；
+      // setPrototypeOf 链可达不满足 own 断言，且后置接口链 pass 把包装
+      // [[Prototype]] 重指 HTMLElement 父接口，链可达面同时失效；idlharness
+      // '… on interface prototype object' 第三断言从 ctor 取 desc，ctor 缺
+      // own 时 `'get' in undefined` 连带 TypeError——4 常量 ×2 面 8 案）。
+      // 锁形与 k152 同形，从 stub（_k209TrCtor）读 own 数据描述符复制。
+      // https://webidl.spec.whatwg.org/#es-constants
+      for (var _k195Ti = 0; _k195Ti < _k152Names.length; _k195Ti++) {
+        (function (cn) {
+          try {
+            var _k195Td = Object.getOwnPropertyDescriptor(_k209TrCtor, cn);
+            if (_k195Td && !('get' in _k195Td) && !('set' in _k195Td)
+                && !Object.prototype.hasOwnProperty.call(_k209TrWrapped, cn)) {
+              Object.defineProperty(_k209TrWrapped, cn,
+                { value: _k195Td.value, writable: false, enumerable: true, configurable: false });
+            }
+          } catch (_eK195Tc) {}
+        })(_k152Names[_k195Ti]);
+      }
     }
   }
   // R5432（shadow-dom M3 尾段小刀①，簇 D triage 面 4 IDL 反射）：HTMLTemplateElement
