@@ -10,8 +10,11 @@
 //!（taffy 宽=ICB 物理高 / 高=ICB 物理宽）＋ 根 extract/后处理 walk 根父书写模式
 //! 同源（engine.rs R4473 交换版 extract 同族补 root 特例）。
 //! 效果（800×600）：html 物理高 fill 600、物理宽 content shrink；body/div 级联
-//! 584、p 552——与 chromium 全链 fill 一致（R5497 fresh oracle 证级联下游自洽，
-//! 单点修复）。
+//! 584、p 584——与 chromium 全链 fill 一致。chrome 2026-12-05 复测（pmprobe5；
+//! headless=new 实际视口 800×513 需按窗换算）：html=50×600、body/div/p=18×584
+//! 全同值。p 钉值史：R4451（2683131f6）UA 默认 margin 逻辑化（chromium 同构
+//! `margin-block:1em`）前 UA 表 p 为物理 `1em 0`，竖排下行内轴有 UA margin
+//! 16×2（钉 552）；逻辑化后 p 行内轴零 margin，p=584＝div 全额 fill。
 //!
 //! 同源 kill-switch 回退锚见 r5498_root_frame_transpose_kill_switch.rs
 //!（独立进程，R3858 教训）。谱系：R5497 归因（四变探针＋fresh oracle）、
@@ -73,7 +76,8 @@ fn assert_inline_fill_chain(result: &LayoutResult, vw: f32, vh: f32) {
         body.height,
         v = vh - 16.0
     );
-    // div 行内 fill body content；p 减 UA 行内 margin 16×2。
+    // div 行内 fill body content；p 同值（R4451 UA margin 逻辑化后 p 行内轴零
+    // margin——UA 16×2 落块轴竖排物理左右，chrome 584 同值）。
     assert!(
         (div.height - (vh - 16.0)).abs() <= 0.5,
         "div 行内 fill body content（{v}−16），实得 {}",
@@ -82,8 +86,8 @@ fn assert_inline_fill_chain(result: &LayoutResult, vw: f32, vh: f32) {
     );
     let _ = vw;
     assert!(
-        (p.height - (vh - 16.0 - 32.0)).abs() <= 0.5,
-        "p 行内 fill div content 减 UA margin 32（{v}−48），实得 {}",
+        (p.height - (vh - 16.0)).abs() <= 0.5,
+        "p 行内 fill div content 全额 {v}（R4451 后行内轴零 UA margin），实得 {}",
         p.height,
         v = vh - 16.0
     );
@@ -94,14 +98,16 @@ fn assert_inline_fill_chain(result: &LayoutResult, vw: f32, vh: f32) {
 fn v1_root_chain_fills_icb_height() {
     let result = compute(BASE_CSS, &PROBE_HTML.replace("{CSS}", BASE_CSS), 800.0, 600.0);
     assert_inline_fill_chain(&result, 800.0, 600.0);
-    // 块轴 extent 链（物理宽）不随本修复变化：html 物理宽维持 content shrink
-    //（body 块 extent 18 + margin 16 = 34；错轴态由 shrink pass 补写，转置后 taffy
-    // 交换帧原生 content sizing，同值）。
+    // 块轴 extent 链（物理宽）不随本修复变化：html 物理宽维持 content shrink。
+    // R4451 UA margin 逻辑化后 p margin-block 16×2 入根收缩域，html 宽 = p
+    // margin-box extent 50（chrome 同值 50；逻辑化前 body extent 18 + margin
+    // 16 = 34）。错轴态由 shrink pass 补写，转置后 taffy 交换帧原生 content
+    // sizing，同值。
     let doc = zero_dom::parse_html(&PROBE_HTML.replace("{CSS}", "html {} body {}"));
     let html = find_by_tag(&result.root, "html", &doc).expect("html 盒");
     assert!(
-        (html.width - 34.0).abs() <= 1.0,
-        "html 物理宽维持 content shrink 34（块轴链不变），实得 {}",
+        (html.width - 50.0).abs() <= 1.0,
+        "html 物理宽维持 content shrink 50（R4451 后 = p margin-box extent），实得 {}",
         html.width
     );
 }
@@ -125,8 +131,8 @@ fn v2_definite_block_extent_not_inline_source() {
     let doc = zero_dom::parse_html(&PROBE_HTML.replace("{CSS}", "html {} body {}"));
     let html = find_by_tag(&result.root, "html", &doc).expect("html 盒");
     assert!(
-        (html.width - 316.0).abs() <= 1.0,
-        "html 物理宽随 div 块 extent（300+16=316，块轴链不变），实得 {}",
+        (html.width - 324.0).abs() <= 1.0,
+        "html 物理宽随 div 块 extent（300 + body margin-box 16 + p margin-box 右缘 8 = 324，R4451 后 chrome 同值），实得 {}",
         html.width
     );
 }
@@ -158,8 +164,8 @@ fn v4_definite_inline_cb_chain_unchanged() {
         div.height
     );
     assert!(
-        (p.height - 168.0).abs() <= 0.5,
-        "p 行内 fill 200−32（R5497 V4 值），实得 {}",
+        (p.height - 200.0).abs() <= 0.5,
+        "p 行内 fill definite body 200（R4451 后行内轴零 UA margin，chrome 同值），实得 {}",
         p.height
     );
 }
