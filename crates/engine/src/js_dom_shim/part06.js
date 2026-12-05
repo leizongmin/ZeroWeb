@@ -8685,6 +8685,30 @@
         } catch (_e184q) {}
         return _zwMakeCollection(_k184out, false);
       }
+      // k185（wptfyi-html）：`:dir(ltr)`/`:dir(rtl)` 裸伪类查询特判——宿主静态面
+      //（dom lang_dir.rs）不含运行时源（input/textarea 脏 value、同 turn SetText），
+      // 直查漏动态写后的方向性（dir.html ta3 断言源）。超集枚举全元素＋元素自身
+      // matches 过滤（刀180/184 同款结构）：运行时源元素落 part04 k185 臂（JS 语义），
+      // 其余穿宿主静态权威面——纯属性文档逐元素结果与直查恒等，文档序保持。复合/
+      // 组合器形不特判落 host。
+      // https://html.spec.whatwg.org/multipage/dom.html#the-directionality
+      if (q === ':dir(ltr)' || q === ':dir(rtl)') {
+        var _k185out = [];
+        try {
+          var _k185sup = (typeof __zw_query_all === 'function')
+            ? String(__zw_query_all('*') || '') : '';
+          var _k185seen = {};
+          var _k185list = _k185sup.split('|').filter(Boolean);
+          for (var _k185i = 0; _k185i < _k185list.length; _k185i++) {
+            var _k185el = _zwQueryWrapIdentity(_k185list[_k185i]);
+            var _k185sk = (_k185el && (_k185el.__zwSelector || _k185el.__zwHandle)) || ('h' + _k185i);
+            if (_k185seen[_k185sk]) continue;
+            _k185seen[_k185sk] = 1;
+            try { if (_k185el && _k185el.matches(q)) _k185out.push(_k185el); } catch (_e185m) {}
+          }
+        } catch (_e185q) {}
+        return _zwMakeCollection(_k185out, false);
+      }
       // 刀121b：SIH stale 过滤分派门（document.querySelector 主命中点注记）。
       var all = (globalThis.__zwSihLocalView === true
         && typeof __zw_query_all_sih === 'function')

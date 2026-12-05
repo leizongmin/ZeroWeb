@@ -114,9 +114,15 @@ impl Document {
 
     /// `:dir(ltr|rtl)` 的权威匹配（CSS Selectors L4 §14）。
     ///
-    /// 元素方向性 = 最近 `dir` 属性解析（ltr/rtl/auto），沿祖先继承，终极默认 LTR
-    /// （HTML §3.2.6）；`auto` 按子树首个强方向字符。`dir` 参数归一化为小写，非 ltr/rtl
-    /// 不匹配。须祖先链 + 子树扫描（故 [`crate::query`] `matches_full` 延后返 true，由本方法复评）。
+    /// 元素方向性按 HTML §3.2.6.4 the-directionality 算法求值（switch on `dir` 属性态）：
+    /// LTR/RTL 态直取；Auto 态走 auto directionality（表单关联元素＝value 面首个强方向
+    /// 字符，其余＝子树 contained-text 扫描）；Undefined 态（`dir` 缺省或无效值，二者
+    /// default 同为 Undefined 态）＝bdi → contents、`input type=tel` → 恒 LTR（不继承
+    /// 父）、其余 → 父方向性继承。`dir` 参数归一化为小写，非 ltr/rtl 不匹配。须祖先链 +
+    /// 子树扫描（故 [`crate::query`] `matches_full` 延后返 true，由本方法复评）。
+    ///
+    /// 注：input/textarea 的 dirty value（IDL `.value` 写）宿主静态面不可见——运行时面由
+    /// engine shim `:dir()` 臂覆盖（part01 `_zwK185*` 候选门＋part04 matches／part06 qSA）。
     ///
     /// 供 DOM `:dir()` 选择器（`element_matches_selector`）与 style-system `:dir()` CSS 匹配共享。
     pub fn matches_dir(&self, node: NodeId, dir: &str) -> bool {
@@ -130,63 +136,190 @@ impl Document {
     }
 }
 
-/// 元素是否为 RTL 方向。沿祖先找首个有效的 `dir` 属性：
-/// `rtl`→true、`ltr`→false、`auto`→按子树文本首个强方向字符、无效值→继续向上；缺省→false（LTR）。
+/// `dir` 属性态（HTML §3.2.6.4 the-dir-attribute，enumerated attribute）：关键字
+/// ltr/rtl/auto（ASCII 大小写不敏感）→ 对应态；missing value default 与 invalid value
+/// default 皆 Undefined 态。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DirState {
+    Ltr,
+    Rtl,
+    Auto,
+    Undefined,
+}
+
+/// 读节点 `dir` 属性态（关键字 ASCII 大小写不敏感精确匹配，无 trim）。
+fn dir_attribute_state(doc: &Document, node: NodeId) -> DirState {
+    match doc.get_attribute(node, "dir") {
+        Some(v) => match v.to_ascii_lowercase().as_str() {
+            "ltr" => DirState::Ltr,
+            "rtl" => DirState::Rtl,
+            "auto" => DirState::Auto,
+            _ => DirState::Undefined, // invalid value default
+        },
+        None => DirState::Undefined, // missing value default
+    }
+}
+
+/// 元素是否为 RTL 方向（HTML §3.2.6.4 the-directionality，switch on `dir` 属性态）。
+/// 刀185（wptfyi-html）spec 化重写：Undefined 态 bdi → auto-contents、`input type=tel`
+/// → 恒 LTR（不继承父——WPT dir.html input-tel1/2 在 dir=rtl 父内期望 ltr 的断言面）、
+/// 其余 → 父方向性；Auto 态表单关联元素（input 文本族/button 族＋textarea）走 value 面
+///（非 contents 扫描——ta1-ta3/dir-html-input-dynamic-text 断言面），其余走子树
+/// contained-text 扫描（跳过 bdi/script/style/textarea/dir 态非 Undefined 的后代子树）。
+/// https://html.spec.whatwg.org/multipage/dom.html#the-directionality
 fn element_is_rtl(doc: &Document, node: NodeId) -> bool {
-    let mut current = Some(node);
-    while let Some(n) = current {
-        if let Some(val) = doc.get_attribute(n, "dir") {
-            match val.to_ascii_lowercase().as_str() {
-                "rtl" => return true,
-                "ltr" => return false,
-                "auto" => return auto_is_rtl(doc, n),
-                _ => {} // 无效值，继续向上查找
+    match dir_attribute_state(doc, node) {
+        DirState::Ltr => false,
+        DirState::Rtl => true,
+        DirState::Auto => auto_directionality_is_rtl(doc, node),
+        DirState::Undefined => {
+            if element_has_local_name(doc, node, "bdi") {
+                return auto_directionality_is_rtl(doc, node);
             }
+            if is_input_in_telephone_state(doc, node) {
+                return false;
+            }
+            parent_directionality_is_rtl(doc, node)
         }
-        current = doc.parent_node(n);
     }
-    false
 }
 
-/// `dir="auto"` 方向性：子树文本（前序）首个强方向字符——RTL 脚本（希伯来/阿拉伯等）→ RTL，
-/// LTR 脚本（拉丁/希腊/西里尔字母）→ LTR；无强字符 → LTR（默认）。
-/// 注：简化实现，未跳过带自身 `dir` 的后代隔离节点（静态罕见边角）。
-fn auto_is_rtl(doc: &Document, root: NodeId) -> bool {
-    let mut found_rtl = false;
-    auto_first_strong(doc, root, &mut found_rtl);
-    found_rtl
+/// 元素 local name ASCII 大小写不敏感比较（HTML 文档 local name 已小写；防御异大小写形）。
+fn element_has_local_name(doc: &Document, node: NodeId, name: &str) -> bool {
+    doc.get(node)
+        .is_some_and(|n| matches!(&n.kind, NodeKind::Element(el) if el.local_name().eq_ignore_ascii_case(name)))
 }
 
-/// 前序遍历子树，定位首个强方向字符；命中即设 `found_rtl` 并提前返回。
-fn auto_first_strong(doc: &Document, node_id: NodeId, found_rtl: &mut bool) {
-    if *found_rtl {
-        return;
+/// `input` 元素 type 属性是否处于 Telephone 态（关键字 tel，ASCII 大小写不敏感；
+/// 缺失/无效 → Text 态，非本态）。
+fn is_input_in_telephone_state(doc: &Document, node: NodeId) -> bool {
+    element_has_local_name(doc, node, "input")
+        && doc
+            .get_attribute(node, "type")
+            .is_some_and(|t| t.eq_ignore_ascii_case("tel"))
+}
+
+/// auto-directionality form-associated（HTML §the-directionality）：input 的
+/// Hidden/Text/Search/Telephone/URL/Email/Password/Submit Button/Reset Button/Button 态，
+/// 与 textarea。input type 缺失/无效 → Text 态（仍在集内）；其余已知态（checkbox/radio/
+/// date 族/number/range/color/file/image）不在集。
+fn is_auto_directionality_form_associated(doc: &Document, node: NodeId) -> bool {
+    if element_has_local_name(doc, node, "textarea") {
+        return true;
     }
-    let Some(node) = doc.get(node_id) else {
-        return;
-    };
+    if !element_has_local_name(doc, node, "input") {
+        return false;
+    }
+    let ty = doc
+        .get_attribute(node, "type")
+        .map(|t| t.to_ascii_lowercase())
+        .unwrap_or_default();
+    !matches!(
+        ty.as_str(),
+        "checkbox"
+            | "radio"
+            | "file"
+            | "number"
+            | "range"
+            | "date"
+            | "month"
+            | "week"
+            | "time"
+            | "datetime-local"
+            | "color"
+            | "image"
+    )
+}
+
+/// Auto 态方向性（HTML §the-directionality「auto directionality」）：表单关联元素走
+/// value 面首个强方向字符（input＝value 内容属性——dirty value 静态面不可见，shim
+/// 运行时臂覆盖；textarea＝子文本内容，raw value 默认层），其余（slot/shadow 面未支持，
+/// FIXME）走子树 contained-text 扫描。无强字符/空值按 spec 落 'ltr'（null 同向合并）。
+fn auto_directionality_is_rtl(doc: &Document, node: NodeId) -> bool {
+    if is_auto_directionality_form_associated(doc, node) {
+        let value = if element_has_local_name(doc, node, "textarea") {
+            doc.text_content(node).unwrap_or_default()
+        } else {
+            doc.get_attribute(node, "value").unwrap_or_default()
+        };
+        return first_strong_is_rtl(&value);
+    }
+    contained_text_auto_directionality(doc, node).unwrap_or(false)
+}
+
+/// contained text auto directionality（HTML §the-directionality）：前序遍历子树文本，
+/// 跳过 bdi/script/style/textarea 或 `dir` 态非 Undefined（含 auto——自身解析不外溢）
+/// 的后代子树；首个强方向字符定方向，无 → None。
+/// FIXME(slot/shadow)：slot assigned-nodes 分支未支持（引擎无 shadow slot 面）。
+/// FIXME(同 turn 写)：读快照文本——同 turn SetText 由 engine shim 运行时臂覆盖。
+fn contained_text_auto_directionality(doc: &Document, root: NodeId) -> Option<bool> {
+    for &child in &doc.child_nodes(root) {
+        if let Some(d) = contained_scan(doc, child) {
+            return Some(d);
+        }
+    }
+    None
+}
+
+/// contained-text 扫描单节点：元素子先验跳过类（整棵子树剪枝），文本子首个强方向
+/// 字符即定；元素子递归（祖先链跳过语义由剪枝承载——被跳过的子树整支不进入）。
+fn contained_scan(doc: &Document, node_id: NodeId) -> Option<bool> {
+    let node = doc.get(node_id)?;
     match &node.kind {
-        NodeKind::Text(data) => {
-            for ch in data.content.chars() {
-                if is_strong_rtl(ch) {
-                    *found_rtl = true;
-                    return;
-                }
-                if is_strong_ltr(ch) {
-                    return; // LTR 强字符定方向
-                }
-            }
-        }
         NodeKind::Element(_) => {
+            if contained_skip_category(doc, node_id) {
+                return None;
+            }
             for &child in &doc.child_nodes(node_id) {
-                auto_first_strong(doc, child, found_rtl);
-                if *found_rtl {
-                    return;
+                if let Some(d) = contained_scan(doc, child) {
+                    return Some(d);
                 }
             }
+            None
         }
-        _ => {}
+        NodeKind::Text(t) => first_strong_direction(&t.content),
+        _ => None,
     }
+}
+
+/// contained-text 扫描跳过类：bdi/script/style/textarea，或 `dir` 属性态非 Undefined
+///（present＋valid——invalid 值落 Undefined 态不跳过）。
+fn contained_skip_category(doc: &Document, node: NodeId) -> bool {
+    element_has_local_name(doc, node, "bdi")
+        || element_has_local_name(doc, node, "script")
+        || element_has_local_name(doc, node, "style")
+        || element_has_local_name(doc, node, "textarea")
+        || dir_attribute_state(doc, node) != DirState::Undefined
+}
+
+/// 父方向性（HTML §the-directionality「parent directionality」）：父为元素 → 递归该
+/// 元素方向性（含其自身 `dir` 态解析）；非元素父（document/fragment）→ 'ltr'。
+/// FIXME(shadow)：shadow root → host 分支未支持。
+fn parent_directionality_is_rtl(doc: &Document, node: NodeId) -> bool {
+    match doc.parent_element_node(node) {
+        Some(p) => element_is_rtl(doc, p),
+        None => false,
+    }
+}
+
+/// 文本首强方向字符（HTML text node directionality；[BIDI] L/AL/R 类近似——强 RTL
+/// 脚本区与强 LTR 拉丁/希腊/西里尔区段，见 [`is_strong_rtl`]/[`is_strong_ltr`]）。
+fn first_strong_direction(text: &str) -> Option<bool> {
+    for ch in text.chars() {
+        if is_strong_rtl(ch) {
+            return Some(true);
+        }
+        if is_strong_ltr(ch) {
+            return Some(false);
+        }
+    }
+    None
+}
+
+/// value 面方向判定：首强字符定方向，无强字符 → 'ltr'（spec「value 非空 → ltr」与
+///「空 → null → 调用侧 ltr」同向合并）。
+fn first_strong_is_rtl(text: &str) -> bool {
+    first_strong_direction(text).unwrap_or(false)
 }
 
 /// BCP 47 语言范围匹配（大小写不敏感）。

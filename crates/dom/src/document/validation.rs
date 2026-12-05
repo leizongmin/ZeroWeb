@@ -122,12 +122,11 @@ impl Document {
     /// - **反转范围**（min>max 双声明，spec「has a reversed range」）：合法域 = value≥min
     ///   或 value≤max，落缝（value>max 且 value<min）同时 underflow 与 overflow。
     /// - **常规**：underflow = value<min（min 声明侧），overflow = value>max（max 声明侧）。
+    ///
     /// https://html.spec.whatwg.org/multipage/input.html#range-state-(type=range)（隐式默认域）
     /// https://html.spec.whatwg.org/multipage/input.html#has-a-reversed-range
     fn range_suffering(&self, node: NodeId) -> Option<(bool, bool)> {
-        let Some(tag) = self.element_local_name(node) else {
-            return None;
-        };
+        let tag = self.element_local_name(node)?;
         if tag != "input" {
             return None;
         }
@@ -136,9 +135,7 @@ impl Document {
             .unwrap_or_default()
             .to_ascii_lowercase();
         let parse = range_value_type(&ty)?;
-        let Some(value) = self.get_attribute(node, "value").filter(|v| !v.is_empty()) else {
-            return None;
-        };
+        let value = self.get_attribute(node, "value").filter(|v| !v.is_empty())?;
         let Some(val) = parse(&value) else {
             // value 存在但不可解析（如 number input 含非数字）→ 既不 :in-range 也不 :out-of-range。
             return None;
@@ -159,12 +156,12 @@ impl Document {
             // 无声明边界 → 非约束（spec：in-range/out-of-range 仅适用有范围限制的元素）。
             return None;
         }
-        if let (Some(lo), Some(hi)) = (min, max) {
-            if lo > hi {
-                // 反转范围：落缝（>max 且 <min）同时 suffering from an underflow and an overflow。
-                let gap = val > hi && val < lo;
-                return Some((gap, gap));
-            }
+        if let (Some(lo), Some(hi)) = (min, max)
+            && lo > hi
+        {
+            // 反转范围：落缝（>max 且 <min）同时 suffering from an underflow and an overflow。
+            let gap = val > hi && val < lo;
+            return Some((gap, gap));
         }
         let under = min.is_some_and(|lo| val < lo);
         let over = max.is_some_and(|hi| val > hi);

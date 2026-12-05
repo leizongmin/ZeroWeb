@@ -2724,7 +2724,6 @@ fn test_read_write_editing_host_and_range_reversed_k184() {
 
     // designMode（mut doc）：置 on → 全树 user-alterable（html 为 editing host）；置 off 复原。
     let mut doc = parse_html("<html><body><p id='p1'>a</p><input id='ro-in' readonly value='x'></body></html>");
-    let root = doc.root();
     let in_rw = |doc: &Document, id: &str| {
         doc.get_element_by_id(id)
             .is_some_and(|n| doc.is_effectively_read_write(n))
@@ -2740,6 +2739,90 @@ fn test_read_write_editing_host_and_range_reversed_k184() {
     doc.set_design_mode(false);
     assert!(!in_rw(&doc, "p1"), "designMode off 复原");
     assert!(!in_rw(&doc, "ro-in"), "designMode off 后 readonly input 复为只读");
+}
+
+// 刀185（wptfyi-html）：`:dir()` 静态权威面 spec 化（HTML §3.2.6.4 the-directionality
+// 算法）。钉 WPT dir.html 全期望集的宿主侧核心断言：Undefined 态 bdi → contents、
+// input type=tel → 恒 LTR（不继承父）、invalid 值 → Undefined 态（父继承）、Auto 态
+// 表单关联元素 value 面（input=value 属性 / textarea=子文本）、generic contents 扫描
+// 跳过规则（bdi/script/style/textarea/dir 态非 Undefined 子树剪枝）。
+#[test]
+fn test_dir_directionality_algorithm_k185() {
+    let doc = parse_html(
+        "<html><body>\
+         <bdo dir='rtl' id='bdo1'>WERBEH</bdo>\
+         <bdo dir='ltr' id='bdo2'>HEBREW</bdo>\
+         <bdi id='bdi1'>HEBREW</bdi>\
+         <bdi dir='rtl' id='bdi2'>WERBEH</bdi>\
+         <bdi id='bdi4'>\u{0625}\u{064A}\u{0627}\u{0646}</bdi>\
+         <span dir='rtl' id='span7'>\
+           <input type='tel' id='input-tel1'>\
+           <input type='tel' id='input-tel2' dir='invalid'>\
+           <input type='tel' id='input-tel3' dir='rtl'>\
+         </span>\
+         <bdo dir='auto' id='bdo3'>HEBREW</bdo>\
+         <bdo dir='auto' id='bdo4'>\u{0625}\u{064A}\u{0627}\u{0646}</bdo>\
+         <bdo dir='ltr' id='bdo5'>\u{05E2}\u{05D1}\u{05E8}\u{05D9}\u{05EA}</bdo>\
+         <textarea dir='auto' id='ta1'>\u{0625}\u{064A}\u{0627}\u{0646}</textarea>\
+         <textarea dir='auto' id='ta2'>HEBREW\u{0625}\u{064A}\u{0627}\u{0646}</textarea>\
+         <pre dir='auto' id='pre1'>\u{0625}\u{064A}\u{0627}\u{0646}</pre>\
+         <input id='in-auto-rtl' dir='auto' value='\u{05D0}'>\
+         <input id='in-auto-ltr' dir='auto' value='HEBREW'>\
+         <input type='checkbox' id='in-chk' dir='auto' value='\u{05D0}'>\
+         <div id='rtl-wrap' dir='rtl'><div id='plain-in-rtl'></div></div>\
+         <div dir='auto' id='skip-rtl-child'><span dir='rtl' id='skip-span'>\u{05D0}</span>latin</div>\
+         <div dir='auto' id='skip-bdi-child'><bdi id='skip-bdi'>\u{05D0}</bdi>latin</div>\
+         <div dir='auto' id='skip-ta-child'><textarea id='skip-ta'>\u{05D0}</textarea>latin</div>\
+         <div dir='auto' id='noskip-deep'>123<span id='mid'>\u{05D0}</span></div>\
+         <div dir='auto' id='empty-auto'></div>\
+         </body></html>",
+    );
+    let is_rtl = |doc: &Document, id: &str| doc.get_element_by_id(id).is_some_and(|n| doc.matches_dir(n, "rtl"));
+    let is_ltr = |doc: &Document, id: &str| doc.get_element_by_id(id).is_some_and(|n| doc.matches_dir(n, "ltr"));
+
+    // RTL 期望集（dir.html rtlElements 静态核心——span7 容器自身 dir=rtl）。
+    for id in ["bdo1", "bdi2", "bdi4", "span7", "bdo4", "ta1", "pre1", "in-auto-rtl"] {
+        assert!(is_rtl(&doc, id), "{id} 应匹配 :dir(rtl)");
+        assert!(!is_ltr(&doc, id), "{id} 不应匹配 :dir(ltr)");
+    }
+    // LTR 期望集核心（dir.html ltrElements 静态核心——逐案显式断言）。
+    assert!(is_ltr(&doc, "bdo2") && !is_rtl(&doc, "bdo2"), "dir=ltr 直取");
+    assert!(is_ltr(&doc, "bdi1"), "bdi 缺省 → contents（拉丁 → ltr）");
+    assert!(is_ltr(&doc, "bdo3"), "auto generic contents（拉丁 → ltr）");
+    assert!(
+        is_ltr(&doc, "bdo5"),
+        "dir=ltr 显式态压过希伯来内容（RTL 态仅 Undefined 分路外）"
+    );
+    assert!(is_ltr(&doc, "ta2"), "textarea auto value 面混排首强 L → ltr");
+
+    // input type=tel Undefined 态恒 LTR：input-tel1（缺省 dir）与 input-tel2（invalid 值
+    // → Undefined 态）皆不继承 dir=rtl 父；input-tel3 显式 dir=rtl → RTL 态直取。
+    assert!(is_ltr(&doc, "input-tel1"), "type=tel 缺省 dir 恒 ltr（不继承父）");
+    assert!(is_ltr(&doc, "input-tel2"), "type=tel invalid dir → Undefined 态 → ltr");
+    assert!(is_rtl(&doc, "input-tel3"), "type=tel 显式 dir=rtl → rtl");
+
+    // Auto 态 value 面：input 文本族 value 属性首强字符；checkbox（非 form-associated）
+    // 落 contents 扫描（无子文本 → ltr）；textarea 子文本 raw value 层。
+    assert!(is_rtl(&doc, "in-auto-rtl"), "input auto value 希伯来 → rtl");
+    assert!(is_ltr(&doc, "in-auto-ltr"), "input auto value 拉丁 → ltr");
+    assert!(
+        is_ltr(&doc, "in-chk"),
+        "type=checkbox 非 auto-directionality form-associated → contents（空 → ltr）"
+    );
+
+    // Undefined 态 generic 父方向性继承（dir=rtl 祖先链两级）。
+    assert!(is_rtl(&doc, "plain-in-rtl"), "缺省 div 继承 rtl 父方向性");
+
+    // contents 扫描跳过规则：dir 态非 Undefined（含 rtl）后代子树、bdi 子树、textarea
+    // 子树整支剪枝——后续 latin 文本定 ltr；未跳过的嵌套元素子树参与（mid 内希伯来）。
+    assert!(is_ltr(&doc, "skip-rtl-child"), "dir=rtl 后代子树应被 contents 扫描跳过");
+    assert!(is_ltr(&doc, "skip-bdi-child"), "bdi 后代子树应被 contents 扫描跳过");
+    assert!(is_ltr(&doc, "skip-ta-child"), "textarea 后代子树应被 contents 扫描跳过");
+    assert!(
+        is_rtl(&doc, "noskip-deep"),
+        "普通后代元素子树文本参与扫描（希伯来 → rtl）"
+    );
+    assert!(is_ltr(&doc, "empty-auto"), "auto 空内容 → null → ltr");
 }
 
 // R3285：DOM querySelector 兄弟组合器（`+` 相邻兄弟 / `~` 通用兄弟，CSS Selectors L3 §14.3/§14.4）。

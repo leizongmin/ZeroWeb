@@ -7031,6 +7031,37 @@
                 }
               }
             }
+            // k185（wptfyi-html）：`:dir(ltr)`/`:dir(rtl)` 运行时方向性臂——宿主 dom
+            // lang_dir.rs 刀185 spec 化静态面读快照（value 内容属性/子文本快照），运行时
+            // 源不可见（input/textarea 脏 value＋同 turn SetText，刀179/184 勘界课同源）。
+            // 候选门（part01 `_zwK185*` 注记）：①表单关联元素 Auto 态脏值 → value 面
+            //（同 turn textContent= 对 value 面无关——dir-html-input-dynamic-text
+            // 「isn't altered by text children」断言面）②Auto 态/bdi 缺省且同 turn 自
+            // 子树文本写（lw ≠ 快照）→ contents 面。其余（含表单非脏与 ltr/rtl/Undefined
+            // 态）透传宿主静态权威面——纯属性文档行为零变化。仅裸形特判，复合/组合器形
+            // 落 host（host 静态面已 spec 化，复合形静态部分正确；FIXME 运行时复合形）。
+            // https://html.spec.whatwg.org/multipage/dom.html#the-directionality
+            if (q === ':dir(rtl)' || q === ':dir(ltr)') {
+              var _k185tag = _zwTagFast(sel, handle);
+              var _k185st = _zwK185DirState(sel, handle);
+              if (_k185tag === 'INPUT' || _k185tag === 'TEXTAREA') {
+                // 表单关联：唯一运行时源 = 脏 value（_inputValuesSet，Auto 态 value 面）。
+                if (_k185st === 'auto' && _inputValuesSet[key] === true && _inputValues[key] != null) {
+                  var _k185vr = _zwK185FirstStrongRtl(String(_inputValues[key]));
+                  return q === ':dir(rtl)' ? _k185vr : !_k185vr;
+                }
+              } else if (!handle && sel && (_k185st === 'auto' || (_k185st === null && _k185tag === 'BDI'))) {
+                // 候选门②（sel 路径——handle 通道无独立快照文本读，门恒闭即透传）：
+                // 同 turn 自子树 SetText 可见性（lw 读 ≠ 快照读 → JS 面接管 contents）。
+                var _k185lw = String(typeof __zw_get_text_lw === 'function' ? __zw_get_text_lw(sel) : (__zw_get_text(sel) || ''));
+                var _k185snap = String(__zw_get_text(sel) || '');
+                if (_k185lw !== _k185snap) {
+                  var _k185cr = _zwK185ContentsRtl(proxy, sel, handle);
+                  return q === ':dir(rtl)' ? _k185cr : !_k185cr;
+                }
+              }
+              // 其余透传宿主静态面（lang_dir.rs 刀185 算法）。
+            }
             // R3902（html-semantics M2）：`:focus`/`:focus-visible` 独立伪类——JS 侧焦点
             // 状态判定（Selectors L4 §13/§14 https://www.w3.org/TR/selectors-4/#focus-pseudo）。
             // host 选择器匹配对快照新 parse 恒 `focus_element: None`（焦点只存 JS

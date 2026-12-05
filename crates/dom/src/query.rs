@@ -175,8 +175,9 @@ pub enum PseudoClass {
     /// 属性，逗号分隔 BCP 47 语言范围列表 OR 匹配。需祖先链 + BCP 47 匹配，延后至
     /// `Document::matches_lang` 复评。
     Lang(Vec<String>),
-    /// `:dir(ltr|rtl)`——元素方向性匹配（CSS Selectors L4 §14）：`dir` 属性沿祖先继承
-    /// （ltr/rtl/auto），`auto` 按子树首个强方向字符。需祖先链 + 子树扫描，延后至
+    /// `:dir(ltr|rtl)`——元素方向性匹配（CSS Selectors L4 §14）：按 HTML §3.2.6.4
+    /// the-directionality 算法（`dir` 属性态 switch——Auto 态表单关联元素 value 面、
+    /// Undefined 态 bdi/input-tel/父继承分路）。需祖先链 + 子树扫描，延后至
     /// `Document::matches_dir` 复评。
     Dir(String),
     /// `:target`——当前文档 URL fragment（百分号解码）指向的唯一元素（CSS Selectors L3 §6.6.2）。

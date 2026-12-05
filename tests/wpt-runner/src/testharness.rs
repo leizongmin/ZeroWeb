@@ -11298,9 +11298,16 @@ fn prepare_harness_html(
     } else {
         String::new()
     };
-    let harness = format!(
-        "<script{csp_nonce_attr} data-zw-harness>\n{timer_stub}{harness_source}\n{reporter}\n{cache_abort_fixture}{multiplier_setup}\n</script>"
-    );
+    // 刀185（wptfyi-html）：harness 块拆体/标记，testharness/testharnessreport/
+    // testdriver 三处整标签改写走保真面（[`replace_script_source_fidelity`]）——保留
+    // 被替换标签的页面原属性（执行语义面除外）。dir.html/dir01.html
+    // `<script src="/resources/testharness.js" id=script1>` 形：整标签改写剥 id 后
+    // getElementById('script1') 落空 → testSelectorIdsMatch 预期集（getElementsByIds）
+    // 得 null 元素 → assert_array_equals 对 actual 元素报「expected property N to be
+    // null」假 Fail（`:dir(ltr)` 全文档精确集合断言面）。无引用页面注入臂形状不变。
+    let harness_marker = format!("{csp_nonce_attr} data-zw-harness");
+    let harness_body = format!("\n{timer_stub}{harness_source}\n{reporter}\n{cache_abort_fixture}{multiplier_setup}\n");
+    let harness = format!("<script{harness_marker}>{harness_body}</script>");
     // R130（js-dom M4）：crash 类用例（*-crash.html）不引 testharness.js——纯脚本页
     // 断言「不崩溃」。上游跑法是浏览器不崩即 PASS；本 runner 的 completion 探针依赖
     // harness 全局（test/completion callback），无 harness 时永远 Timeout 伪失败。
@@ -11314,9 +11321,14 @@ fn prepare_harness_html(
     // 时 harness 直接占 report 位（下方 report 清空 replace 随之 miss 无操作，script
     // 元素总数不变——s354 序号对齐保住）。
     let mut html = if source.contains("/resources/testharness.js") {
-        replace_script_source(source, "/resources/testharness.js", &harness)
+        replace_script_source_fidelity(source, "/resources/testharness.js", &harness_marker, &harness_body)
     } else if source.contains("/resources/testharnessreport.js") {
-        replace_script_source(source, "/resources/testharnessreport.js", &harness)
+        replace_script_source_fidelity(
+            source,
+            "/resources/testharnessreport.js",
+            &harness_marker,
+            &harness_body,
+        )
     } else {
         inject_harness_script_before_page_scripts(source, &harness)
     };
@@ -11330,12 +11342,12 @@ fn prepare_harness_html(
     // 保序号对齐。write/fetch 通道（testharness_py_routes report 服务）本就保元素，
     // 两通道 DOM 形态自此一致。
     // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
-    html = replace_script_source(&html, "/resources/testharnessreport.js", "<script></script>");
-    html = replace_script_source(
-        &html,
-        "/resources/testdriver.js",
-        &TESTDRIVER_STUB.replacen("<script>", &format!("<script{csp_nonce_attr} data-zw-harness>"), 1),
-    );
+    html = replace_script_source_fidelity(&html, "/resources/testharnessreport.js", "", "");
+    let testdriver_body = TESTDRIVER_STUB
+        .strip_prefix("<script>")
+        .and_then(|stub| stub.strip_suffix("</script>"))
+        .unwrap_or_default();
+    html = replace_script_source_fidelity(&html, "/resources/testdriver.js", &harness_marker, testdriver_body);
     html = replace_script_source(&html, "/resources/testdriver-vendor.js", "");
     html = replace_script_source(&html, "/resources/testdriver-actions.js", "");
     // canvas-tests.js 等用例框架脚本：与 testharness.js 同款内联（外部脚本提取器不加载 src）。
@@ -11466,6 +11478,65 @@ fn replace_script_source(source: &str, script_src: &str, replacement: &str) -> S
         let end = open_end + 1 + close_offset + "</script>".len();
         if open.contains(script_src) {
             output.push_str(replacement);
+        } else {
+            output.push_str(&candidate[..end]);
+        }
+        remaining = &candidate[end..];
+    }
+    output
+}
+
+/// 刀185（wptfyi-html）：harness 装配保真整标签替换——被 `script_src` 命中的
+/// `<script>` 开标签保留页面原属性（名单外原文携带），仅剥执行语义/投递产自标记
+/// 面：src＝内联投递形态差异（保真页 id 的同款 s108 逻辑）；type/defer/async/
+/// nomodule/for/event＝外链调度语义，内联投递按既有整标签改写语义强制执行体（type
+/// 在场会让 extract 走非 JS 分支不投递）；onload/onerror＝内联脚本不 fire load/error，
+/// 保留即死属性；投递产自标记防幂等重入双发。`marker_attrs`（nonce 戳记＋
+/// data-zw-harness）尾接；`body` 为执行体（不含标签壳）；非命中标签逐字节透传。
+/// 扫描语义与 [`replace_script_source`] 一致（`<script` 开标签定位＋`</script>` 闭
+/// 标签边界），仅替换产物构造不同。
+fn replace_script_source_fidelity(source: &str, script_src: &str, marker_attrs: &str, body: &str) -> String {
+    const SKIP: &[&str] = &[
+        "src",
+        "type",
+        "defer",
+        "async",
+        "nomodule",
+        "for",
+        "event",
+        "onload",
+        "onerror",
+        "data-zw-harness",
+        "data-zw-inlined",
+        "data-inline",
+        "data-zw-unit",
+    ];
+    let mut output = String::with_capacity(source.len() + body.len() + marker_attrs.len() + 64);
+    let mut remaining = source;
+    loop {
+        let Some(start) = remaining.find("<script") else {
+            output.push_str(remaining);
+            break;
+        };
+        output.push_str(&remaining[..start]);
+        let candidate = &remaining[start..];
+        let Some(open_end) = candidate.find('>') else {
+            output.push_str(candidate);
+            break;
+        };
+        let open = &candidate[..=open_end];
+        let Some(close_offset) = candidate[open_end + 1..].find("</script>") else {
+            output.push_str(candidate);
+            break;
+        };
+        let end = open_end + 1 + close_offset + "</script>".len();
+        if open.contains(script_src) {
+            output.push_str("<script");
+            output.push_str(&open_tag_attrs_filtered(open, SKIP));
+            output.push_str(marker_attrs);
+            output.push('>');
+            output.push_str(body);
+            output.push_str("</script>");
         } else {
             output.push_str(&candidate[..end]);
         }
@@ -12254,6 +12325,14 @@ fn open_tag_passthrough_attrs(open_tag: &str) -> String {
         "data-inline",
         "data-zw-unit",
     ];
+    open_tag_attrs_filtered(open_tag, SKIP)
+}
+
+/// 刀185（wptfyi-html）：共享属性 span 扫描器（引号态切分——值内 `>`/空白不封口），
+/// 名单外属性原文携带（引号形态与转义保持）；s261 passthrough 名单（
+/// [`open_tag_passthrough_attrs`]）与 harness 装配保真替换
+///（[`replace_script_source_fidelity`]）共用同一扫描语义。
+fn open_tag_attrs_filtered(open_tag: &str, skip: &[&str]) -> String {
     let bytes = open_tag.as_bytes();
     let Some(lt) = bytes.iter().position(|b| *b == b'<') else {
         return String::new();
@@ -12314,7 +12393,7 @@ fn open_tag_passthrough_attrs(open_tag: &str) -> String {
                 }
             }
         }
-        if !SKIP.contains(&name.as_str()) {
+        if !skip.contains(&name.as_str()) {
             out.push(' ');
             out.push_str(&open_tag[attr_start..i]);
         }
@@ -14761,6 +14840,73 @@ mod tests {
             !delivery_open.contains("defer") && !delivery_open.contains(" src="),
             "投递标签不携带 src/defer（调度消费面剥除口径不变）: {delivery_open}",
         );
+    }
+
+    // 刀185（wptfyi-html）：harness 装配保真——testharness/testharnessreport/
+    // testdriver 三处整标签改写保留页面原属性（id 面）。红态：改写剥 id → dir.html
+    // testSelectorIdsMatch 预期集按 getElementsByIds 取元素，getElementById('script1')
+    // 落空得 null → assert_array_equals「expected property 6 to be null but got
+    // <script data-zw-harness>」假 Fail（`:dir(ltr)` 全文档精确集合断言面，
+    // corpus 全量扫证仅 dir.html/dir01.html 两页挂 id）。
+    #[test]
+    fn harness_replace_preserves_page_script_id_attrs_k185() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("wpt-data");
+        let harness_source = std::fs::read_to_string(root.join("resources/testharness.js")).expect("harness source");
+        let html = prepare_harness_html(
+            r#"<html id=html><head id=head>
+<script src="/resources/testharness.js" id=script1></script>
+<script src="/resources/testharnessreport.js" id=script2></script>
+<script src="/resources/testdriver.js" id=td1></script>
+</head><body id=body></body></html>"#,
+            &harness_source,
+            &[],
+            &root,
+            "html/semantics/selectors/pseudo-classes/dir.html",
+        );
+        // harness 占 testharness.js 位：id 保真 + 基建标记尾接。
+        let h = html.find("data-zw-harness").expect("harness 块在场");
+        let tag_start = html[..h].rfind("<script").expect("harness 开标签");
+        let tag = &html[tag_start..h];
+        assert!(tag.contains("id=script1"), "harness 标签保真页面 id: {tag}");
+        assert!(!tag.contains("src="), "src 剥（内联投递形态差异）: {tag}");
+        // report 空元素保 id（s354 保元素 + 本刀保属性）。
+        assert!(
+            html.contains("<script id=script2></script>"),
+            "report 空元素保页面 id: {}",
+            &html[html.len().saturating_sub(900)..]
+        );
+        // testdriver stub 标签保 id + 基建标记。
+        let td = html.find("globalThis.__zw_td_queue").expect("testdriver stub 在场");
+        let td_tag_start = html[..td].rfind("<script").expect("testdriver 开标签");
+        let td_tag = &html[td_tag_start..td];
+        assert!(
+            td_tag.contains("id=td1") && td_tag.contains("data-zw-harness"),
+            "testdriver 标签保真 id＋标记: {td_tag}"
+        );
+    }
+
+    // 刀185（wptfyi-html）：保真名单面——执行语义/投递产自标记属性仍剥（type 在场
+    // 会让 extract 走非 JS 分支不投递执行体；onload/onerror 对内联脚本是不 fire 的
+    // 死属性），名单外保真携带。
+    #[test]
+    fn harness_replace_strips_execution_semantics_attrs_k185() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("wpt-data");
+        let harness_source = std::fs::read_to_string(root.join("resources/testharness.js")).expect("harness source");
+        let html = prepare_harness_html(
+            r#"<html><head>
+<script type="text/javascript" src="/resources/testharness.js" defer class=keepme></script>
+</head><body></body></html>"#,
+            &harness_source,
+            &[],
+            &root,
+            "html/semantics/selectors/pseudo-classes/dir.html",
+        );
+        let h = html.find("data-zw-harness").expect("harness 块在场");
+        let tag_start = html[..h].rfind("<script").expect("harness 开标签");
+        let tag = &html[tag_start..h];
+        assert!(!tag.contains("type="), "type 剥（非 JS type 会阻断执行体投递）: {tag}");
+        assert!(!tag.contains("defer"), "defer 剥（外链调度语义）: {tag}");
+        assert!(tag.contains("class=keepme"), "名单外属性保真携带: {tag}");
     }
 
     #[test]

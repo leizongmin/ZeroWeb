@@ -3679,6 +3679,103 @@
     }
     return false;
   }
+  // k185（wptfyi-html）：`:dir()` 运行时方向性面（dom lang_dir.rs the-directionality
+  // 刀185 spec 化重写的 JS 镜像，候选门同 k184 纪律——只接宿主静态面不可见的两源：
+  // ①input/textarea IDL `.value` 脏值（_inputValuesSet，Auto 态 value 面——dir.html
+  // ta3 / dir-html-input-dynamic-text / dir-dynamic inp+ta 断言源）②同 turn 自子树
+  // SetText（textContent= 变更列表，Auto 态/bdi 缺省 contents 面——dir-dynamic
+  // div/pre 断言源）。其余透传宿主权威面（含 Undefined 态 bdi/tel/父继承与 contents
+  // 跳过规则全算法），纯属性文档零行为变化。
+  // https://html.spec.whatwg.org/multipage/dom.html#the-directionality
+  // 强 RTL 字符区段（dom is_strong_rtl 镜像：希伯来/阿拉伯/叙利亚/塔安那等含 presentation forms）。
+  function _zwK185StrongRtl(c) {
+    return (c >= 0x0590 && c <= 0x05FF) || (c >= 0x0600 && c <= 0x06FF)
+      || (c >= 0x0700 && c <= 0x074F) || (c >= 0x0780 && c <= 0x07BF)
+      || (c >= 0x07C0 && c <= 0x07FF) || (c >= 0x0800 && c <= 0x083F)
+      || (c >= 0x0840 && c <= 0x085F) || (c >= 0xFB1D && c <= 0xFB4F)
+      || (c >= 0xFB50 && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFF);
+  }
+  // 强 LTR 字符区段（dom is_strong_ltr 镜像：拉丁/希腊/西里尔；CJK 等中性继续扫）。
+  function _zwK185StrongLtr(c) {
+    return (c >= 0x0041 && c <= 0x024F) || (c >= 0x0370 && c <= 0x03FF)
+      || (c >= 0x0400 && c <= 0x04FF);
+  }
+  // 首强方向字符：true=rtl、false=ltr 或无强字符（spec「value 非空 → ltr」与
+  //「空 → null → ltr」同向合并，镜像 dom first_strong_is_rtl）。
+  function _zwK185FirstStrongRtl(s) {
+    for (var _k185i = 0; _k185i < s.length; _k185i++) {
+      var _k185c = s.codePointAt(_k185i);
+      if (_k185c > 0xFFFF) _k185i++; // 代理对第二码元跳过
+      if (_zwK185StrongRtl(_k185c)) return true;
+      if (_zwK185StrongLtr(_k185c)) return false;
+    }
+    return false;
+  }
+  // dir 属性态：'ltr'|'rtl'|'auto'|null（Undefined——缺省/无效 default 皆 Undefined 态；
+  // 关键字 ASCII 大小写不敏感无 trim，wire 契约 has-attr '1'/'0' 在场判定）。
+  function _zwK185DirState(sel, handle) {
+    var _k185has = false;
+    if (handle && typeof __zw_has_attr_handle === 'function') _k185has = __zw_has_attr_handle(handle, 'dir') === '1';
+    else if (typeof __zw_has_attr_lw === 'function') _k185has = __zw_has_attr_lw(sel, 'dir') === '1';
+    if (!_k185has) return null;
+    var _k185v = handle ? __zw_get_attr_handle(handle, 'dir')
+      : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'dir') : __zw_get_attr(sel, 'dir'));
+    _k185v = String(_k185v == null ? '' : _k185v).toLowerCase();
+    return (_k185v === 'ltr' || _k185v === 'rtl' || _k185v === 'auto') ? _k185v : null;
+  }
+  // 新鲜自子树文本（lw 通道——同 turn textContent= 变更列表可见，镜像 __zw_get_text_lw
+  // 语义；handle 通道 __zw_get_text_handle 本身含变更列表/历史语义）。
+  function _zwK185FreshText(sel, handle) {
+    return handle ? __zw_get_text_handle(handle)
+      : (typeof __zw_get_text_lw === 'function' ? __zw_get_text_lw(sel) : __zw_get_text(sel));
+  }
+  // contents 面（contained text auto directionality）：叶文本元素走整棵新鲜文本
+  //（lw 同 turn textContent= 可见——dir-dynamic div/pre 步 4 断言源）；有元素子则
+  // childNodes 递归按跳过规则剪枝（bdi/script/style/textarea/dir 态非 Undefined 子树
+  // 整支跳过——镜像 dom contained_skip_category）。FIXME(同 turn 深层写)：带元素子时
+  // 文本子 nodeValue 为 JS 子视图读，同 turn 深层子树写不可见（语料仅叶元素直写形）。
+  function _zwK185ContentsRtl(proxy, sel, handle) {
+    var _k185elKids = false;
+    try {
+      var _k185kids = proxy ? proxy.children : null;
+      _k185elKids = !!(_k185kids && _k185kids.length);
+    } catch (_e185k) { _k185elKids = false; }
+    if (!_k185elKids) {
+      return _zwK185FirstStrongRtl(String(_zwK185FreshText(sel, handle) || ''));
+    }
+    return _zwK185ContainedWalk(proxy, 0);
+  }
+  function _zwK185ContainedWalk(proxy, depth) {
+    if (depth > 32 || !proxy) return false;
+    var _k185kids = null;
+    try { _k185kids = proxy.childNodes; } catch (_e185cw) { _k185kids = null; }
+    if (!_k185kids) return false;
+    for (var _k185j = 0; _k185j < _k185kids.length; _k185j++) {
+      var _k185nd = _k185kids[_k185j];
+      var _k185nt = 0;
+      try { _k185nt = _k185nd.nodeType; } catch (_e185nt) { _k185nt = 0; }
+      if (_k185nt === 3) { // Text
+        var _k185tx = '';
+        try { _k185tx = String(_k185nd.nodeValue || ''); } catch (_e185tx) { _k185tx = ''; }
+        if (_zwK185FirstStrongRtl(_k185tx)) return true;
+      } else if (_k185nt === 1) { // Element
+        var _k185ctag = '';
+        try { _k185ctag = String(_k185nd.tagName || '').toUpperCase(); } catch (_e185tg) { _k185ctag = ''; }
+        if (_k185ctag === 'BDI' || _k185ctag === 'SCRIPT' || _k185ctag === 'STYLE'
+            || _k185ctag === 'TEXTAREA') continue;
+        var _k185cd = null;
+        try {
+          if (typeof _k185nd.hasAttribute === 'function' && _k185nd.hasAttribute('dir')) {
+            var _k185dv = String(_k185nd.getAttribute('dir') || '').toLowerCase();
+            _k185cd = (_k185dv === 'ltr' || _k185dv === 'rtl' || _k185dv === 'auto') ? _k185dv : null;
+          }
+        } catch (_e185da) { _k185cd = null; }
+        if (_k185cd !== null) continue; // dir 态非 Undefined → 整棵子树跳过
+        if (_zwK185ContainedWalk(_k185nd, depth + 1)) return true;
+      }
+    }
+    return false;
+  }
   // s194（html-semantics M2）：email 单值清洗——trim 首尾 ASCII 空白 +
   // 域部（最后一个 '@' 之后）经 `__zw_domain_to_ascii` IDN→punycode
   //（HTML §4.10.5.5 E-mail state value；email-value-idn.html 钉态）。
