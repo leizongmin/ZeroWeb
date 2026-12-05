@@ -1728,13 +1728,27 @@ pub fn canvas_context_op(reg: &mut CanvasRegistry, handle: &str, op: &str, args:
             }
             "ok".into()
         }
-        // addPath(src)：dest.add_path(src)（spec Path2D.addPath）。先克隆 src 避免借用冲突。
+        // addPath(src[, a, b, c, d, e, f])（spec Path2D.addPath(path, transform)——k197c：
+        // transform 仿射六值在追加前烘焙到 src 副本（Path2D::transformed）；无 transform
+        // 参数保持原克隆追加。先克隆 src 避免借用冲突。
         "addPath" => {
             let src_id = arg(1).trim().parse::<u64>().unwrap_or(0);
             if let Some(src) = reg.paths.get(&src_id).cloned()
                 && let Some(dest) = reg.paths.get_mut(&pid())
             {
-                dest.add_path(&src);
+                if args.len() >= 8 {
+                    let t = zero_canvas::Transform2D {
+                        a: f(2),
+                        b: f(3),
+                        c: f(4),
+                        d: f(5),
+                        e: f(6),
+                        f: f(7),
+                    };
+                    dest.add_path(&src.transformed(&t));
+                } else {
+                    dest.add_path(&src);
+                }
             }
             "ok".into()
         }

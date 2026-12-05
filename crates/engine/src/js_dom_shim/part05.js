@@ -11987,6 +11987,29 @@
     }
     return { m: m, is2D: is2D };
   }
+  // k197c：DOMMatrix2DInit validate-fixup（geometry-1 §6.1 validate and fixup (2D)）——
+  // ctx.setTransform(dict)（HTML setTransform(transform) 字典重载）与 Path2D.addPath
+  // 的 2D 消费入口。DOMMatrix2DInit 字典成员仅 a-f 与六个 m 对——is2D 与 3D 槽位不是
+  // 字典成员（未知成员 WebIDL 忽略，语料 {m13:0, is2D:true} 行按 identity 消费判官形），
+  // 故无 is2D 冲突门（与 _zwK197FixupDict 的 DOMMatrixInit 全形分立；k197a 块已收编
+  // 验证不回改合并）。返回 { a, b, c, d, e, f } 六仿射值（m 键优先保 -0、null→0）。
+  // https://drafts.csswg.org/geometry/#validate-and-fixup
+  function _zwK197Fixup2D(dict) {
+    if (dict === undefined || dict === null) dict = {};
+    if (typeof dict !== 'object') {
+      throw new TypeError("The provided value is not of type 'DOMMatrix2DInit'.");
+    }
+    var r = {}, i, short, mk, vS, vM;
+    for (i = 0; i < _zwK197Pairs.length; i++) {
+      short = _zwK197Pairs[i][0]; mk = _zwK197Pairs[i][1];
+      vS = dict[short]; vM = dict[mk];
+      if (vS !== undefined && vM !== undefined && !_zwK197SameVal(+vS, +vM)) {
+        throw new TypeError("The provided dictionary has inconsistent values for " + short + " and " + mk + ".");
+      }
+      r[short] = (vM !== undefined) ? ((vM == null) ? 0 : +vM) : (vS !== undefined ? ((vS == null) ? 0 : +vS) : _zwK197Pairs[i][2]);
+    }
+    return r;
+  }
   function _zwK197FromSequence(init) {
     var n = init.length;
     if (n !== 6 && n !== 16) {
@@ -13903,7 +13926,19 @@
     p.bezierCurveTo = function (cp1x, cp1y, cp2x, cp2y, x, y) { __zw_canvas_op(h, 'pathBezier', pid, String(cp1x), String(cp1y), String(cp2x), String(cp2y), String(x), String(y)); };
     p.ellipse = function (x, y, rx, ry, rot, s, e) { __zw_canvas_op(h, 'pathEllipse', pid, String(x), String(y), String(rx), String(ry), String(rot), String(s), String(e)); };
     p.rect = function (x, y, w, hh) { __zw_canvas_op(h, 'pathRect', pid, String(x), String(y), String(w), String(hh)); };
-    p.addPath = function (other) {
+    p.addPath = function (other, transform) {
+      // k197c：DOMMatrixInit transform 臂（HTML canvas Path2D.addPath(path, transform)）。
+      // fixup 冲突臂 TypeError 传播（WebIDL 字典转换先于方法步）；仿射六值（m11, m12,
+      // m21, m22, m41, m42）任一非有限 → 静默中止不追加（2DInit 语料 null 行判官形：
+      // NaN/±Infinity → 空画布）；3D 矩阵按 2D 仿射投影消费（Chrome 同形）。
+      if (transform !== undefined) {
+        var r = _zwK197FixupDict(transform);
+        if (other && other._zwPath) {
+          if (!_zwAllFinite(r.m[0], r.m[1], r.m[4], r.m[5], r.m[12], r.m[13])) return;
+          __zw_canvas_op(h, 'addPath', pid, String(other._zwPath), String(r.m[0]), String(r.m[1]), String(r.m[4]), String(r.m[5]), String(r.m[12]), String(r.m[13]));
+        }
+        return;
+      }
       if (other && other._zwPath) __zw_canvas_op(h, 'addPath', pid, String(other._zwPath));
     };
     return p;
@@ -16114,11 +16149,21 @@
       __zw_canvas_op(h, 'scale', String(sx), String(sy));
     };
     ctx._methods.setTransform = function (a, b, c, d, e, ff) {
-      // WebIDL 双重重载：0 参 → `optional DOMMatrix2DInit transform = {}` 重载（identity——
-      // 2d.transformation.setTransform.multiple 调 setTransform() 重置）；1-5 参 → 6 必参
-      // 重载 TypeError（missingargs）；非有限 → 忽略（setTransform.nonfinite）。
+      // WebIDL 多重载：0 参 → `optional DOMMatrix2DInit transform = {}` 重载（identity——
+      // 2d.transformation.setTransform.multiple 调 setTransform() 重置）；1 参 →
+      // DOMMatrix2DInit 字典重载（k197c：validate-fixup (2D) 后 m11..m42 含
+      // infinite/NaN → return 不更新 CTM——HTML spec setTransform(transform)）；2-5 参
+      // 数字形由 _zwNumArg 缺参 TypeError（missingargs）；6 参数字形；非有限数字形 →
+      // 忽略（setTransform.nonfinite）。
+      // https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-settransform
       if (arguments.length === 0) {
         __zw_canvas_op(h, 'setTransform', '1', '0', '0', '1', '0', '0');
+        return;
+      }
+      if (arguments.length === 1) {
+        var t = _zwK197Fixup2D(a);
+        if (!_zwAllFinite(t.a, t.b, t.c, t.d, t.e, t.f)) return;
+        __zw_canvas_op(h, 'setTransform', String(t.a), String(t.b), String(t.c), String(t.d), String(t.e), String(t.f));
         return;
       }
       a = _zwNumArg(a); b = _zwNumArg(b); c = _zwNumArg(c); d = _zwNumArg(d); e = _zwNumArg(e); ff = _zwNumArg(ff);
