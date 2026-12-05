@@ -3761,8 +3761,14 @@
       } else if (_k185nt === 1) { // Element
         var _k185ctag = '';
         try { _k185ctag = String(_k185nd.tagName || '').toUpperCase(); } catch (_e185tg) { _k185ctag = ''; }
-        if (_k185ctag === 'BDI' || _k185ctag === 'SCRIPT' || _k185ctag === 'STYLE'
-            || _k185ctag === 'TEXTAREA') continue;
+        // k186：跳过类只适用 HTML ns（bdi/script/style/textarea 是 HTML 元素概念——
+        // createElementNS 产物 text contents influence dir=auto 断言面；sel 通道子树
+        // 无 handle 登记视作 HTML ns，与宿主静态面近似一致）。
+        var _k186cHnd = null;
+        try { _k186cHnd = _k185nd.__zwHandle || null; } catch (_e186ch) { _k186cHnd = null; }
+        var _k185skipCat = (_k185ctag === 'BDI' || _k185ctag === 'SCRIPT' || _k185ctag === 'STYLE'
+            || _k185ctag === 'TEXTAREA') && _zwK186IsHtmlNs(_k186cHnd);
+        if (_k185skipCat) continue;
         var _k185cd = null;
         try {
           if (typeof _k185nd.hasAttribute === 'function' && _k185nd.hasAttribute('dir')) {
@@ -3775,6 +3781,104 @@
       }
     }
     return false;
+  }
+  // k186（wptfyi-html）：handle 通道方向性算法——createElement 产物（sel=null）matches
+  // 终点 `!sel → false` 短路（part04 matches 链），宿主 dom lang_dir 静态面不可达
+  //（`__zw_matches` 只吃结构 sel 且对快照 parse；探针 zz-diag-k186 A/C/E/F/G/J 定谳）。
+  // 此处 shim JS 侧重演 dom k185 spec 化算法（the-directionality）：输入只依赖
+  // handle/sel wire 通道（attr/text/childNodes/parentElement 全鲜度已探针 K/L 实证）。
+  // ns 判定：createElement 恒 HTML ns（_nsHandles 无登记）；createElementNS 登记
+  // `_nsHandles[handle].namespace`（part06 s10k30）——非 HTML ns 不适用 bdi/input-tel/
+  // 表单关联值面与跳过类（dir-assorted non-html style/script/input/textarea 四案
+  // 「text contents influence dir=auto」断言面）。FIXME(sel 通道 foreign ns)：解析进
+  // 树的 foreign 元素走宿主静态面（dom 侧无 ns 追踪同近似，语料无钉面）。
+  // https://html.spec.whatwg.org/multipage/dom.html#the-directionality
+  var _K186_XHTML_NS = 'http://www.w3.org/1999/xhtml';
+  function _zwK186IsHtmlNs(handle) {
+    if (!handle || typeof _nsHandles === 'undefined') return true;
+    var _k186rec = _nsHandles[handle];
+    return !_k186rec || _k186rec.namespace === _K186_XHTML_NS;
+  }
+  // 元素属性读（handle → wire handle 通道；sel → lw overlay 通道，miss 语义同 k184 契约）。
+  function _zwK186Attr(sel, handle, name) {
+    if (handle && typeof __zw_get_attr_handle === 'function') return __zw_get_attr_handle(handle, name);
+    if (typeof __zw_get_attr_lw === 'function') return __zw_get_attr_lw(sel, name);
+    return __zw_get_attr(sel, name);
+  }
+  // input type 是否 auto-directionality form-associated 集（镜像 dom
+  // is_auto_directionality_form_associated：excluded 集取反，缺省/无效 → Text 态在集内）。
+  function _zwK186FormAssocInput(sel, handle) {
+    var _k186ty = String(_zwK186Attr(sel, handle, 'type') == null ? '' : _zwK186Attr(sel, handle, 'type')).toLowerCase();
+    return !(_k186ty === 'checkbox' || _k186ty === 'radio' || _k186ty === 'file' || _k186ty === 'number'
+      || _k186ty === 'range' || _k186ty === 'date' || _k186ty === 'month' || _k186ty === 'week'
+      || _k186ty === 'time' || _k186ty === 'datetime-local' || _k186ty === 'color' || _k186ty === 'image');
+  }
+  // Auto 态 form-associated value 面（HTML §the-directionality auto 算法 form 分支，
+  // 无强字符即终局 ltr——不再走查 contents）。value 源按 spec dirty value flag 分流：
+  // - input：真脏 = _inputValuesSet && _inputDefaultDirty（真实 .value= 首写置
+  //   DefaultDirty——part03 R2996 capture；setAttribute('value') 置 Set 清
+  //   DefaultDirty——s194 缓存即值模型，且 R3902b removeAttribute('value') 对已
+  //   Set 的 INPUT 不清缓存）。脏 → _inputValues 缓存；非脏 → value 内容属性
+  //  （dir-auto-form-associated line31 removeAttribute 后 :dir(ltr) 断言面——
+  //  缓存残留 'א' 非 spec 当前值，default 族 .value= 写 attr 与缓存同源）。
+  // - textarea：dirty 源保持 k185 口径（_inputValuesSet——.value= 置 Set，s127；
+  //  _captureInputDefault 仅 INPUT——textarea defaultValue 活子文本语义 R57），
+  //  非脏落子文本新鲜读（API value 默认层＝子文本，无 value 内容属性）。
+  function _zwK186FormValueRtl(sel, handle, tag) {
+    var _k186key = _elKey(sel, handle);
+    if (tag === 'TEXTAREA') {
+      if (_inputValuesSet[_k186key] === true && _inputValues[_k186key] != null) {
+        return _zwK185FirstStrongRtl(String(_inputValues[_k186key]));
+      }
+      return _zwK185FirstStrongRtl(String(_zwK185FreshText(sel, handle) || ''));
+    }
+    if (_inputValuesSet[_k186key] === true && _inputDefaultDirty[_k186key] === true
+        && _inputValues[_k186key] != null) {
+      return _zwK185FirstStrongRtl(String(_inputValues[_k186key]));
+    }
+    return _zwK185FirstStrongRtl(String(_zwK186Attr(sel, handle, 'value') == null ? '' : _zwK186Attr(sel, handle, 'value')));
+  }
+  // Auto 态：表单关联元素（HTML ns）value 面（_zwK186FormValueRtl）；其余
+  // contained-text 走查（跳过规则含 ns 门）。
+  function _zwK186AutoRtl(proxy, sel, handle, htmlNs, tag) {
+    if (htmlNs && (tag === 'TEXTAREA' || (tag === 'INPUT' && _zwK186FormAssocInput(sel, handle)))) {
+      return _zwK186FormValueRtl(sel, handle, tag);
+    }
+    return _zwK185ContainedWalk(proxy, 0);
+  }
+  // 方向性主算法（镜像 dom lang_dir.rs element_is_rtl）：dir 显式态直断；Undefined 态
+  // bdi（HTML ns）→ contents、input type=tel（HTML ns）→ 恒 ltr、其余父链走查（父非元素
+  // → ltr，detached 根同）；Auto 态 → _zwK186AutoRtl。深度 32 防异常环。
+  function _zwK186IsRtl(proxy, sel, handle, depth) {
+    if (depth > 32 || !proxy) return false;
+    var _k186h = handle || null;
+    var _k186s = sel || null;
+    if (!_k186h && !_k186s) {
+      try { _k186h = proxy.__zwHandle || null; } catch (_e186h) { _k186h = null; }
+      try { _k186s = proxy.__zwSelector || null; } catch (_e186s) { _k186s = null; }
+    }
+    var _k186st = _zwK185DirState(_k186s, _k186h);
+    if (_k186st === 'ltr') return false;
+    if (_k186st === 'rtl') return true;
+    var _k186ns = _zwK186IsHtmlNs(_k186h);
+    var _k186tag = String(_zwTagFast(_k186s, _k186h) || '').toUpperCase();
+    if (_k186st === 'auto') return _zwK186AutoRtl(proxy, _k186s, _k186h, _k186ns, _k186tag);
+    if (_k186ns && _k186tag === 'BDI') return _zwK186AutoRtl(proxy, _k186s, _k186h, _k186ns, _k186tag);
+    if (_k186ns && _k186tag === 'INPUT'
+        && String(_zwK186Attr(_k186s, _k186h, 'type') == null ? '' : _zwK186Attr(_k186s, _k186h, 'type')).toLowerCase() === 'tel') {
+      return false;
+    }
+    var _k186p = null;
+    try { _k186p = proxy.parentElement || null; } catch (_e186p) { _k186p = null; }
+    if (!_k186p) {
+      try {
+        var _k186pn = proxy.parentNode;
+        if (_k186pn && _k186pn.nodeType === 1) _k186p = _k186pn;
+      } catch (_e186pn) { _k186p = null; }
+    }
+    if (!_k186p) return false;
+    try { if (_k186p.nodeType !== 1) return false; } catch (_e186nt) { return false; }
+    return _zwK186IsRtl(_k186p, null, null, depth + 1);
   }
   // s194（html-semantics M2）：email 单值清洗——trim 首尾 ASCII 空白 +
   // 域部（最后一个 '@' 之后）经 `__zw_domain_to_ascii` IDN→punycode

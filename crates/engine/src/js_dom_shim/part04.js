@@ -7045,9 +7045,15 @@
               var _k185tag = _zwTagFast(sel, handle);
               var _k185st = _zwK185DirState(sel, handle);
               if (_k185tag === 'INPUT' || _k185tag === 'TEXTAREA') {
-                // 表单关联：唯一运行时源 = 脏 value（_inputValuesSet，Auto 态 value 面）。
-                if (_k185st === 'auto' && _inputValuesSet[key] === true && _inputValues[key] != null) {
-                  var _k185vr = _zwK185FirstStrongRtl(String(_inputValues[key]));
+                // k186：Auto 态 form-associated value 面全接管（handle/sel 双通道同径
+                // ——handle 通道 createElement 产物在 k186 臂下移前先在此终局）。
+                // form-associated 门：input 排除集（checkbox/radio/file/date 族/
+                // number/range/color/image，镜像 dom
+                // is_auto_directionality_form_associated）不适用 value 面，落
+                // contained-text（dir-auto-form-associated checkbox/radio/image
+                // 脏值 :dir(ltr) 断言面——k185 臂无此门致 rtl 伪象）。
+                if (_k185st === 'auto' && (_k185tag === 'TEXTAREA' || _zwK186FormAssocInput(sel, handle))) {
+                  var _k185vr = _zwK186FormValueRtl(sel, handle, _k185tag);
                   return q === ':dir(rtl)' ? _k185vr : !_k185vr;
                 }
               } else if (!handle && sel && (_k185st === 'auto' || (_k185st === null && _k185tag === 'BDI'))) {
@@ -7059,6 +7065,17 @@
                   var _k185cr = _zwK185ContentsRtl(proxy, sel, handle);
                   return q === ':dir(rtl)' ? _k185cr : !_k185cr;
                 }
+              }
+              // k186（wptfyi-html）：handle 通道（createElement/createElementNS 产物，
+              // sel=null）——matches 终点 `!sel → false` 短路使宿主 lang_dir 静态面不可达
+              //（探针 zz-diag-k186 A/C/E/F/G/J 定谳：detached/attached/innerHTML-parse
+              // 子元素全 false；type/class 裸形 t6 臂已通），JS 侧重演 dom k185 算法
+              //（part01 _zwK186IsRtl——input/textarea 脏值臂已在上方返回，此处覆盖
+              // dir 显式态、bdi/input-tel/Auto 静态值面、Undefined 父链走查与
+              // contained-text 走查含 ns 门）。sel 通道其余透传宿主静态面零变化。
+              if (!sel && handle) {
+                var _k186rtl = _zwK186IsRtl(proxy, sel, handle, 0);
+                return q === ':dir(rtl)' ? _k186rtl : !_k186rtl;
               }
               // 其余透传宿主静态面（lang_dir.rs 刀185 算法）。
             }
