@@ -1866,7 +1866,7 @@ fn direct_span_has_angle_unit(span: &str) -> bool {
 
 /// 跨度内是否出现 `数字 + 角度单位` token：单位前须紧邻数字/点，后须非
 /// ident 字符——`45deg`/`3.5grad`/`1turn` 命中；`gradius`/`45radix` 不误报。
-fn span_has_angle_unit(span: &str) -> bool {
+pub fn span_has_angle_unit(span: &str) -> bool {
     const UNITS: [&str; 4] = ["deg", "grad", "rad", "turn"];
     let bytes = span.as_bytes();
     for unit in UNITS {

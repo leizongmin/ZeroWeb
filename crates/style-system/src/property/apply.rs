@@ -2694,6 +2694,16 @@ pub(crate) fn eval_font_slot_math_angle_deg(value: &str, font_size: f64) -> Opti
         CalcMathType::Number | CalcMathType::Angle => {}
         _ => return None,
     }
+    // <angle> 槽不 admit <percentage>（css-values-4 §percentage-value）：
+    // 百分比在 angle 槽无解析语境——sign/abs 擦除使 mt 门失明（sign(50%)·1deg
+    // 树 mt=Angle 而 50% 已毒化）。percentage-without-context
+    // `oblique calc(sign(50%) * 1deg)` should-not-set 语料钉面；顺带根除
+    // 写门兜底 scratch 哨兵基准（container_inline_size=100）下 % 叶 eval
+    // 可解的脆弱放行面。
+    // https://drafts.csswg.org/css-values-4/#percentage-value
+    if values::calc_expr_has_percentage_leaf(&expr) {
+        return None;
+    }
     let rad = values::eval_calc_with_context(&expr, &super::parse::font_slot_calc_context(font_size))?;
     let deg =
         if values::calc_expr_has_angle_result(&expr) || values::serialize_math::span_has_top_level_angle_unit(rest) {
@@ -2972,7 +2982,16 @@ fn outline_offset_length_is_valid(raw: &str, value: &LengthValue) -> bool {
         | LengthValue::Ric(v)
         | LengthValue::Lh(v)
         | LengthValue::Rlh(v) => v.is_finite(),
-        LengthValue::Calc(_) => true,
+        // math 形型别门（css-values-4 §10.5 + §percentage-value）：outline-offset
+        // <length> 槽（% 不可）——仅无 % 叶的 <length-percentage> 族树收；
+        // number-result 树（pow(1, 2)＝number、hypot(number 实参)＝§8.1 聚合
+        // 实参型别不符 Invalid）与 % 叶树拒。hypot-pow-sqrt-invalid
+        // `outline-offset: hypot(1, 2)` should-not-set 语料钉面；tab-size 槽
+        // 同款门先例（parse_layout.rs LengthPercentage 无 % 叶臂）。
+        LengthValue::Calc(expr) => {
+            values::calc_expr_math_type(expr) == values::CalcMathType::LengthPercentage
+                && !values::calc_expr_has_percentage_leaf(expr)
+        }
         _ => false,
     }
 }
@@ -3894,6 +3913,24 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
     }
     if prop == "background-image" {
         return zero_css_parser::url_modifier_declaration_valid(value.trim());
+    }
+    // k301 math 槽型别域门（css-values-4 §8.1 型别检查/§comp-func 聚合参数
+    // 同型/§percentage-value）：白名单外槽属性族（font-style/filter/
+    // offset-path/color/outline-offset）值内含数学函数调用时按槽位型别窄裁
+    // ——invalid 形拒收 store（percentage-without-context 语料钉面），合法
+    // 型别 math 形放行 store（specified 级型别判决，数值 eval 留 computed
+    // 消费面——font-style-sign-function sign(1rem - 1px) 形钉面）；值不含
+    // 数学函数时维持白名单外放行零漂移。分派见
+    // [`math_slot_domain_value_valid`]。
+    let sv = value.trim();
+    if matches!(
+        prop.as_str(),
+        "font-style" | "filter" | "offset-path" | "color" | "outline-offset"
+    ) && value_contains_math_function(sv)
+    {
+        if !math_slot_domain_value_valid(&prop, sv) {
+            return false;
+        }
     }
     if !VALIDATED_PROPERTIES.contains(&prop.as_str()) {
         return true;
@@ -4835,6 +4872,200 @@ const IMPLEMENTED_VALUE_FUNCTIONS: [&str; 40] = [
     "rotatez",
 ];
 
+// ── k301 math 槽型别域门 helpers ────────────────────────────────────────
+
+/// 值内数学函数调用词元集（css-values-4 §10 数学函数集 + Values 5
+/// progress/calc-mix）。
+const MATH_CALL_TOKENS: [&str; 24] = [
+    "calc(",
+    "min(",
+    "max(",
+    "clamp(",
+    "hypot(",
+    "pow(",
+    "sqrt(",
+    "abs(",
+    "sign(",
+    "mod(",
+    "rem(",
+    "round(",
+    "median(",
+    "exp(",
+    "log(",
+    "sin(",
+    "cos(",
+    "tan(",
+    "asin(",
+    "acos(",
+    "atan(",
+    "atan2(",
+    "progress(",
+    "calc-mix(",
+];
+
+/// 值内含数学函数调用词元（ASCII 大小写不敏感、名前非 ident 字符防
+/// `xcalc(` 误命中）——k301 白名单外槽属性域门的进门条件。
+fn value_contains_math_function(value: &str) -> bool {
+    !extract_math_call_spans(value).is_empty()
+}
+
+/// 提取值内全部数学函数调用跨度（外层优先——嵌套 span 含于外层跨度内不
+/// 重复提取；不平衡调用跳过）。返回原值切片（大小写折叠只用于词元匹配）。
+fn extract_math_call_spans(value: &str) -> Vec<&str> {
+    let lower = value.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let hit = MATH_CALL_TOKENS.iter().find(|tok| {
+            lower[i..].starts_with(*tok)
+                && (i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'-' || bytes[i - 1] == b'_'))
+        });
+        let Some(tok) = hit else {
+            i += 1;
+            continue;
+        };
+        let open = i + tok.len() - 1;
+        let mut depth = 1usize;
+        let mut j = open + 1;
+        while j < bytes.len() && depth > 0 {
+            match bytes[j] {
+                b'(' => depth += 1,
+                b')' => depth -= 1,
+                _ => {}
+            }
+            j += 1;
+        }
+        if depth == 0 {
+            out.push(&value[i..j]);
+            i = j;
+        } else {
+            i += tok.len();
+        }
+    }
+    out
+}
+
+/// 提取值内 `name(...)` 调用的实参串（ASCII 大小写不敏感、名前非 ident、
+/// 括号平衡；不平衡返回 None）。
+fn extract_fn_call_span<'a>(value: &'a str, name: &str) -> Option<&'a str> {
+    let token = format!("{name}(");
+    let lower = value.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if lower[i..].starts_with(&token)
+            && (i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'-' || bytes[i - 1] == b'_'))
+        {
+            let open = i + token.len() - 1;
+            let mut depth = 1usize;
+            let mut j = open + 1;
+            while j < bytes.len() && depth > 0 {
+                match bytes[j] {
+                    b'(' => depth += 1,
+                    b')' => depth -= 1,
+                    _ => {}
+                }
+                j += 1;
+            }
+            return if depth == 0 {
+                Some(&value[i + token.len()..j - 1])
+            } else {
+                None
+            };
+        }
+        i += 1;
+    }
+    None
+}
+
+/// 括号感知顶层空白/逗号分段的首段（hsl hue 位提取——legacy 逗号语法与现代
+/// 空格语法同源；depth>0 段内空白不断段）。
+fn first_top_level_segment(args: &str) -> Option<&str> {
+    let bytes = args.as_bytes();
+    let mut depth = 0i32;
+    for (i, &b) in bytes.iter().enumerate() {
+        match b {
+            b'(' => depth += 1,
+            b')' => depth -= 1,
+            b' ' | b'\t' | b'\n' | b'\r' | b',' if depth == 0 => {
+                let seg = args[..i].trim();
+                return if seg.is_empty() { None } else { Some(seg) };
+            }
+            _ => {}
+        }
+    }
+    let seg = args.trim();
+    if seg.is_empty() { None } else { Some(seg) }
+}
+
+/// k301 math 槽域门分派（见 [`validate_decl_value`] 域门注）：五属性各按
+/// 槽位型别裁 math 实参；无槽位 math（filter 非 hue-rotate 形、color 非
+/// hsl/hsla 形、offset-path 非 ray 形）放行维持既有通道——域门是纯增量
+/// 窄门，只拒「math 实参槽位型别不合」的形。
+fn math_slot_domain_value_valid(prop: &str, v: &str) -> bool {
+    use zero_css_parser::values as zp;
+    match prop {
+        // `oblique <angle>` 的 angle 位（css-fonts-4 §font-style-prop）——
+        // oblique 前缀外形（italic/normal/裸 oblique）不含 math 进不了域门
+        "font-style" => {
+            let lv = v.to_ascii_lowercase();
+            let Some(rest) = lv.strip_prefix("oblique") else {
+                return true;
+            };
+            let rest = rest.trim();
+            if rest.is_empty() {
+                return true;
+            }
+            zp::angle_slot_math_value_valid(rest)
+        }
+        // hue-rotate(<angle>) 实参位（css-filters-1 §filter-functions）——
+        // 其余 filter 函数（blur/drop-shadow 等 <length> 槽）math 形未建模，
+        // 放行维持既有通道
+        "filter" => match extract_fn_call_span(v, "hue-rotate") {
+            Some(arg) => zp::angle_slot_math_value_valid(arg),
+            None => true,
+        },
+        // ray(<angle> && <ray-size>? && contain?)（css-motion-1 §offset-path）：
+        // && 序自由——实参串内 math 调用逐个分型：含角度单位词元 → angle 位
+        // 过槽门；无角度词元 → side <length-percentage> 距离位（ray-size）
+        // 放行。非 ray 形（path()/basic-shape）放行
+        "offset-path" => match extract_fn_call_span(v, "ray") {
+            Some(arg) => {
+                for span in extract_math_call_spans(arg) {
+                    if zp::span_has_angle_unit(span) && !zp::angle_slot_math_value_valid(span) {
+                        return false;
+                    }
+                }
+                true
+            }
+            None => true,
+        },
+        // hsl()/hsla() hue 位（css-color-4 §hsl）——hue = <number> | <angle>，
+        // number/angle 均合法；% 在 hue 位无解析语境拒（§percentage-value）。
+        // 非 hsl 形（rgb/color()/oklch/alpha() 等）放行维持既有通道
+        "color" => {
+            let arg = extract_fn_call_span(v, "hsl").or_else(|| extract_fn_call_span(v, "hsla"));
+            match arg.and_then(first_top_level_segment) {
+                Some(hue) => !hue.contains('%'),
+                None => true,
+            }
+        }
+        // <length> 槽（css-ui-4 §outline-offset）：math 形 mt 须
+        // <length-percentage>（number 结果拒——length 槽无 unitless 宽容，
+        // hypot(1,2)/pow(1,2) 钉面）+ % 叶拒（§percentage-value）；与 apply
+        // 链 outline_offset Calc 臂判据同源对称
+        "outline-offset" => {
+            let Some(expr) = zp::parse_math_function(v) else {
+                return true;
+            };
+            zp::calc_expr_math_type(&expr) == zp::CalcMathType::LengthPercentage
+                && !zp::calc_expr_has_percentage_leaf(&expr)
+        }
+        _ => true,
+    }
+}
+
 /// 提取值内全部 `random(` 调用的实参原文（ASCII 大小写不敏感、括号配平——
 /// 嵌套 calc 形如 `random(calc(1px + 2px), 3px)` 取到最外层配对为止）。
 fn extract_random_args(value: &str) -> Vec<String> {
@@ -5181,6 +5412,12 @@ fn math_slot_family_valid(prop: &str, expr: &values::CalcExpr, raw: &str) -> boo
         // <angle> 槽容 number（角度产出弧度 Number 化与 bare-number-as-deg
         // 同口径）。
         "rotate" => matches!(mt, Angle | Number),
+        // <angle> 槽（css-motion-1 §offset-rotate `auto | reverse <angle>` 的
+        // <angle> 位）：容 number 同 rotate 口径；% 叶恒拒（css-values-4
+        // §percentage-value——百分比在 angle 槽无解析语境，sign/abs 擦除使
+        // mt=Angle 而叶内 % 已毒化）。percentage-without-context
+        // `offset-rotate: calc(sign(50%) * 1deg)` should-not-set 语料钉面。
+        "offset-rotate" => matches!(mt, Angle | Number) && !values::calc_expr_has_percentage_leaf(expr),
         // <number [1,1000]> 槽（css-fonts-4 §font-weight-numeric）：number 树且
         // 无 % 叶、无角度单位 token（角度叶 parse 期 Number 化——abs(0deg) 折
         // calc(0) 形 provenance 扫描拒，opacity/scale 臂同法）——Length/% 叶/

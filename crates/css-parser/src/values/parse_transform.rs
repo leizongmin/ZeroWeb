@@ -1024,6 +1024,21 @@ fn parse_angle_or_math(s: &str, font_size_px: Option<f64>, sibling: Option<(u64,
     if super::types::calc_expr_has_percentage_leaf(&expr) {
         return None;
     }
+    // <angle> 槽型别门（css-values-4 §8.1 型别检查 + §comp-func 聚合函数型别
+    // 一致性）：角度叶在 CalcParser parse 期已 Number 化——聚合形
+    //（min/max/clamp）树级全退化 Number，`min(0deg, 90deg)`（valid）与
+    // `min(1deg, 0)`（invalid）树同构无法区分，须 raw 串级复裁
+    //（[`angle_slot_aggregate_math_valid`]：实参词元一致性 + number-result
+    // 包裹角度 provenance）。无聚合纯 number 式（`calc(45)`）维持文法位
+    // unitless 宽容放行。minmax-angle-invalid 语料钉面
+    //（`min(0)`/`min(1deg, 0)`/`max(0)`/`max(1deg, 0)`）。
+    // https://drafts.csswg.org/css-values-4/#calc-type-checking
+    match super::calc_expr_math_type(&expr) {
+        CalcMathType::Angle => {}
+        CalcMathType::Number
+            if !super::types::calc_expr_has_aggregate_node(&expr) || angle_slot_aggregate_math_valid(s) => {}
+        _ => return None,
+    }
     // <angle> 槽型别门：sin/cos/tan 产出 <number>（§10.5）——式子含三角调用
     // 而无 <angle> 产出 provenance（反三角/atan2 或 trig 实参外角度叶）时，
     // 按度直读即违反槽型别：`rotate(tan(45deg ))` invalid 案驱动（WPT
@@ -1051,6 +1066,269 @@ fn parse_angle_or_math(s: &str, font_size_px: Option<f64>, sibling: Option<(u64,
     // calc-infinity-nan-serialize-angle 页 8F 驱动）。used/computed 期 censor
     //（IACVT）由消费面（矩阵求值 NaN）承担，specified 级不再拒收。
     Some(deg)
+}
+
+// ── <angle> 槽聚合调用串级型别复裁 ──────────────────────────────────────
+
+/// k301 bin 指纹（DCE 防剥课：#[used] static，strings 可验）——math 函数
+/// 槽位 type 校验 face（聚合串级复裁 + validate 域门接口）。
+#[used]
+#[allow(dead_code)]
+static K301_MATHSLOT_TYPE_FACE: [u8; 25] = *b"ZW-K301-MATHSLOT-TYPE-FA0";
+
+/// 聚合函数调用词元（名前非 ident 字符防 `xmin(` 误命中）。
+const AGG_CALL_TOKENS: [&str; 3] = ["min(", "max(", "clamp("];
+
+/// 聚合实参分类结果。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AggArgKind {
+    /// 实参带角度单位词元（或内嵌全角度聚合）。
+    Angle,
+    /// 实参为无单位数字式（或内嵌全 number 聚合）。
+    Number,
+}
+
+/// t 整体恰为一个函数调用（trim 后 `name(args)` 括号平衡闭合至尾）时返回
+/// (函数名, 实参串)；名须纯字母/连字符（`2 + min(...)` 非整体调用）。
+fn whole_fn_call_span(t: &str) -> Option<(&str, &str)> {
+    let open = t.find('(')?;
+    let name = t[..open].trim();
+    if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphabetic() || b == b'-') {
+        return None;
+    }
+    let bytes = t.as_bytes();
+    let mut depth = 0i32;
+    for (i, &b) in bytes.iter().enumerate().skip(open) {
+        match b {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return if i == t.len() - 1 {
+                        Some((name, &t[open + 1..i]))
+                    } else {
+                        None
+                    };
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// lower 内聚合调用的全部跨度（含嵌套：父调用实参串内递归），元组
+/// (调用跨度, 父实参串)。不平衡调用（上层 parse 已拒）跳过。
+fn collect_agg_call_spans<'a>(lower: &'a str, parent: &'a str, out: &mut Vec<(&'a str, &'a str)>) {
+    let bytes = lower.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let hit = AGG_CALL_TOKENS.iter().find(|tok| {
+            lower[i..].starts_with(*tok)
+                && (i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'-' || bytes[i - 1] == b'_'))
+        });
+        let Some(tok) = hit else {
+            i += 1;
+            continue;
+        };
+        // 平衡括号取调用跨度
+        let open = i + tok.len() - 1;
+        let mut depth = 1usize;
+        let mut j = open + 1;
+        while j < bytes.len() && depth > 0 {
+            match bytes[j] {
+                b'(' => depth += 1,
+                b')' => depth -= 1,
+                _ => {}
+            }
+            j += 1;
+        }
+        if depth != 0 {
+            i += tok.len();
+            continue;
+        }
+        let span = &lower[i..j];
+        out.push((span, parent));
+        // 嵌套递归：实参串为子代 parent
+        let args = &lower[i + tok.len()..j - 1];
+        if args.contains('(') {
+            collect_agg_call_spans(args, args, out);
+        }
+        i = j;
+    }
+}
+
+/// 聚合调用实参级一致性裁决（css-values-4 §comp-func 参数计算型别一致）：
+/// 逐实参分类（[`classify_agg_arg`]），角度/number 混参 → None；全角度或全
+/// number → 对应分类；空实参段 None。
+fn aggregate_call_kind(span: &str) -> Option<AggArgKind> {
+    let (_, args) = whole_fn_call_span(span)?;
+    let parts = split_top_level_commas(args)?;
+    let mut kind: Option<AggArgKind> = None;
+    for p in &parts {
+        let k = classify_agg_arg(p)?;
+        match kind {
+            None => kind = Some(k),
+            Some(prev) if prev == k => {}
+            Some(_) => return None,
+        }
+    }
+    kind
+}
+
+/// 聚合实参分类：整体聚合调用递归裁决；内嵌聚合因子（calc 体
+/// `min(1deg, 2deg) + 5deg`）先裁内层一致性、型别并入整体词元分类；毒叶
+///（%）恒拒；其余按数字后缀单位词元分类（[`classify_number_unit_tokens`]）。
+fn classify_agg_arg(arg: &str) -> Option<AggArgKind> {
+    let t = arg.trim();
+    if t.is_empty() {
+        return None;
+    }
+    // 整体聚合调用（`min(1deg, 2deg)` 因子位）→ 聚合层递归裁决
+    if let Some((name, _)) = whole_fn_call_span(t) {
+        let nl = name.to_ascii_lowercase();
+        if AGG_CALL_TOKENS.iter().any(|tok| tok.trim_end_matches('(') == nl) {
+            return aggregate_call_kind(t);
+        }
+    }
+    let lower = t.to_ascii_lowercase();
+    // 内嵌聚合因子：先裁内层一致性，型别并入整体词元分类
+    let mut nested = Vec::new();
+    collect_agg_call_spans(&lower, &lower, &mut nested);
+    for (span, _) in &nested {
+        aggregate_call_kind(span)?;
+    }
+    // % 叶：angle 槽无解析语境（css-values-4 §percentage-value）
+    if lower.contains('%') {
+        return None;
+    }
+    classify_number_unit_tokens(&lower)
+}
+
+/// 数字后缀单位词元分类：角度单位 → Angle；其他单位叶（length/time/
+/// resolution/flex 等）恒 invalid 拒；无单位数字不覆盖已有角度证据
+///（实参内 `1deg + 0` 的字面 0 宽容方向；聚合实参间混型由上层并判）。
+fn classify_number_unit_tokens(lower: &str) -> Option<AggArgKind> {
+    const ANGLE_UNITS: [&str; 4] = ["deg", "grad", "rad", "turn"];
+    let b = lower.as_bytes();
+    let mut i = 0usize;
+    let mut kind: Option<AggArgKind> = None;
+    while i < b.len() {
+        let num_start = b[i].is_ascii_digit()
+            || (b[i] == b'.' && i + 1 < b.len() && b[i + 1].is_ascii_digit())
+            || ((b[i] == b'+' || b[i] == b'-' || b[i] == b'.')
+                && i + 1 < b.len()
+                && (b[i + 1].is_ascii_digit() || b[i + 1] == b'.'));
+        if !num_start {
+            // ident 词元段：CSS number 关键词（infinity/-infinity/NaN，大小写
+            // 任意）贡献 number 证据（css-values-4 §10.10 关键词型别）；
+            // 其余 ident（函数名/关键字）忽略
+            if b[i].is_ascii_alphabetic() || b[i] == b'-' {
+                let start = i;
+                while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'-' || b[i] == b'_') {
+                    i += 1;
+                }
+                let word = lower[start..i].trim_start_matches('-');
+                if (word == "infinity" || word == "nan") && kind.is_none() {
+                    kind = Some(AggArgKind::Number);
+                }
+            } else {
+                i += 1;
+            }
+            continue;
+        }
+        // 数字段（小数）
+        i += 1;
+        while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'.') {
+            i += 1;
+        }
+        // 指数段（1e3 / 1e-3）
+        if i < b.len() && (b[i] == b'e' || b[i] == b'E') {
+            let mut k = i + 1;
+            if k < b.len() && (b[k] == b'+' || b[k] == b'-') {
+                k += 1;
+            }
+            if k < b.len() && b[k].is_ascii_digit() {
+                i = k;
+                while i < b.len() && b[i].is_ascii_digit() {
+                    i += 1;
+                }
+            }
+        }
+        // 单位后缀 ident
+        let suf_start = i;
+        while i < b.len() && (b[i].is_ascii_alphabetic() || b[i] == b'-') {
+            i += 1;
+        }
+        if i > suf_start {
+            let suf = &lower[suf_start..i];
+            if ANGLE_UNITS.contains(&suf) {
+                kind = Some(AggArgKind::Angle);
+            } else {
+                return None;
+            }
+        } else if kind.is_none() {
+            kind = Some(AggArgKind::Number);
+        }
+    }
+    kind
+}
+
+/// <angle> 槽聚合调用串级复裁总入口：全部（含嵌套）聚合调用实参一致性
+///（§comp-func）+ 全 number 聚合的包裹角度 provenance——聚合调用跨度剜除
+/// 后的父实参串剩余须含角度词元：`calc(min(1) * 1deg)` 的 number·angle=
+/// Angle 因子放行；`rotate(min(0))` 直居槽位与 `calc(min(1))` 无角度剩余的
+/// number 结果不享受文法位 unitless 宽容（宽容是文法级规则只适用字面值，
+/// §8.1 型别检查）拒。
+/// https://drafts.csswg.org/css-values-4/#comp-func
+fn angle_slot_aggregate_math_valid(s: &str) -> bool {
+    let lower = s.to_ascii_lowercase();
+    let mut spans = Vec::new();
+    collect_agg_call_spans(&lower, &lower, &mut spans);
+    for (span, parent) in &spans {
+        match aggregate_call_kind(span) {
+            None => return false,
+            Some(AggArgKind::Number) => {
+                // 父串剜除聚合跨度后的剩余含角度词元？（span/parent 同源
+                // lower 子切片，指针差即字节偏移）
+                let off = span.as_ptr() as usize - parent.as_ptr() as usize;
+                let mut rest = String::with_capacity(parent.len() - span.len());
+                rest.push_str(&parent[..off]);
+                rest.push_str(&parent[off + span.len()..]);
+                if !super::serialize_math::span_has_top_level_angle_unit(rest.trim()) {
+                    return false;
+                }
+            }
+            Some(AggArgKind::Angle) => {}
+        }
+    }
+    true
+}
+
+/// <angle> 槽 math 值型别级判决（validate 写面域门跨 crate 接口）：字面角度
+/// 恒真；math 形过 % 叶拒（css-values-4 §percentage-value）+ 型别门（Angle
+/// 产出、无聚合 number 宽容、聚合串级复裁通过）。与 [`parse_angle_or_math`]
+/// 的差异：不做 <length> 叶门与 trig number-result 门、不做数值 eval——
+/// `oblique calc(sign(1rem - 1px) * 10deg)` 形实参内 length/sign 叶经
+/// sign 擦除后由 computed 期 font ctx 求值（font-style-sign-function 语料
+/// 钉面），validate 级无 font 基准，em/容器单位 math 形放行 store。
+pub fn angle_slot_math_value_valid(s: &str) -> bool {
+    if parse_angle(s).is_some() {
+        return true;
+    }
+    let Some(expr) = parse_math_function(s) else {
+        return false;
+    };
+    if super::types::calc_expr_has_percentage_leaf(&expr) {
+        return false;
+    }
+    match super::calc_expr_math_type(&expr) {
+        CalcMathType::Angle => true,
+        CalcMathType::Number => {
+            !super::types::calc_expr_has_aggregate_node(&expr) || angle_slot_aggregate_math_valid(s)
+        }
+        _ => false,
+    }
 }
 
 /// 按逗号/空白拆分 translate 参数为原始 token（保留 `%` 后缀供 [`parse_len_or_pct`] 判定）。

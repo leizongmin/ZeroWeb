@@ -3338,6 +3338,34 @@ fn round_infinite_signed_zero(av: f64) -> f64 {
 /// `z-index: sign(50%)` 形——sign/abs 短路面把 % 叶标量直出使
 /// 树级型别门失效，percentage-without-context 语料钉面。
 /// <https://drafts.csswg.org/css-values-4/#percentage-value>
+/// 树内 min/max/clamp 聚合节点探测（css-values-4 §comp-func）：槽位型别门的
+/// number-result 细分判据——聚合函数结果的 <number> 型不享受文法位字面
+/// unitless 宽容（unitless 0/裸数字宽容是文法级规则，只适用字面值；函数结果
+/// 走 §8.1 型别检查须与槽型一致）。`rotate(calc(45))`（无聚合）容、
+/// `rotate(min(0))`（聚合产 number）拒——minmax-angle-invalid 语料钉面。
+pub fn calc_expr_has_aggregate_node(expr: &CalcExpr) -> bool {
+    match expr {
+        CalcExpr::Number(_) | CalcExpr::Length(_) | CalcExpr::Time(_) | CalcExpr::Resolution(_) => false,
+        CalcExpr::Min(_) | CalcExpr::Max(_) => true,
+        CalcExpr::Clamp { .. } => true,
+        CalcExpr::BinaryOp(left, _, right) => calc_expr_has_aggregate_node(left) || calc_expr_has_aggregate_node(right),
+        CalcExpr::UnaryOp(_, inner) => calc_expr_has_aggregate_node(inner),
+        CalcExpr::BinaryMathOp(_, left, right) => {
+            calc_expr_has_aggregate_node(left) || calc_expr_has_aggregate_node(right)
+        }
+        CalcExpr::Mix(items) => items.iter().any(|it| calc_expr_has_aggregate_node(&it.value)),
+        CalcExpr::Progress { value, start, end, .. } => {
+            calc_expr_has_aggregate_node(value)
+                || calc_expr_has_aggregate_node(start)
+                || calc_expr_has_aggregate_node(end)
+        }
+        CalcExpr::Anchor { .. } | CalcExpr::TreeCounting(_) => false,
+    }
+}
+
+/// 树内 `<percentage>` 叶探测（css-values-4 §percentage-value：百分比在无
+/// 解析语境的槽位——angle/number 等——恒无效；sign/abs 型别擦除使树级型别
+/// 门对实参内 % 叶失明，须独立探测）。
 pub fn calc_expr_has_percentage_leaf(expr: &CalcExpr) -> bool {
     match expr {
         CalcExpr::Length(LengthValue::Percentage(_)) => true,
