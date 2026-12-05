@@ -1210,6 +1210,31 @@ fn vm_block_collapse_through_child(c: &LayoutBox, styles: &HashMap<NodeId, Compu
         .is_none_or(|s| matches!(s.width, LengthValue::Auto))
 }
 
+/// R5470：透明盒谓词——实盒但块轴 extent 0、块轴缘 frame 零、非 BFC：其自身
+/// margin 链已随内层塌穿合并（chrome r6/r10 定谳：o 尾透明子 c（内层 viv 单
+/// 空子已折 ml）的 trailing margin 与容器 end 边 adjoining，不按 extent 分段）。
+/// 谓词只看盒终态（children 不限——内层塌穿后 extent 0 即透明），BFC 与 frame
+/// 阻断同 [`vm_block_collapse_through_child`]。
+fn vm_self_collapse_through(c: &LayoutBox) -> bool {
+    // R5467 信号防呆（叶形）：行盒在（viv 叶 20×0 chrome 非塌穿）或行内轴有
+    // 内容时 extent 0 只是叶终态（r5467_orthog_viv_leaf_extent 翻红实证）。
+    // content_height 只对叶盒是塌穿信号——容器（有子盒）的 content_height 是
+    // 被拉伸的行内轴 filler（chrome r 系透明容器 ch=784 实证），不阻塌穿。
+    if c.inline_layout.is_some() {
+        return false;
+    }
+    if c.children.is_empty() && c.content_height > 0.5 {
+        return false;
+    }
+    if c.width > 0.5 {
+        return false;
+    }
+    if c.border_left + c.border_right + c.padding_left + c.padding_right > 0.5 {
+        return false;
+    }
+    !crate::margin_collapse::establishes_bfc(c)
+}
+
 /// R5469：塌穿资格子对内合并 restack 链走（CSS 2.1 §8.3.1 collapse-through；
 /// chrome oracle /tmp/zw-p4443/e5469/ 八问 2026-12-06 定谳）。
 ///
@@ -1242,6 +1267,7 @@ fn restack_collapse_through_chain(
     through_first_empty: bool,
     through_last: bool,
     through_last_empty: bool,
+    transparent_tail: bool,
     own_ml: f32,
     own_mr: f32,
     origin: f32,
@@ -1250,20 +1276,47 @@ fn restack_collapse_through_chain(
     // 走层无需区分实/资格末子——参数保留供签名语义完整。
     let _ = through_last_empty;
     let n = block_indices.len();
+    // R5470 全空角（r1/r5/r9）：容器全部子为资格子——整盒透明塌穿，fold 集 =
+    // own 起缘 margin ∪ 全部空子整对（r9 c x=40=max(2,5,6,40,1) 铁证），全部
+    // 空子 bb 贴 content 缘（r1 e1/e2 x=30=c x），extent 0（c w=0）。
+    let all_empty = n > 0 && through_first_empty && elig.iter().all(|&e| e);
+    if all_empty {
+        let mut chain = vec![if vrl { own_mr } else { own_ml }];
+        for &i in block_indices {
+            let c = &b.children[i];
+            if vrl {
+                chain.push(c.margin_right);
+                chain.push(c.margin_left);
+            } else {
+                chain.push(c.margin_left);
+                chain.push(c.margin_right);
+            }
+        }
+        let fold = crate::margin_collapse::collapse_margin_chain(&chain);
+        if vrl {
+            b.margin_right = fold;
+        } else {
+            b.margin_left = fold;
+        }
+    }
     // vlr：bedge = 上一实盒 border-box 终缘（内容坐标系）；vrl：bedge = 自
     // origin（content 右缘）向左的递减距（extent/边界量 origin 无关，offsets
     // 臂才用 origin 换算 bb_right）。
     let mut bedge = 0.0_f32;
     let mut pending: Vec<f32> = Vec::new();
+    // R5470 透明末子迄缘链（r6/r10）：pending_before ∪ {透明子整对}——fold 与
+    // extent max 判据用（extent = max(bedge, fold)，r6 o w=100=max(30,100)）。
+    let mut trans_chain: Option<Vec<f32>> = None;
     for (k, &i) in block_indices.iter().enumerate() {
         let c_ml = b.children[i].margin_left;
         let c_mr = b.children[i].margin_right;
         let c_w = b.children[i].width;
         let start_consumed = k == 0 && through_first;
         let start_consumed_empty = start_consumed && through_first_empty;
-        if elig[k] && start_consumed_empty {
+        if all_empty || (elig[k] && start_consumed_empty) {
             // 起缘消费资格子（p7）：bb 贴 content 缘、整对已并入容器起缘
-            // margin（臂内写 fold）、pending 保持——不得入实盒臂重置 pending。
+            // margin（臂内写 fold；R5470 全空角由走层重写全链 fold）、pending
+            // 保持——不得入实盒臂重置 pending。
             if let Some(off) = offsets.as_deref_mut() {
                 off[k].0 = if vrl { origin - c_ml } else { bedge - c_ml };
             }
@@ -1299,6 +1352,34 @@ fn restack_collapse_through_chain(
             }
             bedge += c_w;
             pending = vec![if vrl { c_ml } else { c_mr }];
+        } else if vm_self_collapse_through(&b.children[i]) {
+            // R5470 透明实盒（r10/r12 chrome 定谳）：bb/bedge 同实盒公式，但
+            // trailing margin 不入后续链（r12 d 位 6＝c.mr 2 不推 d）——透明盒
+            // 自身 margin 链 adjoining 不按 extent 分段，整对留给迄缘 fold
+            //（末透明子）/弃置（中位，r12 o extent 206 不含 c.mr）。
+            let lead = if vrl { c_mr } else { c_ml };
+            let trail = if vrl { c_ml } else { c_mr };
+            let v = crate::margin_collapse::collapse_margin_chain(&{
+                let mut v = pending.clone();
+                v.push(lead);
+                v
+            });
+            if let Some(off) = offsets.as_deref_mut() {
+                off[k].0 = if vrl {
+                    origin - (bedge + v) - c_w - c_ml
+                } else {
+                    bedge + v - c_ml
+                };
+            }
+            bedge += v + c_w;
+            if k == n - 1 {
+                let mut chain = std::mem::take(&mut pending);
+                chain.push(lead);
+                chain.push(trail);
+                trans_chain = Some(chain);
+            } else {
+                pending = Vec::new();
+            }
         } else {
             let lead = if vrl { c_mr } else { c_ml };
             let v = crate::margin_collapse::collapse_margin_chain(&{
@@ -1317,13 +1398,17 @@ fn restack_collapse_through_chain(
             pending = vec![if vrl { c_ml } else { c_mr }];
         }
     }
+    if all_empty {
+        return 0.0;
+    }
     let mut extent_tail = crate::margin_collapse::collapse_margin_chain(&pending);
     if through_last && n > 0 {
         // 迄缘迁出：pending（含资格末子整对或实末子 trailing）并入容器 end
         // margin，extent 不含。R5469：资格末子 fold 集 = pending ∪ {own}
         //（p8 定谳）；实末子 = pending ∪ {own}（与臂内 collapse_two 同值，
         // fork 内统一由走层写）。R4430 单资格子双缘 adjoining 角（起缘已消费
-        // 时 pending 缺整对）——臂 gate 已挡（end edge 不消费），FIXME 待探针。
+        // 时 pending 缺整对）——臂 gate 已挡（end edge 不消费；全空角 chrome
+        // e5469jiao r 系 2026-12-06 定谳，走层 all-empty 分支整链 fold 归起缘）。
         if !through_first_empty {
             let fold = crate::margin_collapse::collapse_margin_chain(&{
                 let mut v = pending.clone();
@@ -1337,6 +1422,25 @@ fn restack_collapse_through_chain(
             }
         }
         extent_tail = 0.0;
+    } else if transparent_tail && n > 0 {
+        // R5470 透明末子迄缘（r6/r10/r11 chrome 定谳；父链 gate 外的子侧逻辑
+        // ——透明盒 trailing 与容器 end 边 adjoining 不分同/混合链）：extent =
+        // max(bedge, fold(trans_chain))（r6 o w=100=max(30,100)、r10 206、q4
+        // 30）；容器自身 end margin 只入 margin 写回、不扩 extent（r8 铁证：
+        // o mr:50 时 o w=6＝bedge，50 留在盒外——margin 在 border box 外）。
+        let chain = trans_chain.unwrap_or_else(|| pending.clone());
+        let chain_fold = crate::margin_collapse::collapse_margin_chain(&chain);
+        let fold = crate::margin_collapse::collapse_margin_chain(&{
+            let mut v = chain.clone();
+            v.push(if vrl { own_ml } else { own_mr });
+            v
+        });
+        if vrl {
+            b.margin_left = fold;
+        } else {
+            b.margin_right = fold;
+        }
+        extent_tail = (chain_fold - bedge).max(0.0);
     }
     bedge + extent_tail
 }
@@ -1571,8 +1675,9 @@ fn apply_inner(
         // 资格时 fold 集 = pending ∪ {整对, own}（p8：max(own 8, 前实子 mr 30,
         // e.ml 16, e.mr 40) = 40）——pending 状态在链走层，延迟到
         // [`restack_collapse_through_chain`] 写 margin＋extent 消费。起缘已
-        // 消费资格子时迄缘不消费（单资格子双缘 adjoining 角，chrome 未探，
-        // FIXME(R5469-角)：ext = 0 由走层自然给出）。
+        // 消费资格子时迄缘不消费（R5469-角 chrome oracle e5469jiao r 系
+        // 2026-12-06 定谳：全空角整链 fold 归起缘 margin、extent 0——r1 o w=30
+        // 非 38 加法尾，走层 all-empty 分支接管）。
         if width_auto && b.border_left + b.padding_left <= 0.5 && !through_first_empty {
             let last_k = block_indices.len() - 1;
             if elig_empty[last_k] {
@@ -1620,7 +1725,8 @@ fn apply_inner(
             b.margin_left = own_ml;
         }
         // R5469：迄缘资格子延迟链走层（vrl 对称臂 p8 同律，物理 RIGHT 缘）；
-        // 起缘已消费资格子时迄缘不消费（vrl 对称臂同律 FIXME(R5469-角)）。
+        // 起缘已消费资格子时迄缘不消费（vrl 对称臂同律，R5469-角 e5469jiao
+        // r 系定谳：全空角整链 fold 归起缘）。
         if width_auto && b.border_right + b.padding_right <= 0.5 && !through_first_empty {
             let last_k = block_indices.len() - 1;
             if elig_empty[last_k] {
@@ -1635,7 +1741,27 @@ fn apply_inner(
             b.margin_right = own_mr;
         }
     }
-    if has_elig_empty && (vrl_pair || vlr_pair) {
+    // R5470 透明塌穿（chrome oracle /tmp/zw-p4443/e5469jiao r 系 2026-12-06
+    // 定谳）：全空子容器经内层 all-empty walk 折为 extent 0＋全链 fold 起缘
+    // margin（透明盒），父层叶空盒 elig 不可见——gate 扩透明形让 walk 接管：
+    // 末透明子迄缘 fold 与 extent = max(bedge, fold)（r6 o w=100 非 38 定谳）、
+    // 中位透明子 trailing 不入后继链（r12 d x=6 非 8 定谳）。kill-switch 同闸
+    //（=0 全 false 回旧路径字节恒等）。
+    let transparent_last_k = block_indices.len().saturating_sub(1);
+    let transparent_end_frame_zero = if vrl_pair {
+        b.border_left + b.padding_left
+    } else {
+        b.border_right + b.padding_right
+    } <= 0.5;
+    let transparent_tail = !block_indices.is_empty()
+        && vm_empty_collapse_enabled()
+        && width_auto
+        && transparent_end_frame_zero
+        && !elig_empty[transparent_last_k]
+        && vm_self_collapse_through(&b.children[block_indices[transparent_last_k]]);
+    let has_transparent_any =
+        vm_empty_collapse_enabled() && block_indices.iter().any(|&i| vm_self_collapse_through(&b.children[i]));
+    if (has_elig_empty || transparent_tail || has_transparent_any) && (vrl_pair || vlr_pair) {
         // R5469：塌穿资格子对内合并链走（[`restack_collapse_through_chain`]，
         // chrome e5469 八问定谳）——extent 先行（vrl offsets 需 chain_origin），
         // 再写 child_offsets。其余 restack 语义（迁出 arm margin 写回、
@@ -1650,6 +1776,7 @@ fn apply_inner(
             through_first_empty,
             through_last,
             through_last_empty,
+            transparent_tail,
             own_ml,
             own_mr,
             0.0,
@@ -1670,6 +1797,7 @@ fn apply_inner(
             through_first_empty,
             through_last,
             through_last_empty,
+            transparent_tail,
             own_ml,
             own_mr,
             chain_origin,
