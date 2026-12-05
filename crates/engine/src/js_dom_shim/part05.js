@@ -9628,7 +9628,16 @@
         var _c2926 = _qn2926.indexOf(':');
         _hostLn2926 = (_c2926 >= 0 ? _qn2926.slice(_c2926 + 1) : _qn2926).toLowerCase();
       } else if (typeof _realTag === 'function') {
-        _hostLn2926 = String(_zwTagFast(sel, handle) || '').toLowerCase();
+        // 刀k197：structural path sel（iAH viewSel 形——`tag:nth-child(pos)` 段），
+        // `_zwTagFast` 不识别该形，末段取 host localName（viewSel 盖在 host 自身，
+        // 末段即 host 段；影子树/嵌套形由末段自然承载）。
+        if (sel && String(sel).indexOf(':nth-child(') >= 0) {
+          var _k197seg = String(sel).split(' > ').pop() || '';
+          var _k197m = /^([a-z][a-z0-9-]*):nth-child\(\d+\)$/.exec(_k197seg);
+          _hostLn2926 = _k197m ? _k197m[1] : '';
+        } else {
+          _hostLn2926 = String(_zwTagFast(sel, handle) || '').toLowerCase();
+        }
       }
     } catch (_eLn2926) { _hostLn2926 = ''; }
     if (_hostLn2926

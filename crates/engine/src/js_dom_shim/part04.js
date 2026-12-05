@@ -14404,6 +14404,55 @@
                 } else if (_iahPos === 'afterbegin') {
                   try { _iahRef = _iahSelf.firstChild || null; } catch (_eiahf) {}
                 }
+                // 刀k197（wptfyi-html）：viewSel 盖章基数——**首见缓存＋批增量**。
+                // `_zwSelPendingParent` 补偿镜像与引擎视图重放双计使通道 children 读
+                // 偏大（探针 zz-k197-v10b X2 形实证：base 9 应 5）；故首见（缓存缺席）
+                // 通道读一次作 base_doc 元素子基数（此刻无本刀 iAH 批，补偿链不含
+                // 本刀形），此后每批盖章后增量批内顶层元素数，不再通道读。缓存对
+                // plain remove 不回减——引擎视图重放记录同样无 remove（plain remove
+                // 不入队），viewSel 的解析域是引擎视图（含 remove 残留），偏大恰好
+                // 对齐；本地断言链（querySelector walk）走镜像摘链不受影响。
+                // afterbegin 恒自 1 起（base 归零）。beforebegin/afterend 兄弟位序数
+                // 依赖 target 结构段，不盖（FIXME：target sel 末段解析）。
+                if (globalThis._zwK197BaseCount === undefined) globalThis._zwK197BaseCount = {};
+                var _k197PosBase = 0;
+                if ((_iahPos === 'beforeend' || _iahPos === 'afterbegin') && _iahParentSel) {
+                  try {
+                    if (_iahPos === 'afterbegin') {
+                      _k197PosBase = 0;
+                    } else {
+                      var _k197cached = globalThis._zwK197BaseCount[_iahParentSel];
+                      if (_k197cached === undefined) {
+                        var _k197pp = (typeof _wrapSelector === 'function') ? _wrapSelector(_iahParentSel) : null;
+                        var _k197pk = _k197pp ? _k197pp.children : null;
+                        _k197cached = (_k197pk && _k197pk.length) ? _k197pk.length : 0;
+                        globalThis._zwK197BaseCount[_iahParentSel] = _k197cached;
+                      }
+                      _k197PosBase = _k197cached;
+                    }
+                  } catch (_eK197pb) { _k197PosBase = 0; }
+                }
+                // 刀k197（wptfyi-html）：viewSel 深盖递归——镜像子树逐元素 structural
+                // path（元素子序口径与引擎 element_child_index 一致：只数元素子、1-based；
+                // 本地解析序＝引擎重放同 parser 序）。本地文本/注释不计位。
+                var _k197StampTree = function (node, parentPath) {
+                  if (!node || !parentPath) return;
+                  var _k197kids = null;
+                  try { _k197kids = node.childNodes; } catch (_eK197st) { return; }
+                  if (!_k197kids || !_k197kids.length) return;
+                  var _k197ei = 0;
+                  for (var _k197si = 0; _k197si < _k197kids.length; _k197si++) {
+                    var _k197kn = _k197kids[_k197si];
+                    if (!_k197kn || _k197kn.nodeType !== 1) continue;
+                    _k197ei++;
+                    var _k197kt = '';
+                    try { _k197kt = String(_k197kn.tagName || '').toLowerCase(); } catch (_eK197tg) { _k197kt = ''; }
+                    if (!_k197kt) continue;
+                    var _k197kp = parentPath + ' > ' + _k197kt + ':nth-child(' + _k197ei + ')';
+                    try { _k197kn.__zwViewSel = _k197kp; } catch (_eK197sv) {}
+                    _k197StampTree(_k197kn, _k197kp);
+                  }
+                };
                 __zw_insert_adjacent_html(sel, String(position), String(text));
                 // R3254-K3：同步子视图补偿（见分支头注释）。无可解析父（root 越界）→ 跳过槽补偿，
                 // mutation 已发（与旧行为一致——host 侧报错静默）。
@@ -14411,6 +14460,8 @@
                   try {
                     if (_iahAdded && _iahAdded.length) {
                       var _iahHostProxy = _iahParentSel ? _wrapSelector(_iahParentSel) : null;
+                      // 刀k197：批内顶层元素序（viewSel 位次）。
+                      var _k197TopIdx = 0;
                       for (var _iahi = 0; _iahi < _iahAdded.length; _iahi++) {
                         var _iahN = _iahAdded[_iahi];
                         if (!_iahN) continue;
@@ -14432,8 +14483,47 @@
                         if (_iahHostProxy) {
                           try { _zwK91Set(_iahN, 'parentNode',  _iahHostProxy); } catch (_eiahpp) {}
                         }
+                        // 刀k197（wptfyi-html）：viewSel 盖章——iAH 产物镜像与引擎视图
+                        // 孪生间的身份桥（structural path，`父sel > tag:nth-child(元素序)`；
+                        // 视图重放 InsertAdjacentHtml 使 path apply 前可解析——探针
+                        // zz-k197-v8 tD/tC 实证）。消费方：attachShadow 改派（part03
+                        // R194b）、:dir M-world plain 臂（part03 原型 matches）、gCS
+                        // direction 本地臂。仅 beforeend/afterbegin＋sel 父盖；非元素
+                        // 子（文本/注释）不盖。tag 大小写：structural path 用引擎
+                        // local_name 形（解析产物 tagName 已小写）。
+                        if ((_iahPos === 'beforeend' || _iahPos === 'afterbegin')
+                            && _iahParentSel && _iahN.nodeType === 1) {
+                          try {
+                            var _k197t = String(_iahN.tagName || '').toLowerCase();
+                            if (_k197t) {
+                              _k197TopIdx++;
+                              var _k197pos = (_iahPos === 'afterbegin') ? _k197TopIdx : (_k197PosBase + _k197TopIdx);
+                              var _k197path = _iahParentSel + ' > ' + _k197t + ':nth-child(' + _k197pos + ')';
+                              _iahN.__zwViewSel = _k197path;
+                              // 刀k197：viewSel→镜像映射（slot assigned 本地算的 host
+                              // 反查入口——wire 形 slot 的 assigned 表同 turn 缺，经
+                              // host handle 的 __zwSelector（=viewSel）回查 plain 镜像
+                              // 取 light 分配子）。plain remove 摘链不同步、同 viewSel
+                              // 重复盖章覆盖（nth-child 位移撞形）——FIXME：弱一致。
+                              if (globalThis._zwK197ViewSelMap === undefined) globalThis._zwK197ViewSelMap = {};
+                              globalThis._zwK197ViewSelMap[_k197path] = _iahN;
+                              _k197StampTree(_iahN, _k197path);
+                            }
+                          } catch (_eK197tp) {}
+                        }
                       }
                     }
+                    // 刀k197：批增量——本批被盖章的顶层元素数计入缓存（视图元素子
+                    // 总数随批增长；引擎视图重放记录同增，口径对齐）。plain remove
+                    // 不回减：视图重放同样无 remove 记录，viewSel 解析域含残留，
+                    // 偏大恰好一致（见前注）。
+                    try {
+                      if (_k197TopIdx > 0 && _iahParentSel
+                          && globalThis._zwK197BaseCount
+                          && globalThis._zwK197BaseCount[_iahParentSel] !== undefined) {
+                        globalThis._zwK197BaseCount[_iahParentSel] += _k197TopIdx;
+                      }
+                    } catch (_eK197inc) {}
                     if (globalThis._zwSiblingBaseInvalidateAll) globalThis._zwSiblingBaseInvalidateAll();
                   } catch (_eiahv) {}
                   _mo_notify(_iahParentSel, _iahParentHandle, { type: 'childList', addedNodes: _iahAdded, removedNodes: [], nextSibling: _iahRef });

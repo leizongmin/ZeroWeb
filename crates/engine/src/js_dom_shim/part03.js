@@ -2214,6 +2214,22 @@
         if (own && typeof own.value === 'function' && own.value !== globalThis.Element.prototype.attachShadow) {
           return own.value.call(this, init);
         }
+        // 刀k197（wptfyi-html）：iAH 产物镜像带 `__zwViewSel` 槽（part04 iAH sel 臂
+        // k197 盖章）→ 改派 sel 形完整链（part05 `_attachShadow`——真 fragment handle
+        // 容器 + AttachShadow wire + `_shadowRoots[viewSel]` 登记 + shadow.innerHTML
+        // 产物物化 handle 域）：matches `:dir` handle 门、shadow 树 slot 语义、gCS
+        // handle 通道全开。无槽 plain（detached innerHTML 产物等）保持轻量根零变化。
+        // host 校验（ns/safelist/二次 attach）由 `_attachShadow` 既有序列承接。
+        var _k197vsh = null;
+        try { _k197vsh = this.__zwViewSel || null; } catch (_eK197ah) { _k197vsh = null; }
+        if (_k197vsh && typeof _attachShadow === 'function') {
+          var _k197hasSel = false, _k197hasHdl = false;
+          try { _k197hasSel = !!this.__zwSelector; } catch (_eK197hs) { _k197hasSel = false; }
+          try { _k197hasHdl = !!this.__zwHandle; } catch (_eK197hh) { _k197hasHdl = false; }
+          if (!_k197hasSel && !_k197hasHdl) {
+            return _attachShadow(String(_k197vsh), null, init);
+          }
+        }
         // WC-M3 切片 7（spec attach a shadow root step 1）：host namespace 非 HTML →
         // NotSupportedError（轻量路径宿主经 namespaceURI 读；无该属性/null/'' 回落
         // HTML ns——sel 世界 proxy 的 namespaceURI 可为空串，非真 null ns 印记）。
@@ -13743,6 +13759,22 @@
     if (typeof __zw_selector_valid === 'function' && __zw_selector_valid(String(sel)) !== '1') {
       throw new (globalThis.DOMException || Error)(
         "'" + String(sel) + "' is not a valid selector.", 'SyntaxError');
+    }
+    // 刀k197（wptfyi-html）：`:dir(ltr)`/`:dir(rtl)` M-world plain 臂——iAH 产物镜像
+    // 带 `__zwViewSel` 槽（part04 iAH sel 臂 k197 盖章）→ JS 侧重演 the-directionality
+    //（part01 `_zwK186IsRtl`——k196 shadow root→host/slot assigned/contained 三态语义
+    // 全含；attr/子树读走镜像本地，同 turn 写一致）。无槽 plain（detached innerHTML
+    // 产物等既有形）保持本地 funnel 零变化。`_zwK186IsRtl` 提升于同一 IIFE 闭包
+    //（part01 顶层声明），typeof 守卫防御跨 part 序。
+    // https://html.spec.whatwg.org/multipage/dom.html#the-directionality
+    var _k197q = String(sel);
+    if ((_k197q === ':dir(rtl)' || _k197q === ':dir(ltr)') && typeof _zwK186IsRtl === 'function') {
+      var _k197vs = null;
+      try { _k197vs = this.__zwViewSel || null; } catch (_eK197dm) { _k197vs = null; }
+      if (_k197vs) {
+        var _k197rtl = _zwK186IsRtl(this, null, null, 0);
+        return _k197q === ':dir(rtl)' ? _k197rtl : !_k197rtl;
+      }
     }
     // R167（d3b）：matches 对**整根树**跑 selector 后在结果集中按 id+tag+outer
     // 强键找自身。旧版两个凑巧成立的前提在归一后被破坏——① 比对 arr[0] 的

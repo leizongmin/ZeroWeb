@@ -4030,7 +4030,24 @@
         // 通用递归（fallback contents 现行为）。
         if (_k185ctag === 'SLOT') {
           var _k186sh = _zwK186SlotHost(_k185nd);
-          if (_k186sh) return _zwK186IsRtl(_k186sh, null, null, depth + 1);
+          if (_k186sh) {
+            // 刀k197：iAH 盖章形 host 走 plain 镜像（`_zwK197ViewSelMap` 回查）——
+            // 改派 attachShadow 的 `.host` 是 sel proxy，其 dir 态 lw attr 通道对
+            // structural path 解析失真（v11 T4 探针：dir 无关形误读 rtl，plain
+            // 镜像本地读与 matches 臂同源正确）；镜像缺席（handle 世界 host）回落
+            // sel/handle proxy 原链。
+            // FIXME(引擎)：`__zw_has_attr_lw`/`__zw_get_attr_lw` 对 structural path
+            //（`tag:nth-child(n)` 链）返回无中生有的 dir 值（v11 T4 探针定谳），
+            // 根修须查 lw attr 通道的路径解析。
+            var _k186shm = null;
+            try {
+              var _k186shs = _k186sh.__zwSelector || null;
+              if (_k186shs && globalThis._zwK197ViewSelMap && globalThis._zwK197ViewSelMap[_k186shs]) {
+                _k186shm = globalThis._zwK197ViewSelMap[_k186shs];
+              }
+            } catch (_eK197shm) { _k186shm = null; }
+            return _zwK186IsRtl(_k186shm || _k186sh, null, null, depth + 1);
+          }
         }
         var _k185cw2 = _zwK185ContainedWalk(_k185nd, depth + 1);
         if (_k185cw2 !== null) return _k185cw2;
@@ -4104,8 +4121,14 @@
   }
   // input type 是否 auto-directionality form-associated 集（镜像 dom
   // is_auto_directionality_form_associated：excluded 集取反，缺省/无效 → Text 态在集内）。
-  function _zwK186FormAssocInput(sel, handle) {
-    var _k186ty = String(_zwK186Attr(sel, handle, 'type') == null ? '' : _zwK186Attr(sel, handle, 'type')).toLowerCase();
+  function _zwK186FormAssocInput(sel, handle, proxy) {
+    var _k186ty = '';
+    // 刀k197：plain proxy 形（__zwViewSel 镜像）type 本地读。
+    if (proxy && !sel && !handle) {
+      try { _k186ty = String((typeof proxy.getAttribute === 'function' ? proxy.getAttribute('type') : null) || '').toLowerCase(); } catch (_eK197fa) { _k186ty = ''; }
+    } else {
+      _k186ty = String(_zwK186Attr(sel, handle, 'type') == null ? '' : _zwK186Attr(sel, handle, 'type')).toLowerCase();
+    }
     return !(_k186ty === 'checkbox' || _k186ty === 'radio' || _k186ty === 'file' || _k186ty === 'number'
       || _k186ty === 'range' || _k186ty === 'date' || _k186ty === 'month' || _k186ty === 'week'
       || _k186ty === 'time' || _k186ty === 'datetime-local' || _k186ty === 'color' || _k186ty === 'image');
@@ -4121,7 +4144,17 @@
   // - textarea：dirty 源保持 k185 口径（_inputValuesSet——.value= 置 Set，s127；
   //  _captureInputDefault 仅 INPUT——textarea defaultValue 活子文本语义 R57），
   //  非脏落子文本新鲜读（API value 默认层＝子文本，无 value 内容属性）。
-  function _zwK186FormValueRtl(sel, handle, tag) {
+  function _zwK186FormValueRtl(sel, handle, tag, proxy) {
+    // 刀k197（wptfyi-html）：plain proxy 形（__zwViewSel 盖章镜像，sel/handle 双空）
+    // ——value/子文本本地读。脏值表 `_inputValues*` 按 `_elKey` 键索引，plain 双空
+    // 键恒 null 全体碰撞不可用——plain 形只支持内容属性/子文本源（dir 页 iAH 形
+    // 是解析 value 属性非 IDL .value= 脏写）；FIXME：plain 镜像 IDL .value= 脏值面。
+    if (proxy && !sel && !handle) {
+      try {
+        if (tag === 'TEXTAREA') return _zwK185FirstStrongRtl(String(proxy.textContent || ''));
+        return _zwK185FirstStrongRtl(String((typeof proxy.getAttribute === 'function' ? proxy.getAttribute('value') : null) || ''));
+      } catch (_eK197fv) { return false; }
+    }
     var _k186key = _elKey(sel, handle);
     if (tag === 'TEXTAREA') {
       if (_inputValuesSet[_k186key] === true && _inputValues[_k186key] != null) {
@@ -4135,12 +4168,53 @@
     }
     return _zwK185FirstStrongRtl(String(_zwK186Attr(sel, handle, 'value') == null ? '' : _zwK186Attr(sel, handle, 'value')));
   }
+  // 刀k197（wptfyi-html）：wire 形 slot 的 assigned 本地分配算——引擎
+  // `__zwSlotAssignedNodes` 同 turn 缺（attachShadow wire 与 iAH apply 同为异步排队，
+  // 分配表未物化）。slot 上溯 host（`_zwK186SlotHost`）→ host wire proxy 的
+  // `__zwSelector`（=viewSel 盖章串）经 `_zwK197ViewSelMap` 回查 plain 镜像 → 镜像
+  // light 直接子按 slot 内容属性匹配（本 slot 有 name 只收同名 slot 属性子；默认
+  // slot 收无 slot 属性子＋全部文本子——HTML 分配模型的最小复刻）。FIXME：弱一致
+  //（`_zwK197ViewSelMap` 不随 plain remove 摘链、同 viewSel 位移撞形覆盖）；无
+  // name/slot 组合以外的 shadow 分配特例（part slot 指向等）语料无钉面。
+  function _zwK197LocalAssigned(slotProxy) {
+    var _k197hst = _zwK186SlotHost(slotProxy);
+    if (!_k197hst) return null;
+    var _k197hs = null;
+    try { _k197hs = _k197hst.__zwSelector || null; } catch (_eK197lh) { _k197hs = null; }
+    if (!_k197hs) return null;
+    var _k197hm = null;
+    try { _k197hm = globalThis._zwK197ViewSelMap ? globalThis._zwK197ViewSelMap[_k197hs] : null; } catch (_eK197lm) { _k197hm = null; }
+    if (!_k197hm) return null;
+    var _k197sname = '';
+    try { _k197sname = String((slotProxy.getAttribute && slotProxy.getAttribute('name')) || ''); } catch (_eK197ln) { _k197sname = ''; }
+    var _k197out = [];
+    var _k197kids = null;
+    try { _k197kids = _k197hm.childNodes; } catch (_eK197lk) { return null; }
+    if (!_k197kids || !_k197kids.length) return null;
+    for (var _k197li = 0; _k197li < _k197kids.length; _k197li++) {
+      var _k197n = _k197kids[_k197li];
+      if (!_k197n) continue;
+      var _k197nt = 0;
+      try { _k197nt = _k197n.nodeType; } catch (_eK197lnt) { continue; }
+      if (_k197nt === 3) {
+        if (_k197sname) continue; // 文本无 slot 属性恒默认 slot
+        _k197out.push(_k197n);
+      } else if (_k197nt === 1) {
+        var _k197sn = '';
+        try { _k197sn = String((_k197n.getAttribute && _k197n.getAttribute('slot')) || ''); } catch (_eK197ls) { _k197sn = ''; }
+        if (_k197sname) { if (_k197sn !== _k197sname) continue; }
+        else if (_k197sn) continue;
+        _k197out.push(_k197n);
+      }
+    }
+    return _k197out.length ? _k197out : null;
+  }
   // Auto 态：表单关联元素（HTML ns）value 面（_zwK186FormValueRtl）；shadow 树
   // slot（HTML ns）assigned 面（k196）；其余 contained-text 走查（跳过规则含 ns 门，
   // 三态布尔归并——Auto 态 null 与 false 同向落 ltr）。
   function _zwK186AutoRtl(proxy, sel, handle, htmlNs, tag) {
-    if (htmlNs && (tag === 'TEXTAREA' || (tag === 'INPUT' && _zwK186FormAssocInput(sel, handle)))) {
-      return _zwK186FormValueRtl(sel, handle, tag);
+    if (htmlNs && (tag === 'TEXTAREA' || (tag === 'INPUT' && _zwK186FormAssocInput(sel, handle, proxy)))) {
+      return _zwK186FormValueRtl(sel, handle, tag, proxy);
     }
     // k196（wptfyi-html）：spec auto 步骤 2——shadow 树 slot 且 assigned 非空 →
     // assigned 面（Text 首强三态、Element contained canExcludeRoot=true），首个非
@@ -4155,7 +4229,9 @@
     if (htmlNs && _k186ptag === 'SLOT') {
       var _k186asn = null;
       try { _k186asn = (typeof __zwSlotAssignedNodes === 'function') ? __zwSlotAssignedNodes(proxy) : null; } catch (_eK186asn) { _k186asn = null; }
-      if (_k186asn) {
+      // 刀k197：引擎 assigned 表同 turn 缺（wire 排队未物化）→ 本地分配算兜底。
+      if (!_k186asn || !_k186asn.length) _k186asn = _zwK197LocalAssigned(proxy);
+      if (_k186asn && _k186asn.length) {
         for (var _k186ai = 0; _k186ai < _k186asn.length; _k186ai++) {
           var _k186an = _k186asn[_k186ai];
           if (!_k186an) continue;
@@ -4169,10 +4245,19 @@
           }
           if (_k186ad !== null) return _k186ad;
         }
+        // spec auto 步骤 2.2 Return null → ltr（assigned 非空**不落 fallback
+        // contents**——assigned 面 null 终局，与步骤 3 空 assigned 分流）。
         return false;
       }
+      // 刀k197：assigned 空（引擎 []/null 且本地分配算亦空）→ spec auto 步骤 3——
+      // contained 走查扫 fallback contents（dir-auto-dynamic「#one while empty」
+      // fallback א → rtl 钉面；k196 注释「不落 fallback contents」系误读 spec，
+      // 分支条件是「assigned nodes are not empty」）。
     }
-    return _zwK185ContainedWalk(proxy, 0) === true;
+    // 刀k197：contained 面三态化——null（子树无强字符）上抛，`_zwK186IsRtl` auto
+    // 臂归并为 ltr（spec Auto null → ltr，无父回退）；form 值面同终局语义。
+    var _k197cw = _zwK185ContainedWalk(proxy, 0);
+    return (_k197cw === null) ? null : (_k197cw === true);
   }
   // 方向性主算法（镜像 dom lang_dir.rs element_is_rtl）：dir 显式态直断；Undefined 态
   // bdi（HTML ns）→ contents、input type=tel（HTML ns）→ 恒 ltr、其余父链走查（父非元素
@@ -4185,16 +4270,67 @@
       try { _k186h = proxy.__zwHandle || null; } catch (_e186h) { _k186h = null; }
       try { _k186s = proxy.__zwSelector || null; } catch (_e186s) { _k186s = null; }
     }
-    var _k186st = _zwK185DirState(_k186s, _k186h);
+    // 刀k197：dir 态读 plain proxy 分支——`__zwViewSel` 盖章镜像 attr 本地读
+    //（`_zwK185DirState` 走 wire lw 通道，对 null 身份恒 miss；镜像 getAttribute
+    // 是解析快照＋本地写同 turn 一致面）。
+    var _k186st = null;
+    if (!_k186h && !_k186s) {
+      try {
+        if (typeof proxy.hasAttribute === 'function' && proxy.hasAttribute('dir')) {
+          var _k186dv = String(proxy.getAttribute('dir') || '').toLowerCase();
+          _k186st = (_k186dv === 'ltr' || _k186dv === 'rtl' || _k186dv === 'auto') ? _k186dv : null;
+        }
+      } catch (_e186pd) { _k186st = null; }
+    } else {
+      _k186st = _zwK185DirState(_k186s, _k186h);
+      // 刀k197：structural path 形（__zwViewSel 盖章 sel）dir 态 lw miss 回落——
+      // 视图 attr 槽链步按 fragment 首 id 基座去重（callbacks with_query_view_doc_mode
+      // 筛减：同页重复 id 的 iAH 晚批被跳——dir-slots 页每 test 重复 id="root" 形），
+      // 晚批树 attr/lw 通道缺席；attr_fresh 槽（matches 通道）全量重建含全树。
+      // wire 解析 miss 时 .host 降级 sel proxy，dir 读走本回落恢复。
+      // FIXME(引擎)：id 去重筛减以「基座已有同 id」代「记录已物化」判据，重复 id
+      // 的同 turn 多批 iAH 在视图 attr 通道缺树——根修须改判据（applied 游标口径），
+      // 回归面宽（image-map 防双计），挂账。
+      if (_k186st === null && !_k186h && _k186s
+          && String(_k186s).indexOf(':nth-child(') >= 0
+          && typeof __zw_matches === 'function') {
+        try {
+          if (__zw_matches(_k186s, '[dir="rtl"]')) _k186st = 'rtl';
+          else if (__zw_matches(_k186s, '[dir="ltr"]')) _k186st = 'ltr';
+          else if (__zw_matches(_k186s, '[dir="auto"]')) _k186st = 'auto';
+        } catch (_eK197dm) { _k186st = null; }
+      }
+    }
     if (_k186st === 'ltr') return false;
-    if (_k186st === 'rtl') return true;
+    if (_k186st === 'rtl') {
+      return true;
+    }
     var _k186ns = _zwK186IsHtmlNs(_k186h);
     var _k186tag = String(_zwTagFast(_k186s, _k186h) || '').toUpperCase();
-    if (_k186st === 'auto') return _zwK186AutoRtl(proxy, _k186s, _k186h, _k186ns, _k186tag);
-    if (_k186ns && _k186tag === 'BDI') return _zwK186AutoRtl(proxy, _k186s, _k186h, _k186ns, _k186tag);
-    if (_k186ns && _k186tag === 'INPUT'
-        && String(_zwK186Attr(_k186s, _k186h, 'type') == null ? '' : _zwK186Attr(_k186s, _k186h, 'type')).toLowerCase() === 'tel') {
-      return false;
+    // 刀k197：plain proxy 形（__zwViewSel 盖章镜像，sel/handle 双空）——tag/type
+    // 本地读（wire 通道对 null 身份不可达；镜像解析快照＋本地写同 turn 一致）。
+    if (!_k186h && !_k186s && !_k186tag) {
+      try { _k186tag = String(proxy.tagName || '').toUpperCase(); } catch (_e186pt2) { _k186tag = ''; }
+    }
+    if (_k186st === 'auto' || (_k186ns && _k186tag === 'BDI')) {
+      var _k197ar = _zwK186AutoRtl(proxy, _k186s, _k186h, _k186ns, _k186tag);
+      // 刀k197 定谳修正：spec the-directionality Auto 态与 Undefined 态 bdi——auto
+      // directionality null → 恒 ltr（**无父回退**；父回退只属于 Undefined 态非
+      // bdi 元素的下分支，`lang_dir.rs` Auto/bdi `unwrap_or(false)` 同口径）。
+      // 旧父回退臂致 dir-assorted 3 个 bdi 案回归（WIP 净 −1 根因）。
+      // https://html.spec.whatwg.org/multipage/dom.html#the-directionality
+      return _k197ar === true;
+    }
+    if (_k186ns && _k186tag === 'INPUT') {
+      var _k186ty = '';
+      if (!_k186h && !_k186s) {
+        try { _k186ty = String((typeof proxy.getAttribute === 'function' ? proxy.getAttribute('type') : null) || '').toLowerCase(); } catch (_eK197ty) { _k186ty = ''; }
+      } else {
+        _k186ty = String(_zwK186Attr(_k186s, _k186h, 'type') == null ? '' : _zwK186Attr(_k186s, _k186h, 'type')).toLowerCase();
+      }
+      if (_k186ty === 'tel') {
+        return false;
+      }
     }
     var _k186p = null;
     try { _k186p = proxy.parentElement || null; } catch (_e186p) { _k186p = null; }
@@ -18714,6 +18850,50 @@
       // 跳过，同其他 __zw_* 调用口径。
       if (typeof __zw_style_flush_barrier === 'function') {
         try { __zw_style_flush_barrier(); } catch (_eB72) {}
+      }
+      // 刀k197（wptfyi-html）：direction 读 iAH/shadow 形窄臂（仅 direction，其余属性
+      // 保持原链零扰动）。两个身份洞形：
+      // (a) __zwViewSel 盖章镜像（iAH 产物 plain，无 sel/handle → 原链恒 ''）：引擎
+      //     sel 通道对视图重放内容可级联（探针 zz-k197-v8 tC 实证），viewSel 当 sel
+      //     直传恢复 light 形。
+      // (b) shadow 树内产物（attachShadow 改派 wire 产物，parentNode 链 nodeType 11）：
+      //     attachShadow wire 与 iAH apply 同为异步排队，同 turn 引擎树无 shadow
+      //     （探针 tB 实证）——宿主级联通道（sel/handle）恒 miss 恒 ''。direction
+      //     计算值 = 方向性（HTML §the-directionality https://html.spec.whatwg.org/
+      //     multipage/faq.html#the-directionality 的渲染投影），本地按 _zwK186IsRtl
+      //     算（与 matches :dir 同源，含父链 shadow host 继承/spec parent element
+      //     directionality 步骤）。FIXME(k197+)：shadow 形其余继承属性（如 unicode-bidi）
+      //     仍走原链 ''。
+      if (prop === 'direction' && !pseudoElt && elt) {
+        var _k197vs = null;
+        try { _k197vs = elt.__zwViewSel || null; } catch (_eK197gv) { _k197vs = null; }
+        if (_k197vs && !sel && !hdl && typeof __zw_get_computed_style === 'function') {
+          var _k197gd = '';
+          try { _k197gd = String(__zw_get_computed_style(String(_k197vs), 'direction') || ''); } catch (_eK197gc) { _k197gd = ''; }
+          if (_k197gd) return _k197gd;
+          // 刀k197：引擎 sel 通道 miss（晚批树 attr 槽链 id 去重筛减，FIXME 见
+          // `_zwK186IsRtl` structural dir 回落注）恒 '' → 方向性本地算兜底（与
+          // matches :dir 同源 `_zwK186IsRtl`；direction 计算值 = 方向性的渲染投影）。
+          if (typeof _zwK186IsRtl === 'function') {
+            try { return _zwK186IsRtl(elt, null, null, 0) ? 'rtl' : 'ltr'; } catch (_eK197gl) {}
+          }
+        }
+        var _k197cur = elt;
+        for (var _k197g = 0; _k197g < 8; _k197g++) {
+          var _k197pn = null;
+          try { _k197pn = _k197cur.parentNode; } catch (_eK197gp) { break; }
+          if (!_k197pn) break;
+          var _k197nt = 0;
+          try { _k197nt = _k197pn.nodeType; } catch (_eK197gn) { break; }
+          if (_k197nt === 11) {
+            if (typeof _zwK186IsRtl === 'function') {
+              try { return _zwK186IsRtl(elt, null, null, 0) ? 'rtl' : 'ltr'; } catch (_eK197gr) {}
+            }
+            break;
+          }
+          if (_k197nt !== 1) break;
+          _k197cur = _k197pn;
+        }
       }
       if (hasHost) {
         // k133：名单内伪元素透传第三参（宿主侧伪元素存储槽投影）；其余两参回落。
