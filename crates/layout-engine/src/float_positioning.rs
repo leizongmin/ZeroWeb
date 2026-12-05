@@ -2198,6 +2198,151 @@ static FLOAT_EARLIEST_FIT: std::sync::LazyLock<bool> =
 static FLOAT_INLINE_LINE_BAND: std::sync::LazyLock<bool> =
     std::sync::LazyLock::new(|| std::env::var("ZW_FLOAT_INLINE_LINE_BAND").as_deref() != Ok("0"));
 
+/// R4457（css-writing-modes-3 §7.1 + CSS2 §9.5.1 轴映射）：vertical 容器（vrl/vlr）
+/// 内 float 子的列模型定位——chrome oracle 四象限实证
+///（/tmp/zw-p4443/oracle-float/fc002{,r,vlr,vlrr}.html，2026-12-05）：
+/// ①float:left → inline-start 侧堆叠（列内 y 自容器 content 顶向下累积），
+/// float:right → inline-end 侧堆叠（自 content 底向上）——与容器 vrl/vlr 无关；
+/// ②列内放不下（inline 游标越界）→ 换列，列序恒按容器块轴方向（vrl 右→左、
+/// vlr 左→右；fc-002 形 3×100=300>299 溢出换列实证）；
+/// ③容器 shrink-to-fit（块轴跨度）= 实际列数 × 列宽（fc-002 形 200=2 列×100，
+/// 非 Σ 全浮 400）。
+///
+/// 域门：容器 VerticalRl/VerticalLr 非 sideways + height definite（列边界需要
+/// definite inline extent，auto 高容器换列行为未测）+ 纯单值 float（left/right
+/// 混值同列语义未测，回退旧行为）+ 纯浮树（流内子全为 float；混合树流内子占据
+/// 不入列游标，extent 写回会扰动文本流——initial-letter-float-001-vlr 判例，
+/// 整树回退旧行为）+ 子尺寸 finite（taffy 转置 junk 域回退）。
+/// clear 语义未测（float-clear 族为 float 自身 vertical 形，不入本域）——FIXME。
+/// kill-switch `ZW_VERT_FLOAT_COL=0`。
+/// FIXME(mixed): 混合树（float＋流内文本/块级）列模型未支持，整树回退。
+fn layout_floats_in_vertical_container(
+    box_node: &mut LayoutBox,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    clamp_content_rel: bool,
+    content_y_offset: f32,
+) -> bool {
+    if std::env::var("ZW_VERT_FLOAT_COL").as_deref() == Ok("0") {
+        return false;
+    }
+    if !matches!(
+        box_node.writing_mode,
+        WritingModeValue::VerticalRl | WritingModeValue::VerticalLr
+    ) || box_node.writing_mode_sideways_lr
+    {
+        return false;
+    }
+    if box_node
+        .node_id
+        .and_then(|id| styles.get(&id))
+        .is_none_or(|s| matches!(s.height, LengthValue::Auto))
+    {
+        return false;
+    }
+    let mut floats = Vec::new();
+    let mut in_flow_count = 0usize;
+    for (i, c) in box_node.children.iter().enumerate() {
+        if c.is_absolute || c.is_fixed {
+            continue;
+        }
+        in_flow_count += 1;
+        if matches!(c.float, FloatValue::Left | FloatValue::Right) {
+            floats.push(i);
+        }
+    }
+    // 纯浮树域门：任一流内子非 float（文本/块级）→ 整树回退旧行为（混合树
+    // 未支持，extent 写回会扰动文本流——见函数 doc FIXME(mixed)）。
+    if floats.is_empty() || floats.len() != in_flow_count {
+        return false;
+    }
+    let is_left = matches!(box_node.children[floats[0]].float, FloatValue::Left);
+    if floats
+        .iter()
+        .any(|&i| matches!(box_node.children[i].float, FloatValue::Left) != is_left)
+    {
+        return false;
+    }
+    let content_h = box_node.content_height.max(0.0);
+    // 趟 1：列分配（margin-box 游标）——cols[k] = [(child_idx, border_y)]。
+    let mut cols: Vec<Vec<(usize, f32)>> = Vec::new();
+    let mut y_top = 0.0f32;
+    let mut y_end = content_h;
+    for &i in &floats {
+        let (outer_h, outer_w) = {
+            let c = &box_node.children[i];
+            (
+                c.margin_top + c.height + c.margin_bottom,
+                c.margin_left + c.width + c.margin_right,
+            )
+        };
+        // junk 防御：子尺寸非 finite 回退旧行为（junk 域挂账，不放大）。
+        if !outer_h.is_finite() || !outer_w.is_finite() || outer_h <= 0.0 {
+            return false;
+        }
+        let need_new_col = if is_left {
+            y_top + outer_h > content_h + 0.5
+        } else {
+            y_end - outer_h < -0.5
+        };
+        if need_new_col || cols.is_empty() {
+            cols.push(Vec::new());
+            y_top = 0.0;
+            y_end = content_h;
+        }
+        let border_y = if is_left {
+            let y = y_top + box_node.children[i].margin_top;
+            y_top += outer_h;
+            y
+        } else {
+            y_end -= outer_h;
+            y_end + box_node.children[i].margin_top
+        };
+        cols.last_mut().expect("列已建").push((i, border_y));
+    }
+    // 列宽 = 列内 max outer_w；总 extent = Σ 列宽 → 容器 shrink-to-fit 写回（③）。
+    let col_widths: Vec<f32> = cols
+        .iter()
+        .map(|col| {
+            col.iter()
+                .map(|&(i, _)| {
+                    let c = &box_node.children[i];
+                    c.margin_left + c.width + c.margin_right
+                })
+                .fold(0.0f32, f32::max)
+        })
+        .collect();
+    let total: f32 = col_widths.iter().sum();
+    if total.is_finite() {
+        let frame_h = box_node.border_left + box_node.border_right + box_node.padding_left + box_node.padding_right;
+        let new_w = (total + frame_h).max(0.0);
+        if new_w.is_finite() && (new_w - box_node.width).abs() > 0.5 {
+            box_node.width = new_w;
+            box_node.content_width = total.max(0.0);
+        }
+    }
+    // 趟 2：落位。vrl 首列贴 content 右缘（列左缘自 total 起累减）；vlr 贴左缘累加。
+    let vrl = matches!(box_node.writing_mode, WritingModeValue::VerticalRl);
+    let mut col_left = if vrl { total } else { 0.0 };
+    for (col, w) in cols.iter().zip(&col_widths) {
+        if vrl {
+            col_left -= *w;
+        }
+        for &(i, border_y) in col {
+            let c = &mut box_node.children[i];
+            c.x = col_left + c.margin_left;
+            c.y = if clamp_content_rel {
+                border_y
+            } else {
+                content_y_offset + border_y
+            };
+        }
+        if !vrl {
+            col_left += *w;
+        }
+    }
+    true
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn adjust_float_positions_with_context(
     box_node: &mut LayoutBox,
@@ -2372,6 +2517,17 @@ pub(crate) fn adjust_float_positions_with_context(
         })
         .collect();
 
+    // R4457：vertical 容器（vrl/vlr）内 float 列模型臂（oracle 四象限全谱实证）——
+    // 命中时全部 float 子已按列模型定位、容器 shrink extent 已写回，主循环 float
+    // 子跳过 htb band 模型（下方 skip 分支）；非浮子流逻辑零接触。
+    let vertical_col_placed =
+        layout_floats_in_vertical_container(box_node, styles, clamp_content_rel, content_y_offset);
+    let container_width = if vertical_col_placed {
+        box_node.content_width
+    } else {
+        container_width
+    };
+
     for (idx, child) in box_node.children.iter_mut().enumerate() {
         // 跳过绝对定位和 fixed 元素
         if child.is_absolute || child.is_fixed {
@@ -2467,6 +2623,12 @@ pub(crate) fn adjust_float_positions_with_context(
                 }
                 continue;
             }
+        }
+
+        // R4457：vertical 列模型臂已定位本 float——htb band 模型（taffy Y 记账、
+        // shrink-to-fit、earliest-fit）全部跳过；流内子路径不受影响。
+        if vertical_col_placed {
+            continue;
         }
 
         // 记录 float 元素的 taffy Y 位置和高度
