@@ -362,6 +362,16 @@ fn resolve_length_inner(
                 // sibling-index())`（#t1 序 6）断言驱动。
                 sibling_ordinal: sibling.map(|(ordinal, _)| ordinal),
                 sibling_count: sibling.map(|(_, count)| count),
+                // k291：calc 内 lh/rlh 叶同直解臂基（css-values-4 #lh
+                // <https://drafts.csswg.org/css-values-4/#lh>）——ctx 缺
+                // line_height 使 Lh 叶求值 None → 全式 fail-closed 0（unit-cycles
+                // 「Font-dependent unregistered variables referencing env() can
+                // be used in font-size」`font-size: calc(10lh + env(test, 0px))`
+                // got 0px 判例；上方直解 Lh/Rlh 臂同基）。字段通道
+                // resolve_lh_field 经 rewrite_calc_lh 预改写不受扰，本 ctx 臂供
+                // font-size 槽等非字段消费面与直解臂同基求值＝双通道一致性。
+                line_height: Some(font_size * 1.2),
+                root_line_height: Some(root_metrics.line_height.unwrap_or(INITIAL_ROOT_LINE_HEIGHT_PX)),
                 ..Default::default()
             };
             // css-values-4 §10.6/§10.12：NaN 求值结果 computed 期 censor 为 0

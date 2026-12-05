@@ -101,6 +101,9 @@ mod k289_lazy_fn_slot_pins;
 /// k290：margin/inset 族 lh 放行钉面（css-values-4 §6.2）——白名单 Lh 臂
 /// 落槽翻转＋1.2em 近似基＋var/calc-env/inset 形。
 mod k290_mb_lh_whitelist_pins;
+/// k291：resolve_length Calc 臂 lh/rlh 叶基钉——fs 槽 calc+lh fail-closed 0
+/// 修复（语料判例 3 全形）＋rlh 叶臂＋双通道一致性控制锚。
+mod k291_calc_lh_ctx_pins;
 /// k135：伪元素存储槽 background 判据扩面（CSS Shadow Parts §3.2.2）。
 mod kc5r135_slot_gate;
 /// k136：异种伪元素槽表＋first-line/first-letter part 通道 plumbing。
