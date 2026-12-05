@@ -475,15 +475,17 @@ fn anchor_vrl_root_children(root: &mut LayoutBox, styles: &HashMap<NodeId, Compu
 /// oracle /tmp/zw-oracle4438/：vlr 根 × child-wm vlr/htb 同值 d1.x 3、
 /// d2.x 39（= 3+30+fold(mr5, ml6)）；vrl definite 根右缘锚定（x 680 =
 /// 780−100）由既有 [`anchor_vrl_root_box`] 覆盖，子链 content 局部 65/41 与
-/// ZW 链算同值。本 pass 对 vlr 根盒（**非** sideways-lr——slr 根 y 轴锚定
-/// 独立 [`anchor_slr_root_children`]，x 链待 oracle）的 block-level in-flow
-/// 子做左缘链重锚。仅根层；`ZW_VIV_SIZING` 同族 kill-switch、折叠补偿随
+/// ZW 链算同值。R4438 期初版排除 sideways-lr 根；R4439 oracle
+///（/tmp/zw-oracle4439/，headless ICB 恒 780×493——dump-dom 环境基线非 wm 特有）
+/// 定谳 slr 根 x 链同律（d1.x 3/d2.x 39，y 453/463 = 既有 [`anchor_slr_root_children`]
+/// 底锚 ICB 493−h 逐位同）→ 纳入。本 pass 对 vlr/slr 根盒的 block-level
+/// in-flow 子做左缘链重锚。仅根层；`ZW_VIV_SIZING` 同族 kill-switch、折叠补偿随
 /// ZW_VRL_PAIR（=0 回 raw Σ 签名 d2.x 44）。
 fn anchor_vlr_root_children(root: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
     if std::env::var("ZW_VIV_SIZING").as_deref() == Ok("0") {
         return;
     }
-    if root.writing_mode != WritingModeValue::VerticalLr || root.writing_mode_sideways_lr {
+    if root.writing_mode != WritingModeValue::VerticalLr {
         return;
     }
     use zero_css_parser::values::DisplayValue;
