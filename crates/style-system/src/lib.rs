@@ -7658,6 +7658,12 @@ static K287_UNIT_CYCLE_FULL_FACE: [u8; 30] = *b"ZW-K287-UNIT-CYCLE-FULL-FACE00";
 #[allow(dead_code)]
 static K288_VAR_CYCLE_IACVT_FACE: [u8; 28] = *b"ZW-K288-VAR-CYCLE-IACVT-FACE";
 
+/// k290 face 指纹（bin 字节锚——`#[used]` 防 release DCE；电池链 gen 门
+/// grep 消费）。
+#[used]
+#[allow(dead_code)]
+static K290_MB_LH_WHITELIST_FACE: [u8; 31] = *b"ZW-K290-MB-LH-WHITELIST-FACE000";
+
 /// k285：engine 注册真值单向推送镜像（`CSS.registerProperty` 成功后调用；
 /// 同名覆盖＝spec 后注册胜出）。`syntax` 为归一描述符内容（engine 侧注册
 /// 表回取），按 `@property` 通道同形小写归一——消费门窄域只匹配 typed

@@ -98,6 +98,9 @@ mod k288_var_cycle_pins;
 /// k289：惰性求值函数域槽级不判死钉——random-item 未选分支 var() 与
 /// ident() 无上下文形保 raw 直通下游，普通 var() 代入失败弃置判据保留。
 mod k289_lazy_fn_slot_pins;
+/// k290：margin/inset 族 lh 放行钉面（css-values-4 §6.2）——白名单 Lh 臂
+/// 落槽翻转＋1.2em 近似基＋var/calc-env/inset 形。
+mod k290_mb_lh_whitelist_pins;
 /// k135：伪元素存储槽 background 判据扩面（CSS Shadow Parts §3.2.2）。
 mod kc5r135_slot_gate;
 /// k136：异种伪元素槽表＋first-line/first-letter part 通道 plumbing。

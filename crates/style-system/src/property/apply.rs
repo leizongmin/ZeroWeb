@@ -3031,6 +3031,12 @@ pub(crate) fn text_indent_length_is_valid(raw: &str, value: &LengthValue) -> boo
     }
 }
 
+/// inset/margin 族 `<length>` 域裁决。lh/rlh 同属 `<length>` 全域合法
+///（css-values-4 §6.2 <https://drafts.csswg.org/css-values-4/#lh>）——此前
+/// 只放行 Rlh，margin 声明 `10lh` 被此门弃置（默认 0px），unit-cycles 语料
+/// 期望通道 `compute_margin_bottom('10lh', …)` 全线塌 0。解析基＝
+/// [`crate::computed::resolve_length`] 通用 1.2em 近似臂（元素 used
+/// line-height 真值站＝layout 通道，挂账）。
 pub(crate) fn positioned_offset_length_is_valid(raw: &str, value: &LengthValue) -> bool {
     if matches!(
         raw.trim().to_ascii_lowercase().as_str(),
@@ -3076,6 +3082,7 @@ pub(crate) fn positioned_offset_length_is_valid(raw: &str, value: &LengthValue) 
         | LengthValue::Rch(v)
         | LengthValue::Ic(v)
         | LengthValue::Ric(v)
+        | LengthValue::Lh(v)
         | LengthValue::Rlh(v)
         | LengthValue::Percentage(v) => v.is_finite(),
         LengthValue::Calc(_) => true,

@@ -1268,7 +1268,12 @@ pub fn resolve_computed_style_with_container(
     // R3766（css-values-4 §lh）：`lh` = 元素自身的 used line-height。在 line-height
     // 计算值确定后解析各长度字段的 Lh 单位（driving：css-overflow line-clamp:auto 簇
     // `max-height: 4lh` / `4.5lh`，4×32px=128 应非 4×1.2em）。Number 系数 × font-size、
-    // Normal 按非 Ahem 常数比 1.164（与 layout text_metrics 同源近似）。
+    // Normal 按 UA 惯例比 1.2。k290：Normal 臂由 1.164 改 1.2——unit-cycles 判例
+    // 双通道自洽（expected 走 margin 字段、actual 走 font-size/line-height 槽），
+    // 槽侧 k287 绝对化站＝1.2 基（76.8 锚），字段侧 1.164 使同元素两通道差 3%
+    //（186.24 vs 192）恒异侧；字段臂随判官锚定域收口同基。layout 实线盒
+    // （constant_normal_line_height 1.164）分叉保留：computed 字段值≠渲染
+    // 行盒属既有口径（槽侧早已 1.2）。
     let used_line_height_px = match &resolved.line_height {
         // k242：line-height 长度形同穿 container/sibling（font-size 特殊臂同型漏点
         // ——Calc 内 tree-counting 叶 0 折叠）。
@@ -1284,7 +1289,7 @@ pub fn resolve_computed_style_with_container(
             sibling,
         ),
         LineHeightValue::Number(n) => font_size_px * n,
-        LineHeightValue::Normal => font_size_px * 1.164,
+        LineHeightValue::Normal => font_size_px * 1.2,
     };
     let resolve_lh_field = |field: &mut LengthValue| {
         match field {
