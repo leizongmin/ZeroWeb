@@ -16525,10 +16525,17 @@
         // headless 无逐 line-box 布局 → 返**单元素 bounding rect** 数组（与 getBoundingClientRect 同源 _domRectFromId）；
         // inline 多行收缩为单 rect（无 per-line-box，documented）；handle-only detached 无 layout → []。
         if (prop === 'getClientRects') {
+          // k197d：返回类型语义化 DOMRectList（几何接口 spec 返回类型；跨单元工厂
+          // globalThis 取——part01 供给；数组消费面 .length/[i]/item()/Array.from/
+          // spread 全兼容，R2828 库兼容面见 DOMRectList @@iterator 注记）。
+          var _k197dList = function (arr) {
+            if (typeof globalThis.__zwMakeDOMRectList === 'function') return globalThis.__zwMakeDOMRectList(arr);
+            return arr;
+          };
           return function() {
             // 刀169：同 gBCR——门 per-call 重评（T79 memo 冻结面，见上注）。
             if (typeof _zwPvHiddenByState === 'function' && _zwPvHiddenByState(sel, handle)) {
-              return []; // 刀168：无盒语义
+              return _k197dList([]); // 刀168：无盒语义
             }
             var r = _domRectFromId(_zwRectIdent(sel, handle));
             if (!r) {
@@ -16547,11 +16554,11 @@
               // （gate 已返 []）；hide 后条目出册即失合成（k169 诊断钉 re-hidden）。
               // https://drafts.csswg.org/css-position-4/#top-layer
               try {
-                if (_zwTopLayer && _zwTopLayer[_elKey(sel, handle)]) return [_makeDomRect(0, 0, 0, 0)];
+                if (_zwTopLayer && _zwTopLayer[_elKey(sel, handle)]) return _k197dList([_makeDomRect(0, 0, 0, 0)]);
               } catch (_ePvR169) {}
-              return [];
+              return _k197dList([]);
             }
-            return [r];
+            return _k197dList([r]);
           };
         }
         // 布局几何属性：offsetWidth/offsetHeight/clientWidth/clientHeight/offsetTop/offsetLeft。

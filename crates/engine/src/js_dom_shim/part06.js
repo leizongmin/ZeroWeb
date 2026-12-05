@@ -18567,11 +18567,16 @@
       getClientRects: function () {
         // R34xx：文本选区几何——[start,end) 字形并成行 rect（与 canvas
         // getSelectionRects 行语义一致）；非注册文本 → []（既有）。
+        // k197d：返回类型语义化 DOMRectList（跨单元工厂 globalThis 取——part01 供给）。
+        var _k197dWrap = function (arr) {
+          if (typeof globalThis.__zwMakeDOMRectList === 'function') return globalThis.__zwMakeDOMRectList(arr);
+          return arr;
+        };
         if (typeof _zwRangeClientRects === 'function') {
           var r = _zwRangeClientRects(this);
-          if (r !== null) return r;
+          if (r !== null) return _k197dWrap(r);
         }
-        return [];
+        return _k197dWrap([]);
       }
     };
     // R183（js-dom M4）：offset 活性 getter 安装——覆盖字面量的 data 槽（configurable）。
@@ -20123,7 +20128,11 @@
       return new DOMRect(x63, row.y, 0, box.lineH);
     };
     globalThis.OpaqueRange.prototype.getClientRects = function () {
-      return _k63RangeRects(this);
+      // k197d：返回类型语义化 DOMRectList（跨单元工厂 globalThis 取——part01 供给；
+      // 语料 Array.from(range.getClientRects()) 消费面 array-like 兼容）。
+      var rects = _k63RangeRects(this);
+      if (typeof globalThis.__zwMakeDOMRectList === 'function') return globalThis.__zwMakeDOMRectList(rects);
+      return rects;
     };
     globalThis.OpaqueRange.prototype.getBoundingClientRect = function () {
       var rects = _k63RangeRects(this);

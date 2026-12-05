@@ -27557,7 +27557,11 @@
     } catch (_eK63g) {}
     return _makeDomRect(0, 0, 0, 0);
   }
-  function _zwMElGetClientRects() { return []; }
+  function _zwMElGetClientRects() {
+    // k197d：返回类型语义化 DOMRectList（跨单元工厂 globalThis 取——part01 供给）。
+    if (typeof globalThis.__zwMakeDOMRectList === 'function') return globalThis.__zwMakeDOMRectList([]);
+    return [];
+  }
   function _zwMElHasChildNodes() { return this.childNodes.length > 0; }
   function _zwMElContains(other) { return _zwNodeContains(this, other); }
   function _zwMElCompareDocumentPosition(other) { return _zwCompareDocumentPosition(this, other); }

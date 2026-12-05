@@ -11593,6 +11593,43 @@
   Object.defineProperty(DOMRect.prototype, 'constructor', { value: DOMRect, writable: true, configurable: true });
   globalThis.DOMRectReadOnly = globalThis.DOMRectReadOnly || DOMRectReadOnly;
   globalThis.DOMRect = globalThis.DOMRect || DOMRect;
+  // k197d：类串面（assert_class_string → Object.prototype.toString，WPT geometry 簇
+  // 「[object DOMRectReadOnly]」判官形——structured-serialization / DOMRectList 语料
+  // 即此断言；此前 DOMRect 簇无 toStringTag 致克隆类串恒 [object Object]）。
+  if (typeof Symbol === 'function' && Symbol.toStringTag) {
+    Object.defineProperty(DOMRectReadOnly.prototype, Symbol.toStringTag, { value: 'DOMRectReadOnly', configurable: true });
+    Object.defineProperty(DOMRect.prototype, Symbol.toStringTag, { value: 'DOMRect', configurable: true });
+  }
+  // DOMRectList（spec https://drafts.fxtf.org/geometry-1/#DOMRectList）——getClientRects
+  // 返回类型（k197d 语义化收编：此前各 getClientRects 位返裸 Array，语料 DOMRectList
+  // 「instanceof Array 恒假」/「item()」/「is exposed」四测红＋structured-serialization
+  // 「DOMRectList clone」须 DataCloneError 拒绝而裸 Array 可克隆全红）。
+  // array-like 形：own 索引属性（WebIDL legacy platform object indexed getter——
+  // writable/enumerable/configurable 全真）＋length＋item(i)（越界返 null）；**带
+  // @@iterator**（R2828 既有兼容面「[...getClientRects()] popper.js/tether spread 取
+  // 首元素」——spec 无 iterable、Chrome 同，此处为 ZW 库兼容面有意偏离，见
+  // js_dom_bridge_tests/part08.rs R2828 钉测；语料 DOMRectList「not [LegacyArrayClass]」
+  // 只断 instanceof Array 假，与 iterator 不冲突）。克隆拒绝面在 part02 克隆臂
+  // （toStringTag 'DOMRectList' → DataCloneError——k197d 同刀）。
+  function DOMRectList(items) {
+    var n = (items && items.length) ? items.length : 0;
+    for (var i = 0; i < n; i++) this[i] = items[i];
+    this.length = n;
+  }
+  DOMRectList.prototype.item = function (i) {
+    i = +i;
+    return (i >= 0 && i < this.length) ? this[i] : null;
+  };
+  if (typeof Symbol === 'function' && Symbol.iterator && Array.prototype.values) {
+    Object.defineProperty(DOMRectList.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
+  }
+  if (typeof Symbol === 'function' && Symbol.toStringTag) {
+    Object.defineProperty(DOMRectList.prototype, Symbol.toStringTag, { value: 'DOMRectList', configurable: true });
+  }
+  globalThis.DOMRectList = globalThis.DOMRectList || DOMRectList;
+  // 跨单元工厂（k197d getClientRects 收编位经 globalThis 取——裸名跨单元
+  // ReferenceError 教训；调用位全部运行期，全 chunk 拼接后恒在）。
+  globalThis.__zwMakeDOMRectList = function (items) { return new DOMRectList(items); };
   // 共享 rect 工厂：返 `new DOMRect(...)`（共享原型 → instanceof DOMRect / DOMRectReadOnly 成立）。
   function _makeDomRect(x, y, w, h) {
     return new DOMRect(x, y, w, h);

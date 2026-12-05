@@ -4621,7 +4621,11 @@
       parentNode: null,
       nodeValue: null,
       getBoundingClientRect: function () { return _makeDomRect(0, 0, 0, 0); },
-      getClientRects: function () { return []; },
+      // k197d：返回类型语义化 DOMRectList（跨单元工厂 globalThis 取——part01 供给）。
+      getClientRects: function () {
+        if (typeof globalThis.__zwMakeDOMRectList === 'function') return globalThis.__zwMakeDOMRectList([]);
+        return [];
+      },
       getAttribute: function (n) { n = String(n); for (var i = 0; i < el.attributes.length; i++) if (el.attributes[i].name === n) return el.attributes[i].value; return null; },
       // uievents-compat 尾簇 22（2026-10-06）：id 反射器（模板元素此前无 `.id`——
       // subframe portal 的事件 target 断言面：pointercapture_in_frame 内页
@@ -12698,6 +12702,11 @@
       get: function () { return this['_p' + (i + 1)]; }, enumerable: true
     });
   });
+  // k197d：类串面（assert_class_string → Object.prototype.toString——structured-
+  // serialization 克隆类串判官形；k196 落形时缺此标记，克隆臂类型识别同依赖）。
+  if (typeof Symbol === 'function' && Symbol.toStringTag) {
+    Object.defineProperty(DOMQuad.prototype, Symbol.toStringTag, { value: 'DOMQuad', configurable: true });
+  }
   DOMQuad.fromRect = function (o) {
     var r = _zwQuadDict(o);
     var x = (r.x == null) ? 0 : +r.x, y = (r.y == null) ? 0 : +r.y;
