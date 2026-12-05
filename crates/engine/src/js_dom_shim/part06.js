@@ -8709,6 +8709,33 @@
         } catch (_e185q) {}
         return _zwMakeCollection(_k185out, false);
       }
+      // k187（wptfyi-html）：`:checked`/`:indeterminate` 裸伪类查询特判——宿主静态
+      // 面（form_state.rs checkedness/indeterminate 快照态）不含运行时源：脏
+      // checkedness（`.checked=`）、脏 selectedness（OPTION `.selected=`）、
+      // `_indeterminate` flag（`.indeterminate=`，R2831）。直查漏动态写后的伪类态
+      //（indeterminate.html checkbox 案、checked.html option 陈旧态断言源）。超集
+      // 枚举全元素＋元素自身 matches 过滤（刀180/184/185 同款结构）：运行时源元素
+      // 落 part04 k187 臂（JS 语义），radio/progress 穿宿主静态权威面——纯属性文档
+      // 逐元素结果与直查恒等，文档序保持。复合/组合器形不特判落 host。
+      // https://html.spec.whatwg.org/multipage/semantics-selectors.html#selector-checked
+      // https://html.spec.whatwg.org/multipage/semantics-selectors.html#selector-indeterminate
+      if (q === ':checked' || q === ':indeterminate') {
+        var _k187out = [];
+        try {
+          var _k187sup = (typeof __zw_query_all === 'function')
+            ? String(__zw_query_all('*') || '') : '';
+          var _k187seen = {};
+          var _k187list = _k187sup.split('|').filter(Boolean);
+          for (var _k187i = 0; _k187i < _k187list.length; _k187i++) {
+            var _k187el = _zwQueryWrapIdentity(_k187list[_k187i]);
+            var _k187sk = (_k187el && (_k187el.__zwSelector || _k187el.__zwHandle)) || ('h' + _k187i);
+            if (_k187seen[_k187sk]) continue;
+            _k187seen[_k187sk] = 1;
+            try { if (_k187el && _k187el.matches(q)) _k187out.push(_k187el); } catch (_e187m) {}
+          }
+        } catch (_e187q) {}
+        return _zwMakeCollection(_k187out, false);
+      }
       // 刀121b：SIH stale 过滤分派门（document.querySelector 主命中点注记）。
       var all = (globalThis.__zwSihLocalView === true
         && typeof __zw_query_all_sih === 'function')

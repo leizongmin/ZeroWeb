@@ -6997,6 +6997,67 @@
             // §case-sensitivity-of-selectors——text/html 文档＋HTML 命名空间上下
             // 文；XML 文档/异 ns 零改动。46 表＋归一形见 part03 _zwK165SelAttrCi）。
             q = _zwK165SelAttrCi(q, proxy);
+            // k187（wptfyi-html）：裸伪类复合链自拆（`:checked:indeterminate` 形）——
+            // 此前复合串整体落 host 静态面，JS 运行时态（脏 checkedness/_indeterminate
+            // flag/焦点/脏值域）不可见（FIXME(运行时复合形) 主面）；各 piece 经
+            // proxy.matches 重入全臂链 AND。负伪类/函数形（:not(...)）、伪元素（::）
+            // 与带类型/属性 piece 的串正则不中，维持 host 既有语义。
+            if (/^(:[-\w]+)+$/.test(q) && /:[-\w]+:[-\w]+/.test(q)) {
+              var _k187ps = q.match(/:[-\w]+/g);
+              for (var _k187ci = 0; _k187ci < _k187ps.length; _k187ci++) {
+                if (!proxy.matches(_k187ps[_k187ci])) return false;
+              }
+              return true;
+            }
+            // k187：`:has(裸伪类)` 动态臂——后代枚举＋每后代重入 matches 评估 inner
+            //（复用全臂链含运行时态；k180 超集枚举同思路）。复合/组合器 inner 维持
+            // host 静态面零变化（dom query.rs :has 支持后代/直接子作用域）。
+            if (q.slice(0, 5) === ':has(' && q.slice(-1) === ')') {
+              var _k187inner = q.slice(5, -1);
+              if (/^:[-\w]+$/.test(_k187inner)) {
+                var _k187desc = null;
+                try { _k187desc = proxy.querySelectorAll('*'); } catch (_e187q) { _k187desc = null; }
+                if (_k187desc) {
+                  for (var _k187di = 0; _k187di < _k187desc.length; _k187di++) {
+                    var _k187hit = false;
+                    try { _k187hit = _k187desc[_k187di].matches(_k187inner) === true; } catch (_e187m) { _k187hit = false; }
+                    if (_k187hit) return true;
+                  }
+                }
+                return false;
+              }
+            }
+            // k187：`:checked` 运行时臂——经 proxy 属性读复用既有 checkedness/
+            // selectedness 全模型（INPUT：dirty checkedness `_checkedDirtyState`
+            // 优先→checked 属性回落，part05 checked setter／part03 getter R3902b；
+            // OPTION：selectedness dirty/clean 层＋s324 物化，R3000/R3908b）。
+            // 仅 checkbox/radio 态匹配（缺省 type=Text 不匹配，HTML §4.10.5.1）；
+            // 属性读异常落 host 静态面（handle 通道落链尾短路，现状不变）。
+            if (q === ':checked') {
+              var _k187tg = _zwTagFast(sel, handle);
+              try {
+                if (_k187tg === 'INPUT') {
+                  var _k187ty = String(proxy.type == null ? '' : proxy.type).toLowerCase();
+                  return (_k187ty === 'checkbox' || _k187ty === 'radio') && proxy.checked === true;
+                }
+                if (_k187tg === 'OPTION') return proxy.selected === true;
+              } catch (_e187ck) {}
+            }
+            // k187：`:indeterminate` 运行时臂——checkbox flag（`_indeterminate`，
+            // R2831 JS-only 双通道 map）＋switch 门（checkbox 且 switch 属性在场
+            // 恒 false——HTML switch 提案 dom-input-switch；IDL getter 不受门影响，
+            // 仅伪类面）。radio 组/progress 无 value 面维持 host 静态
+            //（form_state.rs is_indeterminate）。
+            if (q === ':indeterminate' && _zwTagFast(sel, handle) === 'INPUT') {
+              var _k187ity = String(proxy.type == null ? '' : proxy.type).toLowerCase();
+              if (_k187ity === 'checkbox') {
+                var _k187swHas = handle ? __zw_has_attr_handle(handle, 'switch')
+                  : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, 'switch') : __zw_has_attr(sel, 'switch'));
+                if (_k187swHas === '1') return false;
+                return _indeterminate[key] === true;
+              }
+              // radio/其他 type：不拦截——sel 透传 host，handle 落链尾短路（现状）。
+            }
             if (q === ':invalid' || q === ':valid') {
               var _pvTag = _zwTagFast(sel, handle);
               if (_pvTag === 'FIELDSET') {
