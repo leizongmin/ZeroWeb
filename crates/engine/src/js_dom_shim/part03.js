@@ -2774,7 +2774,17 @@
                 _r366comp = _zwParseCompoundSel(_r366sel2);
               }
             } catch (_e366ps) { _r366comp = null; }
-            if (!_r366comp) return _r366out;
+            if (!_r366comp) {
+              // 刀208（wptfyi-dom）：compound 解析不了的形态（伪类/组合器——regex
+              // 与 _zwParseCompoundSel 均拒）走本树全语法求值器（刀208 块：complex
+              // 链＋结构伪类＋unquoted 属性）。null＝文法不接，维持既有空集语义。
+              if (typeof globalThis._zwK208QueryAll === 'function') {
+                var _r366k208 = null;
+                try { _r366k208 = globalThis._zwK208QueryAll(this, _r366sel); } catch (_e366k8) { _r366k208 = null; }
+                if (_r366k208) return _r366k208;
+              }
+              return _r366out;
+            }
           }
           var _r366want = _r366comp && _r366comp.tag ? String(_r366comp.tag).toUpperCase() : '*';
           (function _r366walk(n) {
@@ -2831,6 +2841,255 @@
       }
     }
   } catch (_e366q) {}
+  // ── 刀208（wptfyi-dom）：M-world 本树选择器求值器 ──
+  // R366（上方）/queryBody（下方）对 `_zwParseCompoundSel` 拒形（空白组合器/伪类/
+  // unquoted 属性值）的既有落点分别是空集与 JSON 往返，二者对 test-009（UBE
+  // upper-boundary qSA 全语法域）判据全红：R366 伪类/组合器恒 []；doc 作用域
+  // JSON 往返经宿主 HTML 重解析，`<p>` 容纳规则（tree builder：p 内遇块级开标
+  // 即闭 p）把 JS 树的 div-in-p 重嵌为兄弟——命中集失真（first/last/only-child
+  // 错位、`p div` 恒空）且身份桥键（tag+id+outer）在重嵌边界祖先上失配（SPLIT
+  // wrapper）。本求值器在 **JS 本树**直接求值（零往返）：命中集＝JS 树真值，
+  // 产物＝真节点（identity 稳定）。文法保守（理解不了返 null＝调用方维持既有
+  // 路径零变化）：
+  //   complex  := compound ((' '|'>') compound)*        —— `+`/`~` 兄弟轴不接（挂账）
+  //   compound := tag? ('*' | '#id'? '.class'* '['attr']'* ':pseudo'*)   序任意
+  //   attr     := name ('=' unquoted | '=' 'quoted'|"quoted")?   —— 仅 = 精确
+  //   pseudo   := first-child | last-child | only-child | empty      —— 裸形无参
+  // 顶层逗号列表、函数形伪类、html/body/head tag 段（doc 作用域 _tree 是 body
+  // 内容树，容器元素不在树内——JSON 往返权威）均不接。scope 语义经 parentOf
+  // 表闭合：组合器上爬与兄弟伪类枚举都止于查询根（shadow root / body 内容树），
+  // 不越界（UBE 结构保持——shadow 内容只在各自 shadowRoot 子树内可达）。
+  // https://dom.spec.whatwg.org/#concept-scoped-root ；https://drafts.csswg.org/selectors/#complex
+  (function () {
+    // complex 拆段：[]/() 深度计内不拆；显式 `>` 覆盖空白后代；`+`/`~` 整体拒。
+    function _k208SplitComplex(text) {
+      var comps = [], combs = [], cur = '', depth = 0, quote = null;
+      var lastSeg = false, pending = null;
+      for (var i = 0; i < text.length; i++) {
+        var ch = text.charAt(i);
+        if (quote) { cur += ch; if (ch === quote) quote = null; continue; }
+        if (ch === '"' || ch === "'") { quote = ch; cur += ch; lastSeg = true; continue; }
+        if (ch === '[' || ch === '(') { depth++; cur += ch; lastSeg = true; continue; }
+        if (ch === ']' || ch === ')') { if (depth > 0) depth--; cur += ch; lastSeg = true; continue; }
+        if (depth === 0 && (ch === '+' || ch === '~')) return null;
+        if (depth === 0 && ch === '>') { pending = '>'; lastSeg = false; continue; }
+        if (depth === 0 && (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\f' || ch === '\r')) {
+          if (lastSeg && pending === null) pending = ' ';
+          continue;
+        }
+        if (pending !== null) {
+          if (cur === '') return null; // 组合器开头（空左段）
+          comps.push(cur); combs.push(pending);
+          cur = ''; pending = null;
+        }
+        cur += ch; lastSeg = true;
+      }
+      if (pending !== null) return null; // 以组合器结尾
+      if (cur === '' && !comps.length) return null;
+      if (cur !== '') comps.push(cur);
+      return { comps: comps, combs: combs };
+    }
+    // compound 解析：tag（段首唯一裸 token）/ `*` / #id / .class* / [attr]* / :pseudo*。
+    function _k208ParseCompound(text) {
+      var t = String(text || '');
+      if (!t) return null;
+      var c = { tag: null, id: null, classes: [], attrs: [], pseudos: [] };
+      var i = 0, n = t.length;
+      while (i < n) {
+        var ch = t.charAt(i);
+        if (ch === '*') {
+          if (c.tag) return null;
+          c.tag = '*'; i++; continue;
+        }
+        if (ch === '#') {
+          var j2 = i + 1, e2 = j2;
+          while (e2 < n && /[\w-]/.test(t.charAt(e2))) e2++;
+          if (e2 === j2 || c.id) return null;
+          c.id = t.substring(j2, e2); i = e2; continue;
+        }
+        if (ch === '.') {
+          var j3 = i + 1, e3 = j3;
+          while (e3 < n && /[\w-]/.test(t.charAt(e3))) e3++;
+          if (e3 === j3) return null;
+          c.classes.push(t.substring(j3, e3)); i = e3; continue;
+        }
+        if (ch === '[') {
+          var close = t.indexOf(']', i);
+          if (close < 0) return null;
+          var inner = t.substring(i + 1, close);
+          // 引号内空白保留（`[a="b c"]`）；外层 trim。
+          var m = inner.match(/^([\w-]+)\s*(?:=\s*(.*?)\s*)?$/);
+          if (!m) return null;
+          var val = m[2];
+          var op = null, value = null;
+          if (val !== undefined) {
+            op = '=';
+            val = String(val);
+            if ((val.charAt(0) === '"' && val.charAt(val.length - 1) === '"')
+                || (val.charAt(0) === "'" && val.charAt(val.length - 1) === "'")) {
+              if (val.length < 2) return null;
+              value = val.substring(1, val.length - 1);
+            } else {
+              // unquoted 值：CSS <ident-token> 无空白——含空白即拒（JSON 权威）。
+              if (/\s/.test(val)) return null;
+              value = val;
+            }
+          }
+          c.attrs.push({ name: m[1], op: op, value: value }); i = close + 1; continue;
+        }
+        if (ch === ':') {
+          var j4 = i + 1, e4 = j4;
+          while (e4 < n && /[\w-]/.test(t.charAt(e4))) e4++;
+          var pname = t.substring(j4, e4);
+          if (e4 < n && t.charAt(e4) === '(') return null; // 函数形伪类不接
+          if (pname !== 'first-child' && pname !== 'last-child'
+              && pname !== 'only-child' && pname !== 'empty') return null;
+          c.pseudos.push(pname); i = e4; continue;
+        }
+        if (/[A-Za-z]/.test(ch)) {
+          if (i !== 0) return null; // 裸 token 只许段首（第二裸 token 非法）
+          var j1 = i;
+          while (j1 < n && /[\w-]/.test(t.charAt(j1))) j1++;
+          c.tag = t.substring(i, j1).toLowerCase(); i = j1; continue;
+        }
+        return null;
+      }
+      // `*` 只许单独（universal + 其他成分不接——JSON 权威）。
+      if (c.tag === '*' && (c.id || c.classes.length || c.attrs.length || c.pseudos.length)) return null;
+      return c;
+    }
+    function _k208Parse(s) {
+      var text = String(s == null ? '' : s);
+      if (!text || text.indexOf(',') >= 0) return null; // 空/顶层逗号列表不接
+      var split = _k208SplitComplex(text);
+      if (!split) return null;
+      var out = [];
+      for (var c = 0; c < split.comps.length; c++) {
+        var comp = _k208ParseCompound(split.comps[c]);
+        if (!comp) return null;
+        // 容器 tag 段不接（doc 作用域树是 body 内容——容器元素不在树内）。
+        if (comp.tag === 'html' || comp.tag === 'body' || comp.tag === 'head') return null;
+        out.push(comp);
+      }
+      return { comps: out, combs: split.combs };
+    }
+    // compound 匹配：tag（大小写折叠）/id/class（ASCII 空白分词）/attr 精确/结构伪类。
+    // 兄弟伪类与 `empty` 的子枚举直接读 proxy childNodes；兄弟上下文取 parentOf
+    // 表（作用域闭包——根下首子也判 first-child；M-world 树顶节点 parentNode
+    // 在闭包外未必回指 body，不可靠）。
+    function _k208Compound(el, c, parentOf) {
+      if (c.tag && c.tag !== '*') {
+        var tn = '';
+        try { tn = String(el.tagName || el.nodeName || '').toLowerCase(); } catch (_e208t) { return false; }
+        if (tn !== c.tag) return false;
+      }
+      if (c.id) {
+        var eid = '';
+        try { eid = el.id != null ? String(el.id) : ''; } catch (_e208i) { return false; }
+        if (eid !== c.id) return false;
+      }
+      if (c.classes.length) {
+        var cls = '';
+        try { cls = el.getAttribute ? String(el.getAttribute('class') || '') : ''; } catch (_e208c) { return false; }
+        var parts = cls.split(/[ \t\n\f\r]+/);
+        for (var ci = 0; ci < c.classes.length; ci++) {
+          if (parts.indexOf(c.classes[ci]) < 0) return false;
+        }
+      }
+      for (var ai = 0; ai < c.attrs.length; ai++) {
+        var at = c.attrs[ai];
+        var av = null;
+        try { av = el.getAttribute ? el.getAttribute(at.name) : null; } catch (_e208a) { av = null; }
+        if (av == null) return false;
+        if (at.op === '=' && String(av) !== at.value) return false;
+      }
+      for (var pi = 0; pi < c.pseudos.length; pi++) {
+        var pn = c.pseudos[pi];
+        var p = parentOf.get(el) || null;
+        if (pn === 'empty') {
+          // spec :empty——无 element 子且无非空文本子（注释/PI 不计；空白文本
+          // 按非空处理——与宿主 dom crate「无任何子」近似口径）。
+          var kids = null;
+          try { kids = el.childNodes; } catch (_e208e) {}
+          if (kids && typeof kids.length === 'number') {
+            for (var kc = 0; kc < kids.length; kc++) {
+              var kn = kids[kc];
+              if (!kn) continue;
+              if (kn.nodeType === 1) return false;
+              if (kn.nodeType === 3 && String(kn.data != null ? kn.data : (kn.nodeValue || '')).length > 0) return false;
+            }
+          }
+          continue;
+        }
+        if (!p) return false;
+        var pk = null;
+        try { pk = p.childNodes; } catch (_e208p) {}
+        if (!pk || typeof pk.length !== 'number') return false;
+        var firstEl = null, lastEl = null;
+        for (var si = 0; si < pk.length; si++) {
+          var sn = pk[si];
+          if (!sn || sn.nodeType !== 1) continue;
+          if (!firstEl) firstEl = sn;
+          lastEl = sn;
+        }
+        if (pn === 'first-child' && firstEl !== el) return false;
+        if (pn === 'last-child' && lastEl !== el) return false;
+        if (pn === 'only-child' && !(firstEl === el && lastEl === el)) return false;
+      }
+      return true;
+    }
+    // 右→左链验证：`parentOf` 闭合上爬（根不在表内即止——scope 精确），
+    // descendant 段含回溯；guard 防病态链深。
+    function _k208Up(el, comps, combs, idx, parentOf, guard) {
+      if (idx < 0) return true;
+      if (guard > 64) return false;
+      var p = parentOf.get(el);
+      if (!p || !parentOf.has(p)) return false; // 根边界
+      if (combs[idx] === '>') {
+        if (!_k208Compound(p, comps[idx], parentOf)) return false;
+        return _k208Up(p, comps, combs, idx - 1, parentOf, guard + 1);
+      }
+      var cur = p;
+      while (cur && parentOf.has(cur)) {
+        if (_k208Compound(cur, comps[idx], parentOf)
+            && _k208Up(cur, comps, combs, idx - 1, parentOf, guard + 1)) return true;
+        var nxt = parentOf.get(cur);
+        cur = (nxt && parentOf.has(nxt)) ? nxt : null;
+      }
+      return false;
+    }
+    // 入口：rootLike = { childNodes }（shadow root / body 内容树视口）。返真节点
+    // 数组（树序）；null＝文法不接（调用方维持既有路径零变化）。
+    globalThis._zwK208QueryAll = function (rootLike, sel) {
+      var parsed = _k208Parse(sel);
+      if (!parsed) return null;
+      var elems = [];
+      var parentOf = new Map();
+      (function dfs(node, depth) {
+        if (!node || depth > 64) return;
+        var kids = null;
+        try { kids = node.childNodes; } catch (_e208d) { return; }
+        if (!kids || typeof kids.length !== 'number') return;
+        for (var i = 0; i < kids.length; i++) {
+          var k = kids[i];
+          if (!k || k.nodeType !== 1) continue;
+          if (parentOf.has(k)) continue;
+          parentOf.set(k, node);
+          elems.push(k);
+          // template content 不在查询树内（R366/WC-M3 同口径）。
+          if (String(k.nodeName || '').toLowerCase() !== 'template') dfs(k, depth + 1);
+        }
+      })(rootLike, 0);
+      var out = [];
+      for (var e = 0; e < elems.length; e++) {
+        if (_k208Compound(elems[e], parsed.comps[parsed.comps.length - 1], parentOf)
+            && _k208Up(elems[e], parsed.comps, parsed.combs, parsed.comps.length - 2, parentOf, 0)) {
+          out.push(elems[e]);
+        }
+      }
+      return out;
+    };
+  })();
   // R197（js-dom M4）：`new DocumentFragment()` 实例化——spec `dom-documentfragment-
   // documentfragment` 步骤：node document 设为 current global 的 Document。旧空函数
   // 返裸 `{}`（WPT DocumentFragment-constructor：ownerDocument undefined + 无
@@ -34185,6 +34444,26 @@ return e;
       // `_zwMQueryAll` 复用）。含空白/组合器/伪类形态整体拒绝走 JSON（R170
       // 教训——token 抽取吞空白把 `#descendant div` 误判同 compound）。
       var comp165 = _zwParseCompoundSel(s164);
+      // 刀208（wptfyi-dom）：_zwParseCompoundSel 拒形（空白组合器/伪类/unquoted
+      // 属性——JSON 往返经宿主重解析，`<p>` 容纳规则把 JS 树的 div-in-p 重嵌为
+      // 兄弟：命中集与身份桥双失真，probe D1-D6 实证）改 **本树求值**——理解域
+      // 内零往返（命中集＝JS 树真值，产物真节点）。空数组＝文法理解且 0 命中
+      // （合法结果，不再落 JSON——旧「零命中回落」语义仅属 comp165 已理解域）；
+      // null＝文法不接 → 既有 JSON 路径零变化。
+      if (!comp165 && typeof globalThis._zwK208QueryAll === 'function') {
+        var _k208root = null;
+        try { ensureTree(); _k208root = _tree; } catch (_eK208r) { _k208root = null; }
+        if (_k208root && _k208root.childNodes && _k208root.childNodes.length) {
+          var _k208hits = null;
+          try {
+            _k208hits = globalThis._zwK208QueryAll({ childNodes: _k208root.childNodes }, s164);
+          } catch (_eK208q) { _k208hits = null; }
+          if (_k208hits) {
+            if (!all) return _k208hits.length ? [_k208hits[0]] : [];
+            return _k208hits;
+          }
+        }
+      }
       // html/body 例外：_tree 源是 body 内容（无 html/body 容器——它们只存在于
       // detHtml 的 R159 属性保真包装层），须走 JSON 往返命中包装容器。
       var compTag = comp165 && comp165.tag ? String(comp165.tag).toLowerCase() : '';
