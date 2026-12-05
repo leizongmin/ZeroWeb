@@ -505,6 +505,16 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     #[cfg_attr(feature = "serde", serde(default))]
     pub pct_base_inline_is_height: bool,
 
+    /// ZW R5468（chrome vrl 块流塌穿模型，css-writing-modes-3 §7.1 转置语义）：
+    /// 本容器（书写模式竖排、taffy 交换帧）的块轴 margin 不与子代折叠——首子
+    /// start-margin 与末子 end-margin 均留在容器 extent 内（chrome oracle：
+    /// vrl shrink 容器 extent=Σ 子 margin-box、容器链零位移），容器向父链输出
+    /// 的 top/bottom margin 集仅含自身声明值（阻断转置塌穿集经未换轴的 htb
+    /// 祖先链泄成物理位移）。由 engine converter 按自身 writing-mode 置位；
+    /// 仅 block compute 消费（flexbox/grid 未接）。
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub block_margins_stay_inside: bool,
+
     // Spacing Properties
     /// How large should the margin be on each side?
     #[cfg_attr(feature = "serde", serde(default = "style_helpers::zero"))]
@@ -618,6 +628,7 @@ impl<S: CheapCloneStr> Style<S> {
         item_margins_end_isolated: false,
         item_is_inline_level: false,
         pct_base_inline_is_height: false,
+        block_margins_stay_inside: false,
         box_sizing: BoxSizing::BorderBox,
         direction: Direction::Ltr,
         overflow: Point { x: Overflow::Visible, y: Overflow::Visible },
@@ -852,6 +863,12 @@ impl<S: CheapCloneStr> BlockContainerStyle for Style<S> {
     fn pct_base_inline_is_height(&self) -> bool {
         self.pct_base_inline_is_height
     }
+
+    /// ZW R5468：vm 容器块轴 margin 不与子代折叠（见 [`Style::block_margins_stay_inside`]）。
+    #[inline(always)]
+    fn block_margins_stay_inside(&self) -> bool {
+        self.block_margins_stay_inside
+    }
 }
 
 #[cfg(feature = "block_layout")]
@@ -869,6 +886,11 @@ impl<T: BlockContainerStyle> BlockContainerStyle for &'_ T {
     #[inline(always)]
     fn pct_base_inline_is_height(&self) -> bool {
         (*self).pct_base_inline_is_height()
+    }
+
+    #[inline(always)]
+    fn block_margins_stay_inside(&self) -> bool {
+        (*self).block_margins_stay_inside()
     }
 }
 
@@ -1333,6 +1355,9 @@ mod tests {
             min_size: Size::auto(),
             max_size: Size::auto(),
             aspect_ratio: Default::default(),
+            // ZW R4465/R5468 隔离旗标（struct 字段清单守护测试须随新字段同步）。
+            pct_base_inline_is_height: false,
+            block_margins_stay_inside: false,
             #[cfg(feature = "grid")]
             grid_template_rows: Default::default(),
             #[cfg(feature = "grid")]

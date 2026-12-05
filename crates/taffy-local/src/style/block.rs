@@ -23,6 +23,15 @@ pub trait BlockContainerStyle: CoreStyle {
     fn pct_base_inline_is_height(&self) -> bool {
         false
     }
+
+    /// ZW R5468：本容器为竖排书写模式交换帧——块轴 margin 不与子代折叠
+    ///（首子 start-margin 与末子 end-margin 留容器 extent 内、容器输出 margin
+    /// 集仅含自身值；chrome vrl 块流模型）。默认 false（htb 照常 CSS2 §8.3.1
+    /// 父子塌穿）。engine converter 按自身 writing-mode 置位。
+    #[inline(always)]
+    fn block_margins_stay_inside(&self) -> bool {
+        false
+    }
 }
 
 /// The set of styles required for a Block layout item (child of a Block container)

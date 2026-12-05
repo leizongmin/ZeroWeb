@@ -491,6 +491,9 @@ fn compute_inner(
 
     let text_align = style.text_align();
     let align_content = style.align_content();
+    // R5468：竖排容器块轴 margin 不与子代折叠旗标（converter 按「自身 writing-mode
+    // 竖排」置位；取值须在 drop(style) 前）。
+    let vm_block_margins_stay_inside = style.block_margins_stay_inside();
     drop(style);
 
     // 1. Generate items
@@ -519,6 +522,21 @@ fn compute_inner(
         if all_inflow_inline && any_vert_margin {
             own_margins_collapse_with_children = Line::FALSE;
         }
+    }
+
+    // R5468（chrome vrl 块流塌穿模型）：竖排书写模式容器（taffy 交换帧）的块轴
+    // margin 不与子代折叠——首子 start-margin / 末子 end-margin 留容器 extent 内
+    //（y_margin_offset / bottom_y_margin_offset 既有 else 分支），容器输出
+    // top/bottom margin 集仅含自身声明值。chrome oracle（2026-12-05 pmprobe2/4，
+    // chrome 157 --headless=new 800×600）：vrl shrink 容器 extent=Σ 子 margin-box
+    //（two-kid ml:40 → outer 120 = 50+30+40、k[70..120] k2[40..70]）、body 链零
+    // 位移；旧径首子块轴 margin 经转置塌穿集泄入未换轴 htb 祖先链成物理位移
+    //（mlpx：body/outer mt=40 幻影，chrome y=0）。兄弟间 gap 塌穿不受影响
+    //（active_collapsible_margin_set 机制原样）。
+    // kill-switch `ZW_VM_MARGIN_INSIDE=0` 回退（converter 不置位即精确旧径，
+    // 此处无独立开关——旗标缺省 false 时本分支 no-op）。
+    if vm_block_margins_stay_inside {
+        own_margins_collapse_with_children = Line::FALSE;
     }
 
     // 2. Compute container width

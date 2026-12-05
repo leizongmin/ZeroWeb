@@ -3151,6 +3151,14 @@ pub(crate) fn vm_pct_inline_base_enabled() -> bool {
     *ENABLED.get_or_init(|| std::env::var("ZW_VM_PCT_INLINE_BASE").as_deref() != Ok("0"))
 }
 
+/// R5468 件 A kill-switch：竖排容器块轴 margin 不与子代折叠（taffy flag
+/// `block_margins_stay_inside` 置位）；`ZW_VM_MARGIN_INSIDE=0` 回退（flag 不置
+/// 位即精确旧径）。OnceLock 纪律同 R5346（env::var 不入 per-node 热路径）。
+fn vm_margin_inside_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("ZW_VM_MARGIN_INSIDE").as_deref() != Ok("0"))
+}
+
 /// select listbox 形态判定（HTML 渲染规范 §the-select-element-2）：listbox =
 /// `multiple` 属性在场，或 `size` 属性解析值 > 1；`size` 缺席或非 "valid
 /// non-negative integer"（trim 后全 ASCII 数字）按默认 1 计。driving: WPT
@@ -3755,6 +3763,27 @@ fn build_subtree(
                 .get(&p)
                 .is_some_and(|ps| ps.writing_mode.is_vertical_block_flow())
         });
+    }
+
+    // R5468 件 A（chrome vrl 块流塌穿模型）：自身书写模式为竖排的块容器，其块轴
+    // margin 不与子代折叠——首子 start-margin 与末子 end-margin 留容器 extent 内、
+    // 容器向父链输出的塌穿集仅含自身声明值（旧径首子块轴 margin 经转置塌穿泄入
+    // 未换轴 htb 祖先链成物理位移：mlpx 探针 body/outer mt=40 幻影，chrome 零位
+    // 移）。
+    // R5468 精化（chrome fcv-007 定谳 probe-fcv-min4~8）：塌穿只在**同书写模式
+    // 链**内传播——混合链（自身竖排 ∧ 父链 htb）置位（留内防泄漏）；同竖排链
+    //（自身 ∧ 父链竖排）＝转置帧内自洽，taffy 默认 CSS2 机械原样（chrome r 探针
+    // mid border=max(own,空子)＝16 并入、t 探针内容首子同并入、s 探针末子
+    // end-margin max 并入 outer 278；若同链也 blanket 则 mid 停 8 反证）。混合
+    // 链边界即泄漏通道（n 探针：容器 0、空子留内 16），根元素父＝视口 htb 置位。
+    // 杀臂 `ZW_VM_MARGIN_INSIDE=0` 回退。
+    if vm_margin_inside_enabled() {
+        let parent_vertical = doc.parent_node(dom_id).is_some_and(|p| {
+            styles
+                .get(&p)
+                .is_some_and(|ps| ps.writing_mode.is_vertical_block_flow())
+        });
+        taffy_style.block_margins_stay_inside = computed.writing_mode.is_vertical_block_flow() && !parent_vertical;
     }
 
     // CSS2 §17.4 margin applies-to：table-row 的块级子按**匿名 table-cell** 入表
@@ -4679,6 +4708,10 @@ fn build_subtree(
             }
         }
         crate::converter::apply_vertical_writing_mode(&mut taffy_style);
+        // R5468 探针定谳（2026-12-05 pmprobe4 A/B）：此处**不**做 rl 向 margin 槽位
+        // 再镜像——通用交换的槽位与 un-transpose 位置通道自洽（五探针 px/% ml/mr/
+        // 多列全 chrome 精确），rl 向镜像反而把 kid x 全翻（mlpx 40→0）。病灶仅在
+        // 塌穿通道（件 A：容器块轴 margin 不与子代折叠）。
     }
 
     // 记录此元素的 writing mode，用于子元素轴交换判断
