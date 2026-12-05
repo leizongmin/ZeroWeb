@@ -7261,6 +7261,11 @@
   // s168：shadow 槽活动记账——非空下发后置位；后续重算空集时清空下发一次（宿主
   // 连 shadow root 一起移除的残留防），从未活跃的纯 light 页面零回调。
   var _zwShadowWireActive = false;
+  // 刀205（wptfyi-dom）：shadowrootadoptedstylesheets 声明式作用域表——hostSel →
+  // 已解析 sheet 文本（part05 hydrate 解析臂写入；`\u0001` 记录由 _zwSsRecomputeExt
+  // 统一下发，本表是该 wire 的 SRAS 记录源，避免 hydrate 直推覆写 link 记录）。
+  // https://github.com/whatwg/html/pull/12339
+  var _zwSrasScopeRecords = {};
   // s158 重算：按 live stylesheet link 集（文档序 query）拼 overlay 表文本下发。身份
   // 键与 helper 同构（_elKey——handle 优先 '@' 前缀，经 R100 反查补 handle 形）。
   globalThis._zwSsRecomputeExt = function () {
@@ -7450,6 +7455,14 @@
         _rcOut += _rcSText + ';\n';
       }
       if (typeof __zw_set_shadow_css_entries === 'function') {
+        // 刀205（wptfyi-dom）：shadowrootadoptedstylesheets 作用域记录并序（link 记录
+        // 后追加；hostSel\u0000\u0000text 三段形——engine collect_shadow_scoped_sheets
+        // 按宿主锚定 per-root 级联，sheet 元素 sel 段恒空）。
+        for (var _rcSrasHost in _zwSrasScopeRecords) {
+          if (!Object.prototype.hasOwnProperty.call(_zwSrasScopeRecords, _rcSrasHost)) continue;
+          _rcShadowRecords.push(_rcSrasHost + '\u0000\u0000'
+            + String(_zwSrasScopeRecords[_rcSrasHost]).replace(/\u0000/g, '�'));
+        }
         if (_rcShadowRecords.length > 0) {
           try { __zw_set_shadow_css_entries(_rcShadowRecords.join('\u0001')); } catch (_eRcSw) {}
           _zwShadowWireActive = true;
@@ -11873,6 +11886,22 @@
         },
         set: function (v) {
           try { this.setAttribute('shadowrootslotassignment', String(v)); } catch (_e5432sa) {}
+        },
+      });
+      // 刀205（wptfyi-dom）：shadowRootAdoptedStyleSheets 反射 DOMString（whatwg/html
+      // PR#12339——shadowrootadoptedstylesheets 属性）。getter 缺席返 ''（present-and-empty
+      // 同值）；setter 标准反射 write-through（String(v) 原样落属性——'' 落
+      // present-and-empty、空白值不归一，IDL reflection 面；与 shadowRootMode 的
+      // limited setter「非法移除」不同形）。
+      // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
+      _r5432Define('shadowRootAdoptedStyleSheets', {
+        configurable: true, enumerable: true,
+        get: function () {
+          var v = _r5432AttrGet.call(this, 'shadowrootadoptedstylesheets');
+          return v == null ? '' : String(v);
+        },
+        set: function (v) {
+          try { this.setAttribute('shadowrootadoptedstylesheets', String(v)); } catch (_e5432as) {}
         },
       });
     }

@@ -381,6 +381,13 @@ pub struct ShadowRootData {
     /// 无属性 DSR 无显式槽，live 解析节点文档默认）。命令式 attachShadow 的
     /// {customElementRegistry} 选项不走本位（shim JS 槽直记）。
     pub custom_element_registry: bool,
+    /// 刀205（wptfyi-dom）：`shadowrootadoptedstylesheets` 属性值原样捕获
+    ///（whatwg/html#12339：模板属性声明 DSR 初始 adoptedStyleSheets——说明符
+    /// 空白分隔列表经 import map 解析装表）。None＝属性缺席（序列化不回写）；
+    /// Some(v) 含 present-and-empty 空串形（序列化回写原值，shim hydrate 解析）。
+    /// 命令式 attachShadow 无本属性对影（spec 仅声明式）。
+    /// https://github.com/whatwg/html/pull/12339
+    pub adopted_stylesheets: Option<String>,
 }
 
 impl ShadowRootData {
@@ -396,6 +403,7 @@ impl ShadowRootData {
             serializable: false,
             reference_target: None,
             custom_element_registry: false,
+            adopted_stylesheets: None,
         }
     }
 }

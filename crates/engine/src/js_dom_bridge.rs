@@ -4639,7 +4639,7 @@ pub fn declarative_shadow_deep_json_doc(doc: &Document, elem_sel: &str) -> Strin
     let Some(root) = doc.shadow_root(host) else {
         return String::new();
     };
-    let (mode, sa, df, cl, srl, rt, cer) = match doc.get(root).map(|n| &n.kind) {
+    let (mode, sa, df, cl, srl, rt, cer, asas) = match doc.get(root).map(|n| &n.kind) {
         Some(NodeKind::ShadowRoot(d)) => (
             match d.mode {
                 zero_dom::ShadowRootMode::Open => "open",
@@ -4654,6 +4654,7 @@ pub fn declarative_shadow_deep_json_doc(doc: &Document, elem_sel: &str) -> Strin
             d.serializable,
             d.reference_target.as_deref(),
             d.custom_element_registry,
+            d.adopted_stylesheets.as_deref(),
         ),
         _ => return String::new(),
     };
@@ -4672,14 +4673,21 @@ pub fn declarative_shadow_deep_json_doc(doc: &Document, elem_sel: &str) -> Strin
     // k201：`sa` 键＝slotAssignment 枚举（模型物化已捕获 shadowrootslotassignment，
     // shadow.rs；shim hydrate 填 _shadowHandleMeta[].slotAssignment——ShadowRoot
     // IDL 读面与 re-attach 语义消费）。
+    // 刀205（wptfyi-dom）：`asas` 键＝shadowrootadoptedstylesheets 属性**原值**
+    //（缺席 null；present-and-empty 空串保留——shim hydrate 侧 import map 解析装
+    // adoptedStyleSheets；工厂域 `shadow_root_entry_json`（sr 条目）暂不带本键，
+    // 两臂不对称挂账）。
+    // https://github.com/whatwg/html/pull/12339
     let rt_json = rt.map(json_str).unwrap_or_else(|| "null".to_string());
+    let asas_json = asas.map(json_str).unwrap_or_else(|| "null".to_string());
     format!(
-        "{{\"mode\":\"{mode}\",\"d\":{},\"c\":{},\"s\":{},\"r\":{},\"rt\":{},\"sa\":\"{sa}\",\"nodes\":[{}]}}",
+        "{{\"mode\":\"{mode}\",\"d\":{},\"c\":{},\"s\":{},\"r\":{},\"rt\":{},\"sa\":\"{sa}\",\"asas\":{},\"nodes\":[{}]}}",
         df,
         cl,
         srl,
         cer,
         rt_json,
+        asas_json,
         entries.join(",")
     )
 }

@@ -5411,6 +5411,13 @@
   // 快照换代 sandbox 重建即清，无跨代滞留）。
   var _zwDocAdoptedSheets = [];
   var _zwShadowAdoptedByKey = {};
+  // 刀205（wptfyi-dom）：shadowrootadoptedstylesheets 解析装表缓存——resolved URL →
+  // constructable sheet／表文本（scope wire 复用同文本，缓存命中臂免二次解析）。
+  // 同文档同说明符解析出**同一 sheet 实例**（clonenode 面「import-map specifiers
+  // resolve to one shared module sheet」身份判据）。快照换代 sandbox 重建即清
+  //（同 adopted 记账域）。
+  var _zwSrasSheetByUrl = {};
+  var _zwSrasTextByUrl = {};
   // setter 校验（spec：任一元素非 constructable CSSStyleSheet → TypeError）。接受数组
   //（含 length 的 array-like 回落 to-array——spec IDL sequence<FrozenArray> 转换宽容近似）。
   function _zwAdoptedValidate(v) {

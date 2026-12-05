@@ -17622,6 +17622,12 @@
             // setter——缺派发时赋值落 expando 遮蔽原型 setter，getAttribute 恒 null，
             // declarative-shadow-dom-slot-assignment reflection setter 案根因）。
             || p === 'shadowRootSlotAssignment'
+            // 刀205（wptfyi-dom）：shadowRootAdoptedStyleSheets 同派发（R5432 DOMString
+            // 反射 setter——缺派发时赋值落 expando 遮蔽原型 setter，getAttribute 恒
+            // null／getter 回读 expando 旧值，shadowrootadoptedstylesheets-idl-reflection
+            // 两案根因——probe3 实证 attrAfter=null + ownAfter=own-now）。
+            // https://github.com/whatwg/html/pull/12339
+            || p === 'shadowRootAdoptedStyleSheets'
             // DC-2 RT 首切片：ShadowRoot.referenceTarget 同派发（R98 仅 CE 门控，
             // 不派发时赋值落 expando 遮蔽原型 setter——String() 化/null 清除全失，
             // WPT reference-target-basics「ShadowRootInit referenceTarget String 化」

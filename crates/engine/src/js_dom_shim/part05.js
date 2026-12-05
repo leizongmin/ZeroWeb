@@ -9015,6 +9015,55 @@
     if (_dsInfo.r) {
       try { _wrapHandle(rootHandle)._zwCERegistry = _ZW_CE_DECL_NULL_REG; } catch (_eDscer3) {}
     }
+    // 刀205（wptfyi-dom）：shadowrootadoptedstylesheets 声明式解析（`asas` 键＝模板
+    // 属性**原值**，缺省 null）。whitespace 切说明符，逐个经 `__zw_importmap_resolve`
+    //（import map 全算法宿主回调；miss 返空＝静默跳过——invalid specifier 面）；
+    // data:text/css 载荷 percent-decode 后 new CSSStyleSheet + replaceSync 装表，
+    // resolved URL 缓存共享实例（同文档同说明符同一 sheet 对象）。列表落
+    // _zwShadowAdoptedByKey（adoptedStyleSheets getter 读形——length/实例判据），
+    // 表文本落 _zwSrasScopeRecords 经 _zwSsRecomputeExt 走 shadow 作用域 wire
+    //（CSS Scoping per-root 级联——文档 adopted 槽不分树，declarative 面不走文档
+    // 槽直推）。**不调 _zwAdoptedPush()**：装表只为读面，级联走 scope 表，避免
+    // sheet 文本混入文档级 adopted 槽波及 light DOM。
+    // FIXME(spec-deep)：非 data: URL 需 fetch 异步装表（ResolveAdoptedStyleSheets，
+    // whatwg/html#12339），现语料仅 data: 形——非 data: 说明符静默跳过。
+    // https://github.com/whatwg/html/pull/12339
+    if (_dsInfo.asas != null && typeof __zw_importmap_resolve === 'function') {
+      var _srasSpecs = String(_dsInfo.asas).split(/[\t\n\x0C\r ]+/);
+      var _srasSheets = [];
+      var _srasTexts = [];
+      for (var _srasI = 0; _srasI < _srasSpecs.length; _srasI++) {
+        var _srasSpec = _srasSpecs[_srasI];
+        if (!_srasSpec) continue;
+        var _srasUrl = '';
+        try {
+          _srasUrl = String(__zw_importmap_resolve(_srasSpec,
+            String(globalThis.location && globalThis.location.href || 'about:blank')) || '');
+        } catch (_eSrasR) { _srasUrl = ''; }
+        if (!_srasUrl) continue;
+        var _srasSheet = _zwSrasSheetByUrl[_srasUrl];
+        if (!_srasSheet) {
+          if (_srasUrl.slice(0, 14) !== 'data:text/css,') continue;
+          var _srasCss = _srasUrl.slice(14);
+          try { _srasCss = decodeURIComponent(_srasCss); } catch (_eSrasD) {}
+          try {
+            _srasSheet = new globalThis.CSSStyleSheet();
+            _srasSheet.replaceSync(_srasCss);
+          } catch (_eSrasS) { continue; }
+          _zwSrasSheetByUrl[_srasUrl] = _srasSheet;
+          _zwSrasTextByUrl[_srasUrl] = _srasCss;
+        }
+        _srasSheets.push(_srasSheet);
+        _srasTexts.push(String(_zwSrasTextByUrl[_srasUrl] || ''));
+      }
+      if (_srasSheets.length) {
+        _zwShadowAdoptedByKey[rootHandle] = _srasSheets;
+        if (sel && typeof _zwSsRecomputeExt === 'function') {
+          _zwSrasScopeRecords[String(sel)] = _srasTexts.join('\n');
+          try { _zwSsRecomputeExt(); } catch (_eSrasP) {}
+        }
+      }
+    }
     return true;
   }
 
