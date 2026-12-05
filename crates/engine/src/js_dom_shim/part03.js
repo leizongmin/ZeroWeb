@@ -30046,6 +30046,19 @@
       var v = node.getAttribute('style');
       return v == null ? '' : String(v);
     };
+    // 刀k198：plain 节点臂 cssText 读规范形——与 handle 臂 _k198CssTextRead 同一对
+    // 管线（_parseDeclarations 丢无效段＋_zwSerializeDecls 逐声明尾分号）＝CSSOM
+    // §serialize a CSS declaration block。raw 回显＝T52 mini-impl 旧边界（解析原文
+    // 透传）——k198 收口为规范形：domparsing style_attribute_html 判官形
+    //（'color: red' 应 'color: red;'、'color:: invalid' 应 ''）。
+    // https://www.w3.org/TR/cssom-1/#serialize-a-css-declaration-block
+    var _k198PlainCssText = function () {
+      try {
+        return _zwSerializeDecls(_parseDeclarations(readRaw()));
+      } catch (_e198pc) {
+        return readRaw();
+      }
+    };
     var readDeclValue = function (name) {
       var raw = readRaw();
       if (!raw) return null;
@@ -30065,6 +30078,15 @@
         var dname = decl.slice(0, colon).trim();
         if (custom ? dname === want : dname.toLowerCase() === want.toLowerCase()) {
           var val = decl.slice(colon + 1).trim();
+          // 刀k198：读面无效声明弃（同 _parseDeclarations T47 DF-3 门——CSS Style
+          // Attributes §2 解析丢弃非法声明）——'color:: invalid' 在 color 上下文值
+          // 校验失败 → 视同缺席（Blink 活体：cssText='' 且 getPropertyValue('color')
+          // =''；zz-k198-parse i=0 实证 cssText 已弃而本读面残留 ': invalid'）。
+          // 声明自身 `--` 前缀值字面 token 流不校验（DF-5）；合法值归一不改读面
+          // 原文回显（R3213 口径不变）。
+          // https://drafts.csswg.org/css-style-attr/#parsing
+          var dCustom = dname.charAt(0) === '-' && dname.charAt(1) === '-';
+          if (val && !dCustom && _zwNormalizeDeclValue(val, _styleDeclName(dname)) === null) continue;
           if (val) found = val; // 末次非空匹配覆盖（R3213）
         }
       }
@@ -30161,21 +30183,24 @@
               var gDrop = {};
               for (var gi = 0; gi < gDecls.length; gi++) gDrop[gDecls[gi][0]] = true;
               gDrop[want.toLowerCase()] = true;
+              // 刀k198：逐段尾分号 join(' ')（CSSOM §serialize a CSS declaration——
+              // 与 handle 臂 bridge merge 同形），旧 join('; ') 无尾分号形回显
+              // domparsing style_attribute_html face 4 判官形。
               var gParts = readRaw().split(';');
               var gOut = [];
               for (var gp = 0; gp < gParts.length; gp++) {
                 var gSeg = gParts[gp];
                 var gColon = gSeg.indexOf(':');
-                if (gColon < 0) { if (gSeg.trim()) gOut.push(gSeg.trim()); continue; }
+                if (gColon < 0) { if (gSeg.trim()) gOut.push(gSeg.trim() + ';'); continue; }
                 var gName = gSeg.slice(0, gColon).trim().toLowerCase();
                 if (gName && (gName in gDrop)) continue;
-                gOut.push(gSeg.trim());
+                gOut.push(gSeg.trim() + ';');
               }
               for (var gi2 = 0; gi2 < gDecls.length; gi2++) {
                 var gv = gDecls[gi2][1];
-                if (gv !== '') gOut.push(gDecls[gi2][0] + ': ' + (pri.priority ? gv + ' !important' : gv));
+                if (gv !== '') gOut.push(gDecls[gi2][0] + ': ' + (pri.priority ? gv + ' !important' : gv) + ';');
               }
-              node.setAttribute('style', gOut.join('; '));
+              node.setAttribute('style', gOut.join(' '));
               return true;
             }
           }
@@ -30195,10 +30220,15 @@
           if (!(gFamDrop && gFamDrop.length)) gFamDrop = null;
         }
       }
+      // 刀k198：逐段尾分号 join(' ')（CSSOM §serialize a CSS declaration——与
+      // handle 臂 bridge merge 同形）；junk 段（无冒号）保形加分隔分号，重切分
+      // 仍为独立段。旧 join('; ') 无尾分号形＝domparsing style_attribute_html
+      // face 4 判官形（'color: green; background-color: blue' 缺尾）。
+      // https://www.w3.org/TR/cssom-1/#serialize-a-css-declaration
       for (var i = 0; i < parts.length; i++) {
         var decl = parts[i];
         var colon = decl.indexOf(':');
-        if (colon < 0) { if (decl.trim()) out.push(decl.trim()); continue; }
+        if (colon < 0) { if (decl.trim()) out.push(decl.trim() + ';'); continue; }
         var dname = decl.slice(0, colon).trim();
         var keep = custom ? dname !== want : dname.toLowerCase() !== want.toLowerCase();
         if (keep && gFamDrop) {
@@ -30207,14 +30237,14 @@
             if (gFamDrop[gfi][0] === gDl) { keep = false; break; }
           }
         }
-        if (keep) out.push(decl.trim());
+        if (keep) out.push(decl.trim() + ';');
       }
       // T52：值参 trim 后回拼（IDL set trap 此前原文透传落库两侧空白，与 setProperty
       // 面/规则样式/_styleProxy T49 起已收口声明面 trim 口径分歧）；trim 后空串 = 仅
       // 移除（纯空白值声明弃——Blink 154 活体 m05 '  rgb(255, 0, 0)  ' → 'color:
       // rgb(255, 0, 0);'、m06 纯空白值弃、m13 custom 值 '  v3  ' → '--Bar: v3'）。
-      if (v !== '') out.push(want + ': ' + v);
-      node.setAttribute('style', out.join('; '));
+      if (v !== '') out.push(want + ': ' + v + ';');
+      node.setAttribute('style', out.join(' '));
     };
     // 刀182：WeakMap 注册（target/proxy 双键，闭包对 get=readRaw/set=raw 透传）
     // ——prototype cssText accessor 经 this 取回（F2 wrapper `descriptor.set.call`
@@ -30228,7 +30258,7 @@
         var _pfOwnG3 = null;
         try { _pfOwnG3 = Object.getOwnPropertyDescriptor(_t, p); } catch (_ePfG3) { _pfOwnG3 = null; }
         if (_pfOwnG3 && !('get' in _pfOwnG3 || 'set' in _pfOwnG3)) return _pfOwnG3.value;
-        if (ps === 'cssText') return readRaw();
+        if (ps === 'cssText') return _k198PlainCssText();
         if (ps === 'length') return propNames().length;
         if (ps === 'getPropertyValue') return function (name) { return readProp(name); };
         if (ps === 'getPropertyPriority') {
@@ -30262,7 +30292,15 @@
         try { _pfOwnS2 = Object.getOwnPropertyDescriptor(_t, p); } catch (_ePfS2) { _pfOwnS2 = null; }
         if (_pfOwnS2) return Reflect.set(_t, p, v);
         if (ps === 'cssText') {
-          node.setAttribute('style', v == null ? '' : String(v));
+          // 刀k198：cssText 写同读规范形（parse-reserialize 后落 attr）——原文透传
+          // ＝T52 mini-impl 旧边界，与 WeakMap set 臂同一对管线。
+          var text;
+          try {
+            text = _zwSerializeDecls(_parseDeclarations(String(v == null ? '' : v)));
+          } catch (_e198pws) {
+            text = v == null ? '' : String(v);
+          }
+          node.setAttribute('style', text);
           return true;
         }
         writeDecl(ps, String(v == null ? '' : v));
@@ -30270,8 +30308,19 @@
       }
     });
     var _k182w = {
-      get: readRaw,
-      set: function (v) { node.setAttribute('style', v == null ? '' : String(v)); }
+      get: _k198PlainCssText,
+      // 刀k198：cssText 写同 handle 臂 _k182Write 一对管线（parse-reserialize 后落
+      // attr）——原文 setAttribute＝T52 既录 mini-impl 边界（v17 分歧形状），k198
+      // 收口为规范形。
+      set: function (v) {
+        var text;
+        try {
+          text = _zwSerializeDecls(_parseDeclarations(String(v == null ? '' : v)));
+        } catch (_e198ps) {
+          text = v == null ? '' : String(v);
+        }
+        node.setAttribute('style', text);
+      }
     };
     _zwStyleDeclNodes.set(_k182t, _k182w);
     _zwStyleDeclNodes.set(_k182p, _k182w);
@@ -39555,10 +39604,21 @@ return e;
   function _stylePropName(name) {
     var s = String(name).trim();
     if (s === 'cssFloat') return 'float';
-    if (s.charAt(0) === '-' && s.charAt(1) === '-') return s;
+    if (s.charAt(0) === '-' && s.charAt(1) === '-') {
+      // 刀k198：`-webkit-filter` 是标准 `filter` 的 legacy alias（CSS Backgrounds 3
+      // filter 属性曾以 -webkit- 前缀出线，Blink 按 alias 归一正名存储/序列化）——
+      // 写侧别名键落正名（reactions CSSStyleDeclaration.html `-webkit-filter` 写
+      // 期望属性 `filter: grayscale(20%);`），读侧两键同读正名。其余 -webkit-* 非
+      // alias（`-webkit-line-clamp` 等真前缀属性）保持原形零漂移。
+      return s === '-webkit-filter' ? 'filter' : s;
+    }
     var m = /^webkit([A-Z])(.*)$/.exec(s);
-    if (m) return '-webkit-' + m[1].toLowerCase() + _camelToKebab(m[2]);
-    return _camelToKebab(s);
+    if (m) {
+      var _k198w = '-webkit-' + m[1].toLowerCase() + _camelToKebab(m[2]);
+      return _k198w === '-webkit-filter' ? 'filter' : _k198w;
+    }
+    var _k198k = _camelToKebab(s);
+    return _k198k === '-webkit-filter' ? 'filter' : _k198k;
   }
   // R3193：拆分 style 声明值为 {value, priority}——spec `dom-cssstyledeclaration-getpropertyvalue` 返值
   // **不含** !important，`getPropertyPriority` 返 "important"/""。`!important` 在末尾（CSS 语法允许 `!` 与
@@ -39779,6 +39839,12 @@ return e;
         var dname = decl.slice(0, colon).trim();
         if (custom ? dname === want : dname.toLowerCase() === want.toLowerCase()) {
           var val = decl.slice(colon + 1).trim();
+          // 刀k198：读面无效声明弃（plain 臂 readDeclValue 同款注释——CSS Style
+          // Attributes §2 解析丢弃非法声明，T47 DF-3 门同源）；声明自身 `--` 前缀
+          // 值不校验（DF-5），合法值原文回显不变。
+          // https://drafts.csswg.org/css-style-attr/#parsing
+          var dCustom = dname.charAt(0) === '-' && dname.charAt(1) === '-';
+          if (val && !dCustom && _zwNormalizeDeclValue(val, _styleDeclName(dname)) === null) continue;
           if (val) found = val; // 末次非空匹配覆盖
         }
       }
@@ -39867,6 +39933,38 @@ return e;
       // 原样透传宿主（R3211 空值删声明语义在宿主 merge 侧，须保持可达）。
       var raw = String(value);
       var v = raw;
+      // 刀k198：空值（remove 语义，cssom-1 setProperty value=''）且目标声明与简写
+      // 家族 longhand 全不在场 → 纯 no-op——无 style attribute 变更步：不落变更、
+      // 不派 MO/CE，原文 junk 段保形（css-style-attr-decl-block 'z-index: 50;
+      // invalid' 五连 no-op 判官形——非 no-op 重写会把 junk 段滤掉并多派记录）。
+      // https://www.w3.org/TR/cssom-1/#dom-cssstyledeclaration-setproperty
+      if (raw.trim() === '' && !readProp(name)) {
+        var _k198FamJson = null;
+        if (typeof globalThis.__zw_style_shorthand_expand === 'function') {
+          try { _k198FamJson = JSON.parse(String(globalThis.__zw_style_shorthand_expand(prop, ''))); } catch (_e198fj) { _k198FamJson = null; }
+        }
+        var _k198FamHit = false;
+        if (_k198FamJson && _k198FamJson.length) {
+          for (var _k198fi = 0; _k198fi < _k198FamJson.length; _k198fi++) {
+            if (readProp(_k198FamJson[_k198fi][0])) { _k198FamHit = true; break; }
+          }
+        }
+        if (!_k198FamHit) return;
+      }
+      // 刀k198：写前旧值捕获——attr 读面投影后（宿主 sel/handle state 折叠 per-prop
+      // style 变更），CE 同步内旧值回退读（_ce_attrValue）会读到含本写的最新文
+      //（old===new → 值真变门吞派发），故写前显式捕获传 4 参 realOld；MO oldValue
+      // 同点捕获（css-style-attr-decl-block test4 oldValue 判官形）。
+      var _k198Pre = (typeof _ce_attrValue === 'function') ? _ce_attrValue(sel, handle, 'style') : null;
+      var _k198MoOld;
+      {
+        var _k198MoId = (typeof _mo_id === 'function') ? _mo_id(handle, sel) : null;
+        if (typeof _mo_any_wants_attr_old === 'function'
+            && _mo_any_wants_attr_old(_k198MoId, 'style')
+            && typeof _mo_read_attr === 'function') {
+          _k198MoOld = _mo_read_attr(sel, handle, 'style');
+        }
+      }
       // wptfyi-css 组 F：position-try 简写拆分臂（css-anchor-position-1
       // §position-try-prop shorthand——写简写拆 `position-try-order` +
       // `position-try-fallbacks` 两长手落库，`position-try` 键本身不占声明位
@@ -39896,8 +39994,8 @@ return e;
             delete ptSh['position-try-order'];
             delete ptSh['position-try-fallbacks'];
           }
-          _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style' });
-          _zwStyleCeSyncDeferred(sel, handle, _zwStyleAttrText(readRaw()));
+          _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style', oldValue: _k198MoOld });
+          _zwStyleCeSyncDeferred(sel, handle, _zwStyleAttrText(readRaw()), _k198Pre);
           return;
         }
         if (typeof globalThis.__zw_anchor_try_split === 'function') {
@@ -39913,8 +40011,8 @@ return e;
               delete ptSh2['position-try-order'];
               delete ptSh2['position-try-fallbacks'];
             }
-            _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style' });
-            _zwStyleCeSyncDeferred(sel, handle, _zwStyleAttrText(readRaw()));
+            _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style', oldValue: _k198MoOld });
+            _zwStyleCeSyncDeferred(sel, handle, _zwStyleAttrText(readRaw()), _k198Pre);
             return;
           }
         }
@@ -39960,8 +40058,8 @@ return e;
                 if (handle) __zw_set_style_handle(handle, gDecls[gi][0], gv);
                 else __zw_set_style(sel, gDecls[gi][0], gv);
               }
-              _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style' });
-              _zwStyleCeSyncDeferred(sel, handle, _zwStyleAttrText(readRaw()));
+              _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style', oldValue: _k198MoOld });
+              _zwStyleCeSyncDeferred(sel, handle, _zwStyleAttrText(readRaw()), _k198Pre);
               return;
             }
           }
@@ -39983,8 +40081,8 @@ return e;
       }
       if (handle) __zw_set_style_handle(handle, prop, v);
       else __zw_set_style(sel, prop, v);
-      _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style' });
-      _zwStyleCeSyncDeferred(sel, handle, _zwStyleAttrText(readRaw()));
+      _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style', oldValue: _k198MoOld });
+      _zwStyleCeSyncDeferred(sel, handle, _zwStyleAttrText(readRaw()), _k198Pre);
     };
     var propNames = function() {
       var raw = readRaw();
@@ -40009,13 +40107,39 @@ return e;
     // getAttribute 原文往返已保真（t49fix 钉锁读侧现形）。
     // https://www.w3.org/TR/cssom-1/#the-cssstyledeclaration-interface
     // https://www.w3.org/TR/css-style-attr/#parsing
+    // 刀k198：cssText 读规范形——parse-reserialize（_parseDeclarations 丢无效段
+    // ＋_zwSerializeDecls 逐声明尾分号，与 _k182Write 写侧同一对管线）＝CSSOM
+    // §serialize a CSS declaration block。raw 回显旧形＝解析原文（无分号/含无效
+    // 段）——domparsing style_attribute_html 三案（'color: red' 应 'color: red;'、
+    // 'color:: invalid' 应 ''）＋css-style-attr-decl-block test5（'z-index: 50;
+    // invalid' 应 'z-index: 50;'）判官形。trap 臂与 WeakMap 注册（prototype
+    // accessor）同读面。
+    var _k198CssTextRead = function () {
+      try {
+        return _zwSerializeDecls(_parseDeclarations(readRaw()));
+      } catch (_e198ct) {
+        return readRaw();
+      }
+    };
     var _k182Write = function (v) {
       var text = _zwSerializeDecls(_parseDeclarations(String(v == null ? '' : v)));
       var _ceOldSt = (typeof _ce_attrValue === 'function')
         ? _ce_attrValue(sel, handle, 'style') : null;
+      // 刀k198：MO oldValue 写前捕获（attr 读投影后 pre-write 读即真旧值）——
+      // css-style-attr-decl-block test4 cssText 变更 old 判官形（'z-index: 41;'
+      // ——CE 同步 _ceOldSt 捕获已有，MO 面此前恒 null）。
+      var _k198MoOld;
+      {
+        var _k198MoId = (typeof _mo_id === 'function') ? _mo_id(handle, sel) : null;
+        if (typeof _mo_any_wants_attr_old === 'function'
+            && _mo_any_wants_attr_old(_k198MoId, 'style')
+            && typeof _mo_read_attr === 'function') {
+          _k198MoOld = _mo_read_attr(sel, handle, 'style');
+        }
+      }
       if (handle) __zw_set_attr_handle(handle, 'style', text);
       else __zw_set_attr(sel, 'style', text);
-      _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style' });
+      _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style', oldValue: _k198MoOld });
       // OM-16：cssText 臂真写内容属性——old 取 pre-attr 捕获（_ce_attrValue
       // absent → null），new 即串行化文本；操作窗内延迟合窗（part10 clear）。
       _zwStyleCeSyncDeferred(sel, handle, text, _ceOldSt);
@@ -40035,7 +40159,7 @@ return e;
           _zwNoMemoMark();
           return _pfOwnG2.value;
         }
-        if (ps === 'cssText') return readRaw();
+        if (ps === 'cssText') return _k198CssTextRead();
         if (ps === 'length') return propNames().length;
         if (ps === 'getPropertyValue') return function(name) { return readProp(name); };
         // DC-2 次批后半：raw 影子读取（part01c computed 链专用，非 CSSOM 公开面——
@@ -40085,6 +40209,36 @@ return e;
             // T50：与写/读同 `_styleDeclName` 归一（'COLOR' 删 'color' 声明——Blink 154
             // 活体 t50 oracle b13/g04 案，removeProperty 名参 ASCII case-insensitive）。
             var prop = _styleDeclName(name);
+            // 刀k198：目标声明与简写家族 longhand 全不在场 → 纯 no-op（cssom-1
+            // removeProperty 对不在场声明无 style attribute 变更步——不落变更不派
+            // MO/CE，原文 junk 段保形——css-style-attr-decl-block 'z-index: 50;
+            // invalid' 五连 no-op 判官形）。
+            // https://www.w3.org/TR/cssom-1/#dom-cssstyledeclaration-removeproperty
+            if (!prev) {
+              var _k198FamJson2 = null;
+              if (typeof globalThis.__zw_style_shorthand_expand === 'function') {
+                try { _k198FamJson2 = JSON.parse(String(globalThis.__zw_style_shorthand_expand(prop, ''))); } catch (_e198fj2) { _k198FamJson2 = null; }
+              }
+              var _k198FamHit2 = false;
+              if (_k198FamJson2 && _k198FamJson2.length) {
+                for (var _k198fj2 = 0; _k198fj2 < _k198FamJson2.length; _k198fj2++) {
+                  if (readProp(_k198FamJson2[_k198fj2][0])) { _k198FamHit2 = true; break; }
+                }
+              }
+              if (!_k198FamHit2) return prev;
+            }
+            // 刀k198：写前旧值捕获（CE 同步 4 参 realOld + MO oldValue——attr 读面
+            // 投影后回退读会读到含本写的最新文，old===new 吞派发；同 setProp 臂）。
+            var _k198Pre = (typeof _ce_attrValue === 'function') ? _ce_attrValue(sel, handle, 'style') : null;
+            var _k198MoOld;
+            {
+              var _k198MoId = (typeof _mo_id === 'function') ? _mo_id(handle, sel) : null;
+              if (typeof _mo_any_wants_attr_old === 'function'
+                  && _mo_any_wants_attr_old(_k198MoId, 'style')
+                  && typeof _mo_read_attr === 'function') {
+                _k198MoOld = _mo_read_attr(sel, handle, 'style');
+              }
+            }
             // 组 F：position-try 简写删除 = 清双长手（写面拆分臂的逆；position-try
             // 键本身不占声明位）。
             var shadow = _zwRawStyleGet(sel, handle);
@@ -40100,8 +40254,8 @@ return e;
                 __zw_remove_style(sel, 'position-try-order');
                 __zw_remove_style(sel, 'position-try-fallbacks');
               }
-              _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style' });
-              _zwStyleCeSyncDeferred(sel, handle, _zwStyleAttrText(readRaw()));
+              _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style', oldValue: _k198MoOld });
+              _zwStyleCeSyncDeferred(sel, handle, _zwStyleAttrText(readRaw()), _k198Pre);
               return prev;
             }
             // wptfyi-css css-gaps 刀 D inline 站：gap-rule/inset 家族简写 removeProperty
@@ -40130,8 +40284,8 @@ return e;
             } else if (!handle && typeof __zw_remove_style === 'function') {
               __zw_remove_style(sel, prop);
             }
-            _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style' });
-            _zwStyleCeSyncDeferred(sel, handle, _zwStyleAttrText(readRaw()));
+            _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style', oldValue: _k198MoOld });
+            _zwStyleCeSyncDeferred(sel, handle, _zwStyleAttrText(readRaw()), _k198Pre);
             return prev;
           };
         }
@@ -40157,10 +40311,10 @@ return e;
         return true;
       }
     });
-    // 刀182：WeakMap 注册（target/proxy 双键，闭包对 get=readRaw/set=_k182Write）
+    // 刀182：WeakMap 注册（target/proxy 双键，闭包对 get=_k198CssTextRead/set=_k182Write）
     // ——prototype cssText accessor 经 this 取回（F2 wrapper receiver=target；
-    // 直调形 this=proxy 同覆盖）。
-    var _k182B = { get: readRaw, set: _k182Write };
+    // 直调形 this=proxy 同覆盖）。刀k198：get 换规范读（同 trap 臂）。
+    var _k182B = { get: _k198CssTextRead, set: _k182Write };
     _zwStyleDeclNodes.set(_pfStT, _k182B);
     _zwStyleDeclNodes.set(_pfStProxy, _k182B);
     // 刀163b：[SameObject] 缓存存档（R19 classList 同形——同元素 get 恒同一对象）。

@@ -53,25 +53,25 @@ function kdPin(id, setupFn, expReads, expCssText) {
 // 全值简写 rule-inset：单值全等塌缩；展开 8 longhand、简写键不占声明位。
 kdPin("kd-ri-single-collapse", function (d) { d.style.setProperty('rule-inset', '10px'); },
   [['rule-inset', '10px'], ['column-rule-inset', '10px'], ['row-rule-inset', '10px']],
-  'column-rule-inset-cap-start: 10px; column-rule-inset-cap-end: 10px; column-rule-inset-junction-start: 10px; column-rule-inset-junction-end: 10px; row-rule-inset-cap-start: 10px; row-rule-inset-cap-end: 10px; row-rule-inset-junction-start: 10px; row-rule-inset-junction-end: 10px');
+  'column-rule-inset-cap-start: 10px; column-rule-inset-cap-end: 10px; column-rule-inset-junction-start: 10px; column-rule-inset-junction-end: 10px; row-rule-inset-cap-start: 10px; row-rule-inset-cap-end: 10px; row-rule-inset-junction-start: 10px; row-rule-inset-junction-end: 10px;');
 // 全形四槽（`/` 双对）：侧内等值不折叠恒全形，双轴等值读原形。
 kdPin("kd-ri-full-form", function (d) { d.style.setProperty('rule-inset', '10px 20px / 30px -10px'); },
   [['rule-inset', '10px 20px / 30px -10px'], ['column-rule-inset', '10px 20px / 30px -10px']],
-  'column-rule-inset-cap-start: 10px; column-rule-inset-cap-end: 20px; column-rule-inset-junction-start: 30px; column-rule-inset-junction-end: -10px; row-rule-inset-cap-start: 10px; row-rule-inset-cap-end: 20px; row-rule-inset-junction-start: 30px; row-rule-inset-junction-end: -10px');
+  'column-rule-inset-cap-start: 10px; column-rule-inset-cap-end: 20px; column-rule-inset-junction-start: 30px; column-rule-inset-junction-end: -10px; row-rule-inset-cap-start: 10px; row-rule-inset-cap-end: 20px; row-rule-inset-junction-start: 30px; row-rule-inset-junction-end: -10px;');
 // 单轴对形（`/` 单侧）：`10px / 20px` 落 `10px 10px / 20px 20px` canonical（侧内
 // 复制不折叠——bidirectional-shorthands 页 oracle 同源）。
 kdPin("kd-ri-axis-pair", function (d) { d.style.setProperty('rule-inset', '10px / 20px'); },
   [['rule-inset', '10px 10px / 20px 20px']],
-  'column-rule-inset-cap-start: 10px; column-rule-inset-cap-end: 10px; column-rule-inset-junction-start: 20px; column-rule-inset-junction-end: 20px; row-rule-inset-cap-start: 10px; row-rule-inset-cap-end: 10px; row-rule-inset-junction-start: 20px; row-rule-inset-junction-end: 20px');
+  'column-rule-inset-cap-start: 10px; column-rule-inset-cap-end: 10px; column-rule-inset-junction-start: 20px; column-rule-inset-junction-end: 20px; row-rule-inset-cap-start: 10px; row-rule-inset-cap-end: 10px; row-rule-inset-junction-start: 20px; row-rule-inset-junction-end: 20px;');
 // 负长/overlap-join 组合形合法透传往返（rule-inset-valid 页 REG 形族）——pair
 // 值 `overlap-join 10px` 展开逐槽拆分（槽语法 `overlap-join | <length-percentage>`
 // 单槽单分量，css-gaps-1 §inset）。
 kdPin("kd-ri-negative", function (d) { d.style.setProperty('rule-inset', '-20px'); },
   [['rule-inset', '-20px']],
-  'column-rule-inset-cap-start: -20px; column-rule-inset-cap-end: -20px; column-rule-inset-junction-start: -20px; column-rule-inset-junction-end: -20px; row-rule-inset-cap-start: -20px; row-rule-inset-cap-end: -20px; row-rule-inset-junction-start: -20px; row-rule-inset-junction-end: -20px');
+  'column-rule-inset-cap-start: -20px; column-rule-inset-cap-end: -20px; column-rule-inset-junction-start: -20px; column-rule-inset-junction-end: -20px; row-rule-inset-cap-start: -20px; row-rule-inset-cap-end: -20px; row-rule-inset-junction-start: -20px; row-rule-inset-junction-end: -20px;');
 kdPin("kd-ri-overlap-join-pair", function (d) { d.style.setProperty('rule-inset', 'overlap-join 10px / overlap-join 10px'); },
   [['rule-inset', 'overlap-join 10px / overlap-join 10px'], ['column-rule-inset-cap-start', 'overlap-join']],
-  'column-rule-inset-cap-start: overlap-join; column-rule-inset-cap-end: 10px; column-rule-inset-junction-start: overlap-join; column-rule-inset-junction-end: 10px; row-rule-inset-cap-start: overlap-join; row-rule-inset-cap-end: 10px; row-rule-inset-junction-start: overlap-join; row-rule-inset-junction-end: 10px');
+  'column-rule-inset-cap-start: overlap-join; column-rule-inset-cap-end: 10px; column-rule-inset-junction-start: overlap-join; column-rule-inset-junction-end: 10px; row-rule-inset-cap-start: overlap-join; row-rule-inset-cap-end: 10px; row-rule-inset-junction-start: overlap-join; row-rule-inset-junction-end: 10px;');
 // 双轴失配（独立 longhand 写）→ 全值读空串（跨轴等值模型 None 臂——gCS
 // rule-inset 臂 target2 oracle 同口径）；列轴自读照常。
 kdPin("kd-ri-cross-axis-mismatch", function (d) {
@@ -79,13 +79,13 @@ kdPin("kd-ri-cross-axis-mismatch", function (d) {
   d.style.setProperty('row-rule-inset', '20px');
 },
   [['rule-inset', ''], ['column-rule-inset', '10px'], ['row-rule-inset', '20px']],
-  'column-rule-inset-cap-start: 10px; column-rule-inset-cap-end: 10px; column-rule-inset-junction-start: 10px; column-rule-inset-junction-end: 10px; row-rule-inset-cap-start: 20px; row-rule-inset-cap-end: 20px; row-rule-inset-junction-start: 20px; row-rule-inset-junction-end: 20px');
+  'column-rule-inset-cap-start: 10px; column-rule-inset-cap-end: 10px; column-rule-inset-junction-start: 10px; column-rule-inset-junction-end: 10px; row-rule-inset-cap-start: 20px; row-rule-inset-cap-end: 20px; row-rule-inset-junction-start: 20px; row-rule-inset-junction-end: 20px;');
 // 槽对简写 rule-inset-cap：轴内对等值塌缩双轴全等读该值；槽读 `10px 20px`
 // （cap 对不折叠）；junction 缺位 → 全值/列轴读空串。
 kdPin("kd-ri-cap-pair", function (d) { d.style.setProperty('rule-inset-cap', '10px 20px'); },
   [['rule-inset-cap', '10px 20px'], ['column-rule-inset-cap', '10px 20px'],
    ['rule-inset', ''], ['column-rule-inset', '']],
-  'column-rule-inset-cap-start: 10px; column-rule-inset-cap-end: 20px; row-rule-inset-cap-start: 10px; row-rule-inset-cap-end: 20px');
+  'column-rule-inset-cap-start: 10px; column-rule-inset-cap-end: 20px; row-rule-inset-cap-start: 10px; row-rule-inset-cap-end: 20px;');
 // removeProperty = 名单 longhand 一并清（R3211 简写 remove 语义）。
 kdPin("kd-ri-remove-family", function (d) {
   d.style.setProperty('rule-inset', '10px');
@@ -100,7 +100,7 @@ kdPin("kd-ri-remove-column-family", function (d) {
   d.style.removeProperty('column-rule-inset');
 },
   [['rule-inset', ''], ['column-rule-inset', ''], ['row-rule-inset', '10px']],
-  'row-rule-inset-cap-start: 10px; row-rule-inset-cap-end: 10px; row-rule-inset-junction-start: 10px; row-rule-inset-junction-end: 10px');
+  'row-rule-inset-cap-start: 10px; row-rule-inset-cap-end: 10px; row-rule-inset-junction-start: 10px; row-rule-inset-junction-end: 10px;');
 
 var bad = [];
 for (var pi = 0; pi < globalThis.__kdPins.length; pi++) {

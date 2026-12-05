@@ -5905,7 +5905,20 @@
                 var _gi = _r122List[_g122];
                 if (_gi.local === String(localName)) {
                   _r122HasLocal = true;
-                  if (_gi.ns === _r122Ns) return _gi.value;
+                  if (_gi.ns === _r122Ns) {
+                    // 刀k198：style 命中实例层快照时不回快照值——CSSOM 直写
+                    //（cssText/setProperty → SetStyleOnHandle/RemoveStyleOnHandle）
+                    // 不经实例同步面，setAttribute 登记的快照恒 stale（custom-elements
+                    // reactions helpers actualValue = getAttributeNS(null,'style')
+                    // 回调内现读取 stale＝CSSStyleDeclaration.html removeProperty/
+                    // important 面根因）。host live 读（R3199 lw 融合）是权威，同
+                    // getAttribute「host 优先」语义。
+                    if (_r122Ns === null && String(localName) === 'style'
+                        && handle && typeof __zw_get_style_lw_handle === 'function') {
+                      return __zw_get_style_lw_handle(handle) || '';
+                    }
+                    return _gi.value;
+                  }
                 }
               }
               // R122：实例层持有该 local（任意 ns）→ NS 读 miss 返 null（host 扁平首实例
@@ -5916,7 +5929,16 @@
             // slice26（D2 同族守卫）：兜底限定名有效 ns 与查询 ns 失配 → miss（不读 host；
             // spec getAttributeNS 同双匹配面）。
             if (_s26QNameEffNs(n) !== (ns == null || ns === '' ? null : String(ns))) return null;
-            var v = handle ? __zw_get_attr_handle(handle, n)
+            // 刀k198：style 属性读接 `__zw_get_style_lw_handle`（同上方 getAttribute
+            // R3199 融合形）——NS 读缺此面时 handle 元素 pending `SetStyleOnHandle`
+            // 不可见（attr 索引只录 SetAttrOnHandle 族），custom element reactions 的
+            // helpers `actualValue = getAttributeNS(null,'style')`（回调内现读）恒
+            // null/stale＝CSSStyleDeclaration.html enqueue 面 13F 根因。缺省/present
+            // 空值语义由共用尾部 present 判定承担（同 getAttribute R3190 形）。
+            var v = (n === 'style' && handle && typeof __zw_get_style_lw_handle === 'function')
+              ? (__zw_get_style_lw_handle(handle) || '')
+              : handle
+              ? __zw_get_attr_handle(handle, n)
               : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, n) : __zw_get_attr(sel, n));
             if (v !== '') return v;
             var present = (handle ? __zw_has_attr_handle(handle, n)

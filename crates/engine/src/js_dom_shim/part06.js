@@ -3355,11 +3355,18 @@
     // 零漂移。https://drafts.csswg.org/css-display-3/
     if (propName === 'display'
         && typeof globalThis.__zw_display_normalize_decl === 'function') {
+      // 刀k198：canonical 折叠仅对 core 值——!important 尾巴剥离只为校验，返回
+      // 须带回（读面 _parseDeclarations→cssText 规范形值参尾巴内含；写面 setProp
+      // 先 _styleValueAndPriority 剥离后归一再回拼，不受影响）。font/appearance
+      // 臂 `return raw` 保尾同形。此前 canonical core 裸返＝serialization-
+      // CSSDeclaration-with-important face 1 判官形（'display: inline !important'
+      // cssText 应 '!important;' 尾，got 丢旗 'display: inline;'）。
+      // https://drafts.csswg.org/css-display-3/
       var _dvCore = raw.replace(/\s*!\s*important\s*$/i, '').trim();
       if (_dvCore !== '') {
         var _dv = globalThis.__zw_display_normalize_decl(_dvCore);
         if (_dv === 'null') return null;
-        return _dv;
+        return /\s*!\s*important\s*$/i.test(raw) ? _dv + ' !important' : _dv;
       }
     }
     // wptfyi-css 组 F（css-anchor-position anchor 族声明面）：position-anchor/

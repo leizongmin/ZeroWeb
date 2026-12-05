@@ -4015,6 +4015,29 @@ pub fn register_dom_callbacks(
         }),
     );
 
+    // 刀k198 编辑引擎读回契约面：`_zwVaSetStyleProp`（part01d :373-424）写核验以
+    // **attr 真值**为权威（同函数头注——读回若见投影值即误判声明已落 attr 而跳过
+    // attr 合并，载体 span 丢 style：fs_br/fs-T+fc-T 双载体实证）。`__zw_get_attr_handle`
+    // 刀k198 起 style 读投影（reactions actualValue 面必需），故编辑引擎专用 raw 面：
+    // style 不投影恒 attrs 真值，历史层本就 attrs-only 无需分叉。
+    let m = Arc::clone(mutations);
+    sandbox.register_callback(
+        "__zw_get_attr_handle_raw",
+        Box::new(move |args| {
+            if args.len() < 2 {
+                return String::new();
+            }
+            if let Some(v) = shared_state_attr_raw(&m, &args[0], &args[1]) {
+                return v.unwrap_or_default();
+            }
+            sync_mutation_history_inbox();
+            if let Some(v) = history_state_attr(&args[0], &args[1]) {
+                return v.unwrap_or_default();
+            }
+            String::new()
+        }),
+    );
+
     // create 句柄元素的属性存在性（`new Option()` 创建的句柄 option `.selected`/`.defaultSelected`
     // 读——句柄元素不在 HTML 快照，sel-based `__zw_has_attr` 对其恒 false）。返 "1"/"0"。
     let m = Arc::clone(mutations);
@@ -7023,7 +7046,90 @@ fn resolved_attr_lw(
     }
     let resolved = {
         let list = m.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(ov) = sel_attr_override(&list, sel, attr) {
+        // 刀k198：style 内容属性读投影（cssom-1 update-style-attribute 同步可见面）
+        // ——per-prop 变更（SetStyle/RemoveStyle）折进 latest whole-value 基底，pending
+        // 读与批后 apply 状态恒等（同一 merge/remove 折叠函数）。旧只认 SetAttr/
+        // RemoveAttr：IDL 声明写（`el.style.setProperty`）后 getAttribute(NS)/
+        // hasAttribute(NS) 读回写前旧值/absent——custom-elements reactions
+        // CSSStyleDeclaration.html actualValue 13F 根因（assert_attribute_log_entry
+        // 的 actualValue = getAttributeNS(null,'style')）。whole-value op 在 per-prop
+        // 之前时以其为基底（cssText 整体写覆盖此前 per-prop——`__zw_get_style_lw`
+        // 同算法）；无 whole-value 时以视图文档 attr 为基底（快照同批 SetStyle 不入
+        // 视图）。net 形恒 present（apply `set_attribute('style', merged)` 同形——
+        // decl-block test4 removeProperty 尾 getAttribute('style') === '' 判官形）。
+        // https://drafts.csswg.org/cssom-1/#update-style-attribute
+        if attr.eq_ignore_ascii_case("style") {
+            let mut base: Option<String> = None;
+            let mut base_absent = false;
+            let mut start = list.len();
+            for (i, mt) in list.iter().enumerate().rev() {
+                match mt {
+                    DomMutation::SetAttr {
+                        selector: s,
+                        name: n,
+                        value: v,
+                    } if s == sel && n.eq_ignore_ascii_case("style") => {
+                        base = Some(v.clone());
+                        start = i + 1;
+                        break;
+                    }
+                    DomMutation::RemoveAttr { selector: s, name: n } if s == sel && n.eq_ignore_ascii_case("style") => {
+                        base_absent = true;
+                        start = i + 1;
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            let per_prop: Vec<DomMutation> = list[start..]
+                .iter()
+                .filter(|mt| {
+                    matches!(
+                        mt,
+                        DomMutation::SetStyle { selector: s, .. } | DomMutation::RemoveStyle { selector: s, .. }
+                            if s == sel
+                    )
+                })
+                .cloned()
+                .collect();
+            // absent 基底后无 per-prop 跟随 ⇒ 属性 absent（RemoveAttr 语义），落回
+            // 旧路径 `Some(None)`，不得折成 present-empty。
+            let has_opinion = base.is_some() || base_absent || !per_prop.is_empty();
+            if has_opinion && !(base_absent && per_prop.is_empty()) {
+                let mut cur = if base_absent {
+                    String::new()
+                } else if let Some(v) = base {
+                    v
+                } else {
+                    // 锁序纪律（同下方既有回落）：不得持 m 锁进 with_query_view_doc。
+                    drop(list);
+                    with_query_view_doc(html, m, |doc, _| {
+                        find_by_selector(doc, sel)
+                            .and_then(|n| doc.get_attribute(n, attr))
+                            .unwrap_or_default()
+                    })
+                };
+                for mt in &per_prop {
+                    match mt {
+                        DomMutation::SetStyle { property, value, .. } => {
+                            cur = merge_style_property(&cur, property, value);
+                        }
+                        DomMutation::RemoveStyle { property, .. } => {
+                            cur = remove_style_property(&cur, property);
+                        }
+                        _ => {}
+                    }
+                }
+                Some(cur)
+            } else if let Some(ov) = sel_attr_override(&list, sel, attr) {
+                ov
+            } else {
+                drop(list);
+                with_query_view_doc(html, m, |doc, _| {
+                    find_by_selector(doc, sel).and_then(|n| doc.get_attribute(n, attr))
+                })
+            }
+        } else if let Some(ov) = sel_attr_override(&list, sel, attr) {
             ov
         } else {
             drop(list);
@@ -7200,9 +7306,10 @@ impl HandleStateIndex {
                 if let Some(order) = self.attr_order.get_mut(handle) {
                     order.retain(|n| n != name);
                 }
-                // style 投影清空（`removeAttribute('style')`）。
+                // style 投影移除 entry（`removeAttribute('style')` → absent——刀k198
+                // 读面 styles entry 存在即 present，空串 entry 会被判 present-empty）。
                 if name.eq_ignore_ascii_case("style") {
-                    self.styles.insert(handle.clone(), String::new());
+                    self.styles.remove(handle);
                 }
             }
             DomMutation::SetStyleOnHandle {
@@ -7327,6 +7434,33 @@ fn shared_state_inner_html(m: &Arc<std::sync::Mutex<Vec<DomMutation>>>, handle: 
 /// 当前批 handle 属性读。Some(Some(值)) = 设值 / Some(None) = 已移除 / None = 无记录
 ///（层间回落判定同 [`attr_value_from_mutations_opt`] 的 Option 语义）。
 fn shared_state_attr(m: &Arc<std::sync::Mutex<Vec<DomMutation>>>, handle: &str, name: &str) -> Option<Option<String>> {
+    with_shared_state_index(m, |idx| {
+        // 刀k198：style 属性读投影（cssom-1 update-style-attribute 同步可见面对偶）
+        // ——per-prop 变更只落 [`HandleStateIndex.styles`] 投影不落 attrs tombstone，
+        // 读侧不投影则 handle 元素 getAttribute(NS)/hasAttribute(NS) 恒回写前值/absent
+        // （custom-elements reactions CSSStyleDeclaration.html actualValue 13F 根因）。
+        // styles entry 存在即权面（apply 按队列序 chronologically 折叠整体值覆盖与
+        // per-prop，净文含 '' present-empty——css-style-attr-decl-block test4
+        // removeProperty 尾 `getAttribute('style') === ''` 判官形）；absent 语义由
+        // attrs tombstone 承担（`removeAttribute('style')` 的 apply 臂移除 entry，
+        // 读面回落 attrs None）。无 entry 才落整体值面（现批无 style 轨迹）。
+        // https://drafts.csswg.org/cssom-1/#update-style-attribute
+        if name.eq_ignore_ascii_case("style") {
+            if let Some(text) = idx.styles.get(handle) {
+                return Some(Some(text.clone()));
+            }
+        }
+        idx.attrs.get(handle).and_then(|names| names.get(name).cloned())
+    })
+}
+
+/// 当前批 handle raw 属性读（style 不投影——`__zw_get_attr_handle_raw` 契约面，
+/// 编辑引擎 `_zwVaSetStyleProp` 写核验专用；语义＝刀k198 前 [`shared_state_attr`]）。
+fn shared_state_attr_raw(
+    m: &Arc<std::sync::Mutex<Vec<DomMutation>>>,
+    handle: &str,
+    name: &str,
+) -> Option<Option<String>> {
     with_shared_state_index(m, |idx| {
         idx.attrs.get(handle).and_then(|names| names.get(name).cloned())
     })
@@ -7513,6 +7647,71 @@ mod handle_tag_memo_tests {
             value: "late".into(),
         });
         assert_eq!(shared_state_attr(&m, "__h2", "class"), Some(Some("late".into())));
+    }
+
+    /// 刀k198：style 属性读投影的 presence 语义（[`shared_state_attr`] styles
+    /// entry 权面）——per-prop 折叠净文（含 `''` present-empty）即属性当前值，
+    /// absent 仅由 `removeAttribute('style')` 的 attrs tombstone 承担。判官形取
+    /// css-style-attr-decl-block test4（SetAttr 后 per-prop 全删读回 `''`，
+    /// 非旧整体值）与 reactions actualValue（removeProperty 后读 absent 链）。
+    #[test]
+    fn handle_state_style_attr_projection_presence() {
+        let m: Arc<std::sync::Mutex<Vec<DomMutation>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
+        // 纯 per-prop 写：无 style attr 基底 → 属性 present 带折叠文。
+        m.lock().unwrap().push(DomMutation::SetStyleOnHandle {
+            handle: "__s1".into(),
+            property: "color".into(),
+            value: "red".into(),
+        });
+        let want = merge_style_property("", "color", "red");
+        assert_eq!(shared_state_attr(&m, "__s1", "style"), Some(Some(want.clone())));
+        assert_eq!(shared_state_style(&m, "__s1"), want);
+        // per-prop 全删净空：entry 仍在 ⇒ present-empty（非 attrs 旧值回落）。
+        m.lock().unwrap().push(DomMutation::RemoveStyleOnHandle {
+            handle: "__s1".into(),
+            property: "color".into(),
+        });
+        assert_eq!(shared_state_attr(&m, "__s1", "style"), Some(Some(String::new())));
+        assert_eq!(shared_state_style(&m, "__s1"), "");
+        // removeAttribute('style')：entry 移除 + attrs tombstone ⇒ absent。
+        m.lock().unwrap().push(DomMutation::RemoveAttrOnHandle {
+            handle: "__s1".into(),
+            name: "style".into(),
+        });
+        assert_eq!(shared_state_attr(&m, "__s1", "style"), Some(None));
+        assert_eq!(shared_state_style(&m, "__s1"), "");
+        // absent 后重写：entry 重建 ⇒ present（`style_from_mutations_lw` 同序折叠）。
+        m.lock().unwrap().push(DomMutation::SetStyleOnHandle {
+            handle: "__s1".into(),
+            property: "margin".into(),
+            value: "1px".into(),
+        });
+        let want2 = merge_style_property("", "margin", "1px");
+        assert_eq!(shared_state_attr(&m, "__s1", "style"), Some(Some(want2.clone())));
+        assert_eq!(style_from_mutations_lw(&m.lock().unwrap(), "__s1"), want2);
+        // test4 margin 臂形：整体值写后 per-prop 全删 ⇒ 读回 `''`（非旧整体值）。
+        m.lock().unwrap().push(DomMutation::SetAttrOnHandle {
+            handle: "__s2".into(),
+            name: "style".into(),
+            value: "z-index: 42;".into(),
+        });
+        assert_eq!(
+            shared_state_attr(&m, "__s2", "style"),
+            Some(Some("z-index: 42;".into()))
+        );
+        m.lock().unwrap().push(DomMutation::RemoveStyleOnHandle {
+            handle: "__s2".into(),
+            property: "z-index".into(),
+        });
+        assert_eq!(shared_state_attr(&m, "__s2", "style"), Some(Some(String::new())));
+        assert_eq!(style_from_mutations_lw(&m.lock().unwrap(), "__s2"), "");
+        // 非 style 名不受投影影响（id tombstone 链原语义）。
+        m.lock().unwrap().push(DomMutation::SetAttrOnHandle {
+            handle: "__s2".into(),
+            name: "id".into(),
+            value: "a".into(),
+        });
+        assert_eq!(shared_state_attr(&m, "__s2", "id"), Some(Some("a".into())));
     }
 
     /// t8c 泛化：就地截断（清队不 bump 代际）下状态 memo 全量重建——旧页属性面

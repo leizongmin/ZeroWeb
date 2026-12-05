@@ -3206,9 +3206,11 @@ fn merge_style_property(style: &str, property: &str, value: &str) -> String {
     // 值 / `el.style.color = ''` 移除声明，而非留 `color: ` 空值串）。`el.style.display = ''` 是 reset
     // inline 样式的事实标准高频用法——旧实现恒 push `prop: ` 致 dangling 空值，`el.style.length`/`item()`
     // 仍计该属性（spec 应不计）。retain 已移除同名旧声明，空值不再 push → 净移除。等同
-    // [`remove_style_property`]（removeProperty 路径）。
+    // [`remove_style_property`]（removeProperty 路径）。刀k198：幸存段回写带尾分号
+    //（CSSOM §serialize a CSS declaration 逐声明后跟 `;`，Blink 活体
+    // `color: green;`——removeProperty 后属性重序列化形）。
     if value.trim().is_empty() {
-        return parts.join("; ");
+        return parts.iter().map(|p| format!("{};", p)).collect::<Vec<_>>().join(" ");
     }
     // css-anchor-1 canonical serialization：anchor()/anchor-size() 参数序归一（锚元素
     // dashed-ident 固定在前）；自定义属性值 spec 语义原样保留（values::anchor 模块头注）。
@@ -3217,12 +3219,20 @@ fn merge_style_property(style: &str, property: &str, value: &str) -> String {
     } else {
         zero_css_parser::values::canonicalize_anchor_functions(value.trim())
     };
-    parts.push(format!("{}: {}", property.trim(), canonical_value));
-    parts.join("; ")
+    // 刀k198：style 属性 IDL 写重序列化形带尾分号（HTML §change a style attribute
+    // → serialize a CSS declaration block 逐声明 `name: value;`——custom-elements
+    // reactions CSSStyleDeclaration.html `getAttribute('style') === 'float: left;'`
+    // 判官形；旧无尾分号形 26F＋domparsing style_attribute 1F）。幸存段（旧 attr
+    // 解析形，cssText 写臂已带 `;` 切分后失尾）同样回写带尾分号——zz-k198-poison
+    // ④ `color: green; background-color: blue;` 合并形。
+    let mut merged = parts.iter().map(|p| format!("{};", p)).collect::<Vec<_>>();
+    merged.push(format!("{}: {};", property.trim(), canonical_value));
+    merged.join(" ")
 }
 
 /// 真移除一条 style 声明（`removeProperty`）——滤除匹配属性名的段，不 push 空值
-///（区别于 [`merge_style_property`] 对空值仍 push `prop: `）。
+///（区别于 [`merge_style_property`] 对空值仍 push `prop: `）。刀k198：幸存段
+/// 回写带尾分号（同 merge 重序列化形）。
 fn remove_style_property(style: &str, property: &str) -> String {
     let prop_key = style_prop_key(property);
     // 顶层感知切分（同 merge_style_property 写面——嵌套分号不截断）。
@@ -3231,8 +3241,9 @@ fn remove_style_property(style: &str, property: &str) -> String {
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .filter(|p| p.split(':').next().map(style_prop_key).unwrap_or_default() != prop_key)
-        .collect::<Vec<&str>>()
-        .join("; ")
+        .map(|p| format!("{};", p))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn apply_remove_style(doc: &mut Document, node: NodeId, property: &str) {

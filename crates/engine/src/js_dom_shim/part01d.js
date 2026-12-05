@@ -397,10 +397,12 @@
       // 跳过 attr 合并 → 声明只剩队列内 SetStyleOnHandle，innerHTML 视图在
       // flush 前读不到 → 序列化丢声明（nested styled-ol outdent 语料 forceValue
       // 载体 span 丢 color 实证，odt :628/:658 P2F）。本函数头注契约不变：attr
-      // 为权威——handle 元素走 attr 粒度回调（不索引 SetStyleOnHandle，恒回
-      // attr 真值），plain 元素保持原 getAttribute 面。
-      var decls = (el.__zwHandle && typeof __zw_get_attr_handle === 'function')
-        ? _zwPlainStyleDeclsText(String(__zw_get_attr_handle(el.__zwHandle, 'style') || ''))
+      // 为权威——handle 元素走 raw attr 粒度回调 `__zw_get_attr_handle_raw`
+      // （k198 前 `__zw_get_attr_handle`；其 style 读自 k198 投影化，读回误见
+      // pending 即跳过 attr 合并——fs/fs_br 载体丢 style 实证），plain 元素保持
+      // 原 getAttribute 面。
+      var decls = (el.__zwHandle && typeof __zw_get_attr_handle_raw === 'function')
+        ? _zwPlainStyleDeclsText(String(__zw_get_attr_handle_raw(el.__zwHandle, 'style') || ''))
         : _zwPlainStyleDecls(el);
       var cur = String(decls[prop] == null ? '' : decls[prop]);
       if (cur !== valS) {

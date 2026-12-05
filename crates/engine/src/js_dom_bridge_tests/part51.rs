@@ -235,11 +235,13 @@ fn test_p99s_rule_style_preserves_custom_property_case() {
         "`--` 名 case 保留 + 非 `--` 名 kebab 归一与 camelCase IDL 读写不变"
     );
     // host 侧 style 去重键（style_prop_key）：--Foo/--foo 为独立声明互不覆盖；
-    // 常规属性名仍按既有语义去重替换。
+    // 常规属性名仍按既有语义去重替换。刀k198：逐声明尾分号 join（CSSOM §serialize
+    // a CSS declaration——inline style attr 文与 WPT css-style-attr-decl-block
+    // 'position: absolute;' 判官同形）。
     let merged = super::merge_style_property("--Foo: red", "--foo", "blue");
-    assert_eq!(merged, "--Foo: red; --foo: blue");
+    assert_eq!(merged, "--Foo: red; --foo: blue;");
     let merged = super::merge_style_property("color: red", "color", "blue");
-    assert_eq!(merged, "color: blue", "常规名维持既有去重语义");
+    assert_eq!(merged, "color: blue;", "常规名维持既有去重语义");
 }
 
 #[test]
