@@ -2964,6 +2964,12 @@ impl StyleSystem {
                     ua_decl_inputs.push(("margin".to_string(), "8px".to_string(), false, (0, 0, 0), None));
                 }
                 // h1-h6 默认 margin、font-size 和 font-weight（HTML 渲染规范 UA 样式表）
+                // R4451：默认 margin 逻辑化（chromium UA html.css 同构 `margin-block: Xem`）
+                //——margin-block shorthand 未注册，用 -start/-end 两条单边（css-logical-1
+                // §logical 别名，apply_logical_margin 按 wm 映射：htb→top/bottom 字节恒等，
+                // vrl/vlr/slr→物理 right/left 列 gap 正确落位）。物理 `margin: Xem 0`
+                // 时代 vrl 页标题/段落 margin 滞留物理 top/bottom（inline 轴错误偏移＋
+                // 无块轴列 gap，wm-propagation-body 族残差源）。
                 "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                     ua_decl_inputs.push((
                         "font-size".to_string(),
@@ -2981,27 +2987,47 @@ impl StyleSystem {
                         (0, 0, 0),
                         None,
                     ));
+                    let h_margin = match tag.as_str() {
+                        "h1" => "0.67em",
+                        "h2" => "0.83em",
+                        "h3" => "1em",
+                        "h4" => "1.33em",
+                        "h5" => "1.67em",
+                        "h6" => "2.33em",
+                        _ => "1em",
+                    };
                     ua_decl_inputs.push((
-                        "margin".to_string(),
-                        match tag.as_str() {
-                            "h1" => "0.67em 0",
-                            "h2" => "0.83em 0",
-                            "h3" => "1em 0",
-                            "h4" => "1.33em 0",
-                            "h5" => "1.67em 0",
-                            "h6" => "2.33em 0",
-                            _ => "1em 0",
-                        }
-                        .to_string(),
+                        "margin-block-start".to_string(),
+                        h_margin.to_string(),
+                        false,
+                        (0, 0, 0),
+                        None,
+                    ));
+                    ua_decl_inputs.push((
+                        "margin-block-end".to_string(),
+                        h_margin.to_string(),
                         false,
                         (0, 0, 0),
                         None,
                     ));
                     ua_decl_inputs.push(("font-weight".to_string(), "bold".to_string(), false, (0, 0, 0), None));
                 }
-                // p 默认 margin
+                // p 默认 margin（R4451 逻辑化，同 h1-h6）
                 "p" => {
-                    ua_decl_inputs.push(("margin".to_string(), "1em 0".to_string(), false, (0, 0, 0), None));
+                    ua_decl_inputs.push((
+                        "margin-block-start".to_string(),
+                        "1em".to_string(),
+                        false,
+                        (0, 0, 0),
+                        None,
+                    ));
+                    ua_decl_inputs.push((
+                        "margin-block-end".to_string(),
+                        "1em".to_string(),
+                        false,
+                        (0, 0, 0),
+                        None,
+                    ));
                 }
                 // https://html.spec.whatwg.org/multipage/rendering.html#the-fieldset-and-legend-elements
                 "fieldset" => {
@@ -3027,16 +3053,62 @@ impl StyleSystem {
                 }
                 // R1690：HTML 渲染规范 UA 块级元素的默认 margin（chromium UA 样式表）。
                 // ZW 此前仅给 display:block 无 margin → blockquote/dd/figure 内容无缩进，
-                // 与 chromium 发散。blockquote/figure margin 1em 40px（上下 1em + 左右 40px），
-                // dl margin 1em 0，dd margin-left 40px（margin-inline-start，垂直 0）。
+                // 与 chromium 发散。R4451：逻辑化（chromium UA `margin-block:1em;
+                // margin-inline:40px` / `dd { margin-inline-start: 40px }` 同构）。
                 "blockquote" | "figure" => {
-                    ua_decl_inputs.push(("margin".to_string(), "1em 40px".to_string(), false, (0, 0, 0), None));
+                    ua_decl_inputs.push((
+                        "margin-block-start".to_string(),
+                        "1em".to_string(),
+                        false,
+                        (0, 0, 0),
+                        None,
+                    ));
+                    ua_decl_inputs.push((
+                        "margin-block-end".to_string(),
+                        "1em".to_string(),
+                        false,
+                        (0, 0, 0),
+                        None,
+                    ));
+                    ua_decl_inputs.push((
+                        "margin-inline-start".to_string(),
+                        "40px".to_string(),
+                        false,
+                        (0, 0, 0),
+                        None,
+                    ));
+                    ua_decl_inputs.push((
+                        "margin-inline-end".to_string(),
+                        "40px".to_string(),
+                        false,
+                        (0, 0, 0),
+                        None,
+                    ));
                 }
                 "dl" => {
-                    ua_decl_inputs.push(("margin".to_string(), "1em 0".to_string(), false, (0, 0, 0), None));
+                    ua_decl_inputs.push((
+                        "margin-block-start".to_string(),
+                        "1em".to_string(),
+                        false,
+                        (0, 0, 0),
+                        None,
+                    ));
+                    ua_decl_inputs.push((
+                        "margin-block-end".to_string(),
+                        "1em".to_string(),
+                        false,
+                        (0, 0, 0),
+                        None,
+                    ));
                 }
                 "dd" => {
-                    ua_decl_inputs.push(("margin".to_string(), "0 0 0 40px".to_string(), false, (0, 0, 0), None));
+                    ua_decl_inputs.push((
+                        "margin-inline-start".to_string(),
+                        "40px".to_string(),
+                        false,
+                        (0, 0, 0),
+                        None,
+                    ));
                 }
                 // pre/xmp/listing/plaintext：HTML 渲染规范 UA 样式表 white-space:pre（保留空白/换行）。
                 // R1658：ZW default_impl white_space 默认 Normal，故 <pre> 此前折叠空白/换行（真 bug）。
@@ -3050,7 +3122,21 @@ impl StyleSystem {
                 // 显式标 ul=disc / ol=decimal 同时修正 ol 默认 + ul 嵌套在 ol 内不误继承 decimal
                 //（chromium UA `ul,menu,dir{list-style-type:disc}` / `ol{list-style-type:decimal}`）。
                 "ul" | "ol" => {
-                    ua_decl_inputs.push(("margin".to_string(), "1em 0".to_string(), false, (0, 0, 0), None));
+                    // R4451：margin 逻辑化（chromium UA `margin-block: 1em` 同构）。
+                    ua_decl_inputs.push((
+                        "margin-block-start".to_string(),
+                        "1em".to_string(),
+                        false,
+                        (0, 0, 0),
+                        None,
+                    ));
+                    ua_decl_inputs.push((
+                        "margin-block-end".to_string(),
+                        "1em".to_string(),
+                        false,
+                        (0, 0, 0),
+                        None,
+                    ));
                     // R4449：logical `padding-inline-start: 40px`（chromium UA html.css 同款）——
                     // R4448 后置逻辑解析 + slr 行内轴映射 + R4449 别名消解（按 CascadeOrder 与
                     // author 物理别名择一，author `padding-bottom: 0` 胜 UA 时逻辑声明淘汰）

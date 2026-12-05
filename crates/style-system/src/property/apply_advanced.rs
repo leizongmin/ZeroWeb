@@ -3695,6 +3695,11 @@ pub(crate) fn logical_alias_physical_slot(
 /// 由 [`logical_alias_physical_slot`] 在 writing-mode 分派后调用。
 fn logical_alias_physical_slot_side(property: &str, side_str: &impl Fn(bool, bool) -> &'static str) -> Option<String> {
     Some(match property {
+        // R4451：margin-block-start 补注册——四边臂表缺此键致消解查表落 None，
+        // UA `margin-block-start`（R4451 UA 表逻辑化）无条件反杀 author 物理
+        // margin（371 案翻红实证：c5505-mrgn-*/block-flow-direction-* 案形
+        // author margin 声明被 UA 1em 覆盖）。
+        "margin-block-start" => format!("margin-{}", side_str(false, true)),
         "margin-block-end" => format!("margin-{}", side_str(false, false)),
         "margin-inline-start" => format!("margin-{}", side_str(true, true)),
         "margin-inline-end" => format!("margin-{}", side_str(true, false)),
