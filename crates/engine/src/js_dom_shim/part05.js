@@ -11926,10 +11926,11 @@
   // 2D 字典 / 'none' → true；16 元素 / 3D 字典 → false；mutable DOMMatrix 的 3D 槽
   // setter 写入非中性值（m13..m43 ≠ 0、m33/m44 ≠ 1，-0 与 0 同中性）永久清 false
   // （DOMMatrix-attributes keep-inherit/3d-setter 判官形；2D 槽 setter 在 3D 矩阵上
-  // TypeError）。构造字符串仅识别 CSS 'none' 关键字（大小写不敏感、可夹空白与注释，
-  // DOMMatrix-001 none 族）→ 单位阵；其余 transform-list 解析挂 k197b，先按
-  // SyntaxError DOMException 拒绝（001 invalid-string 判官形，DOMException 缺席宿主
-  // 退 TypeError 保持 F 不崩页）。序列仅 6/16 元素，其余 TypeError（001
+  // TypeError）。构造字符串识别 CSS 'none' 关键字（大小写不敏感、可夹空白与注释，
+  // DOMMatrix-001 none 族）与空串 → 单位阵；其余走 k197b <transform-list> 解析
+  // （_zwK197ParseTransformList），失败 SyntaxError DOMException 拒绝（001
+  // invalid-string 判官形，DOMException 缺席宿主退 TypeError 保持 F 不崩页）。
+  // 序列仅 6/16 元素，其余 TypeError（001
   // invalid-sequence 判官形）。字典走 DOMMatrixInit fixup：a↔m11 等 2D 对同时在场
   // 须同值（NaN≡NaN；-0 由 m 键优先保符号），3D 槽位成员在场且非中性值撞 is2D:true
   // → TypeError（DOMMatrixInit-validate-fixup 语料判官形）；undefined=缺席、null 按
@@ -11939,8 +11940,8 @@
   // 矩阵法，奇异 → 16 分量全 NaN 矩阵非 throw 非 identity（invert-non-invertible
   // 判官形）。multiply 乘积序 self × other（列主序 C[col*4+row]=Σ A[k*4+row]·B[col*4+k]，
   // 与 DOMMatrix-003 getMatrixTransform 行展开同形）；结果旗标 AND。字符串 stringifier
-  // 2D 'matrix(a, b, c, d, e, f)' / 3D 'matrix3d(...)' 基础形（CSS <number> 序列化
-  // 格式细则挂 k197b）。
+  // 2D 'matrix(a, b, c, d, e, f)' / 3D 'matrix3d(...)'；任一被序列化分量非有限 →
+  // InvalidStateError DOMException（stringifier/spec-examples 判官形）。
   // https://drafts.fxtf.org/geometry-1/#DOMMatrixReadOnly
   var _zwK197Idx = { a: 0, b: 1, c: 4, d: 5, e: 12, f: 13, m11: 0, m12: 1, m13: 2, m14: 3, m21: 4, m22: 5, m23: 6, m24: 7, m31: 8, m32: 9, m33: 10, m34: 11, m41: 12, m42: 13, m43: 14, m44: 15 };
   var _zwK197Pairs = [['a', 'm11', 1], ['b', 'm12', 0], ['c', 'm21', 0], ['d', 'm22', 1], ['e', 'm41', 0], ['f', 'm42', 0]];
@@ -12010,6 +12011,259 @@
     }
     return r;
   }
+  // k197b：<transform-list> 字符串解析（geometry-1 字符串构造与 setMatrixValue 同源）。
+  // CSS Transforms 1 §4 语法判据：函数名与 ( 直连（'translateX    (5px)' fail）、顶层
+  // 逗号 fail、参数个数严格（rotate 恒 1 参＝3 参逗号形 fail、matrix 恒 6、matrix3d 恒
+  // 16、translate 1-2、translate3d 恒 3、scale 1-2、scale3d 1-3、skew 1-2、rotate3d 恒
+  // 4、perspective 恒 1）；数学函数（sign()/sibling-index() 等）不识别即 fail。calc(…)
+  // 求值支持 + - * / 与嵌套括号/嵌套 calc()：乘除至多一侧带单位、除数须纯数且非零、
+  // 加减两侧归一后同单位（rad/grad/turn→deg 换算）；长度仅 px（无参考盒：% 与相对单位
+  // em/ex/ch/rem/cq*/vw/vh/vb/vi/vmin/vmax fail）；无单位零合法（translateX(0)），
+  // 无单位非零仅 <number> 位合法（rotate(5)/translateX(5) fail）。单位大小写不敏感；
+  // /*…*/ 注释按 CSS 语法在空白位剥离（scanner 前处理）。3D 函数族恒 is2D:false
+  // （Chrome 同形：translateZ(0px)/translate3d(0,0,0) 仍 3D）；perspective 长度须 px
+  // 且 > 0（d ≤ 0 fail，矩阵 m34=-1/d）。失败统一 SyntaxError DOMException
+  // （_zwK197SyntaxErr 同基座）。 https://drafts.csswg.org/css-transforms/#transform-functions
+  function _zwK197ParseNum(s) {
+    var m = /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?/.exec(s);
+    return m ? { v: parseFloat(m[0]), len: m[0].length } : null;
+  }
+  // 单位归一：返回 { u, k }（u ∈ ''|'px'|'deg'，k 换算系数）；% 与相对单位 fail → null。
+  function _zwK197CalcUnit(u) {
+    u = u.toLowerCase();
+    if (u === '') return { u: '', k: 1 };
+    if (u === 'px') return { u: 'px', k: 1 };
+    if (u === 'deg') return { u: 'deg', k: 1 };
+    if (u === 'rad') return { u: 'deg', k: 180 / Math.PI };
+    if (u === 'grad') return { u: 'deg', k: 0.9 };
+    if (u === 'turn') return { u: 'deg', k: 360 };
+    return null;
+  }
+  // calc() 求值：递归下降 sum→mul→atom；atom ∈ <number>[<unit>]/'('/嵌套 calc(…)。
+  function _zwK197Calc(expr) {
+    var s = expr, pos = 0;
+    function fail() { throw _zwK197SyntaxErr("Failed to construct 'DOMMatrix': The string is not a valid CSS transform list."); }
+    function ws() { while (pos < s.length && /\s/.test(s.charAt(pos))) pos++; }
+    function atom() {
+      ws();
+      if (s.charAt(pos) === '(') {
+        pos++;
+        var r0 = sum();
+        ws();
+        if (s.charAt(pos) !== ')') fail();
+        pos++;
+        return r0;
+      }
+      var cm = /^calc\(/i.exec(s.slice(pos));
+      if (cm) {
+        pos += cm[0].length;
+        var r1 = sum();
+        ws();
+        if (s.charAt(pos) !== ')') fail();
+        pos++;
+        return r1;
+      }
+      var num = _zwK197ParseNum(s.slice(pos));
+      if (!num) fail();
+      pos += num.len;
+      var um = /^[a-zA-Z]+/.exec(s.slice(pos));
+      if (!um) return { v: num.v, u: '' };
+      pos += um[0].length;
+      var cu = _zwK197CalcUnit(um[0]);
+      if (!cu) fail();
+      return { v: num.v * cu.k, u: cu.u };
+    }
+    function mul() {
+      var a = atom(), b, u, div;
+      ws();
+      while (pos < s.length && (s.charAt(pos) === '*' || s.charAt(pos) === '/')) {
+        div = s.charAt(pos) === '/';
+        pos++;
+        b = atom();
+        if (div) {
+          if (b.u !== '' || b.v === 0) fail();
+          u = a.u;
+        } else {
+          if (a.u !== '' && b.u !== '') fail();
+          u = (a.u === '') ? b.u : a.u;
+        }
+        a = { v: div ? a.v / b.v : a.v * b.v, u: u };
+        ws();
+      }
+      return a;
+    }
+    function sum() {
+      ws();
+      var a = mul(), b, u, op;
+      ws();
+      while (pos < s.length && (s.charAt(pos) === '+' || s.charAt(pos) === '-')) {
+        op = s.charAt(pos);
+        pos++;
+        b = mul();
+        if (a.u !== b.u && a.u !== '' && b.u !== '') fail();
+        u = (a.u === '') ? b.u : a.u;
+        a = { v: a.v + (op === '-' ? -b.v : b.v), u: u };
+        ws();
+      }
+      return a;
+    }
+    var out = sum();
+    ws();
+    if (pos !== s.length) fail();
+    return out;
+  }
+  // 单个 transform 参数：整参 calc(...) 或 <number>[<unit>]；kind ∈ 'n'|'px'|'deg'。
+  // 残余杂字符（'2 2' 的尾、'\0'、';'）fail；无单位零对任意 kind 合法（CSS 单位零）。
+  function _zwK197ArgVal(t, kind) {
+    t = t.replace(/^\s+|\s+$/g, '');
+    var num, um, cu, r;
+    if (/^calc\(/i.test(t)) {
+      if (t.slice(-1) !== ')') throw _zwK197SyntaxErr("Failed to construct 'DOMMatrix': The string is not a valid CSS transform list.");
+      r = _zwK197Calc(t.slice(5, -1));
+      if (r.u !== '' && r.u !== kind) throw _zwK197SyntaxErr("Failed to construct 'DOMMatrix': The string is not a valid CSS transform list.");
+      return r.v;
+    }
+    num = _zwK197ParseNum(t);
+    if (!num) throw _zwK197SyntaxErr("Failed to construct 'DOMMatrix': The string is not a valid CSS transform list.");
+    um = /^[a-zA-Z]+/.exec(t.slice(num.len));
+    if (um) {
+      cu = _zwK197CalcUnit(um[0]);
+      if (!cu || cu.u !== kind) throw _zwK197SyntaxErr("Failed to construct 'DOMMatrix': The string is not a valid CSS transform list.");
+      return num.v * cu.k;
+    }
+    if (t.slice(num.len) !== '') throw _zwK197SyntaxErr("Failed to construct 'DOMMatrix': The string is not a valid CSS transform list.");
+    if (num.v === 0) return 0;
+    if (kind !== 'n') throw _zwK197SyntaxErr("Failed to construct 'DOMMatrix': The string is not a valid CSS transform list.");
+    return num.v;
+  }
+  // rotate3d(x, y, z, deg)：轴角四元数展开（rotateAxisAngleSelf 同式）；零向量 fail。
+  function _zwK197Rot3dM(x, y, z, deg) {
+    var len = Math.sqrt(x * x + y * y + z * z);
+    if (len === 0) throw _zwK197SyntaxErr("Failed to construct 'DOMMatrix': The string is not a valid CSS transform list.");
+    var nx = x / len, ny = y / len, nz = z / len;
+    var half = deg * Math.PI / 360;
+    var sc = Math.sin(half) * Math.cos(half), sq = Math.sin(half) * Math.sin(half);
+    return { m: [
+      1 - 2 * (ny * ny + nz * nz) * sq, 2 * (nx * ny * sq + nz * sc), 2 * (nx * nz * sq - ny * sc), 0,
+      2 * (nx * ny * sq - nz * sc), 1 - 2 * (nx * nx + nz * nz) * sq, 2 * (ny * nz * sq + nx * sc), 0,
+      2 * (nx * nz * sq + ny * sc), 2 * (ny * nz * sq - nx * sc), 1 - 2 * (nx * nx + ny * ny) * sq, 0,
+      0, 0, 0, 1
+    ], is2D: false };
+  }
+  function _zwK197SkewXM(deg) { var t = Math.tan(deg * Math.PI / 180); return { m: [1, 0, 0, 0, t, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], is2D: true }; }
+  function _zwK197SkewYM(deg) { var t = Math.tan(deg * Math.PI / 180); return { m: [1, t, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], is2D: true }; }
+  // 单个 transform function → { m, is2D }（3D 族恒 false）。
+  function _zwK197FnMatrix(name, argStr) {
+    var bad = function () { throw _zwK197SyntaxErr("Failed to construct 'DOMMatrix': The string is not a valid CSS transform list."); };
+    var parts = [], depth = 0, cur = '', i, ch, m16, d;
+    for (i = 0; i < argStr.length; i++) {
+      ch = argStr.charAt(i);
+      if (ch === '(') depth++;
+      else if (ch === ')') depth--;
+      if (ch === ',' && depth === 0) { parts.push(cur); cur = ''; } else cur += ch;
+    }
+    parts.push(cur);
+    function arg(k, kind) { return _zwK197ArgVal(parts[k], kind); }
+    switch (name) {
+      case 'matrix':
+        if (parts.length !== 6) bad();
+        return { m: [arg(0, 'n'), arg(1, 'n'), 0, 0, arg(2, 'n'), arg(3, 'n'), 0, 0, 0, 0, 1, 0, arg(4, 'n'), arg(5, 'n'), 0, 1], is2D: true };
+      case 'matrix3d':
+        if (parts.length !== 16) bad();
+        m16 = [];
+        for (i = 0; i < 16; i++) m16.push(arg(i, 'n'));
+        return { m: m16, is2D: false };
+      case 'translate':
+        if (parts.length < 1 || parts.length > 2) bad();
+        return _zwK197TranslateM(arg(0, 'px'), parts.length === 2 ? arg(1, 'px') : 0, 0);
+      case 'translatex':
+        if (parts.length !== 1) bad();
+        return _zwK197TranslateM(arg(0, 'px'), 0, 0);
+      case 'translatey':
+        if (parts.length !== 1) bad();
+        return _zwK197TranslateM(0, arg(0, 'px'), 0);
+      case 'translatez':
+        if (parts.length !== 1) bad();
+        return { m: _zwK197TranslateM(0, 0, arg(0, 'px')).m, is2D: false };
+      case 'translate3d':
+        if (parts.length !== 3) bad();
+        return { m: _zwK197TranslateM(arg(0, 'px'), arg(1, 'px'), arg(2, 'px')).m, is2D: false };
+      case 'scale':
+        if (parts.length < 1 || parts.length > 2) bad();
+        return _zwK197ScaleM(arg(0, 'n'), parts.length === 2 ? arg(1, 'n') : arg(0, 'n'), 1);
+      case 'scalex':
+        if (parts.length !== 1) bad();
+        return _zwK197ScaleM(arg(0, 'n'), 1, 1);
+      case 'scaley':
+        if (parts.length !== 1) bad();
+        return _zwK197ScaleM(1, arg(0, 'n'), 1);
+      case 'scalez':
+        if (parts.length !== 1) bad();
+        return { m: _zwK197ScaleM(1, 1, arg(0, 'n')).m, is2D: false };
+      case 'scale3d':
+        if (parts.length < 1 || parts.length > 3) bad();
+        return { m: _zwK197ScaleM(arg(0, 'n'), parts.length >= 2 ? arg(1, 'n') : 1, parts.length === 3 ? arg(2, 'n') : 1).m, is2D: false };
+      case 'rotate':
+        if (parts.length !== 1) bad();
+        return _zwK197RotZM(arg(0, 'deg'));
+      case 'rotate3d':
+        if (parts.length !== 4) bad();
+        return _zwK197Rot3dM(arg(0, 'n'), arg(1, 'n'), arg(2, 'n'), arg(3, 'deg'));
+      case 'rotatex':
+        if (parts.length !== 1) bad();
+        return { m: _zwK197RotXM(arg(0, 'deg')).m, is2D: false };
+      case 'rotatey':
+        if (parts.length !== 1) bad();
+        return { m: _zwK197RotYM(arg(0, 'deg')).m, is2D: false };
+      case 'rotatez':
+        if (parts.length !== 1) bad();
+        return { m: _zwK197RotZM(arg(0, 'deg')).m, is2D: false };
+      case 'skew':
+        if (parts.length < 1 || parts.length > 2) bad();
+        return _zwK197Mul(_zwK197SkewXM(arg(0, 'deg')), _zwK197SkewYM(parts.length === 2 ? arg(1, 'deg') : 0));
+      case 'skewx':
+        if (parts.length !== 1) bad();
+        return _zwK197SkewXM(arg(0, 'deg'));
+      case 'skewy':
+        if (parts.length !== 1) bad();
+        return _zwK197SkewYM(arg(0, 'deg'));
+      case 'perspective':
+        if (parts.length !== 1) bad();
+        d = arg(0, 'px');
+        if (!(d > 0)) bad();
+        return { m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -1 / d, 0, 0, 0, 1], is2D: false };
+      default:
+        bad();
+    }
+  }
+  // <transform-list> 扫描：函数序列（名称与 ( 直连）＋空白分隔；空/纯空白/纯注释串
+  // fail（空串在入口先走 identity 臂）；返回 { m, is2D } 累乘结果。
+  function _zwK197ParseTransformList(str) {
+    var s = str.replace(/\/\*[\s\S]*?\*\//g, '');
+    var pos = 0, n = s.length, acc = { m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], is2D: true }, nameM, name, ch, depth, args;
+    function ws() { while (pos < n && /\s/.test(s.charAt(pos))) pos++; }
+    ws();
+    if (pos >= n) throw _zwK197SyntaxErr("Failed to construct 'DOMMatrix': The string is not a valid CSS transform list.");
+    while (pos < n) {
+      nameM = /^[a-zA-Z][-a-zA-Z0-9]*\(/.exec(s.slice(pos));
+      if (!nameM) throw _zwK197SyntaxErr("Failed to construct 'DOMMatrix': The string is not a valid CSS transform list.");
+      name = nameM[0].slice(0, -1).toLowerCase();
+      pos += nameM[0].length;
+      depth = 1; args = '';
+      while (pos < n) {
+        ch = s.charAt(pos);
+        if (ch === '(') depth++;
+        else if (ch === ')') { depth--; if (depth === 0) break; }
+        args += ch;
+        pos++;
+      }
+      if (depth !== 0) throw _zwK197SyntaxErr("Failed to construct 'DOMMatrix': The string is not a valid CSS transform list.");
+      pos++;
+      acc = _zwK197Mul(acc, _zwK197FnMatrix(name, args));
+      ws();
+    }
+    return acc;
+  }
   function _zwK197FromSequence(init) {
     var n = init.length;
     if (n !== 6 && n !== 16) {
@@ -12026,12 +12280,17 @@
     // null→"null"（WebIDL union 消解：DOMMatrixInit 非可空不接受 null，落 DOMString
     // 臂转字符串 "null" 再走解析——DOMMatrix-001 null 判官形 SyntaxError 而非 TypeError）。
     if (typeof init === 'string' || init === null) {
+      // null→"null"（WebIDL union 消解：DOMMatrixInit 非可空不接受 null，落 DOMString
+      // 臂转字符串 "null" 再走解析——DOMMatrix-001 null 判官形 SyntaxError 而非 TypeError）。
+      // 空串 → 单位阵（geometry-1：'none' 或空串返 identity；DOMMatrix-001 '' 判官形）。
+      var s0 = (init === null) ? 'null' : init;
+      if (s0 === '') return { m: IDENTITY, is2D: true };
       // CSS 'none' 关键字：剥 /*…*/ 注释与全部空白后大小写不敏感比较。
-      var t = (init === null ? 'null' : init).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, '');
+      var t = s0.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, '');
       if (t.toLowerCase() === 'none') return { m: IDENTITY, is2D: true };
-      // FIXME(k197b): <transform-list> 字符串解析（DOMMatrix-001 valid-string 族
-      // 10F＋setMatrixValue 同源）。先按 SyntaxError DOMException 拒绝。
-      throw _zwK197SyntaxErr("Failed to construct 'DOMMatrix': The string is not a valid CSS transform list.");
+      // k197b：<transform-list> 解析（失败 SyntaxError DOMException 保持——001
+      // invalid-string 判官形）。
+      return _zwK197ParseTransformList(s0);
     }
     if (init !== null && typeof init === 'object' && typeof init.length === 'number') return _zwK197FromSequence(init);
     return _zwK197FixupDict(init);
@@ -12218,8 +12477,19 @@
     return out;
   };
   _zwMRP.toString = function () {
-    var m = this._m;
-    if (this._2d) return 'matrix(' + m[0] + ', ' + m[1] + ', ' + m[4] + ', ' + m[5] + ', ' + m[12] + ', ' + m[13] + ')';
+    var m = this._m, i;
+    // 任一被序列化分量非有限 → InvalidStateError DOMException（geometry-1
+    // stringification 判官形：DOMMatrix-stringifier non-finite 族＋spec-examples
+    // 'matrix + " Batman!"'；直读内部槽不经属性 getter——stringifier throwing-getters
+    // 判官形）。CSS <number> 序列化＝ECMAScript ToString 最短往返形，精度判官无需
+    // 自实现格式化。
+    if (this._2d) {
+      if (!_zwAllFinite(m[0], m[1], m[4], m[5], m[12], m[13])) throw _zwDomException("Failed to serialize 'DOMMatrix': the matrix has non-finite components.", 'InvalidStateError');
+      return 'matrix(' + m[0] + ', ' + m[1] + ', ' + m[4] + ', ' + m[5] + ', ' + m[12] + ', ' + m[13] + ')';
+    }
+    for (i = 0; i < 16; i++) {
+      if (!isFinite(m[i])) throw _zwDomException("Failed to serialize 'DOMMatrix': the matrix has non-finite components.", 'InvalidStateError');
+    }
     return 'matrix3d(' + m.join(', ') + ')';
   };
   // 静态工厂：fromMatrix 仅字典（序列/字符串 TypeError）；fromFloat32/64Array 走序列臂。
@@ -12336,8 +12606,17 @@
     this._m = m;
     return this;
   };
-  // FIXME(k197b): setMatrixValue（DOMMatrixModify#set-matrix-value 字符串解析，
-  // 与构造器 <transform-list> 同源同挂）。
+  // k197b：setMatrixValue（DOMString 解析与构造器同源——空串/'none' → 单位阵替换，
+  // 其余 <transform-list> 累乘；失败 SyntaxError DOMException 传播且自身不变；spec
+  // 返回 undefined）。
+  DOMMatrix.prototype.setMatrixValue = function (transformList) {
+    var s0 = (transformList === undefined) ? 'none' : ((transformList === null) ? 'null' : String(transformList));
+    var r = (s0 === '') ? { m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], is2D: true }
+      : (s0.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, '').toLowerCase() === 'none')
+        ? { m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], is2D: true }
+        : _zwK197ParseTransformList(s0);
+    _zwK197Assign(this, r);
+  };
   DOMMatrix.fromMatrix = DOMMatrixReadOnly.fromMatrix;
   DOMMatrix.fromFloat32Array = DOMMatrixReadOnly.fromFloat32Array;
   DOMMatrix.fromFloat64Array = DOMMatrixReadOnly.fromFloat64Array;
