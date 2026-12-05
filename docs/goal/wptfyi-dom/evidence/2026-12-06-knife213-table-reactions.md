@@ -45,7 +45,7 @@
 
 基线 `/tmp/k212-b3-full.txt`（k212 收账后 **17924P/349F∪T**）。终判电池 `/tmp/k213-battery.log`（发射锚 md5：part03 `1d608374…`／part05 `a3cd1d8e…`，pid 1042274，TIME_LIMIT=2400，8.7 min 完跑 EXIT=2 含 F 常态）。
 
-- **F∪T multiset comm**（LC_ALL=C awk 提取＋全行键 comm）：**17953P/326F∪T vs 17924P/349F∪T**＝**GONE=13 恰刀面**（HTMLTableElement 10＋TableSection 2＋TableRow 1）、**NEWIN=0 字节级＝零 REG**。
+- **F∪T multiset comm**（LC_ALL=C awk 提取＋全行键 comm）：**17953P/336F∪T vs 17924P/349F∪T**（326 Fail＋10 Timeout）＝**GONE=13 恰刀面**（HTMLTableElement 10＋TableSection 2＋TableRow 1）、**NEWIN=0 字节级＝零 REG**。
 - **Timeout tally**：10=10 同键恒等（T-IDENTICAL）＝F 集对整页挂起盲区已覆盖。
 - **ΔP 页级闭合**（全电池仅 4 页漂移）：HTMLTableElement +10＋TableSection +2＋TableRow +1（刀面）＋gethtml +16（兄弟流负载截断 wobble 族——k212 轮该页 −560、本轮 +16 回弹，在案噪声族）＝**ΔP=+29 算术闭合**。
 - 终判：**零 REG，13F 全收编**。
