@@ -129,9 +129,13 @@ fn typed_right_parse_failure_falls_back() {
 #[test]
 /// 左侧解析失败回退：@property 注册型别＋元素基值不可解析 → None 回退
 /// 裸文本 text_eq（"oops"=="oops" → PASS——若误硬判 False 此钉红）。
+/// k292 起 `<color>` 注册值经 typed 站分型门（非法值 IACVT 裁除，raw 不再
+/// 直通查询面——同形 `--c: oops` 查询得 else FAIL＝spec 真值）；本钉换
+/// `<number>` 保 raw 形（typed 站数值臂仅 calc+font 相对单位域，plain 直通）
+/// 维持「左侧解析失败回退」机制原判据。
 fn typed_left_parse_failure_falls_back() {
     let (doc, _html, _body, div, _p) = make_test_dom();
-    let css = "@property --c { syntax: '<color>'; inherits: false; initial-value: black; } \
+    let css = "@property --c { syntax: '<number>'; inherits: false; initial-value: 0; } \
                @function --f() { result: if(style(--c:oops): PASS; else: FAIL); } \
                #main { --c: oops; --tmp: --f(); }";
     let mut sys = StyleSystem::new();

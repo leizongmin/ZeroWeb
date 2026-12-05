@@ -104,6 +104,10 @@ mod k290_mb_lh_whitelist_pins;
 /// k291：resolve_length Calc 臂 lh/rlh 叶基钉——fs 槽 calc+lh fail-closed 0
 /// 修复（语料判例 3 全形）＋rlh 叶臂＋双通道一致性控制锚。
 mod k291_calc_lh_ctx_pins;
+/// k292：注册属性 IACVT inherit 臂钉——直写非法/替换失败/产物不合 syntax
+/// 三站按 inherits 分路（inherits:true 取父表计算态值），语料
+/// registered-property-cssom test4＋invalid-at-computed-value-time 判例形。
+mod k292_iacvt_inherit_pins;
 /// k135：伪元素存储槽 background 判据扩面（CSS Shadow Parts §3.2.2）。
 mod kc5r135_slot_gate;
 /// k136：异种伪元素槽表＋first-line/first-letter part 通道 plumbing。

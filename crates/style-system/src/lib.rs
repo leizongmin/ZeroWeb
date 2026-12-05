@@ -4262,6 +4262,8 @@ impl StyleSystem {
         // font 维度）。站级扫描在 gather 建成后（4.5 前，见下方 k248 块）。
         // k263：扩数值 syntax（<number>/<integer>/<angle>/<percentage>——
         // calc 形 font 相对单位 typed 站同域，font 基依赖同缓存旁路缘由）。
+        // k292：扩 <color>（分型门站同域——IACVT inherit 臂产物依赖父表，
+        // gather 缓存键无本元素 IACVT 维度，同旁路缘由）。
         let own_typed_registered_active = cascaded.iter().any(|(k, _)| {
             k.starts_with("--")
                 && self.registered_properties.get(k).is_some_and(|reg| {
@@ -4272,6 +4274,7 @@ impl StyleSystem {
                             | Some("<integer>")
                             | Some("<angle>")
                             | Some("<percentage>")
+                            | Some("<color>")
                     )
                 })
         });
@@ -4430,7 +4433,7 @@ impl StyleSystem {
         //（css-properties-values-api：syntax ≠ `*` 的注册属性计算值按 syntax
         // 分量类型求值——本站把表内注册键值解算成 px 串，var() 消费端与
         // getComputedStyle 见 typed 产物）。窄域四重门：
-        // ① gate＝own 级联含注册 `<length>` 键（parent_shareable 快道天然无
+        // ① gate＝own 级联含注册 `<length>`/`<color>` 键（parent_shareable 快道天然无
         // own custom 不进站；父表值随父元素 compute 期已变换——px 串重解
         // 幂等，em 不会二次缩放）；② gather 缓存读写双向旁路
         //（own_typed_registered_active——产物 font 依赖，own_zwmt_active
@@ -4439,9 +4442,11 @@ impl StyleSystem {
         // FIXME(k248+): 预序替换后 typed 求值）；③b 字体度量单位 ex/cap/ch/
         // ic 及 em 环形（font-size 胜者 var() 形——消费端父基语义）→ 原样
         // 保留（首轮电池 pva P2F=4 收窄——见循环内注）；④ 求值失败
-        //（`<length>` 语法外：percentage/关键字/裸数/calc 不可解）→ 删键
-        //（guaranteed-invalid：后代 gather 回落继承同名/注册初值——FIXME:
-        // IACVT 细化同 attr() 站先例）。
+        //（语法外：percentage/关键字/裸数/非色文法等不可解）→ k292 IACVT
+        // inherit 臂（inherits:true 取父表计算态值——css-properties-values-api-1
+        // §2.4；父表缺名/非继承 → 删键：guaranteed-invalid 域后代 gather 回落
+        // 注册初值——FIXME(k292+): 消费端 var() 引用未注册名替注册属性计算值
+        // 形仍缺（registered-properties-inheritance「50px」判例域）。
         // <https://drafts.css-houdini.org/css-properties-values-api/#registering-custom-properties>
         // k286：分型失败标记旁表（IACVT 标记，装配点挂 style；
         // 非继承、每元素重算）。
@@ -4570,7 +4575,29 @@ impl StyleSystem {
                             self.viewport_height,
                         ) {
                             Some(px) => *v = px,
-                            None => drop_keys.push(k.clone()),
+                            // k292：IACVT inherit 臂（css-properties-values-api-1
+                            // §2.4「invalid at computed-value time」× inherits）。
+                            None => match iacvt_inherited_value(parent_style, k, reg.inherits) {
+                                Some(pv) => *v = pv.clone(),
+                                None => drop_keys.push(k.clone()),
+                            },
+                        }
+                    }
+                    // k292：<color> 分型门（css-properties-values-api-1 §3
+                    // compute the value；解析器与 engine gCS 读面
+                    // canonicalize_scalar 同源 parse_color——合法保 raw，读面
+                    // 分型串化「pink→rgb(255,192,203)」registered-property-cssom
+                    // test8 既有绿）；失败＝invalid at computed-value time 走
+                    // IACVT inherit 臂（inherits:true 取父表计算态值——
+                    // registered-property-cssom test4「hello」判例应得继承父值
+                    // rgb(0,0,255)；inherits:false 删键→读面 initial 兜底既有
+                    // 「banana→0px」判例）。
+                    Some("<color>") => {
+                        if zero_css_parser::values::parse_color(v.trim()).is_none() {
+                            match iacvt_inherited_value(parent_style, k, reg.inherits) {
+                                Some(pv) => *v = pv.clone(),
+                                None => drop_keys.push(k.clone()),
+                            }
                         }
                     }
                     // k263：数值 syntax calc 形 font 相对单位 typed 站（
@@ -4608,15 +4635,20 @@ impl StyleSystem {
         // 已覆盖（k269 gather 2.4 环成员除名＋gather 步骤 3 typed 注册 initial
         // 兜底——cycles 页 test1 判例），本站补消费端：注册属性声明值 var()
         // 代入失败（guaranteed-invalid＝invalid at computed-value time）→
-        // typed 回填 initial（消费端引用按计算值替换成功——cycles 页 test2
+        // typed 回填 inherit/initial（k292：inherits:true 取父表计算态值——
+        // css-properties-values-api-1 §2.4「invalid at computed-value time」×
+        // inherits，invalid-at-computed-value-time 页「--p3 → 42px」判例；
+        // inherits:false/无父值回落 initial——cycles 页 test2
         // 「--registered-2-e → 5px」判例）、universal 除名＋IACVT 标记旁表
         // （gCS 直读 guaranteed-invalid ''——test4-c/test5「universal syntax
         // becomes guaranteed-invalid」判例，initial 不救 universal IACVT）。
-        // 拓扑序（Kahn，被引用者先裁）：a: var(--b) 且 b 同败时 a 按 b 终值
-        // 裁定，HashMap 序漂移下 stamp 链结果稳定。代入成功键维持 raw（读面/
-        // 4.5 槽按终表逐读替换）＝零扰动。标记旁表＝k286
-        // typed_invalid_custom_props（engine gCS universal 拦截消费；非继承
-        // 每元素重算）。
+        // k292：代入成功键补分型产物门（替换成功但产物不合 syntax 同＝
+        // invalid at computed-value time——同页「--p5/--p7 → 42px」判例，
+        // inherits:true 取父值/inherits:false 回落 initial；合法产物维持 raw
+        // 读面逐读替换＝零扰动）。拓扑序（Kahn，被引用者先裁）：a: var(--b)
+        // 且 b 同败时 a 按 b 终值裁定，HashMap 序漂移下 stamp 链结果稳定。
+        // 标记旁表＝k286 typed_invalid_custom_props（engine gCS universal
+        // 拦截消费；非继承每元素重算）。
         // FIXME(k288+): 跨代引用环（环成员侧仅父表）子代 gather k269 可见、
         // 本站父表已除名不可见；fallback 引用环注册属性合取形未列（k287+
         // FIXME 同族）。
@@ -4649,13 +4681,40 @@ impl StyleSystem {
                 let mut queue: Vec<&str> = indeg.iter().filter(|(_, d)| **d == 0).map(|(k, _)| *k).collect();
                 let table = std::sync::Arc::make_mut(&mut self.custom_properties);
                 let mut iacvt_universal: Vec<String> = Vec::new();
+                // k292：IACVT 回填共享臂（css-properties-values-api-1 §2.4 ×
+                // css-variables-2 §invalid-at-computed-value-time）——inherits:
+                // true 取父表计算态值（gather 步骤 3 initial 兜底保证注册键
+                // 恒在，IACVT 链按父 compute 期归纳同基）；inherits:false/父
+                // 缺名 → initial 回填（typed 缺 initial 注册门外残形按
+                // universal 口径除名）。
+                let iacvt_fill = |n: &str,
+                                  reg: Option<&RegisteredProperty>,
+                                  table: &mut HashMap<String, String>,
+                                  iacvt_universal: &mut Vec<String>| {
+                    let inherits = reg.is_some_and(|r| r.inherits);
+                    match iacvt_inherited_value(parent_style, n, inherits) {
+                        Some(pv) => {
+                            table.insert(n.to_string(), pv.clone());
+                        }
+                        None => match reg.and_then(|r| r.initial_value.clone()) {
+                            Some(iv) => {
+                                table.insert(n.to_string(), iv);
+                            }
+                            None => {
+                                table.remove(n);
+                                iacvt_universal.push(n.to_string());
+                            }
+                        },
+                    }
+                };
                 while let Some(n) = queue.pop() {
                     // 已被前序 stamp 成 plain（initial 回填无 var(）→ 裁定幂等跳过。
                     let Some(raw) = table.get(n).filter(|v| v.contains("var(")).cloned() else {
                         continue;
                     };
                     let reg = self.registered_properties.get(n);
-                    let fail = computed::resolve_var_checked(&raw, table).is_none();
+                    let resolved = computed::resolve_var_checked(&raw, table);
+                    let fail = resolved.is_none();
                     if fail {
                         match reg.and_then(|r| r.syntax.as_deref()) {
                             // universal（syntax 描述符剥取失败 None 维持 raw
@@ -4666,16 +4725,37 @@ impl StyleSystem {
                                 table.remove(n);
                                 iacvt_universal.push(n.to_string());
                             }
-                            Some(_) => match reg.and_then(|r| r.initial_value.clone()) {
-                                Some(iv) => {
-                                    table.insert(n.to_string(), iv);
-                                }
-                                None => {
-                                    table.remove(n);
-                                    iacvt_universal.push(n.to_string());
-                                }
-                            },
+                            Some(_) => iacvt_fill(n, reg, table, &mut iacvt_universal),
                             None => {}
+                        }
+                    } else if let (Some(prod), Some(reg)) = (resolved.as_deref(), reg) {
+                        // k292：分型产物门（替换成功但产物不合 syntax ＝
+                        // invalid at computed-value time，css-properties-values-api-1
+                        // §3 compute the value 步骤 2——「--p5: var(--incompatible)」
+                        // inherits:true 应得继承父值 42px/inherits:false 回落
+                        // initial 0px 判例）。合法产物（<length> length/calc 形
+                        // ／<color> 色文法）维持 raw 直通零扰动；残 var( 链
+                        // （resolve 不递归尽形的防御位）不裁。
+                        let prod_live = !prod.contains("var(");
+                        let prod_invalid = match reg.syntax.as_deref() {
+                            Some("<length>") if prod_live => {
+                                let font_px =
+                                    own_font_size_px(cascaded, parent_style, self.viewport_width, self.viewport_height);
+                                let lh_px = own_line_height_px(cascaded, parent_style, font_px);
+                                typed_registered_length_px(
+                                    prod,
+                                    font_px,
+                                    lh_px,
+                                    self.viewport_width,
+                                    self.viewport_height,
+                                )
+                                .is_none()
+                            }
+                            Some("<color>") if prod_live => zero_css_parser::values::parse_color(prod.trim()).is_none(),
+                            _ => false,
+                        };
+                        if prod_invalid {
+                            iacvt_fill(n, Some(reg), table, &mut iacvt_universal);
                         }
                     }
                     for dep in dependents.get(n).into_iter().flatten() {
@@ -6766,6 +6846,29 @@ fn own_font_size_px(
 /// [`computed::resolve_length`]（与标准属性消费端同分辨率语义——em/rem/vw
 /// 及 ex/ic 等字体相对单位同引擎度量，消费端零漂移）；calc 形走 parse_calc
 /// ＋字体/视口上下文求值（rem＝根 font 基、percentage 无 basis → None）。
+/// k292：注册属性 IACVT inherit 兜底源（css-properties-values-api-1 §2.4
+/// 「invalid at computed-value time」× css-variables-2
+/// <https://drafts.csswg.org/css-variables-2/#invalid-at-computed-value-time>）：
+/// 声明值分型失败/替换失败时 `inherits: true` 的计算值取**父表计算态值**
+///（gather 步骤 3 initial 兜底保证注册键恒在——无空链；IACVT 链按父元素
+/// compute 期本规则已消解归纳同基）；`inherits: false` → None（调用方回落
+/// initial 兜底既有臂，registered-property-cssom「banana→0px」判例）。
+fn iacvt_inherited_value<'a>(
+    parent_style: Option<&'a ComputedStyle>,
+    name: &str,
+    inherits: bool,
+) -> Option<&'a String> {
+    if !inherits {
+        return None;
+    }
+    parent_style.and_then(|ps| ps.custom_properties.get(name))
+}
+
+/// k248：registered custom property typed `<length>` 求值（css-properties-
+/// values-api computed value steps：syntax 分量类型化）。数值/单位形走
+/// [`computed::resolve_length`]（与标准属性消费端同分辨率语义——em/rem/vw
+/// 及 ex/ic 等字体相对单位同引擎度量，消费端零漂移）；calc 形走 parse_calc
+/// ＋字体/视口上下文求值（rem＝根 font 基、percentage 无 basis → None）。
 /// k287：lh 基＝调用方传入的元素 used line-height（css-values-4 #lh——
 /// registered-property-computation `10lh` @ `line-height: 20px` → `200px`
 /// 判例；None 缺省回落通用 1.2em 近似臂）。首字节门拒关键字/函数残形
@@ -7755,6 +7858,12 @@ static K290_MB_LH_WHITELIST_FACE: [u8; 31] = *b"ZW-K290-MB-LH-WHITELIST-FACE000"
 #[used]
 #[allow(dead_code)]
 static K291_CALC_LH_CTX_FACE: [u8; 27] = *b"ZW-K291-CALC-LH-CTX-FACE000";
+
+/// k292 face 指纹（bin 字节锚——`#[used]` 防 release DCE；电池链 gen 门
+/// grep 消费）。
+#[used]
+#[allow(dead_code)]
+static K292_IACVT_INHERIT_FACE: [u8; 27] = *b"ZW-K292-IACVT-INHERIT-FACE0";
 
 /// k285：engine 注册真值单向推送镜像（`CSS.registerProperty` 成功后调用；
 /// 同名覆盖＝spec 后注册胜出）。`syntax` 为归一描述符内容（engine 侧注册

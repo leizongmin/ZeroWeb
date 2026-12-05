@@ -60,7 +60,9 @@ fn k248_typed_px_em_calc_forms() {
 }
 
 /// k248-s3：`<length>` 语法外值（percentage——`<length-percentage>` 才含）
-/// → 删键（guaranteed-invalid，表内无该键）。
+/// → IACVT（css-properties-values-api-1 §2.4）。k292 起 inherits:true 取
+/// 父表计算态值（父无声明＝gather 步骤 3 initial 兜底 '0px'——invalid-at-
+/// computed-value-time 页判据：注册属性计算值不落 guaranteed-invalid）。
 #[test]
 fn k248_invalid_percent_dropped() {
     let css = r#"
@@ -68,7 +70,7 @@ fn k248_invalid_percent_dropped() {
         #t { --x: 50%; }
     "#;
     let html = r#"<html><head></head><body><div id="t"></div></body></html>"#;
-    assert_eq!(computed_custom(html, css, "#t", "--x"), None);
+    assert_eq!(computed_custom(html, css, "#t", "--x").as_deref(), Some("0px"));
 }
 
 /// k248-s4：未消解替换函数残形（var(...)）原样保留——typed 站不触碰，
