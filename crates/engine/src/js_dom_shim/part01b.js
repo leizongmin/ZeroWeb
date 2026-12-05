@@ -1314,6 +1314,13 @@
         else if (!_zwF('scrollbars') || !_zwLegacyBool(_zwFeat.scrollbars)) _zwPopup = true;
         else _zwPopup = !_zwF('status') || !_zwLegacyBool(_zwFeat.status);
       }
+      // k189：noopener/noreferrer 打开的 browsing context 恒非 popup——六 BarProp
+      // 全 visible，显式 "popup" 特征被压制。spec 文本步序（noopener/noreferrer
+      // 先行移除、popup 键在场即按值判定）与 Chrome 实测相反（wpt
+      // window-open-popup-behavior 51 案：Chrome 51/51 全过、Firefox 25/51），
+      // 按 WPT/Chrome 契约落 noopener 真时强制非 popup。
+      // https://html.spec.whatwg.org/multipage/window-object.html#window-open-steps
+      if (_zwNoopener) _zwPopup = false;
       // k188：geometry 特征解析（整数提取截断形——可选空白/符号＋数字序列，
       // 首个非数字后忽略，无数字前缀 fail；语料语义 '405.5'→405、'-404.5'
       // →-404、'405e1'→405，WPT 断言名 "value after first non-digit will be
