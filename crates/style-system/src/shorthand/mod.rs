@@ -391,7 +391,10 @@ fn expand_one(property: &str, value: &str, important: bool, specificity: (u32, u
     // 颜色当合法应用。此处直接丢弃整个简写声明（与 chromium 一致：含转义首尾空白
     // 的简写值视为非法）。长属性（color 等）不经此路径，由 apply/parse_color 不 trim
     // 自行拒绝（R2127）。driving：escapes-014/015/016（与 R2132 tokenizer `\` 路由联合）。
-    if value.starts_with(char::is_whitespace) || value.ends_with(char::is_whitespace) {
+    // k295：custom property 豁免——其值＝`<declaration-value>?` 原文（含纯空白
+    // 值＝单空格形，WPT variable-definition「white space value」判例），不经
+    // 简写展开（`_ =>` 透传无 split_whitespace 重切风险），守卫机理不适用。
+    if !property.starts_with("--") && (value.starts_with(char::is_whitespace) || value.ends_with(char::is_whitespace)) {
         return vec![];
     }
 

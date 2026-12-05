@@ -183,8 +183,11 @@ fn k288_universal_iacvt_color_unset_inherit() {
 #[test]
 fn k288_empty_custom_value_inline_kept() {
     // 空值声明合法（var-reference-registered-properties「Empty universal」1F）：
-    // inline `--zzempty: ;`（custom 值文法 `<declaration-value>?`）落表 ''
-    // ＋color 槽 var() 代入 '' → 'red' 生效（HEAD 空值声明丢弃＝红）。
+    // inline `--zzempty: ;`（custom 值文法 `<declaration-value>?`）落表＋color
+    // 槽 var() 代入 → 'red' 生效（HEAD 空值声明丢弃＝红）。
+    // k295 修订：落表值由 '' 改单空格（css-variables-1 §2 序列化形，WPT
+    // variable-definition「white space value」判例期望 " "）——判例实质（空值
+    // 声明保留＋var() 代入实值不断 fallback）不变，token 等价零漂。
     let (mut doc, _html, _body, _div, p) = make_test_dom();
     doc.set_attribute(p, "id", "actual");
     doc.set_attribute(p, "style", "--zzempty: ;color: var(--zzempty) red");
@@ -193,8 +196,8 @@ fn k288_empty_custom_value_inline_kept() {
     let st = styles.get(&p).expect("p style");
     assert_eq!(
         table_of(st).get("--zzempty").map(String::as_str),
-        Some(""),
-        "empty custom declaration kept"
+        Some(" "),
+        "empty custom declaration kept (k295: single-space serialization)"
     );
     assert_eq!(
         st.color,

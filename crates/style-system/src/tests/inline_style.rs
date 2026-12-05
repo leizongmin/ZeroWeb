@@ -237,3 +237,112 @@ fn test_inline_style_if_function_not_truncated_at_semicolon() {
     let got = style.custom_properties.get("--prop").cloned().unwrap_or_default();
     assert_eq!(got, "true_value");
 }
+
+// ── k295：variable-definition.html 23F 勘形钉面（inline 通道三臂）───────
+// 判例页 css/css-variables/variable-definition.html（73 案三断言通道，gen
+// 臂 23F）：Arm N 名校验 `--` 精确名拒收＋Arm C 自定义键 case-sensitive
+// ＋Arm S 空值/纯空白值序列化单空格。engine inline CSSOM 读面（cssText/
+// getPropertyValue/setProperty）同判例的 inline 通道残 9F＝peer 域挂账。
+
+#[test]
+fn k295_inline_custom_name_double_dash_exact_rejected() {
+    // Arm N：`--:value`——名 `--` 无 ident 余部＝非法自定义名（亦非合法标准
+    // 属性名），声明整体丢弃（计算面 absent）。
+    let decls = parse_inline_style("--:value");
+    assert!(decls.iter().all(|(p, _, _)| p != "--"), "got {decls:?}");
+}
+
+#[test]
+fn k295_inline_custom_name_case_sensitive() {
+    // Arm C：`--var:value1; --Var:value2`——键保留原大小写（css-variables-1
+    // §2 case-sensitive；旧全量小写合并致双键同落 `--var` 末值胜）。
+    let decls = parse_inline_style("--var:value1; --Var:value2");
+    assert_eq!(
+        decls,
+        vec![
+            ("--var".to_string(), "value1".to_string(), false),
+            ("--Var".to_string(), "value2".to_string(), false),
+        ]
+    );
+}
+
+#[test]
+fn k295_inline_custom_empty_value_single_space() {
+    // Arm S：`--var:;` / `--var: ` / `--var:  `——空值/纯空白值合法
+    //（`<declaration-value>?`），计算值序列化单个空格（键在表＝实值，
+    // 与 guaranteed-invalid 除名缺席可区分）。
+    for src in ["--var:;", "--var: ", "--var:  "] {
+        let decls = parse_inline_style(src);
+        assert_eq!(
+            decls,
+            vec![("--var".to_string(), " ".to_string(), false)],
+            "src {src:?}"
+        );
+    }
+}
+
+#[test]
+fn k295_inline_standard_empty_value_still_dropped() {
+    // 标准属性空值声明维持丢弃（R3212 既有形零漂）。
+    let decls = parse_inline_style("width:; color:red");
+    assert_eq!(decls, vec![("color".to_string(), "red".to_string(), false)]);
+}
+
+#[test]
+fn k295_inline_custom_empty_value_computed_and_child_inherit_space() {
+    // Arm S 计算面＋继承面：inline `--var: ` → 自身 custom 表 " "，子元素
+    // 继承同值（Cascading 通道判例：got '' → 期望 " "）。走全文档递归
+    // compute_styles——单元素路径 parent_custom 恒空表（compute_element_style
+    // P 形注），不承载继承面。
+    let mut doc = Document::new();
+    let root = doc.root();
+    let html = doc.create_element("html");
+    doc.append_child(root, html).unwrap();
+    let body = doc.create_element("body");
+    doc.append_child(html, body).unwrap();
+    let parent = doc.create_element("div");
+    doc.set_attribute(parent, "style", "--var: ");
+    doc.append_child(body, parent).unwrap();
+    let child = doc.create_element("span");
+    doc.append_child(parent, child).unwrap();
+    let stylesheets = CssParser::parse_stylesheet("");
+    let mut sys = StyleSystem::new();
+    let styles = sys.compute_styles(&doc, &[stylesheets]);
+    let pstyle = styles.get(&parent).expect("parent style");
+    assert_eq!(
+        pstyle.custom_properties.get("--var").map(String::as_str),
+        Some(" "),
+        "parent custom table"
+    );
+    let cstyle = styles.get(&child).expect("child style");
+    assert_eq!(
+        cstyle.custom_properties.get("--var").map(String::as_str),
+        Some(" "),
+        "child inherits declared-empty value as real value"
+    );
+}
+
+#[test]
+fn k295_inline_custom_case_keys_computed_table_distinct() {
+    // Arm C 计算面：双 case 键同表共存，各得各值。
+    let (doc, div) = make_doc_with_inline_style("--var:value1; --Var:value2");
+    let stylesheets = CssParser::parse_stylesheet("");
+    let mut sys = StyleSystem::new();
+    let style = sys.compute_element_style(&doc, div, &[], None);
+    assert_eq!(style.custom_properties.get("--var").map(String::as_str), Some("value1"));
+    assert_eq!(style.custom_properties.get("--Var").map(String::as_str), Some("value2"));
+}
+
+#[test]
+fn k295_inline_custom_name_with_whitespace_rejected() {
+    // Arm W：custom 名含空白（尾随/内嵌）＝拒收——判例「CSSOM.setProperty
+    // with space 1/2/3」期望 absent（真根因＝engine setProperty 名校验缺失，
+    // peer 域挂账；本臂＝声明摄取面补偿守门）。标准属性名 trim 形不受扰。
+    assert!(parse_inline_style("--varU2 : green").is_empty());
+    assert!(parse_inline_style("--varU3 name : green").is_empty());
+    assert_eq!(
+        parse_inline_style("width : 200px"),
+        vec![("width".to_string(), "200px".to_string(), false)],
+        "standard property ws-before-colon stays legal"
+    );
+}

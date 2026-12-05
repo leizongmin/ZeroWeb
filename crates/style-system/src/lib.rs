@@ -6881,14 +6881,52 @@ fn parse_inline_style(style_attr: &str) -> Vec<(String, String, bool)> {
         }
         // 按第一个冒号分割属性名和值
         if let Some(colon_pos) = decl.find(':') {
-            let property = decl[..colon_pos].trim().to_lowercase();
+            // k295：属性名归一分臂。标准属性 ASCII ci → 小写（CSS Syntax §5，
+            // 旧全量小写形）；自定义属性名 case-sensitive（css-variables-1 §2，
+            // sheet 站 consume_declaration 同式分臂）且须 `--` 前缀 + 非空余部：
+            // `--` 精确名＝非法自定义名（亦非合法标准属性名）→ 声明整体丢弃
+            //（WPT variable-definition「no char variable」判例：`--:value`
+            // 计算面 absent——旧形收留 `--` 键致 gCS 得 "value"）。
+            // <https://drafts.csswg.org/css-variables-1/#defining-variables>
+            // k295 Arm W：custom 名含任何空白＝拒收（判例「CSSOM.setProperty
+            // with space 1/2/3」期望 absent——真根因站＝engine setProperty 名
+            // ident 校验缺失把 `--varUnique2 ` 原文写入 style 属性，peer 域
+            // 挂账；本臂为声明摄取面补偿性守门，engine 收口后可撤）。
+            // FIXME(k295+): engine setProperty 名校验收口后复核本臂去留。
+            let raw_slice = &decl[..colon_pos];
+            if raw_slice.starts_with("--") && raw_slice.contains(char::is_whitespace) {
+                continue;
+            }
+            let raw_name = raw_slice.trim();
+            let property = if raw_name == "--" {
+                continue;
+            } else if raw_name.starts_with("--") {
+                raw_name.to_string()
+            } else {
+                raw_name.to_lowercase()
+            };
             let mut value = decl[colon_pos + 1..].trim().to_string();
             // k288：custom property 空值声明合法（值文法 `<declaration-value>?`
-            //——「Empty universal custom property」判例 `--x:;` 落表 ''，var()
-            // 代入空串后接续 token 解析）；标准属性空值声明非法维持丢弃。
+            //——「Empty universal custom property」判例 `--x:;` 落表，var()
+            // 代入后接续 token 解析）；标准属性空值声明非法维持丢弃。
+            // k295：空值/纯空白值（首尾 trim 后空）的计算值＝单个空格
+            //（css-variables-1 §2 序列化形，WPT variable-definition「white
+            // space value」「can overwrite with no value」判例期望 " "）——键
+            // 在表＝空值实值，与 guaranteed-invalid（除名缺席）恒可区分；替换
+            // 视图内 " " 与 "" token 等价（var() 消费端零漂，var-reference
+            // 「Empty universal」判例代入空值不断 fallback）。
+            // FIXME(k295+): sheet 通道（consume_declaration 延迟空白）空值
+            // 落 '' 同步单空格化未做——语料未观测，挂账。
             // <https://drafts.csswg.org/css-variables-1/#syntax>
-            if property.is_empty() || (value.is_empty() && !property.starts_with("--")) {
+            if property.is_empty() {
                 continue;
+            }
+            if value.is_empty() {
+                if property.starts_with("--") {
+                    value.push(' ');
+                } else {
+                    continue;
+                }
             }
             // 检查 !important
             let important = if let Some(bang_pos) = value.rfind("!important") {
@@ -8014,6 +8052,12 @@ static K293_INHERIT_COMPUTED_FACE: [u8; 30] = *b"ZW-K293-INHERIT-COMPUTED-FACE0"
 #[used]
 #[allow(dead_code)]
 static K294_SLOT_IACVT_FACE: [u8; 24] = *b"ZW-K294-SLOT-IACVT-FACE0";
+
+/// k295 face 指纹（bin 字节锚——`#[used]` 防 release DCE；电池链 gen 门
+/// grep 消费）。
+#[used]
+#[allow(dead_code)]
+static K295_VARDEF_FACE: [u8; 20] = *b"ZW-K295-VARDEF-FACE0";
 
 /// k285：engine 注册真值单向推送镜像（`CSS.registerProperty` 成功后调用；
 /// 同名覆盖＝spec 后注册胜出）。`syntax` 为归一描述符内容（engine 侧注册
