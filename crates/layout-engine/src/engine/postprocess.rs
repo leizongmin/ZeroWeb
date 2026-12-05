@@ -1237,6 +1237,14 @@ pub(super) fn apply_relative_offsets_inline(root: &mut LayoutBox, styles: &HashM
 
 /// Final Inline Layout Pass（Phase A）。
 ///
+/// k300 face 指纹（bin 字节锚——`#[used]` 防 release DCE；电池链 gen 门 grep
+/// 消费）。css-values-5 §8 calc-size height 槽 used 值：R5117 后处理对 k187
+/// 槽承载形让位（双写竞态根除——`calc-size(any, 31% + 12px)` auto 容器
+/// 15.72→12px 实证）。
+#[used]
+#[allow(dead_code)]
+static K300_CALCSIZE_HGT_FACE: [u8; 26] = *b"ZW-K300-CALCSIZE-HGT-FACE0";
+
 /// 后处理：修正 `calc(P% ± Npx)` 计算的尺寸。
 ///
 /// taffy 不支持 calc 表达式。converter 将 `calc(100% - 6px)` 近似为 `Percent(1.0)`，
@@ -1281,9 +1289,18 @@ fn apply_calc_size_adjustments_inner(
     let Some(node_id) = root.node_id else { return };
     let Some(style) = styles.get(&node_id) else { return };
 
+    // k300（css-values-5 §8）：calc-size 槽承载形（k187 声明原文槽）的 used
+    // 值由 calc_size slot pass 布局期解析（indefinite 语境 % 项按 0——
+    // `calc-size(any, 31% + 12px)` auto 容器期望 12px）；本 pass 按声明
+    // Calc 形再写一遍会以首趟伪 CB 覆盖槽值（15.72 = 31%×12+12 实证）。
+    // 槽在场即让位（width/height 两臂各按本轴槽判据；无槽的普通
+    // calc(P%±Npx) 声明与 min/max 槽形不受扰）。
+    let width_slot_present = style.calc_size_slots.as_ref().is_some_and(|sl| sl.width.is_some());
+    let height_slot_present = style.calc_size_slots.as_ref().is_some_and(|sl| sl.height.is_some());
+
     // 检查 width 是否为 calc(P% ± Npx) 模式
     if let LengthValue::Calc(expr) = &style.width {
-        if let Some((pct, px_offset)) = extract_calc_percentage_and_offset(expr) {
+        if !width_slot_present && let Some((pct, px_offset)) = extract_calc_percentage_and_offset(expr) {
             // R5117：基准 = 包含块 content 宽（cb_base_on）；缺包含块基准
             //（abspos/根）→ 旧基 root.width（taffy 已解析的百分比部分）。
             let base_width = if cb_base_on {
@@ -1315,7 +1332,7 @@ fn apply_calc_size_adjustments_inner(
 
     // 检查 height 是否为 calc(P% ± Npx) 模式
     if let LengthValue::Calc(expr) = &style.height {
-        if let Some((pct, px_offset)) = extract_calc_percentage_and_offset(expr) {
+        if !height_slot_present && let Some((pct, px_offset)) = extract_calc_percentage_and_offset(expr) {
             let base_height = if cb_base_on {
                 cb_height.unwrap_or(root.height) as f64
             } else {
