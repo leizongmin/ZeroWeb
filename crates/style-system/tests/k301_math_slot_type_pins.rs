@@ -84,6 +84,18 @@ const INFINITY_PINS: &[(&str, &str, bool)] = &[
     ),
 ];
 
+/// 电池 recon P2F 修正钉（calc-infinity-nan-serialize-angle 三判例）：
+/// 角度因子位 × 嵌套全 number 聚合——内层聚合本地父串剜除后未必剩角度词
+/// 元，provenance 只裁顶层（css-values-4 §8.1 型别检查 + §comp-func）。
+const NAN_NEST_PINS: &[(&str, &str, bool)] = &[
+    ("transform", "rotate(calc(1deg * max(NaN, min(0,10))))", true),
+    ("transform", "rotate(calc(1deg * max(0, min(10, NaN))))", true),
+    ("transform", "rotate(calc(1deg * max(0, min(NaN, 10))))", true),
+    // 过杀守卫：顶层全 number 聚合无角度因子仍拒（嵌套豁免不外溢顶层）
+    ("transform", "rotate(calc(max(min(1), 2)))", false),
+    ("transform", "rotate(calc(1 * min(max(1), 2)))", false),
+];
+
 #[test]
 fn k301_validate_slot_type_pins() {
     for (prop, val, want) in PINS {
@@ -102,6 +114,17 @@ fn k301_infinity_aggregate_pins() {
             validate_decl_value(prop, val),
             *want,
             "validate {prop}: {val:?} 无穷关键词聚合判决漂移"
+        );
+    }
+}
+
+#[test]
+fn k301_nan_nested_provenance_pins() {
+    for (prop, val, want) in NAN_NEST_PINS {
+        assert_eq!(
+            validate_decl_value(prop, val),
+            *want,
+            "validate {prop}: {val:?} 嵌套聚合 provenance 判决漂移"
         );
     }
 }

@@ -1289,6 +1289,17 @@ fn angle_slot_aggregate_math_valid(s: &str) -> bool {
         match aggregate_call_kind(span) {
             None => return false,
             Some(AggArgKind::Number) => {
+                // 包裹角度 provenance 只裁顶层聚合（parent 即整式 lower）：
+                // number 结果流入 angle 槽是否享受文法位宽容是 calc 表达式级
+                // 问题；嵌套聚合（`max(NaN, min(0,10))` 内层 min）的结果被
+                // 外层聚合消费，其本地父串（外层实参串）剜除后未必剩角度词
+                // 元——`rotate(calc(1deg * max(NaN, min(0,10))))` 语料判例
+                // 驱动（calc-infinity-nan-serialize-angle；外层 provenance
+                // 由 `1deg *` 因子提供）。span/parent 同源 lower 子切片，
+                // len 比对即顶层判据。
+                if parent.len() != lower.len() {
+                    continue;
+                }
                 // 父串剜除聚合跨度后的剩余含角度词元？（span/parent 同源
                 // lower 子切片，指针差即字节偏移）
                 let off = span.as_ptr() as usize - parent.as_ptr() as usize;
