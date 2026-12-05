@@ -7939,6 +7939,23 @@
           }
         }
       }
+      // 刀195（wptfyi-dom）：Geometry Interfaces 构造器转发——几何族（Geometry
+      // Interfaces spec §3-5）非 HTML 元素接口，`__zwHtmlTagIface` 值集与
+      // `_zwHtmlElementIfaces` 清单均不含 → iframe realm 几何构造器全缺
+      //（default-toJSON-cross-realm 的 `other.DOMRectReadOnly` undefined →
+      // TypeError；探针 k195-djcr gOPNlen=313 面实证）。DOMQuad 引擎级缺席
+      //（主窗亦 undefined）由幂等守卫天然跳过，落库后自动纳入转发。polyfill
+      // 单 realm：主 window 构造器直引（R181/k117h 同模式；R187/s376 既定
+      //「跨 realm intrinsic distinctness 不支持」单 realm 近似边界不变——
+      // toJSON 结果对象落共享 Object.prototype，djcr 断言两侧同值成立）。
+      // https://www.w3.org/TR/geometry-1/
+      var _k195GeoIfaces = ['DOMRectReadOnly', 'DOMRect', 'DOMPointReadOnly', 'DOMPoint', 'DOMMatrixReadOnly', 'DOMMatrix', 'DOMQuad'];
+      for (var _k195Gi = 0; _k195Gi < _k195GeoIfaces.length; _k195Gi++) {
+        var _k195Gn = _k195GeoIfaces[_k195Gi];
+        if (win[_k195Gn] === undefined && typeof globalThis[_k195Gn] === 'function') {
+          win[_k195Gn] = globalThis[_k195Gn];
+        }
+      }
       // k117i：iframe realm getComputedStyle 转发——cbie/pseudo-class-defined 的
       // `w.getComputedStyle(el).color` 颜色断言此前炸 "view.getComputedStyle is not
       // a function"（R181 iface 转发表只覆盖构造器，CSSOM 方法面缺失）。JS 层
