@@ -351,6 +351,12 @@ pub(crate) fn registration_known(name: &str) -> bool {
     lookup(name).is_some()
 }
 
+/// 注册 syntax 是否 universal `*`（k288 IACVT 直读拦截消费——typed IACVT 走
+/// 「无声明值→initial」既有兜底，universal → guaranteed-invalid ''）。
+pub(crate) fn registration_is_universal(name: &str) -> bool {
+    registration_of(name).is_some_and(|(s, _)| matches!(s, SyntaxDescriptor::Universal))
+}
+
 /// 注册 syntax 描述符串化（刀 TD1：shim computed typed 重ify 分型 + registered
 /// append 门判据消费；未注册返 None）。Combined 形分量 `|` 并置，乘子直挂分量尾
 ///（`<length>+` / `<url>#`）；ident 字面量保原文大小写（spec 字面量敏感）。

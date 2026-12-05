@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use zero_css_parser::values::{CalcExpr, LengthValue};
 use zero_css_parser::{Token, Tokenizer};
 
+use crate::RegisteredProperty;
 use crate::if_function;
 use crate::property::ComputedStyle;
 use crate::property::types::{ColumnHeightComputedValue, ColumnWidthComputedValue, FlexBasisValue, LineHeightValue};
@@ -860,7 +861,7 @@ fn find_top_level_comma(s: &str) -> Option<usize> {
 /// 在 gather 合并表（继承＋自身 raw）上调用；除名先于 CSS-wide 关键字步与
 /// 注册 initial 兜底，使消费端（步骤 2.5/4.5/gCS）一致按缺席处置。
 /// <https://drafts.csswg.org/css-variables-1/#cycles>
-pub(crate) fn remove_var_cycles(props: &mut HashMap<String, String>) {
+pub(crate) fn remove_var_cycles(props: &mut HashMap<String, String>, registered: &HashMap<String, RegisteredProperty>) {
     let keys: Vec<String> = props.keys().cloned().collect();
     if keys.is_empty() {
         return;
@@ -907,7 +908,34 @@ pub(crate) fn remove_var_cycles(props: &mut HashMap<String, String>) {
     // 自可达＝环：per-key 迭代 DFS（E 小，O(V·E) 足够；免递归栈）。
     let cyclic: Vec<String> = keys.iter().filter(|k| var_ref_reaches_self(&adj, k)).cloned().collect();
     for k in cyclic {
-        props.remove(&k);
+        // k288：注册维成员裁定（css-properties-values-api-1 §3 compute the
+        // value：环成员声明值 guaranteed-invalid，typed 注册属性计算值落
+        // initial——var-reference-registered-properties-cycles 页 test1/test2
+        // 成员 '1px'/'2px' 判例，槽通道 `left: var(--member, 70px)` 按计算值
+        // 替换非 fallback（b0 成员除名→槽通道走 fallback 70px＝本刀直靶）；
+        // universal/normal 及 typed 缺 initial 维持除名＝guaranteed-invalid
+        // （test4/test5 成员 '' 判例——universal 的 initial-value 描述符不
+        // 参与计算值，engine gCS universal IACVT 拦截同口径）。initial 含
+        // var( 残形不回填（防除名成员带引用值再入表）。
+        // <https://drafts.css-houdini.org/css-properties-values-api-1/#compute-the-value>
+        let reg = registered.get(&k);
+        let typed_initial = reg
+            .and_then(|r| r.syntax.as_deref())
+            .is_some_and(|s| s != "*" && s != "normal")
+            && reg.and_then(|r| r.initial_value.as_deref()).is_some_and(|iv| {
+                let iv = iv.trim();
+                !iv.is_empty() && !iv.to_ascii_lowercase().contains("var(")
+            });
+        if typed_initial {
+            let iv = reg
+                .and_then(|r| r.initial_value.as_deref())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            props.insert(k, iv);
+        } else {
+            props.remove(&k);
+        }
     }
 }
 

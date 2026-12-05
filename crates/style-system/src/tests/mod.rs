@@ -91,6 +91,10 @@ mod k285_js_registry_bridge_pins;
 /// k287：§2.7.1 相对单位环全判据钉——声明元素绝对化（em/ex/rem/lh）＋
 /// 传递环成员裁 initial＋未注册桥键除名＋font-size 槽 ch 父基＋env 产物再裁。
 mod k287_unit_cycle_pins;
+/// k288：var() 引用环全判据＋注册属性 IACVT 兜底钉——typed 成员裁 initial、
+/// universal/未注册成员除名、消费端 typed→initial/universal→除名标记、
+/// `--x:;` 空值声明合法。
+mod k288_var_cycle_pins;
 /// k135：伪元素存储槽 background 判据扩面（CSS Shadow Parts §3.2.2）。
 mod kc5r135_slot_gate;
 /// k136：异种伪元素槽表＋first-line/first-letter part 通道 plumbing。

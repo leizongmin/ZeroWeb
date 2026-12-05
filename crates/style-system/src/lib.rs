@@ -4517,6 +4517,94 @@ impl StyleSystem {
             }
         }
 
+        // 4.47. k288：注册属性 var() 消费端 IACVT 裁定站（css-variables-1 §3.4
+        // Cycles × css-properties-values-api-1 §3 compute the value）。成员侧
+        // 已覆盖（k269 gather 2.4 环成员除名＋gather 步骤 3 typed 注册 initial
+        // 兜底——cycles 页 test1 判例），本站补消费端：注册属性声明值 var()
+        // 代入失败（guaranteed-invalid＝invalid at computed-value time）→
+        // typed 回填 initial（消费端引用按计算值替换成功——cycles 页 test2
+        // 「--registered-2-e → 5px」判例）、universal 除名＋IACVT 标记旁表
+        // （gCS 直读 guaranteed-invalid ''——test4-c/test5「universal syntax
+        // becomes guaranteed-invalid」判例，initial 不救 universal IACVT）。
+        // 拓扑序（Kahn，被引用者先裁）：a: var(--b) 且 b 同败时 a 按 b 终值
+        // 裁定，HashMap 序漂移下 stamp 链结果稳定。代入成功键维持 raw（读面/
+        // 4.5 槽按终表逐读替换）＝零扰动。标记旁表＝k286
+        // typed_invalid_custom_props（engine gCS universal 拦截消费；非继承
+        // 每元素重算）。
+        // FIXME(k288+): 跨代引用环（环成员侧仅父表）子代 gather k269 可见、
+        // 本站父表已除名不可见；fallback 引用环注册属性合取形未列（k287+
+        // FIXME 同族）。
+        // <https://drafts.csswg.org/css-variables-1/#cycles>
+        let has_var_values = self.custom_properties.values().any(|v| v.contains("var("));
+        if has_var_values && !self.registered_properties.is_empty() {
+            let nodes: Vec<String> = self
+                .custom_properties
+                .iter()
+                .filter(|(k, v)| v.contains("var(") && self.registered_properties.contains_key(*k))
+                .map(|(k, _)| k.clone())
+                .collect();
+            if !nodes.is_empty() {
+                // Kahn 边 n → r（n 的 var() 名参引用 r ∈ nodes）＝r 先裁。紧凑
+                // `var(--name` 扫描（k287 var_reference_names 单源；边集超集
+                // 仅过约束，fallback 内嵌引用不成环——环形已由 k269 除名）。
+                let node_set: std::collections::HashSet<&str> = nodes.iter().map(String::as_str).collect();
+                let mut indeg: HashMap<&str, usize> = HashMap::new();
+                let mut dependents: HashMap<&str, Vec<&str>> = HashMap::new();
+                for n in &nodes {
+                    indeg.entry(n.as_str()).or_insert(0);
+                    let raw = &self.custom_properties[n.as_str()];
+                    for r in var_reference_names(raw) {
+                        if let Some(&rc) = node_set.get(r.as_str()) {
+                            *indeg.entry(n.as_str()).or_insert(0) += 1;
+                            dependents.entry(rc).or_default().push(n.as_str());
+                        }
+                    }
+                }
+                let mut queue: Vec<&str> = indeg.iter().filter(|(_, d)| **d == 0).map(|(k, _)| *k).collect();
+                let table = std::sync::Arc::make_mut(&mut self.custom_properties);
+                let mut iacvt_universal: Vec<String> = Vec::new();
+                while let Some(n) = queue.pop() {
+                    // 已被前序 stamp 成 plain（initial 回填无 var(）→ 裁定幂等跳过。
+                    let Some(raw) = table.get(n).filter(|v| v.contains("var(")).cloned() else {
+                        continue;
+                    };
+                    let reg = self.registered_properties.get(n);
+                    let fail = computed::resolve_var_checked(&raw, table).is_none();
+                    if fail {
+                        match reg.and_then(|r| r.syntax.as_deref()) {
+                            // universal（syntax 描述符剥取失败 None 维持 raw
+                            // 直通零漂移——engine 侧未注册同形）。typed 缺
+                            // initial（注册门本应拒的规则形）按 universal
+                            // 口径除名。
+                            Some("*") => {
+                                table.remove(n);
+                                iacvt_universal.push(n.to_string());
+                            }
+                            Some(_) => match reg.and_then(|r| r.initial_value.clone()) {
+                                Some(iv) => {
+                                    table.insert(n.to_string(), iv);
+                                }
+                                None => {
+                                    table.remove(n);
+                                    iacvt_universal.push(n.to_string());
+                                }
+                            },
+                            None => {}
+                        }
+                    }
+                    for dep in dependents.get(n).into_iter().flatten() {
+                        if let Some(d) = indeg.get_mut(*dep) {
+                            *d -= 1;
+                            if *d == 0 {
+                                queue.push(dep);
+                            }
+                        }
+                    }
+                }
+                typed_invalid_custom_props.extend(iacvt_universal);
+            }
+        }
+
         // 4.5. 在级联值中解析 var() 引用
         let mut resolved_cascaded = resolve_var_in_cascaded(cascaded, &self.custom_properties);
 
@@ -5799,18 +5887,27 @@ fn resolve_var_in_cascaded(
 ) -> HashMap<String, String> {
     cascaded
         .iter()
-        .map(|(k, v)| {
+        .filter_map(|(k, v)| {
             if k.starts_with("--") {
-                (k.clone(), v.clone())
-            } else {
-                // k287：var() 代入产物 env() 残留再裁（css-env-1——自定义属
-                // 性值内嵌 env(test, 0px) 经 var() 引入消费属性；首遍 env 先
-                // 行只裁原文形，产物残留 env( 恒留 → 消费属性解析失败
-                // IACVT）。无 env( 残留时二次扫描零替换原样返回（contains
-                // 预门零代价）。
-                let after = computed::resolve_env_and_var(v, custom_properties);
-                (k.clone(), computed::resolve_env(&after).unwrap_or(after))
+                return Some((k.clone(), v.clone()));
             }
+            // k288：槽级 IACVT 裁定（css-variables-1 §3.4 invalid at
+            // computed-value time——var() 代入失败＝guaranteed-invalid → 声明
+            // 弃置＝unset 语义：继承属性自然继承父计算值（cycles 页 test5
+            // color 槽 'rgb(0,128,0)' 判例；b0 原文回写→解析失败→字段 initial
+            // 把继承属性也钉在 initial 'rgb(0,0,0)'＝本刀直靶），非继承属性
+            // 下游取 initial 同观测）。成功路径与既有 resolve_env_and_var
+            // 同管道（recursive＋ident）逐字节恒等＝零扰动。
+            // <https://drafts.csswg.org/css-variables-1/#invalid-variables>
+            let after_env = computed::resolve_env(v).unwrap_or_else(|| v.to_string());
+            let sub = computed::resolve_var_checked(&after_env, custom_properties)?;
+            // k287：var() 代入产物 env() 残留再裁（css-env-1——自定义属
+            // 性值内嵌 env(test, 0px) 经 var() 引入消费属性；首遍 env 先
+            // 行只裁原文形，产物残留 env( 恒留 → 消费属性解析失败
+            // IACVT）。无 env( 残留时二次扫描零替换原样返回（contains
+            // 预门零代价）。
+            let after = computed::resolve_env(&sub).unwrap_or(sub);
+            Some((k.clone(), after))
         })
         .collect()
 }
@@ -6465,7 +6562,11 @@ fn parse_inline_style(style_attr: &str) -> Vec<(String, String, bool)> {
         if let Some(colon_pos) = decl.find(':') {
             let property = decl[..colon_pos].trim().to_lowercase();
             let mut value = decl[colon_pos + 1..].trim().to_string();
-            if property.is_empty() || value.is_empty() {
+            // k288：custom property 空值声明合法（值文法 `<declaration-value>?`
+            //——「Empty universal custom property」判例 `--x:;` 落表 ''，var()
+            // 代入空串后接续 token 解析）；标准属性空值声明非法维持丢弃。
+            // <https://drafts.csswg.org/css-variables-1/#syntax>
+            if property.is_empty() || (value.is_empty() && !property.starts_with("--")) {
                 continue;
             }
             // 检查 !important
@@ -7304,7 +7405,7 @@ fn gather_custom_properties(
     //    initial 兜底，消费面一致按缺席处置。详注见
     //    [`computed::remove_var_cycles`]。
     //    <https://drafts.csswg.org/css-variables-1/#cycles>
-    computed::remove_var_cycles(&mut props);
+    computed::remove_var_cycles(&mut props, registered);
     // 2.5 CSS-wide 关键字作为 custom property 值。css-variables-1 §2「The CSS-wide
     //    keywords can be used in custom properties, with the same meaning as in any
     //    another property」＋§2.2「using the keyword `initial` will [reset the custom
@@ -7533,6 +7634,12 @@ static K286_TYPED_IACVT_SIDETAB_FACE: [u8; 32] = *b"ZW-K286-TYPED-IACVT-SIDETAB-
 #[used]
 #[allow(dead_code)]
 static K287_UNIT_CYCLE_FULL_FACE: [u8; 30] = *b"ZW-K287-UNIT-CYCLE-FULL-FACE00";
+
+/// k288 face 指纹（bin 字节锚——`#[used]` 防 release DCE；电池链 gen 门
+/// grep 消费）。
+#[used]
+#[allow(dead_code)]
+static K288_VAR_CYCLE_IACVT_FACE: [u8; 28] = *b"ZW-K288-VAR-CYCLE-IACVT-FACE";
 
 /// k285：engine 注册真值单向推送镜像（`CSS.registerProperty` 成功后调用；
 /// 同名覆盖＝spec 后注册胜出）。`syntax` 为归一描述符内容（engine 侧注册

@@ -781,6 +781,17 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
             sibling,
         };
         if super::registered_properties::registration_known(raw_name) {
+            // k288：universal syntax 注册属性 IACVT（invalid at computed-value
+            // time——style-system k288 站标记旁表）→ guaranteed-invalid '' 直读
+            //（var-reference-registered-properties-cycles test4-c/test5 判例：
+            // 「无声明值→initial」兜底仅 typed 域，universal 的 initial-value
+            // 不救 IACVT）。
+            // <https://drafts.css-houdini.org/css-properties-values-api-1/#compute-the-value>
+            if style.typed_invalid_custom_props.iter().any(|n| n == raw_name)
+                && super::registered_properties::registration_is_universal(raw_name)
+            {
+                return String::new();
+            }
             // k286：typed 分型失败（invalid at computed-value time）标记名表键
             // 已被 typed 站裁除——直读经既有 computed_value「无声明值→initial」
             // 兜底＝registered-property-cssom 判例「'banana' 仍算 initial
