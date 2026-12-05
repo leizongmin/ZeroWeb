@@ -4779,6 +4779,43 @@
         //（appendChild/insertBefore/removeChild——fragment 展平 + 摘旧父 + 反链）。
         // shadow-dom createTestTree 对工厂宿主的 detached 克隆同样走 appendChild
         //（slots 簇聚类 1）；查询面不设 own 桩（ShadowRoot.prototype R366 walk 可达）。
+        // 刀k202（wptfyi-dom UBE）：跨文档插入 adopt 盖印（spec
+        // https://dom.spec.whatwg.org/#concept-node-insert step 1——parent 为
+        // Document 或 shadow root 时以 parent 的 node document adopt）。host 的
+        // node document 爬链（同下方 CE 派发 walk）；盖印复用 R330 形（handle 域
+        // __zwAdoptDocByHandle 注册表 / plain 域 own getter 遮创建 doc 槽）+
+        // childNodes 子树传播。与 part03 R194b 臂同构（detached 工厂宿主走彼面，
+        // 本面覆盖 iframe 工厂等其余轻量宿主）。
+        var _k202HostDoc = function () {
+          try {
+            var _k202a = el.parentNode;
+            var _k202g = 0;
+            while (_k202a && _k202g++ < 64) {
+              if (_k202a.nodeType === 9) return _k202a;
+              _k202a = _k202a.parentNode;
+            }
+            return el.ownerDocument || null;
+          } catch (_k202he) { return null; }
+        };
+        var _k202Adopt = function (n, _doc) {
+          if (!n || typeof n !== 'object' || !_doc) return;
+          try {
+            if (n.__zwHandle) {
+              if (!globalThis.__zwAdoptDocByHandle) globalThis.__zwAdoptDocByHandle = {};
+              globalThis.__zwAdoptDocByHandle[String(n.__zwHandle)] = _doc;
+            } else {
+              n.__zwAdoptDoc330 = _doc;
+              Object.defineProperty(n, 'ownerDocument', {
+                get: function () { return n.__zwAdoptDoc330 || undefined; },
+                configurable: true,
+              });
+            }
+          } catch (_k202ae) {}
+          var _k202k = n.childNodes;
+          if (_k202k && typeof _k202k.length === 'number') {
+            for (var _k202i = 0; _k202i < _k202k.length; _k202i++) _k202Adopt(_k202k[_k202i], _doc);
+          }
+        };
         shadow.appendChild = function (c) {
           if (c === null || c === undefined || typeof c.nodeType !== 'number') {
             throw new globalThis.TypeError(
@@ -4794,6 +4831,9 @@
           if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_wc5Rm) {} }
           _zwSafePush(shadow.childNodes, c);
           _zwK91Set(c, 'parentNode',  shadow);
+          // 刀k202：跨文档插入 adopt 盖印移至 CE 派发后（位次教训同 part03 臂注——
+          // 先章后 hook 使 adoptedCallback 旧域检测 old==new 跳派发）。
+
           // s10k30 刀㉚（wptfyi-dom）：CE 连接/adopt 派发——同 part03 R194b light
           // shadow 臂注（插入 shadow 树 = adopt 进 host 的 node document；连接态 =
           // host 的 shadow-including 连接性）。R179 工厂 shadow 此前零派发（WPT
@@ -4821,6 +4861,8 @@
               }
             }
           } catch (_k30ce) {}
+          // 刀k202：跨文档插入 adopt 盖印（spec concept-node-insert step 1）——CE 派发后。
+          _k202Adopt(c, _k202HostDoc());
           return c;
         };
         shadow.insertBefore = function (c, ref) {
@@ -4845,6 +4887,8 @@
           if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_wc5Rm2) {} }
           shadow.childNodes.splice(_wc5Idx, 0, c);
           _zwK91Set(c, 'parentNode',  shadow);
+          // 刀k202：跨文档插入 adopt 盖印（spec concept-node-insert step 1，上方注）。
+          _k202Adopt(c, _k202HostDoc());
           return c;
         };
         shadow.removeChild = function (c) {

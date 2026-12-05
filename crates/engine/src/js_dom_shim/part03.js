@@ -2253,6 +2253,43 @@
         // **不设 own 桩**——旧 `() => null`/`() => []` 遮蔽 ShadowRoot.prototype 的
         // R366 子树 walk（shadow 树内 #id/tag 查询恒 miss）；删桩后 prototype 方法
         // 经原型链可达（探针 P 实证 s1 命中）。
+        // 刀k202（wptfyi-dom UBE）：跨文档插入 adopt 盖印（spec
+        // https://dom.spec.whatwg.org/#concept-node-insert step 1——parent 为
+        // Document 或 shadow root 时以 parent 的 node document adopt）。host 的
+        // node document 爬链（同下方 CE 派发 walk）；盖印复用 R330 形（handle 域
+        // __zwAdoptDocByHandle 注册表 / plain 域 own getter 遮创建 doc 槽）+
+        // childNodes 子树传播。此前无 adopt 臂——跨文档 append 后子树 ownerDocument
+        // 仍读创建 doc（WPT ownerdocument-001 T4/T5 2F）。
+        var _k202HostDoc = function () {
+          try {
+            var _k202a = el194.parentNode;
+            var _k202g = 0;
+            while (_k202a && _k202g++ < 64) {
+              if (_k202a.nodeType === 9) return _k202a;
+              _k202a = _k202a.parentNode;
+            }
+            return el194.ownerDocument || null;
+          } catch (_k202he) { return null; }
+        };
+        var _k202Adopt = function (n, _doc) {
+          if (!n || typeof n !== 'object' || !_doc) return;
+          try {
+            if (n.__zwHandle) {
+              if (!globalThis.__zwAdoptDocByHandle) globalThis.__zwAdoptDocByHandle = {};
+              globalThis.__zwAdoptDocByHandle[String(n.__zwHandle)] = _doc;
+            } else {
+              n.__zwAdoptDoc330 = _doc;
+              Object.defineProperty(n, 'ownerDocument', {
+                get: function () { return n.__zwAdoptDoc330 || undefined; },
+                configurable: true,
+              });
+            }
+          } catch (_k202ae) {}
+          var _k202k = n.childNodes;
+          if (_k202k && typeof _k202k.length === 'number') {
+            for (var _k202i = 0; _k202i < _k202k.length; _k202i++) _k202Adopt(_k202k[_k202i], _doc);
+          }
+        };
         shadow.appendChild = function (c) {
           if (c === null || c === undefined || typeof c.nodeType !== 'number') {
             throw new globalThis.TypeError(
@@ -2271,6 +2308,9 @@
           // R84 getter-only 访问器，裸赋值被吞使展平子残留旧容器链——slots-fallback 簇
           // assignedNodes 的 shadow root 上溯死路根因）。
           _zwForceParentLink(c, shadow);
+          // 刀k202：跨文档插入 adopt 盖印（spec concept-node-insert step 1，上方注）——
+          // **位次后于 CE 连接 hook**（k199 同形教训：先章后 hook 使 adoptedCallback
+          // 旧域检测 old==new 跳派发——solo adopted-callback 14F 实证后移位）。
           // s10k30 刀㉚（wptfyi-dom）：CE 连接/adopt 派发——插入 shadow 树即 adopt 进
           // host 的 node document（spec concept-node-adopt 是 pre-insert 步；
           // shadow-including tree 的文档 = host 的树文档），连接态 = host 的连接性
@@ -2301,6 +2341,8 @@
               }
             }
           } catch (_k30ce) {}
+          // 刀k202：跨文档插入 adopt 盖印（spec concept-node-insert step 1）——CE 派发后。
+          _k202Adopt(c, _k202HostDoc());
           // WC-M3 切片 3：plain 世界 slotchange 微任务（spec assign slottables 变化）。
           if (typeof globalThis.__zwQueuePlainSlotchange === 'function') globalThis.__zwQueuePlainSlotchange(shadow);
           return c;
@@ -2327,6 +2369,8 @@
           if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_wcRm2) {} }
           shadow.childNodes.splice(_wcIdx, 0, c);
           _zwForceParentLink(c, shadow);
+          // 刀k202：跨文档插入 adopt 盖印（spec concept-node-insert step 1，上方注）。
+          _k202Adopt(c, _k202HostDoc());
           // WC-M3 切片 3：plain 世界 slotchange 微任务（同 appendChild）。
           if (typeof globalThis.__zwQueuePlainSlotchange === 'function') globalThis.__zwQueuePlainSlotchange(shadow);
           return c;

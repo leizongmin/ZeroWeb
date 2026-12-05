@@ -1566,6 +1566,39 @@
         if (!(this instanceof globalThis.ShadowRoot)) throw new TypeError('Illegal invocation');
         return null;
       }, 'get fullscreenElement', 0), set: _lenientSet(globalThis.ShadowRoot, 'fullscreenElement'), enumerable: true, configurable: true }); } catch (_eK105sfe) {}
+      // 刀k202（wptfyi-dom UBE）：ShadowRoot 继承 DocumentFragment→Node——parentNode/
+      // parentElement（shadow root 恒为根，spec
+      // https://dom.spec.whatwg.org/#dom-node-parentnode 返 null）与 ownerDocument
+      //（spec https://dom.spec.whatwg.org/#dom-shadowroot-ownerdocument＝host 的
+      // node document——沿 host.parentNode 爬链至 nodeType 9，断链回落
+      // host.ownerDocument）。轻量面（R179/R194b/声明式视图/k123 克隆视图）原型链
+      // 止于本 prototype 不含 Node.prototype——此前读 undefined（WPT
+      // ownerdocument-002 18F / shadow-root-001 4F / ownerdocument-001 T1/T2 2F）。
+      // handle 面（part04 trap）get trap 先行不经此，主文档行为零变。enumerable:false
+      // 不入 idlharness own-keys 集（Node 继承成员不声明在 ShadowRoot 接口）。
+      try { Object.defineProperty(_k105Sp, 'ownerDocument', { get: _setFn(function () {
+        if (!(this instanceof globalThis.ShadowRoot)) throw new TypeError('Illegal invocation');
+        var _k202h = null;
+        try { _k202h = this.host; } catch (_eK202h) { _k202h = null; }
+        if (!_k202h) return null;
+        try {
+          var _k202a = _k202h;
+          var _k202g = 0;
+          while (_k202a && _k202g++ < 64) {
+            if (_k202a.nodeType === 9) return _k202a;
+            _k202a = _k202a.parentNode;
+          }
+        } catch (_eK202w) {}
+        try { return _k202h.ownerDocument || null; } catch (_eK202o) { return null; }
+      }, 'get ownerDocument', 0), set: undefined, enumerable: false, configurable: true }); } catch (_eK202od) {}
+      try { Object.defineProperty(_k105Sp, 'parentNode', { get: _setFn(function () {
+        if (!(this instanceof globalThis.ShadowRoot)) throw new TypeError('Illegal invocation');
+        return null;
+      }, 'get parentNode', 0), set: undefined, enumerable: false, configurable: true }); } catch (_eK202pn) {}
+      try { Object.defineProperty(_k105Sp, 'parentElement', { get: _setFn(function () {
+        if (!(this instanceof globalThis.ShadowRoot)) throw new TypeError('Illegal invocation');
+        return null;
+      }, 'get parentElement', 0), set: undefined, enumerable: false, configurable: true }); } catch (_eK202pe) {}
     }
 
     // ---- Element.prototype ----
