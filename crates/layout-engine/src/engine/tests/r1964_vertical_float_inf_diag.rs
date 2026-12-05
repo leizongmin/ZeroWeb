@@ -5,9 +5,11 @@
 //! 轴交换 block layout 得 height=inf（auto-height vertical block 在 unbounded float 上下文），
 //! 传播到 float。horizontal 对照 finite。
 //!
-//! characterization：当前 vertical `<p>` height **is_infinite=true（bug）**。当 R109 vertical
-//! block-height 经 ZW-interface fix 修好后，此断言会失败 → 改为 assert finite（≈文本 inline
-//! extent）。保留作 durable 定位数据 + fix 的 success signal。
+//! characterization：vertical `<p>` height 曾 is_infinite=true（bug）。R5472 heal 落地
+//!（vertical_block_flow.rs walk_vertical_float ①'：orthogonal float shrink-to-fit +
+//! inf 子 fill，css-writing-modes-3 §7.3/§7.1 + CSS2 §10.3.5；WPT block-flow-direction-
+//! vrl-006/srl-046 翻绿），`ZW_ORTHO_FLOAT_STF=0` 可回退复现旧态。断言按本测试预留的
+//! fix success signal 约定翻为 finite（≈文本 inline extent）。保留作 durable 定位数据。
 
 use crate::engine::LayoutEngine;
 use crate::types::LayoutBox;
@@ -91,19 +93,33 @@ fn r1964_diag_vertical_rl_float_height() {
     // 诊断断言：仅报告，不强制（vertical 当前预期 inf = bug，horizontal finite = 正常）。
     let _ = float_div.writing_mode == WritingModeValue::VerticalRl;
 
-    // characterization（R1964）：vertical-rl float 的 block 子（<p>）当前 height=inf（bug）。
-    // 定位 inf 源头 = <p> block（非 float 本身）。fix 后此断言失败 → 改 assert finite。
+    // characterization（R1964 → R5472）：vertical-rl float 的 block 子（<p>）height
+    // 曾 inf（bug，inf 源头 = <p> block 非 float 本身）。R5472 heal 后按预留 success
+    // signal 约定 assert finite；且 float shrink-to-fit 恒等 h = max 子 outer + frame
+    //（本 DOM 无 border → frame_v=0）。
     let p_child = float_div.children.iter().find(|c| {
         c.node_id.is_some_and(|id| {
             doc.get(id)
                 .is_some_and(|n| matches!(&n.kind, zero_dom::NodeKind::Element(_)))
         })
     });
+    assert!(
+        float_div.height.is_finite(),
+        "R5472: vertical-rl float height should be finite after heal, got {}",
+        float_div.height
+    );
     if let Some(p) = p_child {
         assert!(
-            p.height.is_infinite(),
-            "R1964 characterization: vertical-rl <p> block height should currently be inf (bug), got {}",
+            p.height.is_finite(),
+            "R5472: vertical-rl <p> block height should be finite after heal, got {}",
             p.height
+        );
+        let frame_v = float_div.border_top + float_div.border_bottom;
+        let p_outer = p.height + p.margin_top + p.margin_bottom;
+        assert!(
+            (float_div.height - (p_outer + frame_v)).abs() < 0.5,
+            "R5472: float shrink-to-fit h = max child outer + frame_v ({} vs {p_outer}+{frame_v})",
+            float_div.height
         );
     }
 }

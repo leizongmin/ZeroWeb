@@ -1978,11 +1978,25 @@ fn apply_inner(
 /// 向左堆叠（slr-048 三 float P/A/S 并排）；float:left 对称贴左缘。
 /// 子盒高/宽由 remeasure_inline_only_containers 的 R4459 float 子树臂先行落定。
 /// `ZW_VIV_SIZING` 同族 kill-switch。
+/// R5472 ①'：正交 float 行内轴 inf 塌陷 heal（block-flow-direction-vrl-006/srl-046），
+/// 独立 kill-switch `ZW_ORTHO_FLOAT_STF=0`（walk 外读一次，入参直传，walk 内不逐
+/// 节点读 env）。pass 级不再因 rewritten 空早退——006/046 浮子宽度 taffy 已正确
+///（不入 rewritten），旧早退使全 pass 跳过；各臂 gate 自洽（①②逐 float 查
+/// rewritten，①' 查 inf 谓词），恒走 walk 行为不变。
 fn fix_vertical_float_intrinsic(root: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>, rewritten: &[NodeId]) {
-    if std::env::var("ZW_VIV_SIZING").as_deref() == Ok("0") || rewritten.is_empty() {
+    if std::env::var("ZW_VIV_SIZING").as_deref() == Ok("0") {
         return;
     }
-    walk_vertical_float(root, styles, rewritten, 0.0, 0.0, &WritingModeValue::HorizontalTb);
+    let ortho_float_stf = std::env::var("ZW_ORTHO_FLOAT_STF").as_deref() != Ok("0");
+    walk_vertical_float(
+        root,
+        styles,
+        rewritten,
+        0.0,
+        0.0,
+        &WritingModeValue::HorizontalTb,
+        ortho_float_stf,
+    );
 }
 
 /// 已放置 float 的 margin box 矩形（绝对系）：(left, right, top, bottom)。
@@ -1995,18 +2009,72 @@ fn walk_vertical_float(
     parent_content_x: f32,
     parent_content_y: f32,
     parent_wm: &WritingModeValue,
+    ortho_float_stf: bool,
 ) {
     let height_auto = b
         .node_id
         .is_some_and(|id| styles.get(&id).is_some_and(|s| matches!(s.height, LengthValue::Auto)));
-    if matches!(parent_wm, WritingModeValue::HorizontalTb)
+    let float_orthogonal = matches!(parent_wm, WritingModeValue::HorizontalTb)
         && !matches!(b.float, FloatValue::None)
         && !b.is_absolute
         && !b.is_fixed
         && b.writing_mode.is_vertical_block_flow()
-        && height_auto
-        && b.node_id.is_some_and(|id| rewritten.contains(&id))
-    {
+        && height_auto;
+    if float_orthogonal && b.height.is_infinite() && ortho_float_stf {
+        // ①' R5472（css-writing-modes-3 §7.3 orthogonal flows + CSS2 §10.3.5 float
+        // shrink-to-fit + css-writing-modes-3 §7.1）：正交 float auto 行内轴（物理
+        // 高）塌 inf 域 heal。病理（block-flow-direction-vrl-006/srl-046 实证）：
+        // htb body 下 float vertical-rl BFC 根，taffy 交换帧对 CB（body 高
+        // indefinite → 可用行内空间无穷）行内轴 stretch → 浮子 h=inf（蓝底贯穿
+        // 全页）、块级子 h=inf 但 ch=120/140（IFC 实测列深正确）。旧 R4459 ① 因
+        // rewritten.is_empty() 早退 + max_child=inf（new_h>h+0.5 恒假）双不达。
+        // 修：inf 子不可作测量输入——max 用 IFC 实测 content_height（列深
+        // max-content 代理）；CB block-size indefinite → 可用行内空间无穷，
+        // shrink-to-fit = min(max(min-content, avail), max-content) 取 max-content。
+        // 写后块级 in-flow inf 子 fill 新行内尺寸（§7.1），R1978 同步
+        // inline_layout_width 保 paint Path A（stored glyphs）；finite 子不动
+        //（R1972 契约）。`ZW_ORTHO_FLOAT_STF=0` 回退（浮子/子复现 h=inf）。
+        let frame_v = b.border_top + b.border_bottom + b.padding_top + b.padding_bottom;
+        let max_child = b
+            .children
+            .iter()
+            .filter(|c| c.is_block_level && !c.is_absolute && !c.is_fixed && matches!(c.float, FloatValue::None))
+            .map(|c| {
+                let h = if c.height.is_finite() {
+                    c.height
+                } else {
+                    c.content_height
+                };
+                if h.is_finite() {
+                    h + c.margin_top + c.margin_bottom
+                } else {
+                    0.0
+                }
+            })
+            .fold(0.0_f32, f32::max);
+        let new_h = max_child + frame_v;
+        b.content_height = (new_h - frame_v).max(0.0);
+        b.height = new_h;
+        let inline_content = b.content_height;
+        for c in &mut b.children {
+            if !c.is_block_level || c.is_absolute || c.is_fixed || !matches!(c.float, FloatValue::None) {
+                continue;
+            }
+            if c.height.is_infinite() {
+                let margins = c.margin_top + c.margin_bottom;
+                let margins = if margins.is_finite() { margins } else { 0.0 };
+                let box_h = (inline_content - margins).max(0.0);
+                c.height = box_h;
+                // taffy unbounded 域（float 内 auto 尺寸）border/padding 可输出 NaN
+                // junk（engine.rs 轴交换段既有注释）——frame 非有限回退 0，不引入
+                // NaN 算术污染 content_height/inline_layout_width。
+                let frame_h = c.border_top + c.border_bottom + c.padding_top + c.padding_bottom;
+                let frame_h = if frame_h.is_finite() { frame_h } else { 0.0 };
+                c.content_height = (box_h - frame_h).max(0.0);
+                c.inline_layout_width = c.content_height;
+            }
+        }
+    } else if float_orthogonal && b.node_id.is_some_and(|id| rewritten.contains(&id)) {
         // ①物理高 = max 块级 in-flow 子 outer 高 + 纵向 frame。
         let frame_v = b.border_top + b.border_bottom + b.padding_top + b.padding_bottom;
         let max_child = b
@@ -2073,7 +2141,7 @@ fn walk_vertical_float(
             let bottom = top + c.height + c.margin_top + c.margin_bottom;
             placed.push((left, right, top, bottom));
         }
-        walk_vertical_float(c, styles, rewritten, content_x, content_y, &own_wm);
+        walk_vertical_float(c, styles, rewritten, content_x, content_y, &own_wm, ortho_float_stf);
     }
 }
 
