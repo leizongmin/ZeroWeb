@@ -1862,6 +1862,7 @@ impl LayoutEngine {
             doc,
             styles,
             self.inline_font_context(&font_overrides),
+            &root_cb_wm,
         );
 
         // 12.0a2 R5467 缺陷 2¹⁷/2¹⁸（css-writing-modes-3 §7.1）：viv 叶容器行内轴
@@ -1878,6 +1879,7 @@ impl LayoutEngine {
             styles,
             self.inline_font_context(&font_overrides),
             &mut viv_leaf_ifc_set,
+            &root_cb_wm,
         );
 
         // 12.0b R5467 缺陷 2（CSS Writing Modes §7.1 反向正交 vrl-in-htb）：水平父下

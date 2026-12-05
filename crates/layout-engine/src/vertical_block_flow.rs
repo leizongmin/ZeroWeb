@@ -2062,27 +2062,58 @@ pub(crate) fn orthog_viv_block_extent(
     doc: &zero_dom::Document,
     styles: &HashMap<NodeId, ComputedStyle>,
     inline_fonts: crate::inline_finalization::InlineFontContext<'_>,
+    root_frame_wm: &WritingModeValue,
 ) {
     if std::env::var("ZW_VIV_EXTENT").as_deref() == Ok("0") {
         return;
     }
-    orthog_viv_extent_walk(root, doc, styles, inline_fonts, false);
+    // R4453：根盒有效帧 = root_frame_wm，under_boundary=false 起步（同 mixed walk）。
+    orthog_viv_extent_walk(root, doc, styles, inline_fonts, false, root_frame_wm, false, true);
 }
 
+#[allow(clippy::too_many_arguments)] // R4453 边界标志下穿（root_frame_wm/under_boundary/is_root）
 fn orthog_viv_extent_walk(
     b: &mut LayoutBox,
     doc: &zero_dom::Document,
     styles: &HashMap<NodeId, ComputedStyle>,
     inline_fonts: crate::inline_finalization::InlineFontContext<'_>,
     ancestor_vertical: bool,
+    root_frame_wm: &WritingModeValue,
+    under_boundary: bool,
+    is_root: bool,
 ) {
     let in_vertical = ancestor_vertical || b.writing_mode.is_vertical_block_flow();
+    // R4453：帧域信源——根盒取 root_frame_wm（principal 传播后 ICB 帧），非根取
+    // 自身盒 wm（2¹⁶ 域以盒 wm 判 vertical，既有口径维持）。
+    let own_frame_v = if is_root {
+        root_frame_wm.is_vertical_block_flow()
+    } else {
+        b.writing_mode.is_vertical_block_flow()
+    };
     for child in &mut b.children {
         // bottom-up：先子孙后本盒（父 extent 读子须子已矫——与 reverse walk
         // top-down 语义不同源，独立 walk 不共状态）。
-        orthog_viv_extent_walk(child, doc, styles, inline_fonts, in_vertical);
+        let child_style_v = child
+            .node_id
+            .and_then(|id| styles.get(&id))
+            .map(|s| s.writing_mode.is_vertical_block_flow())
+            .unwrap_or(child.writing_mode.is_vertical_block_flow());
+        let child_under_boundary = under_boundary || (!own_frame_v && child_style_v);
+        orthog_viv_extent_walk(
+            child,
+            doc,
+            styles,
+            inline_fonts,
+            in_vertical,
+            root_frame_wm,
+            child_under_boundary,
+            false,
+        );
     }
-    if ancestor_vertical && b.writing_mode.is_vertical_block_flow() {
+    // R4453：fold 只服务正交边界链——ICB 根链 chrome auto 容器 fill ICB 行内
+    // extent（C12：小 definite 子 100 下 outer 仍 fill 437/600，fold 收缩 100
+    // 翻红），边界链 taffy 行内 extent 塌 ICB junk 仍须 fold 矫（n1 形钉）。
+    if ancestor_vertical && b.writing_mode.is_vertical_block_flow() && under_boundary {
         orthog_viv_extent_child(b, doc, styles, inline_fonts);
     }
 }
@@ -2186,13 +2217,27 @@ pub(crate) fn orthog_mixed_block_extent(
     styles: &HashMap<NodeId, ComputedStyle>,
     inline_fonts: crate::inline_finalization::InlineFontContext<'_>,
     viv_leaves: &mut HashSet<NodeId>,
+    root_frame_wm: &WritingModeValue,
 ) {
     if std::env::var("ZW_MIXED_EXTENT").as_deref() == Ok("0") {
         return;
     }
-    orthog_mixed_extent_walk(root, doc, styles, inline_fonts, None, false, viv_leaves);
+    // R4453：根盒有效帧 = root_frame_wm（principal 传播 / R5498 根帧转置后的
+    // ICB 帧）；under_boundary=false 起步（根不可能挂在正交边界下）。
+    orthog_mixed_extent_walk(
+        root,
+        doc,
+        styles,
+        inline_fonts,
+        None,
+        false,
+        viv_leaves,
+        root_frame_wm,
+        false,
+    );
 }
 
+#[allow(clippy::too_many_arguments)] // R4453 边界标志下穿（root_frame_wm/under_boundary）
 fn orthog_mixed_extent_walk(
     b: &mut LayoutBox,
     doc: &zero_dom::Document,
@@ -2201,6 +2246,8 @@ fn orthog_mixed_extent_walk(
     parent_style: Option<&ComputedStyle>,
     ancestor_float: bool,
     viv_leaves: &mut HashSet<NodeId>,
+    root_frame_wm: &WritingModeValue,
+    under_boundary: bool,
 ) {
     // 域判定信源＝style writing_mode（真值）；盒 writing_mode 在竖排父下被下游
     // 写成父轴（DBG217 实证：htb 子盒 wm=vrl 继承），不可作混排域判据。
@@ -2210,9 +2257,33 @@ fn orthog_mixed_extent_walk(
         .unwrap_or_else(|| b.writing_mode.clone());
     let own_float = !matches!(b.float, FloatValue::None);
     let in_float = ancestor_float || own_float;
+    // R4453：本盒有效帧域——根盒（parent_style None）取 root_frame_wm（principal
+    // 传播后 ICB 帧），非根取自身 style wm；正交边界 = 帧 htb ∧ 子 style vertical。
+    // style 为信源（盒 wm 在竖排父下被下游写成父轴，见上方注）。
+    let own_frame_v = if parent_style.is_none() {
+        root_frame_wm.is_vertical_block_flow()
+    } else {
+        own_style_wm.is_vertical_block_flow()
+    };
     for child in &mut b.children {
         // bottom-up：先子孙后本盒（域 2 fold 读子须子已矫——域 A 置 0 在子层）。
-        orthog_mixed_extent_walk(child, doc, styles, inline_fonts, own_style, in_float, viv_leaves);
+        let child_style_v = child
+            .node_id
+            .and_then(|id| styles.get(&id))
+            .map(|s| s.writing_mode.is_vertical_block_flow())
+            .unwrap_or_else(|| child.writing_mode.is_vertical_block_flow());
+        let child_under_boundary = under_boundary || (!own_frame_v && child_style_v);
+        orthog_mixed_extent_walk(
+            child,
+            doc,
+            styles,
+            inline_fonts,
+            own_style,
+            in_float,
+            viv_leaves,
+            root_frame_wm,
+            child_under_boundary,
+        );
     }
     let Some(pstyle) = parent_style else {
         return;
@@ -2231,17 +2302,29 @@ fn orthog_mixed_extent_walk(
             // 文本 auto 叶维持域 A 塌 0（m2/m5/m6）。
             let parent_h_auto = matches!(pstyle.height, LengthValue::Auto);
             if parent_h_auto && !in_float {
-                let own_h_auto = own_style.is_some_and(|s| matches!(s.height, LengthValue::Auto));
-                if own_h_auto {
-                    if orthog_mixed_has_block_child(b, styles) {
-                        // 2¹⁶ viv fold 域，零重叠。
-                    } else if orthog_mixed_has_inline_level_child(b, styles) {
-                        orthog_mixed_viv_leaf_inline_extent(b, doc, styles, inline_fonts, viv_leaves);
+                // R4453（chrome oracle /tmp/zw-p4443/oracle4453/，2026-12-05）：域
+                // A/B/C 是**正交边界链**（htb 祖先下的 vertical 子树——oracle
+                // m1-m10 全形）的 chrome quirk 域；ICB 根链（principal 传播/html
+                // 显式 vertical，无 htb→vertical 边界）chrome 走 fill 正常语义：
+                // C1/C6/C8 纯文本叶 fill ICB 行内 extent（视口高，内容无关）、
+                // C10 span 叶 fill、C11 definite 叶按列断折行（72=4 列 vs 域 C 单
+                // 列 20）、C12 auto 容器 fill；边界塌 0 仅 C3（m2 复测）复现。
+                // under_boundary 门下三臂照旧（m2 形钉 r5467_orthog_viv_leaf_*），
+                // ICB 根链整域 bail——viv_leaves（2¹⁹ paint 无约束集）随臂同门
+                // 不入，ICB 叶 paint 列断深度 = fill 后 content_height 正常折行。
+                if under_boundary {
+                    let own_h_auto = own_style.is_some_and(|s| matches!(s.height, LengthValue::Auto));
+                    if own_h_auto {
+                        if orthog_mixed_has_block_child(b, styles) {
+                            // 2¹⁶ viv fold 域，零重叠。
+                        } else if orthog_mixed_has_inline_level_child(b, styles) {
+                            orthog_mixed_viv_leaf_inline_extent(b, doc, styles, inline_fonts, viv_leaves);
+                        } else {
+                            orthog_mixed_viv_leaf_auto_extent(b, styles, viv_leaves);
+                        }
                     } else {
-                        orthog_mixed_viv_leaf_auto_extent(b, styles, viv_leaves);
+                        orthog_mixed_viv_leaf_column_width(b, doc, styles, inline_fonts, viv_leaves);
                     }
-                } else {
-                    orthog_mixed_viv_leaf_column_width(b, doc, styles, inline_fonts, viv_leaves);
                 }
             }
         }
