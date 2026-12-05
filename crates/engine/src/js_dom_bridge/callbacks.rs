@@ -7445,10 +7445,10 @@ fn shared_state_attr(m: &Arc<std::sync::Mutex<Vec<DomMutation>>>, handle: &str, 
         // attrs tombstone 承担（`removeAttribute('style')` 的 apply 臂移除 entry，
         // 读面回落 attrs None）。无 entry 才落整体值面（现批无 style 轨迹）。
         // https://drafts.csswg.org/cssom-1/#update-style-attribute
-        if name.eq_ignore_ascii_case("style") {
-            if let Some(text) = idx.styles.get(handle) {
-                return Some(Some(text.clone()));
-            }
+        if name.eq_ignore_ascii_case("style")
+            && let Some(text) = idx.styles.get(handle)
+        {
+            return Some(Some(text.clone()));
         }
         idx.attrs.get(handle).and_then(|names| names.get(name).cloned())
     })
