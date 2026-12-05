@@ -29,7 +29,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use zero_css_parser::values::{DisplayValue, FloatValue, LengthValue, PositionValue};
+use zero_css_parser::values::{DisplayValue, FloatValue, LengthValue, OverflowValue, PositionValue};
 use zero_dom::NodeId;
 use zero_style_system::ComputedStyle;
 use zero_style_system::DirectionValue;
@@ -740,7 +740,8 @@ fn apply_vertical_block_flow_sizing_inner(
                 }
             }
         }
-        let Some(block_indices) = vertical_block_child_indices_ex(b, styles, &parent_wm, viv_enabled, false) else {
+        let Some(block_indices) = vertical_block_child_indices_ex(b, styles, &parent_wm, viv_enabled, false, false)
+        else {
             continue;
         };
         // 排除 float 容器：float 有自有 shrink-to-fit 宽度算法（§10.3.5），taffy 重跑强制宽度
@@ -835,7 +836,7 @@ pub fn vertical_block_child_indices(
     styles: &HashMap<NodeId, ComputedStyle>,
     parent_wm: &WritingModeValue,
 ) -> Option<Vec<usize>> {
-    vertical_block_child_indices_ex(b, styles, parent_wm, false, false)
+    vertical_block_child_indices_ex(b, styles, parent_wm, false, false, false)
 }
 
 /// R4428：`allow_vertical_parent` 臂（env `ZW_VIV_SIZING` default-on，`=0` kill-switch）——
@@ -857,6 +858,7 @@ pub fn vertical_block_child_indices_ex(
     parent_wm: &WritingModeValue,
     allow_vertical_parent: bool,
     allow_single_child_viv: bool,
+    allow_single_child_orthog: bool,
 ) -> Option<Vec<usize>> {
     let is_vertical = b.writing_mode.is_vertical_block_flow();
     let viv = allow_vertical_parent && b.writing_mode.is_vertical_block_flow() && parent_wm.is_vertical_block_flow();
@@ -942,7 +944,21 @@ pub fn vertical_block_child_indices_ex(
     // R5498 单子 viv 链放开：恰好 1 个块级子（0 子 = 纯 inline 内容容器，宽度归
     // IFC 行内机制，Σ 收口会清零——r5498 V1 html w 34→16 实证后收窄）。
     let single_child_viv_ok = allow_single_child_viv && viv && block_indices.len() == 1;
-    if block_indices.len() < 2 && !single_child_viv_ok {
+    // R4440：正交（htb 父）vlr/vrl 容器单子域放开——taffy 交换帧消费对交叉轴
+    // margin 偏移丢失（vlr-017 wrapper 层 overflow.x=0 vs chrome 100、
+    // /tmp/zw-oracle4440b/vrl-single vrl 同律 x=100 定谳）；restack offset[0]=0
+    // → x = offset + ml 回正确内部带。仅 postprocess（apply_inner）放开——sizing
+    // 路径（taffy 重跑域）不放开，否则与 R5467 viv 叶塌缩域打架（r5467 三钉
+    // 翻红实证）。float 子树排除同 R4428（float 流定位依赖 taffy 原始几何，
+    // restack/尺寸改写打架）。kill-switch `ZW_ORTHOG_SINGLE`（default-on，=0 回
+    // indices 不放开病理：正交单子 overflow.x 滞 taffy junk 0）。
+    let single_child_orthog_ok = allow_single_child_orthog
+        && std::env::var("ZW_ORTHOG_SINGLE").as_deref() != Ok("0")
+        && matches!(parent_wm, WritingModeValue::HorizontalTb)
+        && b.writing_mode.is_vertical_block_flow()
+        && !viv_subtree_has_float(b)
+        && block_indices.len() == 1;
+    if block_indices.len() < 2 && !single_child_viv_ok && !single_child_orthog_ok {
         return None;
     }
     Some(block_indices)
@@ -1005,7 +1021,8 @@ fn apply_inner(
         );
     }
 
-    let Some(block_indices) = vertical_block_child_indices_ex(b, styles, parent_wm, viv, allow_single_child_viv) else {
+    let Some(block_indices) = vertical_block_child_indices_ex(b, styles, parent_wm, viv, allow_single_child_viv, true)
+    else {
         return;
     };
 
@@ -1075,9 +1092,9 @@ fn apply_inner(
     // extent = Σ outer − Σ 对重叠；cursor 自 content 左缘 0 递增
     //（offset[k] = cursor，child.x = offset + ml——重定位子循环同约定）。
     // 正交域 12.0b 2¹⁵ 臂维持 Σ 读算——≥2 子容器必经 12.7，宽写回终局覆盖
-    //（探针五案 p/d1/d2 逐位证实）；vlr viv 单子嵌套容器 extent 落 R4430
-    // vrl-only 读算门域之外，FIXME 挂账。穿透臂（R4430）仍限 vrl（vlr 穿透
-    // 无 oracle 驱动）。kill-switch 同 ZW_VRL_PAIR（=0 双向回 Σ）。
+    //（探针五案 p/d1/d2 逐位证实）；正交单子域 R4440 起经 single_child_orthog_ok
+    // 放开（indices gate，见 vertical_block_child_indices_ex）。穿透臂 R4434 起
+    // vlr 镜像在（R4440 加 BLC 门）；kill-switch 同 ZW_VRL_PAIR（=0 双向回 Σ）。
     let vlr_pair = std::env::var("ZW_VRL_PAIR").as_deref() != Ok("0") && b.writing_mode == WritingModeValue::VerticalLr;
     let mut collapsed_extent = layout.content_width;
     if vrl_pair || vlr_pair {
@@ -1113,6 +1130,14 @@ fn apply_inner(
     // D2 −16 亦不迁）。definite 容器 cursor 链内锚 = content 右缘（content_width，
     // R4566 width_definite_keep 同域不重写），group_right 同源（column_cb_anchor
     // dx 对 definite 恒 0——三案 chrome d1/d2 无组平移定谳）。
+    // R4440：BLC（overflow 任一轴非 visible）阻断父子 margin 折叠穿透（CSS2
+    // §8.3.1 建立新块格式上下文的盒不与其子折叠；chrome oracle
+    // /tmp/zw-oracle4440/ vlr-017 overflow:hidden nested ml 留内部带 x=200 vs
+    // noblc 版穿透吞 x=100 对照定谳）。阻断时整臂不进，LayoutBox margin 保持
+    // taffy 回填真值（探针 /tmp/zw-p4440/probe-zw-mb.log ml=100 实证）。
+    let blc_blocks_through = b.node_id.and_then(|id| styles.get(&id)).is_some_and(|s| {
+        !matches!(s.overflow_x, OverflowValue::Visible) || !matches!(s.overflow_y, OverflowValue::Visible)
+    });
     let width_auto = b
         .node_id
         .and_then(|id| styles.get(&id))
@@ -1134,7 +1159,12 @@ fn apply_inner(
             _ => 0.0,
         })
         .unwrap_or(b.margin_right);
-    if vrl_pair && !block_indices.is_empty() && parent_wm == &WritingModeValue::VerticalRl && !b.is_absolute {
+    if vrl_pair
+        && !block_indices.is_empty()
+        && parent_wm == &WritingModeValue::VerticalRl
+        && !b.is_absolute
+        && !blc_blocks_through
+    {
         let first_mr = b.children[block_indices[0]].margin_right;
         let last_ml = b.children[*block_indices.last().expect("非空已门")].margin_left;
         // R4432：起缘穿透不 conditioned on auto size；blocked 时写 style 真值
@@ -1159,7 +1189,12 @@ fn apply_inner(
     // 不 conditioned on auto size）、迄缘 = 物理 RIGHT（末子 mr，width Auto 门）；
     // 父须同向 vlr viv。three-level-vlr R58 = 67−first_ml 3−last_mr 6、
     // r-border-right R67（迄缘 border 阻断 eff_mr 0）逐位。
-    if vlr_pair && !block_indices.is_empty() && parent_wm == &WritingModeValue::VerticalLr && !b.is_absolute {
+    if vlr_pair
+        && !block_indices.is_empty()
+        && parent_wm == &WritingModeValue::VerticalLr
+        && !b.is_absolute
+        && !blc_blocks_through
+    {
         let first_ml = b.children[block_indices[0]].margin_left;
         let last_mr = b.children[*block_indices.last().expect("非空已门")].margin_right;
         if b.border_left + b.padding_left <= 0.5 {
@@ -3268,9 +3303,10 @@ mod tests {
         assert_eq!(container.width, 800.0, "HorizontalTb 容器 width 不变");
     }
 
-    /// gate：仅 1 个 block 子不触发（避免误移单子）。
+    /// gate：正交单子容器 R4440 起**触发** width 修正（single_child_orthog_ok 放开，
+    /// taffy junk ml 丢失域——vlr-017 驱动）；width = Σ outer + frame = 50 + 4。
     #[test]
-    fn test_apply_inner_skips_single_block_child() {
+    fn test_apply_inner_restacks_single_block_child() {
         let (mut container, styles) = build_v2v3_tree(WritingModeValue::VerticalRl);
         container.children.truncate(1); // 仅留 B1
         apply_inner(
@@ -3282,7 +3318,7 @@ mod tests {
             true,
             false,
         );
-        assert_eq!(container.width, 800.0, "单子容器不应触发 width 修正");
+        assert_eq!(container.width, 54.0, "正交单子 width 修正＝折叠 Σ（R4440 放开）");
     }
 
     /// gate：abspos 容器不触发（vrl-009 回归实证，§10.3.7 shrink-to-fit 自有尺寸）。

@@ -3,6 +3,9 @@
 //! through_first 跳过。进程内 set_var 与并行单测互踩（R3858 教训）——本文件
 //! 仅此一测，独占进程环境）。
 //!
+//! R4440 追杀 `ZW_ORTHOG_SINGLE=0`：正交单子 restack（p 域）随本钉回退，保持
+//! raw 病理签名纯净（先例 r5467_orthog_block_axis_margin_width 双杀）。
+//!
 //! 几何同 r4434_three_level_vlr_through.rs three-level-vlr 判例。kill 态签名
 //!（探针 /tmp/zw-p4434/probe-kill.log 取证）：p 67（raw Σ 巧同修复态，靠
 //! q/r/d 断面分辨）、q 81·x3、r 72·x3、d1.x 3、d2.x 46。
@@ -13,6 +16,7 @@ use zero_layout_engine::{LayoutEngine, LayoutResult};
 fn kill_switch_restores_raw_vlr_three_level_geometry() {
     // Rust 2024：set_var 为 unsafe（进程全局可变）；OnceLock 首读前生效。
     unsafe { std::env::set_var("ZW_VRL_PAIR", "0") };
+    unsafe { std::env::set_var("ZW_ORTHOG_SINGLE", "0") };
 
     let html = r#"<html><body style="margin:0"><div id="p" style="writing-mode:vertical-lr;margin:0"><div id="q" style="writing-mode:vertical-lr;margin:0"><div id="r" style="writing-mode:vertical-lr;margin:0"><div id="d1" style="width:30px;height:20px;margin-left:3px;margin-right:5px;background:#eee"></div><div id="d2" style="width:20px;height:10px;margin-left:8px;margin-right:6px;background:#ddd"></div></div></div></div></body></html>"#;
     let doc = zero_dom::parse_html(html);
