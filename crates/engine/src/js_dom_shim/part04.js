@@ -14450,6 +14450,16 @@
                     if (!_k197kt) continue;
                     var _k197kp = parentPath + ' > ' + _k197kt + ':nth-child(' + _k197ei + ')';
                     try { _k197kn.__zwViewSel = _k197kp; } catch (_eK197sv) {}
+                    // 刀k204（wptfyi-html）：后代镜像也入 viewSel→镜像映射——SlotHost
+                    // 反查的 host 是 iAH 顶层产物的**后代**（#root 内层），此前映射只有
+                    // 顶层条目，host 路径回查恒 miss → walk slot 臂落 sel proxy 链
+                    //（lw attr 通道 structural path 失真误 rtl）＋assigned 本地算恒 null
+                    //（dir-slots 残余 16F 单根）。键与顶层同构建器，页内路径唯一
+                    //（_zwK197BaseCount 单调）不撞形；FIXME 弱一致（remove 不摘链）同前。
+                    try {
+                      if (globalThis._zwK197ViewSelMap === undefined) globalThis._zwK197ViewSelMap = {};
+                      globalThis._zwK197ViewSelMap[_k197kp] = _k197kn;
+                    } catch (_eK204sm) {}
                     _k197StampTree(_k197kn, _k197kp);
                   }
                 };
