@@ -35013,6 +35013,17 @@ return e;
         Object.setPrototypeOf(body, globalThis.HTMLBodyElement.prototype);
       }
     } catch (_e130c) {}
+    // 刀203（wptfyi-dom）：真平台对象身份登记（k176 注册表）——R130 docEl
+    //（_eK176de）/headEl（_eK176he）同款**创建咽喉**。旧仅 doc 级 `get body()`
+    // 懒登记（下方 doc own accessor 的 _eK176bdy 臂）：NodeIterator/childNodes
+    // 直达 body 视图的读面（dom-tree-accessors-001 的 className walk——
+    // populateTestContentToHostDocument 先 walk 后无任何 doc.body 读）先于
+    // 懒登记发生，Element.prototype 路由 setter 的 k176 严格臂判未注册抛
+    // Illegal invocation＝13F 全灭根因（zz-k203-probe5 ARM2 修复触发点二分
+    // ＋probe6 k176Has 逐节点态实证：walk BODY false、其余节点全 true）。
+    // 幂等登记零行为漂移（同 get body 臂注释「真身接收者经此放行」）。
+    // https://webidl.spec.whatwg.org/#dfn-create-operation-function
+    try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(body); } catch (_eK176bdy2) {}
     // R243（js-dom M4）：docEl/headEl/body 补 **contains / compareDocumentPosition**
     // own-property（spec `dom-node-contains` / `dom-node-comparedocumentposition`——
     // R235 首测净 -28 回退；R243 重评：R236–R242 十一个 surround/extract 全序分支
