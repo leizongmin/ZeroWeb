@@ -125,24 +125,3 @@ fn sign_abs_scale_slot_static_acceptance() {
     // number 槽 % 叶拒（percentage-without-context 语料）：sign(50%) 擦除形。
     assert!(!crate::property::validate_decl_value("scale", "calc(sign(50%) * 180)"));
 }
-
-// k302b：EOF 截断函数块隐式闭合（CSS Syntax §5.3.9 consume-function）——
-// 写面逗号列表预分割放行缺右括号形，oracle parse_non_negative_time_list→
-// parse_animation_duration→parse_time_calc balance 补全。同 supports 钉
-//（matcher/tests/coverage_round2.rs）。calc-infinity-nan-computed
-// `animation-duration: calc(max(infinity * 1s, 10s)` 语料驱动。
-#[test]
-fn animation_duration_eof_truncated_function_applies() {
-    let v = "calc(max(infinity * 1s, 10s)";
-    assert!(
-        crate::property::validate_decl_value("animation-duration", v),
-        "{v} EOF 截断形 validate 须受理（§5.3.9 隐式闭合）"
-    );
-    let mut style = ComputedStyle::default();
-    assert!(
-        apply_property_value(&mut style, "animation-duration", v),
-        "{v} EOF 截断形 apply 须受理"
-    );
-    // 对照：多余右括号非 EOF 截断，循环内拦截保持拒收。
-    assert!(!crate::property::validate_decl_value("animation-duration", "calc(1s))"));
-}

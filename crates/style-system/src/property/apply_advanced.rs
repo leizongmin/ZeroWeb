@@ -91,11 +91,7 @@ pub(crate) fn split_top_level_commas(value: &str) -> Option<Vec<&str>> {
             _ => {}
         }
     }
-    // CSS Syntax §5.3.9 consume-function：EOF 截断函数块隐式闭合——缺右
-    // 括号（depth>0）放行给 item parser，由其文法层补全（parse_time_calc
-    // 已接 balance_eof_parens，与 matcher/supports.rs 同语义）。未接补全
-    // 的 parser 对该形照拒（行为不变）。多余右括号已在循环内拦截。
-    if quote.is_some() {
+    if quote.is_some() || depth != 0 {
         return None;
     }
     let item = value[start..].trim();
