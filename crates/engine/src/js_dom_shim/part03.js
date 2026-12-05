@@ -11812,6 +11812,25 @@
           } catch (_e5432rs) {}
         },
       });
+      // k201（wptfyi-dom s10k201）：shadowRootSlotAssignment 枚举反射（whatwg/html
+      // PR#12267，shadowrootslotassignment 属性）：getter 缺席/ASCII 小写非 'manual'
+      // 一律返 'named'（invalid value default ＝ missing value default 同值——WPT
+      // declarative-shadow-dom-slot-assignment reflection 案：invalid/''/缺席均
+      // 'named'，'MANUAL' 大小写不敏感）；setter **write-through**（非法值原样落
+      // 属性——同案 setter 案 set 'invalid' 后 getAttribute === 'invalid'，与
+      // shadowRootMode 的 limited setter「非法移除」不同形）。
+      // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+      _r5432Define('shadowRootSlotAssignment', {
+        configurable: true, enumerable: true,
+        get: function () {
+          var v = _r5432AttrGet.call(this, 'shadowrootslotassignment');
+          if (v == null) return 'named';
+          return (String(v).toLowerCase() === 'manual') ? 'manual' : 'named';
+        },
+        set: function (v) {
+          try { this.setAttribute('shadowrootslotassignment', String(v)); } catch (_e5432sa) {}
+        },
+      });
     }
   } catch (_e5432t) {}
   // R290（js-dom M4）：接口原型的 **constructor 自反属性**（spec WebIDL「interface

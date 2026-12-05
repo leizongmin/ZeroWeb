@@ -4354,7 +4354,7 @@ pub fn parse_html_subtree_deep_json_unsafe(
 }
 
 /// [`deep_entry_json`] 的物化变体：元素条目追加 `sr` 字段（声明式根存在时）——
-/// `{"m":mode,"d":delegatesFocus,"c":clonable,"s":serializable,"rt":referenceTarget,"nodes":[深条目]}`；
+/// `{"m":mode,"d":delegatesFocus,"c":clonable,"s":serializable,"rt":referenceTarget,"sa":slotAssignment,"nodes":[深条目]}`；
 /// ShadowRoot 子自常规 children 剥离（被 sr 字段消费，template 已物化移除——与
 /// 视图构建的 sr 注册一一对应）。
 /// 深条目属性 JSON（`deep_entry_json` / `deep_entry_json_unsafe` 共用）——
@@ -4433,11 +4433,15 @@ fn shadow_root_entry_json(doc: &Document, host: NodeId) -> String {
     let Some(root) = doc.shadow_root(host) else {
         return String::new();
     };
-    let (mode, df, cl, srl, rt, cer) = match doc.get(root).map(|n| &n.kind) {
+    let (mode, sa, df, cl, srl, rt, cer) = match doc.get(root).map(|n| &n.kind) {
         Some(NodeKind::ShadowRoot(d)) => (
             match d.mode {
                 zero_dom::ShadowRootMode::Open => "open",
                 zero_dom::ShadowRootMode::Closed => "closed",
+            },
+            match d.slot_assignment {
+                zero_dom::SlotAssignment::Manual => "manual",
+                zero_dom::SlotAssignment::Named => "named",
             },
             d.delegates_focus,
             d.clonable,
@@ -4457,7 +4461,7 @@ fn shadow_root_entry_json(doc: &Document, host: NodeId) -> String {
     // shim 视图侧以 null registry 粘滞槽印记消费（adopt 不重钉面）。
     let rt_json = rt.map(json_str).unwrap_or_else(|| "null".to_string());
     format!(
-        ",\"sr\":{{\"m\":\"{mode}\",\"d\":{},\"c\":{},\"s\":{},\"r\":{},\"rt\":{},\"nodes\":[{}]}}",
+        ",\"sr\":{{\"m\":\"{mode}\",\"d\":{},\"c\":{},\"s\":{},\"r\":{},\"rt\":{},\"sa\":\"{sa}\",\"nodes\":[{}]}}",
         df,
         cl,
         srl,
@@ -4635,11 +4639,15 @@ pub fn declarative_shadow_deep_json_doc(doc: &Document, elem_sel: &str) -> Strin
     let Some(root) = doc.shadow_root(host) else {
         return String::new();
     };
-    let (mode, df, cl, srl, rt, cer) = match doc.get(root).map(|n| &n.kind) {
+    let (mode, sa, df, cl, srl, rt, cer) = match doc.get(root).map(|n| &n.kind) {
         Some(NodeKind::ShadowRoot(d)) => (
             match d.mode {
                 zero_dom::ShadowRootMode::Open => "open",
                 zero_dom::ShadowRootMode::Closed => "closed",
+            },
+            match d.slot_assignment {
+                zero_dom::SlotAssignment::Manual => "manual",
+                zero_dom::SlotAssignment::Named => "named",
             },
             d.delegates_focus,
             d.clonable,
@@ -4661,9 +4669,12 @@ pub fn declarative_shadow_deep_json_doc(doc: &Document, elem_sel: &str) -> Strin
     // https://dom.spec.whatwg.org/#shadowroot-reference-target
     // s10-registries 刀③：`r` 键＝shadowrootcustomelementregistry 属性存在性
     //（shim hydrate 侧 null registry 粘滞槽印记消费）。
+    // k201：`sa` 键＝slotAssignment 枚举（模型物化已捕获 shadowrootslotassignment，
+    // shadow.rs；shim hydrate 填 _shadowHandleMeta[].slotAssignment——ShadowRoot
+    // IDL 读面与 re-attach 语义消费）。
     let rt_json = rt.map(json_str).unwrap_or_else(|| "null".to_string());
     format!(
-        "{{\"mode\":\"{mode}\",\"d\":{},\"c\":{},\"s\":{},\"r\":{},\"rt\":{},\"nodes\":[{}]}}",
+        "{{\"mode\":\"{mode}\",\"d\":{},\"c\":{},\"s\":{},\"r\":{},\"rt\":{},\"sa\":\"{sa}\",\"nodes\":[{}]}}",
         df,
         cl,
         srl,

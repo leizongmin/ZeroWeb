@@ -2186,7 +2186,16 @@
             var _tcKids = (function () {
               // R81：容器 handle（fragment/shadow）只读 registry（textContent= 的文本子已入
               // registry——本地注册 + registry 融合会双份）。
-              if (_isContainerHandle(handle)) return _handleChildNodes(handle);
+              // k201：声明式根 registry 绑定是惰性面（_zwDeclarativeShadowEnsureContent
+              // ——children/childNodes getter 触发）——textContent 直读不触 enumeration
+              // 触发器，未绑定时恒 ''（repeats.html 'Repeated declarative shadow roots
+              // keep only the first' expected "Open" got '' 签名）。与 children 同形补触发。
+              if (_isContainerHandle(handle)) {
+                if (_shadowHandles[handle] && typeof _zwDeclarativeShadowEnsureContent === 'function') {
+                  _zwDeclarativeShadowEnsureContent(handle);
+                }
+                return _handleChildNodes(handle);
+              }
               if (!sel && handle) {
                 var _tcL = (typeof _zwLocalChildNodes === 'function') ? _zwLocalChildNodes(sel, handle) : null;
                 var _tcK = (_handleChildren[handle] || []).slice();
@@ -4217,6 +4226,15 @@
         if (isShadow && prop === 'mode') {
           var _smm = _shadowHandleMeta[handle];
           return _smm ? _smm.mode : 'open';
+        }
+        // k201（wptfyi-dom s10k201）：ShadowRoot.slotAssignment IDL 枚举读（spec
+        // attach a shadow root init 成员；声明式来自 shadowrootslotassignment 属性
+        // 枚举捕获——_shadowHandleMeta 经 hydrate/_zwTransferDeclarativeSR 同形登记，
+        // 缺席/非法值 default 'named'）。命令式根 meta 已由 attachShadow 写点携带。
+        // https://dom.spec.whatwg.org/#dom-shadowroot-slotassignment
+        if (isShadow && prop === 'slotAssignment') {
+          var _smSA = _shadowHandleMeta[handle];
+          return (_smSA && _smSA.slotAssignment === 'manual') ? 'manual' : 'named';
         }
         // R4600（html-semantics M2 切片 26）：ShadowRoot.delegatesFocus IDL 布尔读
         //（spec attach a shadow root 步——attachShadow init dict 记入 meta；dialog
@@ -17562,6 +17580,10 @@
         if (p === 'shadowRootMode' || p === 'shadowRootDelegatesFocus'
             || p === 'shadowRootClonable' || p === 'shadowRootSerializable'
             || p === 'shadowRootReferenceTarget'
+            // k201：shadowRootSlotAssignment setter 派发（R5432 枚举反射 write-through
+            // setter——缺派发时赋值落 expando 遮蔽原型 setter，getAttribute 恒 null，
+            // declarative-shadow-dom-slot-assignment reflection setter 案根因）。
+            || p === 'shadowRootSlotAssignment'
             // DC-2 RT 首切片：ShadowRoot.referenceTarget 同派发（R98 仅 CE 门控，
             // 不派发时赋值落 expando 遮蔽原型 setter——String() 化/null 清除全失，
             // WPT reference-target-basics「ShadowRootInit referenceTarget String 化」

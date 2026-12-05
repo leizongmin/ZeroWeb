@@ -4691,11 +4691,19 @@
       // 断言 firstChild instanceof Text / lastChild instanceof Comment。
       attachShadow: function (init) {
         // s180/gethtml（M3 Batch 2）：声明式根重挂接——unsafe 解析产物的
-        // __zwDeclarativeSR 印记（_zwAttachDeclarativeSRView）：init 全成员相等
-        //（mode/delegatesFocus/clonable/serializable）返既有根，任一不等抛
+        // __zwDeclarativeSR 印记（_zwAttachDeclarativeSRView）：**仅 mode** 相等
+        // 返既有根（k201 订正：delegatesFocus/clonable/serializable 差异不抛不改
+        // ——repeats.html 'must match all parameters' 案），mode 不等抛
         // NotSupportedError（handle 域 _attachShadow 同 spec 步骤）。
+        // https://dom.spec.whatwg.org/#concept-attach-a-shadow-root
         var _dsPre180 = this.__zwDeclarativeSR;
         if (_dsPre180) {
+          if (_dsPre180.declarative === false) {
+            // k201：已翻转（声明式一次性消费尽）——同 handle 域命令式根恒抛臂。
+            throw new (globalThis.DOMException || Error)(
+              "Failed to execute 'attachShadow' on 'Element': Shadow root cannot be created on a host which already hosts a shadow tree.",
+              'NotSupportedError');
+          }
           if (init == null || typeof init !== 'object') {
             throw new TypeError("Failed to execute 'attachShadow' on 'Element': parameter 1 is not of type 'object'.");
           }
@@ -4703,10 +4711,13 @@
           if (_dsM180 !== 'open' && _dsM180 !== 'closed') {
             throw new TypeError("Failed to execute 'attachShadow' on 'Element': member mode is required and must be 'open' or 'closed'.");
           }
-          if (_dsPre180.mode === _dsM180
-              && !!_dsPre180.delegatesFocus === !!init.delegatesFocus
-              && !!_dsPre180.clonable === !!init.clonable
-              && !!_dsPre180.serializable === !!init.serializable) {
+          if (_dsPre180.mode === _dsM180) {
+            // k201：与 handle 域重挂接同语义——清空 shadow 内容（视图容器同步）
+            // ＋声明式标记翻转 false（其后 attachShadow 走上方恒抛臂，
+            // WPT 'second time ... fails' 一次性语义）。
+            // https://dom.spec.whatwg.org/#concept-attach-a-shadow-root
+            try { _dsPre180.childNodes.length = 0; } catch (_eUpgL180) {}
+            _dsPre180.declarative = false;
             return _dsPre180;
           }
           throw new (globalThis.DOMException || Error)(
@@ -8616,6 +8627,11 @@
       nodeName: '#shadow-root',
       mode: mode,
       host: host,
+      // k201：slotAssignment 枚举（engine sr JSON `sa` 键下发——
+      // shadow_root_entry_json/declarative_shadow_deep_json_doc 双构造器同键）。
+      // 平面对象字段直读（同 delegatesFocus 影子字段形——原型访问器 meta 面不可达）。
+      // https://dom.spec.whatwg.org/#dom-shadowroot-slotassignment
+      slotAssignment: (sr.sa === 'manual') ? 'manual' : 'named',
       delegatesFocus: !!sr.d,
       clonable: !!sr.c,
       serializable: !!sr.s,
@@ -8690,6 +8706,10 @@
       nodeName: '#shadow-root',
       mode: _mode === 'closed' ? 'closed' : 'open',
       host: null,
+      // k201：slotAssignment 枚举——声明式模板属性回读（缺席/非法值 default
+      // 'named'，与 engine 物化枚举化同形；clone/transfer 登记面读本字段）。
+      // https://dom.spec.whatwg.org/#dom-shadowroot-slotassignment
+      slotAssignment: 'named',
       delegatesFocus: false,
       clonable: false,
       serializable: false,
@@ -8700,6 +8720,10 @@
     try { root.delegatesFocus = tpl.hasAttribute('shadowrootdelegatesfocus'); } catch (_eEchoD) {}
     try { root.clonable = tpl.hasAttribute('shadowrootclonable'); } catch (_eEchoC) {}
     try { root.serializable = tpl.hasAttribute('shadowrootserializable'); } catch (_eEchoS) {}
+    try {
+      var _saEcho = String(tpl.getAttribute('shadowrootslotassignment') || '').toLowerCase();
+      root.slotAssignment = (_saEcho === 'manual') ? 'manual' : 'named';
+    } catch (_eEchoSa) {}
     try {
       var _rtEcho = tpl.getAttribute('shadowrootreferencetarget');
       root.referenceTarget = (_rtEcho == null) ? null : String(_rtEcho);
@@ -8771,7 +8795,8 @@
       var _ccRoot = '__ds' + _zwDsHandleCounter;
       _fragmentHandles[_ccRoot] = true;
       _shadowHandles[_ccRoot] = true;
-      _shadowHandleMeta[_ccRoot] = { hostSel: '', hostHandle: hostHandle, mode: _ccSr.mode, slotAssignment: 'named',
+      _shadowHandleMeta[_ccRoot] = { hostSel: '', hostHandle: hostHandle, mode: _ccSr.mode,
+        slotAssignment: (_ccSr.slotAssignment === 'manual') ? 'manual' : 'named',
         delegatesFocus: !!_ccSr.delegatesFocus, clonable: !!_ccSr.clonable, serializable: !!_ccSr.serializable,
         referenceTarget: (_ccSr.referenceTarget == null) ? null : String(_ccSr.referenceTarget),
         // available-to-internals 创建时点恒真（同 transfer 面注——declarative 根经
@@ -8819,7 +8844,11 @@
     var rootHandle = '__ds' + _zwDsHandleCounter;
     _fragmentHandles[rootHandle] = true;
     _shadowHandles[rootHandle] = true;
-    _shadowHandleMeta[rootHandle] = { hostSel: '', hostHandle: h, mode: sr.mode, slotAssignment: 'named',
+    _shadowHandleMeta[rootHandle] = { hostSel: '', hostHandle: h, mode: sr.mode,
+      // k201：slotAssignment 随 echo 视图转移（_zwBuildEchoSRViewFromTemplate 回读
+      // 模板属性；缺席/非法值已在 echo 臂枚举化为 named/manual）。
+      // https://dom.spec.whatwg.org/#dom-shadowroot-slotassignment
+      slotAssignment: (sr.slotAssignment === 'manual') ? 'manual' : 'named',
       delegatesFocus: !!sr.delegatesFocus, clonable: !!sr.clonable, serializable: !!sr.serializable,
       referenceTarget: (sr.referenceTarget == null) ? null : String(sr.referenceTarget),
       // 刀123（wptfyi-dom s10k148）：声明式根 available-to-internals 创建时点恒真
@@ -8918,7 +8947,12 @@
     // declarative_shadow_deep_json_doc 新增键）——re-attach 全成员相等判定与
     // getHTML serializable 资格判据同源；`declarative` 进 _shadowRoots 注册项
     //（attachShadow 重挂接分支判据——声明式可重挂，命令式恒抛）。
-    _shadowHandleMeta[rootHandle] = { hostSel: sel, hostHandle: handle || null, mode: _dsMode, slotAssignment: 'named',
+    // k201：`sa` 键（engine declarative_shadow_deep JSON，slotAssignment 枚举下发）
+    // ——声明式捕获自 shadowrootslotassignment 属性（engine 物化枚举化），缺席/非法
+    // 值 default 'named'（与 engine 侧枚举化同形兜底）。
+    // https://dom.spec.whatwg.org/#dom-shadowroot-slotassignment
+    _shadowHandleMeta[rootHandle] = { hostSel: sel, hostHandle: handle || null, mode: _dsMode,
+      slotAssignment: (_dsInfo.sa === 'manual') ? 'manual' : 'named',
       delegatesFocus: !!_dsInfo.d, clonable: !!_dsInfo.c, serializable: !!_dsInfo.s,
       // DC-2 RT 首切片：声明式捕获值随注册数据下发（engine shadow_root JSON rt 键；
       // 缺省 null）。
@@ -9032,6 +9066,16 @@
       var _entry176 = _dsInfo176.nodes[_dsi176];
       if (_entry176 && _entry176.k === 'E' && _entry176.sel) {
         kids176.push(_wrapSelector(String(_entry176.sel)));
+      } else if (_entry176 && _entry176.k === 'T') {
+        // k201（wptfyi-dom s10k201）：Text 条目绑 shim 本地 Text 节点——纯文本
+        // shadow 内容（repeats/repeats-2 `<template shadowrootmode>` 直排文本
+        // 「Open」/「1」）此前 kids176 恒空 → _handleChildren 不落 → textContent/
+        // childNodes 读空（textContent 容器臂读 registry，页 F 签名 expected
+        // "Open" got ''）。引擎侧权威不动（selector proxy 同策略——绑的是 JS
+        // 视图，非引擎 mutation）。
+        kids176.push(globalThis.document.createTextNode(String(_entry176.v == null ? '' : _entry176.v)));
+      } else if (_entry176 && _entry176.k === 'C') {
+        kids176.push(globalThis.document.createComment(String(_entry176.v == null ? '' : _entry176.v)));
       }
     }
     if (kids176.length) {
@@ -9074,9 +9118,12 @@
       // s180/gethtml（M3 Batch 2，spec attach a shadow root 步——declarative
       // re-attach，whatwg/dom#831）：声明式根（DSD 物化产物）的 attachShadow 为
       // **重挂接**——先 init/slotAssignment 校验（WebIDL 字典转换先于 attach 步骤，
-      // TypeError 优先），再与根状态全成员相等判定（mode/delegatesFocus/clonable/
-      // serializable/slotAssignment）；相等返既有根，任一不等抛 NotSupportedError。
-      // 命令式根仍恒抛（spec：命令式二次 attach 一律 NotSupportedError）。
+      // TypeError 优先），再与根状态**仅 mode** 相等判定——k201 订正：delegatesFocus/
+      // clonable/serializable/slotAssignment 差异**不抛不改**（repeats.html
+      // 'must match all parameters' 案：init 显式 false/manual/false/false 返同根且
+      // 根状态保持 true/named/true/true；WPT 'second time ... fails' 由声明式翻转
+      // false 的一次性语义承接）。命令式根仍恒抛（spec：命令式二次 attach 一律
+      // NotSupportedError）。
       // https://dom.spec.whatwg.org/#concept-attach-a-shadow-root
       var _dsReg180 = _shadowRoots[key];
       var _dsMeta180 = _dsReg180.handle ? _shadowHandleMeta[_dsReg180.handle] : null;
@@ -9088,18 +9135,13 @@
         if (_dsMode180 !== 'open' && _dsMode180 !== 'closed') {
           throw new TypeError("Failed to execute 'attachShadow' on 'Element': member mode is required and must be 'open' or 'closed'.");
         }
-        var _dsSlot180 = 'named';
         if (init.slotAssignment !== undefined && init.slotAssignment !== null) {
-          _dsSlot180 = String(init.slotAssignment);
+          var _dsSlot180 = String(init.slotAssignment);
           if (_dsSlot180 !== 'manual' && _dsSlot180 !== 'named') {
             throw new TypeError("Failed to execute 'attachShadow' on 'Element': Failed to read the 'slotAssignment' property from 'ShadowRootInit': The provided value '" + _dsSlot180 + "' is not a valid enum value of type ShadowRootSlotAssignment.");
           }
         }
-        if (_dsMeta180.mode === _dsMode180
-            && !!_dsMeta180.delegatesFocus === !!init.delegatesFocus
-            && !!_dsMeta180.clonable === !!init.clonable
-            && !!_dsMeta180.serializable === !!init.serializable
-            && (_dsMeta180.slotAssignment || 'named') === _dsSlot180) {
+        if (_dsMeta180.mode === _dsMode180) {
           // spec 恢复/upgrade 步（whatwg/dom#831，WPT attachment.html 恢复案）：
           // 同模式重挂取回既有声明式根时须**清空** shadow 内容（WPT 断言
           // innerHTML === ''），且为**一次性**——声明式标记翻转 false，其后任一
@@ -9113,7 +9155,12 @@
           // https://dom.spec.whatwg.org/#concept-attach-a-shadow-root
           try { __zw_set_inner_html_handle_unsafe(_dsReg180.handle, ''); } catch (_eUpg180) {}
           try { _handleChildren[_dsReg180.handle] = []; } catch (_eUpgV180) {}
-          if (_dsMeta180) _dsMeta180.declarative = false;
+          if (_dsMeta180) {
+            _dsMeta180.declarative = false;
+            // k201：contentBound 冻结——清空先于任何内容绑定读时，后续 ensure
+            // 触发（textContent/children 惰性绑定）不得复活引擎侧内容。
+            _dsMeta180.contentBound = true;
+          }
           _dsReg180.declarative = false;
           return _wrapHandle(_dsReg180.handle);
         }
