@@ -3141,6 +3141,16 @@ fn select_options_suppress_enabled() -> bool {
     *ENABLED.get_or_init(|| std::env::var("ZW_SELECT_SUPPRESS_OPTIONS").as_deref() != Ok("0"))
 }
 
+/// R4465 竖排百分比基臂 kill-switch（同 OnceLock 纪律）：包含块竖排时子
+/// margin/padding 百分比按 §7.2 换物理高基；=0 回退 htb 宽基（taffy flag 不置位）。
+/// pub(crate)：vertical_block_flow 的 pct-margin restack 闸复用（闸放开的前提
+/// 就是基已修，`ZW_VM_PCT_INLINE_BASE=0` 同时回退整链，避免旧基＋开闸的
+/// 放大错值组合——percent-margin-vrl-004/006 +8pp 旧账）。
+pub(crate) fn vm_pct_inline_base_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("ZW_VM_PCT_INLINE_BASE").as_deref() != Ok("0"))
+}
+
 /// select listbox 形态判定（HTML 渲染规范 §the-select-element-2）：listbox =
 /// `multiple` 属性在场，或 `size` 属性解析值 > 1；`size` 缺席或非 "valid
 /// non-negative integer"（trim 后全 ASCII 数字）按默认 1 计。driving: WPT
@@ -3731,6 +3741,21 @@ fn build_subtree(
 
     // 转换为 taffy 样式（传入父级区域映射）
     let mut taffy_style = computed_style_to_taffy(&computed, parent_grid_areas, viewport_w, viewport_h);
+
+    // R4465（css-writing-modes-3 §7.2 / css-logical-1 §5.1）：包含块为竖排时
+    // margin/padding 百分比基 = CB content-box 物理高（chrome oracle
+    // /tmp/zw-p4443/pmprobe/：vrl outer height:160 内 mt/ml/pt 25% 全解 40 而非
+    // 40×5=200 的 ICB 宽基）。taffy 侧 block compute 按该 flag 换基；杀臂
+    // `ZW_VM_PCT_INLINE_BASE=0` 回退 htb 宽基。注：split-inline 匿名块（R109
+    // 路径）与 select 虚拟盒（margin/padding 清零面）不置位——前者子为 inline
+    // 片段、后者无盒模型，均无百分比基消费面（FIXME: 有驱动案再补）。
+    if vm_pct_inline_base_enabled() {
+        taffy_style.pct_base_inline_is_height = doc.parent_node(dom_id).is_some_and(|p| {
+            styles
+                .get(&p)
+                .is_some_and(|ps| ps.writing_mode.is_vertical_block_flow())
+        });
+    }
 
     // CSS2 §17.4 margin applies-to：table-row 的块级子按**匿名 table-cell** 入表
     // 网格（§17.2.1 匿名盒规则；build_row 按列位收编，盒 display 仍 Block），

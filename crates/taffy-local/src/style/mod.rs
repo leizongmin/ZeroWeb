@@ -497,6 +497,14 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     /// The ratio is calculated as width divided by height.
     pub aspect_ratio: Option<f32>,
 
+    /// ZW R4465（css-writing-modes-3 §7.2 / css-logical-1 §5.1）：本节点的包含块
+    /// 书写模式为竖排（inline 轴＝物理高）时，margin/padding 百分比解析基换成
+    /// 包含块 **content-box 物理高**（htb 默认＝宽，CSS2 §10.3.3/R5067 口径）。
+    /// 由 engine converter 按父 writing-mode 置位；taffy 自身无书写模式概念，
+    /// 仅在 block compute 的百分比解析点消费（flexbox/grid 未接）。
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub pct_base_inline_is_height: bool,
+
     // Spacing Properties
     /// How large should the margin be on each side?
     #[cfg_attr(feature = "serde", serde(default = "style_helpers::zero"))]
@@ -609,6 +617,7 @@ impl<S: CheapCloneStr> Style<S> {
         item_margins_isolated: false,
         item_margins_end_isolated: false,
         item_is_inline_level: false,
+        pct_base_inline_is_height: false,
         box_sizing: BoxSizing::BorderBox,
         direction: Direction::Ltr,
         overflow: Point { x: Overflow::Visible, y: Overflow::Visible },
@@ -838,6 +847,11 @@ impl<S: CheapCloneStr> BlockContainerStyle for Style<S> {
     fn align_content(&self) -> Option<AlignContent> {
         self.align_content
     }
+
+    #[inline(always)]
+    fn pct_base_inline_is_height(&self) -> bool {
+        self.pct_base_inline_is_height
+    }
 }
 
 #[cfg(feature = "block_layout")]
@@ -850,6 +864,11 @@ impl<T: BlockContainerStyle> BlockContainerStyle for &'_ T {
     #[inline(always)]
     fn align_content(&self) -> Option<AlignContent> {
         (*self).align_content()
+    }
+
+    #[inline(always)]
+    fn pct_base_inline_is_height(&self) -> bool {
+        (*self).pct_base_inline_is_height()
     }
 }
 
@@ -875,6 +894,12 @@ impl<S: CheapCloneStr> BlockItemStyle for Style<S> {
     #[inline(always)]
     fn item_is_inline_level(&self) -> bool {
         self.item_is_inline_level
+    }
+
+    /// ZW R4465：vm 包含块百分比基标记（随 BlockItemStyle 下传 item 主循环）。
+    #[inline(always)]
+    fn pct_base_inline_is_height(&self) -> bool {
+        self.pct_base_inline_is_height
     }
 
     #[cfg(feature = "float_layout")]
@@ -910,6 +935,11 @@ impl<T: BlockItemStyle> BlockItemStyle for &'_ T {
     #[inline(always)]
     fn item_is_inline_level(&self) -> bool {
         (*self).item_is_inline_level()
+    }
+
+    #[inline(always)]
+    fn pct_base_inline_is_height(&self) -> bool {
+        (*self).pct_base_inline_is_height()
     }
 
     #[cfg(feature = "float_layout")]

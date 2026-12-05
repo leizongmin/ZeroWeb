@@ -285,6 +285,9 @@ struct BlockItem {
     static_position: Point<f32>,
     /// Whether margins can be collapsed through this item
     can_be_collapsed_through: bool,
+    /// ZW R4465：子样式 `pct_base_inline_is_height` 的随身副本（item margin 在
+    /// 主循环解析时需要；§7.2 vm 包含块百分比基）。
+    pct_base_height: bool,
 
     /// Pending layout for in-flow non-floated items. Held back from `set_unrounded_layout` so the
     /// post-loop `align-content` pass in `compute_inner` can shift `location.y` before commit.
@@ -305,7 +308,9 @@ pub fn compute_block_layout(
     let overflow = style.overflow();
     let is_scroll_container = overflow.x.is_scroll_container() || overflow.y.is_scroll_container();
     let aspect_ratio = style.aspect_ratio();
-    let padding = style.padding().resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
+    // ZW R4465：vm 包含块的子，margin/padding 百分比基 = 父 CB 物理高（§7.2）。
+    let pct_side_basis = if style.pct_base_inline_is_height() { parent_size.height } else { parent_size.width };
+    let padding = style.padding().resolve_or_zero(pct_side_basis, |val, basis| tree.calc(val, basis));
     let border = style.border().resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
     let padding_border_size = (padding + border).sum_axes();
     let box_sizing_adjustment =
@@ -396,7 +401,11 @@ fn compute_inner(
     let raw_border = style.border();
     let raw_margin = style.margin();
     let aspect_ratio = style.aspect_ratio();
-    let padding = raw_padding.resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
+    // ZW R4465：vm 包含块的子，padding/margin 百分比基 = 父 CB 物理高（§7.2）。
+    // flag 提前捕捉（style 代理在 drop(style) 后不可用，:5xx inset 分支复用）。
+    let pct_base_is_height = style.pct_base_inline_is_height();
+    let pct_side_basis = if pct_base_is_height { parent_size.height } else { parent_size.width };
+    let padding = raw_padding.resolve_or_zero(pct_side_basis, |val, basis| tree.calc(val, basis));
     let border = raw_border.resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
     let direction = style.direction();
 
@@ -541,7 +550,13 @@ fn compute_inner(
         known_dimensions.height.or(size.height.maybe_max(min_size.height)).or(min_size.height);
 
     // 3. Perform final item layout and return content height
-    let resolved_padding = raw_padding.resolve_or_zero(Some(container_outer_width), |val, basis| tree.calc(val, basis));
+    // ZW R4465：vm 包含块时 padding 基 = 父 CB 物理高（parent_size.height，§7.2；
+    // htb 沿用仓内既有 own-outer-width 口径不动）。
+    let resolved_padding = if pct_base_is_height {
+        raw_padding.resolve_or_zero(parent_size.height, |val, basis| tree.calc(val, basis))
+    } else {
+        raw_padding.resolve_or_zero(Some(container_outer_width), |val, basis| tree.calc(val, basis))
+    };
     let resolved_border = raw_border.resolve_or_zero(Some(container_outer_width), |val, basis| tree.calc(val, basis));
     let resolved_content_box_inset = resolved_padding + resolved_border + scrollbar_gutter;
     #[cfg_attr(not(feature = "content_size"), allow(unused_mut))]
@@ -681,14 +696,14 @@ fn compute_inner(
         top_margin: if own_margins_collapse_with_children.start {
             first_child_top_margin_set
         } else {
-            let margin_top = raw_margin.top.resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
+            // ZW R4465：vm 包含块的子，margin 百分比基 = 父 CB 物理高（§7.2）。
+            let margin_top = raw_margin.top.resolve_or_zero(pct_side_basis, |val, basis| tree.calc(val, basis));
             CollapsibleMarginSet::from_margin(margin_top)
         },
         bottom_margin: if own_margins_collapse_with_children.end {
             last_child_bottom_margin_set
         } else {
-            let margin_bottom =
-                raw_margin.bottom.resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
+            let margin_bottom = raw_margin.bottom.resolve_or_zero(pct_side_basis, |val, basis| tree.calc(val, basis));
             CollapsibleMarginSet::from_margin(margin_bottom)
         },
         margins_can_collapse_through: can_be_collapsed_through,
@@ -708,7 +723,12 @@ fn generate_item_list(
         .enumerate()
         .map(|(order, (child_node_id, child_style))| {
             let aspect_ratio = child_style.aspect_ratio();
-            let padding = child_style.padding().resolve_or_zero(node_inner_size, |val, basis| tree.calc(val, basis));
+            // ZW R4465：vm 包含块的子，padding 百分比四侧全按基高（§7.2；Rect-vs-Size
+            // 默认按轴分——htb 口径不变）。vm 基 = 父 content box 物理高。
+            let child_pct_h = child_style.pct_base_inline_is_height();
+            let child_pct_basis =
+                if child_pct_h { Size { width: node_inner_size.height, height: node_inner_size.height } } else { node_inner_size };
+            let padding = child_style.padding().resolve_or_zero(child_pct_basis, |val, basis| tree.calc(val, basis));
             let border = child_style.border().resolve_or_zero(node_inner_size, |val, basis| tree.calc(val, basis));
             let pb_sum = (padding + border).sum_axes();
             let box_sizing_adjustment =
@@ -740,6 +760,7 @@ fn generate_item_list(
                 margins_isolated: child_style.margins_isolated(),
                 margins_end_isolated: child_style.margins_end_isolated(),
                 is_inline_level: child_style.item_is_inline_level(),
+                pct_base_height: child_pct_h,
                 #[cfg(feature = "float_layout")]
                 float,
                 #[cfg(feature = "float_layout")]
@@ -893,7 +914,12 @@ fn perform_final_layout_on_in_flow_children(
             // 宽度 = 父 content box 宽**（非 border-box）——旧用 container_outer_width
             // 把 25% 解析成 46.5（应 45，c62-percent-000 实证 3px/侧偏移露红）。
             // kill-switch `ZW_PCT_MARGIN_CONTENT_BOX=0` 回退。
-            let margin_basis = if std::env::var("ZW_PCT_MARGIN_CONTENT_BOX").as_deref() == Ok("0") {
+            // ZW R4465：vm 包含块的子（item.pct_base_height），四侧基 = 父 content box
+            // 物理高（§7.2；容器高无限定按 cyclic 规则解析 0——:868 已换算为
+            // inner-height Option）。
+            let margin_basis = if item.pct_base_height {
+                container_percentage_resolution_height.unwrap_or(0.0)
+            } else if std::env::var("ZW_PCT_MARGIN_CONTENT_BOX").as_deref() == Ok("0") {
                 container_outer_width
             } else {
                 container_inner_width

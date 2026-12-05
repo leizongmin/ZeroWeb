@@ -15,6 +15,14 @@ pub trait BlockContainerStyle: CoreStyle {
     fn align_content(&self) -> Option<AlignContent> {
         Style::<Self::CustomIdent>::DEFAULT.align_content
     }
+
+    /// ZW R4465：本节点的包含块为竖排书写模式（inline 轴＝物理高）——block
+    /// compute 的 margin/padding 百分比解析基换成物理高（§7.2）。默认 false
+    ///（htb：CSS2 §10.3.3 全侧按宽）。engine converter 按父 writing-mode 置位。
+    #[inline(always)]
+    fn pct_base_inline_is_height(&self) -> bool {
+        false
+    }
 }
 
 /// The set of styles required for a Block layout item (child of a Block container)
@@ -43,6 +51,12 @@ pub trait BlockItemStyle: CoreStyle {
     /// Block）——其垂直 margin 不并入父容器塌穿集（CSS2 §8.3.1）。默认非行内级。
     #[inline(always)]
     fn item_is_inline_level(&self) -> bool {
+        false
+    }
+
+    /// ZW R4465：vm 包含块百分比基标记（同 BlockContainerStyle 同名方法）。
+    #[inline(always)]
+    fn pct_base_inline_is_height(&self) -> bool {
         false
     }
 

@@ -900,7 +900,8 @@ fn apply_vertical_block_flow_sizing_inner(
                 }
             }
         }
-        let Some(block_indices) = vertical_block_child_indices_ex(b, styles, &parent_wm, viv_enabled, false, false)
+        let Some(block_indices) =
+            vertical_block_child_indices_ex(b, styles, &parent_wm, viv_enabled, false, false, false)
         else {
             continue;
         };
@@ -991,12 +992,21 @@ fn apply_vertical_block_flow_sizing_inner(
 /// 4. ≥2 个 block-level in-flow 子（display:Block，排除 abspos/fixed/float/
 ///    table/flex/grid/multicol 子树）。
 /// 5. 无 Percentage margin 子（§7.2 dimensional-mapping 独立缺口；vrl-004/006 +8pp 回归）。
+///    R4465 后仅 postprocess 路径在 `ZW_VM_PCT_RESTACK=0`（或基臂 `ZW_VM_PCT_INLINE_BASE=0`，
+///    闸放开前提＝基已修）时维持整容器跳过。
 pub fn vertical_block_child_indices(
     b: &LayoutBox,
     styles: &HashMap<NodeId, ComputedStyle>,
     parent_wm: &WritingModeValue,
 ) -> Option<Vec<usize>> {
-    vertical_block_child_indices_ex(b, styles, parent_wm, false, false, false)
+    vertical_block_child_indices_ex(b, styles, parent_wm, false, false, false, false)
+}
+
+/// R4465：pct-margin 容器 restack 解除闸 kill-switch（`ZW_VM_PCT_RESTACK` default-on，
+/// `=0` 回退整容器跳过）。OnceLock 纪律同 R5346（env::var 不入 per-node 热路径）。
+fn vm_pct_restack_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("ZW_VM_PCT_RESTACK").as_deref() != Ok("0"))
 }
 
 /// R4428：`allow_vertical_parent` 臂（env `ZW_VIV_SIZING` default-on，`=0` kill-switch）——
@@ -1019,6 +1029,7 @@ pub fn vertical_block_child_indices_ex(
     allow_vertical_parent: bool,
     allow_single_child_viv: bool,
     allow_single_child_orthog: bool,
+    allow_pct_margin: bool,
 ) -> Option<Vec<usize>> {
     let is_vertical = b.writing_mode.is_vertical_block_flow();
     let viv = allow_vertical_parent && b.writing_mode.is_vertical_block_flow() && parent_wm.is_vertical_block_flow();
@@ -1098,7 +1109,13 @@ pub fn vertical_block_child_indices_ex(
                 || matches!(s.margin_bottom, LengthValue::Percentage(_))
         })
     });
-    if any_pct_margin {
+    // R4465：原「pct-margin 子 → 跳过整容器」保护闸解除（postprocess 臂）——前提
+    // 是 taffy 侧百分比基已按 §7.2 修（ZW_VM_PCT_INLINE_BASE，converter 置位）：
+    // 旧基（ICB 宽 800 对 160 CB）下 restack 放大会放大错值（+8pp 回归旧账），
+    // 新基下 margin 值与 chrome 同源，restack 列序修复可达（percent-margin/padding
+    // -vrl-004/006/002/006 D 族）。sizing 路径（:90x/:99x 调用点）仍不放开。
+    // kill-switch `ZW_VM_PCT_RESTACK=0` 回退整容器跳过。
+    if any_pct_margin && !allow_pct_margin {
         return None;
     }
     // R5498 单子 viv 链放开：恰好 1 个块级子（0 子 = 纯 inline 内容容器，宽度归
@@ -1185,8 +1202,18 @@ fn apply_inner(
         );
     }
 
-    let Some(block_indices) = vertical_block_child_indices_ex(b, styles, parent_wm, viv, allow_single_child_viv, true)
-    else {
+    // R4465：postprocess 路径放开 pct-margin gate（§7.2 基已修，taffy 侧
+    // ZW_VM_PCT_INLINE_BASE）。闸放开前提＝基已修：基臂关（INLINE_BASE=0）时
+    // 同步回退整容器跳过，旧基＋开闸的放大错值组合不可达。
+    let Some(block_indices) = vertical_block_child_indices_ex(
+        b,
+        styles,
+        parent_wm,
+        viv,
+        allow_single_child_viv,
+        true,
+        vm_pct_restack_enabled() && crate::tree::vm_pct_inline_base_enabled(),
+    ) else {
         return;
     };
 
@@ -3689,11 +3716,15 @@ mod tests {
         assert_eq!(h_container.width, 800.0, "horizontal table-cell 容器 width 不变");
     }
 
-    /// gate：任一 block 子带 Percentage margin → 跳过整个容器（percent-margin-vrl-004/006 回归）。
+    /// R4465 订正：pct-margin 子不再跳过整容器——taffy 侧百分比基已按 §7.2 换
+    /// 物理高（ZW_VM_PCT_INLINE_BASE，converter 置位），restack 列序修复可达
+    ///（percent-margin-vrl-004/006 chrome oracle 逐位吻合）。旧「跳过整容器」
+    /// 行为仅 kill-switch（ZW_VM_PCT_RESTACK=0 或 INLINE_BASE=0）保留，独立 bin
+    /// 钉见 tests/r4465_pct_margin_vrl_basis_kill_switch.rs。
     #[test]
-    fn test_apply_inner_skips_percent_margin_children() {
+    fn test_apply_inner_restacks_percent_margin_children() {
         let (mut container, mut styles) = build_v2v3_tree(WritingModeValue::VerticalRl);
-        // 给 B2 加一个百分比 margin。
+        // 给 B2 加一个百分比 margin（gate 判据；restack 用 LayoutBox 已解析 margin）。
         if let Some(id) = container.children[1].node_id {
             if let Some(s) = styles.get_mut(&id) {
                 s.margin_top = LengthValue::Percentage(12.5);
@@ -3709,9 +3740,18 @@ mod tests {
             false,
             true,
         );
-        // 容器未被重定位（B2 保留错误的「对角」初值 x=50，width 不变）。
-        assert_eq!(container.children[1].x, 50.0, "percent-margin 容器不应被重定位");
-        assert_eq!(container.width, 800.0, "percent-margin 容器 width 不变");
+        // 容器照常 restack：RTL 列序（B1 右起），width 收缩到 Σ 子宽 + frame = 104。
+        assert!(
+            container.children[0].x > container.children[1].x,
+            "percent-margin 容器块级子应 RTL 重排（B1.x {} 应 > B2.x {}）",
+            container.children[0].x,
+            container.children[1].x
+        );
+        assert!(
+            (container.width - 104.0).abs() < 0.5,
+            "percent-margin 容器 width 应收缩到 Σ 子宽 + frame = 104，got {}",
+            container.width
+        );
     }
 
     // ── Phase 2 layout-time sizing（apply_vertical_block_flow_sizing_inner）测试 ──
