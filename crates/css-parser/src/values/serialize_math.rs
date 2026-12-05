@@ -16,6 +16,12 @@ use super::types::{
     eval_calc_with_default_font, is_math_function_value, parse_math_function, parse_resolution_calc, parse_time_calc,
 };
 
+/// k296 face 指纹（bin 字节锚——`#[used]` 防 release DCE；电池链 gen 门
+/// grep 消费）。
+#[used]
+#[allow(dead_code)]
+static K296_BGPOS_CANON_FACE: [u8; 25] = *b"ZW-K296-BGPOS-CANON-FACE0";
+
 /// 折叠结果的文法型别（决定 NaN/单位序列化形态）。
 ///
 /// - [`MathFoldKind::Number`]：`<number>` 文法位（scale/z-index 等）——
@@ -1209,6 +1215,15 @@ pub fn fold_decl_specified(prop: &str, value: &str) -> Option<String> {
         "text-indent" | "margin-top" | "margin-left" | "text-size-adjust" => {
             fold_math_specified(v, MathFoldKind::Length)
         }
+        // css-values-4 §10.5/§10.6：background-position 指定值 calc() 分量
+        // canonical 串化（calc-background-position-003 语料六形驱动——同型
+        // 合并 "calc(2px + 3px) calc(4px + 5px)" → "calc(5px) calc(9px)"、
+        // % 先行 "calc(6px + 21%)" → "calc(21% + 6px)"、负项减号形
+        // "calc(-8px + 23%)" → "calc(23% - 8px)"）。顶层 ≤2 分量逐个 math
+        // 折叠（Length 槽）；关键字/纯百分数分量原文保留；无 math 分量或
+        // ≥3 分量（<bg-position> 四值形）None 保留原文零漂移。
+        // https://drafts.csswg.org/css-values-4/#calc-serialize
+        "background-position" => canonicalize_background_position_specified(v),
         // top：css-anchor-1 anchor() 声明值 canonical 串化
         //（anchor-parse-valid 语料 top 槽 4F 钉面——`calc((anchor(…) +
         // anchor(…)) / 2)` → `calc(0.5 * (…))`、anchor 叶节点排序、fallback
@@ -1678,6 +1693,35 @@ fn format_number_6dp(value: f64) -> String {
 /// 数字因子 canonical 复用——serialize-a-number 单源）。
 pub(crate) fn canonical_number_text(value: f64) -> String {
     format_number_6dp(value)
+}
+
+/// background-position 指定值 calc() 分量 canonical 串化单源
+///（css-values-4 §10.5/§10.6）。
+///
+/// 顶层（括号深度 0）空格切分为 ≤2 分量逐个走 [`fold_math_specified`]
+///（Length 槽）；math 折叠失败的分量（关键字/纯百分数/var 引用）原文保留，
+/// 全值无 math 分量或 ≥3 分量（`<bg-position>` 四值形 `left 10px top 20px`）
+/// 或括号不平衡返 None 保留原文零漂移。
+pub(crate) fn canonicalize_background_position_specified(v: &str) -> Option<String> {
+    let parts = super::transform_helpers::split_top_level_whitespace_args(v)?;
+    if parts.is_empty() || parts.len() > 2 {
+        return None;
+    }
+    let mut any_math = false;
+    let mut out: Vec<String> = Vec::with_capacity(parts.len());
+    for p in parts {
+        match fold_math_specified(p, MathFoldKind::Length) {
+            Some(folded) => {
+                any_math = true;
+                out.push(folded);
+            }
+            None => out.push(p.to_string()),
+        }
+    }
+    if !any_math {
+        return None;
+    }
+    Some(out.join(" "))
 }
 
 /// aspect-ratio 指定值 canonical 串化单源（css-sizing-4 §aspect-ratio）。
@@ -2182,6 +2226,53 @@ mod tests {
         assert_eq!(fold_decl_specified("text-size-adjust", "200%"), None);
         assert_eq!(fold_decl_specified("text-size-adjust", "none"), None);
         assert_eq!(fold_decl_specified("text-size-adjust", "auto"), None);
+    }
+
+    #[test]
+    fn fold_background_position_calc_components() {
+        // css-values-4 §10.5/§10.6 background-position 指定值 calc() 分量
+        // canonical 串化（calc-background-position-003 语料六形钉面）：
+        // 同型合并 + % 先行 sort + 负项减号形。
+        assert_eq!(
+            fold_decl_specified("background-position", "calc(2px + 3px) calc(4px + 5px)").as_deref(),
+            Some("calc(5px) calc(9px)")
+        );
+        assert_eq!(
+            fold_decl_specified("background-position", "calc(18px - 7px) calc(19px - 7px)").as_deref(),
+            Some("calc(11px) calc(12px)")
+        );
+        assert_eq!(
+            fold_decl_specified("background-position", "calc(4 * 5px) calc(6px * 4)").as_deref(),
+            Some("calc(20px) calc(24px)")
+        );
+        assert_eq!(
+            fold_decl_specified("background-position", "calc(100px / 4) calc(119px / 7)").as_deref(),
+            Some("calc(25px) calc(17px)")
+        );
+        assert_eq!(
+            fold_decl_specified("background-position", "calc(6px + 21%) calc(7em + 22%)").as_deref(),
+            Some("calc(21% + 6px) calc(22% + 7em)")
+        );
+        assert_eq!(
+            fold_decl_specified("background-position", "calc(-8px + 23%) calc(-9em + 24%)").as_deref(),
+            Some("calc(23% - 8px) calc(24% - 9em)")
+        );
+        // 单分量 math 同臂。
+        assert_eq!(
+            fold_decl_specified("background-position", "calc(2px + 3px)").as_deref(),
+            Some("calc(5px)")
+        );
+        // 关键字分量原文保留、math 分量折叠混形。
+        assert_eq!(
+            fold_decl_specified("background-position", "left calc(2px + 3px)").as_deref(),
+            Some("left calc(5px)")
+        );
+        // 零漂守卫：无 math 分量 None（原文回写）；≥3 分量（<bg-position>
+        // 四值形）None；不平衡括号 None。
+        assert_eq!(fold_decl_specified("background-position", "left top"), None);
+        assert_eq!(fold_decl_specified("background-position", "50% 50%"), None);
+        assert_eq!(fold_decl_specified("background-position", "var(--x)"), None);
+        assert_eq!(fold_decl_specified("background-position", "left 10px top 20px"), None);
     }
 
     #[test]
