@@ -1990,3 +1990,32 @@ fn test_font_weight_values_pipeline() {
     assert!(apply_property_value(&mut style, "font-weight", "normal"));
     assert_eq!(style.font_weight, FontWeightValue::Normal);
 }
+
+/// k302 F4 续：time 列表臂 EOF 截断函数形单值兜底——逗号拆分器对 depth≠0
+/// 恒 None，duration/delay 臂整值经 parse_animation_duration/
+/// parse_time_with_font 内含 balance_eof_parens（CSS Syntax §5.3.9
+/// consume-function 隐式闭合）重裁放行；真多余闭括号形保持拒收。
+/// https://www.w3.org/TR/css-syntax-3/#consume-function
+#[test]
+fn test_time_list_eof_truncation_implicit_close_k302() {
+    // 截断形放行（battery 直靶：animation-duration `calc(max(infinity * 1s,
+    // 10s)` supports 通道——validate 与 apply 双站）。
+    assert!(validate_decl_value(
+        "animation-duration",
+        "calc(max(infinity * 1s, 10s)"
+    ));
+    let mut style = ComputedStyle::default();
+    assert!(apply_property_value(
+        &mut style,
+        "animation-duration",
+        "calc(max(infinity * 1s, 10s)"
+    ));
+    assert!(!style.animation_duration.is_empty());
+    // balanced 形零漂（既有通道）＋transition-delay 同兜底。
+    let mut t = ComputedStyle::default();
+    assert!(apply_property_value(&mut t, "transition-delay", "calc(1s"));
+    // 真多余闭括号形保持拒收（非截断族 fail-closed）。
+    let mut r = ComputedStyle::default();
+    assert!(!apply_property_value(&mut r, "animation-duration", "1s)"));
+    assert!(!validate_decl_value("animation-duration", "1s)"));
+}

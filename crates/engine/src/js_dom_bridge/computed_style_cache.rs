@@ -1773,6 +1773,17 @@ pub(crate) fn used_size_for_selector(
         return None;
     }
     let rect = gen_rect_for_selector(sel, html, drain_gen, style_version, mutations)?;
+    // k302 F6 续：width Calc/% 形布局塌 0（rect 宽 0）时布局回填不是规范语义
+    // ——IACVT/±∞ 形按 css-values-4 §10.10 invalid at computed-value time 与
+    // §10.6 非有限值语义应走 margin/width used echo 门的 eval 通道（NaN/负
+    // clamp 0、±∞ i64 饱和串化，eval None 回落静态通道保既有串化）。rect 非 0
+    // 的正常布局值权威不变（含 min/max-width 约束面）；height 不入让位（恰刀
+    // 面）。battery 实证：width `calc(infinity * 1%)` 被 S1 塌 0 "0px" 抢先，
+    // echo 门轮不到。
+    // https://drafts.csswg.org/css-values-4/#calc-invalid
+    if prop == "width" && rect.2 == 0.0 && matches!(style.width, LengthValue::Calc(_) | LengthValue::Percentage(_)) {
+        return None;
+    }
     used_size_from_border_box(rect, prop, style, floor_form)
 }
 
@@ -1802,6 +1813,12 @@ pub(super) fn used_size_for_handle(
         return None;
     }
     let rect = pending_view_handle_rect(html, drain_gen, style_version, view_gen, applied, handle, pending)?;
+    // k302 F6 续：selector 臂同款 width Calc/% rect=0 让位（IACVT/±∞ 语义交
+    // margin/width used echo 门 eval，见 used_size_for_selector 同名注释）。
+    // https://drafts.csswg.org/css-values-4/#calc-invalid
+    if prop == "width" && rect.2 == 0.0 && matches!(style.width, LengthValue::Calc(_) | LengthValue::Percentage(_)) {
+        return None;
+    }
     used_size_from_border_box(rect, prop, style, false)
 }
 
