@@ -11920,136 +11920,445 @@
     return out;
   }
 
-  // DOMMatrix（R2985）——4×4 变换矩阵（Canvas getTransform / 几何库 / CSSMatrix）。2D 为 6 元素 a,b,c,d,e,f
-  //（= m11,m12,m21,m22,m41,m42）。构造：无参=单位；[6]=2D；[16]=4×4。属性 a-f + m11-m44（双向别名）。
-  // 方法：multiply / multiplySelf / inverse / translate / scale / rotate / rotateSelf / transformPoint /
-  // toFloat32Array / toFloat64Array / toJSON。静态 fromMatrix / fromFloat32Array / fromFloat64Array。
-  // **已知限制**：3D 方法（rotateAxisAngle/skewX/skewY/rotateFromVector）按 2D 近似或 identity；3D 矩阵运算
-  // 按 4×4 通用 multiply 正确，但 rotate/scale/translate 的 z 轴 2D 近似（headless Canvas 2D 为主）。
-  function DOMMatrix(init) {
-    var m = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]; // 4×4 column-major：m[0]=m11,m[1]=m12,...,m[3]=m14,...
-    if (init) {
-      var a = Array.prototype.slice.call(init);
-      if (a.length === 6) {
-        // 2D [a,b,c,d,e,f] → 4×4。
-        m = [a[0],a[1],0,0, a[2],a[3],0,0, 0,0,1,0, a[4],a[5],0,1];
-      } else if (a.length === 16) {
-        m = a.slice();
+  // ===== DOMMatrixReadOnly / DOMMatrix（k197a，geometry-1 §4）=====
+  // 存储模型：column-major _m[16]（m[0]=m11…m[3]=m14、m[4]=m21…、m[12]=m41…）＋内部
+  // sticky 旗标 _2d。spec 的 is2D 不是 3D 槽位动态派生，而是构造/变异定旗：6 元素序列 /
+  // 2D 字典 / 'none' → true；16 元素 / 3D 字典 → false；mutable DOMMatrix 的 3D 槽
+  // setter 写入非中性值（m13..m43 ≠ 0、m33/m44 ≠ 1，-0 与 0 同中性）永久清 false
+  // （DOMMatrix-attributes keep-inherit/3d-setter 判官形；2D 槽 setter 在 3D 矩阵上
+  // TypeError）。构造字符串仅识别 CSS 'none' 关键字（大小写不敏感、可夹空白与注释，
+  // DOMMatrix-001 none 族）→ 单位阵；其余 transform-list 解析挂 k197b，先按
+  // SyntaxError DOMException 拒绝（001 invalid-string 判官形，DOMException 缺席宿主
+  // 退 TypeError 保持 F 不崩页）。序列仅 6/16 元素，其余 TypeError（001
+  // invalid-sequence 判官形）。字典走 DOMMatrixInit fixup：a↔m11 等 2D 对同时在场
+  // 须同值（NaN≡NaN；-0 由 m 键优先保符号），3D 槽位成员在场且非中性值撞 is2D:true
+  // → TypeError（DOMMatrixInit-validate-fixup 语料判官形）；undefined=缺席、null 按
+  // WebIDL unrestricted double 转 0。方法族全部 [NewObject] 新实例、按 IDL optional
+  // 全部 .length===0（historical 判官形）；readonly 方法不 mutate（DOMMatrix-002
+  // doesn't-mutate 族）。inverse：2D 闭式保持 is2D（invert-preserves-2d），3D 伴随
+  // 矩阵法，奇异 → 16 分量全 NaN 矩阵非 throw 非 identity（invert-non-invertible
+  // 判官形）。multiply 乘积序 self × other（列主序 C[col*4+row]=Σ A[k*4+row]·B[col*4+k]，
+  // 与 DOMMatrix-003 getMatrixTransform 行展开同形）；结果旗标 AND。字符串 stringifier
+  // 2D 'matrix(a, b, c, d, e, f)' / 3D 'matrix3d(...)' 基础形（CSS <number> 序列化
+  // 格式细则挂 k197b）。
+  // https://drafts.fxtf.org/geometry-1/#DOMMatrixReadOnly
+  var _zwK197Idx = { a: 0, b: 1, c: 4, d: 5, e: 12, f: 13, m11: 0, m12: 1, m13: 2, m14: 3, m21: 4, m22: 5, m23: 6, m24: 7, m31: 8, m32: 9, m33: 10, m34: 11, m41: 12, m42: 13, m43: 14, m44: 15 };
+  var _zwK197Pairs = [['a', 'm11', 1], ['b', 'm12', 0], ['c', 'm21', 0], ['d', 'm22', 1], ['e', 'm41', 0], ['f', 'm42', 0]];
+  var _zwK197Slots3D = [['m13', 0], ['m14', 0], ['m23', 0], ['m24', 0], ['m31', 0], ['m32', 0], ['m33', 1], ['m34', 0], ['m43', 0], ['m44', 1]];
+  function _zwK197SameVal(x, y) { return x === y || (x !== x && y !== y); }
+  // 3D 槽中性值：m33/m44 须 1，其余须 0（-0 === 0 同中性）。
+  function _zwK197Neutral(name, v) { return (name === 'm33' || name === 'm44') ? v === 1 : v === 0; }
+  function _zwK197SyntaxErr(msg) {
+    // 复用 _zwDomException（native DOMException 优先，回落 Error+name 保 SyntaxError
+    // 名字——realm 与用例一致，R6 教训）。
+    return _zwDomException(msg, 'SyntaxError');
+  }
+  // DOMMatrixInit fixup → { m: [16], is2D: bool }。鸭子读成员（平台实例 getter 全在场，
+  // 天然通过 pair 一致与中性检查）。invalid 组合 → TypeError。
+  function _zwK197FixupDict(init) {
+    if (init === null || typeof init !== 'object') {
+      throw new TypeError("Failed to construct 'DOMMatrix': The provided value is not of type 'DOMMatrixInit'.");
+    }
+    var two = {}, i, short, mk, def, vS, vM, v;
+    for (i = 0; i < _zwK197Pairs.length; i++) {
+      short = _zwK197Pairs[i][0]; mk = _zwK197Pairs[i][1]; def = _zwK197Pairs[i][2];
+      vS = init[short]; vM = init[mk];
+      if (vS !== undefined && vM !== undefined && !_zwK197SameVal(+vS, +vM)) {
+        throw new TypeError("Failed to construct 'DOMMatrix': The provided dictionary has inconsistent values for " + short + " and " + mk + ".");
+      }
+      // m 键优先（-0 符号保真）；undefined=缺席；null→0（WebIDL unrestricted double）。
+      two[short] = (vM !== undefined) ? ((vM == null) ? 0 : +vM) : (vS !== undefined ? ((vS == null) ? 0 : +vS) : def);
+    }
+    var any3D = false;
+    for (i = 0; i < _zwK197Slots3D.length; i++) {
+      v = init[_zwK197Slots3D[i][0]];
+      if (v !== undefined && !_zwK197Neutral(_zwK197Slots3D[i][0], (v == null) ? 0 : +v)) any3D = true;
+    }
+    var is2D = (init.is2D !== undefined) ? !!init.is2D : !any3D;
+    if (is2D && any3D) {
+      throw new TypeError("Failed to construct 'DOMMatrix': 3D members present but is2D is true.");
+    }
+    var m = [two.a, two.b, 0, 0, two.c, two.d, 0, 0, 0, 0, 1, 0, two.e, two.f, 0, 1];
+    if (!is2D) {
+      for (i = 0; i < _zwK197Slots3D.length; i++) {
+        v = init[_zwK197Slots3D[i][0]];
+        m[_zwK197Idx[_zwK197Slots3D[i][0]]] = (v === undefined) ? _zwK197Slots3D[i][1] : ((v == null) ? 0 : +v);
       }
     }
-    this._m = m;
+    return { m: m, is2D: is2D };
   }
-  Object.defineProperty(DOMMatrix.prototype, 'a', { get: function () { return this._m[0]; }, set: function (v) { this._m[0] = +v; } });
-  Object.defineProperty(DOMMatrix.prototype, 'b', { get: function () { return this._m[1]; }, set: function (v) { this._m[1] = +v; } });
-  Object.defineProperty(DOMMatrix.prototype, 'c', { get: function () { return this._m[4]; }, set: function (v) { this._m[4] = +v; } });
-  Object.defineProperty(DOMMatrix.prototype, 'd', { get: function () { return this._m[5]; }, set: function (v) { this._m[5] = +v; } });
-  Object.defineProperty(DOMMatrix.prototype, 'e', { get: function () { return this._m[12]; }, set: function (v) { this._m[12] = +v; } });
-  Object.defineProperty(DOMMatrix.prototype, 'f', { get: function () { return this._m[13]; }, set: function (v) { this._m[13] = +v; } });
-  // m11..m44（4×4 行主序读：m11=m[0],m12=m[1],m13=m[2],m14=m[3],m21=m[4]...）。
-  ['m11','m12','m13','m14','m21','m22','m23','m24','m31','m32','m33','m34','m41','m42','m43','m44'].forEach(function (name, i) {
-    Object.defineProperty(DOMMatrix.prototype, name, { get: function () { return this._m[i]; }, set: function (v) { this._m[i] = +v; }, configurable: true });
-  });
-  // R34xx：isIdentity/is2D/is3D（spec DOMMatrixReadOnly——2d.reset.state.
-  // transformation_matrix 的 ctx.getTransform().isIdentity 断言；此前缺失 → undefined）。
-  Object.defineProperty(DOMMatrix.prototype, 'isIdentity', {
-    get: function () {
-      return this._m[0] === 1 && this._m[1] === 0 && this._m[2] === 0 && this._m[3] === 0 &&
-             this._m[4] === 0 && this._m[5] === 1 && this._m[6] === 0 && this._m[7] === 0 &&
-             this._m[8] === 0 && this._m[9] === 0 && this._m[10] === 1 && this._m[11] === 0 &&
-             this._m[12] === 0 && this._m[13] === 0 && this._m[14] === 0 && this._m[15] === 1;
+  function _zwK197FromSequence(init) {
+    var n = init.length;
+    if (n !== 6 && n !== 16) {
+      throw new TypeError("Failed to construct 'DOMMatrix': The sequence must contain 6 elements for a 2D matrix or 16 elements for a 3D matrix.");
     }
-  });
-  Object.defineProperty(DOMMatrix.prototype, 'is2D', {
-    get: function () {
-      // 2D iff 3D 行/列保持恒等（m13/m14/m23/m24/m31/m32/m34/m43 为 0，m33 为 1）。
-      return this._m[2] === 0 && this._m[3] === 0 && this._m[6] === 0 && this._m[7] === 0 &&
-             this._m[8] === 0 && this._m[9] === 0 && this._m[10] === 1 && this._m[11] === 0 &&
-             this._m[14] === 0;
+    var m = [], i;
+    for (i = 0; i < n; i++) m.push(+init[i]);
+    if (n === 6) m = [m[0], m[1], 0, 0, m[2], m[3], 0, 0, 0, 0, 1, 0, m[4], m[5], 0, 1];
+    return { m: m, is2D: n === 6 };
+  }
+  function _zwK197CtorInit(init) {
+    var IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    if (init === undefined) return { m: IDENTITY, is2D: true };
+    // null→"null"（WebIDL union 消解：DOMMatrixInit 非可空不接受 null，落 DOMString
+    // 臂转字符串 "null" 再走解析——DOMMatrix-001 null 判官形 SyntaxError 而非 TypeError）。
+    if (typeof init === 'string' || init === null) {
+      // CSS 'none' 关键字：剥 /*…*/ 注释与全部空白后大小写不敏感比较。
+      var t = (init === null ? 'null' : init).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, '');
+      if (t.toLowerCase() === 'none') return { m: IDENTITY, is2D: true };
+      // FIXME(k197b): <transform-list> 字符串解析（DOMMatrix-001 valid-string 族
+      // 10F＋setMatrixValue 同源）。先按 SyntaxError DOMException 拒绝。
+      throw _zwK197SyntaxErr("Failed to construct 'DOMMatrix': The string is not a valid CSS transform list.");
     }
+    if (init !== null && typeof init === 'object' && typeof init.length === 'number') return _zwK197FromSequence(init);
+    return _zwK197FixupDict(init);
+  }
+  function DOMMatrixReadOnly(init) {
+    // 内部槽不可枚举（spec 内部槽不对 for-in 可见；DOMMatrix-002 checkMatrix 以
+    // for-in 遍历 expected 实例可枚举成员判官形——_m 可枚举会进比较集致数组
+    // 恒等断言假红）。
+    var r = _zwK197CtorInit(init);
+    Object.defineProperty(this, '_m', { value: r.m, writable: true, enumerable: false, configurable: true });
+    Object.defineProperty(this, '_2d', { value: r.is2D, writable: true, enumerable: false, configurable: true });
+  }
+  var _zwMRP = DOMMatrixReadOnly.prototype;
+  Object.defineProperty(_zwMRP, Symbol.toStringTag, { value: 'DOMMatrixReadOnly', configurable: true });
+  // 只读属性面（a-f 别名 + m11..m44，WebIDL 属性 enumerable）。
+  ['a', 'b', 'c', 'd', 'e', 'f', 'm11', 'm12', 'm13', 'm14', 'm21', 'm22', 'm23', 'm24', 'm31', 'm32', 'm33', 'm34', 'm41', 'm42', 'm43', 'm44'].forEach(function (name) {
+    Object.defineProperty(_zwMRP, name, { get: function () { return this._m[_zwK197Idx[name]]; }, enumerable: true, configurable: true });
   });
-  Object.defineProperty(DOMMatrix.prototype, 'is3D', { get: function () { return !this.is2D; } });
-  DOMMatrix.prototype.multiply = function (other) { return _domMatrixMultiply(this, other); };
-  DOMMatrix.prototype.multiplySelf = function (other) { this._m = _domMatrixMultiply(this, other)._m; return this; };
-  DOMMatrix.prototype.inverse = function () { return _domMatrixInverse(this); };
-  DOMMatrix.prototype.translate = function (tx, ty, tz) {
-    return _domMatrixMultiply(this, _domMatrixFromTranslate(+tx || 0, +ty || 0, +tz || 0));
+  // isIdentity 精确 0/1 判（16 槽位恒等）；is2D 返 sticky 旗标（非动态派生）。
+  Object.defineProperty(_zwMRP, 'isIdentity', { get: function () { var m = this._m; for (var i = 0; i < 16; i++) { if (m[i] !== (i % 5 === 0 ? 1 : 0)) return false; } return true; }, enumerable: true, configurable: true });
+  Object.defineProperty(_zwMRP, 'is2D', { get: function () { return this._2d; }, enumerable: true, configurable: true });
+  // is3D 仅在 mutable DOMMatrix（spec geometry-1：DOMMatrixReadOnly 无 is3D 属性）。
+  // 变换基阵（{m, is2D} 中间形，_zwK197Mul 兼读 _m/_2d 平台实例）。
+  // 平台实例（_m/_2d）与 {m, is2D} 中间形两读。
+  function _zwK197FlagOf(x) { var f = x._2d !== undefined ? x._2d : x.is2D; return f === undefined ? true : f; }
+  function _zwK197Mul(a, b) {
+    var am = a._m || a.m, bm = b._m || b.m, r = new Array(16), col, row;
+    for (col = 0; col < 4; col++) {
+      for (row = 0; row < 4; row++) {
+        r[col * 4 + row] = am[row] * bm[col * 4] + am[4 + row] * bm[col * 4 + 1] + am[8 + row] * bm[col * 4 + 2] + am[12 + row] * bm[col * 4 + 3];
+      }
+    }
+    return { m: r, is2D: _zwK197FlagOf(a) && _zwK197FlagOf(b) };
+  }
+  function _zwK197FromM(m, is2D) { var r = new DOMMatrix(); r._m = m; r._2d = is2D; return r; }
+  function _zwK197FromM2(r) { return _zwK197FromM(r.m, r.is2D); }
+  function _zwK197TranslateM(tx, ty, tz) { return { m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, tx, ty, tz, 1], is2D: tz === 0 }; }
+  function _zwK197ScaleM(sx, sy, sz) { return { m: [sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, sz, 0, 0, 0, 0, 1], is2D: sz === 1 }; }
+  function _zwK197RotZM(deg) { var rad = deg * Math.PI / 180; var c = Math.cos(rad), s = Math.sin(rad); return { m: [c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], is2D: true }; }
+  function _zwK197RotYM(deg) { var rad = deg * Math.PI / 180; var c = Math.cos(rad), s = Math.sin(rad); return { m: [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1], is2D: false }; }
+  function _zwK197RotXM(deg) { var rad = deg * Math.PI / 180; var c = Math.cos(rad), s = Math.sin(rad); return { m: [1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1], is2D: false }; }
+  function _zwK197NaNM() { return [NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN]; }
+  // multiply 自变量：平台实例（有 _m）直通；否则按 DOMMatrixInit fixup（validate-fixup
+  // invalid 臂 TypeError 判官形）。
+  function _zwK197ArgMatrix(other) {
+    if (other && other._m) return other;
+    var r = _zwK197FixupDict(other);
+    return _zwK197FromM(r.m, r.is2D);
+  }
+  function _zwK197Compose(self, base) { var r = _zwK197Mul(self, base); return _zwK197FromM(r.m, r.is2D); }
+  _zwMRP.multiply = function () { return _zwK197Compose(this, _zwK197ArgMatrix(arguments[0])); };
+  _zwMRP.translate = function () {
+    return _zwK197Compose(this, _zwK197TranslateM(arguments[0] == null ? 0 : +arguments[0], arguments[1] == null ? 0 : +arguments[1], arguments[2] == null ? 0 : +arguments[2]));
   };
-  DOMMatrix.prototype.scale = function (sx, sy, sz) {
-    var x = (sx == null) ? 1 : +sx; var y = (sy == null) ? x : +sy; var z = (sz == null) ? 1 : +sz;
-    return _domMatrixMultiply(this, _domMatrixFromScale(x, y, z));
+  // scale：legacy 全参形（spec scale(sx, sy = sx, sz = 1, ox, oy, oz)），origin 面按
+  // translate·scale·translate⁻¹ 三步合乘（语料 003 scale 族判官形；identity 步不跳，
+  // 与页面链式 compose 逐位同序）。返回 {m, is2D} 中间形（readonly 包新实例、Self 直接
+  // 赋值共用）。
+  function _zwK197ScaleChain(self, args, uniformDefault) {
+    var sx = args[0] == null ? 1 : +args[0];
+    var sy = args[1] == null ? (uniformDefault ? sx : 1) : +args[1];
+    var sz = args[2] == null ? 1 : +args[2];
+    var ox = args[3] == null ? 0 : +args[3];
+    var oy = args[4] == null ? 0 : +args[4];
+    var oz = args[5] == null ? 0 : +args[5];
+    var r = _zwK197Mul(self, _zwK197TranslateM(ox, oy, oz));
+    r = _zwK197Mul(r, _zwK197ScaleM(sx, sy, sz));
+    r = _zwK197Mul(r, _zwK197TranslateM(-ox, -oy, -oz));
+    return r;
+  }
+  _zwMRP.scale = function () { return _zwK197FromM2(_zwK197ScaleChain(this, arguments, true)); };
+  _zwMRP.scaleNonUniform = function () { return _zwK197FromM2(_zwK197ScaleChain(this, arguments, false)); };
+  _zwMRP.scale3d = function () {
+    var s = arguments[0] == null ? 1 : +arguments[0];
+    var ox = arguments[1] == null ? 0 : +arguments[1];
+    var oy = arguments[2] == null ? 0 : +arguments[2];
+    var oz = arguments[3] == null ? 0 : +arguments[3];
+    var r = _zwK197Mul(this, _zwK197TranslateM(ox, oy, oz));
+    r = _zwK197Mul(r, _zwK197ScaleM(s, s, s));
+    r = _zwK197Mul(r, _zwK197TranslateM(-ox, -oy, -oz));
+    return _zwK197FromM2(r);
   };
-  DOMMatrix.prototype.rotate = function (rx, _ry, _rz) {
-    // DOMMatrix.rotate 自洽 2D：单参 = 绕 Z 轴度数（spec DOMMatrix rotate 旋转轴语义复杂，2D 取 Z）。
-    return _domMatrixMultiply(this, _domMatrixFromRotateZ((+rx || 0) * Math.PI / 180));
+  // rotate = self · RZ(rz) · RY(ry) · RX(rx)（003 rotateAll 判官形）；零角跳步保 2D
+  // 旗标（RX/RY 基阵 is2D=false，rotate(0,0,θ) 须保持 2D）；全零角仍返新实例
+  // （newobject [NewObject] 判官形）。
+  _zwMRP.rotate = function () {
+    var rx = arguments[0] == null ? 0 : +arguments[0];
+    var ry = arguments[1] == null ? 0 : +arguments[1];
+    var rz = arguments[2] == null ? 0 : +arguments[2];
+    var res = this;
+    if (rz !== 0) res = _zwK197Compose(res, _zwK197RotZM(rz));
+    if (ry !== 0) res = _zwK197Compose(res, _zwK197RotYM(ry));
+    if (rx !== 0) res = _zwK197Compose(res, _zwK197RotXM(rx));
+    if (res === this) res = _zwK197Compose(this, _zwK197RotZM(0));
+    return res;
   };
-  DOMMatrix.prototype.rotateSelf = function (rx, ry, rz) { this._m = this.rotate(rx, ry, rz)._m; return this; };
-  // translateSelf/scaleSelf（spec DOMMatrix §transformation-methods mutable 形；
-  // cssTransformValue-toMatrix 语料 expectedMatrix 链消费）。
-  DOMMatrix.prototype.translateSelf = function (tx, ty, tz) { this._m = this.translate(tx, ty, tz)._m; return this; };
-  DOMMatrix.prototype.scaleSelf = function (sx, sy, sz) { this._m = this.scale(sx, sy, sz)._m; return this; };
-  DOMMatrix.prototype.transformPoint = function (pt) {
+  _zwMRP.rotateFromVector = function () {
+    var x = arguments[0] == null ? 0 : +arguments[0];
+    var y = arguments[1] == null ? 0 : +arguments[1];
+    return _zwK197Compose(this, _zwK197RotZM(Math.atan2(y, x) * 180 / Math.PI));
+  };
+  _zwMRP.rotateAxisAngle = function () {
+    var x = arguments[0] == null ? 0 : +arguments[0];
+    var y = arguments[1] == null ? 0 : +arguments[1];
+    var z = arguments[2] == null ? 0 : +arguments[2];
+    var a = arguments[3] == null ? 0 : +arguments[3];
+    if (x === 0 && y === 0) {
+      // 纯 z 轴（含零向量 fallback z 轴，CSS rotate3d 语义）：2D 旋转保持 is2D
+      //（001 rotateAxisAngle(0,0,3,90) on 2D matrix 判官形，expected 为 6 元素面）。
+      return _zwK197Compose(this, _zwK197RotZM(a));
+    }
+    // 标准轴角（CSS Transforms-2 #Rotate3dDefined 四元数展开，与语料
+    // getRotationMatrix 同形；deg2rad(angle/2) = deg·π/360）。
+    var len = Math.sqrt(x * x + y * y + z * z);
+    var nx = x / len, ny = y / len, nz = z / len;
+    var half = a * Math.PI / 360;
+    var sc = Math.sin(half) * Math.cos(half), sq = Math.sin(half) * Math.sin(half);
+    return _zwK197Compose(this, {
+      m: [
+        1 - 2 * (ny * ny + nz * nz) * sq, 2 * (nx * ny * sq + nz * sc), 2 * (nx * nz * sq - ny * sc), 0,
+        2 * (nx * ny * sq - nz * sc), 1 - 2 * (nx * nx + nz * nz) * sq, 2 * (ny * nz * sq + nx * sc), 0,
+        2 * (nx * nz * sq + ny * sc), 2 * (ny * nz * sq - nx * sc), 1 - 2 * (nx * nx + ny * ny) * sq, 0,
+        0, 0, 0, 1
+      ],
+      is2D: false
+    });
+  };
+  _zwMRP.skewX = function () {
+    var t = Math.tan((arguments[0] == null ? 0 : +arguments[0]) * Math.PI / 180);
+    return _zwK197Compose(this, { m: [1, 0, 0, 0, t, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], is2D: true });
+  };
+  _zwMRP.skewY = function () {
+    var t = Math.tan((arguments[0] == null ? 0 : +arguments[0]) * Math.PI / 180);
+    return _zwK197Compose(this, { m: [1, t, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], is2D: true });
+  };
+  _zwMRP.flipX = function () { return _zwK197Compose(this, { m: [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], is2D: true }); };
+  _zwMRP.flipY = function () { return _zwK197Compose(this, { m: [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], is2D: true }); };
+  // 2D 逆闭式（[a,b,c,d,e,f]⁻¹，det=ad-bc）；3D 伴随矩阵法（gl-matrix mat4.invert
+  // 列主序同形）。奇异（det===0）→ 16 分量全 NaN 矩阵＋is2D=false（invert-non-invertible
+  // 判官形：非 throw 非 identity）。2D 逆保持 is2D（invert-preserves-2d 判官形：
+  // m31/m32/m41/m42/m43 恒等面逐项断言）。
+  function _zwK197Inv2D(m) {
+    var det = m[0] * m[5] - m[1] * m[4];
+    if (det === 0) return null;
+    return [m[5] / det, -m[1] / det, 0, 0, -m[4] / det, m[0] / det, 0, 0, 0, 0, 1, 0, (m[4] * m[13] - m[5] * m[12]) / det, (m[1] * m[12] - m[0] * m[13]) / det, 0, 1];
+  }
+  function _zwK197Inv3D(m) {
+    var a00 = m[0], a01 = m[1], a02 = m[2], a03 = m[3];
+    var a10 = m[4], a11 = m[5], a12 = m[6], a13 = m[7];
+    var a20 = m[8], a21 = m[9], a22 = m[10], a23 = m[11];
+    var a30 = m[12], a31 = m[13], a32 = m[14], a33 = m[15];
+    var b00 = a00 * a11 - a01 * a10, b01 = a00 * a12 - a02 * a10, b02 = a00 * a13 - a03 * a10;
+    var b03 = a01 * a12 - a02 * a11, b04 = a01 * a13 - a03 * a11, b05 = a02 * a13 - a03 * a12;
+    var b06 = a20 * a31 - a21 * a30, b07 = a20 * a32 - a22 * a30, b08 = a20 * a33 - a23 * a30;
+    var b09 = a21 * a32 - a22 * a31, b10 = a21 * a33 - a23 * a31, b11 = a22 * a33 - a23 * a32;
+    var det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06;
+    if (det === 0) return null;
+    var id = 1 / det;
+    return [
+      (a11 * b11 - a12 * b10 + a13 * b09) * id, (a02 * b10 - a01 * b11 - a03 * b09) * id, (a31 * b05 - a32 * b04 + a33 * b03) * id, (a22 * b04 - a21 * b05 - a23 * b03) * id,
+      (a12 * b08 - a10 * b11 - a13 * b07) * id, (a00 * b11 - a02 * b08 + a03 * b07) * id, (a32 * b02 - a30 * b05 - a33 * b01) * id, (a20 * b05 - a22 * b02 + a23 * b01) * id,
+      (a10 * b10 - a11 * b08 + a13 * b06) * id, (a01 * b08 - a00 * b10 - a03 * b06) * id, (a30 * b04 - a31 * b02 + a33 * b00) * id, (a21 * b02 - a20 * b04 - a23 * b00) * id,
+      (a11 * b07 - a10 * b09 - a12 * b06) * id, (a00 * b09 - a01 * b07 + a02 * b06) * id, (a31 * b01 - a30 * b03 - a32 * b00) * id, (a20 * b03 - a21 * b01 + a22 * b00) * id
+    ];
+  }
+  _zwMRP.inverse = function () {
+    var m = this._2d ? _zwK197Inv2D(this._m) : _zwK197Inv3D(this._m);
+    if (!m) return _zwK197FromM(_zwK197NaNM(), false);
+    return _zwK197FromM(m, this._2d);
+  };
+  _zwMRP.transformPoint = function () { var pt = arguments[0];
     var x = (pt && pt.x != null) ? +pt.x : 0, y = (pt && pt.y != null) ? +pt.y : 0, z = (pt && pt.z != null) ? +pt.z : 0, w = (pt && pt.w != null) ? +pt.w : 1;
     var m = this._m;
-    return new DOMPoint(m[0]*x + m[4]*y + m[8]*z + m[12]*w, m[1]*x + m[5]*y + m[9]*z + m[13]*w, m[2]*x + m[6]*y + m[10]*z + m[14]*w, m[3]*x + m[7]*y + m[11]*z + m[15]*w);
+    return new DOMPoint(m[0] * x + m[4] * y + m[8] * z + m[12] * w, m[1] * x + m[5] * y + m[9] * z + m[13] * w, m[2] * x + m[6] * y + m[10] * z + m[14] * w, m[3] * x + m[7] * y + m[11] * z + m[15] * w);
   };
-  DOMMatrix.prototype.toFloat32Array = function () { return new Float32Array(this._m); };
-  DOMMatrix.prototype.toFloat64Array = function () { return new Float64Array(this._m); };
-  DOMMatrix.prototype.toJSON = function () { return this._m.slice(); };
-  DOMMatrix.fromMatrix = function (other) { return new DOMMatrix(other && other._m ? other._m.slice() : []); };
-  DOMMatrix.fromFloat32Array = function (a) { return new DOMMatrix(Array.prototype.slice.call(a)); };
-  DOMMatrix.fromFloat64Array = function (a) { return new DOMMatrix(Array.prototype.slice.call(a)); };
-  // 4×4 矩阵乘法（column-major _m）：C = self × other。
-  function _domMatrixMultiply(self, other) {
-    var a = self._m, b = other._m, r = new Array(16);
-    for (var col = 0; col < 4; col++) {
-      for (var row = 0; row < 4; row++) {
-        r[col*4+row] = a[0+row]*b[col*4+0] + a[4+row]*b[col*4+1] + a[8+row]*b[col*4+2] + a[12+row]*b[col*4+3];
-      }
+  _zwMRP.toFloat32Array = function () { return new Float32Array(this._m); };
+  _zwMRP.toFloat64Array = function () { return new Float64Array(this._m); };
+  // toJSON [Default]（WebIDL §3.7.7.1.1）：a-f + m11..m44 + is2D 平面字典。
+  _zwMRP.toJSON = function () {
+    var m = this._m, out = { a: m[0], b: m[1], c: m[4], d: m[5], e: m[12], f: m[13] }, i;
+    var names = ['m11', 'm12', 'm13', 'm14', 'm21', 'm22', 'm23', 'm24', 'm31', 'm32', 'm33', 'm34', 'm41', 'm42', 'm43', 'm44'];
+    for (i = 0; i < 16; i++) out[names[i]] = m[i];
+    out.is2D = this._2d;
+    return out;
+  };
+  _zwMRP.toString = function () {
+    var m = this._m;
+    if (this._2d) return 'matrix(' + m[0] + ', ' + m[1] + ', ' + m[4] + ', ' + m[5] + ', ' + m[12] + ', ' + m[13] + ')';
+    return 'matrix3d(' + m.join(', ') + ')';
+  };
+  // 静态工厂：fromMatrix 仅字典（序列/字符串 TypeError）；fromFloat32/64Array 走序列臂。
+  DOMMatrixReadOnly.fromMatrix = function (other) {
+    if (other !== null && typeof other === 'object' && typeof other.length === 'number') {
+      throw new TypeError("Failed to execute 'fromMatrix' on 'DOMMatrixReadOnly': The provided value is not of type 'DOMMatrixInit'.");
     }
-    var res = new DOMMatrix(); res._m = r; return res;
+    var r = _zwK197FixupDict(other);
+    return _zwK197FromM(r.m, r.is2D);
+  };
+  DOMMatrixReadOnly.fromFloat32Array = function (seq) { return _zwK197FromM2(_zwK197FromSequence(seq)); };
+  DOMMatrixReadOnly.fromFloat64Array = function (seq) { return _zwK197FromM2(_zwK197FromSequence(seq)); };
+  // ===== DOMMatrix（mutable 子类）=====
+  // 2D 槽 setter 在 3D 矩阵 TypeError；3D 槽 setter 写非中性值永久清 _2d（sticky，
+  // attributes 3d-setter 判官形）。Self 族全 in-place 返 this（length 0）。
+  function DOMMatrix(init) {
+    // 内部槽不可枚举（同 DOMMatrixReadOnly ctor 注记）。
+    var r = _zwK197CtorInit(init);
+    Object.defineProperty(this, '_m', { value: r.m, writable: true, enumerable: false, configurable: true });
+    Object.defineProperty(this, '_2d', { value: r.is2D, writable: true, enumerable: false, configurable: true });
   }
-  function _domMatrixFromTranslate(tx, ty, tz) {
-    var m = new DOMMatrix(); m._m[12] = tx; m._m[13] = ty; m._m[14] = tz; return m;
+  DOMMatrix.prototype = Object.create(DOMMatrixReadOnly.prototype);
+  Object.defineProperty(DOMMatrix.prototype, 'constructor', { value: DOMMatrix, writable: true, configurable: true });
+  Object.defineProperty(DOMMatrix.prototype, Symbol.toStringTag, { value: 'DOMMatrix', configurable: true });
+  Object.defineProperty(DOMMatrix.prototype, 'is3D', { get: function () { return !this._2d; }, enumerable: true, configurable: true });
+  ['a', 'b', 'c', 'd', 'e', 'f', 'm11', 'm12', 'm21', 'm22', 'm41', 'm42'].forEach(function (name) {
+    Object.defineProperty(DOMMatrix.prototype, name, {
+      get: function () { return this._m[_zwK197Idx[name]]; },
+      set: function (v) {
+        if (!this._2d) throw new TypeError("Failed to set the '" + name + "' property on 'DOMMatrix': The matrix is 3D.");
+        this._m[_zwK197Idx[name]] = +v;
+      },
+      enumerable: true, configurable: true
+    });
+  });
+  _zwK197Slots3D.forEach(function (pair) {
+    var name = pair[0], one = (name === 'm33' || name === 'm44');
+    Object.defineProperty(DOMMatrix.prototype, name, {
+      get: function () { return this._m[_zwK197Idx[name]]; },
+      set: function (v) {
+        this._m[_zwK197Idx[name]] = +v;
+        // -0 与 0 同中性（===），NaN/Infinity 非中性清旗。
+        if (!(one ? +v === 1 : +v === 0)) this._2d = false;
+      },
+      enumerable: true, configurable: true
+    });
+  });
+  function _zwK197Assign(self, r) { self._m = r.m; self._2d = r.is2D; return self; }
+  DOMMatrix.prototype.multiplySelf = function () { return _zwK197Assign(this, _zwK197Mul(this, _zwK197ArgMatrix(arguments[0]))); };
+  DOMMatrix.prototype.preMultiplySelf = function () { return _zwK197Assign(this, _zwK197Mul(_zwK197ArgMatrix(arguments[0]), this)); };
+  DOMMatrix.prototype.translateSelf = function () {
+    return _zwK197Assign(this, _zwK197Mul(this, _zwK197TranslateM(arguments[0] == null ? 0 : +arguments[0], arguments[1] == null ? 0 : +arguments[1], arguments[2] == null ? 0 : +arguments[2])));
+  };
+  DOMMatrix.prototype.scaleSelf = function () { return _zwK197Assign(this, _zwK197ScaleChain(this, arguments, true)); };
+  DOMMatrix.prototype.scaleNonUniformSelf = function () { return _zwK197Assign(this, _zwK197ScaleChain(this, arguments, false)); };
+  DOMMatrix.prototype.scale3dSelf = function () {
+    var s = arguments[0] == null ? 1 : +arguments[0];
+    var ox = arguments[1] == null ? 0 : +arguments[1];
+    var oy = arguments[2] == null ? 0 : +arguments[2];
+    var oz = arguments[3] == null ? 0 : +arguments[3];
+    var r = _zwK197Mul(this, _zwK197TranslateM(ox, oy, oz));
+    r = _zwK197Mul(r, _zwK197ScaleM(s, s, s));
+    r = _zwK197Mul(r, _zwK197TranslateM(-ox, -oy, -oz));
+    return _zwK197Assign(this, r);
+  };
+  DOMMatrix.prototype.rotateSelf = function () {
+    var rx = arguments[0] == null ? 0 : +arguments[0];
+    var ry = arguments[1] == null ? 0 : +arguments[1];
+    var rz = arguments[2] == null ? 0 : +arguments[2];
+    var res = this;
+    if (rz !== 0) res = _zwK197Compose(res, _zwK197RotZM(rz));
+    if (ry !== 0) res = _zwK197Compose(res, _zwK197RotYM(ry));
+    if (rx !== 0) res = _zwK197Compose(res, _zwK197RotXM(rx));
+    return this;
+  };
+  DOMMatrix.prototype.rotateFromVectorSelf = function () {
+    var x = arguments[0] == null ? 0 : +arguments[0];
+    var y = arguments[1] == null ? 0 : +arguments[1];
+    return _zwK197Assign(this, _zwK197Mul(this, _zwK197RotZM(Math.atan2(y, x) * 180 / Math.PI)));
+  };
+  DOMMatrix.prototype.rotateAxisAngleSelf = function () {
+    var x = arguments[0] == null ? 0 : +arguments[0];
+    var y = arguments[1] == null ? 0 : +arguments[1];
+    var z = arguments[2] == null ? 0 : +arguments[2];
+    var a = arguments[3] == null ? 0 : +arguments[3];
+    if (x === 0 && y === 0) return _zwK197Assign(this, _zwK197Mul(this, _zwK197RotZM(a)));
+    var len = Math.sqrt(x * x + y * y + z * z);
+    var nx = x / len, ny = y / len, nz = z / len;
+    var half = a * Math.PI / 360;
+    var sc = Math.sin(half) * Math.cos(half), sq = Math.sin(half) * Math.sin(half);
+    return _zwK197Assign(this, _zwK197Mul(this, {
+      m: [
+        1 - 2 * (ny * ny + nz * nz) * sq, 2 * (nx * ny * sq + nz * sc), 2 * (nx * nz * sq - ny * sc), 0,
+        2 * (nx * ny * sq - nz * sc), 1 - 2 * (nx * nx + nz * nz) * sq, 2 * (ny * nz * sq + nx * sc), 0,
+        2 * (nx * nz * sq + ny * sc), 2 * (ny * nz * sq - nx * sc), 1 - 2 * (nx * nx + ny * ny) * sq, 0,
+        0, 0, 0, 1
+      ],
+      is2D: false
+    }));
+  };
+  DOMMatrix.prototype.skewXSelf = function () {
+    var t = Math.tan((arguments[0] == null ? 0 : +arguments[0]) * Math.PI / 180);
+    return _zwK197Assign(this, _zwK197Mul(this, { m: [1, 0, 0, 0, t, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], is2D: true }));
+  };
+  DOMMatrix.prototype.skewYSelf = function () {
+    var t = Math.tan((arguments[0] == null ? 0 : +arguments[0]) * Math.PI / 180);
+    return _zwK197Assign(this, _zwK197Mul(this, { m: [1, t, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], is2D: true }));
+  };
+  DOMMatrix.prototype.flipXSelf = function () { return _zwK197Assign(this, _zwK197Mul(this, { m: [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], is2D: true })); };
+  DOMMatrix.prototype.flipYSelf = function () { return _zwK197Assign(this, _zwK197Mul(this, { m: [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], is2D: true })); };
+  DOMMatrix.prototype.invertSelf = function () {
+    var m = this._2d ? _zwK197Inv2D(this._m) : _zwK197Inv3D(this._m);
+    if (!m) { this._m = _zwK197NaNM(); this._2d = false; return this; }
+    this._m = m;
+    return this;
+  };
+  // FIXME(k197b): setMatrixValue（DOMMatrixModify#set-matrix-value 字符串解析，
+  // 与构造器 <transform-list> 同源同挂）。
+  DOMMatrix.fromMatrix = DOMMatrixReadOnly.fromMatrix;
+  DOMMatrix.fromFloat32Array = DOMMatrixReadOnly.fromFloat32Array;
+  DOMMatrix.fromFloat64Array = DOMMatrixReadOnly.fromFloat64Array;
+  // 全局挂载（WebKitCSSMatrix 同一函数对象：prototype 恒等＋描述符
+  // {writable:true, configurable:true, enumerable:false}，WebKitCSSMatrix.html 判官形）。
+  if (!globalThis.DOMMatrixReadOnly) Object.defineProperty(globalThis, 'DOMMatrixReadOnly', { value: DOMMatrixReadOnly, writable: true, enumerable: false, configurable: true });
+  if (!globalThis.DOMMatrix) Object.defineProperty(globalThis, 'DOMMatrix', { value: DOMMatrix, writable: true, enumerable: false, configurable: true });
+  if (!globalThis.WebKitCSSMatrix) Object.defineProperty(globalThis, 'WebKitCSSMatrix', { value: DOMMatrix, writable: true, enumerable: false, configurable: true });
+  // ===== DOMPointReadOnly / DOMPoint（geometry-1 §3）=====
+  // 内部槽 _x/_y/_z/_w（plain field，DOMQuad _p1.._p4 同族约定）；ctor `== null` 门
+  // NaN/±Infinity 原样保留（R56）。DOMPoint 属性 accessor set 走 `+v`（undefined→
+  // NaN「Attributes undefined」判官形；null→0；Infinity 透传）。readonly 只读面。
+  function DOMPointReadOnly(x, y, z, w) {
+    this._x = (x == null) ? 0 : +x;
+    this._y = (y == null) ? 0 : +y;
+    this._z = (z == null) ? 0 : +z;
+    this._w = (w == null) ? 1 : +w;
   }
-  function _domMatrixFromScale(sx, sy, sz) {
-    var m = new DOMMatrix(); m._m[0] = sx; m._m[5] = sy; m._m[10] = sz; return m;
-  }
-  function _domMatrixFromRotateZ(rad) {
-    var c = Math.cos(rad), s = Math.sin(rad), m = new DOMMatrix();
-    m._m[0] = c; m._m[1] = s; m._m[4] = -s; m._m[5] = c; return m;
-  }
-  // 4×4 矩阵求逆（Gauss-Jordan，adjugate 通用法）。奇异 → identity（spec throw 在 DOMMatrixReadOnly，
-  // mutable DOMMatrix.inverse 实测各浏览器返逆或 throw，此处近似 identity 不抛避脚本中断）。
-  function _domMatrixInverse(mm) {
-    var a = mm._m.slice(), inv = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
-    for (var i = 0; i < 4; i++) {
-      var piv = i;
-      for (var r = i+1; r < 4; r++) { if (Math.abs(a[r*4+i]) > Math.abs(a[piv*4+i])) piv = r; }
-      if (Math.abs(a[piv*4+i]) < 1e-12) return new DOMMatrix(); // 奇异 → identity
-      if (piv !== i) { for (var c = 0; c < 4; c++) { var t1=a[i*4+c]; a[i*4+c]=a[piv*4+c]; a[piv*4+c]=t1; var t2=inv[i*4+c]; inv[i*4+c]=inv[piv*4+c]; inv[piv*4+c]=t2; } }
-      var d = a[i*4+i];
-      for (var c2 = 0; c2 < 4; c2++) { a[i*4+c2] /= d; inv[i*4+c2] /= d; }
-      for (var r2 = 0; r2 < 4; r2++) {
-        if (r2 !== i) { var f2 = a[r2*4+i]; for (var c3 = 0; c3 < 4; c3++) { a[r2*4+c3] -= f2*a[i*4+c3]; inv[r2*4+c3] -= f2*inv[i*4+c3]; } }
-      }
-    }
-    var res = new DOMMatrix(); res._m = inv; return res;
-  }
-  globalThis.DOMMatrix = globalThis.DOMMatrix || DOMMatrix;
-  // DOMPoint（R2985）——几何点（x/y/z/w），DOMMatrix.transformPoint 输入/输出。构造 + toJSON。
-  // R56（M8/DC-8）：NaN/±Infinity 必须原样保留（spec DOMPointInit 成员是
-  // unrestricted double；roundRect 拿 DOMPoint(10,NaN) 须判非有限忽略整次调用）。
-  // 旧 `+x || 0` 把 NaN 吞成 0（NaN falsy），2d.path.roundrect.nonfinite 的
-  // DOMPoint(10,NaN) 变合法半径 (10,0) 圆角矩形画出。
-  function DOMPoint(x, y, z, w) {
-    this.x = (x == null) ? 0 : +x;
-    this.y = (y == null) ? 0 : +y;
-    this.z = (z == null) ? 0 : +z;
-    this.w = (w == null) ? 1 : +w;
-  }
-  DOMPoint.prototype.toJSON = function () { return { x: this.x, y: this.y, z: this.z, w: this.w }; };
+  var _zwDPRP = DOMPointReadOnly.prototype;
+  Object.defineProperty(_zwDPRP, Symbol.toStringTag, { value: 'DOMPointReadOnly', configurable: true });
+  ['x', 'y', 'z', 'w'].forEach(function (name) {
+    Object.defineProperty(_zwDPRP, name, { get: function () { return this['_' + name]; }, enumerable: true, configurable: true });
+  });
+  _zwDPRP.matrixTransform = function () { var other = arguments[0];
+    var m = _zwK197ArgMatrix(other)._m;
+    var x = this._x, y = this._y, z = this._z, w = this._w;
+    return new DOMPoint(m[0] * x + m[4] * y + m[8] * z + m[12] * w, m[1] * x + m[5] * y + m[9] * z + m[13] * w, m[2] * x + m[6] * y + m[10] * z + m[14] * w, m[3] * x + m[7] * y + m[11] * z + m[15] * w);
+  };
+  _zwDPRP.toJSON = function () { return { x: this._x, y: this._y, z: this._z, w: this._w }; };
+  DOMPointReadOnly.fromPoint = function (p) { return new DOMPointReadOnly(p && p.x, p && p.y, p && p.z, p && p.w); };
+  function DOMPoint(x, y, z, w) { DOMPointReadOnly.call(this, x, y, z, w); }
+  DOMPoint.prototype = Object.create(DOMPointReadOnly.prototype);
+  Object.defineProperty(DOMPoint.prototype, 'constructor', { value: DOMPoint, writable: true, configurable: true });
+  Object.defineProperty(DOMPoint.prototype, Symbol.toStringTag, { value: 'DOMPoint', configurable: true });
+  ['x', 'y', 'z', 'w'].forEach(function (name) {
+    Object.defineProperty(DOMPoint.prototype, name, {
+      get: function () { return this['_' + name]; },
+      set: function (v) { this['_' + name] = +v; },
+      enumerable: true, configurable: true
+    });
+  });
   DOMPoint.fromPoint = function (p) { return new DOMPoint(p && p.x, p && p.y, p && p.z, p && p.w); };
-  globalThis.DOMPoint = globalThis.DOMPoint || DOMPoint;
+  if (!globalThis.DOMPointReadOnly) Object.defineProperty(globalThis, 'DOMPointReadOnly', { value: DOMPointReadOnly, writable: true, enumerable: false, configurable: true });
+  if (!globalThis.DOMPoint) Object.defineProperty(globalThis, 'DOMPoint', { value: DOMPoint, writable: true, enumerable: false, configurable: true });
 
   // DOMQuad（Geometry Interfaces spec §5）——四顶点 DOMPoint（[SameObject] readonly，
   // 内部点可变）。入参按 DOMPointInit/DOMRectInit/DOMQuadInit 字典转换：平台对象
