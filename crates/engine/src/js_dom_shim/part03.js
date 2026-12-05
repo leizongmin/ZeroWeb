@@ -1832,6 +1832,46 @@
   // 原型链挂到对应基类（DocumentFragment→Node、HTML*→HTMLElement）仅为语义一致，instanceof 不依赖实例身份。
   globalThis.HTMLFormElement = globalThis.HTMLFormElement || function HTMLFormElement() {};
   globalThis.HTMLFormElement.prototype = Object.create(globalThis.HTMLElement.prototype);
+  // k209（builtin-coverage form/script new 臂）：本占位（HTMLFormElement）与下方
+  // s93 占位（HTMLScriptElement）都早于接口循环建链分支——`!globalThis[...]` 恒假
+  // → __zwIfaceSuperCreate stub 永不安装 → 定制内建 `new klass()` 的 super() 空转
+  //（builtin-coverage form/script 'Operator new' 两 F）。媒体包装同款 WC-M1 语义：
+  // new.target 已注册（getName 命中）→ tag 反查 __zwHtmlTagIface →
+  // __zwIfaceSuperCreate 建面（k209 定义 localName 臂）；升级在途消费 _zwCeExisting；
+  // 直构造/未注册子类落回原占位（行为零变化）。prototype 原对象直承；ctor 静态面
+  //（script.supports）随 globalThis 引用置换后挂包装。
+  // https://html.spec.whatwg.org/multipage/dom.html#html-element-constructors
+  globalThis.HTMLFormElement = (function (_k209FsBase, _k209FsProto, _k209FsName) {
+    var _k209FsWrapped = function () {
+      if (new.target && typeof globalThis.__zwIfaceSuperCreate === 'function' && globalThis.__zwHtmlTagIface) {
+        var _k209FsReg = null;
+        try {
+          _k209FsReg = (globalThis.customElements && typeof globalThis.customElements.getName === 'function')
+            ? globalThis.customElements.getName(new.target) : null;
+        } catch (_eK209FsR) { _k209FsReg = null; }
+        if (_k209FsReg) {
+          var _k209FsMap = globalThis.__zwHtmlTagIface;
+          for (var _k209FsT in _k209FsMap) {
+            if (Object.prototype.hasOwnProperty.call(_k209FsMap, _k209FsT) && _k209FsMap[_k209FsT] === _k209FsName) {
+              var _k209FsSup = globalThis.__zwIfaceSuperCreate(_k209FsT, new.target);
+              if (_k209FsSup) return _k209FsSup;
+              if (typeof _zwCeExisting !== 'undefined' && _zwCeExisting !== null) {
+                var _k209FsCe = _zwCeExisting;
+                _zwCeExisting = null;
+                return _k209FsCe;
+              }
+              break;
+            }
+          }
+        }
+      }
+      return _k209FsBase.apply(this, arguments);
+    };
+    _k209FsWrapped.prototype = _k209FsProto;
+    try { Object.setPrototypeOf(_k209FsWrapped, _k209FsBase); } catch (_eK209FsS) {}
+    try { Object.defineProperty(_k209FsWrapped, 'name', { value: _k209FsName, writable: false, enumerable: false, configurable: true }); } catch (_eK209FsN) {}
+    return _k209FsWrapped;
+  })(globalThis.HTMLFormElement, globalThis.HTMLFormElement.prototype, 'HTMLFormElement');
   // s93（classic 脚本属性面）：HTMLScriptElement 接口对象 + 静态 supports(type)（HTML
   // #dom-script-supports）——四值**精确匹配**（'classic'/'module'/'importmap'/'speculationrules'
   // → true；JavaScript MIME 类型、空白沾染、大小写变体一概 false；spec 明示不做 ASCII
@@ -1839,6 +1879,39 @@
   // 静态 API（WPT script-supports 5F；完整接口对象/instanceof 同一性挂账）。
   // https://html.spec.whatwg.org/multipage/scripting.html#dom-script-supports
   globalThis.HTMLScriptElement = globalThis.HTMLScriptElement || function HTMLScriptElement() {};
+  // k209：script 同 HTMLFormElement 臂（s93 占位早于接口循环，super() 空转同根因）；
+  // supports 静态随下方 k161 块挂包装（globalThis 引用已置换）。
+  globalThis.HTMLScriptElement = (function (_k209ScBase, _k209ScProto, _k209ScName) {
+    var _k209ScWrapped = function () {
+      if (new.target && typeof globalThis.__zwIfaceSuperCreate === 'function' && globalThis.__zwHtmlTagIface) {
+        var _k209ScReg = null;
+        try {
+          _k209ScReg = (globalThis.customElements && typeof globalThis.customElements.getName === 'function')
+            ? globalThis.customElements.getName(new.target) : null;
+        } catch (_eK209ScR) { _k209ScReg = null; }
+        if (_k209ScReg) {
+          var _k209ScMap = globalThis.__zwHtmlTagIface;
+          for (var _k209ScT in _k209ScMap) {
+            if (Object.prototype.hasOwnProperty.call(_k209ScMap, _k209ScT) && _k209ScMap[_k209ScT] === _k209ScName) {
+              var _k209ScSup = globalThis.__zwIfaceSuperCreate(_k209ScT, new.target);
+              if (_k209ScSup) return _k209ScSup;
+              if (typeof _zwCeExisting !== 'undefined' && _zwCeExisting !== null) {
+                var _k209ScCe = _zwCeExisting;
+                _zwCeExisting = null;
+                return _k209ScCe;
+              }
+              break;
+            }
+          }
+        }
+      }
+      return _k209ScBase.apply(this, arguments);
+    };
+    _k209ScWrapped.prototype = _k209ScProto;
+    try { Object.setPrototypeOf(_k209ScWrapped, _k209ScBase); } catch (_eK209ScS) {}
+    try { Object.defineProperty(_k209ScWrapped, 'name', { value: _k209ScName, writable: false, enumerable: false, configurable: true }); } catch (_eK209ScN) {}
+    return _k209ScWrapped;
+  })(globalThis.HTMLScriptElement, globalThis.HTMLScriptElement.prototype, 'HTMLScriptElement');
   // k161（wptfyi-html）：具名函数表达式＋req=1 门——旧匿名形（|| 表达式无 NamedEvaluation
   // 上下文）name='' ＝idlharness interface: operation supports 静态 op 名牌红；0 参静默
   // 返 false＝too-few 红（WebIDL static boolean supports(DOMString) 必参）。
@@ -11838,7 +11911,25 @@
   globalThis.__zwIfaceSuperCreate = function (tag, newTarget, ifaceCtor) {
     try {
       if (typeof _zwCeExisting !== 'undefined' && _zwCeExisting !== null) return null;
-      var el = globalThis.document.createElement(tag);
+      // k209（builtin-coverage 多本地名接口 new 臂）：tag 入参是 __zwHtmlTagIface
+      // 首匹配 canonical tag（HTMLTableColElement→col、HTMLHeadingElement→h1 等），
+      // 而 spec 元素接口构造步要求 localName = new.target 注册定义的 local name
+      //（options.extends 小写）——`class extends HTMLTableColElement` +
+      // {extends:'colgroup'} 的 new klass() 须建 COLGROUP 非 COL。定义反查
+      //（_ce_byCtor ctor→name + registry.localName）仅在 customized built-in
+      //（localName 非空）命中；autonomous（localName null）与未注册 new.target
+      // 保持入参 tag 不变。
+      // https://html.spec.whatwg.org/multipage/dom.html#html-element-constructors
+      var _k209Tag = tag;
+      try {
+        if (newTarget && typeof _ce_byCtor !== 'undefined' && typeof _ce_registry !== 'undefined') {
+          var _k209Nm = _ce_byCtor.get(newTarget);
+          if (_k209Nm && _ce_registry[_k209Nm] && _ce_registry[_k209Nm].localName) {
+            _k209Tag = _ce_registry[_k209Nm].localName;
+          }
+        }
+      } catch (_eK209Nm) {}
+      var el = globalThis.document.createElement(_k209Tag);
       // spec customized built-in constructor：base 返回元素前按 new.target.prototype
       // 挂用户原型（V8 仅在 base 未返回对象时才代设——返回对象须自设）。
       if (newTarget && newTarget.prototype) {
@@ -12045,6 +12136,48 @@
           })(_k152Names[_k152i]);
         }
       }
+      // k209（builtin-coverage track new 臂）：part01b Illegal constructor 挡住定制
+      // 内建 super() 建面（`class extends HTMLTrackElement` + {extends:'track'} 注册
+      // 后 new klass() 恒 TypeError）。媒体包装同款 WC-M1 语义收口：new.target 已
+      // 注册（getName 命中）→ 反查 __zwHtmlTagIface 得 'track' → __zwIfaceSuperCreate
+      // 建面（k209 定义 localName 臂）；升级在途消费 _zwCeExisting；直接 new 与未
+      // 注册子类落回原 stub（Illegal constructor 语义不动——s332 audio_constructor
+      // 同判据）。包装 .prototype 指上方换链后原型（k152 常量已随迁）；ctor 自身
+      // 常量章经 setPrototypeOf(包装, 原stub) 链可达；name 锁形补挂（刀156 同面）。
+      // https://html.spec.whatwg.org/multipage/dom.html#html-element-constructors
+      var _k209TrCtor = globalThis[_zn];
+      var _k209TrProto = _k209TrCtor.prototype;
+      var _k209TrWrapped = (function (_k209TrName, _k209TrBase, _k209TrProtoCap) {
+        return function () {
+          if (new.target && typeof globalThis.__zwIfaceSuperCreate === 'function' && globalThis.__zwHtmlTagIface) {
+            var _k209TrReg = null;
+            try {
+              _k209TrReg = (globalThis.customElements && typeof globalThis.customElements.getName === 'function')
+                ? globalThis.customElements.getName(new.target) : null;
+            } catch (_eK209TrR) { _k209TrReg = null; }
+            if (_k209TrReg) {
+              var _k209TrMap = globalThis.__zwHtmlTagIface;
+              for (var _k209TrT in _k209TrMap) {
+                if (Object.prototype.hasOwnProperty.call(_k209TrMap, _k209TrT) && _k209TrMap[_k209TrT] === _k209TrName) {
+                  var _k209TrSup = globalThis.__zwIfaceSuperCreate(_k209TrT, new.target);
+                  if (_k209TrSup) return _k209TrSup;
+                  if (typeof _zwCeExisting !== 'undefined' && _zwCeExisting !== null) {
+                    var _k209TrCe = _zwCeExisting;
+                    _zwCeExisting = null;
+                    return _k209TrCe;
+                  }
+                  break;
+                }
+              }
+            }
+          }
+          return _k209TrBase.apply(this, arguments);
+        };
+      })(_zn, _k209TrCtor, _k209TrProto);
+      _k209TrWrapped.prototype = _k209TrProto;
+      try { Object.setPrototypeOf(_k209TrWrapped, _k209TrCtor); } catch (_eK209TrS) {}
+      globalThis[_zn] = _k209TrWrapped;
+      try { Object.defineProperty(_k209TrWrapped, 'name', { value: _zn, writable: false, enumerable: false, configurable: true }); } catch (_eK209TrN) {}
     }
   }
   // R5432（shadow-dom M3 尾段小刀①，簇 D triage 面 4 IDL 反射）：HTMLTemplateElement

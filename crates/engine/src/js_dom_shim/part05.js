@@ -14089,6 +14089,22 @@
         if (globalThis.HTMLCanvasElement && globalThis.HTMLCanvasElement.prototype) {
           try { Object.setPrototypeOf(c, globalThis.HTMLCanvasElement.prototype); } catch (_e128cc) {}
         }
+        // k209（builtin-coverage canvas 克隆臂）：customized built-in 克隆重升级——
+        // is 内容属性已经上方属性复制章落克隆件，registry 命中（isCustomizedBuiltIn＋
+        // localName==='canvas' 双门）→ 挂定义 ctor.prototype（spec clone：克隆件按 is
+        // 值重升级，constructor===定义 ctor；klass.prototype 链含 HTMLCanvasElement.
+        // prototype，上方 instanceof 面不被遮蔽）。standalone 对象无 trap/升级回调面，
+        // 原型挂接即电池断言全形。
+        try {
+          var _k209IsV = (typeof __zw_get_attr_handle === 'function' && el.__zwHandle)
+            ? String(__zw_get_attr_handle(el.__zwHandle, 'is') || '') : '';
+          if (_k209IsV && typeof globalThis.__zwCERegistryLookup === 'function') {
+            var _k209CvDef = globalThis.__zwCERegistryLookup(_k209IsV, 'canvas');
+            if (_k209CvDef && _k209CvDef.ctor && _k209CvDef.ctor.prototype) {
+              Object.setPrototypeOf(c, _k209CvDef.ctor.prototype);
+            }
+          }
+        } catch (_eK209CvC) {}
       } catch (_e128cv) {}
       return c;
     };
