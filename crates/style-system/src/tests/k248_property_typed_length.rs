@@ -3,8 +3,8 @@
 //!
 //! gather 站后 typed 求值站（lib.rs）：注册 `<length>` 键值解算成 px 串
 //!（em＝元素自身 font 基、calc 上下文求值），var() 消费端与 getComputedStyle
-//! 见 typed 产物；语法外值删键回落（guaranteed-invalid）；未消解替换函数
-//! 残形原样保留（既有 raw 直通行零变）。
+//! 见 typed 产物；语法外值删键回落（guaranteed-invalid）；var() 残形经
+//! k288 站代入计算值落表（k293——继承面传计算值）。
 //!
 //! driving: wptfyi-css inherit-function-basic「inherit(), accumulating
 //! font-size」页形态（k247 收账残键）。
@@ -73,8 +73,12 @@ fn k248_invalid_percent_dropped() {
     assert_eq!(computed_custom(html, css, "#t", "--x").as_deref(), Some("0px"));
 }
 
-/// k248-s4：未消解替换函数残形（var(...)）原样保留——typed 站不触碰，
-/// 消费端经 4.5 传递解析（既有行为零变）。
+/// k248-s4（k293 裁定取代）：未消解替换函数残形（var(...)）经 k288 站
+/// 代入后**计算值落表**（css-properties-values-api-1 §2.3 computed value
+/// ＝变量替换后形态，声明元素一次完成——继承面传计算值不再逐读重代；
+/// 同元素 gCS 读面串化恒等零漂）。旧契约「残形原样保留 raw 直通」随
+/// registered-properties-inheritance test1 判例（继承面不得后代表重代）
+/// 收口取代。
 #[test]
 fn k248_substitution_residue_stays_raw() {
     let css = r#"
@@ -82,7 +86,7 @@ fn k248_substitution_residue_stays_raw() {
         #t { --y: 12px; --x: var(--y); }
     "#;
     let html = r#"<html><head></head><body><div id="t"></div></body></html>"#;
-    assert_eq!(computed_custom(html, css, "#t", "--x").as_deref(), Some("var(--y)"));
+    assert_eq!(computed_custom(html, css, "#t", "--x").as_deref(), Some("12px"));
 }
 
 /// k248-s5（k287 裁定取代）：slot calc 形引用 em 注册属性（font-size:

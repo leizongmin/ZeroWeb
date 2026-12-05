@@ -4445,8 +4445,10 @@ impl StyleSystem {
         //（语法外：percentage/关键字/裸数/非色文法等不可解）→ k292 IACVT
         // inherit 臂（inherits:true 取父表计算态值——css-properties-values-api-1
         // §2.4；父表缺名/非继承 → 删键：guaranteed-invalid 域后代 gather 回落
-        // 注册初值——FIXME(k292+): 消费端 var() 引用未注册名替注册属性计算值
-        // 形仍缺（registered-properties-inheritance「50px」判例域）。
+        // 注册初值）。k293 勘形订正：消费端 var() 引用未声明注册名由 gather
+        // 步骤 3 initial 兜底直解（registered-properties-inheritance
+        // 「--non-inherited-length-3 → 50px」判例既有绿）；k292 时误挂账的
+        // 缺口实形＝继承面携带 raw 残形（已由 k288 站 k293 计算值落表收口）。
         // <https://drafts.css-houdini.org/css-properties-values-api/#registering-custom-properties>
         // k286：分型失败标记旁表（IACVT 标记，装配点挂 style；
         // 非继承、每元素重算）。
@@ -4644,8 +4646,20 @@ impl StyleSystem {
         // becomes guaranteed-invalid」判例，initial 不救 universal IACVT）。
         // k292：代入成功键补分型产物门（替换成功但产物不合 syntax 同＝
         // invalid at computed-value time——同页「--p5/--p7 → 42px」判例，
-        // inherits:true 取父值/inherits:false 回落 initial；合法产物维持 raw
-        // 读面逐读替换＝零扰动）。拓扑序（Kahn，被引用者先裁）：a: var(--b)
+        // inherits:true 取父值/inherits:false 回落 initial）。
+        // k293：代入成功且产物合法的计算值落表（css-properties-values-api-1
+        // §2.3/§3 × css-variables-1 §2.3「computed value: specified value
+        // with variables substituted」——替换在声明元素 computed-value 期
+        // 一次完成，继承面传计算值。raw 直通只与逐读替换在同元素读面等价，
+        // 跨元素继承携带 raw 残形会让后代用后代表重代——registered-
+        // properties-inheritance test1「--inherited-length-2 应得父计算值
+        // 22px，got 40px」判例（后代自有 --non-inherited-length-1: 40px
+        // 污染代入语境）。落表域收窄＝**纯绝对产物**（contains_font_relative_
+        // unit 守卫）：<length> 落 typed px／其余落替换产物原文（与逐读替换
+        // 同串＝gCS 零漂）；font 相对产物保 raw——§2.7.1 环检测依赖表内
+        // var(/font 相对单位证据（unit-cycles「via-var」族 P2F 首轮电池
+        // 归因）＋读面逐读 canonicalize 域不变）。拓扑序（Kahn，被引用者
+        // 先裁）：a: var(--b)
         // 且 b 同败时 a 按 b 终值裁定，HashMap 序漂移下 stamp 链结果稳定。
         // 标记旁表＝k286 typed_invalid_custom_props（engine gCS universal
         // 拦截消费；非继承每元素重算）。
@@ -4733,29 +4747,59 @@ impl StyleSystem {
                         // invalid at computed-value time，css-properties-values-api-1
                         // §3 compute the value 步骤 2——「--p5: var(--incompatible)」
                         // inherits:true 应得继承父值 42px/inherits:false 回落
-                        // initial 0px 判例）。合法产物（<length> length/calc 形
-                        // ／<color> 色文法）维持 raw 直通零扰动；残 var( 链
-                        // （resolve 不递归尽形的防御位）不裁。
+                        // initial 0px 判例）。残 var( 链（resolve 不递归尽形的
+                        // 防御位）不裁不落表。
+                        // k293：**单位洁净产物**计算值落表（css-properties-values-api-1
+                        // §2.3/§3 × css-variables-1 §2.3「computed value:
+                        // specified value with variables substituted」——替换在
+                        // 声明元素 computed-value 期一次完成，继承面传计算值，
+                        // 后代不再用后代表重代——registered-properties-inheritance
+                        // test1「--inherited-length-2 应得父计算值 22px，got
+                        // 40px」判例）。<length> 落 typed px；其余 syntax 落替
+                        // 换产物原文（与逐读替换同串＝gCS 零漂）。
+                        // font/root/line 相对产物（em/ex/cap/ch/ic/rem/lh/rlh
+                        // 词边界扫描）保 raw：§2.7.1 环检测依赖表内 var(/相对
+                        // 单位词形证据（unit-cycles「via-var」族——font-size 槽
+                        // var() 引用即环成员裁 initial，落表抹证＝环失明 P2F；
+                        // k287 消费端父基语义域零扰），且读面逐读解析后
+                        // canonicalize（absolute before inheritance）域不变。
+                        // 分型有效性门与落表门解耦：typed_len 恒全产物求值
+                        //（font 相对单位合法值——「Inherited lengths with em
+                        // units may be used」判例域），洁净门只管落表。
+                        // FIXME(k293+): font 相对产物的继承面 absolute-before-
+                        // inheritance（test7 var 形）仍走逐读通道——需环证据
+                        // 旁表化后收口。
                         let prod_live = !prod.contains("var(");
+                        let prod_unit_clean = !contains_word_boundary_units(
+                            &prod.to_lowercase(),
+                            &["em", "ex", "cap", "ch", "ic", "rem", "lh", "rlh"],
+                        );
+                        let typed_len = if prod_live && reg.syntax.as_deref() == Some("<length>") {
+                            let font_px =
+                                own_font_size_px(cascaded, parent_style, self.viewport_width, self.viewport_height);
+                            let lh_px = own_line_height_px(cascaded, parent_style, font_px);
+                            typed_registered_length_px(prod, font_px, lh_px, self.viewport_width, self.viewport_height)
+                        } else {
+                            None
+                        };
                         let prod_invalid = match reg.syntax.as_deref() {
-                            Some("<length>") if prod_live => {
-                                let font_px =
-                                    own_font_size_px(cascaded, parent_style, self.viewport_width, self.viewport_height);
-                                let lh_px = own_line_height_px(cascaded, parent_style, font_px);
-                                typed_registered_length_px(
-                                    prod,
-                                    font_px,
-                                    lh_px,
-                                    self.viewport_width,
-                                    self.viewport_height,
-                                )
-                                .is_none()
-                            }
+                            Some("<length>") if prod_live => typed_len.is_none(),
                             Some("<color>") if prod_live => zero_css_parser::values::parse_color(prod.trim()).is_none(),
                             _ => false,
                         };
                         if prod_invalid {
                             iacvt_fill(n, Some(reg), table, &mut iacvt_universal);
+                        } else if prod_live && prod_unit_clean {
+                            match reg.syntax.as_deref() {
+                                Some("<length>") => {
+                                    if let Some(px) = typed_len {
+                                        table.insert(n.to_string(), px);
+                                    }
+                                }
+                                _ => {
+                                    table.insert(n.to_string(), prod.to_string());
+                                }
+                            }
                         }
                     }
                     for dep in dependents.get(n).into_iter().flatten() {
@@ -7864,6 +7908,12 @@ static K291_CALC_LH_CTX_FACE: [u8; 27] = *b"ZW-K291-CALC-LH-CTX-FACE000";
 #[used]
 #[allow(dead_code)]
 static K292_IACVT_INHERIT_FACE: [u8; 27] = *b"ZW-K292-IACVT-INHERIT-FACE0";
+
+/// k293 face 指纹（bin 字节锚——`#[used]` 防 release DCE；电池链 gen 门
+/// grep 消费）。
+#[used]
+#[allow(dead_code)]
+static K293_INHERIT_COMPUTED_FACE: [u8; 30] = *b"ZW-K293-INHERIT-COMPUTED-FACE0";
 
 /// k285：engine 注册真值单向推送镜像（`CSS.registerProperty` 成功后调用；
 /// 同名覆盖＝spec 后注册胜出）。`syntax` 为归一描述符内容（engine 侧注册

@@ -108,6 +108,11 @@ mod k291_calc_lh_ctx_pins;
 /// 三站按 inherits 分路（inherits:true 取父表计算态值），语料
 /// registered-property-cssom test4＋invalid-at-computed-value-time 判例形。
 mod k292_iacvt_inherit_pins;
+/// k293：注册属性计算值继承面钉——var() 替换在声明元素 computed-value 期
+/// 一次完成并落表，继承面传父计算值（后代不得用后代表重代），语料
+/// registered-properties-inheritance test1「22px 非 40px」判例形＋test7
+/// absolute before inheritance 判据。
+mod k293_inherit_computed_pins;
 /// k135：伪元素存储槽 background 判据扩面（CSS Shadow Parts §3.2.2）。
 mod kc5r135_slot_gate;
 /// k136：异种伪元素槽表＋first-line/first-letter part 通道 plumbing。
