@@ -168,6 +168,7 @@ pub fn apply_vertical_block_flow(
     );
     normalize_vertical_root_extent(root, styles, icb_width);
     anchor_vrl_root_children(root, styles);
+    anchor_vlr_root_children(root, styles);
     let vrl_anchor_dx = anchor_vrl_root_box(root, icb_width);
     anchor_slr_root_children(root, icb_height);
     // R5457：RL 容器孤立正交 float 块流起始（右缘）重锚。仅 RL 样式页进 walk
@@ -461,6 +462,66 @@ fn anchor_vrl_root_children(root: &mut LayoutBox, styles: &HashMap<NodeId, Compu
         root.children[i].x = (cursor - w).max(0.0);
         cursor -= w + ml;
         prev_ml = ml;
+    }
+}
+
+/// R4438：vertical-lr **根盒**子块起始（左缘）锚定。
+///
+/// §7.1：vlr 块流自包含块左缘（block-start）起向右排列。taffy 交换帧把首子
+/// border-box 贴 content 左缘——首子起缘 ml 被吞（oracle d1.x 0 vs chrome 3，
+/// d2 同步左移 3）。CSS2 §8.3.1：**根元素 margin 不与子折叠** → 首子起缘 ml
+/// 留内部带（border-box x = ml，auto/definite 根同值——chrome definite 100
+/// 四变体 d1.x 3 定谳）；相邻子物理相邻缘 max 折叠（R4435 同律）。chrome
+/// oracle /tmp/zw-oracle4438/：vlr 根 × child-wm vlr/htb 同值 d1.x 3、
+/// d2.x 39（= 3+30+fold(mr5, ml6)）；vrl definite 根右缘锚定（x 680 =
+/// 780−100）由既有 [`anchor_vrl_root_box`] 覆盖，子链 content 局部 65/41 与
+/// ZW 链算同值。本 pass 对 vlr 根盒（**非** sideways-lr——slr 根 y 轴锚定
+/// 独立 [`anchor_slr_root_children`]，x 链待 oracle）的 block-level in-flow
+/// 子做左缘链重锚。仅根层；`ZW_VIV_SIZING` 同族 kill-switch、折叠补偿随
+/// ZW_VRL_PAIR（=0 回 raw Σ 签名 d2.x 44）。
+fn anchor_vlr_root_children(root: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
+    if std::env::var("ZW_VIV_SIZING").as_deref() == Ok("0") {
+        return;
+    }
+    if root.writing_mode != WritingModeValue::VerticalLr || root.writing_mode_sideways_lr {
+        return;
+    }
+    use zero_css_parser::values::DisplayValue;
+    // block-level in-flow 判据同 [`anchor_vrl_root_children`]（t-fup-s24 li 列）。
+    let block_children: Vec<usize> = root
+        .children
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| {
+            !c.is_absolute
+                && !c.is_fixed
+                && matches!(c.float, FloatValue::None)
+                && c.node_id
+                    .and_then(|id| styles.get(&id))
+                    .is_some_and(|s| matches!(s.display, DisplayValue::Block | DisplayValue::ListItem))
+        })
+        .map(|(i, _)| i)
+        .collect();
+    if block_children.is_empty() {
+        return;
+    }
+    // 组左缘起排：cursor = 子 margin-box 左缘，child.x = cursor + ml（首子
+    // margin-box = content 左缘 0）；相邻推进 = w + mr − fold(mr, ml) 补偿。
+    let pair_fold_on = std::env::var("ZW_VRL_PAIR").as_deref() != Ok("0");
+    let mut cursor = 0.0_f32;
+    let mut prev_mr = 0.0_f32;
+    for (k, &i) in block_children.iter().enumerate() {
+        let (w, ml, mr) = {
+            let c = &root.children[i];
+            (c.width, c.margin_left, c.margin_right)
+        };
+        if k > 0 && pair_fold_on {
+            cursor -= prev_mr + ml - crate::margin_collapse::collapse_two_margins(prev_mr, ml);
+        }
+        cursor += ml;
+        root.children[i].x = cursor.max(0.0);
+        cursor += w + mr;
+        prev_mr = mr;
     }
 }
 
