@@ -1732,6 +1732,12 @@ fn compute_bridge_layout(
     engine.compute_with_img_intrinsic(doc, styles, sizes, ratios, no_ratio)
 }
 
+/// k303 width 塌 0 让位（eval 内联前置）电池指纹（bin 字节锚——`#[used]`
+/// 防 release DCE；电池链 gen 门 grep 消费；ASCII 代码字面）。
+#[used]
+#[allow(dead_code)]
+static K303_WIDTH_EVALINLINE_MARKER: [u8; 22] = *b"ZW-K303-WIDTH-EVALINL!";
+
 /// CSSOM-1 §resolved value：非 inline、非 display:none 元素的 width/height
 /// resolved value = used value（布局 used px）——此前静态级联串化（"auto"/"31%"/
 /// calc-size 原文）是引擎级缺口，calc-size 触发面（css-values calc-size 族 128F）
@@ -1763,7 +1769,7 @@ pub(crate) fn used_size_for_selector(
     html: &str,
     drain_gen: usize,
     style_version: usize,
-    mutations: impl FnOnce() -> Vec<DomMutation>,
+    mutations: impl Fn() -> Vec<DomMutation>,
     floor_form: bool,
 ) -> Option<String> {
     if prop != "width" && prop != "height" {
@@ -1772,7 +1778,35 @@ pub(crate) fn used_size_for_selector(
     if matches!(style.display, DisplayValue::Inline | DisplayValue::None) {
         return None;
     }
-    let rect = gen_rect_for_selector(sel, html, drain_gen, style_version, mutations)?;
+    let rect = gen_rect_for_selector(sel, html, drain_gen, style_version, &mutations)?;
+    // k303（k302 F6 续重挂，去 k302b 载体）：width Calc/纯 % 形布局塌 0
+    //（rect 宽 0）时布局回填非规范语义——IACVT/±∞ 形按 css-values-4 §10.10
+    // invalid at computed-value time 与 §10.6 非有限值语义走 margin/width
+    // used echo eval 通道（NaN/负 clamp 0、±∞ i64 饱和串化）。内联前置形
+    //（k302d 设计）：eval 门全过（elem 门＋父块流语境＋父 border/padding 全
+    // Px）时以父 content 宽求值替换 0px echo；eval 门拒（abspos/fixed、
+    // flex/grid/inline 父、% 父 padding）落穿 border-box 回填保布局权威。
+    // 构造性零回归——eval 成败二选一，无第三落点（k302c 全量让位教训：无条件
+    // None 穿链使 eval 拒元素跌到静态 % 串化替代 0px，页级 62P→31P）。k302b
+    // split 门放行是 chain2c/2d 毒化必要载体（2×2×2 矩阵定谳），本刀不触。
+    // battery 实证：width `calc(infinity * 1%)` 被 S1 塌 0 "0px" 抢先，echo
+    // 门轮不到。
+    // https://drafts.csswg.org/css-values-4/#calc-invalid
+    if prop == "width"
+        && rect.2 == 0.0
+        && matches!(style.width, LengthValue::Calc(_) | LengthValue::Percentage(_))
+        && let Some(v) = super::computed_style_margins::resolved_used_length_for_selector(
+            sel,
+            prop,
+            style,
+            html,
+            drain_gen,
+            style_version,
+            &mutations,
+        )
+    {
+        return Some(v);
+    }
     used_size_from_border_box(rect, prop, style, floor_form)
 }
 

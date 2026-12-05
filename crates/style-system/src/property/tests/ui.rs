@@ -1990,3 +1990,33 @@ fn test_font_weight_values_pipeline() {
     assert!(apply_property_value(&mut style, "font-weight", "normal"));
     assert_eq!(style.font_weight, FontWeightValue::Normal);
 }
+
+/// k303 撤收存证（chain3 电池双臂 probe 定谳后 time 臂整臂回退）：style-system
+/// 级 EOF 容纳（validate/apply 双站 [inf]）与 engine CSSOM 写面不一致——
+/// supports 放行后 WPT helper（computed-testcommon.js `style[prop]=''` 先清
+/// 再写）使 EOF 形首次真写入，写面存病态值读 0s 且毒化后续 animatable gCS
+/// （同页 transition-delay/rotate/scale/translate 33 键 NaN 级联）。supports
+/// 与写面契约必须同步：写面未接补全前 supports 保持拒（b0 保护性现状）。
+/// 整臂修复（写面 eval/conversion 病态值 censor＋supports 复纳）挂账 k304。
+#[test]
+fn test_time_list_eof_write_face_contract_k303() {
+    // style-system 端 EOF 形仍拒（与 engine 写面拒一致——chain3 撤收态）。
+    assert!(!validate_decl_value(
+        "animation-duration",
+        "calc(max(infinity * 1s, 10s)"
+    ));
+    let mut style = ComputedStyle::default();
+    assert!(!apply_property_value(
+        &mut style,
+        "animation-duration",
+        "calc(max(infinity * 1s, 10s)"
+    ));
+    // balanced 形通道照常（撤收零外溢）。
+    let mut t = ComputedStyle::default();
+    assert!(apply_property_value(
+        &mut t,
+        "animation-duration",
+        "calc(infinity * 1s)"
+    ));
+    assert_eq!(t.animation_duration, vec![f64::INFINITY]);
+}
