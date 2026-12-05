@@ -36,6 +36,14 @@
 #[allow(dead_code)]
 static KC5R113_MIXIN_APPLY_FACE: [u8; 27] = *b"ZW-KC5R113-MIXIN-APPLY-FACE";
 
+/// k298 attr() EOF 恢复尾部边界残片剥除 face 指纹（css-syntax-3
+/// consume-a-function EOF 恢复＋css-values-5 §attr-notations 节文法：
+/// cssText 串行化尾分号／规则块恢复吞并的 `}` 残片剥除——attr-all-types
+/// 59/60/61 EOF 形；防剥同 k113 形）。
+#[used]
+#[allow(dead_code)]
+static K298_ATTR_EOF_TAIL_FACE: [u8; 26] = *b"ZW-K298-ATTR-EOF-TAIL-FACE";
+
 /// k114 css-mixins `@function` 定义文法 face 指纹（css-mixins-1 §2.1.1
 /// `<function-parameter-list>` 严格门：类型分量白名单＋default 类型核验＋
 /// returns 文法；防剥同 k113 形——#[used] static 字节数组物化 bin 指纹，

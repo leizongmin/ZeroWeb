@@ -282,10 +282,14 @@ fn scan_attr_calls(value: &str) -> Vec<AttrScanResult> {
             continue;
         }
         let open_abs = pos + 4;
-        // 配平取调用跨度；未闭合消费至值尾（css-syntax-3 EOF 恢复）。
+        // 配平取调用跨度；未闭合消费至值尾（css-syntax-3 EOF 恢复）。EOF 恢复
+        // 跨度内剥除尾部声明边界残片（刀 k298，共享
+        // [`strip_eof_tail_debris`]）——`;`/`}` 非 attr() 文法 token，剥除只
+        // 影响残片形零漂移；闭合形走 Some 分支不受扰。
+        // <https://drafts.csswg.org/css-syntax-3/#consume-a-function>
         let (inner_end, span_end) = match match_paren(&lower, open_abs) {
             Some(c) => (c, c + 1),
-            None => (value.len(), value.len()),
+            None => (strip_eof_tail_debris(value, open_abs), value.len()),
         };
         out.push(parse_attr_call(&value[open_abs + 1..inner_end]));
         while chars.peek().is_some_and(|&(p, _)| p < span_end) {
@@ -326,6 +330,25 @@ fn match_paren(s: &str, open: usize) -> Option<usize> {
         }
     }
     None
+}
+
+/// EOF 恢复跨度尾裁节（刀 k298）：剥除尾部声明边界残片——上游通道会把
+/// 声明终止符并进值串（cssText 串行化尾分号：CSSOM setProperty 存 raw 后
+/// gCS 经 `prop: value;` 往返，`;` 落在未闭 attr( 的括号深度内；规则块
+/// 恢复吞并的 `}`）——均非 attr() 调用材料，保留会使实参节文法 3 节化
+/// 误拒（attr-all-types 59/60/61 EOF 形）。
+/// <https://drafts.csswg.org/css-syntax-3/#consume-a-function>
+fn strip_eof_tail_debris(value: &str, open_abs: usize) -> usize {
+    let mut end = value.len();
+    while end > open_abs + 1 {
+        let c = value[..end].chars().next_back().unwrap();
+        if c == ';' || c == '}' || c.is_whitespace() {
+            end -= c.len_utf8();
+        } else {
+            break;
+        }
+    }
+    end
 }
 
 /// pos 是否落在值内某个顶层 `if(` 调用 span 内（k278 if() 域环失效保留
@@ -1390,9 +1413,13 @@ fn substitute_attr_values_impl<'a>(
             continue;
         }
         let open_abs = pos + 4;
+        // 未闭合消费至值尾（css-syntax-3 EOF 恢复）＋尾残片剥除（刀 k298，
+        // 共享 [`strip_eof_tail_debris`]）——替换主链与 scan_attr_calls
+        // 同口径，残片保留会使 :文法裁决 `.ok()?` 整值 None（59/60/61 形）。
+        // <https://drafts.csswg.org/css-syntax-3/#consume-a-function>
         let (inner_end, span_end) = match match_paren(&lower, open_abs) {
             Some(c) => (c, c + 1),
-            None => (value.len(), value.len()),
+            None => (strip_eof_tail_debris(value, open_abs), value.len()),
         };
         // 单遍：文法裁决 + 求值（任一 invalid / IACVT → 整值 None）。
         let call = parse_attr_call(&value[open_abs + 1..inner_end]).ok()?;
@@ -1640,6 +1667,14 @@ mod tests {
             "attr(data-foo type(*))",
             "attr(data-foo type(invalid | blue)",
             "attr(data-foo type(<length> | <percentage>)",
+            // k298 EOF 恢复尾部边界残片形：cssText 串行化尾分号／规则块恢复
+            // 吞并的 `}` 落进未闭 attr( 跨度——剥除后按语义尾裁节
+            //（attr-all-types 59/60/61 EOF 形）。
+            "attr(data-foo type(<color>);",
+            "attr(data-foo type(<color>) }",
+            "attr(data-foo type(invalid | blue);",
+            "attr(data-foo type(<length> | <percentage>);",
+            "attr(data-foo type(<color>);  ",
             "attr(data-foo raw-string)",
             "attr(data-foo number)",
             "attr(data-foo string)",
@@ -1661,6 +1696,10 @@ mod tests {
             "attr(data-foo &, 3px)",
             "attr(data-foo type(invalid |), 10px)",
             "attr(data-foo type(<invalid>)",
+            // k298 残片形不洗白未知型别/实参文法——剥除后仍走节文法裁决。
+            "attr(data-foo type(<invalid>);",
+            "attr(data-foo type(<invalid>) }",
+            "attr(a, b, c);",
             "attr(a, b, c)",
             "attr(data-foo px type(<length>))",
         ] {
