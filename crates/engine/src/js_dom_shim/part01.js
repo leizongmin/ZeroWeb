@@ -3935,16 +3935,22 @@
     return (c >= 0x0041 && c <= 0x024F) || (c >= 0x0370 && c <= 0x03FF)
       || (c >= 0x0400 && c <= 0x04FF);
   }
+  // 首强方向字符三态：true=rtl、false=ltr、null=无强字符（spec text node
+  // directionality 的 null 面——k196 slot assigned 节点逐个求值须区分 null
+  // 继续/ltr 终局，同向合并不再适用）。
+  function _zwK185FirstStrongDir(s) {
+    for (var _k185di = 0; _k185di < s.length; _k185di++) {
+      var _k185dc = s.codePointAt(_k185di);
+      if (_k185dc > 0xFFFF) _k185di++; // 代理对第二码元跳过
+      if (_zwK185StrongRtl(_k185dc)) return true;
+      if (_zwK185StrongLtr(_k185dc)) return false;
+    }
+    return null;
+  }
   // 首强方向字符：true=rtl、false=ltr 或无强字符（spec「value 非空 → ltr」与
   //「空 → null → ltr」同向合并，镜像 dom first_strong_is_rtl）。
   function _zwK185FirstStrongRtl(s) {
-    for (var _k185i = 0; _k185i < s.length; _k185i++) {
-      var _k185c = s.codePointAt(_k185i);
-      if (_k185c > 0xFFFF) _k185i++; // 代理对第二码元跳过
-      if (_zwK185StrongRtl(_k185c)) return true;
-      if (_zwK185StrongLtr(_k185c)) return false;
-    }
-    return false;
+    return _zwK185FirstStrongDir(s) === true;
   }
   // dir 属性态：'ltr'|'rtl'|'auto'|null（Undefined——缺省/无效 default 皆 Undefined 态；
   // 关键字 ASCII 大小写不敏感无 trim，wire 契约 has-attr '1'/'0' 在场判定）。
@@ -3978,13 +3984,16 @@
     if (!_k185elKids) {
       return _zwK185FirstStrongRtl(String(_zwK185FreshText(sel, handle) || ''));
     }
-    return _zwK185ContainedWalk(proxy, 0);
+    return _zwK185ContainedWalk(proxy, 0) === true;
   }
+  // contained-text 走查三态：true=rtl、false=ltr（树序首强 L 终局）、null=子树无强
+  // 字符（k196 三态化——调用方布尔面同向归并 `=== true`；slot assigned 面依赖 null
+  // 语义）。树序首强字符即终局（spec contained text auto directionality 步骤 4-5）。
   function _zwK185ContainedWalk(proxy, depth) {
-    if (depth > 32 || !proxy) return false;
+    if (depth > 32 || !proxy) return null;
     var _k185kids = null;
     try { _k185kids = proxy.childNodes; } catch (_e185cw) { _k185kids = null; }
-    if (!_k185kids) return false;
+    if (!_k185kids) return null;
     for (var _k185j = 0; _k185j < _k185kids.length; _k185j++) {
       var _k185nd = _k185kids[_k185j];
       var _k185nt = 0;
@@ -3992,7 +4001,8 @@
       if (_k185nt === 3) { // Text
         var _k185tx = '';
         try { _k185tx = String(_k185nd.nodeValue || ''); } catch (_e185tx) { _k185tx = ''; }
-        if (_zwK185FirstStrongRtl(_k185tx)) return true;
+        var _k185d3 = _zwK185FirstStrongDir(_k185tx);
+        if (_k185d3 !== null) return _k185d3;
       } else if (_k185nt === 1) { // Element
         var _k185ctag = '';
         try { _k185ctag = String(_k185nd.tagName || '').toUpperCase(); } catch (_e185tg) { _k185ctag = ''; }
@@ -4012,10 +4022,21 @@
           }
         } catch (_e185da) { _k185cd = null; }
         if (_k185cd !== null) continue; // dir 态非 Undefined → 整棵子树跳过
-        if (_zwK185ContainedWalk(_k185nd, depth + 1)) return true;
+        // k196（wptfyi-html）：dir 态 Undefined 的 shadow 树 slot → spec contained
+        // 步骤 2（居步骤 1 跳过类之后）：无条件返回 shadow root host 的方向性
+        //（不看 assigned——dir-slots「slot provides its directionality (from host)
+        // to a dir=auto container」钉面：slot 无 assigned 时其后文本不参与，host
+        // rtl 终局）。非 shadow 树 slot（light/detached，root 非 shadow root）落穿
+        // 通用递归（fallback contents 现行为）。
+        if (_k185ctag === 'SLOT') {
+          var _k186sh = _zwK186SlotHost(_k185nd);
+          if (_k186sh) return _zwK186IsRtl(_k186sh, null, null, depth + 1);
+        }
+        var _k185cw2 = _zwK185ContainedWalk(_k185nd, depth + 1);
+        if (_k185cw2 !== null) return _k185cw2;
       }
     }
-    return false;
+    return null;
   }
   // k186（wptfyi-html）：handle 通道方向性算法——createElement 产物（sel=null）matches
   // 终点 `!sel → false` 短路（part04 matches 链），宿主 dom lang_dir 静态面不可达
@@ -4033,6 +4054,47 @@
     if (!handle || typeof _nsHandles === 'undefined') return true;
     var _k186rec = _nsHandles[handle];
     return !_k186rec || _k186rec.namespace === _K186_XHTML_NS;
+  }
+  // k196（wptfyi-html）：slot → shadow root host 反查——parentNode 链上溯首遇
+  // nodeType 11（ShadowRoot）取 `.host`（t3 探针：shadow 树 proxy 的 root host
+  // 通道活）；light/detached 树父链无 ShadowRoot → null（调用方落穿现行为）。
+  function _zwK186SlotHost(slotProxy) {
+    var _k186cur = slotProxy;
+    var _k186g = 0;
+    while (_k186cur && _k186g++ < 32) {
+      var _k186pn = null;
+      try { _k186pn = _k186cur.parentNode; } catch (_e186sh1) { return null; }
+      if (!_k186pn) return null;
+      var _k186nt = 0;
+      try { _k186nt = _k186pn.nodeType; } catch (_e186sh2) { return null; }
+      if (_k186nt === 11) {
+        try { return _k186pn.host || null; } catch (_e186sh3) { return null; }
+      }
+      _k186cur = _k186pn;
+    }
+    return null;
+  }
+  // k196（wptfyi-html）：contained text auto directionality 的 canExcludeRoot=true
+  // 变体（spec auto 步骤 2 对 assigned 元素的求值口径）——根自身在跳过检查内
+  //（bdi/script/style/textarea/dir 态非 Undefined → null 整个跳过该 assigned），
+  // 否则三态走查子树。
+  function _zwK186ContainedRootDir(proxy) {
+    var _k186crt = '';
+    try { _k186crt = String(proxy.tagName || '').toUpperCase(); } catch (_e186crt) { _k186crt = ''; }
+    var _k186crh = null;
+    try { _k186crh = proxy.__zwHandle || null; } catch (_e186crh) { _k186crh = null; }
+    var _k186crSkip = (_k186crt === 'BDI' || _k186crt === 'SCRIPT' || _k186crt === 'STYLE'
+        || _k186crt === 'TEXTAREA') && _zwK186IsHtmlNs(_k186crh);
+    if (_k186crSkip) return null;
+    var _k186crd = null;
+    try {
+      if (typeof proxy.hasAttribute === 'function' && proxy.hasAttribute('dir')) {
+        var _k186crv = String(proxy.getAttribute('dir') || '').toLowerCase();
+        _k186crd = (_k186crv === 'ltr' || _k186crv === 'rtl' || _k186crv === 'auto') ? _k186crv : null;
+      }
+    } catch (_e186crd) { _k186crd = null; }
+    if (_k186crd !== null) return null;
+    return _zwK185ContainedWalk(proxy, 0);
   }
   // 元素属性读（handle → wire handle 通道；sel → lw overlay 通道，miss 语义同 k184 契约）。
   function _zwK186Attr(sel, handle, name) {
@@ -4073,13 +4135,44 @@
     }
     return _zwK185FirstStrongRtl(String(_zwK186Attr(sel, handle, 'value') == null ? '' : _zwK186Attr(sel, handle, 'value')));
   }
-  // Auto 态：表单关联元素（HTML ns）value 面（_zwK186FormValueRtl）；其余
-  // contained-text 走查（跳过规则含 ns 门）。
+  // Auto 态：表单关联元素（HTML ns）value 面（_zwK186FormValueRtl）；shadow 树
+  // slot（HTML ns）assigned 面（k196）；其余 contained-text 走查（跳过规则含 ns 门，
+  // 三态布尔归并——Auto 态 null 与 false 同向落 ltr）。
   function _zwK186AutoRtl(proxy, sel, handle, htmlNs, tag) {
     if (htmlNs && (tag === 'TEXTAREA' || (tag === 'INPUT' && _zwK186FormAssocInput(sel, handle)))) {
       return _zwK186FormValueRtl(sel, handle, tag);
     }
-    return _zwK185ContainedWalk(proxy, 0);
+    // k196（wptfyi-html）：spec auto 步骤 2——shadow 树 slot 且 assigned 非空 →
+    // assigned 面（Text 首强三态、Element contained canExcludeRoot=true），首个非
+    // null 终局；全 null/assigned 空 → Return null → ltr（**不落 fallback
+    // contents**——dir-slots「slot is given directionality from its assigned
+    // nodes」test 6/15 钉面）。`__zwSlotAssignedNodes` null（非 handle shadow 树
+    // slot：light/detached）落通用 contained（spec 步骤 3——root 非 shadow root，
+    // fallback contents 扫描现行为）。tag 用 proxy 直读兜底（_zwTagFast 对 shadow
+    // handle 通道可能空）。
+    var _k186ptag = tag || '';
+    try { _k186ptag = String(proxy.tagName || _k186ptag || '').toUpperCase() || _k186ptag; } catch (_e186pt) { /* 保 tag */ }
+    if (htmlNs && _k186ptag === 'SLOT') {
+      var _k186asn = null;
+      try { _k186asn = (typeof __zwSlotAssignedNodes === 'function') ? __zwSlotAssignedNodes(proxy) : null; } catch (_eK186asn) { _k186asn = null; }
+      if (_k186asn) {
+        for (var _k186ai = 0; _k186ai < _k186asn.length; _k186ai++) {
+          var _k186an = _k186asn[_k186ai];
+          if (!_k186an) continue;
+          var _k186ant = 0;
+          try { _k186ant = _k186an.nodeType; } catch (_eK186ant) { continue; }
+          var _k186ad = null;
+          if (_k186ant === 3) {
+            try { _k186ad = _zwK185FirstStrongDir(String(_k186an.nodeValue || '')); } catch (_eK186atx) { _k186ad = null; }
+          } else if (_k186ant === 1) {
+            _k186ad = _zwK186ContainedRootDir(_k186an);
+          }
+          if (_k186ad !== null) return _k186ad;
+        }
+        return false;
+      }
+    }
+    return _zwK185ContainedWalk(proxy, 0) === true;
   }
   // 方向性主算法（镜像 dom lang_dir.rs element_is_rtl）：dir 显式态直断；Undefined 态
   // bdi（HTML ns）→ contents、input type=tel（HTML ns）→ 恒 ltr、其余父链走查（父非元素
@@ -4106,10 +4199,23 @@
     var _k186p = null;
     try { _k186p = proxy.parentElement || null; } catch (_e186p) { _k186p = null; }
     if (!_k186p) {
-      try {
-        var _k186pn = proxy.parentNode;
-        if (_k186pn && _k186pn.nodeType === 1) _k186p = _k186pn;
-      } catch (_e186pn) { _k186p = null; }
+      var _k186pn = null;
+      try { _k186pn = proxy.parentNode; } catch (_e186pn2) { _k186pn = null; }
+      if (_k186pn) {
+        var _k186pnt = 0;
+        try { _k186pnt = _k186pn.nodeType; } catch (_e186pnt) { _k186pnt = 0; }
+        if (_k186pnt === 11) {
+          // k196（wptfyi-html）：spec parent directionality 步骤 2——父是 shadow
+          // root → host 方向性（dir-slots「shadow tree inherits from its host」
+          // test 2 钉面；t4 探针：shadow 树 proxy parentElement=null、parentNode
+          // nodeType=11）。主树/detached 元素父链无 ShadowRoot，行为零变化。
+          var _k186srh = null;
+          try { _k186srh = _k186pn.host || null; } catch (_e186srh) { _k186srh = null; }
+          if (_k186srh) return _zwK186IsRtl(_k186srh, null, null, depth + 1);
+          return false;
+        }
+        if (_k186pnt === 1) _k186p = _k186pn;
+      }
     }
     if (!_k186p) return false;
     try { if (_k186p.nodeType !== 1) return false; } catch (_e186nt) { return false; }
