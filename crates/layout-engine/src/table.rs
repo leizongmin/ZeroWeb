@@ -680,9 +680,9 @@ fn size_vertical_orphan_caption(
 /// - 子行内轴：style height Px 直算 + frame；Auto → fill cap 行内 content（§7.1），
 ///   R1978 inline_layout_width 同步保 paint Path A。
 ///
-/// gate：vertical wm + TableCaption + ≥1 块级（Block/ListItem）子；脱流子（float/
-/// abs/fixed）在场整臂 bail（float 流定位依赖 taffy 原始几何，R4428 同律）；% margin
-/// bail（案体域无 %）。kill-switch `ZW_CAPTION_VBLOCK=0`。
+/// gate：vertical wm + TableCaption/TableCell + ≥1 块级（Block/ListItem）子；脱流
+/// 子（float/abs/fixed）在场整臂 bail（float 流定位依赖 taffy 原始几何，R4428 同
+/// 律）；% margin bail（案体域无 %）。kill-switch `ZW_CAPTION_VBLOCK=0`。
 fn layout_vertical_caption_with_block_children(
     table_box: &mut LayoutBox,
     styles: &HashMap<NodeId, ComputedStyle>,
@@ -700,7 +700,12 @@ fn layout_vertical_caption_with_block_children(
     let Some(cs) = styles.get(&cap_id) else {
         return false;
     };
-    if !matches!(cs.display, DisplayValue::TableCaption) {
+    // R5474：gate 扩 TableCell——vertical table-cell（block-flow-direction-vlr-018/
+    // vrl-017/srl-057/slr-058）与 caption 同构（definite height + 块级 Auto 子 +
+    // 纵向 frame），旧径 taffy 交换帧 stretch 把子行内轴 content 拉到 cell 行内
+    // content 后 border-box 再加 frame（子 h=220=180+40 vs chrome 180 双计病理，
+    // vlr-018 dump 实证同款）。臂接管后子 h=cell 行内 content（chrome 口径）。
+    if !matches!(cs.display, DisplayValue::TableCaption | DisplayValue::TableCell) {
         return false;
     }
     if !table_box.children.is_empty()
@@ -1018,9 +1023,10 @@ fn layout_table_inner(
         if size_vertical_orphan_caption(table_box, doc, styles, inline_fonts) {
             return;
         }
-        // R5473：含块级子的 vertical caption——chrome oracle 同构 restack 臂（方向/
-        // extent/显式高三病理，css-writing-modes-3 §3.1/§7.1/§7.3）。gate 收窄，
-        // 不触达则维持既有 htb 语义 shrink。
+        // R5473/R5474：含块级子的 vertical caption/table-cell——chrome oracle 同构
+        // restack 臂（方向/extent/显式高三病理，css-writing-modes-3 §3.1/§7.1/§7.3；
+        // R5474 扩 TableCell 修 taffy stretch 行内轴 frame 双计）。gate 收窄，不触达
+        // 则维持既有 htb 语义 shrink。
         if layout_vertical_caption_with_block_children(table_box, styles) {
             return;
         }
@@ -4657,3 +4663,138 @@ mod r5318_replaced_leaf_cell_tests;
 mod r5516_implicit_cell_margin_tests;
 #[cfg(test)]
 mod tests;
+
+/// R5474：vertical table-cell 行内轴 stretch 双计修正（postprocess 修正型）。
+///
+/// 病理（block-flow-direction-slr-058/vlr-018/vrl-017/srl-057 chrome oracle
+/// /tmp/zw-p4443/e5474 定谳）：vertical `display:table-cell`（R4432 单孤儿 cell
+/// 匿名表包装 → 1×1 grid）下，cell 的块级子经 R109 匿名块包装层，taffy 帧 vs
+/// cell htb 帧错配行内轴 stretch 出 junk——extract 后子 h = CB 行内 content +
+/// 自身纵向 frame 双计（slr-058 子 h=220=180+40 vs chrome 180；ch=180 vs 140）。
+/// chrome 口径（css-writing-modes-3 §7.1 行内轴 fill＋CSS2 §10.3.5）：块级子
+/// border-box = CB 行内 content、content-box 扣自身纵向 frame；cell 自身 height
+///（CSS content-box 语义）= 显式值。
+///
+/// gate：vertical wm + TableCell + 显式 height Px>0 + ≥1 块级（Block/ListItem）
+/// 子 + 直系无脱流（float/abs/fixed）子。修正只触 height Auto 的后代块级盒
+///（definite 子不动）；修正层向上收缩容器高（body 残撑 40 出像素 diff），根盒
+///（html）不入——竖排根 normalize 域（R5498）自有口径。kill-switch
+/// `ZW_CELL_VFIX=0`。
+pub fn fix_vertical_table_cell_inline_stretch(root: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
+    if std::env::var("ZW_CELL_VFIX").as_deref() == Ok("0") {
+        return;
+    }
+    fix_cell_vfix_walk(root, styles, true);
+}
+
+/// [`fix_vertical_table_cell_inline_stretch`] 递归体。返回本子树内是否有修正
+/// 发生（self 或下方）；调用层据此收缩自身容器高（is_root 层不收缩）。
+fn fix_cell_vfix_walk(b: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>, is_root: bool) -> bool {
+    use zero_css_parser::values::DisplayValue;
+    use zero_css_parser::values::LengthValue;
+
+    fn fix_descendants(b: &mut LayoutBox, v: f32, styles: &HashMap<NodeId, ComputedStyle>) {
+        for c in &mut b.children {
+            if c.is_absolute || c.is_fixed || !matches!(c.float, FloatValue::None) {
+                continue;
+            }
+            let is_block = c
+                .node_id
+                .and_then(|id| styles.get(&id))
+                .is_some_and(|s| matches!(s.display, DisplayValue::Block | DisplayValue::ListItem))
+                || c.is_block_level;
+            if !is_block {
+                continue;
+            }
+            let h_auto = c
+                .node_id
+                .and_then(|id| styles.get(&id))
+                .is_some_and(|s| matches!(s.height, LengthValue::Auto));
+            if h_auto {
+                let frame_v = c.border_top + c.border_bottom + c.padding_top + c.padding_bottom;
+                c.height = v;
+                c.content_height = (v - frame_v).max(0.0);
+                // R1978 同步：paint width_matches 比较 inline_layout_width 与 IFC 宽
+                //（= content_height），改 height 后同步保 Path A。
+                c.inline_layout_width = c.content_height;
+            }
+            fix_descendants(c, v, styles);
+        }
+    }
+
+    let mut fixed_below = false;
+    for child in &mut b.children {
+        fixed_below |= fix_cell_vfix_walk(child, styles, false);
+    }
+
+    let fixed_self = 'gate: {
+        let Some(id) = b.node_id else {
+            break 'gate false;
+        };
+        let Some(s) = styles.get(&id) else {
+            break 'gate false;
+        };
+        if !matches!(s.display, DisplayValue::TableCell) || !s.writing_mode.is_vertical_block_flow() {
+            break 'gate false;
+        }
+        let LengthValue::Px(v) = s.height else {
+            break 'gate false;
+        };
+        let v = v as f32;
+        if !v.is_finite() || v <= 0.0 {
+            break 'gate false;
+        }
+        if b.children
+            .iter()
+            .any(|c| c.is_absolute || c.is_fixed || !matches!(c.float, FloatValue::None))
+        {
+            break 'gate false;
+        }
+        let has_block_child = b.children.iter().any(|c| {
+            c.node_id
+                .and_then(|nid| styles.get(&nid))
+                .is_some_and(|s| matches!(s.display, DisplayValue::Block | DisplayValue::ListItem))
+                || c.is_block_level
+        });
+        if !has_block_child {
+            break 'gate false;
+        }
+        // cell 自身：CSS height 为 content-box 语义（chrome cell h=180=显式值+frame 0）。
+        let cell_frame_v = b.border_top + b.border_bottom + b.padding_top + b.padding_bottom;
+        b.height = v + cell_frame_v;
+        b.content_height = v;
+        fix_descendants(b, v, styles);
+        true
+    };
+
+    if !fixed_self && !fixed_below {
+        return false;
+    }
+    if is_root {
+        return true;
+    }
+    if fixed_self {
+        // fixed_self：本层高度刚由 CSS 显式 height 权威设定（content-box 语义 +
+        // frame）。definite 子 bottom 小于 cell 是常态（内容不足不缩 cell），子
+        // 内容收缩步不得回写覆盖（test 3 definite 子 cell 180→120 翻车教训）。
+        return true;
+    }
+    // 收缩本层容器高：修正子树内 cell 高变化后，容器残撑旧值（slr-058 body
+    // h=220 应 180——差 40 的底部空白入像素 diff）。h = max(在流子 bottom) +
+    // frame、ch = h − frame。
+    let max_bottom = b
+        .children
+        .iter()
+        .filter(|c| !c.is_absolute && !c.is_fixed && matches!(c.float, FloatValue::None))
+        .map(|c| c.y + c.height + c.margin_bottom)
+        .fold(0.0_f32, f32::max);
+    if max_bottom > 0.0 {
+        let frame = b.border_top + b.border_bottom + b.padding_top + b.padding_bottom;
+        let new_h = max_bottom + frame;
+        if (new_h - b.height).abs() > 0.5 {
+            b.height = new_h;
+            b.content_height = (new_h - frame).max(0.0);
+        }
+    }
+    true
+}
