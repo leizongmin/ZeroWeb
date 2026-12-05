@@ -3476,6 +3476,51 @@ pub fn register_dom_callbacks(
         }),
     );
 
+    // 刀k210（wptfyi-dom）：iframe-doc 作用域 gCS 通道——`__zw_iframe_computed_style(
+    // docHtml, sel, prop, tablesJson)`。iframe srcdoc 文档只在 shim JS 侧解析（R255/
+    // R220 双树），engine 主快照不含其树与 `<style>`——`__zw_get_computed_style`
+    // 主快照通道对 iframe 字面量元素恒 ''（k117i 转发仅消抛，值仍空；
+    // pseudo-class-defined 族 29F 根因）。本通道把 shim 序列化的文档 HTML 作为
+    // 独立快照重放 [`computed_style_property`]，并按 `tablesJson` 注入 zero-dom
+    // `:defined` registry 表（`DefinedTables`：autonomous 名 + customized
+    // `(is, localName)` 对——`w.customElements.define` 升级态经 shim
+    // `_zwCeDefTables` 取自 per-realm registry）跨 cascade 与 selector 定位两面
+    // 生效。无缓存逐次重放（corpus 文档小；FIXME(k210+): per-doc html 键缓存同
+    // E14 代际模型）。守卫 RAII 复位；解析失败返 ''（同 miss 口径）。
+    // https://drafts.csswg.org/cssom-1/#dom-window-getcomputedstyle
+    sandbox.register_callback(
+        "__zw_iframe_computed_style",
+        Box::new(|args| {
+            if args.len() < 4 {
+                return String::new();
+            }
+            let tables = match serde_json::from_str::<serde_json::Value>(&args[3]) {
+                Ok(v) => zero_dom::DefinedTables {
+                    auto: v
+                        .get("auto")
+                        .and_then(|a| a.as_array())
+                        .map(|a| a.iter().filter_map(|n| n.as_str().map(String::from)).collect())
+                        .unwrap_or_default(),
+                    custom: v
+                        .get("custom")
+                        .and_then(|c| c.as_array())
+                        .map(|c| {
+                            c.iter()
+                                .filter_map(|p| {
+                                    let arr = p.as_array()?;
+                                    Some((arr.first()?.as_str()?.to_string(), arr.get(1)?.as_str()?.to_string()))
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                },
+                Err(_) => zero_dom::DefinedTables::default(),
+            };
+            let _guard = zero_dom::with_defined_tables(tables);
+            super::computed_style::computed_style_property(&args[0], &args[1], &args[2])
+        }),
+    );
+
     // t-g2b R6：innerText 批量样式通道——子树全元素 display/visibility 一次往返
     // （`innertext_bulk_styles_doc` 记录流约定见其文档）。与 `__zw_get_computed_style`
     // 同一 (html, drain_gen, style_version, css/adopted/entries/shadow_entries) 代际

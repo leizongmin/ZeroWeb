@@ -3702,8 +3702,25 @@
         }
       });
     } catch (_eDV) { doc.defaultView = null; }
+    // 刀k210（wptfyi-dom）：`:defined` 文档域印——iframe 子文档关联 per-realm
+    // registry（`_zwCERegistry`，R364），matches `:defined` 经 M-world 求值器
+    //（part03 k210 短路臂）按本文档 registry 求值（autonomous/customized 对/ns
+    // 豁免/is 值），不再走主快照静态 funnel；gCS 同步走 k210 文档作用域通道
+    //（`win.getComputedStyle` 重写臂）。
+    // https://html.spec.whatwg.org/multipage/semantics-other.html#selector-defined
+    doc._zwDocDefinedRealm = true;
     doc.createElement = function (tag, options) {
       var el = _zwIframeCreateElement(doc, tag);
+      // 刀k210（wptfyi-dom）：{is} option 消费——customized built-in 候选印记
+      //（spec concept-create-element：HTML 文档 + HTML 命名空间 + options["is"]
+      // 在场 → is 值登记为内部状态，非内容属性（真平台 getAttribute('is') 恒
+      // null）。HTML 文档 createElement 产物命名空间恒 HTML ns（R115），印记门
+      // 只看 WebIDL 字典成员在场（undefined → 缺席）。消费面：`:defined` 求值器
+      // 与 define 升级走查 is 值通道。
+      // https://dom.spec.whatwg.org/#concept-create-element
+      if (options && typeof options === 'object' && 'is' in options && options.is != null) {
+        try { el._zwCeIsVal = String(options.is); } catch (_eK210IsCf) {}
+      }
       // 刀122a（wptfyi-dom）：{customElementRegistry} option 关联（spec
       // concept-create-element——element's custom element registry = option 显式
       // 关联，仅 effective registry 无全局回落；显式 null = null registry 永不
@@ -3900,6 +3917,13 @@
           _zwCeBindRegistry(el, _zwCeExtractRegistryOption(options));
         }
       } catch (_eK122eNsOpt) {}
+      // 刀k210（wptfyi-dom）：{is} option 消费——is 值仅 HTML 命名空间登记
+      //（spec concept-create-element；SVG/其他 ns 的 {is} 形按 spec 无 is 值，
+      // 元素恒 defined）。印记槽 `_zwCeIsVal` 同 createElement k210 臂。
+      // https://dom.spec.whatwg.org/#concept-create-element
+      if (_nsStr === 'http://www.w3.org/1999/xhtml' && options && typeof options === 'object' && 'is' in options && options.is != null) {
+        try { el._zwCeIsVal = String(options.is); } catch (_eK210IsNsF) {}
+      }
       // 刀176：身份登记同 createElement（帧文档 createElementNS 字面量产物）。
       try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(el); } catch (_eK176fns) {}
       return el;
@@ -8033,13 +8057,146 @@
           win[_k195Gn] = globalThis[_k195Gn];
         }
       }
-      // k117i：iframe realm getComputedStyle 转发——cbie/pseudo-class-defined 的
+      // k117i：iframe realm getComputedStyle——cbie/pseudo-class-defined 的
       // `w.getComputedStyle(el).color` 颜色断言此前炸 "view.getComputedStyle is not
-      // a function"（R181 iface 转发表只覆盖构造器，CSSOM 方法面缺失）。JS 层
-      // globalThis.getComputedStyle 无文档绑定（经 elt.__zwSelector/__zwHandle 走
-      // host `__zw_get_computed_style`），转发同一引用即可用。
-      // https://drafts.csswg.org/cssom/#dom-window-getcomputedstyle
-      if (win.getComputedStyle === undefined && typeof globalThis.getComputedStyle === 'function') {
+      // a function"（R181 iface 转发表只覆盖构造器，CSSOM 方法面缺失）。
+      // 刀k210（wptfyi-dom）升级为**文档作用域通道**：iframe srcdoc 文档只在 shim
+      // JS 侧解析（R255/R220 双树），engine 主快照不含其树与 `<style>`——旧转发
+      // 主窗 gCS（`elt.__zwSelector/__zwHandle` 通道）对 iframe 字面量元素恒 ''
+      //（pseudo-class-defined 族 15F gCS 断言根因）。本臂逐查询：① 印记元素
+      // is 值快照注入（`_zwCeIsVal` → 同步 setAttribute('is')→序列化→恢复，
+      // live 字面量零残留——is 值是内部状态非内容属性，仅快照副本可见）；②
+      // `_zwMOuterHtml(doc)` 整文档序列化（head+body 视图合成，R291 同源）；③
+      // 定位选择器 = 祖先链 `tag:nth-child(n)` 路径（重放文档同序）；④ registry
+      // 表 JSON（`_zwCeDefTables`）→ host `__zw_iframe_computed_style` 重放
+      // parse+cascade（`:defined` registry 感知）。依赖缺失（polyfill/回调未
+      // 注册）回落 k117i 原转发形态（globalThis gCS，'' 语义不变）。
+      // FIXME(k210+): 逐查询全文档重放无缓存（corpus 文档小）；按 doc html 键
+      // 缓存可挂 E14 代际模型。伪元素第二参未透传（iframe 语料无读形，挂账）。
+      // https://drafts.csswg.org/cssom-1/#dom-window-getcomputedstyle
+      if (win.getComputedStyle === undefined && doc._zwDocDefinedRealm === true
+          && typeof __zw_iframe_computed_style === 'function'
+          && typeof _zwMOuterHtml === 'function' && typeof globalThis.getComputedStyle === 'function') {
+        win.getComputedStyle = function (elt, _pseudo) {
+          var _k210doc = doc;
+          var _k210html = '';
+          var _k210touchedIs = [];
+          var _k210touchedNs = [];
+          try {
+            // ① 印记 is 值快照注入（head/body/docEl 树遍历；同步窗口恢复）。
+            var _k210roots = [];
+            try { if (_k210doc.head && _k210doc.head.nodeType === 1) _k210roots.push(_k210doc.head); } catch (_eK210rh) {}
+            try { if (_k210doc.body && _k210doc.body.nodeType === 1) _k210roots.push(_k210doc.body); } catch (_eK210rb) {}
+            try { if (_k210doc.documentElement && _k210doc.documentElement.nodeType === 1) _k210roots.push(_k210doc.documentElement); } catch (_eK210rd) {}
+            var _k210walk = function (n, depth) {
+              if (!n || depth > 64) return;
+              var cs = n.childNodes;
+              if (!cs || typeof cs.length !== 'number') return;
+              for (var i = 0; i < cs.length; i++) {
+                var c = cs[i];
+                if (!c || c.nodeType !== 1) continue;
+                if (c._zwCeIsVal != null && typeof c.setAttribute === 'function'
+                    && typeof c.getAttribute === 'function' && c.getAttribute('is') == null) {
+                  try { c.setAttribute('is', String(c._zwCeIsVal)); _k210touchedIs.push(c); } catch (_eK210st) {}
+                }
+                // 命名空间印记：R291 序列化不携带 ns，非 HTML ns 元素重放后落回
+                // HTML ns；瞬时 `data-zw210ns` 印记由宿主重放窗（DEFINED_TABLES
+                // 守卫活跃期）读取还原 foreign 判定，活文档不受页面可控属性影响。
+                var _k210cns = null;
+                try { _k210cns = c.namespaceURI; } catch (_eK210ns) { _k210cns = null; }
+                if (_k210cns != null && _k210cns !== ''
+                    && typeof c.setAttribute === 'function'
+                    && typeof c.getAttribute === 'function' && c.getAttribute('data-zw210ns') == null) {
+                  try { c.setAttribute('data-zw210ns', String(_k210cns)); _k210touchedNs.push(c); } catch (_eK210sn) {}
+                }
+                _k210walk(c, depth + 1);
+              }
+            };
+            for (var _k210ri = 0; _k210ri < _k210roots.length; _k210ri++) _k210walk(_k210roots[_k210ri], 0);
+            _k210html = _zwMOuterHtml(_k210doc);
+          } finally {
+            for (var _k210ti = 0; _k210ti < _k210touchedIs.length; _k210ti++) {
+              try { _k210touchedIs[_k210ti].removeAttribute('is'); } catch (_eK210rm) {}
+            }
+            for (var _k210tn = 0; _k210tn < _k210touchedNs.length; _k210tn++) {
+              try { _k210touchedNs[_k210tn].removeAttribute('data-zw210ns'); } catch (_eK210rn) {}
+            }
+          }
+          // ② 定位选择器：祖先链 tag:nth-child(n)（1-based 元素序）。序列化源是
+          // R291 合成组合 `<html><head>…</head><body>…</body></html>`，而 M-world
+          // 双树（R167/R220：parser `_tree` 与 body 工厂视图两对象）上行链会在
+          // body 缝位出现双 body 段——故爬链止于首个 body/head 祖先，改以组合
+          // 形锚 `html > body`（或 head）前缀拼接；锚前的段按自身树内索引计。
+          var _k210sel = '';
+          try {
+            var _k210segs = [];
+            var _k210anchor = '';
+            var _k210cur = elt;
+            var _k210g = 0;
+            while (_k210cur && _k210cur.nodeType === 1 && _k210g++ < 32) {
+              var _k210tag = String(_k210cur.localName || _k210cur.nodeName || '').toLowerCase();
+              if ((_k210tag === 'body' || _k210tag === 'head') && _k210segs.length > 0) {
+                _k210anchor = 'html > ' + _k210tag;
+                break;
+              }
+              var _k210p = null;
+              try { _k210p = _k210cur.parentNode; } catch (_eK210pn) { _k210p = null; }
+              if (!_k210p || _k210p.nodeType !== 1) {
+                if (_k210tag === 'body' || _k210tag === 'head') _k210anchor = 'html > ' + _k210tag;
+                else _k210segs.unshift(_k210tag);
+                break;
+              }
+              var _k210idx = 0;
+              var _k210kids = _k210p.childNodes || [];
+              for (var _k210ki = 0; _k210ki < _k210kids.length; _k210ki++) {
+                var _k210kc = _k210kids[_k210ki];
+                if (_k210kc && _k210kc.nodeType === 1) { _k210idx++; if (_k210kc === _k210cur) break; }
+              }
+              _k210segs.unshift(_k210tag + ':nth-child(' + (_k210idx || 1) + ')');
+              _k210cur = _k210p;
+            }
+            _k210sel = _k210anchor
+              ? (_k210anchor + (_k210segs.length ? ' > ' + _k210segs.join(' > ') : ''))
+              : _k210segs.join(' > ');
+          } catch (_eK210sp) { _k210sel = String(elt && elt.localName || '').toLowerCase(); }
+          // ③ registry 表 JSON（文档关联 per-realm registry；noBC/无表 → 空表
+          // 静态近似——宿主侧空表 = 既有 `is_valid_custom_element_name` 语义）。
+          var _k210tablesJson = '{}';
+          try {
+            var _k210reg = _k210doc._zwCERegistry;
+            if (_k210reg && typeof _k210reg._zwCeDefTables === 'function') {
+              _k210tablesJson = JSON.stringify(_k210reg._zwCeDefTables());
+            }
+          } catch (_eK210tj) {}
+          var _k210query = function (kp) {
+            try { return __zw_iframe_computed_style(_k210html, _k210sel, String(kp), _k210tablesJson) || ''; } catch (_eK210q) { return ''; }
+          };
+          // ④ 最小声明面板（主窗 gCS Proxy 同形态：camelCase → kebab 归一 +
+          // getPropertyValue；display UA 兜底链未搬——FIXME 同上挂账）。
+          return new Proxy({}, {
+            has: function (_t, prop) {
+              if (typeof prop !== 'string') return false;
+              if (prop.slice(0, 2) === '--') return true;
+              return /^-?[a-z][a-z0-9-]*$/.test(_camelToKebab(prop));
+            },
+            get: function (_t, prop) {
+              var p = String(prop);
+              if (p === 'getPropertyValue') {
+                return function (name) {
+                  var kp = _camelToKebab(String(name));
+                  if (kp.slice(0, 2) === '--') kp = String(name);
+                  return _k210query(kp);
+                };
+              }
+              if (p === 'getPropertyPriority') return function () { return ''; };
+              if (p === 'length') return 0;
+              var kp = _camelToKebab(p);
+              if (!/^-?[a-z][a-z0-9-]*$/.test(kp)) return undefined;
+              return _k210query(kp);
+            },
+          });
+        };
+      } else if (win.getComputedStyle === undefined && typeof globalThis.getComputedStyle === 'function') {
         win.getComputedStyle = globalThis.getComputedStyle;
       }
     } catch (_e181w) {}

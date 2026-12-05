@@ -11647,6 +11647,12 @@
         // 刀105'：同 createDocument——contentType 槽位写（读面 Document.prototype 真 getter）。
         d.__zwContentType = 'text/html';
         d._docNS = 'http://www.w3.org/1999/xhtml';
+        // 刀k210（wptfyi-dom）：`:defined` 文档域印——noBC 文档自有空 registry
+        //（spec：createHTMLDocument 产物不关联主文档 registry），matches `:defined`
+        // 经 M-world 求值器（part03 k210 短路臂）按本文档 registry 求值，不再走
+        // 主快照静态 funnel（`<abbr is>`/{is} 印记未升级态在静态近似下失真）。
+        // https://html.spec.whatwg.org/multipage/semantics-other.html#selector-defined
+        d._zwDocDefinedRealm = true;
         // R81：spec —— createHTMLDocument 的树 = [doctype, html(含 head+body)]。documentElement
         // 须入 doc.childNodes（WPT Node-properties foreignDoc.childNodes.length 期望 3 =
         // [doctype, html, foreignComment]；旧只有 doctype + 后续 append 的节点）。

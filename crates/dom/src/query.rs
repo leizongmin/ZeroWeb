@@ -632,9 +632,10 @@ impl SimpleSelector {
             // `:hover`——运行时指针悬停状态，静态解析的 DOM 不可知 → 永不匹配
             //（headless 无悬停信号源；:active 的按压通道不覆盖 hover）。
             PseudoClass::Hover => false,
-            // `:defined`——纯元素 tag 名求值（静态近似，无需 Document）：合法 custom element 名
-            // → parse 时视为未升级 → 不匹配；其余 tag（原生/含大写/无连字符）→ 已定义 → 匹配。
-            PseudoClass::Defined => !is_valid_custom_element_name(elem.local_name()),
+            // `:defined`——HTML §3.1.3 custom element state 求值（k210 单点
+            // [`is_defined_element_state`]：非 HTML ns 恒 defined；带 is 值 →
+            // customized built-in 候选按 registry 表；其余按合法 CE 名静态近似）。
+            PseudoClass::Defined => is_defined_element_state(elem),
             // `:scope`/`:lang()`/`:dir()`/`:target`/`:valid`/`:invalid`/`:in-range`/`:out-of-range`
             // 需 Document 祖先链/根/URL/约束属性上下文，延后返 true，由 Document::element_matches_selector
             // 复评（镜像 :disabled 两阶段模式）。
@@ -1375,6 +1376,89 @@ fn is_hyperlink(elem: &ElementData) -> bool {
 /// [`PseudoClass::Open`] 注记）。
 pub fn is_open_state_element(elem: &ElementData) -> bool {
     matches!(elem.local_name(), "dialog" | "details") && elem.has_attribute("open")
+}
+
+/// `:defined` 的 registry 感知求值表（刀k210，wptfyi-dom）：autonomous 已定义名 +
+/// customized built-in `(is 值, localName)` 对。由 engine iframe-doc gCS 通道按
+/// 文档关联 registry 注入（`with_defined_tables` 守卫）；主文档静态通道不注入，
+/// 空表 = 既有静态近似。
+#[derive(Debug, Default, Clone)]
+pub struct DefinedTables {
+    /// autonomous custom element 定义名（小写）。
+    pub auto: Vec<String>,
+    /// customized built-in 定义对 `(is 值, extends localName)`（小写）。
+    pub custom: Vec<(String, String)>,
+}
+
+thread_local! {
+    /// 查询线程级 `:defined` registry 表（镜像 [`crate::document::Document` active]
+    /// 注入同型：per-document 状态逐查询注入，runner 多 job 并发下 thread_local
+    /// 即正确归属）。守卫 Drop 复位——宿主回调 `__zw_iframe_computed_style` 在
+    /// compute 边界成对。
+    static DEFINED_TABLES: std::cell::RefCell<Option<DefinedTables>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// 查询期注入 `:defined` registry 表，返回 RAII 守卫（Drop 复位为空）。
+pub fn with_defined_tables(tables: DefinedTables) -> DefinedTablesGuard {
+    DEFINED_TABLES.with(|slot| *slot.borrow_mut() = Some(tables));
+    DefinedTablesGuard
+}
+
+/// [`with_defined_tables`] 的 RAII 守卫。
+pub struct DefinedTablesGuard;
+
+impl Drop for DefinedTablesGuard {
+    fn drop(&mut self) {
+        DEFINED_TABLES.with(|slot| *slot.borrow_mut() = None);
+    }
+}
+
+/// `:defined` 状态求值单点（HTML §3.1.3 custom element state + CSS Selectors §10）：
+/// 非 HTML 命名空间元素（SVG/MathML 等）不可被 custom 化 → 恒 defined；
+/// HTML 命名空间带 `is` 值 → customized built-in 候选，definition 命中（registry 表
+/// `(is, localName)` 对）才 defined；autonomous 定义名命中 → defined；否则按
+/// [`is_valid_custom_element_name`] 静态近似（合法 CE 名 → 未升级 → 不定义）。
+///
+/// spec 顺序：custom element state 由「look up a custom element definition」驱动，
+/// is 值候选仅对 HTML 命名空间存在（concept-create-element 的 is 值登记门）。
+/// 无 registry 表（静态通道）时 is 值元素近似为未升级（definition 不可知）。
+///
+/// https://html.spec.whatwg.org/multipage/semantics-other.html#selector-defined
+/// https://dom.spec.whatwg.org/#concept-create-element
+pub fn is_defined_element_state(elem: &ElementData) -> bool {
+    const HTML_NS: &str = "http://www.w3.org/1999/xhtml";
+    // k210：iframe gCS 瞬时重放窗的 ns 印记还原——R291 M-world 序列化只反射
+    // tag/attr 不携带命名空间，SVG/MathML 元素重放后落回 HTML ns；JS 侧以瞬时
+    // `data-zw210ns` 属性印记原 ns，仅在 [`DEFINED_TABLES`] 守卫活跃（宿主
+    // `__zw_iframe_computed_style` 重放窗）时读取。守卫缺席（活文档）不读页面
+    // 可控属性——活元素命名空间由 namespace() 直接判，不受印记影响。
+    // FIXME(iframe-gCS): 序列化层原生携带 ns 后移除本印记通道。
+    if let Some(ns) = elem.get_attribute("data-zw210ns") {
+        let marked_foreign = DEFINED_TABLES.with(|slot| slot.borrow().is_some() && ns != HTML_NS && !ns.is_empty());
+        if marked_foreign {
+            return true;
+        }
+    }
+    if elem.namespace() != HTML_NS {
+        return true;
+    }
+    let local = elem.local_name();
+    if let Some(is_val) = elem.get_attribute("is") {
+        return DEFINED_TABLES.with(|slot| {
+            slot.borrow()
+                .as_ref()
+                .is_some_and(|t| t.custom.iter().any(|(name, ln)| name == &is_val && ln == local))
+        });
+    }
+    if DEFINED_TABLES.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .is_some_and(|t| t.auto.iter().any(|n| n == local))
+    }) {
+        return true;
+    }
+    !is_valid_custom_element_name(local)
 }
 
 /// 判定 tag 名是否为**合法 custom element 名**（HTML spec PotentialCustomElementName，

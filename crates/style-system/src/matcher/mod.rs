@@ -521,11 +521,17 @@ fn matches_pseudo_class(doc: &Document, element: NodeId, pc: &PseudoClassSelecto
             "in-range" => doc.is_in_range_element(element),
             "out-of-range" => doc.is_out_of_range_element(element),
             // `:defined`——HTML §3.1.3：内置元素或已升级 custom element 匹配；未升级（合法 CE 名）不匹配。
-            // R3299 DOM/CSS 同源：复用 dom `is_valid_custom_element_name` 静态近似（合法 CE 名 → 未升级 → 不匹配）。
-            "defined" => match element_tag_name(doc, element) {
-                Some(tag) => !zero_dom::is_valid_custom_element_name(&tag),
-                None => false,
-            },
+            // R3299 DOM/CSS 同源；k210 升级为 registry 感知单点 `is_defined_element_state`
+            // （非 HTML ns 恒 defined；is 值候选按注入的 registry 表；其余静态近似）——
+            // iframe-doc gCS 通道（`__zw_iframe_computed_style`）逐查询注入文档 registry
+            // 表，主文档静态级联空表 = 既有近似。
+            "defined" => doc
+                .get(element)
+                .and_then(|n| match &n.kind {
+                    zero_dom::NodeKind::Element(e) => Some(zero_dom::is_defined_element_state(e)),
+                    _ => None,
+                })
+                .unwrap_or_default(),
             // `:has-slotted`（csswg-drafts #10586 tentative；css-shadow-1 §3.2.5）：
             // slot 元素有非空展平 slottables 即匹配（嵌套 slot 链递归＋fallback）。
             // k138 委派 Document 权威方法（与 DOM 选择器 HasSlotted 臂同源单源

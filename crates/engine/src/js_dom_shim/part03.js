@@ -13591,6 +13591,69 @@
   _zwDefProtoMethod(globalThis.Element.prototype, 'cloneNode', function (deep) {
     return _zwDeepCloneEl(this, !!deep);
   });
+  // 刀k210（wptfyi-dom）：M-world `:defined` 文档域求值器——per-document registry
+  // 视角（spec 「look up a custom element definition」按文档关联 registry；主文档
+  // 静态 funnel（`__zw_parse_html_query`）无 registry 通道，iframe 子文档/
+  // createHTMLDocument 文档（`_zwDocDefinedRealm` 印）经本求值器短路）。求值序 =
+  // zero-dom 单点 `is_defined_element_state` 镜像：非 HTML ns（SVG/MathML 等）恒
+  // defined；is 值（印记槽 `_zwCeIsVal` → 内容属性回退）→ customized
+  // `(is, localName)` 对命中 registry 表才 defined；autonomous 名命中 → defined；
+  // 保留名/非 PCEN 名 → defined；其余（合法 CE 名未定义）→ 不 defined。registry
+  // 源：元素绑定 registry（`_zwCeResolveElementRegistry`，scoped 实例同厂带
+  // `_zwCeDefTables`）→ 文档默认 realm registry（`_zwCERegistry`）→ 空表（noBC
+  // 文档自有空 registry 语义）。
+  // https://html.spec.whatwg.org/multipage/semantics-other.html#selector-defined
+  function _zwDocDefinedState(el) {
+    var _k210Ns = null;
+    try { _k210Ns = el.namespaceURI != null ? String(el.namespaceURI) : null; } catch (_eK210Ns) { _k210Ns = null; }
+    var _k210HtmlNs = 'http://www.w3.org/1999/xhtml';
+    if (_k210Ns != null && _k210Ns !== '' && _k210Ns !== _k210HtmlNs) return true;
+    var _k210Local = '';
+    try { _k210Local = String(el.localName || '').toLowerCase(); } catch (_eK210Ln) { _k210Local = ''; }
+    var _k210Is = null;
+    try {
+      _k210Is = el._zwCeIsVal != null ? String(el._zwCeIsVal)
+        : (typeof el.getAttribute === 'function' ? el.getAttribute('is') : null);
+    } catch (_eK210Is) { _k210Is = null; }
+    var _k210Tables = null;
+    try {
+      var _k210Res = (typeof _zwCeResolveElementRegistry === 'function') ? _zwCeResolveElementRegistry(el) : null;
+      if (_k210Res && typeof _k210Res._zwCeDefTables === 'function') _k210Tables = _k210Res._zwCeDefTables();
+    } catch (_eK210Res) { _k210Tables = null; }
+    if (!_k210Tables) {
+      try {
+        var _k210Doc = el.ownerDocument;
+        var _k210Reg = _k210Doc && _k210Doc._zwCERegistry;
+        if (_k210Reg && typeof _k210Reg._zwCeDefTables === 'function') _k210Tables = _k210Reg._zwCeDefTables();
+      } catch (_eK210Doc) { _k210Tables = null; }
+    }
+    if (_k210Is != null && (_k210Ns === null || _k210Ns === _k210HtmlNs)) {
+      // HTML ns（或 ns 字段缺省 null——parser/工厂元素 HTML 缺省语义）带 is 值 →
+      // customized 候选：表命中才 defined。空串 ns（EmptyNs 域）无 is 值通道
+      //（spec concept-create-element：is 值仅 HTML 命名空间登记），落下方静态近似。
+      if (_k210Tables) {
+        for (var _k210Ci = 0; _k210Ci < _k210Tables.custom.length; _k210Ci++) {
+          var _k210Pair = _k210Tables.custom[_k210Ci];
+          if (_k210Pair[0] === _k210Is && _k210Pair[1] === _k210Local) return true;
+        }
+      }
+      return false;
+    }
+    if (_k210Tables) {
+      for (var _k210Ai = 0; _k210Ai < _k210Tables.auto.length; _k210Ai++) {
+        if (_k210Tables.auto[_k210Ai] === _k210Local) return true;
+      }
+    }
+    return !(typeof _ce_validName === 'function' ? _ce_validName(_k210Local) : _k210Local.indexOf('-') >= 0);
+  }
+  // 刀k210：裸形 `:defined`/`:not(:defined)` 归一（大小写不敏感 + 首尾空白容忍；
+  // 复合/嵌套形返 null 维持 funnel 静态解析）。
+  function _zwDocDefinedBareForm(selStr) {
+    var _k210S = String(selStr).replace(/^\s+|\s+$/g, '').toLowerCase();
+    if (_k210S === ':defined') return 'defined';
+    if (_k210S === ':not(:defined)') return 'not-defined';
+    return null;
+  }
   // R156（js-dom M4）：Element.prototype 的查询面（spec `dom-element-matches` /
   // `dom-parentnode-queryselector`——WPT assert_idl_attribute 要求方法在原型链上，
   // own property 形态直接断言失败）。对 plain 元素对象（_zwMEl / deepClone 产物——
@@ -13616,6 +13679,20 @@
     // https://html.spec.whatwg.org/multipage/popover.html#the-popover-open-pseudo-class
     if (String(sel) === ':popover-closed') {
       try { return this.getAttribute('popover') !== null; } catch (_e180mc) { return false; }
+    }
+    // 刀k210（wptfyi-dom）：`:defined` 文档域短路臂——per-document registry 印
+    // 文档（iframe 子文档 `_zwMakeIframeDoc` / createHTMLDocument `_makeDetached
+    // Document` 工厂盖章 `_zwDocDefinedRealm`）的裸形 `:defined`/`:not(:defined)`
+    // 经 `_zwDocDefinedState` 求值（registry 感知：autonomous/customized 对/
+    // ns 豁免/is 值），不再走静态 funnel（host 侧无文档 registry 通道，parser
+    // `<abbr is>`/createElement {is} 印记的未升级态与 define 升级态在静态近似
+    // 下失真）。主文档（无印）维持既有 funnel 零变化；复合形（`div:defined`、
+    // `:not(:defined):hover` 等）仍走 funnel。
+    // https://html.spec.whatwg.org/multipage/semantics-other.html#selector-defined
+    if (this.ownerDocument && this.ownerDocument._zwDocDefinedRealm === true) {
+      var _k210Form = _zwDocDefinedBareForm(sel);
+      if (_k210Form === 'defined') return _zwDocDefinedState(this);
+      if (_k210Form === 'not-defined') return !_zwDocDefinedState(this);
     }
     if (typeof __zw_selector_valid === 'function' && __zw_selector_valid(String(sel)) !== '1') {
       throw new (globalThis.DOMException || Error)(
@@ -14971,7 +15048,7 @@
   //（bodyHtml/_tree 视图 + docEl extras——part05 工厂），主走查快照不可达）。
   // resolve 门：null 钉扎（parse 印章/E4 物化嗅探）与他 registry 关联元素不升级
   //（_res === reg 才升）——attribute 页升级抑制语义与 k117f createElement 门同形。
-  function _zwCeRealmDefineUpgradeWalk(root, nameLc, ctor, reg, depth) {
+  function _zwCeRealmDefineUpgradeWalk(root, nameLc, ctor, reg, depth, extendsLc) {
     if (!root || depth > 64) return;
     var kids = null;
     try { kids = root.childNodes; } catch (_eCeWk) { kids = null; }
@@ -14981,7 +15058,20 @@
       if (!k || k.nodeType !== 1) continue;
       var ln = '';
       try { ln = String(k.localName || '').toLowerCase(); } catch (_eCeWl) { ln = ''; }
-      if (ln === nameLc) {
+      // 刀k210：customized built-in 候选命中臂——extends 定义（extendsLc 在场）按
+      // 「localName == extends 且 is 值 == 定义名」命中（spec look-up 步 2 的
+      // is 值通道；此前只匹配 autonomous 名使 parser `<abbr is>`/createElement
+      // {is} 印记元素 define 后不升级，pseudo-class-defined-customized-builtins
+      // Upgraded 行匹配态缺升级凭据）。is 值源 = 印记槽（`_zwCeIsVal`，k210
+      // createElement(NS) {is} 消费）→ is 内容属性回退（parser 形）。
+      // https://html.spec.whatwg.org/multipage/custom-elements.html#look-up-a-custom-element-definition
+      var _k210IsHit = false;
+      if (extendsLc && ln === extendsLc) {
+        var _k210Is = null;
+        try { _k210Is = k._zwCeIsVal != null ? String(k._zwCeIsVal) : (typeof k.getAttribute === 'function' ? k.getAttribute('is') : null); } catch (_eK210Iv) { _k210Is = null; }
+        if (_k210Is != null && String(_k210Is) === nameLc) _k210IsHit = true;
+      }
+      if (ln === nameLc || _k210IsHit) {
         var _pinned = false;
         try { _pinned = _zwCeElPinnedNull(k) === true; } catch (_eCeWp) { _pinned = false; }
         var _res = null;
@@ -14990,7 +15080,7 @@
           try { _ceRunCtor(ctor, k); } catch (_eCeWu) {}
         }
       }
-      _zwCeRealmDefineUpgradeWalk(k, nameLc, ctor, reg, depth + 1);
+      _zwCeRealmDefineUpgradeWalk(k, nameLc, ctor, reg, depth + 1, extendsLc);
     }
   }
   function _zwMakeCERegistry(opts) {
@@ -15030,15 +15120,18 @@
         if (opts && opts.doc && typeof _ceRunCtor === 'function') {
           try {
             var _k122nm = String(name).toLowerCase();
-            if (opts.doc.body) _zwCeRealmDefineUpgradeWalk(opts.doc.body, _k122nm, ctor, childInstance, 0);
-            if (opts.doc.head) _zwCeRealmDefineUpgradeWalk(opts.doc.head, _k122nm, ctor, childInstance, 0);
-            _zwCeRealmDefineUpgradeWalk(opts.doc, _k122nm, ctor, childInstance, 0);
+            // 刀k210：extends 定义（customized built-in）传 extends localName——
+            // 走查按 is 值通道命中升级候选（walk 内 k210 臂）。
+            var _k210Ext = (options && options.extends != null) ? String(options.extends).toLowerCase() : null;
+            if (opts.doc.body) _zwCeRealmDefineUpgradeWalk(opts.doc.body, _k122nm, ctor, childInstance, 0, _k210Ext);
+            if (opts.doc.head) _zwCeRealmDefineUpgradeWalk(opts.doc.head, _k122nm, ctor, childInstance, 0, _k210Ext);
+            _zwCeRealmDefineUpgradeWalk(opts.doc, _k122nm, ctor, childInstance, 0, _k210Ext);
             // k200：documentElement 根——R177 合成 docEl（空 iframe 文档）不入
             // doc.childNodes（R220 双树纪律），doc 根走查 miss 其子树（upgrading.html
             // IFRAME C 面：连接后 define 不升级）。合成 docEl 子元素 resolve 沿
             // parentNode→docEl→ownerDocument 命中 realm 槽（_zwCeResolveElementRegistry
             // 尾臂）——根补上即门过。真实 docEl 重复走查由 P13 章门早退零重放。
-            if (opts.doc.documentElement) _zwCeRealmDefineUpgradeWalk(opts.doc.documentElement, _k122nm, ctor, childInstance, 0);
+            if (opts.doc.documentElement) _zwCeRealmDefineUpgradeWalk(opts.doc.documentElement, _k122nm, ctor, childInstance, 0, _k210Ext);
           } catch (_eCe122dw) {}
         }
         return _r122def;
@@ -15065,6 +15158,28 @@
       },
       // 同主 registry：Chromium 相容面（语义与依据见 part03 主 registry 注）。
       polyfillWrapFlushCallback: function (_callback) {},
+      // 刀k210（wptfyi-dom）：`:defined` registry 表快照——autonomous 已定义名 +
+      // customized built-in `(is 值, extends localName)` 对（entry 字段见 _ceDefine
+      // 落表：localName=extends、isCustomizedBuiltIn）。消费面：M-world `:defined`
+      // 求值器（`_zwDocDefinedState`，本文件 matches 短路臂）与 iframe-doc gCS
+      // 通道（part05 `win.getComputedStyle` 重写臂）按文档关联 registry 注入
+      // host `__zw_iframe_computed_style` / 本地求值，spec
+      // 「look up a custom element definition」的 registry 视角单点化。
+      // https://html.spec.whatwg.org/multipage/custom-elements.html#look-up-a-custom-element-definition
+      _zwCeDefTables: function () {
+        var _k210Auto = [];
+        var _k210Custom = [];
+        for (var _k210N in child_registry) {
+          var _k210E = child_registry[_k210N];
+          if (!_k210E) continue;
+          if (_k210E.isCustomizedBuiltIn && _k210E.localName) {
+            _k210Custom.push([String(_k210N), String(_k210E.localName).toLowerCase()]);
+          } else {
+            _k210Auto.push(String(_k210N));
+          }
+        }
+        return { auto: _k210Auto, custom: _k210Custom };
+      },
     };
     // s9-registries 刀①：initialize（scoped registry 可 initialize Element/ShadowRoot/
     // Document 三形态；条目表登记使 createElement option/升级路由解析到本实例状态——
@@ -34237,6 +34352,16 @@
         // 子树传播点），使 ownerDocument 读回新 doc。与 `_zwOwnerTree`（查询树溯源）
         // 解耦：本槽只服务 createElement 直产物 + innerHTML 解析子的 adoption 传播。
         try { e._zwCreatorDoc = doc; } catch (_e181c) {}
+        // 刀k210（wptfyi-dom）：{is} option 消费——customized built-in 候选印记
+        //（spec concept-create-element：HTML 文档 + HTML 命名空间 + options["is"]
+        // 在场 → is 值登记为内部状态，**非内容属性**（真平台 getAttribute('is')
+        // 恒 null）。印记槽 `_zwCeIsVal` 供 `:defined` 求值器（k210 短路臂）与
+        // define 升级走查 is 值通道读取。HTML 文档门 = `_isHtmlDoc`（contentType
+        // 判，R130 同源）；WebIDL 字典 undefined → 成员缺席（不印）。
+        // https://dom.spec.whatwg.org/#concept-create-element
+        if (_isHtmlDoc && options && typeof options === 'object' && 'is' in options && options.is != null) {
+          try { e._zwCeIsVal = String(options.is); } catch (_eK210IsD) {}
+        }
         // 刀89-B：_zwMEl 产物已接线 Element.prototype，readonly IDL stamping 走
         // defineProperty own 直落（赋值形被升级形 accessor set:undefined 静默丢——
         // detached doc createElement 产品 foreignPara1/2.prefix 断言面）。
@@ -36902,7 +37027,10 @@ return e;
       },
       // js-dom M4 R81：detached doc 的 createElementNS（WPT createElementNS_tests 经
       // document.implementation.createDocument 后的 NS 创建；XML 语义——不大写、带校验）。
-      createElementNS: function (ns, q) {
+      // 刀k210：第三参 options（{is}/{customElementRegistry} 候选形）——is 值仅
+      // HTML 命名空间登记（spec concept-create-element；印记槽同
+      // `_zwDocCreateElementFor` k210 臂）。
+      createElementNS: function (ns, q, options) {
         var _nsStr = (ns == null) ? '' : String(ns);
         var _qn = String(q);
         var _XML_NS = 'http://www.w3.org/XML/1998/namespace';
@@ -36982,6 +37110,14 @@ return e;
         Object.defineProperty(e2, 'nodeName', { value: _qn, writable: true, enumerable: true, configurable: true });
         Object.defineProperty(e2, 'localName', { value: _loc, writable: true, enumerable: true, configurable: true });
         e2.nodeValue = null;
+        // 刀k210（wptfyi-dom）：{is} option 消费——is 值仅 HTML 命名空间登记
+        //（spec concept-create-element；印记槽 `_zwCeIsVal` 同 `_zwDocCreateElementFor`
+        // k210 臂；非内容属性——真平台 getAttribute('is') 恒 null）。WebIDL 字典
+        // undefined → 成员缺席（不印）。
+        // https://dom.spec.whatwg.org/#concept-create-element
+        if (_nsStr === 'http://www.w3.org/1999/xhtml' && options && typeof options === 'object' && 'is' in options && options.is != null) {
+          try { e2._zwCeIsVal = String(options.is); } catch (_eK210IsNs) {}
+        }
         // s9-registries 刀①：createElementNS 第三参 options 关联 slot（getter 断言面；
         // HTML ns + scoped 定义名的升级走查留刀②——XML/非 HTML ns 元素按 spec 不升级）。
         if (arguments.length >= 3 && arguments[2] && typeof arguments[2] === 'object' && 'customElementRegistry' in arguments[2]) {
