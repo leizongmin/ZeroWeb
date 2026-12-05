@@ -762,6 +762,30 @@ fn test_property_supported_animation_and_transition() {
     assert!(!is_property_supported("animation-play-state", "running, bogus"));
 }
 
+// k302b：EOF 截断函数块隐式闭合（CSS Syntax §5.3.9 consume-function）——
+// 逗号列表预分割放行缺右括号形，由 item parser 文法层补全
+//（parse_time_calc 已接 balance_eof_parens）。calc-infinity-nan-computed
+// `animation-duration: calc(max(infinity * 1s, 10s)` supports 语料驱动。
+#[test]
+fn test_property_supported_eof_truncated_function_list() {
+    // 直靶：time 通道（parse_time_calc balance 补全）放行。
+    assert!(is_property_supported(
+        "animation-duration",
+        "calc(max(infinity * 1s, 10s)"
+    ));
+    // transition-delay 走 time_list→parse_time→parse_time_calc——同文法语义。
+    assert!(is_property_supported("transition-delay", "calc(max(1s, 2s)"));
+    // 严格 item parser 不接补全：EOF 形照拒（行为收敛实证）。
+    assert!(!is_property_supported(
+        "animation-timing-function",
+        "cubic-bezier(0, 0, 1, 1"
+    ));
+    // 多余右括号非 EOF 截断：循环内 `')' if depth == 0` 拦截保持。
+    assert!(!is_property_supported("animation-duration", "calc(1s))"));
+    // 未闭合引号仍拒（quote 门不变）。
+    assert!(!is_property_supported("animation-name", "\"fade, in"));
+}
+
 #[test]
 fn test_property_supported_shadow_properties() {
     assert!(is_property_supported("text-shadow", "1px 2px 3px red"));

@@ -670,7 +670,13 @@ fn split_top_level_commas(value: &str) -> Option<Vec<&str>> {
             _ => {}
         }
     }
-    if quote.is_some() || depth != 0 {
+    // CSS Syntax §5.3.9 consume-function：EOF 截断函数块隐式闭合（parse
+    // error 但块合法）——缺右括号（depth>0）放行给 item parser，由其文法
+    // 层补全（parse_time_calc 已接 balance_eof_parens；animation-duration
+    // `calc(max(infinity * 1s, 10s)` supports 语料驱动）。未接补全的
+    // parser 对该形照拒（行为不变）。未闭合引号仍拒；多余右括号已在
+    // 循环内 `')' if depth == 0` 分支拦截。
+    if quote.is_some() {
         return None;
     }
     let item = value[start..].trim();
