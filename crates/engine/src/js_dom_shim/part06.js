@@ -14010,6 +14010,12 @@
       // document 全域树序首个近似 top-most candidate）。processed 旗标防 load 重
       // 派发双 focus（spec 同名 flag 语义）。focusin 事件面（R3247 focus 路径）——
       // dialog-autofocus 家族 waitUntilLoadedAndAutofocused 断言面。
+      // 刀182（wptfyi-html，2026-12-05）spec 步 4/10 两门补齐（runner load 派发在
+      // setTimeout(0) 中途泵——flush 微任务落测试中段，无门则抢焦点，popover-focus
+      // 26F 根因）：①步 4 flush 门——focused area 非 document（已有元素聚焦）→ 候选
+      // 放弃不聚焦（body/documentElement 回落视口态才跑 focusing steps；候选已聚焦
+      // 的补发分支不受影响）；②步 10 候选门——非 showing popover 及其后代非渲染
+      //（UA display:none）→ 非 focusable area，候选跳过续查次位。
       try {
         if (!globalThis._zwAutofocusProcessedR4600c &&
             typeof _zwDialogFocusableAreaR4600 === 'function' &&
@@ -14019,7 +14025,17 @@
           var _r4600cPick = null;
           for (var _r4600ci = 0; _r4600ci < _r4600cCands.length; _r4600ci++) {
             var _r4600cc = _r4600cCands[_r4600ci];
-            if (_r4600cc && _r4600cc.nodeType === 1 && _zwDialogFocusableAreaR4600(_r4600cc)) {
+            if (!_r4600cc || _r4600cc.nodeType !== 1) continue;
+            var _r4600cRendered = true;
+            try {
+              var _r4600cAnc = _r4600cc, _r4600cAg = 0;
+              while (_r4600cAnc && _r4600cAnc.nodeType === 1 && _r4600cAg++ < 64) {
+                if (_r4600cAnc.hasAttribute('popover') && !_r4600cAnc.matches(':popover-open')) { _r4600cRendered = false; break; }
+                _r4600cAnc = _r4600cAnc.parentNode;
+              }
+            } catch (_e4600cr) {}
+            if (!_r4600cRendered) continue; // 刀182：非 showing popover 子树非渲染 → 跳过
+            if (_zwDialogFocusableAreaR4600(_r4600cc)) {
               _r4600cPick = _r4600cc;
               break;
             }
@@ -14043,11 +14059,25 @@
                   _dispatchWithBubble(_r4600cK, _r4600cPick.__zwSelector, _r4600cPick.__zwHandle, _r4600cFI);
                   return;
                 }
+                // 刀182 spec 步 4 flush 门：回调执行时（_defer 微任务晚于 load 派发）
+                // focused area 非 document（已有元素聚焦，body/documentElement 回落视
+                // 口态）→ 候选放弃不聚焦。无门则 runner 中途泵 load 时 flush 在测试
+                // 进行中抢焦点（popover-focus 26F 根因）。
+                var _r4600cCur = document.activeElement;
+                if (_r4600cCur && _r4600cCur.nodeType === 1 &&
+                    _r4600cCur !== document.body && _r4600cCur !== document.documentElement) return;
               } catch (_e4600ce) {}
               try { _r4600cPick.focus(); } catch (_e4600cf) {}
             });
           } else if (_r4600cPick) {
-            try { _r4600cPick.focus(); } catch (_e4600cf) {}
+            try {
+              var _r4600cCur = document.activeElement;
+              if (_r4600cCur && _r4600cCur.nodeType === 1 &&
+                  _r4600cCur !== document.body && _r4600cCur !== document.documentElement) {
+                _r4600cPick = null; // 刀182 spec 步 4 flush 门（同步臂同语义）
+              }
+            } catch (_e4600cg) {}
+            if (_r4600cPick) try { _r4600cPick.focus(); } catch (_e4600cf) {}
           }
         }
       } catch (_e4600c) {}
