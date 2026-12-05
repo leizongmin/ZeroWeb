@@ -42,11 +42,13 @@ fn test_parse_transform_function_empty_args() {
     assert!(result.is_none());
 }
 
-// 测试 transform 未闭合的括号
+// 测试 transform 未闭合的括号：EOF 截断隐式闭合受理（CSS Syntax §5.3.9
+// consume-function，k302 翻案——实参完整即合法）。
+// https://www.w3.org/TR/css-syntax-3/#consume-function
 #[test]
 fn test_parse_transform_unclosed_paren() {
     let result = parse_transform("translate(10px, 20px");
-    assert!(result.is_none());
+    assert!(result.is_some());
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -193,9 +195,11 @@ fn test_parse_transform_edge_cases() {
 
 #[test]
 fn test_parse_transform_mismatched_parens() {
-    // Missing closing paren → extract_parens_content returns None
+    // Missing closing paren → EOF 隐式闭合（CSS Syntax §5.3.9 consume-function，
+    // k302 容错受理——实参余串隐式配对）。
+    // https://www.w3.org/TR/css-syntax-3/#consume-function
     let result = parse_transform("translate(10px, 20px");
-    assert!(result.is_none());
+    assert!(result.is_some());
 }
 
 #[test]

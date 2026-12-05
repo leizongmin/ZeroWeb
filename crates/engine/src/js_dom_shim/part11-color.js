@@ -424,6 +424,10 @@
         var t = ts[i];
         if (t.t === 'q') out += _zwCNum(t.v) + t.u;
         else if (t.t === 'atom') out += t.v;
+        // 标识符 token 渲染标识符值（k302：嵌套聚合原子重组 `min(0,10)` 旧
+        // 落类型名 'id' 毒化文本 → host fold parse 失败 declared ""——
+        // calc-infinity-nan-serialize-number opacity 三判例）。
+        else if (t.t === 'id') out += t.v;
         else out += t.t;
         if (i + 1 < ts.length) {
           var a = t, b = ts[i + 1];
@@ -434,7 +438,10 @@
             // 二元操作符两侧保空格；单目量不补。
             if (!(a.t === '+' || a.t === '-' || a.t === '*' || a.t === '/' || b.t === '+' || b.t === '-' || b.t === '*' || b.t === '/')) out += '';
           }
-          if ((a.t === '+' || a.t === '-' || a.t === '*' || a.t === '/' || b.t === '+' || b.t === '-' || b.t === '*' || b.t === '/' || b.t === '(')) out += ' ';
+          // 标识符后随 '(' 为函数调用形（CSS Syntax §3.3.4 function token：
+          // 名与 '(' 间不容空白）——`min (0,10)` 空白毒化 host 函数解析，
+          // 同判例的 spacing 半边。
+          if ((a.t === '+' || a.t === '-' || a.t === '*' || a.t === '/' || b.t === '+' || b.t === '-' || b.t === '*' || b.t === '/' || (b.t === '(' && a.t !== 'id'))) out += ' ';
         }
       }
       return out.replace(/\(\s+/g, '(').replace(/\s+\)/g, ')');

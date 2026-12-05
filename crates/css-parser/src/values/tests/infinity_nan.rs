@@ -58,6 +58,19 @@ fn test_parse_animation_duration_math_forms() {
     assert_eq!(parse_animation_duration("1s 2s"), None);
 }
 
+/// k302 F4：time 槽 EOF 截断隐式闭合（CSS Syntax §5.3.9 consume-function——
+/// parse error 但块消费合法）——time 槽入口 parse_time_calc（写面门/oracle/
+/// fold 三站共享）补全后受理；corpus animation-duration
+/// `calc(max(infinity * 1s, 10s)` 直靶形。既有未闭合混型拒面
+///（progress_function_tests 两钉）不受扰——补全后型别门仍拒混型。
+#[test]
+fn test_parse_time_calc_eof_truncation_implicit_close() {
+    assert!(parse_time_calc("calc(max(infinity * 1s, 10s)").is_some());
+    assert!(parse_time_calc("calc(infinity * 1s)").is_some());
+    // 非括号残缺面不受容错豁免：mid-token 非法 unit 仍拒。
+    assert!(parse_time_calc("calc(10sx)").is_none());
+}
+
 /// <number> 文法位数学形 ±∞ 放行（scale 槽 ≥1e6 断言面）；NaN 既有放行；
 /// <length>/<angle> 叶型别门零漂移；iteration-count 自门 `is_finite() && >= 0`
 /// 不受扰。

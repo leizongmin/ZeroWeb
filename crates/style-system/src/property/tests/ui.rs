@@ -1234,12 +1234,15 @@ fn test_transform_rejects_non_finite_numbers() {
 
 #[test]
 fn test_transform_rejects_unclosed_function() {
+    // CSS Syntax §5.3.9 consume-function：EOF 截断函数块隐式闭合（k302 翻案
+    // 旧「整拒」判）——写面受理 transform 更新。
+    // https://www.w3.org/TR/css-syntax-3/#consume-function
     let mut style = ComputedStyle::default();
     assert!(apply_property_value(&mut style, "transform", "translate(10px)"));
     let old = style.transform.clone();
 
-    assert!(!apply_property_value(&mut style, "transform", "scale(22"));
-    assert_eq!(style.transform, old);
+    assert!(apply_property_value(&mut style, "transform", "scale(22"));
+    assert_ne!(style.transform, old);
 }
 
 /// 验证 grid-auto-flow 仅使用 "dense" 关键字时，

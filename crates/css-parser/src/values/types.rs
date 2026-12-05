@@ -2300,9 +2300,32 @@ pub fn parse_calc(value: &str) -> Option<CalcExpr> {
 ///（`round(10s,6s)`、`calc(min(1s, 500ms))` 等形）。产出须经
 /// [`calc_expr_is_pure_time`] 类型门后才能求值消费——该门拒绝裸 Number 叶，
 /// `calc(10s + 1)` 等混型（spec invalid）不透。
+/// CSS Syntax §5.3.9 consume-function：EOF 截断函数块按容错文法隐式闭合的
+/// 共享前处理（parse error 但块消费）——尾部缺失右括号按字符级计数补全。
+/// 仅补不删：多余右括号仍 invalid；函数值文法无字符串 token，字符级括号
+/// 计数安全。数学槽两入口共用（[`parse_math_function`] 通用槽 /
+/// [`parse_time_calc`] time 槽）。
+/// https://www.w3.org/TR/css-syntax-3/#consume-function
+pub(crate) fn balance_eof_parens(value: &str) -> std::borrow::Cow<'_, str> {
+    let open = value.matches('(').count();
+    let close = value.matches(')').count();
+    if open > close {
+        let mut owned = String::with_capacity(value.len() + open - close);
+        owned.push_str(value);
+        owned.push_str(&")".repeat(open - close));
+        std::borrow::Cow::Owned(owned)
+    } else {
+        std::borrow::Cow::Borrowed(value)
+    }
+}
+
+/// time 槽数学形入口（`<time>` 文法位 allow_time；写面门/oracle/fold 三站
+/// 共享）。EOF 截断容错同通用槽（[`balance_eof_parens`]）——animation-duration
+/// `calc(max(infinity * 1s, 10s)` 语料驱动，一处补全全链生效。
 pub fn parse_time_calc(value: &str) -> Option<CalcExpr> {
+    let value = balance_eof_parens(value.trim());
     let mut parser = CalcParser {
-        input: value.trim(),
+        input: &value,
         pos: 0,
         depth: 0,
         allow_time: true,
@@ -2431,27 +2454,16 @@ pub fn parse_math_function(value: &str) -> Option<CalcExpr> {
     // CSS Syntax §5.3.9 consume-function：EOF 截断的函数块按容错文法隐式闭合
     //（parse error 但块消费）——`calc(10 - abs(10 - abs(-30))` 尾括号缺失形
     // 补全后依 §8.1 平衡求值（signs-abs-computed scale 槽语料原文驱动；Blink
-    // 同容错放行）。仅补不删：多余右括号仍 invalid；函数值文法无字符串 token，
-    // 字符级括号计数安全。
+    // 同容错放行）。共享前处理见 [`balance_eof_parens`]。
     // https://www.w3.org/TR/css-syntax-3/#consume-function
-    let paren_fixed;
-    let value = {
-        let open = value.matches('(').count();
-        let close = value.matches(')').count();
-        if open > close {
-            paren_fixed = format!("{}{}", value, ")".repeat(open - close));
-            paren_fixed.as_str()
-        } else {
-            value
-        }
-    };
+    let value = balance_eof_parens(value);
     // clamp() `none` 实参文本级重写（§comp-func）先行：内层先归约至稳定。
     // 重写产物可能为裸值形（`clamp(none, 30px, none)` ≡ `30px`，非函数形）
     // ——落 plain-expr 兜底臂（仅重写发生时可达，通用文法面不放宽）。
-    let rewritten = rewrite_none_clamps(value);
+    let rewritten = rewrite_none_clamps(&value);
     let value: &str = match &rewritten {
         Some(r) => r.as_str(),
-        None => value,
+        None => value.as_ref(),
     };
     let none_rewritten = rewritten.is_some();
     if math_function_inner(value, "calc-mix").is_some() {
@@ -2886,6 +2898,48 @@ pub fn eval_calc_with_font(
         }
         None => eval_calc_with_default_font(expr),
     }
+}
+
+/// %-typed 树（`calc(infinity * 100%)` 族）的百分数值消解——合成
+/// `parent_length=100` 求值出百分数值（Percentage(v) 叶 → v，基准消去
+/// 同 [`eval_number_ratio_pct_free`] 的比值归一 trick，面扩至
+/// LengthPercentage 型纯 % 维度树）。准入门：整树 LengthPercentage 型
+///（[`calc_expr_math_type`]）＋维度叶全 %（[`calc_expr_is_pct_dimension_only`]，
+/// 排 px 混叶——translate 混合形 parse 期无 reference box 不可绝对化，
+/// fail-closed）＋sign 内 % 否决（§percentage-value 整计算 invalid，
+/// [`calc_expr_has_pct_under_sign`]，mathfn_pins scale 槽
+/// `calc(sign(50%) * 180)` 钉面保拒）。消费方按属性语义取值：
+/// scale 槽 % ≡ number÷100（css-transforms-2 §5/§12.1）除 100 归一；
+/// translate 槽 % 保形（有限）/ ±∞ 落 px（∞%×任意有限 reference box
+/// ≡ ±∞px 数学恒真，无需盒真值）。
+/// https://drafts.csswg.org/css-transforms-2/#individual-transforms
+pub fn eval_pct_dimension_tree_value(
+    expr: &CalcExpr,
+    font_size_px: Option<f64>,
+    sibling: Option<(u64, u64)>,
+) -> Option<f64> {
+    if !matches!(calc_expr_math_type(expr), CalcMathType::LengthPercentage)
+        || !calc_expr_is_pct_dimension_or_erasure_only(expr)
+        || calc_expr_has_pct_under_sign(expr)
+    {
+        return None;
+    }
+    let f = font_size_px.unwrap_or(16.0);
+    let ctx = CalcContext {
+        font_size: Some(f),
+        root_font_size: Some(16.0),
+        x_height: Some(f * 0.5),
+        ch_width: Some(f * 0.5),
+        viewport_width: Some(800.0),
+        viewport_height: Some(600.0),
+        // 合成基准 100 仅作 % 数值归一（非真实父长）——同
+        // [`eval_number_ratio_pct_free`] 口径。
+        parent_length: Some(100.0),
+        sibling_ordinal: sibling.map(|(ordinal, _)| ordinal),
+        sibling_count: sibling.map(|(_, count)| count),
+        ..Default::default()
+    };
+    eval_calc_with_context(expr, &ctx)
 }
 
 /// 使用完整上下文计算 CSS calc() 表达式的像素值。
@@ -3459,6 +3513,37 @@ pub fn calc_expr_is_pct_dimension_only(expr: &CalcExpr) -> bool {
                 && calc_expr_is_pct_dimension_only(end)
         }
     }
+}
+
+/// transform 槽 %-typed 树准入探测（[`eval_pct_dimension_tree_value`] 专用，
+/// k302）：[`calc_expr_is_pct_dimension_only`] 的 sign/abs 擦除放宽半边——
+/// erasure 原子型别恒产 <number>（css-values-4 §10.10 sign/abs），实参内
+/// 维度叶只贡献符号不外泄维度（`calc(100% / sign(1em - 16px))` scale 槽
+/// corpus 形：em 叶在 sign 内，维度安全的 % 树）。非 % 维度叶在擦除原子外
+/// 仍否（混 px+% 和树不可消解）；% 在 sign 内由
+/// [`calc_expr_has_pct_under_sign`] 否决半边独立承担。
+/// https://drafts.csswg.org/css-values-4/#sign-functions
+pub fn calc_expr_is_pct_dimension_or_erasure_only(expr: &CalcExpr) -> bool {
+    fn walk(expr: &CalcExpr, in_erasure: bool) -> bool {
+        match expr {
+            CalcExpr::Number(_) | CalcExpr::TreeCounting(_) => true,
+            CalcExpr::Length(LengthValue::Percentage(_)) => true,
+            CalcExpr::Length(_) | CalcExpr::Time(_) | CalcExpr::Resolution(_) | CalcExpr::Anchor { .. } => in_erasure,
+            CalcExpr::UnaryOp(UnaryMathOp::Sign | UnaryMathOp::Abs, inner) => walk(inner, true),
+            CalcExpr::UnaryOp(_, inner) => walk(inner, in_erasure),
+            CalcExpr::BinaryOp(left, _, right) => walk(left, in_erasure) && walk(right, in_erasure),
+            CalcExpr::Min(args) | CalcExpr::Max(args) => args.iter().all(|a| walk(a, in_erasure)),
+            CalcExpr::Clamp { min, val, max } => {
+                walk(min, in_erasure) && walk(val, in_erasure) && walk(max, in_erasure)
+            }
+            CalcExpr::BinaryMathOp(_, left, right) => walk(left, in_erasure) && walk(right, in_erasure),
+            CalcExpr::Mix(items) => items.iter().all(|it| walk(&it.value, in_erasure)),
+            CalcExpr::Progress { value, start, end, .. } => {
+                walk(value, in_erasure) && walk(start, in_erasure) && walk(end, in_erasure)
+            }
+        }
+    }
+    walk(expr, false)
 }
 
 /// Sign 子树内 % 叶探测（同型 % 比值上下文无关消解的否决半边）：sign() 型别

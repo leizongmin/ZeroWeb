@@ -557,12 +557,19 @@ fn parse_transform_inner(value: &str, font_size_px: Option<f64>) -> Option<Trans
             pos += 1;
         }
         // https://drafts.csswg.org/css-transforms-1/#typedef-transform-list
-        // A transform function must be a complete function token; an unclosed `)` rejects
-        // the entire declaration instead of letting the final argument byte be truncated.
-        if depth != 0 {
-            return None;
-        }
-        let args_str = value[args_start..pos - 1].trim();
+        // https://www.w3.org/TR/css-syntax-3/#consume-function
+        // EOF 截断函数块按 CSS Syntax §5.3.9 consume-function 容错文法隐式
+        // 闭合（parse error 但块消费）——args 取余串至文档尾继续函数解析
+        //（k302：`rotate(calc(1deg / sign(1em - 16px))` 外层缺一右括号形，
+        // 内层 calc 平衡完整，parse_angle_or_math 求值与纯 ∞ 形同通道；
+        // calc-infinity-nan-computed rotate 语料两判例驱动，Blink 同容错）。
+        // 旧判「complete function token 否则整拒」翻案：仅未闭合尾函数收
+        // 余串，函数名后的文法校验（实参型别/配额）不放宽。
+        let args_str = if depth != 0 {
+            value[args_start..].trim()
+        } else {
+            value[args_start..pos - 1].trim()
+        };
 
         // 解析函数
         let func = parse_transform_function(name, args_str, font_size_px)?;
@@ -725,9 +732,16 @@ pub fn parse_individual_scale(
 ) -> Option<TransformFunction> {
     let value = value.trim();
     // 裸数学函数整体为单个 <number> 文法位（`scale: round(1.4, 1)` 等多参形）——
-    // 先于空白/逗号分词尝试（同 rotate 批注：分词会拆开函数实参表）。
-    if parse_math_function(value).is_some() {
-        let n = parse_finite_number_math(value, font_size_px, sibling)?;
+    // 先于空白/逗号分词尝试（同 rotate 批注：分词会拆开函数实参表）。%-typed
+    // math 树走 k302 % ≡ number÷100 通道（[`eval_pct_dimension_tree_value`]
+    // 基准消解后 /100 归一；sign 内 % 否决面保持——None 回落 number 通道再拒）；
+    // number 型树回落 [`parse_finite_number_math`] 既有通道（sibling/
+    // tree-counting 上下文零漂移，k301 槽位门）。
+    // https://drafts.csswg.org/css-transforms-2/#individual-transforms
+    if let Some(expr) = parse_math_function(value) {
+        let n = super::types::eval_pct_dimension_tree_value(&expr, font_size_px, sibling)
+            .map(|v| v / 100.0)
+            .or_else(|| parse_finite_number_math(value, font_size_px, sibling))?;
         return Some(TransformFunction::Scale(n, Some(n)));
     }
     let parts = split_transform_value_args(value)?;
@@ -989,6 +1003,18 @@ fn parse_scale_number_arg(value: &str, font_size_px: Option<f64>) -> Option<f64>
     if let Some(stripped) = value.trim().strip_suffix('%') {
         return parse_css_number(stripped).map(|n| n / 100.0);
     }
+    // %-typed math 形（`calc(infinity * 100%)` 族）：scale 槽 % ≡ number÷100
+    //（css-transforms-2 §5 scale 文法 `[<number>|<percentage>]{1,3}`＋「A
+    // <percentage> is equivalent to a <number>」——百分数值合成基准消解后
+    // /100 归一；±∞ 求值结果合法非 invalid（§10.10/§10.6，消费面 censor）。
+    // calc-infinity-nan-computed scale 语料 5 形驱动（此前 eval 无基准
+    // fail-closed 整值拒）。number 型 math 树仍走下方 number 通道不变。
+    // https://drafts.csswg.org/css-transforms-2/#individual-transforms
+    if let Some(expr) = parse_math_function(value) {
+        if let Some(v) = super::types::eval_pct_dimension_tree_value(&expr, font_size_px, None) {
+            return Some(v / 100.0);
+        }
+    }
     parse_transform_number(value, font_size_px)
 }
 
@@ -1075,6 +1101,14 @@ fn parse_angle_or_math(s: &str, font_size_px: Option<f64>, sibling: Option<(u64,
 #[used]
 #[allow(dead_code)]
 static K301_MATHSLOT_TYPE_FACE: [u8; 25] = *b"ZW-K301-MATHSLOT-TYPE-FA0";
+
+/// k302 bin 指纹（同上 DCE 防剥课）——transform 槽 %-typed math face：
+/// scale number 槽 %≡number/100（css-transforms-2 §5/§12.1）＋translate
+/// <length-percentage> 有限 % 保形/±∞ 落 px ＋ EOF 截断隐式闭合
+///（CSS Syntax §5.3.9）＋ eval_pct_dimension_tree_value 求值通道。
+#[used]
+#[allow(dead_code)]
+static K302_PCT_MATH_SLOT_FACE: [u8; 25] = *b"ZW-K302-PCT-MATH-SLOT-FA0";
 
 /// 聚合函数调用词元（名前非 ident 字符防 `xmin(` 误命中）。
 const AGG_CALL_TOKENS: [&str; 3] = ["min(", "max(", "clamp("];
@@ -1407,6 +1441,22 @@ fn parse_len_or_pct(s: &str, font_size_px: Option<f64>) -> Option<(f64, bool)> {
         let value = num.trim().parse::<f64>().ok()?;
         value.is_finite().then_some((value, true))
     } else {
+        // %-typed math 形（`calc(infinity * 100%)` 族）：translate 槽
+        // <length-percentage>（css-transforms-2 §5）——有限百分数值保 %
+        // 语义（resolved value 是 computed value，gcs 含 %——spec Note）；
+        // ±∞ 落 px（∞%×任意有限 reference box ≡ ±∞px 数学恒真，无需盒
+        // 真值；gcs format_num i64 饱和出有限读数）；NaN 拒（fail-closed，
+        // 语料无 NaN translate 行）。混 px+% 有限形不入门（parse 期无
+        // reference box 不可绝对化，维持既有拒收零漂移）。
+        // https://drafts.csswg.org/css-transforms-2/#individual-transforms
+        if let Some(expr) = parse_math_function(s) {
+            if let Some(v) = super::types::eval_pct_dimension_tree_value(&expr, font_size_px, None) {
+                if v.is_nan() {
+                    return None;
+                }
+                return Some(if v.is_finite() { (v, true) } else { (v, false) });
+            }
+        }
         Some((parse_translate_length_number(s, font_size_px)?, false))
     }
 }

@@ -41,11 +41,13 @@ fn test_parse_transform_missing_paren() {
     assert!(result.is_none());
 }
 
-// 测试 parse_transform 中没有右括号
+// 测试 parse_transform 中没有右括号：EOF 隐式闭合受理（CSS Syntax §5.3.9
+// consume-function，k302 翻案）。
+// https://www.w3.org/TR/css-syntax-3/#consume-function
 #[test]
 fn test_parse_transform_missing_closing_paren() {
     let result = parse_transform("translate(10px, 20px");
-    assert!(result.is_none());
+    assert!(result.is_some());
 }
 
 // 测试 parse_transform 中没有参数的函数

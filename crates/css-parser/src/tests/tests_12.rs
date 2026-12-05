@@ -220,8 +220,13 @@ fn test_transform_invalid() {
 }
 
 #[test]
-fn test_transform_rejects_unclosed_function() {
-    assert!(parse_transform("scale(22").is_none());
+fn test_transform_eof_truncation_tolerance() {
+    // CSS Syntax §5.3.9 consume-function：EOF 截断函数块按容错文法隐式闭合
+    //（parse error 但块消费合法）——k302 翻案旧「整拒」判（corpus rotate
+    // sign EOF 两形驱动）。
+    // https://www.w3.org/TR/css-syntax-3/#consume-function
+    assert!(parse_transform("scale(22").is_some());
+    // 非 EOF 面：mid-token 非法 unit（degx）不受容错豁免，仍拒。
     assert!(parse_transform("rotate(45degx").is_none());
 }
 
