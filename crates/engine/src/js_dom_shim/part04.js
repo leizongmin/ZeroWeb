@@ -2209,6 +2209,21 @@
             // R3260 第 2 版：innerText ≠ textContent。用渲染感知收集器（排除隐藏/脚本/样式/模板，
             // 替换元素取 value，<br>/block 换行）。收集器返回非 null 即有效；助手缺位时回落 textContent。
             if (prop === 'innerText' || prop === 'outerText') {
+              // k191（wptfyi-html）：非 HTML 名域门——innerText/outerText 定义于
+              // HTMLElement，SVG/MathML 等无此接口（getter.html 2F 钉面；M 世界
+              // accessor 同款门）。get 返 undefined，has/枚举面近似缺口不扩。
+              // https://html.spec.whatwg.org/multipage/dom.html#the-innertext-idl-attribute
+              var _itNsT = '';
+              try {
+                if (handle && typeof _nsHandles !== 'undefined' && _nsHandles[handle]) _itNsT = String(_nsHandles[handle].namespace || '');
+              } catch (_eItNs0) {}
+              if (!_itNsT && typeof _zwSelNs === 'function') {
+                try { _itNsT = String(_zwSelNs(sel, handle) || ''); } catch (_eItNs1) {}
+              }
+              if (!_itNsT && sel && typeof __zw_get_ns === 'function') {
+                try { _itNsT = String(__zw_get_ns(sel) || ''); } catch (_eItNs2) {}
+              }
+              if (_itNsT && _itNsT !== 'http://www.w3.org/1999/xhtml') return undefined;
               // 刀95：outerText getter 与 innerText getter 同为 get the text steps(this)
               //（spec：https://html.spec.whatwg.org/multipage/dom.html#dom-outertext —
               // 「The innerText and outerText getter steps are to return the result of
@@ -2217,6 +2232,14 @@
               // 解析根自身（handle 有双身份 sel 时尤其），隐藏根（display:none / visibility:hidden）判空。
               var _itProxyH = (typeof _makeProxy === 'function') ? _makeProxy(sel, handle) : null;
               var _itRootH = { nodeType: 1, childNodes: _tcKids };
+              // k191（wptfyi-html）：mock 根补 tagName/textContent——collect 入口根级
+              // 替换元素守卫（iframe/textarea/img 等根位内容忽略）按 tag 拦截，mock 无
+              // tag 时守卫失明（getter.html「contents ignored」根级 8F 钉面走本通道）；
+              // 补 tag 后 _zwGetInnerText 头部 display:'none' 臂（script UA none）对
+              // mock 生效，返 root.textContent——mock 须同步携带真文本（s10k19 ③
+              // script innerText 回读钉面）。
+              try { if (_itProxyH && _itProxyH.tagName) _itRootH.tagName = _itProxyH.tagName; } catch (_eItTgH) {}
+              try { var _itTcH = _itProxyH ? _itProxyH.textContent : null; if (typeof _itTcH === 'string') _itRootH.textContent = _itTcH; } catch (_eItTcH) {}
               if (sel) _itRootH.__zwSelector = sel;
               if (_itProxyH && _itProxyH.style) _itRootH.style = _itProxyH.style;
               var _itVal = globalThis._zwGetInnerText ? globalThis._zwGetInnerText(_itRootH) : null;
@@ -2250,6 +2273,17 @@
           // 文本。用 _childNodeList(sel, null) 取子（带 __zwSelector，getComputedStyle 可用），
           // 收集器返非 null 即有效；助手缺位回落 __zw_get_text。
           if ((prop === 'innerText' || prop === 'outerText') && globalThis._zwGetInnerText) {
+            // k191（wptfyi-html）：sel-only 臂同款非 HTML 名域门（SVG/MathML 无
+            // innerText/outerText 接口——返 undefined）。
+            // https://html.spec.whatwg.org/multipage/dom.html#the-innertext-idl-attribute
+            var _itNsS = '';
+            if (typeof _zwSelNs === 'function') {
+              try { _itNsS = String(_zwSelNs(sel, handle) || ''); } catch (_eItNs3) {}
+            }
+            if (!_itNsS && sel && typeof __zw_get_ns === 'function') {
+              try { _itNsS = String(__zw_get_ns(sel) || ''); } catch (_eItNs4) {}
+            }
+            if (_itNsS && _itNsS !== 'http://www.w3.org/1999/xhtml') return undefined;
             // B1（同 turn 写后读）：一元素的 textContent=/innerHTML= 写是「替换全部子为文本」——
             // latest-wins（__zw_get_text_lw，consult 变更列表）与纯快照（__zw_get_text）对**本元素**
             // sel 的差异即此写入。时代码 sel innerText === textContent 走 __zw_get_text_lw（latest-wins，
@@ -2283,6 +2317,10 @@
             // 隐藏根据此判空。
             var _itProxy = (typeof _makeProxy === 'function') ? _makeProxy(sel, null) : null;
             var _itRoot = { nodeType: 1, childNodes: _itKids };
+            // k191（wptfyi-html）：sel-only 臂 mock 根补 tagName/textContent（同
+            // handle 臂注——守卫依赖 tag 判定；display:none 根臂依赖真文本回读）。
+            try { if (_itProxy && _itProxy.tagName) _itRoot.tagName = _itProxy.tagName; } catch (_eItTgS) {}
+            try { var _itTcS = _itProxy ? _itProxy.textContent : null; if (typeof _itTcS === 'string') _itRoot.textContent = _itTcS; } catch (_eItTcS) {}
             if (sel) _itRoot.__zwSelector = sel;
             if (_itProxy && _itProxy.style) _itRoot.style = _itProxy.style;
             var _itSelVal = globalThis._zwGetInnerText(_itRoot);

@@ -1412,6 +1412,14 @@
         Object.defineProperty(_k21He, 'innerText', {
           configurable: true, enumerable: true,
           get: function () {
+            // k191（wptfyi-html）：innerText 定义于 HTMLElement——SVG/MathML 及一切
+            // 非 HTML 名域元素无此接口（getter.html「innerText not supported on
+            // SVG/MathML elements」2F）。M 世界 plain 元素统一原型链使 foreign 元素
+            // 命中本 accessor——ns 门拦截返 undefined（trap 世界两臂同口径）。
+            // https://html.spec.whatwg.org/multipage/dom.html#the-innertext-idl-attribute
+            var _itNsM = null;
+            try { _itNsM = this.namespaceURI; } catch (_eItNsM) { _itNsM = null; }
+            if (_itNsM && _itNsM !== 'http://www.w3.org/1999/xhtml') return undefined;
             if (typeof globalThis._zwGetInnerText === 'function') {
               try {
                 var _itM = globalThis._zwGetInnerText(this);
@@ -1459,6 +1467,12 @@
         Object.defineProperty(_k21HeO, 'outerText', {
           configurable: true, enumerable: true,
           get: function () {
+            // k191：outerText 同 innerText 的非 HTML 名域门（M 世界统一原型链命中
+            // foreign 元素——ns 门拦截返 undefined；setter 同款门见下方）。
+            // https://html.spec.whatwg.org/multipage/dom.html#dom-outertext
+            var _otNsM = null;
+            try { _otNsM = this.namespaceURI; } catch (_eOtNsM) { _otNsM = null; }
+            if (_otNsM && _otNsM !== 'http://www.w3.org/1999/xhtml') return undefined;
             if (typeof globalThis._zwGetInnerText === 'function') {
               try {
                 var _otMg = globalThis._zwGetInnerText(this);

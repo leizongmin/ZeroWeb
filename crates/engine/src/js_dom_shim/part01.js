@@ -119,9 +119,23 @@
     // text-transform 生效值变换（刀95）：uppercase/lowercase 直映射；capitalize 取
     // 空白后首字母大写（CSS §text-transform 的 word-start 按 css-text-3/UAX14 分词，
     // 此处空白边界近似——FIXME）；full-width 等其余值不变换。无声明值恒等返回。
-    function _ttApply(_s, _tt) {
-      if (_tt === 'uppercase') return _s.toUpperCase();
-      if (_tt === 'lowercase') return _s.toLowerCase();
+    // k191（wptfyi-html）：_lg＝lang 继承参数（collect walk 下传）——CSS
+    // text-transform 的 lang-dependent casing：Turkish/Azeri 特例（CLDR
+    // tailoring）uppercase 时 i→İ(U+0130)（其余字符通用映射，ı(U+0131) 经
+    // toUpperCase→I）；lowercase 时 I→ı（其余通用，İ→i）。getter.html
+    // 「text-transform handles Turkish casing」钉面（lang='tr'＋uppercase
+    // "i ı"→"İ I"；JS String.prototype.toUpperCase 无语言感知恒 I I）。
+    // https://drafts.csswg.org/css-text-3/#text-transform
+    function _ttApply(_s, _tt, _lg) {
+      var _trk = _lg === 'tr' || _lg === 'az';
+      if (_tt === 'uppercase') {
+        if (_trk) return _s.replace(/i/g, 'İ').toUpperCase();
+        return _s.toUpperCase();
+      }
+      if (_tt === 'lowercase') {
+        if (_trk) return _s.replace(/I/g, 'ı').toLowerCase();
+        return _s.toLowerCase();
+      }
       if (_tt === 'capitalize') return _s.replace(/(^|[ \t\n \r\f])([a-zà-ÿα-ωа-я])/g, function (_m, _a, _b) { return _a + _b.toUpperCase(); });
       return _s;
     }
@@ -158,6 +172,23 @@
           if (_aTt) { _zwRootTt = _aTt; break; }
         }
         try { _anc = _anc.parentNode; } catch (_eA2) { break; }
+      }
+    })();
+    // k191（wptfyi-html）：根自身＋根外祖先 lang ladder（lang 是 CSS 继承属性，
+    // 同 _zwRootTt ladder 模式——walker 根可由树外祖先声明）。
+    var _zwRootLang = '';
+    try { var _rlgO = root.getAttribute && root.getAttribute('lang'); if (_rlgO) _zwRootLang = String(_rlgO).toLowerCase(); } catch (_eLg0) {}
+    if (!_zwRootLang) (function () {
+      var _anc = null;
+      try { _anc = root.parentNode; } catch (_eLg) { _anc = null; }
+      var _guard = 0;
+      while (_anc && _guard++ < 64) {
+        if (_anc.nodeType === 1) {
+          var _aLg = '';
+          try { _aLg = _anc.getAttribute && _anc.getAttribute('lang'); } catch (_eLg2) { _aLg = ''; }
+          if (_aLg) { _zwRootLang = String(_aLg).toLowerCase(); break; }
+        }
+        try { _anc = _anc.parentNode; } catch (_eLg3) { break; }
       }
     })();
     // t-g2b R6：批量样式通道——子树全元素样式一次宿主往返（baidu
@@ -209,13 +240,27 @@
       }
       return fallback || 'visible';
     };
-    (function collect(node, ws, tt, vis, skipDispPrune) {
+    // k191（wptfyi-html）：根位 pgParent 初值（根容器是 flex/grid 时 inline 子
+    // blockify——根调用原硬编码 false 使 getter.html「Flex/Grid items blockified」
+    // 2F 根容器形态死入口；非根位由子循环 _cPg 传下）。**声明必须在 collect IIFE
+    // 外层**：IIFE 实参在包围作用域求值，函数体内 var 对实参不可达（首轮误置体内
+    // 致 ReferenceError _zwRootPg，收集器全量回落 textContent 拼串）。
+    var _rootStylePg = _styleOf(root);
+    var _zwRootPg = !!(_rootStylePg && (_rootStylePg.display === 'flex'
+      || _rootStylePg.display === 'grid' || _rootStylePg.display === 'inline-flex'
+      || _rootStylePg.display === 'inline-grid'));
+    // k191（wptfyi-html）walk 上下文扩展：pgParent＝父容器是 flex/grid 容器
+    //（CSSDISPLAY §blockification——容器 inline 子 display blockify 为块级，
+    // getter.html「Flex/Grid items blockified」2F）；lang＝CSS 继承语言
+    //（text-transform 的 lang-dependent casing——土/阿塞拜疆 i↔İ 特例，
+    // getter.html「text-transform handles Turkish casing」钉面）。
+    (function collect(node, ws, tt, vis, skipDispPrune, pgParent, lang) {
       if (!node) return;
       // 刀166：select 渲染项走查 helper（语义见 collect select 臂注）。option 项
       // 块界收集自身内容；optgroup 自身块界后同规则下钻；其余元素透明下钻；
       // select 上下文全部文本节点忽略。置 collect 体内——具名函数表达式绑定
       // 仅体内可见，外置 helper 不可达（ReferenceError）。
-      var _selWalk = function (el, ws, tt, vis) {
+      var _selWalk = function (el, ws, tt, vis, _lg) {
         // 刀178：childNodes 门从 Array.isArray 改存在性——R140 Proxy-over-{} 后
         // Array.isArray 恒 false（MOP 强制，真浏览器 NodeList 亦 false），raw 直装
         // 节点仍 raw array；both length/indexOf 面可用。
@@ -225,12 +270,18 @@
         for (var _i = 0; _i < _k.length; _i++) {
           var _e = _k[_i]; if (!_e || _e.nodeType !== 1) continue;
           var _tg = _e.tagName ? String(_e.tagName).toLowerCase() : '';
+          // k191：option/optgroup 子树 lang 继承（自身 attr 读数同 collect 入口）。
+          var _elg = _lg;
+          try {
+            var _ela = _e.getAttribute ? _e.getAttribute('lang') : null;
+            if (_ela) _elg = String(_ela).toLowerCase();
+          } catch (_eLgS) {}
           if (_tg === 'option') {
-            _flush('block'); collect(_e, ws, tt, vis, true); _flush('block');
+            _flush('block'); collect(_e, ws, tt, vis, true, false, _elg); _flush('block');
           } else if (_tg === 'optgroup') {
-            _flush('block'); _selWalk(_e, ws, tt, vis); _flush('block');
+            _flush('block'); _selWalk(_e, ws, tt, vis, _elg); _flush('block');
           } else {
-            _selWalk(_e, ws, tt, vis);
+            _selWalk(_e, ws, tt, vis, _elg);
           }
         }
       };
@@ -238,7 +289,7 @@
       if (t === 3 || t === 4) {
         var _txt = node.nodeValue != null ? node.nodeValue
           : (node.data != null ? node.data : (node.textContent != null ? node.textContent : ''));
-        _feed(_ttApply(String(_txt), tt), _mode(ws)); return;
+        _feed(_ttApply(String(_txt), tt, lang), _mode(ws)); return;
       }
       if (t === 9) t = 1; // Document 子列表按元素遍历
       if (t !== 1) return;
@@ -276,6 +327,107 @@
         var _oTt = _ttOwnStyle(node);
         if (_oTt) tt = _oTt;
       }
+      // k191（wptfyi-html）：lang 继承（CSS 继承属性——自身 lang attr 优先，否则
+      // 沿参数继承；text-transform 的土耳其 casing 消费，见 _ttApply 注）。
+      try {
+        var _oLg = node.getAttribute ? node.getAttribute('lang') : null;
+        if (_oLg) lang = String(_oLg).toLowerCase();
+      } catch (_eLgN) {}
+      // k191（wptfyi-html）根级替换元素守卫：子位 replaced 元素由子循环臂拦
+      //（刀166 iframe/audio/video/object/textarea/input 内容忽略臂＋刀96 img/canvas
+      // 原子臂），根调用不过子循环臂直下钻——light-DOM 子文本被误收（getter.html
+      // 「contents ignored」根级 8F：`<textarea>abc` 期望 ""）。select 根位同
+      // select 臂走 _selWalk（select 上下文文本节点忽略、option/optgroup 走查）。
+      // https://html.spec.whatwg.org/multipage/dom.html#the-innertext-idl-attribute
+      var _rtTag = node.tagName ? String(node.tagName).toLowerCase() : '';
+      if (_rtTag === 'textarea' || _rtTag === 'iframe' || _rtTag === 'audio'
+          || _rtTag === 'video' || _rtTag === 'canvas' || _rtTag === 'img'
+          || _rtTag === 'input' || _rtTag === 'object') return;
+      if (_rtTag === 'select') { _selWalk(node, ws, tt, _nv, lang); return; }
+      // k191：table 上下文（spec 渲染收集步骤「Ignoring non-rendered table
+      // whitespace」——table/inline-table 直接子空白文本不生成匿名盒，不入收集；
+      // 非空白文本仍包匿名 cell 收集。getter.html「table whitespace skipped」钉面）。
+      var _isTableCtx = !!(_rCs && (_rCs.display === 'table' || _rCs.display === 'inline-table'));
+      // k191（wptfyi-html）表格前瞻 helper（spec 渲染收集步骤 5/6 的「非末位」判定
+      // ——具名函数表达式绑定 collect 体内（外置不可达，同 _selWalk 注）：
+      // https://html.spec.whatwg.org/multipage/dom.html#the-innertext-idl-attribute
+      // cell：沿兄弟序找渲染的后续 table-cell（匿名行形 cells 直接挂 table 下同判
+      // 定）；display:none 兄弟跳过（无盒）；遇其他渲染元素停止（离开所属行盒）。
+      // 空白/文本兄弟跳过（匿名盒近似——非空白文本匿名 cell 场景 FIXME(k191+)）。
+      var _zwCellHasNext = function (cell) {
+        var _sib = null;
+        try { _sib = cell.nextSibling; } catch (_eC0) { return false; }
+        var _g = 0;
+        while (_sib && _g++ < 256) {
+          if (_sib.nodeType === 1) {
+            var _sc = _styleOf(_sib);
+            var _sd = _sc ? String(_sc.display || '') : '';
+            if (_sd === 'none') { _sib = _sib.nextSibling; continue; }
+            return _sd === 'table-cell';
+          }
+          _sib = _sib.nextSibling;
+        }
+        return false;
+      };
+      // row：找最近祖先表盒（display table/inline-table），DFS 其子树内 table-row
+      // 序列（跳过嵌套表子树——嵌套表 row 不属外层行序），判定 row 之后尚有 row
+      //（thead/tbody/tfoot 跨组全序——spec「the nearest ancestor 'table' box」；
+      // getter.html tfoot/thead/tbody 案 thead 空行仍保硬 LF 钉面）。
+      var _zwRowHasNext = function (row) {
+        var _anc = null;
+        try { _anc = row.parentNode; } catch (_eR0) { return false; }
+        var _g = 0;
+        while (_anc && _anc.nodeType === 1 && _g++ < 64) {
+          var _ac = _styleOf(_anc);
+          var _ad = _ac ? String(_ac.display || '') : '';
+          if (_ad === 'table' || _ad === 'inline-table') break;
+          try { _anc = _anc.parentNode; } catch (_eR1) { return false; }
+        }
+        if (!_anc || _anc.nodeType !== 1) return false;
+        var _seen = false, _found = false;
+        (function _dfs(n) {
+          if (_found) return;
+          var _k = null;
+          try { _k = n.childNodes; } catch (_eR2) { return; }
+          if (!_k) return;
+          for (var i = 0; i < _k.length; i++) {
+            var e = _k[i]; if (!e || e.nodeType !== 1) continue;
+            var ec = _styleOf(e);
+            var ed = ec ? String(ec.display || '') : '';
+            if (ed === 'table' || ed === 'inline-table') continue; // 嵌套表子树跳过
+            if (ed === 'table-row') {
+              if (_seen) { _found = true; return; }
+              if (e === row) _seen = true;
+            }
+            _dfs(e);
+          }
+        })(_anc);
+        return _found;
+      };
+      // float/absolute 块化判定（spec 步骤 9 尾注）——style attr 正则先行（bulk
+      // 记录流不携带 position/float 段），gCS 回落；cssFloat/styleFloat 双名。
+      var _zwBlockifyingPos = function (el) {
+        var _v = '';
+        try {
+          var _own = el.getAttribute ? el.getAttribute('style') : null;
+          if (_own) {
+            var _m1 = /(?:^|;)\s*position\s*:\s*([^;\s]+)/i.exec(String(_own));
+            if (_m1 && (_m1[1].toLowerCase() === 'absolute' || _m1[1].toLowerCase() === 'fixed')) return true;
+            var _m2 = /(?:^|;)\s*(?:float|css-float)\s*:\s*([^;\s]+)/i.exec(String(_own));
+            if (_m2 && _m2[1].toLowerCase() !== 'none' && _m2[1].toLowerCase() !== 'initial' && _m2[1].toLowerCase() !== 'inherit') return true;
+          }
+        } catch (_eB0) {}
+        try {
+          var _gcs = globalThis.getComputedStyle ? globalThis.getComputedStyle(el) : null;
+          if (_gcs) {
+            var _p = _gcs.position;
+            if (_p === 'absolute' || _p === 'fixed') return true;
+            var _f = _gcs.cssFloat || _gcs.styleFloat;
+            if (_f && _f !== 'none' && _f !== '' && _f !== 'initial' && _f !== 'inherit') return true;
+          }
+        } catch (_eB1) {}
+        return false;
+      };
       // 刀178：childNodes 门改存在性（R140 Proxy-over-{} 后 Array.isArray 恒 false
       // ——同 _selWalk 注）。
       var kids = node.childNodes ? node.childNodes
@@ -288,7 +440,8 @@
           if (!_nodeVisible) continue; // 刀166：hidden/collapse 元素自身文本不馈入
           var ctxt = c.nodeValue != null ? c.nodeValue
             : (c.data != null ? c.data : (c.textContent != null ? c.textContent : ''));
-          _feed(_ttApply(String(ctxt), tt), _mode(ws)); continue;
+          if (_isTableCtx && /^\s*$/.test(String(ctxt))) continue; // k191 表格直接子空白剔除
+          _feed(_ttApply(String(ctxt), tt, lang), _mode(ws)); continue;
         }
         if (ct !== 1) continue;
         var tag = c.tagName ? String(c.tagName).toLowerCase() : '';
@@ -315,13 +468,23 @@
         // 子元素 visibility 生效值：计算真值非空即用（bulk/host 含继承；plain
         // 走 _visOf 二级通道），退化沿 _nv 继承。
         var _cv = (cs && cs.visibility) ? String(cs.visibility) : _visOf(c, _nv);
+        // k191（wptfyi-html）：子元素 lang（自身 lang attr 优先否则继承，CSS 继承
+        // 属性——text-transform 土耳其 casing 消费）；c 是否 flex/grid 容器
+        //（CSSDISPLAY §blockification——容器 inline 子 display blockify 为块级）。
+        var _clg = lang;
+        try {
+          var _cLgA = c.getAttribute ? c.getAttribute('lang') : null;
+          if (_cLgA) _clg = String(_cLgA).toLowerCase();
+        } catch (_eLgC) {}
+        var _cPg = !!(cs && cs.display && (cs.display === 'flex' || cs.display === 'grid'
+          || cs.display === 'inline-flex' || cs.display === 'inline-grid'));
         // 刀166：script/style display 覆写臂——UA display:none（slice26 表/host
         // UA 级联）仍跳；作者显式非 none display → 块渲染（getter.html
         // 「display:block <script>/<style> is rendered」2F）。
         // https://html.spec.whatwg.org/multipage/rendering.html#hidden-elements
         if (tag === 'script' || tag === 'style' || tag === 'rp') {
           if (!(cs && cs.display && cs.display !== 'none')) continue;
-          _flush('block'); collect(c, ws, ctt, _cv); _flush('block');
+          _flush('block'); collect(c, ws, ctt, _cv, false, false, _clg); _flush('block');
           continue;
         }
         // 刀166：未展开 details 只渲染首个 summary 子（HTML 渲染节 details 内部
@@ -334,7 +497,7 @@
             var _dtc = _dtKids[_dti];
             if (_dtc && _dtc.nodeType === 1 && _dtc.tagName
                 && String(_dtc.tagName).toLowerCase() === 'summary') {
-              _flush('block'); collect(_dtc, ws, ctt, _cv); _flush('block');
+              _flush('block'); collect(_dtc, ws, ctt, _cv, false, false, _clg); _flush('block');
               break;
             }
           }
@@ -349,14 +512,37 @@
         // one\ntwo 钉面）。空项空行被装配 ⑤ 弃行规则吸收。
         // https://html.spec.whatwg.org/multipage/rendering.html#the-select-element
         if (tag === 'select') {
-          _selWalk(c, ws, ctt, _cv);
+          _selWalk(c, ws, ctt, _cv, _clg);
           continue;
         }
         // 刀166：option/optgroup 脱离 select（div 直挂形）＝块界渲染子内容。
         // skipDispPrune 同 select walk 根层豁免（见 collect 入口注——bulk/host
         // 通道 option 记录承载布局 widget 抑制非渲染文本真值）。
         if (tag === 'option' || tag === 'optgroup') {
-          _flush('block'); collect(c, ws, ctt, _cv, true); _flush('block');
+          _flush('block'); collect(c, ws, ctt, _cv, true, false, _clg); _flush('block');
+          continue;
+        }
+        // k191（wptfyi-html）：p 元素 required line break count 2（spec 渲染收集
+        // 步骤 8：「If node is a p element, then append 2 at the beginning and end
+        // of items」——无 display 前置条件，display:block/inline-block 的 p 同样双
+        // 行距（getter.html「2 blank lines around <p> even when display:block /
+        // inline-block」2F 钉面），故拦在块级/原子臂之前。可见性门：spec 步骤 2
+        // visibility≠visible 早退发生在计数步骤之前——hidden p 不发计数（getter.html
+        // 「Invisible <p> doesn't induce extra line breaks」钉面，保持刀166 现语义
+        // 落后续块级臂单计数）。空 p 由装配弃行规则吸收（相邻计数 max 收敛——
+        // 「One blank line between <p>s, ignoring empty <p>s」钉面）。
+        // https://html.spec.whatwg.org/multipage/dom.html#the-innertext-idl-attribute
+        if (tag === 'p' && _cv === 'visible') {
+          _flush('block2'); collect(c, ws, ctt, _cv, false, _cPg, _clg); _flush('block2');
+          continue;
+        }
+        // k191（wptfyi-html）：float/absolute 块化（spec 步骤 9 尾注：「Floats and
+        // absolutely-positioned elements fall into this category」——块级类，头尾
+        // 计数 1；display:inline 的 span 带 float/position:absolute 同样块化，
+        // getter.html「floats/position:absolute induce a block boundary」2F 钉面）。
+        // https://html.spec.whatwg.org/multipage/dom.html#the-innertext-idl-attribute
+        if (_zwBlockifyingPos(c)) {
+          _flush('block'); collect(c, ws, ctt, _cv, false, _cPg, _clg); _flush('block');
           continue;
         }
         // 刀166：replaced 元素内容忽略族——iframe/audio/video/object 与表值控件
@@ -376,15 +562,51 @@
         var _atomic = (tag === 'img' || tag === 'canvas');
         if (cs) {
           var d = cs.display;
+          // k191（wptfyi-html）table-cell 特规（spec 渲染收集步骤 5：display
+          // 'table-cell' 且非所属行盒末位 cell → append TAB string 项；透明收集
+          // ——cell 是内部盒不发块界计数。「Tab-separated table cells」族钉面，
+          // 含空 cell（TAB 按 box 判定不按 items 内容）与末位尾 TAB（string 项
+          // 不参与首末 trim）。真实表格 td 的 UA display=table-cell 经 bulk/gCS
+          // 通道可达；作者类选择器声明通道（.cell）级联缺口挂账。
+          // https://html.spec.whatwg.org/multipage/dom.html#the-innertext-idl-attribute
+          if (d === 'table-cell') {
+            collect(c, ws, ctt, _cv, false, false, _clg);
+            if (_zwCellHasNext(c)) _cur += '\t';
+            continue;
+          }
+          // k191（wptfyi-html）table-row 特规（spec 步骤 6：display 'table-row' 且
+          // 非最近祖先表盒末位 row → append LF string 项；透明收集。旧落块级臂发
+          // 计数项与 row-group 跨组语义不合——「footer\n\ntbody」（thead collapse
+          // 行空 items 仍保硬 LF）在计数项模型下被弃行收敛为单 \n）。'row' sep 硬
+          // 断行＝装配空行不弃。
+          // https://html.spec.whatwg.org/multipage/dom.html#the-innertext-idl-attribute
+          if (d === 'table-row') {
+            collect(c, ws, ctt, _cv, false, false, _clg);
+            if (_zwRowHasNext(c)) _flush('row');
+            continue;
+          }
           // 块级判定优先于标签原子性（getter.html：replaced 元素显式 display:block
           // 仍发块界换行 "abc\ndef"——原子性只对非块级 display 生效）；replaced
           // 块位只发块界不收内容（内容忽略语义不变）。
-          if (d === 'block' || d === 'flex' || d === 'grid' || d === 'table' || d === 'list-item' || d === 'table-row' || /^block/.test(d)) {
+          // k191：table-caption 同属 required line break count 1 类（spec 步骤 8
+          // 「block-level box」含 caption 盒——getter.html「Newline between cells
+          // and caption」钉面；旧落透明臂丢块界）。'table-row' 本刀移专用 row 臂。
+          if (d === 'block' || d === 'flex' || d === 'grid' || d === 'table'
+              || d === 'list-item' || d === 'table-caption' || /^block/.test(d)) {
             _flush('block');
-            if (!_atomic) collect(c, ws, ctt, _cv);
+            if (!_atomic) collect(c, ws, ctt, _cv, false, _cPg, _clg);
             _flush('block');
             continue;
           }
+        }
+        // k191（wptfyi-html）flex/grid item blockified：容器 inline 子 display
+        // blockify（CSSDISPLAY §blockification）——inline/inline-* 子按块级计数
+        // 头尾 1（getter.html「Flex/Grid items blockified」2F 钉面）。
+        // https://drafts.csswg.org/css-display-3/#blockification
+        if (pgParent && cs && cs.display && (cs.display === 'inline'
+            || String(cs.display).indexOf('inline-') === 0)) {
+          _flush('block'); collect(c, ws, ctt, _cv, false, _cPg, _clg); _flush('block');
+          continue;
         }
         // 原子行内段边界（刀96，getter.html 钉面）——replaced（img/canvas）与
         // inline-block/flex/grid/table 不发块界换行（废刀92b 单边下推；inline-level
@@ -401,27 +623,40 @@
             continue;
           }
           _interiorSkip = true;
-          collect(c, ws, ctt, _cv);
+          collect(c, ws, ctt, _cv, false, _cPg, _clg);
           _interiorSkip = false;
           if (_pend) _pend = false; // 内部段末挂起空格 trim
           _afterAtomic = true;
           continue;
         }
-        collect(c, ws, ctt, _cv);
+        collect(c, ws, ctt, _cv, false, _cPg, _clg);
       }
-    })(root, 'normal', _zwRootTt || 'none', 'visible');
+    })(root, 'normal', _zwRootTt || 'none', 'visible', false, _zwRootPg, _zwRootLang);
     _flush('edge');
     // get the text steps ④⑤⑥（函数头注释③）：空行弃行＝两侧皆块界/序列边。
+    // k191（wptfyi-html）sep 计数化装配：行间换行数由 sep 计数决定——'block2'
+    // （p 元素 required line break count 2，spec 渲染收集步骤 8）计 2、其余 sep
+    // 计 1、行首 'edge' 计 0。相邻计数项 max 收敛升级为**跨弃行空行累积**：弃行
+    // 两侧 sep 计数并入 _pendN 取 max，弃行不丢计数——`<p>abc<p></p><p>def` 的
+    // 两个空 p 弃行后仍按 max(2,…)=2 出「一空行」（getter.html「One blank line
+    // between <p>s, ignoring empty <p>s」钉面）；硬断行 sep（'char'/'br'/'row'）
+    // 的空行不弃（'abc<br><br>def'→"abc\n\ndef" 现语义）。
+    // https://html.spec.whatwg.org/multipage/dom.html#the-innertext-idl-attribute
     var _out = '';
     var _prev = false;
+    var _pendN = 0;
+    var _sepN = function (s) { return s === 'block2' ? 2 : 1; };
+    var _isBlank = function (s) { return s === 'block' || s === 'block2' || s === 'edge'; };
     for (var _li = 0; _li < _lines.length; _li++) {
       var _lt = _lines[_li];
       var _ls = _li === 0 ? 'edge' : _seps[_li - 1];
       var _rs = _seps[_li];
-      if (_lt === '' && (_ls === 'block' || _ls === 'edge') && (_rs === 'block' || _rs === 'edge')) continue;
-      if (_prev) _out += '\n';
+      if (_li > 0) { var _n = _sepN(_ls); if (_n > _pendN) _pendN = _n; }
+      if (_lt === '' && _isBlank(_ls) && _isBlank(_rs)) continue;
+      if (_prev) { _out += _pendN >= 2 ? '\n\n' : '\n'; }
       _out += _lt;
       _prev = true;
+      _pendN = 0;
     }
     return _out;
   };
@@ -18450,11 +18685,17 @@
       if (tag === 'rp') return 'none';
       // slice26：center/legend 补入 block 集（同 UA sheet 15.3.3 flow content 列表——
       // `address, blockquote, center, …, legend, … { display: block; }`；老式布局页消费面）。
-      var block = { address: 1, article: 1, aside: 1, blockquote: 1, center: 1, dd: 1, details: 1, dialog: 1, div: 1, dl: 1, dt: 1, fieldset: 1, figcaption: 1, figure: 1, footer: 1, form: 1, h1: 1, h2: 1, h3: 1, h4: 1, h5: 1, h6: 1, header: 1, hgroup: 1, hr: 1, legend: 1, main: 1, menu: 1, nav: 1, ol: 1, option: 1, p: 1, pre: 1, section: 1, summary: 1, table: 1, ul: 1 };
+      var block = { address: 1, article: 1, aside: 1, blockquote: 1, center: 1, dd: 1, details: 1, dialog: 1, div: 1, dl: 1, dt: 1, fieldset: 1, figcaption: 1, figure: 1, footer: 1, form: 1, h1: 1, h2: 1, h3: 1, h4: 1, h5: 1, h6: 1, header: 1, hgroup: 1, hr: 1, legend: 1, main: 1, menu: 1, nav: 1, ol: 1, option: 1, p: 1, pre: 1, section: 1, summary: 1, ul: 1 };
       var ib = { button: 1, input: 1, select: 1, textarea: 1 };
       if (block[tag]) return 'block';
       if (ib[tag]) return 'inline-block';
-      // table 族（spec rendering：table-row/table-cell/table-header-group…）
+      // table 族（spec rendering：table/table-row/table-cell/table-header-group…）。
+      // k191（wptfyi-html）：table 主体从 block 集移出——UA sheet `table { display:
+      // table; }`（15.3.12），block 集误收使 gCS(table).display 兜底 'block'，
+      // innerText 收集器表盒判定（_isTableCtx 空白剔除/_zwRowHasNext 祖先查找）全灭
+      //（getter.html「Ignoring non-rendered table whitespace」＋row LF 族钉面）。
+      // https://html.spec.whatwg.org/multipage/rendering.html#tables
+      if (tag === 'table') return 'table';
       if (tag === 'tr') return 'table-row';
       if (tag === 'td' || tag === 'th') return 'table-cell';
       if (tag === 'tbody' || tag === 'thead' || tag === 'tfoot') return 'table-row-group';

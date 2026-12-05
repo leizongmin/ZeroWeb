@@ -92,7 +92,16 @@ pub struct Document {
     /// 文档根节点。
     root: NodeId,
     /// ID → NodeId 索引（用于 getElementById 快速查找）。
-    id_map: HashMap<String, NodeId>,
+    ///
+    /// 重复 id（非法但解析器不拒）保注册序 Vec——spec getElementById 返回**树序
+    /// 首个**元素（HTML §dom-document-getelementbyid：「first」）；单值 HashMap
+    /// 后写覆盖＝last-wins，`<tr id=t><tr id=t>` 形查询命中第二者（getter.html
+    /// innerText「No newline on table-row itself」got 第二 tr 根因）。移除按
+    /// NodeId 精确摘除（裸 remove 会把首个的映射随第二个节点的删除一并丢）。
+    /// 树序近似为注册序：同批 parse 按 NodeId 升序重建＝树序；跨批插入（appendChild
+    /// 等追加注册）时后注册者若在树中先于已注册者（insertBefore 到前）查询序偏离
+    /// 树序——FIXME(k191+)：查询时按树序排序的成本面（当前全语料无判据页）。
+    id_map: HashMap<String, Vec<NodeId>>,
     /// 文档 URL（页面地址，导航层注入；`document.URL`/`documentURI` 读）。
     /// 解析时不设（HTML 字节无 URL 信息），由 engine 在页面加载后 `set_url` 注入。
     url: Option<String>,
@@ -287,12 +296,13 @@ impl Document {
         };
         // 重建 id 索引（builder 的 TreeSink 不维护 id_map；成本与旧实现（builder 的 TreeSink 不维护 id_map；成本与旧实现
         // create_element_with_qname 注册相同——O(E) 遍历 + 哈希插入）
-        let mut id_map: HashMap<String, NodeId> = HashMap::with_capacity(doc.nodes.len() / 4);
+        let mut id_map: HashMap<String, Vec<NodeId>> = HashMap::with_capacity(doc.nodes.len() / 4);
         for (id, node) in doc.nodes.iter() {
             if let NodeKind::Element(elem) = &node.kind
                 && let Some(id_attr) = &elem.id
             {
-                id_map.insert(id_attr.clone(), id);
+                // NodeId 升序遍历＝树序（slotmap 创建序）；first-wins（见字段注）。
+                id_map.entry(id_attr.clone()).or_default().push(id);
             }
         }
         doc.id_map = id_map;
@@ -333,7 +343,14 @@ impl Document {
         let mut total: u64 = (std::mem::size_of::<NodeData>().saturating_mul(self.nodes.capacity())) as u64;
         total = total
             .saturating_add(map_cap(&self.id_map))
-            .saturating_add(self.id_map.keys().map(|k| k.len() as u64).sum::<u64>());
+            .saturating_add(self.id_map.keys().map(|k| k.len() as u64).sum::<u64>())
+            // k191：id_map 值改 Vec<NodeId> 后计堆容量（slotmap NodeId 4 字节）。
+            .saturating_add(
+                self.id_map
+                    .values()
+                    .map(|v| (v.capacity().saturating_mul(std::mem::size_of::<NodeId>())) as u64)
+                    .sum::<u64>(),
+            );
         for node in self.nodes.values() {
             total = total.saturating_add(vec_cap(&node.children));
             match &node.kind {
@@ -488,11 +505,11 @@ impl Document {
         let elem_data = ElementData::new(name, attrs);
         let node_id = self.nodes.insert(NodeData::new(NodeKind::Element(elem_data)));
 
-        // 注册 id 映射
+        // 注册 id 映射（first-wins——同 id 已有映射不覆盖，见 id_map 字段注）
         if let Some(NodeKind::Element(elem)) = self.nodes.get(node_id).map(|n| &n.kind)
             && let Some(id) = &elem.id
         {
-            self.id_map.insert(id.clone(), node_id);
+            self.id_map.entry(id.clone()).or_default().push(node_id);
         }
 
         node_id
@@ -1212,11 +1229,17 @@ impl Document {
             // 更新 id 映射
             if attr_name == "id" {
                 if let Some(old_id) = &old_value {
-                    self.id_map.remove(old_id);
+                    // k191：精确摘除本节点条目（重复 id 互不误删——id_map 字段注）。
+                    if let Some(vec) = self.id_map.get_mut(old_id) {
+                        vec.retain(|&n| n != id);
+                        if vec.is_empty() {
+                            self.id_map.remove(old_id);
+                        }
+                    }
                 }
                 // 空字符串不注册到 id_map
                 if !value.is_empty() {
-                    self.id_map.insert(value.to_string(), id);
+                    self.id_map.entry(value.to_string()).or_default().push(id);
                 }
             }
         }
@@ -1249,7 +1272,13 @@ impl Document {
             if attr_name == "id"
                 && let Some(old_id) = &old_value
             {
-                self.id_map.remove(old_id);
+                // k191：精确摘除本节点条目（同 set_attribute 注）。
+                if let Some(vec) = self.id_map.get_mut(old_id) {
+                    vec.retain(|&n| n != id);
+                    if vec.is_empty() {
+                        self.id_map.remove(old_id);
+                    }
+                }
             }
         }
 
@@ -1292,7 +1321,8 @@ impl Document {
 
     /// 根据 ID 查找元素节点（O(1) 通过索引）。
     pub fn get_element_by_id(&self, id: &str) -> Option<NodeId> {
-        let hit = self.id_map.get(id).copied()?;
+        // k191：保序 Vec 取首个＝树序首个（spec getElementById「first」；字段注）。
+        let hit = self.id_map.get(id).and_then(|v| v.first().copied())?;
         // s168 封装边界：shadow 树内的 id 不参与 light DOM getElementById（spec
         // shadow tree 查询封装）。shadow_roots 空表快门——现有页零成本；命中后才
         // 沿父链判定 enclosure。
@@ -1911,8 +1941,12 @@ impl Document {
     /// WC-M2（web-components goal）：摘除单节点的 id 索引条目（contents 子的 id 不入
     /// 文档索引——spec the-template-element，contents 不在文档树）。
     pub fn remove_id_entry(&mut self, id_val: &str, node: NodeId) {
-        if self.id_map.get(id_val) == Some(&node) {
-            self.id_map.remove(id_val);
+        // k191：Vec 保序表按 NodeId 精确摘除（同 id 多条目互不误删）。
+        if let Some(vec) = self.id_map.get_mut(id_val) {
+            vec.retain(|&n| n != node);
+            if vec.is_empty() {
+                self.id_map.remove(id_val);
+            }
         }
     }
 
@@ -1923,7 +1957,14 @@ impl Document {
             _ => None,
         });
         if let Some(ref id_val) = node_id_value {
-            self.id_map.remove(id_val);
+            // k191：按 NodeId 精确摘除——重复 id 时裸 remove 会把首个映射随第二
+            // 个节点的删除一并丢（id_map 字段注）。
+            if let Some(vec) = self.id_map.get_mut(id_val) {
+                vec.retain(|&n| n != id);
+                if vec.is_empty() {
+                    self.id_map.remove(id_val);
+                }
+            }
         }
         // 递归处理子节点
         let children = self.nodes.get(id).map(|n| n.children.clone()).unwrap_or_default();
@@ -1942,7 +1983,8 @@ impl Document {
             _ => None,
         });
         if let Some(ref id_val) = id_value {
-            self.id_map.insert(id_val.clone(), node_id);
+            // k191：first-wins 注册（同 id 已有映射不覆盖——id_map 字段注）。
+            self.id_map.entry(id_val.clone()).or_default().push(node_id);
         }
         // 递归处理子节点
         let children = self.nodes.get(node_id).map(|n| n.children.clone()).unwrap_or_default();
