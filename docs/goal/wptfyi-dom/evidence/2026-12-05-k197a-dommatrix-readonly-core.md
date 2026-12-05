@@ -54,7 +54,7 @@
 
 确定性双跑：终 solo（P=653 F=174）与终电池 geometry 腿 log **md5 恒等**（`3e66072f662366c2fef1ae8715de952c`）＝独立两次执行逐字节一致。
 
-**geometry 翻面构成（527→174）**：DOMMatrix-001 96F→12F（invalid-string 族 ~74F 随 SyntaxErr 委托＋null 臂翻绿；'unset' 等 wrong-global＋code-12 双症同源）、DOMMatrixInit-validate-fixup 62F→0、DOMMatrix-002 13F→0、DOMMatrix-003 19F→3F、DOMMatrix-attributes 10F→0、DOMMatrix-stringifier 78F→18F、newobject 30F→2F、DOMPoint-002 21F→0、historical 18F→1F、spec-examples 4F→1F、WebKitCSSMatrix/invert-non-invertible/DOMPoint-001 整页清零、invert 族 11F→0（判官形连带）、structured-serialization 25F→24F（−1）。
+**geometry 翻面构成（527→174）**：DOMMatrix-001 96F→12F（invalid-string 族 ~74F 随 SyntaxErr 委托＋null 臂翻绿；'unset' 等 wrong-global＋code-12 双症同源）、DOMMatrixInit-validate-fixup 62F→0、DOMMatrix-002 13F→0、DOMMatrix-003 19F→3F、DOMMatrix-attributes 10F→0、DOMMatrix-stringifier 78F→18F、newobject 30F→2F、DOMPoint-002 21F→0、historical 18F→1F、spec-examples 4F→1F、WebKitCSSMatrix/invert-non-invertible/DOMPoint-001 整页清零、invert 族 10F→0（判官形连带，preserves-2d 1F 残留）、structured-serialization 25F→24F（−1）。
 
 ## geometry 残池（174F 构成，k197b/c 刀位依据）
 
@@ -75,3 +75,7 @@ k173 基 91,424 起：k176~k195 前账 +175＋k196 +91（累计 +266→ **91,690
 - structured-serialization 24F：引擎序列化器 geometry 类型感知，独立刀。
 - 小残 15F：DOMRectList/DOMRect-002/rotate 数值/newobject/historical/spec-examples 尾巴。
 - wnp 6F＋DefineOwnProperty 2F＝realm 域挂账不变（k193/k195 判读）。
+
+## 核验方独立复核
+
+续轮执行体（收编 commit 后接手）独立复跑全部判据，与上文逐位一致：终 solo==终电池 geometry 腿 md5 恒等、webidl/dom F 集（T 集）对 k196 锚 comm 空、units 330P、bin 五照会＋SRC-FREEZE 字节绑定、token 粒度 ADDED=0。订正一处归因措辞：判官形连带翻面为 invert 族 10F（invert-invertible 6＋invertSelf 4；invert-preserves-2d 1F 残留于残池），此前「11F→0」多计 1F，页级总量 827=827 与 −353 硬数字不受影响。复核证据文件：/tmp/k197-dom-pass-k197-final.txt（census）、/tmp/k197-fset-final.txt（F 集）、/tmp/K197A-VERIFIER-NOTICE.txt（双执行体协调记录）。
