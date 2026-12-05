@@ -156,6 +156,8 @@ pub fn apply_vertical_block_flow(
     let viv = std::env::var("ZW_VIV_SIZING").as_deref() != Ok("0") && !viv_subtree_has_float(root);
     // R5464 vrl definite 容器列组 CB 右缘锚定开关（env 读一次，apply_inner 内不逐节点读）。
     let column_cb_anchor = std::env::var("ZW_VRL_COLUMN_CB_ANCHOR").as_deref() != Ok("0");
+    // R4454 slr 链上底锚开关（env 读一次，walk 内不逐节点读——bench-gate 教训同律）。
+    let slr_chain_anchor = std::env::var("ZW_SLR_CHAIN_ANCHOR").as_deref() != Ok("0");
     let mut float_width_rewritten: Vec<NodeId> = Vec::new();
     apply_inner(
         root,
@@ -171,6 +173,11 @@ pub fn apply_vertical_block_flow(
     anchor_vlr_root_children(root, styles);
     let vrl_anchor_dx = anchor_vrl_root_box(root, icb_width);
     anchor_slr_root_children(root, icb_height);
+    // R4454：slr 链上 auto 高容器块子底锚（R4444 根层臂的链上推广；extent 已终局
+    // ——本 pass 在全量正交臂之后调用）。
+    if slr_chain_anchor {
+        anchor_slr_chain_children(root, styles, root_parent_wm);
+    }
     // R5457：RL 容器孤立正交 float 块流起始（右缘）重锚。仅 RL 样式页进 walk
     //（R4460 fast-path 先例——泄漏 walk 全树，bench-gate block_layout_1000_elements
     // +36% 教训）。
@@ -399,6 +406,112 @@ fn anchor_slr_root_children(root: &mut LayoutBox, icb_height: f32) {
         let h = c.height;
         let mb = c.margin_bottom;
         let new_y = (icb_height - mb - h).max(0.0);
+        if (c.y - new_y).abs() > 0.5 {
+            c.y = new_y;
+        }
+    }
+}
+
+/// R4454：sideways-lr **链上** auto 高 slr 容器块子底边（行内起点）锚定——R4444
+/// 根层臂的链上推广。
+///
+/// spec（css-writing-modes-3 sideways-lr）：行内方向自下而上，块级子的行内起点 =
+/// 盒底边。chrome oracle（slr-066 形，/tmp/zw-p4443/oracle4453/slr66 2026-12-05）：
+/// slr body（auto 高 fill）下 div definite 底对齐 content 底缘（chrome div
+/// y=329=vp437−8−100）、p 同律（img 贴底）；ZW 顶锚 y=8 整案错位——R4453 fold
+/// 收门后 R4444 底锚合作链断裂的暴露域（R4452 旧绿＝fold 塌 body 100＋R4444 贴
+/// 底的像素巧合）。
+///
+/// 域：slr 容器（VerticalLr＋sideways_lr 标记）＋ style height auto ＋ ICB 链
+///（祖先全 vertical——正交边界子树 extent 系 taffy junk 非行内真值，不碰）＋
+/// 块级 in-flow 子。fill 真值校验：content_height ≥ Σ 子 margin-box 高（容差
+/// 0.5）——legacy IFC 折列收缩容器 extent＝堆叠假象，底锚会重叠堆叠，跳过（其
+/// 修复属 slr 拉伸通路另刀）。definite 高容器不入（VRL-STACK 臂 2 已锚，域不
+/// 相交）。根盒不入（R4444 域）。锚定式：child.y = content_height −
+/// child.margin_bottom − child.height（相对 content 顶，根层同式）。
+///
+/// kill-switch `ZW_SLR_CHAIN_ANCHOR=0`。
+fn anchor_slr_chain_children(
+    root: &mut LayoutBox,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    root_frame_wm: &WritingModeValue,
+) {
+    anchor_slr_chain_walk(root, styles, root_frame_wm.is_vertical_block_flow());
+}
+
+/// [`anchor_slr_chain_children`] 递归：child_chain = 祖先链全 vertical 且本盒帧
+/// vertical（正交边界断裂点出域）。臂只落在非根层级的 slr 容器上（根层 R4444）。
+fn anchor_slr_chain_walk(b: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>, chain_vertical: bool) {
+    let own_v = b
+        .node_id
+        .and_then(|id| styles.get(&id))
+        .map(|s| s.writing_mode.is_vertical_block_flow())
+        .unwrap_or_else(|| b.writing_mode.is_vertical_block_flow());
+    let child_chain = chain_vertical && own_v;
+    for child in &mut b.children {
+        anchor_slr_chain_arm(child, styles, child_chain);
+        anchor_slr_chain_walk(child, styles, child_chain);
+    }
+}
+
+/// 单盒锚定臂（[`anchor_slr_chain_walk`] 逐子调用）。
+fn anchor_slr_chain_arm(b: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>, chain_vertical: bool) {
+    if !chain_vertical
+        || b.writing_mode != WritingModeValue::VerticalLr
+        || !b.writing_mode_sideways_lr
+        || b.is_absolute
+        || b.is_fixed
+        || !matches!(b.float, FloatValue::None)
+    {
+        return;
+    }
+    let height_auto = b
+        .node_id
+        .and_then(|id| styles.get(&id))
+        .is_some_and(|s| matches!(s.height, LengthValue::Auto));
+    if !height_auto {
+        return; // definite 域归 VRL-STACK 臂 2
+    }
+    use zero_css_parser::values::DisplayValue;
+    let block_children: Vec<usize> = b
+        .children
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| {
+            !c.is_absolute
+                && !c.is_fixed
+                && matches!(c.float, FloatValue::None)
+                // oracle 证据域仅覆盖 vertical 子——正交 htb 子行内定位另域不碰。
+                && (c
+                    .node_id
+                    .and_then(|id| styles.get(&id))
+                    .map(|s| s.writing_mode.is_vertical_block_flow())
+                    .unwrap_or_else(|| c.writing_mode.is_vertical_block_flow()))
+                && c.node_id
+                    .and_then(|id| styles.get(&id))
+                    .is_some_and(|s| {
+                        matches!(s.display, DisplayValue::Block | DisplayValue::ListItem)
+                    })
+        })
+        .map(|(i, _)| i)
+        .collect();
+    if block_children.is_empty() {
+        return;
+    }
+    // fill 真值校验：content_height ≥ Σ 子 margin-box 高（stacked 假 fill 跳过）。
+    let sum_mb: f32 = block_children
+        .iter()
+        .map(|&i| {
+            let c = &b.children[i];
+            c.margin_top + c.height + c.margin_bottom
+        })
+        .sum();
+    if b.content_height + 0.5 < sum_mb {
+        return;
+    }
+    for &i in &block_children {
+        let c = &mut b.children[i];
+        let new_y = (b.content_height - c.margin_bottom - c.height).max(0.0);
         if (c.y - new_y).abs() > 0.5 {
             c.y = new_y;
         }
