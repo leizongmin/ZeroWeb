@@ -3822,10 +3822,51 @@
         // sendBackspaceKey 同期望表）。键面在 test_driver IIFE 闭包内，经
         // win 槽 hook 到达（win 字面量构造时发布）。
         var _b1Hook = doc.__zwB1KeyFace;
-        if (_b1Hook && typeof _b1Hook.del === 'function') {
+        // 刀k212：键语义 hook 消费加 **ETU 会话门**（`armed`，win test_driver IIFE
+        // 发布时置 false、ETU 构造器/send_keys 置 true）——无会话文档不走 B1 块
+        // join 域（T4 形元素容器元素子落点落 _b1Join no-op＝期望 disconnected
+        // 缺失），改走下方裸折叠删除臂。ETU 页（editing 语料 333F 族）路径不变。
+        if (_b1Hook && typeof _b1Hook.del === 'function' && _b1Hook.armed === true) {
           _b1Hook.del(sel, cmd === 'forwarddelete');
           return true;
         }
+        // 刀k212（wptfyi-dom reactions Document T4）：**裸折叠删除臂**（无 ETU 键
+        // 会话文档）——后退（delete）删 caret 前一子：元素子经 own removeChild
+        //（工厂 removeChild CE 断连派发——expected ['disconnected']）；文本子删尾
+        // 字符；前向（forwarddelete）对称删当前位子。caret 随删除收敛。B1 块
+        // join/成员合并语义属 ETU 键域，本臂零触碰。
+        // https://w3c.github.io/editing/execCommand.html#delete
+        try {
+          var _k212R = sel.getRangeAt(0);
+          if (_k212R.collapsed) {
+            var _k212C = _k212R.startContainer, _k212O = _k212R.startOffset;
+            var _k212Fwd = cmd === 'forwarddelete';
+            if (_k212C && _k212C.nodeType === 1 && _k212C.childNodes) {
+              var _k212Kids = _k212C.childNodes;
+              var _k212Idx = _k212Fwd ? _k212O : _k212O - 1;
+              var _k212V = (_k212Idx >= 0 && _k212Idx < _k212Kids.length) ? _k212Kids[_k212Idx] : null;
+              if (_k212V && _k212V.nodeType === 3) {
+                var _k212D = String(_k212V.data || '');
+                if (_k212D.length > 0) {
+                  _k212V.data = _k212Fwd ? _k212D.slice(1) : _k212D.slice(0, _k212D.length - 1);
+                  try { _k212R.setStart(_k212C, _k212O); _k212R.setEnd(_k212C, _k212O); } catch (_eK212sc) {}
+                }
+              } else if (_k212V && typeof _k212C.removeChild === 'function') {
+                _k212C.removeChild(_k212V);
+                var _k212NO = _k212Fwd ? _k212O : _k212O - 1;
+                try { _k212R.setStart(_k212C, _k212NO); _k212R.setEnd(_k212C, _k212NO); } catch (_eK212sc2) {}
+              }
+            } else if (_k212C && _k212C.nodeType === 3) {
+              var _k212Td = String(_k212C.data || '');
+              if (_k212Fwd ? (_k212O < _k212Td.length) : (_k212O > 0)) {
+                _k212C.data = _k212Fwd ? _k212Td.slice(0, _k212O) + _k212Td.slice(_k212O + 1)
+                  : _k212Td.slice(0, _k212O - 1) + _k212Td.slice(_k212O);
+                var _k212TO = _k212Fwd ? _k212O : _k212O - 1;
+                try { _k212R.setStart(_k212C, _k212TO); _k212R.setEnd(_k212C, _k212TO); } catch (_eK212sc3) {}
+              }
+            }
+          }
+        } catch (_eK212del) {}
         return true;
       }
       return false; // 未覆盖命令（spec：unsupported 返 false）
@@ -4441,7 +4482,17 @@
           try { ct = String(cur.tagName || '').toLowerCase(); } catch (_e117ct) { ct = ''; }
           var cod = null;
           try { cod = cur.ownerDocument || null; } catch (_e117co) { cod = null; }
-          return (ct === 'body' || ct === 'html' || ct === 'head') && cod === d;
+          // 刀k212（wptfyi-dom reactions Document 12F）：裸结构链顶判真加**文档结构
+          // 章**门（`__zwK212DocStruct`——part03 工厂 body/docEl/headEl 视图与
+          // ensureTree 树根盖章）。旧裸 tagName 判真无法区分文档结构视图与 detached
+          // createElement('body') 产物（Document.html T7：detached body
+          // appendChild 后 expected ['constructed'] got [+connected] 根因）。章面
+          // 覆盖：body 视图（身份臂已先行）、`_tree` 内容树根（解析产物 connected
+          // 判真承载——保真既有 iframe 解析树语义）、headEl（T5 title 链顶）。
+          // https://html.spec.whatwg.org/multipage/custom-elements.html#concept-element-connected
+          var _k212st = false;
+          try { _k212st = cur.__zwK212DocStruct === true; } catch (_eK212st) { _k212st = false; }
+          return (ct === 'body' || ct === 'html' || ct === 'head') && cod === d && _k212st;
         }
         cur = par;
       }
@@ -4624,6 +4675,14 @@
   // createElement('select')，R181 钩不触发）也享反射面；幂等（__zwK117fSelSurface 印）。
   // part05 顶层执行晚于 part03 接口表装配（HTMLSelectElement.prototype 已在）。
   try { _k117fEnsureSelectSurface(); } catch (_e117i0) {}
+  // 刀k212（wptfyi-dom reactions Document T1）：cloneNode→createElement 升级臂
+  // **免构造窗**计数——spec concept-node-clone 对已升级 custom element 的克隆保持
+  // custom state（无 ctor 重跑）；R209 own cloneNode 建克隆时置位（同步单线程窗）
+  // → 刀117f createElement 升级臂跳过 `_ceRunCtor`，克隆原型由 cloneNode 侧
+  // setPrototypeOf 对齐（属性走 cloneNode attributes 复制，不走 R94 初始 attr 派发）。
+  // https://dom.spec.whatwg.org/#concept-node-clone
+  var _zwCeCloneSuppress = 0;
+
   function _zwIframeCreateElement(doc, tag) {
     var t = String(tag); // WebIDL DOMString 转换（undefined → 'undefined'，null → 'null'）
     // R115：非法名抛 InvalidCharacterError（spec `dom-document-createelement` 步骤 2——Name
@@ -5161,7 +5220,31 @@
         // R209：iframe 工厂元素的 cloneNode（restoreIframe 的
         // `refDoc.documentElement.cloneNode(true)` 之外的普通元素克隆——common.js
         // myExtractContents 对 originalStartNode（工厂元素）调 cloneNode(false)）。
-        var c = doc.createElement(String(el.localName != null ? el.localName : el.tagName));
+        // 刀k212（wptfyi-dom reactions Document T1）：已升级源克隆免构造——源
+        // instanceof 本文档 registry ctor 时置位免构造窗（窗内 doc.createElement
+        // 不触发刀117f 升级臂），克隆原型直接对齐。spec concept-node-clone：克隆
+        // 保持 custom state（无 ctor 重跑、无 R94 初始 attr 派发；属性已在下方
+        // 循环复制）。旧臂克隆时点经 createElement 升级臂重跑 ctor——importNode
+        // into window-less doc 的 expected [] got ['constructed','constructed']
+        // 第二次构建根因。
+        // https://dom.spec.whatwg.org/#concept-node-clone
+        var _k212Sup = false, _k212Ctor = null;
+        try {
+          var _k212Rg = doc._zwCERegistry;
+          _k212Ctor = (_k212Rg && typeof _k212Rg.get === 'function')
+            ? _k212Rg.get(String(el.localName != null ? el.localName : el.tagName)) : null;
+          _k212Sup = !!(_k212Ctor && el instanceof _k212Ctor);
+        } catch (_eK212sup) { _k212Sup = false; _k212Ctor = null; }
+        if (_k212Sup) _zwCeCloneSuppress++;
+        var c;
+        try {
+          c = doc.createElement(String(el.localName != null ? el.localName : el.tagName));
+        } finally {
+          if (_k212Sup) _zwCeCloneSuppress--;
+        }
+        if (_k212Sup && _k212Ctor && _k212Ctor.prototype) {
+          try { Object.setPrototypeOf(c, _k212Ctor.prototype); } catch (_eK212sp2) {}
+        }
         for (var _r209c = 0; _r209c < (el.attributes || []).length; _r209c++) {
           c.setAttribute(el.attributes[_r209c].name, el.attributes[_r209c].value);
         }
@@ -5259,6 +5342,23 @@
           // parentNode 链到 Document（主文档无印章=主；iframe 工厂 doc 有 `_zwMarkup`），
           // 兜底创建 doc。
           var _r365EffDoc = doc;
+          // 刀k212（wptfyi-dom reactions Document T2）：template 宿主有效文档 =
+          // contents owner doc（惰性独立 detached 文档，无 `_zwCERegistry`）——
+          // spec template contents 的 node document 归 contents doc，宿主文档
+          // registry 升级＝误构建（T2 首断言 expected [] got ['constructed']）。
+          // 升级移交 importNode 深拷贝注册臂（_k122b：源 registry 缺→重钉接收方
+          // doc registry→构造）。
+          // https://html.spec.whatwg.org/multipage/scripting.html#template-contents-owner-document
+          try {
+            if (el && String(el.tagName || '').toLowerCase() === 'template') {
+              var _r365td = null;
+              try { _r365td = el._zwContentsOwnerDoc || null; } catch (_eK212t1) { _r365td = null; }
+              if ((!_r365td || _r365td.nodeType !== 9) && el.content) {
+                try { _r365td = el.content.ownerDocument || null; } catch (_eK212t2) { _r365td = null; }
+              }
+              if (_r365td && _r365td.nodeType === 9) _r365EffDoc = _r365td;
+            }
+          } catch (_eK212t0) {}
           try {
             // ① adopt 印记优先（主文档 body appendChild 的 R191 ownerDocument getter
             // 已重指 node document——pending 未 apply 时 parentNode 链断，印记是唯一
@@ -5636,6 +5736,35 @@
           },
         });
       }
+      // 刀k212（wptfyi-dom reactions Document T5）：title 元素 **text IDL 面**——
+      // getter = 子代 Text 节点 data 串接（spec child text content）；setter = 移除
+      // 全部子后插入单 Text 节点（spec replace-all）。移除走工厂 own removeChild
+      //（CE 断连派发承载——Document.html：`title.text = 'world'` 后自定义元素
+      // expected ['disconnected']）。旧缺面 → setter TypeError。
+      // https://html.spec.whatwg.org/multipage/semantics.html#dom-title-text
+      if (local === 'title') {
+        Object.defineProperty(el, 'text', {
+          configurable: true,
+          get: function () {
+            var s = '';
+            (function _k212tt(n) {
+              if (!n || typeof n !== 'object') return;
+              if (n.nodeType === 3) { s += String(n.data != null ? n.data : ''); return; }
+              var k = n.childNodes || [];
+              for (var i = 0; i < k.length; i++) _k212tt(k[i]);
+            })(el);
+            return s;
+          },
+          set: function (v) {
+            var kids = (el.childNodes || []).slice();
+            for (var i = 0; i < kids.length; i++) {
+              try { el.removeChild(kids[i]); } catch (_eK212tr) {}
+            }
+            var tn = doc.createTextNode(String(v == null ? '' : v));
+            el.appendChild(tn);
+          },
+        });
+      }
       // 刀117f（wptfyi-dom s10k133）：createElement 的 **per-realm CE 升级路由**——R364
       // 「iframe 文档内升级路由 = 后续片」挂账落位（innerHTML 解析臂 R365 已有同形：
       // `_r365Reg.get(tag)` + `_ceRunCtor`）。spec create-an-element 步骤 5 upgrade 用
@@ -5653,7 +5782,10 @@
           if (_k117fReg && _k117fReg !== globalThis.customElements
               && typeof _k117fReg.get === 'function' && typeof _ceRunCtor === 'function') {
             var _k117fCtor = _k117fReg.get(local);
-            if (typeof _k117fCtor === 'function') _ceRunCtor(_k117fCtor, el, true);
+            // 刀k212：克隆免构造窗（`_zwCeCloneSuppress > 0`＝R209 own cloneNode 建
+            // 克隆中——已升级源克隆不重跑 ctor，spec concept-node-clone custom state
+            // 保持面）。
+            if (typeof _k117fCtor === 'function' && _zwCeCloneSuppress === 0) _ceRunCtor(_k117fCtor, el, true);
           }
         }
       } catch (_e117fce) {}
@@ -7613,6 +7745,7 @@
           }
         }
         function applyKeys(keys) {
+          try { if (doc.__zwB1KeyFace) doc.__zwB1KeyFace.armed = true; } catch (_eK212ak) {}
           var s = String(keys == null ? '' : keys);
           var sel = _b1Sel();
           for (var i = 0; i < s.length; i++) {
@@ -7635,10 +7768,15 @@
             _b1InsertText(sel, ch);
           }
         }
-        // doc.execCommand delete/forwarddelete 折叠臂消费面（键语义同源）
-        doc.__zwB1KeyFace = { del: _b1Delete };
+        // doc.execCommand delete/forwarddelete 折叠臂消费面（键语义同源）。
+        // 刀k212（wptfyi-dom reactions Document T4）：`armed` **ETU 键会话旗标**——
+        // execCommand 折叠臂只在 test_driver 会话在册（set_test_context/applyKeys
+        // 任一消费）时走键语义 hook；无会话文档（裸 `execCommand('delete')`）落
+        // execCommand 面自己的真实后退删除臂（own removeChild CE 断连承载）。旗标
+        // 缺省 false，ETU 页构造器首步即置位——editing 语料 333F 族键路径零漂移。
+        doc.__zwB1KeyFace = { del: _b1Delete, armed: false };
         return {
-          set_test_context: function () {},
+          set_test_context: function () { try { if (doc.__zwB1KeyFace) doc.__zwB1KeyFace.armed = true; } catch (_eK212sa) {} },
           send_keys: function (element, keys) {
             try {
               applyKeys(keys);

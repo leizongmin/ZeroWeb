@@ -11353,7 +11353,15 @@
         if (copy && typeof copy === 'object' && typeof _zwCeElRegSlots !== 'undefined') {
           var _k122bEff = null;
           try {
-            _k122bEff = _k122bOptPresent ? _k122bOptReg : _zwCeDocDefault(globalThis.document);
+            // 刀k212（wptfyi-dom reactions Document T2）：options 缺席 fallback 域 =
+            // **接收方文档**默认域（spec importNode 克隆关联按目标文档 registry 解析
+            // ——旧硬编码主文档全局域使 iframe 文档内定义的元素在
+            // `contentDocument.importNode(template.content, true)` 时查无 ctor 零构
+            // 建，expected ['constructed'] got []）。主文档调用 receiver ===
+            // globalThis.document 恒等零漂移；window-less 文档默认域 null → 走查
+            // 整体跳过（T1 豁免的域面——null 域不重钉不升级）。
+            var _k212Recv = (this && this.nodeType === 9) ? this : globalThis.document;
+            _k122bEff = _k122bOptPresent ? _k122bOptReg : _zwCeDocDefault(_k212Recv);
           } catch (_eK122bDd) { _k122bEff = null; }
           if (_k122bEff && typeof _k122bEff.get === 'function') {
             (function () {
@@ -11417,7 +11425,18 @@
                   var _up = false;
                   try { _up = dst instanceof _ctor; } catch (_eK122bIo) { _up = false; }
                   if (!_up) {
-                    try { _ceRunCtor(_ctor, dst, true); } catch (_eK122bUc) {}
+                    // 刀k212（wptfyi-dom reactions Document T1）：**源已升级即克隆免
+                    // 构造**——spec clone a node 对已升级 custom element 保持 custom
+                    // state（无 ctor 重跑；importNode into window-less doc 不得二次构
+                    // 建——旧臂 fresh clone instanceof 恒假 → `_ceRunCtor` 双构建，
+                    // expected [] got ['constructed', 'constructed']）。原型仍按目标
+                    // registry 对齐（下方 `_up2` setPrototypeOf 回落同制零变化）。
+                    // https://dom.spec.whatwg.org/#concept-node-clone
+                    var _srcUp = false;
+                    try { _srcUp = src instanceof _ctor; } catch (_eK212su) { _srcUp = false; }
+                    if (!_srcUp) {
+                      try { _ceRunCtor(_ctor, dst, true); } catch (_eK122bUc) {}
+                    }
                     // 物化克隆预章臂：R97/R5268 重建产物在重建时点经**全局**定义升级并
                     // 落 `_ceUpgraded` 章（克隆不带构造状态语义在重建路径破缺）——走查
                     // 重钉后 `_ceRunCtor` 章门早退不换原型。 Fall back to proto rewire:
