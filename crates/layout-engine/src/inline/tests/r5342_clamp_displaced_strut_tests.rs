@@ -47,7 +47,7 @@ fn r5342_fully_displaced_line_takes_strut_height() {
     let css = ".clamp { width: 100px; font: 25px Ahem; line-clamp: 1; } \
                .large { font-size: 1.5em; }";
     let html = format!(
-        r#"<html><head><style>{css}</style></head><body>
+        r#"<!DOCTYPE html><html><head><style>{css}</style></head><body>
 <div class="clamp"><span class="large">XXXXXXXXX XXX</span></div>
 </body></html>"#
     );
@@ -99,7 +99,7 @@ fn r5342_first_unit_fitting_ellipsis_keeps_content_height() {
 fn r5342_fitting_clamp_lines_unchanged() {
     let css = "p { width: 300px; font: 16px Ahem; line-clamp: 2; margin: 0 }";
     let html = format!(
-        r#"<html><head><style>{css}</style></head><body><p>hello world enough text to wrap two lines here</p></body></html>"#
+        r#"<!DOCTYPE html><html><head><style>{css}</style></head><body><p>hello world enough text to wrap two lines here</p></body></html>"#
     );
     let result = compute(&html, css);
     let (lines, p_h) = find_ifc(&result.root).expect("p 应有存树 IFC");

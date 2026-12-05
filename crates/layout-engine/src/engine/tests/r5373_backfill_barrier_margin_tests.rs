@@ -113,7 +113,7 @@ fn r5373_backfill_no_barrier_keeps_border_box_bottom() {
 #[test]
 fn r5373_root_chain_double_barrier() {
     let html = format!(
-        r#"<html style="margin:16px; padding:16px; border:3px solid blue">
+        r#"<!DOCTYPE html><html style="margin:16px; padding:16px; border:3px solid blue">
 <body id="body2" style="margin:16px; padding:16px; border:3px solid lime">
 <p id="kid" style="margin:16px; padding:16px">{} <strong style="margin:16px; padding:16px">{}</strong></p>
 </body></html>"#,

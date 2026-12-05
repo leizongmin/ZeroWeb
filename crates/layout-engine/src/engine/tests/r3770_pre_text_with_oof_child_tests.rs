@@ -52,7 +52,7 @@ const ABSPOS_SKYBLUE: &str =
 #[test]
 fn r3770_pre_text_with_abspos_child_keeps_line_count() {
     let html = format!(
-        "<html><body style=\"margin:0\">\
+        "<!DOCTYPE html><html><body style=\"margin:0\">\
 <div style=\"font: 16px/32px serif; padding: 0 4px; white-space: pre; background-color: yellow;\">{ABSPOS_SKYBLUE}Line 1\nLine 2\nLine 3\nLine 4</div>\
 </body></html>"
     );
@@ -62,7 +62,7 @@ fn r3770_pre_text_with_abspos_child_keeps_line_count() {
 /// 根因 1 对照（inline 元素子变体）：span 子 + pre 文本同样保行数。
 #[test]
 fn r3770_pre_text_with_inline_child_keeps_line_count() {
-    let html = "<html><body style=\"margin:0\">\
+    let html = "<!DOCTYPE html><html><body style=\"margin:0\">\
 <div style=\"font: 16px/32px serif; padding: 0 4px; white-space: pre; background-color: yellow;\">\
 <span></span>Line 1\nLine 2\nLine 3\nLine 4</div></body></html>";
     assert_eq!(compute_body_height(html), 128.0);

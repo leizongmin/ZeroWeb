@@ -2171,6 +2171,12 @@ impl LayoutEngine {
         // 被绕过；R5061 同位终末 pass（LayoutResult 前）。kill-switch 同 fn。
         crate::aspect_ratio_transfer::resolve_replaced_zero_constraints(&mut root_box, styles, &intrinsic_for_r695);
 
+        // R4443（CSS2.1 附录 D / WHATWG 渲染 §the-page）：quirks html/body auto 高
+        // fills ICB——chrome oracle 三案定谳（裸页 482=ICB、超高页 600=max、standards
+        // 40=ZW 现状已对不进臂）；终值改写 pass（LayoutResult 前，probe flush 前使
+        // 探针记录 fill 后值）。
+        crate::quirks_body_fill::apply_quirks_body_fill(&mut root_box, doc, styles, self.viewport_height);
+
         // T112 探针 flush：一行 layoutprobe 记录（含量测面⑤跨带样式差分），
         // 禁用短路零开销；t 与 frame 行同钟域供分析器配对。
         layout_probe::flush(doc, styles);

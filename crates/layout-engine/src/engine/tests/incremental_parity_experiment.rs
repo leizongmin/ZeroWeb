@@ -64,7 +64,7 @@ fn style_change_incremental_keeps_old_taffy_style_boundary() {
 /// 文本内容变更（SetText 语义）后：增量 vs 全量一致性。
 #[test]
 fn text_change_incremental_matches_full() {
-    let html = r#"<html><body><div id="a" style="width:100px">short</div><div id="b" style="width:50px">B</div></body></html>"#;
+    let html = r#"<!DOCTYPE html><html><body><div id="a" style="width:100px">short</div><div id="b" style="width:50px">B</div></body></html>"#;
     let mut doc = parse_html(html);
     let mut sys = StyleSystem::new();
     sys.set_viewport(800.0, 600.0);

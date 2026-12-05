@@ -148,7 +148,7 @@ fn test_r5109_142_margin_chain_shrink_propagates_to_ancestor() {
 #[test]
 fn test_r5109_no_bottom_edge_keeps_collapse_through() {
     let root = compute(
-        r#"<html><body style="margin:0">
+        r#"<!DOCTYPE html><html><body style="margin:0">
       <div id="parent" style="background:lime;">
         <div style="margin:16px 0;"></div>
       </div>
