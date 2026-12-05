@@ -7095,6 +7095,127 @@
               }
               return true;
             }
+            // k211（wptfyi-dom）：`:state(<ident>)` 族运行时臂——CustomStateSet 成员集
+            // 印记 data-zw211states（part16 stamp），宿主静态面无该伪类（刀179/184
+            // 勘界课同源：JS 运行时态不可见）。裸函数形直判；纯伪类链含函数形
+            //（`:focus:state(foo)` 形）括号感知拆 piece 重入 matches（k187 拆分正则
+            // 不含函数形；裸形已被直判吸收，重入无环）。实参非 CSS ident 抛
+            // SyntaxError（matches 非法选择器既有同抛面；WPT parsing failures 同域）。
+            // `:is(:state(f))`/`:where(:state(f))`/`:not(:state(f))` detached 形拆段
+            // 重入（仅实参含 `:state(` 时启用，不扩大通用函数伪类 detached 面）：
+            // is/where forgiving 列表段非法跳过；not 严格（异常传播，selectors-4 §4）。
+            // 复合混合形 `.c1:state(f)` 走下方拆解臂。
+            // https://html.spec.whatwg.org/multipage/custom-elements.html#custom-state-pseudo-class
+            if (q.slice(0, 7) === ':state(' && q.slice(-1) === ')') {
+              var _k211arg = q.slice(7, -1);
+              if (!_zwIsCssIdentArg(_k211arg)) {
+                throw new globalThis.SyntaxError("'" + q + "' is not a valid selector.");
+              }
+              return _zwElementHasState(proxy, _k211arg);
+            }
+            if (/^:(is|where|not)\(/.test(q) && q.indexOf(':state(') >= 0
+              && q.charAt(q.length - 1) === ')') {
+              var _k211neg = q.slice(1, 4) === 'not';
+              var _k211inner = q.slice(q.indexOf('(') + 1, q.length - 1);
+              var _k211isegs = [], _k211icur = '', _k211ii = 0, _k211id = 0;
+              while (_k211ii < _k211inner.length) {
+                var _k211ic = _k211inner[_k211ii];
+                if (_k211ic === '(') _k211id++;
+                else if (_k211ic === ')') _k211id--;
+                else if (_k211ic === ',' && _k211id === 0) {
+                  _k211isegs.push(_k211icur); _k211icur = ''; _k211ii++; continue;
+                }
+                _k211icur += _k211ic; _k211ii++;
+              }
+              if (_k211icur) _k211isegs.push(_k211icur);
+              var _k211iany = false;
+              for (var _k211ij = 0; _k211ij < _k211isegs.length; _k211ij++) {
+                var _k211iseg = _k211isegs[_k211ij].replace(/^\s+|\s+$/g, '');
+                if (_k211neg) {
+                  if (proxy.matches(_k211iseg)) { _k211iany = true; break; }
+                } else {
+                  try {
+                    if (proxy.matches(_k211iseg)) { _k211iany = true; break; }
+                  } catch (_eK211Is) {
+                    // forgiving 列表：段非法跳过（selectors-4 §4）
+                  }
+                }
+              }
+              return _k211neg ? !_k211iany : _k211iany;
+            }
+            if (q.indexOf(':state(') >= 0 && /^(:[-\w]+(\([^()]*\))?)+$/.test(q)) {
+              var _k211qs = [], _k211cur = '', _k211i = 0, _k211n = q.length;
+              while (_k211i < _k211n) {
+                var _k211c = q[_k211i];
+                if (_k211c === ':' && _k211cur) { _k211qs.push(_k211cur); _k211cur = ':'; _k211i++; continue; }
+                _k211cur += _k211c; _k211i++;
+                if (_k211c === '(') {
+                  while (_k211i < _k211n && q[_k211i - 1] !== ')') { _k211cur += q[_k211i]; _k211i++; }
+                }
+              }
+              if (_k211cur) _k211qs.push(_k211cur);
+              for (var _k211p = 0; _k211p < _k211qs.length; _k211p++) {
+                if (!proxy.matches(_k211qs[_k211p])) return false;
+              }
+              return true;
+            }
+            // k211：复合混合形（`.c1:state(foo)`/`:state(foo).c1`/`.c2:state(foo).c1`/
+            // `x-foo:state(green)`）——静态片（tag/.cls/#id）并 head、伪类片逐个重入
+            // matches（:state 裸臂/:focus R3902 臂承接，detached t6 简单形承接 head）。
+            // 门：q 含 `:state(`、单 compound（无空白/组合器/逗号）、无伪元素（::）、
+            // head 恒非空（纯伪类链已被上方链臂吸收，head 空形不进本臂——重入无环）。
+            if (q.indexOf(':state(') >= 0 && q.indexOf('::') < 0 && !/[\s,>+~]/.test(q)) {
+              var _k211segs = [], _k211scur = '', _k211si = 0, _k211sn = q.length;
+              while (_k211si < _k211sn) {
+                var _k211sc = q[_k211si];
+                if (_k211sc === ':' && _k211scur && _k211scur.charAt(_k211scur.length - 1) !== '\\') {
+                  _k211segs.push(_k211scur); _k211scur = ':'; _k211si++; continue;
+                }
+                _k211scur += _k211sc; _k211si++;
+                if (_k211sc === '(') {
+                  var _k211sd = 1;
+                  while (_k211si < _k211sn && _k211sd > 0) {
+                    _k211scur += q[_k211si];
+                    if (q[_k211si] === '(') _k211sd++;
+                    else if (q[_k211si] === ')') _k211sd--;
+                    _k211si++;
+                  }
+                }
+              }
+              if (_k211scur) _k211segs.push(_k211scur);
+              var _k211head = '', _k211pieces = [], _k211ok = true;
+              for (var _k211sj = 0; _k211sj < _k211segs.length; _k211sj++) {
+                var _k211seg = _k211segs[_k211sj];
+                if (_k211seg.charAt(0) === ':') {
+                  var _k211pj = 1, _k211pn = _k211seg.length;
+                  while (_k211pj < _k211pn && _k211seg[_k211pj] !== '(' && _k211seg[_k211pj] !== '.'
+                    && _k211seg[_k211pj] !== '#' && _k211seg[_k211pj] !== '[') _k211pj++;
+                  var _k211ps = _k211seg.slice(0, _k211pj);
+                  if (_k211pj < _k211pn && _k211seg[_k211pj] === '(') {
+                    var _k211pd = 0;
+                    while (_k211pj < _k211pn) {
+                      _k211ps += _k211seg[_k211pj];
+                      if (_k211seg[_k211pj] === '(') _k211pd++;
+                      else if (_k211seg[_k211pj] === ')') { _k211pd--; if (_k211pd === 0) { _k211pj++; break; } }
+                      _k211pj++;
+                    }
+                  }
+                  _k211pieces.push(_k211ps);
+                  var _k211rest = _k211seg.slice(_k211pj);
+                  if (_k211rest && /^[.#\[]/.test(_k211rest)) _k211head += _k211rest;
+                  else if (_k211rest) { _k211ok = false; break; }
+                } else {
+                  _k211head += _k211seg;
+                }
+              }
+              if (_k211ok && _k211head) {
+                if (!proxy.matches(_k211head)) return false;
+                for (var _k211pk = 0; _k211pk < _k211pieces.length; _k211pk++) {
+                  if (!proxy.matches(_k211pieces[_k211pk])) return false;
+                }
+                return true;
+              }
+            }
             // k187：`:has(裸伪类)` 动态臂——后代枚举＋每后代重入 matches 评估 inner
             //（复用全臂链含运行时态；k180 超集枚举同思路）。复合/组合器 inner 维持
             // host 静态面零变化（dom query.rs :has 支持后代/直接子作用域）。

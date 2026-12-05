@@ -173,6 +173,10 @@ fn pseudo_class_str(p: &zero_css_parser::PseudoClassSelector) -> String {
     use zero_css_parser::PseudoClassSelector as P;
     match p {
         P::Simple(s) => format!(":{}", s),
+        // k211：`:state(<ident>)` 精确序列化——值按 [`serialize_css_ident`] 重转义
+        //（tokenizer 消解的 `\(escaped\ state` 还原 canonical 转义形，CSSOM-1
+        // §serialize-an-identifier）。
+        P::State(v) => format!(":state({})", zero_css_parser::serialize::serialize_css_ident(v)),
         P::Not(_) => ":not(*)".to_string(),
         P::Is(_) => ":is(*)".to_string(),
         P::Where(_) => ":where(*)".to_string(),

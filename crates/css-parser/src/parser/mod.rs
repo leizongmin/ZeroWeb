@@ -1873,6 +1873,8 @@ impl<'a> Parser<'a> {
                                 // （CSS Scoping §3/§4）：宿主段函数形态（45 号 shadow-dom-rendering M1）。
                                 "host" => self.parse_host_function_arg()?,
                                 "host-context" => self.parse_host_context_function_arg()?,
+                                // `:state(<ident>)`（HTML §custom-state-pseudo-class，k211）。
+                                "state" => self.parse_state_function_arg()?,
                                 _ => {
                                     // 未知函数伪类（如 `:foo(...)`）使选择器非法：整块消耗参数
                                     //（含 Function token 的 `(`）后再判非法，避免参数碎片化泄漏。
@@ -1931,6 +1933,8 @@ impl<'a> Parser<'a> {
                             // `:host(...)` / `:host-context(...)`（同 Ident+`(` 分支）。
                             "host" => self.parse_host_function_arg()?,
                             "host-context" => self.parse_host_context_function_arg()?,
+                            // `:state(<ident>)`（HTML §custom-state-pseudo-class，k211）。
+                            "state" => self.parse_state_function_arg()?,
                             _ => {
                                 // 未知函数伪类（Function token 形式）使选择器非法：整块消耗参数
                                 //（Function token 的 `(` 已含）后再判非法，避免参数碎片化泄漏。
@@ -2024,6 +2028,29 @@ impl<'a> Parser<'a> {
             return None;
         }
         Some(PseudoClassSelector::HostContext(selectors))
+    }
+
+    /// 解析 `:state(<ident>)` 实参（HTML §custom-state-pseudo-class，k211）。
+    ///
+    /// 文法 = 恰一个 ident token + `)`（tokenize 阶段已消解 `\` 转义——`\(escaped\ state`
+    /// 到值为 `(escaped state` 的单 Ident；`16px` 产 Dimension token、`foo bar` 两 token、
+    /// 空参/`=` 等 非 Ident 形均整选择器非法，同未知函数伪类 None 口径）。值存转义消解后
+    /// 的 ident（匹配面与 states 成员直接比对；序列化由 css_wire 按
+    /// [`crate::serialize_css_ident`] 重转义还 canonical 形）。
+    /// https://html.spec.whatwg.org/multipage/custom-elements.html#custom-state-pseudo-class
+    fn parse_state_function_arg(&mut self) -> Option<PseudoClassSelector> {
+        self.skip_whitespace();
+        let value = match self.peek().clone() {
+            Token::Ident(v) => v,
+            _ => return None,
+        };
+        self.advance();
+        self.skip_whitespace();
+        if !matches!(self.peek(), Token::RParen) {
+            return None;
+        }
+        self.advance();
+        Some(PseudoClassSelector::State(value))
     }
 
     /// 为函数伪类内部消耗选择器列表。

@@ -763,8 +763,9 @@ fn test_query_not_selector_list_t56() {
     // 护栏：引号内空白属属性值、非组合器——不得过拒。
     let attr_valid = selector_is_valid(r#"div:not([title="a b"])"#);
     let attr_query = ids_join(&doc, &doc.query_selector_all(root, r#"div:not([title="a b"])"#));
-    // 函数式伪类嵌套 conservative 拒绝（伪类实参抽取在首个 `)` 截断 → 外层
-    // 余 dangling `)` 落段解析 else 臂 → 非法；修后保持）。
+    // 函数式伪类嵌套（k211 起深度感知配对，实参不再被内层闭括号截断）——
+    // `:not(:is(.a,.b))` 合法且可求值；4 个 div 均无 .a/.b 类，否定全通过，
+    // 首命中文档序第一个 div#a。
     let nested_valid = selector_is_valid("div:not(:is(.a,.b))");
     let nested_query = first_id(&doc, "div:not(:is(.a,.b))");
     // 空实参非法（非 forgiving 列表）。
@@ -834,7 +835,7 @@ fn test_query_not_selector_list_t56() {
         r#""singlePseudoArg":"l2,l3,l4","chainedNot":"l2,l4","idNotHit":"p1","idNotVeto":"","#,
         r#""complexGtValid":"false","complexGtQuery":"","complexDescValid":"false","#,
         r#""complexDescQuery":"","attrSpaceValid":"true","attrSpaceQuery":"a,b,c","#,
-        r#""nestedIsValid":"false","nestedIsQuery":"","emptyValid":"false","#,
+        r#""nestedIsValid":"true","nestedIsQuery":"a","emptyValid":"false","#,
         r#""notFilteredFirstNoInject":"o2,o3","notFilteredFirstInjected":"o3","#,
         r#""notFilteredOnlyInjected":"o1,o3","notLeadSpace":"b,c,d","#,
         r#""notTrailSpace":"b,c,d","notBothSpace":"b,c,d","notTrailTab":"b,c,d","#,

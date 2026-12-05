@@ -113,6 +113,8 @@ fn pseudo_class_to_string(pc: &PseudoClassSelector) -> String {
         PseudoClassSelector::Host(Some(l)) => format!("host({})", selectors_to_string(l)),
         PseudoClassSelector::Host(None) => "host".to_string(),
         PseudoClassSelector::HostContext(l) => format!("host-context({})", selectors_to_string(l)),
+        // k211：`:state(<ident>)`（值重转义还 canonical 形，同序列化口径）。
+        PseudoClassSelector::State(v) => format!("state({})", crate::serialize::serialize_css_ident(v)),
     }
 }
 

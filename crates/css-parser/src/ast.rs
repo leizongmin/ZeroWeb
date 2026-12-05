@@ -536,6 +536,12 @@ pub enum AttributeMatcher {
 pub enum PseudoClassSelector {
     /// 简单伪类（无参数，如 `:hover`、`:focus`）。
     Simple(String),
+    /// `:state(<ident>)`（HTML §custom-state-pseudo-class，k211）：元素
+    /// CustomStateSet（elementInternals.states）含该 ident 时匹配。值为**转义
+    /// 消解后**的 ident（tokenizer 已解码 `\(escaped\ state` → `(escaped state`）；
+    /// 序列化面由消费方按 [`crate::serialize_css_ident`] 重转义还形。
+    /// https://html.spec.whatwg.org/multipage/custom-elements.html#custom-state-pseudo-class
+    State(String),
     /// `:not()` 选择器。
     Not(Vec<Selector>),
     /// `:is()` 选择器。

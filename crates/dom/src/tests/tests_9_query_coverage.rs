@@ -433,9 +433,12 @@ fn test_invalid_selector_form_fieldset_ancestors_r153() {
         "div 不匹配 :invalid（spec 仅 form/fieldset 祖先形态）"
     );
 
-    // :valid 不含祖先形态（spec selector-valid 仅「candidates that satisfy」）。
-    assert!(!doc.matches(fieldset, ":valid"), "fieldset 不匹配 :valid（无祖先形态）");
-    assert!(!doc.matches(form, ":valid"), "form 不匹配 :valid（无祖先形态）");
+    // :valid 祖先形态与 :invalid 互补（spec selector-valid ②③，HTML §4.10.20）：
+    // fieldset 无无效候选后代、form 非任何无效候选的 form owner 即匹配。
+    // （本测试原钉「仅 candidates」读法，已被刀179 勘误臂校正——见
+    // document::validation `is_valid_element` 模块注释与 wptfyi-html 刀179。）
+    assert!(doc.matches(fieldset, ":valid"), "后代全部有效的 fieldset 应匹配 :valid");
+    assert!(doc.matches(form, ":valid"), "仅有效候选的 form owner 应匹配 :valid");
 }
 
 // 诊断（B2 切片 2）：`dl + dl > dt` 链在文档级 qSA 的匹配行为——WPT

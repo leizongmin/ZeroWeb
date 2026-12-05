@@ -7696,6 +7696,32 @@
             _rcShadowRecords.push(_rcHostWire + '\u0000' + (_rcSLSel || '') + '\u0000'
               + String(_rcSLText).replace(/\u0000/g, '�'));
           }
+          // k211（wptfyi-dom）：命令式 Constructable adoptedStyleSheets 同通道并挂——
+          // 本 shadow root 的 constructable 表 cssText 作为宿主记录补入（sel 段恒空，
+          // 同刀205 SRAS 三段形；engine collect_shadow_scoped_sheets 宿主锚定 per-root
+          // 级联，:host/:host() 经 collect_host_declarations 落宿主）。此前 adopted 只走
+          // __zw_set_adopted_css 文档级合并（已知限制③ fidelity defer）——:host 规则在
+          // 文档级联恒不匹配，adopted 面宿主段整体黑（state-css-selector-shadow-dom
+          // 全页根因）。规则序 = adopted 数组序，接在本宿主 link 记录后；非 :host 规则
+          // 文档级合并面继续存在（既有 R2809 语义零漂移，shadow 树内元素同值重复应用
+          // 无观测差）。触发面 = _zwAdoptedPush（replace*/insertRule/deleteRule/setter）
+          // ＋ ShadowRoot getter push 包装。
+          var _rcAdList = _zwShadowAdoptedByKey[String(_rcSR.handle)] || [];
+          for (var _rcAdi = 0; _rcAdi < _rcAdList.length; _rcAdi++) {
+            var _rcAdRules = null;
+            try { _rcAdRules = _rcAdList[_rcAdi].cssRules; } catch (_eRcAdR) { _rcAdRules = null; }
+            if (!_rcAdRules) continue;
+            var _rcAdText = '';
+            for (var _rcAdj = 0; _rcAdj < _rcAdRules.length; _rcAdj++) {
+              if (_rcAdRules[_rcAdj] && _rcAdRules[_rcAdj].cssText) {
+                _rcAdText += String(_rcAdRules[_rcAdj].cssText) + '\n';
+              }
+            }
+            if (_rcAdText) {
+              _rcShadowRecords.push(_rcHostWire + '\u0000\u0000'
+                + _rcAdText.replace(/\u0000/g, '�'));
+            }
+          }
         }
       }
       for (var _rcI = 0; _rcI < _rcSels.length; _rcI++) {
@@ -16501,6 +16527,12 @@
             }
           } catch (_eSp117dp) {}
           _ceStateSets.set(el, s117);
+          // k211：登记 states→owner 反查表（part16 add/delete/clear 包装印
+          // data-zw211states 属性用；globalThis 注册表非枚举、序无关）。
+          try {
+            var _reg211p = globalThis._zwCSStateOwners;
+            if (_reg211p && typeof _reg211p.set === 'function') _reg211p.set(s117, el);
+          } catch (_eSp117rg) {}
         }
         return s117;
       },
@@ -16652,6 +16684,12 @@
             }
           } catch (_e117sp) {}
           _ceStateSets.set(proxy117, s117);
+          // k211：登记 states→owner 反查表（part16 add/delete/clear 包装印
+          // data-zw211states 属性用；globalThis 注册表非枚举、序无关）。
+          try {
+            var _reg211 = globalThis._zwCSStateOwners;
+            if (_reg211 && typeof _reg211.set === 'function') _reg211.set(s117, proxy117);
+          } catch (_e117rg) {}
         }
         return s117;
       },

@@ -1745,9 +1745,41 @@
     // keys 独立包装（Set.prototype.keys === values——借用名 'values' 撞 idlharness
     // member name 断言；包装保持 name 'keys'）。
     var _k117CSKeys = function keys() { return Set.prototype.values.call(this); };
+    // k211（wptfyi-dom 2026-12-06）：`:state()` 求值数据通道——states 成员变化时把
+    // percent-编码成员集（空白分隔）印到 owner 元素 `data-zw211states` 属性（dom
+    // query.rs STATE_MARK_ATTR 同名读面）。真平台 states 是 internals 内部状态非
+    // 内容属性；印记属性使 Rust 三求值面（element.matches 离线文档 / CSS 级联
+    // matcher / 离线 gCS）经序列化统一可见，属性变更走标准 mutation 失效面（零
+    // 独立缓存钩）。add/delete/clear 换包装（成员变化三口）；has/forEach/迭代器
+    // 只读保原生借用。owner 反查 WeakMap 经 globalThis 非枚举注册表给 part03
+    // states getter 登记（跨 part 裸名 ReferenceError，globalThis 通道序无关）。
+    // https://html.spec.whatwg.org/multipage/custom-elements.html#custom-state-pseudo-class
+    var _k117CSOwners = new WeakMap();
+    try {
+      Object.defineProperty(globalThis, '_zwCSStateOwners',
+        { value: _k117CSOwners, writable: true, configurable: true });
+    } catch (_e117ow) {}
+    var _k117CSStamp = function (set) {
+      var owner = _k117CSOwners.get(set);
+      if (!owner || typeof owner.setAttribute !== 'function') return;
+      try {
+        var enc = [];
+        set.forEach(function (v) { enc.push(encodeURIComponent(String(v))); });
+        if (enc.length) owner.setAttribute('data-zw211states', enc.join(' '));
+        else owner.removeAttribute('data-zw211states');
+      } catch (_e117st) {}
+    };
+    var _k117CSDelete = function (v) {
+      var r = Set.prototype.delete.call(this, v);
+      _k117CSStamp(this);
+      return r;
+    };
+    Object.defineProperty(_k117CSDelete, 'name', { value: 'delete', configurable: true });
     var _k117CSMembers = {
-      add: Set.prototype.add, delete: Set.prototype.delete, has: Set.prototype.has,
-      clear: Set.prototype.clear, forEach: Set.prototype.forEach,
+      add: function add(v) { var r = Set.prototype.add.call(this, v); _k117CSStamp(this); return r; },
+      delete: _k117CSDelete, has: Set.prototype.has,
+      clear: function clear() { Set.prototype.clear.call(this); _k117CSStamp(this); },
+      forEach: Set.prototype.forEach,
       values: Set.prototype.values, keys: _k117CSKeys, entries: Set.prototype.entries,
     };
     for (var _k117CSi = 0, _k117CSNames = Object.keys(_k117CSMembers); _k117CSi < _k117CSNames.length; _k117CSi++) {

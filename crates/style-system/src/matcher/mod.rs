@@ -540,6 +540,17 @@ fn matches_pseudo_class(doc: &Document, element: NodeId, pc: &PseudoClassSelecto
             "has-slotted" => doc.is_has_slotted_element(element),
             _ => false, // 不支持的伪类
         },
+        // `:state(<ident>)`——HTML §custom-state-pseudo-class（k211）：元素 CustomStateSet
+        // 含该 ident。单点 [`zero_dom::is_element_in_state`]（状态印记属性 percent-解码
+        // 比对，与 DOM 查询引擎同源）；Part 缀后/Host 内层/nth-of 列表经各自求值臂
+        // 复入本臂。
+        PseudoClassSelector::State(state) => doc
+            .get(element)
+            .and_then(|n| match &n.kind {
+                zero_dom::NodeKind::Element(e) => Some(zero_dom::is_element_in_state(e, state)),
+                _ => None,
+            })
+            .unwrap_or_default(),
         PseudoClassSelector::Not(selectors) => {
             // :not() 匹配不满足任一选择器的元素
             !selectors.iter().any(|s| matches_selector(doc, element, s))

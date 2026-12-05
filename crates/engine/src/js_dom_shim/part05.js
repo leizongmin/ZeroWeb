@@ -11751,6 +11751,83 @@
   }
   // 解析单个复合选择器（无空白组合器）。返 { tag, ids[], classes[], attrs[], unsupported }。
   // tag 为 null（任意 / `*`）或大写 tag。遇 `:`（伪类/伪元素）/ 空裸 token / 第二个裸 token → unsupported。
+  // k211（wptfyi-dom）：`:state(<ident>)` 实参文法门——CSS ident（css-syntax-3 §3.3.4
+  // identifier：首字符 nmstart | '-' 前缀（'--' 任意续；'-'+nmstart；裸 '-' 与 '-3' 非法）|
+  // '\' 转义；后续 nmchar 含 digit/'-'）。转义形 \hex{1,6} 可选单空白或 \字面字符；悬空
+  // '\' 不成 ident（tokenizer 落 delim → 选择器非法，同 dom parse_css_ident_arg 口径）。
+  // ` foo bar`/`name=value` 等非 ident 非法（WPT state-pseudo-class parsing failures 面）。
+  function _zwIsCssIdentArg(arg) {
+    var s = String(arg);
+    var n = s.length;
+    if (!n) return false;
+    var i = 0;
+    var isNms = function (c) {
+      return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c === '_' || c >= '\u0080';
+    };
+    var isNmc = function (c) { return isNms(c) || (c >= '0' && c <= '9') || c === '-'; };
+    var c0 = s[0];
+    if (c0 === '\\') {
+      if (n === 1) return false;
+    } else if (c0 === '-') {
+      if (n >= 2 && (s[1] === '-' || isNms(s[1]))) i = 1;
+      else return false;
+    } else if (!isNms(c0)) return false;
+    while (i < n) {
+      var c = s[i];
+      if (c === '\\') {
+        if (i + 1 >= n) return false;
+        var m = /^[0-9a-fA-F]{1,6}/.exec(s.slice(i + 1, i + 7));
+        if (m) {
+          i += 1 + m[0].length;
+          var w = s[i];
+          if (w === ' ' || w === '\t' || w === '\n' || w === '\r' || w === '\f' || w === '\u000c') i++;
+          continue;
+        }
+        i += 2;
+        continue;
+      }
+      if (!isNmc(c)) return false;
+      i++;
+    }
+    return true;
+  }
+  // CSS ident 转义消解（\hex{1,6}\s? → 码点；\字面 → 字面）——Rust 侧解析器在 tokenize
+  // 时已消解，JS 侧实参从选择器原文抽取须自解（`\(` → `(`）。
+  function _zwCssIdentUnescape(arg) {
+    var s = String(arg), out = '', i = 0, n = s.length;
+    while (i < n) {
+      if (s[i] === '\\' && i + 1 < n) {
+        var m = /^([0-9a-fA-F]{1,6})/.exec(s.slice(i + 1, i + 7));
+        if (m) {
+          var cp = parseInt(m[1], 16);
+          if (cp > 0 && cp <= 0x10FFFF && !(cp >= 0xD800 && cp <= 0xDFFF)) {
+            out += String.fromCodePoint(cp);
+            i += 1 + m[0].length;
+            var w = s[i];
+            if (w === ' ' || w === '\t' || w === '\n' || w === '\r' || w === '\f' || w === '\u000c') i++;
+            continue;
+          }
+        }
+        out += s[i + 1];
+        i += 2;
+        continue;
+      }
+      out += s[i];
+      i++;
+    }
+    return out;
+  }
+  // 印记面成员判定（dom query.rs is_element_in_state 同源单点：percent 编码逐项比对，
+  // stamp 由 part16 add/delete/clear 变更落印 data-zw211states）。
+  function _zwElementHasState(proxy, arg) {
+    var enc = encodeURIComponent(_zwCssIdentUnescape(String(arg)));
+    var stamped;
+    try { stamped = String(proxy.getAttribute('data-zw211states') || ''); } catch (_e211m) { return false; }
+    if (!stamped) return false;
+    var toks = stamped.split(' ');
+    for (var i = 0; i < toks.length; i++) if (toks[i] === enc) return true;
+    return false;
+  }
   function _parseCompoundOf(text) {
     // js-dom M3 R100：pseudos[] 增设——结构伪类白名单（first/last/only-child、
     // nth-child(an+b)、nth-last-child、empty、not(simple)、checked）解析进 pseudos，
@@ -11785,6 +11862,13 @@
         var _zwPseudoOk = pname === 'first-child' || pname === 'last-child' || pname === 'only-child'
           || pname === 'nth-child' || pname === 'nth-last-child' || pname === 'empty'
           || pname === 'not' || pname === 'checked'
+          // k211：`:state(<ident>)`（HTML §custom-state-pseudo-class）——实参须 CSS
+          // ident（文法门 _zwIsCssIdentArg；空/`= `/`foo bar`/`16px` 等非法形走
+          // unsupported 拒臂，同宿主 SyntaxError 面对齐）。
+          || (pname === 'state' && parg !== null && _zwIsCssIdentArg(parg))
+          // k211：`:is()`/`:where()`（Selectors 4 forgiving selector list）——供给
+          // `:is(:state(foo))` 嵌套形；unsupported 段 forgiving 跳过（求值臂同口径）。
+          || ((pname === 'is' || pname === 'where') && parg !== null)
           // :has-slotted（css-scoping-1，csswg-drafts #10586 tentative）——仅
           // bare 形合法；函数形 `:has-slotted(<compound>)` 走 unsupported 拒臂
           //（求值臂同口径，_matchPseudosOf has-slotted 分支）。
@@ -11912,8 +11996,30 @@
         var ngroups = _splitSelectorListOf(String(ps.arg || ''));
         for (var ni = 0; ni < ngroups.length; ni++) {
           var nc = _parseCompoundOf(String(ngroups[ni]).trim());
-          if (!nc || nc.unsupported || _matchCompoundOf(info.proxy, nc)) return false;
+          // k211：内段 pseudos 同链求值（`:not(:state(foo))` 嵌套面）——旧版只判
+          // _matchCompoundOf，内段伪类（first-child 等）恒不参与＝over-match。
+          if (!nc || nc.unsupported
+            || (_matchCompoundOf(info.proxy, nc) && _matchPseudosOf(nc, info))) return false;
         }
+      } else if (ps.name === 'is' || ps.name === 'where') {
+        // k211：Selectors 4 `:is()`/`:where()` forgiving selector list——任一段命中即
+        // 命中；unsupported/不可解析段 forgiving 跳过（不 over-reject），全不中才否。
+        // 内段 pseudos 同链求值（`:is(:state(foo))` 嵌套面）。
+        var igroups = _splitSelectorListOf(String(ps.arg || ''));
+        var iany = false;
+        for (var ii = 0; ii < igroups.length; ii++) {
+          var ic = _parseCompoundOf(String(igroups[ii]).trim());
+          if (!ic || ic.unsupported) continue;
+          if (_matchCompoundOf(info.proxy, ic) && _matchPseudosOf(ic, info)) { iany = true; break; }
+        }
+        if (!iany) return false;
+      } else if (ps.name === 'state') {
+        // k211：HTML §custom-state-pseudo-class——CustomStateSet（elementInternals.states）
+        // 含该 ident（转义消解后 percent 编码逐项比对）即匹配。成员集单点＝印记属性
+        // data-zw211states（part16 stamp，与 dom is_element_in_state 同源读面）；非法
+        // 实参 parse 侧文法门已拒，此处只见合法 ident。
+        // https://html.spec.whatwg.org/multipage/custom-elements.html#custom-state-pseudo-class
+        if (!_zwElementHasState(info.proxy, String(ps.arg || ''))) return false;
       } else if (ps.name === 'checked') {
         var ck = false;
         try { ck = info.proxy.checked === true || String(info.proxy.checked) === 'true'; } catch (_e) { ck = false; }

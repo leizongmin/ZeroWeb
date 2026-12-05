@@ -5460,8 +5460,16 @@
     return parts.join('\n');
   }
   function _zwAdoptedPush() {
-    if (typeof __zw_set_adopted_css !== 'function') return;
-    try { __zw_set_adopted_css(_zwAdoptedCombinedText()); } catch (_ePush) {}
+    if (typeof __zw_set_adopted_css === 'function') {
+      try { __zw_set_adopted_css(_zwAdoptedCombinedText()); } catch (_ePush) {}
+    }
+    // k211（wptfyi-dom）：shadow 作用域 wire 同步重发——constructable adopted 表
+    // cssText 经 s168 宿主记录下发（part03 _zwSsRecomputeExt 并挂），gCS 引擎只在
+    // 下次 compute 读线程槽；adopted 变更后不重发则 :host 段 stale（原仅文档级
+    // __zw_set_adopted_css 合并，:host 在文档级联无宿主锚定恒不匹配）。
+    if (typeof globalThis._zwSsRecomputeExt === 'function') {
+      try { globalThis._zwSsRecomputeExt(); } catch (_ePush2) {}
+    }
   }
   // 恢复文本钩子（R-t2qq 二轮返修 D2）：worker SetDomSnapshot 臂取本返回值调 host 回调
   // `__zw_adopted_restore(text)` 装槽——同文档快照刷新（sandbox 不重建）后把闭包持的
@@ -5631,8 +5639,35 @@
       get: function () {
         var k = null;
         try { k = this.__zwHandle; } catch (_eKg) {}
-        var m = (k != null) ? _zwShadowAdoptedByKey[k] : null;
-        return m ? m : [];
+        if (k == null) return [];
+        // k211：惰性持久 backing——常见用法 `attachShadow().adoptedStyleSheets.push(css)`
+        // 只经 getter（setter 不触发）；getter 若返临时数组 push 即丢（probe13
+        // `push-ok len=0` 定谳，state-css-selector-shadow-dom 全页黑首因）。真平台返
+        // FrozenArray 快照（push 抛）；本 shim 已取活体数组近似——backing 持久化让
+        // push 生效，push 变异经下方包装重推级联。
+        var m = _zwShadowAdoptedByKey[k];
+        if (!m) {
+          m = [];
+          try { _zwShadowAdoptedByKey[k] = m; } catch (_eAdL) {}
+        }
+        if (m.push === Array.prototype.push) {
+          // k211：in-place push 变异触发——spec FrozenArray 近似差（真平台返回冻结
+          // 数组 push 不可用；本 shim 活体数组 push 即生效须有变更信号面）。push 换
+          // 包装（变更后 _zwAdoptedPush 重推 adopted 文档级文本＋shadow 作用域 wire，
+          // 引擎 gCS 下次 compute 读线程槽即见）；其余 in-place 变异器（splice/pop 等）
+          // 不在触发面（FIXME：语料未及——setter/replace*/insertRule/deleteRule 已由
+          // _zwAdoptedPush 覆盖）。包装 name 对齐原生（idlHarness member 断言先例
+          // part16 _k117CSDelete）。
+          var _zwAdPush = function push() {
+            var r = Array.prototype.push.apply(this, arguments);
+            try { _zwAdoptedPush(); } catch (_eAdP) {}
+            return r;
+          };
+          try {
+            Object.defineProperty(m, 'push', { value: _zwAdPush, writable: true, enumerable: false, configurable: true });
+          } catch (_eAdW) {}
+        }
+        return m;
       },
       set: function (v) {
         var k = null;

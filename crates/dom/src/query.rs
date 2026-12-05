@@ -207,6 +207,15 @@ pub enum PseudoClass {
     /// → `:defined` 返 true。镜像 R3271 fast-path 的连字符启发式（更精确的 PotentialCustomElementName
     /// 见 [`is_valid_custom_element_name`]）。registry-aware 精确化（engine 注入已注册名集）为 follow-up。
     Defined,
+    /// `:state(<ident>)`——HTML §custom-state-pseudo-class（k211）：元素
+    /// CustomStateSet（`elementInternals.states`）含该 ident 时匹配。值为**转义
+    /// 消解后**的 ident 原文（解析时经 [`parse_css_ident_arg`] 解 `\` 转义，如
+    /// `\(escaped\ state` → `(escaped state`）；求值单点 [`is_element_in_state`]——
+    /// 读 JS CustomStateSet 包装面写入元素的状态印记属性（[`STATE_MARK_ATTR`]，
+    /// percent-编码成员集；真平台 states 是 internals 内部状态非内容属性，印记是
+    /// matches/级联/离线 gCS 三求值面的统一数据通道）。
+    /// https://html.spec.whatwg.org/multipage/custom-elements.html#custom-state-pseudo-class
+    State(String),
     /// `:blank`——值空或纯空白的文本输入控件（CSS UI L4 / Selectors L4 §12）：`<input>` 的 `value`
     /// 属性空/缺省，或 `<textarea>` 的文本内容空/纯空白。与 [`PseudoClass::PlaceholderShown`] 的空值
     /// 检测同源，但**不要求** `placeholder` 属性（无条件空值匹配）。延后至
@@ -636,6 +645,11 @@ impl SimpleSelector {
             // [`is_defined_element_state`]：非 HTML ns 恒 defined；带 is 值 →
             // customized built-in 候选按 registry 表；其余按合法 CE 名静态近似）。
             PseudoClass::Defined => is_defined_element_state(elem),
+            // `:state(<ident>)`——HTML §custom-state-pseudo-class（k211）：元素
+            // CustomStateSet 含该 ident。单点 [`is_element_in_state`]——印记属性
+            // percent-解码逐项比对（CSS ident 转义已在解析时消解），纯属性求值
+            // 无需 Document 语境，matches_full 直接判定（非延后族）。
+            PseudoClass::State(state) => is_element_in_state(elem, state),
             // `:scope`/`:lang()`/`:dir()`/`:target`/`:valid`/`:invalid`/`:in-range`/`:out-of-range`
             // 需 Document 祖先链/根/URL/约束属性上下文，延后返 true，由 Document::element_matches_selector
             // 复评（镜像 :disabled 两阶段模式）。
@@ -1461,6 +1475,126 @@ pub fn is_defined_element_state(elem: &ElementData) -> bool {
     !is_valid_custom_element_name(local)
 }
 
+/// k211 `:state()` 求值的状态印记属性名——JS CustomStateSet 包装面（engine shim
+/// part16 `add`/`delete`/`clear` 包装）在成员变化时以 percent-编码、空白分隔的成员
+/// 集印入。真平台 states 是 elementInternals 内部状态非内容属性；印记属性是 Rust
+/// 求值面（[`PseudoClass::State`] matches_full / style-system matcher / 离线 gCS
+/// 文档）唯一可见的数据通道——序列化天然携带、属性变更走标准 mutation 失效面
+/// （无独立缓存失效钩）。
+/// FIXME(internals): 序列化层原生携带 internals 状态后移除印记通道。
+pub const STATE_MARK_ATTR: &str = "data-zw211states";
+
+/// 判定元素 CustomStateSet 是否含 `state`（HTML §custom-state-pseudo-class，k211）。
+///
+/// 读状态印记属性（[`STATE_MARK_ATTR`]，JS CustomStateSet 包装面写入），percent-解码
+/// 逐项比对。`state` 为转义消解后的 ident 原文（解析时 [`parse_css_ident_arg`] 已解）；
+/// 比对大小写敏感（判据钉面 `:state(foo)` 不命中 `innerfoo` 族）。印记缺席（无
+/// internals 元素 / states 从未触及）→ 不匹配。
+///
+/// `pub`：style-system matcher 的 CSS 级联求值复用（与 DOM 查询引擎同源单点）。
+pub fn is_element_in_state(elem: &ElementData, state: &str) -> bool {
+    let Some(mark) = elem.get_attribute(STATE_MARK_ATTR) else {
+        return false;
+    };
+    mark.split_ascii_whitespace()
+        .any(|enc| percent_decode_utf8(enc).as_deref() == Some(state))
+}
+
+/// percent-解码（UTF-8；`%XX` 十六进制字节对；非法 `%` 序列按字面保留）。
+///
+/// JS 侧印记用 `encodeURIComponent`（转义除 `A-Za-z0-9-_.!~*'()` 外全部字节——含
+/// 空白/引号/括号，空白分隔可靠），此处为其逆运算。
+fn percent_decode_utf8(s: &str) -> Option<String> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 3 <= bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).ok()?;
+            if let Ok(b) = u8::from_str_radix(hex, 16) {
+                out.push(b);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8(out).ok()
+}
+
+/// 解析 `:state()` 实参的 CSS ident 文法（CSS Syntax §4.3.3 ident token 产文法，
+/// k211）：返回转义消解后的 ident 值；非单 ident 形 → None。
+///
+/// 文法要点：首字符 nmstart（`_`/ASCII 字母/≥U+0080）或 `-`（后随不得为 digit——
+/// `-16px` 是 dimension 非 ident；`--16px`、`--` 合法 custom-ident 形）或 `\` 转义；
+/// 后续 nmchar（nmstart ∪ digit ∪ `-`）；`\` 转义 = 1-6 位 hex（可后随单个空白，
+/// CSS Syntax §4.3.10 consume-escaped-code-point）或任意单个其余字符——`\(escaped\ state`
+/// → `(escaped state`。未转义空白/`(`/`)`/`=` 等特殊字符、digit 首字符（`16px`
+/// dimension 形）、空串均非法（判据 `:state( foo bar)`/`:state(16px)`/`:state()` 钉面）。
+fn parse_css_ident_arg(raw: &str) -> Option<String> {
+    #[inline]
+    fn is_nmstart(c: char) -> bool {
+        c == '_' || c.is_ascii_alphabetic() || c >= '\u{80}'
+    }
+    #[inline]
+    fn is_nmchar(c: char) -> bool {
+        is_nmstart(c) || c.is_ascii_digit() || c == '-'
+    }
+    let mut chars = raw.chars().peekable();
+    let mut out = String::with_capacity(raw.len());
+    // 首字符段：digit 首字符（`16px`）直接非法；`-` 首后随不得 digit；转义形落
+    // 下方主循环统一处理。
+    match chars.peek().copied() {
+        None => return None,
+        Some('\\') => {}
+        Some('-') => {
+            chars.next();
+            match chars.peek().copied() {
+                None => return None,
+                Some(n) if n.is_ascii_digit() => return None,
+                _ => out.push('-'),
+            }
+        }
+        Some(c) if is_nmstart(c) => {
+            chars.next();
+            out.push(c);
+        }
+        Some(_) => return None,
+    }
+    while let Some(&c) = chars.peek() {
+        if c == '\\' {
+            chars.next();
+            let nc = chars.next()?;
+            if nc.is_ascii_hexdigit() {
+                let mut hex = String::new();
+                hex.push(nc);
+                while hex.len() < 6 && matches!(chars.peek(), Some(&h) if h.is_ascii_hexdigit()) {
+                    hex.push(chars.next().unwrap());
+                }
+                // hex 转义后至多单个空白被消费（CSS Syntax §4.3.10）。
+                if matches!(chars.peek(), Some(&w) if matches!(w, ' ' | '\t' | '\n' | '\r' | '\u{C}')) {
+                    chars.next();
+                }
+                let cp = u32::from_str_radix(&hex, 16).ok()?;
+                if cp == 0 || (0xD800..=0xDFFF).contains(&cp) {
+                    out.push('\u{FFFD}');
+                } else {
+                    out.push(char::from_u32(cp).unwrap_or('\u{FFFD}'));
+                }
+            } else {
+                out.push(nc);
+            }
+        } else if is_nmchar(c) {
+            chars.next();
+            out.push(c);
+        } else {
+            return None;
+        }
+    }
+    Some(out)
+}
+
 /// 判定 tag 名是否为**合法 custom element 名**（HTML spec PotentialCustomElementName，
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#prod-potentialcustomelementname）。
 ///
@@ -2099,6 +2233,12 @@ fn parse_pseudo(name: &str, args: Option<&str>) -> Option<PseudoClass> {
         // `:defined`——HTML §3.1.3 元素已定义（内置或已升级 custom element）。无参，纯元素 tag 名求值
         //（matches_full 内经 [`is_valid_custom_element_name`] 静态近似：合法 CE 名 → 未升级 → 不匹配）。
         "defined" => Some(PseudoClass::Defined),
+        // `:state(<ident>)`——HTML §custom-state-pseudo-class（k211）。实参文法 = 单个
+        // CSS ident token（可 `--` 开头、可含 `\` 转义——`\(escaped\ state` 合法；空参/
+        // 多 token（`foo bar`）/digit 首字符（`16px` dimension 形）等非法 → None → 上层
+        // SyntaxError）。值存转义消解后的 ident 原文。
+        // https://html.spec.whatwg.org/multipage/custom-elements.html#custom-state-pseudo-class
+        "state" => Some(PseudoClass::State(parse_css_ident_arg(trim_ascii_ws(args?))?)),
         // `:blank`——值空或纯空白的文本输入控件（CSS UI L4 / Selectors L4 §12）。无参，延后至
         // Document::is_blank_element 复评（须读 textarea 子文本）。
         "blank" => Some(PseudoClass::Blank),
@@ -2316,11 +2456,13 @@ fn parse_simple_selector_ctx(
                 // 期望合法零匹配；伪元素匹配恒 false 无需完整 args）。
                 // FIXME(selectors-4): 深度扫描无引号感知——`[title=")"]` 形值内
                 // 括号仍会误配（与既有 find 行为同级，属性值实参语料未见）。
-                let close = if double_colon {
-                    find_matching_paren(&r[name_end..])
-                } else {
-                    r[name_end..].find(')')
-                };
+                // k211：单冒号伪类实参同样深度感知配对——裸 find(')') 在内层
+                // 函数伪类（`:is(:state(foo))`/`:host(:state(green))`）首闭括号截断
+                // 实参、残余 `)` 成分尾垃圾 → 整选择器误判非法（k211 探针定谳；
+                // k132 双冒号已深度感知，单冒号从此同制——嵌套函数伪类 spec 合法形，
+                // Selectors L4 §4.3/§4.5）。R159 未闭合宽容保持（None → args 到串尾）。
+                // https://html.spec.whatwg.org/multipage/custom-elements.html#custom-state-pseudo-class
+                let close = find_matching_paren(&r[name_end..]);
                 match close {
                     Some(close) => {
                         closed = true;
@@ -3554,11 +3696,9 @@ mod zz_r156_tests {
         // 深度感知实参（k132：嵌套伪类实参不被内层闭括号截断）。
         assert!(selector_is_valid("::slotted(:not(.a))"), "nested arg depth-aware");
         assert!(selector_is_supports_valid("::slotted(:not(.a))"));
-        // 单冒号老路径零漂移护栏：`:not(:is())` 嵌套保守拒形不变（T56 钉）。
-        assert!(
-            !selector_is_valid(":not(:is(.a))"),
-            "free-state legacy conservative form"
-        );
+        // 单冒号老路径 k211 起同制：`:not(:is(.a))` 嵌套函数伪类实参深度感知
+        // 配对（原「首个 `)` 截断 → dangling 段拒绝」保守形随勘废，T56 同步）。
+        assert!(selector_is_valid(":not(:is(.a))"), "nested arg depth-aware (k211)");
     }
 
     #[test]
