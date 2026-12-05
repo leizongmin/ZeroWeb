@@ -2045,6 +2045,17 @@ impl LayoutEngine {
         //（避 R1542 高度传播 net-negative 墙；height 传播由 step 3.x layout-time
         // apply_vertical_block_flow_sizing 经 taffy 重跑解，env ZW_VERTICAL_BLOCK_FLOW_LAYOUT）。
         // env ZW_VERTICAL_BLOCK_FLOW default-on（`=0` kill-switch）。
+        // R4450（css-writing-modes-3 §8 #principal-flow）：根盒 writing_mode 字段
+        // 对齐 principal writing mode——body 传播臂（root_cb_wm vertical、html 自身
+        // computed 仍 htb）下根盒已按转置帧 extract（R5498），字段须记录实际布局帧；
+        // normalize_vertical_root_extent / anchor_vrl·vlr·slr_root_* 链与根 htb 补丁
+        // pass（abspos inset / auto margin 居中 / 固定 margin）皆以本字段为 gate——
+        // 显式 vertical 根字段本为自身值（各 vertical 臂生效），传播页对齐显式页
+        // 行为即本刀目标。root_cb_wm 经 is_vertical_block_flow gate 只会是
+        // VerticalRl/Lr；writing_mode_sideways_lr 保持自身值（传播域不含 sideways）。
+        if root_frame_transposed && !root_box.writing_mode.is_vertical_block_flow() {
+            root_box.writing_mode = root_cb_wm.clone();
+        }
         crate::vertical_block_flow::apply_vertical_block_flow(
             &mut root_box,
             styles,

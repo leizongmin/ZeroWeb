@@ -900,6 +900,27 @@ pub(crate) fn root_cb_writing_mode(doc: &Document, styles: &HashMap<NodeId, Comp
         return WritingModeValue::HorizontalTb;
     }
     let root = find_first_element(doc, doc.root());
+    // R4450（css-writing-modes-3 §8 #principal-flow）：根元素有第一个 body
+    // element 子时 principal writing mode 无条件取其 writing-mode（html 自身
+    // 值不参与裁决——chrome oracle /tmp/zw-p4443/../p4450 双案：html 无声明与
+    // 显式 horizontal-tb 均传播，body 自身布局保持不变 BODY 100x395）。ZW 支持
+    // 域即 is_vertical_block_flow（R1785 sideways-* parse 时已规范化），非支持
+    // 域回落根元素臂零扰。
+    let mut cur = doc.first_child(root);
+    while let Some(child) = cur {
+        let is_body = doc
+            .get(child)
+            .is_some_and(|n| matches!(&n.kind, zero_dom::NodeKind::Element(e) if e.local_name() == "body"));
+        if is_body {
+            if let Some(s) = styles.get(&child) {
+                if s.writing_mode.is_vertical_block_flow() {
+                    return s.writing_mode.clone();
+                }
+            }
+            break;
+        }
+        cur = doc.next_sibling(child);
+    }
     styles
         .get(&root)
         .map(|s| s.writing_mode.clone())
