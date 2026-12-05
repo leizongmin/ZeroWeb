@@ -4816,7 +4816,8 @@ impl StyleSystem {
         }
 
         // 4.5. 在级联值中解析 var() 引用
-        let mut resolved_cascaded = resolve_var_in_cascaded(cascaded, &self.custom_properties);
+        let mut resolved_cascaded =
+            resolve_var_in_cascaded(cascaded, &self.custom_properties, &self.registered_properties);
 
         // 4.53. k270：var() 替换产物 revert 族级联重解释（css-variables-1 §3
         // substitute-a-var＋css-cascade-4 §revert / cascade-5 §revert-layer /
@@ -5740,7 +5741,75 @@ impl StyleSystem {
         // 保原文/%-echo 保留形）哨兵永续 → apply 拒 → 初始值（IACVT 等价，
         // 与首趟展开失败丢弃 outcome 恒等）。kill-switch 同 `ZW_SHORTHAND_VAR`。
         // <https://drafts.csswg.org/css-values-5/#random-evaluating>
-        let resolved_cascaded = shorthand::expand_pending_shorthands(resolved_cascaded);
+        let mut resolved_cascaded = shorthand::expand_pending_shorthands(resolved_cascaded);
+        let prefers_dark = matches!(self.prefers_color_scheme, PrefersColorSchemeValue::Dark);
+
+        // 4.9. k294：标准属性槽产物无效 IACVT 裁定站（css-variables-1 §3.4
+        // invalid at computed-value time × css-properties-values-api-1 §4.1
+        // 注册示例——var() 代入成功但产物不合属性文法＝消费声明 invalid at
+        // computed-value time → 声明弃置＝unset 语义：继承属性回父值、非继承
+        // 属性回 initial（与既有 apply 失败钉 initial 同观测零漂）。
+        // property-cascade「未注册 --my-color: url(not-a-color) → color 应
+        // 继承 rgb(1,1,1)，got 钉 initial rgb(0,0,0)」判例直靶。仅裁 var()
+        // 污染声明（cascaded raw 含 var(）——未污染声明解析期已按文法裁，
+        // oracle 全量复裁会误丢上下文依赖合法值；oracle 值形＝消费端
+        // resolve_keyword Concrete(trimmed) 同式（代入产物首尾空白非文法
+        // invalid——universal 空值代换「var(--x) green」→「 green」判例）；
+        // 简写 var() 形经 pending-
+        // substitution 展开的长手不在 cascaded 直查域，维持既有处置
+        //（FIXME(k294+): pending-value 长手 fallback 语义）。oracle 豁免门同
+        // 4.75 k260.2 续解形臂：css-wide 关键字产物（4.53 级联重解释域）、
+        // dashed-function/random/substitution-fn（var/env 残）/树计数/
+        // attr(/ident( 残形＝4.755/4.7/4.76/4.75/k287/g19 后续站域。
+        // <https://drafts.csswg.org/css-variables-1/#invalid-variables>
+        {
+            let mut prod_iacvt: Vec<String> = Vec::new();
+            for (prop, val) in &resolved_cascaded {
+                if prop.starts_with("--") {
+                    continue;
+                }
+                let Some(raw) = cascaded.get(prop.as_str()) else {
+                    continue;
+                };
+                // oracle 域门：本站收窄 color 族（语料钉死产物无效→unset 处置
+                // 的属性面——property-cascade color 槽判例；k288 cycles test5
+                // color 槽同族）。全域 oracle 存在 apply 缺臂盲区：known_
+                // properties 是 supports 注册面（stroke-dasharray 等在册但
+                // apply 无臂、值走 svg_presentation_decl 表外承载 k277 面），
+                // 缺臂属性 oracle 恒 false＝合法代换产物被误杀（svgpres
+                // stroke-dasharray/offset 2P2F 实证）。缺臂感知 oracle
+                //（arm-aware probe）挂 FIXME(k294+)。
+                // FIXME(k294+): pending-value 长手 fallback 语义＋arm-aware
+                // oracle 全族扩展。
+                if !matches!(prop.as_str(), "color" | "background-color") {
+                    continue;
+                }
+                if !raw.contains("var(")
+                    || is_css_wide_keyword_value(val)
+                    || has_dashed_function_call(val)
+                    || decl_value_has_random(val)
+                    || has_substitution_fn_call(val)
+                    || decl_value_has_tree_counting(val)
+                    || val.contains("attr(")
+                    || val.contains("ident(")
+                {
+                    continue;
+                }
+                if !crate::property::apply::apply_property_value_with_quirks(
+                    &mut crate::property::ComputedStyle::default(),
+                    prop,
+                    val.trim(),
+                    quirks_mode == QuirksMode::Quirks,
+                    prefers_dark,
+                    None,
+                ) {
+                    prod_iacvt.push(prop.clone());
+                }
+            }
+            for k in prod_iacvt {
+                resolved_cascaded.remove(&k);
+            }
+        }
 
         // 5. 计算继承样式（prefers-color-scheme 参与 color-scheme used-scheme 合成）
         // g19：级联值含 sibling-index()/sibling-count() 形时计算元素兄弟序位置
@@ -5748,7 +5817,6 @@ impl StyleSystem {
         // 已代入（4.5 后检测），inline/UA 源同覆盖。
         // https://drafts.csswg.org/css-values-5/#tree-counting
         let sibling = cascaded_has_tree_counting(&resolved_cascaded).then(|| sibling_position(doc, element));
-        let prefers_dark = matches!(self.prefers_color_scheme, PrefersColorSchemeValue::Dark);
         let mut style = inheritance::compute_inherited_style_with_quirks(
             parent_style,
             &resolved_cascaded,
@@ -6094,6 +6162,7 @@ impl StyleSystem {
 fn resolve_var_in_cascaded(
     cascaded: &HashMap<String, String>,
     custom_properties: &HashMap<String, String>,
+    registered_properties: &HashMap<String, RegisteredProperty>,
 ) -> HashMap<String, String> {
     cascaded
         .iter()
@@ -6130,7 +6199,32 @@ fn resolve_var_in_cascaded(
                     // 行只裁原文形，产物残留 env( 恒留 → 消费属性解析失败
                     // IACVT）。无 env( 残留时二次扫描零替换原样返回（contains
                     // 预门零代价）。
-                    None => return None,
+                    // k294：缺失注册属性 initial 换入臂（css-properties-values-
+                    // api-1 §2.7「registered custom properties substitute as
+                    // their computed value」× §2.4——typed 注册属性声明值不合
+                    // syntax＝invalid at computed-value time，计算值＝注册
+                    // initial；标准属性槽消费端代入合法拿到该值。property-
+                    // cascade「注册后 color 应得 initial rgb(3,3,3)/rgb(4,4,4)」
+                    // 判例直靶——k292 typed 门删键后槽级 None 弃置＝unset 继承，
+                    // 消费端误取父值。universal 语法注册（无 initial 语义）与
+                    // 未注册缺失键不入本臂——guaranteed-invalid 传播不变
+                    // （invalid-at/universal「空串」判例域）。自定义属性消费端
+                    // 读面不经本站——传播通道不受扰。
+                    // <https://drafts.css-houdini.org/css-properties-values-api-1/#substitution-via-var>
+                    None => {
+                        let mut aug = custom_properties.clone();
+                        for (name, reg) in registered_properties {
+                            if reg.syntax.as_deref().is_some_and(|s| s.trim() != "*")
+                                && let Some(iv) = &reg.initial_value
+                            {
+                                aug.entry(name.clone()).or_insert_with(|| iv.clone());
+                            }
+                        }
+                        match computed::resolve_var_checked(&after_env, &aug) {
+                            Some(sub) => sub,
+                            None => return None,
+                        }
+                    }
                 }
             };
             let after = computed::resolve_env(&after).unwrap_or(after);
@@ -7914,6 +8008,12 @@ static K292_IACVT_INHERIT_FACE: [u8; 27] = *b"ZW-K292-IACVT-INHERIT-FACE0";
 #[used]
 #[allow(dead_code)]
 static K293_INHERIT_COMPUTED_FACE: [u8; 30] = *b"ZW-K293-INHERIT-COMPUTED-FACE0";
+
+/// k294 face 指纹（bin 字节锚——`#[used]` 防 release DCE；电池链 gen 门
+/// grep 消费）。
+#[used]
+#[allow(dead_code)]
+static K294_SLOT_IACVT_FACE: [u8; 24] = *b"ZW-K294-SLOT-IACVT-FACE0";
 
 /// k285：engine 注册真值单向推送镜像（`CSS.registerProperty` 成功后调用；
 /// 同名覆盖＝spec 后注册胜出）。`syntax` 为归一描述符内容（engine 侧注册

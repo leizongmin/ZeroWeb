@@ -24,7 +24,7 @@ fn k289_random_item_unselected_branch_var_kept_at_slot() {
     )]
     .into_iter()
     .collect();
-    let out = resolve_var_in_cascaded(&cascaded, &HashMap::new());
+    let out = resolve_var_in_cascaded(&cascaded, &HashMap::new(), &HashMap::new());
     assert!(
         out.contains_key("color"),
         "random-item lazy branch var() failure must not drop the declaration"
@@ -42,7 +42,7 @@ fn k289_ident_no_ctx_kept_at_slot() {
     )]
     .into_iter()
     .collect();
-    let out = resolve_var_in_cascaded(&cascaded, &HashMap::new());
+    let out = resolve_var_in_cascaded(&cascaded, &HashMap::new(), &HashMap::new());
     assert!(
         out.contains_key("view-transition-name"),
         "ident() without ctx must not be judged dead at the slot station"
@@ -62,7 +62,7 @@ fn k289_plain_var_fail_dropped_and_success_substituted() {
     let custom: HashMap<String, String> = [("--def".to_string(), "rgb(1, 2, 3)".to_string())]
         .into_iter()
         .collect();
-    let out = resolve_var_in_cascaded(&cascaded, &custom);
+    let out = resolve_var_in_cascaded(&cascaded, &custom, &HashMap::new());
     assert!(!out.contains_key("color"), "plain var() failure still drops");
     assert_eq!(
         out.get("background-color").map(String::as_str),
