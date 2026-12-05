@@ -11462,26 +11462,32 @@
   // https://drafts.fxtf.org/geometry/#DOMRect
   function _zwDomRectProto(ReadOnly) {
     var p = {};
-    // 派生属性（getter，与 x/y/width/height 实例字段同步——spec §3.2 计算属性）。
-    Object.defineProperty(p, 'top', { get: function () { return this.y; }, enumerable: true });
-    Object.defineProperty(p, 'left', { get: function () { return this.x; }, enumerable: true });
-    Object.defineProperty(p, 'right', { get: function () { return this.x + this.width; }, enumerable: true });
-    Object.defineProperty(p, 'bottom', { get: function () { return this.y + this.height; }, enumerable: true });
+    // 派生属性（getter，spec §3.2 NaN-safe min/max——top/left 取 y/y+height、x/x+width
+    // 的极值（NaN 随传：语料 DOMRect-nan toJSON 判官形——height=NaN 时 top/bottom 须
+    // NaN，简式 `this.y`/`this.x` 漏染；width/height 为负即翻角）。
+    Object.defineProperty(p, 'top', { get: function () { return Math.min(this.y, this.y + this.height); }, enumerable: true });
+    Object.defineProperty(p, 'left', { get: function () { return Math.min(this.x, this.x + this.width); }, enumerable: true });
+    Object.defineProperty(p, 'right', { get: function () { return Math.max(this.x, this.x + this.width); }, enumerable: true });
+    Object.defineProperty(p, 'bottom', { get: function () { return Math.max(this.y, this.y + this.height); }, enumerable: true });
     p.toJSON = function () {
-      return { x: this.x, y: this.y, top: this.y, left: this.x,
-               right: this.x + this.width, bottom: this.y + this.height,
+      return { x: this.x, y: this.y, top: this.top, left: this.left,
+               right: this.right, bottom: this.bottom,
                width: this.width, height: this.height };
     };
     return p;
   }
-  // DOMRectReadOnly：spec §3.2，4 数值字段 + 4 派生 + toJSON。
+  // DOMRectReadOnly：spec §3.2，4 数值字段 + 4 派生 + toJSON。unrestricted double：
+  // NaN/±Infinity 原样保留（R56 同款 `== null` 门——旧 `+x || 0` 把构造入参 NaN 吞成 0，
+  // DOMRect-nan 8F 与 DOMQuad getBounds Infinity 面 bounds 全零的共享根因）。
   function DOMRectReadOnly(x, y, width, height) {
-    this.x = +x || 0; this.y = +y || 0; this.width = +width || 0; this.height = +height || 0;
+    this.x = (x == null) ? 0 : +x; this.y = (y == null) ? 0 : +y;
+    this.width = (width == null) ? 0 : +width; this.height = (height == null) ? 0 : +height;
   }
   DOMRectReadOnly.prototype = _zwDomRectProto(true);
   // DOMRect：spec §3.3，继承 DOMRectReadOnly（gBCR / getClientRects 返回类型，可读写）。
   function DOMRect(x, y, width, height) {
-    this.x = +x || 0; this.y = +y || 0; this.width = +width || 0; this.height = +height || 0;
+    this.x = (x == null) ? 0 : +x; this.y = (y == null) ? 0 : +y;
+    this.width = (width == null) ? 0 : +width; this.height = (height == null) ? 0 : +height;
   }
   // DOMRect 继承 DOMRectReadOnly prototype（spec is-a 关系，`new DOMRect() instanceof DOMRectReadOnly` 成立）。
   DOMRect.prototype = Object.create(DOMRectReadOnly.prototype);

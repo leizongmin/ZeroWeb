@@ -12051,6 +12051,71 @@
   DOMPoint.fromPoint = function (p) { return new DOMPoint(p && p.x, p && p.y, p && p.z, p && p.w); };
   globalThis.DOMPoint = globalThis.DOMPoint || DOMPoint;
 
+  // DOMQuad（Geometry Interfaces spec §5）——四顶点 DOMPoint（[SameObject] readonly，
+  // 内部点可变）。入参按 DOMPointInit/DOMRectInit/DOMQuadInit 字典转换：平台对象
+  // （DOMPoint/DOMRect 等）鸭子读成员；undefined/null 按空字典（语料 DOMQuad-001
+  // testConstructor13 判官形）；其余非 object（number/NaN）→ TypeError
+  // （testConstructor1-4/15）。成员缺省 x/y/z=0、w=1（geometry-1 DOMPointInit）；
+  // NaN/±Infinity 原样保留（R56 同款 `== null` 门，不用 `|| 0`）。
+  // fromRect 四角 (x,y)(x+w,y)(x+w,y+h)(x,y+h)（z=0/w=1，负尺寸即翻角）；getBounds
+  // 按 spec 四角 min/max——NaN 随传（语料 DOMQuad-nan 判官形：单点 NaN 只染本轴；
+  // −∞+∞ 角点算术自然产 NaN，fromRect Infinity 面 bounds 全 NaN 同闭合）。
+  // https://www.w3.org/TR/geometry-1/#DOMQuad
+  function _zwQuadDict(v) {
+    if (v == null) return {};
+    if (typeof v !== 'object' && typeof v !== 'function') {
+      throw new TypeError("The provided value is not of type 'DOMPointInit'.");
+    }
+    return v;
+  }
+  function _zwQuadPoint(d) {
+    return new DOMPoint(
+      (d.x == null) ? 0 : +d.x,
+      (d.y == null) ? 0 : +d.y,
+      (d.z == null) ? 0 : +d.z,
+      (d.w == null) ? 1 : +d.w
+    );
+  }
+  function DOMQuad(p1, p2, p3, p4) {
+    this._p1 = _zwQuadPoint(_zwQuadDict(p1));
+    this._p2 = _zwQuadPoint(_zwQuadDict(p2));
+    this._p3 = _zwQuadPoint(_zwQuadDict(p3));
+    this._p4 = _zwQuadPoint(_zwQuadDict(p4));
+  }
+  ['p1', 'p2', 'p3', 'p4'].forEach(function (n, i) {
+    Object.defineProperty(DOMQuad.prototype, n, {
+      get: function () { return this['_p' + (i + 1)]; }, enumerable: true
+    });
+  });
+  DOMQuad.fromRect = function (o) {
+    var r = _zwQuadDict(o);
+    var x = (r.x == null) ? 0 : +r.x, y = (r.y == null) ? 0 : +r.y;
+    var w = (r.width == null) ? 0 : +r.width, h = (r.height == null) ? 0 : +r.height;
+    var q = new DOMQuad();
+    q._p1 = new DOMPoint(x, y, 0, 1);
+    q._p2 = new DOMPoint(x + w, y, 0, 1);
+    q._p3 = new DOMPoint(x + w, y + h, 0, 1);
+    q._p4 = new DOMPoint(x, y + h, 0, 1);
+    return q;
+  };
+  DOMQuad.fromQuad = function (o) {
+    var d = _zwQuadDict(o);
+    return new DOMQuad(d.p1, d.p2, d.p3, d.p4);
+  };
+  DOMQuad.prototype.getBounds = function () {
+    var xs = [this._p1.x, this._p2.x, this._p3.x, this._p4.x];
+    var ys = [this._p1.y, this._p2.y, this._p3.y, this._p4.y];
+    var left = Math.min.apply(null, xs), right = Math.max.apply(null, xs);
+    var top = Math.min.apply(null, ys), bottom = Math.max.apply(null, ys);
+    return new DOMRect(left, top, right - left, bottom - top);
+  };
+  // [Default] toJSON（WebIDL §3.7.7.1.1）：attribute 值按接口引用原样入果（不对嵌套
+  // interface 调其 toJSON）——djcr T2 断言 json.p1 原型＝DOMPoint.prototype 即此形。
+  DOMQuad.prototype.toJSON = function () {
+    return { p1: this._p1, p2: this._p2, p3: this._p3, p4: this._p4 };
+  };
+  globalThis.DOMQuad = globalThis.DOMQuad || DOMQuad;
+
   // ImageData（R3297 + R34xx 修正）——HTML ImageData spec 构造器。三形式：
   //   `new ImageData(sw, sh[, settings])` → 透明黑（全零）像素数组。
   //   `new ImageData(data, sw[, sh][, settings])` → 包裹既有数据（sh 缺省时高度由
