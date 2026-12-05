@@ -27713,6 +27713,21 @@
     try { var c = elProxy.cells; return (c && c.length) ? c : []; } catch (_e) { return []; }
   }
 
+  // 刀k213（wptfyi-dom 表格 reactions T-ctx）：M-world plain innerHTML 的 fragment
+  // context tag——宿主 local name ∈ table 家族（table/thead/tbody/tfoot/tr/td/th）
+  // 时透传引擎真实 context 片段解析（body 包裹全文档路径按 in-body 规则整体忽略
+  // row-group 起始令牌）；其余 ''＝既有 body 包裹路径零变化。
+  // https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
+  function _zwMElCtxTag(host) {
+    var t = '';
+    try {
+      var ln = String((host && (host.localName || host.tagName)) || '').toLowerCase();
+      if (ln === 'table' || ln === 'thead' || ln === 'tbody' || ln === 'tfoot' ||
+          ln === 'tr' || ln === 'td' || ln === 'th') t = ln;
+    } catch (_eCtx) {}
+    return t;
+  }
+
   // R5265：HTMLTableElement create/delete 派生族共用的**首个匹配直接子元素**索引
   //（无 → -1）。仅直接子（嵌套不算——delete-caption descendant 案 + createTBody
   // nested 案断言面）；localName 匹配 + HTML ns 判定（sel 世界 proxy namespaceURI
@@ -27878,22 +27893,128 @@
     // 覆盖挂载保留原 set（part16 泛化臂 _defAcc 委托 setter——caption/tHead/tFoot
     // 非只读 PutForwards=Node 形，idlharness 断言 desc.set 为 function 且命名
     // 'set <name>'；k192 只换 get，set 原样透传）＋get 补 SetFunctionName 命名
-    //（同 part16 _upgrade 形 'get <name>' 断言）。
-    var _k192Def = function (proto, name, get) {
+    //（同 part16 _upgrade 形 'get <name>' 断言）。刀k213 起 caption/tHead/tFoot
+    // 传第 4 参真 setter（spec 语义，见 _k192SetTblMember）。
+    var _k192Def = function (proto, name, get, set) {
       try { Object.defineProperty(get, 'name', { value: 'get ' + name, configurable: true }); } catch (_eN) {}
+      if (set) { try { Object.defineProperty(set, 'name', { value: 'set ' + name, configurable: true }); } catch (_eNs) {} }
       var _orig = Object.getOwnPropertyDescriptor(proto, name);
       Object.defineProperty(proto, name, { enumerable: true, configurable: true,
-        get: get, set: _orig ? _orig.set : undefined });
+        get: get, set: set || (_orig ? _orig.set : undefined) });
+    };
+    // 刀k213（wptfyi-dom reactions 表格族 T-set）：caption/tHead/tFoot 真 setter——
+    // part05 R5265 trap 面同语义镜像（M-world 判据此前落 part17 k192-block expando
+    // own 槽 stub set：写 own 属性遮蔽本原型 getter、树不入旧子不摘——probe
+    // capSet=identical 而 innerHTML 空树实证）。spec setter steps：null/undefined →
+    // 移除首个匹配元素子；caption 非 caption 形 → TypeError；section 家族非
+    // section 形 → TypeError；localName 不符 → HierarchyRequestError；本表祖先 →
+    // pre-insert HierarchyRequestError；caption 移旧+首子前插；thead/tfoot 捕后位
+    // ref→移旧→插回/末尾追加（thead 无既有子时插首个 tbody、无则 tfoot 前）。祖先
+    // 判走 parentNode 链身份比较（MEl plain 无 sel/handle 章）。插入/摘除经 MEl
+    // 原语（insertBefore/appendChild/remove），CE 反应由原语尾部刀㉚/刀117f 臂派发
+    // （非主文档域门）。part17 k122 对既有 set 外裹 brand+arity 保留语义，本真
+    // setter 使 k192-block expando stub set 分支自然跳过。
+    // https://html.spec.whatwg.org/multipage/tables.html#dom-table-caption
+    var _k192SetTblMember = function (prop) {
+      var _tag = prop === 'tHead' ? 'thead' : (prop === 'tFoot' ? 'tfoot' : 'caption');
+      return function (value) {
+        var self = this;
+        if (value == null) {
+          var _at = _zwTblChildIdx(self, _tag);
+          if (_at >= 0) {
+            var _old0 = self.childNodes[_at];
+            if (_old0 && typeof _old0.remove === 'function') _old0.remove();
+          }
+          return;
+        }
+        var _ln = '';
+        try { _ln = String(value.localName || '').toLowerCase(); } catch (_eLn) {}
+        if (_tag === 'caption') {
+          if (_ln !== 'caption') throw new TypeError("Failed to set the '" + prop + "' property on 'HTMLTableElement': parameter 1 is not of type 'HTMLTableCaptionElement'.");
+        } else if (_ln !== 'thead' && _ln !== 'tbody' && _ln !== 'tfoot') {
+          throw new TypeError("Failed to set the '" + prop + "' property on 'HTMLTableElement': parameter 1 is not of type 'HTMLTableSectionElement'.");
+        } else if (_ln !== _tag) {
+          _throwDom('HierarchyRequestError', "The '" + prop + "' property takes only a '" + _tag + "' element.");
+        }
+        var _anc = self, _isAnc = false, _g = 0;
+        while (_anc && _g++ < 128) {
+          if (_anc === value) { _isAnc = true; break; }
+          try { _anc = _anc.parentNode; } catch (_ePn) { break; }
+        }
+        if (_isAnc) {
+          _throwDom('HierarchyRequestError', 'The new node is an ancestor of the table.');
+        } else if (_tag === 'caption') {
+          var _atC = _zwTblChildIdx(self, 'caption');
+          if (_atC >= 0) {
+            var _oldC = self.childNodes[_atC];
+            if (_oldC && typeof _oldC.remove === 'function') _oldC.remove();
+          }
+          self.insertBefore(value, self.firstChild);
+        } else {
+          var _have = _zwTblChildIdx(self, _tag);
+          if (_have >= 0) {
+            // 先移除旧子（新子未入树）再按原位插回——后位 ref 先捕（同 R5265 口径）。
+            var _old = self.childNodes[_have];
+            var _ref = self.childNodes[_have + 1];
+            if (_old && typeof _old.remove === 'function') _old.remove();
+            if (_ref) self.insertBefore(value, _ref);
+            else self.appendChild(value);
+          } else if (_tag === 'thead') {
+            var _at2 = _zwTblChildIdx(self, 'tbody');
+            if (_at2 < 0) _at2 = _zwTblChildIdx(self, 'tfoot');
+            if (_at2 >= 0) self.insertBefore(value, self.childNodes[_at2]);
+            else self.appendChild(value);
+          } else {
+            self.appendChild(value);
+          }
+        }
+      };
     };
     try {
       _k192Def(_k192Tbl, 'rows', function () { var self = this; return _k192Coll(self, 'rows', function () { return _zwTableRowsAll(self); }); });
       _k192Def(_k192Tbl, 'tBodies', function () { var self = this; return _k192Coll(self, 'tBodies', function () { return _zwTblChildAll(self, 'tbody', null); }); });
-      _k192Def(_k192Tbl, 'caption', function () { return _k192First(this, 'caption'); });
-      _k192Def(_k192Tbl, 'tHead', function () { return _k192First(this, 'thead'); });
-      _k192Def(_k192Tbl, 'tFoot', function () { return _k192First(this, 'tfoot'); });
+      _k192Def(_k192Tbl, 'caption', function () { return _k192First(this, 'caption'); }, _k192SetTblMember('caption'));
+      _k192Def(_k192Tbl, 'tHead', function () { return _k192First(this, 'thead'); }, _k192SetTblMember('tHead'));
+      _k192Def(_k192Tbl, 'tFoot', function () { return _k192First(this, 'tfoot'); }, _k192SetTblMember('tFoot'));
       _k192Def(_k192Sec, 'rows', function () { var self = this; return _k192Coll(self, 'rows', function () { return _zwTblChildAll(self, 'tr', null); }); });
       _k192Def(_k192Row, 'cells', function () { var self = this; return _k192Coll(self, 'cells', function () { return _zwTblChildAll(self, 'td', 'th'); }); });
     } catch (_eK192) {}
+    // 刀k213（wptfyi-dom reactions 表格族 T-del）：deleteCaption/deleteTHead/
+    // deleteTFoot/deleteRow/deleteCell 真实现——此前落 part17 k122 `_k122OpFn`
+    // 泛化 stub（brand+arity+return undefined＝no-op）。语义镜像 trap 面同源件：
+    // deleteCaption/deleteTHead/deleteTFoot 移除首个匹配直接子（无则 no-op 返
+    // undefined）；deleteRow/deleteCell 经 _rowList/_cellList（table+section/row
+    // 的 k192 rows/cells getter 读面）＋IndexSizeError 越界面＋-1 末位；req=1
+    // arity 门由 part17 k122 外裹承载（本实现形参即 length=1）。移除经
+    // victim.remove()（MEl 原语，CE 断连派发尾部臂承载）。
+    // https://html.spec.whatwg.org/multipage/tables.html#dom-table-deleterow
+    var _k192DelTblMember = function (tag) {
+      return function () {
+        var at = _zwTblChildIdx(this, tag);
+        if (at >= 0) {
+          var victim = this.childNodes[at];
+          if (victim && typeof victim.remove === 'function') victim.remove();
+        }
+      };
+    };
+    var _k192DeleteIdx = function (listGet) {
+      return function (index) {
+        index = Number(index); if (isNaN(index)) index = 0;
+        var arr = listGet(this);
+        if (index < -1 || index >= arr.length) _throwDom('IndexSizeError', 'index out of range');
+        var victim = (index === -1) ? arr[arr.length - 1] : arr[index];
+        if (victim && typeof victim.remove === 'function') victim.remove();
+      };
+    };
+    try {
+      _k192Tbl.deleteCaption = _k192DelTblMember('caption');
+      _k192Tbl.deleteTHead = _k192DelTblMember('thead');
+      _k192Tbl.deleteTFoot = _k192DelTblMember('tfoot');
+      var _k192DelRow = _k192DeleteIdx(function (el) { return _rowList(el); });
+      _k192Tbl.deleteRow = _k192DelRow;
+      _k192Sec.deleteRow = _k192DelRow;
+      _k192Row.deleteCell = _k192DeleteIdx(function (el) { return _cellList(el); });
+    } catch (_eK213del) {}
   })();
 
   // detached Document（供 document.implementation.createDocument/createHTMLDocument，R2815；R3013 queryable；
@@ -29189,14 +29310,32 @@
     // https://html.spec.whatwg.org/multipage/custom-elements.html#enqueue-a-custom-element-callback-reaction
     try {
       if (c && c.nodeType === 1 && typeof _ceApplyConn === 'function') {
-        var _k30AncI = node;
-        var _k30DocI = null;
-        var _k30GI = 0;
-        while (_k30AncI && _k30GI++ < 64) {
-          if (_k30AncI.nodeType === 9) { _k30DocI = _k30AncI; break; }
-          _k30AncI = _k30AncI.parentNode;
+        // 刀k213（wptfyi-dom 表格 reactions）：连接判定对齐环 A（appendChild 尾臂
+        // 刀117f 形）——旧 nodeType 9 祖先 walk 在 iframe 双树 plain 视图恒 miss
+        //（body 视图链止于合成 body 字面量，无 Document 节点——环 A 臂 probe T2
+        // chain 注记同源），insertBefore 臂此前未同步换判：reactions 表格族
+        // caption/tHead/tFoot setter 经本原语插入 iframe 树＝connected 恒缺（probe
+        // insertBefore 臂 log= 空而 appendChild 直插臂绿双面实证）。主文档语义零
+        // 触碰（尾门 !== globalThis.document 不变）；detached 真链链顶判读与
+        // _k117fPlainConnected 的 documentElement/body/head 首查一致。
+        // https://html.spec.whatwg.org/multipage/custom-elements.html#enqueue-a-custom-element-callback-reaction
+        var _k30Conn = false;
+        var _k30Doc = null;
+        try { _k30Doc = (node.ownerDocument || null); } catch (_k30od) { _k30Doc = null; }
+        if (typeof _k117fPlainConnected === 'function') {
+          _k30Conn = _k117fPlainConnected(node);
+        } else {
+          var _k30Anc = node;
+          var _k30G = 0;
+          while (_k30Anc && _k30G++ < 64) {
+            if (_k30Anc.nodeType === 9) { _k30Doc = _k30Anc; break; }
+            _k30Anc = _k30Anc.parentNode;
+          }
+          _k30Conn = !!(_k30Doc && _k30Doc !== globalThis.document);
         }
-        if (_k30DocI && _k30DocI !== globalThis.document) _ceApplyConn(c, true, _k30DocI);
+        if (_k30Conn && _k30Doc && _k30Doc !== globalThis.document) {
+          _ceApplyConn(c, true, _k30Doc);
+        }
       }
     } catch (_k30cei) {}
     // 刀102：跨域 insert adoption（`_zwK102AdoptInto`——spec pre-insert adopt 步，
@@ -30783,7 +30922,14 @@
       v = String(globalThis.__zwTtSinkValue('TrustedHTML', v == null ? '' : v, 'Element innerHTML'));
     }
     var kids = [];
-    try { kids = _zwMBuildBodyTree(String(v == null ? '' : v)).childNodes; } catch (_e181p) { kids = []; }
+    // 刀k213（wptfyi-dom 表格 reactions T-ctx）：table 家族宿主透传 context tag——
+    // `thead.innerHTML='<tr><td>...'` 经 body 包裹路径被 in-body 规则剥落行组
+    // （got '<custom-element>...' 只剩孤后代）；spec fragment parsing 以宿主 local
+    // name 为 context。非家族 tag 传 ''＝零变化；_zwMBuildBodyTree 深臂 s10k60
+    // 第 5 参消费。本 setter 只装 MEl plain 面（trap 世界 innerHTML 走引擎
+    // context 路径不经此处）。
+    // https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
+    try { kids = _zwMBuildBodyTree(String(v == null ? '' : v), '', undefined, undefined, _zwMElCtxTag(node)).childNodes; } catch (_e181p) { kids = []; }
     // t7（js-dom P15 修复，对偶面）：被整体替换的旧 handle 子同步摘 host——append
     // 侧已落 host 的子若只清 JS 世界会残留幽灵。新解析子仍为 plain 视图（host 落地
     // 属 insertBefore 对偶后续切片，与修复前一致）。

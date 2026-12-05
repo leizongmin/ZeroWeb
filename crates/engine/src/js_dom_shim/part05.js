@@ -5333,7 +5333,11 @@
             v = String(globalThis.__zwTtSinkValue('TrustedHTML', v == null ? '' : v, 'Element innerHTML'));
           }
           var kids = [];
-          try { kids = _zwMBuildBodyTree(String(v == null ? '' : v)).childNodes; } catch (_e181s) { kids = []; }
+          // 刀k213（wptfyi-dom 表格 reactions T-ctx）：table 家族宿主透传 context
+          // tag（同 part03 _zwInnerHTMLSet 对偶面——本 R181 defineProperty 后装于
+          // iframe 工厂元素，其上为实际生效 setter）。非家族 tag 传 ''＝零变化。
+          // https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
+          try { kids = _zwMBuildBodyTree(String(v == null ? '' : v), '', undefined, undefined, _zwMElCtxTag(el)).childNodes; } catch (_e181s) { kids = []; }
           _zwK91Set(el, 'childNodes',  kids);
           // R365（js-dom M1/M4 CE registry 专项第二片）：**解析子的 node document =
           // 元素当前文档**（spec create-an-element-for-a-token 步骤 1：node document 非
@@ -5406,6 +5410,59 @@
                 }
               }
             } catch (_e365u) {}
+            // 刀k213（wptfyi-dom 表格 reactions T-od）：ownerDocument 继承下钻整
+            // 子树——原只盖顶层 kid，深层解析子无 ownerDocument：连接派发 k117f
+            // 反查按 node.ownerDocument 取 doc registry → 深层 CE entry 恒 miss
+            //（probe 深层臂 log= 空、顶层臂绿双层对照；T-ctx 保留行组结构后 CE
+            // 恒落深层＝tHead/tFoot connected 案根因）。spec fragment parse 产物
+            // node document 归宿主文档（含后代）。
+            // https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
+            var _k213od = function (n) {
+              var subs = null;
+              try { subs = n.childNodes; } catch (_e213o1) { subs = null; }
+              if (subs) for (var oi = 0; oi < subs.length; oi++) {
+                try {
+                  var _k213d = _r365EffDoc;
+                  Object.defineProperty(subs[oi], 'ownerDocument', {
+                    get: function () { return _k213d; },
+                    set: function () {},
+                    configurable: true,
+                  });
+                } catch (_e213o2) {}
+                _k213od(subs[oi]);
+              }
+            };
+            try { _k213od(kids[_r181j]); } catch (_e213od) {}
+          }
+          // 刀k213（wptfyi-dom 表格 reactions T-up）：解析子**整子树**升级——R365
+          // 原只升顶层 kid（`thead.innerHTML='<tr><td><x-ce>'` 的 body 包裹旧形下
+          // x-ce 恰为顶层幸存）；T-ctx 真实 context 片段解析保留行组结构后 CE 落
+          // 深层（tr>td>CE），detached 容器无连接 walk 承载构造，spec fragment
+          // parse 的 upgrade 须在本 setter 收口（HTMLTableElement tHead/tFoot
+          // connected 案 takeLog ['constructed'] 面）。R365 同源直查（_r365Reg.get
+          // + _ceRunCtor）而非 _ceUpgradeSubtree——walker 非参数化链在
+          // _zwCeResolveElementRegistry ≠ 全局实例时提前 return（doc-default 定义的
+          // CE 候选误弃）；P13 一次性门吸收顶层已被 R365 升级者（零重构造）。
+          // detached 文档 _r365Reg null → 整臂跳过零变化（与 R365 顶层同门）。
+          // https://html.spec.whatwg.org/multipage/custom-elements.html#upgrades
+          if (_r365Reg && typeof _ceRunCtor === 'function') {
+            var _k213Walk = function (n) {
+              if (!n || n.nodeType !== 1) return;
+              try {
+                var tg213 = String(n.tagName || '').toLowerCase();
+                if (tg213.indexOf('-') >= 0) {
+                  var ct213 = null;
+                  try { ct213 = _r365Reg.get(tg213); } catch (_e213g) { ct213 = null; }
+                  if (typeof ct213 === 'function') _ceRunCtor(ct213, n);
+                }
+              } catch (_e213w) {}
+              var sub213 = null;
+              try { sub213 = n.childNodes; } catch (_e213w2) { sub213 = null; }
+              if (sub213) for (var si213 = 0; si213 < sub213.length; si213++) _k213Walk(sub213[si213]);
+            };
+            for (var _k213u = 0; _k213u < kids.length; _k213u++) {
+              try { _k213Walk(kids[_k213u]); } catch (_eK213u) {}
+            }
           }
         },
       });
