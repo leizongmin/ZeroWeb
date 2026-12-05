@@ -27215,6 +27215,58 @@
   // 自然换键，弱引用自清——同 `_zwOptionsCollCache` 形）。
   var _zwRowsCollCache = new WeakMap();
 
+  // k192（wptfyi-html）：M 世界表格接口收集面——HTMLTableElement/Section/Row 接口壳
+  //（iface 循环 `Object.create(HTMLElement.prototype)` 空壳）无 rows/tBodies/cells/
+  // caption/tHead/tFoot accessor，R3013 detached Document（createHTMLDocument）产物
+  // 读 rows/tBodies/cells 恒 undefined——clearing-stack-back-to-a-given-context 三页
+  // 42F 全数 `Cannot read properties of undefined (reading 'length')`（doTest 首断言
+  // `table.rows.length` 即炸，A/B 面经 probe4 C4/C5/C6 定谳该世界连 part03 trap 都
+  // 不经过）。trap 世界 proxy get trap 优先供给同名 IDL，本原型面对其零可达零回归；
+  // accessor 复用 trap 世界同源件（_zwTableRowsAll/_zwTblChildAll/_zwTblChildIdx/
+  // _zwMakeHTMLCollection——childNodes/nodeType/localName 泛型读对 MEl plain 对象
+  // 成立，namespaceURI 缺省 xhtml 过 _zwIsHtmlNsEl）。[SameObject] WeakMap 缓存
+  // 同 R5267 口径（键 = MEl 节点本体）。
+  // https://html.spec.whatwg.org/multipage/tables.html#htmltableelement
+  (function () {
+    var _k192Tbl = globalThis.HTMLTableElement && globalThis.HTMLTableElement.prototype;
+    var _k192Sec = globalThis.HTMLTableSectionElement && globalThis.HTMLTableSectionElement.prototype;
+    var _k192Row = globalThis.HTMLTableRowElement && globalThis.HTMLTableRowElement.prototype;
+    if (!_k192Tbl || !_k192Sec || !_k192Row) return;
+    var _k192CollCache = new WeakMap();
+    var _k192Coll = function (self, build) {
+      var c = _k192CollCache.get(self);
+      if (!c) {
+        c = _zwMakeHTMLCollection(build(), { rebuild: build });
+        _k192CollCache.set(self, c);
+      }
+      return c;
+    };
+    var _k192First = function (self, tag) {
+      var idx = _zwTblChildIdx(self, tag);
+      var kids = self.childNodes;
+      return (idx >= 0 && kids) ? kids[idx] : null;
+    };
+    // 覆盖挂载保留原 set（part16 泛化臂 _defAcc 委托 setter——caption/tHead/tFoot
+    // 非只读 PutForwards=Node 形，idlharness 断言 desc.set 为 function 且命名
+    // 'set <name>'；k192 只换 get，set 原样透传）＋get 补 SetFunctionName 命名
+    //（同 part16 _upgrade 形 'get <name>' 断言）。
+    var _k192Def = function (proto, name, get) {
+      try { Object.defineProperty(get, 'name', { value: 'get ' + name, configurable: true }); } catch (_eN) {}
+      var _orig = Object.getOwnPropertyDescriptor(proto, name);
+      Object.defineProperty(proto, name, { enumerable: true, configurable: true,
+        get: get, set: _orig ? _orig.set : undefined });
+    };
+    try {
+      _k192Def(_k192Tbl, 'rows', function () { var self = this; return _k192Coll(self, function () { return _zwTableRowsAll(self); }); });
+      _k192Def(_k192Tbl, 'tBodies', function () { var self = this; return _k192Coll(self, function () { return _zwTblChildAll(self, 'tbody', null); }); });
+      _k192Def(_k192Tbl, 'caption', function () { return _k192First(this, 'caption'); });
+      _k192Def(_k192Tbl, 'tHead', function () { return _k192First(this, 'thead'); });
+      _k192Def(_k192Tbl, 'tFoot', function () { return _k192First(this, 'tfoot'); });
+      _k192Def(_k192Sec, 'rows', function () { var self = this; return _k192Coll(self, function () { return _zwTblChildAll(self, 'tr', null); }); });
+      _k192Def(_k192Row, 'cells', function () { var self = this; return _k192Coll(self, function () { return _zwTblChildAll(self, 'td', 'th'); }); });
+    } catch (_eK192) {}
+  })();
+
   // detached Document（供 document.implementation.createDocument/createHTMLDocument，R2815；R3013 queryable；
   // R3016 traversable）。
   // R3013：body 经 __zw_parse_html_query 支持可写可查——body.innerHTML setter 存解析源，querySelector 族

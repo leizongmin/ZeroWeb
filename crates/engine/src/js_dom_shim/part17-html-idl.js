@@ -506,6 +506,31 @@ HTMLVideoElement:"HTMLMediaElement",
       }
     })(_k122Names[_k122i2]);
   }
+
+  // k192（wptfyi-html）：part03 k192 M 世界表格 getter 先挂只-get accessor
+  //（caption/tHead/tFoot 非只读 PutForwards=Node 形）——上方装配循环的重裹分支
+  // 保留既有 get 但 set 缺失不补（`if (curDesc.set)` 无 set 即不挂），idlharness
+  // 「setter must be function for PutForwards」3F。本块在 k122 装配后补挂同形
+  // set（_k122Accessor 品牌卫兵＋_k122Slot own 槽＋'set <name>' 命名＋route 标），
+  // get 保留 part03 k192 真实现，desc 形沿 k122 accessor（e:true+c:true）。
+  // https://webidl.spec.whatwg.org/#PutForwards
+  var _k192TblI = _k122CtorOf('HTMLTableElement');
+  if (_k192TblI && _k192TblI.prototype) {
+    var _k192Names = ['caption', 'tHead', 'tFoot'];
+    for (var _k192i = 0; _k192i < _k192Names.length; _k192i++) {
+      (function (mName) {
+        try {
+          var d = Object.getOwnPropertyDescriptor(_k192TblI.prototype, mName);
+          if (!d || typeof d.set === 'function') return;
+          var acc = _k122Accessor(mName, _k192TblI, true, false, false, 64);
+          if (acc && typeof acc.set === 'function') {
+            Object.defineProperty(_k192TblI.prototype, mName,
+              { enumerable: true, configurable: true, get: d.get, set: acc.set });
+          }
+        } catch (_eK192s) {}
+      })(_k192Names[_k192i]);
+    }
+  }
 })();
 
 // ── k173（刀173，2026-12-04）：Document.prototype body 真算法＋relList
