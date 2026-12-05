@@ -820,3 +820,125 @@ var _zwK154OCState = new WeakMap();
       { get: _k163D.get, set: _k163Set, enumerable: _k163D.enumerable, configurable: _k163D.configurable });
   } catch (_eK163Sb) {}
 })();
+
+// ── k207（刀207，2026-12-05）：Document 文档级树访问器 detached 域真实现 ──
+// dom-tree-accessors-001 10F 面——detached 文档（implementation.createHTMLDocument/
+// createDocument 产物）六集合 accessor 走 k140 空 HC 占位（length=0 正控断言失败）、
+// anchors/all 缺席（读 null）、getElementsByName k122 路由 stub 返 undefined。
+// 本块自包含（零跨单元裸名——闭包内 helper 跨单元 ReferenceError 教训）：childNodes
+// 树序走查自 documentElement（活树——探针实证 doc.head 是创建期 R130 槽视图不随树
+// 变异，part03 `_zwDocGetTitle` 同根因由该处收窄主文档快道另修）；shadow 树不入
+// host childNodes＝UBE 排除自动成立（nsprobe gETN len=1 双侧）。主文档不经此
+//（proxy trap／detached 工厂 own 面先行遮蔽，k140 同位次注）。集合＝k140 `__zwHC`
+// 协议（HC.prototype 品牌门 length/item/namedItem 读 `__zwHC()`）＋每读重走
+//（rebuild live 形；detached 树小 O(n) 可接受）；gEBN 加 `__zwNL` 印记（R198
+// NodeList instanceof）。`all` 为普通集合形态挂账——HTMLAllCollection 特形
+//（[[IsHTMLDDA]] typeof undefined）纯 JS 不可表达。
+// https://html.spec.whatwg.org/multipage/dom.html#dom-document-images
+(function () {
+  var _D = globalThis.Document;
+  if (!_D || !_D.prototype) return;
+  var _P = _D.prototype;
+  var _HTML_NS = 'http://www.w3.org/1999/xhtml';
+
+  // 树序走查（含 documentElement 本身——all 面 spec 含根）；depth 上限同
+  // part03 `_zwTitleScopeWalk` 64 兜底。
+  function _k207Walk(doc, pred) {
+    var out = [];
+    try {
+      var de = doc.documentElement;
+      if (!de) return out;
+      if (de.nodeType === 1 && pred(de)) out.push(de);
+      (function walk(node, depth) {
+        if (depth > 64 || !node) return;
+        var wk = node.childNodes;
+        if (!wk || typeof wk.length !== 'number') return;
+        for (var i = 0; i < wk.length; i++) {
+          var n = wk[i];
+          if (!n || n.nodeType !== 1) continue;
+          if (pred(n)) out.push(n);
+          walk(n, depth + 1);
+        }
+      })(de, 0);
+    } catch (_eWalk) {}
+    return out;
+  }
+  function _k207Ns(el) {
+    try { return el.namespaceURI; } catch (_eNs) { return null; }
+  }
+  function _k207Attr(el, a) {
+    try { return el.getAttribute ? el.getAttribute(a) : null; } catch (_eAt) { return null; }
+  }
+  function _k207Tag(el, t) {
+    try {
+      var ln = (el.localName != null) ? String(el.localName)
+        : String(el.nodeName || '').toLowerCase();
+      return ln === t;
+    } catch (_eTg) { return false; }
+  }
+  function _k207Make(doc, pred) {
+    var c = Object.create(globalThis.HTMLCollection && globalThis.HTMLCollection.prototype
+      ? globalThis.HTMLCollection.prototype : Object.prototype);
+    try {
+      Object.defineProperty(c, '__zwHC',
+        { value: function () { return _k207Walk(doc, pred); }, writable: true, enumerable: false, configurable: true });
+    } catch (_eMk) {}
+    return c;
+  }
+  function _k207Mount(nm, def) {
+    try {
+      Object.defineProperty(_P, nm, def);
+    } catch (_eMnt) {}
+  }
+  // 六集合（spec 过滤域）：images=img；embeds=embed；plugins=embed＋object 无
+  // data 属性（加载态细分 FIXME）；forms=form；scripts=script；links=link/a/area
+  // 有 href 属性。
+  var _k207Cols = [
+    ['embeds', function (e) { return _k207Ns(e) === _HTML_NS && _k207Tag(e, 'embed'); }],
+    ['plugins', function (e) { return _k207Ns(e) === _HTML_NS && (_k207Tag(e, 'embed') || (_k207Tag(e, 'object') && _k207Attr(e, 'data') == null)); }],
+    ['forms', function (e) { return _k207Ns(e) === _HTML_NS && _k207Tag(e, 'form'); }],
+    ['images', function (e) { return _k207Ns(e) === _HTML_NS && _k207Tag(e, 'img'); }],
+    ['scripts', function (e) { return _k207Ns(e) === _HTML_NS && _k207Tag(e, 'script'); }],
+    ['links', function (e) { return _k207Ns(e) === _HTML_NS && _k207Attr(e, 'href') != null && (_k207Tag(e, 'link') || _k207Tag(e, 'a') || _k207Tag(e, 'area')); }],
+  ];
+  for (var _k207i = 0; _k207i < _k207Cols.length; _k207i++) {
+    (function (nm, pred) {
+      var g = function () {
+        if (!(this instanceof _D)) throw new TypeError('Illegal invocation');
+        return _k207Make(this, pred);
+      };
+      try { Object.defineProperty(g, 'name', { value: 'get ' + nm, configurable: true }); } catch (_eGn) {}
+      _k207Mount(nm, { get: g, set: undefined, enumerable: true, configurable: true });
+    })(_k207Cols[_k207i][0], _k207Cols[_k207i][1]);
+  }
+  // anchors（obsolete：a/area 有 name 属性）＋all（全元素）——缺席面新挂。
+  var _k207Extra = [
+    ['anchors', function (e) { return _k207Ns(e) === _HTML_NS && _k207Attr(e, 'name') != null && (_k207Tag(e, 'a') || _k207Tag(e, 'area')); }],
+    ['all', function (e) { return true; }],
+  ];
+  for (var _k207j = 0; _k207j < _k207Extra.length; _k207j++) {
+    (function (nm, pred) {
+      var g = function () {
+        if (!(this instanceof _D)) throw new TypeError('Illegal invocation');
+        return _k207Make(this, pred);
+      };
+      try { Object.defineProperty(g, 'name', { value: 'get ' + nm, configurable: true }); } catch (_eGn2) {}
+      _k207Mount(nm, { get: g, set: undefined, enumerable: true, configurable: true });
+    })(_k207Extra[_k207j][0], _k207Extra[_k207j][1]);
+  }
+  // getElementsByName：HTML-ns 全元素 name 属性值 identical（dom spec），返
+  // NodeList 印记集合。
+  try {
+    var _k207Gbn = function (name) {
+      if (!(this instanceof _D)) throw new TypeError('Illegal invocation');
+      var v = (name == null) ? 'null' : String(name);
+      var c = _k207Make(this, function (e) { return _k207Ns(e) === _HTML_NS && _k207Attr(e, 'name') === v; });
+      try { c.__zwNL = true; } catch (_eNl) {}
+      return c;
+    };
+    try { Object.defineProperty(_k207Gbn, 'name', { value: 'getElementsByName', configurable: true }); } catch (_eGbn2) {}
+    try { Object.defineProperty(_k207Gbn, 'length', { value: 1, configurable: true }); } catch (_eGbn3) {}
+    _k207Mount('getElementsByName',
+      { value: _k207Gbn, writable: true, enumerable: true, configurable: true });
+  } catch (_eGbn) {}
+})();

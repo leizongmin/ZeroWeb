@@ -37546,10 +37546,31 @@ return e;
     // head 快道仅 root **HTML-ns**：head element 是 HTML 文档语义——XML 文档
     //（SVG-ns "SVG" root 等）的 shim head 槽是 R130 内部构造（恒含空 title 元素，
     // 探针实证）非 spec 语义 head，快道命中会误作 title element（title-09 t5 setter
-    // 由此写穿）。HTML root（含 detached createHTMLDocument）等价性见上注。
-    if (_head && _deNs === _zwHtmlNs) {
+    // 由此写穿）。
+    // 刀207（wptfyi-dom）：快道收窄**主文档**——detached 文档 `doc.head` 是创建期
+    // R130 槽视图，不随树变异（探针实证：innerHTML 换 head 后 doc.head 仍指旧
+    // head/旧空 title，documentElement childNodes 才是活树）；detached HTML 文档
+    // 走全树兜底（树小 O(n) 可接受），主文档 head 为活视图快道保留。
+    if (_head && _deNs === _zwHtmlNs && doc === globalThis.document) {
       var _r = _zwTitleScopeWalk(_head);
       if (_r) return _r;
+    }
+    // 刀207（wptfyi-dom）：detached HTML 文档走 **registry 域**——视图域 walk wrapper
+    // 的文本子未物化（text child data 恒空串，textContent/innerHTML 读空、setter
+    // 栈溢出——probe5/6 实证），registry（getElementsByTagName 快照∪pending）文本
+    // 活且 shadow 不入 registry＝UBE 排除保持（nsprobe len=1）。首命中＝registry
+    // 序首个 HTML-ns title（单 title 形语料全覆盖；多 title detached 树序挂账）。
+    if (doc !== globalThis.document) {
+      try {
+        var _coll = doc.getElementsByTagName('title');
+        for (var _ti = 0; _ti < _coll.length; _ti++) {
+          var _ct = _coll[_ti];
+          if (!_ct || _ct.nodeType !== 1) continue;
+          var _cns = null;
+          try { _cns = _ct.namespaceURI; } catch (_eCn) {}
+          if (_cns === _zwHtmlNs) return _ct;
+        }
+      } catch (_eReg) {}
     }
     return _zwTitleScopeWalk(doc);
   }
