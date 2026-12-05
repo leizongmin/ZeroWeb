@@ -27624,12 +27624,22 @@
     var _k192Sec = globalThis.HTMLTableSectionElement && globalThis.HTMLTableSectionElement.prototype;
     var _k192Row = globalThis.HTMLTableRowElement && globalThis.HTMLTableRowElement.prototype;
     if (!_k192Tbl || !_k192Sec || !_k192Row) return;
+    // k193：缓存按（元素，collection 槽）双键——单 WeakMap 按 self 键时 rows/tBodies
+    // 共条目，先读 rows 再读 tBodies 返回 rows 集合（clearing-stack body-context
+    // "Test <tbody> in <thead>/<tfoot>" 案 doTest 先断言 rows 再断言 tBodies＝
+    // tBodies got 1 ids=tr 根因；spec 每属性独立 [SameObject] 集合）。
+    // https://html.spec.whatwg.org/multipage/tables.html#dom-table-tbodies
     var _k192CollCache = new WeakMap();
-    var _k192Coll = function (self, build) {
-      var c = _k192CollCache.get(self);
+    var _k192Coll = function (self, slot, build) {
+      var rec = _k192CollCache.get(self);
+      if (!rec) {
+        rec = {};
+        _k192CollCache.set(self, rec);
+      }
+      var c = rec[slot];
       if (!c) {
         c = _zwMakeHTMLCollection(build(), { rebuild: build });
-        _k192CollCache.set(self, c);
+        rec[slot] = c;
       }
       return c;
     };
@@ -27649,13 +27659,13 @@
         get: get, set: _orig ? _orig.set : undefined });
     };
     try {
-      _k192Def(_k192Tbl, 'rows', function () { var self = this; return _k192Coll(self, function () { return _zwTableRowsAll(self); }); });
-      _k192Def(_k192Tbl, 'tBodies', function () { var self = this; return _k192Coll(self, function () { return _zwTblChildAll(self, 'tbody', null); }); });
+      _k192Def(_k192Tbl, 'rows', function () { var self = this; return _k192Coll(self, 'rows', function () { return _zwTableRowsAll(self); }); });
+      _k192Def(_k192Tbl, 'tBodies', function () { var self = this; return _k192Coll(self, 'tBodies', function () { return _zwTblChildAll(self, 'tbody', null); }); });
       _k192Def(_k192Tbl, 'caption', function () { return _k192First(this, 'caption'); });
       _k192Def(_k192Tbl, 'tHead', function () { return _k192First(this, 'thead'); });
       _k192Def(_k192Tbl, 'tFoot', function () { return _k192First(this, 'tfoot'); });
-      _k192Def(_k192Sec, 'rows', function () { var self = this; return _k192Coll(self, function () { return _zwTblChildAll(self, 'tr', null); }); });
-      _k192Def(_k192Row, 'cells', function () { var self = this; return _k192Coll(self, function () { return _zwTblChildAll(self, 'td', 'th'); }); });
+      _k192Def(_k192Sec, 'rows', function () { var self = this; return _k192Coll(self, 'rows', function () { return _zwTblChildAll(self, 'tr', null); }); });
+      _k192Def(_k192Row, 'cells', function () { var self = this; return _k192Coll(self, 'cells', function () { return _zwTblChildAll(self, 'td', 'th'); }); });
     } catch (_eK192) {}
   })();
 
@@ -34563,7 +34573,15 @@ return e;
               }
             }
           }
-          if (walk165(c) === true && !all) return true;
+          // k193（wptfyi-html）：template 元素不 descend——M 世界树 contents 内联进
+          // template.childNodes（deep JSON children 字段，.content 别名同源），是
+          // contents 而非文档树成员；doc 级查询须跳过（spec：contents 不在文档树，
+          // doc.querySelector('#id-in-content') 恒 miss——clearing-stack row-context
+          // th1/td1 案）。content 视图查询自 fragment 起步（非 template 元素节点），
+          // 不受本门影响；嵌套 template 内层 contents 同规则逐层隔离。
+          // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+          if (String(c.localName || '').toLowerCase() !== 'template'
+              && walk165(c) === true && !all) return true;
         }
         return false;
       })(_tree);
