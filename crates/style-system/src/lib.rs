@@ -8059,6 +8059,12 @@ static K294_SLOT_IACVT_FACE: [u8; 24] = *b"ZW-K294-SLOT-IACVT-FACE0";
 #[allow(dead_code)]
 static K295_VARDEF_FACE: [u8; 20] = *b"ZW-K295-VARDEF-FACE0";
 
+/// k297 face 指纹（bin 字节锚——`#[used]` 防 release DCE；电池链 gen 门
+/// grep 消费）。
+#[used]
+#[allow(dead_code)]
+static K297_CONTAINER_GATE_FACE: [u8; 28] = *b"ZW-K297-CONTAINER-GATE-FACE0";
+
 /// k285：engine 注册真值单向推送镜像（`CSS.registerProperty` 成功后调用；
 /// 同名覆盖＝spec 后注册胜出）。`syntax` 为归一描述符内容（engine 侧注册
 /// 表回取），按 `@property` 通道同形小写归一——消费门窄域只匹配 typed

@@ -3313,7 +3313,7 @@ fn corner_prop_validate_grammar(prop: &str, v: &str) -> Option<bool> {
 /// shorthand 属性（apply 链无展开臂，展开在 cascade 层）与 css-wide keyword
 /// （Cascading 4 §7.3 上下文无关）同样放行。空值 = 声明移除，恒真。
 pub fn validate_decl_value(property: &str, value: &str) -> bool {
-    const VALIDATED_PROPERTIES: [&str; 117] = [
+    const VALIDATED_PROPERTIES: [&str; 119] = [
         "transform",
         "rotate",
         "scale",
@@ -3662,6 +3662,17 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         "aspect-ratio",
         "box-sizing",
         "height",
+        // container-* 写面文法门（css-contain-3 §container-type：
+        // `normal | size | inline-size`；§container-name：`none | <custom-ident>+`，
+        // none 仅整值单置形合法、custom-ident 排除 default + container-query
+        // 关键字 not/and/or（ASCII CI）——列表成员拒，整值 CSS-wide 形上方
+        // 通用臂放行）。driving: container-type-parsing 23F +
+        // container-name-parsing 17F（invalid 形此前白名单外放行 store 原文
+        // 回显即 Fail）。分派臂见 [`validate_decl_value`] 中段
+        //（transition-property 臂后，<custom-ident> 列表族同域）。
+        // https://drafts.csswg.org/css-contain-3/#container-type
+        "container-type",
+        "container-name",
     ];
     let prop = property.trim().to_ascii_lowercase();
     // sibling-index()/sibling-count() 写面门（CSS Values 5 §tree-counting，
@@ -4418,6 +4429,55 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
                 transition_property_ident_valid(it)
             })
         });
+    }
+    // container-* 写面文法门（css-contain-3 §container-type-property /
+    // §container-name-property）：container-type = `normal | size |
+    // inline-size`（单 token，多 token/垃圾形拒）；container-name = `none |
+    // <custom-ident>+`（none 仅整值单置形合法、列表混入非法；custom-ident
+    // 排除 default + container-query 关键字 not/and/or——ASCII CI；空白分隔
+    // 多 ident 列表合法）。<custom-ident> 近似裁决复用
+    // [`transition_property_ident_valid`]（同文法域——首字母/`--` 前缀/
+    // 非 ASCII，余字母数字 `_-`）。转义形（`\!escaped`）与 css-values-5
+    // ident() 记法形词法超面放行（transition-property 臂同口径 FIXME）；
+    // 替换函数形放行 store 原文（computed 期替换重裁）；整值 CSS-wide
+    // keyword 上方通用臂放行（default 不在集＝invalid 可达本臂）。
+    // （driving: container-type-parsing 23F + container-name-parsing 17F
+    // 此前白名单外放行 store 原文回显即 Fail。）
+    // https://drafts.csswg.org/css-contain-3/#container-type
+    // https://drafts.csswg.org/css-contain-3/#container-name
+    if prop == "container-type" {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        return matches!(v.to_ascii_lowercase().as_str(), "normal" | "size" | "inline-size");
+    }
+    if prop == "container-name" {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        if v.contains('\\') || v.to_ascii_lowercase().contains("ident(") {
+            return true;
+        }
+        let lv = v.to_ascii_lowercase();
+        if lv == "none" {
+            return true;
+        }
+        return !lv.is_empty()
+            && lv.split_ascii_whitespace().all(|tok| {
+                !matches!(
+                    tok,
+                    "none"
+                        | "inherit"
+                        | "initial"
+                        | "unset"
+                        | "revert"
+                        | "revert-layer"
+                        | "default"
+                        | "not"
+                        | "and"
+                        | "or"
+                ) && transition_property_ident_valid(tok)
+            });
     }
     // animation-composition 写面文法门（刀 ANIMCOMP S1，css-animations-2
     // §animation-composition：`<single-animation-composition>#`——单项 =
@@ -5655,6 +5715,74 @@ mod t54_validate_decl_value_tests {
         assert!(!validate_decl_value("transition-property", "revert, top"));
         assert!(!validate_decl_value("transition-property", "revert-layer, top"));
         assert!(!validate_decl_value("transition-property", "top, revert-layer"));
+    }
+
+    #[test]
+    fn knife_container_write_gate_verdicts() {
+        // container-type / container-name 写面文法门钉测（css-contain-3，
+        // 语料驱动——container-type-parsing 23 形 + container-name-parsing
+        // 25 形全形覆盖）。css-wide 整值形由上方通用臂放行（非本臂面）。
+        // https://drafts.csswg.org/css-contain-3/#container-type
+        assert!(validate_decl_value("container-type", "normal"));
+        assert!(validate_decl_value("container-type", "size"));
+        assert!(validate_decl_value("container-type", "inline-size"));
+        assert!(validate_decl_value("container-type", "inherit"));
+        // invalid：外关键字/双 token/逗号形/垃圾形/default。
+        assert!(!validate_decl_value("container-type", "none"));
+        assert!(!validate_decl_value("container-type", "auto"));
+        assert!(!validate_decl_value("container-type", "block-size"));
+        assert!(!validate_decl_value("container-type", "normal normal"));
+        assert!(!validate_decl_value("container-type", "normal inline-size"));
+        assert!(!validate_decl_value("container-type", "inline-size normal"));
+        assert!(!validate_decl_value("container-type", "inline-size inline-size"));
+        assert!(!validate_decl_value("container-type", "inline-size block-size"));
+        assert!(!validate_decl_value("container-type", "block-size inline-size"));
+        assert!(!validate_decl_value("container-type", "size inline-size"));
+        assert!(!validate_decl_value("container-type", "inline-size size"));
+        assert!(!validate_decl_value("container-type", "normal, normal"));
+        assert!(!validate_decl_value("container-type", "foo"));
+        assert!(!validate_decl_value("container-type", "\"foo\""));
+        assert!(!validate_decl_value("container-type", "foo, bar"));
+        assert!(!validate_decl_value("container-type", "#fff"));
+        assert!(!validate_decl_value("container-type", "1px"));
+        assert!(!validate_decl_value("container-type", "default"));
+        assert!(!validate_decl_value("container-type", "size nonsense"));
+        assert!(!validate_decl_value("container-type", "style"));
+        assert!(!validate_decl_value("container-type", "inline-size style"));
+        assert!(!validate_decl_value("container-type", "style inline-size"));
+        assert!(!validate_decl_value("container-type", "style size"));
+        // https://drafts.csswg.org/css-contain-3/#container-name
+        assert!(validate_decl_value("container-name", "none"));
+        assert!(validate_decl_value("container-name", "foo"));
+        assert!(validate_decl_value("container-name", "BAR"));
+        assert!(validate_decl_value("container-name", "foo bar"));
+        assert!(validate_decl_value("container-name", "foo foo"));
+        assert!(validate_decl_value("container-name", "auto"));
+        assert!(validate_decl_value("container-name", "normal"));
+        // 放行形：转义 ident（词法全谱挂账）、css-values-5 ident() 记法、
+        // 替换函数形。
+        assert!(validate_decl_value("container-name", "\\!escaped"));
+        assert!(validate_decl_value("container-name", "ident(--myident 10px)"));
+        assert!(validate_decl_value("container-name", "var(--x)"));
+        // invalid：none 列表混入/逗号形/hash/dimension/reserved（default +
+        // container-query 关键字 ASCII CI）/string token。
+        assert!(!validate_decl_value("container-name", "none none"));
+        assert!(!validate_decl_value("container-name", "foo, bar"));
+        assert!(!validate_decl_value("container-name", "#fff"));
+        assert!(!validate_decl_value("container-name", "1px"));
+        assert!(!validate_decl_value("container-name", "default"));
+        assert!(!validate_decl_value("container-name", "\"initial\""));
+        assert!(!validate_decl_value("container-name", "\"inherit\""));
+        assert!(!validate_decl_value("container-name", "\"unset\""));
+        assert!(!validate_decl_value("container-name", "\"revert\""));
+        assert!(!validate_decl_value("container-name", "\"none\""));
+        assert!(!validate_decl_value("container-name", "\"foo\""));
+        assert!(!validate_decl_value("container-name", "not"));
+        assert!(!validate_decl_value("container-name", "and"));
+        assert!(!validate_decl_value("container-name", "or"));
+        assert!(!validate_decl_value("container-name", "Not"));
+        assert!(!validate_decl_value("container-name", "aNd"));
+        assert!(!validate_decl_value("container-name", "oR"));
     }
 
     #[test]
