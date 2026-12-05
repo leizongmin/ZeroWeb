@@ -2432,7 +2432,7 @@ fn orthog_block_stf_walk(
                 inline_fonts,
                 viewport_width,
                 parent_node_id,
-                b.content_width,
+                (b.content_width, b.content_height),
             );
         }
         orthog_block_stf_walk(child, doc, styles, inline_fonts, viewport_width, in_vertical);
@@ -2446,7 +2446,7 @@ fn orthog_block_stf_child(
     inline_fonts: crate::inline_finalization::InlineFontContext<'_>,
     viewport_width: f32,
     parent_node_id: Option<NodeId>,
-    parent_content_width: f32,
+    parent_content: (f32, f32),
 ) {
     use zero_css_parser::values::LengthValue;
     if c.writing_mode.is_vertical_block_flow() {
@@ -2476,6 +2476,7 @@ fn orthog_block_stf_child(
     let Some(ps) = parent_node_id.and_then(|pid| styles.get(&pid)) else {
         return;
     };
+    let (parent_content_width, parent_content_height) = parent_content;
     let constraint_border = match &ps.width {
         LengthValue::Auto => viewport_width,
         LengthValue::Px(_) => parent_content_width.min(viewport_width),
@@ -2491,9 +2492,26 @@ fn orthog_block_stf_child(
     }
     // shrink-to-fit：约束落 **border-box**（WPT ref 臂 width:100vw + box-sizing:
     // border-box 定谳：正交盒 border-box = 视口宽）——available 先扣自身 frame 再与
-    // content 基 intrinsic 比较：available_border = ICB − Px 水平 margin（auto/% 不计）。
-    let margin_left = resolve_margin_px(&s.margin_left);
-    let margin_right = resolve_margin_px(&s.margin_right);
+    // content 基 intrinsic 比较：available_border = 约束 − 水平 margin。
+    // R5471（css-writing-modes-3 #dimension-mapping + CSS2 §8.3）：margin % 基 =
+    // **CB 行内尺寸**（逻辑）——物理 ml/mr 是 htb 子的行内轴 margin，CB htb 时基 =
+    // 物理 content 宽、CB vertical 时基 = 物理 content 高（R4465 §7.2 同口径；
+    // sizing-orthogonal-percentage-margin 全族 margin:10% 实证：004 容器 vrl
+    // height:200 → ml/mr 20，007/008 容器 height:500 → 50）。Px 同旧；auto/其他 → 0。
+    let pct_base = if ps.writing_mode.is_vertical_block_flow() {
+        parent_content_height
+    } else {
+        parent_content_width
+    };
+    let resolve_margin_against_cb_inline = |value: &LengthValue, base: f32| -> f32 {
+        match value {
+            LengthValue::Px(v) => *v as f32,
+            LengthValue::Percentage(f) => (f / 100.0 * base as f64) as f32,
+            _ => 0.0,
+        }
+    };
+    let margin_left = resolve_margin_against_cb_inline(&s.margin_left, pct_base);
+    let margin_right = resolve_margin_against_cb_inline(&s.margin_right, pct_base);
     let frame_h = c.border_left + c.border_right + c.padding_left + c.padding_right;
     let available_border = constraint_border - margin_left - margin_right;
     if !available_border.is_finite() || available_border <= 0.0 {
@@ -3265,9 +3283,27 @@ fn orthog_reverse_extent_walk(
     ancestor_vertical: bool,
 ) {
     let in_vertical = ancestor_vertical || b.writing_mode.is_vertical_block_flow();
+    // R5471：父（CB）display——行内轴 fit-content 约束只属普通块流 CB（§7.3
+    // orthogonal-auto 的 available = containing block 物理向尺寸）；grid/flex/
+    // table 等格式化上下文的 item extent = 轨道基/测量闭包输入（css-grid-1
+    // §6.6 grid-minimum-size-grid-items 形，k172 回归定谳：grid 50×50 内竖排
+    // 文本 item extent 100 进 rows 轨道基，非 CB 高 50 约束域）。
+    let parent_display_block = b
+        .node_id
+        .and_then(|pid| styles.get(&pid))
+        .is_some_and(|ps| matches!(ps.display, DisplayValue::Block | DisplayValue::ListItem));
     for child in &mut b.children {
         if !in_vertical {
-            orthog_reverse_extent_child(child, doc, styles, inline_fonts);
+            // R5471：父（CB）物理 content (宽, 高) 下传——行内轴约束（§7.3）与
+            // % margin 基（§8.3）都要 CB 尺寸；本盒 content 即子 CB content。
+            orthog_reverse_extent_child(
+                child,
+                doc,
+                styles,
+                inline_fonts,
+                (b.content_width, b.content_height),
+                parent_display_block,
+            );
         }
         orthog_reverse_extent_walk(child, doc, styles, inline_fonts, in_vertical);
     }
@@ -3374,6 +3410,8 @@ fn orthog_reverse_extent_child(
     doc: &zero_dom::Document,
     styles: &HashMap<NodeId, ComputedStyle>,
     inline_fonts: crate::inline_finalization::InlineFontContext<'_>,
+    parent_content: (f32, f32),
+    parent_display_block: bool,
 ) {
     use zero_css_parser::values::LengthValue;
     if !c.writing_mode.is_vertical_block_flow() {
@@ -3601,7 +3639,37 @@ fn orthog_reverse_extent_child(
     }
     // 列断深度 = content_height：compute_final 后终局可信；仍塌 0/inf 则跳过，
     // 不按坏深度断列。
-    let depth = c.content_height;
+    // R5471（css-writing-modes-3 §7.3 orthogonal-auto）：行内轴 fit-content 约束——
+    // htb 父的物理 content 高（−行内轴 margin mt/mb）是竖排子的行内可用空间；
+    // 自由值超约束时按约束断列（sizing-orthogonal-percentage-margin-002：Ahem 25px
+    // 23 字符自由 575 → 约束 200−50−50=100 → 6 列 150 宽）。gate：**父普通块流
+    // CB**（Block/ListItem——grid/flex/table item 的 extent 是轨道基/测量闭包
+    // 输入非 CB 约束域，k172 回归定谳）＋height Auto（definite 高域自身即约束）
+    // ＋纯文本叶（元素子域 intrinsic 深度另账）＋auto/inf 深度 bail 沿旧。
+    // % margin 基 = CB 行内尺寸（父恒 htb → 物理 content 宽，CSS2 §8.3；
+    // 002 mt/mb=10%×500=50，taffy 转置槽同值实证）。
+    let (parent_cw, parent_ch) = parent_content;
+    let pct_base = parent_cw;
+    let resolve_m = |value: &LengthValue| -> f32 {
+        match value {
+            LengthValue::Px(v) => *v as f32,
+            LengthValue::Percentage(f) => (f / 100.0 * pct_base as f64) as f32,
+            _ => 0.0,
+        }
+    };
+    let depth_constrained = if parent_display_block
+        && matches!(s.height, LengthValue::Auto)
+        && !doc
+            .child_nodes(id)
+            .iter()
+            .any(|&cid| matches!(doc.get(cid).map(|n| &n.kind), Some(zero_dom::NodeKind::Element(_))))
+    {
+        let avail_inline = parent_ch - resolve_m(&s.margin_top) - resolve_m(&s.margin_bottom);
+        (avail_inline.is_finite() && avail_inline > 0.5 && avail_inline < c.content_height).then_some(avail_inline)
+    } else {
+        None
+    };
+    let depth = depth_constrained.unwrap_or(c.content_height);
     if !depth.is_finite() || depth <= 0.5 {
         return;
     }
@@ -3723,7 +3791,7 @@ fn orthog_reverse_extent_child(
     // extent 读数退化为 c−min(y)（c=max(container_width+s, depth_end)）——shrink 域
     // 恒等写不劣于现状，grow 域仍正确；镜像感知 extent 待 R5503 后续刀。
     let new_height = if matches!(s.height, LengthValue::Auto)
-        && (has_atomic_inline_child || viv_span_heal)
+        && (has_atomic_inline_child || viv_span_heal || depth_constrained.is_some())
         && inline_extent.is_finite()
         && inline_extent > 0.5
     {
@@ -3733,7 +3801,12 @@ fn orthog_reverse_extent_child(
             (_, LengthValue::Px(hi)) => (0.0, *hi as f32),
             _ => (0.0, f32::MAX),
         };
-        Some((inline_extent + frame_v).max(min_h).min(max_h))
+        // R5471：约束域盒高 = fit-content 约束值本体（css-sizing §5.2：盒行内尺寸
+        // = 约束，末列溢出余量不入盒——IFC 断列按词边界贪心，末列深 = 约束 + 残段，
+        // chrome 盒值恰为约束（002 ref height:100px）。非约束域（原子/span heal）
+        // 维持 extent 真值旧径。
+        let extent = depth_constrained.unwrap_or(inline_extent);
+        Some((extent + frame_v).max(min_h).min(max_h))
     } else {
         None
     };
@@ -3751,14 +3824,6 @@ fn orthog_reverse_extent_child(
         c.content_height = inline_extent;
     }
     // x 不锚整：htb 父块流起始贴左（oracle dx=0），盒右缘自由伸展。
-}
-
-/// Px 定长 margin 解析（auto/% → 0；% 相对 ICB 宽的换算域 FIXME，本臂不计）。
-fn resolve_margin_px(value: &LengthValue) -> f32 {
-    if let LengthValue::Px(v) = value {
-        return *v as f32;
-    }
-    0.0
 }
 
 #[cfg(test)]
