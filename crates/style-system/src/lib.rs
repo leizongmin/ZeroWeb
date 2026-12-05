@@ -4475,7 +4475,14 @@ impl StyleSystem {
                         if skip_raw {
                             continue;
                         }
-                        match typed_registered_length_px(v, font_px, self.viewport_width, self.viewport_height) {
+                        let own_lh_px = own_line_height_px(cascaded, parent_style, font_px);
+                        match typed_registered_length_px(
+                            v,
+                            font_px,
+                            own_lh_px,
+                            self.viewport_width,
+                            self.viewport_height,
+                        ) {
                             Some(px) => *v = px,
                             None => drop_keys.push(k.clone()),
                         }
@@ -6549,11 +6556,15 @@ fn own_font_size_px(
 /// [`computed::resolve_length`]（与标准属性消费端同分辨率语义——em/rem/vw
 /// 及 ex/ic 等字体相对单位同引擎度量，消费端零漂移）；calc 形走 parse_calc
 /// ＋字体/视口上下文求值（rem＝根 font 基、percentage 无 basis → None）。
-/// 首字节门拒关键字/函数残形（auto/thin 等 `<length>` 语法外形）。返回
-/// None＝不合 `<length>` 语法 → 调用方删键回落（guaranteed-invalid）。
+/// k287：lh 基＝调用方传入的元素 used line-height（css-values-4 #lh——
+/// registered-property-computation `10lh` @ `line-height: 20px` → `200px`
+/// 判例；None 缺省回落通用 1.2em 近似臂）。首字节门拒关键字/函数残形
+///（auto/thin 等 `<length>` 语法外形）。返回 None＝不合 `<length>` 语法 →
+/// 调用方删键回落（guaranteed-invalid）。
 fn typed_registered_length_px(
     text: &str,
     font_px: f64,
+    line_height_px: Option<f64>,
     viewport_width: Option<f64>,
     viewport_height: Option<f64>,
 ) -> Option<String> {
@@ -6568,7 +6579,11 @@ fn typed_registered_length_px(
             // `<length>` 语法不含 percentage（<length-percentage> 才含）。
             return None;
         }
-        let px = computed::resolve_length(&lv, font_px, viewport_width, viewport_height);
+        // k287：lh 基优先（used line-height 判例），其余单位通用臂。
+        let px = match (&lv, line_height_px) {
+            (zero_css_parser::values::LengthValue::Lh(mul), Some(lh)) => mul * lh,
+            _ => computed::resolve_length(&lv, font_px, viewport_width, viewport_height),
+        };
         return Some(format!("{px}px"));
     }
     let expr = zero_css_parser::values::parse_calc(trimmed)?;
@@ -6581,6 +6596,35 @@ fn typed_registered_length_px(
     };
     let px = zero_css_parser::values::eval_calc_with_context(&expr, &ctx)?;
     Some(format!("{px}px"))
+}
+
+/// k287：元素 used line-height（px）——typed 站 lh 单位基（css-values-4
+/// #lh：1lh = 元素自身 used line-height）。级联 line-height 声明优先（px
+/// 直用、em/percentage/number @ 自身 font）；缺省继承父计算态（父 px 直用、
+/// 父 number 形 @ 本元素 font 重乘——css-fonts-4 number 继承语义）；normal
+/// /var 残形/未解形 → None（调用方回落通用 1.2em 近似臂）。
+fn own_line_height_px(
+    cascaded: &std::collections::HashMap<String, String>,
+    parent_style: Option<&ComputedStyle>,
+    font_px: f64,
+) -> Option<f64> {
+    if let Some(raw) = cascaded.get("line-height") {
+        if raw.to_ascii_lowercase().contains("var(") {
+            return None;
+        }
+        return match crate::property::parse::parse_line_height_with_font(raw.trim(), Some(font_px)) {
+            Some(LineHeightValue::Length(LengthValue::Px(v))) => Some(v),
+            Some(LineHeightValue::Length(LengthValue::Em(v))) => Some(v * font_px),
+            Some(LineHeightValue::Length(LengthValue::Percentage(v))) => Some(v * font_px / 100.0),
+            Some(LineHeightValue::Number(n)) => Some(n * font_px),
+            _ => None,
+        };
+    }
+    match parent_style.map(|ps| &ps.line_height) {
+        Some(LineHeightValue::Length(LengthValue::Px(v))) => Some(*v),
+        Some(LineHeightValue::Number(n)) => Some(n * font_px),
+        _ => None,
+    }
 }
 
 /// k263：注册属性 calc 形 font 相对单位 typed 求值（css-properties-values-api-1

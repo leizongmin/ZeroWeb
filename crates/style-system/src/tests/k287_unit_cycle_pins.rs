@@ -248,6 +248,28 @@ fn k287_unreg_copy_paste_control() {
 }
 
 #[test]
+fn k287_lh_basis_element_used_line_height() {
+    // lh 基＝元素自身 used line-height（css-values-4 #lh——电池 recon P2F
+    // registered-property-computation「10lh expected 200px got 120px」判例：
+    // 元素 line-height: 20px 时 10lh=200px，通用 1.2em 近似臂仅缺省回落）。
+    let (mut doc, _html, _body, _div, p) = make_test_dom();
+    doc.set_attribute(p, "id", "actual");
+    let css = format!(
+        "{}\n#actual {{ font-size: 10px; line-height: 20px; --zzlh20: 10lh; }}",
+        reg("--zzlh20", "0px", false)
+    );
+    let mut sys = StyleSystem::new();
+    let styles = sys.compute_styles(&doc, &[CssParser::parse_stylesheet(&css)]);
+    assert_eq!(
+        table_of(styles.get(&p).expect("p style"))
+            .get("--zzlh20")
+            .map(String::as_str),
+        Some("200px"),
+        "10lh @ used line-height 20px"
+    );
+}
+
+#[test]
 fn k287_reg_ex_inherited_absolutized() {
     // 声明元素 ex 绝对化（4ex @ 16×0.8＝51.2px）→ 消费端非环 51.2px
     //（unit-cycles「Inherited lengths with ex units」判例——HEAD raw 直通
