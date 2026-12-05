@@ -11509,9 +11509,13 @@
       http: 1, https: 1, javascript: 1, livescript: 1, mid: 1, mocha: 1, 'moz-icon': 1, opera: 1,
       operamail: 1, res: 1, resource: 1, shttp: 1, tcl: 1, vbscript: 1, 'view-source': 1, ws: 1,
       wss: 1, wyciwyg: 1 };
-    var _zwPHSafe = { bitcoin: 1, ftp: 1, ftps: 1, geo: 1, im: 1, irc: 1, ircs: 1, magnet: 1,
-      mailto: 1, matrix: 1, mms: 1, news: 1, nntp: 1, openpgp4fpr: 1, sftp: 1, sip: 1, sms: 1,
-      smsto: 1, ssh: 1, tel: 1, urn: 1, webcal: 1, wtai: 1, xmpp: 1 };
+    // 刀k194：safelist 扩面 9 案（cabal/dat/did/dweb/ethereum/hyper/ipfs/ipns/ssb）
+    // ＝whatwg/html#5482 提案面（spec 正文尚未并入，WPT protocol.tentative.https
+    // 18 案钉面按该 PR 断言可覆写；protocol.https.html 负案清单不含这 9 案零冲突）。
+    var _zwPHSafe = { bitcoin: 1, cabal: 1, dat: 1, did: 1, dweb: 1, ethereum: 1, ftp: 1,
+      ftps: 1, geo: 1, hyper: 1, im: 1, ipfs: 1, ipns: 1, irc: 1, ircs: 1, magnet: 1,
+      mailto: 1, matrix: 1, mms: 1, news: 1, nntp: 1, openpgp4fpr: 1, sftp: 1, sip: 1,
+      sms: 1, smsto: 1, ssh: 1, ssb: 1, tel: 1, urn: 1, webcal: 1, wtai: 1, xmpp: 1 };
     globalThis.__zwPHandlerRegistry = {};
     globalThis.__zwPHandlerValidate = function (schemeArg, urlArg, methodName) {
       var _phDomEx = globalThis.DOMException || Error;

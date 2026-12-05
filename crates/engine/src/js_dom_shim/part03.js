@@ -41917,9 +41917,15 @@ return e;
           // BUTTON/PARAM/OPTION 此处直读属性（LI long / METER double / S182 PROGRESS
           // double+position 有专用数值分支在 part04——置旗跳过本分支余下 dirty 缓存
           // 逻辑，让后续分支接手）。
+          // 刀k194：DATA 补入族（DC-2 刀㉛只补了 part04 set 侧、读侧漏网——data.value
+          // 读落本分支下方 dirty 缓存 lazy-init，setAttribute 种子串钉死，WPT
+          // reflection-text 'data.value IDL set' 17 案；spec HTMLDataElement.value
+          // 纯串反射，缺省 ''）。
+          // https://html.spec.whatwg.org/multipage/text-level-semantics.html#dom-data-value
           var _rvTag3 = _zwTagFast(sel, handle);
           var _rvSkip3 = (_rvTag3 === 'BUTTON' || _rvTag3 === 'LI' || _rvTag3 === 'METER'
-              || _rvTag3 === 'PROGRESS' || _rvTag3 === 'PARAM' || _rvTag3 === 'OPTION');
+              || _rvTag3 === 'PROGRESS' || _rvTag3 === 'PARAM' || _rvTag3 === 'OPTION'
+              || _rvTag3 === 'DATA');
           // s127（html-semantics M2）：TEXTAREA value getter——API 值面。非脏（dirty
           // value flag false）→ child text content + raw value → API value 换行归一
           //（\r\n|\r → \n，HTML §4.10.11）；脏（.value= 置 `_inputValuesSet`）→ dirty
