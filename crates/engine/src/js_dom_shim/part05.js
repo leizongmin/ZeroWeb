@@ -17627,7 +17627,17 @@
       // 可信，engine 纯测试环境代际直调 bump 无配对 apply）放行过时种子改用基座；
       // live 视图种子恒保留——种子+桶修正即 live 真值（R5273 原语义，v2 探针
       // live=[T:"", br, T:abcd] 正确）。登记代际缺失（旧条目/无桥）按保留处理。
-      if (_r5273e && (_r5273e.node || (_r5273e.nodes && _r5273e.nodes.length))) {
+      // k190（wptfyi-html）：空文本种子不替换基座——innerHTML=""/textContent=''
+      // 覆写注册的空文本视图（R49/WC-M3 空守卫域）在 childNodes 融合面须映射零子
+      //（spec string replace all 空串 → 零子），旧无守卫把空 text 节点当种子盖基座
+      // → childNodes 虚报 1 个 #text:"" 幽灵子（innertext-setter 对照臂同根因）。
+      // 与 `_zwLocalChildNodes` 的空映射同口径；frag 条目（nodes 数组）天然被下方
+      // length 门排除，不受影响。
+      // https://dom.spec.whatwg.org/#concept-node-replace-all
+      var _r5273EmptySeed = !!(_r5273e && !_r5273e.nodes && _r5273e.node
+        && (_r5273e.node.__nv === '' || _r5273e.node.length === 0));
+      if (_r5273e && !_r5273EmptySeed
+          && (_r5273e.node || (_r5273e.nodes && _r5273e.nodes.length))) {
         // R5356b：frag 条目豁免过时门——种子 nodes 即末次 innerHTML= 的解析产物，
         // 与 host apply（replace_inner_html 同源解析）落地真相同构，不存在文本种子的
         // 「原地改写 vs 引擎树推进」分歧面；本地摘离成员已在上方过滤，CE 插入经桶

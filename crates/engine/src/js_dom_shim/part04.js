@@ -3709,7 +3709,15 @@
                 }
                 if (typeof _zwLocalChildNodes === 'function') {
                   var _loc = _zwLocalChildNodes(sel, handle);
-                  if (_loc) return _loc;
+                  // k190（wptfyi-html）：空文本注册视图不得短路融合——spec string
+                  // replace all 空串 → node 为 null → 零子，R49 既有空守卫把空文本
+                  // 视图映射 []，但空数组仍真值经 `if (_loc) return` 独占读面：
+                  // innerHTML="" 后 appendChild 的真子被视图遮蔽恒 null（WPT
+                  // innertext-setter setup `container.firstChild`→null→
+                  // `offsetWidth` TypeError 29F 根因）。空数组回落下方引擎/registry
+                  // 融合读树真子；非空视图保持直返（R49 原语义零变化）。
+                  // https://dom.spec.whatwg.org/#concept-node-replace-all
+                  if (_loc && _loc.length) return _loc;
                 }
                 // R51：普通 handle 元素（createElement 容器，mutation pending 无 sel）从 R2927
                 // registry 读子（与 childNodes R50 回落对称——WPT TreeWalker-basic
@@ -18376,7 +18384,17 @@
               try {
                 var _r294te = (handle && _zwTextElsByHandle && _zwTextElsByHandle.get(handle))
                   || (sel && _zwTextElsBySel && _zwTextElsBySel.get(sel));
-                if (_r294te && _r294te.node) _ihAdded = [_r294te.node];
+                // k190（wptfyi-html）：空文本注册不入 addedNodes——spec string replace
+                // all 空串 → node null →「移除全部旧子且不插入新子」，addedNodes 应为
+                // 空。旧无守卫把空 textEl 换入 _ihAdded，下游 R304 打挂父槽
+                //（_zwSelPendingParent）后桶并入给每个融合视图虚报 1 个 #text:"" 幽
+                // 灵子（innertext-setter setup firstChild 链断裂 29F 根因之一）。textContent
+                // setter 同款空门（R81 `_tcVal !== ''`/`_tcAdded` 空门）已先行。
+                // https://dom.spec.whatwg.org/#concept-node-replace-all
+                if (_r294te && _r294te.node
+                    && !(_r294te.node.__nv === '' || _r294te.node.length === 0)) {
+                  _ihAdded = [_r294te.node];
+                }
               } catch (_e294t) {}
               // 刀㊺（wptfyi-dom s10k45）：容器 handle（shadow 根/fragment）镜像补文本
               // 节点——容器读路径（innerHTML/textContent/childNodes 三臂）全走
@@ -18386,9 +18404,15 @@
               // 成功但 innerHTML 读回空，2F）。容器臂无双源融合 → 注册表同一 text
               // 节点入镜像不触发 R100 元素 handle 双计域（元素 handle 行为不变）。
               // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-innerhtml
+              // k190：空文本注册不入容器镜像——刀㊺ 镜像只服务非空文本形态（shadow
+              // 容器 innerHTML 读面），空串注册（R5000 空白 trim 映射）入镜像给
+              // `_handleChildNodes` 虚报 1 子；下方 18321 行已把 registry 置 []，保持。
+              // https://dom.spec.whatwg.org/#concept-node-replace-all
               if (handle && typeof _isContainerHandle === 'function' && _isContainerHandle(handle)
                   && _zwTextElsByHandle && _zwTextElsByHandle.get(handle)
-                  && _zwTextElsByHandle.get(handle).node) {
+                  && _zwTextElsByHandle.get(handle).node
+                  && !(_zwTextElsByHandle.get(handle).node.__nv === ''
+                    || _zwTextElsByHandle.get(handle).node.length === 0)) {
                 _handleChildren[handle] = [_zwTextElsByHandle.get(handle).node];
               }
             } else if (typeof _zwRegisterFragEl === 'function' && _ihVal.indexOf('<') >= 0
