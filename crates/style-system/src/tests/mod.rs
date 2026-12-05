@@ -95,6 +95,9 @@ mod k287_unit_cycle_pins;
 /// universal/未注册成员除名、消费端 typed→initial/universal→除名标记、
 /// `--x:;` 空值声明合法。
 mod k288_var_cycle_pins;
+/// k289：惰性求值函数域槽级不判死钉——random-item 未选分支 var() 与
+/// ident() 无上下文形保 raw 直通下游，普通 var() 代入失败弃置判据保留。
+mod k289_lazy_fn_slot_pins;
 /// k135：伪元素存储槽 background 判据扩面（CSS Shadow Parts §3.2.2）。
 mod kc5r135_slot_gate;
 /// k136：异种伪元素槽表＋first-line/first-letter part 通道 plumbing。
