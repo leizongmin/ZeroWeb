@@ -292,8 +292,7 @@ fn establishes_fixed_cb(s: &ComputedStyle) -> bool {
     if s.filter.iter().any(|f| !matches!(f, FilterComputedValue::None)) {
         return true;
     }
-    if s
-        .backdrop_filter
+    if s.backdrop_filter
         .iter()
         .any(|f| !matches!(f, FilterComputedValue::None))
     {
@@ -1147,21 +1146,28 @@ fn layout_multicol(
         }
     }
 
+    // R4250：adjoining-margin 模型与容器高写回仅在 margin-trim 生效的容器启用
+    //（旧 summing/taffy 高度语义对既有 span-all 页是 load-bearing——button/fieldset/
+    // rule/fill-auto 8 案回归实证，见本轮 A/B）。
+    let trim_active = container
+        .node_id
+        .and_then(|id| styles.get(&id))
+        .is_some_and(|st| st.margin_trim.block_start || st.margin_trim.block_end);
     // column-span:all spanner 路径：独立处理（区域分割 + 全宽 spanner），不走走单区域路径。
     if has_spanner {
-        // R4250：adjoining-margin 模型与容器高写回仅在 margin-trim 生效的容器启用
-        //（旧 summing/taffy 高度语义对既有 span-all 页是 load-bearing——button/fieldset/
-        // rule/fill-auto 8 案回归实证，见本轮 A/B）。
-        let trim_active = container
-            .node_id
-            .and_then(|id| styles.get(&id))
-            .is_some_and(|st| st.margin_trim.block_start || st.margin_trim.block_end);
         // R4504：nested spanner wrapper 与直接 spanner 混排时，扁平化 wrapper 后跑
         // spanner 路径（chromium nested spanner 语义；nested-001/002 尾区同池错配修复）。
         if try_flatten_nested_spanner_wrappers(container, info, styles, trim_active) {
             return;
         }
         layout_multicol_with_spanners(container, info, styles, trim_active, None, legend_excluded_idx);
+        return;
+    }
+    // R5579（css-multicol §6.1）：嵌套-only 形态（无直接 spanner 子、仅 wrapper 内
+    // spanner——span-all-014）同样先试 R4504 扁平化；gate 拒收时落回下方常规列路径，
+    // 不改道 layout_multicol_with_spanners（其区域高语义与常规路径不同，避免
+    // 无 spanner 分流的回归面）。
+    if try_flatten_nested_spanner_wrappers(container, info, styles, trim_active) {
         return;
     }
 
@@ -2103,8 +2109,12 @@ fn layout_multicol_with_spanners_inner(
             // (b) column-fill:auto 的 spanner **之后** 区域应 sequential fill（region_idx>0），
             //     不做 balance-breaking（no-balancing-after-column-span：auto+spanner 后不应 balance）；
             //     region_idx==0（spanner 之前）保留 breaking（always-balancing-before-column-span）。
+            // R5579（css-multicol §3.4 + css-break §2）：spanner 前段均衡与容器高度无关——
+            // auto 高容器的 explicit-height 子同样切分均衡（span-all-014：A height:100px
+            // auto 高容器两列各 50px；definite 高要求使切分闸保持关＝子整体落列 1）。
+            // 非零 region（spanner 之后）维持 definite 高 gate（旧簇 load-bearing）。
             let region_explicit: Vec<bool> =
-                if container.content_height > 0.0 && (!info.sequential_fill || region_idx == 0) {
+                if (container.content_height > 0.0 || region_idx == 0) && (!info.sequential_fill || region_idx == 0) {
                     region_children
                         .iter()
                         .map(|&i| {

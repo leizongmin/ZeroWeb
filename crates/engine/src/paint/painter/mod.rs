@@ -5029,11 +5029,26 @@ impl Painter {
                     // 曾置于其后，011 的 400% 子在嵌套绘制内被钳容器右缘残红）。
                     let nested_mc_child = child.is_multicol && !is_breaking;
                     let overflow_wide_child = !is_breaking && child.width > col_w + 0.5;
+                    // R5579：spanner 容器判定（text_multicol.rs spanner 识别谓词同款）——
+                    // 仅含 spanner 的容器，其非 breaking 单片段子的子树横向放到容器内容
+                    // 右缘（css-multicol-1 列盒不裁剪、overflow:visible）：窄子宽后代
+                    //（span-all-014：C 被 position narrow 到列宽、内 G width:100px 右溢
+                    // 半列）不再被列宽钳断。无 spanner 容器维持列宽裁剪——balance-grid-
+                    // container 实证该裁剪 load-bearing（无碎片化能力的网格子整宽画进
+                    // 列 1，靠列宽截断仅现 track1 才与 ref 对齐），不可无差别解钳。
+                    let container_has_spanner = !is_breaking
+                        && box_node.children.iter().any(|c| {
+                            !c.is_absolute
+                                && !c.is_fixed
+                                && !c.is_nested_spanner_wrapper
+                                && c.column_span_offsets.is_empty()
+                                && c.width >= box_node.content_width - 1.0
+                        });
                     let clip_w = if self.mc_paint_nesting > 0 {
                         // 嵌套语境（外层嵌套 mc 子树内部）：横向不裁剪，外边界由发起
                         // 嵌套绘制的外层片段 clip 兜底。
                         box_node.content_width + 100_000.0
-                    } else if nested_mc_child || overflow_wide_child {
+                    } else if nested_mc_child || overflow_wide_child || container_has_spanner {
                         (box_node.content_width - col_x).max(col_w + gap / 2.0)
                     } else {
                         col_w + gap / 2.0

@@ -1194,9 +1194,11 @@ fn test_cb_wrapper_neutralizes_descendant_spanner() {
     };
     let transform_case = {
         let mut s = ComputedStyle::default();
-        s.transform = zero_css_parser::values::TransformValue::List(vec![
-            zero_css_parser::values::TransformFunction::Scale(1.0, Some(1.0)),
-        ]);
+        s.transform =
+            zero_css_parser::values::TransformValue::List(vec![zero_css_parser::values::TransformFunction::Scale(
+                1.0,
+                Some(1.0),
+            )]);
         s
     };
     let cases: Vec<(&str, ComputedStyle)> = vec![
@@ -1284,12 +1286,18 @@ fn test_cb_wrapper_neutralizes_descendant_spanner() {
     };
     assert!(!has_descendant_spanner(&wrapper, &styles), "CB 子树内 spanner 须被中和");
     // 负控制同形（wrapper > 普通div > spanner）→ 仍命中。
-    let styles_plain = HashMap::from([(cb_id, ws_plain), (spanner_id, {
-        let mut s = ComputedStyle::default();
-        s.column_span = ColumnSpanComputedValue::All;
-        s
-    })]);
-    assert!(has_descendant_spanner(&wrapper, &styles_plain), "无 CB 时 spanner 须仍命中");
+    let styles_plain = HashMap::from([
+        (cb_id, ws_plain),
+        (spanner_id, {
+            let mut s = ComputedStyle::default();
+            s.column_span = ColumnSpanComputedValue::All;
+            s
+        }),
+    ]);
+    assert!(
+        has_descendant_spanner(&wrapper, &styles_plain),
+        "无 CB 时 spanner 须仍命中"
+    );
 }
 
 /// R5577：avoid pass 不在 CB 建立者子树内找 spanner 锚点——wrapper（filter）内
@@ -1335,4 +1343,138 @@ fn test_avoid_spanner_skips_cb_subtree() {
         "CB 子树内被中和 spanner 不作锚点，y 须不变，实际 {}",
         wrapper.children[1].y
     );
+}
+
+/// R5579（css-multicol §6.1）：嵌套-only spanner 形态（无直接 spanner 子、仅 wrapper
+/// 内 spanner——span-all-014：columns:2 容器 [block, wrapper[spanner], flow-root]）。
+/// 布局主路径的 has_spanner 只认直接子——wrapper-only 形态旧版落常规列路径，wrapper
+/// 连同 spanner 被当普通块整排进单列（dump 铁证：S x=58 w=50 列内块）。本刀在
+/// with_spanners 分支前对嵌套-only 形态先试 R4504 扁平化。pin 直调
+/// try_flatten_nested_spanner_wrappers：正形态 wrapper gate 全过（无 CB/border/
+/// padding/abspos、margin 穿透）→ 扁平化命中＋spanner 全宽提升（width=容器内容宽）
+/// ＋cso 清空（spanner 按常规盒绘制语义）；负控制 CB wrapper（R5577 gate）不扁平化。
+#[test]
+fn test_flatten_nested_only_spanner_wrapper() {
+    use zero_dom::Document;
+    use zero_style_system::property::types::FilterComputedValue;
+    let mut doc = Document::new();
+    let a_id = doc.create_element("div");
+    let wrapper_id = doc.create_element("div");
+    let spanner_id = doc.create_element("div");
+    let cb_wrapper_id = doc.create_element("div");
+    let spanner2_id = doc.create_element("div");
+
+    let spanner_style = {
+        let mut s = ComputedStyle::default();
+        s.column_span = ColumnSpanComputedValue::All;
+        s
+    };
+    let cb_wrapper_style = {
+        let mut s = ComputedStyle::default();
+        s.filter = vec![FilterComputedValue::Contrast(1.0)];
+        s
+    };
+    let styles: HashMap<NodeId, ComputedStyle> = HashMap::from([
+        (a_id, ComputedStyle::default()),
+        (wrapper_id, ComputedStyle::default()),
+        (spanner_id, spanner_style.clone()),
+        (cb_wrapper_id, cb_wrapper_style),
+        (spanner2_id, spanner_style),
+    ]);
+
+    let mk_wrapper = |wid, sid| -> LayoutBox {
+        // wrapper 有独立高度但 margin 穿透（mt/mb=0 恰等于子 mt/mb=0）——gate 要求。
+        let mut w = LayoutBox {
+            node_id: Some(wid),
+            height: 50.0,
+            content_height: 50.0,
+            is_block_level: true,
+            ..Default::default()
+        };
+        w.children.push(LayoutBox {
+            node_id: Some(sid),
+            height: 50.0,
+            content_height: 50.0,
+            ..Default::default()
+        });
+        w
+    };
+
+    let info = ColumnInfo {
+        count: 2,
+        column_width: 50.0,
+        gap: 0.0,
+        sequential_fill: false,
+    };
+    let mut container = LayoutBox {
+        node_id: Some(doc.create_element("div")),
+        content_width: 100.0,
+        is_block_level: true,
+        ..Default::default()
+    };
+    container.children.push(LayoutBox {
+        node_id: Some(a_id),
+        height: 100.0,
+        content_height: 100.0,
+        is_block_level: true,
+        ..Default::default()
+    });
+    container.children.push(mk_wrapper(wrapper_id, spanner_id));
+
+    assert!(
+        try_flatten_nested_spanner_wrappers(&mut container, &info, &styles, false),
+        "嵌套-only 形态（无直接 spanner 子）须触发 R4504 扁平化（span-all-014）"
+    );
+    // spanner 全宽提升：wrapper 内 spanner width = 容器内容宽，cso 清空（spanner 常规盒绘制）。
+    let s = &container.children[1].children[0];
+    assert!(
+        (s.width - 100.0).abs() < 0.01,
+        "扁平化后 spanner 须全宽（容器内容宽 100），实际 {}",
+        s.width
+    );
+    assert!(
+        s.column_span_offsets.is_empty(),
+        "扁平化 spanner 须清 cso（spanner 按常规盒绘制）"
+    );
+
+    // 负控制：CB wrapper（filter）不扁平化（R5577 establishes_fixed_cb gate 延续）。
+    let mut container2 = LayoutBox {
+        node_id: Some(doc.create_element("div")),
+        content_width: 100.0,
+        is_block_level: true,
+        ..Default::default()
+    };
+    container2.children.push(LayoutBox {
+        node_id: Some(a_id),
+        height: 100.0,
+        content_height: 100.0,
+        is_block_level: true,
+        ..Default::default()
+    });
+    container2.children.push(mk_wrapper(cb_wrapper_id, spanner2_id));
+    assert!(
+        !try_flatten_nested_spanner_wrappers(&mut container2, &info, &styles, false),
+        "CB 建立者 wrapper 不得扁平化（spanner 中和语义）"
+    );
+}
+
+/// R5579（css-multicol §3.4 + css-break §2）：balance 模式 explicit-height 子跨列切分
+/// 机制（assign 层）——单 explicit 子 100px / 2 列 target 50 → 两片段（offset 0/50）；
+/// 非 explicit 负控制整体落列 1（旧 span-all-014 失败形态：A 整体留列 1、列 2 红底
+/// 裸露）。gate 布线（spanner 前段 region_idx==0 auto 高容器启用 explicit 切分）由
+/// 常驻 WPT multicol-span-all-014/018 端到端验证。
+#[test]
+fn test_balance_explicit_height_child_splits_across_columns() {
+    let children = vec![(0, 100.0)];
+    // explicit → 切两半（balance target 50）。
+    let cols = assign_children_to_columns_balanced(&children, 2, &[], &[], &[true], &[], &[], 0.0);
+    assert_eq!(cols[0].len(), 1, "列 1 首片段");
+    assert_eq!(cols[1].len(), 1, "列 2 续片段（R1037 explicit 切分）");
+    assert!((cols[0][0].fragment_y_offset - 0.0).abs() < 0.01 && (cols[0][0].visual_height - 50.0).abs() < 0.01);
+    assert!((cols[1][0].fragment_y_offset - 50.0).abs() < 0.01 && (cols[1][0].visual_height - 50.0).abs() < 0.01);
+    // 非 explicit 负控制 → 整体落列 1（不可分语义）。
+    let cols2 = assign_children_to_columns_balanced(&children, 2, &[], &[], &[false], &[], &[], 0.0);
+    assert_eq!(cols2[0].len(), 1);
+    assert_eq!(cols2[1].len(), 0, "非 explicit 子不切分（负控制）");
+    assert!((cols2[0][0].visual_height - 100.0).abs() < 0.01);
 }
