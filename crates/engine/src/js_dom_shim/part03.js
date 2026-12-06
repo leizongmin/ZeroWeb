@@ -28852,7 +28852,26 @@
     for (var a = 0; a < arguments.length; a++) _zwMElR117MVal(node, arguments[a]);
     for (var b = arguments.length - 1; b >= 0; b--) {
       var nb = arguments[b];
-      if (nb && typeof nb === 'object') { _zwK91Set(nb, 'parentNode',  node); node.childNodes.unshift(nb); }
+      if (nb && typeof nb === 'object') {
+        _zwK91Set(nb, 'parentNode',  node); node.childNodes.unshift(nb);
+        // 刀k207（wptfyi-html）：handle 子（createElementNS/createElement 产物）父链
+        // 补记——proxy 的 parentNode 是 getter-only accessor（part04 读 `_zwNodeParent`
+        // 反链），上方 k91Set own 槽被 get trap 吞（R293 注记同款教训：removeChild 已
+        // 摘链 → parentNode 恒 null）。症状：prepend 后 childNodes 向下视图有子而
+        // parentNode/parentElement 恒 null → `:dir` 继承父链走查断（dir-auto-dynamic-
+        // changes test 8「slotted non-HTML elements after dynamically assigning dir=auto」
+        // el :dir(rtl) ch1/ch2 双红；zz-k207-diag 四变体定谳：prepend 形全坏、
+        // appendChild/insertAdjacentElement 形全绿——后者已有 R180/R293 处置）。
+        // 沿 _zwMElAppendChild R180 同款：无既有链才记 plainParent（移动语义不覆盖
+        // 有效链）。plain 父 t7 host mutation 三件套（append 已有）本域缺——mirror
+        // 世界读面（:dir walk/attr/text）不依赖 wire，暂不扩面 FIXME。
+        // https://dom.spec.whatwg.org/#concept-node-pre-insert（step 6 set parent）
+        try {
+          if (nb.__zwHandle && typeof _zwNodeParent !== 'undefined' && _zwNodeParent && !_zwNodeParent[nb.__zwHandle]) {
+            _zwNodeParent[nb.__zwHandle] = { parentSel: null, parentHandle: null, plainParent: node, nextSibling: null };
+          }
+        } catch (_eK207pp) {}
+      }
       else { var tb = { nodeType: 3, nodeName: '#text', data: String(nb), parentNode: node, get textContent() { return this.data; } }; node.childNodes.unshift(tb); }
     }
   }
