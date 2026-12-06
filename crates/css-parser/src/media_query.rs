@@ -754,7 +754,14 @@ fn parse_px_value(s: &str) -> Option<f64> {
     //（import-conditional-001：`(max-width: 40000in)` 恒假致 green @import 被丢）。
     // 换算（CSS Values 4）：1in=96px、1cm=96/2.54px、1mm=1/10cm、1q=1/40cm、
     // 1pt=1/72in、1pc=12pt。
-    let unit = ["px", "in", "pt", "pc", "cm", "mm", "q"]
+    // R5582（CSS Media Queries 4 §Units 字体相对单位）：em/rem/ex/ch 按**初始**
+    // font-size 基准换算——「units are never based on results of declarations」，
+    // 不用作者样式化 root（relative-units-001..004：`:root{font-size:100000px}`
+    // 下 1em 仍=16px，800px 视口 min-width 应匹配）。ex/ch 取 0.5em 缺省，与
+    // style-system matcher style_range.rs（k153/k164）同口径。rem 排在 em 前
+    // （`ends_with("em")` 会误吞 rem 尾缀留 `1r` 解析失败）。
+    // <https://www.w3.org/TR/mediaqueries-4/#units>
+    let unit = ["px", "in", "pt", "pc", "cm", "mm", "q", "rem", "em", "ex", "ch"]
         .iter()
         .find(|u| lower.ends_with(*u));
     if let Some(unit) = unit {
@@ -771,6 +778,8 @@ fn parse_px_value(s: &str) -> Option<f64> {
             "q" => num * 96.0 / 101.6,
             "pt" => num * 96.0 / 72.0,
             "pc" => num * 16.0,
+            "rem" | "em" => num * 16.0,
+            "ex" | "ch" => num * 8.0,
             _ => return None,
         };
         return px.is_finite().then_some(px);
@@ -938,6 +947,44 @@ mod tests {
     fn test_parse_height() {
         let q = first_query("(min-height: 400px)");
         assert_eq!(q.conditions[0], MediaCondition::MinHeight(400.0));
+    }
+
+    #[test]
+    fn test_parse_font_relative_units_initial_font_basis() {
+        // R5582（CSS Media Queries 4 §Units）：MQ 内字体相对单位按**初始**
+        // font-size（16px）换算，与作者声明的 root 字号无关——
+        // driving: WPT relative-units-001..004 `:root{font-size:100000px}` +
+        // `@media (min-width: 1em/rem/ex/ch)`，800px 视口应匹配。
+        // <https://www.w3.org/TR/mediaqueries-4/#units>
+        let ctx_match = MediaContext::new(800.0, 600.0);
+        let ctx_no = MediaContext::new(10.0, 600.0);
+
+        // em/rem = 16px
+        let q = first_query("(min-width: 1em)");
+        assert_eq!(q.conditions[0], MediaCondition::MinWidth(16.0));
+        assert!(evaluate_media_query(&q, &ctx_match));
+        assert!(!evaluate_media_query(&q, &ctx_no));
+
+        let qr = first_query("(min-width: 1rem)");
+        assert_eq!(qr.conditions[0], MediaCondition::MinWidth(16.0));
+
+        // ex/ch = 0.5em 缺省 = 8px（style_range.rs k153/k164 同口径）
+        let qe = first_query("(min-width: 1ex)");
+        assert_eq!(qe.conditions[0], MediaCondition::MinWidth(8.0));
+        let qc = first_query("(min-width: 1ch)");
+        assert_eq!(qc.conditions[0], MediaCondition::MinWidth(8.0));
+
+        // L4 范围语法共用 parse_px_value 咽喉
+        let q4 = first_query("(width >= 1em)");
+        assert_eq!(
+            q4.conditions[0],
+            MediaCondition::Width(MediaFeatureOp::GreaterEqual, 16.0)
+        );
+
+        // max-width 同通道（800 视口下 1em 上限不成立）
+        let qm = first_query("(max-width: 1em)");
+        assert_eq!(qm.conditions[0], MediaCondition::MaxWidth(16.0));
+        assert!(!evaluate_media_query(&qm, &ctx_match));
     }
 
     #[test]
