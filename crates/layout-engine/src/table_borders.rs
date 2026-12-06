@@ -1334,7 +1334,8 @@ mod tests {
         let mut style = ComputedStyle::default();
         style.font_size = LengthValue::Px(20.0);
 
-        assert_eq!(length_to_px(&LengthValue::Ch(4.0), &style), 40.0);
+        // 4ch@20px＝80：ch 兜底 1em（1d69df3f5），旧 0.5em 锁值 40 未随同步。
+        assert_eq!(length_to_px(&LengthValue::Ch(4.0), &style), 80.0);
         assert_eq!(length_to_px(&LengthValue::Percentage(50.0), &style), 0.0);
     }
 }

@@ -1986,9 +1986,11 @@ fn r3634_inline_text_margin_resolves_residual_real_length() {
         "margin-left:2em at 20px should resolve to 40px, got {}",
         run.margin_left
     );
+    // ch 兜底 1em（1d69df3f5 Q2：css-shapes computed 页 50ch@16px→800px Ahem 口径，
+    // 旧 0.5em 锁值未随同步）。
     assert!(
-        (run.margin_right - 30.0).abs() < 0.01,
-        "margin-right:3ch at 20px should resolve to 30px, got {}",
+        (run.margin_right - 60.0).abs() < 0.01,
+        "margin-right:3ch at 20px should resolve to 60px, got {}",
         run.margin_right
     );
 }
@@ -2022,7 +2024,8 @@ fn r3634_inline_block_margin_resolves_residual_real_length() {
         panic!("expected inline-block item, got {items:?}");
     };
     assert!((block.margin_top - 20.0).abs() < 0.01);
-    assert!((block.margin_right - 20.0).abs() < 0.01);
+    // 2ch@20px＝40：ch 兜底 1em（1d69df3f5），旧 0.5em 锁值 20 未随同步。
+    assert!((block.margin_right - 40.0).abs() < 0.01);
     assert!((block.margin_bottom - 10.0).abs() < 0.01);
     assert!((block.margin_left - 30.0).abs() < 0.01);
     assert!(

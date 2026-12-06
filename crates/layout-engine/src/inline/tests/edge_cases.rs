@@ -459,13 +459,14 @@ fn r3636_refresh_reused_inline_block_metrics_resolves_residual_vertical_margins(
     let refreshed = ctx.refresh_reused_inline_block_metrics(&doc, &styles, &HashMap::from([(span, (40.0, 10.0))]));
 
     assert!(refreshed);
+    // 2ch@20px＝40（ch 兜底 1em，1d69df3f5）：baseline＝10＋mb 40＝50，行高＝10＋mt 20＋mb 40＝70。
     assert!(
-        (ctx.lines[0].runs[0].baseline - 30.0).abs() < 0.01,
+        (ctx.lines[0].runs[0].baseline - 50.0).abs() < 0.01,
         "empty inline-block baseline should include margin-bottom:2ch at 20px, got {}",
         ctx.lines[0].runs[0].baseline
     );
     assert!(
-        (ctx.lines[0].height - 50.0).abs() < 0.01,
+        (ctx.lines[0].height - 70.0).abs() < 0.01,
         "line height should include resolved top+bottom margins, got {}",
         ctx.lines[0].height
     );
@@ -1868,15 +1869,18 @@ fn r3623_container_strut_resolves_ch_font_size() {
 
     assert_eq!(ctx.lines.len(), 1, "inline-block 应生成一行");
     let run = &ctx.lines[0].runs[0];
+    // 4ch@16px＝64（ch 兜底 1em，1d69df3f5；旧 0.5em 锁值 32 未随同步）。
     assert!(
-        (ctx.container_font_size - 32.0).abs() < 0.01,
-        "容器 font-size:4ch 应解析为 32px，实际 {}",
+        (ctx.container_font_size - 64.0).abs() < 0.01,
+        "容器 font-size:4ch 应解析为 64px，实际 {}",
         ctx.container_font_size
     );
+    // strut ascent 随 fs 线性（half-leading + 0.928×fs）：fs 翻倍 → y 由 12.2 外推 2×12.2＋20＝44.4
+    // （R5394 容器 strut 把 baseline=20 的 inline-block 下压）。
     assert!(
-        (run.y - 12.2).abs() < 0.5,
-        "strut ascent 应使用 4ch@16px=32px（R5394 容器 strut：half-leading + 0.928×fs），
-         把 baseline=20 的 inline-block 下压到约 12.2px，实际 y={:.2}",
+        (run.y - 44.4).abs() < 0.5,
+        "strut ascent 应使用 4ch@16px=64px（R5394 容器 strut：half-leading + 0.928×fs），
+         把 baseline=20 的 inline-block 下压到约 44.4px，实际 y={:.2}",
         run.y
     );
 }
@@ -1898,8 +1902,8 @@ fn r3624_inline_block_dimension_resolves_residual_font_size() {
     let mut styles = HashMap::new();
     let mut span_style = ComputedStyle::default();
     span_style.display = DisplayValue::InlineBlock;
-    span_style.font_size = LengthValue::Ch(4.0); // 4ch @ 16px = 32px
-    span_style.width = LengthValue::Em(2.0); // 2em should use resolved 32px font-size
+    span_style.font_size = LengthValue::Ch(4.0); // 4ch @ 16px = 64px（ch 兜底 1em，1d69df3f5）
+    span_style.width = LengthValue::Em(2.0); // 2em should use resolved 64px font-size
     span_style.height = LengthValue::Px(20.0);
     styles.insert(span, span_style);
 
@@ -1909,8 +1913,8 @@ fn r3624_inline_block_dimension_resolves_residual_font_size() {
     assert_eq!(ctx.lines.len(), 1, "inline-block 应生成一行");
     let run = &ctx.lines[0].runs[0];
     assert!(
-        (run.width - 64.0).abs() < 0.01,
-        "inline-block width:2em 应使用 resolved font-size:4ch=32px，实际 width={:.2}",
+        (run.width - 128.0).abs() < 0.01,
+        "inline-block width:2em 应使用 resolved font-size:4ch=64px，实际 width={:.2}",
         run.width
     );
 }

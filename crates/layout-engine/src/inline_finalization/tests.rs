@@ -79,9 +79,10 @@ fn test_resolve_text_indent_px_em_percentage() {
 
 #[test]
 fn test_resolve_text_indent_relative_lengths() {
+    // 4ch@20px＝80：ch 兜底 1em（1d69df3f5），旧 0.5em 锁值 40 未随同步。
     assert_eq!(
         resolve_text_indent(&LengthValue::Ch(4.0), &LengthValue::Px(20.0), 800.0),
-        40.0
+        80.0
     );
     assert_eq!(
         resolve_text_indent(&LengthValue::Rem(2.0), &LengthValue::Px(20.0), 800.0),
@@ -101,7 +102,8 @@ fn test_extract_inline_visual_metrics_relative_lengths() {
     let metrics = extract_inline_visual_metrics(&style);
 
     assert_eq!(metrics.padding_left, 20.0);
-    assert_eq!(metrics.padding_right, 20.0);
+    // 2ch@20px＝40：ch 兜底 1em（1d69df3f5），旧 0.5em 锁值 20 未随同步。
+    assert_eq!(metrics.padding_right, 40.0);
     assert_eq!(metrics.border_right, 10.0);
 }
 
@@ -170,7 +172,7 @@ fn r3625_empty_leaf_measure_resolves_residual_explicit_size() {
         size.width
     );
     assert!(
-        (size.height - 40.0).abs() < 0.01,
+        (size.height - 80.0).abs() < 0.01,
         "empty leaf height:4ch should resolve against font-size:20px, got {}",
         size.height
     );
