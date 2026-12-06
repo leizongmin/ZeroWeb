@@ -27378,6 +27378,9 @@
       if (typeof __zw_dialog_light_dismiss_check === 'function') __zw_dialog_light_dismiss_check(sel, x, y, button);
     } catch (_eLdPd) {}
     var st = _zwPtrState;
+    // 刀k216（menu drag-pick）：武装位 down 入口即清（上次手势残留不越序列——
+    // 无 up 收尾的链、chorded/portal 早退路径都不滞留武装态）。
+    st.menuDragPick = false;
     var _dragSel0 = sel; // 拖选 sel 键回落锚（retarget 前的 origin 元素）
     // s374：模态 inert 命中 retarget——light-dismiss down 腿（上方，自有模态门）
     // 已按原始 sel 分类，此后整段序（悬停迁移/pointerdown/mousedown/焦点迁移/
@@ -27564,6 +27567,20 @@
           }
         }
       } catch (_eSelDown) {}
+    }
+    // 刀k216（menu drag-pick）：menuitem 按压面——invoker 关单即开＋drag-pick 武装
+    // （Chromium menu 语义：菜单在 pointer down 打开而非 click；up 落 item 的 click
+    // 直达 item。menuitem-activate test4/5「mousedown-drag-mouseup gesture」族钉面，
+    // menuitem-drag-click-event「drag within menulist」同源）。激活机由 part01
+    // _zwMenuitemActivate pressMode 承接（本处只传面＋落武装位）；pointerdown/
+    // mousedown 取消即不开（默认动作门——同上方焦点迁移/caret 落点）。主键＋mouse
+    // 限（菜单按压面；touch/笔不挂）。
+    if (!prevented && !mdownPrevented && button === 0
+        && (pointerType || 'mouse') === 'mouse'
+        && typeof globalThis.__zwMenuPressArm === 'function') {
+      try {
+        if (globalThis.__zwMenuPressArm(downEff)) st.menuDragPick = true;
+      } catch (_eMpaDn) {}
     }
     // touch 隐式捕获（无显式 pending 时）——于 mousedown 后登记，下一 pointer 系
     // 事件派发前结算（gotpointercapture 站序与显式 setPointerCapture 一致）。
@@ -27853,11 +27870,22 @@
     // 组合目标：捕获生效 → 捕获落点（upEff 即捕获元素——capture 期间 click 不做
     // 公共祖先折算，WPT click_during_capture capture@child2 → click@child2 断言面）；
     // 否则同目标直落 / 跨目标 → 最近公共祖先（UI Events §5.2.2）。
+    // 刀k216（menu drag-pick）：armed 且跨靶 → click 直落 up 靶（跳公共祖先折算）
+    // ——菜单按压/拖选手势：down 开单（或 down 于开单内 item），up 落 item 即 click
+    // item（公共祖先折算把 click 落 menubar 级祖先，item 的 click listener 与激活面
+    // 全落空——menuitem-activate test4「the invoked menu did get a click」＋
+    // menuitem-drag-click-event「Click should be sent to menuitem activated via
+    // drag」钉面）。armed 位仅 down 步武装（part01 pressMode true）、此处消费即清。
     var target = upEff;
     if (!st.capture['1']) {
       var downEff = effDown;
-      target = (downEff === upEff) ? upEff : globalThis.__zw_common_ancestor(downEff, upEff);
+      if (downEff !== upEff && st.menuDragPick) {
+        target = upEff;
+      } else {
+        target = (downEff === upEff) ? upEff : globalThis.__zw_common_ancestor(downEff, upEff);
+      }
     }
+    st.menuDragPick = false;
     if (!target) {
       st.downSel = null;
       return 'nocommon';

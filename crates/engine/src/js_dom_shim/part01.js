@@ -3550,8 +3550,8 @@
   // menuitem 激活行为机（part04 click() 内联段 + part03 act:menuitem UA/dispatch
   // 通道三面接线；.click() synthetic 由 part04 承接、UA/泛型 dispatch 由 part03
   // 承接，act:details 同款互斥门）。
-  function _zwMenuitemActivate(sel, handle) {
-    if (_realTag(sel, handle) !== 'MENUITEM') return;
+  function _zwMenuitemActivate(sel, handle, pressMode) {
+    if (_realTag(sel, handle) !== 'MENUITEM') return false;
     // handle 权威反解（_zwInvokerCommandActivate 同款——UA 通道 sel=null 先反解）
     if (!sel && handle && typeof __zw_selector_for_handle === 'function') {
       var _k210Sel = '';
@@ -3602,6 +3602,52 @@
           && String(_k210Nx.tagName || '').toUpperCase() === 'MENULIST') _k210Target = _k210Nx;
     }
     try { _k210TTag = _k210Target ? String(_k210Target.tagName || '').toUpperCase() : ''; } catch (_eK210tt) { _k210Target = null; _k210TTag = ''; }
+    // 刀k216（menu drag-pick；标识符不带刀号——k216 前缀已被 reactions 流占用）：
+    // 按压面（Actions/UA 指针 down 步挂接，见 part06 __zw_pointer_down_sequence 尾簇
+    // 注记）。置于非 invoker 早返之前——(b) 面不要求 invoker 形。
+    // (a) menuitem invoker 按压即开：auto MENULIST 目标（无 command 属性——显式
+    //     command 保持 click 面）关→showPopover＋invoker 登记＋互斥（镜像 click 面
+    //     auto MENULIST 分支同码；open-ui menu explainer「menu opens on pointer
+    //     down」；menuitem-activate test4「mainmenu popover should open after pointer
+    //     down」钉面）。已开 no-op 不翻转不重互斥（test1「mainmenu does not get
+    //     closed」同门——消散与翻转都是 click 面，按压不重演）。
+    // (b) down 于已开 menulist 内的 menuitem（祖先链现查，不要求 invoker 形）：不开
+    //     新单只武装 drag-pick（menuitem-drag-click-event subtest 1/3「drag within
+    //     menulist」钉面）。非 invoker 且不在开单内：no-op（祖先消散是 click 面）。
+    // 返回 true = 武装 drag-pick（up 序列主键 click 直落 up 靶，跳公共祖先折算）。
+    if (pressMode) {
+      var _mpaInOpen = false;
+      try {
+        var _mpaCur = _k210Self.parentNode, _mpaHops = 0;
+        while (_mpaCur && _mpaCur.nodeType === 1 && _mpaHops++ < 64) {
+          if (String(_mpaCur.tagName || '').toUpperCase() === 'MENULIST') {
+            _mpaInOpen = !!_mpaCur.matches(':popover-open');
+            break;
+          }
+          try { _mpaCur = _mpaCur.parentNode; } catch (_eMpaCp) { _mpaCur = null; }
+        }
+      } catch (_eMpaIo) { _mpaInOpen = false; }
+      var _mpaHasCmd = '0';
+      try {
+        _mpaHasCmd = sel
+          ? (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, 'command')
+            : (typeof __zw_has_attr === 'function' ? __zw_has_attr(sel, 'command') : '0'))
+          : (typeof __zw_has_attr_handle === 'function' ? __zw_has_attr_handle(handle, 'command') : '0');
+      } catch (_eMpaHc) { _mpaHasCmd = '0'; }
+      if (_mpaHasCmd === '1' || _k210TTag !== 'MENULIST' || !_k210Target) return _mpaInOpen;
+      var _mpaTOpen = false;
+      try { _mpaTOpen = !!_k210Target.matches(':popover-open'); } catch (_eMpaTo) { _mpaTOpen = false; }
+      if (_mpaTOpen) return _mpaInOpen;
+      var _mpaTKey = null;
+      try { _mpaTKey = _elKey(_k210Target.__zwSelector, _k210Target.__zwHandle); } catch (_eMpaTk) { _mpaTKey = null; }
+      try {
+        if (_mpaTKey != null) _zwPopoverInvokerSourceR4400[_mpaTKey] = _k210Self;
+        _k210Target.showPopover();
+        _zwK211MarkShown(_mpaTKey, _k210Target, true, _k210Key);
+      } catch (_eMpaPo) {}
+      _zwK211ExclusiveDismiss(_k210Self, _k210Target);
+      return true;
+    }
     if (!_k210HasCf && !_k210Target) {
       // 非 invoker：checkable 翻转＋祖先菜单消散（menubar 顶项无开祖先 → no-op）
       var _k210Mode = _zwK210MenuCheckable(sel, handle);
@@ -3693,6 +3739,11 @@
     }
     // 未知关键字 → 全 no-op（menubar-invoke「toggle-popover-dne」钉面）
   }
+  // 刀k216：按压面 global 桥（part06 down 序列挂接；typeof 守卫调用——旧 shim 拼接
+  // 序无此函数时 down 面零变化）。返回 true = down 武装 menu drag-pick。
+  globalThis.__zwMenuPressArm = function (sel) {
+    try { return _zwMenuitemActivate(sel, null, true) === true; } catch (_eMpaGb) { return false; }
+  };
   // 刀k211（wptfyi-html）：`:open` invoker 登记表＋激活互斥。
   // invokerKey → target proxy（menu 族/auto MENULIST show 成功登记）：`:open` 判定
   // 现查目标开态（menuitem-activate「submenu popover does not get closed」页 hidePopover
