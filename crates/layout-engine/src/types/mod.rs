@@ -388,6 +388,13 @@ pub struct LayoutBox {
     /// 可见矩形（wrapper border-box 相对坐标 + 段类型）。由 multicol 侧
     /// `apply_bordered_region_fragments` 填充；无框 wrapper（004a/b strip 模型）恒为空。
     pub nested_spanner_box_segs: Vec<NestedSpannerSegRect>,
+    /// R5575：spanner **区域分段装饰模型已接管本盒**（layout 侧
+    /// `apply_count1_region_segments` 置位）。与 `nested_spanner_box_segs` 非空判据
+    /// 互补：spanner 前后区域内容全零时 segs 为空表，但整盒 bg/border 仍须抑制
+    ///（空区域 = 零可见装饰，回落整盒绘制会把 wrapper 背景画满全高——
+    /// multicol-span-float-004 红条实证）。painter 的 `spanner_segs_active` 须
+    /// 同时消费本标志。count≥2 synth 路径（`is_nested_spanner_wrapper`）不经此。
+    pub is_nested_spanner_deco_segmented: bool,
     /// R4519：bordered nested-spanner wrapper 的**子元素 fragment 绘制条目**（非空时
     /// painter 逐条目在 `paint_x/paint_y` 绘子子树并裁剪到 clip 矩形，取代按 cso 的
     /// 通用列片段循环）。坐标同为 wrapper border-box 相对。
@@ -921,6 +928,7 @@ impl Default for LayoutBox {
             is_nested_spanner_wrapper: false,
             nested_spanner_col_bg: Vec::new(),
             nested_spanner_box_segs: Vec::new(),
+            is_nested_spanner_deco_segmented: false,
             nested_spanner_child_frags: Vec::new(),
             is_layout_container: false,
             had_clearance: false,

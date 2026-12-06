@@ -325,6 +325,11 @@ pub(super) fn apply_count1_region_segments(
     }
     wrapper.nested_spanner_col_bg.clear();
     wrapper.nested_spanner_box_segs = segs;
+    // R5575：分段模型已接管整盒装饰。segs 可为空表（spanner 前后区域内容全零，
+    // multicol-span-float-004：spanner 是 wrapper 首子、尾随 0 高 clear）——painter
+    // 的 `spanner_segs_active` 仅看 segs 非空会回落整盒 bg/border 绘制，把 wrapper
+    // 背景画满全高（红条实证）。标志让抑制与 segs 数量解耦。
+    wrapper.is_nested_spanner_deco_segmented = true;
     let new_h = (total_advance - mt).max(0.0);
     wrapper.height = new_h;
     wrapper.content_height = (new_h - bt - bb - pt - pb).max(0.0);

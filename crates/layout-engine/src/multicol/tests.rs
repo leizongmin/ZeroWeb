@@ -981,3 +981,80 @@ fn test_assign_empty_unbreakable_advances_to_next_column() {
     );
     assert!(cols[2].is_empty());
 }
+
+/// R5575（multicol-span-float-004）：count==1 区域分段模型接管 wrapper 装饰的标志。
+/// spanner 前后区域内容全零（spanner 为首子 + 尾随 0 高 clear）时 segs 空表，
+/// 但 `is_nested_spanner_deco_segmented` 须置位——painter `spanner_segs_active`
+/// 靠它抑制整盒 bg/border（空区域 = 零可见装饰），否则 wrapper 背景画满全高。
+#[test]
+fn test_count1_region_segments_flags_wrapper_when_segs_empty() {
+    let mut doc = zero_dom::Document::new();
+    let container_id = doc.create_element("div");
+    let wrapper_id = doc.create_element("div");
+    let spanner_id = doc.create_element("div");
+    let clear_id = doc.create_element("div");
+    let mut container_style = ComputedStyle::default();
+    container_style.column_count = ColumnCountComputedValue::Number(1);
+    container_style.column_fill = zero_style_system::property::types::ColumnFillComputedValue::Auto;
+    let mut spanner_style = ComputedStyle::default();
+    spanner_style.column_span = ColumnSpanComputedValue::All;
+    let styles = HashMap::from([
+        (container_id, container_style),
+        (wrapper_id, ComputedStyle::default()),
+        (spanner_id, spanner_style),
+        (clear_id, ComputedStyle::default()),
+    ]);
+    let mut container = LayoutBox {
+        node_id: Some(container_id),
+        content_width: 800.0,
+        content_height: 100.0,
+        height: 100.0,
+        children: vec![LayoutBox {
+            node_id: Some(wrapper_id),
+            width: 800.0,
+            content_width: 800.0,
+            height: 100.0,
+            content_height: 100.0,
+            children: vec![
+                LayoutBox {
+                    node_id: Some(spanner_id),
+                    width: 800.0,
+                    content_width: 800.0,
+                    height: 100.0,
+                    content_height: 100.0,
+                    ..Default::default()
+                },
+                LayoutBox {
+                    node_id: Some(clear_id),
+                    width: 800.0,
+                    content_width: 800.0,
+                    height: 0.0,
+                    content_height: 0.0,
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let info = compute_column_info(styles.get(&container_id).unwrap(), container.content_width).unwrap();
+
+    layout_multicol(&mut container, &info, &styles, false, None, &doc);
+
+    let wrapper = &container.children[0];
+    assert!(
+        wrapper.is_nested_spanner_deco_segmented,
+        "count==1 区域分段须置 wrapper 装饰接管标志"
+    );
+    assert!(
+        wrapper.nested_spanner_box_segs.is_empty(),
+        "spanner 前后区域内容全零时 segs 应为空表"
+    );
+    let spanner = &wrapper.children[0];
+    assert!(
+        (spanner.width - container.content_width).abs() < 0.01,
+        "spanner 应跨 article 内容全宽 {}，实际 {}",
+        container.content_width,
+        spanner.width
+    );
+}

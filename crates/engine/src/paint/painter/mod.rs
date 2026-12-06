@@ -4264,7 +4264,12 @@ impl Painter {
                 // 非空时取代整盒 bg/box-shadow/bg-image/border 绘制——按 spanner 区域
                 // 分片：首区域 top+left+right、末区域 left+right+bottom（spanner 相邻边
                 // skip，CSS Multicol §6.1 + css-break §4），段间透容器 bg。
-                let spanner_segs_active = !box_node.nested_spanner_box_segs.is_empty();
+                // R5575：segs 空表不等于未接管——count==1 区域分段路径（R4520）在
+                // spanner 前后区域内容全零时 segs 为空（零可见装饰），但整盒 bg/border
+                // 仍须抑制（multicol-span-float-004 红条实证）。layout 侧以
+                // `is_nested_spanner_deco_segmented` 标记模型接管，与 segs 数量解耦。
+                let spanner_segs_active = !box_node.nested_spanner_box_segs.is_empty()
+                    || box_node.is_nested_spanner_deco_segmented;
                 if spanner_segs_active {
                     self.paint_nested_spanner_segments(box_node, abs_x, abs_y, style);
                 }
