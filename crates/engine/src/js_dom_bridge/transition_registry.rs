@@ -169,7 +169,6 @@ pub(crate) fn store_last_style(world: World, identity: &str, style: &ComputedSty
 /// 登记成败解耦（每次观测无条件前移，before-change style 语义见读面调用点）。
 /// k314：EARLY-EQ（端点同值）时经 `PREV_STYLE` 回退一步复取前一观测端点
 /// （properties-value 类切换形），回退仍同值才真跳过。
-
 pub(crate) fn register_from_style_change(
     world: World,
     identity: &str,
@@ -711,22 +710,22 @@ fn register_property_if_changed(
                 .iter()
                 .any(|e| e.world == world && e.identity == identity && e.property == property)
         });
-        if !has_entry {
-            if let Some(prev_obs) = PREV_STYLE.with(|cell| cell.borrow().get(&(world, identity.to_string())).cloned()) {
-                // 刀k314b：回退端点同走 presence 门——prev_obs 缺席的 custom 名
-                // 经 serialize 会拾取**当前**注册态 initial（非该观测真值），
-                // 同假前值病理；缺席即放弃回退（from==to 真跳过）。
-                let f2 = if !prev_observed(&prev_obs) {
-                    String::new()
-                } else {
-                    slot_raw(&prev_obs)
-                        .or_else(|| kw_slot(&prev_obs))
-                        .unwrap_or_else(|| serialize_computed_property_with_sibling(&prev_obs, property, sibling))
-                };
-                let f2 = fold_ep(&norm_ep(&f2));
-                if !f2.is_empty() && f2 != to {
-                    from = f2;
-                }
+        if !has_entry
+            && let Some(prev_obs) = PREV_STYLE.with(|cell| cell.borrow().get(&(world, identity.to_string())).cloned())
+        {
+            // 刀k314b：回退端点同走 presence 门——prev_obs 缺席的 custom 名
+            // 经 serialize 会拾取**当前**注册态 initial（非该观测真值），
+            // 同假前值病理；缺席即放弃回退（from==to 真跳过）。
+            let f2 = if !prev_observed(&prev_obs) {
+                String::new()
+            } else {
+                slot_raw(&prev_obs)
+                    .or_else(|| kw_slot(&prev_obs))
+                    .unwrap_or_else(|| serialize_computed_property_with_sibling(&prev_obs, property, sibling))
+            };
+            let f2 = fold_ep(&norm_ep(&f2));
+            if !f2.is_empty() && f2 != to {
+                from = f2;
             }
         }
     }

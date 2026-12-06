@@ -407,6 +407,7 @@ fn resolve_implicit_boundaries(points: &mut [KeyframePoint], style: &ComputedSty
 /// - `underlying=Some`（CSSA 通道）：text-shadow currentcolor 列表定色（A3r）、
 ///   `revert` → UA origin 槽位值（k320/R6910）、隐式边界帧合成（R5018）、
 ///   `revert-layer` → underlying 级联值（R5189）。
+///
 /// WAAPI 通道（underlying=None）`revert` 保持原文——js_anim 首咨询
 /// [`AnimationClock::resolve_revert_keyframes`] 补解析。
 /// <https://drafts.csswg.org/css-animations-1/#keyframes>
