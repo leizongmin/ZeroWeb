@@ -6422,7 +6422,13 @@
             if (oldProxy || r148OldMEl) {
               var oldEl = oldProxy || r148OldMEl;
               var _zwBL = _makeEvent('blur', { bubbles: false, cancelable: false });
-              var _zwFO = _makeEvent('focusout', { bubbles: true, cancelable: false });
+              // UI Events：focusin/focusout composed:true（focus/blur composed:false）
+              //——shadow 内焦点迁移的失焦序须跨界到 document/window（spec 焦点事件
+              // composed 表；interest 机器 enter/leave 的 document 级 focusin/focusout
+              // capture 监听依赖此面——event-path.html J 案）。sel 域 k235 walk 的
+              // SR 站此前对 composed:false 恒截断＝focusin/focusout 断链。
+              // https://w3c.github.io/uievents/#events-focus-types
+              var _zwFO = _makeEvent('focusout', { bubbles: true, cancelable: false, composed: true });
               try { if (r148Self) _zwBL.relatedTarget = r148Self; } catch (_eBLrt) {}
               try { if (r148Self) _zwFO.relatedTarget = r148Self; } catch (_eFOrt) {}
               _activeElKey = null; // 失焦相位聚焦区先清（activeElement 回落 body）
@@ -6473,7 +6479,10 @@
               var r148FE = _makeEvent('focus', { bubbles: false, cancelable: false });
               if (rtForNew) { try { r148FE.relatedTarget = rtForNew; } catch (_e148r) {} }
               _dispatchWithBubble(key, sel, handle, r148FE);
-              var r148FI = _makeEvent('focusin', { bubbles: true, cancelable: false });
+              // UI Events：focusin composed:true（同上 _zwFO 面注——interest 机器
+              // document 级 focusin capture enter 监听依赖跨界传播）。
+              // https://w3c.github.io/uievents/#events-focus-types
+              var r148FI = _makeEvent('focusin', { bubbles: true, cancelable: false, composed: true });
               if (rtForNew) { try { r148FI.relatedTarget = rtForNew; } catch (_e148r2) {} }
               _dispatchWithBubble(key, sel, handle, r148FI);
             } catch (_e) {}
@@ -16402,6 +16411,19 @@
         function _zwSubmitBtnDefaultAction(sel, handle, asReset) {
           var frm = null;
           try { frm = _makeProxy(sel, handle).form; } catch (_eSf0) { frm = null; }
+          // 刀k235：声明式 shadow 内 submitter（sel 是 zwsh 地址）——form 属性 idref
+          // 指向 shadow 内 form host（event-path.html I 案 form=middleI）时 IDL form
+          // getter 全局 id 解析 miss、祖先 walk 不达（form host 非祖先）→ 树作用域
+          // 查找（`_zwK235ScopedGetById` 宿主链逆序）。light/handle 形态零变化。
+          if (!frm && !handle && sel && typeof _zwK235ParseZwshAddr === 'function') {
+            try {
+              var _k235fSel = String(sel);
+              if (_zwK235ParseZwshAddr(_k235fSel)) {
+                var _k235fId = typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(_k235fSel, 'form') : null;
+                if (_k235fId) frm = _zwK235ScopedGetById(_k235fSel, String(_k235fId));
+              }
+            } catch (_ek235f) {}
+          }
           var frmSel = sel, frmHandle = handle, hops = 0;
           while (!frm && hops < 32) {
             hops++;
@@ -16560,6 +16582,16 @@
                 _conn = !!globalThis.document.contains(_makeProxy(fSel, fHandle));
               }
             } catch (_e) {}
+            // 刀k235：声明式 shadow 内 form（sel 是 zwsh 地址）——shim `document.contains`
+            // 父链止于自身 SR（不跨界），shadow 内 form 恒 false 断链（event-path.html
+            // I 案 submit 不派发根因）。isConnected 的 sel 分支同款引擎真值
+            // `__zw_contains('html', sel)`——engine 父链 SR→host 穿界（探针
+            // zz-k235-ijprobe tdConn=true/false 定谳），spec connected = shadow-including
+            // root is a document。light form contains 真值时本臂不达，零变化。
+            if (!_conn && fSel && typeof _zwK235ParseZwshAddr === 'function'
+                && _zwK235ParseZwshAddr(String(fSel)) && typeof __zw_contains === 'function') {
+              try { _conn = __zw_contains('html', String(fSel)) === '1'; } catch (_ek235cn) {}
+            }
             if (!_conn) return;
             var _doValidate = true;
             try {
@@ -16625,10 +16657,48 @@
               // dispatch submit SubmitEvent（cancelable，含 submitter）。s129：requestSubmit/
               // submit 按钮激活派的 submit 事件是 UA 语义——isTrusted true（R312 通道；
               // button-events.html「submit 事件 isTrusted」断言面）。
+              // 刀k235：submitter 在声明式 shadow 内（sel 是 zwsh 地址）→ composed:true
+              //（RT explainer submit 面，event-path.html I 案 targetForm 站
+              // `assert_true(e.composed)`）+ cap 印记（fire 集 [targetForm, innerI,
+              // middleI]）+ RT 链递归 dispatch 目标（form idref 指向 host → 事件目标进
+              // shadow 树 middleI→innerI→targetForm）。非 k235 形态：composed 保持
+              // 缺省 false（既有 form-events 语料机器零变化）、dispatch 目标 = form
+              // 本身（非 RT form `_zwRtConsumerTarget` 恒等零变化）。
+              var _k235subZwsh = false;
+              try {
+                _k235subZwsh = !!(submitter && submitter.__zwSelector
+                  && typeof _zwK235ParseZwshAddr === 'function'
+                  && _zwK235ParseZwshAddr(String(submitter.__zwSelector)));
+              } catch (_ek235sz) {}
               var _sev;
-              try { _sev = new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter: submitter || null, __zwTrusted: true }); }
+              try { _sev = new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter: submitter || null, __zwTrusted: true, composed: _k235subZwsh }); }
               catch (_e) { _sev = new Event('submit', { bubbles: true, cancelable: true, __zwTrusted: true }); }
-              var _notCanceled = _dispatchWithBubble(fKey, fSel, fHandle, _sev);
+              if (_k235subZwsh) {
+                try { _zwK235ArmInvokerEvent(_sev, submitter, fSel); } catch (_ek235se) {}
+              }
+              var _k235dKey = fKey, _k235dSel = fSel, _k235dHnd = fHandle;
+              if (_k235subZwsh) {
+                try {
+                  var _k235dCur = _makeProxy(fSel, fHandle);
+                  var _k235dOrig = _k235dCur;
+                  var _k235dG = 0;
+                  while (_k235dG++ < 16 && _k235dCur) {
+                    var _k235dN = _zwRtConsumerTarget(_k235dCur);
+                    if (_k235dN === null) { _k235dCur = null; break; }
+                    if (_k235dN === _k235dCur) break;
+                    _k235dCur = _k235dN;
+                  }
+                  if (_k235dCur && _k235dCur !== _k235dOrig) {
+                    var _k235dS = _k235dCur.__zwSelector || null;
+                    var _k235dH = _k235dCur.__zwHandle || null;
+                    if (_k235dS || _k235dH) {
+                      _k235dSel = _k235dS; _k235dHnd = _k235dH;
+                      _k235dKey = _elKey(_k235dS, _k235dH);
+                    }
+                  }
+                } catch (_ek235d) {}
+              }
+              var _notCanceled = _dispatchWithBubble(_k235dKey, _k235dSel, _k235dHnd, _sev);
             } finally {
               // R3999：spec submit 步 5.4 negative / 步 5.7——两出口统一清位（步 5.8
               // shouldContinue 判定在窗口外）。
@@ -20347,6 +20417,32 @@
             }
             var _ivReject = (_ivValRoot && typeof globalThis.ShadowRoot === 'function'
               && _ivValRoot instanceof globalThis.ShadowRoot);
+            // 刀k235：声明式 shadow（sel 域 zwsh 地址）地址后代判定覆写——zwsh proxy 的
+            // parentNode 上行止于自身 SR（不跨边界），上面的 root 判定会把「invoker 与
+            // target 在不同层 shadow 树」（reference-target 核心场景，event-path.html B 案
+            // commandForElement = SR(outer) 内 target）误判为跨 shadow 拒（store 清 +
+            // 属性写 '' → 激活断链）。RT PR 语义：拒绝条件收窄为「target 是 invoker 的
+            // shadow-including 后代」——地址判定：同最外层宿主根且 target 地址以 invoker
+            // 地址为前缀扩展（子树内）；跨树/祖先方向一律允许。命令式/light 形态
+            //（任一侧非 zwsh）→ override null → 既有 root 判定零变化（'does not reflect
+            // set value inside shadowroot'／'across shadow root into light dom' 钉面不动）。
+            var _k235SetOverride = null;
+            try {
+              var _k235InvA = _zwK235ParseZwshAddr ? _zwK235ParseZwshAddr(sel) : null;
+              var _k235TgtSel = String((value && value.__zwSelector) || '');
+              var _k235TgtA = (_k235InvA && _k235TgtSel && _zwK235ParseZwshAddr) ? _zwK235ParseZwshAddr(_k235TgtSel) : null;
+              if (_k235InvA && _k235TgtA && _zwK235HostSegments) {
+                var _k235InvHosts = _zwK235HostSegments(sel);
+                var _k235TgtHosts = _zwK235HostSegments(_k235TgtSel);
+                var _k235InvRoot = _k235InvHosts.length ? _k235InvHosts[_k235InvHosts.length - 1] : null;
+                var _k235TgtRoot = _k235TgtHosts.length ? _k235TgtHosts[_k235TgtHosts.length - 1] : null;
+                _k235SetOverride = (_k235InvRoot === _k235TgtRoot
+                  && _k235TgtSel.indexOf(sel) === 0
+                  && _k235TgtSel.length > sel.length);
+              }
+            } catch (_ek235so) { _k235SetOverride = null; }
+            if (_k235SetOverride === false) _ivReject = false;
+            else if (_k235SetOverride === true) _ivReject = true;
             if (_ivReject) {
               var _ivSelfRoot = _makeProxy(sel, handle), _ivG2 = 0;
               while (_ivSelfRoot && _ivG2++ < 64) {

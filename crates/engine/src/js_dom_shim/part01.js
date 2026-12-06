@@ -1252,7 +1252,28 @@
   // task，近似——documented 限制）；beforetoggle cancelable（可 preventDefault 阻止显隐）+ 非 bubble；toggle 非 cancelable。
   // R4400（M2 切片 24，2026-10-22）：第 5 参 `source`（可选）——invoker 命令触发的
   // 开合携带激活元素，缺省 null（spec ToggleEventInit.source default null）。
-  function _makeToggleEvent(type, oldState, newState, cancelable, source) {
+  // 刀k235：第 6 参 `composed`（可选，缺省 false 保持既有语料机器零变化）——声明式
+  // shadow 内 invoker 的 UA toggle 面传 true（event-path.html G1/G2/H targetDiv 站
+  // `assert_true(e.composed)` 判据；cap 跨界机器依赖 composed 越过 SR 边界）。
+  function _makeToggleEvent(type, oldState, newState, cancelable, source, composed) {
+    // 刀k235：composed 面（k235 invoker cap 场景独占）走 ToggleEvent 真构造器——
+    // H 案 promise listener 的 `assert_true(e instanceof ToggleEvent)` 断言面：直构
+    // `_makeEvent` 产物无 ToggleEvent.prototype 链（listener throw → resolve 不执行
+    // → promise_test Timeout）。构造器形态经 `_defineEventSubclass` normal construct
+    // 臂（options 透传 `_makeEvent` composed init + setPrototypeOf + readonly source
+    // `_zwSubclassPropSet` backing——`'_zw_sourceRO'` 判定/finally 清理面兼容）。缺省
+    //（全部既有调用点）保持 `_makeEvent` 直构零变化。
+    if (composed) {
+      try {
+        if (typeof globalThis.ToggleEvent === 'function') {
+          return new globalThis.ToggleEvent(type, {
+            oldState: oldState, newState: newState,
+            bubbles: false, cancelable: !!cancelable, composed: true,
+            source: source == null ? null : source,
+          });
+        }
+      } catch (_ek235te) {}
+    }
     var ev = _makeEvent(type, { bubbles: false, cancelable: !!cancelable });
     ev.oldState = oldState;
     ev.newState = newState;
@@ -1451,6 +1472,19 @@
   function _zwShowPopover(key, sel, handle, explicitSource) {
     var _pivSrcStore = _zwPopoverTakeInvokerSourceR4400(key); // 刀107：invoker 命令源 take-at-entry（dialog R4400 同形）
     var _pivSrc = (explicitSource != null) ? explicitSource : _pivSrcStore;
+    // 刀k235：invoker cap 印记预演——beforetoggle/toggle 由本函数派发（G1/G2/H 判据面），
+    // invoker 在声明式 shadow 内（sel 是 zwsh 地址）时事件需挂 cap 宿主集与 composed
+    // （part03 sel 分支跨界机器消费；`_zwK235ArmInvokerEvent` 同判定，但本处事件经
+    // `_makeToggleEvent` 构造——composed 必须构造期传入，故 ctx 先算）。
+    // light / 无 source / 命令式 invoker → ctx null，机器零变化。
+    var _k235PivCtx = null;
+    try {
+      var _k235PivSel = String((_pivSrc && _pivSrc.__zwSelector) || '');
+      if (_k235PivSel && _zwK235ParseZwshAddr(_k235PivSel)) {
+        _k235PivCtx = _zwK235InvokerCapContext(_k235PivSel, String(sel || ''));
+        if (!_k235PivCtx.hosts.length) _k235PivCtx = null;
+      }
+    } catch (_ek235pv) { _k235PivCtx = null; }
     if (_zwPvShowBusy || _zwPvHideNest > 0) throw new (globalThis.DOMException || DOMException)('showPopover: a popover show or hide is already in progress', 'InvalidStateError');
     var _p110Type = _zwPopoverTypeOrImplicit(sel, handle); // 刀k209：menulist 隐式 popover 资格
     if (_p110Type === null) throw new (globalThis.DOMException || DOMException)('showPopover: not a popover element', 'NotSupportedError');
@@ -1458,7 +1492,11 @@
     if (_zwTopLayer[key]) return; // spec validity 布尔 false → 静默 no-op（非 DOMException 不抛）
     _zwPvShowBusy = true;
     try {
-      if (!_dispatchWithBubble(key, sel, handle, _makeToggleEvent('beforetoggle', 'closed', 'open', true, _pivSrc))) return;
+      // 刀k235：cap 印记挂载（composed 构造期传参——accessor readonly 不可事后写）。
+      var _k235Ev1 = _makeToggleEvent('beforetoggle', 'closed', 'open', true, _pivSrc,
+        !!(_k235PivCtx && _k235PivCtx.cap));
+      if (_k235PivCtx) _zwK235ArmInvokerEvent(_k235Ev1, _pivSrc, sel);
+      if (!_dispatchWithBubble(key, sel, handle, _k235Ev1)) return;
       var _p110Type2 = _zwPopoverTypeOrImplicit(sel, handle); // beforetoggle 后 re-validity（spec「could have disconnected this element or changed its popover attribute」；刀k209 隐式资格同门）
       if (_p110Type2 === null) throw new (globalThis.DOMException || DOMException)('showPopover: not a popover element', 'NotSupportedError');
       if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('showPopover: element is not connected', 'InvalidStateError');
@@ -1512,7 +1550,12 @@
       if (_pv5400Cap && _pv5400Orig) {
         try { if (_zwPopoverTypeOrImplicit(sel, handle) !== null) _expando[key + '::pvPrevFocusedR5400'] = _pv5400Orig; } catch (_ePv5400S) {}
       }
-      _dispatchWithBubble(key, sel, handle, _makeToggleEvent('toggle', 'closed', 'open', false, _pivSrc));
+      // 刀k235：toggle 终事件同臂（H 案 promise resolve 面——middleH/innerH 站
+      // adjStation fire 依赖 cap 印记机器）。
+      var _k235Ev2 = _makeToggleEvent('toggle', 'closed', 'open', false, _pivSrc,
+        !!(_k235PivCtx && _k235PivCtx.cap));
+      if (_k235PivCtx) _zwK235ArmInvokerEvent(_k235Ev2, _pivSrc, sel);
+      _dispatchWithBubble(key, sel, handle, _k235Ev2);
     } finally {
       _zwPvShowBusy = false;
     }
@@ -3039,7 +3082,12 @@
         else if (trigger) id = String((typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(trigger, 'popovertarget') : __zw_get_attr(trigger, 'popovertarget')) || '');
       } catch (_e111id) { id = ''; }
       if (!id) return;
-      try { popoverEl = document.getElementById(id); } catch (_e111gbi) { popoverEl = null; }
+      // 刀k235：树作用域 id 解析——声明式 shadow 内 invoker（sel 是 zwsh 地址）时
+      // 全局 getElementById 恒 miss（event-path.html G 案 popovertarget 断链同 A 案根因）。
+      if (!triggerHnd && trigger && _zwK235ParseZwshAddr(trigger)) {
+        try { popoverEl = _zwK235ScopedGetById(trigger, id); } catch (_ek235pg) { popoverEl = null; }
+      }
+      try { popoverEl = popoverEl || document.getElementById(id); } catch (_e111gbi) { popoverEl = null; }
       if (!popoverEl && typeof _zwAriaResolveToken === 'function') {
         try { popoverEl = _zwAriaResolveToken(_makeProxy(trigger || '', triggerHnd), String(id)); } catch (_e111dfs) { popoverEl = null; }
       }
@@ -3050,9 +3098,15 @@
     // idref 整体无效 → 无目标返回）。编程式 popoverTargetElement（store 面 host）
     // 与 attr 面同经本臂。
     // https://html.spec.whatwg.org/multipage/interaction.html#shadow-host-reference-target（tentative）
-    var _k233P = _zwRtConsumerTarget(popoverEl);
-    if (_k233P === null) return;
-    popoverEl = _k233P;
+    // 刀k235：RT 链递归消费（command 臂同款——event-path.html G 案 middleG→innerG→
+    // targetDiv 两层）。
+    var _k233PGuard = 0;
+    while (_k233PGuard++ < 16 && popoverEl) {
+      var _k233P = _zwRtConsumerTarget(popoverEl);
+      if (_k233P === null) return;
+      if (_k233P === popoverEl) break;
+      popoverEl = _k233P;
+    }
     if (!popoverEl) return;
     var actionRaw = '';
     try {
@@ -3072,7 +3126,12 @@
     try {
       if (_p109Key) {
         var _p109Invoker = (typeof _makeProxy === 'function') ? _makeProxy(trigger || '', triggerHnd) : null;
-        _zwPopoverInvokerSourceR4400[_p109Key] = _zwK107RetargetInvokerSource(_p109Invoker, popoverEl);
+        // 刀k235：多层 cap 上抛——K107 单层在声明式多层嵌套会越过 cap（G1 断言
+        // source===button，K107 上抛到 outerG；cap = invoker/target 最深公共宿主段，
+        // button 树根 == cap → 原样）。非 k235 形态（handle 权威/light）→ null 回落 K107。
+        var _k235Src = _zwK235InvokerSourceCap(trigger || '', triggerHnd, popoverEl);
+        _zwPopoverInvokerSourceR4400[_p109Key] = (_k235Src != null) ? _k235Src
+          : _zwK107RetargetInvokerSource(_p109Invoker, popoverEl);
       }
       if (action === 'show') popoverEl.showPopover();
       else if (action === 'hide') popoverEl.hidePopover();
@@ -3143,6 +3202,137 @@
     } catch (_eRT) {}
     return inv == null ? null : inv;
   }
+  // ===== 刀k235：声明式 shadow（sel 域 zwsh 地址）invoker 事件机器 helper =====
+  // 背景：声明式 shadow 解析产物（engine deep JSON 物化）的元素 sel 是 s176 真地址
+  //（`zwsh<len>:<hostSel>|<local>`），其 id 不入全局 getElementById 表、派发 walk 此前
+  // 无 shadow 边界语义——invoker 激活链（commandfor/popovertarget）与事件路径在
+  // 声明式树内双双断链（WPT shadow-dom/reference-target/tentative/event-path.html
+  // A/B/E/G/H 判据）。本组 helper 提供：地址解析 / 宿主段序列 / cap 上下文 / 多层
+  // source 上抛 / 树作用域 id 查找 / UA 事件印记。
+  // s176 地址格式：嵌套宿主递归平铺——hostSel 段本身是内层完整 zwsh 地址
+  //（`zwsh37:zwsh22:zwsh7:#outerA|#middleA|#innerA|#targetDiv` 的宿主段
+  // = `zwsh22:zwsh7:#outerA|#middleA|#innerA` = innerA 的完整 sel）。
+  function _zwK235ParseZwshAddr(sel) {
+    var s = String(sel == null ? '' : sel);
+    var m = /^zwsh(\d+):/.exec(s);
+    if (!m) return null;
+    var hostLen = parseInt(m[1], 10);
+    if (!hostLen) return null;
+    var hostSel = s.slice(m[0].length, m[0].length + hostLen);
+    var local = s.slice(m[0].length + hostLen);
+    if (!hostSel || local.slice(0, 1) !== '|') return null;
+    return { hostSel: hostSel, local: local };
+  }
+  // 宿主段序列（从内到外：直接宿主在前，最外层宿主在后）。light 元素（非 zwsh）→ []。
+  function _zwK235HostSegments(sel) {
+    var segs = [];
+    var s = String(sel == null ? '' : sel);
+    var g = 0;
+    while (g++ < 32) {
+      var a = _zwK235ParseZwshAddr(s);
+      if (!a) break;
+      segs.push(a.hostSel);
+      s = a.hostSel;
+    }
+    return segs;
+  }
+  // invoker cap 上下文：hosts = invoker 宿主段（cap 判定集——part03 target walk 跨界
+  // 站宿主段 indexOf 首命中）；cap = 最深公共宿主段（invoker/target 宿主链交集中最深者
+  // ——part01 预演侧 retarget 用，与 walk 首命中恒等）。light invoker / 无交集 → cap null。
+  function _zwK235InvokerCapContext(invSel, tgtSel) {
+    var hosts = _zwK235HostSegments(invSel);
+    var cap = null;
+    if (hosts.length && tgtSel) {
+      var tHosts = _zwK235HostSegments(tgtSel);
+      for (var i = tHosts.length - 1; i >= 0; i--) {
+        if (hosts.indexOf(tHosts[i]) >= 0) { cap = tHosts[i]; break; }
+      }
+    }
+    return { hosts: hosts, cap: cap };
+  }
+  // retarget(source, cap) 多层版（DOM §retargeting，dom.spec.whatwg.org/#retargeting）：
+  // 沿 invoker 宿主链逐层判定「当前 adjusted 所在 shadow 树的 root-host（= hosts[i]）
+  // == cap」→ 止于 adjusted；否则跨出（adjusted := hosts[i]）。hosts 空 / 无 cap →
+  // invoker 原样。WPT event-path.html 判据闭环：A（invoker 与 target 同宿主 #outerA）
+  // i=0 命中 → source = invoker 本体（button）；B（invoker 嵌套三层）i=0/i=1 跨出
+  //（innerB→middleB）→ i=2 root-host==cap → source = middleB。
+  function _zwK235RetargetSource(topo, capSel) {
+    try {
+      var hosts = (topo && topo.hosts) || [];
+      var invSel = topo && topo.invSel;
+      if (!hosts.length || !capSel || !invSel) {
+        return (topo && topo.invProxy) ? topo.invProxy : _makeProxy(invSel || '', null);
+      }
+      var adjusted = invSel;
+      for (var i = 0; i < hosts.length; i++) {
+        if (hosts[i] === capSel) return _makeProxy(adjusted, null);
+        adjusted = hosts[i];
+      }
+      return _makeProxy(adjusted, null);
+    } catch (_ek235rt) {
+      return (topo && topo.invProxy) ? topo.invProxy : null;
+    }
+  }
+  // sel（zwsh 地址）所在 shadow 树的 rootHandle：宿主段（地址首段）hydrate 兜底后读
+  // `_shadowRoots` 注册面。light/解析失败 → null。
+  function _zwK235TreeRootHandleOfSel(sel) {
+    try {
+      var a = _zwK235ParseZwshAddr(sel);
+      if (!a) return null;
+      var hKey = _elKey(a.hostSel, null);
+      var sr = _shadowRoots[hKey];
+      if (!sr && typeof _zwDeclarativeShadowHydrate === 'function'
+          && _zwDeclarativeShadowHydrate(hKey, a.hostSel, null)) sr = _shadowRoots[hKey];
+      return sr ? (sr.handle || null) : null;
+    } catch (_ek235tr) { return null; }
+  }
+  // 树作用域 getElementById：invoker 宿主链逆序（最外层 → 直接宿主）逐 SR wrapper 查
+  // id（shadow-including 祖先链上首个含该 id 的树）。声明式 shadow 的 id 不入全局表，
+  // 激活 idref 关联（commandfor/popovertarget/form/interesttarget）在 shadow 内必须走
+  // 本通道——`document.getElementById` 全局 miss 是 event-path.html A/G 案激活断链根因。
+  function _zwK235ScopedGetById(invSel, id) {
+    try {
+      var hosts = _zwK235HostSegments(invSel);
+      for (var i = hosts.length - 1; i >= 0; i--) {
+        var hKey = _elKey(hosts[i], null);
+        var sr = _shadowRoots[hKey];
+        if (!sr && typeof _zwDeclarativeShadowHydrate === 'function'
+            && _zwDeclarativeShadowHydrate(hKey, hosts[i], null)) sr = _shadowRoots[hKey];
+        if (!sr || !sr.handle) continue;
+        var wrapper = _wrapHandle(sr.handle);
+        if (!wrapper || typeof wrapper.getElementById !== 'function') continue;
+        var hit = wrapper.getElementById(String(id));
+        if (hit) return hit;
+      }
+    } catch (_ek235sg) {}
+    return null;
+  }
+  // invoker 事件 source 终值（cap 版）：invoker 是声明式树内元素（sel 是 zwsh 地址）时
+  // 按 cap 上下文多层上抛；其他形态（handle 权威/light invoker）返回 null → 调用方回落
+  // 既有 K107 单层臂（T1/T3 语料机器零变化）。
+  function _zwK235InvokerSourceCap(invSel, invHnd, tgtEl) {
+    try {
+      if (invHnd || !invSel || !_zwK235ParseZwshAddr(invSel)) return null;
+      var tgtSel = String((tgtEl && tgtEl.__zwSelector) || '');
+      var ctx = _zwK235InvokerCapContext(invSel, tgtSel);
+      return _zwK235RetargetSource({ invSel: invSel, hosts: ctx.hosts }, ctx.cap);
+    } catch (_ek235isc) { return null; }
+  }
+  // UA invoker 事件印记（part03 sel 分支消费）：invoker 在声明式 shadow 内时挂 cap
+  // 宿主集与 source 拓扑；命令式（handle 世界）/light invoker 不印记——既有 K107
+  // 单层机器与扁平面零变化（T1/T3 语料 composed/断言面不动）。
+  function _zwK235ArmInvokerEvent(evt, invProxy, tgtSel) {
+    try {
+      if (!evt || !invProxy || typeof invProxy !== 'object') return evt;
+      var invSel = String(invProxy.__zwSelector || '');
+      if (!_zwK235ParseZwshAddr(invSel)) return evt;
+      var ctx = _zwK235InvokerCapContext(invSel, String(tgtSel || ''));
+      if (!ctx.hosts.length) return evt;
+      evt._zwInvokerCapHosts = ctx.hosts;
+      evt._zwInvokerSrcTopo = { invSel: invSel, hosts: ctx.hosts, invProxy: invProxy };
+    } catch (_ek235arm) {}
+    return evt;
+  }
   function _zwInvokerCommandActivate(sel, handle) {
     // trigger 定位双形态（`__zw_dispatch_key_at_active` 同精神）：sel 祖先链
     //（`__zw_parent` 上行——runner 解析页）优先；sel 缺失走 handle `_zwNodeParent`
@@ -3212,7 +3402,17 @@
     var id = triggerHnd
       ? (typeof __zw_get_attr_handle === 'function' ? __zw_get_attr_handle(triggerHnd, 'commandfor') : '')
       : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(triggerSel, 'commandfor') : __zw_get_attr(triggerSel, 'commandfor'));
-    var target = id ? document.getElementById(id) : null;
+    var target = null;
+    if (id) {
+      // 刀k235：树作用域 id 解析——声明式 shadow 内 invoker（sel 是 zwsh 地址）时全局
+      // document.getElementById 恒 miss（shadow 内 id 不入文档 id 表，event-path.html A 案
+      // 激活断链根因）。宿主链逆序逐 SR wrapper 查（`_zwK235ScopedGetById`）。light
+      // invoker 既有全局臂零变化（回落实不行——全局臂对 shadow id 会误命中外层同名 id）。
+      if (!triggerHnd && triggerSel && _zwK235ParseZwshAddr(triggerSel)) {
+        target = _zwK235ScopedGetById(triggerSel, id);
+      }
+      if (!target) target = document.getElementById(id);
+    }
     if (!target) {
       // 刀107：IDL store 面兜底——工厂树目标元素无 id 时 commandForElement IDL setter
       // 的 commandfor 内容属性写 ''（part04），attr+getElementById 面恒 miss、激活链
@@ -3227,9 +3427,15 @@
     // 「host should not be toggled」判据面；RT null → host 本身；RT ''/miss →
     // 无目标返回）。attr 面与 k107 IDL store 面同经本臂。
     // https://html.spec.whatwg.org/multipage/interaction.html#shadow-host-reference-target（tentative）
-    var _k233C = _zwRtConsumerTarget(target);
-    if (_k233C === null) return;
-    target = _k233C;
+    // 刀k235：RT 链递归消费——RT 命中结果仍可能是 shadow host（多层 RT 链，
+    // event-path.html A 案 middleA→innerA→targetDiv 两层），逐层消费直到非 host-RT。
+    var _k233Guard = 0;
+    while (_k233Guard++ < 16) {
+      var _k233C = _zwRtConsumerTarget(target);
+      if (_k233C === null) return;
+      if (_k233C === target) break;
+      target = _k233C;
+    }
     var tSel = target.__zwSelector || null;
     var tHnd = target.__zwHandle || null;
     var tKey = _elKey(tSel, tHnd);
@@ -3263,6 +3469,10 @@
             bubbles: false, cancelable: true, composed: true,
             command: commandVal, source: _zwK107RetargetInvokerSource(invokerProxy, target),
           });
+          // 刀k235：声明式 shadow invoker 印记（cap 宿主集 + source 拓扑）——part03
+          // sel 分支跨界机器消费：cap SR 站 break + source 多层上抛覆写。命令式/light
+          // invoker 不印记（`_zwK235ArmInvokerEvent` 内判定），K107 初值语义零变化。
+          _zwK235ArmInvokerEvent(cmdEvt, invokerProxy, tSel);
           try { cmdEvt._zwTrustedV = true; Object.defineProperty(cmdEvt, 'isTrusted', { value: true, writable: true, configurable: true, enumerable: true }); } catch (_e5243t) {} // 刀105'b：槽写（shim accessor c:false）＋native own data 形兜底
           try { cmdEvt._zwUaDispatch = true; } catch (_e5243u) {}
         }

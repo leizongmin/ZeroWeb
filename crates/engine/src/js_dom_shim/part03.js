@@ -25868,16 +25868,81 @@
     var _r114SelCrossed = false;
     if (targetSel && typeof __zw_parent === 'function') {
       var cur = targetSel;
+      // 刀k235：invoker 印记消费（part01 激活链挂）——cap 宿主集与 source 拓扑；
+      // sel 域 shadow-adjusted target（跨 shadow 边界 retarget，handle 分支 `_r114Adj`
+      // 同语义——sel 域此前恒 null）。
+      var _k235CapHosts = (event && event._zwInvokerCapHosts) || null;
+      var _k235SrcTopo = (event && event._zwInvokerSrcTopo) || null;
+      var _r114SelAdj = null;
+      // 刀k235：sel 域 postRoot 旗（composed/cap break 时置——passDoc/passWin 抑制，
+      // cp 止于 root/cap 判据面）。声明需在 walk 前（passDoc 计算点在其后）。
+      var _r114SelPostRoot = false;
       while (true) {
         var p;
         try { p = __zw_parent(cur); } catch (_e) { p = ''; }
         if (!p) break;
+        // 刀k235：zwsh 跨界站——cur 是声明式 shadow 内元素（s176 真地址 sel）且 parent
+        // == 其宿主段（`__zw_parent` 对 zwsh sel 扁平化跳过 SR 站）＝真跨 shadow 边界。
+        // 镜像 handle 分支三步（spec DOM §2.9 path 构造 + §retargeting）：
+        //   ① SR 本体站入链（rootHandle wrap——composedPath 含 root，listener 走 wrapper
+        //      listener 表，与 handle 分支同形）；
+        //   ② 非 composed → 止于 root（post target null——构造 CommandEvent composed:
+        //      false 判据，event-path.html F 案 cp [targetDiv, innerF.shadowRoot]）；
+        //   ③ invoker cap 命中（跨界宿主段 ∈ 激活链宿主集＝target/invoker 最近公共
+        //      shadow-including 祖先）→ 同止于 root 且 source 多层上抛（cap 的 host 元素
+        //      不入 path/fire——A/B 案 cp 止于 SR(outerA)/SR(outerB)、fire 无 outer 站）；
+        //   ④ composed 且非 cap → 跨界 retarget：adj := host、host 站 adjStation=true
+        //      （bubble 门放行面——bubbles:false invoker 事件 fire 集 = target 站 +
+        //      跨界 host 站，A/E/G 案 firing 数组判据）。
+        var _k235Addr = (typeof _zwK235ParseZwshAddr === 'function') ? _zwK235ParseZwshAddr(cur) : null;
+        if (_k235Addr && p === _k235Addr.hostSel) {
+          var _k235RootH = null;
+          try {
+            var _k235HKey = _elKey(p, null);
+            var _k235SRoot = _shadowRoots[_k235HKey];
+            if (!_k235SRoot && typeof _zwDeclarativeShadowHydrate === 'function'
+                && _zwDeclarativeShadowHydrate(_k235HKey, p, null)) _k235SRoot = _shadowRoots[_k235HKey];
+            if (_k235SRoot) _k235RootH = _k235SRoot.handle || null;
+          } catch (_ek235r) {}
+          if (_k235RootH) {
+            chain.push({ sel: null, handle: _k235RootH, shadow: true, adj: _r114SelAdj, adjStation: false,
+              rootClosed: false, slotInClosed: false });
+            _r114SelCrossed = true;
+            var _k235CapHit = false;
+            if (_k235CapHosts && _k235CapHosts.length) {
+              try { _k235CapHit = _k235CapHosts.indexOf(p) >= 0; } catch (_ek235c) {}
+            }
+            if (!event.composed || _k235CapHit) {
+              _r114PostRootEnd = true;
+              _r114SelPostRoot = true;
+              if (_k235CapHit && _k235SrcTopo) {
+                // 刀k235：invoker source cap 上抛（retarget(source, cap)——A 案 source
+                // = button 本体、B 案 = middleB）。readonly backing 写形（finally 清理
+                // 对 `_zwUaDispatch` 印记事件豁免，与刀108 清理面同款判据）。
+                try {
+                  var _k235Src = _zwK235RetargetSource(_k235SrcTopo, p);
+                  if (_k235Src) {
+                    if ('_zw_sourceRO' in event) event._zw_sourceRO = _k235Src;
+                    else event.source = _k235Src;
+                  }
+                } catch (_ek235s) {}
+              }
+              break;
+            }
+            _r114SelAdj = { sel: p, handle: null };
+            chain.push({ sel: p, shadow: false, adj: _r114SelAdj, adjStation: true });
+            cur = p;
+            continue;
+          }
+        }
         // 刀108：sel 域跨界站标记——站 sel 挂有 shadow root（imperative `_shadowRoots`
         // 直查 / declarative hydrate 兜底，负缓存 `_zwDsRegMiss` 防重复 wire）＝该站是
         // shadow-adjusted target 非空的 AT_TARGET 站（spec DOM §2.9 path 构造
         // Otherwise 臂：跨出 shadow 树的 host 站 sat=host；sel 域链无 root 本体站，
         // 首个含根站即首边界）。物化声明式 shadow（sel 域 `zwsh:` 地址）链走本分支，
         // 此前无站标记＝bubbles:false 整段 continue（T2 语料 innerhost 站 miss 根因）。
+        // 刀k235：zwsh 跨界站已由上方分支消费（root 本体站入链），此处仅剩 light 域
+        // 宿主近似（E 案 body/html 段纯字符串站——无根标记，bubbles:false 不 fire）。
         var _r114SelHost = false;
         try {
           var _r114SKey = _elKey(p, null);
@@ -26179,8 +26244,12 @@
     // bubble 正序 doc→win）；document target → path = [document, window]，doc 已是 target 不再入虚站
     //（capture 无更早节点，bubble 仅 window）；window target → path = [window]，无虚站。detached 元素
     //（handle-only / 不在 html 子树）不经虚站（spec：path 止于其 root）。
-    var passDoc = !isWinTarget && !isDocTarget && inDoc;
-    var passWin = !isWinTarget && (isDocTarget || inDoc);
+    // 刀k235：sel 域 postRoot（zwsh 跨界 composed/cap break——`_r114SelPostRoot`）时
+    // 抑制 doc/win 虚站（spec：path 止于 shadow root / cap root——event-path.html
+    // A/B/F 案 cp 断言无 document/window；E 案 walk 走完无 postRoot → 保留，cp 到
+    // window 判据）。handle 分支既有 postRoot 不受影响（T2 语料面板零变化）。
+    var passDoc = !isWinTarget && !isDocTarget && inDoc && !_r114SelPostRoot;
+    var passWin = !isWinTarget && (isDocTarget || inDoc) && !_r114SelPostRoot;
     // target 是 document/window 时，元素链（targetSel='html' 的祖先链）不应派发——document.dispatchEvent
     // 的 path 不含 html 元素站。用空元素链实现。
     var elemChain = (isDocTarget || isWinTarget) ? [] : chain;

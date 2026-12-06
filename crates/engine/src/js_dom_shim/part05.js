@@ -24527,6 +24527,17 @@
       if (attr) {
         var t = null;
         try { t = document.getElementById(String(attr)); } catch (_eG) { t = null; }
+        // 刀k235：树作用域查找——声明式 shadow 内 invoker（sel 是 zwsh 地址）时
+        // interestfor idref 指向 shadow 内元素（event-path.html J 案 interestfor=
+        // middleJ），全局 getElementById 恒 miss。light invoker 既有全局臂零变化。
+        if (!t && typeof _zwK235ParseZwshAddr === 'function') {
+          try {
+            var _k235iSel = String(inv.__zwSelector || '');
+            if (_k235iSel && _zwK235ParseZwshAddr(_k235iSel)) {
+              t = _zwK235ScopedGetById(_k235iSel, String(attr));
+            }
+          } catch (_ek235i) {}
+        }
         if (!t && typeof _zwAriaResolveToken === 'function') {
           try { t = _zwAriaResolveToken(inv, String(attr)); } catch (_eR) { t = null; }
         }
@@ -24535,8 +24546,16 @@
           // 时目标进 shadow 树（三态同 popovertarget 臂：命中 → inner；null → host；
           // ''/miss → 无目标）。
           // https://html.spec.whatwg.org/multipage/interaction.html#shadow-host-reference-target（tentative）
-          var _k233I = _zwRtConsumerTarget(t);
-          return _k233I; // null（无效）或原 t（host 语义）或 inner
+          // 刀k235：RT 链递归消费（event-path.html J 案 middleJ→innerJ→targetDiv
+          // 两层；command/popover 臂同款）。
+          var _k235iCur = t, _k235iG = 0;
+          while (_k235iG++ < 16) {
+            var _k233I = _zwRtConsumerTarget(_k235iCur);
+            if (_k233I === null) return null;
+            if (_k233I === _k235iCur) break;
+            _k235iCur = _k233I;
+          }
+          return _k235iCur; // null（无效）或原 t（host 语义）或链终 inner
         }
       }
       var k = _intKeyOf(inv);
@@ -24651,6 +24670,49 @@
       };
       try {
         var sheets = document.styleSheets;
+        // 刀k235：声明式 shadow 内 invoker——document sheet 规则树作用域不达 shadow
+        // 树（tree-scoped matching，CSS Scoping §3），改走 invoker 直接宿主声明式深
+        // JSON 枚举本树 <style> 元素，逐个经 `__zw_style_rules(styleSel)` 取引擎
+        // wire（\x1f/\x1e 规则分隔形——_makeStyleSheet external 臂解析契约，裸 CSS
+        // 文本不产规则，探针 zz-k235-j3probe wire= 定谳）合成 sheet。engine 物化后
+        // shadow style 元素不经 document.styleSheets（`__zw_query_all('style')` 树界
+        // 外恒零命中，探针 zz-k235-j2probe 定谳）——event-path.html J 案 shadow 内
+        // `button { interest-delay: 0s }` 由此可达（缺省 500ms 对 2×rAF await 窗口
+        // 即 fire 集空）。嵌套 template contents 非本树作用域（deep JSON 经
+        // template_contents_children 下发 contents），walk 跳过 template 子树。
+        var _k235ISel = '';
+        try { _k235ISel = String(elt.__zwSelector || ''); } catch (_ek235is) {}
+        if (_k235ISel && typeof _zwK235ParseZwshAddr === 'function' && _zwK235ParseZwshAddr(_k235ISel)) {
+          var _k235ShSheets = [];
+          try {
+            var _k235Addr = _zwK235ParseZwshAddr(_k235ISel);
+            var _k235Deep = (typeof __zw_declarative_shadow_deep === 'function')
+              ? String(__zw_declarative_shadow_deep(_k235Addr.hostSel) || '') : '';
+            var _k235Info = _k235Deep ? JSON.parse(_k235Deep) : null;
+            var _k235StyleWalk = function (entries) {
+              if (!entries) return;
+              for (var _k235i = 0; _k235i < entries.length; _k235i++) {
+                var _k235n = entries[_k235i];
+                if (!_k235n || _k235n.k !== 'E') continue;
+                var _k235tag = String(_k235n.tag || '').toLowerCase();
+                if (_k235tag === 'template') continue;
+                if (_k235tag === 'style') {
+                  var _k235kSel = String(_k235n.sel || '');
+                  if (_k235kSel && typeof __zw_style_rules === 'function' && typeof _makeStyleSheet === 'function') {
+                    try {
+                      var _k235wire = String(__zw_style_rules(_k235kSel) || '');
+                      if (_k235wire) _k235ShSheets.push(_makeStyleSheet(null, _k235wire, null));
+                    } catch (_ek235sr) {}
+                  }
+                  continue;
+                }
+                _k235StyleWalk(Array.isArray(_k235n.children) ? _k235n.children : []);
+              }
+            };
+            _k235StyleWalk(_k235Info && _k235Info.nodes);
+          } catch (_ek235sh) {}
+          sheets = _k235ShSheets;
+        }
         for (var si = 0; si < sheets.length; si++) {
           var rules = null;
           try { rules = sheets[si].cssRules; } catch (_eSh) { rules = null; }
@@ -24775,6 +24837,13 @@
         // cancelable 缺省 true——interest/loseinterest 均可取消（event-timing「(and
         // event canceled)」与 on-popover-behavior preventDefault 案钉面）。
         ev = new globalThis.InterestEvent(type, { source: rec.inv, bubbles: false, composed: true, cancelable: cancelable !== false });
+        // 刀k235：cap 印记（invoker 在声明式 shadow 内——event-path.html J 案
+        // interest/loseinterest fire 集 [targetDiv, innerJ, middleJ]；source 已由
+        // init 传 invoker proxy，cap 命中时 part03 按拓扑覆写）。light invoker
+        // 不印记（`_zwK235ArmInvokerEvent` 内判定），既有 interestfor 语料零变化。
+        try {
+          _zwK235ArmInvokerEvent(ev, rec.inv, String((rec.tgt && rec.tgt.__zwSelector) || ''));
+        } catch (_ek235ie) {}
       } catch (_eC) { ev = null; }
       if (!ev) return { prevented: false, dispatched: false };
       try { ev._zwUaDispatch = true; ev._zwTrustedV = true; } catch (_eTr) {}
@@ -26212,7 +26281,13 @@
     _zwRequireCallback5323(cb);
     var capture = opts === true || (opts && opts.capture) ? '|cap' : '';
     var key = type + capture;
-    var _lstArr = (this._et_listeners[key] = this._et_listeners[key] || []);
+    // 刀k235：`_et_listeners` 槽惰性初始化（dispatchEvent 臂 26213 先例同形）——声明式
+    // shadow 解析产物（engine deep JSON 物化的 Text/Comment 叶 proxy，k234 反链登记面）
+    // 无该 own 槽：generic 臂直接 `this._et_listeners[key]` 读 undefined['command'] 崩
+    //（reference-target event-path F 案 `targetDiv.firstChild.addEventListener`
+    // "Cannot read properties of undefined (reading 'command')" 整页崩）。
+    var _lstMap = (this._et_listeners || (this._et_listeners = {}));
+    var _lstArr = (_lstMap[key] = _lstMap[key] || []);
     _zwSafePush(_lstArr, cb);
   };
   EventTarget.prototype.removeEventListener = function (type, cb, opts) {
@@ -26220,7 +26295,7 @@
     if (_r67 !== _zwEtGenericFall) return _r67;
     if (typeof cb !== 'function' || typeof type !== 'string') return;
     var capture = opts === true || (opts && opts.capture) ? '|cap' : '';
-    var arr = this._et_listeners[type + capture];
+    var arr = (this._et_listeners || {})[type + capture];
     if (arr) {
       var i = arr.indexOf(cb);
       if (i >= 0) arr.splice(i, 1);
