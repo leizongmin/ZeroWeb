@@ -4174,6 +4174,7 @@
   //  接线——此处空壳尚缺，提前引用 throw 被吞＝链静默缺。）
   // 刀k309 face 指纹（bin 数据段字面，电池指纹门 grep 用）。
   var _zwK309Face = 'ZW-K309-GROUPING-FACE';
+  var _zwK310Face = 'ZW-K310-SCT-FORM-FACE';
   if (typeof globalThis.CSSContainerRule !== 'function') {
     globalThis.CSSContainerRule = function CSSContainerRule() {};
   }
@@ -4389,7 +4390,18 @@
   // { … }`）＝k167 写面 serialization 形同源。
   // https://drafts.csswg.org/cssom-1/#the-csssupportsrule-interface
   function _makeSupportsRule(cssText, parentSheet, flushFn) {
-    var sLo = cssText.indexOf('{');
+    // k310：body 开口顶层花括号扫描——prelude 可含 `{}`/`{x}` general-enclosed
+    //（k310 前判据 `@supports ({}) {}` rules.length 0 根因），naive indexOf('{')
+    // 在 `({` 处误切 prelude（parse 失败→不物化）。深度配对（(/[ 增、)/] 减）
+    // 后 depth 0 的首个 `{` 才是 body 开口；引号内花括号与既有切分同水平，
+    // 不加深解析。
+    var sLo = -1, kDepth = 0;
+    for (var ki = 0; ki < cssText.length; ki++) {
+      var kc = cssText.charAt(ki);
+      if (kc === '(' || kc === '[') kDepth++;
+      else if (kc === ')' || kc === ']') kDepth--;
+      else if (kc === '{' && kDepth === 0) { sLo = ki; break; }
+    }
     if (sLo < 0) return null;
     var prelude = cssText.slice(9, sLo).trim();
     var cond = null;

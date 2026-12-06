@@ -247,10 +247,15 @@ fn parse_primary(input: &str) -> Option<SupportsCondition> {
     // 括号包裹：单个匹配括号对
     if let Some(inner) = strip_one_paren_pair(input) {
         let inner = inner.trim();
-        // 内含 and/or/not 或自身仍为括号组（嵌套 `((X))`）→ 递归为条件（复用校验逻辑）
+        // 内含 and/or/not → 递归为条件（复用校验逻辑）；自身仍为括号组（嵌套
+        // `((X))`）→ 递归后以 [`SupportsCondition::Parens`] 保留层级（k310：
+        // 剥层递归使 canon `((x))`→`(x)` 丢层级，sct 页钉 conditionText 原文形）。
         let (has_and, has_or) = top_level_ops(inner);
-        if has_and || has_or || top_level_not(inner) || strip_one_paren_pair(inner).is_some() {
+        if has_and || has_or || top_level_not(inner) {
             return parse_or_expression(inner);
+        }
+        if strip_one_paren_pair(inner).is_some() {
+            return parse_or_expression(inner).map(|c| SupportsCondition::Parens(Box::new(c)));
         }
         // 括号包裹的 selector() 特性（如 `(selector(&))`、`@supports (selector(> .a))`）
         // → 递归 parse_primary 解析为 Selector，而非落 general-enclosed。
@@ -283,7 +288,11 @@ fn parse_primary(input: &str) -> Option<SupportsCondition> {
         && input[open..].ends_with(')')
         && input[open..].bytes().filter(|&b| b == b'(').count() == input[open..].bytes().filter(|&b| b == b')').count()
     {
-        return Some(SupportsCondition::GeneralEnclosed(input.to_string()));
+        // k310：函数产生式落 [`SupportsCondition::GeneralFunction`]（与括号形
+        // [`SupportsCondition::GeneralEnclosed`] 分变体——序列化分形：函数形
+        // 直连原文，括号形外加包裹；sct 页 `func()` 与 `(func())` 同 AST 单
+        // 变体无法同时钉两形）。
+        return Some(SupportsCondition::GeneralFunction(input.to_string()));
     }
 
     // 裸形式（无括号）→ feature 须在括号内，非法
@@ -800,15 +809,54 @@ mod tests {
         // 任意子表达式可被额外一层括号包裹：`((X))` 合法（CSS Conditional §7），
         // 且应解析为正确的 Property（不应把 "(" 并入属性名）。
         // driving: WPT css-supports-003。
+        // k310：解析为 [`SupportsCondition::Parens`] 包裹 Property（层级保留——
+        // sct 页 `(())`/`((x))` 钉 conditionText 原文形）；求值透传，布尔语义
+        // 与剥层形恒等（css-supports-003 零漂）。
         let cond = parse_supports_condition("((color: green))");
-        match cond {
-            Some(SupportsCondition::Property(p, v)) => {
-                assert_eq!(p, "color", "属性名不应含括号");
-                assert_eq!(v, "green");
-            }
-            other => panic!("`((color: green))` 应解析为 Property(color, green)，实际: {:?}", other),
-        }
+        let Some(SupportsCondition::Parens(ref inner)) = cond else {
+            panic!(
+                "`((color: green))` 应解析为 Parens(Property(color, green))，实际: {:?}",
+                cond
+            );
+        };
+        let (p, v) = match &**inner {
+            SupportsCondition::Property(p, v) => (p, v),
+            other => panic!("`((color: green))` 内层应为 Property(color, green)，实际: {:?}", other),
+        };
+        assert_eq!(p, "color", "属性名不应含括号");
+        assert_eq!(v, "green");
+        use crate::serialize::supports_condition_canon;
+        assert_eq!(supports_condition_canon(&cond.unwrap()), "((color: green))");
         assert!(parse_supports_condition("(((display: grid)))").is_some());
+    }
+
+    #[test]
+    fn test_parse_k310_sct_form_pins() {
+        // k310：sct 页 conditionText 原文形钉——canon 恒等原文（GeneralFunction
+        // 直连＋Parens 层级保留＋general-enclosed 括号形包裹）。六靶形（改前
+        // 7F 中 6 案）＋八既有绿形伴生恒等（8P 面零漂）。
+        // driving: WPT css/css-conditional/js/supports-conditionText.html。
+        use crate::serialize::supports_condition_canon;
+        let cases = [
+            ("func()", "func()"),
+            ("func(x)", "func(x)"),
+            ("({})", "({})"),
+            ("({x})", "({x})"),
+            ("(())", "(())"),
+            ("((x))", "((x))"),
+            ("(func())", "(func())"),
+            ("(func(x))", "(func(x))"),
+            ("([])", "([])"),
+            ("([x])", "([x])"),
+            ("(x)", "(x)"),
+            ("()", "()"),
+            ("(color: red)", "(color: red)"),
+            ("not (color: red)", "not (color: red)"),
+        ];
+        for (text, expected) in cases {
+            let cond = parse_supports_condition(text).unwrap_or_else(|| panic!("`{text}` 应解析成功"));
+            assert_eq!(supports_condition_canon(&cond), expected, "`{text}` canon 形");
+        }
     }
 }
 

@@ -7229,6 +7229,9 @@ fn eval_supports_cond_ast(
         // https://drafts.csswg.org/css-conditional-5/#supports-at-rule
         SupportsCondition::AtRule(name) => zero_css_parser::supports_condition::is_known_at_rule(name),
         SupportsCondition::GeneralEnclosed(_) => false,
+        // k310：函数形 general-enclosed 同恒 false；括号层级求值透传。
+        SupportsCondition::GeneralFunction(_) => false,
+        SupportsCondition::Parens(inner) => eval_supports_cond_ast(inner, style),
     }
 }
 

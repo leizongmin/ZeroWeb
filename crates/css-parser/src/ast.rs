@@ -660,6 +660,17 @@ pub enum SupportsCondition {
     /// 通用括号：`( <any-value> )` 非合法 condition/feature 时为 general-enclosed，
     /// 恒求值为 false（CSS Conditional §7）。如 `(@page)`、`()`。
     GeneralEnclosed(String),
+    /// 函数形 general-enclosed：`<function-token> <any-value>? )`（CSS Conditional
+    /// §7 general_enclosed 的函数产生式——`func()`/`func(x)`/`an-extension(...)`
+    /// 等裸未知函数，非 selector()/font-*/at-rule() 已知谓词）。恒求值 false。
+    /// 序列化直连原文（函数形自身带括号，不外加包裹）——driving: sct 页
+    /// `func()`/`func(x)` 钉 conditionText 原文形（k310）。
+    GeneralFunction(String),
+    /// 括号层级保留：`((X))`/`(())` 等嵌套括号形——内层递归结果的显式包裹
+    /// （剥层会在 canonical 序列化时丢层级，k310 前形 `((x))`→canon `(x)`）。
+    /// 求值透传（与内层恒等）。
+    /// https://drafts.csswg.org/css-conditional-3/#supports-condition
+    Parens(Box<SupportsCondition>),
 }
 
 // ── @container ──────────────────────────────────────────────────────

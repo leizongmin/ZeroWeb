@@ -391,5 +391,11 @@ pub fn supports_condition_canon(c: &crate::ast::SupportsCondition) -> String {
         SupportsCondition::Or(cs) => cs.iter().map(supports_condition_canon).collect::<Vec<_>>().join(" or "),
         SupportsCondition::Not(c) => format!("not {}", supports_condition_canon(c)),
         SupportsCondition::GeneralEnclosed(s) => format!("({s})"),
+        // k310：函数形 general-enclosed 直连原文（自身带括号——`func()`/
+        // `func(x)`/`an-extension(...)`；括号形 [`SupportsCondition::GeneralEnclosed`]
+        // 才外加包裹。sct 页钉 conditionText 原文形，`(func())` 误包裹根因）。
+        SupportsCondition::GeneralFunction(s) => s.clone(),
+        // k310：嵌套括号层级保留（`((x))`/`(())`——剥层 canon 丢层级根因）。
+        SupportsCondition::Parens(inner) => format!("({})", supports_condition_canon(inner)),
     }
 }

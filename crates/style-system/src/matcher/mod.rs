@@ -1775,6 +1775,10 @@ pub fn evaluate_supports_condition(condition: &zero_css_parser::ast::SupportsCon
         SupportsCondition::AtRule(name) => zero_css_parser::supports_condition::is_known_at_rule(name),
         // general-enclosed（`(@page)` / `()` 等）恒求值为 false（CSS Conditional §7）。
         SupportsCondition::GeneralEnclosed(_) => false,
+        // k310：函数形 general-enclosed（`func()` 等）同恒 false；括号层级
+        // [`SupportsCondition::Parens`] 求值透传（与内层恒等）。
+        SupportsCondition::GeneralFunction(_) => false,
+        SupportsCondition::Parens(inner) => evaluate_supports_condition(inner),
     }
 }
 

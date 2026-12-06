@@ -707,3 +707,6 @@ include!("js_dom_bridge_tests/part242_k308_import_mods_pins.rs");
 // 条目＋CSSGroupingRule/CSSConditionRule 接口链＋deleteRule 常驻钉（面注释
 // 见文件头）。
 include!("js_dom_bridge_tests/part243_k309_grouping_pins.rs");
+// 刀310（wptfyi-css，2026-12-06）：@supports conditionText 原文形——
+// GeneralFunction/Parens 变体＋shim 顶层花括号扫描常驻钉（面注释见文件头）。
+include!("js_dom_bridge_tests/part244_k310_sct_form_pins.rs");
