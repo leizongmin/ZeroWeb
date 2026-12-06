@@ -149,6 +149,12 @@ pub struct MulticolExtentHints {
     /// 并判 breaking 片段是否含内容（过切片空片段不画外层 rule，006 形）。
     /// `None` = 未存（用 content_height，零回归）。
     pub inline_rule_extent: Option<f32>,
+    /// R5573：外层碎片化切片高（行推进步长，行 y=k×slice）。0 = 非嵌套行填充路径
+    /// （R1429 溢出列路径不入）。
+    pub fragment_slice: f32,
+    /// R5573：每行内容预算＝slice − `box-decoration-break: clone` 克隆的垂直 border
+    /// （css-break-3 §4.1 break-decoration；非 clone = slice）。0 = 未存。
+    pub row_budget: f32,
 }
 
 /// 布局盒 — 一个元素在页面上的几何位置与绘制信息（含 R4330 run-in 分裂边框载荷）。

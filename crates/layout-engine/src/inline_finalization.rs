@@ -655,6 +655,27 @@ fn store_inline_multicol_columns(
     };
     if let Some(frag_h) = nested_frag_h {
         let line_heights: Vec<f32> = col_ctx.lines.iter().map(|l| l.height).collect();
+        // R5573：box-decoration-break:clone 在每个片段重复盒装饰（css-break-3 §4.1
+        // break-decoration）——行内容预算 = 片段高 − 克隆的垂直 border（004 形：外列
+        // 高 125、border-bottom 25 → 预算 100）；行推进仍按片段高（行 y=k×slice），
+        // 克隆 border 带落每行底部。非 clone 恒等（budget=slice）。
+        let (clone_border_top, clone_border_bottom) =
+            if style.box_decoration_break == zero_style_system::BoxDecorationBreakValue::Clone {
+                let bw = |w: &LengthValue, s: &zero_style_system::property::types::BorderStyleValue| -> f32 {
+                    match s {
+                        zero_style_system::property::types::BorderStyleValue::None
+                        | zero_style_system::property::types::BorderStyleValue::Hidden => 0.0,
+                        _ => resolve_definite_real_length(w, style).unwrap_or(0.0),
+                    }
+                };
+                (
+                    bw(&style.border_top_width, &style.border_top_style),
+                    bw(&style.border_bottom_width, &style.border_bottom_style),
+                )
+            } else {
+                (0.0, 0.0)
+            };
+        let row_budget = (frag_h - clone_border_top - clone_border_bottom).max(0.0);
         // (line_idx, col_in_row)。pass1 顺序填列：当前列余量不足整行推进（整行不裁断，
         // 列高 respected——同 auto 路径口径），行满换行。
         struct Place {
@@ -665,7 +686,7 @@ fn store_inline_multicol_columns(
         let mut col_fill = vec![0.0f32; info.count];
         let (mut row, mut col) = (0usize, 0usize);
         for lh in &line_heights {
-            if col_fill[col] + lh > frag_h + 0.5 && col_fill[col] > 0.0 {
+            if col_fill[col] + lh > row_budget + 0.5 && col_fill[col] > 0.0 {
                 col += 1;
                 if col >= info.count {
                     col = 0;
@@ -703,7 +724,7 @@ fn store_inline_multicol_columns(
                 col_fill.iter_mut().for_each(|v| *v = 0.0);
             }
             let y_in_col = col_fill[place.col];
-            let y = place.row as f32 * frag_h + y_in_col;
+            let y = place.row as f32 * frag_h + clone_border_top + y_in_col;
             let line = &col_ctx.lines[li];
             let col_x_offset = place.col as f32 * (info.column_width + info.gap);
             stored.push(crate::types::InlineLayoutLine {
@@ -737,9 +758,10 @@ fn store_inline_multicol_columns(
         if stored.is_empty() {
             return false;
         }
-        root.multicol_extent_hints
-            .get_or_insert_with(Box::default)
-            .inline_rule_extent = Some(extent);
+        let hints = root.multicol_extent_hints.get_or_insert_with(Box::default);
+        hints.inline_rule_extent = Some(extent);
+        hints.fragment_slice = frag_h;
+        hints.row_budget = row_budget;
         // auto 高容器（height/max-height 均无指定）：content_height 来自全宽 IFC（单列
         // 堆叠，偏大），以行填充分布范围修正——外层已按陈旧值切片，多切的片段窗口越出
         // 内容/盒范围自然空白（无害），修正值供外层 rule 判空片段与容器高度链路。

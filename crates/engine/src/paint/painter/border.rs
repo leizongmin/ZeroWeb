@@ -579,7 +579,21 @@ impl super::Painter {
         }
 
         // 下边框 — y1 在边框盒底边向上 border_bottom 处（边框区域内侧）
+        // R5573：碎片化 clone 盒（box-decoration-break:clone + 行填充切片 hints + 多
+        // 片段）压制整盒 bottom——它落在末片段窗内错位位置（盒底 − k×slice，004 窗 3
+        // 绿带 58..83 泄漏），克隆带已由 paint_multicol_clone_border_bottom 逐片段在
+        // 片段底缘绘制（css-break-3 §4.1 break-decoration）。单片段 clone 盒无 hints
+        // 不入此门，原生边照画（＝克隆带位）。
+        let clone_fragmented = matches!(
+            style.box_decoration_break,
+            zero_style_system::BoxDecorationBreakValue::Clone
+        ) && box_node
+            .multicol_extent_hints
+            .as_ref()
+            .is_some_and(|h| h.fragment_slice > 0.5)
+            && box_node.column_span_offsets.len() > 1;
         if box_node.border_bottom > 0.0
+            && !clone_fragmented
             && *bottom_style != BorderStyleValue::None
             && *bottom_style != BorderStyleValue::Hidden
         {

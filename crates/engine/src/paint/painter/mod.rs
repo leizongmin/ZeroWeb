@@ -4466,6 +4466,9 @@ impl Painter {
                 // 2c. Column-rule 绘制（多列之间的分隔线）
                 self.paint_column_rules(box_node, abs_x, abs_y, style);
 
+                // 2c'. R5573：嵌套 multicol 碎片化盒 clone 装饰（border-bottom 逐行克隆）
+                self.paint_multicol_clone_border_bottom(box_node, abs_x, abs_y, style);
+
                 // 3. Outline 绘制（位于 border 外侧）
                 self.paint_outline(box_node, abs_x, abs_y, style);
 
@@ -5079,7 +5082,28 @@ impl Painter {
                         if col_top >= container_h {
                             continue;
                         }
-                        let effective_h = col_h.min(container_h - col_top).max(1.0);
+                        // R5573（css-break-3 §4.1 break-decoration）：clone 盒每个片段的
+                        // 装饰延伸到 fragmentainer 满高（背景到克隆带顶、带在片段底缘），
+                        // 末尾部分片的 visual_height（盒剩余高，004：75）会裁掉带与背景
+                        // 延展（ref 窗 3 bg 至 100＋带 100..125）——clone 碎片子的片段窗
+                        // 加宽到 slice（fragmentainer 高）∩ 容器余高。
+                        let child_clone_slice = child
+                            .multicol_extent_hints
+                            .as_ref()
+                            .filter(|h| h.fragment_slice > 0.5)
+                            .filter(|_| {
+                                child.node_id.and_then(|id| styles.get(&id)).is_some_and(|s| {
+                                    matches!(
+                                        s.box_decoration_break,
+                                        zero_style_system::BoxDecorationBreakValue::Clone
+                                    )
+                                })
+                            })
+                            .map(|h| h.fragment_slice);
+                        let effective_h = match child_clone_slice {
+                            Some(slice) => col_h.max(slice).min(container_h - col_top).max(1.0),
+                            None => col_h.min(container_h - col_top).max(1.0),
+                        };
                         (content_y + col_top, effective_h)
                     } else {
                         // 非 breaking 子元素不裁剪高度（保留原行为）

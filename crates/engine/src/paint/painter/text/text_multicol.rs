@@ -280,6 +280,36 @@ impl super::super::Painter {
             }
             segments = next;
         }
+        // R5573：box-decoration-break:clone 逐片段分段（css-break-3 §4.1 break-decoration）
+        // ——每片段 rule 覆盖该行内容预算 [k×slice, k×slice+budget]（ref 004：两片段
+        // fuchsia rule 各 0..100，片段 2 内容仅 80 但 rule 达预算；非 clone 或非嵌套
+        // 行填充路径 hints_slice/hints_budget 为 0 → 走既有分段）。与 spanner 分段
+        // 叠加未定义（FIXME：clone×spanner 组合挂账，此处以行分段为准）。
+        let hints_slice = box_node
+            .multicol_extent_hints
+            .as_ref()
+            .map_or(0.0, |h| h.fragment_slice);
+        let hints_budget = box_node.multicol_extent_hints.as_ref().map_or(0.0, |h| h.row_budget);
+        if matches!(
+            style.box_decoration_break,
+            zero_style_system::BoxDecorationBreakValue::Clone
+        ) && hints_slice > 0.5
+            && hints_budget > 0.5
+        {
+            let rows_extent = box_node
+                .multicol_extent_hints
+                .as_ref()
+                .and_then(|h| h.inline_rule_extent)
+                .unwrap_or(content_h_raw);
+            let rows = ((rows_extent + 0.5) / hints_slice).ceil().max(1.0) as usize;
+            segments = (0..rows)
+                .map(|k| {
+                    let start = k as f32 * hints_slice;
+                    (start, (start + hints_budget).min(content_h_raw))
+                })
+                .filter(|&(s, e)| e > s + 0.5)
+                .collect();
+        }
 
         for i in 1..actual_count {
             // CSS Multi-column §5.2：列分隔线仅在两列都有内容时绘制。
@@ -292,59 +322,65 @@ impl super::super::Painter {
             let col_left_start = (i - 1) as f32 * (col_w + gap);
             let col_right_start = i as f32 * (col_w + gap);
             let in_col = |x: f32, start: f32| x >= start - 0.5 && x < start + col_w + 0.5;
-            let (has_left_content, has_right_content) = if !box_node.children.is_empty() {
-                // R4521：跨列 breaking 子（cso 多片段，如嵌套 multicol wrapper——其自身
-                // 布局把内容分布到容器各列）按其 cso 片段的 col_x 判定列位；主 x 只代表
-                // 首列。children-height-007：wrapper 单盒主 x=0 使 col1 侧误判空列跳线。
-                // nested-spanner wrapper（synth 整体绘制）同理视为每列有内容。
-                let col_has_content = |start: f32, c: &LayoutBox| {
-                    // R5572：碎片化片段须实际承载内容——仅限行填充范围已存（extent
-                    // hints 有值）的盒子：片段 k 显示子盒局部窗 [k×slice,
-                    // k×slice+col_h)（shift+clip 取窗），fragment_y_offset = c.y −
-                    // frag_y ≥ 内容范围者为过切片空片段（006 auto 高修正后外层 4 片中
-                    // 2 片越界），不算列内容、相邻间隙不画 rule（CSS Multi-column
-                    // §5.2 两列都有内容语义延续到片段粒度）。
-                    // 无 hints 盒走既有口径（不按 content_height 判空——line-height:0
-                    // 等零高内容盒仍算列内容，balance-orphans-widows-000 先例）。
-                    let extent = c.multicol_extent_hints.as_ref().and_then(|h| h.inline_rule_extent);
-                    if let Some(extent) = extent {
-                        if extent <= 0.5 {
-                            return false;
+            // R5573：stored 行布局（嵌套行填充路径）优先 inline 臂——子盒（如 <br>）
+            // 主 x 恒 0（col 0）会毒化 children 臂列归属判定（004 inner fuchsia rule
+            // 全缺根因），stored fragments x 已含列偏移为权威内容位图。
+            let (has_left_content, has_right_content) =
+                if !box_node.children.is_empty() && box_node.inline_layout.is_none() {
+                    // R4521：跨列 breaking 子（cso 多片段，如嵌套 multicol wrapper——其自身
+                    // 布局把内容分布到容器各列）按其 cso 片段的 col_x 判定列位；主 x 只代表
+                    // 首列。children-height-007：wrapper 单盒主 x=0 使 col1 侧误判空列跳线。
+                    // nested-spanner wrapper（synth 整体绘制）同理视为每列有内容。
+                    let col_has_content = |start: f32, c: &LayoutBox| {
+                        // R5572：碎片化片段须实际承载内容——仅限行填充范围已存（extent
+                        // hints 有值）的盒子：片段 k 显示子盒局部窗 [k×slice,
+                        // k×slice+col_h)（shift+clip 取窗），fragment_y_offset = c.y −
+                        // frag_y ≥ 盒边界者为过切片空片段（006 auto 高修正后外层 4 片中
+                        // 2 片越界），不算列内容、相邻间隙不画 rule（CSS Multi-column
+                        // §5.2 两列都有内容语义延续到片段粒度）。R5573：判据用盒边界
+                        // （border-box 高）而非行内容范围——盒（背景/border）延伸到的
+                        // 片段即列内容（css-break-3 碎片化盒占位；004 窗 3 盒占 75px，
+                        // ref 蓝 rule 达 gap2）。
+                        // 无 hints 盒走既有口径（不按 content_height 判空——line-height:0
+                        // 等零高内容盒仍算列内容，balance-orphans-widows-000 先例）。
+                        let extent = c.multicol_extent_hints.as_ref().and_then(|h| h.inline_rule_extent);
+                        if let Some(extent) = extent {
+                            if extent <= 0.5 {
+                                return false;
+                            }
+                            let frag_contentful = |&(_, frag_y, _, _, _, _): &(f32, f32, f32, f32, f32, f32)| {
+                                (c.y - frag_y).max(0.0) < c.height - 0.5
+                            };
+                            in_col(c.x, start)
+                                || c.is_nested_spanner_wrapper
+                                || c.column_span_offsets.iter().filter(|&t| frag_contentful(t)).any(
+                                    |&(_, _, col_x, cw, _, _)| in_col(col_x, start) || in_col(col_x + cw - 1.0, start),
+                                )
+                        } else {
+                            in_col(c.x, start)
+                                || c.is_nested_spanner_wrapper
+                                || c.column_span_offsets.iter().any(|&(_, _, col_x, cw, _, _)| {
+                                    in_col(col_x, start) || in_col(col_x + cw - 1.0, start)
+                                })
                         }
-                        let frag_contentful = |&(_, frag_y, _, _, _, _): &(f32, f32, f32, f32, f32, f32)| {
-                            (c.y - frag_y).max(0.0) < extent - 0.5
-                        };
-                        in_col(c.x, start)
-                            || c.is_nested_spanner_wrapper
-                            || c.column_span_offsets
-                                .iter()
-                                .filter(|&t| frag_contentful(t))
-                                .any(|&(_, _, col_x, cw, _, _)| in_col(col_x, start) || in_col(col_x + cw - 1.0, start))
-                    } else {
-                        in_col(c.x, start)
-                            || c.is_nested_spanner_wrapper
-                            || c.column_span_offsets
-                                .iter()
-                                .any(|&(_, _, col_x, cw, _, _)| in_col(col_x, start) || in_col(col_x + cw - 1.0, start))
-                    }
+                    };
+                    let l = box_node
+                        .children
+                        .iter()
+                        .any(|c| !c.is_absolute && !c.is_fixed && col_has_content(col_left_start, c));
+                    let r = box_node
+                        .children
+                        .iter()
+                        .any(|c| !c.is_absolute && !c.is_fixed && col_has_content(col_right_start, c));
+                    (l, r)
+                } else if let Some(inline_layout) = &box_node.inline_layout {
+                    let used = inline_multicol_used_columns(inline_layout, col_w, gap, actual_count as usize);
+                    let l = used.get((i - 1) as usize).copied().unwrap_or(false);
+                    let r = used.get(i as usize).copied().unwrap_or(false);
+                    (l, r)
+                } else {
+                    (true, true)
                 };
-                let l = box_node
-                    .children
-                    .iter()
-                    .any(|c| !c.is_absolute && !c.is_fixed && col_has_content(col_left_start, c));
-                let r = box_node
-                    .children
-                    .iter()
-                    .any(|c| !c.is_absolute && !c.is_fixed && col_has_content(col_right_start, c));
-                (l, r)
-            } else if let Some(inline_layout) = &box_node.inline_layout {
-                let used = inline_multicol_used_columns(inline_layout, col_w, gap, actual_count as usize);
-                let l = used.get((i - 1) as usize).copied().unwrap_or(false);
-                let r = used.get(i as usize).copied().unwrap_or(false);
-                (l, r)
-            } else {
-                (true, true)
-            };
             if !has_left_content || !has_right_content {
                 continue; // 跳过空列的分隔线
             }
@@ -395,6 +431,75 @@ impl super::super::Painter {
                             .add_fill(Rect::new(rule_x, seg_y, rule_w, seg_h), rule_color);
                     }
                 }
+            }
+        }
+    }
+
+    /// R5573：嵌套 multicol 碎片化盒 `box-decoration-break: clone` 的 border-bottom
+    /// 逐行克隆（css-break-3 §4.1 break-decoration：每个片段重复盒装饰）。片段 k 的
+    /// 克隆带位于内容坐标 [(k+1)×slice−bw, (k+1)×slice)——行推进按 slice、内容止于
+    /// row_budget（004 形：slice=125、budget=100、bw=25 → 绿带 100..125/225..250；
+    /// 片段 2 内容仅 80 但带仍在片段底缘，ref 定谳）。带数按盒边界切整（含无内容
+    /// 尾窗）；整盒 bottom border 已在 paint_borders 压制（border.rs clone_fragmented
+    /// 门——它在末片段窗内错位泄漏）。末尾部分片窗的背景延展到克隆带顶（patch）。
+    /// border-top / 左右边框克隆未实现（FIXME 挂账，004 形宽度为 0 不需要）。
+    pub(crate) fn paint_multicol_clone_border_bottom(
+        &mut self,
+        box_node: &LayoutBox,
+        abs_x: f32,
+        abs_y: f32,
+        style: &ComputedStyle,
+    ) {
+        if !matches!(
+            style.box_decoration_break,
+            zero_style_system::BoxDecorationBreakValue::Clone
+        ) {
+            return;
+        }
+        let Some(hints) = box_node.multicol_extent_hints.as_ref() else {
+            return;
+        };
+        if hints.fragment_slice <= 0.5 || hints.row_budget <= 0.5 {
+            return;
+        }
+        let bw = match style.border_bottom_style {
+            zero_style_system::property::types::BorderStyleValue::None
+            | zero_style_system::property::types::BorderStyleValue::Hidden => 0.0,
+            _ => zero_style_system::computed::resolve_length(
+                &style.border_bottom_width,
+                16.0,
+                Some(box_node.content_width as f64),
+                Some(box_node.content_height as f64),
+            ) as f32,
+        };
+        if bw <= 0.5 {
+            return;
+        }
+        let color = resolve_color_current(&style.border_bottom_color, &style.color);
+        let content_x = abs_x + box_node.border_left + box_node.padding_left;
+        let content_y = abs_y + box_node.border_top + box_node.padding_top;
+        // R5573：带数按盒边界（border-box 高）切整——行内容范围（extent）止于末行
+        // 文本（004：205），盒自身延伸到 height+border（325）跨 3 片；末片段窗的克隆
+        // 带（k=2）由第 3 pass 绘制。rows 按盒高才能覆盖无内容尾窗（ref 窗 3 绿带）。
+        let rows = ((box_node.height + 0.5) / hints.fragment_slice).ceil().max(1.0) as usize;
+        for k in 0..rows {
+            let budget_end = (k + 1) as f32 * hints.fragment_slice - bw;
+            let band_y = content_y + budget_end;
+            self.primitives
+                .add_fill(Rect::new(content_x, band_y, box_node.content_width, bw), color);
+            // R5573：末尾部分片窗的背景延展——盒 bg 在 pass 中画 border-box（可见到
+            // 盒底 = box_h 局部），clone 语义下背景延到克隆带顶（预算端）。窗内容纳
+            // 完整盒时 patch 区间为负自然跳过；末部分窗（004 窗 3：盒占 0..75、带
+            // 100..125）补 [box_h, budget_end)（ref 实证 innerbg 到 100）。
+            // 仅纯色背景（背景图像层未建模，FIXME 挂账）。
+            let patch_start = content_y + box_node.height;
+            let patch_end = content_y + budget_end;
+            if patch_end > patch_start + 0.5 && style.background_color != zero_style_system::ColorValue::Transparent {
+                let bg = resolve_color_current(&style.background_color, &style.color);
+                self.primitives.add_fill(
+                    Rect::new(content_x, patch_start, box_node.content_width, patch_end - patch_start),
+                    bg,
+                );
             }
         }
     }
