@@ -9,6 +9,11 @@
 
 use super::*;
 
+// k315 刀面指纹（min-content 真空子树塌 0——≤1 块真空判别镜像）：bin 内 grep -a 可验。
+#[used]
+#[allow(dead_code)]
+static K315_VACUUM_MINCONTENT_FACE: [u8; 30] = *b"ZW-K315-VACUUM-MINCONTENT-FACE";
+
 /// R4149：content-based 尺寸关键字判定（css-sizing-3 §5.2）——min/max-width 的
 /// min-content/max-content 以 intrinsic 尺寸参与钳制。**不含 FitContent(arg)**：
 /// `min/max-width: fit-content(L)` 是 min(max-content, max(min-content, L)) 的
@@ -585,11 +590,15 @@ impl LayoutEngine {
             // padding-percentage-001~004 的 fit-content 空盒被 fill 成 CB 满（w=784/800）即
             // 混淆两义，padding-top:% / margin 塌穿 / clearance 链整体位移。盲区信号 =
             // 子树任一 in-flow 元素、非空白文本、replaced 或 aspect-ratio（DOM 直读递归，
-            // subtree_may_contribute_intrinsic_width）。min-content（mincontent_block）退化臂
-            // 不收窄：R1304 近似口径独立（overestimate 安全向），0 塌缩担忧语义不同源。
+            // subtree_may_contribute_intrinsic_width）。min-content 退化臂原不收窄（R1304
+            // 近似口径独立、overestimate 安全向）；k315 起同判别收窄——真空 min-content
+            // 规范解 0（css-sizing-3 #min-content，interpolate-size-which-value 六案
+            // expected 0px、修前 fill 784 实证），盲区仍走下方 fill 回退臂。
             if intrinsic <= 1.0 {
+                // k315：真空判别镜像到 min-content——空内容 min-content = 0（同 R5219
+                // 两义区分：真空保持 converter length(0) 塌缩，盲区 fill）。
                 if is_block
-                    && matches!(s.width, LengthValue::MaxContent)
+                    && (matches!(s.width, LengthValue::MaxContent) || mincontent_block)
                     && !crate::intrinsic_sizing::subtree_may_contribute_intrinsic_width(b.node_id, doc, styles)
                 {
                     continue;

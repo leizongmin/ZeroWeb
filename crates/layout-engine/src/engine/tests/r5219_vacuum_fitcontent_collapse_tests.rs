@@ -8,6 +8,10 @@
 //! converter 的 length(0) 塌缩（规范解 fit-content ≡ fit-content(max-content) =
 //! min(W_max=0, …) = 0）；盲区信号（in-flow 元素 / 非空白文本 / replaced /
 //! aspect-ratio）照旧回退 fill（intrinsic-size-005 multicol + aspect-ratio 子）。
+//!
+//! k315：同判别收窄 min-content 臂——空盒 `width:min-content` 修前经
+//! mincontent_block fill 回退得 CB 满宽（interpolate-size-which-value 六案
+//! 784 实证）；修后真空塌 0、盲区维持 fill。
 
 use super::*;
 use zero_css_parser::values::{DisplayValue, LengthValue};
@@ -136,6 +140,99 @@ fn r5219_text_content_box_not_affected() {
     assert!(
         b.width > 10.0 && b.width < 299.0,
         "文本 fit-content 应 max-content 收缩（介于内容宽与容器宽之间），实际 {}",
+        b.width
+    );
+}
+
+/// k315：width:min-content 真空空盒塌 0（修前 mincontent_block fill 回退 = CB 满宽；
+/// interpolate-size-which-value 六案同一根因——动画/过渡端点 min-content 解析经
+/// 同一 used 值通道）。
+#[test]
+fn k315_vacuum_mincontent_empty_box_collapses_to_zero() {
+    let (mut doc, body) = make_doc_with_body();
+    let target = doc.create_element("div");
+    doc.append_child(body, target).unwrap();
+
+    let mut styles = HashMap::new();
+    let mut body_st = ComputedStyle::default();
+    body_st.display = DisplayValue::Block;
+    body_st.width = LengthValue::Px(300.0);
+    styles.insert(body, body_st);
+    let mut st = ComputedStyle::default();
+    st.display = DisplayValue::Block;
+    st.width = LengthValue::MinContent;
+    styles.insert(target, st);
+
+    let mut engine = LayoutEngine::new(800.0, 600.0);
+    let result = engine.compute(&doc, &styles);
+    let b = find_child_by_node_id(&result.root, target).expect("target found");
+    assert!(
+        b.width < 1.0,
+        "真空 min-content 空盒应塌 0（修前 fill 300），实际 {}",
+        b.width
+    );
+}
+
+/// k315：空白文本子不算贡献信号（subtree_may_contribute 只认非空白文本）——
+/// whitespace-only min-content 盒仍属真空塌 0。
+#[test]
+fn k315_mincontent_whitespace_only_child_collapses() {
+    let (mut doc, body) = make_doc_with_body();
+    let target = doc.create_element("div");
+    doc.append_child(body, target).unwrap();
+    let text_id = doc.create_text_node("   ");
+    doc.append_child(target, text_id).unwrap();
+
+    let mut styles = HashMap::new();
+    let mut body_st = ComputedStyle::default();
+    body_st.display = DisplayValue::Block;
+    body_st.width = LengthValue::Px(300.0);
+    styles.insert(body, body_st);
+    let mut st = ComputedStyle::default();
+    st.display = DisplayValue::Block;
+    st.width = LengthValue::MinContent;
+    styles.insert(target, st);
+
+    let mut engine = LayoutEngine::new(800.0, 600.0);
+    let result = engine.compute(&doc, &styles);
+    let b = find_child_by_node_id(&result.root, target).expect("target found");
+    assert!(
+        b.width < 1.0,
+        "whitespace-only 子不构成贡献信号，min-content 应塌 0，实际 {}",
+        b.width
+    );
+}
+
+/// k315 非回归：min-content 盒带定宽子仍取真 min-content（probe d2 形，40px）——
+/// 真空守卫不得误伤有贡献子树（>1 测量不进 ≤1 退化块）。
+#[test]
+fn k315_mincontent_definite_child_measured() {
+    let (mut doc, body) = make_doc_with_body();
+    let target = doc.create_element("div");
+    doc.append_child(body, target).unwrap();
+    let child = doc.create_element("div");
+    doc.append_child(target, child).unwrap();
+
+    let mut styles = HashMap::new();
+    let mut body_st = ComputedStyle::default();
+    body_st.display = DisplayValue::Block;
+    body_st.width = LengthValue::Px(300.0);
+    styles.insert(body, body_st);
+    let mut st = ComputedStyle::default();
+    st.display = DisplayValue::Block;
+    st.width = LengthValue::MinContent;
+    styles.insert(target, st);
+    let mut cs = ComputedStyle::default();
+    cs.display = DisplayValue::Block;
+    cs.width = LengthValue::Px(40.0);
+    styles.insert(child, cs);
+
+    let mut engine = LayoutEngine::new(800.0, 600.0);
+    let result = engine.compute(&doc, &styles);
+    let b = find_child_by_node_id(&result.root, target).expect("target found");
+    assert!(
+        (b.width - 40.0).abs() < 1.0,
+        "定宽子 40 的 min-content 盒应测得 40（真空守卫不得误伤），实际 {}",
         b.width
     );
 }
