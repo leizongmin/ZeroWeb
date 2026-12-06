@@ -6166,6 +6166,19 @@ impl StyleSystem {
         // R5114（css-variables-1）：本元素自定义属性随计算样式下发（getComputedStyle
         // `--` 查询暴露）。Arc 共享——调用方子链捕获（current_custom）与本字段同 Arc。
         resolved.custom_properties = std::sync::Arc::clone(&self.custom_properties);
+        // k320/R6910（css-cascade-4 §default）：UA 段声明原文对随计算样式下发——
+        // 关键帧 `revert` 端点回退数据源（cssa start / WAAPI 首咨询消费；槽位映射
+        // 与 em→px 基准在消费点按元素终态 wm/font-size 就地解析，见
+        // inheritance::ua_revert_endpoint_value）。UA 段非空才物化（body/h1-h6/p/
+        // td/svg 等 per-tag 注入元素才付费；div/span 等零 UA 段元素恒 None）。
+        // OPTIMIZATION: per-tag 静态 OnceLock 表可免 per-element 克隆——UA 段含
+        // 条件注入（td/th env 门、hidden 状态位），静态键不精确，暂取按计算克隆
+        // 的精确形。
+        if !ua_decl_inputs.is_empty() {
+            resolved.ua_revert_values = Some(std::sync::Arc::new(
+                ua_decl_inputs.iter().map(|(n, v, ..)| (n.clone(), v.clone())).collect(),
+            ));
+        }
         // K3 探针（T105）：computed 相闭合 + 元素出口计数（继承/gather/计算值解析/
         // 修正段全在桶内）。
         if let Some(t) = k3t {

@@ -22,6 +22,9 @@ impl Default for ComputedStyle {
             // 刀 I important-tier：级联 !important 胜出属性集（缺省空集；compute
             // 期自 CascadeOutcome 派生注入）。
             important_won_props: Default::default(),
+            // k320/R6910：UA 段声明原文对（缺省 None——compute 尾段 UA 段非空才
+            // 物化，关键帧 revert 端点回退数据源）。
+            ua_revert_values: Default::default(),
             // 盒模型
             display: DisplayValue::Inline,
             position: PositionValue::Static,

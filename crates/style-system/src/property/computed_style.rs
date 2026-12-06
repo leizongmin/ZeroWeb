@@ -967,6 +967,13 @@ pub struct ComputedStyle {
     /// 组合缓存派生（同声明输入逐元素同集）；空集为常态。非可观察 CSS 值：
     /// 双路径同走 `cascade_with_orders` 单点纯函数派生，结构相等契约不受影响。
     pub important_won_props: std::sync::Arc<Vec<String>>,
+    /// k320/R6910（css-cascade-4 §default）：UA 段声明原文对（声明名 → 值原文，
+    /// 注入序）——关键帧 `revert` 端点回退数据源（cssa start / WAAPI 首咨询消费，
+    /// 槽位映射与 em→px 基准在消费点按元素终态 wm/font-size 就地解析，见
+    /// [`crate::inheritance::ua_revert_endpoint_value`]）。compute 尾段 UA 段非空
+    /// 才物化（body/h1-h6/p/td/svg 等 per-tag 注入元素才付费；div/span 等零 UA
+    /// 段元素恒 `None`）。非可观察 CSS 值：UA 段 per-tag 确定注入，双路径同源。
+    pub ua_revert_values: Option<std::sync::Arc<Vec<(String, String)>>>,
 }
 
 /// `anchor-size()` 尺寸槽声明原文集（css-anchor-position-1 §4；见

@@ -889,6 +889,64 @@ fn find_revert_fallback<'a>(
         .map(|(_, value, _)| value.as_str())
 }
 
+/// k320/R6910（css-cascade-4 §default）：关键帧 `revert` 端点的 UA origin 槽位值
+/// 解析——engine 动画两侧共用消费口：cssa start（animation.rs 关键帧预处理，
+/// underlying = 元素 computed）与 WAAPI 首咨询（js_anim query_core，base = 元素
+/// computed）。UA 段原文对（[`ComputedStyle::ua_revert_values`]，compute 尾段
+/// 物化）逐条经 [`logical_alias_physical_slot`] 映射物理槽；`margin`/`padding`
+/// 简写键按单值形展开四物理边（body `margin: 8px`、td/th `padding: 1px`）。
+/// 同槽多候选取注入序末（UA per-tag 注入无同槽竞争）。长度域就地 px 化：px
+/// 原形直通、em × 元素终态 font-size（h1 UA `margin-block-start: 0.67em` ×
+/// 32px = 21.44px——R4451 UA 段 em 形与 margin apply 臂惰性原形合同不同，动画
+/// 插值端点需数值 px）。非长度域（font-weight bold 等）、百分比（需包含块宽，
+/// 动画注册点不可达）、多值简写、css-wide 关键字、解析失败 → `None` ＝端点
+/// 保持原值走既有离散回退。`frame_vertical` 恒 `false`：边族映射只用自身 wm；
+/// sizing 逻辑名垂直帧映射另账（无语料驱动）。
+/// https://drafts.csswg.org/css-cascade-4/#default
+pub fn ua_revert_endpoint_value(style: &ComputedStyle, property: &str) -> Option<String> {
+    let ua_segment = style.ua_revert_values.as_ref()?;
+    let property_slot = logical_alias_physical_slot(property, style, false);
+    let target_slot = property_slot.as_deref().unwrap_or(property);
+    let key_matches_slot = |key: &str| -> bool {
+        if let Some(slot) = logical_alias_physical_slot(key, style, false) {
+            return slot == target_slot;
+        }
+        // UA 段 margin/padding 简写键（无逻辑别名注册）——单值形展开四物理边。
+        if matches!(key, "margin" | "padding")
+            && let Some(side) = target_slot.strip_prefix(key)
+        {
+            return matches!(side, "-top" | "-right" | "-bottom" | "-left");
+        }
+        key == target_slot
+    };
+    ua_segment
+        .iter()
+        .rev()
+        .find(|(key, value)| !is_css_wide_keyword(value) && key_matches_slot(key))
+        .and_then(|(_, value)| resolve_ua_length_px(value, style))
+}
+
+/// UA 段值原文 → px 串（引擎 per-tag 注入的简单形：`Npx` / `Nem` 单值）。
+/// em 基准 = 元素终态 font-size（Px，resolve 后恒 Px 形；异形回落
+/// [`crate::computed::ROOT_FONT_SIZE`]）。串化取 `format!("{x}px")` raw f64 形
+/// ——与 R5189 `underlying_cascade_value` 端点串化同款：端点串仅进动画插值
+/// 解析器（f64 逆解析无损），可见值走 gCS used-value echo 通道舍入。
+fn resolve_ua_length_px(value: &str, style: &ComputedStyle) -> Option<String> {
+    let v = value.trim();
+    let font_px = match &style.font_size {
+        zero_css_parser::values::LengthValue::Px(px) => *px,
+        _ => crate::computed::ROOT_FONT_SIZE,
+    };
+    if let Some(n) = v.strip_suffix("px").and_then(|s| s.trim().parse::<f64>().ok()) {
+        return Some(format!("{n}px"));
+    }
+    if let Some(n) = v.strip_suffix("em").and_then(|s| s.trim().parse::<f64>().ok()) {
+        let px = n * font_px;
+        return Some(format!("{px}px"));
+    }
+    None
+}
+
 #[cfg(test)]
 #[allow(clippy::field_reassign_with_default)]
 mod tests {
@@ -2174,6 +2232,84 @@ mod tests {
             &HashMap::new(),
         );
         assert_eq!(style.margin_top, LengthValue::Px(0.0), "无 UA 段＝既有 unset 语义");
+    }
+
+    // ── k320/R6910：关键帧 revert 端点 UA origin 槽位值解析 ──
+
+    /// k320 钉 1：h1 全管线 compute 物化 ua_revert_values（UA 段原文对随计算样式
+    /// 下发；div 零 UA 段恒 None）。
+    #[test]
+    fn test_k320_ua_revert_values_materialized_for_h1() {
+        use crate::StyleSystem;
+        use zero_dom::{Document, NodeId};
+        let mut doc = Document::new();
+        let root = doc.root();
+        let html = doc.create_element("html");
+        doc.append_child(root, html).unwrap();
+        let body = doc.create_element("body");
+        doc.append_child(html, body).unwrap();
+        let h1 = doc.create_element("h1");
+        doc.append_child(body, h1).unwrap();
+        let div = doc.create_element("mywidget");
+        doc.append_child(body, div).unwrap();
+        let mut sys = StyleSystem::new();
+        let h1_style = sys.compute_element_style(&doc, h1, &[], None);
+        let ua = h1_style.ua_revert_values.as_ref().expect("h1 UA 段应物化");
+        assert!(
+            ua.iter().any(|(n, v)| n == "margin-block-start" && v == "0.67em"),
+            "h1 UA 段含 margin-block-start 0.67em"
+        );
+        assert!(
+            ua.iter().any(|(n, v)| n == "font-size" && v == "2em"),
+            "h1 UA 段含 font-size 2em"
+        );
+        let div_style = sys.compute_element_style(&doc, div, &[], None);
+        assert!(div_style.ua_revert_values.is_none(), "零 UA 段自定义 tag 恒 None");
+    }
+
+    /// k320 钉 2：em 端点按元素终态 font-size 基准 px 化（h1 font-size 32px →
+    /// margin-top 槽 0.67em = 21.44px）。
+    #[test]
+    fn test_k320_ua_revert_endpoint_em_resolves_px() {
+        let mut style = ComputedStyle::default();
+        style.font_size = LengthValue::Px(32.0);
+        style.ua_revert_values = Some(std::sync::Arc::new(vec![(
+            "margin-block-start".to_string(),
+            "0.67em".to_string(),
+        )]));
+        let resolved = ua_revert_endpoint_value(&style, "margin-top").expect("em 端点应解析");
+        let px = resolved.strip_suffix("px").and_then(|s| s.parse::<f64>().ok()).unwrap();
+        assert!((px - 21.44).abs() < 1e-9, "0.67em × 32px = 21.44px，got {resolved}");
+    }
+
+    /// k320 钉 3：margin 简写键单值形展开四物理边（body `margin: 8px`）。
+    #[test]
+    fn test_k320_ua_revert_endpoint_shorthand_margin_expands() {
+        let mut style = ComputedStyle::default();
+        style.font_size = LengthValue::Px(16.0);
+        style.ua_revert_values = Some(std::sync::Arc::new(vec![("margin".to_string(), "8px".to_string())]));
+        for side in ["margin-top", "margin-right", "margin-bottom", "margin-left"] {
+            assert_eq!(
+                ua_revert_endpoint_value(&style, side).as_deref(),
+                Some("8px"),
+                "简写展开 {side}"
+            );
+        }
+    }
+
+    /// k320 钉 4：非长度域（font-weight bold）与 css-wide 关键字候选 → None
+    /// ＝既有离散回退保持（FIXME(revert-keyframe-custom) 余项同路径）。
+    #[test]
+    fn test_k320_ua_revert_endpoint_non_length_returns_none() {
+        let mut style = ComputedStyle::default();
+        style.font_size = LengthValue::Px(16.0);
+        style.ua_revert_values = Some(std::sync::Arc::new(vec![
+            ("font-weight".to_string(), "bold".to_string()),
+            ("display".to_string(), "inherit".to_string()),
+        ]));
+        assert_eq!(ua_revert_endpoint_value(&style, "font-weight"), None, "非长度域 None");
+        assert_eq!(ua_revert_endpoint_value(&style, "display"), None, "css-wide 候选剔除");
+        assert_eq!(ua_revert_endpoint_value(&style, "opacity"), None, "UA 段无该槽 None");
     }
 
     /// k319（R5993）钉 5：side 族 inherit 关键字落物理槽——`margin-inline-start:

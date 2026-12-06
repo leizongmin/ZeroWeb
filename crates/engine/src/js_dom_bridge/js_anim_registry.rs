@@ -468,6 +468,13 @@ fn query_core(
                     continue;
                 }
                 // 求值时间：hold（含 delay 的 local time）冻结；running 墙钟推进。
+                // k320/R6910：关键帧 `revert` 端点 WAAPI 通道补解析——start 时无
+                // 元素样式（underlying=None），首咨询持 base 时对活跃动画实例的
+                // keyframes 克隆就地解析（tick 读实例副本；UA 段空元素 base 旁表
+                // None，O(1) 跳过）。
+                if base.ua_revert_values.is_some() {
+                    clock.resolve_revert_keyframes(e.clock_id, base);
+                }
                 let t = if let Some(h) = e.hold_time {
                     clock.set_hold(e.clock_id, Some(h));
                     h

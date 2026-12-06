@@ -567,9 +567,12 @@ fn generic_underlying_value(style: &ComputedStyle, name: &str) -> Option<String>
 /// apply_animation_overrides 的启动时序）。仅覆盖插值器长度臂的属性 + opacity；
 /// 非 Px 形态（%/auto/em）返回 None 保原值走既有离散回退。
 ///
-/// FIXME(revert-keyframe)：普通 `revert` 须回退到 UA origin（低两层），ComputedStyle
-/// 只有全量级联结果、无 origin 分层数据；自定义属性（--x）动画依赖 var()/@property
-/// 管线——两者均维持原值离散回退（revert-layer-011 域）。
+/// k320/R6910：普通 `revert` 已落地——关键帧预处理（cssa start，underlying 在场）
+/// 与 WAAPI 首咨询（js_anim query_core）经
+/// `zero_style_system::inheritance::ua_revert_endpoint_value` 回退 UA origin
+/// 槽位值（ComputedStyle.ua_revert_values 旁表，compute 尾段物化）。
+/// FIXME(revert-keyframe-custom)：自定义属性（--x）动画 revert 依赖 var()/
+/// @property 管线——维持原值离散回退（revert-layer-011 域）。
 fn underlying_cascade_value(style: &ComputedStyle, name: &str) -> Option<String> {
     let len = |v: &LengthValue| match v {
         LengthValue::Px(x) => Some(format!("{x}px")),
@@ -5041,6 +5044,29 @@ impl AnimationClock {
         self.start_animation_with_underlying(element_id, config, None, None)
     }
 
+    /// k320/R6910（css-cascade-4 §default）：关键帧 `revert` 端点按 UA origin 槽位
+    /// 值就地补解析。WAAPI 通道 start 时无元素样式
+    ///（`start_animation` 委托 underlying=None），首次 gCS 咨询（js_anim
+    /// query_core 持 base）时补解析——解析落在**活跃动画实例的 keyframes 克隆**
+    ///（start 时自注册表克隆，R5018 同款；tick 读实例副本非注册表），已解析值
+    /// 非 `revert`，重复调用幂等。
+    pub fn resolve_revert_keyframes(&mut self, clock_id: u64, ua_ctx: &ComputedStyle) {
+        let Some(states) = self.active_animations.get_mut(&clock_id) else {
+            return;
+        };
+        for state in states.iter_mut() {
+            for point in state.keyframes.iter_mut() {
+                for (p_name, p_value) in point.properties.iter_mut() {
+                    if p_value.trim().eq_ignore_ascii_case("revert")
+                        && let Some(resolved) = zero_style_system::inheritance::ua_revert_endpoint_value(ua_ctx, p_name)
+                    {
+                        *p_value = resolved;
+                    }
+                }
+            }
+        }
+    }
+
     /// R5018（css-animations §keyframes，implicit keyframes）：带 underlying value 的
     /// 启动——0%/100% 合成边界帧（`register_keyframes` 补齐的空 properties 帧）缺失的
     /// 属性以**元素当前 computed 值**为该侧插值端点。registry 全局、基值逐元素，故
@@ -5107,6 +5133,15 @@ impl AnimationClock {
                         && let Some(resolved) = serialize_text_shadow_resolved(v, style)
                     {
                         *value = resolved;
+                    } else if v.eq_ignore_ascii_case("revert")
+                        && let Some(resolved) = zero_style_system::inheritance::ua_revert_endpoint_value(style, name)
+                    {
+                        // k320/R6910（css-cascade-4 §default）：关键帧 `revert`
+                        // 端点回退 UA origin 槽位值（ua_revert_values 旁表——
+                        // UA 段非空元素才 Some，None 页零成本）。WAAPI 通道
+                        // underlying=None 不走本臂——js_anim 首咨询补解析（
+                        // AnimationClock::resolve_revert_keyframes）。
+                        *value = resolved;
                     }
                 }
             }
@@ -5115,8 +5150,8 @@ impl AnimationClock {
             resolve_implicit_boundaries(&mut keyframes, style);
             // R5189：keyframe 值 `revert-layer` 在插值前解析为 underlying（动画未叠加时）
             // 级联值——css-cascade-5：动画 origin 回退到 author origin。解析失败（属性
-            // 不在覆盖面/非 Px 形态）保持原值走既有离散回退。普通 `revert` 见
-            // FIXME(revert-keyframe)。
+            // 不在覆盖面/非 Px 形态）保持原值走既有离散回退。普通 `revert` 走上方
+            // 预处理 k320 臂（cssa）/WAAPI 首咨询补解析（R6910）。
             for point in &mut keyframes {
                 for (name, value) in point.properties.iter_mut() {
                     if value.trim().eq_ignore_ascii_case("revert-layer")
@@ -11106,6 +11141,127 @@ mod tests {
         let got = props.iter().find(|p| p.name == "width").expect("width update");
         // 离散切换臂 verbatim 返 to 端点原文（offset-rotate 等既有离散臂同形）。
         assert_eq!(got.value, "40px", "无父时离散回退取 to");
+    }
+
+    // ── k320/R6910：关键帧 `revert` 端点 UA origin 回退 ─────────────────
+
+    /// k320 钉 1：cssa start 通道（underlying 在场）关键帧 `revert` 端点预处理
+    /// 解析为 UA origin 槽位值（h1 font-size 32px：margin-block-start 0.67em =
+    /// 21.44px），p=0 端点取解析值。
+    #[test]
+    fn test_keyframe_revert_resolved_at_start_with_underlying() {
+        let mut clock = AnimationClock::new();
+        clock.register_keyframes(&make_keyframes(
+            "rv0",
+            vec![
+                (0.0, vec![("margin-top", "revert")]),
+                (100.0, vec![("margin-top", "100px")]),
+            ],
+        ));
+        let mut ua_ctx = ComputedStyle::default();
+        ua_ctx.font_size = LengthValue::Px(32.0);
+        ua_ctx.ua_revert_values = Some(std::sync::Arc::new(vec![(
+            "margin-block-start".to_string(),
+            "0.67em".to_string(),
+        )]));
+        let config = AnimationConfig {
+            iteration_composite: false,
+            name: "rv0".into(),
+            duration: 2.0,
+            delay: 0.0,
+            timing_function: TimingFunctionValue::Linear,
+            iteration_count: Some(1.0),
+            direction: AnimationDirectionValue::Normal,
+            fill_mode: AnimationFillModeValue::None,
+            current_time: 0.0,
+            composition: AnimationCompositionValue::Replace,
+            underlying_values: HashMap::new(),
+        };
+        assert!(clock.start_animation_with_underlying(1, &config, Some(&ua_ctx), None));
+        let props = clock.tick(1, 0.0);
+        let got = props
+            .iter()
+            .find(|p| p.name == "margin-top")
+            .expect("margin-top update");
+        assert_eq!(got.value, "21.44px", "start 时 revert 解析 UA 槽位值 21.44px");
+    }
+
+    /// k320 钉 2：WAAPI 通道（start_animation 委托 underlying=None）首咨询
+    /// `resolve_revert_keyframes` 补解析——端点 21.44px 后 p=0.5 lerp(21.44, 100)
+    /// = 60.72px。
+    #[test]
+    fn test_keyframe_revert_resolves_via_consult() {
+        let mut clock = AnimationClock::new();
+        clock.register_keyframes(&make_keyframes(
+            "rv1",
+            vec![
+                (0.0, vec![("margin-top", "revert")]),
+                (100.0, vec![("margin-top", "100px")]),
+            ],
+        ));
+        let mut ua_ctx = ComputedStyle::default();
+        ua_ctx.font_size = LengthValue::Px(32.0);
+        ua_ctx.ua_revert_values = Some(std::sync::Arc::new(vec![(
+            "margin-block-start".to_string(),
+            "0.67em".to_string(),
+        )]));
+        let config = AnimationConfig {
+            iteration_composite: false,
+            name: "rv1".into(),
+            duration: 2.0,
+            delay: 0.0,
+            timing_function: TimingFunctionValue::Linear,
+            iteration_count: Some(1.0),
+            direction: AnimationDirectionValue::Normal,
+            fill_mode: AnimationFillModeValue::None,
+            current_time: 0.0,
+            composition: AnimationCompositionValue::Replace,
+            underlying_values: HashMap::new(),
+        };
+        assert!(clock.start_animation(1, &config));
+        clock.resolve_revert_keyframes(1, &ua_ctx);
+        let props = clock.tick(1, 1.0);
+        let got = props
+            .iter()
+            .find(|p| p.name == "margin-top")
+            .expect("margin-top update");
+        assert_eq!(got.value, "60.72px", "补解析后 px 域插值 lerp(21.44, 100, 0.5)");
+    }
+
+    /// k320 钉 3：base 无 UA 段（零 UA 段元素）`resolve_revert_keyframes` 幂等
+    /// 保原值——revert 端点走既有离散回退（t≥0.5 → to）。
+    #[test]
+    fn test_keyframe_revert_without_ua_values_keeps_fallback() {
+        let mut clock = AnimationClock::new();
+        clock.register_keyframes(&make_keyframes(
+            "rv2",
+            vec![
+                (0.0, vec![("margin-top", "revert")]),
+                (100.0, vec![("margin-top", "100px")]),
+            ],
+        ));
+        let plain = ComputedStyle::default();
+        let config = AnimationConfig {
+            iteration_composite: false,
+            name: "rv2".into(),
+            duration: 2.0,
+            delay: 0.0,
+            timing_function: TimingFunctionValue::Linear,
+            iteration_count: Some(1.0),
+            direction: AnimationDirectionValue::Normal,
+            fill_mode: AnimationFillModeValue::None,
+            current_time: 0.0,
+            composition: AnimationCompositionValue::Replace,
+            underlying_values: HashMap::new(),
+        };
+        assert!(clock.start_animation(1, &config));
+        clock.resolve_revert_keyframes(1, &plain);
+        let props = clock.tick(1, 1.0);
+        let got = props
+            .iter()
+            .find(|p| p.name == "margin-top")
+            .expect("margin-top update");
+        assert_eq!(got.value, "100px", "无 UA 段离散回退取 to");
     }
 
     // ── wptfyi-css mask-border 刀钉测（css-masking-1 §3.5–3.9）────────────
