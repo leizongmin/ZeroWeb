@@ -355,15 +355,21 @@ fn grid_length_percentage_supported(value: &str) -> bool {
         return false;
     };
     match length {
-        LengthValue::Px(number)
-        | LengthValue::Em(number)
-        | LengthValue::Rem(number)
-        | LengthValue::Vh(number)
-        | LengthValue::Vw(number)
-        | LengthValue::Vmin(number)
-        | LengthValue::Vmax(number)
-        | LengthValue::Percentage(number) => number.is_finite(),
-        _ => false,
+        LengthValue::Percentage(number) => number.is_finite(),
+        // R5588（css-values-4 #lengths + css-grid-2 §7.2 <track-breadth>）：`<length>`
+        // 含字体相对全族（ex/ch/cap/ic/lh/rlh 及 rex/rch/rcap/ric/rlh）、viewport
+        // 全族（sv*/lv*/dv*/vi/vb）与容器单位（cq*）——此前白名单只放行
+        // px/em/rem/vh/vw/vmin/vmax，`1ch` 等轨道使整条 grid-template-* 声明被
+        // 丢弃、网格塌成单列自增行（multicol-width-ch-001 ref 页实证，与 R5038
+        // min-content/max-content 病灶同型）。`_` 臂放行全部 f64 载值 length 变体
+        //（tokenizer 保证有限），新增 length 变体默认入法。
+        LengthValue::Auto
+        | LengthValue::MinContent
+        | LengthValue::MaxContent
+        | LengthValue::Stretch
+        | LengthValue::Calc(_)
+        | LengthValue::FitContent(_) => false,
+        _ => true,
     }
 }
 
@@ -1989,6 +1995,29 @@ mod tests {
             Some(Some("10px 1fr".to_string()))
         );
         assert!(parse_grid_template_track_list("50% 10em").is_some());
+    }
+
+    /// R5588（css-values-4 #lengths + css-grid-2 §7.2）：`<length>` 全族是合法
+    /// track-breadth——字体相对（ch/ex/cap/ic/lh 及 r* 根变体）、viewport 全族
+    /// （sv*/lv*/dv*/vi/vb）与容器单位（cq*）此前被白名单拒绝，整条 grid-template-*
+    /// 声明丢弃、网格塌单列自增行（multicol-width-ch-001 ref 页 `1fr 1ch …` 实证）。
+    #[test]
+    fn parse_grid_track_list_accepts_font_relative_and_viewport_lengths() {
+        // driving 案形：ch 轨混排（multicol-width-ch-001 ref）
+        assert!(parse_grid_template_track_list("1fr 1ch 1fr 1ch 1fr").is_some());
+        assert!(parse_grid_template_track_list("13ch").is_some());
+        assert!(parse_grid_template_track_list("repeat(4, 1ch) 1fr").is_some());
+        // 字体相对其余变体 + 根变体
+        assert!(parse_grid_template_track_list("1ex 2cap 3ic").is_some());
+        assert!(parse_grid_template_track_list("minmax(1rch, 2ric)").is_some());
+        assert!(parse_grid_template_track_list("1lh 2rlh 1fr").is_some());
+        // viewport 全族与容器单位
+        assert!(parse_grid_template_track_list("10svh 10lvw 10dvh").is_some());
+        assert!(parse_grid_template_track_list("5vb 5vi 1cqw 1fr").is_some());
+        // 关键字仍非 length：裸 calc() 时间式、fit-content 嵌 minmax、auto 关键字
+        //（auto 在调用方先行受理，不经此臂）路径维持拒绝
+        assert!(parse_grid_template_track_list("minmax(fit-content(10px), 1fr)").is_none());
+        assert!(parse_grid_template_track_list("1s 1fr").is_none());
     }
 
     /// 刀 TO-GRID（css-grid-2 §grid-line）：span && [<integer> || <custom-ident>]

@@ -489,15 +489,21 @@ pub(super) fn parse_length_percentage(s: &str, font_size: f32, vw: f32, vh: f32)
     if let LengthValue::Percentage(percent) = value {
         return (percent.is_finite() && percent >= 0.0).then_some((percent as f32 / 100.0, true));
     }
-    if !matches!(
+    // R5588（css-values-4 #lengths + css-grid-2 §7.2 <track-breadth>）：`<length>`
+    // 全族（字体相对 ex/ch/cap/ic/lh/rlh＋r* 根变体、viewport sv*/lv*/dv*/vi/vb、
+    // 容器 cq*）交 [`resolve_length`] 求值——此前白名单缺 ch 等，`1ch` 轨道回退
+    // auto（style-system 同源校验白名单同刀放行，声明不再整条丢弃）。关键字/数学
+    // 式成员不在此文法位：auto/min-content/max-content 由上层分支先行受理，
+    // calc() 顶部 arm 按结果型别裁决，fit-content() 仅整体 track 合法（minmax
+    // 两侧不收）。
+    if matches!(
         value,
-        LengthValue::Px(_)
-            | LengthValue::Em(_)
-            | LengthValue::Rem(_)
-            | LengthValue::Vh(_)
-            | LengthValue::Vw(_)
-            | LengthValue::Vmin(_)
-            | LengthValue::Vmax(_)
+        LengthValue::Auto
+            | LengthValue::MinContent
+            | LengthValue::MaxContent
+            | LengthValue::Stretch
+            | LengthValue::Calc(_)
+            | LengthValue::FitContent(_)
     ) {
         return None;
     }

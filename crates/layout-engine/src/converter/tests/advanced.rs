@@ -915,6 +915,29 @@ fn test_convert_min_max_width_ch_unit() {
     assert_eq!(taffy_style.max_size.width, taffy::style::Dimension::length(40.0));
 }
 
+#[test]
+/// R5588（css-values-4 #lengths + css-grid-2 §7.2 <track-breadth>）：ch 轨道按
+/// 容器 font-size 求值为定长——此前白名单缺 ch，`1ch` 回退 auto（driving 形
+/// multicol-width-ch-001 ref `1fr 1ch 1fr 1ch 1fr` 塌单列自增行）。
+fn test_parse_grid_template_ch_track_resolves_length() {
+    let tracks = parse_grid_tracks_with_context(&Some("1fr 1ch 1fr 1ch 1fr".to_string()), 10.0, 800.0, 600.0);
+    assert_eq!(tracks.len(), 5);
+    for (i, track) in tracks.iter().enumerate() {
+        let taffy::style::GridTemplateComponent::Single(func) = track else {
+            panic!("track {i} 应为 Single，实际 {track:?}");
+        };
+        if i % 2 == 0 {
+            // fr 轨
+            assert!(func.max.is_fr(), "track {i} max 应为 fr");
+            assert_eq!(func.max.into_raw().value(), 1.0);
+        } else {
+            // ch 轨：无字体度量上下文按 Ahem 口径 1em = 10px
+            assert!(!func.max.is_fr(), "track {i} max 应为定长");
+            assert_eq!(func.max.into_raw().value(), 10.0);
+        }
+    }
+}
+
 // ── 内部解析函数边界条件测试 ──
 
 /// 测试 find_top_level_comma：无逗号时返回 None。
