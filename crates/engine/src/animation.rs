@@ -3171,11 +3171,14 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
         // [`zero_css_parser::values::parse_font_stretch`]，负 % 文法拒、0% 合法；
         // 输出 % 整形与 gCS `format_num(font_stretch, "%")` 同形）。端点均非负时
         // lerp 亦非负，无钳制；上界不钳（语料 `1.5`→250% 合法形）。
+        // 刀 k328：calc() 端点形承 [`parse_font_stretch_endpoint`]（css-values-4
+        // §8.3 范围钳制在计算值——动画端点同为计算值语义；%-typed 树 erasure
+        // 准入 k302 同门）。
         // https://drafts.csswg.org/css-fonts-4/#font-width-prop
         "font-stretch" => {
-            let fa = zero_css_parser::values::parse_font_stretch(from)?;
-            let ta = zero_css_parser::values::parse_font_stretch(to)?;
-            Some(format!("{}%", format_interp_num(lerp(fa as f64, ta as f64, t))))
+            let fa = parse_font_stretch_endpoint(from)?;
+            let ta = parse_font_stretch_endpoint(to)?;
+            Some(format!("{}%", format_interp_num(lerp(fa, ta, t))))
         }
         // 刀 FI：font-style 插值（css-fonts-4 #font-style-animatable——`normal` ≡
         // `oblique 0deg`；italic 与 oblique/normal 异族离散；oblique `<angle>` 对
@@ -4526,6 +4529,25 @@ fn parse_font_size_adjust_endpoint(s: &str) -> Option<(Option<&'static str>, f64
     zero_css_parser::values::eval_calc_with_context(&expr, &ctx)
         .filter(|n| n.is_finite())
         .map(|n| (metric, n.max(0.0)))
+}
+
+/// 刀k328：font-stretch 插值端点解析（css-fonts-4 §font-width-prop）——
+/// 关键字/plain % 单源 [`zero_css_parser::values::parse_font_stretch`]；calc()
+/// 端点形（css-values-4 §8.3 范围钳制在计算值——动画端点同为计算值语义）
+/// 走 %-typed 树消解 [`zero_css_parser::values::eval_pct_dimension_tree_value`]
+/// （k302 erasure 准入门：sign/abs 内长度叶只贡献符号不外泄维度——语料
+/// `calc(sign(20rem - 20px) * 180%)` 形；算术位混 px 树拒；% 入 sign invalid
+/// §percentage-value 拒）。合成基准 parent_length=100 使 % 叶出百分数值
+/// （180%→180，基准消去）；root 槽 16px 近似（真实 root 线程化挂账，k327
+/// 同口径）。不可解析（纯 px 树/anchor 算术位/% 入 sign/非有限）返 None →
+/// 上层离散回落。
+/// https://drafts.csswg.org/css-fonts-4/#font-width-prop
+fn parse_font_stretch_endpoint(s: &str) -> Option<f64> {
+    if let Some(v) = zero_css_parser::values::parse_font_stretch(s) {
+        return Some(v as f64);
+    }
+    let expr = zero_css_parser::values::parse_math_function(s)?;
+    zero_css_parser::values::eval_pct_dimension_tree_value(&expr, None, None).filter(|n| n.is_finite())
 }
 
 /// composite-add 刀：插值数值串化（3 位小数去尾零、整数无小数点，与 gCS
@@ -7935,6 +7957,58 @@ mod tests {
         assert_eq!(
             interpolate_property_value("font-size-adjust", "100", "calc(2em + 1)", 0.75),
             "calc(2em + 1)"
+        );
+    }
+
+    #[test]
+    /// 刀k328 font-stretch 动画端点 calc 形（css-fonts-4 §font-width-prop；
+    /// css-values-4 §8.3 范围钳制在计算值——动画端点同为计算值语义）：
+    /// 关键字/plain % 单源不变；calc 端点走 %-typed 树 erasure 准入（k302
+    /// 同门——sign 内长度叶只贡献符号、算术位混 px 树拒、% 入 sign 拒），
+    /// 合成基准 parent_length=100 使 % 叶出百分数值。oracle 对齐 tests/
+    /// wpt-runner/wpt-data/css/css-fonts/font-stretch-interpolation-math-
+    /// functions.html 期望形（t∈{-1,0,0.125,0.875,1,2}，外推 20%/260%）；
+    /// 不可解析端点 → 离散回落。
+    fn test_k328_font_stretch_calc_endpoint_interp() {
+        const FROM: &str = "100%";
+        const TO: &str = "calc(sign(20rem - 20px) * 180%)";
+        // 主轴：t=0 from、t=0.5→140%、t=1→180%（页 6 t 点主钉形）。
+        assert_eq!(interpolate_property_value("font-stretch", FROM, TO, 0.0), "100%");
+        assert_eq!(interpolate_property_value("font-stretch", FROM, TO, 0.5), "140%");
+        assert_eq!(interpolate_property_value("font-stretch", FROM, TO, 1.0), "180%");
+        // 外推：t=−1→20%、t=2→260%；0.125/0.875 八分点（页挂点翻绿主钉）。
+        assert_eq!(interpolate_property_value("font-stretch", FROM, TO, -1.0), "20%");
+        assert_eq!(interpolate_property_value("font-stretch", FROM, TO, 2.0), "260%");
+        assert_eq!(interpolate_property_value("font-stretch", FROM, TO, 0.125), "110%");
+        assert_eq!(interpolate_property_value("font-stretch", FROM, TO, 0.875), "170%");
+        // calc↔calc 对：双端 eval（100→180）后连续 lerp。
+        assert_eq!(
+            interpolate_property_value(
+                "font-stretch",
+                "calc(sign(20rem - 20px) * 100%)",
+                "calc(sign(20rem - 20px) * 180%)",
+                0.25
+            ),
+            "120%"
+        );
+        // 关键字/plain % 端点回归（FI 刀钉形保真）。
+        assert_eq!(
+            interpolate_property_value("font-stretch", "normal", "250%", 0.5),
+            "175%"
+        );
+        // 算术位混 px 树拒 → 离散回落（font-stretch % 不与长度混合）。
+        assert_eq!(
+            interpolate_property_value("font-stretch", FROM, "calc(10px + 5%)", 0.25),
+            "100%"
+        );
+        assert_eq!(
+            interpolate_property_value("font-stretch", FROM, "calc(10px + 5%)", 0.75),
+            "calc(10px + 5%)"
+        );
+        // % 入 sign invalid（§percentage-value）→ 离散回落。
+        assert_eq!(
+            interpolate_property_value("font-stretch", FROM, "calc(sign(50%) * 180%)", 0.5),
+            "calc(sign(50%) * 180%)"
         );
     }
 

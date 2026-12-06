@@ -22527,7 +22527,14 @@
             //（同型 lerp/跨型 calc/异型轨级 flip/结构失配整列表离散），帧间
             // 单位串不约束插值性，WAAPI 登记放行（css-grid-1
             // #interpolation-of-grid-template-columns-and-rows）。
-            _zup === 'grid-template-columns' || _zup === 'grid-template-rows';
+            _zup === 'grid-template-columns' || _zup === 'grid-template-rows' ||
+            // 刀k328（wptfyi-css，2026-12-07）：font-stretch plain↔calc 混型端点对
+            //（'100%' ↔ 'calc(sign(20rem - 20px) * 180%)'）被 ④ 整串单位 multiset
+            // 误杀（% ≠ %,rem,px → 动画不登记 → WAAPI 全 at 恒 underlying，探针
+            // BUILD-ENTRY 缺席实证）——引擎 tick 臂 parse_font_stretch_endpoint
+            // 连续受理混型（k328 face），帧间单位串不约束插值性，登记放行
+            //（css-fonts-4 §font-width-prop、web-animations-1 §5.5）。
+            _zup === 'font-stretch';
           // 刀 A1b（css-masking/animations R3，2026-11-18）：position 族逗号列表
           //（mask/background/object-position，css-masking-1 §5.3 文法同 bg-position）
           // 帧间**层数失配**（2 层→1/3 层）被 ④ 整串单位 multiset 误杀——
