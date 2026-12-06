@@ -19316,6 +19316,22 @@
     return Promise.resolve();
   };
 
+  // `/common/rendering-utils.js` 的帧等待信号（本仓 wpt-data 打包不含该 harness
+  // 文件，drop-shadow-currentcolor-dynamic-* 等「waitForAtLeastOneFrame().then(...)
+  // 后改 DOM + takeScreenshot()」动态案在此 ReferenceError → then 链死、toggle 类
+  // 变更全丢、恒渲染初始红态；takeScreenshot 已由上方 shim 兜底，故单缺此名）。
+  // 语义同上游「至少一帧后 resolve」：经上方 rAF shim 的 double-rAF——OFF 路径
+  // （reftest mutation 沙箱）为当前任务尾微任务派发，then 回调在 V8 auto-drain 内
+  // 执行，DOM 变更于 harness 统一截图（load 后）前落地。与 takeScreenshot shim 同先例。
+  // https://github.com/web-platform-tests/wpt/blob/master/common/rendering-utils.js
+  globalThis.waitForAtLeastOneFrame = function() {
+    return new Promise(function (resolve) {
+      globalThis.requestAnimationFrame(function () {
+        globalThis.requestAnimationFrame(function () { resolve(); });
+      });
+    });
+  };
+
   // `window.getComputedStyle(elt[, pseudo])`：动态 reftest 极常用作「强制 reflow」
   // 触发器——`getComputedStyle(el).getPropertyValue('grid-template-columns')` 结果
   // 丢弃，仅逼布局发生（css-grid/grid-with-content-dynamic-display-001 line 43 即此
