@@ -4493,6 +4493,11 @@ static KA2_FACE_MARKER: &str = "KA2-FACE max-none-identity";
 /// composite-add 刀：font-size-adjust 插值端点解析（css-fonts-4
 /// #font-size-adjust-prop）——`<metric> <number>` 返 `(Some(metric), n)`、
 /// 裸 `<number>` 返 `(None, n)`；none / from-font / 畸形返 `None`（离散回落）。
+/// 刀k327：calc() 端点形（css-values-4 §8.3 范围钳制在计算值——动画端点同为
+/// 计算值语义）——型别 `<number>` 门＋anchor 叶拒（k326 parse 同判别式），
+/// root 槽 16px 近似 eval（语料 20rem-20px 形；真实 root 线程化挂账），[0,∞)
+/// 钳；cq 叶无容器语境 eval None → 上层离散回落。
+/// https://drafts.csswg.org/css-conditional-5/#container-lengths
 fn parse_font_size_adjust_endpoint(s: &str) -> Option<(Option<&'static str>, f64)> {
     let s = s.trim();
     let mut parts = s.splitn(2, char::is_whitespace);
@@ -4505,7 +4510,22 @@ fn parse_font_size_adjust_endpoint(s: &str) -> Option<(Option<&'static str>, f64
         _ => None,
     };
     let num_text = if metric.is_some() { parts.next()?.trim() } else { s };
-    num_text.parse::<f64>().ok().map(|n| (metric, n))
+    if let Ok(n) = num_text.parse::<f64>() {
+        return Some((metric, n));
+    }
+    let expr = zero_css_parser::values::parse_math_function(num_text)?;
+    if !zero_css_parser::values::calc_expr_is_number(&expr) || zero_css_parser::values::calc_expr_has_anchor_leaf(&expr)
+    {
+        return None;
+    }
+    let ctx = zero_css_parser::values::CalcContext {
+        font_size: Some(16.0),
+        root_font_size: Some(16.0),
+        ..Default::default()
+    };
+    zero_css_parser::values::eval_calc_with_context(&expr, &ctx)
+        .filter(|n| n.is_finite())
+        .map(|n| (metric, n.max(0.0)))
 }
 
 /// composite-add 刀：插值数值串化（3 位小数去尾零、整数无小数点，与 gCS
@@ -7875,6 +7895,47 @@ mod tests {
         // none 端点离散。
         assert_eq!(interpolate_property_value("font-size-adjust", "none", "1", 0.3), "none");
         assert_eq!(interpolate_property_value("font-size-adjust", "none", "1", 0.7), "1");
+    }
+
+    #[test]
+    /// 刀 k327 font-size-adjust 动画端点 calc 形（css-values-4 §8.3 范围钳制在
+    /// 计算值——动画端点同为计算值语义）：`<number>` 型别门＋anchor 叶拒（k326
+    /// parse 同判别式）＋CalcContext root 槽 16px 近似 eval（语料 20rem-20px
+    /// 形：300−20=280→sign=1→to 计算值 180），[0,∞) 钳。oracle 对齐 tests/
+    /// wpt-runner/wpt-data/css/css-fonts/animations/font-size-adjust-
+    /// interpolation-math-functions.html 期望形（t∈{0,0.5,1} 主轴＋外推
+    /// {−1,2}）；anchor 叶无求值语境 → 端点解析 None → 上层离散回落。
+    fn test_k327_font_size_adjust_calc_endpoint_interp() {
+        const FROM: &str = "100";
+        const TO: &str = "calc(sign(20rem - 20px) * 180)";
+        // 主轴：t=0 from、t=0.5→140、t=1→180（页 9 t 点主钉形）。
+        assert_eq!(interpolate_property_value("font-size-adjust", FROM, TO, 0.0), "100");
+        assert_eq!(interpolate_property_value("font-size-adjust", FROM, TO, 0.5), "140");
+        assert_eq!(interpolate_property_value("font-size-adjust", FROM, TO, 1.0), "180");
+        // 外推：t=−1→20、t=2→260；负值钳 [0,∞)。
+        assert_eq!(interpolate_property_value("font-size-adjust", FROM, TO, -1.0), "20");
+        assert_eq!(interpolate_property_value("font-size-adjust", FROM, TO, 2.0), "260");
+        assert_eq!(interpolate_property_value("font-size-adjust", "0", TO, -1.0), "0");
+        // calc↔calc 对：双端 eval（100→180）后同裸形连续 lerp。
+        assert_eq!(
+            interpolate_property_value(
+                "font-size-adjust",
+                "calc(sign(20rem - 20px) * 100)",
+                "calc(sign(20rem - 20px) * 180)",
+                0.25
+            ),
+            "120"
+        );
+        // anchor 叶（em 依赖字体语境）eval 拒 → 离散回落（t<0.5 from、
+        // t≥0.5 to verbatim）。
+        assert_eq!(
+            interpolate_property_value("font-size-adjust", "100", "calc(2em + 1)", 0.25),
+            "100"
+        );
+        assert_eq!(
+            interpolate_property_value("font-size-adjust", "100", "calc(2em + 1)", 0.75),
+            "calc(2em + 1)"
+        );
     }
 
     #[test]
