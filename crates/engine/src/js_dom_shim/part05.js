@@ -4909,7 +4909,61 @@
       // isConnected 按 spec 走 parentNode 链上行至 Document（工厂树 plain 链可达）。
       // https://html.spec.whatwg.org/#dom-focus
       // https://dom.spec.whatwg.org/#dom-node-isconnected
-      focus: function () {},
+      // 刀k229（wptfyi-dom）：工厂元素 focus 真面——B1 切片 2 的 no-op 桩退役
+      //（retargeting-focus-events test-001 的 inp.focus() 全 no-op 根因：六案焦点
+      // 迁移零事件零所有权）。迁移序同 part04 R148 trap 臂（uievents-compat 6b：
+      // blur 先于 focusout；R3247：失焦相位 → 所有权落新 → 获焦相位）。派发经
+      // _zwMElDispatchEvent 共享臂（R167 retarget 管线——shadow root 站/per-station
+      // retarget/relatedTarget 停止规则/slot detour 全复用，zz-k229-d KHITS 探针实证
+      // s 站 target=原 target、body 站 target=host）；proxy 印记节点回落其自身
+      // dispatchEvent（trap 管线）。焦点所有权落 _zwMElFocused 共享槽（与
+      // _zwMElFocus/_zwMElBlur/part04 互斥消费同源——activeElement 双域读面直接
+      // 可达）。legacy 别名 DOMFocusIn/DOMFocusOut 与现代 focusin/focusout 同点同
+      // target 派发（v0 shadow-dom 语料 A_05_03_01 判据面）；relatedTarget 携对侧
+      // 焦点——同树停止规则（retargeted rt === host 站即 path 止）依赖该值
+      //（test-001 T03/T04 判据面）。
+      // https://html.spec.whatwg.org/multipage/interaction.html#focusing-steps
+      // https://dom.spec.whatwg.org/#retarget
+      focus: function () {
+        if (globalThis._zwMElFocused === el) return; // 已聚焦 no-op（spec 不重派）
+        var _k229Old = globalThis._zwMElFocused || null;
+        var _k229Mk = function (type, bubbles, rt) {
+          var ev = null;
+          try {
+            ev = (typeof _makeEvent === 'function')
+              ? _makeEvent(type, { bubbles: bubbles, cancelable: false })
+              : new globalThis.Event(type, { bubbles: bubbles, cancelable: false });
+          } catch (_eK229mk) {
+            ev = { type: type, bubbles: bubbles, cancelable: false, _defaultPrevented: false };
+          }
+          try { if (rt) ev.relatedTarget = rt; } catch (_eK229rt) {}
+          return ev;
+        };
+        var _k229Disp = function (node, ev) {
+          try {
+            var _k229Plain = true;
+            try { _k229Plain = !(node.__zwHandle != null || node.__zwSelector != null); } catch (_eK229ip) {}
+            if (_k229Plain && typeof _zwMElDispatchEvent === 'function') {
+              _zwMElDispatchEvent.call(node, ev);
+            } else if (typeof node.dispatchEvent === 'function') {
+              node.dispatchEvent(ev);
+            }
+          } catch (_eK229d) {}
+        };
+        if (_k229Old) {
+          // 失焦相位：blur → focusout → DOMFocusOut@旧（先清所有权——旧 blur 监听
+          // 内 activeElement 走 body 回落，T55-2/spec focusing steps 同款）。
+          globalThis._zwMElFocused = null;
+          _k229Disp(_k229Old, _k229Mk('blur', false, el));
+          _k229Disp(_k229Old, _k229Mk('focusout', true, el));
+          _k229Disp(_k229Old, _k229Mk('DOMFocusOut', true, el));
+        }
+        // 获焦相位落新：focus → focusin → DOMFocusIn@新。
+        globalThis._zwMElFocused = el;
+        _k229Disp(el, _k229Mk('focus', false, _k229Old));
+        _k229Disp(el, _k229Mk('focusin', true, _k229Old));
+        _k229Disp(el, _k229Mk('DOMFocusIn', true, _k229Old));
+      },
       blur: function () {},
       get isConnected() {
         var cur = el.parentNode, guard = 0;
@@ -5161,6 +5215,26 @@
         } catch (_e194sp) {}
         // 刀176：真平台对象身份登记（k176 注册表——工厂域 attachShadow 产品）。
         try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(shadow); } catch (_eK176sh5) {}
+        // 刀k229（wptfyi-dom）：工厂轻量 shadow 的 EventTarget 注册面——addEventListener/
+        // removeEventListener 存 `this._zwEvLs[type]`（view 形态，R167 fireStation 站
+        // 读取域与 R112 docEl/body 同构）。工厂根旧缺方法 → 解析到
+        // ShadowRoot.prototype → EventTarget.prototype（k93/k90 壳链）通用臂裸读
+        // `this._et_listeners` 抛 TypeError（retargeting-focus-events test-001
+        // s.addEventListener 六案 setup 根因；part03 R194b 轻量根有本面——MEl 宿主
+        // 走彼面，本面为 R179 工厂版补齐）。形与 part03 轻量版逐字同构。
+        shadow.addEventListener = function (type, fn, opts) {
+          if (!this._zwEvLs) this._zwEvLs = {};
+          if (!this._zwEvLs[type]) this._zwEvLs[type] = [];
+          var cap = (typeof opts === 'boolean') ? opts : !!(opts && opts.capture);
+          this._zwEvLs[type].push({
+            fn: fn, capture: cap,
+            once: (typeof opts === 'object' && opts) ? !!opts.once : false,
+          });
+        };
+        shadow.removeEventListener = function (type, fn) {
+          var ls = this._zwEvLs && this._zwEvLs[type];
+          if (ls) this._zwEvLs[type] = ls.filter(function (e) { return e.fn !== fn; });
+        };
         // R366（js-dom M1/M4 CE registry 专项 slice 2b）：innerHTML 委托原型 accessor
         //（ShadowRoot.prototype 的 node-document 路由 setter——R365 三法则 + per-realm
         // registry 升级）。WPT create-element-realm-after-adoption 经

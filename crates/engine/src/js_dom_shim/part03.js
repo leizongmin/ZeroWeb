@@ -30852,6 +30852,19 @@
       try { _r148OldProxy.dispatchEvent(_makeEvent('blur', { bubbles: false, cancelable: false })); } catch (_e148b) {}
       try { _r148OldProxy.dispatchEvent(_makeEvent('focusout', { bubbles: true, cancelable: false })); } catch (_e148o) {}
     }
+    // 刀k229（wptfyi-dom）：旧主为解析节点（MEl→MEl 迁移）失焦相位补齐——旧版只
+    // 处理 proxy 旧主，解析节点间迁移零失焦派发＝retargeting-focus-events test-002
+    // `outside-control.focus()` 不 blur volume-slider 根因（slider blur listener 恒
+    // not invoked）。序同 proxy 臂（uievents-compat 6b：blur 先于失焦相位其余事件；
+    // T55-2：blur 派发前先清所有权——旧 blur 监听内 activeElement 走 body 回落，
+    // spec focusing steps）。经旧主自身 dispatchEvent（_zwMElDispatchEvent target
+    // 站）派发。
+    // https://html.spec.whatwg.org/multipage/interaction.html#focusing-steps
+    var _k229OldM = globalThis._zwMElFocused || null;
+    if (_k229OldM && _k229OldM !== node && typeof _k229OldM.dispatchEvent === 'function') {
+      globalThis._zwMElFocused = null;
+      try { _k229OldM.dispatchEvent(_makeEvent('blur', { bubbles: false, cancelable: false })); } catch (_eK229mb) {}
+    }
     // 获焦相位落新——赋值在旧焦点失焦派发之后，旧 blur 监听内 activeElement
     // 不得已是新节点。
     globalThis._zwMElFocused = node;
