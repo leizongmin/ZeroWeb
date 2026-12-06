@@ -7311,6 +7311,16 @@
               } catch (_eK210dq) { _k210dcq = '0'; }
               return _k210dcq === '1';
             }
+            // 刀k211（wptfyi-html）：`:open` 裸伪类 menuitem 臂——invoker 登记表现查
+            //（k211 show 成功登记 invokerKey→target；目标 menulist 现 open 即命中，
+            // hidePopover 后自动失效＝免 hide 钩「toggleSubMenu1 item closes」钉面；
+            // show-popover/hide-popover 命令不登记＝「:open only works for toggle-menu
+            // commands」钉面）。非 menuitem 不拦截，落宿主链按既有语义。
+            // https://open-ui.org/components/menu.explainer
+            if (q === ':open' && _zwTagFast(sel, handle) === 'MENUITEM') {
+              return typeof _zwK211MenuIsInvokerOpen === 'function'
+                && _zwK211MenuIsInvokerOpen(sel, handle);
+            }
             // k187：`:indeterminate` 运行时臂——checkbox flag（`_indeterminate`，
             // R2831 JS-only 双通道 map）＋switch 门（checkbox 且 switch 属性在场
             // 恒 false——HTML switch 提案 dom-input-switch；IDL getter 不受门影响，

@@ -3571,11 +3571,15 @@
       // auto 态（missing value default）：menulist 目标 → toggle-menu（已开 no-op）；
       // 其他 → toggle-popover + 非 menulist 消散
       if (_k210TTag === 'MENULIST') {
-        if (_k210TOpen) return;
+        // k211：已开 no-op 路径同样互斥（menuitem-activate test 1「clicking main
+        // menu invoker closes sibling submenu」钉面）
+        if (_k210TOpen) { _zwK211ExclusiveDismiss(_k210Self, _k210Target); return; }
         try {
           if (_k210TKey != null) _zwPopoverInvokerSourceR4400[_k210TKey] = _k210Self;
           _k210Target.showPopover();
+          _zwK211MarkShown(_k210TKey, _k210Target, true, _k210Key);
         } catch (_eK210am) {}
+        _zwK211ExclusiveDismiss(_k210Self, _k210Target);
       } else if (_k210Target) {
         try {
           if (_k210TKey != null) _zwPopoverInvokerSourceR4400[_k210TKey] = _k210Self;
@@ -3591,31 +3595,98 @@
       try {
         if (_k210Cmd === 'hide-menu') {
           if (_k210TOpen) { if (_k210TKey != null) _zwPopoverInvokerSourceR4400[_k210TKey] = _k210Self; _k210Target.hidePopover(); }
-        } else { // show-menu / toggle-menu：关 → show（已开 no-op——menuitem-activate
-          // 「submenu popover does not get closed」钉面）
-          if (!_k210TOpen) { if (_k210TKey != null) _zwPopoverInvokerSourceR4400[_k210TKey] = _k210Self; _k210Target.showPopover(); }
+          return;
         }
+        // show-menu / toggle-menu：关 → show（已开 no-op——menuitem-activate
+        // 「submenu popover does not get closed」钉面）；show 成功与已开 no-op
+        // 都登记 invoker＋互斥（k211）。
+        if (!_k210TOpen) {
+          if (_k210TKey != null) _zwPopoverInvokerSourceR4400[_k210TKey] = _k210Self;
+          _k210Target.showPopover();
+          _zwK211MarkShown(_k210TKey, _k210Target, true, _k210Key);
+        }
+        _zwK211ExclusiveDismiss(_k210Self, _k210Target);
       } catch (_eK210mm) {}
       return;
     }
     if (_k210Cmd === 'show-popover' || _k210Cmd === 'hide-popover' || _k210Cmd === 'toggle-popover') {
       if (!_k210Target) return; // commandfor 无效 → 全 no-op（menubar-invoke #5 钉面）
+      // 非 menulist 目标（popover 族落普通元素）→ 菜单消散（menuitem-activate
+      // test 2「mainmenu popover closes」钉面）。k211 勘界：消散须先于 show/toggle
+      // ——invoker source（k107）把目标 hint 栈父挂到所在菜单，先开后消散则宿主
+      // hide 菜单按栈级联连带关目标（探针 t3j/t3f 定谳）；menulist 目标不经此臂。
+      if (_k210TTag !== 'MENULIST') _zwK210DismissAncestorMenu(_k210Self);
       try {
         if (_k210Cmd === 'show-popover') {
-          if (!_k210TOpen) { if (_k210TKey != null) _zwPopoverInvokerSourceR4400[_k210TKey] = _k210Self; _k210Target.showPopover(); }
+          if (!_k210TOpen) { if (_k210TKey != null) _zwPopoverInvokerSourceR4400[_k210TKey] = _k210Self; _k210Target.showPopover(); _zwK211MarkShown(_k210TKey, _k210Target, false); }
         } else if (_k210Cmd === 'hide-popover') {
           if (_k210TOpen) { if (_k210TKey != null) _zwPopoverInvokerSourceR4400[_k210TKey] = _k210Self; _k210Target.hidePopover(); }
         } else {
           if (_k210TKey != null) _zwPopoverInvokerSourceR4400[_k210TKey] = _k210Self;
           _k210Target.togglePopover();
+          // k211：toggle 后现查开态登记（shown 表仅互斥遍历用，不带 invoker——
+          // 「:open only works for toggle-menu commands」钉面）
+          _zwK211MarkShown(_k210TKey, _k210Target, false);
         }
       } catch (_eK210mp) {}
-      // 非 menulist 目标（popover 族落普通元素）→ 菜单消散（menuitem-activate
-      // test 2「mainmenu popover closes」钉面）
-      if (_k210TTag !== 'MENULIST') _zwK210DismissAncestorMenu(_k210Self);
       return;
     }
     // 未知关键字 → 全 no-op（menubar-invoke「toggle-popover-dne」钉面）
+  }
+  // 刀k211（wptfyi-html）：`:open` invoker 登记表＋激活互斥。
+  // invokerKey → target proxy（menu 族/auto MENULIST show 成功登记）：`:open` 判定
+  // 现查目标开态（menuitem-activate「submenu popover does not get closed」页 hidePopover
+  // 后 marker 自动失效＝免 hide 钩，test 6「toggleSubMenu1 item closes」钉面）。
+  // shownKey → target proxy（menu 族＋popover 族 show/toggle 成功都登记）：激活互斥
+  // 遍历用——点 invoker（toggle/show-menu 及 auto MENULIST show 与已开 no-op）时关
+  // 「激活项祖先链外」的 open popover（menuitem-activate test 1「submenu gets closed
+  // when clicking main menu invoker」＋test 2「div popover gets closed」钉面；test 3
+  // 嵌套 popover 链上保留＝祖先链豁免钉面）。失效项遍历现查 GC（hidePopover 不清表）。
+  // https://open-ui.org/components/menu.explainer
+  var _zwK210MenuInvokerOfTarget = {};
+  var _zwK211ShownPops = {};
+  function _zwK211MenuIsInvokerOpen(sel, handle) {
+    var _k211K = _elKey(sel, handle);
+    if (_k211K == null) return false;
+    var _k211T = _zwK210MenuInvokerOfTarget[_k211K];
+    if (!_k211T) return false;
+    var _k211O = false;
+    try { _k211O = !!_k211T.matches(':popover-open'); } catch (_eK211io) { _k211O = false; }
+    return _k211O;
+  }
+  function _zwK211MarkShown(tKey, tProxy, withInvoker, invKey) {
+    try {
+      if (tKey != null && tProxy) _zwK211ShownPops[String(tKey)] = tProxy;
+    } catch (_eK211ms) {}
+    try {
+      if (withInvoker && invKey != null && tProxy) _zwK210MenuInvokerOfTarget[invKey] = tProxy;
+    } catch (_eK211mi) {}
+  }
+  // 激活互斥：遍历 shown 表，关「激活项祖先链外」的 open popover（目标自身豁免；
+  // 失效项 GC）。已开 no-op 路径同样执行（menuitem-activate test 1 line 106 钉面）。
+  function _zwK211ExclusiveDismiss(selfProxy, target) {
+    try {
+      if (!selfProxy) return;
+      for (var _ek in _zwK211ShownPops) {
+        var _tp = null;
+        try { _tp = _zwK211ShownPops[_ek]; } catch (_eK211xp) { _tp = null; }
+        var _open = false;
+        try { _open = !!(_tp && _tp.matches(':popover-open')); } catch (_eK211xo) { _open = false; }
+        if (!_open) {
+          try { delete _zwK211ShownPops[_ek]; } catch (_eK211xd) {}
+          continue;
+        }
+        if (target && _tp === target) continue;
+        var _inChain = false, _cur = null, _hops = 0;
+        try { _cur = selfProxy.parentNode; } catch (_eK211xc) { _cur = null; }
+        while (_cur && _cur.nodeType === 1 && _hops++ < 64) {
+          if (_cur === _tp) { _inChain = true; break; }
+          try { _cur = _cur.parentNode; } catch (_eK211xn) { _cur = null; }
+        }
+        if (_inChain) continue;
+        try { _tp.hidePopover(); } catch (_eK211xh) {}
+      }
+    } catch (_eK211xm) {}
   }
   // R3074：Element.checkVisibility(options)——元素是否「being rendered」+ 可选 opacity/visibility 检查。
   // https://drafts.csswg.org/cssom-view-1/#dom-element-checkvisibility
@@ -19195,6 +19266,53 @@
           try { return globalThis.__zwInterestDelayRead(elt, prop); } catch (_eK208dr) {}
         }
         return '';
+      }
+      // 刀k211（wptfyi-html）：menuitem background-color `:open` 窄臂（仅 MENUITEM，
+      // 其余元素/属性保持原链零扰动）。宿主级联通道对运行时伪类态不可见（k210 探针
+      // zz-k210-diag v1 定谳：closed ✓ plain 规则通 / open ✗）；sheet 规则
+      // `menuitem:open` 复合形亦落 host 静态面零命中（k209 注记）。marker true 时
+      // 本地 author sheet walk 取值（`tag:open` 复合形拆 tag 门＋裸 `:open` 重入
+      // matches 臂；其余含 :open 形不拆——FIXME(k211+) 通用复合选择器面）；无命中
+      //（marker false/无规则/无 background-color 声明）不 return 落原链。
+      // https://open-ui.org/components/menu.explainer
+      if ((prop === 'backgroundColor' || prop === 'background-color') && elt) {
+        var _k211BgTag = '';
+        try { _k211BgTag = String(elt.tagName || '').toUpperCase(); } catch (_eK211bt) { _k211BgTag = ''; }
+        if (_k211BgTag === 'MENUITEM' && typeof _zwK211MenuIsInvokerOpen === 'function'
+            && _zwK211MenuIsInvokerOpen(sel || null, hdl || null)) {
+          var _k211BgVal = '';
+          try {
+            var _k211Sheets = document.styleSheets;
+            for (var _k211Si = 0; _k211Si < _k211Sheets.length; _k211Si++) {
+              var _k211Rules = null;
+              try { _k211Rules = _k211Sheets[_k211Si].cssRules; } catch (_eK211sh) { _k211Rules = null; }
+              if (!_k211Rules) continue;
+              for (var _k211Ri = 0; _k211Ri < _k211Rules.length; _k211Ri++) {
+                var _k211Rule = _k211Rules[_k211Ri];
+                var _k211SelText = null;
+                try { _k211SelText = _k211Rule.selectorText; } catch (_eK211rt) { _k211SelText = null; }
+                if (!_k211SelText || String(_k211SelText).indexOf(':open') < 0) continue;
+                var _k211Hit = false;
+                var _k211Trim = String(_k211SelText).replace(/^\s+|\s+$/g, '');
+                var _k211M = /^([a-zA-Z][\w-]*):open$/.exec(_k211Trim);
+                if (_k211M) {
+                  // `menuitem:open` 复合形：tag 门＋裸 `:open` 重入 matches 臂
+                  if (_k211BgTag === _k211M[1].toUpperCase()
+                      && typeof _zwK211MenuIsInvokerOpen === 'function') {
+                    _k211Hit = _zwK211MenuIsInvokerOpen(sel || null, hdl || null);
+                  }
+                } else if (_k211Trim === ':open') {
+                  try { _k211Hit = !!elt.matches(':open'); } catch (_eK211mo) { _k211Hit = false; }
+                }
+                if (!_k211Hit) continue;
+                var _k211Rv = '';
+                try { _k211Rv = String(_k211Rule.style.getPropertyValue('background-color') || ''); } catch (_eK211gv) { _k211Rv = ''; }
+                if (_k211Rv) _k211BgVal = _k211Rv.trim();
+              }
+            }
+          } catch (_eK211bw) {}
+          if (_k211BgVal) return _k211BgVal;
+        }
       }
       // 刀168（wptfyi-html）：非 showing popover 的 UA display:none 探针（见
       // _zwPvHiddenByState 注——UA 规则不在级联，探针读形按 showing 态补真值）。
