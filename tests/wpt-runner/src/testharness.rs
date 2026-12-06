@@ -14266,7 +14266,14 @@ fn dispatch_tab_focus(webview: &mut WebView, forward: bool) -> Option<String> {
         var fwd=__TAB_FWD__;\
         var act=document.activeElement;\
         var all=[];\
-        var sels=['a[href]','area[href]','button','input','select','textarea','summary','[tabindex]','[contenteditable]'];\
+        var sels=['a[href]','area[href]','button','input','select','textarea','summary','[tabindex]','[contenteditable]','menuitem'];\
+        function _t21Tag(e){try{return String(e.tagName).toUpperCase();}catch(_eT0){return '';}}\
+        function _t21Mb(el){var n=el,g=0;while(n&&g++<64){if(n.nodeType===1&&_t21Tag(n)==='MENUBAR')return n;try{n=n.parentElement;}catch(_eP0){return null;}}return null;}\
+        function _t21OpenList(el){var n=el,g=0;while(n&&g++<64){if(n.nodeType===1){var t=_t21Tag(n);if(t==='MENUBAR')return null;if(t==='MENULIST'){var o=false;try{o=!!n.matches(':popover-open');}catch(_eO0){}return o?n:null;}}try{n=n.parentElement;}catch(_eP1){return null;}}return null;}\
+        function _t21InListSubtree(el){var n=el,g=0;while(n&&g++<64){if(n.nodeType===1){var t=_t21Tag(n);if(t==='MENULIST')return true;if(t==='MENUBAR')return false;}try{n=n.parentElement;}catch(_eP2){return false;}}return false;}\
+        function _t21Rep(mb){var ms=null;try{ms=mb.querySelectorAll('menuitem');}catch(_eR0){ms=null;}if(ms){for(var i8=0;i8<ms.length;i8++){var m8=ms[i8];if(m8.disabled)continue;var il=false;try{il=_t21InListSubtree(m8);}catch(_eI8){il=false;}if(il)continue;return m8;}}return null;}\
+        function _t21Invalid(sc){var fs=null;try{fs=sc.querySelectorAll('button,input,select,textarea,summary,a[href],area[href],[tabindex],[contenteditable],menuitem');}catch(_eF0){fs=null;}if(!fs)return false;for(var j8=0;j8<fs.length;j8++){var f8=fs[j8];if(_t21Tag(f8)==='MENUITEM')continue;if(f8.disabled)continue;var ti8=null;try{ti8=f8.getAttribute('tabindex');}catch(_eT8){ti8=null;}if(ti8==='-1')continue;var ol8=null;try{ol8=_t21OpenList(f8);}catch(_eO8){ol8=null;}if(ol8&&ol8!==sc)continue;return true;}return false;}\
+        function _t21CloseLists(mb){var ls=null;try{ls=mb.querySelectorAll('menulist');}catch(_eL0){ls=null;}if(ls){for(var k8=0;k8<ls.length;k8++){var o8=false;try{o8=!!ls[k8].matches(':popover-open');}catch(_eO9){o8=false;}if(o8){try{ls[k8].hidePopover();}catch(_eH8){}}}}}\
         for(var si=0;si<sels.length;si++){\
             var part=null;\
             try{part=document.querySelectorAll(sels[si]);}catch(_eQ1){part=null;}\
@@ -14288,6 +14295,7 @@ fn dispatch_tab_focus(webview: &mut WebView, forward: bool) -> Option<String> {
         var pos=[],zero=[];\
         for(var i=0;i<all.length;i++){\
             var el=all[i];\
+            if(_t21InListSubtree(el))continue;\
             if(el.disabled)continue;\
             var ti=el.getAttribute('tabindex');\
             if(ti==='-1')continue;\
@@ -14337,6 +14345,53 @@ fn dispatch_tab_focus(webview: &mut WebView, forward: bool) -> Option<String> {
         for(var m4=0;m4<seq2.length;m4++){\
             if(seq2[m4]===act||(act.__zwHandle&&seq2[m4].__zwHandle===act.__zwHandle)){idx2=m4;break;}\
         }\
+        var _t21Scope=null;\
+        if(act&&act.nodeType===1){\
+            var _t21Ol=null;try{_t21Ol=_t21OpenList(act);}catch(_eS0){_t21Ol=null;}\
+            _t21Scope=_t21Ol||_t21Mb(act);\
+        }\
+        if(_t21Scope){\
+            var _t21Mbc=null;try{_t21Mbc=_t21Mb(act);}catch(_eM0){_t21Mbc=null;}\
+            if(!_t21Mbc)_t21Mbc=_t21Scope;\
+            var _t21Dlg=false;try{_t21Dlg=_t21Invalid(_t21Scope);}catch(_eD0){_t21Dlg=false;}\
+            var _t21Next=null;\
+            if(_t21Dlg){\
+                var _t21Ls=null;try{_t21Ls=_t21Scope.querySelectorAll('button,input,select,textarea,summary,a[href],area[href],[tabindex],[contenteditable],menuitem');}catch(_eQ2){_t21Ls=null;}\
+                var _t21In2=[];\
+                if(_t21Ls){for(var i6=0;i6<_t21Ls.length;i6++){var e6=_t21Ls[i6];\
+                    if(e6.disabled)continue;\
+                    var ti6=null;try{ti6=e6.getAttribute('tabindex');}catch(_eT6){ti6=null;}\
+                    if(ti6==='-1')continue;\
+                    var ol6=null;try{ol6=_t21OpenList(e6);}catch(_eO6){ol6=null;}\
+                    if(ol6&&ol6!==_t21Scope)continue;\
+                    if(!ol6){var cl6=false;try{cl6=_t21InListSubtree(e6);}catch(_eC6){cl6=false;}if(cl6)continue;}\
+                    _t21In2.push(e6);\
+                }}\
+                var ai6=-1;for(var j6=0;j6<_t21In2.length;j6++){if(_t21In2[j6]===act||(act.__zwHandle&&_t21In2[j6].__zwHandle===act.__zwHandle)){ai6=j6;break;}}\
+                if(ai6>=0){var ni6=fwd?ai6+1:ai6-1;if(ni6>=0&&ni6<_t21In2.length)_t21Next=_t21In2[ni6];}\
+            }\
+            if(!_t21Next){\
+                try{_t21CloseLists(_t21Mbc);}catch(_eCl0){}\
+                var lo6=-1,hi6=-1;\
+                if(_t21Tag(_t21Mbc)==='MENUBAR'){\
+                    for(var a6=0;a6<all.length;a6++){try{if(_t21Mb(all[a6])===_t21Mbc){if(lo6<0)lo6=a6;hi6=a6;}}catch(_eM6){}}\
+                }else{lo6=actPos;hi6=actPos;}\
+                var best6=-1;\
+                for(var b6=0;b6<all.length;b6++){\
+                    var e7=all[b6];\
+                    try{if(_t21Mb(e7)===_t21Mbc)continue;}catch(_eM7){}\
+                    if(e7.disabled)continue;\
+                    var ti7=null;try{ti7=e7.getAttribute('tabindex');}catch(_eT7){ti7=null;}\
+                    if(ti7==='-1')continue;\
+                    if(e7.tagName==='INPUT'&&String(e7.type).toLowerCase()==='hidden')continue;\
+                    if(fwd){if(b6>hi6&&(best6<0||b6<best6))best6=b6;}\
+                    else{if(b6<lo6&&(best6<0||b6>best6))best6=b6;}\
+                }\
+                if(best6>=0)_t21Next=all[best6];\
+            }\
+            if(_t21Next&&_t21Next.focus){_t21Next.focus();return JSON.stringify({from:'el',moved:1});}\
+            return JSON.stringify({from:'el',moved:0});\
+        }\
         var next=null,nextPos=-1;\
         if(idx2>=0){\
             if(fwd){if(idx2+1<seq2.length){next=seq2[idx2+1];nextPos=pos2[idx2+1];}}\
@@ -14348,6 +14403,7 @@ fn dispatch_tab_focus(webview: &mut WebView, forward: bool) -> Option<String> {
                 else{if(p4>=0&&p4<actPos&&(next===null||p4>nextPos)){next=seq2[q4];nextPos=p4;}}\
             }\
         }\
+        if(next){var _t21Mr=null;try{_t21Mr=_t21Mb(next);}catch(_eM8){_t21Mr=null;}if(_t21Mr){var _t21Rp=null;try{_t21Rp=_t21Rep(_t21Mr);}catch(_eR8){_t21Rp=null;}if(_t21Rp)next=_t21Rp;}}\
         if(next&&next.focus)next.focus();\
         return JSON.stringify({from:(act===document.body||!act)?'body':'el',moved:next?1:0});\
     })()"
