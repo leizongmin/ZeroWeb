@@ -141,7 +141,9 @@ wobble 定谳收口）。
 （label 页双键恒在）；NEWIN 双轮同键（declarative 4F 恒在）；disabled 页两轮零出现；
 s1↔s2 漂移恰 1 页＝`property-reflection.html`（s1 `.labels` 1F ↔ s2 整页 Timeout，
 267=267 键数守恒＝同页时敏 wobble 互换形——k225 记录 proprefl 同 bin 翻侧同族先例，
-非刀域）。**双轮终判：GONE(knife)=2、NEWIN(knife)=0 严格、T 10 锚稳（s2 +1＝
+非刀域；`.labels` 为 k226 锚内既有红键〔s1 亦红在锚〕，s2 整页 Timeout 将该子测键替换
+为 Timeout 键＝GONE s2 含它属吞并非修复——后续轮判读该页漂移按 wobble 页处理勿归刀）。
+**双轮终判：GONE(knife)=2、NEWIN(knife)=0 严格、T 10 锚稳（s2 +1＝
 wobble 页）**；P 浮动 s1 +823/s2 +550（gethtml 截断带＋label 增益＋declarative 环境
 形，不入判读）。
 
