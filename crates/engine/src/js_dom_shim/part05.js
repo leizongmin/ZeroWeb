@@ -20395,7 +20395,33 @@
           // bucket 会话内滞留（语义死键），与上方 sel 键保留设计同族，有界驻留申报
           // 见 PR #115 交付卡（F-2，PR #115 缺陷首轮）。
           var _ex47 = _expando['@' + _rv.__zwHandle];
-          if (!_ex47 || !_ex47._zwAppl45) delete _expando['@' + _rv.__zwHandle];
+          // 刀k220（wptfyi-dom form-associated 簇 own 槽断链归因）：页面 expando
+          // 键存在时整桶保留，仅纯内部键桶照删——旧条件把页面 own 槽（CE 页
+          // `control.internals_` 等）随消零一并湮灭，remove/append 序列后读
+          // `control.i` 断（ElementInternals-validation willValidate 键等 5F 直证；
+          // 探针 zz-k220-p4/p5：removeChild 后 own 读全断、re-append 复活）。泄漏
+          // 口径不变性：R52 主凶＝proxy 强引用（已 R4005 WeakRef 化）；bucket 级
+          // 强保留仅在页面弃持后滞留小对象（有界申报同 F-2）。内部键判别＝'::'
+          // 命名空间（::returnValue/::pvPrevFocusedR5400 等）与 _zw 前缀
+          //（_zwAppl45 豁免标）；页面键（internals_/marker_/组件状态）均不命中。
+          // 刀k220 r2（电池 s1/s2 判读收窄）：首版「任意页面键」保留把
+          // shadow-dom reference-target·tentative 属性反射三页（重度 expando
+          // 写入、内建 tag）桶级滞留 → 页预算墙钟吞吐跌 −553P（截断落点确定性
+          // 前移 ~200 子测，F 集中性、双轮恒等）＝净 ΔP −125 不可入账。收窄＝
+          // dash-tag（custom element）门：CE 页 own 槽宿主恒 dash-tag
+          //（my-control/will-be-defined 等），内建 tag 页恢复 R52 照删语义。
+          var _k220PageKey = false;
+          var _k220Tag = '';
+          try { _k220Tag = String(_rv.tagName || ''); } catch (_eK220Tg) { _k220Tag = ''; }
+          if (_ex47 && _k220Tag.indexOf('-') >= 0) {
+            for (var _k220EK in _ex47) {
+              if (String(_k220EK).indexOf('::') < 0 && String(_k220EK).indexOf('_zw') !== 0) {
+                _k220PageKey = true;
+                break;
+              }
+            }
+          }
+          if (_ex47 && !_ex47._zwAppl45 && !_k220PageKey) delete _expando['@' + _rv.__zwHandle];
         }
       }
       // 刀127：命中条目**不出数组**（旧密集 filter 重建/稀疏定点 splice 已删——见上方

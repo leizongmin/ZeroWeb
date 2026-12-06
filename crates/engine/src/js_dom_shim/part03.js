@@ -16393,6 +16393,7 @@
   var _ceFormOwnerSeen = new WeakMap(); // 元素 → 上次派发 owner（undefined=未派发过）
   var _ceFormStateVals = new WeakMap(); // 宿主元素 → { value, filename }（setFormValue 状态）
   var _ceValidityStore = new WeakMap(); // 宿主元素 → { flags, message }（setValidity 状态，期3 最小面）
+  var _ceValidityStateCache = new WeakMap(); // 刀k220：宿主元素 → 缓存 ValidityState 对象（getter 恒等返回）
   // FACE 登记表（升级尾入册）：移除/form id 变化的全局 owner 重扫面——元素脱离
   // 文档后 querySelectorAll('[form]') 不再可达（callback 页「container.innerHTML=''
   // → attr 关联 FACE history +null」触发于 form 后续移除），spec 以全元素表承载
@@ -16686,12 +16687,21 @@
     });
     // setValidity（期3 最小面：flags dict 存储＋message＋anchor 子树校验；约束
     // 联动/reportValidity UI 面 k117e 续——FIXME: anchor 提示 UI 不实现）。
+    // 刀k220 修订（ElementInternals-validation 9F 归因）：①customError 由
+    // flags.customError 直接决定（旧实现挂 message!==''——customError 与
+    // message 脱钩，validity.customError 判据页钉面）；②flags 全空强制
+    // message=''（spec：无 flag 置位时 validation message 置空串——clear
+    // 断言 validationMessage==='' 钉面）；③anchor 非 host 后代抛
+    // NotFoundError（旧 TypeError）；④anchor 走查支持 shadow-including
+    // ancestor（parentNode 到 shadow root 接 .host 续走）。
+    // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-elementinternals-setvalidity
     Object.defineProperty(obj117, 'setValidity', {
       value: function (flags, message, anchor) {
         var host = _faceOrThrow('setValidity');
         var f = {};
         var keys = ['valueMissing', 'typeMismatch', 'patternMismatch', 'tooLong',
-          'tooShort', 'rangeUnderflow', 'rangeOverflow', 'stepMismatch', 'badInput'];
+          'tooShort', 'rangeUnderflow', 'rangeOverflow', 'stepMismatch', 'badInput',
+          'customError'];
         var any = false;
         if (flags && typeof flags === 'object') {
           for (var ki = 0; ki < keys.length; ki++) {
@@ -16706,14 +16716,18 @@
           throw new TypeError(
             "Failed to execute 'setValidity' on 'ElementInternals': A validation message is required when a validity state is marked as true.");
         }
+        if (!any) m = '';
         if (anchor != null) {
           var found = false, cur = anchor, hops = 0;
           while (cur && hops++ < 64) {
             if (cur === host) { found = true; break; }
             try { cur = cur.parentNode; } catch (_eAnc117d) { break; }
+            try {
+              if (cur && cur.nodeType === 11) cur = cur.host;
+            } catch (_eAnc117s) {}
           }
           if (!found) {
-            throw new TypeError(
+            _throwDom('NotFoundError',
               "Failed to execute 'setValidity' on 'ElementInternals': The given anchor is not a descendant of the target element.");
           }
         }
@@ -16721,37 +16735,75 @@
       },
       writable: true, enumerable: true, configurable: true
     });
+    // 刀k220：willValidate 三 barred 门补齐（判据页 'with readonly attribute'/
+    // datalist 祖先/disabled FIELDSET 祖先含 fieldset.disabled 动态翻转钉面；
+    // 旧实现仅 disabled 属性门）。fieldset 首 legend 直子豁免口径与 s215
+    // `_zwDisabledFieldsetAncestor` 同源（host 对象形直接走查——帮手走
+    // _makeProxy(sel,handle) 参数形，host proxy 不适配）。
+    // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-elementinternals-willvalidate
     Object.defineProperty(obj117, 'willValidate', {
       get: function () {
         var host = _faceOrThrow('willValidate');
         var dis = null;
         try { dis = host.getAttribute('disabled'); } catch (_eDis117d) { dis = null; }
-        return dis == null;
+        if (dis != null) return false;
+        var ro = null;
+        try { ro = host.getAttribute('readonly'); } catch (_eRo117d) { ro = null; }
+        if (ro != null) return false;
+        var walk = host, anc = null, g = 0;
+        try { anc = walk.parentNode; } catch (_eWvP) { anc = null; }
+        while (anc && g++ < 64) {
+          var tag = '';
+          try { tag = String(anc.tagName).toUpperCase(); } catch (_eWvT) {}
+          if (tag === 'DATALIST') return false;
+          if (tag === 'FIELDSET') {
+            var fsDis = false;
+            try { fsDis = !!anc.disabled; } catch (_eWvFs) {}
+            if (fsDis) {
+              var leg = null;
+              try {
+                var kids = anc.children;
+                for (var i2 = 0; i2 < kids.length; i2++) {
+                  if (String(kids[i2].tagName).toUpperCase() === 'LEGEND') { leg = kids[i2]; break; }
+                }
+              } catch (_eWvK) {}
+              if (walk !== leg) return false;
+            }
+          }
+          walk = anc;
+          try { anc = anc.parentNode; } catch (_eWvP2) { break; }
+        }
+        return true;
       },
       enumerable: true, configurable: true
     });
+    // 刀k220：validity getter 缓存对象（判据页取一次引用跨 setValidity 读——
+    // 每读新建对象使旧引用恒初值＝validity and setValidity() 键红点；spec
+    // ValidityState 与宿主绑定，标志位随 setValidity 刷新）。customError 随
+    // flags.customError（同 setValidity 修订口径）。
     Object.defineProperty(obj117, 'validity', {
       get: function () {
         var host = _faceOrThrow('validity');
-        var st = _ceValidityStore.get(host);
-        var o = {
-          valueMissing: false, typeMismatch: false, patternMismatch: false,
-          tooLong: false, tooShort: false, rangeUnderflow: false,
-          rangeOverflow: false, stepMismatch: false, badInput: false,
-          customError: false, valid: true
-        };
-        if (st && st.has) {
-          var keys = ['valueMissing', 'typeMismatch', 'patternMismatch', 'tooLong',
-            'tooShort', 'rangeUnderflow', 'rangeOverflow', 'stepMismatch', 'badInput'];
-          var any = false;
-          for (var ki = 0; ki < keys.length; ki++) {
-            o[keys[ki]] = !!(st.flags && st.flags[keys[ki]]);
-            if (o[keys[ki]]) any = true;
-          }
-          o.customError = st.message !== '';
-          any = any || o.customError;
-          o.valid = !any;
+        var o = _ceValidityStateCache.get(host);
+        if (!o) {
+          o = {
+            valueMissing: false, typeMismatch: false, patternMismatch: false,
+            tooLong: false, tooShort: false, rangeUnderflow: false,
+            rangeOverflow: false, stepMismatch: false, badInput: false,
+            customError: false, valid: true
+          };
+          _ceValidityStateCache.set(host, o);
         }
+        var st = _ceValidityStore.get(host);
+        var keys = ['valueMissing', 'typeMismatch', 'patternMismatch', 'tooLong',
+          'tooShort', 'rangeUnderflow', 'rangeOverflow', 'stepMismatch', 'badInput',
+          'customError'];
+        var any = false;
+        for (var ki = 0; ki < keys.length; ki++) {
+          o[keys[ki]] = !!(st && st.has && st.flags && st.flags[keys[ki]]);
+          if (o[keys[ki]]) any = true;
+        }
+        o.valid = !any;
         return o;
       },
       enumerable: true, configurable: true
@@ -16771,10 +16823,11 @@
         var st = _ceValidityStore.get(host);
         var valid = !(st && st.has && ((st.any) || st.message !== ''));
         if (!valid) {
-          // spec：checkValidity 失败派发 invalid 事件（cancelable=false）。
+          // spec：checkValidity 失败派发 invalid 事件（cancelable=true——
+          // 刀k220 判据页 assert_true(e.cancelable) 钉面订正旧注释）。
           try {
             var ev = (typeof _makeEvent === 'function')
-              ? _makeEvent('invalid', { bubbles: false, cancelable: false }) : null;
+              ? _makeEvent('invalid', { bubbles: false, cancelable: true }) : null;
             if (ev && typeof host.dispatchEvent === 'function') host.dispatchEvent(ev);
           } catch (_eInv117d) {}
         }
@@ -16791,7 +16844,7 @@
         if (!valid) {
           try {
             var ev2 = (typeof _makeEvent === 'function')
-              ? _makeEvent('invalid', { bubbles: false, cancelable: false }) : null;
+              ? _makeEvent('invalid', { bubbles: false, cancelable: true }) : null;
             if (ev2 && typeof host.dispatchEvent === 'function') host.dispatchEvent(ev2);
           } catch (_eInv2d) {}
         }
