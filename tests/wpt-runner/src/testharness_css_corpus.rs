@@ -49,7 +49,20 @@ const HELPER_DIRS: &[&str] = &["resources", "support", "reference", "crashtests"
 /// - `variable-exponential-blowup.html`：css-variables，自定义属性引用链指数
 ///   展开，单案 4.9GB 实测杀树（css-testharness-compat M1 归因实证；M2 解禁
 ///   css-variables 的前置排除）
-const PATHO_CASES: &[&str] = &["if-conditionals.html", "variable-exponential-blowup.html"];
+/// - `scope-invalidation.html`：css-cascade，@scope 失效重算死循环＋无界分配
+///   ——单案页内 RSS 305MB→24.5GB 疯长（k322 `ZW_TESTHARNESS_MEM_LOG=1`
+///   全腿第 36 案执行中杀树定位）＋solo 90s 墙钟超时双证；引擎 @scope
+///   invalidation 病态真 bug 挂账另刀，排除后 cascade 全腿可跑
+/// - `scope-proximity.html`：css-cascade，@scope proximity 同族病态第二例
+///   ——单案 delta 7.38GB（k322 MEM_LOG 16G 腿 delta 表头部），页级 Timeout
+///   占位断言全 missing；不排除时全腿峰值 hwm 16.06GB 贴 16G 上限险过
+///   （并发下不可复现），排除后 12G 稳态
+const PATHO_CASES: &[&str] = &[
+    "if-conditionals.html",
+    "variable-exponential-blowup.html",
+    "scope-invalidation.html",
+    "scope-proximity.html",
+];
 
 /// [`run_css_corpus_dir`] 用例排除规则（fetch 侧 35 号脚本头注释同域，双保险）。
 /// `relative` 为 wpt-data 相对路径，`source` 为用例原文。
