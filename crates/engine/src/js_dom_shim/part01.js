@@ -3331,6 +3331,292 @@
       delete _zwPopoverInvokerSourceR4400[tKey];
     }
   }
+  // 刀k210（wptfyi-html）：menu redesign menuitem 激活行为机（tentative 语料
+  // html/semantics/menu/ uncheck-menuitem-dismiss-popover / checkable /
+  // menubar-invoke-menulist 钉面）。行为面：
+  // ① invoker 形（显式 commandfor 内容属性或邻接元素兄弟 menulist 隐式锚）按 command
+  //   关键字执行：toggle-menu（隐式缺省——已开 no-op 保持、关→show）、show-menu/
+  //   hide-menu、show/hide/toggle-popover；popover 族命中非 menulist 目标后关闭最近
+  //   祖先 menulist（菜单消散——menuitem-activate「mainmenu popover closes」钉面）。
+  //   未知关键字/custom（'--' 前缀）→ 全 no-op（menubar-invoke「toggle-popover-dne」
+  //   钉面；FIXME(k211+): custom 态 CommandEvent 派发未接）。
+  // ② 非 invoker：checkable 翻转（fieldset[checkable] 单/多选）＋祖先 menulist 消散。
+  // checkedness 模型（checkable.html 全谱钉面）：资格门 = 存在带 checkable 内容属性
+  //   的 FIELDSET 祖先、其上有 MENULIST 祖先、且自身非 invoker（邻接 menulist）——
+  //   文档连接性不入门（createElement 树 disconnected 排他案钉面）；值 'single'
+  //   单选排他，其余（''/'multiple'/未知值）多选；无资格读写恒 false（状态保持）。
+  //   脏模型沿 INPUT dirty checkedness（R3902b 同构）：IDL 写置脏，净态随
+  //   defaultchecked 内容属性（clean checkedness = defaultChecked）；fieldset
+  //   checkable 属性变更步（part04 set/removeAttr 钩子）：移除→全部清、改 single→
+  //   树序首个 checked 保留余清、其余值互转保持。
+  // https://open-ui.org/components/menu.explainer
+  var _zwK210MenuCheckedState = {};
+  // 资格门：返 { fs: fieldset proxy, mode: 'single'|'multiple' } 或 null。
+  function _zwK210MenuGateWalk(sel, handle) {
+    try {
+      var _k210Self = _makeProxy(sel, handle);
+      if (!_k210Self) return null;
+      // invoker 排除：邻接下一元素兄弟是 menulist（menubar-invoke「nested menu item
+      // that invokes a menu is not checkable」钉面）
+      var _k210Nx = null;
+      try { _k210Nx = _k210Self.nextElementSibling; } catch (_eK210gx) { _k210Nx = null; }
+      if (_k210Nx && _k210Nx.nodeType === 1
+          && String(_k210Nx.tagName || '').toUpperCase() === 'MENULIST') return null;
+      // 最近带 checkable 内容属性的 FIELDSET 祖先（walk 越过 MENULIST 即止——fieldset
+      // 须在 menulist 之内）；menulist 直子无 fieldset → null（「direct child of
+      // menulist is not checked」钉面）。
+      var _k210Fs = null, _k210Cur = null, _k210Hops = 0;
+      try { _k210Cur = _k210Self.parentNode; } catch (_eK210gp) { _k210Cur = null; }
+      while (_k210Cur && _k210Cur.nodeType === 1 && _k210Hops++ < 64) {
+        var _k210Tg = String(_k210Cur.tagName || '').toUpperCase();
+        if (_k210Tg === 'MENULIST') break;
+        if (_k210Tg === 'FIELDSET') {
+          var _k210Has = false;
+          try { _k210Has = _k210Cur.hasAttribute('checkable'); } catch (_eK210gh) { _k210Has = false; }
+          if (_k210Has) { _k210Fs = _k210Cur; break; }
+        }
+        try { _k210Cur = _k210Cur.parentNode; } catch (_eK210gn) { _k210Cur = null; }
+      }
+      if (!_k210Fs) return null;
+      // fieldset 上方须有 MENULIST（「menuitem in menubar is not checkable」钉面）
+      var _k210Up = null, _k210HasMl = false;
+      try { _k210Up = _k210Fs.parentNode; } catch (_eK210gu) { _k210Up = null; }
+      while (_k210Up && _k210Up.nodeType === 1 && _k210Hops++ < 128) {
+        if (String(_k210Up.tagName || '').toUpperCase() === 'MENULIST') { _k210HasMl = true; break; }
+        try { _k210Up = _k210Up.parentNode; } catch (_eK210gv) { _k210Up = null; }
+      }
+      if (!_k210HasMl) return null;
+      var _k210Raw = '';
+      try { _k210Raw = String(_k210Fs.getAttribute('checkable') || ''); } catch (_eK210ga) { _k210Raw = ''; }
+      return { fs: _k210Fs, mode: _k210Raw.toLowerCase() === 'single' ? 'single' : 'multiple' };
+    } catch (_eK210gw) { return null; }
+  }
+  function _zwK210MenuCheckable(sel, handle) {
+    var _k210g = _zwK210MenuGateWalk(sel, handle);
+    return _k210g ? _k210g.mode : null;
+  }
+  function _zwK210MenuCheckedRead(sel, handle) {
+    if (!_zwK210MenuCheckable(sel, handle)) return false;
+    var _k210K = _elKey(sel, handle);
+    var _k210St = _k210K != null ? _zwK210MenuCheckedState[_k210K] : null;
+    if (_k210St && _k210St.d) return _k210St.v === true; // 脏值优先（R3902b 同构）
+    // 净态随 defaultchecked 内容属性（clean checkedness = defaultChecked）
+    var _k210Dc = '0';
+    try {
+      _k210Dc = handle ? (typeof __zw_has_attr_handle === 'function' ? __zw_has_attr_handle(handle, 'defaultchecked') : '0')
+        : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, 'defaultchecked')
+          : (typeof __zw_has_attr === 'function' ? __zw_has_attr(sel, 'defaultchecked') : '0'));
+    } catch (_eK210dr) { _k210Dc = '0'; }
+    return _k210Dc === '1';
+  }
+  // 树序遍历容器后代 menuitem（fn 返 true 短路；代理 childNodes walk——detached
+  // createElement 树同面）
+  function _zwK210MenuWalkItems(el, fn, depth) {
+    if (!el || depth > 32) return;
+    var _k210Kids = null;
+    try { _k210Kids = el.childNodes; } catch (_eK210wk) { return; }
+    if (!_k210Kids || typeof _k210Kids.length !== 'number') return;
+    for (var _k210i = 0; _k210i < _k210Kids.length; _k210i++) {
+      var _k210c = null;
+      try { _k210c = _k210Kids[_k210i]; } catch (_eK210wc) { continue; }
+      if (!_k210c || _k210c.nodeType !== 1) continue;
+      var _k210Tg = '';
+      try { _k210Tg = String(_k210c.tagName || '').toUpperCase(); } catch (_eK210wt) { continue; }
+      if (_k210Tg === 'MENUITEM') { try { if (fn(_k210c) === true) return; } catch (_eK210wf) {} }
+      _zwK210MenuWalkItems(_k210c, fn, depth + 1);
+    }
+  }
+  function _zwK210MenuSetChecked(sel, handle, v) {
+    var _k210Mode = _zwK210MenuCheckable(sel, handle);
+    if (!_k210Mode) return; // 无资格拒写（状态保持——getter 恒 false）
+    var _k210K = _elKey(sel, handle);
+    if (_k210K != null) _zwK210MenuCheckedState[_k210K] = { d: true, v: v === true };
+    if (v === true && _k210Mode === 'single') {
+      // 单选排他：同 fieldset 其余 menuitem 全清置脏（s125 radio sweep 同精神）
+      var _k210g = _zwK210MenuGateWalk(sel, handle);
+      if (_k210g && _k210g.fs) {
+        _zwK210MenuWalkItems(_k210g.fs, function (c) {
+          var _k210Ck = _elKey(c.__zwSelector, c.__zwHandle);
+          if (_k210Ck != null && _k210Ck !== _k210K) _zwK210MenuCheckedState[_k210Ck] = { d: true, v: false };
+          return false;
+        }, 0);
+      }
+    }
+  }
+  // fieldset checkable 内容属性变更步（part04 set/removeAttr 钩子入口）
+  function _zwK210FieldsetCheckableChange(sel, handle, newRaw) {
+    var _k210Fs = _makeProxy(sel, handle);
+    if (!_k210Fs) return;
+    if (newRaw == null) {
+      // 移除 → 全部清置脏（「becomes uncheckable, so do its menuitems」钉面）
+      _zwK210MenuWalkItems(_k210Fs, function (c) {
+        var _k210Ck = _elKey(c.__zwSelector, c.__zwHandle);
+        if (_k210Ck != null) _zwK210MenuCheckedState[_k210Ck] = { d: true, v: false };
+        return false;
+      }, 0);
+      return;
+    }
+    if (String(newRaw).toLowerCase() !== 'single') return; // 非 single 互转 checkedness 保持
+    // → single：树序首个 checked 保留、其余清置脏（「multiple => single」簇钉面）
+    var _k210Kept = false;
+    _zwK210MenuWalkItems(_k210Fs, function (c) {
+      var _k210Ck = _elKey(c.__zwSelector, c.__zwHandle);
+      var _k210Eff = _zwK210MenuCheckedRead(c.__zwSelector, c.__zwHandle);
+      if (_k210Eff) {
+        if (_k210Kept) { if (_k210Ck != null) _zwK210MenuCheckedState[_k210Ck] = { d: true, v: false }; }
+        else _k210Kept = true;
+      }
+      return false;
+    }, 0);
+  }
+  // 菜单消散：最近祖先 MENULIST 若开 → hidePopover（menuitem-activate test 2 /
+  // uncheck 两页 dismiss 断言面；无开祖先 → no-op）
+  function _zwK210DismissAncestorMenu(proxy) {
+    try {
+      if (!proxy) return;
+      var _k210Cur = null, _k210Hops = 0;
+      try { _k210Cur = proxy.parentNode; } catch (_eK210dp) { _k210Cur = null; }
+      while (_k210Cur && _k210Cur.nodeType === 1 && _k210Hops++ < 64) {
+        if (String(_k210Cur.tagName || '').toUpperCase() === 'MENULIST') {
+          var _k210Open = false;
+          try { _k210Open = !!_k210Cur.matches(':popover-open'); } catch (_eK210do) { _k210Open = false; }
+          if (_k210Open) { try { _k210Cur.hidePopover(); } catch (_eK210dh) {} }
+          return;
+        }
+        try { _k210Cur = _k210Cur.parentNode; } catch (_eK210dn) { _k210Cur = null; }
+      }
+    } catch (_eK210dw) {}
+  }
+  // menuitem 激活行为机（part04 click() 内联段 + part03 act:menuitem UA/dispatch
+  // 通道三面接线；.click() synthetic 由 part04 承接、UA/泛型 dispatch 由 part03
+  // 承接，act:details 同款互斥门）。
+  function _zwMenuitemActivate(sel, handle) {
+    if (_realTag(sel, handle) !== 'MENUITEM') return;
+    // handle 权威反解（_zwInvokerCommandActivate 同款——UA 通道 sel=null 先反解）
+    if (!sel && handle && typeof __zw_selector_for_handle === 'function') {
+      var _k210Sel = '';
+      try { _k210Sel = String(__zw_selector_for_handle(handle) || ''); } catch (_eK210rs) { _k210Sel = ''; }
+      if (_k210Sel) sel = _k210Sel;
+    }
+    // disabled 拒（menu redesign：disabled menuitem 无激活；k209 _isInvokerEl 同门）
+    var _k210Dis = '0';
+    try {
+      _k210Dis = sel
+        ? (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, 'disabled')
+          : (typeof __zw_has_attr === 'function' ? __zw_has_attr(sel, 'disabled') : '0'))
+        : (typeof __zw_has_attr_handle === 'function' ? __zw_has_attr_handle(handle, 'disabled') : '0');
+    } catch (_eK210di) { _k210Dis = '0'; }
+    if (_k210Dis === '1') return;
+    var _k210Self = _makeProxy(sel, handle);
+    if (!_k210Self) return;
+    var _k210Key = _elKey(sel, handle);
+    // invoker 形解析：显式 commandfor 优先（getElementById + 刀107 store 兜底），
+    // 隐式邻接元素兄弟 menulist 兜底（menu redesign submenu 形）
+    var _k210HasCf = false;
+    try {
+      _k210HasCf = sel
+        ? (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, 'commandfor') === '1'
+          : (typeof __zw_has_attr === 'function' ? __zw_has_attr(sel, 'commandfor') === '1' : false))
+        : (typeof __zw_has_attr_handle === 'function' && __zw_has_attr_handle(handle, 'commandfor') === '1');
+    } catch (_eK210hc) { _k210HasCf = false; }
+    var _k210Target = null, _k210TTag = '';
+    if (_k210HasCf) {
+      var _k210Id = '';
+      try {
+        _k210Id = sel
+          ? (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'commandfor')
+            : (typeof __zw_has_attr === 'function' ? __zw_get_attr(sel, 'commandfor') : ''))
+          : (typeof __zw_get_attr_handle === 'function' ? __zw_get_attr_handle(handle, 'commandfor') : '');
+      } catch (_eK210gi) { _k210Id = ''; }
+      if (_k210Id && typeof document !== 'undefined' && document.getElementById) {
+        try { _k210Target = document.getElementById(String(_k210Id).trim()); } catch (_eK210gg) { _k210Target = null; }
+      }
+      if (!_k210Target && _k210Key != null && _zwInvokerTargetEl[_k210Key]
+          && _zwInvokerTargetEl[_k210Key].commandForElement) {
+        _k210Target = _zwInvokerTargetEl[_k210Key].commandForElement; // 刀107 IDL store 兜底
+      }
+    } else {
+      var _k210Nx = null;
+      try { _k210Nx = _k210Self.nextElementSibling; } catch (_eK210nx) { _k210Nx = null; }
+      if (_k210Nx && _k210Nx.nodeType === 1
+          && String(_k210Nx.tagName || '').toUpperCase() === 'MENULIST') _k210Target = _k210Nx;
+    }
+    try { _k210TTag = _k210Target ? String(_k210Target.tagName || '').toUpperCase() : ''; } catch (_eK210tt) { _k210Target = null; _k210TTag = ''; }
+    if (!_k210HasCf && !_k210Target) {
+      // 非 invoker：checkable 翻转＋祖先菜单消散（menubar 顶项无开祖先 → no-op）
+      var _k210Mode = _zwK210MenuCheckable(sel, handle);
+      if (_k210Mode) _zwK210MenuSetChecked(sel, handle, !_zwK210MenuCheckedRead(sel, handle));
+      _zwK210DismissAncestorMenu(_k210Self);
+      return;
+    }
+    // 目标开态现取（matches ':popover-open'——k209 menulist 隐式 popover 同门）
+    var _k210TOpen = false;
+    try { _k210TOpen = !!(_k210Target && _k210Target.matches(':popover-open')); } catch (_eK210to) { _k210TOpen = false; }
+    var _k210TKey = null;
+    try { _k210TKey = _k210Target ? _elKey(_k210Target.__zwSelector, _k210Target.__zwHandle) : null; } catch (_eK210tk) { _k210TKey = null; }
+    // command 读取（激活入口快照，行为面状态现取——_zwInvokerCommandActivate 同精神）
+    var _k210HasCmd = false, _k210CmdRaw = '';
+    try {
+      _k210HasCmd = sel
+        ? (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, 'command') === '1'
+          : (typeof __zw_has_attr === 'function' ? __zw_has_attr(sel, 'command') === '1' : false))
+        : (typeof __zw_has_attr_handle === 'function' && __zw_has_attr_handle(handle, 'command') === '1');
+      _k210CmdRaw = sel
+        ? (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'command')
+          : (typeof __zw_has_attr === 'function' ? __zw_get_attr(sel, 'command') : ''))
+        : (typeof __zw_get_attr_handle === 'function' ? __zw_get_attr_handle(handle, 'command') : '');
+    } catch (_eK210hc2) { _k210HasCmd = false; _k210CmdRaw = ''; }
+    var _k210Cmd = String(_k210CmdRaw == null ? '' : _k210CmdRaw).trim().toLowerCase();
+    if (!_k210HasCmd) {
+      // auto 态（missing value default）：menulist 目标 → toggle-menu（已开 no-op）；
+      // 其他 → toggle-popover + 非 menulist 消散
+      if (_k210TTag === 'MENULIST') {
+        if (_k210TOpen) return;
+        try {
+          if (_k210TKey != null) _zwPopoverInvokerSourceR4400[_k210TKey] = _k210Self;
+          _k210Target.showPopover();
+        } catch (_eK210am) {}
+      } else if (_k210Target) {
+        try {
+          if (_k210TKey != null) _zwPopoverInvokerSourceR4400[_k210TKey] = _k210Self;
+          _k210Target.togglePopover();
+        } catch (_eK210ao) {}
+        _zwK210DismissAncestorMenu(_k210Self);
+      }
+      return;
+    }
+    if (_k210Cmd.slice(0, 2) === '--') return; // custom 态 k210 no-op（FIXME(k211+): CommandEvent）
+    if (_k210Cmd === 'toggle-menu' || _k210Cmd === 'show-menu' || _k210Cmd === 'hide-menu') {
+      if (!_k210Target) return;
+      try {
+        if (_k210Cmd === 'hide-menu') {
+          if (_k210TOpen) { if (_k210TKey != null) _zwPopoverInvokerSourceR4400[_k210TKey] = _k210Self; _k210Target.hidePopover(); }
+        } else { // show-menu / toggle-menu：关 → show（已开 no-op——menuitem-activate
+          // 「submenu popover does not get closed」钉面）
+          if (!_k210TOpen) { if (_k210TKey != null) _zwPopoverInvokerSourceR4400[_k210TKey] = _k210Self; _k210Target.showPopover(); }
+        }
+      } catch (_eK210mm) {}
+      return;
+    }
+    if (_k210Cmd === 'show-popover' || _k210Cmd === 'hide-popover' || _k210Cmd === 'toggle-popover') {
+      if (!_k210Target) return; // commandfor 无效 → 全 no-op（menubar-invoke #5 钉面）
+      try {
+        if (_k210Cmd === 'show-popover') {
+          if (!_k210TOpen) { if (_k210TKey != null) _zwPopoverInvokerSourceR4400[_k210TKey] = _k210Self; _k210Target.showPopover(); }
+        } else if (_k210Cmd === 'hide-popover') {
+          if (_k210TOpen) { if (_k210TKey != null) _zwPopoverInvokerSourceR4400[_k210TKey] = _k210Self; _k210Target.hidePopover(); }
+        } else {
+          if (_k210TKey != null) _zwPopoverInvokerSourceR4400[_k210TKey] = _k210Self;
+          _k210Target.togglePopover();
+        }
+      } catch (_eK210mp) {}
+      // 非 menulist 目标（popover 族落普通元素）→ 菜单消散（menuitem-activate
+      // test 2「mainmenu popover closes」钉面）
+      if (_k210TTag !== 'MENULIST') _zwK210DismissAncestorMenu(_k210Self);
+      return;
+    }
+    // 未知关键字 → 全 no-op（menubar-invoke「toggle-popover-dne」钉面）
+  }
   // R3074：Element.checkVisibility(options)——元素是否「being rendered」+ 可选 opacity/visibility 检查。
   // https://drafts.csswg.org/cssom-view-1/#dom-element-checkvisibility
   // 算法：① display:none 在元素或任一祖先 → not rendered → false（默认，无需 option）；② options.opacityProperty

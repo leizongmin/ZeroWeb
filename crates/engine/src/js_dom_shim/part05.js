@@ -567,12 +567,36 @@
             } else if (!handle && typeof __zw_remove_attr === 'function') {
               __zw_remove_attr(sel, 'checked'); moAttr = 'checked';
             }
+          } else if (_zwTagFast(sel, handle) === 'MENUITEM') {
+            // 刀k210（wptfyi-html）：menuitem.defaultChecked IDL——boolean 反射
+            // `defaultchecked` 内容属性（menuitem 无 checked 内容属性，default 态
+            // 独立 attr；R5009 片 d 同构 handle falsy 真移除）。
+            // https://open-ui.org/components/menu.explainer
+            if (value) {
+              if (handle) __zw_set_attr_handle(handle, 'defaultchecked', '');
+              else { __zw_set_attr(sel, 'defaultchecked', ''); moAttr = 'defaultchecked'; }
+            } else if (handle && typeof __zw_remove_attr_handle === 'function') {
+              __zw_remove_attr_handle(handle, 'defaultchecked');
+              if (typeof _zwAttrInstanceRemoveKey === 'function') _zwAttrInstanceRemoveKey(key, 'defaultchecked');
+              moAttr = 'defaultchecked';
+            } else if (!handle && typeof __zw_remove_attr === 'function') {
+              __zw_remove_attr(sel, 'defaultchecked'); moAttr = 'defaultchecked';
+            }
           }
         } else if (p === 'hidden' || p === 'checked' || p === 'disabled' || p === 'selected') {
           // boolean reflected property：truthy → 设存在（空值，has_attr=true）；falsy → 真移除
           // （has_attr=false）。修正旧 fallthrough 写空串致 falsy 仍 present 的 bug。
           // R2998：`.checked=`(INPUT)/`.selected=`(OPTION) 写属性前捕获 defaultChecked/defaultSelected 真默认态
           // （spec .checked=/.selected= 不改 default*；shim 写属性供 render 故污染，缓存保护 default* getter）。
+          if (p === 'checked' && _zwTagFast(sel, handle) === 'MENUITEM') {
+            // 刀k210（wptfyi-html）：menuitem checkedness IDL setter——资格门写生效、
+            // 无资格拒写状态保持；单选排他在 _zwK210MenuSetChecked 内。无内容属性写
+            // （menuitem 无 checked 内容属性——checkable.html detached/menubar/
+            // menulist 直子三簇「cannot be checked」钉面），早退不走属性反射。
+            // https://open-ui.org/components/menu.explainer
+            _zwK210MenuSetChecked(sel, handle, !!value);
+            return;
+          }
           if (p === 'checked' && _zwTagFast(sel, handle) === 'INPUT') {
             _captureBoolDefault(key, 'checked', sel, handle);
             // R3902b：IDL set 置 dirty checkedness（HTML §4.10.5.4）——getter 读脏值优先

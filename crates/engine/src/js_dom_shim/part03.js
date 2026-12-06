@@ -24578,6 +24578,11 @@
     // （UA 通道门内自检 select 归属/disabled，closed 形态 option 无布局盒
     // （s428 抑制谓词）天然不入本判定）。
     if (tag === 'OPTION') return true;
+    // 刀k210（wptfyi-html）：menuitem 自有激活行为（menu redesign 激活机）——nearest
+    // 止步 + act:menuitem 分类（UA/泛型 dispatch 通道臂承接；disabled 拒在
+    // _zwMenuitemActivate 内，与 BUTTON disabled 同不入门）。
+    // https://open-ui.org/components/menu.explainer
+    if (tag === 'MENUITEM') return true;
     if (tag === 'INPUT' || tag === 'BUTTON') {
       var ty = '';
       try { ty = handle ? __zw_get_attr_handle(handle, 'type') : (sel ? __zw_get_attr(sel, 'type') : null); } catch (_e2) { ty = ''; }
@@ -25923,6 +25928,13 @@
           // 标）保持不进——part04 内联段 R5248 nearest 分支承接，防双翻互斥
           // 不变；anchor act:a 分支无门同款先例（R5239）。
           try { _zwDetailsActivateR4400(_r112Act.sel, _r112Act.handle); } catch (_e4400d) {}
+        } else if (_r112Act.type === 'act:menuitem'
+            && (event._zwUaDispatch === true || event._zwSyntheticClick !== true)) {
+          // 刀k210（wptfyi-html）：UA 通道/页面 dispatchEvent 落 menuitem——激活行为机
+          // （menu redesign：invoker 命令/checkable 翻转/菜单消散）。.click() synthetic
+          // 由 part04 内联段承接防双激活（act:details 门同形）。
+          // https://open-ui.org/components/menu.explainer
+          try { _zwMenuitemActivate(_r112Act.sel, _r112Act.handle); } catch (_eK210u) {}
         } else if (_r112Act.type === 'act:button' && event._zwUaDispatch === true) {
           // R4400：UA 通道坐标点击落 commandfor 按钮——invoker 命令激活（spec
           // invoker command activation behavior；dialog-toggle-source light
@@ -26032,6 +26044,12 @@
           } catch (_e181pt) {}
         } else if (_r4400Act && _r4400Act.type === 'act:details') {
           try { _zwDetailsActivateR4400(_r4400Act.sel, _r4400Act.handle); } catch (_e4400d) {}
+        } else if (_r4400Act && _r4400Act.type === 'act:menuitem') {
+          // 刀k210（wptfyi-html）：泛型 Event UA click 落 menuitem——激活行为机
+          // （MouseEvent/Pointer 通道已由上方 R112 act:menuitem 臂承接，本段只补
+          // 泛型面——act:details finally 补面同形）。
+          // https://open-ui.org/components/menu.explainer
+          try { _zwMenuitemActivate(_r4400Act.sel, _r4400Act.handle); } catch (_eK210f) {}
         }
       }
       // R4008（html-semantics M2 切片 19）：宿主 generic click 落 label 本体时 shim
@@ -43877,6 +43895,12 @@ return e;
           // `.checked=` IDL set 后 getter 读脏值，内容属性增删不再改写 checkedness；
           // cloning-steps「setAttribute doesn't affect the cloned input's checkedness」
           // 断言面）。hidden/disabled 及非 INPUT 不受影响。
+          // 刀k210：menuitem checkedness 全模型（资格门 + 脏值 + defaultchecked 净态，
+          // part01 _zwK210MenuCheckedRead）——menuitem 无 checked 内容属性，属性存在性
+          // 反射面整体让位（checkable.html「cannot be checked when detached」等 13 案钉面）。
+          if (prop === 'checked' && _zwTagFast(sel, handle) === 'MENUITEM') {
+            return _zwK210MenuCheckedRead(sel, handle) === true;
+          }
           if (prop === 'checked' && _zwTagFast(sel, handle) === 'INPUT'
               && _checkedDirtyState[key] !== undefined) {
             return _checkedDirtyState[key] === true;
@@ -44608,6 +44632,22 @@ return e;
           }
           if (!handle && sel && typeof __zw_has_attr === 'function') {
             try { return __zw_has_attr(sel, 'checked') === '1'; } catch (_e) {}
+          }
+          return false;
+        }
+        // 刀k210（wptfyi-html）：`menuitem.defaultChecked`——反射 `defaultchecked`
+        // 内容属性存在性（无脏缓存：default 态即 attr latest-wins）。trap 臂先于
+        // member table flag 16 共享描述符（INPUT 同款结构）。
+        // https://open-ui.org/components/menu.explainer
+        if (prop === 'defaultChecked' && _zwTagFast(sel, handle) === 'MENUITEM') {
+          if (handle && typeof __zw_has_attr_handle === 'function') {
+            try { return __zw_has_attr_handle(handle, 'defaultchecked') === '1'; } catch (_e) {}
+          }
+          if (!handle && sel && typeof __zw_has_attr_lw === 'function') {
+            try { return __zw_has_attr_lw(sel, 'defaultchecked') === '1'; } catch (_e) {}
+          }
+          if (!handle && sel && typeof __zw_has_attr === 'function') {
+            try { return __zw_has_attr(sel, 'defaultchecked') === '1'; } catch (_e) {}
           }
           return false;
         }

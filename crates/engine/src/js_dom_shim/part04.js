@@ -5190,6 +5190,13 @@
               _clearInputDefault(key);
             }
             else if (n === 'checked' || n === 'selected') _clearBoolDefault(key, n); // R2998：setAttribute('checked'/'selected') 重同步 defaultChecked/defaultSelected
+            else if (n === 'checkable' && _zwTagFast(sel, handle) === 'FIELDSET') {
+              // 刀k210（wptfyi-html）：fieldset checkable 内容属性变更步（menu redesign
+              // checkedness 模型）——改 'single' → 树序首个 checked 保留余清；其余值
+              // 互转保持（checkable.html「multiple => single」簇钉面）。
+              // https://open-ui.org/components/menu.explainer
+              try { _zwK210FieldsetCheckableChange(sel, handle, v); } catch (_eK210fs) {}
+            }
             // R5009 片 e（M4 片 e）：setAttribute 到 ARIA element 反射 attr → 清显式
             // 关联（内容属性直接设值覆盖 IDL 引用——WPT aria-errormessage
             // 'setAttribute(...) 后 getter 回落内容属性解析' 面；空串设值同）。
@@ -5642,6 +5649,12 @@
               _clearInputDefault(key);
             }
             else if (n === 'checked' || n === 'selected') _clearBoolDefault(key, n); // R2998：removeAttribute('checked'/'selected') 重同步 defaultChecked/defaultSelected
+            else if (n === 'checkable' && _zwTagFast(sel, handle) === 'FIELDSET') {
+              // 刀k210（wptfyi-html）：fieldset checkable 移除步——全部 menuitem 清置脏
+              //（「becomes uncheckable, so do its menuitems」簇钉面）。
+              // https://open-ui.org/components/menu.explainer
+              try { _zwK210FieldsetCheckableChange(sel, handle, null); } catch (_eK210fr) {}
+            }
             // R5009 片 e（M4 片 e）：ARIA Element 反射——removeAttribute(attr) 解除
             // 显式关联（WPT disconnected 'el.removeAttribute(contentAttr)' 后 getter
             // null；setAttribute 不清——errormessage 'setAttribute 后仍显式' 面）。
@@ -7276,7 +7289,27 @@
                   return (_k187ty === 'checkbox' || _k187ty === 'radio') && proxy.checked === true;
                 }
                 if (_k187tg === 'OPTION') return proxy.selected === true;
+                // 刀k210（wptfyi-html）：menuitem checkedness 运行时臂——经 proxy.checked
+                // 读全模型（资格门＋脏值＋defaultchecked 净态，part01
+                // _zwK210MenuCheckedRead；无资格/未选不匹配）。checkable.html
+                // 「single1 IS :checked」簇钉面。
+                // https://open-ui.org/components/menu.explainer
+                if (_k187tg === 'MENUITEM') return proxy.checked === true;
               } catch (_e187ck) {}
+            }
+            // 刀k210（wptfyi-html）：`:default` 裸伪类 menuitem 臂——defaultchecked 内容
+            // 属性在场即命中（defaultChecked IDL 同反射；脏 checkedness 只改 checked
+            // 不改 defaultChecked——「still matches the default checkedness」钉面）。
+            // 非 menuitem 不拦截，落宿主链按既有语义。
+            // https://open-ui.org/components/menu.explainer
+            if (q === ':default' && _zwTagFast(sel, handle) === 'MENUITEM') {
+              var _k210dcq = '0';
+              try {
+                _k210dcq = handle ? (typeof __zw_has_attr_handle === 'function' ? __zw_has_attr_handle(handle, 'defaultchecked') : '0')
+                  : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, 'defaultchecked')
+                    : (typeof __zw_has_attr === 'function' ? __zw_has_attr(sel, 'defaultchecked') : '0'));
+              } catch (_eK210dq) { _k210dcq = '0'; }
+              return _k210dcq === '1';
             }
             // k187：`:indeterminate` 运行时臂——checkbox flag（`_indeterminate`，
             // R2831 JS-only 双通道 map）＋switch 门（checkbox 且 switch 属性在场
@@ -8191,6 +8224,12 @@
               // R4400（html-semantics M2 切片 24）：commandfor/command invoker 命令——
               // click default action（popovertarget 同位）。无 commandfor 时 no-op（零回归）。
               _zwInvokerCommandActivate(sel, handle);
+              // 刀k210（wptfyi-html）：menuitem 激活行为机（menu redesign）——.click()
+              // proxy 专属面（UA/泛型 dispatch 通道在 part03 act:menuitem 臂，防双激活）。
+              // https://open-ui.org/components/menu.explainer
+              if (_zwTagFast(sel, handle) === 'MENUITEM') {
+                try { _zwMenuitemActivate(sel, handle); } catch (_eK210ma) {}
+              }
               // R154（js-dom M4）：A/AREA[href^="#"] 的 click default action——同文档片段
               // 导航（spec the-a-element activation behavior：fragment 导航 = location.hash
               // 更新 + 异步 hashchange；与 node.click() 本地版 A/AREA 分支同源）。WPT

@@ -53,7 +53,7 @@ HTMLMenuElement:[["compact",1,0,16]],
 // uncheck-menuitem-dismiss 谱系 IDL 写形）。
 // https://open-ui.org/components/menu.explainer
 HTMLMenuBarElement:[],
-HTMLMenuItemElement:[["checked",1,0,16],["disabled",1,0,16]],
+HTMLMenuItemElement:[["checked",1,0,16],["disabled",1,0,16],["defaultChecked",1,0,16]],
 HTMLMenuListElement:[],
 HTMLMetaElement:[["name",1,0,8],["httpEquiv",1,0,8],["content",1,0,8],["media",1,0,8],["scheme",1,0,8]],
 HTMLMeterElement:[["value",1,0,32],["min",1,0,32],["max",1,0,32],["low",1,0,32],["high",1,0,32],["optimum",1,0,32],["labels",2,0,0]],
