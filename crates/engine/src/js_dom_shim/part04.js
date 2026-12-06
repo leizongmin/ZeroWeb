@@ -2129,6 +2129,18 @@
           return (_sr && _sr.mode === 'open') ? _wrapHandle(_sr.handle) : null;
         }
         if (prop === 'attachShadow') {
+          // 刀k230（spec dom#dom-element-attachshadow：attachShadow 是 Element 接口
+          // 成员，非 Element 节点无此成员）：comment/text/PI/fragment/SR handle
+          // receiver 的 get 必须返回 undefined——WPT Element-interface-attachShadow
+          // "Nodes other than Element should not have attachShadow"（旧臂向 comment/
+          // text 实例返回 function，首断言 comment 红即整子测红）。
+          if (handle && ((_commentHandles && _commentHandles[handle])
+              || (_textHandles && _textHandles[handle])
+              || (_piHandles && _piHandles[handle])
+              || (_fragmentHandles && _fragmentHandles[handle])
+              || (_shadowHandles && _shadowHandles[handle]))) {
+            return undefined;
+          }
           return function (init) { return _attachShadow(sel, handle, init); };
         }
         // 刀117b（wptfyi-dom A 簇期1，spec custom-elements.html#dom-attachinternals）：
@@ -9277,6 +9289,15 @@
         }
         if (prop === 'cloneNode') {
           return function(deep) {
+            // 刀k230（spec dom#concept-node-clone：context object 为 shadow root 时
+            // 抛 NotSupportedError）：SR handle 克隆守卫——旧臂落到 fragment 分支
+            // 静默克隆（WPT Node-prototype-cloneNode open/closed 两键 "did not
+            // throw"）。Document.importNode 经 part06 `node.cloneNode(isDeep)` 委派，
+            // Document-prototype-importNode 同名两键传递同臂修复。
+            if (handle && _shadowHandles && _shadowHandles[handle]) {
+              _throwDom('NotSupportedError',
+                "Failed to execute 'cloneNode' on 'ShadowRoot': Shadow roots cannot be cloned.");
+            }
             // R128：文本/注释 handle（createTextNode/createComment 产物经 _wrapHandle 到此
             // trap——WPT Node-cloneNode "createTextNode"/"createComment" 断言 copy.nodeType
             // 3/8 + instanceof Text/Comment；旧走元素克隆返 nodeType 1）。经

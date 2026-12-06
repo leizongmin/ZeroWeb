@@ -2286,6 +2286,21 @@
             "Failed to execute 'attachShadow' on 'Element': Shadow root cannot be created on a host which is not in the HTML namespace.",
             'NotSupportedError');
         }
+        // 刀k230（spec dom#dom-element-attachshadow step 1 valid shadow host name）：
+        // 轻量路径补 safelist 门——standalone 工厂产物（canvas，刀113 plain 对象）无
+        // get trap 直落本臂，旧无 safelist 检查 → canvas attachShadow 成功（WPT
+        // Element-interface-attachShadow "must throw NotSupportedError for
+        // non-safelisted elements" canvas 键）。镜像 part05 `_attachShadow` 同名检查
+        // （safelist + custom element name PCEN bypass 同式；空 ln 回落不抛同形）。
+        var _hostLn194 = '';
+        try { _hostLn194 = String(this.localName || this.nodeName || '').toLowerCase(); } catch (_eLn194) {}
+        if (_hostLn194
+            && !/^(article|aside|blockquote|body|div|footer|h1|h2|h3|h4|h5|h6|header|main|nav|p|section|span)$/.test(_hostLn194)
+            && !(_hostLn194.indexOf('-') >= 0 && /^[a-z][a-z0-9._-]*$/.test(_hostLn194))) {
+          throw new (globalThis.DOMException || Error)(
+            "Failed to execute 'attachShadow' on 'Element': Shadow root cannot be created on a host which is not a valid shadow host name.",
+            'NotSupportedError');
+        }
         var el194 = this;
         // WC-M3 切片 4（spec slot assignment，https://dom.spec.whatwg.org/#dom-shadowrootinit-slotassignment）：
         // slotAssignment 仅 'manual'/'named' 合法，其余 TypeError（WPT imperative-slot-api
