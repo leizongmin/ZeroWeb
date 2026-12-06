@@ -867,25 +867,26 @@ pub(crate) fn compose_animation_value(
         }
         // 刀 k323：font-size-adjust 数值分量加法（web-animations-1 §5.4.4
         // addition + css-fonts-4 #font-size-adjust-prop 值域
-        // `[none | <metric>? <number [0,∞]>]`）。规则序（WPT
-        // font-size-adjust-composition 期望面逐组勘形定谳）：
-        // ① 异型 animated 端点数值 0（V 槽与 U 槽不同型）→ 结果 = underlying
-        //    原样（x ⊕ 0 = x 恒等，形随 U——WPT 跨 metric 端点对 at(≤0) 期望
-        //    [0.5] 面）；同型 V=0 不触发（走 ② 同型相加，端点合成值保外推钳
-        //    面——WPT 同 metric 端点对 at(-0.5) 期望 [ic-width 0] 形）。
-        // ② 同型（双裸 / 同 metric）→ 数值和钳 [0,∞)（computed 值域非负，
-        //    mask-border 臂同式），metric 形保前缀。
-        // ③ 跨 metric / metric U ⊕ 裸 V / none / from-font / 畸形 → animated
-        //    原样（无定义加法 → 端点原值参与既有离散插值通道；WPT 跨 metric
-        //    端点对 at 分界两侧期望 = 端点原值，回落 U 会把双端点摊平成恒值
-        //    面——gen32 A/B 实测 +38P2F 回滚）。
+        // `[none | <metric>? <number [0,∞]>]`）。刀 k324 规则（WPT
+        // font-size-adjust-composition 期望面逐组勘形 + gen38 CSSA-F=46 逐组
+        // 对账定谳）：
+        // ① 同型（双裸 / 同 metric / 裸≡ex-height——单值形默认 metric 即
+        //    ex-height，裸 number 解析为 metric None≡ExHeight）→ 数值和钳
+        //    [0,∞)（computed 值域非负，mask-border 臂同式），输出保 U 槽
+        //    metric 形（gCS 条件裸串化下 ex-height 前缀省略，见
+        //    [`crate::js_dom_bridge::computed_style::font_size_adjust_to_css`]）。
+        // ② 跨 metric / none / from-font / 畸形 → animated 原样（无定义加法 →
+        //    端点原值参与既有离散插值通道；WPT 跨 metric 端点对 at 分界两侧
+        //    期望 = 端点原值。k323 旧①「异型 V=0 → U 原样」实测反例＝
+        //    U 裸 ⊕ cap-height 0.0 组 at(≤0) 期望 [cap-height 0.0]＝V 原样
+        //    非 U；旧① 实际只服务裸 U ⊕ ex-height 0.0 组，k324 裸≡ex 归一后
+        //    该组改走 ① 同型相加（0.5⊕0.0=0.5 同值），①③ 合并无观察差）。
         "font-size-adjust" => {
             match (
                 parse_font_size_adjust_endpoint(u),
                 parse_font_size_adjust_endpoint(animated),
             ) {
-                (Some((um, _)), Some((am, av))) if um != am && av == 0.0 => u.to_string(),
-                (Some((um, uv)), Some((am, av))) if um == am => {
+                (Some((um, uv)), Some((am, av))) if um.unwrap_or("ex-height") == am.unwrap_or("ex-height") => {
                     let sum = format_interp_num((uv + av).max(0.0));
                     match um {
                         Some(metric) => format!("{metric} {sum}"),
@@ -1193,7 +1194,7 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         // （`normal` 端点对、异族文法）回落离散翻转（css-values-4 §8.5.6
         // ≥0.5 → to）——@keyframes 车道 `interpolate_between_with_timing`
         // 走本臂，离散形在动画运行中中点切换。
-        "font-stretch" | "font-style" | "line-height" => {
+        "font-stretch" | "font-style" | "line-height" | "font-size-adjust" => {
             match interpolate_property_value_strict(property, from, to, t) {
                 Some(v) => v,
                 None if t >= 0.5 => to.to_string(),
@@ -2125,25 +2126,6 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
             _ if t >= 0.5 => to.to_string(),
             _ => from.to_string(),
         },
-        // wptfyi-css composite-add 刀（2026-11-15，css-fonts-4 #font-size-adjust-prop
-        // 动画区间）：同 metric（含双侧省略）数值线性插值，metric 保持；none /
-        // from-font / metric 失配离散切换。刀 k323：外推负值钳 0（computed 值域
-        // `<number [0,∞]>`——预合成端点 lerp at<0/1> 外出面，WPT 组 A at(-0.5)
-        // 期望 '0.0' 形）；metric 形钳后保持前缀。
-        "font-size-adjust" => {
-            match (
-                parse_font_size_adjust_endpoint(from),
-                parse_font_size_adjust_endpoint(to),
-            ) {
-                (Some((mf, fv)), Some((mt, tv))) if mf == mt => format!(
-                    "{}{}",
-                    mf.map_or_else(String::new, |m| format!("{m} ")),
-                    format_interp_num(lerp(fv, tv, t).max(0.0)),
-                ),
-                _ if t >= 0.5 => to.to_string(),
-                _ => from.to_string(),
-            }
-        }
         // wptfyi-css composite-add 刀（2026-11-15）：text-indent px 端点严格解析
         // 插值——关键字端点保离散语义；解析失败回落离散切换（css-values-4
         // §8.5.6，边界 ≥ 0.5 → to）。k233：改委托 [`interpolate_text_indent_lp`]
@@ -3169,14 +3151,19 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
             let ta = parse_f64(to)?;
             Some(format_interp_num(lerp(fa, ta, t).clamp(1.0, 1000.0)))
         }
+        // 刀 k324：裸 number≡ex-height 归一（单值形默认 metric，css-fonts-5
+        // #font-size-adjust-prop）——裸↔ex-height 端点对同型连续 lerp，负外推
+        // 钳 0（`<number [0,∞)>`，语料 at(-0.5) 外推期望形），输出保 from 槽
+        // metric 形（gCS 条件裸串化统一落裸形）。承 2026-11-15 composite-add
+        // 松散臂＋刀 k323 钳形（本刀归并入严格臂，宽松入口统一委托）。
         "font-size-adjust" => {
             let (mf, fv) = parse_font_size_adjust_endpoint(from)?;
             let (mt, tv) = parse_font_size_adjust_endpoint(to)?;
-            (mf == mt).then(|| {
+            (mf.unwrap_or("ex-height") == mt.unwrap_or("ex-height")).then(|| {
                 format!(
                     "{}{}",
                     mf.map_or_else(String::new, |m| format!("{m} ")),
-                    format_interp_num(lerp(fv, tv, t))
+                    format_interp_num(lerp(fv, tv, t).max(0.0))
                 )
             })
         }
@@ -7796,6 +7783,98 @@ mod tests {
             ),
             "2fr [a b] 2fr [d]"
         );
+    }
+
+    #[test]
+    /// 刀 k324 font-size-adjust 合成/插值（css-fonts-5 #font-size-adjust-prop
+    /// 单值形默认 basis ex-height；裸 number≡ex-height 归一后同型连续、跨型/
+    /// none 离散）。oracle 对齐 tests/wpt-runner/wpt-data/css/css-fonts/
+    /// animations/font-size-adjust-composition.html 期望形（cap 0.0 组期望
+    /// V 原样＝k323 规则①反例）与 gCS 条件裸串化（ex-height 前缀省略）。
+    fn test_k324_font_size_adjust_compose_and_interp() {
+        // compose add：裸 ⊕ 裸 → 裸和（串化落裸形，语料 ex-height 组期望全裸）。
+        assert_eq!(
+            compose_animation_value("font-size-adjust", &AnimationCompositionValue::Add, Some("0.5"), "1.5"),
+            "2"
+        );
+        // 裸 ⊕ 显式 ex-height ≡ 同型（None≡ExHeight 归一）→ 裸和。
+        assert_eq!(
+            compose_animation_value(
+                "font-size-adjust",
+                &AnimationCompositionValue::Add,
+                Some("0.5"),
+                "ex-height 1.5"
+            ),
+            "2"
+        );
+        // 同 metric 前缀对 → 保前缀和（cap-height 组期望形）。
+        assert_eq!(
+            compose_animation_value(
+                "font-size-adjust",
+                &AnimationCompositionValue::Add,
+                Some("cap-height 1"),
+                "cap-height 1.5"
+            ),
+            "cap-height 2.5"
+        );
+        // 负和钳 [0,∞)。
+        assert_eq!(
+            compose_animation_value("font-size-adjust", &AnimationCompositionValue::Add, Some("0.5"), "-2"),
+            "0"
+        );
+        // 跨 metric（裸 U ⊕ cap-height V，含 V=0 反例组）→ animated 原样
+        // （apply→gCS 通道再落 `cap-height 0` 规范形）。
+        assert_eq!(
+            compose_animation_value(
+                "font-size-adjust",
+                &AnimationCompositionValue::Add,
+                Some("0.5"),
+                "cap-height 0"
+            ),
+            "cap-height 0"
+        );
+        assert_eq!(
+            compose_animation_value(
+                "font-size-adjust",
+                &AnimationCompositionValue::Add,
+                Some("cap-height 1"),
+                "ch-width 1"
+            ),
+            "ch-width 1"
+        );
+        // V=none / U=none → 非 add 可合成域，animated 原样（离散）。
+        assert_eq!(
+            compose_animation_value("font-size-adjust", &AnimationCompositionValue::Add, Some("0.5"), "none"),
+            "none"
+        );
+        assert_eq!(
+            compose_animation_value("font-size-adjust", &AnimationCompositionValue::Add, Some("none"), "1.5"),
+            "1.5"
+        );
+        // 插值：裸↔裸、裸↔ex-height 同型连续 lerp。
+        assert_eq!(interpolate_property_value("font-size-adjust", "0.5", "1.5", 0.5), "1");
+        assert_eq!(
+            interpolate_property_value("font-size-adjust", "0.5", "ex-height 1.5", 0.5),
+            "1"
+        );
+        // 同 metric 保前缀 lerp；负外推钳 0（composition 外推期望形）。
+        assert_eq!(
+            interpolate_property_value("font-size-adjust", "cap-height 1", "cap-height 2", 0.25),
+            "cap-height 1.25"
+        );
+        assert_eq!(interpolate_property_value("font-size-adjust", "0", "2", -0.5), "0");
+        // 裸↔cap-height 异型离散（t≥0.5 取 to）。
+        assert_eq!(
+            interpolate_property_value("font-size-adjust", "0.5", "cap-height 1.5", 0.4),
+            "0.5"
+        );
+        assert_eq!(
+            interpolate_property_value("font-size-adjust", "0.5", "cap-height 1.5", 0.6),
+            "cap-height 1.5"
+        );
+        // none 端点离散。
+        assert_eq!(interpolate_property_value("font-size-adjust", "none", "1", 0.3), "none");
+        assert_eq!(interpolate_property_value("font-size-adjust", "none", "1", 0.7), "1");
     }
 
     #[test]

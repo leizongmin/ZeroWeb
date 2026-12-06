@@ -2310,17 +2310,22 @@ fn list_style_image_to_css(i: &ListStyleImageComputedValue) -> String {
     }
 }
 
-/// `font-size-adjust` 的 computed serialization。
+/// `font-size-adjust` 的 computed serialization。刀 k324：默认 metric
+/// ex-height 省略前缀（css-fonts-5 #font-size-adjust-prop 单值形默认 basis；
+/// WPT parsing font-size-adjust-computed 钉形「default basis 'ex-height'
+/// omitted from serialization」——`ex-height 0.5` → `0.5`、`cap-height 0.8`
+/// 保前缀）。结构体 metric 槽不动（渲染消费 [`crate::text_metrics`] 按
+/// None→ExHeight 同默认，串化仅字面形）。
 fn font_size_adjust_to_css(f: &FontSizeAdjustValue) -> String {
     match f {
         FontSizeAdjustValue::None => "none".to_string(),
         FontSizeAdjustValue::Adjust { metric, basis } => {
-            let metric = metric.map(|metric| match metric {
-                FontSizeAdjustMetric::ExHeight => "ex-height ",
-                FontSizeAdjustMetric::CapHeight => "cap-height ",
-                FontSizeAdjustMetric::ChWidth => "ch-width ",
-                FontSizeAdjustMetric::IcWidth => "ic-width ",
-                FontSizeAdjustMetric::IcHeight => "ic-height ",
+            let metric = metric.and_then(|metric| match metric {
+                FontSizeAdjustMetric::ExHeight => None,
+                FontSizeAdjustMetric::CapHeight => Some("cap-height "),
+                FontSizeAdjustMetric::ChWidth => Some("ch-width "),
+                FontSizeAdjustMetric::IcWidth => Some("ic-width "),
+                FontSizeAdjustMetric::IcHeight => Some("ic-height "),
             });
             let basis = match basis {
                 FontSizeAdjustBasis::Number(value) => format_num(*value, ""),
@@ -7155,6 +7160,56 @@ mod computed_calc_serialize_tests {
             ),
             None
         );
+    }
+}
+
+#[cfg(test)]
+mod k324_font_size_adjust_serialize_tests {
+    //! 刀 k324：font-size-adjust computed 条件裸串化（css-fonts-5
+    //! #font-size-adjust-prop 单值形默认 basis ex-height，串化省略默认 metric）。
+    //! oracle 取自 tests/wpt-runner/wpt-data/css/css-fonts/parsing/
+    //! font-size-adjust-computed.html 钉形：`ex-height 0.5` → `0.5`（注释
+    //! 「default basis 'ex-height' omitted from serialization」）、`cap-height 0.8`
+    //! 保前缀。结构体 metric 槽不动（渲染消费 None→ExHeight 同默认）。
+
+    use super::font_size_adjust_to_css;
+    use zero_style_system::{FontSizeAdjustBasis, FontSizeAdjustMetric, FontSizeAdjustValue};
+
+    #[test]
+    fn default_metric_elided_non_default_kept() {
+        // 单值形（metric 省略）与显式 ex-height 同串——默认 basis 不出现。
+        let bare = FontSizeAdjustValue::Adjust {
+            metric: None,
+            basis: FontSizeAdjustBasis::Number(0.5),
+        };
+        let ex = FontSizeAdjustValue::Adjust {
+            metric: Some(FontSizeAdjustMetric::ExHeight),
+            basis: FontSizeAdjustBasis::Number(0.5),
+        };
+        assert_eq!(font_size_adjust_to_css(&bare), "0.5");
+        assert_eq!(font_size_adjust_to_css(&ex), "0.5");
+        // 非默认 metric 保前缀（语料 `cap-height 0.8` 钉面）。
+        let cap = FontSizeAdjustValue::Adjust {
+            metric: Some(FontSizeAdjustMetric::CapHeight),
+            basis: FontSizeAdjustBasis::Number(0.8),
+        };
+        assert_eq!(font_size_adjust_to_css(&cap), "cap-height 0.8");
+        let ic = FontSizeAdjustValue::Adjust {
+            metric: Some(FontSizeAdjustMetric::IcWidth),
+            basis: FontSizeAdjustBasis::Number(1.0),
+        };
+        assert_eq!(font_size_adjust_to_css(&ic), "ic-width 1");
+    }
+
+    #[test]
+    fn from_font_and_none_forms_unchanged() {
+        // from-font（未解析字体度量时）与 none 形零漂移。
+        let from_font = FontSizeAdjustValue::Adjust {
+            metric: None,
+            basis: FontSizeAdjustBasis::FromFont,
+        };
+        assert_eq!(font_size_adjust_to_css(&from_font), "from-font");
+        assert_eq!(font_size_adjust_to_css(&FontSizeAdjustValue::None), "none");
     }
 }
 
