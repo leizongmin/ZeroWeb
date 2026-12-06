@@ -21645,6 +21645,41 @@
   KeyframeEffect.prototype.setKeyframes = function (keyframes) {
     this._keyframes = _zwKfNormalize((keyframes === undefined) ? null : keyframes);
     this._endState = _endStateFromKeyframes(keyframes);
+    // 刀k321（wptfyi-css，2026-12-06）R6911：setKeyframes 换帧重登记——引擎
+    // clock 面活跃实例 keyframes 克隆同步替换（web-animations-1
+    // §dom-keyframeeffect-setkeyframes：进行中动画按新帧插值）。此前仅 JS 面
+    // 更新（_keyframes/_endState），clock 面保持 animate() 注册快照旧帧——
+    // revert-val-010 断言 animated_revert got 126＝旧帧中点输出法证。守卫：
+    // add/accumulate 跳过（引擎合成模式 `_zwEngComp` 暂存于 _makeAnimation＋
+    // 帧级 composite 扫描——端点预合成/合成分类 start 期快照不随帧重算，
+    // FIXME(setkf-composite)）；属性索引形数组值全部被剥（无属性存活）跳过
+    //（空帧登记换不来值域）；登记失败/未登记维持 JS 面更新（刀前行为，零
+    // 回归方向）。`revert` 端点 raw 落实例副本，下轮 gCS 咨询 k320 首咨询
+    // 通道补解析。
+    // https://drafts.csswg.org/web-animations-1/#dom-keyframeeffect-setkeyframes
+    var _skA = this._timing && this._timing._animation;
+    if (_skA && _skA._zwRegId && (_skA._sel || _skA._handle)
+        && !_skA._zwEngComp && typeof __zw_js_anim_set_keyframes === 'function') {
+      var _skUnsafe = false;
+      if (Array.isArray(keyframes)) {
+        for (var _ski = 0; _ski < keyframes.length; _ski++) {
+          var _skc = keyframes[_ski] && keyframes[_ski].composite;
+          if (_skc === 'add' || _skc === 'accumulate') { _skUnsafe = true; break; }
+        }
+      }
+      if (!_skUnsafe) {
+        try {
+          var _skSpec = _zwWaapiSpecKeyframes(keyframes, false);
+          var _skHas = false;
+          for (var _skj = 0; _skj < _skSpec.length && !_skHas; _skj++) {
+            for (var _skp in _skSpec[_skj].p) { _skHas = true; break; }
+          }
+          if (_skHas) {
+            __zw_js_anim_set_keyframes(String(_skA._zwRegId), JSON.stringify({ kf: _skSpec }));
+          }
+        } catch (_eSkReg) { /* clock 面维持旧帧（JS 面更新已生效） */ }
+      }
+    }
   };
   KeyframeEffect.prototype.updateTiming = function (options) {
     if (options != null && typeof options === 'object') {
@@ -22527,6 +22562,10 @@
           }
         } catch (_zwSynE) { /* 合成失败按缺端点原样登记（v2 行为） */ }
         anim._zwRegId = Number(__zw_js_anim_register(String(sel || ''), String(handle || ''), JSON.stringify(_zwSpec)) || 0) || null;
+        // 刀k321 守卫面：引擎合成模式暂存（add/accumulate 端点预合成/合成分类
+        // 是 start 期快照——setKeyframes 换帧不随帧重算，该形跳过重登记
+        // FIXME(setkf-composite)；undefined 由 JS 序列化面恒 falsy 直通）。
+        anim._zwEngComp = _zwEngComp || '';
       } catch (_eJsReg) { anim._zwRegId = null; }
     }
     return anim;

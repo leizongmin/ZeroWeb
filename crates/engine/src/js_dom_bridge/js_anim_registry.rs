@@ -77,6 +77,9 @@ struct JsAnimEntry {
     flip_ok: bool,
     /// 离散翻转端点对（prop → (from, to)，按帧选择器 0%/100% 归侧而非数组序）。
     flip_pairs: std::collections::HashMap<String, (String, String)>,
+    /// 全局方向（k321：setKeyframes 换帧端点表重算复算 flip 门需要；setKeyframes
+    /// 不改 timing——spec §dom-keyframeeffect-setkeyframes 只换 keyframes）。
+    direction: AnimationDirectionValue,
 }
 
 thread_local! {
@@ -153,9 +156,92 @@ pub fn register(sel: Option<&str>, hnd: Option<&str>, spec_json: &str) -> u64 {
     }
 
     let clock_id = id;
-    // easing 感知离散翻转采纳（css-values-4 §8.5.6 / Web Animations §5.6.2）：
-    // 恰 2 帧 [0,1] 单向动画的整体进度即段归一化进度，eased 位置可精确重算；
-    // 多帧（段选址扭曲整体进度）与 reverse 族（方向反演）形态不进门。
+    let (flip_ok, flip_pairs, endpoints) = derive_anim_tables(&rule, direction.clone());
+    // 登记面诊断（ZW_BOUNDARY_DEBUG 门， kc5r86）：块序/归侧/flip 门形态直读——
+    // neutral 材料化反置序先例在案（PROBE FAIL→dump 定谳）。
+    if std::env::var("ZW_BOUNDARY_DEBUG").is_ok() {
+        let dump: Vec<String> = rule
+            .keyframes
+            .iter()
+            .map(|b| {
+                format!(
+                    "[{:?}:{}{}]",
+                    b.selectors,
+                    b.declarations
+                        .iter()
+                        .map(|d| format!("{}={}", d.property, d.value))
+                        .collect::<Vec<_>>()
+                        .join(","),
+                    if b.declarations.is_empty() { "EMPTY" } else { "" }
+                )
+            })
+            .collect();
+        eprintln!(
+            "ZW-BOUNDARY-REG id={id} blocks={} flip_ok={flip_ok} dir={direction:?} pairs={} dump={}",
+            rule.keyframes.len(),
+            flip_pairs.len(),
+            dump.join(" ")
+        );
+    }
+    let started = CLOCK.with(|cell| {
+        cell.borrow_mut().start_animation(
+            clock_id,
+            &AnimationConfig {
+                name: name.clone(),
+                duration: duration_s,
+                delay: delay_s,
+                timing_function,
+                iteration_count,
+                direction: direction.clone(),
+                fill_mode,
+                current_time: 0.0,
+                composition,
+                underlying_values,
+                iteration_composite,
+            },
+        )
+    });
+    if !started {
+        return 0;
+    }
+    ENTRIES.with(|cell| {
+        cell.borrow_mut().push(JsAnimEntry {
+            id,
+            sel: sel.map(str::to_string),
+            hnd: hnd.map(str::to_string),
+            clock_id,
+            paused: false,
+            hold_time: None,
+            start_anchor: None,
+            endpoints,
+            dur_s: duration_s,
+            delay_s,
+            timing: entry_timing,
+            flip_ok,
+            flip_pairs,
+            direction,
+        })
+    });
+    id
+}
+
+/// k321/R6911 提取（[`register`] 与 [`set_keyframes`] 同源同形）：keyframes 规则
+/// →（离散翻转采纳门、端点对、端点原文表）。
+/// - flip 门：恰 2 帧 [0,1] 端点（选择器域集合成员判定，kc5r86）＋ direction
+///   normal——eased 位置与段归一化进度同域精确重算（css-values-4 §8.5.6 /
+///   Web Animations §5.6.2）。
+/// - flip_pairs：端点对按帧选择器归侧（数组序不信任——kc5r86 起真按选择器），
+///   同帧重复声明首值胜；animation-timing-function 不入表。
+/// - endpoints：帧声明串去重集（`block_to_point` 保真直通 tick 端点输出，同源
+///   同格式；不走 tick 探针——tick 会把状态推进到 finished 污染后续求值）。
+fn derive_anim_tables(
+    rule: &zero_css_parser::ast::KeyframesRule,
+    direction: AnimationDirectionValue,
+) -> (
+    bool,
+    std::collections::HashMap<String, (String, String)>,
+    std::collections::HashMap<String, Vec<String>>,
+) {
     let kf_offset = |b: &zero_css_parser::ast::KeyframeBlock| -> Option<f64> {
         match b.selectors.first() {
             Some(zero_css_parser::ast::KeyframeSelector::Percentage(p)) => Some(*p / 100.0),
@@ -199,56 +285,6 @@ pub fn register(sel: Option<&str>, hnd: Option<&str>, spec_json: &str) -> u64 {
             }
         }
     }
-    // 登记面诊断（ZW_BOUNDARY_DEBUG 门， kc5r86）：块序/归侧/flip 门形态直读——
-    // neutral 材料化反置序先例在案（PROBE FAIL→dump 定谳）。
-    if std::env::var("ZW_BOUNDARY_DEBUG").is_ok() {
-        let dump: Vec<String> = rule
-            .keyframes
-            .iter()
-            .map(|b| {
-                format!(
-                    "[{:?}:{}{}]",
-                    b.selectors,
-                    b.declarations
-                        .iter()
-                        .map(|d| format!("{}={}", d.property, d.value))
-                        .collect::<Vec<_>>()
-                        .join(","),
-                    if b.declarations.is_empty() { "EMPTY" } else { "" }
-                )
-            })
-            .collect();
-        eprintln!(
-            "ZW-BOUNDARY-REG id={id} blocks={} flip_ok={flip_ok} dir={direction:?} pairs={} dump={}",
-            rule.keyframes.len(),
-            flip_pairs.len(),
-            dump.join(" ")
-        );
-    }
-    let started = CLOCK.with(|cell| {
-        cell.borrow_mut().start_animation(
-            clock_id,
-            &AnimationConfig {
-                name: name.clone(),
-                duration: duration_s,
-                delay: delay_s,
-                timing_function,
-                iteration_count,
-                direction,
-                fill_mode,
-                current_time: 0.0,
-                composition,
-                underlying_values,
-                iteration_composite,
-            },
-        )
-    });
-    if !started {
-        return 0;
-    }
-    // 端点原文捕获：直读合成规则的帧声明串（`block_to_point` 保真直通 tick 端点
-    // 输出，同源同格式）。不走 tick 探针——tick 会把状态推进到 finished
-    //（fill forwards 后续查询恒返回终帧，探针翻红实证），污染后续求值。
     let mut endpoints: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
     for frame in &rule.keyframes {
         for d in &frame.declarations {
@@ -261,24 +297,38 @@ pub fn register(sel: Option<&str>, hnd: Option<&str>, spec_json: &str) -> u64 {
             }
         }
     }
+    (flip_ok, flip_pairs, endpoints)
+}
+
+/// shimming 侧 `__zw_js_anim_set_keyframes`（k321/R6911）：`KeyframeEffect
+/// .setKeyframes` 换帧重登记——同注册表槽（同 id 同 clock 实例）换 keyframes，
+/// 播放态（hold/paused/start_anchor）与终态标志不动；端点原文表与离散翻转门
+/// 按新规则重算（[`derive_anim_tables`] 同源）。`revert` 端点 raw 落实例副本，
+/// 下轮 gCS 咨询经 k320 首咨询通道补解析。返回 false（id 未登记 / 规则构建
+/// 失败 / clock 无活跃实例）时 shim 维持 JS 面更新（刀前行为）。
+/// <https://drafts.csswg.org/web-animations-1/#dom-keyframeeffect-setkeyframes>
+pub fn set_keyframes(id: u64, kf_json: &str) -> bool {
+    let Ok(spec) = serde_json::from_str::<Json>(kf_json) else {
+        return false;
+    };
     ENTRIES.with(|cell| {
-        cell.borrow_mut().push(JsAnimEntry {
-            id,
-            sel: sel.map(str::to_string),
-            hnd: hnd.map(str::to_string),
-            clock_id,
-            paused: false,
-            hold_time: None,
-            start_anchor: None,
-            endpoints,
-            dur_s: duration_s,
-            delay_s,
-            timing: entry_timing,
-            flip_ok,
-            flip_pairs,
-        })
-    });
-    id
+        let mut entries = cell.borrow_mut();
+        let Some(entry) = entries.iter_mut().find(|e| e.id == id) else {
+            return false;
+        };
+        let name = format!("__zw_js_anim_{id}");
+        let Some(rule) = build_keyframes_rule(&name, spec.get("kf")) else {
+            return false;
+        };
+        let (flip_ok, flip_pairs, endpoints) = derive_anim_tables(&rule, entry.direction.clone());
+        if !CLOCK.with(|clock_cell| clock_cell.borrow_mut().set_animation_keyframes(entry.clock_id, &rule)) {
+            return false;
+        }
+        entry.endpoints = endpoints;
+        entry.flip_ok = flip_ok;
+        entry.flip_pairs = flip_pairs;
+        true
+    })
 }
 
 /// shimming 侧 `__zw_js_anim_seek`：`currentTime = t`（ms）→ 冻结求值点。

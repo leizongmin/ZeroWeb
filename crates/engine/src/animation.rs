@@ -398,6 +398,145 @@ fn resolve_implicit_boundaries(points: &mut [KeyframePoint], style: &ComputedSty
     }
 }
 
+/// 关键帧端点关键词 start 期解析——k321/R6911 自 [`AnimationClock::
+/// start_animation_with_underlying`] 提取单一 owner：start 通道与 setKeyframes
+/// 换帧通道（[`AnimationClock::set_animation_keyframes`]）同合同。
+/// - `initial` / `unset`（非继承属性）：属性初始值（默认样式串化，无元素依赖）。
+/// - `inherit` / `unset`（继承属性）：父元素该属性 computed value（`parent`
+///   None 回落默认样式——WAAPI/js_anim 通道父链不可达，FIXME(kf-inherit-waapi)）。
+/// - `underlying=Some`（CSSA 通道）：text-shadow currentcolor 列表定色（A3r）、
+///   `revert` → UA origin 槽位值（k320/R6910）、隐式边界帧合成（R5018）、
+///   `revert-layer` → underlying 级联值（R5189）。
+/// WAAPI 通道（underlying=None）`revert` 保持原文——js_anim 首咨询
+/// [`AnimationClock::resolve_revert_keyframes`] 补解析。
+/// <https://drafts.csswg.org/css-animations-1/#keyframes>
+fn resolve_keyframe_keywords(
+    keyframes: &mut [KeyframePoint],
+    underlying: Option<&ComputedStyle>,
+    parent: Option<&ComputedStyle>,
+) {
+    for point in keyframes.iter_mut() {
+        for (name, value) in point.properties.iter_mut() {
+            let v = value.trim();
+            // 刀 A3r（wptfyi-css，2026-11-18）css-cascade-4 §default：unset
+            // 级联向——inherited 属性取 inherit（父 computed）、其余取
+            // initial（修正刀 K1「unset 恒 initial」对 text-shadow 等继承
+            // 属性端点解析错基值）。is_inherited 表与 cascade 继承管线同源。
+            let inherited = zero_style_system::PropertyRegistry::is_inherited(name);
+            if v.eq_ignore_ascii_case("initial") || (v.eq_ignore_ascii_case("unset") && !inherited) {
+                let init = crate::js_dom_bridge::computed_style::serialize_computed_property_with_sibling(
+                    &ComputedStyle::default(),
+                    name,
+                    None,
+                );
+                if !init.is_empty() {
+                    *value = init;
+                }
+            } else if v.eq_ignore_ascii_case("inherit") || (v.eq_ignore_ascii_case("unset") && inherited) {
+                let fallback = ComputedStyle::default();
+                let src = parent.unwrap_or(&fallback);
+                let inh =
+                    crate::js_dom_bridge::computed_style::serialize_computed_property_with_sibling(src, name, None);
+                if !inh.is_empty() {
+                    *value = inh;
+                }
+            } else if let Some(style) = underlying {
+                // 刀 A3r：值内嵌 currentcolor 的列表端点 start 时以元素
+                // computed color 定死（css-color-4 §5.4；插值臂无元素
+                // 上下文）。属性门=仅 text-shadow——parse_text_shadow 对
+                // 裸长度列表默认 CurrentColor 色，不加门会把 background/
+                // mask-position、border/mask-image outset/width 等属性
+                // 的 "Npx Npx" 端点误判重写（A3r 电池 r2 110 P→F 回归
+                // 实证）。None = 非 currentcolor 列表，保持原串。
+                if name.eq_ignore_ascii_case("text-shadow")
+                    && let Some(resolved) = serialize_text_shadow_resolved(v, style)
+                {
+                    *value = resolved;
+                } else if v.eq_ignore_ascii_case("revert")
+                    && let Some(resolved) = zero_style_system::inheritance::ua_revert_endpoint_value(style, name)
+                {
+                    // k320/R6910（css-cascade-4 §default）：关键帧 `revert`
+                    // 端点回退 UA origin 槽位值（ua_revert_values 旁表——
+                    // UA 段非空元素才 Some，None 页零成本）。WAAPI 通道
+                    // underlying=None 不走本臂——js_anim 首咨询补解析（
+                    // AnimationClock::resolve_revert_keyframes）。
+                    *value = resolved;
+                }
+            }
+        }
+    }
+    if let Some(style) = underlying {
+        resolve_implicit_boundaries(keyframes, style);
+        // R5189：keyframe 值 `revert-layer` 在插值前解析为 underlying（动画未叠加时）
+        // 级联值——css-cascade-5：动画 origin 回退到 author origin。解析失败（属性
+        // 不在覆盖面/非 Px 形态）保持原值走既有离散回退。普通 `revert` 走上方
+        // 预处理 k320 臂（cssa）/WAAPI 首咨询补解析（R6910）。
+        for point in keyframes.iter_mut() {
+            for (name, value) in point.properties.iter_mut() {
+                if value.trim().eq_ignore_ascii_case("revert-layer")
+                    && let Some(resolved) = underlying_cascade_value(style, name)
+                {
+                    *value = resolved;
+                }
+            }
+        }
+    }
+}
+
+/// `@keyframes` 规则 → 排序补边界后的关键帧点列——k321/R6911 自
+/// [`AnimationClock::register_keyframes`] 提取：注册与 setKeyframes 换帧
+///（[`AnimationClock::set_animation_keyframes]`）两通道同源同形。
+fn keyframes_rule_to_points(rule: &KeyframesRule) -> Vec<KeyframePoint> {
+    let mut points: Vec<KeyframePoint> = rule.keyframes.iter().flat_map(block_to_points).collect();
+    // 刀k306（css-values-5 §9.3/§9.4）：关键帧声明值 random()/random-item()
+    // 入钟替换——求值在计算值期替换站，端点存储取 SENTINEL 预替换形（seed
+    // 无关判定：min>max 钳制恒定、显式 fixed key 确定；% 叶 unresolvable
+    // fixed-echo 保留形透传交级联站）。声明式 @keyframes（CSSA）端点替换单
+    // 站；WAAPI 合成文本通道在 [`crate::js_dom_bridge::js_anim_registry::
+    // build_keyframes_rule`] 已先替换（flip/echo 端点检测全链同源），本站
+    // 幂等。非 random 值原文快路径零漂移。
+    // <https://drafts.csswg.org/css-values-5/#random-evaluating>
+    for pt in &mut points {
+        for (name, value) in pt.properties.iter_mut() {
+            *value = substitute_keyframe_random(name, value);
+        }
+    }
+
+    // 按 offset 排序
+    points.sort_by(|a, b| a.offset.partial_cmp(&b.offset).unwrap_or(std::cmp::Ordering::Equal));
+
+    // 确保有 0% 和 100% 边界。空关键帧列表（`@keyframes anim {}`）也照常注册：
+    // css-animations-1 §keyframes 的空 <keyframe-block> 列表是合法规则，动画照常
+    // 运行（无效果）并派发 animationstart/animationend——早退使注册表 miss →
+    // start_animation_with_underlying 恒 false → 事件永不派发（WPT dom/events
+    // webkit-animation-*-event 四页 promise_test 全部永挂＝页级 Timeout 实证）。
+    // 空帧下游消费面安全：interpolate_keyframes 空 Vec 早退、tick 事件派发不触帧。
+    // https://drafts.csswg.org/css-animations-1/#keyframes
+    if points.is_empty() {
+        return points;
+    }
+    if points.first().map(|p| p.offset) != Some(0.0) {
+        points.insert(
+            0,
+            KeyframePoint {
+                offset: 0.0,
+                properties: HashMap::new(),
+                timing: None,
+                composition: None,
+            },
+        );
+    }
+    if points.last().map(|p| p.offset) != Some(1.0) {
+        points.push(KeyframePoint {
+            offset: 1.0,
+            properties: HashMap::new(),
+            timing: None,
+            composition: None,
+        });
+    }
+    points
+}
+
 /// rule-inset 槽字段访问（underlying 补键与回写共用）：8 longhand 名 →
 /// 字段引用。None = 非 rule-inset 槽名。
 fn rule_inset_underlying_component<'a>(
@@ -4969,56 +5108,36 @@ impl AnimationClock {
 
     /// 注册 @keyframes 规则。
     pub fn register_keyframes(&mut self, rule: &KeyframesRule) {
-        let mut points: Vec<KeyframePoint> = rule.keyframes.iter().flat_map(block_to_points).collect();
-        // 刀k306（css-values-5 §9.3/§9.4）：关键帧声明值 random()/random-item()
-        // 入钟替换——求值在计算值期替换站，端点存储取 SENTINEL 预替换形（seed
-        // 无关判定：min>max 钳制恒定、显式 fixed key 确定；% 叶 unresolvable
-        // fixed-echo 保留形透传交级联站）。声明式 @keyframes（CSSA）端点替换单
-        // 站；WAAPI 合成文本通道在 [`crate::js_dom_bridge::js_anim_registry::
-        // build_keyframes_rule`] 已先替换（flip/echo 端点检测全链同源），本站
-        // 幂等。非 random 值原文快路径零漂移。
-        // <https://drafts.csswg.org/css-values-5/#random-evaluating>
-        for pt in &mut points {
-            for (name, value) in pt.properties.iter_mut() {
-                *value = substitute_keyframe_random(name, value);
-            }
-        }
-
-        // 按 offset 排序
-        points.sort_by(|a, b| a.offset.partial_cmp(&b.offset).unwrap_or(std::cmp::Ordering::Equal));
-
-        // 确保有 0% 和 100% 边界。空关键帧列表（`@keyframes anim {}`）也照常注册：
-        // css-animations-1 §keyframes 的空 <keyframe-block> 列表是合法规则，动画照常
-        // 运行（无效果）并派发 animationstart/animationend——早退使注册表 miss →
-        // start_animation_with_underlying 恒 false → 事件永不派发（WPT dom/events
-        // webkit-animation-*-event 四页 promise_test 全部永挂＝页级 Timeout 实证）。
-        // 空帧下游消费面安全：interpolate_keyframes 空 Vec 早退、tick 事件派发不触帧。
-        // https://drafts.csswg.org/css-animations-1/#keyframes
-        if points.is_empty() {
-            self.keyframes_registry.insert(rule.name.clone(), points);
-            return;
-        }
-        if points.first().map(|p| p.offset) != Some(0.0) {
-            points.insert(
-                0,
-                KeyframePoint {
-                    offset: 0.0,
-                    properties: HashMap::new(),
-                    timing: None,
-                    composition: None,
-                },
-            );
-        }
-        if points.last().map(|p| p.offset) != Some(1.0) {
-            points.push(KeyframePoint {
-                offset: 1.0,
-                properties: HashMap::new(),
-                timing: None,
-                composition: None,
-            });
-        }
-
+        let points = keyframes_rule_to_points(rule);
         self.keyframes_registry.insert(rule.name.clone(), points);
+    }
+
+    /// k321/R6911（web-animations-1 §dom-keyframeeffect-setkeyframes）：
+    /// `KeyframeEffect.setKeyframes` 换帧——活跃动画实例的 keyframes 克隆整体
+    /// 替换（tick 读实例副本），注册表同步更新（同名 insert 覆盖）。播放态
+    ///（start_time/paused_at/finished/started）与合成分类（compose_result/
+    /// underlying_values——start 期快照）不动：replace 动画二者恒空、换帧零
+    /// 影响；add/accumulate 动画由 shim 侧跳过重登记（FIXME(setkf-composite)：
+    /// 合成分类随帧重算另刀）。新帧关键词按 start 通道同合同解析
+    ///（[`resolve_keyframe_keywords`]，WAAPI 形 underlying=None——`revert`
+    /// 保持原文，下轮 gCS 咨询经 [`Self::resolve_revert_keyframes`] 幂等补
+    /// 解析：解析后值非 `revert`，重复调用安全）。返回 false = 该 clock 无
+    /// 活跃实例（shim 维持 JS 面更新，刀前行为）。
+    /// <https://drafts.csswg.org/web-animations-1/#dom-keyframeeffect-setkeyframes>
+    pub fn set_animation_keyframes(&mut self, clock_id: u64, rule: &KeyframesRule) -> bool {
+        let Some(states) = self.active_animations.get_mut(&clock_id) else {
+            return false;
+        };
+        if states.is_empty() {
+            return false;
+        }
+        let mut points = keyframes_rule_to_points(rule);
+        resolve_keyframe_keywords(&mut points, None, None);
+        for state in states.iter_mut() {
+            state.keyframes = points.clone();
+        }
+        self.keyframes_registry.insert(rule.name.clone(), points);
+        true
     }
 
     /// 从样式表提取并注册所有 @keyframes 规则。
@@ -5096,72 +5215,9 @@ impl AnimationClock {
         // 元素；WAAPI/js_anim 通道父链不可达传 None，回落 'initial' 同式解析
         //（FIXME(kf-inherit-waapi)——真父链接入另行开刀），替代原「原值保留→
         // 长度臂 0 化假插值」。
-        for point in &mut keyframes {
-            for (name, value) in point.properties.iter_mut() {
-                let v = value.trim();
-                // 刀 A3r（wptfyi-css，2026-11-18）css-cascade-4 §default：unset
-                // 级联向——inherited 属性取 inherit（父 computed）、其余取
-                // initial（修正刀 K1「unset 恒 initial」对 text-shadow 等继承
-                // 属性端点解析错基值）。is_inherited 表与 cascade 继承管线同源。
-                let inherited = zero_style_system::PropertyRegistry::is_inherited(name);
-                if v.eq_ignore_ascii_case("initial") || (v.eq_ignore_ascii_case("unset") && !inherited) {
-                    let init = crate::js_dom_bridge::computed_style::serialize_computed_property_with_sibling(
-                        &ComputedStyle::default(),
-                        name,
-                        None,
-                    );
-                    if !init.is_empty() {
-                        *value = init;
-                    }
-                } else if v.eq_ignore_ascii_case("inherit") || (v.eq_ignore_ascii_case("unset") && inherited) {
-                    let fallback = ComputedStyle::default();
-                    let src = parent.unwrap_or(&fallback);
-                    let inh =
-                        crate::js_dom_bridge::computed_style::serialize_computed_property_with_sibling(src, name, None);
-                    if !inh.is_empty() {
-                        *value = inh;
-                    }
-                } else if let Some(style) = underlying {
-                    // 刀 A3r：值内嵌 currentcolor 的列表端点 start 时以元素
-                    // computed color 定死（css-color-4 §5.4；插值臂无元素
-                    // 上下文）。属性门=仅 text-shadow——parse_text_shadow 对
-                    // 裸长度列表默认 CurrentColor 色，不加门会把 background/
-                    // mask-position、border/mask-image outset/width 等属性
-                    // 的 "Npx Npx" 端点误判重写（A3r 电池 r2 110 P→F 回归
-                    // 实证）。None = 非 currentcolor 列表，保持原串。
-                    if name.eq_ignore_ascii_case("text-shadow")
-                        && let Some(resolved) = serialize_text_shadow_resolved(v, style)
-                    {
-                        *value = resolved;
-                    } else if v.eq_ignore_ascii_case("revert")
-                        && let Some(resolved) = zero_style_system::inheritance::ua_revert_endpoint_value(style, name)
-                    {
-                        // k320/R6910（css-cascade-4 §default）：关键帧 `revert`
-                        // 端点回退 UA origin 槽位值（ua_revert_values 旁表——
-                        // UA 段非空元素才 Some，None 页零成本）。WAAPI 通道
-                        // underlying=None 不走本臂——js_anim 首咨询补解析（
-                        // AnimationClock::resolve_revert_keyframes）。
-                        *value = resolved;
-                    }
-                }
-            }
-        }
-        if let Some(style) = underlying {
-            resolve_implicit_boundaries(&mut keyframes, style);
-            // R5189：keyframe 值 `revert-layer` 在插值前解析为 underlying（动画未叠加时）
-            // 级联值——css-cascade-5：动画 origin 回退到 author origin。解析失败（属性
-            // 不在覆盖面/非 Px 形态）保持原值走既有离散回退。普通 `revert` 走上方
-            // 预处理 k320 臂（cssa）/WAAPI 首咨询补解析（R6910）。
-            for point in &mut keyframes {
-                for (name, value) in point.properties.iter_mut() {
-                    if value.trim().eq_ignore_ascii_case("revert-layer")
-                        && let Some(resolved) = underlying_cascade_value(style, name)
-                    {
-                        *value = resolved;
-                    }
-                }
-            }
-        }
+        // k321/R6911：解析面提取 [`resolve_keyframe_keywords`] 单一 owner——
+        // start 与 setKeyframes 换帧两通道同合同（零行为变化）。
+        resolve_keyframe_keywords(&mut keyframes, underlying, parent);
 
         // ── 刀 ANIMCOMP S2（wptfyi-css，2026-11-19）合成归类与预合成 ──
         // css-animations-2 §animation-composition / web-animations-1 §5.4.4：
@@ -11262,6 +11318,151 @@ mod tests {
             .find(|p| p.name == "margin-top")
             .expect("margin-top update");
         assert_eq!(got.value, "100px", "无 UA 段离散回退取 to");
+    }
+
+    // ── k321/R6911 钉测（web-animations-1 §dom-keyframeeffect-setkeyframes）──
+    // setKeyframes 换帧通道：活跃实例 keyframes 克隆整体替换、播放态保持、
+    // revert 端点 raw 落副本由首咨询通道补解析。
+
+    /// k321 钉 1：换帧后 tick 按新端点插值（旧帧 40→80px 中点 60px → 新帧
+    /// 0→200px 中点 100px）；单实例不重复输出（换帧不 push 新 state）。
+    #[test]
+    fn test_set_animation_keyframes_swaps_active_keyframes() {
+        let mut clock = AnimationClock::new();
+        clock.register_keyframes(&make_keyframes(
+            "sk1",
+            vec![
+                (0.0, vec![("margin-top", "40px")]),
+                (100.0, vec![("margin-top", "80px")]),
+            ],
+        ));
+        let config = AnimationConfig {
+            iteration_composite: false,
+            name: "sk1".into(),
+            duration: 2.0,
+            delay: 0.0,
+            timing_function: TimingFunctionValue::Linear,
+            iteration_count: Some(1.0),
+            direction: AnimationDirectionValue::Normal,
+            fill_mode: AnimationFillModeValue::None,
+            current_time: 0.0,
+            composition: AnimationCompositionValue::Replace,
+            underlying_values: HashMap::new(),
+        };
+        assert!(clock.start_animation(1, &config));
+        let got = clock.tick(1, 1.0);
+        assert_eq!(got[0].value, "60.00px", "旧帧中点（margin lerp 整值 .00 形）；");
+        let swapped = make_keyframes(
+            "sk1",
+            vec![
+                (0.0, vec![("margin-top", "0px")]),
+                (100.0, vec![("margin-top", "200px")]),
+            ],
+        );
+        assert!(clock.set_animation_keyframes(1, &swapped));
+        let props = clock.tick(1, 1.0);
+        let hits: Vec<_> = props.iter().filter(|p| p.name == "margin-top").collect();
+        assert_eq!(hits.len(), 1, "换帧不复制实例（单 state 单输出）");
+        assert_eq!(hits[0].value, "100.00px", "换帧后中点 lerp(0, 200, 0.5)");
+        assert!(!clock.set_animation_keyframes(999, &swapped), "无活跃实例 false");
+    }
+
+    /// k321 钉 2：换帧后 `revert` 端点 raw 落副本，下轮首咨询
+    /// `resolve_revert_keyframes` 补解析——p=0.5 lerp(21.44, 100) = 60.72px
+    ///（k320 通道幂等复用，val-010 直靶形）。
+    #[test]
+    fn test_set_animation_keyframes_revert_resolves_on_next_consult() {
+        let mut clock = AnimationClock::new();
+        clock.register_keyframes(&make_keyframes(
+            "sk2",
+            vec![
+                (0.0, vec![("margin-top", "40px")]),
+                (100.0, vec![("margin-top", "80px")]),
+            ],
+        ));
+        let mut ua_ctx = ComputedStyle::default();
+        ua_ctx.font_size = LengthValue::Px(32.0);
+        ua_ctx.ua_revert_values = Some(std::sync::Arc::new(vec![(
+            "margin-block-start".to_string(),
+            "0.67em".to_string(),
+        )]));
+        let config = AnimationConfig {
+            iteration_composite: false,
+            name: "sk2".into(),
+            duration: 2.0,
+            delay: 0.0,
+            timing_function: TimingFunctionValue::Linear,
+            iteration_count: Some(1.0),
+            direction: AnimationDirectionValue::Normal,
+            fill_mode: AnimationFillModeValue::None,
+            current_time: 0.0,
+            composition: AnimationCompositionValue::Replace,
+            underlying_values: HashMap::new(),
+        };
+        assert!(clock.start_animation(1, &config));
+        let swapped = make_keyframes(
+            "sk2",
+            vec![
+                (0.0, vec![("margin-top", "revert")]),
+                (100.0, vec![("margin-top", "100px")]),
+            ],
+        );
+        assert!(clock.set_animation_keyframes(1, &swapped));
+        clock.resolve_revert_keyframes(1, &ua_ctx);
+        let props = clock.tick(1, 1.0);
+        let got = props
+            .iter()
+            .find(|p| p.name == "margin-top")
+            .expect("margin-top update");
+        assert_eq!(got.value, "60.72px", "新帧 revert 补解析后 lerp(21.44, 100, 0.5)");
+    }
+
+    /// k321 钉 3：finished（fill forwards）实例换帧保终态标志与终帧跟随新端点
+    ///（spec：setKeyframes 生效于已完成动画的 fill 输出）。
+    #[test]
+    fn test_set_animation_keyframes_on_finished_fill_forwards() {
+        let mut clock = AnimationClock::new();
+        clock.register_keyframes(&make_keyframes(
+            "sk3",
+            vec![
+                (0.0, vec![("margin-top", "40px")]),
+                (100.0, vec![("margin-top", "80px")]),
+            ],
+        ));
+        let config = AnimationConfig {
+            iteration_composite: false,
+            name: "sk3".into(),
+            duration: 2.0,
+            delay: 0.0,
+            timing_function: TimingFunctionValue::Linear,
+            iteration_count: Some(1.0),
+            direction: AnimationDirectionValue::Normal,
+            fill_mode: AnimationFillModeValue::Forwards,
+            current_time: 0.0,
+            composition: AnimationCompositionValue::Replace,
+            underlying_values: HashMap::new(),
+        };
+        assert!(clock.start_animation(1, &config));
+        let props = clock.tick(1, 5.0);
+        let got = props
+            .iter()
+            .find(|p| p.name == "margin-top")
+            .expect("margin-top update");
+        assert_eq!(got.value, "80.00px", "旧帧终态 80px（fill 终帧 .00 形）；");
+        let swapped = make_keyframes(
+            "sk3",
+            vec![
+                (0.0, vec![("margin-top", "0px")]),
+                (100.0, vec![("margin-top", "200px")]),
+            ],
+        );
+        assert!(clock.set_animation_keyframes(1, &swapped));
+        let props = clock.tick(1, 5.0);
+        let got = props
+            .iter()
+            .find(|p| p.name == "margin-top")
+            .expect("margin-top update");
+        assert_eq!(got.value, "200px", "换帧后 fill forwards 终帧跟随新端点（终态 raw 形）");
     }
 
     // ── wptfyi-css mask-border 刀钉测（css-masking-1 §3.5–3.9）────────────
