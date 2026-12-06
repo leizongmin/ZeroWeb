@@ -567,10 +567,25 @@ fn walk_zero(
     {
         let zero_slot =
             |v: &zero_css_parser::values::LengthValue| matches!(v, LengthValue::Px(p) if p.is_finite() && *p == 0.0);
-        if zero_slot(&style.width)
+        // 内容关键字槽（min/max 尺寸）域让位：kw 的 floor/cap 语义（css-sizing-3 §5.2
+        // transferred＋csswg #12333）须按固有宽/声明比传送，本 pass 的 px-only 口径把
+        // kw floor 解 0（R5048：canvas 100×50 + w:max-content + h:0 + min-h:max-content
+        // ＋ar 1 → 0×0 踩掉 k218 权威臂已解 100×100）。带 kw 槽的形 k218（gate 含
+        // replaced＋任一槽 kw，先于本 pass 终化）已终权，此处跳过不重解。
+        let has_kw_slot = |v: &zero_css_parser::values::LengthValue| {
+            matches!(
+                v,
+                LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
+            )
+        };
+        if (zero_slot(&style.width)
             || zero_slot(&style.height)
             || zero_slot(&style.max_width)
-            || zero_slot(&style.max_height)
+            || zero_slot(&style.max_height))
+            && !has_kw_slot(&style.min_width)
+            && !has_kw_slot(&style.min_height)
+            && !has_kw_slot(&style.max_width)
+            && !has_kw_slot(&style.max_height)
         {
             let frame_w = (b.width - b.content_width).max(0.0);
             let frame_h = (b.height - b.content_height).max(0.0);

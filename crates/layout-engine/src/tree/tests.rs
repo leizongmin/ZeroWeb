@@ -2089,7 +2089,9 @@ fn r5512_replaced_stretch_max_not_definite_in_constraint_table() {
 
 /// R5538（css-sizing-4 §4.1）：attr 双 auto + CSS 指定 aspect-ratio——树期注入按指定比
 /// 推导 used 高 h = w/r（attr 只供自然比）。旧径双 definite attr 值压住 taffy 比传送，
-/// canvas 15×15 + ar:2 注入 (15,15)，应 (15, 7.5)（replaced-element-043 p0 形树期锚）。
+/// canvas 15×15 + ar:2 注入 (15,15)，应 (15, 8)（R5539b e465659d8 比推导高写整
+/// round(0.5 up)＝cssom-view §offsetWidth/Height 取整语义；k196 原锁 7.5 未随整化
+/// 同步——7.5 直落几何层曾致 043 R 群 14 案 P2F）。
 #[test]
 fn r5538_canvas_attr_both_auto_css_ratio_injection() {
     let doc = zero_dom::parse_html(r#"<html><body><canvas width="15" height="15"></canvas></body></html>"#);
@@ -2119,8 +2121,8 @@ fn r5538_canvas_attr_both_auto_css_ratio_injection() {
     );
     assert_eq!(
         style.size.height,
-        taffy::style::Dimension::length(7.5),
-        "CSS ar:2 → 树期注入 h=w/r=7.5（旧径 15）: {:?}",
+        taffy::style::Dimension::length(8.0),
+        "CSS ar:2 → 树期注入 h=(w/r).round()=8（R5539b 写整）: {:?}",
         style.size.height
     );
 }

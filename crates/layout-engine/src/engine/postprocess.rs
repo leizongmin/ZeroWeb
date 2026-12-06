@@ -2405,10 +2405,33 @@ fn apply_stretch_fit_adjustments_inner(
                 .and_then(|t| t.get(&node_id))
                 .copied()
                 .filter(|&(iw, ih)| iw > 0.0 && ih > 0.0);
-            // 水平 floor/cap kw＝transfer(对轴 definite) else attr；垂直 floor/cap kw＝
-            // attr 恒（案 59/68：110×110 铁证，从不 transfer）。
+            // 水平 floor/cap kw＝transfer(对轴 definite) else attr；垂直 floor/cap kw 同
+            // 语义（css-sizing-3 §5.2 transferred + csswg #12333）：对轴（width）能解
+            // definite 时按比传送 w/ratio——内容关键字自解固有宽（replaced 的
+            // min/max-content inline size = natural inline size，fit-content 额外钳
+            // stretch-fit 可用）；px/％/stretch 声明按各自口径解。解不出（width auto/
+            // indefinite）回 attr ih。旧「attr 恒」仅 WPT 1:1 attr 案无区分度（
+            // keyword-sizes-on-replaced 全页 canvas 100×100，transfer≡attr）——R3796
+            // 域（非 1:1 + width kw + CSS ar）transfer=固有宽/ar≠attr：
+            // replaced-element-048 canvas 100×50 + w:max-content + max-h:max-content +
+            // ar:1 应 max-content h=100/1=100 钳 height 500（旧 attr 50 红透）。
+            // 68 型（width auto）仍走 attr 兜底不翻（110×110 锚维持）。
+            // https://drafts.csswg.org/css-sizing-3/#content-based-minimum
+            let w_base = px_content(&style.width, frame_w)
+                .or_else(|| match &style.width {
+                    LengthValue::Percentage(p) => cb_width.map(|cb| (*p as f32 / 100.0 * cb).max(0.0)),
+                    _ => None,
+                })
+                .or_else(|| matches!(style.width, LengthValue::Stretch).then_some(w_fit).flatten())
+                .or_else(|| match &style.width {
+                    LengthValue::FitContent(_) => attr_dim
+                        .map(|(iw, _)| iw.min(w_fit.unwrap_or(f32::INFINITY)))
+                        .filter(|v| *v > 0.0),
+                    LengthValue::MinContent | LengthValue::MaxContent => attr_dim.map(|(iw, _)| iw),
+                    _ => None,
+                });
             let w_kw_val = d_h0.map(|hv| ratio * hv).or(attr_dim.map(|(iw, _)| iw));
-            let h_kw_val = attr_dim.map(|(_, ih)| ih);
+            let h_kw_val = w_base.map(|wv| wv / ratio).or(attr_dim.map(|(_, ih)| ih));
             let mut w_c = axis(
                 &style.width,
                 &style.min_width,
