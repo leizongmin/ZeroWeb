@@ -125,3 +125,117 @@ fn sign_abs_scale_slot_static_acceptance() {
     // number 槽 % 叶拒（percentage-without-context 语料）：sign(50%) 擦除形。
     assert!(!crate::property::validate_decl_value("scale", "calc(sign(50%) * 180)"));
 }
+
+// ── k312 progress() computed 收官钉测（progress-computed 语料 8F 桶驱动）──
+// 六链（页面语境 font=10px、:root=10px、Normal lh=12px）：内层
+// progress(100px, 2rex, 10ex)=2.25 钳 1 → sign(10010−120)=1 → outer 钳 1。
+
+/// 六链写面真值：opacity 0.4 / order 10 / flex-grow 30、0.25 / column-count 4 /
+/// scale 2——此前各槽 write-face 求值（eval_calc(None)/无 lh/rex ctx/纯 u32
+/// 文法）整条拒或归 0。
+#[test]
+fn k312_progress_six_chain_write_face_values() {
+    let font10_root10 = |mut style: ComputedStyle| {
+        style.font_size = zero_css_parser::values::LengthValue::Px(10.0);
+        style.root_font_size = Some(10.0);
+        style
+    };
+    // L48 opacity（旧径 eval_calc(None) 存 0）。
+    let mut style = font10_root10(ComputedStyle::default());
+    assert!(
+        apply_property_value(
+            &mut style,
+            "opacity",
+            "calc(progress(sign(1001em - 10lh * progress(100px, 2rex, 10ex)) * 10em, 2rem, 12em) / 2)"
+        ),
+        "opacity 六链须受理"
+    );
+    assert_eq!(style.opacity, 0.4, "opacity 六链应 0.4");
+    // L49 order（旧径 eval_int_math_value 无 lh/rex 拒收）。
+    let mut style = font10_root10(ComputedStyle::default());
+    assert!(
+        apply_property_value(
+            &mut style,
+            "order",
+            "calc(progress(sign(1001em - 10lh * progress(100px, 2rex, 10ex)) * 20em, 2rem, 12em) * 10)"
+        ),
+        "order 六链须受理"
+    );
+    assert_eq!(style.order, 10, "order 六链应 10");
+    // L50/L51 flex-grow（旧径 eval_calc(None) 拒收）。
+    let mut style = font10_root10(ComputedStyle::default());
+    assert!(
+        apply_property_value(
+            &mut style,
+            "flex-grow",
+            "calc(progress(sign(1001em - 10lh * progress(100px, 2rex, 10ex)) * 20em, 2rem, 12em) * 30)"
+        ),
+        "flex-grow ×30 须受理"
+    );
+    assert_eq!(style.flex_grow, 30.0);
+    let mut style = font10_root10(ComputedStyle::default());
+    assert!(
+        apply_property_value(
+            &mut style,
+            "flex-grow",
+            "calc(progress(sign(1001em - 10lh * progress(100px, 2rex, 10ex)) * 20em, 2rem, 12em) / 4)"
+        ),
+        "flex-grow /4 须受理"
+    );
+    assert_eq!(style.flex_grow, 0.25);
+    // L52 column-count（旧径 parse_column_count 纯 u32 文法拒收）。
+    let mut style = font10_root10(ComputedStyle::default());
+    assert!(
+        apply_property_value(
+            &mut style,
+            "column-count",
+            "calc(progress(sign(1001em - 10lh * progress(100px, 2rex, 10ex)) * 20em, 2rem, 12em) * 4)"
+        ),
+        "column-count 六链须受理"
+    );
+    assert!(
+        matches!(style.column_count,
+            crate::property::types::ColumnCountComputedValue::Number(n) if n == 4),
+        "column-count 六链应 Number(4)"
+    );
+    // L53 scale（旧径 root=16 烘焙＋无 lh/rex 拒收）。
+    let mut style = font10_root10(ComputedStyle::default());
+    assert!(
+        apply_property_value(
+            &mut style,
+            "scale",
+            "calc(progress(sign(1001em - 10lh * progress(100px, 2rex, 10ex)) * 20em, 2rem, 12em) * 2)"
+        ),
+        "scale 六链须受理"
+    );
+    assert!(
+        matches!(
+            style.individual_scale,
+            Some(zero_css_parser::values::TransformFunction::Scale(2.0, Some(2.0)))
+        ),
+        "scale 六链应 Scale(2)"
+    );
+}
+
+/// L45 margin 混族 % progress 树保留门：含 % 叶 ∧ 非全 % 族 → computed 转换
+/// 不强解（保留 Calc 交布局期按包含块解析）；全 % 族 / 纯 px 族不保留
+///（符号解 / 富 ctx 强解臂既有通道）。
+#[test]
+fn k312_mixed_pct_progress_tree_preserved_at_computed() {
+    let mixed = zero_css_parser::values::parse_math_function("calc(progress(50%, 0px, 100px) * 10px)").unwrap();
+    assert!(
+        crate::computed::calc_contains_percentage(&mixed),
+        "混族 %-progress 树须保留（布局期解）"
+    );
+    let all_pct =
+        zero_css_parser::values::parse_math_function("calc(progress(abs(5%), hypot(3%, 4%), 10%) * 1px)").unwrap();
+    assert!(
+        !crate::computed::calc_contains_percentage(&all_pct),
+        "全 % 族 progress 符号解，不保留"
+    );
+    let px_only = zero_css_parser::values::parse_math_function("calc(progress(100px, 2rex, 10ex) * 1px)").unwrap();
+    assert!(
+        !crate::computed::calc_contains_percentage(&px_only),
+        "纯 px 族 progress 富 ctx 强解，不保留"
+    );
+}

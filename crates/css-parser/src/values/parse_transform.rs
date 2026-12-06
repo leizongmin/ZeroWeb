@@ -730,17 +730,42 @@ pub fn parse_individual_scale(
     font_size_px: Option<f64>,
     sibling: Option<(u64, u64)>,
 ) -> Option<TransformFunction> {
+    parse_individual_scale_with_metrics(value, font_size_px, None, None, sibling)
+}
+
+/// [`parse_individual_scale`] 的元素真值形（k312）：number 型 math 树求值随
+/// root/lh 基准（progress-computed scale 链 lh/rex/rem 判例）。None = 无元素
+/// 视图维持 16px 约定口径（rotate/transform 既有通道不穿线，挂账）。
+pub fn parse_individual_scale_with_metrics(
+    value: &str,
+    font_size_px: Option<f64>,
+    root_font_size_px: Option<f64>,
+    line_height_px: Option<f64>,
+    sibling: Option<(u64, u64)>,
+) -> Option<TransformFunction> {
     let value = value.trim();
     // 裸数学函数整体为单个 <number> 文法位（`scale: round(1.4, 1)` 等多参形）——
     // 先于空白/逗号分词尝试（同 rotate 批注：分词会拆开函数实参表）。%-typed
     // math 树走 k302 % ≡ number÷100 通道（[`eval_pct_dimension_tree_value`]
     // 基准消解后 /100 归一；sign 内 % 否决面保持——None 回落 number 通道再拒）；
-    // number 型树回落 [`parse_finite_number_math`] 既有通道（sibling/
+    // number 型树回落 k312 富基准求值（em/rem/lh/rex 叶随元素真值；六链判例），
+    // 仍不可解再落 [`parse_finite_number_math`] 既有通道（sibling/
     // tree-counting 上下文零漂移，k301 槽位门）。
     // https://drafts.csswg.org/css-transforms-2/#individual-transforms
     if let Some(expr) = parse_math_function(value) {
         let n = super::types::eval_pct_dimension_tree_value(&expr, font_size_px, sibling)
             .map(|v| v / 100.0)
+            .or_else(|| {
+                // k312：number 型树富基准求值（文法门集在
+                // parse_finite_number_math_with_metrics 内与旧径 byte 同形）。
+                super::transform_helpers::parse_finite_number_math_with_metrics(
+                    value,
+                    font_size_px,
+                    root_font_size_px,
+                    line_height_px,
+                    sibling,
+                )
+            })
             .or_else(|| parse_finite_number_math(value, font_size_px, sibling))?;
         return Some(TransformFunction::Scale(n, Some(n)));
     }

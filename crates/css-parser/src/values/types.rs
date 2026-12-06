@@ -2875,14 +2875,33 @@ pub fn eval_calc_with_font(
     // https://drafts.csswg.org/css-values-5/#tree-counting
     sibling: Option<(u64, u64)>,
 ) -> Option<f64> {
+    eval_number_with_font_metrics(expr, font_size_px, None, None, sibling)
+}
+
+/// 携带根字号真值与元素 used line-height 的 font 槽求值入口（k312）：
+/// write-face number 槽 math 求值（progress-computed 六链 lh/rex/rem 驱动——
+/// `calc(progress(sign(1001em - 10lh * progress(100px, 2rex, 10ex)) * 20em,
+/// 2rem, 12em) * 10)` 须 em/rem/lh/rex 全可解）。`root_font_size_px` None =
+/// 元素字号 ≠ 根字号不可知，rem 叶按 parse 期 default 16px 口径（与
+/// [`eval_calc_with_font`] 旧径 byte 同形——scale-animation
+/// `sign(20rem - 20px)` 判例）；`line_height_px` None = lh 叶 fail-closed
+///（[`CalcContext::line_height`] 同口径）。root_x_height 随根真值 ×0.5
+/// 约定派生（rex 叶）；根不可知时 None → rex fail-closed（既有口径）。
+/// https://drafts.csswg.org/css-values-4/#font-relative-lengths
+pub fn eval_number_with_font_metrics(
+    expr: &CalcExpr,
+    font_size_px: Option<f64>,
+    root_font_size_px: Option<f64>,
+    line_height_px: Option<f64>,
+    sibling: Option<(u64, u64)>,
+) -> Option<f64> {
     match font_size_px {
         Some(f) => {
             let ctx = CalcContext {
                 font_size: Some(f),
-                // rem 根基准同 parse 期 default 口径 16px（元素字号 ≠ 根字号，
-                // 仅设元素字号使 rem 叶 fail-closed——scale-animation
-                // `sign(20rem - 20px)` 端点 26→0 全崩根因）。
-                root_font_size: Some(16.0),
+                root_font_size: Some(root_font_size_px.unwrap_or(16.0)),
+                root_x_height: root_font_size_px.map(|r| r * 0.5),
+                line_height: line_height_px,
                 // ex/ch/视口默认基准（k221）同 [`eval_calc_with_default_font`]
                 // 口径：字体相对维度按元素字号比例约定（×0.5，16px→8px），
                 // 视口按 runner 默认 800×600。对称 atan2 形角度与基准值无关。
@@ -3377,6 +3396,43 @@ fn progress_is_percent_family(exprs: [&CalcExpr; 3]) -> bool {
         }
     }
     exprs.iter().all(|e| walk(e))
+}
+
+/// progress() 实参是否「% 叶混其他长度维度」（% 叶需属性真实基准，computed
+/// 期不可解，保留至布局期按包含块解析）：任一 progress 节点实参含 % 叶且
+/// 非全 % 族（复合树逐节点下降——`calc(progress(50%, 0px, 100px) * 10px)`
+/// 判例 Progress 嵌于 BinaryOp）。全 % 族比值基准无关
+///（[`progress_is_percent_family`] 符号解臂 computed 期可解）与无 % 树均
+/// false。style-system computed 转换保留门用——此前 Progress 恒「无布局
+/// 依赖」使混族树在 computed 期强解 fail 归零（progress-computed margin
+/// 判例应 5px @wrapper 100px）。
+/// <https://drafts.csswg.org/css-values-5/#progress>
+pub fn calc_progress_mixed_family(expr: &CalcExpr) -> bool {
+    fn progress_mixed(expr: &CalcExpr) -> bool {
+        if let CalcExpr::Progress { value, start, end, .. } = expr {
+            let args = [value.as_ref(), start.as_ref(), end.as_ref()];
+            args.iter().any(|e| calc_expr_has_percentage_leaf(e)) && !progress_is_percent_family(args)
+        } else {
+            false
+        }
+    }
+    match expr {
+        CalcExpr::Progress { .. }
+        | CalcExpr::Anchor { .. }
+        | CalcExpr::Number(_)
+        | CalcExpr::Length(_)
+        | CalcExpr::Time(_)
+        | CalcExpr::Resolution(_)
+        | CalcExpr::TreeCounting(_) => progress_mixed(expr),
+        CalcExpr::BinaryOp(left, _, right) => calc_progress_mixed_family(left) || calc_progress_mixed_family(right),
+        CalcExpr::Min(args) | CalcExpr::Max(args) => args.iter().any(calc_progress_mixed_family),
+        CalcExpr::Clamp { min, val, max } => {
+            calc_progress_mixed_family(min) || calc_progress_mixed_family(val) || calc_progress_mixed_family(max)
+        }
+        CalcExpr::UnaryOp(_, inner) => calc_progress_mixed_family(inner),
+        CalcExpr::BinaryMathOp(_, a, b) => calc_progress_mixed_family(a) || calc_progress_mixed_family(b),
+        CalcExpr::Mix(items) => items.iter().any(|it| calc_progress_mixed_family(&it.value)),
+    }
 }
 
 /// round 族 B=±∞（A 有限）的 ±0 结果：签号随 A（css-values-4 §round-func

@@ -143,7 +143,7 @@ pub(crate) fn eval_ident_concat(inner: &str, sibling: Option<(u64, u64)>, font_p
             let v = tok
                 .parse::<i64>()
                 .ok()
-                .or_else(|| super::parse::eval_int_math_value(tok, sibling, font_px, None, None))?; // k252 探针面 rem 基 16px 约定＋k253 容器基 None;
+                .or_else(|| super::parse::eval_int_math_value(tok, sibling, font_px, None, None, None))?; // k252 探针面 rem 基 16px 约定＋k253 容器基 None;
             out.push_str(&v.to_string());
             i = end;
         } else if b.is_ascii_alphabetic() || b == b'_' {
@@ -153,7 +153,7 @@ pub(crate) fn eval_ident_concat(inner: &str, sibling: Option<(u64, u64)>, font_p
             let end = take_balanced_token(bytes, i);
             let tok = &inner[i..end];
             if tok.contains('(') {
-                let v = super::parse::eval_int_math_value(tok, sibling, font_px, None, None)?; // k252 探针面 rem 基 16px 约定＋k253 容器基 None
+                let v = super::parse::eval_int_math_value(tok, sibling, font_px, None, None, None)?; // k252 探针面 rem 基 16px 约定＋k253 容器基 None
                 out.push_str(&v.to_string());
             } else {
                 out.push_str(tok);
@@ -544,16 +544,16 @@ mod tests {
     fn k279_eval_int_math_bare_tree_counting() {
         // eval_int_math_value 裸 tree-counting 桥（此前 NAMES 缺口整槽拒）。
         assert_eq!(
-            crate::property::parse::eval_int_math_value("sibling-index()", Some((3, 3)), Some(16.0), None, None),
+            crate::property::parse::eval_int_math_value("sibling-index()", Some((3, 3)), Some(16.0), None, None, None),
             Some(3)
         );
         assert_eq!(
-            crate::property::parse::eval_int_math_value("sibling-count()", Some((3, 3)), Some(16.0), None, None),
+            crate::property::parse::eval_int_math_value("sibling-count()", Some((3, 3)), Some(16.0), None, None, None),
             Some(3)
         );
         // 缺席 fail-closed；calc 包裹形既有通道不受扰。
         assert_eq!(
-            crate::property::parse::eval_int_math_value("sibling-index()", None, Some(16.0), None, None),
+            crate::property::parse::eval_int_math_value("sibling-index()", None, Some(16.0), None, None, None),
             None
         );
         assert_eq!(
@@ -561,6 +561,7 @@ mod tests {
                 "calc(sibling-index() * 2)",
                 Some((3, 3)),
                 Some(16.0),
+                None,
                 None,
                 None
             ),

@@ -482,6 +482,18 @@ pub(crate) fn own_font_size_px(style: &ComputedStyle) -> f64 {
     }
 }
 
+/// k312：math 槽 write-face 求值的 lh 基准（css-values-4 §lh：lh = 元素
+/// used line-height）。Normal 按 UA 惯例 1.2×font（k290 槽侧口径）、Number
+/// 系数 × font；Length 形 fail-closed None（真实 used 行高在 computed 解析
+/// 站才确定，write-face 无——line-height 长度形元素 × lh-unit 树挂账）。
+pub(crate) fn math_slot_line_height_px(style: &ComputedStyle, font_size_px: f64) -> Option<f64> {
+    match &style.line_height {
+        LineHeightValue::Normal => Some(font_size_px * 1.2),
+        LineHeightValue::Number(n) => Some(font_size_px * n),
+        LineHeightValue::Length(_) => None,
+    }
+}
+
 /// R5193：font 相对长度（em）按所属元素字号绝对化为 px（css-transforms-1
 /// #transform-property computed value）；其余单位原样保留（% 相对参考框，
 /// 绘制期解析；rem 根依赖面维持记档候选，同 R4643 口径）。
@@ -1065,7 +1077,19 @@ pub fn apply_advanced_property_value(
                 style.individual_scale = None;
                 return true;
             }
-            if let Some(f) = values::parse_individual_scale(value, Some(own_font_size_px(style)), sibling) {
+            // k312：根字号/行高真值穿线（progress-computed scale 链
+            // `calc(progress(sign(1001em - 10lh * progress(100px, 2rex, 10ex))
+            // * 20em, 2rem, 12em) * 2)` 应 2——parse 期 root=16 烘焙＋无 lh/rex
+            // 整条拒收）。
+            // https://drafts.csswg.org/css-values-4/#font-relative-lengths
+            let scale_font = own_font_size_px(style);
+            if let Some(f) = values::parse_individual_scale_with_metrics(
+                value,
+                Some(scale_font),
+                style.root_font_size.map(f64::from),
+                math_slot_line_height_px(style, scale_font),
+                sibling,
+            ) {
                 style.individual_scale = Some(f);
                 return true;
             }
@@ -2288,6 +2312,24 @@ pub fn apply_advanced_property_value(
                     ColumnCountValue::Auto => ColumnCountComputedValue::Auto,
                     ColumnCountValue::Number(n) => ColumnCountComputedValue::Number(n),
                 };
+                return true;
+            }
+            // <integer [1, ∞]> 文法位接受顶层数学函数（CSS Values 4 §10.5 型别
+            // 表，order 臂同口径 eval_int_math_value 取整；k312 progress-computed
+            // column-count 链 `… * 4` 应 4——此前 parse_column_count 纯 u32 文法
+            // 无 math 通道整条拒）。值域下界 1 同文法（0/auto 已由上文法臂承）。
+            // https://drafts.csswg.org/css-values-4/#calc-type-checking
+            let cc_font = own_font_size_px(style);
+            if let Some(v) = super::parse::eval_int_math_value(
+                value,
+                sibling,
+                Some(cc_font),
+                style.root_font_size.map(f64::from),
+                style.container_inline_size.map(f64::from),
+                math_slot_line_height_px(style, cc_font),
+            ) && v >= 1
+            {
+                style.column_count = ColumnCountComputedValue::Number(v.min(u32::MAX as i64) as u32);
                 return true;
             }
         }

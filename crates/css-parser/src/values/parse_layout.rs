@@ -240,6 +240,23 @@ pub fn parse_cursor(value: &str) -> Option<CursorValue> {
 /// 支持数值（0.0-1.0）和百分比（如 `50%` → 0.5）。
 /// 结果限制在 [0.0, 1.0] 范围内。
 pub fn parse_opacity(value: &str) -> Option<f64> {
+    parse_opacity_with_metrics(value, None, None, None, None)
+}
+
+/// [`parse_opacity`] 的元素真值形（k312）：math 求值随 sibling/font/root/lh
+/// 基准（progress-computed 六链 lh/rex/rem 判例——`calc(progress(sign(1001em
+/// − 10lh * progress(100px, 2rex, 10ex)) * 10em, 2rem, 12em) / 2)` 应 0.4，
+/// 旧 `eval_calc(expr, None)` 无基准求值 0 入库）。None = 无元素视图维持
+/// 既有 16px 约定口径。
+///
+/// <https://drafts.csswg.org/css-values-4/#font-relative-lengths>
+pub fn parse_opacity_with_metrics(
+    value: &str,
+    sibling: Option<(u64, u64)>,
+    font_px: Option<f64>,
+    root_font_px: Option<f64>,
+    line_height_px: Option<f64>,
+) -> Option<f64> {
     let value = value.trim();
     if value.ends_with('%') {
         let pct: f64 = value.trim_end_matches('%').parse().ok()?;
@@ -263,7 +280,7 @@ pub fn parse_opacity(value: &str) -> Option<f64> {
         if !calc_expr_is_number(&expr) {
             return None;
         }
-        let v = eval_calc(&expr, None)?;
+        let v = super::types::eval_number_with_font_metrics(&expr, font_px, root_font_px, line_height_px, sibling)?;
         // §10.12 Range Checking：NaN censor-to-zero 在此入库（0.0）；±∞
         // fail-closed None（∞ opacity 有效但槽位承载未建模——
         // FIXME(types.rs:1420 同族) ∞ 管线桶另刀）。

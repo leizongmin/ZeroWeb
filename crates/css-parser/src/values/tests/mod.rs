@@ -7,6 +7,7 @@ mod columns;
 mod coverage;
 mod infinity_nan;
 mod k255_color_math_component;
+mod k312_progress_computed_tests;
 mod random;
 mod sign_abs;
 mod transform_coverage_final;

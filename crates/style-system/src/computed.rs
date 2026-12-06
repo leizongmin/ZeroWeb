@@ -1660,10 +1660,12 @@ pub(crate) fn calc_contains_percentage(expr: &CalcExpr) -> bool {
         CalcExpr::Mix(items) => items.iter().any(|it| calc_contains_percentage(&it.value)),
         // tree-counting 叶是 DOM 序号产出（无百分比；求值桥挂账期 eval 返
         // None 由消费方 fail 策略兜底）。
-        // progress() 恒产出 <number>（css-values-5 §progress）——实参 % 在
-        // 函数内比值消解不外泄，不构成 computed 期布局依赖（与 css-parser
-        // expr_has_percentage_leaf_outside_progress 同口径）。
-        CalcExpr::Progress { .. } => false,
+        // progress() % 叶分形（k312）：全 % 族比值基准无关（css-values-5
+        // §progress 函数内消解，computed 期可解）不保留；混族（% 与 px/em
+        // 等混）% 叶需属性真实基准——保留树交 used 值通道按包含块解析
+        //（progress-computed margin `calc(progress(50%, 0px, 100px) * 10px)`
+        // 应 5px @wrapper 100px 判例；此前恒 false 落 `_` 强解臂存 Px(0)）。
+        CalcExpr::Progress { .. } => zero_css_parser::values::calc_progress_mixed_family(expr),
         CalcExpr::TreeCounting(_) => false,
     }
 }

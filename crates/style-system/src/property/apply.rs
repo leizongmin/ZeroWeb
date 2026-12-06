@@ -1304,7 +1304,18 @@ pub fn apply_property_value_with_quirks(
             return true;
         }
         "opacity" => {
-            if let Some(v) = values::parse_opacity(value) {
+            // k312：math 求值随元素真值（sibling/font/root/lh——progress-computed
+            // 六链 `calc(progress(sign(1001em - 10lh * …) * 10em, 2rem, 12em) / 2)`
+            // 应 0.4；旧径无基准求值 0 入库）。
+            // https://drafts.csswg.org/css-values-4/#font-relative-lengths
+            let font = super::apply_advanced::own_font_size_px(style);
+            if let Some(v) = values::parse_opacity_with_metrics(
+                value,
+                sibling,
+                Some(font),
+                style.root_font_size.map(f64::from),
+                super::apply_advanced::math_slot_line_height_px(style, font),
+            ) {
                 style.opacity = v;
                 return true;
             }
@@ -1792,9 +1803,21 @@ pub fn apply_property_value_with_quirks(
         // 维持拒 ∞（挂账：taffy shrink ∞ 臂），普通 math 表达式放行。
         // https://www.w3.org/TR/css-flexbox-1/#flex-grow-property
         "flex-grow" => {
+            // k312：math 求值随元素真值（sibling/font/root/lh）——progress-computed
+            // flex-grow 链 `calc(progress(sign(1001em - 10lh * …) * 20em, 2rem,
+            // 12em) * 30)` 应 30（旧 `eval_calc(&e, None)` 无基准整条拒收）。
+            // https://drafts.csswg.org/css-values-4/#font-relative-lengths
+            let font = super::apply_advanced::own_font_size_px(style);
             let v = value.parse::<f64>().ok().or_else(|| {
-                zero_css_parser::values::parse_math_function(value)
-                    .and_then(|e| zero_css_parser::values::eval_calc(&e, None))
+                zero_css_parser::values::parse_math_function(value).and_then(|e| {
+                    zero_css_parser::values::eval_number_with_font_metrics(
+                        &e,
+                        Some(font),
+                        style.root_font_size.map(f64::from),
+                        super::apply_advanced::math_slot_line_height_px(style, font),
+                        sibling,
+                    )
+                })
             });
             // `v >= 0.0` 同时拒负值、-∞ 与 NaN；+∞ 是值域合法上界
             if let Some(v) = v
@@ -1877,6 +1900,8 @@ pub fn apply_property_value_with_quirks(
                 Some(super::apply_advanced::own_font_size_px(style)),
                 style.root_font_size.map(f64::from),
                 style.container_inline_size.map(f64::from),
+                // k312：lh 基准（progress-computed order 链 `10lh` 叶）
+                super::apply_advanced::math_slot_line_height_px(style, super::apply_advanced::own_font_size_px(style)),
             ) {
                 style.order = v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
                 return true;
@@ -1913,6 +1938,8 @@ pub fn apply_property_value_with_quirks(
                 Some(super::apply_advanced::own_font_size_px(style)),
                 style.root_font_size.map(f64::from),
                 style.container_inline_size.map(f64::from),
+                // k312：lh 基准（order 臂同口径）
+                super::apply_advanced::math_slot_line_height_px(style, super::apply_advanced::own_font_size_px(style)),
             ) {
                 style.math_depth = v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
                 return true;

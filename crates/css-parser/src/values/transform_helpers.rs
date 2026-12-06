@@ -16,6 +16,20 @@ pub(super) fn parse_finite_number_math(
     font_size_px: Option<f64>,
     sibling: Option<(u64, u64)>,
 ) -> Option<f64> {
+    parse_finite_number_math_with_metrics(value, font_size_px, None, None, sibling)
+}
+
+/// [`parse_finite_number_math`] 的元素真值形（k312）：number 槽 math 求值随
+/// root/lh 基准（progress-computed scale 链 lh/rex/rem 判例）。门集与旧径
+/// byte 同形（span 角度单位顶层拒＋`calc_expr_is_number` 型别门＋sign/abs
+/// 内 % 否决），差异仅在求值基准富化——文法面零扩。
+pub(super) fn parse_finite_number_math_with_metrics(
+    value: &str,
+    font_size_px: Option<f64>,
+    root_font_size_px: Option<f64>,
+    line_height_px: Option<f64>,
+    sibling: Option<(u64, u64)>,
+) -> Option<f64> {
     let trimmed = value.trim();
     if let Ok(number) = trimmed.parse::<f64>() {
         return number.is_finite().then_some(number);
@@ -35,7 +49,8 @@ pub(super) fn parse_finite_number_math(
     if super::types::calc_expr_has_pct_under_sign_abs_erasure(&expr) {
         return None;
     }
-    let value = super::types::eval_calc_with_font(&expr, font_size_px, sibling)?;
+    let value =
+        super::types::eval_number_with_font_metrics(&expr, font_size_px, root_font_size_px, line_height_px, sibling)?;
     // CSS Values 4 §10.10/§10.6：NaN 与 ±∞ 求值结果均合法非 invalid，computed
     // 期 censor（NaN→0、∞→属性范围钳）由消费面承担。±∞ 放行由
     // calc-infinity-nan-computed `scale: calc(infinity)` / `scale: calc(1 /

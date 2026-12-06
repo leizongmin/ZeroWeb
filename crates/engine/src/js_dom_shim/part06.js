@@ -4175,6 +4175,9 @@
   // 刀k309 face 指纹（bin 数据段字面，电池指纹门 grep 用）。
   var _zwK309Face = 'ZW-K309-GROUPING-FACE';
   var _zwK310Face = 'ZW-K310-SCT-FORM-FACE';
+  // 刀k312 face 指纹（progress() computed 收官：write-face ctx 富化＋混族
+  // % 树保留——bin 数据段字面，chain12 电池指纹门 grep 用）。
+  var _zwK312Face = 'ZW-K312-PROGRESS-COMPUTED-FACE';
   if (typeof globalThis.CSSContainerRule !== 'function') {
     globalThis.CSSContainerRule = function CSSContainerRule() {};
   }

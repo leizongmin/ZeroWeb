@@ -1243,6 +1243,9 @@ pub(crate) fn eval_int_math_value(
     font_px: Option<f64>,
     root_font_px: Option<f64>,
     container_px: Option<f64>,
+    // k312：lh 基准（css-values-4 §lh 元素 used line-height）——order/column-count
+    // math 链 `10lh` 叶判例；None = 消费方无 used 行高视图维持 fail-closed。
+    line_height_px: Option<f64>,
 ) -> Option<i64> {
     // sign/abs 型别擦除函数实参的 time 原子（signs-abs-computed
     // `z-index: sign(1s)`/`sign(-1ms)` 族驱动）：共享入口 allow_time=false 拒
@@ -1296,6 +1299,10 @@ pub(crate) fn eval_int_math_value(
             sibling_count: sibling.map(|(_, count)| count),
             font_size: Some(font),
             root_font_size: Some(root_font_px.unwrap_or(crate::computed::ROOT_FONT_SIZE)),
+            // k312：rex 随根字号真值 ×0.5 约定派生（None = 根不可知维持
+            // fail-closed）；lh 随消费方 used 行高基准。
+            root_x_height: root_font_px.map(|r| r * 0.5),
+            line_height: line_height_px,
             x_height: Some(font * 0.5),
             ch_width: Some(font * 0.5),
             cap_height: Some(font * 0.8),
@@ -1348,7 +1355,7 @@ pub fn parse_z_index_with_sibling(
         // 以 `z-index: sign(-3)` 形态驱动）。型别须整体 <number>（calc_expr_is_number
         // 拒长度/角度叶），求值四舍五入取整（css-values-4 整数维度 computed 取整；
         // sign/abs/round 已整不受影响）。
-        .or_else(|| eval_int_math_value(value, sibling, font_px, root_font_px, container_px))?;
+        .or_else(|| eval_int_math_value(value, sibling, font_px, root_font_px, container_px, None))?;
     let clamped = int.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
     Some(ZIndexValue::Integer(clamped))
 }
