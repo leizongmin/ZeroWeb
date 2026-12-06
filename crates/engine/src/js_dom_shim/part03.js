@@ -18826,13 +18826,16 @@
     // steps 须派发（HTML custom-elements §attribute change steps：oldValue null
     // 表 absent，'' 表空串值）。旧 o===nv 归一把 absent↔'' 误判同值吞派发（WPT
     // the-stylepropertymap/inline/attribute-changed-callback clear 面实证）。
-    // 同态同值仍不回调（同值 set/remove 无 change，spec 一致）。
-    var o = oldVal == null ? '' : String(oldVal);
-    var nv = newVal == null ? '' : String(newVal);
+    // （回调收 raw oldVal/newVal，非归一串。）
     // 刀115：force 臂——ARIA Element 反射 IDL set 同值（''→''）仍派发（显式引用
     // 态变更即 reaction，WPT AriaMixin-element-attributes 'replacing' 子测期望
     // {oldValue:'', newValue:''}）。
-    if (o === nv && (oldVal == null) === (newVal == null) && !force) return;
+    // 刀215：同值 set 语义也派发——DOM spec「set an attribute value」的 attribute
+    // change steps 无条件入队，值恒等不豁免（WPT reactions/DOMStringMap 同值面期望
+    // {oldValue:'bar', newValue:'bar'} 派发；旧 o===nv 归一并吞同值面）。仅
+    // absent→absent（属性态零变化）仍吞；remove/toggle 的 no-op 路径不传 force，
+    // 经本 gate 保持吞。
+    if (oldVal == null && newVal == null && !force) return;
     var cb = ctor.prototype && ctor.prototype.attributeChangedCallback;
     if (typeof cb === 'function') {
       // WC-M1 切片 3（web-components goal）：spec `attributeChangedCallback` 签名 4 参
@@ -21173,8 +21176,23 @@
     if (!hasTarget) {
       throw new (globalThis.DOMException || DOMException || Error)('commitStyles: animation has no target element', 'InvalidStateError');
     }
+    // 刀215：commitStyles 亦 CEReactions——_applyEndState 经 __zw_set_style_handle
+    // 声明通道写 style 内容属性（属性串已同步）但仅 MO notify，无 attributeChanged
+    // 反应。capture 形同 setAttribute 面：apply 前捕 entry/old，apply 后读回新值
+    // 派发（WPT reactions/Animation commitStyles 两面）。值恒等不豁免（spec「set an
+    // attribute value」变更步无条件；gate 只吞 absent→absent，未写属性时 old/new
+    // 双 null 自吞）。
+    var _csEntry215 = (typeof _ceEntryFor === 'function' && typeof _elKey === 'function')
+      ? _ceEntryFor(_elKey(this._sel, this._handle), this._sel, this._handle) : null;
+    var _csOld215 = _csEntry215 ? _ce_attrValue(this._sel, this._handle, 'style') : null;
     this._applyEndState(true);
     this._committed = true;
+    if (_csEntry215) {
+      try {
+        var _csNew215 = _ce_attrValue(this._sel, this._handle, 'style');
+        _ce_dispatchAttrChange(_csEntry215, _makeProxy(this._sel, this._handle), 'style', _csOld215, _csNew215, null, false);
+      } catch (_e215cs) {}
+    }
   };
   Animation.prototype.persist = function () {};
   // 动画值进 gCS 刀：currentTime 改原型访问器——set 通知引擎注册表 seek（hold
@@ -23309,9 +23327,33 @@
           var _r374moId = _mo_id(handle, sel);
           var _r374old = (_r374moId != null && _mo_any_wants_attr_old(_r374moId, 'class'))
             ? _mo_read_attr(sel, handle, 'class') : null;
+          // 刀215：stringifier 赋值（el.classList = 'x' 经 PutForwards → value setter）
+          // 亦 CEReactions——capture 形镜像刀117e write()（part03 同族 dispatch）。
+          // WPT reactions/DOMTokenList stringifier 三面此前零派发（本 trap 只写属性
+          // +MO notify，无 attributeChanged 反应）。force=true 同 write() 语义
+          //（write 恒＝属性变更步已跑）。
+          var _r374CeEntry = (typeof _ceEntryFor === 'function') ? _ceEntryFor(_elKey(sel, handle), sel, handle) : null;
+          var _r374CeOld = _r374CeEntry ? _ce_attrValue(sel, handle, 'class') : null;
           _classCache[key] = _r374lit;
           if (handle) __zw_set_attr_handle(handle, 'class', _r374lit);
           else __zw_set_attr(sel, 'class', _r374lit);
+          // R122 实例层同步须先于 attributeChanged 派发（刀117e 序——callback 内
+          // getAttribute 实例优先读，后置同步记 stale 旧值）。
+          try {
+            var _r374Inst = _zwAttrInstances.get(key);
+            if (_r374Inst) {
+              var _r374Hit = false;
+              for (var _r374ci = 0; _r374ci < _r374Inst.length; _r374ci++) {
+                if (_r374Inst[_r374ci].qname === 'class') { _r374Inst[_r374ci].value = _r374lit; _r374Hit = true; break; }
+              }
+              if (!_r374Hit) _zwAttrInstUpsert(key, 'class', null, null, 'class', _r374lit);
+            }
+          } catch (_e215clsR122) {}
+          if (_r374CeEntry) {
+            try {
+              _ce_dispatchAttrChange(_r374CeEntry, _makeProxy(sel, handle), 'class', _r374CeOld, _r374lit, null, true);
+            } catch (_e215clsCe) {}
+          }
           _mo_notify(sel, handle, { type: 'attributes', attributeName: 'class', oldValue: _r374old });
           return true;
         }
@@ -30882,7 +30924,12 @@
       try { _ceApplyConn(node, false); } catch (_eOhD) {}
     }
     var idx = -1;
-    if (parent.childNodes && typeof parent.childNodes.indexOf === 'function') {
+    // 刀215：首臂须真数组——R140 live childNodes 是 proxy（get trap 回落 Array.prototype
+    // 方法可达 indexOf/splice，deleteProperty 对 canonical 索引返 false），V8 内部
+    // Array.splice 走 Delete 即硬抛 TypeError（无 sel/handle 的 CE wrapper 落本
+    // setter、parentNode 为 trap-world 元素时崩，WPT reactions/Element outerHTML 面）。
+    // 非数组（proxy）parent 落下方 __zwHandle bucket 臂走 _handleChildren 真数组。
+    if (parent.childNodes && Array.isArray(parent.childNodes) && typeof parent.childNodes.indexOf === 'function') {
       idx = parent.childNodes.indexOf(node);
       if (idx >= 0) {
         parent.childNodes.splice(idx, 1);

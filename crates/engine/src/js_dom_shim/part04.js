@@ -19623,13 +19623,17 @@
           // attribute」钉面 mid-hide IDL 写后 getAttribute 读新值依赖此步）。
           var _pv167IdlOld = _zwTopLayer[key] ? _zwReadPopover(sel, handle) : undefined;
           if (value === null || value === undefined) {
-            if (handle && typeof __zw_remove_attr_handle === 'function') __zw_remove_attr_handle(handle, 'popover');
+            // 刀215：handle 臂同 sel 臂置 moAttr——handle 元素 IDL 写经汇流点
+            //（part05 `if (moAttr)`）才派发 attributeChanged（_ceSetEntry/_ceSetOld
+            // 已在 set trap 头通用捕获，_zwCeReflectionAttr 映射 popover→popover）；
+            // 旧 handle 臂静默写零反应（WPT reactions/HTMLElement popover 两面）。
+            if (handle && typeof __zw_remove_attr_handle === 'function') { __zw_remove_attr_handle(handle, 'popover'); moAttr = 'popover'; }
             else if (!handle && typeof __zw_remove_attr === 'function') { __zw_remove_attr(sel, 'popover'); moAttr = 'popover'; }
             try { _zwAttrInstRemoveByQName(key, 'popover'); } catch (_ePv167ri) {}
             if (_pv167IdlOld !== undefined) _zwPvAttrChangeSteps(key, sel, handle, _pv167IdlOld);
           } else {
             var _pv167Val = String(value);
-            if (handle) __zw_set_attr_handle(handle, 'popover', _pv167Val);
+            if (handle) { __zw_set_attr_handle(handle, 'popover', _pv167Val); moAttr = 'popover'; }
             else { __zw_set_attr(sel, 'popover', _pv167Val); moAttr = 'popover'; }
             try { _zwAttrInstSyncNoNs(key, 'popover', _pv167Val); } catch (_ePv167si) {}
             if (_pv167IdlOld !== undefined) _zwPvAttrChangeSteps(key, sel, handle, _pv167IdlOld);
