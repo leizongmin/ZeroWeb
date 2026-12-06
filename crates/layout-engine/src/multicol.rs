@@ -339,6 +339,76 @@ fn has_direct_spanner_child(box_node: &LayoutBox, styles: &HashMap<NodeId, Compu
 ///
 /// 返回 true 表示已处理（`layout_multicol` 跳过常规路径）。
 /// kill-switch default-on（`ZW_MULTICOL_NESTED_SPANNER=0` 关闭回退常规行为）。
+/// R5576：递归收集子树 float 的最大视觉底（「c 盒顶 = top_y」帧）。
+/// 非 BFC 后代同浮动上下文继续下潜（同 float_positioning::nested_float_bottoms 的
+/// BFC 边界约定）；简化不带 clear 预测/外层带——spanner 避让只取深度，带 margin
+/// float 的精确摆位归 R699 领域，本函数服务于无 margin float 的主流形态。
+fn float_subtree_bottom(c: &LayoutBox, top_y: f32) -> f32 {
+    let content_y = top_y + c.border_top + c.padding_top;
+    let mut max_b = 0.0f32;
+    for ch in &c.children {
+        if ch.is_absolute || ch.is_fixed {
+            continue;
+        }
+        let ch_top = content_y + ch.y;
+        if !matches!(ch.float, zero_css_parser::values::FloatValue::None) {
+            max_b = max_b.max(ch_top + ch.margin_top + ch.height + ch.margin_bottom);
+        } else if !crate::margin_collapse::establishes_bfc(ch) {
+            max_b = max_b.max(float_subtree_bottom(ch, ch_top));
+        }
+    }
+    max_b
+}
+
+/// R5576（CSS Multicol §6.1 column-span）：spanner 前置内容自动平衡到列，spanner
+/// 从其后的块轴位置开始——前置 float（直接子或嵌套于非 BFC 后代）脱流不占自然
+/// 堆叠高，但视觉占据区域顶部空间，spanner 与其后所有 in-flow 兄弟须下移避让
+/// float 视觉底（multicol-span-float-002/003：spanner 与前对 float 同行、后对贴
+/// spanner 实证；ref 页语义 = spanner 行为等效 clear:both）。float spanner 不适用
+///（§6.1：column-span 对 float 无效——multicol-span-float-001 断言）。
+/// kill-switch `ZW_SPANNER_FLOAT_AVOID=0`。
+pub(crate) fn avoid_floats_before_spanner(box_node: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
+    if std::env::var("ZW_SPANNER_FLOAT_AVOID").as_deref() == Ok("0") {
+        return;
+    }
+    // 内层先：嵌套 wrapper 修正后，外层按已修正几何判断（本层位移不影响子层相对
+    // 结构，反向序则外层判断可能基于未修正的内层深度）。
+    for child in &mut box_node.children {
+        avoid_floats_before_spanner(child, styles);
+    }
+    // 本层：首个非 float spanner 直接子（列流外锚点），前序兄弟 float 视觉底。
+    let Some(si) = box_node.children.iter().position(|c| {
+        !c.is_absolute
+            && !c.is_fixed
+            && matches!(c.float, zero_css_parser::values::FloatValue::None)
+            && c.node_id
+                .and_then(|id| styles.get(&id))
+                .is_some_and(|s| matches!(s.column_span, ColumnSpanComputedValue::All))
+    }) else {
+        return;
+    };
+    let mut float_bottom = 0.0f32;
+    for c in &box_node.children[..si] {
+        if c.is_absolute || c.is_fixed {
+            continue;
+        }
+        if !matches!(c.float, zero_css_parser::values::FloatValue::None) {
+            float_bottom = float_bottom.max(c.y + c.margin_top + c.height + c.margin_bottom);
+        } else if !crate::margin_collapse::establishes_bfc(c) {
+            float_bottom = float_bottom.max(float_subtree_bottom(c, c.y));
+        }
+    }
+    let spanner_y = box_node.children[si].y + box_node.children[si].margin_top;
+    if float_bottom > spanner_y {
+        let delta = float_bottom - spanner_y;
+        for c in &mut box_node.children[si..] {
+            if !c.is_absolute && !c.is_fixed {
+                c.y += delta;
+            }
+        }
+    }
+}
+
 fn try_layout_nested_spanner(
     container: &mut LayoutBox,
     info: &ColumnInfo,
@@ -1834,6 +1904,23 @@ fn layout_multicol_with_spanners_inner(
 ) {
     let col_count = info.count;
     if col_count == 0 {
+        return;
+    }
+
+    // R5576（css-multicol §column-span + CSS2 §9.5）：单列容器含 float 直接子时，
+    // 列盒 = 容器 content box，float 的脱流、同行共位与 clear 避让语义与普通块流
+    // 完全一致——step 5 `adjust_float_positions` 的摆位已是正确终态。spanner 路径
+    // 的区域高把 float 计入 in-flow（region_child_info），且 position_multicol_children
+    // 按顺序覆盖 x/y，会把 float 拉回列左缘纵排（multicol-span-float-002/003：
+    // float-right x=8 应 208、pair 不同行实证）。整路径短路保留 step 5 几何。
+    // 多列 float 列内摆位（float 相对其出现列盒定位/跨列分段）不在本刀，另案。
+    // 容器高不动（taffy 值；float 计入 multicol BFC 高的语义归 R699 领域）。
+    if col_count == 1
+        && container
+            .children
+            .iter()
+            .any(|c| !c.is_absolute && !c.is_fixed && c.float != zero_css_parser::values::FloatValue::None)
+    {
         return;
     }
 

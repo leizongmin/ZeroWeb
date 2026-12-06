@@ -1058,3 +1058,126 @@ fn test_count1_region_segments_flags_wrapper_when_segs_empty() {
         spanner.width
     );
 }
+
+/// R5576（multicol-span-float-002/003）：spanner 及其后继 in-flow 兄弟下移避让
+/// 前置 float 视觉底。float 脱流不占自然堆叠高，spanner 流位（taffy/step5）不知
+/// float 深度——avoid pass 须把 spanner 与后继推到 float 底之下（CSS Multicol
+/// §6.1：spanner 前置内容自动平衡，spanner 从其后开始；ref 页语义等效 clear:both）。
+#[test]
+fn test_avoid_floats_before_spanner_pushes_below_float_bottom() {
+    let mut doc = zero_dom::Document::new();
+    let float_id = doc.create_element("div");
+    let spanner_id = doc.create_element("div");
+    let block_id = doc.create_element("div");
+    let mut spanner_style = ComputedStyle::default();
+    spanner_style.column_span = ColumnSpanComputedValue::All;
+    let styles = HashMap::from([
+        (float_id, ComputedStyle::default()),
+        (spanner_id, spanner_style),
+        (block_id, ComputedStyle::default()),
+    ]);
+    let mut container = LayoutBox {
+        content_width: 300.0,
+        content_height: 60.0,
+        height: 60.0,
+        children: vec![
+            LayoutBox {
+                node_id: Some(float_id),
+                float: zero_css_parser::values::FloatValue::Left,
+                width: 100.0,
+                content_width: 100.0,
+                height: 20.0,
+                content_height: 20.0,
+                ..Default::default()
+            },
+            LayoutBox {
+                node_id: Some(spanner_id),
+                width: 300.0,
+                content_width: 300.0,
+                height: 20.0,
+                content_height: 20.0,
+                ..Default::default()
+            },
+            LayoutBox {
+                node_id: Some(block_id),
+                width: 300.0,
+                content_width: 300.0,
+                height: 20.0,
+                content_height: 20.0,
+                y: 20.0,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+
+    avoid_floats_before_spanner(&mut container, &styles);
+
+    assert!(
+        (container.children[1].y - 20.0).abs() < 0.01,
+        "spanner 应下移到 float 底 20 之下，实际 {}",
+        container.children[1].y
+    );
+    assert!(
+        (container.children[2].y - 40.0).abs() < 0.01,
+        "spanner 后继 in-flow 兄弟应连锁下移到 40，实际 {}",
+        container.children[2].y
+    );
+}
+
+/// R5576 嵌套形态（multicol-span-float-003）：float 嵌在非 BFC 匿名 wrapper 内
+///（float 脱流致 wrapper 高 0），spanner 流位与 wrapper 同顶——避让须下潜子树
+/// 收集嵌套 float 视觉底（BFC 后代独立上下文不下潜）。
+#[test]
+fn test_avoid_floats_before_spanner_sees_nested_float() {
+    let mut doc = zero_dom::Document::new();
+    let anon_id = doc.create_element("span");
+    let float_id = doc.create_element("div");
+    let spanner_id = doc.create_element("div");
+    let mut spanner_style = ComputedStyle::default();
+    spanner_style.column_span = ColumnSpanComputedValue::All;
+    let styles = HashMap::from([
+        (anon_id, ComputedStyle::default()),
+        (float_id, ComputedStyle::default()),
+        (spanner_id, spanner_style),
+    ]);
+    let mut container = LayoutBox {
+        content_width: 300.0,
+        content_height: 60.0,
+        height: 60.0,
+        children: vec![
+            LayoutBox {
+                node_id: Some(anon_id),
+                width: 300.0,
+                content_width: 300.0,
+                children: vec![LayoutBox {
+                    node_id: Some(float_id),
+                    float: zero_css_parser::values::FloatValue::Right,
+                    width: 100.0,
+                    content_width: 100.0,
+                    height: 20.0,
+                    content_height: 20.0,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+            LayoutBox {
+                node_id: Some(spanner_id),
+                width: 300.0,
+                content_width: 300.0,
+                height: 20.0,
+                content_height: 20.0,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+
+    avoid_floats_before_spanner(&mut container, &styles);
+
+    assert!(
+        (container.children[1].y - 20.0).abs() < 0.01,
+        "spanner 应避让嵌套 float 视觉底 20，实际 {}",
+        container.children[1].y
+    );
+}
