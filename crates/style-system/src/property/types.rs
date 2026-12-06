@@ -2447,6 +2447,13 @@ pub enum AlignContentValue {
     SafeFlexEnd,
     /// safe center。R5401。
     SafeCenter,
+    /// unsafe center（css-align-3 §overflow-values：溢出仍居中，dy 可越出容器）。
+    /// 与裸 `center` 区分——表 cell 域裸值按 safe 处理（WPT
+    /// align-content-table-cell-004/005 双 oracle：unsafe center 溢出居中、
+    /// bare center 回退 start）；flex converter 镜像 taffy CENTER 保持 R5401 行为。
+    UnsafeCenter,
+    /// unsafe end（溢出仍末边对齐）。区分语义同 [`AlignContentValue::UnsafeCenter`]。
+    UnsafeEnd,
     /// space-between。
     SpaceBetween,
     /// space-around。

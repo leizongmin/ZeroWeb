@@ -3585,8 +3585,13 @@ pub fn apply_advanced_property_value(
                 "safe flex-end" => AlignContentValue::SafeFlexEnd,
                 "safe center" => AlignContentValue::SafeCenter,
                 "unsafe start" | "unsafe flex-start" => AlignContentValue::Start,
-                "unsafe end" | "unsafe flex-end" => AlignContentValue::End,
-                "unsafe center" => AlignContentValue::Center,
+                // R5583：unsafe center/end 与裸值分家——表 cell 域裸值按 safe
+                //（溢出回退 start，css-align-3 §overflow-values；WPT
+                // align-content-table-cell-005 assert「safe by default」），unsafe
+                // 溢出保持居中/末边（004）。converter 镜像 taffy CENTER/END，
+                // flex 域行为零变化。
+                "unsafe end" | "unsafe flex-end" => AlignContentValue::UnsafeEnd,
+                "unsafe center" => AlignContentValue::UnsafeCenter,
                 _ => return false,
             };
             style.align_content = v;

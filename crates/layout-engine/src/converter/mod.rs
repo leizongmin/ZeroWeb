@@ -1390,6 +1390,10 @@ fn convert_align_content(value: &AlignContentValue) -> Option<taffy::style::Alig
         AlignContentValue::SafeFlexStart => Some(taffy::style::AlignContent::SAFE_FLEX_START),
         AlignContentValue::SafeFlexEnd => Some(taffy::style::AlignContent::SAFE_FLEX_END),
         AlignContentValue::SafeCenter => Some(taffy::style::AlignContent::SAFE_CENTER),
+        // R5583：unsafe center/end 镜像裸值旧映射（flex 域零变化；表 cell 域
+        // 在 table.rs dy 块按 unsafe 语义自消费）。
+        AlignContentValue::UnsafeCenter => Some(taffy::style::AlignContent::CENTER),
+        AlignContentValue::UnsafeEnd => Some(taffy::style::AlignContent::END),
         AlignContentValue::SpaceBetween => Some(taffy::style::AlignContent::SPACE_BETWEEN),
         AlignContentValue::SpaceAround => Some(taffy::style::AlignContent::SPACE_AROUND),
         AlignContentValue::SpaceEvenly => Some(taffy::style::AlignContent::SPACE_EVENLY),

@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use zero_css_parser::values::{DisplayValue, FloatValue, PositionValue};
+use zero_css_parser::values::{DisplayValue, FloatValue, PositionValue, VisibilityValue};
 use zero_dom::{Document, NodeId};
 use zero_style_system::ComputedStyle;
 
@@ -95,6 +95,17 @@ fn empty_row_specified_height(row_box: &LayoutBox, styles: &HashMap<NodeId, Comp
         return None;
     }
     crate::table::resolve_table_used_length(&rs.height, rs)
+}
+
+/// R5583：空 table-row（无 cell 子）是否 `visibility:collapse`。§4.1/§4.3——
+/// 塌缩空行仍须入 grid：跨行 cell 的有效 span 裁剪依赖塌缩行在册（content
+/// 行高 pass 据此跳过其内容抬行）。样式通道与
+/// [`crate::table_visibility::detect_collapsed_rows`] 同款。
+fn empty_row_collapsed(row_el: &LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) -> bool {
+    row_el
+        .node_id
+        .and_then(|id| styles.get(&id))
+        .is_some_and(|s| matches!(s.visibility, VisibilityValue::Collapse))
 }
 
 pub(crate) fn build_grid(
@@ -357,10 +368,21 @@ pub(crate) fn build_grid(
                         is_anonymous: false,
                     });
                 } else {
+                    // R5583（CSS Tables §4.1/§4.3 塌缩行语义）：visibility:collapse
+                    // 的空行仍须入 grid（cells 空、高度 0）——跨行 cell 的有效 span
+                    // 裁剪依赖塌缩行在册（content 行高 pass 据此跳过其内容抬行，
+                    // align-content-table-cell-002..005）。非塌缩空行维持 R5288 现状。
+                    if empty_row_collapsed(child, styles) {
+                        rows.push(TableRow {
+                            child_index: *child_idx,
+                            row_group_index: None,
+                            cells: Vec::new(),
+                            is_anonymous: false,
+                        });
                     // R5288：空行（无 cell）不入 grid——指定高度记账到当前格线
                     //（= 下一内容行的顶缘），折叠路径并入格线胜者带（消费端同门
                     // winner-center；周界线在构造前清零）。
-                    if let Some(h) = empty_row_specified_height(child, styles) {
+                    } else if let Some(h) = empty_row_specified_height(child, styles) {
                         empty_extras.push((rows.len(), h));
                     }
                 }
@@ -405,8 +427,16 @@ pub(crate) fn build_grid(
                                 ..row
                             });
                         } else {
+                            // R5583：塌缩空行入 grid（同直连行；cells 空高度 0，
+                            // 供跨行 cell 有效 span 裁剪）。
+                            if empty_row_collapsed(rg_child, styles) {
+                                rows.push(TableRow {
+                                    row_group_index: Some(*child_idx),
+                                    is_anonymous: false,
+                                    ..row
+                                });
                             // R5288：行组内空行同款记账（格线口径与直连行一致）。
-                            if let Some(h) = empty_row_specified_height(rg_child, styles) {
+                            } else if let Some(h) = empty_row_specified_height(rg_child, styles) {
                                 empty_extras.push((rows.len(), h));
                             }
                         }
@@ -442,8 +472,14 @@ pub(crate) fn build_grid(
                                         ..row
                                     });
                                 } else {
+                                    // R5583：嵌套行组内塌缩空行同款入 grid。
+                                    if empty_row_collapsed(nested_child, styles) {
+                                        rows.push(TableRow {
+                                            row_group_index: Some(*child_idx),
+                                            ..row
+                                        });
                                     // R5288：嵌套行组内空行同款记账。
-                                    if let Some(h) = empty_row_specified_height(nested_child, styles) {
+                                    } else if let Some(h) = empty_row_specified_height(nested_child, styles) {
                                         empty_extras.push((rows.len(), h));
                                     }
                                 }

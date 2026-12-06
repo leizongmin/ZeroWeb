@@ -6342,6 +6342,9 @@ fn align_content_to_css(a: &AlignContentValue) -> String {
         AlignContentValue::SafeFlexStart => "safe flex-start",
         AlignContentValue::SafeFlexEnd => "safe flex-end",
         AlignContentValue::SafeCenter => "safe center",
+        // R5583：unsafe 修饰 computed value = as specified。
+        AlignContentValue::UnsafeCenter => "unsafe center",
+        AlignContentValue::UnsafeEnd => "unsafe end",
     }
     .to_string()
 }

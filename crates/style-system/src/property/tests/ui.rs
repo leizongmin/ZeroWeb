@@ -1351,10 +1351,12 @@ fn test_apply_align_content_overflow_position() {
     assert_eq!(style.align_content, AlignContentValue::SafeCenter);
     assert!(apply_property_value(&mut style, "align-content", "SAFE FLEX-START"));
     assert_eq!(style.align_content, AlignContentValue::SafeFlexStart);
+    // R5583：unsafe center/end 与裸值分家（表 cell 域裸值按 safe，unsafe 溢出
+    // 保持居中/末边——WPT align-content-table-cell-004/005 双 oracle）。
     assert!(apply_property_value(&mut style, "align-content", "unsafe center"));
-    assert_eq!(style.align_content, AlignContentValue::Center);
+    assert_eq!(style.align_content, AlignContentValue::UnsafeCenter);
     assert!(apply_property_value(&mut style, "align-content", "unsafe flex-end"));
-    assert_eq!(style.align_content, AlignContentValue::End);
+    assert_eq!(style.align_content, AlignContentValue::UnsafeEnd);
     // overflow-position 仅与位置关键字组合（消费方 grammar 收紧）。
     assert!(!apply_property_value(&mut style, "align-content", "safe stretch"));
     assert!(!apply_property_value(&mut style, "align-content", "safe space-between"));

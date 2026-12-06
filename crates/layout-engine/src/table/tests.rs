@@ -887,6 +887,100 @@ fn test_collapse_row_height_deducts_half_cell_borders() {
     );
 }
 
+/// R5583（CSS Tables §4.3 行塌缩×跨行 cell）：cell 跨越含 collapse 行时有效
+/// span 裁剪到非塌缩段——cell 内容高**不抬升起始行**（行保持指定高，内容溢出；
+/// driving: WPT align-content-table-cell-002..005：td rowspan=2 内容 600 +
+/// tr height 300 + 塌缩尾行，行高应 300 而非 600）。cell 盒由 k215 装配 Σ 终高
+/// （300+0）自然裁到非塌缩段。负控制：无 collapse 行时内容照旧抬行（600）。
+#[test]
+fn test_collapse_span_cell_content_not_inflate_start_row() {
+    use zero_css_parser::values::LengthValue;
+
+    let build = |collapsed: bool| {
+        let mut doc = Document::new();
+        let root = doc.root();
+        let table_id = doc.create_element("div");
+        let row1_id = doc.create_element("div");
+        let row2_id = doc.create_element("div");
+        let cell_id = doc.create_element("div");
+        let _ = doc.append_child(root, table_id);
+        doc.set_attribute(cell_id, "rowspan", "2");
+
+        let mut styles = HashMap::new();
+        let mut ts = ComputedStyle::default();
+        ts.display = DisplayValue::Table;
+        styles.insert(table_id, ts);
+        let mut r1s = ComputedStyle::default();
+        r1s.display = DisplayValue::TableRow;
+        r1s.height = LengthValue::Px(300.0);
+        styles.insert(row1_id, r1s);
+        let mut r2s = ComputedStyle::default();
+        r2s.display = DisplayValue::TableRow;
+        if collapsed {
+            r2s.visibility = VisibilityValue::Collapse;
+        }
+        styles.insert(row2_id, r2s);
+        let mut cs = ComputedStyle::default();
+        cs.display = DisplayValue::TableCell;
+        styles.insert(cell_id, cs);
+
+        let table_box = LayoutBox {
+            node_id: Some(table_id),
+            children: vec![
+                LayoutBox {
+                    node_id: Some(row1_id),
+                    children: vec![LayoutBox {
+                        node_id: Some(cell_id),
+                        height: 600.0,
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                },
+                LayoutBox {
+                    node_id: Some(row2_id),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        (doc, styles, table_box)
+    };
+
+    // 正控制：塌缩尾行 → 起始行保 300、cell 裁到非塌缩段
+    let (doc, styles, mut table_box) = build(true);
+    let grid = build_grid(&table_box, &doc, &styles);
+    assert_eq!(grid.rows.len(), 2, "two tr → two grid rows");
+    assert!(
+        grid.collapsed_rows.get(1).copied().unwrap_or(false),
+        "row 2 (visibility:collapse) should be detected as collapsed"
+    );
+    position_cells(&mut table_box, &doc, &grid, &[50.0], 0.0, 0.0, &styles, None);
+    let row1 = &table_box.children[0];
+    assert!(
+        (row1.height - 300.0).abs() < 0.5,
+        "spanning cell content (600) must not inflate row 1 past its specified 300 when the \
+         span covers a collapsed row, got {}",
+        row1.height
+    );
+    let cell = &row1.children[0];
+    assert!(
+        (cell.height - 300.0).abs() < 0.5,
+        "k215 assembly should clip the spanning cell to the non-collapsed span (300+0), got {}",
+        cell.height
+    );
+
+    // 负控制：无 collapse → 内容照旧抬行（600），gate 未误伤普通跨行 cell
+    let (doc, styles, mut table_box) = build(false);
+    let grid = build_grid(&table_box, &doc, &styles);
+    position_cells(&mut table_box, &doc, &grid, &[50.0], 0.0, 0.0, &styles, None);
+    let row1 = &table_box.children[0];
+    assert!(
+        (row1.height - 600.0).abs() < 0.5,
+        "without collapse the spanning cell content still inflates row 1 to 600, got {}",
+        row1.height
+    );
+}
+
 /// R5262（CSS2 §17.6.2 collapse 带几何）：真表容器格线原点平移 + cell 盒边框
 /// 中心跨度 + 表盒 edge 每缘 max。镜像 border-conflict-element-001e test 表：
 /// table（红框 20）> tbody > 3 行 × 4 空 td（border 20 + padding 10，taffy

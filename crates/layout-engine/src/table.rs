@@ -70,6 +70,18 @@ fn table_k215_enabled() -> bool {
     *TABLE_K215_ON
 }
 
+/// CSS Tables §4.1：塌缩行视同不存在——行段内 border-spacing 只计入相邻两非
+/// 塌缩行之间，gap 数 = 段内非塌缩行数 − 1（下限 0）。[可见,塌缩] 跨行段 0 gap
+///（visibility-collapse-border-spacing-002：spanning cell 不虚增 spacing 高）；
+/// [可见,塌缩,可见] 仍 1 gap（塌缩行移除后两端可见行相邻），全可见 n 行 n−1 gap
+/// 与旧逐行累加恒等。
+fn visible_gaps_in_span(grid: &TableGrid, start: usize, end: usize) -> f32 {
+    let visible = (start..end)
+        .filter(|&i| !grid.collapsed_rows.get(i).copied().unwrap_or(false))
+        .count();
+    visible.saturating_sub(1) as f32
+}
+
 /// R5241（CSS2 §17.5.2.1/§17.6.2.1 边框中心间距模型补全）：collapse 模式行高贡献
 /// = cell border-box − ½(bt+bb)（与列宽 R4027/R4028 半 border 分摊同构；外缘 cell
 /// 边框胜出时表 border-box 加 ½ 外缘 border）。border-conflict-element-001a 族：
@@ -3084,6 +3096,21 @@ fn position_cells(
                         rb.children.get(cell.child_index)
                     };
                     if let Some(cb) = cell_box {
+                        // R5583（CSS Tables §4.3 行塌缩×跨行 cell）：cell 跨越含
+                        // collapse 行时，有效 span 裁剪到非塌缩段——全段仅剩起始行
+                        // 时 cell 退化普通 cell，内容溢出**不抬升行高**（行保持
+                        // 指定高；cell 盒由 k215 装配 Σ 终高自然裁到塌缩段）。
+                        // driving: WPT align-content-table-cell-002..005
+                        //（td rowspan=2 内容 600px + 塌缩行，tr height 300 应保持）。
+                        // <https://www.w3.org/TR/css-tables-3/#collapsed-rows-or-columns>
+                        let spans_collapsed_row = cell.rowspan > 1
+                            && grid
+                                .collapsed_rows
+                                .get(row_idx..(row_idx + cell.rowspan))
+                                .is_some_and(|slice| slice[1..].iter().any(|&c| c));
+                        if spans_collapsed_row {
+                            continue;
+                        }
                         // R5282：winner-center 行槽口径（content+padding 基 + 上下格线
                         // 胜者半宽），与 position_cells 装配循环同源。
                         // R5516：分配输入须与装配行高度量同源——taffy 隔离盒高漏计
@@ -3332,6 +3359,19 @@ fn position_cells(
                     row_box.children.get(cell.child_index)
                 };
                 if let Some(cell_box) = cell_box {
+                    // R5583（CSS Tables §4.3 行塌缩×跨行 cell）：cell 跨越含 collapse
+                    // 行时有效 span 裁剪到非塌缩段——内容高不抬升起始行（行保持指定
+                    // 高，内容溢出；与 content_row_heights pass 同门，行盒装配高为
+                    // 主源）。cell 盒由 k215 装配臂按 Σ 终高自然裁剪。
+                    // driving: WPT align-content-table-cell-002..005。
+                    let spans_collapsed_row = cell.rowspan > 1
+                        && grid
+                            .collapsed_rows
+                            .get(row_idx..(row_idx + cell.rowspan))
+                            .is_some_and(|slice| slice[1..].iter().any(|&c| c));
+                    if spans_collapsed_row {
+                        continue;
+                    }
                     // R1390：须取 max(taffy 高, BFC 包含浮动后的内容高度)，否则
                     // 含浮动子的单元格（如 floats-wrap-bfc-001）行高不反映浮动，
                     // 导致 table 高度 < 单元格 BFC 高度（td 溢出不可见）。
@@ -3732,34 +3772,109 @@ fn position_cells(
                 // content_height（content 区高）而非 height（border-box 高）。
                 // 旧实现用 cell_box.height 会多算 border+padding，把 valign:bottom/middle
                 // 内容压到 content 区之外（如 background-043 的 img 偏低约 border 之和）。
-                let available = cell_box.content_height - content_height;
-                if available > 0.0 {
-                    let dy = match cell_style.vertical_align {
-                        zero_css_parser::values::VerticalAlignValue::Middle => available / 2.0,
-                        zero_css_parser::values::VerticalAlignValue::Bottom
-                        | zero_css_parser::values::VerticalAlignValue::TextBottom => available,
-                        _ => 0.0, // top, baseline, etc.
-                    };
-                    if dy > 0.0 {
-                        for child in &mut cell_box.children {
-                            // fixed 子为视口定位域（adjust_fixed_to_viewport），不参与 cell
-                            // 内容流对齐；abspos 子仅在 static-position 域（top/bottom 均
-                            // auto）随内容流位移——definite inset 的 abspos 相对 CB 定位，
-                            // 与 valign 无关（css-position-3 §static-position）。
-                            if child.is_fixed {
+                // R5583：塌缩跨行 cell 的对齐基高取裁剪后 span 终值和（k215 装配在
+                // 行循环后，此刻 content_height 仍为 taffy 溢出前值 600）——unsafe
+                // center/end 的负 dy（内容上移露出带内段）由此成立。
+                let align_base_h = if cell.rowspan > 1
+                    && grid
+                        .collapsed_rows
+                        .get(row_idx..(row_idx + cell.rowspan))
+                        .is_some_and(|slice| slice[1..].iter().any(|&c| c))
+                {
+                    let r_end = (row_idx + cell.rowspan).min(grid.rows.len());
+                    // 与 k215 装配写入的 content_height 同口径：Σ 行终值 + span 内
+                    // 可见 gap spacing（漏 gap 项会使 unsafe center/end 错位）。
+                    final_row_heights[row_idx..r_end].iter().sum::<f32>()
+                        + visible_gaps_in_span(grid, row_idx, r_end) * spacing_y
+                        - cell_box.border_top
+                        - cell_box.border_bottom
+                        - cell_box.padding_top
+                        - cell_box.padding_bottom
+                } else {
+                    cell_box.content_height
+                };
+                let available = align_base_h - content_height;
+                // R5583（css-align-3 §5 table cell 对齐）：显式 align-content 优先于
+                // vertical-align 映射（align-content:normal 才回落 v-a，见
+                // align-content-table-cell-002 assert）。unsafe 系允许内容溢出双向
+                // 越界（dy 可负——内容 600 在 cell 300 内 center/end 上移露出带外段，
+                // 表 overflow:hidden 裁剪）；safe 系溢出时回退 start（§5.3
+                // overflow-values）。`unsafe <self-position>` 解析层即裸值（R5401）。
+                // driving: WPT align-content-table-cell-004。
+                // <https://drafts.csswg.org/css-align-3/#propdef-align-content>
+                let dy = match cell_style.align_content {
+                    // 裸 start/end/center ＝ safe by default（css-align-3
+                    // §overflow-values；WPT align-content-table-cell-005 assert），
+                    // 溢出回退 start；bare start 与 safe start 恒 dy=0。
+                    zero_style_system::property::types::AlignContentValue::Start => 0.0,
+                    zero_style_system::property::types::AlignContentValue::Center => {
+                        if available < 0.0 {
+                            0.0
+                        } else {
+                            available / 2.0
+                        }
+                    }
+                    zero_style_system::property::types::AlignContentValue::End => {
+                        if available < 0.0 {
+                            0.0
+                        } else {
+                            available
+                        }
+                    }
+                    // unsafe 系：溢出保持居中/末边（dy 可负，内容上移露出带内段，
+                    // 表 overflow:hidden 裁剪带外段；WPT 004）。
+                    zero_style_system::property::types::AlignContentValue::UnsafeCenter => available / 2.0,
+                    zero_style_system::property::types::AlignContentValue::UnsafeEnd => available,
+                    zero_style_system::property::types::AlignContentValue::SafeCenter => {
+                        if available < 0.0 {
+                            0.0
+                        } else {
+                            available / 2.0
+                        }
+                    }
+                    zero_style_system::property::types::AlignContentValue::SafeEnd => {
+                        if available < 0.0 {
+                            0.0
+                        } else {
+                            available
+                        }
+                    }
+                    zero_style_system::property::types::AlignContentValue::SafeStart
+                    | zero_style_system::property::types::AlignContentValue::SafeFlexStart => 0.0,
+                    // normal/auto 等：回落既有 vertical-align 映射（维持旧正空间
+                    // 语义——available ≤ 0 不位移，valign 存量绿面零行为变化）
+                    _ => {
+                        if available > 0.0 {
+                            match cell_style.vertical_align {
+                                zero_css_parser::values::VerticalAlignValue::Middle => available / 2.0,
+                                zero_css_parser::values::VerticalAlignValue::Bottom
+                                | zero_css_parser::values::VerticalAlignValue::TextBottom => available,
+                                _ => 0.0, // top, baseline, etc.
+                            }
+                        } else {
+                            0.0
+                        }
+                    }
+                };
+                if dy != 0.0 {
+                    for child in &mut cell_box.children {
+                        // fixed 子为视口定位域（adjust_fixed_to_viewport），不参与 cell
+                        // 内容流对齐；abspos 子仅在 static-position 域（top/bottom 均
+                        // auto）随内容流位移——definite inset 的 abspos 相对 CB 定位，
+                        // 与 valign 无关（css-position-3 §static-position）。
+                        if child.is_fixed {
+                            continue;
+                        }
+                        if child.is_absolute {
+                            let static_pos = child.node_id.and_then(|id| styles.get(&id)).is_some_and(|s| {
+                                matches!(s.top, zero_css_parser::values::LengthValue::Auto)
+                                    && matches!(s.bottom, zero_css_parser::values::LengthValue::Auto)
+                            });
+                            if !static_pos {
                                 continue;
                             }
-                            if child.is_absolute {
-                                let static_pos = child.node_id.and_then(|id| styles.get(&id)).is_some_and(|s| {
-                                    matches!(s.top, zero_css_parser::values::LengthValue::Auto)
-                                        && matches!(s.bottom, zero_css_parser::values::LengthValue::Auto)
-                                });
-                                if !static_pos {
-                                    continue;
-                                }
-                            }
-                            child.y += dy;
                         }
+                        child.y += dy;
                     }
                 }
 
@@ -3808,8 +3923,9 @@ fn position_cells(
 
     // 刀 k215（CSS2 §17.5.3 跨行 cell）：rowspan>1 的 used 高 = Σ 跨越行终高 +
     // 行间 spacing——行循环内的单行装配臂只赋起始行行高，跨行 cell 滞留单行高
-    //（stretch-table-001 case6：rowspan=2 td.stretch 应 20 got 10）。spacing 逐
-    // 行镜像 row_y 游标口径：仅当前行未折叠时补与次行之间的 spacing_y。
+    //（stretch-table-001 case6：rowspan=2 td.stretch 应 20 got 10）。spacing 按
+    // §4.1 计 span 内相邻两非塌缩行之间（visible_gaps_in_span，row_y 游标的
+    // 末非塌缩行 +spacing 兼作表底周界，两处口径不冲突）。
     // grow-only（span 和 > 旧高才写）：spanning cell 自身高已计入起始行行高
     // （行高 max 语义），span 和恒 ≥ 起始行高 ⇒ 绿页 rowspan=1 邻域幂等；
     // 折叠行终值 0 不贡献。content_height 同步镜像单行装配臂的盒缘差式。
@@ -3825,11 +3941,10 @@ fn position_cells(
                 }
                 let r_end = (row_idx + cell.rowspan).min(r_len);
                 let mut span_h: f32 = final_row_heights[row_idx..r_end].iter().sum();
-                for i in row_idx..r_end.saturating_sub(1) {
-                    if !grid.collapsed_rows.get(i).copied().unwrap_or(false) {
-                        span_h += spacing_y;
-                    }
-                }
+                // §4.1：spacing 只计 span 内相邻两非塌缩行之间（旧逐行累加把塌缩
+                // 行前的 spacing 也计入，visibility-collapse-border-spacing-002 实证
+                // spanning cell 虚增 100px 红）。
+                span_h += visible_gaps_in_span(grid, row_idx, r_end) * spacing_y;
                 let cell_box = if let Some(rg_idx) = cell.parent_rg_idx {
                     row_box
                         .children
@@ -3841,7 +3956,14 @@ fn position_cells(
                 let Some(cell_box) = cell_box else {
                     continue;
                 };
-                if span_h > cell_box.height + 0.5 {
+                // R5583：塌缩跨行 cell 收缩装配——clip 语义下 span 终值和（含 0 高
+                // 塌缩行）可小于 cell taffy 旧高（内容 600 溢出于 300 cell），grow-only
+                // 会滞留 600 使 align-content 基高失真。
+                let clipped_span = grid
+                    .collapsed_rows
+                    .get(row_idx..(row_idx + cell.rowspan))
+                    .is_some_and(|slice| slice[1..].iter().any(|&c| c));
+                if clipped_span || span_h > cell_box.height + 0.5 {
                     cell_box.height = span_h;
                     cell_box.content_height = (span_h
                         - cell_box.border_top
