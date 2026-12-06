@@ -19483,6 +19483,56 @@
       } catch (_e4cea4100) {}
     } catch (_eCea) {}
   };
+  // 刀k224：IAH 产物引擎孪生 hydration——insertAdjacentHTML 的 CE 升级发生在解析
+  // 镜像（_zwFragmentAdded 本地视图，__zwCeAttachForAdded upgrade 面）上，宿主
+  // apply 产物（引擎树——查询视图/表单提交消费域，qS 与 _formControls walk 返回
+  // 的 wrapper）不带升级态＝wrapper 视图 FACE 身份分裂（form-disabled-callback
+  // submit 面根因：_formControls CE 臂 _ceUpgraded 门对引擎子恒排除 → entry list
+  // 空、submit query 缺 FACE 条目）。本 helper 在镜像升级后按 k197 viewSel 路径
+  // 反查引擎孪生（查询视图重放 InsertAdjacentHtml 使 path apply 前可解析——k197
+  // 探针实证），移植升级章与 setFormValue 状态（_ceUpgraded/_ceFormStateVals 双
+  // 表）。语义＝同一逻辑元素双表示的状态一致性，**非 ctor 重放**：用户 ctor 侧效
+  // 已在镜像发生（spec 一次 ctor——二次执行违 custom-elements-upgrades）。仅移植
+  // 提交面所需状态；原型/validity/disabled seen 面不移植（FIXME 挂账——无语料
+  // 钉面，且 FACE registry 不注册孪生＝k223 disabled sweep 不达无 ctor 孪生）。
+  // 未盖 viewSel 的位形（beforebegin/afterend 兄弟位、handle 容器形）不 hydrate。
+  // https://html.spec.whatwg.org/multipage/custom-elements.html#upgrade-an-element
+  globalThis._zwCeHydrateEngineTwins117 = function (roots) {
+    try {
+      var map = globalThis._zwK197ViewSelMap;
+      if (!map || typeof _ceUpgraded === 'undefined') return;
+      var list = roots ? (roots.length !== undefined ? roots : [roots]) : [];
+      var walk = function (node, depth) {
+        if (!node || node.nodeType !== 1 || depth > 16) return;
+        var tag = '';
+        try { tag = String(node.tagName || ''); } catch (_eHt224) {}
+        if (tag.indexOf('-') >= 0 && _ceUpgraded.get(node) === true) {
+          var path = null;
+          try { path = node.__zwViewSel || null; } catch (_eHp224) {}
+          if (path) {
+            var twin = null;
+            try {
+              if (typeof globalThis.document.querySelector === 'function') {
+                twin = globalThis.document.querySelector(path);
+              }
+            } catch (_eHq224) { twin = null; }
+            if (twin && twin !== node && _ceUpgraded.get(twin) !== true
+                && typeof _zwCeIsFace117 === 'function' && _zwCeIsFace117(twin)) {
+              try { _ceUpgraded.set(twin, true); } catch (_eHu224) {}
+              try {
+                var st = _ceFormStateVals.get(node);
+                if (st !== undefined) _ceFormStateVals.set(twin, st);
+              } catch (_eHs224) {}
+            }
+          }
+        }
+        var kids = null;
+        try { kids = node.childNodes; } catch (_eHk224) { return; }
+        if (kids) for (var i = 0; i < kids.length; i++) walk(kids[i], depth + 1);
+      };
+      for (var i = 0; i < list.length; i++) walk(list[i], 0);
+    } catch (_eH224) {}
+  };
   // WC-M3 切片 8 第二增量（web-components goal，spec DOM §retargeting / §shadow-including）：
   // world 无关的关系 helpers——parentNode 链 + 「nodeType 11 且有 host」统一判定 shadow
   // root（plain 轻量 shadow 对象与 handle 容器 wrapper 同构）。R167 与 composedPath

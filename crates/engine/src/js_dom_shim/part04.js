@@ -14700,6 +14700,12 @@
                     globalThis.__zwCeAttachForAdded(_iahAdded, _ceParentConnected(_iahParentSel, _iahParentHandle));
                   } catch (_eCeIah) {}
                 }
+                // 刀k224：引擎孪生 hydration——镜像升级态移植到宿主 apply 产物（wrapper
+                // 视图 FACE 身份分裂收口，form-disabled-callback submit 面根因）。
+                // 见 part03 _zwCeHydrateEngineTwins117 注。
+                if (typeof globalThis._zwCeHydrateEngineTwins117 === 'function') {
+                  try { globalThis._zwCeHydrateEngineTwins117(_iahAdded); } catch (_eH224) {}
+                }
               } catch (_e) {}
             }
             // WC-M3 切片 8 第十一小步（web-components goal）：handle-only 容器形态
