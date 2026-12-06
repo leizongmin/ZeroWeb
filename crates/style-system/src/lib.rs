@@ -208,6 +208,26 @@ fn select_ancestor_is_listbox_form(doc: &Document, element: NodeId) -> bool {
     false
 }
 
+/// 刀k217（wptfyi-html）：menuitem 是否处于 showing menulist（implicit popover 开态）
+/// 内——遍历祖先链取最近 menulist（遍历形态镜像 `select_ancestor_is_listbox_form`）。
+/// 仅供下方 menuitem UA display 臂判定（Chromium menu UA sheet menuitem 纵向堆叠仅
+/// 菜单开态形态面；menubar/submenu 系 item 不在注入面）。引擎侧 showing 判定与
+/// menulist 臂同源（`Document::is_popover_showing`，k215 通道）。
+/// https://open-ui.org/components/menu.explainer
+fn menuitem_in_showing_menulist(doc: &Document, element: NodeId) -> bool {
+    let mut cur = doc.parent_node(element);
+    while let Some(pid) = cur {
+        if doc
+            .get(pid)
+            .is_some_and(|n| matches!(&n.kind, NodeKind::Element(e) if e.local_name().eq_ignore_ascii_case("menulist")))
+        {
+            return doc.is_popover_showing(pid);
+        }
+        cur = doc.parent_node(pid);
+    }
+    false
+}
+
 /// R2856：`<q>` 元素 `quotes: auto` 时按内容语言解析的默认引号对表（CSS Generated
 /// Content §4.2 + CLDR typographical 引号数据）。
 ///
@@ -2924,16 +2944,61 @@ impl StyleSystem {
         // top-layer 表（R3071），Rust 侧经 `Document::is_popover_showing` 运行时集注入
         //（镜像 `is_modal_dialog` 通道）——静态解析/未注入恒关态＝menulist 初态 closed
         // 同语义。关态 display:none 使布局/命中测试不再占位（menuitem-activate test6
-        // 相 3 坐标命中重定向根因：密排页关态 menulist inline 盒与邻项重叠）。开态不加
-        // display 声明（维持 UA 缺省，开态定位面随 s372 popover 定位缺口一并挂账渲染
-        // 流）；带 popover 属性元素的通用关态 display:none（`[popover]:not(:popover-open)`
-        // UA 规则）独立挂账（刀168 注记——影响面全 popover 语料）。UA 优先级 0,0,0，
-        // 作者样式可覆盖。
+        // 相 3 坐标命中重定向根因：密排页关态 menulist inline 盒与邻项重叠）。开态由
+        // 刀k217 注入 display:block（下臂——此前维持 UA 缺省 inline）；开态定位面
+        // （position:fixed/position-area，ref 对期望形态）随 s372 popover 定位缺口一并
+        // 挂账渲染流；带 popover 属性元素的通用关态 display:none
+        //（`[popover]:not(:popover-open)` UA 规则）独立挂账（刀168 注记——影响面全
+        // popover 语料）。UA 优先级 0,0,0，作者样式可覆盖。
         // https://html.spec.whatwg.org/multipage/rendering.html#the-css-user-agent-style-sheet-and-presentational-hints
         // https://open-ui.org/components/menu.explainer
         if pseudo.is_none() && is_html_ns && tag_name.as_deref() == Some("menulist") && !doc.is_popover_showing(element)
         {
             ua_decl_inputs.push(("display".to_string(), "none".to_string(), false, (0, 0, 0), None));
+        }
+        // 刀k217（wptfyi-html）：menulist 开态 UA display block——Chromium menu UA
+        // sheet 开态纵向堆叠（ref 对 menu-elements-styles.css `.menulist { display:
+        // block }` 同形）。此前开态 inline：开单内容一行横排，连续 inline 兄弟
+        // menuitem 全零盒（k216 案卷勘界面②——gBCR/命中环/runner origin 解析全落空，
+        // menuitem-drag-click-event ×3 恒红根因）。showing 态注入 block 后 item 走块
+        // 容器子元素路径获得独立盒（k216 探针矩阵 `<p><span>` 双真铁证），drag-pick
+        // click 落点（Arm B upEff 命中环）命中真靶。menubar/submenu 系 menuitem 不在
+        // 注入面（保持横向形态，menu-elements-links-hidden 对零触碰）。回归面注记：
+        // long-menulist-appearance 开前为双侧 item 零盒不绘制的伪绿；本臂后实测仍绿
+        //（0.24% diff，近似通过档）＝test 侧 200 item 真实纵向绘制与 ref 侧（div+
+        // author flex）形态对齐，伪绿翻真绿（案卷记录，无回退）。UA 优先级 0,0,0，
+        // 作者样式可覆盖。
+        // https://open-ui.org/components/menu.explainer
+        if pseudo.is_none() && is_html_ns && tag_name.as_deref() == Some("menulist") && doc.is_popover_showing(element)
+        {
+            ua_decl_inputs.push(("display".to_string(), "block".to_string(), false, (0, 0, 0), None));
+            // 开态 `position: fixed`（inset 初值 auto＝静态位出流）——镜像 ref 对
+            // `.menulist { display: block; position: fixed; inset: auto }`。纯
+            // block 会把开单塞回 inline 祖先（submenu 未知标签缺省 inline）流内：
+            // block-in-inline 匿名盒改组打散相邻 invoker menuitem 的盒身份（刀k217
+            // 事件序 trace：Arm A 开单后 up 命中从 invoker 漂移到 menubar＝
+            // menuitem-activate test1/4/5 P→F 根因）；出流后 menubar/submenu 行盒
+            // 恒等（探针 fxItem 开单前后 109.6x18.6@8,27 双读同值），开单本体落
+            // 静态位（fxMenu 35x36@8,44）收缩适配宽度。width:max-content/
+            // max-block-size:stretch/overflow:auto/position-area（ref 其余段）随
+            // s372 定位缺口继续挂账渲染流。
+            ua_decl_inputs.push(("position".to_string(), "fixed".to_string(), false, (0, 0, 0), None));
+        }
+        // 刀k217（wptfyi-html）：开单内 menuitem UA display block——Chromium menu UA
+        // sheet menuitem 块级堆叠（ref 对 `.menulist .menuitem { display: flex }` 的
+        // 块级形态子集；flex 内层面挂账）。开态 menulist block（上臂）只使 item 获独立
+        // 盒（k216 探针矩阵块容器子元素铁证），item 仍 inline 横排一行；本臂使开单内
+        // item 纵向堆叠＝Chromium menu 纵向形态。menubar/submenu 系 item（无 showing
+        // menulist 祖先）不在注入面——横向形态保持，menu-elements-links-hidden 对零
+        // 触碰。UA 优先级 0,0,0，作者样式可覆盖（interestfor 页 author inline
+        // `display:block` 先例）。
+        // https://open-ui.org/components/menu.explainer
+        if pseudo.is_none()
+            && is_html_ns
+            && tag_name.as_deref() == Some("menuitem")
+            && menuitem_in_showing_menulist(doc, element)
+        {
+            ua_decl_inputs.push(("display".to_string(), "block".to_string(), false, (0, 0, 0), None));
         }
 
         // R4174（CSS Overflow 3 §3.1 + SVG2 §7.2）：`<svg>` 根元素 UA `overflow: hidden`
