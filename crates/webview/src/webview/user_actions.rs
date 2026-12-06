@@ -521,22 +521,70 @@ impl WebView {
                 //   ② 存在且 enabled → submitter = default button；
                 //   ③ 不存在 → 直接提交，submitter = None。
                 //   https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#implicit-submission
-                let submitter_sel = if zero_engine::is_submit_button(&html, &selector) {
+                let mut submitter_sel = if zero_engine::is_submit_button(&html, &selector) {
                     Some(selector.clone())
                 } else {
-                    zero_engine::default_submit_button_selector(&html, &form_sel)
+                    // 刀k233f Face B：default button 判定走 shim `:default` 权威谓词
+                    // 探针——formAssociated FACE + EI.behaviors 非空的 custom element
+                    // 同有提交能力候选资格（k232 `:default` 臂同判据），native-only
+                    // 静态判定（[`zero_engine::default_submit_button_selector`]）仅作
+                    // 探针空返回回落。
+                    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#implicit-submission
+                    let probe = zero_engine::script_default_submit_button_selector(&form_sel);
+                    let probed = self.execute_dom_script(executor, &probe)?.value;
+                    let probed_trim = probed.trim();
+                    (!probed_trim.is_empty())
+                        .then(|| probed_trim.to_string())
+                        .or_else(|| zero_engine::default_submit_button_selector(&html, &form_sel))
                 };
                 if let Some(button_sel) = &submitter_sel {
+                    // 刀k233f：disabled 预检仅 native 按钮（custom element 的通用属性
+                    // 反射走引擎 sel 视图，move 路径 re-parse 残留可污染——判读实证
+                    // removeAttribute 后 re-parse 仍带 disabled）；custom default button
+                    // 的 disabled 语义（element attr + behavior.disabled + fieldset）
+                    // 由下方 Activate 臂 owner 代激活的 k232 激活守卫完整评估
+                    //（click 面 disabled 簇全绿实证），不在此预检。
                     // spec dom-form-submit：default button disabled（祖先 fieldset disabled
                     // 的整体面未实现——记录）→ 隐式提交无动作。disabled 探针经脚本（live
                     // 反射含 host apply 前的最新状态）。
-                    let probe = zero_engine::script_control_disabled_probe(button_sel);
-                    let disabled = self.execute_dom_script(executor, &probe)?.value.trim() == "1";
-                    if disabled && !zero_engine::is_submit_button(&html, &selector) {
-                        // spec：disabled default button → 隐式提交无动作。返**成功 + 零
-                        // effects**（非 noop——runner send_keys 对 noop(NotApplicable) 视为
-                        // 错误抛出；WPT implicit-submission "disabled submit button" 的
-                        // unreached_func 守卫期望 send_keys 正常 resolve）。
+                    if zero_engine::is_submit_button(&html, button_sel) {
+                        let probe = zero_engine::script_control_disabled_probe(button_sel);
+                        let disabled = self.execute_dom_script(executor, &probe)?.value.trim() == "1";
+                        if disabled && !zero_engine::is_submit_button(&html, &selector) {
+                            // spec：disabled default button → 隐式提交无动作。返**成功 + 零
+                            // effects**（非 noop——runner send_keys 对 noop(NotApplicable) 视为
+                            // 错误抛出；WPT implicit-submission "disabled submit button" 的
+                            // unreached_func 守卫期望 send_keys 正常 resolve）。
+                            return Ok(WebViewUserActionResult {
+                                changed: false,
+                                canceled: false,
+                                noop_reason: None,
+                                effects: Vec::new(),
+                                invalidation: InvalidationKind::None,
+                            });
+                        }
+                    }
+                }
+                // 刀k233f Face B：隐式提交（Enter 落非按钮控件）＋custom default
+                // button 存在 → spec 要求触发其激活行为——click 事件须 listener
+                // 可见（WPT "Implicit submission should dispatch a click event on
+                // the custom submit button"）。激活经 shim owner 代通道
+                // （`__zw_k233f_custom_activate`）：walked 代与升级期 wrapper 代际
+                // 分叉（id 重盖章/move re-parse 残留，判读实证），监听器与 disabled
+                // 语义锚在 attach 代；owner.click() 与页面 click 测试同路径（k232
+                // 激活臂接管提交）。激活成功即隐式提交完成，返成功＋零 effects
+                // （send_keys 正常 resolve）；激活通道失效（owner 缺席等）→ 清空
+                // submitter 落直提回落（无 custom 按钮的既有语义）。native default
+                // button 不经此臂（Submit plan 的 submitter 面语义保持）；selector
+                // 自身即按钮（Enter 落按钮）亦不经此臂。
+                // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#implicit-submission
+                if !zero_engine::is_submit_button(&html, &selector)
+                    && let Some(button_sel) = &submitter_sel
+                    && !zero_engine::is_submit_button(&html, button_sel)
+                {
+                    let act = zero_engine::script_custom_submit_activate(&form_sel);
+                    let act_val = self.execute_dom_script(executor, &act)?.value;
+                    if act_val.trim().starts_with("OK") {
                         return Ok(WebViewUserActionResult {
                             changed: false,
                             canceled: false,
@@ -545,6 +593,7 @@ impl WebView {
                             invalidation: InvalidationKind::None,
                         });
                     }
+                    submitter_sel = None;
                 }
                 let submitter = submitter_sel.and_then(|sel| self.page_node_ref_for_selector(&sel));
                 ActionTargetState::Submit { form, submitter }

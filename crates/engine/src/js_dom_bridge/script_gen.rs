@@ -1865,6 +1865,38 @@ return (e && e.disabled) ? '1' : '';}})()"
     )
 }
 
+/// 构造「表单默认提交钮 selector 探测」的宿主脚本（刀k233f Face B，2026-12-07）。
+/// spec 隐式提交 default button = form owner 内树序首个提交能力控件——native
+/// INPUT(submit|image)/BUTTON(eff submit) 之外，formAssociated FACE +
+/// EI.behaviors 非空的 custom element 同有候选资格（k232 `:default` 臂同判据）。
+/// 走查驻 shim `__zw_default_submit_button_sel`（part04——宿主脚本上下文的元素
+/// 投影不带 shim 伪类匹配臂，`matches(':default')` 在 execute_dom_script 语境
+/// 不可用），命中返回其 `__zwSelector`，无表单/无候选/帮手缺席返回空串。
+/// native-only 静态判定见 [`super::default_submit_button_selector`]（回落面）。
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#implicit-submission
+pub fn script_default_submit_button_selector(form_sel: &str) -> String {
+    let esc_sel = escape_js_string(form_sel);
+    format!(
+        "(function(){{return (typeof __zw_default_submit_button_sel==='function')\
+?String(__zw_default_submit_button_sel('{esc_sel}')||''):'';}})()"
+    )
+}
+
+/// 构造「custom default button owner 代激活」的宿主脚本（刀k233f Face B，
+/// 2026-12-07）。shim `__zw_k233f_custom_activate(formSel)`：树序走查 form 后代，
+/// 首个提交能力 formAssociated custom element（EI.behaviors 非空，k232 `:default`
+/// 同判据；EI 直读→connKey→裸 tag 键回落链）经 `_ceInternalsHost` 反查 attach 代
+/// owner wrapper 并 `owner.click()`——k232 激活臂接管（barring/disabled 守卫＋
+/// 表单提交）。命中返 'OK:<sel>'，无候选 ''，owner 缺席 'NOOWN'。
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#implicit-submission
+pub fn script_custom_submit_activate(form_sel: &str) -> String {
+    let esc_sel = escape_js_string(form_sel);
+    format!(
+        "(function(){{return (typeof __zw_k233f_custom_activate==='function')\
+?String(__zw_k233f_custom_activate('{esc_sel}')||''):'';}})()"
+    )
+}
+
 /// 构造「select type-ahead 键入跳转」的宿主脚本（R3254-K5 切片 3，keyboard
 /// default-actions goal M3）。
 ///

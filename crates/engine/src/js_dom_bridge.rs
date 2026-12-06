@@ -1623,6 +1623,54 @@ fn journal_find_sel_rename(
     None
 }
 
+/// 刀k233f（wptfyi-dom）：detach 态属性写达——`replaceChildren`/`innerHTML=''` 清空臂
+///（SetInnerHtml 清空记账）先于 `removeAttribute`/`setAttribute` 时，节点已离树入
+/// 批内 tag 栈，`find_by_selector` 树查找恒 miss → 属性写 lenient skip 静默丢失；
+/// 随后同批 D23 再插（IASE 裸 tag FIFO）把**残留旧属性**的原 NodeId 移回树。spec：
+/// 属性是节点态非树态——detach 元素 set/removeAttribute 有效，再插入反映移除
+/// https://dom.spec.whatwg.org/#concept-attribute-set。ElementInternals-submit-
+/// behavior 语料实证链：labels 面设 id、disabled 面设 disabled → reset 先清空后
+/// removeAttribute → `-id@custom-submit`/`-disabled@custom-submit` 全丢 → 再插后
+/// disabled 残留 → 引擎 disabled 判真 → click 派发被抑制（激活短路与 probe 短路
+/// 双臂同根因）。匹配口径与 d23 消费对齐：裸 tag 取栈首（`remove(0)` 将消费的
+/// 同一节点）；`#id` 形全栈扫描按 `e.id` 命中首个；复合 selector 无批内身份可依
+/// 维持 skip。同 tag 多子同批反序写属性的错位限制同 d23（lenient warn 观测面
+/// 保留）。跨批片段 stash（HTML 串快照）不做串级改写——NodeId 移动是实证消费
+/// 路径，片段重解析路径的属性陈旧性为已记录限制。
+/// 返回 true = 已补写，调用方 continue 跳过 warn。
+fn apply_attr_to_detached(
+    detached_by_tag: &HashMap<String, Vec<NodeId>>,
+    doc: &mut Document,
+    selector: &str,
+    name: &str,
+    value: Option<&str>,
+) -> bool {
+    let target = if let Some(id) = selector.strip_prefix('#') {
+        detached_by_tag.values().flatten().copied().find(|&kid| {
+            matches!(
+                doc.get(kid).map(|n| &n.kind),
+                Some(NodeKind::Element(e)) if e.id.as_deref() == Some(id)
+            )
+        })
+    } else {
+        // 裸 tag 形（身份章原串）：批内 tag 栈栈首与 d23 消费（remove(0)）同节点。
+        let tag_key = selector.trim().to_ascii_lowercase();
+        let is_bare_tag = !tag_key.is_empty()
+            && tag_key.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+            && tag_key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+        if !is_bare_tag {
+            return false;
+        }
+        detached_by_tag.get(&tag_key).and_then(|q| q.first().copied())
+    };
+    let Some(node) = target else { return false };
+    match value {
+        Some(v) => doc.set_attribute(node, name, v),
+        None => doc.remove_attribute(node, name),
+    }
+    true
+}
+
 /// 应用一批 [`DomMutation`] 到 `doc`（解析 HTML 后调用；生产路径 renderer/browser 经
 /// `apply_mutations_to_html*` 包装）。CreateElement/Text/Comment/PI 建立的 ephemeral
 /// handle→NodeId 映射仅在本函数调用作用域内有效（返回 handle→selector 供 RectBridge）。
@@ -1980,6 +2028,12 @@ pub fn apply_dom_mutations_full(
                 let Some(node) = find_by_selector(doc, &selector)
                     .or_else(|| journal_find_sel_rename(doc, sel_renames.as_deref(), &selector))
                 else {
+                    // 刀k233f：detach 态（同批清空臂已记账）属性写补达，裸 tag/`#id`
+                    // 两形按批内 tag 栈补写（口径见 [`apply_attr_to_detached`]）；
+                    // 其余 selector 形维持 lenient skip。
+                    if apply_attr_to_detached(&detached_by_tag, doc, &selector, &name, Some(&value)) {
+                        continue;
+                    }
                     tracing::warn!("apply DOM mutations: set_attr selector no match, skipped: {selector}");
                     continue;
                 };
@@ -2003,6 +2057,11 @@ pub fn apply_dom_mutations_full(
                 let Some(node) = find_by_selector(doc, &selector)
                     .or_else(|| journal_find_sel_rename(doc, sel_renames.as_deref(), &selector))
                 else {
+                    // 刀k233f：detach 态属性移除补达（口径见 [`apply_attr_to_detached`]）
+                    //——spec 属性随节点存活，removeAttribute 于 detach 元素有效。
+                    if apply_attr_to_detached(&detached_by_tag, doc, &selector, &name, None) {
+                        continue;
+                    }
                     tracing::warn!("apply DOM mutations: remove_attr selector no match, skipped: {selector}");
                     continue;
                 };
@@ -2024,6 +2083,41 @@ pub fn apply_dom_mutations_full(
                     tracing::warn!("apply DOM mutations: set_inner_html selector no match, skipped: {selector}");
                     continue;
                 };
+                // k233（wptfyi-dom，2026-12-07）：清空臂移动语义记账——`replaceChildren`
+                //（shim part04 sel 臂经 `__zw_set_inner_html(sel,'')` 清空，R2822）与
+                // `innerHTML=''` 的旧元素子不走 Remove 臂 → R361 批内 NodeId stash、
+                // d23 裸 tag FIFO、跨批片段 stash 全部无记账；同批/跨批 re-insert
+                //（prepend/appendChild → InsertAdjacentSelElement child selector）find
+                // miss → lenient warn+skip（runner 无 tracing subscriber 时不可见）→
+                // 宿主永久丢子（form-associated ElementInternals-submit-behavior 语料
+                // 12 轮 reset 实证：cached_doc 无 input/custom-submit/non-form-submit
+                // → shim isConnected 宿主真值 false → testdriver 链回退错锚 form →
+                // Submit NotApplicable → 页尾 await 悬挂）。对齐 Remove 臂双记账：
+                // 批内 detached_by_tag FIFO（裸 tag 消费）＋跨批片段 stash（键＝裸
+                // tag，有 id 时追加 `#id` 双键；同键去重保留最新片段、FIFO 封顶见
+                // [`DetachedNodeStash`]）。同 tag 多子反序插回错位限制同 d23（lenient
+                // warn 观测面保留）。
+                // https://dom.spec.whatwg.org/#concept-node-replace-all（页面持旧子
+                // 引用再插回 = 同节点 move 语义，宿主镜像须可复活；shim 侧元素身份由
+                // shim registry 持有，片段重解析不破语义）
+                {
+                    let wiped: Vec<NodeId> = doc.get(node).map(|n| n.children.clone()).unwrap_or_default();
+                    for kid in wiped {
+                        let kid_meta = match doc.get(kid).map(|n| &n.kind) {
+                            Some(NodeKind::Element(e)) => Some((e.local_name().to_ascii_lowercase(), e.id.clone())),
+                            _ => None,
+                        };
+                        let Some((tag, id_attr)) = kid_meta else { continue };
+                        detached_by_tag.entry(tag.clone()).or_default().push(kid);
+                        if let Some(stash) = detached.as_mut() {
+                            let frag = doc.outer_html(kid);
+                            stash.insert(tag, frag.clone());
+                            if let Some(id_val) = id_attr {
+                                stash.insert(format!("#{id_val}"), frag);
+                            }
+                        }
+                    }
+                }
                 replace_inner_html(doc, node, &html)?;
             }
             DomMutation::SetStyle {
