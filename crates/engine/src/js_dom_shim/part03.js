@@ -36040,6 +36040,44 @@ return e;
         _r130WireSiblings(docEl.childNodes);
         return c;
       } };
+    // 刀216（wptfyi-dom）：docEl replaceChild 自备供给——reactions/Node 跨文档
+    // replaceChild 面（`newContainer.replaceChild(ce, newContainer.firstChild)`）。
+    // 旧无 own supply → 原型链回落通用臂（旧父摘除派 disconnected 后 adopted/
+    // connected 零补）→ got ['disconnected']。镜像本 docEl appendChild/insertBefore
+    // 链形：pre-insert 摘旧父（跨文档 disconnected 由旧父域派发）→ 定位 splice →
+    // `_ceApplyConn(c, true, doc)`（adopted+connected 补派，环 B 同参）→ wire。
+    // https://dom.spec.whatwg.org/#concept-node-replace
+    // https://dom.spec.whatwg.org/#dom-node-replacechild
+    docEl.replaceChild = function (newChild, oldChild) {
+      if (newChild == null || oldChild == null) {
+        throw new globalThis.TypeError(
+          "Failed to execute 'replaceChild' on 'Node': parameter is not of type 'Node'.");
+      }
+      var idx = -1;
+      for (var _i216rc = 0; _i216rc < this.childNodes.length; _i216rc++) {
+        if (this.childNodes[_i216rc] === oldChild) { idx = _i216rc; break; }
+      }
+      if (idx < 0) {
+        throw new (globalThis.DOMException || Error)(
+          "Failed to execute 'replaceChild' on 'Node': The node to be replaced is not a child of this node.",
+          'NotFoundError');
+      }
+      if (newChild === oldChild) return oldChild;
+      if (newChild.parentNode && newChild.parentNode.removeChild) {
+        try { newChild.parentNode.removeChild(newChild); } catch (_e216rcr) {}
+      }
+      try { if (globalThis.__zwAdjustRangesForRemove) globalThis.__zwAdjustRangesForRemove(oldChild); } catch (_e216rcr2) {}
+      this.childNodes.splice(idx, 1);
+      _r223SetParent(newChild, docEl);
+      this.childNodes.splice(idx, 0, newChild);
+      try {
+        if (newChild && newChild.nodeType === 1 && typeof _ceApplyConn === 'function') {
+          _ceApplyConn(newChild, true, doc);
+        }
+      } catch (_e216rcce) {}
+      _r130WireSiblings(docEl.childNodes);
+      return oldChild;
+    };
     // R130（js-dom M4）：docEl/headEl/body 原型接线对应 HTML 接口（WPT
     // DOMImplementation-createHTMLDocument test 0-8 断言 `documentElement instanceof
     // HTMLHtmlElement` / head instanceof HTMLHeadElement——detached doc 旧 plain object
@@ -36118,6 +36156,53 @@ return e;
       _r130WireSiblings(headEl.childNodes);
       return c;
     };
+    // 刀216（wptfyi-dom）：headEl ChildNode 三件套（before/after/replaceWith）——
+    // reactions/ChildNode 跨文档三连链接收者域（`newContainer.firstChild.before`
+    // 的 firstChild 即 headEl）。旧无自备供给 → Element.prototype 路由（_defOp
+    // part16-idl-proto）查 own 缺席抛 Illegal invocation → corpus 子测中止
+    //（zz-k216-xdoc 探针 B/F/G THROW 实证）。委托 parentNode（docEl）insertBefore
+    // 环 B 链面（pre-insert 摘旧父 + `_ceApplyConn(c,true,doc)` adopted/connected
+    // 补派）＝spec pre-insert 相对位 + concept-node-replace 语义。字符串参数铸
+    // ownerDocument Text（convert-nodes-into-a-node）。
+    // https://dom.spec.whatwg.org/#dom-childnode-before
+    // https://dom.spec.whatwg.org/#dom-childnode-after
+    // https://dom.spec.whatwg.org/#dom-childnode-replacewith
+    (function () {
+      var _k216conv = function (node, args) {
+        var arr = [];
+        for (var i = 0; i < args.length; i++) {
+          var raw = args[i];
+          if (raw && typeof raw === 'object' && raw.nodeType != null) { arr.push(raw); continue; }
+          arr.push((node.ownerDocument && node.ownerDocument.createTextNode)
+            ? node.ownerDocument.createTextNode(String(raw))
+            : globalThis.document.createTextNode(String(raw)));
+        }
+        return arr;
+      };
+      headEl.before = function () {
+        var node = this;
+        var p = node.parentNode;
+        if (!p) return;
+        var ns = _k216conv(node, arguments);
+        for (var i = 0; i < ns.length; i++) { try { p.insertBefore(ns[i], node); } catch (_e216hb) {} }
+      };
+      headEl.after = function () {
+        var node = this;
+        var p = node.parentNode;
+        if (!p) return;
+        var ns = _k216conv(node, arguments);
+        var ref = node.nextSibling || null;
+        for (var j = 0; j < ns.length; j++) { try { p.insertBefore(ns[j], ref); } catch (_e216ha) {} }
+      };
+      headEl.replaceWith = function () {
+        var node = this;
+        var p = node.parentNode;
+        if (!p) return;
+        var ns = _k216conv(node, arguments);
+        for (var k = 0; k < ns.length; k++) { try { p.insertBefore(ns[k], node); } catch (_e216hr) {} }
+        try { p.removeChild(node); } catch (_e216hrd) {}
+      };
+    })();
     // B1 切片 2（editing goal d22，2026-11-14）：headEl **属性面**——s408 三件套
     // 之后 headEl 仍无 set/removeAttribute（delete/insertparagraph-in-child-of-*
     // corpus 尾步 `childDoc.head.setAttribute("style","display:block")` /
