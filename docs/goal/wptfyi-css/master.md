@@ -1,3 +1,9 @@
+**2026-12-06 18:2x · k316 勘形让位＋L54 rotate3d 结案＝progress() clamp 语义在库钉测已裁决·语料同页自相矛盾 net-0 不可翻（零代码刀 docs-only）**
+
+k316（expansion 11F 通道域勘形；NOTES-k316.md 全账）：真页驱动解码（transition 车道＋computedStyleMap 读）＋probe1/probe2 单页三联探针＝Bug-α case1 形捕获拒登记／Bug-β 同元素遗留状态毒化／Bug-γ 无解析读无锚不登记（computed 消费端插值臂无辜实证）——通道续刀域归孪生 k314b 在飞 face（登记门扩臂＋ε frame-quantum＋floor_form CSM 通道＋part245 钉），本刀让位零源码树写入。
+- **L54 rotate3d 挂账转结案＝非刀目标**：progress() 默认 clamp [0,1]（css-values-5，Issue 11825 澄清）；语料期望 rotate3d(2,2,2,2deg) 与同页 progress(1000em,10em,110em)→'1'（需 clamp）**同页自相矛盾**＝11825 前陈旧期望；在库钉测 progress_rotate3d_transform_slots（progress_function_tests.rs:185）已裁决「挂账不追」——翻 L54 必 P2F 同页钳制案＝net-0，下轮勿再立项。
+- 30 P2F 键级结构佐证（5 keyword start×3 t×2 车道＝期望 END 直跳；gen17 842 全 P 反证）交孪生车道（k314/NOTES-k316-handoff-30f-voidgen20.md，与 k315 HANDOVER-from-k315-30P2F.md 互证）；页速 128s>90s 腿预算 flake 风险并挂记孪生勘形。
+
 **2026-12-06 18:1x · 刀k315 min-content 真空子树塌 0＝interpolate-size-which-value 页灭 8P/0F（face **dc65a3ed6**·sizing.rs ≤1 块真空判别镜像 mincontent_block＋r5219 钉测 3＋K315 指纹）chain14 gen19 电池 recon cv F2P=6 全直靶·四腿零漂·cv 唯一 void 页 gen20 执行勘形牵出 k314 域 30 P2F 交接＝收账（Active）**
 
 刀k315（k309 收账挂账 which-value 6F 勘形；NOTES-k315.md 全账）：六案 got 算术闭合单一根因——空 block `width:min-content` used 784px（CB fill）：168=0.9×100+0.1×784。定位 sizing.rs `apply_intrinsic_content_sizing` ≤1 块：R5036 真测 min_intrinsic=None（空测 0→None）→intrinsic=R1304 近似 0→fill 臂 taffy Auto。修复一行条件：R5219 两义区分（真空 true zero vs 盲区 degraded 0）的 `subtree_may_contribute_intrinsic_width` 判别镜像到 mincontent_block——真空盒 continue 保 converter length(0) 塌缩（css-sizing-3 #min-content：空内容 min-content=0），盲区仍走 fill 回退。K315 指纹 `ZW-K315-VACUUM-MINCONTENT-FACE`（#[used] static）。钉测 3（r5219 文件）：真空塌 0／whitespace-only 塌 0／定宽子 40 非回归。
