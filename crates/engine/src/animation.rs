@@ -3169,16 +3169,18 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
         }
         // 刀 FI：font-stretch 数值插值（css-fonts-4 §font-width-prop——关键字↔% 单源
         // [`zero_css_parser::values::parse_font_stretch`]，负 % 文法拒、0% 合法；
-        // 输出 % 整形与 gCS `format_num(font_stretch, "%")` 同形）。端点均非负时
-        // lerp 亦非负，无钳制；上界不钳（语料 `1.5`→250% 合法形）。
+        // 输出 % 整形与 gCS `format_num(font_stretch, "%")` 同形）。
         // 刀 k328：calc() 端点形承 [`parse_font_stretch_endpoint`]（css-values-4
         // §8.3 范围钳制在计算值——动画端点同为计算值语义；%-typed 树 erasure
         // 准入 k302 同门）。
+        // 刀 k329：外推下钳 [0,∞)（`<percentage [0,∞)>` 计算值域——at(-2) 语料
+        // 期望 0%；apply 端负 % 文法拒，负 lerp 输出本就落 underlying 回声）；
+        // 上界不钳（语料 `1.5`→250%、at(2)→260% 合法形）。
         // https://drafts.csswg.org/css-fonts-4/#font-width-prop
         "font-stretch" => {
             let fa = parse_font_stretch_endpoint(from)?;
             let ta = parse_font_stretch_endpoint(to)?;
-            Some(format!("{}%", format_interp_num(lerp(fa, ta, t))))
+            Some(format!("{}%", format_interp_num(lerp(fa, ta, t).max(0.0))))
         }
         // 刀 FI：font-style 插值（css-fonts-4 #font-style-animatable——`normal` ≡
         // `oblique 0deg`；italic 与 oblique/normal 异族离散；oblique `<angle>` 对
@@ -8010,6 +8012,41 @@ mod tests {
             interpolate_property_value("font-stretch", FROM, "calc(sign(50%) * 180%)", 0.5),
             "calc(sign(50%) * 180%)"
         );
+    }
+
+    #[test]
+    /// 刀k329：font-stretch 外推下钳 [0,∞)＋关键字伙伴连续 lerp——css-fonts-4
+    /// §font-width-prop `<percentage [0,∞)>` 计算值域（at(-2) 语料期望 0%，
+    /// apply 端负 % 文法拒）；关键字端点经 parse_font_stretch 单源解析
+    ///（'normal'=100 与 ultra-expanded=200 连续 lerp，css-fonts-4 关键字↔%
+    /// 同域）。上界不钳（at(2)→300% 合法形，语料 1.5→250% 先例）。
+    /// oracle 对齐 tests/wpt-runner/wpt-data/css/css-fonts/animations/
+    /// font-stretch-interpolation.html 期望形（at(-2)→0%、at(0.5)→150%）。
+    fn test_k329_font_stretch_extrapolation_clamp_interp() {
+        // 下钳：100%→200% at(-2)＝lerp −100 → 0%（页 A 组主钉形）。
+        assert_eq!(interpolate_property_value("font-stretch", "100%", "200%", -2.0), "0%");
+        assert_eq!(interpolate_property_value("font-stretch", "100%", "200%", -0.5), "50%");
+        // 关键字伙伴：normal→ultra-expanded 连续 lerp（页 B 组主钉形，
+        // CSSA 通道既有 Pass 形——strict 臂双端 Some 同一通道）。
+        assert_eq!(
+            interpolate_property_value("font-stretch", "normal", "ultra-expanded", 0.5),
+            "150%"
+        );
+        assert_eq!(
+            interpolate_property_value("font-stretch", "normal", "ultra-expanded", 0.125),
+            "112.5%"
+        );
+        assert_eq!(
+            interpolate_property_value("font-stretch", "normal", "extra-expanded", 1.0),
+            "150%"
+        );
+        // 关键字对负外推钳 0（normal=100 → ultra-expanded=200 at(-1)＝−100→0）。
+        assert_eq!(
+            interpolate_property_value("font-stretch", "normal", "ultra-expanded", -1.0),
+            "0%"
+        );
+        // 上界不钳回归（k328 钉形保真）。
+        assert_eq!(interpolate_property_value("font-stretch", "100%", "200%", 2.0), "300%");
     }
 
     #[test]

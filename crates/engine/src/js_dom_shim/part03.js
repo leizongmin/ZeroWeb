@@ -22457,8 +22457,16 @@
           // shim 门拒登致 WAAPI 臂整动画 inert、读数穿帮栈中前动画/underlying
           //（random-in-animations 页 WA 插值臂 8F 恒 '400 '/probe2 G/I 恒 300 法证）。
           // css-values-5 §9.3 https://drafts.csswg.org/css-values-5/#random-evaluating
+          // 刀k329（wptfyi-css，2026-12-07）：font-stretch 裸 'normal' 端点豁免——
+          // ③ 门对 normal↔{ultra,extra}-expanded 端点对置 unsafe 不注册
+          //（font-stretch-interpolation 页 WA 残 9F 全 t 恒 underlying '100 %'
+          // ＝门独病法证形；探针 w1 隔离复现、CSSA 同端点组全 Pass）。
+          // 引擎链在位：interpolate_property_value 严格臂 parse_font_stretch
+          // 'normal'=100 与关键字伙伴连续 lerp（css-fonts-4 §font-width-prop
+          // 关键字↔% 单源）＋apply 写臂受理关键字/% 全形＋外推下钳 k329 臂
+          //（web-animations-1 §5.5 animate keyframe 处理）。
           if ((/^(auto|fit-content|min-content|max-content|stretch|normal|neutral)$/.test(_zgvT) &&
-               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio)$/.test(_zwWaapiPropKebab(_zgk)) ||
+               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch)$/.test(_zwWaapiPropKebab(_zgk)) ||
                  (/^(width|height|min-width|max-width|min-height|max-height)$/.test(_zwWaapiPropKebab(_zgk)) &&
                   /^(auto|fit-content|min-content|max-content|stretch|none)$/.test(_zgvT))))) {
             _zwUnsafe = true; break;
