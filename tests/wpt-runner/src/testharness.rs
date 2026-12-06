@@ -12874,7 +12874,7 @@ return (_zwPw109?'@zwpw='+_zwPw109+'|':'')+(best?((best.__zwSelector||(best.id?'
         Err(e) => {
             if runner_flags().td_debug {
                 eprintln!("[ptr-resolve-err] {e}");
-                eprintln!("[ptr-resolve-script] {}", &script);
+                eprintln!("[ptr-resolve-script] {}", script);
             }
             return (origin_sel.to_string(), String::new(), off_x, off_y);
         }
