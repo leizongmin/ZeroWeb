@@ -3,6 +3,7 @@
 use super::*;
 
 // R5141 拆分后部分被测函数迁入子模块（`use super::*` 不穿透私有 use 导入）。
+use super::assign::assign_children_to_columns_with_breaking;
 use super::assign::constrain_subtree_width;
 use super::assign::rebalance_wrap_last_row;
 use super::info::{compute_column_count, compute_single_column_width, length_to_px};
@@ -1780,4 +1781,37 @@ fn rebalance_wrap_last_row_single_row_noop() {
     let before = cols.clone();
     rebalance_wrap_last_row(&mut cols, 2);
     assert_eq!(cols, before);
+}
+
+/// R5585（css-multicol-2 #cwr × column-height-024）：wrap 语境超高子（40 > 列高 20）
+/// 跨列续切须越过 col_count（旧界 `current_col < col_count` 吞 frag2 → 白柱右半缺失
+/// 0.20%）；且续片恰填末列后不再 push 尾随空列（rows 多计一行，容器高 120→145）。
+#[test]
+fn wrap_breaking_fragments_oversized_child_past_col_count() {
+    let children: Vec<(usize, f32)> = (0..9).map(|i| (i, if i == 8 { 40.0 } else { 1.0 })).collect();
+    let forced: Vec<bool> = vec![true; 9];
+    let cols = assign_children_to_columns_with_breaking(&children, 2, 20.0, &forced, &[], &[], &[], &[], true);
+    assert_eq!(cols.len(), 10, "9 forced-break 子 + 白柱 frag2 = 10 列，无尾随空列");
+    for (i, c) in cols.iter().enumerate().take(8) {
+        assert_eq!(c.len(), 1, "col{i} 单绿片段");
+        assert_eq!(c[0].visual_height, 1.0, "col{i} 绿 1px");
+    }
+    assert_eq!(
+        cols[8],
+        vec![ColumnFragment {
+            child_idx: 8,
+            fragment_y_offset: 0.0,
+            visual_height: 20.0
+        }],
+        "白柱 frag1 落 col8（row5 左列）"
+    );
+    assert_eq!(
+        cols[9],
+        vec![ColumnFragment {
+            child_idx: 8,
+            fragment_y_offset: 20.0,
+            visual_height: 20.0
+        }],
+        "白柱 frag2 落 col9（row5 右列）——旧列界吞片的回归钉"
+    );
 }

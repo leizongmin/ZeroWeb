@@ -344,8 +344,11 @@ pub(super) fn assign_children_to_columns_with_breaking(
                 // 后续片段填满整列。
                 // max_col_height > 0.0 守卫：若列高为 0（height:0 multicol 或计算得 0），
                 // offset += max_col_height(0) 永不前进会无限循环——此时无法细分，clip 跳出。
+                // R5585：wrap 语境无列尽界（列无限推进），续片循环越过 col_count 继续
+                //（column-height-024 白柱 40>20 切两片跨 col8/col9；旧界 col_count=2
+                // 吞掉 frag2）。非 wrap 守卫逐字节不变。
                 let mut offset = available;
-                while offset < child_height && current_col < col_count && max_col_height > 0.0 {
+                while offset < child_height && (wrap_columns || current_col < col_count) && max_col_height > 0.0 {
                     let remaining = child_height - offset;
                     let frag_height = remaining.min(max_col_height);
                     columns[current_col].push(ColumnFragment {
@@ -355,7 +358,15 @@ pub(super) fn assign_children_to_columns_with_breaking(
                     });
                     offset += max_col_height;
                     current_col_height = frag_height;
-                    if frag_height >= max_col_height && (current_col + 1 < col_count || wrap_columns) {
+                    // R5585：wrap 语境满列推进仅在有剩余内容时换行（024：frag2 恰填满
+                    // col9 后 offset==child_height，旧条件再 push 尾随空列 → rows 多计
+                    // 一行、容器高 120→145）。非 wrap 既有界逐字节不变。
+                    let advance = if wrap_columns {
+                        offset < child_height
+                    } else {
+                        current_col + 1 < col_count
+                    };
+                    if frag_height >= max_col_height && advance {
                         // R5584：wrap 语境满列继续换行 push（#cwr，无列尽截断）。
                         current_col += 1;
                         current_col_height = 0.0;

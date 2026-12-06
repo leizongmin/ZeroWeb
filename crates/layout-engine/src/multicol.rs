@@ -904,22 +904,98 @@ fn try_layout_single_child_block_frag(
         }
         (child_info, forced_breaks, forced_breaks_after)
     };
+    // R5585：wrap 行模型臂（css-multicol-2 #cwr）——容器 column-height 固定且
+    // column-wrap 非 nowrap 时，sentinel 单行模型失效（024：9 forced-break 子挤单行
+    // 溢出容器右缘，红格大面积裸露）。改用真列高分片（forced break 与溢出均换行
+    // push 新列行）、行定位 row×pitch、wrapper cso 传播（paint 逐片段窗）、容器高
+    // 写回 wrap 总高（bg 填满行间隙）。非 wrap 维持 R1869 sentinel 模型逐字节不变。
+    let wrap_model: Option<(f32, f32)> = container.node_id.and_then(|id| styles.get(&id)).and_then(|st| {
+        let font_size_px = zero_style_system::computed::resolve_length(&st.font_size, 16.0, None, None) as f32;
+        let row_gap = match &st.row_gap {
+            LengthValue::Auto => 0.0,
+            len => length_to_px(len, container.content_width, font_size_px),
+        };
+        match &st.column_height {
+            ColumnHeightComputedValue::Length(len) => {
+                let px = length_to_px(len, container.content_width, font_size_px);
+                (px >= 0.0)
+                    .then_some(px)
+                    .filter(|_| !matches!(st.column_wrap, ColumnWrapComputedValue::Nowrap))
+                    .map(|col_h| (col_h, col_h + row_gap))
+            }
+            ColumnHeightComputedValue::Auto => None,
+        }
+    });
     // 3. 分配：max_col_height 用大 sentinel 使子总适应当前列，由 forced breaks 驱动换列。
     // R1869 sentinel 模式维持 inline 列定位（不换行），wrap_columns=false。
-    let assignments = assign_children_to_columns_with_breaking(
-        &child_info,
-        info.count,
-        100_000.0,
-        &forced_breaks,
-        &forced_breaks_after,
-        &[],
-        &[],
-        &[],
-        false,
-    );
+    let assignments = match wrap_model {
+        Some((col_h, _pitch)) => assign_children_to_columns_with_breaking(
+            &child_info,
+            info.count,
+            col_h,
+            &forced_breaks,
+            &forced_breaks_after,
+            &[],
+            &[],
+            &[],
+            true,
+        ),
+        None => assign_children_to_columns_with_breaking(
+            &child_info,
+            info.count,
+            100_000.0,
+            &forced_breaks,
+            &forced_breaks_after,
+            &[],
+            &[],
+            &[],
+            false,
+        ),
+    };
     // 4. 定位 wrapper 子到列 x + 设 wrapper 宽/高（bg 填满）。
     let wrapper = &mut container.children[wrapper_idx];
     let col_stride = info.column_width + info.gap;
+    if let Some((col_h, pitch)) = wrap_model {
+        // R5585 wrap 臂：wrapper 子定位回 **wrapper 局部流坐标**（x=0、y=流累积），
+        // 逐片段窗口由 cso（slot0/1 = 片段渲染原点 = (col_x, row_top − 流消耗)）承载
+        //——paint 每片段刚性平移整棵 wrapper 子树、clip 到 [col_top, col_top+col_h]，
+        // 子树局部坐标不随列/行重复计（同 R1341 wrapper 语义）。wrapper 高 = 总流高。
+        let mut flow = 0.0f32;
+        for &(idx, h) in child_info.iter() {
+            let child = &mut wrapper.children[idx];
+            child.x = child.margin_left;
+            child.y = flow + child.margin_top;
+            if child.width > info.column_width {
+                child.width = info.column_width;
+            }
+            flow += h;
+        }
+        wrapper.width = info.column_width * info.count as f32 + info.gap * (info.count - 1) as f32;
+        wrapper.content_width = wrapper.width;
+        wrapper.height = flow;
+        wrapper.content_height = flow;
+        // cso：每列一窗口（col_top=row×pitch、col_h=列片段内容高）。
+        let mut cum = 0.0f32;
+        let mut cso = Vec::with_capacity(assignments.len());
+        for (col_idx, col_frags) in assignments.iter().enumerate() {
+            let col_x = (col_idx % info.count.max(1)) as f32 * col_stride;
+            let row_top = (col_idx / info.count.max(1)) as f32 * pitch;
+            let frag_h: f32 = col_frags.iter().map(|f| f.visual_height).sum();
+            cso.push((col_x, row_top - cum, col_x, info.column_width, row_top, frag_h));
+            cum += frag_h;
+        }
+        wrapper.column_span_offsets = cso;
+        // 容器高写回（wrap 总高：rows×列高 + (rows−1)×行距间隙）＋paint wrap 行放行
+        // 标记——024 oracle：10 列 5 行 pitch 25 → 总高 120，容器绿 bg 填满 [0,120]
+        //（含行间隙），白柱两片段盖 [100,120] 全宽，方格 [0,100] 全绿。
+        let rows = assignments.len().div_ceil(info.count.max(1)).max(1);
+        let total = rows as f32 * col_h + (rows as f32 - 1.0) * (pitch - col_h);
+        let delta = total - container.content_height;
+        container.content_height = total;
+        container.height += delta;
+        container.column_wrap_rows = true;
+        return true;
+    }
     let mut max_col_h = 0.0f32;
     for (col_idx, col_frags) in assignments.iter().enumerate() {
         let col_x = col_idx as f32 * col_stride;
