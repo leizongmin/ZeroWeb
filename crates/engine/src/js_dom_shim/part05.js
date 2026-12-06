@@ -651,6 +651,20 @@
             __zw_remove_attr(sel, p);
             moAttr = p;
           }
+          // 刀k223：FACE disabled 派发尾（IDL boolean 臂真/假两路共用——本臂
+          // `__zw_set_attr_handle`/`__zw_remove_attr_handle` 直写绕过 setAttribute
+          // funnel，handle 世界 fieldset 链面（zz-k223-a P2 `middle.disabled=` 定谳）。
+          // 写后重观察，seen 门吸收无变迁面；sweep 覆盖 fieldset 链传染。
+          if (p === 'disabled') {
+            try {
+              var _fd223ix = _makeProxy(sel, handle);
+              if (_fd223ix && typeof _zwCeIsFace117 === 'function' && _zwCeIsFace117(_fd223ix)
+                  && typeof _zwCeFormDisabledNotify117 === 'function') {
+                _zwCeFormDisabledNotify117(_fd223ix);
+              }
+              if (typeof _zwCeSweepFormDisabled117 === 'function') _zwCeSweepFormDisabled117();
+            } catch (_e223wi) {}
+          }
         } else if (p === 'alpha' && _zwTagFast(sel, handle) === 'INPUT') {
           // s187（HTML §color state `alpha` 反射布尔，spec 同 get 臂注）：truthy →
           // presence 设空 / falsy → 真移除（R3039 同款语义；不入通用表，INPUT 门）。

@@ -14020,6 +14020,21 @@
         return _k197q === ':dir(rtl)' ? _k197rtl : !_k197rtl;
       }
     }
+    // 刀k223（wptfyi-dom）：`:disabled`/`:enabled` M-world FACE 裸形臂——
+    // form-associated custom element 与七内建控件同属匹配集（实际禁用态 = FACE
+    // disabled 状态机 `_zwCeFaceDisabledState117`，own attr + fieldset 链）。
+    // detached plain FACE（createElement 产物）host funnel 不可达（:focus 先例）；
+    // 内建控件裸形不触本臂维持 host funnel 既有行为；复合选择器仍落 funnel。
+    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#selector-disabled
+    if ((_k197q === ':disabled' || _k197q === ':enabled')
+        && typeof _zwCeIsFace117 === 'function') {
+      try {
+        if (_zwCeIsFace117(this)) {
+          var _k223dis = _zwCeFaceDisabledState117(this);
+          return _k197q === ':disabled' ? _k223dis : !_k223dis;
+        }
+      } catch (_eK223m) {}
+    }
     // R167（d3b）：matches 对**整根树**跑 selector 后在结果集中按 id+tag+outer
     // 强键找自身。旧版两个凑巧成立的前提在归一后被破坏——① 比对 arr[0] 的
     // id+tag 弱键（wrapper 形态下 arr[0] 恒为自身）；② 查询源是自身 outerHTML
@@ -16527,6 +16542,55 @@
     var entry = _zwCeResolveEntry117(el);
     return !!(entry && entry.formAssociated);
   }
+  // 刀k223（wptfyi-dom form-disabled 面）：FACE 禁用态计算（spec
+  // #form-associated-custom-element 的 disabled 概念——自身 disabled 内容属性，
+  // 或 concept-fe-disabled 的 fieldset 传染链（每层未豁免 disabled FIELDSET；
+  // 走查位为该 fieldset 首个 legend 元素子时豁免该层、继续上行）。元素对象域
+  // 自含实现（通知/sweep 调用点持 JS 元素，无 sel/handle 对）——走查语义与
+  // s215 `_zwDisabledFieldsetAncestor` 同构；attr 读走 getAttribute（lw 融合读，
+  // setAttribute/IDL 反射 setter 双通道一致，k221 attr-owner 门同款）。
+  // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-disabled
+  function _zwCeFaceDisabledState117(el, cutEl) {
+    try {
+      if (el.getAttribute('disabled') != null) return true;
+    } catch (_eK223o) {}
+    // cut 语义（断连面）：el 即被摘元素 → 摘后无祖先链（own attr 单判）；el 为
+    // 被摘子树后代 → 链只走到 cutEl（含）为止、其上不再上行（同摘子树内部结构
+    // 保留）；el 与 cut 无关 → 全链走查。
+    // 刀k223：cut 根仍持 parentNode（重连/replay 形——插入同步站之后到达的第二
+    // 站）→ 不强判摘后态，按现行链走查＝重连面已派态被 seen 门吸收（FIELDSET
+    // 页 flip-flop [..,T,F,T] 根因）；真摘（post-unlink parentNode 空，或
+    // el.remove() pre-unlink 站 `__zwCeRm223` 章）语义不变。
+    if (cutEl != null && el === cutEl
+        && (!el.parentNode || el.__zwCeRm223 === true)) return false;
+    try {
+      var n223 = el, p223 = null;
+      try { p223 = el.parentNode; } catch (_eK223p) { p223 = null; }
+      var g223 = 0;
+      while (p223 && g223++ < 64) {
+        var tg223 = '';
+        try { tg223 = String(p223.tagName || '').toUpperCase(); } catch (_eK223t) { break; }
+        if (tg223 === 'FIELDSET') {
+          var dis223 = false;
+          try { dis223 = p223.getAttribute('disabled') != null; } catch (_eK223d) { dis223 = false; }
+          if (dis223) {
+            var leg223 = null;
+            try {
+              var kids223 = p223.children;
+              for (var i223 = 0; kids223 && i223 < kids223.length; i223++) {
+                if (String(kids223[i223].tagName || '').toUpperCase() === 'LEGEND') { leg223 = kids223[i223]; break; }
+              }
+            } catch (_eK223k) {}
+            if (n223 !== leg223) return true;
+          }
+        }
+        if (p223 === cutEl) break;
+        n223 = p223;
+        try { p223 = p223.parentNode; } catch (_eK223pp) { break; }
+      }
+    } catch (_eK223w) {}
+    return false;
+  }
   // form owner 解析（HTML #dom-elementinternals-form）：form 内容属性在场 → 文档
   // ID 查找命中 FORM → 该 form；在场未命中（含非法 id/空串）→ null（**不回落**
   // 祖先——form-associated-callback「setAttribute('form','invalid') → null」钉面）；
@@ -16600,6 +16664,37 @@
     var cb = proto && proto.formAssociatedCallback;
     if (typeof cb === 'function') {
       try { cb.call(el, owner); } catch (_eCb117d) {}
+    }
+  }
+  // 刀k223：FACE disabled 态派发机。seen 门语义——首观察仅 true 派发（升级/连接
+  // 时已 disabled ⇒ 通知 [true]；未 disabled 无通知），此后仅状态变迁派发
+  // （no-op toggle 吸收）。回调签名 formDisabledCallback(newState)。
+  // https://html.spec.whatwg.org/multipage/custom-elements.html#form-associated-custom-elements
+  var _ceFormDisabledSeen117 = new WeakMap(); // 元素 → 上次派发 disabled 态（undefined=未派发过）
+  function _zwCeFormDisabledNotify117(el, cutEl) {
+    if (!_zwCeIsFace117(el)) return;
+    var state = _zwCeFaceDisabledState117(el, cutEl);
+    var seen = _ceFormDisabledSeen117.get(el);
+    var changed = (seen === undefined) ? (state === true) : (state !== seen);
+    if (!changed) return;
+    _ceFormDisabledSeen117.set(el, state);
+    var entry = _zwCeResolveEntry117(el);
+    var proto = entry && entry.ctor && entry.ctor.prototype;
+    var cb = proto && proto.formDisabledCallback;
+    if (typeof cb === 'function') {
+      try { cb.call(el, state); } catch (_eFd117c) {}
+    }
+  }
+  // 刀k223：disabled 态全局重扫（attr 变更/断连走 sweep——registry 空零开销，
+  // FORM id sweep 先例 _zwCeSweepFormOwners117）。无 k222 断连旗标门：已断连
+  // 元素移出 disabled fieldset 需 state→false 派发，不能跳过。cutEl 断连面传
+  // walk 根（root-granularity——per-node 臂在预 unlink 语境判得旧链，wrong）。
+  function _zwCeSweepFormDisabled117(cutEl) {
+    if (!_ceFaceLiveEls117.length) return;
+    for (var si = 0; si < _ceFaceLiveEls117.length; si++) {
+      var se = _ceFaceLiveEls117[si];
+      if (!se) continue;
+      try { _zwCeFormDisabledNotify117(se, cutEl); } catch (_eSw223d) {}
     }
   }
   // formResetCallback 派发（对集合内全部 FACE；HTML #the-reset-algorithm：内建控件
@@ -17194,6 +17289,16 @@
       }
     }
     _ceUpgraded.set(el, true);
+    // 刀k223：FACE 登记（升级/直构全路径站）——升级尾登记只覆盖 walk 完成面，
+    // WC-M1 直构臂（下方 in-flight 门）早退跳过升级尾 → 直构/解析新造 FACE 永不
+    // 登记 → disabled sweep/attr 尾扫描恒 miss（zz-k223-a P1/P2 定谳：直构 attr
+    // toggle 与 detached fieldset 链零派发）。WeakSet 去重使与升级尾双站幂等。
+    // disabled 首观察不在本站派发：直构形 ctor 体未跑（state 预置无意义），walk
+    // 形由升级尾 notify 承载；ctor 体内 attr 写经 funnel 尾 dispatch。
+    try {
+      var _e223Reg = _zwCeResolveEntry117(el);
+      if (_e223Reg && _e223Reg.formAssociated) _zwCeFaceRegister117(el);
+    } catch (_e223Reg) {}
     // 刀117b：`new klass()` 在途（WC-M1 createElement 升级）——只盖章＋挂原型不跑体
     // （ctor 已在外层执行栈上，体随外层链执行；嵌套全体执行曾致同一元素体双跑）。
     // 初始 attr 派发同样跳过：createElement 产物尚无 markup 属性（自然空派发），
@@ -17343,6 +17448,7 @@
       if (_e117up && _e117up.formAssociated) {
         _zwCeFaceRegister117(el);
         _zwCeFormAssocNotify117(el);
+        _zwCeFormDisabledNotify117(el); // 刀k223：升级尾 disabled 首观察（[true] 期）
       }
     } catch (_e117fa) {}
     return el;
@@ -19844,6 +19950,9 @@
     // 预 unlink 走 _zwCeFormOwner117 cut 分支）。
     if (!connected && !adoptOnly && _ceFaceLiveEls117.length) {
       try { _zwCeSweepFormOwners117(rootProxy); } catch (_e117sweep) {}
+      // 刀k223：断连面 disabled 重扫（cut=根——被摘元素链归零、被摘子树内链
+      // 保留至 cut；外部无关 FACE seen 门吸收零派发）。
+      try { _zwCeSweepFormDisabled117(rootProxy); } catch (_e223sweep) {}
     }
     // s10k30 刀㉚（wptfyi-dom）：walk 栈带 doc hint 下传——祖先判得的树文档直接
     // 传给后代（shadow 树内元素链断于 sr proxy、深 plain 树 walk 不可达时继承
@@ -20097,6 +20206,8 @@
           // 刀117d：连接转移 form owner 派发（append into form → [form]；innerHTML
           // 解析树内升级已在 _ceRunCtor 尾派发，此处重入由 seen 门吸收）。
           if (!_ceAO) { try { _zwCeFormAssocNotify117(node); } catch (_e117cn) {} }
+          // 刀k223：连接面 disabled 首观察/移入 disabled fieldset → true（重入 seen 门吸收）。
+          if (!_ceAO) { try { _zwCeFormDisabledNotify117(node); } catch (_e223cn) {} }
         } else if (!connected && was) {
           for (var _k36d = 0; _k36d < _k36Keys.length; _k36d++) delete _ceConn[_k36Keys[_k36d]];
           // 刀k222：断连旗标——sweep 跳过依据（见 _zwCeSweepFormOwners117 注）。
@@ -20122,6 +20233,23 @@
           // 刀117d：断开 owner 派发（walk 根粒度全局重扫在函数首部——本处只管
           // 本元素；cut=node 预 unlink 语境仿真摘后态）。
           try { _zwCeFormAssocNotify117(node, node); } catch (_e117dn) {}
+        }
+        // 刀k223：插入面 disabled 重观察（root 粒度）——connected 臂只覆盖
+        // connected 树插入；detached 树内 append 进 disabled fieldset 链
+        //（FIELDSET 页 step5 control.remove() → middleFieldset.appendChild(control)
+        // → history [.., true]）不走 connected 臂（detached 全程 _ceConn 恒空，
+        // was 恒 false）。root 仍持 parentNode（已挂新父）才观察；移除形 root 已
+        // unlink 零触发，预 unlink cut 形（13760 站）无 cut 观察态＝seen 末派态
+        // 恒被 seen 门吸收。重入（connected 臂已派）同态零重复。
+        if (node === rootProxy && node.parentNode) {
+          var _rmG223 = false;
+          try { _rmG223 = node.__zwCeRm223 === true; } catch (_e223g) {}
+          try { node.__zwCeRm223 = false; } catch (_e223cf) {}
+          // 真摘章在身＝pre-unlink 移除站的 walk（父链尚未拆）——重观察会把摘前
+          // 态当插入态误派（FIELDSET 页 flip-flop 根因），只清章不派发。
+          if (!_rmG223) {
+            try { _zwCeFormDisabledNotify117(node); } catch (_e223in) {}
+          }
         }
       } else if (nh && !ns) {
         // 非 custom 纯 handle 元素：追踪连接态作传播（detached container 场景）。
@@ -28946,8 +29074,11 @@
           // File → [name, file, filename]（第二参 name 覆盖 filename，缺省
           // File.name，需 name 属性）；FormData → 逐条目展开且 **name 属性被
           // 忽略（条目自带 name——无 name 属性也贡献）**；无状态（未
-          // setFormValue）→ 不贡献条目。
+          // setFormValue）→ 不贡献条目。刀k223：FACE 分支内全态门——fieldset
+          // 链禁用的 FACE 同样排除（own attr 已被上方门摘；仅 FACE 分支内补链
+          // 判定，内建控件门不加防 REG）。
           if (_zwCeIsFace117(c)) {
+            if (_zwCeFaceDisabledState117(c)) continue;
             var st120 = _ceFormStateVals.get(c);
             if (!st120) continue;
             var v120 = st120.value;
@@ -29420,6 +29551,14 @@
         try { tg117 = String(node.tagName || '').toUpperCase(); } catch (_e117tg) {}
         if (tg117 === 'FORM') { try { _zwCeSweepFormOwners117(null); } catch (_e117sw) {} }
       }
+      // 刀k223：disabled 内容属性写 → 本元素 notify（registry 无关——直构/未登记
+      // FACE 面首观察与变迁面，zz-k223-a P1 定谳）＋全局重扫（fieldset 链传染面；
+      // registry 空零开销）。IDL `.disabled=` 反射 setter 经 setAttribute 同入本尾
+      // ——一钩双通道。
+      else if (ln117 === 'disabled') {
+        try { _zwCeFormDisabledNotify117(node); } catch (_e223nt) {}
+        try { _zwCeSweepFormDisabled117(); } catch (_e223sw) {}
+      }
     };
     for (var i = 0; i < attrs.length; i++) { if (attrs[i].name === n) { attrs[i].value = sv; _fsTail(); _scTail(); _naTail(); _faTail117(); return; } }
     attrs.push({ name: n, value: sv });
@@ -29453,6 +29592,11 @@
         var tg117r = '';
         try { tg117r = String(node.tagName || '').toUpperCase(); } catch (_e117tgr) {}
         if (tg117r === 'FORM') { try { _zwCeSweepFormOwners117(null); } catch (_e117swr) {} }
+      }
+      // 刀k223：disabled 移除 → 本元素 notify＋全局重扫（IDL `.disabled=null` 同入）。
+      else if (ln117r === 'disabled') {
+        try { _zwCeFormDisabledNotify117(node); } catch (_e223ntr) {}
+        try { _zwCeSweepFormDisabled117(); } catch (_e223swr) {}
       }
     }
   }

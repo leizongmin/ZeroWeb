@@ -5294,6 +5294,20 @@
                 }
               } catch (_eFsA) {}
             }
+            // 刀k223：FACE disabled 派发尾（wrapper/handle 世界——直构 createElement
+            // 产物未挂载面 setAttribute 路由此口，part03 MEl funnel 尾不可达；
+            // zz-k223-a P1 TB=R 无 F 定谳）。本元素 notify（registry 无关）＋全局
+            // 重扫（fieldset 链传染；registry 空零开销）。
+            if (n === 'disabled') {
+              try {
+                var _fd223px = _makeProxy(sel, handle);
+                if (_fd223px && typeof _zwCeIsFace117 === 'function' && _zwCeIsFace117(_fd223px)
+                    && typeof _zwCeFormDisabledNotify117 === 'function') {
+                  _zwCeFormDisabledNotify117(_fd223px);
+                }
+                if (typeof _zwCeSweepFormDisabled117 === 'function') _zwCeSweepFormDisabled117();
+              } catch (_e223w) {}
+            }
             // s150：LINK href 变更触发 stylesheet 重取（spec link processing——
             // href 值变更 → re-fetch；幂等比较在 helper 内做解析后绝对 URL 比较，
             // prevHref=null 语义「无写入路径旧值」不发生于此臂——捕获已定，
@@ -5701,6 +5715,18 @@
             else if (typeof __zw_remove_attr === 'function') __zw_remove_attr(sel, n);
             else __zw_set_attr(sel, n, '');
             if (_pv167RmOld !== undefined) _zwPvAttrChangeSteps(key, sel, handle, _pv167RmOld); // 刀167：attr change steps（移除 → 事件化 hide）
+            // 刀k223：FACE disabled 派发尾（removeAttribute 孪生，写后重观察——seen 门
+            // 吸收无变迁面；fieldset 链传染由 sweep 覆盖。同 setAttribute 尾形状）。
+            if (n === 'disabled') {
+              try {
+                var _fd223rx = _makeProxy(sel, handle);
+                if (_fd223rx && typeof _zwCeIsFace117 === 'function' && _zwCeIsFace117(_fd223rx)
+                    && typeof _zwCeFormDisabledNotify117 === 'function') {
+                  _zwCeFormDisabledNotify117(_fd223rx);
+                }
+                if (typeof _zwCeSweepFormDisabled117 === 'function') _zwCeSweepFormDisabled117();
+              } catch (_e223wr) {}
+            }
             // s433：name/id 移除同 bump FORM 具名集合 attr 纪元（past-names 案
             // removeAttribute('id') 后 named 集合 live 失效面，同 setAttribute 臂）。
             if ((n === 'name' || n === 'id') && typeof _zwFormAttrEpoch === 'number') {
@@ -7635,6 +7661,21 @@
               var _rdAble = _rdTag === 'BUTTON' || _rdTag === 'INPUT' || _rdTag === 'SELECT'
                 || _rdTag === 'TEXTAREA' || _rdTag === 'OPTGROUP' || _rdTag === 'OPTION'
                 || _rdTag === 'FIELDSET';
+              // 刀k223：FACE 裸形臂——form-associated custom element 与七内建同属
+              // :enabled/:disabled 匹配集（实际禁用态 = FACE disabled 状态机，
+              // part03 `_zwCeFaceDisabledState117` 元素对象域）。非内建 tag 且
+              // FACE 命中时先行裁决；:read-only/:read-write 不适用 FACE（保持
+              // 补集臂既有行为）。
+              // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#selector-disabled
+              if (!_rdAble && (q === ':disabled' || q === ':enabled')) {
+                try {
+                  if (proxy && typeof _zwCeIsFace117 === 'function' && _zwCeIsFace117(proxy)) {
+                    var _rdFaceDis = _zwCeFaceDisabledState117(proxy);
+                    if (q === ':disabled') return _rdFaceDis;
+                    return !_rdFaceDis;
+                  }
+                } catch (_eRdF223) {}
+              }
               var _rdDis = false;
               try { _rdDis = _rdAble && _zwFeDisabled(sel, handle); } catch (_eRdD) { _rdDis = false; }
               if (q === ':disabled') return _rdDis;
@@ -13720,6 +13761,10 @@
             // 供跨文档移动的 adoptedCallback oldDoc 比对；WPT adopted-callback.html
             // 「Moving a custom element …」簇经此记录）。下方原 `_ceApplyConn(ceSelf,
             // false)` 因同态跳过成为 no-op，零双派发。
+            // 刀k223：pre-unlink 站真摘章——断连 sweep cut 根语义保持强判摘后态
+            //（见 _zwCeFaceDisabledState117 `__zwCeRm223` 注）；章由插入面 notify
+            // 清除（part03 _ceApplyConn 插入臂）。
+            try { ceSelf.__zwCeRm223 = true; } catch (_e223rm) {}
             _ceApplyConn(ceSelf, false);
             // R369（js-dom M4）：iframe 子文档 body 记录的移除委托——本节点经 part03
             // 串行合并分支记账进 innerBody（`_zwNodeParent[handle].innerBody`）时，host
@@ -16278,6 +16323,44 @@
             for (var _ei = 0; _ctrls && _ei < _ctrls.length; _ei++) {
               var _c = _ctrls[_ei];
               try {
+                // 刀k223：FACE internals 值臂（spec construct-entry-list FACE 元素值 =
+                // ElementInternals setFormValue 状态——此前 MY-CONTROL 落空全部内建
+                // tag 分支零贡献）。全态门（own disabled attr + fieldset 链）排除；
+                // string 需 name 属性；File → [name, file, filename]（第二参 name
+                // 覆盖 filename，缺省 File.name）；FormData 逐条目展开且 **name 属性
+                // 被忽略（条目自带 name）**；未 setFormValue → 不贡献。值保持 raw
+                // 形（本路径换行归一在 _encPair/_normNL 面——与内建控件臂同约定）。
+                // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#constructing-entry-list
+                if (typeof _zwCeIsFace117 === 'function' && _zwCeIsFace117(_c)) {
+                  if (typeof _zwCeFaceDisabledState117 === 'function'
+                      && _zwCeFaceDisabledState117(_c)) continue;
+                  var _st223 = (typeof _ceFormStateVals !== 'undefined')
+                    ? _ceFormStateVals.get(_c) : null;
+                  if (!_st223) continue;
+                  var _v223 = _st223.value;
+                  if (typeof _v223 === 'string') {
+                    var _nm223s = _c.getAttribute('name');
+                    if (_nm223s == null || _nm223s === '') continue;
+                    _pairs.push([String(_nm223s), String(_v223)]);
+                  } else if (_v223 instanceof Blob) {
+                    var _nm223b = _c.getAttribute('name');
+                    if (_nm223b == null || _nm223b === '') continue;
+                    var _fn223 = (_st223.filename != null) ? String(_st223.filename)
+                      : (_v223.name != null ? String(_v223.name) : 'blob');
+                    _pairs.push(_zwFdEntry(String(_nm223b), _v223, _fn223));
+                  } else if (typeof FormData === 'function' && _v223 instanceof FormData && _v223._p) {
+                    for (var _fi223 = 0; _fi223 < _v223._p.length; _fi223++) {
+                      var _e223 = _v223._p[_fi223];
+                      if (_e223[1] instanceof Blob) {
+                        _pairs.push(_zwFdEntry(String(_e223[0]), _e223[1],
+                          _e223[2] != null ? String(_e223[2]) : undefined));
+                      } else {
+                        _pairs.push([String(_e223[0]), String(_e223[1])]);
+                      }
+                    }
+                  }
+                  continue;
+                }
                 var _nm = _c.getAttribute('name');
                 if (_nm == null || _nm === '') continue;           // 无 name 不贡献 entry
                 if (_c.getAttribute('disabled') != null) continue; // disabled 控件跳过
