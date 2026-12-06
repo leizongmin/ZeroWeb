@@ -13064,7 +13064,38 @@ fn apply_testdriver_command(
             if key == "\u{E00C}" {
                 let esc_script = zero_engine::script_esc_dialog_cancel();
                 let _ = webview.execute_script(&esc_script);
+                // 刀k218（wptfyi-html）：menu Esc 默认动作门——开 menulist 关单＋焦点
+                // 回 invoker（dialog cancel 之后；无开单 no-op——menu 语境外零变化）。
+                let _ = webview.execute_script(&zero_engine::script_menu_key_action("", "Escape"));
                 return None;
+            }
+            // 刀k218（wptfyi-html）：menu 键盘默认动作门（Actions keyDown 路径——
+            // focus-enters-menulist pressKey Actions 形；keydown 已派 activeElement、
+            // prevented 早返在上方已挡）。Enter/Space（uE007/uE006/' '）invoke 门＋
+            // 箭头（uE012-E015）导航门：menu 语境消费，其余 shim 返 false 零变化。
+            // 本路径 Enter/Space 既有默认动作缺席（无 selector 不落 InsertText/
+            // buttonish 臂）——menu 臂纯增量。
+            let menu_action_key = match key.as_str() {
+                "\u{E007}" | "\u{E006}" | " " => Some("Enter"),
+                "\u{E012}" => Some("ArrowLeft"),
+                "\u{E013}" => Some("ArrowUp"),
+                "\u{E014}" => Some("ArrowRight"),
+                "\u{E015}" => Some("ArrowDown"),
+                _ => None,
+            };
+            if let Some(mk) = menu_action_key {
+                let _ = webview.execute_script(&zero_engine::script_menu_key_action("", mk));
+            }
+            // 刀k218（wptfyi-html）：menu typeahead 门（Actions 可打印字符——焦点
+            // menuitem 于 menubar/开 menulist 语境跳项；本路径字符既有默认动作缺席，
+            // 纯增量）。
+            if key.chars().count() == 1
+                && let Some(ch) = key.chars().next()
+                && !ch.is_control()
+                && ch != ' '
+                && !(('\u{E000}'..='\u{F8FF}').contains(&ch))
+            {
+                let _ = webview.execute_script(&zero_engine::script_menu_type_ahead(ch));
             }
             if key == "\u{E004}"
                 && let Some(error) = dispatch_tab_focus(webview, !*shift_sticky)
@@ -13693,7 +13724,20 @@ fn apply_testdriver_command(
                                 .map(|v| v.trim() == "1")
                                 .unwrap_or(false)
                         };
-                        if !select_consumed && !text_caret_consumed && !ce_caret_consumed {
+                        // 刀k218（wptfyi-html）：menu 元素键盘默认动作门——焦点
+                        // menuitem（menubar/menulist 语境）时箭头键走
+                        // `__zw_menu_key_action`（menubar 水平循环/menulist 垂直循环/
+                        // 跨菜单移动）；消费即跳过滚动默认动作（真浏览器语义——menu 内
+                        // 箭头不滚动页面）。
+                        let menu_key_consumed = if select_consumed || text_caret_consumed || ce_caret_consumed {
+                            false
+                        } else {
+                            webview
+                                .execute_script(&zero_engine::script_menu_key_action(&selector, key_name))
+                                .map(|v| v.trim() == "1")
+                                .unwrap_or(false)
+                        };
+                        if !select_consumed && !text_caret_consumed && !ce_caret_consumed && !menu_key_consumed {
                             let scroll_script = zero_engine::script_scroll_key_default(&selector, key_name);
                             let _ = webview.execute_script(&scroll_script);
                         }
@@ -13720,6 +13764,11 @@ fn apply_testdriver_command(
                     if !keydown_result {
                         let esc_script = zero_engine::script_esc_dialog_cancel();
                         let _ = webview.execute_script(&esc_script);
+                        // 刀k218（wptfyi-html）：menu Esc 默认动作门——焦点 menuitem
+                        // 于开 menulist 时关单＋焦点回 invoker（k210 登记表回焦）。置于
+                        // dialog cancel 之后（模态 dialog 开时 menu 语境不可达，实践零
+                        // 交叠；menu 臂无开单即 no-op）。
+                        let _ = webview.execute_script(&zero_engine::script_menu_key_action(&selector, "Escape"));
                     }
                     let keyup_script = zero_engine::script_dispatch_key_at_active("keyup", esc_detail_json);
                     let _ = webview.execute_script(&keyup_script);
@@ -13840,7 +13889,15 @@ fn apply_testdriver_command(
                                 focus_prefix.as_str(),
                             );
                             dispatch_key_event_script(webview, &selector, "keyup", &key_detail);
-                            if space_keydown_result != "prevented" {
+                            // 刀k218（wptfyi-html）：menu Space invoke 门——BUTTON
+                            // menulist 触发 Space：消费即跳过 keyup click 合成（开单＋
+                            // 焦点首项已在 keydown 默认动作完成；keyup 照派，事件序保持）。
+                            let menu_space_consumed = space_keydown_result != "prevented"
+                                && webview
+                                    .execute_script(&zero_engine::script_menu_key_action(&selector, "Enter"))
+                                    .map(|v| v.trim() == "1")
+                                    .unwrap_or(false);
+                            if space_keydown_result != "prevented" && !menu_space_consumed {
                                 let click_detail = zero_engine::DomEventDetail {
                                     pointer_type: Some(String::new()),
                                     pointer_id: Some(-1),
@@ -13873,6 +13930,16 @@ fn apply_testdriver_command(
                                 if consumed {
                                     continue;
                                 }
+                                // 刀k218（wptfyi-html）：menu typeahead 门——焦点 menuitem
+                                //（menubar/开 menulist 语境）可打印字符跳项；消费即跳过
+                                // InsertText/keypress（menu 项无文本插入面）。
+                                let menu_ta_consumed = webview
+                                    .execute_script(&zero_engine::script_menu_type_ahead(character))
+                                    .map(|v| v.trim() == "1")
+                                    .unwrap_or(false);
+                                if menu_ta_consumed {
+                                    continue;
+                                }
                             }
                             // R3254-KP5：空格对**非可编辑**目标（div/body 等无文本插入面）
                             // = 页面滚动（UI Events 默认动作；snap 用例 KEY_CODE_MAP 'Space'
@@ -13880,11 +13947,19 @@ fn apply_testdriver_command(
                             // noop(NotApplicable)——以此判定回落滚动默认动作；可编辑宿主
                             // （text control/CE）行为不变。
                             if character == ' ' {
-                                let scroll_fallback = matches!(
-                                    dispatch_action(webview, target, action),
-                                    Some(ref error)
-                                        if error.starts_with("action was not applicable")
-                                );
+                                // 刀k218（wptfyi-html）：menu Space invoke 门——menuitem
+                                // invoker（非 buttonish 落此）开单＋焦点首项；消费即跳过
+                                // 滚动回落。
+                                let menu_space_consumed = webview
+                                    .execute_script(&zero_engine::script_menu_key_action(&selector, "Enter"))
+                                    .map(|v| v.trim() == "1")
+                                    .unwrap_or(false);
+                                let scroll_fallback = !menu_space_consumed
+                                    && matches!(
+                                        dispatch_action(webview, target, action),
+                                        Some(ref error)
+                                            if error.starts_with("action was not applicable")
+                                    );
                                 if scroll_fallback {
                                     let scroll_script = zero_engine::script_scroll_key_default(&selector, " ");
                                     let _ = webview.execute_script(&scroll_script);
@@ -13905,13 +13980,26 @@ fn apply_testdriver_command(
                         // （编辑键自聚焦语义）会把焦点抢到 send 目标、起点错位。
                         let is_tab = matches!(action, HtmlUserAction::MoveFocus { forward: true });
                         let tab_keydown = if is_tab { String::new() } else { focus_prefix.clone() };
-                        dispatch_key_event_script_focused(
+                        let nav_keydown_result = dispatch_key_event_script_focused(
                             webview,
                             &selector,
                             "keydown",
                             &key_detail,
                             tab_keydown.as_str(),
                         );
+                        // 刀k218（wptfyi-html）：menu Enter invoke 门——焦点 menuitem
+                        // invoker（开单＋焦点首项；开态不翻转）或 BUTTON menulist 触发
+                        // （closed → 开＋焦点首项）时消费：跳过下方 formless buttonish
+                        // click 合成/formless noop/Submit 臂（键序 keydown→默认动作→
+                        // keyup 保持——keyup 在分支尾恒派）。keydown 被页面取消时不消费
+                        //（取消键即取消默认动作）。menu 臂非 menu/BUTTON menulist 语境
+                        // 返 false——既有键序零扰动。
+                        let menu_enter_consumed = (character == '\u{E007}' || character == '\u{E006}')
+                            && nav_keydown_result != "prevented"
+                            && webview
+                                .execute_script(&zero_engine::script_menu_key_action(&selector, "Enter"))
+                                .map(|v| v.trim() == "1")
+                                .unwrap_or(false);
                         // uievents-compat 尾簇 11（2026-10-05）：Enter on **formless**
                         // buttonish（BUTTON / input type=button|submit|reset）= 激活点击
                         //（真浏览器语义；旧版落入 Submit 臂 → enclosing form 缺席
@@ -13964,7 +14052,9 @@ fn apply_testdriver_command(
                                 .map(|v| v.trim() != "1")
                                 .unwrap_or(false);
                         let mut action_error = None;
-                        if enter_formless_buttonish {
+                        if menu_enter_consumed {
+                            // menu Enter invoke 已消费——无进一步默认动作。
+                        } else if enter_formless_buttonish {
                             let click_detail = zero_engine::DomEventDetail {
                                 pointer_type: Some(String::new()),
                                 pointer_id: Some(-1),

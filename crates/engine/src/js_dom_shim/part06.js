@@ -7805,6 +7805,257 @@
     return true;
   };
 
+  // 刀k218（wptfyi-html）：menu 元素键盘默认动作（open-ui menu explainer 键盘模型）。
+  // runner send_keys 默认动作门（script_menu_key_action 生成——select_key_action 同
+  // 通道；keydown 已派发后调用，返 true=已消费）。行为面：
+  // ① menuitem 于开 menulist 内：Down/Up 按单内树序循环焦点（跳 disabled；嵌套
+  //    menulist 子树项不并入父单作用域）；Right 命嵌套 submenu invoker → 开其单＋
+  //    焦点首项，否则跨菜单（关当前开单链＋焦点所属 menubar 相邻顶项，回绕；
+  //    无 menubar 或顶项 <2 → 吞键 no-op）；Left 同形反向；Esc 关最近开单＋焦点回
+  //    invoker（k210 登记表优先，前元素兄弟兜底）。
+  // ② menuitem invoker（commandfor/隐式次兄弟 menulist）：Down → 开单＋焦点首项、
+  //    Up → 尾项；Enter/Space → 开单＋焦点首项（开态不翻转——focus-enters-menulist
+  //    useInterest 半区焦点入首项形）；menubar 顶项 Left/Right → 先关自目标（开态）
+  //    再顶项序循环（回绕；顶项 <2 吞键 no-op——单菜单 menubar 形）。
+  // ③ BUTTON menulist 触发（popovertarget/commandfor）仅 **closed → 开＋焦点首项**
+  //    一臂（open 态不吞——既有 click toggle 通道保持）。
+  // 焦点非 menuitem/BUTTON 或键不适用 → 返 false（runner 落既有滚动/激活通道，零回归）。
+  // https://open-ui.org/components/menu.explainer
+  globalThis.__zw_menu_key_action = function (sel, key) {
+    var _mkActive = null;
+    try { _mkActive = document.activeElement; } catch (_mkAe) { _mkActive = null; }
+    if (!_mkActive || _mkActive.nodeType !== 1) return false;
+    var _mkTag = '';
+    try { _mkTag = String(_mkActive.tagName || '').toUpperCase(); } catch (_mkTe) { return false; }
+    var _mkKey = String(key || '');
+    // 最近开 menulist 祖先（含 self）。
+    function _mkOpenListOf(node) {
+      var cur = node, hops = 0;
+      while (cur && cur.nodeType === 1 && hops++ < 64) {
+        if (String(cur.tagName || '').toUpperCase() === 'MENULIST') {
+          var open = false;
+          try { open = !!cur.matches(':popover-open'); } catch (_eOL) { open = false; }
+          if (open) return cur;
+        }
+        try { cur = cur.parentNode; } catch (_eOP) { cur = null; }
+      }
+      return null;
+    }
+    // menuitem submenu 形目标——**隐式次兄弟 menulist 限**（menu redesign submenu
+    // 结构形）。commandfor/popover 命令目标不构成 submenu 键盘关系（nested-
+    // arrowoperations「show-popover/toggle-popover does not create special submenu
+    // relationship」钉面：Right 于命令 menuitem 须跨菜单移动而非开目标单）。
+    function _mkTargetOf(el) {
+      try {
+        var nx = el.nextElementSibling;
+        if (nx && nx.nodeType === 1 && String(nx.tagName || '').toUpperCase() === 'MENULIST') return nx;
+      } catch (_eTN) {}
+      return null;
+    }
+    // BUTTON menulist 触发目标（popovertarget/commandfor 指向 menulist）。
+    function _mkBtnTargetOf(el) {
+      var t = null;
+      try {
+        var cf = el.getAttribute('commandfor');
+        if (cf) t = document.getElementById(String(cf).trim());
+      } catch (_eTC) { t = null; }
+      if (!t) {
+        try {
+          var pt = el.getAttribute('popovertarget');
+          if (pt) t = document.getElementById(String(pt).trim());
+        } catch (_eTP) { t = null; }
+      }
+      if (t && String(t.tagName || '').toUpperCase() !== 'MENULIST') t = null;
+      return t;
+    }
+    // menulist 自作用域 menuitem 序（树序；嵌套 menulist 子树剔除＝归属内单；跳 disabled）。
+    function _mkItemsOf(list) {
+      var out = [];
+      (function walk(node) {
+        var kids = node.children || [];
+        for (var i = 0; i < kids.length; i++) {
+          var k = kids[i];
+          var kt = String(k.tagName || '').toUpperCase();
+          if (kt === 'MENULIST') continue;
+          if (kt === 'MENUITEM') {
+            var dis = false;
+            try { dis = k.disabled === true; } catch (_eD) { dis = false; }
+            if (!dis) out.push(k);
+          }
+          walk(k);
+        }
+      })(list);
+      return out;
+    }
+    // menubar 顶项序（子元素 menuitem 直取；submenu 取首个 menuitem 后代＝invoker）。
+    function _mkTopsOf(bar) {
+      var out = [];
+      try {
+        var kids = bar.children || [];
+        for (var i = 0; i < kids.length; i++) {
+          var k = kids[i], kt = String(k.tagName || '').toUpperCase();
+          if (kt === 'MENUITEM') out.push(k);
+          else if (kt === 'SUBMENU') {
+            var ms = k.querySelectorAll ? k.querySelectorAll('menuitem') : [];
+            if (ms && ms.length) out.push(ms[0]);
+          }
+        }
+      } catch (_eTB) {}
+      return out;
+    }
+    function _mkFocusEl(el) { try { if (el && typeof el.focus === 'function') el.focus(); } catch (_eF) {} }
+    function _mkWrap(i, n) { return ((i % n) + n) % n; }
+    // 开单 invoker 回焦目标（k210 登记表优先；前元素兄弟兜底）。
+    function _mkInvokerOf(list) {
+      try {
+        var tk = _elKey(list.__zwSelector, list.__zwHandle);
+        if (tk != null && _zwPopoverInvokerSourceR4400[tk]) return _zwPopoverInvokerSourceR4400[tk];
+      } catch (_eIR) {}
+      try {
+        var pe = list.previousElementSibling;
+        if (pe && pe.nodeType === 1) return pe;
+      } catch (_eIP) {}
+      return null;
+    }
+    // 关 active 所在开单链（最近先关；嵌套开单链向上逐层）。
+    function _mkCloseChain(list) {
+      var cur = list, hops = 0;
+      while (cur && cur.nodeType === 1 && hops++ < 8) {
+        if (String(cur.tagName || '').toUpperCase() === 'MENULIST') {
+          var open = false;
+          try { open = !!cur.matches(':popover-open'); } catch (_eCO) {}
+          if (open) { try { cur.hidePopover(); } catch (_eCH) {} }
+        }
+        try { cur = cur.parentNode; } catch (_eCP) { cur = null; }
+      }
+    }
+    // invoker 开单（k210 pressMode 臂复用——showPopover＋登记＋互斥；已开 no-op）。
+    function _mkOpenViaInvoker(el) {
+      try { _zwMenuitemActivate(el.__zwSelector, el.__zwHandle, true); } catch (_eOV) {}
+    }
+    function _mkFocusFirst(list) {
+      var it = _mkItemsOf(list);
+      if (it.length) _mkFocusEl(it[0]);
+    }
+    if (_mkTag === 'MENUITEM') {
+      var _mkList = _mkOpenListOf(_mkActive);
+      var _mkTarget = _mkTargetOf(_mkActive);
+      if (_mkKey === 'ArrowDown' || _mkKey === 'ArrowUp') {
+        if (_mkList) {
+          var items = _mkItemsOf(_mkList);
+          var n = items.length;
+          if (!n) return true;
+          var idx = -1;
+          for (var i = 0; i < n; i++) if (items[i] === _mkActive) { idx = i; break; }
+          if (idx < 0) idx = _mkKey === 'ArrowDown' ? -1 : 0;
+          _mkFocusEl(items[_mkWrap(idx + (_mkKey === 'ArrowDown' ? 1 : -1), n)]);
+          return true;
+        }
+        if (_mkTarget) {
+          _mkOpenViaInvoker(_mkActive);
+          var tItems = _mkItemsOf(_mkTarget);
+          if (tItems.length) _mkFocusEl(_mkKey === 'ArrowDown' ? tItems[0] : tItems[tItems.length - 1]);
+          return true;
+        }
+        // 无单无目标：menubar 语境吞键不滚动（顶项 Up/Down no-op——arrowoperations 形）。
+        var mbNoop = false;
+        try { mbNoop = !!_mkActive.closest('menubar'); } catch (_eMN) { mbNoop = false; }
+        return !!mbNoop;
+      }
+      if (_mkKey === 'ArrowLeft' || _mkKey === 'ArrowRight') {
+        if (_mkList) {
+          if (_mkKey === 'ArrowRight' && _mkTarget) {
+            _mkOpenViaInvoker(_mkActive);
+            _mkFocusFirst(_mkTarget);
+            return true;
+          }
+          var mb2 = null;
+          try { mb2 = _mkList.closest('menubar'); } catch (_eMB) { mb2 = null; }
+          if (!mb2) { try { mb2 = _mkActive.closest('menubar'); } catch (_eMB2) { mb2 = null; } }
+          if (!mb2) return true; // 无 menubar（button 触发单）→ 吞键 no-op
+          var tops = _mkTopsOf(mb2);
+          if (tops.length < 2) return true;
+          var anchor = -1;
+          for (var a = 0; a < tops.length; a++) {
+            var box = tops[a];
+            try {
+              var sm = box.closest('submenu');
+              if (sm) box = sm; // submenu 形顶项以 submenu 容器为辖域（menulist 与 invoker 兄弟）
+            } catch (_eBX) {}
+            var contains = false;
+            try { contains = box.contains(_mkList) || box.contains(_mkActive); } catch (_eCA) {}
+            if (contains) { anchor = a; break; }
+          }
+          if (anchor < 0) return true;
+          _mkCloseChain(_mkList);
+          _mkFocusEl(tops[_mkWrap(anchor + (_mkKey === 'ArrowRight' ? 1 : -1), tops.length)]);
+          return true;
+        }
+        var mb3 = null;
+        try { mb3 = _mkActive.closest('menubar'); } catch (_eMB3) { mb3 = null; }
+        if (!mb3) return false;
+        var tops3 = _mkTopsOf(mb3);
+        if (tops3.length < 2) return true; // 单菜单 menubar → 吞键 no-op
+        var idx3 = -1;
+        for (var b = 0; b < tops3.length; b++) if (tops3[b] === _mkActive) { idx3 = b; break; }
+        if (idx3 < 0) return false;
+        if (_mkTarget) {
+          var tOpen3 = false;
+          try { tOpen3 = !!_mkTarget.matches(':popover-open'); } catch (_eH3) { tOpen3 = false; }
+          if (tOpen3) { try { _mkTarget.hidePopover(); } catch (_eH4) {} }
+        }
+        _mkFocusEl(tops3[_mkWrap(idx3 + (_mkKey === 'ArrowRight' ? 1 : -1), tops3.length)]);
+        return true;
+      }
+      if (_mkKey === 'Enter' || _mkKey === ' ') {
+        if (_mkList) return false; // 开单内项激活（checkable/关单）挂账——本轮不动
+        if (_mkTarget) {
+          _mkOpenViaInvoker(_mkActive);
+          _mkFocusFirst(_mkTarget);
+          return true;
+        }
+        return false;
+      }
+      if (_mkKey === 'Escape') {
+        if (_mkList) {
+          var inv2 = _mkInvokerOf(_mkList);
+          try { _mkList.hidePopover(); } catch (_eEH) {}
+          if (inv2) _mkFocusEl(inv2);
+          return true;
+        }
+        if (_mkTarget) {
+          var tOpen2 = false;
+          try { tOpen2 = !!_mkTarget.matches(':popover-open'); } catch (_eEO) { tOpen2 = false; }
+          if (tOpen2) { try { _mkTarget.hidePopover(); } catch (_eEH2) {} }
+          return true;
+        }
+        return false;
+      }
+      return false;
+    }
+    if (_mkTag === 'BUTTON') {
+      if (_mkKey === 'Enter' || _mkKey === ' ') {
+        var bT = _mkBtnTargetOf(_mkActive);
+        if (!bT) return false;
+        var bOpen = false;
+        try { bOpen = !!bT.matches(':popover-open'); } catch (_eBO) { bOpen = false; }
+        if (bOpen) return false; // open 态不吞——既有 click toggle 通道保持
+        try {
+          var bTk = _elKey(bT.__zwSelector, bT.__zwHandle);
+          var bIk = _elKey(_mkActive.__zwSelector, _mkActive.__zwHandle);
+          if (bTk != null) {
+            _zwPopoverInvokerSourceR4400[bTk] = _mkActive;
+            _zwK211MarkShown(bTk, bT, true, bIk);
+          }
+          bT.showPopover();
+        } catch (_eBS) {}
+        _mkFocusFirst(bT);
+        return true;
+      }
+      return false;
+    }
+    return false;
+  };
   // R3254-K5 切片 3（keyboard-default-actions goal M3，2026-09-07）：select type-ahead
   // 键入跳转——焦点 SELECT（closed）上的可打印字符默认动作（Chromium closed-select
   // 语义近似）。多字符缓冲（500ms idle 清空——Chromium type-ahead 窗近似；shim setTimeout
@@ -7814,6 +8065,69 @@
   // 无 option 返 ''（runner 落回 InsertText 路径）；消费返 '1'。
   // 无上游强制用例（键盘映射 UA-dependent——customizable-select 的 keyboard-behavior 为
   // .optional 同因）；本地 runner 单测标明本地（goal 关键约束允许）。
+  // 刀k218（wptfyi-html）：menu typeahead 键入跳项——焦点 menuitem（menubar 或开
+  // menulist 语境）上的可打印字符默认动作（open-ui menu explainer typeahead；Chromium
+  // issue 489358143 形）。多字符缓冲（500ms idle 清空——select typeahead 同窗形，
+  // shim setTimeout 走 R2713 定时器面）：缓冲累计后取焦点项之后（回绕）首个 text 以
+  // 缓冲为前缀（大小写不敏感）的 item 聚焦；无可跳项缓冲保持（等下一字符）。作用域
+  // ＝开 menulist 自作用域项序；无开单而 menubar 祖先 → menubar 全部 menuitem
+  //（树序；嵌套 menulist 子树剔除）。非 menuitem 焦点返 ''（runner 落回 InsertText
+  // 路径）；消费返 '1'。本地 runner 单测标明本地（goal 关键约束允许）。
+  var _menuTypeAhead = { buffer: '', timer: null };
+  globalThis.__zw_menu_type_ahead = function (ch) {
+    var _mtaActive = null;
+    try { _mtaActive = document.activeElement; } catch (_eMtA) { _mtaActive = null; }
+    if (!_mtaActive || _mtaActive.nodeType !== 1) return '';
+    if (String(_mtaActive.tagName || '').toUpperCase() !== 'MENUITEM') return '';
+    var _mtaScope = null;
+    var _mtaCur = _mtaActive, _mtaHops = 0;
+    while (_mtaCur && _mtaCur.nodeType === 1 && _mtaHops++ < 64) {
+      var _mtaT = String(_mtaCur.tagName || '').toUpperCase();
+      if (_mtaT === 'MENULIST') {
+        var _mtaOpen = false;
+        try { _mtaOpen = !!_mtaCur.matches(':popover-open'); } catch (_eMtO) { _mtaOpen = false; }
+        if (_mtaOpen) { _mtaScope = _mtaCur; break; }
+      }
+      if (_mtaT === 'MENUBAR') _mtaScope = _mtaCur; // 继续上行找开单（就近优先）
+      try { _mtaCur = _mtaCur.parentNode; } catch (_eMtP) { _mtaCur = null; }
+    }
+    if (!_mtaScope) return '';
+    var _mtaItems = [];
+    (function walk(node) {
+      var kids = node.children || [];
+      for (var i = 0; i < kids.length; i++) {
+        var k = kids[i];
+        var kt = String(k.tagName || '').toUpperCase();
+        if (kt === 'MENULIST') continue;
+        if (kt === 'MENUITEM') {
+          var dis = false;
+          try { dis = k.disabled === true; } catch (_eMtD) { dis = false; }
+          if (!dis) _mtaItems.push(k);
+        }
+        walk(k);
+      }
+    })(_mtaScope);
+    var n = _mtaItems.length;
+    if (!n) return '';
+    _menuTypeAhead.buffer += String(ch == null ? '' : ch);
+    if (_menuTypeAhead.timer != null) { try { clearTimeout(_menuTypeAhead.timer); } catch (_eMt2) {} }
+    try {
+      _menuTypeAhead.timer = setTimeout(function () { _menuTypeAhead.buffer = ''; _menuTypeAhead.timer = null; }, 500);
+    } catch (_eMt3) {}
+    var buf = _menuTypeAhead.buffer.toLowerCase();
+    var idx = -1;
+    for (var j = 0; j < n; j++) if (_mtaItems[j] === _mtaActive) { idx = j; break; }
+    for (var s = 1; s <= n; s++) {
+      var m = _mtaItems[((idx + s) % n + n) % n];
+      var text = '';
+      try { text = String(m.textContent || '').trim().toLowerCase(); } catch (_eMtT) { text = ''; }
+      if (buf && text.indexOf(buf) === 0) {
+        try { m.focus(); } catch (_eMtF) {}
+        return '1';
+      }
+    }
+    return '';
+  };
   var _selectTypeAhead = { buffer: '', timer: null };
   globalThis.__zw_select_type_ahead = function (sel, ch) {
     var el = null;
@@ -28196,6 +28510,18 @@
         return true;
       }
       if (tag === 'IFRAME' || tag === 'SUMMARY') return true;
+      // 刀k218（wptfyi-html）：menuitem 焦点性——open-ui menu explainer 键盘模型
+      // （click 聚焦 invoker 项：arrowoperations「clicking btn should not move focus」
+      // 断言 activeElement===btn；R142/R4600 click focus 步与 mousedown 默认动作共用
+      // 本谓词）。disabled 项不可聚焦（k210 激活 disabled 拒同门）。Tab 序遍历不经
+      // 本谓词（runner dispatch_tab_focus 硬编码清单无 menuitem——menu 项键盘可达面
+      // 为菜单导航键，不入顺序焦点导航）。
+      // https://open-ui.org/components/menu.explainer
+      if (tag === 'MENUITEM') {
+        var _mkDis = false;
+        try { _mkDis = el.hasAttribute('disabled'); } catch (_eMkD) { _mkDis = false; }
+        return !_mkDis;
+      }
       if (tag === 'A' || tag === 'AREA') return el.hasAttribute('href');
       if (el.hasAttribute('tabindex')) return true;
       var ce = el.getAttribute('contenteditable');

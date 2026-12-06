@@ -1921,6 +1921,31 @@ pub fn script_select_key_action(selector: &str, key: &str) -> String {
     format!("__zw_select_key_action('{esc_sel}', '{esc_key}')")
 }
 
+/// 构造「menu 元素键盘默认动作」的宿主脚本（刀k218，wptfyi-html——open-ui menu
+/// explainer 键盘模型）。
+///
+/// shim `__zw_menu_key_action(sel, key)`：keydown 派发后的默认动作门——焦点
+/// menuitem（menubar 水平箭头循环/menulist 垂直箭头循环/跨菜单移动/Esc 关单回焦
+/// invoker/Enter-Space invoke 开单＋焦点首项）或 BUTTON menulist 触发（closed →
+/// 开＋焦点首项）时消费该键；其余焦点语境返 false（runner 落既有滚动/激活通道）。
+/// 返 '1'=已消费 / ''=不适用。
+pub fn script_menu_key_action(selector: &str, key: &str) -> String {
+    let esc_sel = escape_js_string(selector);
+    let esc_key = escape_js_string(key);
+    format!("(__zw_menu_key_action && __zw_menu_key_action('{esc_sel}', '{esc_key}')) ? '1' : ''")
+}
+
+/// 构造「menu typeahead 键入跳项」的宿主脚本（刀k218，wptfyi-html——open-ui menu
+/// explainer typeahead）。
+///
+/// shim `__zw_menu_type_ahead(ch)`：焦点 menuitem（menubar 或开 menulist 语境）上的
+/// 可打印字符默认动作——多字符缓冲（500ms idle 清空）取焦点项之后首个 text 以缓冲为
+/// 前缀（大小写不敏感）的 item 聚焦；无可跳项缓冲保持。返 '1'=已消费 / ''=不适用。
+pub fn script_menu_type_ahead(character: char) -> String {
+    let esc_char = escape_js_string(&character.to_string());
+    format!("(__zw_menu_type_ahead && __zw_menu_type_ahead('{esc_char}')) ? '1' : ''")
+}
+
 /// 构造「滚动键默认动作」的宿主脚本（R3254-KP5，keyboard-page-scrolling goal M2 切片 2）。
 ///
 /// shim `__zw_scroll_key_default(sel, key)`：keydown 滚动键未被取消时的滚动默认动作——

@@ -24549,6 +24549,19 @@
           return _k233Is;
         }
       }
+      // 刀k218（wptfyi-html）：menuitem 隐式 interest 目标——无显式 interestfor 时
+      // 次兄弟 menulist（menu redesign submenu 结构形；open-ui menu explainer：
+      // menubar/menulist 内 menuitem hover/focus 隐式 interest invoker，focus-enters-
+      // menulist useInterest 半区「zero interest-delay → focusing invoker opens
+      // submenu」断言形）。命令形（commandfor/popover target）不构成 interest 目标。
+      var mkTag = '';
+      try { mkTag = String(inv.localName || '').toLowerCase(); } catch (_eMkT) { mkTag = ''; }
+      if (mkTag === 'menuitem') {
+        var mkNx = null;
+        try { mkNx = inv.nextElementSibling; } catch (_eMkN) { mkNx = null; }
+        if (mkNx && mkNx.nodeType === 1
+            && String(mkNx.tagName || '').toUpperCase() === 'MENULIST') return mkNx;
+      }
       return null;
     }
     // 延迟读：返回归一化秒串（'0.1s'/'10000s'/'normal'）或 ''（缺/非法）。which：
@@ -24687,6 +24700,11 @@
       var nStart = norm(startRaw), nEnd = norm(endRaw);
       if (camel === 'start') return nStart;
       if (camel === 'end') return nEnd;
+      // 刀k218（wptfyi-html）：等值槽压缩序列化——Chromium computed `interestDelay`
+      // 单值形（focus-enters-menulist 「expected "0s" but got "0s 0s"」断言形；双槽
+      // IDL getter 等值时返单值，不等保持 'start end' shorthand 形）。语料唯一
+      // interestDelay 双形读者即该页，既有 start/end 单槽读者不受影响。
+      if (nStart && nStart === nEnd) return nStart;
       return (nStart || 'normal') + ' ' + (nEnd || 'normal');
     };
     var _delayMs = function (inv, which) {

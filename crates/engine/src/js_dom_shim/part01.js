@@ -3627,6 +3627,12 @@
           try { _mpaCur = _mpaCur.parentNode; } catch (_eMpaCp) { _mpaCur = null; }
         }
       } catch (_eMpaIo) { _mpaInOpen = false; }
+      // 刀k218（wptfyi-html）：down 于「不在开 menulist 内」的 menuitem → 聚焦该
+      // 项（open-ui menu explainer 指针激活聚焦 invoker 形——arrowoperations
+      // 「clicking btn should not move focus」期望 activeElement===btn＋menubar
+      // click B1 断言 focus，zz-k218-nav 探针定谳 click 后焦点仍留旧元素）。
+      // 开单内 down（(b) drag-pick 面）不动焦点——既有 drag/activate 绿面零扰动。
+      if (!_mpaInOpen) { try { _k210Self.focus(); } catch (_eMpaFc) {} }
       var _mpaHasCmd = '0';
       try {
         _mpaHasCmd = sel
