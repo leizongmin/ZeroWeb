@@ -2071,6 +2071,10 @@ impl LayoutEngine {
         // 容器链收缩）。须在 12.7 restack 后（x 链已定，只修 h/ch 链）。
         crate::table::fix_vertical_table_cell_inline_stretch(&mut root_box, styles);
 
+        // 12.7c R5475 orthogonal forward 行内轴 stretch 伪影修正（nested-orthogonal
+        // 域）。同位约束：restack 后只修 h/ch 链。
+        crate::vertical_block_flow::fix_orthogonal_forward_stretch(&mut root_box, styles);
+
         // 12.8 R1972 vertical child inline-fill（experimental，env ZW_VERTICAL_CHILD_FILL=1 开启，
         // default-off）：vertical 容器（definite inline-size）的 inf 子物理 height→填满容器
         // inline-size。区别 R1965/R1968/R1970（改容器 height 耦合 horizontal 父兄弟）：本 pass

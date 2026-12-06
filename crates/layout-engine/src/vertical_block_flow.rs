@@ -3894,6 +3894,166 @@ fn orthog_reverse_extent_child(
     // x 不锚整：htb 父块流起始贴左（oracle dx=0），盒右缘自由伸展。
 }
 
+// ─── R5475：orthogonal forward 行内轴 stretch 伪影修正（postprocess 修正型）────────────
+
+/// R5475 kill-switch（`ZW_ORTHO_VFIX` default-on，`=0` 关闭）。OnceLock 纪律同
+/// [`vm_pct_restack_enabled`]。
+fn ortho_vfix_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("ZW_ORTHO_VFIX").as_deref() != Ok("0"))
+}
+
+/// wm 对应的物理高轴 min/max 钳（htb ← CSS height 族；vertical ← CSS width 族，
+/// css-writing-modes-3 §7.1 轴映射）。Px 定值才钳。
+fn ortho_vfix_clamp(wm_vertical: bool, styles: &HashMap<NodeId, ComputedStyle>, id: NodeId, h: f32) -> f32 {
+    let Some(s) = styles.get(&id) else {
+        return h;
+    };
+    let (mn, mx) = if wm_vertical {
+        (&s.min_width, &s.max_width)
+    } else {
+        (&s.min_height, &s.max_height)
+    };
+    let mut h = h;
+    if let LengthValue::Px(v) = mn {
+        if v.is_finite() {
+            h = h.max(*v as f32);
+        }
+    }
+    if let LengthValue::Px(v) = mx {
+        if v.is_finite() {
+            h = h.min(*v as f32);
+        }
+    }
+    h
+}
+
+/// R5475：正交嵌套链 htb 传导 junk 修正（css-writing-modes-3 §7.3 orthogonal-auto）。
+///
+/// 病理（nested-orthogonal-001，chrome oracle + ZW_R5475_PROBE 探针 2026-12-06 双帧
+/// 恒等定位 taffy/extract 域）：vertical 盒下的 htb 块级子经 tree.rs 轴交换进 taffy
+///（交换帧 taffy 逻辑宽 = 物理高 = 行内轴），其 auto 逻辑宽被父 taffy content
+/// width stretch，父自身同样被 htb 根链拉高——中 htb h=784 == 外 vlr h=784 == body
+/// content width 784 三点互证。CSS 语义：orthogonal 链上父块轴 auto = indefinite →
+/// 子行内轴 available indefinite → fit-content。
+///
+/// 修法（extract 后修正，自底向上）：chain 起点 gate = vertical 父 + htb 块级子 +
+/// height auto + stretch 签名（子 h ≈ 父 h）→ 子高重写为内容 extent（max 在流子
+/// bottom + frame）；修正后逐层向上收缩 auto 高块容器（同式，与 R5474 收缩同构），
+/// vertical 层同步 inline_layout_width（R1978）。html 根不入（根域 R5498 转置语义
+/// 另辖）。行内内容（无块级子可测）跳过。kill-switch `ZW_ORTHO_VFIX=0`。调用点
+/// engine.rs 12.7b（R5474 同位，只修 h/ch 链不动 x/y）。
+pub fn fix_orthogonal_forward_stretch(root: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
+    if !ortho_vfix_enabled() {
+        return;
+    }
+    fix_orth_forward_walk(root, styles, true);
+}
+
+/// 内容 extent：max 在流子 bottom（abs/fixed/float 不占 auto 高流）。行内内容
+///（无块级子可测）返 None 跳过。
+fn ortho_vfix_content_extent(c: &LayoutBox) -> Option<f32> {
+    let max_bottom = c
+        .children
+        .iter()
+        .filter(|g| !g.is_absolute && !g.is_fixed && matches!(g.float, FloatValue::None))
+        .map(|g| g.y + g.height + g.margin_bottom)
+        .fold(0.0_f32, f32::max);
+    (max_bottom > 0.0).then_some(max_bottom)
+}
+
+/// 重写盒物理高 = extent + frame（clamp wm 对应轴 min/max）；|Δ|≤0.5 视同无变化。
+/// vertical 盒同步 inline_layout_width（R1978）。
+fn ortho_vfix_rewrite_height(
+    c: &mut LayoutBox,
+    id: NodeId,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    extent: f32,
+    wm_vertical: bool,
+) -> bool {
+    let frame = c.border_top + c.border_bottom + c.padding_top + c.padding_bottom;
+    let new_h = ortho_vfix_clamp(wm_vertical, styles, id, extent + frame);
+    if (new_h - c.height).abs() <= 0.5 {
+        return false;
+    }
+    c.height = new_h;
+    c.content_height = (new_h - frame).max(0.0);
+    // R1978 同步：vertical 盒物理高 = 行内轴，paint width_matches 比较
+    // inline_layout_width 与 content_height。
+    if wm_vertical {
+        c.inline_layout_width = c.content_height;
+    }
+    true
+}
+
+/// 返回本层或下层是否发生修正。
+fn fix_orth_forward_walk(b: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>, is_root: bool) -> bool {
+    let mut fixed_below = false;
+    for child in &mut b.children {
+        fixed_below |= fix_orth_forward_walk(child, styles, false);
+    }
+
+    // chain 起点：vertical 父 + htb 块级子 + height auto + stretch 签名（子 h ≈ 父 h）。
+    let mut fixed_children = false;
+    if b.writing_mode.is_vertical_block_flow() {
+        let parent_h = b.height;
+        for c in &mut b.children {
+            if c.is_absolute || c.is_fixed || !matches!(c.float, FloatValue::None) {
+                continue;
+            }
+            if c.writing_mode.is_vertical_block_flow() {
+                continue;
+            }
+            let Some(cid) = c.node_id else {
+                continue;
+            };
+            let Some(cs) = styles.get(&cid) else {
+                continue;
+            };
+            if !matches!(cs.display, DisplayValue::Block | DisplayValue::ListItem)
+                || !matches!(cs.height, LengthValue::Auto)
+            {
+                continue;
+            }
+            // stretch 签名：交换帧 taffy 把子 auto 逻辑宽拉到父传导值。
+            if (c.height - parent_h).abs() > 0.5 {
+                continue;
+            }
+            let Some(extent) = ortho_vfix_content_extent(c) else {
+                continue;
+            };
+            fixed_children |= ortho_vfix_rewrite_height(c, cid, styles, extent, false);
+        }
+    }
+
+    if !fixed_below && !fixed_children {
+        return false;
+    }
+    if is_root {
+        return true;
+    }
+    // 向上收缩：auto 高块容器 = max 在流子 bottom + frame（CSS §10.6.3；vertical
+    // 盒物理高 = 行内轴 extent 同式，css-writing-modes-3 §7.3）。
+    let Some(bid) = b.node_id else {
+        return true;
+    };
+    let Some(bs) = styles.get(&bid) else {
+        return true;
+    };
+    if !matches!(bs.display, DisplayValue::Block | DisplayValue::ListItem) && !b.is_block_level {
+        return true;
+    }
+    if !matches!(bs.height, LengthValue::Auto) || b.is_absolute || b.is_fixed || !matches!(b.float, FloatValue::None) {
+        return true;
+    }
+    let Some(extent) = ortho_vfix_content_extent(b) else {
+        return true;
+    };
+    let wm_vertical = b.writing_mode.is_vertical_block_flow();
+    let _shrank = ortho_vfix_rewrite_height(b, bid, styles, extent, wm_vertical);
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
