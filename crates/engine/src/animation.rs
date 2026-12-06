@@ -4947,6 +4947,19 @@ impl AnimationClock {
     /// 注册 @keyframes 规则。
     pub fn register_keyframes(&mut self, rule: &KeyframesRule) {
         let mut points: Vec<KeyframePoint> = rule.keyframes.iter().flat_map(block_to_points).collect();
+        // 刀k306（css-values-5 §9.3/§9.4）：关键帧声明值 random()/random-item()
+        // 入钟替换——求值在计算值期替换站，端点存储取 SENTINEL 预替换形（seed
+        // 无关判定：min>max 钳制恒定、显式 fixed key 确定；% 叶 unresolvable
+        // fixed-echo 保留形透传交级联站）。声明式 @keyframes（CSSA）端点替换单
+        // 站；WAAPI 合成文本通道在 [`crate::js_dom_bridge::js_anim_registry::
+        // build_keyframes_rule`] 已先替换（flip/echo 端点检测全链同源），本站
+        // 幂等。非 random 值原文快路径零漂移。
+        // <https://drafts.csswg.org/css-values-5/#random-evaluating>
+        for pt in &mut points {
+            for (name, value) in pt.properties.iter_mut() {
+                *value = substitute_keyframe_random(name, value);
+            }
+        }
 
         // 按 offset 排序
         points.sort_by(|a, b| a.offset.partial_cmp(&b.offset).unwrap_or(std::cmp::Ordering::Equal));
@@ -5923,6 +5936,31 @@ impl AnimationClock {
 /// 合成空边界帧（刀 I 回归 important-prop 的缺陷 A 面：刀 F 通用 underlying 臂把
 /// 该空帧填成计算值，动画从恒定输出漂移为渐变面）。
 /// https://drafts.csswg.org/css-animations-1/#keyframes
+/// 刀k306（css-values-5 §9.3/§9.4）：动画端点声明值 random()/random-item()
+/// SENTINEL 预替换——求值在计算值期替换站，端点存储取替换形（seed 无关判定：
+/// min>max 钳制恒定、显式 fixed key 确定；% 叶 unresolvable fixed-echo 保留形
+/// 原样透传交级联站）。非 random 值原文快路径（ASCII 大小写不敏感词扫）。
+/// <https://drafts.csswg.org/css-values-5/#random-evaluating>
+pub(crate) fn substitute_keyframe_random(prop: &str, value: &str) -> String {
+    if !value.as_bytes().windows(6).any(|w| w.eq_ignore_ascii_case(b"random")) {
+        return value.to_string();
+    }
+    match zero_css_parser::values::substitute_random_values(
+        value,
+        prop,
+        &zero_css_parser::values::RandomEvalContext::SENTINEL,
+    ) {
+        Some(std::borrow::Cow::Owned(t)) => t,
+        _ => value.to_string(),
+    }
+}
+
+/// 刀 k306 random 动画端点/注册支持面指纹（DCE 防剥课：#[used] static，
+/// strings 可验）。
+#[used]
+#[allow(dead_code)]
+pub(crate) static K306_RANDOM_ANIM_FACE: [u8; 24] = *b"ZW-K306-RANDOM-ANIM-FACE";
+
 fn block_to_points(block: &KeyframeBlock) -> Vec<KeyframePoint> {
     let offset_for = |sel: &KeyframeSelector| match sel {
         KeyframeSelector::From => 0.0,

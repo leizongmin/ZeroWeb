@@ -430,16 +430,48 @@ pub(crate) fn supports_declaration(prop: &str, val: &str) -> bool {
     if contains_var_function(v) || contains_env_function(v) {
         return true;
     }
-    if canonicalize_value(&p.syntax, v, RegCtx::with_font(16.0)).is_some() {
+    // 刀k306（css-values-5 §9.3/§9.4）：注册 custom property 值内 random()/
+    // random-item() 求值在计算值期替换站——声明支持面以 SENTINEL 哨兵预替换形
+    // 裁决（seed 无关判定：min>max 钳制恒定、显式 fixed key 确定；decl_supported
+    // 已知属性臂 / validate_decl_value random 臂同口径先例）。替换 None（文法
+    // invalid fail-closed）整拒；fixed-echo 保留形（% 叶 §9.3 unresolvable）文法
+    // valid 构造性判真——支持性不依赖可解性。插值页 helper
+    // `CSS.supports('--number', 'random(300, 100)')` 前置门驱动（random-in-
+    // animations 页 24F 直靶——注册表入册后 raw random 形 typed 门拒，门假阳
+    // 性仅存在于未注册 fallback 路径）。
+    // <https://drafts.csswg.org/css-values-5/#random-evaluating>
+    // Some(None)＝替换 fail-closed（文法 invalid）；None＝无 random 词（原文裁决）。
+    let rand_sub = if v.as_bytes().windows(6).any(|w| w.eq_ignore_ascii_case(b"random")) {
+        Some(zero_css_parser::values::substitute_random_values(
+            v,
+            prop,
+            &zero_css_parser::values::RandomEvalContext::SENTINEL,
+        ))
+    } else {
+        None
+    };
+    let v_eff: &str = match rand_sub.as_ref() {
+        None => v,
+        Some(None) => return false,
+        Some(Some(std::borrow::Cow::Owned(t))) => {
+            let t = t.trim();
+            if t.contains("random(") {
+                return true;
+            }
+            t
+        }
+        Some(Some(std::borrow::Cow::Borrowed(b))) => b,
+    };
+    if canonicalize_value(&p.syntax, v_eff, RegCtx::with_font(16.0)).is_some() {
         return true;
     }
-    if let Some(expr) = zero_css_parser::values::parse_math_function(v) {
+    if let Some(expr) = zero_css_parser::values::parse_math_function(v_eff) {
         let fam = zero_css_parser::values::calc_expr_math_type(&expr);
         let fam_ok = match &p.syntax {
             SyntaxDescriptor::Universal | SyntaxDescriptor::Normal => true,
             SyntaxDescriptor::Combined(comps) => comps
                 .iter()
-                .any(|c| c.kind.is_some_and(|k| math_family_accepts(k, fam, v))),
+                .any(|c| c.kind.is_some_and(|k| math_family_accepts(k, fam, v_eff))),
         };
         if fam_ok {
             return true;

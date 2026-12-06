@@ -692,3 +692,6 @@ include!("js_dom_bridge_tests/part238_k191_npo_pins.rs");
 // 刀192（wptfyi-dom，2026-12-05）：共享原型 [[Set]] 分流防护——污染下集合三面
 // （gETB/document.scripts/qSA）槽位稠密＋ownKeys 完整＋页面侧分流边界钉常驻（面注释见文件头）。
 include!("js_dom_bridge_tests/part239_k192_hole_writer_pins.rs");
+// 刀306（wptfyi-css，2026-12-06）：random() 动画端点/注册支持面——注册 custom
+// SENTINEL 预替换支持门＋CSSA/WAAPI 关键帧端点入钟替换常驻钉（面注释见文件头）。
+include!("js_dom_bridge_tests/part240_k306_random_anim_pins.rs");

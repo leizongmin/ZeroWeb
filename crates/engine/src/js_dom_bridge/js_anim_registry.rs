@@ -695,6 +695,14 @@ fn build_keyframes_rule(name: &str, kf: Option<&Json>) -> Option<zero_css_parser
                 }
                 continue;
             }
+            // 刀k306（css-values-5 §9.3/§9.4）：random()/random-item() 求值在
+            // 计算值期替换站——合成文本通道端点取 SENTINEL 预替换形（WAAPI
+            // keyframes argument 的 decl 值求值语义；flip/echo 端点检测与 tick
+            // 插值全链同源一致——raw random 形此前使插值退化离散/端点 echo
+            // 拒采纳，web-animations random-in-animations 页直靶）。
+            // fixed-echo 保留形透传。时钟入钟站幂等（register_keyframes）。
+            // <https://drafts.csswg.org/css-values-5/#random-evaluating>
+            let value = crate::animation::substitute_keyframe_random(k, &value);
             if dbg && k.contains("rule") {
                 eprintln!("ZW-ANIM-VALIDATION-PASS prop={k} value={value}");
             }
