@@ -442,6 +442,9 @@ pub fn set_runner_popover_showing_selectors(raw: &str) {
             // [`super::callbacks::DOM_VIEW_GEN`]）——gBCR 现算臂的视图 doc 须重建
             // 以重注入 showing 集（show/hide 无 DOM mutation，无既有失效源）。
             // 同值重复推送（dialog/modal 同步点级联的全量推送）不换代。
+            // 无 script-runtime 构建（zero-browser single-package 特性组合）不编译
+            // callbacks 模块，且无 JS 桥即无视图可换代——跳过 bump（同 1693 臂口径）。
+            #[cfg(feature = "script-runtime")]
             super::callbacks::bump_dom_view_gen();
         }
         *slot.borrow_mut() = Some(Arc::new(list));
