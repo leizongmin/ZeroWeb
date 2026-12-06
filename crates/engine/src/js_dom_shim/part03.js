@@ -2694,6 +2694,21 @@
             : (function () { try { return _r366EffDoc._zwCERegistry || null; } catch (_e366r) { return null; } })();
           var _r366kids = [];
           try { _r366kids = _zwMBuildBodyTree(String(v == null ? '' : v)).childNodes; } catch (_e366s) { _r366kids = []; }
+          // 刀k217（wptfyi-dom reactions 簇 D）：**旧树清理 disconnected 派发**——
+          // innerHTML 是 replace-all 语义（spec #dom-innerhtml-innerhtml「replace all」：
+          // 移除的 shadow 树内已连接 custom elements 须派 disconnectedCallback）。旧树
+          // 摘除派发先于整表替换（_ceApplyConn 对无连接标记元素零派发，detached 面
+          // 安全）。reactions ShadowRoot.html 面 3 根因之一。
+          // https://dom.spec.whatwg.org/#dom-innerhtml-innerhtml
+          try {
+            var _k217old = this.childNodes;
+            if (_k217old && typeof _k217old.length === 'number' && typeof _ceApplyConn === 'function') {
+              for (var _k217oi = 0; _k217oi < _k217old.length; _k217oi++) {
+                var _k217oc = _k217old[_k217oi];
+                if (_k217oc && _k217oc.nodeType === 1) _ceApplyConn(_k217oc, false);
+              }
+            }
+          } catch (_eK217old) {}
           _zwK91Set(this, 'childNodes',  _r366kids);
           for (var _r366j = 0; _r366j < _r366kids.length; _r366j++) {
             try { _zwK91Set(_r366kids[_r366j], 'parentNode',  this); } catch (_r366p) {}
@@ -2715,6 +2730,21 @@
                 }
               }
             } catch (_e366u) {}
+            // 刀k217：**新树 connected 派发**（spec replace all：插入的 custom element
+            // 按 shadow-including connected 派 connectedCallback——host 连入文档则
+            // shadow 树内元素 connected）。升级后派发（log 序 constructed→connected
+            // ——reactions ShadowRoot.html 面 2 根因：旧版零派发）。连接态判定复用
+            // `_elConnected`（parentNode 爬链到 nodeType 9，同闭包；iframe 工厂 host
+            // 的 parentNode 已由工厂 appendChild relink 指向 iframe 文档 body 链）。
+            // hintDoc 直传 _r366EffDoc（R177/R207 plain 树 root walk 断链时唯一文档源，
+            // k216 同款）。detached host 零派发（面 1 detached 基线保持）。
+            // https://dom.spec.whatwg.org/#concept-shadow-including-connected
+            try {
+              if (_r366kids[_r366j].nodeType === 1 && typeof _ceApplyConn === 'function'
+                  && typeof _elConnected === 'function' && _elConnected(_r366host)) {
+                _ceApplyConn(_r366kids[_r366j], true, _r366EffDoc);
+              }
+            } catch (_eK217cc) {}
           }
         },
       });
@@ -15928,6 +15958,20 @@
   // _ceRunCtor 重放（原型挂接 + ctor 体）。
   function _ceUpgradeElIfRegistered(el) {
     if (!el || el.nodeType !== 1) return el;
+    // 刀k217（wptfyi-dom reactions 簇 D）：克隆升级**抑制印记**——Range
+    // extractContents 走 clone+remove 仿真（spec 是 move 语义：fragment 得原件
+    // 已升级零新构造），克隆件升级多派 constructed＝reactions Range.html
+    // 「extractContents must enqueue a disconnected reaction」got
+    // [constructed, disconnected] 的根因。extractContents 克隆段（part06
+    // coveredChildren 路径）置计数印记，本升级原语（part03 工厂域克隆尾
+    // _zwDeepCloneEl / part04 trap 域克隆尾刀123 构造面共用消费点）计数>0 时
+    // 早退——整棵克隆子树同吃（递归 cloneNode 每元素都经本原语）。cloneContents
+    // 期望克隆件升级（spec cloning steps 对 CE 副本 enqueue upgrade），不置印记
+    // 零影响。
+    // https://dom.spec.whatwg.org/#dom-range-extractcontents
+    try {
+      if (globalThis.__zwCeCloneUpgradeSuppress > 0) return el;
+    } catch (_eK217sup) {}
     var tag = '';
     try { tag = String(el.localName || el.tagName || '').toLowerCase(); } catch (_eT) { return el; }
     if (!tag) return el;
@@ -18535,6 +18579,32 @@
     var proto = ctor.prototype;
     var acb = proto && proto.attributeChangedCallback;
     if (typeof acb !== 'function') return;
+    // 刀k217（wptfyi-dom reactions 簇 D）：初始派发序改**属性表序**——spec
+    // #upgrade-a-custom-element enqueue 步对 element's attribute list 按表序逐个
+    // enqueue attributeChangedCallback（observedAttributes 数组序不参与排序——
+    // reactions Range.html cloneContents 面 className='foo' 先于 setAttribute('title')
+    // 写入，期望 attr class 先派；旧版按 observed 序派发 title 先＝序反）。
+    // attributes 表不可读的异形态保守回落既有 observed 序循环（零行为面）。
+    // https://dom.spec.whatwg.org/#concept-upgrade-an-element
+    var _k217attrs = null;
+    try { _k217attrs = el.attributes; } catch (_eK217at) { _k217attrs = null; }
+    if (_k217attrs && typeof _k217attrs.length === 'number' && typeof _k217attrs.item === 'function') {
+      var _k217fired = {};
+      for (var _k217i = 0; _k217i < _k217attrs.length; _k217i++) {
+        var _k217at = _k217attrs.item(_k217i);
+        if (!_k217at) continue;
+        var _k217nm = String(_k217at.name);
+        var _k217obs = false;
+        for (var _k217j = 0; _k217j < observed.length; _k217j++) {
+          if (String(observed[_k217j]) === _k217nm) { _k217obs = true; break; }
+        }
+        if (!_k217obs || _k217fired[_k217nm]) continue;
+        _k217fired[_k217nm] = true;
+        var _k217val = _k217at.value == null ? '' : String(_k217at.value);
+        try { acb.call(el, _k217nm, null, _k217val, null); } catch (_eK217fb) {}
+      }
+      return;
+    }
     for (var i = 0; i < observed.length; i++) {
       var name = String(observed[i]);
       var value = null;

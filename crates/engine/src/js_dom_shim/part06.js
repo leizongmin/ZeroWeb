@@ -15910,7 +15910,55 @@
               _k124CtxSlot = undefined; _k124CtxPub = undefined;
             }
           } catch (_eK124Ce) { _k124CtxSlot = undefined; _k124CtxPub = undefined; }
-          if (_k124CtxSlot === undefined) return;
+          if (_k124CtxSlot === undefined) {
+            // 刀k217（wptfyi-dom reactions 簇 D）：**body context（element null——
+            // bare document.createRange() 等）产物走文档默认 registry 升级 walk**。
+            // spec：createContextualFragment 产物按 parser 的 document context 升级
+            // custom elements（无 scoped 源时＝文档默认 registry——主文档全局，
+            // iframe 子文档 per-realm）。刀124 旧版对 element null 提前 return＝
+            // bare range 产物零升级（constructed/attributeChanged 缺）＝reactions
+            // Range.html「createContextualFragment must construct a custom element」
+            // 根因（element-context 形态走上方 scoped 臂已绿，双语境只缺 body 回落）。
+            // 钉扎盖章不适用（body context 无 scoped 源语义）；升级失败回退原型钉扎
+            //（_k124Dm 同构）。_zwCeDocDefault part03 闭包（k200 消费面同源——iframe
+            // doc 域 realm 条目表已接）。
+            // https://dom.spec.whatwg.org/#dom-range-createcontextualfragment
+            // https://github.com/whatwg/html/issues/10854
+            var _k217docReg = null;
+            try { _k217docReg = (typeof _zwCeDocDefault === 'function') ? _zwCeDocDefault(doc) : null; } catch (_eK217dr) { _k217docReg = null; }
+            if (_k217docReg && typeof _k217docReg.get === 'function') {
+              var _k217Dm = function (n) {
+                if (!n || typeof n !== 'object') return;
+                if ((n.nodeType | 0) === 1) {
+                  var _nm217 = '';
+                  try { _nm217 = String(n.localName || n.tagName || '').toLowerCase(); } catch (_eK217nm) { _nm217 = ''; }
+                  var _ctor217 = _nm217 ? _k217docReg.get(_nm217) : undefined;
+                  if (typeof _ctor217 === 'function' && typeof _ceRunCtor === 'function') {
+                    var _up217 = false;
+                    try { _up217 = n instanceof _ctor217; } catch (_eK217io) { _up217 = false; }
+                    if (!_up217) {
+                      try { _ceRunCtor(_ctor217, n, true); } catch (_eK217uc) {}
+                      var _up217b = false;
+                      try { _up217b = n instanceof _ctor217; } catch (_eK217io2) { _up217b = false; }
+                      if (!_up217b) {
+                        try { Object.setPrototypeOf(n, _ctor217.prototype); } catch (_eK217fp) {}
+                      }
+                    }
+                  } else if (_nm217.indexOf('-') >= 0 && _nm217.indexOf(':') < 0
+                      && globalThis.HTMLElement && globalThis.HTMLElement.prototype) {
+                    try { Object.setPrototypeOf(n, globalThis.HTMLElement.prototype); } catch (_eK217pn) {}
+                  }
+                }
+                var _ks217 = null;
+                try { _ks217 = n.childNodes; } catch (_eK217kd) { _ks217 = null; }
+                if (_ks217 && typeof _ks217.length === 'number') {
+                  for (var _ki217 = 0; _ki217 < _ks217.length; _ki217++) _k217Dm(_ks217[_ki217]);
+                }
+              };
+              for (var _k217di = 0; _k217di < frag.childNodes.length; _k217di++) _k217Dm(frag.childNodes[_k217di]);
+            }
+            return;
+          }
           var _k124Dm = function (n) {
             if (!n || typeof n !== 'object') return;
             if ((n.nodeType | 0) === 1) {
@@ -17131,8 +17179,21 @@
         })(this);
         var kids = this._coveredChildren();
         if (kids) {
-          for (var i = 0; i < kids.length; i++) {
-            try { f.appendChild(kids[i].cloneNode(true)); } catch (_e) {}
+          // 刀k217（wptfyi-dom reactions 簇 D）：克隆升级**抑制印记**——spec
+          // extractContents 对 contained children 是 move 语义（fragment 得原件，
+          // 已升级零新构造），shim clone+remove 仿真的克隆件升级多派 constructed
+          // （reactions Range.html extractContents 面 got [constructed, disconnected]
+          // 的根因）。印记消费点＝`_ceUpgradeElIfRegistered` 头部（part03——工厂域
+          // _zwDeepCloneEl 尾与 trap 域刀123 克隆构造面共用），计数防嵌套，try/finally
+          // 保证异常路径复位。cloneContents 期望克隆件升级，不置印记。
+          // https://dom.spec.whatwg.org/#dom-range-extractcontents
+          globalThis.__zwCeCloneUpgradeSuppress = (globalThis.__zwCeCloneUpgradeSuppress || 0) + 1;
+          try {
+            for (var i = 0; i < kids.length; i++) {
+              try { f.appendChild(kids[i].cloneNode(true)); } catch (_e) {}
+            }
+          } finally {
+            globalThis.__zwCeCloneUpgradeSuppress = Math.max(0, (globalThis.__zwCeCloneUpgradeSuppress || 1) - 1);
           }
           for (var j = kids.length - 1; j >= 0; j--) {
             try { if (typeof kids[j].remove === 'function') kids[j].remove(); } catch (_e) {}
