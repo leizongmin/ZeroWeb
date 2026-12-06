@@ -56,3 +56,10 @@ resources/testharness.js
 html/semantics/scripting-1/the-script-element/css-module/resources/basic.css
 html/semantics/scripting-1/the-script-element/text-module/file
 html/semantics/document-metadata/the-meta-element/pragma-directives/http-equiv-enumerated-ascii-case-insensitive-message.js
+# R5578（2026-12-06）css-multicol swatch 缺口——multicol-rule-color-inherit-001/002
+# 与 multicol-fill-auto-003 的 ref 页引用 support/swatch-green.png（33 处引用），
+# 账本漏行致 fetch 不供给，ref 渲染空白＝3 案恒红。green 为缺口本补；white 盘上
+# 在但账本缺行（被清后无法自愈），一并补。两文件均 upstream master 原件
+#（2026-12-06 核验 200，green 84B / white 85B，与 css-text/CSS2 同名文件逐字节同）。
+css/css-multicol/support/swatch-green.png
+css/css-multicol/support/swatch-white.png
