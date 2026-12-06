@@ -21236,6 +21236,15 @@
     var els36 = [];
     var push36 = function (e36) {
       if (!e36 || e36.nodeType !== 1 || els36.indexOf(e36) >= 0) return;
+      // 刀k205（wptfyi-html）：显式失连候选剔除——R304 解析 overlay wrapper 的
+      // detached 父链可骗过 `_zwDocContains36` 走查（diag 实证：同一 div#b 的
+      // parse wrapper isConnected=false 与 live wrapper isConnected=true 双计入
+      // 集 → named access 落 2 员集合形态，裸 id 写成集合 expando，
+      // dir-auto-dynamic-changes「dynamic insertion」整测红根因）。spec named
+      // objects 只收文档树内元素；isConnected 显 false 恒剔除，undefined（旧
+      // 引擎面无该字段）保守放行维持现状。
+      // https://html.spec.whatwg.org/multipage/window-object.html#named-access-on-the-window-object
+      try { if (e36.isConnected === false) return; } catch (_eK205ic) {}
       if (!_zwDocContains36(e36)) return;
       _zwSafePush(els36, e36);
     };

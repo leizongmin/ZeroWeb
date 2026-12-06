@@ -4227,10 +4227,16 @@
     var _k186ptag = tag || '';
     try { _k186ptag = String(proxy.tagName || _k186ptag || '').toUpperCase() || _k186ptag; } catch (_e186pt) { /* 保 tag */ }
     if (htmlNs && _k186ptag === 'SLOT') {
-      var _k186asn = null;
-      try { _k186asn = (typeof __zwSlotAssignedNodes === 'function') ? __zwSlotAssignedNodes(proxy) : null; } catch (_eK186asn) { _k186asn = null; }
-      // 刀k197：引擎 assigned 表同 turn 缺（wire 排队未物化）→ 本地分配算兜底。
-      if (!_k186asn || !_k186asn.length) _k186asn = _zwK197LocalAssigned(proxy);
+      // 刀k205（wptfyi-html）：本地分配算命中优先——引擎分配表在同 turn slot=/
+      // childList 重派后滞后不刷新（diag 实证：two 恒解析时 5 员快照，l.slot=
+      // 后不刷新），非空滞后表遮蔽本地算的 live attr/内容读（k197 镜像元素子
+      // 即 live wrapper，diag 3.mel.same.l=true、4.mel.txt.after=א 实证）。
+      // 镜像世界（k197 盖章 host map 命中）才可能本地命中；纯引擎 shadow 页
+      // 本地算恒 null → 引擎表兜底（k197 形不变，零外溢）。
+      var _k186asn = _zwK197LocalAssigned(proxy);
+      if (!_k186asn || !_k186asn.length) {
+        try { _k186asn = (typeof __zwSlotAssignedNodes === 'function') ? __zwSlotAssignedNodes(proxy) : null; } catch (_eK186asn) { _k186asn = null; }
+      }
       if (_k186asn && _k186asn.length) {
         for (var _k186ai = 0; _k186ai < _k186asn.length; _k186ai++) {
           var _k186an = _k186asn[_k186ai];
