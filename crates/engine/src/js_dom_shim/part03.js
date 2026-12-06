@@ -19478,6 +19478,15 @@
       var ns = node.__zwSelector || null;
       var nh = node.__zwHandle || null;
       var key = _elKey(ns, nh);
+      // 刀k218：per-realm 反查章——entry 由 k117f/k200 反查臂（插入文档自身
+      // registry）取得时置位。adoptedCallback 抑制门（下方 adopted 派发）：
+      // 此形元素在**原 node document 无定义且未升级**（spec adopt 的 enqueue
+      // 前提＝元素已持定义）→ 首连（_ceConnDoc 无记账）不该派 adopted；
+      // 升级元素跨文档移动形（Document.html adoptNode——createElement 即在
+      // per-realm 工厂升级，_ceUpgraded 在案）不受此门。
+      var _k218Realm = false;
+      var _k218WasUp = false;
+      try { _k218WasUp = _ceUpgraded.get(node) === true; } catch (_e218wu) { _k218WasUp = false; }
       var entry = null;
       var isElement = false;
       try { isElement = node.nodeType === 1; } catch (_eNt) { isElement = false; }
@@ -19512,7 +19521,7 @@
                 && !_zwCeIsRegNullMark(_k200HReg) && typeof _k200HReg.get === 'function') {
               var _k200HC = null;
               try { _k200HC = _k200HReg.get(_k200HTag); } catch (_eK200hg) { _k200HC = null; }
-              if (typeof _k200HC === 'function') entry = { ctor: _k200HC };
+              if (typeof _k200HC === 'function') { entry = { ctor: _k200HC }; _k218Realm = true; }
             }
           }
         }
@@ -19562,7 +19571,7 @@
                   && !_zwCeIsRegNullMark(_k117fReg) && typeof _k117fReg.get === 'function') {
                 var _k117fC = null;
                 try { _k117fC = _k117fReg.get(ptag); } catch (_e117fg) { _k117fC = null; }
-                if (typeof _k117fC === 'function') entry = { ctor: _k117fC };
+                if (typeof _k117fC === 'function') { entry = { ctor: _k117fC }; _k218Realm = true; }
               }
             }
           }
@@ -19686,7 +19695,14 @@
           }
           _ceConnDoc[key] = _wcNewDoc;
           // adoptedCallback(oldDoc, newDoc)：node document 变更（首次连接无记账不派发）。
-          if (_wcOldDoc && _wcNewDoc && _wcOldDoc !== _wcNewDoc) {
+          // 刀k218：per-realm 反查 entry 的**无记账首连**再抑一层——原 realm 无
+          // 定义且未升级＝spec adopt 前提不成立（corpus HTMLOptionElement 期望
+          // ['constructed','connected']，实收 ['constructed','adopted',
+          // 'connected'] 的根因）；取样取自升级块运行**前**（A3 形升级在同一
+          // 分支先行完成——事后读 _ceUpgraded 恒真会漏抑）。有记账/已升级移动
+          // 形零触碰。
+          if (_wcOldDoc && _wcNewDoc && _wcOldDoc !== _wcNewDoc
+              && !(_k218Realm && !_k218WasUp)) {
             var acb3 = entry && entry.ctor && entry.ctor.prototype && entry.ctor.prototype.adoptedCallback;
             if (typeof acb3 === 'function') { try { acb3.call(node, _wcOldDoc, _wcNewDoc); } catch (_wcAe) {} }
           }
@@ -29523,7 +29539,16 @@
           _k30Conn = !!(_k30Doc && _k30Doc !== globalThis.document);
         }
         if (_k30Conn && _k30Doc && _k30Doc !== globalThis.document) {
-          _ceApplyConn(c, true, _k30Doc);
+          // 刀k218（wptfyi-dom reactions 簇残池 HTMLOptionElement A3 1F）：第 5 参
+          // `_k200Synthetic` 放行连接面 per-realm 反查/升级（k200 门延伸）——本工厂
+          // 是纯 shim 合成树面（无 host 解析器升级站可抢跑），主文档已由
+          // `_k30Doc !== globalThis.document` 门排除。域一致门（k212——entry 须
+          // 来自插入文档自身 per-realm registry）在 _ceApplyConn 第 5 参分支自含。
+          // corpus 形：主文档 createElement 产物（handle 元素，主表无定义零 entry）
+          // 插入 iframe 文档 option → 此前 ns/nh 分支反查被 synthetic 门锁死恒
+          // miss → log got []（constructed+connected 双缺）。
+          // https://html.spec.whatwg.org/multipage/custom-elements.html#upgrades
+          _ceApplyConn(c, true, _k30Doc, false, true);
         }
       }
     } catch (_k30cei) {}
@@ -29677,7 +29702,11 @@
           _k30Conn = !!(_k30Doc && _k30Doc !== globalThis.document);
         }
         if (_k30Conn && _k30Doc && _k30Doc !== globalThis.document) {
-          _ceApplyConn(c, true, _k30Doc);
+          // 刀k218：第 5 参 `_k200Synthetic` 放行（对偶 appendChild 尾臂同形——
+          // insertBefore 是 Range.insertNode/prepend 等经 R117 委派的落位面，
+          // 双臂齐改防单侧升级域分裂）。
+          // https://html.spec.whatwg.org/multipage/custom-elements.html#upgrades
+          _ceApplyConn(c, true, _k30Doc, false, true);
         }
       }
     } catch (_k30ce) {}
@@ -31093,7 +31122,16 @@
       _zwT7EmitHostRemove(_k214t7old, null, null);
       try {
         if (_k214t7old && _k214t7old.nodeType === 1 && typeof _ceApplyConn === 'function') {
-          _ceApplyConn(_k214t7old, false);
+          // 刀k218（wptfyi-dom HTMLOptionElement A3 尾断言）：hintDoc 传宿主文档
+          //（spec removing steps 的树文档＝摘除前父链判定）+ _k200Synthetic——
+          // 旧无 hint 时 ownerDocument 回落读被摘 CE 的**原 node document**（主
+          // 文档，adopt 盖印不喂 handle 元素 getter）→ per-realm 反查域门
+          // `!== globalThis.document` 失败 → entry 恒 miss → 断连零派发（got []
+          // 实证）。主文档形 hint 落 globalThis.document → k200 臂自跳过零变化。
+          var _k218hDoc = null;
+          try { _k218hDoc = node.ownerDocument || null; } catch (_e218hd) { _k218hDoc = null; }
+          var _k218hSyn = !!(_k218hDoc && _k218hDoc !== globalThis.document);
+          _ceApplyConn(_k214t7old, false, _k218hSyn ? _k218hDoc : null, false, _k218hSyn);
         }
       } catch (_eK214ta) {}
     }
@@ -33860,6 +33898,175 @@
         return nt;
       };
     }
+    // 刀k218（wptfyi-dom reactions 簇残池 with-exceptions 1F）：M-family
+    // CharacterData 的 ChildNode before/after/replaceWith（spec §4.2.8 mixin
+    // 直译——concept-node-pre-insert 相对位 + converting nodes into a node 的
+    // fragment 摘除时序）。旧缺法 → `text.before` 沿原型链落 route 自环抛
+    // TypeError Illegal invocation（with-exceptions assert_throws_dom 期望
+    // HierarchyRequestError 实收 Illegal invocation）。主文档 parsed Text/
+    // Comment own 面由 part05 R522 覆盖（probe2 P1 实证主窗 fresh
+    // createTextNode 产物 before 可用）；本面只补 _zwMText/_zwMComment 工厂域
+    //（iframe/detached doc createTextNode/createComment/解析树/new Text()）。
+    // 摘除补偿：M-world document 级 removeChild 纯记账零派发（probe3 R1 定谳
+    // ——doc 字面量 removeChild 无 _ceApplyConn），spec converting nodes into a
+    // node 的 fragment append 摘除步（concept-node-pre-insert adopt → removing
+    // steps）在此域不自发派 disconnected → 显式 _ceApplyConn(x, false) 补派；
+    // element 面旧父 removeChild 已派时（probe3 R3 实证）补偿由 was 记账门
+    // 吸收为无操作，零双派发。单参 convert 返裸节点（spec converting size 1
+    // 捷径——无摘除），其旧父摘除由 ambient p.insertBefore 内部承载。
+    // FIXME：单参 node 现父为 doc 级字面量（纯记账面）时 insertBefore 内部
+    // 摘除零派发——corpus 无此形，暂不扩面。
+    // https://dom.spec.whatwg.org/#dom-childnode-before
+    // https://dom.spec.whatwg.org/#dom-childnode-after
+    // https://dom.spec.whatwg.org/#dom-childnode-replacewith
+    // https://dom.spec.whatwg.org/#concept-node-pre-insert
+    var _k218Has = function (x, root, excl, depth) {
+      if (!x || x === excl || (depth | 0) > 128) return false;
+      if (x === root) return true;
+      var k = null;
+      try { k = x.childNodes; } catch (_e218hk) { k = null; }
+      if (k && typeof k.length === 'number') {
+        for (var _i218h = 0; _i218h < k.length; _i218h++) {
+          if (_k218Has(k[_i218h], root, excl, (depth | 0) + 1)) return true;
+        }
+      }
+      return false;
+    };
+    var _k218Detach = function (x) {
+      var par = null;
+      try { par = x.parentNode; } catch (_e218dp) { par = null; }
+      if (!par) return;
+      var fell = false;
+      try { par.removeChild(x); } catch (_e218dr) { fell = true; }
+      if (fell) {
+        var k = null;
+        try { k = par.childNodes; } catch (_e218dk) { k = null; }
+        if (k && typeof k.length === 'number') {
+          var ix = k.indexOf(x);
+          if (ix >= 0) k.splice(ix, 1);
+        }
+        try {
+          if (typeof _zwK91Set === 'function') _zwK91Set(x, 'parentNode', null);
+          else x.parentNode = null;
+        } catch (_e218dl) {}
+      }
+      // 刀k218 摘除补偿（probe3 R1——doc 级 removeChild 零派发）；element 面
+      // 已派时 was 记账门吸收为无操作。
+      try {
+        if (x.nodeType === 1 && typeof _ceApplyConn === 'function') _ceApplyConn(x, false);
+      } catch (_e218dc) {}
+    };
+    var _k218Conv = function (args) {
+      var arr = [];
+      var od = null;
+      try { od = n.ownerDocument || globalThis.document; } catch (_e218od) { od = globalThis.document; }
+      for (var _i218c = 0; _i218c < args.length; _i218c++) {
+        var _raw218 = args[_i218c];
+        if (_raw218 && typeof _raw218 === 'object' && _raw218.nodeType != null) { arr.push(_raw218); continue; }
+        arr.push(od.createTextNode(String(_raw218 == null ? '' : _raw218)));
+      }
+      if (arr.length === 1) return arr[0];
+      var frag = null;
+      try { frag = od.createDocumentFragment(); } catch (_e218df) { frag = null; }
+      if (!frag || typeof frag.appendChild !== 'function') return arr[0];
+      for (var _i218f = 0; _i218f < arr.length; _i218f++) {
+        _k218Detach(arr[_i218f]);
+        frag.appendChild(arr[_i218f]);
+      }
+      return frag;
+    };
+    var _k218ViablePrev = function (args) {
+      var cur = null;
+      try { cur = n.previousSibling; } catch (_e218vp) { cur = null; }
+      var g = 0;
+      while (cur && g++ < 4096) {
+        if (args.indexOf(cur) < 0) return cur;
+        try { cur = cur.previousSibling; } catch (_e218vp2) { return null; }
+      }
+      return null;
+    };
+    var _k218ViableNext = function (args) {
+      var cur = null;
+      try { cur = n.nextSibling; } catch (_e218vn) { cur = null; }
+      var g = 0;
+      while (cur && g++ < 4096) {
+        if (args.indexOf(cur) < 0) return cur;
+        try { cur = cur.nextSibling; } catch (_e218vn2) { return null; }
+      }
+      return null;
+    };
+    n.before = function () {
+      var p = null;
+      try { p = n.parentNode; } catch (_e218pb) { p = null; }
+      if (!p) return undefined;
+      var args = Array.prototype.slice.call(arguments);
+      var viable = _k218ViablePrev(args);
+      var node = _k218Conv(args);
+      var ref = viable ? (viable.nextSibling || null) : (p.firstChild || null);
+      // spec pre-insert validity：host-including inclusive ancestor → HRE
+      //（多参形摘除反应已在 convert 面发生，先于本 throw——corpus with-exceptions
+      // 的「reaction must run even after the exception is thrown」锚形）。
+      if (_k218Has(node, p, null, 0)) {
+        throw new (globalThis.DOMException || Error)(
+          "Failed to execute 'before' on 'ChildNode': The new node is a host-including inclusive ancestor of the parent node.",
+          'HierarchyRequestError');
+      }
+      p.insertBefore(node, ref || null);
+      return undefined;
+    };
+    n.after = function () {
+      var p = null;
+      try { p = n.parentNode; } catch (_e218pa) { p = null; }
+      if (!p) return undefined;
+      var args = Array.prototype.slice.call(arguments);
+      // spec viableNextSibling 方法入口定锚一次（R522 刀㊽ 教训——循环内重读
+      // nextSibling 会把已插项当 ref 反序）。
+      var viable = _k218ViableNext(args);
+      var node = _k218Conv(args);
+      if (_k218Has(node, p, null, 0)) {
+        throw new (globalThis.DOMException || Error)(
+          "Failed to execute 'after' on 'ChildNode': The new node is a host-including inclusive ancestor of the parent node.",
+          'HierarchyRequestError');
+      }
+      p.insertBefore(node, viable || null);
+      return undefined;
+    };
+    n.replaceWith = function () {
+      var p = null;
+      try { p = n.parentNode; } catch (_e218pr) { p = null; }
+      if (!p) return undefined;
+      var args = Array.prototype.slice.call(arguments);
+      var viable = _k218ViableNext(args);
+      var node = _k218Conv(args);
+      // spec replace validity：host-including inclusive ancestor walk 排除 this
+      // 自身（childrenToExclude=«this»——replaceWith(this) 不自触发）。
+      if (_k218Has(node, p, n, 0)) {
+        throw new (globalThis.DOMException || Error)(
+          "Failed to execute 'replaceWith' on 'ChildNode': The new node is a host-including inclusive ancestor of the parent node.",
+          'HierarchyRequestError');
+      }
+      // spec replaceWith step 5：this.parent 已被摘除反应改写 → 回落 pre-insert
+      //（reactions 副作用移除 this 的病态形——node 挂回 viable 位）。
+      var pNow = null;
+      try { pNow = n.parentNode; } catch (_e218pn) { pNow = null; }
+      if (pNow !== p) {
+        p.insertBefore(node, viable || null);
+        return undefined;
+      }
+      if (node === n) {
+        // replaceWith(this)：spec replace 净效果 = remove+reinsert（ambient
+        // insertBefore 内部摘除自含反应面）。
+        p.insertBefore(n, viable || null);
+        return undefined;
+      }
+      // spec replace（childrenToExclude=«this»）：adopt（摘除带反应；fragment
+      // 形摘除已在 convert 面发生）→ remove this（element 面旧父派 disconnected，
+      // probe3 R3 实证）→ insert before viableNextSibling。
+      if (node.nodeType !== 11) _k218Detach(node);
+      p.removeChild(n);
+      p.insertBefore(node, viable || null);
+      return undefined;
+    };
     // data/nodeValue/textContent 可写（CharacterData data IDL + Node
     // nodeValue/textContent 的 CharacterData 分支，R353 三 setter 统一
     // replace(0, len, value)）——旧普通字段赋值只改自身槽（length getter 读
@@ -41158,12 +41365,21 @@ return e;
         if (p === 'removeNamedItem' || p === 'removeNamedItemNS') {
           // R3022：真 mutation——removeNamedItem(name) 等价 removeAttributeNode（返移除的
           // 绑定 Attr；缺失抛 NotFoundError，spec `dom-namednodemap-removenameditem`）。
-          return function (name) {
+          // 刀k218（wptfyi-dom reactions 簇残池 NamedNodeMap 3F）：removeNamedItemNS
+          // 拆臂——(namespace, localName) 双参定位。旧共享臂 String(name) 把首参丢进
+          // 限定名查找：`removeNamedItemNS(null, 'title')` 查字面名 'null' 恒 miss →
+          // NotFoundError（reactions testAttributeRemover 3 子测全坠）。NS 变体经
+          // getAttributeNodeNS（proxy 面按实例表 (ns, local) 匹配——null ns 命中无
+          // 前缀属性，spec `dom-namednodemap-removenameditemns`）。
+          // https://dom.spec.whatwg.org/#dom-namednodemap-removenameditemns
+          return function (a, b) {
             var el = _makeProxy(sel, handle);
-            var attr = el.getAttributeNode(String(name));
+            var attr = (p === 'removeNamedItemNS')
+              ? el.getAttributeNodeNS(a == null ? null : String(a), String(b))
+              : el.getAttributeNode(String(a));
             if (!attr) {
               throw new (globalThis.DOMException || Error)(
-                "Failed to execute 'removeNamedItem' on 'NamedNodeMap': The specified attribute was not found.",
+                "Failed to execute '" + p + "' on 'NamedNodeMap': The specified attribute was not found.",
                 'NotFoundError');
             }
             return _zwRemoveAttributeNodeCore(sel, handle, _elKey(sel, handle), attr);
