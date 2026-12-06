@@ -314,7 +314,7 @@ fn cancel_disqualified_entries(
 /// [`register_property_if_changed`] strict 门，清单内属性若 strict 臂缺席恒
 /// REG-STRICT 拒（不启动），但显式声明位仍会进管辖（无害冗余）；新增名须与
 /// animation.rs strict 臂同批核对（r80 刀 R2 八名同批）。
-const TRANSITIONABLE_PROPERTIES: [&str; 107] = [
+const TRANSITIONABLE_PROPERTIES: [&str; 108] = [
     // 刀 k175（wptfyi-css，2026-11-29）：grid-template-columns/rows plain 面
     // 登记——css-grid-1 §7.4 by computed value（同构轨列表真插值 strict 臂
     // [`crate::animation::interpolate_track_lists_strict`]；异构对 strict None
@@ -329,6 +329,14 @@ const TRANSITIONABLE_PROPERTIES: [&str; 107] = [
     "outline-color",
     "outline-offset",
     "outline-width",
+    // 刀 k331（wptfyi-css，2026-12-07）：font-variation-settings 连续可过渡
+    // 登记——css-fonts-4 #font-variation-settings-prop：两端点均 axis 列表
+    // 按同轴 lerp/异轴合并（strict 臂 [`interpolate_font_variation_settings_strict`]）；
+    // 任一端 normal＝离散型对 strict None＝不启动过渡静态跳终值。自
+    // [`DISCRETE_TRANSITIONABLE`] 移入（fontcycle ffix 彼时归离散＝插值臂
+    // 缺位期口径，臂落位后归连续——font-variation-settings-interpolation 页
+    // CT plain/all 通道 62F 恒终值根因）。
+    "font-variation-settings",
     // r80 刀 R2：properties-value 003 新进名——border-*-radius 四长手
     //（css-backgrounds-3 §3.6，LP 逐 token 臂）、column-gap（css-multicol-3
     // §column-gap，同臂）、box-shadow（css-backgrounds-3 §6.1.1，阴影列表臂）、
@@ -485,7 +493,7 @@ const TRANSITIONABLE_PROPERTIES: [&str; 107] = [
 /// mask-image 此前 A/B 定谳不入 [`TRANSITIONABLE_PROPERTIES`]（plain 面端点跨块
 /// 陈旧），allow-discrete 面按本表显式接入——plain 面清单不变。
 /// <https://drafts.fxtf.org/css-masking-1/#the-mask-image>
-const DISCRETE_TRANSITIONABLE: [&str; 28] = [
+const DISCRETE_TRANSITIONABLE: [&str; 27] = [
     "mask",
     "mask-image",
     "font-size-adjust",
@@ -494,7 +502,6 @@ const DISCRETE_TRANSITIONABLE: [&str; 28] = [
     // gCS echo 臂入库前端点恒空串逐项门自然滤除（本表在列亦不启动），入库后
     // discrete-no-interpolation allow-discrete 6F P2F 暴露，与本补清单同批收口。
     "font-feature-settings",
-    "font-variation-settings",
     // 刀 ffix2（2026-11-19）：css-fonts-4 discrete-only 三性（font-kerning
     // §font-kerning-prop / font-variant-alternates §font-variant-alternates-prop
     // / font-variant-numeric §font-variant-numeric-prop）+ font-family

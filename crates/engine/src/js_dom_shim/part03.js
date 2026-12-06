@@ -22351,10 +22351,19 @@
         // 混合 op 帧族（add↔replace composition 页全谱）走 _zwMbMixed 帧级
         // composite 保形透传（k283 同形），引擎 ② 混合臂端点预合成消费。
         var _zwIsFsa = _zp === 'font-size-adjust';
-        if (!_zwIsCp && !_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && !_zwIsTo && !_zwIsFsa && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
+        // 刀 k331（wptfyi-css，2026-12-07）：font-variation-settings 入引擎合成
+        // 分类——css-fonts-4 #font-variation-settings-prop 逐同名轴加法（addend
+        // 端 tag 集投影匹配和，animation.rs 域门＋compose 臂＋换道名单 k331 已
+        // 备）。shim 分类面此前不含 → _zwComposeAddKeyframes 白名单拒（fvs 非
+        // _zwAnimAddValues 可加域返 null）→ unsafe 不登记 → WAAPI 臂 got 恒
+        // underlying（CSSA 同面同形＝引擎链无恙唯 shim 门独病法证形）。混合 op
+        // 帧族（add↔replace composition 页全谱）走 _zwMbMixed 帧级 composite
+        // 保形透传（k324 同形），引擎 ② 混合臂端点预合成消费。
+        var _zwIsFvs = _zp === 'font-variation-settings';
+        if (!_zwIsCp && !_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && !_zwIsTo && !_zwIsFsa && !_zwIsFvs && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
         var _u = _ops[0];
         for (var _oi = 1; _oi < _ops.length; _oi++) { if (_ops[_oi] !== _u) { _u = ''; break; } }
-        if ((_zwIsMb || _zwIsLp || _zwIsAr || _zwIsTl || _zwIsTo || _zwIsFsa) && _u === '') { _zwMbMixed = true; continue; }
+        if ((_zwIsMb || _zwIsLp || _zwIsAr || _zwIsTl || _zwIsTo || _zwIsFsa || _zwIsFvs) && _u === '') { _zwMbMixed = true; continue; }
         if (_u !== 'add' && _u !== 'accumulate') { _zwEngOk = false; break; }
         if (_zwUniOp === '') { _zwUniOp = _u; }
         else if (_zwUniOp !== _u) { _zwEngOk = false; break; }
@@ -22465,8 +22474,14 @@
           // 'normal'=100 与关键字伙伴连续 lerp（css-fonts-4 §font-width-prop
           // 关键字↔% 单源）＋apply 写臂受理关键字/% 全形＋外推下钳 k329 臂
           //（web-animations-1 §5.5 animate keyframe 处理）。
+          // 刀k331（wptfyi-css，2026-12-07）：font-variation-settings 裸 'normal'
+          // 端点豁免——③ 门对 'test' 20→normal 端点对置 unsafe 不注册
+          //（font-variation-settings-interpolation 页 WA 残 7F 全 t 恒 underlying
+          // ＝门独病同形；CSSA 同端点组离散翻转全 Pass）。引擎链在位：strict
+          // 臂 normal 对 None＝离散（css-fonts-4 #font-variation-settings-prop
+          // normal↔列表 discrete）＋lenient 臂同语义 50% 翻转。
           if ((/^(auto|fit-content|min-content|max-content|stretch|normal|neutral)$/.test(_zgvT) &&
-               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch)$/.test(_zwWaapiPropKebab(_zgk)) ||
+               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings)$/.test(_zwWaapiPropKebab(_zgk)) ||
                  (/^(width|height|min-width|max-width|min-height|max-height)$/.test(_zwWaapiPropKebab(_zgk)) &&
                   /^(auto|fit-content|min-content|max-content|stretch|none)$/.test(_zgvT))))) {
             _zwUnsafe = true; break;
@@ -22627,13 +22642,22 @@
         // 同通道）。父不可达/读值空保持 'inherit' 原文——Rust initial 回落兜底，
         // 零回归方向。
         // https://drafts.csswg.org/css-cascade-4/#defaulting
+        // 刀k331（wptfyi-css，2026-12-07）：'unset' 端点对**可继承属性**等价
+        // 'inherit'（css-cascade-4 §defaulting：unset = inherited ? inherit :
+        // initial）——本漏斗按 inherit 展开的属性面限于 font-variation-settings
+        //（css-fonts-4 §font-variation-settings-def inherited: yes；页形 unset→
+        // 'test' 20 期望父值 30 起点连续，WAAPI 残 5F got normal＝initial 分支
+        // 误落）。通用 unset 不在此展开（非可继承属性 unset=initial 语义不同，
+        // 引擎 initial 回落兜底）。
         try {
           var _zwHasInh = false;
           var _zwRi, _zwRp0;
           for (_zwRi = 0; _zwRi < _zwSpec.kf.length && !_zwHasInh; _zwRi++) {
             _zwRp0 = _zwSpec.kf[_zwRi] && _zwSpec.kf[_zwRi].p;
             for (var _zwRp0k in (_zwRp0 || {})) {
-              if (String(_zwRp0[_zwRp0k] || '').replace(/^\s+|\s+$/g, '').toLowerCase() === 'inherit') { _zwHasInh = true; break; }
+              var _zwV0 = String(_zwRp0[_zwRp0k] || '').replace(/^\s+|\s+$/g, '').toLowerCase();
+              if (_zwV0 === 'inherit' ||
+                  (_zwV0 === 'unset' && _zwWaapiPropKebab(_zwRp0k) === 'font-variation-settings')) { _zwHasInh = true; break; }
             }
           }
           if (_zwHasInh) {
@@ -22663,7 +22687,9 @@
                 var _zwRp = _zwSpec.kf[_zwRi] && _zwSpec.kf[_zwRi].p;
                 if (!_zwRp) continue;
                 for (var _zwRprop in _zwRp) {
-                  if (String(_zwRp[_zwRprop] || '').replace(/^\s+|\s+$/g, '').toLowerCase() === 'inherit') {
+                  var _zwVr = String(_zwRp[_zwRprop] || '').replace(/^\s+|\s+$/g, '').toLowerCase();
+                  if (_zwVr === 'inherit' ||
+                      (_zwVr === 'unset' && _zwWaapiPropKebab(_zwRprop) === 'font-variation-settings')) {
                     var _zwPv = '';
                     try {
                       _zwPv = _zwPsel

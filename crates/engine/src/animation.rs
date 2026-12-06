@@ -905,6 +905,38 @@ pub(crate) fn compose_animation_value(
             (Some(up), Some(vp)) => format!("{:.2}px", (up + vp).max(0.0)),
             _ => animated.to_string(),
         },
+        // 刀 k331：font-variation-settings 轴加法（web-animations-1 §5.4.4
+        // addition + css-fonts-4 #font-variation-settings-prop「支持逐同名轴
+        // 合成」——WPT composition 页期望形锚定：双端均 axis 列表 → addend 端
+        // tag 集投影，匹配 tag 数值相加、underlying 独有 tag 不并入（disjoint
+        // underlying 面期望 at(0)＝端点原值）；任一端 normal／解析失败 → 不可加
+        // 回落 animated 原文（replace 等效，normal 端点对维持离散翻转）。
+        // 端点经注册期预合成换道后走 k331 同名轴插值臂。
+        "font-variation-settings" => {
+            use zero_css_parser::values::FontVariationSettingsValue;
+            match (
+                parse_font_variation_settings(u),
+                parse_font_variation_settings(animated),
+            ) {
+                (Some(FontVariationSettingsValue::Settings(uw)), Some(FontVariationSettingsValue::Settings(av))) => av
+                    .iter()
+                    .map(|axis| {
+                        let sum = axis.value as f64
+                            + uw.iter()
+                                .find(|m| m.tag == axis.tag)
+                                .map(|m| m.value as f64)
+                                .unwrap_or(0.0);
+                        format!(
+                            "\"{}\" {}",
+                            String::from_utf8_lossy(&axis.tag),
+                            crate::js_dom_bridge::computed_style::format_num(sum, "")
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                _ => animated.to_string(),
+            }
+        }
         // 刀 k179：grid-template-* 轨道列表逐轨加法（web-animations-1 §5.4.4；
         // 异型轨回落 addend、结构性失配整值回落 animated——见
         // [`add_track_lists`]）。post-compose 泳道依赖：addend 侧轨级 flip
@@ -1210,6 +1242,16 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
                 None => from.to_string(),
             }
         }
+        // 刀 k331：font-variation-settings 轴值对连续插值（css-fonts-4
+        // #font-variation-settings-prop，同轴 lerp/异轴合并）；任一端 normal
+        // ＝spec discrete——strict None 回落本组离散翻转 ≥0.5→to（CSSA/WAAPI
+        // tick 通道，transition strict 门共享下方 strict 臂）。
+        // <https://drafts.csswg.org/css-fonts-4/#font-variation-settings-prop>
+        "font-variation-settings" => match interpolate_font_variation_settings_strict(from, to, t) {
+            Some(v) => v,
+            None if t >= 0.5 => to.to_string(),
+            None => from.to_string(),
+        },
         // 刀 FAM-F（wptfyi-css，2026-11-22）：aspect-ratio 几何插值臂
         //（css-values-4 §combine-ratio，非简并双端 r0^(1-t)·r1^t 幂律，规范
         // `x / 1` 形；简并/auto 混形回落离散 ≥0.5→to，零回归方向）。
@@ -2984,6 +3026,11 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
         // 刀 k177：aspect-ratio 严格门——委托刀 FAM-F 几何插值（css-values-4
         // §combine-ratio 幂律，简并/auto 混形 None＝静态跳终值）。
         "aspect-ratio" => interpolate_aspect_ratio(from, to, t),
+        // 刀 k331：font-variation-settings 严格门（css-fonts-4
+        // #font-variation-settings-prop）——两端点均 axis 列表＝真插值（同轴
+        // lerp/异轴合并）；任一端 normal＝离散型对 None＝不启动过渡静态跳终值
+        //（css-transitions-1 §starting-of-transitions）。
+        "font-variation-settings" => interpolate_font_variation_settings_strict(from, to, t),
         // wptfyi-css 刀 A3：text-shadow 严格门——两端点均为阴影列表（含 none=空表）
         // 即真实可插值（css-text-decor-3 §text-shadow interpolation：层差零阴影
         // 补齐，语料无关键字 no-interp 对形）；委托宽松臂。端点解析失败 None =
@@ -4502,6 +4549,46 @@ fn interpolate_aspect_ratio(from: &str, to: &str, t: f64) -> Option<String> {
     ))
 }
 
+/// 刀 k331：font-variation-settings 轴值对连续插值（css-fonts-4
+/// #font-variation-settings-prop interpolation：两端点均 axis 列表且 **tag 集
+/// 相等（序无关）** 时按四字节 tag 匹配同名轴坐标 lerp；tag 集不等（部分
+/// 重叠/不相交）＝不可插值离散——语料 no-interpolation 三块锚定，WPT 四引擎
+/// 期望形 at<0.5 from/at≥0.5 to）。任一端 normal／解析失败同返 None＝离散
+/// （css-values-4 §8.5.6：strict None 不启动过渡静态跳终值、lenient None
+/// 50% 翻转）。坐标域 f64 lerp 后回 f32 存储（Rust `as` 溢出饱和＝
+/// f32::MIN/MAX，语料 at 3.40282e+38 极限外推期望即该饱和形）；串化经 gCS
+/// 同款 format_num，输出序按 from 端（乱序对 mid 串形锚定）。
+/// <https://drafts.csswg.org/css-fonts-4/#font-variation-settings-prop>
+fn interpolate_font_variation_settings_strict(from: &str, to: &str, t: f64) -> Option<String> {
+    use zero_css_parser::values::FontVariationSettingsValue;
+    let f = parse_font_variation_settings(from)?;
+    let s = parse_font_variation_settings(to)?;
+    let (a, b) = match (&f, &s) {
+        (FontVariationSettingsValue::Settings(a), FontVariationSettingsValue::Settings(b)) => (a, b),
+        _ => return None,
+    };
+    let same_set = a.len() == b.len() && a.iter().all(|x| b.iter().any(|m| m.tag == x.tag));
+    if !same_set {
+        return None;
+    }
+    let out: Vec<String> = a
+        .iter()
+        .map(|axis| {
+            let v = b
+                .iter()
+                .find(|m| m.tag == axis.tag)
+                .map(|m| lerp(axis.value as f64, m.value as f64, t) as f32)
+                .unwrap_or(axis.value);
+            format!(
+                "\"{}\" {}",
+                String::from_utf8_lossy(&axis.tag),
+                crate::js_dom_bridge::computed_style::format_num(v as f64, "")
+            )
+        })
+        .collect();
+    Some(out.join(", "))
+}
+
 // 刀 CSINTERP-KA2 max-none-identity：none 端点归一 none 槽（css-sizing-3 §5.2）。
 // r69 R4 探针剥臂暂存：r3 fame2b 委托剥除后本函数恢复供 min/max-sizing 写槽臂。
 // <https://drafts.csswg.org/css-sizing-3/#valdef-max-width-none>
@@ -5436,6 +5523,11 @@ impl AnimationClock {
                             // 注册期归一（本函数 k330 pre-pass）统一为 px，见
                             // [`compose_animation_value`] font-size 臂。
                             | "font-size"
+                            // 刀 k331：font-variation-settings 轴加法（css-fonts-4
+                            // #font-variation-settings-prop 逐同名轴；web-animations-1
+                            // §5.4.4）——addend 端 tag 集投影匹配和，见
+                            // [`compose_animation_value`] fvs 臂。
+                            | "font-variation-settings"
                     ))
                 {
                     continue; // 域外：无定义加法 → replace 回落（规范退化语义）
@@ -5496,6 +5588,13 @@ impl AnimationClock {
                             // 等价，端点级合成与 before/after 相位 fill 端点天然
                             // 含 U（同 sizing v3）。
                             | "font-size"
+                            // 刀 k331：font-variation-settings 同换道——合成端点
+                            //（U ⊕ addend 端 tag 投影和，[`compose_animation_value`]
+                            // fvs 臂）走 k331 同名轴插值臂（normal 端点合成回落
+                            // 原值 → 离散翻转语义自动保持）。不入 post-compose：
+                            // 轴值域线性使两道数学等价，端点级合成与 before/after
+                            // 相位 fill 端点天然含 U（同 font-size-adjust k323）。
+                            | "font-variation-settings"
                     ) || pname.starts_with("--")
                     {
                         // 刀 k265b：registered custom property 同 v3 换道——端点
@@ -8183,6 +8282,160 @@ mod tests {
         assert_eq!(
             zero_style_system::resolve_font_size_endpoint_px("5em", None, None),
             None
+        );
+    }
+
+    #[test]
+    /// 刀 k331：font-variation-settings 轴值对插值（css-fonts-4
+    /// #font-variation-settings-prop）——同轴 lerp、异轴合并、normal 对离散、
+    /// 外推与 f32 饱和。
+    fn test_k331_font_variation_settings_interp() {
+        // 同轴连续 lerp（'test' 20→30 页形：at(-0.5)=15/0.3=23/1.5=35）。
+        assert_eq!(
+            interpolate_property_value("font-variation-settings", "'test' 20", "'test' 30", -0.5),
+            "\"test\" 15"
+        );
+        assert_eq!(
+            interpolate_property_value("font-variation-settings", "'test' 20", "'test' 30", 0.3),
+            "\"test\" 23"
+        );
+        assert_eq!(
+            interpolate_property_value("font-variation-settings", "'test' 20", "'test' 30", 1.5),
+            "\"test\" 35"
+        );
+        // tag 集不等（部分重叠）＝不可插值离散翻转（语料 no-interpolation 块形
+        // ——css-fonts-4 interpolation 规则仅同 tag 集连续）。
+        assert_eq!(
+            interpolate_property_value(
+                "font-variation-settings",
+                "'aaaa' 0, 'bbbb' 10",
+                "'bbbb' 20, 'cccc' 30",
+                0.3
+            ),
+            "'aaaa' 0, 'bbbb' 10"
+        );
+        assert_eq!(
+            interpolate_property_value(
+                "font-variation-settings",
+                "'aaaa' 0, 'bbbb' 10",
+                "'bbbb' 20, 'cccc' 30",
+                0.7
+            ),
+            "'bbbb' 20, 'cccc' 30"
+        );
+        assert_eq!(
+            interpolate_property_value_strict("font-variation-settings", "'aaaa' 0", "'dddd' 10", 0.5),
+            None
+        );
+        // 多轴同 lerp（页形 ['aaaa' 0,'bbbb' 10,'cccc' 20]→[+10,+10,+10] at 0.3）。
+        assert_eq!(
+            interpolate_property_value(
+                "font-variation-settings",
+                "'aaaa' 0, 'bbbb' 10, 'cccc' 20",
+                "'aaaa' 10, 'bbbb' 20, 'cccc' 30",
+                0.3
+            ),
+            "\"aaaa\" 3, \"bbbb\" 13, \"cccc\" 23"
+        );
+        // 任一端 normal＝离散翻转（css-values-4 §8.5.6 ≥0.5→to；spec normal↔
+        // 列表 discrete）。
+        assert_eq!(
+            interpolate_property_value("font-variation-settings", "'test' 20", "normal", 0.3),
+            "'test' 20"
+        );
+        assert_eq!(
+            interpolate_property_value("font-variation-settings", "'test' 20", "normal", 0.7),
+            "normal"
+        );
+        // strict 门同语义：normal 对 None（CT 不启动过渡）、列表对 Some。
+        assert_eq!(
+            interpolate_property_value_strict("font-variation-settings", "'test' 20", "normal", 0.5),
+            None
+        );
+        assert_eq!(
+            interpolate_property_value_strict("font-variation-settings", "'test' 20", "'test' 30", 0.5),
+            Some("\"test\" 25".to_string())
+        );
+        // 双引号 tag 与端点空白容忍（harness 端点形 '"test" 20'）。
+        assert_eq!(
+            interpolate_property_value("font-variation-settings", "\"test\" 10", "\"test\" 20", 0.5),
+            "\"test\" 15"
+        );
+        // f32 饱和：at(3.40282e+38) 外推 → f32::MIN/MAX 串形（format_num 大数域
+        // ——极限组 4F 的引擎侧饱和形，串形比对域另账）。
+        let sat = interpolate_property_value(
+            "font-variation-settings",
+            "'aaaa' 30, 'bbbb' 20",
+            "'aaaa' 20, 'bbbb' 30",
+            3.40282e38,
+        );
+        assert!(sat.contains("\"aaaa\"") && sat.contains("\"bbbb\""), "sat={}", sat);
+    }
+
+    #[test]
+    /// 刀 k331 compose：fvs 轴加法三形（composition 页期望锚定）——同 tag 数值
+    /// 和；addend 端 tag 集投影（underlying 独有 tag 不并入）；任一端 normal
+    /// 回落 animated 原文（replace 等效，离散翻转语义保持）。
+    fn test_k331_font_variation_settings_compose() {
+        // 同 tag 和（页 block1：U 50 ⊕ add 100 = 150；⊕ add 200 = 250）。
+        assert_eq!(
+            compose_animation_value(
+                "font-variation-settings",
+                &AnimationCompositionValue::Add,
+                Some("'test' 50"),
+                "'test' 100"
+            ),
+            "\"test\" 150"
+        );
+        assert_eq!(
+            compose_animation_value(
+                "font-variation-settings",
+                &AnimationCompositionValue::Add,
+                Some("'test' 50"),
+                "'test' 200"
+            ),
+            "\"test\" 250"
+        );
+        // 多轴同集逐轴和（页 block5：100/200 ⊕ 20/50 = 120/250）。
+        assert_eq!(
+            compose_animation_value(
+                "font-variation-settings",
+                &AnimationCompositionValue::Add,
+                Some("'aaaa' 100, 'bbbb' 200"),
+                "'aaaa' 20, 'bbbb' 50"
+            ),
+            "\"aaaa\" 120, \"bbbb\" 250"
+        );
+        // addend 端 tag 集投影：underlying 独有 tag 不并入（页 block6 disjoint
+        // ——期望 at(0)＝端点原值，无 'test' 项）。
+        assert_eq!(
+            compose_animation_value(
+                "font-variation-settings",
+                &AnimationCompositionValue::Add,
+                Some("'test' 100"),
+                "'aaaa' 20, 'bbbb' 50"
+            ),
+            "\"aaaa\" 20, \"bbbb\" 50"
+        );
+        // 端点 normal → 回落 animated（页 block3/4 normal 端点对＝离散翻转域）。
+        assert_eq!(
+            compose_animation_value(
+                "font-variation-settings",
+                &AnimationCompositionValue::Add,
+                Some("'test' 100"),
+                "normal"
+            ),
+            "normal"
+        );
+        // underlying normal → 同回落（不可加对 replace 等效）。
+        assert_eq!(
+            compose_animation_value(
+                "font-variation-settings",
+                &AnimationCompositionValue::Add,
+                Some("normal"),
+                "'test' 100"
+            ),
+            "'test' 100"
         );
     }
 
