@@ -158,25 +158,43 @@ pub(crate) fn compute_explicit_grid_size_in_axis(
             } else {
                 let per_repetition_gap_used_space = (repetition_track_count as f32) * gap_size;
                 let per_repetition_used_space = per_repetition_track_used_space + per_repetition_gap_used_space;
-                let num_repetition_that_fit = (inner_container_size
-                    - first_repetition_and_non_repeating_tracks_used_space)
-                    / per_repetition_used_space;
+                // R5573：单次重复占用 ≤ 0（零尺寸轨道基，如 contain:inline-size 容器内容
+                // 贡献为 0 × auto-repeat）或非有限时，除法得 ±inf/NaN——`as u16` 饱和转换
+                // 把它们一律投到 u16::MAX，`+ 1` 必然 u16 加法溢出 panic（debug）且 65535
+                // 条轨道本身即病理布局。零/坏尺寸重复段退化为 1 次重复，与上方"单次已
+                // 溢出容器→1"同语义。
+                if !per_repetition_used_space.is_finite() || per_repetition_used_space <= 0.0 {
+                    1u16
+                } else {
+                    let num_repetition_that_fit = (inner_container_size
+                        - first_repetition_and_non_repeating_tracks_used_space)
+                        / per_repetition_used_space;
 
-                // If the container size is a preferred or maximum size:
-                //   Then we return the maximum number of repetitions that fit into the container without overflowing.
-                // If the container size is a minimum size:
-                //   - Then we return the minimum number of repetitions required to overflow the size.
-                //
-                // In all cases we add the additional repetition that was already accounted for in the special-case computation above
-                match auto_fit_strategy {
-                    AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow => (floor(num_repetition_that_fit) as u16) + 1,
-                    AutoRepeatStrategy::MinRepetitionsThatDoOverflow => (ceil(num_repetition_that_fit) as u16) + 1,
+                    // If the container size is a preferred or maximum size:
+                    //   Then we return the maximum number of repetitions that fit into the container without overflowing.
+                    // If the container size is a minimum size:
+                    //   - Then we return the minimum number of repetitions required to overflow the size.
+                    //
+                    // In all cases we add the additional repetition that was already accounted for in the special-case computation above.
+                    // 有限但巨大的重复数同样在 u16 域内饱和封顶（u16::MAX - 1），防 `+ 1`
+                    // 溢出；正常布局远达不到该上限。
+                    match auto_fit_strategy {
+                        AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow => {
+                            (floor(num_repetition_that_fit) as u16).min(u16::MAX - 1) + 1
+                        }
+                        AutoRepeatStrategy::MinRepetitionsThatDoOverflow => {
+                            (ceil(num_repetition_that_fit) as u16).min(u16::MAX - 1) + 1
+                        }
+                    }
                 }
             }
         }
     };
 
-    let grid_template_track_count = non_auto_repeating_track_count + (repetition_track_count * num_repetitions);
+    // R5573：num_repetitions 已封顶 u16::MAX，此处乘加在病态大值下仍会溢出——饱和
+    // 保持套件存活（病态值仅极端场景可达，正常布局不受影响）。
+    let grid_template_track_count =
+        non_auto_repeating_track_count.saturating_add(repetition_track_count.saturating_mul(num_repetitions));
     (num_repetitions, grid_template_track_count)
 }
 
