@@ -710,3 +710,6 @@ include!("js_dom_bridge_tests/part243_k309_grouping_pins.rs");
 // 刀310（wptfyi-css，2026-12-06）：@supports conditionText 原文形——
 // GeneralFunction/Parens 变体＋shim 顶层花括号扫描常驻钉（面注释见文件头）。
 include!("js_dom_bridge_tests/part244_k310_sct_form_pins.rs");
+// 刀314（wptfyi-css，2026-12-06）：calc-size 插值代数 transition 流诊断钉——
+// expansion 页 case1/2 复刻（登记→pair→fold→k314 串化四站打印）。
+include!("js_dom_bridge_tests/part245_k314_calc_size_interp_pins.rs");

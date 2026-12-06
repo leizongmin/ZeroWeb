@@ -3039,6 +3039,7 @@ pub fn register_dom_callbacks(
                     doc_drain_gen,
                     style_version,
                     || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                    floor_form,
                 );
                 // k186：pair 折叠 declined 抑制位 take（consult 构建位消费，
                 // js_anim 先答短路亦不漏）——真置位跳过本 lane 单值臂（% 基
@@ -3237,11 +3238,16 @@ pub fn register_dom_callbacks(
                             // map 换代即清，会被 harness 两阶段穿插读清掉前值——
                             // per-identity 快照只在本元素读点更新，穿插写零干扰）。
                             // 登记期严格门过滤非插值对，echo 池零扰动。
-                            // r80 刀 R2 锚定保留读＋收口追刀判据分离（View 通道同批）：
-                            // peek→登记→锚前移按 [`style_change_advances_anchor`]
-                            //（机制未确立读保留防毒化；其余换代一律前移——
-                            // before-change style 与登记成败解耦，View 通道注释
-                            // 详证）。首次读存种子。
+                            // r80 刀 R2 锚定保留读（View 通道同批）→ 刀k314 锚滞留
+                            // 修复收口：锚**无条件**前移（每次观测＝样式变化事件，
+                            // css-transitions-1 §2 before-change style＝上一事件值，
+                            // <https://drafts.csswg.org/css-transitions-1/#before-change-style>）。
+                            // 机制未确立读保留的旧判据（tp 空冻结）由 registry
+                            // EARLY-EQ 回退臂复刻 outcome（末次观测被 to-read 推到
+                            // 目标态时回退 PREV_STYLE 前一观测；properties-value
+                            // 「must not be target value after start」防线不破），
+                            // calc-size 锚滞留形（discard 观测被冻结丢弃 → from
+                            // 错代）由前移臂修复。首次读存种子。
                             if let Some(prev) =
                                 super::transition_registry::peek_last_style(super::transition_registry::World::Gen, sel)
                             {
@@ -3253,17 +3259,15 @@ pub fn register_dom_callbacks(
                                     doc,
                                     node,
                                 );
-                                if super::transition_registry::style_change_advances_anchor(style) {
-                                    super::transition_registry::take_last_style(
-                                        super::transition_registry::World::Gen,
-                                        sel,
-                                    );
-                                    super::transition_registry::store_last_style(
-                                        super::transition_registry::World::Gen,
-                                        sel,
-                                        style,
-                                    );
-                                }
+                                super::transition_registry::take_last_style(
+                                    super::transition_registry::World::Gen,
+                                    sel,
+                                );
+                                super::transition_registry::store_last_style(
+                                    super::transition_registry::World::Gen,
+                                    sel,
+                                    style,
+                                );
                             } else {
                                 super::transition_registry::store_last_style(
                                     super::transition_registry::World::Gen,
@@ -3316,6 +3320,7 @@ pub fn register_dom_callbacks(
                 doc_drain_gen,
                 style_version,
                 || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                floor_form,
             );
             let consult = pair_px.or_else(|| {
                 // k186：pair 折叠 declined 抑制位 take（miss 臂 trans_override

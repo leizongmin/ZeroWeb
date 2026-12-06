@@ -112,6 +112,14 @@ thread_local! {
     /// per-identity 快照只在**本元素**的读点更新，穿插写零干扰。
     static LAST_STYLE: RefCell<HashMap<(World, String), ComputedStyle>> =
         RefCell::new(HashMap::new());
+
+    /// per-identity 前一观测态（k314 锚滞留修复）：[`take_last_style`]
+    /// 取走时把被取值提升入本槽。EARLY-EQ 回退臂消费——「末次观测值==目标值」
+    /// 的类切换 harness 形（properties-value `.to` 先读后写：from-read 存 v0 →
+    /// to-read 推锚到 v1）真 before-change style 是再前一观测 v0，锚无条件
+    /// 前移后由本槽回退复刻（css-transitions-1 §2 before-change style）。
+    static PREV_STYLE: RefCell<HashMap<(World, String), ComputedStyle>> =
+        RefCell::new(HashMap::new());
 }
 
 /// 页面换代清表（`clear_generation_cache` 同点调用——导航/新 WebView 装新快照，
@@ -119,12 +127,18 @@ thread_local! {
 pub fn clear_all() {
     ENTRIES.with(|cell| cell.borrow_mut().clear());
     LAST_STYLE.with(|cell| cell.borrow_mut().clear());
+    PREV_STYLE.with(|cell| cell.borrow_mut().clear());
 }
 
 /// 取走该 identity 的最近观测 computed（读点前值——css-transitions §2
-/// before-change style 基线；None = 本轮次首次读，无登记基线）。
+/// before-change style 基线；None = 本轮次首次读，无登记基线）。取走时把
+/// 被取值提升入 `PREV_STYLE`（EARLY-EQ 回退臂的回退源）。
 pub(crate) fn take_last_style(world: World, identity: &str) -> Option<ComputedStyle> {
-    LAST_STYLE.with(|cell| cell.borrow_mut().remove(&(world, identity.to_string())))
+    let taken = LAST_STYLE.with(|cell| cell.borrow_mut().remove(&(world, identity.to_string())));
+    if let Some(prev) = &taken {
+        PREV_STYLE.with(|cell| cell.borrow_mut().insert((world, identity.to_string()), prev.clone()));
+    }
+    taken
 }
 
 /// r80 刀 R2：非取走窥视（锚定保留读——读点锚定序列改 peek→登记→成功才
@@ -151,9 +165,11 @@ pub(crate) fn store_last_style(world: World, identity: &str, style: &ComputedSty
 /// `take_last_style` None 只存不登（transition-behavior.html S1 残红，
 /// 探针 t1 共形实证）。转正需 push/seed 模型（真浏览器在 style-update
 /// 时点启动过渡），非本刀范围。
-/// 返回是否新登记了任何条目。注意：返回值**不是**锚定消费判据——锚前移随
-/// [`style_change_advances_anchor`]（before-change style 语义与登记成败解耦，
-/// r80 收口追刀修正）。
+/// 返回是否新登记了任何条目。注意：返回值**不是**锚定消费判据——锚前移与
+/// 登记成败解耦（每次观测无条件前移，before-change style 语义见读面调用点）。
+/// k314：EARLY-EQ（端点同值）时经 `PREV_STYLE` 回退一步复取前一观测端点
+/// （properties-value 类切换形），回退仍同值才真跳过。
+
 pub(crate) fn register_from_style_change(
     world: World,
     identity: &str,
@@ -270,20 +286,6 @@ pub(crate) fn register_from_style_change(
     // 取消＝过度取消面）。
     cancel_disqualified_entries(world, identity, &governing);
     registered
-}
-
-/// 读面锚定前移判据（r80 收口追刀，transition-behavior P2F 回归修复）：
-/// before-change style 随**每次样式变化事件**前移，与是否起动过渡解耦
-/// （css-transitions-1 §2 style change events——gCS 读强制样式重算即事件界；
-/// <https://drafts.csswg.org/css-transitions-1/#before-change-style>）。
-/// 仅 transition 机制未确立的读（`transition_property` 全空）判 false——
-/// 该读不代表已确立语义的换代，锚保留 from 种子（克隆后代起动缺口防线，
-/// K3a 形「transition-property 确立前 .to 循环」预钉根因）。其余读（含登记
-/// 失败：strict 拒/端点同值/dur0）一律 true——transition-behavior.html
-/// 「values fallback」案实证保留旧形即错代：normal 位 strict-skip 写读后锚
-/// 滞留 from，随后 allow-discrete 位 pair 端点错代 → consult 回旧 from 值。
-pub(crate) fn style_change_advances_anchor(new: &ComputedStyle) -> bool {
-    !new.transition_property.is_empty()
 }
 
 /// 取消管辖位仍在但已失容的运行中条目。保留条件：失管辖（`governing` 无此属性
@@ -625,9 +627,28 @@ fn register_property_if_changed(
             _ => None,
         }
     };
-    let from = slot_raw(prev)
-        .or_else(|| kw_slot(prev))
-        .unwrap_or_else(|| serialize_computed_property_with_sibling(prev, property, sibling));
+    // 刀k314b：custom property 前值捕获只认该侧观测自身 `custom_properties`
+    // 真实在记。css-transitions-1 §3 规则 1：start value＝before-change style
+    // 中该属性的计算值——上一观测无此属性即无过渡起点，不启动。serialize
+    // 共享串化器对缺席 custom 名经**全局注册态**解析（css-properties-values-api-1
+    // §computation：注册属性未声明注入 initial）——@property 追加事件上把
+    // 「本观测无值」伪造成前值（at-property-animation「No transition when
+    // removing @property rule」页勘形实证 f2_raw=200px 假前值 → 200→100
+    // 假过渡 → eased 0.5 = 150px P2F）。after-change 侧保持 serialize 既有
+    // 语义：注册属性未声明的 initial 兜底是**真计算值**（§computed-value-time），
+    // 声明移除→initial 的过渡照常启动。
+    // <https://drafts.csswg.org/css-transitions-1/#before-change-style>
+    // <https://drafts.css-houdini.org/css-properties-values-api-1/#compute-the-value>
+    let prev_observed = |st: &ComputedStyle| -> bool {
+        !property.starts_with("--") || st.custom_properties.as_ref().contains_key(property)
+    };
+    let from = if !prev_observed(prev) {
+        String::new()
+    } else {
+        slot_raw(prev)
+            .or_else(|| kw_slot(prev))
+            .unwrap_or_else(|| serialize_computed_property_with_sibling(prev, property, sibling))
+    };
     let to = slot_raw(new)
         .or_else(|| kw_slot(new))
         .unwrap_or_else(|| serialize_computed_property_with_sibling(new, property, sibling));
@@ -672,8 +693,43 @@ fn register_property_if_changed(
             v.to_string()
         }
     };
-    let from = fold_ep(&from);
+    let mut from = fold_ep(&from);
     let to = fold_ep(&to);
+    // k314 锚滞留修复·EARLY-EQ 回退臂：末次观测端点与目标同值时不立即跳过——
+    // 回退一步取前一观测态（`PREV_STYLE`，[`take_last_style`] 提升维护）同属性
+    // 端点重试。类切换 harness 形（properties-value `.to` 先读后写）末次观测被
+    // to-read 推到目标态，真 before-change style 是再前一观测
+    //（css-transitions-1 §2 before-change style＝上一样式变化事件值，
+    // <https://drafts.csswg.org/css-transitions-1/#before-change-style>）；
+    // 锚无条件前移语义下由本臂复刻冻结 outcome，回退仍同值才真跳过（echo 池
+    // 零扰动合同不变）。
+    if from == to && !from.is_empty() {
+        // 回退前提：该属性无在册条目（含已完成）——已有条目意味着 from==to 的
+        // 前次值差已被更早事件消费并登记，回退会伪造二次过渡（静态重读形）。
+        let has_entry = ENTRIES.with(|cell| {
+            cell.borrow()
+                .iter()
+                .any(|e| e.world == world && e.identity == identity && e.property == property)
+        });
+        if !has_entry {
+            if let Some(prev_obs) = PREV_STYLE.with(|cell| cell.borrow().get(&(world, identity.to_string())).cloned()) {
+                // 刀k314b：回退端点同走 presence 门——prev_obs 缺席的 custom 名
+                // 经 serialize 会拾取**当前**注册态 initial（非该观测真值），
+                // 同假前值病理；缺席即放弃回退（from==to 真跳过）。
+                let f2 = if !prev_observed(&prev_obs) {
+                    String::new()
+                } else {
+                    slot_raw(&prev_obs)
+                        .or_else(|| kw_slot(&prev_obs))
+                        .unwrap_or_else(|| serialize_computed_property_with_sibling(&prev_obs, property, sibling))
+                };
+                let f2 = fold_ep(&norm_ep(&f2));
+                if !f2.is_empty() && f2 != to {
+                    from = f2;
+                }
+            }
+        }
+    }
     if from.is_empty() || to.is_empty() || from == to {
         return false;
     }
@@ -697,7 +753,18 @@ fn register_property_if_changed(
     // 有 allow-discrete → discrete 条目翻转语义（消费端 echo 通道）。
     // 连续对维持 fold lerp 咨询。% 基不定（父轴 auto）消费端 fold None 回落
     // 静态终值同恒终值语义。
-    let fold_continuous = fold_domain && super::computed_style_cache::sizing_pair_interp_continuous(&from, &to);
+    // k314：calc-size 涉入对符号插值域并入连续面（css-sizing-4
+    // §interpolate-calc-size：plain 端升级/basis 全等无条件展开/any 配对/
+    // 嵌套基延迟代入——k186 矩阵外本属规范连续的对：嵌套基、% 基
+    // calc-size、px/kw⊕calc-size(any) 等）。k314 探针 None（异基非 any
+    // 离散）维持原分流零漂移。页锚 calc-size-interpolation-expansion
+    // 11 案（0px→嵌套基/calc-size(min-content)→嵌套基等 k186 离散形）。
+    // <https://drafts.csswg.org/css-sizing-4/#interpolate-calc-size>
+    let fold_continuous = fold_domain
+        && (super::computed_style_cache::sizing_pair_interp_continuous(&from, &to)
+            || ((super::computed_style_cache::is_calc_size_form(&from)
+                || super::computed_style_cache::is_calc_size_form(&to))
+                && crate::animation::calc_size_interp::interpolate_pair(&from, &to, 0.5).is_some()));
     // k184：min/max 符号插值域登记例外——allow-keywords 页 sizing 关键字涉入
     // 对 strict 探针不可插但消费端 gCS pair 咨询经 serialize_sizing_symbolic_pair
     // 串化承载（interpolate-size-*-interpolation 页锚；拒登记＝registry 空＝
@@ -920,10 +987,20 @@ fn pair_core(world: World, identity: &str, prop: &str) -> Option<(String, String
             continue;
         }
         // 首帧量子守卫同 query_core（bezier 对称中点解析臂输入契约 progress 精确）。
+        // k314 扩域：calc-size 涉入对（width/height）同守卫——条目登记与 pair
+        // 查询同在读点，µs 级墙钟抖动入系数串化（eased 0.7500398 →
+        // `(0.24996 * size)` ≠ 期望 `(0.25 * size)`，expansion 页 11 案定谳）。
+        // Chrome 语义：transition 诞生于同一样式重算、首帧未走 → local time 0
+        // → progress＝-delay/duration 精确（css-transitions §starting-of-
+        // transitions）。px 折叠面有 half-down 吸收、离散面 ε 无关（t≥0.5 翻
+        // 转两侧同值），本域扩守卫零漂移；非 calc-size 对维持既有 ε 形
+        //（steps(·,start) t=0 首步与 .5 半边界 oracle ε 形，r2 八腿锚）。
         let raw_elapsed = now - e.start_s;
         let frame_elapsed = if raw_elapsed >= FIRST_FRAME_QUANTUM_S {
             raw_elapsed
-        } else if matches!(e.timing, TimingFunctionValue::CubicBezier(_, _, _, _)) {
+        } else if matches!(e.timing, TimingFunctionValue::CubicBezier(_, _, _, _))
+            || (matches!(prop, "width" | "height") && (is_calc_size_form(&e.from) || is_calc_size_form(&e.to)))
+        {
             0.0
         } else {
             raw_elapsed

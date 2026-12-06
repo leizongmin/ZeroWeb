@@ -4047,6 +4047,19 @@ return Ctor;
             // _zwOmComputedEnumNames 取元素 custom properties 名单）。
             __zwOmComputedEl: self,
             getPropertyValue: function (p) {
+              // 刀k314 锚观测面（css-transitions-1 §2 style change events）：
+              // width/height computed 读必达宿主一次——置顶位（一切 OM reify
+              // 早退臂之前）保证 plain 形（auto/0px/关键字）读同样构成
+              // before-change style 观测点（引擎锚无条件前移的观测源；修复前
+              // 宿主咨询只挂 calc-size 声明形臂、数值形经 neg-range 臂内
+              // _zwOmComputedProp 间接达，keyword 形读不达引擎→锚捕不到
+              // start 态→登记 from 滞留错代）。返回值不受影响：本调用仅为
+              // 引擎登记/锚流副作用，取值仍走下方既有臂链（calc-size 形经
+              // dCS 臂宿主回值，plain 形零漂移）。
+              if ((p === 'width' || p === 'height')
+                && typeof __zw_get_computed_style === 'function' && self.__zwSelector) {
+                try { __zw_get_computed_style(self.__zwSelector, p, 'floor'); } catch (_eK314b) {}
+              }
               // 刀 OM-2：scroll-padding 族 computed 恒从 inline 声明文本 reify
               // （引擎计算串对 %/负值/calc 有损——探针 zz-om2probe：物理向
               // '0%'/'3.14%' 回 '0px'、负/calc 回 'auto'；声明文本经
@@ -4273,6 +4286,23 @@ return Ctor;
                 var dCS = '';
                 try { dCS = String((self.style && self.style.getPropertyValue(p)) || '').trim(); } catch (_eCS0) {}
                 if (dCS && /^calc-size\(/i.test(dCS) && dCS.indexOf('var(') === -1) {
+                  // 刀 k314：calc-size 涉入过渡的 width/height 读先咨询宿主
+                  // floor 通道——活跃 transition 对经 k314 符号插值应答计算值
+                  // 形（css-sizing-4 §interpolate-calc-size：插值中计算值＝
+                  // calc-size 结构串；css-typed-om-1 §reify computedStyleMap
+                  // computed 面；页锚 calc-size-interpolation-expansion
+                  // 「only web-exposed way is computedStyleMap」）。宿主答
+                  // `calc-size(` 形才采纳——静态面引擎串化对 calc-size 恒
+                  // 有损（used/keyword 形，OM-15 本旨），不含 `calc-size(`
+                  // 即无过渡覆盖 → 回落声明补形既绿面零漂移。min-*/max-*/
+                  // flex-basis 槽不入（宿主 floor 通道仅 width/height，
+                  // FIXME: sizing 全槽 floor 拆分挂账）。
+                  if ((p === 'width' || p === 'height')
+                    && typeof __zw_get_computed_style === 'function' && self.__zwSelector) {
+                    var tK = '';
+                    try { tK = String(__zw_get_computed_style(self.__zwSelector, p, 'floor') || ''); } catch (_eK314a) { tK = ''; }
+                    if (/^calc-size\(/i.test(tK)) return tK;
+                  }
                   var fpx = null;
                   try {
                     var fsm = /^\s*([0-9.]+)px\s*$/.exec(String(_zwOmComputedProp(self, 'font-size') || ''));

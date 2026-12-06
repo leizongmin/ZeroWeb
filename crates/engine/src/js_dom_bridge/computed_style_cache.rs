@@ -1158,18 +1158,15 @@ pub(super) fn computed_style_by_handle(
                 // per-identity 快照只在本元素读点更新，穿插写零干扰）。登记先于本读
                 // consult（同一脚本轮次 setProperty(to)→读：登记与咨询同读完成）。
                 // 登记期严格门过滤非插值对，echo 池零扰动。
-                // r80 刀 R2 锚定保留读＋收口追刀判据分离：peek→登记→锚前移按
-                // [`style_change_advances_anchor`]（transition 机制未确立读保留，
-                // 其余换代一律前移——before-change style 与登记成败解耦）。
-                // 修复前 take+store 于每次读无条件执行——harness from-read 存 v0 后
-                // `.to` 写→to-read take v0 但 transition_property 尚空早退，仍把
-                // to 态 v1 存回锚→post-start 读 pair v1→v3 端点同值 REG-SAME 不
-                // 登记→consult miss 返回 to 值（properties-value「must not be target
-                // value after start」全 F 毒性）。R2 初版按登记成败判锚（失败即
-                // 保留）在 transition-behavior「values fallback」案错代：normal 位
-                // strict-skip 写读后锚滞留旧 from，allow-discrete 位 pair 端点
-                // 错代 → consult 回旧值（battery P2F 定谳）→ 收口追刀换读面
-                // 判据；首次读（peek None）存种子。
+                // r80 刀 R2 锚定保留读 → 刀k314 锚滞留修复收口：锚**无条件**前移
+                // （每次观测＝样式变化事件，css-transitions-1 §2 before-change
+                // style）。机制未确立读保留的旧判据（tp 空冻结——修复前
+                // take+store 无条件使 to-read 把 v1 存回锚→post-start pair
+                // v1→v3 端点同值不登记→consult miss 返回 to 值，properties-value
+                // 全 F 毒性）由 registry EARLY-EQ 回退臂复刻 outcome（末次观测
+                // ==目标值时回退 `PREV_STYLE` 前一观测），calc-size 锚滞留形
+                //（discard 观测被冻结丢弃→from 错代）由前移臂修复。首次读
+                //（peek None）存种子。
                 if let Some(prev) =
                     super::transition_registry::peek_last_style(super::transition_registry::World::View, handle)
                 {
@@ -1181,14 +1178,8 @@ pub(super) fn computed_style_by_handle(
                         doc,
                         nid,
                     );
-                    if super::transition_registry::style_change_advances_anchor(s) {
-                        super::transition_registry::take_last_style(super::transition_registry::World::View, handle);
-                        super::transition_registry::store_last_style(
-                            super::transition_registry::World::View,
-                            handle,
-                            s,
-                        );
-                    }
+                    super::transition_registry::take_last_style(super::transition_registry::World::View, handle);
+                    super::transition_registry::store_last_style(super::transition_registry::World::View, handle, s);
                 } else {
                     super::transition_registry::store_last_style(super::transition_registry::World::View, handle, s);
                 }
@@ -3690,6 +3681,7 @@ pub(crate) fn fold_sizing_pair_for_selector(
     drain_gen: usize,
     style_version: usize,
     mutations: impl FnOnce() -> Vec<DomMutation>,
+    floor_form: bool,
 ) -> Option<String> {
     // k184：min/max 尺寸符号插值串化（纯串代数，无布局折叠；cssom-1 min/max
     // 计算值域）。域外 None 回落 override 通道零漂移。
@@ -3714,6 +3706,22 @@ pub(crate) fn fold_sizing_pair_for_selector(
     let (f, t, eased, u) = compose_rewrite_pair(prop, &f, &t, eased, u.as_deref(), style);
     if !is_fold_pair_domain(&f, &t, style) {
         return None;
+    }
+    // 刀 K314 CSM computed 面翻转（css-sizing-4 §interpolate-calc-size +
+    // css-typed-om-1 §reify，2026-12-06）：floor_form＝computedStyleMap
+    // width/height 直呼通道（part10 kc5r105 floor 支路）——该面合同是
+    // **计算值**形：calc-size 涉入对插值中应答符号结构串（basis 配对 +
+    // `(1-t)·A+t·B` canonical），非 used px。gCS used 面（floor_form=false）
+    // 维持 px 折叠先行（cssom-1 resolved value = used，页锚 expansion 页
+    // 「cannot be tested through getComputedStyle … only web-exposed way is
+    // getComputedStyleMap」）。k314 None（离散对/纯 px 对）回落 px 折叠
+    // 原路零漂移。
+    // <https://drafts.csswg.org/css-sizing-4/#interpolate-calc-size>
+    if floor_form
+        && (is_calc_size_form(&f) || is_calc_size_form(&t))
+        && let Some(v) = crate::animation::calc_size_interp::interpolate_pair(&f, &t, eased)
+    {
+        return Some(v);
     }
     let mut result = None;
     with_cached_document_styles_lazy(html, drain_gen, style_version, mutations, |doc, styles| {
