@@ -864,6 +864,36 @@ pub(crate) fn compose_animation_value(
                 _ => animated.to_string(),
             }
         }
+        // 刀 k323：font-size-adjust 数值分量加法（web-animations-1 §5.4.4
+        // addition + css-fonts-4 #font-size-adjust-prop 值域
+        // `[none | <metric>? <number [0,∞]>]`）。规则序（WPT
+        // font-size-adjust-composition 期望面逐组勘形定谳）：
+        // ① 异型 animated 端点数值 0（V 槽与 U 槽不同型）→ 结果 = underlying
+        //    原样（x ⊕ 0 = x 恒等，形随 U——WPT 跨 metric 端点对 at(≤0) 期望
+        //    [0.5] 面）；同型 V=0 不触发（走 ② 同型相加，端点合成值保外推钳
+        //    面——WPT 同 metric 端点对 at(-0.5) 期望 [ic-width 0] 形）。
+        // ② 同型（双裸 / 同 metric）→ 数值和钳 [0,∞)（computed 值域非负，
+        //    mask-border 臂同式），metric 形保前缀。
+        // ③ 跨 metric / metric U ⊕ 裸 V / none / from-font / 畸形 → animated
+        //    原样（无定义加法 → 端点原值参与既有离散插值通道；WPT 跨 metric
+        //    端点对 at 分界两侧期望 = 端点原值，回落 U 会把双端点摊平成恒值
+        //    面——gen32 A/B 实测 +38P2F 回滚）。
+        "font-size-adjust" => {
+            match (
+                parse_font_size_adjust_endpoint(u),
+                parse_font_size_adjust_endpoint(animated),
+            ) {
+                (Some((um, _)), Some((am, av))) if um != am && av == 0.0 => u.to_string(),
+                (Some((um, uv)), Some((am, av))) if um == am => {
+                    let sum = format_interp_num((uv + av).max(0.0));
+                    match um {
+                        Some(metric) => format!("{metric} {sum}"),
+                        None => sum,
+                    }
+                }
+                _ => animated.to_string(),
+            }
+        }
         // 刀 k179：grid-template-* 轨道列表逐轨加法（web-animations-1 §5.4.4；
         // 异型轨回落 addend、结构性失配整值回落 animated——见
         // [`add_track_lists`]）。post-compose 泳道依赖：addend 侧轨级 flip
@@ -2096,7 +2126,9 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         },
         // wptfyi-css composite-add 刀（2026-11-15，css-fonts-4 #font-size-adjust-prop
         // 动画区间）：同 metric（含双侧省略）数值线性插值，metric 保持；none /
-        // from-font / metric 失配离散切换。
+        // from-font / metric 失配离散切换。刀 k323：外推负值钳 0（computed 值域
+        // `<number [0,∞]>`——预合成端点 lerp at<0/1> 外出面，WPT 组 A at(-0.5)
+        // 期望 '0.0' 形）；metric 形钳后保持前缀。
         "font-size-adjust" => {
             match (
                 parse_font_size_adjust_endpoint(from),
@@ -2105,7 +2137,7 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
                 (Some((mf, fv)), Some((mt, tv))) if mf == mt => format!(
                     "{}{}",
                     mf.map_or_else(String::new, |m| format!("{m} ")),
-                    format_interp_num(lerp(fv, tv, t)),
+                    format_interp_num(lerp(fv, tv, t).max(0.0)),
                 ),
                 _ if t >= 0.5 => to.to_string(),
                 _ => from.to_string(),
@@ -5311,6 +5343,11 @@ impl AnimationClock {
                             // §5.4.4）——域门放开后由 [`compose_animation_value`]
                             // transform-origin 臂逐轴 term 加法/文法拒回落。
                             | "transform-origin"
+                            // 刀 k323：font-size-adjust 数值分量加法（css-fonts-4
+                            // #font-size-adjust-prop；web-animations-1 §5.4.4）——
+                            // 同型（裸 number / 同 metric）双端可加，见
+                            // [`compose_animation_value`] font-size-adjust 臂。
+                            | "font-size-adjust"
                     ))
                 {
                     continue; // 域外：无定义加法 → replace 回落（规范退化语义）
@@ -5358,6 +5395,12 @@ impl AnimationClock {
                             // 读点 k282 consult 盒解析升形）。不入 post-compose：%
                             // 项 lerp 后再叠加 underlying 会把关键字/% 域外化。
                             | "transform-origin"
+                            // 刀 k323：font-size-adjust 同换道——合成端点（U ⊕ 端点，
+                            // 同型数值和）走既有 font-size-adjust 插值通道
+                            //（composite-add 刀 metric/裸双形数值 lerp）。不入
+                            // post-compose：数值域线性使两道数学等价，端点级合成
+                            // 与 before/after 相位 fill 端点天然含 U（同 sizing v3）。
+                            | "font-size-adjust"
                     ) || pname.starts_with("--")
                     {
                         // 刀 k265b：registered custom property 同 v3 换道——端点
