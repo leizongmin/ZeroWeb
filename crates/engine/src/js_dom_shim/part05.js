@@ -9766,6 +9766,18 @@
   // 根→首层子这一跳经深 JSON 桥接（shadow 根自身无 selector）；下钻不走本函数——带
   // sel proxy 的子读走既有 `_childNodeList(sel)`，engine 按 compound sel 解析真实子树。
   // 文本/注释条目无地址（k==='T'/'C'）不入枚举（FIXME: 文本子地址化另刀）。
+  // 刀k234：叶产物（Text/Comment）→ shadow 根容器 `_zwNodeParent` 反链登记（part01
+  // 顶层表，全局可见）。R129 文本臂（part04 get trap remove 供给）摘
+  // `_handleChildren` 表的依据即此表；缺失时 remove 仅走引擎面而表不摘＝视图残留。
+  function _zwRegisterLeafChildLink176(leaf, rootHandle) {
+    try {
+      if (!leaf) return;
+      var _h176 = leaf.__zwHandle;
+      if (_h176 && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
+        _zwNodeParent[_h176] = { parentSel: null, parentHandle: rootHandle };
+      }
+    } catch (_e176lnk) {}
+  }
   function _zwDeclarativeShadowEnsureContent(rootHandle) {
     var meta = _shadowHandleMeta[rootHandle];
     if (!meta || !meta.declarative || meta.contentBound) return;
@@ -9788,9 +9800,21 @@
         // childNodes 读空（textContent 容器臂读 registry，页 F 签名 expected
         // "Open" got ''）。引擎侧权威不动（selector proxy 同策略——绑的是 JS
         // 视图，非引擎 mutation）。
-        kids176.push(globalThis.document.createTextNode(String(_entry176.v == null ? '' : _entry176.v)));
+        var _k201t = globalThis.document.createTextNode(String(_entry176.v == null ? '' : _entry176.v));
+        // 刀k234：登记 `_zwNodeParent` 反链——R129 文本臂（part04 get trap remove
+        // 供给）摘 `_handleChildren` 表的依据即此反链；缺登记时 remove 走引擎面
+        // `__zw_remove_handle` 而表不摘（页 removeWhitespaceNodes 空转，gethtml-
+        // serialization case-1/2 空白文本残留根因）。探针实证：产物 handle wrapper
+        // `__zwHandle` truthy，s176 旧盖槽条件 `!__zwHandle` 对其恒 false——
+        // `_zwSelPendingParent` 槽从未盖上（wrapper trap 父视图本就正确返 SR，
+        // 槽面无害）；真正缺席的是本反链。
+        _zwRegisterLeafChildLink176(_k201t, rootHandle);
+        kids176.push(_k201t);
       } else if (_entry176 && _entry176.k === 'C') {
-        kids176.push(globalThis.document.createComment(String(_entry176.v == null ? '' : _entry176.v)));
+        var _k201c = globalThis.document.createComment(String(_entry176.v == null ? '' : _entry176.v));
+        // 刀k234：同 Text 臂（Comment 同走 R129 isComment 摘表分支）。
+        _zwRegisterLeafChildLink176(_k201c, rootHandle);
+        kids176.push(_k201c);
       }
     }
     if (kids176.length) {
@@ -10530,8 +10554,14 @@
     if (!reg) return null;
     var meta = reg.handle ? _shadowHandleMeta[reg.handle] : null;
     if (!meta) return null;
-    if (typeof _zwDeclarativeShadowEnsureMirrors === 'function') {
-      try { _zwDeclarativeShadowEnsureMirrors(reg.handle); } catch (_eRrM) {}
+    // 刀k234：序列化域统一**内容绑定**（s176）——旧装 s173 镜像（appendChild 追加
+    // `_handleChildren`）与枚举域先触的 s176 绑定表叠加（两旗标独立：先绑后镜像时
+    // 表 3→6 kids，gethtml-serialization case-1/2 span 双拷贝实锤；k233 DUMP
+    // 「SR childNodes 3 kids vs 序列化 handle 树 6 kids」同源）。k131 查询域撤镜像
+    // 同构先例：镜像域（detached createElement 产物）对 selector proxy 二域随首触
+    // 序漂移，s176 单域是枚举/查询/序列化共同权威；EnsureMirrors 保留给注册面。
+    if (typeof _zwDeclarativeShadowEnsureContent === 'function') {
+      try { _zwDeclarativeShadowEnsureContent(reg.handle); } catch (_eRrM) {}
     }
     var rootObj = _wrapHandle(reg.handle);
     if (!_zwSrQualifies180(meta.mode, meta.delegatesFocus, meta.clonable, meta.serializable, rootObj, o)) return null;

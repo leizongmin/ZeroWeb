@@ -1142,7 +1142,27 @@
         for (var i = 0; i < kids.length; i++) walk(kids[i], nextAncestor);
       }
     }
+    // 刀k234：walker/iterator root 是声明式 shadow 容器时首物化前触发内容绑定
+    //（s176）——SR 域 childNodes getter 直读 `_handleChildren` 不触绑（k131 收窄
+    // 实证：childNodes 宽触发 engine 端判值时序 P2F，css-mixins ::slotted 案），
+    // 页面形 `createNodeIterator(sr, …)` removeWhitespaceNodes 遍历全空转
+    //（gethtml-serialization case-1/2 空白文本删不掉根因之二）。触发域收窄到
+    // 显式遍历入口（查询域 _handleQueryFirst/_handleAll 同款先例），幂等
+    // contentBound 旗标重复调用零成本。**双落点**：nextNode/previousNode 主路径
+    // 走 orderInit→collect2（绕过 materialize/walkRoot），TreeWalker 层级方法走
+    // materialize→walkRoot——两入口各挂一次。
+    function _k234EnsureShadowRoot() {
+      try {
+        var _k234RootH = root && root.__zwHandle;
+        if (_k234RootH && typeof _shadowHandles !== 'undefined' && _shadowHandles
+            && _shadowHandles[_k234RootH]
+            && typeof _zwDeclarativeShadowEnsureContent === 'function') {
+          _zwDeclarativeShadowEnsureContent(_k234RootH);
+        }
+      } catch (_eK234ds) {}
+    }
     function walkRoot() {
+      _k234EnsureShadowRoot();
       var kids0 = nodeChildren(root);
       for (var i0 = 0; i0 < kids0.length; i0++) walk(kids0[i0], -1);
     }
@@ -1274,6 +1294,7 @@
     }
     function orderInit() {
       if (order) return;
+      _k234EnsureShadowRoot(); // 刀k234：nextNode/previousNode 主路径的 shadow 容器触发（双落点之二）
       order = [];
       orderEnd = [];
       collect2(root);
