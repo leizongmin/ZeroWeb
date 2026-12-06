@@ -13460,6 +13460,34 @@ fn apply_testdriver_command(
                     return None;
                 }
             }
+            // 刀k219（wptfyi-html）：menu 元素键盘默认动作门——selector keydown 臂
+            //（pressKey Actions 形入队元素经 dequeue 现解析＝本臂；k218 六通道只接
+            // 了 selector-free 臂与 send_keys 臂，本臂缺席＝focus-enters-menulist
+            // invoke 半区恒红勘定——zz-k219 探针 enterOpen/spaceOpen=false、
+            // btnEnterOpen=true active=BUTTON 定谳）。Enter/Space（uE007/uE006/
+            // uE00D/' '）invoke 门＋箭头（uE012-E015）导航门：menu 语境消费即
+            // return（跳过下方 buttonish click/Enter 默认动作/InsertText 字符落地
+            //——键序 keydown→默认动作→keyup 保持；BUTTON menulist 触发开单＋焦点
+            // 首项替代 click toggle＝焦点入单不落 invoker），非 menu 语境返 false
+            // 落既有臂零变化。置于 select_key_action 之后——SELECT/radio 既有绿面
+            // 优先；箭头臂双 return None 同宿（menu 只加焦点迁移不添默认动作）。
+            let menu_action_key = match key.as_str() {
+                "\u{E007}" | "\u{E006}" | "\u{E00D}" | " " => Some("Enter"),
+                "\u{E012}" => Some("ArrowLeft"),
+                "\u{E013}" => Some("ArrowUp"),
+                "\u{E014}" => Some("ArrowRight"),
+                "\u{E015}" => Some("ArrowDown"),
+                _ => None,
+            };
+            if let Some(mk) = menu_action_key {
+                let menu_consumed = webview
+                    .execute_script(&zero_engine::script_menu_key_action(&selector, mk))
+                    .map(|v| v.trim() == "1")
+                    .unwrap_or(false);
+                if menu_consumed {
+                    return None;
+                }
+            }
             // uievents-compat 尾簇 11（2026-10-05）：Actions 键盘链的 **ENTER** 默认动作
             //——formless buttonish（BUTTON / input type=button|submit|reset）= 激活点击
             //（真浏览器语义；旧版落入 InsertText{'\u{E007}'} → text-control snapshot 对
@@ -13573,6 +13601,26 @@ fn apply_testdriver_command(
             //（CE caret 移动/滚动）仍挂账 runner 基建。
             if nav_key_name.is_some() {
                 return None;
+            }
+            // 刀k219（wptfyi-html）：menu typeahead 门——selector keydown 臂（k218
+            // typeahead 通道只接了 selector-free 臂与 send_keys 臂；pressKey Actions
+            // 形入队元素经 dequeue 现解析＝本臂，menu-elements-typeahead 2F「pressing
+            // 't' focus 恒留 itemOne」勘定缺门）。置于 accel 臂之后——Ctrl/Meta+字符
+            // 快捷键优先；消费即跳过 InsertText/keypress（menu 项无文本插入面），
+            // 非 menu 语境 shim 返 '' 落既有 InsertText 零变化。
+            if key.chars().count() == 1
+                && let Some(ch) = key.chars().next()
+                && !ch.is_control()
+                && ch != ' '
+                && !(('\u{E000}'..='\u{F8FF}').contains(&ch))
+            {
+                let menu_ta_consumed = webview
+                    .execute_script(&zero_engine::script_menu_type_ahead(ch))
+                    .map(|v| v.trim() == "1")
+                    .unwrap_or(false);
+                if menu_ta_consumed {
+                    return None;
+                }
             }
             if key.chars().count() == 1 {
                 if let Some(error) = dispatch_action(webview, target, HtmlUserAction::InsertText { text: key.clone() })

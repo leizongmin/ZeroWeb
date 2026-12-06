@@ -24722,8 +24722,20 @@
       try { return n.isConnected !== false; } catch (_eC) { return true; }
     };
     var _popoverShow = function (tgt) {
+      // 刀k219（wptfyi-html）：menulist 隐式 popover 同门（k209 资格形——无 popover
+      // 内容属性仍 showPopover/hidePopover/:popover-open 工作；zz-k219 探针
+      // attrPopover=false 定谳 hasAttribute 门把 interest show 对 menulist 目标
+      // 全数挡死＝focus-enters-menulist useInterest 半区「zero interest-delay →
+      // focusing invoker opens submenu」恒红根因）。
+      // https://open-ui.org/components/menu.explainer
+      var _k219Pv = false;
       try {
-        if (tgt && typeof tgt.hasAttribute === 'function' && tgt.hasAttribute('popover')
+        _k219Pv = (tgt && typeof tgt.hasAttribute === 'function'
+            && (tgt.hasAttribute('popover')
+              || String(tgt.tagName || '').toUpperCase() === 'MENULIST'));
+      } catch (_eSh0) { _k219Pv = false; }
+      try {
+        if (_k219Pv
             && typeof tgt.matches === 'function' && !tgt.matches(':popover-open')
             && typeof tgt.showPopover === 'function') {
           tgt.showPopover();
@@ -24731,8 +24743,14 @@
       } catch (_eSh) {}
     };
     var _popoverHide = function (tgt) {
+      var _k219Ph = false;
       try {
-        if (tgt && typeof tgt.hasAttribute === 'function' && tgt.hasAttribute('popover')
+        _k219Ph = (tgt && typeof tgt.hasAttribute === 'function'
+            && (tgt.hasAttribute('popover')
+              || String(tgt.tagName || '').toUpperCase() === 'MENULIST'));
+      } catch (_eHd0) { _k219Ph = false; }
+      try {
+        if (_k219Ph
             && typeof tgt.matches === 'function' && tgt.matches(':popover-open')
             && typeof tgt.hidePopover === 'function') {
           tgt.hidePopover();

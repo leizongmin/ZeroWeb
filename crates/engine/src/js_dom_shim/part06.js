@@ -7930,8 +7930,19 @@
       }
     }
     // invoker 开单（k210 pressMode 臂复用——showPopover＋登记＋互斥；已开 no-op）。
+    // 刀k219（wptfyi-html）：开态确保兜底——元素无 runner 解析键时（selector-free
+    // 臂页脚本 focus() 直达形）k210 通道 _realTag miss 静默 no-op，直开隐式次兄弟
+    // menulist（k209 隐式 popover 通道；登记表键缺席即 Esc 回焦走 _mkInvokerOf
+    // 前元素兄弟兜底）。
     function _mkOpenViaInvoker(el) {
       try { _zwMenuitemActivate(el.__zwSelector, el.__zwHandle, true); } catch (_eOV) {}
+      var _mkOvT = null;
+      try { _mkOvT = _mkTargetOf(el); } catch (_eOV2) { _mkOvT = null; }
+      if (_mkOvT) {
+        var _mkOvOpen = false;
+        try { _mkOvOpen = !!_mkOvT.matches(':popover-open'); } catch (_eOV3) { _mkOvOpen = false; }
+        if (!_mkOvOpen) { try { _mkOvT.showPopover(); } catch (_eOV4) {} }
+      }
     }
     function _mkFocusFirst(list) {
       var it = _mkItemsOf(list);
@@ -8073,7 +8084,7 @@
   // ＝开 menulist 自作用域项序；无开单而 menubar 祖先 → menubar 全部 menuitem
   //（树序；嵌套 menulist 子树剔除）。非 menuitem 焦点返 ''（runner 落回 InsertText
   // 路径）；消费返 '1'。本地 runner 单测标明本地（goal 关键约束允许）。
-  var _menuTypeAhead = { buffer: '', timer: null };
+  var _menuTypeAhead = { buffer: '', timer: null, scopeEl: null };
   globalThis.__zw_menu_type_ahead = function (ch) {
     var _mtaActive = null;
     try { _mtaActive = document.activeElement; } catch (_eMtA) { _mtaActive = null; }
@@ -8092,6 +8103,14 @@
       try { _mtaCur = _mtaCur.parentNode; } catch (_eMtP) { _mtaCur = null; }
     }
     if (!_mtaScope) return '';
+    // 刀k219（wptfyi-html）：跨菜单缓冲清零——typeahead 缓冲按菜单作用域隔离
+    //（menu-elements-typeahead menubar→menulist 连续测试形：500ms idle 窗内跨
+    // 菜单按键把旧菜单残缓冲拼进新键（'th'+'t'='tht' 恒 miss 恒红定谳）；
+    // Chromium 键入会话按菜单计——同菜单多字符累积，换菜单即新会话）。
+    if (_menuTypeAhead.scopeEl !== _mtaScope) {
+      _menuTypeAhead.buffer = '';
+      _menuTypeAhead.scopeEl = _mtaScope;
+    }
     var _mtaItems = [];
     (function walk(node) {
       var kids = node.children || [];
