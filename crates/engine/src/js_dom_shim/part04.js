@@ -2147,7 +2147,8 @@
         // HTMLElement 继承面方法（全部 HTML 元素可达）——检查序列/装配在
         // _zwAttachInternals117（part03 CE 机器块，复用 _ceUpgraded 章门＋_ceEntryFor）。
         if (prop === 'attachInternals') {
-          return function () { return _zwAttachInternals117(sel, handle); };
+          // 刀k231：options 透传（tentative behaviors API 校验面在 part03 机器）。
+          return function (init) { return _zwAttachInternals117(sel, handle, init); };
         }
         // s180/gethtml（M3 Batch 2，spec dom-element-gethtml/sethtmlunsafe + ShadowRoot
         // 同名成员）：元素与 shadow 容器 proxy 双域共用（本 trap 同时服务；容器 handle

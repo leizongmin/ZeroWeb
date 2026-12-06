@@ -17239,7 +17239,21 @@
       })(_k157Ifaces[_k157i]);
     }
   })();
-  function _zwAttachInternals117(sel, handle) {
+  // 刀k231（tentative behaviors API，PlatformProvidedBehaviors explainer
+  // https://github.com/MicrosoftEdge/MSEdgeExplainers/blob/main/PlatformProvidedBehaviors/explainer.md
+  // ；FIXME tentative API——上游未标准化，仅语料 element-internals-behaviors 钉面）：
+  // 平台行为构造器（判据面仅涉 HTMLSubmitButtonBehavior）——new.target 非本构造器
+  // 即 TypeError（subclass new 拒＝「cannot be subclassed」键面）；类定义（extends）
+  // 本身合法（prototype 链可挂）。附着实例 WeakSet 供跨元素附着门。
+  if (!globalThis.HTMLSubmitButtonBehavior) {
+    globalThis.HTMLSubmitButtonBehavior = function HTMLSubmitButtonBehavior() {
+      if (new.target !== globalThis.HTMLSubmitButtonBehavior) {
+        throw new TypeError('Illegal constructor: HTMLSubmitButtonBehavior cannot be subclassed.');
+      }
+    };
+    try { globalThis._zwBehaviorsAttached231 = new WeakSet(); } catch (_e231ws) {}
+  }
+  function _zwAttachInternals117(sel, handle, init) {
     var proxy117 = _makeProxy(sel, handle);
     // spec step 2：customized built-in（is 值非空）→ NotSupportedError。
     var _isN117 = null;
@@ -17279,6 +17293,54 @@
     if (_ceInternalsAttached.get(proxy117)) {
       _throwDom('NotSupportedError',
         "Failed to execute 'attachInternals' on 'Element': attachInternals has already been called on this element.");
+    }
+    // 刀k231（tentative behaviors API）：options.behaviors 校验序列——行为实例门
+    // （instanceof，string/null/undefined/plain object/number/DOM element 全拒）、
+    // 重复实例门、同类双实例门（ctor 身份）、跨元素附着门（WeakSet 既有附着），
+    // 全 TypeError。缺省/空数组零校验（no-options 既有绿面零扰动）；校验全过后
+    // 附着登记＋冻结数组快照供 EI.behaviors（State preserved 断言靠 obj117 持久）。
+    var _k231Behaviors = Object.freeze([]);
+    if (init && init.behaviors !== undefined && init.behaviors !== null) {
+      var _bl231 = init.behaviors;
+      if (!Array.isArray(_bl231)) {
+        throw new TypeError("Failed to execute 'attachInternals' on 'Element': The provided value for 'behaviors' is not an array.");
+      }
+      var _bc231 = (typeof globalThis.HTMLSubmitButtonBehavior === 'function')
+        ? globalThis.HTMLSubmitButtonBehavior : null;
+      var _attSet231 = (globalThis._zwBehaviorsAttached231
+        && typeof globalThis._zwBehaviorsAttached231.has === 'function')
+        ? globalThis._zwBehaviorsAttached231 : null;
+      var _seenInst231 = [];
+      var _seenCtor231 = [];
+      for (var _bi231 = 0; _bi231 < _bl231.length; _bi231++) {
+        var _bv231 = _bl231[_bi231];
+        if (!_bc231 || !(_bv231 instanceof _bc231)) {
+          throw new TypeError("Failed to execute 'attachInternals' on 'Element': behaviors must contain HTMLSubmitButtonBehavior instances.");
+        }
+        var _bp231 = Object.getPrototypeOf(_bv231);
+        var _bct231 = _bp231 ? _bp231.constructor : null;
+        for (var _si231 = 0; _si231 < _seenInst231.length; _si231++) {
+          if (_seenInst231[_si231] === _bv231) {
+            throw new TypeError("Failed to execute 'attachInternals' on 'Element': the same behavior instance was specified twice.");
+          }
+        }
+        for (var _sc231 = 0; _sc231 < _seenCtor231.length; _sc231++) {
+          if (_seenCtor231[_sc231] === _bct231) {
+            throw new TypeError("Failed to execute 'attachInternals' on 'Element': multiple behaviors of the same type were specified.");
+          }
+        }
+        if (_attSet231 && _attSet231.has(_bv231)) {
+          throw new TypeError("Failed to execute 'attachInternals' on 'Element': the behavior is already attached to another element.");
+        }
+        _seenInst231.push(_bv231);
+        _seenCtor231.push(_bct231);
+      }
+      _k231Behaviors = Object.freeze(_bl231.slice());
+      if (_attSet231) {
+        for (var _ba231 = 0; _ba231 < _k231Behaviors.length; _ba231++) {
+          try { _attSet231.add(_k231Behaviors[_ba231]); } catch (_e231ba) {}
+        }
+      }
     }
     var obj117 = Object.create(globalThis.ElementInternals
       ? globalThis.ElementInternals.prototype : Object.prototype);
@@ -17324,6 +17386,13 @@
         }
         return s117;
       },
+      enumerable: true, configurable: true
+    });
+    // 刀k231：behaviors 冻结数组快照（「read-only frozen array」/「cannot be
+    // modified」断言面；缺省空冻结数组＝「returns empty array when no behaviors
+    // configured」的 not-undefined 面）。
+    Object.defineProperty(obj117, 'behaviors', {
+      get: function () { return _k231Behaviors; },
       enumerable: true, configurable: true
     });
     _ceInternalsAttached.set(proxy117, obj117);
