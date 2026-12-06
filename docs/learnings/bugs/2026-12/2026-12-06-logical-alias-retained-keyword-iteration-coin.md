@@ -1,3 +1,8 @@
+---
+date: 2026-12-06
+modules: style-system,engine
+---
+
 # 逻辑别名 revert-* 保留关键字按胜者 map 迭代序覆写物理槽＝per-render 硬币
 
 ## 问题

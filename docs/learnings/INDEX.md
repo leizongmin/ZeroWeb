@@ -5,10 +5,16 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（349）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（355）
 
+- 2026-12-07 [无 DOM mutation 的运行时态变化后，布局同步须按读形分三面承接；强制刷新须作用域门控](bugs/2026-12/2026-12-07-runtime-state-layout-sync-three-faces.md) — engine,style-system,webview,wpt-runner
+- 2026-12-07 [inline 容器内连续 inline 兄弟子元素无独立盒——gBCR/命中环全零，rect 读陷阱](bugs/2026-12/2026-12-07-inline-container-children-zero-rects.md) — layout-engine,engine,rect
+- 2026-12-06 [try/catch 吞接口链挂 throw＝原型链静默缺，钉测 instanceof 才暴露](bugs/2026-12/2026-12-06-try-catch-swallows-prototype-chain-wiring-order.md) — engine
+- 2026-12-06 [supports 门放行先于写面就绪＝病态值首次真写入毒化（k303 time EOF 臂 33 键 P2F 教训）](bugs/2026-12/2026-12-06-supports-gate-outpaces-write-face-first-write-poison.md) — style-system,engine,css-parser
+- 2026-12-06 [shim 缺全局接口＝引用页在首个引用点整页全灭的勘形指纹](bugs/2026-12/2026-12-06-shim-global-interface-missing-referenceerror-fingerprint.md) — engine, wpt-runner
 - 2026-12-06 [因子矩阵×判别电池定谳放行类毒化——k302b「必要载体∧零收益」仲裁与 solo/battery 同谱校验](bugs/2026-12/2026-12-06-poison-factor-matrix-discriminative-battery.md) — zero-wpt-runner,style-system,testing
 - 2026-12-06 [放行类修复的存储层清白＝假无辜证据（k302b ∞ 形 33 键毒化勘形教训）](bugs/2026-12/2026-12-06-over-acceptance-storage-clean-false-innocence.md) — style-system,engine,css-parser
+- 2026-12-06 [逻辑别名 revert-* 保留关键字按胜者 map 迭代序覆写物理槽＝per-render 硬币](bugs/2026-12/2026-12-06-logical-alias-retained-keyword-iteration-coin.md) — style-system,engine
 - 2026-12-05 [WPT support 判官形走对象枚举时，实现侧可枚举内部槽是全局假红面（k197a 判读实证）](bugs/2026-12/2026-12-05-wpt-support-judge-enumerable-internal-slots.md) — engine
 - 2026-12-05 [wpt-runner 探测环胶水裸读破表致整页 wholesale Fail——页级 Fail 行可能不是页面语义失败](bugs/2026-12/2026-12-05-wpt-runner-probe-glue-timers-hole-crash.md) — wpt-runner
 - 2026-12-05 [WPT 判例名指现象不指机制面——「invalid 序列化为空串」实为消费端 var() 形态，registered 属性自身直读＝initial](bugs/2026-12/2026-12-05-wpt-precedent-name-vs-mechanism-face.md) — style-system,engine
@@ -357,8 +363,9 @@
 - 2026-07-29 [reftest-upstream 大目录触发 test-guard OOM 杀进程（fail-list 捕获空致误判）](bugs/2026-07/2026-07-29-reftest-upstream-large-dir-testguard-oom.md) — tests/wpt-runner（cmd_reftest_upstream）, scripts/test-guard.rs（OOM 包裹器）
 - 2026-07-25 [product-smoke 输出 PNG 路径陷阱（stale 文件致假 bug 误判）](bugs/2026-07/2026-07-25-product-smoke-png-stale-trap.md) — tests/wpt-runner（cmd_product_smoke）, legacy/product smoke 诊断流程
 
-## Patterns — 可复用代码模式与最佳实践（58）
+## Patterns — 可复用代码模式与最佳实践（59）
 
+- 2026-12-06 [shim 判读面可达拓扑：innerHTML 产物走 plain 臂族，trap dispatcher 仅 trap proxy 可达](patterns/2026-12/2026-12-06-shim-judgment-face-plain-arm-topology.md) — engine
 - 2026-12-05 [电池批判读用 python Counter 多重集差取代 comm——collation 陷阱与 P-only 净差定位](patterns/2026-12/2026-12-05-batch-judge-multiset-counter-over-comm.md) — wpt-runner
 - 2026-12-03 [共享 realm 原型成员挂载必须 receiver-keyed，闭包捕获即 misroute](patterns/2026-12/2026-12-03-shared-realm-proto-members-receiver-keyed.md) — zero-engine
 - 2026-11-30 [注册面外 CSS 属性的继承接线三点](patterns/2026-11/2026-11-30-outside-registry-property-inheritance-wiring.md) — zero-style-system

@@ -11,7 +11,7 @@ description: 从 docs/learnings 提炼 ZeroWeb 工程不变式。在本仓编写
 
 - 触发后整个编码任务期间持续生效，不因多轮对话或任务切换遗忘；仅当用户明确说「跳过准则」时暂停，恢复编码后自动重新生效。
 - 动代码前按改动选择主题，CR 时对照触碰到的条目；先核对适用条件，不把局部经验扩展为无条件禁令。
-- **权衡**：这些不变式倾向谨慎而非速度。小改动不必全量过 47 条，自行判断。
+- **权衡**：这些不变式倾向谨慎而非速度。小改动不必全量过 48 条，自行判断。
 - 本 skill 是领域层，叠加在 AGENTS.md 编码准则 / `lei-code-guidelines`（行为层）之上，不复述其行为规则。
 
 | 改动入口 | 必读条目 |
@@ -20,7 +20,7 @@ description: 从 docs/learnings 提炼 ZeroWeb 工程不变式。在本仓编写
 | 字体 / shaping / 缓存 | #3–5、#8；性能改动加 #11 |
 | 绘制 / 合成 / 帧复用 | #6–8、#12–14、#17、#36 |
 | 布局 / 后处理 pass | #18、#29、#34、#36 |
-| IPC / 同步脚本 / 宿主桥 | #12–15、#24–25、#30、#32、#40、#45–47 |
+| IPC / 同步脚本 / 宿主桥 | #12–15、#24–25、#30、#32、#40、#45–48 |
 | 存储 / 并发缓存 | #16、#19、#22、#38 |
 | 性能 / 测试工具 | #9–11、#17–20、#23、#27–28、#31、#33、#35、#37、#39、#42、#44；shim 循环加 #26 |
 
@@ -32,7 +32,7 @@ ZeroWeb 中一切来自网页的输入（HTML/CSS/JS 传值）都是**不可信�
 
 以下场景可临时放宽（合入 main 前必须恢复，放宽结束自动恢复全部）：
 
-- 原型 / spike：#7 像素等价、#11 性能三件套、#23 定向性能门禁、#26 trap 域成本模型、#27 产物目录隔离、#28 执行体证据核验、#29 pass 归因与臂覆盖审计、#33 双侧影响预核对、#34 Path B 信号镜像臂、#35 归因采样协议、#36 代理判据阈值校准与多门成对改、#37 切片伪影与真债判别、#39 判读恰集化可先单跑看方向、#41 通道探查与挂点核对可先单跑看方向、#42 期望形折叠通道探查与期望形分类可先单跑看方向、#43 域普查与分域门可先单域看方向（合入前全谱双域跑）、#44 双腿同 profile 与死态排除可先单跑看方向（收账前双腿对齐复跑定谳），合入前补全验证
+- 原型 / spike：#7 像素等价、#11 性能三件套、#23 定向性能门禁、#26 trap 域成本模型、#27 产物目录隔离、#28 执行体证据核验、#29 pass 归因与臂覆盖审计、#33 双侧影响预核对、#34 Path B 信号镜像臂、#35 归因采样协议、#36 代理判据阈值校准与多门成对改、#37 切片伪影与真债判别、#39 判读恰集化可先单跑看方向、#41 通道探查与挂点核对可先单跑看方向、#42 期望形折叠通道探查与期望形分类可先单跑看方向、#43 域普查与分域门可先单域看方向（合入前全谱双域跑）、#44 双腿同 profile 与死态排除可先单跑看方向（收账前双腿对齐复跑定谳）、#48 崩溃形勘形分拣可先单跑看方向（接线/钉测半区默认生效），合入前补全验证
 - 紧急热修复且用户确认：#11 可先单跑，事后补同条件配对对照
 
 任何场景下不可放宽：#1、#2、#16、#21、#31（信任边界与数据丢失）。
@@ -192,9 +192,7 @@ Fresh 输出、构建耗时、`deps/` 下 rlib 的字符串检索、对另一个
 
 ### 30. shim 异步多事件接口的事件必须 task 承载，禁止用 microtask 链模拟事件间隔
 
-FileReader、XHR 进度族、IDB request 族、MediaElement 族等多事件异步接口，shim 内事件派发一律走 task 粒度（runner 的确定性 setTimeout FIFO stub 是基座），不得用 `Promise.resolve().then` 链逐事件间隔。平台语义里相邻事件是独立 task，promise 续体（含 WPT promise_test 完成回调）在 task 之间全部 drain，EventWatcher 状态机必然推进到位；microtask 链则把「最后一个事件」与 harness 完成回调排进同一条微任务队列竞速，成败取决于测试写法（`wait_for` 位置、中间 await 跳数），失败形态随用例漂移、无法用确定序解释，极难归因。无 host 环境回落 microtask 仅粒度退化、序不变。
-
-依据：[FileReader 事件 task 承载](../../../docs/learnings/platform/2026-10/2026-10-11-wpt-eventwatcher-task-dispatch.md)。
+FileReader、XHR 进度族、IDB request 族、MediaElement 族等多事件异步接口，shim 内事件派发一律走 task 粒度（runner 的确定性 setTimeout FIFO stub 是基座），不得用 `Promise.resolve().then` 链逐事件间隔。平台语义里相邻事件是独立 task，promise 续体（含 WPT promise_test 完成回调）在 task 之间全部 drain，EventWatcher 状态机必然推进到位；microtask 链则把「最后一个事件」与 harness 完成回调排进同一条微任务队列竞速，成败取决于测试写法（`wait_for` 位置、中间 await 跳数），失败形态随用例漂移、无法用确定序解释，极难归因。无 host 环境回落 microtask 仅粒度退化、序不变。依据：[FileReader 事件 task 承载](../../../docs/learnings/platform/2026-10/2026-10-11-wpt-eventwatcher-task-dispatch.md)。
 
 ### 31. 不可再生语料资产：工具失败/清理路径禁止删除既有文件，权威源只认 pinned 快照
 
@@ -240,9 +238,7 @@ paint/layout 常用可测量代理（盒高、inline 高度和）近似不可直
 
 ### 38. match 判别式禁止创建锁 guard，臂内再锁前先 let 绑定释放临时
 
-`match x.lock().expect(..).foo()` 形态禁止：判别式里创建的 `MutexGuard` 临时存活到**整个 match 表达式结束**——即使返回值是 owned、臂内没有引用 guard，它仍在所有臂执行期间持锁，臂内对同一 `Arc<Mutex<>>` 任何再 `lock()` 都是与自己死锁（`std::sync::Mutex` 不可重入）。失效形态：同步阻塞、无 panic、无 poison，挂死早于任何臂内语句故 `tracing` 不可达，构建与 clippy 全绿（`significant_drop_in_scrutinee` 是 nightly lint，不在门禁），单线程路径首次锁即挂、测试也未必踩中——最隐蔽的死锁形态。规则：判别式里只保留纯表达式，凡调用会创建 guard 的函数一律先 let 绑定再 match（guard 在 let 语句结束即释放）；挂死早于臂内任何语句时优先怀疑判别式临时存活，用 `gdb -p <pid> -ex "thread apply all bt"` 看双锁等待定谳。本条是形态禁令、无验证成本，不属于信任边界/防数据丢失，也不是可在原型阶段放宽的验证类——任何阶段默认生效。
-
-依据：[match 判别式临时 MutexGuard 存活整个 match——臂内再锁自死锁](../../../docs/learnings/bugs/2026-11/2026-11-08-match-scrutinee-mutex-guard-deadlock.md)。
+`match x.lock().expect(..).foo()` 形态禁止：判别式里创建的 `MutexGuard` 临时存活到**整个 match 表达式结束**——即使返回值是 owned、臂内没有引用 guard，它仍在所有臂执行期间持锁，臂内对同一 `Arc<Mutex<>>` 任何再 `lock()` 都是与自己死锁（`std::sync::Mutex` 不可重入）。失效形态：同步阻塞、无 panic、无 poison，挂死早于任何臂内语句故 `tracing` 不可达，构建与 clippy 全绿（`significant_drop_in_scrutinee` 是 nightly lint，不在门禁），单线程路径首次锁即挂、测试也未必踩中——最隐蔽的死锁形态。规则：判别式里只保留纯表达式，凡调用会创建 guard 的函数一律先 let 绑定再 match（guard 在 let 语句结束即释放）；挂死早于臂内任何语句时优先怀疑判别式临时存活，用 `gdb -p <pid> -ex "thread apply all bt"` 看双锁等待定谳。本条是形态禁令、无验证成本，不属于信任边界/防数据丢失，也不是可在原型阶段放宽的验证类——任何阶段默认生效。依据：[match 判别式临时 MutexGuard 存活整个 match——臂内再锁自死锁](../../../docs/learnings/bugs/2026-11/2026-11-08-match-scrutinee-mutex-guard-deadlock.md)。
 
 ### 39. 门禁与 A/B 差分判读必须恰集计数与键清单——存在性形门放行空转，键域漂移与采样截断伪装回归
 
@@ -297,3 +293,7 @@ worker 五族等接口的成员挂载运行在共享 realm：所有实例共用�
 ### 47. shim 拼接体只有一层闭包：part01–part06 闭包内互见，part07+ 全局域只准消费 globalThis 公开面
 
 generate_js_dom_shim 把 part01…part18 按 include_str! 序拼成单脚本，但作用域只有一层：part01 首 `(function(){` 到 part06 尾 `})();` 才闭合，part01–06 顶层声明共享这层闭包跨文件互见；part07+（part01c–h、part02a、part07–18）运行在全局域，新块引用闭包内部符号＝运行时 ReferenceError（症状先像拼接顺序或提升失效，先 `grep -n '^})();'` 定闭合行，再对符号定义点/消费点做闭包内/外归位，勿先怀疑拼接序）。需要在 part07 boot 赋值前生效的属性形改装（data→accessor）必须落闭包内且早于 part07，boot 侧用 `Object.getOwnPropertyDescriptor(globalThis, prop)` 探测 accessor 已挂即让位，否则 boot 赋值把 accessor 静默顶回数据属性。本条是形制约束、无验证成本，不属于信任边界/防数据丢失，也不是可在原型阶段放宽的验证类——任何阶段默认生效。依据：[js_dom_shim 闭包边界：part01 起、part06 尾闭，part07+ 全部闭包外](../../../docs/learnings/bugs/2026-12/2026-12-04-js-dom-shim-closure-boundary.md)。
+
+### 48. shim 接口物化与原型链接线必须把「静默缺席」当默认失效面——链挂紧邻依赖定义、不并入防御 try/catch，钉测对每个物化对象断言全链 instanceof
+
+shim 接口面缺口全部无信号：链挂行 `Object.setPrototypeOf(X.prototype, …)` 早于 X 全局空壳定义（同文件分属不同刀注释块时高发）时，`.prototype` 属性访问 throw 被包裹接线的防御性 `try {…} catch (_e) {}` 吞掉——语法门、运行时扫描、其余接口链全绿，唯独该原型链从未设置（排查形：`instanceof` 恒 false 而 `typeof 全局 === 'function'`，先核链挂行执行时序再查物化点 prototype 引用是否同一对象）；接口常量全局（`CSSRule.*` 族）缺物化点时，引用它的上游页在首个引用点 ReferenceError 整页中止，同案前面不引用该全局的断言照常通过，症状伪装成「条目在但断言不认」，页级伪案（harness 只记 1 个页名案 Fail）是早期崩的伴生标记，补齐后案基暴涨不是回归。规则：链挂行紧邻空壳定义之后、不与同链其他接口合并成块；物化接口时同步核对常量全局与 `instanceof` 可达性；常驻钉测对每个物化对象断言 `instanceof <祖先>`（只断言叶子不够——@media 链通、@supports 链断靠两臂钉测才定位）；语法门后加链挂存在性 grep（`node --check` 只验语法）。WPT 勘形第一步永远是读 fail message 原文分拣崩溃形（ReferenceError/TypeError＝面缺口，按机制假设改机制必空转）与值不匹配形。接线/钉测半区是形制约束、无验证成本，任何阶段默认生效；勘形 message 分拣半区属探查纪律，原型阶段可先单跑看方向。依据：[try/catch 吞接口链挂 throw＝原型链静默缺，钉测 instanceof 才暴露](../../../docs/learnings/bugs/2026-12/2026-12-06-try-catch-swallows-prototype-chain-wiring-order.md)、[shim 缺全局接口＝引用页首个引用点整页全灭的勘形指纹](../../../docs/learnings/bugs/2026-12/2026-12-06-shim-global-interface-missing-referenceerror-fingerprint.md) 两篇独立印证。
