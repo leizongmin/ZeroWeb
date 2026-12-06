@@ -454,6 +454,95 @@ fn test_enum_keyword_case_insensitive_not_dropped() {
 }
 
 #[test]
+/// k313: column-count math 形级联放行（css-values-4 §10.5 顶层 math function
+/// 可用于 <integer [1,∞]> 文法位）——is_invalid_enum_value 早投门曾按纯 u32
+/// 文法把 calc 形整条级联误丢（progress-computed column-count 链 gcs=auto、
+/// probe6 D4 calc(2*3) 同死；style-system apply 臂 k312 已绿，误投在早投层）。
+/// 三语义分账：字面非法 -1 维持 parse-drop（R2066——前值 4 幸存）；math 值域
+/// 外 calc(-1) 级联放行但 apply 求值不生效（引擎 apply 失败路径保持既有字段
+/// 值，前值 4 幸存）；math 合法 calc(2 * 3) 落 Number(6)。
+fn test_column_count_math_form_cascade_gate() {
+    // 字面非法 parse-drop：column-count:4 后跟 -1，4 幸存（R2066 原语义）。
+    let (doc, _html, _body, div, _p) = make_test_dom();
+    let stylesheets = vec![Stylesheet {
+        rules: vec![Rule::Style(StyleRule {
+            selectors: vec![make_tag_selector("div")],
+            declarations: vec![
+                Declaration {
+                    property: "column-count".to_string(),
+                    value: "4".to_string(),
+                    important: false,
+                },
+                Declaration {
+                    property: "column-count".to_string(),
+                    value: "-1".to_string(),
+                    important: false,
+                },
+            ],
+            apply_expanded: false,
+        })],
+    }];
+    let styles = StyleSystem::new().compute_styles(&doc, &stylesheets);
+    let s = styles.get(&div).expect("div should have style");
+    assert_eq!(
+        s.column_count,
+        crate::property::types::ColumnCountComputedValue::Number(4),
+        "literal -1 parse-drops, earlier 4 survives"
+    );
+
+    // math 值域外：calc(-1) 级联放行但 apply 求值 v<1 不生效——引擎 apply 失败
+    // 路径保持既有字段值，前值 4 幸存（spec 严格 IACVT 前值不复活属全引擎
+    // apply 失败路径同族偏差，非本刀范围；钉面按引擎实证合同）。
+    let (doc, _html, _body, div, _p) = make_test_dom();
+    let stylesheets = vec![Stylesheet {
+        rules: vec![Rule::Style(StyleRule {
+            selectors: vec![make_tag_selector("div")],
+            declarations: vec![
+                Declaration {
+                    property: "column-count".to_string(),
+                    value: "4".to_string(),
+                    important: false,
+                },
+                Declaration {
+                    property: "column-count".to_string(),
+                    value: "calc(-1)".to_string(),
+                    important: false,
+                },
+            ],
+            apply_expanded: false,
+        })],
+    }];
+    let styles = StyleSystem::new().compute_styles(&doc, &stylesheets);
+    let s = styles.get(&div).expect("div should have style");
+    assert_eq!(
+        s.column_count,
+        crate::property::types::ColumnCountComputedValue::Number(4),
+        "calc(-1) out-of-range no-ops, earlier 4 survives (apply-failure keeps prior)"
+    );
+
+    // math 合法：calc(2 * 3) 级联放行 + apply 求值落 Number(6)。
+    let (doc, _html, _body, div, _p) = make_test_dom();
+    let stylesheets = vec![Stylesheet {
+        rules: vec![Rule::Style(StyleRule {
+            selectors: vec![make_tag_selector("div")],
+            declarations: vec![Declaration {
+                property: "column-count".to_string(),
+                value: "calc(2 * 3)".to_string(),
+                important: false,
+            }],
+            apply_expanded: false,
+        })],
+    }];
+    let styles = StyleSystem::new().compute_styles(&doc, &stylesheets);
+    let s = styles.get(&div).expect("div should have style");
+    assert_eq!(
+        s.column_count,
+        crate::property::types::ColumnCountComputedValue::Number(6),
+        "calc(2 * 3) cascades through and applies"
+    );
+}
+
+#[test]
 fn test_shorthand_overflow_in_style_computation() {
     let (doc, _html, _body, div, _p) = make_test_dom();
     let mut sys = StyleSystem::new();

@@ -23,6 +23,11 @@ static K270_REVERT_FAMILY_FACE: [u8; 29] = *b"ZW-K270-REVERT-FAMILY-FACE-01";
 #[allow(dead_code)]
 static K271_CYCLE_CHANNEL_FACE: [u8; 28] = *b"ZW-K271-CYCLE-CHANNEL-FACE-1";
 
+// k313 刀面指纹（column-count math 形级联早投门放行）：bin 内 grep -a 可验。
+#[used]
+#[allow(dead_code)]
+static K313_CC_MATH_CASCADE_FACE: [u8; 28] = *b"ZW-K313-CC-MATH-CASCADE-FACE";
+
 /// CSS 声明来源。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Origin {
@@ -317,7 +322,16 @@ fn is_invalid_enum_value(property: &str, value: &str) -> bool {
         // 非法值（-1 / 2.1 等）须在级联时按未声明处理——否则后到的非法声明因 order 更高
         // 胜出，apply 阶段 parse_column_count 返 None 不赋值，column_count 回退初值 Auto，
         // 覆盖前到的合法值（multicol-count-negative/non-integer：column-count:4 后跟 -1/2.1）。
-        "column-count" => parse_column_count(v).is_none(),
+        // k313：math 函数形不得按纯 u32 文法判死——顶层 math function 可用于
+        // <integer [1,∞]> 文法位（css-values-4 §10.5），progress-computed
+        // column-count 链 `calc(progress(...) * 4)` 曾被本门整条级联误丢（同树
+        // order 链过、probe6 D4 calc(2*3) 同死实证误投在早投层非 apply 臂）。
+        // math 形提前放行待 apply 裁决：求值失败/值域外不生效（引擎 apply 失败
+        // 路径保持既有字段值——越域 math 形不落值，钉测 calc(-1) 前值幸存实证）；
+        // 字面非法维持 parse-drop（R2066 前值幸存同果）。spec 严格 IACVT 语义
+        // （前值不复活）属全引擎 apply 失败路径同族偏差，非本刀范围。
+        // https://drafts.csswg.org/css-values-4/#calc-type-checking
+        "column-count" => parse_column_count(v).is_none() && zero_css_parser::values::parse_math_function(v).is_none(),
         _ => false,
     }
 }
