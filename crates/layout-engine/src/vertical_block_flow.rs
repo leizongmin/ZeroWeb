@@ -4054,6 +4054,246 @@ fn fix_orth_forward_walk(b: &mut LayoutBox, styles: &HashMap<NodeId, ComputedSty
     true
 }
 
+// ─── R5480：orthogonal 嵌套宽度轴（物理宽）fill junk 修正 ────────────────────────────
+
+/// R5480 kill-switch（`ZW_ORTHO_WFIX` default-on，`=0` 关闭）。
+fn ortho_wfix_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("ZW_ORTHO_WFIX").as_deref() != Ok("0"))
+}
+
+/// 内容宽 extent：max 在流子 right（x+width+margin_right；abs/fixed/float 不占流）。
+fn ortho_wfix_content_extent(c: &LayoutBox) -> Option<f32> {
+    let max_right = c
+        .children
+        .iter()
+        .filter(|g| !g.is_absolute && !g.is_fixed && matches!(g.float, FloatValue::None))
+        .map(|g| g.x + g.width + g.margin_right)
+        .fold(0.0_f32, f32::max);
+    (max_right > 0.0).then_some(max_right)
+}
+
+/// 重写 htb 盒物理宽 = extent + frame（CSS width 族 min/max 钳——htb 行内轴=水平）；
+/// |Δ|≤0.5 视同无变化。R1978 同步 inline_layout_width = IFC 宽 = content 宽。
+fn ortho_wfix_rewrite_width(
+    c: &mut LayoutBox,
+    id: NodeId,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    extent: f32,
+) -> bool {
+    let frame = c.border_left + c.border_right + c.padding_left + c.padding_right;
+    let mut new_w = extent + frame;
+    if let Some(s) = styles.get(&id) {
+        if let LengthValue::Px(v) = &s.min_width {
+            if v.is_finite() {
+                new_w = new_w.max(*v as f32);
+            }
+        }
+        if let LengthValue::Px(v) = &s.max_width {
+            if v.is_finite() {
+                new_w = new_w.min(*v as f32);
+            }
+        }
+    }
+    if (new_w - c.width).abs() <= 0.5 {
+        return false;
+    }
+    c.width = new_w;
+    c.content_width = (new_w - frame).max(0.0);
+    c.inline_layout_width = c.content_width;
+    true
+}
+
+/// R5480：正交嵌套宽度轴链 junk 修正（css-writing-modes-3 §7.3 orthogonal-auto
+/// 宽度向姊妹刀）。
+///
+/// 病理（orthogonal-writing-mode-with-scrollable-descendant，chrome oracle + layout
+/// dump 定谳 2026-12-06）：outer vlr → orthogonal htb → parent htb(width auto,
+/// overflow:auto) → content 10×80。交换帧 taffy fill 环：orthogonal w=79 == outer
+/// w=79（互拉循环）、parent w=784（htb body content width 传导）——chrome 全链
+/// shrink-to-fit 收口。reftest 对比是 ZW(test) vs ZW(ref)（ref float 同 overlay
+/// 滚动条模型），链修平即双页同几何，无须 classic scrollbar 占位。
+///
+/// 修法（extract 后修正，自底向上，R5475 同构宽度版）：
+/// - W1 chain 起点：orthogonal htb 容器（父 vertical）下 htb 块级子＋width Auto＋
+///   junk 签名（子宽 > 父宽——fill 语义下块级子不可能合法超父）→ 子宽重写内容
+///   extent（max 在流子 right + frame，CSS width 族 min/max 钳）；
+/// - W2 fill 环：vertical 容器下 orthogonal htb 块级子＋width Auto＋fill 环签名
+///   （子宽 ≈ 自身宽）→ 子宽重写内容 extent；
+/// - resync：fixed 链上 vertical 容器（width Auto）块轴 Σ 收口（Σ 在流子
+///   w+ml+mr + frame）；htb 宽 fill 语义不动、html 根不入。
+///
+/// 行内内容（无块级子可测）跳过（extent 不可测不回退父宽，防 frame 双计——
+/// R5462/R5463 旧钉锁 336=196+70+70 教训）。kill-switch `ZW_ORTHO_WFIX=0`。
+/// 调用点 engine.rs 12.7d（R5475 同位后，只修 w/cw 链不动 h/y）。
+pub fn fix_orthogonal_cross_width_stretch(root: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
+    if !ortho_wfix_enabled() {
+        return;
+    }
+    fix_orth_w_walk(root, styles, true, WritingModeValue::HorizontalTb);
+}
+
+/// 返回本层或下层是否发生修正。
+fn fix_orth_w_walk(
+    b: &mut LayoutBox,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    is_root: bool,
+    parent_wm: WritingModeValue,
+) -> bool {
+    let own_wm = b.writing_mode.clone();
+    let mut fixed_below = false;
+    for child in &mut b.children {
+        fixed_below |= fix_orth_w_walk(child, styles, false, own_wm.clone());
+    }
+
+    let mut fixed_children = false;
+    if parent_wm.is_vertical_block_flow() && !own_wm.is_vertical_block_flow() {
+        // W1：orthogonal htb 容器下 htb 块级子宽 junk（子宽 > 父宽签名）。
+        // fill 目标按父宽 provenance：父 definite → fill 父 content 宽；父 auto
+        //（fit-content 链）→ 子内容 extent（=父 fit-content 终值）。
+        let own_w = b.width;
+        let own_definite = b
+            .node_id
+            .and_then(|id| styles.get(&id))
+            .is_some_and(|s| matches!(s.width, LengthValue::Px(_)));
+        let own_content_w = b.content_width;
+        for c in &mut b.children {
+            if c.is_absolute || c.is_fixed || !matches!(c.float, FloatValue::None) {
+                continue;
+            }
+            if c.writing_mode.is_vertical_block_flow() {
+                continue;
+            }
+            let Some(cid) = c.node_id else {
+                continue;
+            };
+            let Some(cs) = styles.get(&cid) else {
+                continue;
+            };
+            if !matches!(cs.display, DisplayValue::Block | DisplayValue::ListItem)
+                || !matches!(cs.width, LengthValue::Auto)
+            {
+                continue;
+            }
+            // junk 签名：fill 语义下块级子不可能合法超父。
+            if c.width <= own_w + 0.5 {
+                continue;
+            }
+            // fill 目标＝子 content 宽。definite 父：可用空间＝父 content 宽，
+            // 子 border-box=可用→content=可用−子 frame（rewrite 再加回，防双计）；
+            // auto 父：fit-content＝子内容 extent，行内-only（无块级子可测）跳过
+            //（R5462/R5463 旧钉锁：extent 回退父宽会把 R5463 已勘误的 frame 双计
+            // 值 336=196+70+70 带回）。
+            let extent = if own_definite {
+                let c_frame = c.border_left + c.border_right + c.padding_left + c.padding_right;
+                Some((own_content_w - c_frame).max(0.0))
+            } else {
+                ortho_wfix_content_extent(c)
+            };
+            let Some(extent) = extent else {
+                continue;
+            };
+            fixed_children |= ortho_wfix_rewrite_width(c, cid, styles, extent);
+        }
+    }
+    if own_wm.is_vertical_block_flow() {
+        // W2：vertical 容器下 orthogonal htb 块级子 fill 环（子宽 ≈ 自身宽）。
+        // fill 目标 provenance 同 W1（自身 definite → fill content 宽＝no-op 回退，
+        // auto → 子内容 extent）。
+        let own_w = b.width;
+        let own_definite = b
+            .node_id
+            .and_then(|id| styles.get(&id))
+            .is_some_and(|s| matches!(s.width, LengthValue::Px(_)));
+        let own_content_w = b.content_width;
+        for c in &mut b.children {
+            if c.is_absolute || c.is_fixed || !matches!(c.float, FloatValue::None) {
+                continue;
+            }
+            if c.writing_mode.is_vertical_block_flow() {
+                continue;
+            }
+            let Some(cid) = c.node_id else {
+                continue;
+            };
+            let Some(cs) = styles.get(&cid) else {
+                continue;
+            };
+            if !matches!(cs.display, DisplayValue::Block | DisplayValue::ListItem)
+                || !matches!(cs.width, LengthValue::Auto)
+            {
+                continue;
+            }
+            if (c.width - own_w).abs() > 0.5 {
+                continue;
+            }
+            // fill 目标＝子 content 宽（definite→可用−子 frame 防 rewrite 双计；
+            // auto→子内容 extent，行内-only 跳过——同 W1 注记）。
+            let extent = if own_definite {
+                let c_frame = c.border_left + c.border_right + c.padding_left + c.padding_right;
+                Some((own_content_w - c_frame).max(0.0))
+            } else {
+                ortho_wfix_content_extent(c)
+            };
+            let Some(extent) = extent else {
+                continue;
+            };
+            fixed_children |= ortho_wfix_rewrite_width(c, cid, styles, extent);
+        }
+    }
+
+    if !fixed_below && !fixed_children {
+        return false;
+    }
+    if is_root {
+        return true;
+    }
+    // resync：vertical 容器块轴 Σ 收口（width Auto 才动；htb 宽 fill 语义不动）。
+    if !own_wm.is_vertical_block_flow() {
+        return true;
+    }
+    let Some(bid) = b.node_id else {
+        return true;
+    };
+    let Some(bs) = styles.get(&bid) else {
+        return true;
+    };
+    if !matches!(bs.display, DisplayValue::Block | DisplayValue::ListItem) && !b.is_block_level {
+        return true;
+    }
+    if !matches!(bs.width, LengthValue::Auto) || b.is_absolute || b.is_fixed || !matches!(b.float, FloatValue::None) {
+        return true;
+    }
+    let sum: f32 = b
+        .children
+        .iter()
+        .filter(|c| !c.is_absolute && !c.is_fixed && matches!(c.float, FloatValue::None))
+        .map(|c| c.width + c.margin_left + c.margin_right)
+        .sum();
+    if sum <= 0.0 {
+        return true;
+    }
+    let frame = b.border_left + b.border_right + b.padding_left + b.padding_right;
+    let mut new_w = sum + frame;
+    if let Some(s) = styles.get(&bid) {
+        if let LengthValue::Px(v) = &s.min_width {
+            if v.is_finite() {
+                new_w = new_w.max(*v as f32);
+            }
+        }
+        if let LengthValue::Px(v) = &s.max_width {
+            if v.is_finite() {
+                new_w = new_w.min(*v as f32);
+            }
+        }
+    }
+    if (new_w - b.width).abs() > 0.5 {
+        b.width = new_w;
+        b.content_width = (new_w - frame).max(0.0);
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

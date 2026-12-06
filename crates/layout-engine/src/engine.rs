@@ -2075,6 +2075,10 @@ impl LayoutEngine {
         // 域）。同位约束：restack 后只修 h/ch 链。
         crate::vertical_block_flow::fix_orthogonal_forward_stretch(&mut root_box, styles);
 
+        // 12.7d R5480 orthogonal 嵌套宽度轴 fill junk 修正（宽度向姊妹刀）。
+        // 同位约束：只修 w/cw 链不动 h/y。
+        crate::vertical_block_flow::fix_orthogonal_cross_width_stretch(&mut root_box, styles);
+
         // 12.8 R1972 vertical child inline-fill（experimental，env ZW_VERTICAL_CHILD_FILL=1 开启，
         // default-off）：vertical 容器（definite inline-size）的 inf 子物理 height→填满容器
         // inline-size。区别 R1965/R1968/R1970（改容器 height 耦合 horizontal 父兄弟）：本 pass
