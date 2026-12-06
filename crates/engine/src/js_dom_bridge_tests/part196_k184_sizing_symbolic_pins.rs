@@ -399,3 +399,39 @@ fn test_k184_interpolation_page_shapes() {
     );
     let _ = (&doc, &nid, &styles);
 }
+
+// ── 刀k305：裸 stretch 关键字计算值字面回显（css-sizing-3 §5.2）──
+// min/max 四属性非 cssom-1 resolved 特例集，gCS 回计算值关键字形（Chrome 同形，
+// interpolate-size-*-interpolation 页 no-interpolation 块 expected 侧锚）；
+// width/height used 值域塌形保持（resolve_length Stretch→available/0 尺寸域）。
+#[test]
+fn test_k305_min_max_stretch_keyword_echo() {
+    let html = "<html><head><style>:root{interpolate-size:allow-keywords}\
+#mw{min-width:stretch}#mh{min-height:stretch}#xw{max-width:stretch}#xh{max-height:stretch}\
+#w{width:stretch}#h{height:stretch}</style></head>\
+<body><div id=mw></div><div id=mh></div><div id=xw></div><div id=xh></div>\
+<div id=w></div><div id=h></div></body></html>";
+    let (doc, styles) = compute_document_styles(html);
+    let echo = |sel: &str, prop: &str| -> String {
+        let nid = find_by_selector(&doc, sel).expect("目标元素在树");
+        serialize_computed_property(styles.get(&nid).unwrap(), prop)
+    };
+    // min/max 四属性：关键字形回显。
+    assert_eq!(echo("#mw", "min-width"), "stretch", "min-width stretch 字面");
+    assert_eq!(echo("#mh", "min-height"), "stretch", "min-height stretch 字面");
+    assert_eq!(echo("#xw", "max-width"), "stretch", "max-width stretch 字面");
+    assert_eq!(echo("#xh", "max-height"), "stretch", "max-height stretch 字面");
+    // width/height：used 值域塌形保持（used 值解析域，非字面）。
+    let w = echo("#w", "width");
+    let h = echo("#h", "height");
+    assert!(w.ends_with("px"), "width stretch used 形保持（got {w}）");
+    assert!(h.ends_with("px") || h == "0px", "height stretch used 形保持（got {h}）");
+    // 符号串化域端点解析消费端零漂移：k184 族 B 形保持。
+    let nid = find_by_selector(&doc, "#mw").expect("目标元素在树");
+    let style = styles.get(&nid).unwrap().clone();
+    assert_eq!(
+        serialize_sizing_symbolic_pair("min-width", "0px", "stretch", 0.3, false, &style, None).as_deref(),
+        Some("calc-size(stretch, 0px + size * 0.3)"),
+        "族 B 消费端形零漂移"
+    );
+}

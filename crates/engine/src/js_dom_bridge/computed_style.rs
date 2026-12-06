@@ -3553,6 +3553,16 @@ fn sizing_computed_with_slot(slot: Option<&str>, typed: &LengthValue, max_norm: 
     if let Some(raw) = slot {
         return raw.to_string();
     }
+    // 刀k305：裸 stretch 关键字计算值字面回显（css-sizing-3 §5.2——min/max 四
+    // 属性非 cssom-1 §resolved value 特例集，gCS 回计算值关键字形，Chrome 同
+    // 形；上游对齐锚 interpolate-size-*-interpolation 页 no-interpolation 块
+    // expected 侧读形）。塌数值形为 width/height used 值域专属（resolve_length
+    // Stretch→available 尺寸，cssom-1 特例），本四属性不入该域。注册端
+    // transition 端点捕获同源受益（Stretch 槽塌 "0px" 曾把数值↔stretch 对伪造
+    // 成纯数值对拒登记——k184 修订注同病理）。
+    if matches!(typed, zero_css_parser::values::LengthValue::Stretch) {
+        return "stretch".to_string();
+    }
     let s = if max_norm {
         sizing_length_to_css(&max_size_computed_norm(typed), font_size_px)
     } else {
@@ -3581,6 +3591,11 @@ static INTERPOLATE_SIZE_G1A_BRIDGE_MARKER: &str = "INTERPOLATE-SIZE storage";
 /// 随父版消失；零引用，`#[used]` 保证 rodata 携带，勿 deref）。
 #[used]
 static MATHFN_LENPERC_BRIDGE_MARKER: &str = "MATHFN-LENPERC computed min-max form";
+
+/// 刀k305 电池臂指纹（b0 剥 face 时随父版消失；零引用，`#[used]` 保证
+/// rodata 携带，勿 deref）。
+#[used]
+static K305_STRETCH_ECHO_MARKER: &str = "ZW-K305-MINSIZE-STRETCH-ECHO!";
 
 /// 刀 CSINTERP-KA2：max-* 计算值 Auto 归一（css-sizing-3 §5.2）——max-* 无
 /// auto 计算值，槽内 Auto（级联 none 声明写入径）按 none 槽表示归一
