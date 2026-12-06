@@ -11460,6 +11460,18 @@
                 if (child._zwSelPendingParent) {
                   try { delete child._zwSelPendingParent; } catch (_ePvS) {}
                 }
+                // 刀k222（wptfyi-dom D 面）：sel 容器 pending 解析子（innerHTML 产物，
+                // 无 handle 无 sel）摘除臂补 CE 断连派发——本臂此前只清挂槽/断链，
+                // 已连 custom 子的 disconnectedCallback 与 formAssociatedCallback(null)
+                // 零派发（form-associated-callback Disassociation pd3 remove 后
+                // formHistory 缺 null 实证；pd2 经 plain→plain 父走 _zwMElRemoveChild
+                // part03 同款面正常）。同构先例：part04 handle 树 R2994 臂
+                // `_ceApplyConn(child, false)` + part03 刀㉟ plain 树臂。_ceApplyConn
+                // was 记账门只对已连元素派发，同态幂等双调安全。
+                // https://dom.spec.whatwg.org/#concept-node-remove
+                try {
+                  if (child.nodeType === 1 && typeof _ceApplyConn === 'function') _ceApplyConn(child, false);
+                } catch (_eK222pv) {}
                 _mo_notify(sel, handle, { type: 'childList', addedNodes: [], removedNodes: [child], previousSibling: _pvPv, nextSibling: _pvNx });
                 try {
                   if (globalThis._zwLiveNLSync && sel && globalThis._zwLiveNLSync[sel]) {

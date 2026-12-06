@@ -16413,6 +16413,16 @@
     for (var si = 0; si < _ceFaceLiveEls117.length; si++) {
       var se = _ceFaceLiveEls117[si];
       if (!se) continue;
+      // 刀k222（wptfyi-dom D 面）：登记表跨测试累积（升级尾登记、从不移除），
+      // 已断连元素在其他根的后续 sweep 中被重解析——旧代死对象与断连窗元素经
+      // 陈旧 overlay 链被判 in-doc → byId 命中未摘 form → 错位 FACE 派发
+      // （form-associated-callback Updating "form" got 7 项第 6/7 项实证）。
+      // 旗标由 disconnect walk 删键时置位、connect 记账时清除（见
+      // _ceApplyConn 两分支）；自身终局 FACE(null) 已由其断连 walk 的
+      // per-element 派发（cut=self）负责，后续 sweep 不再代派。重连清除
+      // 旗标后自然恢复参扫。
+      // https://html.spec.whatwg.org/multipage/custom-elements.html#form-associated-custom-element
+      try { if (se.__zwCeFaceDis117 === true) continue; } catch (_eK222skip) {}
       try { _zwCeFormAssocNotify117(se, cutEl); } catch (_eSw117d) {}
     }
   }
@@ -16421,13 +16431,14 @@
   // 升级时点实证：升级 walk 先于宿主 attach，documentElement 走查同样 miss），
   // 兜底先走元素自身根子树（产品内部链可达），miss 再文档根；文档序首个 id 命中）。
   function _zwCeFormById117(idAttr, el) {
-    var t = null;
-    try { t = globalThis.document.getElementById(String(idAttr)); } catch (_eId117d) { t = null; }
-    if (t && typeof t === 'object') {
-      var tg = '';
-      try { tg = String(t.tagName || '').toUpperCase(); } catch (_eTg117d) { tg = ''; }
-      if (tg === 'FORM') return t;
-    }
+    // 刀k222（wptfyi-dom D 面）：文档序首个 FORM 语义。spec form owner 要求
+    // 「树序中首个 id 匹配的 form element」，而 engine getElementById 的 id
+    // 索引对重复 id 是 last-set-wins（zz-k222-c1 C2 实证：form1/form3 同设
+    // id=target 后解析到后者，Updating "id" step2 假红），不能承载此语义。
+    // 故 JS 树走查（自身根子树 → documentElement，每根内文档序首个 FORM 命中）
+    // 为主，engine gEBI 降为兜底（JS 走查不可达域）。pending 窗行为不变：
+    // probe117d 实证该窗 engine 视图 miss、本就走查臂命中。
+    // https://html.spec.whatwg.org/multipage/forms.html#form-owner
     var roots117 = [];
     if (el && typeof el === 'object') {
       var top117 = el, gTop = 0;
@@ -16455,6 +16466,14 @@
         return true;
       });
       if (hit) return hit;
+    }
+    // engine gEBI 兜底（仅 JS 走查整体 miss 时可达）。
+    var t = null;
+    try { t = globalThis.document.getElementById(String(idAttr)); } catch (_eId117dF) { t = null; }
+    if (t && typeof t === 'object') {
+      var tg = '';
+      try { tg = String(t.tagName || '').toUpperCase(); } catch (_eTg117d) { tg = ''; }
+      if (tg === 'FORM') return t;
     }
     return null;
   }
@@ -16732,6 +16751,24 @@
     // NotFoundError（旧 TypeError）；④anchor 走查支持 shadow-including
     // ancestor（parentNode 到 shadow root 接 .host 续走）。
     // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-elementinternals-setvalidity
+    // 刀k222：anchor 走查跨视图身份桥——shadow-including 走查经 SR hop 的 host
+    // 返回 handle/sel 域规范视图（__zwSelector），与 iAH/M-world 调用视图
+    // （__zwViewSel，k197 结构路径印记）对象同一性分裂＝合法后代误抛
+    // NotFoundError（zz-k222-a2 定谳：shadow1.host !== control 而双 sel 印记
+    // `body > my-control2:nth-child(1)` 恒等）。接受判定改双臂：对象同一 ∨
+    // k197 结构路径恒等。消费 k197 既有印记（part04:14598 盖章＋
+    // _zwK197ViewSelMap），不新增全域身份面。
+    // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-elementinternals-setvalidity
+    function _zwCeAnchorSameEl(a, b) {
+      try {
+        if (!a || !b) return false;
+        var ka = null, kb = null;
+        try { ka = a.__zwSelector || a.__zwViewSel || null; } catch (_eAsA) { ka = null; }
+        try { kb = b.__zwSelector || b.__zwViewSel || null; } catch (_eAsB) { kb = null; }
+        if (ka == null || kb == null) return false;
+        return String(ka) === String(kb);
+      } catch (_eAsO) { return false; }
+    }
     Object.defineProperty(obj117, 'setValidity', {
       value: function (flags, message, anchor) {
         var host = _faceOrThrow('setValidity');
@@ -16768,6 +16805,9 @@
           var found = false, cur = anchor, hops = 0;
           while (cur && hops++ < 64) {
             if (cur === host) { found = true; break; }
+            // 刀k222：跨视图身份桥接受臂（k197 结构路径恒等——SR host hop 落
+            // 引擎规范视图与 M-world 调用视图对象分裂时的同一性判定）。
+            if (_zwCeAnchorSameEl(cur, host)) { found = true; break; }
             try { cur = cur.parentNode; } catch (_eAnc117d) { break; }
             try {
               if (cur && cur.nodeType === 11) cur = cur.host;
@@ -19945,6 +19985,8 @@
         if (connected && !was) {
           if (!_ceAO) {
             for (var _k36w = 0; _k36w < _k36Keys.length; _k36w++) _ceConn[_k36Keys[_k36w]] = true;
+            // 刀k222：清除断连旗标（重连恢复 sweep 参扫，见 _zwCeSweepFormOwners117 注）。
+            try { node.__zwCeFaceDis117 = false; } catch (_eK222cf) {}
             // k117i：连接面升级（spec insert 步骤 upgrade——createElement 先于 define
             // 的 detached 元素在创建/define walk 两站都未升级（detached 不入候选树，
             // w3c/webcomponents#608），连接是最后升级站；P13 `_ceUpgraded` WeakMap 门
@@ -20057,6 +20099,8 @@
           if (!_ceAO) { try { _zwCeFormAssocNotify117(node); } catch (_e117cn) {} }
         } else if (!connected && was) {
           for (var _k36d = 0; _k36d < _k36Keys.length; _k36d++) delete _ceConn[_k36Keys[_k36d]];
+          // 刀k222：断连旗标——sweep 跳过依据（见 _zwCeSweepFormOwners117 注）。
+          try { node.__zwCeFaceDis117 = true; } catch (_eK222df) {}
           // 断开时同样记录当下树文档（此刻祖先链还没拆——root walk 可判得 doc），
           // 供再连接到**另一**文档树时的 adoptedCallback 比对（spec adopt：old
           // document = 移动前 node document）。walk 不可达时继承栈下传 doc
