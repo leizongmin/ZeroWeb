@@ -92,3 +92,29 @@ prepend，各断言 child.parentNode=目的地＋fragment.parentNode=null＋frag
    （part04 trap R334 已发；append/prepend 漏斗不发）——无语料钉面，挂账。
 3. k227 残面①（UA 指针 click target=label 本体不经 R4004 激活转发）与
    FIXME(composed retarget)、Arm 1 空 shadow FIXME 不变。
+
+## 核验席独立复核（k228 落库后，verifier 席）
+
+字节绑定：commit `ce49df746` 的 part05.js blob `5d607204` ＝ 工作树现文件恒等；
+核验席自 HEAD 显式重建 release bin（54.68s），md5 `342c18a1`（与写者电池 bin
+`42a066b4` 不同＝同源重建漂移常态，字节绑定以 blob 恒等＋特征串为准）；bin 内
+特征串 python 字节计数 `_k228fk` 4／`__k227fwd` 0（k227 trail 剥离净）／`_k227sr` 15／
+`_fzLbl` 13——k228 刀体在、k227 面完好。现树 concat 34 parts 212,391 行
+node --check OK（核验席自拼非写者产物复用）。
+
+行为复核（核验席自建探针 `zz-k228v-verify`，判读后删除）：四测 **4P/0F EXIT=0**——
+A flatten 子反链重指（disabled 页同形 parentNode===sr）、B append fragment 不入树
+（detached 宿主 isConnected=false spec 形＋connected 宿主变体 shadow 边界穿越
+isConnected=true＋kid.parentNode===sr）、C insertBefore 展开序 [I,U,B]、k227 恢复
+（eventFired/focusin@form/R4600 走查 srae=DIV/document.activeElement=host/
+focusout 级联）。首轮 1F 为核验探针自身断言错（detached 宿主影子树按 spec
+shadow-including root 语义 isConnected 应 false，Chromium 同形），修正后全绿——
+非产品缺陷。k227 钉面：disabled **1P/0F**、label **2P/0F**；fragment 族钉面
+Node-appendChild 11P／Node-insertBefore 40P／Node-childNodes 6P／
+Node-replaceChild 29P／ParentNode-append 25P／ParentNode-prepend 22P／
+MutationObserver-childList 38P，全 0F 且 P 计数与写者宣称逐一恒等。
+
+电池键级三向 comm 复核（写者双轮产物独立对账）：k228-s1 vs k227-v6-s1 锚 0 行、
+k228-s2 vs 锚 0 行、s1↔s2 0 行，267=267=267 键——**GONE(knife)=0／NEWIN(knife)=0
+严格双轮**独立复证。探针页清理后工作树净（仅 gitignored evidence/）。核验席对
+part05 刀面零字节改动。
