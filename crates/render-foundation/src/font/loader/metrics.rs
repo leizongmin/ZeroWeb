@@ -157,6 +157,9 @@ impl FontLoader {
                 let ic_width = self
                     .font_metric_aspect(id, crate::font::FontSizeAdjustMetric::IcWidth)
                     .unwrap_or(1.0);
+                let ic_height = self
+                    .font_metric_aspect(id, crate::font::FontSizeAdjustMetric::IcHeight)
+                    .unwrap_or(1.0);
                 let size_adjust = self.font_size_scale(id);
                 let is_web_font = self.family_aliases.contains(&family);
                 Some((
@@ -171,6 +174,7 @@ impl FontLoader {
                         cap_height,
                         ch_width,
                         ic_width,
+                        ic_height,
                         size_adjust,
                     },
                 ))

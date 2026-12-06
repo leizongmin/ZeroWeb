@@ -38,6 +38,9 @@ pub struct FontRelativeMetrics {
     pub ch_width: f64,
     /// U+6C34 advance / em，用于 `ic`。
     pub ic_width: f64,
+    /// U+6C34 的 ic 高度 / em（刀k325：font-size-adjust ic-height 槽 from-font
+    /// 解析消费，css-fonts-5 #font-size-adjust-prop）。
+    pub ic_height: f64,
     /// `@font-face size-adjust` 缩放因子。
     pub size_adjust: f64,
 }
@@ -1479,6 +1482,33 @@ pub fn resolve_computed_style_with_container(
         sibling,
     );
 
+    // 刀k325：font-size-adjust `from-font` 计算值解析（css-fonts-5
+    // #font-size-adjust-prop——from-font 即 first available font 的对应 metric
+    // 比，computed 值落数值形；parsing/font-size-adjust-computed 钉形
+    // `from-font`→`0.5`、`cap-height from-font`→`cap-height 0.5`）。度量缺位
+    // fail-closed 保 FromFont 原文（未解析串化 'from-font'）。
+    if let crate::property::types::FontSizeAdjustValue::Adjust {
+        metric,
+        basis: crate::property::types::FontSizeAdjustBasis::FromFont,
+    } = resolved.font_size_adjust
+    {
+        if let Some(metrics) = font_context.current {
+            let ratio = match metric.unwrap_or(crate::property::types::FontSizeAdjustMetric::ExHeight) {
+                crate::property::types::FontSizeAdjustMetric::ExHeight => Some(metrics.ex_height),
+                crate::property::types::FontSizeAdjustMetric::CapHeight => Some(metrics.cap_height),
+                crate::property::types::FontSizeAdjustMetric::ChWidth => Some(metrics.ch_width),
+                crate::property::types::FontSizeAdjustMetric::IcWidth => Some(metrics.ic_width),
+                crate::property::types::FontSizeAdjustMetric::IcHeight => Some(metrics.ic_height),
+            };
+            if let Some(value) = ratio.filter(|value| value.is_finite() && *value > 0.0) {
+                resolved.font_size_adjust = crate::property::types::FontSizeAdjustValue::Adjust {
+                    metric,
+                    basis: crate::property::types::FontSizeAdjustBasis::Number(value),
+                };
+            }
+        }
+    }
+
     resolved
 }
 
@@ -2334,6 +2364,7 @@ mod tests {
                     cap_height: 0.65,
                     ch_width: 0.7,
                     ic_width: 0.9,
+                    ic_height: 1.0,
                     size_adjust: 1.0,
                 }),
                 ..Default::default()
@@ -2350,6 +2381,7 @@ mod tests {
             cap_height: 0.7,
             ch_width: 1.0,
             ic_width: 1.0,
+            ic_height: 1.0,
             size_adjust: 0.5,
         });
         let mut adjusted = ComputedStyle::default();
@@ -2385,6 +2417,7 @@ mod tests {
             cap_height: 0.7,
             ch_width: 1.0,
             ic_width: 1.0,
+            ic_height: 1.0,
             size_adjust: 0.5,
         });
         let mut style = ComputedStyle::default();
@@ -2407,6 +2440,80 @@ mod tests {
         assert_eq!(resolved.width, LengthValue::Px(50.0));
         assert_eq!(resolved.height, LengthValue::Px(40.0));
         assert_eq!(resolved.margin_left, LengthValue::Px(100.0));
+    }
+
+    #[test]
+    fn test_k325_font_size_adjust_from_font_resolves_via_first_available_font() {
+        // 刀k325：`from-font` 计算值＝first available font 对应 metric 比
+        //（css-fonts-5 #font-size-adjust-prop；parsing/font-size-adjust-computed
+        // 钉形 `from-font`→`0.5`、`cap-height from-font`→`cap-height 0.5`）。
+        let metrics = Some(FontRelativeMetrics {
+            ex_height: 0.5,
+            cap_height: 0.65,
+            ch_width: 1.0,
+            ic_width: 1.0,
+            ic_height: 1.0,
+            size_adjust: 1.0,
+        });
+        let make_style = |metric: Option<crate::property::types::FontSizeAdjustMetric>| ComputedStyle {
+            font_size_adjust: crate::property::types::FontSizeAdjustValue::Adjust {
+                metric,
+                basis: crate::property::types::FontSizeAdjustBasis::FromFont,
+            },
+            ..ComputedStyle::default()
+        };
+        let resolve_with = |style: &ComputedStyle, metrics: Option<FontRelativeMetrics>| {
+            resolve_computed_style_with_font_metrics(
+                style,
+                &HashMap::new(),
+                None,
+                None,
+                None,
+                FontRelativeContext {
+                    current: metrics,
+                    ..Default::default()
+                },
+            )
+        };
+        // 单值形默认 metric ex-height；解析后串化经 k324 条件裸落 `0.5`。
+        assert_eq!(
+            resolve_with(&make_style(None), metrics).font_size_adjust,
+            crate::property::types::FontSizeAdjustValue::Adjust {
+                metric: None,
+                basis: crate::property::types::FontSizeAdjustBasis::Number(0.5),
+            }
+        );
+        // 显式 metric 槽保持声明形，basis 落对应 metric 比。
+        assert_eq!(
+            resolve_with(
+                &make_style(Some(crate::property::types::FontSizeAdjustMetric::CapHeight)),
+                metrics
+            )
+            .font_size_adjust,
+            crate::property::types::FontSizeAdjustValue::Adjust {
+                metric: Some(crate::property::types::FontSizeAdjustMetric::CapHeight),
+                basis: crate::property::types::FontSizeAdjustBasis::Number(0.65),
+            }
+        );
+        assert_eq!(
+            resolve_with(
+                &make_style(Some(crate::property::types::FontSizeAdjustMetric::ChWidth)),
+                metrics
+            )
+            .font_size_adjust,
+            crate::property::types::FontSizeAdjustValue::Adjust {
+                metric: Some(crate::property::types::FontSizeAdjustMetric::ChWidth),
+                basis: crate::property::types::FontSizeAdjustBasis::Number(1.0),
+            }
+        );
+        // 度量缺位 fail-closed：保 FromFont 原文（未解析串化 'from-font'）。
+        assert_eq!(
+            resolve_with(&make_style(None), None).font_size_adjust,
+            crate::property::types::FontSizeAdjustValue::Adjust {
+                metric: None,
+                basis: crate::property::types::FontSizeAdjustBasis::FromFont,
+            }
+        );
     }
 
     #[test]

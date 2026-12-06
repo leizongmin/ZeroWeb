@@ -39,6 +39,8 @@ pub struct FontFamilyMetrics {
     pub ch_width: f32,
     /// U+6C34 glyph advance / em。
     pub ic_width: f32,
+    /// U+6C34 glyph 的 ic 高度 / em（css-values-4 §ic；刀k325 from-font 解析消费）。
+    pub ic_height: f32,
     /// `@font-face size-adjust` 缩放因子。
     pub size_adjust: f32,
 }

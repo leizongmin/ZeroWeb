@@ -493,6 +493,40 @@ fn collect_node_dirty_rects(
     }
 }
 
+/// `FontFamilyMetrics` 映射 → style-system `FontRelativeMetrics` 映射（f32 比率 →
+/// f64，六字段全量）。`RenderPipeline::set_font_metric_map` 与 headless 宿主
+/// @font-face 增量刷新（webview `load_page_font_faces` 装载页内 face 后合并回推
+/// pipeline 实例 + 进程级兜底双通道）共用同一换算——两侧口径漂移即 gCS 与盒宽
+/// 分裂（zeroweb-guidelines #3 度量单一 owner，同 `build_style_metric_map` 口径）。
+pub fn relative_metrics_from_family_map(
+    map: &zero_render_foundation::font::FontFamilyMetricMap,
+) -> std::collections::HashMap<String, zero_style_system::FontRelativeMetrics> {
+    map.iter()
+        .map(|(family, metrics)| {
+            (
+                family.clone(),
+                zero_style_system::FontRelativeMetrics {
+                    ex_height: f64::from(metrics.ex_height),
+                    cap_height: f64::from(metrics.cap_height),
+                    ch_width: f64::from(metrics.ch_width),
+                    ic_width: f64::from(metrics.ic_width),
+                    ic_height: f64::from(metrics.ic_height),
+                    size_adjust: f64::from(metrics.size_adjust),
+                },
+            )
+        })
+        .collect()
+}
+
+/// 进程级兜底度量通道写入口（webview headless @font-face 增量刷新用——webview 不
+/// 直依 zero-style-system，经 engine 边界转发；采纳进各 `StyleSystem::new()` 实例
+/// 仍走实例 setter 的 `ZW_FIRST_AVAILABLE_FONT_METRICS` 灭活阀）。
+pub fn set_process_font_relative_metrics(
+    relative: &std::collections::HashMap<String, zero_style_system::FontRelativeMetrics>,
+) {
+    zero_style_system::set_process_font_metric_map(relative);
+}
+
 impl RenderPipeline {
     /// 设置页面焦点所有者，供原生控件状态外观使用。
     pub fn set_focused_selector(&mut self, selector: Option<&str>) {
@@ -1128,21 +1162,7 @@ impl RenderPipeline {
     /// 字体 aspect 始终供 style-system 解析字体相对单位；line-height provider 仍由
     /// `ZW_PERFONT_LINEHEIGHT=1` 激活，默认保持常数度量。
     pub fn set_font_metric_map(&mut self, map: zero_render_foundation::font::FontFamilyMetricMap) {
-        let relative_metrics = map
-            .iter()
-            .map(|(family, metrics)| {
-                (
-                    family.clone(),
-                    zero_style_system::FontRelativeMetrics {
-                        ex_height: f64::from(metrics.ex_height),
-                        cap_height: f64::from(metrics.cap_height),
-                        ch_width: f64::from(metrics.ch_width),
-                        ic_width: f64::from(metrics.ic_width),
-                        size_adjust: f64::from(metrics.size_adjust),
-                    },
-                )
-            })
-            .collect();
+        let relative_metrics = relative_metrics_from_family_map(&map);
         self.style_system.set_font_metric_map(&relative_metrics);
         let line_metrics_enabled = std::env::var("ZW_PERFONT_LINEHEIGHT").as_deref() == Ok("1");
         let provider: std::rc::Rc<dyn zero_layout_engine::FontMetricProvider> =

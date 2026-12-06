@@ -38,6 +38,7 @@ fn root_font_units_use_root_metrics_and_font_size_ex_uses_parent_metrics() {
             cap_height: 0.7,
             ch_width: 0.5,
             ic_width: 0.6,
+            ic_height: 0.6,
             size_adjust: 1.0,
         },
     );
@@ -48,6 +49,7 @@ fn root_font_units_use_root_metrics_and_font_size_ex_uses_parent_metrics() {
             cap_height: 0.4,
             ch_width: 0.9,
             ic_width: 0.3,
+            ic_height: 0.3,
             size_adjust: 1.0,
         },
     );

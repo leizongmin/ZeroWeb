@@ -452,6 +452,7 @@ mod tests {
             cap_height: 0.7,
             ch_width: 0.6,
             ic_width: 1.0,
+            ic_height: 1.0,
             size_adjust,
         }
     }

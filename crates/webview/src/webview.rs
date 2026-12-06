@@ -2298,6 +2298,7 @@ impl WebView {
                 return;
             }
         };
+        let mut registered_any = false;
         for (family, sources, weight, is_italic, stretch, size_adjust, features, variations, unicode_ranges) in faces {
             // 源选择与 async_load live 路径同径（.ttf/.otf → .woff → first）：
             // `local(…)` 项无扩展名自然落选，取首个 url 载荷——此前 first() 直取
@@ -2334,6 +2335,7 @@ impl WebView {
             };
             match loader.load_font(&bytes) {
                 Ok(id) => {
+                    registered_any = true;
                     loader.register_font_features(id, zero_engine::font_feature_settings_to_opentype(&features));
                     if zero_engine::font_variations_enabled() {
                         loader.register_font_variations(
@@ -2363,6 +2365,23 @@ impl WebView {
                 }
                 Err(e) => tracing::warn!(family = %family, err = %e, "@font-face load failed"),
             }
+        }
+        // 刀k325：页内 @font-face 装载成功后增量回写 style-system 度量双通道
+        //（pipeline 实例 + 进程级兜底）——旧版只登记 resolver/canvas loader，style
+        // 侧 font_relative_metrics 恒无页内 face 键，`from-font` 计算值解析与
+        // ex/ch/ic 等按 first available font 求值的相对单位对该族恒 miss 兜底
+        //（生产 renderer `drain_loaded_fonts` 后有同款双刷新，headless/testharness
+        // 直驱路径此前缺位）。合并语义：页 face 同名键覆盖宿主基表键＝css-fonts-4
+        // #first-available-font（元素引用的 face 即其 first available font）。
+        // https://drafts.csswg.org/css-fonts-4/#first-available-font
+        if registered_any {
+            let page_map = loader.build_line_metric_map();
+            drop(loader);
+            drop(reg_guard);
+            let mut merged = self.font_metric_map.clone();
+            merged.extend(page_map);
+            zero_engine::set_process_font_relative_metrics(&zero_engine::relative_metrics_from_family_map(&merged));
+            self.set_font_metric_map(merged);
         }
     }
 

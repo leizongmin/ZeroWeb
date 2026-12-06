@@ -169,6 +169,7 @@ pub(crate) fn build_style_metric_map() -> std::collections::HashMap<String, zero
                     cap_height: f64::from(m.cap_height),
                     ch_width: f64::from(m.ch_width),
                     ic_width: f64::from(m.ic_width),
+                    ic_height: f64::from(m.ic_height),
                     size_adjust: f64::from(m.size_adjust),
                 },
             )
