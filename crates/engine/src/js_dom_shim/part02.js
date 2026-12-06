@@ -4321,6 +4321,26 @@
           var _fdFormQ = form.querySelectorAll('input, select, textarea, button');
           for (var _fdq = 0; _fdq < _fdFormQ.length; _fdq++) _fdPush(_fdFormQ[_fdq], true);
         } catch (_eFdf) {}
+        // 刀k225：第三源——FACE 臂。form-associated custom element 不在
+        // 'input,select,textarea,button' 选择器集内＝query 双源恒失明（probe
+        // zz-k224-b：elementsLen=2 而 fd="" 恒，k224 残面移交）。经 _formControls
+        // CE 臂取升级孪生（owner 门＋升级章＋文档序稳定化已含），仅 FACE 过滤
+        // 入列——内建控件不重复入列（选择器双源已覆盖；键去重保 s123 顶替约定
+        // 不动）。fromFormSubtree=true＝结构性属主由 _formControls owner 门成立，
+        // 免 closest 复验（同 s123 ②源约定——trap/sel-proxy 身份 closest 复验
+        // 恒假阳性丢条目，见下方①源 owner 注）。
+        try {
+          if (typeof _formControls === 'function' && typeof _zwCeIsFace117 === 'function') {
+            var _fdFc = _formControls(form.__zwSelector || null,
+              (form.__zwHandle != null) ? form.__zwHandle : null);
+            for (var _fdq2 = 0; _fdFc && _fdq2 < _fdFc.length; _fdq2++) {
+              var _fdCe = _fdFc[_fdq2];
+              try {
+                if (_zwCeIsFace117(_fdCe)) _fdPush(_fdCe, true);
+              } catch (_eFdce) {}
+            }
+          }
+        } catch (_eFdc) {}
         var subKey = null;
         if (submitter != null && typeof _elKey === 'function') {
           try { subKey = _elKey(submitter.__zwSelector || null, submitter.__zwHandle || null); } catch (_eSk) {}
@@ -4353,6 +4373,46 @@
           var name = f.getAttribute ? f.getAttribute('name') : f.name;
           var type = ((f.getAttribute ? f.getAttribute('type') : f.type) || '').toLowerCase();
           var tag = String(f._realTag || f.tagName || '').toLowerCase();
+          // 刀k225：FACE 值臂（ctor 面同构 part04 submit funnel k223 臂）——
+          // form-associated custom element 的 entry 值 = ElementInternals
+          // setFormValue 状态（_ceFormStateVals），非 .value 属性（内建 tag 分支
+          // 对自定义 tag 全不可达，此前 fd 恒缺 FACE 条目）。全态 disabled 门
+          // 排除（spec：disabled FACE 不贡献 entry——form-disabled-callback
+          // 'A disabled form-associated custom element' 钉面）；string 状态需
+          // name 属性；File/Blob 状态 filename 覆盖优先（setFormValue(v, name)
+          // 面）；FormData 状态逐条目展开（条目自带 name，元素 name 属性被
+          // 忽略）；状态已清除（setFormValue(nullish) → WeakMap delete，
+          // ElementInternals-setFormValue-nullish-value 钉面）或未设置 → 不贡献。
+          // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#constructing-entry-list
+          if (typeof _zwCeIsFace117 === 'function' && _zwCeIsFace117(f)) {
+            if (typeof _zwCeFaceDisabledState117 === 'function'
+                && _zwCeFaceDisabledState117(f)) continue;
+            var _st225 = (typeof _ceFormStateVals !== 'undefined')
+              ? _ceFormStateVals.get(f) : null;
+            if (_st225) {
+              var _v225 = _st225.value;
+              if (typeof _v225 === 'string') {
+                if (name == null || name === '') continue;
+                this._p.push([String(name), String(_v225)]);
+              } else if (typeof Blob === 'function' && _v225 instanceof Blob) {
+                if (name == null || name === '') continue;
+                this._p.push(_zwFdEntry(String(name), _v225,
+                  (_st225.filename != null) ? String(_st225.filename)
+                    : ((_v225.name != null) ? String(_v225.name) : 'blob')));
+              } else if (typeof FormData === 'function' && _v225 instanceof FormData && _v225._p) {
+                for (var _fi225 = 0; _fi225 < _v225._p.length; _fi225++) {
+                  var _e225 = _v225._p[_fi225];
+                  if (_e225[1] instanceof Blob) {
+                    this._p.push(_zwFdEntry(String(_e225[0]), _e225[1],
+                      _e225[2] != null ? String(_e225[2]) : undefined));
+                  } else {
+                    this._p.push([String(_e225[0]), String(_e225[1])]);
+                  }
+                }
+              }
+            }
+            continue;
+          }
           // net-api M5-S8：image 按钮无 name 亦可为 submitter 贡献 bare x/y（spec
           //「name 前缀为空」）——不因 nameless 跳过；其余 nameless 控件照旧不入列。
           if (!name && !(tag === 'input' && type === 'image')) continue;
