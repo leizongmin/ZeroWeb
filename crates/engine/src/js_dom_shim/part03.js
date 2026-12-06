@@ -23820,6 +23820,95 @@
     var s = _zwAnimFmtAddNum(a.n + b.n);
     return s === null ? null : s + a.u;
   }
+  // 刀 k330（2026-12-07，wptfyi-css）：font-size 端点 px 解析（css-fonts-4
+  // #font-size-prop 计算值语义；引擎 zero_style_system::resolve_font_size_endpoint_px
+  // 同语义镜像）——em·% 按父级 font-size、rem 按根 font-size、绝对关键字固定表、
+  // larger/smaller 父值命中绝对字号表相邻档（R5089）否则倍率 1.2/0.8333。
+  // 上下文缺失（父/根 px 不可得）→ null（fail-closed，整动画不登记＝刀前行为）。
+  function _zwFsEndpointPx(v, pfs, rfs) {
+    var t = String(v).replace(/^\s+|\s+$/g, '');
+    var m = t.match(/^(-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)px$/);
+    if (m) return parseFloat(m[1]);
+    m = t.match(/^(-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)rem$/);
+    if (m) return rfs == null ? null : parseFloat(m[1]) * rfs;
+    m = t.match(/^(-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)em$/);
+    if (m) return pfs == null ? null : parseFloat(m[1]) * pfs;
+    m = t.match(/^(-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)%$/);
+    if (m) return pfs == null ? null : parseFloat(m[1]) / 100 * pfs;
+    var KW = { 'xx-small': 9, 'x-small': 10, 'small': 13, 'medium': 16, 'large': 18,
+      'x-large': 24, 'xx-large': 32, 'xxx-large': 48 };
+    var kw = KW[t.toLowerCase()];
+    if (kw != null) return kw;
+    if (t === 'larger' || t === 'smaller') {
+      if (pfs == null) return null;
+      var TBL = [9, 10, 13, 16, 18, 24, 32, 48];
+      var idx = -1;
+      for (var ti = 0; ti < TBL.length; ti++) {
+        if (Math.abs(TBL[ti] - pfs) < 0.01) { idx = ti; break; }
+      }
+      if (idx >= 0) return TBL[t === 'larger' ? Math.min(idx + 1, TBL.length - 1) : Math.max(idx - 1, 0)];
+      return t === 'larger' ? pfs * 1.2 : pfs * 0.8333;
+    }
+    return null;
+  }
+  // 父/根 font-size px 上下文（每次 compose 现读，不跨调用 memo——动态样式面
+  // 语义）。sel 面：父链走 `__zw_parent` 宿主通道（A1b R2 inherit 解析同漏斗——
+  // querySelector+parentNode 路线对 harness 动态 target 不可达，gen47 双臂
+  // 实证）：首跳＝父（font-size px），上行至 `__zw_parent` 返空＝根。链断时
+  // 根取最上可达者（近似）。handle-only 面（harness 动态 target 无
+  // __zwSelector，gen48 探针实证）：父走 `_zwNodeParent` 反链（R5181 同形）
+  // 读父 font-size；根走 documentElement.__zwSelector 直读（rem 端点基准，
+  // css-fonts-4 #font-size-prop；两路皆断 → ctx.r=null fail-closed）。
+  function _zwFsPxContext(sel, handle) {
+    var ctx = { p: null, r: null };
+    var PX_RE = /^(-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)px$/;
+    try {
+      if (sel) {
+        var cur = String(sel);
+        var top = cur;
+        var hops = 0;
+        while (hops < 32) {
+          hops++;
+          var nxt = '';
+          try { nxt = String(__zw_parent(cur) || ''); } catch (_eFsP) { nxt = ''; }
+          if (!nxt) break;
+          if (hops === 1) {
+            var mp = String(__zw_get_computed_style(nxt, 'font-size') || '').match(PX_RE);
+            if (mp) ctx.p = parseFloat(mp[1]);
+          }
+          top = nxt;
+          cur = nxt;
+        }
+        var mr = String(__zw_get_computed_style(top, 'font-size') || '').match(PX_RE);
+        if (mr) ctx.r = parseFloat(mr[1]);
+      } else if (handle && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
+        var link = null;
+        try { link = _zwNodeParent[String(handle)] || null; } catch (_eFsL) { link = null; }
+        if (link && typeof link === 'object') {
+          var psel = String(link.parentSel || '');
+          var phnd = String(link.parentHandle || '');
+          var pv = '';
+          try {
+            pv = psel ? String(__zw_get_computed_style(psel, 'font-size') || '')
+              : (phnd && typeof __zw_get_computed_style_by_handle === 'function'
+                ? String(__zw_get_computed_style_by_handle(phnd, 'font-size') || '') : '');
+          } catch (_eFsU) { pv = ''; }
+          var mpv = pv.match(PX_RE);
+          if (mpv) ctx.p = parseFloat(mpv[1]);
+        }
+        try {
+          var _de = (typeof document !== 'undefined' && document)
+            ? document.documentElement : null;
+          var _dsel = _de ? String(_de.__zwSelector || '') : '';
+          if (_dsel) {
+            var _mdr = String(__zw_get_computed_style(_dsel, 'font-size') || '').match(PX_RE);
+            if (_mdr) ctx.r = parseFloat(_mdr[1]);
+          }
+        } catch (_eFsR) {}
+      }
+    } catch (_eFsCtx) {}
+    return ctx;
+  }
   // add/accumulate 帧端点预合成（逐帧 effective composite = 帧 composite 覆盖
   // options composite）：add/accumulate 帧逐属性读 underlying（gCS——注册前本动画
   // 不在表内无自递归，帧间同值 memo）相加；replace/auto 帧原样透传；其余 composite
@@ -23830,6 +23919,9 @@
   function _zwComposeAddKeyframes(frames, optComp, sel, handle) {
     var out = [];
     var _zwUc = {};
+    // 刀 k330：font-size 父/根上下文（本动画首个 font-size 端点解析时惰性现读）。
+    var _zwFsCtxDone = false;
+    var _zwFsCtx = null;
     // 刀 ANIMCOMP S2：逐属性 op 集——影族（text/box-shadow）仅混合 op 面（同属性
     // replace 帧在场）走拼接臂；均匀 add 面拒入（多影端点插值未证，引擎合成模式
     // 兜底，此处 null → 不登记回落 B0）。
@@ -23870,6 +23962,29 @@
             dst[k] = (_cu === '' || _cu.toLowerCase() === 'none') ? v : (_cu + ', ' + v);
             continue;
           }
+          if (pk === 'font-size') {
+            // 刀 k330：font-size 端点预合成（web-animations-1 §5.4.4；css-fonts-4
+            // #font-size-prop）——端点按父/根 font-size 上下文解析为 px 后 U ⊕ 端点；
+            // 上下文不可得/underlying 非 px/端点非法 → null（fail-closed 整动画
+            // 不登记＝刀前行为）。
+            if (typeof _zwUc[pk] !== 'string') {
+              try {
+                _zwUc[pk] = (sel ? __zw_get_computed_style(String(sel), pk)
+                  : (typeof __zw_get_computed_style_by_handle === 'function'
+                    ? __zw_get_computed_style_by_handle(String(handle), pk) : '')) || '';
+              } catch (_eUcFs) { _zwUc[pk] = ''; }
+            }
+            if (!_zwFsCtxDone) { _zwFsCtxDone = true; _zwFsCtx = _zwFsPxContext(sel, handle); }
+            var _fsEp = _zwFsEndpointPx(v, _zwFsCtx.p, _zwFsCtx.r);
+            if (_fsEp === null) return null;
+            var _fsUm = String(_zwUc[pk]).replace(/^\s+|\s+$/g, '')
+              .match(/^(-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)px$/);
+            if (!_fsUm) return null;
+            var _fsC = _zwAnimFmtAddNum(parseFloat(_fsUm[1]) + _fsEp);
+            if (_fsC === null) return null;
+            dst[k] = _fsC + 'px';
+            continue;
+          }
           if (typeof _zwUc[pk] !== 'string') {
             try {
               _zwUc[pk] = (sel ? __zw_get_computed_style(String(sel), pk)
@@ -23881,6 +23996,20 @@
           if (c === null) return null;
           dst[k] = c;
         } else {
+          // 刀 k330：font-size replace 帧端点 px 化——同动画含 font-size add/accumulate
+          // 帧（_zwOps 域）才触发（混合 op 连续插值需要同域端点形）；纯 replace
+          // 动画零漂移；端点不可解析保持原文（引擎离散回落同刀前行为）。
+          var _pkR = _zwWaapiPropKebab(k);
+          var _fsOps = _zwOps['font-size'] || [];
+          if (_pkR === 'font-size' && typeof src[k] === 'string'
+              && (_fsOps.indexOf('add') >= 0 || _fsOps.indexOf('accumulate') >= 0)) {
+            if (!_zwFsCtxDone) { _zwFsCtxDone = true; _zwFsCtx = _zwFsPxContext(sel, handle); }
+            var _fsEpR = _zwFsEndpointPx(src[k], _zwFsCtx.p, _zwFsCtx.r);
+            if (_fsEpR !== null) {
+              var _fsCR = _zwAnimFmtAddNum(_fsEpR);
+              if (_fsCR !== null) { dst[k] = _fsCR + 'px'; continue; }
+            }
+          }
           dst[k] = src[k];
         }
       }

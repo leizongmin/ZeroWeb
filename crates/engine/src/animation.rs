@@ -896,6 +896,15 @@ pub(crate) fn compose_animation_value(
                 _ => animated.to_string(),
             }
         }
+        // 刀 k330：font-size px 加法（web-animations-1 §5.4.4 addition +
+        // css-fonts-4 #font-size-prop 值域 [0,∞]）——端点已由注册期归一
+        //（CSSA k330 pre-pass）/ shim 预解析（WAAPI part03.js 同语义镜像）
+        // 统一为 px；双端严格可解析 → 数值和钳 [0,∞)；任一端非 px（上下文
+        // 缺失 fail-closed 残留原文）→ animated 原样（replace 回落，刀前行为）。
+        "font-size" => match (parse_px_strict(u), parse_px_strict(animated)) {
+            (Some(up), Some(vp)) => format!("{:.2}px", (up + vp).max(0.0)),
+            _ => animated.to_string(),
+        },
         // 刀 k179：grid-template-* 轨道列表逐轨加法（web-animations-1 §5.4.4；
         // 异型轨回落 addend、结构性失配整值回落 animated——见
         // [`add_track_lists`]）。post-compose 泳道依赖：addend 侧轨级 flip
@@ -1290,6 +1299,21 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         // r3 fame2b 追刀：width/height 移出本臂——前段 fame2b LP 臂（parse_lp_terms
         // 同型逐 term）覆盖同面（纯 px/裸 0 对输出等价 {:.2}px 串），保留即
         // unreachable pattern 遮蔽。
+        // 刀 k330（wptfyi-css，2026-12-07）：font-size 独立臂——px 域 lerp 后钳 0
+        //（css-fonts-4 §font-size-prop 计算值域 [0,∞]；harness easing 编码 at，
+        // eased local 可负——interpolation corpus at(-2) 期望 '0px'，负输出
+        // apply 端负 px 落 underlying 回声）；非 px 端点对（%/calc/关键字残文）
+        // 委托 [`interpolate_lp_token_strict`] 既有语义零漂移（transition_registry
+        // tick :1239 与 CSSA/WAAPI tick 共用本臂——CT/CTA/CSSA/WAAPI 四通道
+        // 单点钳 0）。纯 px 对串形 {:.2}px 与共享臂 [`format_px_num`] 恒等。
+        "font-size" => match (parse_px_strict(from), parse_px_strict(to)) {
+            (Some(f), Some(s)) => format!("{:.2}px", lerp(f, s, t).max(0.0)),
+            _ => match interpolate_lp_token_strict(from, to, t) {
+                Some(v) => v,
+                None if t >= 0.5 => to.to_string(),
+                None => from.to_string(),
+            },
+        },
         "top"
         | "left"
         | "right"
@@ -1302,7 +1326,6 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         | "padding-right"
         | "padding-bottom"
         | "padding-left"
-        | "font-size"
         | "letter-spacing"
         | "word-spacing"
         | "column-gap"
@@ -5310,6 +5333,34 @@ impl AnimationClock {
                     AnimationCompositionValue::Add | AnimationCompositionValue::Accumulate
                 )
             };
+            // 刀 k330：font-size composite 端点归一（css-fonts-4 #font-size-prop
+            // 计算值语义；css-values-4 §font-size）——composite 域（任一 add 帧
+            // 才触发）内把 font-size 端点统一为 px 参与后续 U ⊕ 合成：em·% 按父
+            // 级 font-size、rem 按根 font-size（[`ComputedStyle::parent_font_size`]
+            // / [`ComputedStyle::root_font_size`]，R4643 级联归一同基准）、绝对
+            // 关键字固定表、larger/smaller 父值档步进
+            //（zero_style_system::resolve_font_size_endpoint_px 单源）。上下文
+            // 缺失 fail-closed 保持原文（合成臂 px 拒 → 刀前 replace 回落行为）。
+            // WAAPI 通道端点已由 shim 预解析为 px 且合成帧删 composite 键（fs_add
+            // 恒 false），本归一对其幂等直通不触发。
+            {
+                let fs_add = keyframes.iter().any(|point| {
+                    point.properties.contains_key("font-size")
+                        && is_add(&point.composition.clone().unwrap_or_else(|| config.composition.clone()))
+                });
+                if fs_add {
+                    let fs_parent = underlying.and_then(|s| s.parent_font_size).map(f64::from);
+                    let fs_root = underlying.and_then(|s| s.root_font_size).map(f64::from);
+                    for point in &mut keyframes {
+                        if let Some(v) = point.properties.get_mut("font-size")
+                            && let Some(px) =
+                                zero_style_system::resolve_font_size_endpoint_px(v.trim(), fs_parent, fs_root)
+                        {
+                            *v = format!("{:.2}px", px);
+                        }
+                    }
+                }
+            }
             // 逐属性收集出现帧的 op 序列（帧内声明 ?? 动画级 ?? replace）。
             let mut prop_ops: HashMap<String, Vec<AnimationCompositionValue>> = HashMap::new();
             for point in &keyframes {
@@ -5380,6 +5431,11 @@ impl AnimationClock {
                             // 同型（裸 number / 同 metric）双端可加，见
                             // [`compose_animation_value`] font-size-adjust 臂。
                             | "font-size-adjust"
+                            // 刀 k330：font-size px 加法（css-fonts-4
+                            // #font-size-prop；web-animations-1 §5.4.4）——端点经
+                            // 注册期归一（本函数 k330 pre-pass）统一为 px，见
+                            // [`compose_animation_value`] font-size 臂。
+                            | "font-size"
                     ))
                 {
                     continue; // 域外：无定义加法 → replace 回落（规范退化语义）
@@ -5433,6 +5489,13 @@ impl AnimationClock {
                             // post-compose：数值域线性使两道数学等价，端点级合成
                             // 与 before/after 相位 fill 端点天然含 U（同 sizing v3）。
                             | "font-size-adjust"
+                            // 刀 k330：font-size 同换道——合成端点（U ⊕ px 端点，
+                            // [`compose_animation_value`] font-size 臂数值和）走
+                            // k330 专用 px 插值臂（负外推 [0,∞] 域钳 0 落在插值
+                            // 结果上）。不入 post-compose：数值域线性使两道数学
+                            // 等价，端点级合成与 before/after 相位 fill 端点天然
+                            // 含 U（同 sizing v3）。
+                            | "font-size"
                     ) || pname.starts_with("--")
                     {
                         // 刀 k265b：registered custom property 同 v3 换道——端点
@@ -8047,6 +8110,80 @@ mod tests {
         );
         // 上界不钳回归（k328 钉形保真）。
         assert_eq!(interpolate_property_value("font-stretch", "100%", "200%", 2.0), "300%");
+    }
+
+    #[test]
+    /// 刀 k330：font-size 专用插值臂——px 域 lerp 钳 0（[0,∞] 计算值域，
+    /// transition_registry tick :1239 与 CSSA/WAAPI tick 共用本臂单点钳）；
+    /// 非 px 端点对委托 LP 严格既有语义零漂移；compose px 加法与 fail-closed
+    /// 回落；端点解析单源（zero_style_system::resolve_font_size_endpoint_px）。
+    fn test_k330_font_size_composite_interp_and_compose() {
+        // px 对：正域 lerp 串形 {:.2}px（共享臂 format_px_num 恒等）。
+        assert_eq!(
+            interpolate_property_value("font-size", "150px", "250px", 0.25),
+            "175.00px"
+        );
+        // 负外推钳 0（interpolation-003 at(-2)／composition block4 at(1.5) 钉形
+        // ——apply 端负 px 拒＝underlying 回声根因）。
+        assert_eq!(interpolate_property_value("font-size", "10px", "20px", -2.0), "0.00px");
+        assert_eq!(interpolate_property_value("font-size", "304px", "100px", 1.5), "0.00px");
+        assert_eq!(
+            interpolate_property_value("font-size", "304px", "100px", 0.25),
+            "253.00px"
+        );
+        // % 端点对委托 LP 严格既有语义（真插值保形，零漂移）。
+        assert!(interpolate_property_value("font-size", "50%", "100%", 0.5).contains('%'));
+        // 关键字端点对：LP 严格拒 → 离散翻转（css-values-4 §8.5.6 ≥0.5 → to，
+        // 刀前行为保真）。
+        assert_eq!(interpolate_property_value("font-size", "small", "large", 0.25), "small");
+        assert_eq!(interpolate_property_value("font-size", "small", "large", 0.75), "large");
+        // compose：px ⊕ px 数值和（composition 页各 block 端点值）；非 px 端点
+        // fail-closed 回落 animated（replace 等效，刀前行为）。
+        assert_eq!(
+            compose_animation_value("font-size", &AnimationCompositionValue::Add, Some("4px"), "300px"),
+            "304.00px"
+        );
+        assert_eq!(
+            compose_animation_value("font-size", &AnimationCompositionValue::Add, Some("100px"), "18px"),
+            "118.00px"
+        );
+        assert_eq!(
+            compose_animation_value("font-size", &AnimationCompositionValue::Add, Some("13px"), "24px"),
+            "37.00px"
+        );
+        assert_eq!(
+            compose_animation_value("font-size", &AnimationCompositionValue::Add, Some("10px"), "large"),
+            "large"
+        );
+        // 端点解析单源（css-fonts-4 §font-size-prop 计算值语义）。
+        assert_eq!(
+            zero_style_system::resolve_font_size_endpoint_px("large", None, None),
+            Some(18.0)
+        );
+        assert_eq!(
+            zero_style_system::resolve_font_size_endpoint_px("10rem", Some(20.0), Some(30.0)),
+            Some(300.0)
+        );
+        assert_eq!(
+            zero_style_system::resolve_font_size_endpoint_px("5em", Some(20.0), Some(30.0)),
+            Some(100.0)
+        );
+        assert_eq!(
+            zero_style_system::resolve_font_size_endpoint_px("50%", Some(20.0), None),
+            Some(10.0)
+        );
+        assert_eq!(
+            zero_style_system::resolve_font_size_endpoint_px("larger", Some(20.0), Some(30.0)),
+            Some(24.0)
+        );
+        assert_eq!(
+            zero_style_system::resolve_font_size_endpoint_px("smaller", Some(13.0), Some(30.0)),
+            Some(10.0)
+        );
+        assert_eq!(
+            zero_style_system::resolve_font_size_endpoint_px("5em", None, None),
+            None
+        );
     }
 
     #[test]

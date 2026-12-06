@@ -22,7 +22,7 @@ use crate::property::{
 /// R5089：绝对字号表步进（css-fonts-3 §font-size absolute-size 映射；表值与
 /// apply.rs parse_font_size_keyword 同源）。命中父值 → 相邻档（larger 上/smaller 下，
 /// 端点钳制 chromium 同）；未命中 → None（调用方回退倍率）。
-fn step_absolute_font_size(parent_px: f64, larger: bool) -> Option<f64> {
+pub(crate) fn step_absolute_font_size(parent_px: f64, larger: bool) -> Option<f64> {
     const TABLE: [f64; 8] = [9.0, 10.0, 13.0, 16.0, 18.0, 24.0, 32.0, 48.0];
     let idx = TABLE.iter().position(|&v| (v - parent_px).abs() < 0.01)?;
     // 端点钳制（chromium 同）：顶档 larger 停 48px、底档 smaller 停 9px。

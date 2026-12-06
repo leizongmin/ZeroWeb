@@ -29,6 +29,41 @@ fn parse_font_size_keyword(value: &str) -> Option<LengthValue> {
     }
 }
 
+/// 刀 k330：font-size 动画端点 px 解析（css-fonts-4 §font-size-prop 计算值
+/// 语义）。em·% 按父级 font-size、rem 按根 font-size 解析（与级联归一化
+/// R4643 同基准）；绝对关键字固定表（[`parse_font_size_keyword`]）；
+/// larger/smaller 父值命中绝对字号表 → 相邻档（[`crate::inheritance::step_absolute_font_size`]，
+/// R5089），未命中回退倍率 1.2/0.8333。任一所需上下文缺失（父/根 px 不可得）
+/// → None（fail-closed，调用方保持端点原文）。解析顺序 rem 先于 em（"rem"
+/// 以 "em" 结尾）。
+/// <https://drafts.csswg.org/css-fonts-4/#font-size-prop>
+pub fn resolve_font_size_endpoint_px(value: &str, parent_px: Option<f64>, root_px: Option<f64>) -> Option<f64> {
+    let v = value.trim();
+    if let Some(n) = v.strip_suffix("px") {
+        return n.trim().parse::<f64>().ok();
+    }
+    if let Some(n) = v.strip_suffix("rem") {
+        let f: f64 = n.trim().parse().ok()?;
+        return Some(f * root_px?);
+    }
+    if let Some(n) = v.strip_suffix("em") {
+        let f: f64 = n.trim().parse().ok()?;
+        return Some(f * parent_px?);
+    }
+    if let Some(n) = v.strip_suffix('%') {
+        let f: f64 = n.trim().parse().ok()?;
+        return Some(f / 100.0 * parent_px?);
+    }
+    match parse_font_size_keyword(v) {
+        Some(LengthValue::Px(px)) => Some(px),
+        Some(LengthValue::Em(m)) => {
+            let p = parent_px?;
+            Some(crate::step_absolute_font_size(p, m > 1.0).unwrap_or(m * p))
+        }
+        _ => None,
+    }
+}
+
 /// 尝试解析 CSS 长度值，支持简单值和数学函数（calc/min/max/clamp）。
 ///
 /// 先尝试简单解析（parse_length），失败时尝试数学函数（parse_math_function）。
