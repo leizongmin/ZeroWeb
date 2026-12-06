@@ -132,7 +132,7 @@ fn test_k307_shim_dict_stdprop_and_random_registration() {
         .parse()
         .unwrap();
     assert!(
-        from_c >= 100.0 && from_c <= 200.0,
+        (100.0..=200.0).contains(&from_c),
         "dict fontWeight random 端点注册面：from 为 SENTINEL 替换形 ∈ [100,200]（刀前恒 400 underlying）got {from_c}"
     );
     assert!(
