@@ -1231,6 +1231,25 @@ pub(super) fn computed_style_by_handle(
                         .chain(u.as_deref())
                         .any(has_pct_basis_calc_size)
                 });
+                // 刀 K314（css-sizing-4 §interpolate-calc-size）：handle 通道镜像
+                // selector 臂（[`fold_sizing_pair_for_selector`] 同门）——折叠
+                // None ＋ calc-size 涉入 → 符号插值串化（basis 配对 + `(1-t)·A+t·B`
+                // canonical 形）；离散对 None 回落 override 链零漂移；min/max 域
+                // （k184 串化臂）与 inline/none 不入门。borrow 位先于下方
+                // `sizing_pair_raw` move（消费序在 or 链 pair_px 之后）。
+                let k314_symbolic = if (prop == "width" || prop == "height")
+                    && !matches!(s.display, DisplayValue::Inline | DisplayValue::None)
+                    && let Some((f, t, eased, u)) = sizing_pair_raw.as_ref()
+                {
+                    let (f, t, eased, _) = compose_rewrite_pair(prop, f, t, *eased, u.as_deref(), s);
+                    if is_calc_size_form(&f) || is_calc_size_form(&t) {
+                        crate::animation::calc_size_interp::interpolate_pair(&f, &t, eased)
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
                 let pair_px = if (prop == "width" || prop == "height")
                     && !matches!(s.display, DisplayValue::Inline | DisplayValue::None)
                 {
@@ -1260,7 +1279,7 @@ pub(super) fn computed_style_by_handle(
                 if pair_px.is_none() && sizing_pct_cs {
                     super::transition_registry::note_pair_fold_declined();
                 }
-                let consult = pair_px.or({
+                let consult = pair_px.or(k314_symbolic).or({
                     // k186：抑制位 take（consult 构建位消费，js_anim 先答短路
                     // 亦不漏）——真置位跳过本 lane 单值臂（% 基不定恒终值）。
                     let transition_declined = super::transition_registry::take_pair_fold_declined();
@@ -3702,6 +3721,19 @@ pub(crate) fn fold_sizing_pair_for_selector(
             result = fold_sizing_pair_px(doc, nid, styles, prop, &f, &t, eased, u.as_deref());
         }
     });
+    // 刀 K314（css-sizing-4 §interpolate-calc-size，2026-12-06）：折叠 None
+    //（嵌套/any/延迟形符号基布局折叠拒——expansion 页 11 案域）且 calc-size
+    // 涉入 → 符号插值串化（basis 配对 + `(1-t)·A+t·B` canonical 形＝
+    // computedStyleMap 断言通道 expected 形）。连续对产出插值串；离散对 None
+    // → k186 抑制位与 override 链原路零漂移；used px 域（calc-size-width-
+    // interpolation 842 绿案）fold Some 短路不达本臂。
+    // <https://drafts.csswg.org/css-sizing-4/#interpolate-calc-size>
+    if result.is_none()
+        && (is_calc_size_form(&f) || is_calc_size_form(&t))
+        && let Some(v) = crate::animation::calc_size_interp::interpolate_pair(&f, &t, eased)
+    {
+        return Some(v);
+    }
     // k186：折叠 None ＋ % 基 calc-size 端点 → transition 单值 override 抑制位
     //（% 基不定未启动过渡恒终值；consult 构建位 take 消费）。
     if result.is_none()

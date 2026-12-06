@@ -44,6 +44,8 @@ pub(crate) mod transform_interp;
 // wptfyi-css 基本形状族刀（css-shapes-2 §interpolating-shape）：clip-path 同构
 // 逐分量插值（inset/circle/ellipse/polygon/shape/path/rect/xywh）。
 mod clip_interp;
+// 刀 K314：calc-size() 符号插值代数（css-sizing-4 §interpolate-calc-size）。
+pub(crate) mod calc_size_interp;
 // M2-S1b：可合成动画声明导出（compositor-animation-continuity，renderer → compositor 采样域）。
 pub mod compositor_export;
 // M2-S3c：动画 transform 命中修正提供者槽（renderer 注册全仿射，hit_test 逆映射点测）。
@@ -1001,6 +1003,16 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
             None if t >= 0.5 => to.to_string(),
             None => from.to_string(),
         };
+    }
+    // 刀 K314（css-sizing-4 §interpolate-calc-size，2026-12-06）：calc-size()
+    // 符号插值代数——basis 准备/配对（any → 非 any 方准备形；嵌套 basis 内层
+    // calc 含 `size` 时延迟代入保嵌套形）+ calculation 代数插值
+    // `(1-t)·A + t·B`。任一端为 calc-size 形才接管；不可插值对回落 css-values-4
+    // §8.5.6 离散翻转——与默认臂同语义零回归。used px 通道由
+    // `fold_sizing_pair_px` 端点对折叠承载，与本臂互不触达。
+    // <https://drafts.csswg.org/css-sizing-4/#interpolate-calc-size>
+    if let Some(v) = calc_size_interp::interpolate_pair(from, to, t) {
+        return v;
     }
     match property {
         // 刀 FI 三属性宽松臂：委托严格臂（font-stretch 关键字↔%、font-style
@@ -7680,20 +7692,25 @@ mod tests {
     #[test]
     /// 刀F②：height 轴离散选中端点为裸 % 字面 → 空串；width 同形维持
     /// 回显；height 纯 %/% 对 LP 插值通道零扰动。
+    /// 刀 K314（css-sizing-4 §interpolate-calc-size）后更新：calc-size(auto,·)
+    /// ↔ 50% 对非离散——50% plain 端升级 `calc-size(any, 50%)`，any 配对取
+    /// auto 侧 basis 连续插值；t=1.0 落 `0px + to` 形（0px 不省略，页 case1
+    /// 钉面）。width auto↔50% 双 plain 端不升级（值形门 ≥1 侧 calc-size）
+    /// 维持离散回显；纯 %/% 对 LP 插值通道零扰动。
     fn test_knife_r75_f2_height_pct_nowrite() {
-        // 电池 height-composition 命中形：calc-size(auto,·) → 50% 离散
+        // 电池 height-composition 命中形：calc-size(auto,·) → 50% 连续
+        //（spec: <https://drafts.csswg.org/css-sizing-4/#interpolate-calc-size>）
         assert_eq!(
             interpolate_property_value("height", "calc-size(auto, size * 2)", "50%", 1.0),
-            ""
+            "calc-size(auto, 0px + 50%)"
         );
         assert_eq!(
             interpolate_property_value("height", "calc-size(auto, size * 2)", "50%", 0.75),
-            ""
+            "calc-size(auto, (0.5 * size) + (0.75 * 50%))"
         );
-        // t<0.5 选中 calc-size(auto,·) 侧＝非 % 字面 → 原样
         assert_eq!(
             interpolate_property_value("height", "calc-size(auto, size * 2)", "50%", 0.25),
-            "calc-size(auto, size * 2)"
+            "calc-size(auto, (1.5 * size) + (0.25 * 50%))"
         );
         // width 轴 % 字面维持回显（非本刀域）
         assert_eq!(interpolate_property_value("width", "auto", "50%", 0.75), "50%");
