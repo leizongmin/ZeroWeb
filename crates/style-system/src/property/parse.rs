@@ -756,17 +756,30 @@ pub fn parse_font_size_adjust_with_font(value: &str, font_size: Option<f64>) -> 
     };
     let basis = if basis_text == "from-font" {
         FontSizeAdjustBasis::FromFont
-    } else {
-        let number = basis_text.parse::<f64>().ok().or_else(|| {
-            values::parse_math_function(basis_text).and_then(|expr| match font_size {
-                Some(fs) => values::eval_calc_with_context(&expr, &font_slot_calc_context(fs)),
-                None => values::eval_calc(&expr, None),
-            })
-        })?;
-        if !number.is_finite() || number < 0.0 {
+    } else if let Ok(n) = basis_text.parse::<f64>() {
+        // 裸 <number>：范围 [0,∞) 直接拒收（css-fonts-4 #font-size-adjust-prop）。
+        if !n.is_finite() || n < 0.0 {
             return None;
         }
-        FontSizeAdjustBasis::Number(number)
+        FontSizeAdjustBasis::Number(n)
+    } else {
+        // calc() 形（css-values-4 §8.3）：范围拒收不适用 math function，钳制在
+        // 计算值。型别须为 <number>（长度/百分比槽误用拒收）；font 槽语境可全决
+        // 即落 Number 并钳 [0,∞)；容器查询单位等延迟语境（css-conditional-5
+        // #container-lengths）保 Calc 原文，计算值解析期求值（computed.rs 刀k326）。
+        // anchor() 依赖布局几何，不属 font-size-adjust 值域，拒收。
+        let expr = values::parse_math_function(basis_text)?;
+        let eval = match font_size {
+            Some(fs) => values::eval_calc_with_context(&expr, &font_slot_calc_context(fs)),
+            None => values::eval_calc(&expr, None),
+        };
+        match eval {
+            Some(n) if n.is_finite() && values::calc_expr_is_number(&expr) => FontSizeAdjustBasis::Number(n.max(0.0)),
+            _ if values::calc_expr_is_number(&expr) && !values::calc_expr_has_anchor_leaf(&expr) => {
+                FontSizeAdjustBasis::Calc(basis_text.to_string())
+            }
+            _ => return None,
+        }
     };
     Some(FontSizeAdjustValue::Adjust { metric, basis })
 }
@@ -1861,6 +1874,34 @@ mod tests {
         // 非数字
         assert_eq!(parse_font_size_adjust("auto"), None);
         assert_eq!(parse_font_size_adjust(""), None);
+    }
+
+    #[test]
+    fn parse_font_size_adjust_calc_deferred_and_clamped() {
+        // 刀k326 css-values-4 §8.3：calc 形 specified 面受理，负值钳制在
+        // 计算值（[0,∞) 下界钳 0；parsing/font-size-adjust-computed 钉形）。
+        assert_eq!(
+            parse_font_size_adjust("cap-height calc(-0.5)"),
+            Some(adjust(
+                Some(FontSizeAdjustMetric::CapHeight),
+                FontSizeAdjustBasis::Number(0.0)
+            ))
+        );
+        // 容器查询单位延迟形：型别 <number>（sign 擦除）且无 anchor 叶，
+        // 保 Calc 原文待计算值解析（css-conditional-5 #container-lengths）。
+        assert_eq!(
+            parse_font_size_adjust("cap-height calc(10 + (sign(20cqw - 10px) * 5))"),
+            Some(adjust(
+                Some(FontSizeAdjustMetric::CapHeight),
+                FontSizeAdjustBasis::Calc("calc(10 + (sign(20cqw - 10px) * 5))".to_string())
+            ))
+        );
+        // 裸负 <number> 仍严格拒收（范围门只豁免 calc 形）。
+        assert_eq!(parse_font_size_adjust("cap-height -0.5"), None);
+        // 长度型 calc 不属 <number> 型别，拒收。
+        assert_eq!(parse_font_size_adjust("cap-height calc(10vw)"), None);
+        // anchor 叶依赖布局几何，拒收。
+        assert_eq!(parse_font_size_adjust("cap-height anchor(--bar width)"), None);
     }
 
     #[test]

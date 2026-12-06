@@ -2330,6 +2330,8 @@ fn font_size_adjust_to_css(f: &FontSizeAdjustValue) -> String {
             let basis = match basis {
                 FontSizeAdjustBasis::Number(value) => format_num(*value, ""),
                 FontSizeAdjustBasis::FromFont => "from-font".to_string(),
+                // 刀k326：延迟 calc 形 fail-closed 保原文（计算值解析不可决时）。
+                FontSizeAdjustBasis::Calc(raw) => raw.clone(),
             };
             format!("{}{basis}", metric.unwrap_or_default())
         }

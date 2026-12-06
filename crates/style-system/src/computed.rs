@@ -1487,25 +1487,41 @@ pub fn resolve_computed_style_with_container(
     // 比，computed 值落数值形；parsing/font-size-adjust-computed 钉形
     // `from-font`→`0.5`、`cap-height from-font`→`cap-height 0.5`）。度量缺位
     // fail-closed 保 FromFont 原文（未解析串化 'from-font'）。
-    if let crate::property::types::FontSizeAdjustValue::Adjust {
-        metric,
-        basis: crate::property::types::FontSizeAdjustBasis::FromFont,
-    } = resolved.font_size_adjust
-    {
-        if let Some(metrics) = font_context.current {
-            let ratio = match metric.unwrap_or(crate::property::types::FontSizeAdjustMetric::ExHeight) {
-                crate::property::types::FontSizeAdjustMetric::ExHeight => Some(metrics.ex_height),
-                crate::property::types::FontSizeAdjustMetric::CapHeight => Some(metrics.cap_height),
-                crate::property::types::FontSizeAdjustMetric::ChWidth => Some(metrics.ch_width),
-                crate::property::types::FontSizeAdjustMetric::IcWidth => Some(metrics.ic_width),
-                crate::property::types::FontSizeAdjustMetric::IcHeight => Some(metrics.ic_height),
-            };
-            if let Some(value) = ratio.filter(|value| value.is_finite() && *value > 0.0) {
-                resolved.font_size_adjust = crate::property::types::FontSizeAdjustValue::Adjust {
-                    metric,
-                    basis: crate::property::types::FontSizeAdjustBasis::Number(value),
+    // 刀k326：calc() 延迟形计算值解析（css-values-4 §8.3 范围钳制在计算值；
+    // css-conditional-5 #container-lengths——容器查询单位按链顶尺寸容器求值，
+    // 钉形 `cap-height calc(-0.5)`→`0`、`calc(10 + (sign(20cqw - 10px) * 5))`
+    // →`5`，容器宽 10px ⇒ 20cqw=2px ⇒ sign(-8px)=-1 ⇒ 10-5=5）。求值不可决
+    // （无容器语境/非有限值）fail-closed 保 Calc 原文。
+    if let crate::property::types::FontSizeAdjustValue::Adjust { metric, basis } = resolved.font_size_adjust.clone() {
+        let resolved_value = match basis {
+            crate::property::types::FontSizeAdjustBasis::FromFont => font_context.current.and_then(|metrics| {
+                let ratio = match metric.unwrap_or(crate::property::types::FontSizeAdjustMetric::ExHeight) {
+                    crate::property::types::FontSizeAdjustMetric::ExHeight => Some(metrics.ex_height),
+                    crate::property::types::FontSizeAdjustMetric::CapHeight => Some(metrics.cap_height),
+                    crate::property::types::FontSizeAdjustMetric::ChWidth => Some(metrics.ch_width),
+                    crate::property::types::FontSizeAdjustMetric::IcWidth => Some(metrics.ic_width),
+                    crate::property::types::FontSizeAdjustMetric::IcHeight => Some(metrics.ic_height),
                 };
+                ratio.filter(|value| value.is_finite() && *value > 0.0)
+            }),
+            crate::property::types::FontSizeAdjustBasis::Calc(raw) => {
+                zero_css_parser::values::parse_math_function(&raw)
+                    .and_then(|expr| {
+                        let mut ctx = crate::property::parse::font_slot_calc_context(font_size_context);
+                        ctx.container_width = container.and_then(|c| c.0);
+                        ctx.container_height = container.and_then(|c| c.1);
+                        zero_css_parser::values::eval_calc_with_context(&expr, &ctx)
+                    })
+                    .filter(|value| value.is_finite())
+                    .map(|value| value.max(0.0))
             }
+            crate::property::types::FontSizeAdjustBasis::Number(_) => None,
+        };
+        if let Some(value) = resolved_value {
+            resolved.font_size_adjust = crate::property::types::FontSizeAdjustValue::Adjust {
+                metric,
+                basis: crate::property::types::FontSizeAdjustBasis::Number(value),
+            };
         }
     }
 
@@ -2512,6 +2528,64 @@ mod tests {
             crate::property::types::FontSizeAdjustValue::Adjust {
                 metric: None,
                 basis: crate::property::types::FontSizeAdjustBasis::FromFont,
+            }
+        );
+    }
+
+    #[test]
+    fn test_k326_font_size_adjust_calc_resolves_with_container() {
+        // 刀k326：calc 延迟形计算值解析（css-values-4 §8.3 范围钳制在计算值 +
+        // css-conditional-5 #container-lengths 容器查询单位按链顶尺寸容器求值；
+        // parsing/font-size-adjust-computed 钉形）。容器宽 10px ⇒ 20cqw=2px ⇒
+        // sign(-8px)=-1 ⇒ 10-5=5。
+        let make_style = |basis: crate::property::types::FontSizeAdjustBasis| ComputedStyle {
+            font_size_adjust: crate::property::types::FontSizeAdjustValue::Adjust {
+                metric: Some(crate::property::types::FontSizeAdjustMetric::CapHeight),
+                basis,
+            },
+            ..ComputedStyle::default()
+        };
+        let resolve_with = |style: &ComputedStyle, container: Option<(Option<f64>, Option<f64>)>| {
+            resolve_computed_style_with_container(
+                style,
+                &HashMap::new(),
+                None,
+                None,
+                None,
+                FontRelativeContext::default(),
+                container,
+                None,
+            )
+        };
+        let sign_form =
+            crate::property::types::FontSizeAdjustBasis::Calc("calc(10 + (sign(20cqw - 10px) * 5))".to_string());
+        assert_eq!(
+            resolve_with(&make_style(sign_form.clone()), Some((Some(10.0), None))).font_size_adjust,
+            crate::property::types::FontSizeAdjustValue::Adjust {
+                metric: Some(crate::property::types::FontSizeAdjustMetric::CapHeight),
+                basis: crate::property::types::FontSizeAdjustBasis::Number(5.0),
+            }
+        );
+        // 负 calc 形钳 0（css-values-4 §8.3）。
+        assert_eq!(
+            resolve_with(
+                &make_style(crate::property::types::FontSizeAdjustBasis::Calc(
+                    "calc(-0.5)".to_string()
+                )),
+                None
+            )
+            .font_size_adjust,
+            crate::property::types::FontSizeAdjustValue::Adjust {
+                metric: Some(crate::property::types::FontSizeAdjustMetric::CapHeight),
+                basis: crate::property::types::FontSizeAdjustBasis::Number(0.0),
+            }
+        );
+        // 无容器语境求值不可决：fail-closed 保 Calc 原文。
+        assert_eq!(
+            resolve_with(&make_style(sign_form.clone()), None).font_size_adjust,
+            crate::property::types::FontSizeAdjustValue::Adjust {
+                metric: Some(crate::property::types::FontSizeAdjustMetric::CapHeight),
+                basis: sign_form,
             }
         );
     }

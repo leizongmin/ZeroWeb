@@ -66,7 +66,7 @@ fn store_font_sizes_from_ifc_mode(
         if let Some(style) = font_style {
             box_node
                 .text_node_font_size_adjust
-                .insert(frag.node_id, style.font_size_adjust);
+                .insert(frag.node_id, style.font_size_adjust.clone());
             // R3840/R5337：plaintext 恢复 + isolate（含 `<bdi>`）回退门，按 owner
             // 元素 id 存 `path_bidi_nodes`（Path B 空 styles 恢复通道）。
             if matches!(

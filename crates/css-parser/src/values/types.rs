@@ -3515,6 +3515,31 @@ pub fn calc_expr_has_percentage_leaf(expr: &CalcExpr) -> bool {
     }
 }
 
+/// anchor() 族叶探测（css-anchor-position-1 #anchor-pos）：anchor()/
+/// anchor-size() 依赖布局几何（锚名解析 + 含Insets 位置），不属纯计算
+/// 语境——<number> 槽属性值域（刀k326 font-size-adjust basis）排除。
+pub fn calc_expr_has_anchor_leaf(expr: &CalcExpr) -> bool {
+    match expr {
+        CalcExpr::Anchor { .. } => true,
+        CalcExpr::Number(_)
+        | CalcExpr::Length(_)
+        | CalcExpr::Time(_)
+        | CalcExpr::Resolution(_)
+        | CalcExpr::TreeCounting(_) => false,
+        CalcExpr::BinaryOp(left, _, right) => calc_expr_has_anchor_leaf(left) || calc_expr_has_anchor_leaf(right),
+        CalcExpr::UnaryOp(_, inner) => calc_expr_has_anchor_leaf(inner),
+        CalcExpr::BinaryMathOp(_, left, right) => calc_expr_has_anchor_leaf(left) || calc_expr_has_anchor_leaf(right),
+        CalcExpr::Min(args) | CalcExpr::Max(args) => args.iter().any(calc_expr_has_anchor_leaf),
+        CalcExpr::Clamp { min, val, max } => {
+            calc_expr_has_anchor_leaf(min) || calc_expr_has_anchor_leaf(val) || calc_expr_has_anchor_leaf(max)
+        }
+        CalcExpr::Mix(items) => items.iter().any(|it| calc_expr_has_anchor_leaf(&it.value)),
+        CalcExpr::Progress { value, start, end, .. } => {
+            calc_expr_has_anchor_leaf(value) || calc_expr_has_anchor_leaf(start) || calc_expr_has_anchor_leaf(end)
+        }
+    }
+}
+
 /// <number> 槽 sign/abs 擦除实参内 % 叶探测：百分比仅在比值消解族
 ///（progress 实参，同型 % 比值基准消去）内可决（css-values-4 §10.5）；
 /// 擦除原子（sign/abs）内的裸 % 在 number 槽无解析上下文，IACVT——

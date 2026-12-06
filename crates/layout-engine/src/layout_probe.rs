@@ -348,7 +348,7 @@ impl TextLayoutKey {
                 font_weight: s.font_weight.clone(),
                 font_style: s.font_style.clone(),
                 font_stretch: s.font_stretch,
-                font_size_adjust: s.font_size_adjust,
+                font_size_adjust: s.font_size_adjust.clone(),
                 line_height: s.line_height.clone(),
                 letter_spacing: s.letter_spacing.clone(),
                 letter_spacing_normal: s.letter_spacing_normal,

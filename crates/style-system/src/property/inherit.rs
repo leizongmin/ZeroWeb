@@ -69,7 +69,7 @@ pub fn inherit_property(parent: &ComputedStyle, child: &mut ComputedStyle, prope
             true
         }
         "font-size-adjust" => {
-            child.font_size_adjust = parent.font_size_adjust;
+            child.font_size_adjust = parent.font_size_adjust.clone();
             true
         }
         "font-feature-settings" => {
@@ -1124,7 +1124,7 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
             true
         }
         "font-size-adjust" => {
-            style.font_size_adjust = default_style.font_size_adjust;
+            style.font_size_adjust = default_style.font_size_adjust.clone();
             true
         }
         "font-feature-settings" => {

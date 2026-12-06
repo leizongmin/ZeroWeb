@@ -163,6 +163,9 @@ pub(crate) fn font_size_adjustment(value: &zero_style_system::FontSizeAdjustValu
             let target = match basis {
                 zero_style_system::FontSizeAdjustBasis::Number(value) => Some(*value as f32),
                 zero_style_system::FontSizeAdjustBasis::FromFont => None,
+                // 刀k326：延迟 calc 形不在此解析（计算值链已落 Number），
+                // fail-closed 不调整。
+                zero_style_system::FontSizeAdjustBasis::Calc(_) => None,
             };
             FontSizeAdjustment::Adjust { metric, target }
         }

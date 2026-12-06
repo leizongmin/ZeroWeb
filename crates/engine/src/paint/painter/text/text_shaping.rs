@@ -538,7 +538,7 @@ pub(super) fn configure_paint_ifc_advance<S: BuildHasher>(
     let mut size_adjust: HashMap<NodeId, zero_style_system::FontSizeAdjustValue> = if !shaped_fallback_enabled() {
         text_node_font_size_adjust
             .iter()
-            .map(|(&node_id, &value)| (node_id, value))
+            .map(|(&node_id, value)| (node_id, value.clone()))
             .collect()
     } else {
         HashMap::new()

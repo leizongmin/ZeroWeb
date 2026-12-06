@@ -92,18 +92,23 @@ pub enum FontSizeAdjustMetric {
 }
 
 /// CSS `font-size-adjust` target source。
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum FontSizeAdjustBasis {
     /// 显式 aspect value。
     Number(f64),
     /// 从 primary face 的对应 metric 读取 aspect value。
     FromFont,
+    /// 延迟求值的 calc() 形（刀k326，css-values-4 §8.3：math function 在
+    /// specified 面受理、范围钳制在计算值）——保原始 basis 文本，计算值
+    /// 解析期按容器/字体语境求值（css-conditional-5 #container-lengths
+    /// 容器查询单位）。求值不可决时串化保原文。
+    Calc(String),
 }
 
 /// CSS font-size-adjust 值（CSS Fonts 4 §3.6）。
 ///
 /// https://drafts.csswg.org/css-fonts-4/#font-size-adjust-prop
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum FontSizeAdjustValue {
     /// none（初始值；不调整）。
     None,
@@ -118,7 +123,7 @@ pub enum FontSizeAdjustValue {
 
 impl FontSizeAdjustValue {
     /// 返回实际使用的 metric；省略时默认为 ex-height。
-    pub fn metric(self) -> Option<FontSizeAdjustMetric> {
+    pub fn metric(&self) -> Option<FontSizeAdjustMetric> {
         match self {
             Self::None => None,
             Self::Adjust { metric, .. } => Some(metric.unwrap_or(FontSizeAdjustMetric::ExHeight)),

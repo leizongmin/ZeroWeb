@@ -174,7 +174,7 @@ fn collect_font_overrides_mode(
             if !collector.sparse_defaults
                 || !matches!(style.font_size_adjust, zero_style_system::FontSizeAdjustValue::None)
             {
-                collector.size_adjust.insert(node_id, style.font_size_adjust);
+                collector.size_adjust.insert(node_id, style.font_size_adjust.clone());
             }
             if !collector.sparse_defaults
                 || !matches!(

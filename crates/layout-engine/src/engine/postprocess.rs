@@ -1134,7 +1134,7 @@ fn fix_horizontal_static_abspos_metrics_inner(
                 child.text_node_letter_spacing.insert(tn, letter_spacing);
                 child.text_node_word_spacing.insert(tn, word_spacing);
                 child.text_node_font_families.insert(tn, cs.font_family.clone());
-                child.text_node_font_size_adjust.insert(tn, cs.font_size_adjust);
+                child.text_node_font_size_adjust.insert(tn, cs.font_size_adjust.clone());
             }
         }
     }
@@ -1179,7 +1179,7 @@ fn store_abspos_child_font_metrics(
                 };
                 child.text_node_word_spacing.insert(tn, word_spacing);
                 child.text_node_font_families.insert(tn, cs.font_family.clone());
-                child.text_node_font_size_adjust.insert(tn, cs.font_size_adjust);
+                child.text_node_font_size_adjust.insert(tn, cs.font_size_adjust.clone());
             }
         }
     }
