@@ -117,3 +117,30 @@ shadowRoot 读触发镜像/注册面 engine mutation → live 集合失效 → �
 
 GONE 11 刀键（invoker 9＋labels 1＋gethtml 第三案 1）＝11 子测翻绿：
 **92,578 + 11 → 92,589，距 DC-3 校准线 ≥94,093 = 1,504**。
+
+## 电池收账（双轮＋A/B 基线字节仲裁，2026-12-07）
+
+**首轮电池**（HEAD c063082a3，bin aff3c9ac，clean worktree `/home/lei/work/zw3-k233-clean` 双轮；s1↔s2 除 1 行 wobble Timeout 恒等）：
+
+- GONE 13×2 轮：11 刀键（invoker 9＋labels 1＋gethtml case-3 1）＋event-path 1 跨流红利＋per-document about:blank 1 环境形。
+- **重大回归：gethtml.html 矩阵页 1236P/1145F/1T（锚 2254P/0F）**——失败区起点＝命令式半区首案（imperative shadow, serializable=undefined），锚轮同区间全绿。
+
+**根因（本刀 cerEligible slot-only 误判）**：s10 刀④ attachShadow 缺席默认（part05 k197 else 臂 `_zwCeDocDefault` 盖槽，域语义）与 part03 adopt 走查无 slot 臂把 registry 槽盖到**选项缺席根**上；slot-only 判据把域槽误读为发射资格 → 命令式根整块发射 `shadowrootcustomelementregistry` → 矩阵 assert_equals 整块翻红。solo 期「语料无负面钉面」判定证伪——负面钉＝矩阵命令式半区全量期望串（期判定经 ugrep 陷阱污染，awk 复核仍漏动态构建期望）。
+
+**A/B 基线仲裁**（0a44d452c＝锚电池同源字节，干净 worktree bin c4c73173 双轮，s1↔s2 除 slotchange 1 行 wobble 恒等）：
+
+- gethtml.html 矩阵 2543P/**0F**/1T 双轮 → 矩阵回归＝HEAD-only 字节域，坐落本刀。
+- 13 gone 键基线全红 → 刀增益字节级坐实。
+- **时域红束（字节无关）**：constructor `constructor` 1F、form-disabled-callback 1F、per-document 整页死、reflect-html-for 整页死（`mergeElements` ReferenceError）、declarative-shadow-dom-opt-in 4F——基线字节今日同形，非本刀账。
+
+**收账修正**（part05 四点，bin 7c6a3b50）：attachShadow 两臂（factory / k197）显式 `customElementRegistry` 选项时盖 `_zwCeRegExplicit = true`；两 cerEligible 位恢复 `declarative === true || _zwCeRegExplicit === true` 并集判据。刀④默认盖槽域语义原样保留。solo：gethtml-serialization 1P/2F（case-3 仍绿）＋commandfor 3P/0F（RT 臂零扰动）。
+
+**修正后电池**（双轮，s1↔s2 **严格恒等**）：
+
+- gethtml.html **0F 双轮**（s1 2198P / s2 3446P，预算截断浮动）——回归清除。
+- vs 锚 239 键：anchor-only 13（＝11 刀键＋2 红利）＋fixup-only 8（＝时域红束全量）——**零未解释残差**；修正后 HEAD-only vs 基线今日＝空集。
+- 电池总 Pass（锚 16681 / 修正 s1 16287 / s2 17535）：时域红束（reflect-html-for 死＝−364 级）＋页预算浮动污染绝对计数；census 暂记 92,589（+11 刀增量字节仲裁成立）维持，红束消解前不重测绝对线。
+
+**时域翻转观察（未定因挂账）**：reflect-html-for 锚电池 16:22Z 364P 全绿 → 同源 bin 基线 18:44Z 整页死；语料页/helper mtime 10-30 未变；窗口内语料变化＝兄弟席 zz-k233-probe* 迭代（19 文件）＋本席 invoker-utils.js 补拉。constructor/per-document/opt-in 同束。待探针清理后复跑基线电池定因。
+
+**工具纪要**：launcher `|| echo RC=` 吞 make 失败仍写 EXIT=0（RC 行权威，本轮 RC=2＝页脚本错常态）；多文件 awk NR 跨文件累积（FILENAME:NR 标签虚高，逐文件用 FNR）；ugrep 大日志静默零输出陷阱（提取一律 LC_ALL=C awk）。

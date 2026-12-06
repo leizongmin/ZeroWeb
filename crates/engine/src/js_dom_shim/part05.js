@@ -5055,6 +5055,11 @@
         if (init && typeof init === 'object' && 'customElementRegistry' in init
             && typeof _zwCeExtractRegistryOption === 'function') {
           try { shadow._zwCERegistry = _zwCeExtractRegistryOption(init); } catch (_eCeSrF) {}
+          // 刀k233 收账修正：显式 customElementRegistry 选项＝发射资格旗——gethtml
+          // shadowrootcustomelementregistry 回写只认本旗（或声明式印记），不认
+          // s10 刀④缺席默认盖槽（域语义槽，发射面无涉）。无旗根即使被走查/
+          // 默认臂盖上 registry 槽也不发射（gethtml.html 矩阵命令式半区 1145F 根因）。
+          try { shadow._zwCeRegExplicit = true; } catch (_eK233fxf) {}
           if (shadow._zwCERegistry && shadow._zwCERegistry !== _ZW_CE_NULL_REG) globalThis.__zwCeScopedActive = true;
           // 刀122d（wptfyi-dom s10k146）：shadow 根入关联根表（define 时文档归组走查
           // 的关联序来源——早于 define 的 imperative SR 候选经此升级；null 印记不入）。
@@ -10014,6 +10019,9 @@
       try {
         var _srRegH = _zwCeExtractRegistryOption(init);
         _srWrap._zwCERegistry = _srRegH;
+        // 刀k233 收账修正：显式选项旗（同 factory 臂）——发射资格与刀④缺席默认
+        // 盖槽（下方 else 臂，域语义）分离。
+        try { _srWrap._zwCeRegExplicit = true; } catch (_eK233fxh) {}
         if (_srRegH && _srRegH !== _ZW_CE_NULL_REG) globalThis.__zwCeScopedActive = true;
         // 刀122d（wptfyi-dom s10k146）：shadow 根入关联根表（define 时文档归组走查
         // 关联序来源；null 印记不入）。
@@ -10497,12 +10505,13 @@
       // registry option 不进序列化，upstream 序列化 spec 无此映射）。
       return { mode: srObj.mode, delegatesFocus: srObj.delegatesFocus, clonable: srObj.clonable,
         serializable: srObj.serializable,
-        // 刀k233：cerEligible 去 declarative 共 conjunct——根带自有 registry（含
-        // 命令式 attachShadow init customElementRegistry 选项）即回写
-        // shadowrootcustomelementregistry（reference-target gethtml-serialization
-        // 第三案钉面：命令式根显式 shadowRoots 列举下亦发射；s10 刀⑧
-        // 「declarative 限定」为旧判读，语料无负面钉面）。
-        cerEligible: srObj._zwCERegistry !== undefined,
+        // 刀k233 收账修正：cerEligible＝声明式印记或显式 customElementRegistry
+        // 选项旗（_zwCeRegExplicit，attachShadow 两臂盖印）。纯 slot-in 判据证伪
+        // ——s10 刀④ attachShadow 缺席默认与 adopt 走查（part03 无 slot 臂）把
+        // 选项缺席根也盖上 registry 槽（域语义），slot-only 判据令 gethtml.html
+        // 矩阵命令式半区整块发射 cer＝1145F 电池回归；s10 刀⑧「declarative
+        // 限定」旧判读对第三案（命令式 init 选项）确欠，本修正为两判据并集。
+        cerEligible: (srObj.declarative === true || srObj._zwCeRegExplicit === true) && srObj._zwCERegistry !== undefined,
         kids: srObj.childNodes || [],
         // 刀k233：shadowrootreferencetarget 回写载体（getHTML/序列化发射面读——
         // null 不发射、空串发射 `=""`；声明式视图 own 数据字段直读同 asas 形）。
@@ -10531,11 +10540,11 @@
       try { kids = _handleChildNodes(reg.handle); } catch (_eRrK) { kids = null; }
     }
     if (!kids) kids = _handleChildren[reg.handle] || [];
-    // 刀⑧：同 factory 臂——根带自有 registry 槽位（hydrate/transfer 按 `r` 盖
-    // DECL_NULL；initialize 换实例；刀k233 起含命令式 init registry 选项根）→
-    // 回写属性。
-    var _rr180Cer = false;
-    try { _rr180Cer = rootObj._zwCERegistry !== undefined; } catch (_eRrCer) { _rr180Cer = false; }
+    // 刀⑧：同 factory 臂——声明式印记或显式 registry 选项旗（刀k233 收账修正，
+    // _zwCeRegExplicit；纯 slot-in 判据证伪同 factory 臂注）＋自有 registry 槽位
+    // （hydrate/transfer 按 `r` 盖 DECL_NULL；initialize 换实例）→ 回写属性。
+    var _rr180Cer = meta.declarative === true || rootObj._zwCeRegExplicit === true;
+    try { _rr180Cer = _rr180Cer && rootObj._zwCERegistry !== undefined; } catch (_eRrCer) { _rr180Cer = false; }
     return { mode: meta.mode, delegatesFocus: meta.delegatesFocus, clonable: meta.clonable,
       serializable: meta.serializable, cerEligible: _rr180Cer, kids: kids,
       // 刀206（wptfyi-dom）：authored shadowrootadoptedstylesheets 原值随根解析下发
