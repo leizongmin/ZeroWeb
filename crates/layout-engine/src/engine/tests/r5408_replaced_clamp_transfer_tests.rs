@@ -170,9 +170,11 @@ fn r5408_no_ratio_signal_suppresses_transfer() {
 
 /// 回归锚（css-sizing aspect-ratio replaced-element-045）：max-height:none 内部表示
 /// Px(INFINITY)，门漏判曾把**全部** both-auto 替换盒当有 max-height 而按 laid_h×attr 比
-/// 错传（corpus 045 canvas 100×100 被写 400×400，3×3 定谳）。本形在单元环境无 R3994
-/// coercion（corpus 语义由其全量窗口验证），broken 门下会写 laid_h×(40/10)=280——
-/// 门修后臂惰性，保持 padding 内含 border-box 40+60+60=160。
+/// 错传（corpus 045 canvas 被写 400×400，3×3 定谳）。断言口径＝corpus oracle 锁值
+///（ref-filled-green-100px-square 100px 绿方＋页面自注释「coerced natural-size should
+/// be 40px by 40px」）：natural 40×10 经 aspect-ratio:1 coerce 成 content 40×40，各轴
+/// 只加本轴 padding（width 轴 +60、height 轴 +60）→ border-box 100×100。045 双通道
+/// 0.00% 绿实证（R5570 轮）；旧期望 160 为「40+60+60」双计 padding 的误推导。
 #[test]
 fn r5408_max_height_none_is_not_a_constraint() {
     let html = r#"<html><body style="margin:0">
@@ -186,13 +188,13 @@ fn r5408_max_height_none_is_not_a_constraint() {
     let (doc, root) = layout_html_with_signals(html, sizes, std::collections::HashMap::new());
     let canvas = find_by_id(&root, &doc, "c").expect("canvas");
     assert!(
-        approx(canvas.width, 160.0),
-        "no real min/max-height → arm inert (broken gate would give 280); got {}",
+        approx(canvas.width, 100.0),
+        "no real min/max-height → arm inert (broken gate would give 280); coerced 40 + padding-right 60 = border-box 100; got {}",
         canvas.width
     );
     assert!(
-        approx(canvas.height, 160.0),
-        "arm inert: same as kill-switch OFF env (160); got {}",
+        approx(canvas.height, 100.0),
+        "arm inert: coerced 40 + padding-bottom 60 = border-box 100 (corpus oracle 100px square); got {}",
         canvas.height
     );
 }
