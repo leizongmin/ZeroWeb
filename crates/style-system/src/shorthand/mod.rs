@@ -1915,6 +1915,18 @@ fn expand_flex(value: &str, important: bool, specificity: (u32, u32, u32)) -> Ve
     // `f64::parse` 拒绝带单位的长度/百分比（"100px"/"50%"），但接受 "inf"/"nan"，
     // 故用 `is_finite()` 排除这两个非有效 CSS 数字的边界。
     let is_number = |s: &str| s.parse::<f64>().map(|n| n.is_finite()).unwrap_or(false);
+    // grow/shrink 槽文法 = <number>（css-values-4 §8.1：math functions 在 <number>
+    // 语境合法）——裸数字直解；math 表达式须 <number> 型（calc_expr_is_number 型别
+    // 表）：`calc(infinity)`/`calc(1 + 2)` 过门交长手 R5333 臂求值（∞/负值语义拒绝
+    // 在长手），`calc(1px)` 型别 Length 不过门（单值臂落到 basis、三值臂整条无效，
+    // 与 `flex: 100px 1 0px` 同判）。R5562：旧裸 parse 门把 `flex: calc(infinity)
+    // 0 0px`（flex-grow-009 页形）三长手整条丢弃 → grow 回落 0。
+    let is_number_slot = |s: &str| {
+        is_number(s)
+            || zero_css_parser::values::parse_math_function(s)
+                .map(|e| zero_css_parser::values::parse_extended::calc_expr_is_number(&e))
+                .unwrap_or(false)
+    };
 
     if value.eq_ignore_ascii_case("none") {
         return vec![mk("flex-grow", "0"), mk("flex-shrink", "0"), mk("flex-basis", "auto")];
@@ -1941,9 +1953,9 @@ fn expand_flex(value: &str, important: bool, specificity: (u32, u32, u32)) -> Ve
         return vec![];
     };
     match parts.len() {
-        // 单值：<number> → grow；否则（<width>/关键字）→ basis
+        // 单值：<number>（含 <number> 型 math）→ grow；否则（<width>/关键字）→ basis
         1 => {
-            if is_number(parts[0]) {
+            if is_number_slot(parts[0]) {
                 // R2754：spec §7.1.1 省略 basis 时 flex-basis=0%（百分比，非长度 0）；
                 // Chromium getComputedStyle `flex: 1` → flex-basis "0%"（oracle 核实）。
                 vec![
@@ -1973,8 +1985,8 @@ fn expand_flex(value: &str, important: bool, specificity: (u32, u32, u32)) -> Ve
         // 非文法）必须返回空，否则 CSS.supports 对非法简写形判伪真。
         // https://drafts.csswg.org/css-flexbox-1/#flex-property
         3 => {
-            if !is_number(parts[0])
-                || !is_number(parts[1])
+            if !is_number_slot(parts[0])
+                || !is_number_slot(parts[1])
                 || crate::property::parse::parse_flex_basis(parts[2]).is_none()
             {
                 return vec![];

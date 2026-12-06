@@ -614,6 +614,37 @@ fn test_expand_flex_three_values() {
     );
 }
 
+/// R5562（css-values-4 §8.1 × css-flexbox-1 §7.1.1）：grow/shrink 槽 `<number>`
+/// 语境合法含 math functions——`flex: calc(infinity) 0 0px`（flex-grow-009 页形）
+/// 三长手不得整条丢弃（旧裸 parse 门整条拒收 → grow 回落 0，taffy R5333 ∞ 分配臂
+/// 无从触发）；`calc(1px)` 非 <number> 型不过门（三值臂整条无效、单值臂落 basis）。
+#[test]
+fn test_expand_flex_math_number_slots_r5562() {
+    // <number> 型 math 过门透传（求值与 ∞/负值语义拒绝在长手 R5333 臂）
+    assert_eq!(
+        flex_parts("calc(infinity) 0 0px"),
+        ("calc(infinity)".to_string(), "0".to_string(), "0px".to_string())
+    );
+    assert_eq!(
+        flex_parts("calc(1 + 2) 1 30px"),
+        ("calc(1 + 2)".to_string(), "1".to_string(), "30px".to_string())
+    );
+    // 单值 <number> 型 math → grow 槽（歧义按型别消解，省略 basis→0%）
+    assert_eq!(
+        flex_parts("calc(infinity)"),
+        ("calc(infinity)".to_string(), "1".to_string(), "0%".to_string())
+    );
+    // 非 <number> 型 math：三值臂整条无效；单值臂落 basis（<width> 语境）
+    assert_eq!(
+        flex_parts("calc(1px) 1 0px"),
+        ("".to_string(), "".to_string(), "".to_string())
+    );
+    assert_eq!(
+        flex_parts("calc(100px)"),
+        ("0".to_string(), "1".to_string(), "calc(100px)".to_string())
+    );
+}
+
 // ── 辅助函数测试 ──
 
 #[test]
