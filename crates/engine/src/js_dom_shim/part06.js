@@ -4178,6 +4178,9 @@
   // 刀k312 face 指纹（progress() computed 收官：write-face ctx 富化＋混族
   // % 树保留——bin 数据段字面，chain12 电池指纹门 grep 用）。
   var _zwK312Face = 'ZW-K312-PROGRESS-COMPUTED-FACE';
+  // 刀k312b face 指纹（rex 镜像 fallback＋validate scratch root 哨兵＋opacity
+  // gCS 宿主通道勘形——gen15 bin 数据段字面，指纹门 grep 用）。
+  var _zwK312bFace = 'ZW-K312B-REX-MIRROR-FACE';
   if (typeof globalThis.CSSContainerRule !== 'function') {
     globalThis.CSSContainerRule = function CSSContainerRule() {};
   }

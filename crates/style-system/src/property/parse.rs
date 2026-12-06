@@ -1299,9 +1299,12 @@ pub(crate) fn eval_int_math_value(
             sibling_count: sibling.map(|(_, count)| count),
             font_size: Some(font),
             root_font_size: Some(root_font_px.unwrap_or(crate::computed::ROOT_FONT_SIZE)),
-            // k312：rex 随根字号真值 ×0.5 约定派生（None = 根不可知维持
-            // fail-closed）；lh 随消费方 used 行高基准。
-            root_x_height: root_font_px.map(|r| r * 0.5),
+            // k312：rex 随根字号真值 ×0.5 约定派生；根不可知（探测面/级联
+            // dummy）按初始根字号 16 口径镜像 fallback（css-parser
+            // eval_number_with_font_metrics 同刀——progress-computed order 链
+            // 2rex 实参叶真值缺时整树 None 误拒，scale 臂镜像后翻绿本臂未随）
+            // https://drafts.csswg.org/css-values-4/#font-relative-lengths
+            root_x_height: Some(root_font_px.unwrap_or(crate::computed::ROOT_FONT_SIZE) * 0.5),
             line_height: line_height_px,
             x_height: Some(font * 0.5),
             ch_width: Some(font * 0.5),

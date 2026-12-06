@@ -2886,7 +2886,8 @@ pub fn eval_calc_with_font(
 /// [`eval_calc_with_font`] 旧径 byte 同形——scale-animation
 /// `sign(20rem - 20px)` 判例）；`line_height_px` None = lh 叶 fail-closed
 ///（[`CalcContext::line_height`] 同口径）。root_x_height 随根真值 ×0.5
-/// 约定派生（rex 叶）；根不可知时 None → rex fail-closed（既有口径）。
+/// 约定派生（rex 叶）；根不可知时按初始根字号 16px 同口径派生（rem
+/// fallback 镜像，k312）。
 /// https://drafts.csswg.org/css-values-4/#font-relative-lengths
 pub fn eval_number_with_font_metrics(
     expr: &CalcExpr,
@@ -2900,7 +2901,14 @@ pub fn eval_number_with_font_metrics(
             let ctx = CalcContext {
                 font_size: Some(f),
                 root_font_size: Some(root_font_size_px.unwrap_or(16.0)),
-                root_x_height: root_font_size_px.map(|r| r * 0.5),
+                // k312：rex 叶镜像 rem 上一行 fallback——root 真值不可知（级联
+                // drop-if-invalid dummy/写门 scratch）≠ rex 无解：按初始根字号
+                // 16px 口径派生 x-height（css-values-4：rex = root element
+                // x-height，浏览器初始根字号恒 16px 可解析）。None → rex 死的
+                // 旧口径使级联合法形整拒误伤（progress-computed scale 链 2rex
+                // 实参叶）；真值在场时（真实级联 root_font_size 穿线）仍按真值。
+                // https://drafts.csswg.org/css-values-4/#font-relative-lengths
+                root_x_height: Some(root_font_size_px.unwrap_or(16.0) * 0.5),
                 line_height: line_height_px,
                 // ex/ch/视口默认基准（k221）同 [`eval_calc_with_default_font`]
                 // 口径：字体相对维度按元素字号比例约定（×0.5，16px→8px），

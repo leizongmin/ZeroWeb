@@ -32,8 +32,7 @@ fn k312_calc_progress_mixed_family_truth_table() {
 #[test]
 fn k312_eval_number_with_font_metrics_six_chain() {
     let expr = parse_math_function(SIX_CHAIN).unwrap();
-    // 旧径（root/lh 缺）→ lh/rex 叶 fail-closed → None（回归锚：写面拒形）。
-    // （不钉具体旧值——口径分形不钉墓碑。）
+    // 旧径（root 真值缺）→ lh 叶仍 fail-closed 整树 None（写面拒形保真）。
     // 富基准（font 10 / root 10 / lh 12）→ sign +1、outer 钳 1 ×10 → 10。
     let v = eval_number_with_font_metrics(&expr, Some(10.0), Some(10.0), Some(12.0), None);
     assert_eq!(v, Some(10.0), "六链富基准应 10");
@@ -51,6 +50,18 @@ fn k312_eval_number_with_font_metrics_none_keeps_legacy() {
     assert_eq!(
         eval_number_with_font_metrics(&expr, Some(10.0), Some(10.0), None, None),
         Some(21.0)
+    );
+    // k312 rex 镜像钉：root None → 初始根字号 16 口径（rex=8）→ 2rex+1=17；
+    // root 真值 10 → rex=5 → 2rex+1=11（rem fallback 镜像同形判例，
+    // progress-computed scale 链 2rex 实参叶驱动）。
+    let rex_expr = parse_math_function("calc(2rex + 1px)").unwrap();
+    assert_eq!(
+        eval_number_with_font_metrics(&rex_expr, Some(10.0), None, None, None),
+        Some(17.0)
+    );
+    assert_eq!(
+        eval_number_with_font_metrics(&rex_expr, Some(10.0), Some(10.0), None, None),
+        Some(11.0)
     );
 }
 

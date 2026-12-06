@@ -2202,11 +2202,25 @@
   };
 
   // opacity computed：number/%/calc()/min()/max()/clamp() → clamp [0,1]。
-  globalThis.__zwOpacityComputed = function (raw) {
+  globalThis.__zwOpacityComputed = function (raw, elt) {
     var t = _zwCCStripComments(raw).trim();
     if (!t) return '';
     var r = _zwCCEval(t);
-    if (r !== r) return /^calc\(/i.test(t) ? '0' : '';
+    if (r !== r) {
+      // k312b：JS 求值 NaN（progress()/lh/rex 等本管线无元素语境的形——
+      // em/lh/根字号基准缺失）→ 宿主级联答案优先（style-system apply 元素
+      // 真值 font/root/lh 求 style.opacity——k312/k312b 修后 progress-computed
+      // 六链宿主 computed 0.4）。宿主 miss（''/桥缺/elt 缺省调用方）维持
+      // calc 形 '0' 旧兜底零漂（css-color NaN 形旧径语义不变）。
+      // https://drafts.csswg.org/css-values-4/#font-relative-lengths
+      if (elt && elt.__zwSelector && typeof globalThis.__zw_get_computed_style === 'function') {
+        try {
+          var opHost = globalThis.__zw_get_computed_style(String(elt.__zwSelector), 'opacity');
+          if (opHost) return String(opHost);
+        } catch (_eOpH) {}
+      }
+      return /^calc\(/i.test(t) ? '0' : '';
+    }
     var v = r.pct ? r.v / 100 : r.v;
     v = Math.min(1, Math.max(0, v));
     return _zwCCNum(v);

@@ -4840,6 +4840,13 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
     // cqh/cqb 无哨兵（container_height 本轮窄口径不穿，探测面维持拒式）。
     let mut scratch = ComputedStyle::default();
     scratch.container_inline_size = Some(100.0);
+    // k312：root-relative 叶（rex）可解析性哨兵（css-values-4 §font-relative-
+    // lengths）——rex 有效性不依赖根真值（型别判决），scratch root=None 时
+    // eval ctx root_x_height fail-closed 整拒误伤合法形（progress-computed
+    // scale 链 2rex 实参叶）；哨兵 16px 同引擎默认根字号口径，探测值非真值
+    //（k253 cq 哨兵同款——真实 apply 面元素 root_font_size 真值不受扰）。
+    // https://drafts.csswg.org/css-values-4/#font-relative-lengths
+    scratch.root_font_size = Some(16.0);
     apply_property_value(&mut scratch, &prop, v)
 }
 

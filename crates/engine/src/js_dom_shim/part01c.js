@@ -2347,7 +2347,8 @@
       var opRaw = _zwPlainDecl(elt, 'opacity');
       if (opRaw && typeof globalThis.__zwOpacityComputed === 'function') {
         try {
-          var opV = globalThis.__zwOpacityComputed(opRaw);
+          // k312b：elt 透传（NaN 形宿主通道直达——progress-computed 六链）。
+          var opV = globalThis.__zwOpacityComputed(opRaw, elt);
           if (opV !== '') return opV;
         } catch (_eOpC) {}
         return '';
