@@ -3637,7 +3637,7 @@
     'HTMLEmbedElement','HTMLFieldSetElement','HTMLFontElement','HTMLFrameElement','HTMLFrameSetElement',
     'HTMLHRElement','HTMLHeadElement','HTMLHeadingElement','HTMLHtmlElement','HTMLIFrameElement',
     'HTMLImageElement','HTMLInputElement','HTMLLIElement','HTMLLabelElement','HTMLLegendElement',
-    'HTMLLinkElement','HTMLMapElement','HTMLMarqueeElement','HTMLMediaElement','HTMLMenuElement','HTMLMetaElement','HTMLMeterElement',
+    'HTMLLinkElement','HTMLMapElement','HTMLMarqueeElement','HTMLMediaElement','HTMLMenuBarElement','HTMLMenuElement','HTMLMenuItemElement','HTMLMenuListElement','HTMLMetaElement','HTMLMeterElement',
     'HTMLModElement','HTMLOListElement','HTMLObjectElement','HTMLOptGroupElement','HTMLOptionElement',
     'HTMLOutputElement','HTMLParagraphElement','HTMLParamElement','HTMLPictureElement','HTMLPreElement',
     'HTMLProgressElement','HTMLQuoteElement','HTMLScriptElement','HTMLSelectElement','HTMLSlotElement',
@@ -12966,7 +12966,14 @@
     // 期望 HTMLMarqueeElement：tag（toStringTag 合成臂）＋instanceof（getPrototypeOf
     // 同表路由）两面；构造器经 _zwHtmlElementIfaces 列表追加自动建（链 HTMLElement））。
     // https://html.spec.whatwg.org/multipage/obsolete.html#htmlmarqueeelement
-    marquee: 'HTMLMarqueeElement', menu: 'HTMLMenuElement', meta: 'HTMLMetaElement',
+    marquee: 'HTMLMarqueeElement', menu: 'HTMLMenuElement',
+    // 刀k209（wptfyi-html）：menu redesign 三元素入表（tentative 语料 html/semantics/menu/
+    // idlharness.https.html add_objects 钉面：menubar/menulist/menuitem 各自专属接口）。
+    // getPrototypeOf（part05）同表路由，行加即 tag/instanceof 两面同修；构造器经
+    // _zwHtmlElementIfaces 列表追加自动建（链 HTMLElement）；IDL 成员表 part17。
+    // https://open-ui.org/components/menu.explainer
+    menubar: 'HTMLMenuBarElement', menuitem: 'HTMLMenuItemElement', menulist: 'HTMLMenuListElement',
+    meta: 'HTMLMetaElement',
     meter: 'HTMLMeterElement', nav: 'HTMLElement', nobr: 'HTMLElement', noembed: 'HTMLElement',
     noframes: 'HTMLElement', noscript: 'HTMLElement', object: 'HTMLObjectElement', ol: 'HTMLOListElement',
     optgroup: 'HTMLOptGroupElement', option: 'HTMLOptionElement', output: 'HTMLOutputElement',
@@ -42796,7 +42803,7 @@ return e;
     // 三接口；input-invalid「interestForElement should not be available on input」钉面
     // ——原 DC-2 全元素预置把 input 的 `in` 泄成 true）。getter/setter trap 臂同轴
     // 收窄（part04 同刀注）。
-    if (_inTag === 'A' || _inTag === 'AREA' || _inTag === 'BUTTON') { _inNames.push('interestForElement'); }
+    if (_inTag === 'A' || _inTag === 'AREA' || _inTag === 'BUTTON' || _inTag === 'MENUITEM') { _inNames.push('interestForElement'); } // 刀k209：menuitem 同门
     if (_inTag === 'LABEL') { _inNames.push('htmlFor', 'control', 'form'); }
     else if (_inTag === 'TEMPLATE') { _inNames.push('htmlFor'); }
     else if (_inTag === 'OUTPUT') { _inNames.push('htmlFor', 'form'); }

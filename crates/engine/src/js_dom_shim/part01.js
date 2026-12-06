@@ -1285,6 +1285,19 @@
     // 无 mode 条目、全栈 walk/light dismiss 死路，k117 双列表模型暴露）。
     return _pvLow === 'auto' || _pvLow === '' ? 'auto' : _pvLow === 'hint' ? 'hint' : 'manual';
   }
+  // 刀k209（wptfyi-html）：menulist 隐式 popover 资格 helper。menu redesign（Chrome
+  // menu explainer，tentative 语料 html/semantics/menu/）：menulist 元素是 implicit
+  // popover——无 popover 内容属性时 showPopover/hidePopover/:popover-open 仍按 auto
+  // popover 工作，但 popover IDL 反射（_zwReadPopover 直读，getter/setter 面）缺省恒
+  // null（menulist-popover-attribute「menulist is a popover by default」全案钉面：
+  // 缺省 popover===null 且 showPopover():popover-open 成立、显式 'auto'/'manual'/null
+  // 各轮 show/hide 均成立）。本 helper 仅供资格判定/伪类面，反射读不动。
+  // https://open-ui.org/components/menu.explainer
+  function _zwPopoverTypeOrImplicit(sel, handle) {
+    var _m209T = _zwReadPopover(sel, handle);
+    if (_m209T !== null) return _m209T;
+    try { return _zwTagFast(sel, handle) === 'MENULIST' ? 'auto' : null; } catch (_m209E) { return null; }
+  }
   // 刀168（wptfyi-html）：非 showing popover 的 UA 隐藏态探针。spec 渲染节 UA 规则
   // `[popover]:not(:popover-open):not(dialog[open]) { display: none }` 不在引擎级联
   //（style-system defer 注记），isElementVisible 类探针（offsetWidth/Height/
@@ -1439,14 +1452,14 @@
     var _pivSrcStore = _zwPopoverTakeInvokerSourceR4400(key); // 刀107：invoker 命令源 take-at-entry（dialog R4400 同形）
     var _pivSrc = (explicitSource != null) ? explicitSource : _pivSrcStore;
     if (_zwPvShowBusy || _zwPvHideNest > 0) throw new (globalThis.DOMException || DOMException)('showPopover: a popover show or hide is already in progress', 'InvalidStateError');
-    var _p110Type = _zwReadPopover(sel, handle);
+    var _p110Type = _zwPopoverTypeOrImplicit(sel, handle); // 刀k209：menulist 隐式 popover 资格
     if (_p110Type === null) throw new (globalThis.DOMException || DOMException)('showPopover: not a popover element', 'NotSupportedError');
     if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('showPopover: element is not connected', 'InvalidStateError');
     if (_zwTopLayer[key]) return; // spec validity 布尔 false → 静默 no-op（非 DOMException 不抛）
     _zwPvShowBusy = true;
     try {
       if (!_dispatchWithBubble(key, sel, handle, _makeToggleEvent('beforetoggle', 'closed', 'open', true, _pivSrc))) return;
-      var _p110Type2 = _zwReadPopover(sel, handle); // beforetoggle 后 re-validity（spec「could have disconnected this element or changed its popover attribute」）
+      var _p110Type2 = _zwPopoverTypeOrImplicit(sel, handle); // beforetoggle 后 re-validity（spec「could have disconnected this element or changed its popover attribute」；刀k209 隐式资格同门）
       if (_p110Type2 === null) throw new (globalThis.DOMException || DOMException)('showPopover: not a popover element', 'NotSupportedError');
       if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('showPopover: element is not connected', 'InvalidStateError');
       var _p117Ancestor = null;
@@ -1467,7 +1480,7 @@
         _zwPvHideStackUntil(_p117Ancestor ? _p117Ancestor.k : null, 'Hint', true, false);
         if (_p117Eff === 'auto') _zwPvHideStackUntil(_p117Ancestor ? _p117Ancestor.k : null, 'Auto', true, false);
         // walk 内 beforetoggle 可断连/摘属性 → 重校验（刀110 ④既有面，扩到双 walk 后）
-        var _p110Type3 = _zwReadPopover(sel, handle); // dismiss 后 type-changed/断连重校验
+        var _p110Type3 = _zwPopoverTypeOrImplicit(sel, handle); // dismiss 后 type-changed/断连重校验（刀k209 隐式资格同门）
         if (_p110Type3 !== _p110Type2) throw new (globalThis.DOMException || DOMException)('showPopover: popover type changed during show', 'InvalidStateError');
         if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('showPopover: element is not connected', 'InvalidStateError');
         _zwPvMode[key] = _p117Eff; // opened in popover mode 落位（manual 不入册——无列表成员资格）
@@ -1496,7 +1509,7 @@
       try { _pv5400Orig = _zwDialogFocusedElR4600(); } catch (_ePv5400O) {}
       try { _zwPvFocusingStepsR5400(sel, handle); } catch (_ePv5400F) {}
       if (_pv5400Cap && _pv5400Orig) {
-        try { if (_zwReadPopover(sel, handle) !== null) _expando[key + '::pvPrevFocusedR5400'] = _pv5400Orig; } catch (_ePv5400S) {}
+        try { if (_zwPopoverTypeOrImplicit(sel, handle) !== null) _expando[key + '::pvPrevFocusedR5400'] = _pv5400Orig; } catch (_ePv5400S) {}
       }
       _dispatchWithBubble(key, sel, handle, _makeToggleEvent('toggle', 'closed', 'open', false, _pivSrc));
     } finally {
@@ -1658,7 +1671,7 @@
     // 刀171：spec focusPreviousElement 缺省 true（hidePopover/togglePopover/invoker
     // hide/close request 面）；light dismiss、show walk、showModal 显式 false。
     if (focusRestore === undefined) focusRestore = true;
-    if (_zwReadPopover(sel, handle) === null && !attrChangeHide) throw new (globalThis.DOMException || DOMException)('hidePopover: not a popover element', 'NotSupportedError');
+    if (_zwPopoverTypeOrImplicit(sel, handle) === null && !attrChangeHide) throw new (globalThis.DOMException || DOMException)('hidePopover: not a popover element', 'NotSupportedError');
     if (!_zwTopLayer[key]) return;
     if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('hidePopover: element is not connected', 'InvalidStateError');
     var _p117Nested = !!_zwPvHiding[key];
@@ -1675,12 +1688,12 @@
         if (_p117Mode === 'auto') _zwPvHideStackUntil(key, 'Auto', fireEvents, focusRestore);
         // walk 内 beforetoggle 可断连/摘属性 → 重校验（spec step 4 尾；method 面抛、walk 面吞）。
         // 刀167：attrChangeHide 形缺属性容忍（处理器内移属性 → hide 仍走完，见入口注）。
-        if (_zwReadPopover(sel, handle) === null && !attrChangeHide) throw new (globalThis.DOMException || DOMException)('hidePopover: not a popover element', 'NotSupportedError');
+        if (_zwPopoverTypeOrImplicit(sel, handle) === null && !attrChangeHide) throw new (globalThis.DOMException || DOMException)('hidePopover: not a popover element', 'NotSupportedError');
         if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('hidePopover: element is not connected', 'InvalidStateError');
       }
       if (fireEvents) {
         if (!_dispatchWithBubble(key, sel, handle, _makeToggleEvent('beforetoggle', 'open', 'closed', true, _pivSrc))) return;
-        if (_zwReadPopover(sel, handle) === null && !attrChangeHide) throw new (globalThis.DOMException || DOMException)('hidePopover: not a popover element', 'NotSupportedError');
+        if (_zwPopoverTypeOrImplicit(sel, handle) === null && !attrChangeHide) throw new (globalThis.DOMException || DOMException)('hidePopover: not a popover element', 'NotSupportedError');
         if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('hidePopover: element is not connected', 'InvalidStateError');
       }
       delete _zwTopLayer[key];

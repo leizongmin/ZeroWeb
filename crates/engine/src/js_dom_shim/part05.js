@@ -24215,6 +24215,13 @@
       var tag = '';
       try { tag = String(el.localName || '').toLowerCase(); } catch (_eT) { tag = ''; }
       if (tag === 'button') return true;
+      // 刀k209（wptfyi-html）：menuitem 同为 invoker 合法形态（menu redesign：menubar/
+      // menulist 内 menuitem hover/focus 隐式 interest）；disabled 拒绝
+      //（menuitem-interest-invoker「event does not dispatch if invoker menuitem is disabled」钉面）。
+      // https://open-ui.org/components/menu.explainer
+      if (tag === 'menuitem') {
+        try { return !el.hasAttribute('disabled'); } catch (_eD209) { return true; }
+      }
       if (tag === 'a' || tag === 'area') {
         try { return !!el.hasAttribute('href'); } catch (_eH) { return false; }
       }

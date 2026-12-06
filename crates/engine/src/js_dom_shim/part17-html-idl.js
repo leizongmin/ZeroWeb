@@ -48,6 +48,13 @@ HTMLMapElement:[["name",1,0,8],["areas",2,0,0]],
 HTMLMarqueeElement:[["behavior",1,0,8],["bgColor",1,0,8],["direction",1,0,8],["height",1,0,8],["hspace",1,0,32],["loop",1,0,32],["scrollAmount",1,0,32],["scrollDelay",1,0,32],["trueSpeed",1,0,16],["vspace",1,0,32],["width",1,0,8],["start",0,0,0],["stop",0,0,0]],
 HTMLMediaElement:[["error",2,0,64],["src",1,0,8],["srcObject",1,0,64],["currentSrc",2,0,8],["crossOrigin",1,0,64],["NETWORK_EMPTY",3,0,0],["NETWORK_IDLE",3,0,1],["NETWORK_LOADING",3,0,2],["NETWORK_NO_SOURCE",3,0,3],["networkState",2,0,32],["preload",1,0,8],["buffered",2,0,0],["load",0,0,0],["canPlayType",0,1,0],["HAVE_NOTHING",3,0,0],["HAVE_METADATA",3,0,1],["HAVE_CURRENT_DATA",3,0,2],["HAVE_FUTURE_DATA",3,0,3],["HAVE_ENOUGH_DATA",3,0,4],["readyState",2,0,32],["seeking",2,0,16],["currentTime",1,0,32],["fastSeek",0,1,0],["duration",2,0,32],["getStartDate",0,0,0],["paused",2,0,16],["defaultPlaybackRate",1,0,32],["playbackRate",1,0,32],["preservesPitch",1,0,16],["played",2,0,0],["seekable",2,0,0],["ended",2,0,16],["autoplay",1,0,16],["loop",1,0,16],["play",0,0,2],["pause",0,0,0],["controls",1,0,16],["volume",1,0,32],["muted",1,0,16],["defaultMuted",1,0,16],["loading",1,0,8],["audioTracks",2,0,0],["videoTracks",2,0,0],["textTracks",2,0,0],["addTextTrack",0,1,0]],
 HTMLMenuElement:[["compact",1,0,16]],
+// 刀k209（wptfyi-html）：menu redesign 三接口（tentative，spec 草案成员面最小集——
+// idlharness.https.html 非 runner 腿页；menuitem checked/disabled boolean 反射供
+// uncheck-menuitem-dismiss 谱系 IDL 写形）。
+// https://open-ui.org/components/menu.explainer
+HTMLMenuBarElement:[],
+HTMLMenuItemElement:[["checked",1,0,16],["disabled",1,0,16]],
+HTMLMenuListElement:[],
 HTMLMetaElement:[["name",1,0,8],["httpEquiv",1,0,8],["content",1,0,8],["media",1,0,8],["scheme",1,0,8]],
 HTMLMeterElement:[["value",1,0,32],["min",1,0,32],["max",1,0,32],["low",1,0,32],["high",1,0,32],["optimum",1,0,32],["labels",2,0,0]],
 HTMLModElement:[["cite",1,0,8],["dateTime",1,0,8]],
@@ -126,6 +133,9 @@ HTMLMapElement:"HTMLElement",
 HTMLMarqueeElement:"HTMLElement",
 HTMLMediaElement:"HTMLElement",
 HTMLMenuElement:"HTMLElement",
+HTMLMenuBarElement:"HTMLElement",
+HTMLMenuItemElement:"HTMLElement",
+HTMLMenuListElement:"HTMLElement",
 HTMLMetaElement:"HTMLElement",
 HTMLMeterElement:"HTMLElement",
 HTMLModElement:"HTMLElement",

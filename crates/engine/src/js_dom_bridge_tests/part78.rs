@@ -17,12 +17,13 @@
 // https://html.spec.whatwg.org/multipage/interaction.html#the-menuelement-object
 // （historical：type/label IDL 随 HTMLMenuItemElement 删除，whatwg/html PR #2742）
 
-/// 钉①：历史 menu 面 IDL 排除——(a) menuitem（HTMLUnknownElement）无 track IDL
-/// 成员（label/default/kind `in` 均 false）；(b) menu `'label' in` false；(c)
-/// menu.type= 赋值不写内容属性；(d) menu.label= 同；(e) menuitem.constructor 为
-/// HTMLUnknownElement（既有面，防刀位误伤元素构造语义）。
+/// 钉①：历史 menu 面 IDL 排除——(a) menuitem 无 track IDL 成员（label/default/kind
+/// `in` 均 false）；(b) menu `'label' in` false；(c) menu.type= 赋值不写内容属性；
+/// (d) menu.label= 同；(e) menuitem.constructor 归属（刀k209 演化为
+/// HTMLMenuItemElement——menu redesign 三接口入册，tag/instanceof/constructor 面
+/// 随 spec 演进；原钉 HTMLUnknownElement 形的防误伤本意保持）。
 /// 断言翻转：(a)(b) = has trap tag 门被撤（假阳性复活）；(c)(d) = R3069 负门被撤
-///（内容属性反射漂移复活）。
+///（内容属性反射漂移复活）；(e) = 接口归属回退/再漂移。
 #[test]
 fn historical_menu_idl_exclusion_r5249() {
     use std::sync::{Arc, Mutex};
@@ -54,7 +55,7 @@ fn historical_menu_idl_exclusion_r5249() {
              globalThis.__r5249c = String(menu.getAttribute('type') === 'context');\
              menu.label = 'new label';\
              globalThis.__r5249d = String(menu.getAttribute('label') === 'label');\
-             globalThis.__r5249e = String(mi.constructor === globalThis.HTMLUnknownElement);",
+             globalThis.__r5249e = String(mi.constructor === globalThis.HTMLMenuItemElement);",
         )
         .unwrap();
     assert_eq!(
@@ -80,7 +81,8 @@ fn historical_menu_idl_exclusion_r5249() {
     assert_eq!(
         sandbox.execute("globalThis.__r5249e").unwrap().value,
         "true",
-        "(e) menuitem.constructor 为 HTMLUnknownElement（既有面，刀位不伤元素构造语义）"
+        "(e) menuitem.constructor 为 HTMLMenuItemElement（刀k209 演化：menu redesign 三接口入册，\
+         menuitem 从 HTMLUnknownElement 升专属接口——历史 Unknown 形见上方根因注；防误伤本意不变）"
     );
 }
 

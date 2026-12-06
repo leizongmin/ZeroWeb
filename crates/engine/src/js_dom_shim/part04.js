@@ -118,7 +118,8 @@
         var _ivTag208 = '';
         try { _ivTag208 = String(_zwTagFast(sel, handle) || '').toUpperCase(); } catch (_eK208t) { _ivTag208 = ''; }
         if (prop === 'interestForElement'
-            && (_ivTag208 === 'A' || _ivTag208 === 'AREA' || _ivTag208 === 'BUTTON')) {
+            && (_ivTag208 === 'A' || _ivTag208 === 'AREA' || _ivTag208 === 'BUTTON'
+                || _ivTag208 === 'MENUITEM')) { // 刀k209：menuitem 同入 invoker 接口门（menu redesign invoker 形）
           if (typeof globalThis.__zwK208InterestEnsure === 'function') { try { globalThis.__zwK208InterestEnsure(); } catch (_eK208g) {} }
           var _ivAttr208 = handle ? __zw_get_attr_handle(handle, 'interestfor')
             : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'interestfor') : __zw_get_attr(sel, 'interestfor'));
@@ -7402,7 +7403,7 @@
             // 入 top-layer 但 popover 显隐态未 open——近似差（本集群无交集面）。
             // https://html.spec.whatwg.org/multipage/popover.html#the-popover-open-pseudo-class
             if (q === ':popover-open') {
-              return !!_zwTopLayer[key] && _zwReadPopover(sel, handle) !== null && _zwIsConnected(sel, handle);
+              return !!_zwTopLayer[key] && _zwPopoverTypeOrImplicit(sel, handle) !== null && _zwIsConnected(sel, handle); // 刀k209：menulist 隐式 popover 同门
             }
             // 刀180（wptfyi-html）：`:popover-closed` 同轴补臂——popover 元素（带 popover
             // 属性）非 showing 即命中（spec 同页 :popover-closed 定义；showing = top-layer
@@ -7410,7 +7411,7 @@
             // 谱系 assert_false(popover.matches(':popover-open')) 的补集形态）。
             // https://html.spec.whatwg.org/multipage/popover.html#the-popover-open-pseudo-class
             if (q === ':popover-closed') {
-              return _zwReadPopover(sel, handle) !== null && !_zwTopLayer[key];
+              return _zwPopoverTypeOrImplicit(sel, handle) !== null && !_zwTopLayer[key]; // 刀k209：menulist 隐式 popover 同门
             }
             // 刀k208（wptfyi-html）：`:interest-source` / `:interest-target` 裸伪类——
             // interest 活动态判定（open-ui interest-invokers explainer；tentative 语料
@@ -19710,7 +19711,7 @@
         } else if (p === 'interestForElement') {
           var _ivTagS208 = '';
           try { _ivTagS208 = String(_zwTagFast(sel, handle) || '').toUpperCase(); } catch (_eK208ts) { _ivTagS208 = ''; }
-          if (_ivTagS208 === 'A' || _ivTagS208 === 'AREA' || _ivTagS208 === 'BUTTON') {
+          if (_ivTagS208 === 'A' || _ivTagS208 === 'AREA' || _ivTagS208 === 'BUTTON' || _ivTagS208 === 'MENUITEM') { // 刀k209：menuitem 同门
           // 刀k208（wptfyi-html）：interestForElement spec 形 setter——镜像刀106
           // commandForElement 形（interestelement-interface 语料钉死）：①非 Element
           // → TypeError（'throws error on assignment of non Element' 案）；②value

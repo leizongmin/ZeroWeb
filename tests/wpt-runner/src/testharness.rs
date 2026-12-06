@@ -12788,7 +12788,9 @@ for(var i=0;i<all.length;i++){{var e=all[i];if(!e.getBoundingClientRect)continue
 var r=e.getBoundingClientRect();\
 if(r&&r.width>0&&r.height>0&&px>=r.left&&px<=r.right&&py>=r.top&&py<=r.bottom){{\
 if(globalThis._zwDialogModalFocusGateOk&&!globalThis._zwDialogModalFocusGateOk(e))continue;\
-var a=r.width*r.height;if(a<=bestArea){{bestArea=a;best=e;}}}}}}\
+var a=r.width*r.height;\
+if(a<=bestArea||(best&&e.contains&&e!==best&&best.contains(e))){{\
+if(a<bestArea)bestArea=a;best=e;}}}}}}\
 var imgs=document.querySelectorAll('img[usemap]');\
 for(var mi=imgs.length-1;mi>=0;mi--){{var im=imgs[mi];var rim=im.getBoundingClientRect();\
 if(!(rim&&rim.width>0&&rim.height>0&&px>=rim.left&&px<=rim.right&&py>=rim.top&&py<=rim.bottom))continue;\
