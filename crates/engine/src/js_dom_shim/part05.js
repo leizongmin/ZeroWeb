@@ -11382,9 +11382,26 @@
     var arr = _handleChildren[parentHandle] || (_handleChildren[parentHandle] = []);
     if (_fragmentHandles[child.__zwHandle]) {
       // fragment flatten：移入 fragment 的已记录子节点，清空 fragment registry。
+      // 刀k228（wptfyi-dom）：flatten 子的父反链重指 canonical 目标容器——spec
+      // concept-node-pre-insert 对 fragment 是「insert 其全部子」，fragment 本身不入
+      // 树，子的父是插入容器。旧版只搬 registry 数组，子的 `_zwNodeParent` 槽仍指
+      // 装入时的 fragment → `child.parentNode` 恒返已清空的 fragment
+      //（shadowRoot.append(template.content.cloneNode(true)) 后焦点/树走查在
+      // child→fragment 处断链——k227 disabled-delegatesFocus 页双域身份走查绕行面）。
+      // 槽写入与 part04 appendChild trap WC-M3 切片 8 / insertBefore t8i 展开臂同形
+      //（该两臂各自已修，本共享臂收编剩余通道——SR.append 漏斗 R4600
+      // handle-fragment 臂即缺位通道）。
+      // https://dom.spec.whatwg.org/#concept-node-pre-insert
       var fkids = _handleChildren[child.__zwHandle];
       if (fkids) {
-        for (var i = 0; i < fkids.length; i++) _zwSafePush(arr, fkids[i]);
+        for (var i = 0; i < fkids.length; i++) {
+          _zwSafePush(arr, fkids[i]);
+          try {
+            if (fkids[i] && fkids[i].__zwHandle && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
+              _zwNodeParent[fkids[i].__zwHandle] = { parentSel: null, parentHandle: parentHandle, nextSibling: null };
+            }
+          } catch (_eK228np) {}
+        }
         _handleChildren[child.__zwHandle] = [];
       }
     } else {
@@ -11407,11 +11424,17 @@
     // 即断（WPT Node-isConnected-shadow-dom open/closed：shadow 树随 host 连入文档
     // 即 connected）。isConnected getter（part04 R90/R91）经容器 handle 的
     // _shadowHandleMeta 跳 host 续链。
-    try {
-      if (typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
-        _zwNodeParent[child.__zwHandle] = { parentSel: null, parentHandle: parentHandle, nextSibling: null };
-      }
-    } catch (_e91r) {}
+    // 刀k228：fragment 本身不入树（pre-insert「fragment 空、子插入」），flatten 时
+    // 不写 fragment 的父反链——旧版把 fragment 记为目标容器之子，fragment.parentNode
+    // 恒返容器、isConnected 恒真（探针 Channel B「expected null but got container」
+    // 钉面；Channel C insertBefore 展开臂从不写本槽＝本分支对齐既有正确面）。
+    if (!_fragmentHandles[child.__zwHandle]) {
+      try {
+        if (typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
+          _zwNodeParent[child.__zwHandle] = { parentSel: null, parentHandle: parentHandle, nextSibling: null };
+        }
+      } catch (_e91r) {}
+    }
   }
   // js-dom M4 R117：spec pre-insert 层级校验（`dom-node-pre-insert` 步骤 2 + Document 类型约束）——
   // element proxy 的 append/prepend/replaceChildren 先于插入调用（WPT
@@ -21887,8 +21910,17 @@
         }
         if (_fragmentHandles[item.__zwHandle]) {
           var fk = _handleChildren[item.__zwHandle];
+          // 刀k228（wptfyi-dom）：fragment 本身不入树不入 added——added 记**平子**
+          //（本循环逆序、尾 added.reverse() 恢复参数序，故此处逆序 push）。
+          // 平子经调用方 _mo_notify 的 R51 汇流点逐个记父＝flatten 反链重指容器；
+          // fragment 入 added 会让 R51 把空壳 fragment 的父反链写成本容器
+          //（fragment.parentNode 恒返容器＝zz-k228-a Channel B 同型钉面）。
+          // https://dom.spec.whatwg.org/#concept-node-pre-insert
           if (fk && fk.length) {
-            for (var f = fk.length - 1; f >= 0; f--) kids.unshift(fk[f]);
+            for (var f = fk.length - 1; f >= 0; f--) {
+              kids.unshift(fk[f]);
+              added.push(fk[f]);
+            }
             _handleChildren[item.__zwHandle] = [];
           }
         } else {
@@ -21896,13 +21928,13 @@
           var at = kids.indexOf(item);
           if (at >= 0) kids.splice(at, 1);
           kids.unshift(item);
+          try {
+            if (typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
+              _zwNodeParent[item.__zwHandle] = { parentSel: null, parentHandle: handle, nextSibling: null };
+            }
+          } catch (_e119p) {}
+          added.push(item);
         }
-        try {
-          if (typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
-            _zwNodeParent[item.__zwHandle] = { parentSel: null, parentHandle: handle, nextSibling: null };
-          }
-        } catch (_e119p) {}
-        added.push(item);
       } else {
         var tn = (typeof __zw_create_text === 'function') ? __zw_create_text(String(item)) : '';
         if (tn) {
@@ -21985,16 +22017,30 @@
         _r48flushStr();
         // DocumentFragment：flatten 子节点到 this。
         if (_fragmentHandles[item.__zwHandle] && typeof __zw_append_fragment_children === 'function') {
+          // 刀k228（wptfyi-dom）：added 记**平子**（须先于 _recordHandleChild 取——
+          // flatten 分支读后清空 registry）。fragment 本身不入树（spec pre-insert
+          // 「insert fragment 的全部子」），入 added 列会让下游 MO notify 的 R51
+          // 汇流点把 fragment 的父反链重写为容器（fragment.parentNode 恒返容器、
+          // isConnected 恒真——zz-k228-a Channel B 钉面）且 MO addedNodes 含空壳
+          // fragment（R47 约定 addedNodes=平子，part04 appendChild trap 同形）。
+          // 平子入列同时接通 _ceApplyConn / k124 adopt 走查对移动子的消费
+          //（旧版这两站在 fragment 空壳上空转）。
+          // https://dom.spec.whatwg.org/#concept-node-pre-insert
+          var _k228fk = (_handleChildren[item.__zwHandle] || []).slice();
           if (handle) __zw_append_fragment_children_handle(handle, item.__zwHandle);
           else __zw_append_fragment_children(sel, item.__zwHandle);
           if (handle) _recordHandleChild(handle, item);
+          for (var _k228fi = 0; _k228fi < _k228fk.length; _k228fi++) {
+            if (_k228fk[_k228fi]) added.push(_k228fk[_k228fi]);
+          }
         } else if (handle) {
           __zw_append_child_handle(handle, item.__zwHandle);
           _recordHandleChild(handle, item);
+          added.push(item);
         } else {
           __zw_append_child(sel, item.__zwHandle);
+          added.push(item);
         }
-        added.push(item);
       } else if (item && typeof item === 'object' && item.nodeType === 11 && item.childNodes && handle) {
         _r48flushStr();
         // R4600（html-semantics s26）：MEl fragment 参数展平（R321 _insertAdjacentVariadic /
@@ -22023,8 +22069,10 @@
               _zwCeAdoptStampSubtree(_r4600c, globalThis.document, _k124Pr);
             }
           } catch (_eK124fk) {}
+          // 刀k228：added 记平子（R47 约定 addedNodes=平子）——fragment 空壳不入列
+          //（R51 汇流点会把空壳的父反链重写为容器，同 handle-fragment 臂注）。
+          if (_r4600c) added.push(_r4600c);
         }
-        added.push(item);
       } else if (item && typeof item === 'object' && item.__zwSelector
           && sel && typeof __zw_insert_adjacent_sel_element === 'function') {
         _r48flushStr();
