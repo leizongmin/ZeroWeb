@@ -578,7 +578,9 @@ pub fn compute_inherited_style_with_quirks(
 #[used]
 static CS1C_FACE_MARKER: &str = "CS-1c corner-logical-alias-cascade-order";
 
-fn is_logical_property_name(property: &str) -> bool {
+// R5991（k317）：cascade slow path 关键字保留臂复用本判定（逻辑别名名的
+// revert-* 保留关键字不入级联结果——见 cascade.rs R5991 注释）。
+pub(crate) fn is_logical_property_name(property: &str) -> bool {
     matches!(
         property,
         "margin-block-start"

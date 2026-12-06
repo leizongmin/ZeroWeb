@@ -881,9 +881,25 @@ fn cascade_impl<'a>(
             break;
         }
         if let Some(w) = winner.or(first_valid) {
-            result.insert(property.to_string(), w.value.to_string());
-            winner_orders.insert(property.to_string(), w.order.clone());
-            record_kw_subst_decls(&mut kw_subst_decls, revert_layer_active, property, &decls, w.value);
+            // R5991（k317）：revert-* 截止无更低声明（winner None，胜者＝顶部 revert-*
+            // 关键字）＋逻辑别名属性 → 规范语义「as if the property was not declared」
+            // （css-cascade-5 #revert-layer），跳过插入。保留关键字若入结果，inheritance
+            // 主循环 RevertLayer/Revert 臂按 ≈unset→initial **立即**写物理槽（R4448 延迟
+            // ＋R4449 CascadeOrder 消解只覆盖 Concrete 臂）——`all: revert-layer` 的逻辑
+            // 孪生（inline-size/block-size 与 width/height 同槽）按胜者 map 迭代序覆写同槽
+            // 物理 Concrete 胜者＝per-render 硬币（revert-layer-003：w 100/784、h 100/0
+            // 独立翻面；同进程孪生双渲染翻面现行实证，勘形账 .acceptance/wptfyi-css/k317/）。
+            // 非继承属性缺席 ≡ initial（inheritance 填充循环只补继承属性）：无物理胜者时
+            // 行为不变（lone `all` 页保持 R2386 ≈unset 结果），有物理 Concrete 胜者时物理
+            // 胜者存活＝规范要求。物理属性 lone revert-layer（R2386）与 revert-006 UA
+            // origin 回退均非逻辑别名名，不受影响。
+            // https://drafts.csswg.org/css-cascade-5/#revert-layer
+            let retained_keyword = winner.is_none() && is_css_wide_keyword(w.value);
+            if !retained_keyword || !crate::inheritance::is_logical_property_name(property) {
+                result.insert(property.to_string(), w.value.to_string());
+                winner_orders.insert(property.to_string(), w.order.clone());
+                record_kw_subst_decls(&mut kw_subst_decls, revert_layer_active, property, &decls, w.value);
+            }
         }
     }
 
@@ -2074,6 +2090,44 @@ mod tests {
         ];
         let result = cascade(decls, false);
         assert_eq!(result.get("background-color"), Some(&"red".to_string()));
+    }
+
+    /// R5991（k317）：`all: revert-layer` 逻辑孪生（inline-size）截止无更低声明时
+    /// **不入级联结果**——保留关键字经 inheritance ≈unset→initial 立即写物理槽，
+    /// 会按胜者 map 迭代序覆写 width 槽的 L1 Concrete 胜者（revert-layer-003
+    /// per-render 硬币根因：同槽双写 w 100/784 翻面）。跳过＝as-if-not-declared，
+    /// 物理 Concrete 胜者存活（修复前 inline-size 以 "revert-layer" 关键字入结果，
+    /// 本钉在旧代码上红）。注意：逻辑名桶只经 `all` 展开直插路径产生（authored
+    /// inline-size 默认被 canonical_property_name 折入 width，ZW_LOGICAL_SIZE 未设），
+    /// 故本钉走 `all` 声明驱动展开——显式属性声明形不可能经公共入口构造逻辑桶。
+    /// 关键字保留面（非逻辑属性照旧插入）由 R2386 钉守护；Concrete 截止命中照常
+    /// 插入由 R2388 钉守护（skip 臂仅 winner.is_none() 形）。
+    #[test]
+    fn test_revert_layer_retained_keyword_logical_alias_skipped() {
+        let decls = vec![
+            // L1：`all: revert-layer`（展开为 width/inline-size 等同 order 虚拟声明）
+            CascadedDeclaration {
+                property: "all",
+                value: "revert-layer",
+                order: CascadeOrder::new(Origin::Author, Some(1), (1, 0, 0), 2, false),
+            },
+            // L0：width:100px（width 截止回退命中 → Concrete 胜者）
+            CascadedDeclaration {
+                property: "width",
+                value: "100px",
+                order: CascadeOrder::new(Origin::Author, Some(0), (1, 0, 0), 0, false),
+            },
+        ];
+        let result = cascade(decls, false);
+        assert_eq!(
+            result.get("width"),
+            Some(&"100px".to_string()),
+            "width 截止回退命中 L0 Concrete 胜者"
+        );
+        assert!(
+            !result.contains_key("inline-size"),
+            "inline-size 关键字保留（截止无更低声明）须跳过插入，不得经 ≈unset 覆写物理槽"
+        );
     }
 
     /// R5189：普通 `revert` 回退整个 origin——author `display:revert` 应回退 UA

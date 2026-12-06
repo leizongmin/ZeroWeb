@@ -1,3 +1,10 @@
+**2026-12-06 19:0x · k317 rl003 per-render 硬币灭亡＝R5991 逻辑别名 revert-* 保留关键字跳插（solo 20/24F→24/24P·revert 族 rl-003 翻绿 F2P+1·all-prop 9/9 保）**
+
+k317（revert-layer-003 翻面硬币勘形＋修复；NOTES-k317.md 全账）：三判别器定谳（冻结 bin N=24 四组合分布 → ablation 12/12 确定域 → **同进程孪生页两连渲染翻面**＝per-render 熵）——根因链＝`all: revert-layer` 展开（known_properties 静态全集）造 inline-size 逻辑孪生声明 → 截止无更低声明关键字保留（R2386 形）→ inheritance 主循环按**胜者 HashMap 实例迭代序**（std RandomState per-thread 递增计数器）遍历：width Concrete 臂即时写 100px、inline-size RevertLayer 臂 apply_initial_value 映射物理 width 槽写 auto 覆写——迭代序定生死。结构缺口＝R4448/R4449 延迟消解只覆盖 Concrete 臂，关键字臂（Initial/Unset/Revert/RevertLayer）全即时 apply。
+- **修复 R5991**（cascade.rs slow path 插入臂＋inheritance.rs `is_logical_property_name` pub(crate)）：`winner.is_none() && is_css_wide_keyword` ＋逻辑别名属性 → 跳过三插（result/winner_orders/kw_subst）＝css-cascade-5 §revert-layer「as if not declared」；非继承属性缺席≡initial 行为不变。钉测 `test_revert_layer_retained_keyword_logical_alias_skipped`（走 `all` 展开真实形状，非空洞）；fmt/check/test 3106+5+4/clippy 全绿（debug profile）。
+- **验证**（gen23 bin md5=7d9b6080，verify-k317.log）：rl003 solo N=24 **24/24 w=100.0 h=100.0 零币形**（修前 20/24 失败）；revert 族 16 案 rl-003 ✓ 0.00% 翻绿＝F2P+1，rl-004/rl-011 与 gen22 基线逐页恒等（域外）；all-prop 族 9/9 保。learning 沉淀 docs/learnings/bugs/2026-12/2026-12-06-logical-alias-retained-keyword-iteration-coin.md。
+- 域外挂账：显式 `inline-size:unset`（winner=Some 形）别名竞争仍走迭代序＝**k318 候选**；rl-004/rl-011 独立旧账。流程注：session 化身竞态致 verify 五方发射（日志互截），按仲裁声明让位第 6 次干净跑收割；peer chain14（k314b）五腿全 RC=0 闭合后 gen23 才换代。
+
 **2026-12-06 18:2x · k316 勘形让位＋L54 rotate3d 结案＝progress() clamp 语义在库钉测已裁决·语料同页自相矛盾 net-0 不可翻（零代码刀 docs-only）**
 
 k316（expansion 11F 通道域勘形；NOTES-k316.md 全账）：真页驱动解码（transition 车道＋computedStyleMap 读）＋probe1/probe2 单页三联探针＝Bug-α case1 形捕获拒登记／Bug-β 同元素遗留状态毒化／Bug-γ 无解析读无锚不登记（computed 消费端插值臂无辜实证）——通道续刀域归孪生 k314b 在飞 face（登记门扩臂＋ε frame-quantum＋floor_form CSM 通道＋part245 钉），本刀让位零源码树写入。
