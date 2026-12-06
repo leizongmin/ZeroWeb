@@ -146,7 +146,11 @@ pub(crate) fn caption_is_frame_only(doc: &zero_dom::Document, root: NodeId) -> b
                         return false;
                     }
                 }
-                Some(zero_dom::NodeKind::Element(_)) => stack.push(*child),
+                // R5570：元素子即内容——空 div 亦有盒语义（definite width 是 caption
+                // shrink-to-fit 的内容界）。旧实现只查文本漏判元素子（栈 push 后无
+                // false 出口），r5172 双案 caption>div(width:200) 误判 frame-only →
+                // 表宽下界落壳值（60/0）碾掉 R5172 收缩（270/200）。
+                Some(zero_dom::NodeKind::Element(_)) => return false,
                 _ => {}
             }
         }

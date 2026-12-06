@@ -4159,8 +4159,12 @@ fn apply_table_size_constraints(
     // 下游消费表宽的口径（float beside-fit、bg 裁剪）与 caption 实宽不一致
     //（border-right-width-applies-to-015：表 9.6 / caption 96）。definite Px 臂维持
     // R5213；auto caption 的盒宽是 taffy 陈旧分配值不可用（同 R5213 注），此处取壳和。
-    // 仅 auto 表启用——指定宽表 caption 维持 fill、壳不参与（margin-applies-to-015
-    // 实证）；匿名包装盒（style None）维持原收缩口径。
+    // R5570：内容 caption（有子盒或文本，非 frame-only）取 max-content 边框盒宽
+    //（R5172 收缩臂同源 block_max_content_width 测量）——caption 有内容时 auto 表
+    // shrink-to-fit 同样以它为内容界：表 < caption 残宽（空 cell 9.6 strut）时 k223
+    // fill 会把 R5172 收缩碾回表残宽（r5172 双案实证：表 9.6 / caption 270 测量恒
+    // 正确，覆写在表侧）。仅 auto 表启用——指定宽表 caption 维持 fill、壳不参与
+    //（margin-applies-to-015 实证）；匿名包装盒（style None）维持原收缩口径。
     let table_width_auto = style
         .as_ref()
         .is_some_and(|s| matches!(s.width, zero_css_parser::values::LengthValue::Auto));
@@ -4169,14 +4173,18 @@ fn apply_table_size_constraints(
             .children
             .iter()
             .filter(|c| {
-                c.children.is_empty()
-                    && c.node_id.and_then(|id| styles.get(&id)).is_some_and(|s| {
-                        s.display == DisplayValue::TableCaption
-                            && matches!(s.width, zero_css_parser::values::LengthValue::Auto)
-                    })
-                    && c.node_id.is_some_and(|id| caption_is_frame_only(doc, id))
+                c.node_id.and_then(|id| styles.get(&id)).is_some_and(|s| {
+                    s.display == DisplayValue::TableCaption
+                        && matches!(s.width, zero_css_parser::values::LengthValue::Auto)
+                })
             })
-            .map(|c| c.padding_left + c.padding_right + c.border_left + c.border_right)
+            .map(|c| {
+                if c.node_id.is_some_and(|id| caption_is_frame_only(doc, id)) {
+                    c.padding_left + c.padding_right + c.border_left + c.border_right
+                } else {
+                    crate::intrinsic_sizing::block_max_content_width(c, doc, styles)
+                }
+            })
             .fold(0.0_f32, f32::max)
     } else {
         0.0
