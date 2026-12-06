@@ -4265,6 +4265,50 @@
     var _k197cw = _zwK185ContainedWalk(proxy, 0);
     return (_k197cw === null) ? null : (_k197cw === true);
   }
+  // 刀k206（wptfyi-html）：auto/bdi 方向性链存在判定——gCS direction 本地投影优先
+  // 的门。元素自身或任一祖先 dir="auto"（含 input 值派生形，同判据 attr 命中）或
+  // 无显式 dir 的 bdi（HTML ns auto 语义）即真：这些链的 CSS direction 计算值由
+  // live 内容派生（the-directionality 的渲染投影），而引擎面 dir 属性表现提示对
+  // auto/bdi 只落 unicode-bidi 不落 direction（style-system 表现提示显式未实现
+  // 首强算法）→ 引擎通道对整条链恒回继承值，引擎优先读形把本地 live 投影盖过。
+  // 显式 dir=ltr/rtl 引擎 hint 正确投影，不参与本判定（保守 false 保持引擎链）。
+  // 深度 32 与 `_zwK186IsRtl` 上限同口径；异常保守 false。
+  // https://html.spec.whatwg.org/multipage/dom.html#the-directionality
+  // https://html.spec.whatwg.org/multipage/rendering.html#bidi-rendering
+  function _zwK206AutoChainPresent(proxy, sel, handle) {
+    var _k206cur = proxy;
+    var _k206top = true;
+    for (var _k206i = 0; _k206i < 32 && _k206cur; _k206i++) {
+      var _k206nt = 0;
+      try { _k206nt = _k206cur.nodeType; } catch (_eK206nt) { return false; }
+      if (_k206nt !== 1) return false;
+      var _k206st = null;
+      try {
+        if (_k206top && (sel || handle)) {
+          _k206st = _zwK185DirState(sel, handle);
+        } else if (typeof _k206cur.hasAttribute === 'function' && _k206cur.hasAttribute('dir')) {
+          var _k206dv = String(_k206cur.getAttribute('dir') || '').trim().toLowerCase();
+          _k206st = (_k206dv === 'ltr' || _k206dv === 'rtl' || _k206dv === 'auto') ? _k206dv : null;
+        }
+      } catch (_eK206st) { _k206st = null; }
+      if (_k206st === 'auto') return true;
+      if (!_k206st) {
+        var _k206tag = '';
+        try {
+          if (_k206top && (sel || handle)) _k206tag = String(_zwTagFast(sel, handle) || '').toUpperCase();
+          else _k206tag = String(_k206cur.tagName || '').toUpperCase();
+        } catch (_eK206tg) { _k206tag = ''; }
+        var _k206ns = _k206top ? _zwK186IsHtmlNs(handle) : true;
+        if (_k206tag === 'BDI' && _k206ns) return true;
+      }
+      var _k206pn = null;
+      try { _k206pn = _k206cur.parentNode || null; } catch (_eK206pn) { return false; }
+      if (!_k206pn) return false;
+      _k206cur = _k206pn;
+      _k206top = false;
+    }
+    return false;
+  }
   // 方向性主算法（镜像 dom lang_dir.rs element_is_rtl）：dir 显式态直断；Undefined 态
   // bdi（HTML ns）→ contents、input type=tel（HTML ns）→ 恒 ltr、其余父链走查（父非元素
   // → ltr，detached 根同）；Auto 态 → _zwK186AutoRtl。深度 32 防异常环。
@@ -18871,6 +18915,20 @@
       //     directionality 步骤）。FIXME(k197+)：shadow 形其余继承属性（如 unicode-bidi）
       //     仍走原链 ''。
       if (prop === 'direction' && !pseudoElt && elt) {
+        // 刀k206（wptfyi-html）：auto/bdi 链本地投影优先——引擎面表现提示对
+        // dir="auto"/bdi 只落 unicode-bidi 不落 direction（style-system 显式
+        // FIXME 未实现首强算法），引擎通道对整条链恒回继承值（ltr 文档内恒
+        // ltr），引擎优先读形把本地 live 投影盖过（dir-auto-dynamic-changes
+        // test 1「CSSdirection after insertion」、dir-auto-div-append-child、
+        // dir-bdi-script 三形根因）。链上有 auto/bdi 参与时方向性由 live 内容
+        // 派生，直接按 `_zwK186IsRtl`（与 matches :dir 同源）读；显式 dir=ltr/
+        // rtl 链引擎 hint 正确投影，保持原引擎通道零扰动。
+        // https://html.spec.whatwg.org/multipage/dom.html#the-directionality
+        if (typeof _zwK206AutoChainPresent === 'function'
+            && _zwK206AutoChainPresent(elt, sel || null, hdl || null)
+            && typeof _zwK186IsRtl === 'function') {
+          try { return _zwK186IsRtl(elt, null, null, 0) ? 'rtl' : 'ltr'; } catch (_eK206lp) {}
+        }
         var _k197vs = null;
         try { _k197vs = elt.__zwViewSel || null; } catch (_eK197gv) { _k197vs = null; }
         if (_k197vs && !sel && !hdl && typeof __zw_get_computed_style === 'function') {
