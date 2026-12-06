@@ -447,6 +447,10 @@ SD_REFTARGET_CASES=(
 SD_REFTARGET_HELPERS=(
   "shadow-dom/reference-target/tentative/resources/property-reflection-helper.js"
   "wai-aria/scripts/aria-utils.js"
+  # 刀k233：interestfor.tentative.html 引 /html/semantics/interestfor/resources/
+  # invoker-utils.js（hoverOver 助手）——subset 显式清单补拉（缺 → 页脚 script
+  # 404 静默跳过 → promise_test ReferenceError: hoverOver 三案全 F 形）。
+  "html/semantics/interestfor/resources/invoker-utils.js"
 )
 
 # 顶层差集 content-level 甄别新增的 JS 语义候选（其余 50 个渲染级/ref 页归

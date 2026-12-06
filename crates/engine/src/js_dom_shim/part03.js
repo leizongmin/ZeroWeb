@@ -16847,7 +16847,26 @@
       if (!L || typeof L !== 'object') continue;
       try {
         var ctl = _zwLabeledControlPlain117(L);
-        if (ctl === hostEl) out.push(L);
+        if (ctl === hostEl) { out.push(L); continue; }
+        // 刀k233：RT 逆臂（plain 面）——label for 指向 shadow host 且该 host 的
+        // referenceTarget 即本元素时，该 label 亦属本元素 labels（tentative spec
+        // 透传语义；control 反射面 label.control === host 不变）。plain 标注控件
+        // 面（_zwLabeledControlPlain117）无 k221 RT 返 host 臂，故独立解析 for→
+        // host→RT；identity 比较（sr.getElementById DFS 产物即 childNodes 同对象）。
+        // https://html.spec.whatwg.org/multipage/interaction.html#shadow-host-reference-target（tentative）
+        else {
+          var _k233f = null;
+          try { _k233f = L.getAttribute('for'); } catch (_eK233f) { _k233f = null; }
+          if (_k233f != null && _k233f !== '') {
+            var _k233c = null;
+            try { _k233c = _zwPlainGetById117(String(_k233f), L); } catch (_eK233g) { _k233c = null; }
+            if (_k233c && _k233c !== hostEl) {
+              var _k233rt = null;
+              try { _k233rt = _zwRtResolveTarget(_k233c); } catch (_eK233r) { _k233rt = null; }
+              if (_k233rt === hostEl) out.push(L);
+            }
+          }
+        }
       } catch (_eCtl117d) {}
     }
     try { out.__zwNL = true; } catch (_eNl117d) {}
@@ -25321,6 +25340,36 @@
       }
     } catch (_eRtGet) { return null; }
     return (t && typeof t === 'object') ? t : null;
+  }
+  // 刀k233：RT 消费解析（invoker 三连 popovertarget/commandfor/interestfor 激活机器
+  // 共用三态判定）——与 `_zwRtResolveTarget`（矩阵反射域）分形：矩阵 IsNull 断言
+  // 不区分「RT 未设」与「RT 无效」，consumer 面必须区分（commandfor/popovertarget/
+  // interestfor 语料三案钉死）：
+  //   RT null    → 原元素原样（referenceTarget 未设＝idref 直接指 host，既有语义）
+  //   RT ''      → null（idref 整体无效＝「no additional toggle」双零判据面）
+  //   RT 非空命中 → shadow 内目标元素
+  //   RT 非空 miss → null（同无效）
+  // 解析通道同 `_zwRtResolveTarget`（shadowRoot → referenceTarget 双域 accessor →
+  // getElementById 优先、querySelector 兜底）。
+  // https://github.com/WICG/webcomponents/blob/main/proposals/reference-target-explainer.md
+  function _zwRtConsumerTarget(t) {
+    if (!t || typeof t !== 'object') return t;
+    var sr = null;
+    try { sr = t.shadowRoot; } catch (_eRt23c) { return t; }
+    if (!sr || typeof sr !== 'object') return t;
+    var rtId = null;
+    try { rtId = sr.referenceTarget; } catch (_eRt23r) { return t; }
+    if (rtId == null) return t;
+    if (String(rtId) === '') return null;
+    var inner = null;
+    try {
+      if (typeof sr.getElementById === 'function') inner = sr.getElementById(String(rtId));
+      else if (typeof sr.querySelector === 'function') {
+        var _rt23Q = '[id="' + String(rtId).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"]';
+        inner = sr.querySelector(_rt23Q);
+      }
+    } catch (_eRt23g) { inner = null; }
+    return (inner && typeof inner === 'object') ? inner : null;
   }
   function _zwLabeledControl(lSel, lHnd) {
     var fRaw = lHnd ? __zw_get_attr_handle(lHnd, 'for')

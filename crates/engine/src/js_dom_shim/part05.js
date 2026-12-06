@@ -10497,8 +10497,17 @@
       // registry option 不进序列化，upstream 序列化 spec 无此映射）。
       return { mode: srObj.mode, delegatesFocus: srObj.delegatesFocus, clonable: srObj.clonable,
         serializable: srObj.serializable,
-        cerEligible: srObj.declarative === true && srObj._zwCERegistry !== undefined,
-        kids: srObj.childNodes || [] };
+        // 刀k233：cerEligible 去 declarative 共 conjunct——根带自有 registry（含
+        // 命令式 attachShadow init customElementRegistry 选项）即回写
+        // shadowrootcustomelementregistry（reference-target gethtml-serialization
+        // 第三案钉面：命令式根显式 shadowRoots 列举下亦发射；s10 刀⑧
+        // 「declarative 限定」为旧判读，语料无负面钉面）。
+        cerEligible: srObj._zwCERegistry !== undefined,
+        kids: srObj.childNodes || [],
+        // 刀k233：shadowrootreferencetarget 回写载体（getHTML/序列化发射面读——
+        // null 不发射、空串发射 `=""`；声明式视图 own 数据字段直读同 asas 形）。
+        // https://github.com/WICG/webcomponents/blob/main/proposals/reference-target-explainer.md
+        rt: (srObj.referenceTarget == null) ? null : String(srObj.referenceTarget) };
     }
     var h = null, s = null;
     try { h = node.__zwHandle || null; } catch (_eRr2) {}
@@ -10522,17 +10531,23 @@
       try { kids = _handleChildNodes(reg.handle); } catch (_eRrK) { kids = null; }
     }
     if (!kids) kids = _handleChildren[reg.handle] || [];
-    // 刀⑧：同 factory 臂——声明式根 + wrapper 槽位（hydrate/transfer 按 `r` 盖
-    // DECL_NULL；initialize 换实例）→ 回写属性。
-    var _rr180Cer = meta.declarative === true;
-    try { _rr180Cer = _rr180Cer && rootObj._zwCERegistry !== undefined; } catch (_eRrCer) { _rr180Cer = false; }
+    // 刀⑧：同 factory 臂——根带自有 registry 槽位（hydrate/transfer 按 `r` 盖
+    // DECL_NULL；initialize 换实例；刀k233 起含命令式 init registry 选项根）→
+    // 回写属性。
+    var _rr180Cer = false;
+    try { _rr180Cer = rootObj._zwCERegistry !== undefined; } catch (_eRrCer) { _rr180Cer = false; }
     return { mode: meta.mode, delegatesFocus: meta.delegatesFocus, clonable: meta.clonable,
       serializable: meta.serializable, cerEligible: _rr180Cer, kids: kids,
       // 刀206（wptfyi-dom）：authored shadowrootadoptedstylesheets 原值随根解析下发
       //（hydrate/transfer meta 载体；命令式根无此字段＝undefined，序列化发射面
       // `!= null` 门跳过——spec 仅声明式回写）。
       // https://github.com/whatwg/html/pull/12339
-      asas: meta.asas };
+      asas: meta.asas,
+      // 刀k233：shadowrootreferencetarget 回写载体（同 asas 通道形——经 wrapper
+      // 对象 referenceTarget accessor 读，hydrate meta 槽与工厂 own accessor 双域
+      // 恒一；null 不发射、空串发射 `=""`）。
+      // https://github.com/WICG/webcomponents/blob/main/proposals/reference-target-explainer.md
+      rt: (function () { try { return (rootObj && rootObj.referenceTarget != null) ? String(rootObj.referenceTarget) : null; } catch (_eRr23rt) { return null; } })() };
   }
 
   // 根存在判定（**不含资格**——`_zwResolveRoot180` 对未资格根返 null，echo 剔除
@@ -10572,6 +10587,17 @@
     if (meta.delegatesFocus) tpl += ' shadowrootdelegatesfocus=""';
     if (meta.serializable) tpl += ' shadowrootserializable=""';
     tpl += ' shadowrootclonable=""';
+    // 刀k233：shadowrootreferencetarget 随克隆传输串回注（同 asas 通道形——
+    // 经 wrapper referenceTarget accessor 双域读；engine 克隆树重解析物化后由
+    // 模板属性 echo 臂（shadowrootreferencetarget 回读）取回；null 不发射、
+    // 空串发射 `=""`）。序位 clonable 与 adoptedstylesheets 之间。
+    // https://github.com/WICG/webcomponents/blob/main/proposals/reference-target-explainer.md
+    var _k233rtTp = null;
+    try {
+      var _k233rtObj = _wrapHandle(reg.handle);
+      _k233rtTp = (_k233rtObj && _k233rtObj.referenceTarget != null) ? String(_k233rtObj.referenceTarget) : null;
+    } catch (_eK233rt) { _k233rtTp = null; }
+    if (_k233rtTp != null) tpl += ' shadowrootreferencetarget="' + _zwMEscapeAttr(_k233rtTp) + '"';
     // 刀206（wptfyi-dom）：shadowrootadoptedstylesheets authored 原值随克隆传输串
     // 回注——engine 克隆树重解析物化捕获（k205 shadow.rs 捕获臂）＋JS 视图
     // _zwFragmentAddedUnsafe/echo 双臂经模板属性回读，transfer 共享体重解析。
@@ -10672,6 +10698,10 @@
       if (sr180.delegatesFocus) mid += ' shadowrootdelegatesfocus=""';
       if (sr180.serializable) mid += ' shadowrootserializable=""';
       if (sr180.clonable) mid += ' shadowrootclonable=""';
+      // 刀k233：shadowrootreferencetarget 回写（同 _zwGetHtmlImpl pre 面序位与
+      // null/空串语义——嵌套宿主子序列化共用）。
+      // https://github.com/WICG/webcomponents/blob/main/proposals/reference-target-explainer.md
+      if (sr180.rt != null) mid += ' shadowrootreferencetarget="' + _zwMEscapeAttr(sr180.rt) + '"';
       // 刀206（wptfyi-dom）：shadowrootadoptedstylesheets authored 原值回写（同
       // _zwGetHtmlImpl pre 面——嵌套宿主 outerHTML/getHTML 子序列化共用）。
       // https://github.com/whatwg/html/pull/12339
@@ -10738,6 +10768,11 @@
         if (selfSR.delegatesFocus) pre += ' shadowrootdelegatesfocus=""';
         if (selfSR.serializable) pre += ' shadowrootserializable=""';
         if (selfSR.clonable) pre += ' shadowrootclonable=""';
+        // 刀k233：shadowrootreferencetarget 回写（tentative——序位 clonable 与
+        // adoptedstylesheets 之间；null 不发射、空串发射 `=""`。gethtml-serialization
+        // 语料 ordering/empty-string/cer-before 三案钉面）。
+        // https://github.com/WICG/webcomponents/blob/main/proposals/reference-target-explainer.md
+        if (selfSR.rt != null) pre += ' shadowrootreferencetarget="' + _zwMEscapeAttr(selfSR.rt) + '"';
         // 刀206（wptfyi-dom）：shadowrootadoptedstylesheets authored 原值回写
         //（getHTML round-trip 判据面；absent＝null 不发射，present-and-empty 空串
         // 发射 `=""`；属性转义同既有机器）。
@@ -24456,13 +24491,24 @@
         if (!t && typeof _zwAriaResolveToken === 'function') {
           try { t = _zwAriaResolveToken(inv, String(attr)); } catch (_eR) { t = null; }
         }
-        if (t) return t;
+        if (t) {
+          // 刀k233：RT 消费臂（attr 面）——t 为 shadow host 且 referenceTarget 已设
+          // 时目标进 shadow 树（三态同 popovertarget 臂：命中 → inner；null → host；
+          // ''/miss → 无目标）。
+          // https://html.spec.whatwg.org/multipage/interaction.html#shadow-host-reference-target（tentative）
+          var _k233I = _zwRtConsumerTarget(t);
+          return _k233I; // null（无效）或原 t（host 语义）或 inner
+        }
       }
       var k = _intKeyOf(inv);
       var store = (typeof _zwInvokerTargetEl !== 'undefined') ? _zwInvokerTargetEl[k] : null;
       if (store) {
         var sv = store.interestForElement;
-        if (sv && typeof sv === 'object' && sv.nodeType === 1) return sv;
+        if (sv && typeof sv === 'object' && sv.nodeType === 1) {
+          // 刀k233：RT 消费臂（store 面）——IDL setter 存 host 元素同经解析。
+          var _k233Is = _zwRtConsumerTarget(sv);
+          return _k233Is;
+        }
       }
       return null;
     }

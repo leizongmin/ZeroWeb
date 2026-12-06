@@ -3044,6 +3044,15 @@
         try { popoverEl = _zwAriaResolveToken(_makeProxy(trigger || '', triggerHnd), String(id)); } catch (_e111dfs) { popoverEl = null; }
       }
     }
+    // 刀k233：RT 消费臂——目标为 shadow host 且 referenceTarget 已设时目标进
+    // shadow 树（tentative spec：idref 指向 host → RT 命中则 shadow 内元素为
+    // popover 目标，host 不再 toggle；RT null → host 本身既有语义；RT ''/miss →
+    // idref 整体无效 → 无目标返回）。编程式 popoverTargetElement（store 面 host）
+    // 与 attr 面同经本臂。
+    // https://html.spec.whatwg.org/multipage/interaction.html#shadow-host-reference-target（tentative）
+    var _k233P = _zwRtConsumerTarget(popoverEl);
+    if (_k233P === null) return;
+    popoverEl = _k233P;
     if (!popoverEl) return;
     var actionRaw = '';
     try {
@@ -3213,6 +3222,14 @@
       if (_k107Store && _k107Store.commandForElement) target = _k107Store.commandForElement;
     }
     if (!target) return;
+    // 刀k233：RT 消费臂——target 为 shadow host 且 referenceTarget 已设时目标进
+    // shadow 树（同 popovertarget 臂三态语义：RT 命中 → shadow 内元素为命令目标
+    // 「host should not be toggled」判据面；RT null → host 本身；RT ''/miss →
+    // 无目标返回）。attr 面与 k107 IDL store 面同经本臂。
+    // https://html.spec.whatwg.org/multipage/interaction.html#shadow-host-reference-target（tentative）
+    var _k233C = _zwRtConsumerTarget(target);
+    if (_k233C === null) return;
+    target = _k233C;
     var tSel = target.__zwSelector || null;
     var tHnd = target.__zwHandle || null;
     var tKey = _elKey(tSel, tHnd);
