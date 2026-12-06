@@ -17250,8 +17250,50 @@
       if (new.target !== globalThis.HTMLSubmitButtonBehavior) {
         throw new TypeError('Illegal constructor: HTMLSubmitButtonBehavior cannot be subclassed.');
       }
+      // 刀k232：实例可写字段缺省（「has expected properties」in 面＋「correct
+      // default values」缺省面——spec 行为实例状态字段；disabled/formNoValidate
+      // 布尔、其余字符串缺省）。form/labels 不在实例（原型只读 accessor 下方）。
+      this.disabled = false;
+      this.formAction = '';
+      this.formMethod = '';
+      this.formEnctype = '';
+      this.formNoValidate = false;
+      this.formTarget = '';
+      this.name = '';
+      this.value = '';
     };
+    // 刀k232：form/labels 原型只读 accessor（「.form/.labels are read-only」
+    // descriptor 面——get 在身无 set；缺省 form=null / labels=[] 独立实例）。
+    // 经 _zwBehaviorOwner232 反查附着元素 proxy 后复用 EI form 域单源
+    //（_zwCeFormOwner117/_zwInternalsLabelsPlain117——form attr 关联与 labels
+    // 机器与 ElementInternals.form/.labels 同语义）。
+    try {
+      var _k232BProto = globalThis.HTMLSubmitButtonBehavior.prototype;
+      Object.defineProperty(_k232BProto, 'form', {
+        get: function () {
+          var _ow232 = (globalThis._zwBehaviorOwner232
+            && typeof globalThis._zwBehaviorOwner232.get === 'function')
+            ? globalThis._zwBehaviorOwner232.get(this) : null;
+          if (!_ow232 || typeof _zwCeIsFace117 !== 'function' || !_zwCeIsFace117(_ow232)) return null;
+          return _zwCeFormOwner117(_ow232);
+        },
+        enumerable: true, configurable: true
+      });
+      Object.defineProperty(_k232BProto, 'labels', {
+        get: function () {
+          var _ow232 = (globalThis._zwBehaviorOwner232
+            && typeof globalThis._zwBehaviorOwner232.get === 'function')
+            ? globalThis._zwBehaviorOwner232.get(this) : null;
+          if (!_ow232 || typeof _zwCeIsFace117 !== 'function' || !_zwCeIsFace117(_ow232)) return [];
+          return _zwInternalsLabelsPlain117(_ow232);
+        },
+        enumerable: true, configurable: true
+      });
+    } catch (_e232bp) {}
     try { globalThis._zwBehaviorsAttached231 = new WeakSet(); } catch (_e231ws) {}
+    // 刀k232：行为实例→附着元素 proxy 反查表（form/labels getter 与提交激活
+    // 面共享；k231 WeakSet 只出不进不可反查）。
+    try { globalThis._zwBehaviorOwner232 = new WeakMap(); } catch (_e232om) {}
   }
   function _zwAttachInternals117(sel, handle, init) {
     var proxy117 = _makeProxy(sel, handle);
@@ -17341,6 +17383,16 @@
           try { _attSet231.add(_k231Behaviors[_ba231]); } catch (_e231ba) {}
         }
       }
+      // 刀k232：owner 反查登记（form/labels accessor 与提交激活面共享；
+      // 校验全过后才登记＝校验抛错不留半挂 owner）。
+      try {
+        if (globalThis._zwBehaviorOwner232
+          && typeof globalThis._zwBehaviorOwner232.set === 'function') {
+          for (var _bo232 = 0; _bo232 < _k231Behaviors.length; _bo232++) {
+            globalThis._zwBehaviorOwner232.set(_k231Behaviors[_bo232], proxy117);
+          }
+        }
+      } catch (_e232bo) {}
     }
     var obj117 = Object.create(globalThis.ElementInternals
       ? globalThis.ElementInternals.prototype : Object.prototype);

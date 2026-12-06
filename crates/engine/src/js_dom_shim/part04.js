@@ -7444,16 +7444,94 @@
             // 刀k210（wptfyi-html）：`:default` 裸伪类 menuitem 臂——defaultchecked 内容
             // 属性在场即命中（defaultChecked IDL 同反射；脏 checkedness 只改 checked
             // 不改 defaultChecked——「still matches the default checkedness」钉面）。
-            // 非 menuitem 不拦截，落宿主链按既有语义。
+            // 非 menuitem 落下方刀k232 submit button 臂（无行为/native 非提交钮
+            // 仍落宿主链按既有语义）。
             // https://open-ui.org/components/menu.explainer
-            if (q === ':default' && _zwTagFast(sel, handle) === 'MENUITEM') {
-              var _k210dcq = '0';
-              try {
-                _k210dcq = handle ? (typeof __zw_has_attr_handle === 'function' ? __zw_has_attr_handle(handle, 'defaultchecked') : '0')
-                  : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, 'defaultchecked')
-                    : (typeof __zw_has_attr === 'function' ? __zw_has_attr(sel, 'defaultchecked') : '0'));
-              } catch (_eK210dq) { _k210dcq = '0'; }
-              return _k210dcq === '1';
+            if (q === ':default') {
+              if (_zwTagFast(sel, handle) === 'MENUITEM') {
+                var _k210dcq = '0';
+                try {
+                  _k210dcq = handle ? (typeof __zw_has_attr_handle === 'function' ? __zw_has_attr_handle(handle, 'defaultchecked') : '0')
+                    : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, 'defaultchecked')
+                      : (typeof __zw_has_attr === 'function' ? __zw_has_attr(sel, 'defaultchecked') : '0'));
+                } catch (_eK210dq) { _k210dcq = '0'; }
+                return _k210dcq === '1';
+              }
+              // 刀k232（tentative behaviors API 提交钮）：:default 匹配表单默认
+              // 提交钮（spec HTML §4.10.5 selector——form owner 内树序首个提交
+              // 能力控件；disabled 不失格＝native disabled submit 按钮仍匹配）。
+              // 提交能力 = BUTTON(eff submit|'') / INPUT(submit|image)（与激活臂
+              // _subIsBtn 同式）/ formAssociated FACE + EI.behaviors 非空（
+              // non-form-associated 有行为不入围）。form owner 取祖先反链近似
+              //（form 属性关联未入臂——FIXME 挂账）；无 owner 不匹配。命中判定
+              // = 树序走查首个提交能力控件即本元素。
+              var _k232px = null;
+              try { _k232px = _makeProxy(sel, handle); } catch (_e232mp) { _k232px = null; }
+              if (_k232px) {
+                var _k232SelfCap = false;
+                try {
+                  var _k232t = String(_k232px.tagName || '').toUpperCase();
+                  if (_k232t === 'BUTTON' || _k232t === 'INPUT') {
+                    var _k232ty = _zwButtonEffType(sel, handle, _k232t);
+                    _k232SelfCap = (_k232t === 'BUTTON' && (_k232ty === 'submit' || _k232ty === ''))
+                      || (_k232t === 'INPUT' && (_k232ty === 'submit' || _k232ty === 'image'));
+                  } else if (_k232t.indexOf('-') >= 0 && _ceInternalsAttached
+                    && typeof _ceInternalsAttached.get === 'function') {
+                    var _k232ei = _ceInternalsAttached.get(_k232px);
+                    if (_k232ei && _k232ei.behaviors && _k232ei.behaviors.length > 0) {
+                      var _k232en = (typeof _zwCeResolveEntry117 === 'function')
+                        ? _zwCeResolveEntry117(_k232px) : null;
+                      _k232SelfCap = !!(_k232en && _k232en.formAssociated);
+                    }
+                  }
+                } catch (_e232sc) { _k232SelfCap = false; }
+                if (_k232SelfCap) {
+                  // form owner 祖先反链（32 步近似——proxy.parentNode 通道）。
+                  var _k232frm = null, _k232walk = _k232px, _k232hop = 0;
+                  while (_k232walk && _k232hop < 32) {
+                    _k232hop++;
+                    try {
+                      var _k232pn = _k232walk.parentNode;
+                      if (!_k232pn) break;
+                      if (String(_k232pn.tagName || '').toUpperCase() === 'FORM') { _k232frm = _k232pn; break; }
+                      _k232walk = _k232pn;
+                    } catch (_e232pw) { break; }
+                  }
+                  if (_k232frm) {
+                    var _k232hit = false;
+                    try {
+                      var _k232all = _k232frm.querySelectorAll('*');
+                      for (var _k232i = 0; _k232all && _k232i < _k232all.length; _k232i++) {
+                        var _k232c = _k232all.item ? _k232all.item(_k232i) : _k232all[_k232i];
+                        if (!_k232c) continue;
+                        var _k232ccap = false;
+                        try {
+                          var _k232ct = String(_k232c.tagName || '').toUpperCase();
+                          if (_k232ct === 'BUTTON' || _k232ct === 'INPUT') {
+                            var _k232cs = _k232c.__zwSelector || null;
+                            var _k232ch = _k232c.__zwHandle || null;
+                            var _k232cty = _zwButtonEffType(_k232cs, _k232ch, _k232ct);
+                            _k232ccap = (_k232ct === 'BUTTON' && (_k232cty === 'submit' || _k232cty === ''))
+                              || (_k232ct === 'INPUT' && (_k232cty === 'submit' || _k232cty === 'image'));
+                          } else if (_k232ct.indexOf('-') >= 0 && _ceInternalsAttached
+                            && typeof _ceInternalsAttached.get === 'function') {
+                            var _k232cei = _ceInternalsAttached.get(_k232c);
+                            if (_k232cei && _k232cei.behaviors && _k232cei.behaviors.length > 0) {
+                              var _k232cen = (typeof _zwCeResolveEntry117 === 'function')
+                                ? _zwCeResolveEntry117(_k232c) : null;
+                              _k232ccap = !!(_k232cen && _k232cen.formAssociated);
+                            }
+                          }
+                        } catch (_e232cc) { _k232ccap = false; }
+                        if (_k232ccap) { _k232hit = (_k232c === _k232px); break; }
+                      }
+                    } catch (_e232fq) { _k232hit = false; }
+                    return _k232hit;
+                  }
+                  return false;
+                }
+              }
+              // 非提交钮能力候选落宿主链按既有语义。
             }
             // 刀k211（wptfyi-html）：`:open` 裸伪类 menuitem 臂——invoker 登记表现查
             //（k211 show 成功登记 invokerKey→target；目标 menulist 现 open 即命中，
@@ -8432,6 +8510,56 @@
                   _zwSubmitBtnDefaultAction(sel, handle);
                 } else if (_subIsReset) {
                   _zwSubmitBtnDefaultAction(sel, handle, true);
+                }
+              }
+              // 刀k232：submit behavior 激活臂——FACE 元素 + EI.behaviors 非空 +
+              // 定义 formAssociated → 提交钮激活（PlatformProvidedBehaviors
+              // explainer 行为附着元素提交语义）。barred 门（六 green 键恒等
+              // 保持）：behavior.disabled / 元素 disabled 属性 / _zwFeDisabled
+              // 传染（fieldset 首 legend 豁免由 s215 帮手承载）；form owner 走
+              // _zwCeFormOwner117 FACE 单源（proxy 树通道），缺席即 no-op
+              //（outside/disconnected 面）；non-form-associated 不入围
+              //（定义 formAssociated 门）。
+              var _k232cTag = _zwTagFast(sel, handle);
+              if (_k232cTag && _k232cTag.indexOf('-') >= 0) {
+                var _k232cPx = null;
+                try { _k232cPx = _makeProxy(sel, handle); } catch (_e232cpx) { _k232cPx = null; }
+                var _k232cEi = (_k232cPx && _ceInternalsAttached
+                  && typeof _ceInternalsAttached.get === 'function')
+                  ? _ceInternalsAttached.get(_k232cPx) : null;
+                var _k232cBeh = (_k232cEi && _k232cEi.behaviors && _k232cEi.behaviors.length > 0)
+                  ? _k232cEi.behaviors : null;
+                if (_k232cBeh) {
+                  var _k232cEn = (typeof _zwCeResolveEntry117 === 'function')
+                    ? _zwCeResolveEntry117(_k232cPx) : null;
+                  if (_k232cEn && _k232cEn.formAssociated) {
+                    var _k232cBlock = false;
+                    try { if (_k232cBeh[0] && _k232cBeh[0].disabled === true) _k232cBlock = true; } catch (_e232cbd) {}
+                    if (!_k232cBlock) {
+                      try {
+                        var _k232cDis = handle ? __zw_has_attr_handle(handle, 'disabled')
+                          : ((typeof __zw_has_attr_lw === 'function') ? __zw_has_attr_lw(sel, 'disabled')
+                            : __zw_has_attr(sel, 'disabled'));
+                        if (_k232cDis === '1') _k232cBlock = true;
+                      } catch (_e232cda) {}
+                    }
+                    if (!_k232cBlock) {
+                      try { if (_zwFeDisabled(sel, handle)) _k232cBlock = true; } catch (_e232cfd) {}
+                    }
+                    if (!_k232cBlock) {
+                      // 刀k232：form owner 走 FACE 单源 _zwCeFormOwner117（proxy 树
+                      // 通道——form attr＋祖先双臂且摘除/离树门正确；
+                      // _zwSubmitBtnDefaultAction 的 sel 反链在元素移出 form 后
+                      // sel 路径陈旧＝zz-k232-probe 定谳 fired=1 误提交根因）。
+                      var _k232frm232 = null;
+                      try { _k232frm232 = _zwCeFormOwner117(_k232cPx); } catch (_e232cfo) { _k232frm232 = null; }
+                      if (_k232frm232) {
+                        var _k232fs = _k232frm232.__zwSelector || null;
+                        var _k232fh = _k232frm232.__zwHandle || null;
+                        _zwRunFormSubmit(_elKey(_k232fs, _k232fh), _k232fs, _k232fh, _k232cPx);
+                      }
+                    }
+                  }
                 }
               }
               // R3072：popovertarget 声明式触发——click default action（未 preventDefault 时）。找最近含 popovertarget
@@ -16377,6 +16505,22 @@
             }
           }
         }
+        // 刀k232：behavior submitter 属性读共享帮手——submitter 为 FACE 元素且
+        // EI.behaviors 非空时读行为实例同名字段（formNoValidate/formMethod/
+        // value——提交机器 attr 通道的 behavior 通道回落；非 FACE submitter 或
+        // 无行为恒 null）。字段值原样返回（布尔/字符串），undefined/null 归 null。
+        function _zwBehaviorSubmitterProp232(submitter, name) {
+          try {
+            if (!submitter) return null;
+            var _bsT = String(submitter.tagName || '').toUpperCase();
+            if (_bsT.indexOf('-') < 0) return null;
+            if (!_ceInternalsAttached || typeof _ceInternalsAttached.get !== 'function') return null;
+            var _bsEi = _ceInternalsAttached.get(submitter);
+            if (!_bsEi || !_bsEi.behaviors || _bsEi.behaviors.length === 0) return null;
+            var _bsV = _bsEi.behaviors[0][name];
+            return (_bsV === undefined || _bsV === null) ? null : _bsV;
+          } catch (_eBsp) { return null; }
+        }
         // R57（FV M3）：form 提交共享路径（requestSubmit + submit 按钮 click 默认动作共用）——
         // spec §4.10.5.4 的 submit 算法：novalidate 属性 / submitter 的 formnovalidate 跳过
         // interactive validation；invalid 时首个控件派发 invalid 事件 + 中止提交（headless
@@ -16427,6 +16571,13 @@
                 var _fnv = (typeof submitter.getAttribute === 'function') ? submitter.getAttribute('formnovalidate') : null;
                 if (_fnv != null) _doValidate = false;
               } catch (_e) {}
+              // 刀k232：behavior submitter formNoValidate 臂——行为实例布尔字段
+              //（attr 通道对 FACE submitter 恒 miss；置位即豁免 interactive
+              // validation——「formNoValidate on behavior bypasses validation」面）。
+              if (_doValidate) {
+                var _fnvB232 = _zwBehaviorSubmitterProp232(submitter, 'formNoValidate');
+                if (_fnvB232 === true) _doValidate = false;
+              }
             }
             // R3999：spec submit 步 5.2——置位 firing submission events flag，窗口覆盖
             // interactive validation（步 5.4 negative 先清位再 return）与 submit 事件
@@ -16535,6 +16686,12 @@
             // ② method：submitter formmethod > form method 属性 > GET（大小写不敏感）。
             var _method = '';
             try { if (submitter) _method = String(submitter.getAttribute('formmethod') || ''); } catch (_eM1) {}
+            // 刀k232：behavior submitter formMethod 臂（dialog 覆盖判据面——
+            // 「Behavior formMethod=dialog overrides form method」）。
+            if (_method === '' && submitter) {
+              var _mmB232 = _zwBehaviorSubmitterProp232(submitter, 'formMethod');
+              if (_mmB232) _method = String(_mmB232);
+            }
             if (_method === '') {
               try { _method = String(fHandle ? __zw_get_attr_handle(fHandle, 'method') : __zw_get_attr(fSel, 'method') || ''); } catch (_eM2) {}
             }
@@ -16758,6 +16915,13 @@
                   try { _dlgVal = submitter.getAttribute('value'); } catch (_eDlg2) {}
                   if (_dlgVal != null) _dlgResult = String(_dlgVal);
                 }
+              }
+              // 刀k232：behavior submitter 值臂——FACE + behaviors 非空 → result =
+              // behavior.value（行为实例 value 恒为字符串＝present 语义，缺省 ''；
+              // 「dialog.returnValue should be the behavior value」断言面）。
+              if (_dlgResult === null) {
+                var _dlgBv232 = _zwBehaviorSubmitterProp232(submitter, 'value');
+                if (_dlgBv232 != null) _dlgResult = String(_dlgBv232);
               }
               var _dlgEl = null;
               try {
