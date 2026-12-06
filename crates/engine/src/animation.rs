@@ -1929,8 +1929,14 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         // wptfyi-css composite-add 刀（2026-11-15，css-fonts-4 #font-weight-prop 动画
         // 区间）：数值字重线性插值，钳 [1,1000]；关键字端点（bold/bolder/lighter）
         // 解析失败回落离散切换（与默认臂同语义零回归）。
+        // 刀 k307（wptfyi-css，2026-12-06）：插值中间值保留小数（3 位去尾零，
+        // format_interp_num 同 font-size-adjust 臂）——旧 round-as-i64 对奇数差
+        // 端点对（random SENTINEL from 121→300 中点 210.5）取整 '211'，真页手写
+        // 测自洽中点断言 parseFloat 必异（probe3 P14 法证 expected 350 got 400
+        // 同页域）；上游期望小数形（font-weight-composition at=-0.3 expect
+        // '889.75'）。整数端点整数中点序列化恒等零漂。
         "font-weight" => match (parse_f64(from), parse_f64(to)) {
-            (Some(fa), Some(ta)) => format!("{}", lerp(fa, ta, t).round().clamp(1.0, 1000.0) as i64),
+            (Some(fa), Some(ta)) => format_interp_num(lerp(fa, ta, t).clamp(1.0, 1000.0)),
             _ if t >= 0.5 => to.to_string(),
             _ => from.to_string(),
         },
@@ -2969,10 +2975,12 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
             let ta = parse_f64(to)?;
             Some(format!("{:.4}", lerp(fa, ta, t).clamp(0.0, 1.0)))
         }
+        // 刀 k307（wptfyi-css，2026-12-06）：同上臂——中间值保留小数（上游
+        // font-weight-composition '889.75' 期望形；整数端点整数中点恒等零漂）。
         "font-weight" => {
             let fa = parse_f64(from)?;
             let ta = parse_f64(to)?;
-            Some(format!("{}", lerp(fa, ta, t).round().clamp(1.0, 1000.0) as i64))
+            Some(format_interp_num(lerp(fa, ta, t).clamp(1.0, 1000.0)))
         }
         "font-size-adjust" => {
             let (mf, fv) = parse_font_size_adjust_endpoint(from)?;
@@ -4328,7 +4336,7 @@ fn parse_font_size_adjust_endpoint(s: &str) -> Option<(Option<&'static str>, f64
 
 /// composite-add 刀：插值数值串化（3 位小数去尾零、整数无小数点，与 gCS
 /// `format_num` 同形——canonicalize 会重序列化再规范化，此处形态服务 raw 面）。
-fn format_interp_num(v: f64) -> String {
+pub(crate) fn format_interp_num(v: f64) -> String {
     let r = (v * 1000.0).round() / 1000.0;
     if r == r.trunc() {
         format!("{}", r as i64)
@@ -5960,6 +5968,12 @@ pub(crate) fn substitute_keyframe_random(prop: &str, value: &str) -> String {
 #[used]
 #[allow(dead_code)]
 pub(crate) static K306_RANDOM_ANIM_FACE: [u8; 24] = *b"ZW-K306-RANDOM-ANIM-FACE";
+
+/// 刀 k307 shim WAAPI 门 random() 豁免＋属性索引形标准属性展开指纹
+///（DCE 防剥课：#[used] static，strings 可验）。
+#[used]
+#[allow(dead_code)]
+pub(crate) static K307_SHIM_WAAPI_GATE_FACE: [u8; 23] = *b"ZW-K307-SHIM-WAAPI-GATE";
 
 fn block_to_points(block: &KeyframeBlock) -> Vec<KeyframePoint> {
     let offset_for = |sel: &KeyframeSelector| match sel {

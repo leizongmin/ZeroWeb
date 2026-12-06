@@ -21409,19 +21409,24 @@
     //（offset/easing/composite 的逐帧数组语义不展开——bail 维持原路径）才展开为
     // keyframe 数组形（spans=最长属性数组、短数组末值补齐、offset 等分），仅改写
     // 登记 spec；KeyframeEffect 仍持原始 keyframes（getKeyframes()/JS 对象面零
-    // 变化，composite-add 刀先例）。非 custom 属性索引形维持不登记（上方 FIXME
-    // 收窄保留——离散 fallback 回落风险不扩域）。带命名属性的空数组形
+    // 变化，composite-add 刀先例）。带命名属性的空数组形
     //（discrete_animation_test）被 Array isinstance 门挡回，全绿页零漂移。
+    // 刀 k307（wptfyi-css，2026-12-06）扩域：标准属性索引形同展开（移除 `--`
+    // 前缀门）——真页手写测 { fontWeight: ['random(100, 200, 1)', '300'] }
+    // camelCase 属性此前 _zwPiOk 拒 → 对象形原样进下游 → Array.isArray 门跳过
+    // ③/④ 门循环 → build_keyframes_rule 收对象形 None → 整动画 inert
+    //（probe3 15 形全 inert 法证：LP 对读静态初始值 16px/normal、手写测形
+    // expected 350 got 400）。展开后 ③/④ 门照常守卫（normal 关键字端点仍拒＝
+    // font-stretch/palette/style 三页零漂），帧键保持 camelCase 经
+    // _zwWaapiPropKebab spec 层转换（R2965 数组形 camelCase 先例实证）。
     // https://drafts.csswg.org/web-animations-1/#processing-a-property-indexed-keyframes-argument
     if (_zwKf && typeof _zwKf === 'object' && !Array.isArray(_zwKf)
         && _zwKf.offset === undefined && _zwKf.easing === undefined && _zwKf.composite === undefined) {
       var _zwPiArr = false;
-      var _zwPiOk = true;
       for (var _zwPik in _zwKf) {
-        if (Array.isArray(_zwKf[_zwPik])) { _zwPiArr = true; }
-        if (String(_zwPik).indexOf('--') !== 0) { _zwPiOk = false; break; }
+        if (Array.isArray(_zwKf[_zwPik])) { _zwPiArr = true; break; }
       }
-      if (_zwPiArr && _zwPiOk) {
+      if (_zwPiArr) {
         var _zwPiSpans = 1;
         for (var _zwPik2 in _zwKf) {
           if (Array.isArray(_zwKf[_zwPik2]) && _zwKf[_zwPik2].length > _zwPiSpans) _zwPiSpans = _zwKf[_zwPik2].length;
@@ -21608,7 +21613,7 @@
           // regex；auto 混形对（'auto 1 / 1'→'2 / 1'）端点非裸关键字亦不中。
           // https://drafts.csswg.org/web-animations-1/#processing-a-keyframes-argument
           // k180（2026-11-30）重开放：calc-size() 自本门移除——引擎侧 sizing 折叠域
-          // 端点对 consult（fold_sizing_pair_px / K-FOLD-EXIT）接住登记面；random() 仍拒。
+          // 端点对 consult（fold_sizing_pair_px / K-FOLD-EXIT）接住登记面。
           // 刀 k182（wptfyi-css，2026-11-30）：width/height 裸 sizing 关键字端点豁免
           // ——③ 门对 sizing 关键字端点动画置 unsafe 不注册（css-values calc-size/
           // interpolate-size 插值页 WAAPI 残 kw×calc-size/kw×LP 族 got 恒 to 静态
@@ -21618,8 +21623,14 @@
           // 翻转链（css-values-4 §8.5.6）——同 k169/k177 豁免形「CSSA/CT 全 Pass
           // ＝引擎链无恙唯 shim 门」。normal/neutral 非 sizing 语法 width/height
           // 维持拦截；其余属性维持原拦截。
-          if (_zgvT.indexOf('random(') >= 0 ||
-              (/^(auto|fit-content|min-content|max-content|stretch|normal|neutral)$/.test(_zgvT) &&
+          // 刀 k307（wptfyi-css，2026-12-06）：random() 自本门移除——k306 引擎
+          // random 动画端点链三站在位（animation.rs 域门＋register/build_keyframes_rule
+          // 端点入钟替换 station 2/3＋registered supports 门），CSSA/CT 通道 random
+          // 端点 14 键全绿＝「引擎链无恙唯 shim 门」法证形（k169/k177/k182 先例）。
+          // shim 门拒登致 WAAPI 臂整动画 inert、读数穿帮栈中前动画/underlying
+          //（random-in-animations 页 WA 插值臂 8F 恒 '400 '/probe2 G/I 恒 300 法证）。
+          // css-values-5 §9.3 https://drafts.csswg.org/css-values-5/#random-evaluating
+          if ((/^(auto|fit-content|min-content|max-content|stretch|normal|neutral)$/.test(_zgvT) &&
                !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio)$/.test(_zwWaapiPropKebab(_zgk)) ||
                  (/^(width|height|min-width|max-width|min-height|max-height)$/.test(_zwWaapiPropKebab(_zgk)) &&
                   /^(auto|fit-content|min-content|max-content|stretch|none)$/.test(_zgvT))))) {

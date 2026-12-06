@@ -636,6 +636,19 @@ pub(crate) fn canonicalize(prop: &str, raw: &str, base: &ComputedStyle, sibling:
         }
     }
     let mut tmp = base.clone();
+    // 刀 k307（wptfyi-css，2026-12-06）：font-weight 数值形直通——动画插值中间
+    // 值小数形（format_interp_num 3 位去尾零）在 apply+串化往返被 u16 槽
+    //（FontWeightValue::Absolute）parse 拒 → ser1==ser0 → None → gCS 恒
+    // underlying（真页手写测 2 expected 210.5 got 400 法证；上游期望小数形
+    // font-weight-composition at=-0.3 expect '889.75'）。clamp [1,1000] 与
+    // 插值臂同口径；整数形与 apply 往返输出恒等零漂；关键字端点（normal/bold
+    // 等）不入门，离散臂既有行为维持。css-fonts-4 #font-weight-prop。
+    // https://drafts.csswg.org/css-fonts-4/#font-weight-prop
+    if prop == "font-weight"
+        && let Some(n) = raw.trim().parse::<f64>().ok()
+    {
+        return Some(crate::animation::format_interp_num(n.clamp(1.0, 1000.0)));
+    }
     let ser0 = serialize_computed_property_with_sibling(&tmp, prop, sibling);
     AnimationClock::apply_to_computed_style(
         &[InterpolatedProperty {

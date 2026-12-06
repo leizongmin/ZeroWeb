@@ -695,3 +695,7 @@ include!("js_dom_bridge_tests/part239_k192_hole_writer_pins.rs");
 // 刀306（wptfyi-css，2026-12-06）：random() 动画端点/注册支持面——注册 custom
 // SENTINEL 预替换支持门＋CSSA/WAAPI 关键帧端点入钟替换常驻钉（面注释见文件头）。
 include!("js_dom_bridge_tests/part240_k306_random_anim_pins.rs");
+// 刀307（wptfyi-css，2026-12-06）：shim WAAPI 注册门 random() 豁免＋属性索引形
+// 标准属性展开——dict 标准属性/random 端点注册面常驻钉＋normal 端点零漂对照
+//（面注释见文件头）。
+include!("js_dom_bridge_tests/part241_k307_shim_waapi_dict_pins.rs");
