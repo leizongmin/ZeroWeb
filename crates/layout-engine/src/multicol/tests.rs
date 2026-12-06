@@ -1111,7 +1111,7 @@ fn test_avoid_floats_before_spanner_pushes_below_float_bottom() {
         ..Default::default()
     };
 
-    avoid_floats_before_spanner(&mut container, &styles);
+    avoid_floats_before_spanner(&mut container, &styles, false);
 
     assert!(
         (container.children[1].y - 20.0).abs() < 0.01,
@@ -1173,11 +1173,166 @@ fn test_avoid_floats_before_spanner_sees_nested_float() {
         ..Default::default()
     };
 
-    avoid_floats_before_spanner(&mut container, &styles);
+    avoid_floats_before_spanner(&mut container, &styles, false);
 
     assert!(
         (container.children[1].y - 20.0).abs() < 0.01,
         "spanner 应避让嵌套 float 视觉底 20，实际 {}",
         container.children[1].y
+    );
+}
+
+/// R5577（multicol-span-all-010）：CB 建立者中和后代 spanner——`establishes_fixed_cb`
+/// 覆盖 transform/filter/contain 系全套静态 CB 建立面；CB 元素**以下**子树内的
+/// column-span:all 不被 `has_descendant_spanner` 认作真 spanner（css-multicol §6.1
+/// ＋ css-position §3.1 containing block）。010 形态（wrapper 自身是 CB div）由
+/// `try_layout_nested_spanner` 的 no_cb gate 拦截，同一原语判定。
+#[test]
+fn test_cb_wrapper_neutralizes_descendant_spanner() {
+    use zero_style_system::property::types::{
+        ContainComputedValue, ContainerType, FilterComputedValue, WillChangeValue,
+    };
+    let transform_case = {
+        let mut s = ComputedStyle::default();
+        s.transform = zero_css_parser::values::TransformValue::List(vec![
+            zero_css_parser::values::TransformFunction::Scale(1.0, Some(1.0)),
+        ]);
+        s
+    };
+    let cases: Vec<(&str, ComputedStyle)> = vec![
+        ("transform", transform_case),
+        ("perspective", {
+            let mut s = ComputedStyle::default();
+            s.perspective = zero_css_parser::values::LengthValue::Px(10.0);
+            s
+        }),
+        ("filter", {
+            let mut s = ComputedStyle::default();
+            s.filter = vec![FilterComputedValue::Contrast(1.0)];
+            s
+        }),
+        ("backdrop-filter", {
+            let mut s = ComputedStyle::default();
+            s.backdrop_filter = vec![FilterComputedValue::Blur(1.0)];
+            s
+        }),
+        ("contain-paint", {
+            let mut s = ComputedStyle::default();
+            s.contain = ContainComputedValue::Paint;
+            s
+        }),
+        ("contain-layout", {
+            let mut s = ComputedStyle::default();
+            s.contain = ContainComputedValue::Layout;
+            s
+        }),
+        ("contain-content", {
+            let mut s = ComputedStyle::default();
+            s.contain = ContainComputedValue::Content;
+            s
+        }),
+        ("contain-strict", {
+            let mut s = ComputedStyle::default();
+            s.contain = ContainComputedValue::Strict;
+            s
+        }),
+        ("will-change", {
+            let mut s = ComputedStyle::default();
+            s.will_change = vec![WillChangeValue::Custom("transform".into())];
+            s
+        }),
+        ("container-type", {
+            let mut s = ComputedStyle::default();
+            s.container_type = ContainerType::Size;
+            s
+        }),
+        ("content-visibility-hidden", {
+            let mut s = ComputedStyle::default();
+            s.content_visibility = zero_css_parser::values::ContentVisibilityValue::Hidden;
+            s
+        }),
+    ];
+    for (name, ws) in &cases {
+        assert!(establishes_fixed_cb(ws), "{} 建立 fixed-CB", name);
+    }
+    // 负控制：contain style/size 单独不建立 fixed-CB；默认样式（010 spanner 直子形态）
+    // 亦非 CB——后者靠 no_cb gate 判 wrapper 自身。
+    assert!(!establishes_fixed_cb(&ComputedStyle::default()));
+    for flag in [ContainComputedValue::Style, ContainComputedValue::Size] {
+        let mut s = ComputedStyle::default();
+        s.contain = flag;
+        assert!(!establishes_fixed_cb(&s), "contain style/size 非 fixed-CB");
+    }
+    // 深形抑制：wrapper > CBdiv > spanner → 检测不命中（CB 子树不下钻）。
+    let mut doc = zero_dom::Document::new();
+    let cb_id = doc.create_element("div");
+    let spanner_id = doc.create_element("div");
+    let mut spanner_style = ComputedStyle::default();
+    spanner_style.column_span = ColumnSpanComputedValue::All;
+    let (ws_plain, ws_cb) = (ComputedStyle::default(), cases[2].1.clone());
+    let styles = HashMap::from([(cb_id, ws_cb.clone()), (spanner_id, spanner_style)]);
+    let wrapper = LayoutBox {
+        children: vec![LayoutBox {
+            node_id: Some(cb_id),
+            children: vec![LayoutBox {
+                node_id: Some(spanner_id),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    assert!(!has_descendant_spanner(&wrapper, &styles), "CB 子树内 spanner 须被中和");
+    // 负控制同形（wrapper > 普通div > spanner）→ 仍命中。
+    let styles_plain = HashMap::from([(cb_id, ws_plain), (spanner_id, {
+        let mut s = ComputedStyle::default();
+        s.column_span = ColumnSpanComputedValue::All;
+        s
+    })]);
+    assert!(has_descendant_spanner(&wrapper, &styles_plain), "无 CB 时 spanner 须仍命中");
+}
+
+/// R5577：avoid pass 不在 CB 建立者子树内找 spanner 锚点——wrapper（filter）内
+/// float+被中和 spanner 不触发避让位移（10x 形态防回归）。
+#[test]
+fn test_avoid_spanner_skips_cb_subtree() {
+    use zero_style_system::property::types::FilterComputedValue;
+    let mut doc = zero_dom::Document::new();
+    let wrapper_id = doc.create_element("div");
+    let float_id = doc.create_element("div");
+    let spanner_id = doc.create_element("div");
+    let mut ws = ComputedStyle::default();
+    ws.filter = vec![FilterComputedValue::Contrast(1.0)];
+    let mut spanner_style = ComputedStyle::default();
+    spanner_style.column_span = ColumnSpanComputedValue::All;
+    let styles = HashMap::from([
+        (wrapper_id, ws),
+        (float_id, ComputedStyle::default()),
+        (spanner_id, spanner_style),
+    ]);
+    let mut wrapper = LayoutBox {
+        node_id: Some(wrapper_id),
+        children: vec![
+            LayoutBox {
+                node_id: Some(float_id),
+                float: zero_css_parser::values::FloatValue::Left,
+                height: 20.0,
+                content_height: 20.0,
+                ..Default::default()
+            },
+            LayoutBox {
+                node_id: Some(spanner_id),
+                height: 20.0,
+                content_height: 20.0,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    avoid_floats_before_spanner(&mut wrapper, &styles, false);
+    assert!(
+        (wrapper.children[1].y - 0.0).abs() < 0.01,
+        "CB 子树内被中和 spanner 不作锚点，y 须不变，实际 {}",
+        wrapper.children[1].y
     );
 }

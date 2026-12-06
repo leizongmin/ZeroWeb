@@ -26,13 +26,13 @@
 //! - paint 层通过容器的 overflow 裁剪，每列只显示该片段对应的高度范围
 
 use std::collections::HashMap;
-use zero_css_parser::values::{LengthValue, OverflowValue};
+use zero_css_parser::values::{ContentVisibilityValue, LengthValue, OverflowValue};
 use zero_dom::NodeId;
 use zero_style_system::ComputedStyle;
 use zero_style_system::WritingModeValue;
 use zero_style_system::property::types::{
     BreakInsideValue, BreakValue, ColumnCountComputedValue, ColumnHeightComputedValue, ColumnSpanComputedValue,
-    ColumnWidthComputedValue, ColumnWrapComputedValue,
+    ColumnWidthComputedValue, ColumnWrapComputedValue, ContainerType, FilterComputedValue, WillChangeValue,
 };
 
 use crate::types::{LayoutBox, OverflowClip};
@@ -272,6 +272,51 @@ pub fn resync_multicol_ancestor_heights(box_node: &mut LayoutBox, styles: &HashM
 ///
 /// multicol 容器的**直接子** spanner 由 `layout_multicol` 主循环检测并经
 /// `layout_multicol_with_spanners` 处理（R1028）。嵌套 spanner（multicol >
+/// R5577（css-multicol §6.1 column-span + css-position §3.1 containing block）：
+/// 元素是否为其 fixed/absolute 后代建立 containing block——`column-span:all` 的
+/// containing block 链须直达 multicol 容器 content box 才生效，链上任一 CB 建立
+/// 者中和其后代 spanner（multicol-span-all-010 断言簇：transform/filter/contain
+/// paint·layout·content·strict；017 为 transform 先例）。覆盖静态 CB 建立面：
+/// transform ≠ none、perspective > 0、filter/backdrop-filter 非空、contain
+/// layout·paint（strict/content 含之，CSS Containment §3/§4）、will-change 命名
+/// CB 属性（css-will-change §2）、container-type（隐含 layout containment，
+/// css-contain-3）、content-visibility: hidden（隐含 size+layout+paint）。
+fn establishes_fixed_cb(s: &ComputedStyle) -> bool {
+    if !matches!(s.transform, zero_css_parser::values::TransformValue::None) {
+        return true;
+    }
+    // perspective none = Px(0) 哨兵（registry 初始值）；负值 spec 判无效按 none。
+    if !matches!(s.perspective, LengthValue::Px(v) if v <= 0.0) {
+        return true;
+    }
+    if s.filter.iter().any(|f| !matches!(f, FilterComputedValue::None)) {
+        return true;
+    }
+    if s
+        .backdrop_filter
+        .iter()
+        .any(|f| !matches!(f, FilterComputedValue::None))
+    {
+        return true;
+    }
+    // layout/paint containment 使元素成为 abspos/fixed 后代的包含块。
+    if s.contain.has_layout() || s.contain.has_paint() {
+        return true;
+    }
+    // will-change 命名 CB 建立属性时按对应属性生效。
+    if s.will_change.iter().any(|w| {
+        matches!(w, WillChangeValue::Custom(name)
+            if name == "transform" || name == "perspective" || name == "filter" || name == "backdrop-filter")
+    }) {
+        return true;
+    }
+    if !matches!(s.container_type, ContainerType::Normal) {
+        return true;
+    }
+    // content-visibility: auto 静态按 visible 处理（见 ContentVisibilityValue 文档）。
+    matches!(s.content_visibility, ContentVisibilityValue::Hidden)
+}
+
 /// 非 multicol wrapper > ... > spanner）目前未实现 fragmentation（R1336 诊断）。
 /// 本函数 DFS 检测此类嵌套 spanner，是 wrapper-fragmentation 的检测基础
 /// （当前仅用于量化日志，见 `layout_multicol` 的 ZW_MULTICOL_DEBUG_NESTED）。
@@ -287,6 +332,11 @@ fn has_descendant_spanner(box_node: &LayoutBox, styles: &HashMap<NodeId, Compute
         let is_spanner = style.is_some_and(|s| matches!(s.column_span, ColumnSpanComputedValue::All));
         if is_spanner {
             return true;
+        }
+        // R5577：CB 建立者子树内的 column-span:all 非真 spanner（containing block
+        // 链被截断），不下钻（multicol-span-all-010：transform/filter/contain 簇）。
+        if style.is_some_and(establishes_fixed_cb) {
+            continue;
         }
         // 不下钻嵌套 multicol 容器：其内部 spanner 属于该嵌套 multicol（由其自身
         // layout_multicol 处理），非外层 wrapper-fragmentation 场景。
@@ -366,19 +416,38 @@ fn float_subtree_bottom(c: &LayoutBox, top_y: f32) -> f32 {
 /// float 视觉底（multicol-span-float-002/003：spanner 与前对 float 同行、后对贴
 /// spanner 实证；ref 页语义 = spanner 行为等效 clear:both）。float spanner 不适用
 ///（§6.1：column-span 对 float 无效——multicol-span-float-001 断言）。
-/// kill-switch `ZW_SPANNER_FLOAT_AVOID=0`。
-pub(crate) fn avoid_floats_before_spanner(box_node: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
+/// kill-switch `ZW_SPANNER_FLOAT_AVOID=0`。`in_cb`：外层（multicol 与本盒之间）
+/// 已有 CB 建立者——本盒直接子 spanner 相对该 multicol 被中和，不作锚点。
+pub(crate) fn avoid_floats_before_spanner(
+    box_node: &mut LayoutBox,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    in_cb: bool,
+) {
     if std::env::var("ZW_SPANNER_FLOAT_AVOID").as_deref() == Ok("0") {
         return;
     }
+    // 本盒抑制态（R5577）：multicol 容器处复位（其直接子 spanner 的 containing
+    // block 链直达容器自身，容器外/自身的 CB 不截断，css-multicol §6.1）；非
+    // multicol wrapper 继承外层抑制态＋自身 CB 建立面（ establishes_fixed_cb）。
+    let s = box_node.node_id.and_then(|id| styles.get(&id));
+    let is_multicol = s.is_some_and(|s| {
+        matches!(s.column_count, ColumnCountComputedValue::Number(_))
+            || matches!(s.column_width, ColumnWidthComputedValue::Length(_))
+    });
+    let suppressed = if is_multicol {
+        false
+    } else {
+        in_cb || s.is_some_and(establishes_fixed_cb)
+    };
     // 内层先：嵌套 wrapper 修正后，外层按已修正几何判断（本层位移不影响子层相对
     // 结构，反向序则外层判断可能基于未修正的内层深度）。
     for child in &mut box_node.children {
-        avoid_floats_before_spanner(child, styles);
+        avoid_floats_before_spanner(child, styles, suppressed);
     }
     // 本层：首个非 float spanner 直接子（列流外锚点），前序兄弟 float 视觉底。
     let Some(si) = box_node.children.iter().position(|c| {
-        !c.is_absolute
+        !suppressed
+            && !c.is_absolute
             && !c.is_fixed
             && matches!(c.float, zero_css_parser::values::FloatValue::None)
             && c.node_id
@@ -461,8 +530,9 @@ fn try_layout_nested_spanner(
         //   span 含 block 子被 R109 拆成匿名块，synthetic clone 破坏其拓扑）。
         // - no_box：无 border/padding（避 styled wrapper 如 008 border:20px；bg/border 须分列铺，
         //   首版未实现，styled wrapper 现有整体渲染更接近 chromium）。
-        // - no_transform：wrapper 无 transform（transform 内 column-span:all 非真 spanner，
-        //   CSS Multicol：transform 建立-containing-block 中和 spanner，避 multicol-span-all-017）。
+        // - no_cb：wrapper 非 CB 建立者（transform 内 column-span:all 非真 spanner，
+        //   CSS Multicol：transform 建立-containing-block 中和 spanner，避 multicol-span-all-017；
+        //   R5577 扩展 filter/contain 系全套静态 CB 建立面，避 multicol-span-all-010）。
         let clean_block = wrapper.is_block_level && !wrapper.is_r109_split;
         let no_box = wrapper.border_top < 1.0
             && wrapper.border_bottom < 1.0
@@ -470,7 +540,7 @@ fn try_layout_nested_spanner(
             && wrapper.border_right < 1.0
             && wrapper.padding_top < 1.0
             && wrapper.padding_bottom < 1.0;
-        let no_transform = ws.is_some_and(|s| matches!(s.transform, zero_css_parser::values::TransformValue::None));
+        let no_cb = ws.is_some_and(|s| !establishes_fixed_cb(s));
         // R1473 step1（RFC bordered-wrapper-multicol-fragmentation）：允许 bordered wrapper 进
         // synthetic fragmentation（使 column-span:all spanner 跨全宽 + 内容拆 region）。仅 no-box
         // fast-path 之外的 bordered 备选：须 direct-child-spanner（painter-core 路径，cso 传播）+
@@ -489,7 +559,7 @@ fn try_layout_nested_spanner(
             || has_abspos_descendant(wrapper)
             || !clean_block
             || !(no_box || bordered_frag)
-            || !no_transform
+            || !no_cb
         {
             None
         } else {
@@ -1742,7 +1812,7 @@ fn try_flatten_nested_spanner_wrappers(
             && c.padding_bottom < 1.0
             && c.node_id
                 .and_then(|id| styles.get(&id))
-                .is_some_and(|st| matches!(st.transform, zero_css_parser::values::TransformValue::None))
+                .is_some_and(|st| !establishes_fixed_cb(st))
             && !has_abspos_descendant(c)
             && has_direct_spanner_child(c, styles)
             // R4504：margin 穿透一致性 gate——wrapper 的有效 mt/mb 须恰为**子 margin 穿透**

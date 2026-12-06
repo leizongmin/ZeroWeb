@@ -1560,7 +1560,7 @@ impl LayoutEngine {
         crate::multicol::restack_siblings_after_multicol_shrink(&mut root_box, styles);
         // R5576：spanner 前置 float 视觉避让（spanner 及后继 in-flow 兄弟下移到
         // float 底之下）——float 脱流不占自然堆叠，step5 流位不知 spanner 语义。
-        crate::multicol::avoid_floats_before_spanner(&mut root_box, styles);
+        crate::multicol::avoid_floats_before_spanner(&mut root_box, styles, false);
         // R4502：multicol 容器高重写（spanner 平衡 y_base 写回）后，其 auto-height
         // 祖先链按 max in-flow 子底回收 taffy 旧高（div 平衡前 240 → 平衡后 180，
         // body 幻影 60px；multicol-span-all-003 底部黑带 60px 实证）。
