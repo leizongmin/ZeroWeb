@@ -14035,6 +14035,37 @@
         }
       } catch (_eK223m) {}
     }
+    // 刀k226：`:valid`/`:invalid` M-world FACE 裸形臂——FACE host 自身伪类按
+    // _ceValidityStore 公式（ElementInternals checkValidity 同式；custom tag 非
+    // host 静态候选＝funnel 恒 false 盲面）。store 随元素存活——remove 后
+    // detached 查询仍翻（ElementInternals-validation F2 step3 钉面）。
+    // https://html.spec.whatwg.org/multipage/custom-elements.html#face-validity-pseudo-classes
+    if ((_k197q === ':valid' || _k197q === ':invalid')
+        && typeof _zwCeIsFace117 === 'function') {
+      try {
+        if (_zwCeIsFace117(this)) {
+          var _k226mst = (typeof _ceValidityStore !== 'undefined')
+            ? _ceValidityStore.get(this) : null;
+          var _k226mvalid = !(_k226mst && _k226mst.has
+            && ((_k226mst.any) || _k226mst.message !== ''));
+          return _k197q === ':valid' ? _k226mvalid : !_k226mvalid;
+        }
+      } catch (_e226mf) {}
+    }
+    // 刀k226：`:valid`/`:invalid` M-world 容器 FACE 聚合裸形臂——fieldset 任意
+    // 后代形／form owner 形（trap 世界 part04 matches 臂同构；host 静态 funnel
+    // 读不到 JS _ceValidityStore＝t5/t6 盲面）。登记表空（corpus 无 FACE 页常态）
+    // 零走查零开销，无无效 FACE 后代落既有 funnel 静态面零变化。
+    if ((_k197q === ':valid' || _k197q === ':invalid')
+        && typeof _zwCeFaceInvalidIn226 === 'function') {
+      try {
+        var _k226mcTag = String(this.tagName || '').toUpperCase();
+        if (_k226mcTag === 'FIELDSET' || _k226mcTag === 'FORM') {
+          var _k226mcInv = _zwCeFaceInvalidIn226(this);
+          if (_k226mcInv) return _k197q === ':invalid';
+        }
+      } catch (_e226mc) {}
+    }
     // R167（d3b）：matches 对**整根树**跑 selector 后在结果集中按 id+tag+outer
     // 强键找自身。旧版两个凑巧成立的前提在归一后被破坏——① 比对 arr[0] 的
     // id+tag 弱键（wrapper 形态下 arr[0] 恒为自身）；② 查询源是自身 outerHTML
@@ -16440,6 +16471,37 @@
       try { if (se.__zwCeFaceDis117 === true) continue; } catch (_eK222skip) {}
       try { _zwCeFormAssocNotify117(se, cutEl); } catch (_eSw117d) {}
     }
+  }
+  // 刀k226：FACE 容器聚合走查——容器子树内是否存在无效 FACE host（fieldset 任意
+  // 后代形＋form owner 形同式：HTML parser 不嵌套 form，子树内 FACE 的最近 FORM
+  // 祖先即容器——dom validation.rs has_invalid_candidate_in 两变体的 JS 态镜像）。
+  // 枚举走**容器自身 querySelectorAll('*')**——qSA 产物与调用方/`_ceValidityStore`
+  // 键同视图对象恒等（dbg 定谳：登记表成员可为孪生视图对象，WeakMap 键身份不一致
+  // 恒 miss）。invalid 公式与 ElementInternals checkValidity 同式（has＋any/message
+  // 非空）。登记表空（corpus 无 FACE 页常态）零走查零开销——:valid/:invalid
+  // consult 与 form.checkValidity 路径不变。
+  // https://html.spec.whatwg.org/multipage/semantics-other.html#selector-invalid
+  function _zwCeFaceInvalidIn226(container) {
+    try {
+      if (!container) return false;
+      if (typeof _ceFaceLiveEls117 === 'undefined' || !_ceFaceLiveEls117
+        || _ceFaceLiveEls117.length === 0) return false;
+      var all226 = null;
+      try { all226 = container.querySelectorAll('*'); } catch (_eQ226) { all226 = null; }
+      if (!all226) return false;
+      var n226 = all226.length;
+      for (var qi226 = 0; qi226 < n226; qi226++) {
+        var d226 = all226.item ? all226.item(qi226) : all226[qi226];
+        if (!d226) continue;
+        var isF226 = false;
+        try { isF226 = (typeof _zwCeIsFace117 === 'function') && !!_zwCeIsFace117(d226); } catch (_eIf226) {}
+        if (!isF226) continue;
+        var fv226 = null;
+        try { fv226 = _ceValidityStore.get(d226); } catch (_eFv226) { fv226 = null; }
+        if (fv226 && fv226.has && (fv226.any || fv226.message !== '')) return true;
+      }
+    } catch (_eFii226) {}
+    return false;
   }
   // id → FORM 解析（engine getElementById 优先；miss 时 JS 树走查兜底——innerHTML
   // 解析产物在宿主 apply 前的 pending 窗内 engine 视图不可见（probe117d 钉⑦ x2
@@ -29811,6 +29873,37 @@
       for (var k = 0; k < ctrls.length; k++) {
         if (ctrls[k].checkValidity && !ctrls[k].checkValidity()) return false;
       }
+      // 刀k226：FACE 第三源——form-associated custom element 不在
+      // input/select/textarea/button 收集集（k225 ctor 同盲区）。子树走查
+      //（_zwCeFaceInvalidIn226 同视图恒等口径）：无效 FACE host 派发 invalid
+      // 事件（ElementInternals checkValidity 同形——cancelable 非冒泡）并记
+      // invalid。
+      // https://html.spec.whatwg.org/multipage/forms.html#interactively-validate-the-constraints
+      try {
+        if (typeof _ceFaceLiveEls117 !== 'undefined' && _ceFaceLiveEls117
+          && _ceFaceLiveEls117.length > 0) {
+          var mAll226 = null;
+          try { mAll226 = node.querySelectorAll('*'); } catch (_eQ226m) { mAll226 = null; }
+          if (mAll226) {
+            var mn226 = mAll226.length;
+            for (var qi226 = 0; qi226 < mn226; qi226++) {
+              var md226 = mAll226.item ? mAll226.item(qi226) : mAll226[qi226];
+              if (!md226) continue;
+              var mdF226 = false;
+              try { mdF226 = (typeof _zwCeIsFace117 === 'function') && !!_zwCeIsFace117(md226); } catch (_eIf226m) {}
+              if (!mdF226) continue;
+              var mv226 = null;
+              try { mv226 = _ceValidityStore.get(md226); } catch (_eMv226) { mv226 = null; }
+              if (!(mv226 && mv226.has && (mv226.any || mv226.message !== ''))) continue;
+              try {
+                var mevv226 = new Event('invalid', { cancelable: true, bubbles: false });
+                if (typeof md226.dispatchEvent === 'function') md226.dispatchEvent(mevv226);
+              } catch (_eMev226) {}
+              return false;
+            }
+          }
+        }
+      } catch (_eFace226m) {}
       return true;
     }
     return node.validity.valid;
@@ -30907,7 +31000,31 @@
             // single-activation 页 got=2 实证双派发，复位仍只此单点。
             try { _zwFormResetPlain117(form152, true); } catch (_e117rs) {}
           }
-          else form152.dispatchEvent(_makeEvent('submit', { bubbles: true, cancelable: true }));
+          else {
+            // 刀k226：提交激活补交互校验门——spec 激活步 5.4（
+            // #interactively-validate-the-constraints 先于 submit 事件派发；
+            // trap 世界 _zwRunFormSubmit R57 臂同语义，本 plain 臂此前零校验＝
+            // FACE invalid 计数/中止提交盲面）。校验经 form.checkValidity()
+            //（_zwMElCheckValidity FORM 臂——内建逐控件＋k226 FACE 第三源逐控件
+            // 派发 invalid）。novalidate（form）/formnovalidate（submitter）豁免。
+            // FIXME：本臂内建控件 invalid 派发仍缺（历史缺口，非本刀面）。
+            // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#form-submission-algorithm
+            var _k226fire = true;
+            try {
+              if (String(form152.getAttribute('novalidate') || '') !== '') _k226fire = false;
+            } catch (_e226nv) {}
+            if (_k226fire) {
+              try {
+                if (String(node.getAttribute('formnovalidate') || '') !== '') _k226fire = false;
+              } catch (_e226fnv) {}
+            }
+            if (_k226fire) {
+              var _k226cvok = true;
+              try { _k226cvok = form152.checkValidity() !== false; } catch (_e226cv) { _k226cvok = true; }
+              if (!_k226cvok) _k226fire = false;
+            }
+            if (_k226fire) form152.dispatchEvent(_makeEvent('submit', { bubbles: true, cancelable: true }));
+          }
         }
       }
     }

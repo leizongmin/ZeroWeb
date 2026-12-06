@@ -7372,9 +7372,56 @@
                 // 与 qSA/styling 通道同走权威判定。JS 侧 _validityState 无 fieldset
                 // 分支（candidate 通用路径会对容器误算 valid——不可直入）。
                 // FORM 保留 JS 聚合臂（R57 FV M3 runtime 面，下方分支不动）。
+                // 刀k226：fieldset FACE 后代聚合先行——host 静态权威面读不到 JS
+                // _ceValidityStore（FACE setValidity 纯 JS 态），登记表存在无效
+                // FACE 后代时 JS 臂截答；无则维持穿透（刀179 臂语义不动）。登记表
+                // 空（corpus 无 FACE 页常态）零走查。
+                // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-elementinternals-setvalidity
+                var _k226fsInv = false;
+                try {
+                  if (typeof _zwCeFaceInvalidIn226 === 'function') {
+                    _k226fsInv = _zwCeFaceInvalidIn226(proxy);
+                  }
+                } catch (_e226fs) {}
+                if (_k226fsInv) return q === ':invalid';
               } else if (_pvTag !== 'INPUT' && _pvTag !== 'SELECT' && _pvTag !== 'TEXTAREA'
-                  && _pvTag !== 'FORM') return false;
+                  && _pvTag !== 'FORM') {
+                // 刀k226：custom tag FACE 臂——FACE host 自身伪类按
+                // _ceValidityStore 公式求值（与 ElementInternals checkValidity
+                // 同式；custom tag 非 host 静态候选，此前恒 return false＝t1/t4
+                // 盲面）。store 随元素存活——remove 后 detached 查询仍翻
+                //（ElementInternals-validation F2 step3 钉面）。非 FACE custom
+                // tag 维持 false。
+                // https://html.spec.whatwg.org/multipage/custom-elements.html#face-validity-pseudo-classes
+                var _k226cfIsFace = false;
+                try {
+                  _k226cfIsFace = (typeof _zwCeIsFace117 === 'function' && !!_zwCeIsFace117(proxy));
+                } catch (_e226cf) {}
+                if (_k226cfIsFace) {
+                  var _k226cfSt = null;
+                  try {
+                    _k226cfSt = (typeof _ceValidityStore !== 'undefined')
+                      ? _ceValidityStore.get(proxy) : null;
+                  } catch (_e226cg) {}
+                  var _k226cfValid = !(_k226cfSt && _k226cfSt.has
+                    && ((_k226cfSt.any) || _k226cfSt.message !== ''));
+                  return q === ':valid' ? _k226cfValid : !_k226cfValid;
+                }
+                return false;
+              }
               else {
+                // 刀k226：FORM FACE 聚合先行（owner 门形——最近 FORM 祖先为本
+                // form 的无效 FACE host 截答 :invalid；无则原 _validityState 臂
+                // 不动，登记表空零开销）。
+                if (_pvTag === 'FORM') {
+                  var _k226fmInv = false;
+                  try {
+                    if (typeof _zwCeFaceInvalidIn226 === 'function') {
+                      _k226fmInv = _zwCeFaceInvalidIn226(proxy);
+                    }
+                  } catch (_e226fm) {}
+                  if (_k226fmInv) return q === ':invalid';
+                }
                 var _pvValid = _validityState(key, sel, handle).valid;
                 return q === ':valid' ? _pvValid : !_pvValid;
               }
@@ -8413,6 +8460,43 @@
                 var cv = ctrls[cj].checkValidity ? ctrls[cj].checkValidity() : true;
                 if (!cv) _fmAnyInvalid = true;
               }
+              // 刀k226：FACE 第三源——form-associated custom element 不在
+              // 'input,select,textarea,button' 选择器集（ctor 刀k225 同盲区＝
+              // qSA 恒失明）。子树走查（_zwCeFaceInvalidIn226 同视图恒等口径——
+              // 登记表成员可为孪生视图对象，WeakMap 键身份不一致）：无效 FACE
+              // host 派发 invalid 事件（ElementInternals checkValidity 同形——
+              // cancelable 非冒泡）并记 form invalid；全遍历不短路（同内建）。
+              // https://html.spec.whatwg.org/multipage/forms.html#interactively-validate-the-constraints
+              try {
+                if (typeof _ceFaceLiveEls117 !== 'undefined' && _ceFaceLiveEls117
+                  && _ceFaceLiveEls117.length > 0) {
+                  var _fmPrx226 = _makeProxy(sel, handle);
+                  var _fmAll226 = null;
+                  try { _fmAll226 = _fmPrx226.querySelectorAll('*'); } catch (_eQ226f) { _fmAll226 = null; }
+                  if (_fmAll226) {
+                    var _fmN226 = _fmAll226.length;
+                    for (var _qi226 = 0; _qi226 < _fmN226; _qi226++) {
+                      var _fd226 = _fmAll226.item ? _fmAll226.item(_qi226) : _fmAll226[_qi226];
+                      if (!_fd226) continue;
+                      var _fdF226 = false;
+                      try { _fdF226 = (typeof _zwCeIsFace117 === 'function') && !!_zwCeIsFace117(_fd226); } catch (_eIf226b) {}
+                      if (!_fdF226) continue;
+                      var _fv226 = null;
+                      try { _fv226 = _ceValidityStore.get(_fd226); } catch (_eFv226b) { _fv226 = null; }
+                      if (!(_fv226 && _fv226.has && ((_fv226.any) || _fv226.message !== ''))) continue;
+                      try {
+                        var _fev226 = (typeof _makeEvent === 'function')
+                          ? _makeEvent('invalid', { bubbles: false, cancelable: true })
+                          : new Event('invalid', { cancelable: true, bubbles: false });
+                        if (_fev226 && typeof _fd226.dispatchEvent === 'function') {
+                          _fd226.dispatchEvent(_fev226);
+                        }
+                      } catch (_eFev226) {}
+                      _fmAnyInvalid = true;
+                    }
+                  }
+                }
+              } catch (_eFace226) {}
               return !_fmAnyInvalid;
             }
             // s422：constraint validation candidate 门（spec §4.10.5.2.2
@@ -16232,7 +16316,24 @@
                   for (var _ci2 = 0; _fcs2 && _ci2 < _fcs2.length; _ci2++) {
                     var _c2 = _fcs2[_ci2];
                     try {
-                      if (_c2.validity && !_c2.validity.valid) {
+                      // 刀k226：FACE host validity 臂——元素 .validity 走
+                      // _validityState 每元素库（FACE 态在 _ceValidityStore，
+                      // 元素面恒 valid＝invalid 派发恒漏＋invalid 提交不中止）。
+                      // FACE 按登记表公式求值（ElementInternals checkValidity
+                      // 同式），内建控件原路径不动。
+                      var _c2inv226 = false;
+                      if (typeof _zwCeIsFace117 === 'function' && _zwCeIsFace117(_c2)) {
+                        var _c2st226 = null;
+                        try {
+                          _c2st226 = (typeof _ceValidityStore !== 'undefined')
+                            ? _ceValidityStore.get(_c2) : null;
+                        } catch (_eC2s226) { _c2st226 = null; }
+                        _c2inv226 = !!(_c2st226 && _c2st226.has
+                          && ((_c2st226.any) || _c2st226.message !== ''));
+                      } else {
+                        _c2inv226 = !!(_c2.validity && !_c2.validity.valid);
+                      }
+                      if (_c2inv226) {
                         if (typeof _c2.dispatchEvent === 'function') {
                           try { _c2.dispatchEvent(new Event('invalid', { cancelable: true, bubbles: false })); } catch (_e2) {}
                         }
