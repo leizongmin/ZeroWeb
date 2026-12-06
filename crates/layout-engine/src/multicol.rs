@@ -48,6 +48,7 @@ mod info;
 use assign::{
     assign_children_to_columns_balanced, assign_children_to_columns_multirow, assign_children_to_columns_sequential,
     assign_children_to_columns_with_breaking, forced_overflow_enabled, position_multicol_children,
+    rebalance_wrap_last_row,
 };
 pub use info::{ColumnInfo, balance_column_geometry, compute_column_info};
 use info::{column_height_limit, is_explicit_height, length_to_px};
@@ -77,7 +78,7 @@ fn element_is_contentless(doc: &zero_dom::Document, id: NodeId) -> bool {
 /// 对于普通（未拆分的）子元素，一个子元素对应一个片段。
 /// 对于超高子元素的 column breaking，一个子元素可能出现在多列中，
 /// 每列一个片段，每片显示子元素的不同垂直范围。
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct ColumnFragment {
     /// 子元素在容器 children 中的索引。
     pub(super) child_idx: usize,
@@ -904,6 +905,7 @@ fn try_layout_single_child_block_frag(
         (child_info, forced_breaks, forced_breaks_after)
     };
     // 3. 分配：max_col_height 用大 sentinel 使子总适应当前列，由 forced breaks 驱动换列。
+    // R1869 sentinel 模式维持 inline 列定位（不换行），wrap_columns=false。
     let assignments = assign_children_to_columns_with_breaking(
         &child_info,
         info.count,
@@ -913,6 +915,7 @@ fn try_layout_single_child_block_frag(
         &[],
         &[],
         &[],
+        false,
     );
     // 4. 定位 wrapper 子到列 x + 设 wrapper 宽/高（bg 填满）。
     let wrapper = &mut container.children[wrapper_idx];
@@ -1194,24 +1197,40 @@ fn layout_multicol(
     // https://drafts.csswg.org/css-multicol-2/#ch
     // https://drafts.csswg.org/css-multicol-2/#cwr
     let container_style_ch = container.node_id.and_then(|id| styles.get(&id));
+    let font_size_px_ch = container_style_ch
+        .map(|style| zero_style_system::computed::resolve_length(&style.font_size, 16.0, None, None) as f32)
+        .unwrap_or(16.0);
+    // R5584：列行行距（css-multicol-2 #cwr）＝ gap 简写第一分量（row-gap）；列
+    // inline 步进仍用 info.gap（列距，第二分量），两套间距分立。判别案：
+    // column-height-002（gap:10px 20px，pitch=列高+10、列条带=20）、003/004 的 abs
+    // 覆盖层与行距精确对位。normal（Auto sentinel）→ 0。
+    let row_gap_px = container_style_ch
+        .map(|style| match &style.row_gap {
+            LengthValue::Auto => 0.0,
+            len => length_to_px(len, container.content_width, font_size_px_ch),
+        })
+        .unwrap_or(0.0);
+    // 列高 0 为合法值（<length [0,∞]>；column-height-023：0 容量 → 每子独占一列）。
     let fixed_column_height: Option<f32> = container_style_ch.and_then(|style| match &style.column_height {
         ColumnHeightComputedValue::Length(len) => {
-            let font_size_px = zero_style_system::computed::resolve_length(&style.font_size, 16.0, None, None) as f32;
-            let px = length_to_px(len, container.content_width, font_size_px);
-            (px > 0.0).then_some(px)
+            let px = length_to_px(len, container.content_width, font_size_px_ch);
+            (px >= 0.0).then_some(px)
         }
         ColumnHeightComputedValue::Auto => None,
     });
-    // wrap（auto/wrap）→ 行距 = 列高 + gap；nowrap → None（inline 溢出，row_height=0）。
+    // wrap（auto/wrap）→ 行距 = 列高 + row-gap；nowrap → None（inline 溢出，row_height=0）。
     let wrap_row_pitch = match (fixed_column_height, container_style_ch.map(|s| &s.column_wrap)) {
         (Some(_), Some(ColumnWrapComputedValue::Nowrap)) => None,
-        (Some(col_h), _) => Some(col_h + info.gap),
+        (Some(col_h), _) => Some(col_h + row_gap_px),
         (None, _) => None,
     };
     // 根据 column-fill 模式分配子元素到各列
     // R5132：balance 分配路径标记（列顶 leading margin 截断仅在 balance 分配启用，
     // multirow/sequential/fixed-column-height 语义未校准不入）。
     let mut balanced_placement = false;
+    // R5584：非固定列高臂（R1075 balance/R1076 sequential）在 column-wrap:wrap 显式
+    // 时的行距覆盖（行距 = 列高上限 + row-gap）；wrap 默认 auto 维持既有 inline 溢出。
+    let mut wrap_pitch_override: Option<f32> = None;
     let assignments = if let Some(col_h) = fixed_column_height {
         let has_monolithic_ch = child_info.iter().any(|&(idx, _)| {
             let c = &container.children[idx];
@@ -1230,6 +1249,9 @@ fn layout_multicol(
         if !has_monolithic_ch && !has_forced_break_ch && (info.count == 1 || !has_nested_multicol_ch) {
             assign_children_to_columns_multirow(&child_info, info.count, col_h, &[])
         } else {
+            // R5584：wrap_columns = 非 nowrap（行距 Some）→ forced break/列推进可越
+            // col_count 换行 push 新列行（css-multicol-2 #cwr；column-height-016：
+            // 8×break-after 子须得 8 列 4 行，旧界 `current_col+1 < col_count` 吞旗标）。
             assign_children_to_columns_with_breaking(
                 &child_info,
                 info.count,
@@ -1239,6 +1261,7 @@ fn layout_multicol(
                 &[],
                 &[],
                 &[],
+                wrap_row_pitch.is_some(),
             )
         }
     } else if info.sequential_fill && height_limit > 0.0 {
@@ -1324,6 +1347,13 @@ fn layout_multicol(
             && !has_forced_break
             && (info.count == 1 || !has_nested_multicol_seq)
         {
+            // R5584：column-wrap:wrap 显式 → 溢出列换行到下方列行（css-multicol-2
+            // #cwr；行距 = height_limit + row-gap）。column-height-004 oracle：6×30
+            // 三行 pitch 35 = 30+5，abs 覆盖 top:30/65 与行距精确对位。wrap 默认
+            // auto 维持 R1076 inline 溢出（chromium probe 口径不变）。
+            if container_style_ch.is_some_and(|s| matches!(s.column_wrap, ColumnWrapComputedValue::Wrap)) {
+                wrap_pitch_override = Some(height_limit + row_gap_px);
+            }
             assign_children_to_columns_multirow(&child_info, info.count, height_limit, &cap_nested_seq)
         } else {
             // R5135/R5136：顶层容器的 sequential 路径嵌套 multicol 子**首不可断单元**
@@ -1417,6 +1447,7 @@ fn layout_multicol(
                 &unbreakable_nested_seq,
                 &nested_avoid,
                 &cap_nested_breaking,
+                false,
             );
             // R5140：avoid-stay 子（单片段且被行限钳制 → 行 1 高 = 片段 visual）记录
             // nested_row_limit，供子自身 adjust pass（递归随后到达）以余量为列高上限
@@ -1503,7 +1534,18 @@ fn layout_multicol(
             } else {
                 Vec::new()
             };
-            assign_children_to_columns_multirow(&child_info, info.count, col_height, &cap_nested)
+            // R5584：column-wrap:wrap 显式 → 溢出列换行（css-multicol-2 #cwr；行距
+            // = 容器高 + row-gap）。column-height-003 oracle：两行 pitch 60 = 50+10，
+            // abs 覆盖 top:50 与行距精确对位。wrap 默认 auto 维持 R1075 inline 溢出
+            //（chromium probe 口径不变）。balance 模式末行余量平衡（§3.3：行填满到
+            // 约束高、余量在下一行平衡 → 003 正解 [50,50,40,40]）；sequential 臂
+            //（R1076 fill:auto）全列填满即正解，不重切。
+            let mut assignments = assign_children_to_columns_multirow(&child_info, info.count, col_height, &cap_nested);
+            if container_style_ch.is_some_and(|s| matches!(s.column_wrap, ColumnWrapComputedValue::Wrap)) {
+                wrap_pitch_override = Some(col_height + row_gap_px);
+                rebalance_wrap_last_row(&mut assignments, info.count);
+            }
+            assignments
         } else {
             // R4509（css-multicol §3.3 balancing + css-break §2 break points）：平衡列高的
             // **不可分约束下限**。列高不得小于任一不可跨列拆分的序列高度：
@@ -1622,7 +1664,7 @@ fn layout_multicol(
     // 排除时以 legend 外尺寸为列流原点，legend 盒保持容器顶部原位）
     // R5130：column-height + wrap（auto/wrap）时 row_height = 列高 + gap，溢出列换行
     // 到下方列行；nowrap/非固定列高保持 row_height=0（单行 inline 溢出）。
-    let row_pitch = wrap_row_pitch.unwrap_or(0.0);
+    let row_pitch = wrap_row_pitch.or(wrap_pitch_override).unwrap_or(0.0);
     let region_height = position_multicol_children(
         container,
         &assignments,
@@ -1685,6 +1727,9 @@ fn layout_multicol(
     // 列高（末行未填满也占位；column-height-009 ref 总高 160px = 3×40 + 2×20 实证），
     // 通用 region 写回（R4508/R1820）的单行列内容高语义不含行距，须绕开。
     // nowrap 无行距，容器高 = 列高（溢出列 inline 延伸）。
+    // R5584：wrap 行模型标记供 paint 层放行 R1039 溢出行（行距 Some = 分配已按
+    // 行模型生成；css-multicol-2 #cwr）。非行模型路径维持 inline 溢出裁剪语义。
+    container.column_wrap_rows = wrap_row_pitch.is_some() || wrap_pitch_override.is_some();
     let wrap_total_height = fixed_column_height.map(|col_h| match wrap_row_pitch {
         None => legend_outer + col_h,
         Some(pitch) => {

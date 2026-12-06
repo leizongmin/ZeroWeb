@@ -4,6 +4,7 @@ use super::*;
 
 // R5141 拆分后部分被测函数迁入子模块（`use super::*` 不穿透私有 use 导入）。
 use super::assign::constrain_subtree_width;
+use super::assign::rebalance_wrap_last_row;
 use super::info::{compute_column_count, compute_single_column_width, length_to_px};
 
 /// R904：em 单位按 element font-size 解析（非 root 16）。column-width:2em 在
@@ -253,7 +254,8 @@ fn test_assign_children_with_breaking() {
     // child2(100): col1=200 > 150, move to col2 → col2=[2]
     // child3(100): col2=200 > 150, no more cols, stays → col2=[2,3]
     let children = vec![(0, 100.0), (1, 100.0), (2, 100.0), (3, 100.0)];
-    let cols = assign_children_to_columns_with_breaking(&children, 3, 150.0, &[false; 4], &[false; 4], &[], &[], &[]);
+    let cols =
+        assign_children_to_columns_with_breaking(&children, 3, 150.0, &[false; 4], &[false; 4], &[], &[], &[], false);
     assert_eq!(cols.len(), 3);
     assert_eq!(cols[0].len(), 1);
     assert_eq!(cols[1].len(), 1);
@@ -264,7 +266,8 @@ fn test_assign_children_with_breaking() {
 fn test_assign_children_with_breaking_oversized() {
     // Single child larger than column height — stays in current column
     let children = vec![(0, 300.0)];
-    let cols = assign_children_to_columns_with_breaking(&children, 3, 100.0, &[false; 4], &[false; 4], &[], &[], &[]);
+    let cols =
+        assign_children_to_columns_with_breaking(&children, 3, 100.0, &[false; 4], &[false; 4], &[], &[], &[], false);
     assert_eq!(cols.len(), 3);
     assert_eq!(cols[0].len(), 1); // oversized child stays in first column
 }
@@ -276,7 +279,8 @@ fn test_assign_children_with_breaking_single_col_oversized_no_panic() {
     // 使后续子元素 columns[current_col].push 在 line 350 panic（index OOB, len 1 idx 1）。
     // 修复后：单列时 oversized 内容 clip 到唯一列，后续子元素也落入唯一列，无 panic。
     let children = vec![(0, 300.0), (1, 50.0)];
-    let cols = assign_children_to_columns_with_breaking(&children, 1, 100.0, &[false; 4], &[false; 4], &[], &[], &[]);
+    let cols =
+        assign_children_to_columns_with_breaking(&children, 1, 100.0, &[false; 4], &[false; 4], &[], &[], &[], false);
     assert_eq!(cols.len(), 1);
     // 两子元素都分配到唯一列（clip），不应 panic
     assert!(cols[0].iter().any(|f| f.child_idx == 0));
@@ -402,8 +406,17 @@ fn test_break_before_column_forces_new_column_balanced() {
 fn test_break_before_column_forces_new_column_breaking() {
     // max_col_height=200 容纳全部 3 子（各 50），但 forced break 强制换列。
     let children = vec![(0, 50.0), (1, 50.0), (2, 50.0)];
-    let cols =
-        assign_children_to_columns_with_breaking(&children, 3, 200.0, &[false, true, true], &[false; 3], &[], &[], &[]);
+    let cols = assign_children_to_columns_with_breaking(
+        &children,
+        3,
+        200.0,
+        &[false, true, true],
+        &[false; 3],
+        &[],
+        &[],
+        &[],
+        false,
+    );
     assert_eq!(cols.len(), 3);
     assert_eq!(cols[0].len(), 1); // child0 无 forced break → col0
     assert_eq!(cols[1].len(), 1); // child1 forced → col1
@@ -448,8 +461,17 @@ fn test_break_after_column_forces_new_column_balanced() {
 #[test]
 fn test_break_after_column_forces_new_column_breaking() {
     let children = vec![(0, 50.0), (1, 50.0), (2, 50.0)];
-    let cols =
-        assign_children_to_columns_with_breaking(&children, 3, 200.0, &[false; 3], &[true, true, true], &[], &[], &[]);
+    let cols = assign_children_to_columns_with_breaking(
+        &children,
+        3,
+        200.0,
+        &[false; 3],
+        &[true, true, true],
+        &[],
+        &[],
+        &[],
+        false,
+    );
     assert_eq!(cols.len(), 3);
     assert_eq!(cols[0].len(), 1);
     assert_eq!(cols[1].len(), 1);
@@ -457,6 +479,46 @@ fn test_break_after_column_forces_new_column_breaking() {
     assert_eq!(cols[0][0].child_idx, 0);
     assert_eq!(cols[1][0].child_idx, 1);
     assert_eq!(cols[2][0].child_idx, 2);
+}
+
+/// R5584：wrap 语境（固定列高 + column-wrap 非 nowrap）下 break-after 旗标越界
+/// 换行 push 新列行（css-multicol-2 #cwr）。column-height-016 oracle：col_count=2
+/// 的 8×break-after 子须得 8 列（行定位层还原 4 行 × pitch），旧界
+/// `current_col + 1 < col_count` 吞掉 child1-7 的旗标全叠末列。wrap_columns=false
+/// 维持 inline 溢出边界（旗标越界 no-op，既有语义 pin）。
+#[test]
+fn wrap_forced_breaks_push_beyond_col_count() {
+    let children: Vec<(usize, f32)> = (0..8).map(|i| (i, 1.0)).collect();
+    let flags_after = [true; 8];
+    let wrapped =
+        assign_children_to_columns_with_breaking(&children, 2, 25.0, &[false; 8], &flags_after, &[], &[], &[], true);
+    assert_eq!(wrapped.len(), 8, "wrap 语境 8 旗标 → 8 列");
+    for (k, col) in wrapped.iter().enumerate() {
+        assert_eq!(col.len(), 1, "每列恰一子");
+        assert_eq!(col[0].child_idx, k);
+        assert!((col[0].visual_height - 1.0).abs() < 0.01);
+    }
+    let inline =
+        assign_children_to_columns_with_breaking(&children, 2, 25.0, &[false; 8], &flags_after, &[], &[], &[], false);
+    assert_eq!(inline.len(), 2, "inline 语境旗标越界 no-op，仍 2 列");
+}
+
+/// R5584：column-height:0（css-multicol-2 #ch <length [0,∞]>）每列容量 0 → 每子
+/// 独占一列、片段取整高（overflow visible 照绘）。column-height-023 oracle：
+/// 10×20px 子 → 10 列 5 行 ×行距 20。负值防御回退空列。
+#[test]
+fn multirow_zero_column_height_child_per_column() {
+    let children = vec![(0usize, 20.0), (1usize, 20.0), (2usize, 20.0), (3usize, 20.0)];
+    let cols = assign_children_to_columns_multirow(&children, 2, 0.0, &[]);
+    assert_eq!(cols.len(), 4, "0 容量列：每子独占一列");
+    for (k, col) in cols.iter().enumerate() {
+        assert_eq!(col.len(), 1);
+        assert_eq!(col[0].child_idx, k);
+        assert!((col[0].visual_height - 20.0).abs() < 0.01, "片段取整高");
+    }
+    let cols_neg = assign_children_to_columns_multirow(&children, 2, -5.0, &[]);
+    assert_eq!(cols_neg.len(), 2);
+    assert!(cols_neg.iter().all(|c| c.is_empty()), "负列高回退空列");
 }
 
 /// R1027：末子元素的 break-after 在末列上 no-op（`current_col + 1 < col_count` 守卫
@@ -660,6 +722,7 @@ fn nested_seq_unbreakable_advances_partial_column() {
         &[0.0, 100.0],
         &[],
         &[],
+        false,
     );
     assert_eq!(cols[0].len(), 1, "普通块留在 col0");
     assert_eq!(cols[1].len(), 1, "嵌套 mc 推进 col1 整子放置");
@@ -678,7 +741,8 @@ fn nested_seq_unbreakable_fresh_column_stays_in_place() {
     // 单嵌套 mc 子全高 200、首不可断单元 100，fresh 列高 150：臂 3 gate
     // current_col_height > 0.0 不满足 → R5135 原位整放臂（visual_height 全高溢出）。
     let children = vec![(0usize, 200.0f32)];
-    let cols = assign_children_to_columns_with_breaking(&children, 3, 150.0, &[false], &[false], &[100.0], &[], &[]);
+    let cols =
+        assign_children_to_columns_with_breaking(&children, 3, 150.0, &[false], &[false], &[100.0], &[], &[], false);
     assert_eq!(cols.len(), 3);
     assert_eq!(cols[0].len(), 1, "fresh 列原地整放，不推进");
     assert!((cols[0][0].visual_height - 200.0).abs() < 0.01);
@@ -704,6 +768,7 @@ fn nested_seq_cap_last_column_no_pileup() {
         &[],
         &[],
         &[false, true],
+        false,
     );
     assert_eq!(cols[0].len(), 1, "break 子留 col0");
     assert_eq!(cols[1].len(), 1, "嵌套 mc 末列单片段，无续片堆积");
@@ -726,6 +791,7 @@ fn seq_cap_off_tiled_child_slices_unchanged() {
         &[],
         &[],
         &[false, false],
+        false,
     );
     assert_eq!(cols[0].len(), 1, "break 子留 col0");
     assert_eq!(cols[1].len(), 2, "平铺子维持末列切片堆积（既有行为）");
@@ -738,7 +804,8 @@ fn nested_seq_cap_slices_across_existing_columns() {
     // 单嵌套 mc 子全高 220，col_count=2 列高 100：col0 切 100 → col1 切 100 →
     // 末列已满且无下一列 → 剩余 20 丢弃。
     let children = vec![(0usize, 220.0f32)];
-    let cols = assign_children_to_columns_with_breaking(&children, 2, 100.0, &[false], &[false], &[], &[], &[true]);
+    let cols =
+        assign_children_to_columns_with_breaking(&children, 2, 100.0, &[false], &[false], &[], &[], &[true], false);
     assert_eq!(cols[0].len(), 1, "col0 首片 100");
     assert_eq!(cols[1].len(), 1, "col1 次片 100，剩余 20 丢弃");
 }
@@ -760,6 +827,7 @@ fn nested_seq_cap_beyond_column_bottom_keeps_pile() {
         &[],
         &[],
         &[true, true, true],
+        false,
     );
     assert_eq!(cols[0].len(), 1, "子 0 恰填 col0");
     assert_eq!(cols[1].len(), 3, "子 1 恰填 col1 + 子 2 堆积两片段（breaking）");
@@ -947,7 +1015,8 @@ fn test_assign_empty_unbreakable_oversized_single_fragment() {
     // R5156：空盒（无断点机会）超高 → 单片段全高原地溢出（Class C3），不跨列切片。
     // nested_unbreakable = 盒自身高（R5135 既有臂复用）。
     let children = vec![(0, 200.0)];
-    let cols = assign_children_to_columns_with_breaking(&children, 3, 100.0, &[false], &[false], &[200.0], &[], &[]);
+    let cols =
+        assign_children_to_columns_with_breaking(&children, 3, 100.0, &[false], &[false], &[200.0], &[], &[], false);
     assert_eq!(cols[0].len(), 1, "空盒应单片段留在 col0");
     assert_eq!(cols[0][0].fragment_y_offset, 0.0);
     assert!(
@@ -971,6 +1040,7 @@ fn test_assign_empty_unbreakable_advances_to_next_column() {
         &[0.0, 200.0],
         &[],
         &[],
+        false,
     );
     assert_eq!(cols[0].len(), 1, "前导兄弟照常落 col0");
     assert_eq!(cols[1].len(), 1, "不可断空盒应整子推进 col1");
@@ -1630,4 +1700,84 @@ fn test_flatten_padded_wrapper_preserves_padding_band() {
         !try_flatten_nested_spanner_wrappers(&mut container2, &info, &styles, false),
         "padded wrapper 含 spanner 前普通子不得扁平化（slice-1 未覆盖）"
     );
+}
+
+/// R5584：wrap 行模型 balance 末行余量平衡（css-multicol §3.3 balancing）。
+/// column-height-003 oracle：180px 子 → [50,50,50,30] 重切为 [50,50,40,40]
+///（首行填满到约束高，余量 80 在下一行平衡），绿精确覆盖两行无缝隙。
+#[test]
+fn rebalance_wrap_last_row_balances_remainder() {
+    let mut cols = vec![
+        vec![ColumnFragment {
+            child_idx: 0,
+            fragment_y_offset: 0.0,
+            visual_height: 50.0,
+        }],
+        vec![ColumnFragment {
+            child_idx: 0,
+            fragment_y_offset: 50.0,
+            visual_height: 50.0,
+        }],
+        vec![ColumnFragment {
+            child_idx: 0,
+            fragment_y_offset: 100.0,
+            visual_height: 50.0,
+        }],
+        vec![ColumnFragment {
+            child_idx: 0,
+            fragment_y_offset: 150.0,
+            visual_height: 30.0,
+        }],
+    ];
+    rebalance_wrap_last_row(&mut cols, 2);
+    assert_eq!(cols.len(), 4);
+    assert!((cols[2][0].fragment_y_offset - 100.0).abs() < 0.01 && (cols[2][0].visual_height - 40.0).abs() < 0.01);
+    assert!((cols[3][0].fragment_y_offset - 140.0).abs() < 0.01 && (cols[3][0].visual_height - 40.0).abs() < 0.01);
+}
+
+/// R5584：ragged 末行（末行不足 col_count 列）同样重切到平衡高。
+/// [50,50,30] count=2 → 末行 [30] → [15,15]。
+#[test]
+fn rebalance_wrap_last_row_handles_ragged_tail() {
+    let mut cols = vec![
+        vec![ColumnFragment {
+            child_idx: 0,
+            fragment_y_offset: 0.0,
+            visual_height: 50.0,
+        }],
+        vec![ColumnFragment {
+            child_idx: 0,
+            fragment_y_offset: 50.0,
+            visual_height: 50.0,
+        }],
+        vec![ColumnFragment {
+            child_idx: 0,
+            fragment_y_offset: 100.0,
+            visual_height: 30.0,
+        }],
+    ];
+    rebalance_wrap_last_row(&mut cols, 2);
+    assert_eq!(cols.len(), 4, "末行重切到 col_count 列");
+    assert!((cols[2][0].visual_height - 15.0).abs() < 0.01);
+    assert!((cols[3][0].fragment_y_offset - 115.0).abs() < 0.01 && (cols[3][0].visual_height - 15.0).abs() < 0.01);
+}
+
+/// R5584：单行分配无末行余量，重切 no-op。
+#[test]
+fn rebalance_wrap_last_row_single_row_noop() {
+    let mut cols = vec![
+        vec![ColumnFragment {
+            child_idx: 0,
+            fragment_y_offset: 0.0,
+            visual_height: 50.0,
+        }],
+        vec![ColumnFragment {
+            child_idx: 0,
+            fragment_y_offset: 50.0,
+            visual_height: 50.0,
+        }],
+    ];
+    let before = cols.clone();
+    rebalance_wrap_last_row(&mut cols, 2);
+    assert_eq!(cols, before);
 }

@@ -204,6 +204,10 @@ pub(super) fn assign_children_to_columns_with_breaking(
     nested_avoid: &[bool],
     // R5142：嵌套 mc 子（自身碎片化上下文）旗标——末列超高不切片（见分支尾注释）。
     cap_nested_breaking: &[bool],
+    // R5584：wrap 语境（固定列高 + column-wrap 非 nowrap）——forced break 与列推进
+    // 可越 col_count 换行 push 新列行（css-multicol-2 #cwr；column-height-016）。
+    // false 维持既有 inline 溢出边界（R903/R1027/R1820 语义不变）。
+    wrap_columns: bool,
 ) -> Vec<Vec<ColumnFragment>> {
     let mut columns: Vec<Vec<ColumnFragment>> = vec![Vec::new(); col_count];
     let mut current_col = 0usize;
@@ -216,6 +220,11 @@ pub(super) fn assign_children_to_columns_with_breaking(
         if forced_breaks.get(i).copied().unwrap_or(false) && current_col_height > 0.0 {
             if current_col + 1 < col_count {
                 current_col += 1;
+                current_col_height = 0.0;
+            } else if wrap_columns {
+                // R5584：wrap 语境末列 forced break → 换行 push 新列行（#cwr）。
+                columns.push(Vec::new());
+                current_col = columns.len() - 1;
                 current_col_height = 0.0;
             } else if forced_overflow {
                 // R1820：末列 forced break → 创建溢出列（chromium 对「forced breaks 多于
@@ -252,6 +261,11 @@ pub(super) fn assign_children_to_columns_with_breaking(
             // 子元素可以整体放入下一列（当列剩余不够但列高足够）
             if current_col + 1 < col_count {
                 current_col += 1;
+                current_col_height = 0.0;
+            } else if wrap_columns {
+                // R5584：wrap 语境无「列已尽」——换行 push 新列行（#cwr）。
+                columns.push(Vec::new());
+                current_col = columns.len() - 1;
                 current_col_height = 0.0;
             }
             // 如果没有更多列，保留在当前列（clip 处理）
@@ -318,7 +332,11 @@ pub(super) fn assign_children_to_columns_with_breaking(
                     });
                     // 仅当还有更多列时才推进；单列或末列时保留在当前列（clip 处理），
                     // 否则 current_col 越界使后续子元素 columns[current_col].push panic。
+                    // R5584：wrap 语境列无限推进（push 兜底，无越界）。
                     if current_col + 1 < col_count {
+                        current_col += 1;
+                    } else if wrap_columns {
+                        columns.push(Vec::new());
                         current_col += 1;
                     }
                 }
@@ -337,9 +355,13 @@ pub(super) fn assign_children_to_columns_with_breaking(
                     });
                     offset += max_col_height;
                     current_col_height = frag_height;
-                    if frag_height >= max_col_height && current_col + 1 < col_count {
+                    if frag_height >= max_col_height && (current_col + 1 < col_count || wrap_columns) {
+                        // R5584：wrap 语境满列继续换行 push（#cwr，无列尽截断）。
                         current_col += 1;
                         current_col_height = 0.0;
+                        if current_col >= columns.len() {
+                            columns.push(Vec::new());
+                        }
                     } else if nested_cap && available > 0.0 {
                         // R5142：cap 子起点在列内（available > 0）而续片填满末列且无
                         // 下一列 → 剩余丢弃。起点已越列底（available <= 0）不 break——
@@ -351,10 +373,18 @@ pub(super) fn assign_children_to_columns_with_breaking(
             }
         }
         // break-after:column：放置完子元素（含其全部 breaking 片段）后强制推进到下一列
-        //（R1027 消费死值 break_after，mirror R903 break-before）。
-        if forced_breaks_after.get(i).copied().unwrap_or(false) && current_col + 1 < col_count {
+        //（R1027 消费死值 break_after，mirror R903 break-before）。R5584：wrap 语境
+        // 越界旗标换行 push 新列行（column-height-016：col_count=2 的 8×break-after
+        // 须得 8 列，旧界吞掉 child1-7 的旗标全叠末列）；末子旗标不推进——空尾列会
+        // 多出一整列行（016 须恰 4 行，末子 break-after 无后继内容）。
+        if forced_breaks_after.get(i).copied().unwrap_or(false)
+            && (current_col + 1 < col_count || (wrap_columns && i + 1 < children.len()))
+        {
             current_col += 1;
             current_col_height = 0.0;
+            if current_col >= columns.len() {
+                columns.push(Vec::new());
+            }
         }
     }
 
@@ -375,8 +405,27 @@ pub(super) fn assign_children_to_columns_multirow(
     max_col_height: f32,
     cap_nested: &[bool],
 ) -> Vec<Vec<ColumnFragment>> {
-    if children.is_empty() || col_count == 0 || max_col_height <= 0.0 {
+    if children.is_empty() || col_count == 0 {
         return vec![Vec::new(); col_count.max(1)];
+    }
+    // R5584：column-height:0（css-multicol-2 #ch <length [0,∞]>）——每列容量 0 →
+    // 每子独占一列，片段取整高（overflow visible 下内容照绘出 0 高列盒）。
+    // column-height-023 oracle：10×20px 子 → 10 列 5 行，行距 = 0 + row-gap 20。
+    // 负值（防御，解析层已拒）回退空列。
+    if max_col_height < 0.0 {
+        return vec![Vec::new(); col_count.max(1)];
+    }
+    if max_col_height == 0.0 {
+        return children
+            .iter()
+            .map(|&(child_idx, child_height)| {
+                vec![ColumnFragment {
+                    child_idx,
+                    fragment_y_offset: 0.0,
+                    visual_height: child_height,
+                }]
+            })
+            .collect();
     }
     let mut columns: Vec<Vec<ColumnFragment>> = vec![Vec::new(); col_count];
     let mut current_col = 0usize;
@@ -704,4 +753,75 @@ pub(super) fn constrain_subtree_width(
         }
         constrain_subtree_width(child, child_max, styles);
     }
+}
+
+/// R5584：wrap 行模型 balance 模式的**末行余量平衡**（css-multicol-2 #cwr +
+/// css-multicol §3.3 balancing）。`assign_children_to_columns_multirow` 顺序填满把
+/// 余量也填到列高上限（column-height-003：180px 子 → [50,50,50,30]），chromium 的
+/// balance 语义是「行填满到约束高，余量在下一行平衡」（003 正解 [50,50,40,40]，
+/// 绿精确覆盖两行无缝隙无外溢）。末行片段是同一内容序列的连续切片，按全局平衡
+/// 边界 H = 余量高/列数做区间重划分，保序不丢内容；row-gap 定位由调用方行距承载。
+///
+/// 仅 balance 臂调用；sequential（column-fill:auto）全列填满即正解，不重切。
+pub(super) fn rebalance_wrap_last_row(assignments: &mut Vec<Vec<ColumnFragment>>, col_count: usize) {
+    if col_count == 0 || assignments.len() <= col_count {
+        return; // 单行或空：无末行余量
+    }
+    let last_row_start = (assignments.len().div_ceil(col_count) - 1) * col_count;
+    let remaining: f32 = assignments[last_row_start..]
+        .iter()
+        .flat_map(|col| col.iter())
+        .map(|f| f.visual_height)
+        .sum();
+    if remaining <= 0.5 {
+        return;
+    }
+    let balanced_h = remaining / col_count as f32;
+    // 末行内容序列（列内顺序即文档顺序；同一子跨列切片按列序拼接后连续）。
+    let frags: Vec<ColumnFragment> = assignments[last_row_start..]
+        .iter()
+        .flat_map(|col| col.iter().cloned())
+        .collect();
+    let mut new_row: Vec<Vec<ColumnFragment>> = vec![Vec::new(); col_count];
+    let mut pos = 0.0f32;
+    for frag in frags {
+        let f_start = pos;
+        let f_end = pos + frag.visual_height;
+        pos = f_end;
+        if frag.visual_height <= 0.0 {
+            continue; // 零高片段（cap 剪裁）无内容可重切
+        }
+        let mut k = ((f_start / balanced_h) as usize).min(col_count - 1);
+        let mut cut = f_start;
+        while cut < f_end - 1e-3 {
+            let boundary = ((k + 1) as f32 * balanced_h).min(f_end);
+            let kk = k.min(col_count - 1);
+            new_row[kk].push(ColumnFragment {
+                child_idx: frag.child_idx,
+                fragment_y_offset: frag.fragment_y_offset + (cut - f_start),
+                visual_height: boundary - cut,
+            });
+            cut = boundary;
+            k += 1;
+        }
+    }
+    // 重切边界落在子元素中部时同列产生相邻同子切片（[140,10]+[150,30]），合并
+    // 为单片段（[140,40]）——定位与绘制按片段逐个消费，不合并会多出冗余碎片。
+    for col in &mut new_row {
+        let mut merged: Vec<ColumnFragment> = Vec::with_capacity(col.len());
+        for frag in col.drain(..) {
+            match merged.last_mut() {
+                Some(last)
+                    if last.child_idx == frag.child_idx
+                        && (last.fragment_y_offset + last.visual_height - frag.fragment_y_offset).abs() < 1e-3 =>
+                {
+                    last.visual_height += frag.visual_height;
+                }
+                _ => merged.push(frag),
+            }
+        }
+        *col = merged;
+    }
+    assignments.truncate(last_row_start);
+    assignments.extend(new_row);
 }

@@ -5111,14 +5111,6 @@ impl Painter {
                         continue;
                     }
                     let (clip_y, clip_h) = if is_breaking {
-                        // R1039：breaking 片段裁到 slice [col_top, col_top+col_h] ∩ 容器
-                        // [0, content_height]。col_top >= 容器高 = overflow row（multi-row 溢出
-                        // 容器），chromium 裁剪 multicol 列溢出（002 block2 row1 y[220-260]
-                        // CHR white 不显示），跳过该片段。
-                        let container_h = box_node.content_height;
-                        if col_top >= container_h {
-                            continue;
-                        }
                         // R5573（css-break-3 §4.1 break-decoration）：clone 盒每个片段的
                         // 装饰延伸到 fragmentainer 满高（背景到克隆带顶、带在片段底缘），
                         // 末尾部分片的 visual_height（盒剩余高，004：75）会裁掉带与背景
@@ -5137,11 +5129,33 @@ impl Painter {
                                 })
                             })
                             .map(|h| h.fragment_slice);
-                        let effective_h = match child_clone_slice {
-                            Some(slice) => col_h.max(slice).min(container_h - col_top).max(1.0),
-                            None => col_h.min(container_h - col_top).max(1.0),
-                        };
-                        (content_y + col_top, effective_h)
+                        let container_h = box_node.content_height;
+                        if box_node.column_wrap_rows {
+                            // R5584（css-multicol-2 #cwr）：wrap 行模型——行溢出容器盒
+                            // 可见（overflow:visible 默认；column-height-003/004 行 2/3
+                            // 绘于容器下方，chromium 不裁不跳），不得按 inline 溢出模型
+                            // 跳行/交容器余高；仍裁片到自身 slice [col_top, col_top+col_h]
+                            //（R1039 的 spanner 覆盖防护语义保留），clone 装饰延展取
+                            // slice 满高。
+                            let effective_h = match child_clone_slice {
+                                Some(slice) => col_h.max(slice).max(1.0),
+                                None => col_h.max(1.0),
+                            };
+                            (content_y + col_top, effective_h)
+                        } else {
+                            // R1039：breaking 片段裁到 slice [col_top, col_top+col_h] ∩ 容器
+                            // [0, content_height]。col_top >= 容器高 = overflow row（multi-row 溢出
+                            // 容器），chromium 裁剪 multicol 列溢出（002 block2 row1 y[220-260]
+                            // CHR white 不显示），跳过该片段。
+                            if col_top >= container_h {
+                                continue;
+                            }
+                            let effective_h = match child_clone_slice {
+                                Some(slice) => col_h.max(slice).min(container_h - col_top).max(1.0),
+                                None => col_h.min(container_h - col_top).max(1.0),
+                            };
+                            (content_y + col_top, effective_h)
+                        }
                     } else {
                         // 非 breaking 子元素不裁剪高度（保留原行为）
                         (content_y, box_node.content_height + 1000.0)

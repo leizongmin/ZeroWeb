@@ -464,6 +464,11 @@ pub struct LayoutBox {
     /// 多列容器的列间距（column-gap），由 layout 层设置，paint 层用于裁剪。
     /// 非 multicol 容器为 0.0。
     pub column_gap: f32,
+    /// R5584：本 multicol 容器处于 **wrap 行模型**（css-multicol-2 #cwr：固定列高
+    /// 或显式 wrap 的分配臂行距生效）。paint 层据此放行 R1039 的溢出行——wrap 行
+    /// 溢出容器盒可见（overflow:visible 默认），不得按 inline 溢出模型跳行/交容器
+    /// 余高裁剪。非 multicol 或无行距路径为 false。
+    pub column_wrap_rows: bool,
     /// 是否为块级元素（用于 float/clear 后处理判断）。
     ///
     /// CSS 规范中 clear 属性仅适用于块级元素。
@@ -941,6 +946,7 @@ impl Default for LayoutBox {
             is_anon_table_root: false,
             is_anon_table_cell: false,
             column_gap: 0.0,
+            column_wrap_rows: false,
             is_block_level: false,
             is_relative: false,
             collapsed_border_color_overrides: None,
