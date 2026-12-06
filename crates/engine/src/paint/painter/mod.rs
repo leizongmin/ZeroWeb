@@ -4268,8 +4268,8 @@ impl Painter {
                 // spanner 前后区域内容全零时 segs 为空（零可见装饰），但整盒 bg/border
                 // 仍须抑制（multicol-span-float-004 红条实证）。layout 侧以
                 // `is_nested_spanner_deco_segmented` 标记模型接管，与 segs 数量解耦。
-                let spanner_segs_active = !box_node.nested_spanner_box_segs.is_empty()
-                    || box_node.is_nested_spanner_deco_segmented;
+                let spanner_segs_active =
+                    !box_node.nested_spanner_box_segs.is_empty() || box_node.is_nested_spanner_deco_segmented;
                 if spanner_segs_active {
                     self.paint_nested_spanner_segments(box_node, abs_x, abs_y, style);
                 }
