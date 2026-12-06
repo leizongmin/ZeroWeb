@@ -63,3 +63,29 @@ html/semantics/document-metadata/the-meta-element/pragma-directives/http-equiv-e
 #（2026-12-06 核验 200，green 84B / white 85B，与 css-text/CSS2 同名文件逐字节同）。
 css/css-multicol/support/swatch-green.png
 css/css-multicol/support/swatch-white.png
+# R5581（2026-12-06）ref 页供给缺口批补——14 案族 ref/notref 文件缺失（66 案-引用对，
+# r5580-full.err 全量跑 No such file 警告盘点；13 文件 upstream master 2026-12-06 核验
+# 200。缺口即恒红：ref 页加载失败＝reftest 无条件 fail，与 test 页渲染无关）。
+# 高频面：ref-filled-green-300px-square ×13（css-align/css-grid alignment 族）、
+# /common/blank.html ×12（backface-visibility 等无关性 ref）、filter-effects
+# green-100x100 ×9（css-break abspos-in-opacity 族 ../../ 与 /css/ 绝对两形同文件）、
+# ref-nothing-below.xht ×7（backgrounds-size/border-radius/pseudo-selection）、
+# mediaqueries ref-green-body ×4、selection collapse-common-ancestor ×3、
+# greenish-100px-square ×2（css-break abspos）、其余 print-ref/linear/radial/
+# splitText/ElementInternals notref 各 1。view-transitions
+# chromium-paint-holding-timeout-ref.html 上游 404 不补；object-view-box 模板与
+# REPLACEME 占位为生成器文件不补；drafts.csswg.org 外链 ref 不可文件化不补。
+css/reference/ref-filled-green-300px-square.html
+common/blank.html
+css/filter-effects/reference/green-100x100.html
+css/reference/ref-nothing-below.xht
+css/mediaqueries/reference/ref-green-body.xht
+selection/collapse-common-ancestor-ref.html
+css/reference/ref-filled-greenish-100px-square.html
+css/reference/ref-filled-green-100px-square-print-ref.html
+custom-elements/pseudo-class-defined-print-ref.html
+css/css-images/multiple-position-color-stop-linear-2-ref.html
+css/css-images/multiple-position-color-stop-radial-2-ref.html
+selection/selection-range-painting-after-splitText-ref.html
+custom-elements/form-associated/ElementInternals-reportValidity-bubble-notref.html
+custom-elements/form-associated/ElementInternals-reportValidity-delegatesFocus-notref.html
