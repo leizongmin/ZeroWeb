@@ -332,7 +332,10 @@ pub fn compute_inherited_style_with_quirks(
     // apply 期即时解析受胜者 map 迭代序影响（writing-mode 声明与逻辑声明应用顺序不定，
     // UA ul padding-inline-start 40px 在 slr 元素上错轴实证）。css-cascade：逻辑与物理
     // 属性在 computed-value 时统一解析。
-    let mut deferred_logical: Vec<(&str, &str)> = Vec::new();
+    // k318（R5992）：条目携带完整 KeywordResolution——逻辑别名的关键字声明
+    // （inherit/initial/unset/revert/revert-layer）与 Concrete 同构入队，消解面
+    // 统一按 CascadeOrder 别名竞争裁决（见循环后延迟段注释）。
+    let mut deferred_logical: Vec<(&str, KeywordResolution)> = Vec::new();
     for (property, value) in cascaded {
         // R4643：font-size 已由预应用 pass 全权处理（应用 + 归一化 Px），主循环跳过——
         // 主循环重应用 raw 值会把归一化结果覆盖回 Em/百分比（1.5em 覆写回 Em 实证）。
@@ -341,58 +344,27 @@ pub fn compute_inherited_style_with_quirks(
         }
         let resolved = resolve_keyword(value, property, parent_style);
         match resolved {
-            KeywordResolution::Inherit => {
-                if let Some(parent) = parent_style {
-                    inherit_property(parent, &mut style, property);
-                } else {
-                    // 根元素没有父，inherit 等于 initial
-                    apply_initial_value(&mut style, property);
-                }
-            }
-            KeywordResolution::Initial => {
-                apply_initial_value(&mut style, property);
-            }
-            KeywordResolution::Unset => {
-                if PropertyRegistry::is_inherited(property) {
-                    if let Some(parent) = parent_style {
-                        inherit_property(parent, &mut style, property);
-                    } else {
-                        apply_initial_value(&mut style, property);
-                    }
-                } else {
-                    apply_initial_value(&mut style, property);
-                }
-            }
-            KeywordResolution::Revert => {
-                // revert 跳过作者级联值，回退到 User/UA 来源。
-                // 简化实现：继承属性使用父元素计算值（模拟 User 来源行为），
-                // 非继承属性使用初始值。
-                if PropertyRegistry::is_inherited(property) {
-                    if let Some(parent) = parent_style {
-                        inherit_property(parent, &mut style, property);
-                    } else {
-                        apply_initial_value(&mut style, property);
-                    }
-                } else {
-                    apply_initial_value(&mut style, property);
-                }
-            }
-            KeywordResolution::RevertLayer => {
-                // revert-layer 跳过当前 @layer 声明，回退到更低优先级层。
-                // 简化实现：等同于 unset。
-                if PropertyRegistry::is_inherited(property) {
-                    if let Some(parent) = parent_style {
-                        inherit_property(parent, &mut style, property);
-                    } else {
-                        apply_initial_value(&mut style, property);
-                    }
-                } else {
-                    apply_initial_value(&mut style, property);
-                }
+            // k318（R5992）：逻辑别名的关键字声明与 Concrete 同构延迟——此前五臂
+            // 即时 apply_initial_value/inherit_property，经逻辑→物理槽映射**立即**
+            // 覆写同槽物理 Concrete 胜者，胜负随胜者 HashMap 实例迭代序＝per-render
+            // 硬币（k317 rl003 同族：R5991 只修 cascade 侧 winner.is_none() 保留
+            // 关键字形，本臂覆盖显式 winner=Some 关键字声明形，如
+            // `{ width: 100px; inline-size: unset }`）。消解在主循环后（writing-mode
+            // 已定态，同 R4448 论证）按 CascadeOrder 竞争裁决。
+            // https://drafts.csswg.org/css-cascade-4/#logical-declaration-only
+            KeywordResolution::Inherit
+            | KeywordResolution::Initial
+            | KeywordResolution::Unset
+            | KeywordResolution::Revert
+            | KeywordResolution::RevertLayer
+                if is_logical_property_name(property) =>
+            {
+                deferred_logical.push((property, resolved));
+                continue;
             }
             KeywordResolution::Concrete(v) => {
                 if is_logical_property_name(property) {
-                    deferred_logical.push((property, v));
+                    deferred_logical.push((property, resolved));
                     continue;
                 }
                 apply_property_value_with_quirks(
@@ -404,6 +376,9 @@ pub fn compute_inherited_style_with_quirks(
                     sibling,
                 );
             }
+            // 非逻辑属性的关键字臂维持即时应用（语义收拢到
+            // [`apply_keyword_resolution`]，与延迟消解臂共用同一实现）。
+            other => apply_keyword_resolution(&mut style, property, other, parent_style),
         }
     }
 
@@ -449,7 +424,11 @@ pub fn compute_inherited_style_with_quirks(
     // 按自身 wm 定轴（css-writing-modes-3 §7.1）；正交根（自身 vertical + 父 htb，帧不交换）
     // 周边机制按 htb 槽约定（div-*-orthogonal-* 族 A/B 实证）。消解与应用同槽（物理名直应）。
     let frame_vertical = parent_style.is_some_and(|p| p.writing_mode.is_vertical_block_flow());
-    for (property, value) in deferred_logical {
+    // k318（R5992）：延迟条目按 CascadeOrder 稳定排序——同槽多条逻辑声明（含
+    // 关键字形）的相对顺序不再依赖胜者 map 实例迭代序（后声明胜＝css-cascade-4
+    // §overlapping-aliases）；与物理槽位的竞争判定逐条独立，排序不影响该判定。
+    deferred_logical.sort_by_key(|(property, _)| cascade_orders.get(*property).cloned());
+    for (property, resolution) in deferred_logical {
         let physical_slot = logical_alias_physical_slot(property, &style, frame_vertical);
         if let Some(physical_slot) = physical_slot.as_ref()
             && let Some(phys_order) = cascade_orders.get(physical_slot)
@@ -475,14 +454,21 @@ pub fn compute_inherited_style_with_quirks(
             }
             _ => property,
         };
-        apply_property_value_with_quirks(
-            &mut style,
-            apply_name,
-            value,
-            quirks_mode == QuirksMode::Quirks,
-            prefers_dark,
-            sibling,
-        );
+        match resolution {
+            KeywordResolution::Concrete(v) => {
+                apply_property_value_with_quirks(
+                    &mut style,
+                    apply_name,
+                    v,
+                    quirks_mode == QuirksMode::Quirks,
+                    prefers_dark,
+                    sibling,
+                );
+            }
+            // 关键字形胜出：按关键字语义落槽（inherit/initial/unset/revert/revert-layer
+            // 同一套判定，见 [`apply_keyword_resolution`]）。
+            other => apply_keyword_resolution(&mut style, apply_name, other, parent_style),
+        }
     }
 
     // R3771：`-webkit-line-clamp` legacy 溯源（css-overflow-3：legacy 别名仅在
@@ -738,6 +724,47 @@ fn resolve_keyword<'a>(value: &'a str, _property: &str, _parent: Option<&Compute
         // 简化实现：等同于 unset（跳过当前层声明后按 unset 规则处理）
         "revert-layer" => KeywordResolution::RevertLayer,
         _ => KeywordResolution::Concrete(trimmed),
+    }
+}
+
+/// 应用关键字解析结果（k318/R5992：主循环非逻辑关键字臂与延迟逻辑消解臂共用）。
+///
+/// 两处语义必须恒等——延迟路径只改变应用时机（主循环后、writing-mode 已定态）
+/// 与是否参与 CascadeOrder 别名竞争，不改变关键字语义本身。`apply_name` 为逻辑
+/// 别名消解后的落槽名（sizing 族＝帧向修正后的物理槽位、side 族＝逻辑名，与
+/// Concrete 臂 `apply_property_value_with_quirks` 的落槽约定同构）。
+fn apply_keyword_resolution(
+    style: &mut ComputedStyle,
+    apply_name: &str,
+    resolution: KeywordResolution,
+    parent_style: Option<&ComputedStyle>,
+) {
+    match resolution {
+        KeywordResolution::Inherit => {
+            if let Some(parent) = parent_style {
+                inherit_property(parent, style, apply_name);
+            } else {
+                // 根元素没有父，inherit 等于 initial
+                apply_initial_value(style, apply_name);
+            }
+        }
+        KeywordResolution::Initial => {
+            apply_initial_value(style, apply_name);
+        }
+        // unset/revert/revert-layer 同构：继承属性回父值（无父落 initial），
+        // 非继承属性落 initial（revert/revert-layer 的来源回退为既有简化实现）。
+        KeywordResolution::Unset | KeywordResolution::Revert | KeywordResolution::RevertLayer => {
+            if PropertyRegistry::is_inherited(apply_name) {
+                if let Some(parent) = parent_style {
+                    inherit_property(parent, style, apply_name);
+                } else {
+                    apply_initial_value(style, apply_name);
+                }
+            } else {
+                apply_initial_value(style, apply_name);
+            }
+        }
+        KeywordResolution::Concrete(_) => {}
     }
 }
 
@@ -1784,5 +1811,94 @@ mod tests {
             RuleInsetComponent::Length(LengthValue::Percentage(0.0)),
             "junction 复位取自身默认 0%（WPT junction oracle）"
         );
+    }
+
+    /// k318/R5992 钉：显式 `inline-size:unset`（winner=Some 关键字形）与物理
+    /// `width:100px` 同槽竞争按 CascadeOrder 裁决——物理 order 更高时关键字声明
+    /// 被淘汰（css-cascade-4 §overlapping-aliases）。旧码关键字臂即时 apply 按胜者
+    /// map 实例迭代序覆写＝per-render 硬币（k317 rl003 同族；本测试直驱 inheritance
+    /// 层，绕过 cascade 的 R5991 winner.is_none() skip 臂）。
+    #[test]
+    fn test_k318_explicit_logical_unset_loses_to_higher_order_physical() {
+        use crate::cascade::Origin;
+        let mut cascaded = HashMap::new();
+        cascaded.insert("width".to_string(), "100px".to_string());
+        cascaded.insert("inline-size".to_string(), "unset".to_string());
+        let mut orders = HashMap::new();
+        orders.insert(
+            "width".to_string(),
+            CascadeOrder::new(Origin::Author, None, (0, 0, 0), 2, false),
+        );
+        orders.insert(
+            "inline-size".to_string(),
+            CascadeOrder::new(Origin::Author, None, (0, 0, 0), 1, false),
+        );
+        let style =
+            compute_inherited_style_with_quirks(None, &cascaded, &orders, QuirksMode::NoQuirks, false, false, None);
+        assert_eq!(style.width, LengthValue::Px(100.0), "物理胜者存活，逻辑关键字淘汰");
+    }
+
+    /// k318/R5992 钉（反向）：`inline-size:unset` 声明更晚（order 更高）→ 关键字
+    /// 胜出，width 落 initial(auto)。旧码同为迭代序掷币。
+    #[test]
+    fn test_k318_explicit_logical_unset_beats_lower_order_physical() {
+        use crate::cascade::Origin;
+        let mut cascaded = HashMap::new();
+        cascaded.insert("width".to_string(), "100px".to_string());
+        cascaded.insert("inline-size".to_string(), "unset".to_string());
+        let mut orders = HashMap::new();
+        orders.insert(
+            "width".to_string(),
+            CascadeOrder::new(Origin::Author, None, (0, 0, 0), 1, false),
+        );
+        orders.insert(
+            "inline-size".to_string(),
+            CascadeOrder::new(Origin::Author, None, (0, 0, 0), 2, false),
+        );
+        let style =
+            compute_inherited_style_with_quirks(None, &cascaded, &orders, QuirksMode::NoQuirks, false, false, None);
+        assert_eq!(style.width, LengthValue::Auto, "后声明逻辑关键字胜＝规范");
+    }
+
+    /// k318/R5992 零漂钉：无物理竞争者时 `inline-size:unset` 仍复位 width＝auto
+    /// （延迟化不改变 lone 关键字语义；compute_inherited_style 空 orders 形）。
+    #[test]
+    fn test_k318_logical_unset_without_competitor_resets_width() {
+        let mut cascaded = HashMap::new();
+        cascaded.insert("inline-size".to_string(), "unset".to_string());
+        let style = compute_inherited_style(None, &cascaded);
+        assert_eq!(style.width, LengthValue::Auto);
+    }
+
+    /// k318/R5992 钉（Inherit 臂同构延迟）：父 width 200px，子
+    /// `{ width: 100px; inline-size: inherit }`（inherit 声明更晚）→ 子 width＝200px。
+    /// 旧码 inherit 臂即时按迭代序与 width Concrete 互相覆写＝同一枚硬币。
+    #[test]
+    fn test_k318_logical_inherit_deferred_wins_by_cascade_order() {
+        use crate::cascade::Origin;
+        let mut parent = ComputedStyle::default();
+        parent.width = LengthValue::Px(200.0);
+        let mut cascaded = HashMap::new();
+        cascaded.insert("width".to_string(), "100px".to_string());
+        cascaded.insert("inline-size".to_string(), "inherit".to_string());
+        let mut orders = HashMap::new();
+        orders.insert(
+            "width".to_string(),
+            CascadeOrder::new(Origin::Author, None, (0, 0, 0), 1, false),
+        );
+        orders.insert(
+            "inline-size".to_string(),
+            CascadeOrder::new(Origin::Author, None, (0, 0, 0), 2, false),
+        );
+        let style = compute_inherited_style_with_quirks(
+            Some(&parent),
+            &cascaded,
+            &orders,
+            QuirksMode::NoQuirks,
+            false,
+            false,
+            None,
+        );
+        assert_eq!(style.width, LengthValue::Px(200.0), "后声明 inherit 胜＝规范");
     }
 }
