@@ -262,7 +262,7 @@ animation:k184h1 100s -25s linear forwards add}}</style></head>\
     let (doc, styles) = compute_document_styles(&html);
     let nid = find_by_selector(&doc, "#t").expect("目标元素在树");
     let st = k184_cssa_style(&styles, nid, "k184h1", -25.0);
-    let px = fold_sizing_pair_for_selector("#t", "min-height", &st, &html, 0, 0, Vec::new)
+    let px = fold_sizing_pair_for_selector("#t", "min-height", &st, &html, 0, 0, Vec::new, false)
         .expect("同基符号对串化受理");
     assert_eq!(
         px,

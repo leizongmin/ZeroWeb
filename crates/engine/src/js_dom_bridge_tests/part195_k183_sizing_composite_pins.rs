@@ -151,7 +151,7 @@ animation:k183h1 100s -50s linear forwards add}}</style></head>\
     let (doc, styles) = compute_document_styles(&html);
     let nid = find_by_selector(&doc, "#t").expect("目标元素在树");
     let st = k183_cssa_style(&styles, nid, "k183h1", -50.0);
-    let px = fold_sizing_pair_for_selector("#t", "height", &st, &html, 0, 0, Vec::new)
+    let px = fold_sizing_pair_for_selector("#t", "height", &st, &html, 0, 0, Vec::new, false)
         .expect("H-T1 组合对折叠受理");
     assert_eq!(px, "200px", "预合成 lerp(150,250,0.5)");
 }
@@ -169,7 +169,7 @@ animation:k183h2 100s -40s linear forwards add}}</style></head>\
     let (doc, styles) = compute_document_styles(&html);
     let nid = find_by_selector(&doc, "#t").expect("目标元素在树");
     let st = k183_cssa_style(&styles, nid, "k183h2", -40.0);
-    let px = fold_sizing_pair_for_selector("#t", "height", &st, &html, 0, 0, Vec::new)
+    let px = fold_sizing_pair_for_selector("#t", "height", &st, &html, 0, 0, Vec::new, false)
         .expect("H-T2 组合对折叠受理");
     assert_eq!(px, "50px", "t=0.4<0.5 取 V0 min-content 折叠 50px");
 }
