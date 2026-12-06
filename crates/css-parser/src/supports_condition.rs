@@ -244,9 +244,10 @@ fn parse_primary(input: &str) -> Option<SupportsCondition> {
         return Some(SupportsCondition::GeneralEnclosed(input.to_string()));
     }
 
-    // 括号包裹：单个匹配括号对
-    if let Some(inner) = strip_one_paren_pair(input) {
-        let inner = inner.trim();
+    // 括号包裹：单个匹配括号对（raw_inner = 括号内原文——k311 decl 空格原文形
+    // 逐字保留源；结构判定用 trim 形）。
+    if let Some(raw_inner) = strip_one_paren_pair(input) {
+        let inner = raw_inner.trim();
         // 内含 and/or/not → 递归为条件（复用校验逻辑）；自身仍为括号组（嵌套
         // `((X))`）→ 递归后以 [`SupportsCondition::Parens`] 保留层级（k310：
         // 剥层递归使 canon `((x))`→`(x)` 丢层级，sct 页钉 conditionText 原文形）。
@@ -267,7 +268,16 @@ fn parse_primary(input: &str) -> Option<SupportsCondition> {
         if let Some(colon_pos) = inner.find(':') {
             let property = inner[..colon_pos].trim().to_string();
             let value = inner[colon_pos + 1..].trim().to_string();
-            return Some(SupportsCondition::Property(property, value));
+            // k311：decl 原文形保留——inner 非规范 `p: v` 形（冗余空格）落
+            // [`SupportsCondition::RawProperty`]（序列化保原文逐字，sct 页钉
+            // conditionText 原文形，k310 前 canon 重构翻红）；规范形恒等
+            // Property（k167/whitespace 钉面零漂）。
+            if inner == format!("{property}: {value}") {
+                return Some(SupportsCondition::Property(property, value));
+            }
+            // k311：原文取剥层原文（操作数括号边缘空格保形——`( color:blue )`
+            // 钉 `( color:blue )`，trim 形丢边缘空格）。
+            return Some(SupportsCondition::RawProperty(raw_inner.to_string()));
         }
         // 非合法 condition/feature 的括号内容 → general-enclosed（恒求值 false）。
         // driving: WPT css-supports-032/033/034/040 `(@page)` / `()`。
@@ -858,6 +868,31 @@ mod tests {
             assert_eq!(supports_condition_canon(&cond), expected, "`{text}` canon 形");
         }
     }
+
+    /// k311：decl 原文形钉——括号内 decl 文本非规范 `p: v` 形（冗余空格）走
+    /// [`SupportsCondition::RawProperty`]，序列化逐字保形（sct 页
+    /// supports-conditionText 案 `(color : red) or ( color:blue )` 钉
+    /// conditionText 原文形）；规范形恒走 [`SupportsCondition::Property`]
+    /// canon 归一（k167/whitespace 钉面构造性零漂）。
+    #[test]
+    fn test_parse_k311_raw_property_pins() {
+        use crate::serialize::supports_condition_canon;
+        let cases = [
+            ("(color : red) or ( color:blue )", "(color : red) or ( color:blue )"),
+            ("( color:blue )", "( color:blue )"),
+        ];
+        for (text, expected) in cases {
+            let cond = parse_supports_condition(text).unwrap_or_else(|| panic!("`{text}` 应解析成功"));
+            assert_eq!(supports_condition_canon(&cond), expected, "`{text}` canon 形");
+        }
+        // 变体+canon 双钉：规范形仍走 Property 归一臂（不落 RawProperty）。
+        let cond = parse_supports_condition("(color: red)").expect("(color: red) 应解析成功");
+        assert!(
+            matches!(cond, crate::ast::SupportsCondition::Property(_, _)),
+            "规范形应走 Property 变体，实际 {cond:?}"
+        );
+        assert_eq!(supports_condition_canon(&cond), "(color: red)");
+    }
 }
 
 /// R3880：多余右括号的 @supports 须整条丢弃且不吞掉其后规则（CSS Syntax 恢复语义）。
@@ -872,9 +907,11 @@ fn test_extra_close_paren_recovery() {
     assert_eq!(ss.rules.len(), 1, "畸形 @supports 丢弃，其后规则存活");
     match ss.rules.first() {
         Some(crate::ast::Rule::Supports(supports)) => {
+            // k311：`margin:0` 非规范 `p: v` 形 → RawProperty（conditionText 原文
+            // 逐字；恢复语义断言本身不变）。
             assert_eq!(
                 supports.condition,
-                SupportsCondition::Property("margin".to_string(), "0".to_string())
+                SupportsCondition::RawProperty("margin:0".to_string())
             );
         }
         other => panic!("应为 @supports 规则，实际 {:?}", other.map(std::mem::discriminant)),

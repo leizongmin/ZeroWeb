@@ -4,8 +4,8 @@
 // ② shim：`_makeSupportsRule` body 开口顶层花括号扫描（prelude 含 `{}`/
 //    `{x}` general-enclosed 时 naive indexOf('{') 在 `({` 误切→不物化）。
 // driving: WPT css/css-conditional/js/supports-conditionText.html（表驱动
-// `conditionText === 原文逐字`，改前 7F 中 6 案——`(color : red) or …` 空格
-// 原文形另刀挂账）。
+// `conditionText === 原文逐字`，改前 7F 中 6 案由 k310 收；残案
+// `(color : red) or …` decl 空格原文形由 k311 RawProperty 收——f8 钉）。
 // <https://drafts.csswg.org/css-conditional-3/#the-cssconditionrule-interface>
 //（harness 形同 part243 k309：V8Sandbox + register_dom_callbacks＋扫描臂
 //  `_zwStyleScanVisit` 显式触发 wire 读面。）
@@ -29,7 +29,8 @@ fn test_k310_sct_form_condition_pins() {
     let mut sandbox = V8Sandbox::with_config(config).unwrap();
     sandbox.execute(generate_js_dom_shim()).unwrap();
     let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
-    // 六靶形＋一绿形伴生（sct 页表驱动原文逐字；样式文本=页形 `@supports <text> {}`）。
+    // 六靶形＋一绿形伴生＋k311 decl 空格原文形（sct 页表驱动原文逐字；样式
+    // 文本=页形 `@supports <text> {}`）。
     let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
         "<html><head>\
          <style id='f1'>@supports func() { }</style>\
@@ -39,6 +40,7 @@ fn test_k310_sct_form_condition_pins() {
          <style id='f5'>@supports (()) { }</style>\
          <style id='f6'>@supports ((x)) { }</style>\
          <style id='f7'>@supports (func()) { }</style>\
+         <style id='f8'>@supports (color : red) or ( color:blue ) { }</style>\
          </head><body><div id='a'></div></body></html>"
             .to_string(),
     ));
@@ -61,14 +63,14 @@ fn test_k310_sct_form_condition_pins() {
         )
         .unwrap();
     let scan = k310_read(&mut sandbox, "scan");
-    assert_eq!(scan, "OK:7", "扫描臂触发（7 个 style 元素）got {scan}");
+    assert_eq!(scan, "OK:8", "扫描臂触发（8 个 style 元素）got {scan}");
 
     // ① 物化面：六靶形全物化 type 12＋conditionText 原文逐字（页判据形）。
     sandbox
         .execute(
             "globalThis.__k310r = (function () {\n\
              var out = {};\n\
-             var ids = ['f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7'];\n\
+             var ids = ['f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f8'];\n\
              for (var i = 0; i < ids.length; i++) {\n\
                var sh = document.querySelector('#' + ids[i]).sheet;\n\
                var g = sh.cssRules[0];\n\
@@ -87,6 +89,8 @@ fn test_k310_sct_form_condition_pins() {
         ("f6", "((x))"),
         // 伴生绿形：括号包裹的函数形 general-enclosed（外括号保留）。
         ("f7", "(func())"),
+        // k311：decl 空格原文形逐字（sct 页残案——RawProperty 序列化直连）。
+        ("f8", "(color : red) or ( color:blue )"),
     ];
     for (id, text) in expected {
         assert_eq!(
@@ -110,7 +114,9 @@ fn test_k310_sct_form_condition_pins() {
              bareFn: CSS.supports('func()'),\n\
              parenFn: CSS.supports('(func())'),\n\
              bareIdent: CSS.supports('(x)'),\n\
-             flat: CSS.supports('(color: green)')\n\
+             flat: CSS.supports('(color: green)'),\n\
+             rawSpace: CSS.supports('(color : red)'),\n\
+             orForm: CSS.supports('(color : red) or ( color:blue )')\n\
              };",
         )
         .unwrap();
@@ -134,5 +140,15 @@ fn test_k310_sct_form_condition_pins() {
         k310_read(&mut sandbox, "e.flat"),
         "true",
         "规范 decl 真值伴生（恒等基线）"
+    );
+    assert_eq!(
+        k310_read(&mut sandbox, "e.rawSpace"),
+        "true",
+        "k311 RawProperty 求值冒号切分 trim 后同 Property 语义"
+    );
+    assert_eq!(
+        k310_read(&mut sandbox, "e.orForm"),
+        "true",
+        "k311 空格原文形 or 组合求值真（sct 页残案语义面）"
     );
 }

@@ -640,6 +640,11 @@ pub struct SupportsRule {
 pub enum SupportsCondition {
     /// 属性值测试：`(property: value)`。
     Property(String, String),
+    /// decl 原文形属性测试：括号内 decl 文本非规范 `p: v` 形（冗余空格等）时
+    /// 落此——序列化保原文逐字（CSSOM conditionText 保留 token 原文，driving:
+    /// sct 页 `(color : red) or ( color:blue )` 钉原文形，k311）；求值按原文
+    /// 冒号切分（trim 后与 [`SupportsCondition::Property`] 同语义）。
+    RawProperty(String),
     /// 选择器测试：`selector(<selector>)`。
     Selector(String),
     /// 字体格式测试：`font-format(<font-format>)`（CSS Fonts 4 §11.1）。

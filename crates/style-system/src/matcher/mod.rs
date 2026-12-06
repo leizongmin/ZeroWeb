@@ -1739,6 +1739,11 @@ pub fn evaluate_supports_condition(condition: &zero_css_parser::ast::SupportsCon
 
     match condition {
         SupportsCondition::Property(property, value) => is_property_supported(property, value),
+        // k311：decl 原文形求值——冒号切分 trim 后与 Property 同语义。
+        SupportsCondition::RawProperty(raw) => match raw.split_once(':') {
+            Some((p, v)) => is_property_supported(p.trim(), v.trim()),
+            None => false,
+        },
         SupportsCondition::Selector(selector_text) => {
             // selector() 参数是单个 complex selector（CSS Conditional §11）；顶层逗号
             // （多选择器列表）为语法非法 → 不支持（driving: at-supports-selector-004

@@ -7184,6 +7184,11 @@ fn eval_supports_cond_ast(
     use zero_css_parser::SupportsCondition;
     match cond {
         SupportsCondition::Property(prop, val) => decl_supported(style, prop, val),
+        // k311：decl 原文形求值——冒号切分 trim 后与 Property 同语义。
+        SupportsCondition::RawProperty(raw) => match raw.split_once(':') {
+            Some((p, v)) => decl_supported(style, p.trim(), v.trim()),
+            None => false,
+        },
         SupportsCondition::Selector(sel) => {
             // k132 selector-validity 刀：scoped 校验——影子域选择器走非宽容文法
             // 通道（css-conditional-3 §supports-general：selector() 恒非宽容；

@@ -377,6 +377,8 @@ pub fn supports_condition_canon(c: &crate::ast::SupportsCondition) -> String {
     use crate::ast::SupportsCondition;
     match c {
         SupportsCondition::Property(p, v) => format!("({p}: {v})"),
+        // k311：decl 原文形直连（括号内 decl 文本逐字——`({inner})` 外加包裹）。
+        SupportsCondition::RawProperty(s) => format!("({s})"),
         SupportsCondition::Selector(s) => format!("selector({s})"),
         SupportsCondition::FontFormat(f) => format!("font-format({f})"),
         SupportsCondition::FontTech(t) => format!("font-tech({t})"),
