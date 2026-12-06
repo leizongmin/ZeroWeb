@@ -12781,11 +12781,34 @@ fn resolve_pointer_target(
         "(function(){{\
 var el=document.querySelector({sel});\
 var px={ox},py={oy};\
-if(el){{var r=el.getBoundingClientRect();if(r&&r.width>0){{px=r.left+r.width/2+px;py=r.top+r.height/2+py;}}}}\
+// 刀k213（wptfyi-html）：handle-only 动态元素（createElement 产物，无 id 无
+// __zwSelector）rect 身份恒裸 handle（shim `_zwRectIdent`），而 in-process
+// `__zw_getBoundingClientRect` 的 handle 臂 drain 后刻意返空（callbacks.rs s421
+// 收窄——s284 attr 期望面雷区只守页面 API，不覆盖 runner 内部命中环）→ shim 回落
+// intrinsic/零盒（button 37x12@0,0 / div 0x0@0,0，探针 zz-k213-tv t1/t2 定谳；
+// 静态标记 #sb 同页同形 80x24@8,300 正确＝快照与重建布局本身无损）。此处经 R145
+// 正置表把 handle 反查回引擎唯一 selector（`__zw_selector_for_handle`），以
+// selector 身份读同一快照（flush 后动态节点 host 全可见，NodeId 确定性同源
+// rect_bridge.rs）——命中环与 origin 几何对动态元素恢复真盒。页面可见 API 零变化。
+function _zwR213(e){{\
+var r0=(e&&e.getBoundingClientRect)?e.getBoundingClientRect():null;\
+if(e&&e.__zwHandle&&!e.id&&typeof __zw_selector_for_handle==='function'&&typeof __zw_getBoundingClientRect==='function'){{\
+var s2='';try{{s2=__zw_selector_for_handle(String(e.__zwHandle))||'';}}catch(_eR){{s2='';}}\
+if(s2){{var raw='';try{{raw=__zw_getBoundingClientRect(s2)||'';}}catch(_eR2){{raw='';}}\
+if(raw&&raw.indexOf(',')>=0){{var p=raw.split(',');var x2=+p[0],y2=+p[1],w2=+p[2],h2=+p[3];\
+if(!(isNaN(x2)||isNaN(y2)||isNaN(w2)||isNaN(h2))&&w2>0&&h2>0){{return{{left:x2,top:y2,right:x2+w2,bottom:y2+h2,width:w2,height:h2}};}}}}}}}}\
+return r0;}}\
+if(el){{var r=_zwR213(el);if(r&&r.width>0){{px=r.left+r.width/2+px;py=r.top+r.height/2+py;}}}}\
 var best=null,bestArea=Infinity;var _zwPw109='';\
-var all=document.querySelectorAll('body, body *');\
-for(var i=0;i<all.length;i++){{var e=all[i];if(!e.getBoundingClientRect)continue;\
-var r=e.getBoundingClientRect();\
+// 命中环枚举从 `document.querySelectorAll('body, body *')`（host 快照通道）改
+// live DOM 树 walk——快照视图不含同 turn 动态 createElement+appendChild 元素
+//（复合选择器无 R161 pending 回落，探针 zz-k213-diag h10 定谳 inList=false），
+// delay-start/invoker-utils 系 hover 变体 ~20F 单根：fixed invoker 命中 miss 落
+// body → mouseover target 不达 interest invoker。walk 集合 ⊇ 快照集合（扩集方
+// 向），最小面积算法/area/zw-pseudo/zwframe 特例语义不动。
+var all=[];(function(_w,n){{var _ks=n.children||[];for(var _i=0;_i<_ks.length;_i++){{var _c=_ks[_i];if(!_c||_c.nodeType!==1)continue;all.push(_c);_w(_w,_c);}}}})(function _w(_w2,n2){{var _ks2=n2.children||[];for(var _i2=0;_i2<_ks2.length;_i2++){{var _c2=_ks2[_i2];if(!_c2||_c2.nodeType!==1)continue;all.push(_c2);_w2(_w2,_c2);}}}},document.body);\
+for(var i=0;i<all.length;i++){{var e=all[i];\
+var r=_zwR213(e);if(!r)continue;\
 if(r&&r.width>0&&r.height>0&&px>=r.left&&px<=r.right&&py>=r.top&&py<=r.bottom){{\
 if(globalThis._zwDialogModalFocusGateOk&&!globalThis._zwDialogModalFocusGateOk(e))continue;\
 var a=r.width*r.height;\
@@ -12811,14 +12834,20 @@ if(best&&String(best.tagName).toUpperCase()==='IFRAME'){{return '@zwframe:'+((be
 var msel=(globalThis._zwDialogModalTopSel?globalThis._zwDialogModalTopSel():'');\
 if(msel){{try{{var st='';var ss=document.styleSheets;for(var si=0;si<ss.length;si++){{var on=ss[si].ownerNode;if(on&&on.textContent)st+=on.textContent;}}\
 if(/::backdrop\\s*\\{{[^}}]*display\\s*:\\s*none/i.test(st))msel='html';}}catch(_eMh){{}}}}\
-return (_zwPw109?'@zwpw='+_zwPw109+'|':'')+(best?((best.__zwSelector||(best.id?'#'+best.id:''))||''):msel)+'|'+px+'|'+py;}})()",
+return (_zwPw109?'@zwpw='+_zwPw109+'|':'')+(best?((best.__zwSelector||(best.id?'#'+best.id:''))||(best.__zwHandle&&typeof __zw_selector_for_handle==='function'?(function(){{try{{return __zw_selector_for_handle(String(best.__zwHandle))||'';}}catch(_eH213){{return '';}}}})():'')):msel)+'|'+px+'|'+py;}})()",
         sel = sel_js,
         ox = off_x,
         oy = off_y,
     );
     let out = match webview.execute_script(&script) {
         Ok(out) => out,
-        Err(_) => return (origin_sel.to_string(), String::new(), off_x, off_y),
+        Err(e) => {
+            if runner_flags().td_debug {
+                eprintln!("[ptr-resolve-err] {e}");
+                eprintln!("[ptr-resolve-script] {}", &script);
+            }
+            return (origin_sel.to_string(), String::new(), off_x, off_y);
+        }
     };
     // 刀109' Face D（wptfyi-dom，click-on-absolute-pseudo）：伪元素替身命中标记剥离——
     // 扫描 best 落在 zw-pseudo（合成节点平局后者胜＋双实例视图）时 JS 侧已按宿主
