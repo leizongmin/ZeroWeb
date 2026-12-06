@@ -12972,9 +12972,14 @@ fn apply_testdriver_command(
                 "\u{E015}" => Some("ArrowDown"),
                 _ => None,
             };
+            // 刀k212（interestfor-keyboard-behavior ESC 热键）：Escape（WebDriver
+            // uE00C）事件键名归一 "Escape"（旧透传 PUA 原字符——页 e.key === 'Escape'
+            // 过滤恒 miss；R4300 send_keys 臂先例同款）。
+            let esc_key_name = if key == "\u{E00C}" { Some("Escape") } else { None };
             let event_key = modifier_name
                 .map(String::from)
                 .or_else(|| nav_key_name.map(String::from))
+                .or_else(|| esc_key_name.map(String::from))
                 .unwrap_or_else(|| key.clone());
             if key == "\u{E008}" {
                 *shift_sticky = event_type == "keydown";
@@ -12991,6 +12996,15 @@ fn apply_testdriver_command(
                 .map(|v| v.trim().to_string())
                 .unwrap_or_default();
             if event_type == "keyup" || modifier_name.is_some() || result == "prevented" {
+                return None;
+            }
+            // 刀k212：keydown 未被取消 → ESC 默认动作 __zw_esc_dialog_cancel（dialog
+            // close request + popover light dismiss + k212 interest lose 热键——R4300
+            // send_keys 臂同款语义）。
+            // https://html.spec.whatwg.org/multipage/interactive-elements.html#dialog-cancelation
+            if key == "\u{E00C}" {
+                let esc_script = zero_engine::script_esc_dialog_cancel();
+                let _ = webview.execute_script(&esc_script);
                 return None;
             }
             if key == "\u{E004}"
@@ -13254,10 +13268,15 @@ fn apply_testdriver_command(
                 "\u{E017}" => Some("Delete"),
                 _ => None,
             };
+            // 刀k212（interestfor-keyboard-behavior ESC 热键）：Escape（WebDriver
+            // uE00C）事件键名归一 "Escape"（旧透传 PUA 原字符——页 e.key === 'Escape'
+            // 过滤恒 miss；R4300 send_keys 臂先例同款）。
+            let esc_key_name = if key == "\u{E00C}" { Some("Escape") } else { None };
             let event_key = modifier_name
                 .map(String::from)
                 .or_else(|| nav_key_name.map(String::from))
                 .or_else(|| edit_key_name.map(String::from))
+                .or_else(|| esc_key_name.map(String::from))
                 .unwrap_or_else(|| key.clone());
             // M2-S195：Shift 粘滞位——修饰键 keydown 置位/keyup 清零（页级状态，
             // 同链跨命令持续；Tab 步按位取方向 + 后续键事件 shiftKey 继承）。
@@ -13302,6 +13321,16 @@ fn apply_testdriver_command(
             // Submit——insertLineBreak 语义需 sticky 分支；inline-host 语料两路同
             // 降级行断，块级分压无语料钉）。
             if modifier_name.is_some() {
+                return None;
+            }
+            // 刀k212：keydown 未被取消 → ESC 默认动作 __zw_esc_dialog_cancel（dialog
+            // close request + popover light dismiss + k212 interest lose 热键——R4300
+            // send_keys 臂同款语义；旧 Actions 链 uE00C 无映射无默认动作，键事件透传
+            // PUA 原字符后落 InsertText 面）。
+            // https://html.spec.whatwg.org/multipage/interactive-elements.html#dialog-cancelation
+            if key == "\u{E00C}" {
+                let esc_script = zero_engine::script_esc_dialog_cancel();
+                let _ = webview.execute_script(&esc_script);
                 return None;
             }
             // M2-S195：Tab 默认动作 = 顺序/反向焦点导航（HTML §6.6.5 sequential

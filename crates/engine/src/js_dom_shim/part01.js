@@ -1698,6 +1698,11 @@
       }
       delete _zwTopLayer[key];
       _zwPvCleanupMode(key); // mode 出册 + hint stack parent 尾步（本体被隐或 hint 列表空 → null）
+      // 刀k212（interest invoker）：目标 popover 关闭即 interest 丢失——机器自 initiated
+      // 的 hide 因 teardown 先删标记而静默（零回归面）；换源后 popover 机 show walk 外关
+      // 案 fire 可取消 loseinterest（keyboard-behavior test 6 第 4 事件钉面；prevented
+      // 保标记——explainer「cancelled loseinterest, we still had interest」）。
+      try { if (globalThis.__zwK212TargetHidden) globalThis.__zwK212TargetHidden(key); } catch (_eK212Th) {}
       if (fireEvents) _dispatchWithBubble(key, sel, handle, _makeToggleEvent('toggle', 'open', 'closed', false, _pivSrc));
       // 刀171：popover hiding focusing steps（spec hide popover 步 19/20）——previously
       // focused 非空（读即清，重开重捕获）且 focusRestore（spec focusPreviousElement）

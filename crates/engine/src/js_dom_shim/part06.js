@@ -7566,6 +7566,11 @@
   // https://html.spec.whatwg.org/multipage/interactive-elements.html#attr-dialog-closedby
   // https://html.spec.whatwg.org/multipage/popover.html#dom-showpopover
   globalThis.__zw_esc_dialog_cancel = function () {
+    // 刀k212（interest lose-interest 热键）：有活跃 interest 标记即消费——增益序 LIFO
+    // 非可取消 loseinterest 全丢（explainer keyboard invalidation；preventDefault
+    // 无效钉面）后 return true；无标记返回 false 落入下方既有 R5236 popover/dialog
+    // 栈裁决（一次 ESC 一个动作）。interest popover 已在钩内关闭，不重复走栈。
+    try { if (globalThis.__zwK212EscLoseAll && globalThis.__zwK212EscLoseAll()) return true; } catch (_eK212Esc) {}
     // R5236 第一段：_zwTopLayer 反走自顶向下找栈顶 popover watcher——popovershow/
     // showModal 都入 _zwTopLayer（插入序即注册序），反走先碰到的若是 showing
     // popover 即栈顶 watcher（其上无更晚注册项）→ hidePopover（beforetoggle/toggle

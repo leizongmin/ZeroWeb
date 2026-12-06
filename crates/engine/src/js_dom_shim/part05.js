@@ -24232,19 +24232,24 @@
   ], true);
   // 刀k208（wptfyi-html）：interest invoker 行为机——hover/focus → show 延迟 →
   // InterestEvent 可信派发 → 目标 popover 联动显隐（tentative；语料 interestfor-* ~28
-  // 页主断言面）。单活动源模型（_active）＋延迟宽限：
+  // 页主断言面）。多并发源模型（刀k212 _recs 增益序数组；旧单 _active 槽无法表达多
+  // invoker interest 共存）＋延迟宽限：
   // ① enter（mouseover/focusin 目标或祖先含合法 invoker）：同源重入取消 hide 定时器
-  //    （宽限回占）；换源立即 lose 链（delay-start「between two invokers」序钉面：
-  //    loseinterest→closed→interest→open）；否则起 show 定时器（inline/author
-  //    interest-delay-start，缺省 500ms——explainer UA 默认形态；0 缺省会破
-  //    delay-start「not shown immediately」48F，500ms 缺省只留 anchor/pseudo ~24F）。
+  //    （宽限回占）；否则起 show 定时器（inline/author interest-delay-start，缺省
+  //    500ms——explainer UA 默认形态；0 缺省会破 delay-start「not shown
+  //    immediately」48F，500ms 缺省只留 anchor/pseudo ~24F）。同目标换源强制立即
+  //    lose 旧源（delay-start two-invoker「immediately lose on old invoker」钉面，
+  //    可取消）；异目标换源不互斥——旧源 lose 由其自身 leave 挂的 delay-end 定时
+  //    驱动（keyboard-behavior ESC 案三源纯增益序钉面；delay-end=0 时 hide
+  //    microtask 先于新 show microtask 排队——focusout 先于 focusin，
+  //    「loseinterest→interest」序自然成立）。
   // ② show fire：目标 isConnected 校验（「moved out of the document」案）→
   //    InterestEvent('interest',{source, bubbles:false, composed:true}) 可信派发
   //    （part05 guard 印记通道）→ **defaultPrevented 即中止**（event-timing 钉面：
-  //    cancel 后无状态登记无 popover、去 hover 无 loseinterest）；登记状态 AFTER
-  //    派发（event-timing 监听器内 :interest-source/:interest-target/:popover-open
-  //    恒 false）→ popover 自动 showPopover（已开跳过——「does not close an
-  //    already-open popover」）。
+  //    cancel 后无状态登记无 popover、去 hover 无 loseinterest；刀k212：rec 撤册回
+  //    idle 允许再增益）；登记状态 AFTER 派发（event-timing 监听器内
+  //    :interest-source/:interest-target/:popover-open 恒 false）→ popover 自动
+  //    showPopover（已开跳过——「does not close an already-open popover」）。
   // ③ leave（mouseout/focusout 离开活动源子树）：show 在途即取消（「Show delay is
   //    cancelled」案）；否则起 hide 定时器（interest-delay-end，缺省 0ms）→ fire 时
   //    loseinterest 派发（监听器内三态恒 true——状态 teardown 在派发后）→
@@ -24252,19 +24257,28 @@
   //    否则 teardown + popover hidePopover（'closed'）。
   // ④ setter 换目标钩 __zwK208InterestRetarget：取消 pending 定时器＋静默 teardown
   //    （「does nothing when the target changes」案——重指后旧延迟不触发新旧任何目标）。
+  // 刀k212：author sheet walk 级联特异度（per-slot (ids,cls,typ) 字典序、同特异度后者
+  // 胜——旧短形首中守卫钉死 [interestfor]{interest-delay:0s} 挡 .longhide longhand）；
+  // ESC lose-interest 热键 __zwK212EscLoseAll（part06 ESC 默认动作入口消费——增益序
+  // LIFO 非可取消全丢）；popover 机外关钩 __zwK212TargetHidden（part01 _zwHidePopover
+  // 成功隐藏完成点挂——可取消 loseinterest、prevented 保标记）。
   // 匿名 invoker 资格 = 本地名 a/area（须 href）/button（explainer 元素集；input-invalid
   // 钉面）；目标解析 attr-first＋ID store 兜底（镜像 part04 getter 拆臂）。延迟读
   // __zwInterestDelayRead（inline → author sheet walk；host 级联对 interest-delay-*
   // 双 camel/kebab 恒 miss——探针 zz-k208-diag 定谳），machine 取 ms 数、gCS 窄臂
   // （part01）取归一化串（'0.1s'——invoker-utils slice(0,-1)*1000 断言形）。
-  // FIXME(k208+)：Esc loseinterest 热键（retrigger-on-esc / keyboard-invalidation）、
-  // invoker 子树判定只用 DOM 祖先链（无命中测试矩形宽限）。
+  // FIXME(k208+)：invoker 子树判定只用 DOM 祖先链（无命中测试矩形宽限）；
+  // disconnect 面不走 _zwHidePopover 钩（__zwK212TargetHidden 不达）。
   // https://open-ui.org/components/interest-invokers.explainer/
   (function () {
     if (typeof globalThis.__zwK208InterestEnsure === 'function') return; // 幂等
     var _installed = false;
-    var _active = null; // { k, inv, tgt, tgtKey, showTimer, hideTimer }
-    var _state = null;  // { src:{key→rec}, tgt:{key→rec} }
+    // 刀k212 多并发模型：interest 按增益序共存于 _recs（ESC 热键逆序全丢——explainer
+    // keyboard invalidation「dismisses all interest invokers, in reverse order」）。旧单
+    // _active 槽无法并发；换源仅同目标互斥（delay-start two-invoker 钉面），异目标
+    // 共存（ESC 案纯增益序断言——lose 由各自 delay-end 定时驱动，非换源触发）。
+    var _recs = [];     // 增益序 rec 数组 [{ k, inv, tgt, tgtKey, showTimer, showMicro, hideTimer, hideMicro }]
+    var _state = null;  // { src:{key→rec}, tgt:{key→rec} }（:interest-source/:interest-target 匹配臂读面，part04）
 
     function _intKeyOf(el) {
       var s = null, h = null;
@@ -24352,6 +24366,49 @@
         }
       }
       // ② author sheet walk（按 selectorText 匹配；伪类/不支持 selector 逐规则吞）。
+      // 刀k212 级联：per-slot 特异度模型——(ids, cls/attr/pseudo-class, type) 字典序
+      // 高者胜、同特异度文档序后者胜。旧首中守卫（if (!slot) slot = …）把先前短形值
+      // 钉死——[interestfor]{interest-delay:0s} 挡 [interestfor].longhide
+      // {interest-delay-end:10000s}（探针 zz-k212-diag d1 定谳），keyboard-behavior
+      // longhide 5 案根因。inline 仍最优先（先填槽，author 不覆写 inline 值）。
+      var specOf = function (selText) {
+        // 逐分支计 (ids, classes/attrs/pseudo-classes, types)，逗号分支取最大。
+        var best = [0, 0, 0];
+        var parts = String(selText).split(',');
+        for (var pi = 0; pi < parts.length; pi++) {
+          var s = parts[pi];
+          var ids = 0, cls = 0, typ = 0;
+          var i = 0, prevSep = true; // 段首标识符 = type 位
+          while (i < s.length) {
+            var ch = s.charAt(i);
+            if (ch === '#') { ids++; prevSep = false; i++; }
+            else if (ch === '.') { cls++; prevSep = false; i++; }
+            else if (ch === '[') { cls++; prevSep = false; while (i < s.length && s.charAt(i) !== ']') i++; i++; }
+            else if (ch === ':') {
+              if (s.charAt(i + 1) === ':') { typ++; i += 2; } // 伪元素按元素计
+              else { cls++; i++; }
+              if (s.charAt(i) === '(') { // 函数式伪类：内部特异度近似不计（语料无钉面）
+                var depth = 1; i++;
+                while (i < s.length && depth > 0) { if (s.charAt(i) === '(') depth++; else if (s.charAt(i) === ')') depth--; i++; }
+              }
+              prevSep = false;
+            }
+            else if (/\s/.test(ch) || ch === '>' || ch === '+' || ch === '~') { prevSep = true; i++; }
+            else if (ch === '*') { prevSep = false; i++; }
+            else if (/[A-Za-z0-9_-]/.test(ch)) { if (prevSep) typ++; prevSep = false; i++; }
+            else { prevSep = false; i++; }
+          }
+          if (ids > best[0] || (ids === best[0] && (cls > best[1] || (cls === best[1] && typ > best[2])))) best = [ids, cls, typ];
+        }
+        return best;
+      };
+      var bestStart = null, bestEnd = null; // { v, ids, cls, typ }
+      var specKeep = function (sp, cur) {
+        if (!cur) return true;
+        if (sp[0] !== cur.ids) return sp[0] > cur.ids;
+        if (sp[1] !== cur.cls) return sp[1] > cur.cls;
+        return sp[2] >= cur.typ; // ≥：同特异度后者胜
+      };
       try {
         var sheets = document.styleSheets;
         for (var si = 0; si < sheets.length; si++) {
@@ -24369,21 +24426,26 @@
             var rstyle = null;
             try { rstyle = rule.style; } catch (_eRs) { rstyle = null; }
             if (!rstyle) continue;
-            if (!startRaw) startRaw = readRaw(rstyle, 'interest-delay-start');
-            if (!endRaw) endRaw = readRaw(rstyle, 'interest-delay-end');
-            if (!startRaw || !endRaw) {
+            var sp = specOf(selText);
+            var rs = readRaw(rstyle, 'interest-delay-start');
+            var re = readRaw(rstyle, 'interest-delay-end');
+            if (!rs || !re) {
               var rsh = readRaw(rstyle, 'interest-delay');
               if (rsh) {
                 var rp = parseShorthand(rsh);
                 if (rp) {
-                  if (!startRaw) startRaw = rp[0];
-                  if (!endRaw) endRaw = rp[1];
+                  if (!rs) rs = rp[0];
+                  if (!re) re = rp[1];
                 }
               }
             }
+            if (rs && specKeep(sp, bestStart)) bestStart = { v: rs, ids: sp[0], cls: sp[1], typ: sp[2] };
+            if (re && specKeep(sp, bestEnd)) bestEnd = { v: re, ids: sp[0], cls: sp[1], typ: sp[2] };
           }
         }
       } catch (_eWalk) {}
+      if (!startRaw && bestStart) startRaw = bestStart.v;
+      if (!endRaw && bestEnd) endRaw = bestEnd.v;
       var norm = function (raw) {
         var t = String(raw || '').trim().toLowerCase();
         if (!t) return '';
@@ -24435,19 +24497,21 @@
     var _teardown = function (rec) {
       try { if (_state && _state.src[rec.k]) delete _state.src[rec.k]; } catch (_eT1) {}
       try { if (_state && rec.tgtKey && _state.tgt[rec.tgtKey]) delete _state.tgt[rec.tgtKey]; } catch (_eT2) {}
-      if (_active === rec) _active = null;
+      try { var _ti = _recs.indexOf(rec); if (_ti >= 0) _recs.splice(_ti, 1); } catch (_eT3) {} // 刀k212：撤增益序条目
+      _cancelTimers(rec); // 刀k212：撤册清 pending 定时器（ESC 关闭即取 pending delay-end 链）
     };
-    var _dispatchInt = function (rec, type) {
+    var _dispatchInt = function (rec, type, cancelable) {
       // 派发时状态面：'interest' 未登记（event-timing 监听器内三态 false）、
       // 'loseinterest' 已登记（三态 true）——teardown/登记均在本函数外。
+      // 刀k212：第三参 cancelable（缺省 true）；ESC 热键 loseinterest 非可取消
+      //（keyboard-behavior ESC 案 preventDefault 无效钉面）。
       var tgt = rec.tgt;
       if (!tgt) return { prevented: false, dispatched: false };
       var ev = null;
       try {
-        // cancelable: true——interest/loseinterest 均可取消（event-timing「(and event
-        // canceled)」与 on-popover-behavior preventDefault 案钉面；缺省 false 使
-        // preventDefault 无效、popvover 照开）。
-        ev = new globalThis.InterestEvent(type, { source: rec.inv, bubbles: false, composed: true, cancelable: true });
+        // cancelable 缺省 true——interest/loseinterest 均可取消（event-timing「(and
+        // event canceled)」与 on-popover-behavior preventDefault 案钉面）。
+        ev = new globalThis.InterestEvent(type, { source: rec.inv, bubbles: false, composed: true, cancelable: cancelable !== false });
       } catch (_eC) { ev = null; }
       if (!ev) return { prevented: false, dispatched: false };
       try { ev._zwUaDispatch = true; ev._zwTrustedV = true; } catch (_eTr) {}
@@ -24456,25 +24520,36 @@
       return { prevented: prevented, dispatched: true };
     };
     var _showFire = function (rec) {
-      if (_active !== rec) return;
+      if (_recs.indexOf(rec) < 0) return; // 刀k212：撤册守卫（替旧 _active 恒等）
       rec.showTimer = null;
       rec.showMicro = false;
       var tgt = rec.tgt;
       if (!tgt || !_isConnected(tgt) || !_isConnected(rec.inv)) return;
       var r = _dispatchInt(rec, 'interest');
-      if (r.prevented) return; // cancel：无状态无 popover（event-timing 钉面）
+      if (r.prevented) {
+        // cancel：无状态无 popover（event-timing 钉面）；刀k212——rec 撤册回 idle 允许
+        // 再增益（旧码留 rec 挡死后续同源 focusin 重入——keyboard-behavior test 5/6
+        // events=[] 根因）。
+        var _ci = _recs.indexOf(rec);
+        if (_ci >= 0) _recs.splice(_ci, 1);
+        return;
+      }
       _state.src[rec.k] = rec;
       var tk = _intKeyOf(tgt);
       if (tk) { rec.tgtKey = tk; _state.tgt[tk] = rec; }
       _popoverShow(tgt);
     };
     var _loseFire = function (rec) {
-      if (_active !== rec) return;
+      if (_recs.indexOf(rec) < 0) return;
       rec.hideTimer = null;
       rec.hideMicro = false;
-      if (!_state.src[rec.k]) return; // 未曾 gained（宽限窗内 show 已取消态）
+      if (!_state.src[rec.k]) { // 未曾 gained（宽限窗内 show 已取消态）：静默撤册
+        var _ci2 = _recs.indexOf(rec);
+        if (_ci2 >= 0) _recs.splice(_ci2, 1);
+        return;
+      }
       var r = _dispatchInt(rec, 'loseinterest');
-      if (r.prevented) return; // cancel：保状态保 popover（event-timing 钉面）
+      if (r.prevented) return; // cancel：保标记保 popover（explainer「cancelled loseinterest, we still had interest」钉面）
       _teardown(rec);
       _popoverHide(rec.tgt);
     };
@@ -24495,8 +24570,9 @@
     // 页定时器 await 窗口内由 coordinator 泵 drain——wait250 探针实证）。
     var _armFire = function (rec, kind, delayMs) {
       var fire = function () {
-        if (kind === 'show') { if (_active === rec) _showFire(rec); }
-        else { if (_active === rec) _loseFire(rec); }
+        if (_recs.indexOf(rec) < 0) return; // 刀k212：撤册守卫（替旧 _active 恒等）
+        if (kind === 'show') _showFire(rec);
+        else _loseFire(rec);
       };
       if (delayMs <= 0) {
         if (kind === 'show') { rec.showTimer = null; rec.showMicro = true; }
@@ -24514,6 +24590,24 @@
         else { rec.hideTimer = t; rec.hideMicro = false; }
       }
     };
+    // 刀k212 修正（delay-start two-invoker「should first (immediately) lose interest
+    // on old invoker」钉面）：同目标换源——旧 rec 立即 lose 链（可取消；prevented
+    // 保标记保 popover，explainer cancelled-loseinterest 形；未 gain 的 show 在途
+    // 静默撤册）。异目标不互斥（ESC 案三源纯增益序钉面，longhide 下各自 delay-end
+    // 驱动 lose）。倒序遍历——_teardown 逆序 splice 安全。
+    var _forceLoseSameTarget = function (tgt) {
+      for (var _fi = _recs.length - 1; _fi >= 0; _fi--) {
+        var old = _recs[_fi];
+        if (old.tgt !== tgt) continue;
+        _cancelTimers(old);
+        if (!_state.src[old.k]) { _teardown(old); continue; }
+        var r = _dispatchInt(old, 'loseinterest');
+        if (!r.prevented) {
+          _teardown(old);
+          _popoverHide(old.tgt);
+        }
+      }
+    };
     var _enterCandidate = function (el) {
       if (!_state) return;
       var inv = null, n = el, guard = 0;
@@ -24527,32 +24621,17 @@
       if (!inv) return;
       var k = _intKeyOf(inv);
       if (!k) return;
-      if (_active && _active.k === k) {
-        // 同源重入：宽限回占（取消 pending hide；gained 态或 show 在途均不动）。
-        _cancelOne(_active, 'hide');
-        return;
-      }
-      if (_active) {
-        // 换源：show 在途仅取消（无 gain 无 lose）；gained 态立即 lose 链＋popover
-        // 即时 hide（delay-start「between two invokers」序：loseinterest→closed）。
-        var old = _active;
-        _cancelTimers(old);
-        _active = null;
-        if (_state.src[old.k]) {
-          var r = _dispatchInt(old, 'loseinterest');
-          if (!r.prevented) {
-            _teardown(old);
-            _popoverHide(old.tgt);
-          } else {
-            // cancel loseinterest：保旧态不现实（源已离开）——静默 teardown 与
-            // _loseFire 的 cancel 形对齐但 popover 不 hide（explainer 无此混面）。
-            _teardown(old);
-          }
+      for (var _gi = 0; _gi < _recs.length; _gi++) {
+        if (_recs[_gi].k === k) {
+          // 同源重入：宽限回占（取消 pending hide；gained 态或 show 在途均不动）。
+          _cancelOne(_recs[_gi], 'hide');
+          return;
         }
       }
       var tgt = _resolveTarget(inv);
+      _forceLoseSameTarget(tgt); // 刀k212：同目标换源互斥（异目标共存不动）
       var rec = { k: k, inv: inv, tgt: tgt, tgtKey: null, showTimer: null, showMicro: false, hideTimer: null, hideMicro: false };
-      _active = rec;
+      _recs.push(rec);
       _armFire(rec, 'show', _delayMs(inv, 'start'));
     };
     var _inSubtreeOf = function (el, root) {
@@ -24564,18 +24643,20 @@
       return false;
     };
     var _leaveCandidate = function (el) {
-      if (!_active) return;
-      if (!_inSubtreeOf(el, _active.inv)) return;
-      if (_active.showTimer != null || _active.showMicro) {
-        // show 在途离开：取消不 gain（delay-start「Show delay is cancelled」案）。
-        _cancelOne(_active, 'show');
-        _active = null;
+      for (var _gi = 0; _gi < _recs.length; _gi++) {
+        var rec = _recs[_gi];
+        if (!_inSubtreeOf(el, rec.inv)) continue;
+        if (rec.showTimer != null || rec.showMicro) {
+          // show 在途离开：取消不 gain（delay-start「Show delay is cancelled」案）。
+          _cancelOne(rec, 'show');
+          _recs.splice(_gi, 1);
+          return;
+        }
+        if (rec.hideTimer != null || rec.hideMicro) return; // 已挂
+        if (!_state.src[rec.k]) return; // 未 gain（cancel interest 后离开：无事件）
+        _armFire(rec, 'lose', _delayMs(rec.inv, 'end'));
         return;
       }
-      if (_active.hideTimer != null || _active.hideMicro) return; // 已挂
-      if (!_state.src[_active.k]) return; // 未 gain（cancel interest 后离开：无事件）
-      var rec = _active;
-      _armFire(rec, 'lose', _delayMs(rec.inv, 'end'));
     };
     var _onOver = function (e) {
       try { _enterCandidate(e.target); } catch (_eO) {}
@@ -24596,16 +24677,64 @@
     };
     globalThis.__zwK208InterestEnsure = ensure;
     // setter 换目标钩：pending 定时器全取消＋静默 teardown（delay-start「target
-    // changes」案——重指后旧延迟不触发新旧任何目标）。
+    // changes」案——重指后旧延迟不触发新旧任何目标）；show 在途未 gain 撤册
+    //（旧码留 zombie rec 致同源再入不重新武装 show）。
     globalThis.__zwK208InterestRetarget = function (inv) {
       try {
         if (!inv || !_state) return;
         var k = _intKeyOf(inv);
-        if (_active && _active.k === k) {
-          _cancelTimers(_active);
-          if (_state.src[_active.k]) _teardown(_active);
+        for (var i = 0; i < _recs.length; i++) {
+          if (_recs[i].k === k) {
+            _cancelTimers(_recs[i]);
+            if (_state.src[k]) _teardown(_recs[i]);
+            else _recs.splice(i, 1);
+            break;
+          }
         }
       } catch (_eRt) {}
+    };
+    // 刀k212：ESC lose-interest 热键（explainer keyboard invalidation；runner Actions
+    // 发 ESC 键（U+E00C）→ 引擎 ESC 默认动作 → part06 __zw_esc_dialog_cancel 入口钩消费）。增益
+    // 序逆序逐个 fire 非可取消 loseinterest（preventDefault 无效钉面）→ teardown（清
+    // pending 定时器＋撤标记）→ popover hide（teardown 先删标记——hide 完成点
+    // __zwK212TargetHidden 钩静默，无双记）。无活跃标记返回 false → part06 落入既有
+    // popover/dialog 栈裁决（一次 ESC 一个动作）。
+    globalThis.__zwK212EscLoseAll = function () {
+      try {
+        if (!_state || !_recs.length) return false;
+        var snapshot = _recs.slice();
+        var consumed = false;
+        for (var i = snapshot.length - 1; i >= 0; i--) {
+          var rec = snapshot[i];
+          if (!_state.src[rec.k]) continue;
+          consumed = true;
+          _dispatchInt(rec, 'loseinterest', false); // 非可取消
+          _teardown(rec);
+          _popoverHide(rec.tgt);
+        }
+        return consumed;
+      } catch (_eEsc) { return false; }
+    };
+    // 刀k212：popover 机外关钩（part01 _zwHidePopover 成功隐藏完成点挂）——目标
+    // popover 关闭即 interest 丢失：fire 可取消 loseinterest（换源后 popover 机 show
+    // walk 外关案钉面——keyboard-behavior test 6 第 4 事件）；prevented → 保标记
+    //（explainer「cancelled loseinterest, we still had interest」）。机器自 initiated
+    // 的 hide 因 teardown 先删标记而静默（零回归面）；disconnect 面不走本钩（FIXME）。
+    globalThis.__zwK212TargetHidden = function (key) {
+      try {
+        if (!_state || !key) return;
+        var recs = [];
+        for (var sk in _state.src) {
+          var r2 = _state.src[sk];
+          if (r2 && r2.tgtKey === key) recs.push(r2);
+        }
+        for (var i2 = 0; i2 < recs.length; i2++) {
+          var rec = recs[i2];
+          _cancelTimers(rec); // pending delay-end 链取消（外关即丢）
+          var r = _dispatchInt(rec, 'loseinterest'); // 可取消
+          if (!r.prevented) _teardown(rec);
+        }
+      } catch (_eTh) {}
     };
     try { ensure(); } catch (_eEns) {}
     try { setTimeout(function () { try { ensure(); } catch (_eEns2) {} }, 0); } catch (_eEns3) {}
