@@ -1583,7 +1583,15 @@ impl super::Painter {
                     None
                 }
             } else if !has_in_flow_children && is_balance_mode && height_auto {
-                compute_multicol_info_for_paint(style, container_width)
+                // R5572：嵌套 multicol 子被外层多片段切片（cso > 1）时 layout 侧已存行填充
+                // 分布（store_inline_multicol_columns R5572 分支，行累积 y 供 shift+clip
+                // 逐片取窗）——paint 不得重跑 balance IFC 覆盖（重跑会把行累积 y 重置为
+                // 单窗分布，006 形第二片窗口错位）。
+                if box_node.column_span_offsets.len() > 1 {
+                    None
+                } else {
+                    compute_multicol_info_for_paint(style, container_width)
+                }
             } else {
                 None
             };

@@ -3417,7 +3417,7 @@ impl LayoutEngine {
             is_multicol,
             nested_row_limit: 0.0,
             is_table_caption,
-            multicol_overflow_column_count: None,
+            multicol_extent_hints: None,
             is_nested_spanner_wrapper: false,
             is_multicol_region_fragment: false,
             nested_spanner_col_bg: Vec::new(),

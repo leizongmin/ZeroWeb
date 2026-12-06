@@ -180,7 +180,16 @@ impl super::super::Painter {
         let content_x = abs_x + box_node.border_left + box_node.padding_left;
         let content_y = abs_y + box_node.border_top + box_node.padding_top;
         let content_w = box_node.content_width;
-        let content_h = box_node.content_height;
+        let content_h_raw = box_node.content_height;
+        // R5572：嵌套行填充分布的内容范围钳 rule 高——definite 高度容器 content_height
+        // 为样式值（＞实际内容范围，multicol-breaking-001 inner 高 300 内容止于 200），
+        // 空窗无 rule（ref 实证第 3 片窗口仅背景延续）。auto 高容器 layout 侧已把
+        // content_height 修正为范围值，钳取 min 后不变。
+        let content_h = box_node
+            .multicol_extent_hints
+            .as_ref()
+            .and_then(|h| h.inline_rule_extent)
+            .map_or(content_h_raw, |e| e.min(content_h_raw));
 
         if content_w <= 0.0 || content_h <= 0.0 {
             return;
@@ -226,7 +235,11 @@ impl super::super::Painter {
         // 创建了溢出列（实际列数 > style column-count，存于 multicol_overflow_column_count）。column-rule
         // 须在每个间隙（含溢出间隙）绘制——CSS Multicol §8.2：溢出列在容器内容边外水平延伸。
         // col_w 仍按 style count 计算（溢出列保持原列宽），仅循环范围扩到 actual_count。
-        let actual_count = box_node.multicol_overflow_column_count.unwrap_or(count);
+        let actual_count = box_node
+            .multicol_extent_hints
+            .as_ref()
+            .and_then(|h| h.overflow_column_count)
+            .unwrap_or(count);
 
         // R1029：column-span:all spanner 使 column-rule 在 spanner 处中断（CSS Multicol §6.1）。
         // 检测直接子元素中的 spanner（in-flow + column_span_offsets 被清空 + 全宽——非 spanner
@@ -285,11 +298,35 @@ impl super::super::Painter {
                 // 首列。children-height-007：wrapper 单盒主 x=0 使 col1 侧误判空列跳线。
                 // nested-spanner wrapper（synth 整体绘制）同理视为每列有内容。
                 let col_has_content = |start: f32, c: &LayoutBox| {
-                    in_col(c.x, start)
-                        || c.is_nested_spanner_wrapper
-                        || c.column_span_offsets
-                            .iter()
-                            .any(|&(_, _, col_x, cw, _, _)| in_col(col_x, start) || in_col(col_x + cw - 1.0, start))
+                    // R5572：碎片化片段须实际承载内容——仅限行填充范围已存（extent
+                    // hints 有值）的盒子：片段 k 显示子盒局部窗 [k×slice,
+                    // k×slice+col_h)（shift+clip 取窗），fragment_y_offset = c.y −
+                    // frag_y ≥ 内容范围者为过切片空片段（006 auto 高修正后外层 4 片中
+                    // 2 片越界），不算列内容、相邻间隙不画 rule（CSS Multi-column
+                    // §5.2 两列都有内容语义延续到片段粒度）。
+                    // 无 hints 盒走既有口径（不按 content_height 判空——line-height:0
+                    // 等零高内容盒仍算列内容，balance-orphans-widows-000 先例）。
+                    let extent = c.multicol_extent_hints.as_ref().and_then(|h| h.inline_rule_extent);
+                    if let Some(extent) = extent {
+                        if extent <= 0.5 {
+                            return false;
+                        }
+                        let frag_contentful = |&(_, frag_y, _, _, _, _): &(f32, f32, f32, f32, f32, f32)| {
+                            (c.y - frag_y).max(0.0) < extent - 0.5
+                        };
+                        in_col(c.x, start)
+                            || c.is_nested_spanner_wrapper
+                            || c.column_span_offsets
+                                .iter()
+                                .filter(|&t| frag_contentful(t))
+                                .any(|&(_, _, col_x, cw, _, _)| in_col(col_x, start) || in_col(col_x + cw - 1.0, start))
+                    } else {
+                        in_col(c.x, start)
+                            || c.is_nested_spanner_wrapper
+                            || c.column_span_offsets
+                                .iter()
+                                .any(|&(_, _, col_x, cw, _, _)| in_col(col_x, start) || in_col(col_x + cw - 1.0, start))
+                    }
                 };
                 let l = box_node
                     .children

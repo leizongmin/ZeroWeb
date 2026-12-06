@@ -130,6 +130,27 @@ pub struct PathBidiNodes {
     pub isolated: NodeIdSet,
 }
 
+/// multicol 布局侧提示（R5572 堆侧化：per-box 标量打包进单一 `Option<Box>`，防
+/// LayoutBox 字段膨胀——`layout_box_size_pin` 1360 B 钉，ZRG-2026-08-18-01/R5250
+/// 先例）。常规容器恒 `None`（不分配，零开销）。
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MulticolExtentHints {
+    /// R1429：column-fill:auto + 明确高度 + **inline 内容溢出** column-count 时实际
+    /// 创建的列数（含溢出列）。仅当内容溢出（实际列数 > style column-count）时由
+    /// layout 侧 `store_inline_multicol_columns` 置值。paint `paint_column_rules`
+    /// 据此在每个间隙（含溢出间隙）绘制 column-rule（CSS Multicol §8.2：溢出列在
+    /// 容器内容边外水平延伸），col_w 仍按 style count 计算。`None` = 无溢出。
+    pub overflow_column_count: Option<u32>,
+    /// R5572：嵌套 multicol 子被外层碎片化（column_span_offsets 非空）后，行填充分布
+    /// （row-wrap sequential）的内容范围（Σ 行填充高度）。definite 高度容器
+    /// content_height 仍为样式指定值（外层切片/背景依赖它），但列内**实际内容**止于
+    /// 此范围——paint `paint_column_rules` 据此钳 column-rule 高（ref 实证：
+    /// multicol-breaking-001 inner 高 300 内容止于 200，第 3 片窗口无 fuchsia rule）、
+    /// 并判 breaking 片段是否含内容（过切片空片段不画外层 rule，006 形）。
+    /// `None` = 未存（用 content_height，零回归）。
+    pub inline_rule_extent: Option<f32>,
+}
+
 /// 布局盒 — 一个元素在页面上的几何位置与绘制信息（含 R4330 run-in 分裂边框载荷）。
 #[derive(Debug, Clone)]
 pub struct LayoutBox {
@@ -331,12 +352,9 @@ pub struct LayoutBox {
     /// probe 定谳）。子自身 adjust pass 以此为列高上限重分布内层列；0 = 无注入。
     /// 由 `layout_multicol` avoid-stay 分支写入，每 pass 先行清零。
     pub nested_row_limit: f32,
-    /// R1429：column-fill:auto + 明确高度 + **inline 内容溢出** column-count 时实际创建的列数
-    ///（含溢出列）。仅当内容溢出（实际列数 > style column-count）时由 layout 侧
-    /// `store_inline_multicol_columns` 置 `Some`。paint `paint_column_rules` 据此在每个间隙
-    ///（含溢出间隙）绘制 column-rule（CSS Multicol §8.2：溢出列在容器内容边外水平延伸）。
-    /// `None` = 无溢出（用 style column-count，零回归）。
-    pub multicol_overflow_column_count: Option<u32>,
+    /// multicol 布局侧提示（R1429 溢出列数＋R5572 嵌套行填充范围，堆侧打包）。
+    /// `None` = 无提示（零回归）。
+    pub multicol_extent_hints: Option<Box<MulticolExtentHints>>,
     /// R1352 R1343：本盒是否为 **nested-spanner wrapper**——非 multicol 容器，但 R1341
     /// `try_layout_nested_spanner` 已把其 in-flow 子作为 multicol 列片段重定位（设了
     /// `column_span_offsets`）。painter 据此对该 wrapper 跑列循环（按 `column_span_offsets`
@@ -893,7 +911,7 @@ impl Default for LayoutBox {
             is_multicol: false,
             nested_row_limit: 0.0,
             is_table_caption: false,
-            multicol_overflow_column_count: None,
+            multicol_extent_hints: None,
             is_nested_spanner_wrapper: false,
             nested_spanner_col_bg: Vec::new(),
             nested_spanner_box_segs: Vec::new(),

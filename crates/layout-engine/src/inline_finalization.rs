@@ -630,6 +630,128 @@ fn store_inline_multicol_columns(
     // （multicol-columns-001 仅渲染 42% 文本，22 行应 44）。auto 模式 use_stored=true
     // 走存布局路径，本填充对其无影响（无消耗）。
     store_font_sizes_from_ifc(&col_ctx, root, doc, styles);
+    // 列高预算：明确 height 优先，否则 max-height（嵌套分支与 auto 分支共用；R905）。
+    let height_budget = resolve_definite_real_length(&style.height, style);
+    let max_height_budget = resolve_definite_real_length(&style.max_height, style);
+    // R5572：嵌套 multicol 子被外层**多片段切片**（column_span_offsets.len() > 1＝外层
+    // assign_children_to_columns_with_breaking 已按 fragmentainer 高把本盒拆片）——行填充
+    // 分布：以首个 cso 片段的 col_h（外层 fragmentainer 高）为每列预算，顺序填 info.count
+    // 列，整行填满后换行（y 累进 row×frag_h、列回 0）。paint 消费端 shift+clip 循环
+    //（painter/mod.rs cso 循环）天然把子盒局部窗 [k×frag_h,(k+1)×frag_h) 映射到第 k 片，
+    // 行累积 y 即被逐片取窗（css-multicol-1 nested fragmentation，multicol-breaking-001
+    // ref 形：外列高 100＝内层行高，子列 86+16+86 填 188 列宽）。单片段整放（len==1）
+    // 不入此臂（nested-005/011 等已校准形态维持既有行为）。fill 模式在碎片化语境下
+    // 语义合并（fixed 高 fragmentainer 内 balance 内层同样行填——001/003 ref 像素恒等）。
+    // definite 高度容器 content_height 不改（外层切片与背景依赖样式值），内容范围存
+    // extent hints 供 paint 钳 column-rule 与判空片段；auto 高容器按
+    // R905 口径以范围修正 content_height（006：row0 100＋row1 80＝180）。kill-switch
+    // `ZW_NESTED_MC_ROWFILL=0`。
+    let nested_frag_h = if std::env::var("ZW_NESTED_MC_ROWFILL").as_deref() != Ok("0") {
+        (root.column_span_offsets.len() > 1)
+            .then(|| root.column_span_offsets[0].5)
+            .filter(|h| *h > 0.5)
+    } else {
+        None
+    };
+    if let Some(frag_h) = nested_frag_h {
+        let line_heights: Vec<f32> = col_ctx.lines.iter().map(|l| l.height).collect();
+        // (line_idx, col_in_row)。pass1 顺序填列：当前列余量不足整行推进（整行不裁断，
+        // 列高 respected——同 auto 路径口径），行满换行。
+        struct Place {
+            row: usize,
+            col: usize,
+        }
+        let mut places: Vec<Place> = Vec::with_capacity(line_heights.len());
+        let mut col_fill = vec![0.0f32; info.count];
+        let (mut row, mut col) = (0usize, 0usize);
+        for lh in &line_heights {
+            if col_fill[col] + lh > frag_h + 0.5 && col_fill[col] > 0.0 {
+                col += 1;
+                if col >= info.count {
+                    col = 0;
+                    row += 1;
+                    col_fill.iter_mut().for_each(|v| *v = 0.0);
+                }
+            }
+            places.push(Place { row, col });
+            col_fill[col] += lh;
+        }
+        // pass2 残行均衡（css-multicol §3.3 column 均衡语义在碎片化残行的延续）：
+        // 顺序填列把残行挤满首选列（001/006 残行 7 行 → 5+2），chromium ref 为跨列
+        // 均衡 4+3（per=ceil(L/count)）。仅多行形态的末行重分布（单行容器不入，
+        // 保守口径），非末行已满恒等。
+        let last_row = places.last().map(|p| p.row).unwrap_or(0);
+        let last_start = places.iter().position(|p| p.row == last_row).unwrap_or(places.len());
+        let last_count = places.len() - last_start;
+        if last_start > 0 && last_count > 0 {
+            let per = last_count.div_ceil(info.count);
+            for (k, place) in places[last_start..].iter_mut().enumerate() {
+                place.col = k / per;
+            }
+        }
+        // pass3 y 定位：按 (row,col) 累计填充高（行界重置 col_fill——行间互不累计）。
+        let mut stored: Vec<crate::types::InlineLayoutLine> = Vec::new();
+        let mut extent = 0.0f32;
+        let mut current_row = usize::MAX;
+        let is_ahem_container = style
+            .font_family
+            .iter()
+            .any(|f| f.trim_matches('"').eq_ignore_ascii_case("Ahem"));
+        for (li, place) in places.iter().enumerate() {
+            if place.row != current_row {
+                current_row = place.row;
+                col_fill.iter_mut().for_each(|v| *v = 0.0);
+            }
+            let y_in_col = col_fill[place.col];
+            let y = place.row as f32 * frag_h + y_in_col;
+            let line = &col_ctx.lines[li];
+            let col_x_offset = place.col as f32 * (info.column_width + info.gap);
+            stored.push(crate::types::InlineLayoutLine {
+                y,
+                height: line.height,
+                baseline_y: line.baseline_y,
+                ascent: line.ascent,
+                descent: line.descent,
+                fragments: line
+                    .runs
+                    .iter()
+                    .map(|frag| crate::types::InlineLayoutFragment {
+                        x: frag.x + col_x_offset,
+                        y: frag.y,
+                        width: frag.width,
+                        height: frag.height,
+                        font_size: frag.font_size,
+                        is_ahem: is_ahem_container,
+                        is_ahem_font: frag.is_ahem,
+                        text: frag.text.clone(),
+                        source: frag.source.clone(),
+                        letter_spacing: frag.letter_spacing,
+                        node_id: Some(frag.node_id),
+                        baseline_y: line.baseline_y,
+                    })
+                    .collect(),
+            });
+            col_fill[place.col] += line_heights[li];
+            extent = extent.max(y + line_heights[li]);
+        }
+        if stored.is_empty() {
+            return false;
+        }
+        root.multicol_extent_hints
+            .get_or_insert_with(Box::default)
+            .inline_rule_extent = Some(extent);
+        // auto 高容器（height/max-height 均无指定）：content_height 来自全宽 IFC（单列
+        // 堆叠，偏大），以行填充分布范围修正——外层已按陈旧值切片，多切的片段窗口越出
+        // 内容/盒范围自然空白（无害），修正值供外层 rule 判空片段与容器高度链路。
+        if height_budget.is_none() && max_height_budget.is_none() && (extent - root.content_height).abs() > 0.5 {
+            let delta = extent - root.content_height;
+            root.content_height = extent;
+            root.height += delta;
+        }
+        root.inline_layout = Some(stored);
+        root.inline_layout_width = root.content_width;
+        return true;
+    }
     // balance 模式：度量已填，不存列分布，让 paint 用正确度量重跑（avoid R902/R1422 回归）。
     if !info.sequential_fill {
         return false;
@@ -639,8 +761,6 @@ fn store_inline_multicol_columns(
     // R905：max-height 容器（height:auto）的 content_height 来自全宽 IFC（偏小，列更窄→更多行），
     // 须用 max-height 作 budget；分布后再修正容器高度。columnfill-auto-max-height-001：
     // max-height:100px 但 content_height=50（全宽 2 行），列宽（100px）下应为 4 行=100px。
-    let height_budget = resolve_definite_real_length(&style.height, style);
-    let max_height_budget = resolve_definite_real_length(&style.max_height, style);
     let (available_height, from_max_height) = match (height_budget, max_height_budget) {
         (Some(h), _) => (h, false),
         (None, Some(m)) => (m, true),
@@ -722,9 +842,11 @@ fn store_inline_multicol_columns(
         }
     }
     // R1429：内容溢出 column-count → 存实际列数（含溢出列），供 paint_column_rules 在每个
-    // 间隙（含溢出间隙）绘制 column-rule。仅溢出时置 Some（无溢出 None → paint 用 style count，零回归）。
+    // 间隙（含溢出间隙）绘制 column-rule。仅溢出时置值（无溢出 None → paint 用 style count，零回归）。
     if total_col_count > info.count {
-        root.multicol_overflow_column_count = Some(total_col_count as u32);
+        root.multicol_extent_hints
+            .get_or_insert_with(Box::default)
+            .overflow_column_count = Some(total_col_count as u32);
     }
     root.inline_layout = Some(stored);
     // inline_layout_width = 容器内容宽（使 paint width_matches → use_stored=true，按列渲染）
