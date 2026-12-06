@@ -637,6 +637,25 @@ pub fn style_rules_text(text: &str) -> String {
             // https://drafts.csswg.org/css-fonts-4/#font-palette-values-rule
             let css_text = zero_css_parser::serialize::serialize_font_palette_values_css_text(fpv);
             entries.push(format!("@font-palette-values\x1e{}", css_text));
+        } else if let zero_css_parser::Rule::Supports(spr) = rule {
+            // @supports wire 条目（css-conditional-5＋cssom-1 CSSSupportsRule；
+            // wptfyi-css 刀k309：conditional-CSSGroupingRule 页 17F＋
+            // supports-conditionText 15F——此前 Rule::Supports 随 generic At
+            // defer 恒不入 cssRules，shim `rules[1]` undefined 全簇崩）。
+            // cssText = `@supports <canon> { body }`（supports_condition_canon
+            // k167 单源——shim `_makeSupportsRule` 经 `__zw_parse_supports_rule`
+            // 再解析 canonical 幂等；嵌套体 nested_style_rules_css_text 同
+            // @container/@media 形）。求值面不变（条件求值在 matcher/supports
+            // 域，wire 物化只加 CSSOM 读面）。
+            // https://drafts.csswg.org/cssom-1/#the-csssupportsrule-interface
+            let cond = zero_css_parser::serialize::supports_condition_canon(&spr.condition);
+            let body_css = nested_style_rules_css_text(&spr.rules);
+            let css_text = if body_css.is_empty() {
+                format!("@supports {cond} {{ }}")
+            } else {
+                format!("@supports {cond} {{ {body_css} }}")
+            };
+            entries.push(format!("@supports\x1e{}", css_text));
         } else if let zero_css_parser::Rule::At(at) = rule {
             // @media wire 条目（cssom-1 CSSMediaRule cssRules 读面；wptfyi-css
             // 刀 ζ：random-in-media parseable 键——insertRule("@media q{}") 后

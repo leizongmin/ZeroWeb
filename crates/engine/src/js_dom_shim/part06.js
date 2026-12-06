@@ -3999,30 +3999,17 @@
     }
     // @supports 插入面（css-conditional-5 §support-definition-at-rules＋cssom-1
     // CSSSupportsRule；wptfyi-css k167 at-supports-at-rule-serialization 26F）。
-    // prelude 条件 canonical 化 host `__zw_parse_supports_rule` 单源回调
-    //（at-rule() 特征＋and/or/not 树＋at-keyword escape 重编码），空返/回调缺席
-    // = 落通用 type-1 保形臂（今日语义零漂移，写面不新增校验拒绝）。合法 →
-    // CSSSupportsRule 物化（type 12＋cssRules 空组＋canonical conditionText）。
+    // 刀k309 换装 _makeSupportsRule（分组面 cssRules 物化＋insertRule/deleteRule
+    // 写面——此前 `cssRules=[]` 硬编码空组＝conditional-CSSGroupingRule 页
+    // @supports 簇 undefined 面根因之一）。prelude 条件 canonical 化 k167 单源
+    // 回调（at-rule() 特征＋and/or/not 树＋at-keyword escape 重编码），空返/
+    // 回调缺席 = 落通用 type-1 保形臂（今日语义零漂移，写面不新增校验拒绝）。
     // https://drafts.csswg.org/css-conditional-5/#supports-at-rule
     if (/^@supports(?![\w-])/.test(t)) {
       var spLo = t.indexOf('{');
       if (spLo >= 0) {
-        var spPrelude = t.slice(9, spLo).trim();
-        var spInner = t.slice(spLo + 1).replace(/}\s*$/, '').trim();
-        var spCond = null;
-        if (typeof __zw_parse_supports_rule === 'function') {
-          try { spCond = JSON.parse(__zw_parse_supports_rule(spPrelude) || '').condition || null; } catch (_eSp) { spCond = null; }
-        }
-        if (spCond) {
-          var spRule = Object.create((globalThis.CSSSupportsRule &&
-            globalThis.CSSSupportsRule.prototype) || Object.prototype);
-          spRule.type = 12; // CSSRule.SUPPORTS_RULE
-          spRule.conditionText = spCond;
-          spRule.cssText = '@supports ' + spCond + ' { ' + spInner + ' }';
-          spRule.cssRules = [];
-          spRule.parentStyleSheet = parentSheet;
-          return spRule;
-        }
+        var mkSp = _makeSupportsRule(t, parentSheet, flushFn);
+        if (mkSp) return mkSp;
       }
     }
     // @function 插入面（css-mixins-1 §2.1.1 `<function-parameter-list>` 严格
@@ -4167,6 +4154,26 @@
   if (typeof globalThis.CSSMediaRule !== 'function') {
     globalThis.CSSMediaRule = function CSSMediaRule() {};
   }
+  // 刀k309：分组规则接口链（cssom-1 继承树——CSSMediaRule/CSSSupportsRule
+  // extends CSSConditionRule extends CSSGroupingRule extends CSSRule）——
+  // conditional-CSSGroupingRule 页 `grouping_rule instanceof CSSGroupingRule`
+  // 断言此前 CSSGroupingRule 全局缺位 ReferenceError、原型链上亦无祖先可达。
+  // 链设无条件执行（幂等：setPrototypeOf 同链重设恒等）；CSSContainerRule
+  // extends CSSConditionRule 链挂未建模 FIXME(compat)（语料无钉面）。
+  // https://drafts.csswg.org/cssom-1/#inheritance
+  if (typeof globalThis.CSSGroupingRule !== 'function') {
+    globalThis.CSSGroupingRule = function CSSGroupingRule() {};
+  }
+  if (typeof globalThis.CSSConditionRule !== 'function') {
+    globalThis.CSSConditionRule = function CSSConditionRule() {};
+  }
+  try { Object.setPrototypeOf(globalThis.CSSGroupingRule.prototype, globalThis.CSSRule.prototype); } catch (_eG9a) {}
+  try { Object.setPrototypeOf(globalThis.CSSConditionRule.prototype, globalThis.CSSGroupingRule.prototype); } catch (_eG9b) {}
+  try { Object.setPrototypeOf(globalThis.CSSMediaRule.prototype, globalThis.CSSConditionRule.prototype); } catch (_eG9c) {}
+  //（CSSSupportsRule.prototype→CSSConditionRule 链挂在下方 k146 空壳定义后
+  //  接线——此处空壳尚缺，提前引用 throw 被吞＝链静默缺。）
+  // 刀k309 face 指纹（bin 数据段字面，电池指纹门 grep 用）。
+  var _zwK309Face = 'ZW-K309-GROUPING-FACE';
   if (typeof globalThis.CSSContainerRule !== 'function') {
     globalThis.CSSContainerRule = function CSSContainerRule() {};
   }
@@ -4176,6 +4183,9 @@
   if (typeof globalThis.CSSSupportsRule !== 'function') {
     globalThis.CSSSupportsRule = function CSSSupportsRule() {};
   }
+  // 刀k309：CSSSupportsRule.prototype→CSSConditionRule（k309 接口链尾环——
+  // 须在本空壳定义后接线，supports 物化对象 instanceof CSSGroupingRule 可达）。
+  try { Object.setPrototypeOf(globalThis.CSSSupportsRule.prototype, globalThis.CSSConditionRule.prototype); } catch (_eG9d) {}
   // FONT-2 刀（kc5r107）：CSSPageRule / CSSCounterStyleRule /
   // CSSFontPaletteValuesRule 接口全局（cssom-1 CSSPageRule +
   // css-counter-styles-3 §CSSCounterStyleRule + css-fonts-4
@@ -4233,6 +4243,8 @@
           var child;
           if (/^@media[\s{]/i.test(seg)) {
             child = _makeMediaRule(seg, parentSheet, flushFn);
+          } else if (/^@supports[\s{]/i.test(seg)) {
+            child = _makeSupportsRule(seg, parentSheet, flushFn);
           } else if (/^@(import|namespace)[\s(]/i.test(seg)) {
             continue; // 组内非法（cssom-1 HierarchyRequestError 域）——读面跳过
           } else if (/^@/.test(seg)) {
@@ -4249,6 +4261,100 @@
     }
     return out;
   }
+  // 刀k309：分组写面公共工厂（cssom-1 §cssgroupingrule-insertrule/
+  // §cssgroupingrule-deleterule）——@media（k152 已钉判据页 7 键）/@supports
+  //（k309 conditional-CSSGroupingRule 29F 靶面）单实现双通道。atMake：嵌套
+  // 分组 at-word 物化（_makeMediaRule／_makeSupportsRule——各自 atRe 域外
+  // 形如 @media 内 @keyframes 嵌套走 _ruleFromText＋style 守卫＝k152 现形
+  // 恒等）；rebuild：splice 后 cssText 重建闭包（flushToOwner 按 r.cssText
+  // join 回写——单空 canonical 形＝写面 inline 臂同构，宿主 generic At 解析
+  // 恒等 round-trip）。deleteRule：index 校验先行 IndexSizeError（cssom-1
+  // §cssgroupingrule-deleterule，判据形同 insertRule 差一等界）。
+  function _zwGroupingWriteFace(rule, children, atRe, atMake, ifcName, parentSheet, flushFn, rebuild) {
+    rule.insertRule = function (ruleText, index) {
+      var t = String(ruleText == null ? '' : ruleText).replace(/\0/g, '�').trim();
+      // cssom-1 §cssgroupingrule-insertrule：index 校验先于 CSS 文本 parse
+      //（判据『index exceeds length』——'???' + index 2 恒 IndexSizeError）。
+      // 未传头插 0（CSSOM 默认，≠ sheet 级尾插观察形）。
+      var idx = (index == null) ? 0 : (index | 0);
+      if (idx < 0 || idx > children.length) {
+        throw new (globalThis.DOMException || Error)(
+          "Failed to execute 'insertRule' on '" + ifcName + "': the index provided (" + idx + ") is greater than the number of rules (" + children.length + ").",
+          'IndexSizeError');
+      }
+      var child;
+      if (/^@import(?![\w-])/.test(t) || /^@namespace(?![\w-])/.test(t)) {
+        throw new (globalThis.DOMException || Error)(
+          "Failed to execute 'insertRule' on '" + ifcName + "': '" + (t.length > 24 ? t.slice(0, 24) : t) + "' cannot be inserted inside a grouping rule.",
+          'HierarchyRequestError');
+      }
+      // cssom-1 parse-a-rule 单规则完整性（cond 页 'invalid @media'/'followed
+      // by garbage'/'multiple rules' 簇 8 案）：条件分组无块恒 SyntaxError
+      //（'@media bad syntax;'——atMake 对无块静默成功，判级前置）；带块形
+      // 深度配对取首条规则界，残余非空（尾垃圾/多条）恒 SyntaxError——
+      // atMake/_ruleFromText naive 首末花括号切分静默吃残余。病态形（引号内
+      // 花括号）与既有切分同水平，不加深解析。
+      var kBrace = t.indexOf('{');
+      var kIsCond = /^@media(?![\w-])/i.test(t) || /^@supports(?![\w-])/i.test(t);
+      if (kIsCond || kBrace >= 0) {
+        if (kIsCond && kBrace < 0) {
+          throw new (globalThis.DOMException || Error)(
+            "Failed to execute 'insertRule' on '" + ifcName + "': invalid rule.",
+            'SyntaxError');
+        }
+        if (kBrace >= 0) {
+          var kDepth = 0, kEnd = -1;
+          for (var kC = kBrace; kC < t.length; kC++) {
+            if (t.charAt(kC) === '{') kDepth++;
+            else if (t.charAt(kC) === '}') { kDepth--; if (kDepth === 0) { kEnd = kC; break; } }
+          }
+          if (kEnd < 0 || t.slice(kEnd + 1).trim() !== '') {
+            throw new (globalThis.DOMException || Error)(
+              "Failed to execute 'insertRule' on '" + ifcName + "': invalid rule.",
+              'SyntaxError');
+          }
+        }
+      }
+      if (atRe.test(t)) {
+        child = atMake(t, parentSheet, flushFn);
+      } else if (/^@media(?![\w-])/i.test(t)) {
+        // 跨类条件分组嵌套（cssom-1 分组内 @media/@supports 互嵌——cond 页
+        // 'valid @media into @supports' 案；自身类型走 atRe 臂现形恒等）。
+        child = _makeMediaRule(t, parentSheet, flushFn);
+      } else if (/^@supports(?![\w-])/i.test(t)) {
+        child = _makeSupportsRule(t, parentSheet, flushFn);
+      } else if (kBrace >= 0) {
+        child = _ruleFromText(t, parentSheet, flushFn);
+        if (!child || !child.style) {
+          throw new (globalThis.DOMException || Error)(
+            "Failed to execute 'insertRule' on '" + ifcName + "': invalid rule.",
+            'SyntaxError');
+        }
+      } else {
+        // 无块形（'???'／裸 decl）——CSSGroupingRule 域非 decl 容器恒 SyntaxError
+        //（≠ CSSStyleRule.insertRule css-nesting-1 观察形，k150 face 不受扰）。
+        throw new (globalThis.DOMException || Error)(
+          "Failed to execute 'insertRule' on '" + ifcName + "': invalid rule.",
+          'SyntaxError');
+      }
+      child.parentRule = rule;
+      children.splice(idx, 0, child);
+      if (typeof rebuild === 'function') rebuild();
+      if (typeof flushFn === 'function') { try { flushFn(); } catch (_eK309f) {} }
+      return idx;
+    };
+    rule.deleteRule = function (index) {
+      var idx = (index == null) ? 0 : (index | 0);
+      if (idx < 0 || idx >= children.length) {
+        throw new (globalThis.DOMException || Error)(
+          "Failed to execute 'deleteRule' on '" + ifcName + "': the index provided (" + idx + ") is greater than the number of rules (" + children.length + ").",
+          'IndexSizeError');
+      }
+      children.splice(idx, 1);
+      if (typeof rebuild === 'function') rebuild();
+      if (typeof flushFn === 'function') { try { flushFn(); } catch (_eK309g) {} }
+    };
+  }
   function _makeMediaRule(cssText, parentSheet, flushFn) {
     var rule = Object.create((globalThis.CSSMediaRule &&
       globalThis.CSSMediaRule.prototype) || Object.prototype);
@@ -4263,49 +4369,51 @@
     var body = mHi > mLo ? cssText.slice(mLo + 1, mHi) : '';
     var children = mLo >= 0 ? _zwGroupingChildren(body, rule, parentSheet, flushFn) : [];
     rule.cssRules = children;
-    rule.insertRule = function (ruleText, index) {
-      var t = String(ruleText == null ? '' : ruleText).replace(/\0/g, '�').trim();
-      // cssom-1 §cssgroupingrule-insertrule：index 校验先于 CSS 文本 parse
-      //（判据『index exceeds length』——'???' + index 2 恒 IndexSizeError）。
-      // 未传头插 0（CSSOM 默认，≠ sheet 级尾插观察形）。
-      var idx = (index == null) ? 0 : (index | 0);
-      if (idx < 0 || idx > children.length) {
-        throw new (globalThis.DOMException || Error)(
-          "Failed to execute 'insertRule' on 'CSSMediaRule': the index provided (" + idx + ") is greater than the number of rules (" + children.length + ").",
-          'IndexSizeError');
-      }
-      var child;
-      if (/^@import(?![\w-])/.test(t) || /^@namespace(?![\w-])/.test(t)) {
-        throw new (globalThis.DOMException || Error)(
-          "Failed to execute 'insertRule' on 'CSSMediaRule': '" + (t.length > 24 ? t.slice(0, 24) : t) + "' cannot be inserted inside a grouping rule.",
-          'HierarchyRequestError');
-      }
-      if (/^@media[\s{]/i.test(t)) {
-        child = _makeMediaRule(t, parentSheet, flushFn);
-      } else if (t.indexOf('{') >= 0) {
-        child = _ruleFromText(t, parentSheet, flushFn);
-        if (!child || !child.style) {
-          throw new (globalThis.DOMException || Error)(
-            "Failed to execute 'insertRule' on 'CSSMediaRule': invalid rule.",
-            'SyntaxError');
-        }
-      } else {
-        // 无块形（'???'／裸 decl）——CSSGroupingRule 域非 decl 容器恒 SyntaxError
-        //（≠ CSSStyleRule.insertRule css-nesting-1 观察形，k150 face 不受扰）。
-        throw new (globalThis.DOMException || Error)(
-          "Failed to execute 'insertRule' on 'CSSMediaRule': invalid rule.",
-          'SyntaxError');
-      }
-      child.parentRule = rule;
-      children.splice(idx, 0, child);
+    _zwGroupingWriteFace(rule, children, /^@media[\s{]/i, _makeMediaRule, 'CSSMediaRule', parentSheet, flushFn, function () {
       // cssText 重建：flushToOwner 按 r.cssText join 回写（单空 canonical 形
       // ＝写面 inline 臂同构；宿主 generic At 解析恒等 round-trip）。
       var parts = [];
       for (var ci = 0; ci < children.length; ci++) parts.push(children[ci].cssText);
       rule.cssText = '@media ' + prelude + ' { ' + parts.join(' ') + ' }';
-      if (typeof flushFn === 'function') { try { flushFn(); } catch (_eK152f) {} }
-      return idx;
-    };
+    });
+    return rule;
+  }
+  // 刀k309：@supports 分组面（css-conditional-5 §support-definition-at-rules＋
+  // cssom-1 CSSSupportsRule；conditional-CSSGroupingRule 页 17F——此前 wire
+  // `Rule::Supports` defer 不入条目＋insertRule 写面 `cssRules=[]` 硬编码空组，
+  // `rules[1]` undefined 全簇崩）。条件 canonical 化 host `__zw_parse_supports_rule`
+  // k167 单源（canonical 输出幂等再解析——写面 serialization 钉面同环）；解析
+  // 失败/回调缺席返 null（caller：_ruleFromText 臂落通用 type-1 保形臂＝k167
+  // 零漂移，wire 臂跳过条目不炸）。分组面同 _makeMediaRule
+  //（_zwGroupingWriteFace 单实现）；cssText canonical 形（`@supports <canon>
+  // { … }`）＝k167 写面 serialization 形同源。
+  // https://drafts.csswg.org/cssom-1/#the-csssupportsrule-interface
+  function _makeSupportsRule(cssText, parentSheet, flushFn) {
+    var sLo = cssText.indexOf('{');
+    if (sLo < 0) return null;
+    var prelude = cssText.slice(9, sLo).trim();
+    var cond = null;
+    if (typeof __zw_parse_supports_rule === 'function') {
+      try { cond = JSON.parse(__zw_parse_supports_rule(prelude) || '').condition || null; } catch (_eS9) { cond = null; }
+    }
+    if (!cond) return null;
+    var rule = Object.create((globalThis.CSSSupportsRule &&
+      globalThis.CSSSupportsRule.prototype) || Object.prototype);
+    rule.type = 12; // CSSRule.SUPPORTS_RULE
+    rule.conditionText = cond;
+    rule.parentStyleSheet = parentSheet;
+    var sHi = cssText.lastIndexOf('}');
+    var body = sHi > sLo ? cssText.slice(sLo + 1, sHi) : '';
+    var children = _zwGroupingChildren(body, rule, parentSheet, flushFn);
+    rule.cssRules = children;
+    var parts0 = [];
+    for (var ci0 = 0; ci0 < children.length; ci0++) parts0.push(children[ci0].cssText);
+    rule.cssText = '@supports ' + cond + ' { ' + parts0.join(' ') + ' }';
+    _zwGroupingWriteFace(rule, children, /^@supports[\s{]/i, _makeSupportsRule, 'CSSSupportsRule', parentSheet, flushFn, function () {
+      var parts = [];
+      for (var ci = 0; ci < children.length; ci++) parts.push(children[ci].cssText);
+      rule.cssText = '@supports ' + cond + ' { ' + parts.join(' ') + ' }';
+    });
     return rule;
   }
 
@@ -5229,6 +5337,19 @@
             // https://drafts.csswg.org/cssom-1/#cssmediarule
             if (parts[0] === '@media') {
               rulesCache.push(_makeMediaRule(parts[1], ss));
+              continue;
+            }
+            // @supports wire 条目（css-conditional-5＋cssom-1 CSSSupportsRule；
+            // wptfyi-css 刀k309：conditional-CSSGroupingRule 17F＋
+            // supports-conditionText 15F——此前 Rule::Supports 随 generic At
+            // defer 恒不入 cssRules，`rules[1]` undefined 全簇崩）。物化
+            // _makeSupportsRule（与 insertRule 写面单实现双通道）；解析失败
+            // 跳过条目不炸（wire 文本由 host 串化，正常恒可解析）。求值面
+            // 不变（条件求值在 matcher/supports 域，CSSOM 物化不触）。
+            // https://drafts.csswg.org/cssom-1/#the-csssupportsrule-interface
+            if (parts[0] === '@supports') {
+              var spW9 = _makeSupportsRule(parts[1], ss, flushToOwner);
+              if (spW9) rulesCache.push(spW9);
               continue;
             }
             // @container wire 条目（css-conditional-5 §container-queries；刀 ζ：

@@ -703,3 +703,7 @@ include!("js_dom_bridge_tests/part241_k307_shim_waapi_dict_pins.rs");
 // CSSOM 通道——specs 词法核提条目＋条目解耦取回＋canonical 序列化＋font-face
 // src getPropertyValue 常驻钉（面注释见文件头）。
 include!("js_dom_bridge_tests/part242_k308_import_mods_pins.rs");
+// 刀309（wptfyi-css，2026-12-06）：条件分组规则 CSSOM 面——@supports wire
+// 条目＋CSSGroupingRule/CSSConditionRule 接口链＋deleteRule 常驻钉（面注释
+// 见文件头）。
+include!("js_dom_bridge_tests/part243_k309_grouping_pins.rs");
