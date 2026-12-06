@@ -24870,6 +24870,21 @@
       var tk = _intKeyOf(tgt);
       if (tk) { rec.tgtKey = tk; _state.tgt[tk] = rec; }
       _popoverShow(tgt);
+      // 刀k220（wptfyi-html）：menu invoker :open 登记——interest show 路径与 k210
+      // click/k218 键盘激活路径同表（`:open` 匹配臂 _zwK211MenuIsInvokerOpen 现查
+      // invokerKey→target＋目标 :popover-open；menuitem-implicit-interest-invoker
+      // 「zoom menu open after hovering」断言形＝interest gained 但 invoker 未登记
+      // 恒红半区）。判定读面二次现查 :popover-open＝登记早于/晚于实际 show 均惰性
+      // 失效；hide 侧经 _zwHidePopover 完成点 k215 钩按 target 身份清册＝免显式
+      // 反向登记。仅 MENUITEM invoker 入表（表语义「menu invoker」，button/a 面
+      // 无 :open 读者）。
+      // https://open-ui.org/components/menu.explainer
+      try {
+        if (String(rec.inv.localName || '').toLowerCase() === 'menuitem'
+            && typeof _zwK211MarkShown === 'function') {
+          _zwK211MarkShown(tk, tgt, true, rec.k);
+        }
+      } catch (_eK220r) {}
     };
     var _loseFire = function (rec) {
       if (_recs.indexOf(rec) < 0) return;
@@ -24940,7 +24955,48 @@
         }
       }
     };
-    var _enterCandidate = function (el) {
+    // 刀k220（wptfyi-html）：menubar hover 门——open-ui menu explainer：menubar 内
+    // menuitem hover 仅当该 menubar 已有开单（menu mode active）才触发隐式 interest；
+    // menulist 内 menuitem hover 恒触发。开单探测＝menubar 子树 MENULIST
+    // :popover-open 现查（覆盖 click/k210、键盘/k218、interest/本机制与直接
+    // showPopover 全部开单路径，不依赖 k211 登记表生命周期）。focusin 入口不设门
+    //（focus-enters-menulist「zero interest-delay → focusing invoker opens
+    // submenu」＝焦点路径恒开，explainer 键盘模型无 hover 门）。
+    // https://open-ui.org/components/menu.explainer
+    var _k220MenuBarGateBlock = function (inv) {
+      try {
+        if (String(inv.localName || '').toLowerCase() !== 'menuitem') return false;
+        var mb = null, n = _parentOf(inv), guard = 0;
+        while (n && guard++ < 64) {
+          var t = '';
+          try { t = String(n.localName || '').toLowerCase(); } catch (_eT220) { t = ''; }
+          if (t === 'menubar') { mb = n; break; }
+          n = _parentOf(n);
+        }
+        if (!mb) return false;
+        var stack = [mb], g2 = 0;
+        while (stack.length && g2++ < 512) {
+          var cur = stack.pop();
+          var kids = null;
+          try { kids = cur.childNodes; } catch (_eC220) { kids = null; }
+          if (!kids) continue;
+          for (var i = 0; i < kids.length; i++) {
+            var c = kids[i];
+            try {
+              if (c.nodeType === 1) {
+                if (String(c.localName || '').toLowerCase() === 'menulist'
+                    && typeof c.matches === 'function' && c.matches(':popover-open')) {
+                  return false;
+                }
+                stack.push(c);
+              }
+            } catch (_eK220) {}
+          }
+        }
+        return true;
+      } catch (_eG220) { return false; }
+    };
+    var _enterCandidate = function (el, viaHover) {
       if (!_state) return;
       var inv = null, n = el, guard = 0;
       while (n && guard++ < 64) {
@@ -24974,6 +25030,8 @@
           return;
         }
       }
+      // 刀k220：menubar hover 门（仅 mouseover 入口；focusin 恒开）。
+      if (viaHover && _k220MenuBarGateBlock(inv)) return;
       var tgt = _resolveTarget(inv);
       _forceLoseSameTarget(tgt); // 刀k212：同目标换源互斥（异目标共存不动）
       var rec = { k: k, inv: inv, tgt: tgt, tgtKey: null, showTimer: null, showMicro: false, hideTimer: null, hideMicro: false };
@@ -25009,7 +25067,12 @@
       }
     };
     var _onOver = function (e) {
-      try { _enterCandidate(e.target); } catch (_eO) {}
+      try { _enterCandidate(e.target, true); } catch (_eO) {}
+    };
+    // 刀k220：focusin 独立入口——interest 无 hover 门（焦点恒开；explainer 键盘
+    // 模型，focus-enters-menulist 断言面）。
+    var _onFocusOver = function (e) {
+      try { _enterCandidate(e.target, false); } catch (_eF220) {}
     };
     var _onOut = function (e) {
       try { _leaveCandidate(e.target); } catch (_eO2) {}
@@ -25022,7 +25085,7 @@
       globalThis.__zwK208IntState = _state;
       document.addEventListener('mouseover', _onOver, true);
       document.addEventListener('mouseout', _onOut, true);
-      document.addEventListener('focusin', _onOver, true);
+      document.addEventListener('focusin', _onFocusOver, true);
       document.addEventListener('focusout', _onOut, true);
     };
     globalThis.__zwK208InterestEnsure = ensure;
