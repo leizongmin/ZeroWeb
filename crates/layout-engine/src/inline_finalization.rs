@@ -3411,7 +3411,8 @@ fn measure_text_content_with_baseline_inner(
     // R1433：layout-time balance 高度——balance multicol 容器在 taffy 测量期就返回均衡列高
     //（ceil(L/N)×行高），而非全宽 IFC 全高。避 R1432/R1432b post-remeasure sibling-shift 级联
     //（layout-time taffy 从源头定高，无 post-hoc 修正）。严格 gate：① balance（balance_column_geometry）；
-    // ② text-only（DOM 无元素子）；③ deterministic（列宽 IFC 行数 == 全宽行数，内容不在列宽换行）；
+    // ② text-only（DOM 无元素子）；③ deterministic（列宽 IFC 行数 ≥ 全宽行数——换行单调；
+    // R5587 前要求相等，把列宽下重新换行的容器拒回全宽自然高，multicol-width-001 实证）；
     // ④ overflow:visible（clip 容器平衡语义不同，R1432b clip-001 pass→fail 实证）。
     let balanced_height = {
         let style = styles.get(&dom_id);
@@ -3451,8 +3452,13 @@ fn measure_text_content_with_baseline_inner(
                 col_ctx.layout(doc, dom_id, styles);
                 let cn = col_ctx.lines.len();
                 let ct = col_ctx.total_height();
-                // deterministic：列宽不换行（行数 == 全宽）才用均衡高，否则 font-sensitive off-by-one。
-                if cn > 0 && cn == inline_ctx.lines.len() {
+                // deterministic（R5587 放宽为换行单调）：列宽 IFC 行数 ≥ 全宽行数即采均衡
+                // 高——列宽只会更窄，换行单调不减，cn ≥ 全宽行数恒成立。旧等号闸把列宽下
+                // 重新换行的容器（multicol-width-001：列宽 36 行 vs 全宽 6 行）误拒回全宽
+                // 自然高，容器短一截（120px vs chromium/ref 平衡高 160px）。paint 侧对同
+                // 类容器走同构列宽 IFC 重跑（R1423 use_stored=false），行数与此一致，
+                // 平衡高与绘制行分布同源（ceil(cn/cols) 行/列）。
+                if cn > 0 && cn >= inline_ctx.lines.len() {
                     h = cn.div_ceil(cols) as f32 * (ct / cn as f32);
                 }
             }
