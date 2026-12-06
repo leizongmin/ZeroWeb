@@ -22328,6 +22328,26 @@
     //（_zwEmbedObjectNoContent 注；upstream embed-change-src-2 ① oracle：无 src
     // append 后同 turn gBCR width === 0）。done（内容已取回）放行 pending 视图臂。
     if (_zwEmbedObjectNoContent(handle)) return null;
+    // 刀k214（wptfyi-html interestfor hover 簇）：handle-only rect 身份 tag 门控
+    // 安全臂——动态 createElement 产物（无 id）rect 身份恒裸 handle，而
+    // `__zw_getBoundingClientRect` handle 臂 drain 后刻意返空（callbacks.rs s284
+    // 收窄）→ 页面 gBCR 恒零盒（探针 zz-k214-real 定谳：delay-end hover 变体
+    // setup invoker gBCR 0x0）→ invoker-utils hoverOver 中心点算式落 (0,0) 裸坐
+    // 标，命中环不可恢复意图目标（6F 单根）。修＝s284 泄漏人群（img/embed/
+    // object/input/area——attr 期望面与 represents-nothing 雷）tag 门控外，常规
+    // 容器 tag（button/div/span/a）经 `__zw_selector_for_handle`（k213 命中环同
+    // 源正置表）解析引擎唯一 selector 身份，_domRectFromId 走 selector 通道读同
+    // 一快照真盒（flush 后动态节点 host 全可见＝NodeId 确定性；detached/display:
+    // none 查询 miss 自然回落零盒语义不变）。slice14「真实布局 rect 优先」既定
+    // 语义对 handle-only 人口延伸，页面 API 无新面。
+    try {
+      var _tag214 = String(typeof _realTag === 'function' ? (_realTag(null, handle) || '') : '').toLowerCase();
+      if ((_tag214 === 'button' || _tag214 === 'div' || _tag214 === 'span' || _tag214 === 'a')
+        && typeof __zw_selector_for_handle === 'function') {
+        var _sel214 = __zw_selector_for_handle(String(handle));
+        if (_sel214) return _sel214;
+      }
+    } catch (_eK214) {}
     return handle;
   }
   // s421：embed/object 无内容态零 rect 门（handle-only 人口——sel 空且无 id，
@@ -24740,7 +24760,21 @@
         }
         n = _parentOf(n);
       }
-      if (!inv) return;
+      if (!inv) {
+        // 刀k214（interestfor hover 簇 delay-end t2/t3 钉面）：target 子树进入
+        // 保活臂——explainer「hovering/focusing the target keeps interest」
+        //（https://open-ui.org/components/interest-invokers.explainer）：interest
+        // shown 后 pointer/focus 入目标（popover）子树取消 pending hide（宽限回
+        // 占）；不武装 show（target hover 不新增 interest 源，未 gain 态 rec 亦不
+        // 动——show 只由 invoker 进入驱动）。k214 前本臂缺席：离开 invoker 即武
+        // 装 hide，target 侧进入无取消臂 → hide delay 照发＝t2/t3 失败半边。
+        for (var _ti = 0; _ti < _recs.length; _ti++) {
+          if (_recs[_ti].hideTimer != null || _recs[_ti].hideMicro) {
+            if (_inSubtreeOf(el, _recs[_ti].tgt)) _cancelOne(_recs[_ti], 'hide');
+          }
+        }
+        return;
+      }
       var k = _intKeyOf(inv);
       if (!k) return;
       for (var _gi = 0; _gi < _recs.length; _gi++) {
@@ -24767,7 +24801,11 @@
     var _leaveCandidate = function (el) {
       for (var _gi = 0; _gi < _recs.length; _gi++) {
         var rec = _recs[_gi];
-        if (!_inSubtreeOf(el, rec.inv)) continue;
+        // 刀k214：target 子树离开与 invoker 子树离开同型武装（t2/t3 出向腿
+        //「hovering unrelated should cause interest lost」——k214 前仅 inv 子树
+        // 离开武装，自 target 直接移 unrelated 无出向臂＝保活误延）。delay-end
+        // 仍读 rec.inv 的 interest-delay-end。
+        if (!_inSubtreeOf(el, rec.inv) && !_inSubtreeOf(el, rec.tgt)) continue;
         if (rec.showTimer != null || rec.showMicro) {
           // show 在途离开：取消不 gain（delay-start「Show delay is cancelled」案）。
           _cancelOne(rec, 'show');
