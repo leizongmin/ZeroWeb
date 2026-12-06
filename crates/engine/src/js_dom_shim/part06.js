@@ -9250,7 +9250,16 @@
         var _wcEntry = (globalThis.__zwCERegistryLookup && _wcIsName != null)
           ? globalThis.__zwCERegistryLookup(_wcIsName, _wcLc) : null;
         var _r90Ctor = _wcEntry ? _wcEntry.ctor : globalThis.customElements.get(_wcLc);
-        if (typeof _r90Ctor === 'function' && _r90Ctor.prototype) {
+        // 刀k219 修订（builtin-coverage 修复后 attachInternals 族 18F 归因）：章窗
+        // 仍须进 _ceRunCtor——其章路径（k117b）盖 _ceUpgraded 章后零 prototype 读
+        // 返 el；attachInternals 定义门（16675/16822 章门）与 R90 k122d 臂消费此
+        // 章，整块跳过曾致章缺席→"does not have a custom element definition" 族
+        // 翻红。章窗真正须跳的只是本站两处 ctor.prototype 读（门判据＋k199 健全
+        // 检查）与 k199 sanity（步 10「恰读一次」契约）；is 值由外层 WC-M1 臂
+        // setAttribute（customized 形）。
+        if (typeof _r90Ctor === 'function' && globalThis._zwCeNewInFlight === true) {
+          _ceRunCtor(_r90Ctor, el, true, undefined, true);
+        } else if (typeof _r90Ctor === 'function' && _r90Ctor.prototype) {
           // k199（s10k199）：sync-create 构造后健全检查（spec
           // https://dom.spec.whatwg.org/#concept-create-element「Otherwise」支——ctor
           // 体执行完若属性表非空/有子节点/父非空/节点文档≠创建文档任一成立，抛

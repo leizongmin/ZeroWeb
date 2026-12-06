@@ -2091,6 +2091,13 @@
             } catch (_eK122dUp) { _k122dUp = true; }
             if (!_k122dUp) _r90Ctor = null;
           }
+          // 刀k219：章窗（WC-M1 直构 createElement 在途）内产物原型由外层
+          // HTMLElement ctor 按步 10 单读值经 setPrototypeOf 章（_zwUserProto）挂——
+          // 本 trap 的 ctor.prototype 读会经 Proxy get trap 计数（步 10「恰读一次」
+          // 契约）。章窗内跳过路由读：trap 暂返默认链，part03 createElement 升级
+          // 幂等检查同窗短路直入 _ceRunCtor（章路径盖章返 el 零 prototype 读），
+          // 外层挂章后 getPrototypeOf trap 优先返回章值——语义自洽。
+          if (globalThis._zwCeNewInFlight === true) _r90Ctor = null;
           if (typeof _r90Ctor === 'function' && _r90Ctor.prototype) return _r90Ctor.prototype;
         }
         if (_gp.HTMLElement && _gp.HTMLElement.prototype) {

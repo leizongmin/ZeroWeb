@@ -1593,7 +1593,10 @@
   // 外层 ctor 链以 this=el 恰执行一次。此前嵌套 `new ctor()` 全体执行＋外层体继续
   // ＝同一元素 ctor 体双执行（探针实证 HLOG 双 hook／RLOG sameObj=true attrs 跨 run
   // 持久），attachInternals once-only 不变量暴露此缺陷（states 判据页 4F）。
-  var _zwCeNewInFlight = false;
+  // 刀k219：挂 globalThis——part05 R90 原型路由／part03 升级幂等检查的章窗读
+  //（WC-M1 直构 createElement 在途窗）跨 part 引用；页面可写属自伤面（升级章
+  // 短路），信任级同其他 _zw* 全局先例。
+  globalThis._zwCeNewInFlight = false;
   // k117i（wptfyi-dom s10k136）：`:defined` 臂支撑态三件——①升级在途深度计
   //（_ceRunCtor 包装进出，ctor 体执行窗内 `:defined` 恒 false——pseudo-class-defined
   //「during an upgrade」pre/post-super 断言面）；②creation-time is 印记表
@@ -1651,32 +1654,69 @@
       // 建其 localName 元素；autonomous → 建同名元素。挂 new.target.prototype + is 属性
       // 返回（derived-ctor：base 返回对象成为 ctor 链 this；R3019 保真——非在途路径旧
       // 返 undefined → this=plain 对象，cloneNode/DOM 面全断，builtin-coverage 110F）。
-      try {
-        var _wcNt = new.target;
-        if (_wcNt && typeof globalThis.customElements.getName === 'function' &&
-            typeof globalThis.__zwCERegistryGet === 'function') {
-          var _wcNm2 = globalThis.customElements.getName(_wcNt);
-          if (_wcNm2) {
-            var _wcEn2 = globalThis.__zwCERegistryGet(_wcNm2);
-            if (_wcEn2) {
-              var _wcTag2 = _wcEn2.isCustomizedBuiltIn ? _wcEn2.localName : _wcNm2;
-              // 刀117b：升级在途章置位（_ceRunCtor 只盖章挂原型不跑体）——ctor 体随本
-              // 外层链以 this=返回元素恰执行一次；finally 防 createElement 抛错泄漏章。
-              _zwCeNewInFlight = true;
-              try {
-                var _wcEl2 = globalThis.document.createElement(_wcTag2);
-              } finally { _zwCeNewInFlight = false; }
-              if (_wcNt.prototype) {
-                try { Object.setPrototypeOf(_wcEl2, _wcNt.prototype); } catch (_eNtP2) {}
-              }
-              if (_wcEn2.isCustomizedBuiltIn) {
-                try { _wcEl2.setAttribute('is', _wcNm2); } catch (_eIsS2) {}
-              }
-              return _wcEl2;
-            }
-          }
+      // 刀k219（wptfyi-dom htmlconstructor 簇 28F）：WC-M1 直构臂 spec 化（HTML
+      // constructor 步 5-15）。①步 5 门：NewTarget 聚合反查（主+per-realm）miss →
+      // TypeError——未注册子类 new 恒抛且零 prototype 读（countingProxy getCount===0
+      // 契约）。②步 8 门：AFO=HTMLElement 时 customized built-in 的 valid local
+      // names 检查——definition.localName 有专属接口且非 HTMLElement（如
+      // {extends:'button'} 配 HTMLElement 基类）→ TypeError（零 prototype 读）。
+      // ③步 10：prototype **恰读一次**且 getter 异常直穿（newtarget.html Test2
+      // assert_throws_exactly 契约——旧形 try/catch 吞异常，且
+      // `if (_wcNt.prototype)`＋`setPrototypeOf(_wcNt.prototype)` 双读计数）。
+      // ④步 11 fallback：prototype 非 object 保持 createElement 默认链（单 realm
+      // polyfill 近似——跨 realm 断言本刀不动）。⑤#7 形：新原型链不含
+      // HTMLElement.prototype（无继承基类 Reflect.construct 形）→ 摘 own
+      // nodeName/localName（物化盖章面 configurable:true 可删——原型 accessor
+      // 缺席语义须 own 同步缺席，#11 undefined 断言）。⑥章协调：createElement
+      // 升级站章路径不再读 ctor.prototype（外层单读值自挂，_ceRunCtor 同刀改）。
+      // https://html.spec.whatwg.org/multipage/dom.html#html-element-constructors
+      var _wcNt = new.target;
+      var _k219Def = (typeof globalThis.__zwCeFindDefByCtor === 'function')
+        ? globalThis.__zwCeFindDefByCtor(_wcNt) : null;
+      if (!_k219Def) {
+        throw new TypeError('Illegal constructor: NewTarget is not a registered custom element');
+      }
+      if (_k219Def.entry.isCustomizedBuiltIn) {
+        var _k219Map = globalThis.__zwHtmlTagIface;
+        var _k219LIface = (_k219Map && Object.prototype.hasOwnProperty.call(_k219Map, _k219Def.entry.localName))
+          ? _k219Map[_k219Def.entry.localName] : undefined;
+        if (_k219LIface !== undefined && _k219LIface !== 'HTMLElement') {
+          throw new TypeError('Illegal constructor: customized built-in local name does not match HTMLElement');
         }
-      } catch (_eNewCe) {}
+      }
+      var _wcTag2 = _k219Def.entry.isCustomizedBuiltIn ? _k219Def.entry.localName : _k219Def.name;
+      // 刀117b：升级在途章置位（_ceRunCtor 只盖章不跑体不挂原型）——ctor 体随本
+      // 外层链以 this=返回元素恰执行一次；finally 防 createElement 抛错泄漏章。
+      globalThis._zwCeNewInFlight = true;
+      var _wcEl2;
+      try {
+        _wcEl2 = globalThis.document.createElement(_wcTag2);
+      } finally { globalThis._zwCeNewInFlight = false; }
+      // 步 10（刀k219 修订）：**不读 _wcNt.prototype**——V8 在进本 ctor 前已按
+      // newTarget.prototype 建 receiver（this，探针实证 eager receiver；getter
+      // 异常/Proxy 计数均由引擎面承载：getter throw 时 receiver 创建失败、ctor
+      // 体不执行，异常直穿），此处读 receiver 原型保证 HTML ctor 链零额外计数
+      //（corpus countingProxy getCount===1 契约）。步 11 fallback：getter 返
+      // 非 object 时 receiver 原型落 %Object.prototype%——判等不挂，保持
+      // createElement 默认链（单 realm polyfill 近似）。
+      var _wcProto = (this && (typeof this === 'object' || typeof this === 'function'))
+        ? Object.getPrototypeOf(this) : null;
+      if (_wcProto && _wcProto !== Object.prototype) {
+        Object.setPrototypeOf(_wcEl2, _wcProto);
+        var _k219HasHtml = false;
+        for (var _k219P = _wcProto, _k219I = 0; _k219P && _k219I < 16; _k219I++) {
+          if (_k219P === globalThis.HTMLElement.prototype) { _k219HasHtml = true; break; }
+          _k219P = Object.getPrototypeOf(_k219P);
+        }
+        if (!_k219HasHtml) {
+          try { delete _wcEl2.nodeName; } catch (_eDn2) {}
+          try { delete _wcEl2.localName; } catch (_eDl2) {}
+        }
+      }
+      if (_k219Def.entry.isCustomizedBuiltIn) {
+        try { _wcEl2.setAttribute('is', _k219Def.name); } catch (_eIsS2) {}
+      }
+      return _wcEl2;
     };
     // R384：shim 自建标记（`_zwBuiltNodeChain` 复判依据，防止 shim 二次装载时误判）。
     try { globalThis.HTMLElement.prototype.__zwShimCtorBridge = true; } catch (_e) {}
@@ -1844,10 +1884,12 @@
   globalThis.HTMLFormElement = (function (_k209FsBase, _k209FsProto, _k209FsName) {
     var _k209FsWrapped = function () {
       if (new.target && typeof globalThis.__zwIfaceSuperCreate === 'function' && globalThis.__zwHtmlTagIface) {
+        // 刀k219：预查换聚合反查（主+per-realm 表）——iframe registry 注册形
+        //（test_with_window 判据体 define 进 win.customElements）也能进 spec 门臂。
         var _k209FsReg = null;
         try {
-          _k209FsReg = (globalThis.customElements && typeof globalThis.customElements.getName === 'function')
-            ? globalThis.customElements.getName(new.target) : null;
+          _k209FsReg = (typeof globalThis.__zwCeFindDefByCtor === 'function')
+            ? globalThis.__zwCeFindDefByCtor(new.target) : null;
         } catch (_eK209FsR) { _k209FsReg = null; }
         if (_k209FsReg) {
           var _k209FsMap = globalThis.__zwHtmlTagIface;
@@ -1884,10 +1926,11 @@
   globalThis.HTMLScriptElement = (function (_k209ScBase, _k209ScProto, _k209ScName) {
     var _k209ScWrapped = function () {
       if (new.target && typeof globalThis.__zwIfaceSuperCreate === 'function' && globalThis.__zwHtmlTagIface) {
+        // 刀k219：预查换聚合反查（同 form wrap 站注释）。
         var _k209ScReg = null;
         try {
-          _k209ScReg = (globalThis.customElements && typeof globalThis.customElements.getName === 'function')
-            ? globalThis.customElements.getName(new.target) : null;
+          _k209ScReg = (typeof globalThis.__zwCeFindDefByCtor === 'function')
+            ? globalThis.__zwCeFindDefByCtor(new.target) : null;
         } catch (_eK209ScR) { _k209ScReg = null; }
         if (_k209ScReg) {
           var _k209ScMap = globalThis.__zwHtmlTagIface;
@@ -12122,41 +12165,62 @@
   // 成为整条链 this，klass.prototype 由引擎在 derived ctor 实例化时挂接）。升级在途
   // → 返 null（HTMLElement 桥已消费既有元素，接口 stub 不替换 this）。
   globalThis.__zwIfaceSuperCreate = function (tag, newTarget, ifaceCtor) {
+    // 升级在途门（返 null → 调用站消费 _zwCeExisting）——升级形不进 spec 门。
+    if (typeof _zwCeExisting !== 'undefined' && _zwCeExisting !== null) return null;
+    // 刀k219（wptfyi-dom htmlconstructor 簇）Face S：HTML constructor 步 5/7.1/8.2
+    // 门＋步 10 prototype 恰读一次。门区在 try 外——异常直穿调用站（生成 stub →
+    // 用户 super() 链；吞异常破坏 assert_throws_js/assert_throws_exactly 契约）。
+    // 覆盖四站：生成 stub（HTMLParagraphElement 等）、k209 wrap（form/script）、
+    // media wrap（audio/video）、track wrap。①步 5：NewTarget 聚合反查 miss →
+    // TypeError（未注册子类 super() 与直构同语义；scoped registry 形同——步 2-4
+    // active map 无记录回落 global registry miss）。②步 7.1：autonomous definition
+    // ＋AFO 非 HTMLElement（本函数只服务非 HTMLElement 接口站）→ TypeError。
+    // ③步 8：customized built-in 的 valid local names——以 AFO（ifaceCtor 或站入
+    // tag 反查）为 element interface 的本地名须含 definition.localName（k209 存量
+    // {extends:'colgroup'} 配 HTMLTableColElement 形过门零差）。
+    // https://html.spec.whatwg.org/multipage/dom.html#html-element-constructors
+    var _k219SDef = (newTarget && typeof globalThis.__zwCeFindDefByCtor === 'function')
+      ? globalThis.__zwCeFindDefByCtor(newTarget) : null;
+    if (!_k219SDef) {
+      throw new TypeError('Illegal constructor: NewTarget is not a registered custom element');
+    }
+    if (!_k219SDef.entry.localName) {
+      throw new TypeError('Illegal constructor: autonomous custom element may only extend HTMLElement');
+    }
+    if (_k219SDef.entry.isCustomizedBuiltIn) {
+      var _k219SMap = globalThis.__zwHtmlTagIface;
+      // 刀k219 补：生成 stub 第三参传接口构造器函数对象（模板拼接标识符，12097），
+      // 表值是接口名字符串——归一到 .name 再判等（stub 皆 new Function 具名面，
+      // .name 与表值同源；wrap 站 2 参形不进此臂）。归一后空回落站入 tag 反查。
+      var _k219SVIface = ifaceCtor;
+      if (typeof _k219SVIface === 'function') {
+        try { _k219SVIface = _k219SVIface.name; } catch (_eIFn2) { _k219SVIface = undefined; }
+      }
+      if ((!_k219SVIface || typeof _k219SVIface !== 'string') && _k219SMap) _k219SVIface = _k219SMap[tag];
+      var _k219SLIface = (_k219SMap && Object.prototype.hasOwnProperty.call(_k219SMap, _k219SDef.entry.localName))
+        ? _k219SMap[_k219SDef.entry.localName] : undefined;
+      if (_k219SLIface !== _k219SVIface) {
+        throw new TypeError('Illegal constructor: customized built-in local name does not match this interface');
+      }
+    }
+    // 步 10：prototype 恰读一次（getter 异常直穿）。spec 元素接口构造步要求
+    // localName = definition local name——customized 用 entry.localName 改写站入
+    // canonical tag（k209 多本地名接口臂：HTMLTableColElement→colgroup 等）。
+    var _k219SProto = newTarget.prototype;
+    var _k209Tag = _k219SDef.entry.isCustomizedBuiltIn ? _k219SDef.entry.localName : tag;
     try {
-      if (typeof _zwCeExisting !== 'undefined' && _zwCeExisting !== null) return null;
-      // k209（builtin-coverage 多本地名接口 new 臂）：tag 入参是 __zwHtmlTagIface
-      // 首匹配 canonical tag（HTMLTableColElement→col、HTMLHeadingElement→h1 等），
-      // 而 spec 元素接口构造步要求 localName = new.target 注册定义的 local name
-      //（options.extends 小写）——`class extends HTMLTableColElement` +
-      // {extends:'colgroup'} 的 new klass() 须建 COLGROUP 非 COL。定义反查
-      //（_ce_byCtor ctor→name + registry.localName）仅在 customized built-in
-      //（localName 非空）命中；autonomous（localName null）与未注册 new.target
-      // 保持入参 tag 不变。
-      // https://html.spec.whatwg.org/multipage/dom.html#html-element-constructors
-      var _k209Tag = tag;
-      try {
-        if (newTarget && typeof _ce_byCtor !== 'undefined' && typeof _ce_registry !== 'undefined') {
-          var _k209Nm = _ce_byCtor.get(newTarget);
-          if (_k209Nm && _ce_registry[_k209Nm] && _ce_registry[_k209Nm].localName) {
-            _k209Tag = _ce_registry[_k209Nm].localName;
-          }
-        }
-      } catch (_eK209Nm) {}
       var el = globalThis.document.createElement(_k209Tag);
       // spec customized built-in constructor：base 返回元素前按 new.target.prototype
-      // 挂用户原型（V8 仅在 base 未返回对象时才代设——返回对象须自设）。
-      if (newTarget && newTarget.prototype) {
-        try { Object.setPrototypeOf(el, newTarget.prototype); } catch (_eNtP) {}
+      // 挂用户原型（V8 仅在 base 未返回对象时才代设——返回对象须自设）；步 11
+      // fallback 非 object 不挂（保持 createElement 默认链）。
+      if (_k219SProto && (typeof _k219SProto === 'object' || typeof _k219SProto === 'function')) {
+        try { Object.setPrototypeOf(el, _k219SProto); } catch (_eNtP) {}
       }
-      // is 内容属性：new.target 注册为 customized built-in（extends 本接口）→ 反查
-      // registry 名（spec：constructor 创建的元素带 is 值；builtin-coverage 的克隆
-      // 断言经 is 属性重升级）。
-      try {
-        if (newTarget && typeof globalThis.customElements.getName === 'function') {
-          var _wcNm = globalThis.customElements.getName(newTarget);
-          if (_wcNm) { el.setAttribute('is', _wcNm); }
-        }
-      } catch (_eIsS) {}
+      // is 内容属性：customized built-in 形（spec：constructor 创建的元素带 is 值；
+      // builtin-coverage 的克隆断言经 is 属性重升级）。
+      if (_k219SDef.entry.isCustomizedBuiltIn) {
+        try { el.setAttribute('is', _k219SDef.name); } catch (_eIsS) {}
+      }
       return el;
     } catch (_eIsc) { return null; }
   };
@@ -12236,10 +12300,11 @@
           // 同语义）。
           // https://html.spec.whatwg.org/multipage/dom.html#html-element-constructors
           if (new.target && typeof globalThis.__zwIfaceSuperCreate === 'function' && globalThis.__zwHtmlTagIface) {
+            // 刀k219：预查换聚合反查（同 k209 wrap 站注释）。
             var _zwRegM2 = null;
             try {
-              _zwRegM2 = (globalThis.customElements && typeof globalThis.customElements.getName === 'function')
-                ? globalThis.customElements.getName(new.target) : null;
+              _zwRegM2 = (typeof globalThis.__zwCeFindDefByCtor === 'function')
+                ? globalThis.__zwCeFindDefByCtor(new.target) : null;
             } catch (_eMwR) { _zwRegM2 = null; }
             if (_zwRegM2) {
               var _zwMapM2 = globalThis.__zwHtmlTagIface;
@@ -12363,10 +12428,11 @@
       var _k209TrWrapped = (function (_k209TrName, _k209TrBase, _k209TrProtoCap) {
         return function () {
           if (new.target && typeof globalThis.__zwIfaceSuperCreate === 'function' && globalThis.__zwHtmlTagIface) {
+            // 刀k219：预查换聚合反查（同 k209 wrap 站注释）。
             var _k209TrReg = null;
             try {
-              _k209TrReg = (globalThis.customElements && typeof globalThis.customElements.getName === 'function')
-                ? globalThis.customElements.getName(new.target) : null;
+              _k209TrReg = (typeof globalThis.__zwCeFindDefByCtor === 'function')
+                ? globalThis.__zwCeFindDefByCtor(new.target) : null;
             } catch (_eK209TrR) { _k209TrReg = null; }
             if (_k209TrReg) {
               var _k209TrMap = globalThis.__zwHtmlTagIface;
@@ -15284,6 +15350,39 @@
   // 主实例状态（下方 globalThis.customMethods 字面量 + 20 处既有读点消费）。
   var _ce_registry = {};       // name → { ctor, options }
   var _ce_byCtor = new Map();  // ctor → name（getName 反查）
+  // 刀k219（wptfyi-dom htmlconstructor 簇）：NewTarget → definition 聚合反查——spec
+  // HTML constructor 步 2-5 的 registry 判据面。主 registry（_ce_byCtor/_ce_registry）
+  // 优先（步 2-4 current global Document registry），miss 后遍历 per-realm 表
+  //（_zwCeRealmTables＝iframe win.customElements 实例的 name→entry 表，k117i 登记）。
+  // scoped `new CustomElementRegistry()` 实例不入 realm 表——直构 spec 步 2-4 在
+  // active constructor map 无记录时回落 global registry，scoped 注册 miss 恒
+  // TypeError＝spec 一致行为。返回 { name, entry } 或 null。挂 globalThis 供
+  // HTMLElement ctor、生成 stub/k209 wrap/media wrap/track wrap 各站（part03 早段
+  // 与跨段调用点）共享；调用全在运行期（eval 顺序已过挂载点）。
+  // https://html.spec.whatwg.org/multipage/dom.html#html-element-constructors
+  function _zwCeFindDefByCtor(nt) {
+    if (!nt || typeof nt !== 'function') return null;
+    try {
+      var nm = (typeof _ce_byCtor !== 'undefined') ? _ce_byCtor.get(nt) : null;
+      if (nm && typeof _ce_registry !== 'undefined' && _ce_registry[nm]) {
+        return { name: nm, entry: _ce_registry[nm] };
+      }
+    } catch (_eFdm) {}
+    try {
+      if (typeof _zwCeRealmTables !== 'undefined') {
+        for (var i = 0; i < _zwCeRealmTables.length; i++) {
+          var tbl = _zwCeRealmTables[i];
+          for (var nm2 in tbl) {
+            if (!Object.prototype.hasOwnProperty.call(tbl, nm2)) continue;
+            var en = tbl[nm2];
+            if (en && en.ctor === nt) return { name: nm2, entry: en };
+          }
+        }
+      }
+    } catch (_eFdr) {}
+    return null;
+  }
+  globalThis.__zwCeFindDefByCtor = _zwCeFindDefByCtor;
   // s10-registries 刀⑦：pending 条目形变 {promise, resolvers}（whenDefined 挂起
   // promise 恒等缓存，define 时整条目 resolve＋移除）；running = element definition
   // is running holder（registry 级 define 再入门，per-registry——子实例各持）。
@@ -16178,7 +16277,11 @@
     if (entry && entry.ctor && _zwK119HtmlNs(el)) { // 刀119：非 HTML ns 不升级（spec #look-up-a-custom-element-definition step 2）
       // 已是 custom 实例（原型已挂）不重放。_ceRunCtor = 升级原语：ctor + 初始 attr 派发
       // （克隆携带的 markup 属性在升级时初始派发——返修 F1，spec upgrade enqueue step）。
-      if (Object.getPrototypeOf(el) !== entry.ctor.prototype) {
+      // 刀k219：章窗（WC-M1 直构 createElement 在途）内产物必未升级——幂等检查
+      // 恒 true 且左右两操作数各读一次 ctor.prototype（右侧直读、左侧经元素 proxy
+      // getPrototypeOf trap 的 R90 路由）都会进 Proxy get trap 计数（步 10「恰读
+      // 一次」契约）——短路直入 _ceRunCtor（章路径盖章返 el，零 prototype 读）。
+      if (globalThis._zwCeNewInFlight === true || Object.getPrototypeOf(el) !== entry.ctor.prototype) {
         _ceRunCtor(entry.ctor, el);
       }
     }
@@ -16956,8 +17059,9 @@
     // （ctor 已在外层执行栈上，体随外层链执行；嵌套全体执行曾致同一元素体双跑）。
     // 初始 attr 派发同样跳过：createElement 产物尚无 markup 属性（自然空派发），
     // WC-M1 臂的 is setAttribute 在本返回之后走实时派发。
-    if (_zwCeNewInFlight) {
-      try { Object.setPrototypeOf(el, ctor.prototype); } catch (_e) {}
+    // 刀k219：章路径不再读 ctor.prototype——外层 WC-M1 直构臂持步 10 单读值自挂
+    //（此处读取会经 Proxy get trap 双计 countingProxy，破坏「恰读一次」契约）。
+    if (globalThis._zwCeNewInFlight === true) {
       return el;
     }
     // 原型先挂（ctor 体内 this.bump() 等方法访问经原型链可达——探针实证 chain-set-before-body）。
