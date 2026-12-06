@@ -7480,6 +7480,120 @@
     } catch (_eRe) {}
     return _ssOut;
   }
+  // 刀k308（wptfyi-css css-values-5 §request-url-modifiers @import 通道）：
+  // 带请求修饰符的 @import 提取与 CSSOM 条目链。`url("…" cross-origin(…)
+  // integrity("…") referrer-policy(…))` 引号形此前在 `_zwStylesheetImports`
+  // 引号分支零命中（闭引号后非 `)` 回溯失败）→ 条目不产出 → import-parsing
+  // 7F『should have one rule expected 1 but got 0』。词法核按 css-parser
+  // `parse_url_request_modifiers_at` 同语义移植：known 三键（cross-origin/
+  // integrity/referrer-policy）同名重键拒＋参量文法核（cross-origin 恰一
+  // anonymous/use-credentials ident、integrity 恰一 <string>、referrer-policy
+  // 恰一 ident）；unknown（小写名,形态）二元重键拒（ident/function 异形合法、
+  // `FooBar foobar` 同名同形拒）；非 ident/function 词元拒；canonical 序列化
+  // ＝known 按槽位（cross-origin=0 < integrity=1 < referrer-policy=2，与
+  // `canonical_url_modifier_list` 字母序一致）＋unknown 丢弃。拒收形（重键/
+  // 参量违例）整条弃 → 无条目（invalid 断言 cssRules.length == 0）；
+  // unquoted url 带修饰符形天然零命中（修饰符语法只许引号载体）。
+  // https://drafts.csswg.org/css-values-5/#request-url-modifiers
+  var _zwK308Face = 'ZW-K308-IMPORT-MODS-FACE';
+  // 修饰符段文本 → canonical 修饰符串（known 槽位序、空格分隔）；拒收形返
+  // null。参量近似词法：单层括号配平（字符串内括号边界 FIXME——语料全为
+  // 简单形）。
+  function _zwStyleImportCanonicalMods(_miRaw) {
+    var _miKnown = { 'cross-origin': 0, 'integrity': 1, 'referrer-policy': 2 };
+    var _miItems = [];
+    var _miKnownSeen = {};
+    var _miUnknownSeen = {};
+    var _miS = String(_miRaw == null ? '' : _miRaw);
+    var _miI = 0, _miN = _miS.length;
+    while (_miI < _miN) {
+      while (_miI < _miN && /[\x09\x0a\x0c\x0d ]/.test(_miS.charAt(_miI))) _miI++;
+      if (_miI >= _miN) break;
+      var _miC = _miS.charAt(_miI);
+      if (!/[-a-zA-Z_]/.test(_miC)) return null; // 非 ident/function 词元拒
+      var _miSt = _miI;
+      while (_miI < _miN && /[-a-zA-Z0-9_]/.test(_miS.charAt(_miI))) _miI++;
+      var _miName = _miS.slice(_miSt, _miI).toLowerCase();
+      var _miIsFn = false, _miArg = null;
+      if (_miS.charAt(_miI) === '(') {
+        _miIsFn = true;
+        var _miDepth = 0, _miArgSt = _miI;
+        for (; _miI < _miN; _miI++) {
+          var _miD = _miS.charAt(_miI);
+          if (_miD === '(') _miDepth++;
+          else if (_miD === ')') { _miDepth--; if (_miDepth === 0) { _miI++; break; } }
+        }
+        if (_miDepth !== 0) return null; // 括号未闭合拒
+        _miArg = _miS.slice(_miArgSt + 1, _miI - 1);
+      }
+      if (_miName === 'cross-origin') {
+        if (_miKnownSeen[_miName]) return null;
+        _miKnownSeen[_miName] = 1;
+        var _miV = String(_miArg == null ? '' : _miArg).trim().toLowerCase();
+        if (!_miIsFn || (_miV !== 'anonymous' && _miV !== 'use-credentials')) return null;
+        _miItems.push([0, 'cross-origin(' + _miV + ')']);
+      } else if (_miName === 'integrity') {
+        if (_miKnownSeen[_miName]) return null;
+        _miKnownSeen[_miName] = 1;
+        if (!_miIsFn) return null;
+        var _miQ = String(_miArg == null ? '' : _miArg).trim();
+        var _miM = /^"([^"]*)"$/.exec(_miQ) || /^'([^']*)'$/.exec(_miQ);
+        if (!_miM) return null; // 恰一 <string>（裸 ident/多词拒）
+        _miItems.push([1, 'integrity("' + _miM[1] + '")']);
+      } else if (_miName === 'referrer-policy') {
+        if (_miKnownSeen[_miName]) return null;
+        _miKnownSeen[_miName] = 1;
+        if (!_miIsFn) return null;
+        var _miP = String(_miArg == null ? '' : _miArg).trim();
+        if (!/^[^\s(),]+$/.test(_miP)) return null; // 恰一 ident
+        _miItems.push([2, 'referrer-policy(' + _miP + ')']);
+      } else {
+        // unknown：（小写名,形态）二元重键拒；canonical 序列化丢弃。
+        var _miKey = _miName + '|' + (_miIsFn ? 'fn' : 'id');
+        if (_miUnknownSeen[_miKey]) return null;
+        _miUnknownSeen[_miKey] = 1;
+      }
+    }
+    _miItems.sort(function (_miA, _miB) { return _miA[0] - _miB[0]; });
+    var _miOut = '';
+    for (var _miK = 0; _miK < _miItems.length; _miK++) {
+      _miOut += (_miK ? ' ' : '') + _miItems[_miK][1];
+    }
+    return _miOut;
+  }
+  // 带修饰符 @import 提取：返回 [{url, mods}]（mods = canonical 串）。单正则
+  // 一体扫描（引号分支内置修饰符段——原 `_zwStylesheetImports` 引号分支对含
+  // 引号参量形如 integrity("…") 会把修饰符段回溯吞进 URL（%22/%20 编码垃圾
+  // ——specs 版不再拼接 plain 结果）；无修饰符形与原分支同形等价（惰性
+  // `(.*?)` + 空 mods 段 + `\s*\)`）。unquoted/string 载体分支同原形。
+  // URL dedup 同原表口径（同 URL 保首现序；交错源序 FIXME）。
+  function _zwStylesheetImportSpecs(_spCss, _spBase) {
+    var _spOut = [];
+    try {
+      var _spRe = /@import\s+(?:url\(\s*(['"])(.*?)\1((?:\s+[-a-zA-Z][-\w]*(?:\([^()]*(?:\([^()]*\))?[^()]*\))?)*)\s*\)|url\(\s*([^'"\s)]+)\s*\)|"([^"]*)"|'([^']*)')/gi;
+      var _spM;
+      while ((_spM = _spRe.exec(String(_spCss))) != null) {
+        var _spU = (_spM[2] || _spM[4] || _spM[5] || _spM[6] || '').trim();
+        if (!_spU) continue;
+        var _spMods = _spM[3] != null ? _zwStyleImportCanonicalMods(_spM[3]) : '';
+        if (_spMods === null) continue; // 拒收形整条弃（cssRules 0）
+        var _spAbs = _spU;
+        try {
+          _spAbs = new URL(_spU, _spBase).href;
+        } catch (_spUe) {
+          // 刀k308：URL 解析失败不弃条目——cssom-1 @import 规则生命周期不依赖
+          // href 可解析（真浏览器 href 原样保留；runner substitution 残留
+          // `{{hosts[][]}}` 字面形、data: base 相对形等）。条目 url 存原文。
+        }
+        var _spDup = false;
+        for (var _spJ = 0; _spJ < _spOut.length; _spJ++) {
+          if (_spOut[_spJ].url === _spAbs) { _spDup = true; break; }
+        }
+        if (!_spDup) _spOut.push({ url: _spAbs, mods: _spMods });
+      }
+    } catch (_spE) {}
+    return _spOut;
+  }
   // s154（html-semantics M2 切片 154）：跨触发臂的身份时序缺口两件——
   // ①取回印记表（identity 键）：同 (sel,handle) 同解析 URL 只发起一次。触发臂
   //   并发面（先赋 href detached bail → 重查排程，后 append 插入臂直取；href
@@ -7913,26 +8027,51 @@
   // https://html.spec.whatwg.org/multipage/semantics.html#update-a-style-block
   // https://drafts.csswg.org/cssom-1/#cssimportrule
   var _zwStyleImportTexts = {}; // style sel → 落表 import 文本（'' = error 空贡献）
-  var _zwStyleImportUrls = {};  // style sel → 已取回解析 URL 序（CSSOM import rule href 面）
+  var _zwStyleImportSpecsMap = {}; // style sel → 刀k308 提取条目 [{url, mods}]（CSSOM 条目真值源）
   var _zwStyleImportFired = {}; // style sel → 已发起/已排程印记（幂等——media defer 排程即置）
   // part06 `_makeSheetBuild` cssRules 注入口：该 style 的落表文本转 wire（s163
   // `__zw_style_rules_text` 桥——`_makeStyleSheet` 消费形）+ 解析 URL，逐条产出
   // CSSImportRule 子表面数据（cssText 上游 real UA 序列化形——引号 url()）。
-  globalThis._zwStyleImportEntries = function (sel) {
+  // 刀k308：真值源换 specs 表（URL 提取成功即产出——CSSImportRule 存在不依赖
+  // 子表取回完成，cssom-1 @import 规则生命周期语义；此前绑定落表文本非空＝取回
+  // 失败无条目，runner 环境无 /test.css 路由恒失败 → import-parsing 7F）。cssText
+  // 带修饰符形 `@import url("…" cross-origin(…));`（canonical 修饰符串），无修饰
+  // 符形与旧形逐字节恒等（零漂）。取回失败仍空级联文本（styleSheet 子表空——
+  // 级联语义不变）。
+  globalThis._zwStyleImportEntries = function (sel, handle) {
     var _siOut = [];
     try {
       var _siKey = String(sel || '');
-      if (!_zwStyleImportTexts.hasOwnProperty(_siKey)) return _siOut;
+      var _siSpecs = sel ? _zwStyleImportSpecsMap[_siKey] : null;
+      if ((!_siSpecs || !_siSpecs.length) && (sel || handle)) {
+        // 刀k308：读面同步提取兜底——CSSImportRule 存在不等扫描臂时序（真页
+        // testharness test() 同步断言早于静态扫描尾扫，specs 表未落；handle 形
+        // CSS-in-JS 时序 createElement('style')+textContent 不入扫描域）。提取
+        // 纯本地正则（零 fetch），结果回填 specs 表与扫描臂落表同源。
+        var _siRaw = '';
+        try {
+          _siRaw = String(sel
+            ? (__zw_get_text_lw(sel) || '')
+            : ((typeof __zw_get_text_handle === 'function') ? (__zw_get_text_handle(handle) || '') : ''));
+        } catch (_eSiT) {}
+        if (_siRaw !== '') {
+          var _siBase = (typeof globalThis._zwDocBaseURL === 'function')
+            ? globalThis._zwDocBaseURL()
+            : (globalThis.location ? globalThis.location.href : '');
+          _siSpecs = _zwStylesheetImportSpecs(_siRaw, _siBase);
+          if (_siSpecs.length && sel) _zwStyleImportSpecsMap[_siKey] = _siSpecs;
+        }
+      }
+      if (!_siSpecs || !_siSpecs.length) return _siOut;
       var _siText = String(_zwStyleImportTexts[_siKey] || '');
-      if (_siText === '') return _siOut;
-      if (typeof __zw_style_rules_text === 'function') {
+      if (_siText !== '' && typeof __zw_style_rules_text === 'function') {
         try { _siText = String(__zw_style_rules_text(_siText) || ''); } catch (_eSiW) {}
       }
-      var _siUrls = _zwStyleImportUrls[_siKey] || [];
-      for (var _siI = 0; _siI < _siUrls.length; _siI++) {
+      for (var _siI = 0; _siI < _siSpecs.length; _siI++) {
+        var _siE = _siSpecs[_siI];
         _siOut.push({
-          cssText: '@import url("' + _siUrls[_siI] + '");',
-          href: _siUrls[_siI],
+          cssText: '@import url("' + _siE.url + '"' + (_siE.mods ? ' ' + _siE.mods : '') + ');',
+          href: _siE.url,
           text: _siText
         });
       }
@@ -7968,19 +8107,21 @@
       var _svBase = (typeof globalThis._zwDocBaseURL === 'function')
         ? globalThis._zwDocBaseURL()
         : (globalThis.location ? globalThis.location.href : '');
-      var _svUrls = _zwStylesheetImports(_svText, _svBase);
-      if (!_svUrls.length) { _zwStyleImportFired[_svKey] = true; return; }
+      var _svSpecs = _zwStylesheetImportSpecs(_svText, _svBase);
+      if (!_svSpecs.length) { _zwStyleImportFired[_svKey] = true; return; }
       _zwStyleImportFired[_svKey] = true;
+      // 刀k308：specs 提取成功即落表（CSSOM 条目真值源解耦取回——条目存在
+      // 不依赖子表取回完成；取回成败只影响级联落表文本与 styleSheet 子表内容）。
+      _zwStyleImportSpecsMap[_svKey] = _svSpecs;
       var _svGo = function () {
         var _svCollect = [];
-        var _svLeft = _svUrls.length;
+        var _svLeft = _svSpecs.length;
         var _svFailed = false;
         var _svDone = function (_svV) {
           if (_svV !== 'load') _svFailed = true;
           _svLeft -= 1;
           if (_svLeft !== 0) return;
           _zwStyleImportTexts[_svKey] = _svFailed ? '' : _svCollect.join(';\n');
-          if (!_svFailed) _zwStyleImportUrls[_svKey] = _svUrls;
           if (!_svFailed && typeof globalThis._zwSsRecomputeExt === 'function') {
             globalThis._zwSsRecomputeExt();
           }
@@ -7998,8 +8139,8 @@
             } catch (_eSvE) {}
           }
         };
-        for (var _svI = 0; _svI < _svUrls.length; _svI++) {
-          globalThis._zwSsVisitCss(_svUrls[_svI], _svUrls[_svI], 0, _svDone, _svCollect);
+        for (var _svI = 0; _svI < _svSpecs.length; _svI++) {
+          globalThis._zwSsVisitCss(_svSpecs[_svI].url, _svSpecs[_svI].url, 0, _svDone, _svCollect);
         }
       };
       // media 门（s163 link 同款）：非空非 all（ASCII 归一）经宿主 `__zw_match_media`

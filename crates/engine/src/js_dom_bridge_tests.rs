@@ -699,3 +699,7 @@ include!("js_dom_bridge_tests/part240_k306_random_anim_pins.rs");
 // 标准属性展开——dict 标准属性/random 端点注册面常驻钉＋normal 端点零漂对照
 //（面注释见文件头）。
 include!("js_dom_bridge_tests/part241_k307_shim_waapi_dict_pins.rs");
+// 刀308（wptfyi-css，2026-12-06）：url-request-modifiers @import/@font-face
+// CSSOM 通道——specs 词法核提条目＋条目解耦取回＋canonical 序列化＋font-face
+// src getPropertyValue 常驻钉（面注释见文件头）。
+include!("js_dom_bridge_tests/part242_k308_import_mods_pins.rs");

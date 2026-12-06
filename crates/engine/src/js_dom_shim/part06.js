@@ -5274,7 +5274,7 @@
       // https://drafts.csswg.org/cssom-1/#cssimportrule
       if (!external && typeof globalThis._zwStyleImportEntries === 'function') {
         var _siEntries = null;
-        try { _siEntries = globalThis._zwStyleImportEntries(sel); } catch (_eSiR) { _siEntries = null; }
+        try { _siEntries = globalThis._zwStyleImportEntries(sel, handle); } catch (_eSiR) { _siEntries = null; }
         if (_siEntries && _siEntries.length) {
           for (var _siI = _siEntries.length - 1; _siI >= 0; _siI--) {
             var _siE = _siEntries[_siI];
@@ -15210,18 +15210,47 @@
   if (typeof globalThis.CSSFontFaceRule !== 'function') {
     globalThis.CSSFontFaceRule = function CSSFontFaceRule() {};
   }
+  // 刀k308：CSSRule 接口常量全局（cssom-1 §interface-cssrule）——此前 shim
+  // 各规则物化点直写数字 type（4255/4362/5284 等注释引用）、全局常量缺位 →
+  // 语料 `CSSRule.IMPORT_RULE` 引用 ReferenceError（url-request-modifiers-
+  // import-parsing 7 valid 案 cssRules.length 断言后第二断言面全灭；CSSRule
+  // 引用页此前恒 ReferenceError 红，新增全局零回退面）。数字值对齐物化点
+  // 既有注释口径（cssom-1 + css-conditional-5 + css-fonts-4 + css-anchor-1）。
+  // https://drafts.csswg.org/cssom-1/#interface-cssrule
+  if (typeof globalThis.CSSRule !== 'function') {
+    globalThis.CSSRule = function CSSRule() {};
+    globalThis.CSSRule.STYLE_RULE = 1;
+    globalThis.CSSRule.CHARSET_RULE = 2;
+    globalThis.CSSRule.IMPORT_RULE = 3;
+    globalThis.CSSRule.MEDIA_RULE = 4;
+    globalThis.CSSRule.FONT_FACE_RULE = 5;
+    globalThis.CSSRule.PAGE_RULE = 6;
+    globalThis.CSSRule.KEYFRAMES_RULE = 7;
+    globalThis.CSSRule.KEYFRAME_RULE = 8;
+    globalThis.CSSRule.MARGIN_RULE = 9;
+    globalThis.CSSRule.NAMESPACE_RULE = 10;
+    globalThis.CSSRule.COUNTER_STYLE_RULE = 11;
+    globalThis.CSSRule.SUPPORTS_RULE = 12;
+    globalThis.CSSRule.FONT_FEATURE_VALUES_RULE = 14;
+    globalThis.CSSRule.VIEWPORT_RULE = 15;
+    globalThis.CSSRule.CONTAINER_RULE = 16;
+    globalThis.CSSRule.LAYER_STATEMENT_RULE = 17;
+    globalThis.CSSRule.LAYER_BLOCK_RULE = 18;
+    globalThis.CSSRule.PROPERTY_RULE = 19;
+    globalThis.CSSRule.FONT_PALETTE_VALUES_RULE = 20;
+  }
   // CSSFontFaceRule.style descriptor declaration face：静默拒语义（非法 setter
   // 不改 store——页 invalid 断言 getter 仍 ''；'' 赋值清除）。写面 in-memory
   // 不回写宿主（descriptor 块回写污染规则文本——`__zwImport` 同款排除）。
   function _makeFontFaceStyle(cssText) {
-    var store = { weight: '', style: '', stretch: '', featureSettings: '' };
+    var store = { weight: '', style: '', stretch: '', featureSettings: '', src: '' };
     // FONT-2 刀（kc5r107）：wire cssText canonical 描述符回填——CSSFontFaceRule
     // .style 读回门（random-in-descriptors fontWeight "300"/fontStretch "30%"
     // ＋sibling-function-descriptors fontWeight/fontFeatureSettings `"vert" 2`；
     // 此前 store 全空＝getter 恒空串）。值形由 host wire 合成 canonical
     //（serialize 侧 weight u16/style/stretch %/features `"tag" v`），原文保形
     // 直排回填。
-    var fill = [['font-weight', 'weight'], ['font-style', 'style'], ['font-stretch', 'stretch'], ['font-feature-settings', 'featureSettings']];
+    var fill = [['font-weight', 'weight'], ['font-style', 'style'], ['font-stretch', 'stretch'], ['font-feature-settings', 'featureSettings'], ['src', 'src']];
     if (cssText) {
       for (var fi = 0; fi < fill.length; fi++) {
         var fm2 = new RegExp('(?:^|[;{\\s])' + fill[fi][0] + '\\s*:\\s*([^;}]+)').exec(cssText);
@@ -15229,7 +15258,7 @@
       }
     }
     var face = {};
-    var defs = [['weight', 'fontWeight'], ['style', 'fontStyle'], ['stretch', 'fontStretch'], ['featureSettings', 'fontFeatureSettings']];
+    var defs = [['weight', 'fontWeight'], ['style', 'fontStyle'], ['stretch', 'fontStretch'], ['featureSettings', 'fontFeatureSettings'], ['src', 'src']];
     for (var i = 0; i < defs.length; i++) {
       (function (key, prop) {
         Object.defineProperty(face, prop, {
@@ -15245,6 +15274,19 @@
         });
       })(defs[i][0], defs[i][1]);
     }
+    // 刀k308（css-fonts-4 §descdef-font-face-src CSSOM 读面）：getPropertyValue
+    // 描述符查询——url-request-modifiers 页断言 `rule.style.getPropertyValue
+    // ("src")` 空/非空（valid 形 wire 发射 `src: url("…");` 回填非空；invalid
+    // 形 decl 弃行 → wire 无 src → 空串）。未知描述符 ''。
+    face.getPropertyValue = function (prop) {
+      var p = String(prop == null ? '' : prop).trim().toLowerCase();
+      if (p === 'src') return store.src;
+      if (p === 'font-weight') return store.weight;
+      if (p === 'font-style') return store.style;
+      if (p === 'font-stretch') return store.stretch;
+      if (p === 'font-feature-settings') return store.featureSettings;
+      return '';
+    };
     return face;
   }
   // @font-face 规则物化（wire cssText 由 css_wire 合成 canonical——family/src）。

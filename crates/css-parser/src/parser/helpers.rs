@@ -1036,9 +1036,44 @@ fn split_top_level(input: &str, delimiter: char) -> Option<Vec<&str>> {
     Some(parts)
 }
 
+/// 引号 url 载荷的请求修饰符尾剥除（刀k308，css-values-5 §request-url-modifiers
+/// @font-face src 通道）：`"…" <modifiers>` → `"…"`。tokenizer 对引号载体产
+/// `UrlWithModifiers`、decl 值以 canonical 串化保形——`parse_css_url_payload`
+/// 只认纯载荷，提取侧剥修饰符段再取载荷。文法核在 tokenizer/值层单源（重键/
+/// 参量违例形词法层已拒，到不了 decl 值）；unknown 修饰符 serialize 语义透明
+///（canonical 串已丢弃——不拒源项）。纯载荷（无引号或闭引号后无尾段）原样
+/// 返回；转义引号（`\"`）不误断。
+fn strip_url_request_modifiers_tail(inner: &str) -> &str {
+    let s = inner.trim();
+    let Some(first) = s.chars().next() else {
+        return s;
+    };
+    if first != '"' && first != '\'' {
+        return s;
+    }
+    let b = s.as_bytes();
+    let mut i = 1usize;
+    while i < b.len() {
+        if b[i] == b'\\' {
+            i += 2;
+            continue;
+        }
+        if b[i] == first as u8 {
+            if s[i + 1..].trim().is_empty() {
+                return s;
+            }
+            return &s[..=i];
+        }
+        i += 1;
+    }
+    s
+}
+
 /// 从 `src` 描述符值中提取所有 `url(...)` 内的 URL（按出现顺序，去引号）。
 ///
-/// 支持 `url("X.woff")`、`url(X.woff)`、`url('X.woff')`，忽略 `format(...)` 等其他部分。
+/// 支持 `url("X.woff")`、`url(X.woff)`、`url('X.woff')`，忽略 `format(...)` 等
+/// 其他部分；引号载荷带请求修饰符段形（`url("X.ttf" cross-origin(anonymous))`）
+/// 剥修饰符尾后照常提取（刀k308）。
 pub(super) fn extract_urls_from_src(src: &str) -> Vec<String> {
     let mut urls = Vec::new();
     for source in split_top_level_src_items(src) {
@@ -1049,7 +1084,7 @@ pub(super) fn extract_urls_from_src(src: &str) -> Vec<String> {
         let Some(close) = find_matching_paren(source, 3) else {
             continue;
         };
-        let inner = source[4..close].trim();
+        let inner = strip_url_request_modifiers_tail(source[4..close].trim());
         let tail = source[close + 1..].trim();
         if !src_url_tail_is_valid(tail) {
             continue;
