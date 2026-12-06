@@ -1909,6 +1909,18 @@ impl super::Painter {
         abs_y: f32,
         style: &ComputedStyle,
     ) {
+        // css-filters-2 #BackdropFilterProperty：filtered backdrop 与元素内容同入
+        // 该元素的 group 渲染，元素 opacity 后乘——opacity:0 时输出全不可见。
+        // FilterPrimitive 是区域级操作、无 alpha 权重通道，opacity 衰减链
+        // （apply_opacity_to_new_primitives）不覆盖 filter 图元——先于发射跳过，
+        // 否则 opacity:0 元素仍以全 alpha 渲染 invert 输出（backdrop-filter-
+        // basic-opacity 案像素账：品红/黑 100×100 区域 2.08% 全页差实证）。
+        // 0<op<1 的输出 alpha 加权须 FilterPrimitive 全语义扩展（输出乘 opacity），
+        // FIXME 挂账；现状 (0,1) 维持全 alpha 不回退（backdrop-root-opacity 案
+        // 主死因为 backdrop-root 隔离，非本通道）。
+        if style.opacity <= 0.0 {
+            return;
+        }
         // R2306：backdrop-filter 多函数列表（同 filter）。空 Vec = none。
         let filters: Vec<_> = style
             .backdrop_filter
