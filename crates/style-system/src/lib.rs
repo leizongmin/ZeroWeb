@@ -4188,8 +4188,21 @@ impl StyleSystem {
                 // R4449：级联同时产出各属性胜者 CascadeOrder 旁表——供 compute 延迟臂做
                 // logical/physical 别名消解（键名经 resolve_var/expand_pending_shorthands 变换
                 // 后保持稳定，旁表按键名对齐）。
-                let (cascaded, cascade_orders, custom_revert_fallbacks, kw_subst_decls) =
-                    cascade::cascade_with_orders(declarations, quirks_mode == QuirksMode::Quirks);
+                let (
+                    cascaded,
+                    cascade_orders,
+                    custom_revert_fallbacks,
+                    kw_subst_decls,
+                    ua_fallback_segment,
+                    revert_won_original_orders,
+                ) = cascade::cascade_with_orders(declarations, quirks_mode == QuirksMode::Quirks);
+                // k319：UA 段旁表 owned 化（借声明原文 → String；仅 author revert 胜者页
+                // 付费，Outcome 进组合缓存后命中页零重复）。
+                let ua_fallback_segment = ua_fallback_segment.map(|seg| {
+                    seg.into_iter()
+                        .map(|(k, v, o)| (k.to_string(), v.to_string(), o))
+                        .collect::<Vec<_>>()
+                });
                 // 刀 I important-tier（css-cascade-4 §importance）：胜者 order 带
                 // `!important` 的属性集——动画声明排序低于 important 声明，
                 // `AnimationClock::apply_to_computed_style` 施值门数据源。
@@ -4207,6 +4220,8 @@ impl StyleSystem {
                     custom_revert_fallbacks,
                     kw_subst_decls,
                     important_won_props: std::sync::Arc::new(important_won_props),
+                    ua_fallback_segment,
+                    revert_won_original_orders,
                 });
                 // attr 活跃元素：替换后值逐元素异（键=声明文本），不入共享缓存防毒化。
                 // k131 Face C：shadow @function 页同门（键无声明定义树——见上方
@@ -5825,6 +5840,10 @@ impl StyleSystem {
             prefers_dark,
             self.document_color_scheme_dark,
             sibling,
+            // k319：author revert 胜者的 UA 段回退旁表（None 页零成本）。
+            outcome.ua_fallback_segment.as_deref(),
+            // k319：revert 截止胜者旁表——消解面槽位级撤除豁免判定数据源。
+            &outcome.revert_won_original_orders,
         );
         // g21：random % 叶 fixed-echo 保留形挂表（compute 期承载；非继承，
         // 每元素独立——gCS 序列化直读，见 4.7 步）。
@@ -8368,6 +8387,18 @@ struct CascadeOutcome {
     /// 的属性名集（升序——HashMap 迭代序不定，排序保 PartialEq 确定性）。
     /// 纯函数于 `orders` 派生一次，组合缓存共享，元素侧 `Arc` 克隆零拷贝。
     important_won_props: std::sync::Arc<Vec<String>>,
+    /// k319（R5993）：author origin 裸 `revert` 胜者的 UA 段回退旁表
+    /// （css-cascade-4 #default——回退到 UA origin 重新级联取值）。None = 页面
+    /// 无 author revert 胜者（零成本门）；Some = UA 段全量声明（键名＋值文本＋
+    /// order），inheritance 消费臂按元素最终 writing-mode 映射物理槽过滤。
+    /// UA 段纯函数派生，组合缓存共享安全（与 `orders` 同据）。
+    ua_fallback_segment: Option<Vec<(String, String, CascadeOrder)>>,
+    /// k319（R5993）：revert 截止胜者旁表——键＝胜者经普通 `revert` 截止产生的
+    /// 属性，值＝触发 revert 的 author 声明 order（css-cascade-4 #default 槽位级
+    /// 语义：author 槽位胜者若为 revert，该槽位整个 author origin 重级联）。
+    /// inheritance 消解面据此豁免同槽物理 author 声明的竞争淘汰，UA 截止产物落槽。
+    /// 纯函数派生（仅 revert 页非空），组合缓存共享安全（与 `orders` 同据）。
+    revert_won_original_orders: HashMap<String, CascadeOrder>,
 }
 
 /// s220：自定义属性 gather 组合缓存容量上界（FIFO 逐出）。

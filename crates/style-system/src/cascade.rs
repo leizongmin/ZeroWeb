@@ -483,6 +483,12 @@ pub fn cascade_with_orders<'a>(
     HashMap<String, CascadeOrder>,
     HashMap<String, CustomKwFallback>,
     HashMap<String, Vec<KwSubstDecl>>,
+    // k319：UA 段回退旁表（键名/值文本借声明 'a 原文，order 克隆）——owned 化由
+    // 调用方（lib.rs CascadeOutcome 构造）在 author revert 胜者存在时执行。
+    Option<Vec<(&'a str, &'a str, CascadeOrder)>>,
+    // k319：revert 截止胜者旁表（键＝revert 截止产生的属性，值＝触发 revert 的
+    // author 声明 order）——消解面槽位级撤除豁免判定数据源。
+    HashMap<String, CascadeOrder>,
 ) {
     cascade_impl(declarations, quirks)
 }
@@ -500,11 +506,25 @@ fn cascade_impl<'a>(
     HashMap<String, CascadeOrder>,
     HashMap<String, CustomKwFallback>,
     HashMap<String, Vec<KwSubstDecl>>,
+    Option<Vec<(&'a str, &'a str, CascadeOrder)>>,
+    HashMap<String, CascadeOrder>,
 ) {
     // k159：revert-* 产物回退目标旁表（--* 多声明组预置两轴次优，消费臂
     // 不读表零误伤——见 compute_custom_kw_fallbacks）。须在 declarations 被
     // 分组 move 前调用。
     let custom_revert_fallbacks = compute_custom_kw_fallbacks(&declarations);
+    // k319（R5993）：UA 段声明借收集（分组 move 前取 refs，零分配）——author origin
+    // 裸 `revert` 胜者的来源回退旁表原料。css-cascade-4 #default：author revert 回退
+    // 到 user origin（无 user sheet）→ UA origin **重新级联**取值；槽位归属依赖元素
+    // 最终 writing-mode（UA h1 `margin-block-start` 与 author 物理 `margin-top: revert`
+    // 同槽），cascade 面无 wm 不可判——旁表携带 UA 段全量声明（键名+值文本+order），
+    // 由 inheritance 消费臂按最终 wm 逐条映射物理槽过滤。仅 author revert 胜者页构建
+    //（尾段判定），其余页 None 零成本。
+    let ua_segment_refs: Vec<(&'a str, &'a str, CascadeOrder)> = declarations
+        .iter()
+        .filter(|d| d.order.origin == Origin::UserAgent)
+        .map(|d| (d.property, d.value, d.order.clone()))
+        .collect();
     // R3771/R3773：`-webkit-line-clamp` 适用性门控（css-overflow-3：仅 display:-webkit-box
     // / -webkit-inline-box **且 -webkit-box-orient:vertical** 上下文生效——webkit-002：缺
     // orient 声明按默认 horizontal → clamp 不适用（ref 为不 clamp 全 5 行）；webkit-015：
@@ -748,6 +768,11 @@ fn cascade_impl<'a>(
 
     let mut result = HashMap::new();
     let mut winner_orders: HashMap<String, CascadeOrder> = HashMap::new();
+    // k319（R5993）：revert 截止胜者旁表——键＝胜者经普通 `revert` 截止产生的属性，
+    // 值＝**触发 revert 的 author 声明 order**（非截止产物 UA order）。inheritance
+    // 消解面据此判定同槽物理 author 声明是否已被槽位级 origin 撤除（css-cascade-4
+    // #default：author 槽位胜者若为 revert，该槽位整个 author origin 重级联）。
+    let mut revert_won_original_orders: HashMap<String, CascadeOrder> = HashMap::new();
     // k270：var() 替换产物 revert 族级联重解释旁表（css-variables-1 §3
     // substitute-a-var＋css-cascade-4/5/7 revert 族）——胜者值含 var() 的属性
     // 记录其全部声明（值＋order），compute 站替换产物为关键字时按消费声明位置
@@ -839,6 +864,9 @@ fn cascade_impl<'a>(
         // （继承属性→父值、非继承属性→初始值，同既有 resolve_keyword Revert 臂）。
         // revert-val-001：author `display:revert` 应回退到 UA div display:block。
         let mut revert_cutoff: Option<Origin> = None;
+        // k319：触发 revert 截止的声明 order——胜者产生时记入 revert_won 旁表（值
+        // 用触发声明 order 而非截止产物 order，槽位级竞争比较需 author 段原始位次）。
+        let mut revert_cutoff_decl_order: Option<CascadeOrder> = None;
         for d in &sorted {
             let valid = is_css_wide_keyword(d.value)
                 || (!is_invalid_negative_length(property, d.value)
@@ -856,6 +884,7 @@ fn cascade_impl<'a>(
             }
             if revert_layer_active && is_revert_value(d.value) {
                 revert_cutoff = Some(d.order.origin);
+                revert_cutoff_decl_order = Some(d.order.clone());
                 continue;
             }
             if let Some(origin) = &revert_cutoff {
@@ -896,6 +925,22 @@ fn cascade_impl<'a>(
             // https://drafts.csswg.org/css-cascade-5/#revert-layer
             let retained_keyword = winner.is_none() && is_css_wide_keyword(w.value);
             if !retained_keyword || !crate::inheritance::is_logical_property_name(property) {
+                // k319（R5993）：revert-won 键入旁表，两形——截止产物胜者（revert
+                // 截止后取到更低 origin 声明，值已非 "revert" 文本）与保留裸 `revert`
+                // 关键字形（无更低 origin 候选，交 inheritance 回退）。记录值＝触发
+                // revert 的声明 order（author 段原始位次，槽位级竞争比较用）。
+                // revert-layer 域（R5991/k317）不入表：层回退语义不撤 author origin。
+                // https://drafts.csswg.org/css-cascade-4/#default
+                let revert_won = (winner.is_some() && revert_cutoff_decl_order.is_some())
+                    || (winner.is_none() && w.value.trim() == "revert");
+                if revert_won {
+                    let trigger_order = if winner.is_some() {
+                        revert_cutoff_decl_order.clone().expect("checked above")
+                    } else {
+                        w.order.clone()
+                    };
+                    revert_won_original_orders.insert(property.to_string(), trigger_order);
+                }
                 result.insert(property.to_string(), w.value.to_string());
                 winner_orders.insert(property.to_string(), w.order.clone());
                 record_kw_subst_decls(&mut kw_subst_decls, revert_layer_active, property, &decls, w.value);
@@ -989,7 +1034,25 @@ fn cascade_impl<'a>(
         }
     }
 
-    (result, winner_orders, custom_revert_fallbacks, kw_subst_decls)
+    // k319（R5993）：UA 段回退旁表构建——存在 author origin 裸 `revert` 胜者时把 UA
+    // 段 owned 化（String 克隆仅 revert 页付费，且级联缓存命中页零重复）。胜者 origin
+    // 判定防 UA/user sheet 自身 revert 误触发（UA revert 无更下层来源，维持 unset
+    // 简化语义）；值精确匹配 `revert` 与 resolve_keyword 关键字判定恒等（上游已
+    // 规范化小写）。
+    // https://drafts.csswg.org/css-cascade-4/#default
+    let has_author_revert_winner = result
+        .iter()
+        .any(|(k, v)| v.trim() == "revert" && winner_orders.get(k).is_some_and(|o| o.origin == Origin::Author));
+    let ua_fallback_segment = has_author_revert_winner.then_some(ua_segment_refs);
+
+    (
+        result,
+        winner_orders,
+        custom_revert_fallbacks,
+        kw_subst_decls,
+        ua_fallback_segment,
+        revert_won_original_orders,
+    )
 }
 
 /// KC-5-B：contain-intrinsic-size 简写值 → 双轴（css-sizing-4 §8 轴文法：
@@ -1495,7 +1558,7 @@ fn decl_value_has_random_word(value: &str) -> bool {
 /// 是否为 CSS-wide 关键字（合法，但非 apply 直接解析，由 inheritance/compute 处理）。
 /// k272：`revert-rule` 入列（css-cascade-5 §7.3.6 cascade-dependent keyword，
 /// 全属性合法）——级联合法门放行后由 4.53 站按规则粒度截止重选消费。
-fn is_css_wide_keyword(value: &str) -> bool {
+pub(crate) fn is_css_wide_keyword(value: &str) -> bool {
     let v = value.trim();
     v.eq_ignore_ascii_case("inherit")
         || v.eq_ignore_ascii_case("initial")
@@ -3553,7 +3616,7 @@ mod tests {
                 order: a1.clone(),
             },
         ];
-        let (result, _orders, _fallbacks, table) = cascade_with_orders(decls, false);
+        let (result, _orders, _fallbacks, table, _ua, _rwo) = cascade_with_orders(decls, false);
         assert_eq!(
             result.get("display").map(String::as_str),
             Some("var(--unknown, revert)")
@@ -3573,7 +3636,7 @@ mod tests {
                 order: a1,
             },
         ];
-        let (_r2, _o2, _f2, table2) = cascade_with_orders(decls2, false);
+        let (_r2, _o2, _f2, table2, _ua2, _rwo2) = cascade_with_orders(decls2, false);
         assert!(table2.get("display").is_none(), "字面 revert 胜者不入旁表");
         let _ = a0;
     }
@@ -3633,7 +3696,7 @@ mod tests {
                 order: a1.clone(),
             },
         ];
-        let (_r, _o, _f, table) = cascade_with_orders(decls, false);
+        let (_r, _o, _f, table, _ua, _rwo) = cascade_with_orders(decls, false);
         assert!(table.get("color").is_some(), "if() 胜者应登记旁表");
         // ② 胜者含 attr() → 登记。
         let decls2 = vec![
@@ -3653,7 +3716,7 @@ mod tests {
                 order: a1,
             },
         ];
-        let (_r2, _o2, _f2, table2) = cascade_with_orders(decls2, false);
+        let (_r2, _o2, _f2, table2, _ua2, _rwo2) = cascade_with_orders(decls2, false);
         assert!(table2.get("color").is_some(), "attr() 胜者应登记旁表");
     }
 

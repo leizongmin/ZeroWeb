@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use zero_css_parser::values::{ColorValue, FontWeightValue, LengthValue};
 use zero_dom::QuirksMode;
 
-use crate::cascade::CascadeOrder;
+use crate::cascade::{CascadeOrder, is_css_wide_keyword};
 use crate::computed::INITIAL_ROOT_LINE_HEIGHT_PX;
 use crate::property::apply_advanced::logical_alias_physical_slot;
 use crate::property::types::LineHeightValue;
@@ -65,6 +65,8 @@ pub fn compute_inherited_style(
         false,
         false,
         None,
+        None,
+        &HashMap::new(),
     )
 }
 
@@ -75,6 +77,7 @@ pub fn compute_inherited_style(
 /// `document_scheme_dark` 为文档级 meta color-scheme 扫描结果（根元素自身
 /// color-scheme 为 normal 时的 used-scheme fallback——css-color-adjust-1 §used
 /// color scheme：根的 parent scheme = 文档 scheme；非根路径不受影响，继承父链）。
+#[allow(clippy::too_many_arguments)]
 pub fn compute_inherited_style_with_quirks(
     parent_style: Option<&ComputedStyle>,
     cascaded: &HashMap<String, String>,
@@ -85,6 +88,18 @@ pub fn compute_inherited_style_with_quirks(
     // CSS Values 5 §tree-counting：源元素 `(兄弟序, 兄弟总数)`（1 基），
     // sibling-index()/sibling-count() 树求值随真实 apply 注入（None fail-closed）。
     sibling: Option<(u64, u64)>,
+    // k319（R5993）：author origin 裸 `revert` 胜者的 UA 段回退旁表
+    //（css-cascade-4 #default：author revert 回退到 UA origin 重新级联取值；
+    // None = 无 author revert 胜者页，零成本门）。条目 = UA 段声明
+    //（键名＋值文本＋order），Revert 消费臂按元素最终 writing-mode 映射
+    // 物理槽过滤（UA h1 `margin-block-start` ↔ author 物理 `margin-top` 同槽）。
+    ua_fallback_segment: Option<&[(String, String, CascadeOrder)]>,
+    // k319（R5993）：revert 截止胜者旁表——键＝胜者经普通 `revert` 截止产生的
+    // 属性，值＝触发 revert 的 author 声明 order。槽位竞争豁免判定数据源：
+    // author 槽位胜者若为 revert（触发声明 order 高于同槽物理 author 声明），
+    // 该槽位整个 author origin 撤除重级联（css-cascade-4 #default）——物理
+    // author 声明不再淘汰逻辑键的 UA 截止产物。
+    revert_won_original_orders: &HashMap<String, CascadeOrder>,
 ) -> ComputedStyle {
     let mut style = ComputedStyle::default();
 
@@ -378,7 +393,25 @@ pub fn compute_inherited_style_with_quirks(
             }
             // 非逻辑属性的关键字臂维持即时应用（语义收拢到
             // [`apply_keyword_resolution`]，与延迟消解臂共用同一实现）。
-            other => apply_keyword_resolution(&mut style, property, other, parent_style),
+            // k319（R5993）：物理键裸 `revert` 且 UA 回退段在场时同样延迟——回退
+            // 候选的槽位映射依赖元素最终 writing-mode（主循环期 wm 可能未定态，
+            // R4448 同论证），即时落槽会随胜者 map 迭代序翻面。
+            other => {
+                if matches!(other, KeywordResolution::Revert) && ua_fallback_segment.is_some() {
+                    deferred_logical.push((property, other));
+                    continue;
+                }
+                apply_keyword_resolution(
+                    &mut style,
+                    property,
+                    other,
+                    parent_style,
+                    ua_fallback_segment,
+                    quirks_mode,
+                    prefers_dark,
+                    sibling,
+                );
+            }
         }
     }
 
@@ -435,9 +468,25 @@ pub fn compute_inherited_style_with_quirks(
             && let Some(logical_order) = cascade_orders.get(property)
             && phys_order > logical_order
         {
-            continue;
+            // k319（R5993）：槽位级 revert 撤除豁免——逻辑键胜者经普通 `revert`
+            // 截止产生（R5189 slow path 截止产物，UA 值）且触发 revert 的 author
+            // 声明 order 高于同槽物理 author 胜者时，author origin 的槽位竞争
+            // 已由 revert 胜出（css-cascade-4 #default 槽位级语义：撤整个 author
+            // origin 重级联）——物理 author 声明不再淘汰逻辑键，UA 截止产物落槽
+            // （revert-val-005 logical：margin:0px＋margin-block-start:revert →
+            // margin-top 21.44px 而非 0px）。
+            // https://drafts.csswg.org/css-cascade-4/#default
+            let slot_revert_won = revert_won_original_orders
+                .get(property)
+                .is_some_and(|revert_order| revert_order > phys_order);
+            if !slot_revert_won {
+                continue;
+            }
         }
-        // sizing 族把胜出值直落物理槽（该轴唯一生效字段；side 族仍按逻辑名走 apply 臂）。
+        // sizing 族把胜出值直落物理槽（该轴唯一生效字段）；side 族 Concrete 值仍按
+        // 逻辑名走 apply 臂（apply_logical_margin wm 映射）；k319（R5993）：side 族
+        // **关键字臂**落物理槽——apply_initial_value/inherit_property 无逻辑名臂，
+        // 逻辑名直落为 no-op（margin-inline-start: unset 槽位残留前值）。
         let apply_name: &str = match physical_slot.as_deref() {
             Some(slot)
                 if matches!(
@@ -452,6 +501,10 @@ pub fn compute_inherited_style_with_quirks(
             {
                 slot
             }
+            // k319：side 族关键字（非 Concrete）落物理槽——关键字语义（initial/
+            // inherit/unset 及 k319 revert 回退值）以物理槽名应用，与 Concrete 臂的
+            // 逻辑名通道互不影响。
+            Some(slot) if !matches!(resolution, KeywordResolution::Concrete(_)) => slot,
             _ => property,
         };
         match resolution {
@@ -467,7 +520,18 @@ pub fn compute_inherited_style_with_quirks(
             }
             // 关键字形胜出：按关键字语义落槽（inherit/initial/unset/revert/revert-layer
             // 同一套判定，见 [`apply_keyword_resolution`]）。
-            other => apply_keyword_resolution(&mut style, apply_name, other, parent_style),
+            other => {
+                apply_keyword_resolution(
+                    &mut style,
+                    apply_name,
+                    other,
+                    parent_style,
+                    ua_fallback_segment,
+                    quirks_mode,
+                    prefers_dark,
+                    sibling,
+                );
+            }
         }
     }
 
@@ -731,13 +795,19 @@ fn resolve_keyword<'a>(value: &'a str, _property: &str, _parent: Option<&Compute
 ///
 /// 两处语义必须恒等——延迟路径只改变应用时机（主循环后、writing-mode 已定态）
 /// 与是否参与 CascadeOrder 别名竞争，不改变关键字语义本身。`apply_name` 为逻辑
-/// 别名消解后的落槽名（sizing 族＝帧向修正后的物理槽位、side 族＝逻辑名，与
-/// Concrete 臂 `apply_property_value_with_quirks` 的落槽约定同构）。
+/// 别名消解后的落槽名（k319 起恒为物理槽位名：sizing/side 族＝帧向修正后的物理
+/// 槽、其余＝原名，与 Concrete 臂 `apply_property_value_with_quirks` 的落槽约定
+/// 同构）。
+#[allow(clippy::too_many_arguments)]
 fn apply_keyword_resolution(
     style: &mut ComputedStyle,
     apply_name: &str,
     resolution: KeywordResolution,
     parent_style: Option<&ComputedStyle>,
+    ua_fallback_segment: Option<&[(String, String, CascadeOrder)]>,
+    quirks_mode: QuirksMode,
+    prefers_dark: bool,
+    sibling: Option<(u64, u64)>,
 ) {
     match resolution {
         KeywordResolution::Inherit => {
@@ -751,21 +821,72 @@ fn apply_keyword_resolution(
         KeywordResolution::Initial => {
             apply_initial_value(style, apply_name);
         }
-        // unset/revert/revert-layer 同构：继承属性回父值（无父落 initial），
-        // 非继承属性落 initial（revert/revert-layer 的来源回退为既有简化实现）。
-        KeywordResolution::Unset | KeywordResolution::Revert | KeywordResolution::RevertLayer => {
-            if PropertyRegistry::is_inherited(apply_name) {
-                if let Some(parent) = parent_style {
-                    inherit_property(parent, style, apply_name);
-                } else {
-                    apply_initial_value(style, apply_name);
-                }
-            } else {
-                apply_initial_value(style, apply_name);
+        // k319（R5993）：裸 `revert` 的来源回退（css-cascade-4 #default）——UA 回退段
+        // 在场时按元素最终 writing-mode 在 UA 段重级联取该槽位的胜者值（author revert
+        // → user → UA；h1 `margin-top: revert` 回 UA `margin-block-start: 0.67em` 同槽
+        // 映射实证 revert-val-005）。UA 值为 css-wide 关键字的候选剔除（UA 段现无此
+        // 形，防御递归）。无候选回落下方 unset 既有简化语义（含 revert-layer 简化注
+        // ——revert-layer 层回退语义另账，本臂只服务 Revert）。
+        KeywordResolution::Revert if ua_fallback_segment.is_some() => {
+            let segment = ua_fallback_segment.expect("checked above");
+            let frame_vertical = parent_style.is_some_and(|p| p.writing_mode.is_vertical_block_flow());
+            if let Some(ua_value) = find_revert_fallback(apply_name, segment, style, frame_vertical) {
+                apply_property_value_with_quirks(
+                    style,
+                    apply_name,
+                    ua_value,
+                    quirks_mode == QuirksMode::Quirks,
+                    prefers_dark,
+                    sibling,
+                );
+                return;
             }
+            apply_unset_semantics(style, apply_name, parent_style);
+        }
+        // unset/revert/revert-layer 同构：继承属性回父值（无父落 initial），
+        // 非继承属性落 initial（revert 的来源回退在上方 UA 段臂；revert-layer 的
+        // 层回退为既有简化实现）。
+        KeywordResolution::Unset | KeywordResolution::Revert | KeywordResolution::RevertLayer => {
+            apply_unset_semantics(style, apply_name, parent_style);
         }
         KeywordResolution::Concrete(_) => {}
     }
+}
+
+/// unset 族既有简化语义（继承属性回父值、非继承落 initial）——k319 revert 无 UA
+/// 回退候选时的回落路径，与 RevertLayer 简化实现共用。
+fn apply_unset_semantics(style: &mut ComputedStyle, apply_name: &str, parent_style: Option<&ComputedStyle>) {
+    if PropertyRegistry::is_inherited(apply_name) {
+        if let Some(parent) = parent_style {
+            inherit_property(parent, style, apply_name);
+        } else {
+            apply_initial_value(style, apply_name);
+        }
+    } else {
+        apply_initial_value(style, apply_name);
+    }
+}
+
+/// k319（R5993）：UA 段中映射到 `target_slot`（物理槽名）的胜者值——逐条声明经
+/// `logical_alias_physical_slot` 按元素最终 writing-mode 映射物理槽后取 order 最大
+/// 者（UA origin 内部级联胜者语义）。
+fn find_revert_fallback<'a>(
+    target_slot: &str,
+    ua_segment: &'a [(String, String, CascadeOrder)],
+    style: &ComputedStyle,
+    frame_vertical: bool,
+) -> Option<&'a str> {
+    ua_segment
+        .iter()
+        .filter(|(key, value, _)| {
+            !is_css_wide_keyword(value)
+                && logical_alias_physical_slot(key, style, frame_vertical)
+                    .as_deref()
+                    .unwrap_or(key)
+                    == target_slot
+        })
+        .max_by(|a, b| a.2.cmp(&b.2))
+        .map(|(_, value, _)| value.as_str())
 }
 
 #[cfg(test)]
@@ -1833,8 +1954,17 @@ mod tests {
             "inline-size".to_string(),
             CascadeOrder::new(Origin::Author, None, (0, 0, 0), 1, false),
         );
-        let style =
-            compute_inherited_style_with_quirks(None, &cascaded, &orders, QuirksMode::NoQuirks, false, false, None);
+        let style = compute_inherited_style_with_quirks(
+            None,
+            &cascaded,
+            &orders,
+            QuirksMode::NoQuirks,
+            false,
+            false,
+            None,
+            None,
+            &HashMap::new(),
+        );
         assert_eq!(style.width, LengthValue::Px(100.0), "物理胜者存活，逻辑关键字淘汰");
     }
 
@@ -1855,8 +1985,17 @@ mod tests {
             "inline-size".to_string(),
             CascadeOrder::new(Origin::Author, None, (0, 0, 0), 2, false),
         );
-        let style =
-            compute_inherited_style_with_quirks(None, &cascaded, &orders, QuirksMode::NoQuirks, false, false, None);
+        let style = compute_inherited_style_with_quirks(
+            None,
+            &cascaded,
+            &orders,
+            QuirksMode::NoQuirks,
+            false,
+            false,
+            None,
+            None,
+            &HashMap::new(),
+        );
         assert_eq!(style.width, LengthValue::Auto, "后声明逻辑关键字胜＝规范");
     }
 
@@ -1898,7 +2037,221 @@ mod tests {
             false,
             false,
             None,
+            None,
+            &HashMap::new(),
         );
         assert_eq!(style.width, LengthValue::Px(200.0), "后声明 inherit 胜＝规范");
+    }
+
+    /// k319（R5993）钉 1：物理键裸 `revert` 的 UA 段回退——author `margin-top: revert`
+    /// 胜者回退到 UA origin 段的 `margin-block-start: 0.67em`（htb 默认 wm 同槽映射
+    /// margin-top），css-cascade-4 #default（revert-val-005 physical 子测试形）。
+    #[test]
+    fn test_k319_physical_revert_falls_back_to_ua_slot_mapped_value() {
+        use crate::cascade::Origin;
+        let mut cascaded = HashMap::new();
+        cascaded.insert("margin-top".to_string(), "revert".to_string());
+        let mut orders = HashMap::new();
+        orders.insert(
+            "margin-top".to_string(),
+            CascadeOrder::new(Origin::Author, None, (0, 0, 0), 1, false),
+        );
+        let ua_segment = vec![(
+            "margin-block-start".to_string(),
+            "0.67em".to_string(),
+            CascadeOrder::new(Origin::UserAgent, None, (0, 0, 0), 0, false),
+        )];
+        let style = compute_inherited_style_with_quirks(
+            None,
+            &cascaded,
+            &orders,
+            QuirksMode::NoQuirks,
+            false,
+            false,
+            None,
+            Some(&ua_segment),
+            &HashMap::new(),
+        );
+        // margin apply 臂保留 em 原形（layout 期按最终 font-size 解析＝引擎合同；
+        // 真页 h1 2em=32px 基准 gCS 面 21.44px）。槽位字段被 fallback 写入（默认
+        // Px(0) → Em(0.67)）即证 UA 回退值落物理槽。
+        assert_eq!(
+            style.margin_top,
+            LengthValue::Em(0.67),
+            "author revert 回退 UA 槽位值 0.67em（em 惰性解析原形）"
+        );
+    }
+
+    /// k319（R5993）钉 2：逻辑键裸 `revert` 的 UA 段回退＋side 族关键字落物理槽
+    /// ——`margin-block-start: revert` 胜者经逻辑→物理槽映射取 UA 同槽值并落
+    /// margin-top（revert-val-005 logical 子测试形）。
+    #[test]
+    fn test_k319_logical_revert_fallback_lands_in_physical_slot() {
+        use crate::cascade::Origin;
+        let mut cascaded = HashMap::new();
+        cascaded.insert("margin-block-start".to_string(), "revert".to_string());
+        let mut orders = HashMap::new();
+        orders.insert(
+            "margin-block-start".to_string(),
+            CascadeOrder::new(Origin::Author, None, (0, 0, 0), 1, false),
+        );
+        let ua_segment = vec![(
+            "margin-block-start".to_string(),
+            "0.67em".to_string(),
+            CascadeOrder::new(Origin::UserAgent, None, (0, 0, 0), 0, false),
+        )];
+        let style = compute_inherited_style_with_quirks(
+            None,
+            &cascaded,
+            &orders,
+            QuirksMode::NoQuirks,
+            false,
+            false,
+            None,
+            Some(&ua_segment),
+            &HashMap::new(),
+        );
+        assert_eq!(
+            style.margin_top,
+            LengthValue::Em(0.67),
+            "逻辑 revert 落物理槽 margin-top"
+        );
+    }
+
+    /// k319（R5993）钉 3：side 族关键字落槽修复——`margin-inline-start: unset`
+    /// 胜者（order 高于物理前值）落物理槽 initial（0px），修复前逻辑名直落
+    /// apply_initial_value no-op＝槽位残留 7px。
+    #[test]
+    fn test_k319_side_family_keyword_keyword_lands_in_physical_slot() {
+        use crate::cascade::Origin;
+        let mut cascaded = HashMap::new();
+        cascaded.insert("margin-left".to_string(), "7px".to_string());
+        cascaded.insert("margin-inline-start".to_string(), "unset".to_string());
+        let mut orders = HashMap::new();
+        orders.insert(
+            "margin-left".to_string(),
+            CascadeOrder::new(Origin::Author, None, (0, 0, 0), 0, false),
+        );
+        orders.insert(
+            "margin-inline-start".to_string(),
+            CascadeOrder::new(Origin::Author, None, (0, 0, 0), 1, false),
+        );
+        let style = compute_inherited_style_with_quirks(
+            None,
+            &cascaded,
+            &orders,
+            QuirksMode::NoQuirks,
+            false,
+            false,
+            None,
+            None,
+            &HashMap::new(),
+        );
+        assert_eq!(style.margin_left, LengthValue::Px(0.0), "逻辑 unset 落物理槽 initial");
+    }
+
+    /// k319（R5993）钉 4：UA 段无同槽候选的物理 revert 回落既有 unset 语义
+    /// （margin 非继承 → initial 0px）——零漂钉（None 段同路径）。
+    #[test]
+    fn test_k319_revert_without_ua_candidate_keeps_unset_semantics() {
+        use crate::cascade::Origin;
+        let mut cascaded = HashMap::new();
+        cascaded.insert("margin-top".to_string(), "revert".to_string());
+        let mut orders = HashMap::new();
+        orders.insert(
+            "margin-top".to_string(),
+            CascadeOrder::new(Origin::Author, None, (0, 0, 0), 1, false),
+        );
+        let style = compute_inherited_style_with_quirks(
+            None,
+            &cascaded,
+            &orders,
+            QuirksMode::NoQuirks,
+            false,
+            false,
+            None,
+            None,
+            &HashMap::new(),
+        );
+        assert_eq!(style.margin_top, LengthValue::Px(0.0), "无 UA 段＝既有 unset 语义");
+    }
+
+    /// k319（R5993）钉 5：side 族 inherit 关键字落物理槽——`margin-inline-start:
+    /// inherit` 拷父 margin-left（修复前逻辑名直落 no-op＝槽位残留 7px）。
+    #[test]
+    fn test_k319_side_family_inherit_keyword_lands_in_physical_slot() {
+        use crate::cascade::Origin;
+        let mut parent = ComputedStyle::default();
+        parent.margin_left = LengthValue::Px(5.0);
+        let mut cascaded = HashMap::new();
+        cascaded.insert("margin-left".to_string(), "7px".to_string());
+        cascaded.insert("margin-inline-start".to_string(), "inherit".to_string());
+        let mut orders = HashMap::new();
+        orders.insert(
+            "margin-left".to_string(),
+            CascadeOrder::new(Origin::Author, None, (0, 0, 0), 0, false),
+        );
+        orders.insert(
+            "margin-inline-start".to_string(),
+            CascadeOrder::new(Origin::Author, None, (0, 0, 0), 1, false),
+        );
+        let style = compute_inherited_style_with_quirks(
+            Some(&parent),
+            &cascaded,
+            &orders,
+            QuirksMode::NoQuirks,
+            false,
+            false,
+            None,
+            None,
+            &HashMap::new(),
+        );
+        assert_eq!(style.margin_left, LengthValue::Px(5.0), "逻辑 inherit 落物理槽拷父值");
+    }
+
+    /// k319/R5993 钉：槽位级 revert 撤除豁免——author `margin: 0px`（物理
+    /// margin-top，Author pos1）与同槽逻辑键 `margin-block-start` 的 UA 截止产物
+    /// （R5189 slow path 截止产物，UA order）竞争：触发 revert 的 author 声明
+    /// order（pos2）高于物理胜者 → author origin 该槽位已被 revert 撤除重级联
+    /// （css-cascade-4 #default 槽位级语义）→ UA 0.67em 落 margin-top 槽。
+    /// 修复前物理 Author order 淘汰 UA order ＝ 0px（revert-val-005 logical 残红
+    /// 根因）。真实页形：cascaded 值均为 Concrete（revert 文本已截止消解），
+    /// ua_fallback_segment None——豁免只依赖 revert_won 旁表。
+    #[test]
+    fn test_k319_slot_level_revert_removal_lets_ua_cutoff_product_land() {
+        use crate::cascade::Origin;
+        let mut cascaded = HashMap::new();
+        cascaded.insert("margin-top".to_string(), "0px".to_string());
+        cascaded.insert("margin-block-start".to_string(), "0.67em".to_string());
+        let mut orders = HashMap::new();
+        orders.insert(
+            "margin-top".to_string(),
+            CascadeOrder::new(Origin::Author, None, (0, 0, 0), 1, false),
+        );
+        orders.insert(
+            "margin-block-start".to_string(),
+            CascadeOrder::new(Origin::UserAgent, None, (0, 0, 0), 1, false),
+        );
+        let mut revert_won = HashMap::new();
+        revert_won.insert(
+            "margin-block-start".to_string(),
+            CascadeOrder::new(Origin::Author, None, (0, 0, 0), 2, false),
+        );
+        let style = compute_inherited_style_with_quirks(
+            None,
+            &cascaded,
+            &orders,
+            QuirksMode::NoQuirks,
+            false,
+            false,
+            None,
+            None,
+            &revert_won,
+        );
+        assert_eq!(
+            style.margin_top,
+            LengthValue::Em(0.67),
+            "槽位级 revert 撤除＝UA 截止产物落 margin-top 槽（非物理 0px）"
+        );
     }
 }
