@@ -325,6 +325,7 @@ fn test_position_multicol_inline_overflow_row_height_zero() {
         0.0,
         false,
         &std::collections::HashMap::new(),
+        &[],
     );
     // 行高 50（单行），未向下堆叠。
     assert!(

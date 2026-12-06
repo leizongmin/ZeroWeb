@@ -586,6 +586,10 @@ pub(super) fn assign_children_to_columns_sequential(
 /// - 第一个片段的位置存储在 child.x/y（主位置）
 /// - 后续片段存储在 child.column_span_offsets
 /// - paint 层对每个额外片段重新绘制子元素，并裁剪到对应列区域
+// R5586：签名 8 参（row_y_origins 加入）——碎片化布局函数参数皆为语义轴
+//（容器/分配/列信息/原点/行距/行原点/边距策略/样式），打包成 struct 反而增一层
+// 解构噪音；既有 corpus 同款 allow 先例（calc_size.rs/table_types.rs）。
+#[allow(clippy::too_many_arguments)]
 pub(super) fn position_multicol_children(
     container: &mut LayoutBox,
     assignments: &[Vec<ColumnFragment>],
@@ -594,6 +598,7 @@ pub(super) fn position_multicol_children(
     row_height: f32,
     truncate_leading_margin: bool,
     styles: &HashMap<NodeId, ComputedStyle>,
+    row_y_origins: &[f32],
 ) -> f32 {
     // 跟踪每个子元素已出现的片段数（用于区分主片段和额外片段）
     let mut child_fragment_count: HashMap<usize, usize> = HashMap::new();
@@ -601,13 +606,22 @@ pub(super) fn position_multicol_children(
     // R1035：multi-row 列模型（CSS Multicol §3）。assignments 为扁平布局
     // （索引 = row × col_count + col_in_row）。row_height=0.0 表示单行（向后兼容，
     // assignments.len() ≤ col_count 时 row 恒为 0）。
+    // R5586：row_y_origins 非空 = **逐行行高原模型**（css-multicol-2 #cwr auto 高：
+    // 每行列高 = 该行最高列内容高，行高非均匀，row_height 均匀 pitch 不适用）——
+    // 行 y 原点由调用方按 Σ(行高+row_gap) 预计算传入。空 slice 维持既有均匀
+    // pitch 语义逐字节不变。
     let col_count = info.count.max(1);
+    let use_rows = row_height > 0.0 || !row_y_origins.is_empty();
 
     for (col_idx, col_fragments) in assignments.iter().enumerate() {
-        let col_in_row = if row_height > 0.0 { col_idx % col_count } else { col_idx };
-        let row = if row_height > 0.0 { col_idx / col_count } else { 0 };
+        let col_in_row = if use_rows { col_idx % col_count } else { col_idx };
+        let row = if use_rows { col_idx / col_count } else { 0 };
         let col_x = col_in_row as f32 * (info.column_width + info.gap);
-        let mut y_offset = y_base + (row as f32) * row_height;
+        let mut y_offset = if !row_y_origins.is_empty() {
+            y_base + row_y_origins.get(row).copied().unwrap_or(0.0)
+        } else {
+            y_base + (row as f32) * row_height
+        };
         // 本列是否尚在顶端（未放置任何片段）
         let mut at_column_top = true;
 

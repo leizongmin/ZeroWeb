@@ -1307,6 +1307,9 @@ fn layout_multicol(
     // R5584：非固定列高臂（R1075 balance/R1076 sequential）在 column-wrap:wrap 显式
     // 时的行距覆盖（行距 = 列高上限 + row-gap）；wrap 默认 auto 维持既有 inline 溢出。
     let mut wrap_pitch_override: Option<f32> = None;
+    // R5586：wrap auto 高逐行行高原点（row_y_origins）——新臂填充，position_multicol_children
+    // 据此按行定位（空 = 均匀 pitch 既有语义）。
+    let mut wrap_row_y_origins: Vec<f32> = Vec::new();
     let assignments = if let Some(col_h) = fixed_column_height {
         let has_monolithic_ch = child_info.iter().any(|&(idx, _)| {
             let c = &container.children[idx];
@@ -1552,6 +1555,43 @@ fn layout_multicol(
             &forced_breaks,
             &forced_breaks_after,
         )
+    } else if fixed_column_height.is_none()
+        && container_style_ch.is_some_and(|s| matches!(s.column_wrap, ColumnWrapComputedValue::Wrap))
+        && (forced_breaks.iter().any(|&b| b) || forced_breaks_after.iter().any(|&b| b))
+    {
+        // R5586（css-multicol-2 #cwr auto 高）：无 column-height＋column-wrap:wrap＋
+        // forced breaks → **多行模型，每行列高 = 该行最高列内容高**（wnc-002 oracle：
+        // 6 子全 break-after:column → 6 列 3 行，行高 20/50/10＋row-gap 10 → 容器高
+        // 恰 100；两 abs bar top:20/80 盖行间隙 [20,30)/[80,90) 为行高几何证词）。
+        // 列高无约束 → 子不碎片化（max_col_height = 内容总高＋1），forced break 换列、
+        // col_count 满换行（wrap_columns）。行 y 原点 = Σ(前行高+row_gap)，经
+        // wrap_row_y_origins 传入 position_multicol_children（均匀 pitch 不适用——
+        // 行高非均匀）。无 forced breaks 维持 balance 臂（wnc-001 单行语义不变）。
+        let total_child_h: f32 = child_info.iter().map(|&(_, h)| h).sum();
+        let assignments = assign_children_to_columns_with_breaking(
+            &child_info,
+            info.count,
+            total_child_h + 1.0,
+            &forced_breaks,
+            &forced_breaks_after,
+            &[],
+            &[],
+            &[],
+            true,
+        );
+        let col_count_rows = info.count.max(1);
+        let rows = assignments.len().div_ceil(col_count_rows).max(1);
+        let mut row_h = vec![0.0f32; rows];
+        for (col_idx, col_frags) in assignments.iter().enumerate() {
+            let h: f32 = col_frags.iter().map(|f| f.visual_height).sum();
+            row_h[col_idx / col_count_rows] = row_h[col_idx / col_count_rows].max(h);
+        }
+        let mut row_acc = 0.0f32;
+        for &rh in row_h.iter() {
+            wrap_row_y_origins.push(row_acc);
+            row_acc += rh + row_gap_px;
+        }
+        assignments
     } else {
         // column-fill: balance — 均衡分配（默认行为）
         // CSS Multi-column Layout §3.3：内容应均衡分布在各列中。
@@ -1749,6 +1789,7 @@ fn layout_multicol(
         row_pitch,
         balanced_placement,
         styles,
+        &wrap_row_y_origins,
     );
     // R5148：容器内容总高含 legend 行（taffy 堆叠语义本就含它——写回量对称加上，
     // 防 R4508/R1820 收缩把 fieldset 高度丢掉 legend 行）。
@@ -2350,7 +2391,7 @@ fn layout_multicol_with_spanners_inner(
         }
         // 定位该区域子元素（列内 y 从 y_base 起），返回该区域高度。
         let region_height =
-            position_multicol_children(container, &assignments, info, y_base, row_height, false, styles);
+            position_multicol_children(container, &assignments, info, y_base, row_height, false, styles, &[]);
         // R4499：区域平衡 inline 片段自绘容器列组（paint_text 多列分支按 4 列分配行），
         // 不再是容器的单列片段——清 cso 使 paint 走常规子盒路径（cso 非空的子盒被
         // paint_as_multicol 循环按单列 slice 裁剪，会切掉片段自绘的列 1..N）。
