@@ -1478,3 +1478,156 @@ fn test_balance_explicit_height_child_splits_across_columns() {
     assert_eq!(cols2[1].len(), 0, "非 explicit 子不切分（负控制）");
     assert!((cols2[0][0].visual_height - 100.0).abs() < 0.01);
 }
+
+/// R5580（css-multicol §6.1）：padded wrapper（唯一 in-flow 子即 spanner）扁平化——
+/// WrapperPre 合成盒把 padding 带保留为 pre-segment 内容（span-all-013：A h40 explicit
+/// ＋B[padding-top:20][S spanner h70]，balance 30/列：A 切 30+10、padding 带 20 落列 2，
+/// spanner 行全宽 y30 起、容器高 30+70=100 恰盖红底）。负控制：wrapper 含 spanner 前
+/// 普通子（非唯一子形态）维持旧路径不扁平化。
+#[test]
+fn test_flatten_padded_wrapper_preserves_padding_band() {
+    use zero_dom::Document;
+    let mut doc = Document::new();
+    let a_id = doc.create_element("div");
+    let wrapper_id = doc.create_element("div");
+    let spanner_id = doc.create_element("div");
+    let pre_id = doc.create_element("div");
+    let neg_wrapper_id = doc.create_element("div");
+    let spanner2_id = doc.create_element("div");
+
+    let spanner_style = {
+        let mut s = ComputedStyle::default();
+        s.column_span = ColumnSpanComputedValue::All;
+        s
+    };
+    let a_style = {
+        let mut s = ComputedStyle::default();
+        s.height = LengthValue::Px(40.0);
+        s
+    };
+    let styles: HashMap<NodeId, ComputedStyle> = HashMap::from([
+        (a_id, a_style),
+        (wrapper_id, ComputedStyle::default()),
+        (spanner_id, spanner_style.clone()),
+        (pre_id, ComputedStyle::default()),
+        (neg_wrapper_id, ComputedStyle::default()),
+        (spanner2_id, spanner_style),
+    ]);
+
+    let container_id = doc.create_element("div");
+    // R4267/R4499 容器高写回 gate 读容器 style（auto 高才写回）——真实管线容器样式
+    // 必在级联 map，pin 环境补默认项（漏项会被 is_some_and 短路当 explicit 高跳过）。
+    let container_styles: HashMap<NodeId, ComputedStyle> = {
+        let mut m = styles.clone();
+        m.insert(container_id, ComputedStyle::default());
+        m
+    };
+
+    let mk_padded_wrapper = |wid, sid| -> LayoutBox {
+        // padding-top:20 绿底 wrapper，唯一 in-flow 子 = spanner h70（margin 穿透
+        // gate：wrapper mt/mb=0 == 子 mt/mb=0）。
+        let mut w = LayoutBox {
+            node_id: Some(wid),
+            height: 90.0,
+            content_height: 70.0,
+            padding_top: 20.0,
+            is_block_level: true,
+            ..Default::default()
+        };
+        w.children.push(LayoutBox {
+            node_id: Some(sid),
+            height: 70.0,
+            content_height: 70.0,
+            ..Default::default()
+        });
+        w
+    };
+
+    let info = ColumnInfo {
+        count: 2,
+        column_width: 50.0,
+        gap: 0.0,
+        sequential_fill: false,
+    };
+    let mut container = LayoutBox {
+        node_id: Some(container_id),
+        content_width: 100.0,
+        is_block_level: true,
+        ..Default::default()
+    };
+    // R4267 容器高写回 gate 按「taffy 未碎片化堆叠值 → 真收缩」建模：pin 预置
+    // 堆叠值 130（40+90，真实管线 taffy 值），验证写回收缩到 100。
+    container.content_height = 130.0;
+    container.height = 130.0;
+    container.children.push(LayoutBox {
+        node_id: Some(a_id),
+        height: 40.0,
+        content_height: 40.0,
+        is_block_level: true,
+        ..Default::default()
+    });
+    container.children.push(mk_padded_wrapper(wrapper_id, spanner_id));
+
+    assert!(
+        try_flatten_nested_spanner_wrappers(&mut container, &info, &container_styles, false),
+        "padded wrapper（唯一 in-flow 子即 spanner）须扁平化（span-all-013）"
+    );
+    // wrapper 重定位到 pre-fragment：高 = padding 带 20；spanner 子全宽 100、清 cso。
+    let b = &container.children[1];
+    assert!(
+        (b.height - 20.0).abs() < 0.01,
+        "wrapper 高 = padding 带 20（pre-fragment），实际 {}",
+        b.height
+    );
+    let s = &b.children[0];
+    assert!(
+        (s.width - 100.0).abs() < 0.01,
+        "扁平化后 spanner 须全宽（容器内容宽 100），实际 {}",
+        s.width
+    );
+    assert!(
+        s.column_span_offsets.is_empty(),
+        "扁平化 spanner 须清 cso（spanner 按常规盒绘制）"
+    );
+    // 容器高 = pre 段均衡 30 + spanner 70 = 100（恰盖 100×100 红底的关键）。
+    assert!(
+        (container.content_height - 100.0).abs() < 0.01,
+        "容器高 100（段 30 + spanner 70），实际 {}",
+        container.content_height
+    );
+
+    // 负控制：wrapper 含 spanner 前普通子（非「唯一 in-flow 子即 spanner」形态，
+    // slice-1 不覆盖 → 旧路径不扁平化）。
+    let mut neg_wrapper = LayoutBox {
+        node_id: Some(neg_wrapper_id),
+        height: 100.0,
+        content_height: 80.0,
+        padding_top: 20.0,
+        is_block_level: true,
+        ..Default::default()
+    };
+    neg_wrapper.children.push(LayoutBox {
+        node_id: Some(pre_id),
+        height: 10.0,
+        content_height: 10.0,
+        is_block_level: true,
+        ..Default::default()
+    });
+    neg_wrapper.children.push(LayoutBox {
+        node_id: Some(spanner2_id),
+        height: 70.0,
+        content_height: 70.0,
+        ..Default::default()
+    });
+    let mut container2 = LayoutBox {
+        node_id: Some(doc.create_element("div")),
+        content_width: 100.0,
+        is_block_level: true,
+        ..Default::default()
+    };
+    container2.children.push(neg_wrapper);
+    assert!(
+        !try_flatten_nested_spanner_wrappers(&mut container2, &info, &styles, false),
+        "padded wrapper 含 spanner 前普通子不得扁平化（slice-1 未覆盖）"
+    );
+}

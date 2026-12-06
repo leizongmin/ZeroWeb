@@ -25,7 +25,7 @@
 //! - 定位阶段为每个片段设置 y_offset，使子元素在列内向上平移
 //! - paint 层通过容器的 overflow 裁剪，每列只显示该片段对应的高度范围
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use zero_css_parser::values::{ContentVisibilityValue, LengthValue, OverflowValue};
 use zero_dom::NodeId;
 use zero_style_system::ComputedStyle;
@@ -1800,10 +1800,22 @@ fn try_flatten_nested_spanner_wrappers(
             .is_some_and(|st| matches!(st.column_span, ColumnSpanComputedValue::All))
     };
     let mut wrapper_indices: Vec<usize> = Vec::new();
+    // R5580：padded wrapper 放行集（slice-1 限「唯一 in-flow 子即 spanner」形态，
+    // span-all-013：B[padding-top:20][S spanner]）。扁平化时补 WrapperPre 合成盒
+    // 把 padding 带保留为 pre-segment 内容，故 padding 不再一票拒收；其余形态
+    //（spanner 非唯一子等）维持旧路径。
+    let mut padded_wrappers: HashSet<usize> = HashSet::new();
     for (i, c) in container.children.iter().enumerate() {
         if c.is_absolute || c.is_fixed || is_spanner_box(c) {
             continue;
         }
+        let no_padding = c.padding_top < 1.0 && c.padding_bottom < 1.0;
+        let padded_spanner_only = !no_padding
+            && c.children.iter().filter(|w| !w.is_absolute && !w.is_fixed).count() == 1
+            && c.children
+                .iter()
+                .find(|w| !w.is_absolute && !w.is_fixed)
+                .is_some_and(is_spanner_box);
         // margin gate 不设：wrapper 的有效 margin 多为**子 margin 穿透折叠值**
         // （nested-001：div#child margin:0 但有效 m=20/20 = h4#nested 的 mt/mb 穿透），
         // 扁平化后提升子自带同值 margin，语义自然成立；wrapper 自有独立 margin 的形态
@@ -1814,8 +1826,7 @@ fn try_flatten_nested_spanner_wrappers(
             && c.border_bottom < 1.0
             && c.border_left < 1.0
             && c.border_right < 1.0
-            && c.padding_top < 1.0
-            && c.padding_bottom < 1.0
+            && (no_padding || padded_spanner_only)
             && c.node_id
                 .and_then(|id| styles.get(&id))
                 .is_some_and(|st| !establishes_fixed_cb(st))
@@ -1829,6 +1840,9 @@ fn try_flatten_nested_spanner_wrappers(
             && wrapper_margins_collapse_through(c);
         if gated {
             wrapper_indices.push(i);
+            if padded_spanner_only {
+                padded_wrappers.insert(i);
+            }
         }
     }
     if wrapper_indices.is_empty() {
@@ -1840,6 +1854,9 @@ fn try_flatten_nested_spanner_wrappers(
     enum BackfillTarget {
         Direct(usize),
         WrapperChild(usize, usize),
+        /// R5580：padded wrapper 的 pre-fragment 合成盒（padding 带占位，回填重定位
+        /// 真实 wrapper 到此绘制 bg/padding 带）。
+        WrapperPre(usize),
     }
     let mut mapping: Vec<(BackfillTarget, LayoutBox)> = Vec::new();
     let article_cw = container.content_width;
@@ -1848,6 +1865,18 @@ fn try_flatten_nested_spanner_wrappers(
             continue;
         }
         if wrapper_indices.contains(&i) {
+            if padded_wrappers.contains(&i) {
+                // R5580（css-multicol §6.1）：pre-fragment 合成盒——padding 带作为
+                // pre-segment 内容占位（与 spanner 前普通子同段 balance 均分，
+                // span-all-013：A h40＋padding 带 20 → 30/列），spanner 子随后提升到
+                // 顶层。bg/padding 保留：回填后真实 B 在此绘制 padding 带（013 绿带）。
+                // slice-1：唯一 in-flow 子即 spanner → content 高 0，盒高 = padding 带。
+                let mut b_pre = c.clone();
+                b_pre.children.clear();
+                b_pre.height = c.padding_top + c.padding_bottom;
+                b_pre.content_height = 0.0;
+                mapping.push((BackfillTarget::WrapperPre(i), b_pre));
+            }
             for (j, wc) in c.children.iter().enumerate() {
                 if wc.is_absolute || wc.is_fixed {
                     continue;
@@ -1904,6 +1933,24 @@ fn try_flatten_nested_spanner_wrappers(
                     r.column_span_offsets = synth_child.column_span_offsets.clone();
                 }
             }
+            BackfillTarget::WrapperPre(i) => {
+                // R5580：真实 padded wrapper 重定位到 pre-fragment（padding 带），
+                // bg/pt 在此绘制；随后 spanner 子的 WrapperChild 回填以本盒新位为
+                // wrapper 内容原点（映射序 = synth 子序，B-pre 先于 spanner）。
+                let r = &mut container.children[*i];
+                r.x = sx;
+                r.y = sy;
+                r.width = sw;
+                r.height = synth_child.height;
+                r.content_height = synth_child.content_height;
+                r.content_width = synth_child.content_width;
+                r.is_multicol_region_fragment = synth_child.is_multicol_region_fragment;
+                if synth_child.column_span_offsets.is_empty() {
+                    r.column_span_offsets.clear();
+                } else {
+                    r.column_span_offsets = synth_child.column_span_offsets.clone();
+                }
+            }
             BackfillTarget::WrapperChild(wi, ci) => {
                 let (dx, dy) = wrapper_origin(container, *wi);
                 let r = &mut container.children[*wi].children[*ci];
@@ -1929,6 +1976,11 @@ fn try_flatten_nested_spanner_wrappers(
     // wrapper 盒重定位到其扁平子的 spanner 范围（paint bg/border 为空——no_box gate；
     // 高度供祖先 max-bottom/容器高一致性）。
     for &wi in &wrapper_indices {
+        // R5580：padded wrapper 高度 = pre-fragment（WrapperPre 回填，padding 带绘制
+        // 依赖），不对齐 spanner 范围。
+        if padded_wrappers.contains(&wi) {
+            continue;
+        }
         // wrapper 无 bg/border（no_box gate），仅把高度对齐其 spanner 子范围（保持 box
         // 存在供流几何/祖先 max-bottom）；位置不动（其子已按 wrapper 父内容系回填，
         // paint 经 wrapper.abs 恢复绝对位——R1341 同款约定）。

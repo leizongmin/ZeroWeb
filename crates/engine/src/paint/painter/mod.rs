@@ -5038,11 +5038,28 @@ impl Painter {
                     // 列 1，靠列宽截断仅现 track1 才与 ref 对齐），不可无差别解钳。
                     let container_has_spanner = !is_breaking
                         && box_node.children.iter().any(|c| {
-                            !c.is_absolute
-                                && !c.is_fixed
-                                && !c.is_nested_spanner_wrapper
-                                && c.column_span_offsets.is_empty()
-                                && c.width >= box_node.content_width - 1.0
+                            if c.is_absolute
+                                || c.is_fixed
+                                || c.is_nested_spanner_wrapper
+                                || !c.column_span_offsets.is_empty()
+                            {
+                                return false;
+                            }
+                            // R5579：直接 spanner 全宽。
+                            if c.width >= box_node.content_width - 1.0 {
+                                return true;
+                            }
+                            // R5580：扁平化 padded wrapper——wrapper 本身收窄到列宽
+                            //（pre-fragment，span-all-013：B w50），其内 spanner 子
+                            // 仍全宽（S w100）：次级全宽子同样开启解钳。无全宽后代
+                            // 的窄子维持列宽裁剪（balance-grid-container 裁剪
+                            // load-bearing 语义不变）。
+                            c.children.iter().any(|g| {
+                                !g.is_absolute
+                                    && !g.is_fixed
+                                    && g.column_span_offsets.is_empty()
+                                    && g.width >= box_node.content_width - 1.0
+                            })
                         });
                     let clip_w = if self.mc_paint_nesting > 0 {
                         // 嵌套语境（外层嵌套 mc 子树内部）：横向不裁剪，外边界由发起
