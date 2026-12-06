@@ -28271,7 +28271,29 @@
           if (_fzAncSel && _zwIsFocusableSel(_fzAncSel)) { _fzAnc = _fzAncSel; break; }
         }
       } catch (_eFzW) {}
-      if (!_fzAnc) return;
+      if (!_fzAnc) {
+        // 刀k227：label→labeled control mousedown 焦点默认动作——命中面不可聚焦且
+        // 祖先链无可聚焦面时，最近包裹 label 的 labeled control 接焦（HTML §4.10.4
+        // label 面：真实指针点击 label／其后代聚焦关联控件——Chromium 同形；for 属性
+        // 与无 for 子树两形同走 `_zwLabeledControl`，FACE host 控件经其 focus() 的
+        // delegatesFocus 委派臂落 shadow 后代）。可聚焦交互后代命中面已被上方祖先
+        // 走查先手（a[href]/input 等可聚焦即先落）；不可聚焦交互面（meter/output）
+        // 与 Chromium 一致随 label 转发。控件 focus 全序（blur/focusout→focus/
+        // focusin＋两级 activeElement）由其自身 focus() 路径接管。
+        // https://html.spec.whatwg.org/multipage/forms.html#the-label-element
+        try {
+          var _fzLblCur = document.querySelector(sel), _fzLblG = 0, _fzLbl = null;
+          while (_fzLblCur && _fzLblG++ < 64) {
+            if (String(_fzLblCur.tagName || '').toUpperCase() === 'LABEL') { _fzLbl = _fzLblCur; break; }
+            _fzLblCur = _fzLblCur.parentElement;
+          }
+          if (_fzLbl && typeof _zwLabeledControl === 'function') {
+            var _fzCtl = _zwLabeledControl(_fzLbl.__zwSelector || null, _fzLbl.__zwHandle || null);
+            if (_fzCtl && typeof _fzCtl.focus === 'function') { _fzCtl.focus(); return; }
+          }
+        } catch (_eLb227) {}
+        return;
+      }
       sel = _fzAnc;
     }
     var k = null;

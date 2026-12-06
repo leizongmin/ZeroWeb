@@ -6310,6 +6310,52 @@
               if (typeof _zwFocusableAreaGate === 'function'
                   && _zwFocusableAreaGate(sel, handle) === false) return;
             } catch (_eFagGate) {}
+            // 刀k227：delegatesFocus 焦点委派——shadow host 持 delegatesFocus:true 时
+            // host.focus() 的焦点落 focus delegate（shadow 树内 autofocus 委托锚优先，
+            // 否则树序首可聚焦后代，嵌套 delegatesFocus host 递归），非 host 本体；
+            // df:false／无 shadow／无 delegate 落空维持本体聚焦（既有序不变）。委派经
+            // delegate 自身 focus() 走既有焦点全序（R148 blur→focusout→focus→focusin
+            // ＋shadow 焦点态——shadowRoot.activeElement 锚与 document.activeElement
+            // host retarget 同源，probe zz-k227-a t6 形）。复用 R4600 focus delegate
+            // 分辨器（dialog 域同款，非 dialog 分支通用——autofocus 锚＋首可聚焦后代
+            // 树序递归）。
+            // FIXME(空 shadow)：delegatesFocus host 无可聚焦后代时 focusable area 判
+            // null（spec focusing steps 应 no-op），本轮回落 host 本体聚焦——无语料钉面。
+            // https://html.spec.whatwg.org/multipage/interaction.html#focus-delegate
+            // https://html.spec.whatwg.org/multipage/interaction.html#get-the-focusable-area
+            try {
+              var _k227sr = null;
+              try { _k227sr = proxy.shadowRoot || null; } catch (_eSg227) { _k227sr = null; }
+              if (_k227sr && _k227sr.delegatesFocus === true
+                  && typeof _zwDialogFocusDelegateR4600 === 'function') {
+                var _k227del = null;
+                try { _k227del = _zwDialogFocusDelegateR4600(proxy); } catch (_eFd227) { _k227del = null; }
+                if (_k227del && _k227del !== proxy && typeof _k227del.focus === 'function') {
+                  // retarget 哨（spec no-op 面）：委派前 shadow 内已有焦点锚 → 本
+                  // focus() 是重复委派（focusing steps no-op 不重派）——委派仍执行
+                  //（其自身序对已聚焦 delegate 幂等），host 侧补派跳过。
+                  var _k227srae0 = null;
+                  try { _k227srae0 = _k227sr.activeElement; } catch (_eK227s0) { _k227srae0 = null; }
+                  try { _k227del.focus(); } catch (_eDf227) {}
+                  // host 视角 retarget 补派：spec 聚焦 delegate 的 focus 事件
+                  // composed，外域观察者（host listener／form focusin）经 shadow 站
+                  // retarget 可见——shim 尚无 composed 穿越派发（retargeting-focus-
+                  // events 语料缺口面），host 本位补派 focus/focusin 等价可观察面
+                  //（disabled-delegatesFocus 三断言；label-delegatesFocus 页无
+                  // host listener，补派无观察者零扰动）。焦点态锚仍落 delegate
+                  //（_activeElKey/_zwMElFocused——document.activeElement getter
+                  // 自行穿 shadow 边界读 host、shadowRoot.activeElement 读
+                  // delegate，两级断言不受补派影响）。
+                  // FIXME(composed retarget)：composed 站派发落地后移除本补派
+                  //（届时 host listener 经 delegate 事件 shadow 站可见，双派变双计）。
+                  if (_k227srae0 == null) {
+                    try { proxy.dispatchEvent(_makeEvent('focus', { bubbles: false, cancelable: false })); } catch (_eK227hf) {}
+                    try { proxy.dispatchEvent(_makeEvent('focusin', { bubbles: true, cancelable: false })); } catch (_eK227hfi) {}
+                  }
+                  return;
+                }
+              }
+            } catch (_eK227df) {}
             // M2-S4E：导航期间焦点变更标记（focus changed during ongoing navigation——WPT
             // focus-reset 族「focus() during intercept → 不重置」判定面）。
             if (typeof _navMarkFocusChanged === 'function') { try { _navMarkFocusChanged(); } catch (_eNfc) {} }
@@ -6520,6 +6566,65 @@
               if (typeof __zw_set_doc_active === 'function') __zw_set_doc_active('');
               return;
             }
+            // 刀k227：shadow 焦点级联失焦——host.blur() 时本 host shadow 内有焦点锚
+            //（R4600 activeElement 非 null：proxy 键域或解析节点域委派锚）→ 视同
+            // host 本体失焦：清内层焦点态＋blur/focusout@host（delegatesFocus 委派
+            // 聚焦后的 host.blur() 失焦面——disabled-delegatesFocus focusout@form
+            // 断言；同闭合 t7 探针定谳的「host.blur() 不级联清 shadow 内焦点」残面
+            // ——_zwMElBlur 只清 `_zwMElFocused === node` 本体形）。host 本体持焦时
+            // R4600 走查不在 root 子树 → 恒 null，本臂不触发（branch 2 原路径）。
+            // https://html.spec.whatwg.org/multipage/interaction.html#focus-delegate
+            try {
+              var _k227srB = proxy.shadowRoot || null;
+              if (_k227srB) {
+                var _k227SraeB = null;
+                try { _k227SraeB = _k227srB.activeElement; } catch (_eK227sb) { _k227SraeB = null; }
+                // 刀k227 双域直查：R4600 getter 的 MEl 走查依赖 parentNode 链直连
+                // shadow root——模板 content fragment append 未 splice 时
+                //（div.parentNode 停留 fragment＝既有 append 语义，FIXME(append
+                // splice) 残面）getter 落空 → 改从 _zwMElFocused 沿 parentNode 链
+                //（允许 fragment 中继跳）直判焦点锚是否落在本 shadow 子树；命中
+                // 即取焦点锚本尊（_zwMElFocused 本体形清焦臂可用）。
+                if (_k227SraeB == null) {
+                  try {
+                    var _k227mB = globalThis._zwMElFocused || null;
+                    for (var _k227iB = 0; _k227mB != null && _k227iB < 64; _k227iB++) {
+                      if (_k227mB === _k227srB) { _k227SraeB = globalThis._zwMElFocused || null; break; }
+                      _k227mB = _k227mB.parentNode || null;
+                    }
+                  } catch (_eK227mw) { _k227SraeB = null; }
+                }
+                // 刀k227 proxy 键域直查：_k227del.focus() 走 proxy 臂时焦点锚在
+                // _activeElKey（R4600 proxy 分支走查死同因——fragment 中继 hop 无
+                // __zwHandle）→ 沿 parentNode 恒等走查判落点，命中取锚本尊
+                // （_activeElKey 清焦由下方既有 `_proxyCache[_activeElKey] ===
+                // _k227SraeB` 臂承接）。
+                if (_k227SraeB == null && _activeElKey != null && typeof _proxyCache !== 'undefined') {
+                  try {
+                    var _k227pB = _proxyCache[_activeElKey] || null;
+                    for (var _k227jB = 0; _k227pB != null && _k227jB < 64; _k227jB++) {
+                      if (_k227pB === _k227srB) { _k227SraeB = _proxyCache[_activeElKey]; break; }
+                      var _k227pNext = null;
+                      try { _k227pNext = _k227pB.parentNode || null; } catch (_eK227pp) { _k227pNext = null; }
+                      _k227pB = _k227pNext;
+                    }
+                  } catch (_eK227pw) { _k227SraeB = null; }
+                }
+                if (_k227SraeB && _k227SraeB !== proxy) {
+                  try { if (_activeElKey != null && _proxyCache[_activeElKey] === _k227SraeB) _activeElKey = null; } catch (_eK227c1) {}
+                  try { if (globalThis._zwMElFocused === _k227SraeB) globalThis._zwMElFocused = null; } catch (_eK227c2) {}
+                  _zwFocusVisibleMod = false; // R3902：失焦即不可见焦点
+                  if (typeof _navMarkFocusChanged === 'function') { try { _navMarkFocusChanged(); } catch (_eK227cN) {} }
+                  try {
+                    proxy.dispatchEvent(_makeEvent('blur', { bubbles: false, cancelable: false }));
+                    proxy.dispatchEvent(_makeEvent('focusout', { bubbles: true, cancelable: false }));
+                  } catch (_eK227cb) {}
+                  if (typeof __zw_focus_changed === 'function') __zw_focus_changed('');
+                  if (typeof __zw_set_doc_active === 'function') __zw_set_doc_active('');
+                  return;
+                }
+              }
+            } catch (_eK227bc) {}
             if (_activeElKey !== key) return; // 非当前焦点元素 → no-op
             _activeElKey = null;
             _zwFocusVisibleMod = false; // R3902：失焦即不可见焦点
