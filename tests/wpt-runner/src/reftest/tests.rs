@@ -271,7 +271,11 @@ static PRINT_ENV_MUTEX: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn r2000_print_pagination_end_to_end_layout_extent_grows() {
     let _env_guard = PRINT_ENV_MUTEX.lock().unwrap();
     let html = concat!(
-        "<html><body style=\"margin:0\">",
+        // DOCTYPE 归位 standards 语义（R4443 quirks body-fills-html 回归归位，与渲染流对
+        // 11 个 lib 测试页的处理同款）：无 DOCTYPE 时 quirks body auto 高 fills ICB＝600，
+        // 分页关臂 extent 被抬高致本断言恒假；本测试原意即 standards 域（分页关 extent
+        // 由内容驱动 150、开臂由分页内容驱动）。
+        "<!DOCTYPE html><html><body style=\"margin:0\">",
         "<div style=\"width:100px;height:100px;background:red\"></div>",
         "<div style=\"width:100px;height:50px;background:green;page-break-before:always\"></div>",
         "</body></html>"
