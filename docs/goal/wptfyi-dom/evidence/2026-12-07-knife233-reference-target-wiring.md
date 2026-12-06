@@ -144,3 +144,29 @@ GONE 11 刀键（invoker 9＋labels 1＋gethtml 第三案 1）＝11 子测翻绿
 **时域翻转观察（未定因挂账）**：reflect-html-for 锚电池 16:22Z 364P 全绿 → 同源 bin 基线 18:44Z 整页死；语料页/helper mtime 10-30 未变；窗口内语料变化＝兄弟席 zz-k233-probe* 迭代（19 文件）＋本席 invoker-utils.js 补拉。constructor/per-document/opt-in 同束。待探针清理后复跑基线电池定因。
 
 **工具纪要**：launcher `|| echo RC=` 吞 make 失败仍写 EXIT=0（RC 行权威，本轮 RC=2＝页脚本错常态）；多文件 awk NR 跨文件累积（FILENAME:NR 标签虚高，逐文件用 FNR）；ugrep 大日志静默零输出陷阱（提取一律 LC_ALL=C awk）。
+
+## 核验席补遗：时域红束定因闭环（2026-12-07，独立核验轮）
+
+上文「时域翻转观察（未定因挂账）」由核验席 corpus 取证闭环，结论＝**换树非时域**：
+
+- 16:22Z 锚电池 launcher cd 至本流主 clone 工作区根（`k232-battery-launch.sh` `cd` 行可查，主 clone corpus，helper 全在）；
+  18:44Z 基线/修正电池跑 `zw3-ab-prek215`/`zw3-k233-clean`——两树 `wpt-data` 均为
+  独立目录（非符号链接，launcher 头注「corpus symlinked to main clone」不成立），
+  subset 清单此前不含以下 5 helper，主 clone 历史拉取含之＝按 clone 漂移。
+- 逐键归因（各页 src 实引 × 主 clone 有/电池树 ENOENT × k232 基线字节同形，三证闭合）：
+  per-document 整页死←缺 `common/object-association.js`；reflect-html-for
+  `mergeElements` 整页死←缺 `html/dom/original-harness.js`（mergeElements 定义处）
+  ＋`new-harness.js`；CER-constructor `constructor` 1F←缺 `common/gc.js`；
+  form-disabled-callback 1F←缺 `html/semantics/forms/form-submission-0/resources/targetted-form.js`。
+  declarative-shadow-dom-opt-in 4F＝截断落位（页级 Timeout 两树共有；锚轮挂死点更早
+  未到达该 4 案，本树跑到更晚才挂＝暴露既有红；页与 support/declarative-child-frame.html
+  跨树逐字节恒等）。zz-k233-probe* 迭代与 invoker-utils 补拉与本红束无因果。
+- 处置：`fetch-web-components-subset.sh` SHARED 数组补 5 项（pin `31597693` raw 全 200
+  探针；fetch_raw 失败非致命，旧文件保留）＋两 worktree corpus 离线复制完毕。
+  红束消解后重测电池绝对线（本轮 census 92,589 维持刀可归因 +11 口径）。
+- 独立判读对账：修正后电池双轮 F/T 集严格恒等（`/tmp/k233-b{1,2}-ft-sorted.txt` 各
+  234 键 comm 双空）；vs 锚 GONE=13＝11 刀键＋per-document about:blank（页死遮蔽，非
+  刀红利）＋event-path 1（F→P 与 k233 字节精确相关：k232 锚/基线四轮恒 F，修正后双轮
+  恒 P，页在 reference-target 语料＝刀域内，可计红利）；NEWIN=8 全量归因如上＝零未解释
+  残差，与本席收账「11 刀键＋2 红利＋红束全量」算术相容（per-document 遮蔽键计入红利
+  口径差一行，以本补遗逐键表为准）。

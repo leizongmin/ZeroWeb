@@ -73,6 +73,17 @@ SHARED=(
   "common/utils.js"
   "common/get-host-info.sub.js"
   "html/resources/common.js"
+  # 刀k233 电池 corpus 缺 helper 定因（核验席 corpus 取证，2026-12-07）：电池
+  # worktree corpus 为独立目录非主 clone 链接，缺以下 5 helper → per-document
+  # 整页死（object-association.js）／reflect-html-for 整页死 mergeElements
+  # （original-harness.js）／CER-constructor 1F（gc.js）／form-disabled 1F
+  # （targetted-form.js）。主 clone 历史拉取含之，subset 清单此前不含＝按
+  # clone 漂移假「时域红束」。
+  "common/object-association.js"
+  "common/gc.js"
+  "html/dom/original-harness.js"
+  "html/dom/new-harness.js"
+  "html/semantics/forms/form-submission-0/resources/targetted-form.js"
 )
 
 CE_CASES=(
