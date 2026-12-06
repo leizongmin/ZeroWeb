@@ -42546,7 +42546,12 @@ return e;
     try { _inTag = String(_zwTagFast(sel, handle) || '').toUpperCase(); } catch (_eInTag) { _inTag = ''; }
     var _inNames = ['ariaActiveDescendantElement', 'ariaControlsElements', 'ariaDescribedByElements',
       'ariaDetailsElements', 'ariaErrorMessageElements', 'ariaFlowToElements', 'ariaLabelledByElements',
-      'ariaOwnsElements', 'anchorElement', 'commandForElement', 'interestForElement', 'popoverTargetElement'];
+      'ariaOwnsElements', 'anchorElement', 'commandForElement', 'popoverTargetElement'];
+    // 刀k208（wptfyi-html）：interestForElement `in` 门收窄到 A/AREA/BUTTON（IDL 归属
+    // 三接口；input-invalid「interestForElement should not be available on input」钉面
+    // ——原 DC-2 全元素预置把 input 的 `in` 泄成 true）。getter/setter trap 臂同轴
+    // 收窄（part04 同刀注）。
+    if (_inTag === 'A' || _inTag === 'AREA' || _inTag === 'BUTTON') { _inNames.push('interestForElement'); }
     if (_inTag === 'LABEL') { _inNames.push('htmlFor', 'control', 'form'); }
     else if (_inTag === 'TEMPLATE') { _inNames.push('htmlFor'); }
     else if (_inTag === 'OUTPUT') { _inNames.push('htmlFor', 'form'); }

@@ -18881,6 +18881,22 @@
       // s377：::backdrop 伪元素的 overlay 恒 'none'（UA 不授予 backdrop top layer
       // 资格，dialog-overlay 两子测 ::backdrop 断言钉面）。
       if (isBackdropPseudo && prop === 'overlay') return 'none';
+      // 刀k208（wptfyi-html）：interest-delay 读窄臂（仅 interest-delay 族，其余属性
+      // 保持原链零扰动）。host 级联通道对 interest-delay-start/end 及 shorthand 双
+      // camel/kebab 形恒 miss（探针 zz-k208-diag 定谳——style-system 未注册该属性）。
+      // 本地按声明链读（inline el.style → author sheet walk），归一化为计算值秒串
+      //（'0.1s'——invoker-utils slice(0,-1)*1000 断言形；'normal' 关键字透传；shorthand
+      // camel 返 'start end' 双槽串）。machine 侧（part05 行为机）经同一
+      // __zwInterestDelayRead 取值。
+      // https://open-ui.org/components/interest-invokers.explainer/
+      if (prop === 'interestDelayStart' || prop === 'interest-delay-start'
+          || prop === 'interestDelayEnd' || prop === 'interest-delay-end'
+          || prop === 'interestDelay' || prop === 'interest-delay') {
+        if (elt && typeof globalThis.__zwInterestDelayRead === 'function') {
+          try { return globalThis.__zwInterestDelayRead(elt, prop); } catch (_eK208dr) {}
+        }
+        return '';
+      }
       // 刀168（wptfyi-html）：非 showing popover 的 UA display:none 探针（见
       // _zwPvHiddenByState 注——UA 规则不在级联，探针读形按 showing 态补真值）。
       // showing 态零增量（helper 早退）；body/根 mock 等无身份读形早退恒 false。

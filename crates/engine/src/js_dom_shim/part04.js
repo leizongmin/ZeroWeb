@@ -106,12 +106,39 @@
           }
           return null;
         }
+        // 刀k208（wptfyi-html）：interestForElement getter 独立臂——**内容属性优先、
+        // 显式引用 store 兜底**（interestelement-interface 语料钉死：test 5 直接
+        // setAttribute('interestfor','invalid') 后 getter 须 null——store-first 会把
+        // 早前 IDL set 的引用漏出来）。attr 非空 → id 解析（树内 DFS 优先＋
+        // getElementById 兜底，DC-2 形保持）；attr 空/缺失 → store（IDL set 无 id
+        // 目标形，'reflects set value' 案 attr='' getter 仍返元素）。接口面 = 本地名
+        // A/AREA/BUTTON（IDL 归属三接口；input 等其余元素 trap 臂让位——undefined
+        // expando 面，与 part03 `in` 预置收窄同轴）。tentative spec
+        // https://open-ui.org/components/interest-invokers.explainer/
+        var _ivTag208 = '';
+        try { _ivTag208 = String(_zwTagFast(sel, handle) || '').toUpperCase(); } catch (_eK208t) { _ivTag208 = ''; }
+        if (prop === 'interestForElement'
+            && (_ivTag208 === 'A' || _ivTag208 === 'AREA' || _ivTag208 === 'BUTTON')) {
+          if (typeof globalThis.__zwK208InterestEnsure === 'function') { try { globalThis.__zwK208InterestEnsure(); } catch (_eK208g) {} }
+          var _ivAttr208 = handle ? __zw_get_attr_handle(handle, 'interestfor')
+            : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'interestfor') : __zw_get_attr(sel, 'interestfor'));
+          if (_ivAttr208) {
+            var _ivEl208 = null;
+            try { _ivEl208 = _zwAriaResolveToken(_makeProxy(sel, handle), String(_ivAttr208)); } catch (_eK208d) { _ivEl208 = null; }
+            if (!_ivEl208 && typeof document !== 'undefined' && document.getElementById) {
+              try { _ivEl208 = document.getElementById(String(_ivAttr208)); } catch (_eK208g2) { _ivEl208 = null; }
+            }
+            if (_ivEl208) return _ivEl208;
+            return null;
+          }
+          return _zwInvokerTargetEl[key] ? (_zwInvokerTargetEl[key][prop] || null) : null;
+        }
         // DC-2 切片 2（WPT shadow-dom/reference-target property-reflection 矩阵）：
-        // anchorElement / commandForElement / interestForElement（anchor/commandfor/
-        // interestfor 内容属性元素反射，tentative）——显式引用存储优先（IDL set，
-        // _zwInvokerTargetEl），回落内容属性 id → getElementById。矩阵钉死：getter
-        // 返属性 id 解析到的元素本身（host），RT 有效性不影响 IDL getter。
-        if (prop === 'anchorElement' || prop === 'commandForElement' || prop === 'interestForElement') {
+        // anchorElement / commandForElement（anchor/commandfor 内容属性元素反射，
+        // tentative）——显式引用存储优先（IDL set，_zwInvokerTargetEl），回落内容属性
+        // id → getElementById。矩阵钉死：getter 返属性 id 解析到的元素本身（host），
+        // RT 有效性不影响 IDL getter。interestForElement 已拆独立臂（刀k208）。
+        if (prop === 'anchorElement' || prop === 'commandForElement') {
           var _ivStore = _zwInvokerTargetEl[key] ? _zwInvokerTargetEl[key][prop] : null;
           if (_ivStore != null) return _ivStore;
           var _ivAttr = (prop === 'anchorElement') ? 'anchor' : (prop === 'commandForElement') ? 'commandfor' : 'interestfor';
@@ -7384,6 +7411,25 @@
             // https://html.spec.whatwg.org/multipage/popover.html#the-popover-open-pseudo-class
             if (q === ':popover-closed') {
               return _zwReadPopover(sel, handle) !== null && !_zwTopLayer[key];
+            }
+            // 刀k208（wptfyi-html）：`:interest-source` / `:interest-target` 裸伪类——
+            // interest 活动态判定（open-ui interest-invokers explainer；tentative 语料
+            // event-timing / basic-behavior / invoker-descendants / delay-start 等 ~14 页
+            // 的 matches 纯形断言面）。source = 正持有 interest 的 invoker（show 延迟
+            // 已过、InterestEvent 已派发、未 lose）；target = 被指向的元素（通常 popover
+            // 已联动显示）。状态登记表由 part05 interest 行为机维护
+            //（globalThis.__zwK208IntState.src/tgt，键 _elKey 形 '@'+handle / sel）；
+            // 行为机未安装（懒 ensure 失败）或无登记 → 不命中，永不抛 SyntaxError。
+            // 复合选择器（`:interest-source:has-partial-interest` 等 CSS 装饰面）host
+            // 通道不特判（纯样式规则，无 JS 断言面）。
+            // https://open-ui.org/components/interest-invokers.explainer/
+            if (q === ':interest-source' || q === ':interest-target') {
+              if (typeof globalThis.__zwK208InterestEnsure === 'function') { try { globalThis.__zwK208InterestEnsure(); } catch (_eK208mi) {} }
+              var _st208 = globalThis.__zwK208IntState;
+              if (!_st208) return false;
+              var _ik208 = handle ? '@' + handle : sel;
+              var _reg208 = q === ':interest-source' ? _st208.src : _st208.tgt;
+              return !!_reg208[_ik208];
             }
             // 刀174（wptfyi-html）：`:heading` / `:heading(N)` 纯伪类——heading level
             // 判定（HTML PR #11086 headingoffset/headingreset 与 selectors 集成，
@@ -19661,7 +19707,67 @@
           var _cmdV = String(value == null ? 'null' : value);
           if (handle) __zw_set_attr_handle(handle, 'command', _cmdV);
           else { __zw_set_attr(sel, 'command', _cmdV); moAttr = 'command'; }
-        } else if (p === 'anchorElement' || p === 'interestForElement') {
+        } else if (p === 'interestForElement') {
+          var _ivTagS208 = '';
+          try { _ivTagS208 = String(_zwTagFast(sel, handle) || '').toUpperCase(); } catch (_eK208ts) { _ivTagS208 = ''; }
+          if (_ivTagS208 === 'A' || _ivTagS208 === 'AREA' || _ivTagS208 === 'BUTTON') {
+          // 刀k208（wptfyi-html）：interestForElement spec 形 setter——镜像刀106
+          // commandForElement 形（interestelement-interface 语料钉死）：①非 Element
+          // → TypeError（'throws error on assignment of non Element' 案）；②value
+          // root 为 ShadowRoot → 拒：清 store + interestfor 属性写 ''（'does not
+          // reflect set value inside shadowroot' 案 getter null；跨 shadow 入
+          // light-dom 反向允许——'across shadow root' 案目标 root = document）；
+          // ③否则 store + interestfor 属性写 element.id（无 id → ''——'reflects
+          // set value' 案 getAttribute('interestfor') 断言 ''；store 兜底供 getter
+          // attr 空时返回——见 getter 独立臂注）。null/undefined → 清 store
+          // （DC-2 既有 lenient 形保持，不写属性）。
+          // setter 落 target 变更面：重挂 show 延迟作废（'interestfor does nothing
+          // when the target changes' 案——重指后旧延迟不再触发新旧任何目标）。
+          // https://open-ui.org/components/interest-invokers.explainer/
+          if (typeof globalThis.__zwK208InterestEnsure === 'function') { try { globalThis.__zwK208InterestEnsure(); } catch (_eK208s0) {} }
+          if (value === null || value === undefined) {
+            // null/undefined → 清 store + **移除 interestfor 属性**（nullable 反射
+            // 形——attr-first getter 下残留 attr 会让 getter 经属性解析复活旧目标）。
+            if (_zwInvokerTargetEl[key]) delete _zwInvokerTargetEl[key][p];
+            if (handle) __zw_remove_attr_handle(handle, 'interestfor');
+            else { try { __zw_remove_attr(sel, 'interestfor'); } catch (_eK208n) {} moAttr = 'interestfor'; }
+          } else if (!value || typeof value !== 'object' || value.nodeType !== 1) {
+            throw new globalThis.TypeError("Failed to set the 'interestForElement' property on 'Element': The provided value is not of type 'Element'.");
+          } else {
+            var _ivValRoot208 = value, _ivG208 = 0;
+            while (_ivValRoot208 && _ivG208++ < 64) {
+              var _ivP208; try { _ivP208 = _ivValRoot208.parentNode; } catch (_eK208r) { _ivP208 = null; }
+              if (!_ivP208) break;
+              _ivValRoot208 = _ivP208;
+            }
+            var _ivReject208 = (_ivValRoot208 && ((typeof globalThis.ShadowRoot === 'function'
+              && _ivValRoot208 instanceof globalThis.ShadowRoot)
+              || (_ivValRoot208.nodeType === 11 && _ivValRoot208.host != null)));
+            if (_ivReject208) {
+              var _ivSelfRoot208 = _makeProxy(sel, handle), _ivG2b = 0;
+              while (_ivSelfRoot208 && _ivG2b++ < 64) {
+                var _ivP2b; try { _ivP2b = _ivSelfRoot208.parentNode; } catch (_eK208r2) { _ivP2b = null; }
+                if (!_ivP2b) break;
+                _ivSelfRoot208 = _ivP2b;
+              }
+              _ivReject208 = (_ivSelfRoot208 !== _ivValRoot208);
+            }
+            if (_ivReject208) {
+              if (_zwInvokerTargetEl[key]) delete _zwInvokerTargetEl[key][p];
+              if (handle) __zw_set_attr_handle(handle, 'interestfor', '');
+              else { __zw_set_attr(sel, 'interestfor', ''); moAttr = 'interestfor'; }
+            } else {
+              var _ivId208 = '';
+              try { _ivId208 = String(value.id == null ? '' : value.id); } catch (_eK208id) { _ivId208 = ''; }
+              if (!_zwInvokerTargetEl[key]) _zwInvokerTargetEl[key] = {};
+              _zwInvokerTargetEl[key][p] = value;
+              if (handle) __zw_set_attr_handle(handle, 'interestfor', _ivId208);
+              else { __zw_set_attr(sel, 'interestfor', _ivId208); moAttr = 'interestfor'; }
+            }
+            if (typeof globalThis.__zwK208InterestRetarget === 'function') { try { globalThis.__zwK208InterestRetarget(_makeProxy(sel, handle)); } catch (_eK208rt) {} }
+          }
+          } // 刀k208：A/AREA/BUTTON 接口门闭合（非三接口元素落空臂——expando 形）
+        } else if (p === 'anchorElement') {
           // DC-2 切片 2（矩阵 idl-setter 面，ReflectsHost）：anchor/interest 编程式
           // 目标存储（同 R3073 popover lenient 形）——Element → 存；null/undefined →
           // 清除。矩阵钉死：显式引用存取不随 RT 有效性改变（phase1 无效 RT 下读回 =

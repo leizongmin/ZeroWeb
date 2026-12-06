@@ -24159,6 +24159,379 @@
       return v;
     }, true],
   ], true);
+  // 刀k208（wptfyi-html）：interest invoker 行为机——hover/focus → show 延迟 →
+  // InterestEvent 可信派发 → 目标 popover 联动显隐（tentative；语料 interestfor-* ~28
+  // 页主断言面）。单活动源模型（_active）＋延迟宽限：
+  // ① enter（mouseover/focusin 目标或祖先含合法 invoker）：同源重入取消 hide 定时器
+  //    （宽限回占）；换源立即 lose 链（delay-start「between two invokers」序钉面：
+  //    loseinterest→closed→interest→open）；否则起 show 定时器（inline/author
+  //    interest-delay-start，缺省 500ms——explainer UA 默认形态；0 缺省会破
+  //    delay-start「not shown immediately」48F，500ms 缺省只留 anchor/pseudo ~24F）。
+  // ② show fire：目标 isConnected 校验（「moved out of the document」案）→
+  //    InterestEvent('interest',{source, bubbles:false, composed:true}) 可信派发
+  //    （part05 guard 印记通道）→ **defaultPrevented 即中止**（event-timing 钉面：
+  //    cancel 后无状态登记无 popover、去 hover 无 loseinterest）；登记状态 AFTER
+  //    派发（event-timing 监听器内 :interest-source/:interest-target/:popover-open
+  //    恒 false）→ popover 自动 showPopover（已开跳过——「does not close an
+  //    already-open popover」）。
+  // ③ leave（mouseout/focusout 离开活动源子树）：show 在途即取消（「Show delay is
+  //    cancelled」案）；否则起 hide 定时器（interest-delay-end，缺省 0ms）→ fire 时
+  //    loseinterest 派发（监听器内三态恒 true——状态 teardown 在派发后）→
+  //    preventDefault 保留态（「cancelled loseinterest, we still had interest」）；
+  //    否则 teardown + popover hidePopover（'closed'）。
+  // ④ setter 换目标钩 __zwK208InterestRetarget：取消 pending 定时器＋静默 teardown
+  //    （「does nothing when the target changes」案——重指后旧延迟不触发新旧任何目标）。
+  // 匿名 invoker 资格 = 本地名 a/area（须 href）/button（explainer 元素集；input-invalid
+  // 钉面）；目标解析 attr-first＋ID store 兜底（镜像 part04 getter 拆臂）。延迟读
+  // __zwInterestDelayRead（inline → author sheet walk；host 级联对 interest-delay-*
+  // 双 camel/kebab 恒 miss——探针 zz-k208-diag 定谳），machine 取 ms 数、gCS 窄臂
+  // （part01）取归一化串（'0.1s'——invoker-utils slice(0,-1)*1000 断言形）。
+  // FIXME(k208+)：Esc loseinterest 热键（retrigger-on-esc / keyboard-invalidation）、
+  // invoker 子树判定只用 DOM 祖先链（无命中测试矩形宽限）。
+  // https://open-ui.org/components/interest-invokers.explainer/
+  (function () {
+    if (typeof globalThis.__zwK208InterestEnsure === 'function') return; // 幂等
+    var _installed = false;
+    var _active = null; // { k, inv, tgt, tgtKey, showTimer, hideTimer }
+    var _state = null;  // { src:{key→rec}, tgt:{key→rec} }
+
+    function _intKeyOf(el) {
+      var s = null, h = null;
+      try { s = el.__zwSelector || null; } catch (_eKs) { s = null; }
+      try { h = el.__zwHandle || null; } catch (_eKh) { h = null; }
+      return (typeof _elKey === 'function') ? _elKey(s, h) : (h ? '@' + h : s);
+    }
+    function _parentOf(n) {
+      try { return n.parentNode || null; } catch (_eP) { return null; }
+    }
+    function _isInvokerEl(el) {
+      var tag = '';
+      try { tag = String(el.localName || '').toLowerCase(); } catch (_eT) { tag = ''; }
+      if (tag === 'button') return true;
+      if (tag === 'a' || tag === 'area') {
+        try { return !!el.hasAttribute('href'); } catch (_eH) { return false; }
+      }
+      return false;
+    }
+    function _resolveTarget(inv) {
+      var attr = null;
+      try { attr = inv.getAttribute('interestfor'); } catch (_eA) { attr = null; }
+      if (attr) {
+        var t = null;
+        try { t = document.getElementById(String(attr)); } catch (_eG) { t = null; }
+        if (!t && typeof _zwAriaResolveToken === 'function') {
+          try { t = _zwAriaResolveToken(inv, String(attr)); } catch (_eR) { t = null; }
+        }
+        if (t) return t;
+      }
+      var k = _intKeyOf(inv);
+      var store = (typeof _zwInvokerTargetEl !== 'undefined') ? _zwInvokerTargetEl[k] : null;
+      if (store) {
+        var sv = store.interestForElement;
+        if (sv && typeof sv === 'object' && sv.nodeType === 1) return sv;
+      }
+      return null;
+    }
+    // 延迟读：返回归一化秒串（'0.1s'/'10000s'/'normal'）或 ''（缺/非法）。which：
+    // 'interest-delay-start' | 'interest-delay-end' | 'interest-delay'（camel/kebab
+    // 双形入口，part01 gCS 窄臂直传 query prop 名）。
+    globalThis.__zwInterestDelayRead = function (elt, propName) {
+      if (!elt) return '';
+      var which = '';
+      var camel = '';
+      if (propName === 'interestDelayStart' || propName === 'interest-delay-start') { which = 'interest-delay-start'; camel = 'start'; }
+      else if (propName === 'interestDelayEnd' || propName === 'interest-delay-end') { which = 'interest-delay-end'; camel = 'end'; }
+      else if (propName === 'interestDelay' || propName === 'interest-delay') { which = 'interest-delay'; camel = 'both'; }
+      else return '';
+      var startRaw = '', endRaw = '';
+      var readRaw = function (sheetStyle, longhand) {
+        if (!sheetStyle) return '';
+        try { return String(sheetStyle.getPropertyValue(longhand) || ''); } catch (_eS) { return ''; }
+      };
+      var parseShorthand = function (text) {
+        // '0.23s 450ms' → [start,end]；'normal normal' → ['normal','normal']；单值双
+        // 槽同赋（explainer shorthand 形；css-shorthands 语料钉面）。
+        var toks = String(text).trim().split(/\s+/);
+        if (!toks.length || !toks[0]) return null;
+        if (toks.length === 1) return [toks[0], toks[0]];
+        return [toks[0], toks[1]];
+      };
+      // ① inline：longhand 优先，shorthand 兜底拆分。
+      var st = null;
+      try { st = elt.style || null; } catch (_eSt) { st = null; }
+      if (st) {
+        startRaw = readRaw(st, 'interest-delay-start');
+        endRaw = readRaw(st, 'interest-delay-end');
+        if (!startRaw || !endRaw) {
+          var sh = readRaw(st, 'interest-delay');
+          if (sh) {
+            var pp = parseShorthand(sh);
+            if (pp) {
+              if (!startRaw) startRaw = pp[0];
+              if (!endRaw) endRaw = pp[1];
+            }
+          }
+        }
+      }
+      // ② author sheet walk（按 selectorText 匹配；伪类/不支持 selector 逐规则吞）。
+      try {
+        var sheets = document.styleSheets;
+        for (var si = 0; si < sheets.length; si++) {
+          var rules = null;
+          try { rules = sheets[si].cssRules; } catch (_eSh) { rules = null; }
+          if (!rules) continue;
+          for (var ri = 0; ri < rules.length; ri++) {
+            var rule = rules[ri];
+            var selText = null;
+            try { selText = rule.selectorText; } catch (_eRr) { selText = null; }
+            if (!selText) continue;
+            var hit = false;
+            try { hit = elt.matches(selText); } catch (_eM) { hit = false; }
+            if (!hit) continue;
+            var rstyle = null;
+            try { rstyle = rule.style; } catch (_eRs) { rstyle = null; }
+            if (!rstyle) continue;
+            if (!startRaw) startRaw = readRaw(rstyle, 'interest-delay-start');
+            if (!endRaw) endRaw = readRaw(rstyle, 'interest-delay-end');
+            if (!startRaw || !endRaw) {
+              var rsh = readRaw(rstyle, 'interest-delay');
+              if (rsh) {
+                var rp = parseShorthand(rsh);
+                if (rp) {
+                  if (!startRaw) startRaw = rp[0];
+                  if (!endRaw) endRaw = rp[1];
+                }
+              }
+            }
+          }
+        }
+      } catch (_eWalk) {}
+      var norm = function (raw) {
+        var t = String(raw || '').trim().toLowerCase();
+        if (!t) return '';
+        if (t === 'normal' || t === 'inherit' || t === 'initial' || t === 'unset' || t === 'revert') return 'normal';
+        var m = /^(\d+(?:\.\d+)?)(ms|s)$/.exec(t);
+        if (!m) return '';
+        var v = Number(m[1]);
+        if (m[2] === 'ms') v = v / 1000;
+        if (v < 0) return '';
+        return String(v) + 's';
+      };
+      var nStart = norm(startRaw), nEnd = norm(endRaw);
+      if (camel === 'start') return nStart;
+      if (camel === 'end') return nEnd;
+      return (nStart || 'normal') + ' ' + (nEnd || 'normal');
+    };
+    var _delayMs = function (inv, which) {
+      var raw = '';
+      try { raw = globalThis.__zwInterestDelayRead(inv, which === 'start' ? 'interest-delay-start' : 'interest-delay-end'); } catch (_eD) { raw = ''; }
+      if (raw && raw !== 'normal') {
+        var v = Number(raw.slice(0, -1)) * 1000;
+        if (v >= 0 && v === v) return v;
+      }
+      // 缺省：show 500ms（explainer UA 默认形态；0 会破 delay-start not-immediately
+      // 48F），hide 0ms。
+      return which === 'start' ? 500 : 0;
+    };
+    var _isConnected = function (n) {
+      try { return n.isConnected !== false; } catch (_eC) { return true; }
+    };
+    var _popoverShow = function (tgt) {
+      try {
+        if (tgt && typeof tgt.hasAttribute === 'function' && tgt.hasAttribute('popover')
+            && typeof tgt.matches === 'function' && !tgt.matches(':popover-open')
+            && typeof tgt.showPopover === 'function') {
+          tgt.showPopover();
+        }
+      } catch (_eSh) {}
+    };
+    var _popoverHide = function (tgt) {
+      try {
+        if (tgt && typeof tgt.hasAttribute === 'function' && tgt.hasAttribute('popover')
+            && typeof tgt.matches === 'function' && tgt.matches(':popover-open')
+            && typeof tgt.hidePopover === 'function') {
+          tgt.hidePopover();
+        }
+      } catch (_eHd) {}
+    };
+    var _teardown = function (rec) {
+      try { if (_state && _state.src[rec.k]) delete _state.src[rec.k]; } catch (_eT1) {}
+      try { if (_state && rec.tgtKey && _state.tgt[rec.tgtKey]) delete _state.tgt[rec.tgtKey]; } catch (_eT2) {}
+      if (_active === rec) _active = null;
+    };
+    var _dispatchInt = function (rec, type) {
+      // 派发时状态面：'interest' 未登记（event-timing 监听器内三态 false）、
+      // 'loseinterest' 已登记（三态 true）——teardown/登记均在本函数外。
+      var tgt = rec.tgt;
+      if (!tgt) return { prevented: false, dispatched: false };
+      var ev = null;
+      try {
+        // cancelable: true——interest/loseinterest 均可取消（event-timing「(and event
+        // canceled)」与 on-popover-behavior preventDefault 案钉面；缺省 false 使
+        // preventDefault 无效、popvover 照开）。
+        ev = new globalThis.InterestEvent(type, { source: rec.inv, bubbles: false, composed: true, cancelable: true });
+      } catch (_eC) { ev = null; }
+      if (!ev) return { prevented: false, dispatched: false };
+      try { ev._zwUaDispatch = true; ev._zwTrustedV = true; } catch (_eTr) {}
+      var prevented = false;
+      try { prevented = !tgt.dispatchEvent(ev); } catch (_eD) { prevented = false; }
+      return { prevented: prevented, dispatched: true };
+    };
+    var _showFire = function (rec) {
+      if (_active !== rec) return;
+      rec.showTimer = null;
+      rec.showMicro = false;
+      var tgt = rec.tgt;
+      if (!tgt || !_isConnected(tgt) || !_isConnected(rec.inv)) return;
+      var r = _dispatchInt(rec, 'interest');
+      if (r.prevented) return; // cancel：无状态无 popover（event-timing 钉面）
+      _state.src[rec.k] = rec;
+      var tk = _intKeyOf(tgt);
+      if (tk) { rec.tgtKey = tk; _state.tgt[tk] = rec; }
+      _popoverShow(tgt);
+    };
+    var _loseFire = function (rec) {
+      if (_active !== rec) return;
+      rec.hideTimer = null;
+      rec.hideMicro = false;
+      if (!_state.src[rec.k]) return; // 未曾 gained（宽限窗内 show 已取消态）
+      var r = _dispatchInt(rec, 'loseinterest');
+      if (r.prevented) return; // cancel：保状态保 popover（event-timing 钉面）
+      _teardown(rec);
+      _popoverHide(rec.tgt);
+    };
+    var _cancelOne = function (rec, which) {
+      if (which === 'show') {
+        if (rec.showTimer != null) { try { clearTimeout(rec.showTimer); } catch (_eC1) {} rec.showTimer = null; }
+        rec.showMicro = false;
+      } else {
+        if (rec.hideTimer != null) { try { clearTimeout(rec.hideTimer); } catch (_eC2) {} rec.hideTimer = null; }
+        rec.hideMicro = false;
+      }
+    };
+    var _cancelTimers = function (rec) { _cancelOne(rec, 'show'); _cancelOne(rec, 'hide'); };
+    // fire 调度（刀k208）：delay ≤ 0 → **microtask**（探针 zz-k208-diag 定谳——引擎
+    // turn（runner Actions execute_script）挂的 0ms setTimeout 不随页 turn 的 rAF 泵
+    // drain，页 turn 泵（页定时器 await）才排；microtask 于本 eval 尾即排，Actions
+    // turn 与页 turn 双通用）；delay > 0 → setTimeout（delay-start 100-800ms 变体的
+    // 页定时器 await 窗口内由 coordinator 泵 drain——wait250 探针实证）。
+    var _armFire = function (rec, kind, delayMs) {
+      var fire = function () {
+        if (kind === 'show') { if (_active === rec) _showFire(rec); }
+        else { if (_active === rec) _loseFire(rec); }
+      };
+      if (delayMs <= 0) {
+        if (kind === 'show') { rec.showTimer = null; rec.showMicro = true; }
+        else { rec.hideTimer = null; rec.hideMicro = true; }
+        Promise.resolve().then(function () {
+          try {
+            if (kind === 'show') { if (!rec.showMicro) return; rec.showMicro = false; }
+            else { if (!rec.hideMicro) return; rec.hideMicro = false; }
+            fire();
+          } catch (_eM) {}
+        });
+      } else {
+        var t = setTimeout(function () { try { fire(); } catch (_eT) {} }, delayMs);
+        if (kind === 'show') { rec.showTimer = t; rec.showMicro = false; }
+        else { rec.hideTimer = t; rec.hideMicro = false; }
+      }
+    };
+    var _enterCandidate = function (el) {
+      if (!_state) return;
+      var inv = null, n = el, guard = 0;
+      while (n && guard++ < 64) {
+        if (_isInvokerEl(n)) {
+          var t = _resolveTarget(n);
+          if (t) { inv = n; break; }
+        }
+        n = _parentOf(n);
+      }
+      if (!inv) return;
+      var k = _intKeyOf(inv);
+      if (!k) return;
+      if (_active && _active.k === k) {
+        // 同源重入：宽限回占（取消 pending hide；gained 态或 show 在途均不动）。
+        _cancelOne(_active, 'hide');
+        return;
+      }
+      if (_active) {
+        // 换源：show 在途仅取消（无 gain 无 lose）；gained 态立即 lose 链＋popover
+        // 即时 hide（delay-start「between two invokers」序：loseinterest→closed）。
+        var old = _active;
+        _cancelTimers(old);
+        _active = null;
+        if (_state.src[old.k]) {
+          var r = _dispatchInt(old, 'loseinterest');
+          if (!r.prevented) {
+            _teardown(old);
+            _popoverHide(old.tgt);
+          } else {
+            // cancel loseinterest：保旧态不现实（源已离开）——静默 teardown 与
+            // _loseFire 的 cancel 形对齐但 popover 不 hide（explainer 无此混面）。
+            _teardown(old);
+          }
+        }
+      }
+      var tgt = _resolveTarget(inv);
+      var rec = { k: k, inv: inv, tgt: tgt, tgtKey: null, showTimer: null, showMicro: false, hideTimer: null, hideMicro: false };
+      _active = rec;
+      _armFire(rec, 'show', _delayMs(inv, 'start'));
+    };
+    var _inSubtreeOf = function (el, root) {
+      var n = el, guard = 0;
+      while (n && guard++ < 64) {
+        if (n === root) return true;
+        n = _parentOf(n);
+      }
+      return false;
+    };
+    var _leaveCandidate = function (el) {
+      if (!_active) return;
+      if (!_inSubtreeOf(el, _active.inv)) return;
+      if (_active.showTimer != null || _active.showMicro) {
+        // show 在途离开：取消不 gain（delay-start「Show delay is cancelled」案）。
+        _cancelOne(_active, 'show');
+        _active = null;
+        return;
+      }
+      if (_active.hideTimer != null || _active.hideMicro) return; // 已挂
+      if (!_state.src[_active.k]) return; // 未 gain（cancel interest 后离开：无事件）
+      var rec = _active;
+      _armFire(rec, 'lose', _delayMs(rec.inv, 'end'));
+    };
+    var _onOver = function (e) {
+      try { _enterCandidate(e.target); } catch (_eO) {}
+    };
+    var _onOut = function (e) {
+      try { _leaveCandidate(e.target); } catch (_eO2) {}
+    };
+    var ensure = function () {
+      if (_installed) return;
+      if (typeof document === 'undefined' || !document || typeof document.addEventListener !== 'function') return;
+      _installed = true;
+      _state = { src: {}, tgt: {} };
+      globalThis.__zwK208IntState = _state;
+      document.addEventListener('mouseover', _onOver, true);
+      document.addEventListener('mouseout', _onOut, true);
+      document.addEventListener('focusin', _onOver, true);
+      document.addEventListener('focusout', _onOut, true);
+    };
+    globalThis.__zwK208InterestEnsure = ensure;
+    // setter 换目标钩：pending 定时器全取消＋静默 teardown（delay-start「target
+    // changes」案——重指后旧延迟不触发新旧任何目标）。
+    globalThis.__zwK208InterestRetarget = function (inv) {
+      try {
+        if (!inv || !_state) return;
+        var k = _intKeyOf(inv);
+        if (_active && _active.k === k) {
+          _cancelTimers(_active);
+          if (_state.src[_active.k]) _teardown(_active);
+        }
+      } catch (_eRt) {}
+    };
+    try { ensure(); } catch (_eEns) {}
+    try { setTimeout(function () { try { ensure(); } catch (_eEns2) {} }, 0); } catch (_eEns3) {}
+  })();
   // js-dom M4 R110（WPT Event-init-while-dispatching）：legacy initXxxEvent 族补齐——
   // initUIEvent / initMouseEvent / initKeyboardEvent。共同语义（spec 各接口 init 方法步骤 1）：
   // ① **dispatch flag set → return**（派发中 no-op，用 R106 `_zwDispatching` 计数）；
