@@ -16529,6 +16529,24 @@
     var attr = null;
     try { attr = el.getAttribute('form'); } catch (_eAttr117d) { attr = null; }
     if (attr != null) {
+      // 刀k221：摘除仿真/文档树门——attr 域按 spec 元素树解析（HTML #form-owner
+      // 步 1：form 内容属性在**元素节点树**内按 id 命中）。已摘除元素元素树＝
+      // 自身子树，文档 getElementById 恒命中旧 form（callback 页 Disassociation
+      // 「pd.remove() → history +null」红点）；pending 窗（升级 walk 先于宿主
+      // attach，probe117d 钉⑦）无文档查询语义同 gate。
+      // https://html.spec.whatwg.org/multipage/forms.html#form-owner
+      var _elInDoc = false, _elCut = false, _c221 = el, _g221 = 0;
+      while (_c221 && _g221++ < 64) {
+        if (cutEl != null && _c221 === cutEl) { _elCut = true; break; }
+        var _nd221 = 0;
+        try { _nd221 = _c221.nodeType; } catch (_eNd221) { break; }
+        if (_nd221 === 9 || _c221 === globalThis.document) { _elInDoc = true; break; }
+        var _de221 = null;
+        try { _de221 = globalThis.document.documentElement; } catch (_eDe221) { _de221 = null; }
+        if (_de221 && _c221 === _de221) { _elInDoc = true; break; }
+        try { _c221 = _c221.parentNode; } catch (_eUp221b) { break; }
+      }
+      if (_elCut || !_elInDoc) return null;
       var t = _zwCeFormById117(attr, el);
       if (t && typeof t === 'object' && !_cutContains(t)) {
         return t; // _zwCeFormById117 已保证 tag === FORM
@@ -16685,6 +16703,25 @@
       },
       enumerable: true, configurable: true
     });
+    // ValidityState 标志位同步（store → 缓存对象）。刀k221：setValidity 收尾
+    // 同步缓存对象——判据页 'validity and setValidity()' 取一次 validity 引用
+    // 跨多次 setValidity 断言（spec ValidityState live：标志位读恒当前态，
+    // 持有引用不重取 getter 也须见更新——k220 只做 getter 恒等缓存，setValidity
+    // 未回写缓存对象＝持有引用恒旧值红点）。
+    function _zwSyncValidity117(host) {
+      var o = _ceValidityStateCache.get(host);
+      if (!o) return;
+      var st = _ceValidityStore.get(host);
+      var keys = ['valueMissing', 'typeMismatch', 'patternMismatch', 'tooLong',
+        'tooShort', 'rangeUnderflow', 'rangeOverflow', 'stepMismatch', 'badInput',
+        'customError'];
+      var any = false;
+      for (var ki = 0; ki < keys.length; ki++) {
+        o[keys[ki]] = !!(st && st.has && st.flags && st.flags[keys[ki]]);
+        if (o[keys[ki]]) any = true;
+      }
+      o.valid = !any;
+    }
     // setValidity（期3 最小面：flags dict 存储＋message＋anchor 子树校验；约束
     // 联动/reportValidity UI 面 k117e 续——FIXME: anchor 提示 UI 不实现）。
     // 刀k220 修订（ElementInternals-validation 9F 归因）：①customError 由
@@ -16718,6 +16755,16 @@
         }
         if (!any) m = '';
         if (anchor != null) {
+          // 刀k221：anchor 命名空间门先行（spec 步——anchor 非 HTML 命名空间抛
+          // TypeError，先于后代走查；判据页 createElementNS('some-random-namespace',
+          // 'foo') 为 host 子元素时走查命中不抛＝"did not throw" 红点）。
+          // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-elementinternals-setvalidity
+          var ancNs = null;
+          try { ancNs = anchor.namespaceURI; } catch (_eAncNs) { ancNs = null; }
+          if (ancNs !== 'http://www.w3.org/1999/xhtml') {
+            throw new TypeError(
+              "Failed to execute 'setValidity' on 'ElementInternals': The provided anchor is not an HTMLElement.");
+          }
           var found = false, cur = anchor, hops = 0;
           while (cur && hops++ < 64) {
             if (cur === host) { found = true; break; }
@@ -16732,6 +16779,7 @@
           }
         }
         _ceValidityStore.set(host, { flags: f, message: m, any: any, has: true });
+        _zwSyncValidity117(host); // 刀k221：持有 ValidityState 引用同步（live 语义）
       },
       writable: true, enumerable: true, configurable: true
     });
@@ -16794,16 +16842,7 @@
           };
           _ceValidityStateCache.set(host, o);
         }
-        var st = _ceValidityStore.get(host);
-        var keys = ['valueMissing', 'typeMismatch', 'patternMismatch', 'tooLong',
-          'tooShort', 'rangeUnderflow', 'rangeOverflow', 'stepMismatch', 'badInput',
-          'customError'];
-        var any = false;
-        for (var ki = 0; ki < keys.length; ki++) {
-          o[keys[ki]] = !!(st && st.has && st.flags && st.flags[keys[ki]]);
-          if (o[keys[ki]]) any = true;
-        }
-        o.valid = !any;
+        _zwSyncValidity117(host);
         return o;
       },
       enumerable: true, configurable: true
@@ -24834,6 +24873,11 @@
       if (cand && typeof cand === 'object') {
         try {
           if (_zwIsLabelableSelTag(cand.__zwSelector, cand.__zwHandle)) return cand;
+          // 刀k221：FACE 臂（form-associated custom element 属 labelable——
+          // ElementInternals-labels 页 label.control 钉面；plain 面
+          // _zwIsLabelablePlain117 既有同臂，trap 世界两调用点补齐）。
+          // https://html.spec.whatwg.org/multipage/forms.html#category-label
+          try { if (_zwCeIsFace117(cand)) return cand; } catch (_eTagF221) {}
         } catch (_eTag) {}
         // DC-2 切片 2（矩阵 control 行，ReflectsHostReadOnly / IsNull 二态）：@for 指向
         // shadow host 且 RT 目标 labelable → 返 host 元素本身；RT 目标非 labelable 或
@@ -24874,6 +24918,8 @@
       var dEl = flat4004[di];
       try {
         if (_zwIsLabelableSelTag(dEl.__zwSelector, dEl.__zwHandle)) return dEl;
+        // 刀k221：FACE 臂（同 for 臂——label 子树内 CE 控件命中）。
+        try { if (_zwCeIsFace117(dEl)) return dEl; } catch (_eL221) {}
       } catch (_eL) {}
     }
     return null;
@@ -33058,7 +33104,16 @@
     // Detached HTML fragments still need synchronous form-owner lookup: feature
     // probes commonly set innerHTML and inspect input.form before the host applies
     // its queued DOM mutation.
-    Object.defineProperty(node, 'form', { get: _zwFormGet, configurable: true });
+    Object.defineProperty(node, 'form', { get: function () {
+      // 刀k221：FACE 臂先行——plain 世界 own accessor 每 plain 节点构造期安装，
+      // 恒遮蔽 form-associated CE 的类 getter `.form`（innerHTML 解析产物全数
+      // 中招＝callback 页 innerHTML 形 `.form` 红点；trap 世界与 createElement
+      // 产物不经此处，静态解析经 trap 亦不中）。spec：FACE 的 .form IDL 即
+      // ElementInternals form owner（HTML #dom-elementinternals-form）。
+      // https://html.spec.whatwg.org/multipage/forms.html#dom-label-form
+      try { if (_zwCeIsFace117(this)) return _zwCeFormOwner117(this); } catch (_e221f) {}
+      return _zwFormGet.call(this);
+    }, configurable: true });
     // 刀117d：plain 世界 form-associated IDL 面——按 tag 装 own accessor（每节点
     // 构造期一次；trap 世界不达此处，part04/part05 机器面零重叠）。
     var _m117Tag = '';
