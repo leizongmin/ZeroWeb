@@ -190,6 +190,26 @@
 #     pin efcaa5bb87 取件补入 559B（md5 d81e85338193ca37cde14532e14b3a16，
 #     2026-11-17；HTTPS git clone 降级窗走 raw CDN 单文件通道）——升级新
 #     ref 后需重新补）
+#   - R5595（2026-12-07）全红集缺失二进制资源批量补入（普查 26 项勘根＝打包缺口
+#     非引擎缺陷面，先例 R5274/R5276/s227/s282 族）：外层树补 10 件随主仓 tracked
+#     （css/support/{swatch-green,swatch-red,1x1-green}.png（1x1-green 外树 60 案
+#     引用面）、images/{background,checkerboard.svg,green,grgr-256x256}.png、
+#     fonts/CSSTest/csstest-basic-regular.ttf、fonts/noto/NotoNaskhArabic-regular.ttf
+#     ——上游已改 .woff2，按内容存 .ttf 名（字体解码按内容不按扩展名））、
+#     css/css-multicol/invalid.jpg（案语义坏图，24B 手造）；内嵌旧全量树
+#     （wpt-data/wpt-data 符号链接 → 本机 ZeroWeb-2 同径 ignored 目录，不入任何
+#     git）补 15 件（filter-function/resources/green-transparent-{100x100,200x200,
+#     20x10,80x80}.png——filter-function ×6 全翻绿；css/css-values/green.png 与
+#     css/support/1x1-green.png——inline-cache-base-uri-cssom、display-contents-
+#     root-background 翻绿；css-fonts/resources/avar/{rvrnTestAvar2,
+#     DesignSpaceWarpTestAvar2}[opsz,wdth,wght].ttf（CSS url 转义已还原；案仍红＝
+#     引擎 avar2 域非资源层）；css-font-loading/resources/Gen{I,R}102.woff2、
+#     compositing/mix-blend-mode/support/red.png、css-images/support/
+#     {checkerboard,small-border}.png、css-page/support/cat.png、images/
+#     blank-highlight.png——余案红腿归各引擎域，资源层已自洽）；AHEM_whitespace.ttf
+#     上游已删除不补（font-family-rule-002a.xht 恒红挂账）；普查中 filter-external-
+#     002-filter.svg 为伪影（案源 url 值带前导空格），实件已在——升级新 ref 后
+#     外层件随主仓 checkout 恢复，内嵌件按本清单重新补
 
 set -euo pipefail
 
