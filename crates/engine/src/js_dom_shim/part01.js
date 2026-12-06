@@ -1494,6 +1494,7 @@
         if (_zwPvStackList('auto').length === 0 && _zwPvStackList('hint').length === 0) _pv5400Cap = true;
       }
       _zwTopLayer[key] = true;
+      _zwK215PushShowing(); // 刀k215：showing 集合同步推 gCS 通道（关态 display:none 退场）
       // spec：effectiveType=Hint 且 ancestor mode=auto → document's hint stack parent = ancestor
       //（top layer 入册后落位——hint stack parent 恒为 auto 项，hint-hierarchy weirdness 1/4/5 栈形钉面）。
       if (_p117Eff === 'hint' && _p117Ancestor && _zwPvMode[_p117Ancestor.k] === 'auto') _zwPvHintStackParent = _p117Ancestor.k;
@@ -1697,12 +1698,15 @@
         if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('hidePopover: element is not connected', 'InvalidStateError');
       }
       delete _zwTopLayer[key];
+      _zwK215PushShowing(); // 刀k215：showing 集合清态同步推 gCS 通道（关态 display:none 生效）
       _zwPvCleanupMode(key); // mode 出册 + hint stack parent 尾步（本体被隐或 hint 列表空 → null）
       // 刀k212（interest invoker）：目标 popover 关闭即 interest 丢失——机器自 initiated
       // 的 hide 因 teardown 先删标记而静默（零回归面）；换源后 popover 机 show walk 外关
       // 案 fire 可取消 loseinterest（keyboard-behavior test 6 第 4 事件钉面；prevented
       // 保标记——explainer「cancelled loseinterest, we still had interest」）。
       try { if (globalThis.__zwK212TargetHidden) globalThis.__zwK212TargetHidden(key); } catch (_eK212Th) {}
+      // 刀k215（menu invoker :open 清册）：hide 即清 invoker 表本目标的登记
+      try { if (globalThis.__zwK215MenuTargetHidden) globalThis.__zwK215MenuTargetHidden(key); } catch (_eK215Th) {}
       if (fireEvents) _dispatchWithBubble(key, sel, handle, _makeToggleEvent('toggle', 'open', 'closed', false, _pivSrc));
       // 刀171：popover hiding focusing steps（spec hide popover 步 19/20）——previously
       // focused 非空（读即清，重开重捕获）且 focusRestore（spec focusPreviousElement）
@@ -1771,6 +1775,7 @@
       if (k in _zwPvPosCache) delete _zwPvPosCache[k]; // 刀168：position 快照失效
       delete _expando[k + '::pvPrevFocusedR5400']; // 刀171：disconnect 隐不还原焦点（spec hide popover(element, false, …)），簿记同清
     }
+    _zwK215PushShowing(); // 刀k215：disconnect 清态同步推 gCS 通道（循环尾单次全量推送，幂等）
   }
   // R4200（html-semantics M2 切片 22）：dialog toggle 事件任务队列——R4009 details
   // 同款 per-element key 去重合并（同任务多次开合单事件，oldState = 本任务首个真
@@ -1928,6 +1933,7 @@
     //（modal-dialog-in-visibility-hidden），拍间轮询通道该断言面恒 stale。
     // 全量推送 AllSels 现值幂等，嵌套 showModal 无序漂移。
     if (typeof __zw_set_modal_state === 'function') { try { __zw_set_modal_state(_zwDialogModalAllSelsRaw()); } catch (_eMs) {} }
+    _zwK215PushShowing(); // 刀k215：dialog 入 top-layer 同步推 showing 集合（全量幂等）
     // 刀171：show a modal dialog 隐 popover（spec：hide popovers until(document,
     // dialog's nearest inclusive open popover, false, true)——endpoint 非 null 时栈中
     // endpoint 及其祖先保持打开：dialog 嵌在 popover 内（top-layer-nesting『with
@@ -1987,6 +1993,7 @@
     // s373：模态集清态同步推 gCS 通道（镜像 showModal 推送点；close 后同 turn
     // gCS 须见空集——visibility 继承恢复/`:modal` 退匹配）。
     if (typeof __zw_set_modal_state === 'function') { try { __zw_set_modal_state(_zwDialogModalAllSelsRaw()); } catch (_eMs2) {} }
+    _zwK215PushShowing(); // 刀k215：模态 close 出 top-layer 同步推 showing 集合
     if (returnValue !== undefined) _expando[key + '::returnValue'] = String(returnValue);
     // R4600（html-semantics M2 切片 26）：焦点恢复（spec close-the-dialog
     // previously focused element 尾步——dialog-closedby corner-cases focusin-showModal
@@ -2066,6 +2073,7 @@
     if (_msI !== -1) _zwDialogModalStack.splice(_msI, 1);
     // s373：open 属性直写移除的模态清态同步推 gCS 通道（镜像 close-the-dialog 推送点）。
     if (typeof __zw_set_modal_state === 'function') { try { __zw_set_modal_state(_zwDialogModalAllSelsRaw()); } catch (_eMs3) {} }
+    _zwK215PushShowing(); // 刀k215：open 属性直写关闭出 top-layer 同步推 showing 集合
     _zwDialogQueueCloseEvent4200(key, sel, handle);
     _zwDialogToggleQueueNotify4200(key, sel, handle, true, null);
   }
@@ -2480,6 +2488,36 @@
     return '';
   }
   globalThis._zwDialogModalAllSelsRaw = _zwDialogModalAllSelsRaw;
+  // 刀k215（wptfyi-html）：popover showing selector 全量列表——menu redesign
+  // menulist 关态 UA display:none（style-system UA 注入臂，Rust 判定
+  // `Document::is_popover_showing`）的 Rust 面真相源。showing 态只在 shim JS
+  // `_zwTopLayer` top-layer 表（DOM 序列化不携带，且无 open 属性可过滤——与
+  // modal 通道的差异面），镜像 `_zwDialogModalAllSelsRaw` 语义：不过滤连接态
+  //（show/hide 同 turn 推送，stale selector 由 compute 侧 query_selector 解析
+  // 落空）；dialog showModal 项同表（consumer 侧 tag 门不吃）。消费通道：
+  // ①`__zw_set_popover_showing_state` 宿主回调 → RUNNER_POPOVER_SHOWING_SELECTORS
+  // → gCS 代际槽（同 turn gCS 断言，拍间轮询恒 stale）；②runner 探测环轮询 →
+  // pipeline `set_popover_showing_selectors` → render fresh-parse。
+  function _zwPopShowingAllSelsRaw() {
+    try {
+      var _ppKeys = _zwTopLayer ? Object.keys(_zwTopLayer) : [];
+      var _ppOut = [];
+      for (var _ppI = 0; _ppI < _ppKeys.length; _ppI++) {
+        var _ppP = _proxyCache[_ppKeys[_ppI]];
+        var _ppS = _ppP ? _ppP.__zwSelector : null;
+        if (_ppS) _ppOut.push(_ppS);
+      }
+      return _ppOut.join(',');
+    } catch (_ePp) {}
+    return '';
+  }
+  globalThis._zwPopShowingAllSels = _zwPopShowingAllSelsRaw;
+  // 刀k215：showing 态变化同步推 gCS 通道（镜像 s373 modal 推送点——WPT test()
+  // 同 turn 内 gCS 断言在下一拍前执行）。全量推送现值幂等，嵌套 show/hide 多次
+  // 推送无序漂移。
+  function _zwK215PushShowing() {
+    if (typeof __zw_set_popover_showing_state === 'function') { try { __zw_set_popover_showing_state(_zwPopShowingAllSelsRaw()); } catch (_eK215ps) {} }
+  }
   // 宿主 hit-test 谓词入口（runner resolve_pointer_target 页面域调用；shim 内
   // 部消费者走词法绑定不经此）。
   globalThis._zwDialogModalFocusGateOk = _zwDialogModalFocusGateOk;
@@ -3667,6 +3705,20 @@
       if (withInvoker && invKey != null && tProxy) _zwK210MenuInvokerOfTarget[invKey] = tProxy;
     } catch (_eK211mi) {}
   }
+  // 刀k215（menu invoker :open 清册）：hide 即清——k211 判定「登记且目标现开」模型
+  // 缺陷：目标经其他命令（他 invoker／直接 showPopover）重开时旧 invoker 复活 :open
+  //（menuitem-activate test 6 line 284 钉面）。Chrome 语义 hide popover 后 invoker
+  // 不再呈 open；重开只登记新 invoker。按 target proxy 身份遍历清册（part01
+  // _zwHidePopover 隐藏完成点挂；disconnect 面不走本钩，同 k212 覆盖边界）。
+  globalThis.__zwK215MenuTargetHidden = function (key) {
+    try {
+      var _k215T = _proxyCache[key];
+      if (!_k215T) return;
+      for (var _k215I in _zwK210MenuInvokerOfTarget) {
+        if (_zwK210MenuInvokerOfTarget[_k215I] === _k215T) delete _zwK210MenuInvokerOfTarget[_k215I];
+      }
+    } catch (_eK215Th) {}
+  };
   // 激活互斥：遍历 shown 表，关「激活项祖先链外」的 open popover（目标自身豁免；
   // 失效项 GC）。已开 no-op 路径同样执行（menuitem-activate test 1 line 106 钉面）。
   function _zwK211ExclusiveDismiss(selfProxy, target) {
@@ -19118,7 +19170,7 @@
   // M2 RFC s1（FR-10）：锁态/激活 per-page 清理——_pl*（含 _plUnadjusted）+ _fs*（fullscreen
   // 同族跨导航泄漏，用户 2026-10-19 确认随修）+ 瞬态激活双旗。导航后新文档无锁、无激活；
   // 清零不派事件（文档已替换，无监听面意义）。
-  globalThis.__zw_reset_form_state = function() { _inputValues = {}; globalThis.__zwTdVisibleTargets = {}; _inputValuesSet = {}; _inputDefault = {}; _inputDefaultDirty = {}; _boolDefault = {}; _boolDefaultDirty = {}; _checkedDirtyState = {}; _optSelectedDirty = {}; _optSelectedClean = {}; _optSelAttrDefault = {}; _inputFiles = {}; _classCache = {}; _customValidity = {}; _userEdited = {}; _s128ChgBase = {}; _indeterminate = {}; _textSelection = {}; _numberEditor = {}; _outputDefault = {}; _outputValue = {}; _resourceStates = {}; _shadowRoots = {}; _shadowHandles = {}; _shadowHandleMeta = {}; _handleChildren = {}; _expando = {}; _scrollOffsets = {}; _winScroll = { top: 0, left: 0 }; _elementAnimations = {}; _pointerCapture = {}; _zwTopLayer = {}; _zwPvMode = {}; _zwPvHintStackParent = null; _zwPvHiding = {}; _zwPopoverLdDown = undefined; _popoverTargetEl = {}; _zwInvokerTargetEl = {}; _zwCanvasCtx = {}; _zwDialogModal = {}; _zwDialogModalStack = []; if (typeof __zw_set_modal_state === 'function') { try { __zw_set_modal_state(''); } catch (_eMsR) {} } _zwDialogInvokerSourceR4400 = {}; if (typeof _zwDetailsToggleQ4009 !== 'undefined') _zwDetailsToggleQ4009 = {}; if (typeof _zwDetailsToggleSourceR4400 !== 'undefined') _zwDetailsToggleSourceR4400 = {}; _zwPopoverInvokerSourceR4400 = {}; _plKey = null; _plSel = null; _plHandle = null; _plTarget = null; _plUnadjusted = false; _fsKey = null; _fsSel = null; _fsHandle = null; _zwTransientActive = false; _zwActiveEver = false; if (typeof globalThis.__zwDetailsInitOpen5254 !== 'undefined') globalThis.__zwDetailsInitOpen5254 = {}; if (typeof globalThis.__zwDetailsInitOpenMark5254 === 'function') globalThis.__zwDetailsInitOpenMark5254(); if (typeof globalThis.__zw_pointer_reset === 'function') globalThis.__zw_pointer_reset(); };
+  globalThis.__zw_reset_form_state = function() { _inputValues = {}; globalThis.__zwTdVisibleTargets = {}; _inputValuesSet = {}; _inputDefault = {}; _inputDefaultDirty = {}; _boolDefault = {}; _boolDefaultDirty = {}; _checkedDirtyState = {}; _optSelectedDirty = {}; _optSelectedClean = {}; _optSelAttrDefault = {}; _inputFiles = {}; _classCache = {}; _customValidity = {}; _userEdited = {}; _s128ChgBase = {}; _indeterminate = {}; _textSelection = {}; _numberEditor = {}; _outputDefault = {}; _outputValue = {}; _resourceStates = {}; _shadowRoots = {}; _shadowHandles = {}; _shadowHandleMeta = {}; _handleChildren = {}; _expando = {}; _scrollOffsets = {}; _winScroll = { top: 0, left: 0 }; _elementAnimations = {}; _pointerCapture = {}; _zwTopLayer = {}; _zwPvMode = {}; _zwPvHintStackParent = null; _zwPvHiding = {}; _zwPopoverLdDown = undefined; _popoverTargetEl = {}; _zwInvokerTargetEl = {}; _zwCanvasCtx = {}; _zwDialogModal = {}; _zwDialogModalStack = []; if (typeof __zw_set_modal_state === 'function') { try { __zw_set_modal_state(''); } catch (_eMsR) {} } if (typeof _zwK215PushShowing === 'function') { try { _zwK215PushShowing(); } catch (_eK215R) {} } _zwDialogInvokerSourceR4400 = {}; if (typeof _zwDetailsToggleQ4009 !== 'undefined') _zwDetailsToggleQ4009 = {}; if (typeof _zwDetailsToggleSourceR4400 !== 'undefined') _zwDetailsToggleSourceR4400 = {}; _zwPopoverInvokerSourceR4400 = {}; _plKey = null; _plSel = null; _plHandle = null; _plTarget = null; _plUnadjusted = false; _fsKey = null; _fsSel = null; _fsHandle = null; _zwTransientActive = false; _zwActiveEver = false; if (typeof globalThis.__zwDetailsInitOpen5254 !== 'undefined') globalThis.__zwDetailsInitOpen5254 = {}; if (typeof globalThis.__zwDetailsInitOpenMark5254 === 'function') globalThis.__zwDetailsInitOpenMark5254(); if (typeof globalThis.__zw_pointer_reset === 'function') globalThis.__zw_pointer_reset(); };
 
   // 现代动态 reftest 常用模式：`requestAnimationFrame(() => requestAnimationFrame(() => { …setup…; takeScreenshot(); }))`
   // 把 DOM setup 延迟到「布局/绘制后」。harness 在脚本+load 派发后才截图，故 rAF

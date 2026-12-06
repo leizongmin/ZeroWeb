@@ -2975,6 +2975,27 @@ impl WebView {
         self.pipeline.set_modal_dialog_selectors(selectors);
     }
 
+    /// 刀k215：同步运行时 popover showing selector 列表（runner 探测环轮询 shim
+    /// `_zwPopShowingAllSels()`）——menulist 关态 UA display:none 的 render 注入源
+    ///（pipeline `set_popover_showing_selectors` 透传）。
+    #[doc(hidden)]
+    pub fn set_popover_showing_selectors(&mut self, selectors: Vec<String>) {
+        self.pipeline.set_popover_showing_selectors(selectors);
+    }
+
+    /// 刀k215：runtime showing 态变化后的布局同步（runner 探测环专用）——popover
+    /// show/hide 无 DOM mutation，`refresh_if_html_changed` 的 HTML 差分门恒 no-op；
+    /// showing 态只在 shim JS 栈（`_zwTopLayer` 表），须强制 render＋布局矩形快照
+    /// 刷新才能让 menulist 关态 UA display:none ↔ 开态切换落到 gBCR 命中面。
+    #[doc(hidden)]
+    pub fn refresh_runtime_state(&mut self) {
+        self.render();
+        self.refresh_layout_rect_snapshot();
+        // 刀k215：快照已承载现 showing 集（调用方均先推 pipeline 注入源再刷新）
+        // ——回写同步，gBCR 现算臂门关（bridge mark_runner_showing_snapshot_synced）。
+        zero_engine::js_dom_bridge::mark_runner_showing_snapshot_synced();
+    }
+
     /// R4353：脚本化滚动偏移（reftest harness scrollTop/scrollLeft 记录回流）。
     pub fn set_scroll_offsets(&mut self, offsets: Vec<(String, f32, f32)>) {
         self.pipeline.set_scroll_offsets(offsets);

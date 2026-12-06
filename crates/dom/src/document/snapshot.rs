@@ -53,6 +53,7 @@ impl Document {
             manual_slot_assignments: self.manual_slot_assignments.clone(),
             focus_element: self.focus_element,
             modal_dialogs: self.modal_dialogs.clone(),
+            popover_showing: self.popover_showing.clone(),
             active_element: self.active_element,
             filtered_options: self.filtered_options.clone(),
             // k184：designMode 属运行时注入态（同 filtered_options），快照刻原值保留。

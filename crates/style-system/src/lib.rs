@@ -2917,6 +2917,24 @@ impl StyleSystem {
         // 落地（`Document::is_modal_dialog`，镜像 :focus 注入通道），UA 规则待布局侧
         // abspos 收缩/fit-content 语义补齐后按规范回填（挂账渲染流）。
         // https://html.spec.whatwg.org/multipage/rendering.html#the-dialog-element-2
+        // 刀k215（wptfyi-html）：menulist 关态 UA display——menu redesign（Chrome menu
+        // explainer）menulist 是 implicit popover（k209：无 popover 内容属性时
+        // showPopover/:popover-open 仍按 auto popover 工作，popover IDL 恒 null＝WPT
+        // menulist-popover-attribute 钉面），关态不渲染占位。showing 态只在 shim JS
+        // top-layer 表（R3071），Rust 侧经 `Document::is_popover_showing` 运行时集注入
+        //（镜像 `is_modal_dialog` 通道）——静态解析/未注入恒关态＝menulist 初态 closed
+        // 同语义。关态 display:none 使布局/命中测试不再占位（menuitem-activate test6
+        // 相 3 坐标命中重定向根因：密排页关态 menulist inline 盒与邻项重叠）。开态不加
+        // display 声明（维持 UA 缺省，开态定位面随 s372 popover 定位缺口一并挂账渲染
+        // 流）；带 popover 属性元素的通用关态 display:none（`[popover]:not(:popover-open)`
+        // UA 规则）独立挂账（刀168 注记——影响面全 popover 语料）。UA 优先级 0,0,0，
+        // 作者样式可覆盖。
+        // https://html.spec.whatwg.org/multipage/rendering.html#the-css-user-agent-style-sheet-and-presentational-hints
+        // https://open-ui.org/components/menu.explainer
+        if pseudo.is_none() && is_html_ns && tag_name.as_deref() == Some("menulist") && !doc.is_popover_showing(element)
+        {
+            ua_decl_inputs.push(("display".to_string(), "none".to_string(), false, (0, 0, 0), None));
+        }
 
         // R4174（CSS Overflow 3 §3.1 + SVG2 §7.2）：`<svg>` 根元素 UA `overflow: hidden`
         //（chromium UA 样式表同——SVG 视口默认裁剪溢出内容）。CSS 初始值 visible 使 ZW

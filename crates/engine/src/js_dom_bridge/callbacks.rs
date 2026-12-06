@@ -1055,7 +1055,14 @@ pub fn register_dom_callbacks(
             let style_version = rs_mut.lock().map(|l| l.len()).unwrap_or(0);
             let applied_cursor = MUT_APPLIED_CURSOR.with(|cursor| cursor.get()).min(style_version);
             let style_family_only = style_version > applied_cursor;
-            if style_family_only
+            // 刀k215：showing 快照滞后面——无 DOM mutation 的 popover show/hide，
+            // pending 窗口恒空（style_family_only false），showing 态只在 shim 栈；
+            // 门开走视图现算（视图 doc 经 ensure_handle_view_slot 注入 runner
+            // showing 集），showPopover 同 turn 的 gBCR 读到开态几何。webview
+            // `refresh_runtime_state` 后门关（mark_runner_showing_snapshot_synced
+            // ——快照恢复权威）。
+            let showing_stale = super::computed_style_cache::runner_showing_rect_face_stale();
+            if (style_family_only || showing_stale)
                 && let Some((x, y, w, h)) = super::computed_style_cache::pending_view_selector_rect(
                     &rs_html.lock().unwrap_or_else(|e| e.into_inner()).clone(),
                     MUT_DRAIN_GEN.load(Ordering::Relaxed),
@@ -1420,6 +1427,18 @@ pub fn register_dom_callbacks(
         "__zw_set_modal_state",
         Box::new(|args: &[String]| -> String {
             crate::js_dom_bridge::set_runner_modal_dialog_selectors(args.first().map(String::as_str).unwrap_or(""));
+            "1".into()
+        }),
+    );
+
+    // 刀k215：popover showing selector 集合同步（runner 面 gCS 通道）——shim
+    // showPopover()/hidePopover()/reset 同步点全量推送 `_zwPopShowingAllSels()` 现值；
+    // gCS 代际槽 compute 前消费（apply_runner_popover_showing_state，
+    // computed_style_cache）。menulist 关态 UA display:none 的同步真相源，机制同上。
+    sandbox.register_callback(
+        "__zw_set_popover_showing_state",
+        Box::new(|args: &[String]| -> String {
+            crate::js_dom_bridge::set_runner_popover_showing_selectors(args.first().map(String::as_str).unwrap_or(""));
             "1".into()
         }),
     );

@@ -227,6 +227,11 @@ pub struct RenderPipeline {
     /// 的真相源——render 每帧 fresh-parse 不携带模态性（只在 shim JS 栈），parse 后
     /// `inject_modal_state` 显式注入（镜像 `focused_selector`/`inject_focus_state`）。
     modal_dialog_selectors: Vec<String>,
+    /// 刀k215：运行时 popover showing selector 列表（宿主/runner 经 shim
+    /// `_zwPopShowingAllSels()` 轮询注入）。menulist 关态 UA display:none 的
+    /// render fresh-parse 真相源——showing 态只在 shim JS top-layer 表（DOM 序列化
+    /// 不携带），parse 后 `inject_popover_state` 显式注入（镜像 `inject_modal_state`）。
+    popover_showing_selectors: Vec<String>,
     /// 当前焦点是否来自键盘导航（Tab/Shift+Tab）——UA 默认键盘焦点环的绘制条件
     ///（点击/JS 聚焦不画环，对齐 Chrome :focus-visible 键盘启发式的保守替代）。
     focused_from_keyboard: bool,
@@ -502,6 +507,14 @@ impl RenderPipeline {
         self.modal_dialog_selectors = selectors;
     }
 
+    /// 刀k215：注入运行时 popover showing selector 列表（runner 探测环/host 经 shim
+    /// `_zwPopShowingAllSels()` 轮询——showing 态只在 shim JS top-layer 表，DOM 序列化
+    /// 不携带）。menulist 关态 UA display:none 的 render 真相源（HTML §6.12.1
+    /// popover showing state + 渲染规范 UA stylesheet menulist 关态面）。
+    pub fn set_popover_showing_selectors(&mut self, selectors: Vec<String>) {
+        self.popover_showing_selectors = selectors;
+    }
+
     /// 设置当前焦点是否来自键盘导航（Tab/Shift+Tab）。仅键盘焦点绘制 UA 默认
     /// 焦点环（点击/JS 聚焦不画，对齐 Chrome :focus-visible 行为）。
     pub fn set_focused_from_keyboard(&mut self, from_keyboard: bool) {
@@ -632,6 +645,26 @@ impl RenderPipeline {
         }
     }
 
+    /// 刀k215：popover showing 注入 render Document（menulist 关态 UA display:none
+    /// 样式判定源，镜像 `inject_modal_state`；HTML §6.12.1
+    /// https://html.spec.whatwg.org/multipage/popover.html#popover-showing-state）。
+    /// selector 解析失败的项跳过（popover 已移除的 stale 残留）。空集**不早退注入**：
+    /// fresh-parse doc 恒初态（空集＝全关），镜像 modal 的「非空才 set」在此等价
+    ///（fresh-parse 每次重建无 stale 可清）。
+    fn inject_popover_state(&self, doc: &mut zero_dom::Document) {
+        if self.popover_showing_selectors.is_empty() {
+            return;
+        }
+        let ids: Vec<NodeId> = self
+            .popover_showing_selectors
+            .iter()
+            .filter_map(|selector| doc.query_selector(doc.root(), selector))
+            .collect();
+        if !ids.is_empty() {
+            doc.set_popover_showing(ids);
+        }
+    }
+
     /// R3268：设置 CanvasRegistry（宿主创建，与 register_dom_callbacks 共享同一实例——
     /// canvas 显示链路：JS getContext 写入的像素经 painter 桥接为图元）。
     pub fn set_canvas_registry(
@@ -681,6 +714,7 @@ impl RenderPipeline {
             defer_render: false,
             focused_selector: None,
             modal_dialog_selectors: Vec::new(),
+            popover_showing_selectors: Vec::new(),
             focused_from_keyboard: false,
             scroll_offsets: Vec::new(),
             text_selections: Vec::new(),
@@ -1422,6 +1456,7 @@ impl RenderPipeline {
         doc.set_url(self.selector_document_url.clone().or(self.document_url.clone()));
         self.inject_focus_state(&mut doc);
         self.inject_modal_state(&mut doc);
+        self.inject_popover_state(&mut doc);
         let parse_ms = parse_start.elapsed().as_secs_f64() * 1000.0;
 
         // 2. 解析 CSS → Stylesheets
@@ -2017,6 +2052,7 @@ impl RenderPipeline {
         doc.set_url(self.selector_document_url.clone().or(self.document_url.clone()));
         self.inject_focus_state(&mut doc);
         self.inject_modal_state(&mut doc);
+        self.inject_popover_state(&mut doc);
         let parse_ms = parse_start.elapsed().as_secs_f64() * 1000.0;
 
         // 2. 解析 CSS → Stylesheets（外部 CSS + HTML 内 `<style>`）

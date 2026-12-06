@@ -10727,6 +10727,11 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
     // uievents-compat M3 尾簇 4：已刷新的 mutation 代际（跨 take_probe/命令执行共享
     // ——同代不重复序列化，见 take_probe / resolve_pointer_target）。
     let mut td_refresh_ver: u64 = 0;
+    // 刀k215：上次命令批同步的 popover showing selector 串（跨命令批比对——变化即
+    // 触发布局同步检查，见 sync_showing_layout_if_changed）＋showing 集含 menulist
+    // 态（关闭面刷新依据）。
+    let mut td_last_showing_sels: String = String::new();
+    let mut td_menu_showing: bool = false;
     // uievents-compat 尾簇 8：最后已知指针位（pointer 命令 resolve 后记录）——
     // mutation 驱动悬停重结算的命中测试输入。
     let mut td_last_pointer: Option<(f32, f32)> = None;
@@ -10952,6 +10957,9 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
                     continue;
                 }
             }
+            // 刀k215：resolve 前同步 showing 布局（sync_showing_layout_if_changed 注记
+            // ——send() 续体的 gBCR 读在本 execute_script 微任务级联内，刷新须先行）。
+            sync_showing_layout_if_changed(&mut webview, &mut td_last_showing_sels, &mut td_menu_showing);
             if let Err(error) = resolve_testdriver_command(&mut webview, command.id, result.as_deref()) {
                 return vec![HarnessSubtestResult {
                     name: case_name.to_string(),
@@ -12614,6 +12622,28 @@ fn take_probe(webview: &mut WebView, last_refresh_ver: &mut u64, probe_seen: usi
                 .map(str::to_string)
                 .collect(),
         );
+        // 刀k215：popover showing 态轮询（镜像上臂）——showPopover/hidePopover 的
+        // showing 态只在 shim JS top-layer 表（`_zwPopShowingAllSels`，无 open 属性
+        // 可过滤），render 每帧 fresh-parse 后由管线 `inject_popover_state` 注入，
+        // 下一行刷新的 render 才能带上 menulist 关态 UA display:none（关态布局/
+        // 命中测试不占位——menuitem-activate test6 相 3 坐标命中重定向根因）。
+        let pv_showing_sels = webview
+            .execute_script(
+                "typeof globalThis._zwPopShowingAllSels === 'function' ? globalThis._zwPopShowingAllSels() : ''",
+            )
+            .unwrap_or_default();
+        webview.set_popover_showing_selectors(
+            pv_showing_sels
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect(),
+        );
+        // 刀k215：showing 变化的布局同步不在本环做（探测环拍间刷新晚于同 turn gBCR
+        // 读，menuitem-activate 族实测零贡献）——命令批 resolve 前的
+        // `sync_showing_layout_if_changed` 承接（menulist 门控）；同 turn 读面由
+        // gBCR 回调现算臂（showing 快照滞反门）承接。本臂只喂 pipeline 注入源。
         // s373：gCS 代际槽通道不经本环——改由 shim showModal()/close()/reset 同步点
         // 经 `__zw_set_modal_state` 宿主回调推送（RUNNER_MODAL_SELECTORS）：WPT
         // test() 是同步函数，showModal 后同 turn 的 gCS 断言在下一拍前执行，拍间
@@ -14200,6 +14230,50 @@ fn resolve_testdriver_command(webview: &mut WebView, id: u64, error: Option<&str
         .execute_script(&format!("globalThis.__zw_td_resolve({id},{error})"))
         .map(|_| ())
         .map_err(|error| error.to_string())
+}
+
+/// 刀k215：showing 态变化 → 命令批内强制布局同步——popover show/hide 无 DOM
+/// mutation，探测环 `refresh_if_html_changed` 的 HTML 差分门恒 no-op；且 waitForRender
+/// 的 rAF 是微任务派发（同 execute_script turn 内 resolve），clickOn 链的 gBCR 读与
+/// showPopover 同 turn 级联，探测环拍间强制刷新恒晚一拍（坐标已按关态零矩形烘焙，
+/// menuitem-activate 族 3 笔 P→F 回归根因）。test_driver 命令 resolve 前（页侧
+/// send() 续体的触发点）轮询 shim `_zwPopShowingAllSels()`，变化即推 pipeline 注入源
+/// ＋强制 render＋布局矩形快照刷新，续体内 gBCR 读到开态几何。
+fn sync_showing_layout_if_changed(webview: &mut WebView, last_showing_sels: &mut String, menu_showing: &mut bool) {
+    let Ok(sels) = webview.execute_script(
+        "typeof globalThis._zwPopShowingAllSels === 'function' ? globalThis._zwPopShowingAllSels() : ''",
+    ) else {
+        return;
+    };
+    if *last_showing_sels != sels {
+        // 刀k215 外溢收口：refresh 只服务 menulist 关态 UA display:none 面（style-system
+        // 注入臂唯一作用 tag）——showing 集含 menulist 或刚含过（关闭面也要刷新回关态
+        // 布局）才强制 render；无 menulist 页（popover-focus 族）showing 变化不牵动
+        // 该面布局，刷新是纯外溢（focus 边框布局页 corner-cases P→F 根因，solo 二分
+        // 实证：no-sync 零迁移）。每次变化一次 shim 查询（变化事件罕见）。
+        let ml_showing = webview
+            .execute_script(
+                "(function(){try{var s=typeof globalThis._zwPopShowingAllSels==='function'?\
+                 globalThis._zwPopShowingAllSels():'';if(!s)return '0';\
+                 var e=document.querySelectorAll(s);for(var i=0;i<e.length;i++){\
+                 if(e[i].tagName==='MENULIST')return '1';}return '0';}catch(_eK215ml){return '0';}})()",
+            )
+            .unwrap_or_default()
+            .trim()
+            == "1";
+        if ml_showing || *menu_showing {
+            webview.set_popover_showing_selectors(
+                sels.split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .collect(),
+            );
+            webview.refresh_runtime_state();
+        }
+        *menu_showing = ml_showing;
+        *last_showing_sels = sels;
+    }
 }
 
 const TESTDRIVER_STUB: &str = r#"<script>

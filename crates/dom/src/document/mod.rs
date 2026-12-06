@@ -11,6 +11,7 @@ mod focus;
 mod form_state;
 mod lang_dir;
 mod modal;
+mod popover;
 mod shadow;
 mod snapshot;
 mod stats;
@@ -162,6 +163,12 @@ pub struct Document {
     /// 只存在于 engine shim JS 栈，DOM 序列化不携带），镜像 `focus_element` 注入通道；
     /// CSS matcher 共享同一权威。判定面见 `modal` 子模块（`is_modal_dialog`）。
     modal_dialogs: Vec<NodeId>,
+    /// 运行时 popover showing 集合（`showPopover()`/`hidePopover()` 时由管线/shim
+    /// 同步通道注入；HTML §6.12 popover showing state 判定源 + 渲染规范
+    /// `menulist:not(:popover-open)` 关态 UA display 开关）。解析不携带（showing 态
+    /// 只存在于 engine shim JS top-layer 表，DOM 序列化不携带），镜像 `modal_dialogs`
+    /// 注入通道。判定面见 `popover` 子模块（`is_popover_showing`）。
+    popover_showing: Vec<NodeId>,
     /// 运行时按压态元素（`:active`，CSS Selectors L4 §15）。trusted UA 按压面
     /// （shim 键盘 Space/指针 down 序列）经 engine 桥注入；解析不携带（交互态）。
     /// 判定面见 `focus` 子模块（`is_active_element`）。FIXME（渲染面挂账）：CSS
@@ -245,6 +252,7 @@ impl Document {
             is_value_map: HashMap::new(),
             focus_element: None,
             modal_dialogs: Vec::new(),
+            popover_showing: Vec::new(),
             active_element: None,
             filtered_options: Vec::new(),
             design_mode: false,
@@ -285,6 +293,7 @@ impl Document {
             manual_slot_assignments: HashMap::new(),
             focus_element: None,
             modal_dialogs: Vec::new(),
+            popover_showing: Vec::new(),
             active_element: None,
             filtered_options: Vec::new(),
             design_mode: false,
@@ -410,6 +419,7 @@ impl Document {
             .saturating_add(vec_cap(&self.observers))
             .saturating_add(vec_cap(&self.pending_mutations))
             .saturating_add(vec_cap(&self.modal_dialogs))
+            .saturating_add(vec_cap(&self.popover_showing))
             .saturating_add(vec_cap(&self.filtered_options));
         // 查询位置索引（外层键槽 + 内层 per-element 位置表槽位）+ selector 解析
         // 缓存（键串字节；AST 堆面见 doc 注记）。
@@ -1653,6 +1663,20 @@ impl Document {
     /// modal 态变化才付定向重算，见 engine `apply_runner_modal_state`）。
     pub fn modal_dialogs(&self) -> &[NodeId] {
         &self.modal_dialogs
+    }
+
+    /// 注入运行时 popover showing 集合（engine 管线 render fresh-parse 从 retained
+    /// showing selector 列表注入 / shim 同步通道经 gCS 代际槽注入，镜像
+    /// `set_modal_dialogs` 通道）。判定面见 `popover` 子模块（`is_popover_showing`）。
+    pub fn set_popover_showing(&mut self, ids: Vec<NodeId>) {
+        self.popover_showing = ids;
+    }
+
+    /// 读当前运行时 popover showing 集合（镜像 `modal_dialogs` 读形：gCS 代际槽
+    /// 注入面比对新旧集用，showing 态变化才付定向重算，见 engine
+    /// `apply_runner_popover_showing_state`）。
+    pub fn popover_showing(&self) -> &[NodeId] {
+        &self.popover_showing
     }
 
     /// 注入运行时过滤 option 集合（filterable select `:filtered`；shim 过滤算法

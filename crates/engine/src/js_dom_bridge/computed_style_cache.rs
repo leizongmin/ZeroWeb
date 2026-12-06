@@ -405,6 +405,142 @@ fn apply_runner_modal_state(
 }
 
 thread_local! {
+    /// runner popover showing selector 集合（刀k215，2026-12-06）：shim
+    /// showPopover()/hidePopover()/reset 同步点经 `__zw_set_popover_showing_state`
+    /// 宿主回调全量推送 `_zwPopShowingAllSels()` 现值，gCS 代际槽 compute 前经
+    /// [`apply_runner_popover_showing_state`] 注入槽 doc 的 `popover_showing`——
+    /// menulist 关态 UA display:none（style-system UA 注入臂）的 runner 面真相源。
+    /// 同步推送而非探测环拍间轮询的原因同 [`RUNNER_MODAL_SELECTORS`]（WPT test()
+    /// 同 turn gCS 断言、拍间轮询恒 stale）；thread_local 按线程归属隔离同 s377
+    ///（runner 并行 jobs 下全局槽跨 job 串台）。`None` = 非 runner 环境（真渲染
+    /// 路径）→ 注入零干扰。
+    static RUNNER_POPOVER_SHOWING_SELECTORS: RefCell<Option<Arc<Vec<String>>>> = const { RefCell::new(None) };
+    /// 已注入代际键 `(Arc 指针, drain_gen, style_version)`：同键跳过重注入；
+    /// showing 态变化写新 `Arc`（指针变）或槽 doc 换代（gen 前进）均使键失配 →
+    /// 重注入。NodeId 随 doc 换代失效，故键含 gen 分量（镜像
+    /// APPLIED_RUNNER_MODAL_KEY）。
+    static APPLIED_RUNNER_POPOVER_KEY: RefCell<(usize, usize, usize)> = const { RefCell::new((0, 0, 0)) };
+}
+
+/// `__zw_set_popover_showing_state` 宿主回调（shim show/hide/reset 同步点调用）：
+/// 全量替换 popover showing selector 集合。逗号分隔串（`_zwPopShowingAllSels()`
+/// 原始形态），空串 = 空集合（hide 后清态）。
+pub fn set_runner_popover_showing_selectors(raw: &str) {
+    let list: Vec<String> = raw
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect();
+    RUNNER_POPOVER_SHOWING_SELECTORS.with(|slot| {
+        let changed = match slot.borrow().as_ref() {
+            Some(prev) => **prev != list,
+            None => !list.is_empty(),
+        };
+        if changed {
+            // 刀k215：showing 变化即视图换代（HANDLE_VIEW_CACHE 等视图缓存键含
+            // [`super::callbacks::DOM_VIEW_GEN`]）——gBCR 现算臂的视图 doc 须重建
+            // 以重注入 showing 集（show/hide 无 DOM mutation，无既有失效源）。
+            // 同值重复推送（dialog/modal 同步点级联的全量推送）不换代。
+            super::callbacks::bump_dom_view_gen();
+        }
+        *slot.borrow_mut() = Some(Arc::new(list));
+    });
+}
+
+thread_local! {
+    /// 刀k215：上次快照刷新已承载的 showing 集（[`mark_runner_showing_snapshot_synced`]
+    /// 写入——webview `refresh_runtime_state` 在 render＋布局矩形快照刷新后回写）。
+    /// 与 [`RUNNER_POPOVER_SHOWING_SELECTORS`] 的内容差 = 快照滞后面（gBCR 现算臂门）。
+    static RUNNER_SHOWING_SYNCED_SELS: RefCell<Option<Arc<Vec<String>>>> = const { RefCell::new(None) };
+}
+
+/// 刀k215：快照刷新回写（webview `refresh_runtime_state` 在 render＋布局矩形快照
+/// 刷新后调用——调用方均先推 pipeline 注入源再刷新）——此后 gBCR 快照路径恢复
+/// 权威，现算臂门关（[`runner_showing_rect_face_stale`] 返 false）。
+pub fn mark_runner_showing_snapshot_synced() {
+    let cur = RUNNER_POPOVER_SHOWING_SELECTORS.with(|slot| slot.borrow().clone());
+    RUNNER_SHOWING_SYNCED_SELS.with(|slot| *slot.borrow_mut() = cur);
+}
+
+/// 刀k215：快照滞后面判定——bridge showing 集（`__zw_set_popover_showing_state`
+/// 同步点真相）≠ 上次快照已承载集 → gBCR 快照读旧几何（show/hide 无 DOM mutation，
+/// 探测环刷新晚于同 turn gBCR 读）。现算臂门：gBCR 回调 selector 路径消费（CSSOM
+/// View：rect 读须先 update the style and layout steps）。
+pub(super) fn runner_showing_rect_face_stale() -> bool {
+    let cur = RUNNER_POPOVER_SHOWING_SELECTORS.with(|slot| slot.borrow().clone());
+    let synced = RUNNER_SHOWING_SYNCED_SELS.with(|slot| slot.borrow().clone());
+    let cur_list = cur.as_deref().cloned().unwrap_or_default();
+    let synced_list = synced.as_deref().cloned().unwrap_or_default();
+    cur_list != synced_list
+}
+
+/// gCS 代际槽 compute 前注入 runner popover showing 态（镜像
+/// [`apply_runner_modal_state`]）。无条件 `set_popover_showing`（含空集）——槽 doc
+/// 是持久对象（非 render fresh-parse），hide 后的清态只能靠下一拍注入落空集。
+/// showing 态变化对旧∪新集∪后代定向重算（menulist 关态 UA display:none 注入变
+/// menulist 本体 computed，无继承声明波及面——后代重算防御性保留，镜像 modal 臂
+/// 形状）；shadow scopes 在场走全量兜底（同退化门语义）。
+fn apply_runner_popover_showing_state(
+    slot: &mut (
+        String,
+        usize,
+        usize,
+        Document,
+        HashMap<NodeId, ComputedStyle>,
+        Vec<Stylesheet>,
+        Arc<str>,
+        Arc<str>,
+        Arc<Vec<(String, String)>>,
+        Arc<Vec<(String, String, String)>>,
+        Vec<ShadowScopeStylesheets>,
+    ),
+    drain_gen: usize,
+    style_version: usize,
+) {
+    let Some(sels) = RUNNER_POPOVER_SHOWING_SELECTORS.with(|slot| slot.borrow().clone()) else {
+        return; // 非 runner 环境（真渲染路径走 pipeline 注入）→ 零干扰
+    };
+    let key = (Arc::as_ptr(&sels) as usize, drain_gen, style_version);
+    if APPLIED_RUNNER_POPOVER_KEY.with(|cell| *cell.borrow()) == key {
+        return;
+    }
+    // selector 解析对 stale 容忍（popover 已移除等）→ 解析不出的项静默落空，与
+    // pipeline inject_popover_state 的 filter_map 同语义。
+    let ids: Vec<NodeId> = sels
+        .iter()
+        .filter_map(|sel| slot.3.query_selector(slot.3.root(), sel))
+        .collect();
+    let prev: Vec<NodeId> = slot.3.popover_showing().to_vec();
+    let state_changed = prev != ids;
+    slot.3.set_popover_showing(ids.clone());
+    APPLIED_RUNNER_POPOVER_KEY.with(|cell| *cell.borrow_mut() = key);
+    if !state_changed {
+        return;
+    }
+    let mut showing_changed = prev;
+    showing_changed.extend(ids.iter().copied());
+    showing_changed.sort_unstable();
+    showing_changed.dedup();
+    let mut with_descendants = showing_changed.clone();
+    for &id in &showing_changed {
+        with_descendants.extend(slot.3.collect_descendants(id));
+    }
+    with_descendants.sort_unstable();
+    with_descendants.dedup();
+    let mut sys = StyleSystem::new();
+    // 视口与全量/增量路径同源（g49：pending 视图布局 viewport 真值，未接线回落
+    // 1280×800——见 gcs_viewport_dims）。
+    let (vw, vh) = gcs_viewport_dims();
+    sys.set_viewport(vw, vh);
+    if slot.10.is_empty() {
+        sys.compute_styles_incremental(&slot.3, &slot.5, &with_descendants, &mut slot.4);
+    } else {
+        slot.4 = sys.compute_styles_with_shadow(&slot.3, &slot.5, &slot.10);
+    }
+}
+
+thread_local! {
     /// 外部 CSS 解析记忆化（P9-9/R5107 定向门禁缓解）：全量兜底路径与 sheets 脏
     /// 重建每代重跑 [`collect_stylesheets`]，css 文本不变也重复 tokenize+parse
     /// （200KB 量级 parse ~9ms/代 → 代际耗时 4.9x 超阈值；克隆 AST ~1ms）。按精确
@@ -937,6 +1073,10 @@ fn finish_generation_update(
     // 态产出，断言消费 stale 值。模态态变化必经 open 属性 mutation → dialog 自身在
     // changed 集 → 注入后的重算覆盖目标元素。
     apply_runner_modal_state(slot, drain_gen, style_version);
+    // 刀k215：runner popover showing 态注入（menulist 关态 UA display:none 级联，
+    // 镜像上臂——show/hide 无 DOM mutation，增量 changed 集不含目标，注入臂自带
+    // 定向重算闭环）。
+    apply_runner_popover_showing_state(slot, drain_gen, style_version);
     // impl-005：持久实例（暖 CascadeCache 跨代命中）替代每代冷启动——增量臂与
     // `:has()` 兜底全量 compute、shadow 全量同享。
     let mut sys = super::computed_style::take_persisted_style_system();
@@ -1586,6 +1726,18 @@ fn ensure_handle_view_slot(
                 let _ = super::apply_dom_mutations_full(&mut doc, &m[start..], None, Some(&mut nodes), None, None);
             }
             // s168：compute_styles_for_doc 为三通道共汇点——shadow 条目融合在其内部。
+            // 刀k215：runner showing 态注入视图 doc（gBCR 现算臂的 UA display:none
+            // 真相源）。无 DOM mutation 的 popover show/hide 下 pending 窗口恒空，
+            // showing 只在 shim 栈；无条件注入（含空集——close 清态）。selector 解析
+            // 对 stale 容忍（popover 已移除等静默落空，同
+            // `apply_runner_popover_showing_state` 注记）。
+            if let Some(sels) = RUNNER_POPOVER_SHOWING_SELECTORS.with(|slot| slot.borrow().clone()) {
+                let ids: Vec<NodeId> = sels
+                    .iter()
+                    .filter_map(|sel| doc.query_selector(doc.root(), sel))
+                    .collect();
+                doc.set_popover_showing(ids);
+            }
             let (mut styles, sheets) = compute_styles_for_doc(&doc, &css);
             // k178（css-pseudo-1 §2.1 盒生成 × CSSOM resolved value）：handle 视图槽
             // 同相伪元素盒注入——生产渲染管线每帧 inject_pseudo_text_nodes（渲染前同
@@ -4402,6 +4554,11 @@ pub fn with_cached_document_styles<T>(
         {
             let mut slot = cell.borrow_mut();
             apply_runner_modal_state(
+                slot.as_mut().expect("generation cache populated"),
+                drain_gen,
+                style_version,
+            );
+            apply_runner_popover_showing_state(
                 slot.as_mut().expect("generation cache populated"),
                 drain_gen,
                 style_version,
