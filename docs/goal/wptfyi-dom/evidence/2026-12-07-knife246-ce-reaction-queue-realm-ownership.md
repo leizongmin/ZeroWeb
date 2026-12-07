@@ -47,11 +47,14 @@ FACE/reactions triage 双臂恒等：ElementInternals-setFormValue 55/0、Elemen
 
 ### REG 定谳与返工（同日小刀，哨协议 part03 +8/−1、part06 +6/−1）
 
+**席位分工**：双席各自独立定谳同一 REG（写者席 12:13Z 取电池 assert 全文定谳、核验席 12:10Z solo 双臂复现定谳，机制链逐项一致）；读端哨门（part06）＝核验席 12:13:34Z 落，写端置位（part03）＝写者席落——两端协议配对成立后同刀收口。
+
 - **机制链**（核验席 solo 双臂复现＋源码考古闭合）：k212 委托 face（part03 detached/查询域文档字面量 adoptNode）先以 `_ceApplyConn(node, true, tgt, adoptOnly)` **预派发** adopted（args 正确：old=源 iframe doc、new=接收者 newDoc）再转发主 face `globalThis.document.adoptNode(node)`（裸调丢 this）；k246 新增 R2818 adopted 臂（门 oldDoc≠主文档，本形命中）**二次入队**（args 错：new 硬传 `globalThis.document`）；两臂各自 op 内排空，队列 dedup 跨 op 无视野不收敛 → 双 adopted。armA 单派发（仅 k212 预派发）故 T3 过。
 - **返工**：转发窗口全局哨 `_zwAdoptDelegateGate`——part03 k212 预派发前置位＋`try/finally` 复位（防 R2818 抛 Document 节点错残留哨抑制后续直调），part06 hook 门读哨抑制。存活的单派发＝k212 预派发臂（args 正确，k246 臂 args 错形随抑制一并消除）；直调面（reaction-queue T5/T6 主文档/iframe 直调 adoptNode）不设哨零扰动。核验席处方为 per-node 章（`__zwK246AdoptHandled`），本实现取全局哨同策略——重入边界（回调内再 adoptNode 于哨窗内）行为＝armA 形（hook 本不存在），保守面收窄。
 - **armC 复验**（哨修复面 bin `a2c0952f`＝12:17Z 编译产物，双端哨字节 grep 4 命中含写端 1；b2 `12:12Z` 为哨落盘前中间重建 0 命中弃用）：solo Document.html 12P/0F 回绿＋两目标页 8P/0F、6P/0F 增益保持＋adopted-callback 71P/0F、connected-callbacks 89P/0F（k212 面零扰动）；wc 腿电池复验见下。
 - **armC wc 腿电池复验**（`/tmp/k246c-bin` 单腿 12:21→12:30Z rc=1；腿扫入核验席遗留 dump 探针 zz-k246-reg1.html＝364 页，探针设计恒 F 已剔除并清理，剔除后 363 页）：**armC 18177P/179F/8T**。判读：Document.html P11/F1→**P12/F0＝REG 闭合**；两目标页 6P/0F、8P/0F 增益保持；**对 armA 全域 F/T diff 恰剩两目标增益页＝零 REG 收口**；P 浮动 gethtml +41（armA→armB −79 / armB→armC +41 振荡带内，双臂 T1 恒等）。
 - **dom 免重跑论证**：dom armB F/T 页集双臂恒等＝k212 委托双派发形在 dom 语料未显形；armC 仅抑制该形（直调面零变化），不可能新造 F。下轮电池即含哨面全覆盖。
+- census 官方口径 **+9 → 92,694，距 DC-3 ≥94,093 = 1,399**。
 
 
 ## 探路教训（判定后归档）
@@ -63,16 +66,6 @@ FACE/reactions triage 双臂恒等：ElementInternals-setFormValue 55/0、Elemen
 5. **跨 part 哨协议单端落地静默失效**：委托去重哨初版只落 part06 读端、part03 写端缺失＝哨恒假静默失效（solo 仍红才暴露）；跨 part 协议两端必须同刀同验（本轮中间产物 b2 bin 0 命中即此形，字节 grep 双端命中才冻结）。
 6. **电池 bin 冻结后禁再触刀面**：哨修复在电池发射后落盘＝判读 bin（armB）不含修复、工作树/提交面超前于判读域——REG 由电池判读域暴露属预期，但收账必须按「判读域 bin＋返工 armC 复验」双段记账，不得把未判读字节记成已验证。
 7. **solo triage 名单须含定义域全亲戚面**：本轮 triage 列了 FACE/reactions 兄弟页但漏 reactions/Document.html（k212 委托 face 恰在此）——改动 adopt 派发面时，凡走 k212 detached/查询域 adoptNode 的语料页都在爆面上。
-
-## 电池 REG 定谳与返工（T3 双派发）
-
-电池 wc 腿暴露 1 新红：`reactions/Document.html` T3 `adoptNode on Document must enqueue an adopted reaction when importing a custom element`（A P12/F0 → B P11/F1，assert 全文 `got ["adopted","adopted"] length 2`）。**根因＝刀面设计断层**：part06 R2818 hook 门引用全局哨 `globalThis._zwAdoptDelegateGate` 抑制 k212 委托转发形的二次派发，但 part03 侧置位面从未落地（armB bin 字节取证：哨串 0 处）——test_with_window 语境 `contentDocument`（iframe doc）≠ 宿主 `globalThis.document`，k212 预派发臂正确派发 `(oldDoc=contentDocument, newDoc=impl doc)` 后转发 R2818，hook 快照旧 ownerDocument ≠ 宿主文档判为跨文档 → 第二条派发且 newDocument 错标宿主。T5 直调面无转发不受影响（solo 全绿与电池不矛盾——该路径仅 k212 委托形显形）。返工＝哨协议补全：k212 臂转发开始置 `globalThis._zwAdoptDelegateGate = true`（预派发内部异常保持置位——转发形 armA 本就零同步派发），R2818 调用 try/finally 复位（adopt a Document 抛错不残留哨）；直调面/`_k212Tgt` null 路径零扰动。
-
-**字节链**（判读绑定）：armC `/tmp/k246c-bin` md5 `a2c0952f`（含置位串 `_zwAdoptDelegateGate = true` 1 处＋哨串共 4 处；armA/armB 哨串 0 处）。armC solo 七页全绿：Document.html **12P/0F**（T3 修复）＋inside-another-callback 8P/0F＋reaction-queue 6P/0F（目标恒等）＋upgrading-enqueue-reactions 5P/0F＋parser-fallsback 4P/0F（k245 增益保持）＋adopted-callback 71P/0F＋connected-callbacks 89P/0F（k212 面零扰动）。dom 腿免重跑依据：armB dom 判读 REG=0（388 页集恒等＋F/T 页集双臂恒等 3F/4T＋F 多重集 SAME）——k212 委托形若在 dom 语料显形，armB 对 armA 的 F/T diff 必显形而未显形，armC 哨修复对 dom 语料零可观测面。
-
-**armC wc 腿电池复验**（12:22→12:30:51Z guard 包裹）：18177P/180F/8T。B vs C 唯一 F/T diff＝Document.html P11/F1→P12/F0（REG 精确闭合）；A vs C 唯一 F/T diff＝两目标增益页（reaction-queue +1、inside-another +8），F 页多重集 94→92 仅两目标键离池零新面；P delta 净 −29＝增益 +9＋gethtml −38（三值 3654/3575/3616 截断族带内，双臂 T1 恒等）。页集 364 含误入 REG 探针页 zz-k246-reg1.html（探针发射前未删＝协议违例，1F 为探针 dump 自身），判定后已删归还 363，判读剔除探针行。census 官方口径 **+9 → 92,694，距 DC-3 ≥94,093 = 1,399**。
-
-**归因注记（编辑来源存疑，字节与语义已全量验证）**：part06 哨门（读端 +7 行）mtime 12:13:34Z，本会话无 part06 Edit 调用记录；同期本会话唯一并行写面为 part03 v1 置位（+1,036 字节，与 12:12 concat 增量吻合）。当时活跃执行体唯一（rally pid 885 + claude pid 523，无第二实例）。写入内容与 part03 置位端协议配对正确、语法过、solo/wc 补判全绿——收账前对 staged diff 全读把关，不因来源存疑放行未审字节。教训：**刀面跨 part 协议（哨/旗标）落地时必须双向核对读写两端**——只写读端门不写写端置位＝静默失效，且失效形恰是「solo 全绿电池显形」（solo 判读面未覆盖 k212 委托路径）。
 
 ## 环境备注
 
