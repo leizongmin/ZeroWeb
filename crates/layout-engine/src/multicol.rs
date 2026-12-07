@@ -2253,24 +2253,23 @@ fn layout_multicol_with_spanners_inner(
         }
         ColumnHeightComputedValue::Auto => None,
     });
-    let spanner_wrap: Option<(f32, f32)> =
-        match (fixed_col_h_sp, container_style_sp.map(|s| &s.column_wrap)) {
-            (Some(_), Some(ColumnWrapComputedValue::Nowrap)) | (None, _) => None,
-            // 嵌套碎片/预算/auto 高上下文关臂：007 嵌套碎片化 multicol（外层碎片化
-            // 内层须 box-decoration 克隆重绘整幅 wrap 网格，独立碎片化模型 FIXME
-            // 另案）；预算在场（R4514 synth 路径）同理；css-gaps 语料容器均为定高
-            //（002/008-012 height:200px），auto 高 spanner wrap（007 #inner）维持
-            // 既有臂。
-            (Some(col_h), _)
-                if col_count >= 2
-                    && block_budget.is_none()
-                    && container.nested_row_limit <= 0.0
-                    && container_style_sp.is_some_and(|s| !matches!(s.height, LengthValue::Auto)) =>
-            {
-                Some((col_h, row_gap_px_sp))
-            }
-            (Some(_), _) => None,
-        };
+    let spanner_wrap: Option<(f32, f32)> = match (fixed_col_h_sp, container_style_sp.map(|s| &s.column_wrap)) {
+        (Some(_), Some(ColumnWrapComputedValue::Nowrap)) | (None, _) => None,
+        // 嵌套碎片/预算/auto 高上下文关臂：007 嵌套碎片化 multicol（外层碎片化
+        // 内层须 box-decoration 克隆重绘整幅 wrap 网格，独立碎片化模型 FIXME
+        // 另案）；预算在场（R4514 synth 路径）同理；css-gaps 语料容器均为定高
+        //（002/008-012 height:200px），auto 高 spanner wrap（007 #inner）维持
+        // 既有臂。
+        (Some(col_h), _)
+            if col_count >= 2
+                && block_budget.is_none()
+                && container.nested_row_limit <= 0.0
+                && container_style_sp.is_some_and(|s| !matches!(s.height, LengthValue::Auto)) =>
+        {
+            Some((col_h, row_gap_px_sp))
+        }
+        (Some(_), _) => None,
+    };
 
     // 1. 划分区域：遍历直接子元素（非 abspos/fixed、非 legend 排除），spanner 作区域边界。
     //    regions[i] = 第 i 段非 spanner 子元素索引；spanners[i] = 第 i 个 spanner 索引。
@@ -2454,15 +2453,13 @@ fn layout_multicol_with_spanners_inner(
             let mut slot_caps: Vec<f32> = vec![residual; col_count];
             let mut filled = residual * col_count as f32;
             while filled < total - 1e-4 {
-                slot_caps.extend(std::iter::repeat(col_h).take(col_count));
+                slot_caps.extend(std::iter::repeat_n(col_h, col_count));
                 filled += col_h * col_count as f32;
             }
             let rows_used = slot_caps.len() / col_count;
             assignments = assign_children_fill_slots(&region_child_info, &slot_caps);
             row_height = 0.0;
-            row_y_origins = (0..rows_used)
-                .map(|k| (row_idx0 + k) as f32 * pitch - y_base)
-                .collect();
+            row_y_origins = (0..rows_used).map(|k| (row_idx0 + k) as f32 * pitch - y_base).collect();
             // 行带＝行内容实际占用（首末行可残容/不满容）；行距带＝名义行底 → 下一
             // 行顶（固定网格：region 0 均衡缩行不缩短网格，ref 002 gold [60,70] 实证）。
             let mut row_used = vec![0.0f32; rows_used];

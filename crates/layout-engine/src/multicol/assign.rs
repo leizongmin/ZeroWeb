@@ -581,10 +581,7 @@ pub(super) fn assign_children_to_columns_sequential(
 /// 2px sliver，p3 余 54 与 p4 首 6 同 slot 堆叠填满 60px 名义列高）。slot 索引 =
 /// row × col_count + col_in_row（position 端 row_y_origins 逐行原点模型对齐）。
 /// 容量 ≤0 的 slot 留空（spanner 紧邻行底时残容为 0 合法）。
-pub(super) fn assign_children_fill_slots(
-    children: &[(usize, f32)],
-    slot_caps: &[f32],
-) -> Vec<Vec<ColumnFragment>> {
+pub(super) fn assign_children_fill_slots(children: &[(usize, f32)], slot_caps: &[f32]) -> Vec<Vec<ColumnFragment>> {
     let mut columns: Vec<Vec<ColumnFragment>> = vec![Vec::new(); slot_caps.len()];
     let mut iter = children.iter().copied();
     let mut current = iter.next();

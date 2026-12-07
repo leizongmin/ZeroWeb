@@ -443,6 +443,7 @@ fn test_layout_result_large_viewport() {
         paint_skip_node_ids: Default::default(),
         viv_leaf_ifc_unconstrained_node_ids: Default::default(),
         grid_resolved_tracks: Default::default(),
+        grid_gap_geometry: Default::default(),
     };
     assert!((result.viewport_width - 7680.0).abs() < 0.001);
     assert!((result.viewport_height - 4320.0).abs() < 0.001);

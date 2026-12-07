@@ -142,9 +142,7 @@ impl super::super::Painter {
         // cap-start/end inset 作用于逻辑线两端。legacy 连续列条与 ref 分段形不符
         //（multicol-gap-decorations-037/038：行隙白隙 + 行规则 + 负 inset 越缘 ink
         // overflow）。单 wrap 行（rows<2）返回 false 回落 legacy（连续列条不变）。
-        if box_node.column_wrap_rows
-            && self.paint_multicol_wrap_gap_rules(box_node, abs_x, abs_y, style)
-        {
+        if box_node.column_wrap_rows && self.paint_multicol_wrap_gap_rules(box_node, abs_x, abs_y, style) {
             return;
         }
         // 计算 column-count（count_derived = 列数由宽度推导而非显式 column-count，
@@ -279,10 +277,7 @@ impl super::super::Painter {
         //（multicol-gap-decorations-026 ref 金条 [2,102]；020 ref 蓝条全高，修复前断口 ~0.42%
         // 潜伏于 1% 差分阈下）。normal/intersection 维持 §6.1 spanner 断段（CSS Multicol
         // §6.1 既有行为；multicol 容器 column-rule-break:normal 视同 intersection）。
-        if !matches!(
-            style.column_rule_break,
-            zero_css_parser::values::RuleBreakValue::None
-        ) {
+        if !matches!(style.column_rule_break, zero_css_parser::values::RuleBreakValue::None) {
             for &(s_start, s_end) in &spanner_ranges {
                 let mut next = Vec::new();
                 for (seg_start, seg_end) in segments {
@@ -348,11 +343,7 @@ impl super::super::Painter {
         {
             let mut region_heights = vec![0.0f32; spanner_ranges.len() + 1];
             for c in &box_node.children {
-                if c.is_absolute
-                    || c.is_fixed
-                    || c.is_nested_spanner_wrapper
-                    || c.column_span_offsets.is_empty()
-                {
+                if c.is_absolute || c.is_fixed || c.is_nested_spanner_wrapper || c.column_span_offsets.is_empty() {
                     continue;
                 }
                 // 子盒 region 归属按其片段列顶（cso[4] col_top）：落在某 spanner 底之后 →
@@ -369,7 +360,13 @@ impl super::super::Painter {
             Some(
                 region_heights
                     .iter()
-                    .map(|&h| if h > 0.5 { ((h / content_h).ceil() as usize).max(1) } else { 0 })
+                    .map(|&h| {
+                        if h > 0.5 {
+                            ((h / content_h).ceil() as usize).max(1)
+                        } else {
+                            0
+                        }
+                    })
                     .sum(),
             )
         } else {
@@ -390,67 +387,67 @@ impl super::super::Painter {
             // R5573：stored 行布局（嵌套行填充路径）优先 inline 臂——子盒（如 <br>）
             // 主 x 恒 0（col 0）会毒化 children 臂列归属判定（004 inner fuchsia rule
             // 全缺根因），stored fragments x 已含列偏移为权威内容位图。
-            let (has_left_content, has_right_content) =
-                if let Some(occupied) = spanner_balance_occupied {
-                    // R5605 分段平衡占用：gap i 连接列 i-1|列 i（i 从 1 起），两列均被占用
-                    // ⇔ i < occupied（026 occupied=3 → i∈{1,2} 画、i≥3 跳过；i = occupied
-                    // 时左列虽被占用但右列越界，两臂同条件等价跳过）。
-                    (i < occupied as u32, i < occupied as u32)
-                } else if !box_node.children.is_empty() && box_node.inline_layout.is_none() {
-                    // R4521：跨列 breaking 子（cso 多片段，如嵌套 multicol wrapper——其自身
-                    // 布局把内容分布到容器各列）按其 cso 片段的 col_x 判定列位；主 x 只代表
-                    // 首列。children-height-007：wrapper 单盒主 x=0 使 col1 侧误判空列跳线。
-                    // nested-spanner wrapper（synth 整体绘制）同理视为每列有内容。
-                    let col_has_content = |start: f32, c: &LayoutBox| {
-                        // R5572：碎片化片段须实际承载内容——仅限行填充范围已存（extent
-                        // hints 有值）的盒子：片段 k 显示子盒局部窗 [k×slice,
-                        // k×slice+col_h)（shift+clip 取窗），fragment_y_offset = c.y −
-                        // frag_y ≥ 盒边界者为过切片空片段（006 auto 高修正后外层 4 片中
-                        // 2 片越界），不算列内容、相邻间隙不画 rule（CSS Multi-column
-                        // §5.2 两列都有内容语义延续到片段粒度）。R5573：判据用盒边界
-                        // （border-box 高）而非行内容范围——盒（背景/border）延伸到的
-                        // 片段即列内容（css-break-3 碎片化盒占位；004 窗 3 盒占 75px，
-                        // ref 蓝 rule 达 gap2）。
-                        // 无 hints 盒走既有口径（不按 content_height 判空——line-height:0
-                        // 等零高内容盒仍算列内容，balance-orphans-widows-000 先例）。
-                        let extent = c.multicol_extent_hints.as_ref().and_then(|h| h.inline_rule_extent);
-                        if let Some(extent) = extent {
-                            if extent <= 0.5 {
-                                return false;
-                            }
-                            let frag_contentful = |&(_, frag_y, _, _, _, _): &(f32, f32, f32, f32, f32, f32)| {
-                                (c.y - frag_y).max(0.0) < c.height - 0.5
-                            };
-                            in_col(c.x, start)
-                                || c.is_nested_spanner_wrapper
-                                || c.column_span_offsets.iter().filter(|&t| frag_contentful(t)).any(
-                                    |&(_, _, col_x, cw, _, _)| in_col(col_x, start) || in_col(col_x + cw - 1.0, start),
-                                )
-                        } else {
-                            in_col(c.x, start)
-                                || c.is_nested_spanner_wrapper
-                                || c.column_span_offsets.iter().any(|&(_, _, col_x, cw, _, _)| {
-                                    in_col(col_x, start) || in_col(col_x + cw - 1.0, start)
-                                })
+            let (has_left_content, has_right_content) = if let Some(occupied) = spanner_balance_occupied {
+                // R5605 分段平衡占用：gap i 连接列 i-1|列 i（i 从 1 起），两列均被占用
+                // ⇔ i < occupied（026 occupied=3 → i∈{1,2} 画、i≥3 跳过；i = occupied
+                // 时左列虽被占用但右列越界，两臂同条件等价跳过）。
+                (i < occupied as u32, i < occupied as u32)
+            } else if !box_node.children.is_empty() && box_node.inline_layout.is_none() {
+                // R4521：跨列 breaking 子（cso 多片段，如嵌套 multicol wrapper——其自身
+                // 布局把内容分布到容器各列）按其 cso 片段的 col_x 判定列位；主 x 只代表
+                // 首列。children-height-007：wrapper 单盒主 x=0 使 col1 侧误判空列跳线。
+                // nested-spanner wrapper（synth 整体绘制）同理视为每列有内容。
+                let col_has_content = |start: f32, c: &LayoutBox| {
+                    // R5572：碎片化片段须实际承载内容——仅限行填充范围已存（extent
+                    // hints 有值）的盒子：片段 k 显示子盒局部窗 [k×slice,
+                    // k×slice+col_h)（shift+clip 取窗），fragment_y_offset = c.y −
+                    // frag_y ≥ 盒边界者为过切片空片段（006 auto 高修正后外层 4 片中
+                    // 2 片越界），不算列内容、相邻间隙不画 rule（CSS Multi-column
+                    // §5.2 两列都有内容语义延续到片段粒度）。R5573：判据用盒边界
+                    // （border-box 高）而非行内容范围——盒（背景/border）延伸到的
+                    // 片段即列内容（css-break-3 碎片化盒占位；004 窗 3 盒占 75px，
+                    // ref 蓝 rule 达 gap2）。
+                    // 无 hints 盒走既有口径（不按 content_height 判空——line-height:0
+                    // 等零高内容盒仍算列内容，balance-orphans-widows-000 先例）。
+                    let extent = c.multicol_extent_hints.as_ref().and_then(|h| h.inline_rule_extent);
+                    if let Some(extent) = extent {
+                        if extent <= 0.5 {
+                            return false;
                         }
-                    };
-                    let l = box_node
-                        .children
-                        .iter()
-                        .any(|c| !c.is_absolute && !c.is_fixed && col_has_content(col_left_start, c));
-                    let r = box_node
-                        .children
-                        .iter()
-                        .any(|c| !c.is_absolute && !c.is_fixed && col_has_content(col_right_start, c));
-                    (l, r)
-                } else if let Some(inline_layout) = &box_node.inline_layout {
-                    let used = inline_multicol_used_columns(inline_layout, col_w, gap, actual_count as usize);
-                    let l = used.get((i - 1) as usize).copied().unwrap_or(false);
-                    let r = used.get(i as usize).copied().unwrap_or(false);
-                    (l, r)
-                } else {
-                    (true, true)
+                        let frag_contentful = |&(_, frag_y, _, _, _, _): &(f32, f32, f32, f32, f32, f32)| {
+                            (c.y - frag_y).max(0.0) < c.height - 0.5
+                        };
+                        in_col(c.x, start)
+                            || c.is_nested_spanner_wrapper
+                            || c.column_span_offsets
+                                .iter()
+                                .filter(|&t| frag_contentful(t))
+                                .any(|&(_, _, col_x, cw, _, _)| in_col(col_x, start) || in_col(col_x + cw - 1.0, start))
+                    } else {
+                        in_col(c.x, start)
+                            || c.is_nested_spanner_wrapper
+                            || c.column_span_offsets
+                                .iter()
+                                .any(|&(_, _, col_x, cw, _, _)| in_col(col_x, start) || in_col(col_x + cw - 1.0, start))
+                    }
                 };
+                let l = box_node
+                    .children
+                    .iter()
+                    .any(|c| !c.is_absolute && !c.is_fixed && col_has_content(col_left_start, c));
+                let r = box_node
+                    .children
+                    .iter()
+                    .any(|c| !c.is_absolute && !c.is_fixed && col_has_content(col_right_start, c));
+                (l, r)
+            } else if let Some(inline_layout) = &box_node.inline_layout {
+                let used = inline_multicol_used_columns(inline_layout, col_w, gap, actual_count as usize);
+                let l = used.get((i - 1) as usize).copied().unwrap_or(false);
+                let r = used.get(i as usize).copied().unwrap_or(false);
+                (l, r)
+            } else {
+                (true, true)
+            };
             if !has_left_content || !has_right_content {
                 continue; // 跳过空列的分隔线
             }
@@ -588,7 +585,9 @@ impl super::super::Painter {
     /// - 行规则 break=intersection 在列隙 junction 拆段（§3.1.2；multicol row
     ///   默认 none→连续段，§3.2）；
     /// - z 序先 column 后 row（037 ref crossing 采样行条红居上）。
+    ///
     /// 返回 false（单行 wrap / 无 cso 几何）时调用方回落 legacy 连续列条。
+    ///
     /// FIXME: % inset 按交叉 gap 宽解析、overlap-join、§4.6 auto repeater 分区
     /// 未实现（inset_px fail-closed 0）；double/groove/ridge 近似实心
     ///（grid 016/017 同域挂账）。
@@ -687,12 +686,10 @@ impl super::super::Painter {
                 Some(ColumnRuleWidthValue::Medium) => 3.0,
                 Some(ColumnRuleWidthValue::Thin) => 1.0,
                 Some(ColumnRuleWidthValue::Thick) => 5.0,
-                Some(ColumnRuleWidthValue::Length(l)) => zero_style_system::computed::resolve_length(
-                    l,
-                    font_size_px as f64,
-                    Some(content_w as f64),
-                    None,
-                ) as f32,
+                Some(ColumnRuleWidthValue::Length(l)) => {
+                    zero_style_system::computed::resolve_length(l, font_size_px as f64, Some(content_w as f64), None)
+                        as f32
+                }
                 None => 3.0,
             }
         };
@@ -705,10 +702,14 @@ impl super::super::Painter {
 
         let col_style_v = rule_style_list_first_style(&style.column_rule_style);
         let row_style_v = rule_style_list_first_style(&style.row_rule_style);
-        let col_hidden =
-            matches!(col_style_v, Some(ColumnRuleStyleValue::None) | Some(ColumnRuleStyleValue::Hidden));
-        let row_hidden =
-            matches!(row_style_v, Some(ColumnRuleStyleValue::None) | Some(ColumnRuleStyleValue::Hidden));
+        let col_hidden = matches!(
+            col_style_v,
+            Some(ColumnRuleStyleValue::None) | Some(ColumnRuleStyleValue::Hidden)
+        );
+        let row_hidden = matches!(
+            row_style_v,
+            Some(ColumnRuleStyleValue::None) | Some(ColumnRuleStyleValue::Hidden)
+        );
         if col_hidden && row_hidden {
             return true;
         }
