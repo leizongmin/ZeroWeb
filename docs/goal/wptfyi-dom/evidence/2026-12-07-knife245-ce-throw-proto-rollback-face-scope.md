@@ -52,7 +52,7 @@ k244 收账挂账③：upgrading-enqueue-reactions 残红「failed to upgrade」
 
 **dom 腿（388 页，页集恒等）**：armA 60282P/3F/4T → armB 59963P/3F/4T。**F/T 页集双臂恒等（3F/4T），F 页多重集 SAME＝REG=0**。P 总差 −319 恰两页＝Range-mutations-replaceData −254（A 741P→B 487P）＋Range-mutations-dataChange −65（A 725P→B 660P），双臂 T1 恒等＝已知截断伪影族（k244 同页 +469 同形）。本轮 interface-objects 无 wobble（双臂 T 恒等）。
 
-**电池判定＝PASS**：增益 +1F（census 头数口径）与 solo 精确闭合，回归面零未解释项。
+**电池判定＝PASS**：增益 +1F（census 头数口径）与 solo 精确闭合，回归面零未解释项。**census 92,684 → 92,685，距 DC-3 ≥94,093 = 1,408**。（判读双源：本席独立判读器与兄弟席 auto-judge 等待器〔pid 1942732〕各自产出，数字逐项一致后采信。）
 
 ## 挂账
 
