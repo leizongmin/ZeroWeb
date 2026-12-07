@@ -581,12 +581,17 @@ impl super::super::Painter {
     /// - 列规则：行内相邻在场列间隙中央、按行分段（行隙断开——037 ref 白隙实证，
     ///   css-multicol-2 #cwr 列行模型 + css-gaps-1 §rule-break 默认 gap）；
     /// - 行规则：相邻行行隙带中央、横贯内容宽（css-gaps-1 §row-rule）；
-    /// - cap-start/end inset 作用于逻辑线两端（css-gaps-1 §3.3：首段 start/末段
-    ///   end，正值内缩负值外扩——037/038 负 inset 越缘 ink overflow）；
+    /// - 端点 inset 按 §3.3 端点分类（css-gaps-1 §3.3 cap/junction 端点定义）：
+    ///   容器缘=cap；行隙/列隙端点在交叉装饰段在场时为 junction（junction
+    ///   inset，039 负值越缘 ink overflow），否则同为 cap。037/038 语义不变——
+    ///   行条在场时中段端点走 junction 槽（缺省 0），cap 槽仍只触逻辑线两端；
+    /// - 行规则 break=intersection 在列隙 junction 拆段（§3.1.2；multicol row
+    ///   默认 none→连续段，§3.2）；
     /// - z 序先 column 后 row（037 ref crossing 采样行条红居上）。
     /// 返回 false（单行 wrap / 无 cso 几何）时调用方回落 legacy 连续列条。
-    /// FIXME: junction inset（039 domain）与逐 gap 列表赋值（mvdm/mvwm domain）
-    /// 未实现；double/groove/ridge 近似实心（grid 016/017 同域挂账）。
+    /// FIXME: % inset 按交叉 gap 宽解析、overlap-join、§4.6 auto repeater 分区
+    /// 未实现（inset_px fail-closed 0）；double/groove/ridge 近似实心
+    ///（grid 016/017 同域挂账）。
     fn paint_multicol_wrap_gap_rules(
         &mut self,
         box_node: &LayoutBox,
@@ -595,9 +600,9 @@ impl super::super::Painter {
         style: &ComputedStyle,
     ) -> bool {
         use zero_css_parser::values::{
+            ColorValue, ColumnRuleStyleValue, ColumnRuleWidthValue, RuleBreakValue, RuleWidthSegment,
             rule_color_list_assign, rule_color_list_first_color, rule_style_list_first_style,
             rule_width_list_first_width,
-            ColumnRuleStyleValue, ColumnRuleWidthValue, ColorValue, RuleWidthSegment,
         };
 
         // 行几何收集：cso 在场片段即内容证据（空列无片段 → 无规则，§5.2 两列有
@@ -730,8 +735,19 @@ impl super::super::Painter {
         let col_cap_end = inset_px(&style.column_rule_inset_cap_end);
         let row_cap_start = inset_px(&style.row_rule_inset_cap_start);
         let row_cap_end = inset_px(&style.row_rule_inset_cap_end);
+        let col_junction_start = inset_px(&style.column_rule_inset_junction_start);
+        let col_junction_end = inset_px(&style.column_rule_inset_junction_end);
+        let row_junction_start = inset_px(&style.row_rule_inset_junction_start);
+        let row_junction_end = inset_px(&style.row_rule_inset_junction_end);
+        // 行隙带 g（rows[g] 与 rows[g+1] 之间）行条在场与否：§3.3 junction 端点
+        // 定义要求交叉装饰段在场；§3.4 multicol row 侧 normal→all——带区间>0.5
+        // 即有段（039 带宽 10 触发、相邻带 0 不触发）。
+        let row_rule_paints_between = |g: usize| -> bool {
+            !row_hidden && row_rule_w > 0.5 && g + 1 < rows.len() && rows[g + 1].0 - rows[g].1 > 0.5
+        };
 
-        // 列规则：行内相邻在场列间隙；cap inset 只触逻辑线两端（首行 start/末行 end）。
+        // 列规则：行内相邻在场列间隙；端点 inset 按上方 §3.3 分类（容器缘=cap、
+        // 行隙 junction 交叉行条在场）。
         if !col_hidden && col_rule_w > 0.5 {
             let last = rows.len() - 1;
             let gaps_per_row = rows.first().map_or(0, |r| r.2.len().saturating_sub(1));
@@ -749,11 +765,18 @@ impl super::super::Painter {
                         continue;
                     }
                     let (mut seg_start, mut seg_end) = (rows[ri].0, rows[ri].1);
-                    if ri == 0 {
+                    // §3.3 端点分类：容器缘=cap；行隙带端点在交叉行条在场时为
+                    // junction（junction inset 沿规则轴偏移——039 junction-start
+                    // −210 外扩），否则回落 cap（cap 定义含无装饰 junction）。
+                    if ri == 0 || !row_rule_paints_between(ri - 1) {
                         seg_start += col_cap_start;
+                    } else {
+                        seg_start += col_junction_start;
                     }
-                    if ri == last {
+                    if ri == last || !row_rule_paints_between(ri) {
                         seg_end -= col_cap_end;
+                    } else {
+                        seg_end -= col_junction_end;
                     }
                     let seg_h = seg_end - seg_start;
                     if seg_h <= 0.5 {
@@ -763,29 +786,107 @@ impl super::super::Painter {
                     // §4.6 序号：跨行连续 placement 序（行 0 自左），rtl 镜像反转。
                     let col_idx = ri * gaps_per_row + (j - 1);
                     let col_idx = if is_rtl { total_col_gaps - 1 - col_idx } else { col_idx };
-                    self.emit_wrap_rule_segment(rule_x, content_y + seg_start, col_rule_w, seg_h, true, col_style_v, col_color_at(col_idx));
+                    self.emit_wrap_rule_segment(
+                        rule_x,
+                        content_y + seg_start,
+                        col_rule_w,
+                        seg_h,
+                        true,
+                        col_style_v,
+                        col_color_at(col_idx),
+                    );
                 }
             }
         }
 
         // 行规则：相邻行行隙带中央（R5604B：spanner wrap 路径消费 layout 记录的
-        // 行距带——spanner 叠带不产生行规则）；inline 两端 cap inset（正内缩负外扩）。
+        // 行距带——spanner 叠带不产生行规则）；§3.1.2 break=intersection 在列隙
+        // junction 拆段（multicol row 默认 none→连续段），端点 inset 按 §3.3
+        // 分类（交叉列条在场=junction 槽，容器缘/无交叉条=cap 槽）。
         if !row_hidden && row_rule_w > 0.5 {
             let rule_bands: Vec<(f32, f32)> = match &gap_bands {
                 Some(gb) => gb.clone(),
                 None => (0..rows.len() - 1).map(|g| (rows[g].1, rows[g + 1].0)).collect(),
             };
+            let row_break_intersection = matches!(style.row_rule_break, RuleBreakValue::Intersection);
+            // 列条在场与否决定行条 junction 端点分类（§3.3：junction 端点要求
+            // 交叉装饰段在场，否则 cap 槽）。
+            let col_rule_paints = !col_hidden && col_rule_w > 0.5;
             for (gi, (band_lo, band_hi)) in rule_bands.into_iter().enumerate() {
                 if band_hi - band_lo <= 0.5 {
                     continue;
                 }
-                let x0 = row_cap_start;
-                let x1 = content_w - row_cap_end;
-                if x1 - x0 <= 0.5 {
-                    continue;
+                // junction 区间 = 带两侧相邻行在场列隙并集（§3.1.1 跨 gap 相接；
+                // 空中列并入相邻在场列间隙跨度）。仅 intersection 收集。
+                let mut junctions: Vec<(f32, f32)> = Vec::new();
+                if row_break_intersection {
+                    for r in rows
+                        .iter()
+                        .filter(|r| (r.1 - band_lo).abs() <= 0.5 || (r.0 - band_hi).abs() <= 0.5)
+                    {
+                        for w in r.2.windows(2) {
+                            let lo = w[0].0 + w[0].1;
+                            let hi = w[1].0;
+                            if hi - lo > 0.5
+                                && !junctions
+                                    .iter()
+                                    .any(|&(a, b)| (a - lo).abs() <= 0.5 && (b - hi).abs() <= 0.5)
+                            {
+                                junctions.push((lo, hi));
+                            }
+                        }
+                    }
+                    junctions.sort_by(|a, b| a.0.total_cmp(&b.0));
                 }
                 let rule_y = content_y + (band_lo + band_hi) / 2.0 - row_rule_w / 2.0;
-                self.emit_wrap_rule_segment(content_x + x0, rule_y, x1 - x0, row_rule_w, false, row_style_v, row_color_at(gi));
+                if junctions.is_empty() {
+                    let x0 = row_cap_start;
+                    let x1 = content_w - row_cap_end;
+                    if x1 - x0 <= 0.5 {
+                        continue;
+                    }
+                    self.emit_wrap_rule_segment(
+                        content_x + x0,
+                        rule_y,
+                        x1 - x0,
+                        row_rule_w,
+                        false,
+                        row_style_v,
+                        row_color_at(gi),
+                    );
+                } else {
+                    // §3.1.2 段序列：容器缘→首 junction、junction 对之间、末
+                    // junction→容器缘；首段 start/末段 end 恒 cap。位序
+                    // (x0, x1, start_junc, end_junc)：cursor>0.5=非容器缘
+                    // junction、col_rule_paints=交叉列条在场 junction。
+                    let mut cells: Vec<(f32, f32, bool, bool)> = Vec::new();
+                    let mut cursor = 0.0f32;
+                    for &(jlo, jhi) in &junctions {
+                        if jlo - cursor > 0.5 {
+                            cells.push((cursor, jlo, cursor > 0.5, col_rule_paints));
+                        }
+                        cursor = jhi;
+                    }
+                    if content_w - cursor > 0.5 {
+                        cells.push((cursor, content_w, col_rule_paints, false));
+                    }
+                    for (x0, x1, start_junc, end_junc) in cells {
+                        let sx = x0 + if start_junc { row_junction_start } else { row_cap_start };
+                        let ex = x1 - if end_junc { row_junction_end } else { row_cap_end };
+                        if ex - sx <= 0.5 {
+                            continue;
+                        }
+                        self.emit_wrap_rule_segment(
+                            content_x + sx,
+                            rule_y,
+                            ex - sx,
+                            row_rule_w,
+                            false,
+                            row_style_v,
+                            row_color_at(gi),
+                        );
+                    }
+                }
             }
         }
         true
