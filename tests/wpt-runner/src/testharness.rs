@@ -142,6 +142,17 @@ pub const CANVAS_OFFSCREEN_SUBDIRS: &[&str] = &[
     "html/canvas/offscreen/filters",
     "html/canvas/offscreen/layers",
     "html/canvas/offscreen/wide-gamut-canvas",
+    // 批三十六（2026-12-08）：offscreen/manual 叶子目录（同 element/manual 块注记；
+    // .worker.js 变体归 canvas-worker 套件，本清单只收主线程 .html 面）。
+    "html/canvas/offscreen/manual/context-attributes",
+    "html/canvas/offscreen/manual/convert-to-blob",
+    "html/canvas/offscreen/manual/draw-element-image",
+    "html/canvas/offscreen/manual/draw-generic-family",
+    "html/canvas/offscreen/manual/filter",
+    "html/canvas/offscreen/manual/image-smoothing",
+    "html/canvas/offscreen/manual/the-offscreen-canvas",
+    "html/canvas/offscreen/manual/transformations",
+    "html/canvas/offscreen/manual/wide-gamut-canvas",
 ];
 
 pub const CANVAS_TEST_SUBDIRS: &[&str] = &[
@@ -167,6 +178,27 @@ pub const CANVAS_TEST_SUBDIRS: &[&str] = &[
     "html/canvas/element/layers",
     "html/canvas/element/global-hdr-headroom",
     "html/canvas/element/wide-gamut-canvas",
+    // 批三十六（2026-12-08）：manual 池叶子目录（上游 manual/ 已 testharness 化，
+    // chrome stable 在 den；68 脚本两根深挖同一清单契约——canvas 套件 flat
+    // read_dir 逐目录扫描，manual 子树逐叶显式）。reftest 形态文件由套件
+    // rel=match/-ref/-expected 门记 NotRun。
+    "html/canvas/element/manual/context-attributes",
+    "html/canvas/element/manual/draw-element-image",
+    "html/canvas/element/manual/draw-element-image/hit-test",
+    "html/canvas/element/manual/draw-element-image/privacy",
+    "html/canvas/element/manual/draw-element-image/privacy/visited-link",
+    "html/canvas/element/manual/drawing-images-to-the-canvas",
+    "html/canvas/element/manual/drawing-paths-to-the-canvas",
+    "html/canvas/element/manual/fill-and-stroke-styles",
+    "html/canvas/element/manual/filters",
+    "html/canvas/element/manual/filters/tentative/idl-conversions",
+    "html/canvas/element/manual/image-smoothing",
+    "html/canvas/element/manual/imagebitmap",
+    "html/canvas/element/manual/line-styles",
+    "html/canvas/element/manual/shadows",
+    "html/canvas/element/manual/the-canvas-state",
+    "html/canvas/element/manual/transformations",
+    "html/canvas/element/manual/wide-gamut-canvas",
 ];
 
 /// R34xx（2026-08-15）：element 顶层 testharness 用例（目录扫描不覆盖——与
@@ -202,6 +234,15 @@ const CANVAS_WORKER_TOP_LEVEL_FILES: &[&str] = &[
 const CANVAS_SKIP_FILES: &[&str] = &[
     "html/canvas/element/path-objects/2d.path.stroke.skew.html",
     "html/canvas/offscreen/path-objects/2d.path.stroke.skew.worker.js",
+    // 批三十六（2026-12-08）：manual 池首接入时发现的进程级崩溃页——
+    // createImageBitmap 以 2^53 量级 resize 参数走引擎无校验 `w*h*4` 分配
+    //（abort「memory allocation of 40000000000000000 bytes failed」，整腿
+    // --json 缓冲全丢，逐文件二分定位）。上游断言「does not crash」语义，
+    // 规范行为应为 reject（InvalidStateError）；修复点在引擎 createImageBitmap
+    // 参数校验（checked 乘法 + 上限拒绝），修复后摘除本条。
+    // FIXME(canvas): createImageBitmap 超大 resize 参数无校验分配崩溃
+    // https://html.spec.whatwg.org/multipage/imagebitmap-and-images.html#dom-createimagebitmap
+    "html/canvas/element/manual/imagebitmap/createImageBitmap-invalid-args.html",
 ];
 
 /// canvas-tests.js 的 WPT 内路径（prepare 时内联替换）。

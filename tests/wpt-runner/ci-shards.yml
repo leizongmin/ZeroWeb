@@ -255,10 +255,12 @@ shards:
     suites: >-
       console compression canvas canvas-worker media
       webaudio css-variables
+    # 批三十六（2026-12-08）：fetch 追加 canvas manual 池语料（68 脚本两根
+    # 深挖，runner 通道 = testharness.rs 两清单 17+9 manual 叶子目录）。
     fetch: >-
       fetch-wpt-console fetch-wpt-compression
       fetch-wpt-media fetch-wpt-webaudio
-      fetch-wpt-css-variables
+      fetch-wpt-css-variables fetch-wpt-canvas-manual
     fetch_scripts: "fetch-canvas-subset.sh"
     time_limit: 5400
   # 2026-10-30 css-testharness-compat M4（DC-4）：css 面 15 目录入账
