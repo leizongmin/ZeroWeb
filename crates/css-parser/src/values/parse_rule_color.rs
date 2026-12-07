@@ -198,6 +198,34 @@ pub fn rule_color_list_first_color(segments: &[RuleColorSegment]) -> Option<&Col
     })
 }
 
+/// css-gaps-1 §4.6 列表赋值（https://drafts.csswg.org/css-gaps-1/#assigning-values）：
+/// 第 k 个 gap 的颜色——展开 integer repeat（`Repeat::N` n×colors 复写）后按
+/// 「fewer values than gaps → repeat beginning from the first item」循环取模。
+/// 含 auto repeater 或 Calc 形的列表返 None（auto 需全 gap 清单分区，FIXME
+/// 挂账；调用方回落首色）。
+pub fn rule_color_list_assign(segments: &[RuleColorSegment], k: usize) -> Option<&ColorValue> {
+    let mut flat: Vec<&ColorValue> = Vec::new();
+    for seg in segments {
+        match seg {
+            RuleColorSegment::Plain(c) => flat.push(c),
+            RuleColorSegment::Repeat {
+                count: RuleRepeatCount::N(n),
+                colors,
+            } => {
+                for _ in 0..*n {
+                    flat.extend(colors.iter());
+                }
+            }
+            // auto repeater / Calc 形暂不展开（FIXME：§4.6 auto 分区挂账）。
+            _ => return None,
+        }
+    }
+    if flat.is_empty() {
+        return None;
+    }
+    Some(flat[k % flat.len()])
+}
+
 /// computed 串化（css-gaps-1 §column-row-rule-color computed 形）：颜色逐段
 /// resolve（currentcolor→元素色、color-mix→解析形），repeat 结构保形、auto
 /// 保 `repeat(auto, …)`、calc 计数 eval 折叠整数（`repeat(calc(5 + 3),…)` →

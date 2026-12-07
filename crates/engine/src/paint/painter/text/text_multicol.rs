@@ -595,7 +595,8 @@ impl super::super::Painter {
         style: &ComputedStyle,
     ) -> bool {
         use zero_css_parser::values::{
-            rule_color_list_first_color, rule_style_list_first_style, rule_width_list_first_width,
+            rule_color_list_assign, rule_color_list_first_color, rule_style_list_first_style,
+            rule_width_list_first_width,
             ColumnRuleStyleValue, ColumnRuleWidthValue, ColorValue, RuleWidthSegment,
         };
 
@@ -705,8 +706,26 @@ impl super::super::Painter {
 
         let col_rule_w = width_px(&style.column_rule_width);
         let row_rule_w = width_px(&style.row_rule_width);
-        let col_color = color_of(&style.column_rule_color);
-        let row_color = color_of(&style.row_rule_color);
+        // css-gaps-1 §4.6 列表赋值（multi-value-direction）：逐 gap 颜色——无 auto
+        // repeater 列表展开后循环取模；单值列表 assign 恒等首色（回落共用）。
+        // 列 gap 序号沿 placement 方向（§4.6：values assigned starting at the side
+        // where placement begins）——rtl 列序镜像；行 gap 沿块轴不受 direction 影响。
+        // 跨行连续赋值沿用 flex 前例（§4.6 flex line 不重启；multicol wrap 行规范
+        // 未明说，FIXME 挂账）。
+        // FIXME: 列表形 rule-width/rule-style 的逐 gap 赋值同面挂账（本案单值不触发）。
+        let col_color_at = |k: usize| -> Color {
+            match rule_color_list_assign(&style.column_rule_color, k) {
+                Some(c) => resolve_color_current(c, &style.color),
+                None => color_of(&style.column_rule_color),
+            }
+        };
+        let row_color_at = |k: usize| -> Color {
+            match rule_color_list_assign(&style.row_rule_color, k) {
+                Some(c) => resolve_color_current(c, &style.color),
+                None => color_of(&style.row_rule_color),
+            }
+        };
+        let is_rtl = matches!(style.direction, zero_style_system::DirectionValue::Rtl);
         let col_cap_start = inset_px(&style.column_rule_inset_cap_start);
         let col_cap_end = inset_px(&style.column_rule_inset_cap_end);
         let row_cap_start = inset_px(&style.row_rule_inset_cap_start);
@@ -715,6 +734,8 @@ impl super::super::Painter {
         // 列规则：行内相邻在场列间隙；cap inset 只触逻辑线两端（首行 start/末行 end）。
         if !col_hidden && col_rule_w > 0.5 {
             let last = rows.len() - 1;
+            let gaps_per_row = rows.first().map_or(0, |r| r.2.len().saturating_sub(1));
+            let total_col_gaps = gaps_per_row * rows.len();
             for (ri, (_, _, cols)) in rows.iter().enumerate() {
                 if cols.len() < 2 {
                     continue;
@@ -739,7 +760,10 @@ impl super::super::Painter {
                         continue;
                     }
                     let rule_x = content_x + (gap_lo + gap_hi) / 2.0 - col_rule_w / 2.0;
-                    self.emit_wrap_rule_segment(rule_x, content_y + seg_start, col_rule_w, seg_h, true, col_style_v, col_color);
+                    // §4.6 序号：跨行连续 placement 序（行 0 自左），rtl 镜像反转。
+                    let col_idx = ri * gaps_per_row + (j - 1);
+                    let col_idx = if is_rtl { total_col_gaps - 1 - col_idx } else { col_idx };
+                    self.emit_wrap_rule_segment(rule_x, content_y + seg_start, col_rule_w, seg_h, true, col_style_v, col_color_at(col_idx));
                 }
             }
         }
@@ -751,7 +775,7 @@ impl super::super::Painter {
                 Some(gb) => gb.clone(),
                 None => (0..rows.len() - 1).map(|g| (rows[g].1, rows[g + 1].0)).collect(),
             };
-            for (band_lo, band_hi) in rule_bands {
+            for (gi, (band_lo, band_hi)) in rule_bands.into_iter().enumerate() {
                 if band_hi - band_lo <= 0.5 {
                     continue;
                 }
@@ -761,7 +785,7 @@ impl super::super::Painter {
                     continue;
                 }
                 let rule_y = content_y + (band_lo + band_hi) / 2.0 - row_rule_w / 2.0;
-                self.emit_wrap_rule_segment(content_x + x0, rule_y, x1 - x0, row_rule_w, false, row_style_v, row_color);
+                self.emit_wrap_rule_segment(content_x + x0, rule_y, x1 - x0, row_rule_w, false, row_style_v, row_color_at(gi));
             }
         }
         true
