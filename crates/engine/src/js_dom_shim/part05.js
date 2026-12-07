@@ -22205,6 +22205,55 @@
         _r5277abFirst = (_r5277abKids && _r5277abKids.length) ? _r5277abKids[0] : null;
       } catch (_e5277abk) {}
     }
+    // 刀k240（wptfyi-dom label-descendant t5/t6）：beforebegin/afterend 位型真插入父
+    // 解析——R182（insertAdjacentElement sel 子臂）语义对齐。真插入父＝上下文的
+    // parentNode（写前读）；上下文自身 sel 只是定位锚。漏斗旧臂 parentSel/桶键落上
+    // 下文 sel＝移动项槽挂错父：①parentNode 同步窗误报上下文本尊；②桶键落上下文
+    // ＝真父（label）视图不摘旧位不重排——label-descendant t5/t6 `.after()` 换位后
+    // first-only 标签关联同步窗不跟随（`.labels`／get_computed_label 共用的
+    // _zwK237LabelsOf 消费 childNodes 融合视图序，T2 sync dump 实证 order 恒旧、
+    // setTimeout 后 T3 自愈＝纯同步窗面）。afterend 批锚＝viable-next（上下文之后
+    // 首个不在参数集的兄弟，R117 spec 模型）——afterend 批 items 已反序（插入序），
+    // 末插项居批首，其树序后继＝viable-next，其余项树序后继＝前一插入项（反向链）；
+    // 旧 _r4600nxtFor 正向链只对未反序位型（beforeend/beforebegin）成立。
+    // https://dom.spec.whatwg.org/#dom-childnode-after （viable sibling 模型）
+    // https://dom.spec.whatwg.org/#concept-node-insert
+    var _k240ParentSel = null;
+    var _k240CtxP = null;
+    var _k240ViableNext = null;
+    if (position === 'beforebegin' || position === 'afterend') {
+      try {
+        _k240CtxP = _makeProxy(sel, null).parentNode;
+        if (_k240CtxP && _k240CtxP.__zwSelector) _k240ParentSel = _k240CtxP.__zwSelector;
+      } catch (_eK240p) { _k240CtxP = null; }
+      if (position === 'afterend' && _k240ParentSel) {
+        try {
+          var _k240argSel = {}, _k240argHnd = {};
+          for (var _k240ai = 0; _k240ai < items.length; _k240ai++) {
+            var _k240it = items[_k240ai];
+            if (_k240it && typeof _k240it === 'object') {
+              if (_k240it.__zwSelector) _k240argSel[_k240it.__zwSelector] = true;
+              if (_k240it.__zwHandle) _k240argHnd[_k240it.__zwHandle] = true;
+            }
+          }
+          var _k240kids = (_k240CtxP && _k240CtxP.childNodes) || [];
+          for (var _k240ki = 0; _k240ki < _k240kids.length; _k240ki++) {
+            var _k240kn = _k240kids[_k240ki];
+            if (_k240kn && _k240kn.__zwSelector === sel) {
+              for (var _k240kj = _k240ki + 1; _k240kj < _k240kids.length; _k240kj++) {
+                var _k240cand = _k240kids[_k240kj];
+                if (!_k240cand) continue;
+                if (_k240cand.__zwSelector && _k240argSel[_k240cand.__zwSelector]) continue;
+                if (_k240cand.__zwHandle && _k240argHnd[_k240cand.__zwHandle]) continue;
+                _k240ViableNext = _k240cand;
+                break;
+              }
+              break;
+            }
+          }
+        } catch (_eK240vn) { _k240ViableNext = null; }
+      }
+    }
     for (var k = 0; k < items.length; k++) {
       var item = items[k];
       try {
@@ -22292,10 +22341,22 @@
           } catch (_e4200um3) {}
           // R334 同款同步可见性：pending 父槽（parentNode getter 在 host 异步 apply
           // 前即返新父）+ 重解析索引（getElementById 同 turn 可见）+ 兄弟基缓存失效。
+          // 刀k240：位型分形槽——beforebegin/afterend 站真插入父（_k240ParentSel，
+          // R182 对齐）；afterend 批锚反向链（批首项=末插项收 viable-next，其余项
+          // 后继=前一插入项——items 已反序＝插入序，正向 _r4600nxtFor 只对未反序
+          // 位型成立）；beforebegin 链末项本尊锚已对（_r4600nxtFor 末项=上下文），
+          // 仅随父修正；afterbegin/beforeend 上下文即父，原语义零变化。父不可解析
+          //（document/handle 父等）回落旧值＝零 REG 面。
           try {
-            item._zwSelPendingParent = { parentSel: sel,
-              nextSibling: (position === 'afterbegin') ? (_r5277abPrev || _r5277abFirst)
-                : ((_r4600nxtFor && _r4600nxtFor[k]) || null) };
+            var _k240SlotParent = ((position === 'beforebegin' || position === 'afterend')
+              && _k240ParentSel) ? _k240ParentSel : sel;
+            var _k240SlotNext = (position === 'afterbegin') ? (_r5277abPrev || _r5277abFirst)
+              : ((_r4600nxtFor && _r4600nxtFor[k]) || null);
+            if (position === 'afterend' && _k240ParentSel) {
+              _k240SlotNext = (k === 0) ? _k240ViableNext
+                : ((items[k - 1] && items[k - 1].__zwSelector) ? items[k - 1] : _k240ViableNext);
+            }
+            item._zwSelPendingParent = { parentSel: _k240SlotParent, nextSibling: _k240SlotNext };
             if (typeof globalThis.__zwPendReselAdd === 'function') globalThis.__zwPendReselAdd(item.__zwSelector, item);
             if (globalThis._zwSiblingBaseInvalidateAll) globalThis._zwSiblingBaseInvalidateAll();
           } catch (_e4200sv) {}
@@ -22312,8 +22373,13 @@
     // 父入桶，childNodes/查询 overlay（_zwOverlayPendingChildNodes）与 HTMLCollection live
     // 才可见（appendChild 的 R47 同款记账；旧缺失使 replaceWith(fragment) 的展开子对查询
     // 视图不可见——探针 ccKids=2/tags=DIV.B 实证）。
+    // 刀k240：beforebegin/afterend 位型桶键随真插入父（槽 parentSel 同源）——
+    // 桶键仍落上下文则真父视图的合并读不到条目（link.parentSel !== sel 早退），
+    // 移动项旧位不摘不重排（t5/t6 同步窗 stale 根因之二）。父未解析回落旧键。
+    var _k240BucketSel = ((position === 'beforebegin' || position === 'afterend')
+      && _k240ParentSel) ? _k240ParentSel : sel;
     if (ceInserted.length && typeof _zwHCLiveInvalidate === 'function') {
-      try { _zwHCLiveInvalidate(ceInserted.slice(), [], sel, null); } catch (_e321inv) {}
+      try { _zwHCLiveInvalidate(ceInserted.slice(), [], _k240BucketSel, null); } catch (_e321inv) {}
     }
     // s226：live 集合树序重排——_zwHCLiveInvalidate 的 add 分支保守尾插（t8e 注：
     // 反链未落账不读动态兄弟），树序靠 _mo_notify 尾叫 _zwHCTreeOrderSync；本漏斗
@@ -22322,7 +22388,7 @@
     // 序取首个 source 错位。此处直叫重排：锚 = _zwSelPendingParent 槽（本函数已按
     // afterbegin 后继链写入正确 ref，见 _r5277abFirst/_r5277abPrev）。
     if (ceInserted.length && typeof _zwHCTreeOrderSync === 'function') {
-      try { _zwHCTreeOrderSync(ceInserted.slice(), sel, null, false); } catch (_e5277tos) {}
+      try { _zwHCTreeOrderSync(ceInserted.slice(), _k240BucketSel, null, false); } catch (_e5277tos) {}
     }
     // s226：img/source 变族插入 picture → relevant mutation（appendChild R334 /
     // insertBefore R334b 同钩）——prepend/replaceWith/before/after 漏斗
