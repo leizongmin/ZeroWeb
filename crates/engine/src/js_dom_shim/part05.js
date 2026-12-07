@@ -12279,7 +12279,11 @@
     var ac = [], bc = [], n;
     try {
       for (n = as; n && ac.length < 64; n = __zw_parent(n)) ac.unshift(n);
-      for (n = bs; n && bc.length < 64; n = __zw_parent(bs)) bc.unshift(n);
+      // 刀k242：b 链游标原笔误恒 `__zw_parent(bs)`——死循环至 64 上限且 bc 填满重复
+      // 父串，公共前缀匹配失败 → 比较器恒退 0（稳定排序保插入序）。s81 pull-in
+      // 归并域插入序恰等树序未暴露；k242 同步窗重排为首个真依赖翻序的消费面
+      //（probe3 cmpSelf=0 实证）。修正为游标 `__zw_parent(n)`＝a 链同形。
+      for (n = bs; n && bc.length < 64; n = __zw_parent(n)) bc.unshift(n);
     } catch (_e81dp) { return 0; }
     var ci = 0;
     while (ci < ac.length && ci < bc.length && ac[ci] === bc[ci]) ci++;
@@ -12297,6 +12301,50 @@
       if (ia < 0 || ib < 0) return 0;
       return ia - ib;
     } catch (_e81dc) { return 0; }
+  }
+  // 刀k242：同步窗重排校验门——query 消费面（document/element 的 qS/qSA）的 host
+  // 快照序在「本 turn 有重定位项」窗口内与 shim live 视图序分歧：同父 `.after()`/
+  // `.before()` 移动只翻 shim live link（R4200 槽链，k240/k241 域），host apply 前
+  // 引擎树子序恒旧 → host 快照首命中/列表序 stale（probe zz-k242-probe1：o2.after(o1)
+  // 后 `label6.querySelector('fancy-input')`/`document.querySelector('fancy-input')`
+  // 恒旧首 o1，children 序已新——setTimeout 后自愈）。门＝同步窗桶（apply 换代清空
+  // 131983）含**当代（`stamp === _zwApplyGeneration()`）记账项**——项类型无关
+  //（sel 项臂 22438 `_zwSelPendingParent` 槽、handle 项臂 22374 域反链/fragment
+  // 展开项都同样使 live 序新于引擎快照序；probe1 首轮实证：宿主 fixture 走 handle
+  // 臂无 sel 槽，特判槽位则门恒 false 刀面不生效）。stamp 门＝R380 代际同款：apply
+  // 后旧桶（identity 记账）不算 stale 补偿，门关热路径零付。缓存键 `_zwPSDEpoch`
+  //（桶内容变化 bump，132751）＋ apply 代际双轴（换代 gen 变→键变→重算，桶已空
+  // 恒 false），qS/qSA 热路径稳态 O(1) 快出。
+  // https://dom.spec.whatwg.org/#dom-parentnode-queryselector
+  var _zwK242Cache = null, _zwK242CacheKey = null;
+  function _zwK242MovesActive() {
+    if (typeof _zwPendingByParent !== 'object' || !_zwPendingByParent) return false;
+    var gen = (typeof globalThis._zwApplyGeneration === 'function') ? globalThis._zwApplyGeneration() : 0;
+    var key = _zwPSDEpoch + '@' + gen;
+    if (_zwK242Cache != null && _zwK242CacheKey === key) return _zwK242Cache;
+    var found = false;
+    try {
+      var keys = _zwPendingByParent.keys();
+      for (var k = keys.next(); !k.done && !found; k = keys.next()) {
+        var b = _zwPendingByParent.get(k.value);
+        if (!b || !b.added.length) continue;
+        if (globalThis._zwApplyGeneration && b.stamp !== gen) continue;
+        found = true;
+      }
+    } catch (_eK242m) { found = false; }
+    _zwK242Cache = found;
+    _zwK242CacheKey = key;
+    return found;
+  }
+  // 刀k242：候选按 live 视图树序稳定排序（`_zwDocPosCmp`——公共祖先
+  // `_childNodeList` 子序比较，k241 修复后的权威序；同父移动父链引擎/视图恒等，
+  // 比较器天然走新序）。ES2019+ sort 稳定＝host 快照序保底（比较器 0 返回不扰动）。
+  function _zwK242ResortProxies(list) {
+    if (!list || list.length < 2 || typeof _zwDocPosCmp !== 'function') return list;
+    return list.slice().sort(function (a, b) {
+      if (!a || !b) return 0;
+      return _zwDocPosCmp(a, b);
+    });
   }
   // s82（html-semantics M2）：handle 形元素（createElement/fragment 产物，
   // `__zwSelector` 恒 null）的 closest 读面——matches 已有 R134/t6 锚回臂，

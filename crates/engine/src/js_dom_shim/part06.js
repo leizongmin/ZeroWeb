@@ -8461,6 +8461,21 @@
       var hit = (globalThis.__zwSihLocalView === true
         && typeof __zw_query_match_sih === 'function')
         ? __zw_query_match_sih(sel) : __zw_query_match(sel);
+      // 刀k242：同步窗重排校验——host 快照首命中在「本 turn 重定位项在册」窗口内
+      // 可能不是 shim live 视图树序首（同父 `.after()` 只翻 live link，host apply
+      // 滞后；probe zz-k242-probe1 T2sync qs 恒旧首 o1、T3 apply 后自愈）。门激活
+      // 才付全查成本：全候选取 live 序首替换 hit（剔除门 s81/k39/s44 对换后首
+      // 照常生效）；稳态零变化。
+      if (hit && typeof _zwK242MovesActive === 'function' && _zwK242MovesActive()
+          && typeof __zw_query_all === 'function' && typeof _zwK242ResortProxies === 'function') {
+        try {
+          var _k242all = __zw_query_all(sel);
+          if (_k242all) {
+            var _k242list = _zwK242ResortProxies(String(_k242all).split('|').filter(Boolean).map(_zwQueryWrapIdentity));
+            if (_k242list.length && _k242list[0] && _k242list[0].__zwSelector !== hit) hit = _k242list[0].__zwSelector;
+          }
+        } catch (_eK242dq) {}
+      }
       // s81：id 约束 stale 剔除——host 命中元素的现 id（latest-wins）不再满足
       // 最终复合段约束 → 未命中（`#old`/`[id=old]` 改名后 stale hit 面；gEBI
       // R125 ①臂同语义）。详见 part05 `_zwSelIdConstraint` 注记。
@@ -8495,6 +8510,17 @@
               ? __zw_query_all_sih(sel) : __zw_query_all(sel);
             if (_s44all) {
               var _s44list = _s44all.split('|').filter(Boolean);
+              // 刀k242：重扫列表同门重排（首个非移除命中的树序基准同 stale 面）。
+              if (typeof _zwK242MovesActive === 'function' && _zwK242MovesActive()
+                  && typeof _zwK242ResortProxies === 'function') {
+                try {
+                  var _k242s44 = _zwK242ResortProxies(_s44list.map(_zwQueryWrapIdentity));
+                  _s44list = [];
+                  for (var _k242s44i = 0; _k242s44i < _k242s44.length; _k242s44i++) {
+                    if (_k242s44[_k242s44i] && _k242s44[_k242s44i].__zwSelector) _zwSafePush(_s44list, _k242s44[_k242s44i].__zwSelector);
+                  }
+                } catch (_eK242s44) {}
+              }
               for (var _s44i = 0; _s44i < _s44list.length; _s44i++) {
                 if (!_zwHitPendingRemoved(_s44list[_s44i])
                     && !(_s81c && _zwIdConViolated(_s44list[_s44i], _s81c))
@@ -9353,6 +9379,12 @@
           if (!_zwAttrConViolated(out161[_k39i], _k39ac)) _zwSafePush(_k39kept, out161[_k39i]);
         }
         out161 = _k39kept;
+      }
+      // 刀k242：host 命中列表同步窗重排（同 document.querySelector 门——列表序
+      // stale 面；R161 pending 归并产物不在本刀域，保持既有尾插语义）。
+      if (out161.length > 1 && typeof _zwK242MovesActive === 'function' && _zwK242MovesActive()
+          && typeof _zwK242ResortProxies === 'function') {
+        try { out161 = _zwK242ResortProxies(out161); } catch (_eK242qsa) {}
       }
       var tagM161 = /^[A-Za-z][\w-]*$/.exec(q);
       if (tagM161 && typeof _zwPendingAdded !== 'undefined' && _zwPendingAdded.length) {
