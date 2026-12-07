@@ -605,6 +605,68 @@ fn child_content_origin(box_node: &LayoutBox, abs_x: f32, abs_y: f32) -> (f32, f
     (cx, cy)
 }
 
+/// 滚动容器子树绘制的平移增量（nsx, nsy）——R4353 程序化滚动（scrollTop/
+/// scrollLeft，hidden 容器同为程序化可滚动容器，css-overflow-3 §2.2：hidden =
+/// clip + programmatic scroll）+ R5365 轴约定归一（cssom-view-1 §11.2：反向容器
+/// script 值域 [-range, 0]，可滚范围两侧量取）+ scrollTop 钳到可滚动溢出范围
+///（脚本超设不得过冲）。
+///
+/// `paint_node_inner` 子树内容 origin 主链与 gap rule 发射（gap_rules.rs）共用
+/// 此函数，保证装饰与内容同步滚动、位移值不分叉；`is_root_scroller` 时 client
+/// 面 = 视口（R5428，根盒 auto 高 = 文档高，按盒面钳会归零）。
+pub(crate) fn scroll_paint_delta(
+    box_node: &LayoutBox,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    scroll: Option<(f32, f32)>,
+    is_root_scroller: bool,
+    viewport_w: f32,
+    viewport_h: f32,
+) -> (f32, f32) {
+    let Some((sx, sy)) = scroll else {
+        return (0.0, 0.0);
+    };
+    // 仅滚动容器应用（css-overflow-3 §2.2：hidden/scroll/auto = scroll
+    // container；visible/clip 非滚动容器——scrollTop 恒 0 不平移，
+    // overflow-clip-cant-scroll 锚定）。根元素例外（视口滚动容器）。
+    if !(matches!(box_node.overflow_x, OverflowClip::Hidden | OverflowClip::Scroll)
+        || matches!(box_node.overflow_y, OverflowClip::Hidden | OverflowClip::Scroll)
+        || is_root_scroller)
+    {
+        return (0.0, 0.0);
+    }
+    let (rev_x, rev_y) = box_node
+        .node_id
+        .and_then(|id| styles.get(&id))
+        .map(reversed_scroll_axes)
+        .unwrap_or((false, false));
+    let (min_ox, min_oy, ex_w, ex_h) = scrollable_overflow_extent(box_node, Some(styles));
+    // R5428：root-scroller 的 client 面 = 视口（cssom-view-1 §11.2——视口滚动
+    // 值域按视口尺寸量取；根盒自身 auto 高 = 文档高，按盒面钳会归零）。
+    let (client_w, client_h) = if is_root_scroller {
+        (viewport_w, viewport_h)
+    } else {
+        (
+            (box_node.width - box_node.border_left - box_node.border_right).max(0.0),
+            (box_node.height - box_node.border_top - box_node.border_bottom).max(0.0),
+        )
+    };
+    let nsx = if rev_x {
+        let range = ((ex_w - min_ox) - client_w).max(0.0);
+        sx.clamp(-range, 0.0)
+    } else {
+        let max_sx = (ex_w - client_w).max(0.0);
+        sx.clamp(0.0, max_sx)
+    };
+    let nsy = if rev_y {
+        let range = ((ex_h - min_oy) - client_h).max(0.0);
+        sy.clamp(-range, 0.0)
+    } else {
+        let max_sy = (ex_h - client_h).max(0.0);
+        sy.clamp(0.0, max_sy)
+    };
+    (nsx, nsy)
+}
+
 fn find_legend_layout(
     box_node: &LayoutBox,
     doc: &zero_dom::Document,
@@ -4497,12 +4559,17 @@ impl Painter {
                 // 2c'. R5573：嵌套 multicol 碎片化盒 clone 装饰（border-bottom 逐行克隆）
                 self.paint_multicol_clone_border_bottom(box_node, abs_x, abs_y, style);
 
-                // 2c''. flex gap decorations（css-gaps-1 §gap-rules，R5598 位点修正）
+                // 2c''. flex/grid gap decorations（css-gaps-1 §gap-rules，R5598 位点修正）
                 // ——容器装饰层（背景/边框后、全部内容前）：规则条垫 item 半透明
                 // 背景之下（033 ref z-index:-1 混色定谳——此前 6b 子树后位点把条
                 // 画在纯色顶层，1.08% 全为 alpha 0.2 blend 差）；multicol 2c 列分
                 // 隔线同层口径。规则间相对序不变（先 row 后 column，列条仍居上）。
-                self.paint_flex_gap_rules(box_node, abs_x, abs_y, style);
+                // R5599：规则条属内容域——滚动容器随 scroll_offsets 平移（与子树
+                // 同链，gap_rules.rs 内消费）并按 R793 裁到 padding box
+                //（css-overflow-3 §11.1.1；034/035 实证 130px 窗装 320px 内容）。
+                let gap_rule_counts = PrimitiveCounts::snapshot(&self.primitives);
+                self.paint_gap_rules(box_node, abs_x, abs_y, style, styles);
+                self.clip_overflow_children(box_node, styles, abs_x, abs_y, doc, &gap_rule_counts);
 
                 // 3. Outline 绘制（位于 border 外侧）
                 self.paint_outline(box_node, abs_x, abs_y, style);
@@ -4566,65 +4633,28 @@ impl Painter {
         // 6. 递归绘制子节点（子节点偏移 = 父 padding + border，扣除 scroll）
         // visibility: hidden 不阻止子节点绘制，子节点可以覆盖为 visible
         let (child_offset_x, child_offset_y) = child_content_origin(box_node, abs_x, abs_y);
-        // R4353：脚本化滚动（scrollTop/scrollLeft）——hidden 容器同为程序化可滚动容器
-        //（css-overflow-3：hidden = clip + programmatic scroll）。内容 origin 平移偏移量。
-        // R5365：轴约定归一（cssom-view-1 §11.2）——反向容器（RTL/row-reverse/column-
-        // reverse）script 值域 [-range, 0]，可滚动范围两侧量取（反向溢出在负向）。
-        let node_scroll_axes = box_node
-            .node_id
-            .and_then(|id| styles.get(&id))
-            .map(reversed_scroll_axes);
         // R5428：root-scroller 面（is_root_scroller/root_scroll_clamped 前置于收藏点，
         // 见上方）——根元素即 viewport 滚动容器（css-overflow-3 §2.2/§2.3 根元素可滚
         // 溢出传播至 viewport，根盒自身 overflow 门不适用）；canvas 即视口窗，子树整
         // 体平移 = 文档在视口窗内滚动，画布背景（传播面）保持视口锚定。
         let root_scroll = if is_root_scroller { self.viewport_scroll } else { None };
-        let (child_offset_x, child_offset_y) = box_node
+        // R4353：脚本化滚动（scrollTop/scrollLeft）平移链抽为 [`scroll_paint_delta`]
+        //（R5599：gap rule 发射同链消费，装饰与内容位移不分叉；R5365 反向轴钳制
+        // 与 scrollTop 过冲钳制同在 helper 内）。
+        let scroll_entry = box_node
             .node_id
             .and_then(|id| self.scroll_offsets.get(&id))
             .copied()
-            .or(root_scroll)
-            .filter(|_| {
-                // 仅滚动容器应用（css-overflow-3 §2.2：hidden/scroll/auto = scroll
-                // container；visible/clip 非滚动容器——scrollTop 恒 0 不平移，
-                // overflow-clip-cant-scroll 锚定）。根元素例外（视口滚动容器，上方）。
-                matches!(box_node.overflow_x, OverflowClip::Hidden | OverflowClip::Scroll)
-                    || matches!(box_node.overflow_y, OverflowClip::Hidden | OverflowClip::Scroll)
-                    || is_root_scroller
-            })
-            .map(|(sx, sy)| {
-                // spec：scrollTop 钳到可滚动溢出范围（scrollHeight − clientHeight）——
-                // 脚本超设（scrollTo(50,250) 超出实际溢出）不得过冲。R5365：反向轴
-                // 钳 [-range, 0]（范围 = 传递性可滚溢出跨度 − client，两侧量取）。
-                let (rev_x, rev_y) = node_scroll_axes.unwrap_or((false, false));
-                let (min_ox, min_oy, ex_w, ex_h) = scrollable_overflow_extent(box_node, Some(styles));
-                // R5428：root-scroller 的 client 面 = 视口（cssom-view-1 §11.2——视口
-                // 滚动值域按视口尺寸量取；根盒 auto 高 = 文档高，按盒面钳会归零）。
-                let (client_w, client_h) = if is_root_scroller {
-                    (self.viewport_w, self.viewport_h)
-                } else {
-                    (
-                        (box_node.width - box_node.border_left - box_node.border_right).max(0.0),
-                        (box_node.height - box_node.border_top - box_node.border_bottom).max(0.0),
-                    )
-                };
-                let nsx = if rev_x {
-                    let range = ((ex_w - min_ox) - client_w).max(0.0);
-                    sx.clamp(-range, 0.0)
-                } else {
-                    let max_sx = (ex_w - client_w).max(0.0);
-                    sx.clamp(0.0, max_sx)
-                };
-                let nsy = if rev_y {
-                    let range = ((ex_h - min_oy) - client_h).max(0.0);
-                    sy.clamp(-range, 0.0)
-                } else {
-                    let max_sy = (ex_h - client_h).max(0.0);
-                    sy.clamp(0.0, max_sy)
-                };
-                (child_offset_x - nsx, child_offset_y - nsy)
-            })
-            .unwrap_or((child_offset_x, child_offset_y));
+            .or(root_scroll);
+        let (scroll_dx, scroll_dy) = scroll_paint_delta(
+            box_node,
+            styles,
+            scroll_entry,
+            is_root_scroller,
+            self.viewport_w,
+            self.viewport_h,
+        );
+        let (child_offset_x, child_offset_y) = (child_offset_x - scroll_dx, child_offset_y - scroll_dy);
 
         // 5b. CSS 计数器处理（在子节点绘制前，按 reset → set → increment 顺序）。
         // 记录本元素 reset 的计数器名 → 子树绘制结束后弹出其作用域（CSS2 §12.4.1），
@@ -5206,8 +5236,21 @@ impl Painter {
                     // gap rule——几何由本循环列窗 clip_rect 兜底（条随片段分列，与 ref
                     // 一致，frag-006 实证）；mc_flow_clip 窗在此清空，窗仅保留给未碎片
                     // 化整盒语境（026 的空 cso flex——容器级 flush 位施绘，窗仍在）。
+                    // R5599：清窗仅 flex 子维持——grid 子的 rule 几何须按片段重聚类
+                    //（片段首行 gap 抑制/subgrid 打断语义，css-gaps-1 §fragmentation
+                    // 未支持域），全盒聚类经列窗 clip 只会画错（subgrid-frag-006/
+                    // 007/011/021 实证 1.2-1.4%）；grid 子保留列窗即走 gap_rules.rs
+                    // 既有 mc_flow_clip 门整组不画，回落基线。嵌套 flex 子不受影响
+                    //（窗门只在自己 display 为 flex/grid 时消费，flex 孙随 grid 子
+                    // 一并保守不画，css-gaps-1 §fragmentation FIXME 挂账）。
+                    let child_is_grid = child
+                        .node_id
+                        .and_then(|id| styles.get(&id))
+                        .is_some_and(|s| matches!(s.display, DisplayValue::Grid | DisplayValue::InlineGrid));
                     let prev_frag_mc_clip = self.mc_flow_clip;
-                    self.mc_flow_clip = None;
+                    if !child_is_grid {
+                        self.mc_flow_clip = None;
+                    }
                     self.paint_node(child, styles, frag_offset_x, frag_offset_y, doc, false);
                     self.mc_flow_clip = prev_frag_mc_clip;
                     if nested_mc_child {

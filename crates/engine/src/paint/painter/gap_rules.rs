@@ -1,6 +1,6 @@
-//! flex 容器 gap rule（row-rule / column-rule 族）绘制 — css-gaps-1 §gap-rules。
+//! flex/grid 容器 gap rule（row-rule / column-rule 族）绘制 — css-gaps-1 §gap-rules。
 //!
-//! [`Self::paint_flex_gap_rules`] 在容器装饰相位调用（painter/mod.rs 2c''——
+//! [`Self::paint_gap_rules`] 在容器装饰相位调用（painter/mod.rs 2c''——
 //! 背景/边框后、全部内容前，multicol 2c 列分隔线同层），从已布局子盒的
 //! 实际位置聚类行/列几何，不依赖布局算法内部状态。z 序＝规则条垫 item
 //! 背景之下（033 ref z-index:-1 混色定谳——alpha 0.2 item 背景透显条带）。
@@ -8,7 +8,9 @@
 //! 与 multicol `paint_column_rules` 同口径；列表逐段循环渲染 FIXME 挂账）。
 //! <https://drafts.csswg.org/css-gaps-1/#gap-rules>
 
+use std::collections::HashMap;
 use zero_css_parser::values::{self, DisplayValue};
+use zero_dom::NodeId;
 use zero_layout_engine::LayoutBox;
 use zero_render_foundation::geometry::Rect;
 use zero_render_foundation::primitive::{LineCap, StrokePrimitive};
@@ -18,25 +20,39 @@ use super::super::color::resolve_color_current;
 use super::Painter;
 
 /// 行聚类后的单行内容：行内 item 矩形（content-origin 系，按 x 升序）与行 y 范围。
-struct FlexRow {
+struct ItemRow {
     items: Vec<(f32, f32, f32, f32)>, // (x, y, w, h)
     top: f32,
     bottom: f32,
 }
 
 impl Painter {
-    /// flex 容器的 row-rule / column-rule 绘制（css-gaps-1 §gap-rules）。
+    /// flex/grid 容器的 row-rule / column-rule 绘制（css-gaps-1 §gap-rules）。
     ///
     /// 调用时序：容器装饰相位（painter/mod.rs 2c''——背景/边框/border-image 后、
     /// outline 前的装饰层尾），规则条垫全部内容（含 item 半透明背景、float、
     /// positioned 后代）之下；规则间相对序保持先 row 后 column（列条居上，
     /// 006 ref 交叉区定谳，与发射相位无关）。几何从子盒实测位置聚类
     ///（`child.x/y` 为 content origin 系，与 [`Painter::paint_node_inner`] 的
-    /// `child_offset` 同基）。
-    pub(crate) fn paint_flex_gap_rules(&mut self, box_node: &LayoutBox, abs_x: f32, abs_y: f32, style: &ComputedStyle) {
-        // css-gaps-1：row/column-rule 族仅 gap 容器（flex/grid）生效；本刀接 flex，
-        // grid 容器的 rule-break/spanning 打断语义独立 FIXME 挂账。
-        if !matches!(style.display, DisplayValue::Flex | DisplayValue::InlineFlex) {
+    /// `child_offset` 同基）。滚动容器的规则条随 `Painter::scroll_offsets`
+    /// 平移（与子树内容同一位移链 [`super::scroll_paint_delta`]），并由调用点
+    /// 裁剪到 padding box（css-overflow-3 §11.1.1）。
+    pub(crate) fn paint_gap_rules(
+        &mut self,
+        box_node: &LayoutBox,
+        abs_x: f32,
+        abs_y: f32,
+        style: &ComputedStyle,
+        styles: &HashMap<NodeId, ComputedStyle>,
+    ) {
+        // css-gaps-1：row/column-rule 族仅 gap 容器（flex/grid）生效；本刀接 flex＋
+        // grid（R5599——非 frag 网格 43 案零 spanning 实证，行/列聚类几何与 flex
+        // wrap 行同构）。grid 的 rule-break/inset（006-015/023 域 ~12 案）与
+        // spanning/subgrid 打断语义独立 FIXME 挂账。
+        if !matches!(
+            style.display,
+            DisplayValue::Flex | DisplayValue::InlineFlex | DisplayValue::Grid | DisplayValue::InlineGrid
+        ) {
             return;
         }
         // multicol 分片上下文排除：`is_multicol_region_fragment` = multicol 列流的
@@ -97,8 +113,14 @@ impl Painter {
             return;
         }
 
-        let content_x = abs_x + box_node.border_left + box_node.padding_left;
-        let content_y = abs_y + box_node.border_top + box_node.padding_top;
+        // R5599：滚动容器规则条随内容平移——与子树 child_offset 同一位移链
+        //（R4353 程序化滚动 + R5365 反向轴钳制，painter/mod.rs 主链共用
+        // [`super::scroll_paint_delta`]；css-overflow-3 §2.2，034/035 实证）。
+        // root-scroller 语境未接（根元素 gap rule 随视口滚动 FIXME 挂账）。
+        let scroll_entry = box_node.node_id.and_then(|id| self.scroll_offsets.get(&id)).copied();
+        let (scroll_x, scroll_y) = super::scroll_paint_delta(box_node, styles, scroll_entry, false, 0.0, 0.0);
+        let content_x = abs_x + box_node.border_left + box_node.padding_left - scroll_x;
+        let content_y = abs_y + box_node.border_top + box_node.padding_top - scroll_y;
 
         // in-flow 子盒矩形（content-origin 系）。零尺寸盒不参与行/列聚类。
         let mut rects: Vec<(f32, f32, f32, f32)> = box_node
@@ -114,14 +136,14 @@ impl Painter {
 
         // 行聚类：flex wrap 行内 item 主轴 y 一致（align-items: baseline 的行内
         // 错位 FIXME 挂账——首版按 y 相近归行，行界取该行 item 并集范围）。
-        let mut rows: Vec<FlexRow> = Vec::new();
+        let mut rows: Vec<ItemRow> = Vec::new();
         for &(x, y, w, h) in &rects {
             match rows.last_mut() {
                 Some(row) if (row.top - y).abs() <= 0.5 => {
                     row.items.push((x, y, w, h));
                     row.bottom = row.bottom.max(y + h);
                 }
-                _ => rows.push(FlexRow {
+                _ => rows.push(ItemRow {
                     items: vec![(x, y, w, h)],
                     top: y,
                     bottom: y + h,
