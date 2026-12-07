@@ -43,7 +43,7 @@ label-descendant.html 16F 分解（本轮探针链重新定谳）：
 
 ### 电池 A/B（串行同轮：arm A＝`5b63c824`／arm B＝`6103eac0`，md5 断言过）
 
-- 全语料 166 页，差异恰 4 页（python 逐页 P/F/T 表，wholesale Timeout 行入表）：
+- 全语料 367 页，差异恰 4 页（python 逐页 P/F/T 表，wholesale Timeout 行入表）〔订正 2026-12-07：原记 166 系笔误——双臂日志重数均 367 唯一页，差异恰 4 页不变〕：
 
 | 页 | arm A | arm B | 判读 |
 |---|---|---|---|
