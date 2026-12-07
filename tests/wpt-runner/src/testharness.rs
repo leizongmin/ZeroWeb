@@ -12519,6 +12519,9 @@ fn unsupported_testdriver_dependencies(source: &str) -> Vec<String> {
         // `_zwConsoleEmit` 派发）；console corpus 的 count/countReset/timing/
         // format-specifier logging 观测案（BiDi log.entryAdded 依赖）解除整体
         // Unsupported。
+        // k236（wptfyi-dom，2026-12-07）：get_computed_label 白名单——stub 转发 shim
+        // `__zwComputedLabel`（accname labelled-by 子域，wai-aria aria-utils.js
+        // verifyLabelsBySelector 消费面）解除整体 Unsupported。
         if !name.is_empty()
             && name != "click"
             && name != "send_keys"
@@ -12527,6 +12530,7 @@ fn unsupported_testdriver_dependencies(source: &str) -> Vec<String> {
             && name != "bless"
             && name != "delete_all_cookies"
             && name != "bidi"
+            && name != "get_computed_label"
             && !dependencies.contains(&name)
         {
             dependencies.push(name);
@@ -14688,6 +14692,22 @@ const TESTDRIVER_STUB: &str = r#"<script>
       try {
         globalThis.__zwDeleteAllCookies();
         return Promise.resolve();
+      } catch (e) {
+        return Promise.reject(e);
+      }
+    },
+    // 刀k236（wptfyi-dom，2026-12-07）：get_computed_label——accname labelled-by
+    // 子域（wai-aria aria-utils.js `verifyLabelsBySelector` 判据通道，上游
+    // Promise<string>）。转发 shim `__zwComputedLabel(sel)`（part05——RT 三态
+    // closed-aware 消费 + 平展树序文本；aria-label/原生 value/alt 等其余 accname
+    // 面不在语料消费集，无有效源返 ''）。
+    // https://w3c.github.io/accname/#step-2B
+    get_computed_label: function(element) {
+      var sel = null;
+      try { sel = selectorFor(element); } catch (e) { sel = null; }
+      if (!sel || typeof globalThis.__zwComputedLabel !== 'function') return Promise.resolve('');
+      try {
+        return Promise.resolve(String(globalThis.__zwComputedLabel(sel) || ''));
       } catch (e) {
         return Promise.reject(e);
       }

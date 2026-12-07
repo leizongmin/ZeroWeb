@@ -16389,6 +16389,12 @@
   var _ceInternalsHost = new WeakMap();     // internals object → 宿主元素 proxy（期2 ARIAMixin 委托）
   var _ceStateSets = new WeakMap();         // element proxy → CustomStateSet 实例
   var _ceInternalsAvailKeys = Object.create(null); // _elKey → true（attachInternals 已先行）
+  // 刀k233f：connKey → internals 对象。上面 FIXME 的 internals 域收口——SetInnerHtml
+  // wipe→D23 再插后升级期 proxy117 与现行 canonical proxy 身份分叉（corpus10 判读：
+  // walked/query/makeProxy 三路同指无章新 wrapper），WeakMap 按对象键失配；internals
+  // 属元素非包装，按 canonical 键（_elKey）存副本读才跨翻新存活。写入点仅两处
+  // attachInternals 工厂（plain/trap），语义与 _ceInternalsAvailKeys 同键同步。
+  var _ceInternalsByConnKey = Object.create(null); // _elKey → internals object
   // 刀117c（wptfyi-dom A 簇期2，ARIAMixin on ElementInternals——WPT
   // ElementInternals-accessibility［assert_inherits 50 名］＋ tentative 页 3 名）：
   // ElementInternals.prototype aria*/role IDL 访问器**惰性安装**（part16 自包含
@@ -17155,6 +17161,7 @@
       ? globalThis.ElementInternals.prototype : Object.prototype);
     var key117 = _ceConnKeyFor(el);
     _ceInternalsAvailKeys[key117] = true;
+    _ceInternalsByConnKey[key117] = obj117; // 刀k233f：canonical 键副本（翻新存活读）
     // internals.shadowRoot（plain 面）：plain attachShadow（part05 工厂面）产物直读；
     // available-to-internals 期3 精化挂账（plain closed root 不经本 getter——FIXME:
     // _shadowHandleMeta availInternals 旗为 trap 域机器）。
@@ -17417,6 +17424,7 @@
       ? globalThis.ElementInternals.prototype : Object.prototype);
     var key117 = _elKey(sel, handle);
     _ceInternalsAvailKeys[key117] = true;
+    _ceInternalsByConnKey[key117] = obj117; // 刀k233f：canonical 键副本（翻新存活读）
     // internals.shadowRoot（spec #dom-elementinternals-shadowroot）：available-to-
     // internals 旗为真才返回根（open/closed 均直读——closed 门只挡普通
     // shadowRoot getter），pre-attached/未建 → null。
@@ -22360,10 +22368,17 @@
         // 帧族（add↔replace composition 页全谱）走 _zwMbMixed 帧级 composite
         // 保形透传（k324 同形），引擎 ② 混合臂端点预合成消费。
         var _zwIsFvs = _zp === 'font-variation-settings';
-        if (!_zwIsCp && !_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && !_zwIsTo && !_zwIsFsa && !_zwIsFvs && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
+        // 刀 k332（wptfyi-css，2026-12-07）：font-palette 入引擎合成分类——
+        // css-values-4 §combine-colors 调色板非 addable 类型（add 帧退化
+        // replace，animation.rs 域门＋compose 臂 k332 已备，post-compose 泳道
+        // 恒返 animated 原文）。shim 分类面此前不含 → _zwComposeAddKeyframes
+        // 白名单拒 → unsafe 不登记 → WAAPI additive 页 1F got 恒 underlying。
+        // 混合 op 帧族走 _zwMbMixed 帧级 composite 保形透传（k324 同形）。
+        var _zwIsPal = _zp === 'font-palette';
+        if (!_zwIsCp && !_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && !_zwIsTo && !_zwIsFsa && !_zwIsFvs && !_zwIsPal && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
         var _u = _ops[0];
         for (var _oi = 1; _oi < _ops.length; _oi++) { if (_ops[_oi] !== _u) { _u = ''; break; } }
-        if ((_zwIsMb || _zwIsLp || _zwIsAr || _zwIsTl || _zwIsTo || _zwIsFsa || _zwIsFvs) && _u === '') { _zwMbMixed = true; continue; }
+        if ((_zwIsMb || _zwIsLp || _zwIsAr || _zwIsTl || _zwIsTo || _zwIsFsa || _zwIsFvs || _zwIsPal) && _u === '') { _zwMbMixed = true; continue; }
         if (_u !== 'add' && _u !== 'accumulate') { _zwEngOk = false; break; }
         if (_zwUniOp === '') { _zwUniOp = _u; }
         else if (_zwUniOp !== _u) { _zwEngOk = false; break; }
@@ -22481,7 +22496,7 @@
           // 臂 normal 对 None＝离散（css-fonts-4 #font-variation-settings-prop
           // normal↔列表 discrete）＋lenient 臂同语义 50% 翻转。
           if ((/^(auto|fit-content|min-content|max-content|stretch|normal|neutral)$/.test(_zgvT) &&
-               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings)$/.test(_zwWaapiPropKebab(_zgk)) ||
+               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings|font-palette)$/.test(_zwWaapiPropKebab(_zgk)) ||
                  (/^(width|height|min-width|max-width|min-height|max-height)$/.test(_zwWaapiPropKebab(_zgk)) &&
                   /^(auto|fit-content|min-content|max-content|stretch|none)$/.test(_zgvT))))) {
             _zwUnsafe = true; break;

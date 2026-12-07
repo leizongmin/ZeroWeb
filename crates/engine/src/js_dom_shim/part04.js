@@ -17367,6 +17367,123 @@
                 _zwRunFormSubmit(_elKey(_fs, _fh), _fs, _fh, submitterEl || null);
             } catch (_eRs) {}
         };
+        // 刀k233f（wptfyi-dom，2026-12-07）：隐式提交 default button 探测——宿主
+        // Submit 臂经 `script_default_submit_button_selector`（script_gen）调用。
+        // spec default button = form owner 内树序首个提交能力控件；提交能力判据与
+        // k232 `:default` 臂同源（native INPUT submit|image / BUTTON eff submit|''
+        // 经 `_zwButtonEffType`；custom element 走 `_ceInternalsAttached` 直读，章
+        // miss（proxy 换代翻新）回落 `_ceInternalsByConnKey` canonical 键副本 +
+        // `_zwCeResolveEntry117`——FACE + EI.behaviors 非空 + formAssociated）。
+        // 宿主脚本上下文的元素投影不带 shim 伪类匹配臂（判读诊断实证
+        // `matches(':default')` 在 execute_dom_script 语境恒 0），故走查逻辑驻
+        // shim 内闭包。命中返回其 `__zwSelector`，无表单/无候选返回 ''（disabled
+        // 不失格——:default 判定不查 disabled，禁用守卫由宿主 disabled 探针臂
+        // 承接）。
+        // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#implicit-submission
+        globalThis.__zw_default_submit_button_sel = function (formSel) {
+            try {
+                var _d233f = document.querySelector(formSel);
+                if (!_d233f) return '';
+                var _all233f = _d233f.querySelectorAll('*');
+                for (var _i233f = 0; _i233f < _all233f.length; _i233f++) {
+                    var _c233f = _all233f.item ? _all233f.item(_i233f) : _all233f[_i233f];
+                    if (!_c233f) continue;
+                    var _cs233f = _c233f.__zwSelector || null;
+                    var _ch233f = _c233f.__zwHandle || null;
+                    var _t233f = String(_c233f.tagName || '').toUpperCase();
+                    var _cap233f = false;
+                    if (_t233f === 'BUTTON' || _t233f === 'INPUT') {
+                        var _ty233f = _zwButtonEffType(_cs233f, _ch233f, _t233f);
+                        _cap233f = (_t233f === 'BUTTON' && (_ty233f === 'submit' || _ty233f === ''))
+                            || (_t233f === 'INPUT' && (_ty233f === 'submit' || _ty233f === 'image'));
+                    } else if (_t233f.indexOf('-') >= 0) {
+                        var _eiD233f = (_ceInternalsAttached && _ceInternalsAttached.get)
+                            ? _ceInternalsAttached.get(_c233f) : null;
+                        var _px233f = (typeof _makeProxy === 'function') ? _makeProxy(_cs233f, _ch233f) : null;
+                        var _eiP233f = (_px233f && _ceInternalsAttached && _ceInternalsAttached.get)
+                            ? _ceInternalsAttached.get(_px233f) : null;
+                        // 刀k233f：WeakMap 章 miss 时按 canonical 键读 internals 副本
+                        // （proxy 换代翻新存活读；_ceInternalsByConnKey 由 attach 工厂
+                        // 与 _ceInternalsAvailKeys 同键同步）。
+                        var _eiC233f = null;
+                        if (!_eiD233f && !_eiP233f && typeof _ceConnKeyFor === 'function'
+                            && typeof _ceInternalsByConnKey === 'object') {
+                            try { _eiC233f = _ceInternalsByConnKey[_ceConnKeyFor(_c233f)] || null; }
+                            catch (_eCk233f) { _eiC233f = null; }
+                        }
+                        // 刀k233f：markup attach 代以裸 tag sel 盖章（判读 AK dump 实证
+                        // `custom-submit`），页脚本改 id 后 shim 重盖章为 `#id` 键——
+                        // 新代三路全 miss。回落裸 tag 键读 attach 代 internals 副本；
+                        // 提交能力仍由 formAssociated 门（registry-by-tag）约束。
+                        var _eiT233f = null;
+                        if (!_eiD233f && !_eiP233f && !_eiC233f
+                            && typeof _ceInternalsByConnKey === 'object') {
+                            try { _eiT233f = _ceInternalsByConnKey[String(_t233f).toLowerCase()] || null; }
+                            catch (_eCt233f) { _eiT233f = null; }
+                        }
+                        var _en233f = (typeof _zwCeResolveEntry117 === 'function') ? _zwCeResolveEntry117(_c233f) : null;
+                        var _eiHit233f = _eiD233f || _eiC233f || _eiT233f;
+                        if (_eiHit233f && _eiHit233f.behaviors && _eiHit233f.behaviors.length
+                            && _en233f && _en233f.formAssociated) _cap233f = true;
+                        if (!_cap233f && _eiP233f && _eiP233f.behaviors && _eiP233f.behaviors.length) {
+                            var _enP233f = (typeof _zwCeResolveEntry117 === 'function')
+                                ? _zwCeResolveEntry117(_px233f) : null;
+                            if (_enP233f && _enP233f.formAssociated) _cap233f = true;
+                        }
+                    }
+                    if (_cap233f) return _cs233f || '';
+                }
+                return '';
+            } catch (_e233f) { return ''; }
+        };
+        // 刀k233f（wptfyi-dom，2026-12-07）：custom default button 激活通道——隐式
+        // 提交 Enter 面经此触发 owner 代 click 激活。walked 元素与升级期 wrapper
+        // 代际分叉（id 重盖章/move re-parse，判读实证），监听器与 disabled 语义
+        // 都锚在 attach 代（页 `customSubmit`）；EI 经 direct→connKey→裸 tag 键
+        // 链解析（[`__zw_default_submit_button_sel`] 同判据），owner 经
+        // `_ceInternalsHost`（internals→宿主反查，attach 工厂单源）回代际，
+        // `owner.click()` 走 k232 激活臂（barring/disabled 守卫＋提交）——与页
+        // 面 click 测试同一代码路径。命中激活返 'OK:<sel>'；无候选 ''；owner
+        // 缺席 'NOOWN'（宿主回落直提）。
+        // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#implicit-submission
+        globalThis.__zw_k233f_custom_activate = function (formSel) {
+            try {
+                var _ad233f = document.querySelector(formSel);
+                if (!_ad233f) return '';
+                var _al233f = _ad233f.querySelectorAll('*');
+                for (var _ai233f = 0; _ai233f < _al233f.length; _ai233f++) {
+                    var _ac233f = _al233f.item ? _al233f.item(_ai233f) : _al233f[_ai233f];
+                    if (!_ac233f) continue;
+                    var _at233f = String(_ac233f.tagName || '').toUpperCase();
+                    if (_at233f.indexOf('-') < 0) continue;
+                    var _ei233f = (_ceInternalsAttached && _ceInternalsAttached.get)
+                        ? _ceInternalsAttached.get(_ac233f) : null;
+                    if (!_ei233f && typeof _ceConnKeyFor === 'function'
+                        && typeof _ceInternalsByConnKey === 'object') {
+                        try { _ei233f = _ceInternalsByConnKey[_ceConnKeyFor(_ac233f)] || null; }
+                        catch (_eAc233f) { _ei233f = null; }
+                    }
+                    if (!_ei233f && typeof _ceInternalsByConnKey === 'object') {
+                        try { _ei233f = _ceInternalsByConnKey[_at233f.toLowerCase()] || null; }
+                        catch (_eAt233f) { _ei233f = null; }
+                    }
+                    if (!_ei233f || !_ei233f.behaviors || !_ei233f.behaviors.length) continue;
+                    var _an233f = (typeof _zwCeResolveEntry117 === 'function')
+                        ? _zwCeResolveEntry117(_ac233f) : null;
+                    if (!_an233f || !_an233f.formAssociated) continue;
+                    var _ow233f = (typeof _ceInternalsHost !== 'undefined' && _ceInternalsHost
+                        && typeof _ceInternalsHost.get === 'function')
+                        ? _ceInternalsHost.get(_ei233f) : null;
+                    if (!_ow233f || typeof _ow233f.click !== 'function') return 'NOOWN';
+                    _ow233f.click();
+                    var _os233f = '';
+                    try { _os233f = _ow233f.__zwSelector == null ? '' : String(_ow233f.__zwSelector); }
+                    catch (_eOs233f) { _os233f = ''; }
+                    return 'OK:' + _os233f;
+                }
+                return '';
+            } catch (_e233fa) { return 'ERR'; }
+        };
         // submitter 身份比对（sel/handle 双路径，requestSubmit 归属检查同型）。
         function _zwIsSubmitterControl(c, submitter) {
           if (!submitter) return false;

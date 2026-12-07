@@ -9840,6 +9840,166 @@
     }
   }
 
+  // ===== 刀k236：accname labelled-by 子域（testdriver stub get_computed_label
+  // 消费面——wai-aria aria-utils.js `verifyLabelsBySelector` 判据通道）=====
+  // spec accname 2B labelledby 步的语料消费子域：aria-labelledby 属性 idrefs 优先，
+  // 缺省读 ariaLabelledByElements 反射数组（shim 双域存储互不同步——探针
+  // zz-k236-probe idlSync 定谳 attr='' 且 IDL 数组可读，两域并存时属性优先）。
+  // 逐源 RT 三态消费（k233 同构，但 SR 经注册表解析而非页影 shadowRoot getter——
+  // 本语料 case1/2 全是 closed 根，closed 时页影 getter 返 null 会使
+  // `_zwRtConsumerTarget` 恒 identity 而漏 RT）：命中→内目标（可链式多层）；RT
+  // null/未设→host 本身（case4）；''/dangling→该源整体无效剔除（case5 无效 idref
+  // 恒空标签面）。无有效源返 ''（aria-label/原生 value/alt 等其余 accname 面不在
+  // 语料消费集）。平展文本＝shadow-including 树序（2F 步子域近似）：SR 容器子代
+  // （EnsureContent 先触——SR childNodes 直读 `_handleChildren` 不触绑，k234 定谳）、
+  // slot 经 assignedNodes 消费光 DOM（探针 an[lt1," tail"] 实证）回落宿主光子代
+  // （缺省 slot 语义）、template 子树跳过、文本节点保留空白末端归一（collapse+trim），
+  // 多源 join ' '。
+  // https://w3c.github.io/accname/#step-2B
+  // SR 解析（closed 页影 getter 不可达——spec，恒经注册表）：双键查 `'@'+handle`
+  // （parsed/imperative 注册形——_elKey(sel,handle) handle 非空即 '@handle'，part05
+  // attachShadow/DSR 转登同形）与 sel 键（k235 域形），miss 时 hydrate 兜底（仅
+  // DSR 有镜像）。登记项是裸 {handle,mode} 对象非 SR proxy——referenceTarget/
+  // childNodes/getElementById 消费面在 proxy 上，须 _wrapHandle 取回。
+  function _k236SrOf(el) {
+    var elSel = '', elHnd = '';
+    try { elSel = String(el.__zwSelector || ''); } catch (_ek236s) { return null; }
+    try { elHnd = String(el.__zwHandle || ''); } catch (_ek236h0) { elHnd = ''; }
+    if (!elSel || typeof _elKey !== 'function') return null;
+    var keys = [];
+    if (elHnd) keys.push(_elKey(elSel, elHnd));
+    keys.push(_elKey(elSel, null));
+    var reg = null;
+    for (var ki = 0; ki < keys.length && !reg; ki++) {
+      try { reg = _shadowRoots[keys[ki]] || null; } catch (_ek236r) { reg = null; }
+    }
+    if (!reg && typeof _zwDeclarativeShadowHydrate === 'function') {
+      var selKey = _elKey(elSel, null);
+      try { _zwDeclarativeShadowHydrate(selKey, elSel, null); } catch (_ek236h) {}
+      try { reg = _shadowRoots[selKey] || null; } catch (_ek236r2) { reg = null; }
+    }
+    if (!reg || reg.handle == null || typeof _wrapHandle !== 'function') return null;
+    try { return _wrapHandle(reg.handle) || null; } catch (_ek236w) { return null; }
+  }
+  function _k236Normalize(s) {
+    return String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+  }
+  function _k236Walk(list, slotHost, depth, out) {
+    if (!list || depth > 32) return;
+    for (var i = 0; i < list.length; i++) {
+      var n = list[i];
+      if (!n) continue;
+      var nt = 0;
+      try { nt = n.nodeType; } catch (_ek236n) { continue; }
+      if (nt === 3) { out.push(String(n.data == null ? '' : n.data)); continue; }
+      if (nt !== 1) continue;
+      var tag = '';
+      try { tag = String(n.tagName || '').toLowerCase(); } catch (_ek236t) { continue; }
+      if (tag === 'template') continue;
+      if (tag === 'slot') {
+        var an = null;
+        try { if (typeof n.assignedNodes === 'function') an = n.assignedNodes(); } catch (_ek236a) { an = null; }
+        if (an && an.length) { _k236Walk(an, slotHost, depth + 1, out); continue; }
+        if (slotHost) { try { _k236Walk(slotHost.childNodes, null, depth + 1, out); } catch (_ek236sh) {} continue; }
+      }
+      // 元素边界补空格（accname 2F 浏览器实践——AccName #225，SR 深度构建的
+      // 跨元素空白文本节点不入 childNodes，span/label 相邻无隙；子元素文本作为
+      // 独立 text alternative 以空格拼接，空白末端归一时收敛为单空格）
+      var sub = [];
+      try { _k236Walk(n.childNodes, null, depth + 1, sub); } catch (_ek236c) {}
+      var subJ = sub.join('');
+      if (subJ.replace(/\s+/g, '') !== '') {
+        if (out.length) out.push(' ');
+        out.push(subJ);
+      }
+    }
+  }
+  // SR 内容惰性绑定（k234 定谳：childNodes 直读 `_handleChildren` 不触绑）——
+  // getElementById/走查前都必须先触 EnsureContent，否则查空树＝dangling 假象。
+  function _k236EnsureSr(sr) {
+    try {
+      var srH = sr.__zwHandle;
+      if (srH && typeof _shadowHandles !== 'undefined' && _shadowHandles && _shadowHandles[srH]
+          && typeof _zwDeclarativeShadowEnsureContent === 'function') {
+        _zwDeclarativeShadowEnsureContent(srH);
+      }
+    } catch (_ek236e) {}
+  }
+  function _k236AccText(el) {
+    var out = [];
+    var sr = _k236SrOf(el);
+    if (sr) {
+      _k236EnsureSr(sr);
+      try { _k236Walk(sr.childNodes, el, 0, out); } catch (_ek236w) {}
+    } else {
+      try { _k236Walk(el.childNodes, null, 0, out); } catch (_ek236w2) {}
+    }
+    var j = _k236Normalize(out.join(''));
+    return j;
+  }
+  function _k236RtSource(el) {
+    // RT 三态链式消费（closed 经注册表 SR；guard 16 层防环）
+    var cur = el, guard = 0;
+    while (cur && guard++ < 16) {
+      var sr = _k236SrOf(cur);
+      if (!sr) return cur; // 非 shadow host → 恒等
+      _k236EnsureSr(sr); // 绑定先于 getElementById（惰性内容）
+      var rtId = null;
+      try { rtId = sr.referenceTarget; } catch (_ek236rr) { return cur; }
+      if (rtId == null) return cur; // RT null/未设 → host 本身（case4）
+      if (String(rtId) === '') return null; // 无效（case5）
+      var inner = null;
+      try {
+        if (typeof sr.getElementById === 'function') inner = sr.getElementById(String(rtId));
+        else if (typeof sr.querySelector === 'function') {
+          inner = sr.querySelector('[id="' + String(rtId).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"]');
+        }
+      } catch (_ek236g) { inner = null; }
+      if (!inner || typeof inner !== 'object') return null; // dangling → 无效
+      cur = inner;
+    }
+    return null;
+  }
+  globalThis.__zwComputedLabel = function (sel) {
+    try {
+      var el = null;
+      try { el = globalThis.document.querySelector(String(sel || '')); } catch (_ek236qs) { el = null; }
+      if (!el || typeof el !== 'object') return '';
+      // 属性优先：aria-labelledby idrefs；缺省读 ariaLabelledByElements 反射数组
+      var sources = [];
+      var attrV = '';
+      try { attrV = String(el.getAttribute('aria-labelledby') || ''); } catch (_ek236ga) {}
+      if (attrV.replace(/\s+/g, '') !== '') {
+        var ids = attrV.split(/\s+/);
+        for (var i = 0; i < ids.length; i++) {
+          if (!ids[i]) continue;
+          var t = null;
+          try { t = globalThis.document.getElementById(ids[i]); } catch (_ek236g) { t = null; }
+          if (!t || typeof t !== 'object') continue; // dangling idref → 该源剔除
+          var s = _k236RtSource(t);
+          if (s) sources.push(s);
+        }
+      } else {
+        var arr = null;
+        try { arr = el.ariaLabelledByElements; } catch (_ek236idl) { arr = null; }
+        if (Array.isArray(arr)) {
+          for (var j = 0; j < arr.length; j++) {
+            var e = arr[j];
+            if (!e || typeof e !== 'object') continue;
+            var s2 = _k236RtSource(e);
+            if (s2) sources.push(s2);
+          }
+        }
+      }
+      if (!sources.length) return '';
+      var parts = [];
+      for (var k = 0; k < sources.length; k++) parts.push(_k236AccText(sources[k]));
+      return _k236Normalize(parts.join(' '));
+    } catch (_ek236top) {
+      return '';
+    }
+  };
+
   // R2926 Shadow DOM：`element.attachShadow(init)` → ShadowRoot。host 元素专用（get trap 仅对元素
   // 暴露 attachShadow，fragment/comment/text/shadow 不暴露）。spec：init.mode 须 'open'/'closed'
   //（否则 TypeError）；host 已挂 shadow → NotSupportedError。复用 DocumentFragment handle 容器
