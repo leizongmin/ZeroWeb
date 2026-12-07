@@ -22858,6 +22858,10 @@
         // 'test' 20 期望父值 30 起点连续，WAAPI 残 5F got normal＝initial 分支
         // 误落）。通用 unset 不在此展开（非可继承属性 unset=initial 语义不同，
         // 引擎 initial 回落兜底）。
+        // 刀k334（wptfyi-css，2026-12-07）：属性面 +font-size（css-fonts-4
+        // #font-size-prop Inherited: yes；页形 unset→20 期望父值 30px/10px
+        // 起点连续，WAAPI 残 6F×2 页 got 16px＝initial 回落）——k331 fvs
+        // 同形第二例，扩面条件收窄零触及非 unset 端点。
         try {
           var _zwHasInh = false;
           var _zwRi, _zwRp0;
@@ -22866,7 +22870,7 @@
             for (var _zwRp0k in (_zwRp0 || {})) {
               var _zwV0 = String(_zwRp0[_zwRp0k] || '').replace(/^\s+|\s+$/g, '').toLowerCase();
               if (_zwV0 === 'inherit' ||
-                  (_zwV0 === 'unset' && _zwWaapiPropKebab(_zwRp0k) === 'font-variation-settings')) { _zwHasInh = true; break; }
+                  (_zwV0 === 'unset' && (_zwWaapiPropKebab(_zwRp0k) === 'font-variation-settings' || _zwWaapiPropKebab(_zwRp0k) === 'font-size'))) { _zwHasInh = true; break; }
             }
           }
           if (_zwHasInh) {
@@ -22898,7 +22902,7 @@
                 for (var _zwRprop in _zwRp) {
                   var _zwVr = String(_zwRp[_zwRprop] || '').replace(/^\s+|\s+$/g, '').toLowerCase();
                   if (_zwVr === 'inherit' ||
-                      (_zwVr === 'unset' && _zwWaapiPropKebab(_zwRprop) === 'font-variation-settings')) {
+                      (_zwVr === 'unset' && (_zwWaapiPropKebab(_zwRprop) === 'font-variation-settings' || _zwWaapiPropKebab(_zwRprop) === 'font-size'))) {
                     var _zwPv = '';
                     try {
                       _zwPv = _zwPsel
