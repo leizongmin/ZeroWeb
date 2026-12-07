@@ -64,7 +64,7 @@ k243 电池 wc armB F 池定位下轮刀位＝custom-elements 48F 散簇（censu
 - 编排＝`/tmp/k244-ab.sh`（md5 `0cea8645` 冻结）：双 bin md5 门禁＋探针页在树预检 ABORT＋test-guard 2400s 墙钟（--per-proc-mem 4 --total-mem 8），wc→dom 双语料四腿串行；setsid detached（launcher pid 1889397）＋done 标记 waiter（扛过 CC 会话重启，实测存活）。
 - 四腿完跑 rc=1（F 面存在常态；墙钟 wc 8m15s/9m10s、dom 14m00s/11m05s，全部远低于 2400s 限）。
 - **wc（363 页双臂恒等）**：armA 18,028P/196F/8T、armB 17,941P/189F/8T——F/T 页 diff 恰 2 页＝**本刀增益 +7P/−7F 零 P2F（与 solo 精确闭合）**：reaction-queue 0P/6F→5P/1F、upgrading-enqueue-reactions 2P/3F→4P/1F。gethtml.html P3484→P3390（−94）＝整页 Timeout 页预算截断浮动族（k242 同页 +107、k243 同页 −1148 同族，T 双臂恒 1）不计增益。
-- **dom（388 页双臂恒等）**：armA 59,872P/3F/5T、armB 60,341P/3F/4T——F 页集双臂恒等（Document-interface/cross-origin-named-access/event-disabled-dynamic 各 1F）REG=0；interface-objects.html T1→T0（P23 恒等、armB 页完跑）＝已知整页 Timeout wobble（solo 必不复现族）；ΔP +469＝Range-mutations 双页截断窗口浮动伪影（dataChange +194/replaceData +275，F/T 双臂恒 (0,1)）。
+- **dom（388 页双臂恒等）**：armA 59,872P/3F/5T、armB 60,341P/3F/4T——F 页集双臂恒等（`events/Event-dispatch-on-disabled-elements`〔Real clicks on disabled elements〕＋`events/keypress-dispatch-crash`〔整页〕＋`idlharness.any.js`〔Document interface @@unscopables〕各 1F，verbatim 实测）REG=0；interface-objects.html T1→T0（P23 恒等、armB 页完跑）＝已知整页 Timeout wobble（solo 必不复现族）；ΔP +469＝Range-mutations 双页截断窗口浮动伪影（dataChange +194/replaceData +275，F/T 双臂恒 (0,1)）。
 - 判读脚本按页路径键（`([^:]*?) :: ` 捕获组）对账——测试名键会把子测名误当页名（本轮判读器初版踩此坑后修正重跑）。
 - **并发窗备注**：电池四腿与 s967 收账流同 clone 并发在飞；s967 的 `pull --rebase --autostash` 把本刀暂存翻回未暂存并快进 HEAD（cb0332e1a→28d07fab8，并入 wptfyi-html 刀k226 engine 刀面），刀体 hunks 域不相交零冲突；判读域双 bin 冻结于 /tmp，与树状态无关。
 
