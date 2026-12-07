@@ -39,7 +39,7 @@ k243 电池 wc armB F 池定位下轮刀位＝custom-elements 48F 散簇（censu
 | 页 | k243 face | k244 face | 判 |
 |---|---|---|---|
 | custom-element-reaction-queue.html | 0P/6F | **5P/1F** | ✅ +5（T1 六序列、T2/T3 conn 补齐、T4 单日志、T5 七日志全绿；T6 adopt 前拉挂账＝需完整 reaction stack） |
-| upgrading-enqueue-reactions.html | 2P/3F | **4P/1F** | ✅ +2（T1/T2/T3 翻绿；T5 wrapper 恒等挂账） |
+| upgrading-enqueue-reactions.html | 2P/3F | **4P/1F** | ✅ +2（conn-enqueue／acb-before-conn 两测翻绿；残红＝failed-to-upgrade throw 门测试，armA 同测同红＝既有） |
 
 **+7F 翻绿候选**。
 
@@ -74,7 +74,7 @@ k243 电池 wc armB F 池定位下轮刀位＝custom-elements 48F 散簇（censu
 
 1. **reaction-queue T6 adopt 前拉**（1F）：七日志序 `[adopt1,adopt3,conn3,attr3,conn1,adopt2,conn2]` 需完整 spec 反应栈机制（per-element queue＋CEReactions 帧栈＋backup queue＋microtask 排空）——k245 候选刀位。
 2. **enqueue-custom-element-callback-reactions-inside-another-callback.html 8F**：iframe realm 内直接构造（`new ParentElement`）反应管线全死（日志空集）——base 派发面＋队列语义两层，k245 候选。
-3. **upgrading-enqueue-reactions T5**（1F）：ctor 内 `this` 与查询结果 wrapper 恒等断言（`assert_equals(log[0].element, el2)` wrapper 二元性）。
+3. **upgrading-enqueue-reactions 残红「failed to upgrade」**（1F，armA 同测同红＝既有非新引）：ctor throw 后 expect log.length==1 仍多派发——疑点＝S2 门 `_ceRCtorThrew !== k` 的 k（walk 面 proxy）与 `_ceRunCtorInner` catch 标记对象（node）可能分属 wrapper/node 两面使 throw 门失效，需 probe 定谳后修（proxy/node 身份二元性老域）。
 4. **attribute-changed-callback 3F**：define snapshot 机制（observedAttributes 返回后 define 的入队时点）。
 5. **held-strongly 4F**：GC/WeakRef 时敏面。
 6. **microtasks-and-constructors 1F**：parser microtask 时点。
