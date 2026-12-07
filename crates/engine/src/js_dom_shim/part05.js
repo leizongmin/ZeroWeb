@@ -25271,6 +25271,23 @@
     };
     var _enterCandidate = function (el, viaHover) {
       if (!_state) return;
+      // 刀k214（interestfor hover 簇 delay-end t2/t3 钉面）＋刀k223（invoker-
+      // descendants 嵌套保活）：target 子树进入保活臂——explainer「hovering/focusing
+      // the target keeps interest」（https://open-ui.org/components/interest-invokers.
+      // explainer）：interest shown 后 pointer/focus 入目标（popover）子树取消
+      // pending hide（宽限回占）；不武装 show（target hover 不新增 interest 源，未
+      // gain 态 rec 亦不动——show 只由 invoker 进入驱动）。k214 前本臂缺席：离开
+      // invoker 即武装 hide，target 侧进入无取消臂 → hide delay 照发＝t2/t3 失败半
+      // 边。k223 前本臂被 !inv 门挡：进入元素自身是 invoker 且位于既有源 target 子
+      // 树内（middle-link ⊂ middle、middle3-link ⊂ middle3-inner 嵌套形）时该源
+      // pending hide 不取消——focusout 已武装的 hide（delay 0 → microtask 于本 eval
+      // 尾排，focusin 同步取消先于消费）照发＝「outer keeps interest」钉面全红半区
+      //（f2 focus 焦点回弹级联根因＋f3/f4 focus keep 半区）。升级为无条件。
+      for (var _ti = 0; _ti < _recs.length; _ti++) {
+        if (_recs[_ti].hideTimer != null || _recs[_ti].hideMicro) {
+          if (_inSubtreeOf(el, _recs[_ti].tgt)) _cancelOne(_recs[_ti], 'hide');
+        }
+      }
       var inv = null, n = el, guard = 0;
       while (n && guard++ < 64) {
         if (_isInvokerEl(n)) {
@@ -25279,21 +25296,7 @@
         }
         n = _parentOf(n);
       }
-      if (!inv) {
-        // 刀k214（interestfor hover 簇 delay-end t2/t3 钉面）：target 子树进入
-        // 保活臂——explainer「hovering/focusing the target keeps interest」
-        //（https://open-ui.org/components/interest-invokers.explainer）：interest
-        // shown 后 pointer/focus 入目标（popover）子树取消 pending hide（宽限回
-        // 占）；不武装 show（target hover 不新增 interest 源，未 gain 态 rec 亦不
-        // 动——show 只由 invoker 进入驱动）。k214 前本臂缺席：离开 invoker 即武
-        // 装 hide，target 侧进入无取消臂 → hide delay 照发＝t2/t3 失败半边。
-        for (var _ti = 0; _ti < _recs.length; _ti++) {
-          if (_recs[_ti].hideTimer != null || _recs[_ti].hideMicro) {
-            if (_inSubtreeOf(el, _recs[_ti].tgt)) _cancelOne(_recs[_ti], 'hide');
-          }
-        }
-        return;
-      }
+      if (!inv) return;
       var k = _intKeyOf(inv);
       if (!k) return;
       for (var _gi = 0; _gi < _recs.length; _gi++) {
@@ -25319,24 +25322,33 @@
       }
       return false;
     };
+    // 刀k214：target 子树离开与 invoker 子树离开同型武装（t2/t3 出向腿
+    //「hovering unrelated should cause interest lost」——k214 前仅 inv 子树离开
+    // 武装，自 target 直接移 unrelated 无出向臂＝保活误延）。delay-end 仍读
+    // rec.inv 的 interest-delay-end。刀k223：离开处理源优先——el 同处多 rec 区域
+    //（嵌套形 el ⊂ recA.tgt 且 el ⊂ recB.inv，invoker-descendants f4 step3
+    // focusout(middle3-link) 旧首中序按增益序命中 outer3-rec 的 tgt 臂错武装其
+    // hide＝「outer3 should still have interest (on outer button)」红半区）改为
+    // inv 子树匹配优先、无 inv 匹配回落 tgt 臂（单 rec 两臂同型＝k214 钉面不变，
+    // delay-start「Show delay is cancelled」案与未 gain 态静默语义逐臂保留）。
+    var _leaveProcess = function (rec) {
+      if (rec.showTimer != null || rec.showMicro) {
+        // show 在途离开：取消不 gain（delay-start「Show delay is cancelled」案）。
+        _cancelOne(rec, 'show');
+        var _si = _recs.indexOf(rec);
+        if (_si >= 0) _recs.splice(_si, 1);
+        return;
+      }
+      if (rec.hideTimer != null || rec.hideMicro) return; // 已挂
+      if (!_state.src[rec.k]) return; // 未 gain（cancel interest 后离开：无事件）
+      _armFire(rec, 'lose', _delayMs(rec.inv, 'end'));
+    };
     var _leaveCandidate = function (el) {
       for (var _gi = 0; _gi < _recs.length; _gi++) {
-        var rec = _recs[_gi];
-        // 刀k214：target 子树离开与 invoker 子树离开同型武装（t2/t3 出向腿
-        //「hovering unrelated should cause interest lost」——k214 前仅 inv 子树
-        // 离开武装，自 target 直接移 unrelated 无出向臂＝保活误延）。delay-end
-        // 仍读 rec.inv 的 interest-delay-end。
-        if (!_inSubtreeOf(el, rec.inv) && !_inSubtreeOf(el, rec.tgt)) continue;
-        if (rec.showTimer != null || rec.showMicro) {
-          // show 在途离开：取消不 gain（delay-start「Show delay is cancelled」案）。
-          _cancelOne(rec, 'show');
-          _recs.splice(_gi, 1);
-          return;
-        }
-        if (rec.hideTimer != null || rec.hideMicro) return; // 已挂
-        if (!_state.src[rec.k]) return; // 未 gain（cancel interest 后离开：无事件）
-        _armFire(rec, 'lose', _delayMs(rec.inv, 'end'));
-        return;
+        if (_inSubtreeOf(el, _recs[_gi].inv)) { _leaveProcess(_recs[_gi]); return; }
+      }
+      for (var _gi2 = 0; _gi2 < _recs.length; _gi2++) {
+        if (_inSubtreeOf(el, _recs[_gi2].tgt)) { _leaveProcess(_recs[_gi2]); return; }
       }
     };
     var _onOver = function (e) {
