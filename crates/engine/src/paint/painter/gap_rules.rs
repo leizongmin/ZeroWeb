@@ -26,6 +26,149 @@ struct ItemRow {
     bottom: f32,
 }
 
+/// css-gaps-1 列表模型门（§4.5）：paint 取首段首样式的近似下，多段/Repeat
+/// pattern 声明整组不画（半支持的错误轮换比无 rule 偏离更远——flex-gap-
+/// decorations-fragmentation-023 实证）。规范算法路径（gap_rules_grid）共用。
+pub(crate) fn rule_lists_unsupported(style: &ComputedStyle) -> bool {
+    let list_unsupported = |style_segs: &[values::RuleStyleSegment],
+                            width_segs: &[values::RuleWidthSegment],
+                            color_segs: &[values::RuleColorSegment]| {
+        style_segs.len() > 1
+            || width_segs.len() > 1
+            || color_segs.len() > 1
+            || style_segs
+                .iter()
+                .any(|s| matches!(s, values::RuleStyleSegment::Repeat { .. }))
+            || width_segs
+                .iter()
+                .any(|s| matches!(s, values::RuleWidthSegment::Repeat { .. }))
+            || color_segs
+                .iter()
+                .any(|s| matches!(s, values::RuleColorSegment::Repeat { .. }))
+    };
+    list_unsupported(&style.row_rule_style, &style.row_rule_width, &style.row_rule_color)
+        || list_unsupported(
+            &style.column_rule_style,
+            &style.column_rule_width,
+            &style.column_rule_color,
+        )
+}
+
+/// css-gaps-1 首段首宽（§4.3 与 multicol 同口径：关键字 thin/medium/thick =
+/// 1/3/5px 与 border-width 关键字一致；长度经 resolve_length，% 按容器 content
+/// 尺寸）。
+pub(crate) fn rule_first_width(
+    segments: &[zero_css_parser::values::RuleWidthSegment],
+    box_node: &LayoutBox,
+    style: &ComputedStyle,
+) -> f32 {
+    match values::rule_width_list_first_width(segments) {
+        Some(values::ColumnRuleWidthValue::Thin) => 1.0,
+        Some(values::ColumnRuleWidthValue::Thick) => 5.0,
+        Some(values::ColumnRuleWidthValue::Length(length)) => {
+            let content_w = box_node.content_width;
+            let content_h = box_node.content_height;
+            let font_size_px = match style.font_size {
+                values::LengthValue::Px(s) => s as f32,
+                _ => 16.0,
+            };
+            zero_style_system::computed::resolve_length(
+                length,
+                font_size_px as f64,
+                Some(content_w as f64),
+                Some(content_h as f64),
+            ) as f32
+        }
+        // Medium 与缺省一致（CSS Multi-column §4.2 初值 medium）。
+        _ => 3.0,
+    }
+}
+
+/// column-rule-color 初值 currentColor（CSS Multi-column §4.3），按元素自身
+/// color 解析（同 background-color 模式，无元素上下文的黑色回落防护）。
+pub(crate) fn rule_first_color(
+    segments: &[zero_css_parser::values::RuleColorSegment],
+    style: &ComputedStyle,
+) -> zero_render_foundation::color::Color {
+    resolve_color_current(
+        values::rule_color_list_first_color(segments).unwrap_or(&values::ColorValue::CurrentColor),
+        &style.color,
+    )
+}
+
+/// Solid/其余实心样式走 fill；Dotted/Dashed 走 stroke（multicol 先例同款；
+/// double 三等分双线 FIXME 挂账同旧路径）。
+pub(crate) fn emit_rule(
+    painter: &mut Painter,
+    rect: Rect,
+    color: zero_render_foundation::color::Color,
+    style_opt: Option<&values::ColumnRuleStyleValue>,
+    vertical: bool,
+) {
+    let thickness = if vertical {
+        rect.right() - rect.left()
+    } else {
+        rect.bottom() - rect.top()
+    };
+    match style_opt {
+        Some(values::ColumnRuleStyleValue::Dotted) => {
+            let (x1, y1, x2, y2) = if vertical {
+                (
+                    (rect.left() + rect.right()) / 2.0,
+                    rect.top(),
+                    (rect.left() + rect.right()) / 2.0,
+                    rect.bottom(),
+                )
+            } else {
+                (
+                    rect.left(),
+                    (rect.top() + rect.bottom()) / 2.0,
+                    rect.right(),
+                    (rect.top() + rect.bottom()) / 2.0,
+                )
+            };
+            painter.primitives.add_stroke(StrokePrimitive {
+                x1,
+                y1,
+                x2,
+                y2,
+                width: thickness,
+                color,
+                style: zero_render_foundation::primitive::LineStyle::Dotted,
+                cap: LineCap::Round,
+            });
+        }
+        Some(values::ColumnRuleStyleValue::Dashed) => {
+            let (x1, y1, x2, y2) = if vertical {
+                (
+                    (rect.left() + rect.right()) / 2.0,
+                    rect.top(),
+                    (rect.left() + rect.right()) / 2.0,
+                    rect.bottom(),
+                )
+            } else {
+                (
+                    rect.left(),
+                    (rect.top() + rect.bottom()) / 2.0,
+                    rect.right(),
+                    (rect.top() + rect.bottom()) / 2.0,
+                )
+            };
+            painter.primitives.add_stroke(StrokePrimitive {
+                x1,
+                y1,
+                x2,
+                y2,
+                width: thickness,
+                color,
+                style: zero_render_foundation::primitive::LineStyle::Dashed,
+                cap: LineCap::Square,
+            });
+        }
+        _ => painter.primitives.add_fill(rect, color),
+    }
+}
+
 impl Painter {
     /// flex/grid 容器的 row-rule / column-rule 绘制（css-gaps-1 §gap-rules）。
     ///
@@ -74,29 +217,7 @@ impl Painter {
         // 多段/Repeat pattern（`rule-color: red, green, ...` 逐 gap 消费轮换）未支持
         // ——保守整组不画（半支持的错误轮换比无 rule 偏离更远：flex-gap-decorations-
         // fragmentation-023 实证 1.12% 边缘红；fragmentation×pattern 域一并挂账）。
-        let list_unsupported = |style_segs: &[values::RuleStyleSegment],
-                                width_segs: &[values::RuleWidthSegment],
-                                color_segs: &[values::RuleColorSegment]| {
-            style_segs.len() > 1
-                || width_segs.len() > 1
-                || color_segs.len() > 1
-                || style_segs
-                    .iter()
-                    .any(|s| matches!(s, values::RuleStyleSegment::Repeat { .. }))
-                || width_segs
-                    .iter()
-                    .any(|s| matches!(s, values::RuleWidthSegment::Repeat { .. }))
-                || color_segs
-                    .iter()
-                    .any(|s| matches!(s, values::RuleColorSegment::Repeat { .. }))
-        };
-        if list_unsupported(&style.row_rule_style, &style.row_rule_width, &style.row_rule_color)
-            || list_unsupported(
-                &style.column_rule_style,
-                &style.column_rule_width,
-                &style.column_rule_color,
-            )
-        {
+        if rule_lists_unsupported(style) {
             return;
         }
         let row_style = values::rule_style_list_first_style(&style.row_rule_style);
@@ -121,6 +242,22 @@ impl Painter {
         let (scroll_x, scroll_y) = super::scroll_paint_delta(box_node, styles, scroll_entry, false, 0.0, 0.0);
         let content_x = abs_x + box_node.border_left + box_node.padding_left - scroll_x;
         let content_y = abs_y + box_node.border_top + box_node.padding_top - scroll_y;
+
+        // R5600：grid 容器且布局层 track 几何已出、LTR 水平语境 → 规范算法路径
+        //（css-gaps-1 §3.1-§3.5 全语义：break/inset/visibility/overlap；几何单源
+        // LayoutResult::grid_gap_geometry——taffy DetailedGridInfo）。竖排/rtl
+        // 容器 track 轴序物理映射未做（FIXME），缺键（未建盒/增量路径）回落
+        // 下方 item 聚类近似。
+        if matches!(style.display, DisplayValue::Grid | DisplayValue::InlineGrid)
+            && !style.writing_mode.is_vertical_block_flow()
+            && matches!(style.direction, zero_style_system::DirectionValue::Ltr)
+            && let Some(id) = box_node.node_id
+            // clone 脱借用：&mut self 发射方法与几何表借用冲突（几何表小，
+            // 拷贝成本可忽略）。
+            && let Some(geo) = self.grid_gap_geometry.get(&id).cloned()
+        {
+            return self.paint_grid_gap_rules_spec(box_node, style, &geo, content_x, content_y);
+        }
 
         // in-flow 子盒矩形（content-origin 系）。零尺寸盒不参与行/列聚类。
         let mut rects: Vec<(f32, f32, f32, f32)> = box_node
@@ -157,110 +294,15 @@ impl Painter {
             return;
         }
 
-        // css-gaps-1 首段首宽（与 multicol 同口径：关键字 thin/medium/thick =
-        // 1/3/5px，与 border-width 关键字值一致）。
+        // 首段首宽/首色与样式发射走模块级 helper（R5600 提取共享——规范算法
+        // 路径 gap_rules_grid 同口径消费）。
         let first_width = |segments: &Vec<zero_css_parser::values::RuleWidthSegment>| -> f32 {
-            match values::rule_width_list_first_width(segments) {
-                Some(values::ColumnRuleWidthValue::Thin) => 1.0,
-                Some(values::ColumnRuleWidthValue::Thick) => 5.0,
-                Some(values::ColumnRuleWidthValue::Length(length)) => {
-                    let content_w = box_node.content_width;
-                    let content_h = box_node.content_height;
-                    let font_size_px = match style.font_size {
-                        values::LengthValue::Px(s) => s as f32,
-                        _ => 16.0,
-                    };
-                    zero_style_system::computed::resolve_length(
-                        length,
-                        font_size_px as f64,
-                        Some(content_w as f64),
-                        Some(content_h as f64),
-                    ) as f32
-                }
-                // Medium 与缺省一致（CSS Multi-column §4.2 初值 medium）。
-                _ => 3.0,
-            }
+            rule_first_width(segments, box_node, style)
         };
-        // column-rule-color 初值 currentColor（CSS Multi-column §4.3），按元素自身
-        // color 解析（同 background-color 模式，无元素上下文的黑色回落防护）。
         let first_color =
             |segments: &Vec<zero_css_parser::values::RuleColorSegment>| -> zero_render_foundation::color::Color {
-                resolve_color_current(
-                    values::rule_color_list_first_color(segments).unwrap_or(&values::ColorValue::CurrentColor),
-                    &style.color,
-                )
+                rule_first_color(segments, style)
             };
-        // Solid/其余实心样式走 fill；Dotted/Dashed 走 stroke（multicol 先例同款）。
-        let emit_rule = |painter: &mut Self,
-                         rect: Rect,
-                         color,
-                         style_opt: Option<&values::ColumnRuleStyleValue>,
-                         vertical: bool| {
-            let thickness = if vertical {
-                rect.right() - rect.left()
-            } else {
-                rect.bottom() - rect.top()
-            };
-            match style_opt {
-                Some(values::ColumnRuleStyleValue::Dotted) => {
-                    let (x1, y1, x2, y2) = if vertical {
-                        (
-                            (rect.left() + rect.right()) / 2.0,
-                            rect.top(),
-                            (rect.left() + rect.right()) / 2.0,
-                            rect.bottom(),
-                        )
-                    } else {
-                        (
-                            rect.left(),
-                            (rect.top() + rect.bottom()) / 2.0,
-                            rect.right(),
-                            (rect.top() + rect.bottom()) / 2.0,
-                        )
-                    };
-                    painter.primitives.add_stroke(StrokePrimitive {
-                        x1,
-                        y1,
-                        x2,
-                        y2,
-                        width: thickness,
-                        color,
-                        style: zero_render_foundation::primitive::LineStyle::Dotted,
-                        cap: LineCap::Round,
-                    });
-                }
-                Some(values::ColumnRuleStyleValue::Dashed) => {
-                    let (x1, y1, x2, y2) = if vertical {
-                        (
-                            (rect.left() + rect.right()) / 2.0,
-                            rect.top(),
-                            (rect.left() + rect.right()) / 2.0,
-                            rect.bottom(),
-                        )
-                    } else {
-                        (
-                            rect.left(),
-                            (rect.top() + rect.bottom()) / 2.0,
-                            rect.right(),
-                            (rect.top() + rect.bottom()) / 2.0,
-                        )
-                    };
-                    painter.primitives.add_stroke(StrokePrimitive {
-                        x1,
-                        y1,
-                        x2,
-                        y2,
-                        width: thickness,
-                        color,
-                        style: zero_render_foundation::primitive::LineStyle::Dashed,
-                        cap: LineCap::Square,
-                    });
-                }
-                // Solid 与其余样式（double/groove/ridge/inset/outset）首版按实心带
-                // 近似（multicol paint_column_rules 同口径；double 三等分双线 FIXME）。
-                _ => painter.primitives.add_fill(rect, color),
-            }
-        };
 
         // multicol 语境已在函数首 gate（mc_flow_clip 存在即整组不画）——此处
         // row/column rule 发射只服务普通 flex 语境。

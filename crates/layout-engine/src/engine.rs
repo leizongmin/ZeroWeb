@@ -155,6 +155,72 @@ fn collect_grid_resolved_tracks(
     map
 }
 
+/// R5600（css-gaps-1 §gap-rules）：grid 容器 paint 期 track 几何收集——taffy
+/// DetailedGridInfo 的 used sizes/gutters 累加物理坐标（content origin 系；
+/// align/justify-content 分配的额外空间 taffy 已折入 used sizes/gutters）＋
+/// items 线索引 span 直投（occupancy 判定单源）。与
+/// [`collect_grid_resolved_tracks`] 同遍历同门（Display::Grid 且 detailed info
+/// 非 None）。
+/// https://drafts.csswg.org/css-gaps-1/#gap-rules
+fn collect_grid_gap_geometry(
+    tree: &TaffyTree<NodeId>,
+    taffy_to_dom: &HashMap<taffy::NodeId, NodeId>,
+) -> HashMap<NodeId, crate::types::GridGapGeometry> {
+    use crate::types::{GridGapGeometry, GridItemSpan};
+    let mut map = HashMap::new();
+    for (t_id, &d_id) in taffy_to_dom {
+        let Ok(style) = tree.style(*t_id) else {
+            continue;
+        };
+        if style.display != taffy::style::Display::Grid {
+            continue;
+        }
+        let taffy::DetailedLayoutInfo::Grid(info) = tree.detailed_layout_info(*t_id) else {
+            continue;
+        };
+        // track 起点累加：pos = Σ_{j<i}(size_j + gutter_{j+1})；gutters 为**线间隙**
+        // 语义（n+1 项：gutters[k] = 线 k 与线 k+1 间的空间，首尾为容器缘 0——032
+        // 实证 [0,10,10,0] 对 3 轨 gap 10），轨 i 与 i+1 之间 = gutters[i+1]。
+        let axis_coords = |sizes: &[f32], gutters: &[f32]| -> (Vec<f32>, Vec<f32>) {
+            let mut starts = Vec::with_capacity(sizes.len());
+            let mut ends = Vec::with_capacity(sizes.len());
+            let mut pos = 0.0f32;
+            for (i, s) in sizes.iter().enumerate() {
+                starts.push(pos);
+                pos += s;
+                ends.push(pos);
+                if i + 1 < sizes.len() {
+                    pos += gutters.get(i + 1).copied().unwrap_or(0.0);
+                }
+            }
+            (starts, ends)
+        };
+        let (column_starts, column_ends) = axis_coords(&info.columns.sizes, &info.columns.gutters);
+        let (row_starts, row_ends) = axis_coords(&info.rows.sizes, &info.rows.gutters);
+        let items = info
+            .items
+            .iter()
+            .map(|it| GridItemSpan {
+                col_start: it.column_start,
+                col_end: it.column_end,
+                row_start: it.row_start,
+                row_end: it.row_end,
+            })
+            .collect();
+        map.insert(
+            d_id,
+            GridGapGeometry {
+                column_starts,
+                column_ends,
+                row_starts,
+                row_ends,
+                items,
+            },
+        );
+    }
+    map
+}
+
 fn resolve_definite_real_length_for_style(value: &LengthValue, style: &ComputedStyle) -> Option<f32> {
     match value {
         LengthValue::Auto
@@ -2167,6 +2233,7 @@ impl LayoutEngine {
         // resolved = computed」。
         // https://drafts.csswg.org/css-grid-1/#resolved-track-list
         let grid_resolved_tracks = collect_grid_resolved_tracks(&taffy_tree, &taffy_to_dom);
+        let grid_gap_geometry = collect_grid_gap_geometry(&taffy_tree, &taffy_to_dom);
 
         // 缓存 taffy 状态用于后续增量计算
         self.cached_state = Some(CachedLayoutState {
@@ -2216,6 +2283,7 @@ impl LayoutEngine {
             // 2¹⁹：mixed walk 标记的 viv 叶（paint IFC 列断深度不约束）。
             viv_leaf_ifc_unconstrained_node_ids: viv_leaf_ifc_set,
             grid_resolved_tracks,
+            grid_gap_geometry,
         }
     }
 
@@ -2379,6 +2447,7 @@ impl LayoutEngine {
             viv_leaf_ifc_unconstrained_node_ids: HashSet::new(),
             // 刀 A' 表仅全量 compute 刷新（消费面＝gCS 静态桥重建臂恒走全量路径）。
             grid_resolved_tracks: HashMap::new(),
+            grid_gap_geometry: HashMap::new(),
         };
 
         (

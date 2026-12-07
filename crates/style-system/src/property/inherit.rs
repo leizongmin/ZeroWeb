@@ -740,6 +740,28 @@ pub fn inherit_property(parent: &ComputedStyle, child: &mut ComputedStyle, prope
             child.row_rule_inset_junction_end = parent.row_rule_inset_junction_end.clone();
             true
         }
+        // rule behavior 关键字 longhand `inherit` 关键字臂（css-gaps-1，非继承
+        // 属性显式 inherit 同 css-cascade-4 §7.3）。
+        "column-rule-break" => {
+            child.column_rule_break = parent.column_rule_break;
+            true
+        }
+        "row-rule-break" => {
+            child.row_rule_break = parent.row_rule_break;
+            true
+        }
+        "column-rule-visibility-items" => {
+            child.column_rule_visibility_items = parent.column_rule_visibility_items;
+            true
+        }
+        "row-rule-visibility-items" => {
+            child.row_rule_visibility_items = parent.row_rule_visibility_items;
+            true
+        }
+        "rule-overlap" => {
+            child.rule_overlap = parent.rule_overlap;
+            true
+        }
         "column-fill" => {
             child.column_fill = parent.column_fill.clone();
             true
@@ -1927,6 +1949,27 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
         }
         "row-rule-inset-junction-end" => {
             style.row_rule_inset_junction_end = default_style.row_rule_inset_junction_end.clone();
+            true
+        }
+        // rule behavior 关键字 longhand 复位（初值非继承，逐名精准回落）。
+        "column-rule-break" => {
+            style.column_rule_break = default_style.column_rule_break;
+            true
+        }
+        "row-rule-break" => {
+            style.row_rule_break = default_style.row_rule_break;
+            true
+        }
+        "column-rule-visibility-items" => {
+            style.column_rule_visibility_items = default_style.column_rule_visibility_items;
+            true
+        }
+        "row-rule-visibility-items" => {
+            style.row_rule_visibility_items = default_style.row_rule_visibility_items;
+            true
+        }
+        "rule-overlap" => {
+            style.rule_overlap = default_style.rule_overlap;
             true
         }
         // shape-margin / shape-image-threshold（css-shapes-1）：白名单串复位

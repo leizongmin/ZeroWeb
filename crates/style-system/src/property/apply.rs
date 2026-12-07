@@ -3398,7 +3398,7 @@ fn corner_prop_validate_grammar(prop: &str, v: &str) -> Option<bool> {
 /// shorthand 属性（apply 链无展开臂，展开在 cascade 层）与 css-wide keyword
 /// （Cascading 4 §7.3 上下文无关）同样放行。空值 = 声明移除，恒真。
 pub fn validate_decl_value(property: &str, value: &str) -> bool {
-    const VALIDATED_PROPERTIES: [&str; 119] = [
+    const VALIDATED_PROPERTIES: [&str; 126] = [
         "transform",
         "rotate",
         "scale",
@@ -3642,6 +3642,16 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         "rule-inset-end",
         "column-rule-inset-end",
         "row-rule-inset-end",
+        // rule behavior 族写面文法门（css-gaps-1 §break/§visibility-items/
+        // §overlap：discrete 关键字 longhand + rule-break/rule-visibility-items
+        // 简写——apply 链 parse 臂裁决，简写走 shorthand 展开，rule-color 先例）。
+        "column-rule-break",
+        "row-rule-break",
+        "rule-break",
+        "column-rule-visibility-items",
+        "row-rule-visibility-items",
+        "rule-visibility-items",
+        "rule-overlap",
         // 刀 N 二期写面文法门（css-fonts-4 §family-name-value + §font-prop）：
         // font-family 值文法（custom-ident 序列/quoted 名/CSS-wide keyword 列表
         // 位拒）与 font 简写整体文法（expand_font 单源校验）。分派臂见

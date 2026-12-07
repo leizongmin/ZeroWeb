@@ -1050,6 +1050,13 @@ fn expand_one(property: &str, value: &str, important: bool, specificity: (u32, u
         "rule-width" => expand_rule_dimension(value, important, specificity, "rule-width"),
         "rule-style" => expand_rule_dimension(value, important, specificity, "rule-style"),
 
+        // ── rule-break / rule-visibility-items 简写（css-gaps-1 §break /
+        // §visibility-items）── 同值双写 row/column longhand（expand_rule_dimension
+        // 同模板；rule-overlap 为单 longhand 无简写）。
+        // https://drafts.csswg.org/css-gaps-1/#break
+        "rule-break" => expand_rule_dimension(value, important, specificity, "rule-break"),
+        "rule-visibility-items" => expand_rule_dimension(value, important, specificity, "rule-visibility-items"),
+
         // ── rule-inset 简写族（css-gaps-1 §inset，15 简写）──
         // 四槽解析单点 parse_rule_inset_quad + 槽位投影展开（expand_rule_inset，
         // 目标表 rule_inset_targets 按简写名查）。
@@ -2835,6 +2842,8 @@ fn expand_rule_dimension(value: &str, important: bool, specificity: (u32, u32, u
 
     let ok = match dim {
         "rule-width" => zero_css_parser::values::parse_rule_width_list(value).is_some(),
+        "rule-break" => zero_css_parser::values::parse_rule_break(value).is_some(),
+        "rule-visibility-items" => zero_css_parser::values::parse_rule_visibility_items(value).is_some(),
         _ => zero_css_parser::values::parse_rule_style_list(value).is_some(),
     };
     if !ok {

@@ -660,6 +660,20 @@ pub struct ComputedStyle {
     /// row-rule-inset-junction-end 属性。
     pub row_rule_inset_junction_end: zero_css_parser::values::RuleInsetComponent,
 
+    // ── Rule Behavior（css-gaps-1 §break/§visibility-items/§overlap）── 非继承
+    // discrete 关键字族（初值 normal/normal/row-over-column，消费侧按容器类型
+    // 特化 Normal 语义）。
+    /// column-rule-break 属性。
+    pub column_rule_break: zero_css_parser::values::RuleBreakValue,
+    /// row-rule-break 属性。
+    pub row_rule_break: zero_css_parser::values::RuleBreakValue,
+    /// column-rule-visibility-items 属性。
+    pub column_rule_visibility_items: zero_css_parser::values::RuleVisibilityItemsValue,
+    /// row-rule-visibility-items 属性。
+    pub row_rule_visibility_items: zero_css_parser::values::RuleVisibilityItemsValue,
+    /// rule-overlap 属性。
+    pub rule_overlap: zero_css_parser::values::RuleOverlapValue,
+
     // ── Contain ──
     /// contain 属性。
     pub contain: ContainComputedValue,

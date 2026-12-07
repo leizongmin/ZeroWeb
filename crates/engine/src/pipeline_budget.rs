@@ -316,6 +316,7 @@ impl RenderPipeline {
                     painter.viewport_h = self.viewport_height;
                     painter.paint_skip_nodes = layout.paint_skip_node_ids.clone();
                     painter.viv_leaf_ifc_unconstrained = layout.viv_leaf_ifc_unconstrained_node_ids.clone();
+                    painter.grid_gap_geometry = layout.grid_gap_geometry.clone();
                     // M2-S1b 缺口收口：导出通道表注入 painter（空表 = flag 关/无导出，
                     // paint 行为不变），paint 期收集动画作用域。
                     if let Some(set) = &session.export_set {
@@ -378,6 +379,7 @@ impl RenderPipeline {
                         paint_skip_node_ids: layout.paint_skip_node_ids.clone(),
                         viv_leaf_ifc_unconstrained_node_ids: layout.viv_leaf_ifc_unconstrained_node_ids.clone(),
                         grid_resolved_tracks: layout.grid_resolved_tracks.clone(),
+                        grid_gap_geometry: layout.grid_gap_geometry.clone(),
                     };
                     self.cached_layout = Some(LayoutResult {
                         root: layout.root.clone(),
@@ -386,6 +388,7 @@ impl RenderPipeline {
                         paint_skip_node_ids: layout.paint_skip_node_ids.clone(),
                         viv_leaf_ifc_unconstrained_node_ids: layout.viv_leaf_ifc_unconstrained_node_ids.clone(),
                         grid_resolved_tracks: layout.grid_resolved_tracks.clone(),
+                        grid_gap_geometry: layout.grid_gap_geometry.clone(),
                     });
                     // T102 审查修复（tv F1/df D1）：Complete 臂三输入已换代即置脏
                     // hit_test 复用槽（生产导航主路径，同指纹命中臂语义）。
@@ -513,6 +516,7 @@ impl RenderPipeline {
         painter.viewport_h = self.viewport_height;
         painter.paint_skip_nodes = layout_result.paint_skip_node_ids.clone();
         painter.viv_leaf_ifc_unconstrained = layout_result.viv_leaf_ifc_unconstrained_node_ids.clone();
+        painter.grid_gap_geometry = layout_result.grid_gap_geometry.clone();
         painter.paint_in_rect(&layout_result.root, &styles, &visible_rect, Some(&doc));
         let canvas_images = painter.canvas_images.clone();
         let primitives = painter.into_primitives();
@@ -537,6 +541,7 @@ impl RenderPipeline {
             paint_skip_node_ids: layout_result.paint_skip_node_ids.clone(),
             viv_leaf_ifc_unconstrained_node_ids: layout_result.viv_leaf_ifc_unconstrained_node_ids.clone(),
             grid_resolved_tracks: layout_result.grid_resolved_tracks.clone(),
+            grid_gap_geometry: layout_result.grid_gap_geometry.clone(),
         };
         self.cached_layout = Some(layout_result);
         // T102 审查修复：本函数换 cached_doc/cached_layout 即置脏 hit_test 复用槽

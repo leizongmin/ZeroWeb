@@ -389,6 +389,14 @@ impl Default for ComputedStyle {
                 0.0,
             )),
 
+            // Rule Behavior（css-gaps-1 §break/§visibility-items/§overlap）：初值
+            // normal / normal / row-over-column，非继承。
+            column_rule_break: zero_css_parser::values::RuleBreakValue::Normal,
+            row_rule_break: zero_css_parser::values::RuleBreakValue::Normal,
+            column_rule_visibility_items: zero_css_parser::values::RuleVisibilityItemsValue::Normal,
+            row_rule_visibility_items: zero_css_parser::values::RuleVisibilityItemsValue::Normal,
+            rule_overlap: zero_css_parser::values::RuleOverlapValue::RowOverColumn,
+
             // Contain
             contain: ContainComputedValue::None,
             contain_intrinsic_width: None,

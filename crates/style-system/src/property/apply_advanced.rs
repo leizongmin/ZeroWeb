@@ -1922,6 +1922,38 @@ pub fn apply_advanced_property_value(
                 return true;
             }
         }
+        // rule behavior 关键字 longhand apply 臂（css-gaps-1 §break/
+        // §visibility-items/§overlap：discrete 关键字，非继承）。
+        "column-rule-break" => {
+            if let Some(v) = values::parse_rule_break(value) {
+                style.column_rule_break = v;
+                return true;
+            }
+        }
+        "row-rule-break" => {
+            if let Some(v) = values::parse_rule_break(value) {
+                style.row_rule_break = v;
+                return true;
+            }
+        }
+        "column-rule-visibility-items" => {
+            if let Some(v) = values::parse_rule_visibility_items(value) {
+                style.column_rule_visibility_items = v;
+                return true;
+            }
+        }
+        "row-rule-visibility-items" => {
+            if let Some(v) = values::parse_rule_visibility_items(value) {
+                style.row_rule_visibility_items = v;
+                return true;
+            }
+        }
+        "rule-overlap" => {
+            if let Some(v) = values::parse_rule_overlap(value) {
+                style.rule_overlap = v;
+                return true;
+            }
+        }
         // ── Column Rule 属性（css-gaps-1 列表文法：width/style 重定义为段列表，
         // 纯值 = 单段列表 multicol 保形；row-rule-* 同文法新臂）──
         // https://drafts.csswg.org/css-gaps-1/#column-row-rule-width

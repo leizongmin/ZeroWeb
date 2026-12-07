@@ -1107,6 +1107,42 @@ pub struct LayoutResult {
     ///（incremental 不刷新——gCS 消费面为静态桥重建臂，恒走全量重建布局）；非
     /// grid 容器节点不入表（engine 侧回落 computed 串化＝spec resolved=computed）。
     pub grid_resolved_tracks: HashMap<NodeId, GridResolvedTracks>,
+    /// R5600（css-gaps-1 §gap-rules）：grid 容器 paint 期 gap rule 几何表——键 =
+    /// grid 容器 DOM NodeId。两轴 track 物理坐标（content origin 系：起点累加
+    /// used sizes/gutters，终点 = 起点 + used size）＋ item 线索引 span（occupancy
+    /// /discontiguous/flanked 判定单源，taffy DetailedGridItemsInfo 直投）。仅全量
+    /// compute 路径填表（同 [`LayoutResult::grid_resolved_tracks`] 语义；增量路径
+    /// 空表——reftest 全量重建不受影响）。taffy 详细信息未出的容器（display:none
+    /// /未建盒）不入表，paint 侧回落既有 item 聚类近似路径。
+    pub grid_gap_geometry: HashMap<NodeId, GridGapGeometry>,
+}
+
+/// R5600：单 grid 容器两轴 track 物理坐标（content origin 系）＋ item 线索引 span。
+#[derive(Clone, Debug, PartialEq)]
+pub struct GridGapGeometry {
+    /// 列轴 track 起点 x（每轨一个，track 0 起点 = 0）。
+    pub column_starts: Vec<f32>,
+    /// 列轴 track 终点 x（起点 + used size）。
+    pub column_ends: Vec<f32>,
+    /// 行轴 track 起点 y。
+    pub row_starts: Vec<f32>,
+    /// 行轴 track 终点 y。
+    pub row_ends: Vec<f32>,
+    /// item 占据区（1-indexed 网格线索引，taffy placement 原序）。
+    pub items: Vec<GridItemSpan>,
+}
+
+/// R5600：单 item 占据区——1-indexed 网格线索引（line n = 第 n 条线）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GridItemSpan {
+    /// column-start 线（1-indexed，含）。
+    pub col_start: u16,
+    /// column-end 线（1-indexed，含——占据到 col_end-1 号 track）。
+    pub col_end: u16,
+    /// row-start 线。
+    pub row_start: u16,
+    /// row-end 线。
+    pub row_end: u16,
 }
 
 /// 刀 A'：单 grid 容器两轴 resolved used 值串（CSS Grid §7.2.6）。

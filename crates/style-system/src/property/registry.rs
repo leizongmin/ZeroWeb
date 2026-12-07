@@ -460,6 +460,23 @@ impl PropertyRegistry {
             "row-rule-inset-junction-end" => Some(PropertyValue::RowRuleInsetJunctionEnd(
                 zero_css_parser::values::RuleInsetComponent::Length(LengthValue::Px(0.0)),
             )),
+            // Rule Behavior（css-gaps-1 §break/§visibility-items/§overlap）：
+            // 非继承 discrete 关键字 longhand 初值。
+            "column-rule-break" => Some(PropertyValue::ColumnRuleBreak(
+                zero_css_parser::values::RuleBreakValue::Normal,
+            )),
+            "row-rule-break" => Some(PropertyValue::RowRuleBreak(
+                zero_css_parser::values::RuleBreakValue::Normal,
+            )),
+            "column-rule-visibility-items" => Some(PropertyValue::ColumnRuleVisibilityItems(
+                zero_css_parser::values::RuleVisibilityItemsValue::Normal,
+            )),
+            "row-rule-visibility-items" => Some(PropertyValue::RowRuleVisibilityItems(
+                zero_css_parser::values::RuleVisibilityItemsValue::Normal,
+            )),
+            "rule-overlap" => Some(PropertyValue::RuleOverlap(
+                zero_css_parser::values::RuleOverlapValue::RowOverColumn,
+            )),
             // 简写 initial_value 臂：返回首子属性初始形（rule-color 臂同款先例）。
             "rule-inset"
             | "column-rule-inset"
@@ -1005,6 +1022,15 @@ impl PropertyRegistry {
             "row-rule-inset-cap-end",
             "row-rule-inset-junction-start",
             "row-rule-inset-junction-end",
+            // Rule Behavior 族（css-gaps-1 §break/§visibility-items/§overlap）：
+            // 5 longhand + 2 简写。
+            "column-rule-break",
+            "row-rule-break",
+            "rule-break",
+            "column-rule-visibility-items",
+            "row-rule-visibility-items",
+            "rule-visibility-items",
+            "rule-overlap",
             "rule-inset",
             "column-rule-inset",
             "row-rule-inset",

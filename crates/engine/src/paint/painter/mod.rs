@@ -9,6 +9,7 @@ mod controls;
 mod effects;
 mod effects_indicators;
 mod gap_rules;
+mod gap_rules_grid;
 pub(crate) mod text;
 mod text_image;
 
@@ -167,6 +168,12 @@ pub struct Painter {
     /// 不再等于内容自然列深（域 A 塌 0、域 C 显式 height 单列宽），以其作深度
     /// 逐字断列多列横排（chrome 单列纵溢）。默认空集。
     pub viv_leaf_ifc_unconstrained: HashSet<NodeId>,
+    /// R5600（css-gaps-1 §gap-rules）：grid 容器 track 几何表——来自
+    /// `LayoutResult::grid_gap_geometry`（taffy DetailedGridInfo used
+    /// sizes/gutters 累加坐标＋item 线索引 span）。grid gap rule 规范算法路径
+    /// （break/inset/visibility/overlap 全语义）的单源输入；空表/缺键回落既有
+    /// item 聚类近似路径。默认空表。
+    pub grid_gap_geometry: HashMap<NodeId, zero_layout_engine::GridGapGeometry>,
     /// CSS 计数器作用域栈（计数器名 → 各祖先作用域值，末元素为当前最内层作用域）。
     /// CSS2 §12.4.1：`counter-reset` 在元素上开启新作用域（push），子树结束后弹出（pop）；
     /// `counter(name)` 取最内层（末元素），`counters(name, sep)` 取全部作用域按 sep 拼接。
@@ -1680,6 +1687,7 @@ impl Painter {
             collapse_cell_phase: None,
             paint_skip_nodes: HashSet::new(),
             viv_leaf_ifc_unconstrained: HashSet::new(),
+            grid_gap_geometry: HashMap::new(),
             counters: HashMap::new(),
             bg_clip_text_color: Vec::new(),
             image_solid_colors: HashMap::new(),

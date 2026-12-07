@@ -927,9 +927,7 @@ impl RenderPipeline {
             //（FIXME: DPR 布管后透传）。
             let url_density: Option<(String, f64)> = match st.content.inner() {
                 ContentComputedValue::Url(u) => Some((u.clone(), 1.0)),
-                ContentComputedValue::ImageSet(is) => {
-                    crate::paint::resolve_image_set_source(&is.options, 1.0)
-                }
+                ContentComputedValue::ImageSet(is) => crate::paint::resolve_image_set_source(&is.options, 1.0),
                 _ => None,
             };
             let Some((u, dppx)) = url_density else {
@@ -1552,6 +1550,7 @@ impl RenderPipeline {
         painter.viewport_w = self.viewport_width;
         painter.viewport_h = self.viewport_height;
         painter.paint_skip_nodes = layout_result.paint_skip_node_ids.clone();
+        painter.grid_gap_geometry = layout_result.grid_gap_geometry.clone();
         painter.viv_leaf_ifc_unconstrained = layout_result.viv_leaf_ifc_unconstrained_node_ids.clone();
         painter.paint(&layout_result.root, &styles, Some(&doc));
         let canvas_images = painter.canvas_images.clone();
@@ -1587,6 +1586,7 @@ impl RenderPipeline {
             paint_skip_node_ids: layout_result.paint_skip_node_ids.clone(),
             viv_leaf_ifc_unconstrained_node_ids: layout_result.viv_leaf_ifc_unconstrained_node_ids.clone(),
             grid_resolved_tracks: layout_result.grid_resolved_tracks.clone(),
+            grid_gap_geometry: layout_result.grid_gap_geometry.clone(),
         };
         self.cached_layout = Some(layout_result);
         self.invalidate_hit_test_cache();
@@ -2187,6 +2187,7 @@ impl RenderPipeline {
         painter.viewport_w = self.viewport_width;
         painter.viewport_h = self.viewport_height;
         painter.paint_skip_nodes = layout_result.paint_skip_node_ids.clone();
+        painter.grid_gap_geometry = layout_result.grid_gap_geometry.clone();
         painter.viv_leaf_ifc_unconstrained = layout_result.viv_leaf_ifc_unconstrained_node_ids.clone();
         // R4276：渲染侧 loader 可用性门控 painter 的 isolate 收集（未设置 = 旁路）。
         painter.set_font_loader_ready(self.font_loader.is_some());
@@ -2273,6 +2274,7 @@ impl RenderPipeline {
             paint_skip_node_ids: layout_result.paint_skip_node_ids.clone(),
             viv_leaf_ifc_unconstrained_node_ids: layout_result.viv_leaf_ifc_unconstrained_node_ids.clone(),
             grid_resolved_tracks: layout_result.grid_resolved_tracks.clone(),
+            grid_gap_geometry: layout_result.grid_gap_geometry.clone(),
         };
         self.cached_layout = Some(layout_result);
         self.invalidate_hit_test_cache();
@@ -2333,6 +2335,7 @@ impl RenderPipeline {
         painter.viewport_w = self.viewport_width;
         painter.viewport_h = self.viewport_height;
         painter.paint_skip_nodes = layout_result.paint_skip_node_ids.clone();
+        painter.grid_gap_geometry = layout_result.grid_gap_geometry.clone();
         painter.viv_leaf_ifc_unconstrained = layout_result.viv_leaf_ifc_unconstrained_node_ids.clone();
         painter.paint(&layout_result.root, &styles, Some(doc));
         let primitives = painter.into_primitives();
@@ -2344,6 +2347,7 @@ impl RenderPipeline {
             paint_skip_node_ids: layout_result.paint_skip_node_ids.clone(),
             viv_leaf_ifc_unconstrained_node_ids: layout_result.viv_leaf_ifc_unconstrained_node_ids.clone(),
             grid_resolved_tracks: layout_result.grid_resolved_tracks.clone(),
+            grid_gap_geometry: layout_result.grid_gap_geometry.clone(),
         };
         self.cached_layout = Some(layout_result);
         self.invalidate_hit_test_cache();
@@ -2428,6 +2432,7 @@ impl RenderPipeline {
             paint_skip_node_ids: layout_result.paint_skip_node_ids.clone(),
             viv_leaf_ifc_unconstrained_node_ids: layout_result.viv_leaf_ifc_unconstrained_node_ids.clone(),
             grid_resolved_tracks: layout_result.grid_resolved_tracks.clone(),
+            grid_gap_geometry: layout_result.grid_gap_geometry.clone(),
         });
         self.invalidate_hit_test_cache();
 
@@ -2457,6 +2462,7 @@ impl RenderPipeline {
         painter.viewport_w = self.viewport_width;
         painter.viewport_h = self.viewport_height;
         painter.paint_skip_nodes = layout_result.paint_skip_node_ids.clone();
+        painter.grid_gap_geometry = layout_result.grid_gap_geometry.clone();
         painter.viv_leaf_ifc_unconstrained = layout_result.viv_leaf_ifc_unconstrained_node_ids.clone();
         // M2-S1b：增量臂复用最近全量帧的导出通道表（不重跑分类），painter 照常
         // 发射作用域——本帧 draw_order 全新，缓存作用域区间不可跨帧复用。
@@ -2511,6 +2517,7 @@ impl RenderPipeline {
             paint_skip_node_ids: layout_ref.paint_skip_node_ids.clone(),
             viv_leaf_ifc_unconstrained_node_ids: layout_ref.viv_leaf_ifc_unconstrained_node_ids.clone(),
             grid_resolved_tracks: layout_ref.grid_resolved_tracks.clone(),
+            grid_gap_geometry: layout_ref.grid_gap_geometry.clone(),
         };
         let dirty_rects = vec![(0.0, 0.0, self.viewport_width, self.viewport_height)];
         // M2-S1b：声明携带最近全量帧导出（本路径不重导出；None → 空）；作用域为
@@ -2967,6 +2974,7 @@ impl RenderPipeline {
         painter.viewport_w = self.viewport_width;
         painter.viewport_h = self.viewport_height;
         painter.paint_skip_nodes = layout.paint_skip_node_ids.clone();
+        painter.grid_gap_geometry = layout.grid_gap_geometry.clone();
         painter.viv_leaf_ifc_unconstrained = layout.viv_leaf_ifc_unconstrained_node_ids.clone();
         // M2-S1b：增量臂复用最近全量帧的导出通道表（同 incremental_paint 注释）。
         if self.compositor_animations
@@ -2991,6 +2999,7 @@ impl RenderPipeline {
                 paint_skip_node_ids: layout.paint_skip_node_ids.clone(),
                 viv_leaf_ifc_unconstrained_node_ids: layout.viv_leaf_ifc_unconstrained_node_ids.clone(),
                 grid_resolved_tracks: layout.grid_resolved_tracks.clone(),
+                grid_gap_geometry: layout.grid_gap_geometry.clone(),
             },
             PipelineTimings {
                 paint_ms,
@@ -3132,6 +3141,7 @@ impl RenderPipeline {
                 paint_skip_node_ids: layout.paint_skip_node_ids.clone(),
                 viv_leaf_ifc_unconstrained_node_ids: layout.viv_leaf_ifc_unconstrained_node_ids.clone(),
                 grid_resolved_tracks: layout.grid_resolved_tracks.clone(),
+                grid_gap_geometry: layout.grid_gap_geometry.clone(),
             },
             PipelineTimings {
                 style_count: 1,

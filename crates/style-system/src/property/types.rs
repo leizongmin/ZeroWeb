@@ -2050,6 +2050,16 @@ pub enum PropertyValue {
     RowRuleInsetJunctionStart(zero_css_parser::values::RuleInsetComponent),
     /// row-rule-inset-junction-end 值。
     RowRuleInsetJunctionEnd(zero_css_parser::values::RuleInsetComponent),
+    /// column-rule-break 值（css-gaps-1 §break）。
+    ColumnRuleBreak(zero_css_parser::values::RuleBreakValue),
+    /// row-rule-break 值。
+    RowRuleBreak(zero_css_parser::values::RuleBreakValue),
+    /// column-rule-visibility-items 值（css-gaps-1 §visibility-items）。
+    ColumnRuleVisibilityItems(zero_css_parser::values::RuleVisibilityItemsValue),
+    /// row-rule-visibility-items 值。
+    RowRuleVisibilityItems(zero_css_parser::values::RuleVisibilityItemsValue),
+    /// rule-overlap 值（css-gaps-1 §overlap）。
+    RuleOverlap(zero_css_parser::values::RuleOverlapValue),
     /// appearance 值。
     Appearance(AppearanceComputedValue),
     /// accent-color 值。
