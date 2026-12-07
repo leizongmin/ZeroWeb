@@ -25070,13 +25070,23 @@
     var _isConnected = function (n) {
       try { return n.isConnected !== false; } catch (_eC) { return true; }
     };
-    var _popoverShow = function (tgt) {
+    var _popoverShow = function (tgt, inv) {
       // 刀k219（wptfyi-html）：menulist 隐式 popover 同门（k209 资格形——无 popover
       // 内容属性仍 showPopover/hidePopover/:popover-open 工作；zz-k219 探针
       // attrPopover=false 定谳 hasAttribute 门把 interest show 对 menulist 目标
       // 全数挡死＝focus-enters-menulist useInterest 半区「zero interest-delay →
       // focusing invoker opens submenu」恒红根因）。
       // https://open-ui.org/components/menu.explainer
+      // 刀224（wptfyi-html）：interest invoker 作 ShowPopoverOptions.source 透传——
+      // explainer 语义「interest 目标 popover 显示时级联关闭不覆盖 interest invoker
+      // 的开单」＝spec show popover 算法 topmost popover ancestor 的双参形（目标元素
+      // ∪ invoker 子树取栈内最大索引，刀109/117 机器既有）：invoker 位于开单 popover
+      // 内时 hide-until 停在其祖先开单——invoker-dom 同层 nested 形（middle-link ⊂
+      // middle、target=inner 为 sibling popover）middle 不被关、__zwK212TargetHidden
+      // 钩不 teardown 外层源（invoker-descendants f2「middle popover stays open」
+      // 钉面）。inv 缺省 undefined → options 缺省 → store take 路径零变化。
+      // https://open-ui.org/components/interest-invokers.explainer/
+      // https://html.spec.whatwg.org/multipage/popover.html#show-popover
       var _k219Pv = false;
       try {
         _k219Pv = (tgt && typeof tgt.hasAttribute === 'function'
@@ -25087,7 +25097,8 @@
         if (_k219Pv
             && typeof tgt.matches === 'function' && !tgt.matches(':popover-open')
             && typeof tgt.showPopover === 'function') {
-          tgt.showPopover();
+          if (inv) tgt.showPopover({ source: inv });
+          else tgt.showPopover();
         }
       } catch (_eSh) {}
     };
@@ -25156,7 +25167,7 @@
       _state.src[rec.k] = rec;
       var tk = _intKeyOf(tgt);
       if (tk) { rec.tgtKey = tk; _state.tgt[tk] = rec; }
-      _popoverShow(tgt);
+      _popoverShow(tgt, rec.inv); // 刀224：invoker 透传（source 语义见 _popoverShow 注）
       // 刀k220（wptfyi-html）：menu invoker :open 登记——interest show 路径与 k210
       // click/k218 键盘激活路径同表（`:open` 匹配臂 _zwK211MenuIsInvokerOpen 现查
       // invokerKey→target＋目标 :popover-open；menuitem-implicit-interest-invoker
