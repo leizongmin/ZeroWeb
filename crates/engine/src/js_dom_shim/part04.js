@@ -15534,6 +15534,19 @@
               // 监听器跨 execute 可达；未命中回调 → 原 sel proxy 零回归）。
               try {
                 var hit = __zw_query_match_sub(sel, String(q));
+                // 刀k242：同步窗重排校验（document.querySelector 同门）——子树 host
+                // 快照首命中在本 turn 重定位项在册时以 shim live 视图树序为准；
+                // 全候选取 live 序首替换 hit（s81/R310 门对换后首照常生效）。
+                if (hit && typeof _zwK242MovesActive === 'function' && _zwK242MovesActive()
+                    && typeof __zw_query_all_sub === 'function' && typeof _zwK242ResortProxies === 'function') {
+                  try {
+                    var _k242sub = __zw_query_all_sub(sel, String(q));
+                    if (_k242sub) {
+                      var _k242subList = _zwK242ResortProxies(String(_k242sub).split('|').filter(Boolean).map(_zwQueryWrapIdentity));
+                      if (_k242subList.length && _k242subList[0] && _k242subList[0].__zwSelector !== hit) hit = _k242subList[0].__zwSelector;
+                    }
+                  } catch (_eK242eq) {}
+                }
                 // s81：id 约束 stale 剔除——子树 host 命中的现 id（latest-wins）不
                 // 再满足最终复合段约束 → 未命中（走下方 R322 回落/pull-in）。详见
                 // part05 `_zwSelIdConstraint` 注记。
@@ -16255,6 +16268,12 @@
                   }
                   // js-dom M4 R331：同上——无 pending 归并时的 host 结果包装也走反查。
                   var _s81hl = _r310list.map(_zwQueryWrapIdentity);
+                  // 刀k242：纯 host 命中列表同步窗重排（document qSA 同门；R322 桶
+                  // 归并路径含 pending added 不在本刀域）。
+                  if (_s81hl.length > 1 && typeof _zwK242MovesActive === 'function' && _zwK242MovesActive()
+                      && typeof _zwK242ResortProxies === 'function') {
+                    try { _s81hl = _zwK242ResortProxies(_s81hl); } catch (_eK242esa) {}
+                  }
                   return _zwMakeCollection(_s81mrg ? _s81mrg(_s81hl) : _s81hl, false);
                 }
               } catch (_e) {}
