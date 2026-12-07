@@ -11720,7 +11720,7 @@
         } catch (_eT8qMat) {}
         // 物化不可行 → 落入下方既有分支（identity 返回兜底）。
       }
-      // 刀k246（wptfyi-dom）：旧 node document 快照（摘除/重章前）——下方 adopted
+      // 刀k246（wptfyi-dom）：旧 node document 快照（摘除/重章前）——adopted
       // reaction 反查定义按源文档走 k117f per-realm 面（重章后 ownerDocument 已指
       // 目标文档，源 realm 表内定义恒 miss）。
       var _k246OldDoc = null;
@@ -11762,9 +11762,14 @@
       // document（k117f per-realm 面）；跨文档判定＝旧 ownerDocument ≠ 本文档
       // 才入队（同文档 adopt 无 adopted reaction）。恒完整嵌套 op 形（T5：嵌套
       // 排空先拉 pending connected 再 adopted，先于外层 op 的 'end'）。
+      // 委托域去重（刀k246 电池 REG）：k212 委托 face（part03 detached/查询域
+      // adoptNode）自带 adoptOnly 预派发臂且转发到本函数——转发期全局哨
+      // `_zwAdoptDelegateGate` 抑制本臂，避免同节点双派发（Document.html T3
+      // 期望 ['adopted'] 恰一次）。直调面（inside-another T 语义域）不受哨影响。
       // https://dom.spec.whatwg.org/#concept-node-adopt
       try {
         if (_k246OldDoc && _k246OldDoc !== globalThis.document
+            && !globalThis._zwAdoptDelegateGate
             && typeof _ceRQEnqueue === 'function') {
           var _k246AdoptSched = [];
           _ceRQScheds.push(_k246AdoptSched);

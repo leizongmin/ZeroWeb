@@ -39379,10 +39379,17 @@ return e;
           var _k212Tgt = (this && this.nodeType === 9 && this !== globalThis.document)
             ? this : (doc !== globalThis.document ? doc : null);
           if (_k212Tgt && node && typeof node === 'object' && typeof _ceApplyConn === 'function') {
+            // 刀k246：转发开始即置 adopted 委托哨（part06 R2818 hook 门读）——
+            // 预派发已覆盖 adopted 面（oldDoc, 接收方文档参数）；预派发内部异常
+            // 同样保持置位（转发形 armA 本就零同步派发，勿使 hook 变相新增）。
+            globalThis._zwAdoptDelegateGate = true;
             _ceApplyConn(node, true, _k212Tgt, true);
           }
         } catch (_eK212ad) {}
-        var _rAn = globalThis.document.adoptNode(node);
+        // 刀k246：try/finally 复位——R2818 抛错（adopt a Document）不残留哨
+        //（残留会抑制后续直调 adopt 的 adopted reaction）。
+        var _rAn = null;
+        try { _rAn = globalThis.document.adoptNode(node); } finally { globalThis._zwAdoptDelegateGate = false; }
         // s10-registries 刀②：非主文档 adoptNode 目标域补章——既有转发服务
         // detached/DOMPurify 查询域先例（R3019）；iframe 子文档 adopt（spec
         // concept-node-adopt——adopt 进 THIS 文档）须落本文档：ownerDocument
