@@ -8,6 +8,7 @@ mod collapse_phase;
 mod controls;
 mod effects;
 mod effects_indicators;
+mod gap_rules;
 pub(crate) mod text;
 mod text_image;
 
@@ -145,6 +146,12 @@ pub struct Painter {
     /// 裁剪会切掉溢出几何），纵向溢出已由非 breaking 路径豁免；外边界由发起嵌套
     /// 绘制的外层片段 clip 兜底。
     pub(crate) mc_paint_nesting: usize,
+    /// css-gaps-1 §gap-rules：multicol 容器（`is_multicol`，布局无碎片化能力的
+    /// flex/grid 子空 cso 整盒落列 1）施绘帧进行中的容器 content-box 窗口——
+    /// paint_node_with_backface_ctx 帧级置位（覆盖该帧全部子施绘位点）。其子树
+    /// flex 的 gap rule 图元按窗存在性保守跳过（布局未碎片化 → 规则条按未分片
+    /// 几何延伸，ref 语义规则条随内容分列；R5597 frag-026）。
+    pub(crate) mc_flow_clip: Option<Rect>,
     /// R2197 Phase A slice 3：paint 期须跳过递归绘制的 orphan inline 元素 NodeId 集合。
     ///
     /// 这些元素经 `ZW_PHASEA_MULTI_INLINE` gate 跳过 taffy 节点，layout 期已回填 LayoutBox
@@ -1598,6 +1605,7 @@ impl Painter {
             inline_bg_ml_gate_enabled: std::env::var("ZW_INLINE_BG_ML_GATE").as_deref() != Ok("0"),
             inline_owner_max_lh: HashMap::new(),
             mc_paint_nesting: 0,
+            mc_flow_clip: None,
             perspective_ctx: Vec::new(),
             backface_ctx: Vec::new(),
             backface_3d_ctx_enabled: std::env::var("ZW_BACKFACE_3D_CTX").as_deref() != Ok("0"),
@@ -3710,7 +3718,22 @@ impl Painter {
         if let Some(ctx) = persp_pushed {
             self.perspective_ctx.push(ctx);
         }
+        // css-gaps-1 §gap-rules（R5597）：multicol 容器子树整帧携带 content-box 窗
+        //（mc_flow_clip）——空 cso 子（无碎片化能力的 flex/grid）经容器帧任意子施绘
+        // 位点（in-flow 走查 / 容器级 flush / frag 表）整盒施绘，其 gap rule 图元按
+        // 窗存在性保守跳过（026 实证部分条 1.44%→2.08% 增错；css-gaps-1
+        // §fragmentation FIXME 挂账）。body 段线性无早退，prev 协议恢复无泄漏。
+        let prev_mc_flow_clip = self.mc_flow_clip;
+        if box_node.is_multicol {
+            self.mc_flow_clip = Some(Rect::new(
+                offset_x + box_node.x + box_node.border_left + box_node.padding_left,
+                offset_y + box_node.y + box_node.border_top + box_node.padding_top,
+                box_node.content_width,
+                box_node.content_height,
+            ));
+        }
         self.paint_node_inner(box_node, styles, offset_x, offset_y, doc, is_root_scope);
+        self.mc_flow_clip = prev_mc_flow_clip;
         if persp_pushed.is_some() {
             self.perspective_ctx.pop();
         }
@@ -4869,6 +4892,13 @@ impl Painter {
             }
         }
 
+        // 6b. flex gap decorations（css-gaps-1 §gap-rules）——子树（in-flow + floats）
+        // 施绘完成后发射：规则条覆盖相邻 item 背景（006 案宽 rule 侵入实证）、
+        // 被 positioned 后代覆盖（step 6-7 在后）。
+        if let Some(style) = box_node.node_id.and_then(|id| styles.get(&id)) {
+            self.paint_flex_gap_rules(box_node, abs_x, abs_y, style);
+        }
+
         // step 6：z-index:auto/0（positioned-auto + z:0 SC），tree order（z_index==0，无需排序）
         if is_scope {
             for item in collected_positioned.iter().filter(|i| i.node.z_index == 0) {
@@ -5172,7 +5202,14 @@ impl Painter {
                     if nested_mc_child {
                         self.mc_paint_nesting += 1;
                     }
+                    // R5597（css-gaps-1 §gap-rules）：碎片化子的片段重绘照常发射 flex
+                    // gap rule——几何由本循环列窗 clip_rect 兜底（条随片段分列，与 ref
+                    // 一致，frag-006 实证）；mc_flow_clip 窗在此清空，窗仅保留给未碎片
+                    // 化整盒语境（026 的空 cso flex——容器级 flush 位施绘，窗仍在）。
+                    let prev_frag_mc_clip = self.mc_flow_clip;
+                    self.mc_flow_clip = None;
                     self.paint_node(child, styles, frag_offset_x, frag_offset_y, doc, false);
+                    self.mc_flow_clip = prev_frag_mc_clip;
                     if nested_mc_child {
                         self.mc_paint_nesting -= 1;
                     }
