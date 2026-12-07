@@ -15494,6 +15494,37 @@
         try { _res = _zwCeResolveElementRegistry(k); } catch (_eCeWr) { _res = null; }
         if (!_pinned && _res === reg && typeof _ceRunCtor === 'function') {
           try { _ceRunCtor(ctor, k); } catch (_eCeWu) {}
+          // 刀k244：realm define 走查 conn 派发补位——`_ceUpgradeNode`（upgrade()
+          // API/clone/连接面）自带连接派发，本走查直调 `_ceRunCtor` 恒缺
+          // connectedCallback（upgrading-enqueue-reactions「expected 2 got 1」、
+          // reaction-queue T1「expected 6 got 4」的缺 conn 根因）。记账门沿
+          // `_ceUpgradeNode` 同款（`=== true` 判 + 先记账再派 + 融合双键组）。
+          // 连接判定**恒真**：spec define 的升级候选＝document 的 shadow-including
+          // descendants（#upgrade-particular-elements-within-a-document——候选即
+          // 已连文档树，步 5 enqueue 无条件成立；detached 元素本就不入候选）。勿用
+          // `_elConnected` 判：write 流树（`_tree` 私有 body 包装）parentNode 链断
+          //（zz-k244-probe1/2 实证 el→body→null），会整体误吞本臂。
+          // 升级失败（ctor 抛，spec 步 10 finally 段丢弃已 enqueue reaction）抑制。
+          if (_ceRCtorThrew !== k) {
+            var _k244Kk = _ceConnKeyFor(k);
+            var _k244Ks = [_k244Kk];
+            try {
+              if ((k.__zwSelector || k.__zwHandle) && k.__zwPlainCeId !== undefined) {
+                _k244Ks.push('plain:' + k.__zwPlainCeId);
+              }
+            } catch (_eK244pk) { /* 身份章不可读 → 单键原语义 */ }
+            var _k244Was = false;
+            for (var _k244wi = 0; _k244wi < _k244Ks.length; _k244wi++) {
+              if (_ceConn[_k244Ks[_k244wi]] === true) { _k244Was = true; break; }
+            }
+            if (!_k244Was) {
+              for (var _k244ww = 0; _k244ww < _k244Ks.length; _k244ww++) _ceConn[_k244Ks[_k244ww]] = true;
+              var _k244Ccb = ctor.prototype && ctor.prototype.connectedCallback;
+              if (typeof _k244Ccb === 'function' && !_ceK244ConnSilent(k)) {
+                try { _k244Ccb.call(k); } catch (_eK244ccb) {}
+              }
+            }
+          }
         }
       }
       _zwCeRealmDefineUpgradeWalk(k, nameLc, ctor, reg, depth + 1, extendsLc);
@@ -17687,6 +17718,7 @@
     // 升级面不重放）。el 恒为对象（walk/创建面只传元素节点），WeakMap 读写不触及元素自身
     // trap，不会抛。
     if (_ceUpgraded.get(el)) return el;
+    _ceRCtorThrew = null; // 刀k244：逐次升级重置（S2 conn 抑制读以本元素为判）
     // k200：disable-shadow 升级前置检查（spec「upgrade a custom element」步 1——
     // definition 的 disabledFeatures 含 'shadow' 且元素 shadow root 非空 → throw
     // NotSupportedError；异常经 try-upgrade catch 段 report 不向调用方传播）。位次在
@@ -17727,6 +17759,40 @@
     if (globalThis._zwCeNewInFlight === true) {
       return el;
     }
+    // 刀k244：升级初始 attr **快照前移**——spec 步 4 在 ctor 体执行前对 element's
+    // attribute list 快照 enqueue（ctor 体内新增属性不入初始派发——reaction-queue
+    // T2 ctor 内 style.fontSize 新增 style 属性不得派 attrChanged；ctor 移除的
+    // 属性仍按快照派发）。旧实现 post-ctor 活读 attribute list＝ctor 增设属性误入。
+    // 快照在窗开启前读取（纯读零副作用）；observed 序匹配沿 `_ceFireInitialAttrChanges`
+    // k217 同款（表序 + observed 过滤 + 同名去重）。
+    var _k244Snap = null;
+    try {
+      var _k244Obs = null;
+      try { _k244Obs = ctor.observedAttributes; } catch (_eK244ob) { _k244Obs = null; }
+      if (_k244Obs && typeof _k244Obs.length === 'number') {
+        var _k244Attrs = null;
+        try { _k244Attrs = el.attributes; } catch (_eK244at) { _k244Attrs = null; }
+        if (_k244Attrs && typeof _k244Attrs.length === 'number' && typeof _k244Attrs.item === 'function') {
+          _k244Snap = [];
+          var _k244Seen = {};
+          for (var _k244ai = 0; _k244ai < _k244Attrs.length; _k244ai++) {
+            var _k244at = _k244Attrs.item(_k244ai);
+            if (!_k244at) continue;
+            var _k244nm = String(_k244at.name);
+            var _k244obsHit = false;
+            for (var _k244oj = 0; _k244oj < _k244Obs.length; _k244oj++) {
+              if (String(_k244Obs[_k244oj]) === _k244nm) { _k244obsHit = true; break; }
+            }
+            if (!_k244obsHit || _k244Seen[_k244nm]) continue;
+            _k244Seen[_k244nm] = true;
+            _k244Snap.push({ n: _k244nm, v: _k244at.value == null ? '' : String(_k244at.value), ns: null });
+          }
+        }
+      }
+    } catch (_eK244snap) { _k244Snap = null; }
+    // 刀k244：precustomized 窗开启（ctor 体执行窗——嵌套升级以 WeakSet 逐元素承载）。
+    _ceRPrecust.add(el);
+    _ceRPrecustN++;
     // 原型先挂（ctor 体内 this.bump() 等方法访问经原型链可达——探针实证 chain-set-before-body）。
     try { Object.setPrototypeOf(el, ctor.prototype); } catch (_e) {}
     // class/function 判别：`class` 语法的 toString() 恒以 'class' 字面开头（语法关键字，minifier 不可
@@ -17827,6 +17893,7 @@
         }
       }
       if (_eS358Ctor) {
+        _ceRCtorThrew = el; // 刀k244：升级失败——丢弃已 enqueue reaction（conn 补位/初始 attr）
         // 刀117h：升级失败原型回滚——autonomous（_k117hRollbackProto 返 fallback 面）
         // 所有升级面对称回滚（createElement 形 WPT upgrade-custom-element-error-event
         // + parse 形 parser-fallsback-to-unknown-element 双页钉）；customized built-in
@@ -17842,6 +17909,7 @@
       }
     } else {
       try { ctor.call(el); } catch (_eCall) {
+        _ceRCtorThrew = el; // 刀k244：function ctor 抛同语义
         // 刀117h：function ctor 同语义（autonomous 回滚、customized 保留）。
         try {
           var _k117hUnkF = _k117hRollbackProto(el);
@@ -17852,6 +17920,10 @@
         try { globalThis._zwReportListenerError(_eCall, _k117hCtorRealmWin(ctor)); } catch (_eS358rp2) {}
       }
     }
+    // 刀k244：precustomized 窗关闭（先于初始 attr 派发——派发回调体内的变异属
+    // post-upgrade 态不再静默）。
+    _ceRPrecust.delete(el);
+    _ceRPrecustN--;
     // R3274 + spec「upgrade a custom element」enqueue step：升级时对**已存在**的 observed
     // 属性派发初始 attributeChangedCallback(name, null, value)，先于 connectedCallback。
     // 统一收口进升级原语——walk 面 / clone 面（_ceUpgradeElIfRegistered）/ R365/R366
@@ -17859,7 +17931,10 @@
     // 此处自然空派发（'is' 在本调用之后 setAttribute，走实时派发）。返修 F1（PR117 双审查
     // 缺陷首轮实证）：base 的初始 attr 派发由非法 ctor 重放携带，P13 消灭重放后各升级面
     // 须自带此步——否则克隆/innerHTML 面丢失组件属性初始化回调（lit/stencil 依赖该路径）。
-    _ceFireInitialAttrChanges(el, ctor);
+    // 刀k244：升级失败（ctor 抛）→ 初始 attr 派发丢弃（spec 步 10 finally 段
+    // Empty element's custom element reaction queue）；成功 → 按窗前快照派发
+    //（ctor 体内新增属性不入派发，T2 钉面）。
+    if (_ceRCtorThrew !== el) _ceFireInitialAttrChanges(el, ctor, _k244Snap);
     // 刀117d：FACE 登记＋formAssociatedCallback 升级尾派发（owner 已就位——解析
     // 产物/innerHTML 树内升级宿主链可达；createElement 产物 owner=null 不派）。
     try {
@@ -19090,6 +19165,12 @@
         // R365/R366 innerHTML、clone `_ceUpgradeElIfRegistered`）已升级的元素同样早退。初始
         // attributeChangedCallback 派发收口在 `_ceRunCtor` 内（升级原语统一，clone/R365/R366
         // 面携带的 markup 属性由升级时初始派发覆盖；升级后 setAttribute 走实时派发）。
+        // 刀k244：升级连接快照——spec 步 5「If element is connected, then enqueue …
+        // connectedCallback」的连接判定先于 ctor 体（enqueue-time snapshot；T4 钉面：
+        // ctor 体内 append 自身不触发 conn——旧实现 post-ctor 活读 connectedness，
+        // ctor 自插入后恒真误派）。
+        var _k244UpCs = false;
+        try { _k244UpCs = _elConnected(el) === true; } catch (_eK244ucs) { _k244UpCs = false; }
         if (!_ceUpgraded.get(el)) {
           // js-dom M3 R94：升级 = 原型挂接 + **用户 ctor 体执行** + 初始 attr 派发（`_ceRunCtor`
           // ——super() 返回值注入 this，闭合 R90「ctor 体不可重放」限制；spec `custom-elements-upgrades`
@@ -19123,7 +19204,7 @@
         for (var _k36Ui = 0; _k36Ui < _k36UKeys.length; _k36Ui++) {
           if (_ceConn[_k36UKeys[_k36Ui]] === true) { _k36UWas = true; break; }
         }
-        if (_elConnected(el) && !_k36UWas) {
+        if (_k244UpCs && !_k36UWas) {
           for (var _k36Uw = 0; _k36Uw < _k36UKeys.length; _k36Uw++) _ceConn[_k36UKeys[_k36Uw]] = true;
           var ccb = entry.ctor.prototype && entry.ctor.prototype.connectedCallback;
           if (typeof ccb === 'function') { try { ccb.call(el); } catch (_e) {} }
@@ -19479,7 +19560,21 @@
   // observedAttributes 缺失（ctor 无静态 getter）/ 空 → 无回调。getAttribute 经元素自身方法读（native
   // getter R3268 或 polyfill Proxy trap）；属性不存在 → value=null（spec 仍 enqueue，best-effort 派发 null
   // 让组件可初始化）。attributeChangedCallback 缺失 → 不派发（仅 observed 列表存在时）。
-  function _ceFireInitialAttrChanges(el, ctor) {
+  function _ceFireInitialAttrChanges(el, ctor, _k244Snap) {
+    // 刀k244：快照臂——调用方（`_ceRunCtorInner`）已按 spec 步 4 位次（ctor 体前）
+    // 快照 attribute list 时按表逐条派发（name/value 定格于快照读点）。快照空
+    // （升级时无 observed 属性）即零派发；快照缺失（直接调用面兜底）回落活读。
+    if (_k244Snap) {
+      var protoS = ctor.prototype;
+      var acbS = protoS && protoS.attributeChangedCallback;
+      if (typeof acbS === 'function') {
+        for (var _k244si = 0; _k244si < _k244Snap.length; _k244si++) {
+          var _k244se = _k244Snap[_k244si];
+          try { acbS.call(el, _k244se.n, null, _k244se.v, _k244se.ns); } catch (_eK244sf) {}
+        }
+      }
+      return;
+    }
     var observed;
     try {
       observed = ctor.observedAttributes;
@@ -19788,7 +19883,36 @@
   // WC-M1 切片 3：第 4 参 namespace（spec `attributeChangedCallback` 签名
   //（localName, oldValue, newValue, namespace）——NS 变体传真 ns，无 ns 恒 null；
   // WPT assert_attribute_log_entry 断言 log.namespace === null（缺参 = undefined）。）
+  // 刀k244（wptfyi-dom reactions 簇）：ctor 运行窗静默门——spec
+  // #upgrade-a-custom-element（https://html.spec.whatwg.org/multipage/custom-elements.html#upgrade-an-element）
+  // 步 3 置 state failed、步 10.2 置 precustomized 后才执行 ctor 体；窗内元素
+  // 属性/树变异不 enqueue lifecycle reaction（DOM attribute change steps 与
+  // insert/remove steps 的 enqueue 前提＝state 'custom'）。窗定义＝ctor 体执行
+  //（创建/走查/clone/连接升级全路径共用 `_ceRunCtorInner`）。WeakSet 承载嵌套
+  // 升级（ctor 体内再入升级互不覆盖）；`_ceRCtorThrew` 记最近一次 ctor 抛错的
+  // 升级元素（升级失败按 spec 步 10 finally 段丢弃已 enqueue 的 reaction——
+  // realm define 走查 conn 补位臂的抑制源）。
+  var _ceRPrecust = new WeakSet();
+  var _ceRPrecustN = 0;
+  var _ceRCtorThrew = null;
+  // conn/disc/adopt 派发门：仅 self-in-ctor 窗（reaction-queue T3 ctor remove
+  // 自身不派 disc、T4 ctor append 自身不派 conn 钉面）。
+  function _ceK244ConnSilent(t) {
+    if (_ceRPrecustN === 0) return false;
+    try { return _ceRPrecust.has(t) === true; } catch (_eK244cs) { return false; }
+  }
+  // attr 派发门：self-in-ctor 窗（T2 ctor 改自身 attrs 不派 attrChanged）＋
+  // 窗内未升级目标（T5 ctor1 改 element2 升级前属性静默——升级初始派发按快照
+  // 承载）。窗外观零行为（`_ceRPrecustN===0` 快径）。
+  function _ceK244AttrSilent(t) {
+    if (_ceRPrecustN === 0) return false;
+    try {
+      if (_ceRPrecust.has(t) === true) return true;
+      return _ceUpgraded.get(t) !== true;
+    } catch (_eK244as) { return false; }
+  }
   function _ce_dispatchAttrChange(entry, proxy, name, oldVal, newVal, namespace, force) {
+    if (_ceK244AttrSilent(proxy)) return;
     var ctor = entry.ctor;
     var obs;
     try { obs = ctor && ctor.observedAttributes; } catch (_e) { return; }
@@ -20668,10 +20792,12 @@
           if (_wcOldDoc && _wcNewDoc && _wcOldDoc !== _wcNewDoc
               && !(_k218Realm && !_k218WasUp)) {
             var acb3 = entry && entry.ctor && entry.ctor.prototype && entry.ctor.prototype.adoptedCallback;
-            if (typeof acb3 === 'function') { try { acb3.call(node, _wcOldDoc, _wcNewDoc); } catch (_wcAe) {} }
+            // 刀k244：ctor 窗静默门（insert/remove/adopt steps 的 enqueue 前提＝
+            // state custom——T4 ctor append 自身不派 conn）。
+            if (typeof acb3 === 'function' && !_ceK244ConnSilent(node)) { try { acb3.call(node, _wcOldDoc, _wcNewDoc); } catch (_wcAe) {} }
           }
           var ccb = entry && entry.ctor && entry.ctor.prototype && entry.ctor.prototype.connectedCallback;
-          if (!_ceAO && typeof ccb === 'function') { try { ccb.call(node); } catch (_e) {} }
+          if (!_ceAO && typeof ccb === 'function' && !_ceK244ConnSilent(node)) { try { ccb.call(node); } catch (_e) {} }
           // 刀117d：连接转移 form owner 派发（append into form → [form]；innerHTML
           // 解析树内升级已在 _ceRunCtor 尾派发，此处重入由 seen 门吸收）。
           if (!_ceAO) { try { _zwCeFormAssocNotify117(node); } catch (_e117cn) {} }
@@ -20698,7 +20824,9 @@
             if (_wcDoc2) _ceConnDoc[key] = _wcDoc2;
           } catch (_ePw2) {}
           var dcb = entry.ctor && entry.ctor.prototype && entry.ctor.prototype.disconnectedCallback;
-          if (typeof dcb === 'function') { try { dcb.call(node); } catch (_e) {} }
+          // 刀k244：ctor 窗静默门（T3 ctor remove 自身不派 disc——enqueue 前提
+          // state custom 同域）。
+          if (typeof dcb === 'function' && !_ceK244ConnSilent(node)) { try { dcb.call(node); } catch (_e) {} }
           // 刀117d：断开 owner 派发（walk 根粒度全局重扫在函数首部——本处只管
           // 本元素；cut=node 预 unlink 语境仿真摘后态）。
           try { _zwCeFormAssocNotify117(node, node); } catch (_e117dn) {}
