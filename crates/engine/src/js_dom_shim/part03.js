@@ -44050,6 +44050,19 @@ return e;
 
   function _makeProxy(sel, handle) {
     var key = _elKey(sel, handle);
+    // 刀k226（wptfyi-html）：runtime id 注册的 `#id` 形 key 别名归一——`.id=` 注册后
+    // 宿主快照 canonical selector 升级 `#id` 形，本函数对同元素物化第二个 proxy（页
+    // 持快照引用在原结构路径 key 下）＝同元素双 JS 对象，===/contains/activeElement
+    // 恒等族跨身份全断（zz-k226-probe E 定谳；后效链＝popover hide 焦点还原锚判定
+    // contains 恒 false、invoker 焦点断言 identity 比较恒红）。别名检查须**先于缓存
+    // 命中**（`#id` key 的 fork 产物一旦物化即在缓存，后置检查恒不可达——fix1 实证）。
+    // 别名表（_zwIdOverrideSet 写侧登记）把 `#id` 归一到注册时元素的原 proxy；别名
+    // 目标被 purge（R52 清强缓存）时回落正常物化（fork 仅存于页弃持边缘）。handle 键
+    // 与静态 id（无别名条目）不进此臂。
+    if (!handle && sel && sel.charAt(0) === '#' && sel.length > 1 && globalThis._zwIdAliasKeyFor) {
+      var _k226Alias = globalThis._zwIdAliasKeyFor(sel.slice(1));
+      if (_k226Alias && _k226Alias !== key && _proxyCache[_k226Alias]) return _proxyCache[_k226Alias];
+    }
     if (_proxyCache[key]) return _proxyCache[key];
     // R4005：消零 purge 复活——R52 清掉的强条目若页面仍持有原 proxy（WeakRef 活），
     // 恢复强缓存并返回原对象（跨 purge 身份稳定）；已弃持（deref undefined）则自清。

@@ -20215,6 +20215,9 @@
   // （proxy 身份键 elKey）；读取侧：part06 getElementById 双向消费（旧 id 命中查表剔除非
   // pending、新 id 命中查表拉回）。handle 元素不进此表（host 无快照条目，pending 索引已覆盖）。
   var _zwIdOverrides = new Map();
+  // 刀k226：id→注册时 elKey 别名（latest-wins；Set 侧维护，Get 侧只读）。仅运行期
+  // 注册面（静态 id 宿主快照自带、无 fork 不进表）。
+  var _zwIdAliasMap = new Map();
   // 刀127：entries 数组 gen 缓存——旧实现每次调用 O(表) 全量重建 + 分配（每 setup 的
   // setAttribute('id') 各 +1 条目，gEBI 每调用一个 O(E) 数组 = 第 2 鲸的分配半边，
   // scale1 实测 gEBI 7→82ms/20 调）。表变异点仅 `_zwIdOverrideSet` 与换代 clear，
@@ -20222,8 +20225,27 @@
   var _zwIdOverrideGen = 0;
   var _zwIdOverrideEnts = null;
   globalThis._zwIdOverrideSet = function (key, id) {
-    _zwIdOverrides.set(key, id == null ? null : String(id));
+    var _k226Nid = id == null ? null : String(id);
+    // 刀k226（wptfyi-html）：id→key 别名表同点维护——runtime `.id=` 注册后宿主快照
+    // canonical selector 升级 `#id` 形，树亲链（_parentNodeFor → __zw_parent）等 key
+    // 重解路径经 `_wrapSelector('#id')` 物化**第二个 proxy**：同元素双 JS 对象，
+    // ===/contains/activeElement 恒等族跨身份全断（zz-k226-probe E 定谳：页持快照
+    // proxy sel=结构路径 vs 树亲链产物 sel=`#k226pid`，popover.contains(child) 三
+    // 通道 false → hide 焦点还原锚判定恒 miss）。别名把 `#id` 归一到注册时元素的
+    // 原 proxy（页持引用），latest-wins 换主/移除在此清旧别名（旧 id 别名仍指向本
+    // key 才清——同 id 后续被其他 key 抢注时不误删新主别名）。
+    var _k226Prev = _zwIdOverrides.get(key);
+    if (_k226Prev != null && _k226Prev !== _k226Nid && _zwIdAliasMap.get(_k226Prev) === key) {
+      _zwIdAliasMap.delete(_k226Prev);
+    }
+    _zwIdOverrides.set(key, _k226Nid);
+    if (_k226Nid != null) _zwIdAliasMap.set(_k226Nid, key);
     _zwIdOverrideGen++;
+  };
+  // 刀k226：`#id` 形 key 的别名查询（_makeProxy 消费侧归一；part03 先于本 part
+  // eval，调用时恒已就绪——与 _zwIdOverrideGet 同 globalThis 通道）。
+  globalThis._zwIdAliasKeyFor = function (id) {
+    return _zwIdAliasMap.has(String(id)) ? _zwIdAliasMap.get(String(id)) : undefined;
   };
   globalThis._zwIdOverrideGet = function (key) {
     return _zwIdOverrides.has(key) ? _zwIdOverrides.get(key) : undefined;
