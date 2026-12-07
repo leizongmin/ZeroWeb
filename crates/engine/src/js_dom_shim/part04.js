@@ -10821,10 +10821,15 @@
                 // RT/.labels 恒陈旧命中（label-for t11「.labels 更新」唯一残 F 根因，
                 // zz-k238-probe2 sr1kids 实证）。
                 // 摘除＝`_unrecordHandleChild`（R195 plain 子引用匹配＋R140 live NL
-                // sync＋R91 反链对称清）＋MO removed record＋parentNode/槽位摘挂；
-                // engine 摘除走 selector 键 `__zw_remove`（与下方 45 号 M3 move-in
-                // `__zw_append_child_handle_sel` 同键 detached_stash NodeId 复用——
-                // 上方 sel 臂同款配对语义；旧父无 sel 锚不影响，子自身章即键）。
+                // sync＋R91 反链对称清）＋MO removed record＋parentNode/槽位摘挂。
+                // engine 侧**不补 Remove 变体**：move-in `AppendChildByHandleSel`
+                // find-HIT 路径 `doc.append_child` 自带 detach-reparent（dom crate
+                // mod.rs append_child「已有父先摘」）＝树正确性自成；stash 配对
+                // （Remove→find-miss→复用）只是 HIT 路径的备形非前置。且本臂在
+                // gethtml 千级 fixture 页属热路径，逐子引擎桥往返＝页预算 Timeout
+                // 回潮（r6 同形：电池 A 臂 3396→B 2841 子测 solo 仲裁 2690→2423
+                // 实证）；r6 处方——热路径禁引擎桥，JS ledger 摘除已满足 t11
+                // `.labels` 走查（shadow-including 先序全走 JS 视图）。
                 // https://dom.spec.whatwg.org/#concept-node-pre-remove
                 var _mvHKids238 = _handleChildren[_mvOldHandle];
                 var _mvHi238 = -1;
@@ -10840,9 +10845,6 @@
                     try { delete child._zwSelPendingParent; } catch (_eMvS238) {}
                   }
                   _mo_notify(null, _mvOldHandle, { type: 'childList', addedNodes: [], removedNodes: [child], previousSibling: _mvPv238, nextSibling: _mvNx238 });
-                  if (child.__zwSelector && typeof __zw_remove === 'function') {
-                    try { __zw_remove(String(child.__zwSelector)); } catch (_eMvR238) {}
-                  }
                 }
               }
             }
