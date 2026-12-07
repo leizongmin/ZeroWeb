@@ -1485,6 +1485,48 @@ fn test_apply_detached_stash_move_semantics_r361() {
     assert!(moved.is_some(), "R361 target 应已在 #other 子树内（移动语义落地）");
 }
 
+/// 刀k227（wptfyi-html 2026-12-07）：**位置章 child 的同批摘→回插移动语义**——章主被
+/// 摘除后兄弟滑入同位，live `find_by_selector` 命中占位元素（R361 原序只在失配时查
+/// stash → stash 永不消费）→ 移动语义错挪占位者、章主永久 detached。WPT popover-focus
+/// activateAndVerify s6 `popover.remove(); document.body.appendChild(popover)` 复现：
+/// v1 摘除后 v2 滑入 nth-child(1)，按 v1 冻结章回插命中 v2 → v2 挪尾、v1 孤儿、
+/// 后续变体槽位整体漂移（页内 30 子测 28F 根因链首环）。修复：同批同键 stash 优先
+/// 消费——章名 parse 期唯一且冻结（R125 IP-M3），stash 节点即 enqueue 时节点对象。
+#[test]
+fn test_apply_positional_stash_move_semantics_k227() {
+    use crate::js_dom_bridge::{DomMutation, apply_dom_mutations_full, find_by_selector};
+    // body 三个元素子：v1 占位章 `html > body > div:nth-child(1)`（R334 parse 物化
+    // 章形态），v2/tail 供滑入与位次断言。
+    let html = "<html><body><div id='v1'></div><div id='v2'></div><div id='tail'></div></body></html>";
+    let mutations = vec![
+        // ① s6：popover.remove() —— v1（body 第 1 元素子）摘除
+        DomMutation::Remove {
+            selector: "html > body > div:nth-child(1)".to_string(),
+        },
+        // ② s6：document.body.appendChild(popover) —— R334 wire 以 v1 冻结章回插
+        DomMutation::InsertAdjacentSelElement {
+            selector: "html > body".to_string(),
+            position: "beforeend".to_string(),
+            child_selector: "html > body > div:nth-child(1)".to_string(),
+        },
+    ];
+    let mut doc = zero_dom::parse_html(html);
+    let result = apply_dom_mutations_full(&mut doc, &mutations, None, None, None, None);
+    assert!(result.is_ok(), "k227 同批摘→回插应成功: {:?}", result.err());
+    // 修复前：live 解析 nth-child(1) 命中滑入的 v2 → [tail, v2]、v1 孤儿；
+    // 修复后：stash 复用 v1 NodeId → [v2, tail, v1]。
+    let v1_at_tail = find_by_selector(&doc, "html > body > div:nth-child(3)");
+    assert!(
+        v1_at_tail.is_some() && doc.get_attribute(v1_at_tail.unwrap(), "id").as_deref() == Some("v1"),
+        "k227 v1 应挪至 body 末位（占位元素不得被错挪）"
+    );
+    let v2_in_place = find_by_selector(&doc, "html > body > div:nth-child(1)");
+    assert!(
+        v2_in_place.is_some() && doc.get_attribute(v2_in_place.unwrap(), "id").as_deref() == Some("v2"),
+        "k227 v2 应保持在首位（不得被回插 wire 错挪）"
+    );
+}
+
 /// s80（html-semantics）：R45 追链的**跨批**扩展——跨批 id 改名 journal。批 1
 /// `SetAttr(id)` 落地后，批 2 携带的旧 `#id` 属性 mutation（selector 取自 proxy 建立
 /// 时点）在 doc 中恒失配（R45 批内重写只覆盖本批剩余队列），此前 lenient skip 静默

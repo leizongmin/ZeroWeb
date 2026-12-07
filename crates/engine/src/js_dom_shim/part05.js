@@ -4881,6 +4881,23 @@
         return [];
       },
       getAttribute: function (n) { n = String(n); for (var i = 0; i < el.attributes.length; i++) if (el.attributes[i].name === n) return el.attributes[i].value; return null; },
+      // 刀k246（wptfyi-dom）：NS 读面——reactions 判据体 log builder
+      //（custom-elements-helpers create_attribute_changed_callback_log）读
+      // `element.getAttributeNS(namespace, name)`；本地工厂此前缺此方法＝attr
+      // 回调体内 TypeError（被反应队列 job 吞）＝attr 日志条目静默丢失
+      //（reaction-queue T6 6/7 钉面）。本地属性平面存储（{name,value}，全非
+      // 命名空间化）——ns null/'' 按限定名全等匹配，其余 null（同 part05
+      // canvas 臂 14915 语义）。
+      getAttributeNS: function (ns, ln) {
+        var nsv = (ns == null) ? null : String(ns);
+        var lns = String(ln);
+        if (nsv === null || nsv === '') {
+          for (var _k246ins = 0; _k246ins < el.attributes.length; _k246ins++) {
+            if (el.attributes[_k246ins].name === lns) return el.attributes[_k246ins].value;
+          }
+        }
+        return null;
+      },
       // uievents-compat 尾簇 22（2026-10-06）：id 反射器（模板元素此前无 `.id`——
       // subframe portal 的事件 target 断言面：pointercapture_in_frame 内页
       // `event.target.id` 期望 'innerFrame'；getAttribute 同源读写）。
@@ -4888,17 +4905,82 @@
       set id(v) { el.setAttribute('id', v); },
       hasAttribute: function (n) { return el.getAttribute(n) !== null; },
       setAttribute: function (n, v) {
+        // 刀k246（wptfyi-dom）：本地树元素的 attr 变更步 CE 派发——spec
+        //「set an attribute」的 attribute change steps（enqueue
+        // attributeChangedCallback reaction；observed 过滤/值 gate 在
+        // _ce_dispatchAttrChange 内，k246 反应队列包裹同域）。本地工厂
+        //（iframe/impl doc createElement 产物）此前零 CE 变更钩——连接侧走
+        // _ceApplyConn plain 走查，变更侧全静默（T6 el3 attr、T7 child attr
+        // 钉面：got 少 attributeChanged 且 pending connected 不被嵌套 op 拉）。
+        // 定义反查：主表 + is 通道 + node document 默认 registry（k117f 同门
+        // ——ownerDocument 非主文档；impl doc 无槽 null 即主表语义）。
+        var _k246E = null;
+        var _k246OldL = null;
+        var _k246Nm = String(n);
+        try {
+          _k246E = (typeof _ce_registry !== 'undefined') ? _ce_registry[el.localName] || null : null;
+          if (!_k246E) {
+            var _k246IsL = el.getAttribute('is');
+            if (_k246IsL && globalThis.__zwCERegistryLookup) _k246E = globalThis.__zwCERegistryLookup(String(_k246IsL).toLowerCase(), el.localName) || null;
+          }
+          if (!_k246E && typeof _zwCeDocDefault === 'function' && el.ownerDocument
+              && el.ownerDocument !== globalThis.document) {
+            var _k246RgL = _zwCeDocDefault(el.ownerDocument);
+            if (_k246RgL && _k246RgL !== globalThis.customElements
+                && !_zwCeIsRegNullMark(_k246RgL) && typeof _k246RgL.get === 'function') {
+              var _k246CL = _k246RgL.get(el.localName);
+              if (typeof _k246CL === 'function') _k246E = { ctor: _k246CL };
+            }
+          }
+          if (_k246E) {
+            for (var _k246iL = 0; _k246iL < el.attributes.length; _k246iL++) {
+              if (el.attributes[_k246iL].name === _k246Nm) { _k246OldL = el.attributes[_k246iL].value; break; }
+            }
+          }
+        } catch (_eK246L) { _k246E = null; }
         var found = false;
         for (var i = 0; i < el.attributes.length; i++) {
           if (el.attributes[i].name === String(n)) { el.attributes[i].value = String(v); found = true; break; }
         }
         if (!found) el.attributes.push({ name: String(n), value: String(v) });
+        if (_k246E) {
+          try { _ce_dispatchAttrChange(_k246E, el, _k246Nm, _k246OldL, String(v), null, false); } catch (_eK246Ld) {}
+        }
       },
       // R174：removeAttribute（id/className 反射 accessor 的 '' 分支消费——
       // spec `dom-element-removeattribute` 移除全部同名属性）。
       removeAttribute: function (n) {
         n = String(n);
+        // 刀k246：attr 变更步 CE 派发（移除形 old=现值/absent null，new=null；
+        // absent 属性 no-op 由 _ce_dispatchAttrChange 值 gate 吞——同 part04
+        // 移除面语义）。
+        var _k246E = null;
+        var _k246OldR = null;
+        try {
+          _k246E = (typeof _ce_registry !== 'undefined') ? _ce_registry[el.localName] || null : null;
+          if (!_k246E) {
+            var _k246IsR = el.getAttribute('is');
+            if (_k246IsR && globalThis.__zwCERegistryLookup) _k246E = globalThis.__zwCERegistryLookup(String(_k246IsR).toLowerCase(), el.localName) || null;
+          }
+          if (!_k246E && typeof _zwCeDocDefault === 'function' && el.ownerDocument
+              && el.ownerDocument !== globalThis.document) {
+            var _k246RgR = _zwCeDocDefault(el.ownerDocument);
+            if (_k246RgR && _k246RgR !== globalThis.customElements
+                && !_zwCeIsRegNullMark(_k246RgR) && typeof _k246RgR.get === 'function') {
+              var _k246CR = _k246RgR.get(el.localName);
+              if (typeof _k246CR === 'function') _k246E = { ctor: _k246CR };
+            }
+          }
+          if (_k246E) {
+            for (var _k246iR = 0; _k246iR < el.attributes.length; _k246iR++) {
+              if (el.attributes[_k246iR].name === n) { _k246OldR = el.attributes[_k246iR].value; break; }
+            }
+          }
+        } catch (_eK246R) { _k246E = null; }
         for (var i = el.attributes.length - 1; i >= 0; i--) { if (el.attributes[i].name === n) el.attributes.splice(i, 1); }
+        if (_k246E) {
+          try { _ce_dispatchAttrChange(_k246E, el, n, _k246OldR, null, null, false); } catch (_eK246Rd) {}
+        }
       },
       // B1 切片 2（editing goal d22，2026-11-14）：focus()/blur() no-op + isConnected
       // 本地上行——工厂元素此前无 focus（insertparagraph-in-child-of-head 的

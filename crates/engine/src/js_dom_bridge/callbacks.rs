@@ -1457,6 +1457,23 @@ pub fn register_dom_callbacks(
         }),
     );
 
+    // XHTML 命名实体 WF 面（the-xhtml-syntax entity 矩阵）：XML mime 前置校验把
+    // 「未在内部子集声明的命名引用」判废——XHTML 文档按浏览器口径预定义 HTML5 全表
+    // 命名字符引用（wpt entity-1..15 页 2,231 实体逐个 parseFromString 断言无
+    // parsererror），须查 HTML5 命名实体表放行表内引用；表外（如 `&noSuch;`）仍判
+    // 废（XML undeclared entity = WF error，真浏览器同形）。表源 = markup5ever
+    //（tokenizer 同源），经 [`zero_dom::html5_named_entity_ref_known`]。
+    sandbox.register_callback(
+        "__zw_ent_ref_known",
+        Box::new(|args: &[String]| -> String {
+            if zero_dom::html5_named_entity_ref_known(args.first().map(String::as_str).unwrap_or("")) {
+                "1".into()
+            } else {
+                "0".into()
+            }
+        }),
+    );
+
     // `document.implementation.createHTMLDocument().body.childNodes`（R3016）——DOMPurify.sanitize 递归 walk
     // 的核心阻塞。与 `__zw_parse_html_query` 对称：html 从 arg[0]（detached 串，非 dom_html 快照），
     // elem_sel 从 arg[1]。返 child_nodes_json（element→{k:E,s:selector} / text→{k:T,v} / comment→{k:C,v}）。
