@@ -314,7 +314,7 @@ fn cancel_disqualified_entries(
 /// [`register_property_if_changed`] strict 门，清单内属性若 strict 臂缺席恒
 /// REG-STRICT 拒（不启动），但显式声明位仍会进管辖（无害冗余）；新增名须与
 /// animation.rs strict 臂同批核对（r80 刀 R2 八名同批）。
-const TRANSITIONABLE_PROPERTIES: [&str; 108] = [
+const TRANSITIONABLE_PROPERTIES: [&str; 109] = [
     // 刀 k175（wptfyi-css，2026-11-29）：grid-template-columns/rows plain 面
     // 登记——css-grid-1 §7.4 by computed value（同构轨列表真插值 strict 臂
     // [`crate::animation::interpolate_track_lists_strict`]；异构对 strict None
@@ -337,6 +337,13 @@ const TRANSITIONABLE_PROPERTIES: [&str; 108] = [
     // 缺位期口径，臂落位后归连续——font-variation-settings-interpolation 页
     // CT plain/all 通道 62F 恒终值根因）。
     "font-variation-settings",
+    // 刀 k332（wptfyi-css，2026-12-07）：font-palette 连续可过渡登记——
+    // css-fonts-4 #font-palette-prop 动画类型 by computed value：端点对逐点
+    // palette-mix 串值（strict 臂 [`crate::animation::interpolate_font_palette_strict`]，
+    // css-color-5 §mix 串行化 50% 等份省略百分比）；自彼时起两清单均缺席＝
+    // plain/all 门不登记立即跳终值（palette-interpolation 页 CT/CTA 15F 全 t
+    // 恒终值根因）。
+    "font-palette",
     // r80 刀 R2：properties-value 003 新进名——border-*-radius 四长手
     //（css-backgrounds-3 §3.6，LP 逐 token 臂）、column-gap（css-multicol-3
     // §column-gap，同臂）、box-shadow（css-backgrounds-3 §6.1.1，阴影列表臂）、

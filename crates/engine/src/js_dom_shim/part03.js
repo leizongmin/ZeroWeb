@@ -22368,10 +22368,17 @@
         // 帧族（add↔replace composition 页全谱）走 _zwMbMixed 帧级 composite
         // 保形透传（k324 同形），引擎 ② 混合臂端点预合成消费。
         var _zwIsFvs = _zp === 'font-variation-settings';
-        if (!_zwIsCp && !_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && !_zwIsTo && !_zwIsFsa && !_zwIsFvs && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
+        // 刀 k332（wptfyi-css，2026-12-07）：font-palette 入引擎合成分类——
+        // css-values-4 §combine-colors 调色板非 addable 类型（add 帧退化
+        // replace，animation.rs 域门＋compose 臂 k332 已备，post-compose 泳道
+        // 恒返 animated 原文）。shim 分类面此前不含 → _zwComposeAddKeyframes
+        // 白名单拒 → unsafe 不登记 → WAAPI additive 页 1F got 恒 underlying。
+        // 混合 op 帧族走 _zwMbMixed 帧级 composite 保形透传（k324 同形）。
+        var _zwIsPal = _zp === 'font-palette';
+        if (!_zwIsCp && !_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && !_zwIsTo && !_zwIsFsa && !_zwIsFvs && !_zwIsPal && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
         var _u = _ops[0];
         for (var _oi = 1; _oi < _ops.length; _oi++) { if (_ops[_oi] !== _u) { _u = ''; break; } }
-        if ((_zwIsMb || _zwIsLp || _zwIsAr || _zwIsTl || _zwIsTo || _zwIsFsa || _zwIsFvs) && _u === '') { _zwMbMixed = true; continue; }
+        if ((_zwIsMb || _zwIsLp || _zwIsAr || _zwIsTl || _zwIsTo || _zwIsFsa || _zwIsFvs || _zwIsPal) && _u === '') { _zwMbMixed = true; continue; }
         if (_u !== 'add' && _u !== 'accumulate') { _zwEngOk = false; break; }
         if (_zwUniOp === '') { _zwUniOp = _u; }
         else if (_zwUniOp !== _u) { _zwEngOk = false; break; }
@@ -22489,7 +22496,7 @@
           // 臂 normal 对 None＝离散（css-fonts-4 #font-variation-settings-prop
           // normal↔列表 discrete）＋lenient 臂同语义 50% 翻转。
           if ((/^(auto|fit-content|min-content|max-content|stretch|normal|neutral)$/.test(_zgvT) &&
-               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings)$/.test(_zwWaapiPropKebab(_zgk)) ||
+               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings|font-palette)$/.test(_zwWaapiPropKebab(_zgk)) ||
                  (/^(width|height|min-width|max-width|min-height|max-height)$/.test(_zwWaapiPropKebab(_zgk)) &&
                   /^(auto|fit-content|min-content|max-content|stretch|none)$/.test(_zgvT))))) {
             _zwUnsafe = true; break;

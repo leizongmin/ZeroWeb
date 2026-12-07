@@ -937,6 +937,11 @@ pub(crate) fn compose_animation_value(
                 _ => animated.to_string(),
             }
         }
+        // 刀 k332：font-palette 加法退化（css-values-4 §combine-colors 调色板
+        // 非 addable 类型——WPT additive 页注释锚定「Should work like
+        // 'replace'」）：恒回落 animated 原文（replace 等效，underlying 不参
+        // 与；post-compose 泳道，同 grid-template-* 不入换道名单）。
+        "font-palette" => animated.to_string(),
         // 刀 k179：grid-template-* 轨道列表逐轨加法（web-animations-1 §5.4.4；
         // 异型轨回落 addend、结构性失配整值回落 animated——见
         // [`add_track_lists`]）。post-compose 泳道依赖：addend 侧轨级 flip
@@ -1248,6 +1253,16 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         // tick 通道，transition strict 门共享下方 strict 臂）。
         // <https://drafts.csswg.org/css-fonts-4/#font-variation-settings-prop>
         "font-variation-settings" => match interpolate_font_variation_settings_strict(from, to, t) {
+            Some(v) => v,
+            None if t >= 0.5 => to.to_string(),
+            None => from.to_string(),
+        },
+        // 刀 k332：font-palette 调色板连续插值（css-fonts-4 #font-palette-prop
+        // 动画类型 by computed value——端点对逐点 palette-mix 串值，css-color-5
+        // §mix 串行化）；空端点 None 回落本组离散翻转 ≥0.5→to（CT/CSSA/WAAPI
+        // tick 通道共享本臂）。
+        // <https://drafts.csswg.org/css-fonts-4/#font-palette-prop>
+        "font-palette" => match interpolate_font_palette_strict(from, to, t) {
             Some(v) => v,
             None if t >= 0.5 => to.to_string(),
             None => from.to_string(),
@@ -3031,6 +3046,11 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
         // lerp/异轴合并）；任一端 normal＝离散型对 None＝不启动过渡静态跳终值
         //（css-transitions-1 §starting-of-transitions）。
         "font-variation-settings" => interpolate_font_variation_settings_strict(from, to, t),
+        // 刀 k332：font-palette 严格门（css-fonts-4 #font-palette-prop）——
+        // 两端点非空调色板值＝真插值（逐点 palette-mix 串值）；空端点 None＝
+        // 不启动过渡静态跳终值（css-transitions-1 §starting-of-transitions，
+        // 同 fvs 臂形）。
+        "font-palette" => interpolate_font_palette_strict(from, to, t),
         // wptfyi-css 刀 A3：text-shadow 严格门——两端点均为阴影列表（含 none=空表）
         // 即真实可插值（css-text-decor-3 §text-shadow interpolation：层差零阴影
         // 补齐，语料无关键字 no-interp 对形）；委托宽松臂。端点解析失败 None =
@@ -4549,6 +4569,44 @@ fn interpolate_aspect_ratio(from: &str, to: &str, t: f64) -> Option<String> {
     ))
 }
 
+/// 刀 k332：font-palette 调色板连续插值（css-fonts-4 #font-palette-prop
+/// 动画类型＝computed value 逐点 `palette-mix()`；css-color-5 §mix 串行化）。
+/// 两端点均为非空调色板值（keyword/`--dashed-ident`/解析后 mix 原文；端点
+/// initial/inherit 已由 E5 [`resolve_keyframe_keywords`]/shim A1b R2 漏斗解析
+/// 为计算值原文）＝真插值：t≤0.0 / t≥1.0 钳端点原值，域内
+/// `palette-mix(in oklab, from, to p%)`（p=t·100，gCS 同款 format_num 清形；
+/// 50% 等份按 css-color-5 mix 串行化省略百分比）。任一端空串＝None＝strict
+/// 不启动过渡静态跳终值 / lenient 50% 翻转（两通道语义自动成立）。
+/// <https://drafts.csswg.org/css-fonts-4/#font-palette-prop>
+/// <https://drafts.csswg.org/css-color-5/#colormix>
+fn interpolate_font_palette_strict(from: &str, to: &str, t: f64) -> Option<String> {
+    let f = from.trim();
+    let s = to.trim();
+    if f.is_empty() || s.is_empty() {
+        return None;
+    }
+    // 双端解析恒等（页 initial→normal 块：E5 initial 解析后双端 'normal'）
+    // ＝值不随 t 变——串 plain 原值不产 mix 表达式（WPT 期望形锚定：域内 at
+    // 全谱 expect 'normal'；接触腿首版 4F P2F 即缺此门＝k331 首版同形陷阱）。
+    if f == s {
+        return Some(f.to_string());
+    }
+    if t <= 0.0 {
+        return Some(f.to_string());
+    }
+    if t >= 1.0 {
+        return Some(s.to_string());
+    }
+    let p = t * 100.0;
+    if p == 50.0 {
+        return Some(format!("palette-mix(in oklab, {f}, {s})"));
+    }
+    Some(format!(
+        "palette-mix(in oklab, {f}, {s} {}%)",
+        crate::js_dom_bridge::computed_style::format_num(p, "")
+    ))
+}
+
 /// 刀 k331：font-variation-settings 轴值对连续插值（css-fonts-4
 /// #font-variation-settings-prop interpolation：两端点均 axis 列表且 **tag 集
 /// 相等（序无关）** 时按四字节 tag 匹配同名轴坐标 lerp；tag 集不等（部分
@@ -5528,6 +5586,12 @@ impl AnimationClock {
                             // §5.4.4）——addend 端 tag 集投影匹配和，见
                             // [`compose_animation_value`] fvs 臂。
                             | "font-variation-settings"
+                            // 刀 k332：font-palette 加法退化准入（css-values-4
+                            // §combine-colors 非 addable→replace 等效）——域门
+                            // 放开后 uniform add 帧走 post-compose 泳道（[compose
+                            // _animation_value] palette 臂恒返 animated 原文），
+                            // **不入**换道名单（replace 等效无预合成意义）。
+                            | "font-palette"
                     ))
                 {
                     continue; // 域外：无定义加法 → replace 回落（规范退化语义）
@@ -7357,6 +7421,18 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
                 style.font_variation_settings = v;
             }
         }
+        // 刀 k332：font-palette 动画应用臂——动画值（keyword/palette-mix 表达
+        // 式原文）直落槽；串化经 gCS 回显臂与期望元素同通道（声明解析面
+        // style-system apply.rs 另有 keyword/dashed-ident/mix 折叠面，本臂只
+        // 承接动画通道插值产物）。空串拒收 → canonicalize None 回落基 echo，
+        // 零回归方向。
+        // <https://drafts.csswg.org/css-fonts-4/#font-palette-prop>
+        "font-palette" => {
+            let v = value.trim();
+            if !v.is_empty() {
+                style.font_palette = v.to_string();
+            }
+        }
         // 刀 ffix2（2026-11-19）：font-kerning/font-variant-numeric/
         // font-variant-alternates 应用臂——三注册表共享 canonicalize 通道
         // 无臂恒 None 回落基值（css-animations/Web Animations 离散翻转
@@ -8282,6 +8358,62 @@ mod tests {
         assert_eq!(
             zero_style_system::resolve_font_size_endpoint_px("5em", None, None),
             None
+        );
+    }
+
+    #[test]
+    /// 刀 k332：font-palette 调色板插值（css-fonts-4 #font-palette-prop）——
+    /// 域内 mix 串值（30%/60%）、50% 等份省略百分比、端点钳（t≤0/t≥1）、
+    /// custom ident 原文透传、空端点 None 离散回落、compose add 退化 replace。
+    fn test_k332_font_palette_interp() {
+        // 域内 mix 串值（页 block1：light→dark at 0.3/0.6）。
+        assert_eq!(
+            interpolate_property_value("font-palette", "light", "dark", 0.3),
+            "palette-mix(in oklab, light, dark 30%)"
+        );
+        assert_eq!(
+            interpolate_property_value("font-palette", "light", "dark", 0.6),
+            "palette-mix(in oklab, light, dark 60%)"
+        );
+        // 50% 等份省略百分比（parent-change/additive 页锚定形）。
+        assert_eq!(
+            interpolate_property_value("font-palette", "normal", "light", 0.5),
+            "palette-mix(in oklab, normal, light)"
+        );
+        // 端点钳：t≤0 → from、t≥1 → to（页 at(-2)/at(0)/at(1)/at(1.5)）。
+        assert_eq!(
+            interpolate_property_value("font-palette", "light", "dark", -2.0),
+            "light"
+        );
+        assert_eq!(
+            interpolate_property_value("font-palette", "light", "dark", 0.0),
+            "light"
+        );
+        assert_eq!(interpolate_property_value("font-palette", "light", "dark", 1.0), "dark");
+        assert_eq!(interpolate_property_value("font-palette", "light", "dark", 1.5), "dark");
+        // custom ident 原文透传（页 block3）。
+        assert_eq!(
+            interpolate_property_value("font-palette", "--custom-palette", "normal", 0.3),
+            "palette-mix(in oklab, --custom-palette, normal 30%)"
+        );
+        // 双端解析恒等（页 initial→normal 块，E5 解析后双端 normal）＝plain
+        // 原值不产 mix 表达式（首版缺门 4F P2F 陷阱）。
+        assert_eq!(
+            interpolate_property_value("font-palette", "normal", "normal", 0.3),
+            "normal"
+        );
+        // 空端点 None ＝ lenient 离散翻转 ≥0.5→to。
+        assert_eq!(interpolate_property_value("font-palette", "", "dark", 0.3), "");
+        assert_eq!(interpolate_property_value("font-palette", "", "dark", 0.7), "dark");
+        // compose add 退化 replace（css-values-4 §combine-colors 非 addable）。
+        assert_eq!(
+            compose_animation_value(
+                "font-palette",
+                &AnimationCompositionValue::Add,
+                Some("normal"),
+                "palette-mix(in oklab, normal, dark)"
+            ),
+            "palette-mix(in oklab, normal, dark)"
         );
     }
 
