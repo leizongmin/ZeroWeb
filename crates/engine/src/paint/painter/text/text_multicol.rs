@@ -147,8 +147,9 @@ impl super::super::Painter {
         {
             return;
         }
-        // 计算 column-count
-        let count = match &style.column_count {
+        // 计算 column-count（count_derived = 列数由宽度推导而非显式 column-count，
+        // 供下方 spanner 分段平衡占用口径判定）。
+        let (count, count_derived) = match &style.column_count {
             ColumnCountComputedValue::Auto => match &style.column_width {
                 ColumnWidthComputedValue::Auto => return,
                 ColumnWidthComputedValue::Length(w) => {
@@ -169,10 +170,10 @@ impl super::super::Painter {
                     }
                     let w = w.max(1.0);
                     let gap: f32 = column_gap_px(style, content_w);
-                    ((content_w + gap) / (w + gap)).max(1.0).floor() as u32
+                    (((content_w + gap) / (w + gap)).max(1.0).floor() as u32, true)
                 }
             },
-            ColumnCountComputedValue::Number(n) => *n,
+            ColumnCountComputedValue::Number(n) => (*n, false),
         };
 
         if count < 2 {
@@ -251,7 +252,6 @@ impl super::super::Painter {
             .as_ref()
             .and_then(|h| h.overflow_column_count)
             .unwrap_or(count);
-
         // R1029：column-span:all spanner 使 column-rule 在 spanner 处中断（CSS Multicol §6.1）。
         // 检测直接子元素中的 spanner（in-flow + column_span_offsets 被清空 + 全宽——非 spanner
         // 的列子元素被 position_multicol_children narrow 到 col_w 且 column_span_offsets 非空），
@@ -273,23 +273,34 @@ impl super::super::Painter {
             .map(|c| (c.y, c.y + c.height))
             .collect();
         let mut segments: Vec<(f32, f32)> = vec![(0.0, content_h)];
-        for &(s_start, s_end) in &spanner_ranges {
-            let mut next = Vec::new();
-            for (seg_start, seg_end) in segments {
-                if s_end <= seg_start || s_start >= seg_end {
-                    // spanner 与 segment 无重叠，保留整段。
-                    next.push((seg_start, seg_end));
-                } else {
-                    // 重叠：保留 spanner 之前/之后的剩余部分。
-                    if s_start > seg_start {
-                        next.push((seg_start, s_start));
-                    }
-                    if s_end < seg_end {
-                        next.push((s_end, seg_end));
+        // css-gaps-1 §3.2 rule-break:none（https://drafts.csswg.org/css-gaps-1/#column-rule-break）：
+        // gap decoration 不在可见交点起止，「a single continuous decoration is painted from one
+        // end of the gap to the other」——跳过 spanner 分段，rule 全高连续贯穿 spanner 带
+        //（multicol-gap-decorations-026 ref 金条 [2,102]；020 ref 蓝条全高，修复前断口 ~0.42%
+        // 潜伏于 1% 差分阈下）。normal/intersection 维持 §6.1 spanner 断段（CSS Multicol
+        // §6.1 既有行为；multicol 容器 column-rule-break:normal 视同 intersection）。
+        if !matches!(
+            style.column_rule_break,
+            zero_css_parser::values::RuleBreakValue::None
+        ) {
+            for &(s_start, s_end) in &spanner_ranges {
+                let mut next = Vec::new();
+                for (seg_start, seg_end) in segments {
+                    if s_end <= seg_start || s_start >= seg_end {
+                        // spanner 与 segment 无重叠，保留整段。
+                        next.push((seg_start, seg_end));
+                    } else {
+                        // 重叠：保留 spanner 之前/之后的剩余部分。
+                        if s_start > seg_start {
+                            next.push((seg_start, s_start));
+                        }
+                        if s_end < seg_end {
+                            next.push((s_end, seg_end));
+                        }
                     }
                 }
+                segments = next;
             }
-            segments = next;
         }
         // R5573：box-decoration-break:clone 逐片段分段（css-break-3 §4.1 break-decoration）
         // ——每片段 rule 覆盖该行内容预算 [k×slice, k×slice+budget]（ref 004：两片段
@@ -322,6 +333,49 @@ impl super::super::Painter {
                 .collect();
         }
 
+        // R5605（css-gaps-1 §3.4 visibility-items + css-multicol-1 §7 平衡，multicol-gap-decorations-026）：
+        // 推导列数 + balance + spanner 容器的 gap 活性改按 spanner 分段平衡的列占用判定——
+        // spanner 把列流分成前后 region（css-multicol §6.1），各 region 按列高上限做最小列数
+        // 平衡（ceil(region 流高 / 列高) 列），spanner 后 region 从下一列接续；gap i 仅当相邻
+        // 两列均被某 region 占用时绘制。026：region0 36px→1 列 + region1 108px→2 列 = 占用列
+        // {0,1,2} → gap0/1 两条。既有切片片段口径把 region 平衡切片产生的每列片段都算「有
+        // 内容」，误给 13 条（REF 金条仅 2 条，11 条多余金规则 ~1.12% 为 026 红的大头）。
+        // 显式 column-count（020：3 列顺序填充全占用）与 column-fill:auto 容器不适用此口径，
+        // 走既有逐列内容判定（FIXME：分段平衡口径与显式列数/顺序填充的组合挂账）。
+        let spanner_balance_occupied: Option<usize> = if count_derived
+            && !spanner_ranges.is_empty()
+            && matches!(style.column_fill, zero_style_system::ColumnFillComputedValue::Balance)
+        {
+            let mut region_heights = vec![0.0f32; spanner_ranges.len() + 1];
+            for c in &box_node.children {
+                if c.is_absolute
+                    || c.is_fixed
+                    || c.is_nested_spanner_wrapper
+                    || c.column_span_offsets.is_empty()
+                {
+                    continue;
+                }
+                // 子盒 region 归属按其片段列顶（cso[4] col_top）：落在某 spanner 底之后 →
+                // 该 spanner 之后的 region，否则属首个 spanner 之前的 region0。026：
+                // region0 子盒 col_top=0、region1 子盒 col_top=22.57（spanner 底）。
+                // 子盒 height 为未切片流高（切片只影响渲染位置），region 内求和即 region 流高。
+                let col_top = c.column_span_offsets[0].4;
+                let region_idx = spanner_ranges
+                    .iter()
+                    .position(|&(_, s_end)| col_top >= s_end - 0.5)
+                    .map_or(0, |i| i + 1);
+                region_heights[region_idx] += c.height;
+            }
+            Some(
+                region_heights
+                    .iter()
+                    .map(|&h| if h > 0.5 { ((h / content_h).ceil() as usize).max(1) } else { 0 })
+                    .sum(),
+            )
+        } else {
+            None
+        };
+
         for i in 1..actual_count {
             // CSS Multi-column §5.2：列分隔线仅在两列都有内容时绘制。
             // 检查第 i-1 列（left）和第 i 列（right）是否有内容：
@@ -337,7 +391,12 @@ impl super::super::Painter {
             // 主 x 恒 0（col 0）会毒化 children 臂列归属判定（004 inner fuchsia rule
             // 全缺根因），stored fragments x 已含列偏移为权威内容位图。
             let (has_left_content, has_right_content) =
-                if !box_node.children.is_empty() && box_node.inline_layout.is_none() {
+                if let Some(occupied) = spanner_balance_occupied {
+                    // R5605 分段平衡占用：gap i 连接列 i-1|列 i（i 从 1 起），两列均被占用
+                    // ⇔ i < occupied（026 occupied=3 → i∈{1,2} 画、i≥3 跳过；i = occupied
+                    // 时左列虽被占用但右列越界，两臂同条件等价跳过）。
+                    (i < occupied as u32, i < occupied as u32)
+                } else if !box_node.children.is_empty() && box_node.inline_layout.is_none() {
                     // R4521：跨列 breaking 子（cso 多片段，如嵌套 multicol wrapper——其自身
                     // 布局把内容分布到容器各列）按其 cso 片段的 col_x 判定列位；主 x 只代表
                     // 首列。children-height-007：wrapper 单盒主 x=0 使 col1 侧误判空列跳线。
