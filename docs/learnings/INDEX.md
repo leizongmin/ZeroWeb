@@ -5,9 +5,11 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（358）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（360）
 
+- 2026-12-07 [taffy DetailedGridInfo 消费语义：gutters 是线间隙（n+1 项）、items 是 1-indexed 线号](bugs/2026-12/2026-12-07-taffy-detailed-grid-info-semantics.md) — taffy-local,layout-engine
 - 2026-12-07 [无 DOM mutation 的运行时态变化后，布局同步须按读形分三面承接；强制刷新须作用域门控](bugs/2026-12/2026-12-07-runtime-state-layout-sync-three-faces.md) — engine,style-system,webview,wpt-runner
+- 2026-12-07 [mod 声明与新建文件分离入库：git add 遗漏造成远端编译必挂](bugs/2026-12/2026-12-07-mod-declaration-new-file-commit-omission.md)
 - 2026-12-07 [inline 容器内连续 inline 兄弟子元素无独立盒——gBCR/命中环全零，rect 读陷阱](bugs/2026-12/2026-12-07-inline-container-children-zero-rects.md) — layout-engine,engine,rect
 - 2026-12-07 [跨 part 协议状态（哨/旗标/门）单端落地＝静默失效，solo 全绿而电池显形](bugs/2026-12/2026-12-07-cross-part-gate-single-side-silent-inert.md) — engine
 - 2026-12-07 [比较器恒 0 退化被首个真依赖翻序的消费面逼出（s81 `_zwDocPosCmp` b 链游标笔误）](bugs/2026-12/2026-12-07-comparator-degenerate-zero-first-real-order-consumer.md) — engine

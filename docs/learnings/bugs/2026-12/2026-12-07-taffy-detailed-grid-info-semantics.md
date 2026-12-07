@@ -1,3 +1,8 @@
+---
+date: 2026-12-07
+modules: taffy-local,layout-engine
+---
+
 # taffy DetailedGridInfo 消费语义：gutters 是线间隙（n+1 项）、items 是 1-indexed 线号
 
 ## 问题
