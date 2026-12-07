@@ -1606,6 +1606,13 @@
   // 实例不入——detached+scoped 定义元素须仍 false，precustomized 近似）。
   var _zwCeUpgDepth = 0;
   var _zwCeRealmTables = [];
+  // 刀k246（wptfyi-dom）：realm 表 → registry 实例反查（_zwMakeCERegistry 登记）——
+  // `_zwCeFindDefByCtor` 命中 realm 定义时回传归属实例，WC-M1 直构臂以实例上的
+  // `__zwCeRealmDoc`（part05 建 iframe win 时传入的 contentDocument）为 createElement
+  // 归属文档。旧形硬编 `globalThis.document`：iframe realm 内 `new ParentElement()`
+  // 产物落主文档 handle（zz-k246-probe2 ownerIsMainDoc=true 实证），挂回 iframe 树后
+  // k117f 反查按 node document（主文档）取 registry 恒 miss → 反应管线全死（8F 钉面）。
+  var _zwCeRealmInstByTbl = new Map();
   globalThis._zwCeIsValByHandle = globalThis._zwCeIsValByHandle || {};
   // R384（js-dom M5）：shim HTMLElement **无条件重申**全局——native install（M5 flip
   // 后 run_page_scripts 前置）注册的 V8 FunctionTemplate 构造器不能承载 shim CE
@@ -1690,7 +1697,14 @@
       globalThis._zwCeNewInFlight = true;
       var _wcEl2;
       try {
-        _wcEl2 = globalThis.document.createElement(_wcTag2);
+        // 刀k246：iframe realm 直构归属——定义命中 per-realm registry（reg 非空且带
+        // __zwCeRealmDoc）时按归属文档 createElement（spec #concept-create-element
+        // 的 realm 文档语义）；主表命中（reg=null）保持主文档。旧形硬编
+        // globalThis.document 使 iframe realm `new ParentElement()` 产物落主文档
+        // handle（zz-k246-probe2 ownerIsMainDoc=true 实证），挂回 iframe 树后 k117f
+        // 按 node document 反查定义恒 miss → 连接/属性反应管线全死（8F 钉面）。
+        var _k246Doc = (_k219Def.reg && _k219Def.reg.__zwCeRealmDoc) ? _k219Def.reg.__zwCeRealmDoc : globalThis.document;
+        _wcEl2 = _k246Doc.createElement(_wcTag2);
       } finally { globalThis._zwCeNewInFlight = false; }
       // 步 10（刀k219 修订）：**不读 _wcNt.prototype**——V8 在进本 ctor 前已按
       // newTarget.prototype 建 receiver（this，探针实证 eager receiver；getter
@@ -15433,7 +15447,7 @@
     try {
       var nm = (typeof _ce_byCtor !== 'undefined') ? _ce_byCtor.get(nt) : null;
       if (nm && typeof _ce_registry !== 'undefined' && _ce_registry[nm]) {
-        return { name: nm, entry: _ce_registry[nm] };
+        return { name: nm, entry: _ce_registry[nm], reg: null };
       }
     } catch (_eFdm) {}
     try {
@@ -15443,7 +15457,9 @@
           for (var nm2 in tbl) {
             if (!Object.prototype.hasOwnProperty.call(tbl, nm2)) continue;
             var en = tbl[nm2];
-            if (en && en.ctor === nt) return { name: nm2, entry: en };
+            // 刀k246：回传归属 registry 实例（reg）——WC-M1 直构臂按 `reg.__zwCeRealmDoc`
+            // 定 createElement 归属文档（主表命中 reg=null → 主文档，行为不变）。
+            if (en && en.ctor === nt) return { name: nm2, entry: en, reg: (typeof _zwCeRealmInstByTbl !== 'undefined') ? (_zwCeRealmInstByTbl.get(tbl) || null) : null };
           }
         }
       }
@@ -15643,6 +15659,10 @@
     // 近似——detached+scoped 定义元素须仍 false，CustomElementRegistry-upgrade 55/57）。
     if (opts && opts.realm === true && _zwCeRealmTables.indexOf(child_registry) < 0) {
       _zwCeRealmTables.push(child_registry);
+      // 刀k246：表→实例反查登记＋归属文档印记（WC-M1 直构臂 createElement 归属；
+      // doc 由 part05 `win.customElements = _zwMakeCERegistry({realm:true, doc})` 传入）。
+      _zwCeRealmInstByTbl.set(child_registry, childInstance);
+      try { childInstance.__zwCeRealmDoc = (opts.doc || null); } catch (_eK246rd) {}
     }
     // s10-registries 刀②：is scoped 持久印记（spec dom-spec §4.5「global custom
     // element registry」判据——仅显式 new CustomElementRegistry() 为 scoped；
@@ -19825,6 +19845,29 @@
         }
       }
     }
+    // 刀k246（wptfyi-dom）：per-realm 定义回落——主表/is/creation-marker 三通道
+    // 双 miss 后按元素 node document 的默认 registry（iframe doc 槽）直取 ctor。
+    // 门同 k117f（ownerDocument 非主文档 + registry 非全局实例非 null 印），页级
+    // 快径同 k30（__zwCeRealmRegCount===0 直接跳过——非 realm 页零新增成本）。
+    // 此前 attr 派发面（_ceEntryFor 消费站：part04 set/remove/toggle、part05
+    // style/classList/attr mock）对 iframe realm 定义元素恒 null → attributeChanged
+    // 全静默（T7 钉面：k246 conn/adopt 队列活后 attr 单独死）。结果同表缓存
+    //（null 也缓存，define 后 gen bump 重查）。
+    if (!entry && typeof globalThis.__zwCeRealmRegCount === 'number'
+        && globalThis.__zwCeRealmRegCount > 0) {
+      try {
+        var _k246px = (typeof _makeProxy === 'function') ? _makeProxy(sel, handle) : null;
+        var _k246d = _k246px ? (_k246px.ownerDocument || null) : null;
+        if (_k246d && _k246d !== globalThis.document) {
+          var _k246reg = (typeof _zwCeDocDefault === 'function') ? _zwCeDocDefault(_k246d) : null;
+          if (_k246reg && _k246reg !== globalThis.customElements
+              && !_zwCeIsRegNullMark(_k246reg) && typeof _k246reg.get === 'function') {
+            var _k246c2 = _k246reg.get(tag);
+            if (typeof _k246c2 === 'function') entry = { ctor: _k246c2 };
+          }
+        }
+      } catch (_eK246ef) {}
+    }
     _ceEntryByKey[key] = entry || false;
     return entry;
   }
@@ -19932,6 +19975,44 @@
       return _ceUpgraded.get(t) !== true;
     } catch (_eK244as) { return false; }
   }
+  // 刀k246（wptfyi-dom）：spec 反应队列近似——per-element queue + op 边界排空。
+  // spec：custom elements reaction stacks（每元素一个 element queue；变异 op 以
+  //「enqueue an element on the appropriate element queue」调度 + op 尾逐元素
+  // invoke）。引擎此前生命周期回调同步内联派发，两条钉面失效：
+  // ① enqueue-custom-element-callback-reactions-inside-another-callback.html 8F
+  //   ——回调内嵌套变异须在嵌套 op 尾先排空受累元素队列（T1 begin→[嵌套 op:
+  //   connected,disconnected]→end；T2 disconnectedCallback 缺席＝#760「回调存在
+  //   性检查先于调度」→ 元素不调度、pending connected 不被嵌套 op 前拉）；
+  // ② reaction-queue.html T6（adopted(el1) 内 setAttribute(el3)）——嵌套 attr op
+  //   尾排空 el3 队列（adopted el3→connected el3→attributeChanged el3）先于外层
+  //   后续元素。
+  // 模型：每个派发站（_ceApplyConn 连接/断开/adopt 走查、_ce_dispatchAttrChange）
+  // = 一次 op：push 调度列表 → walk 内按既有 enqueue 前提门入队 + 调度（嵌套期入
+  // 顶层 op 列表，嵌套 op 自建列表于其排空尾 pop）→ op 尾按调度序逐元素排空其队
+  // 列（while 清空，吞嵌套 op 已排空形）→ pop。job 闭包 IIFE 快照实参（walk 面
+  // var 复用不入闭包）；异常逐 job 吞（与旧内联 try/catch 同域）。批排空兜底：
+  // 排空中再入队到**已过调度位置**的键（indexOf 去重复用早位）末位补扫不丢。
+  var _ceRQQueues = {};   // connKey → { node, jobs: [] }
+  var _ceRQScheds = [];   // 栈：每 op 一个调度列表（connKey 有序数组）
+  function _ceRQEnqueue(key, node, job) {
+    var q = _ceRQQueues[key];
+    if (!q) { q = { node: node, jobs: [] }; _ceRQQueues[key] = q; }
+    q.jobs.push(job);
+    var top = _ceRQScheds[_ceRQScheds.length - 1];
+    if (top && top.indexOf(key) < 0) top.push(key);
+  }
+  function _ceRQDrainList(list) {
+    for (var i = 0; i < list.length; i++) {
+      var q = _ceRQQueues[list[i]];
+
+      if (q && !q.jobs.length) { try { delete _ceRQQueues[list[i]]; } catch (_eRQd) {} }
+    }
+    for (var j = 0; j < list.length; j++) {
+      var q2 = _ceRQQueues[list[j]];
+      while (q2 && q2.jobs.length) { var _rqb2 = q2.jobs.shift(); try { _rqb2(); } catch (_eRQ2) {} }
+      if (q2 && !q2.jobs.length) { try { delete _ceRQQueues[list[j]]; } catch (_eRQd2) {} }
+    }
+  }
   function _ce_dispatchAttrChange(entry, proxy, name, oldVal, newVal, namespace, force) {
     if (_ceK244AttrSilent(proxy)) return;
     var ctor = entry.ctor;
@@ -19965,7 +20046,22 @@
       // WC-M1 切片 3（web-components goal）：spec `attributeChangedCallback` 签名 4 参
       //（localName, oldValue, newValue, namespace）——namespace 非功能属性恒 null
       //（WPT assert_attribute_log_entry 断言 log.namespace === null，缺参 = undefined）。
-      try { cb.call(proxy, String(name), oldVal, newVal, namespace == null ? null : String(namespace)); } catch (_e) {}
+      // 刀k246：attr reaction 入队（#760 前提检查＝null/observed/值 gate 均已完成
+      // 于其上）。attr op 恒**完整嵌套 op 形**（push→入队→排空→pop，不分顶层/嵌套
+      // 期）：T6（adopted(el1) 内 setAttribute(el3)）实证 enqueue-into-top 形把
+      // ac(el3) 压到外层 op 尾、el1 后续 connected 先跑＝顺序错；完整嵌套形在嵌套
+      // 排空即拉 el3 全队列（adopted el3→connected el3→attributeChanged el3）后才
+      // 回外层——T7（先拉 pending connected 再 attr）与 T8（未观察属性不拉）同形
+      // 成立。
+      var _k246Job = (function (_cb, _px, _nm, _ov, _nv, _ns) {
+        return function () { try { _cb.call(_px, _nm, _ov, _nv, _ns); } catch (_e) {} };
+      })(cb, proxy, String(name), oldVal, newVal, namespace == null ? null : String(namespace));
+      var _k246Key = _ceConnKeyFor(proxy);
+      var _k246One = [_k246Key];
+      _ceRQScheds.push(_k246One);
+      _ceRQEnqueue(_k246Key, proxy, _k246Job);
+      _ceRQDrainList(_k246One);
+      _ceRQScheds.pop();
     }
   }
   // 读元素属性值用于 CE old-value：absent → null（spec attributeChangedCallback old/new 为 null 表 absent），
@@ -20557,6 +20653,13 @@
       _k30HasReg = true;
     }
     if (!_k30HasReg) return;
+    // 刀k246：op 边界开——本调用即一次变异 op（appendChild/removeChild/adopt 等
+    // 站点；嵌套调用＝回调内变异的嵌套 op，spec 嵌套 op 尾先排空受累队列）。
+    // 前置 FACE sweep 与走查的全部生命周期/attr 派发改入队（前提门原位不动），
+    // 函数尾按调度序排空后 pop。早退 return 仅上方快径一处（排空期新增 return
+    // 须同步兜底，防调度栈泄漏）。
+    var _k246Sched = [];
+    _ceRQScheds.push(_k246Sched);
     // 刀117d：断开全局 owner 重扫——walk 根粒度一次（非 CE 根也覆盖：plain FORM
     // 摘除时 ATTR 关联的外部 FACE 是兄弟域节点，entry 分支 walk 不可达；callback
     // 页「container 清空 → attr FACE history +null」钉面）。登记表空（无 FACE 页）
@@ -20815,10 +20918,22 @@
             var acb3 = entry && entry.ctor && entry.ctor.prototype && entry.ctor.prototype.adoptedCallback;
             // 刀k244：ctor 窗静默门（insert/remove/adopt steps 的 enqueue 前提＝
             // state custom——T4 ctor append 自身不派 conn）。
-            if (typeof acb3 === 'function' && !_ceK244ConnSilent(node)) { try { acb3.call(node, _wcOldDoc, _wcNewDoc); } catch (_wcAe) {} }
+            // 刀k246：adopted reaction 入队（#760 前提门原位）。
+            if (typeof acb3 === 'function' && !_ceK244ConnSilent(node)) {
+              _ceRQEnqueue(key, node, (function (_cb, _n, _od, _nd) {
+                return function () { try { _cb.call(_n, _od, _nd); } catch (_wcAe) {} };
+              })(acb3, node, _wcOldDoc, _wcNewDoc));
+            }
           }
           var ccb = entry && entry.ctor && entry.ctor.prototype && entry.ctor.prototype.connectedCallback;
-          if (!_ceAO && typeof ccb === 'function' && !_ceK244ConnSilent(node)) { try { ccb.call(node); } catch (_e) {} }
+          // 刀k246：connected reaction 入队——同元素队列保序（T2 pending 面：
+          // 嵌套 op dcb 缺席不调度本元素，pending connected 不被前拉，外层 op 尾
+          // 才排空）。
+          if (!_ceAO && typeof ccb === 'function' && !_ceK244ConnSilent(node)) {
+            _ceRQEnqueue(key, node, (function (_cb, _n) {
+              return function () { try { _cb.call(_n); } catch (_e) {} };
+            })(ccb, node));
+          }
           // 刀117d：连接转移 form owner 派发（append into form → [form]；innerHTML
           // 解析树内升级已在 _ceRunCtor 尾派发，此处重入由 seen 门吸收）。
           if (!_ceAO) { try { _zwCeFormAssocNotify117(node); } catch (_e117cn) {} }
@@ -20847,7 +20962,13 @@
           var dcb = entry.ctor && entry.ctor.prototype && entry.ctor.prototype.disconnectedCallback;
           // 刀k244：ctor 窗静默门（T3 ctor remove 自身不派 disc——enqueue 前提
           // state custom 同域）。
-          if (typeof dcb === 'function' && !_ceK244ConnSilent(node)) { try { dcb.call(node); } catch (_e) {} }
+          // 刀k246：disconnected reaction 入队（#760 前提门原位；dcb 缺席＝不入队
+          // 不调度——T2/T8 嵌套 op 不前拉语义的半边）。
+          if (typeof dcb === 'function' && !_ceK244ConnSilent(node)) {
+            _ceRQEnqueue(key, node, (function (_cb, _n) {
+              return function () { try { _cb.call(_n); } catch (_e) {} };
+            })(dcb, node));
+          }
           // 刀117d：断开 owner 派发（walk 根粒度全局重扫在函数首部——本处只管
           // 本元素；cut=node 预 unlink 语境仿真摘后态）。
           try { _zwCeFormAssocNotify117(node, node); } catch (_e117dn) {}
@@ -20967,6 +21088,11 @@
         }
       }
     }
+    // 刀k246：op 尾排空——按调度序逐元素清队列；排空中再入队已追加进本列表
+    //（for 条件逐轮重读 length）或落末位补扫（_ceRQDrainList 第二轮）。排空完
+    // pop＝嵌套 op 边界闭合。
+    _ceRQDrainList(_k246Sched);
+    _ceRQScheds.pop();
   }
 
   // Constraint Validation ValidityState（R2825）。customError 由 setCustomValidity 跟踪；tooLong/tooShort

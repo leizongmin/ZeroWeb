@@ -11720,6 +11720,11 @@
         } catch (_eT8qMat) {}
         // 物化不可行 → 落入下方既有分支（identity 返回兜底）。
       }
+      // 刀k246（wptfyi-dom）：旧 node document 快照（摘除/重章前）——下方 adopted
+      // reaction 反查定义按源文档走 k117f per-realm 面（重章后 ownerDocument 已指
+      // 目标文档，源 realm 表内定义恒 miss）。
+      var _k246OldDoc = null;
+      try { _k246OldDoc = node.ownerDocument || null; } catch (_eK246od) { _k246OldDoc = null; }
       try {
         if (node.parentNode && typeof node.parentNode.removeChild === 'function') {
           node.parentNode.removeChild(node);
@@ -11750,6 +11755,54 @@
           }
         })(node);
       } catch (_e192as) {}
+      // 刀k246（wptfyi-dom）：adopt steps 的 adopted reaction 入队（spec
+      // concept-node-adopt——收养子树内每个 custom 元素 enqueue
+      // adoptedCallback(oldDocument, newDocument) reaction；#760 回调存在性检查
+      // 先于调度；k244 ctor 窗静默同域）。定义反查按**摘除/重章前**旧 node
+      // document（k117f per-realm 面）；跨文档判定＝旧 ownerDocument ≠ 本文档
+      // 才入队（同文档 adopt 无 adopted reaction）。恒完整嵌套 op 形（T5：嵌套
+      // 排空先拉 pending connected 再 adopted，先于外层 op 的 'end'）。
+      // https://dom.spec.whatwg.org/#concept-node-adopt
+      try {
+        if (_k246OldDoc && _k246OldDoc !== globalThis.document
+            && typeof _ceRQEnqueue === 'function') {
+          var _k246AdoptSched = [];
+          _ceRQScheds.push(_k246AdoptSched);
+          (function _k246AdoptWalk(n3) {
+            if (!n3 || typeof n3 !== 'object' || n3.nodeType !== 1) return;
+            var _k246E = null;
+            try {
+              var _k246Tag = String(n3.localName || n3.tagName || '').toLowerCase();
+              var _k246Is = null;
+              try { _k246Is = n3.getAttribute && n3.getAttribute('is'); } catch (_eIs3) {}
+              if (_k246Is) _k246E = globalThis.__zwCERegistryLookup(String(_k246Is).toLowerCase(), _k246Tag) || null;
+              if (!_k246E && typeof _ce_registry !== 'undefined') _k246E = _ce_registry[_k246Tag] || null;
+              if (!_k246E && typeof _zwCeDocDefault === 'function') {
+                var _k246Reg = _zwCeDocDefault(_k246OldDoc);
+                if (_k246Reg && _k246Reg !== globalThis.customElements
+                    && !_zwCeIsRegNullMark(_k246Reg) && typeof _k246Reg.get === 'function') {
+                  var _k246C = _k246Reg.get(_k246Tag);
+                  if (typeof _k246C === 'function') _k246E = { ctor: _k246C };
+                }
+              }
+            } catch (_eK246lk) { _k246E = null; }
+            if (_k246E && _k246E.ctor && _k246E.ctor.prototype
+                && typeof _k246E.ctor.prototype.adoptedCallback === 'function'
+                && !_ceK244ConnSilent(n3)) {
+              _ceRQEnqueue(_ceConnKeyFor(n3), n3, (function (_cb, _n, _od, _nd) {
+                return function () { try { _cb.call(_n, _od, _nd); } catch (_eAc3) {} };
+              })(_k246E.ctor.prototype.adoptedCallback, n3, _k246OldDoc, globalThis.document));
+            }
+            var _k246Kids3 = null;
+            try { _k246Kids3 = n3.childNodes; } catch (_eK246kd) { _k246Kids3 = null; }
+            if (_k246Kids3 && _k246Kids3.length) {
+              for (var _k246i3 = 0; _k246i3 < _k246Kids3.length; _k246i3++) _k246AdoptWalk(_k246Kids3[_k246i3]);
+            }
+          })(node);
+          _ceRQDrainList(_k246AdoptSched);
+          _ceRQScheds.pop();
+        }
+      } catch (_eK246adopt) {}
       return node;
     },
     // `document.importNode(node, deep?)`（R2818；R132 spec 语义收口）——spec
