@@ -1836,6 +1836,27 @@ pub fn apply_dom_mutations_full(
             ins_targets.insert(selector.clone(), id);
         }
     }
+    // 刀k227（wptfyi-html 2026-12-07）：sel 子 child_selector 批前预解析——R4620
+    // 「JS op 引用批开始时树态」原则扩展到移动语义 child 侧。章主经
+    // RemoveChildAt/RemoveChildAtPath 摘除时 stash 键为 unique 串非章名（d23），同批
+    // 回插 wire 的位置章在 apply 时 live 解析会命中滑入占位元素（章位不变、章主已
+    // 走）→ 错挪占位者。批开始树态 == enqueue 时树态（同 turn journal），批前解析
+    // 恰得章主 NodeId。消费序见 InsertAdjacentSelElement / AppendChildByHandleSel
+    // 两臂（同批摘除章 stash 优先 → 本表 → live 兜底）。
+    let mut ins_child_targets: std::collections::HashMap<String, NodeId> = std::collections::HashMap::new();
+    for mutation in mutations {
+        let child_selector = match mutation {
+            DomMutation::InsertAdjacentSelElement { child_selector, .. } => child_selector,
+            DomMutation::AppendChildByHandleSel { child_selector, .. } => child_selector,
+            _ => continue,
+        };
+        if ins_child_targets.contains_key(child_selector.as_str()) {
+            continue;
+        }
+        if let Some(id) = find_by_selector(doc, child_selector) {
+            ins_child_targets.insert(child_selector.clone(), id);
+        }
+    }
     while let Some(mutation) = pending.pop_front() {
         // js-dom M3 R100：handle 变体在 ephemeral map 未命中时，先经持久表翻译成
         // selector 变体（重新入队；翻译产物走 selector 分支的常规校验路径）。命中
@@ -2251,18 +2272,26 @@ pub fn apply_dom_mutations_full(
                     );
                     continue;
                 };
-                let child = match find_by_selector(doc, &child_selector) {
-                    Some(c) => c,
-                    // R361：同批前序 move-out（`Remove`）已摘除 → stash 复用 NodeId
-                    //（appendChild 移动语义：spec pre-insert 摘除后同节点再插）。
-                    None => match detached_stash.remove(child_selector.as_str()) {
+                // 刀k227：同批摘除章优先 + 批前预解析兜底（与 InsertAdjacentSelElement
+                // 臂同款重排，详见该臂注释——R334 sel 子挂容器 handle 的移动语义同暴露：
+                // 摘后 live 解析命中滑入占位元素 → 错挪）。
+                let child = match detached_stash.remove(child_selector.as_str()) {
+                    Some(id) => id,
+                    None => match ins_child_targets
+                        .get(&child_selector)
+                        .copied()
+                        .filter(|id| doc.get(*id).is_some())
+                    {
                         Some(id) => id,
-                        None => {
-                            tracing::warn!(
-                                "apply DOM mutations: append_child handle_sel child no match, skipped: {child_selector}"
-                            );
-                            continue;
-                        }
+                        None => match find_by_selector(doc, &child_selector) {
+                            Some(c) => c,
+                            None => {
+                                tracing::warn!(
+                                    "apply DOM mutations: append_child handle_sel child no match, skipped: {child_selector}"
+                                );
+                                continue;
+                            }
+                        },
                     },
                 };
                 doc.append_child(parent, child).map_err(|e| e.to_string())?;
@@ -2886,64 +2915,88 @@ pub fn apply_dom_mutations_full(
                     );
                     continue;
                 };
-                let child = match find_by_selector(doc, &child_selector) {
-                    Some(c) => c,
-                    // R361：child 失配（同批前序 Remove 已 detach）→ stash 复用该 NodeId
-                    //（移动语义——spec removeChild+appendChild 引用同一节点对象）。
-                    // siteopt t4 P19：stash 也未命中 → lenient warn+跳过（原硬错同被推翻）。
-                    // 尾簇 4：跨批片段层——NodeId stash 亦未命中（remove 落前批且批间宿主
-                    // 管线已全量重建，NodeId 失效）→ 跨批片段 stash 重解析插回。
-                    None => match detached_stash.remove(child_selector.as_str()) {
+                // 刀k227（wptfyi-html 2026-12-07）：**同批摘除章优先消费**——R361 原序
+                // live-find-first 只在 child 失配时查 stash；child_selector 为冻结位置章
+                // （R334/R334b parse 物化章）时失配不会发生：同批前序 Remove 摘走章主后
+                // 兄弟滑入同位，live 解析命中**占位元素** → stash 永不消费 → 移动语义错挪
+                // 占位者、章主永久 detached（WPT popover-focus activateAndVerify s6
+                // `remove()+appendChild()` 复现：v1 摘除后 v2 滑入 nth-child(1)，按 v1 章
+                // 回插命中 v2 → v2 挪尾、v1 孤儿、后续变体槽位整体漂移）。章名 parse 期
+                // 唯一且冻结（R125 IP-M3 章值不随摘挂改写），同批同键 stash 节点即
+                // enqueue 时节点对象——spec pre-insert「同一节点对象」移动语义无损判据。
+                // `#id` 形键摘后 live 本就失配，stash 前置与旧链等价（R361 测试回归面）。
+                // https://dom.spec.whatwg.org/#concept-node-pre-insert
+                let child = match detached_stash.remove(child_selector.as_str()) {
+                    Some(id) => id,
+                    // R4620 同款批前预解析兜底（ins_child_targets，批前 walk）：章主经
+                    // RemoveChildAt/RemoveChildAtPath 摘除时 stash 键为 unique 串非章名，
+                    // 上臂 miss 时以批开始树态的章主 NodeId 兜住。
+                    None => match ins_child_targets
+                        .get(&child_selector)
+                        .copied()
+                        .filter(|id| doc.get(*id).is_some())
+                    {
                         Some(id) => id,
-                        // d23（editing goal，2026-11-14）：裸 tag 兜底——shim R334b 发射的
-                        // child_selector 是身份章原串（zz-probe-b1s3 实证 `a`），与 engine
-                        // 摘除记账键（unique 结构串）形态必 miss；child_selector 为裸 tag
-                        // 时按摘除序 FIFO 消费同 tag 批内清单（同 tag 多子同批反序移动
-                        // 会错位——保留下方 miss warn 观测面）。
-                        None => {
-                            let tag_key = child_selector.trim().to_ascii_lowercase();
-                            let bare_tag = !tag_key.is_empty()
-                                && tag_key.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
-                                && tag_key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
-                            let tag_fallback = if bare_tag {
-                                detached_by_tag
-                                    .get_mut(&tag_key)
-                                    .and_then(|queue| if queue.is_empty() { None } else { Some(queue.remove(0)) })
-                            } else {
-                                None
-                            };
-                            match tag_fallback {
-                                Some(id) => id,
-                                None => {
-                                    let frag_html =
-                                        detached.as_mut().and_then(|stash| stash.take(child_selector.as_str()));
-                                    match frag_html {
-                                        Some(html) => {
-                                            let (context_ns, context_local) = match doc.get(node).map(|n| &n.kind) {
-                                                Some(NodeKind::Element(e)) => {
-                                                    (e.namespace().to_string(), e.local_name().to_string())
+                        None => match find_by_selector(doc, &child_selector) {
+                            Some(c) => c,
+                            // siteopt t4 P19：全链失配 → lenient warn+跳过（原硬错同被推翻）。
+                            // 尾簇 4：跨批片段层——remove 落前批且批间宿主管线已全量重建，
+                            // NodeId 失效 → 跨批片段 stash 重解析插回。
+                            // d23（editing goal，2026-11-14）：裸 tag 兜底——shim R334b 发射的
+                            // child_selector 是身份章原串（zz-probe-b1s3 实证 `a`），与 engine
+                            // 摘除记账键（unique 结构串）形态必 miss；child_selector 为裸 tag
+                            // 时按摘除序 FIFO 消费同 tag 批内清单（同 tag 多子同批反序移动
+                            // 会错位——保留下方 miss warn 观测面）。
+                            None => {
+                                let tag_key = child_selector.trim().to_ascii_lowercase();
+                                let bare_tag = !tag_key.is_empty()
+                                    && tag_key.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+                                    && tag_key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+                                let tag_fallback = if bare_tag {
+                                    detached_by_tag
+                                        .get_mut(&tag_key)
+                                        .and_then(|queue| if queue.is_empty() { None } else { Some(queue.remove(0)) })
+                                } else {
+                                    None
+                                };
+                                match tag_fallback {
+                                    Some(id) => id,
+                                    None => {
+                                        let frag_html =
+                                            detached.as_mut().and_then(|stash| stash.take(child_selector.as_str()));
+                                        match frag_html {
+                                            Some(html) => {
+                                                let (context_ns, context_local) = match doc.get(node).map(|n| &n.kind) {
+                                                    Some(NodeKind::Element(e)) => {
+                                                        (e.namespace().to_string(), e.local_name().to_string())
+                                                    }
+                                                    _ => {
+                                                        ("http://www.w3.org/1999/xhtml".to_string(), "body".to_string())
+                                                    }
+                                                };
+                                                let frag_doc = zero_dom::parse_html_fragment(
+                                                    html.trim(),
+                                                    &context_ns,
+                                                    &context_local,
+                                                );
+                                                let mut copied = Vec::new();
+                                                for frag_child in fragment_top_level_children(&frag_doc) {
+                                                    copied.push(copy_subtree_from(doc, &frag_doc, frag_child));
                                                 }
-                                                _ => ("http://www.w3.org/1999/xhtml".to_string(), "body".to_string()),
-                                            };
-                                            let frag_doc =
-                                                zero_dom::parse_html_fragment(html.trim(), &context_ns, &context_local);
-                                            let mut copied = Vec::new();
-                                            for frag_child in fragment_top_level_children(&frag_doc) {
-                                                copied.push(copy_subtree_from(doc, &frag_doc, frag_child));
+                                                insert_nodes_at_position(doc, &copied, node, &position)?;
+                                                continue;
                                             }
-                                            insert_nodes_at_position(doc, &copied, node, &position)?;
-                                            continue;
-                                        }
-                                        None => {
-                                            tracing::warn!(
-                                                "apply DOM mutations: insert_adjacent_sel_element child no match, skipped: {child_selector}"
-                                            );
-                                            continue;
+                                            None => {
+                                                tracing::warn!(
+                                                    "apply DOM mutations: insert_adjacent_sel_element child no match, skipped: {child_selector}"
+                                                );
+                                                continue;
+                                            }
                                         }
                                     }
                                 }
                             }
-                        }
+                        },
                     },
                 };
                 insert_nodes_at_position(doc, &[child], node, &position)?;
