@@ -4497,6 +4497,13 @@ impl Painter {
                 // 2c'. R5573：嵌套 multicol 碎片化盒 clone 装饰（border-bottom 逐行克隆）
                 self.paint_multicol_clone_border_bottom(box_node, abs_x, abs_y, style);
 
+                // 2c''. flex gap decorations（css-gaps-1 §gap-rules，R5598 位点修正）
+                // ——容器装饰层（背景/边框后、全部内容前）：规则条垫 item 半透明
+                // 背景之下（033 ref z-index:-1 混色定谳——此前 6b 子树后位点把条
+                // 画在纯色顶层，1.08% 全为 alpha 0.2 blend 差）；multicol 2c 列分
+                // 隔线同层口径。规则间相对序不变（先 row 后 column，列条仍居上）。
+                self.paint_flex_gap_rules(box_node, abs_x, abs_y, style);
+
                 // 3. Outline 绘制（位于 border 外侧）
                 self.paint_outline(box_node, abs_x, abs_y, style);
 
@@ -4890,13 +4897,6 @@ impl Painter {
                     }
                 }
             }
-        }
-
-        // 6b. flex gap decorations（css-gaps-1 §gap-rules）——子树（in-flow + floats）
-        // 施绘完成后发射：规则条覆盖相邻 item 背景（006 案宽 rule 侵入实证）、
-        // 被 positioned 后代覆盖（step 6-7 在后）。
-        if let Some(style) = box_node.node_id.and_then(|id| styles.get(&id)) {
-            self.paint_flex_gap_rules(box_node, abs_x, abs_y, style);
         }
 
         // step 6：z-index:auto/0（positioned-auto + z:0 SC），tree order（z_index==0，无需排序）

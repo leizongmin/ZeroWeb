@@ -1,10 +1,11 @@
 //! flex 容器 gap rule（row-rule / column-rule 族）绘制 — css-gaps-1 §gap-rules。
 //!
-//! [`Self::paint_flex_gap_rules`] 在子树施绘完成后调用（规则条覆盖相邻 item
-//! 背景——006 案 rule-width 大于 gap 时侵入 item 区实证），从已布局子盒的
-//! 实际位置聚类行/列几何，不依赖布局算法内部状态。样式消费取首段首值
-//!（css-gaps-1 `<line-style-list>` 列表模型的 paint 近似，与 multicol
-//! `paint_column_rules` 同口径；列表逐段循环渲染 FIXME 挂账）。
+//! [`Self::paint_flex_gap_rules`] 在容器装饰相位调用（painter/mod.rs 2c''——
+//! 背景/边框后、全部内容前，multicol 2c 列分隔线同层），从已布局子盒的
+//! 实际位置聚类行/列几何，不依赖布局算法内部状态。z 序＝规则条垫 item
+//! 背景之下（033 ref z-index:-1 混色定谳——alpha 0.2 item 背景透显条带）。
+//! 样式消费取首段首值（css-gaps-1 `<line-style-list>` 列表模型的 paint 近似，
+//! 与 multicol `paint_column_rules` 同口径；列表逐段循环渲染 FIXME 挂账）。
 //! <https://drafts.csswg.org/css-gaps-1/#gap-rules>
 
 use zero_css_parser::values::{self, DisplayValue};
@@ -26,10 +27,12 @@ struct FlexRow {
 impl Painter {
     /// flex 容器的 row-rule / column-rule 绘制（css-gaps-1 §gap-rules）。
     ///
-    /// 调用时序：子树（in-flow + floats）施绘完成后、positioned 子之前——规则条
-    /// 属容器内容装饰，覆盖普通流内 item 背景、被 positioned 后代覆盖（App E
-    /// step 4-6 之间的装饰位）。几何从子盒实测位置聚类（`child.x/y` 为 content
-    /// origin 系，与 [`Painter::paint_node_inner`] 的 `child_offset` 同基）。
+    /// 调用时序：容器装饰相位（painter/mod.rs 2c''——背景/边框/border-image 后、
+    /// outline 前的装饰层尾），规则条垫全部内容（含 item 半透明背景、float、
+    /// positioned 后代）之下；规则间相对序保持先 row 后 column（列条居上，
+    /// 006 ref 交叉区定谳，与发射相位无关）。几何从子盒实测位置聚类
+    ///（`child.x/y` 为 content origin 系，与 [`Painter::paint_node_inner`] 的
+    /// `child_offset` 同基）。
     pub(crate) fn paint_flex_gap_rules(&mut self, box_node: &LayoutBox, abs_x: f32, abs_y: f32, style: &ComputedStyle) {
         // css-gaps-1：row/column-rule 族仅 gap 容器（flex/grid）生效；本刀接 flex，
         // grid 容器的 rule-break/spanning 打断语义独立 FIXME 挂账。
@@ -290,10 +293,14 @@ impl Painter {
                 }
                 for pair in row.items.windows(2) {
                     let gap = pair[1].0 - (pair[0].0 + pair[0].2);
-                    if gap <= 0.5 {
+                    // css-gaps-1 §gap-rules：gap 为 0（贴边）仍绘——rule 段中心落在
+                    // 相邻 item 边界线上，宽度侵入两侧 item（033 实证 ref x=45/95
+                    // 全高条，贴边边界逐行分段缺席与在席同语义）；仅真正重叠
+                    //（负 gap）跳过。
+                    if gap < -0.5 {
                         continue;
                     }
-                    let mid_x = pair[0].0 + pair[0].2 + gap / 2.0;
+                    let mid_x = pair[0].0 + pair[0].2 + gap.max(0.0) / 2.0;
                     let rect = Rect::new(content_x + mid_x - cw / 2.0, content_y + seg_top, cw, seg_h);
                     emit_rule(self, rect, color, col_style, true);
                 }
