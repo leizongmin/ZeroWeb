@@ -4,8 +4,9 @@
 //! 背景/边框后、全部内容前，multicol 2c 列分隔线同层），从已布局子盒的
 //! 实际位置聚类行/列几何，不依赖布局算法内部状态。z 序＝规则条垫 item
 //! 背景之下（033 ref z-index:-1 混色定谳——alpha 0.2 item 背景透显条带）。
-//! 样式消费取首段首值（css-gaps-1 `<line-style-list>` 列表模型的 paint 近似，
-//! 与 multicol `paint_column_rules` 同口径；列表逐段循环渲染 FIXME 挂账）。
+//! 样式消费：grid 规范路径（[`Self::paint_grid_gap_rules_spec`]）逐 gap 列表
+//! 消费（css-gaps-1 §4.5-4.6，R5601）；flex 聚类路径取首段首值近似，多段/
+//! Repeat 整组不画（见 [`rule_lists_unsupported`]）。
 //! <https://drafts.csswg.org/css-gaps-1/#gap-rules>
 
 use std::collections::HashMap;
@@ -54,18 +55,14 @@ pub(crate) fn rule_lists_unsupported(style: &ComputedStyle) -> bool {
         )
 }
 
-/// css-gaps-1 首段首宽（§4.3 与 multicol 同口径：关键字 thin/medium/thick =
+/// 单个 rule 宽度值解析（§4.5 列表逐 gap 消费共用；关键字 thin/medium/thick =
 /// 1/3/5px 与 border-width 关键字一致；长度经 resolve_length，% 按容器 content
 /// 尺寸）。
-pub(crate) fn rule_first_width(
-    segments: &[zero_css_parser::values::RuleWidthSegment],
-    box_node: &LayoutBox,
-    style: &ComputedStyle,
-) -> f32 {
-    match values::rule_width_list_first_width(segments) {
-        Some(values::ColumnRuleWidthValue::Thin) => 1.0,
-        Some(values::ColumnRuleWidthValue::Thick) => 5.0,
-        Some(values::ColumnRuleWidthValue::Length(length)) => {
+pub(crate) fn rule_width_px(width: &values::ColumnRuleWidthValue, box_node: &LayoutBox, style: &ComputedStyle) -> f32 {
+    match width {
+        values::ColumnRuleWidthValue::Thin => 1.0,
+        values::ColumnRuleWidthValue::Thick => 5.0,
+        values::ColumnRuleWidthValue::Length(length) => {
             let content_w = box_node.content_width;
             let content_h = box_node.content_height;
             let font_size_px = match style.font_size {
@@ -80,7 +77,19 @@ pub(crate) fn rule_first_width(
             ) as f32
         }
         // Medium 与缺省一致（CSS Multi-column §4.2 初值 medium）。
-        _ => 3.0,
+        values::ColumnRuleWidthValue::Medium => 3.0,
+    }
+}
+
+/// css-gaps-1 首段首宽（§4.3 与 multicol 同口径；聚类回落路径用）。
+pub(crate) fn rule_first_width(
+    segments: &[zero_css_parser::values::RuleWidthSegment],
+    box_node: &LayoutBox,
+    style: &ComputedStyle,
+) -> f32 {
+    match values::rule_width_list_first_width(segments) {
+        Some(w) => rule_width_px(w, box_node, style),
+        None => 3.0,
     }
 }
 
@@ -90,10 +99,186 @@ pub(crate) fn rule_first_color(
     segments: &[zero_css_parser::values::RuleColorSegment],
     style: &ComputedStyle,
 ) -> zero_render_foundation::color::Color {
-    resolve_color_current(
+    rule_color_resolved(
         values::rule_color_list_first_color(segments).unwrap_or(&values::ColorValue::CurrentColor),
-        &style.color,
+        style,
     )
+}
+
+/// 单个 rule 颜色值按元素 color 解析（§4.5 列表逐 gap 消费共用）。
+pub(crate) fn rule_color_resolved(
+    color: &values::ColorValue,
+    style: &ComputedStyle,
+) -> zero_render_foundation::color::Color {
+    resolve_color_current(color, &style.color)
+}
+
+/// css-gaps-1 §4.5 列表展开模式：整数 repeat 已展开为平值序列，auto repeat
+/// 保留循环体待逐 gap 赋值期展开（§4.6：leading 定值、auto 区间循环体轮换、
+/// trailing 定值）。
+pub(crate) struct RuleListPattern<T> {
+    /// auto 前的平值序列（无 auto 时即全列表）。
+    leading: Vec<T>,
+    /// auto repeat 循环体（Some = 列表含 auto）。
+    auto: Option<Vec<T>>,
+    /// auto 后的平值序列。
+    trailing: Vec<T>,
+}
+
+/// repeat 计数（文法 integer [1,∞]）：`N` 直取；calc 折叠取整（round，<1 归
+/// 1）；`Auto` 由调用侧按 auto 语义处理（此处返 None）。
+fn repeat_fixed_count(count: &values::RuleRepeatCount) -> Option<u32> {
+    match count {
+        values::RuleRepeatCount::N(n) => Some(*n),
+        values::RuleRepeatCount::Calc(expr) => {
+            let v = values::types::parse_calc(expr)?;
+            let n = values::types::eval_calc(&v, None)?.round();
+            Some(n.max(1.0) as u32)
+        }
+        values::RuleRepeatCount::Auto => None,
+    }
+}
+
+/// rule-width 列表展开（§4.5；三族段型同构，逐族 builder）。计数折叠失败
+/// 返 None（调用方整组不画，同 [`rule_lists_unsupported`] 保守口径）。
+pub(crate) fn rule_width_pattern(
+    segments: &[values::RuleWidthSegment],
+) -> Option<RuleListPattern<values::ColumnRuleWidthValue>> {
+    let mut leading = Vec::new();
+    let mut auto = None;
+    let mut trailing = Vec::new();
+    for seg in segments {
+        match seg {
+            values::RuleWidthSegment::Plain(w) => {
+                let slot = if auto.is_some() { &mut trailing } else { &mut leading };
+                slot.push(w.clone());
+            }
+            values::RuleWidthSegment::Repeat { count, widths } => match count {
+                values::RuleRepeatCount::Auto => {
+                    if auto.replace(widths.clone()).is_some() {
+                        // 文法门已拒双 auto（invalid 页钉）；防御整组不画。
+                        return None;
+                    }
+                }
+                c => {
+                    let n = repeat_fixed_count(c)?;
+                    let slot = if auto.is_some() { &mut trailing } else { &mut leading };
+                    for _ in 0..n {
+                        slot.extend(widths.iter().cloned());
+                    }
+                }
+            },
+        }
+    }
+    Some(RuleListPattern {
+        leading,
+        auto,
+        trailing,
+    })
+}
+
+/// rule-color 列表展开（同 [`rule_width_pattern`] 口径）。
+pub(crate) fn rule_color_pattern(segments: &[values::RuleColorSegment]) -> Option<RuleListPattern<values::ColorValue>> {
+    let mut leading = Vec::new();
+    let mut auto = None;
+    let mut trailing = Vec::new();
+    for seg in segments {
+        match seg {
+            values::RuleColorSegment::Plain(c) => {
+                let slot = if auto.is_some() { &mut trailing } else { &mut leading };
+                slot.push(c.clone());
+            }
+            values::RuleColorSegment::Repeat { count, colors } => match count {
+                values::RuleRepeatCount::Auto => {
+                    if auto.replace(colors.clone()).is_some() {
+                        return None;
+                    }
+                }
+                c => {
+                    let n = repeat_fixed_count(c)?;
+                    let slot = if auto.is_some() { &mut trailing } else { &mut leading };
+                    for _ in 0..n {
+                        slot.extend(colors.iter().cloned());
+                    }
+                }
+            },
+        }
+    }
+    Some(RuleListPattern {
+        leading,
+        auto,
+        trailing,
+    })
+}
+
+/// rule-style 列表展开（同 [`rule_width_pattern`] 口径）。
+pub(crate) fn rule_style_pattern(
+    segments: &[values::RuleStyleSegment],
+) -> Option<RuleListPattern<values::ColumnRuleStyleValue>> {
+    let mut leading = Vec::new();
+    let mut auto = None;
+    let mut trailing = Vec::new();
+    for seg in segments {
+        match seg {
+            values::RuleStyleSegment::Plain(s) => {
+                let slot = if auto.is_some() { &mut trailing } else { &mut leading };
+                slot.push(s.clone());
+            }
+            values::RuleStyleSegment::Repeat { count, styles } => match count {
+                values::RuleRepeatCount::Auto => {
+                    if auto.replace(styles.clone()).is_some() {
+                        return None;
+                    }
+                }
+                c => {
+                    let n = repeat_fixed_count(c)?;
+                    let slot = if auto.is_some() { &mut trailing } else { &mut leading };
+                    for _ in 0..n {
+                        slot.extend(styles.iter().cloned());
+                    }
+                }
+            },
+        }
+    }
+    Some(RuleListPattern {
+        leading,
+        auto,
+        trailing,
+    })
+}
+
+/// §4.6 赋值算法：placement 序逐 gap 取值。无 auto＝平列表轮换（不足从头
+/// 再轮）；有 auto＝leading 定值、auto 区间循环体轮换、trailing 定值
+///（trailing 窗口末对齐 gap 末尾，与 leading 重叠时排除已占 gap，值按序
+/// 消费）。
+pub(crate) fn assign_rule_list<T: Clone>(pattern: &RuleListPattern<T>, gap_count: usize) -> Option<Vec<T>> {
+    if gap_count == 0 {
+        return Some(Vec::new());
+    }
+    match &pattern.auto {
+        None => {
+            if pattern.leading.is_empty() {
+                return None;
+            }
+            let cycle = &pattern.leading;
+            Some((0..gap_count).map(|i| cycle[i % cycle.len()].clone()).collect())
+        }
+        Some(body) => {
+            if body.is_empty() {
+                return None;
+            }
+            let lead = pattern.leading.len().min(gap_count);
+            let trail_start = gap_count.saturating_sub(pattern.trailing.len()).max(lead);
+            let mut out = Vec::with_capacity(gap_count);
+            out.extend(pattern.leading[..lead].iter().cloned());
+            for i in lead..trail_start {
+                out.push(body[(i - lead) % body.len()].clone());
+            }
+            out.extend(pattern.trailing[..gap_count - trail_start].iter().cloned());
+            debug_assert_eq!(out.len(), gap_count);
+            Some(out)
+        }
+    }
 }
 
 /// Solid/其余实心样式走 fill；Dotted/Dashed 走 stroke（multicol 先例同款；
@@ -213,13 +398,6 @@ impl Painter {
         if self.mc_flow_clip.is_some() {
             return;
         }
-        // css-gaps-1 列表模型：paint 取首段首样式（列表逐段渲染后置，FIXME 挂账）。
-        // 多段/Repeat pattern（`rule-color: red, green, ...` 逐 gap 消费轮换）未支持
-        // ——保守整组不画（半支持的错误轮换比无 rule 偏离更远：flex-gap-decorations-
-        // fragmentation-023 实证 1.12% 边缘红；fragmentation×pattern 域一并挂账）。
-        if rule_lists_unsupported(style) {
-            return;
-        }
         let row_style = values::rule_style_list_first_style(&style.row_rule_style);
         let col_style = values::rule_style_list_first_style(&style.column_rule_style);
         let row_visible = !matches!(
@@ -257,6 +435,15 @@ impl Painter {
             && let Some(geo) = self.grid_gap_geometry.get(&id).cloned()
         {
             return self.paint_grid_gap_rules_spec(box_node, style, &geo, content_x, content_y);
+        }
+
+        // css-gaps-1 列表模型（§4.5-4.6）：grid 规范路径（上方分发）已逐 gap
+        // 列表消费（R5601）；聚类回落路径（flex/缺几何 grid）仍取首段首样式，
+        // 多段/Repeat pattern 保守整组不画（半支持的错误轮换比无 rule 偏离更
+        // 远：flex-gap-decorations-fragmentation-023 实证 1.12% 边缘红）——flex
+        // 几何的逐 gap 序（§4.6 跨 flex line 不重置）FIXME 挂账。
+        if rule_lists_unsupported(style) {
+            return;
         }
 
         // in-flow 子盒矩形（content-origin 系）。零尺寸盒不参与行/列聚类。
