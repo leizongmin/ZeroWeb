@@ -4,9 +4,8 @@
 //! 背景/边框后、全部内容前，multicol 2c 列分隔线同层），从已布局子盒的
 //! 实际位置聚类行/列几何，不依赖布局算法内部状态。z 序＝规则条垫 item
 //! 背景之下（033 ref z-index:-1 混色定谳——alpha 0.2 item 背景透显条带）。
-//! 样式消费：grid 规范路径（[`Self::paint_grid_gap_rules_spec`]）逐 gap 列表
-//! 消费（css-gaps-1 §4.5-4.6，R5601）；flex 聚类路径取首段首值近似，多段/
-//! Repeat 整组不画（见 [`rule_lists_unsupported`]）。
+//! 样式消费：grid 规范路径（[`Self::paint_grid_gap_rules_spec`]）与 flex 聚类
+//! 路径均逐 gap 列表消费（css-gaps-1 §4.5-4.6，R5601/R5603）。
 //! <https://drafts.csswg.org/css-gaps-1/#gap-rules>
 
 use std::collections::HashMap;
@@ -20,20 +19,21 @@ use zero_style_system::ComputedStyle;
 use super::super::color::resolve_color_current;
 use super::Painter;
 
-/// 行聚类后的单行内容：行内 item 矩形（content-origin 系，按 x 升序）与行 y 范围。
-struct ItemRow {
+/// 行/列聚类后的单线内容：线内 item 矩形（content-origin 系）与线范围
+///（横排＝y 顶底／竖排＝x 左右，R5603 轴向泛化）。
+struct FlexLine {
     items: Vec<(f32, f32, f32, f32)>, // (x, y, w, h)
-    top: f32,
-    bottom: f32,
+    lo: f32,
+    hi: f32,
 }
 
-/// css-gaps-1 列表模型门（§4.5）：paint 取首段首样式的近似下，多段/Repeat
-/// pattern 声明整组不画（半支持的错误轮换比无 rule 偏离更远——flex-gap-
-/// decorations-fragmentation-023 实证）。规范算法路径（gap_rules_grid）共用。
-pub(crate) fn rule_lists_unsupported(style: &ComputedStyle) -> bool {
-    let list_unsupported = |style_segs: &[values::RuleStyleSegment],
-                            width_segs: &[values::RuleWidthSegment],
-                            color_segs: &[values::RuleColorSegment]| {
+/// css-gaps-1 列表声明检测（§4.5）：多段或含 repeat 的 pattern。碎片化重绘
+/// 语境（[`Painter::mc_frag_repaint`]）下列表声明整组不画——§4.6 跨片段抑制
+/// gap 计数消费未支持，逐片段从 0 重启 pattern 只会错轮换（frag-023 实证）。
+fn rule_list_declared(style: &ComputedStyle) -> bool {
+    let list_declared = |style_segs: &[values::RuleStyleSegment],
+                         width_segs: &[values::RuleWidthSegment],
+                         color_segs: &[values::RuleColorSegment]| {
         style_segs.len() > 1
             || width_segs.len() > 1
             || color_segs.len() > 1
@@ -47,8 +47,8 @@ pub(crate) fn rule_lists_unsupported(style: &ComputedStyle) -> bool {
                 .iter()
                 .any(|s| matches!(s, values::RuleColorSegment::Repeat { .. }))
     };
-    list_unsupported(&style.row_rule_style, &style.row_rule_width, &style.row_rule_color)
-        || list_unsupported(
+    list_declared(&style.row_rule_style, &style.row_rule_width, &style.row_rule_color)
+        || list_declared(
             &style.column_rule_style,
             &style.column_rule_width,
             &style.column_rule_color,
@@ -79,30 +79,6 @@ pub(crate) fn rule_width_px(width: &values::ColumnRuleWidthValue, box_node: &Lay
         // Medium 与缺省一致（CSS Multi-column §4.2 初值 medium）。
         values::ColumnRuleWidthValue::Medium => 3.0,
     }
-}
-
-/// css-gaps-1 首段首宽（§4.3 与 multicol 同口径；聚类回落路径用）。
-pub(crate) fn rule_first_width(
-    segments: &[zero_css_parser::values::RuleWidthSegment],
-    box_node: &LayoutBox,
-    style: &ComputedStyle,
-) -> f32 {
-    match values::rule_width_list_first_width(segments) {
-        Some(w) => rule_width_px(w, box_node, style),
-        None => 3.0,
-    }
-}
-
-/// column-rule-color 初值 currentColor（CSS Multi-column §4.3），按元素自身
-/// color 解析（同 background-color 模式，无元素上下文的黑色回落防护）。
-pub(crate) fn rule_first_color(
-    segments: &[zero_css_parser::values::RuleColorSegment],
-    style: &ComputedStyle,
-) -> zero_render_foundation::color::Color {
-    rule_color_resolved(
-        values::rule_color_list_first_color(segments).unwrap_or(&values::ColorValue::CurrentColor),
-        style,
-    )
 }
 
 /// 单个 rule 颜色值按元素 color 解析（§4.5 列表逐 gap 消费共用）。
@@ -398,16 +374,45 @@ impl Painter {
         if self.mc_flow_clip.is_some() {
             return;
         }
-        let row_style = values::rule_style_list_first_style(&style.row_rule_style);
-        let col_style = values::rule_style_list_first_style(&style.column_rule_style);
-        let row_visible = !matches!(
-            row_style,
-            None | Some(values::ColumnRuleStyleValue::None | values::ColumnRuleStyleValue::Hidden)
-        );
-        let col_visible = !matches!(
-            col_style,
-            None | Some(values::ColumnRuleStyleValue::None | values::ColumnRuleStyleValue::Hidden)
-        );
+        // 碎片化重绘语境（multicol 列 flush 清窗路径，mod.rs 置位）：列表声明保守
+        // 整组不画（§4.6 跨片段抑制 gap 计数消费未支持，逐片段从 0 重启只错轮换，
+        // frag-023 实证）；单值规则经列窗 clip 兜底不受影响（frag-006 R5597 实证）。
+        if self.mc_frag_repaint && rule_list_declared(style) {
+            return;
+        }
+        // css-gaps-1 列表模式构建（§4.5 展开，R5601 grid 路径同 helper；构建失败
+        // ＝invalid 声明防御整组不画——calc 折叠失败/双 auto）。可见性＝模式含
+        // 任一可见样式（任一可见值终将落在某 gap；首段 none 不再压制后续可见段）。
+        let style_vis = |s: &values::ColumnRuleStyleValue| {
+            !matches!(
+                s,
+                values::ColumnRuleStyleValue::None | values::ColumnRuleStyleValue::Hidden
+            )
+        };
+        let pat_vis = |p: &Option<RuleListPattern<values::ColumnRuleStyleValue>>| {
+            p.as_ref().is_some_and(|p| {
+                p.leading.iter().any(&style_vis)
+                    || p.auto.as_ref().is_some_and(|b| b.iter().any(&style_vis))
+                    || p.trailing.iter().any(&style_vis)
+            })
+        };
+        let row_style_pat = rule_style_pattern(&style.row_rule_style);
+        let col_style_pat = rule_style_pattern(&style.column_rule_style);
+        let row_width_pat = rule_width_pattern(&style.row_rule_width);
+        let col_width_pat = rule_width_pattern(&style.column_rule_width);
+        let row_color_pat = rule_color_pattern(&style.row_rule_color);
+        let col_color_pat = rule_color_pattern(&style.column_rule_color);
+        if row_style_pat.is_none()
+            || col_style_pat.is_none()
+            || row_width_pat.is_none()
+            || col_width_pat.is_none()
+            || row_color_pat.is_none()
+            || col_color_pat.is_none()
+        {
+            return;
+        }
+        let row_visible = pat_vis(&row_style_pat);
+        let col_visible = pat_vis(&col_style_pat);
         if !row_visible && !col_visible {
             return;
         }
@@ -435,15 +440,6 @@ impl Painter {
             return self.paint_grid_gap_rules_spec(box_node, style, &geo, content_x, content_y);
         }
 
-        // css-gaps-1 列表模型（§4.5-4.6）：grid 规范路径（上方分发）已逐 gap
-        // 列表消费（R5601）；聚类回落路径（flex/缺几何 grid）仍取首段首样式，
-        // 多段/Repeat pattern 保守整组不画（半支持的错误轮换比无 rule 偏离更
-        // 远：flex-gap-decorations-fragmentation-023 实证 1.12% 边缘红）——flex
-        // 几何的逐 gap 序（§4.6 跨 flex line 不重置）FIXME 挂账。
-        if rule_lists_unsupported(style) {
-            return;
-        }
-
         // in-flow 子盒矩形（content-origin 系）。零尺寸盒不参与行/列聚类。
         let mut rects: Vec<(f32, f32, f32, f32)> = box_node
             .children
@@ -454,104 +450,196 @@ impl Painter {
         if rects.is_empty() {
             return;
         }
-        rects.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
+        // 轴向泛化（R5603）：横排 line＝y 行（主轴 x）、竖排 line＝x 列（主轴
+        // y；css-writing-modes-3，vertical-* 块流沿水平、行内沿垂直）。聚类轴
+        // 排序＋线内按主轴坐标升序（几何序）。
+        let vertical = style.writing_mode.is_vertical_block_flow();
+        if vertical {
+            rects.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        } else {
+            rects.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
+        }
 
-        // 行聚类：flex wrap 行内 item 主轴 y 一致（align-items: baseline 的行内
-        // 错位 FIXME 挂账——首版按 y 相近归行，行界取该行 item 并集范围）。
-        let mut rows: Vec<ItemRow> = Vec::new();
+        // 线聚类：line 内 item 聚类轴起点一致（±0.5 容差；align-items: baseline
+        // 的行内错位 FIXME 挂账——首版按轴相近归线，线界取该线 item 并集范围）。
+        let mut lines: Vec<FlexLine> = Vec::new();
         for &(x, y, w, h) in &rects {
-            match rows.last_mut() {
-                Some(row) if (row.top - y).abs() <= 0.5 => {
-                    row.items.push((x, y, w, h));
-                    row.bottom = row.bottom.max(y + h);
+            let (lo, hi) = if vertical { (x, x + w) } else { (y, y + h) };
+            match lines.last_mut() {
+                Some(line) if (line.lo - lo).abs() <= 0.5 => {
+                    line.items.push((x, y, w, h));
+                    line.hi = line.hi.max(hi);
                 }
-                _ => rows.push(ItemRow {
+                _ => lines.push(FlexLine {
                     items: vec![(x, y, w, h)],
-                    top: y,
-                    bottom: y + h,
+                    lo,
+                    hi,
                 }),
             }
         }
-        for row in &mut rows {
-            row.items.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for line in &mut lines {
+            if vertical {
+                line.items.sort_by(|a, b| a.1.total_cmp(&b.1));
+            } else {
+                line.items.sort_by(|a, b| a.0.total_cmp(&b.0));
+            }
         }
-        if rows.len() < 2 && !col_visible {
+        if lines.len() < 2 && !col_visible {
             return;
         }
-
-        // 首段首宽/首色与样式发射走模块级 helper（R5600 提取共享——规范算法
-        // 路径 gap_rules_grid 同口径消费）。
-        let first_width = |segments: &Vec<zero_css_parser::values::RuleWidthSegment>| -> f32 {
-            rule_first_width(segments, box_node, style)
-        };
-        let first_color =
-            |segments: &Vec<zero_css_parser::values::RuleColorSegment>| -> zero_render_foundation::color::Color {
-                rule_first_color(segments, style)
-            };
 
         // multicol 语境已在函数首 gate（mc_flow_clip 存在即整组不画）——此处
         // row/column rule 发射只服务普通 flex 语境。
 
-        // ── row rules（行 gap 中线的水平条）── 先发射（column rule 后绘覆盖
-        // 交叉区，006 ref 实证列 rule 居上）。
+        // §4.6 赋值序＝placement 方向：cross 轴（line 序）随块流方向（vertical-rl
+        // 线右→左＝物理序反转；横排恒上→下）；主轴（line 内 item 对序）随行内
+        // 方向（rtl 反转；竖排行内 ltr 恒上→下，vertical×rtl 组合语料未覆盖 FIXME
+        // 同 grid R5602 挂账）。主轴 item 对横越 line 连续编号不重置（§4.6 flexbox
+        // 多 line 顺序赋值）。
+        let cross_reverse = matches!(style.writing_mode, zero_style_system::WritingModeValue::VerticalRl);
+        let main_reverse = matches!(style.direction, zero_style_system::DirectionValue::Rtl);
+
+        // 三族 per-gap 数组（§4.6 赋值；gap 计数聚类后方知）。任一 family 缺值
+        //（空列表无 auto）整组不画，同 grid 规范路径保守口径。
+        let cross_gaps = lines.len().saturating_sub(1);
+        let main_gaps: usize = lines.iter().map(|l| l.items.len().saturating_sub(1)).sum();
+        let (Some(row_styles), Some(col_styles)) = (
+            row_style_pat.as_ref().and_then(|p| assign_rule_list(p, cross_gaps)),
+            col_style_pat.as_ref().and_then(|p| assign_rule_list(p, main_gaps)),
+        ) else {
+            return;
+        };
+        let (Some(row_widths), Some(col_widths)) = (
+            row_width_pat.as_ref().and_then(|p| assign_rule_list(p, cross_gaps)),
+            col_width_pat.as_ref().and_then(|p| assign_rule_list(p, main_gaps)),
+        ) else {
+            return;
+        };
+        let (Some(row_colors), Some(col_colors)) = (
+            row_color_pat.as_ref().and_then(|p| assign_rule_list(p, cross_gaps)),
+            col_color_pat.as_ref().and_then(|p| assign_rule_list(p, main_gaps)),
+        ) else {
+            return;
+        };
+
+        // ── row rules（cross 轴 gap 中线条）── 先发射（column rule 后绘覆盖交叉
+        // 区，006 ref 实证列 rule 居上）。横排＝水平条；竖排＝竖条（emit stroke
+        // 方向＝条带所在物理轴）。段限「两侧都有内容」＝相邻线 item 主轴范围交集
+        //（交集空＝单侧悬空不画，§4.6 抑制 gap 仍消费赋值序位）。
         if row_visible {
-            let rw = first_width(&style.row_rule_width);
-            let color = first_color(&style.row_rule_color);
-            for pair in rows.windows(2) {
-                let (upper, lower) = (&pair[0], &pair[1]);
-                // css-gaps-1 §gap-rules：rule 段限「两侧都有内容」——x 段取相邻两行
-                // 内容范围的交集（交集空 = 单侧悬空，不画）。
-                let upper_min = upper.items.iter().map(|r| r.0).fold(f32::MAX, f32::min);
-                let upper_max = upper.items.iter().map(|r| r.0 + r.2).fold(f32::MIN, f32::max);
-                let lower_min = lower.items.iter().map(|r| r.0).fold(f32::MAX, f32::min);
-                let lower_max = lower.items.iter().map(|r| r.0 + r.2).fold(f32::MIN, f32::max);
-                let x_start = upper_min.max(lower_min);
-                let x_end = upper_max.min(lower_max);
-                if x_end - x_start <= 0.5 {
+            // placement 序相邻线对（cross_reverse 时物理序反转）。
+            let pairs: Vec<(usize, usize)> = if cross_reverse {
+                (0..cross_gaps).map(|i| (cross_gaps - i, cross_gaps - i - 1)).collect()
+            } else {
+                (0..cross_gaps).map(|i| (i, i + 1)).collect()
+            };
+            for (ord, (i, j)) in pairs.iter().enumerate() {
+                let (a, b) = (&lines[*i], &lines[*j]);
+                let (s_start, s_end) = if vertical {
+                    let a_min = a.items.iter().map(|r| r.1).fold(f32::MAX, f32::min);
+                    let a_max = a.items.iter().map(|r| r.1 + r.3).fold(f32::MIN, f32::max);
+                    let b_min = b.items.iter().map(|r| r.1).fold(f32::MAX, f32::min);
+                    let b_max = b.items.iter().map(|r| r.1 + r.3).fold(f32::MIN, f32::max);
+                    (a_min.max(b_min), a_max.min(b_max))
+                } else {
+                    let a_min = a.items.iter().map(|r| r.0).fold(f32::MAX, f32::min);
+                    let a_max = a.items.iter().map(|r| r.0 + r.2).fold(f32::MIN, f32::max);
+                    let b_min = b.items.iter().map(|r| r.0).fold(f32::MAX, f32::min);
+                    let b_max = b.items.iter().map(|r| r.0 + r.2).fold(f32::MIN, f32::max);
+                    (a_min.max(b_min), a_max.min(b_max))
+                };
+                if s_end - s_start <= 0.5 {
                     continue;
                 }
-                let mid_y = (upper.bottom + lower.top) / 2.0;
-                let rect = Rect::new(content_x + x_start, content_y + mid_y - rw / 2.0, x_end - x_start, rw);
-                emit_rule(self, rect, color, row_style, false);
+                let mid = (a.hi + b.lo) / 2.0;
+                let width = rule_width_px(&row_widths[ord], box_node, style);
+                let color = rule_color_resolved(&row_colors[ord], style);
+                let rect = if vertical {
+                    Rect::new(
+                        content_x + mid - width / 2.0,
+                        content_y + s_start,
+                        width,
+                        s_end - s_start,
+                    )
+                } else {
+                    Rect::new(
+                        content_x + s_start,
+                        content_y + mid - width / 2.0,
+                        s_end - s_start,
+                        width,
+                    )
+                };
+                emit_rule(self, rect, color, Some(&row_styles[ord]), vertical);
             }
         }
 
-        // ── column rules（行内相邻 item 间隙中线的竖条，逐行分段）── 段 y 范围 =
-        // 行范围向相邻行 gap 半程延伸（flex-gap-decorations-003 ref 定谳：段端点
-        // 落在交叉 row rule 中线上——行 1 段底 = 行底 + row_gap/2；首行顶/末行底
-        // 不延伸）。同一间隙 x 中线跨行连续时段自然衔接（006 ref 蓝条贯穿）。
+        // ── column rules（main 轴 gap 中线条，逐 line 分段）── 段沿 cross 轴范围
+        // ＝ line 范围向相邻线 gap 半程延伸（flex-gap-decorations-003 ref 定谳：段
+        // 端点落在交叉 row rule 中线上；首/末线不外侧延伸；竖排镜像）。同一间隙
+        // 中线跨 line 连续时段自然衔接（006 ref 蓝条贯穿）。gap 为 0（贴边）仍
+        // 绘——rule 段中心落在相邻 item 边界线上（033 贴边语义）；真正重叠（负
+        // gap）跳过绘制但仍消费赋值序位。
         if col_visible {
-            let cw = first_width(&style.column_rule_width);
-            let color = first_color(&style.column_rule_color);
-            for (idx, row) in rows.iter().enumerate() {
-                let half_gap_above = if idx > 0 {
-                    (row.top - rows[idx - 1].bottom) / 2.0
+            let mut g = 0usize;
+            // line 遍历序＝cross placement 序（vertical-rl 反转）；段延伸取物理
+            // 相邻线，与遍历序无关。
+            let line_seq: Vec<usize> = if cross_reverse {
+                (0..lines.len()).rev().collect()
+            } else {
+                (0..lines.len()).collect()
+            };
+            for &j in &line_seq {
+                let line = &lines[j];
+                let half_lo = if j > 0 { (line.lo - lines[j - 1].hi) / 2.0 } else { 0.0 };
+                let half_hi = if j + 1 < lines.len() {
+                    (lines[j + 1].lo - line.hi) / 2.0
                 } else {
                     0.0
                 };
-                let half_gap_below = if idx + 1 < rows.len() {
-                    (rows[idx + 1].top - row.bottom) / 2.0
-                } else {
-                    0.0
-                };
-                let seg_top = row.top - half_gap_above;
-                let seg_bottom = row.bottom + half_gap_below;
-                let seg_h = seg_bottom - seg_top;
-                if seg_h <= 0.5 {
+                let seg_lo = line.lo - half_lo;
+                let seg_hi = line.hi + half_hi;
+                if seg_hi - seg_lo <= 0.5 {
                     continue;
                 }
-                for pair in row.items.windows(2) {
-                    let gap = pair[1].0 - (pair[0].0 + pair[0].2);
-                    // css-gaps-1 §gap-rules：gap 为 0（贴边）仍绘——rule 段中心落在
-                    // 相邻 item 边界线上，宽度侵入两侧 item（033 实证 ref x=45/95
-                    // 全高条，贴边边界逐行分段缺席与在席同语义）；仅真正重叠
-                    //（负 gap）跳过。
+                let n = line.items.len();
+                for k in 0..n.saturating_sub(1) {
+                    // item 对 placement 序（main_reverse 时物理序反转；items 已按
+                    // 主轴升序，物理相邻）。
+                    let (pi, pj) = if main_reverse {
+                        (n - 2 - k, n - 1 - k)
+                    } else {
+                        (k, k + 1)
+                    };
+                    let (a, b) = (&line.items[pi], &line.items[pj]);
+                    let gap = if vertical { b.1 - (a.1 + a.3) } else { b.0 - (a.0 + a.2) };
+                    let mid = if vertical {
+                        a.1 + a.3 + gap.max(0.0) / 2.0
+                    } else {
+                        a.0 + a.2 + gap.max(0.0) / 2.0
+                    };
+                    let idx = g;
+                    g += 1;
                     if gap < -0.5 {
                         continue;
                     }
-                    let mid_x = pair[0].0 + pair[0].2 + gap.max(0.0) / 2.0;
-                    let rect = Rect::new(content_x + mid_x - cw / 2.0, content_y + seg_top, cw, seg_h);
-                    emit_rule(self, rect, color, col_style, true);
+                    let width = rule_width_px(&col_widths[idx], box_node, style);
+                    let color = rule_color_resolved(&col_colors[idx], style);
+                    let rect = if vertical {
+                        Rect::new(
+                            content_x + seg_lo,
+                            content_y + mid - width / 2.0,
+                            seg_hi - seg_lo,
+                            width,
+                        )
+                    } else {
+                        Rect::new(
+                            content_x + mid - width / 2.0,
+                            content_y + seg_lo,
+                            width,
+                            seg_hi - seg_lo,
+                        )
+                    };
+                    emit_rule(self, rect, color, Some(&col_styles[idx]), !vertical);
                 }
             }
         }

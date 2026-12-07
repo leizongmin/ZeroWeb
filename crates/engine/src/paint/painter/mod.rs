@@ -153,6 +153,11 @@ pub struct Painter {
     /// flex 的 gap rule 图元按窗存在性保守跳过（布局未碎片化 → 规则条按未分片
     /// 几何延伸，ref 语义规则条随内容分列；R5597 frag-026）。
     pub(crate) mc_flow_clip: Option<Rect>,
+    /// css-gaps-1 §gap-rules（R5603）：multicol 列 flush 片段重绘语境（清
+    /// mc_flow_clip 的非 grid 子）——flex 列表 pattern 声明保守整组不画（§4.6
+    /// 跨片段抑制 gap 计数消费未支持，逐片段从 0 重启只错轮换，frag-023 实证；
+    /// 单值规则列窗兜底不受影响，frag-006 R5597 实证）。
+    pub(crate) mc_frag_repaint: bool,
     /// R2197 Phase A slice 3：paint 期须跳过递归绘制的 orphan inline 元素 NodeId 集合。
     ///
     /// 这些元素经 `ZW_PHASEA_MULTI_INLINE` gate 跳过 taffy 节点，layout 期已回填 LayoutBox
@@ -1675,6 +1680,7 @@ impl Painter {
             inline_owner_max_lh: HashMap::new(),
             mc_paint_nesting: 0,
             mc_flow_clip: None,
+            mc_frag_repaint: false,
             perspective_ctx: Vec::new(),
             backface_ctx: Vec::new(),
             backface_3d_ctx_enabled: std::env::var("ZW_BACKFACE_3D_CTX").as_deref() != Ok("0"),
@@ -5256,11 +5262,15 @@ impl Painter {
                         .and_then(|id| styles.get(&id))
                         .is_some_and(|s| matches!(s.display, DisplayValue::Grid | DisplayValue::InlineGrid));
                     let prev_frag_mc_clip = self.mc_flow_clip;
+                    let prev_frag_repaint = self.mc_frag_repaint;
                     if !child_is_grid {
                         self.mc_flow_clip = None;
+                        // R5603：片段重绘语境标定——flex 列表 pattern 保守门（frag-023）。
+                        self.mc_frag_repaint = true;
                     }
                     self.paint_node(child, styles, frag_offset_x, frag_offset_y, doc, false);
                     self.mc_flow_clip = prev_frag_mc_clip;
+                    self.mc_frag_repaint = prev_frag_repaint;
                     if nested_mc_child {
                         self.mc_paint_nesting -= 1;
                     }
