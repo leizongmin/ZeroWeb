@@ -1365,6 +1365,48 @@ impl super::super::Painter {
                 });
                 return;
             }
+            // g46/R5596：image-set() 标记图选源（css-images-4 #image-set-notation）
+            // ——密度校正固有尺寸做标记 rect（÷选中 dppx：0.5x 的 100×50 → 200×100
+            // CSS-px 与设备 DPR 无关，image-set-resolution-003 案语义；选源目标=
+            // 设备 DPR 1.0，FIXME: DPR 布管后透传）。解码缺失回退 1em 方块。选源
+            // 失败（无 url 形选项/type 非 image/*）无标记图（同 none，落
+            // list-style-type 路径）。
+            zero_style_system::ListStyleImageComputedValue::ImageSet(is) => {
+                if let Some((url, dppx)) = crate::paint::resolve_image_set_source(&is.options, 1.0) {
+                    let key = image_resource_key(&url, self.document_url.as_deref());
+                    let density = dppx as f32;
+                    let (img_w, img_h) = self
+                        .get_image_size(key)
+                        .map(|(w, h)| (w / density, h / density))
+                        .unwrap_or_else(|| {
+                            let font_size: f32 = match style.font_size {
+                                LengthValue::Px(s) => s as f32,
+                                _ => 16.0,
+                            };
+                            (font_size, font_size)
+                        });
+                    // R5111 口径：inside 起于 content-box 原点（border+padding 之后，
+                    // 同文本 marker 参照）；outside 悬挂沿用既有 image 臂 −1.5×宽
+                    // 启发式（Url 臂同款）。
+                    let marker_y = abs_y + box_node.border_top + box_node.padding_top;
+                    let (draw_x, _) = match style.list_style_position {
+                        zero_css_parser::values::ListStylePositionValue::Inside => {
+                            (abs_x + box_node.border_left + box_node.padding_left, marker_y)
+                        }
+                        zero_css_parser::values::ListStylePositionValue::Outside => {
+                            (abs_x + box_node.border_left - img_w * 1.5, marker_y)
+                        }
+                    };
+                    self.primitives.add_image(ImagePrimitive {
+                        rect: Rect::new(draw_x, marker_y, img_w, img_h),
+                        image_key: ImageKey::new(key),
+                        clip: None,
+                        source: None,
+                        clip_radius: None,
+                    });
+                    return;
+                }
+            }
             zero_style_system::ListStyleImageComputedValue::None => {}
             // light-dark() 支内 none 的透明图像展开——无标记图绘制（同 none）。
             zero_style_system::ListStyleImageComputedValue::TransparentImage => {}

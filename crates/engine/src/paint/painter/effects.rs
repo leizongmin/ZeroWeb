@@ -1097,13 +1097,34 @@ impl super::Painter {
             };
             let layer = layer.inner();
 
+            // g46/R5596：image-set() 背景层选源（css-images-4 #image-set-notation）——
+            // 选中选项 url 复用 Url 同径发射体；选源失败（无 url 形选项/type 非
+            // image/*/calc 非法）= 层按 none。选源目标=设备 DPR 1.0（FIXME: DPR 布管
+            // 后透传）；密度同时供固有维校正（÷dppx：0.5x 的 100×50 → 200×100 CSS-px）。
+            let image_set_draw: Option<(String, f32)> = match layer {
+                BackgroundImageComputedValue::ImageSet(is) => {
+                    crate::paint::resolve_image_set_source(&is.options, 1.0).map(|(u, d)| (u, d as f32))
+                }
+                _ => None,
+            };
+
             // R4351：固有维回退逐层解析——img_w/img_h 的 positioning-area 回退必须用
             // **本层** origin（fixed 层 = 视口、scroll/local 层 = 元素/根盒）。旧实现
             // 在函数顶一次性取 origin_*（canvas 调用 = 视口），逐层 origin 切换后渐变
             // 层 auto 尺寸错用视口维（background-margin-root 渐变 600 应 300）。
-            let (img_w, img_h, img_ratio, bg_no_ratio) = match layer {
+            // g46/R5596：固有维源 url 统一（url 层=本身、image-set=选中源；密度仅
+            // image-set 非 1——url 层除法恒等）。选源失败 → None 走定位区回退（绘制
+            // 臂同为 none，无观感）。
+            let nat_url_density: Option<(&str, f32)> = match layer {
                 // css-values-5 带修饰符 url：尺寸/比例取内层 url 同径。
                 BackgroundImageComputedValue::Url(url) | BackgroundImageComputedValue::UrlWithModifiers(url, _) => {
+                    Some((url.as_str(), 1.0))
+                }
+                BackgroundImageComputedValue::ImageSet(_) => image_set_draw.as_ref().map(|(u, d)| (u.as_str(), *d)),
+                _ => None,
+            };
+            let (img_w, img_h, img_ratio, bg_no_ratio) = match nat_url_density {
+                Some((url, density)) => {
                     let key = image_resource_key(url, self.document_url.as_deref());
                     let bg_no_ratio = self.image_no_ratio_keys.get(&key).copied();
                     let bg_ratio = self.image_ratio_keys.get(&key).copied();
@@ -1115,7 +1136,13 @@ impl super::Painter {
                         let w = origin_w.min(origin_h * ratio);
                         (w, w / ratio, Some(ratio), None)
                     } else {
-                        let (iw, ih) = self.get_image_size(key).unwrap_or((origin_w, origin_h));
+                        // g46/R5596：image-set 密度校正（css-images-4 #image-set-notation）
+                        // ——位图解码像素 ÷ 选中 dppx = CSS-px 固有维；ratio 两轴同除
+                        // 不变式，除后仍等原比。
+                        let (iw, ih) = self
+                            .get_image_size(key)
+                            .map(|(w, h)| (w / density, h / density))
+                            .unwrap_or((origin_w, origin_h));
                         let ratio = if iw > 0.0 && ih > 0.0 { Some(iw / ih) } else { None };
                         (iw, ih, ratio, None)
                     }
@@ -1125,7 +1152,7 @@ impl super::Painter {
                 // 固有比例且无固有维时，单值尺寸的 auto 维取定位区该维（`200px
                 // auto` 在 400×400 定位区应 200×400）；旧伪比 Some(origin_w/origin_h)
                 // 使 auto 维按定位区比例推导（041/042 渲 200×200）。
-                _ => (origin_w, origin_h, None, None),
+                None => (origin_w, origin_h, None, None),
             };
 
             // size/position 相对 positioning area（origin）解析（fixed 时 origin=视口）。
@@ -1152,16 +1179,27 @@ impl super::Painter {
             let positioned_x = origin_x + offset_x + anchor_x;
             let positioned_y = origin_y + offset_y + anchor_y;
 
-            match layer {
-                BackgroundImageComputedValue::None => {}
-                // light-dark() 支内 none 的透明图像展开——无背景绘制（同 none）。
-                BackgroundImageComputedValue::TransparentImage => {}
-                // g45：image-set() 绘制未实现（值此前被 apply 拒收，按 none
-                // 处理零视觉漂移；FIXME: image-set 选项选源绘制刀）。
-                BackgroundImageComputedValue::ImageSet(_) => {}
+            // g46/R5596：绘制 key 统一——url 层=本身；image-set=选中源 url；选源失败/
+            // 其他层 None（渐变等走专属臂）。url 仅用于派生 key，发射体全用 key——
+            // image-set 与 Url 层共享 repeat/环带/滤镜同一发射体。
+            let paint_key = match layer {
                 // css-values-5 带修饰符 url：绘制取内层 url 与 Url 同径。
                 BackgroundImageComputedValue::Url(url) | BackgroundImageComputedValue::UrlWithModifiers(url, _) => {
-                    let key = image_resource_key(url, self.document_url.as_deref());
+                    Some(image_resource_key(url, self.document_url.as_deref()))
+                }
+                BackgroundImageComputedValue::ImageSet(_) => image_set_draw
+                    .as_ref()
+                    .map(|(u, _)| image_resource_key(u, self.document_url.as_deref())),
+                _ => None,
+            };
+            match (paint_key, layer) {
+                (_, BackgroundImageComputedValue::None) => {}
+                // light-dark() 支内 none 的透明图像展开——无背景绘制（同 none）。
+                (_, BackgroundImageComputedValue::TransparentImage) => {}
+                // g46/R5596：url 层与 image-set 选中源共用同一 Url 发射体
+                //（css-images-4 #image-set-notation）；选源失败 paint_key=None，
+                // 落尾部防御臂同 none（g45 旧 no-op 刀位）。
+                (Some(key), _) => {
 
                     // R2312：repeat 平铺 painting area（clip）/ space·round 适配 positioning area（origin）。
                     // R3927：img_ratio 传入——round 缩放一轴后另一轴按比例重推导
@@ -1282,7 +1320,7 @@ impl super::Painter {
                         y += tile_h;
                     }
                 }
-                BackgroundImageComputedValue::Gradient(gradient) => {
+                (_, BackgroundImageComputedValue::Gradient(gradient)) => {
                     let rect = Rect::new(positioned_x, positioned_y, sized_w, sized_h);
                     let font_size = zero_style_system::computed::resolve_length(&style.font_size, 16.0, None, None);
                     // R4083：按 background-repeat 平铺渐变（CSS Backgrounds §3.4）——每 tile
@@ -1406,8 +1444,9 @@ impl super::Painter {
                         }
                     }
                 }
-                // loop 顶 inner() 已剥 filter() 壳——静态穷尽防御臂（运行时不可达）。
-                BackgroundImageComputedValue::Filtered { .. } => {}
+                // loop 顶 inner() 已剥 filter() 壳（Filtered 不可达）＋image-set 选源
+                // 失败——同按 none（g46/R5596 穷尽防御臂）。
+                (None, _) => {}
             }
         }
     }

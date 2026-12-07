@@ -833,6 +833,10 @@ pub fn apply_property_value_with_quirks(
                             }
                         }
                         ListStyleImageValue::Url(url) => ListStyleImageComputedValue::Url(url),
+                        // g46/R5596：image-set() AST 暂存透传（css-images-4
+                        // #image-set-notation）——选源在绘制/串化消费点做
+                        //（paint/bridge 与 background/content 同口径）。
+                        ListStyleImageValue::ImageSet(is) => ListStyleImageComputedValue::ImageSet(is),
                         ListStyleImageValue::LightDark {
                             light,
                             dark: dark_branch,

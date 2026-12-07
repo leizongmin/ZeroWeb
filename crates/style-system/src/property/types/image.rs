@@ -322,6 +322,10 @@ pub enum ListStyleImageComputedValue {
     None,
     /// url(<string>)。
     Url(String),
+    /// image-set(…) 选中源展开前的 AST 暂存（css-images-4 #image-set-notation，
+    /// https://drafts.csswg.org/css-images-4/#image-set-notation）——绘制/串化期按
+    /// 选中 url 消费（同 BackgroundImageComputedValue::ImageSet 面）。
+    ImageSet(zero_css_parser::values::ImageSetValue),
     /// image(rgba(0, 0, 0, 0)) — light-dark() 支内 none 的 computed 展开
     ///（css-color-5 #valdef-light-dark-none，同 BackgroundImageComputedValue::TransparentImage）。
     TransparentImage,

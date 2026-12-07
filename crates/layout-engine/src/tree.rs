@@ -3218,9 +3218,13 @@ pub(crate) fn is_replaced_with_fallback(computed: &ComputedStyle, doc: &Document
 }
 
 fn is_content_url_element(computed: &ComputedStyle) -> bool {
+    // g46/R5596：image-set() 内容同 element-becomes-replaced（css-content-3
+    // #content-property：content 接受 <image>，image-set() 是 <image>——
+    // https://drafts.csswg.org/css-images-4/#image-set-notation）。
     matches!(
         computed.content,
         zero_style_system::property::types::ContentComputedValue::Url(_)
+            | zero_style_system::property::types::ContentComputedValue::ImageSet(_)
     )
 }
 

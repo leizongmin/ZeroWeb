@@ -1627,6 +1627,12 @@ pub fn extract_css_image_urls(css: &str) -> Vec<String> {
     let mut brace_depth: i32 = 0;
     let mut font_face_depth: i32 = 0; // >0 表示当前在 @font-face 块内（记录其 brace 层）
     let mut pending_at: Option<String> = None;
+    // g46/R5596：image-set() 实参域深度——css-images-4 #image-set-notation 选项
+    // `<image>` 允许**引号串形态**（`image-set("a.png" 1x)`，`<url>` 串形等价
+    // url()）；tokenizer 对其发 String 词元而非 Url。粗粒度计数：遇 image-set/
+    // -webkit-image-set 函数词元 +1、RParen -1（嵌套非 image-set 函数的开闭
+    // 近似抵消，多抓无害——重复入集已去重、多抓仅多一次解码缓存）。
+    let mut image_set_depth: i32 = 0;
     for spanned in Tokenizer::new(css) {
         match spanned.token {
             Token::AtKeyword(name) => pending_at = Some(name),
@@ -1665,6 +1671,24 @@ pub fn extract_css_image_urls(css: &str) -> Vec<String> {
                 if !raw.is_empty() && !urls.iter().any(|x: &String| x == raw) {
                     urls.push(raw.to_string());
                 }
+            }
+            // g46/R5596：image-set() 引号串选项抓取（非空；painter 选源同串哈希
+            // ——decode 面闭合，裸串案 image-set-no-url-rendering 绘制不再空白）。
+            Token::String(ref s)
+                if image_set_depth > 0
+                    && font_face_depth == 0
+                    && !s.is_empty()
+                    && !urls.iter().any(|x: &String| x == s) =>
+            {
+                urls.push(s.clone());
+            }
+            Token::Function(ref name)
+                if name.eq_ignore_ascii_case("image-set") || name.eq_ignore_ascii_case("-webkit-image-set") =>
+            {
+                image_set_depth += 1;
+            }
+            Token::RParen => {
+                image_set_depth = (image_set_depth - 1).max(0);
             }
             _ => {}
         }

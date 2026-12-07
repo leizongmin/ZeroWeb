@@ -1529,7 +1529,7 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         "tab-size" => tab_size_to_css(&style.tab_size, font_size_px),
         // ── border-spacing / list-style-image / font-size-adjust（R2735）── 补齐 table/list/font 簇。
         "border-spacing" => border_spacing_to_css(&style.border_spacing),
-        "list-style-image" => list_style_image_to_css(&style.list_style_image),
+        "list-style-image" => list_style_image_to_css(&style.list_style_image, element_color, font_size_px),
         "font-size-adjust" => font_size_adjust_to_css(&style.font_size_adjust),
         // ── border-image-source / object-position / quotes（R2736）── 简单枚举收尾。
         // border-image-source：None/Url，复用 R2735 list-style-image 的 url() 引号模式。
@@ -2300,13 +2300,15 @@ fn border_spacing_to_css(s: &BorderSpacingComputedValue) -> String {
 }
 
 /// list-style-image：CSS List 列表标记图。None→none；Url(s)→`url("<s>")`（对齐 Chromium 引号形式）。
-/// **补齐 list-style 簇**（type/position 已覆，+image）。
-fn list_style_image_to_css(i: &ListStyleImageComputedValue) -> String {
+/// **补齐 list-style 簇**（type/position 已覆，+image）。g46/R5596：ImageSet 走
+/// background 同款 image-set computed 串化（css-images-4 #image-set-notation）。
+fn list_style_image_to_css(i: &ListStyleImageComputedValue, element_color: &ColorValue, font_size_px: f64) -> String {
     match i {
         ListStyleImageComputedValue::None => "none".to_string(),
         // light-dark() 支内 none 的 computed 展开（css-color-5 #valdef-light-dark-none）。
         ListStyleImageComputedValue::TransparentImage => "image(rgba(0, 0, 0, 0))".to_string(),
         ListStyleImageComputedValue::Url(u) => format!("url(\"{u}\")"),
+        ListStyleImageComputedValue::ImageSet(is) => image_set_to_css(is, element_color, font_size_px),
     }
 }
 
@@ -2895,10 +2897,15 @@ fn rule_color_list_to_gcs(
 /// `list-style` 简写：`position || image || type`（CSS Lists）。CSSOM 序列化恒 3 段 `"position image type"`。
 /// Chromium oracle：默认→`"outside none disc"`、`list-style:square inside`→`"inside none square"`。
 fn list_style_shorthand_to_css(style: &ComputedStyle) -> String {
+    // image-set 选项渐变支串化需元素 font-size（em 残余单位兜底；同主路径口径）。
+    let font_size_px = match &style.font_size {
+        LengthValue::Px(v) => *v,
+        _ => 16.0,
+    };
     format!(
         "{} {} {}",
         list_style_position_str(&style.list_style_position),
-        list_style_image_to_css(&style.list_style_image),
+        list_style_image_to_css(&style.list_style_image, &style.color, font_size_px),
         list_style_type_str(&style.list_style_type),
     )
 }

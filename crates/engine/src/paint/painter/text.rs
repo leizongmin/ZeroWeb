@@ -1003,10 +1003,20 @@ impl super::Painter {
                 zero_style_system::property::types::ContentComputedValue::Filtered { filters, .. } => Some(filters),
                 _ => None,
             };
-        let src = if let zero_style_system::property::types::ContentComputedValue::Url(u) = style.content.inner() {
-            u.clone()
+        // g46/R5596：image-set() 内容选源（css-images-4 #image-set-notation）——
+        // 选中 url 绘制，密度校正固有维（÷dppx：0.5x 的 100×50 → 200×100 CSS-px，
+        // 与设备 DPR 无关）；选源目标=设备 DPR 1.0（FIXME: DPR 布管后透传）。
+        let content_url_density: Option<(String, f64)> = match style.content.inner() {
+            zero_style_system::property::types::ContentComputedValue::Url(u) => Some((u.clone(), 1.0)),
+            zero_style_system::property::types::ContentComputedValue::ImageSet(is) => {
+                crate::paint::resolve_image_set_source(&is.options, 1.0)
+            }
+            _ => None,
+        };
+        let (src, content_density) = if let Some((u, d)) = content_url_density {
+            (u, d)
         } else {
-            match &node.kind {
+            let s = match &node.kind {
                 NodeKind::Element(elem) if elem.local_name() == "img" => {
                     let _ = elem;
                     // s306：src → srcset → picture/source 密度择优图源，paint
@@ -1028,7 +1038,8 @@ impl super::Painter {
                     elem.get_attribute("src").unwrap_or_default()
                 }
                 _ => return,
-            }
+            };
+            (s, 1.0)
         };
         if src.is_empty() {
             return;
@@ -1048,8 +1059,13 @@ impl super::Painter {
         let image_key = ImageKey::new(image_hash);
 
         // 与布局阶段保持一致：优先使用解码后的真实图片尺寸；若图片未进入缓存，再回退到
-        // HTML width/height 属性，最后才退回容器尺寸。
-        let decoded_size = self.get_image_size(image_hash);
+        // HTML width/height 属性，最后才退回容器尺寸。g46/R5596：image-set 密度校正
+        //（css-images-4 #image-set-notation）仅作用于解码位图像素（÷选中 dppx =
+        // CSS-px 固有维）；HTML width/height 属性回退是作者声明的 CSS-px 语义，
+        // 不参与密度除法。
+        let decoded_size = self
+            .get_image_size(image_hash)
+            .map(|(w, h)| (w / content_density as f32, h / content_density as f32));
         let (intrinsic_w, intrinsic_h) = get_img_intrinsic_size(node, decoded_size, container_w, container_h);
 
         let (img_x, img_y, img_w, img_h) = compute_object_fit_rect(

@@ -400,8 +400,13 @@ impl fmt::Display for Token {
 }
 
 fn url_needs_quoted_serialization(s: &str) -> bool {
-    s.chars()
-        .any(|ch| ch.is_whitespace() || matches!(ch, '"' | '\'' | '(' | ')'))
+    // 空 url 值序列化恒引号形 `url("")`（css-syntax-3 #serialize-a-url：empty
+    // value → quoted string）。裸形 `url()` 经声明值重建（Display）往返后会被
+    // url payload 解析面拒收（引号壳丢失，g46/R5596 image-set(url("") ...) 空
+    // 选项案驱动——页面级声明整条丢失而值级直调全通）。
+    s.is_empty()
+        || s.chars()
+            .any(|ch| ch.is_whitespace() || matches!(ch, '"' | '\'' | '(' | ')'))
 }
 
 fn escape_css_string_for_url(s: &str) -> String {

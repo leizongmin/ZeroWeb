@@ -921,22 +921,34 @@ impl RenderPipeline {
         let mut targets: Vec<(NodeId, f32, f32)> = Vec::new();
         for (&nid, st) in styles.iter() {
             // R5022：filter() 图像函数内层 url 同样按图像固有尺寸定尺（剥壳取 url）。
-            if let ContentComputedValue::Url(u) = st.content.inner() {
-                if doc.get(nid).is_some_and(|n| match &n.kind {
-                    zero_dom::NodeKind::Element(e) => {
-                        e.get_attribute("width").is_some() || e.get_attribute("height").is_some()
-                    }
-                    _ => false,
-                }) {
-                    continue;
+            // g46/R5596：image-set() 选源定尺（css-images-4 #image-set-notation）——
+            // 选中选项 url 查解码尺寸，密度校正固有维（÷dppx：0.5x 的 100×50 →
+            // 200×100 CSS-px，与设备 DPR 无关）；选源目标=设备 DPR 1.0
+            //（FIXME: DPR 布管后透传）。
+            let url_density: Option<(String, f64)> = match st.content.inner() {
+                ContentComputedValue::Url(u) => Some((u.clone(), 1.0)),
+                ContentComputedValue::ImageSet(is) => {
+                    crate::paint::resolve_image_set_source(&is.options, 1.0)
                 }
-                let key = crate::paint::image_resource_key(u, self.document_url.as_deref());
-                if let Some(&(w, h)) = self.image_sizes.get(&key)
-                    && w > 0.0
-                    && h > 0.0
-                {
-                    targets.push((nid, w, h));
+                _ => None,
+            };
+            let Some((u, dppx)) = url_density else {
+                continue;
+            };
+            if doc.get(nid).is_some_and(|n| match &n.kind {
+                zero_dom::NodeKind::Element(e) => {
+                    e.get_attribute("width").is_some() || e.get_attribute("height").is_some()
                 }
+                _ => false,
+            }) {
+                continue;
+            }
+            let key = crate::paint::image_resource_key(&u, self.document_url.as_deref());
+            if let Some(&(w, h)) = self.image_sizes.get(&key)
+                && w > 0.0
+                && h > 0.0
+            {
+                targets.push((nid, w / dppx as f32, h / dppx as f32));
             }
         }
         for (nid, w, h) in targets {

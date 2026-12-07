@@ -650,6 +650,74 @@ pub fn image_resource_key(src: &str, document_url: Option<&str>) -> u64 {
         .unwrap_or_else(|| src.to_string());
     simple_hash(&resolved)
 }
+
+/// image-set() 选源（css-images-4 #image-set-notation）：返回选中选项的 `(url, dppx)`。
+///
+/// 候选过滤：仅取 `url()` 形选项参选——渐变/透明层无固有密度语义（FIXME: 混合
+/// 选项完整选源序）；`type(<mime>)` 命中解码面支持白名单（png/apng/jpeg/gif/
+/// webp/avif/bmp/x-icon/svg+xml）才参选，白名单外剔除（image-set-type-unsupported
+/// 案语义：全选项被剔=set 空≠非法，层按 none 不回退前声明）；分辨率缺省 1x；
+/// calc 折叠失败（None/NaN/非正）的选项非法剔除（负/零分辨率 parse 期已拒，
+/// 防御正非零口径）。
+/// 选源规则：分辨率最接近 `target_dppx`（设备 DPR）的候选，同距取源序在前者
+///（first-match）。返回的 dppx 供密度校正——选中图像固有维 ÷ dppx 即 image-set()
+/// 的 CSS-px 固有尺寸（css-images-4：与设备 DPR 无关，`0.5x` 的 100×50 → 200×100）。
+pub(crate) fn resolve_image_set_source(
+    options: &[zero_css_parser::values::ImageSetOptionValue],
+    target_dppx: f64,
+) -> Option<(String, f64)> {
+    use zero_css_parser::values::{BackgroundImageValue, ImageSetResolution};
+    // `type()` MIME 白名单（css-images-4 #image-set-notation「remove any options that
+    // specify an unknown or unsupported MIME type」）：解码面=位图/SVG 的支持类型，
+    // 白名单外（含 `image/unsupported` 形合法但无解码器者）剔出参选——全选项被剔
+    // 时 set 空不回退前声明（空集≠非法，层按 none）。FIXME: 白名单近似，解码器
+    // 注册面扩展时应同步。
+    const SUPPORTED_MIME: [&str; 10] = [
+        "image/png",
+        "image/apng",
+        "image/jpeg",
+        "image/jpg",
+        "image/gif",
+        "image/webp",
+        "image/avif",
+        "image/bmp",
+        "image/x-icon",
+        "image/svg+xml",
+    ];
+    let mut best: Option<(String, f64, f64)> = None; // (url, dppx, |dppx − target|)
+    for opt in options {
+        if let Some(mime) = &opt.mime
+            && !SUPPORTED_MIME.contains(&mime.trim().to_ascii_lowercase().as_str())
+        {
+            continue;
+        }
+        let dppx = match &opt.resolution {
+            None => 1.0,
+            Some(ImageSetResolution::Plain { dppx, .. }) => *dppx,
+            Some(ImageSetResolution::Calc { folded_dppx, .. }) => match folded_dppx {
+                Some(v) if v.is_finite() && *v > 0.0 => *v,
+                _ => continue,
+            },
+        };
+        if dppx <= 0.0 {
+            continue;
+        }
+        let BackgroundImageValue::Url(url) = opt.image.as_ref() else {
+            continue;
+        };
+        // 空 url 选项剔除（css-images-4：fetch 必败无效应；image-set-empty-url
+        // 案语义——`url("") 2x` 不参选，落 `url(a.png) 1x`）。
+        if url.is_empty() {
+            continue;
+        }
+        let dist = (dppx - target_dppx).abs();
+        // 同距严格 `<` 保首序（first-match）。
+        if best.as_ref().is_none_or(|(_, _, d)| dist < *d) {
+            best = Some((url.clone(), dppx, dist));
+        }
+    }
+    best.map(|(url, dppx, _)| (url, dppx))
+}
 /// R4296（CSS2 §8.3/§8.4 + filter-effects-2 #BackdropFilterProperty）：inline 非原子盒的
 /// 垂直 border-box **缺失外延量** `(top, bottom)`（R4297 改口径：缺失量 = CSS 厚度 − 盒
 /// 已含厚度，非全额 CSS 厚度）。

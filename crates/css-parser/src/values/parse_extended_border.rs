@@ -442,6 +442,10 @@ pub enum ListStyleImageValue {
     None,
     /// url(<string>) — 列表标记图片。
     Url(String),
+    /// image-set(…) — css-images-4 #image-set-notation 选项列 AST 暂存
+    ///（https://drafts.csswg.org/css-images-4/#image-set-notation）；<image> 全集
+    /// 成员，computed 期选源展开（apply.rs，同 background/content 面）。
+    ImageSet(crate::values::ImageSetValue),
     /// light-dark(L, D) — CSS Color 5 图像上下文分支函数
     ///（https://drafts.csswg.org/css-color-5/#funcdef-light-dark）。语义同
     /// BackgroundImageValue::LightDark：声明期暂存双支 AST，computed 期按
@@ -466,6 +470,12 @@ pub fn parse_list_style_image(value: &str) -> Option<ListStyleImageValue> {
         let inner = value.get(4..value.len() - 1)?;
         let url = super::parse_extended_visual::parse_css_url_payload(inner)?;
         return Some(ListStyleImageValue::Url(url));
+    }
+    // g46/R5596：image-set()（css-images-4 #image-set-notation）——选项 AST 与
+    // background/content 同源 parse_image_set_value；负/零分辨率在其内已拒。
+    if super::parse_extended_visual::is_image_set_prefixed(value) {
+        let is = super::parse_extended_visual::parse_image_set_value(value)?;
+        return Some(ListStyleImageValue::ImageSet(is));
     }
     // light-dark(L, D)（css-color-5 §funcdef-light-dark）：恰两参顶层逗号分割，
     // 各支递归走 list-style-image 语法（none/url）。
