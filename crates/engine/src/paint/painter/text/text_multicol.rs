@@ -8,7 +8,7 @@ use zero_layout_engine::LayoutBox;
 use zero_render_foundation::color::Color;
 use zero_render_foundation::geometry::Rect;
 use zero_render_foundation::primitive::{LineCap, StrokePrimitive};
-use zero_style_system::{ColumnCountComputedValue, ColumnWidthComputedValue, ComputedStyle};
+use zero_style_system::{ColumnCountComputedValue, ColumnWidthComputedValue, ComputedStyle, WritingModeValue};
 
 use crate::paint::color::resolve_color_current;
 
@@ -662,6 +662,10 @@ impl super::super::Painter {
         let content_x = abs_x + box_node.border_left + box_node.padding_left;
         let content_y = abs_y + box_node.border_top + box_node.padding_top;
         let content_w = box_node.content_width;
+        // 竖排 writing mode（css-writing-modes-3）：列沿 inline 轴（y 向）排列、
+        // 行沿块轴（x 向）——wrap 规则几何轴互换（writing-mode 语料 4 容器实证：
+        // REF col rule=横条@列带邻隙、row rule=竖条@行带邻隙）。
+        let vertical_text = !matches!(style.writing_mode, WritingModeValue::HorizontalTb);
         let font_size_px = match style.font_size {
             LengthValue::Px(s) => s as f32,
             _ => 16.0,
@@ -748,7 +752,33 @@ impl super::super::Painter {
 
         // 列规则：行内相邻在场列间隙；端点 inset 按上方 §3.3 分类（容器缘=cap、
         // 行隙 junction 交叉行条在场）。
-        if !col_hidden && col_rule_w > 0.5 {
+        // 竖排轴互换：列条=横条@列带（rows）邻隙中线、沿 x 连续段（§3.2 multicol
+        // column break 默认连续；与行隙竖条的交叉在条中部非端点，§3.3 junction
+        // 端点分类不适用——端点恒容器缘 cap）。
+        if !col_hidden && col_rule_w > 0.5 && vertical_text {
+            for g in 0..rows.len().saturating_sub(1) {
+                let (lo, hi) = (rows[g].1, rows[g + 1].0);
+                if hi - lo <= 0.5 {
+                    continue;
+                }
+                let x0 = col_cap_start;
+                let x1 = content_w - col_cap_end;
+                if x1 - x0 <= 0.5 {
+                    continue;
+                }
+                let rule_y = content_y + (lo + hi) / 2.0 - col_rule_w / 2.0;
+                // FIXME: sideways-lr inline B→T 颜色序号反转未实现（单色语料不触发）。
+                self.emit_wrap_rule_segment(
+                    content_x + x0,
+                    rule_y,
+                    x1 - x0,
+                    col_rule_w,
+                    false,
+                    col_style_v,
+                    col_color_at(g),
+                );
+            }
+        } else if !col_hidden && col_rule_w > 0.5 {
             let last = rows.len() - 1;
             let gaps_per_row = rows.first().map_or(0, |r| r.2.len().saturating_sub(1));
             let total_col_gaps = gaps_per_row * rows.len();
@@ -803,7 +833,45 @@ impl super::super::Painter {
         // 行距带——spanner 叠带不产生行规则）；§3.1.2 break=intersection 在列隙
         // junction 拆段（multicol row 默认 none→连续段），端点 inset 按 §3.3
         // 分类（交叉列条在场=junction 槽，容器缘/无交叉条=cap 槽）。
-        if !row_hidden && row_rule_w > 0.5 {
+        // 竖排轴互换：行条=竖条@行带（cols 去重全集）邻隙中线、沿 y 连续段。
+        if !row_hidden && row_rule_w > 0.5 && vertical_text {
+            // 行带区间=(col_x, col_x+col_w)——元组第二位是宽非 x 端点（mvwm 12
+            // items 3 行带实证：首带 x=0 时 col_w==x_end 巧合掩盖错位）。
+            let mut bands: Vec<(f32, f32)> = rows.iter().flat_map(|r| r.2.iter().map(|&(x, w)| (x, x + w))).collect();
+            bands.sort_by(|a, b| a.0.total_cmp(&b.0));
+            bands.dedup_by(|a, b| (a.0 - b.0).abs() <= 0.5 && (a.1 - b.1).abs() <= 0.5);
+            let content_h = box_node.content_height;
+            let n_gaps = bands.len().saturating_sub(1);
+            for g in 0..n_gaps {
+                let (lo, hi) = (bands[g].1, bands[g + 1].0);
+                if hi - lo <= 0.5 {
+                    continue;
+                }
+                let y0 = row_cap_start;
+                let y1 = content_h - row_cap_end;
+                if y1 - y0 <= 0.5 {
+                    continue;
+                }
+                let rule_x = content_x + (lo + hi) / 2.0 - row_rule_w / 2.0;
+                // §4.6 placement 起赋侧：*rl 块轴 R→L 隙序 0=右隙、*lr L→R 序 0=左隙
+                //（mvwm REF 实证 vertical-rl purple@左隙/orange@右隙、vertical-lr 反之）。
+                let gi = if style.writing_mode.is_block_flow_rl() {
+                    n_gaps - 1 - g
+                } else {
+                    g
+                };
+                // FIXME: break=intersection 竖排拆段未实现（语料 row break 默认 none）。
+                self.emit_wrap_rule_segment(
+                    rule_x,
+                    content_y + y0,
+                    row_rule_w,
+                    y1 - y0,
+                    true,
+                    row_style_v,
+                    row_color_at(gi),
+                );
+            }
+        } else if !row_hidden && row_rule_w > 0.5 {
             let rule_bands: Vec<(f32, f32)> = match &gap_bands {
                 Some(gb) => gb.clone(),
                 None => (0..rows.len() - 1).map(|g| (rows[g].1, rows[g + 1].0)).collect(),
