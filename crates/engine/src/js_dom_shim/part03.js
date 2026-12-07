@@ -29258,6 +29258,36 @@
       // handle 的 proxy → 返该容器）。WPT single-activation 的 clone checkbox
       // connected 判定（parentNode 上行）依赖此链。
       if (typeof _handleChildren !== 'undefined' && _handleChildren) {
+        // k247（wptfyi-dom gethtml 页膨胀刀，2026-12-07）：sweep 资格门——三类句柄
+        // 的全扫恒空转（miss 答案可静态证明），跳过＝直落 R51 fallback（null），
+        // 与全扫 miss 汇点一致：
+        // ① `_zwHandleCreateTag` 在册（createElement 产物）——入 handle 容器的插入
+        //   臂均写父反链（_recordHandleChild / _zwForceParentLink / k228 flatten），
+        //   反链 miss ⇒ 必不在任何容器数组；全扫只为证明 miss，O(注册表)/读是
+        //   gethtml 页每操作成本随进度线性涨的主鲸（探针 R155 计账：jdet 相
+        //   847ms 全在 2.25M sweep 迭代）。parse 元素产物经 `_wcRebuildAsHandle`
+        //   重建臂仍走 createElement（同册盖章）；真正漏册的仅未登记出生点。
+        // ② `_fragmentHandles`（fragment/声明式影根伪句柄）——spec parentNode 恒
+        //   null；flatten 臂永不把 fragment 留作容器子（k228 契约）。
+        // ③ `_shadowHandles`（影根）——树父是宿主（_shadowHandleMeta），非任何
+        //   容器数组成员。
+        // ④ `_textHandles`/`_commentHandles`/`_piHandles`（字符数据工厂产物——
+        //   s433 约定全出生点补印）：同①不变量，入容器臂（append/insert trap、
+        //   `_wcRebuildAsHandle` 重建臂 splitText handle 域走 doc.createTextNode＋
+        //   标准插入）均写父反链；反链 miss ⇒ 不在容器。getHTML 序列化/预插
+        //   校验走对解析文本柄的 .parentNode 读，每 op 一次 O(注册表) 全扫
+        //   （jset 相 400 op＝400 扫×2.3k 迭代，页尾注册表线性涨）——第二鲸。
+        //   漏印出生点不在此册 → 保守保持全扫，只影响速度不影响正确性。
+        // 回归裁定走电池 A/B（R155 钉面：single-activation clone connected、
+        // TreeWalker-walking-outside-a-tree、Node-isConnected-shadow-dom）。
+        var _r155Skip =
+          (globalThis._zwHandleCreateTag && globalThis._zwHandleCreateTag[String(handle)] !== undefined) ||
+          (_fragmentHandles && _fragmentHandles[handle]) ||
+          (_shadowHandles && _shadowHandles[handle]) ||
+          (_textHandles && _textHandles[handle]) ||
+          (_commentHandles && _commentHandles[handle]) ||
+          (_piHandles && _piHandles[handle]);
+        if (!_r155Skip) {
         // 刀127（R155 sweep 频次税）：sweep 结果是 `_handleChildren` 状态的纯函数，
         // 按 `_zwParentLinkGen` 结构代际（t8 同源印章；bump 挂点＝_mo_notify
         // childList 记账 / pending reset / apply 代际钩子，part01 `_zwParentLinkBump`）
@@ -29301,6 +29331,7 @@
         }
         // _r155m === null：同代已证 miss——直落 R51 fallback（host 路径返 null，
         // polyfill 路径与原全扫 miss 汇点一致）。
+        }
       }
       // R51：无链的纯 detached handle 节点（createElement 后未 append）→ null（spec：
       // detached 节点 parentNode 为 null）。旧 fallback 猜 body 是 WPT dom/common.js

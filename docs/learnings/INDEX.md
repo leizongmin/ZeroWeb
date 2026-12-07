@@ -5,15 +5,18 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（355）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（358）
 
 - 2026-12-07 [无 DOM mutation 的运行时态变化后，布局同步须按读形分三面承接；强制刷新须作用域门控](bugs/2026-12/2026-12-07-runtime-state-layout-sync-three-faces.md) — engine,style-system,webview,wpt-runner
 - 2026-12-07 [inline 容器内连续 inline 兄弟子元素无独立盒——gBCR/命中环全零，rect 读陷阱](bugs/2026-12/2026-12-07-inline-container-children-zero-rects.md) — layout-engine,engine,rect
+- 2026-12-07 [跨 part 协议状态（哨/旗标/门）单端落地＝静默失效，solo 全绿而电池显形](bugs/2026-12/2026-12-07-cross-part-gate-single-side-silent-inert.md) — engine
+- 2026-12-07 [比较器恒 0 退化被首个真依赖翻序的消费面逼出（s81 `_zwDocPosCmp` b 链游标笔误）](bugs/2026-12/2026-12-07-comparator-degenerate-zero-first-real-order-consumer.md) — engine
 - 2026-12-06 [try/catch 吞接口链挂 throw＝原型链静默缺，钉测 instanceof 才暴露](bugs/2026-12/2026-12-06-try-catch-swallows-prototype-chain-wiring-order.md) — engine
 - 2026-12-06 [supports 门放行先于写面就绪＝病态值首次真写入毒化（k303 time EOF 臂 33 键 P2F 教训）](bugs/2026-12/2026-12-06-supports-gate-outpaces-write-face-first-write-poison.md) — style-system,engine,css-parser
 - 2026-12-06 [shim 缺全局接口＝引用页在首个引用点整页全灭的勘形指纹](bugs/2026-12/2026-12-06-shim-global-interface-missing-referenceerror-fingerprint.md) — engine, wpt-runner
 - 2026-12-06 [因子矩阵×判别电池定谳放行类毒化——k302b「必要载体∧零收益」仲裁与 solo/battery 同谱校验](bugs/2026-12/2026-12-06-poison-factor-matrix-discriminative-battery.md) — zero-wpt-runner,style-system,testing
 - 2026-12-06 [放行类修复的存储层清白＝假无辜证据（k302b ∞ 形 33 键毒化勘形教训）](bugs/2026-12/2026-12-06-over-acceptance-storage-clean-false-innocence.md) — style-system,engine,css-parser
+- 2026-12-06 [logical sizing htb 槽钉死的「同错自洽通过」假象与 frame 版延迟臂的净负账本](bugs/2026-12/2026-12-06-logical-sizing-htb-slot-self-consistent-pass.md) — style-system,layout-engine
 - 2026-12-06 [逻辑别名 revert-* 保留关键字按胜者 map 迭代序覆写物理槽＝per-render 硬币](bugs/2026-12/2026-12-06-logical-alias-retained-keyword-iteration-coin.md) — style-system,engine
 - 2026-12-05 [WPT support 判官形走对象枚举时，实现侧可枚举内部槽是全局假红面（k197a 判读实证）](bugs/2026-12/2026-12-05-wpt-support-judge-enumerable-internal-slots.md) — engine
 - 2026-12-05 [wpt-runner 探测环胶水裸读破表致整页 wholesale Fail——页级 Fail 行可能不是页面语义失败](bugs/2026-12/2026-12-05-wpt-runner-probe-glue-timers-hole-crash.md) — wpt-runner
@@ -425,8 +428,9 @@
 - 2026-08-05 [回调闭包 Send+Sync 约束：不能缓存 Document](patterns/2026-08/2026-08-05-callback-closure-send-sync-no-document.md) — zero-engine（js_dom_bridge.rs）, zero-script-sandbox（register_callback）, zero-dom（Document）
 - 2026-07-20 [经验：reftest 布局诊断必须用 empirical ZW-output 验证，不能只靠 code-trace](patterns/2026-07/2026-07-20-reftest-layout-diagnosis-empirical-verification.md) — tests/wpt-runner（reftest harness）, crates/layout-engine（multicol 等）
 
-## Performance — 性能优化经验（49）
+## Performance — 性能优化经验（50）
 
+- 2026-12-07 [探针语境证伪 ≠ 真页语境无效——贴预算面判读需 ×N 真时长＋终字节复跑双证](performance/2026-12/2026-12-07-probe-context-falsification-and-budget-boundary-variance.md) — engine
 - 2026-11-04 [缓存键携带每次写都变的版本计数（mlen）——写读交织下缓存归零，每读全量重建](performance/2026-11/2026-11-04-rect-cache-key-mlen-full-rebuild-per-write-read.md) — engine
 - 2026-11-01 [per-call 重算视图 × mutation 循环 = 单调用线性化后的 O(n²) 地板](performance/2026-11/2026-11-01-per-call-recompute-view-mutation-loop-quadratic-floor.md) — engine/js-dom-shim
 - 2026-10-30 [push-only 注册表 + length-only gate 后的 O(n) 预处理 = 填充序列 O(n²)](performance/2026-10/2026-10-30-ring-registry-length-gate-hidden-quadratic.md) — engine/js-dom-shim
