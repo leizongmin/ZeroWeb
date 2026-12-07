@@ -5,6 +5,7 @@
 
 use zero_css_parser::values::LengthValue;
 use zero_layout_engine::LayoutBox;
+use zero_render_foundation::color::Color;
 use zero_render_foundation::geometry::Rect;
 use zero_render_foundation::primitive::{LineCap, StrokePrimitive};
 use zero_style_system::{ColumnCountComputedValue, ColumnWidthComputedValue, ComputedStyle};
@@ -136,6 +137,16 @@ fn column_gap_px(style: &ComputedStyle, content_width: f32) -> f32 {
 impl super::super::Painter {
     /// 绘制多列布局的 column-rule（列之间的分隔线）。
     pub(crate) fn paint_column_rules(&mut self, box_node: &LayoutBox, abs_x: f32, abs_y: f32, style: &ComputedStyle) {
+        // R5604（css-multicol-2 #cwr + css-gaps-1 §gap-rules）：wrap 行模型容器改走
+        // wrap 规则路径——列条按 wrap 行分段（行隙断开）、行规则绘于行隙带中央、
+        // cap-start/end inset 作用于逻辑线两端。legacy 连续列条与 ref 分段形不符
+        //（multicol-gap-decorations-037/038：行隙白隙 + 行规则 + 负 inset 越缘 ink
+        // overflow）。单 wrap 行（rows<2）返回 false 回落 legacy（连续列条不变）。
+        if box_node.column_wrap_rows
+            && self.paint_multicol_wrap_gap_rules(box_node, abs_x, abs_y, style)
+        {
+            return;
+        }
         // 计算 column-count
         let count = match &style.column_count {
             ColumnCountComputedValue::Auto => match &style.column_width {
@@ -500,6 +511,224 @@ impl super::super::Painter {
                     Rect::new(content_x, patch_start, box_node.content_width, patch_end - patch_start),
                     bg,
                 );
+            }
+        }
+    }
+
+    /// R5604（css-multicol-2 #cwr + css-gaps-1 §gap-rules）：wrap 行模型容器的 gap
+    /// 装饰绘制。几何单源 = 子 `column_span_offsets` 片段表（col_x/col_w/col_top/
+    /// col_h 内容相对坐标，与列 flush 循环 clip 窗同源）：
+    /// - 行 = col_top 聚类（±0.5px），行范围 [top, max(top+col_h)]；
+    /// - 列规则：行内相邻在场列间隙中央、按行分段（行隙断开——037 ref 白隙实证，
+    ///   css-multicol-2 #cwr 列行模型 + css-gaps-1 §rule-break 默认 gap）；
+    /// - 行规则：相邻行行隙带中央、横贯内容宽（css-gaps-1 §row-rule）；
+    /// - cap-start/end inset 作用于逻辑线两端（css-gaps-1 §3.3：首段 start/末段
+    ///   end，正值内缩负值外扩——037/038 负 inset 越缘 ink overflow）；
+    /// - z 序先 column 后 row（037 ref crossing 采样行条红居上）。
+    /// 返回 false（单行 wrap / 无 cso 几何）时调用方回落 legacy 连续列条。
+    /// FIXME: junction inset（039 domain）与逐 gap 列表赋值（mvdm/mvwm domain）
+    /// 未实现；double/groove/ridge 近似实心（grid 016/017 同域挂账）。
+    fn paint_multicol_wrap_gap_rules(
+        &mut self,
+        box_node: &LayoutBox,
+        abs_x: f32,
+        abs_y: f32,
+        style: &ComputedStyle,
+    ) -> bool {
+        use zero_css_parser::values::{
+            rule_color_list_first_color, rule_style_list_first_style, rule_width_list_first_width,
+            ColumnRuleStyleValue, ColumnRuleWidthValue, ColorValue, RuleWidthSegment,
+        };
+
+        // 行几何收集：cso 在场片段即内容证据（空列无片段 → 无规则，§5.2 两列有
+        // 内容语义由「间隙两侧列位在行内同现」承载）。
+        let mut rows: Vec<(f32, f32, Vec<(f32, f32)>)> = Vec::new(); // (top, bottom, [(x, w)])
+        for child in &box_node.children {
+            if child.is_absolute || child.is_fixed {
+                continue;
+            }
+            for &(_, _, col_x, col_w, col_top, col_h) in &child.column_span_offsets {
+                if let Some(r) = rows.iter_mut().find(|r| (r.0 - col_top).abs() <= 0.5) {
+                    r.1 = r.1.max(col_top + col_h);
+                    if !r.2.iter().any(|&(x, _)| (x - col_x).abs() <= 0.5) {
+                        r.2.push((col_x, col_w));
+                    }
+                } else {
+                    rows.push((col_top, col_top + col_h, vec![(col_x, col_w)]));
+                }
+            }
+        }
+        rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for r in &mut rows {
+            r.2.sort_by(|a, b| a.0.total_cmp(&b.0));
+        }
+        if rows.len() < 2 {
+            return false;
+        }
+
+        let content_x = abs_x + box_node.border_left + box_node.padding_left;
+        let content_y = abs_y + box_node.border_top + box_node.padding_top;
+        let content_w = box_node.content_width;
+        let font_size_px = match style.font_size {
+            LengthValue::Px(s) => s as f32,
+            _ => 16.0,
+        };
+
+        let inset_px = |c: &zero_css_parser::values::RuleInsetComponent| -> f32 {
+            match c {
+                zero_css_parser::values::RuleInsetComponent::Length(len) => {
+                    resolve_length_px(len, content_w, font_size_px)
+                }
+                // FIXME: % 应按交叉轴 gap 宽解析（css-gaps-1 §3.3），语料无此形
+                // fail-closed 0；overlap-join 为 cap 槽非法定义同 0。
+                _ => 0.0,
+            }
+        };
+
+        let width_px = |segments: &[RuleWidthSegment]| -> f32 {
+            match rule_width_list_first_width(segments) {
+                Some(ColumnRuleWidthValue::Medium) => 3.0,
+                Some(ColumnRuleWidthValue::Thin) => 1.0,
+                Some(ColumnRuleWidthValue::Thick) => 5.0,
+                Some(ColumnRuleWidthValue::Length(l)) => zero_style_system::computed::resolve_length(
+                    l,
+                    font_size_px as f64,
+                    Some(content_w as f64),
+                    None,
+                ) as f32,
+                None => 3.0,
+            }
+        };
+        let color_of = |segments: &[zero_css_parser::values::RuleColorSegment]| -> Color {
+            resolve_color_current(
+                rule_color_list_first_color(segments).unwrap_or(&ColorValue::CurrentColor),
+                &style.color,
+            )
+        };
+
+        let col_style_v = rule_style_list_first_style(&style.column_rule_style);
+        let row_style_v = rule_style_list_first_style(&style.row_rule_style);
+        let col_hidden =
+            matches!(col_style_v, Some(ColumnRuleStyleValue::None) | Some(ColumnRuleStyleValue::Hidden));
+        let row_hidden =
+            matches!(row_style_v, Some(ColumnRuleStyleValue::None) | Some(ColumnRuleStyleValue::Hidden));
+        if col_hidden && row_hidden {
+            return true;
+        }
+
+        let col_rule_w = width_px(&style.column_rule_width);
+        let row_rule_w = width_px(&style.row_rule_width);
+        let col_color = color_of(&style.column_rule_color);
+        let row_color = color_of(&style.row_rule_color);
+        let col_cap_start = inset_px(&style.column_rule_inset_cap_start);
+        let col_cap_end = inset_px(&style.column_rule_inset_cap_end);
+        let row_cap_start = inset_px(&style.row_rule_inset_cap_start);
+        let row_cap_end = inset_px(&style.row_rule_inset_cap_end);
+
+        // 列规则：行内相邻在场列间隙；cap inset 只触逻辑线两端（首行 start/末行 end）。
+        if !col_hidden && col_rule_w > 0.5 {
+            let last = rows.len() - 1;
+            for (ri, (_, _, cols)) in rows.iter().enumerate() {
+                if cols.len() < 2 {
+                    continue;
+                }
+                for j in 1..cols.len() {
+                    let (px, pw) = cols[j - 1];
+                    let (qx, _) = cols[j];
+                    let gap_lo = px + pw;
+                    let gap_hi = qx;
+                    if gap_hi - gap_lo <= 0.5 {
+                        continue;
+                    }
+                    let (mut seg_start, mut seg_end) = (rows[ri].0, rows[ri].1);
+                    if ri == 0 {
+                        seg_start += col_cap_start;
+                    }
+                    if ri == last {
+                        seg_end -= col_cap_end;
+                    }
+                    let seg_h = seg_end - seg_start;
+                    if seg_h <= 0.5 {
+                        continue;
+                    }
+                    let rule_x = content_x + (gap_lo + gap_hi) / 2.0 - col_rule_w / 2.0;
+                    self.emit_wrap_rule_segment(rule_x, content_y + seg_start, col_rule_w, seg_h, true, col_style_v, col_color);
+                }
+            }
+        }
+
+        // 行规则：相邻行行隙带中央；inline 两端 cap inset（正内缩负外扩）。
+        if !row_hidden && row_rule_w > 0.5 {
+            for g in 0..rows.len() - 1 {
+                let band_lo = rows[g].1;
+                let band_hi = rows[g + 1].0;
+                if band_hi - band_lo <= 0.5 {
+                    continue;
+                }
+                let x0 = row_cap_start;
+                let x1 = content_w - row_cap_end;
+                if x1 - x0 <= 0.5 {
+                    continue;
+                }
+                let rule_y = content_y + (band_lo + band_hi) / 2.0 - row_rule_w / 2.0;
+                self.emit_wrap_rule_segment(content_x + x0, rule_y, x1 - x0, row_rule_w, false, row_style_v, row_color);
+            }
+        }
+        true
+    }
+
+    /// wrap 规则条发射：solid 类实心；dotted/dashed 沿条轴 stroke（与 legacy
+    /// column-rule 分派同款 Round/Square cap）。`vertical`=条沿块轴（列条）。
+    fn emit_wrap_rule_segment(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        vertical: bool,
+        style_v: Option<&zero_css_parser::values::ColumnRuleStyleValue>,
+        color: Color,
+    ) {
+        use zero_css_parser::values::ColumnRuleStyleValue;
+        match style_v {
+            Some(ColumnRuleStyleValue::Dotted) => {
+                let (x1, y1, x2, y2) = if vertical {
+                    (x + w / 2.0, y, x + w / 2.0, y + h)
+                } else {
+                    (x, y + h / 2.0, x + w, y + h / 2.0)
+                };
+                self.primitives.add_stroke(StrokePrimitive {
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    width: if vertical { w } else { h },
+                    color,
+                    style: zero_render_foundation::primitive::LineStyle::Dotted,
+                    cap: LineCap::Round,
+                });
+            }
+            Some(ColumnRuleStyleValue::Dashed) => {
+                let (x1, y1, x2, y2) = if vertical {
+                    (x + w / 2.0, y, x + w / 2.0, y + h)
+                } else {
+                    (x, y + h / 2.0, x + w, y + h / 2.0)
+                };
+                self.primitives.add_stroke(StrokePrimitive {
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    width: if vertical { w } else { h },
+                    color,
+                    style: zero_render_foundation::primitive::LineStyle::Dashed,
+                    cap: LineCap::Square,
+                });
+            }
+            // solid / double / groove / ridge（后三者近似实心，FIXME 同注释头）与
+            // 无样式声明（color 缺省 currentColor）走实心条。
+            _ => {
+                self.primitives.add_fill(Rect::new(x, y, w, h), color);
             }
         }
     }
