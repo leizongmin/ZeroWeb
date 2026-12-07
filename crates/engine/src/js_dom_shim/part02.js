@@ -7400,6 +7400,10 @@
           }
         } else {
           if (txt.indexOf(']]>') !== -1) return _fail('"]]>" is not allowed in text content');
+          // XHTML 预定义 HTML5 全表命名实体（真浏览器 parseFromString 口径——entity
+          // 矩阵 2,231 实体逐个断言无 parsererror；表外名仍判废）。表成员经
+          // `__zw_ent_ref_known` 查 markup5ever 生成表；无内部子集的文档此前全表判废。
+          // https://html.spec.whatwg.org/multipage/named-characters.html#named-character-references
           var amp = txt.indexOf('&');
           while (amp !== -1) {
             var semi = txt.indexOf(';', amp);
@@ -7407,7 +7411,8 @@
             var ref = txt.slice(amp + 1, semi);
             if (!/^#[0-9]+$/.test(ref) && !/^#[xX][0-9a-fA-F]+$/.test(ref)
                 && ref !== 'amp' && ref !== 'lt' && ref !== 'gt' && ref !== 'quot' && ref !== 'apos'
-                && !Object.prototype.hasOwnProperty.call(res.entities, ref)) {
+                && !Object.prototype.hasOwnProperty.call(res.entities, ref)
+                && !(typeof __zw_ent_ref_known === 'function' && __zw_ent_ref_known(ref) === '1')) {
               return _fail('undeclared entity reference &' + ref + ';');
             }
             amp = txt.indexOf('&', semi + 1);
