@@ -402,6 +402,7 @@ mod tests {
                 paint_skip_node_ids: std::collections::HashSet::new(),
                 viv_leaf_ifc_unconstrained_node_ids: std::collections::HashSet::new(),
                 grid_resolved_tracks: Default::default(),
+                grid_gap_geometry: Default::default(),
             },
             crate::pipeline::PipelineTimings {
                 parse_ms: 0.0,

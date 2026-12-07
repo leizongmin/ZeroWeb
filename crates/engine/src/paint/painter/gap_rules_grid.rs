@@ -18,8 +18,9 @@
 //! 5. §3.5 rule-overlap：初值 `row-over-column` = 行条绘制在列条之上（发射
 //!    序列条先行、行条后行——与旧聚类路径的先 row 后 column 相反）。
 //!
-//! flex 路径不走此模块（DetailedGridInfo 仅 Grid display 进表）；writing-mode
-//! 竖排 / direction:rtl 容器回落旧聚类路径（track 轴序物理映射 FIXME）。
+//! flex 路径不走此模块（DetailedGridInfo 仅 Grid display 进表）；写向/方向
+//! 语境全支持（R5602 物理映射：逻辑轴序坐标 → emit 边界按 AxisPhys 变换，
+//! 竖排下列/行条横竖互换、rtl/rl 轴序翻转）。
 //! 样式消费逐 gap 列表轮换（css-gaps-1 §4.5-4.6，R5601：整数 repeat 展开、
 //! auto 区间循环体轮换、placement 序赋值）；double/groove 等立体样式仍按
 //! solid fill 近似（emit_rule FIXME）。
@@ -109,6 +110,100 @@ struct GapEndpoint {
 /// 段后处理产物：FINAL [lo, hi]（已 inset/visibility）。
 type FinalSeg = (f32, f32);
 
+/// 物理轴（content origin 系）：X 横向 / Y 纵向。
+#[derive(Clone, Copy, PartialEq)]
+enum PhysAxis {
+    X,
+    Y,
+}
+
+/// 逻辑轴物理映射（css-writing-modes-3 轴走向；css-gaps-1 §4.6 placement 序
+/// ＝逻辑序）。R5602 探针定谳：taffy DetailedGridInfo 坐标 = 逻辑轴序（逻辑
+/// 0 号轨在轴起点），物理位置由盒布局按 writing-mode/direction 兑现——变换
+/// 收在 emit 边界，逻辑空间全链（分段/inset/visibility/逐 gap 赋值序）不动。
+#[derive(Clone, Copy)]
+struct AxisPhys {
+    /// 该逻辑轴轨坐标所在物理轴。
+    axis: PhysAxis,
+    /// 逻辑升序与物理正方向相反（rtl 列轴 / vertical-rl 行轴）。
+    flip: bool,
+    /// flip 换算基准（轨集总长）。
+    extent: f32,
+}
+
+impl AxisPhys {
+    fn point_to_phys(&self, v: f32) -> f32 {
+        if self.flip { self.extent - v } else { v }
+    }
+    /// 逻辑带 [lo, hi] → 物理带（flip 时换序）。
+    fn band(&self, lo: f32, hi: f32) -> (f32, f32) {
+        if self.flip {
+            (self.extent - hi, self.extent - lo)
+        } else {
+            (lo, hi)
+        }
+    }
+}
+
+/// 写向/方向 →（列轴, 行轴）物理映射。sideways-* 已在 parse 归一化
+///（`WritingModeValue` R1785）；vertical＋rtl 组合语料未覆盖，按同规则合成
+///（列轴竖向、行轴 flip 与否随 rl/lr）。
+fn axis_phys_maps(style: &ComputedStyle, col_extent: f32, row_extent: f32) -> (AxisPhys, AxisPhys) {
+    use zero_style_system::DirectionValue;
+    match style.writing_mode {
+        zero_style_system::WritingModeValue::VerticalLr => (
+            AxisPhys {
+                axis: PhysAxis::Y,
+                flip: false,
+                extent: col_extent,
+            },
+            AxisPhys {
+                axis: PhysAxis::X,
+                flip: false,
+                extent: row_extent,
+            },
+        ),
+        zero_style_system::WritingModeValue::VerticalRl => (
+            AxisPhys {
+                axis: PhysAxis::Y,
+                flip: false,
+                extent: col_extent,
+            },
+            AxisPhys {
+                axis: PhysAxis::X,
+                flip: true,
+                extent: row_extent,
+            },
+        ),
+        zero_style_system::WritingModeValue::HorizontalTb => match style.direction {
+            DirectionValue::Rtl => (
+                AxisPhys {
+                    axis: PhysAxis::X,
+                    flip: true,
+                    extent: col_extent,
+                },
+                AxisPhys {
+                    axis: PhysAxis::Y,
+                    flip: false,
+                    extent: row_extent,
+                },
+            ),
+            DirectionValue::Ltr => (
+                AxisPhys {
+                    axis: PhysAxis::X,
+                    flip: false,
+                    extent: col_extent,
+                },
+                AxisPhys {
+                    axis: PhysAxis::Y,
+                    flip: false,
+                    extent: row_extent,
+                },
+            ),
+        },
+    }
+}
+
 impl Painter {
     /// grid gap rule 规范算法路径（css-gaps-1 §3.1-§3.5 全语义）。
     ///
@@ -130,7 +225,8 @@ impl Painter {
 
         // 样式消费（css-gaps-1 §4.5-4.6 列表模型，R5601）：三族 per-gap 展开
         //（§4.5 整数 repeat 展开、auto 循环体保留；§4.6 placement 序逐 gap 赋
-        // 值——LTR 水平语境列 gap0 最左、行 gap0 最顶，与 track 索引同序）。
+        // 值——逻辑 gap0 = placement 起点，各写向/方向语境下与 track 索引同
+        // 序，物理朝向由发射映射兑现）。
         // 展开非法（计数折叠失败/双 auto——解析门已拒）整组不画，同旧门口径。
         let (Some(row_styles), Some(col_styles)) = (
             rule_style_pattern(&style.row_rule_style).and_then(|p| assign_rule_list(&p, rows.gaps())),
@@ -201,12 +297,19 @@ impl Painter {
         // 占空间语义）；gap:0 退化带中心线落边界（033 贴边语义）。
         // 逐 gap 样式（§4.5-4.6 R5601）：宽度/颜色/样式按 gap 序查表，隐藏样式
         // 的 gap 不画（visible 判定同首段口径逐 gap 施行）。
+        // 物理映射（R5602）：逻辑带/段范围经 [`AxisPhys`] 变换，横竖条按带所
+        // 在物理轴泛化（竖排下列条=横条、行条=竖条）；emit_rule 的 stroke 方
+        // 向 = 段方向 = cross 轴物理轴。
+        let (col_phys, row_phys) = axis_phys_maps(style, cols.extent(), rows.extent());
         let emit_segs = |painter: &mut Self,
                          final_segs: &[(usize, Vec<FinalSeg>)],
-                         vertical: bool,
+                         col_axis: bool,
+                         own: AxisPhys,
+                         cross: AxisPhys,
                          widths: &[f32],
                          colors: &[zero_render_foundation::color::Color],
                          styles: &[values::ColumnRuleStyleValue]| {
+            let vertical = matches!(cross.axis, PhysAxis::Y);
             for (g, segs) in final_segs {
                 let Some(style_val) = styles.get(*g) else {
                     continue;
@@ -221,13 +324,16 @@ impl Painter {
                 let Some(color) = colors.get(*g).copied() else {
                     continue;
                 };
-                let (band_lo, band_hi) = if vertical { cols.gap_band(*g) } else { rows.gap_band(*g) };
-                let mid = (band_lo + band_hi) / 2.0;
+                let (band_lo, band_hi) = if col_axis { cols.gap_band(*g) } else { rows.gap_band(*g) };
+                let (pb_lo, pb_hi) = own.band(band_lo, band_hi);
+                let mid_p = (pb_lo + pb_hi) / 2.0;
                 for &(lo, hi) in segs {
-                    let rect = if vertical {
-                        Rect::new(content_x + mid - width / 2.0, content_y + lo, width, hi - lo)
-                    } else {
-                        Rect::new(content_x + lo, content_y + mid - width / 2.0, hi - lo, width)
+                    let sa = cross.point_to_phys(lo);
+                    let sb = cross.point_to_phys(hi);
+                    let (s0, s1) = (sa.min(sb), sa.max(sb));
+                    let rect = match own.axis {
+                        PhysAxis::X => Rect::new(content_x + mid_p - width / 2.0, content_y + s0, width, s1 - s0),
+                        PhysAxis::Y => Rect::new(content_x + s0, content_y + mid_p - width / 2.0, s1 - s0, width),
                     };
                     emit_rule(painter, rect, color, Some(style_val), vertical);
                 }
@@ -241,10 +347,28 @@ impl Painter {
         for which in [first, second] {
             if which {
                 if col_visible {
-                    emit_segs(self, &col_final, true, &col_width_px, &col_colors, &col_styles);
+                    emit_segs(
+                        self,
+                        &col_final,
+                        true,
+                        col_phys,
+                        row_phys,
+                        &col_width_px,
+                        &col_colors,
+                        &col_styles,
+                    );
                 }
             } else if row_visible {
-                emit_segs(self, &row_final, false, &row_width_px, &row_colors, &row_styles);
+                emit_segs(
+                    self,
+                    &row_final,
+                    false,
+                    row_phys,
+                    col_phys,
+                    &row_width_px,
+                    &row_colors,
+                    &row_styles,
+                );
             }
         }
     }

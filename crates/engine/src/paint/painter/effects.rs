@@ -1200,7 +1200,6 @@ impl super::Painter {
                 //（css-images-4 #image-set-notation）；选源失败 paint_key=None，
                 // 落尾部防御臂同 none（g45 旧 no-op 刀位）。
                 (Some(key), _) => {
-
                     // R2312：repeat 平铺 painting area（clip）/ space·round 适配 positioning area（origin）。
                     // R3927：img_ratio 传入——round 缩放一轴后另一轴按比例重推导
                     //（§3.4 round：尺寸调整后 tile 须保持固有比，029 案 52→60 后高 52→60）。

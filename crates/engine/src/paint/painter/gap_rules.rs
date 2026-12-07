@@ -421,14 +421,12 @@ impl Painter {
         let content_x = abs_x + box_node.border_left + box_node.padding_left - scroll_x;
         let content_y = abs_y + box_node.border_top + box_node.padding_top - scroll_y;
 
-        // R5600：grid 容器且布局层 track 几何已出、LTR 水平语境 → 规范算法路径
+        // R5600：grid 容器且布局层 track 几何已出 → 规范算法路径
         //（css-gaps-1 §3.1-§3.5 全语义：break/inset/visibility/overlap；几何单源
-        // LayoutResult::grid_gap_geometry——taffy DetailedGridInfo）。竖排/rtl
-        // 容器 track 轴序物理映射未做（FIXME），缺键（未建盒/增量路径）回落
+        // LayoutResult::grid_gap_geometry——taffy DetailedGridInfo）。写向/方向
+        // 语境物理映射在发射边界（R5602 AxisPhys），缺键（未建盒/增量路径）回落
         // 下方 item 聚类近似。
         if matches!(style.display, DisplayValue::Grid | DisplayValue::InlineGrid)
-            && !style.writing_mode.is_vertical_block_flow()
-            && matches!(style.direction, zero_style_system::DirectionValue::Ltr)
             && let Some(id) = box_node.node_id
             // clone 脱借用：&mut self 发射方法与几何表借用冲突（几何表小，
             // 拷贝成本可忽略）。
