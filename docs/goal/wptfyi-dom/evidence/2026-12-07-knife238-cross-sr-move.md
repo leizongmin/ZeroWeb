@@ -69,3 +69,36 @@ k237 收编后 label-for 唯一残 F＝t11：`shadow_root_2.append(input)` 把 i
 - `_prependHandleVariadic` 同族 sel 章子 stringify 病（handle 父 prepend 面）——parked，无语料钉面。
 - label-descendant 16F 基线族（k237 挂账沿承）。
 - gethtml.html 页预算截断深度浮动族持续污染电池绝对计数（k233「红束消解前不重测绝对线」同域）。
+
+## 热路径收口（后席仲裁轮，fa836c2d 席）
+
+### 代码级冗余证明（测量无关）
+
+`DomMutation::AppendChildByHandleSel` find-HIT 路径（`js_dom_bridge.rs`）直接调 `doc.append_child(parent, child)`，而 `dom` crate `Document::append_child`（`document/mod.rs` append_child 函数体首段）自带「child 已有父节点先摘」语义（`self.detach(child)`）＝move-in 自带 detach-reparent。故 move-out 臂补发的 `__zw_remove(sel)`（engine Remove＝find_by_selector→remove_child→detached_stash.insert）在「摘了又插回 handle 容器」的 t11 主路径上是死功：未 remove 前 find_by_selector 在引擎树仍命中走 HIT 路径，`append_child` 自行先摘。stash 配对（Remove→find-miss→复用 NodeId）只是 HIT 路径的备形，非前置。r6 处方（NA 全量触发×千级 setHTMLUnsafe 页＝页预算 Timeout 回潮，热路径禁引擎桥）同类适用：gethtml fixture 构造含逐子 append 循环，逐子引擎桥往返属在案回潮类。
+
+### 减速主张校准（测量面）
+
+- 后席 solo 仲裁三点同机背靠背（各 ~1m55s，guard 900s）：基线 `5b63c824`＝2690P／刀＋桥调 `1050aa4e`＝2423P／修复 `c9c2a25d`＝3205P。
+- 但上节同 bin 背靠背双跑 ±915 在案＝该页深度指标 run 间方差 ±900 量级，单样本三点序列（跨度 782）不能独立定谳减速／提速。本席首轮「−267 确凿减速」定性按方差证据校准为**测量不可分辨**；修复的辩护落回机制面（冗余 engine 桥调用按代码语义删除），与测量解耦。三样本中修复 bin 居首（3205）与零回潮相容。
+
+### rev3 电池（基线 vs 修复字节，串行同轮）
+
+- arm A＝`5b63c824`（`/tmp/k238-armA-bin` 保留 bin，md5 断言过）／arm B＝`c9c2a25d`（修复刀，md5 断言过）。
+- 电池串行同轮：arm A＝16831P/218F/8T，arm B＝17667P/221F/9T。全语料仅 4 页有差，逐页构成：
+
+| 页 | arm A | arm B | 判读 |
+|---|---|---|---|
+| reference-target/tentative/label-for.html | 11P/1F | **12P/0F** | t11 F→P 恰 1:1（刀靶在修复字节上实现） |
+| declarative/gethtml.html | 2337P/T1 | 3166P/T1 | 修复 bin 深 **+829**；双臂零 F；页级 T 双臂＝页预算族 |
+| declarative/declarative-shadow-dom-opt-in.html | 86P/1F/T1 | 110P/5F/T1 | 双臂页级 T；B 深 24 P＋暴露 4 F＝k233 时代满深 P110/F5/T1 红集逐名同＝历史页红非刀红 |
+| reference-target/tentative/property-reflection.html | 2701P/0F/T0 | 2683P/T1 | B 独有整页 T＝已知 wobble 页（interface-objects 族）；**solo（`c9c2a25d`）8101P/0F/T0 不复现直证** |
+
+- 总账：ΔP +836＝+829 gethtml＋+24 opt-in＋+1 t11−18 proprep wobble 截断；ΔF +3＝+4 opt-in 深度暴露历史红−1 t11 换位；ΔT +1＝proprep wobble。**零未解释行＝REG=0**；方向面 gethtml/opt-in 修复 bin 均更深＝热路径回潮排除（GONE 零 gethtml 行＝严格子集方向）。
+- opt-in 4 F 考古直证：`/tmp/k233f236-battery-{A,B}.log`（k238 前多刀字节）opt-in 双臂满深 P110/F5/T1，红集＝innerHTML canvas＋DOMParser＋document.write＋iframe＋iframe no sandbox 与 rev3 B 臂逐名同——深截断域页红非本刀域。
+- gethtml 基线跨轮方差再证：同基线 bin（`5b63c824`）rev2 轮 3396 vs rev3 轮 2337（±1059）＝轮间噪声族再证；within-run 配对为唯一可用信号，within-run A→B +829 方向为严格子集增量。
+
+### 取舍记档
+
+- 修复放弃 engine 侧即时摘除（detached_stash 配对）：move-out-without-reinsert 场景引擎树暂留旧挂＝k238 前基线同域行为（`_mvOldSel` 门时代 handle 容器旧父从不摘除）；move-in 时 `append_child` 自摘补正。若后续语料钉面要求引擎树即时一致，再立专刀。
+- r9 solo（`c9c2a25d`）：label-for **12P/0F** 守绿＋gethtml 3205P；label-descendant/dom-mutation/property-reflection 三页与 r7 基线字节恒等。
+- 碰撞收口：9e21b3bb6 记「回退未验追改」指前席对在飞注释追改的回退；本席以 rev3 同轮判据将修复重落地为后续 commit（判读 bin 绑定 `c9c2a25d`），前席刀面字节（`1050aa4e`）保留为历史记载，master 另立新条目不覆写前席条目。
