@@ -2784,7 +2784,7 @@
                 var _r366tag = String(_r366kids[_r366j].tagName || '').toLowerCase();
                 if (_r366tag.indexOf('-') >= 0) {
                   var _r366ctor = _r366Reg.get(_r366tag);
-                  if (typeof _r366ctor === 'function') _ceRunCtor(_r366ctor, _r366kids[_r366j]);
+                  if (typeof _r366ctor === 'function') _ceRunCtor(_r366ctor, _r366kids[_r366j], true); // 刀k245：innerHTML 解析面失败回退 unknown
                 }
               }
             } catch (_e366u) {}
@@ -16381,7 +16381,7 @@
       // getPrototypeOf trap 的 R90 路由）都会进 Proxy get trap 计数（步 10「恰读
       // 一次」契约）——短路直入 _ceRunCtor（章路径盖章返 el，零 prototype 读）。
       if (globalThis._zwCeNewInFlight === true || Object.getPrototypeOf(el) !== entry.ctor.prototype) {
-        _ceRunCtor(entry.ctor, el);
+        _ceRunCtor(entry.ctor, el, true); // 刀k245：clone/插入面（spec 克隆经 create-an-element，构造失败回退 unknown）
       }
     }
     return el;
@@ -17895,28 +17895,49 @@
       if (_eS358Ctor) {
         _ceRCtorThrew = el; // 刀k244：升级失败——丢弃已 enqueue reaction（conn 补位/初始 attr）
         // 刀117h：升级失败原型回滚——autonomous（_k117hRollbackProto 返 fallback 面）
-        // 所有升级面对称回滚（createElement 形 WPT upgrade-custom-element-error-event
-        // + parse 形 parser-fallsback-to-unknown-element 双页钉）；customized built-in
-        // 返 null 不回滚（cbie 页 parse 形钉 custom 原型保留）。
+        // 回滚收窄（刀k245）：仅两类面回滚——①create/解析面（`rollbackOnThrow===true`：
+        // createElement/createElementNS 直构形 WPT upgrade-custom-element-error-event、
+        // clone 面、innerHTML/写入体解析产物——fragment/token 解析构造失败回退
+        // HTMLUnknownElement）；②define 走查候选中「树序后于 define script」形（刀119
+        // `_zwK119DefAfterScript` 时序近似——runner 全量树模型无解析序，script 后候选
+        // ＝parser token 晚于 define 的同步构造形态，parser-fallsback-to-unknown-element
+        // 四案钉面）。script 前候选与 iframe 跨文档候选（compareDocumentPosition 非
+        // FOLLOWING）维持 #upgrade-a-custom-element 升级语义——抛错仅清 reaction
+        // queue，**原型保持 custom**（upgrading-enqueue-reactions「failed to upgrade」
+        // 钉 TestElement.prototype 保持；v4 全面对称形过射）。
+        // customized built-in 返 null 不回滚（cbie 页钉 custom 原型保留）。
         // https://html.spec.whatwg.org/multipage/custom-elements.html#upgrade-a-custom-element
-        try {
-          var _k117hUnk = _k117hRollbackProto(el);
-          if (_k117hUnk && Object.getPrototypeOf(el) !== _k117hUnk) {
-            Object.setPrototypeOf(el, _k117hUnk);
-          }
-        } catch (_e117hRb) {}
+        var _k245Rb = rollbackOnThrow === true;
+        if (!_k245Rb && _k119WalkEntry) {
+          try { _k245Rb = _zwK119DefAfterScript(el, _k119WalkEntry) === true; } catch (_eK245ds) { _k245Rb = false; }
+        }
+        if (_k245Rb) {
+          try {
+            var _k117hUnk = _k117hRollbackProto(el);
+            if (_k117hUnk && Object.getPrototypeOf(el) !== _k117hUnk) {
+              Object.setPrototypeOf(el, _k117hUnk);
+            }
+          } catch (_e117hRb) {}
+        }
         try { globalThis._zwReportListenerError(_eS358Ctor, _k117hCtorRealmWin(ctor)); } catch (_eS358rp) {}
       }
     } else {
       try { ctor.call(el); } catch (_eCall) {
         _ceRCtorThrew = el; // 刀k244：function ctor 抛同语义
-        // 刀117h：function ctor 同语义（autonomous 回滚、customized 保留）。
-        try {
-          var _k117hUnkF = _k117hRollbackProto(el);
-          if (_k117hUnkF && Object.getPrototypeOf(el) !== _k117hUnkF) {
-            Object.setPrototypeOf(el, _k117hUnkF);
-          }
-        } catch (_e117hRbF) {}
+        // 刀117h：function ctor 同语义（autonomous 回滚、customized 保留）；
+        // 刀k245 收窄同 class 臂（create/解析面＋刀119 def-after-script 候选形）。
+        var _k245RbF = rollbackOnThrow === true;
+        if (!_k245RbF && _k119WalkEntry) {
+          try { _k245RbF = _zwK119DefAfterScript(el, _k119WalkEntry) === true; } catch (_eK245dsF) { _k245RbF = false; }
+        }
+        if (_k245RbF) {
+          try {
+            var _k117hUnkF = _k117hRollbackProto(el);
+            if (_k117hUnkF && Object.getPrototypeOf(el) !== _k117hUnkF) {
+              Object.setPrototypeOf(el, _k117hUnkF);
+            }
+          } catch (_e117hRbF) {}
+        }
         try { globalThis._zwReportListenerError(_eCall, _k117hCtorRealmWin(ctor)); } catch (_eS358rp2) {}
       }
     }
@@ -36895,7 +36916,7 @@
               }
               if (!_wcEntryO) _wcEntryO = _ceTblF[_wcLcO] || null;
               if (_wcEntryO && typeof _wcEntryO.ctor === 'function' && _wcEntryO.ctor.prototype) {
-                _ceRunCtor(_wcEntryO.ctor, e);
+                _ceRunCtor(_wcEntryO.ctor, e, true); // 刀k245：createElement 直构面失败回退 unknown
                 if (_wcIsNameO != null && typeof e.setAttribute === 'function') {
                   try { e.setAttribute('is', _wcIsNameO); } catch (_eIsAttrO) {}
                 }
@@ -36921,7 +36942,7 @@
             : (_wcTblF2 && _wcTblF2[_wcLcF] && _wcTblF2[_wcLcF].ctor) ? _wcTblF2[_wcLcF].ctor
             : globalThis.customElements.get(_wcLcF);
           if (typeof _wcCtorF === 'function' && _wcCtorF.prototype) {
-            _ceRunCtor(_wcCtorF, e);
+            _ceRunCtor(_wcCtorF, e, true); // 刀k245：createElement 直构面失败回退 unknown
             if (_wcIsNameF != null && typeof e.setAttribute === 'function') {
               try { e.setAttribute('is', _wcIsNameF); } catch (_eIsAttrF) {}
             }
@@ -39020,7 +39041,7 @@ return e;
               if (_tg118.indexOf('-') >= 0 && typeof _ceRunCtor === 'function' && _zwK119HtmlNs(n118)) { // 刀119：非 HTML ns 不升级
                 try {
                   var _k118Ctor = doc._zwCERegistry.get(_tg118);
-                  if (typeof _k118Ctor === 'function') _ceRunCtor(_k118Ctor, n118);
+                  if (typeof _k118Ctor === 'function') _ceRunCtor(_k118Ctor, n118, true); // 刀k245：写入体解析面（create-an-element-for-the-token 同步构造）失败回退 unknown
                 } catch (_eK118Ce) {}
               }
               var _kd118 = null;
