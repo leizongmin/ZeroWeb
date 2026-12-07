@@ -8733,6 +8733,23 @@
           return ov !== idText;
         } catch (_e) { return false; }
       }
+      // 刀k225（wptfyi-html）：pending 候选与 query 候选**同元素**时的身份连续——运行期
+      // `.id=` 的 query 产物 canonical sel 升级为 `#id` 形（runtime attr 通道注册，快照
+      // 属性层无该 id），该绑定在 dispatch 监听器站/焦点 walk 的键解析恒 miss：同一元素
+      // pending 产物持快照 sel 绑定、事件照常到达，`#id` 产物派发进虚空（r=true 空转
+      // 成功、show/hide 状态写进幽灵键，zz-k225f 探针 popovertarget 二次 click REOPEN
+      // 假死定谳）。判据＝pen 产物键经 runtime id override 携带本 id 且 st 是 `#` 形
+      // 合成绑定——此时二者同元素，保 pen 弃树序比较；静态 id（快照原生）的 `#id` 绑定
+      // dispatch 可解析、身份稳定，不在此列（刀69 静态/运行期同 id 树序钉面保持）。
+      function _k225RuntimeIdSameEl(pen, st) {
+        if (!pen || !st || !globalThis._zwIdOverrideGet) return false;
+        try {
+          var s = String(st.__zwSelector || '');
+          if (s.charAt(0) !== '#' || s.length < 2 || st.__zwHandle) return false;
+          var pk = _elKey(pen.__zwSelector || null, pen.__zwHandle || null);
+          return globalThis._zwIdOverrideGet(pk) === idText;
+        } catch (_e) { return false; }
+      }
       // R5001 M3 片 a 收口（html-syntax-compat）：**同 turn 解析插入的 pending 节点优先**
       // ——querySelector 的查询视图命中（host view doc 烘焙 InsertAdjacentHtml——R57）与
       // child_nodes 读链（live doc，无 pending structural mutations）分裂：视图 wrapper 的
@@ -8770,7 +8787,7 @@
             if (pen69Hit) {
               var st69 = null;
               try { st69 = globalThis.document.querySelector('[id="' + idText.replace(/"/g, '\\"') + '"]'); } catch (_e69q) {}
-              if (st69 && st69 !== pen1 && !_zwPRSet().has(st69) && !_r125AncestorRemoved(st69)
+              if (st69 && st69 !== pen1 && !_k225RuntimeIdSameEl(pen1, st69) && !_zwPRSet().has(st69) && !_r125AncestorRemoved(st69)
                   && !_r125Overridden(st69)
                   && _zwMutationInDoc(st69.__zwSelector || null, st69.__zwHandle || null)) {
                 return _r4006TreeFirst([pen1, st69]);
@@ -8796,7 +8813,7 @@
           if (pePool.length === 1) {
             var st69s = null;
             try { st69s = globalThis.document.querySelector('[id="' + idText.replace(/"/g, '\\"') + '"]'); } catch (_e69qs) {}
-            if (st69s && st69s !== pePool[0] && !_zwPRSet().has(st69s) && !_r125AncestorRemoved(st69s)
+            if (st69s && st69s !== pePool[0] && !_k225RuntimeIdSameEl(pePool[0], st69s) && !_zwPRSet().has(st69s) && !_r125AncestorRemoved(st69s)
                 && !_r125Overridden(st69s)
                 && _zwMutationInDoc(st69s.__zwSelector || null, st69s.__zwHandle || null)) {
               return _r4006TreeFirst([pePool[0], st69s]);
@@ -8807,7 +8824,7 @@
             var pe69First = _r4006TreeFirst(pePool);
             var st69m = null;
             try { st69m = globalThis.document.querySelector('[id="' + idText.replace(/"/g, '\\"') + '"]'); } catch (_e69qm) {}
-            if (st69m && st69m !== pe69First && !_zwPRSet().has(st69m) && !_r125AncestorRemoved(st69m)
+            if (st69m && st69m !== pe69First && !_k225RuntimeIdSameEl(pe69First, st69m) && !_zwPRSet().has(st69m) && !_r125AncestorRemoved(st69m)
                 && !_r125Overridden(st69m)
                 && _zwMutationInDoc(st69m.__zwSelector || null, st69m.__zwHandle || null)) {
               return _r4006TreeFirst([pe69First, st69m]);
@@ -8887,7 +8904,14 @@
       // R125：快照命中但元素已 remove（pending-removed 表）→ 继续找下一个（spec tree
       // order 的下一候选）——removeChild 的 Remove mutation 不入查询视图（R3029 removed
       // proxy 属性读回落快照的约束），getElementById 侧定点消费 pending-removed。
-      if (hit && !_r125Overridden(hit) && !_zwPRSet().has(hit) && !_r125AncestorRemoved(hit)) return hit;
+      // 刀k225（wptfyi-html）：overrides 候选先于 query 命中返回——运行期 `.id=` 的
+      // query 产物 canonical sel 升级为 `#id` 形合成绑定（runtime attr 通道注册，快照
+      // 属性层无该 id），该绑定在 dispatch 监听器站/焦点 walk 的键解析恒 miss：同一元素
+      // 快照绑定产物上事件照常到达，`#id` 产物派发进虚空（r=true 空转成功、show/hide
+      // 状态写进幽灵键，zz-k225f 探针 popovertarget 二次 click REOPEN 假死定谳；真页
+      // popover-focus.html addInvoker 族同根因）。override 表命中的快照键产物是页面
+      // 持引用/监听器注册站，先行返回保身份连续；静态原生 id 无 override 条目落回
+      // query 命中原语义（刀69 静态/运行期同 id 树序钉面保持）。
       // s171（html-semantics M2）：override 表命中条目同过 R125 门链——节点出树销毁
       // 后 id override 表条目残留（前案 createElement 节点 innerHTML= 替换移除），
       // 裸返 `_proxyCache` 条目成幽灵命中：attr live 读链按新代视图返 null/false，
@@ -8909,6 +8933,7 @@
           }
         }
       }
+      if (hit && !_r125Overridden(hit) && !_zwPRSet().has(hit) && !_r125AncestorRemoved(hit)) return hit;
       // https://dom.spec.whatwg.org/#dom-nonelementparentnode-getelementbyid
       // The host snapshot may lag appendChild/innerHTML within a running script.
       // Reuse the pending-ID index so synchronous document lookups see inserted
