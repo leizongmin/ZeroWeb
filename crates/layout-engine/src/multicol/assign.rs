@@ -573,6 +573,51 @@ pub(super) fn assign_children_to_columns_sequential(
     columns
 }
 
+/// R5604B（css-multicol-2 #cwr wrap 行网格 + css-gaps multicol gap decorations）：
+/// spanner 路径 wrap 行模型的**填满切片**分配——slot 容量序列顺序填满，子元素跨
+/// slot 切片（fragment_y_offset 累积）。与 assign_children_to_columns_multirow
+/// 分叉：普通子（高 ≤ slot 容量）遇到 slot 残容也切片（css-gaps multicol-gap-
+/// decorations-002 chromium 实证：spanner 后 row0 残容 2px → p3 前 6px 分成 3 列
+/// 2px sliver，p3 余 54 与 p4 首 6 同 slot 堆叠填满 60px 名义列高）。slot 索引 =
+/// row × col_count + col_in_row（position 端 row_y_origins 逐行原点模型对齐）。
+/// 容量 ≤0 的 slot 留空（spanner 紧邻行底时残容为 0 合法）。
+pub(super) fn assign_children_fill_slots(
+    children: &[(usize, f32)],
+    slot_caps: &[f32],
+) -> Vec<Vec<ColumnFragment>> {
+    let mut columns: Vec<Vec<ColumnFragment>> = vec![Vec::new(); slot_caps.len()];
+    let mut iter = children.iter().copied();
+    let mut current = iter.next();
+    let mut offset_in_child = 0.0f32;
+    for (slot, &cap) in slot_caps.iter().enumerate() {
+        let mut remaining = cap;
+        while remaining > 1e-4 {
+            let Some((child_idx, child_height)) = current else {
+                break;
+            };
+            let avail_in_child = child_height - offset_in_child;
+            if avail_in_child <= 1e-4 {
+                current = iter.next();
+                offset_in_child = 0.0;
+                continue;
+            }
+            let take = remaining.min(avail_in_child);
+            columns[slot].push(ColumnFragment {
+                child_idx,
+                fragment_y_offset: offset_in_child,
+                visual_height: take,
+            });
+            offset_in_child += take;
+            remaining -= take;
+            if child_height - offset_in_child <= 1e-4 {
+                current = iter.next();
+                offset_in_child = 0.0;
+            }
+        }
+    }
+    columns
+}
+
 /// 根据列分配结果定位每个子元素。
 ///
 /// 子元素坐标相对于容器 content area（与 taffy/float 后处理一致），

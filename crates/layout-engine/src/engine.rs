@@ -3507,6 +3507,8 @@ impl LayoutEngine {
             is_anon_table_cell: false,
             column_gap: 0.0,
             column_wrap_rows: false,
+            column_wrap_row_bands: Vec::new(),
+            column_wrap_gap_bands: Vec::new(),
             is_block_level,
             is_relative,
             collapsed_border_color_overrides: None,

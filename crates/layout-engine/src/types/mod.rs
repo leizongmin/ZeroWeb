@@ -469,6 +469,17 @@ pub struct LayoutBox {
     /// 溢出容器盒可见（overflow:visible 默认），不得按 inline 溢出模型跳行/交容器
     /// 余高裁剪。非 multicol 或无行距路径为 false。
     pub column_wrap_rows: bool,
+    /// R5604B（css-gaps §row/col rules + css-multicol-2 #cwr）：spanner 路径 wrap
+    /// 行模型的**名义行带**（内容相对 (top, bottom)）。spanner 容器的 region/spanner
+    /// 按文档序流过固定行网格（row k = k×pitch..k×pitch+col_h），region 0 均衡缩行、
+    /// spanner 叠于带内、后续区域从残容起填满切片——cso col_top 聚类会被填满边界
+    /// 碎裂且 R4499 清 region 子 cso，paint 端行带唯一可靠源即本字段。空 =
+    /// 非 spanner wrap 路径（paint 回落 cso 聚类）。
+    pub column_wrap_row_bands: Vec<(f32, f32)>,
+    /// R5604B：wrap 行模型相邻行之间的行距带（(top, bottom)，内容相对）——行规则
+    /// 绘制位置。spanner 叠带（region 0 末与 sliver 之间等）不在其中，paint 端据
+    /// 此排除伪行规则带。空 = 无行距带（单行或非 wrap）。
+    pub column_wrap_gap_bands: Vec<(f32, f32)>,
     /// 是否为块级元素（用于 float/clear 后处理判断）。
     ///
     /// CSS 规范中 clear 属性仅适用于块级元素。
@@ -947,6 +958,8 @@ impl Default for LayoutBox {
             is_anon_table_cell: false,
             column_gap: 0.0,
             column_wrap_rows: false,
+            column_wrap_row_bands: Vec::new(),
+            column_wrap_gap_bands: Vec::new(),
             is_block_level: false,
             is_relative: false,
             collapsed_border_color_overrides: None,

@@ -46,9 +46,9 @@ mod assign;
 mod info;
 
 use assign::{
-    assign_children_to_columns_balanced, assign_children_to_columns_multirow, assign_children_to_columns_sequential,
-    assign_children_to_columns_with_breaking, forced_overflow_enabled, position_multicol_children,
-    rebalance_wrap_last_row,
+    assign_children_fill_slots, assign_children_to_columns_balanced, assign_children_to_columns_multirow,
+    assign_children_to_columns_sequential, assign_children_to_columns_with_breaking, forced_overflow_enabled,
+    position_multicol_children, rebalance_wrap_last_row,
 };
 pub use info::{ColumnInfo, balance_column_geometry, compute_column_info};
 use info::{column_height_limit, is_explicit_height, length_to_px};
@@ -2226,6 +2226,52 @@ fn layout_multicol_with_spanners_inner(
         legend.y = legend.margin_top;
     }
 
+    // R5604B（css-multicol-2 #cwr + css-gaps-1 §gap painting）：spanner 路径 wrap 行
+    // 语境——与主路径 R5130 块同源解析（fixed_column_height + column-wrap≠nowrap +
+    // col_count≥2）。wrap 激活时 region_idx≥1 的区域按**固定行网格填满切片**分配：
+    // 行 k = [k×pitch, k×pitch+col_h]（pitch = col_h + row-gap），region/spanner 按
+    // 文档序流过网格——region 0 仍均衡（always-balancing-before-column-span），spanner
+    // 叠于带内推进游标，后续区域从当前行残容起填满（css-gaps multicol-gap-decorations-
+    // 002 chromium 实证：spanner 后 row0 残容 2px → 首 p 前 6px 分成 3 列 2px sliver）。
+    // 未激活（无 column-height/nowrap/单列）逐字节维持既有臂。
+    // https://drafts.csswg.org/css-multicol-2/#cwr
+    // https://drafts.csswg.org/css-gaps-1/
+    let container_style_sp = container.node_id.and_then(|id| styles.get(&id));
+    let font_size_px_sp = container_style_sp
+        .map(|style| zero_style_system::computed::resolve_length(&style.font_size, 16.0, None, None) as f32)
+        .unwrap_or(16.0);
+    let row_gap_px_sp = container_style_sp
+        .map(|style| match &style.row_gap {
+            LengthValue::Auto => 0.0,
+            len => length_to_px(len, container.content_width, font_size_px_sp),
+        })
+        .unwrap_or(0.0);
+    let fixed_col_h_sp: Option<f32> = container_style_sp.and_then(|style| match &style.column_height {
+        ColumnHeightComputedValue::Length(len) => {
+            let px = length_to_px(len, container.content_width, font_size_px_sp);
+            (px > 0.0).then_some(px)
+        }
+        ColumnHeightComputedValue::Auto => None,
+    });
+    let spanner_wrap: Option<(f32, f32)> =
+        match (fixed_col_h_sp, container_style_sp.map(|s| &s.column_wrap)) {
+            (Some(_), Some(ColumnWrapComputedValue::Nowrap)) | (None, _) => None,
+            // 嵌套碎片/预算/auto 高上下文关臂：007 嵌套碎片化 multicol（外层碎片化
+            // 内层须 box-decoration 克隆重绘整幅 wrap 网格，独立碎片化模型 FIXME
+            // 另案）；预算在场（R4514 synth 路径）同理；css-gaps 语料容器均为定高
+            //（002/008-012 height:200px），auto 高 spanner wrap（007 #inner）维持
+            // 既有臂。
+            (Some(col_h), _)
+                if col_count >= 2
+                    && block_budget.is_none()
+                    && container.nested_row_limit <= 0.0
+                    && container_style_sp.is_some_and(|s| !matches!(s.height, LengthValue::Auto)) =>
+            {
+                Some((col_h, row_gap_px_sp))
+            }
+            (Some(_), _) => None,
+        };
+
     // 1. 划分区域：遍历直接子元素（非 abspos/fixed、非 legend 排除），spanner 作区域边界。
     //    regions[i] = 第 i 段非 spanner 子元素索引；spanners[i] = 第 i 个 spanner 索引。
     //    区域数 = spanner 数 + 1（首尾各一段，相邻 spanner 间可能有空区域）。
@@ -2300,8 +2346,13 @@ fn layout_multicol_with_spanners_inner(
             && region_available > 0.0
             && total_region_height > col_count as f32 * region_available + 1.0
             && !has_nested_multicol;
+        // R5604B：wrap 行网格臂——region_idx≥1（spanner 之后区域，fill:auto 语义）
+        // 且容器 spanner wrap 语境激活。region 0 维持均衡（ref 002 实证 40px 均衡行）。
+        // OPTIMIZATION：激活时下方均衡臂的分配被填满切片覆写（先算后弃，保持既有
+        // 臂逐字节不动以缩小回归面）。
+        let wrap_ctx_active = spanner_wrap.is_some() && region_idx > 0 && !has_nested_multicol;
 
-        let (mut assignments, row_height) = if use_multirow {
+        let (mut assignments, mut row_height) = if use_multirow {
             // R1074：overflow 列走 **inline 方向**（水平向右），非垂直 multi-row。
             // assign 仍以 region_available 作列高（max_col_height）把超高子元素拆成 50px 片段，
             // 但定位传 row_height=0.0 → position_multicol_children 把超出 col_count 的列放在
@@ -2357,8 +2408,9 @@ fn layout_multicol_with_spanners_inner(
         };
 
         // R4514：区域内顺序预算 clamp（定位前——region_height 与 spanner y 由 clamp 后
-        // 片段推导）。multirow 分支（definite 溢出语义）不裁。
-        if let (Some(budget), false) = (remaining_budget, use_multirow) {
+        // 片段推导）。multirow 分支（definite 溢出语义）不裁；R5604B wrap 网格臂同豁免
+        //（行网格几何由 column-height 驱动，预算 clamp 会破坏残容/满容切片）。
+        if let (Some(budget), false) = (remaining_budget, use_multirow || wrap_ctx_active) {
             let content_total: f32 = region_child_info.iter().map(|&(_, h)| h).sum();
             let rendered = content_total.min(budget);
             let per_col_cap = rendered / col_count as f32;
@@ -2383,21 +2435,92 @@ fn layout_multicol_with_spanners_inner(
             container.children[first_idx].margin_top = 0.0;
             pending_mb = 0.0;
         }
+        // R5604B：wrap 网格臂覆写——从当前行残容起**填满切片**。y_base（R4250 合并后）
+        // 所处行 k0 = floor(y_base/pitch)，该行各 slot 残容 = 名义行底 − y_base；之后
+        // 整行容量 col_h。行带/行距带记入容器字段——paint 端列/行规则几何唯一可靠源
+        //（cso col_top 聚类被填满边界碎裂，R4499 又清 region 子 cso）。
+        let region_y_start = y_base;
+        let mut row_y_origins: Vec<f32> = Vec::new();
+        if let Some((col_h, row_gap)) = spanner_wrap.filter(|_| wrap_ctx_active) {
+            let pitch = col_h + row_gap;
+            let mut row_idx0 = (y_base / pitch).floor().max(0.0) as usize;
+            let mut residual = (row_idx0 as f32 * pitch + col_h - y_base).max(0.0);
+            if residual <= 1e-4 {
+                // 游标恰在名义行底——跳过零容行，从下一整行起。
+                row_idx0 += 1;
+                residual = col_h;
+            }
+            let total: f32 = region_child_info.iter().map(|&(_, h)| h).sum();
+            let mut slot_caps: Vec<f32> = vec![residual; col_count];
+            let mut filled = residual * col_count as f32;
+            while filled < total - 1e-4 {
+                slot_caps.extend(std::iter::repeat(col_h).take(col_count));
+                filled += col_h * col_count as f32;
+            }
+            let rows_used = slot_caps.len() / col_count;
+            assignments = assign_children_fill_slots(&region_child_info, &slot_caps);
+            row_height = 0.0;
+            row_y_origins = (0..rows_used)
+                .map(|k| (row_idx0 + k) as f32 * pitch - y_base)
+                .collect();
+            // 行带＝行内容实际占用（首末行可残容/不满容）；行距带＝名义行底 → 下一
+            // 行顶（固定网格：region 0 均衡缩行不缩短网格，ref 002 gold [60,70] 实证）。
+            let mut row_used = vec![0.0f32; rows_used];
+            for (ci, col) in assignments.iter().enumerate() {
+                let k = ci / col_count;
+                let s: f32 = col.iter().map(|f| f.visual_height).sum();
+                row_used[k] = row_used[k].max(s);
+            }
+            let mut consumed_rows: Vec<(f32, f32)> = Vec::new();
+            for (k, &used) in row_used.iter().enumerate() {
+                if used > 1e-4 {
+                    let top = (row_idx0 + k) as f32 * pitch;
+                    let band = (top, top + used.min(col_h));
+                    consumed_rows.push(band);
+                    container.column_wrap_row_bands.push(band);
+                }
+            }
+            for w in consumed_rows.windows(2) {
+                let band = (w[0].0 + col_h, w[1].0);
+                if band.1 > band.0 {
+                    container.column_wrap_gap_bands.push(band);
+                }
+            }
+        }
         if assignments
             .iter()
             .any(|col| col.iter().any(|f| f.fragment_y_offset > 0.0))
         {
             any_split = true;
         }
-        // 定位该区域子元素（列内 y 从 y_base 起），返回该区域高度。
-        let region_height =
-            position_multicol_children(container, &assignments, info, y_base, row_height, false, styles, &[]);
+        // 定位该区域子元素（列内 y 从 y_base 起），返回该区域高度。R5604B wrap 臂经
+        // row_y_origins 逐行原点（空 slice 维持既有均匀 pitch/单行语义）。
+        let region_height = position_multicol_children(
+            container,
+            &assignments,
+            info,
+            y_base,
+            row_height,
+            false,
+            styles,
+            &row_y_origins,
+        );
+        // R5604B：region 0 均衡行带记录（always-balancing-before-column-span；均衡高
+        // 可小于 col_h——ref 002 row0 40px——网格名义行底不受其影响）。
+        if spanner_wrap.is_some() && region_idx == 0 && region_height > 1e-4 {
+            container
+                .column_wrap_row_bands
+                .push((region_y_start, region_y_start + region_height));
+        }
         // R4499：区域平衡 inline 片段自绘容器列组（paint_text 多列分支按 4 列分配行），
         // 不再是容器的单列片段——清 cso 使 paint 走常规子盒路径（cso 非空的子盒被
         // paint_as_multicol 循环按单列 slice 裁剪，会切掉片段自绘的列 1..N）。
-        for &i in region_children {
-            if container.children[i].is_multicol_region_fragment {
-                container.children[i].column_span_offsets.clear();
+        // R5604B：wrap 网格臂片段走 cso 切片绘制，不清。
+        if !wrap_ctx_active {
+            for &i in region_children {
+                if container.children[i].is_multicol_region_fragment {
+                    container.children[i].column_span_offsets.clear();
+                }
             }
         }
         y_base += region_height;
@@ -2451,6 +2574,10 @@ fn layout_multicol_with_spanners_inner(
     }
     // R4250：末元素的 pending mb 计入容器高度（margin-trim block_end 已把它归零）。
     // 容器高写回同理仅 trim_active——taffy 高度语义对既有 span-all 页 load-bearing。
+    // R5604B：wrap 网格容器放行 paint wrap 行路径（列/行规则按容器行带绘制）。
+    if spanner_wrap.is_some() {
+        container.column_wrap_rows = true;
+    }
     if trim_active {
         y_base += pending_mb;
         container.content_height = y_base;

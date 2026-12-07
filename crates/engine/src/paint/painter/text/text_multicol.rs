@@ -542,19 +542,47 @@ impl super::super::Painter {
 
         // 行几何收集：cso 在场片段即内容证据（空列无片段 → 无规则，§5.2 两列有
         // 内容语义由「间隙两侧列位在行内同现」承载）。
+        // R5604B：spanner wrap 路径容器级行带优先——cso col_top 聚类被填满切片边界
+        // 碎裂、R4499 又清 region 子 cso，layout 记录的 column_wrap_row_bands 是唯一
+        // 可靠源；行规则带直接消费 column_wrap_gap_bands（排除 spanner 叠带伪行隙）。
+        let mut gap_bands: Option<Vec<(f32, f32)>> = None;
         let mut rows: Vec<(f32, f32, Vec<(f32, f32)>)> = Vec::new(); // (top, bottom, [(x, w)])
-        for child in &box_node.children {
-            if child.is_absolute || child.is_fixed {
-                continue;
-            }
-            for &(_, _, col_x, col_w, col_top, col_h) in &child.column_span_offsets {
-                if let Some(r) = rows.iter_mut().find(|r| (r.0 - col_top).abs() <= 0.5) {
-                    r.1 = r.1.max(col_top + col_h);
-                    if !r.2.iter().any(|&(x, _)| (x - col_x).abs() <= 0.5) {
-                        r.2.push((col_x, col_w));
+        if !box_node.column_wrap_row_bands.is_empty() {
+            let mut cols: Vec<(f32, f32)> = Vec::new();
+            for child in &box_node.children {
+                if child.is_absolute || child.is_fixed {
+                    continue;
+                }
+                for &(_, _, col_x, col_w, _, _) in &child.column_span_offsets {
+                    if !cols
+                        .iter()
+                        .any(|&(x, w)| (x - col_x).abs() <= 0.5 && (w - col_w).abs() <= 0.5)
+                    {
+                        cols.push((col_x, col_w));
                     }
-                } else {
-                    rows.push((col_top, col_top + col_h, vec![(col_x, col_w)]));
+                }
+            }
+            cols.sort_by(|a, b| a.0.total_cmp(&b.0));
+            for &(top, bottom) in &box_node.column_wrap_row_bands {
+                rows.push((top, bottom, cols.clone()));
+            }
+            let mut gb = box_node.column_wrap_gap_bands.clone();
+            gb.sort_by(|a, b| a.0.total_cmp(&b.0));
+            gap_bands = Some(gb);
+        } else {
+            for child in &box_node.children {
+                if child.is_absolute || child.is_fixed {
+                    continue;
+                }
+                for &(_, _, col_x, col_w, col_top, col_h) in &child.column_span_offsets {
+                    if let Some(r) = rows.iter_mut().find(|r| (r.0 - col_top).abs() <= 0.5) {
+                        r.1 = r.1.max(col_top + col_h);
+                        if !r.2.iter().any(|&(x, _)| (x - col_x).abs() <= 0.5) {
+                            r.2.push((col_x, col_w));
+                        }
+                    } else {
+                        rows.push((col_top, col_top + col_h, vec![(col_x, col_w)]));
+                    }
                 }
             }
         }
@@ -657,11 +685,14 @@ impl super::super::Painter {
             }
         }
 
-        // 行规则：相邻行行隙带中央；inline 两端 cap inset（正内缩负外扩）。
+        // 行规则：相邻行行隙带中央（R5604B：spanner wrap 路径消费 layout 记录的
+        // 行距带——spanner 叠带不产生行规则）；inline 两端 cap inset（正内缩负外扩）。
         if !row_hidden && row_rule_w > 0.5 {
-            for g in 0..rows.len() - 1 {
-                let band_lo = rows[g].1;
-                let band_hi = rows[g + 1].0;
+            let rule_bands: Vec<(f32, f32)> = match &gap_bands {
+                Some(gb) => gb.clone(),
+                None => (0..rows.len() - 1).map(|g| (rows[g].1, rows[g + 1].0)).collect(),
+            };
+            for (band_lo, band_hi) in rule_bands {
                 if band_hi - band_lo <= 0.5 {
                     continue;
                 }
