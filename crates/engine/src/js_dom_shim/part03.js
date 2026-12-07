@@ -16842,41 +16842,235 @@
     }
     return null;
   }
-  // internals.labels（plain 面）：文档 label 扫描，labeled control === 宿主收集
-  // （文档序——querySelectorAll 序）； NodeList 印记经 R159/R198 `__zwNL`。
-  function _zwInternalsLabelsPlain117(hostEl) {
-    var out = [];
-    var labels = null;
-    try { labels = globalThis.document.querySelectorAll('label'); } catch (_eQs117d) { labels = null; }
-    for (var i = 0; labels && i < labels.length; i++) {
-      var L = labels[i];
-      if (!L || typeof L !== 'object') continue;
-      try {
-        var ctl = _zwLabeledControlPlain117(L);
-        if (ctl === hostEl) { out.push(L); continue; }
-        // 刀k233：RT 逆臂（plain 面）——label for 指向 shadow host 且该 host 的
-        // referenceTarget 即本元素时，该 label 亦属本元素 labels（tentative spec
-        // 透传语义；control 反射面 label.control === host 不变）。plain 标注控件
-        // 面（_zwLabeledControlPlain117）无 k221 RT 返 host 臂，故独立解析 for→
-        // host→RT；identity 比较（sr.getElementById DFS 产物即 childNodes 同对象）。
-        // https://html.spec.whatwg.org/multipage/interaction.html#shadow-host-reference-target（tentative）
-        else {
-          var _k233f = null;
-          try { _k233f = L.getAttribute('for'); } catch (_eK233f) { _k233f = null; }
-          if (_k233f != null && _k233f !== '') {
-            var _k233c = null;
-            try { _k233c = _zwPlainGetById117(String(_k233f), L); } catch (_eK233g) { _k233c = null; }
-            if (_k233c && _k233c !== hostEl) {
-              var _k233rt = null;
-              try { _k233rt = _zwRtResolveTarget(_k233c); } catch (_eK233r) { _k233rt = null; }
-              if (_k233rt === hostEl) out.push(L);
-            }
-          }
+  // ── 刀k237（wptfyi-dom，2026-12-07）：label 关联域 RT 链式共享核心 ──
+  // .labels 两世界消费面（trap 世界 part04 `_zwLabelsCollection`／plain 世界
+  // `_zwInternalsLabelsPlain117` 本文件）与 get_computed_label 原生 label 臂
+  // （part05 `__zwComputedLabel`）共用。域面：
+  //   ① 影含 label 枚举：E 影连通 → document 影含走查（光子代后 SR 子代 splice
+  //     于 host 位＝flat tree 序——label-for 多 label "A B C D E F" 序钉面）；
+  //     detached → 自外向内祖先树根序列（host 链每层树根——test-8 detached 嵌套
+  //     SR：intermediate/inner label 分属外/内两树，连通前单 document 走查不可达）。
+  //     跨根重复达（外根影含下钻已含内树）按对象身份去重。
+  //   ② for 臂：label 所属树域 getElementById（document 索引先、miss 落本树
+  //     DFS——`_zwPlainGetById117` 既有形）→ labelable（含 FACE）→ RT 链式透传
+  //     （`_k236RtSource`，多层 host 链 guard 16；RT ''/dangling＝关联破除返
+  //     null——矩阵 IsNull 行与 label-for test-5/6 动态改 RT 面）。
+  //   ③ 隐式臂：无 for → 树序首个 labelable 后代（影含走查；RT host 位替代——
+  //     host 位消费其 RT 链解元素，label-descendant fancy-host→input 面钉；
+  //     RT 解元素非 labelable 继续扫其子树）。
+  //   ④ `label.control` 反射面（`_zwLabeledControl` 返 host 臂）不动——矩阵
+  //     ReflectsHostReadOnly 行钉面；关联域（.labels／computed label）消费 RT
+  //     链解目标，两域语义分形（reflects-host vs retargeted association）。
+  // https://dom.spec.whatwg.org/#shadow-host-reference-target（tentative）
+  // https://html.spec.whatwg.org/multipage/forms.html#the-label-element
+  // https://w3c.github.io/accname/#step-2B（2B.iii 原生 label 关联消费子域）
+  function _zwK237ParentHop(n) {
+    try { var p = n.parentNode; if (p && typeof p === 'object') return p; } catch (_eK237p) {}
+    // SR → host 位（shadow-including 祖先链——parentNode 于 SR proxy 为 null）
+    try { if (n.nodeType === 11 && n.host && typeof n.host === 'object') return n.host; } catch (_eK237h) {}
+    return null;
+  }
+  function _zwK237IsSR(n) {
+    try { return n.nodeType === 11 && !!(n.host && typeof n.host === 'object'); } catch (_eK237s) { return false; }
+  }
+  // 树根序列（自外向内）：E 影连通（顶根为 document）→ [document] 单根全覆盖；
+  // detached → 顶根＋祖先链上每层 SR（chain 自顶向下 unshift 构建，SR 序即自外向内）。
+  function _zwK237RootsOf(el) {
+    var chain = [];
+    var cur = el, g = 0;
+    while (cur && g++ < 64) { chain.unshift(cur); cur = _zwK237ParentHop(cur); }
+    if (!chain.length) { chain = [el]; }
+    var top = chain[0];
+    var isDoc = false;
+    try { isDoc = top === globalThis.document; } catch (_eK237d) {}
+    if (isDoc) return [globalThis.document];
+    var roots = [];
+    var seenR = [];
+    var pushRoot = function (r) {
+      if (!r || typeof r !== 'object') return;
+      for (var i = 0; i < seenR.length; i++) if (seenR[i] === r) return;
+      seenR.push(r);
+      roots.push(r);
+    };
+    pushRoot(top);
+    for (var ci = 0; ci < chain.length; ci++) if (_zwK237IsSR(chain[ci])) pushRoot(chain[ci]);
+    return roots;
+  }
+  function _zwK237KeyOf(n) {
+    var s = null, h = null;
+    try { s = n.__zwSelector || null; } catch (_eK237ks) {}
+    try { h = n.__zwHandle || null; } catch (_eK237kh) {}
+    if (!s && !h) return null;
+    return (typeof _elKey === 'function') ? _elKey(s, h) : (h ? '@' + h : String(s));
+  }
+  // 影含前序走查（cb 仅收元素节点；template 子树跳过；SR 子代 splice 于光子代
+  // 后——`_k236SrOf` 注册表双键域优先〔closed 可达〕，plain 世界 open SR 回落
+  // `shadowRoot` own stamp／原型 getter）。EnsureContent 先触（k234 惰性绑定）。
+  function _zwK237WalkShadowIncl(n, cb, depth) {
+    if (!n || depth > 32) return;
+    var ks = null;
+    try { ks = n.childNodes; } catch (_eK237k) { ks = null; }
+    if (ks && ks.length) {
+      for (var i = 0; i < ks.length; i++) {
+        var c = ks[i];
+        if (!c || typeof c !== 'object') continue;
+        var nt = 0;
+        try { nt = c.nodeType; } catch (_eK237n) { continue; }
+        if (nt !== 1) continue;
+        var tag = '';
+        try { tag = String(c.tagName || '').toUpperCase(); } catch (_eK237t) { continue; }
+        if (tag === 'TEMPLATE') continue;
+        cb(c);
+        _zwK237WalkShadowIncl(c, cb, depth + 1);
+        var sr = null;
+        try { sr = _k236SrOf(c); } catch (_eK237sr) { sr = null; }
+        if (!sr) {
+          try { var srP = c.shadowRoot; if (srP && typeof srP === 'object' && srP.nodeType === 11) sr = srP; } catch (_eK237srp) {}
         }
-      } catch (_eCtl117d) {}
+        if (sr) {
+          try { _k236EnsureSr(sr); } catch (_eK237en) {}
+          _zwK237WalkShadowIncl(sr, cb, depth + 1);
+        }
+      }
     }
-    try { out.__zwNL = true; } catch (_eNl117d) {}
+  }
+  // label → 关联控件解析（for 臂 RT 链式／隐式臂首个 labelable 后代）。
+  function _zwK237LabelableRt(cand) {
+    var hit = false;
+    try { hit = _zwIsLabelablePlain117(cand); } catch (_eK237lb) { hit = false; }
+    if (hit) return cand;
+    var r = null;
+    try { r = _k236RtSource(cand); } catch (_eK237rt) { r = null; }
+    if (r && typeof r === 'object' && r !== cand) {
+      var hit2 = false;
+      try { hit2 = _zwIsLabelablePlain117(r); } catch (_eK237lb2) { hit2 = false; }
+      if (hit2) return r;
+    }
+    return null;
+  }
+  function _zwK237FirstLabelableDescendant(L) {
+    var hit = null;
+    var visit = function (n, depth) {
+      if (hit || depth > 32 || !n || typeof n !== 'object') return;
+      var ks = null;
+      try { ks = n.childNodes; } catch (_eK237fk) { ks = null; }
+      if (!ks || !ks.length) return;
+      for (var i = 0; i < ks.length && !hit; i++) {
+        var c = ks[i];
+        if (!c || typeof c !== 'object') continue;
+        var nt = 0;
+        try { nt = c.nodeType; } catch (_eK237fn) { continue; }
+        if (nt !== 1) continue;
+        var tag = '';
+        try { tag = String(c.tagName || '').toUpperCase(); } catch (_eK237ft) { continue; }
+        if (tag === 'TEMPLATE') continue;
+        var lb = false;
+        try { lb = _zwIsLabelablePlain117(c); } catch (_eK237flb) { lb = false; }
+        if (lb) { hit = c; return; }
+        // RT host 位替代（隐式臂——fancy host 非七 labelable tag，RT 解元素
+        // labelable 即命中；非 labelable RT 解元素继续扫其子树再落 host 子代）。
+        var r = null;
+        try { r = _k236RtSource(c); } catch (_eK237frt) { r = null; }
+        if (r && r !== c) {
+          var lb2 = false;
+          try { lb2 = _zwIsLabelablePlain117(r); } catch (_eK237flb2) { lb2 = false; }
+          if (lb2) { hit = r; return; }
+          visit(r, depth + 1);
+          if (hit) return;
+        }
+        visit(c, depth + 1);
+        if (hit) return;
+        var sr = null;
+        try { sr = _k236SrOf(c); } catch (_eK237fsr) { sr = null; }
+        if (!sr) {
+          try { var srP = c.shadowRoot; if (srP && typeof srP === 'object' && srP.nodeType === 11) sr = srP; } catch (_eK237fsrp) {}
+        }
+        if (sr) {
+          try { _k236EnsureSr(sr); } catch (_eK237fen) {}
+          visit(sr, depth + 1);
+        }
+      }
+    };
+    visit(L, 0);
+    return hit;
+  }
+  function _zwK237ControlOfLabel(L) {
+    var fRaw = null;
+    try { fRaw = L.getAttribute('for'); } catch (_eK237f) { fRaw = null; }
+    if (fRaw != null && String(fRaw) !== '') {
+      // for 现且无效目标 → 无关联（不落隐式臂——spec for 优先语义）。树域严格：
+      // label 属主根为 SR 时只搜自身 shadow tree（_zwPlainWalkEls117 拒 nodeType
+      // 11 根＝round1 漏判 label-for t3 B/E 与 t12 detached 臂——文档域回落既
+      // 搜不到 SR 内 id，又可能误中 light 同名 id）；light label 走文档域。
+      var fid = String(fRaw);
+      var ancK = L, hopsK = 0, srK = null;
+      while (ancK && hopsK++ < 40) {
+        var ntK = 0;
+        try { ntK = ancK.nodeType; } catch (_eK237n2) { ntK = 0; }
+        if (ntK === 11) { srK = ancK; break; }
+        var ppK = null;
+        try { ppK = ancK.parentNode; } catch (_eK237p2) { ppK = null; }
+        if (!ppK) break;
+        ancK = ppK;
+      }
+      var cand = null;
+      if (srK) {
+        // 注册表 wrapper 优先（getElementById 可靠面）；SR 视图回落＋qs 兜底
+        var sr2K = srK;
+        try {
+          var hK = srK.host;
+          if (hK && typeof _k236SrOf === 'function') {
+            var regK = _k236SrOf(hK);
+            if (regK) sr2K = regK;
+          }
+        } catch (_eK237h2) {}
+        try { if (typeof _k236EnsureSr === 'function') _k236EnsureSr(sr2K); } catch (_eK237e2) {}
+        try {
+          if (typeof sr2K.getElementById === 'function') cand = sr2K.getElementById(fid);
+          else if (typeof sr2K.querySelector === 'function') cand = sr2K.querySelector('[id="' + fid.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"]');
+        } catch (_eK237s2) { cand = null; }
+      } else {
+        try { cand = _zwPlainGetById117(fid, L); } catch (_eK237g) { cand = null; }
+      }
+      if (!cand || typeof cand !== 'object') return null;
+      return _zwK237LabelableRt(cand);
+    }
+    return _zwK237FirstLabelableDescendant(L);
+  }
+  // E 关联 label 活集（树序；跨根身份去重）。键匹配回退（trap 世界 proxy 键域）
+  // ＋对象身份（plain 世界同图对象）双口径。
+  function _zwK237LabelsOf(el) {
+    var out = [];
+    if (!el || typeof el !== 'object') { try { out.__zwNL = true; } catch (_eK237ne) {} return out; }
+    var ek = _zwK237KeyOf(el);
+    var seen = [];
+    var roots = _zwK237RootsOf(el);
+    for (var ri = 0; ri < roots.length; ri++) {
+      _zwK237WalkShadowIncl(roots[ri], function (n) {
+        for (var si = 0; si < seen.length; si++) if (seen[si] === n) return;
+        var tag = '';
+        try { tag = String(n.tagName || '').toUpperCase(); } catch (_eK237tg) { return; }
+        if (tag !== 'LABEL') return;
+        seen.push(n);
+        var ctl = null;
+        try { ctl = _zwK237ControlOfLabel(n); } catch (_eK237c) { ctl = null; }
+        if (!ctl || typeof ctl !== 'object') return;
+        var isHit = ctl === el;
+        if (!isHit) {
+          var ck = _zwK237KeyOf(ctl);
+          if (ek != null && ck != null && ck === ek) isHit = true;
+        }
+        if (isHit) out.push(n);
+      }, 0);
+    }
+    try { out.__zwNL = true; } catch (_eK237nl) {}
     return out;
+  }
+  // internals.labels（plain 面）：刀k237 起委托影含 RT 链式共享核心（原文档级
+  // label 扫描＋k233 单跳 RT 逆臂域并入——shadow 树 label／多层 RT 链／隐式臂／
+  // detached 树根序列／动态改 RT；`__zwNL` 印记保持）。域面注同上共享核心块。
+  function _zwInternalsLabelsPlain117(hostEl) {
+    return _zwK237LabelsOf(hostEl);
   }
   // ElementInternals form 域成员共享安装（trap/plain 双工厂共用——语义全同，宿主
   // 元素经 hostOf 取）。非 form-associated FACE 门全成员 NotSupportedError

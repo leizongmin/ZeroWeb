@@ -477,17 +477,12 @@
           if (_zwLabelsCache[eKey]) return _zwLabelsCache[eKey];
           var selfSel = eSel, selfHnd = eHnd;
           var coll = _liveQueryCollection(null, function () {
-            var out = [];
-            var labels = globalThis.document.querySelectorAll('label');
-            for (var i = 0; i < labels.length; i++) {
-              var L = labels[i];
-              if (!L || typeof L !== 'object') continue;
-              try {
-                var ctl = _zwLabeledControl(L.__zwSelector, L.__zwHandle);
-                if (ctl && _zwOptKey(ctl.__zwSelector, ctl.__zwHandle) === _zwOptKey(selfSel, selfHnd)) out.push(L);
-              } catch (_eC) {}
-            }
-            return out;
+            // 刀k237（wptfyi-dom，2026-12-07）：委托影含 RT 链式共享核心（part03
+            // `_zwK237LabelsOf`）——shadow 树 label／多层 RT 链／隐式臂／detached
+            // 树根序列并入；[SameObject] 缓存与 `_liveQueryCollection` 逐访问
+            // snapshot（动态改 RT 即取活值）两语义保持。域面注见核心块。
+            var arr = _zwK237LabelsOf(_makeProxy(selfSel, selfHnd));
+            return arr;
           }, true);
           // R159/R198 约定：instanceof NodeList 经 Symbol.hasInstance 认 `__zwNL`
           // 印记（原型链不参与判定）。
@@ -10818,6 +10813,37 @@
                     }
                   } catch (_eMvL) {}
                 }
+              } else if (!_mvOldSel && _mvOldHandle && _handleChildren[_mvOldHandle]) {
+                // 刀k238（wptfyi-dom label-for t11）：旧父为 handle 容器（shadow root
+                // 等——无 sel 锚，`_mvOp.__zwHandle` 臂）时上方 `_mvOldSel` 门整块跳过
+                // ＝JS ledger 不摘、engine 无 Remove、旧父 MO 不发。跨 SR move 后旧根
+                // `_handleChildren` 残留已移子＝双父态：旧 SR childNodes/getElementById/
+                // RT/.labels 恒陈旧命中（label-for t11「.labels 更新」唯一残 F 根因，
+                // zz-k238-probe2 sr1kids 实证）。
+                // 摘除＝`_unrecordHandleChild`（R195 plain 子引用匹配＋R140 live NL
+                // sync＋R91 反链对称清）＋MO removed record＋parentNode/槽位摘挂；
+                // engine 摘除走 selector 键 `__zw_remove`（与下方 45 号 M3 move-in
+                // `__zw_append_child_handle_sel` 同键 detached_stash NodeId 复用——
+                // 上方 sel 臂同款配对语义；旧父无 sel 锚不影响，子自身章即键）。
+                // https://dom.spec.whatwg.org/#concept-node-pre-remove
+                var _mvHKids238 = _handleChildren[_mvOldHandle];
+                var _mvHi238 = -1;
+                for (var _mvHj238 = 0; _mvHj238 < _mvHKids238.length; _mvHj238++) {
+                  if (_mvHKids238[_mvHj238] === child) { _mvHi238 = _mvHj238; break; }
+                }
+                if (_mvHi238 >= 0) {
+                  var _mvPv238 = _mvHi238 > 0 ? (_mvHKids238[_mvHi238 - 1] || null) : null;
+                  var _mvNx238 = _mvHi238 + 1 < _mvHKids238.length ? (_mvHKids238[_mvHi238 + 1] || null) : null;
+                  _unrecordHandleChild(_mvOldHandle, child);
+                  try { _zwK91Set(child, 'parentNode', null); } catch (_eMvP238) {}
+                  if (child._zwSelPendingParent) {
+                    try { delete child._zwSelPendingParent; } catch (_eMvS238) {}
+                  }
+                  _mo_notify(null, _mvOldHandle, { type: 'childList', addedNodes: [], removedNodes: [child], previousSibling: _mvPv238, nextSibling: _mvNx238 });
+                  if (child.__zwSelector && typeof __zw_remove === 'function') {
+                    try { __zw_remove(String(child.__zwSelector)); } catch (_eMvR238) {}
+                  }
+                }
               }
             }
             // js-dom M4 R81：无 handle 的轻量节点（CDATASection 等 plain object）——append 到
@@ -15743,6 +15769,40 @@
                   return _s81ep;
                 }
               }
+              // 刀k237：setHTMLUnsafe 种子同 turn 容器查询兜底（compound 形）。
+              // 种子只挂 `_zwTextElsBySel`（R5356b 面——childNodes/innerHTML 读消
+              // 费域），引擎子树 query 落 apply 窗前恒 miss、R322 桶（appendChild
+              // 形 added）不消费它＝同 turn `container.querySelector('#id')` null
+              //（dom-mutation setup 门 querySelector('#input1') → get_computed_
+              // label(null) 11F 根因；probe11 sync doc=true/cont=false 实证）。
+              // 镜像 R54xx 下钻语义：compound 匹配种子顶层＋子树 DFS，树序首个
+              // 命中原样返回 plain 代理（不物化）；复杂链形不接（引擎窗后可见）。
+              if (_r322compQ && !_r322compQ.unsupported && typeof _zwTextElsBySel === 'object' && _zwTextElsBySel) {
+                var _k237SeedE = _zwTextElsBySel.get(sel);
+                if (_k237SeedE && _k237SeedE.nodes && _k237SeedE.nodes.length) {
+                  for (var _k237si = 0; _k237si < _k237SeedE.nodes.length; _k237si++) {
+                    var _k237hit = null;
+                    var _k237sn = _k237SeedE.nodes[_k237si];
+                    if (!_k237sn || _k237sn.nodeType !== 1) continue;
+                    try { if (_matchCompoundOf(_k237sn, _r322compQ)) _k237hit = _k237sn; } catch (_ek237sm) {}
+                    if (!_k237hit) {
+                      var _k237flat = [];
+                      _zwHCCollectSubtree(_k237sn, _k237flat);
+                      for (var _k237fi = 0; _k237fi < _k237flat.length; _k237fi++) {
+                        var _k237fe = _k237flat[_k237fi];
+                        if (!_k237fe || _k237fe.nodeType !== 1) continue;
+                        try { if (_matchCompoundOf(_k237fe, _r322compQ)) { _k237hit = _k237fe; break; } } catch (_ek237sm2) {}
+                      }
+                    }
+                    if (_k237hit) {
+                      // 种子命中免 s81 sel 域复验：_matchCompoundOf 已按节点现值
+                      // （p.id live 读）核 id 约束；plain 代理无 sel 域注册，
+                      // _zwIdCurOfSel 桥读恒 null＝假阳 violated（round5 判读钉面）。
+                      return _k237hit;
+                    }
+                  }
+                }
+              }
               return null;
             }
             if (handle) return _handleQueryFirst(handle, q);
@@ -16067,6 +16127,41 @@
                   var _r322comp = null;
                   try { _r322comp = (typeof _parseCompoundOf === 'function') ? _parseCompoundOf(String(q)) : null; } catch (_e322p) { _r322comp = null; }
                   var _r322mg = 0;
+                  if (_r310list.length === 0 && _r322comp && !_r322comp.unsupported) {
+                    // 刀k237：setHTMLUnsafe 种子同 turn qsa 兜底（engine 空集＋桶
+                    // 零命中＝apply 窗前；种子表＝本容器子视图整体替换面，engine
+                    // 有命中即窗后、种子过期不并）。compound 匹配种子顶层＋子树
+                    // DFS 全量收集（树序），命中原样返回 plain 代理（不物化）。
+                    // 根因同 qS 臂（probe11 sync qsa=0；dom-mutation setup 门同
+                    // 源缺查询面）。
+                    if (sel && typeof _zwTextElsBySel === 'object' && _zwTextElsBySel) {
+                      var _k237SeedQ = _zwTextElsBySel.get(sel);
+                      if (_k237SeedQ && _k237SeedQ.nodes && _k237SeedQ.nodes.length) {
+                        var _k237outQ = [];
+                        // 刀k237：identity 去重——`_zwHCCollectSubtree` 含起点本体，
+                        // 顶层命中后再 DFS 同元重入（probe12 qsaInput=2 实证）。
+                        var _k237seenQ = new Set();
+                        var _k237pushQ = function (_e237q) {
+                          if (!_e237q || _k237seenQ.has(_e237q)) return;
+                          _k237seenQ.add(_e237q);
+                          _k237outQ.push(_e237q);
+                        };
+                        for (var _k237qi = 0; _k237qi < _k237SeedQ.nodes.length; _k237qi++) {
+                          var _k237sqn = _k237SeedQ.nodes[_k237qi];
+                          if (!_k237sqn || _k237sqn.nodeType !== 1) continue;
+                          try { if (_matchCompoundOf(_k237sqn, _r322comp)) _k237pushQ(_k237sqn); } catch (_ek237qm) {}
+                          var _k237sflat = [];
+                          _zwHCCollectSubtree(_k237sqn, _k237sflat);
+                          for (var _k237qf = 0; _k237qf < _k237sflat.length; _k237qf++) {
+                            var _k237sfe = _k237sflat[_k237qf];
+                            if (!_k237sfe || _k237sfe.nodeType !== 1) continue;
+                            try { if (_matchCompoundOf(_k237sfe, _r322comp)) _k237pushQ(_k237sfe); } catch (_ek237qm2) {}
+                          }
+                        }
+                        if (_k237outQ.length) return _zwMakeCollection(_k237outQ, false);
+                      }
+                    }
+                  }
                   if (_r322comp && !_r322comp.unsupported) {
                     var _r322b3 = _zwPendingByParent.get(sel);
                     if (_r322b3 && _r322b3.added.length) {

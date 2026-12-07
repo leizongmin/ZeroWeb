@@ -12,9 +12,12 @@
 //! handle）读点维护 **per-identity 动画状态**（thread_local `AnimationClock`）。
 //! keyframes 经 [`super::computed_style_cache`] 代际重建喂入（`@keyframes` 文本在
 //! stylesheet 解析产物内）；元素动画配置从 ComputedStyle `animation-*` 字段读取，
-//! **首咨询锚 start**（`current_time = now`——harness `duration=100s, delay=-50s`
-//! 钉死 progress≈0.5；同步轮次内 start→read 间隔微秒级，eased(0.5)=at 精确），
-//! tick 产出经 [`super::js_anim_registry::canonicalize`] 施于基样式 clone 过 gCS
+//! **首咨询锚 start**——k333 两级：管线已真实启动的动画（[`REAL_STARTS`] 注册
+//! 表，`start_from_computed_style` 落点写入）按真实 start 锚（异步页
+//! animationend 读点 elapsed≥duration → fill 终态）；查无回落咨询时刻 `now`
+//!（harness `duration=100s, delay=-50s` 钉死 progress≈0.5；同步轮次内
+//! start→read 间隔微秒级，eased(0.5)=at 精确）。tick 产出经
+//! [`super::js_anim_registry::canonicalize`] 施于基样式 clone 过 gCS
 //! 序列化器。渲染管线 `AnimationClock`/事件派发零触及（独立 thread_local 实例，
 //! 导航换代清表——transition_registry 同约束）。
 //!
@@ -57,6 +60,26 @@ thread_local! {
     /// elapsed 自然推进）；动画名变更（harness 逐 at 换名）即换代重锚。
     static ENTRIES: RefCell<HashMap<(World, String), CssaEntry>> = RefCell::new(HashMap::new());
 
+    /// k333：管线真实 start 注册表（animation name → 记录瞬间本侧时间基秒
+    /// [`MONOTONIC_START`] elapsed）。渲染管线 `start_from_computed_style`
+    /// fresh start 成功落点写入（[`note_real_start`]，同名重启动覆盖——R347
+    /// display:none 重启/换代重喂取最新 start）；首咨询锚定优先查表
+    ///（[`real_start_of`]）、查无回落咨询时刻 `now`（同步 corpus 零漂移：
+    /// CSSOM 注入动画管线不启动，setup→read 同轮与刀前恒等）。失效只在
+    /// [`invalidate_real_starts_on_feed`]（同名 keyframes 内容换代）与
+    /// [`clear_all`]（导航换代）——重建重喂同内容不清（testharness DOM 噪声
+    /// 触发的代际重建不得抹掉异步页 load 时刻记录；管线已活跃同名跳过＝
+    /// 记录抹掉后不可再生）。
+    /// <https://drafts.csswg.org/css-animations-1/#animations>
+    static REAL_STARTS: RefCell<HashMap<String, f64>> = RefCell::new(HashMap::new());
+
+    /// k333：上次喂入的 per-name keyframes 内容指纹（DefaultHasher）。喂入时
+    /// 逐名比对：内容变化的名字失效其真实 start 记录（sync harness 每 at 同名
+    /// 重注入＝内容换代，at-1 的旧记录不得毒化 at-2 锚定——否则重锚 elapsed
+    /// 巨大、-50s/100s 钉死的 progress 0.5 形全漂）；重建重喂同内容＝指纹恒等，
+    /// 记录幸存。首见名不失效（保守——喂入序晚于管线 start 的页不丢记录）。
+    static FEED_HASHES: RefCell<HashMap<String, u64>> = RefCell::new(HashMap::new());
+
     static NEXT_CLOCK_ID: std::cell::Cell<u64> = const { std::cell::Cell::new(1) };
 }
 
@@ -65,6 +88,60 @@ thread_local! {
 pub fn clear_all() {
     CLOCK.with(|cell| *cell.borrow_mut() = AnimationClock::new());
     ENTRIES.with(|cell| cell.borrow_mut().clear());
+    REAL_STARTS.with(|cell| cell.borrow_mut().clear());
+    FEED_HASHES.with(|cell| cell.borrow_mut().clear());
+}
+
+/// k333：喂入驱动的真实 start 失效——逐名内容指纹比对，内容换代的名字移除其
+/// 记录（sync harness 每 at 同名重注入锚回 now；pump 级重建重喂同内容零动作，
+/// 异步页 load 时刻记录幸存）。首见名不失效（喂入序晚于管线 start 的页不丢）。
+fn invalidate_real_starts_on_feed(rules: &[zero_css_parser::ast::KeyframesRule]) {
+    let mut changed: Vec<String> = Vec::new();
+    FEED_HASHES.with(|cell| {
+        let mut hashes = cell.borrow_mut();
+        for kf in rules {
+            let v = keyframes_content_hash(kf);
+            let stale = matches!(hashes.get(&kf.name), Some(old) if *old != v);
+            hashes.insert(kf.name.clone(), v);
+            if stale {
+                changed.push(kf.name.clone());
+            }
+        }
+    });
+    if !changed.is_empty() {
+        REAL_STARTS.with(|cell| {
+            let mut starts = cell.borrow_mut();
+            for name in &changed {
+                starts.remove(name);
+            }
+        });
+    }
+}
+
+/// k333：keyframes 规则内容指纹——Debug 结构串 DefaultHasher（AST 类型含 f64
+/// 未派生 Hash；稳定性仅限本进程内比对，喂入面同源即可，不跨进程）。
+fn keyframes_content_hash(kf: &zero_css_parser::ast::KeyframesRule) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    format!("{:?}", kf).hash(&mut h);
+    h.finish()
+}
+
+/// k333：渲染管线 fresh start 落点记录（animation.rs
+/// `start_from_computed_style` 调用，`start_animation_with_underlying` 成功后）。
+/// 记录值 = 本注册表时间基（[`MONOTONIC_START`] elapsed 秒）在**记录瞬间**的读数
+/// ——管线 AnimationClock 自身时间基为 runner 泵传入值（UNIX epoch 秒），两基异源，
+/// 故在本侧换算而非透传管线值。同名覆盖（重启/换代后重启动取最新 start）。
+pub(crate) fn note_real_start(name: &str) {
+    let t = MONOTONIC_START.elapsed().as_secs_f64();
+    REAL_STARTS.with(|cell| {
+        cell.borrow_mut().insert(name.to_string(), t);
+    });
+}
+
+/// k333：真实 start 查询（首咨询锚定用；`note_real_start` 在案返回记录值）。
+pub(crate) fn real_start_of(name: &str) -> Option<f64> {
+    REAL_STARTS.with(|cell| cell.borrow().get(name).copied())
 }
 
 /// stylesheet 产物喂入（computed_style_cache 代际重建两分支调用——
@@ -81,8 +158,27 @@ pub fn note_stylesheets(stylesheets: &[zero_css_parser::Stylesheet]) {
     // keyframes 内容换代失效条目：活跃 AnimationState 持 start 时克隆的旧帧表，
     // 同名换内容（harness 每 at 重注入 @keyframes）不换名——ENTRIES 不清则永远
     // 跑旧帧。清条目强制下次咨询重锚（新内容新 start；corpus 面重锚即本轮，
-    // elapsed≈0 progress 恒 0.5 不漂移）。
+    // elapsed≈0 progress 恒 0.5 不漂移）。REAL_STARTS 不随 feed 全清（k333）：
+    // testharness DOM 噪声触发的代际重建会抹掉 load 时刻记录且管线已活跃
+    // 同名跳过＝记录不可再生→锚定回落 now＝异步负 delay 页锚定错位复发；
+    // 改按名内容指纹失效（同内容重喂＝记录幸存，内容换代才失效该名）。
     ENTRIES.with(|cell| cell.borrow_mut().clear());
+    // k333 性能门：仅 CLOCK 有注册 keyframes 才收集失效——flatten_conditional_rules
+    // 整树克隆，零动画页每 feed 白付全量克隆（该页零 keyframes＝零失效需求，
+    // 直通）。OPTIMIZATION：注记 work-avoidance 门，css-fonts/test_font_family_parsing
+    // 60s 电池窗超时与克隆无关（b0 电池同页 RC=124 同形——页面 70-85s CPU 超
+    // 窗本身，双侧 VOID 复跑取代，见 k333 收账）。
+    let has_keyframes = CLOCK.with(|cell| !cell.borrow().registered_keyframe_names().is_empty());
+    if has_keyframes {
+        let keyframes: Vec<_> = crate::pipeline::flatten_conditional_rules(stylesheets, &media_ctx)
+            .into_iter()
+            .filter_map(|rule| match rule {
+                zero_css_parser::ast::Rule::Keyframes(kf) => Some(kf),
+                _ => None,
+            })
+            .collect();
+        invalidate_real_starts_on_feed(&keyframes);
+    }
 }
 
 /// k157：shadow 作用域 `@keyframes` 喂入——声明值已由 style-system 注册站
@@ -98,6 +194,9 @@ pub fn note_keyframes_literalized(rules: &[zero_css_parser::ast::KeyframesRule])
         }
     });
     ENTRIES.with(|cell| cell.borrow_mut().clear());
+    // k333：REAL_STARTS 按名内容指纹失效（语义同 [`note_stylesheets`] 注释——
+    // shadow 表喂入同样会因 DOM 噪声重建重放，全清抹掉不可再生的 load 记录）。
+    invalidate_real_starts_on_feed(rules);
 }
 
 /// selector 通道咨询（callbacks.rs gCS per-selector 命中/重算两路径）。
@@ -204,9 +303,14 @@ fn ensure_anchored(
             v
         });
         // 配置从 ComputedStyle animation-* 字段对位读取（管线
-        // start_from_computed_style 同映射）。current_time = now 锚 start：
-        // active_elapsed = (now - now) - delay = -delay，harness -50s 钉
-        // progress = 50/100 = 0.5（css-animations-1 §animations 负 delay）。
+        // start_from_computed_style 同映射）。current_time 锚 start：
+        // k333 两级——管线已真实启动的动画（note_real_start 在案）按真实 start
+        // 锚：异步页（stylesheet 声明动画 + animationend 读点）首咨询时
+        // elapsed = 咨询时刻 − 真实 start ≥ duration → fill 终态 = to 端点
+        //（css-fonts font-palette 两小页判据，Chromium 一致）；查无（同步
+        // corpus：CSSOM 注入动画管线不启动）回落 now——active_elapsed =
+        // (now - now) - delay = -delay，harness -50s 钉 progress = 50/100 =
+        // 0.5（css-animations-1 §animations 负 delay）。
         let config = AnimationConfig {
             iteration_composite: false,
             name: name.to_string(),
@@ -228,7 +332,7 @@ fn ensure_anchored(
                 .first()
                 .cloned()
                 .unwrap_or(AnimationFillModeValue::None),
-            current_time: now,
+            current_time: real_start_of(name).unwrap_or(now),
             // 刀 ANIMCOMP S2：动画级合成操作（css-animations-2 §animation-composition；
             // 单动画面 first 对位，空列表回落 replace）
             composition: style

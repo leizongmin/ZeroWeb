@@ -372,9 +372,10 @@ pub struct InterpolatedProperty {
 /// R5018（css-animations §keyframes，implicit keyframes）：0%/100% 合成边界帧缺失的
 /// 属性以元素 underlying（当前 computed）值为该侧端点——规范语义「缺失关键帧 = 回退
 /// underlying value」。仅覆盖 individual transform 三属性（与 R4202 插值臂同域，
-/// driving: translate-explicit-and-implicit-keyframes）；其余属性维持既有回退
-///（parse 失败 = 属性初值近似）。非合成但显式空声明（`from {}`）同语义（spec 同款
-/// 回退），一并填充。
+/// driving: translate-explicit-and-implicit-keyframes）＋ 刀k333 font-palette
+///（初值臂——css-fonts corpus 判据 Chromium 隐式缺端点取初值，见臂内注）；其余
+/// 属性维持既有回退（parse 失败 = 属性初值近似）。非合成但显式空声明（`from {}`）
+/// 同语义（spec 同款回退），一并填充。
 fn resolve_implicit_boundaries(points: &mut [KeyframePoint], style: &ComputedStyle) {
     if points.len() < 2 {
         return;
@@ -391,6 +392,28 @@ fn resolve_implicit_boundaries(points: &mut [KeyframePoint], style: &ComputedSty
             .cloned()
             .collect();
         for name in missing {
+            // 刀k333（wptfyi-css，2026-12-07）：font-palette 隐式边界帧恒属性
+            // 初值 `normal`（css-fonts-4 #font-palette-prop），先于 underlying
+            // 通臂——generic_underlying_value 对一切已知属性返级联值，inline
+            // `--custom` 页（font-palette-animation-not-specified-endpoints #b）
+            // 实证边界帧被灌 underlying 级联值、初值臂 else-if 永不触；真实
+            // Chromium（157 本地 headless 实证＋Edge 160 wpt.fyi 2/2）隐式缺
+            // 端点恒初值而非 underlying（对照页 inline `light`/`--custom` 活动
+            // 相插值 mix(--custom, normal) 实证端点恒初值）。与 R5018/R5191
+            // individual-transform 域（underlying 语义）分域并存——两域 corpus
+            // 判据各自锚定。
+            // <https://drafts.csswg.org/css-fonts-4/#font-palette-prop>
+            if name == "font-palette" {
+                let init = crate::js_dom_bridge::computed_style::serialize_computed_property_with_sibling(
+                    &ComputedStyle::default(),
+                    &name,
+                    None,
+                );
+                if !init.is_empty() {
+                    points[boundary].properties.insert(name, init);
+                }
+                continue;
+            }
             if let Some(v) = underlying_individual_value(style, &name) {
                 points[boundary].properties.insert(name, v);
             }
@@ -5874,7 +5897,14 @@ impl AnimationClock {
                 .cloned()
                 .unwrap_or(AnimationCompositionValue::Replace);
 
-            self.start_animation_with_underlying(
+            // 刀k333（cssa 异步锚定）：管线真实 start 成功落点通知 cssa_registry
+            //——gCS 覆盖层持独立 thread_local clock，时间基 = 进程单调钟
+            //（Instant elapsed 秒），与本钟的调用方传入值（runner 泵 UNIX epoch
+            // 秒）异源；覆盖层首咨询按本落点记录的真实 start 锚定
+            //（animationend 读点 elapsed≥duration → fill 终态 = to 端点），
+            // 同步 corpus（CSSOM 注入动画不经本函数）查无回落咨询时刻零漂移。
+            // css-animations-1 §animations
+            if self.start_animation_with_underlying(
                 element_id,
                 &AnimationConfig {
                     iteration_composite: false,
@@ -5891,7 +5921,9 @@ impl AnimationClock {
                 },
                 Some(style),
                 parent,
-            );
+            ) {
+                crate::js_dom_bridge::cssa_registry::note_real_start(name);
+            }
         }
     }
 
@@ -11106,6 +11138,58 @@ mod tests {
         assert!(animations[0].finished);
         clock.tick(1, 0.12);
         assert!(clock.drain_just_started().is_empty());
+    }
+
+    // 刀k333 钉测：font-palette 隐式边界帧 = 属性初值（css-fonts-4
+    // #font-palette-prop；corpus 判据 font-palette-animation-not-specified-endpoints
+    // #b——真实 Chromium 157 本地 headless 实证＋Edge 160 wpt.fyi 2/2：单 from 帧
+    // + inline `--custom` 的 animFrom，animationend fill:forwards 期望 `normal`
+    // ＝初值而非 underlying 级联值；对照 inline `light` 页活动相插值
+    // mix(--custom, normal) 实证端点恒初值）。fill 终态读点 = 完成帧插值
+    //（interpolate_keyframes final_progress=1.0，strict t=1 钳端点原值）与
+    // finished 后续读（interpolate_to_end 逐字帧）两通道。
+    // <https://drafts.csswg.org/css-fonts-4/#font-palette-prop>
+    #[test]
+    fn test_k333_font_palette_implicit_boundary_initial() {
+        let mut clock = AnimationClock::new();
+        // 单 from 帧（animFrom 同构）：from { font-palette: --custom }
+        let rule = make_keyframes("animFrom", vec![(0.0, vec![("font-palette", "--custom")])]);
+        clock.register_keyframes(&rule);
+
+        let mut style = ComputedStyle::default();
+        style.animation_name = vec!["animFrom".to_string()];
+        style.animation_duration = vec![0.1];
+        style.animation_fill_mode = vec![AnimationFillModeValue::Forwards];
+        // 判别性 underlying（页 #b 同构）：inline `--custom` 使 generic 通臂
+        // （underlying 级联值）产出非初值——只有初值臂前置才能得 `normal`。
+        style.font_palette = "--custom".to_string();
+
+        clock.start_from_computed_style(1, &style, 0.0, None);
+        // k333 管线真实 start 落点已通知 cssa_registry（覆盖层异步锚定注册表）
+        assert!(crate::js_dom_bridge::cssa_registry::real_start_of("animFrom").is_some());
+
+        // elapsed > duration（fill:forwards 完成帧）：to 端点 = 隐式补键初值 normal
+        let props = clock.tick(1, 0.15);
+        let fp = props.iter().find(|p| p.name == "font-palette").unwrap();
+        assert_eq!(fp.value, "normal");
+
+        // finished 后续读（fill 逐字帧路径）：同值幂等
+        let props = clock.tick(1, 0.2);
+        let fp = props.iter().find(|p| p.name == "font-palette").unwrap();
+        assert_eq!(fp.value, "normal");
+
+        // 镜像页（animTo 同构）：单 to 帧——0% 隐式补键初值 normal，fill 终态
+        // = 显式 to 端点 --custom（pct 形参为百分数）
+        let rule = make_keyframes("animTo", vec![(100.0, vec![("font-palette", "--custom")])]);
+        clock.register_keyframes(&rule);
+        let mut style = ComputedStyle::default();
+        style.animation_name = vec!["animTo".to_string()];
+        style.animation_duration = vec![0.1];
+        style.animation_fill_mode = vec![AnimationFillModeValue::Forwards];
+        clock.start_from_computed_style(2, &style, 0.0, None);
+        let props = clock.tick(2, 0.15);
+        let fp = props.iter().find(|p| p.name == "font-palette").unwrap();
+        assert_eq!(fp.value, "--custom");
     }
 
     // 刀71 钉测：display:none 取消移除运行中条目（重新可见按新实例重启，R347），
