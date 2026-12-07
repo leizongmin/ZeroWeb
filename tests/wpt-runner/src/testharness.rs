@@ -14698,16 +14698,17 @@ const TESTDRIVER_STUB: &str = r#"<script>
     },
     // 刀k236（wptfyi-dom，2026-12-07）：get_computed_label——accname labelled-by
     // 子域（wai-aria aria-utils.js `verifyLabelsBySelector` 判据通道，上游
-    // Promise<string>）。转发 shim `__zwComputedLabel(sel)`（part05——RT 三态
-    // closed-aware 消费 + 平展树序文本；aria-label/原生 value/alt 等其余 accname
-    // 面不在语料消费集，无有效源返 ''）。
+    // Promise<string>）。转发 shim `__zwComputedLabel`（part05——RT 三态
+    // closed-aware 消费 + 平展树序文本）。刀k237（2026-12-07）：首参改直传
+    // **元素对象**（realm 内同一 proxy——identity-exact；SR 内元素 `__zwSelector`
+    // 复合形与 setHTMLUnsafe 产物无 selector 两形都不可 document 域解析，
+    // selectorFor 途经 `#id` 启发式跨树同 id 碰撞会锚错节点）；k236 字符串形
+    // 由 shim 侧回落保留。
     // https://w3c.github.io/accname/#step-2B
     get_computed_label: function(element) {
-      var sel = null;
-      try { sel = selectorFor(element); } catch (e) { sel = null; }
-      if (!sel || typeof globalThis.__zwComputedLabel !== 'function') return Promise.resolve('');
+      if (!element || typeof globalThis.__zwComputedLabel !== 'function') return Promise.resolve('');
       try {
-        return Promise.resolve(String(globalThis.__zwComputedLabel(sel) || ''));
+        return Promise.resolve(String(globalThis.__zwComputedLabel(element) || ''));
       } catch (e) {
         return Promise.reject(e);
       }

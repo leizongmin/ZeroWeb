@@ -9298,6 +9298,33 @@
         root.appendChild = function (cK123v) { return _zwCeViewAppendChild(root, cK123v); };
       }
     } catch (_eVapK123) {}
+    // 刀k237（dom-mutation）：视图 own prepend/append——ShadowRoot.prototype 的
+    // ParentNode mixin 路由面（part16）对平面对象接收器抛 Illegal invocation
+    //（probe13 op_prepend/op_append 实证；刀123 只补了 appendChild 同款缺口）。
+    // 语义镜像 `_zwCeViewAppendChild`（childNodes 增员 + parentNode 重链 + 连接
+    // 视图 adopt 盖印走查）；prepend 首插（逆序逐个插 0 位保参数树序）。
+    // FIXME: 字符串参数转 Text 未实现（语料钉面仅元素）。
+    // https://dom.spec.whatwg.org/#dom-parentnode-prepend
+    var _k237ViewIns = function (c237, idx237) {
+      if (!c237 || typeof c237 !== 'object') return;
+      var kids237 = root.childNodes || (root.childNodes = []);
+      try { if (idx237 >= kids237.length) kids237.push(c237); else kids237.splice(idx237, 0, c237); } catch (_eIns237) { return; }
+      try { if (typeof _zwK91Set === 'function') _zwK91Set(c237, 'parentNode', root); else c237.parentNode = root; } catch (_ePn237) {}
+      try {
+        var _vN237 = root, _vG237 = 0, _vDoc237 = null;
+        while (_vN237 && _vG237++ < 64) {
+          var _vNt237 = 0;
+          try { _vNt237 = _vN237.nodeType; } catch (_eNt237) { break; }
+          if (_vNt237 === 9) { _vDoc237 = _vN237; break; }
+          try { _vN237 = (_vN237.host != null) ? _vN237.host : _vN237.parentNode; } catch (_eNp237) { break; }
+        }
+        if (_vDoc237 && typeof _zwCeAdoptStampSubtree === 'function') _zwCeAdoptStampSubtree(c237, _vDoc237);
+      } catch (_eVw237) {}
+    };
+    try {
+      root.prepend = function () { for (var _i237 = arguments.length - 1; _i237 >= 0; _i237--) _k237ViewIns(arguments[_i237], 0); };
+      root.append = function () { for (var _a237 = 0; _a237 < arguments.length; _a237++) _k237ViewIns(arguments[_a237], (root.childNodes || []).length); };
+    } catch (_ePa237) {}
     var nodes = Array.isArray(sr.nodes) ? sr.nodes : [];
     for (var _dsrI = 0; _dsrI < nodes.length; _dsrI++) {
       var _dsrC = (typeof _zwMBuildDeepTreeNode === 'function') ? _zwMBuildDeepTreeNode(nodes[_dsrI], root, scripting) : null;
@@ -9865,7 +9892,10 @@
     var elSel = '', elHnd = '';
     try { elSel = String(el.__zwSelector || ''); } catch (_ek236s) { return null; }
     try { elHnd = String(el.__zwHandle || ''); } catch (_ek236h0) { elHnd = ''; }
-    if (!elSel || typeof _elKey !== 'function') return null;
+    // 刀k237：handle-only 元素收编（setHTMLUnsafe 产物无 `__zwSelector`——probe2
+    // TRACE-2/3 定谳；`_elKey` handle 优先 `'@'+handle` 键与注册表 DSR/imperative
+    // 登记形一致）。hydrate 兜底须 sel 键域（elSel 缺席跳过）。
+    if ((!elSel && !elHnd) || typeof _elKey !== 'function') return null;
     var keys = [];
     if (elHnd) keys.push(_elKey(elSel, elHnd));
     keys.push(_elKey(elSel, null));
@@ -9873,7 +9903,7 @@
     for (var ki = 0; ki < keys.length && !reg; ki++) {
       try { reg = _shadowRoots[keys[ki]] || null; } catch (_ek236r) { reg = null; }
     }
-    if (!reg && typeof _zwDeclarativeShadowHydrate === 'function') {
+    if (!reg && elSel && typeof _zwDeclarativeShadowHydrate === 'function') {
       var selKey = _elKey(elSel, null);
       try { _zwDeclarativeShadowHydrate(selKey, elSel, null); } catch (_ek236h) {}
       try { reg = _shadowRoots[selKey] || null; } catch (_ek236r2) { reg = null; }
@@ -9928,6 +9958,12 @@
   function _k236AccText(el) {
     var out = [];
     var sr = _k236SrOf(el);
+    if (!sr) {
+      // 刀k237：plain 世界 open SR 回落（同 _k236RtSource 臂——setHTMLUnsafe 产物
+      // 无 sel/handle，注册表 miss＝host 恒等误判非 host，shadow 文本走查全漏＝
+      // dom-mutation setup 门「expected Label 1 got ''」根因）。
+      try { var srA237 = el.shadowRoot; if (srA237 && typeof srA237 === 'object' && srA237.nodeType === 11) sr = srA237; } catch (_ek237asr) {}
+    }
     if (sr) {
       _k236EnsureSr(sr);
       try { _k236Walk(sr.childNodes, el, 0, out); } catch (_ek236w) {}
@@ -9942,7 +9978,13 @@
     var cur = el, guard = 0;
     while (cur && guard++ < 16) {
       var sr = _k236SrOf(cur);
-      if (!sr) return cur; // 非 shadow host → 恒等
+      if (!sr) {
+        // 刀k237：plain 世界 open SR 回落（setHTMLUnsafe 产物无 sel/handle——
+        // dom-mutation 域 probe-B 钉面；closed plain 无注册表路径＝spec closed
+        // 页影 getter null 不可达面，注册表 miss 即非 host 恒等）。
+        try { var srP237 = cur.shadowRoot; if (srP237 && typeof srP237 === 'object' && srP237.nodeType === 11) sr = srP237; } catch (_ek237psr) {}
+        if (!sr) return cur; // 非 shadow host → 恒等
+      }
       _k236EnsureSr(sr); // 绑定先于 getElementById（惰性内容）
       var rtId = null;
       try { rtId = sr.referenceTarget; } catch (_ek236rr) { return cur; }
@@ -9960,10 +10002,18 @@
     }
     return null;
   }
-  globalThis.__zwComputedLabel = function (sel) {
+  // 刀k237（wptfyi-dom，2026-12-07）：首参收元素对象（stub 直传 realm 内元素——
+  // identity-exact，免 selector 跨树歧义；SR 内元素 `__zwSelector` 复合形/
+  // setHTMLUnsafe 产物无 selector 两形都不可 document 域解析）；字符串回落保留
+  // k236 形（document.querySelector）。
+  globalThis.__zwComputedLabel = function (elOrSel) {
     try {
       var el = null;
-      try { el = globalThis.document.querySelector(String(sel || '')); } catch (_ek236qs) { el = null; }
+      if (elOrSel && typeof elOrSel === 'object') {
+        el = elOrSel;
+      } else {
+        try { el = globalThis.document.querySelector(String(elOrSel || '')); } catch (_ek236qs) { el = null; }
+      }
       if (!el || typeof el !== 'object') return '';
       // 属性优先：aria-labelledby idrefs；缺省读 ariaLabelledByElements 反射数组
       var sources = [];
@@ -9991,7 +10041,21 @@
           }
         }
       }
-      if (!sources.length) return '';
+      if (!sources.length) {
+        // 刀k237：原生 label 关联臂（accname 2B.iii HTML label 消费子域——
+        // `for=`/祖先包裹两形，RT 链式透传；枚举/解析共享核心 `_zwK237LabelsOf`
+        // 与 .labels 同源，树序多 label 空格拼接）。aria-labelledby/反射数组
+        // 均无源时生效（2B 步序：labelledby 优先）。
+        // https://w3c.github.io/accname/#step-2B
+        var lbls = null;
+        try { lbls = (typeof _zwK237LabelsOf === 'function') ? _zwK237LabelsOf(el) : null; } catch (_ek237l) { lbls = null; }
+        if (lbls && lbls.length) {
+          var lparts = [];
+          for (var lk = 0; lk < lbls.length; lk++) lparts.push(_k236AccText(lbls[lk]));
+          return _k236Normalize(lparts.join(' '));
+        }
+        return '';
+      }
       var parts = [];
       for (var k = 0; k < sources.length; k++) parts.push(_k236AccText(sources[k]));
       return _k236Normalize(parts.join(' '));
@@ -10439,15 +10503,64 @@
       // 模板/影子树内容本不入文档索引）。
       // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-sethtmlunsafe
       if (typeof _zwPAIdAdd === 'function') {
+        // 刀k237：顶层产物 own parentNode 重挂容器。解析产物出 `_zwFragmentAddedUnsafe`
+        // 时 own parentNode＝parse 期 body（probe6/7 钉面：host.p=parse-body、其父
+        // null、isConnected false）——入 trap 容器（sel 形）不重挂＝plain 世界父链
+        // 整段断（shadow-including 根走查／isConnected／getRootNode 消费面）。容器
+        // 视图（childNodes/getElementById）经 pending 槽本就正确，唯父链缺——补挂
+        // 后链＝容器→body→html→document 完整（label-descendant detached-parse 形
+        // d2 自证 appendChild 路径重挂既有语义）。
+        var _uParentProxy237 = (typeof _makeProxy === 'function') ? _makeProxy(sel, handle) : null;
         for (var _uPi = 0; _uPi < _uAdded.length; _uPi++) {
           var _uPn = _uAdded[_uPi];
           if (!_uPn || _uPn.nodeType !== 1) continue;
+          if (_uParentProxy237) {
+            try { if (_uPn.parentNode !== _uParentProxy237) _uPn.parentNode = _uParentProxy237; } catch (_eUpp237) {}
+          }
           if (!_uPn.__zwHandle && !_uPn.__zwSelector && !_uPn._zwSelPendingParent) {
             try { _uPn._zwSelPendingParent = { parentSel: sel, parentHandle: null, nextSibling: null }; } catch (_eUPl) {}
           }
           var _uPid = '';
           try { _uPid = _uPn.id != null ? String(_uPn.id) : ''; } catch (_eUPi) { _uPid = ''; }
-          if (_uPid) _zwPAIdAdd(_uPn);
+          if (_uPid) {
+            _zwPAIdAdd(_uPn);
+            // 刀k237（dom-mutation named access）：种子挂账＝种子表 + `_zwPAIdAdd`
+            // 索引，不入 `_zwPendingAdded` 桶 → childList/attr 两 `_zwNARegisterName`
+            // 触发面（`_zwNADynamicSync`/`_zwNAAttrDynamicSync`）均不点火，同 turn
+            // window 具名属性缺席＝dom-mutation 9 子测 ReferenceError（setup_test
+            // 局部 const input1 不外泄，判据体依赖 named access 全局；probe13
+            // f_global=undefined 实证）。快路仅账本操作（缺位安装/本面动态现值
+            // 直换代——setHTMLUnsafe 整体替换后旧种子已 by-id 拆账失格，spec
+            // named objects 每读按当下命中求值）；集合形态与异己现值（脚本 own/
+            // 静态安装）回落 `_zwNARegisterName` 全语义（collect 含 st69 引擎
+            // 查询，r6 全量触发实证 property-reflection +57s 推过页预算 Timeout，
+            // 故热路径不走桥）。嵌套批换代修嵌套 5 子测 stale 全局值断言。
+            // https://html.spec.whatwg.org/multipage/window-object.html#named-access-on-the-window-object
+            var _k237naDone = false;
+            try {
+              var _k237back = (globalThis.__zwNPO && globalThis.__zwNPO.wired) ? globalThis.__zwNPO.back : globalThis;
+              var _k237had = Object.prototype.hasOwnProperty.call(_k237back, _uPid);
+              var _k237curV = _k237had ? _k237back[_uPid] : undefined;
+              if (!_k237had) {
+                _zwNADefineNA(_uPid, _uPn);
+                _zwNADynEls[_uPid] = _uPn;
+                var _k237L = globalThis.__zwNamedAccessInstalled;
+                if (_k237L) { try { _k237L[_uPid] = true; } catch (_eL237) {} }
+                _k237naDone = true;
+              } else if (!_zwNAInstalled[_uPid]
+                  && _zwNADynEls[_uPid] !== undefined && _zwNADynEls[_uPid] === _k237curV
+                  && _k237curV && _k237curV.nodeType === 1) {
+                if (_k237curV !== _uPn) {
+                  _zwNADefineNA(_uPid, _uPn);
+                  _zwNADynEls[_uPid] = _uPn;
+                }
+                _k237naDone = true;
+              }
+            } catch (_eNa237c) { _k237naDone = false; }
+            if (!_k237naDone && typeof _zwNARegisterName === 'function') {
+              try { _zwNARegisterName(_uPid, _uPn); } catch (_eNaN237) {}
+            }
+          }
         }
       }
       // 刀㊽（sanitizer-api，2026-11-27）：**parse 期 CE 升级钩子**——setHTMLUnsafe
