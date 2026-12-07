@@ -10493,14 +10493,25 @@
           if (_uOn && _uOn.nodeType === 1) { try { _zwPAIdRemove(_uOn); } catch (_eUOr) {} }
         }
       }
+      // 刀k239：深 id 拆账对称臂——k239 深层挂账记条目 `deepIds`，整体替换语义下
+      // 旧批深条目与旧批顶层条目一并拆。不对称则同容器逐批同 id 重建形（t4 矩阵
+      // 每例同 id 7 连发）留 stale 多候选，且 R4006 池门不代偿：旧深代理无祖先移除
+      // 链可查（`_r125AncestorRemoved` 对无 sel/handle 身份代理即 false）。
+      if (_zwPrevFrag && _zwPrevFrag.deepIds && typeof _zwPAIdRemove === 'function') {
+        for (var _uOi2 = 0; _uOi2 < _zwPrevFrag.deepIds.length; _uOi2++) {
+          var _uOn2 = _zwPrevFrag.deepIds[_uOi2];
+          if (_uOn2 && _uOn2.nodeType === 1) { try { _zwPAIdRemove(_uOn2); } catch (_eUOr2) {} }
+        }
+      }
       _zwRegisterFragEl(_makeProxy(sel, handle), handle, sel, _uAdded.slice());
       // A-DC2s2（RT 切片 2 矩阵 control/list/form 臂前置）：setHTMLUnsafe 产物同 turn
       // getElementById 可见性——innerHTML/outerHTML R125 同款挂账：无身份顶层产物盖
       // `_zwSelPendingParent` 补偿槽（pendingEarly 槽臂 `!sel && !handle && 槽` 恰接
       // 种子形态）+ `_zwPAIdAdd` by-id 索引。生命周期与 outerHTML 产物同源：快照换代
       // `__zw_reset_pending_state` 整表清空（R358），槽随根消退（s143 flat-root 同族）。
-      // 仅顶层：spec getElementById 全树索引，深层 id 挂账后置（矩阵 host 恒顶层，
-      // 模板/影子树内容本不入文档索引）。
+      // 刀k239 起深层 id 同面挂账（见循环尾 DFS）；模板/影子树内容本不入文档索引
+      //（影子根经 .shadowRoot 可达、template 元素 childNodes 恒空——childNodes DFS
+      // 天然不达，spec document tree 语义自洽）。
       // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-sethtmlunsafe
       if (typeof _zwPAIdAdd === 'function') {
         // 刀k237：顶层产物 own parentNode 重挂容器。解析产物出 `_zwFragmentAddedUnsafe`
@@ -10511,6 +10522,39 @@
         // 后链＝容器→body→html→document 完整（label-descendant detached-parse 形
         // d2 自证 appendChild 路径重挂既有语义）。
         var _uParentProxy237 = (typeof _makeProxy === 'function') ? _makeProxy(sel, handle) : null;
+        // 刀k239：深层 id 挂账——spec getElementById 全树索引覆盖 document tree 的
+        // 浅层后代（setHTMLUnsafe 产物嵌套形，label-descendant t4：顶层 label 内嵌
+        // <fancy-element id="fancy"> → document.gEBI('fancy') null → 14F TypeError）。
+        // 顶层挂账（下方 `_uPid` 臂）不达嵌套后代＝本刀收口面。深条目无 sel/handle
+        // 身份，槽臂同款 `_zwSelPendingParent`（parentSel=容器，R125 in-doc 判定锚）；
+        // 批内全部深条目记条目 `deepIds`，A-DC2s2 teardown 对称拆账（上方拆账臂）。
+        // 影子树/模板内容不挂（shadowrootmode 模板被 DSR 消费、template 元素
+        // childNodes 恒空——DFS 不入影子树即 spec document tree 语义）；影子树内
+        // id 走 shadowRoot.getElementById（probe4 钉面 seed DSR 视图已通，不必挂）。
+        // window 具名访问深层面不接（k237 快路仅顶层形，语料未见深层钉面；t4 判据
+        // 体只走 gEBI）。
+        // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-sethtmlunsafe
+        // https://html.spec.whatwg.org/multipage/dom.html#dom-nonelementparentnode-getelementbyid
+        var _uDeepIds = [];
+        var _uDeepWalk = function (_ndW) {
+          var _kcW = null;
+          try { _kcW = _ndW.childNodes; } catch (_eWk) { return; }
+          if (!_kcW || !_kcW.length) return;
+          for (var _wiW = 0; _wiW < _kcW.length; _wiW++) {
+            var _wnW = _kcW[_wiW];
+            if (!_wnW || _wnW.nodeType !== 1) continue;
+            var _widW = '';
+            try { _widW = _wnW.id != null ? String(_wnW.id) : ''; } catch (_eWid) { _widW = ''; }
+            if (_widW) {
+              if (!_wnW._zwSelPendingParent) {
+                try { _wnW._zwSelPendingParent = { parentSel: sel, parentHandle: null, nextSibling: null }; } catch (_eWsl) {}
+              }
+              _zwPAIdAdd(_wnW);
+              _uDeepIds.push(_wnW);
+            }
+            _uDeepWalk(_wnW);
+          }
+        };
         for (var _uPi = 0; _uPi < _uAdded.length; _uPi++) {
           var _uPn = _uAdded[_uPi];
           if (!_uPn || _uPn.nodeType !== 1) continue;
@@ -10561,7 +10605,14 @@
               try { _zwNARegisterName(_uPid, _uPn); } catch (_eNaN237) {}
             }
           }
+          // 刀k239：本批每个顶层产物的浅层后代深 id 挂账（产物自身 id 已由上方
+          // `_uPid` 臂登记，DFS 自子面起）。
+          _uDeepWalk(_uPn);
         }
+        // 深条目落条目 `deepIds`——A-DC2s2 teardown 拆账挂点（entry 由上方
+        // `_zwRegisterFragEl` 本调用新立）。
+        var _uEntry239 = (typeof _zwTextElsBySel === 'object' && _zwTextElsBySel) ? _zwTextElsBySel.get(sel) : null;
+        if (_uEntry239) { try { _uEntry239.deepIds = _uDeepIds; } catch (_eEn239) {} }
       }
       // 刀㊽（sanitizer-api，2026-11-27）：**parse 期 CE 升级钩子**——setHTMLUnsafe
       // 与 safe setHTML 漏斗（`__zwSanBridge.setHtmlUnsafeImpl` 同一 impl）的解析
