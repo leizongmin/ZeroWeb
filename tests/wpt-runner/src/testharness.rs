@@ -234,15 +234,9 @@ const CANVAS_WORKER_TOP_LEVEL_FILES: &[&str] = &[
 const CANVAS_SKIP_FILES: &[&str] = &[
     "html/canvas/element/path-objects/2d.path.stroke.skew.html",
     "html/canvas/offscreen/path-objects/2d.path.stroke.skew.worker.js",
-    // 批三十六（2026-12-08）：manual 池首接入时发现的进程级崩溃页——
-    // createImageBitmap 以 2^53 量级 resize 参数走引擎无校验 `w*h*4` 分配
-    //（abort「memory allocation of 40000000000000000 bytes failed」，整腿
-    // --json 缓冲全丢，逐文件二分定位）。上游断言「does not crash」语义，
-    // 规范行为应为 reject（InvalidStateError）；修复点在引擎 createImageBitmap
-    // 参数校验（checked 乘法 + 上限拒绝），修复后摘除本条。
-    // FIXME(canvas): createImageBitmap 超大 resize 参数无校验分配崩溃
-    // https://html.spec.whatwg.org/multipage/imagebitmap-and-images.html#dom-createimagebitmap
-    "html/canvas/element/manual/imagebitmap/createImageBitmap-invalid-args.html",
+    // 批三十六曾 skip 的 createImageBitmap-invalid-args.html（巨尺寸源 getImageData
+    // 4e16 分配 abort）已由 k234 zero-canvas MAX_IMAGE_DATA_BYTES 上限修复（超限
+    // 降级 0×0 → InvalidStateError reject），本页回归扫描。
 ];
 
 /// canvas-tests.js 的 WPT 内路径（prepare 时内联替换）。

@@ -16053,8 +16053,28 @@
       if (sw === 0 || sh === 0) {
         return Promise.reject(new RangeError('createImageBitmap: sw/sh 不能为 0'));
       }
-      if (opts.resizeWidth === 0 || opts.resizeHeight === 0) {
-        return Promise.reject(new RangeError('createImageBitmap: resizeWidth/resizeHeight 不能为 0'));
+      // k234：resize 参数非法 → InvalidStateError DOMException（k119 的构造期同步拒
+      // 时序保持，异常类型按 WPT/chrome 权威修正——此前 RangeError 非 DOMException，
+      // assert_throws_dom("InvalidStateError") 全红；0<v<1 形态 spec 未明列失败类型，
+      // 同按 chrome 行为拒 InvalidStateError）。
+      // https://html.spec.whatwg.org/multipage/imagebitmap-and-images.html#dom-createimagebitmap
+      if (opts.resizeWidth === 0 || opts.resizeHeight === 0
+          || (typeof opts.resizeWidth === 'number' && opts.resizeWidth > 0 && opts.resizeWidth < 1)
+          || (typeof opts.resizeHeight === 'number' && opts.resizeHeight > 0 && opts.resizeHeight < 1)) {
+        return Promise.reject(_zwDomException('createImageBitmap: resizeWidth/resizeHeight 非法（0 或 0<v<1）', 'InvalidStateError'));
+      }
+      // k234：超大（不可分配）裁剪区在源处理前同步拒——chrome parity（chromium
+      // bug 799025 + WPT 双页口径）：面积×4 字节超预算（与 zero-canvas
+      // MAX_IMAGE_DATA_BYTES 1 GiB 一致）→ InvalidStateError。sw/sh 先经 int32
+      // 归一（Blink IntRect 语义——sizeOverflow 的 4294967400 回绕为 104 绕过
+      // 预算判 resolve；invalid-args 的 1e8 原样超预算判 reject）；回绕为负的
+      // 积不触发（翻转矩形在 .then 内归一）。
+      if (sw != null && sh != null && isFinite(sw) && isFinite(sh)) {
+        var cw = sw | 0;
+        var ch = sh | 0;
+        if (cw > 0 && ch > 0 && cw * ch * 4 > 1073741824) {
+          return Promise.reject(_zwDomException('createImageBitmap: 裁剪区超出可分配预算', 'InvalidStateError'));
+        }
       }
       return Promise.resolve(source).then(function (src) {
         // R34xx（layers 目录）：canvas 源有打开层 → reject InvalidStateError
@@ -16065,14 +16085,32 @@
         // R34xx：float16 ImageData 源标记（_zwImageBitmapSourceToWire 的 ImageData 分支
         // 只编码 u8 wire，原始浮点像素由下方 `srcF16` 分支单独携带）。
         var srcF16 = !!(src && src.data && src.pixelFormat === 'rgba-float16');
+        // k234：合法 ImageBitmapSource 类型（Blob/ImageData/canvas/bitmap/img/video）上
+        // 的转换失败＝解码失败 → InvalidStateError DOMException（HTML #createimagebitmap
+        // "if source data is not valid → reject with InvalidStateError"；R56h 零尺寸臂同
+        // 口径）；非源对象（undefined/null/context/buffer）保持 TypeError（WPT invalid-args
+        // promise_rejects_js 断言）。
+        var isBitmapSrcKind = !!(src && (
+          src instanceof Blob
+          || (src._parts !== undefined && typeof src.size === 'number')
+          || (src.data && typeof src.width === 'number' && typeof src.height === 'number')
+          || typeof src.getContext === 'function'
+          || typeof src.naturalWidth === 'number'
+          || typeof src.videoWidth === 'number'
+          || (typeof src.width === 'number' && typeof src.close === 'function')
+        ));
         var wire = _zwImageBitmapSourceToWire(src);
         if (wire === null) {
+          if (isBitmapSrcKind) {
+            return Promise.reject(_zwDomException('createImageBitmap: source 解码失败', 'InvalidStateError'));
+          }
           return Promise.reject(new TypeError('createImageBitmap: 不支持的 source 或解码失败'));
         }
         // R3311：options 裁剪（sx/sy/sw/sh 子矩形）。4 数值参齐备时裁剪，否则不裁。
         // R3254-C1：参数校验（WPT createImageBitmap-invalid-args）——非有限 →
         // InvalidStateError；负 sw/sh 不拒绝，按 spec 翻转矩形（sx += sw; sw = -sw，
-        // WebKit 语义）；全部通过后才裁剪。（零值 RangeError 已上移至构造处同步拒绝＝k119。）
+        // WebKit 语义）；全部通过后才裁剪。（sw/sh 零值 RangeError 上移构造处同步拒绝
+        // ＝k119；resize 零值/0<v<1 → InvalidStateError＝k234。）
         if (sw != null || sh != null) {
           if (!isFinite(sw) || !isFinite(sh)) {
             return Promise.reject(_zwDomException('createImageBitmap: sw/sh 必须为有限数', 'InvalidStateError'));
@@ -16083,6 +16121,16 @@
           if (String(wire).indexOf('0:0;') === 0) {
             // 裁剪区与源无交集（完全在源外）→ InvalidStateError（spec/WPT "oversized crop region"）。
             return Promise.reject(_zwDomException('createImageBitmap: 裁剪区与源无交集', 'InvalidStateError'));
+          }
+        }
+        // k234：resize 目标超预算 → InvalidStateError（sizeOverflow：单维 2.1e9 的
+        // scaled-up resize 在 chrome 内部分配失败 → reject；缺维按源尺寸配对近似）。
+        // https://html.spec.whatwg.org/multipage/imagebitmap-and-images.html#dom-createimagebitmap
+        if (typeof opts.resizeWidth === 'number' || typeof opts.resizeHeight === 'number') {
+          var rw = typeof opts.resizeWidth === 'number' ? opts.resizeWidth : wire.width;
+          var rh = typeof opts.resizeHeight === 'number' ? opts.resizeHeight : wire.height;
+          if (rw * rh * 4 > 1073741824) {
+            return Promise.reject(_zwDomException('createImageBitmap: resize 目标超出可分配预算', 'InvalidStateError'));
           }
         }
         if (flipY) {

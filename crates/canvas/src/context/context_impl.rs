@@ -13,6 +13,18 @@ use super::offscreen::*;
 use super::types::*;
 
 impl CanvasContext {
+    /// ImageData 请求分配上限（1 GiB，与 host 侧 MAX_CANVAS_DIM 16384²×4 同量级）。
+    ///
+    /// k234（wptfyi-html canvas manual 池）：`getImageData`/`createImageData` 的宽高是
+    /// 页面可控的——WPT createImageBitmap-invalid-args 以 1e8×1e8 画布源请求
+    /// `getImageData(0,0,1e8,1e8)`，saturating_mul 后 `vec![0u8; 4e16]` 直接触发
+    /// Rust 分配 abort（进程级崩溃，整腿 --json 缓冲全丢）。spec 未定义超大请求的
+    /// 失败形态，但 WPT 断言「internal failures cause InvalidStateError」；超限
+    /// 请求降级为 0×0 空 ImageData（宿主侧 wire `"0:0;"` → shim 按零尺寸解码失败
+    /// 映射 InvalidStateError reject），不再有 abort 路径。
+    /// https://html.spec.whatwg.org/multipage/canvas.html#pixel-manipulation-that-requires-a-preflight
+    const MAX_IMAGE_DATA_BYTES: usize = 1 << 30;
+
     /// 创建指定尺寸的 Canvas 上下文。
     pub fn new(width: u32, height: u32) -> Self {
         // R3354：尺寸计算用 usize + saturating_mul，避免 width*height*4 在 u32 上溢出
@@ -108,6 +120,10 @@ impl CanvasContext {
         let (w, h) = (width.unsigned_abs(), height.unsigned_abs());
         let canvas_w = self.width as i32;
         let canvas_h = self.height as i32;
+        // k234：超分配上限降级 0×0 空（同 get_image_data）。
+        if (w as usize).saturating_mul(h as usize).saturating_mul(4) > Self::MAX_IMAGE_DATA_BYTES {
+            return (0, 0, Vec::new());
+        }
         let mut data = vec![0.0f32; (w as usize) * (h as usize) * 4];
         if self.pixel_buffer_f32.is_empty() {
             return (w, h, data);
@@ -1804,6 +1820,15 @@ impl CanvasContext {
         let flip_y = height < 0;
         let (w, h) = (width.unsigned_abs(), height.unsigned_abs());
         let size = (w as usize).saturating_mul(h as usize).saturating_mul(4);
+        // k234：超分配上限降级 0×0 空（见 [`Self::MAX_IMAGE_DATA_BYTES`]）——页面可控
+        // 巨尺寸请求此前 abort 杀进程；零尺寸结果按本文件既有 "0:0;" 失败编码流转。
+        if size > Self::MAX_IMAGE_DATA_BYTES {
+            return ImageData {
+                width: 0,
+                height: 0,
+                data: Vec::new(),
+            };
+        }
         let mut data = vec![0u8; size];
         let canvas_w = self.width as i32;
         let canvas_h = self.height as i32;
@@ -1867,7 +1892,15 @@ impl CanvasContext {
     /// 创建指定尺寸的 ImageData，填充透明黑色（rgba 0,0,0,0）。
     pub fn create_image_data(&self, width: u32, height: u32) -> ImageData {
         // R3354：usize + saturating_mul（同 get_image_data，避免 u32 溢出回绕为 0 字节缓冲区）。
+        // k234：超分配上限降级 0×0 空（同 get_image_data——页面可控巨尺寸 abort 防线）。
         let size = (width as usize).saturating_mul(height as usize).saturating_mul(4);
+        if size > Self::MAX_IMAGE_DATA_BYTES {
+            return ImageData {
+                width: 0,
+                height: 0,
+                data: Vec::new(),
+            };
+        }
         ImageData {
             width,
             height,

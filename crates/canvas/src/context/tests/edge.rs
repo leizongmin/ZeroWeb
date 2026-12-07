@@ -1435,3 +1435,33 @@ fn test_resize_resets_drawing_state_r3308() {
     // global_alpha 回默认 1.0。
     assert_eq!(ctx.global_alpha(), 1.0, "resize 后 global_alpha 应重置为默认 1.0");
 }
+
+/// k234（wptfyi-html canvas manual 池）：ImageData 巨尺寸请求分配上限——
+/// 超限降级 0×0 空 ImageData（此前 saturating_mul 后 vec![0; w*h*4] 对页面可控
+/// 巨尺寸请求（WPT createImageBitmap-invalid-args 的 1e8×1e8 画布源）分配
+/// 4e16 字节触发 Rust alloc abort 杀死整个 runner 进程。
+#[test]
+fn test_get_image_data_oversized_request_degrades_to_empty_k234() {
+    let ctx = CanvasContext::new(100, 100);
+    // 1e8×1e8×4 = 4e16 字节 > MAX_IMAGE_DATA_BYTES(1 GiB) → 0×0 空（非 abort）。
+    let img = ctx.get_image_data(0, 0, 100_000_000, 100_000_000);
+    assert_eq!(img.width, 0, "oversized request width 应降级为 0");
+    assert_eq!(img.height, 0, "oversized request height 应降级为 0");
+    assert!(img.data.is_empty(), "oversized request data 应为空 vec");
+    // 负 dims 翻转路径同样受上限约束。
+    let img_flip = ctx.get_image_data(0, 0, -100_000_000, 100_000_000);
+    assert_eq!(img_flip.width, 0, "负宽翻转路径超限同样降级 0");
+    assert!(img_flip.data.is_empty(), "负宽翻转路径 data 应为空");
+    // f32 变体同上限。
+    let (w, h, data) = ctx.get_image_data_f32(0, 0, 100_000_000, 100_000_000);
+    assert_eq!((w, h), (0, 0), "f32 超限请求应降级 0×0");
+    assert!(data.is_empty(), "f32 超限请求 data 应为空");
+    // create_image_data 同上限。
+    let created = ctx.create_image_data(100_000_000, 100_000_000);
+    assert_eq!(created.width, 0, "create_image_data 超限应降级 0");
+    assert!(created.data.is_empty(), "create_image_data 超限 data 应为空");
+    // 正常请求不受影响（回归面）。
+    let normal = ctx.get_image_data(0, 0, 10, 8);
+    assert_eq!(normal.width, 10, "正常请求 width 不受上限影响");
+    assert_eq!(normal.data.len(), 320, "正常请求 data 长度不变");
+}
