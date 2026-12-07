@@ -30851,6 +30851,12 @@
         "Failed to execute 'insertBefore' on 'Node': parameter 2 is not of type 'Node' and is not null.");
     }
     _r117GenValParentAncestor(node, c);
+    // 刀k243：content 子树内元素 insert 宿主循环门（同 _zwMElAppendChild）。
+    if (typeof _zwTplContentsElementGuard === 'function' && _zwTplContentsElementGuard(node, c)) {
+      throw new (globalThis.DOMException || Error)(
+        "Failed to execute 'insertBefore' on 'Node': The new node element is the template or its ancestor, creating a cycle through the template contents.",
+        'HierarchyRequestError');
+    }
     var _r296mnt = c.nodeType | 0;
     if ((_r296mnt === 10 || _r296mnt === 9) && (node.nodeType | 0) !== 9) {
       throw new (globalThis.DOMException || Error)(
@@ -30956,6 +30962,14 @@
 
   function _zwMElAppendChild(c) {
     var node = this;
+    // 刀k243：content 子树内元素 append 宿主循环门（_zwTplContentsElementGuard
+    // 只在 this 父链含 content 视图时激活）。
+    // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+    if (typeof _zwTplContentsElementGuard === 'function' && _zwTplContentsElementGuard(node, c)) {
+      throw new (globalThis.DOMException || Error)(
+        "Failed to execute 'appendChild' on 'Node': The new node element is the template or its ancestor, creating a cycle through the template contents.",
+        'HierarchyRequestError');
+    }
     // R225（js-dom M4）：DocumentFragment 展平（spec `concept-node-ensure-pre-insert`
     // 对 fragment「append 其全部子后清空」——common.js myInsertNode 对空 docfrag 的
     // insertNode 期望树不变、仅 endOffset 前移；旧版把 fragment 本体 push 进
@@ -33737,10 +33751,17 @@
           //（spec the-template-element「template contents owner document」，WPT
           // template-contents-owner-test-001/002 断言 ownerDocument 不等于任何
           // 有 browsing context 的文档）。惰性创建（content 首读时），挂视图上。
-          if (!node._zwContentsOwnerDoc) {
-            var _zwSrcDoc = null;
-            try { _zwSrcDoc = node.ownerDocument || null; } catch (_eToc0) { _zwSrcDoc = null; }
+          var _zwSrcDoc = null;
+          try { _zwSrcDoc = node.ownerDocument || null; } catch (_eToc0) { _zwSrcDoc = null; }
+          // 刀k243：contents owner 翻转——host template 元素被 adopt/append 跨文档
+          // 移动后（spec concept-node-adopt 步骤对 template 的 contents 重派生：
+          // 「adopt」+ the-template-element owner document 重查），缓存源与当下
+          // ownerDocument 失同 → 重算 contents owner ＋ 子树印章跟随（幂等：同源
+          // 直用缓存，adoptNode 显式 adopt 视图时走 __zwOwnerDocForce 槽不经此门）。
+          // https://dom.spec.whatwg.org/#concept-node-adopt
+          if (!node._zwContentsOwnerDoc || node._zwContentsOwnerDocSrc !== _zwSrcDoc) {
             node._zwContentsOwnerDoc = _zwTplOwnerDocFor(_zwSrcDoc);
+            node._zwContentsOwnerDocSrc = _zwSrcDoc;
             // 刀102（wptfyi-html，2026-11-30）：contents 子树 ownerDocument 对齐本
             // 视图——build 期印章（刀102 深树臂/part04 视图）的种子是 accessor
             // 回落文档，而 R167/R173 根章（`_zwOwnerTree`）在 build 后才落，两读
@@ -33758,7 +33779,33 @@
             nodeName: '#document-fragment',
             // ownerDocument 读 owner doc（注意不在字面量上短路为 doc——getter 保
             // 惰性序：owner doc 在本 getter 内建）。
-            get ownerDocument() { return node._zwContentsOwnerDoc; },
+            // 刀k243：adoptNode 显式 adopt 视图时 force 槽优先（spec adopt 步骤
+            // 直接改 fragment 的 node document——host 未翻转也生效）。
+            // 刀k243：ownerDocument getter 三态——force 槽（adoptNode 显式 adopt）
+            // ＞翻转现算（源比较，host 跨文档移动后重派生 contents owner＋子树印章
+            // 跟随）＞缓存（同源热路径零重算）。门放**本 getter**（每次读执行）——
+            // content getter 有 `_zwContentView` 缓存短路，构建期门只在首读跑。
+            // https://dom.spec.whatwg.org/#concept-node-adopt
+            get ownerDocument() {
+              if (node.__zwOwnerDocForce) return node.__zwOwnerDocForce;
+              var _zwSrcDoc2 = null;
+              try { _zwSrcDoc2 = node.ownerDocument || null; } catch (_eToc1) { _zwSrcDoc2 = null; }
+              if (!node._zwContentsOwnerDoc || node._zwContentsOwnerDocSrc !== _zwSrcDoc2) {
+                node._zwContentsOwnerDoc = _zwTplOwnerDocFor(_zwSrcDoc2);
+                node._zwContentsOwnerDocSrc = _zwSrcDoc2;
+                try {
+                  for (var _k102gj = 0; _k102gj < node.childNodes.length; _k102gj++) {
+                    _zwRestampTplOwnerDoc(node.childNodes[_k102gj], node._zwContentsOwnerDoc);
+                  }
+                } catch (_eK102gj) {}
+              }
+              return node._zwContentsOwnerDoc;
+            },
+            // 刀k243：adoptNode 臂识别本视图形态（写 force 槽而非通用 ownerDocument
+            // defineProperty 覆盖——后者会破坏上方翻转现算）；__zwTplHost 供
+            // content 子树内元素 append 门反查宿主（_zwTplContentsElementGuard）。
+            __zwTplContentViewSlot: true,
+            __zwTplHost: node,
             get childNodes() { return node.childNodes; },
             hasChildNodes: function () { return node.childNodes.length > 0; },
             // R5261：ParentNode 首/末子 + 元素族 getter（part04 `_tplContent` sel 视图
@@ -33787,6 +33834,12 @@
                 throw new globalThis.TypeError(
                   "Failed to execute 'appendChild' on 'Node': parameter 1 is not of type 'Node'.");
               }
+              // 刀k243：宿主循环门（见 _zwTplContentHostCycle）。
+              if (typeof _zwTplContentHostCycle === 'function' && _zwTplContentHostCycle(c, node)) {
+                throw new (globalThis.DOMException || Error)(
+                  "Failed to execute 'appendChild' on 'Node': The new node element is the template or its ancestor, creating a cycle through the template contents.",
+                  'HierarchyRequestError');
+              }
               if (c.nodeType === 11) {
                 var _wcFk = c.childNodes || [];
                 var _wcFc = _wcFk.slice();
@@ -33806,6 +33859,12 @@
               if (ref == null) return frag.appendChild(c);
               var _wcIdx = node.childNodes.indexOf(ref);
               if (_wcIdx < 0) return frag.appendChild(c);
+              // 刀k243：宿主循环门（同 appendChild）。
+              if (typeof _zwTplContentHostCycle === 'function' && _zwTplContentHostCycle(c, node)) {
+                throw new (globalThis.DOMException || Error)(
+                  "Failed to execute 'insertBefore' on 'Node': The new node element is the template or its ancestor, creating a cycle through the template contents.",
+                  'HierarchyRequestError');
+              }
               if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_wcRm2) {} }
               node.childNodes.splice(_wcIdx, 0, c);
               _zwK91Set(c, 'parentNode',  node);
@@ -36430,11 +36489,20 @@
   // WPT template-content-node-document.html 的跨 template === 断言）。惰性创建并缓存。
   function _zwTplOwnerDocFor(srcDoc) {
     try {
+      // 刀k243：owner 文档自指——spec the-template-element「template contents
+      // owner document」：owner 文档自身（inert、无 browsing context）的
+      // appropriate template contents owner document 是**它自己**（WPT
+      // node-document-changes 嵌套断言：nestedTemplate.content.ownerDocument ===
+      // template.content.ownerDocument——嵌套 template 的 node document 已是
+      // owner 文档，其 contents owner 不再派生新文档）。
+      // https://html.spec.whatwg.org/multipage/scripting.html#template-contents-owner-document
+      if (srcDoc && srcDoc.__zwIsTplContentsOwnerDoc) return srcDoc;
       if (!globalThis.__zwTplOwnerDocs) globalThis.__zwTplOwnerDocs = {};
       var map = globalThis.__zwTplOwnerDocs;
       var key = srcDoc ? (srcDoc.__zwTplDocId || (srcDoc.__zwTplDocId = 'd' + (map.__seq = (map.__seq || 0) + 1))) : 'main';
       if (map[key]) return map[key];
       var od = _makeDetachedDocument('');
+      try { od.__zwIsTplContentsOwnerDoc = true; } catch (_eTocMark) {}
       // 刀89-B：工厂尾已接线 Document.prototype（R2815）——contentType 升级形
       // accessor set:undefined＝赋值静默丢——defineProperty own 直落。
       try { Object.defineProperty(od, 'contentType', { value: 'text/html', writable: true, enumerable: true, configurable: true }); } catch (_eTocT) {}
@@ -36462,6 +36530,40 @@
     if (!kids || !kids.length) return;
     var kd = isTpl ? _zwTplOwnerDocFor(doc) : doc;
     for (var i = 0; i < kids.length; i++) _zwRestampTplOwnerDoc(kids[i], kd);
+  }
+  // 刀k243：content append 宿主循环门——appendee（含子树）含宿主 template 时
+  // pre-insert 须抛 HierarchyRequestError（append 进 template contents 会把
+  // template 及其祖先链包进自身 contents＝循环）。WPT template-content-hierarcy
+  // 四臂＋as-a-descendant throw 面。递归 identity 比对，只 content 视图
+  // appendChild/insertBefore 调用，普通 append 热路径零触达。
+  // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+  function _zwTplContentHostCycle(c, host) {
+    if (!c || typeof c !== 'object') return false;
+    if (c === host) return true;
+    var kids = c.childNodes;
+    if (!kids || !kids.length) return false;
+    for (var i = 0; i < kids.length; i++) {
+      if (_zwTplContentHostCycle(kids[i], host)) return true;
+    }
+    return false;
+  }
+  // 刀k243：content 子树内**元素** append 门（WPT hierarcy 第三/四臂——
+  // `span.appendChild(parent)`：appendee 含宿主也须抛）。this 父链含 content
+  // 视图（`__zwTplContentViewSlot`）才激活宿主循环检测——工厂域普通 append
+  // 热路径只多一条父链扫描（主文档页面元素不经本域，成本面收敛）。
+  function _zwTplContentsElementGuard(self, c) {
+    try {
+      var n = self;
+      var g = 0;
+      while (n && typeof n === 'object' && g++ < 64) {
+        if (n.__zwTplContentViewSlot === true) {
+          var host = n.__zwTplHost;
+          return !!(host && _zwTplContentHostCycle(c, host));
+        }
+        n = n.parentNode;
+      }
+    } catch (_eTplG) {}
+    return false;
   }
   // 刀102（wptfyi-html，2026-11-30）：跨域 append adoption——plain 世界 spec
   // `concept-node-pre-insert` 的 adopt 步补齐（既有缺口：子 ownerDocument 停留旧域，
@@ -39029,7 +39131,15 @@ return e;
                   globalThis.__zwAdoptDocBySel[String(n2.__zwSelector)] = _tgtAn;
                 }
               } catch (_eAnSel) {}
-              if (n2.__zwHandle) {
+              // 刀k243：template contents 视图 adoptee——写 force 槽（spec adopt
+              // 步骤直接改 fragment 的 node document；WPT template-content-hierarcy
+              // 「adoptNode(tmpl.content)」后 content.ownerDocument === new_doc，
+              // host 未翻转也生效）。普通 fragment adoptee（11 无视图标志）沿
+              // 通用 ownerDocument 重指分支。
+              // https://dom.spec.whatwg.org/#concept-node-adopt
+              if (n2.nodeType === 11 && n2.__zwTplContentViewSlot === true) {
+                try { n2.__zwOwnerDocForce = _tgtAn; } catch (_eAnForce) {}
+              } else if (n2.__zwHandle) {
                 if (!globalThis.__zwAdoptDocByHandle) globalThis.__zwAdoptDocByHandle = {};
                 globalThis.__zwAdoptDocByHandle[String(n2.__zwHandle)] = _tgtAn;
               } else if (n2.nodeType === 1 || n2.nodeType === 3 || n2.nodeType === 8) {
