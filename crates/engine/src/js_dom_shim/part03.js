@@ -15494,6 +15494,37 @@
         try { _res = _zwCeResolveElementRegistry(k); } catch (_eCeWr) { _res = null; }
         if (!_pinned && _res === reg && typeof _ceRunCtor === 'function') {
           try { _ceRunCtor(ctor, k); } catch (_eCeWu) {}
+          // 刀k244：realm define 走查 conn 派发补位——`_ceUpgradeNode`（upgrade()
+          // API/clone/连接面）自带连接派发，本走查直调 `_ceRunCtor` 恒缺
+          // connectedCallback（upgrading-enqueue-reactions「expected 2 got 1」、
+          // reaction-queue T1「expected 6 got 4」的缺 conn 根因）。记账门沿
+          // `_ceUpgradeNode` 同款（`=== true` 判 + 先记账再派 + 融合双键组）。
+          // 连接判定**恒真**：spec define 的升级候选＝document 的 shadow-including
+          // descendants（#upgrade-particular-elements-within-a-document——候选即
+          // 已连文档树，步 5 enqueue 无条件成立；detached 元素本就不入候选）。勿用
+          // `_elConnected` 判：write 流树（`_tree` 私有 body 包装）parentNode 链断
+          //（zz-k244-probe1/2 实证 el→body→null），会整体误吞本臂。
+          // 升级失败（ctor 抛，spec 步 10 finally 段丢弃已 enqueue reaction）抑制。
+          if (_ceRCtorThrew !== k) {
+            var _k244Kk = _ceConnKeyFor(k);
+            var _k244Ks = [_k244Kk];
+            try {
+              if ((k.__zwSelector || k.__zwHandle) && k.__zwPlainCeId !== undefined) {
+                _k244Ks.push('plain:' + k.__zwPlainCeId);
+              }
+            } catch (_eK244pk) { /* 身份章不可读 → 单键原语义 */ }
+            var _k244Was = false;
+            for (var _k244wi = 0; _k244wi < _k244Ks.length; _k244wi++) {
+              if (_ceConn[_k244Ks[_k244wi]] === true) { _k244Was = true; break; }
+            }
+            if (!_k244Was) {
+              for (var _k244ww = 0; _k244ww < _k244Ks.length; _k244ww++) _ceConn[_k244Ks[_k244ww]] = true;
+              var _k244Ccb = ctor.prototype && ctor.prototype.connectedCallback;
+              if (typeof _k244Ccb === 'function' && !_ceK244ConnSilent(k)) {
+                try { _k244Ccb.call(k); } catch (_eK244ccb) {}
+              }
+            }
+          }
         }
       }
       _zwCeRealmDefineUpgradeWalk(k, nameLc, ctor, reg, depth + 1, extendsLc);
@@ -17687,6 +17718,7 @@
     // 升级面不重放）。el 恒为对象（walk/创建面只传元素节点），WeakMap 读写不触及元素自身
     // trap，不会抛。
     if (_ceUpgraded.get(el)) return el;
+    _ceRCtorThrew = null; // 刀k244：逐次升级重置（S2 conn 抑制读以本元素为判）
     // k200：disable-shadow 升级前置检查（spec「upgrade a custom element」步 1——
     // definition 的 disabledFeatures 含 'shadow' 且元素 shadow root 非空 → throw
     // NotSupportedError；异常经 try-upgrade catch 段 report 不向调用方传播）。位次在
@@ -17727,6 +17759,40 @@
     if (globalThis._zwCeNewInFlight === true) {
       return el;
     }
+    // 刀k244：升级初始 attr **快照前移**——spec 步 4 在 ctor 体执行前对 element's
+    // attribute list 快照 enqueue（ctor 体内新增属性不入初始派发——reaction-queue
+    // T2 ctor 内 style.fontSize 新增 style 属性不得派 attrChanged；ctor 移除的
+    // 属性仍按快照派发）。旧实现 post-ctor 活读 attribute list＝ctor 增设属性误入。
+    // 快照在窗开启前读取（纯读零副作用）；observed 序匹配沿 `_ceFireInitialAttrChanges`
+    // k217 同款（表序 + observed 过滤 + 同名去重）。
+    var _k244Snap = null;
+    try {
+      var _k244Obs = null;
+      try { _k244Obs = ctor.observedAttributes; } catch (_eK244ob) { _k244Obs = null; }
+      if (_k244Obs && typeof _k244Obs.length === 'number') {
+        var _k244Attrs = null;
+        try { _k244Attrs = el.attributes; } catch (_eK244at) { _k244Attrs = null; }
+        if (_k244Attrs && typeof _k244Attrs.length === 'number' && typeof _k244Attrs.item === 'function') {
+          _k244Snap = [];
+          var _k244Seen = {};
+          for (var _k244ai = 0; _k244ai < _k244Attrs.length; _k244ai++) {
+            var _k244at = _k244Attrs.item(_k244ai);
+            if (!_k244at) continue;
+            var _k244nm = String(_k244at.name);
+            var _k244obsHit = false;
+            for (var _k244oj = 0; _k244oj < _k244Obs.length; _k244oj++) {
+              if (String(_k244Obs[_k244oj]) === _k244nm) { _k244obsHit = true; break; }
+            }
+            if (!_k244obsHit || _k244Seen[_k244nm]) continue;
+            _k244Seen[_k244nm] = true;
+            _k244Snap.push({ n: _k244nm, v: _k244at.value == null ? '' : String(_k244at.value), ns: null });
+          }
+        }
+      }
+    } catch (_eK244snap) { _k244Snap = null; }
+    // 刀k244：precustomized 窗开启（ctor 体执行窗——嵌套升级以 WeakSet 逐元素承载）。
+    _ceRPrecust.add(el);
+    _ceRPrecustN++;
     // 原型先挂（ctor 体内 this.bump() 等方法访问经原型链可达——探针实证 chain-set-before-body）。
     try { Object.setPrototypeOf(el, ctor.prototype); } catch (_e) {}
     // class/function 判别：`class` 语法的 toString() 恒以 'class' 字面开头（语法关键字，minifier 不可
@@ -17827,6 +17893,7 @@
         }
       }
       if (_eS358Ctor) {
+        _ceRCtorThrew = el; // 刀k244：升级失败——丢弃已 enqueue reaction（conn 补位/初始 attr）
         // 刀117h：升级失败原型回滚——autonomous（_k117hRollbackProto 返 fallback 面）
         // 所有升级面对称回滚（createElement 形 WPT upgrade-custom-element-error-event
         // + parse 形 parser-fallsback-to-unknown-element 双页钉）；customized built-in
@@ -17842,6 +17909,7 @@
       }
     } else {
       try { ctor.call(el); } catch (_eCall) {
+        _ceRCtorThrew = el; // 刀k244：function ctor 抛同语义
         // 刀117h：function ctor 同语义（autonomous 回滚、customized 保留）。
         try {
           var _k117hUnkF = _k117hRollbackProto(el);
@@ -17852,6 +17920,10 @@
         try { globalThis._zwReportListenerError(_eCall, _k117hCtorRealmWin(ctor)); } catch (_eS358rp2) {}
       }
     }
+    // 刀k244：precustomized 窗关闭（先于初始 attr 派发——派发回调体内的变异属
+    // post-upgrade 态不再静默）。
+    _ceRPrecust.delete(el);
+    _ceRPrecustN--;
     // R3274 + spec「upgrade a custom element」enqueue step：升级时对**已存在**的 observed
     // 属性派发初始 attributeChangedCallback(name, null, value)，先于 connectedCallback。
     // 统一收口进升级原语——walk 面 / clone 面（_ceUpgradeElIfRegistered）/ R365/R366
@@ -17859,7 +17931,10 @@
     // 此处自然空派发（'is' 在本调用之后 setAttribute，走实时派发）。返修 F1（PR117 双审查
     // 缺陷首轮实证）：base 的初始 attr 派发由非法 ctor 重放携带，P13 消灭重放后各升级面
     // 须自带此步——否则克隆/innerHTML 面丢失组件属性初始化回调（lit/stencil 依赖该路径）。
-    _ceFireInitialAttrChanges(el, ctor);
+    // 刀k244：升级失败（ctor 抛）→ 初始 attr 派发丢弃（spec 步 10 finally 段
+    // Empty element's custom element reaction queue）；成功 → 按窗前快照派发
+    //（ctor 体内新增属性不入派发，T2 钉面）。
+    if (_ceRCtorThrew !== el) _ceFireInitialAttrChanges(el, ctor, _k244Snap);
     // 刀117d：FACE 登记＋formAssociatedCallback 升级尾派发（owner 已就位——解析
     // 产物/innerHTML 树内升级宿主链可达；createElement 产物 owner=null 不派）。
     try {
@@ -19090,6 +19165,12 @@
         // R365/R366 innerHTML、clone `_ceUpgradeElIfRegistered`）已升级的元素同样早退。初始
         // attributeChangedCallback 派发收口在 `_ceRunCtor` 内（升级原语统一，clone/R365/R366
         // 面携带的 markup 属性由升级时初始派发覆盖；升级后 setAttribute 走实时派发）。
+        // 刀k244：升级连接快照——spec 步 5「If element is connected, then enqueue …
+        // connectedCallback」的连接判定先于 ctor 体（enqueue-time snapshot；T4 钉面：
+        // ctor 体内 append 自身不触发 conn——旧实现 post-ctor 活读 connectedness，
+        // ctor 自插入后恒真误派）。
+        var _k244UpCs = false;
+        try { _k244UpCs = _elConnected(el) === true; } catch (_eK244ucs) { _k244UpCs = false; }
         if (!_ceUpgraded.get(el)) {
           // js-dom M3 R94：升级 = 原型挂接 + **用户 ctor 体执行** + 初始 attr 派发（`_ceRunCtor`
           // ——super() 返回值注入 this，闭合 R90「ctor 体不可重放」限制；spec `custom-elements-upgrades`
@@ -19123,7 +19204,7 @@
         for (var _k36Ui = 0; _k36Ui < _k36UKeys.length; _k36Ui++) {
           if (_ceConn[_k36UKeys[_k36Ui]] === true) { _k36UWas = true; break; }
         }
-        if (_elConnected(el) && !_k36UWas) {
+        if (_k244UpCs && !_k36UWas) {
           for (var _k36Uw = 0; _k36Uw < _k36UKeys.length; _k36Uw++) _ceConn[_k36UKeys[_k36Uw]] = true;
           var ccb = entry.ctor.prototype && entry.ctor.prototype.connectedCallback;
           if (typeof ccb === 'function') { try { ccb.call(el); } catch (_e) {} }
@@ -19479,7 +19560,21 @@
   // observedAttributes 缺失（ctor 无静态 getter）/ 空 → 无回调。getAttribute 经元素自身方法读（native
   // getter R3268 或 polyfill Proxy trap）；属性不存在 → value=null（spec 仍 enqueue，best-effort 派发 null
   // 让组件可初始化）。attributeChangedCallback 缺失 → 不派发（仅 observed 列表存在时）。
-  function _ceFireInitialAttrChanges(el, ctor) {
+  function _ceFireInitialAttrChanges(el, ctor, _k244Snap) {
+    // 刀k244：快照臂——调用方（`_ceRunCtorInner`）已按 spec 步 4 位次（ctor 体前）
+    // 快照 attribute list 时按表逐条派发（name/value 定格于快照读点）。快照空
+    // （升级时无 observed 属性）即零派发；快照缺失（直接调用面兜底）回落活读。
+    if (_k244Snap) {
+      var protoS = ctor.prototype;
+      var acbS = protoS && protoS.attributeChangedCallback;
+      if (typeof acbS === 'function') {
+        for (var _k244si = 0; _k244si < _k244Snap.length; _k244si++) {
+          var _k244se = _k244Snap[_k244si];
+          try { acbS.call(el, _k244se.n, null, _k244se.v, _k244se.ns); } catch (_eK244sf) {}
+        }
+      }
+      return;
+    }
     var observed;
     try {
       observed = ctor.observedAttributes;
@@ -19788,7 +19883,36 @@
   // WC-M1 切片 3：第 4 参 namespace（spec `attributeChangedCallback` 签名
   //（localName, oldValue, newValue, namespace）——NS 变体传真 ns，无 ns 恒 null；
   // WPT assert_attribute_log_entry 断言 log.namespace === null（缺参 = undefined）。）
+  // 刀k244（wptfyi-dom reactions 簇）：ctor 运行窗静默门——spec
+  // #upgrade-a-custom-element（https://html.spec.whatwg.org/multipage/custom-elements.html#upgrade-an-element）
+  // 步 3 置 state failed、步 10.2 置 precustomized 后才执行 ctor 体；窗内元素
+  // 属性/树变异不 enqueue lifecycle reaction（DOM attribute change steps 与
+  // insert/remove steps 的 enqueue 前提＝state 'custom'）。窗定义＝ctor 体执行
+  //（创建/走查/clone/连接升级全路径共用 `_ceRunCtorInner`）。WeakSet 承载嵌套
+  // 升级（ctor 体内再入升级互不覆盖）；`_ceRCtorThrew` 记最近一次 ctor 抛错的
+  // 升级元素（升级失败按 spec 步 10 finally 段丢弃已 enqueue 的 reaction——
+  // realm define 走查 conn 补位臂的抑制源）。
+  var _ceRPrecust = new WeakSet();
+  var _ceRPrecustN = 0;
+  var _ceRCtorThrew = null;
+  // conn/disc/adopt 派发门：仅 self-in-ctor 窗（reaction-queue T3 ctor remove
+  // 自身不派 disc、T4 ctor append 自身不派 conn 钉面）。
+  function _ceK244ConnSilent(t) {
+    if (_ceRPrecustN === 0) return false;
+    try { return _ceRPrecust.has(t) === true; } catch (_eK244cs) { return false; }
+  }
+  // attr 派发门：self-in-ctor 窗（T2 ctor 改自身 attrs 不派 attrChanged）＋
+  // 窗内未升级目标（T5 ctor1 改 element2 升级前属性静默——升级初始派发按快照
+  // 承载）。窗外观零行为（`_ceRPrecustN===0` 快径）。
+  function _ceK244AttrSilent(t) {
+    if (_ceRPrecustN === 0) return false;
+    try {
+      if (_ceRPrecust.has(t) === true) return true;
+      return _ceUpgraded.get(t) !== true;
+    } catch (_eK244as) { return false; }
+  }
   function _ce_dispatchAttrChange(entry, proxy, name, oldVal, newVal, namespace, force) {
+    if (_ceK244AttrSilent(proxy)) return;
     var ctor = entry.ctor;
     var obs;
     try { obs = ctor && ctor.observedAttributes; } catch (_e) { return; }
@@ -20668,10 +20792,12 @@
           if (_wcOldDoc && _wcNewDoc && _wcOldDoc !== _wcNewDoc
               && !(_k218Realm && !_k218WasUp)) {
             var acb3 = entry && entry.ctor && entry.ctor.prototype && entry.ctor.prototype.adoptedCallback;
-            if (typeof acb3 === 'function') { try { acb3.call(node, _wcOldDoc, _wcNewDoc); } catch (_wcAe) {} }
+            // 刀k244：ctor 窗静默门（insert/remove/adopt steps 的 enqueue 前提＝
+            // state custom——T4 ctor append 自身不派 conn）。
+            if (typeof acb3 === 'function' && !_ceK244ConnSilent(node)) { try { acb3.call(node, _wcOldDoc, _wcNewDoc); } catch (_wcAe) {} }
           }
           var ccb = entry && entry.ctor && entry.ctor.prototype && entry.ctor.prototype.connectedCallback;
-          if (!_ceAO && typeof ccb === 'function') { try { ccb.call(node); } catch (_e) {} }
+          if (!_ceAO && typeof ccb === 'function' && !_ceK244ConnSilent(node)) { try { ccb.call(node); } catch (_e) {} }
           // 刀117d：连接转移 form owner 派发（append into form → [form]；innerHTML
           // 解析树内升级已在 _ceRunCtor 尾派发，此处重入由 seen 门吸收）。
           if (!_ceAO) { try { _zwCeFormAssocNotify117(node); } catch (_e117cn) {} }
@@ -20698,7 +20824,9 @@
             if (_wcDoc2) _ceConnDoc[key] = _wcDoc2;
           } catch (_ePw2) {}
           var dcb = entry.ctor && entry.ctor.prototype && entry.ctor.prototype.disconnectedCallback;
-          if (typeof dcb === 'function') { try { dcb.call(node); } catch (_e) {} }
+          // 刀k244：ctor 窗静默门（T3 ctor remove 自身不派 disc——enqueue 前提
+          // state custom 同域）。
+          if (typeof dcb === 'function' && !_ceK244ConnSilent(node)) { try { dcb.call(node); } catch (_e) {} }
           // 刀117d：断开 owner 派发（walk 根粒度全局重扫在函数首部——本处只管
           // 本元素；cut=node 预 unlink 语境仿真摘后态）。
           try { _zwCeFormAssocNotify117(node, node); } catch (_e117dn) {}
@@ -30851,6 +30979,12 @@
         "Failed to execute 'insertBefore' on 'Node': parameter 2 is not of type 'Node' and is not null.");
     }
     _r117GenValParentAncestor(node, c);
+    // 刀k243：content 子树内元素 insert 宿主循环门（同 _zwMElAppendChild）。
+    if (typeof _zwTplContentsElementGuard === 'function' && _zwTplContentsElementGuard(node, c)) {
+      throw new (globalThis.DOMException || Error)(
+        "Failed to execute 'insertBefore' on 'Node': The new node element is the template or its ancestor, creating a cycle through the template contents.",
+        'HierarchyRequestError');
+    }
     var _r296mnt = c.nodeType | 0;
     if ((_r296mnt === 10 || _r296mnt === 9) && (node.nodeType | 0) !== 9) {
       throw new (globalThis.DOMException || Error)(
@@ -30956,6 +31090,14 @@
 
   function _zwMElAppendChild(c) {
     var node = this;
+    // 刀k243：content 子树内元素 append 宿主循环门（_zwTplContentsElementGuard
+    // 只在 this 父链含 content 视图时激活）。
+    // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+    if (typeof _zwTplContentsElementGuard === 'function' && _zwTplContentsElementGuard(node, c)) {
+      throw new (globalThis.DOMException || Error)(
+        "Failed to execute 'appendChild' on 'Node': The new node element is the template or its ancestor, creating a cycle through the template contents.",
+        'HierarchyRequestError');
+    }
     // R225（js-dom M4）：DocumentFragment 展平（spec `concept-node-ensure-pre-insert`
     // 对 fragment「append 其全部子后清空」——common.js myInsertNode 对空 docfrag 的
     // insertNode 期望树不变、仅 endOffset 前移；旧版把 fragment 本体 push 进
@@ -33737,10 +33879,17 @@
           //（spec the-template-element「template contents owner document」，WPT
           // template-contents-owner-test-001/002 断言 ownerDocument 不等于任何
           // 有 browsing context 的文档）。惰性创建（content 首读时），挂视图上。
-          if (!node._zwContentsOwnerDoc) {
-            var _zwSrcDoc = null;
-            try { _zwSrcDoc = node.ownerDocument || null; } catch (_eToc0) { _zwSrcDoc = null; }
+          var _zwSrcDoc = null;
+          try { _zwSrcDoc = node.ownerDocument || null; } catch (_eToc0) { _zwSrcDoc = null; }
+          // 刀k243：contents owner 翻转——host template 元素被 adopt/append 跨文档
+          // 移动后（spec concept-node-adopt 步骤对 template 的 contents 重派生：
+          // 「adopt」+ the-template-element owner document 重查），缓存源与当下
+          // ownerDocument 失同 → 重算 contents owner ＋ 子树印章跟随（幂等：同源
+          // 直用缓存，adoptNode 显式 adopt 视图时走 __zwOwnerDocForce 槽不经此门）。
+          // https://dom.spec.whatwg.org/#concept-node-adopt
+          if (!node._zwContentsOwnerDoc || node._zwContentsOwnerDocSrc !== _zwSrcDoc) {
             node._zwContentsOwnerDoc = _zwTplOwnerDocFor(_zwSrcDoc);
+            node._zwContentsOwnerDocSrc = _zwSrcDoc;
             // 刀102（wptfyi-html，2026-11-30）：contents 子树 ownerDocument 对齐本
             // 视图——build 期印章（刀102 深树臂/part04 视图）的种子是 accessor
             // 回落文档，而 R167/R173 根章（`_zwOwnerTree`）在 build 后才落，两读
@@ -33758,7 +33907,33 @@
             nodeName: '#document-fragment',
             // ownerDocument 读 owner doc（注意不在字面量上短路为 doc——getter 保
             // 惰性序：owner doc 在本 getter 内建）。
-            get ownerDocument() { return node._zwContentsOwnerDoc; },
+            // 刀k243：adoptNode 显式 adopt 视图时 force 槽优先（spec adopt 步骤
+            // 直接改 fragment 的 node document——host 未翻转也生效）。
+            // 刀k243：ownerDocument getter 三态——force 槽（adoptNode 显式 adopt）
+            // ＞翻转现算（源比较，host 跨文档移动后重派生 contents owner＋子树印章
+            // 跟随）＞缓存（同源热路径零重算）。门放**本 getter**（每次读执行）——
+            // content getter 有 `_zwContentView` 缓存短路，构建期门只在首读跑。
+            // https://dom.spec.whatwg.org/#concept-node-adopt
+            get ownerDocument() {
+              if (node.__zwOwnerDocForce) return node.__zwOwnerDocForce;
+              var _zwSrcDoc2 = null;
+              try { _zwSrcDoc2 = node.ownerDocument || null; } catch (_eToc1) { _zwSrcDoc2 = null; }
+              if (!node._zwContentsOwnerDoc || node._zwContentsOwnerDocSrc !== _zwSrcDoc2) {
+                node._zwContentsOwnerDoc = _zwTplOwnerDocFor(_zwSrcDoc2);
+                node._zwContentsOwnerDocSrc = _zwSrcDoc2;
+                try {
+                  for (var _k102gj = 0; _k102gj < node.childNodes.length; _k102gj++) {
+                    _zwRestampTplOwnerDoc(node.childNodes[_k102gj], node._zwContentsOwnerDoc);
+                  }
+                } catch (_eK102gj) {}
+              }
+              return node._zwContentsOwnerDoc;
+            },
+            // 刀k243：adoptNode 臂识别本视图形态（写 force 槽而非通用 ownerDocument
+            // defineProperty 覆盖——后者会破坏上方翻转现算）；__zwTplHost 供
+            // content 子树内元素 append 门反查宿主（_zwTplContentsElementGuard）。
+            __zwTplContentViewSlot: true,
+            __zwTplHost: node,
             get childNodes() { return node.childNodes; },
             hasChildNodes: function () { return node.childNodes.length > 0; },
             // R5261：ParentNode 首/末子 + 元素族 getter（part04 `_tplContent` sel 视图
@@ -33787,6 +33962,12 @@
                 throw new globalThis.TypeError(
                   "Failed to execute 'appendChild' on 'Node': parameter 1 is not of type 'Node'.");
               }
+              // 刀k243：宿主循环门（见 _zwTplContentHostCycle）。
+              if (typeof _zwTplContentHostCycle === 'function' && _zwTplContentHostCycle(c, node)) {
+                throw new (globalThis.DOMException || Error)(
+                  "Failed to execute 'appendChild' on 'Node': The new node element is the template or its ancestor, creating a cycle through the template contents.",
+                  'HierarchyRequestError');
+              }
               if (c.nodeType === 11) {
                 var _wcFk = c.childNodes || [];
                 var _wcFc = _wcFk.slice();
@@ -33806,6 +33987,12 @@
               if (ref == null) return frag.appendChild(c);
               var _wcIdx = node.childNodes.indexOf(ref);
               if (_wcIdx < 0) return frag.appendChild(c);
+              // 刀k243：宿主循环门（同 appendChild）。
+              if (typeof _zwTplContentHostCycle === 'function' && _zwTplContentHostCycle(c, node)) {
+                throw new (globalThis.DOMException || Error)(
+                  "Failed to execute 'insertBefore' on 'Node': The new node element is the template or its ancestor, creating a cycle through the template contents.",
+                  'HierarchyRequestError');
+              }
               if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_wcRm2) {} }
               node.childNodes.splice(_wcIdx, 0, c);
               _zwK91Set(c, 'parentNode',  node);
@@ -36430,11 +36617,20 @@
   // WPT template-content-node-document.html 的跨 template === 断言）。惰性创建并缓存。
   function _zwTplOwnerDocFor(srcDoc) {
     try {
+      // 刀k243：owner 文档自指——spec the-template-element「template contents
+      // owner document」：owner 文档自身（inert、无 browsing context）的
+      // appropriate template contents owner document 是**它自己**（WPT
+      // node-document-changes 嵌套断言：nestedTemplate.content.ownerDocument ===
+      // template.content.ownerDocument——嵌套 template 的 node document 已是
+      // owner 文档，其 contents owner 不再派生新文档）。
+      // https://html.spec.whatwg.org/multipage/scripting.html#template-contents-owner-document
+      if (srcDoc && srcDoc.__zwIsTplContentsOwnerDoc) return srcDoc;
       if (!globalThis.__zwTplOwnerDocs) globalThis.__zwTplOwnerDocs = {};
       var map = globalThis.__zwTplOwnerDocs;
       var key = srcDoc ? (srcDoc.__zwTplDocId || (srcDoc.__zwTplDocId = 'd' + (map.__seq = (map.__seq || 0) + 1))) : 'main';
       if (map[key]) return map[key];
       var od = _makeDetachedDocument('');
+      try { od.__zwIsTplContentsOwnerDoc = true; } catch (_eTocMark) {}
       // 刀89-B：工厂尾已接线 Document.prototype（R2815）——contentType 升级形
       // accessor set:undefined＝赋值静默丢——defineProperty own 直落。
       try { Object.defineProperty(od, 'contentType', { value: 'text/html', writable: true, enumerable: true, configurable: true }); } catch (_eTocT) {}
@@ -36462,6 +36658,40 @@
     if (!kids || !kids.length) return;
     var kd = isTpl ? _zwTplOwnerDocFor(doc) : doc;
     for (var i = 0; i < kids.length; i++) _zwRestampTplOwnerDoc(kids[i], kd);
+  }
+  // 刀k243：content append 宿主循环门——appendee（含子树）含宿主 template 时
+  // pre-insert 须抛 HierarchyRequestError（append 进 template contents 会把
+  // template 及其祖先链包进自身 contents＝循环）。WPT template-content-hierarcy
+  // 四臂＋as-a-descendant throw 面。递归 identity 比对，只 content 视图
+  // appendChild/insertBefore 调用，普通 append 热路径零触达。
+  // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+  function _zwTplContentHostCycle(c, host) {
+    if (!c || typeof c !== 'object') return false;
+    if (c === host) return true;
+    var kids = c.childNodes;
+    if (!kids || !kids.length) return false;
+    for (var i = 0; i < kids.length; i++) {
+      if (_zwTplContentHostCycle(kids[i], host)) return true;
+    }
+    return false;
+  }
+  // 刀k243：content 子树内**元素** append 门（WPT hierarcy 第三/四臂——
+  // `span.appendChild(parent)`：appendee 含宿主也须抛）。this 父链含 content
+  // 视图（`__zwTplContentViewSlot`）才激活宿主循环检测——工厂域普通 append
+  // 热路径只多一条父链扫描（主文档页面元素不经本域，成本面收敛）。
+  function _zwTplContentsElementGuard(self, c) {
+    try {
+      var n = self;
+      var g = 0;
+      while (n && typeof n === 'object' && g++ < 64) {
+        if (n.__zwTplContentViewSlot === true) {
+          var host = n.__zwTplHost;
+          return !!(host && _zwTplContentHostCycle(c, host));
+        }
+        n = n.parentNode;
+      }
+    } catch (_eTplG) {}
+    return false;
   }
   // 刀102（wptfyi-html，2026-11-30）：跨域 append adoption——plain 世界 spec
   // `concept-node-pre-insert` 的 adopt 步补齐（既有缺口：子 ownerDocument 停留旧域，
@@ -39029,7 +39259,15 @@ return e;
                   globalThis.__zwAdoptDocBySel[String(n2.__zwSelector)] = _tgtAn;
                 }
               } catch (_eAnSel) {}
-              if (n2.__zwHandle) {
+              // 刀k243：template contents 视图 adoptee——写 force 槽（spec adopt
+              // 步骤直接改 fragment 的 node document；WPT template-content-hierarcy
+              // 「adoptNode(tmpl.content)」后 content.ownerDocument === new_doc，
+              // host 未翻转也生效）。普通 fragment adoptee（11 无视图标志）沿
+              // 通用 ownerDocument 重指分支。
+              // https://dom.spec.whatwg.org/#concept-node-adopt
+              if (n2.nodeType === 11 && n2.__zwTplContentViewSlot === true) {
+                try { n2.__zwOwnerDocForce = _tgtAn; } catch (_eAnForce) {}
+              } else if (n2.__zwHandle) {
                 if (!globalThis.__zwAdoptDocByHandle) globalThis.__zwAdoptDocByHandle = {};
                 globalThis.__zwAdoptDocByHandle[String(n2.__zwHandle)] = _tgtAn;
               } else if (n2.nodeType === 1 || n2.nodeType === 3 || n2.nodeType === 8) {
@@ -43940,6 +44178,19 @@ return e;
 
   function _makeProxy(sel, handle) {
     var key = _elKey(sel, handle);
+    // 刀k226（wptfyi-html）：runtime id 注册的 `#id` 形 key 别名归一——`.id=` 注册后
+    // 宿主快照 canonical selector 升级 `#id` 形，本函数对同元素物化第二个 proxy（页
+    // 持快照引用在原结构路径 key 下）＝同元素双 JS 对象，===/contains/activeElement
+    // 恒等族跨身份全断（zz-k226-probe E 定谳；后效链＝popover hide 焦点还原锚判定
+    // contains 恒 false、invoker 焦点断言 identity 比较恒红）。别名检查须**先于缓存
+    // 命中**（`#id` key 的 fork 产物一旦物化即在缓存，后置检查恒不可达——fix1 实证）。
+    // 别名表（_zwIdOverrideSet 写侧登记）把 `#id` 归一到注册时元素的原 proxy；别名
+    // 目标被 purge（R52 清强缓存）时回落正常物化（fork 仅存于页弃持边缘）。handle 键
+    // 与静态 id（无别名条目）不进此臂。
+    if (!handle && sel && sel.charAt(0) === '#' && sel.length > 1 && globalThis._zwIdAliasKeyFor) {
+      var _k226Alias = globalThis._zwIdAliasKeyFor(sel.slice(1));
+      if (_k226Alias && _k226Alias !== key && _proxyCache[_k226Alias]) return _proxyCache[_k226Alias];
+    }
     if (_proxyCache[key]) return _proxyCache[key];
     // R4005：消零 purge 复活——R52 清掉的强条目若页面仍持有原 proxy（WeakRef 活），
     // 恢复强缓存并返回原对象（跨 purge 身份稳定）；已弃持（deref undefined）则自清。

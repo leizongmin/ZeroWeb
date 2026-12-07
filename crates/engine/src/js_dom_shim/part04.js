@@ -2481,11 +2481,36 @@
             var _zwSrcDoc2 = null;
             try { _zwSrcDoc2 = proxy.ownerDocument || null; } catch (_eToc3) { _zwSrcDoc2 = null; }
             proxy._zwTplOwnerDoc = _zwTplOwnerDocFor(_zwSrcDoc2);
+            // 刀k243：contents owner 翻转源记录（getter 每读比较，变则重算＋
+            // 子树印章跟随——spec concept-node-adopt 对 template contents 重派生）。
+            // https://dom.spec.whatwg.org/#concept-node-adopt
+            proxy._zwTplOwnerDocSrc = _zwSrcDoc2;
           }
           var _tplContent = {
             nodeType: 11,
             nodeName: '#document-fragment',
-            get ownerDocument() { return proxy._zwTplOwnerDoc; },
+            // 刀k243：adoptNode force 槽优先（adopt 显式 adopt 视图，host 未翻转
+            // 也生效）；然后翻转现算（源比较门）；同源用缓存（热路径零重算）。
+            get ownerDocument() {
+              if (_tplContent.__zwOwnerDocForce) return _tplContent.__zwOwnerDocForce;
+              var _odCur = null;
+              try { _odCur = proxy.ownerDocument || null; } catch (_eToc4) { _odCur = null; }
+              if (proxy._zwTplOwnerDocSrc !== _odCur) {
+                proxy._zwTplOwnerDocSrc = _odCur;
+                if (typeof _zwTplOwnerDocFor === 'function') proxy._zwTplOwnerDoc = _zwTplOwnerDocFor(_odCur);
+                try {
+                  var _k102pk = _r145SelKids();
+                  for (var _k102pj = 0; _k102pj < _k102pk.length; _k102pj++) {
+                    if (typeof _zwRestampTplOwnerDoc === 'function') _zwRestampTplOwnerDoc(_k102pk[_k102pj], proxy._zwTplOwnerDoc);
+                  }
+                } catch (_eK102pj) {}
+              }
+              return proxy._zwTplOwnerDoc;
+            },
+            // 刀k243：adoptNode 臂识别本视图形态（写 __zwOwnerDocForce 槽）；
+            // __zwTplHost 供 content 子树内元素 append 门反查宿主。
+            __zwTplContentViewSlot: true,
+            __zwTplHost: proxy,
             get childNodes() { return _r145SelKids(); },
             get firstChild() { var k = _r145SelKids(); return k.length ? k[0] : null; },
             get lastChild() { var k = _r145SelKids(); return k.length ? k[k.length - 1] : null; },
@@ -2602,6 +2627,13 @@
               if (c === null || c === undefined || typeof c.nodeType !== 'number') {
                 throw new (globalThis.TypeError || TypeError)("Failed to execute 'appendChild' on 'Node': parameter 1 is not of type 'Node'.");
               }
+              // 刀k243：宿主循环门——appendee 子树含宿主 template proxy 即循环
+              //（spec the-template-element；WPT template-content-hierarcy 四臂）。
+              if (typeof _zwTplContentHostCycle === 'function' && _zwTplContentHostCycle(c, proxy)) {
+                throw new (globalThis.DOMException || Error)(
+                  "Failed to execute 'appendChild' on 'Node': The new node element is the template or its ancestor, creating a cycle through the template contents.",
+                  'HierarchyRequestError');
+              }
               if (c.nodeType === 11) {
                 var _tcfk = c.childNodes || [];
                 var _tcfc = _tcfk.slice();
@@ -2636,6 +2668,12 @@
             insertBefore: function (c, ref) {
               if (c === null || c === undefined || typeof c.nodeType !== 'number') {
                 throw new (globalThis.TypeError || TypeError)("Failed to execute 'insertBefore' on 'Node': parameter 1 is not of type 'Node'.");
+              }
+              // 刀k243：宿主循环门（同 appendChild）。
+              if (typeof _zwTplContentHostCycle === 'function' && _zwTplContentHostCycle(c, proxy)) {
+                throw new (globalThis.DOMException || Error)(
+                  "Failed to execute 'insertBefore' on 'Node': The new node element is the template or its ancestor, creating a cycle through the template contents.",
+                  'HierarchyRequestError');
               }
               if (c.nodeType === 11) {
                 var _tibk = c.childNodes || [];
