@@ -16980,15 +16980,15 @@
         }
         visit(c, depth + 1);
         if (hit) return;
-        var sr = null;
-        try { sr = _k236SrOf(c); } catch (_eK237fsr) { sr = null; }
-        if (!sr) {
-          try { var srP = c.shadowRoot; if (srP && typeof srP === 'object' && srP.nodeType === 11) sr = srP; } catch (_eK237fsrp) {}
-        }
-        if (sr) {
-          try { _k236EnsureSr(sr); } catch (_eK237fen) {}
-          visit(sr, depth + 1);
-        }
+        // 刀k240：影子树不自由下行——隐式臂的影入仅经 RT 链（上方 visit(r) 逐层
+        // 消费）。自由 SR 下行使 RT=null 拆链后仍从 SR 内直捞 labelable（t6
+        // 「after swap → fancy_input2.referenceTarget=null」步 expected real_input1
+        // 回落关联 got []：walk 在 o2 SR 内直中 real-input6-2，树序恒先于 o1 链）
+        // ＝reference-target 语义反形（explainer：影边界只沿 referenceTarget 穿越，
+        // 无 RT 宿主的影树内容对标签关联不可见）。RT=null 宿主 → 跳过其影树续扫
+        // 兄弟＝spec「树序下一候选」。
+        // https://dom.spec.whatwg.org/#shadow-host-reference-target（tentative）
+        // https://html.spec.whatwg.org/multipage/forms.html#the-label-element
       }
     };
     visit(L, 0);
