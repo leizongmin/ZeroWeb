@@ -45,7 +45,9 @@ shards:
     time_limit: 3600
   - name: html-sem
     suites: "html-semantics web-components"
-    fetch: "fetch-wpt-html-semantics fetch-wpt-web-components"
+    # 2026-12-08 批三十五：九根冻结缺口解冻语料入列（fetch 步只拉本清单、runner
+    # 直跑不经过 Makefile 套件依赖——批十五同款纪律；67 脚本摘标记深挖缺啥补啥）。
+    fetch: "fetch-wpt-html-semantics fetch-wpt-web-components fetch-wpt-html-semantics-thaw"
     fetch_scripts: ""
     time_limit: 10800
   # 2026-11-11 wptfyi-editing DC-2 扩面：selection 移出 ui-edit 独立成片——
