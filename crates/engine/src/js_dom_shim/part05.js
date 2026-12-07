@@ -22519,8 +22519,22 @@
           if (globalThis._zwSiblingBaseInvalidateAll) globalThis._zwSiblingBaseInvalidateAll();
         } catch (_e4200svA) {}
         added.push(item);
-        // FIXME(45-M3+)：handle 父（sel 为空）+ sel 项组合仍缺 wire——appendChild
-        // trap 的 C3 移动语义块（part04）未镜像进本函数，同组合当前仍落文本分支。
+      } else if (item && typeof item === 'object' && item.nodeType === 1
+          && item.__zwSelector && !item.__zwHandle && handle) {
+        _r48flushStr();
+        // 刀k238（wptfyi-dom label-for t11）：handle 父 + sel 章子——上方 R4200 臂
+        // `sel &&` 门漏掉的组合，此前落文本分支把元素 `String()` 化成伪文本子且真身
+        // 滞留旧父（zz-k238-probe2 `sr2.append(input)` 产出 `#text` 实证）。委派
+        // appendChild trap 全臂（R51 move-out＋R5240 dual-form 槽＋45 号 M3 engine
+        // wire＋MO/CE conn），与 appendChild 单子语义恒等（spec append = 逐参
+        // pre-insert，字符串已在 R4200/文本臂转换）—— FIXME(45-M3+) 收口（委派
+        // 替代镜像，C3 块不复制）。委派内已发 removed/added 记录，不入 added 避免
+        // 调用方尾 _mo_notify 双发。
+        // https://dom.spec.whatwg.org/#dom-parentnode-append
+        var _k238Self = (typeof _makeProxy === 'function') ? _makeProxy(sel, handle) : null;
+        if (_k238Self && typeof _k238Self.appendChild === 'function') {
+          try { _k238Self.appendChild(item); } catch (_eK238ap) {}
+        }
       } else {
         var tn = __zw_create_text(String(item));
         if (tn) _textHandles[tn] = true;

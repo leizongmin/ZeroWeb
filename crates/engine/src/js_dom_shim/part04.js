@@ -10813,6 +10813,37 @@
                     }
                   } catch (_eMvL) {}
                 }
+              } else if (!_mvOldSel && _mvOldHandle && _handleChildren[_mvOldHandle]) {
+                // 刀k238（wptfyi-dom label-for t11）：旧父为 handle 容器（shadow root
+                // 等——无 sel 锚，`_mvOp.__zwHandle` 臂）时上方 `_mvOldSel` 门整块跳过
+                // ＝JS ledger 不摘、engine 无 Remove、旧父 MO 不发。跨 SR move 后旧根
+                // `_handleChildren` 残留已移子＝双父态：旧 SR childNodes/getElementById/
+                // RT/.labels 恒陈旧命中（label-for t11「.labels 更新」唯一残 F 根因，
+                // zz-k238-probe2 sr1kids 实证）。
+                // 摘除＝`_unrecordHandleChild`（R195 plain 子引用匹配＋R140 live NL
+                // sync＋R91 反链对称清）＋MO removed record＋parentNode/槽位摘挂；
+                // engine 摘除走 selector 键 `__zw_remove`（与下方 45 号 M3 move-in
+                // `__zw_append_child_handle_sel` 同键 detached_stash NodeId 复用——
+                // 上方 sel 臂同款配对语义；旧父无 sel 锚不影响，子自身章即键）。
+                // https://dom.spec.whatwg.org/#concept-node-pre-remove
+                var _mvHKids238 = _handleChildren[_mvOldHandle];
+                var _mvHi238 = -1;
+                for (var _mvHj238 = 0; _mvHj238 < _mvHKids238.length; _mvHj238++) {
+                  if (_mvHKids238[_mvHj238] === child) { _mvHi238 = _mvHj238; break; }
+                }
+                if (_mvHi238 >= 0) {
+                  var _mvPv238 = _mvHi238 > 0 ? (_mvHKids238[_mvHi238 - 1] || null) : null;
+                  var _mvNx238 = _mvHi238 + 1 < _mvHKids238.length ? (_mvHKids238[_mvHi238 + 1] || null) : null;
+                  _unrecordHandleChild(_mvOldHandle, child);
+                  try { _zwK91Set(child, 'parentNode', null); } catch (_eMvP238) {}
+                  if (child._zwSelPendingParent) {
+                    try { delete child._zwSelPendingParent; } catch (_eMvS238) {}
+                  }
+                  _mo_notify(null, _mvOldHandle, { type: 'childList', addedNodes: [], removedNodes: [child], previousSibling: _mvPv238, nextSibling: _mvNx238 });
+                  if (child.__zwSelector && typeof __zw_remove === 'function') {
+                    try { __zw_remove(String(child.__zwSelector)); } catch (_eMvR238) {}
+                  }
+                }
               }
             }
             // js-dom M4 R81：无 handle 的轻量节点（CDATASection 等 plain object）——append 到
