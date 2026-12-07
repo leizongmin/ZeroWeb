@@ -5638,7 +5638,7 @@
                 var _r365tag = String(kids[_r181j].tagName || '').toLowerCase();
                 if (_r365tag.indexOf('-') >= 0) {
                   var _r365ctor = _r365Reg.get(_r365tag);
-                  if (typeof _r365ctor === 'function') _ceRunCtor(_r365ctor, kids[_r181j]);
+                  if (typeof _r365ctor === 'function') _ceRunCtor(_r365ctor, kids[_r181j], true); // 刀k245：innerHTML 解析面失败回退 unknown
                 }
               }
             } catch (_e365u) {}
@@ -5685,7 +5685,7 @@
                 if (tg213.indexOf('-') >= 0) {
                   var ct213 = null;
                   try { ct213 = _r365Reg.get(tg213); } catch (_e213g) { ct213 = null; }
-                  if (typeof ct213 === 'function') _ceRunCtor(ct213, n);
+                  if (typeof ct213 === 'function') _ceRunCtor(ct213, n, true); // 刀k245：innerHTML 整子树解析面失败回退 unknown
                 }
               } catch (_e213w) {}
               var sub213 = null;
