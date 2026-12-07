@@ -135,8 +135,14 @@ shards:
     fetch_scripts: ""
     filter: "third_party/test262/test/language"
     result_tag: language
-    time_limit: 9000
-    job_timeout: 240
+    # CI 实测 6,978–8,674s（run 47381049493/47554862932/46268865860/
+    # 47270067027）＝9000 帽口 78–96%，跑者波动 ±20% 下偶发越帽——run
+    # 47692045362 恰 9000s 被 test-guard 杀树（`超时 (9000s)`）→ 空 JSON
+    # 分片红，同 builtins 气球期「恰 9000s 死于守卫」形（历史码侧零变化，
+    # 非回归）。14400＝观测最大 ×1.66；上限非预留超配零成本（builtins
+    # 19800 先例同口径）；14400s+setup ~20min=260min < 静态 360min 顶。
+    time_limit: 14400
+    job_timeout: 260
   - name: test262-builtins
     suites: "test262"
     fetch: "fetch-wpt-test262"
