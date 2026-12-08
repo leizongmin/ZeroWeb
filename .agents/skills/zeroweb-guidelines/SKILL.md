@@ -220,9 +220,9 @@ layout 与 paint 复用同一 collect 逻辑却是两条通道：存储容器（
 
 ### 35. 归因实验先采样再查档后 bisect，单跑数字不构成归因证据
 
-corpus 单案 mismatch % 与 bench wall-ms 都有运行间/窗间非确定性（HashMap 迭代序/绘制序抖动放大成亚像素 AA 差；CPU 频率窗使微基准跨窗漂移 2–3×），单采样恰好连续命中同档会呈现「确定性」假象，而 bisect 每臂只跑一次，必然把波动钉成无辜代码片——同一轮可先后得出两个相互矛盾的归因结论。归因协议固定三步：先同二进制对目标案连跑 ≥3–4 次，值有波动即判 flake、退出代码实验；再查 goal 文档证据链，漂移案名大概率已归档为已知 flake；仅对采样稳定的案做撤片/stash 实验。「单跑数字」与机制分析矛盾时优先怀疑采样不足，不修补机制解释——门控谓词静态可读，机制矛盾是比数字更硬的证据。
+corpus 单案 mismatch % 与 bench wall-ms 都有运行间/窗间非确定性（HashMap 迭代序/绘制序抖动放大成亚像素 AA 差；CPU 频率窗使微基准跨窗漂移 2–3×），单采样恰好连续命中同档会呈现「确定性」假象，而 bisect 每臂只跑一次，必然把波动钉成无辜代码片——同一轮可先后得出两个相互矛盾的归因结论。归因协议固定三步：先同二进制对目标案连跑 ≥3–4 次，值有波动即判 flake、退出代码实验；再查 goal 文档证据链，漂移案名大概率已归档为已知 flake；仅对采样稳定的案做撤片/stash 实验。「单跑数字」与机制分析矛盾时优先怀疑采样不足，不修补机制解释——门控谓词静态可读，机制矛盾是比数字更硬的证据。「机制无效/必要」判定同域：探针语境证伪证的是「该语境下无效」——机制触发前提未达（短 turn 探针页分配压力不足以驱动 GC）时机制休眠，休眠态零效果不可外推为真页语境无效；贴预算面终裁走 ×N 真时长定界＋终字节构建 ×1 复跑双证，单次截断/完成都在 ±5% 方差带内。
 
-依据：[单案 reftest % 值运行间波动——单采样钉出无辜代码片](../../../docs/learnings/bugs/2026-10/2026-10-25-reftest-single-sample-attribution-flake.md)、[CPU 频率窗效应——bench-gate 跨窗漂移误判归因](../../../docs/learnings/performance/2026-09/2026-09-14-cpu-freq-window-bench-drift.md)。
+依据：[单案 reftest % 值运行间波动——单采样钉出无辜代码片](../../../docs/learnings/bugs/2026-10/2026-10-25-reftest-single-sample-attribution-flake.md)、[CPU 频率窗效应——bench-gate 跨窗漂移误判归因](../../../docs/learnings/performance/2026-09/2026-09-14-cpu-freq-window-bench-drift.md)、[探针语境证伪 ≠ 真页语境无效——机制休眠态零效果不可外推，贴预算面 ×N＋终字节双证](../../../docs/learnings/performance/2026-12/2026-12-07-probe-context-falsification-and-budget-boundary-variance.md)。
 
 ### 36. 几何代理近似结构判据时，阈值按代理量真实变化域校准；同一判据的多个门成对改
 
@@ -274,9 +274,9 @@ WPT 插值族 harness 把 expected 串 setProperty 到参考元素再静态 gCS 
 
 ### 44. WPT 电池 A/B 双腿必须同构建 profile 且产物同新鲜度；整页 Timeout＋子测全 Pass＋solo 复跑不复现＝harness 侧死态签名
 
-对照腿与实验腿任一实验条件不同域，超时敏感子测（首个 fire 类 async_test）固定劈叉成「可复现 3/3 抽红、挂点固定」的真 REG 外形：release 基线配 debug 实验臂时红在构建 profile 域，逐臂 bisect 的树集合不覆盖该维度——「红不在任何可 checkout 的源码域」正是 profile/环境错位的归因信号，先对齐双腿 profile 与产物新鲜度（接 #12/#28 的产物证据门）再跑实验与判读。runner 窗口 load 丢失另有死态伪象：页级 Timeout 叠在子测全 Pass 之上、solo 页过滤复跑必不复现，逐臂 bisect 同样全红（红在 runner 会话态不在代码）。「可复现」不构成真 REG 证据；可疑页双臂 solo 复跑、伪象臂差消失（SET-IDENTICAL，接 #39 假回归方向）即环境伪影，不转抄收账。本条属判读/探查类验证纪律：原型阶段可单腿快跑看方向，收账前双腿同 profile 复跑定谳。
+对照腿与实验腿任一实验条件不同域，超时敏感子测（首个 fire 类 async_test）固定劈叉成「可复现 3/3 抽红、挂点固定」的真 REG 外形：release 基线配 debug 实验臂时红在构建 profile 域，逐臂 bisect 的树集合不覆盖该维度——「红不在任何可 checkout 的源码域」正是 profile/环境错位的归因信号，先对齐双腿 profile 与产物新鲜度（接 #12/#28 的产物证据门）再跑实验与判读。runner 窗口 load 丢失另有死态伪象：页级 Timeout 叠在子测全 Pass 之上、solo 页过滤复跑必不复现，逐臂 bisect 同样全红（红在 runner 会话态不在代码）。「可复现」不构成真 REG 证据；可疑页双臂 solo 复跑、伪象臂差消失（SET-IDENTICAL，接 #39 假回归方向）即环境伪影，不转抄收账。插桩态同此门：流迹/脚手架挂在时序敏感热路径（每次 hide 捕获 `new Error().stack` 一类）等价于改了被测系统，插桩态读数只用于机制定位不用于记账，对账必须以流迹撤除＋重建后的 final 二进制（插桩指纹负向核 0）为准。本条属判读/探查类验证纪律：原型阶段可单腿快跑看方向，收账前双腿同 profile 复跑定谳。
 
-依据：[WPT A/B 双腿 profile 错位伪 REG](../../../docs/learnings/bugs/2026-12/2026-12-02-wpt-ab-profile-mismatch-false-reg.md)、[wpt-runner 窗口 load 丢失死态 wobble](../../../docs/learnings/bugs/2026-12/2026-12-01-wpt-runner-window-load-miss-phase3-wobble.md) 两篇独立印证；同窗 [改 shim 后 stale runner 探针矛盾](../../../docs/learnings/bugs/2026-12/2026-12-01-wpt-runner-stale-binary-probe-mismatch.md) 同族，落 #12/#28 既有维度。
+依据：[WPT A/B 双腿 profile 错位伪 REG](../../../docs/learnings/bugs/2026-12/2026-12-02-wpt-ab-profile-mismatch-false-reg.md)、[wpt-runner 窗口 load 丢失死态 wobble](../../../docs/learnings/bugs/2026-12/2026-12-01-wpt-runner-window-load-miss-phase3-wobble.md) 两篇独立印证；同窗 [改 shim 后 stale runner 探针矛盾](../../../docs/learnings/bugs/2026-12/2026-12-01-wpt-runner-stale-binary-probe-mismatch.md) 同族，落 #12/#28 既有维度；同族 [流迹插桩扰动时序敏感族——插桩态 A/B 不可与 clean 态对账](../../../docs/learnings/bugs/2026-12/2026-12-08-instrument-trace-timing-perturbation.md)。
 
 ### 45. shim「首算后存档」型缓存必须门控依赖面在场——装载窗首算的兜底值被钉死且纯注册序不翻章
 
