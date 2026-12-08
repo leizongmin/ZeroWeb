@@ -8837,6 +8837,11 @@
         function _wvSubmittable(sl, hd) {
           var _t = _realTag(sl, hd);
           if (_t !== 'INPUT' && _t !== 'SELECT' && _t !== 'TEXTAREA' && _t !== 'BUTTON') return false;
+          // k251（wptfyi-html）：readonly barred——validationMessage 空（validator.js
+          // test_customError 对 readonly 变体断言 `ctl.readOnly → ''` 即使 customError
+          // 位置位；共享帮手 `_zwRoBarred` 定义见 part03 constraint-validation 区）。
+          // https://html.spec.whatwg.org/multipage/input.html#the-readonly-attribute
+          if (_zwRoBarred(sl, hd)) return false;
           var _d = null;
           try { _d = hd ? __zw_has_attr_handle(hd, 'disabled') : __zw_has_attr(sl, 'disabled'); } catch (_e) {}
           return _d !== '1';

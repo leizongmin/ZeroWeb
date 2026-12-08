@@ -21109,6 +21109,45 @@
   // dispatchEvent click 默认动作门）、s212 焦点门 + matches 伪类臂同口径；
   // part04 willValidate 臂（s193，disabled-001 钉面）s215 起与本臂 fieldset
   // 走查同源（共享帮手 `_zwDisabledFieldsetAncestor`，s210/s211 挂账收编）。
+  // k251（wptfyi-html）：readonly 约束校验 barred 判定共享帮手——spec
+  // §4.10.5.4 the readonly attribute：「Constraint validation: Barred from
+  // constraint validation if the element has a readonly attribute specified」。
+  // 属性适用的 input state 仅 text/search/url/tel/email/password/date/month/
+  // week/time/datetime-local/number（其余 state 属性不适用＝不 barred——
+  // checkbox/radio/file 的 validator.js expectedImmutable 恒等 expected 面；
+  // SELECT/BUTTON 无 readonly 属性）；TEXTAREA 恒适用。消费者：本文件
+  // `_validityState` valueMissing 臂（required 门豁免，disabled 门同型）＋
+  // part04 validationMessage `_wvSubmittable` 门。validator.js iterate_over
+  // readonly／disabled&readonly 变体断言面：valueMissing false、
+  // validationMessage ''（customError 位不 barred 照常 true）。
+  // https://html.spec.whatwg.org/multipage/input.html#the-readonly-attribute
+  function _zwRoBarred(sl, hd) {
+    var _rt = '';
+    try { _rt = _zwTagFast(sl, hd); } catch (_eRoT) { return false; }
+    if (_rt !== 'INPUT' && _rt !== 'TEXTAREA') return false;
+    var _ro = null;
+    try {
+      _ro = hd ? __zw_has_attr_handle(hd, 'readonly')
+        : ((typeof __zw_has_attr_lw === 'function') ? __zw_has_attr_lw(sl, 'readonly') : __zw_has_attr(sl, 'readonly'));
+    } catch (_eRoA) { return false; }
+    if (_ro !== '1') return false;
+    if (_rt === 'TEXTAREA') return true;
+    var _rty = '';
+    try {
+      _rty = hd ? __zw_get_attr_handle(hd, 'type')
+        : ((typeof __zw_get_attr_lw === 'function') ? __zw_get_attr_lw(sl, 'type') : __zw_get_attr(sl, 'type'));
+    } catch (_eRoTy) { return false; }
+    _rty = String(_rty || '').toLowerCase();
+    if (_rty === '') return true;
+    if (_rty === 'text' || _rty === 'search' || _rty === 'url' || _rty === 'tel'
+      || _rty === 'email' || _rty === 'password' || _rty === 'date' || _rty === 'month'
+      || _rty === 'week' || _rty === 'time' || _rty === 'datetime-local' || _rty === 'number') return true;
+    // 其余可枚举非 Text state 不在 applies-to（不 barred）；未识别值走
+    // invalid value default＝Text state（§4.10.5.1.2）→ barred。
+    return _rty !== 'checkbox' && _rty !== 'radio' && _rty !== 'file'
+      && _rty !== 'submit' && _rty !== 'image' && _rty !== 'reset'
+      && _rty !== 'button' && _rty !== 'hidden' && _rty !== 'range' && _rty !== 'color';
+  }
   function _zwFeDisabled(sel, handle) {
     try {
       // s211：sel 面 latest-wins 融合读（setAttribute/IDL setter 写 lw 层不落
@@ -21406,7 +21445,8 @@
         valueMissing = (groupRequired || selfRequired) && !curChecked && !checkedAny;
       }
     } else if (reqAttr === '1'
-        && (_dis !== '1' || ty === 'checkbox' || ty === 'radio' || ty === 'file' || tag === 'SELECT')) {
+        && (_dis !== '1' || ty === 'checkbox' || ty === 'radio' || ty === 'file' || tag === 'SELECT')
+        && !_zwRoBarred(sel, handle)) {
       if (ty === 'checkbox') {
         var checked = null;
         try {
