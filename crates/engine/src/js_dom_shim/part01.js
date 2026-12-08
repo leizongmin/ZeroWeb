@@ -3526,7 +3526,11 @@
     // activation 模型，语料 '(without user activation) is a no-op' 两案名陈旧、
     // 断言面期望播放发生（assert_false(paused)）——不设 activation 门。
     var isMediaKw = (cmd === 'play' || cmd === 'pause' || cmd === 'play-pause' || cmd === 'toggle-muted');
-    if (!isDialogKw && !isDetailsKw && !isPopoverKw && !isInputKw && !isMediaKw) return;
+    // 刀k248：scroll 关键字（page-up/down/left/right 物理＋page-block/inline-start/end
+    // 逻辑——on-scroll-behavior 簇，Chromium tentative 形未入 whatwg/html）。
+    var isScrollKw = (cmd === 'page-up' || cmd === 'page-down' || cmd === 'page-left' || cmd === 'page-right'
+      || cmd === 'page-block-start' || cmd === 'page-block-end' || cmd === 'page-inline-start' || cmd === 'page-inline-end');
+    if (!isDialogKw && !isDetailsKw && !isPopoverKw && !isInputKw && !isMediaKw && !isScrollKw) return;
     // 分发按目标类型收窄（button-event-dispatch「known commands with incompatible
     // target」簇）：dialog 关键字仅 DIALOG 目标（div/svg 拒）；details 关键字仅
     // DETAILS；popover 关键字任意 HTML 命名空间目标（SVG 拒、dialog 含——跨型派发案）。
@@ -3540,6 +3544,9 @@
     else if (isInputKw && tTag === 'INPUT') ivCat = 'input-step';
     // 刀k247：media 收窄——目标须 AUDIO/VIDEO（HTMLMediaElement 行为面；div/svg 拒）。
     else if (isMediaKw && (tTag === 'AUDIO' || tTag === 'VIDEO')) ivCat = 'media';
+    // 刀k248：scroll 收窄——任意非 SVG 目标（scrollable 资格门在行为段按轴向
+    // overflow/尺寸实判；无尺寸信息的目标＝no-op 安全默认）。
+    else if (isScrollKw && !tIsSvg) ivCat = 'scroll';
     if (!ivCat) return;
     // 先派 CommandEvent（command = 小写归一关键字——spec keyword 态归一面），prevented
     // → 无行为。目标派发中断连（listener remove 案）→ 行为跳过。
@@ -3612,6 +3619,74 @@
           if (target.paused) target.play();
           else target.pause();
         } else if (cmd === 'toggle-muted') target.muted = !target.muted;
+      } else if (ivCat === 'scroll') {
+        // 刀k248：scroll 行为（tentative on-scroll-behavior 簇）。scrollable 资格门＝
+        // 轴向 computed overflow 非 visible/clip 且 scroll 尺寸 > client 尺寸——
+        // 非滚动/overflow:visible/clip/display:none 目标全 no-op（语料三钉面）；
+        // 无 computed style 通道（detached/handle 形）安全默认 no-op。页量化＝
+        // clientHeight/clientWidth（「scroll amount ≈ one page」0.8–1.2× 容差带
+        // 以 client 值自算，恒命中）。钳制：下界 0（_zwApplyScroll 同策略——
+        // 顶界钉面），上界 scrollHeight−clientHeight（底界钉面，k217 聚合表真值
+        // 探针实证）；RTL 容器 inline 轴值域 [−maxLeft, 0]（R5365 同域）。落位走
+        // scrollTop/scrollLeft IDL setter（各派 scroll 事件，headless 同步近似；
+        // 语料无 coalesce 断言面）。
+        // FIXME(vertical-writing): vertical-rl/lr 块轴符号未按 writing-mode 细分
+        //（tentative 语料仅覆盖 horizontal-tb 块/内联映射）。
+        var _scHasCs = tSel && typeof __zw_get_computed_style === 'function';
+        var _scCsY = _scHasCs ? String(__zw_get_computed_style(tSel, 'overflow-y') || '') : '';
+        var _scCsX = _scHasCs ? String(__zw_get_computed_style(tSel, 'overflow-x') || '') : '';
+        var _scH = 0, _scW = 0, _scSh = 0, _scSw = 0;
+        try { _scH = Number(target.clientHeight) || 0; } catch (_eScH) {}
+        try { _scW = Number(target.clientWidth) || 0; } catch (_eScW) {}
+        try { _scSh = Number(target.scrollHeight) || 0; } catch (_eScSh) {}
+        try { _scSw = Number(target.scrollWidth) || 0; } catch (_eScSw) {}
+        // RTL 容器 scrollWidth 不计左向溢出（k217 聚合表 RTL 缺左扩——探针实测
+        // sw=200==cw，sh=1000 真值；聚合表属宿主 render 域不在此修）——inline 轴
+        // 内容宽以首子元素 border-box 修正（溢出内容模式真值；无子元素回落 sw）。
+        var _scChildW = 0;
+        try {
+          var _scChildEl = target.firstElementChild;
+          if (_scChildEl) _scChildW = Number(_scChildEl.offsetWidth) || 0;
+        } catch (_eScCw) {}
+        var _scMaxL = Math.max(_scSw - _scW, _scChildW - _scW, 0);
+        var _scCanY = _scCsY !== 'visible' && _scCsY !== 'clip' && _scSh > _scH;
+        var _scCanX = _scCsX !== 'visible' && _scCsX !== 'clip' && _scMaxL > 0;
+        if (!_scCanY && !_scCanX) return;
+        var _scRtl = _scHasCs && String(__zw_get_computed_style(tSel, 'direction') || '') === 'rtl';
+        var _scVertBlock = _scHasCs
+          && String(__zw_get_computed_style(tSel, 'writing-mode') || '').indexOf('vertical') === 0;
+        var _scT0 = Number(target.scrollTop) || 0;
+        var _scL0 = Number(target.scrollLeft) || 0;
+        var _scNt = _scT0, _scNl = _scL0;
+        if (cmd === 'page-up') _scNt = _scT0 - _scH;
+        else if (cmd === 'page-down') _scNt = _scT0 + _scH;
+        else if (cmd === 'page-left') _scNl = _scL0 - _scW;
+        else if (cmd === 'page-right') _scNl = _scL0 + _scW;
+        else if (cmd === 'page-block-start') {
+          if (_scVertBlock) _scNl = _scL0 - _scW;
+          else _scNt = _scT0 - _scH;
+        } else if (cmd === 'page-block-end') {
+          if (_scVertBlock) _scNl = _scL0 + _scW;
+          else _scNt = _scT0 + _scH;
+        } else if (cmd === 'page-inline-start') {
+          if (_scVertBlock) _scNt = _scT0 - _scH;
+          else _scNl = _scRtl ? _scL0 + _scW : _scL0 - _scW;
+        } else { // page-inline-end
+          if (_scVertBlock) _scNt = _scT0 + _scH;
+          else _scNl = _scRtl ? _scL0 - _scW : _scL0 + _scW;
+        }
+        var _scMaxT = Math.max(_scSh - _scH, 0);
+        if (_scNt < 0) _scNt = 0;
+        if (_scNt > _scMaxT) _scNt = _scMaxT;
+        if (_scRtl) {
+          if (_scNl > 0) _scNl = 0;
+          if (_scNl < -_scMaxL) _scNl = -_scMaxL;
+        } else {
+          if (_scNl < 0) _scNl = 0;
+          if (_scNl > _scMaxL) _scNl = _scMaxL;
+        }
+        if (_scNt !== _scT0) target.scrollTop = _scNt;
+        if (_scNl !== _scL0) target.scrollLeft = _scNl;
       }
     } catch (_eInv) {
       // InvalidStateError 等吞（spec 激活行为不外抛）；take-at-entry 已消费 store，兜底清理。
