@@ -8855,6 +8855,19 @@
               if (pePl.parentSel && _zwMutationInDoc(pePl.parentSel, null)) pePool.push(pen);
               else if (pePl.parentHandle && _zwMutationInDoc(null, pePl.parentHandle)) pePool.push(pen);
             }
+            // 刀k253（wptfyi-html）：无槽深层解析子补臂——槽只打在 fragment 顶层
+            //（setter 侧 R304 打点，part04），`<table><tr id=x>` 形的深层 id 候选
+            // 上面三臂全 miss → 池空 → 兜底逆序扫按插入末位返回（getter.html
+            // 「No newline on table-row itself」duplicate id 返第二行 cells 根因）。
+            // 补 `_zwPendingNodeInDoc` 祖先爬升臂（R5331 既有补偿谓词——槽缺失时
+            // plain parentNode 链上行到最近锚祖先按挂载点判定，本函数逆序扫候选门
+            // 同源），候选入池后走 `_r4006TreeFirst` 树序取首＝spec getElementById
+            // tree order 首个。createElement/appendChild 幽灵恒带槽走前臂不受扰
+            //（s171 重解析幽灵由索引 purge 承接，J/K 探针回归面保持）。
+            // https://dom.spec.whatwg.org/#dom-document-getelementbyid
+            else if (!peSel && !peH) {
+              try { if (_zwPendingNodeInDoc(pen)) pePool.push(pen); } catch (_eK253Clmb) {}
+            }
           }
           if (pePool.length === 1) {
             var st69s = null;
