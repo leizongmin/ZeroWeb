@@ -3521,7 +3521,12 @@
     var isPopoverKw = (cmd === 'toggle-popover' || cmd === 'show-popover' || cmd === 'hide-popover');
     // 刀107：step-up/step-down（小写归一覆盖 'sTeP-uP' 大小写不敏感案；on-input-number 六案）。
     var isInputKw = (cmd === 'step-up' || cmd === 'step-down');
-    if (!isDialogKw && !isDetailsKw && !isPopoverKw && !isInputKw) return;
+    // 刀k247：media 关键字（play/pause/play-pause/toggle-muted——小写归一同上；
+    // on-audio/on-video-behavior 簇）。合成 click() 通道同触发：runner 无 transient
+    // activation 模型，语料 '(without user activation) is a no-op' 两案名陈旧、
+    // 断言面期望播放发生（assert_false(paused)）——不设 activation 门。
+    var isMediaKw = (cmd === 'play' || cmd === 'pause' || cmd === 'play-pause' || cmd === 'toggle-muted');
+    if (!isDialogKw && !isDetailsKw && !isPopoverKw && !isInputKw && !isMediaKw) return;
     // 分发按目标类型收窄（button-event-dispatch「known commands with incompatible
     // target」簇）：dialog 关键字仅 DIALOG 目标（div/svg 拒）；details 关键字仅
     // DETAILS；popover 关键字任意 HTML 命名空间目标（SVG 拒、dialog 含——跨型派发案）。
@@ -3533,6 +3538,8 @@
     // 刀107：INPUT 收窄（spec step-up/step-down 目标须 input；非步进类型 InvalidStateError
     // 由行为委托 stepUp/stepDown 抛、外层 catch 吞＝no-op）。
     else if (isInputKw && tTag === 'INPUT') ivCat = 'input-step';
+    // 刀k247：media 收窄——目标须 AUDIO/VIDEO（HTMLMediaElement 行为面；div/svg 拒）。
+    else if (isMediaKw && (tTag === 'AUDIO' || tTag === 'VIDEO')) ivCat = 'media';
     if (!ivCat) return;
     // 先派 CommandEvent（command = 小写归一关键字——spec keyword 态归一面），prevented
     // → 无行为。目标派发中断连（listener remove 案）→ 行为跳过。
@@ -3593,6 +3600,18 @@
         // 全七类型）；CommandEvent 已先行（prevented → 上方短路），行为面免派事件。
         if (cmd === 'step-up') target.stepUp();
         else target.stepDown();
+      } else if (ivCat === 'media') {
+        // 刀k247：media 行为——委托 HTMLMediaElement 公共 API（play → part06
+        // _zwMediaPlaySteps 内核同步翻 playing＋派 play/playing/timeupdate、pause
+        // → 翻 playing＋派 pause；muted IDL setter 走 _mediaState 镜像派
+        // volumechange）。CommandEvent 已先行（prevented → 上方短路），行为面免派事件。
+        // https://html.spec.whatwg.org/multipage/form-elements.html#attr-button-command
+        if (cmd === 'play') target.play();
+        else if (cmd === 'pause') target.pause();
+        else if (cmd === 'play-pause') {
+          if (target.paused) target.play();
+          else target.pause();
+        } else if (cmd === 'toggle-muted') target.muted = !target.muted;
       }
     } catch (_eInv) {
       // InvalidStateError 等吞（spec 激活行为不外抛）；take-at-entry 已消费 store，兜底清理。
