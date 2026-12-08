@@ -2828,6 +2828,18 @@
               Object.setPrototypeOf(_tplContent, globalThis.DocumentFragment.prototype);
             }
           } catch (_eK160tp) {}
+          // 刀k250（wptfyi-html）：真平台对象身份登记（k176 注册表）——视图经 k160
+          // 接入 DocumentFragment.prototype→Node.prototype 链但未注册，k122 品牌化
+          // accessor（Node.prototype parentNode 等）的 `_k122BrandOk` 身份咨询
+          // `__zwK176StrictOk` 恒否 → 读抛 TypeError('Illegal invocation')。症状：
+          // turnIntoShadowTree 变换 `template.replaceWith(div)` 的 concept-node-replace
+          // 祖先环查（part03 `_zwMElR117MVal` 第二跳读 contents 视图 parentNode）整页
+          // 脚本死 → dialog-focus-shadow-double-nested 两 test 零声明（declared
+          // tests: 0）。登记后品牌过、读走类型化缺省（parentNode→undefined，环查
+          // falsy 即止）——part03 content 视图同形态已登记（`__zwK176Reg` 行），本行
+          // 补齐 sel 视图同语义。own 成员优先面零变化。
+          // https://webidl.spec.whatwg.org/#dfn-attribute-getter（this 品牌步）
+          try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(_tplContent); } catch (_eK176tplv) {}
           proxy._zwTplContentView = _tplContent;
           // t8i：handle 形态视图带自导入标记——importNode 对其保持修复前「返回视图
           // 本体」行为（lit 的 importNode(content) 消费面；克隆子树的 text-ref 插入
