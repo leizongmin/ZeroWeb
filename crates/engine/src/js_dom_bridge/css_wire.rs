@@ -108,15 +108,37 @@ fn sticky_canonical_for_selector(
     found: zero_dom::NodeId,
 ) -> String {
     if let Some(memo) = STICKY_QUERY.with(|m| m.borrow().get(selector).cloned()) {
-        let hit = match ctx {
-            Some(c) => find_by_selector_cached(doc, c, &memo),
-            None => find_by_selector(doc, &memo),
-        };
-        if hit == Some(found) {
-            return memo;
+        // 刀k233（wptfyi-html）：收养域校验臂——memo 是收养冻结章时不能走 live
+        // find_by_selector 自验证（frozen 章 live 解析命中冻结位次现占位者，post-move
+        // 恒失配且可能给占位元素错发收养 wrapper 键）：found 已收养按冻结章相等判定，
+        // memo 撞串（found 未收养）或旧 canonical（found 新收养）判失配走重算。
+        if crate::js_dom_bridge::adopt_active() {
+            let found_u = crate::hit_test::node_id_to_u64(found);
+            if let Some(frozen) = crate::js_dom_bridge::adopt_frozen_sel_for_node(found_u) {
+                if memo == frozen {
+                    return memo;
+                }
+            } else if !crate::js_dom_bridge::adopt_is_registered_sel(&memo) {
+                let hit = match ctx {
+                    Some(c) => find_by_selector_cached(doc, c, &memo),
+                    None => find_by_selector(doc, &memo),
+                };
+                if hit == Some(found) {
+                    return memo;
+                }
+            }
+        } else {
+            let hit = match ctx {
+                Some(c) => find_by_selector_cached(doc, c, &memo),
+                None => find_by_selector(doc, &memo),
+            };
+            if hit == Some(found) {
+                return memo;
+            }
         }
     }
-    let canonical = unique_selector_for_node_ctx(doc, ctx, found).unwrap_or_default();
+    let mut canonical = unique_selector_for_node_ctx(doc, ctx, found).unwrap_or_default();
+    canonical = crate::js_dom_bridge::adopt_normalized_report(found, canonical);
     if !canonical.is_empty() {
         STICKY_QUERY.with(|m| {
             let mut map = m.borrow_mut();

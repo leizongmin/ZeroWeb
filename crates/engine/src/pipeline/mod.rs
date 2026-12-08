@@ -2588,6 +2588,17 @@ impl RenderPipeline {
             && mutations
                 .iter()
                 .all(|mutation| Self::is_form_value_only_mutation(&doc_rc.borrow(), mutation));
+        // 刀k233：BindHandleToSel-only 批＝纯记账（apply 只入 handles 表＋收养表刷新，
+        // doc 零改动）——跳过整页序列化快照与渲染增量分支。快照→cached_html→批末
+        // render_html 全量重解析的往返对 `<pre>` 前导 \n 固有有损（解析规则丢弃
+        // <pre> 首个 \n，序列化器逐字输出不会补回：`<pre>\n\nx</pre>` → live "\nx"
+        // → serialize "\nx" → reparse "x"；initial-linefeed-pre 五案实证）。收养注册
+        // 使每查询页都排 BindHandleToSel 批＝该往返在静态页首次激活。混合批（含真实
+        // 变异）保持既有路径。
+        let all_bookkeeping_only = !mutations.is_empty()
+            && mutations
+                .iter()
+                .all(|mutation| matches!(mutation, crate::js_dom_bridge::DomMutation::BindHandleToSel { .. }));
         // 当前值先进入页面级 retained 状态；纯当前值编辑不改变 DOM 内容属性，也不序列化整页。
         {
             let doc = doc_rc.borrow();
@@ -2646,7 +2657,7 @@ impl RenderPipeline {
                     return Err(e);
                 }
             };
-            let snapshot = (!all_form_value_only).then(|| doc.outer_html(doc.root()));
+            let snapshot = (!all_form_value_only && !all_bookkeeping_only).then(|| doc.outer_html(doc.root()));
             (hs, snapshot)
         };
         let retained_form_values = (!all_form_value_only).then(|| {
@@ -2685,6 +2696,12 @@ impl RenderPipeline {
             // 脚本批量模式：跳过 style/layout/paint 分支，仅保留 apply 段产出
             //（cached_doc 未换代、handle 表/表单值保持有效），渲染由宿主在批量
             // 边界 `render_after_deferred_batch` 统一执行一次。
+            self.cached_doc = Some(doc_rc);
+            self.invalidate_hit_test_cache();
+            None
+        } else if all_bookkeeping_only {
+            // 纯记账批：doc 零改动，无渲染增量可言（结构性/样式/表单值分支均不适用）；
+            // handle_selectors 照常返回（调用方 R100 映射/收养 wiring 消费）。
             self.cached_doc = Some(doc_rc);
             self.invalidate_hit_test_cache();
             None
@@ -2738,11 +2755,17 @@ impl RenderPipeline {
             let result = self.render_html(&snapshot, css);
             if let Some(doc) = self.cached_doc.as_ref() {
                 let doc = doc.borrow();
-                for (h, s) in rescued {
-                    if let Some(id) = doc.query_selector(doc.root(), s.trim()) {
-                        self.persistent_handle_nodes.insert(h, id);
+                let mut reanchored: Vec<(String, String, Option<zero_dom::NodeId>)> = Vec::with_capacity(rescued.len());
+                for (h, s) in rescued.iter() {
+                    let hit = doc.query_selector(doc.root(), s.trim());
+                    if let Some(id) = hit {
+                        self.persistent_handle_nodes.insert(h.clone(), id);
                     }
+                    reanchored.push((h.clone(), s.clone(), hit));
                 }
+                // 刀k233：收养表随 slotmap 换代重锚（adopt_after_apply 产出的反查表
+                // 键是旧代 NodeId，换代后全灭）；消费上方已解析命中，零额外走查。
+                crate::js_dom_bridge::adopt_reanchor_after_reparse(&reanchored);
                 Self::restore_animations_after_reparse(&mut self.animation_clock, &doc, rescued_anims);
             }
             if let Some(values) = retained_form_values {
@@ -2881,11 +2904,17 @@ impl RenderPipeline {
         let result = self.render_html(html, css);
         if let Some(doc) = self.cached_doc.as_ref() {
             let doc = doc.borrow();
+            let mut reanchored: Vec<(String, String, Option<zero_dom::NodeId>)> = Vec::with_capacity(reanchor.len());
             for (h, s) in reanchor {
-                if let Some(id) = doc.query_selector(doc.root(), s.trim()) {
+                let hit = doc.query_selector(doc.root(), s.trim());
+                if let Some(id) = hit {
                     self.persistent_handle_nodes.insert(h.clone(), id);
                 }
+                reanchored.push((h.clone(), s.clone(), hit));
             }
+            // 刀k233：收养表随 slotmap 换代重锚（批量窗内 adopt_after_apply 产出的
+            // 反查表键是旧代 NodeId，换代后全灭）；消费上方已解析命中，零额外走查。
+            crate::js_dom_bridge::adopt_reanchor_after_reparse(&reanchored);
             Self::restore_animations_after_reparse(&mut self.animation_clock, &doc, rescued_anims);
         }
         self.restore_form_control_values(retained);

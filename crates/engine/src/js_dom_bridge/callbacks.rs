@@ -840,6 +840,11 @@ pub fn register_dom_callbacks(
     // 2026-11-17）——文档作用域注册（spec §register-a-custom-property），旧页注册
     // 不跨导航泄漏。
     crate::js_dom_bridge::registered_properties::clear_all();
+    // 刀k233（wptfyi-html）：收养四表清空**不挂本函数**——register_dom_callbacks 在
+    // run_page_scripts / execute_script_with_dom / dispatch_event 各自触发（每 execute/
+    // 事件泵 tick 反复进入），而收养表是 per-page 状态（页面内必须存活）；清空挂
+    // webview 文档换代站点（与 reset_sticky_query 同点）。本表残跨页会把新页同串
+    // 位置章误归一旧页冻结章（fresh 反查错发旧页坐标）——由文档换代清空兜住。
     // k285：style-system JS 注册镜像桥同生命周期清空（与上方注册表
     // clear_all 成对——旧页注册不跨导航泄漏，compute 期注册视图同步归零）。
     zero_style_system::clear_js_registered_properties();
@@ -1264,6 +1269,25 @@ pub fn register_dom_callbacks(
                 let ctx = uniq_sel_ctx(&html, &m, doc, served_stale);
                 query_all_selector_list_doc_cached(doc, ctx, &sel)
             })
+        }),
+    );
+
+    // 刀k233（wptfyi-html）：结构路径 key 身份通道两回调——查询返回点收养注册与
+    // fresh 坐标反查。消费点见 shim `_zwQueryWrapIdentity`（注册臂）与 get/set trap
+    // 载体（坐标注入）；方案定谳 knife228 案卷，状态机械见 js_dom_bridge 收养模块。
+    let m = Arc::clone(mutations);
+    sandbox.register_callback(
+        "__zw_adopt_sel_identity",
+        Box::new(move |args| {
+            let sel = args.first().map(String::from).unwrap_or_default();
+            crate::js_dom_bridge::adopt_register_sel(&m, &sel)
+        }),
+    );
+    sandbox.register_callback(
+        "__zw_adopt_fresh_sel",
+        Box::new(move |args| {
+            let sel = args.first().map(String::from).unwrap_or_default();
+            crate::js_dom_bridge::adopt_fresh_sel_for(&sel)
         }),
     );
 
@@ -4102,6 +4126,7 @@ pub fn register_dom_callbacks(
     // 先见当前批、再见历史，批间覆盖序正确。attr 读侧回落机制就此就绪；R100 契约的宿主
     // 半边（apply 前 append_mutation_history）生产未接线——webview/renderer apply 链均无
     // append 调用方，text/tag/attr 三面同债，残余在册（交付卡残留申报）。
+    let html = Arc::clone(dom_html);
     sandbox.register_callback(
         "__zw_get_attr_handle",
         Box::new(move |args| {
@@ -4118,6 +4143,22 @@ pub fn register_dom_callbacks(
             if let Some(v) = history_state_attr(&args[0], &args[1]) {
                 return v.unwrap_or_default();
             }
+            // 刀k233 第 3 层：静态 markup 收养元素的 doc 回落——journal/history 只记
+            // 变更，markup 属性（如 popover/class）无记录，无本层则收养句柄属性读恒空
+            // （showPopover 资格判定 "not a popover element" 实证）。handle → 逐调用
+            // 正置表 → selector → live/快照 doc 读（同 `__zw_get_text_handle` 口径；
+            // 逐调用取表防注册期捕获冻结 boot 批）。
+            let attr_sel_map = sel_handle_map_snapshot();
+            if let Some(sel) = attr_sel_map.lock().unwrap_or_else(|e| e.into_inner()).get(&args[0]) {
+                let sel = sel.clone();
+                let name = args[1].clone();
+                let snap = html.lock().unwrap_or_else(|e| e.into_inner());
+                return with_query_doc_live_aware(&snap, true, |doc| {
+                    find_by_selector(doc, &sel)
+                        .and_then(|id| doc.get_attribute(id, &name))
+                        .unwrap_or_default()
+                });
+            }
             String::new()
         }),
     );
@@ -4128,6 +4169,7 @@ pub fn register_dom_callbacks(
     // 刀k198 起 style 读投影（reactions actualValue 面必需），故编辑引擎专用 raw 面：
     // style 不投影恒 attrs 真值，历史层本就 attrs-only 无需分叉。
     let m = Arc::clone(mutations);
+    let raw_html = Arc::clone(dom_html);
     sandbox.register_callback(
         "__zw_get_attr_handle_raw",
         Box::new(move |args| {
@@ -4141,6 +4183,19 @@ pub fn register_dom_callbacks(
             if let Some(v) = history_state_attr(&args[0], &args[1]) {
                 return v.unwrap_or_default();
             }
+            // 刀k233 第 3 层：doc 真值回落（doc 读本就无投影＝raw 契约面同语义），
+            // 同 `__zw_get_attr_handle` 口径。
+            let raw_sel_map = sel_handle_map_snapshot();
+            if let Some(sel) = raw_sel_map.lock().unwrap_or_else(|e| e.into_inner()).get(&args[0]) {
+                let sel = sel.clone();
+                let name = args[1].clone();
+                let snap = raw_html.lock().unwrap_or_else(|e| e.into_inner());
+                return with_query_doc_live_aware(&snap, true, |doc| {
+                    find_by_selector(doc, &sel)
+                        .and_then(|id| doc.get_attribute(id, &name))
+                        .unwrap_or_default()
+                });
+            }
             String::new()
         }),
     );
@@ -4148,6 +4203,7 @@ pub fn register_dom_callbacks(
     // create 句柄元素的属性存在性（`new Option()` 创建的句柄 option `.selected`/`.defaultSelected`
     // 读——句柄元素不在 HTML 快照，sel-based `__zw_has_attr` 对其恒 false）。返 "1"/"0"。
     let m = Arc::clone(mutations);
+    let has_html = Arc::clone(dom_html);
     // slice48：当前批 miss → MUTATION_HISTORY 重放（同 `__zw_get_attr_handle` 第 2 层注）。
     sandbox.register_callback(
         "__zw_has_attr_handle",
@@ -4171,6 +4227,21 @@ pub fn register_dom_callbacks(
                 } else {
                     "0".to_string()
                 };
+            }
+            // 刀k233 第 3 层：markup 属性存在性 doc 回落（同 `__zw_get_attr_handle`）。
+            let has_sel_map = sel_handle_map_snapshot();
+            if let Some(sel) = has_sel_map.lock().unwrap_or_else(|e| e.into_inner()).get(&args[0]) {
+                let sel = sel.clone();
+                let name = args[1].clone();
+                let snap = has_html.lock().unwrap_or_else(|e| e.into_inner());
+                return with_query_doc_live_aware(&snap, true, |doc| {
+                    if find_by_selector(doc, &sel).is_some_and(|id| doc.get_attribute(id, &name).is_some()) {
+                        "1"
+                    } else {
+                        "0"
+                    }
+                    .to_string()
+                });
             }
             "0".to_string()
         }),
@@ -4240,7 +4311,6 @@ pub fn register_dom_callbacks(
     // R100：跨 execute 读回落（同 `__zw_get_tag_handle`——当前批记录 miss 的旧 handle
     // 经持久正置表锚回 selector，从查询快照读 textContent）。
     let txt_html = Arc::clone(dom_html);
-    let txt_sel_map = sel_handle_map_snapshot();
     sandbox.register_callback(
         "__zw_get_text_handle",
         Box::new(move |args| {
@@ -4257,6 +4327,10 @@ pub fn register_dom_callbacks(
             if !hist.is_empty() {
                 return hist;
             }
+            // 刀k233：正置表每批整体换代（`merge_handle_selectors` 发布新 Arc），快照
+            // 须逐调用取——注册期捕获冻结 boot 批映射，收养句柄 apply 尾逐批重锚后
+            // 读到旧位次（挪位 rot，同 `__zw_resolve_handle_selector` 的逐调用口径）。
+            let txt_sel_map = sel_handle_map_snapshot();
             if let Some(sel) = txt_sel_map.lock().unwrap_or_else(|e| e.into_inner()).get(&handle) {
                 let sel = sel.clone();
                 let snap = txt_html.lock().unwrap_or_else(|e| e.into_inner());
@@ -4280,7 +4354,6 @@ pub fn register_dom_callbacks(
     //（闭包捕获 dom_html Arc）。两处都 miss → 空串（shim fallback，原行为）。
     let m = Arc::clone(mutations);
     let tag_html = Arc::clone(dom_html);
-    let tag_sel_map = sel_handle_map_snapshot();
     sandbox.register_callback(
         "__zw_get_tag_handle",
         Box::new(move |args| {
@@ -4293,7 +4366,9 @@ pub fn register_dom_callbacks(
             if !hist.is_empty() {
                 return hist;
             }
-            // R100 持久反查：handle → selector → 快照 tag。
+            // R100 持久反查：handle → selector → 快照 tag。刀k233：逐调用取快照
+            // （同 `__zw_get_text_handle`——注册期捕获冻结 boot 批映射致挪位 rot）。
+            let tag_sel_map = sel_handle_map_snapshot();
             if let Some(sel) = tag_sel_map.lock().unwrap_or_else(|e| e.into_inner()).get(&handle) {
                 let sel = sel.clone();
                 let snap = tag_html.lock().unwrap_or_else(|e| e.into_inner());
@@ -6509,6 +6584,14 @@ thread_local! {
     /// `RefCell<Option<..>>` 承载（thread_local 值语义不可变，需换柄发布）。
     static FORWARD_HANDLE_MAP: std::cell::RefCell<Option<Arc<Mutex<HashMap<String, String>>>>> =
         const { std::cell::RefCell::new(None) };
+}
+
+/// 刀k233（wptfyi-html）：收养句柄分配（`adopt_register_sel` 消费）——同源
+/// HANDLE_COUNTER 保证 `__n{n}` 名与 runtime create 句柄全页唯一（两域共用
+/// ephemeral/persistent handle 键空间，跨源计数会碰撞错绑）。
+pub(crate) fn next_bridge_handle() -> String {
+    let n = HANDLE_COUNTER.with(|h| h.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    format!("__n{n}")
 }
 
 /// js-dom M4 R138：performance.now() 回调与 native Event.timeStamp 的共享 time origin

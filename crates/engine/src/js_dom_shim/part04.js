@@ -18731,6 +18731,18 @@
       })(),
       set: function(_t, prop, value, receiver) {
         var p = String(prop);
+        // 刀k233（wptfyi-html）：收养坐标注入（set trap 面）——与 get trap wrapper
+        // 同源判定（__zwAdoptKeys + __zwAdoptFreshFor 代际缓存）。set 与 get 共享
+        // _makeProxy 闭包绑定：注入 fresh 后必须 finally 还原（防跨 trap 泄漏——
+        // get trap 后续读坐标与 `__zwSelector` 内部键保持冻结章）。属性写（SetAttr/
+        // textContent/innerHTML/反射 setter 族）坐标与读一致：只注 get 不注 set 会
+        // 造出「读跟挪位、写落冻结位次占位者」比 head 更差的分叉，故 set 面必注入。
+        var _k233oSel = sel, _k233oKey = key;
+        if (!handle && globalThis.__zwAdoptKeys && globalThis.__zwAdoptKeys[key] !== undefined) {
+          var _k233fS = globalThis.__zwAdoptFreshFor(key, globalThis.__zwAdoptGen());
+          if (_k233fS) { sel = _k233fS; key = _k233fS; }
+        }
+        try {
         // R-t2qq（constructable stylesheets，siteopt qq-20261016-r1）：ShadowRoot
         // 原型 accessor 派发——`ShadowRoot.prototype.adoptedStyleSheets` 的 setter。
         // R98 set 派发仅 CE 门控（ShadowRoot 原型不经 customElements），不派发则

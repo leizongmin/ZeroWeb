@@ -44467,8 +44467,32 @@ return e;
           _zwMemo = Object.create(null);
           try { Object.defineProperty(_t, '__zwM', { value: _zwMemo, writable: true, configurable: true }); } catch (_eMemoInit) {}
         }
+        // 刀k233（wptfyi-html）：收养坐标注入（wrapper 层，先于 memo 命中判定）——
+        // 收养冻结章（查询返回点注册，part05 `_zwQueryWrapIdentity`）的 sel 域 proxy
+        // 读坐标换当前 fresh canonical（apply 代际缓存）：位置章冻结 sel 在节点挪尾
+        // 后 live 解析命中位次占位元素（rot 主路，knife228 案卷），注入使全部属性读
+        // 与方法调用跟随真实节点。方法 memo 产物打代际戳（`__zwAdoptGen`）、代际推进
+        // 即逐出重建（闭包 sel 参数随重建换 fresh——memo 化方法跨挪位跟随）；页面零
+        // 收养（__zwAdoptKeys null）单比较快路径，handle 域 proxy 与未注册收养零变化。
+        // 第 7 参携原冻结 sel：载体内 `__zwSelector` 内部键保持冻结章（身份域不变式
+        // ——k242 adjust 扫描/R100 登记等 shim 记账消费面零变化）。
+        var _k233sel = sel, _k233key = key, _k233gen = -1;
+        if (!handle && globalThis.__zwAdoptKeys) {
+          var _k233r = globalThis.__zwAdoptKeys[key];
+          if (_k233r !== undefined) {
+            _k233gen = globalThis.__zwAdoptGen();
+            var _k233f = globalThis.__zwAdoptFreshFor(key, _k233gen);
+            if (_k233f) { _k233sel = _k233f; _k233key = _k233f; }
+          }
+        }
         var _zwHit = _zwMemo[prop];
-        if (_zwHit !== undefined) return _zwHit;
+        if (_zwHit !== undefined) {
+          if (_k233gen !== -1 && _zwHit.__zwAdoptGen !== undefined && _zwHit.__zwAdoptGen !== _k233gen) {
+            delete _zwMemo[prop];
+          } else {
+            return _zwHit;
+          }
+        }
         // T79 F1 返修：miss 帧入栈→载体→出栈判定——载体内打标的动态 function 面产
         // 物不入 memo（语义=改动前逐读现算），接口合成函数（addEventListener 等）
         // 不打标、memo 身份稳定收益保留。finally 保栈完整：载体抛错不泄漏帧（异常
@@ -44476,16 +44500,22 @@ return e;
         _zwDynMarks.push(false);
         var _zwVal;
         try {
-          _zwVal = _zwTrapGetBodyRef(sel, handle, key, proxy, _t, prop);
+          _zwVal = _zwTrapGetBodyRef(_k233sel, handle, _k233key, proxy, _t, prop, sel);
         } finally {
           var _zwDyn = _zwDynMarks.pop();
-          if (typeof _zwVal === 'function' && !_zwDyn) _zwMemo[prop] = _zwVal;
+          if (typeof _zwVal === 'function' && !_zwDyn) {
+            if (_k233gen !== -1) { try { _zwVal.__zwAdoptGen = _k233gen; } catch (_eK233t) {} }
+            _zwMemo[prop] = _zwVal;
+          }
         }
         return _zwVal;
       },
       _zwGetBodyCarrier: (function () {
         if (_zwTrapGetBodyRef === null) {
-          _zwTrapGetBodyRef = function (sel, handle, key, proxy, _t, prop) {
+          // 刀k233：第 7 参 `_zwSelFrozen`＝wrapper 层的原冻结 sel（收养注入时与
+          // 第 1 参 fresh 分叉；未收养两参同值，行为零变化）——`__zwSelector` 内部
+          // 键恒返冻结章（身份域不变式，见 get trap wrapper 刀k233 注）。
+          _zwTrapGetBodyRef = function (sel, handle, key, proxy, _t, prop, _zwSelFrozen) {
         // R351（js-dom M4）：**shim 内部键顶部短路**——`__zwHandle`/`__zwSelector` 是
         // shim 私有锚定键（adjust 扫描、identity 桥、testdriver stub 的高频读取面）。
         // 此前它们落在 R98 分支（每字符串属性读先付 `Object.getPrototypeOf(_makeProxy(..))`
@@ -44494,7 +44524,7 @@ return e;
         // CE accessor / 反射属性零交集（shim 内部约定名，消费者全在 shim 内部），
         // 顶部直返不改变任何外部可观测行为。
         if (prop === '__zwHandle') return handle;
-        if (prop === '__zwSelector') return sel;
+        if (prop === '__zwSelector') return (_zwSelFrozen === undefined) ? sel : _zwSelFrozen;
         // R370（js-dom M4）：**内部键顶部短路扩展**（R351 同款，补 `__zwIsText`/
         // `__zwChildIndex`）——R260/R262/R263 live-range adjust 扫描对每条目容器读
         // `__zwIsText`（判定文本节点形态），条目容器常是元素 proxy → 每读付完整 R98

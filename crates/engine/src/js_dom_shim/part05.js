@@ -1550,6 +1550,9 @@
           }
         }
         return true;
+        // 刀k233：闭包坐标还原（注入 try 的 finally——set 体所有 return/异常路径
+        // 均经此还原共享绑定，get trap 视角零变化；见 part04 set 键头注）。
+        } finally { sel = _k233oSel; key = _k233oKey; }
       },
       // R3046：expando 枚举表面（R3042 follow-up，闭合 R3042 已知限制④）。无此三 trap → `Object.keys(el)` /
       // `for...in` / `'foo' in el` / `Object.assign({}, el)` / 解构展开 不含 expando（proxy target {} 空，
@@ -2320,7 +2323,14 @@
   // 前置反查会波及 attributes 等一切 sel 包装路径）。未注册回调/未命中 → 原行为
   // （sel proxy），零回归。
   function _zwQueryWrapIdentity(sel) {
-    if (typeof __zw_handle_for_selector === 'function') {
+    // 刀k233（wptfyi-html）：收养注册章强制 sel 域——收养句柄经 BindHandleToSel apply
+    // 后同样进宿主倒置表，若不 gate，本反查会把静态元素 proxy 劫持成 handle 域（R100
+    // 语义是 createElement 建立的 handle 节点身份统一；静态 markup 元素走 handle 域后
+    // 结构读 parentNode/children 等无 sel 通道坐标 → null/空——check-layout-th.js
+    // `node.parentNode.className` null 解引用实证，popovers 家族 -29Pass）。收养 proxy
+    // 留 sel 域，挪位后坐标新鲜度由 get/set trap 注入（`__zwAdoptFreshFor`）供给。
+    if (!(globalThis.__zwAdoptKeys && globalThis.__zwAdoptKeys[sel])
+      && typeof __zw_handle_for_selector === 'function') {
       try {
         var h = __zw_handle_for_selector(sel);
         if (h) {
@@ -2368,8 +2378,53 @@
         return _wrapHandle(_t70eh);
       }
     } catch (_eT70r) {}
+    // 刀k233（wptfyi-html）：结构路径 key 身份通道注册臂——位置章静态元素（R100
+    // 反查 miss）在查询返回点收养：分配 handle 排队 BindHandleToSel（apply 尾入
+    // persistent_nodes，此后每 apply 尾重算 fresh 坐标），get trap 载体经坐标注入
+    // 使 held proxy 挪位跟随（rot 主路修复，knife228 案卷定谳——位置章冻结 sel 在
+    // fixture remove+appendChild 永久挪尾后 live 解析命中位次占位元素）。域不变式：
+    // proxy 键域保持 sel（零键域迁移，knife228 design leg 2 否案——
+    // __zw_get_attr_handle 期刊回放-only 无 doc 回落）；`#`/zwsh/复合章排除（id
+    // 章 k226 alias 机械、铸造地址域既有机械覆盖，canonical 形不含逗号）；页面零
+    // 收养（__zwAdoptKeys null）单比较快路径；宿主回调未装（旧 host）静默零变化。
+    // 状态登记走 globalThis（part03 trap wrapper 跨段消费，k226 _zwIdAliasKeyFor
+    // 同款发布模式）。
+    if (sel && typeof __zw_adopt_sel_identity === 'function'
+        && sel.charAt(0) !== '#' && sel.indexOf('zwsh') !== 0 && sel.indexOf(',') === -1
+        && (!globalThis.__zwAdoptKeys || !globalThis.__zwAdoptKeys[sel])) {
+      try {
+        var _k233h = __zw_adopt_sel_identity(sel);
+        if (_k233h) {
+          if (!globalThis.__zwAdoptKeys) globalThis.__zwAdoptKeys = {};
+          globalThis.__zwAdoptKeys[sel] = 1;
+        }
+      } catch (_eK233a) {}
+    }
     return _wrapSelector(sel);
   }
+
+  // 刀k233：收养面 shim 侧状态与 fresh 坐标缓存（apply 代际失效——同一 execute
+  // 内代际稳定，跨 drain bump 后首次访问重取）。__zwAdoptKeys：已注册收养冻结章
+  // 集（null = 页面零收养，trap wrapper 单比较快路径）；__zwAdoptFreshCache：
+  // sel → {g: 代际, f: fresh 串}（'' = 未绑定/未刷新——注入不触发）。
+  globalThis.__zwAdoptKeys = null;
+  globalThis.__zwAdoptFreshCache = null;
+  globalThis.__zwAdoptGen = function () {
+    try {
+      return typeof globalThis._zwApplyGeneration === 'function' ? globalThis._zwApplyGeneration() : 0;
+    } catch (_eK233g) { return 0; }
+  };
+  globalThis.__zwAdoptFreshFor = function (sel, gen) {
+    var _k233c = globalThis.__zwAdoptFreshCache ? globalThis.__zwAdoptFreshCache[sel] : undefined;
+    if (_k233c && _k233c.g === gen) return _k233c.f;
+    var _k233f = '';
+    try {
+      _k233f = (typeof __zw_adopt_fresh_sel === 'function') ? String(__zw_adopt_fresh_sel(sel) || '') : '';
+    } catch (_eK233f) { _k233f = ''; }
+    if (!globalThis.__zwAdoptFreshCache) globalThis.__zwAdoptFreshCache = {};
+    globalThis.__zwAdoptFreshCache[sel] = { g: gen, f: _k233f };
+    return _k233f;
+  };
 
   // js-dom M4 R331：全局发布（execute 路径的调试/工具消费面；shim 闭包外的
   // script 读不到闭包内函数——发布幂等无副作用）。

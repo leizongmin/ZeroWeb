@@ -1371,6 +1371,11 @@ impl WebView {
         // d57（wptfyi-editing 刀 C-view）：查询粘性 canonical 表随文档换代清空
         //（per-page 作用域，同上批导航清理语义；页面内 drain 不清）。
         zero_engine::js_dom_bridge::reset_sticky_query();
+        // 刀k233（wptfyi-html）：收养四表随文档换代清空（per-page 作用域）。挂文档
+        // 换代站点而非 register_dom_callbacks——runner 泵每 tick 的换代 bump execute
+        // 开 fresh realm 反复触发注册路径，页中态收养表被清＝fresh 反查恒空（diag
+        // v6 dedupe 二次注册 __n10-12 实证）。
+        zero_engine::js_dom_bridge::adopt_reset_for_new_page();
         self.applied_mutations = 0;
         // s143：队列清空对齐桥侧已应用前缀镜像（新页查询视图重放自 0 起——见桥侧
         // MUT_APPLIED_CURSOR）。
@@ -1570,7 +1575,12 @@ impl WebView {
     /// 为 `None`，由 [`Self::end_script_batch`] 在批量边界统一渲染。
     pub fn apply_dom_mutations_and_render(&mut self, mutations: &[DomMutation]) -> Result<AppliedMutations, String> {
         // t2-pb1 F2：批内 apply 置脏——`end_script_batch` 只在本批有变更时渲染。
-        if self.script_batch_active && !mutations.is_empty() {
+        // 刀k233：BindHandleToSel-only 批不入脏账（纯记账零渲染增量——pipeline
+        // all_bookkeeping_only 同款定性）；否则批末空 reparse 换代 slotmap。
+        let bookkeeping_only = mutations
+            .iter()
+            .all(|m| matches!(m, DomMutation::BindHandleToSel { .. }));
+        if self.script_batch_active && !mutations.is_empty() && !bookkeeping_only {
             self.script_batch_dirty = true;
             // T71 返修（R2/DF-2）：apply **前**预解析本批合法移除的柄集（换代掉项
             // warn 的豁免集）。`Remove`/`RemoveHandle` 应用后节点游离（R346 不产出
@@ -3306,7 +3316,14 @@ impl WebView {
     /// [`Self::apply_pending_shared_mutations`] 同机制，按给定子集切分）。
     fn apply_mutations_subset(&mut self, subset: &[zero_engine::js_dom_bridge::DomMutation]) {
         // t2-pb1 F2：共享队列路径（动画泵/tick observer）批内 apply 同样置脏。
-        if self.script_batch_active && !subset.is_empty() {
+        // 刀k233：BindHandleToSel-only 批不入脏账（同 apply_dom_mutations_and_render
+        // 口径——纯记账零渲染增量）。
+        if self.script_batch_active
+            && !subset.is_empty()
+            && !subset
+                .iter()
+                .all(|m| matches!(m, zero_engine::js_dom_bridge::DomMutation::BindHandleToSel { .. }))
+        {
             self.script_batch_dirty = true;
         }
         if subset.is_empty() {
@@ -7038,6 +7055,25 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
         let forward = {
             let mut sel_map = self.selector_handle_map.lock().unwrap_or_else(|e| e.into_inner());
             for (handle, sel) in handles {
+                // 刀k233：收养绑定不进 JS 反查视图（sel→handle 倒置表）。收养句柄
+                //（BindHandleToSel wire，knife228 案卷）的唯一职责是坐标刷新——
+                // apply 局部 handle_selectors 喂 `adopt_after_apply` 重算 fresh 坐标，
+                // 正置 `fwd` 保留供宿主回落查询；进倒置表则把收养 sel 从
+                // `__zw_handle_for_selector` 的 base miss 翻成 hit，激活全部既有
+                // 反查消费面的 handle 域分支：UA 指针/键盘派发的 r145 键域选择
+                //（part06 `r145Handle = __zw_handle_for_selector(sel)`）把整条派发
+                // 劫到 handle 域 listener store（页面 listener 注册在 sel 域 proxy
+                // 上）→ 事件静默丢失（disabled-event-dispatch「parent received
+                // pointerdown expected true got false」＋focus-keyboard/interestfor/
+                // menuitem/popover-focus 同签名，全量腿 -22 实证）。k233 自有消费面
+                // （R100 part05:2332、tag-enum part06:758）已各自 gate；本过滤在
+                // 出版点收口，k233 之前就存在的消费面与未来新增面按 base 语义命中。
+                // 判据走 engine `adopt_is_registered_sel`（ADOPT_HANDLE_BY_SEL 注册
+                // 章——与 apply 同线程 thread-local，merge 时点已含本批注册）。
+                if zero_engine::js_dom_bridge::adopt_is_registered_sel(sel) {
+                    fwd.insert(handle.clone(), sel.clone());
+                    continue;
+                }
                 sel_map.insert(sel.clone(), handle.clone());
                 fwd.insert(handle.clone(), sel.clone());
             }

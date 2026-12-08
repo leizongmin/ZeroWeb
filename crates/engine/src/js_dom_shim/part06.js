@@ -749,7 +749,16 @@
       var _hiEl = arr[_hii];
       try {
         var _hiSel = _hiEl ? _hiEl.__zwSelector : null;
-        var _hiH = (_hiSel && !_hiEl.__zwHandle) ? _hiMap.get(_hiSel) : null;
+        // 刀k233（wptfyi-html）：收养注册章 sel 同 gate——k233 BindHandleToSel apply 后
+        // 静态元素全量进宿主倒置表（`_zwHidAllMap`），本升级臂不加 gate 会把 tag 枚举
+        // 返回项劫成 handle 域（`_zwQueryWrapIdentity` 刀k233 注同款根因：结构读
+        // parentNode/parentElement 走 handle 兜底，静态元素无 `_zwNodeParent` 反链亦不在
+        // `_handleChildren` 容器 → null——popovers 家族 `currentScript.parentElement`
+        // TypeError、家族 A/B -8 实证）。收养 proxy 留 sel 域，挪位坐标新鲜度由 get/set
+        // trap 注入（`__zwAdoptFreshFor`）供给；页面零收养（__zwAdoptKeys null）单比较
+        // 快路径零变化。
+        var _hiH = (_hiSel && !_hiEl.__zwHandle
+          && !(globalThis.__zwAdoptKeys && globalThis.__zwAdoptKeys[_hiSel])) ? _hiMap.get(_hiSel) : null;
         if (_hiH) {
           // 同 `_zwQueryWrapIdentity` 命中臂：正置登记（`_realTag` 读回锚）+ 原 proxy。
           _r100Remember(_hiH, _hiSel);
@@ -757,7 +766,18 @@
         }
       } catch (_hiE1) {}
       var _hiK = null;
-      try { _hiK = _elKeyOf(_hiEl) || _hiEl.__zwSelector || _hiEl.__zwHandle || null; } catch (_hiE2) {}
+      // 刀k233 返修（wptfyi-html）：身份键不走 `_elKeyOf` 的 'id:'+el.id 别名——
+      // 同 id 双元素是合法 DOM（nameditem 语料故意构造重复 id/name 断言 named
+      // access 语义），id 别名键把两个不同节点塌成一项。k233 收养使静态元素进
+      // 宿主倒置表后本臂在静态页首次激活（`!_hiMap.size` 早退不再命中），塌缩
+      // 即 gEBT 集合丢元素、位次整体前移（nameditem-04「expected test4 but got
+      // ''」＝gEBT[5] 落到 name-form 无 id，-29Pass 实证）。handle 域（升格产物
+      // /pending wrapper）保持 '@handle' 键——快照段升格后与 pending 段同一节点
+      // 同键去重的 R46/s46 语义不变；sel 域按唯一选择器（canonical 唯一性即
+      // 节点身份，同 `_zwDocAllElements.push` 的 sel/handle 去重口径一致）。
+      try {
+        _hiK = _hiEl.__zwHandle ? ('@' + _hiEl.__zwHandle) : (_hiEl.__zwSelector || null);
+      } catch (_hiE2) {}
       if (_hiK) {
         if (_hiSeen[_hiK]) continue;
         _hiSeen[_hiK] = 1;

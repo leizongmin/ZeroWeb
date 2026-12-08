@@ -4,6 +4,7 @@
 //! DOM 操作翻译为 `__zw_*` 扁平回调，宿主记录 [`DomMutation`] 后调用
 //! [`apply_dom_mutations`] 并序列化回 HTML。
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 #[cfg(feature = "script-runtime")]
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -340,6 +341,22 @@ pub enum DomMutation {
         path: Vec<u32>,
         /// 待重绑的节点句柄（此前由 [`Self::CreateElement`] 注册；重绑后指向 attached
         /// 物化节点，原 detached 复制节点失去别名——无父无样式计算，无消费面）。
+        handle: String,
+    },
+    /// 刀k233（wptfyi-html，2026-12-08）：结构路径 key 身份通道——查询返回点收养。
+    /// shim 查询物化位置章静态元素（`tag:nth-child(pos)` canonical 形，无 handle）
+    /// 时经 `__zw_adopt_sel_identity` 分配 handle 并绑定 `find_by_selector` 命中
+    /// 节点；经批尾 merge-back 入 persistent_nodes（R100 同生命周期：跨 apply 存活、
+    /// 导航/换代清空），此后每次 apply 尾对全部持久柄重算 fresh canonical（含预植
+    /// 持久柄），shim 侧经 `__zw_adopt_fresh_sel` 反查当前坐标——held proxy 挪位
+    /// 跟随（rot 主路修复，方案定谳见
+    /// docs/goal/wptfyi-html/evidence/2026-12-07-knife228-identity-channel-survey.md）。
+    /// 失配 lenient（debug log + 跳过）：注册与 drain 之间元素被移除/游离时正常形态
+    /// （该 handle 永不入表，收养面回落 head 行为，无副作用）。
+    BindHandleToSel {
+        /// 元素注册时的 canonical 选择器（冻结章，注册去重键）。
+        selector: String,
+        /// 新分配的稳定句柄（`__n{n}`，HANDLE_COUNTER 同源）。
         handle: String,
     },
     /// `parent.insertBefore(child, ref)` — 父节点为选择器，参考节点为选择器。
@@ -2382,6 +2399,25 @@ pub fn apply_dom_mutations_full(
                     handles.insert(handle.clone(), cur);
                 }
             }
+            DomMutation::BindHandleToSel { selector, handle } => {
+                // 刀k233：查询返回点收养绑定——raw `find_by_selector` live 解析注册章
+                // 命中节点，入 ephemeral handles（批尾 merge-back 入 persistent_nodes，
+                // 之后每 apply 尾随全部持久柄重算 fresh 坐标）。命中失败 lenient 跳过：
+                // 注册与 drain 之间元素被移除/文档换代时正常形态（该收养回落 head 行
+                // 为——fresh 反查恒空，shim 坐标注入不触发）。
+                match find_by_selector(doc, &selector) {
+                    Some(node) => {
+                        handles.insert(handle, node);
+                    }
+                    None => {
+                        tracing::debug!(
+                            selector = %selector,
+                            handle = %handle,
+                            "adopt BindHandleToSel miss (element gone before drain); skipping"
+                        );
+                    }
+                }
+            }
             DomMutation::InsertBefore {
                 parent_selector,
                 child_handle,
@@ -3290,6 +3326,12 @@ pub fn apply_dom_mutations_full(
         handle_selectors.insert(FOCUS_SELECTOR_KEY.to_string(), zwsh);
     }
 
+    // 刀k233：收养面 apply 尾刷新——按本批 handles（含预植持久柄）＋上面 raw
+    // selector 重算结果重建 NodeId 反查/fresh 表并修剪死绑定。须在 R100 merge-back
+    // 之前或之后皆可（只读 handles/handle_selectors，不改动两表）；挂此处紧邻
+    // selector 集齐点。
+    adopt_after_apply(doc, &handles, &handle_selectors);
+
     // js-dom M3 R100：回填 NodeId 持久表——本批 ephemeral handles（含从持久表预植的
     // 存活条目）中**节点仍存活**者全量 merge（文本节点等无唯一选择器的 handle 也覆盖
     // ——这正是 selector 翻译层解析不了它们的根因）。已移除节点剔除（防 slotmap
@@ -3317,6 +3359,193 @@ pub fn apply_dom_mutations_full(
 /// ~1ms/拍的探测环上逐拍全量序列化曾把 corpus 跑穿 test-guard 20min time-limit）。
 pub fn mutation_version() -> u64 {
     MUTATION_VERSION.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+// 刀k233（wptfyi-html，2026-12-08）：结构路径 key 身份通道——收养状态。
+// 方案定谳 docs/goal/wptfyi-html/evidence/2026-12-07-knife228-identity-channel-survey.md；
+// 落码口径＝sel 域收养（design leg 2 的 handle 键域迁移面在勘面中否决：
+// `__zw_get_attr_handle` 期刊回放-only 无 doc 回落，静态 markup 元素属性读会恒空，
+// 且全 shim 键域迁移爆炸半径不可控）。四表全 thread_local 而非共享 static：
+// per-page 状态（runner rayon 线程池跨 job 复用线程、多 webview 并发——
+// DOC_ACTIVE_SELECTOR 同款归属模型，s229 跨页串槽教训），页边界由
+// [`adopt_reset_for_new_page`]（register_dom_callbacks 每页 fresh realm）清空。
+thread_local! {
+    /// 冻结章 → handle（注册去重键 + cap 计数基准）。
+    static ADOPT_HANDLE_BY_SEL: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
+    /// handle → 冻结章（apply 尾遍历键源；fresh 反查经 ADOPT_HANDLE_BY_SEL）。
+    static ADOPT_FROZEN_BY_HANDLE: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
+    /// handle → 当前 fresh canonical（apply 尾 [`adopt_after_apply`] 刷新；缺失=
+    /// 未绑定/游离/无唯一选择器，shim 注入不触发）。
+    static ADOPT_FRESH_BY_HANDLE: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
+    /// NodeId(u64) → 冻结章（查询上报归一反查表；apply 尾按存活绑定重建——
+    /// 结构性 apply 走 render_html 全量重解析换代 NodeId 全灭，旧键随重建丢弃）。
+    static ADOPT_FROZEN_BY_NODE: RefCell<HashMap<u64, String>> = RefCell::new(HashMap::new());
+}
+
+/// 刀k233：注册 cap（单页收养元素上限；超出后新注册拒绝、既有收养不受影响）。
+/// WPT 单页物化 proxy 面远低于此值；cap 只防病态页（循环十万级 qSA 物化）把
+/// persistent_nodes 与 apply 尾重算面拖爆。
+pub const ADOPT_REGISTRATION_CAP: usize = 2048;
+
+/// 刀k233：页边界重置（`register_dom_callbacks` 每页 fresh realm 调用）。
+pub fn adopt_reset_for_new_page() {
+    ADOPT_HANDLE_BY_SEL.with(|m| m.borrow_mut().clear());
+    ADOPT_FROZEN_BY_HANDLE.with(|m| m.borrow_mut().clear());
+    ADOPT_FRESH_BY_HANDLE.with(|m| m.borrow_mut().clear());
+    ADOPT_FROZEN_BY_NODE.with(|m| m.borrow_mut().clear());
+}
+
+/// 刀k233：注册面（`__zw_adopt_sel_identity` 消费）。gate：空串/`#`（id 章——
+/// k226 alias 机械同域天然挪位稳定）/`zwsh` 前缀（shadow 铸造地址域）/逗号复合
+/// 选择器（canonical 形不含；防列表串误注册）/重复注册（去重返既有 handle）/
+/// cap。登记即时（两表），绑定经 `BindHandleToSel` 期刊排队 drain 生效。
+/// 返回 handle；拒绝返空串。
+#[cfg(feature = "script-runtime")]
+pub(crate) fn adopt_register_sel(m: &Mutex<Vec<DomMutation>>, sel: &str) -> String {
+    if sel.is_empty() || sel.starts_with('#') || sel.starts_with("zwsh") || sel.contains(',') {
+        return String::new();
+    }
+    // 结构根不收养——html/head/body 永不挪位（收养零收益），而 document.body/head
+    // getter 经查询返回点每页必注册＝纯记账噪声（每页 2 笔 BindHandleToSel drain
+    // 批次＋englib 队列严格相等契约污染：FocusChanged 测试实证）。canonical 单 tag
+    // 形（唯一命中时）即此三串。
+    if matches!(sel, "html" | "head" | "body") {
+        return String::new();
+    }
+    if let Some(existing) = ADOPT_HANDLE_BY_SEL.with(|t| t.borrow().get(sel).cloned()) {
+        return existing;
+    }
+    if ADOPT_HANDLE_BY_SEL.with(|t| t.borrow().len()) >= ADOPT_REGISTRATION_CAP {
+        return String::new();
+    }
+    let handle = crate::js_dom_bridge::callbacks::next_bridge_handle();
+    ADOPT_HANDLE_BY_SEL.with(|t| t.borrow_mut().insert(sel.to_string(), handle.clone()));
+    ADOPT_FROZEN_BY_HANDLE.with(|t| t.borrow_mut().insert(handle.clone(), sel.to_string()));
+    if let Ok(mut q) = m.lock() {
+        q.push(DomMutation::BindHandleToSel {
+            selector: sel.to_string(),
+            handle: handle.clone(),
+        });
+    }
+    handle
+}
+
+/// 刀k233：apply 尾刷新（`apply_dom_mutations_full` 批尾 handle_selectors 集齐后
+/// 调用）。按本批 ephemeral handles（含预植持久柄）＋批尾 selector 重算结果重建
+/// NodeId 反查表与 fresh 表；绑定已死（节点被移除）的收养全表修剪（handle 直达
+/// 写路径仍可写死柄，但查询反查面不服务死节点——与 R346 游离节点不产出 selector
+/// 同口径）。结构性 apply 的 NodeId 换代由本函数全量重建天然吸收。
+pub(crate) fn adopt_after_apply(
+    doc: &Document,
+    handles: &HashMap<String, NodeId>,
+    handle_selectors: &HashMap<String, String>,
+) {
+    if ADOPT_FROZEN_BY_HANDLE.with(|t| t.borrow().is_empty()) {
+        return;
+    }
+    ADOPT_FROZEN_BY_NODE.with(|t| t.borrow_mut().clear());
+    ADOPT_FRESH_BY_HANDLE.with(|t| t.borrow_mut().clear());
+    let mut dead: Vec<String> = Vec::new();
+    ADOPT_FROZEN_BY_HANDLE.with(|t| {
+        for (handle, frozen) in t.borrow().iter() {
+            let Some(&node) = handles.get(handle) else {
+                // 未绑定（注册后一直未 drain 成功）：保留注册，跳过反查面。
+                continue;
+            };
+            if doc.get(node).is_none() {
+                dead.push(handle.clone());
+                continue;
+            }
+            ADOPT_FROZEN_BY_NODE.with(|n| {
+                n.borrow_mut()
+                    .insert(crate::hit_test::node_id_to_u64(node), frozen.clone())
+            });
+            if let Some(fresh) = handle_selectors.get(handle) {
+                ADOPT_FRESH_BY_HANDLE.with(|f| f.borrow_mut().insert(handle.clone(), fresh.clone()));
+            }
+        }
+    });
+    if !dead.is_empty() {
+        ADOPT_HANDLE_BY_SEL.with(|t| {
+            let mut map = t.borrow_mut();
+            for h in &dead {
+                map.retain(|_, v| v != h);
+            }
+        });
+        ADOPT_FROZEN_BY_HANDLE.with(|t| {
+            let mut map = t.borrow_mut();
+            for h in &dead {
+                map.remove(h);
+            }
+        });
+    }
+}
+
+/// 刀k233：结构性 apply 尾（pipeline `render_html` 重解析 slotmap 换代）后的收养表
+/// 重锚——[`adopt_after_apply`] 在 apply 内重建的 NodeId 反查/fresh 表随换代全灭
+/// （旧 u64 键指旧 slotmap 代，查询上报归一恒 miss 回落 raw canonical，raw 键撞
+/// adoptKeys 注册章会把读劫持到错误元素）。入参消费调用方 handle 重锚循环**已解析**
+/// 的 (handle, fresh selector, 新 NodeId) 三元组（`None` = 新 doc 无命中，节点已
+/// 移除——收养保持未绑定态，注入不触发），零额外 `query_selector` 走查（大 DOM 页
+/// 每 reparse O(收养数) 次 O(doc) 查询是可感回归，popover-invoking-attribute 1401
+/// 键页 90s 超时实证）。
+pub(crate) fn adopt_reanchor_after_reparse(reanchored: &[(String, String, Option<zero_dom::NodeId>)]) {
+    if !adopt_active() {
+        return;
+    }
+    ADOPT_FROZEN_BY_NODE.with(|t| t.borrow_mut().clear());
+    ADOPT_FRESH_BY_HANDLE.with(|t| t.borrow_mut().clear());
+    for (handle, sel, id) in reanchored {
+        let Some(frozen) = ADOPT_FROZEN_BY_HANDLE.with(|t| t.borrow().get(handle).cloned()) else {
+            continue;
+        };
+        if let Some(id) = id {
+            ADOPT_FROZEN_BY_NODE.with(|t| t.borrow_mut().insert(crate::hit_test::node_id_to_u64(*id), frozen));
+            ADOPT_FRESH_BY_HANDLE.with(|t| t.borrow_mut().insert(handle.clone(), sel.clone()));
+        }
+    }
+}
+
+/// 刀k233：shim 反查（`__zw_adopt_fresh_sel` 消费）——冻结章 → 当前 fresh
+/// canonical；空串 = 无收养/未绑定/无唯一选择器。
+pub fn adopt_fresh_sel_for(frozen: &str) -> String {
+    // frozen 是选择器串：handle 反查走 ADOPT_HANDLE_BY_SEL（sel→handle），
+    // ADOPT_FROZEN_BY_HANDLE 键域是 handle（注册面 insert(handle, sel)）。
+    let Some(handle) = ADOPT_HANDLE_BY_SEL.with(|t| t.borrow().get(frozen).cloned()) else {
+        return String::new();
+    };
+    ADOPT_FRESH_BY_HANDLE.with(|f| f.borrow().get(&handle).cloned().unwrap_or_default())
+}
+
+/// 刀k233：查询上报归一反查（NodeId → 冻结章）；None = 未收养（上报 raw canonical）。
+pub fn adopt_frozen_sel_for_node(node_u64: u64) -> Option<String> {
+    ADOPT_FROZEN_BY_NODE.with(|t| t.borrow().get(&node_u64).cloned())
+}
+
+/// 刀k233：快路径门（页面零收养时查询上报零开销直通）。
+pub(crate) fn adopt_active() -> bool {
+    ADOPT_FROZEN_BY_HANDLE.with(|t| !t.borrow().is_empty())
+}
+
+/// 刀k233：JS 面查询上报归一——仅用于「canonical 串将交 shim 物化 proxy」的查询
+/// 通道（qSA 列表/ tagged qSA/缓存 query match）。引擎 op 坐标（focus/form/closest/
+/// mutation uniq_before/hit_test 等）保持 raw live 坐标（knife228 否案 2：坐标面
+/// 归一会把 op 定到冻结位次占位元素）；fresh 查询通道
+///（`query_match_selector_doc_fresh`）保持 raw（D3 caret 重映射域显式投影新鲜，
+/// d63 定谳）。
+pub(crate) fn adopt_normalized_report(id: NodeId, raw: String) -> String {
+    if !adopt_active() {
+        return raw;
+    }
+    adopt_frozen_sel_for_node(crate::hit_test::node_id_to_u64(id)).unwrap_or(raw)
+}
+
+/// 刀k233：收养注册章判定（粘性层撞串防护用——memo 值是收养冻结章时不得对未收养
+/// found 走 live 自验证：frozen 章 live 解析命中冻结位次现占位者，会给占位元素错
+/// 发收养节点的 wrapper 键。webview `merge_handle_selectors` 倒置出版同判据过滤：
+/// 收养绑定不进 JS 反查视图）。
+pub fn adopt_is_registered_sel(sel: &str) -> bool {
+    ADOPT_HANDLE_BY_SEL.with(|t| t.borrow().contains_key(sel))
 }
 
 fn apply_style_property(doc: &mut Document, node: NodeId, property: &str, value: &str) {
@@ -4054,7 +4283,7 @@ pub fn query_all_selector_list_doc_cached_sih(
     doc.query_selector_all(root, zero_dom::trim_ascii_ws(selector))
         .into_iter()
         .filter(|id| !stale.contains(&crate::hit_test::node_id_to_u64(*id)))
-        .filter_map(|id| unique_selector_for_node_ctx(doc, Some(ctx), id))
+        .filter_map(|id| unique_selector_for_node_ctx(doc, Some(ctx), id).map(|sel| adopt_normalized_report(id, sel)))
         .collect::<Vec<_>>()
         .join("|")
 }
@@ -4063,7 +4292,7 @@ fn query_all_selector_list_doc_ctx(doc: &Document, ctx: Option<UniqSelCtx>, sele
     let root = doc.root();
     doc.query_selector_all(root, zero_dom::trim_ascii_ws(selector))
         .into_iter()
-        .filter_map(|id| unique_selector_for_node_ctx(doc, ctx, id))
+        .filter_map(|id| unique_selector_for_node_ctx(doc, ctx, id).map(|sel| adopt_normalized_report(id, sel)))
         .collect::<Vec<_>>()
         .join("|")
 }
@@ -4097,7 +4326,7 @@ fn query_all_tagged_list_doc_ctx(doc: &Document, ctx: Option<UniqSelCtx>, select
     doc.query_selector_all(root, zero_dom::trim_ascii_ws(selector))
         .into_iter()
         .filter_map(|id| {
-            let sel = unique_selector_for_node_ctx(doc, ctx, id)?;
+            let sel = unique_selector_for_node_ctx(doc, ctx, id).map(|sel| adopt_normalized_report(id, sel))?;
             let node = doc.get(id)?;
             let zero_dom::NodeKind::Element(ref e) = node.kind else {
                 return None;
