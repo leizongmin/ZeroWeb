@@ -2323,6 +2323,36 @@
   // 前置反查会波及 attributes 等一切 sel 包装路径）。未注册回调/未命中 → 原行为
   // （sel proxy），零回归。
   function _zwQueryWrapIdentity(sel) {
+    // 刀k256（wptfyi-html）：`#id` 形 key 的 k226 别名归一**先于 R100 反查**——运行期
+    // `.id=`/setAttribute('id') 注册后宿主快照 canonical selector 升级 `#id` 形
+    //（k226 同款升级），收养通道（刀k233）的 adopt gate 以**注册时的结构 sel** 为键
+    //（`__zwAdoptKeys`），canonical 形查 gate 恒 miss → R100 臂
+    // `__zw_handle_for_selector('#id')` 命中收养绑定句柄 → 返回 handle 域第二身份
+    //（`_wrapHandle`，`__zwSelector` null）——id 章查询（gEBI/qSA `#id`）双候选：
+    // sel 域 proxy + 收养 handle proxy（收养句柄 attr 读经 BindHandleToSel 翻译回放
+    // 绑定元素 journal，id 读命中 → 匹配 `#id`），id 索引整体被劫持且元素掉出自身
+    // id 解析（探针 zz-k256 n1 定谳：qSA('#id') 双候选、gEBI 返幽灵；v1 桥探针证
+    // 宿主双表已整体 rekey 到 canonical 形——结构 sel 反查恒 miss，adopt 章自 shim
+    // 侧不可达）。归一与 `_makeProxy` k226 臂同口径：别名目标强缓存活（页面持引
+    // 用）时返原 proxy（identity 连续）；无别名（静态 markup id 不进 override 表）/
+    // 目标已 purge（R52 清强缓存、页面弃持边缘）落回原语义。规范语义：DOM element
+    // identity 跨 canonical selector 重解稳定（[SameObject] 族——
+    // https://dom.spec.whatwg.org/#concept-element）。
+    if (sel && sel.charAt(0) === '#' && sel.length > 1 && globalThis._zwIdAliasKeyFor) {
+      var _k256Alias = globalThis._zwIdAliasKeyFor(sel.slice(1));
+      if (_k256Alias && _proxyCache[_k256Alias]) {
+        // R100 镜像 side effect 保持——基线 R100 臂命中时同步 `_r100Remember(h, sel)`
+        //（`_realTag`/same-node/t6 anchor 等消费面的 handle→sel 锚定值），本臂提前
+        // 返原 proxy 不得丢该登记。桥 miss（无绑定）与基线一致静默跳过。
+        if (typeof __zw_handle_for_selector === 'function' && typeof _r100Remember === 'function') {
+          try {
+            var _k256h = __zw_handle_for_selector(sel);
+            if (_k256h) _r100Remember(_k256h, sel);
+          } catch (_eK256r) {}
+        }
+        return _proxyCache[_k256Alias];
+      }
+    }
     // 刀k233（wptfyi-html）：收养注册章强制 sel 域——收养句柄经 BindHandleToSel apply
     // 后同样进宿主倒置表，若不 gate，本反查会把静态元素 proxy 劫持成 handle 域（R100
     // 语义是 createElement 建立的 handle 节点身份统一；静态 markup 元素走 handle 域后
