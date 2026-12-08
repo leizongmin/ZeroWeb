@@ -194,6 +194,18 @@ fetch_raw "html/semantics/scripting-1/the-script-element/text-module/windows-125
 # 重写引用 resources/green.png——重写后路径落在域内 resources/，缺席即假 Fail
 # "The image must load"。utf-8.css 同坑变体（幂等快路径整目录跳过后补清单）。
 fetch_raw "html/semantics/embedded-content/the-img-element/resources/green.png"
+# ③c 续（k249）：the-img-element 真图助资产补齐——img 语料引用而本地缺席（引用面
+# 审计 k249：naturalWidth-naturalHeight raster 案 12F＝cat.jpg 缺席假 broken；lazy
+# clip-path/data-url-to-https/empty-src 族引 resources/image.png；img.complete
+# available-images 案引 3.jpg；update-media 引 /images/ 域 fail.gif+smiley.png；
+# ismap/lazy-subframe 引 /images/blue96x96.png）。non-existent.jpg/nonexistent.png
+# 为 error 案**故意缺席**资产，不补。
+fetch_raw "html/semantics/embedded-content/the-img-element/resources/cat.jpg"
+fetch_raw "html/semantics/embedded-content/the-img-element/resources/image.png"
+fetch_raw "html/semantics/embedded-content/the-img-element/3.jpg"
+fetch_raw "images/blue96x96.png"
+fetch_raw "images/fail.gif"
+fetch_raw "images/smiley.png"
 
 # ③d import-meta resolve-importmap 语料资源（s254）：import-meta-resolve-importmap.html
 # 的链式 map 用例第四键 fetch 面（import("./start") → export-1.mjs，import(resolve)
