@@ -10461,8 +10461,14 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
     // focus 域另行接线）。WPT navigation-api/focus-reset/autofocus promise_setup
     // 「Non-navigation API autofocus was processed」。
     // FIXME(产品面): 浏览器宿主解析路径的 autofocus 初始处理未接线。
+    // 刀k259（wptfyi-html，2026-12-09）：候选门补刀182 同款非 showing popover 渲染门
+    //——closed popover（UA display:none）非 focusable area，候选跳过续查次位
+    //（part06 R4600c flush 同语义既有门；此前本注入无门 → popover-focus.html 加载期
+    // 首个 [autofocus]＝closed popover 被聚焦，activeElement 落 display:none 元素）。
+    // walk 异常回可渲染（刀182 同款保守缺省——保持既有行为不扩大拒绝面）。
+    // https://html.spec.whatwg.org/multipage/interaction.html#flushing-autofocus-candidates
     let _ = webview.execute_script(
-        "(function(){try{var _c=document.querySelectorAll('[autofocus]');for(var i=0;i<_c.length;i++){var _e=_c[i];if(_e.disabled)continue;if(_e.tagName==='INPUT'&&String(_e.type).toLowerCase()==='hidden')continue;if(typeof _e.focus==='function'){_e.focus();break;}}}catch(_eAfp){}})();",
+        "(function(){try{var _c=document.querySelectorAll('[autofocus]');for(var i=0;i<_c.length;i++){var _e=_c[i];if(_e.disabled)continue;if(_e.tagName==='INPUT'&&String(_e.type).toLowerCase()==='hidden')continue;var _ok=true;try{var _a=_e,_g=0;while(_a&&_a.nodeType===1&&_g++<64){if(_a.hasAttribute('popover')&&!_a.matches(':popover-open')){_ok=false;break;}_a=_a.parentNode;}}catch(_eg){_ok=true;}if(!_ok)continue;if(typeof _e.focus==='function'){_e.focus();break;}}}catch(_eAfp){}})();",
     );
     // s112（html-semantics M2，parser 外链时序调度）：页面侧脚本调度器。预处理把
     // defer/async/trickle 外链单元改投 `__zwSchedRegister(kind, delayMs, fn)`（见
