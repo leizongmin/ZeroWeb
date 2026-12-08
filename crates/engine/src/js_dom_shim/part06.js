@@ -28657,9 +28657,12 @@
   // WPT focus-events 断言序）+ 新焦点获焦相位（focus → focusin，__zw_host_focus）。
   // slice22 的 __zw_host_focus/__zw_host_blur 此前无 caller（宿主路径未接线）——
   // runner 合成点击与真实 mousedown 同走 shim down 序列，本钩子即统一入口。
-  function _zwIsFocusableSel(sel) {
+  function _zwIsFocusableSel(sel, elOpt) {
     try {
-      var el = (typeof _makeProxy === 'function') ? _makeProxy(sel, null) : null;
+      // 刀k254：elOpt——调用方已持 handle 身份 proxy 时直传（脚本动态建元素
+      // sel, null 重解析不可得，_zwFocusableAreaGate 判面误 false）。缺省路径
+      // 不变（既有 caller 全走 null 重解析）。
+      var el = elOpt || ((typeof _makeProxy === 'function') ? _makeProxy(sel, null) : null);
       if (!el || el.nodeType !== 1) return false;
       // 模态 inertness 焦点切面（part01 _zwDialogModalFocusGateOk）：栈顶模态
       // dialog 子树外元素不可聚焦——宿主 pre-focus 步与 mousedown 默认动作共用
@@ -28718,13 +28721,58 @@
   // https://html.spec.whatwg.org/multipage/canvas.html#being-used-as-relevant-canvas-fallback-content
   function _zwFocusableAreaGate(sel, handle) {
     try {
+      // 刀k254（wptfyi-html）：非 canvas 面判定前置——固有核心 + computed-style
+      // 渲染链双查，通道不依赖 rect bridge（runner 环境无桥，s218 期整个门在桥
+      // 缺席早退恒 undefined 放行＝非 canvas 判定从未生效）。spec focusable
+      // area＝being rendered 且固有可聚焦（popover-focus「directly focus with
+      // popover.focus()」div 无 tabindex 断言面：div.focus() 不得迁移焦点）。
+      // 直通面＝BODY/HTML（focus fixup rule 落点，part01 R4600b 模态臂
+      // body.focus()）与 DIALOG（dialog focusing steps 本体落点；autofocus 臂
+      // 经 __zwFocusStepsBypass 旗保通）。无 tabindex 的 showing popover 同拦
+      //（spec popover 非固有 focusable）。渲染链＝自身 hidden 属性 + computed
+      // display none 上溯（R4003b label 前递同款通道与口径：display:contents
+      // 非 none 不截断；gCS 通道缺席 lenient 视为渲染——早期渲染前面契约保持）。
+      // canvas 回退面判定保持原路径（依赖 rect bridge，桥缺席照旧 undefined
+      // 放行契约不变）。
+      // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
+      // https://html.spec.whatwg.org/multipage/interaction.html#focusing-steps
+      var _fagEl = (typeof _makeProxy === 'function') ? _makeProxy(sel, handle) : null;
+      if (_fagEl) {
+        var _fagCanvasE = null;
+        try { _fagCanvasE = _fagEl.closest ? _fagEl.closest('canvas') : null; } catch (_eFagCe) {}
+        if (!_fagCanvasE) {
+          var _fagTagK = '';
+          try { _fagTagK = String((typeof _zwTagFast === 'function' && _zwTagFast(sel, handle)) || '').toUpperCase(); } catch (_eFagTk) { _fagTagK = ''; }
+          if (_fagTagK === 'BODY' || _fagTagK === 'HTML' || _fagTagK === 'DIALOG') return true;
+          // AREA 渲染链豁免：image-map 区域元素无渲染盒但 href 即 focusable area
+          //（autofocus-area「autofocus works on area element」与 interestfor
+          // <area> focus 断言面；gCS 对 area 无盒通道判 none 会误拦）。
+          if (_fagTagK === 'AREA') return true;
+          var _fagCoreK = false;
+          try { _fagCoreK = _zwIsFocusableSel(sel, _fagEl) === true; } catch (_eFagCk) { _fagCoreK = false; }
+          if (!_fagCoreK) return false; // 固有核心外（裸 div/span 等）恒不可聚焦
+          var _fagHid = false;
+          try { _fagHid = !!(_fagEl.hasAttribute && _fagEl.hasAttribute('hidden')); } catch (_eFagHk) {}
+          if (_fagHid) return false;
+          // being rendered 链（R4003b 同款 gCS 通道）：自身 → 祖先任一 none 即
+          // 非 focusable area。
+          if (typeof __zw_get_computed_style === 'function' && sel) {
+            var _fagCur = sel, _fagGk = 0;
+            while (_fagCur && _fagGk++ < 64) {
+              var _fagDisp = '';
+              try { _fagDisp = String(__zw_get_computed_style(_fagCur, 'display') || ''); } catch (_eFagDs) {}
+              if (_fagDisp === 'none') return false;
+              try { _fagCur = __zw_parent(_fagCur); } catch (_eFagPp) { _fagCur = ''; }
+            }
+          }
+          return true; // 固有核心内且无隐藏证据 → focusable area
+        }
+      }
       if (typeof __zw_getBoundingClientRect !== 'function') return undefined;
       if (handle && !sel) return undefined; // handle-only 身份无 rect 坐标面，不判
-      var _fagEl = (typeof _makeProxy === 'function') ? _makeProxy(sel, handle) : null;
       if (!_fagEl) return undefined;
       var _fagCanvas = null;
       try { _fagCanvas = _fagEl.closest ? _fagEl.closest('canvas') : null; } catch (_eFagC) {}
-      if (!_fagCanvas) return undefined; // 非 canvas 面：本轮不判（见 FIXME(rendering)）
       var _fagCore = false;
       try { _fagCore = _zwIsFocusableSel(sel) === true; } catch (_eFagCore) { _fagCore = false; }
       if (!_fagCore) return false; // 回退候选面裸无 tabindex 元素恒不可聚焦

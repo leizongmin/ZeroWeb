@@ -2337,9 +2337,12 @@
     // 聚焦与 close-the-dialog 焦点恢复共用本执行器；close 恢复不滚是 Chromium 可观察
     // 行为，focus-after-close「close 后 scrollTop==0」断言面）。part04 focus 尾滚动步
     // 读 `__zwFocusNoScroll` 旗跳过。
-    try { globalThis.__zwFocusNoScroll = true; } catch (_eNs1) {}
+    // 刀k254（wptfyi-html）：__zwFocusStepsBypass 旗——focusing steps 是 UA 级聚焦
+    //（spec 步对 target 不复查 focusable area；autofocus 臂落点可非固有可聚焦），
+    // part04 s218 渲染门见旗放行；旗窗仅包 target.focus() 同步一步（无嵌套重入面）。
+    try { globalThis.__zwFocusNoScroll = true; globalThis.__zwFocusStepsBypass = true; } catch (_eNs1) {}
     try { target.focus(); } catch (_eFc) {}
-    try { globalThis.__zwFocusNoScroll = false; } catch (_eNs2) {}
+    try { globalThis.__zwFocusNoScroll = false; globalThis.__zwFocusStepsBypass = false; } catch (_eNs2) {}
   }
   // dialog focusing steps 本体。
   function _zwDialogFocusingStepsR4600(sel, handle, modal) {

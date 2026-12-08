@@ -6364,8 +6364,12 @@
             // return 不受扰（detached 焦点所有权契约优先）。判定口径见
             // _zwFocusableAreaGate（part06）。
             // https://html.spec.whatwg.org/multipage/interaction.html#focusing-steps
+            // 刀k254：__zwFocusStepsBypass 旗（part01 _zwDialogRunFocusingStepsR4600
+            // 包旗）期 UA 级聚焦不复查 focusable area——focusing steps 步对 target
+            // 无 focusability 门槛（autofocus 臂落点），旗期直通防误拦。
             try {
-              if (typeof _zwFocusableAreaGate === 'function'
+              if (globalThis.__zwFocusStepsBypass !== true
+                  && typeof _zwFocusableAreaGate === 'function'
                   && _zwFocusableAreaGate(sel, handle) === false) return;
             } catch (_eFagGate) {}
             // 刀k227：delegatesFocus 焦点委派——shadow host 持 delegatesFocus:true 时
