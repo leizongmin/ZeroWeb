@@ -5,8 +5,15 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（360）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（367）
 
+- 2026-12-09 [语法通道页面级 drain 时序彩票——单跑对比无意义，N 连跑定性](bugs/2026-12/2026-12-09-syntax-page-drain-timing-lottery.md) — wpt-runner, engine/js-dom-shim
+- 2026-12-09 [el.remove() 不经 parentNode.removeChild——DOM 移除面补偿须双站点](bugs/2026-12/2026-12-09-element-remove-bypasses-removechild-route.md) — engine/js-dom-shim
+- 2026-12-08 [RTL 容器 scrollWidth 不计左向溢出——聚合表 RTL 缺左向扩展，shim 侧首子元素修正](bugs/2026-12/2026-12-08-rtl-container-scrollwidth-misses-leftward-overflow.md) — engine/js-dom-shim
+- 2026-12-08 [永不 drain 的直连单测对记账批撑开 pending 窗敏感](bugs/2026-12/2026-12-08-pending-window-kind-aware-gate.md) — zero-engine
+- 2026-12-08 [宿主倒置表非空化激活既有 gated 臂——出版点过滤优于逐消费面 gate](bugs/2026-12/2026-12-08-inverted-map-nonempty-activates-gated-arms.md) — zero-engine, zero-webview
+- 2026-12-08 [探针流迹栈捕获扰动时序敏感测试族——插桩态 A/B 不可与 clean 态对账](bugs/2026-12/2026-12-08-instrument-trace-timing-perturbation.md) — wpt-runner, engine/js-dom-shim
+- 2026-12-08 [纯记账变异批不得触发 serialize→reparse 往返](bugs/2026-12/2026-12-08-bookkeeping-batch-must-not-trigger-reparse.md) — zero-engine, zero-webview
 - 2026-12-07 [taffy DetailedGridInfo 消费语义：gutters 是线间隙（n+1 项）、items 是 1-indexed 线号](bugs/2026-12/2026-12-07-taffy-detailed-grid-info-semantics.md) — taffy-local,layout-engine
 - 2026-12-07 [无 DOM mutation 的运行时态变化后，布局同步须按读形分三面承接；强制刷新须作用域门控](bugs/2026-12/2026-12-07-runtime-state-layout-sync-three-faces.md) — engine,style-system,webview,wpt-runner
 - 2026-12-07 [mod 声明与新建文件分离入库：git add 遗漏造成远端编译必挂](bugs/2026-12/2026-12-07-mod-declaration-new-file-commit-omission.md)
@@ -368,8 +375,9 @@
 - 2026-07-29 [reftest-upstream 大目录触发 test-guard OOM 杀进程（fail-list 捕获空致误判）](bugs/2026-07/2026-07-29-reftest-upstream-large-dir-testguard-oom.md) — tests/wpt-runner（cmd_reftest_upstream）, scripts/test-guard.rs（OOM 包裹器）
 - 2026-07-25 [product-smoke 输出 PNG 路径陷阱（stale 文件致假 bug 误判）](bugs/2026-07/2026-07-25-product-smoke-png-stale-trap.md) — tests/wpt-runner（cmd_product_smoke）, legacy/product smoke 诊断流程
 
-## Patterns — 可复用代码模式与最佳实践（59）
+## Patterns — 可复用代码模式与最佳实践（60）
 
+- 2026-12-08 [单点禁用二分法判别波及面回归](patterns/2026-12/2026-12-08-single-point-disable-bisection.md) — zero-engine, zero-webview
 - 2026-12-06 [shim 判读面可达拓扑：innerHTML 产物走 plain 臂族，trap dispatcher 仅 trap proxy 可达](patterns/2026-12/2026-12-06-shim-judgment-face-plain-arm-topology.md) — engine
 - 2026-12-05 [电池批判读用 python Counter 多重集差取代 comm——collation 陷阱与 P-only 净差定位](patterns/2026-12/2026-12-05-batch-judge-multiset-counter-over-comm.md) — wpt-runner
 - 2026-12-03 [共享 realm 原型成员挂载必须 receiver-keyed，闭包捕获即 misroute](patterns/2026-12/2026-12-03-shared-realm-proto-members-receiver-keyed.md) — zero-engine
@@ -483,8 +491,9 @@
 - 2026-08-07 [WPT reftest @font-face loader 缓存：键必须等于构造函数输入（+Arc 共享解析结果）](performance/2026-08/2026-08-07-wpt-reftest-font-face-cache.md) — tests/wpt-runner/src/reftest.rs（FRESH_LOADER_CACHE）, crates/render-foundation/src/font/loader.rs（FontLoader::duplicate, fonts: HashMap<u32, Arc<fontdue::Font>>）
 - 2026-08-07 [CJK 字形栅格化重尾优化：FreeType face 缓存 + 采样哈希](performance/2026-08/2026-08-07-cjk-raster-face-cache.md)
 
-## Platform — 平台与环境相关经验（62）
+## Platform — 平台与环境相关经验（63）
 
+- 2026-12-08 [worktree 构建 rusty_v8 需环境变量指向 archive 文件绝对路径](platform/2026-12/2026-12-08-worktree-rusty-v8-archive-env.md) — zero-engine
 - 2026-12-05 [spec 文本与 WPT 测试期望矛盾时按 WPT 契约落 Chrome 形——wptfyi-cache 快照是浏览器实测权威记录](platform/2026-12/2026-12-05-wpt-expectation-vs-spec-text-adjudication.md) — tests/wpt-runner, wptfyi-html
 - 2026-12-04 [test-guard --compile-first 是二进制级 fail-fast：cargo --no-fail-fast 不生效，历史门禁腿均为前缀覆盖](platform/2026-12/2026-12-04-test-guard-compile-first-binary-fail-fast.md) — scripts/test-guard.rs, Makefile（make test）, 质量门禁
 - 2026-11-24 [face 指纹探针进 bin：未引用 pub const 被 release DCE 剥离，须 #[used] static 字节数组](platform/2026-11/2026-11-24-used-static-face-fingerprint-bin-survival.md) — engine,build

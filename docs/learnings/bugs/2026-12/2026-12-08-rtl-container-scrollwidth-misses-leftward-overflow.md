@@ -1,3 +1,8 @@
+---
+date: 2026-12-08
+modules: engine/js-dom-shim
+---
+
 # RTL 容器 scrollWidth 不计左向溢出——聚合表 RTL 缺左向扩展，shim 侧首子元素修正
 
 ## 问题描述

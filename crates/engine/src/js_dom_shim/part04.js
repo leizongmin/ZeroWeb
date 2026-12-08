@@ -4059,7 +4059,32 @@
             // removes」isConnected 断言面。此前纯 host 快照查含 → 移除后仍 true）。
             if (typeof _zwIsRemoved === 'function' && _zwIsRemoved(sel)) return false;
             if (typeof __zw_contains === 'function') {
-              try { return __zw_contains('html', sel) === '1'; } catch (_e) { return true; }
+              try {
+                if (__zw_contains('html', sel) === '1') return true;
+              } catch (_e) { return true; }
+              // 刀k260（wptfyi-html，2026-12-09）：跨批 move-in 重插窗补偿——批 N
+              // apply 章主出树、批 N+1 重插 apply（代际 bump 清 pendResel 表）未跑
+              // 之间，宿主 contains 对该章 miss → isConnected 误 false
+              //（zz-probe-k260b f3 形 conn=false 实证；popover-focus remove→跨
+              // await→appendChild 后焦点链判活同面）。R334 重插臂已同步 stamp
+              // `_zwSelPendingParent` 槽＋`__zwPendReselAdd` 在册——pending 在册即
+              // 「重插已声明、宿主未反映」窗：父章树中 → 视为 connected。判定链
+              // 镜像 part06 gEBI 尾簇 7 同款（`_zwSelPendingParent` 的 parentSel/
+              // parentHandle 经 `_zwMutationInDoc`，含 shadow/plain 爬升）；真移除
+              // 形走上方 removed 标记先行 false（re-removed 时标记覆盖本臂）。
+              // 零新增桥调用（读既有 JS 侧表）。
+              // https://dom.spec.whatwg.org/#concept-node-remove
+              if (typeof globalThis.__zwPendReselGet === 'function') {
+                var _peK260 = globalThis.__zwPendReselGet(sel);
+                if (_peK260 && _peK260._zwSelPendingParent) {
+                  var _ppK260 = _peK260._zwSelPendingParent;
+                  if ((_ppK260.parentSel && _zwMutationInDoc(_ppK260.parentSel, null))
+                      || (_ppK260.parentHandle && _zwMutationInDoc(null, _ppK260.parentHandle))) {
+                    return true;
+                  }
+                }
+              }
+              return false;
             }
             return true;
           }
@@ -11690,6 +11715,48 @@
           }
           return true; // 无 sel 无 handle registry：透明父（lenient 保持）
         }
+        // 刀k260（wptfyi-html，2026-12-09）：跨批 move-in 重插窗身份读补偿——摘挂
+        // wire 异步 drain（批 N apply 章主出树，R361 detached_stash 记账）到重插
+        // wire apply（批 N+1，代际 bump 清 pending/resel 表）之间，该章的宿主章寻址
+        // 属性读（getAttribute/hasAttribute/getAttributeNames）全 miss
+        //（zz-probe-k260b f3 形实证 gAid/gApv 双 null、宿主 contains false；
+        // popover-focus T23/T24「showPopover: not a popover element」＝popover attr
+        // 读 null 同面）。摘挂发射前 mutation 尚未 drain、宿主快照仍含章主——把
+        // 宿主属性名单＋逐值快照进 R122 实例层：读链逐名 host-first＋实例兜底
+        //（`_zwAttrInstFirstByLocal`），名单面 host miss 时实例尾追全展开
+        //（`_zwAttrReadNames`），窗内即恢复。真移除形残留＝spec 正确语义（detached
+        // 元素 attr 读返值，remove 不清 attribute list）；重插形宿主恢复后
+        // host-first 读一致（实例同值不遮蔽）。双发射站点共用本 helper——
+        // `parentNode.removeChild` 的 R125 摘挂臂与元素 proxy 自摘 `remove` 的 sel
+        // 分支（真实页 popover-focus L165 `popover.remove()` 走后者，探针 d 定谳
+        // 两路由分叉）。已知取舍：sel 章后被同名新元素复用时实例残留可污染名单
+        // 枚举（宿主未含的实例 local 尾追）——R122 实例层既有语义（不随代际清），
+        // 逐名读 host-first 不受染；move-in 分支章值重算对齐（k259 立案）收口后
+        // 本快照退化为无害冗余。CE 内维持 s440 重算域隔离（不落快照）；shadow 域
+        // 章（zwsh 前缀/竖线）非主树读链跳过。成本：每次摘挂 1+N 次桥读（N=attr
+        // 数，典型 ≤5），摘挂非热路径，观测后调。
+        // https://dom.spec.whatwg.org/#concept-node-remove
+        function _zwK260SnapshotAttrsBeforeRemove(childNode, childSel) {
+          if (!childNode || childNode.nodeType !== 1 || !childSel) return;
+          if (childNode.__zwHandle) return;
+          var s = String(childSel);
+          if (s.indexOf('zwsh') === 0 || s.indexOf('|') >= 0) return;
+          if (typeof __zw_attr_names !== 'function'
+              || typeof __zw_get_attr !== 'function') return;
+          if (typeof globalThis.__zw_is_ce_host === 'function'
+              && globalThis.__zw_is_ce_host(childNode)) return;
+          try {
+            var names = String(__zw_attr_names(s) || '').split('|').filter(Boolean);
+            var key = _elKey(s, null);
+            for (var i = 0; i < names.length; i++) {
+              var v = null;
+              try { v = __zw_get_attr(s, names[i]); } catch (_eK260g) { v = null; }
+              if (v == null) continue;
+              // 非 NS 族 local＝整个限定名（R122 setAttribute 同约定）。
+              _zwAttrInstUpsert(key, names[i], null, null, names[i], String(v));
+            }
+          } catch (_eK260snap) {}
+        }
         if (prop === 'removeChild') {
           return function(child) {
             // R5340-glue：入口清同调用复用 memo——同一闭包被页面留存复用时
@@ -12275,6 +12342,9 @@
                 if (_r125Tag && _r125Idx >= 0 && _r125EI > 0) {
                   _r125Wire = sel + ' > ' + _r125Tag + ':nth-child(' + _r125EI + ')';
                 }
+              }
+              if (sel && child.__zwSelector && !child.__zwHandle) {
+                _zwK260SnapshotAttrsBeforeRemove(child, _r125Sel);
               }
               try { if (typeof __zw_remove === 'function') __zw_remove(_r125Wire); } catch (_eR125r) {}
               _zwMarkRemoved(_r125Sel);
@@ -14273,6 +14343,10 @@
               }
               __zw_remove_handle(handle);
             } else {
+              // 刀k260：自摘 remove() 的 sel 形发射点（真实页 popover-focus L165
+              // `popover.remove()` 路由）——摘挂 wire 发射前同落 attr 快照（helper
+              // 头注全案）。
+              _zwK260SnapshotAttrsBeforeRemove(ceSelf, sel);
               __zw_remove(sel);
               _zwMarkRemoved(sel);
             }
