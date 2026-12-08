@@ -12327,6 +12327,31 @@
   // host 命中的 id 约束复验：lw 现 id 不满足任一约束 → violated（stale 剔除）。
   function _zwIdConViolated(selStr, cons) {
     var cur = _zwIdCurOfSel(selStr);
+    // 刀k257（wptfyi-html）：canonical rekey 窗 lw 分裂脑交叉核对——运行期 `.id=`
+    // 注册使宿主快照 id 章地址升级 `#id` 形（k226 族 canonical 升级），id-SET
+    // journal 落 set 时地址（结构 sel），removeAttribute 的注销落 rekey 后地址：
+    // 结构地址 lw 队列残留 stale 旧值（`#id` 地址 lw 链无条目 → cur undefined，
+    // 旧契约「lw 缺席不剔除」放行）。真实页 popover-focus.html addInvoker 前置
+    // `qSA('#popover-id').length==0` 断言两笔：qSA stale 枚举命中经 s81 复验时
+    // lw 读恒 stale → ghost 放行（zz-k257n 流迹 + r51c-clean 归因腿实证——R51c
+    // 索引门只覆盖 querySelector 兜底环通道，qSA 通道独立）。交叉核对走 proxy
+    // 读通道（页面可见真值——查询结果应与页面 JS `el.getAttribute('id')` 同值），
+    // proxy 读得值即定义/覆盖 cur（lw stale 与 lw 缺席同面）；proxy 读抛且 lw
+    // 缺席才保持 host 行为。仅 id 约束复验路径消费（cons 非空才达此处），活窗
+    // 双通道同值零变化。
+    // https://dom.spec.whatwg.org/#concept-element-getattribute
+    if (typeof _zwQueryWrapIdentity === 'function') {
+      try {
+        var _k257px = _zwQueryWrapIdentity(selStr);
+        if (_k257px && typeof _k257px.getAttribute === 'function') {
+          var _k257cur = _k257px.getAttribute('id');
+          if (_k257cur !== undefined) {
+            var _k257norm = _k257cur == null ? null : String(_k257cur);
+            if (cur === undefined || _k257norm !== cur) cur = _k257norm;
+          }
+        }
+      } catch (_eK257cc) {}
+    }
     if (cur === undefined) return false;
     for (var i = 0; i < cons.ids.length; i++) if (cur !== cons.ids[i]) return true;
     for (var j = 0; j < cons.idEq.length; j++) {

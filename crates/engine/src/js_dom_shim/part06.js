@@ -8561,7 +8561,30 @@
       if (m) {
         var want = String(sel).slice(1);
         var arr = _zwPendingAddedById.get(want);
-        if (arr && arr.length) return arr[arr.length - 1];
+        if (arr && arr.length) {
+          // 刀k257（wptfyi-html）：pending-by-id 兜底环覆盖门——运行期 `.id=` 写侧把元素
+          // 登记 `_zwPendingAddedById`，随后 removeAttribute 的注销面落在 override 表
+          //（条目降级 ''，gEBI pending 臂 `_r125Overridden` 门据此拦截），by-id 索引条目
+          // 残留：裸返使 `querySelector('#id')` 在除名窗恒返已除名元素（zz-k257n 流迹
+          // RET-r51cIdx 实证；真实页 popover-focus.html addInvoker 前置
+          // `qSA('#popover-id').length==0` 断言族同根因）。镜像 gEBI pending 臂门语义
+          //（R5279：兜底环不得复活已除名条目）——override 现值 ≠ 查询 id → 条目 stale
+          // 跳过；无 override 历史（undefined）或现值仍相等（活窗）保持原语义（末位
+          // 优先序不变）。
+          // https://dom.spec.whatwg.org/#dom-parentnode-queryselector
+          for (var _r51ci = arr.length - 1; _r51ci >= 0; _r51ci--) {
+            var _r51cn = arr[_r51ci];
+            if (!_r51cn) continue;
+            var _r51cov;
+            try {
+              _r51cov = (globalThis._zwIdOverrideGet && typeof _elKey === 'function')
+                ? globalThis._zwIdOverrideGet(_elKey(_r51cn.__zwSelector || null, _r51cn.__zwHandle || null))
+                : undefined;
+            } catch (_eK257ov) { _r51cov = undefined; }
+            if (_r51cov !== undefined && _r51cov !== want) continue;
+            return _r51cn;
+          }
+        }
         // 刀127.2：byId 索引只收顶层登记（sel 路径 _ihAdded 内层产物未登记）→
         // 索引 miss 后深层扫补 `querySelector('#id')` 嵌套命中（gEBI findPendingId
         // pending 子树扫臂同语义对偶）。
