@@ -2178,14 +2178,31 @@
   }
   // closed dialog 祖先（含自身）——closed dialog 子树非渲染 → 全员非 focusable area
   //（dialog-autofocus 嵌套 closed dialog 内 [autofocus] 按钮跳过 + show-modal-focusing-steps
-  // 外层 dialog 扫描不落内层 closed dialog 断言面）。
+  // 外层 dialog 扫描不落内层 closed dialog 断言面）。刀k255：popover 展示态 dialog
+  //（showPopover，无 open 属性）不在 closed 判定内——见 showing 豁免分支。
   function _zwDialogInClosedDialogR4600(el) {
     var cur = el, g = 0;
     while (cur && g++ < 64) {
       if (_zwDialogTagR4600(cur) === 'dialog') {
         var open = true;
         try { open = cur.hasAttribute('open'); } catch (_eOp) { open = true; }
-        if (!open) return true;
+        if (!open) {
+          // 刀k255（wptfyi-html）：dialog[popover] showing 形不设 open（popover 显隐走
+          // R3071 top-layer 登记非 open 属性面）→ 误判 closed 使 autofocus 子候选在
+          // delegate 扫描被判「closed dialog 内」落空 → 兜底聚焦 dialog 本体
+          //（popover-focus「Opening dialogs as popovers」3 测试 ×2 变体红因）。
+          // R5233 :popover-open 三通道豁免（top-layer 成员 + popover 类型 + connected）；
+          // 判定失败 fail-closed 维持既有拦截面，外层真 closed dialog 仍拦（豁免只
+          // 放行当前层，上溯继续按 open 判）。
+          // https://html.spec.whatwg.org/multipage/popover.html#the-popover-open-pseudo-class
+          var _icShow = false;
+          try {
+            var _icSel = cur.__zwSelector || null, _icHd = cur.__zwHandle || null;
+            var _icKey = _elKey(_icSel, _icHd);
+            _icShow = !!_zwTopLayer[_icKey] && _zwPopoverTypeOrImplicit(_icSel, _icHd) !== null && _zwIsConnected(_icSel, _icHd);
+          } catch (_icPs) { _icShow = false; }
+          if (!_icShow) return true;
+        }
       }
       var p = null;
       try { p = cur.parentNode || null; } catch (_ePn) { p = null; }
