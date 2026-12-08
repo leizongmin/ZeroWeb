@@ -1689,7 +1689,65 @@
   // 刀117：spec「nearest inclusive open popover」栈序近似（light dismiss down/up 两腿
   // 共用）——combined（auto++hint）列表反走首个 flat 包含 target 的 mode 项；manual/
   // dialog 无 mode 条目不作 endpoint。null ＝点击落在一切 popover 之外。
+  // 刀k258（wptfyi-html）：+spec topmost clicked popover invoker 臂——target 最近含
+  // popovertarget 触发祖先（含自身；IDL popoverTargetElement store 同位）解析的
+  // showing popover，与 containment 臂同栈位竞争（反走循环内命中即栈位最高，双臂
+  // spec 语义一致）。此前缺口：open popover 的 invoker 点击被 light dismiss 双处理
+  // ——down/up 落点均在 popover 外 → 槽双 null 假同 → up 腿先隐全栈，click 默认
+  // 动作 invoker toggle 再开（净零 toggle）——popover-focus button-click 线
+  // `clickOn(button)` 后 `:popover-open` 恒 true 断言面。触发定位取最近祖先即停
+  // （_zwPopoverTargetActivate 同语义——click 默认动作消费同一定位，排除面与
+  // 激活面一致）；其 popover 未 showing 时不外扩（spec invoker＝实际 show 该
+  // popover 的元素，近邻指向非 showing 目标时无 arm 命中）。k258a 资格门：仅
+  // button 形 invoker 入臂、disabled 即 null（三钉面见下方门注释）。shadow RT 消费链随
+  // 激活路径 k233 臂暂缺——无语料钉面（FIXME(light-dismiss-endpoint-invoker-rt)）。
+  // https://html.spec.whatwg.org/multipage/popover.html#topmost-clicked-popover
+  // https://html.spec.whatwg.org/multipage/popover.html#popover-light-dismiss
   function _zwPvLdEndpoint(target) {
+    var _invKey = null;
+    if (target) {
+      try {
+        var _cur = target, _g258 = 0;
+        while (_cur && _g258++ < 64) {
+          var _ptHit = false, _ptEl = null, _pid = '';
+          try { _ptHit = String(_cur.getAttribute && _cur.getAttribute('popovertarget') || '') !== ''; } catch (_ePvLdKa) {}
+          try { _ptEl = _popoverTargetEl ? _popoverTargetEl[_elKey(_cur.__zwSelector, _cur.__zwHandle)] : null; } catch (_ePvLdKb) { _ptEl = null; }
+          if (!_ptHit && !_ptEl) {
+            try { _cur = _cur.parentNode || null; } catch (_ePvLdKc) { _cur = null; }
+            continue;
+          }
+          if (!_ptEl) {
+            try { _pid = String(_cur.getAttribute && _cur.getAttribute('popovertarget') || ''); } catch (_ePvLdKd) { _pid = ''; }
+            try { _ptEl = _pid ? document.getElementById(_pid) : null; } catch (_ePvLdKe) { _ptEl = null; }
+          }
+          // 刀k258a（wptfyi-html）：invoker 臂资格门——spec topmost clicked popover
+          // 只认 button 形 invoker（BUTTON／INPUT button/submit/reset/image——INPUT
+          // 缺省 Text state 不入臂）且 disabled 即出臂落 null（light dismiss 照常
+          // 关闭：popover-light-dismiss-disabled-button ×2／-input-text ×1 三钉面
+          // ＝disabled/非 button 形不吞 light dismiss）。fieldset disabled 上溯域
+          // 未钉面（FIXME(light-dismiss-invoker-fieldset-disabled)）。
+          var _ldBtn = false, _ldDis = false;
+          try {
+            var _ldTag = String(_cur.tagName || '').toUpperCase();
+            if (_ldTag === 'BUTTON') {
+              _ldBtn = true;
+            } else if (_ldTag === 'INPUT') {
+              var _ldTy = String(_cur.getAttribute && _cur.getAttribute('type') || '').toLowerCase();
+              _ldBtn = _ldTy === 'button' || _ldTy === 'submit' || _ldTy === 'reset' || _ldTy === 'image';
+            }
+            _ldDis = (_cur.getAttribute && _cur.getAttribute('disabled')) != null;
+          } catch (_ePvLdKg) {}
+          if (_ldBtn && !_ldDis && _ptEl && _ptEl.__zwSelector !== undefined) {
+            var _pk258 = '';
+            try { _pk258 = _zwPvCanonKey(_elKey(_ptEl.__zwSelector, _ptEl.__zwHandle) || '', _ptEl.__zwHandle) || ''; } catch (_ePvLdKf) { _pk258 = ''; }
+            if (_pk258 && _zwTopLayer[_pk258] && (_zwPvMode[_pk258] === 'auto' || _zwPvMode[_pk258] === 'hint')) {
+              _invKey = _pk258;
+            }
+          }
+          break;
+        }
+      } catch (_ePvLdKinv) { _invKey = null; }
+    }
     var keys = Object.keys(_zwTopLayer);
     for (var i = keys.length - 1; i >= 0; i--) {
       var k = keys[i];
@@ -1702,9 +1760,29 @@
       var pin = false;
       // s176：包含判定按 flat tree（slot 摊平归属）——跨 SR 树嵌套纯树 contains 恒 false。
       try { pin = !!target && (target === p || _zwLdFlatContains(p, target)); } catch (_ePvLdF) { pin = false; }
-      if (pin) return { k: k, s: p.__zwSelector || null, h: p.__zwHandle || null, p: p };
+      if (pin || k === _invKey) return { k: k, s: p.__zwSelector || null, h: p.__zwHandle || null, p: p };
     }
     return null;
+  }
+  // 刀k258（wptfyi-html）：popover 状态机 key 的 k226 别名归一——运行期 `.id=` 注册使
+  // 页持 proxy 的 canonical selector 升级 `#id` 形（k226 族 rekey），showing 注册表
+  //（_zwTopLayer/_zwPvMode/_expando 等）以 rekey 后 key 查询时，rekey 前以结构 key
+  // 注册的 showing 态不可达 → toggle/hide 读 miss 走 show 臂双注册（popover-focus
+  // button-click `clickOn` 后 `:popover-open` 恒 true＋focus test direct-focus
+  // toggle-close 假红＝同源分裂脑；合成点击同 turn 落结构 key、指针点击跨 turn 落
+  // `#id` key 的时序差即探针双钥匙实证）。归一把 `#id` 形 key 映回注册时结构 key
+  //（别名缺项回落原 key——静态 id 快照元素无别名、键形原样），registry 读写单键。
+  // 已 showing 后 removeAttribute('id') 清别名 → 归一失效回落 raw `#id`（分裂脑
+  // 复现窗）——语料无钉面，FIXME(popover-key-alias-remove)。
+  // https://html.spec.whatwg.org/multipage/popover.html#dom-showpopover
+  function _zwPvCanonKey(key, handle) {
+    try {
+      if (!handle && key && key.charAt(0) === '#' && key.length > 1 && globalThis._zwIdAliasKeyFor) {
+        var _pvAk = globalThis._zwIdAliasKeyFor(key.slice(1));
+        if (_pvAk) return String(_pvAk);
+      }
+    } catch (_eK258ck) {}
+    return key;
   }
   // 刀110：spec document's showing popover / hiding popover nesting count 守卫槽
   //（show popover 算法 step 1 与 hide popover 算法 nestedHide 计数的 shim 域等价）。
@@ -1819,6 +1897,7 @@
   // 不期望抛）。
   // https://html.spec.whatwg.org/multipage/popover.html#the-popover-attribute
   function _zwPvAttrChangeSteps(key, sel, handle, oldForm) {
+    key = _zwPvCanonKey(key, handle); // 刀k258：writer 侧 key 归一（IDL setter/attr 移除四调用点统一单键）
     if (key in _zwPvPosCache) delete _zwPvPosCache[key]; // 刀168：position 快照失效
     if (!_zwTopLayer[key]) return;
     if (_zwPvHiding[key] || _zwPvShowBusy) return;
@@ -3174,7 +3253,7 @@
     // proxy 的 canonical 形（__zwSelector/__zwHandle → _elKey，_ceConnKeyFor 同款），
     // 与 show/hide/toggle 核心入口 take 的 key 同形对齐。
     var _p109Key = '';
-    try { _p109Key = _elKey(popoverEl.__zwSelector, popoverEl.__zwHandle) || ''; } catch (_e109k) { _p109Key = ''; }
+    try { _p109Key = _zwPvCanonKey(_elKey(popoverEl.__zwSelector, popoverEl.__zwHandle) || '', popoverEl.__zwHandle) || ''; } catch (_e109k) { _p109Key = ''; }
     try {
       if (_p109Key) {
         var _p109Invoker = (typeof _makeProxy === 'function') ? _makeProxy(trigger || '', triggerHnd) : null;

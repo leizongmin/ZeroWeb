@@ -27285,6 +27285,12 @@
               (typeof _elKey === 'function' && _r112Act.sel) ? _elKey(_r112Act.sel, _r112Act.handle) : '',
               _r112Act.sel, _r112Act.handle);
           } catch (_e181pt2) {}
+          // 刀k258（wptfyi-html）：UA 通道激活已跑标记——指针合成 click 是泛型 Event
+          // ＋_zwUaDispatch 印记，R108 act:button 臂与下方 R4400 finally 臂**双门皆中**
+          //（finally 臂设计面向宿主 plan 通道——彼通道 _r112Act 未定位、R108 不可达；
+          // 指针链两臂同达）→ invoker 激活双跑（toggle 双翻转净零）。标记由 finally 臂
+          // 检查后跳过；plan 通道无 R108 不置标、行为零变化。
+          try { event._zwUaActDone = true; } catch (_eK258ad) {}
         } else if (_r112Act.type === 'act:option' && event._zwUaDispatch === true) {
           // R5530（html-semantics M2 切片 430）：UA 通道坐标点击落 listbox
           // option——选中翻转激活（HTML 渲染规范 §the-select-element-2 listbox
@@ -27354,6 +27360,7 @@
       if (event.type === 'click' && event._zwUaDispatch === true
           && !(globalThis.MouseEvent && event instanceof globalThis.MouseEvent)
           && event._zwSyntheticClick !== true && event._zwDispatching === 0
+          && event._zwUaActDone !== true // 刀k258：R108 act:button 臂已跑激活 → 跳过（指针链双激活）
           && !(event.cancelable && event._defaultPrevented)) {
         var _r4400Act = null;
         try { _r4400Act = _zwFindClickActivation(targetSel, targetHandle, false); } catch (_e4400a) { _r4400Act = null; }

@@ -6948,11 +6948,11 @@
               }
               explicitSrc = _r109V;
             }
-            _zwShowPopover(key, sel, handle, explicitSrc);
+            _zwShowPopover(_zwPvCanonKey(key, handle), sel, handle, explicitSrc); // 刀k258：key 归一（rekey 分裂脑）
           };
         }
         if (prop === 'hidePopover') {
-          return function () { _zwHidePopover(key, sel, handle); };
+          return function () { _zwHidePopover(_zwPvCanonKey(key, handle), sel, handle); }; // 刀k258：key 归一
         }
         if (prop === 'togglePopover') {
           // 刀109：togglePopover(options)——spec union(boolean or TogglePopoverOptions)：
@@ -6966,6 +6966,7 @@
           //（togglePopover 语料「return value should reflect what the end state is」全案钉面）。
           // https://html.spec.whatwg.org/multipage/popover.html#dom-togglepopover
           return function (options) {
+            var _k258pv = _zwPvCanonKey(key, handle); // 刀k258：key 归一（rekey 分裂脑）
             var force = null;
             var srcDefined = false;
             var explicitSrc = null;
@@ -6982,17 +6983,17 @@
                 srcDefined = true;
               }
             }
-            var _p110Showing = !!_zwTopLayer[key];
+            var _p110Showing = !!_zwTopLayer[_k258pv];
             if (_p110Showing && (force === null || force === false)) {
-              _zwHidePopover(key, sel, handle);
+              _zwHidePopover(_k258pv, sel, handle);
             } else if (force === null || force === true) {
-              _zwShowPopover(key, sel, handle, srcDefined ? explicitSrc : undefined);
+              _zwShowPopover(_k258pv, sel, handle, srcDefined ? explicitSrc : undefined);
             } else {
               // no-op 臂仍走 validity 抛出面（spec case 5 check popover validity）
               if (_zwReadPopover(sel, handle) === null) throw new (globalThis.DOMException || DOMException)('togglePopover: not a popover element', 'NotSupportedError');
               if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('togglePopover: element is not connected', 'InvalidStateError');
             }
-            return !!_zwTopLayer[key];
+            return !!_zwTopLayer[_k258pv];
           };
         }
         // R3290：HTMLDialogElement 三方法（show/showModal/close）。仅向 dialog proxy 暴露，
@@ -7773,7 +7774,7 @@
             // 入 top-layer 但 popover 显隐态未 open——近似差（本集群无交集面）。
             // https://html.spec.whatwg.org/multipage/popover.html#the-popover-open-pseudo-class
             if (q === ':popover-open') {
-              return !!_zwTopLayer[key] && _zwPopoverTypeOrImplicit(sel, handle) !== null && _zwIsConnected(sel, handle); // 刀k209：menulist 隐式 popover 同门
+              return !!_zwTopLayer[_zwPvCanonKey(key, handle)] && _zwPopoverTypeOrImplicit(sel, handle) !== null && _zwIsConnected(sel, handle); // 刀k209：menulist 隐式 popover 同门；刀k258：key 归一（rekey 分裂脑）
             }
             // 刀180（wptfyi-html）：`:popover-closed` 同轴补臂——popover 元素（带 popover
             // 属性）非 showing 即命中（spec 同页 :popover-closed 定义；showing = top-layer
@@ -7781,7 +7782,7 @@
             // 谱系 assert_false(popover.matches(':popover-open')) 的补集形态）。
             // https://html.spec.whatwg.org/multipage/popover.html#the-popover-open-pseudo-class
             if (q === ':popover-closed') {
-              return _zwPopoverTypeOrImplicit(sel, handle) !== null && !_zwTopLayer[key]; // 刀k209：menulist 隐式 popover 同门
+              return _zwPopoverTypeOrImplicit(sel, handle) !== null && !_zwTopLayer[_zwPvCanonKey(key, handle)]; // 刀k209：menulist 隐式 popover 同门；刀k258：key 归一
             }
             // 刀k208（wptfyi-html）：`:interest-source` / `:interest-target` 裸伪类——
             // interest 活动态判定（open-ui interest-invokers explainer；tentative 语料
