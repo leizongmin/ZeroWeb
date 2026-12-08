@@ -221,7 +221,31 @@
         var hit = _bulk[sel];
         if (hit) return { display: hit[1], visibility: hit[2], whiteSpace: hit[3], textTransform: hit[4] };
       }
-      try { return globalThis.getComputedStyle ? globalThis.getComputedStyle(el) : null; } catch (_e) { return null; }
+      try {
+        var _gcs = globalThis.getComputedStyle ? globalThis.getComputedStyle(el) : null;
+        // k252（wptfyi-html）：plain 元素作者级联 display 补臂——innerHTML 注入
+        // 产物无 __zwSelector（bulk miss），宿主 gCS 对 fresh 元素只落 UA/初始
+        // display（span→inline），作者类选择器声明（display:table 等）不可达
+        // （k191 cell 臂注「作者类选择器声明通道级联缺口挂账」同源）。复用 ③'-c
+        // 有界快照机械（__zwPlainAuthorDecl→_zwPlainAuthorSnapshot/Matches，
+        // part01c：16 sheet/256 规则封顶、简单选择器域、越界宁漏配不误配、
+        // 页生命周期缓存）；末次匹配胜＝文档序同 specificity 语义。inline
+        // style 声明优先于作者规则——有 inline display 即跳过本臂。仅 display
+        // 属性（7F 靶面）；visibility/whiteSpace/textTransform 不扩。
+        if (_gcs && el && typeof globalThis.__zwPlainAuthorDecl === 'function') {
+          var _ownSt = null;
+          try { _ownSt = el.getAttribute ? el.getAttribute('style') : null; } catch (_eStA) {}
+          if (!(_ownSt && /(?:^|;)\s*display\s*:/i.test(String(_ownSt)))) {
+            var _zwK252AD = '';
+            try { _zwK252AD = String(globalThis.__zwPlainAuthorDecl(el, 'display') || ''); } catch (_eAD) {}
+            if (_zwK252AD) {
+              return { display: _zwK252AD, visibility: _gcs.visibility,
+                whiteSpace: _gcs.whiteSpace, textTransform: _gcs.textTransform };
+            }
+          }
+        }
+        return _gcs;
+      } catch (_e) { return null; }
     };
     // 刀166：visibility plain 二级通道——engine gCS 对 plain 元素（innerHTML
     // 产物，无 __zwSelector/__zwHandle）host miss 恒返 ''（plain 兜底名单仅
@@ -347,7 +371,15 @@
       // k191：table 上下文（spec 渲染收集步骤「Ignoring non-rendered table
       // whitespace」——table/inline-table 直接子空白文本不生成匿名盒，不入收集；
       // 非空白文本仍包匿名 cell 收集。getter.html「table whitespace skipped」钉面）。
-      var _isTableCtx = !!(_rCs && (_rCs.display === 'table' || _rCs.display === 'inline-table'));
+      var _isTableCtx = !!(_rCs && (_rCs.display === 'table' || _rCs.display === 'inline-table'
+        || _rCs.display === 'table-row' || _rCs.display === 'table-row-group'
+        || _rCs.display === 'table-header-group' || _rCs.display === 'table-footer-group'));
+      // k252（wptfyi-html）：行上下文扩——row/row-group 系盒内直接子空白同样不生成
+      // 匿名盒（匿名表盒生成只消非空白文本）。getter.html「Ignoring non-rendered
+      // table whitespace」案解析树为 TABLE(T,TBODY(TR(TD,T)))——尾随空白被解析器
+      // 放进 TR 内，table 自身臂不覆盖，white-space:pre 下保形输出 "abc  "（探针
+      // [d]/[i] 实证）。caption/cell 非跳过上下文（正常内容盒）。
+      // https://drafts.csswg.org/css-display-3/#anon-box-types
       // k191（wptfyi-html）表格前瞻 helper（spec 渲染收集步骤 5/6 的「非末位」判定
       // ——具名函数表达式绑定 collect 体内（外置不可达，同 _selWalk 注）：
       // https://html.spec.whatwg.org/multipage/dom.html#the-innertext-idl-attribute
