@@ -5367,11 +5367,12 @@
             // computed form 须**写前**捕获（落库后旧值不可读）；仅 showing 态捕获
             //（非 showing 零增量，热路径单 key 查）。toggleAttribute/setAttributeNS
             // 通道未钩（语料矩阵 set/remove/IDL 三通道钉面，FIXME(spec) 挂账）。
-            var _pv167Old = (n === 'popover' && _zwTopLayer[key])
+            var _k265sa = (n === 'popover') ? _zwPvStableKey(key, handle, _zwSelFrozen) : null; // 刀k265：槽键稳定化
+            var _pv167Old = (n === 'popover' && _zwTopLayer[_k265sa])
               ? _zwReadPopover(sel, handle) : undefined;
             if (handle) __zw_set_attr_handle(handle, n, v);
             else __zw_set_attr(sel, n, v);
-            if (_pv167Old !== undefined) _zwPvAttrChangeSteps(key, sel, handle, _pv167Old);
+            if (_pv167Old !== undefined) _zwPvAttrChangeSteps(_k265sa, sel, handle, _pv167Old);
             // s433：name/id 内容属性写 bump FORM 具名集合 attr 纪元（`_zwFormAttrEpoch`，
             // part03 声明处注记——setAttribute 通道与 IDL 反射通道同口径失效）。
             if ((n === 'name' || n === 'id') && typeof _zwFormAttrEpoch === 'number') {
@@ -5780,7 +5781,8 @@
               }
             }
             var _pv167RmOld; // 刀167：popover 移除写前捕获（见下方 popover 臂）
-            if (nLower === 'popover' && _zwTopLayer[key]) {
+            var _k265ra = (nLower === 'popover') ? _zwPvStableKey(key, handle, _zwSelFrozen) : null; // 刀k265：槽键稳定化
+            if (nLower === 'popover' && _zwTopLayer[_k265ra]) {
               // 刀167：旧 computed form 写前捕获——showing 态移除走事件化 hide
               //（attr change steps；原刀117 静默 delete 撤销，hide 钩子内含 mode
               // 出册 + hint stack parent 尾步）。非 showing 静默出册语义由 hide
@@ -5790,6 +5792,7 @@
             if (nLower === 'open' && targetTag === 'DIALOG') {
               delete _zwDialogModal[key];
               delete _zwTopLayer[key];
+              try { delete _zwTopLayer[_zwPvStableKey(key, handle, _zwSelFrozen)]; } catch (_eK265dl) {} // 刀k265：dialog[popover] showing 槽同出册
             }
             // dnd-compat M2-S1：removeAttribute('dropzone') 同步失效 IDL setter 缓存
             //（同 setAttribute 面——缓存残留使移除后 IDL get 读回旧值）。
@@ -5812,7 +5815,7 @@
             else if (handle) __zw_set_attr_handle(handle, n, '');
             else if (typeof __zw_remove_attr === 'function') __zw_remove_attr(sel, n);
             else __zw_set_attr(sel, n, '');
-            if (_pv167RmOld !== undefined) _zwPvAttrChangeSteps(key, sel, handle, _pv167RmOld); // 刀167：attr change steps（移除 → 事件化 hide）
+            if (_pv167RmOld !== undefined) _zwPvAttrChangeSteps(_k265ra, sel, handle, _pv167RmOld); // 刀167：attr change steps（移除 → 事件化 hide）；刀k265：槽键稳定化
             // 刀k223：FACE disabled 派发尾（removeAttribute 孪生，写后重观察——seen 门
             // 吸收无变迁面；fieldset 链传染由 sweep 覆盖。同 setAttribute 尾形状）。
             if (n === 'disabled') {
@@ -6808,7 +6811,8 @@
             // https://fullscreen.spec.whatwg.org/#api-fullscreen
             // https://html.spec.whatwg.org/multipage/popover.html#popover-showing-state
             function _fsInShowingPopover() {
-              return !!(_zwPvMode[key] && _zwTopLayer[key]);
+              var _k265fs = _zwPvStableKey(key, handle, _zwSelFrozen); // 刀k265：槽键稳定化
+              return !!(_zwPvMode[_k265fs] && _zwTopLayer[_k265fs]);
             }
             // ② ready check（调用时）：connected + 命名空间 + popover visibility。
             function _fsReadyOk() {
@@ -6988,11 +6992,11 @@
               }
               explicitSrc = _r109V;
             }
-            _zwShowPopover(_zwPvCanonKey(key, handle), sel, handle, explicitSrc); // 刀k258：key 归一（rekey 分裂脑）
+            _zwShowPopover(_zwPvStableKey(key, handle, _zwSelFrozen), sel, handle, explicitSrc); // 刀k265：槽键稳定化（k233 注入坐标随代际旋转 → 收养句柄域）
           };
         }
         if (prop === 'hidePopover') {
-          return function () { _zwHidePopover(_zwPvCanonKey(key, handle), sel, handle); }; // 刀k258：key 归一
+          return function () { _zwHidePopover(_zwPvStableKey(key, handle, _zwSelFrozen), sel, handle); }; // 刀k265：槽键稳定化
         }
         if (prop === 'togglePopover') {
           // 刀109：togglePopover(options)——spec union(boolean or TogglePopoverOptions)：
@@ -7006,7 +7010,7 @@
           //（togglePopover 语料「return value should reflect what the end state is」全案钉面）。
           // https://html.spec.whatwg.org/multipage/popover.html#dom-togglepopover
           return function (options) {
-            var _k258pv = _zwPvCanonKey(key, handle); // 刀k258：key 归一（rekey 分裂脑）
+            var _k258pv = _zwPvStableKey(key, handle, _zwSelFrozen); // 刀k265：槽键稳定化（k258 归一之上的代际稳定域）
             var force = null;
             var srcDefined = false;
             var explicitSrc = null;
@@ -7814,7 +7818,7 @@
             // 入 top-layer 但 popover 显隐态未 open——近似差（本集群无交集面）。
             // https://html.spec.whatwg.org/multipage/popover.html#the-popover-open-pseudo-class
             if (q === ':popover-open') {
-              return !!_zwTopLayer[_zwPvCanonKey(key, handle)] && _zwPopoverTypeOrImplicit(sel, handle) !== null && _zwIsConnected(sel, handle); // 刀k209：menulist 隐式 popover 同门；刀k258：key 归一（rekey 分裂脑）
+              return !!_zwTopLayer[_zwPvStableKey(key, handle, _zwSelFrozen)] && _zwPopoverTypeOrImplicit(sel, handle) !== null && _zwIsConnected(sel, handle); // 刀k209：menulist 隐式 popover 同门；刀k265：槽键稳定化
             }
             // 刀180（wptfyi-html）：`:popover-closed` 同轴补臂——popover 元素（带 popover
             // 属性）非 showing 即命中（spec 同页 :popover-closed 定义；showing = top-layer
@@ -7822,7 +7826,7 @@
             // 谱系 assert_false(popover.matches(':popover-open')) 的补集形态）。
             // https://html.spec.whatwg.org/multipage/popover.html#the-popover-open-pseudo-class
             if (q === ':popover-closed') {
-              return _zwPopoverTypeOrImplicit(sel, handle) !== null && !_zwTopLayer[_zwPvCanonKey(key, handle)]; // 刀k209：menulist 隐式 popover 同门；刀k258：key 归一
+              return _zwPopoverTypeOrImplicit(sel, handle) !== null && !_zwTopLayer[_zwPvStableKey(key, handle, _zwSelFrozen)]; // 刀k209：menulist 隐式 popover 同门；刀k265：槽键稳定化
             }
             // 刀k208（wptfyi-html）：`:interest-source` / `:interest-target` 裸伪类——
             // interest 活动态判定（open-ui interest-invokers explainer；tentative 语料
@@ -18196,7 +18200,7 @@
               // （gate 已返 []）；hide 后条目出册即失合成（k169 诊断钉 re-hidden）。
               // https://drafts.csswg.org/css-position-4/#top-layer
               try {
-                if (_zwTopLayer && _zwTopLayer[_elKey(sel, handle)]) return _k197dList([_makeDomRect(0, 0, 0, 0)]);
+                if (_zwTopLayer && _zwTopLayer[_zwPvStableKey(_elKey(sel, handle), handle, _zwSelFrozen)]) return _k197dList([_makeDomRect(0, 0, 0, 0)]);
               } catch (_ePvR169) {}
               return _k197dList([]);
             }
@@ -20795,6 +20799,7 @@
             if (_zwTagFast(sel, handle) === 'DIALOG') {
               delete _zwDialogModal[key];
               delete _zwTopLayer[key];
+              try { delete _zwTopLayer[_zwPvStableKey(key, handle, _zwSelFrozen)]; } catch (_eK265d2) {} // 刀k265：dialog[popover] showing 槽同出册
               var _msI2 = _zwDialogModalStack.indexOf(key);
               if (_msI2 !== -1) _zwDialogModalStack.splice(_msI2, 1);
               // R5256：open falsy 直写 = 属性移除面——同关关闭步（close/toggle
@@ -20847,7 +20852,8 @@
           // ③实例层同步（s241 同口径——直写 wire 不经 setAttribute/trap remove，
           // R122 实例层残留陈旧值经 getAttribute 兜底臂回显；matrix「Content
           // attribute」钉面 mid-hide IDL 写后 getAttribute 读新值依赖此步）。
-          var _pv167IdlOld = _zwTopLayer[key] ? _zwReadPopover(sel, handle) : undefined;
+          var _k265idl = _zwPvStableKey(key, handle, typeof _k233oSel !== 'undefined' ? _k233oSel : undefined); // 刀k265：槽键稳定化（set trap 注入前闭包 sel）
+          var _pv167IdlOld = _zwTopLayer[_k265idl] ? _zwReadPopover(sel, handle) : undefined;
           if (value === null || value === undefined) {
             // 刀215：handle 臂同 sel 臂置 moAttr——handle 元素 IDL 写经汇流点
             //（part05 `if (moAttr)`）才派发 attributeChanged（_ceSetEntry/_ceSetOld
@@ -20856,13 +20862,13 @@
             if (handle && typeof __zw_remove_attr_handle === 'function') { __zw_remove_attr_handle(handle, 'popover'); moAttr = 'popover'; }
             else if (!handle && typeof __zw_remove_attr === 'function') { __zw_remove_attr(sel, 'popover'); moAttr = 'popover'; }
             try { _zwAttrInstRemoveByQName(key, 'popover'); } catch (_ePv167ri) {}
-            if (_pv167IdlOld !== undefined) _zwPvAttrChangeSteps(key, sel, handle, _pv167IdlOld);
+            if (_pv167IdlOld !== undefined) _zwPvAttrChangeSteps(_k265idl, sel, handle, _pv167IdlOld);
           } else {
             var _pv167Val = String(value);
             if (handle) { __zw_set_attr_handle(handle, 'popover', _pv167Val); moAttr = 'popover'; }
             else { __zw_set_attr(sel, 'popover', _pv167Val); moAttr = 'popover'; }
             try { _zwAttrInstSyncNoNs(key, 'popover', _pv167Val); } catch (_ePv167si) {}
-            if (_pv167IdlOld !== undefined) _zwPvAttrChangeSteps(key, sel, handle, _pv167IdlOld);
+            if (_pv167IdlOld !== undefined) _zwPvAttrChangeSteps(_k265idl, sel, handle, _pv167IdlOld);
           }
         } else if (p === 'popoverTargetElement') {
           // 刀111：spec §2.6.1 T? 反射 setter（popovertarget-reflection 全序钉面）——

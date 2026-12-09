@@ -26262,6 +26262,18 @@
     // d56r：跨族合并的 per-dispatch 去重印记复位——同一 event 对象重复 dispatchEvent
     // 须重新计次（spec 每次派发独立 invoke）。
     if (event && event._zwNidFired) event._zwNidFired = null;
+    // 刀k265：popover 收养身份槽键派发重键——页面 addEventListener 在 proxy 捕获 sel
+    // 域注册（_listenerStore 键＝_elKey(sel,handle)），k265 hide/show 站簿记改槽键
+    //（_zwTopLayer['@'+identity]）后直派查表 miss——types-with-hints beforetoggle
+    // 静默（ev=[]）根因：行为（隐藏/栈序）正确、事件未达监听器。槽键判定＝
+    // _zwPvAdoptFrozen 在册（handle 键 '@h…' 恒不在册不受扰）；重键目标＝
+    // _elKey(targetSel, targetHandle)＝捕获 sel 域＝注册域（base 直推同口径，
+    // re-parse 后 fresh 域旋转不追——与 base 注册域恒同源）。
+    var _k265dk = targetKey;
+    if (_k265dk && _k265dk.charAt(0) === '@' && _zwPvAdoptFrozen
+        && _zwPvAdoptFrozen[_k265dk] !== undefined) {
+      _k265dk = _elKey(targetSel, targetHandle) || _k265dk;
+    }
     var target = _makeProxy(targetSel, targetHandle);
     // WC-M3 切片 8 第九增量（web-components goal）：**receiver identity 保持**——
     // dispatchEvent 的接收者本身是页面持有的 proxy；R52 消零清 `_proxyCache` 后
@@ -26988,7 +27000,7 @@
         if (typeof _s328OwnOn !== 'function') {
           // svg-compat-v2 B5：保留事件名（裸 begin/end/repeat）跳过 on* 编译。
           if (!(globalThis._ZW_SMIL_BASE_TO_TYPE && globalThis._ZW_SMIL_BASE_TO_TYPE[event.type])) {
-            _ensureInlineHandler(targetKey, targetSel, targetHandle, event.type); // R2934 inline on* handler 触发
+            _ensureInlineHandler(_k265dk, targetSel, targetHandle, event.type); // R2934 inline on* handler 触发（k265 槽键重键）
           }
         }
       }
@@ -27006,7 +27018,7 @@
       }
       // R114：target 在 shadow 树内 → target 站派发期间 window.event 抑制为 undefined。
       if (_r114Suppress) globalThis.event = undefined;
-      _dispatchToListeners(targetKey, event, 'all', target, tgtSlotFilter, asyncDrain);
+      _dispatchToListeners(_k265dk, event, 'all', target, tgtSlotFilter, asyncDrain); // k265 槽键重键
       // s328：采纳对象 own on* 触发——站内 listener 序（store listeners 之后，
       // 同站 listener 全跑完再判传播停止）。
       if (typeof _s328OwnOn === 'function') {

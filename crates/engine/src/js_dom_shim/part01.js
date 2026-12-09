@@ -1379,6 +1379,15 @@
       if (!sel && !handle) return false;
       var _pvKey = _elKey(sel, handle);
       if (_zwTopLayer[_pvKey]) return false; // showing → gate off（早退零 wire）
+      // 刀k265：裸键 miss 后补 stable 槽查——k233 收养元素（article/header/nav/input
+      // 裸标签收养形）show 注册 '@h' 槽，裸键查 miss 即误判 hidden（gate 先于刀169
+      // rects 臂与 gCS display 臂执行，vis 断言 rects=0/ow=0/disp=none 三通道全断，
+      // probe-k265-vis3 inTop:false/inTopS:true 双槽实证）。has-attr 查前置＝非
+      // popover 元素零新增派生成本（OPTIMIZATION：最常见读形保持早退）。
+      if (_zwReadPopover(sel, handle) === null) return false; // 非 popover 元素
+      var _pvKeyS = _pvKey;
+      try { if (typeof _zwPvStableKey === 'function') _pvKeyS = _zwPvStableKey(_pvKey, handle, sel); } catch (_ePvHbs) {}
+      if (_pvKeyS !== _pvKey && _zwTopLayer[_pvKeyS]) return false;
       if (_zwReadPopover(sel, handle) === null) return false; // 非 popover 元素
       // 作者定位覆写近似臂（直调宿主回调——不经 query() 免重入门；'' ＝通道 miss
       // 维持门 on，UA 默认 'fixed' 维持门 on）。快照缓存见 _zwPvPosCache 注。
@@ -1539,6 +1548,9 @@
         // 列表）内「目标元素／source 为 inclusive flat-tree 后代」最大索引（刀110 仅 auto
         // 列表——hint 项不入祖先链，hint-hierarchy/types-with-hints 全 5 测钉面）。
         var _p117Self = _proxyCache ? _proxyCache[key] : null;
+        if (!_p117Self && typeof _zwPvAdoptLiveProxy === 'function') {
+          try { _p117Self = _zwPvAdoptLiveProxy(key) || _proxyCache[_elKey(sel, handle)] || null; } catch (_eK265slf) {}
+        } // 刀k265：stable '@h' 键不在 proxyCache——self 代理经 helper/raw 键补解析，null 即 ancestor 恒 null → hide-all 误隐已开祖先（probe-k265-hint 实证）
         _p117Ancestor = _zwPvTopmostAncestor(_p117Self, _pivSrc);
         // 降级规则：ancestor mode=hint 且 effectiveType=auto → effectiveType=hint
         //（spec「an Auto popover cannot have a Hint popover as a 'parent'」——降级后
@@ -1605,6 +1617,10 @@
       if (!_zwTopLayer[k]) continue;
       if (_zwPvMode[k] !== want) continue;
       var p = _proxyCache ? _proxyCache[k] : null;
+      if (!p && k.charAt(0) === '@') {
+        // 刀k265：'@h' 收养槽解析回 live sel 域（handle 域代理 host 通道不解析——j5 实证）。
+        try { p = _zwPvAdoptLiveProxy(k); } catch (_ePvLdWf) { p = null; } // 刀k265：'@h' 槽回 live sel 域（host 通道不解析收养——j5 实证）
+      }
       if (!p) continue;
       out.push({ k: k, s: p.__zwSelector || null, h: p.__zwHandle || null, p: p });
     }
@@ -1739,7 +1755,7 @@
           } catch (_ePvLdKg) {}
           if (_ldBtn && !_ldDis && _ptEl && _ptEl.__zwSelector !== undefined) {
             var _pk258 = '';
-            try { _pk258 = _zwPvCanonKey(_elKey(_ptEl.__zwSelector, _ptEl.__zwHandle) || '', _ptEl.__zwHandle) || ''; } catch (_ePvLdKf) { _pk258 = ''; }
+            try { _pk258 = _zwPvStableKey(_elKey(_ptEl.__zwSelector, _ptEl.__zwHandle) || '', _ptEl.__zwHandle, _ptEl.__zwSelector) || ''; } catch (_ePvLdKf) { _pk258 = ''; }
             if (_pk258 && _zwTopLayer[_pk258] && (_zwPvMode[_pk258] === 'auto' || _zwPvMode[_pk258] === 'hint')) {
               _invKey = _pk258;
             }
@@ -1755,6 +1771,10 @@
       var mode = _zwPvMode[k];
       if (mode !== 'auto' && mode !== 'hint') continue;
       var p = _proxyCache ? _proxyCache[k] : null;
+      if (!p && k.charAt(0) === '@') {
+        // 刀k265：'@h' 收养槽解析回 live sel 域（handle 域代理 host 通道不解析——j5 实证）。
+        try { p = _zwPvAdoptLiveProxy(k); } catch (_ePvLdWf) { p = null; } // 刀k265：'@h' 槽回 live sel 域（host 通道不解析收养——j5 实证）
+      }
       if (!p) continue;
       try { if (!p.isConnected) continue; } catch (_ePvLdC) { continue; }
       var pin = false;
@@ -1784,6 +1804,137 @@
     } catch (_eK258ck) {}
     return key;
   }
+  // 刀k265（wptfyi-html）：popover 槽键稳定化。k233 收养坐标注入使 trap 闭包 key 随
+  // apply 代际旋转（fresh 位置 canonical），popover 注册表（_zwTopLayer/_zwPvMode/
+  // _expando）按旋转键分槽＝同一元素跨 drain 双槽分裂脑（k264 probe-e 实证：show 落
+  // genA 槽、click toggle 读 genB 槽走 show 臂双注册）。本键把 popover 域全部槽键收敛
+  // 到元素身份：handle 键本就稳定（canon 原样）；sel 域键优先映射 k233 收养句柄
+  // （位置无关、跨代唯一，__zwAdoptKeys 已注册才查——纯查表，不触发 R77 违规分配）；
+  // 候选序＝canon 解析键（'#id' 别名回映后的结构章，同为收养注册键域）→ 冻结 sel
+  // （wrapper 创建章，__zwSelector 恒此形）；两者任一命中收养即收敛 '@'+handle。
+  // 无收养回落 k258 canon（'#id' 别名桥）＝runtime 元素零变化。DIALOG 域（raw key
+  // 传递）刻意不经过本键——零变化边界。k258/k226/k256 钉面维持。
+  // https://html.spec.whatwg.org/multipage/popover.html#show-popover
+  function _zwPvStableKey(key, handle, frozenSel) {
+    var _k265c = _zwPvCanonKey(key, handle);
+    if (handle) return _k265c;
+    try {
+      if (!globalThis.__zwAdoptKeys || typeof globalThis.__zw_adopt_sel_identity !== 'function') return _k265c;
+      var _k265a = [_k265c];
+      if (frozenSel !== undefined && frozenSel !== null && frozenSel !== '') _k265a.push(String(frozenSel));
+      for (var _k265i = 0; _k265i < _k265a.length; _k265i++) {
+        var _k265s = _k265a[_k265i];
+        if (!_k265s || _k265s.charAt(0) === '#' || _k265s.indexOf('zwsh') === 0 || _k265s.indexOf(',') !== -1) continue;
+        if (globalThis.__zwAdoptKeys[_k265s] === undefined) continue;
+        var _k265h = globalThis.__zw_adopt_sel_identity(_k265s);
+        if (_k265h) { _zwPvAdoptFrozen['@' + String(_k265h)] = _k265s; return '@' + String(_k265h); }
+      }
+    } catch (_eK265sk) {}
+    return _k265c;
+  }
+  // 刀k265：'@h' 槽反查表——收养句柄是 JS 侧身份（host __zw_*_handle 通道不解析
+  // 收养静态节点，j5 探针 adoptHAttr=false 实证），'@h' 槽的一切 host 消费必须回
+  // live sel 域。键＝槽键，值＝稳定化时命中的收养注册 sel（frozen 或 '#id' 别名
+  // 回映域——均为 __zw_adopt_sel_identity 可解析键）。
+  var _zwPvAdoptFrozen = {};
+  function _zwPvAdoptLiveSel(key) {
+    try {
+      if (!key || key.charAt(0) !== '@') return null;
+      var _k265f = _zwPvAdoptFrozen[key];
+      if (_k265f === undefined || !globalThis.__zwAdoptFreshFor || !globalThis.__zwAdoptGen) return null;
+      var _k265r = globalThis.__zwAdoptFreshFor(_k265f, globalThis.__zwAdoptGen());
+      if (_k265r) return _k265r;
+      // 刀k265 后备：fresh 反查失绑（host `adopt_fresh_sel_for` reanchor None → 空串，
+      // menu enter2 重开形实证——k215 投影空串 → UA display:none 不解除 → 焦点拒）
+      // 回落冻结串。冻结串＝稳定化时 wrapper 现场 path（show/walk 调用点捕获），
+      // 与 base k215 直推 wrapper `__zwSelector` 同新鲜度；k233 失绑自身的降级语义
+      // 即「注入不触发、消费走 raw canonical」（js_dom_bridge.rs adopt_reanchor 注）。
+      return _k265f || null;
+    } catch (_eK265lv) { return null; }
+  }
+  // 刀k265：'@h' 槽 → 活代理解析（五 walk 站点共用）。解析序＝live sel 缓存 →
+  // frozen sel 缓存 → 即时代理——frozen 臂不可省：hint/stack ancestor 判定
+  // （_zwLdFlatContains 父链对象 identity 比较）要求命中原 sel-proxy，makeProxy
+  // 即时新对象使 ancestor=null → hide-all 误隐已开祖先（probe-k265-hint：静态
+  // 嵌套 hint2.showPopover() 把 hint1 挤出 top layer；frozen==原缓存键静态页恒命中）。
+  function _zwPvAdoptLiveProxy(key) {
+    try {
+      var _k265lv = _zwPvAdoptLiveSel(key);
+      if (!_k265lv) return null;
+      return _proxyCache[_k265lv] || _proxyCache[_zwPvAdoptFrozen[key]] || _makeProxy(_k265lv, null);
+    } catch (_eK265lp) { return null; }
+  }
+  // 刀k265（wptfyi-html）诊断通道：popover 状态机槽面只读快照——top-layer 注册键/模式、
+  // sel-proxy cache 键域覆盖、id 别名回映（按探测 id 列表）、指定 proxy 的键材料与
+  // canon 结果。页面侧 `__zw_pv_debug([el, ...probeIds])` 直读，供分裂脑类取证
+  //（k264 probe-e / k265 probe-i）；只读，不参与任何语义判定与注册路径。
+  globalThis.__zw_pv_debug = function (el) {
+    var out = { top: [], mode: {}, cacheMiss: 0, alias: {}, el: null };
+    try {
+      var _dk = Object.keys(_zwTopLayer);
+      for (var _di = 0; _di < _dk.length; _di++) {
+        if (!_zwTopLayer[_dk[_di]]) continue;
+        out.top.push(_dk[_di]);
+        out.mode[_dk[_di]] = _zwPvMode[_dk[_di]] || null;
+        try { if (!_proxyCache || !_proxyCache[_dk[_di]]) out.cacheMiss++; } catch (_eDcm) {}
+      }
+    } catch (_eDk) {}
+    try { // 刀k265：'@h' 槽 frozen 反查表快照（k265 后备臂取证——键集与 FreshFor 现值）
+      out.frozen = {};
+      var _fk = Object.keys(_zwPvAdoptFrozen);
+      for (var _fi = 0; _fi < _fk.length; _fi++) {
+        var _fv = _zwPvAdoptFrozen[_fk[_fi]];
+        var _ff = '';
+        try { if (typeof globalThis.__zwAdoptFreshFor === 'function' && typeof globalThis.__zwAdoptGen === 'function') _ff = String(globalThis.__zwAdoptFreshFor(_fv, globalThis.__zwAdoptGen()) || ''); } catch (_eFk) {}
+        out.frozen[_fk[_fi]] = { f: String(_fv), fresh: _ff, cached: !!(_proxyCache && (_proxyCache[_fv] || _proxyCache[_ff])) };
+      }
+    } catch (_eDfr) {}
+    try {
+      if (typeof globalThis._zwIdAliasKeyFor === 'function') {
+        var _ids = Array.prototype.slice.call(arguments, 1);
+        for (var _dj = 0; _dj < _ids.length; _dj++) {
+          var _ak = globalThis._zwIdAliasKeyFor(String(_ids[_dj]));
+          if (_ak) out.alias[String(_ids[_dj])] = String(_ak);
+        }
+      }
+    } catch (_eDa) {}
+    try {
+      if (el && el.__zwSelector !== undefined) {
+        var _ek = _elKey(el.__zwSelector, el.__zwHandle);
+        var _ck = String(_zwPvCanonKey(String(_ek), el.__zwHandle));
+        var _sk = String(_zwPvStableKey(String(_ek), el.__zwHandle, el.__zwSelector));
+        out.el = {
+          sel: String(el.__zwSelector),
+          h: el.__zwHandle == null ? null : String(el.__zwHandle),
+          key: String(_ek),
+          canon: _ck,
+          stable: _sk,
+          inTop: out.top.indexOf(_ck) >= 0,
+          inTopS: out.top.indexOf(_sk) >= 0
+        };
+        // k233 收养状态读数：注册章集＋该 sel 的收养句柄可解析性（只读探测）
+        try {
+          var _akKeys = globalThis.__zwAdoptKeys ? Object.keys(globalThis.__zwAdoptKeys) : null;
+          out.adoptKeys = _akKeys;
+          if (el.__zwSelector && typeof globalThis.__zw_adopt_sel_identity === 'function') {
+            var _ah = null;
+            try { _ah = globalThis.__zw_adopt_sel_identity(String(el.__zwSelector)); } catch (_eAh) {}
+            out.adoptH = _ah == null ? null : String(_ah);
+            // 刀k265：收养句柄 attr 通道直测（host __zw_has_attr_handle 对收养静态节点是否解析）
+            try {
+              if (_ah != null && typeof __zw_has_attr_handle === 'function') {
+                out.adoptHAttr = __zw_has_attr_handle(_ah, 'popover') === '1';
+                var _ahP = null;
+                try { if (typeof __zw_get_attr_handle === 'function') _ahP = __zw_get_attr_handle(_ah, 'popover'); } catch (_eAhP) {}
+                out.adoptHAttrVal = _ahP == null ? null : String(_ahP);
+              }
+            } catch (_eAh2) {}
+          }
+        } catch (_eAdk) {}
+      }
+    } catch (_eDe) {}
+    return out;
+  };
   // 刀110：spec document's showing popover / hiding popover nesting count 守卫槽
   //（show popover 算法 step 1 与 hide popover 算法 nestedHide 计数的 shim 域等价）。
   // 刀117：+opened in popover mode 册（elKey → 'auto'|'hint'，与内容属性解耦）、
@@ -1876,10 +2027,23 @@
         var _pv5400Ok = false;
         try {
           var _pv5400P = _proxyCache ? _proxyCache[key] : null;
+          if (!_pv5400P && key && key.charAt(0) === '@') {
+            try { _pv5400P = _zwPvAdoptLiveProxy(key) || _pv5400P; } catch (_ePv5400Lv) {}
+          }
           var _pv5400Cur = _zwDialogFocusedElR4600();
           _pv5400Ok = !!(_pv5400P && _pv5400Cur && (_pv5400Cur === _pv5400P || (_pv5400P.contains && _pv5400P.contains(_pv5400Cur)) || _zwLdFlatContains(_pv5400P, _pv5400Cur) || _zwDialogShadowInclContains(_pv5400P, _pv5400Cur)));
         } catch (_ePv5400R) { _pv5400Ok = false; }
-        if (_pv5400Ok) _zwDialogRunFocusingStepsR4600(_pv5400Pf);
+        if (_pv5400Ok) {
+          // 刀k265：还原目标仍含于正在关闭的 popover（hide 后 UA display:none 域）→
+          // 非 focusable area，focusing steps no-op（spec focusing steps 只聚焦
+          // focusable area；corner cases『focused element is display:none inside the
+          // popover』钉面）。containment 四通道与上方判定同形。
+          var _pv5400Tg = true;
+          try {
+            _pv5400Tg = !(_pv5400Pf === _pv5400P || (_pv5400P.contains && _pv5400P.contains(_pv5400Pf)) || _zwLdFlatContains(_pv5400P, _pv5400Pf) || _zwDialogShadowInclContains(_pv5400P, _pv5400Pf));
+          } catch (_eK265tg) { _pv5400Tg = true; }
+          if (_pv5400Tg) _zwDialogRunFocusingStepsR4600(_pv5400Pf);
+        }
       }
     } finally {
       _zwPvHideNest--;
@@ -1920,9 +2084,16 @@
       var k = keys[i];
       if (!_zwTopLayer[k]) continue;
       var p = _proxyCache ? _proxyCache[k] : null;
+      if (!p && k.charAt(0) === '@') {
+        // 刀k265：'@h' 收养槽解析回 live sel 域（同 LD walk）。
+        try { p = _zwPvAdoptLiveProxy(k); } catch (_ePvDhWf) { p = null; } // 刀k265：'@h' 槽回 live sel 域
+      }
       if (!p) { delete _zwTopLayer[k]; _zwPvCleanupMode(k); if (k in _zwPvPosCache) delete _zwPvPosCache[k]; delete _expando[k + '::pvPrevFocusedR5400']; continue; }
       var contained = false;
       try { contained = (p === removedRoot) || !!(removedRoot.contains && removedRoot.contains(p)); } catch (_ePv167c) {}
+      try { if (!p.isConnected) contained = true; } catch (_ePvDhic) {}
+      // 刀k265：'@h' 槽元素已断连（remove 步内恒真）——isConnected 收容判定兜住
+      // sel/handle 跨族 contains 假阴；连带清掉历史孤儿槽（k264 级联的滞留 A 槽形）。
       if (!contained) continue;
       delete _zwTopLayer[k];
       _zwPvCleanupMode(k);
@@ -2277,7 +2448,7 @@
           var _icShow = false;
           try {
             var _icSel = cur.__zwSelector || null, _icHd = cur.__zwHandle || null;
-            var _icKey = _elKey(_icSel, _icHd);
+            var _icKey = _zwPvStableKey(_elKey(_icSel, _icHd), _icHd, _icSel); // 刀k265：top-layer 豁免门槽键同域
             _icShow = !!_zwTopLayer[_icKey] && _zwPopoverTypeOrImplicit(_icSel, _icHd) !== null && _zwIsConnected(_icSel, _icHd);
           } catch (_icPs) { _icShow = false; }
           if (!_icShow) return true;
@@ -2679,6 +2850,12 @@
       for (var _ppI = 0; _ppI < _ppKeys.length; _ppI++) {
         var _ppP = _proxyCache[_ppKeys[_ppI]];
         var _ppS = _ppP ? _ppP.__zwSelector : null;
+        if (!_ppS && typeof _zwPvAdoptLiveSel === 'function') {
+          // 刀k265：'@h' 收养槽键不在 _proxyCache（walk 回退是即时代理不缓存）——
+          // showing 集合投影回 live sel 域，缺臂则 Rust `is_popover_showing` false
+          // → UA display:none（menu redesign menulist 同通道，k215 注释）。
+          try { _ppS = _zwPvAdoptLiveSel(_ppKeys[_ppI]); } catch (_ePps) {}
+        }
         if (_ppS) _ppOut.push(_ppS);
       }
       return _ppOut.join(',');
@@ -3253,7 +3430,7 @@
     // proxy 的 canonical 形（__zwSelector/__zwHandle → _elKey，_ceConnKeyFor 同款），
     // 与 show/hide/toggle 核心入口 take 的 key 同形对齐。
     var _p109Key = '';
-    try { _p109Key = _zwPvCanonKey(_elKey(popoverEl.__zwSelector, popoverEl.__zwHandle) || '', popoverEl.__zwHandle) || ''; } catch (_e109k) { _p109Key = ''; }
+    try { _p109Key = _zwPvStableKey(_elKey(popoverEl.__zwSelector, popoverEl.__zwHandle) || '', popoverEl.__zwHandle, popoverEl.__zwSelector) || ''; } catch (_e109k) { _p109Key = ''; }
     try {
       if (_p109Key) {
         var _p109Invoker = (typeof _makeProxy === 'function') ? _makeProxy(trigger || '', triggerHnd) : null;
@@ -3570,6 +3747,7 @@
     var tSel = target.__zwSelector || null;
     var tHnd = target.__zwHandle || null;
     var tKey = _elKey(tSel, tHnd);
+    var _k265tk = _zwPvStableKey(tKey, tHnd, tSel); // 刀k265：popover source 存读同域（dialog/details 存保持 tKey）
     var tTag = '';
     try { tTag = String(target.tagName || '').toUpperCase(); } catch (_eInvTag) { return; }
     var invokerProxy = _makeProxy(triggerSel, triggerHnd);
@@ -3729,7 +3907,7 @@
         // 刀107：source 通道——retarget 后的 invoker 存 store，show/hide/toggle 核心
         // 入口 take 传入 beforetoggle/toggle（toggleevent-source-attribute-retargeting
         // T1/T3；直接调用无条目 source null 不变）。
-        _zwPopoverInvokerSourceR4400[tKey] = _zwK107RetargetInvokerSource(invokerProxy, target);
+        _zwPopoverInvokerSourceR4400[_k265tk] = _zwK107RetargetInvokerSource(invokerProxy, target);
         if (cmd === 'show-popover') target.showPopover();
         else if (cmd === 'hide-popover') target.hidePopover();
         else target.togglePopover();
@@ -3823,7 +4001,7 @@
       // InvalidStateError 等吞（spec 激活行为不外抛）；take-at-entry 已消费 store，兜底清理。
       delete _zwDialogInvokerSourceR4400[tKey];
       delete _zwDetailsToggleSourceR4400[tKey];
-      delete _zwPopoverInvokerSourceR4400[tKey];
+      delete _zwPopoverInvokerSourceR4400[_k265tk];
     }
   }
   // 刀k210（wptfyi-html）：menu redesign menuitem 激活行为机（tentative 语料
@@ -4222,6 +4400,9 @@
   globalThis.__zwK215MenuTargetHidden = function (key) {
     try {
       var _k215T = _proxyCache[key];
+      if (!_k215T && typeof _zwPvAdoptLiveProxy === 'function' && key && key.charAt(0) === '@') {
+        try { _k215T = _zwPvAdoptLiveProxy(key); } catch (_eK265mth) {}
+      } // 刀k265：stable 槽键 cache miss 补解析（hide 完成点持 stable 键）
       if (!_k215T) return;
       for (var _k215I in _zwK210MenuInvokerOfTarget) {
         if (_zwK210MenuInvokerOfTarget[_k215I] === _k215T) delete _zwK210MenuInvokerOfTarget[_k215I];

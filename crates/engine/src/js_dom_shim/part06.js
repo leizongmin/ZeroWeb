@@ -7625,6 +7625,10 @@
         var _escK = _escKeys[_escI];
         if (!_zwTopLayer[_escK]) continue; // stale 键
         var _escP = _proxyCache ? _proxyCache[_escK] : null;
+        if (!_escP && _escK.charAt(0) === '@') {
+          // 刀k265：'@h' 收养槽解析回 live sel 域（handle 域代理 host 通道不解析——j5 实证）。
+          try { _escP = _zwPvAdoptLiveProxy(_escK); } catch (_eEscWf) { _escP = null; } // 刀k265：'@h' 槽回 live sel 域
+        }
         if (!_escP) continue;
         var _escS = _escP.__zwSelector || null;
         var _escH = _escP.__zwHandle || null;
@@ -27090,6 +27094,7 @@
       while (_tlCur && _tlG++ < 64) {
         var _tlK = null;
         try { _tlK = _tlCur.__zwSelector || null; } catch (_eTlK) { _tlK = null; }
+        if (_tlK) { try { _tlK = _zwPvStableKey(_elKey(_tlK, _tlCur.__zwHandle), _tlCur.__zwHandle, _tlK); } catch (_eTlSk) {} } // 刀k265：top-layer 查询槽键同域
         if (_tlK && _zwTopLayer[_tlK]) return sel;
         try { _tlCur = _tlCur.parentNode; } catch (_eTlP) { break; }
       }
