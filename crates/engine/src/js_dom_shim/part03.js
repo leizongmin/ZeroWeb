@@ -25620,6 +25620,60 @@
     return function (_ev) { return _zwCallHandlerDocBase(fnC, this, _ev); };
   }
 
+  // 刀k266：event handler 处理算法返回值语义——handler（on* IDL 属性/内容属性编译）
+  // 调用返回 false 等价 preventDefault（仅 cancelable 事件；返回值本身透传给调用方）。
+  // addEventListener 注册的 listener 返回值恒忽略，wrapper 只用于 handler 槽 record
+  //（part04 on* IDL setter＋本文件 _ensureInlineHandler 编译站经 _zwK266SlotSet 入桶）。
+  // https://html.spec.whatwg.org/multipage/webappapis.html#the-event-handler-processing-algorithm
+  function _zwK266HandlerWrap(fn) {
+    return function (ev) {
+      var _r = fn.call(this, ev);
+      if (_r === false && ev && ev.cancelable === true
+          && typeof ev.preventDefault === 'function') {
+        try { ev.preventDefault(); } catch (_eK266pd) {}
+      }
+      return _r;
+    };
+  }
+  // 刀k266：event handler 单槽 record——EventHandler 是单操作 callback interface，
+  // callable 与非 callable 对象（含 boxed Number/String）都是合法 handler 值：首次从
+  // null 变为 handler 值时在**当时监听器序位**登记唯一 listener record（带槽标记，
+  // 与 addEventListener 注册的普通 record 同桶并存）；后续 IDL setter／内容属性重编译
+  // 只换 record.fn（槽位复用，序位保持）；primitive/null 清槽摘监听。record.fn 对
+  // callable 存 k266 wrapper（返回 false 取消语义），对非 callable 对象存共享 inert
+  // 哑元（见下方注）。
+  // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-attributes
+  function _zwK266SlotOf(key, type) {
+    var arr = _listenerStore[key] && _listenerStore[key][type];
+    if (!arr) return null;
+    for (var i = 0; i < arr.length; i++) if (arr[i] && arr[i]._zwK266Slot) return arr[i];
+    return null;
+  }
+  // 刀k266：非 callable 对象 handler 的槽内哑元——现代 spec「get the current value of
+  // the event handler」只把 callable 转 callback，非 callable 对象值 handler **不生效**
+  // 且 handleEvent 不 Get（handleEvent-ignored 定谳面：getter 注入的 unreached 不触发）；
+  // 对象值仅存储（getter round-trip）＋占监听序位（spec-example「registered when first
+  // set to an object value」面）。共享单例零 per-record 分配。
+  var _zwK266Inert = function _zwK266Inert() {};
+  function _zwK266SlotSet(key, type, raw) {
+    var fn = typeof raw === 'function' ? _zwK266HandlerWrap(raw)
+      : (raw && typeof raw === 'object' ? _zwK266Inert : null);
+    if (!fn && (!_listenerStore[key] || !_listenerStore[key][type])) return; // 清槽路径无表即无槽，不建空结构
+    if (!_listenerStore[key]) _listenerStore[key] = {};
+    if (!_listenerStore[key][type]) _listenerStore[key][type] = [];
+    var slot = _zwK266SlotOf(key, type);
+    if (fn) {
+      if (slot) { slot.fn = fn; return; }
+      _listenerStore[key][type].push({ fn: fn, capture: false, once: false, _zwK266Slot: true });
+      return;
+    }
+    if (slot) {
+      var arr = _listenerStore[key][type];
+      var ix = arr.indexOf(slot);
+      if (ix >= 0) arr.splice(ix, 1);
+    }
+  }
+
   // R2934 inline HTML event handler 编译（`<button onclick="...">`）：on* getter 无 JS 设值时回落编译
   // 元素的 on* 属性串为函数（spec 近似：`new Function('event', 'with(document){with(this){ <code> }}')`，
   // this=元素），缓存 + 注册进 _listenerStore[key]（使 dispatchEvent/click 触发）。JS 设值优先（set trap 覆盖），
@@ -25654,7 +25708,7 @@
       } catch (_e) {}
     }
     if (!_onHandlers[key]) _onHandlers[key] = {};
-    if (!code) { _onHandlers[key][type] = false; return; } // 查无 → 缓存 false（getter 返 null）
+    if (!code) { _onHandlers[key][type] = false; _zwK266SlotSet(key, type, null); return; } // 查无 → 缓存 false（getter 返 null）＋清槽（R134 置 undefined 后新 attr 为空体）
     var fn = null;
     // security-hardening M2-s7：script-src-attr 检查点——处理器编译前按内容 hash 判定
     //（unsafe-hashes 语义；`__zwCspAttrAllowed` 回调入队 violation）；阻止 → 缓存
@@ -25664,6 +25718,7 @@
     // 基准：此处以**未包装的属性原文**判）。
     if (typeof __zwCspAttrAllowed === 'function' && __zwCspAttrAllowed(code) !== '1') {
       _onHandlers[key][type] = false;
+      _zwK266SlotSet(key, type, null);
       return;
     }
     try {
@@ -25675,12 +25730,24 @@
     } catch (_e) {
       globalThis.__zwAttrClear = false;
       _onHandlers[key][type] = false;
+      _zwK266SlotSet(key, type, null);
       return;
     } // 编译失败（语法错）→ 视为无 handler
+    // 刀k266：handler 编译源形 toString——spec 编译结果是具名 function（名 = 内容属性
+    // 名；形参 = event 单参，body/frameset 的 onerror 是 OnErrorEventHandler 五参），
+    // 源文本为属性体原文。shim 实编译走 with-scope native Function＋换基包装（toString
+    // 为包装源文本），getter 出口对象覆写 toString 回 spec 形（属性体逐字）。
+    // https://html.spec.whatwg.org/multipage/webappapis.html#compiling-an-event-handler-encoding
+    try {
+      var _zwK266Parms = (type === 'error'
+          && (_zwTagFast(sel, handle) === 'BODY' || _zwTagFast(sel, handle) === 'FRAMESET'))
+        ? 'event, source, lineno, colno, error' : 'event';
+      fn.toString = function () { return 'function ' + attr + '(' + _zwK266Parms + ') {\n' + code + '\n}'; };
+    } catch (_eK266ts) {}
     _onHandlers[key][type] = fn;
-    if (!_listenerStore[key]) _listenerStore[key] = {};
-    if (!_listenerStore[key][type]) _listenerStore[key][type] = [];
-    _listenerStore[key][type].push({ fn: fn, capture: false, once: false });
+    // 刀k266：编译站单槽复用——已有 handler 槽（IDL setter 首设/前次编译）只换 fn
+    // 保序位；无槽则在当时序位登记（内容属性首编译时点）。wrapper 语义见工厂注。
+    _zwK266SlotSet(key, type, fn);
   }
 
   // R2946 <body on*> 内容属性 → window.on* 反射（HTML spec：body 元素的 WindowEventHandlers 内容属性

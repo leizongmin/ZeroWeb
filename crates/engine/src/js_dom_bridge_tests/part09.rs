@@ -8745,7 +8745,8 @@ fn test_window_onerror_legacy_five_arg_adapter_and_report_position_s336() {
             .execute("globalThis.__zlog.join('|')")
             .unwrap()
             .value,
-        "ev-filename=",
-        "null 赋值摘 adapter——仅 event 形 listener 触发（filename='' shim 缺省）"
+        "ev-filename=https://wpt.test/t.html",
+        "null 赋值摘 adapter——仅 event 形 listener 触发（filename 缺省＝页面 URL——\
+         刀k266 对齐 spec report-the-exception 的 API base URL，WPT reporterror.any 定谳面）"
     );
 }

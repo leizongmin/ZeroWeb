@@ -21397,16 +21397,28 @@
   // https://html.spec.whatwg.org/multipage/webappapis.html#dom-report-error
   // s336（报告位置保真）：可选 (filename, lineno, colno) 形参——strict classic
   // 抛错面（script_gen strict tail）传 script src / 页面 URL 与非零行列；缺省
-  // 回落 ''/0/0（基线包装与既有调用零位移）。data-url 断言 lineno/colno 非零
+  // 回落页面 URL/1/1（reporterror.any 断言 filename=页面 URL、lineno/colno>0；
+  // 既有内部调用方不消费事件字段零位移）。data-url 断言 lineno/colno 非零
   // number、url 非空——window.onerror 五参经 part06 legacy adapter 从事件特性读。
+  // 刀k266：reportError(error) 第一参必传（缺参 TypeError）；error 值**零属性读**
+  // 落事件 error 槽（任意 throwable 原值透传；getter 注入对象不可触达——WPT
+  // reporterror "doesn't invoke getters"），message 仅 Error 实例读 name/message
+  // 派生（实现自定义描述串），非 Error 走 String 外观（不触属性）。
+  // https://html.spec.whatwg.org/multipage/webappapis.html#dom-report-error
   globalThis.reportError = function (reason, filename, lineno, colno) {
+    if (arguments.length < 1) {
+      throw new TypeError("Failed to execute 'reportError' on 'Window': 1 argument required, but only 0 present.");
+    }
     try {
-      var msg = (reason && (reason.message || reason.name)) ? String(reason.message || reason.name) : String(reason);
+      var msg;
+      try {
+        msg = (reason instanceof globalThis.Error) ? String(reason.message || reason.name) : String(reason);
+      } catch (_eK266m) { msg = 'Uncaught'; }
       var ev = new ErrorEvent('error', {
         message: msg,
-        filename: filename == null ? '' : String(filename),
-        lineno: lineno == null ? 0 : (Number(lineno) || 0),
-        colno: colno == null ? 0 : (Number(colno) || 0),
+        filename: filename == null ? String(globalThis.location && globalThis.location.href || '') : String(filename),
+        lineno: lineno == null ? 1 : (Number(lineno) || 0),
+        colno: colno == null ? 1 : (Number(colno) || 0),
         error: reason
       });
       if (typeof globalThis.dispatchEvent === 'function') globalThis.dispatchEvent(ev);

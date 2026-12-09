@@ -5597,10 +5597,9 @@
               if (globalThis._ZW_PREFIXED_HANDLER_TYPES && globalThis._ZW_PREFIXED_HANDLER_TYPES[_r107n]) {
                 _r107n = globalThis._ZW_PREFIXED_HANDLER_TYPES[_r107n];
               }
-              var _r134OldFn = _onHandlers[key] && _onHandlers[key][_r107n];
-              if (typeof _r134OldFn === 'function' && _listenerStore[key] && _listenerStore[key][_r107n]) {
-                _listenerStore[key][_r107n] = _listenerStore[key][_r107n].filter(function (l) { return l.fn !== _r134OldFn; });
-              }
+              // 刀k266：旧编译条目移除改由编译站槽位复用承担（_ensureInlineHandler 经
+              // _zwK266SlotSet 换 fn 保序位；查无/CSP/编译失败路径清槽），不再 filter
+              // +追加把 handler record 重排到队尾。
               if (_onHandlers[key]) _onHandlers[key][_r107n] = undefined;
               // R152：重编译用**刚写入的值 v**——host set_attr 异步批处理，回读快照会拿到
               // 旧体重新编译出旧 fn（remove-unscopable 六变体只跑首个体根因）。
@@ -5736,6 +5735,20 @@
               else if (typeof __zw_has_attr_lw === 'function') _rmExisted = __zw_has_attr_lw(sel, n) === '1';
               else if (typeof __zw_has_attr === 'function') _rmExisted = __zw_has_attr(sel, n) === '1';
             } catch (_e) {}
+            // 刀k266：on* 内容属性移除失活步——spec changed steps：内容属性移除 →
+            // event handler 内部 raw 值置 null（失活：getter null、监听槽摘除）；重设
+            // 同内容属性经 R134 重编译再激活（removal.window「re-activated even if
+            // content is the same」面；槽模型下旧编译 record 不再被 setter filter，
+            // 失活须由本步承担）。仅属性在场时失活（miss no-op 不动 JS 设值面）。
+            // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-content-attributes
+            if (_rmExisted && nLower.length > 2 && /^on[a-z]+$/.test(nLower)) {
+              var _r116onT = nLower.slice(2);
+              if (globalThis._ZW_PREFIXED_HANDLER_TYPES && globalThis._ZW_PREFIXED_HANDLER_TYPES[_r116onT]) {
+                _r116onT = globalThis._ZW_PREFIXED_HANDLER_TYPES[_r116onT];
+              }
+              if (_onHandlers[key]) _onHandlers[key][_r116onT] = null;
+              _zwK266SlotSet(key, _r116onT, null);
+            }
             // 刀111：popovertarget 移除变更步——清显式引用（popovertarget-reflection
             //「Removing the popovertarget attribute should remove the element from
             // element.popoverTargetElement」钉面；与 setAttribute 汇流钩同款）。
@@ -19386,18 +19399,19 @@
             globalThis.window['on' + _ot] = value;
             return true;
           }
-          var _prevH = _onHandlers[key] && _onHandlers[key][_ot];
-          if (typeof _prevH === 'function' && _listenerStore[key] && _listenerStore[key][_ot]) {
-            _listenerStore[key][_ot] = _listenerStore[key][_ot].filter(function (l) { return l.fn !== _prevH; });
-          }
-          if (typeof value === 'function') {
+          // 刀k266：event handler 单槽模型——callable 与非 callable 对象（boxed
+          // Number/String、普通对象）都是合法 handler 值：对象值存 raw（getter
+          // round-trip），首次设值经 _zwK266SlotSet 在当时序位登记监听；primitive/null
+          // 清槽摘监听（getter 返 null）；重复设值只换槽 fn（首次登记时点定序位，不再
+          // filter+追加重排）。见 _zwK266SlotSet（part03）注。
+          // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-attributes
+          if (value && (typeof value === 'function' || typeof value === 'object')) {
             if (!_onHandlers[key]) _onHandlers[key] = {};
             _onHandlers[key][_ot] = value;
-            if (!_listenerStore[key]) _listenerStore[key] = {};
-            if (!_listenerStore[key][_ot]) _listenerStore[key][_ot] = [];
-            _listenerStore[key][_ot].push({ fn: value, capture: false, once: false });
+            _zwK266SlotSet(key, _ot, value);
           } else {
             if (_onHandlers[key]) _onHandlers[key][_ot] = null;
+            _zwK266SlotSet(key, _ot, null);
           }
           return true;
         }

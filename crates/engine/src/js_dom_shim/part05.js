@@ -27039,6 +27039,17 @@
         throw new TypeError("Failed to construct 'ErrorEvent': Please use the 'new' operator, this DOM interface constructor cannot be called as a function.");
       }
       var ev = new ErrCtor(type, options);
+      // 刀k266：error 是 WebIDL any 成员——**present with undefined** 不折默认（与
+      // absent 有别）：init 显式 error: undefined 时属性须回 undefined，仅 absent 折
+      // null。泛型折叠 `!= null` 分不出两形（改泛 fold 牵全部事件子类锚定面），在
+      // ErrorEvent 专属 Guarded 收口重置（reporterror.any `reportError(undefined)`
+      // 断言事件 error === undefined）。
+      try {
+        if (ev && options && typeof options === 'object'
+            && Object.prototype.hasOwnProperty.call(options, 'error')) {
+          ev.error = options.error;
+        }
+      } catch (_eK266ee) {}
       return ev;
     };
     Guarded.prototype = ErrCtor.prototype;
