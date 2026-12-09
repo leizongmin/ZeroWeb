@@ -2367,7 +2367,14 @@
           // 实证）。门未激活零变化（host 读热路径不动）。
           var _tcFused324 = (typeof _zwFusedTextSel === 'function') ? _zwFusedTextSel(sel) : null;
           if (_tcFused324 !== null) return _tcFused324;
-          return typeof __zw_get_text_lw === 'function' ? __zw_get_text_lw(sel) : __zw_get_text(sel);
+          // 刀k263：move-out 内容快照回落——活读空（章 miss）＋快照非空时返摘挂时点
+          // 内容（k262 案卷 Fix B：sel 子 move 后 textContent 空读；helper 头注全案）。
+          var _tcK263Live = typeof __zw_get_text_lw === 'function' ? __zw_get_text_lw(sel) : __zw_get_text(sel);
+          if ((_tcK263Live == null || _tcK263Live === '') && typeof _zwK263SnapOf === 'function') {
+            var _tcK263s = _zwK263SnapOf(key, 'text');
+            if (_tcK263s != null) return _tcK263s;
+          }
+          return _tcK263Live;
         }
         // js-dom M3 R95：`<template>`.content（HTMLTemplateElement，spec `the-template-element`：
         // 模板内容放 inert DocumentFragment）。lit-html 的 Template.createElement 路径：
@@ -2939,7 +2946,15 @@
           // 失败）回落 host 直读；空串是合法融合结果（T68：桶门激活且唯一子移除后的
           // 空视图——`||` 折叠会把它交回 stale host 串，t67-minrepro caseC 根因）。
           var _t68FusedIh = _zwFusedInnerHtmlSel(sel);
-          return _t68FusedIh != null ? _t68FusedIh : __zw_get_inner_html(sel);
+          if (_t68FusedIh != null) return _t68FusedIh;
+          // 刀k263：move-out 内容快照回落——活读空（章 miss）＋快照非空时返摘挂时点
+          // 内容（textContent 同款；k262 案卷 Fix B 容器序列化的 kids 投影经子读修复）。
+          var _ihK263Live = __zw_get_inner_html(sel);
+          if ((_ihK263Live == null || _ihK263Live === '') && typeof _zwK263SnapOf === 'function') {
+            var _ihK263s = _zwK263SnapOf(key, 'html');
+            if (_ihK263s != null) return _ihK263s;
+          }
+          return _ihK263Live;
         }
         // `element.outerHTML`（getter）：含自身 tag/属性 + 子树序列化。sel-based（已挂载）经 host
         // `__zw_get_outer_html` 真实序列化（含 void 元素 + 属性转义）。R3201：handle-only（createElement 未挂载）
@@ -10674,6 +10689,10 @@
                   }
                 }
               } catch (_eRe334) {}
+              // 刀k263：sel→sel move 无 shim 摘挂 Remove（host wire 自带 reparent，
+              // 10645 注）——wire 发射前快照（此刻引擎树仍在旧章位，活读有效）；
+              // removed 重插形活读空、回捕逻辑保旧（helper 头注）。
+              _zwK263SnapshotContentBeforeDetach(child);
               try { __zw_insert_adjacent_sel_element(sel, 'beforeend', _r334WireChildSel); } catch (_e334w) {}
               try {
                 // 尾簇 6c：wire 落点记录——up 内变异 post-up 结算的目标身份（本 turn
@@ -10840,6 +10859,9 @@
                     && !(typeof globalThis.__zw_is_ce_host === 'function'
                         && globalThis.__zw_is_ce_host(child)));
                 if (_mvIdx >= 0 || _mvK261Chapter) {
+                  // 刀k263：摘挂前内容快照（helper 头注全案）——move-in 后旧章 miss
+                  // 的 textContent/innerHTML 空读回落摘挂时点内容。
+                  _zwK263SnapshotContentBeforeDetach(child);
                   if (!child.__zwSelPathWrite) {
                     // 45 号 shadow-dom-rendering M3：selector 章子改走 Remove（engine
                     // `Remove` 臂按 selector 键 detached_stash——同批 move-in
@@ -11788,6 +11810,59 @@
             }
           } catch (_eK260snap) {}
         }
+        // 刀k263（k262 案卷 §五 Fix B 主案）：摘挂前**内容快照**——sel 章子移动/移除后
+        // 身份章在引擎树 miss（detached 容器子树与旧章位置双重不可寻址；zz-probe-k263-r4
+        // 取证：k233 收养注册门排除 `#` 锚定浅方言＝查询返回点零收养 aK=no，三目的地
+        // attached/detached/SR post-drain textContent/innerHTML/childNodes 全空读，同
+        // turn 活＝pending overlay），桥读回落快照。快照在**源侧摘挂时点**捕获（k260
+        // attr 快照同形、五站点：k260 同三站点＋R334 appendChild／R334b insertBefore
+        // 的 sel→sel wire 发射点——该两臂 host wire 自带 reparent、无 shim 摘挂 Remove；
+        // 内容仍寻址时 lw/fused 读），elKey 键控，无代际清
+        // （R122 实例层既有语义）。活读非空优先活值（move-back 复活章时读真值）；
+        // 已有快照且活读空＝子已 stale 的二次移动回捕，保旧防把首捕内容冲毁为空。
+        // 已知取舍：①冻结章被同形新元素复用时活读命中占位者优先于快照（knife228 rot
+        // 既有面，快照不新增）；②childNodes/结构读与 outerHTML 序列化不在本刀（结构
+        // 面需快照物化机械／tag+attr 合成，挂账）；③快照内容冻结于最后摘挂时点——
+        // stale 窗内子树写本就经旧章 miss 丢失（既有写面缺口），快照不改变写语义。
+        // 成本：每次摘挂 2 次桥读（text+html），摘挂非热路径，k260 同判。
+        // store 形制：本块函数声明位于 get trap 体内——每次 trap 调用重新 hoist，
+        // trap 作用域 `var` 的赋值因属性早返回永不执行（首跑探针 TypeError 实证，
+        // k260/k261 不踩是因为纯函数声明 hoist 即活、体只调外层）；共享 store 改挂
+        // globalThis 惰性初始化（k233 `__zwAdoptKeys` 同层先例：sel 键控注册表、
+        // 变更路径写、trap 读）。
+        function _zwK263Store() {
+          var m = globalThis.__zwK263Snaps;
+          if (!m || typeof m !== 'object') { m = {}; globalThis.__zwK263Snaps = m; }
+          return m;
+        }
+        function _zwK263SnapshotContentBeforeDetach(childNode) {
+          if (!childNode || childNode.nodeType !== 1 || childNode.__zwHandle) return;
+          var s = childNode.__zwSelector;
+          if (!s) return;
+          s = String(s);
+          if (!s || s.indexOf('zwsh') === 0 || s.indexOf('|') >= 0) return;
+          var k263key;
+          try { k263key = _elKey(s, null); } catch (_eK263k) { return; }
+          if (!k263key) return;
+          try {
+            var tx = (typeof __zw_get_text_lw === 'function') ? __zw_get_text_lw(s) : null;
+            if (tx == null && typeof __zw_get_text === 'function') tx = __zw_get_text(s);
+            var ih = (typeof _zwFusedInnerHtmlSel === 'function') ? _zwFusedInnerHtmlSel(s) : null;
+            if (ih == null && typeof __zw_get_inner_html === 'function') ih = __zw_get_inner_html(s);
+            var prev = _zwK263SnapOf(k263key, 'text');
+            var prevHtml = _zwK263SnapOf(k263key, 'html');
+            tx = (tx == null || tx === '') ? (prev || '') : String(tx);
+            ih = (ih == null || ih === '') ? (prevHtml || '') : String(ih);
+            _zwK263Store()[k263key] = { text: tx, html: ih };
+          } catch (_eK263snap) {}
+        }
+        function _zwK263SnapOf(k263key, field) {
+          var m = globalThis.__zwK263Snaps;
+          var e = (k263key && m) ? m[k263key] : null;
+          if (!e) return null;
+          var v = e[field];
+          return v ? String(v) : null;
+        }
         // 刀k261（k259 立案「章值重算与 engine drain 发射序对齐」根修）：CE 外摘挂
         // wire 章发射前重算 helper——三个 sel 元素摘挂发射站点共用（R125 removeChild
         // 摘挂臂、appendChild→handle 容器 move-in 摘挂臂、元素 proxy 自摘 `remove`
@@ -12437,6 +12512,7 @@
               }
               if (sel && child.__zwSelector && !child.__zwHandle) {
                 _zwK260SnapshotAttrsBeforeRemove(child, _r125Sel);
+                _zwK263SnapshotContentBeforeDetach(child);
               }
               try { if (typeof __zw_remove === 'function') __zw_remove(_r125Wire); } catch (_eR125r) {}
               _zwMarkRemoved(_r125Sel);
@@ -12836,6 +12912,9 @@
                 _r334bTarget = refNode.__zwSelector;
                 _r334bPos = 'beforebegin';
               }
+              // 刀k263：sel→sel move wire 前快照（R334 appendChild 同案——host wire
+              // 自带 reparent 无 shim 摘挂，此刻旧章位活读有效）。
+              _zwK263SnapshotContentBeforeDetach(newNode);
               try {
                 if (_r334bTarget) __zw_insert_adjacent_sel_element(_r334bTarget, _r334bPos, _r334bWireChildSel);
                 else __zw_insert_adjacent_sel_element(sel, 'beforeend', _r334bWireChildSel);
@@ -14454,6 +14533,7 @@
                 _k261Wire = _zwK261FreshSelWire(String(sel).slice(0, _k261Sep), ceSelf, sel) || sel;
               }
               _zwK260SnapshotAttrsBeforeRemove(ceSelf, sel);
+              _zwK263SnapshotContentBeforeDetach(ceSelf);
               __zw_remove(_k261Wire);
               _zwMarkRemoved(sel);
               try { ceSelf.__zwLastRemoveWireSel = _k261Wire; } catch (_eK261s) {}
