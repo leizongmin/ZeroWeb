@@ -19687,9 +19687,21 @@
       // R50：同步脚本内已 append（快照未含）/ 已 remove（快照仍含）的元素按 matches 并入/剔除
       //（WPT own-props 顺序：append 后再取集合，快照查询看不到新元素）。
       if (liveSpec && typeof liveSpec.matches === 'function') {
-        for (var _p = 0; _p < _zwPendingRemoved.length; _p++) {
+        // 刀k262：scoped 集合构建期剔除改**作用域桶**——R333 added 并入已改桶取（下方
+        // _r333Cand），removed 剔除仍扫全局表＝不对称：sel 子 move-out 时全局墓碑
+        //（_zwHCLiveInvalidate removed 臂 `_zwSafePush(_zwPendingRemoved, …)`）会误剔
+        // **新父 scoped 集合**的合法成员——move-in 后同 turn 读 children 恒 0
+        //（zz-probe-k262 r1 T1／r3 D3 实证：childNodes/firstElementChild/
+        // childElementCount 同 turn 见子，唯 children 集合 0；apply 换代清全局表后
+        // 自愈＝post-drain 1 的时序伪象）。scoped 成员资格的权威＝作用域注册表/桶，
+        // 全局表只该服务文档级集合。桶 removed 仍滤本作用域真摘除（子移出容器时
+        // bucket(scope).removed 记账照常剔）。
+        var _k262Rem = (liveSpec.scopeHandle || liveSpec.scopeSel)
+          ? _zwPendBucket(liveSpec.scopeSel || null, liveSpec.scopeHandle || null).removed
+          : _zwPendingRemoved;
+        for (var _p = 0; _p < _k262Rem.length; _p++) {
           for (var _pi = els.length - 1; _pi >= 0; _pi--) {
-            if (els[_pi] === _zwPendingRemoved[_p]) els.splice(_pi, 1);
+            if (els[_pi] === _k262Rem[_p]) els.splice(_pi, 1);
           }
         }
         // R333：scoped 集合（scopeHandle/scopeSel 非空）的构建期并入改从**作用域桶**取——
@@ -21355,14 +21367,23 @@
       // slice32（RP-3）：同名新集合重装（换代/重装）后旧 NA 集合停维护。
       if (lc.dead) continue;
       if (remFlat.length) {
-        var out = [];
-        var els = lc.elements();
-        for (var e = 0; e < els.length; e++) {
-          var drop = false;
-          for (var r = 0; r < remFlat.length; r++) if (els[e] === remFlat[r]) { drop = true; break; }
-          if (!drop) _zwSafePush(out, els[e]);
+        // 刀k262：scoped 集合的移除剔除加**作用域门**——写侧 added 并入已有 R333 门
+        //（下方 _r333Gate：mutation 容器 === 作用域容器），removed 剔除无门＝同款
+        // 不对称：容器 A 成员再 move 到容器 B 时，A 的 move-out 全局 remFlat 会把
+        // 该成员从**已建 B 集合**误剔（B 注册表仍持、rebuild 才复活——写侧维护的
+        // 缓存集合恒陈旧）。文档级集合维持全局剔除（R50 语义不变）。
+        var _k262ScopedDrop = !(lc.scopeHandle || lc.scopeSel)
+          || (lc.scopeHandle ? lc.scopeHandle === mutHandle : lc.scopeSel === mutSel);
+        if (_k262ScopedDrop) {
+          var out = [];
+          var els = lc.elements();
+          for (var e = 0; e < els.length; e++) {
+            var drop = false;
+            for (var r = 0; r < remFlat.length; r++) if (els[e] === remFlat[r]) { drop = true; break; }
+            if (!drop) _zwSafePush(out, els[e]);
+          }
+          if (out.length !== els.length) lc.replace(out);
         }
-        if (out.length !== els.length) lc.replace(out);
       }
       // R120：作用域集合（element 级、detached 容器上建立）——mutation 发生在集合作用域
       // 容器上时放行（WPT Element-getElementsByTagNameNS live collection：context =
