@@ -5,9 +5,11 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（367）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（369）
 
+- 2026-12-10 [引擎桥测 per-step-pristine apply 模型必须步间重播种 shim 视图——k261 起 wire 章重算前提由渲染器 apply 通知承载](bugs/2026-12/2026-12-10-bridge-per-step-pristine-apply-needs-shim-viewsync.md) — engine
 - 2026-12-09 [语法通道页面级 drain 时序彩票——单跑对比无意义，N 连跑定性](bugs/2026-12/2026-12-09-syntax-page-drain-timing-lottery.md) — wpt-runner, engine/js-dom-shim
+- 2026-12-09 [js_dom_shim get trap 体内 var 状态是死区——函数声明 hoist 即活而赋值不可达](bugs/2026-12/2026-12-09-js-dom-trap-body-var-state-dead-zone.md) — engine
 - 2026-12-09 [el.remove() 不经 parentNode.removeChild——DOM 移除面补偿须双站点](bugs/2026-12/2026-12-09-element-remove-bypasses-removechild-route.md) — engine/js-dom-shim
 - 2026-12-08 [RTL 容器 scrollWidth 不计左向溢出——聚合表 RTL 缺左向扩展，shim 侧首子元素修正](bugs/2026-12/2026-12-08-rtl-container-scrollwidth-misses-leftward-overflow.md) — engine/js-dom-shim
 - 2026-12-08 [永不 drain 的直连单测对记账批撑开 pending 窗敏感](bugs/2026-12/2026-12-08-pending-window-kind-aware-gate.md) — zero-engine

@@ -1,7 +1,9 @@
-# 引擎桥测 per-step-pristine apply 模型必须步间重播种 shim 视图——k261 起 wire 章重算前提由渲染器 apply 通知承载
-
+---
 date: 2026-12-10
 modules: engine
+---
+
+# 引擎桥测 per-step-pristine apply 模型必须步间重播种 shim 视图——k261 起 wire 章重算前提由渲染器 apply 通知承载
 
 ## 问题
 

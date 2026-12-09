@@ -1,7 +1,9 @@
-# js_dom_shim get trap 体内 var 状态是死区——函数声明 hoist 即活而赋值不可达
-
+---
 date: 2026-12-09
 modules: engine
+---
+
+# js_dom_shim get trap 体内 var 状态是死区——函数声明 hoist 即活而赋值不可达
 
 ## 问题
 
