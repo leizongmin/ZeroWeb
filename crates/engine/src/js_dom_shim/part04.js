@@ -10807,6 +10807,20 @@
                 if (_mvOp && _mvOp.__zwSelector) _mvOldSel = _mvOp.__zwSelector;
                 else if (_mvOp && _mvOp.__zwHandle) _mvOldHandle = _mvOp.__zwHandle;
               } catch (_eMvO) {}
+              // 刀k261：drain 后缓章位置漂移使 `__zw_parent` 引擎上行 miss
+              //（mv2 探针 `mvDet opNull=true` 实证——与 station 3 `_rmParent=NULL`
+              // 同一章值解析根面），parentNode 读不可作旧父锚。子自身身份章复合形
+              // `父sel > tag:nth-child(k)` 的 ` > ` 前缀即旧父 sel 章（station 3
+              // 同款推导）；单段章（`#id` 形）无父段可取维持 null；shadow 域形
+              //（`zwsh` 前缀/竖线）非本臂语义维持 null。
+              if (!_mvOldSel && !_mvOldHandle && child && child.nodeType === 1
+                  && typeof child.__zwSelector === 'string' && child.__zwSelector) {
+                var _mvCs261 = String(child.__zwSelector);
+                if (_mvCs261.indexOf('zwsh') !== 0 && _mvCs261.indexOf('|') < 0) {
+                  var _mvSep261 = _mvCs261.lastIndexOf(' > ');
+                  if (_mvSep261 > 0) _mvOldSel = _mvCs261.slice(0, _mvSep261);
+                }
+              }
               if (_mvOldSel && typeof __zw_remove_child_at === 'function') {
                 var _mvIdx = -1, _mvKids = null;
                 try {
@@ -10815,7 +10829,17 @@
                     if (_mvKids[_mvi] === child) { _mvIdx = _mvi; break; }
                   }
                 } catch (_eMvK) {}
-                if (_mvIdx >= 0) {
+                // 刀k261：融合视图 identity miss 不阻断章线 move-out——`_childNodeList`
+                // 基底缓存只在 dom_html 换代清（part05:19046），摘首 drain 后条目 wrap
+                // 族与页面 proxy 身份断裂（rm5 决断探针 hit=-1），今日 `_mvIdx>=0` 门
+                // 整块跳过＝无 Remove＝源父残段＋shadow 序列化拷贝双现（mv2 探针形）。
+                // 有章元素子放行全块，k261 helper 以父 children 活集合独立 identity 源
+                // 重算线章；索引线（无章 innerHTML 视图子）与 CE 域门仍须真 `_mvIdx`
+                //（CE＋miss 维持今日整块跳过，s440 交叠语义不动）。
+                var _mvK261Chapter = !!(child && child.nodeType === 1 && child.__zwSelector
+                    && !(typeof globalThis.__zw_is_ce_host === 'function'
+                        && globalThis.__zw_is_ce_host(child)));
+                if (_mvIdx >= 0 || _mvK261Chapter) {
                   if (!child.__zwSelPathWrite) {
                     // 45 号 shadow-dom-rendering M3：selector 章子改走 Remove（engine
                     // `Remove` 臂按 selector 键 detached_stash——同批 move-in
@@ -10860,6 +10884,13 @@
                           _mvWire = _mvOldSel + ' > ' + _mvTag + ':nth-child(' + _mvEI + ')';
                         }
                       }
+                      // 刀k261：CE 外 move-in 摘挂同样发射前重算线章（helper 头注
+                      // 全案）——缓章位置漂移下 Remove miss → stash 无键 → append
+                      // 序列化拷贝孤儿双现（M3-A 描述面在非 CE 域的常驻形）。
+                      else if (!(typeof globalThis.__zw_is_ce_host === 'function'
+                          && globalThis.__zw_is_ce_host(child))) {
+                        _mvWire = _zwK261FreshSelWire(_mvOldSel, child, _mvWire) || _mvWire;
+                      }
                       _mvWireSel = _mvWire;
                       try { __zw_remove(_mvWire); } catch (_eMvR) {}
                     } else {
@@ -10886,7 +10917,7 @@
                   try { if (globalThis._zwNotifyIteratorsRemove) globalThis._zwNotifyIteratorsRemove(child); } catch (_eMvI) {}
                   try { if (globalThis.__zwAdjustRangesForRemove) globalThis.__zwAdjustRangesForRemove(child); } catch (_eMvR) {}
                   var _mvPv = _mvIdx > 0 ? (_mvKids[_mvIdx - 1] || null) : null;
-                  var _mvNx = _mvIdx + 1 < _mvKids.length ? (_mvKids[_mvIdx + 1] || null) : null;
+                  var _mvNx = (_mvIdx >= 0 && _mvIdx + 1 < _mvKids.length) ? (_mvKids[_mvIdx + 1] || null) : null;
                   try { _zwK91Set(child, 'parentNode',  null); } catch (_eMvP) {}
                   if (child._zwSelPendingParent) {
                     try { delete child._zwSelPendingParent; } catch (_eMvS) {}
@@ -11757,6 +11788,61 @@
             }
           } catch (_eK260snap) {}
         }
+        // 刀k261（k259 立案「章值重算与 engine drain 发射序对齐」根修）：CE 外摘挂
+        // wire 章发射前重算 helper——三个 sel 元素摘挂发射站点共用（R125 removeChild
+        // 摘挂臂、appendChild→handle 容器 move-in 摘挂臂、元素 proxy 自摘 `remove`
+        // sel 分支）。以父 sel 锚＋发射时点元素序重算**线章**（engine Remove wire
+        // 键），`child.__zwSelector` 身份章不改写（代理构造键/removed 标记键，ipm3
+        // 定谳）。s440 CE 域门维持原块不动（CE 域行为逐位不变，ip A/B 族 37 键依
+        // 赖）；本 helper 只补 CE 外域。门 11-14 落地早于 k227（12-07）ins_child_
+        // targets 批开始预解析与 pa2 apply 代际清表——交叠批次解析框已收敛；live-
+        // at-apply 解析在忠实 apply 前提下即发射框（journal 按发射序 apply，第 i
+        // 条 apply 时树态 == 第 i 条发射时 JS 融合视图），缓章「落位时点元素序」
+        // 才是错框（真实页 popover-focus P8/P9 永久树损坏：兄弟摘挂后缓章位置漂移
+        // → Remove 错位/miss → stash 错键/无键 → append 序列化拷贝孤儿双现）。守
+        // 卫：父或子章 shadow 域形态（`zwsh` 前缀/竖线，fastpath 专属）维持缓章；
+        // handle 子不涉 sel 线。索引语义与解析端一致：元素序 1-based，只数元素兄弟。
+        // https://drafts.csswg.org/selectors-4/#nth-child-pseudo
+        function _zwK261FreshSelWire(parentSel, childNode, childSel) {
+          if (!parentSel || !childNode || !childSel) return null;
+          if (childNode.nodeType !== 1 || childNode.__zwHandle) return null;
+          var ps = String(parentSel);
+          if (ps.indexOf('zwsh') === 0 || ps.indexOf('|') >= 0) return null;
+          var cs = String(childSel);
+          if (cs.indexOf('zwsh') === 0 || cs.indexOf('|') >= 0) return null;
+          // 帧源＝父 proxy 的 `children` 活集合（R358/R333 写侧增量维护，条目恒解析
+          // 原 proxy）。rm5 决断探针定谳其余源皆不可用：`_childNodeList` 基底缓存
+          // 只在 dom_html 换代清（part05:19046），摘首 drain 后仍返含已摘子的 stale
+          // 12 条，条目 wrap 族与页面 proxy 身份断裂（hit=-1）；qSA/裸
+          // `__zw_child_nodes`＋`_wrapNodeEntry` 条目携 apply 时点章（nth-child 1..9
+          // 连续）但同为 wrap 族身份 miss（qId=-1）。唯 children 活集合摘首 drain
+          // 后 9 条且尾条 identity 命中（kidsLen=9 kId=8 实证），identity 扫描直达
+          // 发射框元素序。集合缺位（页面从未读父 children）时现物化走 stale 基底
+          // ——扫不中返 null 回落缓章，与今日行为同，无新增回归面。父锚解析经
+          // `querySelector`（h2IsHost=true 实证 R100/R331 注册原 proxy 直达）。
+          var pq = null;
+          try {
+            pq = globalThis.document.querySelector(ps);
+          } catch (_eK261p) { return null; }
+          if (!pq) return null;
+          var kids = null;
+          try { kids = pq.children; } catch (_eK261c) { return null; }
+          if (!kids || typeof kids.length !== 'number') return null;
+          var ei = 0, hit = false;
+          try {
+            for (var k261i = 0; k261i < kids.length; k261i++) {
+              var k261e = kids[k261i];
+              if (!k261e || k261e.nodeType !== 1) continue;
+              ei++;
+              if (k261e === childNode) { hit = true; break; }
+            }
+          } catch (_eK261s) { return null; }
+          if (!hit || ei <= 0) return null;
+          var tag = '';
+          try { tag = String(childNode.localName || '').toLowerCase(); } catch (_eK261t) {}
+          if (!tag) return null;
+          return ps + ' > ' + tag + ':nth-child(' + ei + ')';
+        }
         if (prop === 'removeChild') {
           return function(child) {
             // R5340-glue：入口清同调用复用 memo——同一闭包被页面留存复用时
@@ -12342,6 +12428,12 @@
                 if (_r125Tag && _r125Idx >= 0 && _r125EI > 0) {
                   _r125Wire = sel + ' > ' + _r125Tag + ':nth-child(' + _r125EI + ')';
                 }
+              }
+              // 刀k261：CE 外摘挂同样发射前重算线章（helper 头注全案）——s440 门
+              // 11-14 收敛域时 k227/pa2 尚未落地，交叠批次解析框现已成形。
+              else if (!(typeof globalThis.__zw_is_ce_host === 'function'
+                  && globalThis.__zw_is_ce_host(child))) {
+                _r125Wire = _zwK261FreshSelWire(sel, child, _r125Sel) || _r125Sel;
               }
               if (sel && child.__zwSelector && !child.__zwHandle) {
                 _zwK260SnapshotAttrsBeforeRemove(child, _r125Sel);
@@ -14346,9 +14438,25 @@
               // 刀k260：自摘 remove() 的 sel 形发射点（真实页 popover-focus L165
               // `popover.remove()` 路由）——摘挂 wire 发射前同落 attr 快照（helper
               // 头注全案）。
+              // 刀k261：CE 外自摘同样发射前重算线章（helper 头注全案）——本站点
+              // 此前无重算。d61 wire 章 stamp 为重算配对前置：R334 重插臂凭
+              // `_zwLastRemoveWireSel` 消费摘挂章查 R361 stash，重算键下身份章查
+              // 表必 miss（移动 no-op → 内容丢失，R125 臂 d61 注全案）。
+              var _k261Wire = sel;
+              // 父锚自章推导：身份章复合形即 `父sel > tag:nth-child(k)`，取末段
+              // ` > ` 前缀即父锚——remove() 流内 parentNode 读已被本地移除标记同步
+              // 置 null（rm5 探针实证 `_rmParent=NULL`，R34xx 语义），不可作锚源；
+              // `#id` 形单段章无漂移面，维持缓章原行为。
+              var _k261Sep = sel ? String(sel).lastIndexOf(' > ') : -1;
+              if (_k261Sep > 0
+                  && !(typeof globalThis.__zw_is_ce_host === 'function'
+                      && globalThis.__zw_is_ce_host(ceSelf))) {
+                _k261Wire = _zwK261FreshSelWire(String(sel).slice(0, _k261Sep), ceSelf, sel) || sel;
+              }
               _zwK260SnapshotAttrsBeforeRemove(ceSelf, sel);
-              __zw_remove(sel);
+              __zw_remove(_k261Wire);
               _zwMarkRemoved(sel);
+              try { ceSelf.__zwLastRemoveWireSel = _k261Wire; } catch (_eK261s) {}
             }
             // WAB2-M3-s2：移除子树含全屏元素 → fullscreenElement 同步置 null + 异步 change
             //（target=document）。见 part06 _fsOnNodeRemoved。
