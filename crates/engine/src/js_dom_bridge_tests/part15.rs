@@ -1907,6 +1907,17 @@ fn test_html_table_delete_row_and_section_r3243() {
     assert!(!out.contains("id=\"r0\""), "deleteRow(0) 移除 r0\n{out}");
     assert!(out.contains("id=\"r1\""), "deleteRow(0) 保留 r1\n{out}");
 
+    // ①→② 间 shim 视图随宿主 apply 基重播种（R5266 换代挂钩，同 ③④⑤）：本测试每步
+    // 把该步 mutations 重放到 pristine s1（apply(&s1)），shim pending 窗（① 的 r0 行
+    // 删除补偿）在 ② 发射前必须关闭——k261 wire 章重算取「发射时点融合视图」元素序
+    // （真实渲染器 drain+apply 后必发 __zw_apply_generation_bump 同步关窗，
+    // page_scripts slice33 RP-3 / webview R379 通知点；「journal 按发射序 apply，第 i
+    // 条 apply 时树态 == 第 i 条发射时 JS 融合视图」是 k261 重算前提）。测试模型只清
+    // journal 不发通知且 apply 基保持 pristine——缺通知半边时融合视图仍剔除 r0，r1 的
+    // 重算位次对 pristine 基前移一位 → deleteRow(-1) 错摘 r0（r3243 Pass→Fail 根因）。
+    // 重播种后融合视图 == apply 基，重算位次与缓章一致。
+    sandbox.execute("__zw_reset_pending_state && __zw_reset_pending_state();").unwrap();
+
     // ② deleteRow(-1) → 移除末行（r1），保留 r0
     mutations.lock().unwrap().clear();
     // 测试内 drain → 同步 bump drain 代际（增量视图链前提，见 MUT_DRAIN_GEN）。
@@ -1918,7 +1929,7 @@ fn test_html_table_delete_row_and_section_r3243() {
 
     // ③ deleteRow() 省略 index → TypeError（spec：deleteRow index 必选，WebIDL too-few
     // 即抛；html.spec.whatwg.org/multipage/tables.html#dom-table-deleterow）——R5266：先重播种
-    // pristine 快照（①② 的行删除留存 shim pending 视图，续跑已是空表语义非本步意图）。
+    // pristine 快照（② 的行删除留存 shim pending 视图，续跑已是残表语义非本步意图）。
     *dom_html.lock().unwrap() = s1.clone();
     // R358/R3243：测试模拟就地换代 → 同步 bump 宿主视图缓存代际。
     crate::js_dom_bridge::bump_dom_view_gen();
