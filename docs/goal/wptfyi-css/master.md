@@ -1,3 +1,12 @@
+**2026-12-10 17:5x · k340 dom-family 跨域补扫闭合＝727 页 47 套件 A/B（bin b7018a19a vs 1c8feef3a）**P2F=0·净 +6P 恰 1 页**（shadow-dom/offsetParent-across-shadow-boundaries 4→10＝offsetParent 语义域翻转）＝修复跨域无回归·k341 刀面勘形收口（Active）**
+
+k340 挂账「dom-family 域 offsetParent 补扫」执行与收账（全账 .acceptance/wptfyi-css/k340/ dom-contact*.log＋out-dom*/、recon-k340-dom.py）：
+
+- **sweep**：886 页引用 offsetParent/offsetTop/offsetLeft（四已扫 suite 之外）→排 crash/reftest 144 页→742 页双臂（新 b7018a19a／老 1c8feef3a，flock .flock-css-build 串行，systemd-run --user 8G/4h）。合并后 727 唯一页（清单含 15 重复项）全臂齐。
+- **对账**：P2F=0、same=726、F2P=1（shadow-dom/offsetParent-across-shadow-boundaries.html P 4→10 F 18→12＝k340 修复语义域内真翻转）；净 +6P（443→449）。524 页双臂零 case＝reftest/helper/跳过预期形，不计分子。
+- **流程双教训（v2 草稿全 VOID 复跑 v3）**：①16:00 前任化身草稿按绝对前缀剥 repo 相对清单＝剥不中；②本化身首版 suite 映射 `css-<dir>` 双重加前缀（语料目录名自带 css-，应逐字用）→Unknown command 秒退 54s 假完成＝速率红旗抓获；v3 修正后 47 suite 名逐个 grep main.rs 分派表机械验证才发射（3.4 分钟/605 页正常速率）。
+- **k341 刀面勘形收口**（.acceptance/wptfyi-css/k341/RECON-K341-ABSFLEX-STATIC.md；FL1 残余 001 80F/012 40F/013 178F 全变体普查）：flex 容器 abspos 静态位三缺口——**A**＝postprocess R3905 `fix_rtl_abspos_static_position` flow 右缘镜像不分父盒 flex 性，覆写 taffy 已按 justify+direction 摆好的位（水平 rtl 全部失败 cell 纯属覆写，rtl row flex-start 系镜像=flex 端点巧合过）；**B**＝taffy-local flexbox.rs:2472 `(SpaceBetween, _)` 臂无视 `main_axis_flex_start_reversed`（仅 ltr 反转×sb 挂，SpaceAround/Center 对称公式无涉）；**C**＝vertical-* 块流方向未进 taffy 交叉轴静态位（converter 主轴交换已在、交叉轴方向缺接线；001 vertical 70F/012 32F/013 128F）。预期 A+B ≈ +70P（001≈12/012=8/013=50），C 留独立刀（前置探针定 in-flow 共用路径）。
+
 **2026-12-10 15:5x · k340 双臂对账全闭＝四域键级 **+400P／11 页／P2F 全零**（flexbox +350·cssom-view +29·css-position +6·css-anchor-position +15，全部 offsetParent/offsetTop 语义域外科翻转）＋老臂 dda05ea7c 隔离 worktree 重建 bin md5 **1c8feef3a 与 k339 旧 bin 逐字节恒等**（构建确定性双证）＋ENGT2 engine lib 4,636P/37F 全在册（红集 ⊂ k338 39F，2 红已愈零新增）＝修复验证闭环（Active）**
 
 k340 验证收账（承接上块挂账四对账；全账 .acceptance/wptfyi-css/k340/ verify-legs.log＋out-old2/）：
