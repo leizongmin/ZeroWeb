@@ -12,11 +12,14 @@ mod form_state;
 mod lang_dir;
 mod modal;
 mod popover;
+mod quirks;
 mod shadow;
 mod snapshot;
 mod stats;
 mod target;
 mod validation;
+
+pub use quirks::quirks_mode_from_markup;
 
 // ── 查询位置索引（p125）──────────────────────────────────────────────
 

@@ -68,6 +68,19 @@ pub fn computed_style_property(html: &str, selector: &str, prop: &str) -> String
     lookup_computed_property(&doc, &styles, selector, prop)
 }
 
+/// k210：quirks 感知变体——与 [`computed_style_property`] 同管线，但解析后按
+/// `markup` 头部 DOCTYPE 推导并设置文档 quirks 模式（[`zero_dom::quirks_mode_from_markup`]）。
+/// 供 iframe-doc gCS 重放通道（`__zw_iframe_computed_style` 第 5 参）：M-world iframe
+/// 子文档由 shim 写入流/srcdoc markup 独立重放解析，quirks 语料的差分断言依赖重放
+/// 解析与 live 文档同模式（主路径 `parse_html` 恒 NoQuirks，推导只能由调用方补旗标）。
+/// `markup` 空串（about:blank 形）→ NoQuirks，与旧行为一致。
+pub fn computed_style_property_with_mode(html: &str, selector: &str, prop: &str, markup: &str) -> String {
+    let mut doc = parse_html(html);
+    doc.set_quirks_mode(zero_dom::quirks_mode_from_markup(markup));
+    let (styles, _) = compute_styles_for_doc(&doc, "");
+    lookup_computed_property(&doc, &styles, selector, prop)
+}
+
 /// 解析 html 并计算全文档样式，返回 `(Document, NodeId→ComputedStyle)`。供 getComputedStyle
 /// 回调的 per-snapshot 缓存：html 未变时复用此结果，避免每次属性查询重跑 parse+cascade
 /// （O(文档) + O(规则×节点)）。viewport 取 pending 视图布局 viewport 真值
@@ -7944,5 +7957,60 @@ mod k239_transform_matrix_gcs_tests {
         // 真 3D 形回落函数列表（维持既有行为）。
         let s = transform_matrix_to_css(&lst(vec![TransformFunction::Rotate3d(1.0, 0.0, 0.0, 45.0)]));
         assert_eq!(s, "rotate3d(1, 0, 0, 45deg)");
+    }
+}
+
+#[cfg(test)]
+mod quirks_mode_gcs_tests {
+    //! k210b（wptfyi-dom quirks 腿回退修复）：重放通道 quirks 模式宿主端钉测——
+    //! unitless border-width 三模式行为对映 WPT quirks/unitless-length 差分形
+    //!（quirks=1px 收编；no-quirks/limited 拒收回落 medium=3px）。探针页
+    //! quirks/zz-k210-gcs.html 同判据（判读字节随本测试锚定）。
+
+    use super::computed_style_property_with_mode;
+
+    // 长手形判据：quirks 简写展开（`border-width:1` 四臂 rect 展开）在
+    // style-system `expand_shorthands` 严格 `parse_length` 校验处丢弃——quirks 旗标
+    // 未进简写臂（渲染流域写面，wptfyi-dom s10k18x 协作挂账），本钉测只锚宿主端
+    // 重放通道的 quirks 长手契约（WPT 语料 longhand 单值子测的判读基础）。
+    const CSS: &str = "#test{border-style:solid;position:relative;border-top-width:1;}#ref{border-style:solid;position:relative;border-top-width:1px;}";
+
+    /// 重放 html（`_zwMOuterHtml` 序列化形——恒无 doctype）与 shim 源流 markup
+    ///（`_zwMarkup` 形——模式推导唯一输入）在此分离：`markup` 不入解析，只定模式。
+    fn set_style_and_query(markup: &str) -> String {
+        let html = format!(
+            "<html><head><style id=style>{}</style></head><body><div id=test></div><div id=ref></div></body></html>",
+            CSS
+        );
+        computed_style_property_with_mode(&html, "html > body > div:nth-child(1)", "border-top-width", markup)
+    }
+
+    #[test]
+    fn quirks_unitless_length_accepted() {
+        // 无 doctype 非空流（quirks iframe `document.write` 写入流形）→ Quirks：
+        // unitless 长手 border-top-width 收编 = 1px。
+        let markup = format!("<style id=style>{}</style><div id=test></div><div id=ref></div>", CSS);
+        assert_eq!(set_style_and_query(&markup), "1px");
+    }
+
+    #[test]
+    fn no_quirks_unitless_rejected() {
+        assert_eq!(set_style_and_query("<!DOCTYPE html>"), "3px");
+    }
+
+    #[test]
+    fn limited_quirks_unitless_rejected() {
+        assert_eq!(
+            set_style_and_query(
+                "<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.01 Transitional//EN\" \"http://www.w3.org/TR/html4/loose.dtd\">"
+            ),
+            "3px"
+        );
+    }
+
+    #[test]
+    fn empty_markup_about_blank_no_quirks() {
+        // 空 markup = about:blank 语义 → NoQuirks（strict），与 k210 旧行为一致。
+        assert_eq!(set_style_and_query(""), "3px");
     }
 }

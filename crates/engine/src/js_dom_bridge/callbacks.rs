@@ -3543,7 +3543,8 @@ pub fn register_dom_callbacks(
     );
 
     // 刀k210（wptfyi-dom）：iframe-doc 作用域 gCS 通道——`__zw_iframe_computed_style(
-    // docHtml, sel, prop, tablesJson)`。iframe srcdoc 文档只在 shim JS 侧解析（R255/
+    // docHtml, sel, prop, tablesJson[, markup])`（k210b：第 5 只 markup = shim 文档
+    // 源流，quirks 模式推导——见尾部分派）。iframe srcdoc 文档只在 shim JS 侧解析（R255/
     // R220 双树），engine 主快照不含其树与 `<style>`——`__zw_get_computed_style`
     // 主快照通道对 iframe 字面量元素恒 ''（k117i 转发仅消抛，值仍空；
     // pseudo-class-defined 族 29F 根因）。本通道把 shim 序列化的文档 HTML 作为
@@ -3583,7 +3584,13 @@ pub fn register_dom_callbacks(
                 Err(_) => zero_dom::DefinedTables::default(),
             };
             let _guard = zero_dom::with_defined_tables(tables);
-            super::computed_style::computed_style_property(&args[0], &args[1], &args[2])
+            // k210：第 5 参 = shim 侧文档源 markup（`_zwMarkup` || `_zwWriteStreamAll`）。
+            // 旧 shim（4 参）不传——走无旗标路径（恒 NoQuirks），行为不变。
+            if args.len() >= 5 {
+                super::computed_style::computed_style_property_with_mode(&args[0], &args[1], &args[2], &args[4])
+            } else {
+                super::computed_style::computed_style_property(&args[0], &args[1], &args[2])
+            }
         }),
     );
 

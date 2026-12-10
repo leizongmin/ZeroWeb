@@ -8762,8 +8762,19 @@
               _k210tablesJson = JSON.stringify(_k210reg._zwCeDefTables());
             }
           } catch (_eK210tj) {}
+          // ③b quirks 模式源（k210b，wptfyi-dom quirks 腿回退修复）：重放解析恒
+          // NoQuirks（parse_html builder 默认）——宿主侧由 markup 头部 DOCTYPE 推导
+          // （zero_dom quirks_mode_from_markup）。源序 = `_zwMarkup`（k121 close()
+          // 全量重建写入流含 doctype / srcdoc 文档 = srcdoc 内容）||
+          // `_zwWriteStreamAll`（write() 逐次累积原始流，open() 清空）|| ''（空 =
+          // about:blank 语义 → NoQuirks，与 k210 旧行为一致）。序列化 `_k210html`
+          // 是 R291 合成组合恒无 doctype，模式只能取自源流。
+          var _k210markup = '';
+          try {
+            _k210markup = String(_k210doc._zwMarkup || _k210doc._zwWriteStreamAll || '');
+          } catch (_eK210mk) { _k210markup = ''; }
           var _k210query = function (kp) {
-            try { return __zw_iframe_computed_style(_k210html, _k210sel, String(kp), _k210tablesJson) || ''; } catch (_eK210q) { return ''; }
+            try { return __zw_iframe_computed_style(_k210html, _k210sel, String(kp), _k210tablesJson, _k210markup) || ''; } catch (_eK210q) { return ''; }
           };
           // ④ 最小声明面板（主窗 gCS Proxy 同形态：camelCase → kebab 归一 +
           // getPropertyValue；display UA 兜底链未搬——FIXME 同上挂账）。
