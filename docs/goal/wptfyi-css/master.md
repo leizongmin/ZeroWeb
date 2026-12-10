@@ -1,3 +1,11 @@
+**2026-12-10 15:0x · weekly DC-3 双期补账＝12-07/12-08 快照 css 121,662→121,304/199,516（60.98%→60.80%，前账 12-05 期 120,187 对前账净 +1,117）·DC-1 基线 29,392 净 +91,912＝预算 153,000 的 60.1%·验收线 182,392 尚余 61,088（cron 提交 adbf24a9a/c7331ea72）＝收账（Active）**
+
+12-07/12-08 两份 weekly cron 快照（adbf24a9a/c7331ea72，上游 aligned 5897dd7e32 同源、子测试分母 199,516 稳定）已入库但控制面无收账块，本笔按周账口径补记（07 期 +1,475、08 期回吐 −358）；两期均为 k335 语料锁升级（12-10，+1,939 新文件）前 corpus，升级收益核验归下期 weekly。
+
+- **头部位**（05→08 groups 全量差分）：css-fonts **+946**（fonts 动画族 6,116→7,062，同 covF 162/581 envF=0＝引擎侧真漂，疑 k337 compose/shim 分类臂共享路径面，键级归因留域刀轮）/css-selectors +305/css-cascade **0→159 部分恢复**（12-05 期「执行面截断非引擎回退」观察项兑现：76/169 文件恢复、349P 满档未到，续观察）/css-color **−383**（07→08 同 covF 62/398 envF=0 摆动 −605 与 fonts +257 对冲形态＝flaky 族勘形挂账）/css-flexbox **−133**（05→07 落、08 未回，同 covF 369/1450 envF=0，键级归因留域刀轮）；neg-only 合计 −518。
+- **DC 里程碑核**（本轮控制面＋仓库实况）：**DC-1 完成**（基线 29,392 恒为对账参考；Typed OM「348 文件 25 通过」旧症已翻面——OM-17~OM-20 刀族 11 月收账 css-typed-om 12,448P 档；k335 recon 缺语料/执行截断/断言失败三分类全语料续行）；**DC-2 进行中**（k336-k338 motion 族三刀＋face2c salvage＝共享 CSSOM/值解析/插值通路收敛面；Fonts/Masking/Backgrounds/Shapes 扩面池＝k335 采矿图独立刀候选）；**DC-3 未完**（净 +91,912＝预算 60.1%；最新周跑有效产物 ✓＝12-08 快照；邻域无可归因回退 ✗＝color/flexbox 两观察项未键级归因）。
+- **挂账/下一步**：css-color flaky 勘形＋css-flexbox −133 键级归因（DC-3 邻域回退两项）；下期 weekly 出 k335 升级收益账（分母对齐＋净增）；cascade 349P 满档恢复观察；DC-3 冲线路径＝DC-2 刀流续行（k335 采矿图 css-align 2,088F/borders 1,520F/grid 1,076F 头簇）。
+
 **2026-12-10 14:5x · 刀k338 face2c offset-distance lp 混合对+calc 对分项插值 salvage 代提交＝interpolation 页 149P/43F→**180P/12F** 净 +31·残 12F 全域内挂账 face2f·7 页零 P2F 键级对质·face2c 窗口清空（commit 3f9689eb5）＝face2c 落地（Active）**
 
 刀k338 face2c（ARB-K338-FACE2C-CLAIM 认领红面＝[10px]→[100%] 混合对×通道＋[calc(20% - 30px)]→[calc(50px + 100%)] calc 对×通道；原化身 PID 120802 页面取证未归档即退出，ARB 停滞＋无匹配 resume 定谳死亡后主流 salvage 代提交——代码完整在树且经 face2d legs-v6 联合验证含其 hunks，免重建直用联合 bin a6a7ff8b 补证）：face 六站（其 hunks 域＝animation.rs 6＋apply_advanced.rs 2＋bridge_tests include＋part247 钉测）——apply_advanced `parse_offset_distance_decl` 分项解析（558）＋静态臂（1285）＋animation.rs underlying echo（659）/interp 臂（2137）/strict gate（3166）/`offset_distance_terms_css` 串化（4861）/applier（7082）。
