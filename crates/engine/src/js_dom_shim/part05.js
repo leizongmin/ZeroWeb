@@ -2359,7 +2359,27 @@
     // 结构读 parentNode/children 等无 sel 通道坐标 → null/空——check-layout-th.js
     // `node.parentNode.className` null 解引用实证，popovers 家族 -29Pass）。收养 proxy
     // 留 sel 域，挪位后坐标新鲜度由 get/set trap 注入（`__zwAdoptFreshFor`）供给。
-    if (!(globalThis.__zwAdoptKeys && globalThis.__zwAdoptKeys[sel])
+    // 刀k277（wptfyi-html）：R100 反查 stale 挪位守卫——sel 已收养且 fresh 坐标已迁离
+    // 本 sel（fresh ≠ '' 且 ≠ sel）时，宿主持久表的 sel→handle 绑定是挪位前旧锚
+    //（forward 表绑定不随 k233 fresh 重算更新），R100 反查命中会把查询劫持到已挪走
+    // 元素（popover-focus 页 S6 `remove()+appendChild` 挪尾后：`qSA(':popover-open')`
+    // 刀180 枚举臂对 `div:nth-child(1)` 反查命中 #1 旧 handle，现位持有者 #2 被掩、
+    // 同节点双 key 双条目；diag8 探针 key 表实证，diag11 证 k233 fresh 通道本身活且
+    // 准）。此形跳过 R100 臂落 `_wrapSelector`（positional——查询语义＝当下树，
+    // https://dom.spec.whatwg.org/#concept-node-list-alive 同口径）；未挪位
+    //（fresh === sel）或 fresh=''（reanchor 失绑降级，k265 后备臂同注）保持既有
+    // 语义零变化。纯 R100 元素（createElement 产物，不在收养章）不经本守卫
+    //（FIXME(R100-stale-move)：其挪位同窗仍可劫持，语料未见钉面）。
+    var _k277moved = false;
+    try {
+      if (globalThis.__zwAdoptKeys && globalThis.__zwAdoptKeys[sel]
+        && typeof globalThis.__zwAdoptFreshFor === 'function'
+        && typeof globalThis.__zwAdoptGen === 'function') {
+        var _k277f = globalThis.__zwAdoptFreshFor(sel, globalThis.__zwAdoptGen());
+        if (_k277f && _k277f !== sel) _k277moved = true;
+      }
+    } catch (_eK277mv) { _k277moved = false; }
+    if (!_k277moved && !(globalThis.__zwAdoptKeys && globalThis.__zwAdoptKeys[sel])
       && typeof __zw_handle_for_selector === 'function') {
       try {
         var h = __zw_handle_for_selector(sel);
