@@ -1,3 +1,18 @@
+**2026-12-10 15:5x · k340 双臂对账全闭＝四域键级 **+400P／11 页／P2F 全零**（flexbox +350·cssom-view +29·css-position +6·css-anchor-position +15，全部 offsetParent/offsetTop 语义域外科翻转）＋老臂 dda05ea7c 隔离 worktree 重建 bin md5 **1c8feef3a 与 k339 旧 bin 逐字节恒等**（构建确定性双证）＋ENGT2 engine lib 4,636P/37F 全在册（红集 ⊂ k338 39F，2 红已愈零新增）＝修复验证闭环（Active）**
+
+k340 验证收账（承接上块挂账四对账；全账 .acceptance/wptfyi-css/k340/ verify-legs.log＋out-old2/）：
+
+- **老臂重建**：worktree ZeroWeb-k340old @ dda05ea7c（provenance 门 wt-head 断言＋k339old 两件套配方＋隔离 CARGO_TARGET_DIR 冷建），bin md5 = 1c8feef3a 恰等于 k339 电池旧 bin（bcac069a2..dda05ea7c 零码差 docs-only＝源恒等；字节级确定性重建＝孪生 ARB「1c8feef3a 未保留」缺口就此补齐，可随时复建）。15:10 k339/old-target bin 3aa4e3958 异常与老臂无关，留痕不依赖。
+- **leg-1 VOID 与 *LD2 复跑**：首腿 rel 剥离模式 bug（$DATA 尾含 /css 再剥 $DATA/css/ 永不匹配 → rel=css/<绝对路径> → 全页 0 cases RC=1 VOID；速率硬证 518 页 8 秒）→ OM0LD2/OP0LD2/OA0LD2 复跑取代（void 版 out-old/ 留档）。对账键形归一化（一侧带 css/ 前缀）。
+- **四域对账**（新臂＝孪生 b0/b1 电池 OP0/OA0/OM1+FL1，bin b7018a19a；老臂＝1c8feef3a）：
+  - flexbox 1,869pp 键零漂移：FA1 2,062 → FL1 2,412 ＝ **+350，恰 3 页**（013 0→254／012 0→56／001 0→40；013 battery F=178 残余＝更深 offsetTop 值缺口，后续刀材；solo 56F＝timeout 截断写尾，battery 为正）。
+  - cssom-view 269pp：620 → 649 ＝ +29，恰 2 页（offsetTopLeft-border-box +17／offsetTopLeft-inline-offsetParent +12）。
+  - css-position 518pp：927 → 933 ＝ +6，恰 5 页（position-sticky-{top,bottom,left,right,nested-*,overflow-padding} 各 +1/+2＝fixed/sticky 属 positioned 元素入 offsetParent 解析链）。
+  - css-anchor-position 769pp：12,096 → 12,111 ＝ +15，恰 1 页（anchor-name-mutation +15）。
+  - **四域 P2F＝0**；翻转页全部 offsetParent/offsetTop/anchor 语义域＝机制一致无回显巧合形。
+- **ENGT2**（@38f26d3b7，含孪生 part248 钉测）：engine lib **4,636P/37F**，红集 33 bridge 历史 pin＋4 pipeline 测试全为 k338 era 既有（k338 39F 之 2 红 property::tests 已愈，**零新增红**，零 offset/k340 域触碰）；孪生钉测 test_k340_offsetparent_handle_chain_pin **ok**（电池级新编译首执通过＝钉测非 DOA）。
+- **挂账**：k341 刀材＝013 残余 178F／001 残余 F 形分解（offsetTop 深值域）；dom-family 域 offsetParent 补扫视轮转排期；老臂工作树 ZeroWeb-k340old 与 old-target 留场供后续对照。
+
 **2026-12-10 15:5x · k340 修复刀落地＝shim offsetParent/offsetTop handle-only 父链解析真实化（已 push **3b5f3a543**）·probe 三臂全 Pass＋abspos 013 solo 0P→254P·新臂双扫（孪生 FL1/OM1）＋老臂 worktree 重建三扫＋engine 钉测腿电池在飞＝键级对账未毕（Active）**
 
 k340 修复（全账 .acceptance/wptfyi-css/k340/，ARB-K340-FIX-CLAIM.md 分工仲裁；承接上块挂账刀）：
