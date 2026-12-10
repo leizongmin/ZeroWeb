@@ -720,3 +720,7 @@ include!("js_dom_bridge_tests/part246_k336_offset_path_anim_canonicalize_pins.rs
 // calc 混合形发射/端点声明在 apply+串化往返的采纳/拒收面＋零 % 项保留发射
 //（面注释见文件头）。
 include!("js_dom_bridge_tests/part247_k338_offset_distance_terms_pins.rs");
+// 刀k340（wptfyi-css，2026-12-10）：offsetParent handle-only 链解析钉测——k339 定谳
+// abspos 012/013 整页 P→0 机制根因的修后面（身份恒等/偏移值/fixed null/body 回落/
+// parsed 静态链零漂移；面注释见文件头）。
+include!("js_dom_bridge_tests/part248_k340_offsetparent_handle_pin.rs");
