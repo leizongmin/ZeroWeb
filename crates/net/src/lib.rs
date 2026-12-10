@@ -1126,8 +1126,9 @@ mod tests {
         assert_eq!(store.len(), 1);
         let expired = crate::cookie::CookieStore::parse_set_cookie("sess=dead; Max-Age=0").unwrap();
         store.add(expired);
-        // 过期 cookie 不会替换有效 cookie
-        assert_eq!(store.len(), 1, "过期的同名 cookie 不应替换有效 cookie");
+        // RFC 6265 §5.3 step 11：同 key 过期写先移除旧条目、再按过期丢弃新条目
+        // ＝删除语义（过期写必须替换移除旧条目，否则清理写失效、旧值跨写存活）
+        assert_eq!(store.len(), 0, "Max-Age=0 同 key 写＝删除：旧条目须被移除");
     }
 
     /// 测试导航历史中 go_forward 超过末尾（前进历史终点）时返回 None，
@@ -1377,16 +1378,17 @@ mod tests {
         assert!(store.get_for_url(&sibling).is_empty(), "/other 不应匹配 Path=/subpath");
     }
 
-    /// 测试 Cookie 过期时间精确等于当前时间时 is_expired 返回 false。
-    /// Cookie::is_expired 使用严格大于 (now > secs) 比较，
-    /// 因此 expires == now 时不视为已过期（恰好到期仍有效）。
+    /// 测试 Cookie 过期时间精确等于当前时间时 is_expired 返回 true。
+    /// RFC 6265bis 检索语义：expiry-time ≤ now 的 cookie 不再返回——严格 `>`
+    /// 曾使 max-age=0 清理写在同一秒内存续（cors-cookies 跨腿 jar 泄漏勘根
+    /// 2026-12-10）。
     #[test]
-    fn test_cookie_expires_exactly_now_not_expired() {
+    fn test_cookie_expires_exactly_now_expired() {
         let mut cookie = crate::CookieStore::parse_set_cookie("sess=test").unwrap();
         cookie.expires = Some(1000);
 
-        // 在恰好 expires 时间点，不应过期（now == secs → now > secs 为 false）
-        assert!(!cookie.is_expired_at(1000), "expires == now 时不应过期");
+        // 恰好 expires 时间点已过期（now == secs → 不再返回）
+        assert!(cookie.is_expired_at(1000), "expires == now 时应已过期");
         // 稍晚一秒则过期
         assert!(cookie.is_expired_at(1001), "now > expires 时应过期");
         // 稍早一秒则不过期

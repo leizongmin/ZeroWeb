@@ -969,6 +969,26 @@
         var syncMethod = self._zwXhrMethod;
         var syncHops = 0;
         var syncAuthRetried = false;
+        // 刀⑤（wptfyi-network DC-2 分片二）：同步 XHR Referer 发射——与异步通道
+        // （globalThis.fetch 内 M4-S25 臂）同规。策略 = 文档 meta referrer（缺省
+        // SGO）；线缆名小写 `referer`（gen 端点族 JSON 回显按 wire 逐字，判据读
+        // `headers.referer` 小写键）。置于 preflight 块之后：_zwPreNamesOf 恒跳过
+        // referer → ACRH 名单零扰动，此处注入不再影响上方名单计算。
+        // https://fetch.spec.whatwg.org/#determine-request-s-referrer
+        if (!_zwHasHeader(syncHeaders, 'referer')) {
+          var _zwSyncRefPolicy = _zwDocReferrerPolicy();
+          var _zwSyncHref = _zwCurrentHref();
+          var _zwSyncDowngrade = String(_zwSyncHref).indexOf('https:') === 0 &&
+            String(self._zwXhrUrl).indexOf('https:') !== 0;
+          var _zwSyncRefUrl = _zwSyncHref;
+          var _zwSyncOriginOnly = _zwUrlOriginLenient(_zwSyncHref) + '/';
+          var _zwSyncTgtCross = _zwUrlOrigin(self._zwXhrUrl) !== _zwUrlOrigin(_zwSyncHref);
+          var _zwSyncRefOut = _zwReferrerPolicyOut(_zwSyncRefPolicy, _zwSyncRefUrl,
+            _zwSyncTgtCross, _zwSyncOriginOnly, _zwSyncDowngrade, false);
+          if (_zwSyncRefOut) {
+            syncHeaders = _zwAddHeader(syncHeaders, 'referer', _zwSyncRefOut);
+          }
+        }
         for (;;) {
           syncWire = globalThis.__zw_fetch(
             '__zwxhr:sync', syncMethod, syncUrl,
@@ -4797,6 +4817,15 @@
         // 快照。
         var _imXoAttr = '';
         try { _imXoAttr = String(_zw5277Attr(sel, handle, 'crossorigin') || ''); } catch (_eXo5277) {}
+        // 刀⑤ face A：img 请求携带元素 referrerpolicy（HTML #updating-the-image-data
+        // 的 request 帧取 img referrerpolicy 属性 > 文档 policy container 缺省；
+        // req.attr 页 ambient meta unsafe-url + 元素属性覆盖形态——script 通道
+        // _zwInit96 同型）。读 IDL 反射（R5009 片 e：lowercase + invalid → ''）
+        // 而非 raw attr——大写/未知 token 直入 fetch 会砸 _zwRequestEnum
+        // TypeError（referrer-policy 关键字解析失败应为缺省而非异常）。''
+        // → undefined init（fetch 侧 `init || {}` 归一），文档缺省链零扰动。
+        var _imRpInit;
+        try { _imRpInit = sel.referrerPolicy ? { referrerPolicy: sel.referrerPolicy } : undefined; } catch (_eImRp) { _imRpInit = undefined; }
         var _imFetchP;
         // s274：fetch 在飞登记（settle/sweep 防双 fetch 面——s273 sweep 与
         // s274 after-load drain 的重入判据；清理点 = _zwImgDispatch 终点 +
@@ -4813,7 +4842,7 @@
         try { if (globalThis._zwImgDeferredReq5277) delete globalThis._zwImgDeferredReq5277[_imKey]; } catch (_e5277dfc) {}
         try {
           if (_imXoAttr === '') _zwImgNoCorsChannelDepth++;
-          try { _imFetchP = fetch(_imSrc); } finally { if (_imXoAttr === '') _zwImgNoCorsChannelDepth--; }
+          try { _imFetchP = fetch(_imSrc, _imRpInit); } finally { if (_imXoAttr === '') _zwImgNoCorsChannelDepth--; }
         } catch (_eImgChan) {
           _imInflightEnd();
           _imFail();
@@ -4849,7 +4878,15 @@
               try { _imFinalUrl = (resp && resp.url) ? String(resp.url) : ''; } catch (_eImFu) {}
               // s276：.xo = 请求的 CORS 态（run 启动时 attr 快照——spec 元组
               // 键含 CORS settings attribute state，set-up 时冻结）。
-              _zwAvailImgs[_imSrc] = { width: bm.width, height: bm.height, finalUrl: _imFinalUrl, xo: globalThis.__zwAvailXoState5277(_imXoAttr) };
+              // 刀⑤ face A：CORS pass 记账——resp.type 'cors' = 跨源响应经 cors
+              // 模式送达（fetch 桥 image.py 端点恒带 ACAO *；cors 模式下检查不过
+              // 即网络错误不达 settle，达即过）。canvas origin-clean 豁免消费
+              //（part05 `_zwCanvasSrcCrossOrigin`；HTML §4.12.5.1.1 origin-clean：
+              // CORS cross-origin 获取通过的图像源不置污染）——9F
+              // SecurityError: origin-unclean 勘根 2026-12-10。
+              var _imCorsOk = false;
+              try { _imCorsOk = !!(resp && resp.type === 'cors'); } catch (_eImCo) {}
+              _zwAvailImgs[_imSrc] = { width: bm.width, height: bm.height, finalUrl: _imFinalUrl, xo: globalThis.__zwAvailXoState5277(_imXoAttr), corsOk: _imCorsOk };
               // s293：运行核 settle 补同步——选中源 URL 入宿主待补队列，泵轮钩子排空
               // 补 cached_* 布局三表（+ s292 信号门 applied 容器）并在同泵轮重绘。
               // load 期清单（静态 HTML 源解析）不含运行时创建/换源 img——此前其无表键：
@@ -4860,7 +4897,21 @@
               if (typeof __zwImgSyncRuntimeTable === 'function') {
                 try { __zwImgSyncRuntimeTable(_imSrc); } catch (_eSync293) {}
               }
-              _zwImgDispatch('load');
+              // 刀⑤ face B（wptfyi-network DC-2 分片二）：load 派发入队——spec
+              // update the image data 末步 queue a global task（HTML §img loading
+              // 「fire an event named load」）。此前解码 .then 内同步派发使消费端
+              // 微任务链（requestViaImage eventPromise.then → decodeImageData
+              // getImageData(0,0,clientWidth,clientHeight)）先于宿主补表/
+              // pixmap 入缓存执行——apply_runtime_image_syncs 在泵轮 resolve
+              // 回调后排空，同步链内 clientWidth/canvas 像素全零（gen img-tag
+              // 342F IndexSizeError 勘根 2026-12-10）。setTimeout 0 = 下一泵轮：
+              // 宿主补表已落、image_cache 已插，事件序对其他 timer 保持 FIFO。
+              // spec 序化收益：真实浏览器 load 亦异步于 decode。
+              //   https://html.spec.whatwg.org/multipage/images.html#updating-the-image-data
+              setTimeout(function () {
+                if (_imEpochStale()) { _imInflightEnd(); return; }
+                _zwImgDispatch('load');
+              }, 0);
             }, function (e) {
               // R56h：零尺寸图像（SVG width=0）→ img 元素语义 = loaded（naturalWidth
               // 0，drawImage no-op——2d.drawImage.zerosource.image 期望 onload 且
@@ -7391,7 +7442,22 @@
       // https://html.spec.whatwg.org/multipage/scripting.html#fetch-a-classic-script
       // https://html.spec.whatwg.org/multipage/webappapis.html#muted-errors
       _zwClassicScriptChannelDepth++;
-      try { var _p110 = fetch(url); } finally { _zwClassicScriptChannelDepth--; }
+      // 刀⑤（wptfyi-network DC-2 分片二）：元素 referrerpolicy 内容属性 → 请求
+      // 政策——prepare-the-script-element 步骤 13（合法 label 解析为 request 的
+      // policy，否则沿用文档 policy container 缺省）。注入 init.referrerPolicy：
+      // fetch 政策消费链（part01 M4-S25 臂）init 显式值最优先，空/非法反射值
+      // （IDL 反射 invalid → ''）落文档 meta 缺省同 spec 次序。doc meta 缺席面
+      // （gen req.attr 簇）由此解耦 ambient unsafe-url——attr no-referrer 页
+      // omitted 期望不再被全 URL 外发翻转。
+      //   https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+      var _zwInit96 = null;
+      try {
+        var _rp96 = el96.referrerPolicy;
+        if (_rp96) {
+          _zwInit96 = { referrerPolicy: String(_rp96) };
+        }
+      } catch (_eRp96) {}
+      try { var _p110 = fetch(url, _zwInit96); } finally { _zwClassicScriptChannelDepth--; }
       globalThis._zwScriptFetchInFlight = (globalThis._zwScriptFetchInFlight || 0) + 1;
       var _zwSettled110 = function () {
         globalThis._zwScriptFetchInFlight

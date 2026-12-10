@@ -14909,6 +14909,12 @@
       // `.redirect` 族：同源 redirect.py 跳跨源图即污染）；无记录回落 src。
       var effective = s;
       var _ocAv = globalThis._zwAvailableImages && globalThis._zwAvailableImages[s];
+      // 刀⑤ face A：cors 模式 + CORS check 通过（settle 臂 resp.type 'cors'
+      // 记账）→ 不污染（HTML §4.12.5.1.1——crossOrigin=anonymous 图像跨源获取
+      // 通过检查后 canvas 保持可读；旧判纯 origin 比较，req.attr/img-tag
+      // cross-* 面 9F SecurityError: origin-unclean 勘根 2026-12-10）。无记录
+      // 回落 origin 判（既有面零位移）。
+      if (_ocAv && _ocAv.corsOk) return false;
       if (_ocAv && _ocAv.finalUrl) effective = _ocAv.finalUrl;
       return new URL(effective, base).origin !== new URL(base).origin;
     } catch (_eOc) {

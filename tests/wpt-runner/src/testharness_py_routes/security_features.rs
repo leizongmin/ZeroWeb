@@ -44,6 +44,7 @@ fn stash_put(stash: &SecurityFeaturesStash, path: &str, key: &str, value: &str) 
 ///   升级后恰落 https://host:8444）；wss 口取 ws fixture 端口；
 /// - `keep-origin`：netloc 不变（同 keep-scheme 净效果）；
 /// - `swap-origin`：netloc `www1.` 前缀互换。
+///
 /// query 按原样保留、仅剥 `redirection`（或 `query_parameter_to_remove`）参数——
 /// 上游 parse_qsl+urlencode 往返对 gen 语料的简单 token 参数等价（不重编码）。
 fn secfeat_redirect_target(req_url: &str, redirection: &str, remove_param: &str) -> Result<String, String> {
@@ -136,9 +137,7 @@ fn take_json(value: Option<String>) -> String {
         None => "allowed",
         Some(_) => "blocked",
     };
-    let result = value
-        .map(|v| serde_json::Value::String(v))
-        .unwrap_or(serde_json::Value::Null);
+    let result = value.map(serde_json::Value::String).unwrap_or(serde_json::Value::Null);
     format!("{{\"status\": \"{}\", \"result\": {}}}", status, result)
 }
 
@@ -189,22 +188,68 @@ fn read_template(root: &std::path::Path, basename: &str) -> Result<String, Strin
     std::fs::read_to_string(&path).map_err(|e| format!("template read failed: {} ({e})", path.display()))
 }
 
-/// `encode_string_as_bmp_image` 移植——字符串 UTF-8 字节 → 1 byte = 3 像素
-/// （每比特 ×255 展开 RGB 三元组，末比特补 0）→ 正方形 BMP（黑底，行序自底
-/// 向上 + 4 字节行对齐填充）。断言消费面不读像素（判据走 stash），保真移植
-/// 为后续图像解码面留通道。
-fn encode_string_as_bmp_image(data: &str) -> Vec<u8> {
-    let int_to_bytes = |number: usize| -> [u8; 4] {
-        [
-            (number & 0xFF) as u8,
-            ((number >> 8) & 0xFF) as u8,
-            ((number >> 16) & 0xFF) as u8,
-            ((number >> 24) & 0xFF) as u8,
-        ]
-    };
-    let mut color_data: Vec<[u8; 3]> = Vec::new();
+/// gen 端点公共前置（script/image 两臂共用）——① redirection 就地跟随一次
+///（重定向目标剥 redirection 参数——上游 301 location 语义）；② stash action
+///（purge/check-scheme 落案级 stash；put/take 在子资源通道无消费面——
+/// assert/announce 恒 XHR）。Err = 重定向目标解析失败（上游 wptserve 500 面）。
+fn secfeat_subresource_prepare(stash: &SecurityFeaturesStash, src: &str) -> Option<Result<String, String>> {
+    let query = src.split('?').nth(1).unwrap_or("");
+    Some((|| {
+        let mut effective_url = src.to_string();
+        if let Some(redirection) = wpt_query_value(query, "redirection")
+            && redirection != "no-redirect"
+        {
+            effective_url = secfeat_redirect_target(src, &redirection, "redirection")?;
+        }
+        let effective_query = effective_url.split('?').nth(1).unwrap_or("");
+        let effective_scheme = effective_url.split("://").next().unwrap_or("http").to_string();
+        if let Some(action) = wpt_query_value(effective_query, "action") {
+            let key = wpt_query_value(effective_query, "key")
+                .ok_or_else(|| format!("security-features action missing key: {src}"))?;
+            let path = wpt_query_value(effective_query, "path").unwrap_or_else(|| "/mixed-content".into());
+            match action.as_str() {
+                "purge" => {
+                    stash_take(stash, &path, &key);
+                }
+                "check-scheme" if effective_scheme == "https" || effective_scheme == "wss" => {
+                    stash_take(stash, &path, &key);
+                    stash_put(stash, &path, &key, "upgraded");
+                }
+                _ => {}
+            }
+        }
+        Ok(effective_url)
+    })())
+}
+
+/// PNG chunk 写（len + type + data + CRC32）。
+fn png_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+    let mut crc = 0xFFFF_FFFFu32;
+    for bytes in [kind.as_slice(), data] {
+        for &b in bytes {
+            crc ^= b as u32;
+            for _ in 0..8 {
+                let mask = (crc & 1).wrapping_neg();
+                crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+            }
+        }
+    }
+    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+    out.extend_from_slice(kind);
+    out.extend_from_slice(data);
+    out.extend_from_slice(&(crc ^ 0xFFFF_FFFF).to_be_bytes());
+}
+
+/// [`encode_string_as_bmp_image`] 的 PNG 容器形——同像素网格（1 byte = 3 像素，
+/// 每比特 ×255 展开 RGB，末像素第三通道补 0；宽上取整方根的网格黑底填充，
+/// 行主序顶行起）。
+/// 容器换 PNG：引擎 BMP 解码缺席（pipeline/extract.rs source_type_supported
+/// 断言面），`<img>` 通道判据读 canvas 通道值（common.sub.js decodeImageData
+/// ≥128 → bit 1），容器格式本身不可观察。24 位真彩 + deflate stored 无压缩块
+///（载荷 < 1KB，压缩率换实现体积不值）。
+fn encode_string_as_png(data: &str) -> Vec<u8> {
+    let mut rgb: Vec<u8> = Vec::new();
     for byte in data.as_bytes() {
-        // 上游 '{0:08b}' 逐比特展开 ×255 → 每字节 3 像素（末位补 0 通道）。
         let bits = [
             (byte >> 7) & 1,
             (byte >> 6) & 1,
@@ -215,36 +260,54 @@ fn encode_string_as_bmp_image(data: &str) -> Vec<u8> {
             (byte >> 1) & 1,
             byte & 1,
         ];
-        color_data.push([bits[0] * 255, bits[1] * 255, bits[2] * 255]);
-        color_data.push([bits[3] * 255, bits[4] * 255, bits[5] * 255]);
-        color_data.push([bits[6] * 255, bits[7] * 255, 0]);
+        rgb.extend_from_slice(&[bits[0] * 255, bits[1] * 255, bits[2] * 255]);
+        rgb.extend_from_slice(&[bits[3] * 255, bits[4] * 255, bits[5] * 255]);
+        rgb.extend_from_slice(&[bits[6] * 255, bits[7] * 255, 0]);
     }
-    // OPTIMIZATION: 上游 Image 预分配 3*w*h 全零矩形再 putdata 稀疏写——直接按
-    // 行序展开同一布局，像素结果逐字节相同。
-    let num_pixels = color_data.len();
-    let size = (num_pixels as f64).sqrt().ceil() as usize;
-    let (width, height) = (size.max(1), size.max(1));
-    let mut img = vec![0u8; 3 * width * height];
-    for (i, pixel) in color_data.iter().enumerate() {
-        img[i * 3..i * 3 + 3].copy_from_slice(&pixel.iter().rev().copied().collect::<Vec<u8>>());
+    let num_pixels = rgb.len() / 3;
+    let size = ((num_pixels as f64).sqrt().ceil() as usize).max(1);
+    // 高度 = 像素网格除一上取整——末行恒有数据（平方取整会让末行整行落空，
+    // `rgb[start..end]` start>end panic——panic 穿 fetcher 边界按加载失败归零
+    // 尺寸，img-tag 判据 getImageData IndexSizeError 面）。
+    let (width, height) = (size, num_pixels.div_ceil(size));
+    // 行主序展开（PNG 顶行起，无 BMP 行倒序），每行前 filter 0 字节。
+    let mut raw = Vec::with_capacity(height * (1 + width * 3));
+    for row in 0..height {
+        raw.push(0u8);
+        let start = row * width * 3;
+        let end = (start + width * 3).min(rgb.len());
+        raw.extend_from_slice(&rgb[start..end]);
+        raw.extend(std::iter::repeat_n(0u8, width * 3 - (end - start)));
     }
-    let filesize = 54 + 3 * width * height;
-    let mut out = Vec::with_capacity(filesize);
-    // 14 字节文件头 + 40 字节信息头（上游字面）。
-    out.extend_from_slice(&[b'B', b'M']);
-    out.extend_from_slice(&int_to_bytes(filesize));
-    out.extend_from_slice(&[0, 0, 0, 0, 54, 0, 0, 0]);
-    out.extend_from_slice(&int_to_bytes(40));
-    out.extend_from_slice(&int_to_bytes(width));
-    out.extend_from_slice(&int_to_bytes(height));
-    out.extend_from_slice(&[1, 0, 24]);
-    out.extend_from_slice(&[0u8; 25]);
-    let pad = (4 - (width * 3) % 4) % 4;
-    for row in (0..height).rev() {
-        let offset = row * width * 3;
-        out.extend_from_slice(&img[offset..offset + width * 3]);
-        out.extend(std::iter::repeat_n(0u8, pad));
+    // zlib 包装 + stored deflate 块（≤65535 B/块，BFINAL 末块置位）+ adler32。
+    let (mut a, mut b) = (1u32, 0u32);
+    for &byte in &raw {
+        a = (a + byte as u32) % 65521;
+        b = (b + a) % 65521;
     }
+    let mut idat = vec![0x78u8, 0x01u8];
+    let mut offset = 0usize;
+    loop {
+        let take = (raw.len() - offset).min(65535);
+        let final_block = offset + take == raw.len();
+        idat.push(u8::from(final_block));
+        idat.extend_from_slice(&(take as u16).to_le_bytes());
+        idat.extend_from_slice(&(!(take as u16)).to_le_bytes());
+        idat.extend_from_slice(&raw[offset..offset + take]);
+        offset += take;
+        if final_block {
+            break;
+        }
+    }
+    idat.extend_from_slice(&((b << 16) | a).to_be_bytes());
+    let mut out = vec![0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+    let mut ihdr = Vec::with_capacity(13);
+    ihdr.extend_from_slice(&(width as u32).to_be_bytes());
+    ihdr.extend_from_slice(&(height as u32).to_be_bytes());
+    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+    png_chunk(&mut out, b"IHDR", &ihdr);
+    png_chunk(&mut out, b"IDAT", &idat);
+    png_chunk(&mut out, b"IEND", &[]);
     out
 }
 
@@ -309,22 +372,22 @@ fn respond(
 
     // ① redirection 预处理（no-redirect/缺席直落 payload；未知值上游
     // ValueError → 500 面，以 Err 交付网络错误语义）。
-    if let Some(redirection) = wpt_query_value(query, "redirection") {
-        if redirection != "no-redirect" {
-            let target = secfeat_redirect_target(&req.url, &redirection, "redirection")?;
-            let mut headers: Vec<(String, String)> = vec![
-                ("access-control-allow-origin".into(), "*".into()),
-                ("location".into(), target),
-            ];
-            wpt_add_fetch_metadata(&mut headers, req, 301);
-            return Ok(zero_engine::fetch_bridge::FetchResponse {
-                status: 301,
-                status_text: wpt_status_text(301).to_string(),
-                headers,
-                body: String::new(),
-                body_bytes: Some(Vec::new()),
-            });
-        }
+    if let Some(redirection) = wpt_query_value(query, "redirection")
+        && redirection != "no-redirect"
+    {
+        let target = secfeat_redirect_target(&req.url, &redirection, "redirection")?;
+        let mut headers: Vec<(String, String)> = vec![
+            ("access-control-allow-origin".into(), "*".into()),
+            ("location".into(), target),
+        ];
+        wpt_add_fetch_metadata(&mut headers, req, 301);
+        return Ok(zero_engine::fetch_bridge::FetchResponse {
+            status: 301,
+            status_text: wpt_status_text(301).to_string(),
+            headers,
+            body: String::new(),
+            body_bytes: Some(Vec::new()),
+        });
     }
 
     // ② stash action 预处理（put/purge/check-scheme/take；path 缺席 = 请求
@@ -430,11 +493,17 @@ fn respond(
             if let Some(id) = wpt_query_value(query, "id") {
                 stash_put(&ctx.secfeat_stash, &format!("/{clean}"), &id, &data);
             }
+            // 容器换 PNG（[`encode_string_as_png`]，同像素网格）：引擎位图解码面
+            // 无 BMP（render-foundation PNG/JPEG/WebP/SVG 门，extract.rs
+            // source_type_supported 断言面）——运行核 img 通道 fetch 体经
+            // createImageBitmap 解码，BMP 载荷 InvalidStateError 零尺寸（gen
+            // img-tag 判据 getImageData IndexSizeError 342F 勘根 2026-12-10）。
+            // 判据 decodeImageData 读 canvas 通道值，容器格式不可观察。
             respond_payload(
                 req,
-                "image/bmp",
+                "image/png",
                 "no-cache; must-revalidate",
-                encode_string_as_bmp_image(&data),
+                encode_string_as_png(&data),
                 Vec::new(),
             )
         }
@@ -604,12 +673,20 @@ pub(crate) fn route_security_features(
 /// redirection 就地跟随一次（上游 301→浏览器重请求同构；engine 对重定向链
 /// 逐 URL 的 CSP 复核缺席——swap-scheme 等重定向面判据按首跳 URL，FIXME 挂
 /// engine 重定向 CSP 刀）；purge/check-scheme 与 fetch 桥臂同一 stash（案级
-/// Arc 共享）。fetcher 契约无请求头，payload headers JSON 以空对象承载
-///（script-tag 判据走 stash 非载荷；FIXME(worker 管道批) worker 形态载荷头回显）。
+/// Arc 共享）。`referer` = 刀⑤ face A——fetcher 契约无请求头，Referer 由
+/// runner 端 [`crate::testharness::compute_module_referer`] 预算（页 URL +
+/// 原始请求 URL + 文档政策；重定向语义 = 上游 301 保首跳 Referer，按原始
+/// src 计算不随重定向目标翻转），payload headers JSON 以
+/// `{"referer": …}` 承载（上游 wptserve `json.dumps(headers.items())` 小写键
+/// 同形——gen 判据读 `headers.referer` 小写键）；None → 空对象（policy
+/// no-referrer 面：端点回显无 referer 键 → JS 读值 undefined，判据
+/// omitted=[undefined] 合法成员——真实「不发送」结果同形）。
+/// FIXME(worker 管道批) worker 形态载荷头回显。
 pub(crate) fn secfeat_script_arm(
     stash: &SecurityFeaturesStash,
     root: &std::path::Path,
     src: &str,
+    referer: Option<&str>,
 ) -> Option<Result<String, String>> {
     let query = src.split('?').nth(1).unwrap_or("");
     let has_action = wpt_query_value(query, "action").is_some();
@@ -618,41 +695,12 @@ pub(crate) fn secfeat_script_arm(
         return None;
     }
     Some((|| {
-        // ① redirection 就地跟随一次（重定向目标剥 redirection 参数——上游
-        // 301 location 语义；目标 URL 仅用于 check-scheme scheme 判定与
-        // static-import 臂目标回填）。
-        let mut effective_url = src.to_string();
-        if let Some(redirection) = wpt_query_value(query, "redirection")
-            && redirection != "no-redirect"
-        {
-            effective_url = secfeat_redirect_target(&src, &redirection, "redirection")?;
-        }
-        let effective_query = effective_url.split('?').nth(1).unwrap_or("");
-        let effective_scheme = effective_url.split("://").next().unwrap_or("http").to_string();
-
-        // ② stash action（put/take 在本通道无消费面——assert/announce 恒 XHR；
-        // purge/check-scheme 落穿 payload）。
-        if let Some(action) = wpt_query_value(effective_query, "action") {
-            let key = wpt_query_value(effective_query, "key")
-                .ok_or_else(|| format!("security-features action missing key: {src}"))?;
-            let path = wpt_query_value(effective_query, "path").unwrap_or_else(|| "/mixed-content".into());
-            match action.as_str() {
-                "purge" => {
-                    stash_take(stash, &path, &key);
-                }
-                "check-scheme" => {
-                    if effective_scheme == "https" || effective_scheme == "wss" {
-                        stash_take(stash, &path, &key);
-                        stash_put(stash, &path, &key, "upgraded");
-                    }
-                }
-                _ => {}
-            }
-        }
-
-        // ③ payload——script.py 模板体（script-tag 判据走 stash，载荷头以空
-        // 对象承载）；static-import.py 交付 import 语句体（模块图对绝对
-        // import_url 的续解析归 script fetcher 常规链）。
+        // ①② redirection 跟随 + stash action（[`secfeat_subresource_prepare`]）。
+        let effective_url =
+            secfeat_subresource_prepare(stash, src).ok_or_else(|| format!("subresource prepare error: {src}"))??;
+        // ③ payload——script.py 模板体（载荷 headers = Referer echo，刀⑤
+        // face A）；static-import.py 交付 import 语句体（模块图对绝对
+        // import_url 的续解析归 script fetcher 常规链；载荷头无消费面）。
         let file = effective_url
             .split('?')
             .next()
@@ -666,8 +714,50 @@ pub(crate) fn secfeat_script_arm(
                 let import_url = wpt_query_value(query, "import_url").unwrap_or_default();
                 Ok(read_template(root, "static-import.js.template")?.replace("%(import_url)s", &import_url))
             }
-            _ => Ok(read_template(root, "script.js.template")?.replace("%(headers)s", "{}")),
+            _ => {
+                let headers_json = match referer {
+                    Some(value) => serde_json::json!({ "referer": value }).to_string(),
+                    None => "{}".to_string(),
+                };
+                Ok(read_template(root, "script.js.template")?.replace("%(headers)s", &headers_json))
+            }
         }
+    })())
+}
+
+/// image fetcher 臂——img-tag 形 gen 页经宿主图片源通道取回 `image.py`
+///（引擎 `<img>` 不经 fetch 桥；fetcher 契约仅图源字节，无 status/headers）：
+/// redirection 跟随 + stash purge/check-scheme 同 script 臂。载荷 = 上游
+/// `{"headers": …}` 回显的像素编码——引擎 BMP 解码缺席
+///（pipeline/extract.rs source_type_supported 断言面），同像素网格转 PNG
+/// 交付（判据 decodeImageData 读 canvas 通道值，容器不可观察）。`referer`
+/// 预算同 script 臂 face A（页 URL + 原始请求 URL + 文档政策，跨源
+/// `www1.wpt.test` 目标直接参与同源判定）。
+pub(crate) fn secfeat_image_arm(
+    stash: &SecurityFeaturesStash,
+    page_url: &str,
+    doc_policy: Option<&str>,
+    url: &str,
+) -> Option<Result<Vec<u8>, String>> {
+    if !url.contains("/common/security-features/subresource/image.py") {
+        return None;
+    }
+    let query = url.split('?').nth(1).unwrap_or("");
+    if wpt_query_value(query, "action").is_none() && wpt_query_value(query, "redirection").is_none() {
+        return None;
+    }
+    Some((|| {
+        let _effective_url =
+            secfeat_subresource_prepare(stash, url).ok_or_else(|| format!("subresource prepare error: {url}"))??;
+        let policy = doc_policy
+            .filter(|p| crate::testharness::is_known_referrer_policy(p))
+            .unwrap_or("strict-origin-when-cross-origin");
+        let headers_json = match crate::testharness::compute_module_referer(page_url, url, policy) {
+            Some(value) => serde_json::json!({ "referer": value }).to_string(),
+            None => "{}".to_string(),
+        };
+        let data = format!("{{\"headers\": {headers_json}}}");
+        Ok(encode_string_as_png(&data))
     })())
 }
 
@@ -832,7 +922,9 @@ mod tests {
         );
     }
 
-    // image.py：id 记账 + BMP 载荷（BM 头 + 行序布局）；report-headers 取走回 JSON。
+    // image.py：id 记账 + PNG 载荷（刀⑤ face A 容器换 PNG——引擎位图解码面无
+    // BMP；report-headers 取走回 JSON。载荷经参考解码器 + gen 判据像素算法
+    // roundtrip（[`encode_string_as_png_roundtrip_corpus_grid`] 同形））。
     #[test]
     fn image_report_headers_roundtrip() {
         let (ctx, _stash) = test_ctx();
@@ -845,15 +937,119 @@ mod tests {
                 .iter()
                 .find(|(n, _)| n == "content-type")
                 .map(|(_, v)| v.as_str()),
-            Some("image/bmp")
+            Some("image/png")
         );
-        let bytes = served.body_bytes.expect("bmp bytes");
-        assert_eq!(&bytes[..2], b"BM");
+        let bytes = served.body_bytes.expect("png bytes");
+        assert_eq!(&bytes[..8], &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);
         let report = hit(&ctx, &format!("{base}?action=purge&key=k&id=rep-1&report-headers=1"));
         assert!(report.body.contains("\"headers\""));
         // take 语义：报告面取走后二次取回为 null。
         let again = hit(&ctx, &format!("{base}?action=purge&key=k&id=rep-1&report-headers=1"));
         assert_eq!(again.body, "null");
+    }
+
+    // PNG 载荷 roundtrip：encode_string_as_png 输出经参考解码器逐像素还原
+    //（只支持本编码器发射面——stored deflate 块 + 行 filter 0 + color type 2 /
+    // bit depth 8），按 gen 判据 decodeImageData 的像素算法重组（common.sub.js
+    // `decodeImageData`：3 像素编码 1 字节、9 通道弃末位、≥128 判 1、MSB 先行、
+    // NUL 终止）。长载荷（多行网格 + UA 200+ 字符）与短载荷各一——行边界与
+    // 平方取整网格两面同验。
+    #[test]
+    fn encode_string_as_png_roundtrip_corpus_grid() {
+        let short = r#"{"headers": {}}"#;
+        let long = format!(
+            r#"{{"headers": {{"accept": "*/*", "referer": "{}", "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) ZeroBrowser/26.12.10 Chrome/120.0.0.0"}}}}"#,
+            "http://wpt.test:8000/referrer-policy/gen/req.attr/no-referrer/img-tag.http.html"
+        );
+        for data in [short.to_string(), long] {
+            let png = encode_string_as_png(&data);
+            let rgb = decode_reference_png_rgb(&png);
+            assert_eq!(decode_corpus_pixel_string(&rgb), data);
+        }
+    }
+
+    // 参考解码：仅本编码器输出形态（PNG 签名 + IHDR + IDAT 串接；zlib 0x78 0x01
+    // + stored 块 BTYPE=00；filter 0；color type 2 / bit depth 8）——非通用
+    // 解码器，失配即 panic 断言面。
+    fn decode_reference_png_rgb(png: &[u8]) -> Vec<u8> {
+        assert_eq!(&png[..8], &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);
+        let mut width = 0usize;
+        let mut height = 0usize;
+        let mut idat: Vec<u8> = Vec::new();
+        let mut off = 8usize;
+        while off + 8 <= png.len() {
+            let len = u32::from_be_bytes([png[off], png[off + 1], png[off + 2], png[off + 3]]) as usize;
+            let kind = &png[off + 4..off + 8];
+            let data = &png[off + 8..off + 8 + len];
+            match kind {
+                b"IHDR" => {
+                    width = u32::from_be_bytes([data[0], data[1], data[2], data[3]]) as usize;
+                    height = u32::from_be_bytes([data[4], data[5], data[6], data[7]]) as usize;
+                    assert_eq!(data[8], 8, "bit depth 8");
+                    assert_eq!(data[9], 2, "color type RGB");
+                }
+                b"IDAT" => idat.extend_from_slice(data),
+                b"IEND" => break,
+                _ => {}
+            }
+            off += 12 + len;
+        }
+        // zlib 包装 + stored 块（BTYPE=00：LEN/NLEN 后原样字节；BFINAL 高位末块）。
+        assert_eq!(&idat[..2], &[0x78, 0x01]);
+        let mut raw: Vec<u8> = Vec::new();
+        let mut i = 2usize;
+        loop {
+            let header = idat[i];
+            // deflate 块头位序（LSB 先行）：bit0 = BFINAL，bit1-2 = BTYPE
+            //（00 = stored）。
+            assert_eq!(header & 0b110, 0, "stored block expected");
+            let take = u16::from_le_bytes([idat[i + 1], idat[i + 2]]) as usize;
+            let nlen = u16::from_le_bytes([idat[i + 3], idat[i + 4]]) as usize;
+            assert_eq!(!take & 0xFFFF, nlen, "NLEN complement");
+            raw.extend_from_slice(&idat[i + 5..i + 5 + take]);
+            i += 5 + take;
+            if header & 0x01 != 0 {
+                break;
+            }
+        }
+        // 行主序展开（filter 0 = 原样字节）。
+        let stride = 1 + width * 3;
+        assert_eq!(raw.len(), stride * height, "raw size = grid");
+        let mut rgb = Vec::with_capacity(width * height * 3);
+        for row in 0..height {
+            let start = row * stride;
+            rgb.extend_from_slice(&raw[start + 1..start + stride]);
+        }
+        rgb
+    }
+
+    // gen 判据 decodeImageData 像素算法（common.sub.js 同构）：3 像素编码
+    // 1 字节、9 通道弃末位、≥128 判 1、NUL 终止。
+    fn decode_corpus_pixel_string(rgb: &[u8]) -> String {
+        let mut out: Vec<u8> = Vec::new();
+        let mut i = 0usize;
+        while i + 9 <= rgb.len() {
+            let mut bits: Vec<u8> = Vec::new();
+            for j in 0..3 {
+                bits.push(rgb[i + j * 3]);
+                bits.push(rgb[i + j * 3 + 1]);
+                bits.push(rgb[i + j * 3 + 2]);
+            }
+            bits.pop();
+            let mut byte = 0u8;
+            for &b in &bits {
+                byte <<= 1;
+                if b >= 128 {
+                    byte |= 1;
+                }
+            }
+            if byte == 0 {
+                break;
+            }
+            out.push(byte);
+            i += 9;
+        }
+        String::from_utf8(out).expect("ascii payload")
     }
 
     // script fetcher 臂：purge 落同一 stash（fetch 桥 put 后 script 臂 purge、
@@ -869,6 +1065,7 @@ mod tests {
             &stash,
             corpus_root().as_path(),
             "https://wpt.test:8444/common/security-features/subresource/script.py?action=purge&key=k3&path=%2Fmixed-content",
+            None,
         )
         .expect("arm takes over for action query");
         assert!(arm.is_ok());
@@ -881,7 +1078,94 @@ mod tests {
             secfeat_script_arm(
                 &stash,
                 corpus_root().as_path(),
-                "https://wpt.test:8444/common/security-features/subresource/script.py"
+                "https://wpt.test:8444/common/security-features/subresource/script.py",
+                None,
+            )
+            .is_none()
+        );
+    }
+
+    // 刀⑤ face A：script.py 载荷 Referer——同源面回全 URL、跨源面回 origin 形、
+    // no-referrer 面（None）载荷头空对象（判据 omitted=[undefined] 合法成员形）。
+    #[test]
+    fn script_arm_referer_payload_shapes() {
+        let (_ctx, stash) = test_ctx();
+        let arm_body = |src: &str, referer: Option<&str>| {
+            let body = secfeat_script_arm(&stash, corpus_root().as_path(), src, referer)
+                .expect("arm takes over")
+                .expect("payload ok");
+            // 模板多行形（`postMessage({\n  "headers": %(headers)s\n}, "*")`）——
+            // 截替换后的 JSON 字面。
+            let marker = "\"headers\": ";
+            let start = body.find(marker).expect("headers marker") + marker.len();
+            let end = body[start..].find("\n}").expect("headers end");
+            body[start..start + end].to_string()
+        };
+        // 同源（http://wpt.test:8000 页 → 同源 script.py）：SGO 缺省 → 全 URL。
+        assert_eq!(
+            arm_body(
+                "http://wpt.test:8000/common/security-features/subresource/script.py?action=purge&key=kx&path=%2Fmixed-content",
+                Some("http://wpt.test:8000/referrer-policy/gen/top.http-rp/origin-when-cross-origin/fetch.http.html"),
+            ),
+            "{\"referer\":\"http://wpt.test:8000/referrer-policy/gen/top.http-rp/origin-when-cross-origin/fetch.http.html\"}"
+        );
+        // 跨源（http://wpt.test:8000 页 → :8444 script.py）：SGO → origin 形——
+        // 生产组合序 = route_script_subresource_script 先 compute_module_referer
+        //（页 URL + 原始 src + SGO 缺省）再投臂（臂按契约逐字嵌入，此处同序
+        // 组合两层面）。
+        let cross_src = "https://wpt.test:8444/common/security-features/subresource/script.py?action=purge&key=kx&path=%2Fmixed-content";
+        let cross_page =
+            "http://wpt.test:8000/referrer-policy/gen/top.http-rp/origin-when-cross-origin/fetch.http.html";
+        let cross_referer =
+            crate::testharness::compute_module_referer(cross_page, cross_src, "strict-origin-when-cross-origin");
+        assert_eq!(cross_referer.as_deref(), Some("http://wpt.test:8000/"));
+        assert_eq!(
+            arm_body(cross_src, cross_referer.as_deref()),
+            "{\"referer\":\"http://wpt.test:8000/\"}"
+        );
+        // no-referrer：空对象。
+        assert_eq!(
+            arm_body(
+                "http://wpt.test:8000/common/security-features/subresource/script.py?action=purge&key=kx&path=%2Fmixed-content",
+                None,
+            ),
+            "{}"
+        );
+    }
+
+    // 刀⑤ face B：image fetcher 臂——PNG 载荷 magic + IHDR 真彩 + stash purge
+    // 共账；fetch 桥 take 判 allowed；非 image.py / 无查询不接管。
+    #[test]
+    fn image_arm_png_payload_shares_stash() {
+        let (ctx, stash) = test_ctx();
+        hit(
+            &ctx,
+            "https://wpt.test:8444/common/security-features/subresource/xhr.py?action=put&value=guid-3&key=k4&path=%2Fmixed-content",
+        );
+        let url = "http://www1.wpt.test:8000/common/security-features/subresource/image.py?action=purge&key=k4&path=%2Fmixed-content";
+        let bytes = secfeat_image_arm(
+            &stash,
+            "http://wpt.test:8000/referrer-policy/gen/top.http-rp/no-referrer/img-tag.http.html",
+            None,
+            url,
+        )
+        .expect("arm takes over for gen image url")
+        .expect("png ok");
+        assert_eq!(&bytes[..8], &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);
+        // 跨源目标 + SGO 缺省 → Referer = 页 origin 形（像素可解码——解码 roundtrip
+        // 由引擎 canvas 面做，此处验载荷确定性网格尺寸非空）。
+        assert!(bytes.len() > 54);
+        let take = hit(
+            &ctx,
+            "https://wpt.test:8444/common/security-features/subresource/xhr.py?action=take&key=k4&path=%2Fmixed-content",
+        );
+        assert_eq!(take.body, "{\"status\": \"allowed\", \"result\": null}");
+        assert!(
+            secfeat_image_arm(
+                &stash,
+                "http://wpt.test:8000/p.html",
+                None,
+                "http://wpt.test:8000/common/security-features/subresource/image.py"
             )
             .is_none()
         );

@@ -3853,7 +3853,7 @@ fn run_corpus_subdirs(
     filter: Option<&str>,
     case_skipped: fn(&str, &str) -> bool,
 ) -> Vec<(String, Vec<HarnessSubtestResult>)> {
-    run_corpus_subdirs_ext(wpt_root, subdirs, &["html"], filter, case_skipped, false)
+    run_corpus_subdirs_ext(wpt_root, subdirs, &["html"], filter, case_skipped, None)
 }
 
 /// `<page>.headers` sidecar 的 enforce 面 CSP → head 内 `<meta http-equiv>`
@@ -3930,18 +3930,74 @@ fn inject_csp_sidecar_meta(root: &Path, page_relative: &str, source: &str) -> St
     format!("{metas}{source}")
 }
 
+/// `<page>.headers` sidecar 的 `Referrer-Policy:` → head 内 `<meta name="referrer">`
+/// 注入（wptfyi-network DC-2 分片二刀⑤⑥-face1，referrer-policy gen `*.http-rp`
+/// 页政策头通道）：runner 无响应头投递，上游 wptserve 按 sidecar 下发政策头——
+/// 以 meta 等价预处置，引擎 JS（`_zwDocReferrerPolicy`）与 runner script fetcher
+///（[`extract_meta_referrer_policy`]）同源读取。首键命中生效（spec
+/// §parse-a-referrer-policy-from-a-referrer-policy-header：多首键策略拼接按
+/// 逗号 parse，语料单键单值）；键大小写不敏感、非法 label 跳过（合法集判定
+/// 同 [`is_known_referrer_policy`]，非法 = 政策未投递 → 引擎缺省 SGO——上游
+/// parse 失败回落缺省同形）。无 sidecar / 无合法 label → 原文零变化。
+/// https://w3c.github.io/webappsec-referrer-policy/#parse-referrer-policy-from-header
+fn inject_referrer_sidecar_meta(root: &Path, page_relative: &str, source: &str) -> String {
+    let sidecar = match read_corpus_to_string(root.join(format!("{page_relative}.headers"))) {
+        Ok(text) => text,
+        Err(_) => match read_corpus_to_string(root.join(format!("{page_relative}.sub.headers"))) {
+            Ok(text) => text,
+            Err(_) => return source.to_string(),
+        },
+    };
+    let mut policy = None;
+    for line in sidecar.lines() {
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        if key.trim().eq_ignore_ascii_case("referrer-policy") {
+            let label = value.trim().to_ascii_lowercase();
+            if let Some(canonical) = normalize_referrer_policy_label(&label) {
+                policy = Some(canonical.to_owned());
+                break;
+            }
+        }
+    }
+    let Some(policy) = policy else {
+        return source.to_string();
+    };
+    let meta = format!("<meta name=\"referrer\" content=\"{policy}\">\n");
+    let lower = source.to_lowercase();
+    if let Some(head_pos) = lower.find("<head") {
+        let after_tag = &lower[head_pos + 5..];
+        let is_boundary = after_tag
+            .chars()
+            .next()
+            .is_some_and(|c| c == '>' || c.is_whitespace() || c == '/');
+        if is_boundary && let Some(gt_off) = source[head_pos..].find('>') {
+            let insert_at = head_pos + gt_off + 1;
+            let mut out = String::with_capacity(source.len() + meta.len());
+            out.push_str(&source[..insert_at]);
+            out.push_str(&meta);
+            out.push_str(&source[insert_at..]);
+            return out;
+        }
+    }
+    format!("{meta}{source}")
+}
+
 /// [`run_corpus_subdirs`] 的扩展名变体（gap-batch1 cors 面：上游 topdir 主面
 /// 用 `.htm` 扩展名，observers 等既有 .html 调用方走缺省委托不受影响）。
-/// `inject_csp_sidecar` 仅 trusted-types 套件开启（刀③④ enforcement 头通道；
-/// 全 wpt-data 有 215 个 sidecar 横跨 12 目录，全局开启会放大到其他套件
-/// 账面——其余套件按需逐套件评估后再开）。
+/// `inject_sidecar` 按套件选挂（None = 零注入）：trusted-types 挂
+/// [`inject_csp_sidecar_meta`]（刀③④ enforcement 头通道）、referrer-policy 挂
+/// [`inject_referrer_sidecar_meta`]（刀⑤⑥ http-rp 头通道）。全 wpt-data 有
+/// 215 个 sidecar 横跨 12 目录，全局开启会放大到其他套件账面——其余套件按
+/// 需逐套件评估后再开。
 fn run_corpus_subdirs_ext(
     wpt_root: &Path,
     subdirs: &[&str],
     exts: &[&str],
     filter: Option<&str>,
     case_skipped: fn(&str, &str) -> bool,
-    inject_csp_sidecar: bool,
+    inject_sidecar: Option<fn(&Path, &str, &str) -> String>,
 ) -> Vec<(String, Vec<HarnessSubtestResult>)> {
     let harness_source = match read_corpus_to_string(wpt_root.join("resources/testharness.js")) {
         Ok(source) => source,
@@ -3987,8 +4043,8 @@ fn run_corpus_subdirs_ext(
             if case_skipped(&relative, &source) {
                 continue;
             }
-            if inject_csp_sidecar {
-                source = inject_csp_sidecar_meta(wpt_root, &relative, &source);
+            if let Some(inject) = inject_sidecar {
+                source = inject(wpt_root, &relative, &source);
             }
             // variant 用例逐 query 跑（R329 同款；基础 URL 上游 harness 不注册 = 空转）。
             // editing B2：input-events getTargetRanges 语料 4 文件 `<meta name=variant>`
@@ -4304,7 +4360,7 @@ pub fn run_domparsing_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(Strin
         &["html", "xhtml"],
         filter,
         gap_batch1_case_skipped,
-        false,
+        None,
     )
 }
 
@@ -4332,7 +4388,7 @@ pub fn run_cors_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec
         &["html", "htm"],
         filter,
         gap_batch1_case_skipped,
-        false,
+        None,
     )
 }
 
@@ -4358,7 +4414,7 @@ pub fn run_trusted_types_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(St
         &["html"],
         filter,
         gap_batch1_case_skipped,
-        true,
+        Some(inject_csp_sidecar_meta),
     )
 }
 
@@ -4419,9 +4475,10 @@ fn webidl_case_skipped(relative: &str, source: &str) -> bool {
 // UI 面、storage persist-permission-manual 同名规则排除）。
 
 /// referrer-policy corpus pinned upstream subset（M0 池 69 文件）：
-/// generic/ + css-integration 三叶 + 4K·4K±1 变体 generic/ 镜像；gen/ 三处
-/// wrapper 面不拉不扫（M0 甄别环境受限记账）。判据 helper
-/// `common/security-features` 由 fetch 脚本落盘。
+/// generic/ + css-integration 三叶 + 4K·4K±1 变体 generic/ 镜像；gen/ 生成簇
+/// 全树（wptfyi-network DC-2 分片二导入，语料已落盘 1,001 页——worker 形态页
+/// 由 referrer_case_skipped 按名排除，页锚经 security_gen_case_uses_ported_origin
+/// 端口化）。判据 helper `common/security-features` 由 fetch 脚本落盘。
 pub const REFERRER_POLICY_SUBDIRS: &[&str] = &[
     "referrer-policy/generic",
     "referrer-policy/css-integration",
@@ -4431,6 +4488,42 @@ pub const REFERRER_POLICY_SUBDIRS: &[&str] = &[
     "referrer-policy/4K/generic",
     "referrer-policy/4K+1/generic",
     "referrer-policy/4K-1/generic",
+    // wptfyi-network DC-2 分片二刀⑤：gen 生成簇嵌套叶目录显式列举（语料布局
+    // gen/<delivery>/<policy>/ 页两级嵌套，run_corpus_subdirs 不递归）。刀⑤
+    // 车道 = 顶层文档面三 delivery（top.http-rp header 政策 / top.meta meta
+    // 政策 / req.attr 请求属性政策）；iframe/srcdoc 源上下文与 rel-noref/worker
+    // 形态通道缺席（刀⑥⑦挂账，不列举即不跑——referrer_case_skipped 按名排除
+    // 三 delivery 内的 document.py/worker.py 子资源页兜底）。
+    "referrer-policy/gen/req.attr/no-referrer",
+    "referrer-policy/gen/req.attr/no-referrer-when-downgrade",
+    "referrer-policy/gen/req.attr/origin",
+    "referrer-policy/gen/req.attr/origin-when-cross-origin",
+    "referrer-policy/gen/req.attr/same-origin",
+    "referrer-policy/gen/req.attr/strict-origin",
+    "referrer-policy/gen/req.attr/strict-origin-when-cross-origin",
+    "referrer-policy/gen/req.attr/unsafe-url",
+    "referrer-policy/gen/top.http-rp/no-referrer",
+    "referrer-policy/gen/top.http-rp/no-referrer-when-downgrade",
+    "referrer-policy/gen/top.http-rp/origin",
+    "referrer-policy/gen/top.http-rp/origin-when-cross-origin",
+    "referrer-policy/gen/top.http-rp/same-origin",
+    "referrer-policy/gen/top.http-rp/strict-origin",
+    "referrer-policy/gen/top.http-rp/strict-origin-when-cross-origin",
+    "referrer-policy/gen/top.http-rp/unsafe-url",
+    "referrer-policy/gen/top.http-rp/unset",
+    "referrer-policy/gen/top.meta/always",
+    "referrer-policy/gen/top.meta/default",
+    "referrer-policy/gen/top.meta/never",
+    "referrer-policy/gen/top.meta/no-referrer",
+    "referrer-policy/gen/top.meta/no-referrer-when-downgrade",
+    "referrer-policy/gen/top.meta/origin",
+    "referrer-policy/gen/top.meta/origin-when-cross-origin",
+    "referrer-policy/gen/top.meta/origin-crossorigin",
+    "referrer-policy/gen/top.meta/same-origin",
+    "referrer-policy/gen/top.meta/strict-origin",
+    "referrer-policy/gen/top.meta/strict-origin-when-cross-origin",
+    "referrer-policy/gen/top.meta/unsafe-url",
+    "referrer-policy/gen/top.meta/unset",
 ];
 
 /// input-events corpus pinned upstream subset（M0 池 25 文件顶层全量）。
@@ -4455,10 +4548,45 @@ pub const WAI_ARIA_SUBDIRS: &[&str] = &["wai-aria", "wai-aria/aria-actions", "wa
 /// `.any.js` 主面（27 文件）wrapper 变体不拉（timing 先例）。
 pub const STORAGE_SUBDIRS: &[&str] = &["storage", "storage/buckets"];
 
+/// referrer-policy/gen 生成簇不可测形态按名排除（wptfyi-network DC-2 分片二，
+/// security_case_skipped 同口径）——gen 页文件名前缀即子资源形态（helper 驱动，
+/// 页源无字面 `new Worker(` 标记可匹配）。两类排除（伪过形态①防线，learnings
+/// 2026-12-10-wpt-security-gen-fake-pass-shapes）：
+/// - worker-/sharedworker-/worklet- 前缀：runner 无 worker 管道，页内脚本提前
+///   死亡 → 断言零执行平凡通过；
+/// - iframe-tag/a-tag/svg-a-tag 前缀（document.py 通道）：subresource 经导航/
+///   iframe 源上下文发出，Referer 源上下文（刀⑦）缺席 → 判据 `headers.referer`
+///   恒 undefined ∈ 全部 expectation 可接受集 → 形态②伪过。刀⑦ 落地后重估。
+///
+/// 其余 gen 页与既有 generic/css-integration/4K 三族沿用 gap_batch1 基座规则
+///（skip 行为零变化）。
+fn referrer_case_skipped(relative: &str, source: &str) -> bool {
+    let name = relative.rsplit('/').next().unwrap_or(relative);
+    if relative.contains("/gen/")
+        && (name.starts_with("worker-")
+            || name.starts_with("sharedworker-")
+            || name.starts_with("worklet-")
+            || name.starts_with("iframe-tag")
+            || name.starts_with("a-tag")
+            || name.starts_with("svg-a-tag"))
+    {
+        return true;
+    }
+    gap_batch1_case_skipped(relative, source)
+}
+
 /// Run the pinned upstream referrer-policy window subset
-/// （gap-batch1 goal M3）。filter 按路径子串过滤。
+/// （gap-batch1 goal M3；gen 生成簇面 wptfyi-network DC-2 分片二刀⑤——
+/// `*.http-rp` 页 sidecar 政策头 meta 注入同套件开启）。filter 按路径子串过滤。
 pub fn run_referrer_policy_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
-    run_corpus_subdirs(wpt_root, REFERRER_POLICY_SUBDIRS, filter, gap_batch1_case_skipped)
+    run_corpus_subdirs_ext(
+        wpt_root,
+        REFERRER_POLICY_SUBDIRS,
+        &["html"],
+        filter,
+        referrer_case_skipped,
+        Some(inject_referrer_sidecar_meta),
+    )
 }
 
 /// Run the pinned upstream input-events window subset
@@ -5061,8 +5189,11 @@ fn navigation_case_uses_ported_origin(case_name: &str) -> bool {
 /// unhandled rejection）。页 scheme 按文件名后缀翻转（`.http.html` → http 锚）。
 /// 导航/net-api 端口化页锚先例（wpt.test:9443 / wpt.test:8000）。
 /// mixed-content/gen、upgrade-insecure-requests/gen 导入批按同形扩谓词。
+/// wptfyi-network DC-2 分片二：referrer-policy/gen 并入（全 1,001 页为
+/// `.http.html` 单态——上游 referrer 生成簇页面一律 http 服役，`same-http`
+/// 子资源 {{ports[http][0]}} 替换值与页锚 origin 同口）。
 fn security_gen_case_uses_ported_origin(case_name: &str) -> bool {
-    case_name.starts_with("content-security-policy/gen/")
+    case_name.starts_with("content-security-policy/gen/") || case_name.starts_with("referrer-policy/gen/")
 }
 
 /// gen 页变体 http 锚判定（`.http.html` 后缀——上游双变体页的 http 服役形）。
@@ -6606,9 +6737,26 @@ pub(crate) fn serve_interactions_stylesheet(query: &str) -> (String, String) {
     ("text/css".to_string(), body)
 }
 
-fn wpt_data_image_fetcher(wpt_root: &std::path::Path) -> Option<zero_webview::ImageSourceFetcher> {
+/// wpt-data 图片源获取器（R34xx：wpt.test/images/* → 本地文件映射；s163：动态
+/// .py 端点先行）。wptfyi-network DC-2 分片二刀⑤ face B：gen img-tag 通道臂
+///——`secfeat_stash`/页锚/文档政策全参（None = 非套件车道零变化，既有
+/// strip 链原样先判）——`<img>` 不经 fetch 桥，image.py 端点载荷在此生成。
+fn wpt_data_image_fetcher(
+    wpt_root: &std::path::Path,
+    secfeat_stash: Option<crate::testharness_py_routes::SecurityFeaturesStash>,
+    page_url: Option<String>,
+    doc_referrer_policy: Option<String>,
+) -> Option<zero_webview::ImageSourceFetcher> {
     let root = wpt_root.to_path_buf();
     Some(std::sync::Arc::new(move |url: &str| {
+        // 刀⑤ face B：gen image.py 端点（arm 内含 action/redirection 查询门与
+        // image.py 路径门，非 gen 图源零接管——host strip 仅既有链承担）。
+        if let (Some(stash), Some(page_url)) = (&secfeat_stash, &page_url)
+            && let Some(Ok(bytes)) =
+                crate::testharness_py_routes::secfeat_image_arm(stash, page_url, doc_referrer_policy.as_deref(), url)
+        {
+            return Some(bytes);
+        }
         // 仅 wpt.test 域名（测试资源）；其他 URL 回退网络。M5-S5：页锚 scheme 双态
         // （net-api corpus http、其余通道 https）——strip 双 scheme。
         let path_part = url
@@ -6729,18 +6877,35 @@ fn decode_classic_script_bytes(
 
 /// s116：referrer policy label 合法集（解析失败/未知 label 按 spec 忽略——继承顺延）。
 /// https://w3c.github.io/webappsec-referrer-policy/#referrer-policy-grammar
-fn is_known_referrer_policy(label: &str) -> bool {
-    matches!(
-        label,
-        "no-referrer"
-            | "no-referrer-when-downgrade"
-            | "same-origin"
-            | "origin"
-            | "strict-origin"
-            | "origin-when-cross-origin"
-            | "strict-origin-when-cross-origin"
-            | "unsafe-url"
-    )
+/// referrer-policy 合法 label 集（spec §referrer-policy-state 合法值表）＋传统
+/// 关键词别名 never/default（spec §deprecated-traditional-keywords；gen top.meta
+/// 语料 never 交付页实证 0P/60F 勘根 2026-12-10——always 见 normalize 内注释）。
+/// pub(crate)：testharness_py_routes 刀⑤ face A/B 政策 filter 同源消费。
+pub(crate) fn is_known_referrer_policy(label: &str) -> bool {
+    normalize_referrer_policy_label(label).is_some()
+}
+
+/// 传统关键词别名 → 现行政策名归一（spec legacy 关键词映射表）。None = 非法 label。
+/// https://w3c.github.io/webappsec-referrer-policy/#deprecated-traditional-keywords
+pub(crate) fn normalize_referrer_policy_label(label: &str) -> Option<&'static str> {
+    match label {
+        "no-referrer" => Some("no-referrer"),
+        "no-referrer-when-downgrade" => Some("no-referrer-when-downgrade"),
+        "same-origin" => Some("same-origin"),
+        "origin" => Some("origin"),
+        "strict-origin" => Some("strict-origin"),
+        "origin-when-cross-origin" => Some("origin-when-cross-origin"),
+        "strict-origin-when-cross-origin" => Some("strict-origin-when-cross-origin"),
+        "unsafe-url" => Some("unsafe-url"),
+        "never" => Some("no-referrer"),
+        "default" => Some("strict-origin-when-cross-origin"),
+        // 「always」别名**故意不映射**：现行名 unsafe-url 语义（跨源全 URL）与
+        // 本 pin 语料期望（unsafe-url/always 页跨源期望 stripped-referrer，
+        // t11-referrer-gen-full 实证两交付页在引擎 SGO 回落下全过）相悖——
+        // 按 spec 映射会 P2F 翻转 48 个现行过面。语料 revision 晋级再随动。
+        // https://w3c.github.io/webappsec-referrer-policy/#deprecated-traditional-keywords
+        _ => None,
+    }
 }
 
 /// s116：绝对 URL 拆解 (scheme, 权威段书写原样含端口, host, 缺省端口归一值)。仅
@@ -6791,9 +6956,10 @@ fn wpt_referrer_is_downgrade(source_url: &str, request_url: &str) -> bool {
 
 /// s116：Fetch determine-request's-referrer 引用串计算——None = 不发送 Referer。
 /// 引用源 = 引用方模块 URL（含 query——`?name=` 去重即 spec 语义）；请求 URL =
-/// checker 请求绝对 URL。
+/// checker 请求绝对 URL。pub(crate)：testharness_py_routes 刀⑤ face A/B
+///（script/image 臂载荷 Referer 预算）同源消费。
 /// https://fetch.spec.whatwg.org/#determine-request-s-referrer
-fn compute_module_referer(source_url: &str, request_url: &str, policy: &str) -> Option<String> {
+pub(crate) fn compute_module_referer(source_url: &str, request_url: &str, policy: &str) -> Option<String> {
     let full = || source_url.split('#').next().unwrap_or(source_url).to_string();
     let origin = || wpt_url_origin_form(source_url).unwrap_or_default();
     let same_origin = wpt_urls_same_origin(source_url, request_url);
@@ -6836,7 +7002,10 @@ fn extract_meta_referrer_policy(source: &str) -> Option<String> {
     let rest = &source[start..];
     let end = rest.find('"')?;
     let label = rest[..end].trim().to_ascii_lowercase();
-    (!label.is_empty()).then_some(label)
+    (!label.is_empty())
+        .then_some(label)
+        .and_then(|l| normalize_referrer_policy_label(&l))
+        .map(str::to_owned)
 }
 
 /// s351（css-module relative-urls 双案）：css 模块响应体内相对 url() 按**样式表
@@ -7057,7 +7226,7 @@ fn wpt_data_script_fetcher(
     wpt_root: &std::path::Path,
     doc_referrer_policy: Option<String>,
 ) -> Option<zero_webview::ScriptSourceFetcher> {
-    wpt_data_script_fetcher_with_stash(wpt_root, doc_referrer_policy, None, None, None)
+    wpt_data_script_fetcher_with_stash(wpt_root, doc_referrer_policy, None, None, None, None)
 }
 
 fn wpt_data_script_fetcher_with_stash(
@@ -7066,6 +7235,7 @@ fn wpt_data_script_fetcher_with_stash(
     serve_custom_stash: Option<ServeCustomResponseStash>,
     cred_cookies: Option<CredentialCookieStash>,
     secfeat_stash: Option<crate::testharness_py_routes::SecurityFeaturesStash>,
+    case_page_url: Option<String>,
 ) -> Option<zero_webview::ScriptSourceFetcher> {
     let root = wpt_root.to_path_buf();
     let serve_custom_stash = serve_custom_stash.unwrap_or_else(|| std::sync::Arc::clone(&SERVE_CUSTOM_RESPONSE_STASH));
@@ -7073,6 +7243,9 @@ fn wpt_data_script_fetcher_with_stash(
     // wptfyi-network DC-2 分片一：gen 端点族 stash——与 fetch 桥臂同一调用方 Arc
     //（script.py purge 在 `<script src>`/模块通道发生；None 回落空表）。
     let secfeat_stash = secfeat_stash.unwrap_or_default();
+    // wptfyi-network DC-2 分片二刀⑤：案页 URL 回落源（data:-wrapper import 面；
+    // 缺省 = per-call page_url，单测构造形零扰动）。
+    let case_page_url = case_page_url.unwrap_or_default();
     Some(std::sync::Arc::new(move |page_url: &str, src: &str| {
         // s338：check-cookie.py 端点仿真（上游 wptserve handler 不在语料——动态
         // import credentials mode 判据面回体 `window.<id> = '<result>';`，result ∈
@@ -7258,6 +7431,11 @@ fn wpt_data_script_fetcher_with_stash(
             doc_referrer_policy: &doc_referrer_policy,
             serve_custom_stash: &serve_custom_stash,
             secfeat_stash: &secfeat_stash,
+            case_page_url: if case_page_url.is_empty() {
+                page_url
+            } else {
+                &case_page_url
+            },
         };
         let env = ScriptFetchEnv {
             json_intent: &json_intent,
@@ -7439,6 +7617,12 @@ struct ScriptRouteCtx<'a> {
     // 臂消费——与 fetch 桥 xhr.py announce/take 臂同一案级 Arc，见
     // testharness_py_routes::security_features）。
     secfeat_stash: &'a crate::testharness_py_routes::SecurityFeaturesStash,
+    // wptfyi-network DC-2 分片二刀⑤：案页 URL（referrer 源回落——引擎 module
+    // 装载对嵌套 import 传「导入方脚本 URL」为 page_url；`data:`-URL 脚本发起的
+    // import() 按经典脚本 settings 归属文档，referrer 源 = 顶层文档页 URL 而非
+    // data: 串。非 http(s) page_url 时 face A 臂以此回落。
+    // https://fetch.spec.whatwg.org/#determine-request-s-referrer
+    case_page_url: &'a str,
 }
 
 /// script fetcher per-call 派生值（P3 前置算出，借用形——R1 scripty 链尾段仍按
@@ -7723,9 +7907,14 @@ fn route_script_referrer_checker_data(
         })
     });
     let effective = lp_policy
-        .filter(|p| is_known_referrer_policy(p))
-        .map(|p| p.to_string())
-        .or_else(|| pipe_policy.filter(|p| is_known_referrer_policy(p)))
+        .and_then(normalize_referrer_policy_label)
+        .map(str::to_owned)
+        .or_else(|| {
+            pipe_policy
+                .as_deref()
+                .and_then(normalize_referrer_policy_label)
+                .map(str::to_owned)
+        })
         .or_else(|| ctx.doc_referrer_policy.clone().filter(|p| is_known_referrer_policy(p)))
         .unwrap_or_else(|| "strict-origin-when-cross-origin".to_string());
     let referer = compute_module_referer(page_url, &full_url, &effective).unwrap_or_default();
@@ -8085,9 +8274,14 @@ fn route_script_echo_referrer(
         })
     });
     let effective = lp_policy
-        .filter(|p| is_known_referrer_policy(p))
-        .map(|p| p.to_string())
-        .or_else(|| pipe_policy.filter(|p| is_known_referrer_policy(p)))
+        .and_then(normalize_referrer_policy_label)
+        .map(str::to_owned)
+        .or_else(|| {
+            pipe_policy
+                .as_deref()
+                .and_then(normalize_referrer_policy_label)
+                .map(str::to_owned)
+        })
         .or_else(|| ctx.doc_referrer_policy.clone().filter(|p| is_known_referrer_policy(p)))
         .unwrap_or_else(|| "strict-origin-when-cross-origin".to_string());
     let referer = compute_module_referer(page_url, &full_url, &effective).unwrap_or_default();
@@ -8112,14 +8306,39 @@ fn route_script_echo_referrer(
 fn route_script_subresource_script(
     ctx: &ScriptRouteCtx,
     _env: &ScriptFetchEnv,
-    _page_url: &str,
+    page_url: &str,
     src: &str,
     _clean: &str,
 ) -> Result<String, String> {
     let query = src.split('?').nth(1).unwrap_or("");
     let gen_request = wpt_query_value(query, "action").is_some() || wpt_query_value(query, "redirection").is_some();
+    // wptfyi-network DC-2 分片二刀⑤ face A：script.py 载荷 Referer 预算——
+    // fetcher 契约无请求头，runner 端按 determine-request's-referrer 计算（文档
+    // meta 政策 filter 合法集 → 缺省 SGO，与引擎 JS `_zwDocReferrerPolicy` 同
+    // 源同默认；重定向面按原始 src 首跳值，上游 301 保 Referer 同形）。referrer
+    // 源：引擎 module 装载传「导入方脚本 URL」——http(s) 页/模块即规范源；`data:`
+    // wrapper 脚本（gen script-tag-dynamic-import 形 `data:text/javascript,import(...)`
+    // ——经典脚本 settings 归属文档）回落案页 URL。
+    // https://fetch.spec.whatwg.org/#determine-request-s-referrer
+    let referer = if gen_request {
+        let policy = ctx
+            .doc_referrer_policy
+            .as_deref()
+            .filter(|p| is_known_referrer_policy(p))
+            .unwrap_or("strict-origin-when-cross-origin");
+        let referrer_source = if page_url.starts_with("http://") || page_url.starts_with("https://") {
+            page_url
+        } else {
+            ctx.case_page_url
+        };
+        let full_url = zero_engine::resolve_document_url(page_url, src);
+        compute_module_referer(referrer_source, &full_url, policy)
+    } else {
+        None
+    };
     if gen_request
-        && let Some(result) = crate::testharness_py_routes::secfeat_script_arm(ctx.secfeat_stash, ctx.root, src)
+        && let Some(result) =
+            crate::testharness_py_routes::secfeat_script_arm(ctx.secfeat_stash, ctx.root, src, referer.as_deref())
     {
         return result;
     }
@@ -9266,6 +9485,11 @@ fn wpt_data_fetch_handler_with_stash(
     // http-cache goal M1-b：案级 HTTP 缓存（DC-3 单实现——直接复用 zero-net
     // HttpCache，与浏览器通道同一缓存语义层；包裹器见 wpt_cache_py_wrapped_handler）。
     let case_cache = std::sync::Arc::new(std::sync::Mutex::new(zero_net::HttpCache::new()));
+    // wptfyi-network DC-2 刀③：案级 cookie jar（DC-3 单实现——直接复用 zero-net
+    // CookieStore，与浏览器通道同一 cookie 语义层；包裹器见
+    // wpt_cookie_jar_wrapped_handler——fetch/api/cors cors-cookies 正向腿与
+    // cors-cookies-redirect 跨源重定向后凭据的 jar 消费点）。
+    let case_jar = std::sync::Arc::new(std::sync::Mutex::new(zero_net::CookieStore::new()));
     // 46 号 runner-net-infra M3（框架化切片一）：路由底座迁出——原闭包体
     //（84 臂 + 静态回退尾，臂序/行为逐字节保持）整体移
     // testharness_py_routes::dispatch；案级 12 项状态收敛 PyEndpointCtx
@@ -9295,9 +9519,9 @@ fn wpt_data_fetch_handler_with_stash(
     // http-cache goal M1-b：cache.py 端点的案级缓存包裹（零回归门控——包裹器按
     // 精确端点路径分派，非 cache.py 请求原样直通 base）；trickle.py POST 臂
     // 内层直通（keepalive-quota 通道，见 wpt_trickle_py_wrapped_handler）。
-    Some(wpt_cache_py_wrapped_handler(
-        wpt_trickle_py_wrapped_handler(base),
-        case_cache,
+    Some(wpt_cookie_jar_wrapped_handler(
+        wpt_cache_py_wrapped_handler(wpt_trickle_py_wrapped_handler(base), case_cache),
+        case_jar,
     ))
 }
 
@@ -9438,6 +9662,62 @@ pub(crate) fn wpt_cache_py_fixture(
         headers,
         body: body.clone(),
         body_bytes: Some(body.into_bytes()),
+    })
+}
+
+/// wptfyi-network DC-2 刀③：fetch 通道 cookie jar 消费点——runner in-process
+/// 通道此前无 jar 语义（`fetch/api/cors/cors-cookies` 正向腿 1F、
+/// `cors-cookies-redirect` 跨源重定向后凭据 2F 根因：fetch 通道从不发送也不
+/// 消费 Cookie）。循 http-cache M1-b 包裹器先例：直接复用 zero-net
+/// `CookieStore`（与浏览器通道同一 cookie 语义层，DC-3 单实现），per-case
+/// 构建（案内 Set-Cookie 往返、跨案零泄漏）：
+/// - 请求臂：`credentials: 'include'` 才消费 jar——omit/same-origin/缺省不发
+///   （cors-cookies 语料「local/remote cookies are not sent …」与「Same-origin
+///   mode: cookies are discarded」判据面；same-origin 的 client-origin 同源
+///   判定缺 wire 载体，runner 通道跨源面恒不发）；OPTIONS 不注入（CORS-preflight
+///   fetch 不携凭据——preflight-redirect 腿判据面）。
+/// - SameSite 上下文恒 [`zero_net::RequestContext::SameSite`]：runner 主机族
+///   皆 wpt.test 同站（页 origin 不在 wire 载荷上，跨站 third-party fetch 面
+///   未导入）。FIXME(runner-net-infra)：跨站 SameSite 上下文挂页 origin 载体。
+/// - 响应臂：逐响应 Set-Cookie 落 jar（redirect 逐跳经 shim 重发起，每跳独立
+///   过本包裹器——cors-cookies-redirect 跨源跳后目标臂按目标 host 取 jar）。
+/// - 用户显式 `Cookie` 头不覆盖（fetch forbidden header，shim 不产生；防御保留）。
+fn wpt_cookie_jar_wrapped_handler(
+    base: zero_engine::fetch_bridge::FetchHandler,
+    case_jar: std::sync::Arc<std::sync::Mutex<zero_net::CookieStore>>,
+) -> zero_engine::fetch_bridge::FetchHandler {
+    std::sync::Arc::new(move |req: &zero_engine::fetch_bridge::FetchRequest| {
+        // https://fetch.spec.whatwg.org/#http-network-fetch（HTTP-redirect fetch
+        // 逐跳语义——每跳独立过本臂，凭据按当跳目标 host 判定）。
+        let mut wire = req.clone();
+        let send_cookies = req.credentials.as_deref() == Some("include") && !req.method.eq_ignore_ascii_case("OPTIONS");
+        if send_cookies {
+            let jar = case_jar.lock().expect("case cookie jar lock");
+            if let Ok(parsed) = zero_net::parse_url(&req.url) {
+                let host = parsed.host.as_deref().unwrap_or("");
+                let context = zero_net::request_context(host, host);
+                let is_safe = matches!(req.method.as_str(), "GET" | "HEAD" | "OPTIONS" | "TRACE");
+                let header = jar.cookie_header_with_context(&parsed, context, is_safe);
+                if !header.is_empty() && !req.headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("cookie")) {
+                    wire.headers.push(("Cookie".into(), header));
+                }
+            }
+        }
+        let result = base(&wire);
+        if let Ok(response) = &result {
+            // fetch spec HTTP-network fetch step 13.1：Set-Cookie 仅在凭据 include
+            // 时处理（omit 恒不处理；same-origin 须与 client 同源比对——页 origin
+            // 缺 wire 载体，runner 通道同源臂不建模，见上 FIXME）。omit/same-origin
+            // 语料腿（cors-cookies g=7/f=6）上游即不入 jar。
+            if req.credentials.as_deref() == Some("include") {
+                zero_net::store_set_cookie_headers(
+                    &mut case_jar.lock().expect("case cookie jar lock"),
+                    &req.url,
+                    &response.headers,
+                );
+            }
+        }
+        result
     })
 }
 
@@ -9933,7 +10213,15 @@ pub(crate) fn wpt_pipe_headers(query: &str) -> Vec<(String, String)> {
     pipe.split('|')
         .filter_map(|command| {
             let args = command.strip_prefix("header(")?.strip_suffix(')')?;
-            let (name, value) = args.split_once(',')?;
+            // 上游 wptserve pipes.py `header(name, value, append=False)`（wpt pin
+            // 3159769 pipes.py:176）——实参按逗号切分，value 恒第二实参，第三实参
+            // append 旗标（True=同名头追加不替换），多余额忽略。此前 split_once
+            // 形把 append 旗标并入 value（cors-cookies 语料 header(Set-Cookie,
+            // a=1,True) → Set-Cookie: "a=1,True"——cookie 值污染 + max-age 属性
+            // "0,True" 解析失败 → 清理 cookie 永不过期 → 跨腿 jar 泄漏）。
+            let mut parts = args.split(',');
+            let name = parts.next()?;
+            let value = parts.next()?;
             Some((
                 percent_encoding::percent_decode_str(name)
                     .decode_utf8_lossy()
@@ -10237,6 +10525,12 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
     // 两通道共享；per-case 新建、案内键自清——gen 页 announce/purge/take 判据键
     // = 页内 guid()，跨案不泄漏）。
     let secfeat_stash: crate::testharness_py_routes::SecurityFeaturesStash = std::sync::Arc::default();
+    // wptfyi-network DC-2 分片二刀⑤：页锚/文档政策前置算——图片源 fetcher
+    //（config 段）与 script fetcher 双通道同源消费（页锚 = config 段后
+    // prepare_document_state 同形；meta 政策 = [extract_meta_referrer_policy]
+    // 单次提取）。
+    let (page_scheme, page_authority) = testharness_page_anchor(case_name);
+    let doc_referrer_policy = extract_meta_referrer_policy(source);
     // test262 `$262.agent` 面案级 worker 终结：回收上一案的宿主 worker 表（agent
     // 忙等自旋线程不跨案存续；宿主未装填的非 test262 通道零操作）。
     test262_worker_host::terminate_all();
@@ -10269,7 +10563,14 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
         // R34xx：headless 图片源——wpt.test/images/* 映射到本地 wpt-data 目录
         //（testharness 无网络；G5 DOM img 源解锁依赖图片加载）。
         // js-dom goal：dom 用例同样需要本地 .js 内联 + 图片资源，两条路径统一走 wpt_root。
-        image_source_fetcher: wpt_data_image_fetcher(wpt_root),
+        // wptfyi-network DC-2 分片二刀⑤ face B：gen image.py 臂通道（案级 stash +
+        // 页锚 + 文档政策）。
+        image_source_fetcher: wpt_data_image_fetcher(
+            wpt_root,
+            Some(std::sync::Arc::clone(&secfeat_stash)),
+            Some(format!("{page_scheme}://{page_authority}/{case_name}")),
+            doc_referrer_policy.clone(),
+        ),
         // R34xx：fetch() 本地资源（2d.composite.image.* fetch+createImageBitmap 路径）。
         // s338：credentials 判据面 cookie 表案级共享（set-cookie fetch 臂 + check-cookie
         // script 取回臂两闭包同一 Arc，每案新建）。
@@ -10285,10 +10586,12 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
         // R34xx（G6）：.worker.js 变体 + worker importScripts 的脚本源。
         script_source_fetcher: wpt_data_script_fetcher_with_stash(
             wpt_root,
-            extract_meta_referrer_policy(source),
+            doc_referrer_policy.clone(),
             Some(std::sync::Arc::clone(&serve_custom_stash)),
             Some(cred_cookies),
             Some(secfeat_stash),
+            // 刀⑤ face A：案页 URL 回落源（data:-wrapper import 面）。
+            Some(format!("{page_scheme}://{page_authority}/{case_name}")),
         ),
         // s256（动态 import 延迟决议）：native 通道外链 module 取回延迟——trickle
         // 管道（`?pipe=trickle(dN)`）建模为真实网络秒级延迟。runner 同步 fetcher
@@ -10306,7 +10609,6 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
         ..WebViewConfig::default()
     });
     case_timer.done("new");
-    let (page_scheme, page_authority) = testharness_page_anchor(case_name);
     webview.prepare_document_state(&format!("{page_scheme}://{page_authority}/{case_name}"));
     let page_url = format!("{page_scheme}://{page_authority}/{case_name}");
     // M3 扩批：播放泵时钟原点（tab_worker pump_epoch 同款——registry play/tick 共用
@@ -11239,15 +11541,9 @@ fn remap_prepared_scripts<T: Copy>(source: &str, per_script: impl Iterator<Item 
     let mut next = per_script;
     std::iter::from_fn(move || {
         loop {
-            let Some(value) = next.next() else {
-                return None;
-            };
-            let Some(start) = rest.find("<script") else {
-                return None;
-            };
-            let Some(gt) = rest[start..].find('>') else {
-                return None;
-            };
+            let value = next.next()?;
+            let start = rest.find("<script")?;
+            let gt = rest[start..].find('>')?;
             let open_tag = &rest[start..=start + gt];
             let is_removed = REMOVED_SRC_MARKERS.iter().any(|m| open_tag.contains(m));
             rest = &rest[start + gt + 1..];
@@ -16015,7 +16311,7 @@ mod tests {
         )
         .unwrap();
         let fetcher =
-            wpt_data_script_fetcher_with_stash(Path::new("/nonexistent-wpt-root"), None, None, Some(stash), None)
+            wpt_data_script_fetcher_with_stash(Path::new("/nonexistent-wpt-root"), None, None, Some(stash), None, None)
                 .unwrap();
         let make_req = |url: String| zero_engine::fetch_bridge::FetchRequest {
             url,
@@ -16148,6 +16444,34 @@ mod tests {
             None
         );
         assert_eq!(extract_meta_referrer_policy("<p>no meta</p>"), None);
+    }
+
+    /// 刀⑤别名词：传统关键词 never/default/always → 现行政策名归一（gen
+    /// top.meta/never 交付页 0P/60F 勘根，2026-12-10）。spec legacy 关键词表。
+    /// https://w3c.github.io/webappsec-referrer-policy/#deprecated-traditional-keywords
+    #[test]
+    fn meta_referrer_policy_legacy_alias_normalize_t11() {
+        assert_eq!(
+            extract_meta_referrer_policy("<meta name=\"referrer\" content=\"never\">"),
+            Some("no-referrer".to_string())
+        );
+        assert_eq!(
+            extract_meta_referrer_policy("<meta name=\"referrer\" content=\"default\">"),
+            Some("strict-origin-when-cross-origin".to_string())
+        );
+        assert_eq!(
+            extract_meta_referrer_policy("<meta name=\"referrer\" content=\"always\">"),
+            None,
+            "always 别名故意不映射（语料 stripped-referrer 期望 vs unsafe-url 全 URL 语义相悖，见 normalize 注释）"
+        );
+        assert!(is_known_referrer_policy("never"));
+        assert!(!is_known_referrer_policy("always"));
+        assert!(!is_known_referrer_policy("bogus-policy"));
+        assert_eq!(
+            normalize_referrer_policy_label("NEVER"),
+            None,
+            "大写归一由调用方 to_ascii_lowercase 承担"
+        );
     }
 
     const MINI_HARNESS: &str = r#"

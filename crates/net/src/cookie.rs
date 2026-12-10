@@ -63,7 +63,9 @@ impl Cookie {
     /// 判断 Cookie 是否已过期。
     ///
     /// 如果 `expires` 为 `None`，视为会话 Cookie，不会过期。
-    /// 如果 `expires` 对应的时间早于当前系统时间，视为已过期。
+    /// 到期时间戳等于当前秒即已过期（RFC 6265 §5.4：expiry-time ≤ now 不再返回
+    /// ——`max-age=0` 立即失效，同秒写读必须删除；严格 `>` 曾使清理 cookie 在
+    /// 同一秒内存续，跨用例 jar 泄漏）。
     pub fn is_expired(&self) -> bool {
         match self.expires {
             None => false,
@@ -72,7 +74,7 @@ impl Cookie {
                     .duration_since(UNIX_EPOCH)
                     .unwrap_or(Duration::ZERO)
                     .as_secs();
-                now > secs
+                now >= secs
             }
         }
     }
@@ -83,7 +85,7 @@ impl Cookie {
     pub fn is_expired_at(&self, now_secs: u64) -> bool {
         match self.expires {
             None => false,
-            Some(secs) => now_secs > secs,
+            Some(secs) => now_secs >= secs,
         }
     }
 }
@@ -420,25 +422,28 @@ impl CookieStore {
     /// **注意**：如果 cookie 的 domain 为 None，则该 cookie 不会匹配任何 URL。
     /// 推荐使用 [`CookieStore::add_from_url`] 来正确设置 domain。
     pub fn add(&mut self, mut cookie: Cookie) {
+        // RFC 6265 §5.3 step 3+11：同 (name, domain, path) 旧条目先继承 creation_time
+        // 再替换移除——即使新 cookie 已过期也须完成该替换（`max-age=0` / 过去
+        // Expires 的清理写即删除语义），否则旧条目跨写存活、后续读取仍返回（曾使
+        // cors-cookies 语料清理腿在同一用例内泄漏前值）。替换后再按过期丢弃新条目。
+        let prev_creation = self
+            .cookies
+            .iter()
+            .find(|c| c.name == cookie.name && c.domain == cookie.domain && c.path == cookie.path)
+            .map(|c| c.creation_time);
+        self.cookies
+            .retain(|c| !(c.name == cookie.name && c.domain == cookie.domain && c.path == cookie.path));
         // 不存储已过期的 cookie
         if cookie.is_expired() {
             return;
         }
-        // R3395：RFC 6265 §5.3 step 11——同 name+domain+path 替换时**保留**原 cookie 的创建时间
+        // R3395：RFC 6265 §5.3 step 3——同 name+domain+path 替换时**保留**原 cookie 的创建时间
         // （creation-time），仅首次创建时填入 now。保证 §5.4 排序的「earliest-creation」二级键
         // 在更新值时稳定（不会因更新而成为「最新」）。parse_set_cookie 占位 creation_time=0。
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or(Duration::ZERO)
             .as_secs();
-        let prev_creation = self
-            .cookies
-            .iter()
-            .find(|c| c.name == cookie.name && c.domain == cookie.domain && c.path == cookie.path)
-            .map(|c| c.creation_time);
-        // 如果同名同 domain 同 path，替换旧值（保留旧 creation_time）
-        self.cookies
-            .retain(|c| !(c.name == cookie.name && c.domain == cookie.domain && c.path == cookie.path));
         cookie.creation_time = prev_creation.unwrap_or(now);
         self.cookies.push(cookie);
 
@@ -1311,8 +1316,10 @@ mod tests {
         assert!(!cookie.is_expired_at(500));
         // At time 999, not expired
         assert!(!cookie.is_expired_at(999));
-        // At time 1000, not expired (expires AT this time is still valid)
-        assert!(!cookie.is_expired_at(1000));
+        // At time 1000, expired——RFC 6265bis 检索语义：expiry-time ≤ now 的 cookie
+        // 不再返回（max-age=0 立即失效 §4.1.2.2 要求同秒即删；严格 `>` 曾使清理
+        // cookie 在同一秒内存续、跨用例 jar 泄漏）
+        assert!(cookie.is_expired_at(1000));
         // At time 1001, expired
         assert!(cookie.is_expired_at(1001));
     }

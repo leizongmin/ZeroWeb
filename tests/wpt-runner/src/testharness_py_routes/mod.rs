@@ -42,7 +42,7 @@ use site::*;
 use xhr::*;
 // wptfyi-network DC-2 分片一：gen 端点族 stash 类型与 script fetcher 臂回供
 //（testharness.rs PyEndpointCtx/ScriptRouteCtx 构建点与字段共用）。
-pub(crate) use security_features::{SecurityFeaturesStash, secfeat_script_arm};
+pub(crate) use security_features::{SecurityFeaturesStash, secfeat_image_arm, secfeat_script_arm};
 
 /// fetch handler 案级上下文——原闭包捕获的 12 项 per-case 状态收敛；各表
 /// 语义注释随原声明保留在 testharness.rs 构建点（handler per-case 构建、

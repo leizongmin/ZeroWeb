@@ -8874,6 +8874,70 @@
     var m = String(url).match(/^([A-Za-z][A-Za-z0-9+.-]*:\/\/[^\/?#]*)/);
     return m ? m[1] : '';
   }
+  // 刀⑤（wptfyi-network DC-2 分片二）：文档 referrer policy 解析——文档内首个
+  // `name=referrer` meta 的合法 label（referrer-policy spec
+  // §parse-a-referrer-policy-from-a-meta-element，非法 label → 继续扫描/缺省
+  // strict-origin-when-cross-origin）。消费面：fetch/XHR 通道 Referer 发射
+  // （_zwReferrerPolicyOut 的策略缺省臂）——init.referrerPolicy 显式值仍优先
+  //（spec：request 的 policy 先于文档 policy container）。knife ⑥ 的 http-rp
+  // sidecar 元注入通道把响应头政策落成同形 meta（runner 车道）。
+  // https://w3c.github.io/webappsec-referrer-policy/#parse-referrer-policy-from-header
+  function _zwDocReferrerPolicy() {
+    var DEFAULT_POLICY = 'strict-origin-when-cross-origin';
+    var KNOWN = {
+      'no-referrer': 'no-referrer',
+      'no-referrer-when-downgrade': 'no-referrer-when-downgrade',
+      'same-origin': 'same-origin',
+      'origin': 'origin',
+      'strict-origin': 'strict-origin',
+      'origin-when-cross-origin': 'origin-when-cross-origin',
+      'strict-origin-when-cross-origin': 'strict-origin-when-cross-origin',
+      'unsafe-url': 'unsafe-url',
+      // 传统关键词别名按现行政策名归一返回（消费端 _zwReferrerPolicyOut 只认
+      // 现行名；gen top.meta/never 交付页 0P/60F 勘根 2026-12-10）。「always」
+      // 故意缺席：unsafe-url 语义（跨源全 URL）与本 pin 语料期望（跨源
+      // stripped-referrer）相悖，映射会翻转现行过面——语料晋级再随动。
+      //   https://w3c.github.io/webappsec-referrer-policy/#deprecated-traditional-keywords
+      'never': 'no-referrer',
+      'default': 'strict-origin-when-cross-origin'
+    };
+    try {
+      if (typeof document === 'undefined' || !document || !document.getElementsByTagName) {
+        return DEFAULT_POLICY;
+      }
+      var metas = document.getElementsByTagName('meta');
+      for (var i = 0; i < metas.length; i++) {
+        var m = metas[i];
+        var nameAttr = '';
+        try { nameAttr = String(m.getAttribute('name') || '').trim().toLowerCase(); } catch (_eMgN) {}
+        if (nameAttr !== 'referrer') continue;
+        var label = '';
+        try { label = String(m.getAttribute('content') || '').trim().toLowerCase(); } catch (_eMgC) {}
+        if (label && KNOWN[label]) return KNOWN[label];
+      }
+    } catch (_eMetaPol) {}
+    return DEFAULT_POLICY;
+  }
+  // 刀⑤：策略 → Referer 外发值（M4-S25 初始请求与 M3 重定向环逐跳重算共用
+  // 形；part03 同步 XHR 臂同源消费）。定义挂 IIFE 顶层——原位在 fetch Promise
+  // executor 内为闭包局部，part03 字节切分段虽同 IIFE 但定义点在其后，同步臂
+  // 不可见（外层 IIFE 内前向引用仅函数声明有提升，var 函数表达式无）。入参
+  // 语义 = determine request's referrer 的 policy 分支逐条转写（downgrade/
+  // beacon 收紧仅 beacon 通道生效——fetch 通道 http 宇宙无降级场景，行为不变）。
+  //   https://w3c.github.io/webappsec-referrer-policy/#determine-request's-referrer
+  var _zwReferrerPolicyOut = function (policy, refUrl, targetCross, originOnly, downgrade, beacon) {
+    if (policy === 'origin') return originOnly;
+    if (policy === 'strict-origin') return downgrade ? null : originOnly;
+    if (policy === 'no-referrer-when-downgrade') return downgrade ? null : refUrl;
+    if (policy === 'unsafe-url') return refUrl;
+    if (policy === '' || policy === 'strict-origin-when-cross-origin' ||
+        policy === 'origin-when-cross-origin') {
+      if (downgrade && policy !== 'origin-when-cross-origin') return null;
+      return targetCross ? originOnly : refUrl;
+    }
+    if (policy === 'same-origin') return targetCross ? null : refUrl;
+    return null;
+  };
   function _zwFetchRedirectStatus(status) {
     status = status | 0;
     return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
@@ -10144,28 +10208,21 @@
         var _zwBeaconPolicy = (init && typeof init.__zwBeaconReferrerPolicy === 'string' && init.__zwBeaconReferrerPolicy)
           ? init.__zwBeaconReferrerPolicy : null;
         var _zwRefIsDowngrade = String(_zwCurrentHref()).indexOf('https:') === 0 && String(url).indexOf('https:') !== 0;
-        // 策略 → Referer 外发值（M4-S25 初始请求与 M3 重定向环逐跳重算共用形）；
-        // 入参语义 = determine request's referrer 的 policy 分支逐条转写（downgrade/
-        // beacon 收紧仅 beacon 通道生效——fetch 通道 http 宇宙无降级场景，行为不变）。
-        //   https://w3c.github.io/webappsec-referrer-policy/#determine-request's-referrer
-        var _zwReferrerPolicyOut = function (policy, refUrl, targetCross, originOnly, downgrade, beacon) {
-          if (policy === 'origin') return originOnly;
-          if (policy === 'strict-origin') return (beacon && downgrade) ? null : originOnly;
-          if (policy === 'no-referrer-when-downgrade') return (beacon && downgrade) ? null : refUrl;
-          if (policy === 'unsafe-url') return refUrl;
-          if (policy === '' || policy === 'strict-origin-when-cross-origin' ||
-              policy === 'origin-when-cross-origin') {
-            if (beacon && downgrade && policy !== 'origin-when-cross-origin') return null;
-            return targetCross ? originOnly : refUrl;
-          }
-          if (policy === 'same-origin') return targetCross ? null : refUrl;
-          return null;
-        };
+        // 刀⑤：策略→外发值 helper 已提升到 IIFE 顶层（本闭包原位定义对 part03
+        // 同步 XHR 臂不可见，见 _zwDocReferrerPolicy 后定义）。downgrade 臂按真实
+        // 降序旗标判定（此前仅 beacon 通道生效，https 页 → http 子资源按非降序
+        // 外发；http 宇宙页——net-api/referrer gen 页锚 :8000——downgrade 恒 false
+        // 零变化）。
+        //   https://fetch.spec.whatwg.org/#determine-request-s-referrer
         var _zwRefOut = null;
         if (mode === 'cors' || _zwBeaconPolicy != null) {
           var _refPolicy = _zwBeaconPolicy != null ? _zwBeaconPolicy
             : String(init.referrerPolicy != null ? init.referrerPolicy
-            : (isRequestLike && input.referrerPolicy != null ? input.referrerPolicy : '') || '');
+            : (isRequestLike && input.referrerPolicy != null ? input.referrerPolicy : '')
+              || _zwDocReferrerPolicy());
+          // 刀⑤：init.referrerPolicy/Request 显式值缺席 → 文档 meta referrer 政策
+          // （policy container 解析；无 meta 落默认 SGO——referrer-policy spec
+          // meta 解析序）。
           var _refInit = init.referrer != null ? init.referrer
             : (isRequestLike && input.referrer != null ? input.referrer : null);
           // net-api 二期 M2-S3：Request 构造器 referrer 归一（spec #dom-request）——
@@ -10188,7 +10245,10 @@
             _zwRefOut = _zwReferrerPolicyOut(_refPolicy, _refUrl, _tgtCross, _originOnly,
               _zwRefIsDowngrade, _zwBeaconPolicy != null);
             if (_zwRefOut && !_zwHasHeader(headersWire, 'referer')) {
-              headersWire = _zwAddHeader(headersWire, 'Referer', _zwRefOut);
+              // 刀⑤：线缆名小写 `referer`——gen 端点族 JSON 回显按 wire 逐字
+              //（上游 wptserve headers items() 同形），判据读 `headers.referer`
+              // 小写键；服务端 Rust 臂大小写不敏感零影响。
+              headersWire = _zwAddHeader(headersWire, 'referer', _zwRefOut);
             }
           }
         }
@@ -10210,7 +10270,7 @@
           // 规则腿根因）。
           var preHeaders = '';
           preHeaders = _zwAddHeader(preHeaders, 'Origin', preDocOrigin);
-          if (_zwRefOut) preHeaders = _zwAddHeader(preHeaders, 'Referer', _zwRefOut);
+          if (_zwRefOut) preHeaders = _zwAddHeader(preHeaders, 'referer', _zwRefOut);
           preHeaders = _zwAddHeader(preHeaders, 'Access-Control-Request-Method', method);
           // net-api M4-S23：preflight 请求带 `Accept: */*`（浏览器行为；上游 preflight.py
           // 校验该头——缺失 → 400 Invalid access in preflight）。
@@ -10650,7 +10710,7 @@
                   _hopKeptRef = _hopKeptRef ? _hopKeptRef + '\x1e' + _hopRefParts[hri] + '\x1e' + _hopRefParts[hri + 1]
                                             : _hopRefParts[hri] + '\x1e' + _hopRefParts[hri + 1];
                 }
-                nextWire = _zwRefOut ? _zwAddHeader(_hopKeptRef, 'Referer', _zwRefOut) : _hopKeptRef;
+                nextWire = _zwRefOut ? _zwAddHeader(_hopKeptRef, 'referer', _zwRefOut) : _hopKeptRef;
               }
             }
             // net-api-compat-v3 M3：本跳**跳前**tainting 快照（下方跨源臂会就位改写
@@ -10785,7 +10845,7 @@
               var rpDocOrigin = _zwHopOriginOpaque ? 'null' : _zwUrlOrigin(_zwCurrentHref());
               // 最小集（同上——不转发原请求自定义头）。
               var rpHeaders = _zwAddHeader('', 'Origin', rpDocOrigin);
-              if (_zwRefOut) rpHeaders = _zwAddHeader(rpHeaders, 'Referer', _zwRefOut);
+              if (_zwRefOut) rpHeaders = _zwAddHeader(rpHeaders, 'referer', _zwRefOut);
               rpHeaders = _zwAddHeader(rpHeaders, 'Access-Control-Request-Method', nextMethod);
               rpHeaders = _zwAddHeader(rpHeaders, 'Accept', '*/*');
               var _rpAcrh = [];

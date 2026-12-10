@@ -18249,6 +18249,39 @@
           if (prop === 'clientWidth' && _zwTagFast(sel, handle) === 'HTML') {
             return globalThis.innerWidth | 0;
           }
+          // 刀⑤ face B（wptfyi-network DC-2 分片二）：运行核 IMG 固有尺寸回落——
+          // settle 已写 available-images 但布局补表未落地（泵轮 resolve 后排空
+          // apply_runtime_image_syncs，load 微任务链内 IDL 读先于落表）→ rect
+          // miss/零值，回落固有尺寸（真实浏览器：img 无 width/CSS 时
+          // clientWidth = 固有宽）。r 存在（布局已计出盒——含 width:0 CSS 真
+          // 零盒）不回落，保留真实计算盒语义；broken img 无 settle 键仍 0；
+          // display:none 已被刀168 门提前拦截零变化。clientHeight 同臂。
+          // gen img-tag 判据 decodeImageData getImageData(0,0,clientWidth,
+          // clientHeight) 通道依赖（342F 勘根 2026-12-10）。键 = 选中源 URL
+          // （settle 臂 `_zwAvailImgs[_imSrc]` 同串——attr 绝对 URL 时原样；
+          // 相对 src 经 _zwResolveFetchUrl 归一）。`globalThis._zwAvailableImages`
+          // = part03 settle 臂 `_zwAvailImgs` 别名（声明点在 fetch IIFE，part04
+          // 经 global 别名跨段可见）。
+          // 门 isConnected !== false（sel null = handle 形静态树代理，物化即在文档内
+          // 不拦）：detached img 无盒，真实浏览器 clientWidth
+          // /offsetWidth 恒 0（CSSOM View 无盒语义），回落只服务已入文档元素的
+          // 布局补表窗；undefined（旧 handle 代理＝静态树物化即在文档内）不拦。
+          if (_zwTagFast(sel, handle) === 'IMG' && (!r || !r.w) && (!sel || sel.isConnected !== false)) {
+            var _cwImSrc = '';
+            try {
+              _cwImSrc = (handle ? __zw_get_attr_handle(handle, 'src') : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'src') : __zw_get_attr(sel, 'src'))) || '';
+            } catch (_eCwIm) {}
+            if (_cwImSrc) {
+              var _cwImUrl = _cwImSrc;
+              try { _cwImUrl = _zwResolveFetchUrl(_cwImSrc); } catch (_eCwRf) {}
+              var _cwImAv = globalThis._zwAvailableImages ? globalThis._zwAvailableImages[_cwImUrl] : null;
+              var _cwImW = _cwImAv && _cwImAv.width > 0 ? _cwImAv.width | 0 : 0;
+              if (_cwImW > 0) {
+                if (prop === 'clientWidth') return _cwImW;
+                if (prop === 'offsetWidth') return _cwImW;
+              }
+            }
+          }
           // CLIENTWIDTH-PADBOX face（CSSOM View §clientWidth：padding-box 宽，含
           // padding 不含 border）——rect 为 border-box，减去左右 border-width。
           // white-space-intrinsic-size-021 家族实证：`border: solid`（=medium 3px）
@@ -18326,6 +18359,22 @@
             }
             var _chV = r.h - _chB;
             return isFinite(_chV) && _chV > 0 ? _chV : 0;
+          }
+          // 刀⑤ face B：IMG clientHeight/offsetHeight 固有回落（clientWidth 臂
+          // 同型同理由——available-images settle 键，布局补表未落地窗内固有
+          // 尺寸可观察）。
+          if (_zwTagFast(sel, handle) === 'IMG' && (!r || !r.h) && (!sel || sel.isConnected !== false)) {
+            var _chImSrc = '';
+            try {
+              _chImSrc = (handle ? __zw_get_attr_handle(handle, 'src') : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'src') : __zw_get_attr(sel, 'src'))) || '';
+            } catch (_eChIm) {}
+            if (_chImSrc) {
+              var _chImUrl = _chImSrc;
+              try { _chImUrl = _zwResolveFetchUrl(_chImSrc); } catch (_eChRf) {}
+              var _chImAv = globalThis._zwAvailableImages ? globalThis._zwAvailableImages[_chImUrl] : null;
+              var _chImH = _chImAv && _chImAv.height > 0 ? _chImAv.height | 0 : 0;
+              if (_chImH > 0) return _chImH;
+            }
           }
           return r ? r.h : 0;
         }
