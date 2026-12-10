@@ -28734,7 +28734,10 @@
         try { if (typeof _zwFeDisabled === 'function' && _zwFeDisabled(sel, null)) return false; } catch (_eFAds) {}
         return true;
       }
-      if (tag === 'IFRAME' || tag === 'SUMMARY') return true;
+      // 刀k276：DETAILS 固有可聚焦——Chromium 顺序焦点导航中 details 可 Tab，
+      // popover-focus-5 candidate 3/6 期望 details 收焦点（无 disabled 语义同
+      // IFRAME/SUMMARY 面）。
+      if (tag === 'IFRAME' || tag === 'SUMMARY' || tag === 'DETAILS') return true;
       // 刀k218（wptfyi-html）：menuitem 焦点性——open-ui menu explainer 键盘模型
       // （click 聚焦 invoker 项：arrowoperations「clicking btn should not move focus」
       // 断言 activeElement===btn；R142/R4600 click focus 步与 mousedown 默认动作共用

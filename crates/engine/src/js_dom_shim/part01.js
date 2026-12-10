@@ -2863,6 +2863,23 @@
     return '';
   }
   globalThis._zwPopShowingAllSels = _zwPopShowingAllSelsRaw;
+  // 刀k276：popover 导航锚只读投影（runner 顺序焦点导航出组锚点用——spec
+  // sequential focus navigation 中 top layer 组的导航序位置锚定 invoker 文档位；
+  // _zwPopoverInvokerSourceR4400 是瞬态事件 source 通道（beforetoggle take 读删），
+  // showing 期已空——改读 R5400 previously focused 捕获（invoker.click 激活流下
+  // 焦点锚即 invoker，spec 语义等价面；focus 迁移无关显式调用 focus≠invoker 时
+  // 退化锚，无语料钉面 FIXME 挂账）。key=canonical 键（R5400 写入同形）。
+  // https://html.spec.whatwg.org/multipage/interaction.html#sequential-focus-navigation
+  globalThis._zwPopoverNavAnchorOf = function (proxyEl) {
+    try {
+      var _piKey = '';
+      try {
+        _piKey = _zwPvStableKey(_elKey(proxyEl.__zwSelector, proxyEl.__zwHandle) || '', proxyEl.__zwHandle, proxyEl.__zwSelector) || '';
+      } catch (_ePi2) { _piKey = ''; }
+      if (!_piKey) return null;
+      return _expando[_piKey + '::pvPrevFocusedR5400'] || null;
+    } catch (_ePi0) { return null; }
+  };
   // 刀k215：showing 态变化同步推 gCS 通道（镜像 s373 modal 推送点——WPT test()
   // 同 turn 内 gCS 断言在下一拍前执行）。全量推送现值幂等，嵌套 show/hide 多次
   // 推送无序漂移。

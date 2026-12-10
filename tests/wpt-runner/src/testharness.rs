@@ -14880,32 +14880,121 @@ fn dispatch_tab_focus(webview: &mut WebView, forward: bool) -> Option<String> {
         var fwd=__TAB_FWD__;\
         var act=document.activeElement;\
         var all=[];\
-        var sels=['a[href]','area[href]','button','input','select','textarea','summary','[tabindex]','[contenteditable]','menuitem'];\
+        // 刀k276：候选枚举从 qSA 九选择器（light DOM only）改为 flat tree walk——
+        // open shadow root 在宿主文档位展开（shadow 内候选入序）、slot 处展开
+        // assignedNodes({flatten:true})、delegatesfocus/tabindex 宿主自身入序。
+        // showing popover 组号沿树下行（spec sequential focus navigation：top layer
+        // 元素组先于非 top layer、栈顶组最先——组重排在 seq2 构建后）。
+        // https://html.spec.whatwg.org/multipage/interaction.html#sequential-focus-navigation
+        var sels=null;\
         function _t21Tag(e){try{return String(e.tagName).toUpperCase();}catch(_eT0){return '';}}\
+        function _t21PopG(el){\
+            var n=el,g=0;\
+            while(n&&g++<64){\
+                if(n.nodeType===1){var o=false;try{o=!!n.matches(':popover-open');}catch(_ePg0){o=false;}if(o){try{var pl=document.querySelectorAll(':popover-open');for(var gi=0;gi<pl.length;gi++){if(pl[gi]===n)return gi;}}catch(_ePg1){return 0;}}}\
+                try{n=n.parentElement;}catch(_ePg2){return -1;}\
+            }\
+            return -1;\
+        }\
+        function _t21PopHost(el){\
+            var n=el,g=0;\
+            while(n&&g++<64){\
+                if(n.nodeType===1){var o=false;try{o=!!n.matches(':popover-open');}catch(_ePh0){}if(o)return n;}\
+                try{n=n.parentElement;}catch(_ePh1){return null;}\
+            }\
+            return null;\
+        }\
+        function _t21ClosedPop(el){\
+            var n=el,g=0;\
+            while(n&&g++<64){\
+                if(n.nodeType===1){var po=null;try{po=n.getAttribute('popover');}catch(_eCp0){po=null;}if(po!==null){var o=false;try{o=!!n.matches(':popover-open');}catch(_eCp1){}if(!o)return true;}}\
+                try{n=n.parentElement;}catch(_eCp2){return false;}\
+            }\
+            return false;\
+        }\
+        function _t21Base(el){\
+            var t=_t21Tag(el);\
+            if(t==='INPUT'||t==='TEXTAREA'||t==='SELECT'||t==='BUTTON'||t==='SUMMARY'||t==='DETAILS'||t==='IFRAME'||t==='MENUITEM')return true;\
+            if(t==='A'||t==='AREA')return el.hasAttribute('href');\
+            if(el.hasAttribute('tabindex'))return true;\
+            var ce=el.getAttribute('contenteditable');\
+            return ce===''||String(ce).toLowerCase()==='true';\
+        }\
+        function _t21ShadowHost(n,sr,g){\
+            var df=false;try{df=!!sr.delegatesFocus;}catch(_eDf0){}\
+            var ht=null;try{ht=n.getAttribute('tabindex');}catch(_eHt0){}\
+            if(df){\
+                var pg=_t21PopG(n);if(pg<0)pg=g;\
+                if(!_t21ClosedPop(n))_t21Emit(n,pg);\
+            }else if(ht!==null){\
+                var pg2=_t21PopG(n);if(pg2<0)pg2=g;\
+                _t21Emit(n,pg2);\
+                _walk(sr,pg2);\
+            }else{\
+                var pg3=_t21PopG(n);if(pg3<0)pg3=g;\
+                _walk(sr,pg3);\
+            }\
+        }\
+        function _t21Emit(el,g){\
+            if(_t21InListSubtree(el))return;\
+            if(_t21ClosedPop(el))return;\
+            if(_t21Tag(el)==='DETAILS'){var sm=null;var ck7=null;try{ck7=el.childNodes;}catch(_eEc7){}if(ck7){for(var c7=0;c7<ck7.length;c7++){if(ck7[c7]&&ck7[c7].nodeType===1&&ck7[c7].nodeName==='SUMMARY'){sm=ck7[c7];break;}}}if(sm)return;}\
+            try{el.__zwPopG=g;}catch(_eEg0){}\
+            all.push(el);\
+        }\
+        function _walk(root,g){\
+            var isSR=false;try{isSR=!!(root&&root.nodeType===11);}catch(_eW0){}\
+            if(isSR){\
+                var fel=null;try{fel=root.querySelectorAll('*');}catch(_eW1){fel=null;}\
+                if(fel){for(var fi=0;fi<fel.length;fi++){var fn=fel[fi];\
+                    var fsr=null;try{fsr=fn.shadowRoot;}catch(_eW2){}\
+                    if(fsr){_t21ShadowHost(fn,fsr,g);continue;}\
+                    if(_t21Tag(fn)==='SLOT'){\
+                        var asg2=[];try{asg2=fn.assignedNodes?fn.assignedNodes({flatten:true}):[];}catch(_eAs2){}\
+                        for(var a2=0;a2<asg2.length;a2++){var an2=asg2[a2];\
+                            if(!an2||an2.nodeType!==1)continue;\
+                            var asr2=null;try{asr2=an2.shadowRoot;}catch(_eAsr2){}\
+                            if(asr2)_t21ShadowHost(an2,asr2,g);\
+                            else{var pg6=_t21PopG(an2);if(pg6<0)pg6=g;if(_t21Base(an2))_t21Emit(an2,pg6);_walk(an2,pg6);}\
+                        }\
+                    }\
+                    var fng=g;var fpg=-1;try{fpg=_t21PopG(fn);}catch(_eW3){}\
+                    if(fpg>=0)fng=fpg;\
+                    if(_t21Base(fn))_t21Emit(fn,fng);\
+                }}\
+                return;\
+            }\
+            var kids=root.childNodes||[];\
+            for(var i=0;i<kids.length;i++){\
+                var n=kids[i];\
+                if(!n||n.nodeType!==1)continue;\
+                var sr=null;try{sr=n.shadowRoot;}catch(_eSr0){}\
+                if(sr){_t21ShadowHost(n,sr,g);continue;}\
+                if(_t21Tag(n)==='SLOT'){\
+                    var asg=[];try{asg=n.assignedNodes?n.assignedNodes({flatten:true}):[];}catch(_eAs0){}\
+                    for(var a=0;a<asg.length;a++){\
+                        var an=asg[a];\
+                        if(!an||an.nodeType!==1)continue;\
+                        var asr=null;try{asr=an.shadowRoot;}catch(_eAsr0){}\
+                        if(asr)_t21ShadowHost(an,asr,g);\
+                        else{var pg4=_t21PopG(an);if(pg4<0)pg4=g;if(_t21Base(an))_t21Emit(an,pg4);_walk(an,pg4);}\
+                    }\
+                    _walk(n,g);\
+                    continue;\
+                }\
+                var ng=g;var pg5=-1;try{pg5=_t21PopG(n);}catch(_ePg5){}\
+                if(pg5>=0)ng=pg5;\
+                if(_t21Base(n))_t21Emit(n,ng);\
+                _walk(n,ng);\
+            }\
+        }\
+        _walk(document.documentElement,-1);\
         function _t21Mb(el){var n=el,g=0;while(n&&g++<64){if(n.nodeType===1&&_t21Tag(n)==='MENUBAR')return n;try{n=n.parentElement;}catch(_eP0){return null;}}return null;}\
         function _t21OpenList(el){var n=el,g=0;while(n&&g++<64){if(n.nodeType===1){var t=_t21Tag(n);if(t==='MENUBAR')return null;if(t==='MENULIST'){var o=false;try{o=!!n.matches(':popover-open');}catch(_eO0){}return o?n:null;}}try{n=n.parentElement;}catch(_eP1){return null;}}return null;}\
         function _t21InListSubtree(el){var n=el,g=0;while(n&&g++<64){if(n.nodeType===1){var t=_t21Tag(n);if(t==='MENULIST')return true;if(t==='MENUBAR')return false;}try{n=n.parentElement;}catch(_eP2){return false;}}return false;}\
         function _t21Rep(mb){var ms=null;try{ms=mb.querySelectorAll('menuitem');}catch(_eR0){ms=null;}if(ms){for(var i8=0;i8<ms.length;i8++){var m8=ms[i8];if(m8.disabled)continue;var il=false;try{il=_t21InListSubtree(m8);}catch(_eI8){il=false;}if(il)continue;return m8;}}return null;}\
         function _t21Invalid(sc){var fs=null;try{fs=sc.querySelectorAll('button,input,select,textarea,summary,a[href],area[href],[tabindex],[contenteditable],menuitem');}catch(_eF0){fs=null;}if(!fs)return false;for(var j8=0;j8<fs.length;j8++){var f8=fs[j8];if(_t21Tag(f8)==='MENUITEM')continue;if(f8.disabled)continue;var ti8=null;try{ti8=f8.getAttribute('tabindex');}catch(_eT8){ti8=null;}if(ti8==='-1')continue;var ol8=null;try{ol8=_t21OpenList(f8);}catch(_eO8){ol8=null;}if(ol8&&ol8!==sc)continue;return true;}return false;}\
         function _t21CloseLists(mb){var ls=null;try{ls=mb.querySelectorAll('menulist');}catch(_eL0){ls=null;}if(ls){for(var k8=0;k8<ls.length;k8++){var o8=false;try{o8=!!ls[k8].matches(':popover-open');}catch(_eO9){o8=false;}if(o8){try{ls[k8].hidePopover();}catch(_eH8){}}}}}\
-        for(var si=0;si<sels.length;si++){\
-            var part=null;\
-            try{part=document.querySelectorAll(sels[si]);}catch(_eQ1){part=null;}\
-            if(!part)continue;\
-            for(var pi=0;pi<part.length;pi++){\
-                var e9=part[pi];\
-                var dup=false;\
-                for(var di=0;di<all.length;di++){\
-                    if(all[di]===e9){dup=true;break;}\
-                    if(e9.__zwHandle!=null&&e9.__zwHandle===all[di].__zwHandle){dup=true;break;}\
-                }\
-                if(!dup)all.push(e9);\
-            }\
-        }\
-        all.sort(function(x9,y9){\
-            if(x9===y9)return 0;\
-            try{return (x9.compareDocumentPosition(y9)&4)?-1:1;}catch(_eS9){return 0;}\
-        });\
         var pos=[],zero=[];\
         for(var i=0;i<all.length;i++){\
             var el=all[i];\
@@ -14951,6 +15040,24 @@ fn dispatch_tab_focus(webview: &mut WebView, forward: bool) -> Option<String> {
             for(var q3=0;q3<all.length;q3++){if(all[q3]===m3.el){p3=q3;break;}}\
             pos2.push(p3);\
         }\
+        // 刀k276：showing popover 组按栈序提前——spec sequential focus navigation
+        // 导航序中 top layer 元素（组）先于非 top layer、栈顶组最先；组间 __zwPopG
+        // 降序、同组与组外保持 flat tree 序。（组号由枚举 walk 下行记账，闭态
+        // popover 内候选已被渲染门剔除。）
+        // https://html.spec.whatwg.org/multipage/interaction.html#sequential-focus-navigation
+        (function(){\
+            var mx=-1;for(var r5=0;r5<seq2.length;r5++){var g5=-1;try{g5=seq2[r5].__zwPopG;}catch(_eG5){}if(typeof g5==='number'&&g5>=0&&g5>mx)mx=g5;}\
+            if(mx>=0){\
+                var inP=[],outP=[];\
+                for(var s5=0;s5<seq2.length;s5++){var g6=-1;try{g6=seq2[s5].__zwPopG;}catch(_eG6){}if(!(typeof g6==='number'&&g6>=0))g6=-1;(g6>=0?inP:outP).push(s5);}\
+                inP.sort(function(a5,b5){var ga=-1,gb=-1;try{ga=seq2[a5].__zwPopG;}catch(_eGa){}try{gb=seq2[b5].__zwPopG;}catch(_eGb){}if(!(typeof ga==='number'&&ga>=0))ga=-1;if(!(typeof gb==='number'&&gb>=0))gb=-1;return (ga!==gb)?(gb-ga):(a5-b5);});\
+                var nseq=[],npos=[];\
+                for(var t5=0;t5<inP.length;t5++){nseq.push(seq2[inP[t5]]);npos.push(pos2[inP[t5]]);}\
+                for(var u5=0;u5<outP.length;u5++){nseq.push(seq2[outP[u5]]);npos.push(pos2[outP[u5]]);}\
+                seq2=nseq;pos2=npos;\
+            }\
+        })();\
+        try{var _t21gd=act,_t21gn=0,_t21in=false;while(_t21gd&&_t21gd.shadowRoot&&_t21gd.shadowRoot.activeElement&&_t21gn++<8){_t21gd=_t21gd.shadowRoot.activeElement;}if(_t21gd&&_t21gn>0){for(var _t21i=0;_t21i<all.length;_t21i++){if(all[_t21i]===_t21gd){_t21in=true;break;}}if(_t21in)act=_t21gd;}}catch(_eGd0){}\
         var actPos=-1;\
         for(var a3=0;a3<all.length;a3++){\
             if(all[a3]===act||(act&&act.__zwHandle&&all[a3].__zwHandle===act.__zwHandle)){actPos=a3;break;}\
@@ -15007,7 +15114,34 @@ fn dispatch_tab_focus(webview: &mut WebView, forward: bool) -> Option<String> {
             return JSON.stringify({from:'el',moved:0});\
         }\
         var next=null,nextPos=-1;\
-        if(idx2>=0){\
+        var hasG=false,gMax=-2,gMin=1073741824;for(var h5=0;h5<seq2.length;h5++){var gh5=-1;try{gh5=seq2[h5].__zwPopG;}catch(_eGh5){}if(typeof gh5==='number'&&gh5>=0){hasG=true;if(gh5>gMax)gMax=gh5;if(gh5<gMin)gMin=gh5;}}\
+        var gAct=-1;if(act&&act.nodeType===1){try{gAct=act.__zwPopG;}catch(_eGa9){}if(!(typeof gAct==='number'&&gAct>=0))gAct=-1;}\
+        if(hasG&&(fwd?gAct<gMax:(gAct<0||gAct>gMin))){\
+            var gSel=fwd?-2:1073741824,bi=-1;\
+            for(var w4=0;w4<seq2.length;w4++){var gw4=-1;try{gw4=seq2[w4].__zwPopG;}catch(_eGw4){}if(!(typeof gw4==='number'&&gw4>=0))gw4=-1;if(gw4>=0&&(fwd?gw4>gSel:gw4<gSel)){gSel=gw4;bi=w4;}}\
+            if(bi>=0){\
+                if(fwd){next=seq2[bi];nextPos=pos2[bi];}\
+                else{for(var w5=seq2.length-1;w5>=0;w5--){var gw5=-1;try{gw5=seq2[w5].__zwPopG;}catch(_eGw5){}if(!(typeof gw5==='number'&&gw5>=0))gw5=-1;if(gw5===gSel){next=seq2[w5];nextPos=pos2[w5];break;}}}\
+            }\
+        }else if(hasG&&gAct>=0&&idx2>=0){\
+            if(fwd){\
+                for(var w1=idx2+1;w1<seq2.length;w1++){var gw1=-1;try{gw1=seq2[w1].__zwPopG;}catch(_eGw1){}if(!(typeof gw1==='number'&&gw1>=0))gw1=-1;if(gw1===gAct){next=seq2[w1];nextPos=pos2[w1];break;}}\
+                if(!next){\
+                    var hp=null;try{hp=_t21PopHost(act);}catch(_eH0){}\
+                    var ap=actPos;\
+                    if(hp){for(var w6=0;w6<all.length;w6++){var iv=null;try{iv=globalThis._zwPopoverNavAnchorOf?globalThis._zwPopoverNavAnchorOf(hp):null;}catch(_eIv0){}if(iv&&all[w6]===iv){ap=w6;break;}}}\
+                    for(var w7=0;w7<seq2.length;w7++){var gw7=-1;try{gw7=seq2[w7].__zwPopG;}catch(_eGw7){}if(!(typeof gw7==='number'&&gw7>=0))gw7=-1;if(gw7<0&&pos2[w7]>ap&&(next===null||pos2[w7]<nextPos)){next=seq2[w7];nextPos=pos2[w7];}}\
+                }\
+            }else{\
+                for(var w8=idx2-1;w8>=0;w8--){var gw8=-1;try{gw8=seq2[w8].__zwPopG;}catch(_eGw8){}if(!(typeof gw8==='number'&&gw8>=0))gw8=-1;if(gw8===gAct){next=seq2[w8];nextPos=pos2[w8];break;}}\
+                if(!next){\
+                    var hp2=null;try{hp2=_t21PopHost(act);}catch(_eH1){}\
+                    var ap2=actPos;\
+                    if(hp2){for(var w9=0;w9<all.length;w9++){var iv2=null;try{iv2=globalThis._zwPopoverNavAnchorOf?globalThis._zwPopoverNavAnchorOf(hp2):null;}catch(_eIv1){}if(iv2&&all[w9]===iv2){ap2=w9;break;}}}\
+                    for(var wA=0;wA<seq2.length;wA++){var gwA=-1;try{gwA=seq2[wA].__zwPopG;}catch(_eGwA){}if(!(typeof gwA==='number'&&gwA>=0))gwA=-1;if(gwA<0&&pos2[wA]<=ap2&&(next===null||pos2[wA]>nextPos)){next=seq2[wA];nextPos=pos2[wA];}}\
+                }\
+            }\
+        }else if(idx2>=0){\
             if(fwd){if(idx2+1<seq2.length){next=seq2[idx2+1];nextPos=pos2[idx2+1];}}\
             else{if(idx2>0){next=seq2[idx2-1];nextPos=pos2[idx2-1];}}\
         }else{\

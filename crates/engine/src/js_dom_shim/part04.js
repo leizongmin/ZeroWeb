@@ -6440,7 +6440,18 @@
             try {
               if (globalThis.__zwFocusStepsBypass !== true
                   && typeof _zwFocusableAreaGate === 'function'
-                  && _zwFocusableAreaGate(sel, handle) === false) return;
+                  && _zwFocusableAreaGate(sel, handle) === false) {
+                // 刀k276：delegatesFocus 宿主豁免——df 宿主本体非固有 focusable
+                //（裸自定义元素），但 spec focus-delegate 机制下 host.focus() 可聚焦
+                //（焦点落 shadow 内 focus delegate，k227 臂接管）；gate 先行 return
+                // 令 k227 委派臂不可达（popover-focus-4/5 candidate 4 定谳面）。
+                // https://html.spec.whatwg.org/multipage/interaction.html#focus-delegate
+                var _k276dfSr = null;
+                try { _k276dfSr = proxy.shadowRoot || null; } catch (_eSgk276) { _k276dfSr = null; }
+                var _k276dfOk = false;
+                try { _k276dfOk = !!(_k276dfSr && _k276dfSr.delegatesFocus === true); } catch (_eDfk276) { _k276dfOk = false; }
+                if (!_k276dfOk) return;
+              }
             } catch (_eFagGate) {}
             // 刀k227：delegatesFocus 焦点委派——shadow host 持 delegatesFocus:true 时
             // host.focus() 的焦点落 focus delegate（shadow 树内 autofocus 委托锚优先，

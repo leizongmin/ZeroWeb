@@ -155,5 +155,14 @@ fetch_raw "html/semantics/scripting-1/the-script-element/text-module/file" || FA
 fetch_raw "html/semantics/scripting-1/the-script-element/text-module/file.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
 fetch_raw "html/semantics/scripting-1/the-script-element/text-module/file.json" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
 fetch_raw "html/semantics/scripting-1/the-script-element/text-module/file.txt" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+
+# 批二十二（2026-12-10）：popovers 焦点导航 5 页 shadow-dom 支撑补档——
+# popover-focus-across-slot/inside-slot/form-control/inside-shadow-dom/
+# shadowhost-focus-navigation 引用 /shadow-dom/focus-navigation/resources/
+# focus-utils.js＋shadow-dom.js（verifyFocusOrder 焦点序断言原语）；本地由
+# shadow-dom 套件分片带入、本分片作业只拉本树（分片语料隔离律同批十五）。
+# 两文件自身无再一层引用闭包（src=/import 零命中）。
+fetch_raw "shadow-dom/focus-navigation/resources/focus-utils.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+fetch_raw "shadow-dom/focus-navigation/resources/shadow-dom.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
 goals_inventory
 goals_next_steps "${GOAL}"
