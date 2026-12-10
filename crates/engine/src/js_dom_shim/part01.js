@@ -12335,6 +12335,12 @@
     // 18 成员对账——R107/M2-P2 旧表缺此二名，body/frameset 读不转发 window）。
     pagereveal: 1, pageswap: 1,
   };
+  // 刀k267：非事件处理器内容属性名——readystatechange/visibilitychange 的 handler IDL
+  // 属性仅存在于 Document/Window（以及 body/frameset 的 Window-reflecting 集合之外），
+  // 元素**没有**对应内容属性：setAttribute('onreadystatechange')／同名事件派发不得编译
+  // 登记（non-content-document-idl-attributes 六面：div/body/frameset × 二名）。
+  // https://html.spec.whatwg.org/multipage/webappapis.html#handler-onreadystatechange
+  globalThis._ZW_NONCONTENT_HANDLER_ON = { readystatechange: 1, visibilitychange: 1 };
   // s288：historical non-element event handler 名（spec HTML webappapis「event handlers
   // on elements, Document, and Window objects」表外——loadend 的 handler IDL 属性仅
   // 存在于 XHR/FileReader 等非 Node 目标，img/body/window 读应为 undefined、写落普通

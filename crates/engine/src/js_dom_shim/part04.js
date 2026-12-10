@@ -5601,9 +5601,23 @@
               // _zwK266SlotSet 换 fn 保序位；查无/CSP/编译失败路径清槽），不再 filter
               // +追加把 handler record 重排到队尾。
               if (_onHandlers[key]) _onHandlers[key][_r107n] = undefined;
-              // R152：重编译用**刚写入的值 v**——host set_attr 异步批处理，回读快照会拿到
-              // 旧体重新编译出旧 fn（remove-unscopable 六变体只跑首个体根因）。
-              _ensureInlineHandler(key, sel, handle, _r107n, v);
+              // 刀k267：非内容属性名单门——readystatechange/visibilitychange 无元素内容
+              // 属性，setAttribute 不编译不登记（清残留 record 即可）。
+              if (globalThis._ZW_NONCONTENT_HANDLER_ON && globalThis._ZW_NONCONTENT_HANDLER_ON[_r107n]) {
+                _zwK266SlotSet(key, _r107n, null);
+              } else if (_r107tag === 'BODY' || _r107tag === 'FRAMESET') {
+                // R107 body/frameset Window-forwarding 类型保持 set 期 eager 编译
+                //（Forward-content 钉 setAttribute 后 window[on*] 即 function，不经
+                // getter 编译面）；编译壳 window-form 由编译站按 tag 门统一选形。
+                // R152：重编译用**刚写入的值 v**——host set_attr 异步批处理，回读快照会
+                // 拿到旧体重新编译出旧 fn（remove-unscopable 六变体只跑首个体根因）。
+                _ensureInlineHandler(key, sel, handle, _r107n, v);
+              } else {
+                // 刀k267：raw 惰性编译站——哨兵＋lazy record 占监听序位，编译推迟到
+                // getter 读/about-to-call 时点（invalid-uncompiled 三页＋ordering 面；
+                // 哨兵随身携带 v，编译期不回读 host 快照——R152 同因）。
+                _zwK266LazySet(key, sel, handle, _r107n, v);
+              }
             }
             if (_r107n.length && globalThis._ZW_BODY_FORWARD_ON[_r107n]
                 && (_r107tag === 'BODY' || _r107tag === 'FRAMESET') && globalThis.window) {

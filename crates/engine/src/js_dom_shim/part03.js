@@ -25546,7 +25546,7 @@
   // （None，spec 事件处理器不继承触发脚本 nonce，体内 import() 的 module fetch 被
   // 宿主 CSP 检查阻止）；字符串 timer 传**注册期捕获**的脚本 nonce（字符串编译继承
   // nonce）。swapper 未注册（QuickJS 后端）typeof 降级零变更。
-  function _zwCallHandlerSwapBase(fn, thisArg, ev, base, nonce, cred, win, doc) {
+  function _zwCallHandlerSwapBase(fn, thisArg, ev, base, nonce, cred, win, doc, foV) {
     var swap = typeof globalThis.__zwSwapImportReferrer === 'function' && base != null;
     var prev = swap ? globalThis.__zwSwapImportReferrer(base) : null;
     var swapN = typeof globalThis.__zwSwapImportNonce === 'function';
@@ -25586,7 +25586,10 @@
       globalThis.__zwActiveIframeWin = win;
       if (doc != null) globalThis.__zwActiveIframeDoc = doc;
     }
-    try { return fn.call(thisArg, ev); }
+    // 刀k267：form-owner 作用域层——fo-form 编译壳形参序为（__zwK267FoV, event），
+    // 调用期以注册期捕获的 form owner 元素占位一参（spec：词法作用域在编译时点确立，
+    // 编译后 form owner 变更不影响已编译 handler）。
+    try { return foV !== undefined ? fn.call(thisArg, foV, ev) : fn.call(thisArg, ev); }
     finally {
       if (swap) globalThis.__zwSwapImportReferrer(prev);
       if (swapN) globalThis.__zwSwapImportNonce(prevN);
@@ -25610,14 +25613,17 @@
       }
     }
   }
-  function _zwCallHandlerDocBase(fn, thisArg, ev) {
+  function _zwCallHandlerDocBase(fn, thisArg, ev, foV) {
     return _zwCallHandlerSwapBase(fn, thisArg, ev,
-      typeof globalThis._zwDocBaseURL === 'function' ? globalThis._zwDocBaseURL() : null, '');
+      typeof globalThis._zwDocBaseURL === 'function' ? globalThis._zwDocBaseURL() : null, '',
+      undefined, undefined, undefined, foV);
   }
 
   // 编译 fn 的换基包装（参数绑定——var 循环里直闭包捕获会读到末轮绑定）。
-  function _zwWrapHandlerDocBase(fnC) {
-    return function (_ev) { return _zwCallHandlerDocBase(fnC, this, _ev); };
+  // 刀k267：foV 二参形——form-associated 元素的 handler 编译壳多一位 __zwK267FoV
+  // 形参（编译期捕获的 form owner proxy），包装层调用期绑定占位（见 swap base 注）。
+  function _zwWrapHandlerDocBase(fnC, foV) {
+    return function (_ev) { return _zwCallHandlerDocBase(fnC, this, _ev, foV); };
   }
 
   // 刀k266：event handler 处理算法返回值语义——handler（on* IDL 属性/内容属性编译）
@@ -25674,13 +25680,68 @@
     }
   }
 
+  // 刀k267：event handler 内容属性 raw 惰性编译站——setAttribute 时不编译（invalid
+  // body 也先建 record 占监听序位），以哨兵态（`_onHandlers[key][type] = 哨兵对象`）
+  // 标记「raw 待编译」；首次 getter 读／about-to-call 时点才落编译（spec get-the-
+  // current-value 的 internal raw value 模型：invalid-uncompiled-raw-handler 三页钉
+  // ①编译只在 getter 读或调用前（compiled-late）②只编译一次、失败后 getter 恒 null
+  // （compiled-once）③失败不摘 record、序位保持供后续 IDL setter 复用（keeps-
+  // position／inline-event-handler-ordering）。R152 教训承接：哨兵**随身携带刚写入
+  // 的属性体**（host set_attr 异步批处理，编译期回读快照可能 stale），编译一律走
+  // codeOverride 路径。
+  // https://html.spec.whatwg.org/multipage/webappapis.html#getting-the-current-value-of-the-event-handler
+  function _zwK267Pending(key, type) {
+    var v = _onHandlers[key] && _onHandlers[key][type];
+    return v !== undefined && v !== null && typeof v === 'object' && v._zwK266Lazy === true;
+  }
+  function _zwK266LazySet(key, sel, handle, type, code) {
+    if (!_onHandlers[key]) _onHandlers[key] = {};
+    var st = { _zwK266Lazy: true, code: String(code) };
+    _onHandlers[key][type] = st; // 哨兵态：getter/显式编译入口消费；派发面经 _zwK267Pending 跳过
+    // record 内 lazy fn——派发到本 record 时点编译并换 slot.fn（成功→wrap(编译 fn) 走
+    // 返回值取消语义；失败→wrap(inert) 保序位），自身返回 undefined 不 invoke。
+    var lazyFn = function (ev) {
+      _ensureInlineHandler(key, sel, handle, type, st.code);
+      var slot = _zwK266SlotOf(key, type);
+      if (slot && typeof slot.fn === 'function') return slot.fn.call(this, ev);
+      return undefined;
+    };
+    _zwK266SlotSet(key, type, lazyFn);
+  }
+
+  // 刀k267：form-owner 作用域层——form-associated 元素（spec 4.10.4 列表；img 在列、
+  // div 不在）编译词法作用域插 form owner 层：[element, form owner, document, window]
+  //（compile-event-handler-lexical-scopes form-owner 臂＋lexical-scopes-form-owner
+  // 四面）。form owner 按编译时点祖先链最近 form 解析（closest），经 _makeProxy 缓存
+  // 取 proxy——form.elements 恒等断言依赖同一 proxy。formAssociated 自定义元素
+  //（formAssociated=true）无 faced 面，不在名单（挂账）。
+  // https://html.spec.whatwg.org/multipage/forms.html#form-associated-element
+  var _zwK267FormAssocTags = { INPUT: 1, BUTTON: 1, SELECT: 1, TEXTAREA: 1, OBJECT: 1, OUTPUT: 1, FIELDSET: 1, IMG: 1 };
+  function _zwK267FormOwnerOf(sel, handle) {
+    try {
+      if (!_zwK267FormAssocTags[_zwTagFast(sel, handle)]) return null;
+      var el = _makeProxy(sel, handle);
+      return (el && typeof el.closest === 'function') ? (el.closest('form') || null) : null;
+    } catch (_eK267fo) { return null; }
+  }
+
   // R2934 inline HTML event handler 编译（`<button onclick="...">`）：on* getter 无 JS 设值时回落编译
   // 元素的 on* 属性串为函数（spec 近似：`new Function('event', 'with(document){with(this){ <code> }}')`，
   // this=元素），缓存 + 注册进 _listenerStore[key]（使 dispatchEvent/click 触发）。JS 设值优先（set trap 覆盖），
   // =null 移除（不再回落重编译，spec onclick=null 清除）。缓存 false 标记「已查无 inline」避重复 host 查询。
   // 由 on* getter（返回编译 fn）+ _dispatchWithBubble target 阶段（点击触发）调用。
   function _ensureInlineHandler(key, sel, handle, type, codeOverride) {
-    if (_onHandlers[key] && _onHandlers[key][type] !== undefined) return; // 已编译 fn / 已查无 false / JS 设值
+    // 刀k267：哨兵消费——getter/显式编译入口落此编译（派发面经 _zwK267Pending 先行
+    // 跳过，record 内 lazy fn 承担「about to call」编译时点，保证编译错误上报序位在
+    // 该 handler 的监听器位）。哨兵随身属性体换出为 codeOverride，落 fn（成功）或
+    // false（失败——编译一次不重试，getter 恒 null）。
+    var _k267Cur = _onHandlers[key] && _onHandlers[key][type];
+    if (_k267Cur !== undefined && _k267Cur !== null) {
+      if (typeof _k267Cur === 'object' && _k267Cur._zwK266Lazy === true) {
+        codeOverride = _k267Cur.code;
+        _onHandlers[key][type] = undefined;
+      } else return; // 已编译 fn / 已查无 false / JS 设值
+    }
     // svg-compat-v2 B5：type 为 SMIL 动画事件时 attr 后缀取错位基名
     //（beginEvent 事件编译 attr `onbegin`——缓存/注册键仍为事件 type）。
     var attr = 'on' + type;
@@ -25694,6 +25755,17 @@
     }
     if (globalThis._ZW_SMIL_TYPE_TO_BASE && globalThis._ZW_SMIL_TYPE_TO_BASE[type]) {
       attr = 'on' + globalThis._ZW_SMIL_TYPE_TO_BASE[type];
+    }
+    // 刀k267：非内容属性名单门——readystatechange/visibilitychange 的 handler IDL 属性
+    // 仅存在于 Document/Window，元素无对应内容属性：setAttribute/同名事件派发视为查无，
+    // 不编译不登记（non-content-document-idl-attributes 六面）。window/document 同名
+    // IDL handler 走各自注册面（R2932/_winOnHandlers），不经本站。
+    // https://html.spec.whatwg.org/multipage/webappapis.html#handler-onreadystatechange
+    if (globalThis._ZW_NONCONTENT_HANDLER_ON && globalThis._ZW_NONCONTENT_HANDLER_ON[type.toLowerCase()]) {
+      if (!_onHandlers[key]) _onHandlers[key] = {};
+      _onHandlers[key][type] = false;
+      _zwK266SlotSet(key, type, null);
+      return;
     }
     var code = null;
     if (codeOverride !== undefined && codeOverride !== null) {
@@ -25721,18 +25793,45 @@
       _zwK266SlotSet(key, type, null);
       return;
     }
+    // 刀k267：编译壳三形——①window-form：body/frameset 的 Window-forwarding 类型，
+    // 词法作用域 = 全局 only（无 with(document)/with(this)——window-reflecting body
+    // element event handler set，lexical-scopes test 3 钉 domain 不可达面）；
+    // ②fo-form：form-associated 元素插 form owner 层 with(document){with(fo){with(this)}}
+    //（fo 编译期捕获、形参绑定，编译后 owner 变更不影响已编译 handler）；③元素形（原形）。
+    var _k267Tag = _zwTagFast(sel, handle);
+    var _k267WinForm = !!(globalThis._ZW_BODY_FORWARD_ON && globalThis._ZW_BODY_FORWARD_ON[type]
+      && (_k267Tag === 'BODY' || _k267Tag === 'FRAMESET'));
+    var _k267Fo = _k267WinForm ? null : _zwK267FormOwnerOf(sel, handle);
     try {
       globalThis.__zwAttrClear = true;
-      var fnC = new __zwNativeFunction('event', 'with(document) { with(this) { ' + code + ' } }');
+      var fnC;
+      if (_k267WinForm) {
+        fnC = new __zwNativeFunction('event', code);
+      } else if (_k267Fo != null) {
+        fnC = new __zwNativeFunction('__zwK267FoV, event', 'with(document) { with(__zwK267FoV || document) { with(this) { ' + code + ' } } }');
+      } else {
+        fnC = new __zwNativeFunction('event', 'with(document) { with(this) { ' + code + ' } }');
+      }
       globalThis.__zwAttrClear = false;
       // s90：求值换基包装（_zwCallHandlerDocBase——体内 import() 用当前文档基 URL）。
-      fn = _zwWrapHandlerDocBase(fnC);
+      fn = _zwWrapHandlerDocBase(fnC, _k267Fo != null ? _k267Fo : undefined);
     } catch (_e) {
       globalThis.__zwAttrClear = false;
       _onHandlers[key][type] = false;
-      _zwK266SlotSet(key, type, null);
+      // 刀k267：编译错误上报（report the exception——legacy onerror＋window error 事件
+      // 一次，__zw_report_error 管线）＋**保槽换 inert**：record 序位保持，后续 IDL
+      // setter 复用同一 record（keeps-position／ordering 面；对照：查无/CSP 路径清槽
+      // ——handler 本不存在）。
+      // https://html.spec.whatwg.org/multipage/webappapis.html#report-the-exception
+      try {
+        if (typeof __zw_report_error === 'function') {
+          __zw_report_error(String((_e && _e.message) || _e),
+            String(globalThis.location && globalThis.location.href || ''), 1, 1);
+        }
+      } catch (_eK267re) {}
+      _zwK266SlotSet(key, type, _zwK266Inert);
       return;
-    } // 编译失败（语法错）→ 视为无 handler
+    } // 编译失败（语法错）→ 缓存 false＋保槽 inert（上）
     // 刀k266：handler 编译源形 toString——spec 编译结果是具名 function（名 = 内容属性
     // 名；形参 = event 单参，body/frameset 的 onerror 是 OnErrorEventHandler 五参），
     // 源文本为属性体原文。shim 实编译走 with-scope native Function＋换基包装（toString
@@ -25781,7 +25880,10 @@
       try { code = __zw_get_attr('body', 'on' + t); } catch (_e) {}
       if (code) {
         try {
-          var fnB = new __zwNativeFunction('event', 'with(document){with(this){' + code + '}}');
+          // 刀k267：window-form 编译壳——body 内容属性反射为 window handler，词法作用域
+          // = 全局 only（无 with(document)/with(this)；与 _ensureInlineHandler window-form
+          // 臂同语义）。
+          var fnB = new __zwNativeFunction('event', code);
           // s90：同 _ensureInlineHandler——求值换基包装（import() 用当前文档基 URL）。
           globalThis['on' + t] = _zwWrapHandlerDocBase(fnB);
         } catch (_e) {}
@@ -27028,7 +27130,11 @@
             var capKey = _elKey(_r114C.sel, _r114C.handle);
             // svg-compat-v2 B5：保留事件名（裸 begin/end/repeat）跳过 on* 编译。
             if (!(globalThis._ZW_SMIL_BASE_TO_TYPE && globalThis._ZW_SMIL_BASE_TO_TYPE[event.type])) {
-              _ensureInlineHandler(capKey, _r114C.sel, _r114C.handle, event.type); // R2935 祖先 inline on* handler 触发
+              // 刀k267：哨兵（raw 待编译）不在此编译——record 内 lazy fn 于该 handler
+              // 自身监听序位落编译（compiled-late：错误上报序在 click1/click2 之间）。
+              if (!_zwK267Pending(capKey, event.type)) {
+                _ensureInlineHandler(capKey, _r114C.sel, _r114C.handle, event.type); // R2935 祖先 inline on* handler 触发
+              }
             }
             var capAnc = _r114C.sel ? _wrapSelector(_r114C.sel) : _wrapHandle(_r114C.handle);
             // R114：shadow 段站（entry.shadow）派发期间 window.event 置 undefined，站后复原。
@@ -27067,7 +27173,10 @@
         if (typeof _s328OwnOn !== 'function') {
           // svg-compat-v2 B5：保留事件名（裸 begin/end/repeat）跳过 on* 编译。
           if (!(globalThis._ZW_SMIL_BASE_TO_TYPE && globalThis._ZW_SMIL_BASE_TO_TYPE[event.type])) {
-            _ensureInlineHandler(_k265dk, targetSel, targetHandle, event.type); // R2934 inline on* handler 触发（k265 槽键重键）
+            // 刀k267：哨兵（raw 待编译）不在此编译——同祖先面，lazy fn 序位内编译。
+            if (!_zwK267Pending(_k265dk, event.type)) {
+              _ensureInlineHandler(_k265dk, targetSel, targetHandle, event.type); // R2934 inline on* handler 触发（k265 槽键重键）
+            }
           }
         }
       }
