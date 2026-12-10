@@ -7247,6 +7247,15 @@ fn wpt_data_script_fetcher_with_stash(
     // 缺省 = per-call page_url，单测构造形零扰动）。
     let case_page_url = case_page_url.unwrap_or_default();
     Some(std::sync::Arc::new(move |page_url: &str, src: &str| {
+        // k274：data: URL 模块交付臂——shim prelude blob: 动态 import 拦截（es_module
+        // `__zwBlobModuleEff` 合成面）的消费端：Blob 快照 percent 编码为 data: URL 穿
+        // 宿主取回，此处解码返回模块体。置于宿主前缀剥离与 MIME 门禁之前（data: 串
+        // 非 wpt 路径，mediatype 已由合成端定型 text/javascript）。解码失败按取回失败
+        // 处理（Err → 宿主返空 → shim 态① TypeError 逐次新，语义同 fetch 失败）。
+        if src.starts_with("data:") {
+            return decode_data_url_script(src)
+                .ok_or_else(|| format!("failed to decode data: module URL: {}", src.get(..72).unwrap_or(src)));
+        }
         // s338：check-cookie.py 端点仿真（上游 wptserve handler 不在语料——动态
         // import credentials mode 判据面回体 `window.<id> = '<result>';`，result ∈
         // found / not found / "different value: <v>"，逐字镜像上游；id/cookieName

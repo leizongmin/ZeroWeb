@@ -5057,6 +5057,10 @@
     return out;
   }
   var _zwBlobStore = {}; // url → Blob（createObjectURL 注册表，revokeObjectURL 清理）
+  // k274：全局暴露同一引用——动态 import blob: 取回快照读（es_module
+  // `__zwBlobModuleEff` / v8_runtime `read_blob_module_eff` 均经 globalThis 查表；
+  // shim bundle 整体 IIFE 包裹，局部声明不暴露则两通道恒 miss 落穿取回失败）。
+  globalThis._zwBlobStore = _zwBlobStore;
   // https://w3c.github.io/FileAPI/#constructorBlob —— fileapi-compat M2-P1（R 系
   // fileapi 通道 35 案基线 62.3%）：构造器补齐 WebIDL 转换层——
   // ① blobParts/fileBits 为 sequence<BlobPart>：非对象或缺可调用 @@iterator → TypeError

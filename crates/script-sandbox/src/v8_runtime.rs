@@ -119,6 +119,9 @@ struct PendingDynamicImport {
     contract: String,
     /// 待 settle 的 promise resolver。
     resolver: v8::Global<v8::PromiseResolver>,
+    /// k274：blob: 面 module map 第二键（原始 blob: spec——模块记录存活于
+    /// revoke，成功 settle 后同值写入 `__moduleCache[blob:spec]`；None = 非 blob 面）。
+    memo_key: Option<String>,
 }
 
 thread_local! {
@@ -197,6 +200,40 @@ fn dynamic_import_callback<'s, 'i>(
         }
         return Some(promise_resolver.get_promise(scope));
     }
+    // k274（blob: URL 动态 import 取回面——classic/native 回调通道）：import()
+    // 调用窗**同步**快照 `_zwBlobStore`（part02 createObjectURL 注册表）并以合成
+    // data: spec 穿宿主取回（runner fetcher data: 臂解码回模块体）；错误消息与
+    // module map 记忆键保持**原始 blob: spec**（模块记录存活于 revoke——
+    // blob-url.any.js 待第 5 测：revoke 后复 import 命中模块图）。JS helper 通道
+    // （es_module `__zwBlobModuleEff`）覆盖契约 IIFE 嵌套 import 面；本臂同语义
+    // （s360：classic 源 `import(` 不重写、走原生宿主回调，runner harness 页经此
+    // 通道）。store 缺席/条目已 revoke → 落穿原路径：原始 spec 穿宿主 → fetcher
+    // 无 blob: 臂 → 空契约态① TypeError（消息用原始 spec）。
+    // https://w3c.github.io/FileAPI/#blob-url-create
+    // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-single-module-script
+    let mut blob_fetch_spec: Option<String> = None;
+    let mut blob_memo_key: Option<String> = None;
+    if spec.starts_with("blob:") {
+        let global = scope.get_current_context().global(scope);
+        // s124 同款 best-effort memo 读：blob 键命中（此前成功 settle 写入）→
+        // 跳过取回直接 resolve（store 已 revoke 亦命中——模块记录存活语义）。
+        let memo = v8::String::new(scope, "__moduleCache")
+            .and_then(|key| global.get(scope, key.into()))
+            .filter(|v| v.is_object())
+            .and_then(|cache| {
+                v8::String::new(scope, &spec).and_then(|k| cache.to_object(scope).and_then(|o| o.get(scope, k.into())))
+            })
+            .filter(|v| !v.is_undefined());
+        if let Some(entry) = memo {
+            promise_resolver.resolve(scope, entry)?;
+            return Some(promise_resolver.get_promise(scope));
+        }
+        blob_fetch_spec = read_blob_module_eff(scope, &spec);
+        if blob_fetch_spec.is_some() {
+            blob_memo_key = Some(spec.clone());
+        }
+    }
+    let fetch_spec = blob_fetch_spec.as_deref().unwrap_or(&spec);
     // s340：调用窗 active script credentials mode——Rust 侧读全局
     // `__zwActiveScriptCred`（shim 子文档合并体每段前置复位行置位、注册包装体
     // 执行窗恢复；主文档/worker 面槽缺席恒 undefined → 空串 = 缺省 same-origin
@@ -215,7 +252,7 @@ fn dynamic_import_callback<'s, 'i>(
     let contract = match state.lock() {
         Ok(st) => match st.resolver.as_ref() {
             Some(resolver) => resolver(
-                &spec,
+                fetch_spec,
                 &st.referrer,
                 st.nonce.as_deref().unwrap_or(""),
                 &type_attr,
@@ -255,12 +292,72 @@ fn dynamic_import_callback<'s, 'i>(
                 spec,
                 contract: inner.to_string(),
                 resolver: resolver_handle,
+                memo_key: blob_memo_key,
             });
         });
         return Some(promise_resolver.get_promise(scope));
     }
-    settle_dynamic_import(scope, promise_resolver, &spec, &contract);
+    settle_dynamic_import(scope, promise_resolver, &spec, &contract, blob_memo_key.as_deref());
     Some(promise_resolver.get_promise(scope))
+}
+
+/// k274：blob: spec → data: 合成 spec（classic/native 通道同步快照，与 es_module
+/// `__zwBlobModuleEff` 同语义）：读 `_zwBlobStore[spec]`（part02 createObjectURL
+/// 注册表——`_parts` 字符串数组 + `type` 归一 mediatype 同步槽），体 = parts join
+/// ＋尾部惰性 `//<blobUrl>` 注释（不同 blob URL 生成不同模块身份——同 Blob 双
+/// URL 记账不同 namespace 判据），percent 编码为 `data:<type>,<payload>`
+/// （runner fetcher data: 臂消费端解码）。store 缺席（契约 eval 上下文/worker 裸
+/// bundle）/条目已 revoke/形状异常 → None 落穿原路径。mediatype 清洗为
+/// token/subtype 字符、空回落 text/javascript。
+/// FIXME: blob ＋ import attributes type json/css/text 面（mediatype 映射）未建，
+/// 语料无钉面；blob 模块 import.meta.url 为合成 data: 串（语料无断言面）。
+/// https://w3c.github.io/FileAPI/#blob-url-create
+fn read_blob_module_eff(scope: &mut v8::PinScope<'_, '_>, spec: &str) -> Option<String> {
+    let global = scope.get_current_context().global(scope);
+    let store = v8::String::new(scope, "_zwBlobStore")?;
+    let store_v = global.get(scope, store.into())?;
+    if !store_v.is_object() {
+        return None;
+    }
+    let key = v8::String::new(scope, spec)?;
+    let blob_v = store_v.to_object(scope)?.get(scope, key.into())?;
+    if !blob_v.is_object() {
+        return None;
+    }
+    let blob = blob_v.to_object(scope)?;
+    let parts_key = v8::String::new(scope, "_parts")?;
+    let parts_v = blob.get(scope, parts_key.into())?;
+    if !parts_v.is_array() {
+        return None;
+    }
+    let parts = v8::Local::<v8::Array>::try_from(parts_v).ok()?;
+    let mut src = String::new();
+    for i in 0..parts.length() {
+        let item = parts.get_index(scope, i)?.to_string(scope)?;
+        src.push_str(&item.to_rust_string_lossy(scope));
+    }
+    let type_key = v8::String::new(scope, "type")?;
+    let type_str = blob
+        .get(scope, type_key.into())
+        .and_then(|v| v.to_string(scope))
+        .map(|s| s.to_rust_string_lossy(scope))
+        .unwrap_or_default();
+    let mediatype: String = type_str
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '+' | '-' | '/'))
+        .collect();
+    src.push_str("\n//");
+    src.push_str(spec);
+    Some(format!(
+        "data:{},{}",
+        if mediatype.is_empty() {
+            "text/javascript"
+        } else {
+            &mediatype
+        },
+        // RFC 3987 非保留集外全编码——data URL 逗号/片段定界字符无歧义。
+        percent_encoding::utf8_percent_encode(&src, percent_encoding::NON_ALPHANUMERIC)
+    ))
 }
 
 /// 动态 import() 契约 settle 共享体（回调同步臂与 s256 到期 poll 共用）：四态
@@ -271,6 +368,7 @@ fn settle_dynamic_import<'s>(
     promise_resolver: v8::Local<'s, v8::PromiseResolver>,
     spec: &str,
     contract: &str,
+    memo_key: Option<&str>,
 ) {
     // 三态解析（同 __zw_load_module）。
     if contract.is_empty() {
@@ -377,6 +475,13 @@ fn settle_dynamic_import<'s>(
                     });
                 if let Some(entry_key) = v8::String::new(tc, resolved) {
                     let _ = cache_obj.set(tc, entry_key.into(), value);
+                }
+                // k274：blob 键第二写（同值双键——原始 blob: spec 键供回调 memo 读，
+                // revoke 后复 import 命中；解析后 data: 键与 JS helper 通道同表共享）。
+                if let Some(mk) = memo_key
+                    && let Some(memo_str) = v8::String::new(tc, mk)
+                {
+                    let _ = cache_obj.set(tc, memo_str.into(), value);
                 }
             }
             promise_resolver.resolve(tc, value);
@@ -1434,30 +1539,32 @@ impl V8Sandbox {
         // isolate。
         let sandbox_key = Arc::as_ptr(&self.dynamic_import) as usize;
         let mut had_pending = false;
-        let due_items: Vec<(String, String, v8::Global<v8::PromiseResolver>)> = PENDING_DYNAMIC_IMPORTS.with(|q| {
-            let mut queue = q.borrow_mut();
-            let now = std::time::Instant::now();
-            let mut due = Vec::new();
-            let mut rest = Vec::new();
-            for p in std::mem::take(&mut *queue) {
-                if p.sandbox_key != sandbox_key {
-                    rest.push(p);
-                } else if p.due <= now {
-                    let PendingDynamicImport {
-                        spec,
-                        contract,
-                        resolver,
-                        ..
-                    } = p;
-                    due.push((spec, contract, resolver));
-                } else {
-                    had_pending = true;
-                    rest.push(p);
+        let due_items: Vec<(String, String, v8::Global<v8::PromiseResolver>, Option<String>)> = PENDING_DYNAMIC_IMPORTS
+            .with(|q| {
+                let mut queue = q.borrow_mut();
+                let now = std::time::Instant::now();
+                let mut due = Vec::new();
+                let mut rest = Vec::new();
+                for p in std::mem::take(&mut *queue) {
+                    if p.sandbox_key != sandbox_key {
+                        rest.push(p);
+                    } else if p.due <= now {
+                        let PendingDynamicImport {
+                            spec,
+                            contract,
+                            resolver,
+                            memo_key,
+                            ..
+                        } = p;
+                        due.push((spec, contract, resolver, memo_key));
+                    } else {
+                        had_pending = true;
+                        rest.push(p);
+                    }
                 }
-            }
-            *queue = rest;
-            due
-        });
+                *queue = rest;
+                due
+            });
         if due_items.is_empty() {
             return had_pending;
         }
@@ -1479,7 +1586,7 @@ impl V8Sandbox {
         let context = unsafe { resolve_context(persistent, cached_ptr, hs) };
         let mut ctx_scope = v8::ContextScope::new(hs, context);
         v8::tc_scope!(let try_catch, &mut ctx_scope);
-        for (spec, contract, resolver) in due_items {
+        for (spec, contract, resolver, memo_key) in due_items {
             // 每条独立看门狗装载（module 体求值可执行任意 JS——与逐次 execute 的
             // arm/disarm 语义一致；Drop 统一撤除，早退无残留）。
             let _timeout_guard: Option<WatchdogGuard> = if self.config.timeout_ms > 0 {
@@ -1499,7 +1606,7 @@ impl V8Sandbox {
                 None
             };
             let resolver_local = v8::Local::<v8::PromiseResolver>::new(try_catch, &resolver);
-            settle_dynamic_import(try_catch, resolver_local, &spec, &contract);
+            settle_dynamic_import(try_catch, resolver_local, &spec, &contract, memo_key.as_deref());
             // 超时终止（module 体超 watchdog 时限）：解除 isolate 终止态并清
             // TryCatch，条目 promise 保持 pending（取回挂死同形），不毒化后续
             // execute。非终止臂照常 checkpoint——本条 resolve 触发的 `.then`
@@ -4496,6 +4603,138 @@ mod tests {
                 .value,
             "1:true",
             "模块体恰好一次求值 + 失败条目不入缓存"
+        );
+    }
+
+    /// k274（blob: URL 动态 import 取回面——classic/native 回调通道）：回调调用窗
+    /// 同步快照 `_zwBlobStore`（import 后同步 revoke 仍成功——WPT blob-url.any.js
+    /// 待第 6 测）；宿主收到合成 data: spec（Blob 体 percent 编码＋尾部惰性
+    /// `//<blobUrl>` 注释）；成功 settle 后 blob 键第二写入 `__moduleCache`——
+    /// revoke 后复 import 命中同一 namespace（待第 5 测）；同 Blob 双 URL 记账不
+    /// 同 namespace（合成串互异——待第 3 测）；未注册 URL 落穿态① TypeError 逐
+    /// 次新且消息含原始 blob: spec（待第 4 测）。红态：blob: spec 直接穿宿主全族
+    /// 取回失败、快照时序红。
+    /// https://w3c.github.io/FileAPI/#blob-url-create
+    #[test]
+    fn test_native_dynamic_import_blob_interception_k274() {
+        let mut sandbox = V8Sandbox::with_config(crate::SandboxConfig {
+            persistent_context: true,
+            ..Default::default()
+        })
+        .unwrap();
+        let seen: std::sync::Arc<std::sync::Mutex<Vec<String>>> =
+            std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen_cb = seen.clone();
+        // 宿主 resolver：data: spec 回 webview 形契约（resolved = 合成串自身）；非
+        // data: spec（blob: 落穿面）返空 = 态①顶层取回失败。
+        sandbox.set_dynamic_import_resolver(std::sync::Arc::new(
+            move |spec, _referrer, _nonce, _type_attr, _cred| {
+                seen_cb.lock().unwrap().push(spec.to_string());
+                if spec.starts_with("data:") {
+                    format!("{spec}\u{1f}(function(){{ return {{ foo: 'bar' }}; }})()")
+                } else {
+                    String::new()
+                }
+            },
+        ));
+        sandbox.set_dynamic_import_referrer("https://zero.test/page.html");
+        let settled: std::sync::Arc<std::sync::Mutex<Option<String>>> =
+            std::sync::Arc::new(std::sync::Mutex::new(None));
+        let settled_cb = settled.clone();
+        sandbox.register_callback(
+            "__zw_report",
+            Box::new(move |args| {
+                *settled_cb.lock().unwrap() = args.first().cloned();
+                String::new()
+            }),
+        );
+        // ① import() 调用窗快照：同步 revoke 后仍成功（快照时序）＋宿主面 data: 合成。
+        sandbox
+            .execute(
+                "globalThis._zwBlobStore = { 'blob:https://x.test/1': \
+                 { _parts: ['export const foo = \"bar\";'], type: 'text/javascript' } };\n\
+                 var p1 = import('blob:https://x.test/1');\n\
+                 delete globalThis._zwBlobStore['blob:https://x.test/1'];\n\
+                 p1.then(function (ns) { __zw_report('t1:' + (ns.foo === 'bar')); },\n\
+                   function (e) { __zw_report('t1-ERR:' + e.message); });\n",
+            )
+            .unwrap();
+        assert_eq!(
+            settled.lock().unwrap().as_deref(),
+            Some("t1:true"),
+            "import 后同步 revoke 仍成功（调用窗快照语义）"
+        );
+        // ② revoke 后复 import：blob 键 memo 命中同一 namespace（模块记录存活）。
+        sandbox
+            .execute(
+                "import('blob:https://x.test/1').then(function (ns2) {\n\
+                   return import('blob:https://x.test/1').then(function (ns3) {\n\
+                     __zw_report('t5:' + (ns3 === ns2) + ':' + (ns3.foo === 'bar'));\n\
+                   });\n\
+                 }, function (e) { __zw_report('t5-ERR:' + e.message); });\n",
+            )
+            .unwrap();
+        assert_eq!(
+            settled.lock().unwrap().as_deref(),
+            Some("t5:true:true"),
+            "revoke 后复 import 命中 blob 键缓存同 namespace"
+        );
+        // ③ 同内容双 URL：合成串互异 → 不同 namespace（assert_not_equals 面）。
+        sandbox
+            .execute(
+                "globalThis._zwBlobStore['blob:https://x.test/3'] = \
+                 { _parts: ['export const foo = \"bar\";'], type: 'text/javascript' };\n\
+                 import('blob:https://x.test/3').then(function (ns3) {\n\
+                   var prev = globalThis.__moduleCache;\n\
+                   var has1 = !!prev['blob:https://x.test/1'];\n\
+                   __zw_report('t3:' + (ns3 !== prev['blob:https://x.test/1']) + ':' + has1 + ':' + (ns3.foo === 'bar'));\n\
+                 }, function (e) { __zw_report('t3-ERR:' + e.message); });\n",
+            )
+            .unwrap();
+        assert_eq!(
+            settled.lock().unwrap().as_deref(),
+            Some("t3:true:true:true"),
+            "双 URL 异 namespace ＋ blob 键写入 module map"
+        );
+        // ④ 未注册 URL：落穿原始 spec → 态① TypeError 逐次新（消息含原始 blob: spec）。
+        sandbox
+            .execute(
+                "import('blob:https://x.test/4').then(function () { __zw_report('t4-fulfilled'); },\n\
+                   function (e4) {\n\
+                     import('blob:https://x.test/4').then(function () { __zw_report('t4b-fulfilled'); },\n\
+                       function (e4b) {\n\
+                         __zw_report('t4:' + (e4 instanceof TypeError) + ':' +\n\
+                           (e4.message.indexOf('blob:https://x.test/4') >= 0) + ':' + (e4b !== e4));\n\
+                       });\n\
+                   });\n",
+            )
+            .unwrap();
+        assert_eq!(
+            settled.lock().unwrap().as_deref(),
+            Some("t4:true:true:true"),
+            "未注册面 TypeError 消息含原始 spec ＋ 逐次新错误对象"
+        );
+        // 宿主面：已注册双 URL 各一次 data: 取回（互异合成串）；未注册 URL 两次
+        // 落穿原始 spec；revoke 后复 import 走 memo 不触宿主。
+        let sv = seen.lock().unwrap();
+        let data_specs: Vec<&String> = sv.iter().filter(|s| s.starts_with("data:")).collect();
+        let blob_specs: Vec<&String> = sv.iter().filter(|s| s.starts_with("blob:")).collect();
+        assert_eq!(data_specs.len(), 2, "已注册双 URL 各一次宿主取回：{:?}", *sv);
+        assert!(
+            data_specs[0] != data_specs[1]
+                && data_specs[0].starts_with("data:text/javascript,")
+                // NON_ALPHANUMERIC 全编码形（`.` 亦编码，与 encodeURIComponent 差异；
+                // 消费端 percent-decode 双形兼容）。
+                && data_specs[0].contains("blob%3Ahttps%3A%2F%2Fx%2Etest%2F1"),
+            "percent 形合成串带 mediatype 与原始 URL 注释且互异",
+        );
+        assert_eq!(
+            blob_specs,
+            [
+                &"blob:https://x.test/4".to_string(),
+                &"blob:https://x.test/4".to_string()
+            ],
+            "未注册 URL 两次落穿原始 spec（态①逐次取回）"
         );
     }
 

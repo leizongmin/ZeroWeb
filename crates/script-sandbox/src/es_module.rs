@@ -515,12 +515,38 @@ pub fn module_dynamic_import_helpers_prelude() -> String {
     out.push_str("    return drec.exports;\n");
     out.push_str("  });\n");
     out.push_str("};\n");
-    out.push_str("globalThis.__zw_load_module = function(spec, parentHint, typeHint, credHint) {\n");
+    // k274（blob: URL 动态 import 取回面）：Blob 快照合成 helper——import() 调用
+    // 时点**同步**查 `_zwBlobStore`（part02 createObjectURL 注册表）并把 Blob 内容
+    // 合成为 data: URL（percent 形；尾部惰性 `//<blobUrl>` 注释保不同 blob URL 生成
+    // 不同模块身份——同 Blob 双 URL 记账不同 namespace，WPT blob-url.any.js
+    // assert_not_equals 判据）。必须在 `__zw_dynamic_import` 的 Promise 链**外**调
+    // 用：链内微任务时点查表时 revokeObjectURL 已可能清掉条目（import() 后同步
+    // revoke 仍须成功的判据面——取回按调用时点快照，近似 spec 的 blob 快照取读）。
+    // store 缺席（worker 裸上下文/契约 eval 上下文无 part02）或条目已 revoke →
+    // undefined 落穿原路径：blob: spec 直接穿宿主 → fetcher 无 blob: 臂 → 态①
+    // TypeError 逐次新（语义同 revoke 后 import）。fk 缓存键与 TypeError 消息保持
+    // 原始 blob: spec——revoke 后复 import 命中 module map 缓存（模块记录存活于
+    // revoke，blob-url.any.js 待第 5 测判据）。
+    // https://w3c.github.io/FileAPI/#blob-url-create
+    // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-single-module-script
+    out.push_str("globalThis.__zwBlobModuleEff = function (spec) {\n");
+    out.push_str("  if (typeof spec !== 'string' || spec.lastIndexOf('blob:', 0) !== 0) return undefined;\n");
+    out.push_str("  var store = globalThis._zwBlobStore;\n");
+    out.push_str("  if (!store || typeof store !== 'object') return undefined;\n");
+    out.push_str("  var blob = store[spec];\n");
+    out.push_str("  if (!blob || !blob._parts) return undefined;\n");
+    out.push_str("  var t = String(blob.type || '').replace(/[^a-z0-9.+\\-\\/]/gi, '');\n");
+    out.push_str("  return 'data:' + (t || 'text/javascript') + ',' + encodeURIComponent(blob._parts.join('') + '\\n//' + spec);\n");
+    out.push_str("};\n");
+    out.push_str("globalThis.__zw_load_module = function(spec, parentHint, typeHint, credHint, blobEff) {\n");
     // t8j：parent 优先取调用点穿入的 referrer（rewrite_dynamic_imports 的 `.call({referrer})`），
     // 回退全局 _importMeta（直接调用形态）——模块 IIFE 局部的 _importMeta 在此不可见。
     out.push_str(
         "  var parent = parentHint || ((typeof _importMeta !== 'undefined' && _importMeta.url) || 'about:blank');\n",
     );
+    // k274：blob: 拦截生效（第 5 参穿入 `__zw_dynamic_import` 调用时点同步快照）
+    // 时宿主取回以合成 data: 串为 spec；fk 与错误消息仍用原始 spec。
+    out.push_str("  var effSpec = (typeof blobEff === 'string' && blobEff) ? blobEff : spec;\n");
     // t8j-r2（D1）：缓存键必须是 referrer×spec 的解析结果（ECMA-262 §sec-hostresolveimportedmodule）。
     // 旧实现以原始 specifier 为键——两个不同目录的模块各自 `import('./config.js')` 时后者命中
     // 前者条目，静默拿到错误模块。宿主（renderer/tab/webview）已按 parent 解析出绝对 URL，
@@ -570,7 +596,7 @@ pub fn module_dynamic_import_helpers_prelude() -> String {
     out.push_str("    return __moduleCache[kr];\n");
     out.push_str("  }\n");
     out.push_str(
-        "  var r = __zw_compile_module(spec, parent, typeof typeHint === 'string' ? typeHint : '', credHint || '');\n",
+        "  var r = __zw_compile_module(effSpec, parent, typeof typeHint === 'string' ? typeHint : '', credHint || '');\n",
     );
     out.push_str("  if (!r) throw new TypeError(\"Failed to fetch module: '\" + spec + \"'\");\n");
     out.push_str("  var sep = r.indexOf('\\u001f');\n");
@@ -679,7 +705,10 @@ pub fn module_dynamic_import_helpers_prelude() -> String {
     // 宏任务，body 反应晚于 load 尾片代）；双跳后 hop1 空代让位 load 尾片，依赖
     // 体落次代。order-3 序不变（hop1 无日志，依赖体本就后于 mt-3.1）。
     // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-single-module-script
-    return Promise.resolve().then(function () {\n      return Promise.resolve().then(function () {\n        return Promise.resolve(__zw_load_module(spec, parent, _diType, _diCred));\n      });\n    });\n  } catch (e) {\n    return Promise.reject(e);\n  }\n};\n");
+    // k274：blob: 快照在 try 内、Promise 链外同步捕获——链内微任务时点查表已被
+    // 同步 revokeObjectURL 清空（blob-url.any.js 待第 6 测：import() 后立即 revoke
+    // 仍须成功）。非 blob: spec 返回 undefined 落穿原路径。
+    var blobEff = __zwBlobModuleEff(spec);\n    return Promise.resolve().then(function () {\n      return Promise.resolve().then(function () {\n        return Promise.resolve(__zw_load_module(spec, parent, _diType, _diCred, blobEff));\n      });\n    });\n  } catch (e) {\n    return Promise.reject(e);\n  }\n};\n");
     // s254：import.meta.resolve 宿主桥（HTML #dom-import-meta-resolve——spec 入参经
     // ToString 后走 resolve a module specifier 全算法：map 命中 → 映射 URL 绝对化；
     // URL-like 未命中 → asURL 回退）。宿主返空 = resolution failure（裸说明符未映射/
@@ -7022,13 +7051,16 @@ globalThis.reportError = function (e) {{ globalThis.__errs.push(e && e.message);
             "缺省 credentials 发射非 same-origin：{default}"
         );
         let prelude = build_module_runtime_prelude(&registry, None).expect("prelude 构建不得失败");
+        // k274 钉契约同步：第 5 参 blobEff（blob: 快照穿入）加入签名；宿主调用改以
+        // effSpec（blob: 拦截生效时 = 合成 data: 串，否则原 spec）——credentials
+        // 第 4 参穿法不变。
         assert!(
-            prelude.contains("__zw_load_module = function(spec, parentHint, typeHint, credHint)"),
-            "prelude __zw_load_module 第 4 参缺席"
+            prelude.contains("__zw_load_module = function(spec, parentHint, typeHint, credHint, blobEff)"),
+            "prelude __zw_load_module 第 4 参（含 k274 第 5 参 blobEff）缺席"
         );
         assert!(
             prelude.contains(
-                "__zw_compile_module(spec, parent, typeof typeHint === 'string' ? typeHint : '', credHint || '')"
+                "__zw_compile_module(effSpec, parent, typeof typeHint === 'string' ? typeHint : '', credHint || '')"
             ),
             "prelude 宿主调用 credentials 第 4 参缺席"
         );
@@ -7607,6 +7639,127 @@ globalThis.reportError = function (e) {{ globalThis.__errs.push(e && e.message);
             (true, true),
             "深层菱形经缓存回落共享同一导出实例：{}",
             r.namespace_json
+        );
+    }
+
+    /// k274（blob: URL 动态 import 取回面）：prelude blob: 拦截行为钉——import()
+    /// 调用时点**同步**快照 Blob 注册表（`__zw_dynamic_import` 在 Promise 链外捕获，
+    /// import 后同步 revoke 仍成功——WPT blob-url.any.js 待第 6 测）；宿主收到合成
+    /// data: spec（ Blob 内容 percent 编码 + 尾部惰性 `//<blobUrl>` 注释）；fk 缓存
+    /// 键保持原始 blob: URL（revoke 后复 import 命中 module map 同一 namespace——
+    /// 待第 5 测）；同 Blob 双 URL 记账不同 namespace（合成串含 URL 注释互异——
+    /// 待第 3 测 assert_not_equals）；未注册/revoke 后新 import 落穿态① TypeError
+    /// 逐次新且消息含原始 blob: spec（待第 4 测）。红态：blob: spec 直接穿宿主
+    /// 全族取回失败、快照时序红（链内查表已被同步 revoke 清空）。
+    /// https://w3c.github.io/FileAPI/#blob-url-create
+    #[test]
+    fn test_dynamic_import_blob_url_interception_k274() {
+        #[cfg(feature = "v8")]
+        let mut sandbox = crate::V8Sandbox::with_config(crate::SandboxConfig {
+            persistent_context: true,
+            ..Default::default()
+        })
+        .unwrap();
+        #[cfg(all(feature = "quickjs", not(feature = "v8")))]
+        let mut sandbox = crate::QuickJSSandbox::with_config(crate::SandboxConfig {
+            persistent_context: true,
+            ..Default::default()
+        })
+        .unwrap();
+        // 宿主契约 stub：data: spec 回 webview 形契约 `{resolved}\u{1f}(IIFE)`
+        // （resolved = 合成串自身，模块身份即 data: URL）；非 data: spec（blob: 落穿
+        // 面）返空 = 态①顶层取回失败。调用 spec 全量记账供宿主面断言。
+        let seen: std::sync::Arc<std::sync::Mutex<Vec<String>>> =
+            std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen_cb = seen.clone();
+        sandbox.register_callback(
+            "__zw_compile_module",
+            Box::new(move |args| {
+                let spec = args.first().cloned().unwrap_or_default();
+                seen_cb.lock().unwrap().push(spec.clone());
+                if spec.starts_with("data:") {
+                    format!("{spec}\u{1f}(function(){{ return {{ foo: 'bar' }}; }})()")
+                } else {
+                    String::new()
+                }
+            }),
+        );
+        let settled: std::sync::Arc<std::sync::Mutex<Option<String>>> =
+            std::sync::Arc::new(std::sync::Mutex::new(None));
+        let settled_cb = settled.clone();
+        sandbox.register_callback(
+            "__zw_report",
+            Box::new(move |args| {
+                *settled_cb.lock().unwrap() = args.first().cloned();
+                String::new()
+            }),
+        );
+        let prelude = module_dynamic_import_helpers_prelude();
+        // part02 `_zwBlobStore` 注册表同形铺底（测试只需 helper 所读 `_parts`/`type`
+        // 槽；Blob 构造器本体不在 sandbox 面）。
+        let wire = "globalThis._zwBlobStore = {};\n\
+             globalThis._zwReg = function (u, s) { globalThis._zwBlobStore[u] = { _parts: [s], type: 'text/javascript' }; };\n\
+             globalThis._zwRevoke = function (u) { delete globalThis._zwBlobStore[u]; };\n\
+             globalThis.__k274r = [];\n\
+             globalThis.__k274ns1 = null;\n\
+             globalThis._zwReg('blob:http://x.test/1', 'export const foo = \"bar\";');\n\
+             var p1 = __zw_dynamic_import('blob:http://x.test/1');\n\
+             globalThis._zwRevoke('blob:http://x.test/1');\n\
+             globalThis._zwReg('blob:http://x.test/3', 'export const foo = \"bar\";');\n\
+             p1.then(function (ns) {\n\
+               globalThis.__k274ns1 = ns;\n\
+               globalThis.__k274r.push('t1:' + (ns.foo === 'bar'));\n\
+               return __zw_dynamic_import('blob:http://x.test/1');\n\
+             }).then(function (ns2) {\n\
+               globalThis.__k274r.push('t5:' + (ns2 === globalThis.__k274ns1));\n\
+             });\n\
+             __zw_dynamic_import('blob:http://x.test/3').then(function (ns3) {\n\
+               globalThis.__k274r.push('t3:' + (ns3 !== globalThis.__k274ns1 && !!globalThis.__k274ns1) + ':' + (ns3.foo === 'bar'));\n\
+             }, function (e3) { globalThis.__k274r.push('t3:ERR:' + e3.message); });\n\
+             __zw_dynamic_import('blob:http://x.test/4').then(function () {\n\
+               globalThis.__k274r.push('t4:ERR-resolved');\n\
+             }, function (e4) {\n\
+               globalThis.__k274r.push('t4:' + (e4 instanceof TypeError) + ':' + (e4.message.indexOf('blob:http://x.test/4') >= 0));\n\
+               return __zw_dynamic_import('blob:http://x.test/4').then(function () {\n\
+                 globalThis.__k274r.push('t4b:ERR-resolved');\n\
+               }, function (e4b) {\n\
+                 globalThis.__k274r.push('t4b:' + (e4b !== e4));\n\
+               });\n\
+             });\n";
+        sandbox
+            .execute(&format!("{prelude}\n{wire}"))
+            .expect("wire 段不得同步 throw");
+        // 排空 promise 链（含链内嵌套 import 的反应）。
+        sandbox.execute("1;").expect("checkpoint 排空");
+        sandbox
+            .execute("__zw_report([globalThis.__k274r.sort().join('|')]);")
+            .expect("report 段不得同步 throw");
+        assert_eq!(
+            settled.lock().unwrap().as_deref(),
+            Some("t1:true|t3:true:true|t4:true:true|t4b:true|t5:true"),
+            "blob: 拦截六形：快照语义 import-后-revoke 仍成功、revoke 后复 import 同 namespace、\
+             同 Blob 双 URL 异 namespace、未注册面 TypeError 消息含原始 spec、逐次新错误对象"
+        );
+        // 宿主面：blob: spec 从不以原始形态到达已注册 URL 的取回（T5 缓存命中跳宿主）；
+        // 已注册双 URL 各收到一条互异 data: 合成串（惰性 URL 注释保身份唯一）；
+        // 未注册 URL 两次落穿均以原始 blob: spec 到达（态①无缓存）。
+        let sv = seen.lock().unwrap();
+        let data_specs: Vec<&String> = sv.iter().filter(|s| s.starts_with("data:")).collect();
+        let blob_specs: Vec<&String> = sv.iter().filter(|s| s.starts_with("blob:")).collect();
+        assert_eq!(data_specs.len(), 2, "已注册双 URL 各一次宿主取回：{:?}", *sv);
+        assert_eq!(
+            blob_specs,
+            [&"blob:http://x.test/4".to_string(), &"blob:http://x.test/4".to_string()],
+            "未注册 URL 两次落穿原始 spec（态①逐次取回）"
+        );
+        assert!(
+            data_specs[0] != data_specs[1],
+            "同内容双 URL 合成串互异（惰性 //blobUrl 注释）",
+        );
+        assert!(
+            data_specs[0].starts_with("data:text/javascript,")
+                && data_specs[0].contains("blob%3Ahttp%3A%2F%2Fx.test%2F1"),
+            "percent 形合成串带 text/javascript mediatype 与原始 URL 注释",
         );
     }
 }
