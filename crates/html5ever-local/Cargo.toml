@@ -1,0 +1,45 @@
+# 本地 html5ever 补丁：tokenizer 在 EOF 截断的处理指令（`<?target data` 无终结 `>`）上
+# 按现行 HTML 规范（13.2.5.72–76 处理指令 tokenizer 状态）丢弃节点，上游 0.38.0 仍按
+# 旧版规范把该情形当 bogus comment 发射注释。除该断面外与 crates.io 0.38.0 逐行一致；
+# 经 [patch.crates-io] 接入（taffy-local 先例），上游升级时此处再评估回收。
+[package]
+edition = "2021"
+rust-version = "1.71.0"
+name = "html5ever"
+version = "0.38.0"
+authors = ["The html5ever Project Developers"]
+build = false
+autolib = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+description = "High-performance browser-grade HTML5 parser"
+documentation = "https://docs.rs/html5ever"
+readme = "README.md"
+keywords = [
+    "html",
+    "html5",
+    "parser",
+    "parsing",
+]
+categories = [
+    "parser-implementations",
+    "web-programming",
+]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/servo/html5ever"
+
+[lib]
+name = "html5ever"
+path = "src/lib.rs"
+
+[dependencies.log]
+version = "0.4"
+
+[dependencies.markup5ever]
+version = "0.38"
+
+[features]
+serde = ["markup5ever/serde"]
+trace_tokenizer = []
