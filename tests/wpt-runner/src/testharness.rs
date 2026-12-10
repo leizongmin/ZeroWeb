@@ -15728,10 +15728,11 @@ mod tests {
             html.contains("data-zw-harness"),
             "基建 harness 块保留 data-zw-harness 标记"
         );
-        // 页面内容单元（本地 helper 内联）→ data-zw-inlined + 原始 src 记录
-        //（data-inline 值 = case 目录归一后的语料相对路径），不再打 harness 标记
-        //（红态：HEAD 两标记都是 data-zw-harness）。
-        let inlined_record = r#"<script data-zw-inlined data-inline="html/semantics/document-metadata/the-meta-element/pragma-directives/http-equiv-enumerated-ascii-case-insensitive-message.js""#;
+        // 页面内容单元（本地 helper 内联）→ 原始 src 回灌（刀k269 DOM 保真，
+        // 引号形态原文透传）+ data-zw-inlined + data-inline 记录（值 = case 目录
+        // 归一后的语料相对路径），不再打 harness 标记（红态：HEAD 两标记都是
+        // data-zw-harness）。
+        let inlined_record = r#" src="http-equiv-enumerated-ascii-case-insensitive-message.js" data-zw-inlined data-inline="html/semantics/document-metadata/the-meta-element/pragma-directives/http-equiv-enumerated-ascii-case-insensitive-message.js""#;
         assert!(
             html.contains(inlined_record),
             "页面内容单元打 data-zw-inlined 标记并记录原始 src: {}",
@@ -15756,18 +15757,18 @@ mod tests {
         // 扫描器单元面：引号态切 span（值内 `>` 不封口）、裸属性携带、名单剥除。
         assert_eq!(
             open_tag_passthrough_attrs(r#"<script src="a.js" data-run-type="url" class="x" defer id="s1">"#,),
-            r#" data-run-type="url" class="x""#
+            r#" src="a.js" data-run-type="url" class="x""#
         );
         assert_eq!(
             open_tag_passthrough_attrs(r#"<script data-title="a > b" async nomodule src='a.js' data-k>”"#,),
-            r#" data-title="a > b" data-k"#
+            r#" data-title="a > b" src='a.js' data-k"#
         );
         assert_eq!(open_tag_passthrough_attrs("<script>"), "");
         // 自闭形孤立 `/`（属性间隙折返消费，非 void 元素照常解析后随属性——
         // 修复前空名属性零推进死循环）。
         assert_eq!(
             open_tag_passthrough_attrs(r#"<script src="a.js" data-run-type="url"/>"#),
-            r#" data-run-type="url""#
+            r#" src="a.js" data-run-type="url""#
         );
         assert_eq!(open_tag_passthrough_attrs("<script/>"), "");
         // 投递端到端面：外链脚本改写后名单外属性逐字在投递标签上。
@@ -15795,9 +15796,15 @@ mod tests {
             delivery_open.contains(r#" data-run-type="url""#) && delivery_open.contains(r#" class="probecls""#),
             "投递标签携带名单外属性（原文顺序）: {delivery_open}",
         );
+        // 刀k269：原始 src 回灌投递 shell（DOM 保真，双执行由 data-zw-inlined
+        // 标记面拦截）；defer 仍在剥除名单（调度消费面）。
         assert!(
-            !delivery_open.contains("defer") && !delivery_open.contains(" src="),
-            "投递标签不携带 src/defer（调度消费面剥除口径不变）: {delivery_open}",
+            delivery_open.contains(r#" src="resources/test.js""#) && delivery_open.contains("data-zw-inlined"),
+            "投递标签回灌原始 src 并携带内联标记: {delivery_open}",
+        );
+        assert!(
+            !delivery_open.contains("defer"),
+            "投递标签不携带 defer（调度消费面剥除口径不变）: {delivery_open}",
         );
     }
 
@@ -18409,8 +18416,10 @@ async_test(function(test) {
         );
         // data: 脚本体内联交付（此前透传外链永不执行）。
         assert!(out.contains("addCrossOriginYellowImage()"));
-        // 透传形态（src=data: 外链残留）不复存在。
-        assert!(!out.contains("src=\"data:text/javascript"));
+        // 刀k269：原始 src 回灌投递 shell（DOM 保真），不再是「透传外链永不执行」
+        // 形态——体已内联且 data-zw-inlined 标记面拦截外链取回（双执行）。
+        assert!(out.contains("data-zw-inlined"));
+        assert!(out.contains("src=\"data:text/javascript,addCrossOriginYellowImage()\""));
     }
 
     #[test]

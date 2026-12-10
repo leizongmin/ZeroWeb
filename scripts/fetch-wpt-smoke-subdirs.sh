@@ -36,18 +36,30 @@ ensure_subdir css/css-ruby css/css-ruby/abs-in-ruby-base.html
 # R3254：reftest_fonts 单元测试（wpt-runner）依赖的字体资源——v1.10 裁剪子集
 # 未打包 css/css-fonts/resources 的 Ahem 变体（ahem-ex-*.otf），缺失时
 # `cargo test -p zero-wpt-runner` 直接失败。按需从上游 WPT 单文件补入。
-ensure_font_file() {
+ensure_corpus_file() {
   local rel="$1"
   local path="${WPT_DATA}/${rel}"
   if [[ -f "$path" ]]; then
-    echo "  font 资源已就绪: ${rel}"
+    echo "  corpus 资源已就绪: ${rel}"
     return 0
   fi
-  echo "  font 资源缺失 ${rel}，从上游 WPT 补齐..."
+  echo "  corpus 资源缺失 ${rel}，从上游 WPT 补齐..."
   mkdir -p "$(dirname "$path")"
   curl -fsSL --max-time 60 "https://raw.githubusercontent.com/web-platform-tests/wpt/master/${rel}" -o "$path"
 }
 
 echo "检查 reftest 字体资源..."
-ensure_font_file css/css-fonts/resources/ahem-ex-500.otf
-ensure_font_file css/css-fonts/resources/ahem-ex-250.otf
+ensure_corpus_file css/css-fonts/resources/ahem-ex-500.otf
+ensure_corpus_file css/css-fonts/resources/ahem-ex-250.otf
+
+# DC-2 分片一（wptfyi-network）：security_features gen 端点族 shim 单测
+#（testharness_py_routes::security_features）依赖的端点模板——v1.10 裁剪子集
+# 未打包 common/security-features/subresource/template，缺失时单测
+# `template read failed` panic（2026-12-10 CI smoke 首证）。按需从上游 WPT
+# 单文件补入。
+echo "检查 security-features 端点模板..."
+for tmpl in script.js.template worker.js.template shared-worker.js.template \
+            document.html.template static-import.js.template image.css.template \
+            font.css.template svg.css.template svg.embedded.template; do
+  ensure_corpus_file "common/security-features/subresource/template/${tmpl}"
+done
