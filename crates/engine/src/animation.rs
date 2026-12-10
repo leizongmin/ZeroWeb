@@ -2155,10 +2155,10 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         // 角度形线性、auto/reverse 关键字侧离散；anchor = position 对同单位线性；
         // path 离散。离散边界 css-values-4 §8.5.6（≥ 0.5 → to）。
         "offset-distance" => {
-            if let (Some((fv, fu)), Some((tv, tu))) = (parse_len_pct_val(from), parse_len_pct_val(to)) {
-                if fu == tu {
-                    return format!("{:.2}{}", lerp(fv, tv, t), fu);
-                }
+            if let (Some((fv, fu)), Some((tv, tu))) = (parse_len_pct_val(from), parse_len_pct_val(to))
+                && fu == tu
+            {
+                return format!("{:.2}{}", lerp(fv, tv, t), fu);
             }
             if let (Some((fpx, fpct)), Some((tpx, tpct))) = (parse_lp_terms(from), parse_lp_terms(to)) {
                 return offset_distance_terms_css(lerp(fpx, tpx, t), lerp(fpct, tpct, t));
@@ -3191,10 +3191,10 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
             // 刀k338 face2c：同单位线性先行；跨单位/calc 对分项 lerp
             //（css-values-4 §8.5.6 calc 合成，发射形 [`offset_distance_terms_css`]）；
             // 任一端点不可解析（inherit/auto 等）→ None（调用方离散翻转）。
-            if let (Some((fv, fu)), Some((tv, tu))) = (parse_len_pct_val(from), parse_len_pct_val(to)) {
-                if fu == tu {
-                    return Some(format!("{:.2}{}", lerp(fv, tv, t), fu));
-                }
+            if let (Some((fv, fu)), Some((tv, tu))) = (parse_len_pct_val(from), parse_len_pct_val(to))
+                && fu == tu
+            {
+                return Some(format!("{:.2}{}", lerp(fv, tv, t), fu));
             }
             parse_lp_terms(from)
                 .zip(parse_lp_terms(to))
