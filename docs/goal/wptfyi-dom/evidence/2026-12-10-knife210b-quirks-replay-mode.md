@@ -27,6 +27,8 @@ k210（12-06）引入的 M-world iframe 文档 gCS 重放通道（`__zw_iframe_c
 
 **净 +756**（nq/limited 各 −378）；复跑重建 bin 逐字节同数（4,377/442）。修复机制方向与分页指纹吻合：nq/limited 页从「unitless 误接受」翻回拒收（assert 从 `expected "3px" but got "1px"` 形转绿），quirks 页 P/F 逐字节不动（写入流无 DOCTYPE → 推导 Quirks，与误接受面同形）。
 
+**被推字节终基复验**（14:04，核验席）：提交经 rebase 至 `a59f16358`（基 `6dc27b49e`，上游刀k271 PromiseRejectionEvent 构造器并入 part05.js 三方合并＝blob `cea9284e`，k336 face2e/k337 animation 同窗并入；本刀 5 文件 blob 与判读域恒等）——当前 HEAD 重建 bin `88c52373`（product-version 构建时间戳嵌入＝跨重建 md5 不可复现为设计内现象，同源行为绑定靠输出对账）重跑切片：**P/F 4,377/442 且全日志 md5 `98a9098d` 与判读臂 `084e2780` 臂日志逐字节恒等**＝判读数对被推字节零漂移成立（k271/k336/k337 并入对 quirks 切片零效应直证）。
+
 ### 全量 quirks 语料（testharness-quirks 全目录）
 
 HEAD 面（`/tmp/k210-quirks-full.log`，上会话 11:05；本轮分页提取复核同形）→ k210b（`/tmp/k210b-quirks-full-now.log`）：**P 5,525 → 6,389，F 1,458 → 600**。分页 diff（P/F 计数键级）**唯五页**：unitless nq/limited 各 415F→37F（P 1,166→1,544，+378×2）、hashless nq/limited 各 56F→2F（P 628→682，+54×2）、zz-k210-gcs 探针页 +6F（判读后删除）；**quirks 两页（unitless 1,253P/337F、hashless 625P/67F）与全部其余页 P/F 逐字节不动＝零旁证漂移**。hashless nq/limited +108 与 unitless +756 合计 **净 +864**。
