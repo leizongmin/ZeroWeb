@@ -11990,10 +11990,21 @@
       var _zwCapCred = globalThis.__zwActiveScriptCred;
       var _zwCapWin = globalThis.__zwActiveIframeWin;
       var _zwCapDoc = globalThis.__zwActiveIframeDoc;
-      var _zwCompiled = new __zwNativeFunction(fn);
+      var _zwCompiled = null, _zwCompileErr = null;
+      try {
+        _zwCompiled = new __zwNativeFunction(fn);
+      } catch (_eS90c) {
+        // 刀k268：字符串体编译错**延迟到 fire 期**（spec timer initialisation steps：
+        // handler 字符串在 timer 跑时编译——compile-error-in-setTimeout 钉
+        // `setTimeout("{", 10)` 注册不抛、fire 期 report 后 harness 链继续 t.done；
+        // 旧注册期同步抛会中止页面脚本致页级 Timeout）。s91/s92/s382 捕获槽语义不变。
+        _zwCompileErr = _eS90c;
+      }
       fn = function () {
+        if (_zwCompileErr) { throw _zwCompileErr; }
         if (typeof _zwCallHandlerSwapBase === 'function') {
-          return _zwCallHandlerSwapBase(_zwCompiled, this, arguments[0], _zwCapBase, _zwCapNonce,
+          // 刀k268：arguments 透传（SwapBase 数组形——单参调用 [ev] 等价）。
+          return _zwCallHandlerSwapBase(_zwCompiled, this, arguments, _zwCapBase, _zwCapNonce,
             _zwCapCred, _zwCapWin, _zwCapDoc);
         }
         return _zwCompiled.apply(this, arguments);
@@ -12010,7 +12021,18 @@
           globalThis.__zwBeforeTimerTask();
         }
         fn();
-      } catch (_e) {}
+      } catch (_eK268t) {
+        // 刀k268：timer task 异常走 report the exception（spec timer initialisation
+        // steps：回调抛错不中止后续任务，异常上报 legacy onerror＋window error 事件
+        // ——runtime-error-in-setTimeout 钉五参、window-runtime-error 页级 Timeout
+        // 根因即本吞点）。location.href＝文档 URL；无结构化行列坐标传 1（number 面）。
+        try {
+          if (typeof __zw_report_error === 'function') {
+            __zw_report_error(String((_eK268t && _eK268t.message !== undefined) ? _eK268t.message : _eK268t),
+              String(globalThis.location && globalThis.location.href || ''), 1, 1, _eK268t);
+          }
+        } catch (_eK268tr) {}
+      }
       _zwTimerNesting = outer;
     };
     var hostSt = _zwHostSetTimeout();
@@ -12053,10 +12075,17 @@
       var _zwCapCredI = globalThis.__zwActiveScriptCred;
       var _zwCapWinI = globalThis.__zwActiveIframeWin;
       var _zwCapDocI = globalThis.__zwActiveIframeDoc;
-      var _zwCompiledI = new __zwNativeFunction(fn);
+      var _zwCompiledI = null, _zwCompileErrI = null;
+      try {
+        _zwCompiledI = new __zwNativeFunction(fn);
+      } catch (_eS90ci) {
+        // 刀k268：编译错延迟到 fire 期（setTimeout 臂同注——compile-error-in-setInterval）。
+        _zwCompileErrI = _eS90ci;
+      }
       fn = function () {
+        if (_zwCompileErrI) { throw _zwCompileErrI; }
         if (typeof _zwCallHandlerSwapBase === 'function') {
-          return _zwCallHandlerSwapBase(_zwCompiledI, this, arguments[0], _zwCapBaseI, _zwCapNonceI,
+          return _zwCallHandlerSwapBase(_zwCompiledI, this, arguments, _zwCapBaseI, _zwCapNonceI,
             _zwCapCredI, _zwCapWinI, _zwCapDocI);
         }
         return _zwCompiledI.apply(this, arguments);
@@ -12087,7 +12116,16 @@
               globalThis.__zwBeforeTimerTask();
             }
             fn();
-          } catch (_e) {}
+          } catch (_eK268ti) {
+            // 刀k268：interval 回调异常照常上报（不取消 interval——re-arm 链续，
+            // setTimeout 臂同注）。
+            try {
+              if (typeof __zw_report_error === 'function') {
+                __zw_report_error(String((_eK268ti && _eK268ti.message !== undefined) ? _eK268ti.message : _eK268ti),
+                  String(globalThis.location && globalThis.location.href || ''), 1, 1, _eK268ti);
+              }
+            } catch (_eK268tir) {}
+          }
           // 计数恢复须在 arm() 之后——re-arm（spec 重复分支在 task 内重跑
           // initialisation）按本代 nesting 判定钳制，并逐代 +1 传入下个 arm。
           if (globalThis.__zw_pending[id] === wrapper) {
@@ -21425,9 +21463,23 @@
         filename: filename == null ? String(globalThis.location && globalThis.location.href || '') : String(filename),
         lineno: lineno == null ? 1 : (Number(lineno) || 0),
         colno: colno == null ? 1 : (Number(colno) || 0),
-        error: reason
+        error: reason,
+        // 刀k268：报告事件按 UA fire 语义 trusted（addEventListener.html 钉
+        // e.isTrusted===true）；_zwUaDispatch 印记使公开 dispatchEvent 的 R312 翻
+        // false guard 首过不翻。
+        __zwTrusted: true
       });
-      if (typeof globalThis.dispatchEvent === 'function') globalThis.dispatchEvent(ev);
+      try { ev._zwUaDispatch = true; } catch (_eK268uad) {}
+      // 刀k268：上报窗抑制嵌套上报（spec report the exception：handler/listener 内
+      // 再抛不二次上报——runtime-error-in-window-onerror 钉 ran===1；_zwReportListenerError
+      // 同名 guard 静默臂承接）。
+      var _zwPrevRep = _zwInReportError;
+      _zwInReportError = true;
+      try {
+        if (typeof globalThis.dispatchEvent === 'function') globalThis.dispatchEvent(ev);
+      } finally {
+        _zwInReportError = _zwPrevRep;
+      }
     } catch (_e) {}
   };
   // s360（html-semantics-compat import.defer 面，tc39 proposal-defer-import-eval）：动态延迟

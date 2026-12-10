@@ -27048,6 +27048,13 @@
         if (ev && options && typeof options === 'object'
             && Object.prototype.hasOwnProperty.call(options, 'error')) {
           ev.error = options.error;
+        } else {
+          // 刀k268：absent（含无 init 调用）→ error 成员保持 **undefined** 非 null
+          //（WebIDL `any error;` 无缺省——document-synthetic-errorevent「Initial values
+          // of ErrorEvent members」钉 `new ErrorEvent("error")` 后 e.error === undefined；
+          // present-null/present-undefined 两形仍由上方 k266 臂保真）。
+          // https://webidl.spec.whatwg.org/#ErrorEventInit
+          ev.error = undefined;
         }
       } catch (_eK266ee) {}
       return ev;

@@ -25131,7 +25131,10 @@
       var errEv = null;
       try {
         if (globalThis.ErrorEvent) {
-          errEv = new globalThis.ErrorEvent('error', { message: msg, error: err });
+          // 刀k268：报告事件按 UA 派发语义 trusted（fire 语义，addEventListener.html
+          // 钉 e.isTrusted===true；本路径 _dispatchToListeners 直派不经公开 dispatchEvent
+          // 翻 false guard，__zwTrusted 出生槽即终值）。
+          errEv = new globalThis.ErrorEvent('error', { message: msg, error: err, __zwTrusted: true });
         }
       } catch (_eC) { errEv = null; }
       if (!errEv) {
@@ -25139,7 +25142,10 @@
         errEv.message = msg;
         errEv.error = err;
       }
-      errEv.filename = '';
+      // 刀k268：filename 报文档 URL（runtime-error-in-attribute 钉第二参 === location.href
+      //——listener/内容属性体内异常的源脚本即本文档；lineno/colno 无结构化坐标保持 0，
+      // typeof number 断言面仍过）。
+      errEv.filename = String(globalThis.location && globalThis.location.href || '');
       errEv.lineno = 0;
       errEv.colno = 0;
       // R2932 的 _winOnHandlers['error']（part06，运行期已初始化——shim 单 IIFE 共享作用域）；
@@ -25164,7 +25170,7 @@
           // undefined）——直调前临时设 errEv，调后恢复外层值（save/restore 配对）。
           var _r114Prev = globalThis.event;
           globalThis.event = errEv;
-          if (onErrFn.call(globalThis, msg, '', 0, 0, err) === true) {
+          if (onErrFn.call(globalThis, msg, String(globalThis.location && globalThis.location.href || ''), 0, 0, err) === true) {
             try { errEv.preventDefault(); } catch (_eP) {} // onerror 返 true → 已处理（spec cancelable:true）
           }
           globalThis.event = _r114Prev;
@@ -25547,6 +25553,13 @@
   // 宿主 CSP 检查阻止）；字符串 timer 传**注册期捕获**的脚本 nonce（字符串编译继承
   // nonce）。swapper 未注册（QuickJS 后端）typeof 降级零变更。
   function _zwCallHandlerSwapBase(fn, thisArg, ev, base, nonce, cred, win, doc, foV) {
+    // 刀k268：调用参数**原样透传**——ev 形参可传单 event（元素站/派发面既有形）或
+    // arguments 数组（window.onerror legacy 五参：adapter→docBase 包装链整链达编译体）。
+    // spec OnErrorEventHandler 特殊处理须把 (message, source, lineno, colno, error) 五参
+    // 逐位达 body onerror 内容属性形参（runtime-error-in-body-onerror 钉 event/source/
+    // lineno/colno 四名形参面）；旧 `arguments[0]` 塌缩把五参砍成单参（探针
+    // zz-k268-probe 栈帧定谳）。字符串有 length 但非 object——排除误判。
+    var _zwArgs = (ev !== null && typeof ev === 'object' && typeof ev.length === 'number') ? ev : [ev];
     var swap = typeof globalThis.__zwSwapImportReferrer === 'function' && base != null;
     var prev = swap ? globalThis.__zwSwapImportReferrer(base) : null;
     var swapN = typeof globalThis.__zwSwapImportNonce === 'function';
@@ -25589,7 +25602,8 @@
     // 刀k267：form-owner 作用域层——fo-form 编译壳形参序为（__zwK267FoV, event），
     // 调用期以注册期捕获的 form owner 元素占位一参（spec：词法作用域在编译时点确立，
     // 编译后 form owner 变更不影响已编译 handler）。
-    try { return foV !== undefined ? fn.call(thisArg, foV, ev) : fn.call(thisArg, ev); }
+    // 刀k268：apply 透传（fo-form 仍前置换位一参——编译壳形参序 (__zwK267FoV, event...)）。
+    try { return foV !== undefined ? fn.apply(thisArg, [foV].concat(_zwArgs)) : fn.apply(thisArg, _zwArgs); }
     finally {
       if (swap) globalThis.__zwSwapImportReferrer(prev);
       if (swapN) globalThis.__zwSwapImportNonce(prevN);
@@ -25623,7 +25637,8 @@
   // 刀k267：foV 二参形——form-associated 元素的 handler 编译壳多一位 __zwK267FoV
   // 形参（编译期捕获的 form owner proxy），包装层调用期绑定占位（见 swap base 注）。
   function _zwWrapHandlerDocBase(fnC, foV) {
-    return function (_ev) { return _zwCallHandlerDocBase(fnC, this, _ev, foV); };
+    // 刀k268：arguments 透传（单 event 形调用 = [ev]，五参 legacy 调用 = arguments 本身）。
+    return function () { return _zwCallHandlerDocBase(fnC, this, arguments, foV); };
   }
 
   // 刀k266：event handler 处理算法返回值语义——handler（on* IDL 属性/内容属性编译）
@@ -25806,7 +25821,11 @@
       globalThis.__zwAttrClear = true;
       var fnC;
       if (_k267WinForm) {
-        fnC = new __zwNativeFunction('event', code);
+        // 刀k268：onerror 用 OnErrorEventHandler legacy 五形参名（spec 编译形态——
+        // Window-reflecting body onerror 内容属性体按 (event, source, lineno, colno,
+        // error) 形参编译，body-onerror-runtime-error 钉 event/source/lineno/colno
+        // 四名裸标识符）；其余类型单 event 形参不变。
+        fnC = new __zwNativeFunction(type === 'error' ? 'event, source, lineno, colno, error' : 'event', code);
       } else if (_k267Fo != null) {
         fnC = new __zwNativeFunction('__zwK267FoV, event', 'with(document) { with(__zwK267FoV || document) { with(this) { ' + code + ' } } }');
       } else {
@@ -25823,15 +25842,21 @@
       // setter 复用同一 record（keeps-position／ordering 面；对照：查无/CSP 路径清槽
       // ——handler 本不存在）。
       // https://html.spec.whatwg.org/multipage/webappapis.html#report-the-exception
-      try {
-        if (typeof __zw_report_error === 'function') {
-          __zw_report_error(String((_e && _e.message) || _e),
-            String(globalThis.location && globalThis.location.href || ''), 1, 1);
-        }
-      } catch (_eK267re) {}
+      // 刀k268：window-form（body/frameset Window-reflecting）编译失败**静默**——
+      // compile-error-in-body-onerror 钉 assert_false(ran)：body onerror attr 编译失败
+      // → handler 值 null，window.onerror 保持缺席，后续 script 错误无 handler 不上报；
+      // 元素形对照 compile-error-in-attribute（k267 上报面绿）。
+      if (!_k267WinForm) {
+        try {
+          if (typeof __zw_report_error === 'function') {
+            __zw_report_error(String((_e && _e.message) || _e),
+              String(globalThis.location && globalThis.location.href || ''), 1, 1);
+          }
+        } catch (_eK267re) {}
+      }
       _zwK266SlotSet(key, type, _zwK266Inert);
       return;
-    } // 编译失败（语法错）→ 缓存 false＋保槽 inert（上）
+    } // 编译失败（语法错）→ 缓存 false＋保槽 inert（上；window-form 静默）
     // 刀k266：handler 编译源形 toString——spec 编译结果是具名 function（名 = 内容属性
     // 名；形参 = event 单参，body/frameset 的 onerror 是 OnErrorEventHandler 五参），
     // 源文本为属性体原文。shim 实编译走 with-scope native Function＋换基包装（toString
@@ -25882,8 +25907,8 @@
         try {
           // 刀k267：window-form 编译壳——body 内容属性反射为 window handler，词法作用域
           // = 全局 only（无 with(document)/with(this)；与 _ensureInlineHandler window-form
-          // 臂同语义）。
-          var fnB = new __zwNativeFunction('event', code);
+          // 臂同语义）。刀k268：onerror 同编译站五形参名（OnErrorEventHandler legacy）。
+          var fnB = new __zwNativeFunction(t === 'error' ? 'event, source, lineno, colno, error' : 'event', code);
           // s90：同 _ensureInlineHandler——求值换基包装（import() 用当前文档基 URL）。
           globalThis['on' + t] = _zwWrapHandlerDocBase(fnB);
         } catch (_e) {}

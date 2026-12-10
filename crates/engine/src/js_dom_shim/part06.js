@@ -15125,13 +15125,27 @@
         if (typeof fn === 'function') {
           _winOnHandlers[type] = fn;
           if (type === 'error') {
+            // 刀k268：OnErrorEventHandler 特殊处理**按事件接口分形**——ErrorEvent
+            // （trusted 报告或 synthetic）→ legacy 五参＋返 true 取消（spec 事件处理器
+            // 处理算法特殊错误处理臂）；其余（plain Event 'error'）→ (event) 单参且返
+            // 值无取消语义（window-synthetic-event 钉 args.length===1＋true 不取消；
+            // window-synthetic-errorevent 钉五参＋true 取消）。R2940/_zwReportListenerError
+            // 直调面不经本 adapter（暂移）——两形互不影响。
+            // https://html.spec.whatwg.org/multipage/webappapis.html#the-event-handler-processing-algorithm
             _winOnHandlerAdapters[type] = function (ev) {
-              return fn.call(globalThis,
-                ev && ev.message !== undefined ? ev.message : '',
-                ev && ev.filename !== undefined ? ev.filename : '',
-                ev && ev.lineno !== undefined ? ev.lineno : 0,
-                ev && ev.colno !== undefined ? ev.colno : 0,
-                ev && ev.error !== undefined ? ev.error : null);
+              if (ev && typeof globalThis.ErrorEvent === 'function' && ev instanceof globalThis.ErrorEvent) {
+                var _r5 = fn.call(globalThis,
+                  ev.message !== undefined ? ev.message : '',
+                  ev.filename !== undefined ? ev.filename : '',
+                  ev.lineno !== undefined ? ev.lineno : 0,
+                  ev.colno !== undefined ? ev.colno : 0,
+                  ev.error !== undefined ? ev.error : null);
+                if (_r5 === true && typeof ev.preventDefault === 'function') {
+                  try { ev.preventDefault(); } catch (_eK268pd) {} // 返 true → 取消（special error handling）
+                }
+                return;
+              }
+              return fn.call(globalThis, ev);
             };
             // 刀70：adapter 转发原始 fn 的 realm 印记——listener 表注册的是 adapter
             //（主 realm 闭包无印记），part03 fire 点 _r187Stamp 按 entry.fn（=adapter）
@@ -21436,28 +21450,41 @@
   // ErrorEvent 到 window（html key）→ window.addEventListener('error') listener 触发（接 ErrorEvent）；
   // ③ 装回 onerror listener。如此 onerror 仅 legacy 调一次，不与 event 派发重复触发。
   // https://html.spec.whatwg.org/#runtime-script-errors
-  globalThis.__zw_report_error = function (message, source, lineno, colno) {
+  globalThis.__zw_report_error = function (message, source, lineno, colno, error) {
     try {
       var msg = String(message == null ? '' : message);
       var src = String(source == null ? '' : source);
       var line = Number(lineno) || 0;
       var col = Number(colno) || 0;
+      // 刀k268：error 第 5 参透传（window-runtime-error 钉 error.constructor ===
+      // ReferenceError——4 参宿主调用面缺省 null 零位移）；报告事件 trusted（fire 语义，
+      // 本路径 _dispatchToListeners 直派不经公开 dispatchEvent 翻 false guard）。
       var ev = new ErrorEvent('error', {
-        message: msg, filename: src, lineno: line, colno: col, error: null,
+        message: msg, filename: src, lineno: line, colno: col,
+        error: error !== undefined ? error : null,
         bubbles: false, cancelable: true, composed: false,
+        __zwTrusted: true,
       });
       var onErrFn = _winOnHandlers['error'];
-      if (typeof onErrFn === 'function') {
-        _globalRemoveEventListener('error', (_winOnHandlerAdapters['error'] || onErrFn)); // s336 暂移 adapter（listener 表存 adapter——移除原始 fn 失配则 dispatch 二次触发）
-        try {
-          if (onErrFn.call(globalThis, msg, src, line, col, null) === true) {
-            ev.preventDefault(); // onerror 返 true → 错误已处理（spec：抑制默认动作，cancelable:true 故生效）
-          }
-        } catch (_e) {}
-      }
-      _dispatchToListeners(_elKey('html', null), ev, 'all', globalThis);
-      if (typeof onErrFn === 'function') {
-        _globalAddEventListener('error', (_winOnHandlerAdapters['error'] || onErrFn)); // s336 装回 adapter
+      // 刀k268：上报窗抑制嵌套上报（spec report the exception：handler/listener 内
+      // 再抛不二次上报——runtime-error-in-window-onerror 钉 ran===1）。
+      var _zwPrevRep = _zwInReportError;
+      _zwInReportError = true;
+      try {
+        if (typeof onErrFn === 'function') {
+          _globalRemoveEventListener('error', (_winOnHandlerAdapters['error'] || onErrFn)); // s336 暂移 adapter（listener 表存 adapter——移除原始 fn 失配则 dispatch 二次触发）
+          try {
+            if (onErrFn.call(globalThis, msg, src, line, col, error !== undefined ? error : null) === true) {
+              ev.preventDefault(); // onerror 返 true → 错误已处理（spec：抑制默认动作，cancelable:true 故生效）
+            }
+          } catch (_e) {}
+        }
+        _dispatchToListeners(_elKey('html', null), ev, 'all', globalThis);
+        if (typeof onErrFn === 'function') {
+          _globalAddEventListener('error', (_winOnHandlerAdapters['error'] || onErrFn)); // s336 装回 adapter
+        }
+      } finally {
+        _zwInReportError = _zwPrevRep;
       }
     } catch (_e) {}
   };

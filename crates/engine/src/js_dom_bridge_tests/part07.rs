@@ -2525,8 +2525,11 @@ fn test_window_onerror_report_r2940() {
     );
     assert_eq!(
         sandbox.execute("String(globalThis.__ev.error)").unwrap().value,
-        "null",
-        "ErrorEvent.error（headless 无真 Error 对象 → null）"
+        "undefined",
+        // 刀k268 同步：WebIDL `any error;` 无缺省，init absent → undefined（WPT
+        // event-handler-processing-algorithm-error/document-synthetic-errorevent
+        // "Initial values of ErrorEvent members" 同钉）；k266 契约 absent→null 作废。
+        "ErrorEvent.error（init absent → undefined，WebIDL any 无缺省）"
     );
     assert_eq!(
         sandbox
