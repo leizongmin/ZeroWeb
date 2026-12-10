@@ -6294,7 +6294,19 @@
         var pSc = el.parentNode, hopsSc = 0;
         while (pSc && hopsSc++ < 64) {
           if (pSc.nodeType === 9 || pSc === globalThis.document) return true;
-          if (pSc.nodeType === 11) return false;
+          if (pSc.nodeType === 11) {
+            // 刀k280：shadow host 跳接（#12495 SR 域 runScripts 执行面）——影子根
+            // 祖先旧判死＝SR 内脚本 prepare 连接门恒 false 恒不执行（runScripts 页
+            // SR did_run/externals/intermediates 7 案 pending 根因）。spec prepare
+            // 连接判定走 shadow-including tree（SR 非断点）；无 host 的纯
+            // DocumentFragment 维持未连接语义不变。
+            // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+            var _hSc280 = null;
+            try { _hSc280 = pSc.host || null; } catch (_eScH280) { _hSc280 = null; }
+            if (!_hSc280) return false;
+            pSc = _hSc280;
+            continue;
+          }
           var icScP;
           try { icScP = pSc.isConnected; } catch (_eSc4) {}
           if (icScP === true) return true;
@@ -18199,6 +18211,12 @@
     } catch (_eK119To) { return false; }
   }
   function _ceRunCtor(ctor, el, rollbackOnThrow, _k119WalkEntry, _k199CreateFace, _k200Entry) {
+    // 刀k280（#12495 order 案）：setHTMLUnsafe runScripts 写窗统一构造抑制——
+    // 种子解析/物化/首读各升级源（直构面、trap 懒升级、clone 构造面等）在此单点
+    // 收口，窗内零 ctor；CE 反应统一由写链尾脚本执行后的 per-root 补跑臂派发
+    //（旗窗只含解析与引擎写，无页面脚本，早退不盖章＝后补 attach 全量重走）。
+    // https://github.com/whatwg/html/pull/12495
+    if (globalThis.__zwSetHtmlUnsafeCeDefer280 === true) return undefined;
     _zwCeUpgDepth++;
     try { return _ceRunCtorInner(ctor, el, rollbackOnThrow, _k119WalkEntry, _k199CreateFace, _k200Entry); } finally { _zwCeUpgDepth--; }
   }
@@ -19857,6 +19875,12 @@
   // R365 槽接线）；主文档（含 ownerId 缺省）读主实例三变量。spec：createElement 的 registry = this 的
   // node document 相关 realm（`https://dom.spec.whatwg.org/#concept-create-element`）。
   globalThis.__zw_native_ce_lookup = globalThis.__zw_native_ce_lookup || function (tag, ownerId) {
+    // 刀k280（#12495 order 案）：setHTMLUnsafe runScripts 写窗抑制——旗立时查表
+    // 恒 null（引擎物化期零构造），CE 反应统一移至写链尾脚本执行后的 per-root
+    // 补跑臂（期望序 [run-scripts, e1-ctor, e1-conn, e2-ctor, e2-conn]；旧序
+    // ctor 先于 run-scripts＝写期物化即构造实证形）。
+    // https://github.com/whatwg/html/pull/12495
+    if (globalThis.__zwSetHtmlUnsafeCeDefer280 === true) return null;
     // R367：per-realm 查表（__zw_native_ce_entry 归一 { ctor }）→ 返 ctor 或 null。
     var entry = globalThis.__zw_native_ce_entry(tag, ownerId);
     return entry ? entry.ctor : null;
@@ -37553,7 +37577,8 @@
                 _wcEntryO = (_wcEO && _wcEO.ctor && _wcEO.isCustomizedBuiltIn && _wcEO.localName === _wcLcO) ? _wcEO : null;
               }
               if (!_wcEntryO) _wcEntryO = _ceTblF[_wcLcO] || null;
-              if (_wcEntryO && typeof _wcEntryO.ctor === 'function' && _wcEntryO.ctor.prototype) {
+              if (_wcEntryO && typeof _wcEntryO.ctor === 'function' && _wcEntryO.ctor.prototype
+                  && globalThis.__zwSetHtmlUnsafeCeDefer280 !== true) {
                 _ceRunCtor(_wcEntryO.ctor, e, true); // 刀k245：createElement 直构面失败回退 unknown
                 if (_wcIsNameO != null && typeof e.setAttribute === 'function') {
                   try { e.setAttribute('is', _wcIsNameO); } catch (_eIsAttrO) {}
@@ -37579,7 +37604,8 @@
           var _wcCtorF = _wcEntryF ? _wcEntryF.ctor
             : (_wcTblF2 && _wcTblF2[_wcLcF] && _wcTblF2[_wcLcF].ctor) ? _wcTblF2[_wcLcF].ctor
             : globalThis.customElements.get(_wcLcF);
-          if (typeof _wcCtorF === 'function' && _wcCtorF.prototype) {
+          if (typeof _wcCtorF === 'function' && _wcCtorF.prototype
+              && globalThis.__zwSetHtmlUnsafeCeDefer280 !== true) {
             _ceRunCtor(_wcCtorF, e, true); // 刀k245：createElement 直构面失败回退 unknown
             if (_wcIsNameF != null && typeof e.setAttribute === 'function') {
               try { e.setAttribute('is', _wcIsNameF); } catch (_eIsAttrF) {}

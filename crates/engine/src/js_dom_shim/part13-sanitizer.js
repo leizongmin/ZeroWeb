@@ -1401,16 +1401,68 @@
   // 字符串）。
   function _zwSanSetHtmlImpl(sel, handle, target, value, options, safe) {
     var san = _zwSanResolveOptions(options, safe);
+    // 刀k280：runScripts 门（#12495 setHTMLUnsafe options.runScripts）——仅 Unsafe
+    // face 读取（setHTML/parseHTMLUnsafe 恒不读，「runScripts is ignored when not
+    // Unsafe」判据面保持）；safe 面永不执行。
+    // https://github.com/whatwg/html/pull/12495
+    var _rs280 = !safe && options && typeof options === 'object' && options.runScripts === true;
     if (target) {
       var kids = target.childNodes;
-      if (!kids || !kids.length) return;
+      // 刀k280 r2（xml 面）：仅缺 kid 容器早退——空容器（XML/SVG 文档根等 plain
+      // MEl 首写）此前整写静默丢（probeX2 out=''/cn=0 实证形）；空 removed 走
+      // 下方 slice/splice 自然成立。缺册（undefined）仍早退。
+      if (!kids) return;
       // DOMString 强转（setHTML 语料：undefined→"undefined"、{}→"[object Object]"）。
       var strS = String(value);
-      var addedS = (_zwSanBridge && _zwSanBridge.buildBodyTree)
-        ? _zwSanBridge.buildBodyTree(strS, '', undefined, true).childNodes : [];
-      if (san && addedS.length) _zwSanFilterList(addedS, san, safe);
-      kids.length = 0;
-      for (var i = 0; i < addedS.length; i++) if (addedS[i]) kids.push(addedS[i]);
+      // 刀k280 order 案：mock 域写窗同款 CE 抑制旗（build+push 窗旗立，try/finally
+      // 收旗——sel/handle 域同语义在 impl 内直跑）。
+      if (_rs280) { try { globalThis.__zwSetHtmlUnsafeCeDefer280 = true; } catch (_e280mf) {} }
+      var addedS;
+      try {
+        addedS = (_zwSanBridge && _zwSanBridge.buildBodyTree)
+          ? _zwSanBridge.buildBodyTree(strS, '', undefined, true).childNodes : [];
+        if (san && addedS.length) _zwSanFilterList(addedS, san, safe);
+        // 刀k280：移除侧 CE 断开＋runScripts 执行臂（#12495）——mock 域经
+        // `__zwSanBridge.unsafePostWrite` 桥（sel/handle 域同语义在 impl 内直跑）。
+        // host sel/handle 透传（连接态派发判据——SR 域连接沿 host 判）。
+        var removedS280 = kids.slice();
+        kids.length = 0;
+        for (var i = 0; i < addedS.length; i++) if (addedS[i]) kids.push(addedS[i]);
+        // 刀k280 r2（xml 面）：解析子 ownerDocument 继承（MEl innerHTML setter R181
+        // 同款语义——spec fragment 解析子属本 doc）。R5004 XML 序列化门读
+        // `ownerDocument.contentType` 分型（非 html 走 `_zwXMLSerialize` xmlns 声明），
+        // 缺继承则 XML/SVG 文档元素子落 HTML 序列化形（setHTMLUnsafe-xml 2F 实证形）。
+        // https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
+        var _todS280 = null;
+        try { _todS280 = target.ownerDocument || null; } catch (_e280tod) { _todS280 = null; }
+        if (_todS280) {
+          for (var _odi280 = 0; _odi280 < addedS.length; _odi280++) {
+            if (!addedS[_odi280] || addedS[_odi280].nodeType !== 1) continue;
+            try {
+              Object.defineProperty(addedS[_odi280], 'ownerDocument', {
+                get: function () { return _todS280; },
+                set: function () {},
+                configurable: true,
+              });
+            } catch (_e280od) {}
+          }
+        }
+        var _hSel280 = null, _hHdl280 = null;
+        try {
+          var _hS280 = target.host;
+          if (_hS280) {
+            _hSel280 = (_hS280.__zwSelector != null) ? _hS280.__zwSelector : null;
+            _hHdl280 = (_hS280.__zwHandle != null) ? _hS280.__zwHandle : null;
+          }
+        } catch (_e280hh) {}
+        try {
+          if (_zwSanBridge && typeof _zwSanBridge.unsafePostWrite === 'function') {
+            _zwSanBridge.unsafePostWrite(removedS280, addedS, _rs280, _hSel280, _hHdl280);
+          }
+        } catch (_e280m) {}
+      } finally {
+        if (_rs280) { try { globalThis.__zwSetHtmlUnsafeCeDefer280 = false; } catch (_e280mo) {} }
+      }
       return;
     }
     // safe context check：script 类容器恒产出空（先于消毒——抛 TypeError 面
@@ -1426,7 +1478,7 @@
     //（ShadowRoot-init-declarative setHTMLUnsafe 残 1F 根因，s10 刀⑤）。
     // https://wicg.github.io/sanitizer-api/#dom-element-sethtmlunsafe
     if (!san) {
-      _zwSanBridge.setHtmlUnsafeImpl(sel, handle, str);
+      _zwSanBridge.setHtmlUnsafeImpl(sel, handle, str, _rs280);
       return;
     }
     var added = (_zwSanBridge && _zwSanBridge.fragmentAddedUnsafe)
@@ -1439,7 +1491,7 @@
       if (added[j]) clean += _zwSanBridge.serialize(added[j]);
     }
     clean = _zwSanPlaintextTailStrip(clean, added);
-    _zwSanBridge.setHtmlUnsafeImpl(sel, handle, clean);
+    _zwSanBridge.setHtmlUnsafeImpl(sel, handle, clean, _rs280);
     if (added.length && _zwSanBridge && typeof _zwSanBridge.rwcPostPass === 'function') {
       _zwSanBridge.rwcPostPass(sel, handle);
     }

@@ -10624,7 +10624,11 @@
   // innerHTML setter 主链（removed 快照 → 视图 → 引擎写 → handle 容器顶层重建 +
   // registry）；MO/slotchange/radio 附属钩子不接（语料无钉面——FIXME 附属钩子按
   // 实证簇另刀）。sr 注册随顶层重建转移（_zwMEl 印记 → handle 键注册表）。
-  function _zwSetHtmlUnsafeImpl(sel, handle, value) {
+  // 刀k280 第 4 参：runScripts 门（#12495 setHTMLUnsafe options.runScripts——part13
+  // 漏斗传 caller options 读取结果；part04 兜底直调缺参 undefined＝不执行，既有
+  // face 零变化）。
+  // https://github.com/whatwg/html/pull/12495
+  function _zwSetHtmlUnsafeImpl(sel, handle, value, runScripts) {
     // R522（刀⑳，trusted-types 002/004）：撤刀⑫ 的 script 容器 `__zwFragNoExec`
     // 硬阻断章。HTML sink 设的脚本源丢 trustworthiness 的执行判定统一归 k19
     // `_zwTtScriptExecGate`（provenance 快照等值模型）：prepare 时快照 miss/失配
@@ -10641,25 +10645,69 @@
       _uRemoved = _uHc ? _uHc.slice() : [];
     }
     _zwRemoveIframeWindowClientsForNodes(_uRemoved);
+    // 刀k280：移除侧 CE 断开派发（引擎 bulk replace 不逐点通知——CEReactions 页
+    // numDisconnectedCallback expected 1 got 0 实证形）。spec replace all 先断开
+    // removed 子树再插入；`_ceApplyConn` 对无连接标记/非 CE 零派发，递归安全。
+    // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-sethtmlunsafe
+    try { _zwUnsafeRemovedDisconnect(_uRemoved); } catch (_e280rd) {}
     // spec LegacyNullToEmptyString（innerHTML setter 同款）。
-    var _uVal = value === null ? '' : String(value);
-    var _uAdded = _zwFragmentAddedUnsafe(_uVal, handle);
-    // s118 同章：fragment 产物 SCRIPT 盖 already-started（innerHTML setter 同款递归）。
-    if (_uAdded.length) {
-      var _uS118 = function (_ndU) {
-        if (!_ndU || _ndU.nodeType !== 1) return;
-        if (String(_ndU.tagName || '').toUpperCase() === 'SCRIPT') {
-          try { _ndU.__zwFragNoExec = true; } catch (_eU118) {}
-        }
-        var _kcU = null;
-        try { _kcU = _ndU.childNodes; } catch (_eUmK) { return; }
-        if (_kcU) for (var _miU = 0; _miU < _kcU.length; _miU++) _uS118(_kcU[_miU]);
-      };
-      for (var _kiU = 0; _kiU < _uAdded.length; _kiU++) _uS118(_uAdded[_kiU]);
+    // 刀k280 r2（order 案窗合流）：单一旗窗覆盖种子解析→s118 章→路由计算→引擎
+    // 写→种子挂账→handle 重建岛全程（probeOp3 栈探针定谳 ctor 源＝
+    // `_wcRebuildAsHandle` 内 Proxy.createElement 直构——旧窗 2 只盖写窗、重建
+    // 循环在窗外裸跑＝ctor 先于脚本执行实证形）；`_ceRunCtor` 单点收口兜全部
+    // 升级源。除旗单点在大 try 尾 finally（异常路径同除旗防悬挂——旗悬挂＝
+    // 后续页面 createElement 全部静默不升级，重故障面）。尾臂脚本执行＋CE 补跑
+    // 在旗降后运行（#12495 序：CE 反应后于脚本）。
+    // https://github.com/whatwg/html/pull/12495
+    if (runScripts === true) {
+      try { globalThis.__zwSetHtmlUnsafeCeDefer280 = true; } catch (_e280af) {}
     }
+    var _uVal;
+    var _uAdded;
+    try {
+      _uVal = value === null ? '' : String(value);
+      _uAdded = _zwFragmentAddedUnsafe(_uVal, handle);
+      // s118 同章：fragment 产物 SCRIPT 盖 already-started（innerHTML setter 同款递归）。
+      if (_uAdded.length) {
+        var _uS118 = function (_ndU) {
+          if (!_ndU || _ndU.nodeType !== 1) return;
+          if (String(_ndU.tagName || '').toUpperCase() === 'SCRIPT') {
+            try { _ndU.__zwFragNoExec = true; } catch (_eU118) {}
+          }
+          var _kcU = null;
+          try { _kcU = _ndU.childNodes; } catch (_eUmK) { return; }
+          if (_kcU) for (var _miU = 0; _miU < _kcU.length; _miU++) _uS118(_kcU[_miU]);
+        };
+        for (var _kiU = 0; _kiU < _uAdded.length; _kiU++) _uS118(_uAdded[_kiU]);
+      }
     // 引擎写：物化变体（replace_inner_html_unsafe——引擎树 ShadowRoot 同态）。
-    if (handle) __zw_set_inner_html_handle_unsafe(handle, _uVal);
-    else __zw_set_inner_html_unsafe(sel, _uVal);
+    // 刀k280：TEMPLATE / 外来文档（XML/SVG）容器路由 plain 写变体——引擎
+    // replace_inner_html 带 template contents 路由与外来文档写面（innerHTML setter
+    // 链实证：probe template content 路由＋XML root 写读回形全过；unsafe 变体缺此
+    // 两面——probeB element children 1、probeD 读回 "" 实证形）。spec：setHTMLUnsafe
+    // 与 innerHTML 同一 HTML fragment 解析算法，容器分型仅写链分派差。路由面
+    // runScripts 执行臂同跳（template contents 惰性；外来文档＋runScripts 无语料
+    // 钉面 FIXME 随实证簇）。
+    // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-sethtmlunsafe
+    // https://github.com/whatwg/html/pull/9538
+    var _uRoutePlain280 = (typeof _zwTagFast === 'function') && _zwTagFast(sel, handle) === 'TEMPLATE';
+    if (!_uRoutePlain280) {
+      try {
+        var _uPx280 = (typeof _makeProxy === 'function') ? _makeProxy(sel, handle) : null;
+        var _uDoc280 = _uPx280 ? _uPx280.ownerDocument : null;
+        var _uct280 = _uDoc280 ? String(_uDoc280.contentType || '') : '';
+        _uRoutePlain280 = _uct280 === 'application/xml' || _uct280 === 'image/svg+xml';
+      } catch (_e280fx) { _uRoutePlain280 = false; }
+    }
+    // 引擎写（物化面 `__zw_native_ce_lookup` 同门）——窗合流后直落大 try 体内，
+    // 除旗移尾 finally。
+    if (handle) {
+      if (_uRoutePlain280 && typeof __zw_set_inner_html_handle === 'function') __zw_set_inner_html_handle(handle, _uVal);
+      else __zw_set_inner_html_handle_unsafe(handle, _uVal);
+    } else {
+      if (_uRoutePlain280 && typeof __zw_set_inner_html === 'function') __zw_set_inner_html(sel, _uVal);
+      else __zw_set_inner_html_unsafe(sel, _uVal);
+    }
     // A-DC2（RT 首切片）：sel 域臂同 turn 可观测性——解析顶层代理注册**元素种子**
     //（part06 R5356b `_zwRegisterFragEl` 面，childNodes/firstElementChild/innerHTML
     // 读路径经 `_zwLocalChildNodes` 消费；R381 代际门使 apply 换代后种子自动失态，
@@ -10668,7 +10716,14 @@
     // 同语义）；声明式 SR 视图印已由 _zwFragmentAddedUnsafe 的 unsafe 深解析盖到
     // 顶层元素代理（__zwDeclarativeSR）——host.shadowRoot 同 turn 经工厂域影子根可用。
     // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-sethtmlunsafe
-    if (!handle && sel && typeof _zwRegisterFragEl === 'function' && typeof _makeProxy === 'function') {
+    // 刀k280：TEMPLATE 路由面跳过种子挂账——plain 写已引擎物化（probeA innerHTML
+    // 链实证：元素视图 childNodes 空＋content 持子）；种子挂账会以 pending 视图
+    // 覆盖元素视图（probeB element children 1 实证形）＝语料「template should not
+    // have any child nodes」根因。模板/影子树内容不入文档索引（见下方刀k237 注）
+    // ——跳过整段挂账即 spec document tree 语义。
+    // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+    if (!handle && sel && _uRoutePlain280 !== true
+        && typeof _zwRegisterFragEl === 'function' && typeof _makeProxy === 'function') {
       // A-DC2s2（RT 切片 2）：旧种子 by-id 拆账——setHTMLUnsafe 整体替换语义下，上一批
       // 顶层 id 种子若滞留 `_zwPendingAddedById`（R51c pendingEarly 面先于 live 读），
       // 与本批同 id 种子成多候选（R4006 tree-first 无序）→ 旧 shadowRoot/RT 态被误解析
@@ -10815,7 +10870,9 @@
       // 已构造 registry 命中 CE，再升级 = ctor 双跑），本刀不触发（无语料钉面，
       // 挂账镜像 `_ihMat` 连接态补派发形）。
       // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-sethtmlunsafe
-      if (typeof globalThis.__zwCeAttachForAdded === 'function') {
+      // 刀k280：runScripts 面抑制——#12495 序要求 CE 反应后于脚本（#12495 order
+      // 案判据），升级钩子移写链尾脚本执行后逐根配对补跑。
+      if (runScripts !== true && typeof globalThis.__zwCeAttachForAdded === 'function') {
         try { globalThis.__zwCeAttachForAdded(_uAdded, _ceParentConnected(sel, handle)); } catch (_eCeUh) {}
       }
     }
@@ -10874,7 +10931,10 @@
         }
         _uMat.push(_uW);
       }
-      _handleChildren[handle] = _uMat;
+      // 刀k280：TEMPLATE 路由面跳过岛注册——plain 写已按 contents 路由（handle
+      // 视图回落引擎树＝元素视图 childNodes 空、content 视图持子）；岛注册会把
+      // 解析子钉到元素视图（probeB 实证形）。
+      if (_uRoutePlain280 !== true) _handleChildren[handle] = _uMat;
       // k140（css-shadow 岛形统一 bind journal，2026-11-26）：t8r innerHTML 臂同款
       // handle 视图重绑 wire（r80 clone 臂形状）——宿主
       // `__zw_set_inner_html_handle_unsafe(handle, _uVal)` 已物化 attached 子树，
@@ -10911,9 +10971,98 @@
       // was 门去重。物化失败回退代理（无 handle）入列表无害（nodeType 门跳过
       // 非元素）。
       // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-sethtmlunsafe
-      if (typeof globalThis.__zwCeAttachForAdded === 'function') {
+      // 刀k280：handle 域同款 runScripts 面抑制（sel 域钩子注记同源）。
+      if (runScripts !== true && typeof globalThis.__zwCeAttachForAdded === 'function') {
         try { globalThis.__zwCeAttachForAdded(_uMat, _ceParentConnected(sel, handle)); } catch (_eCeUhH) {}
       }
+    }
+    // 刀k280：TEMPLATE 路由面内容视图预喂——解析种子（sel 域＝`_uAdded` 工厂代理；
+    // handle 域＝`_uMat` 重建岛）喂 `proxy._zwTplContentKids` 缓存（spec contents
+    // 语义面），元素视图不挂（岛注册跳过臂已保证）。R5241 首读固化：须先喂后读
+    //（读侧 part04 content getter 前置臂消费）；引擎 plain 写只承序列化回读面。
+    // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+    if (_uRoutePlain280 && typeof _makeProxy === 'function') {
+      try {
+        var _uTplPx280 = _makeProxy(sel, handle);
+        if (_uTplPx280) _uTplPx280._zwTplContentKids = handle ? (_uMat || []) : (_uAdded || []).slice();
+      } catch (_e280tf) {}
+    }
+    } finally {
+      // 刀k280 r2：单一除旗点（窗合流注见 impl 头旗窗臂）——正常/异常路径同除旗，
+      // 尾臂脚本执行＋CE 补跑恒在旗降后运行。
+      if (runScripts === true) {
+        try { globalThis.__zwSetHtmlUnsafeCeDefer280 = false; } catch (_e280ad) {}
+      }
+    }
+    // 刀k280：写链尾 runScripts 执行臂——整树插入＋种子/handle 视图落位后按文档序
+    // 执行（sel 域根＝`_uAdded` 种子；handle 域根＝重建岛 `_uMat`，var 提升可见）。
+    // CE 反应（#12495 order 案）后于脚本逐根配对补跑——per-root `__zwCeAttachForAdded`
+    // 内部 upgrade→connect 同序，批间文档序即期望序 [run-scripts, e1-ctor, e1-conn,
+    // e2-ctor, e2-conn]。
+    if (runScripts === true && _uRoutePlain280 !== true) {
+      try { _zwUnsafeRunScripts(handle ? (_uMat || []) : _uAdded); } catch (_e280r) {}
+      var _ceRoots280 = handle ? (_uMat || []) : _uAdded;
+      if (typeof globalThis.__zwCeAttachForAdded === 'function') {
+        var _pc280 = _ceParentConnected(sel, handle);
+        for (var _cei280 = 0; _cei280 < _ceRoots280.length; _cei280++) {
+          try { globalThis.__zwCeAttachForAdded([_ceRoots280[_cei280]], _pc280); } catch (_e280ce) {}
+        }
+      }
+    }
+  }
+  // 刀k280：setHTMLUnsafe 族写链后处理 helper（sel/handle 域 impl 内直跑；mock 域
+  // 经 `__zwSanBridge.unsafePostWrite` 桥——part13 链尾件只走 globalThis 契约）。
+  // 移除侧 CE 断开派发：引擎 bulk replace 不逐点通知（CEReactions 页
+  // numDisconnectedCallback expected 1 got 0 实证形）。`_ceApplyConn` 对无连接标记/
+  // 非 CE 元素零派发（part03 同口径注释），递归安全。
+  // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-sethtmlunsafe
+  function _zwUnsafeRemovedDisconnect(removed) {
+    if (!removed || !removed.length) return;
+    var _rdWalk = function (_nd) {
+      if (!_nd || _nd.nodeType !== 1) return;
+      try { if (typeof _ceApplyConn === 'function') _ceApplyConn(_nd, false); } catch (_e280rd2) {}
+      var _kd = null;
+      try { _kd = _nd.childNodes; } catch (_e280rdk) { return; }
+      if (_kd) for (var _i = 0; _i < _kd.length; _i++) _rdWalk(_kd[_i]);
+    };
+    for (var _i = 0; _i < removed.length; _i++) _rdWalk(removed[_i]);
+  }
+  // runScripts 执行臂（#12495 setHTMLUnsafe options.runScripts）——s118 盖章压制
+  // 插入期 prepare（part01 `_mo_notify` s111 插入臂章门早退），写链尾按文档序执行：
+  // SCRIPT 收集即收不下降；声明式影子根进入（SR 内脚本执行面）；template 元素不
+  // 下降（plain contents inert；shadowrootmode 物化后 SR 挂宿主经 .shadowRoot 可达，
+  // 不经 template childNodes）。逐个解章直调 part03 prepare 门——connected/type/
+  // run-once/src（外链 `_zwPrepareSrcScript`＋onload 属性派发）全链复用；脚本体
+  // 动态插入的脚本自带 run-once 互斥，解章不重启已执行面。
+  // https://github.com/whatwg/html/pull/12495
+  function _zwUnsafeRunScripts(roots) {
+    if (!roots || !roots.length) return;
+    var _rsList = [];
+    var _rsWalk = function (_nd) {
+      if (!_nd || _nd.nodeType !== 1) return;
+      var _tg = '';
+      try { _tg = String(_nd.tagName || '').toUpperCase(); } catch (_e280tg) { return; }
+      if (_tg === 'SCRIPT') { _rsList.push(_nd); return; }
+      var _sr = null;
+      try { _sr = _nd.shadowRoot || _nd.__zwDeclarativeSR || null; } catch (_e280sr) {}
+      // 刀k280 r2（probeT5 定谳）：SR 下降须走**子走查**——影子根节点 nodeType 11，
+      // 直调 _rsWalk 落首行非元素守卫即返＝SR 内脚本从未收集（did_run/externals/
+      // intermediates 7 案共享根因；SR 视图/章/连接门全通唯收集缺实证形）。
+      if (_sr) {
+        var _sk280 = null;
+        try { _sk280 = _sr.childNodes; } catch (_e280sk) { _sk280 = null; }
+        if (_sk280) for (var _ki280 = 0; _ki280 < _sk280.length; _ki280++) _rsWalk(_sk280[_ki280]);
+      }
+      if (_tg === 'TEMPLATE') return;
+      var _kd = null;
+      try { _kd = _nd.childNodes; } catch (_e280rk) { return; }
+      if (_kd) for (var _i = 0; _i < _kd.length; _i++) _rsWalk(_kd[_i]);
+    };
+    for (var _i = 0; _i < roots.length; _i++) _rsWalk(roots[_i]);
+    for (var _j = 0; _j < _rsList.length; _j++) {
+      var _sc = _rsList[_j];
+      try { if (_sc.__zwFragNoExec) _sc.__zwFragNoExec = false; } catch (_e280us) {}
+      try { if (typeof _zwScriptMaybeStartDynamic === 'function') _zwScriptMaybeStartDynamic(_sc); } catch (_e280pr) {}
     }
   }
   // s10k66（刀54）：rWC 写后 JS 视图 mock 移位 pass——消毒漏斗 string-face 的
@@ -10981,6 +11130,29 @@
   if (!globalThis.__zwSanBridge) {
     globalThis.__zwSanBridge = {
       setHtmlUnsafeImpl: _zwSetHtmlUnsafeImpl,
+      // 刀k280：mock 域（part13 target 分支）写链后处理臂——移除侧 CE 断开＋
+      // runScripts 执行（#12495）；sel/handle 域同语义在 impl 内直跑。runScripts
+      // 面脚本后逐根 CE 补跑（hostSel/hostHdl＝SR host 连接态判据，缺席按已连）
+      // ——mock 域 CE 反应随旗抑制移至本臂，序即 [run-scripts, e1-ctor, e1-conn,
+      // e2-ctor, e2-conn]（#12495 order 案判据形）。
+      unsafePostWrite: function (removed, added, runScripts, hostSel, hostHdl) {
+        _zwUnsafeRemovedDisconnect(removed);
+        if (runScripts === true) {
+          try { _zwUnsafeRunScripts(added); } catch (_e280uw) {}
+          if (typeof globalThis.__zwCeAttachForAdded === 'function') {
+            var _pc280m = true;
+            try {
+              if ((hostSel != null || hostHdl != null) && typeof _ceParentConnected === 'function') {
+                _pc280m = _ceParentConnected(hostSel != null ? hostSel : null, hostHdl != null ? hostHdl : null);
+              }
+            } catch (_e280pc) {}
+            for (var _cei280m = 0; _cei280m < added.length; _cei280m++) {
+              if (!added[_cei280m]) continue;
+              try { globalThis.__zwCeAttachForAdded([added[_cei280m]], _pc280m); } catch (_e280cem) {}
+            }
+          }
+        }
+      },
       fragmentAddedUnsafe: _zwFragmentAddedUnsafe,
       // 切片 7：inert 物化面（scripting=false 强制——script 物化不执行，
       // part15 位置方法族解析底座；执行门在调用方）。

@@ -895,6 +895,16 @@ var _k123IdlTargets = [
       if (promise) return Promise.reject(err2);
       throw err2;
     }
+    // 刀k280（xml 面）：setHTMLUnsafe 无身份 receiver 路由——XML/SVG 文档根等
+    // plain MEl（无 sel/handle）的 setHTMLUnsafe 此前落本 IDL stub 静默 no-op
+    //（probeX2 实证 out=''/cn=0＝写入全丢）。路由 part13 target mock 域
+    //（buildBodyTree 重挂 kid 视图），options 第 2 参透传（runScripts 面同漏斗）。
+    // sel/handle 形不落此（part04 proxy trap 先于原型解析）；其余 op stub 语义
+    // 不变。
+    // https://github.com/whatwg/html/pull/12495
+    if (mName === 'setHTMLUnsafe' && typeof globalThis.__zwSanSetHtml === 'function') {
+      return globalThis.__zwSanSetHtml(null, null, thisArg, args[0], args[1], false);
+    }
     return undefined;
   }
 

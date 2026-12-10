@@ -2398,6 +2398,13 @@
             // 'createHTMLDocument' 形态：content.appendChild 后 childNodes 恒空、
             // innerHTML 读链断）。就地建册后读写共享同一活数组。
             if (handle) {
+              // 刀k280：写链预喂缓存前置——setHTMLUnsafe TEMPLATE 路由把解析种子
+              // 喂 `proxy._zwTplContentKids`（内容视图，R5241 同槽），元素视图
+              // （childNodes/children＝`_handleChildren`）保持空（spec
+              // the-template-element「template should not have any child nodes」）。
+              // 喂点在写链内先于首读，读侧经本臂落 `_r145SelKids` 视图包裹。
+              // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+              if (proxy._zwTplContentKids) return proxy._zwTplContentKids;
               if (!_handleChildren[handle]) _handleChildren[handle] = [];
               return _handleChildren[handle];
             }
