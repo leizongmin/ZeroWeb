@@ -9789,12 +9789,15 @@ fn collect_module_deps_recursive(
     visited.insert(url.clone());
     // s249：数据模块类型穿参——fetcher 契约 `(page_url, src)` 无类型形参，以内部
     // 标记查询参数携带（s124 `__zw_lp` 同法；runner fetcher 消费后剥离，真实 HTTP
-    // 宿主忽略未知查询参数）。仅 css/text 需要标记（json 面由 fetcher 既有
-    // .json / serve-with-content-type intent 通道覆盖，加标记反致双通道分叉）。
+    // 宿主忽略未知查询参数）。k275：json 面同入标记通道——无标记请求 = JS 意图
+    // （fetch JavaScript MIME type 门），JSON 数据意图与 JS 意图对同一 .json URL
+    // 在 fetcher 侧不可分（intent-blind），不标记则 JSON MIME 静态文件被 JS 判型
+    // 误接管（json-module/repeated-imports 测 1 判据：无 type 引 .json 应拒
+    // TypeError）。css/text 既有标记同通道。
     // s268：元素级 referrerpolicy 同通道穿参（`__zw_lp`，runner fetcher 端点臂消费
     // 剥离）——spec：图内请求 Referrer 策略 = 发起元素策略，逐层继承。
     let fetch_spec = match type_attr {
-        Some(t @ ("css" | "text")) => {
+        Some(t @ ("css" | "text" | "json")) => {
             let sep = if spec.contains('?') { '&' } else { '?' };
             format!("{spec}{sep}__zw_mtype={t}")
         }
@@ -11546,7 +11549,13 @@ mod redirect_tests {
         let cfg = WebViewConfig {
             script_source_fetcher: Some(std::sync::Arc::new(
                 |_parent: &str, spec: &str| -> Result<String, String> {
-                    assert!(spec.ends_with(".json"), "JSON 意图请求: {spec}");
+                    // k275：JSON 数据意图带 `__zw_mtype=json` 标记穿 fetcher（runner
+                    // 侧 mtype intent 臂消费；stub 契约钉标记在场＋路径仍 .json）。
+                    assert!(
+                        spec.split('?').next().is_some_and(|p| p.ends_with(".json"))
+                            && spec.contains("__zw_mtype=json"),
+                        "JSON 意图请求须带 k275 标记: {spec}"
+                    );
                     Ok("{\"test\": true}".to_string())
                 },
             )),

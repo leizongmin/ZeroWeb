@@ -111,8 +111,9 @@ fetch_raw "media/sound_5.mp3" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
 # 5 平铺叶子。支撑闭包 = 14 源静态引用逐文件枚举；/common/utils.js 由 58 脚本带入
 # （同分片各自自足）；serve-custom-response.py 与 module-fetch-tester.py 走 py-route
 # （testharness_py_routes/site.rs s267/s346 臂）不入盘，serve-js-then-text.py/
-# serve-text-then-js.py 无 py-route 臂未拉（text-module/repeated-imports MIME 缓存
-# 面预期 Fail 记账，行为批议）。
+# serve-text-then-js.py 亦不入盘——k275 起 script fetch route 表仿真双端点
+# （testharness.rs route_script_serve_text_then_js / route_script_serve_js_then_text
+# 臂，per-key 计数状态机），text-module/repeated-imports 全面可达。
 fetch_raw "html/semantics/scripting-1/the-script-element/json-module/charset-bom.any.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
 fetch_raw "html/semantics/scripting-1/the-script-element/json-module/invalid-content-type.any.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
 fetch_raw "html/semantics/scripting-1/the-script-element/json-module/non-object.any.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))

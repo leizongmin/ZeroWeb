@@ -7152,10 +7152,18 @@ pub(crate) struct ServeCustomResponseState {
     /// s267：成功交付缓存（endpoint 模块 map 仿真面）——首次 Ok 交付后记账回体
     /// ，复取回（新 script 元素/新图）直接回缓存不再计数（页 B step5 判据复
     /// import stat "0"）；失败态不记账（重取回重新计数——step2/3 判据 stat
-    /// "1"）。JS 层 fetchKey 缓存（es_module `__zwModuleFetchKeys`）覆盖动态
+    /// "1"）。k275：值带 module type 维度 `(mtype_key, body)`——回放仅限**同型
+    /// 问**（module map 按 (URL, type) 分键的 endpoint 侧仿真；跨型问 miss 走
+    /// 当次 stash 态重新分派——json-module/repeated-imports 测 3 判据 json 型
+    /// 交付后无 type 问须得 JS 体，旧单值回放把 JSON 体误回 JS 意图编译）。
+    /// 覆盖制（同 key 最近交付）——上游真语义按当次 stash content_type 定体，
+    /// 缓存只承担「同型复问不计数」。k275：serve-text-then-js / serve-js-then-text
+    /// 双端点臂（[`route_script_serve_alt_response`]）同字段同语义——spec module
+    /// map 命中不 fetch 的 runner 通道等价物（resolver 恒调、回放不前移计数）。
+    /// JS 层 fetchKey 缓存（es_module `__zwModuleFetchKeys`）覆盖动态
     /// import 面；本字段覆盖元素装载面（runtime 插入 script 元素路径不经 JS
     /// 层缓存——R5182 预热仅静态文档图）。
-    pub(crate) delivered_ok: Option<String>,
+    pub(crate) delivered_ok: Option<(String, String)>,
 }
 
 impl Default for ServeCustomResponseState {
@@ -7668,6 +7676,25 @@ fn py_script_fetch_routes() -> &'static [PyScriptRoute] {
             matches: ScriptFetchMatch::Exact("html/semantics/scripting-1/the-script-element/serve-custom-response.py"),
             handle: route_script_serve_custom_response,
         },
+        // k275：text-module/repeated-imports 双端点臂——上游 wptserve handler
+        // 不在语料（59 goal 脚本挂账面），按 per-key 请求计数状态机仿真：首请求
+        // 回一种体、后续回另一种（上游 stash.take/put 语义）。置于 data_module_intent
+        // 臂**之前**：带 `__zw_mtype=text` 标记的取回否则被 intent 臂按扩展名
+        // MIME 接管（.py 非 text MIME → Err，计数可观察面断裂——s267 同口径）。
+        // https://github.com/web-platform-tests/wpt/blob/master/html/semantics/
+        // scripting-1/the-script-element/text-module/serve-text-then-js.py
+        PyScriptRoute {
+            matches: ScriptFetchMatch::Exact(
+                "html/semantics/scripting-1/the-script-element/text-module/serve-text-then-js.py",
+            ),
+            handle: route_script_serve_text_then_js,
+        },
+        PyScriptRoute {
+            matches: ScriptFetchMatch::Exact(
+                "html/semantics/scripting-1/the-script-element/text-module/serve-js-then-text.py",
+            ),
+            handle: route_script_serve_js_then_text,
+        },
         PyScriptRoute {
             matches: ScriptFetchMatch::Custom(|_, _, clean| {
                 clean.contains("the-script-element/css-module/resources/referrer-checker.py")
@@ -7829,7 +7856,12 @@ fn route_script_serve_custom_response(
         return Err("serve-custom-response.py stash poisoned".to_string());
     };
     let state = stash.entry(key).or_default();
-    if let Some(body) = state.delivered_ok.clone() {
+    // k275：回放限同型问（delivered_ok (mtype_key, body)——跨型问 miss 走当次
+    // stash 态重新分派，json-module/repeated-imports 测 3 判据）。
+    let mtype_key = mtype.unwrap_or("").to_string();
+    if let Some((mt, body)) = state.delivered_ok.clone()
+        && mt == mtype_key
+    {
         return Ok(body);
     }
     if state.network_error || state.status_code != 200 {
@@ -7847,21 +7879,22 @@ fn route_script_serve_custom_response(
         .unwrap_or("")
         .trim()
         .to_ascii_lowercase();
-    let module_mime = matches!(
-        essence.as_str(),
-        "text/javascript"
-            | "application/javascript"
-            | "text/ecmascript"
-            | "application/ecmascript"
-            | "application/json"
-            | "text/json"
-            | "text/css"
-    ) || essence.ends_with("+json");
     let mime_ok = match mtype {
         // s250：text 数据模块 spec 无 MIME 校验步。
         Some("text") => true,
         Some("css") => essence == "text/css",
-        _ => module_mime,
+        // k275：json 型严格 JSON MIME（module type map——JS 供体应拒 TypeError，
+        // json-module/repeated-imports 测 4 判据）。
+        Some("json") => mime_is_json(&state.content_type),
+        // k275 收紧：无标记 = JS 意图（fetch a single module script 的 JavaScript
+        // MIME type 门）——旧集对 JSON/CSS MIME 一并放行，无 type 引 JSON 供体
+        // （application/json）被 JS 判型误接管成功（dynamic-import/repeated-imports
+        // 测 1 判据应拒）。JS 意图面（shared-dependency 链 set
+        // application/javascript 后静态 import）不受影响。
+        _ => matches!(
+            essence.as_str(),
+            "text/javascript" | "application/javascript" | "text/ecmascript" | "application/ecmascript"
+        ),
     };
     if !mime_ok {
         return Err(format!("serve-custom-response.py non-module MIME: {essence}"));
@@ -7874,8 +7907,82 @@ fn route_script_serve_custom_response(
         "text/css" => "#test { background-color: rgb(0, 255, 0); }",
         _ => "42",
     };
-    state.delivered_ok = Some(body.to_string());
+    state.delivered_ok = Some((mtype_key, body.to_string()));
     Ok(body.to_string())
+}
+
+/// k275：serve-text-then-js.py / serve-js-then-text.py 双端点臂共同体（上游
+/// wptserve handler 不在语料——59 goal 脚本挂账「无 py-route 臂未拉」收口）。
+/// per-key 请求计数状态机（复用 [`SERVE_CUSTOM_RESPONSE_STASH`——uuid token 键
+/// 空间与 s267 不相交]）：首请求回一种体、后续回另一种；每次**请求**计数（含
+/// MIME 门拒——上游 stash 计数在响应构造前，失败取回同样前移）。
+///   serve-text-then-js：首 text/plain "hello"，后续 text/javascript
+///     `export default "world";`
+///   serve-js-then-text：首 text/javascript 同形，后续 text/plain "hello"
+/// MIME 门（k275 同口径）：无标记 = JS 意图 → 非 JavaScript MIME 拒（repeated
+/// 测 4 判据：无 type 引 text 供体应拒 TypeError，失败不建 module map 条目——
+/// 下次取回计数已前移得 JS 体）；text 型无 MIME 校验（s250）；css/json 型
+/// 本端点不出对应体恒拒（module type map）。k275：同型复问经 `delivered_ok`
+/// 回放且计数不前移（spec module map 命中**不 fetch** 的 runner 通道等价物——
+/// resolver 恒调，repeated 测 7 判据第二问须复得 "world"；若真 fetch 则计数
+/// 前移得 text/plain 被 JS MIME 门拒）；跨型问 miss 正常计数分派。
+/// https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-single-module-script
+/// https://github.com/web-platform-tests/wpt/blob/master/html/semantics/
+/// scripting-1/the-script-element/text-module/serve-js-then-text.py
+fn route_script_serve_alt_response(ctx: &ScriptRouteCtx, src: &str, js_first: bool) -> Result<String, String> {
+    let query = src.split('?').nth(1).unwrap_or("");
+    let key = wpt_query_value(query, "key").unwrap_or_default();
+    let mtype = query.split('&').find_map(|kv| kv.strip_prefix("__zw_mtype="));
+    let Ok(mut stash) = ctx.serve_custom_stash.lock() else {
+        return Err("serve-alt-response.py stash poisoned".to_string());
+    };
+    let state = stash.entry(key).or_default();
+    // 同型回放（module map 命中不 fetch 仿真——计数不前移；失败态不入表）。
+    let mtype_key = mtype.unwrap_or("").to_string();
+    if let Some((mt, body)) = state.delivered_ok.clone()
+        && mt == mtype_key
+    {
+        return Ok(body);
+    }
+    state.run_count += 1;
+    let text_first = (state.run_count == 1) != js_first;
+    let (body, essence) = if text_first {
+        ("hello", "text/plain")
+    } else {
+        ("export default \"world\";", "text/javascript")
+    };
+    let mime_ok = match mtype {
+        Some("text") => true,
+        None => essence == "text/javascript",
+        _ => false,
+    };
+    if !mime_ok {
+        return Err(format!("serve-alt-response non-module MIME: {essence}"));
+    }
+    state.delivered_ok = Some((mtype_key, body.to_string()));
+    Ok(body.to_string())
+}
+
+/// k275：serve-text-then-js.py 臂（首 text 后 JS）。
+fn route_script_serve_text_then_js(
+    ctx: &ScriptRouteCtx,
+    _env: &ScriptFetchEnv,
+    _page_url: &str,
+    src: &str,
+    _clean: &str,
+) -> Result<String, String> {
+    route_script_serve_alt_response(ctx, src, false)
+}
+
+/// k275：serve-js-then-text.py 臂（首 JS 后 text）。
+fn route_script_serve_js_then_text(
+    ctx: &ScriptRouteCtx,
+    _env: &ScriptFetchEnv,
+    _page_url: &str,
+    src: &str,
+    _clean: &str,
+) -> Result<String, String> {
+    route_script_serve_alt_response(ctx, src, true)
 }
 
 /// route_script_referrer_checker_data 臂——注册表切片六 6b 迁入，体逐字节保持（dedent + ctx/env 重绑定）。
@@ -8004,7 +8111,7 @@ fn route_script_data_module_intent(
         // 不可达——表谓词已保证标记在场（切片六 6b 迁入注记）。
         return Err("__zw_mtype arm matched without marker".to_string());
     };
-    if mtype != "css" && mtype != "text" {
+    if mtype != "css" && mtype != "text" && mtype != "json" {
         return Err(format!("unsupported data module type marker: {mtype}"));
     }
     // 重定向跟随（common/redirect.py 仅在标记臂建模；语料面单跳即终）。
@@ -8081,6 +8188,12 @@ fn route_script_data_module_intent(
                     "text/css".to_string()
                 } else if hop_clean.ends_with(".txt") {
                     "text/plain".to_string()
+                } else if hop_clean.ends_with(".json") {
+                    // k275：`.json` 静态文件随 json 标记入本臂——wptserve 默认
+                    // Content-Type: application/json（json_intent 臂 7383 同口径）。
+                    // 缺映射时 essence 空串 → mime_is_json false → 静态 json 族
+                    // 全族误拒（首轮 diag −20P 实证）。
+                    "application/json".to_string()
                 } else {
                     String::new()
                 }
@@ -8096,6 +8209,11 @@ fn route_script_data_module_intent(
     // integrity.html matches 臂（import "./file" with type:text）打成网络错。
     let matched = match mtype {
         "css" => essence == "text/css",
+        // k275：json 型按 module type map 校验 JSON MIME type（essence
+        // application/json | text/json | `+json` 后缀——mime_is_json 与
+        // json_intent 臂同 helper 同判据，invalid-content-type 100 臂面恒等）。
+        "json" => mime_is_json(&mime),
+        // s250：text 型无 MIME essence 校验（同上）。
         _ => true,
     };
     if !matched {
@@ -8109,7 +8227,14 @@ fn route_script_data_module_intent(
     let resolve = mtype == "css";
     std::fs::read(ctx.root.join(&file_rel))
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-        .map(|text| {
+        .map(|mut text| {
+            // k275：json/text 数据模块交付点剥离前导 U+FEFF（spec UTF-8 decode
+            // 移除 BOM——WPT charset-bom.any.js 判据：default 不含 BOM；JSON 面
+            // serde parse 见 BOM 即 Err「expected value」）。CSS 不 strip（BOM
+            // 在 CSS 语法内语义另论，css-module/charset-bom 域外挂账）。
+            if mtype != "css" && text.starts_with('\u{FEFF}') {
+                text.remove(0);
+            }
             if resolve {
                 rewrite_relative_css_urls_s351(&text, &format!("https://wpt.test/{file_rel}"))
             } else {
@@ -8131,10 +8256,15 @@ fn route_script_json_intent(
         // 不可达——表谓词已保证意图在场（切片六 6b 迁入注记）。
         return Err("json_intent arm matched without intent".to_string());
     };
+    // k275：JSON 数据意图恒带 `__zw_mtype=json` 标记（collect 侧 k275 收口）——
+    // 带标记请求先命中 data_module_intent 臂（表序在前），本臂只剩无标记请求 =
+    // JS 意图面：JSON MIME 非 JavaScript MIME type → Err（取回失败语义，
+    // json-module/repeated-imports 测 1 判据：无 type 引 .json 应拒 TypeError）。
+    // 旧 mime_is_json Ok 分支（JSON 体交 JS 判型）随标记通道收口移除。
     if mime_is_json(mime) {
-        return std::fs::read(ctx.root.join(file_rel))
-            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-            .map_err(|e| format!("json module fetch failed: {file_rel} ({e})"));
+        return Err(format!(
+            "non-scripty MIME for script (JSON intent requires __zw_mtype=json marker): {file_rel} ({mime})"
+        ));
     }
     // s115：scripty ct——serve-with-content-type.py 交付 scripty fixture 文件。
     // 解码恒 UTF-8 lossy（fetcher 无脚本类型/charset 属性上下文）：模块面 spec

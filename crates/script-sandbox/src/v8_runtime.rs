@@ -122,6 +122,8 @@ struct PendingDynamicImport {
     /// k274：blob: 面 module map 第二键（原始 blob: spec——模块记录存活于
     /// revoke，成功 settle 后同值写入 `__moduleCache[blob:spec]`；None = 非 blob 面）。
     memo_key: Option<String>,
+    /// k275：import 属性 `with.type`（空串 = 无属性——settle 记忆键型维度）。
+    type_attr: String,
 }
 
 thread_local! {
@@ -293,11 +295,19 @@ fn dynamic_import_callback<'s, 'i>(
                 contract: inner.to_string(),
                 resolver: resolver_handle,
                 memo_key: blob_memo_key,
+                type_attr: type_attr.clone(),
             });
         });
         return Some(promise_resolver.get_promise(scope));
     }
-    settle_dynamic_import(scope, promise_resolver, &spec, &contract, blob_memo_key.as_deref());
+    settle_dynamic_import(
+        scope,
+        promise_resolver,
+        &spec,
+        &contract,
+        blob_memo_key.as_deref(),
+        &type_attr,
+    );
     Some(promise_resolver.get_promise(scope))
 }
 
@@ -362,13 +372,15 @@ fn read_blob_module_eff(scope: &mut v8::PinScope<'_, '_>, spec: &str) -> Option<
 
 /// 动态 import() 契约 settle 共享体（回调同步臂与 s256 到期 poll 共用）：四态
 /// 解析 + s124 module map 记忆化 + IIFE 编译求值 + promise 决议。契约语义与
-/// `__zw_load_module` 对齐（见 [`DynamicImportResolver`]）。
+/// `__zw_load_module` 对齐（见 [`DynamicImportResolver`]）。k275：`type_attr` =
+/// import 属性 `with.type`（空串 = 无属性——module map 记忆键带型维度，见下）。
 fn settle_dynamic_import<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     promise_resolver: v8::Local<'s, v8::PromiseResolver>,
     spec: &str,
     contract: &str,
     memo_key: Option<&str>,
+    type_attr: &str,
 ) {
     // 三态解析（同 __zw_load_module）。
     if contract.is_empty() {
@@ -407,20 +419,32 @@ fn settle_dynamic_import<'s>(
     // 模块脚本先于此执行时已装，presence 检查免重复求值）。
     let context = scope.get_current_context();
     // s124（modulepreload 面）：成功条目 module map 记忆化——classic 上下文 import()
-    // 原生回调此前每次调用都重取回+重求值（module map 语义缺口）。命中
-    // `__moduleCache[resolved]`（宿主解析键，与 `__zw_load_module` helper 面同表——
-    // link rel=modulepreload shim 取回面的播种条目同键复用）→ 直接以缓存值 resolve，
-    // 模块体恰好一次求值（HTML fetch-a-single-module-script 命中即复用）。失败三态
-    // 不入缓存（取回失败逐次新 TypeError——s87 原口径，spec 同）。best-effort：缓存
-    // 读取失败按未命中续行。
+    // 原生回调此前每次调用都重取回+重求值（module map 语义缺口）。k275：记忆键带
+    // module type 维度 `resolved\u{1f}<type>`（spec：module map 按 (URL, module
+    // type) 对分键——json-module/repeated-imports 测 3 判据：同 URL 跨 type 两
+    // 记录并存，type=json 与无 type 不互串）。无 type 回退读裸 `resolved` 键——
+    // shim 播种面（part03 modulepreload `__moduleCache[abs]`、es_module JS helper
+    // `__moduleCache[resolved]`）恒写裸键，只可由 JS 意图（无 type）命中；带 type
+    // 请求不回退，防跨型串键。失败三态不入缓存（取回失败逐次新 TypeError——
+    // s87 原口径，spec 同）。best-effort：缓存读取失败按未命中续行。
     // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-single-module-script
-    let cached_entry = v8::String::new(scope, "__moduleCache")
-        .and_then(|key| context.global(scope).get(scope, key.into()))
-        .filter(|v| v.is_object())
-        .and_then(|cache| {
-            v8::String::new(scope, resolved).and_then(|k| cache.to_object(scope).and_then(|o| o.get(scope, k.into())))
-        })
-        .filter(|v| !v.is_undefined());
+    let cache_key = format!("{resolved}\u{1f}{type_attr}");
+    let read_memo = |scope: &mut v8::PinScope<'s, '_>, key: &str| {
+        v8::String::new(scope, "__moduleCache")
+            .and_then(|table| context.global(scope).get(scope, table.into()))
+            .filter(|v| v.is_object())
+            .and_then(|cache| {
+                v8::String::new(scope, key).and_then(|k| cache.to_object(scope).and_then(|o| o.get(scope, k.into())))
+            })
+            .filter(|v| !v.is_undefined())
+    };
+    let cached_entry = read_memo(scope, &cache_key).or_else(|| {
+        if type_attr.is_empty() {
+            read_memo(scope, resolved)
+        } else {
+            None
+        }
+    });
     if let Some(entry) = cached_entry {
         promise_resolver.resolve(scope, entry);
         return;
@@ -473,7 +497,9 @@ fn settle_dynamic_import<'s>(
                         let _ = global.set(tc, cache_key.into(), obj.into());
                         obj
                     });
-                if let Some(entry_key) = v8::String::new(tc, resolved) {
+                // k275：键带 module type 维度（与上方读取同形——`resolved\u{1f}<type>`）。
+                let cache_entry_key = format!("{resolved}\u{1f}{type_attr}");
+                if let Some(entry_key) = v8::String::new(tc, &cache_entry_key) {
                     let _ = cache_obj.set(tc, entry_key.into(), value);
                 }
                 // k274：blob 键第二写（同值双键——原始 blob: spec 键供回调 memo 读，
@@ -1539,8 +1565,12 @@ impl V8Sandbox {
         // isolate。
         let sandbox_key = Arc::as_ptr(&self.dynamic_import) as usize;
         let mut had_pending = false;
-        let due_items: Vec<(String, String, v8::Global<v8::PromiseResolver>, Option<String>)> = PENDING_DYNAMIC_IMPORTS
-            .with(|q| {
+        // k275：5-tuple 追加 type_attr（module map 记忆键型维度穿 poll settle）——
+        // 元组类型在 s256 4 形上超 clippy type_complexity 阈值，显式 allow（既有
+        // DynamicImportResolver 同款先例）。
+        #[allow(clippy::type_complexity)]
+        let due_items: Vec<(String, String, v8::Global<v8::PromiseResolver>, Option<String>, String)> =
+            PENDING_DYNAMIC_IMPORTS.with(|q| {
                 let mut queue = q.borrow_mut();
                 let now = std::time::Instant::now();
                 let mut due = Vec::new();
@@ -1554,9 +1584,10 @@ impl V8Sandbox {
                             contract,
                             resolver,
                             memo_key,
+                            type_attr,
                             ..
                         } = p;
-                        due.push((spec, contract, resolver, memo_key));
+                        due.push((spec, contract, resolver, memo_key, type_attr));
                     } else {
                         had_pending = true;
                         rest.push(p);
@@ -1586,7 +1617,7 @@ impl V8Sandbox {
         let context = unsafe { resolve_context(persistent, cached_ptr, hs) };
         let mut ctx_scope = v8::ContextScope::new(hs, context);
         v8::tc_scope!(let try_catch, &mut ctx_scope);
-        for (spec, contract, resolver, memo_key) in due_items {
+        for (spec, contract, resolver, memo_key, type_attr) in due_items {
             // 每条独立看门狗装载（module 体求值可执行任意 JS——与逐次 execute 的
             // arm/disarm 语义一致；Drop 统一撤除，早退无残留）。
             let _timeout_guard: Option<WatchdogGuard> = if self.config.timeout_ms > 0 {
@@ -1606,7 +1637,14 @@ impl V8Sandbox {
                 None
             };
             let resolver_local = v8::Local::<v8::PromiseResolver>::new(try_catch, &resolver);
-            settle_dynamic_import(try_catch, resolver_local, &spec, &contract, memo_key.as_deref());
+            settle_dynamic_import(
+                try_catch,
+                resolver_local,
+                &spec,
+                &contract,
+                memo_key.as_deref(),
+                &type_attr,
+            );
             // 超时终止（module 体超 watchdog 时限）：解除 isolate 终止态并清
             // TryCatch，条目 promise 保持 pending（取回挂死同形），不毒化后续
             // execute。非终止臂照常 checkpoint——本条 resolve 触发的 `.then`
@@ -4735,6 +4773,91 @@ mod tests {
                 &"blob:https://x.test/4".to_string()
             ],
             "未注册 URL 两次落穿原始 spec（态①逐次取回）"
+        );
+    }
+
+    /// k275（module map 记忆键 module type 维度——native 回调通道）：同 URL 跨
+    /// type 两记录并存不互串（json-module/repeated-imports 测 3 判据：type=json
+    /// 与无 type 命中不同 namespace）；同 (URL, type) 对复 import 命中缓存同
+    /// namespace（测 5 判据）；无 type 回退读裸 `resolved` 键——shim 播种面
+    /// （part03 modulepreload、es_module JS helper）恒写裸键，仅 JS 意图可命中
+    /// （s124 钉测同表直写面）。红态：键无型维度同 URL 跨 type 串键、播种面
+    /// 失联重取。
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-single-module-script
+    #[test]
+    fn test_native_dynamic_import_memo_type_dimension_k275() {
+        let mut sandbox = V8Sandbox::with_config(crate::SandboxConfig {
+            persistent_context: true,
+            ..Default::default()
+        })
+        .unwrap();
+        sandbox.set_dynamic_import_resolver(std::sync::Arc::new(move |spec, _referrer, _nonce, type_attr, _cred| {
+            // 契约 resolved 对齐 webview 真实现（绝对 URL——裸键回退读与播种键
+            // 同形的前提；k274 stub 的 data: 自引用形不适用本测）。
+            let resolved = format!("https://zero.test/{}", spec.trim_start_matches("./"));
+            let body = if type_attr == "json" {
+                "{ from: 'json' }"
+            } else {
+                "{ from: 'js' }"
+            };
+            format!("{resolved}\u{1f}(function(){{ return {body}; }})()")
+        }));
+        sandbox.set_dynamic_import_referrer("https://zero.test/page.html");
+        let settled: std::sync::Arc<std::sync::Mutex<Option<String>>> =
+            std::sync::Arc::new(std::sync::Mutex::new(None));
+        let settled_cb = settled.clone();
+        sandbox.register_callback(
+            "__zw_report",
+            Box::new(move |args| {
+                *settled_cb.lock().unwrap() = args.first().cloned();
+                String::new()
+            }),
+        );
+        // ① 同 URL 跨 type：type=json 与无 type 两 namespace 并存，from 字段互异
+        // （串键红态：第二问命中 json 记录 from==='json'）。
+        sandbox
+            .execute(
+                "var pj = import('./m.js', { with: { type: 'json' } });\n\
+                 var pn = import('./m.js');\n\
+                 Promise.all([pj, pn]).then(function (v) {\n\
+                   __zw_report('t3:' + (v[0].from === 'json') + ':' + (v[1].from === 'js') + ':' + (v[0] !== v[1]));\n\
+                 });\n",
+            )
+            .unwrap();
+        assert_eq!(
+            settled.lock().unwrap().as_deref(),
+            Some("t3:true:true:true"),
+            "同 URL 跨 type 两记录并存不互串"
+        );
+        // ② 同 (URL, type) 复 import：键带型命中缓存同 namespace（不重求值不串型）。
+        sandbox
+            .execute(
+                "var p1 = import('./m.js', { with: { type: 'json' } });\n\
+                 var p2 = import('./m.js', { with: { type: 'json' } });\n\
+                 Promise.all([p1, p2]).then(function (v) {\n\
+                   __zw_report('t5:' + (v[0] === v[1]) + ':' + (v[0].from === 'json'));\n\
+                 });\n",
+            )
+            .unwrap();
+        assert_eq!(
+            settled.lock().unwrap().as_deref(),
+            Some("t5:true:true"),
+            "同 (URL, type) 对复 import 命中型维度缓存"
+        );
+        // ③ 无 type 回退读裸键：shim 播种形态（裸 resolved 键）命中不重取。
+        sandbox
+            .execute(
+                "globalThis.__moduleCache = globalThis.__moduleCache || {};\n\
+                 globalThis.__moduleCache['https://zero.test/seeded.js'] = { from: 'seeded' };\n\
+                 import('./seeded.js').then(function (ns) {\n\
+                   __zw_report('t6:' + (ns.from === 'seeded'));\n\
+                 }, function (e) { __zw_report('t6-ERR:' + e.message); });\n",
+            )
+            .unwrap();
+        assert_eq!(
+            settled.lock().unwrap().as_deref(),
+            Some("t6:true"),
+            "无 type 回退读裸键命中 shim 播种条目"
         );
     }
 
