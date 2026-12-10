@@ -1,15 +1,15 @@
 # Fetch 与网络安全策略控制面
 
 **2026-12-10 · Active**。DC-1 已落账（17 目录账面 6,005/45,017；目标净增 ≥33,000，验收 ≥38,562）。DC-2 分片一落地：gen 端点族 shim（`common/security-features/subresource/*.py` 14 端点，respond() 三段式 1:1）+ gen 页 worker 形态按名排除（记账完整性）+ gen 页锚保真（`.https`→:8444、`.http`→http:8000）。CSP gen/top.meta/script-src-self 真实行为面 2P/22F → 14P/10F（T9；伪过 30P 形态清除，案数 26→2）。
-**卡点** 引擎刀三面（T9 遗留 10F 全部落此）：① CSP blocked 臂 violation 事件缺失（6F；T5 面同源 136F）；② 重定向链 CSP 复核缺席（swap-origin 4F，script/fetch 通道逐 URL 检查点）；③ cookie jar 不随 CORS 凭据请求（T1/T2 登记）。gen 簇放量（referrer gen 7,378 + mixed gen 2,264 + UIR gen 974）挂语料导入与上述刀位。
-**下一步** DC-2 分片二：referrer-policy/gen 语料导入（fetch-wpt-referrer-policy 拉 gen 目录 + 通道扩面 + gen 页锚/skip 规则同形扩谓词）；随后 mixed-content/gen；引擎刀按 ①→② 序落。
+**卡点** 引擎刀序（账面增量序）：⑤ Referer 发射 + document.referrer（默认策略 SGO；referrer gen ~12k 子测试全面前置——engine/net 无 Referer 无 referrer policy 无 document.referrer，三 expectation resolver 全含 undefined，⑤落前接线=大面积伪过，语料已导入不接线）；① CSP blocked 臂 violation 事件缺失（T9 6F；T5 面 136F 同源）；② 重定向链 CSP 复核缺席（swap-origin 4F）；③ cookie jar 不随 CORS 凭据请求（T1/T2）；④ preflight 后 3xx 未 reject（T1 5F）。⑥ Referrer-Policy 投递四面（meta/sidecar 元注入/attr/rel-noref）与 ⑦ iframe/srcdoc 上下文挂 ⑤ 后。
+**下一步** 引擎刀⑤：fetch bridge 子资源请求 Referer 发射（默认 strict-origin-when-cross-origin：同源全 URL/跨源 origin-only）+ document.referrer 属性——回归判据用已导入 referrer gen 语料定向页（top.http-rp no-referrer fetch 等 omitted 面转真实 fail-before/pass-after）；随后刀① violation 事件；referrer gen 通道接线挂 ⑤+⑥① 两面。
 
 [执行契约](../wptfyi-network.md) · [95% 冲刺计划](../../compat/wptfyi-95-plan.md)
 
 | 里程碑 | 状态 | 缺口与证据 |
 |---|---|---|
 | DC-1 基线与试跑 | ✅ 2026-12-10 | 三通道试跑 + 夹具五维对照落证；固定 revision/commit/执行路径/按路径差额归档 [evidence/2026-12-10-dc1-baseline-trial.md](evidence/2026-12-10-dc1-baseline-trial.md)（本地 evidence，不入库；长期结论在此） |
-| DC-2 按簇收敛 | 进行中 | 分片一 ✅（gen 端点族 shim + 记账完整性 + 页锚保真，T9 14P/10F 真面）；分片序：referrer gen → mixed-content gen → CSP 未导入目录 → mimesniff 引擎面 → xhr/cookies/websockets 余量；引擎刀序 ①violation 事件 ②重定向链 CSP 复核 ③CORS cookie jar |
+| DC-2 按簇收敛 | 进行中 | 分片一 ✅（gen 端点族 shim + 记账完整性 + 页锚保真，T9 14P/10F 真面）；分片二首刀 ✅（referrer gen 语料导入 11 目录 1,001 页 + 协议解码 + Referer 刀链登记，**通道接线挂刀⑤⑥① 后**）；分片序：引擎刀⑤→①→② → referrer gen 接线 → mixed-content gen → CSP 未导入目录 → mimesniff 引擎面 → xhr/cookies/websockets 余量 |
 | DC-3 全量对账 | 待执行 | 验收线 ≥38,562 项通过；weekly coverage 快照对账 |
 
 试跑计数（2026-12-10，pin `315976933`）：
@@ -20,7 +20,7 @@
 - csp script-src 样本：126 案 172P/433F/24T（violation 事件语义 136F = DC-2 引擎刀面；effectiveDirective 错配实证）〔shim 前〕
 - csp gen/top.meta/script-src-self：shim 前 26 案 30P/201F/3T（30P 为 worker 形态平凡通过）；**shim 后（T9）2 案 14P/10F**——allowed 臂判据+violation 空数组全过、blocked 臂 take 判据过而 violation 6F、swap-origin 重定向链 4F〔ZW 本轮 / release `39922cdc67829901`〕
 - mixed-content 全通道：2 案 0P（通道近零贡献，主增量在 gen/ 380 文件 2,264 子测试，gen 端点族 shim 已落，待导入）
-- referrer-policy 通道基线：37 案 1P/31F/9T（generic 判据 helper 链缺口；gen/ 7,378 未导入）
+- referrer-policy 通道基线：37 案 1P/31F/9T（generic 判据 helper 链缺口）；gen/ 语料已导入（11 变体目录 1,001 页 + 184 sidecar，pin 同族 `315976933`，**未接线**——Referer 刀⑤前置，伪过形态解码见 evidence 分片二节）
 
 碰撞记录（2026-12-10 本轮，两条均按「记入不硬解」处置）：
 
