@@ -768,18 +768,29 @@ fn test_promise_rejection_event_ctor_r_baidu_storm() {
         "event.reason 携带拒绝原因"
     );
 
-    // 省略 options：promise 缺省 null（WebIDL [LegacyUnforgeable] 属性 WebIDL 中 promise 为必需，
-    // 但 polyfill 场景仅检测可调用性；构造器宽松缺省即可，reason 缺省 undefined）。
+    // promise 必需成员（刀k271 spec 契约面：PromiseRejectionEventInit required object promise
+    // ——缺省抛 TypeError；WPT promise-rejection-event-constructor 同窗钉。polyfill 场景仅
+    // 检测可调用性，上方 typeof 轴不受影响）。reason 缺省 undefined。
+    // https://html.spec.whatwg.org/multipage/webappapis.html#promiserejectionevent-interface
     sandbox
-        .execute("globalThis.__ev2 = new PromiseRejectionEvent('rejectionhandled', {});")
+        .execute(
+            "globalThis.__ev2 = (function () { \
+             try { new PromiseRejectionEvent('rejectionhandled', {}); return 'no-throw'; } \
+             catch (e) { return e.constructor.name + ':' + String(e.message.indexOf('promise') !== -1); } })();",
+        )
         .unwrap();
     assert_eq!(
-        sandbox.execute("String(globalThis.__ev2.promise)").unwrap().value,
-        "null",
-        "promise 缺省 null"
+        sandbox.execute("globalThis.__ev2").unwrap().value,
+        "TypeError:true",
+        "promise 必需成员缺失抛 TypeError（spec required member）"
     );
+    sandbox
+        .execute(
+            "globalThis.__ev3 = new PromiseRejectionEvent('rejectionhandled', { promise: Promise.resolve(1) });",
+        )
+        .unwrap();
     assert_eq!(
-        sandbox.execute("String(globalThis.__ev2.reason)").unwrap().value,
+        sandbox.execute("String(globalThis.__ev3.reason)").unwrap().value,
         "undefined",
         "reason 缺省 undefined"
     );

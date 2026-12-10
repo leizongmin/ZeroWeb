@@ -30653,12 +30653,21 @@
   // （R-baidu-storm，2026-09-29：baidu 页 core-js wrapped Promise 微任务自馈环 → V8 堆 OOM abort）。
   // https://html.spec.whatwg.org/multipage/webappapis.html#promiserejectionevent-interface
   function PromiseRejectionEvent(type, options) {
+    // 刀k271：构造器契约对齐 spec PromiseRejectionEvent 接口——①call/new 门（WebIDL
+    // 接口构造器非工厂，promise-rejection-event-constructor 钉 without-new TypeError）；
+    // ②promise 必填成员（PromiseRejectionEventInit required member——缺省 TypeError，
+    // 旧形静默 null）；③reason any 缺省 undefined（`any reason;` 无缺省，非 null）。
+    // https://html.spec.whatwg.org/multipage/webappapis.html#the-promiserejectionevent-interface
+    if (!(this instanceof PromiseRejectionEvent)) {
+      throw new globalThis.TypeError("Failed to construct 'PromiseRejectionEvent': Please use the 'new' operator, this DOM object constructor cannot be called as a function.");
+    }
+    if (!options || typeof options !== 'object' || options.promise === undefined) {
+      throw new globalThis.TypeError("Failed to construct 'PromiseRejectionEvent': Failed to read the 'promise' property from 'PromiseRejectionEventInit': Required member 'promise' is undefined.");
+    }
     var ev = _makeEvent(type, options);
-    var _prVal = options && options.promise !== undefined ? options.promise : null;
-    var _rsVal = options && options.reason;
+    var _prVal = options.promise;
+    var _rsVal = options.reason;
     Object.setPrototypeOf(ev, PromiseRejectionEvent.prototype);
-    ev.promise = _prVal;
-    ev.reason = _rsVal;
     // k124b：宿主原型 readonly accessor 赋值丢弃兜底（promise/reason 实例载荷——
     // 须读构造期局部值：赋值被吞后实例读回走 route accessor 缺省）
     globalThis._zwOwnDef(ev, 'promise', _prVal);

@@ -849,6 +849,38 @@ unsafe extern "C" fn promise_reject_callback_entry(msg: v8::PromiseRejectMessage
     promise_reject_callback(&msg);
 }
 
+/// 刀k271：promise-reject 回调的 shim 事件机桥——按事件同步调 DOM shim 的
+/// `__zwPromiseRejected` / `__zwPromiseHandlerAdded`（part01 事件机，spec 8.1.2.2
+/// unhandled promise rejections）。全局函数缺席（raw sandbox、worker bootstrap——
+/// 函数只随 DOM shim 装载）时跳过，零回归。调用窗独立 TryCatch：事件机自身全
+/// try/catch，异常理论不达此处——防御 shim 半装态就地吞，不扰外层 V8 回调。
+fn promise_reject_shim_call(
+    scope: &mut v8::PinScope,
+    name: &str,
+    promise: v8::Local<v8::Promise>,
+    value: Option<v8::Local<v8::Value>>,
+) {
+    v8::tc_scope!(let tc, scope);
+    let context = tc.get_current_context();
+    let global = context.global(tc);
+    let Some(name_v) = v8::String::new(tc, name) else {
+        return;
+    };
+    let Some(func) = global.get(tc, name_v.into()) else {
+        return;
+    };
+    let Ok(func) = func.try_cast::<v8::Function>() else {
+        return;
+    };
+    let undef = v8::undefined(tc);
+    let promise_v: v8::Local<v8::Value> = promise.into();
+    let value_v: v8::Local<v8::Value> = value.unwrap_or(undef.into());
+    let _ = func.call(tc, undef.into(), &[promise_v, value_v]);
+    if tc.has_caught() {
+        tc.reset();
+    }
+}
+
 /// promise-reject 回调：`PromiseRejectWithNoHandler`（未处理 rejection）与
 /// `PromiseHandlerAddedAfterReject`（撤回，见下）。
 ///
@@ -867,6 +899,12 @@ unsafe extern "C" fn promise_reject_callback_entry(msg: v8::PromiseRejectMessage
 /// （baidu live：`new Image()` 解码管线 reject 后同步 `.then(…, fail)` 仍被报）。
 /// 故 reject 时先暂存 promise 身份；V8 随后发 `PromiseHandlerAddedAfterReject`
 /// 时按身份撤回。跨 execute 才挂 handler 的报告照常上报（排空即清暂存）。
+///
+/// 刀k271：两事件同步桥 DOM shim 事件机（[`promise_reject_shim_call`]）——
+/// `PromiseRejectWithNoHandler` → `__zwPromiseRejected(promise, value)`（DOM 层
+/// about-to-be-notified 入列），`PromiseHandlerAddedAfterReject` →
+/// `__zwPromiseHandlerAdded(promise)`（未通知摘除／已通知排 rejectionhandled）。
+/// console 报告面与 DOM 事件面独立消费同一回调（spec 双消费形态）。
 fn promise_reject_callback(msg: &v8::PromiseRejectMessage) {
     // 非「未处理 reject / 追加 handler」事件（已 settle 后的 reject/resolve）不涉报告。
     match msg.get_event() {
@@ -887,6 +925,9 @@ fn promise_reject_callback(msg: &v8::PromiseRejectMessage) {
                     });
                 }
             });
+            // 刀k271：同步桥 shim 事件机——无论 console 报告面是否命中暂存，
+            // DOM 层都要走 HandlerAdded 语义（未通知摘除 / 已通知排 rejectionhandled）。
+            promise_reject_shim_call(scope, "__zwPromiseHandlerAdded", msg.get_promise(), None);
             return;
         }
         _ => return,
@@ -928,6 +969,9 @@ fn promise_reject_callback(msg: &v8::PromiseRejectMessage) {
                 .push((v8::Global::new(tc, msg.get_promise()), reports.len() - 1));
         });
     });
+    // 刀k271：同步桥 shim 事件机（spec 8.1.2.2 about-to-be-notified 入列）——
+    // console 报告面与 DOM 事件面独立消费同一 V8 回调。
+    promise_reject_shim_call(tc, "__zwPromiseRejected", msg.get_promise(), msg.get_value());
 }
 
 enum WatchdogMsg {

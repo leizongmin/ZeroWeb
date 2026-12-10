@@ -809,3 +809,33 @@ pub(crate) fn route_query_encoding_resource(
         _ => Some(Ok(query_encoding_server_error(req))),
     }
 }
+
+/// 刀k271：unhandled-promise-rejections 跨域面端点 support/promise-access-control.py
+/// 臂——上游 wptserve 端点 1:1（pin 31597693 blob cf8ed5e4）：Content-Type
+/// application/javascript 恒定；`allow` 查询参缺省 false，非 false 时附 ACAO *
+///（allow=true 页走 CORS 模式脚本；allow=false 页无 ACAO、无 crossorigin 属性走
+/// no-cors muted 面）；体为 handleRejectedPromise 定义 + IIFE reject(42)——
+/// allow=true 页的 unhandledrejection 事件源、allow=false 页 test 2/3 的
+/// handleRejectedPromise 供应者。体字面字节保真（含缩进，wptserve 三引号原文）。
+pub(crate) fn route_promise_access_control(
+    _ctx: &PyEndpointCtx,
+    _clean: &str,
+    path_part: &str,
+    req: &zero_engine::fetch_bridge::FetchRequest,
+) -> Option<Result<zero_engine::fetch_bridge::FetchResponse, String>> {
+    const BODY: &str = "\n    \tfunction handleRejectedPromise(promise) {\n    \t\tpromise.catch(() => {});\n    \t}\n\n    \t(function() {\n    \t\tnew Promise(function(resolve, reject) { reject(42); });\n    \t})();\n    ";
+    let query = path_part.split_once('?').map(|(_, q)| q).unwrap_or("");
+    let allow = wpt_query_value(query, "allow").unwrap_or_else(|| "false".to_string());
+    let mut headers = vec![("Content-Type".into(), "application/javascript".into())];
+    if allow != "false" {
+        headers.push(("Access-Control-Allow-Origin".into(), "*".into()));
+    }
+    wpt_add_fetch_metadata(&mut headers, req, 200);
+    Some(Ok(zero_engine::fetch_bridge::FetchResponse {
+        status: 200,
+        status_text: "OK".to_string(),
+        headers,
+        body: BODY.to_string(),
+        body_bytes: Some(BODY.as_bytes().to_vec()),
+    }))
+}

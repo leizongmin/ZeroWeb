@@ -6922,6 +6922,28 @@
     var _s97EvSlot = (typeof globalThis.__zwDocWritePendingSlot === 'number'
       && globalThis.__zwDocWritePendingSlot >= 0) ? globalThis.__zwDocWritePendingSlot : -1;
     if (_s97EvSlot >= 0) globalThis.__zwDocWriteEvalSlot = _s97EvSlot;
+    // 刀k271：muted-errors 求值窗标记——cross-origin 且未带 crossorigin 属性的
+    // classic 体（request mode no-cors）求值窗内置位 `globalThis._zwMutedScriptDepth`
+    // （part01 事件机 reject 入列门读）。CORS-mode（crossorigin=anonymous）与同源
+    // 体不置位——unhandledrejection 事件照常携带真因（allow-crossorigin reason 42
+    // 钉面）；no-cors 跨源体 reject 静默（disallow-crossorigin muted 案）。
+    // 嵌套求值窗（doc.write 链内 src 臂）各自快照-复原，finally 幂等。
+    // https://html.spec.whatwg.org/multipage/webappapis.html#muted-errors
+    var _zwMutedPrev = (globalThis._zwMutedScriptDepth | 0);
+    var _zwMutedArm = false;
+    try {
+      var _cxM = null;
+      try { _cxM = _elx ? _elx.crossOrigin : null; } catch (_eCxM) {}
+      var _xoM = false;
+      try {
+        _xoM = _zwHasRealPageOrigin()
+          && _zwUrlOrigin(globalThis.location && globalThis.location.href || '') !== _zwUrlOrigin(abs);
+      } catch (_eXoM) {}
+      if (_xoM && (_cxM === null || _cxM === undefined || _cxM === '')) {
+        _zwMutedArm = true;
+        globalThis._zwMutedScriptDepth = _zwMutedPrev + 1;
+      }
+    } catch (_eMutedSetup) {}
     try {
       // 执行体免门遮蔽（刀㉙返修三g，part15 同类收口）。
       if (_code) (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, _code);
@@ -6935,6 +6957,7 @@
       _zwReportFetchedScriptError(abs, _eS96Ev);
     } finally {
       if (_s97EvSlot >= 0) globalThis.__zwDocWriteEvalSlot = -1;
+      if (_zwMutedArm) globalThis._zwMutedScriptDepth = _zwMutedPrev;
       if (prev !== null) globalThis.__zwSwapImportReferrer(prev);
       if (prevN !== null) globalThis.__zwSwapImportNonce(prevN);
     }

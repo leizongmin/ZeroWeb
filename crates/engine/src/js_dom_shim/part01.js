@@ -12191,6 +12191,98 @@
       try { globalThis.__zw_clearTimeout(_timerIdKey(handle)); } catch (_e) {}
     }
   };
+  // ── 刀k271：unhandled promise rejection 事件机（spec 8.1.2.2 unhandled promise rejections）──
+  //
+  // V8 promise-reject 回调（script-sandbox `promise_reject_callback`）在
+  // PromiseRejectWithNoHandler / PromiseHandlerAddedAfterReject 两事件同步调
+  // __zwPromiseRejected / __zwPromiseHandlerAdded（Rust 桥——全局函数缺席时跳过，
+  // raw sandbox／worker bootstrap 零影响）。本机维护 spec 三态：
+  // ①about-to-be-notified 列表（无 handler reject 入列；HandlerAdded 静默摘除——
+  //   通知前挂 handler 不派任何事件）；②哨兵微任务——检查点（execute 末
+  //   perform_microtask_checkpoint）列表非空时 clone+clear 并排程 notify task
+  //   （setTimeout 0——与 R4009 details toggle／R4200 dialog 同一 DOM manipulation
+  //   task source，queueTask ordering 双案钉 FIFO 交错序：taskA 先入队、notify 检查
+  //   点入队居后；无全局 armed 席位——窗内新 reject 由下一检查点各自排程）；
+  //   ③notify task 逐条火 unhandledrejection（批来自检查点 clone），派发**后**记
+  //   notified 印——派发窗内挂
+  //   handler 不火 rejectionhandled（attached-in-event／disallow 案 3 钉面），派发
+  //   后挂经 HandlerAdded 臂排 rejectionhandled task（queueTask ordering 案 3 钉
+  //   FIFO 尾位）。preventDefault 语义：canceled 仅属 console 上报抑制（Rust
+  //   UNCAUGHT_REPORTS 报告面独立，暂不耦合——FIXME: report the exception 的
+  //   canceled 抑制挂后续切片）。
+  // https://html.spec.whatwg.org/multipage/webappapis.html#unhandled-promise-rejections
+  var _zwPrPending = [];        // about-to-be-notified：{p, r} 保 reject 序
+  var _zwPrSentinelArmed = false;
+  function _zwPrIndexOfPending(p) {
+    for (var _zwPri = 0; _zwPri < _zwPrPending.length; _zwPri++) {
+      if (_zwPrPending[_zwPri].p === p) return _zwPri;
+    }
+    return -1;
+  }
+  function __zwPromiseRejected(p, reason) {
+    try {
+      if (typeof _dispatchToListeners !== 'function') return; // 非 DOM shim 环境（worker bootstrap 等）静默
+      if (globalThis._zwMutedScriptDepth > 0) return; // muted-errors 门（cross-origin no-cors script 体）
+      if (_zwPrIndexOfPending(p) !== -1) return;
+      if (p.__zwPrNotified) return; // 已通知过——重复 reject 桶面去重
+      _zwPrPending.push({ p: p, r: reason });
+      p.__zwPrReason = reason; // rejectionhandled 载荷（HandlerAdded 事件无 value 载体）
+      if (!_zwPrSentinelArmed) {
+        _zwPrSentinelArmed = true;
+        Promise.resolve().then(function () {
+          _zwPrSentinelArmed = false;
+          // spec notify about rejected promises（microtask checkpoint 步 4）：clone+clear
+          // 在检查点完成，每个列表非空检查点各自排程 notify task——不设全局 armed 席位
+          // （queueTask ordering 案 1/2：检查点→notify task 窗内新 reject 须落下一检查
+          // 点的 notify task，不并入本批）。
+          if (_zwPrPending.length === 0) return;
+          var batch = _zwPrPending.slice();
+          _zwPrPending.length = 0;
+          globalThis.setTimeout(function () { _zwPrNotifyTask(batch); }, 0);
+        });
+      }
+    } catch (_ePrR) {}
+  }
+  function _zwPrNotifyTask(batch) {
+    for (var _zwPrN = 0; _zwPrN < batch.length; _zwPrN++) {
+      var entry = batch[_zwPrN];
+      // 通知前挂 handler（检查点→notify task 窗）→ HandlerAdded 已摘列表且盖印，
+      // [[IsHandled]] 面跳过（spec notify task 步 1 派发前复核）。
+      if (entry.p.__zwPrHandlerAttached || entry.p.__zwPrNotified) continue;
+      try {
+        var ev = new globalThis.PromiseRejectionEvent('unhandledrejection', {
+          promise: entry.p, reason: entry.r, bubbles: false, cancelable: true, __zwTrusted: true,
+        });
+        _dispatchToListeners(_elKey('html', null), ev, 'all', globalThis);
+      } catch (_ePrN) {}
+      entry.p.__zwPrNotified = true; // 派发后记印——派发窗内挂 handler 不火 rejectionhandled
+    }
+  }
+  function __zwPromiseHandlerAdded(p) {
+    try {
+      if (typeof _dispatchToListeners !== 'function') return;
+      p.__zwPrHandlerAttached = true;
+      var _zwPrI = _zwPrIndexOfPending(p);
+      if (_zwPrI !== -1) { _zwPrPending.splice(_zwPrI, 1); return; } // 未通知——静默摘除
+      // 已通知（unhandledrejection 已派发）→ 排 rejectionhandled task（DOM
+      // manipulation task source 尾位——queueTask ordering 案 3：p.catch 后入队的
+      // task after catch 派发序居后）。armed 印防同 promise 多 handler 重复排程。
+      if (p.__zwPrNotified && !p.__zwPrHandledArmed) {
+        p.__zwPrHandledArmed = true;
+        globalThis.setTimeout(function () {
+          p.__zwPrHandledArmed = false;
+          try {
+            var ev = new globalThis.PromiseRejectionEvent('rejectionhandled', {
+              promise: p, reason: p.__zwPrReason, bubbles: false, cancelable: false, __zwTrusted: true,
+            });
+            _dispatchToListeners(_elKey('html', null), ev, 'all', globalThis);
+          } catch (_ePrH) {}
+        }, 0);
+      }
+    } catch (_ePrA) {}
+  }
+  globalThis.__zwPromiseRejected = __zwPromiseRejected;
+  globalThis.__zwPromiseHandlerAdded = __zwPromiseHandlerAdded;
   // requestIdleCallback/cancelIdleCallback：镜像 setTimeout 机制（host __zw_setTimeout + pending 表；
   // 无 host → _defer 微任务，同 setTimeout fallback）。回调传 IdleDeadline（didTimeout/timeRemaining
   // 近似——真实 idle 时序须 event-loop 帧 tick 切片，此为基础可用实现，防 ReferenceError + 延迟执行）。

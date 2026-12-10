@@ -726,6 +726,16 @@ fn py_routes() -> &'static [PyRoute] {
             ]),
             handle: route_security_features,
         },
+        // 刀k271：unhandled-promise-rejections 跨域面端点（support/promise-access-control.py
+        // 上游 1:1——application/javascript 恒定 MIME、allow!=false 时 ACAO *；
+        // 语义注记见 misc.rs route_promise_access_control）。动态 classic 脚本
+        // 请求恒 GET，置于非 GET 兜底门之后可达。
+        PyRoute {
+            matches: PyRouteMatch::Exact(
+                "html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/support/promise-access-control.py",
+            ),
+            handle: route_promise_access_control,
+        },
     ]
 }
 
