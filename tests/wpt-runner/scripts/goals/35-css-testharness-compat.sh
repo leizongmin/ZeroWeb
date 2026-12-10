@@ -34,6 +34,16 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
 source "${SCRIPT_DIR}/lib.sh"
 
+# css 语料锁升级（wptfyi-css k335）：3159769338（2026-08-12）→ 92cf24df3e
+# （2026-12-04，coverage-2026-12-05 对账的 aligned revision）。上游 css 四个月
+# 漂移 +3,576 文件（grid +532/gaps +415/overflow +407/borders +276 等），周跑
+# 分母（wptfyi aligned）随上游前移，本地语料滞留旧 pin＝未覆盖子测试虚高。
+# 同 38 号先例：lib.sh 取数变量均为调用时引用，脚本内覆盖即生效，不改共享
+# lib.sh、不影响其他 goal。新鲜 checkout 全量首拉天然带新 pin；本地存量目录
+# 补差走 41 号脚本 hash 级 sync（一期批次目录已并入其 DIRS）。
+WPT_REV="92cf24df3e2ae47139c3c9b94fc05fb6ba369225"
+RAW_ROOT="https://raw.githubusercontent.com/web-platform-tests/wpt/${WPT_REV}"
+
 GOAL="css-testharness-compat"
 GOAL_FETCH_DEEP=1
 DIRS=(

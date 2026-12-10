@@ -270,6 +270,8 @@ Commands:
                        (CSSOM/style API face; wptfyi-css goal DC-2 corpus expansion)
   testharness-css-parser-api  Run upstream css-parser-api testharness cases
                        (CSSOM/style API face; wptfyi-css goal DC-2 corpus expansion)
+  testharness-css-ruby  Run upstream css-ruby testharness cases
+                       (CSSOM/style API face; wptfyi-css k335 corpus refresh)
   testharness-editing-run  Run imported editing/run execCommand testharness cases
                        (editing-compat goal M1 / DC-2)
   testharness-editing-other  Run imported editing/other testharness cases
@@ -707,6 +709,7 @@ fn run_main() {
         "testharness-css-overscroll-behavior" => cmd_testharness_css_overscroll_behavior(&options, filter.as_deref()),
         "testharness-css-navigation" => cmd_testharness_css_navigation(&options, filter.as_deref()),
         "testharness-css-parser-api" => cmd_testharness_css_parser_api(&options, filter.as_deref()),
+        "testharness-css-ruby" => cmd_testharness_css_ruby(&options, filter.as_deref()),
         "testharness-editing-run" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_editing_corpus::run_editing_run_cases(wpt_root, filter)
         }),
@@ -2491,6 +2494,12 @@ fn cmd_testharness_css_navigation(options: &CliOptions, filter: Option<&str>) {
 fn cmd_testharness_css_parser_api(options: &CliOptions, filter: Option<&str>) {
     run_observers_cmd(options, filter, |wpt_root, filter| {
         testharness_css_corpus::run_css_parser_api_cases(wpt_root, filter)
+    });
+}
+
+fn cmd_testharness_css_ruby(options: &CliOptions, filter: Option<&str>) {
+    run_observers_cmd(options, filter, |wpt_root, filter| {
+        testharness_css_corpus::run_css_ruby_cases(wpt_root, filter)
     });
 }
 

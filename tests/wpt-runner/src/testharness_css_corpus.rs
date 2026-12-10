@@ -747,3 +747,11 @@ pub fn run_css_navigation_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(S
 pub fn run_css_parser_api_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
     run_css_corpus_dir(wpt_root, "css/css-parser-api", filter)
 }
+
+/// Run the pinned upstream css-ruby testharness subset（wptfyi-css k335 语料锁
+/// 升级同批接线——目录此前只有 rendering 时代 reftest 子集存量、无 runner
+/// 套件，coverage css/css-ruby 长期 0 覆盖（12-05 快照 den 115 / covF 0）。
+/// ruby 行注记/断言面（css-ruby-1）。filter 按路径子串过滤。
+pub fn run_css_ruby_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
+    run_css_corpus_dir(wpt_root, "css/css-ruby", filter)
+}

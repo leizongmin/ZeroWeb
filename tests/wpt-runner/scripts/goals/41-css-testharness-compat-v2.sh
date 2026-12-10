@@ -26,6 +26,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
 source "${SCRIPT_DIR}/lib.sh"
 
+# css 语料锁升级（wptfyi-css k335）：3159769338（2026-08-12）→ 92cf24df3e
+# （2026-12-04，coverage-2026-12-05 对账的 aligned revision）——35 号同批。
+# 同 38 号先例：脚本内覆盖即生效，不改共享 lib.sh。本地存量目录补差走本
+# 脚本 hash 级 sync（一期批次目录已并入下方 DIRS）；CI 新鲜 checkout 全量
+# 首拉天然带新 pin。
+WPT_REV="92cf24df3e2ae47139c3c9b94fc05fb6ba369225"
+RAW_ROOT="https://raw.githubusercontent.com/web-platform-tests/wpt/${WPT_REV}"
+
 GOAL="css-testharness-compat-v2"
 
 DIRS=(
@@ -93,6 +101,32 @@ DIRS=(
   "css/css-overscroll-behavior"
   "css/css-navigation"
   "css/css-parser-api"
+  # wptfyi-css k335 语料锁升级补差面：一期（35 号）批次目录并入本脚本 hash
+  # 级 sync——fetch_dir_deep 幂等快路径对已存在文件不感知上游改内容/改名，
+  # pin 升级后一期目录的补差只能走本脚本逐文件对账通道（本地 rally 轮全量
+  # sync 用；CI css-face-a/b/c 白名单仍走 35 号 fetch，新鲜 checkout 全量
+  # 首拉天然带新 pin，两侧目录清单语义重叠无害）。
+  "css/css-values"
+  "css/selectors"
+  "css/css-variables"
+  "css/css-color"
+  "css/css-align"
+  "css/css-sizing"
+  "css/css-typed-om"
+  "css/css-fonts"
+  "css/css-shapes"
+  "css/css-anchor-position"
+  "css/css-masking"
+  "css/css-backgrounds"
+  "css/css-transforms"
+  "css/motion"
+  "css/css-grid"
+  "css/css-text"
+  # k335：css-ruby 首次入 sync（runner testharness-css-ruby 套件同批接线，
+  # Makefile fetch-wpt-css-ruby 定向白名单）——目录原为 rendering 时代
+  # reftest 子集存量，无 runner 套件，coverage css/css-ruby 长期 0 覆盖
+  # （12-05 快照 den 115/covF 0）。
+  "css/css-ruby"
   # css 面共享 helper 目录（35 号先例：parsing/computed/interpolation-testcommon.js）
   "css/support"
 )
