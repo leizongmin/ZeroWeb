@@ -965,6 +965,12 @@ pub(crate) fn compose_animation_value(
         // 'replace'」）：恒回落 animated 原文（replace 等效，underlying 不参
         // 与；post-compose 泳道，同 grid-template-* 不入换道名单）。
         "font-palette" => animated.to_string(),
+        // 刀k337：offset-path ray 角度加法（web-animations-1 §5.4.4 addition +
+        // css-motion-1 §offset-path ray()）——合成域门（size/contain 恒等＋at
+        // 拒、负角合法）见 [`clip_interp::compose_ray_values`]；不可加回落
+        // animated 原文（该端点 verbatim 参与既有插值/离散通道，composition
+        // 页 flip 面语义）。
+        "offset-path" => clip_interp::compose_ray_values(u, animated).unwrap_or_else(|| animated.to_string()),
         // 刀 k179：grid-template-* 轨道列表逐轨加法（web-animations-1 §5.4.4；
         // 异型轨回落 addend、结构性失配整值回落 animated——见
         // [`add_track_lists`]）。post-compose 泳道依赖：addend 侧轨级 flip
@@ -5615,6 +5621,13 @@ impl AnimationClock {
                             // _animation_value] palette 臂恒返 animated 原文），
                             // **不入**换道名单（replace 等效无预合成意义）。
                             | "font-palette"
+                            // 刀k337：offset-path ray 角度加法（css-motion-1
+                            // §offset-path ray()；web-animations-1 §5.4.4）——
+                            // size/contain 恒等双端可加，见
+                            // [`compose_animation_value`] offset-path 臂 +
+                            // [`clip_interp::compose_ray_values`]；不可加端点
+                            // verbatim 回落（离散/插值通道既有语义）。
+                            | "offset-path"
                     ))
                 {
                     continue; // 域外：无定义加法 → replace 回落（规范退化语义）
@@ -5682,6 +5695,13 @@ impl AnimationClock {
                             // 轴值域线性使两道数学等价，端点级合成与 before/after
                             // 相位 fill 端点天然含 U（同 font-size-adjust k323）。
                             | "font-variation-settings"
+                            // 刀k337：offset-path 同换道——合成端点（U ⊕ ray 端点，
+                            // 角度和，[`compose_animation_value`] offset-path 臂）走
+                            // 既有 ray 插值通道；不可加端点合成回落原值 verbatim →
+                            // 插值/离散语义自动保持（composition 页 flip 面）。不入
+                            // post-compose：角度域线性使两道数学等价，端点级合成与
+                            // before/after 相位 fill 端点天然含 U（同 k331）。
+                            | "offset-path"
                     ) || pname.starts_with("--")
                     {
                         // 刀 k265b：registered custom property 同 v3 换道——端点
@@ -9779,6 +9799,51 @@ mod tests {
         // path↔ray 异构 → 调用方离散原文（语料 005 形，双端已 canonical）。
         let r = interpolate_property_value("offset-path", "path('M 0 0 L 1 1')", "ray(0deg closest-corner)", 0.75);
         assert_eq!(r, "ray(0deg closest-corner)");
+    }
+
+    #[test]
+    fn test_k337_offset_path_compose_arm() {
+        // 刀k337 face2b 常驻钉：compose_animation_value offset-path 臂——
+        // 加法域门（web-animations-1 §5.4.4 + css-motion-1 §offset-path
+        // ray()）：size/contain 恒等双端角度和（G4 形 20⊕190=210）；size 不齐
+        //（G3）/contain 不齐（G2）/非 ray 端点 → animated 原文（端点 verbatim
+        // 参与既有插值/离散通道）。
+        assert_eq!(
+            compose_animation_value(
+                "offset-path",
+                &AnimationCompositionValue::Add,
+                Some("ray(20deg farthest-side contain)"),
+                "ray(190deg farthest-side contain)"
+            ),
+            "ray(210deg farthest-side contain)"
+        );
+        assert_eq!(
+            compose_animation_value(
+                "offset-path",
+                &AnimationCompositionValue::Add,
+                Some("ray(20deg closest-side)"),
+                "ray(10deg closest-corner)"
+            ),
+            "ray(10deg closest-corner)"
+        );
+        assert_eq!(
+            compose_animation_value(
+                "offset-path",
+                &AnimationCompositionValue::Add,
+                Some("ray(20deg sides contain)"),
+                "ray(10deg sides)"
+            ),
+            "ray(10deg sides)"
+        );
+        assert_eq!(
+            compose_animation_value(
+                "offset-path",
+                &AnimationCompositionValue::Add,
+                Some("ray(20deg sides)"),
+                "path('M 10 10 H 20')"
+            ),
+            "path('M 10 10 H 20')"
+        );
     }
 
     // ── 关键帧插值测试 ──

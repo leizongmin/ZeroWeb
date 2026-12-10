@@ -22949,10 +22949,19 @@
         // 白名单拒 → unsafe 不登记 → WAAPI additive 页 1F got 恒 underlying。
         // 混合 op 帧族走 _zwMbMixed 帧级 composite 保形透传（k324 同形）。
         var _zwIsPal = _zp === 'font-palette';
-        if (!_zwIsCp && !_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && !_zwIsTo && !_zwIsFsa && !_zwIsFvs && !_zwIsPal && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
+        // 刀k337（wptfyi-css，2026-12-10）：offset-path 入引擎合成分类——
+        // css-motion-1 §offset-path ray() 角度加法（size/contain 恒等双端可加，
+        // animation.rs 域门＋compose 臂＋换道名单 k337 已备；不可加端点回落
+        // verbatim 参与插值/离散）。shim 分类面此前不含 → _zwComposeAddKeyframes
+        // 白名单拒 → unsafe 不登记 → WAAPI composition 臂 got 恒 underlying
+        //（CSSA 同面部分 Pass＝引擎链无恙唯 shim 门独病法证形，k283 同形）。
+        // 混合 op 帧族（composition 页 chain replace↔add）走 _zwMbMixed 帧级
+        // composite 保形透传（k283 同形），引擎 ② 混合臂端点预合成消费。
+        var _zwIsOp = _zp === 'offset-path';
+        if (!_zwIsCp && !_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && !_zwIsTo && !_zwIsFsa && !_zwIsFvs && !_zwIsPal && !_zwIsOp && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
         var _u = _ops[0];
         for (var _oi = 1; _oi < _ops.length; _oi++) { if (_ops[_oi] !== _u) { _u = ''; break; } }
-        if ((_zwIsMb || _zwIsLp || _zwIsAr || _zwIsTl || _zwIsTo || _zwIsFsa || _zwIsFvs || _zwIsPal) && _u === '') { _zwMbMixed = true; continue; }
+        if ((_zwIsMb || _zwIsLp || _zwIsAr || _zwIsTl || _zwIsTo || _zwIsFsa || _zwIsFvs || _zwIsPal || _zwIsOp) && _u === '') { _zwMbMixed = true; continue; }
         if (_u !== 'add' && _u !== 'accumulate') { _zwEngOk = false; break; }
         if (_zwUniOp === '') { _zwUniOp = _u; }
         else if (_zwUniOp !== _u) { _zwEngOk = false; break; }

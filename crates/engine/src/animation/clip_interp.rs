@@ -641,12 +641,15 @@ pub(crate) fn interpolate_offset_path(from: &str, to: &str, t: f64) -> Option<St
     if f.eq_ignore_ascii_case("none") && v.eq_ignore_ascii_case("none") {
         return Some("none".to_string());
     }
-    // ray() 对：同 ray-size 角度线性（at 子句存在性须一致——位置插值后置）。
-    if let (Some((fdeg, fsize, fat)), Some((tdeg, tsize, tat))) = (parse_ray(f), parse_ray(v)) {
-        if fsize == tsize && fat == tat {
+    // ray() 对：同 ray-size＋contain 旗恒等角度线性（at 子句存在性须一致——
+    // 位置插值后置）。刀k337 face2b：contain 旗恒等门（旗不齐对不可插值，
+    // 语料 composition 页 flip 面依赖本 None→离散回落）＋发射补 contain 尾。
+    if let (Some((fdeg, fsize, fcont, fat)), Some((tdeg, tsize, tcont, tat))) = (parse_ray(f), parse_ray(v)) {
+        if fsize == tsize && fcont == tcont && fat == tat {
             let deg = lerp(fdeg, tdeg, t);
             let size = fsize.map(|s| format!(" {s}")).unwrap_or_default();
-            return Some(format!("ray({}deg{})", fmt_num(deg), size));
+            let contain = if fcont { " contain" } else { "" };
+            return Some(format!("ray({}deg{}{})", fmt_num(deg), size, contain));
         }
         return None;
     }
@@ -689,6 +692,23 @@ pub(crate) fn interpolate_offset_path(from: &str, to: &str, t: f64) -> Option<St
         });
     }
     None
+}
+
+/// 刀k337 face2b：offset-path ray 角度加法合成（web-animations-1 §5.4.4
+/// addition + css-motion-1 §offset-path ray()——WPT offset-path-composition
+/// 期望域门：双端 ray 且 size 关键字恒等＋contain 旗恒等 → 角度和（负角合法，
+/// 语料 at(1.5) 期望 `ray(-45deg …)`）；at 子句不可加（位置无加法定义，
+/// fail-closed 拒）；size/contain 不齐或任一端非 ray → None＝不可加，调用方
+/// 回落 animated 原文（该端点 verbatim 参与既有插值/离散通道）。
+pub(crate) fn compose_ray_values(u: &str, v: &str) -> Option<String> {
+    let (udeg, usz, ucont, uat) = parse_ray(u)?;
+    let (adeg, asz, acont, aat) = parse_ray(v)?;
+    if usz != asz || ucont != acont || uat || aat {
+        return None;
+    }
+    let size = usz.map(|s| format!(" {s}")).unwrap_or_default();
+    let contain = if ucont { " contain" } else { "" };
+    Some(format!("ray({}deg{}{})", fmt_num(udeg + adeg), size, contain))
 }
 
 /// 调用方离散车道（@keyframes/Web Animations 求值 `None` 回落，css-values-4
@@ -883,9 +903,14 @@ fn fmt_path_segs(segs: &[PathSeg]) -> String {
 #[used]
 pub(crate) static MOTION2_FACE_MARKER: &str = "MOTION2 offset-path-path-absolute-canonical-discrete-single-quote";
 
-/// `ray(<angle> [<ray-size>] [at <position>])` 声明形解析（canonical 序；
-/// 乱序 `&&` 形 supports 通道残面挂账——语料端点全 canonical 序）。
-fn parse_ray(v: &str) -> Option<(f64, Option<&'static str>, bool)> {
+/// `ray(<angle> [<ray-size>] [contain] [at <position>])` 声明形解析（canonical
+/// 序；乱序 `&&` 形 supports 通道残面挂账——语料端点全 canonical 序，静态文法
+/// 侧 [`zero_style_system::property::apply_advanced::parse_ray_decl`] 全序在位）。
+/// 返回 (角度 deg, ray-size 关键字, contain 旗, at 子句存在旗)。
+/// 刀k337 face2b：contain 旗槽（css-motion-1 §ray 文法 `<ray-size>? && contain?`
+/// ——语料 composition 页双端含 contain 组期望连续 lerp，此前余 token 拒收整值
+/// 回落离散）。
+pub(crate) fn parse_ray(v: &str) -> Option<(f64, Option<&'static str>, bool, bool)> {
     let inner = strip_fn_prefix(v, "ray")?;
     let at_split = inner.find(" at ").map(|i| (&inner[..i], &inner[i + 1..]));
     let (head, has_at) = match at_split {
@@ -911,10 +936,17 @@ fn parse_ray(v: &str) -> Option<(f64, Option<&'static str>, bool)> {
             Some(*kw)
         }
     };
+    // 刀k337 face2b：contain 槽（canonical 序 size 后；css-motion-1 §ray
+    // contain = 路径箱包含约束关键字，非位置文法域）。
+    let contain = match toks.next() {
+        None => false,
+        Some(s) if s.eq_ignore_ascii_case("contain") => true,
+        _ => return None,
+    };
     if toks.next().is_some() {
         return None;
     }
-    Some((deg, size, has_at))
+    Some((deg, size, contain, has_at))
 }
 
 /// 剥 `<name>(` 前缀与 `)` 尾（大小写不敏感；返回括号体内文）。
@@ -1016,6 +1048,59 @@ mod tests {
                 0.75
             ),
             "ray(135deg closest-side)"
+        );
+    }
+
+    #[test]
+    fn test_k337_offset_path_ray_compose() {
+        // 刀k337 face2b 常驻钉：offset-path-composition 语料形——ray contain
+        // 槽（双端含 contain 组期望连续 lerp，此前余 token 拒收整值离散）＋
+        // 加法合成域门（size/contain 恒等角度和、负角直出、at 拒；不齐端点
+        // verbatim 参与插值/离散通道）。
+        // contain 槽解析＋插值发射（composition 页 G4：210→40 中点）。
+        assert_eq!(
+            crate::animation::interpolate_property_value(
+                "offset-path",
+                "ray(210deg farthest-side contain)",
+                "ray(40deg farthest-side contain)",
+                0.5
+            ),
+            "ray(125deg farthest-side contain)"
+        );
+        // 外推负角（G4 at(1.5) 期望 ray(-45deg farthest-side contain)）。
+        assert_eq!(
+            crate::animation::interpolate_property_value(
+                "offset-path",
+                "ray(210deg farthest-side contain)",
+                "ray(40deg farthest-side contain)",
+                1.5
+            ),
+            "ray(-45deg farthest-side contain)"
+        );
+        // contain 旗不齐 → None → 离散 verbatim 翻转（G5 flip 面，t<0.5 → from）。
+        assert_eq!(
+            crate::animation::interpolate_property_value(
+                "offset-path",
+                "ray(190deg farthest-corner contain)",
+                "ray(40deg farthest-corner)",
+                0.25
+            ),
+            "ray(190deg farthest-corner contain)"
+        );
+        // compose 加法：size/contain 恒等（G4 U⊕addFrom = 20+190=210）。
+        assert_eq!(
+            compose_ray_values("ray(20deg farthest-side contain)", "ray(190deg farthest-side contain)"),
+            Some("ray(210deg farthest-side contain)".to_string())
+        );
+        // 不可加：size 不齐（G3）/contain 不齐（G2）/at 子句位置无加法。
+        assert_eq!(
+            compose_ray_values("ray(20deg closest-side)", "ray(10deg closest-corner)"),
+            None
+        );
+        assert_eq!(compose_ray_values("ray(20deg sides contain)", "ray(10deg sides)"), None);
+        assert_eq!(
+            compose_ray_values("ray(20deg sides at 10px 10px)", "ray(10deg sides at 10px 10px)"),
+            None
         );
     }
 
