@@ -18480,7 +18480,9 @@
           var rp = _zwLayoutRectTrap(sel, handle);
           if (!rp) return null;
           var _opSel = _zwOffsetParentSel(sel, handle);
-          return _opSel ? _wrapSelector(_opSel) : null;
+          // walk 返 wrapper（含 canonical body wrapper）或 null——handle-only 命中
+          // 祖先无 sel，不能走旧 _wrapSelector(sel) 串契约重包。
+          return _opSel || null;
         }
         // R3036：`element.sheet`——`<style>`/`<link rel=stylesheet>` 元素的 CSSStyleSheet（CSSOM 入口）。
         // CSS-in-JS 库（styled-components/emotion）+ 样式表操作代码经 `.sheet.cssRules`/`insertRule` 读改规则。

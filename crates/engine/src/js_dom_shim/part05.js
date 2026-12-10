@@ -23298,59 +23298,95 @@
   // proxy 近似——相对语义断言面（anchor/position-area/cssom-view offset 族）全挂，
   // 本刀升级。
   // https://drafts.csswg.org/cssom-view-1/#dom-htmlelement-offsetparent
-  function _zwOffsetCbEstablisher(p) {
-    var t = __zw_get_computed_style(p, 'transform');
+  // 双形 gCS 读（handle 优先，miss 回落 sel 通道；clientHeight border 臂同口径）：
+  // parsed 祖先走 sel 通道，handle-only 祖先走 handle 通道（k214 反解级联真值）。
+  function _zwOffsetGcs(s, h, p) {
+    if (h && typeof __zw_get_computed_style_by_handle === 'function') {
+      try {
+        var _hv = __zw_get_computed_style_by_handle(h, p);
+        if (_hv !== undefined && _hv !== null && _hv !== '') return _hv;
+      } catch (_e) {}
+    }
+    if (s && typeof __zw_get_computed_style === 'function') return __zw_get_computed_style(s, p);
+    return '';
+  }
+  function _zwOffsetCbEstablisher(pSel, pHandle) {
+    var t = _zwOffsetGcs(pSel, pHandle, 'transform');
     if (t && t !== 'none') return true;
-    var pp = __zw_get_computed_style(p, 'perspective');
+    var pp = _zwOffsetGcs(pSel, pHandle, 'perspective');
     if (pp && pp !== 'none') return true;
-    var f = __zw_get_computed_style(p, 'filter');
+    var f = _zwOffsetGcs(pSel, pHandle, 'filter');
     if (f && f !== 'none') return true;
-    var c = __zw_get_computed_style(p, 'contain');
+    var c = _zwOffsetGcs(pSel, pHandle, 'contain');
     if (c && (c === 'paint' || c === 'layout' || c === 'content' || c === 'strict')) return true;
     return false;
   }
-  // 返回：选择器字符串（positioned / CB 建立者 / td/th/table 祖先命中）、'body'
-  //（无命中回落）、null（fixed 且无 CB 建立者——offsetParent null）。
+  // 返回：命中祖先元素 wrapper（positioned / CB 建立者 / td/th/table 祖先；无命中
+  // 回落 canonical body wrapper——恒裸名 'body' 键，与旧 'body' 串契约同形）、null
+  //（fixed 且无 CB 建立者——offsetParent null）。walk 经 _parentNodeFor 全解
+  //（sel 通道＋R51 handle-only 反链）＋反链直读二次探——handle-only 树
+  //（createElement 产物无 sel）旧实现 raw __zw_parent(sel) 首 hop 恒 miss/空转落
+  // body（刀k339 定谳：flexbox abspos 012/013 整页 P→0 根因，offsetTop 误为
+  // 文档绝对 y；k214 前 handle-only 双方 rect 恒零时 offsetTop=0−0 假绿）。
   function _zwOffsetParentSel(sel, handle) {
-    var cur = sel;
+    var curSel = sel || null;
+    var curHandle = handle || null;
     var guard = 0;
-    var hasCS = typeof __zw_get_computed_style === 'function';
-    var isFixed = hasCS && __zw_get_computed_style(sel, 'position') === 'fixed';
-    while (cur && guard++ < 64) {
-      var p = (typeof __zw_parent === 'function') ? __zw_parent(cur) : null;
-      if (!p) break;
-      var pTag = _realTag(p, null);
-      if (pTag === 'BODY') return isFixed ? null : 'body';
-      if (hasCS) {
-        // fixed 的 CB 不是 positioned 祖先（除非其为 CB 建立者）——跳过 positioned 判定。
-        if (!isFixed) {
-          var pos = __zw_get_computed_style(p, 'position');
-          if (pos && pos !== 'static') return p;
+    var isFixed = _zwOffsetGcs(curSel, curHandle, 'position') === 'fixed';
+    while ((curSel || curHandle) && guard++ < 64) {
+      var par = (typeof _parentNodeFor === 'function') ? _parentNodeFor(curSel, curHandle, true) : null;
+      if (!par && curHandle && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
+        // R51 同源二次探（只读）：sel 通道 miss（未 drain 快照不含 script-created
+        // 子树）且 _parentNodeFor sel 臂返 null 时，直读 child→parent 反链补 hop。
+        // 不改 _parentNodeFor 语义（parentNode 面属 dom 流域）。
+        var _npl = _zwNodeParent[String(curHandle)];
+        if (_npl) {
+          if (_npl.parentSel) {
+            par = _wrapSelector(_npl.parentSel);
+          } else if (_npl.parentHandle && !(_fragmentHandles && _fragmentHandles[_npl.parentHandle])) {
+            // R152：elementOnly 口径 fragment 父不算。
+            var _k96face = (typeof _zwPageFaceOf === 'function') ? _zwPageFaceOf(_npl.parentHandle) : undefined;
+            par = (_k96face !== undefined) ? _k96face : _wrapHandle(_npl.parentHandle);
+          }
         }
-        if (_zwOffsetCbEstablisher(p)) return p;
       }
-      if (pTag === 'TD' || pTag === 'TH' || pTag === 'TABLE') return p;
-      cur = p;
+      if (!par) break;
+      var pSel = par.__zwSelector || null;
+      var pHandle = par.__zwHandle || null;
+      if (!pSel && !pHandle) break; // plainParent 等无身份容器——不可定位，回落 body
+      var pTag = _realTag(pSel, pHandle);
+      if (pTag === 'BODY') return isFixed ? null : _wrapSelector('body');
+      // fixed 的 CB 不是 positioned 祖先（除非其为 CB 建立者）——跳过 positioned 判定。
+      if (!isFixed) {
+        var pos = _zwOffsetGcs(pSel, pHandle, 'position');
+        if (pos && pos !== 'static') return par;
+      }
+      if (_zwOffsetCbEstablisher(pSel, pHandle)) return par;
+      if (pTag === 'TD' || pTag === 'TH' || pTag === 'TABLE') return par;
+      curSel = pSel;
+      curHandle = pHandle;
     }
-    return isFixed ? null : 'body';
+    return isFixed ? null : _wrapSelector('body');
   }
   // offsetLeft/offsetTop 换算：相对 offsetParent padding edge，round 最近整数。
   function _zwOffsetOffset(sel, handle, r, axis) {
     if (!r) return 0;
     var myTag = _zwTagFast(sel, handle);
     if (myTag === 'BODY' || myTag === 'HTML') return axis === 'left' ? r.x : r.y;
-    if (typeof __zw_get_computed_style !== 'function' || typeof __zw_parent !== 'function') {
+    var _hasGcs = (typeof __zw_get_computed_style === 'function' && sel) ||
+      (typeof __zw_get_computed_style_by_handle === 'function' && handle);
+    if (!_hasGcs) {
       return axis === 'left' ? r.x : r.y;
     }
-    if (__zw_get_computed_style(sel, 'position') === 'fixed') {
+    if (_zwOffsetGcs(sel || null, handle || null, 'position') === 'fixed') {
       // offsetParent null → 相对初始 containing block（viewport）。
       return Math.round(axis === 'left' ? r.x : r.y);
     }
-    var opSel = _zwOffsetParentSel(sel, handle);
-    if (!opSel) return Math.round(axis === 'left' ? r.x : r.y);
-    var opRect = _zwLayoutRectTrap(opSel, null);
+    var opWrap = _zwOffsetParentSel(sel, handle);
+    if (!opWrap) return Math.round(axis === 'left' ? r.x : r.y);
+    var opRect = _zwLayoutRectTrap(opWrap.__zwSelector || null, opWrap.__zwHandle || null);
     if (!opRect) return axis === 'left' ? r.x : r.y;
-    var opBorder = parseFloat(__zw_get_computed_style(opSel, axis === 'left' ? 'border-left-width' : 'border-top-width'));
+    var opBorder = parseFloat(_zwOffsetGcs(opWrap.__zwSelector || null, opWrap.__zwHandle || null, axis === 'left' ? 'border-left-width' : 'border-top-width'));
     if (!isFinite(opBorder)) opBorder = 0;
     return Math.round((axis === 'left' ? r.x - opRect.x : r.y - opRect.y) - opBorder);
   }
