@@ -19,7 +19,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 WPT_DATA="${REPO_ROOT}/tests/wpt-runner/wpt-data"
-WPT_REV="315976933870b34d6ea30e3f6643403edae678ba"
+WPT_REV="92cf24df3e2ae47139c3c9b94fc05fb6ba369225"
 
 # 幂等：webidl corpus 首批标记已就位且非空即跳过。
 W_SENTINEL="${WPT_DATA}/webidl/ecmascript-binding/constructors.html"
