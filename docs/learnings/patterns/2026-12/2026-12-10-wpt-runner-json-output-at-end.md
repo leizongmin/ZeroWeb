@@ -1,7 +1,9 @@
-# zero-wpt-runner `--json` 只在结束时整段输出——截断即零数据
+---
+date: 2026-12-10
+modules: wpt-runner, test-guard
+---
 
-## 日期
-2026-12-10
+# zero-wpt-runner `--json` 只在结束时整段输出——截断即零数据
 
 ## 问题描述
 

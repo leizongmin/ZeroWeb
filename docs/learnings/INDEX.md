@@ -5,8 +5,9 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（369）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（370）
 
+- 2026-12-10 [状态机键改型必须同步对齐全部注册表键域——popover 槽键两族查表 miss](bugs/2026-12/2026-12-10-popover-slot-key-dispatch-rekey.md) — engine
 - 2026-12-10 [引擎桥测 per-step-pristine apply 模型必须步间重播种 shim 视图——k261 起 wire 章重算前提由渲染器 apply 通知承载](bugs/2026-12/2026-12-10-bridge-per-step-pristine-apply-needs-shim-viewsync.md) — engine
 - 2026-12-09 [语法通道页面级 drain 时序彩票——单跑对比无意义，N 连跑定性](bugs/2026-12/2026-12-09-syntax-page-drain-timing-lottery.md) — wpt-runner, engine/js-dom-shim
 - 2026-12-09 [js_dom_shim get trap 体内 var 状态是死区——函数声明 hoist 即活而赋值不可达](bugs/2026-12/2026-12-09-js-dom-trap-body-var-state-dead-zone.md) — engine
@@ -377,8 +378,10 @@
 - 2026-07-29 [reftest-upstream 大目录触发 test-guard OOM 杀进程（fail-list 捕获空致误判）](bugs/2026-07/2026-07-29-reftest-upstream-large-dir-testguard-oom.md) — tests/wpt-runner（cmd_reftest_upstream）, scripts/test-guard.rs（OOM 包裹器）
 - 2026-07-25 [product-smoke 输出 PNG 路径陷阱（stale 文件致假 bug 误判）](bugs/2026-07/2026-07-25-product-smoke-png-stale-trap.md) — tests/wpt-runner（cmd_product_smoke）, legacy/product smoke 诊断流程
 
-## Patterns — 可复用代码模式与最佳实践（60）
+## Patterns — 可复用代码模式与最佳实践（62）
 
+- 2026-12-10 [WPT 安全 gen 生成簇的两种伪过形态与接线前置核查](patterns/2026-12/2026-12-10-wpt-security-gen-fake-pass-shapes.md) — wpt-runner, zero-engine
+- 2026-12-10 [zero-wpt-runner `--json` 只在结束时整段输出——截断即零数据](patterns/2026-12/2026-12-10-wpt-runner-json-output-at-end.md) — wpt-runner, test-guard
 - 2026-12-08 [单点禁用二分法判别波及面回归](patterns/2026-12/2026-12-08-single-point-disable-bisection.md) — zero-engine, zero-webview
 - 2026-12-06 [shim 判读面可达拓扑：innerHTML 产物走 plain 臂族，trap dispatcher 仅 trap proxy 可达](patterns/2026-12/2026-12-06-shim-judgment-face-plain-arm-topology.md) — engine
 - 2026-12-05 [电池批判读用 python Counter 多重集差取代 comm——collation 陷阱与 P-only 净差定位](patterns/2026-12/2026-12-05-batch-judge-multiset-counter-over-comm.md) — wpt-runner
