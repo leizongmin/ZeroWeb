@@ -898,8 +898,12 @@ fn parse_ray(v: &str) -> Option<(f64, Option<&'static str>, bool)> {
         }
         None => (inner, false),
     };
-    let mut toks = head.split_whitespace();
-    let deg = parse_ray_angle(toks.next()?)?;
+    // 刀k336 face2：角实参 token 括号配平提取（css-syntax-3 §consume-function
+    // 函数块消费）——`ray(calc(sign(20rem - 20px) * 180deg) closest-side)` 形
+    // calc 实参内含空白，裸 split_whitespace 切碎函数块。
+    let (angle_tok, rest) = first_paren_balanced_token(head)?;
+    let deg = parse_ray_angle(angle_tok)?;
+    let mut toks = rest.split_whitespace();
     let size = match toks.next() {
         None => None,
         Some(s) => {
@@ -920,12 +924,56 @@ fn strip_fn_prefix<'a>(v: &'a str, name: &str) -> Option<&'a str> {
     rest.strip_suffix(')')
 }
 
+/// 头部首 token 提取（括号配平）：函数 token 深度计数内空白不截断，
+/// 深度 0 空白截断；`)` 超配平拒（结构残缺面）。返回 (首 token, 余部)。
+fn first_paren_balanced_token(s: &str) -> Option<(&str, &str)> {
+    let s = s.trim_start();
+    let bytes = s.as_bytes();
+    let mut depth = 0i32;
+    let mut end = bytes.len();
+    for (i, &b) in bytes.iter().enumerate() {
+        match b {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth < 0 {
+                    return None;
+                }
+            }
+            _ if b.is_ascii_whitespace() && depth == 0 => {
+                end = i;
+                break;
+            }
+            _ => {}
+        }
+    }
+    Some((&s[..end], &s[end..]))
+}
+
 /// ray 角度实参（deg 直读；rad/grad/turn 经 parse_angle_to_radians 归 deg）。
+/// 刀k336 face2：calc() 角臂——镜静态 parse_angle_in_deg MOTION-1 判据
+///（Number|Angle 维度门→eval→deg；style-system apply_advanced.rs 同源），
+/// 求值基准 eval_calc_with_default_font（parse/插值期不持元素字体，16px
+/// 约定同写面门；语料形 `ray(calc(sign(20rem - 20px) * 180deg))` 角度
+/// 对基准不敏感）。css-values-4 §math：number×angle 维度混积合法。
+/// https://drafts.csswg.org/css-values-4/#math-function
 fn parse_ray_angle(tok: &str) -> Option<f64> {
-    if let Some(v) = tok.strip_suffix("deg") {
+    let t = tok.trim();
+    if let Some(v) = t.strip_suffix("deg") {
         return v.trim().parse::<f64>().ok();
     }
-    zero_css_parser::values::parse_angle_to_radians(tok).map(|r| r.to_degrees())
+    let lower = t.to_ascii_lowercase();
+    if lower.starts_with("calc(") {
+        use zero_css_parser::values::CalcMathType;
+        let expr = zero_css_parser::values::parse_math_function(t)?;
+        match zero_css_parser::values::calc_expr_math_type(&expr) {
+            CalcMathType::Number | CalcMathType::Angle => {}
+            _ => return None,
+        }
+        let rad = zero_css_parser::values::eval_calc_with_default_font(&expr)?;
+        return rad.is_finite().then_some(rad.to_degrees());
+    }
+    zero_css_parser::values::parse_angle_to_radians(t).map(|r| r.to_degrees())
 }
 
 /// 尾部 coord-box 后缀分离（`shape(...) border-box` 形；返回 (形状核心, 后缀)）。
@@ -942,6 +990,34 @@ fn split_trailing_coord_box(v: &str) -> (&str, Option<&'static str>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_k336_ray_calc_angle_endpoint_interpolation() {
+        // 刀k336 face2 常驻钉：ray-angle-interpolation-math-functions 语料形
+        // `ray(calc(sign(20rem - 20px) * 180deg))` 端点——calc 角求值 180deg
+        //（sign 正维）后与 ray(0deg) 连续 lerp；括号配平 token 化保 size 词
+        // 共形。此前裸 split_whitespace 切碎 calc 块＋字面角限制→端点不可
+        // 解析→离散回落（全通道全 t 挂）。
+        assert_eq!(
+            crate::animation::interpolate_property_value(
+                "offset-path",
+                "ray(calc(sign(20rem - 20px) * 180deg))",
+                "ray(0deg)",
+                0.5
+            ),
+            "ray(90deg)"
+        );
+        // size 词随 calc 角（`ray(calc(...) closest-side)` 形）＋反向对。
+        assert_eq!(
+            crate::animation::interpolate_property_value(
+                "offset-path",
+                "ray(0deg closest-side)",
+                "ray(calc(sign(20rem - 20px) * 180deg) closest-side)",
+                0.75
+            ),
+            "ray(135deg closest-side)"
+        );
+    }
 
     #[test]
     fn test_clip_interp_edge_offset_calc_same_shape() {
