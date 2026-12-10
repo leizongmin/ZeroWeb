@@ -1982,6 +1982,39 @@ pub fn extract_script_source_positions(html: &str) -> Vec<(u32, u32)> {
     positions
 }
 
+/// 每个 `<script>` 开标签内**内容首非空白字符**的文档行（1-based，与
+/// [`extract_script_source_positions`] 同一原文 `<script` 扫描序）。
+///
+/// k270（s336 报告位置保真）：strict 车道编译源 = trim 后脚本内容——V8 message
+/// 行是 trim 后内容相对坐标，catch 片换算文档行需「内容首非空白字符」所在文档行
+/// 作基（内容起点自身可能是换行/空白，首码行 ≠ 内容起点行）。全空白/空内容取
+/// 内容起点行（不被 strict 车道编译，无消费面）。病态形态（属性内 '>'）与
+/// [`extract_script_source_positions`] 同口径近似。
+pub fn extract_script_first_code_lines(html: &str) -> Vec<u32> {
+    let mut lines = Vec::new();
+    let mut rest = html;
+    let mut offset = 0;
+    while let Some(start) = rest.find("<script") {
+        let abs_start = offset + start;
+        let Some(rel_gt) = rest[start..].find('>') else {
+            break;
+        };
+        let content_abs = abs_start + rel_gt + 1;
+        // 内容起点行（1-based）+ 起点至首非空白字符间换行数 = 首码行。
+        let prefix = &html[..content_abs];
+        let line = prefix.bytes().filter(|b| *b == b'\n').count() as u32 + 1;
+        let leading_newlines = html[content_abs..]
+            .bytes()
+            .take_while(|b| b.is_ascii_whitespace())
+            .filter(|b| *b == b'\n')
+            .count() as u32;
+        lines.push(line + leading_newlines);
+        offset = content_abs;
+        rest = &html[content_abs..];
+    }
+    lines
+}
+
 /// 每个 `<script>` 元素（DOM 文档序）位置生效的文档基 URL（绝对；无 `<base>` → 页面 URL）。
 ///
 /// s90（string-compilation base URL 面）spec

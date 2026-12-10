@@ -8619,7 +8619,7 @@ fn test_classic_strict_lane_uncaught_report_and_load_s335() {
         .unwrap();
     let exec = sandbox.execute_classic(
         "__zlog.push('body');queueMicrotask(function(){__zlog.push('mt');});throw new Error('boom');",
-        &crate::js_dom_bridge::script_classic_catch_tail(None),
+        &crate::js_dom_bridge::script_classic_catch_tail(None, 0),
     );
     assert!(
         exec.is_err(),
@@ -8723,7 +8723,7 @@ fn test_window_onerror_legacy_five_arg_adapter_and_report_position_s336() {
         .unwrap();
     let exec = sandbox.execute_classic(
         "throw 42;",
-        &crate::js_dom_bridge::script_classic_catch_tail(Some("data:,throw 42")),
+        &crate::js_dom_bridge::script_classic_catch_tail(Some("data:,throw 42"), 0),
     );
     assert!(exec.is_err(), "直编译抛错返 Err");
     assert_eq!(

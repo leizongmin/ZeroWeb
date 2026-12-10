@@ -1818,6 +1818,10 @@ impl V8Sandbox {
     /// TryCatch（主错文本已冻结于调用方）→ 编译+运行 catch 片（次生错误吞没——片体
     /// 自带 try 守卫，防御异形挂载失败）→ 检查点 FIFO 排空 `[体内微任务, load 微任务]`
     /// → 原生 delete `__zw_e`（不残留全局枚举面）。
+    /// k270（s336 报告位置保真）：挂 `__zw_el`/`__zw_ec`（V8 message 行=1-based、
+    /// 列=0-based，编译源坐标）——compile 错 `SyntaxError.stack` 无位置帧，message
+    /// 行列是唯一结构化位置源。名与 engine [`script_classic_catch_tail`] 片契约
+    /// 耦合（片内读取后随 `__zw_e` 一并原生 delete）。
     fn run_catch_face(tc: &mut v8::PinnedRef<v8::TryCatch<v8::HandleScope>>, catch_js: &str) {
         let context = tc.get_current_context();
         let global = context.global(tc);
@@ -1825,6 +1829,22 @@ impl V8Sandbox {
             && let Some(key) = v8::String::new(tc, "__zw_e")
         {
             let _ = global.set(tc, key.into(), exception);
+        }
+        if let Some(msg) = tc.message() {
+            // https://v8.github.io/api/v8/classv8_1_1Message.html——GetLineNumber
+            // 1-based、GetStartColumn 0-based（栈帧 GetColumn 才是 1-based）。
+            if let Some(line) = msg.get_line_number(tc)
+                && let Some(key) = v8::String::new(tc, "__zw_el")
+            {
+                let _ = global.set(tc, key.into(), v8::Number::new(tc, line as f64).into());
+            }
+            if let Some(key) = v8::String::new(tc, "__zw_ec") {
+                let _ = global.set(
+                    tc,
+                    key.into(),
+                    v8::Number::new(tc, msg.get_start_column() as f64).into(),
+                );
+            }
         }
         tc.reset();
         if let Some(src) = v8::String::new(tc, catch_js) {
@@ -1835,6 +1855,12 @@ impl V8Sandbox {
         }
         tc.perform_microtask_checkpoint();
         if let Some(key) = v8::String::new(tc, "__zw_e") {
+            let _ = global.delete(tc, key.into());
+        }
+        if let Some(key) = v8::String::new(tc, "__zw_el") {
+            let _ = global.delete(tc, key.into());
+        }
+        if let Some(key) = v8::String::new(tc, "__zw_ec") {
             let _ = global.delete(tc, key.into());
         }
     }

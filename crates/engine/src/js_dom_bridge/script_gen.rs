@@ -1011,7 +1011,7 @@ pub const PAGE_SCRIPT_ERROR_GLOBAL: &str = "__zw_pgerr__";
 // 为 escape 后的 JS 字符串字面量；None 时 ''——falsy 落下方兜底链：元素 src（读空
 // 实证面）→ 页面 URL。字符串嵌 JS 字面量不经 format! 花括号语义，先行替换安全）。
 const STRICT_UNCAUGHT_REPORT_TAIL: &str = "var _zwCs=document.currentScript;\
-try{globalThis.reportError&&globalThis.reportError(__zw_e,__zw_SRC_EXPR__||((_zwCs&&_zwCs.src)||(globalThis.location&&globalThis.location.href)||''),1,1);}catch(_zwRe){}\
+try{globalThis.reportError&&globalThis.reportError(__zw_e,__zw_SRC_EXPR__||((_zwCs&&_zwCs.src)||(globalThis.location&&globalThis.location.href)||''),__zw_LINENO_EXPR__,__zw_COLNO_EXPR__);}catch(_zwRe){}\
 try{queueMicrotask(function(){\
 try{_zwCs&&_zwCs.dispatchEvent(new Event('load'));}catch(_zwLe){}});}catch(_zwQm){}";
 
@@ -1589,15 +1589,30 @@ pub fn script_run_classic_page(code: &str, script_index: usize, source_url: Opti
 /// `var _zwCs` 落全局（T64 同教训：IIFE 隔离 var 泄漏）。序契约 = wrapper 车道
 /// 精确同构：`[error 同步派发, 体内微任务, load 微任务]`（sandbox 尾检查点 FIFO
 /// 排空——checkpoint-after-window-onerror t1 判据）。
+/// `__zw_el`/`__zw_ec` 名与 sandbox `run_catch_face` 契约耦合（V8 message 行
+/// 1-based、列 0-based，trim 后编译源坐标；compile 错 stack 无位置帧，宿主 stash
+/// 是唯一位置源）。
 /// https://html.spec.whatwg.org/multipage/webappapis.html#run-a-classic-script
-pub fn script_classic_catch_tail(source_url: Option<&str>) -> String {
+///
+/// k270（s336 报告位置保真）：`doc_line_base` = 文档行基偏移——行表达式
+/// `__zw_el + doc_line_base`（内联脚本基 = 内容首非空白字符文档行 − 1；外链/
+/// 取回内联脚本体行号属脚本自身文件坐标，传 0）。列表达式 `__zw_ec + 1` 转
+/// 1-based（行 1 前导空白被 trim 的列偏移未补偿——语料无钉面 FIXME）。stash
+/// 缺席（undefined）`>=0` 判 false → 1/1 旧形兜底。
+pub fn script_classic_catch_tail(source_url: Option<&str>, doc_line_base: i64) -> String {
     let src_literal = match source_url {
         Some(url) => format!("'{}'", escape_js_string(url)),
         None => "''".to_string(),
     };
     format!(
         "(function(){{{}}})()",
-        STRICT_UNCAUGHT_REPORT_TAIL.replace("__zw_SRC_EXPR__", &src_literal)
+        STRICT_UNCAUGHT_REPORT_TAIL
+            .replace("__zw_SRC_EXPR__", &src_literal)
+            .replace(
+                "__zw_LINENO_EXPR__",
+                &format!("((globalThis.__zw_el>=0)?globalThis.__zw_el+{doc_line_base}:1)"),
+            )
+            .replace("__zw_COLNO_EXPR__", "((globalThis.__zw_ec>=0)?globalThis.__zw_ec+1:1)",),
     )
 }
 

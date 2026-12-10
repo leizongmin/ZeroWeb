@@ -6875,6 +6875,34 @@
 
   // s110：外链执行/排水/在飞探针实现体——函数声明随本层求值即就绪（part04 gate/
   // trap 臂经作用域链直呼，globalThis 导出供 part05 set trap 与 runner 读面）。
+  // k270：外链 classic 体求值异常报告面（_zwExecFetchedImpl catch 臂消费）。
+  // muted errors：script URL origin ≠ 页面 origin 时仅 "Script error." 形暴露
+  //（message/filename/行列/error 全遮蔽——runtime/compile-error-cross-origin 钉
+  // ('Script error.', '', 0, 0) 形；reportError __zwTrusted 通道派发）。同源全量：
+  // message = String(error)（与 strict 车道 reportError(__zw_e) 同形），行列取
+  // stack 首帧（native eval 体坐标 = 脚本文件坐标，无文档偏移；解析失败 0/0
+  // number 面兜底——compile 错 stack 无位置帧，语料无同源钉面）。
+  // https://html.spec.whatwg.org/multipage/webappapis.html#report-the-error
+  // https://html.spec.whatwg.org/multipage/webappapis.html#muted-errors
+  function _zwReportFetchedScriptError(_abs, _err) {
+    try {
+      if (typeof __zw_report_error !== 'function') return;
+      try {
+        if (_zwHasRealPageOrigin()
+            && _zwUrlOrigin(globalThis.location && globalThis.location.href || '') !== _zwUrlOrigin(_abs)) {
+          __zw_report_error('Script error.', '', 0, 0, null);
+          return;
+        }
+      } catch (_eXo) {}
+      var _ln = 0, _col = 0;
+      try {
+        var _st = (_err && typeof _err.stack === 'string') ? _err.stack : '';
+        var _m = _st.match(/^[ \t]*at [^\n]*<anonymous>:(\d+):(\d+)/m);
+        if (_m) { _ln = Number(_m[1]); _col = Number(_m[2]); }
+      } catch (_eSt) {}
+      __zw_report_error(String(_err), _abs, _ln, _col, _err);
+    } catch (_eRfe) {}
+  }
   function _zwExecFetchedImpl(_u, _elx, _code, _cb) {
     var abs = _u;
     try {
@@ -6897,6 +6925,14 @@
     try {
       // 执行体免门遮蔽（刀㉙返修三g，part15 同类收口）。
       if (_code) (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, _code);
+    } catch (_eS96Ev) {
+      // k270：外链 classic 体求值抛错走 report the exception（spec fetch a
+      // classic script 末步 evaluation abrupt completion → report the exception，
+      // 元素照常 fire load——finally 臂既有语义）。旧臂吞点：eval 异常沿 .then
+      // 链成 rejected promise 无人上报（跨源 6 页 ran=false/页级 Timeout 根因）。
+      // 跨源（script origin ≠ 页面 origin）净化 "Script error." 形；同源全量。
+      // https://html.spec.whatwg.org/multipage/webappapis.html#report-the-error
+      _zwReportFetchedScriptError(abs, _eS96Ev);
     } finally {
       if (_s97EvSlot >= 0) globalThis.__zwDocWriteEvalSlot = -1;
       if (prev !== null) globalThis.__zwSwapImportReferrer(prev);
@@ -7324,7 +7360,15 @@
       // 门按本旗标分流 check_script（webview.rs）；一次性捕获同 s383 slot 口径。
       // https://www.w3.org/TR/CSP3/#directives-fetch
       globalThis.__zwScriptFetchLane = true;
-      var _p110 = fetch(url);
+      // k270：classic script 取回通道旗标——fetch() 同步段置位/清位（part01
+      // s153/s247 同型，快照进闭包）。spec fetch a classic script request mode
+      // 'no-cors'——跨源无 ACAO 照常取回执行（旧臂 mode 'cors' 走 CORS 门，
+      // www1 跨源语料恒 TypeError 取回失败→元素 error/页级 Timeout）；错误报告
+      // 面的 origin 净化见 _zwReportFetchedScriptError（muted errors）。
+      // https://html.spec.whatwg.org/multipage/scripting.html#fetch-a-classic-script
+      // https://html.spec.whatwg.org/multipage/webappapis.html#muted-errors
+      _zwClassicScriptChannelDepth++;
+      try { var _p110 = fetch(url); } finally { _zwClassicScriptChannelDepth--; }
       globalThis._zwScriptFetchInFlight = (globalThis._zwScriptFetchInFlight || 0) + 1;
       var _zwSettled110 = function () {
         globalThis._zwScriptFetchInFlight
@@ -7332,6 +7376,27 @@
       };
       _p110.then(function (_r) {
         if (!_r.ok && _r.status) throw new Error('HTTP ' + _r.status);
+        // k270：MIME 类型门——spec fetch a classic script：提取的 MIME type 非
+        // JavaScript MIME type → return failure（元素 error 事件，catch 臂既有
+        // 语义）。whitespace/空 src 解析到页面 URL（text/html）由此臂拒——旧形
+        // 页面体 eval 抛 SyntaxError 走 rejection→catch 意外派 error（k270 S2
+        // catch 接住报告后此意外通道失效，promise-resolution-order 钉 error 序）。
+        // 缺 Content-Type（扩展名无映射/内部投递面）放行防误拒；essence = ';'
+        // 前缀剥离。
+        // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-classic-script
+        var _zwMimeOk = true;
+        try {
+          var _ct96 = (_r.headers && typeof _r.headers.get === 'function')
+            ? (_r.headers.get('content-type') || '') : '';
+          if (_ct96) {
+            var _ess96 = String(_ct96).split(';')[0].trim().toLowerCase();
+            _zwMimeOk = /^text\/javascript\d*(\.\d+)?$/.test(_ess96)
+              || /^application\/(javascript|ecmascript|x-ecmascript)$/.test(_ess96)
+              || /^text\/(ecmascript|ecmascript-6|jscript|x-ecmascript)$/.test(_ess96)
+              || _ess96 === 'module';
+          }
+        } catch (_eM96) {}
+        if (!_zwMimeOk) throw new Error('script MIME type not a JavaScript MIME type');
         if (_zwCsEnc && typeof TextDecoder === 'function' && _r.arrayBuffer) {
           return _r.arrayBuffer().then(function (_ab122) {
             return new TextDecoder(_zwCsEnc).decode(_ab122);

@@ -10262,6 +10262,10 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
         // 文档行号——blockeduri-inline 期望 15:9 口径），ordinal 与全量 script 序对齐
         //（harness/testdriver/inline extras 均与原标签 1:1 换）。
         csp_script_positions: Some(csp_script_positions_prepared(source)),
+        // k270（s336 报告位置保真）：catch 片行号偏移基表——同口径原始 case 源
+        // prepared 空间（window-onerror-* 期望原始源行号——装配后文档被 harness
+        // 内联扭曲，行号差两个数量级）。
+        csp_script_first_code_lines: Some(csp_script_first_code_lines_prepared(source)),
         // R34xx：headless 图片源——wpt.test/images/* 映射到本地 wpt-data 目录
         //（testharness 无网络；G5 DOM img 源解锁依赖图片加载）。
         // js-dom goal：dom 用例同样需要本地 .js 内联 + 图片资源，两条路径统一走 wpt_root。
@@ -11213,24 +11217,45 @@ fn harness_nonce_attr(case_source: &str) -> String {
 /// 与 [`zero_engine::extract_script_source_positions`] 一致：逐 `<script` 开标签、
 /// 无 `>` 即止）。
 fn csp_script_positions_prepared(source: &str) -> Vec<(u32, u32)> {
+    remap_prepared_scripts(source, zero_engine::extract_script_source_positions(source).into_iter()).collect()
+}
+
+/// k270（s336 报告位置保真）：catch 片行号偏移基表（**prepared ordinal 空间**）——
+/// 每 `<script>` 内容首非空白字符在**原始 case 源**的文档行（1-based）。偏移基 =
+/// 本行 − 1（V8 message 行是 trim 后编译源坐标，加基 = 文档行）；外链/取回内联
+/// 脚本体行号属脚本自身文件坐标，webview 侧不消费本表值。重映射口径同
+/// [`csp_script_positions_prepared`]。
+fn csp_script_first_code_lines_prepared(source: &str) -> Vec<u32> {
+    remap_prepared_scripts(source, zero_engine::extract_script_first_code_lines(source).into_iter()).collect()
+}
+
+/// 被移除标签（testdriver-vendor / testdriver-actions 整标签移除）剔除重映射——
+/// 按 `<script` 原文扫描序过滤，返回 prepared ordinal 空间序列（扫描口径与
+/// [`zero_engine::extract_script_source_positions`] 一致：逐 `<script` 开标签、
+/// 无 `>` 即止）。
+fn remap_prepared_scripts<T: Copy>(source: &str, per_script: impl Iterator<Item = T>) -> impl Iterator<Item = T> {
     const REMOVED_SRC_MARKERS: [&str; 2] = ["/resources/testdriver-vendor.js", "/resources/testdriver-actions.js"];
-    let positions = zero_engine::extract_script_source_positions(source);
-    let mut out = Vec::with_capacity(positions.len());
     let mut rest = source;
-    let mut original_idx = 0usize;
-    while let Some(start) = rest.find("<script") {
-        let Some(gt) = rest[start..].find('>') else {
-            break;
-        };
-        let open_tag = &rest[start..=start + gt];
-        let is_removed = REMOVED_SRC_MARKERS.iter().any(|m| open_tag.contains(m));
-        if !is_removed && let Some(p) = positions.get(original_idx) {
-            out.push(*p);
+    let mut next = per_script;
+    std::iter::from_fn(move || {
+        loop {
+            let Some(value) = next.next() else {
+                return None;
+            };
+            let Some(start) = rest.find("<script") else {
+                return None;
+            };
+            let Some(gt) = rest[start..].find('>') else {
+                return None;
+            };
+            let open_tag = &rest[start..=start + gt];
+            let is_removed = REMOVED_SRC_MARKERS.iter().any(|m| open_tag.contains(m));
+            rest = &rest[start + gt + 1..];
+            if !is_removed {
+                return Some(value);
+            }
         }
-        original_idx += 1;
-        rest = &rest[start + gt + 1..];
-    }
-    out
+    })
 }
 
 /// harness 装配 reporter 快照（结果/完成回调 → runner 探针全局）。

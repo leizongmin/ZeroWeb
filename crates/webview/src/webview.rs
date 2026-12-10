@@ -11,11 +11,11 @@ use zero_engine::{
     BudgetAdvance, BudgetedRenderSession, DomEventDetail, DomMutation, HandleRebindOutcome, MediaType, PipelineTimings,
     PrefersColorSchemeValue, RenderPipeline, RenderResult, extract_css_image_urls, extract_html_style_text,
     extract_img_srcs, extract_meta_csp_policies, extract_page_scripts_sched, extract_script_credentials,
-    extract_script_csp_info, extract_script_referrer_policies, extract_script_source_positions,
-    extract_style_elements_csp, extract_stylesheet_link_anchors, generate_js_dom_shim, image_resource_key,
-    register_dom_callbacks, resolve_document_url, script_classic_catch_tail, script_clear_current_script,
-    script_dispatch_dom_event, script_dispatch_img_event, script_dispatch_link_event, script_dispatch_script_event,
-    script_dispatch_script_event_by_ordinal, script_dispatch_securitypolicyviolation,
+    extract_script_csp_info, extract_script_first_code_lines, extract_script_referrer_policies,
+    extract_script_source_positions, extract_style_elements_csp, extract_stylesheet_link_anchors, generate_js_dom_shim,
+    image_resource_key, register_dom_callbacks, resolve_document_url, script_classic_catch_tail,
+    script_clear_current_script, script_dispatch_dom_event, script_dispatch_img_event, script_dispatch_link_event,
+    script_dispatch_script_event, script_dispatch_script_event_by_ordinal, script_dispatch_securitypolicyviolation,
     script_dispatch_style_event_by_ordinal, script_module_cache_probe, script_module_entry_precheck,
     script_module_eval_error_report, script_report_module_failure, script_report_module_failure_cached,
     script_set_current_script,
@@ -310,6 +310,13 @@ pub struct WebViewConfig {
     /// 行号，从**原始 case 源**预计算后经此传入（ordinal 对齐全量 script 序）。
     /// `None`（默认）→ 自算。
     pub csp_script_positions: Option<Vec<(u32, u32)>>,
+    /// k270（s336 报告位置保真）：catch 片行号偏移基的位置源——每 `<script>` 内容
+    /// 首非空白字符文档行（1-based）。语义与 [`Self::csp_script_positions`] 同型：
+    /// 正常路径从 cached_html 自算；WPT runner 从**原始 case 源**预计算传入
+    ///（harness 内联扭曲装配后文档行号——window-onerror-* 期望原始源行号口径），
+    /// ordinal 同一 prepared 空间（被移除标签剔除重映射同 `csp_script_positions`）。
+    /// `None`（默认）→ 自算。
+    pub csp_script_first_code_lines: Option<Vec<u32>>,
     /// Mixed Content 分级阻止开关（security-hardening M3；**default-on**）。
     ///
     /// 开启后：HTTPS 页面加载 HTTP 子资源按分级处理——阻塞型（script/style 等阻止
@@ -336,6 +343,7 @@ impl Default for WebViewConfig {
             // kill-switch 语义保留——宿主可显式置 false 回退）。
             csp_enforcement: true,
             csp_script_positions: None,
+            csp_script_first_code_lines: None,
             // security-hardening M3：Mixed Content 分级阻止 default-on（仅影响
             // https 页面的 http 子资源，file:// 工作区零影响）；kill-switch 语义
             // 保留——宿主可显式置 false，或环境 `ZW_MIXED_CONTENT_ENFORCEMENT=0`
@@ -4275,7 +4283,7 @@ impl WebView {
         // 与下方逐脚本 nonce 取值同源同序（extract 家族同一枚举口径）。
         // FIXME(M2-s2): meta 政策的 spec「插入点」语义（meta 前的脚本不受约束）在
         // 「全解析后统一执行脚本」的管线形态下不可分——全文档生效近似。
-        let (script_csp_info, script_positions) = if self.config.csp_enforcement {
+        let (script_csp_info, script_positions, script_first_code_lines) = if self.config.csp_enforcement {
             let policies = extract_meta_csp_policies(&html);
             self.security_context.set_document_csp(&policies);
             // 位置表：runner 覆盖面优先（harness 内联扭曲行号——见 config 字段注记），
@@ -4285,9 +4293,18 @@ impl WebView {
                 .csp_script_positions
                 .clone()
                 .unwrap_or_else(|| extract_script_source_positions(&html));
-            (extract_script_csp_info(&html), positions)
+            // k270（s336 报告位置保真）：内容首非空白字符文档行表——catch 片行号
+            // 偏移基（内联脚本 V8 message 行 = trim 后内容坐标，加本表值 − 1 =
+            // 文档行）。runner 覆盖面优先（原始 case 源坐标——harness 内联扭曲装配
+            // 后文档行号，同 positions 口径），否则从 cached_html 自算。
+            let first_code_lines = self
+                .config
+                .csp_script_first_code_lines
+                .clone()
+                .unwrap_or_else(|| extract_script_first_code_lines(&html));
+            (extract_script_csp_info(&html), positions, first_code_lines)
         } else {
-            (Vec::new(), Vec::new())
+            (Vec::new(), Vec::new(), Vec::new())
         };
         // s268（html-semantics）：script 元素级 referrerpolicy（module 静态 import 图
         // 的取回 Referer 策略通道——fetcher 契约无策略形参，s124 `__zw_lp` 同法以内部
@@ -5718,6 +5735,10 @@ impl WebView {
                     .flatten(),
                 _ => None,
             };
+            // k270（s336 报告位置保真）：内联非取回投递判定先于 `match script` move
+            //（Inline 臂 move 后枚举不可再借；inlined_src 有值 = runner data-inline
+            // 取回内联，体行号属脚本自身文件坐标，偏移基 0）。
+            let catch_inline_script = matches!(script, zero_engine::pipeline::PageScript::Inline(_));
             let (code, is_module) = match script {
                 zero_engine::pipeline::PageScript::Inline(c) => (consumed_prefix.unwrap_or(c), false),
                 // R3083：`<script type="module">` 经 compile_module_script 转 import/export 为经典可执行
@@ -6298,7 +6319,23 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                     let _ =
                         sandbox.execute("globalThis.__zwMaybeInstallEvalGate&&globalThis.__zwMaybeInstallEvalGate();");
                 }
-                let catch_tail = script_classic_catch_tail(strict_report_src.as_deref());
+                // k270（s336 报告位置保真）：catch 片文档行基偏移——内联脚本 = 内容
+                // 首非空白字符文档行 − 1（V8 message 行是 trim 后编译源坐标，加基 =
+                // 文档行）；外链 src / runner data-inline 取回内联（inlined_src 有值）
+                // 脚本体行号属脚本自身文件坐标，基 0。表空（csp 关闭/索引越界）回落
+                // 基 0 = 旧行号形（生产嵌入零变更）。
+                // https://html.spec.whatwg.org/multipage/webappapis.html#report-the-error
+                let catch_doc_line_base = if catch_inline_script
+                    && script_csp_info
+                        .get(script_index)
+                        .and_then(|i| i.inlined_src.as_ref())
+                        .is_none()
+                {
+                    script_first_code_lines.get(script_index).copied().unwrap_or(1) as i64 - 1
+                } else {
+                    0
+                };
+                let catch_tail = script_classic_catch_tail(strict_report_src.as_deref(), catch_doc_line_base);
                 sandbox.execute_classic(&full, &catch_tail).map(|_| ())
             } else {
                 sandbox.execute(&full).map(|_| ())

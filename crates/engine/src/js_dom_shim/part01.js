@@ -9006,7 +9006,16 @@
   // 对象不外泄 JS，无 opaque 暴露面）。FIXME(compat)：真实 opaque 过滤面
   //（JS 可见 response.type 'opaque'）未建，img 通道响应不走该过滤。
   var _zwImgNoCorsChannelDepth = 0;
-  function _zwFetchApplyFilteredResponse(response, requestUrl, mode, redirect, credentials, _zwSsChannel, _zwImgChannel, opaqueOrigin) {
+  // k270：classic script 内部取回通道旗标（s153/s247 同型，part03 _zwArm96 取回点
+  // 置位/清位，fetch() 同步段快照进闭包）。上游语义：spec fetch a classic script
+  // request mode 'no-cors'（HTML #fetch-a-classic-script）——跨源无 ACAO 照常取回
+  // 执行（真实浏览器同；错误报告面的 origin 净化由 part03 _zwReportFetchedScriptError
+  // 承接——muted errors）。豁免 = 跳过 cors check（响应保持 basic——体字节供 shim
+  // 内部 eval，响应对象不外泄 JS，无 opaque 暴露面）。
+  // https://html.spec.whatwg.org/multipage/scripting.html#fetch-a-classic-script
+  // https://html.spec.whatwg.org/multipage/webappapis.html#muted-errors
+  var _zwClassicScriptChannelDepth = 0;
+  function _zwFetchApplyFilteredResponse(response, requestUrl, mode, redirect, credentials, _zwSsChannel, _zwImgChannel, opaqueOrigin, _zwScriptChannel) {
     // https://fetch.spec.whatwg.org/#concept-filtered-response-basic
     // https://fetch.spec.whatwg.org/#concept-filtered-response-cors
     // https://fetch.spec.whatwg.org/#concept-filtered-response-opaque
@@ -9014,7 +9023,7 @@
     var responseUrl = response && response.url ? response.url : requestUrl;
     var requestOrigin = _zwUrlOrigin(_zwCurrentHref());
     var responseOrigin = _zwUrlOrigin(responseUrl || requestUrl);
-    if (!_zwSsChannel && !_zwImgChannel && mode === 'cors' && responseOrigin !== requestOrigin && _zwHasRealPageOrigin() && response && response.headers && typeof response.headers.get === 'function') {
+    if (!_zwSsChannel && !_zwImgChannel && !_zwScriptChannel && mode === 'cors' && responseOrigin !== requestOrigin && _zwHasRealPageOrigin() && response && response.headers && typeof response.headers.get === 'function') {
       // https://fetch.spec.whatwg.org/#cors-check——按 spec 步序：`*` 先行通配
       // （步骤 3，credentials 非 include；include 下 `*` 不可用——access-control-
       // and-redirects with-credentials 面）；步骤 4 以 byte-serializing a request
@@ -9043,7 +9052,7 @@
     if (mode === 'no-cors' && responseOrigin !== requestOrigin) {
       return _zwFetchMakeOpaqueLike(response, 'opaque');
     }
-    if (!_zwSsChannel && mode === 'cors' && responseOrigin !== requestOrigin && _zwHasRealPageOrigin() && response && response.headers && typeof response.headers.forEach === 'function') {
+    if (!_zwSsChannel && !_zwScriptChannel && mode === 'cors' && responseOrigin !== requestOrigin && _zwHasRealPageOrigin() && response && response.headers && typeof response.headers.forEach === 'function') {
       // https://fetch.spec.whatwg.org/#concept-filtered-response-cors——cors 响应仅暴露
       // CORS-safelisted 响应头 + Access-Control-Expose-Headers 白名单；Set-Cookie 恒排除；
       // `*` 通配（credentials mode include 下仅字面匹配——cors-expose-star 页）。
@@ -9965,6 +9974,9 @@
       var _zwSsChannel = _zwStylesheetChannelDepth > 0;
       // s247：img 内部取回通道快照（同型——运行时 img no-cors 语义豁免）。
       var _zwImgChannel = _zwImgNoCorsChannelDepth > 0;
+      // k270：classic script 内部取回通道快照（s153/s247 同型——part03 _zwArm96
+      // fetch(url) 同步段置位，no-cors script 取回语义豁免，见上方旗标声明注记）。
+      var _zwScriptChannel = _zwClassicScriptChannelDepth > 0;
       // net-api 二期 M2-S10 记账 2 清偿：XHR 异步 fetchFn dict init 的 setRequestHeader
       // 首见原始大小写经内部 `__zwHeaderCase` 旁路（与 `__zwInternalHeadersWire` 同型
       // 内部通道；同步路径 caseMap 参数语义对齐）。
@@ -10349,7 +10361,7 @@
           // net-api-compat-v3 M2：链上跨源跳已置 opaque origin → cors check 按请求
           // opaque 序列化（`null`）比对（见 #cors-check 步骤 4——authentication-
           // redirection 跨源腿面）。
-          response = _zwFetchApplyFilteredResponse(response, hopUrl || url, mode, redirect, credentials, _zwSsChannel, _zwImgChannel, _zwHopOriginOpaque);
+          response = _zwFetchApplyFilteredResponse(response, hopUrl || url, mode, redirect, credentials, _zwSsChannel, _zwImgChannel, _zwHopOriginOpaque, _zwScriptChannel);
           if (hopUrl) response.url = hopUrl;
           // net-api-compat-v3 M3：response tainting 持久——链上曾跨源（initial 跨源
           // 或任一跳跨源）后 tainting 不随「终跳回到同源」回退（main fetch mode
@@ -10404,7 +10416,7 @@
           if (typeof globalThis.__zwServiceWorkerFetchSettled === 'function') {
             try { globalThis.__zwServiceWorkerFetchSettled(); } catch (_eSwFetchSettled) {}
           }
-          response = _zwFetchApplyFilteredResponse(response, hopUrl, mode, redirect, credentials, _zwSsChannel, _zwImgChannel);
+          response = _zwFetchApplyFilteredResponse(response, hopUrl, mode, redirect, credentials, _zwSsChannel, _zwImgChannel, _zwScriptChannel);
           response.url = hopUrl;
           return response;
         };
@@ -10530,7 +10542,7 @@
             // 每跳 CORS 门控（跨源重定向响应本身须过 cors check——fetch spec）。
             // 请求 origin 在先序跳已 opaque → 按 `null` 比对（#cors-check 步骤 4）。
             try {
-              _zwFetchApplyFilteredResponse(response, hopUrl, mode, redirect, credentials, _zwSsChannel, _zwImgChannel, _zwHopOriginOpaque);
+              _zwFetchApplyFilteredResponse(response, hopUrl, mode, redirect, credentials, _zwSsChannel, _zwImgChannel, _zwHopOriginOpaque, _zwScriptChannel);
             } catch (eHop) {
               settled = true;
               delete globalThis.__zw_pending[id];
