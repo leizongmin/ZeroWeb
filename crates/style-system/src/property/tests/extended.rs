@@ -2246,3 +2246,40 @@ fn anchor_size_inset_slot_dual_form_capture() {
     assert!(apply_property_value(&mut style, "top", "auto"));
     assert!(style.anchor_inset_top.is_none());
 }
+
+#[test]
+/// 刀 face2e（wptfyi-css）：offset 簇显式 `inherit` 关键字解析服务臂——
+/// 非继承属性的 CSS-wide 关键字（css-cascade-4 §7.1 inherit＝父计算值，
+/// 与 Inherited: no 无关）。此前 inherit_property 无臂返 false，transition
+/// 通道 before-change 端点 `offset-distance: inherit` 塌 0px（solo 实证
+/// got=lerp(0px,20px,t) 全挂）。
+/// https://drafts.fxtf.org/css-motion-1/#offset-distance-property
+fn test_inherit_keyword_offset_cluster() {
+    let mut parent = ComputedStyle::default();
+    parent.offset_distance = Some(LengthValue::Px(30.0));
+    parent.offset_path = Some("path('M 0 0')".to_string());
+    parent.offset_rotate = Some(OffsetRotateValue::Angle(45.0));
+    parent.offset_anchor = Some((LengthValue::Px(3.0), LengthValue::Px(4.0)));
+    parent.offset_position = Some(OffsetPositionValue::Position(
+        LengthValue::Px(1.0),
+        LengthValue::Px(2.0),
+    ));
+
+    let mut child = ComputedStyle::default();
+    assert!(inherit_property(&parent, &mut child, "offset-distance"));
+    assert_eq!(child.offset_distance, Some(LengthValue::Px(30.0)));
+    assert!(inherit_property(&parent, &mut child, "offset-path"));
+    assert_eq!(child.offset_path.as_deref(), Some("path('M 0 0')"));
+    assert!(inherit_property(&parent, &mut child, "offset-rotate"));
+    assert_eq!(child.offset_rotate, Some(OffsetRotateValue::Angle(45.0)));
+    assert!(inherit_property(&parent, &mut child, "offset-anchor"));
+    assert_eq!(child.offset_anchor, Some((LengthValue::Px(3.0), LengthValue::Px(4.0))));
+    assert!(inherit_property(&parent, &mut child, "offset-position"));
+    assert_eq!(
+        child.offset_position,
+        Some(OffsetPositionValue::Position(
+            LengthValue::Px(1.0),
+            LengthValue::Px(2.0)
+        ))
+    );
+}

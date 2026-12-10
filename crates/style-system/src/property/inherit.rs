@@ -895,6 +895,34 @@ pub fn inherit_property(parent: &ComputedStyle, child: &mut ComputedStyle, prope
             child.aspect_ratio_auto = parent.aspect_ratio_auto;
             true
         }
+        // CSS Motion Path offset 簇（css-motion-1，均非继承属性）——显式
+        // `inherit`/`unset`-继承语义关键字声明服务臂（k182 interpolate-size
+        // 同形：不在继承填充白名单，隐式循环不可达；本臂只服务显式
+        // CSS-wide 关键字解析，css-cascade-4 §7.1 inherit＝父计算值
+        // 与属性是否继承无关）。wptfyi-css face2e：transition 通道
+        // before-change 端点 `offset-distance: inherit` 无臂塌 0px，
+        // from 端点 lerp(0px,20px,t) 全挂实证后补簇。
+        // https://drafts.fxtf.org/css-motion-1/#offset-distance-property
+        "offset-path" => {
+            child.offset_path = parent.offset_path.clone();
+            true
+        }
+        "offset-distance" => {
+            child.offset_distance = parent.offset_distance.clone();
+            true
+        }
+        "offset-rotate" => {
+            child.offset_rotate = parent.offset_rotate.clone();
+            true
+        }
+        "offset-anchor" => {
+            child.offset_anchor = parent.offset_anchor.clone();
+            true
+        }
+        "offset-position" => {
+            child.offset_position = parent.offset_position.clone();
+            true
+        }
         _ => false,
     }
 }
