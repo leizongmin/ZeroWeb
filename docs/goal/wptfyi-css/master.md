@@ -1,3 +1,21 @@
+**2026-12-10 15:2x · 刀k339 color/flexbox 双观察项收账＝css-color **销账**（−605 摆动＝CI cron 侧伪象实锤：本地 A/B 零 flake＋旧 bin 逐页零差）·css-flexbox −133 归因定谳＝abspos 012/013 两页 P 134→0 全灭，bisect 收敛 **first-bad＝刀k214**（ed0185adb rect 身份 tag 门控），机制＝handle-only offsetParent 链解析失效→body 兜底（静态 markup 探针臂全绿＝flex 静态位几何无回归；k214 前 110P＝零盒 false-pass 泡被真实 rect 揭穿）＝归因收账（Active）**
+
+k339 归因电池（全账 .acceptance/wptfyi-css/k339/，NOTES-k339.md 五段；前轮化身 aa6b8bd6 14:37 API 429 殁于电池在飞，本化身接管收账）：
+
+- **电池**：A/B 同 bin 双跑（color 503 页/flexbox 1,869 页全谱恒等＝本地确定性零 flake）＋old-bin 臂（502c472ad 12-05 锚，worktree ZeroWeb-k339old+isolated target，bin afc730dca8）。旧臂 V1 缺 `cd $REPO` 防御行全 VOID（runner wpt-data CWD 相对解析死，k334 同源三犯＋流程注）；V2 补行复用已建 bin 重扫有效。
+- **css-color 销账**：OC2 vs CA1 503 页逐页**零差**（P=7,922 双侧恒等）＝引擎 color 跨 12-05→12-10 逐字节不变；12-07 期 10,428/12-08 期 9,823 的 −605 摆动＝cron 侧 bin 代际/负载截断伪象（快照无 bin/语料身份字段＝provenance 缺口，无法后验分代——流程注）。
+- **css-flexbox 定谳**：OF2 P=2,194 vs FA1 2,062＝−132，**LOST 恰 2 页**（013 P 110→0 全灭 432F、012 P 24→0 全灭 96F），其余 1,867 页旧新恒等；failure 形＝offsetTop 期望 0/50 got 18/202/…9906（文档绝对 y 谱）。git bisect 8 verdicts 收敛 **first-bad＝ed0185adb（刀k214，12-06 rect 身份 tag 门控安全臂）**——k229 focus/R5597-98-03 paint/k213 handle 反查全排除（后三者 GOOD 区）。k214 自账 leg「零 P2F」与 013 页 110P→0P 矛盾＝s953/s954 期 legs 吞行 258 同代测量缺口漏页级翻转，非新伪证。
+- **机制探针**（zz-k339-offpar 四臂判别，主 bin 1c8feef3a，已删页）：静态 markup 臂全绿（offsetParent=relpos、offsetTop=0、gBCR y 恒等）＝**flex 静态位几何无回归**；script-created（handle-only）臂 **offsetParent 返 `<body>`** ＝ part05.js _zwOffsetParentSel 对 handle-only 树失效（:23282 面定位祖先 computed-style 查落空）。定性改写：非 flex 回归——k214 前 handle-only 双方 rect 恒零→offsetTop=0−0=0＝期望 (0,0) 的 110 case 空虚通过（false-pass 泡）；k214 真实 rect 反查揭泡，offsetTop 变 abspos 真实 y − body 原点＝文档绝对 y。快照 −133 与 CI cron 1905 读数同向＝真形（揭泡形），非伪象。
+- **挂账/下一步**：修复刀＝shim _zwOffsetParentSel handle-only 祖先链真实 computed-style 解析（复用 k214 反查通道），预期 013/012 大面积 F→P（修后 false-pass 110 case 变真通过非回吐）；offsetParent 语义面广，需 dom-family+flexbox 双域 leg A/B 验零 P2F。旧 bin（afc730dca8）留场供修复轮对照。DC-3 邻域回退两观察项（color flaky 勘形＋flexbox −133 键级归因）本笔销账/归因完成，DC-3 余项路径不变。
+
+**2026-12-10 15:1x · k339 观察项封口＝color −383/−605 定谳 cron bin 伪象销账·flexbox −133 定谳真回归归因刀k214（ed0185adb8 shim rect selector 身份通道在 class 歧义页破裂）两页 abspos/position-absolute-012/013 整页 P→0 净 −132·A/B 双跑零 flake·old-bin 臂＋git bisect 首恶提交（Active）**
+
+同语料同 text 通道三臂封口：A/B 双跑（color 503 页×2、flexbox 1,869 页×2，CA1/CB1、FA1/FB1）零页面级 flake；old-bin 臂 502c472ad 隔离重建 bin afc730dca（孪生化身 oldbin-arm-v2 产物，本人重复单元 oldarm3 撤除让位）；git bisect（隔离 worktree ZeroWeb-k339old，good=502c472ad/bad=bcac069a2，探针＝两页 P>0）四步收敛。
+
+- **color 伪象销账**：OC2(old)≡CA1(new) 逐页零差（503 页 P=7,922 F=1,131 全恒等）→ 引擎侧跨窗不变，12-07/08 快照 −605/−383 为测量侧伪象（cron bin 陈旧或环境），非引擎回归。流程注：cron 快照发射前核执行 bin md5 新鲜度并记账。
+- **flexbox 真回归归因**：void 1,476 页新旧 bin 完全同集（枚举层恒定非回归）；real-in-both 393 页 old P=2,194→new P=2,062 净 −132，全部分解至 `abspos/position-absolute-012.html`（24P→0P）与 `position-absolute-013.html`（110P→0P）两页整页翻 F（子测试总数恒定 96/432）；与快照 −133 精确吻合（−134+noise +2）。bisect **first bad = ed0185adb8**（刀k214，12-06，part05.js 单文件）：rect 身份对 div/span/button/a handle 加 `__zw_selector_for_handle` selector 通道，无 id 且 class 跨子测试大量重复的页上「引擎唯一 selector」假设破裂，rect 解析到错误元素（offsetTop got 18/202/286＝页绝对 y 递增形）；仅此两页在旧 bin 有 P>0 基线故恰两页可见。刀自记「＋1 外溢」为 html 腿侧，css 侧 collateral 未被当时 legs 覆盖。
+- **挂账**：flexbox −132 修复挂 html/引擎流 k214 门控收窄刀（selector 唯一性核验或限真 handle-only 人口；css 流不越界改 shim）；DC-3 邻域回退两项观察项就此销账＋转真归因账。证据 .acceptance/wptfyi-css/k339/（cov-ab-battery.log、oldbin-arm-v2.log、bisect-run.log、ARB-K339-FLEXBOX-REG.md）。
+
 **2026-12-10 15:0x · weekly DC-3 双期补账＝12-07/12-08 快照 css 121,662→121,304/199,516（60.98%→60.80%，前账 12-05 期 120,187 对前账净 +1,117）·DC-1 基线 29,392 净 +91,912＝预算 153,000 的 60.1%·验收线 182,392 尚余 61,088（cron 提交 adbf24a9a/c7331ea72）＝收账（Active）**
 
 12-07/12-08 两份 weekly cron 快照（adbf24a9a/c7331ea72，上游 aligned 5897dd7e32 同源、子测试分母 199,516 稳定）已入库但控制面无收账块，本笔按周账口径补记（07 期 +1,475、08 期回吐 −358）；两期均为 k335 语料锁升级（12-10，+1,939 新文件）前 corpus，升级收益核验归下期 weekly。
