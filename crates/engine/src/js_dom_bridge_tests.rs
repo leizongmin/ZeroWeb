@@ -713,3 +713,6 @@ include!("js_dom_bridge_tests/part244_k310_sct_form_pins.rs");
 // 刀314（wptfyi-css，2026-12-06）：calc-size 插值代数 transition 流诊断钉——
 // expansion 页 case1/2 复刻（登记→pair→fold→k314 串化四站打印）。
 include!("js_dom_bridge_tests/part245_k314_calc_size_interp_pins.rs");
+// 刀k336（wptfyi-css，2026-12-10）：offset-path 动画 canonicalize 写达钉——
+// ray()/none/path()/非法 ray 在 apply+串化往返的采纳/拒收面（面注释见文件头）。
+include!("js_dom_bridge_tests/part246_k336_offset_path_anim_canonicalize_pins.rs");

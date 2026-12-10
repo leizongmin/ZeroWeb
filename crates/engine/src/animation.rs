@@ -6955,16 +6955,17 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
             }
         }
         // CSS Motion Path offset 簇写回（css-motion-1；wptfyi-css offset-* 刀）——
-        // 与 apply_advanced 静态声明同一语义（distance px/% 直存，path path() 原文）。
-        // 基本形状族刀：插值发射值与静态 apply 同文法裁决单点（parse_clip_path
-        // ——ray/基本形状全族/coord-box 后缀，css-shapes-2），verbatim 存。
+        // 与 apply_advanced 静态声明同一文法裁决单点（parse_offset_path_decl：
+        // ray()/path()/basic-shape 全族/coord-box 后缀/url），verbatim 存。
+        // 刀k336：此前直走 parse_clip_path（无 ray 臂）——ray() 插值产出静默
+        // 丢弃、canonicalize 串化往返 ser1==ser0 恒 None → 三咨询通道
+        //（js_anim/cssa/transition 共享）gCS 恒回落级联静态值（interpolation-005
+        // neutral↔ray 全挂、ray↔none 离散翻转 ray 侧全挂勘形定谳）。
         "offset-path" => {
             let v = value.trim();
             if v.eq_ignore_ascii_case("none") {
                 style.offset_path = None;
-            } else if (v.to_ascii_lowercase().starts_with("path(") && v.ends_with(')'))
-                || zero_css_parser::values::parse_clip_path(v).is_some()
-            {
+            } else if zero_style_system::property::apply_advanced::parse_offset_path_decl(v, style).is_some() {
                 style.offset_path = Some(v.to_string());
             }
         }

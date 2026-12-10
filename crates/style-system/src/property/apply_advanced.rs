@@ -548,6 +548,16 @@ fn parse_offset_path_fn(v: &str, font_px: f64) -> Option<String> {
     Some(v.to_string())
 }
 
+/// offset-path 值文法裁决单点的公开入口（`v` + 自身 computed font-size）——
+/// 静态声明 apply 与动画 canonicalize 写回（engine `apply_single_property`
+/// offset-path 臂）共享，保证两通道对 ray()/path()/basic-shape 全族/
+/// coord-box 组合形的受理面恒等。此前动画臂直走 parse_clip_path（无 ray 臂）
+/// → ray() 插值产出静默丢弃、gCS/渲染恒回落级联静态值。
+/// https://drafts.fxtf.org/css-motion-1/#offset-path-property
+pub fn parse_offset_path_decl(v: &str, style: &ComputedStyle) -> Option<String> {
+    parse_offset_path_fn(v, own_font_size_px(style))
+}
+
 /// 尾部 coord-box 后缀分离（css-box-4 §coord-box：content/padding/border/
 /// margin/view-box）；返回 (核心, Some(后缀词))。非后缀形返回 (原文, None)。
 fn split_coord_box_suffix(v: &str) -> (&str, Option<&'static str>) {
