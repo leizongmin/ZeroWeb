@@ -54,3 +54,7 @@
 - 战役链日志 `/tmp/dc3-census.log`（14:05:48 LAUNCH → 14:32:42 DC3-CENSUS-DONE）；九腿日志 `/tmp/dc3-testharness-{dom,web-components,quirks,shadow-dom,domparsing,domxpath,sanitizer-api,trusted-types,webidl}.log`；重建日志 `/tmp/dc3-rebuild.log`。
 - 链条脚本 `/tmp/dc3-maketest-chain.sh`（每腿 bin md5 守卫）；make test 链 `/tmp/dc3-maketest-chain.sh` v2（guarded-test＋外层墙钟）。
 - 日志判读提取一律 `LC_ALL=C awk '/^Pass|^Fail|^Timeout/'`（grep 二进制失效坑在册）；页名取段 `split($0,b," :: "); split(b[1],c," "); 页=c[2]`。
+
+## 追记（2026-12-10 晚，vintage 勘误）
+
+本文件「语料基：pin 92cf24df3e…全部计分目录同窗升版」表述有误：刀k335 为 css 子树 sync，四 DOM 计分 fetch 脚本当时仍钉旧 pin 31597693，**本 census 实跑旧 pin 内容语料**（domparsing/tentative/* 路径为直接证据）。越线判定不受影响（冻结线 94,093 同为旧 pin 口径，分子/分母 vintage 同窗）。勘误与修正动作（fetch 脚本 bump＋镜像同步＋新语料重跑 96,431P）见 [dc3-recalib](2026-12-10-dc3-recalib-newpin-reaudit.md) §1。
