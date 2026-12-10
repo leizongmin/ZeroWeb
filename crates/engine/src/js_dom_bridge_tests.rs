@@ -716,3 +716,7 @@ include!("js_dom_bridge_tests/part245_k314_calc_size_interp_pins.rs");
 // 刀k336（wptfyi-css，2026-12-10）：offset-path 动画 canonicalize 写达钉——
 // ray()/none/path()/非法 ray 在 apply+串化往返的采纳/拒收面（面注释见文件头）。
 include!("js_dom_bridge_tests/part246_k336_offset_path_anim_canonicalize_pins.rs");
+// 刀k338（wptfyi-css，2026-12-10）：offset-distance 分项插值 canonicalize 写达钉——
+// calc 混合形发射/端点声明在 apply+串化往返的采纳/拒收面＋零 % 项保留发射
+//（面注释见文件头）。
+include!("js_dom_bridge_tests/part247_k338_offset_distance_terms_pins.rs");

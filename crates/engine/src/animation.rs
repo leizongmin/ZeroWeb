@@ -659,6 +659,18 @@ fn underlying_individual_value(style: &ComputedStyle, name: &str) -> Option<Stri
             return Some(match style.offset_distance.as_ref() {
                 Some(LengthValue::Percentage(p)) => format!("{p}%"),
                 Some(LengthValue::Px(v)) => format!("{v}px"),
+                // 刀k338 face2c：calc 混合形槽（transition before-change 端点
+                // `calc(20% - 30px)` 声明经 parse_offset_distance_decl 落
+                // LengthValue::Calc）——gCS 串化单源（length_to_css ↔
+                // calc_computed_to_css），此前落 "0px" 默认使 from 端点塌零
+                //（lerp(0px,…) 全挂）。
+                Some(lv @ LengthValue::Calc(_)) => {
+                    let font = match style.font_size {
+                        LengthValue::Px(v) => v,
+                        _ => 16.0,
+                    };
+                    crate::js_dom_bridge::computed_style::length_to_css(lv, font)
+                }
                 _ => "0px".to_string(),
             });
         }
@@ -2137,16 +2149,26 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
             }
         }
         // CSS Motion Path offset 簇插值（css-motion-1；wptfyi-css offset-* 刀）：
-        // distance = length-percentage 同单位线性（混合单位离散切换）；rotate = 纯
+        // distance = length-percentage 同单位线性先行（既有绿面零漂移），跨单位/
+        // calc 对分项 lerp（刀k338 face2c——旧「混合单位离散切换」自定语义与
+        // css-values-4 §8.5.6 calc 合成及 WPT 语料钉面相左）；rotate = 纯
         // 角度形线性、auto/reverse 关键字侧离散；anchor = position 对同单位线性；
         // path 离散。离散边界 css-values-4 §8.5.6（≥ 0.5 → to）。
-        "offset-distance" => match (parse_len_pct_val(from), parse_len_pct_val(to)) {
-            (Some((fv, fu)), Some((tv, tu))) if fu == tu => {
-                format!("{:.2}{}", lerp(fv, tv, t), fu)
+        "offset-distance" => {
+            if let (Some((fv, fu)), Some((tv, tu))) = (parse_len_pct_val(from), parse_len_pct_val(to)) {
+                if fu == tu {
+                    return format!("{:.2}{}", lerp(fv, tv, t), fu);
+                }
             }
-            _ if t >= 0.5 => to.to_string(),
-            _ => from.to_string(),
-        },
+            if let (Some((fpx, fpct)), Some((tpx, tpct))) = (parse_lp_terms(from), parse_lp_terms(to)) {
+                return offset_distance_terms_css(lerp(fpx, tpx, t), lerp(fpct, tpct, t));
+            }
+            if t >= 0.5 {
+                to.to_string()
+            } else {
+                from.to_string()
+            }
+        }
         "offset-rotate" => {
             // 刀 MOTION-1b：t==1 且端点非 canonical 形 → 端点原文 echo
             // （css-values-4 §8.5.6 端点＝端点计算值；语料 bare-`reverse`/
@@ -3166,9 +3188,17 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
             }
         }
         "offset-distance" => {
-            let (fv, fu) = parse_len_pct_val(from)?;
-            let (tv, tu) = parse_len_pct_val(to)?;
-            (fu == tu).then(|| format!("{:.2}{}", lerp(fv, tv, t), fu))
+            // 刀k338 face2c：同单位线性先行；跨单位/calc 对分项 lerp
+            //（css-values-4 §8.5.6 calc 合成，发射形 [`offset_distance_terms_css`]）；
+            // 任一端点不可解析（inherit/auto 等）→ None（调用方离散翻转）。
+            if let (Some((fv, fu)), Some((tv, tu))) = (parse_len_pct_val(from), parse_len_pct_val(to)) {
+                if fu == tu {
+                    return Some(format!("{:.2}{}", lerp(fv, tv, t), fu));
+                }
+            }
+            parse_lp_terms(from)
+                .zip(parse_lp_terms(to))
+                .map(|((fpx, fpct), (tpx, tpct))| offset_distance_terms_css(lerp(fpx, tpx, t), lerp(fpct, tpct, t)))
         }
         "offset-rotate" => {
             // 刀 MOTION-1b：t==1 且端点非 canonical 形 → 原文 echo（同
@@ -4858,6 +4888,26 @@ fn blend_rule_inset_lp(fv: &f64, fu: &str, tv: &f64, tu: &str, t: f64) -> Option
         Some(format!("calc({:.2}% - {:.2}px)", pct, -px))
     } else {
         Some(format!("calc({:.2}% + {:.2}px)", pct, px))
+    }
+}
+
+/// 刀k338 face2c：offset-distance <length-percentage> 分项插值发射（css-values-4
+/// §8.5.6 calc 合成）——px/% 双项独立 lerp 后按 [`blend_rule_inset_lp`] 同款
+/// 发射约定落串：零 px 项折叠纯 %、零 % 项保留 calc 形（语料 at(0) 钉
+/// `calc(0% + 10px)`——纯 px 折叠形与 expected 侧 gCS `calc_computed_to_css`
+/// 零 % 保留串化不收敛）。发射形经 apply（parse_offset_distance_decl ↔
+/// parse_math_function）与 gCS（length_to_css ↔ calc_computed_to_css）往返
+/// 自洽（canonicalize 判活条件 ser1≠ser0）；expected 侧 setProperty 后同过
+/// gCS 串化，项序两侧抵消（double-gCS 通道，rule-inset 页已证）。
+/// https://drafts.csswg.org/css-values-4/#interpolation-calc
+fn offset_distance_terms_css(px: f64, pct: f64) -> String {
+    if px.abs() < 1e-9 {
+        return format!("{:.2}%", pct);
+    }
+    if px < 0.0 {
+        format!("calc({:.2}% - {:.2}px)", pct, -px)
+    } else {
+        format!("calc({:.2}% + {:.2}px)", pct, px)
     }
 }
 
@@ -7082,8 +7132,14 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
             }
         }
         "offset-distance" => {
-            if let Some((n, u)) = parse_len_pct_val(value) {
-                style.offset_distance = Some(offset_len_from(n, &u));
+            // 刀k338 face2c：文法裁决单点委托（parse_offset_distance_decl：
+            // 裸 px/%/em/rem/calc 混合形 + 自身 font-size 归一，与静态声明臂
+            // 同函数）——此前 parse_len_pct_val 只收裸形，calc 对端点（语料
+            // `calc(20% - 30px)`/`calc(50px + 100%)`）插值产出写槽静默丢弃 →
+            // ser1==ser0 → canonicalize None → gCS 回落级联静态值（face1
+            // offset-path 同类死点勘形定谳）。
+            if let Some(v) = zero_style_system::property::apply_advanced::parse_offset_distance_decl(value, style) {
+                style.offset_distance = Some(v);
             }
         }
         "offset-rotate" => {
@@ -11733,20 +11789,33 @@ mod tests {
 
     // ── CSS Motion Path offset 簇（css-motion-1；wptfyi-css offset-* 刀）──
 
-    /// offset-distance 同单位线性插值；混合单位离散切换（css-values-4 §8.5.6）。
+    /// offset-distance 插值：同单位线性先行；跨单位/calc 对分项 lerp（刀k338
+    /// face2c——旧「混合单位离散切换」自定语义与 css-values-4 §8.5.6
+    /// <length-percentage> calc 合成及 WPT 语料钉面相左，改 spec 语义）。
     #[test]
     fn test_offset_distance_interpolates() {
+        // 同单位线性（既有钉面不变）。
         assert_eq!(
             interpolate_property_value("offset-distance", "0px", "100px", 0.5),
             "50.00px"
         );
+        // 混合单位对：px/% 各自线性、calc 双项保形（零 px 项折叠纯 %）。
         assert_eq!(
             interpolate_property_value("offset-distance", "10%", "100px", 0.4),
-            "10%"
+            "calc(6.00% + 40.00px)"
         );
         assert_eq!(
             interpolate_property_value("offset-distance", "10%", "100px", 0.5),
-            "100px"
+            "calc(5.00% + 50.00px)"
+        );
+        assert_eq!(
+            interpolate_property_value("offset-distance", "10px", "100%", 1.0),
+            "100.00%"
+        );
+        // calc 对：语料 calc(20% - 30px) → calc(50px + 100%) 中程（px/% 分项）。
+        assert_eq!(
+            interpolate_property_value("offset-distance", "calc(20% - 30px)", "calc(50px + 100%)", 0.5),
+            "calc(60.00% + 10.00px)"
         );
     }
 

@@ -558,6 +558,16 @@ pub fn parse_offset_path_decl(v: &str, style: &ComputedStyle) -> Option<String> 
     parse_offset_path_fn(v, own_font_size_px(style))
 }
 
+/// offset-distance 值文法裁决单点的公开入口（`value` 经 parse_length_or_math
+/// 受理 px/%/calc 混合形 + 自身 computed font-size 归一）——静态声明 apply 与
+/// 动画 canonicalize 写回（engine offset-distance 臂）共享受理面（刀k338：
+/// 此前动画臂 parse_len_pct_val 仅收 px/% 裸形，calc 混合形插值产物静默丢弃、
+/// ser1==ser0 恒 None → gCS 恒回落级联静态值）。
+/// https://drafts.fxtf.org/css-motion-1/#offset-distance-property
+pub fn parse_offset_distance_decl(value: &str, style: &ComputedStyle) -> Option<LengthValue> {
+    parse_length_or_math(value).map(|v| normalize_font_relative_length(v, own_font_size_px(style)))
+}
+
 /// 尾部 coord-box 后缀分离（css-box-4 §coord-box：content/padding/border/
 /// margin/view-box）；返回 (核心, Some(后缀词))。非后缀形返回 (原文, None)。
 fn split_coord_box_suffix(v: &str) -> (&str, Option<&'static str>) {
@@ -1275,8 +1285,8 @@ pub fn apply_advanced_property_value(
         // `offset-distance: <length-percentage>`——font 相对长度按所属元素字号绝对化
         //（同 transform-origin R5193 语义），% 保留到渲染期。
         "offset-distance" => {
-            if let Some(v) = parse_length_or_math(value) {
-                style.offset_distance = Some(normalize_font_relative_length(v, own_font_size_px(style)));
+            if let Some(v) = parse_offset_distance_decl(value, style) {
+                style.offset_distance = Some(v);
                 return true;
             }
         }
