@@ -14078,6 +14078,16 @@
       if (entries.length > 0) {
         try { self._callback(entries, self); } catch (_e) {}
       }
+      // 刀k279：focus fixup rule 派发点——spec fixup 在 update the rendering 内跑，
+      // rAF 回调与 RO 派发之后（whatwg/html#8321；focus-fixup-rule-one-no-dialogs
+      // 时序断言面：rAF 内与 RO 回调内 activeElement 未变、最终断言已回落 body）。
+      // wpt-runner 无帧模型，RO 派发尾＝渲染机会近似（无 RO 页面的 fixup 需求
+      // FIXME：按语料驱动扩展派发点）。挂 callback 之后同微任务内——RO 回调内
+      // activeElement 断言不受扰。
+      // https://html.spec.whatwg.org/multipage/interaction.html#focus-fixup-rule
+      if (typeof globalThis._zwFocusFixupRun === 'function') {
+        try { globalThis._zwFocusFixupRun(); } catch (_eFix279) {}
+      }
     });
   };
   globalThis.ResizeObserver.prototype.observe = function(target) {

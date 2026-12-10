@@ -31104,20 +31104,13 @@
     if (n.toLowerCase() === 'open' || n.toLowerCase() === 'name') {
       try { _r4100Had = node.hasAttribute(n); } catch (_e44100a) { _r4100Had = null; }
     }
-    // s197（html-semantics focus 域）：写后共享尾——fieldset disabled 置位 → 焦点内含
-    // 检查 + unfocusing（解析节点面，disabled-003 deep-nested 钉案）。IDL `.disabled=`
-    //（R154 描述符 part03 `_zwDescBoolReflected`）与 setAttribute 双通道同经此口；
-    // 写后触发，helper 读 `parent.disabled`（属性存在性，写序无关值）。
+    // 刀k279：s197 旧 fieldset disabled 同步 unfocus 撤除（M 域写后共享尾，IDL
+    // `.disabled=` 与 setAttribute 双通道同经此口）——focus fixup rule 在 update the
+    // rendering 跑（whatwg/html#8321 异步化），由 RO 派发尾 `_zwFocusFixupRun` 统一
+    // 执行（part01 派发点）；disabled-003 期望的同步回落系旧行为，本刀向 spec 收敛。
+    // https://html.spec.whatwg.org/multipage/interaction.html#focus-fixup-rule
     var _fsTail = function () {
       _zwMReflectIdl(node, n); _zwMQueueSlotAttr(node, n); _zwMDetailsAttrTail4100(node, n, _r4100Had);
-      if (n.toLowerCase() === 'disabled'
-          && typeof globalThis._zwFieldsetDisableFocusReset === 'function') {
-        try {
-          if (String(node.localName || node.nodeName || '').toLowerCase() === 'fieldset') {
-            globalThis._zwFieldsetDisableFocusReset();
-          }
-        } catch (_eFsM) {}
-      }
     };
     var _scTail = function () { _zwScAttrTailM(node, n); };
     // T84（R2 RF1）：M 域（`_zwMEl` plain 树）授名补登 named 候选集——本域

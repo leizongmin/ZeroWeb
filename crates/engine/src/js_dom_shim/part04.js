@@ -5378,21 +5378,10 @@
             if ((n === 'name' || n === 'id') && typeof _zwFormAttrEpoch === 'number') {
               _zwFormAttrEpoch++;
             }
-            // s197（html-semantics focus 域）：fieldset disabled 属性置位（setAttribute
-            // 通道，IDL setter 通道在 part05 布尔臂）→ 焦点内含检查 + unfocus——
-            // active element 落被除 focusable area（首 legend 子树豁免，s193 读面同
-            // 判据）即回落 body。TAG 门走 proxy tagName 读（handle-only proxy
-            // `_realTag` 回落 DIV，s168 缺口同 part05 臂注）。disabled-003 钉面。
-            // https://html.spec.whatwg.org/multipage/#the-fieldset-element
-            if (n === 'disabled'
-                && typeof globalThis._zwFieldsetDisableFocusReset === 'function') {
-              try {
-                var _fsPr = _makeProxy(sel, handle);
-                if (_fsPr && String(_fsPr.tagName).toUpperCase() === 'FIELDSET') {
-                  globalThis._zwFieldsetDisableFocusReset();
-                }
-              } catch (_eFsA) {}
-            }
+            // 刀k279：s197 旧 fieldset disabled 同步 unfocus 撤除（setAttribute 通道）
+            // ——focus fixup rule 在 update the rendering 跑（whatwg/html#8321 异步
+            // 化），由 RO 派发尾 `_zwFocusFixupRun` 统一执行（part01 派发点）。
+            // https://html.spec.whatwg.org/multipage/interaction.html#focus-fixup-rule
             // 刀k223：FACE disabled 派发尾（wrapper/handle 世界——直构 createElement
             // 产物未挂载面 setAttribute 路由此口，part03 MEl funnel 尾不可达；
             // zz-k223-a P1 TB=R 无 F 定谳）。本元素 notify（registry 无关）＋全局
