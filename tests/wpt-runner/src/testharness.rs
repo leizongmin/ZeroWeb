@@ -12358,8 +12358,12 @@ fn script_event_handler_attr(open_tag: &str, name: &str) -> String {
 /// 名单（幂等重入不双发）。
 /// https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
 fn open_tag_passthrough_attrs(open_tag: &str) -> String {
+    // 刀k269 S13：`src` 移出 SKIP——投递 shell 回灌原始 src 属性（DOM 保真：script
+    // 元素 src 内容属性在真实浏览器执行后仍在，querySelector('script[src=…]')
+    // / currentScript.src 消费它；runtime-error-same-origin handler 内
+    // querySelector 返 null 抛 TypeError 即此缺口）。双执行由引擎 extract 的
+    // `data-zw-inlined` 标记面拦截（内联体优先分类，不再外链取回）。
     const SKIP: &[&str] = &[
-        "src",
         "defer",
         "async",
         "type",

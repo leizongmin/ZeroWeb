@@ -6602,7 +6602,11 @@
       var attrs = m[1] || '';
       var code = m[2] || '';
       var srcM = /\bsrc\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs);
-      if (srcM) {
+      // 刀k269 S13：`src` 回灌后的投递单元（src 原文 + data-zw-inlined 标记 DOM
+      // 保真形）不走外链 fetch——装配体即语料原文，再取回即双执行；同 s261 剥 src
+      // 时代的内联臂语义（data-inline 记原始 URL 入 partSrcs 槽）。
+      var _k269Inlined = /\bdata-zw-inlined\b/.test(attrs);
+      if (srcM && !_k269Inlined) {
         var src = srcM[2] != null ? srcM[2] : (srcM[3] != null ? srcM[3] : (srcM[4] || ''));
         if (src && typeof __zw_fetch_script === 'function') {
           try {

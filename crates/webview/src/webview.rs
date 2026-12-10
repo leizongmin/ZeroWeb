@@ -5403,8 +5403,13 @@ impl WebView {
                         // data-inline = 语料根相对裸路径，页相对解析 → 页目录下再拼一级
                         // case_dir = sourceURL 路径翻倍（S3 违规位置 sourceFile 断言
                         // 实证：期望 .../trusted-types/support/x.js 实测 doubled）。
-                        // 取回内联页（绝对 URL 形）原样解析。
-                        let normalized = if src.contains("://") || src.starts_with('/') {
+                        // 取回内联页（绝对 URL 形）原样解析。刀k269 S11：data: src
+                        //（runner s247 内联投递保留原文）是绝对 URL 形，不加 `/` 前缀——
+                        // 加前缀后被当根相对路径 join 到页面 base
+                        //（compile-error-data-url 钉面：filename 期望原样
+                        // `data:text/javascript,…`，实测 `https://wpt.test/data:…%7B%7D`）。
+                        // https://html.spec.whatwg.org/multipage/webappapis.html#report-the-exception
+                        let normalized = if src.contains("://") || src.starts_with('/') || src.starts_with("data:") {
                             src
                         } else {
                             format!("/{src}")

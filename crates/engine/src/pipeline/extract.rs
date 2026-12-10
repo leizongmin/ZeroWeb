@@ -405,7 +405,11 @@ pub fn extract_page_scripts_sched(html: &str) -> Vec<(PageScript, usize, ScriptS
         };
         if let Some(src) = src_attr {
             let src = src.trim();
-            if src.is_empty() {
+            // 刀k269 S13：runner 装配投递单元 DOM 保真形（`src` 原文回灌＋`data-zw-inlined`
+            // 标记——s261 面升级）按**内联体**分类，不走外链取回（装配体 = 语料原文，
+            // host 再取回即双执行）。生产页无该标记（runner 装配专用），零影响。
+            let zw_inlined = doc.get_attribute(script_id, "data-zw-inlined").is_some();
+            if src.is_empty() || zw_inlined {
                 // s106（SVG script href 空串面）：外链形态成立即不落内联臂——SVG
                 // script 带 href/xlink:href（含空串）为外链引用，空 URL 取回失败不
                 // 执行内联体（WPT execution-timing/137：assert_unreached 须不可达）。
