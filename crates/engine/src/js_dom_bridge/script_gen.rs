@@ -1749,6 +1749,17 @@ pub fn script_reflect_body_handlers() -> &'static str {
     "globalThis.__zw_reflect_body_handlers&&globalThis.__zw_reflect_body_handlers();"
 }
 
+/// 调用 shim 的 body 反射探测入口（刀k272）。宿主 strict classic 直编译车道在**每个**
+/// classic 脚本体执行前执行：shim 侧判 currentScript 元素是否 body 子树内，首个体内
+/// 脚本触发 body 内容属性反射（重置 runner bootstrap 窗 execute_script→
+/// `__zw_begin_script` 已消费的 t=0 早反射 memo 后再反射——body parse 时点近似，attr
+/// 登记替换 head 脚本已设 handler 值；window-reflecting body element event handler
+/// set）。非 strict 车道无此入口，时序不变。
+/// https://html.spec.whatwg.org/multipage/webappapis.html#window-reflecting-body-element-event-handler-set
+pub fn script_body_reflect_probe() -> &'static str {
+    "globalThis.__zw_body_reflect_probe&&globalThis.__zw_body_reflect_probe();"
+}
+
 /// 构造「字体 settle」shim 调用串（R2947）。宿主在 `finish_page_load`（页面脚本阶段收尾）调用：
 /// `had_loaded`/`had_error` 据本轮 drain 的 `AsyncPageLoad.take_font_events()` 推导。shim `__zw_font_settle`
 /// 派发 FontFaceSet 'loadingdone'（有成功）/ 'loadingerror'（有失败）+ resolve `document.fonts.ready`

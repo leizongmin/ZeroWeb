@@ -6304,6 +6304,15 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                 // 设索引先于体（wrapper 首行的宿主侧等价）；非 strict 车道前置串自带、
                 // 模块车道不设（既有口径）。
                 let _ = sandbox.execute(&script_set_current_script(script_index));
+                // 刀k272：每个 classic 脚本体执行前 emit body 反射探测——shim 侧判
+                // currentScript 元素 body 子树归属，首个体内脚本触发反射（重置 runner
+                // bootstrap 窗已消费的 memo；attr 登记替换 head 脚本已设 handler 值，
+                // get-the-current-value 步 7 编译失败置 null）。体内判定锚快照 DOM——
+                // runner 组装文档原文位置表与 DOM 序错位（harness 注释假 `<script>`/
+                // 注入空 script 实证），位置比较不可用。独立 execute 不拼源（体行坐标
+                // 不动，k270）。
+                // https://html.spec.whatwg.org/multipage/webappapis.html#window-reflecting-body-element-event-handler-set
+                let _ = sandbox.execute(zero_engine::script_body_reflect_probe());
                 // 刀㉙返修三f（k29 配置 F 判读）：strict 直编译车道不经 classic
                 // wrapper——script_run_classic_page 前缀检查点（返修四）对本车道
                 // 永不触发（runner 语料全走本道），TT/CSP meta 页 eval 门装置点

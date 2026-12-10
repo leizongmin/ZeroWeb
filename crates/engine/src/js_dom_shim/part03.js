@@ -26065,12 +26065,19 @@
   // 使既有 lifecycle 'load' 派发到 'html'（window listener 键 _elKey('html', null)）触发——与
   // window.addEventListener('load') / window.onload = fn 路径合一。element 级 inline handler
   //（_ensureInlineHandler，dispatch 到元素本身触发）互补：body onload spec 派发到 window 非 body。
-  // **每页一次**：按 page URL 去重（_bodyReflectUrl），导航后 URL 变 → 重新反射。**JS 优先**：仅当
-  // window.on<type> 未被 JS 设值（typeof === 'function'）时反射——页面脚本 `window.onload = custom`
-  // 不被覆盖（spec：IDL 设值优先于内容属性反射）。编译同 _ensureInlineHandler（new Function + with 双 scope），
-  // this=window（window.onload 经 R2932 accessor 注册，dispatch 时 fn.call(globalThis)）。
-  // 调用点：① __zw_begin_script（每脚本执行前，覆盖有脚本页 + 让脚本可读到反射后的 window.onload）；
-  // ② host lifecycle 派发前（__zw_reflect_body_handlers，覆盖无脚本页）。两者幂等。
+  // **每页一次**：按 page URL 去重（_bodyReflectUrl），导航后 URL 变 → 重新反射。
+  // 刀k272：**内容属性替换语义**——window-reflecting body set 的内容属性登记（body
+  // parse 时）**替换**既有 handler 值，非「JS 已设值则跳过」（旧守卫使 head 脚本 IDL
+  // 设值永不被替换 → compile-error-in-body-onerror 判据失败）。反射时点（首个体内脚本
+  // 前 / begin_script）晚于 head 脚本执行，替换方向与 spec 时序一致；其后的体内脚本
+  // IDL 赋值晚于反射 → JS 值存活（spec 一致）。编译同 _ensureInlineHandler
+  //（new Function + with 双 scope），this=window（window.onload 经 R2932 accessor 注册，
+  // dispatch 时 fn.call(globalThis)）。
+  // https://html.spec.whatwg.org/multipage/webappapis.html#window-reflecting-body-element-event-handler-set
+  // 调用点：① __zw_begin_script（每脚本执行前，覆盖 wrapper/module 车道 + 让脚本可读到
+  // 反射后的 window.onload）；② host lifecycle 派发前（__zw_reflect_body_handlers，覆盖
+  // 无脚本页）；③ 宿主 strict classic 直编译车道首个体内脚本前 emit（webview，刀k272——
+  // 该车道不经 begin_script）。memo（_bodyReflectUrl）保证多调用点仅首个生效。
   var _bodyReflectUrl = null;
   var _BODY_WIN_HANDLER_TYPES = [
     'load', 'error', 'resize', 'scroll', 'hashchange', 'pageshow', 'pagehide', 'beforeunload',
@@ -26086,7 +26093,6 @@
     _bodyReflectUrl = url;
     for (var i = 0; i < _BODY_WIN_HANDLER_TYPES.length; i++) {
       var t = _BODY_WIN_HANDLER_TYPES[i];
-      if (typeof globalThis['on' + t] === 'function') continue; // JS 已设值，不覆盖
       var code = null;
       try { code = __zw_get_attr('body', 'on' + t); } catch (_e) {}
       if (code) {
@@ -26097,11 +26103,47 @@
           var fnB = new __zwNativeFunction(t === 'error' ? 'event, source, lineno, colno, error' : 'event', code);
           // s90：同 _ensureInlineHandler——求值换基包装（import() 用当前文档基 URL）。
           globalThis['on' + t] = _zwWrapHandlerDocBase(fnB);
-        } catch (_e) {}
+        } catch (_e) {
+          // 刀k272：体不可解析（early error）→ handler 值置 null（get the current value
+          // 步 7——"This does not deactivate the event handler"；后续异常上报读 null 槽
+          // no-op，不再命中既有 JS handler）。
+          // https://html.spec.whatwg.org/multipage/webappapis.html#getting-the-current-value-of-the-event-handler
+          globalThis['on' + t] = null;
+        }
       }
     }
   }
   globalThis.__zw_reflect_body_handlers = _zw_reflect_body_window_handlers;
+  // 刀k272：strict classic 直编译车道宿主探测入口——runner bootstrap 窗（load_html 后、
+  // 页脚本前的 execute_script 群经 __zw_begin_script → 本反射）已按 memo 消费过一次 t=0
+  // 早反射（早于 head 脚本 IDL 设值）。宿主在每个 classic 脚本体执行前调用本探测：首个
+  // **body 子树内**脚本触发反射（重置 memo 后再反射 = body parse 时点近似——attr 登记替换
+  // head 设值，window-reflecting body set）。体内判定走 currentScript 元素 parent 链（快照
+  // DOM）——runner 组装文档的原文 `<script` 位置表与 DOM 序号错位（harness 内联源注释中的
+  // 假 `<script>`/注入空 script 实证），位置比较不可用。非 strict 车道无此入口，时序不变。
+  var _bodyReflectAtBodyDone = false;
+  function _zw_in_body_subtree(el) {
+    var n = el;
+    var guard = 0;
+    while (n && guard++ < 64) {
+      var t = '';
+      try { t = String(n.tagName || '').toUpperCase(); } catch (_eK272t) { return false; }
+      if (t === 'BODY') return true;
+      if (t === 'HTML' || t === 'HEAD' || t === 'FRAMESET' || t === 'TEMPLATE') return false;
+      try { n = n.parentElement || n.parentNode || null; } catch (_eK272p) { return false; }
+    }
+    return false;
+  }
+  globalThis.__zw_body_reflect_probe = function () {
+    if (_bodyReflectAtBodyDone) return;
+    var cs = null;
+    try { cs = globalThis.document && document.currentScript; } catch (_eK272c) { return; }
+    if (!cs) return;
+    if (!_zw_in_body_subtree(cs)) return;
+    _bodyReflectAtBodyDone = true;
+    _bodyReflectUrl = null;
+    _zw_reflect_body_window_handlers();
+  };
 
   // 按规范三阶段派发事件：①capture（root→target 的祖先，capture-only）②target（capture+非 capture，
   // AT_TARGET）③bubble（target→root 的祖先，非 capture，仅 event.bubbles）。事件委托基础：祖先 listener

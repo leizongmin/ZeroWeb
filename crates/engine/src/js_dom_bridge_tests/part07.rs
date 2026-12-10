@@ -3020,7 +3020,12 @@ fn test_body_onload_reflection_r2946() {
     // R2946 <body on*> → window.on* 反射（HTML spec body→window event handler reflection）。
     // <body onload="..."> 经 __zw_reflect_body_handlers（__zw_begin_script 内 / lifecycle 派发前调用）
     // 编译为 window.onload，使 __zw_dispatch_event('html','load') 触发——与 window.addEventListener('load')
-    // / window.onload = fn 路径合一。每页一次（page URL 去重），JS 设值优先（window.onload = custom 不被覆盖）。
+    // / window.onload = fn 路径合一。每页一次（page URL 去重）。刀k272 spec 契约：window-reflecting
+    // body set 内容属性登记（body parse 时点）**替换**既有 handler 值，非「JS 已设值则跳过」——
+    // 上游 compile-error-in-body-onerror 钉 `onerror="{"` 注释「sets the event handler to null
+    // before compiling」直证（head 脚本 IDL 设值先于 body attr 登记 → 被替换，编译失败置 null）；
+    // 其后体内脚本 IDL 赋值晚于反射 → JS 值存活。
+    // https://html.spec.whatwg.org/multipage/webappapis.html#window-reflecting-body-element-event-handler-set
     use std::sync::{Arc, Mutex};
     use zero_script_sandbox::{Sandbox, V8Sandbox};
     let config = zero_script_sandbox::SandboxConfig {
@@ -3057,21 +3062,36 @@ fn test_body_onload_reflection_r2946() {
         "<body onresize> 反射为 window.onresize，resize 派发触发"
     );
 
-    // JS 设值优先：window.onload = custom 后再反射（导航新 URL 触发重反射）不应覆盖。
+    // 刀k272 替换语义：JS IDL 设值后重反射（模拟 body parse 晚于 head 脚本的登记时点）→
+    // 内容属性登记**替换**既有 JS 值（真实导航场景 attr 恒晚于 head 脚本设值；「同文档换 URL」
+    // 无真实 parse 对应，钉序即 spec 时序）。
     sandbox
         .execute(
             "globalThis.__hit = null;\
              globalThis.onload = function(){ globalThis.__hit = 'js-onload'; };",
         )
         .unwrap();
-    // 模拟导航：换 page URL → 反射去重失效 → 重反射，但 window.onload 已是 JS 设值 → 不覆盖。
+    // 换 page URL → 反射去重失效 → 重反射：body attr 登记替换 head 脚本已设 window.onload。
     *page_url.lock().unwrap() = "https://example.com/page2".to_string();
     sandbox.execute("__zw_begin_script && __zw_begin_script();").unwrap();
     sandbox.execute("__zw_dispatch_event('html','load',null);").unwrap();
     assert_eq!(
         sandbox.execute("String(globalThis.__hit)").unwrap().value,
-        "js-onload",
-        "JS 设值的 window.onload 优先于 body onload 反射（不被覆盖）"
+        "body-onload",
+        "body onload 内容属性登记替换既有 JS 设值（window-reflecting body set，刀k272 spec 形）"
+    );
+
+    // 体后赋值存活序：IDL 赋值晚于反射点 → JS 值不被后续派发覆盖（spec 一致——登记只在
+    // body parse 时点发生一次）。
+    sandbox.execute("globalThis.__hit = null;").unwrap();
+    sandbox
+        .execute("globalThis.onload = function(){ globalThis.__hit = 'late-js-onload'; };")
+        .unwrap();
+    sandbox.execute("__zw_dispatch_event('html','load',null);").unwrap();
+    assert_eq!(
+        sandbox.execute("String(globalThis.__hit)").unwrap().value,
+        "late-js-onload",
+        "反射点之后的 IDL 赋值存活（attr 登记仅 body parse 时点一次）"
     );
 }
 
