@@ -1,8 +1,8 @@
 # Fetch 与网络安全策略控制面
 
 **2026-12-10 · Active**。DC-1 已落账（17 目录账面 6,005/45,017；目标净增 ≥33,000，验收 ≥38,562）。DC-2 分片一落地：gen 端点族 shim（`common/security-features/subresource/*.py` 14 端点，respond() 三段式 1:1）+ gen 页 worker 形态按名排除（记账完整性）+ gen 页锚保真（`.https`→:8444、`.http`→http:8000）。CSP gen/top.meta/script-src-self 真实行为面 2P/22F → 14P/10F（T9；伪过 30P 形态清除，案数 26→2）。
-**卡点** 引擎刀序（账面增量序）：⑤ Referer 发射 + document.referrer（默认策略 SGO；referrer gen ~12k 子测试全面前置——engine/net 无 Referer 无 referrer policy 无 document.referrer，三 expectation resolver 全含 undefined，⑤落前接线=大面积伪过，语料已导入不接线）；① CSP blocked 臂 violation 事件缺失（T9 6F；T5 面 136F 同源）；② 重定向链 CSP 复核缺席（swap-origin 4F）；③ cookie jar 不随 CORS 凭据请求（T1/T2）；④ preflight 后 3xx 未 reject（T1 5F）。⑥ Referrer-Policy 投递四面（meta/sidecar 元注入/attr/rel-noref）与 ⑦ iframe/srcdoc 上下文挂 ⑤ 后。
-**下一步** 引擎刀⑤：fetch bridge 子资源请求 Referer 发射（默认 strict-origin-when-cross-origin：同源全 URL/跨源 origin-only）+ document.referrer 属性——回归判据用已导入 referrer gen 语料定向页（top.http-rp no-referrer fetch 等 omitted 面转真实 fail-before/pass-after）；随后刀① violation 事件；referrer gen 通道接线挂 ⑤+⑥① 两面。
+**卡点** 引擎刀序（账面增量序）：⑤ Referer 发射补面 + document.referrer（默认策略 SGO；referrer gen ~12k 子测试前置——三 expectation resolver 全含 undefined，⑤落前接线=undefined 面伪过，语料已导入不接线。**勘误 12:38**：初版「engine/net 无 Referer 无 referrer policy 无 document.referrer」系 grep 只覆盖 `.rs` 的漏判——机制主体在 `js_dom_shim` JS 层：`_zwReferrerPolicyOut`（fetch 初始+redirect 逐跳+sendBeacon 通道）、Request referrerPolicy 枚举、`referrerpolicy` 反射属性、iframe 子文档 `_zwReferrer` 均已在 HEAD；真缺口=文档 meta 解析/元素加载面/sidecar 头投递/`__zw_fetch` wire referrer 参数 Rust 侧未读）；① CSP blocked 臂 violation 事件缺失（T9 6F；T5 面 136F 同源）；② 重定向链 CSP 复核缺席（swap-origin 4F）；③ cookie jar 不随 CORS 凭据请求（T1/T2）；④ preflight 后 3xx 未 reject（T1 5F）。⑥ Referrer-Policy 投递四面（meta/sidecar 元注入/attr/rel-noref）与 ⑦ iframe/srcdoc 上下文挂 ⑤ 后。
+**下一步** 引擎刀⑤收尾面：文档 meta 解析与元素加载面 Referer 发射（默认 strict-origin-when-cross-origin：同源全 URL/跨源 origin-only）+ `__zw_fetch` wire referrer 参数接线——回归判据用已导入 referrer gen 语料定向页（top.http-rp no-referrer fetch 等 omitted 面转真实 fail-before/pass-after，接线后实测准定量）；随后刀① violation 事件；referrer gen 通道接线挂 ⑤+⑥① 两面。
 
 [执行契约](../wptfyi-network.md) · [95% 冲刺计划](../../compat/wptfyi-95-plan.md)
 

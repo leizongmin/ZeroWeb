@@ -23,10 +23,16 @@ WPT `common/security-features` gen 生成簇（CSP/referrer-policy/mixed-content
 `undefined` 列为合法成员。referrer-policy `test-case.sub.js` 三个 resolver 全部
 含 undefined（omitted=[undefined]、origin=[origin-only, undefined]、
 stripped-referrer=[stripped-full, origin-only, undefined]），断言
-`assert_in_array(result.headers.referer, possible)`。engine/net 无 Referer 发射
-→ `headers.referer` 恒 undefined → 所有 expectation 都通过，断言零判据力。
-「无该机制」恰好落在「该机制的合法结果集」内，是接线前源码阅读无法从端点/协议
-层面发现、必须核对判据 resolver 对引擎缺面的敏感性才能暴露的形态。
+`assert_in_array(result.headers.referer, possible)`。若引擎在对应请求通道无
+Referer 发射，`headers.referer` 恒 undefined → 所有 expectation 都通过，断言
+零判据力。「无该机制」恰好落在「该机制的合法结果集」内，是接线前源码阅读无法
+从端点/协议层面发现、必须核对判据 resolver 对引擎缺面的敏感性才能暴露的形态。
+
+> 勘误（同日）：初版本例断言「engine/net 无 Referer 发射」系只 grep `.rs` 的
+> 漏判——机制主体在 `js_dom_shim` JS 层（`_zwReferrerPolicyOut` 等，fetch/
+> beacon/redirect 通道已有发射路径）。形态二的分析框架不变：接线前仍须逐通道
+> 核对「该 face 的引擎产物是否落在 resolver 可接受集内」，缺面的具体位置
+> （meta 解析/元素加载面/sidecar 投递）决定哪个子面失效。
 
 ## 解决方案
 
