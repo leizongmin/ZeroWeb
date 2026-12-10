@@ -4619,6 +4619,29 @@ pub fn child_nodes_json_ctx(html: &str, elem_sel: &str, context_ns: Option<&str>
     child_nodes_json_full(html, elem_sel, context_ns, true)
 }
 
+/// k278（wptfyi-html，2026-12-11）：foreign context fragment 视图解析的 context local
+/// name 归一——shim ctxTag 是宿主 `tagName` 大写形（`_realTag` ASCII upper；html5lib
+/// 驱动 `createElementNS(ns, "math:ms")` 限定名形 tagName 含前缀），HTML ns 分支
+/// bridge 侧 to_ascii_lowercase 归一；foreign ns 同款归一外再拆前缀（取末个 ':'
+/// 之后＝local，html5ever 集成点判定按 expanded name 只看 local），SVG HTML
+/// integration point `foreignObject` 是 camelCase 保留字，小写形不命中
+/// html5ever `svg_html_integration_point` 精确匹配 → 归一回 camelCase。其余
+/// SVG/MathML 名（mi/mo/mn/ms/mtext/annotation-xml/desc/title…）canonical 本就
+/// 全小写。缺省（无 ctxTag 的旧调用面）回落 "body"（spec：非元素 context 默认）。
+/// https://html.spec.whatwg.org/multipage/parsing.html#html-integration-point
+fn foreign_context_local_name(context_local: Option<&str>) -> String {
+    let lowered = context_local.map(|s| s.trim().to_ascii_lowercase()).unwrap_or_default();
+    let local = match lowered.rsplit_once(':') {
+        Some((_, l)) => l,
+        None => lowered.as_str(),
+    };
+    match local {
+        "" => "body".to_string(),
+        "foreignobject" => "foreignObject".to_string(),
+        other => other.to_string(),
+    }
+}
+
 /// 单次解析整子树深 JSON（`__zw_parse_html_subtree` 回调）——shim `_zwMBuildBodyTree`
 /// 深臂的整树数据源。条目形态 = [`deep_entry_json`]（template contents 内联）。
 /// OPTIMIZATION（encoding-legacy-mb DC-2，2026-10-28）：旧浅路径每元素两次回调
@@ -4671,7 +4694,17 @@ pub fn parse_html_subtree_deep_json(
             format!("[{}]", entries.join(","))
         }
         Some(ns) => {
-            let frag = parse_html_fragment_with_scripting(html, ns, "body", scripting);
+            // k278（wptfyi-html，2026-12-11）：foreign context 集成点透传——context
+            // local name 用宿主真名（shim ctxTag 大写形归一），此前硬编码 "body"：
+            // html5ever adjusted_current_node 的集成点判定全灭，MathML text
+            // integration point（mi/mo/mn/ms/mtext）与 SVG HTML integration point
+            //（foreignObject/desc/title）context 的 HTML token 被按 foreign content
+            // 解析（innerHTML='<figure>' 落 math ns），与引擎写链
+            //（[`replace_inner_html`] 传真名）视图分叉。html5lib foreign-fragment
+            // 17F 勘根。非集成点 foreign context 传真名或 "body" 行为等价（元素名
+            // 只参与集成点判定，tokenizer/插入模式不 consult 非 HTML ns 名）。
+            let ctx = foreign_context_local_name(context_local);
+            let frag = parse_html_fragment_with_scripting(html, ns, &ctx, scripting);
             let entries: Vec<String> = fragment_top_level_children(&frag)
                 .into_iter()
                 .filter_map(|c| deep_entry_json(&frag, c))
@@ -4771,7 +4804,10 @@ pub fn parse_html_subtree_deep_json_unsafe(
             format!("[{}]", entries.join(","))
         }
         Some(ns) => {
-            let frag = zero_dom::parse_html_fragment_with_scripting_materialized(html, ns, "body", scripting);
+            // k278：foreign context 集成点透传——同 [`parse_html_subtree_deep_json`]
+            // foreign 分支注（物化对偶同面，防视图/写链分叉）。
+            let ctx = foreign_context_local_name(context_local);
+            let frag = zero_dom::parse_html_fragment_with_scripting_materialized(html, ns, &ctx, scripting);
             let entries: Vec<String> = fragment_top_level_children(&frag)
                 .into_iter()
                 .filter_map(|c| deep_entry_json_unsafe(&frag, c))

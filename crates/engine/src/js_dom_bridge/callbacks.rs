@@ -8314,6 +8314,91 @@ mod subtree_deep_json_unsafe_tests {
     }
 }
 
+/// k278（wptfyi-html，2026-12-11）：foreign context 集成点透传钉测——bridge 深臂
+/// 此前对 foreign ns context 硬编码 local "body"，html5ever adjusted_current_node
+/// 集成点判定全灭：MathML text integration point（mi/mo/mn/ms/mtext）与 SVG
+/// HTML integration point（foreignObject/desc/title）context 的 HTML token 被
+/// 按 foreign content 解析（innerHTML='<figure>' 落 math ns），与引擎写链
+///（[`replace_inner_html`] 传真名）视图分叉。html5lib foreign-fragment 17F 勘根。
+/// https://html.spec.whatwg.org/multipage/parsing.html#html-integration-point
+#[cfg(test)]
+mod foreign_integration_point_context_tests {
+    use crate::js_dom_bridge::parse_html_subtree_deep_json;
+
+    const MATHML_NS: &str = "http://www.w3.org/1998/Math/MathML";
+    const SVG_NS: &str = "http://www.w3.org/2000/svg";
+
+    /// math ms（MathML text integration point）context：`<figure>` 按 HTML 规则解析
+    /// ——HTML ns 条目不发 ns 字段。shim ctxTag 是 tagName 大写形；html5lib 驱动
+    /// `createElementNS(math, "math:ms")` 限定名形（tagName 含前缀 "MATH:MS"）同面。
+    #[test]
+    fn mathml_text_integration_point_context_yields_html_figure() {
+        for tag_form in ["MS", "MATH:MS"] {
+            let out = parse_html_subtree_deep_json("<figure></figure>", "body", Some(MATHML_NS), true, Some(tag_form));
+            let v: serde_json::Value = serde_json::from_str(&out).expect("合法 JSON");
+            assert_eq!(v[0]["tag"], "figure", "tag 形 {tag_form}");
+            assert!(
+                v[0].get("ns").is_none(),
+                "HTML ns 集成点解析不发 ns 字段（tag 形 {tag_form}）"
+            );
+        }
+    }
+
+    /// mglyph/malignmark 逃逸面：ms context 下 HTML token 流中 mglyph/malignmark
+    /// 仍按 foreign content 规则落 MathML ns（spec integration point 例外清单），
+    /// 其余 HTML token 走 HTML 规则。
+    #[test]
+    fn mglyph_malignmark_escape_to_mathml_in_integration_point_context() {
+        let out = parse_html_subtree_deep_json(
+            "<b></b><mglyph/><i></i><malignmark/><u></u><ms/>X",
+            "body",
+            Some(MATHML_NS),
+            true,
+            Some("MS"),
+        );
+        let v: serde_json::Value = serde_json::from_str(&out).expect("合法 JSON");
+        let tags: Vec<(&str, bool)> = v
+            .as_array()
+            .expect("顶层数组")
+            .iter()
+            .map(|e| (e["tag"].as_str().unwrap_or(""), e.get("ns").is_some()))
+            .collect();
+        assert_eq!(
+            tags,
+            vec![
+                ("b", false),
+                ("mglyph", true),
+                ("i", false),
+                ("malignmark", true),
+                ("u", false),
+                ("ms", false),
+            ],
+            "mglyph/malignmark 落 MathML ns、其余 HTML ns（末位 ms 是 HTML 元素含 X 文本）"
+        );
+        assert_eq!(v[5]["children"][0]["v"], "X", "文本落 HTML ms 内");
+    }
+
+    /// svg foreignObject（SVG HTML integration point）context：HTML 规则解析；
+    /// ctxTag 大写形归一回 camelCase（小写形不命中 html5ever 精确匹配）。
+    #[test]
+    fn svg_foreign_object_context_yields_html_figure() {
+        let out = parse_html_subtree_deep_json("<figure></figure>", "body", Some(SVG_NS), true, Some("FOREIGNOBJECT"));
+        let v: serde_json::Value = serde_json::from_str(&out).expect("合法 JSON");
+        assert_eq!(v[0]["tag"], "figure");
+        assert!(v[0].get("ns").is_none(), "foreignObject 集成点解析产 HTML ns");
+    }
+
+    /// 边界保持：无 ctxTag（旧调用面）回落 "body"——非集成点 foreign content 模式
+    /// 与既有行为逐位一致（<figure> 落 context ns）。
+    #[test]
+    fn foreign_context_without_ctx_tag_keeps_body_fallback() {
+        let out = parse_html_subtree_deep_json("<figure></figure>", "body", Some(MATHML_NS), true, None);
+        let v: serde_json::Value = serde_json::from_str(&out).expect("合法 JSON");
+        assert_eq!(v[0]["tag"], "figure");
+        assert_eq!(v[0]["ns"], MATHML_NS, "body 回落 = foreign content 模式（MathML ns）");
+    }
+}
+
 #[cfg(test)]
 mod handle_state_style_projection_tests {
     use super::*;
