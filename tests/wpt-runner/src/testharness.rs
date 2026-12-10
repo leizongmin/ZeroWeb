@@ -16065,9 +16065,12 @@ mod tests {
         );
     }
 
-    // s107 回归钉：fetcher JSON module 意图面——`.json` 静态文件默认
-    // application/json 放行（pipe/sidecar 可覆盖）；serve-with-content-type.py 按
-    // `?fn=<相对 .py 目录>&ct=<mime>` 模拟交付；ct 百分号解码；非 JSON MIME → Err。
+    // s107 回归钉：fetcher JSON module 意图面——k275 标记通道收口：带型
+    //（type:"json"）取回由 collect 附加 `__zw_mtype=json` 入 data_module_intent
+    // 臂（`.json` 静态文件默认 application/json，pipe/sidecar 可覆盖；
+    // serve-with-content-type.py 按 `?fn=<相对 .py 目录>&ct=<mime>` 模拟交付；
+    // ct 百分号解码；非 JSON MIME → Err）；无标记 = JS 意图收紧拒（无 type 引
+    // .json 供体应拒 TypeError，json-module/repeated-imports 测 1 判据）。
     #[test]
     fn json_module_fetcher_mime_gate_s107() {
         let dir = std::env::temp_dir().join(format!("zw-json-fetch-{}-s107", std::process::id()));
@@ -16075,20 +16078,27 @@ mod tests {
         std::fs::write(dir.join("sub/data.json"), "{\"test\":true}").unwrap();
         std::fs::write(dir.join("sub/serve-with-content-type.py"), "# handler\n").unwrap();
         let fetch = wpt_data_script_fetcher(&dir, None).unwrap();
-        // 静态 .json 默认 MIME 放行（相对 + 根绝对两形态）
+        // k275 收紧面：无标记（JS 意图）引 .json——application/json 非
+        // JavaScript MIME type → Err（取回失败语义）
+        assert!(
+            fetch("https://wpt.test/sub/page.html", "./data.json").is_err(),
+            "无标记 json 须拒（JS 意图收紧）"
+        );
+        // 带标记意图：静态 .json 默认 MIME 放行（相对 + 根绝对两形态；
+        // 标记 query 穿参，s124 __zw_lp 同法）
         assert_eq!(
-            fetch("https://wpt.test/sub/page.html", "./data.json").unwrap(),
+            fetch("https://wpt.test/sub/page.html", "./data.json?__zw_mtype=json").unwrap(),
             "{\"test\":true}"
         );
         assert_eq!(
-            fetch("https://wpt.test/other.html", "/sub/data.json").unwrap(),
+            fetch("https://wpt.test/other.html", "/sub/data.json?__zw_mtype=json").unwrap(),
             "{\"test\":true}"
         );
-        // serve-with-content-type.py：fn 相对 .py 所在目录 + ct 交付
+        // serve-with-content-type.py：fn 相对 .py 所在目录 + ct 交付（同 query 带标记）
         assert_eq!(
             fetch(
                 "https://wpt.test/sub/page.html",
-                "./serve-with-content-type.py?fn=data.json&ct=text/json"
+                "./serve-with-content-type.py?fn=data.json&ct=text/json&__zw_mtype=json"
             )
             .unwrap(),
             "{\"test\":true}"
@@ -16097,7 +16107,7 @@ mod tests {
         assert_eq!(
             fetch(
                 "https://wpt.test/sub/page.html",
-                "./serve-with-content-type.py?fn=data.json&ct=text/json%3Bcharset=utf-8"
+                "./serve-with-content-type.py?fn=data.json&ct=text/json%3Bcharset=utf-8&__zw_mtype=json"
             )
             .unwrap(),
             "{\"test\":true}"
@@ -16106,7 +16116,7 @@ mod tests {
         assert!(
             fetch(
                 "https://wpt.test/sub/page.html",
-                "./serve-with-content-type.py?fn=data.json&ct=text/plain"
+                "./serve-with-content-type.py?fn=data.json&ct=text/plain&__zw_mtype=json"
             )
             .is_err(),
             "text/plain 须拒"
@@ -16114,7 +16124,7 @@ mod tests {
         // sidecar 覆盖成非 JSON MIME → Err
         std::fs::write(dir.join("sub/data.json.headers"), "Content-Type: text/plain").unwrap();
         assert!(
-            fetch("https://wpt.test/sub/page.html", "./data.json").is_err(),
+            fetch("https://wpt.test/sub/page.html", "./data.json?__zw_mtype=json").is_err(),
             "sidecar text/plain 须拒"
         );
         let _ = std::fs::remove_dir_all(&dir);
@@ -17884,8 +17894,9 @@ async_test(function(test) {
         // fetcher 模块取回臂共享 stash 的状态机端到端——repeated-import 三页判据
         // 面（network error / 404 / 非 module MIME 拒绝且计数；JS MIME 成功回体
         // 且计数；reset-stat 归零）。fetcher 契约无 status 通道，非 200 与网络
-        // 错误对页面同形 Err；MIME 准入门 = JS MIME ∪ json/css 数据模块意图集
-        //（intent-blind，with 型数据模块执行面 s107 挂账注）。
+        // 错误对页面同形 Err；MIME 准入门按 `__zw_mtype` 标记（k275 收口）：无标记
+        // = JS 意图（JavaScript MIME type 门，无标记收紧拒），css/json/text 型按
+        // module type map（带型取回由 collect 附加标记，s107 同判据）。
         let handler = wpt_data_fetch_handler(Path::new("/nonexistent-wpt-root")).unwrap();
         let fetcher = wpt_data_script_fetcher(Path::new("/nonexistent-wpt-root"), None).unwrap();
         let make_req = |url: &str| zero_engine::fetch_bridge::FetchRequest {
@@ -17939,20 +17950,28 @@ async_test(function(test) {
         assert_eq!(module_fetch(key).unwrap(), "export default 'hello';");
         assert_eq!(stat(key), "1");
 
-        // text/css：数据模块意图集准入门 Ok + 上游 CSS 回体（css-module 页判据串）
-        // ——fresh key（成功交付缓存按 key 记账，复 key 复取回落缓存回体，与
-        // module map 语义一致；页 A 语料每面组 fresh token 同构）。
+        // text/css：k275 收口——无标记 = JS 意图收紧拒（服务端计数 1）；带型取回
+        // 附 `__zw_mtype=css` 标记（collect 通道）按 module type map 准入 Ok +
+        // 上游 CSS 回体（css-module 页判据串）——fresh key（成功交付缓存按 key
+        // 记账，复 key 复取回落缓存回体，与 module map 语义一致；页 A 语料每面组
+        // fresh token 同构）。
         let key_css = "s267-test-token-css";
         handler(&make_req(&format!("{endpoint}?key={key_css}&action=reset-stat"))).unwrap();
         handler(&make_req(&format!(
             "{endpoint}?key={key_css}&action=set&network-error=false&code=200&content-type=text/css"
         )))
         .unwrap();
+        assert!(module_fetch(key_css).is_err(), "无标记 css 须拒（JS 意图收紧）");
+        assert_eq!(stat(key_css), "1");
         assert_eq!(
-            module_fetch(key_css).unwrap(),
+            fetcher(
+                page,
+                &format!("../serve-custom-response.py?key={key_css}&__zw_mtype=css")
+            )
+            .unwrap(),
             "#test { background-color: rgb(0, 255, 0); }"
         );
-        assert_eq!(stat(key_css), "1");
+        assert_eq!(stat(key_css), "2");
 
         // `__zw_mtype` 标记门（s249 穿参通道）：css 型按 module type map——
         // text/plain 非 css MIME → Err（content-type-checking 同判据）；text 型
@@ -17978,14 +17997,18 @@ async_test(function(test) {
             "42"
         );
 
-        // 成功交付缓存（元素装载面 module map 仿真）：复 key 取回落缓存回体且
-        // **不计数**（页 B step5 判据：复 import stat "0"）；失败态不缓存——
+        // 成功交付缓存（元素装载面 module map 仿真）：复 key 同型取回落缓存回体
+        // 且**不计数**（页 B step5 判据：复 import 计数不前移）；失败态不缓存——
         // network-error 面复取回重新计数（上方 step1 计数 1 同判据）。
         assert_eq!(
-            module_fetch(key_css).unwrap(),
+            fetcher(
+                page,
+                &format!("../serve-custom-response.py?key={key_css}&__zw_mtype=css")
+            )
+            .unwrap(),
             "#test { background-color: rgb(0, 255, 0); }"
         );
-        assert_eq!(stat(key_css), "1");
+        assert_eq!(stat(key_css), "2");
     }
 
     #[test]
