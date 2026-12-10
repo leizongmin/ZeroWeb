@@ -1343,12 +1343,17 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
             None => "auto".to_string(),
         },
         // `offset-position`（css-motion-1 §offset-position，初始 normal）：关键字形
-        // 直串；<position> 对经 length_to_css（calc 形 canonical 化同通道）。
+        // 直串；<position> 对经 position_len_to_css（零 % 项 calc 折叠 +
+        // length_to_css canonical 化同通道）。
         "offset-position" => match style.offset_position.as_ref() {
             Some(OffsetPositionValue::Normal) => "normal".to_string(),
             Some(OffsetPositionValue::Auto) => "auto".to_string(),
             Some(OffsetPositionValue::Position(x, y)) => {
-                format!("{} {}", length_to_css(x, font_size_px), length_to_css(y, font_size_px))
+                format!(
+                    "{} {}",
+                    position_len_to_css(x, font_size_px),
+                    position_len_to_css(y, font_size_px)
+                )
             }
             None => "normal".to_string(),
         },
@@ -3192,6 +3197,44 @@ pub(crate) fn length_to_css(lv: &LengthValue, font_size_px: f64) -> String {
             )
         }
     }
+}
+
+/// offset-position 分量串化（k338 face2d）：零 % 项 calc 折叠裸 px——
+/// css-values-4 §9.6 computed `<position>` Chromium 口径（computed 页
+/// `top 10px right -20%`→`120% 10px` 裸折叠侧证；interpolation 页 Transitions
+/// at(0) 期望侧 gCS('left calc(0% + 480px) …') 须与静态裸形恒等）。仅本属性
+/// 域折叠；length 族零 % 项保留 canon（offset-distance 钉形）不动。% 项非零
+/// 或项化 fail-closed（min/max 含 % 等）走 [`length_to_css`] 既有通道。
+fn position_len_to_css(lv: &LengthValue, font_size_px: f64) -> String {
+    if let LengthValue::Calc(expr) = lv {
+        let (gcs_vw, gcs_vh) = super::computed_style_cache::gcs_viewport_dims();
+        let ctx = CalcContext {
+            font_size: Some(font_size_px),
+            root_font_size: Some(16.0),
+            viewport_width: Some(gcs_vw),
+            viewport_height: Some(gcs_vh),
+            x_height: Some(font_size_px * 0.8),
+            ch_width: Some(font_size_px),
+            sibling_ordinal: None,
+            sibling_count: None,
+            ..Default::default()
+        };
+        if let Some(terms) = calc_terms(expr, &ctx) {
+            let pct_sum: f64 = terms
+                .iter()
+                .filter_map(|t| match *t {
+                    CompTerm::Pct(v) => Some(v),
+                    CompTerm::Px(_) => None,
+                })
+                .sum();
+            // 仅在确有 px 项时折叠（calc(0%) 孤 % 项维持 % 保留形）。
+            if pct_sum == 0.0 && terms.iter().any(|t| matches!(t, CompTerm::Px(_))) {
+                let px_terms: Vec<CompTerm> = terms.into_iter().filter(|t| matches!(t, CompTerm::Px(_))).collect();
+                return format_calc_terms_impl(&px_terms, false);
+            }
+        }
+    }
+    length_to_css(lv, font_size_px)
 }
 
 /// computed 通道 CalcExpr → CSS 串（css-values-4 §10.11 computed canonical 口径）。

@@ -746,8 +746,12 @@ fn parse_angle_component(tok: &str, font_px: f64) -> Option<OffsetRotateValue> {
 
 /// offset-position 值解析：`normal | auto | <position>`（css-motion-1
 /// §offset-position；<position> 与 transform-origin 同构复用 parse_origin_xy，
-/// none/角度/三词形自然拒收——parsing-invalid 语料形）。
-fn parse_offset_position_value(value: &str) -> Option<OffsetPositionValue> {
+/// none/角度/三词形自然拒收——parsing-invalid 语料形）。4 词 edge-offset 走
+/// parse_origin_xy 的 parse_origin_edge_offsets 臂（left/top 纯 offset 折裸、
+/// right/bottom Calc(edge_pct − off)——css-shapes-3 §position computed 串化
+/// Chromium 口径，computed 页 `-10px -20%`/`120% 10px` 钉形；pub 供 engine
+/// animation applier 委托，刀 k338 face2d）。
+pub fn parse_offset_position_value(value: &str) -> Option<OffsetPositionValue> {
     let v = value.trim();
     if v.eq_ignore_ascii_case("normal") {
         return Some(OffsetPositionValue::Normal);
@@ -803,6 +807,156 @@ fn parse_origin_edge_offsets(k1: &str, o1: &str, k2: &str, o2: &str) -> Option<(
     } else {
         (resolve(edge1, off1), resolve(edge2, off2))
     })
+}
+
+/// <position> 单轴分量（刀 k338 face2d，css-values-4 §<position>）：pct/len
+/// 组件存在性按源语法（关键字贡献方位基 pct、长度形贡献 len、calc 双项形
+/// 两者并存），值归一化 from-left/top 口径。插值臂按双端组件独立 lerp
+/// （css-values-4 §<position> 插值），存在性决定发射形（bare px / bare % /
+/// calc 对）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct PositionAxisComponents {
+    /// 百分比组件（None = 源语法无 % 项；Some(0.0) 为有效存在——关键字方位基）。
+    pub pct: Option<f64>,
+    /// 长度组件（None = 源语法无长度项；bare Px 形——calc 双项已提取）。
+    pub len: Option<LengthValue>,
+}
+
+/// calc 表达式 → (pct, len_px) 线性分量提取：Length 叶按单位族拆分（% 与
+/// px），BinaryOp 线性合并；嵌套/min-max/数学函数/非 px 静态叶 None
+/// fail-closed（调用方回落既有通道，css-values-4 §10.5 语料形单 % 项 +
+/// 单 px 项）。
+fn calc_expr_components(expr: &zero_css_parser::values::CalcExpr) -> Option<(f64, f64)> {
+    use zero_css_parser::values::CalcOp;
+    match expr {
+        zero_css_parser::values::CalcExpr::Length(LengthValue::Percentage(p)) => Some((*p, 0.0)),
+        zero_css_parser::values::CalcExpr::Length(LengthValue::Px(v)) => Some((0.0, *v)),
+        zero_css_parser::values::CalcExpr::BinaryOp(a, op @ (CalcOp::Add | CalcOp::Subtract), b) => {
+            let (p1, l1) = calc_expr_components(a)?;
+            let (p2, l2) = calc_expr_components(b)?;
+            Some(if matches!(op, CalcOp::Add) {
+                (p1 + p2, l1 + l2)
+            } else {
+                (p1 - p2, l1 - l2)
+            })
+        }
+        _ => None,
+    }
+}
+
+/// origin 分量 → 单轴分量转换：关键字形 bare pct、len-pct 按单位族拆分、
+/// calc 双项提取（len 零项丢弃——gCS canonical 折叠口径，`calc(10% + 0px)`
+/// → `10%`）。
+fn origin_component_to_axis(c: OriginComponent) -> Option<PositionAxisComponents> {
+    Some(match c {
+        OriginComponent::Horizontal(LengthValue::Percentage(p))
+        | OriginComponent::Vertical(LengthValue::Percentage(p)) => PositionAxisComponents {
+            pct: Some(p),
+            len: None,
+        },
+        OriginComponent::Center => PositionAxisComponents {
+            pct: Some(50.0),
+            len: None,
+        },
+        OriginComponent::LengthPercentage(LengthValue::Percentage(p)) => PositionAxisComponents {
+            pct: Some(p),
+            len: None,
+        },
+        OriginComponent::LengthPercentage(LengthValue::Calc(expr)) => {
+            let (p, l) = calc_expr_components(&expr)?;
+            PositionAxisComponents {
+                pct: Some(p),
+                len: (l != 0.0).then_some(LengthValue::Px(l)),
+            }
+        }
+        OriginComponent::LengthPercentage(len) => PositionAxisComponents {
+            pct: None,
+            len: Some(len),
+        },
+        _ => return None,
+    })
+}
+
+/// <position> 端点分量分解（刀 k338 face2d）：2 词形（关键字/len-pct/calc
+/// 混排，轴序与 Center 混排语义逐臂镜像 parse_origin_pair——既有绿面零漂移）
+/// 与 4 词 edge-offset 形（right/bottom 偏移从对侧归一：pct = 100 − off%、
+/// len = −off；`right -140%` → pct 240、`right 10px` → (pct 100, len −10px)）。
+/// 1 词/3 词/轴冲突/不可解析 → None（调用方回落既有通道）。引擎插值/咨询/
+/// 写回三站与静态 cascade 共享本单实现（回写 IR ≡ 静态 IR → gCS roundtrip
+/// 恒等）。
+pub fn parse_position_components(value: &str) -> Option<[PositionAxisComponents; 2]> {
+    let parts = split_top_level_whitespace(value)?;
+    match parts.as_slice() {
+        [first, second] => {
+            let ca = origin_component(first)?;
+            let cb = origin_component(second)?;
+            // 轴分配逐臂镜像 parse_origin_pair（H→x、V→y、首词 V 时次词
+            // H/LP 反转为 x、Center 补位对侧轴、(C,H)/(V,C) 次词/首词作 x
+            // 的既有臂序——既有绿面零漂移）。
+            let (xc, yc) = match (&ca, &cb) {
+                (OriginComponent::Horizontal(_), OriginComponent::Vertical(_))
+                | (OriginComponent::Horizontal(_), OriginComponent::LengthPercentage(_))
+                | (OriginComponent::LengthPercentage(_), OriginComponent::Vertical(_))
+                | (OriginComponent::Horizontal(_), OriginComponent::Center)
+                | (OriginComponent::LengthPercentage(_), OriginComponent::Center)
+                | (OriginComponent::Center, OriginComponent::Vertical(_))
+                | (OriginComponent::Center, OriginComponent::LengthPercentage(_))
+                | (OriginComponent::LengthPercentage(_), OriginComponent::LengthPercentage(_))
+                | (OriginComponent::Center, OriginComponent::Center) => (ca, cb),
+                (OriginComponent::Vertical(_), OriginComponent::Horizontal(_))
+                | (OriginComponent::Vertical(_), OriginComponent::LengthPercentage(_))
+                | (OriginComponent::Center, OriginComponent::Horizontal(_))
+                | (OriginComponent::Vertical(_), OriginComponent::Center) => (cb, ca),
+                _ => return None,
+            };
+            Some([origin_component_to_axis(xc)?, origin_component_to_axis(yc)?])
+        }
+        [k1, o1, k2, o2] => {
+            // 4 词 edge-offset：首词定轴序（Center 非边词拒，镜像
+            // parse_origin_edge_offsets edge()）。
+            let edge = |kw: &str| match origin_keyword(kw)? {
+                OriginKeyword::Horizontal(v) => Some((false, v)),
+                OriginKeyword::Vertical(v) => Some((true, v)),
+                OriginKeyword::Center => None,
+            };
+            let (axis1_v, base1) = edge(k1)?;
+            let (axis2_v, base2) = edge(k2)?;
+            if axis1_v == axis2_v {
+                return None;
+            }
+            let off = |tok: &str, base: f64, invert: bool| -> Option<PositionAxisComponents> {
+                let raw =
+                    origin_component_to_axis(OriginComponent::LengthPercentage(parse_origin_length_percentage(tok)?))?;
+                // 关键字方位基恒为 pct 组件（`left 480px` 保 0%——端点结构
+                // 保真）；偏移按边侧归一：left/top 直加，right/bottom 取
+                // 100 − off% / −off。
+                Some(PositionAxisComponents {
+                    pct: Some(if invert {
+                        base - raw.pct.unwrap_or(0.0)
+                    } else {
+                        base + raw.pct.unwrap_or(0.0)
+                    }),
+                    len: match raw.len {
+                        Some(l) if invert => Some(LengthValue::Px(-length_px_value(&l)?)),
+                        other => other,
+                    },
+                })
+            };
+            let c1 = off(o1, base1, !base1.eq(&0.0))?;
+            let c2 = off(o2, base2, !base2.eq(&0.0))?;
+            Some(if axis1_v { [c2, c1] } else { [c1, c2] })
+        }
+        _ => None,
+    }
+}
+
+/// bare 长度 → px 数值（分量归一用；非 px 族 None——4 词偏移语料形为
+/// px/%，em 等相对单位 4 词形回落既有通道）。
+fn length_px_value(l: &LengthValue) -> Option<f64> {
+    match l {
+        LengthValue::Px(v) => Some(*v),
+        _ => None,
+    }
 }
 
 fn parse_origin_single(value: &str) -> Option<(LengthValue, LengthValue)> {

@@ -69,6 +69,11 @@ use zero_style_system::{
         ColumnHeightComputedValue, ColumnWidthComputedValue, ColumnWrapComputedValue, ZIndexValue,
     },
 };
+// 刀k338 face2d：offset-position 关键字轴分量解析/写回委托（与静态声明臂同
+// 函数，见 apply_single_property offset-position 臂）。
+use zero_style_system::property::apply_advanced::{
+    PositionAxisComponents, parse_offset_position_value, parse_position_components,
+};
 
 /// 关键帧点 — 某个时间进度处的属性快照。
 #[derive(Debug, Clone)]
@@ -2174,16 +2179,30 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
             _ if t >= 0.5 => to.to_string(),
             _ => from.to_string(),
         },
-        // offset-position = normal | auto | <position>：position 对同单位线性
-        //（px/% 各自保单位），normal/auto 端点或跨形离散（css-values-4 §8.5.6
-        // ≥0.5 → to；关键字/全局关键字端点组 WPT 期望离散翻转实测一致）。
-        "offset-position" => match (parse_len_pair_pct(from), parse_len_pair_pct(to)) {
-            (Some((fx, fy)), Some((tx, ty))) if fx.1 == tx.1 && fy.1 == ty.1 => {
-                format!("{:.2}{} {:.2}{}", lerp(fx.0, tx.0, t), fx.1, lerp(fy.0, ty.0, t), fy.1)
+        // offset-position = normal | auto | <position>：同单位对线性（px/%
+        // 各自保单位，既有口径 bit 恒等保留）；关键字/calc/mixed 端点形接
+        // k338 分量臂（css-values-4 §<position> 插值——双端组件逐轴独立
+        // lerp，发射形按存在性并集、端点结构保真见
+        // interpolate_position_components）；不可解析对离散翻转
+        //（css-values-4 §8.5.6 ≥0.5 → to；auto/normal 端点组实测一致）。
+        "offset-position" => {
+            if let (Some((fx, fy)), Some((tx, ty))) = (parse_len_pair_pct(from), parse_len_pair_pct(to))
+                && fx.1 == tx.1
+                && fy.1 == ty.1
+            {
+                return format!("{:.2}{} {:.2}{}", lerp(fx.0, tx.0, t), fx.1, lerp(fy.0, ty.0, t), fy.1);
             }
-            _ if t >= 0.5 => to.to_string(),
-            _ => from.to_string(),
-        },
+            if let (Some(fc), Some(tc)) = (parse_position_components(from), parse_position_components(to))
+                && let Some(v) = interpolate_position_components(&fc, &tc, t)
+            {
+                return v;
+            }
+            if t >= 0.5 {
+                to.to_string()
+            } else {
+                from.to_string()
+            }
+        }
         // offset-path：ray↔ray 同 ray-size 角度线性、shape↔shape（coord-box
         // 后缀一致）逐命令插值、path↔path 逐段插值（clip_interp 共享文法通道
         // ——css-motion-1 §offset-path + css-shapes-2 §shape）；异构/异后缀
@@ -3169,11 +3188,28 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
                 _ => None,
             }
         }
-        "offset-anchor" | "offset-position" => {
+        "offset-anchor" => {
             let (fx, fy) = parse_len_pair_pct(from)?;
             let (tx, ty) = parse_len_pair_pct(to)?;
             (fx.1 == tx.1 && fy.1 == ty.1)
                 .then(|| format!("{:.2}{} {:.2}{}", lerp(fx.0, tx.0, t), fx.1, lerp(fy.0, ty.0, t), fy.1))
+        }
+        // 刀k338 face2d：可插值性 gate 与 interp 臂同判域——同单位对先行，
+        // 关键字/calc/mixed 端点形接分量臂（css-values-4 §<position> 双端
+        // 组件逐轴 lerp）；auto/initial/unset 等非 <position> 端点 None =
+        // 非 animatable 不启动（css-transitions §starting-of-transitions，
+        // allow-discrete 走离散翻转；语料 4 组 no-interp 块依赖此语义）。
+        "offset-position" => {
+            if let (Some((fx, fy)), Some((tx, ty))) = (parse_len_pair_pct(from), parse_len_pair_pct(to))
+                && fx.1 == tx.1
+                && fy.1 == ty.1
+            {
+                return Some(format!("{:.2}{} {:.2}{}", lerp(fx.0, tx.0, t), fx.1, lerp(fy.0, ty.0, t), fy.1));
+            }
+            match (parse_position_components(from), parse_position_components(to)) {
+                (Some(fc), Some(tc)) => interpolate_position_components(&fc, &tc, t),
+                _ => None,
+            }
         }
         "offset-path" => clip_interp::interpolate_offset_path(from, to, t),
         "filter" | "backdrop-filter" => interpolate_filter_list(from, to, t),
@@ -4832,6 +4868,62 @@ fn parse_len_pair_pct(s: &str) -> Option<((f64, String), (f64, String))> {
         return None;
     }
     Some((parse_len_pct_val(parts[0])?, parse_len_pct_val(parts[1])?))
+}
+
+/// 刀k338 face2d：offset-position `<position>` 双端分项插值（css-values-4
+/// §<position>——双端逐轴独立 lerp，缺项按 0 参与）。存在性通道：精确端点
+/// t（0/1）用该端点自身分量存在性（发射形 ≡ 端点静态计算值形——expected 侧
+/// setProperty 后经同引擎 gCS 串化，double-gCS 恒等通道，语料 at(0)
+/// `left calc(0% + 480px)` 钉）；外推与中间 t 用双端存在性并集（语料
+/// at(-1) `calc(0% - 8px)` 钉——to 侧 len 分量参与 from 缺项 lerp）。发射形
+/// 与静态保形同款：pct+len → `calc(P% ± Xpx)`（len<0 减形）、纯 pct →
+/// `P%`、纯 len → `Xpx`；{:.2} 发射经 roundNumbers 与静态零项折叠同通道
+/// 归一。非像素长度分量（计算值形理论不达）fail-closed None → 调用方离散
+/// 翻转。https://drafts.csswg.org/css-values-4/#interpolation-position
+fn interpolate_position_components(
+    fc: &[PositionAxisComponents; 2],
+    tc: &[PositionAxisComponents; 2],
+    t: f64,
+) -> Option<String> {
+    let axis = |f: &PositionAxisComponents, c: &PositionAxisComponents, t: f64| -> Option<String> {
+        // 存在性：精确端点取该端点分量；t=0/1 时对侧值恒不参与（lerp 端点
+        // 恒等），外推/中程双侧并集。
+        let (fp, cp, fl, cl) = if t == 0.0 {
+            (f.pct, None, f.len.as_ref(), None)
+        } else if t == 1.0 {
+            (None, c.pct, None, c.len.as_ref())
+        } else {
+            (f.pct, c.pct, f.len.as_ref(), c.len.as_ref())
+        };
+        let px = |l: Option<&LengthValue>| -> Option<f64> {
+            match l {
+                None => Some(0.0),
+                Some(LengthValue::Px(v)) => Some(*v),
+                Some(_) => None,
+            }
+        };
+        let pct_present = fp.is_some() || cp.is_some();
+        let len_present = fl.is_some() || cl.is_some();
+        if !pct_present && !len_present {
+            return None;
+        }
+        let pv = lerp(fp.unwrap_or(0.0), cp.unwrap_or(0.0), t);
+        let lv = lerp(px(fl)?, px(cl)?, t);
+        if pct_present && len_present {
+            Some(if lv < 0.0 {
+                format!("calc({:.2}% - {:.2}px)", pv, -lv)
+            } else {
+                format!("calc({:.2}% + {:.2}px)", pv, lv)
+            })
+        } else if pct_present {
+            Some(format!("{:.2}%", pv))
+        } else {
+            Some(format!("{:.2}px", lv))
+        }
+    };
+    let x = axis(&fc[0], &tc[0], t)?;
+    let y = axis(&fc[1], &tc[1], t)?;
+    Some(format!("{x} {y}"))
 }
 
 // ── mask-position 插值（css-masking-1 §5.3，wptfyi-css 刀 MI/A1）───────────
@@ -7005,15 +7097,15 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
             };
         }
         "offset-position" => {
-            style.offset_position = if value.trim().eq_ignore_ascii_case("normal") {
-                Some(OffsetPositionValue::Normal)
-            } else if value.trim().eq_ignore_ascii_case("auto") {
-                Some(OffsetPositionValue::Auto)
-            } else {
-                parse_len_pair_pct(value).map(|((x, xu), (y, yu))| {
-                    OffsetPositionValue::Position(offset_len_from(x, &xu), offset_len_from(y, &yu))
-                })
-            };
+            // 刀k338 face2d：全文法单点委托（parse_offset_position_value：
+            // normal/auto + 2/4 词 position 关键字轴保形 + calc 混合形，与
+            // 静态声明臂 apply_advanced_property_value 同函数）——此前
+            // parse_len_pair_pct 只收同单位裸对，关键字轴/calc 端点插值产出
+            // 写槽静默丢弃 → ser1==ser0 → canonicalize None → gCS 回落级联
+            // 静态值（face1 offset-path 同类死点勘形定谳）；回写 IR ≡ 静态
+            // 解析 IR → gCS roundtrip 恒等（double-gCS 通道，expected 侧
+            // setProperty 后同过 gCS 串化）。
+            style.offset_position = parse_offset_position_value(value);
         }
         // ── wptfyi-css mask 长手族 applier 臂（2026-11-18 刀 A1）──
         // css-masking-1 §5.3–5.6 长手动画回写：委托 style-system apply_advanced
@@ -11795,6 +11887,93 @@ mod tests {
         assert_eq!(
             interpolate_property_value("offset-position", "auto", "20px 20px", 0.5),
             "20px 20px"
+        );
+    }
+
+    /// 刀k338 face2d：offset-position 关键字轴/calc 混合端点分项插值
+    ///（css-values-4 §<position> 双端逐轴独立 lerp + 存在性通道）。WPT
+    /// offset-position-interpolation 红面①②（CSSA/Transitions/WAAPI 四通道）
+    /// 钉面——发射串经静态 gCS canonicalize 与 expected 字面量 double-gCS
+    /// 恒等（零 px 项折叠/零 % 项保留/{:.2}→roundNumbers 同通道）。
+    #[test]
+    fn test_k338_offset_position_keyword_axis_interpolates() {
+        // 红面①：4 词 edge-offset 端点对——端点存在性形 + 中程/外推并集 lerp。
+        assert_eq!(
+            interpolate_property_value(
+                "offset-position",
+                "left 480px top 400px",
+                "right -140% bottom -60%",
+                0.0
+            ),
+            "calc(0.00% + 480.00px) calc(0.00% + 400.00px)"
+        );
+        assert_eq!(
+            interpolate_property_value(
+                "offset-position",
+                "left 480px top 400px",
+                "right -140% bottom -60%",
+                0.125
+            ),
+            "calc(30.00% + 420.00px) calc(20.00% + 350.00px)"
+        );
+        assert_eq!(
+            interpolate_property_value(
+                "offset-position",
+                "left 480px top 400px",
+                "right -140% bottom -60%",
+                1.0
+            ),
+            "240.00% 160.00%"
+        );
+        assert_eq!(
+            interpolate_property_value(
+                "offset-position",
+                "left 480px top 400px",
+                "right -140% bottom -60%",
+                -1.0
+            ),
+            "calc(-240.00% + 960.00px) calc(-160.00% + 800.00px)"
+        );
+        assert_eq!(
+            interpolate_property_value(
+                "offset-position",
+                "left 480px top 400px",
+                "right -140% bottom -60%",
+                2.0
+            ),
+            "calc(480.00% - 480.00px) calc(320.00% - 400.00px)"
+        );
+        // 红面②：2 词/4 词混合端点对——to 侧 len 分量参与 from 缺项 lerp。
+        assert_eq!(
+            interpolate_property_value("offset-position", "left top", "left 8px bottom 20%", 0.0),
+            "0.00% 0.00%"
+        );
+        assert_eq!(
+            interpolate_property_value("offset-position", "left top", "left 8px bottom 20%", 0.125),
+            "calc(0.00% + 1.00px) 10.00%"
+        );
+        assert_eq!(
+            interpolate_property_value("offset-position", "left top", "left 8px bottom 20%", -1.0),
+            "calc(0.00% - 8.00px) -80.00%"
+        );
+        assert_eq!(
+            interpolate_property_value("offset-position", "left top", "left 8px bottom 20%", 1.0),
+            "calc(0.00% + 8.00px) 80.00%"
+        );
+        // 可插值性 gate 同判域：关键字对 Some；非 <position> 端点（auto/
+        // initial）None = 非 animatable 不启动（allow-discrete 离散登记，
+        // 语料 4 组 no-interp 块语义）。
+        assert_eq!(
+            interpolate_property_value_strict("offset-position", "left top", "left 8px bottom 20%", 0.5).as_deref(),
+            Some("calc(0.00% + 4.00px) 40.00%")
+        );
+        assert_eq!(
+            interpolate_property_value_strict("offset-position", "auto", "20px 20px", 0.5),
+            None
+        );
+        assert_eq!(
+            interpolate_property_value_strict("offset-position", "initial", "20px 20px", 0.5),
+            None
         );
     }
 

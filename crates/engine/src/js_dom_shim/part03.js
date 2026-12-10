@@ -23101,8 +23101,19 @@
           // ＝门独病同形；CSSA 同端点组离散翻转全 Pass）。引擎链在位：strict
           // 臂 normal 对 None＝离散（css-fonts-4 #font-variation-settings-prop
           // normal↔列表 discrete）＋lenient 臂同语义 50% 翻转。
+          // 刀k338 face2d（wptfyi-css，2026-12-10）：offset-position 裸关键字端点
+          // 豁免——③ 门对 auto↔`right 10px top 20%`/20px 20px 端点对置 unsafe
+          // 不注册（offset-position-interpolation 页 WAAPI 残 14F：auto 两向 ×7
+          // 全 t got 恒 underlying '10px 30px'＝门独病法证形；CSSA/CT 通道同端
+          // 点组全 Pass＝引擎离散链无恙，k169/k177/k182 同形）。引擎链在位：
+          // interpolate_property_value offset-position 臂（normal/auto/非
+          // <position> 端点 verbatim 离散翻转，css-values-4 §8.5.6）＋apply 写臂
+          // parse_offset_position_value 全文法受理（css-motion-1 §offset-position
+          // normal | auto | <position>）＋gCS 串化恒等。normal 端点同豁免
+          //（语料语法域内，tick verbatim 通道同面）。
+          // https://drafts.csswg.org/web-animations-1/#processing-a-keyframes-argument
           if ((/^(auto|fit-content|min-content|max-content|stretch|normal|neutral)$/.test(_zgvT) &&
-               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings|font-palette)$/.test(_zwWaapiPropKebab(_zgk)) ||
+               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings|font-palette|offset-position)$/.test(_zwWaapiPropKebab(_zgk)) ||
                  (/^(width|height|min-width|max-width|min-height|max-height)$/.test(_zwWaapiPropKebab(_zgk)) &&
                   /^(auto|fit-content|min-content|max-content|stretch|none)$/.test(_zgvT))))) {
             _zwUnsafe = true; break;
@@ -23178,7 +23189,19 @@
             // BUILD-ENTRY 缺席实证）——引擎 tick 臂 parse_font_stretch_endpoint
             // 连续受理混型（k328 face），帧间单位串不约束插值性，登记放行
             //（css-fonts-4 §font-width-prop、web-animations-1 §5.5）。
-            _zup === 'font-stretch';
+            _zup === 'font-stretch' ||
+            // 刀k338 face2d（wptfyi-css，2026-12-10）：offset-position 混合单位
+            // 端点对豁免——④ 整串单位 multiset 误杀 4 词 edge-offset 对（
+            // `left 480px top 400px` px 集 ↔ `right -140% bottom -60%` % 集 →
+            // 不登记 → WAAPI 全 at 恒 underlying '10px 30px'，offset-position-
+            // interpolation 页残 6F＝门独病法证形；CSSA/CT 通道同端点组引擎分项
+            // lerp 全 Pass＝引擎链无恙唯 shim 门，k233d/k179/k328 同形）。引擎
+            // tick 臂 parse_position_components 关键字轴/calc 混合形分项插值
+            //（css-values-4 §<position> 双端逐轴独立 lerp），帧间单位串不约束
+            // 插值性，WAAPI 登记放行（web-animations-1 §5.5 animate keyframe
+            // 处理）。非复合帧专用（composite/add 族走 _zwIsOp 引擎合成分类面，
+            // composition 页 face2f 域不在本刀）。
+            _zup === 'offset-position';
           // 刀 A1b（css-masking/animations R3，2026-11-18）：position 族逗号列表
           //（mask/background/object-position，css-masking-1 §5.3 文法同 bg-position）
           // 帧间**层数失配**（2 层→1/3 层）被 ④ 整串单位 multiset 误杀——
