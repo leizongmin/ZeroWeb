@@ -10212,16 +10212,16 @@ pub(crate) fn wpt_pipe_headers(query: &str) -> Vec<(String, String)> {
     };
     pipe.split('|')
         .filter_map(|command| {
-            let args = command.strip_prefix("header(")?.strip_suffix(')')?;
+            let args = command.strip_prefix("header(")?;
             // 上游 wptserve pipes.py `header(name, value, append=False)`（wpt pin
             // 3159769 pipes.py:176）——实参按逗号切分，value 恒第二实参，第三实参
             // append 旗标（True=同名头追加不替换），多余额忽略。此前 split_once
             // 形把 append 旗标并入 value（cors-cookies 语料 header(Set-Cookie,
             // a=1,True) → Set-Cookie: "a=1,True"——cookie 值污染 + max-age 属性
             // "0,True" 解析失败 → 清理 cookie 永不过期 → 跨腿 jar 泄漏）。
-            let mut parts = args.split(',');
-            let name = parts.next()?;
-            let value = parts.next()?;
+            let parts = wpt_pipe_split_args(args);
+            let name = parts.first()?;
+            let value = parts.get(1)?;
             Some((
                 percent_encoding::percent_decode_str(name)
                     .decode_utf8_lossy()
@@ -10232,6 +10232,38 @@ pub(crate) fn wpt_pipe_headers(query: &str) -> Vec<(String, String)> {
             ))
         })
         .collect()
+}
+
+/// 上游 wptserve `PipeTokenizer.argument_state`/`get_escape`（wpt pin 3159769
+/// pipes.py:85-111）的实参切分转写：`\` 为转义前缀（`n`→LF、`r`→CR、`t`→TAB，
+/// 其余取字面），未转义 `,` 终结当前实参、未转义 `)` 终结实参列表。cors-expose-star
+/// 语料 `header(Access-Control-Expose-Headers,set-cookie\,*)` 依赖 `\,`——朴素
+/// `split(',')` 会把 value 截成 `set-cookie\` 并丢弃 `*`（expose 通配丢失）；
+/// integrity-policy 语料 `header(Integrity-Policy,blocked-destinations=\(script\))`
+/// 依赖 `\(` `\)`——此前 `strip_suffix(')')` 会吞掉转义 `)` 截断 value。
+fn wpt_pipe_split_args(args: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut chars = args.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                if let Some(esc) = chars.next() {
+                    cur.push(match esc {
+                        'n' => '\n',
+                        'r' => '\r',
+                        't' => '\t',
+                        other => other,
+                    });
+                }
+            }
+            ',' => out.push(std::mem::take(&mut cur)),
+            ')' => break,
+            other => cur.push(other),
+        }
+    }
+    out.push(cur);
+    out
 }
 
 pub(crate) fn wpt_pipe_status(query: &str) -> Option<u16> {
