@@ -6,7 +6,8 @@
 //! 批次把 `if` 臂逐族转注册项并迁四 fetcher 闭包臂（蓝图见 py 普查档 §三）。
 //!
 //! handler 按端点族分文件：[`site`]（站点/先例）、[`xhr`]、[`fetch`]、[`es`]、
-//! [`misc`]——本文件只留底座（类型/表/分派），子模块经 glob use 反供表项。
+//! [`misc`]、[`security_features`]（gen 生成簇 14 端点族，wptfyi-network DC-2
+//! 分片一）——本文件只留底座（类型/表/分派），子模块经 glob use 反供表项。
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -29,14 +30,19 @@ mod es;
 mod fetch;
 mod http_cache;
 mod misc;
+mod security_features;
 mod site;
 mod xhr;
 use es::*;
 use fetch::*;
 use http_cache::*;
 use misc::*;
+use security_features::*;
 use site::*;
 use xhr::*;
+// wptfyi-network DC-2 分片一：gen 端点族 stash 类型与 script fetcher 臂回供
+//（testharness.rs PyEndpointCtx/ScriptRouteCtx 构建点与字段共用）。
+pub(crate) use security_features::{SecurityFeaturesStash, secfeat_script_arm};
 
 /// fetch handler 案级上下文——原闭包捕获的 12 项 per-case 状态收敛；各表
 /// 语义注释随原声明保留在 testharness.rs 构建点（handler per-case 构建、
@@ -67,6 +73,12 @@ pub(crate) struct PyEndpointCtx {
     // dispatch=state 与 test 分支首步取走。per-case 构建、案内键自清、跨案零泄漏，
     // 与 cache_py_stash 同款）。
     pub(crate) http_cache_py_stash: HttpCachePyStash,
+    // wptfyi-network DC-2 分片一：gen 生成簇端点族（common/security-features/
+    // subresource/*.py）案级 stash——`(path, key)` → 值，announce/purge/take 恒
+    // path=/mixed-content；与 script fetcher 臂共享同一 Arc（script.py purge 在
+    // `<script src>` 通道发生，announce/take 在 fetch 桥 xhr.py 通道发生）。
+    // per-case 构建、案内键自清、跨案零泄漏；语义注记见 security_features.rs。
+    pub(crate) secfeat_stash: SecurityFeaturesStash,
     #[allow(dead_code)]
     // 与外层 wpt_cache_py_wrapped_handler 共享同一 Arc（包裹器承载缓存语义；dispatch 内 cache.py 臂直调 fixture）——切片对齐保留
     pub(crate) case_cache: Arc<Mutex<zero_net::HttpCache>>,
@@ -689,6 +701,30 @@ fn py_routes() -> &'static [PyRoute] {
                 "html/infrastructure/urls/resolving-urls/query-encoding/resources/css-tmpl.py",
             ),
             handle: route_query_encoding_css_tmpl,
+        },
+        // wptfyi-network DC-2 分片一：gen 生成簇端点族（common/security-features/
+        // subresource/*.py 14 端点，上游 subresource.py respond() 1:1——
+        // redirection/stash/payload 三段式）。OPTIONS preflight 落前方 blanket 臂
+        //（gen 语料无自定义头 preflight 面）；表序在非 GET 兜底门之后仅 GET 可达
+        //（语料子资源请求恒 GET——上游 wptserve 端点无方法门，PUT/POST 面缺席）。
+        PyRoute {
+            matches: PyRouteMatch::Exacts(&[
+                "common/security-features/subresource/audio.py",
+                "common/security-features/subresource/document.py",
+                "common/security-features/subresource/empty.py",
+                "common/security-features/subresource/font.py",
+                "common/security-features/subresource/image.py",
+                "common/security-features/subresource/referrer.py",
+                "common/security-features/subresource/script.py",
+                "common/security-features/subresource/shared-worker.py",
+                "common/security-features/subresource/static-import.py",
+                "common/security-features/subresource/stylesheet.py",
+                "common/security-features/subresource/svg.py",
+                "common/security-features/subresource/video.py",
+                "common/security-features/subresource/worker.py",
+                "common/security-features/subresource/xhr.py",
+            ]),
+            handle: route_security_features,
         },
     ]
 }

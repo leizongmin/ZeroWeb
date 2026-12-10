@@ -4128,6 +4128,16 @@ fn security_case_skipped(relative: &str, source: &str) -> bool {
         // secure-contexts 的 iframe 内嵌 helper 页（仅作为上游 iframe 用例的载荷，
         // 独立执行必 Fail——resources/ 同类，observers 先例）
         || name.starts_with("postMessage-helper")
+        // wptfyi-network DC-2 分片一（记账完整性）：gen 生成页 worker 形态
+        // （worker-*/sharedworker-*/worklet-* 变体名，helper 驱动、页源无字面
+        // `new Worker(` 标记可匹配）在 runner 无 worker 管道下以「无违规 =
+        // allowed」平凡通过（T6 实证 30 子测试伪过，见 goal evidence 档
+        // T6 记账完整性注记）——按名排除，真实行为面 = script-tag 等纯 window
+        // 形态页。
+        || (relative.contains("/gen/")
+            && (name.starts_with("worker-")
+                || name.starts_with("sharedworker-")
+                || name.starts_with("worklet-")))
     {
         return true;
     }
@@ -5040,6 +5050,24 @@ fn link_style_error_case_uses_http_page(case_name: &str) -> bool {
 /// 引擎 URL 权威端口解析与 location.port 语义仍是真实断言目标。
 fn navigation_case_uses_ported_origin(case_name: &str) -> bool {
     case_name.ends_with("/the-location-interface/location_port.html")
+}
+
+/// wptfyi-network DC-2 分片一：gen 生成簇页锚保真——上游 gen 页由所属 scheme
+/// 测试口服役（`https://…:8443` / `http://…:8000`），页 origin 与
+/// `{{ports[<scheme>][0]}}` 替换值同口同 scheme。runner 缺省锚（https 443 无
+/// 端口）两处撕裂：① `script-src 'self'` 端口严格匹配把 same-origin 臂整簇误判
+/// blocked；② `.http.html` 页变体在 https 锚下 same-http 子资源跨 scheme（页
+/// `script-src 'self'` 误拦 + 混合内容语义走样——T9 实证 same-http 臂
+/// unhandled rejection）。页 scheme 按文件名后缀翻转（`.http.html` → http 锚）。
+/// 导航/net-api 端口化页锚先例（wpt.test:9443 / wpt.test:8000）。
+/// mixed-content/gen、upgrade-insecure-requests/gen 导入批按同形扩谓词。
+fn security_gen_case_uses_ported_origin(case_name: &str) -> bool {
+    case_name.starts_with("content-security-policy/gen/")
+}
+
+/// gen 页变体 http 锚判定（`.http.html` 后缀——上游双变体页的 http 服役形）。
+fn security_gen_case_uses_http_page(case_name: &str) -> bool {
+    security_gen_case_uses_ported_origin(case_name) && case_name.ends_with(".http.html")
 }
 
 /// net-api 六 corpus 共用运行面筛减规则（fetch 脚本头注释同域，双保险）：
@@ -6419,6 +6447,7 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
         || link_style_error_case_uses_http_page(case_name)
         || crate::testharness_page_state::page_state_case_uses_http_page(case_name)
         || origin_api_case_uses_http_page(case_name)
+        || security_gen_case_uses_http_page(case_name)
     {
         "http"
     } else {
@@ -6426,8 +6455,17 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
     };
     // navigation-compat M2-S10：location_port 单案 origin 端口化（https 案锚上游
     // :9443 形态；谓词注释见 navigation_case_uses_ported_origin）。
+    // wptfyi-network DC-2 分片一：gen 生成簇页锚端口化 wpt.test:8444（谓词注释见
+    // security_gen_case_uses_ported_origin——'self' 策略与 same-origin 子资源
+    // {{ports[https][0]}} 替换值同口）。
     let page_authority = if navigation_case_uses_ported_origin(case_name) {
         "wpt.test:9443"
+    } else if security_gen_case_uses_ported_origin(case_name) {
+        if security_gen_case_uses_http_page(case_name) {
+            "wpt.test:8000"
+        } else {
+            "wpt.test:8444"
+        }
     } else if net_api_case_uses_http_page(case_name) || origin_api_case_uses_http_page(case_name) {
         // net-api 二期 M2-S3b：net-api 页锚端口化 wpt.test:8000——上游 wptserve
         // 形态下 get_host_info().HTTP_ORIGIN = http://wpt.test:8000（{{ports[http][0]}}
@@ -7019,7 +7057,7 @@ fn wpt_data_script_fetcher(
     wpt_root: &std::path::Path,
     doc_referrer_policy: Option<String>,
 ) -> Option<zero_webview::ScriptSourceFetcher> {
-    wpt_data_script_fetcher_with_stash(wpt_root, doc_referrer_policy, None, None)
+    wpt_data_script_fetcher_with_stash(wpt_root, doc_referrer_policy, None, None, None)
 }
 
 fn wpt_data_script_fetcher_with_stash(
@@ -7027,10 +7065,14 @@ fn wpt_data_script_fetcher_with_stash(
     doc_referrer_policy: Option<String>,
     serve_custom_stash: Option<ServeCustomResponseStash>,
     cred_cookies: Option<CredentialCookieStash>,
+    secfeat_stash: Option<crate::testharness_py_routes::SecurityFeaturesStash>,
 ) -> Option<zero_webview::ScriptSourceFetcher> {
     let root = wpt_root.to_path_buf();
     let serve_custom_stash = serve_custom_stash.unwrap_or_else(|| std::sync::Arc::clone(&SERVE_CUSTOM_RESPONSE_STASH));
     let cred_cookies = cred_cookies.unwrap_or_default();
+    // wptfyi-network DC-2 分片一：gen 端点族 stash——与 fetch 桥臂同一调用方 Arc
+    //（script.py purge 在 `<script src>`/模块通道发生；None 回落空表）。
+    let secfeat_stash = secfeat_stash.unwrap_or_default();
     Some(std::sync::Arc::new(move |page_url: &str, src: &str| {
         // s338：check-cookie.py 端点仿真（上游 wptserve handler 不在语料——动态
         // import credentials mode 判据面回体 `window.<id> = '<result>';`，result ∈
@@ -7215,6 +7257,7 @@ fn wpt_data_script_fetcher_with_stash(
             root: &root,
             doc_referrer_policy: &doc_referrer_policy,
             serve_custom_stash: &serve_custom_stash,
+            secfeat_stash: &secfeat_stash,
         };
         let env = ScriptFetchEnv {
             json_intent: &json_intent,
@@ -7392,6 +7435,10 @@ struct ScriptRouteCtx<'a> {
     root: &'a std::path::Path,
     doc_referrer_policy: &'a Option<String>,
     serve_custom_stash: &'a ServeCustomResponseStash,
+    // wptfyi-network DC-2 分片一：gen 端点族 stash（script.py purge/check-scheme
+    // 臂消费——与 fetch 桥 xhr.py announce/take 臂同一案级 Arc，见
+    // testharness_py_routes::security_features）。
+    secfeat_stash: &'a crate::testharness_py_routes::SecurityFeaturesStash,
 }
 
 /// script fetcher per-call 派生值（P3 前置算出，借用形——R1 scripty 链尾段仍按
@@ -8057,14 +8104,25 @@ fn route_script_echo_referrer(
     Ok(format!("window.referrers[\"{uid}\"] = \"{referer}\";"))
 }
 
-/// route_script_subresource_script 臂——注册表切片六 6b 迁入，体逐字节保持（dedent + ctx/env 重绑定）。
+/// route_script_subresource_script 臂——注册表切片六 6b 迁入（dedent + ctx/env
+/// 重绑定）。wptfyi-network DC-2 分片一扩形：带 `action=`/`redirection=` 查询的
+/// gen 端点请求落 [`crate::testharness_py_routes::secfeat_script_arm`]（stash
+/// purge/check-scheme + 模板载荷，与 fetch 桥 xhr.py 臂同一案级 stash）；无查询
+/// 的裸 script.py 维持 s124 modulepreload stub（判据仅 onload 到场）。
 fn route_script_subresource_script(
-    _ctx: &ScriptRouteCtx,
+    ctx: &ScriptRouteCtx,
     _env: &ScriptFetchEnv,
     _page_url: &str,
-    _src: &str,
+    src: &str,
     _clean: &str,
 ) -> Result<String, String> {
+    let query = src.split('?').nth(1).unwrap_or("");
+    let gen_request = wpt_query_value(query, "action").is_some() || wpt_query_value(query, "redirection").is_some();
+    if gen_request
+        && let Some(result) = crate::testharness_py_routes::secfeat_script_arm(ctx.secfeat_stash, ctx.root, src)
+    {
+        return result;
+    }
     // s124：script.py 端点仿真（上游 wptserve handler 不在语料——modulepreload
     // cross-origin referrerpolicy 页的取回目标
     // `https://{{domains[www1]}}:{{ports[https][0]}}/common/security-features/
@@ -9128,7 +9186,7 @@ fn run_canvas_worker_case(wpt_root: &Path, harness_source: &str, relative: &str)
 /// 既有单测签名面——回落进程级静态 stash（见 [`SERVE_CUSTOM_RESPONSE_STASH`]）。
 #[cfg(test)]
 fn wpt_data_fetch_handler(wpt_root: &std::path::Path) -> Option<zero_engine::fetch_bridge::FetchHandler> {
-    wpt_data_fetch_handler_with_stash(wpt_root, None, None)
+    wpt_data_fetch_handler_with_stash(wpt_root, None, None, None)
 }
 
 /// reftest 脚本沙箱 fetch 桥复用入口（s304）——无 stash 变体（进程级静态 stash 回落，
@@ -9136,13 +9194,14 @@ fn wpt_data_fetch_handler(wpt_root: &std::path::Path) -> Option<zero_engine::fet
 pub(crate) fn reftest_mutation_fetch_handler(
     wpt_root: &std::path::Path,
 ) -> Option<zero_engine::fetch_bridge::FetchHandler> {
-    wpt_data_fetch_handler_with_stash(wpt_root, None, None)
+    wpt_data_fetch_handler_with_stash(wpt_root, None, None, None)
 }
 
 fn wpt_data_fetch_handler_with_stash(
     wpt_root: &std::path::Path,
     serve_custom_stash: Option<ServeCustomResponseStash>,
     cred_cookies: Option<CredentialCookieStash>,
+    secfeat_stash: Option<crate::testharness_py_routes::SecurityFeaturesStash>,
 ) -> Option<zero_engine::fetch_bridge::FetchHandler> {
     let root = wpt_root.to_path_buf();
     // s338：credentials 判据面 cookie 表——案级共享（set-cookie.py fetch 臂写入、
@@ -9200,6 +9259,10 @@ fn wpt_data_fetch_handler_with_stash(
     // testharness_py_routes::http_cache——46 号 M3 普查档 P-A 池分工「47 号只写
     // 端点表」；take/put-back 与 dispatch=state 取走语义同 cache_py_stash 款）。
     let http_cache_py_stash = std::sync::Arc::default();
+    // wptfyi-network DC-2 分片一：gen 端点族 stash（fetch 桥臂与 script fetcher
+    // 臂共享调用方传入的同一 Arc；None 回落空表——test 包装零共享，语义注记见
+    // testharness_py_routes::security_features）。
+    let secfeat_stash = secfeat_stash.unwrap_or_default();
     // http-cache goal M1-b：案级 HTTP 缓存（DC-3 单实现——直接复用 zero-net
     // HttpCache，与浏览器通道同一缓存语义层；包裹器见 wpt_cache_py_wrapped_handler）。
     let case_cache = std::sync::Arc::new(std::sync::Mutex::new(zero_net::HttpCache::new()));
@@ -9222,6 +9285,7 @@ fn wpt_data_fetch_handler_with_stash(
         vary_value_override: std::sync::Arc::clone(&vary_value_override),
         cache_py_stash: std::sync::Arc::clone(&cache_py_stash),
         http_cache_py_stash,
+        secfeat_stash,
         case_cache: std::sync::Arc::clone(&case_cache),
     });
     let base: zero_engine::fetch_bridge::FetchHandler =
@@ -10169,6 +10233,10 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
     // 与 script fetcher（check-cookie.py 模块取回面）两闭包同一 Arc，每案新建
     //（跨案泄漏面自清，同 [`ServeCustomResponseState`] 案级口径）。
     let cred_cookies: CredentialCookieStash = std::sync::Arc::default();
+    // wptfyi-network DC-2 分片一：gen 端点族案级 stash（fetch 桥 + script fetcher
+    // 两通道共享；per-case 新建、案内键自清——gen 页 announce/purge/take 判据键
+    // = 页内 guid()，跨案不泄漏）。
+    let secfeat_stash: crate::testharness_py_routes::SecurityFeaturesStash = std::sync::Arc::default();
     // test262 `$262.agent` 面案级 worker 终结：回收上一案的宿主 worker 表（agent
     // 忙等自旋线程不跨案存续；宿主未装填的非 test262 通道零操作）。
     test262_worker_host::terminate_all();
@@ -10201,10 +10269,14 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
         // R34xx：fetch() 本地资源（2d.composite.image.* fetch+createImageBitmap 路径）。
         // s338：credentials 判据面 cookie 表案级共享（set-cookie fetch 臂 + check-cookie
         // script 取回臂两闭包同一 Arc，每案新建）。
+        // wptfyi-network DC-2 分片一：gen 端点族 stash 同款案级共享——fetch 桥
+        // xhr.py announce/take 臂与 script fetcher script.py purge/check-scheme 臂
+        // 同一 Arc（每案新建；gen 页三段式判据面跨两通道取值）。
         fetch_handler: wpt_data_fetch_handler_with_stash(
             wpt_root,
             Some(std::sync::Arc::clone(&serve_custom_stash)),
             Some(std::sync::Arc::clone(&cred_cookies)),
+            Some(std::sync::Arc::clone(&secfeat_stash)),
         ),
         // R34xx（G6）：.worker.js 变体 + worker importScripts 的脚本源。
         script_source_fetcher: wpt_data_script_fetcher_with_stash(
@@ -10212,6 +10284,7 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
             extract_meta_referrer_policy(source),
             Some(std::sync::Arc::clone(&serve_custom_stash)),
             Some(cred_cookies),
+            Some(secfeat_stash),
         ),
         // s256（动态 import 延迟决议）：native 通道外链 module 取回延迟——trickle
         // 管道（`?pipe=trickle(dN)`）建模为真实网络秒级延迟。runner 同步 fetcher
@@ -15913,10 +15986,12 @@ mod tests {
             Path::new("/nonexistent-wpt-root"),
             None,
             Some(std::sync::Arc::clone(&stash)),
+            None,
         )
         .unwrap();
         let fetcher =
-            wpt_data_script_fetcher_with_stash(Path::new("/nonexistent-wpt-root"), None, None, Some(stash)).unwrap();
+            wpt_data_script_fetcher_with_stash(Path::new("/nonexistent-wpt-root"), None, None, Some(stash), None)
+                .unwrap();
         let make_req = |url: String| zero_engine::fetch_bridge::FetchRequest {
             url,
             method: "GET".to_string(),
