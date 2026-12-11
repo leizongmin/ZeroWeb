@@ -5113,7 +5113,13 @@
   function _zw_blob_type(s) {
     if (s === '') return '';
     var mime = _zwParseMimeType(s);
-    return mime === null ? '' : _zwSerializeMimeType(mime);
+    // 刀xhre-sprn2：Blob type 参数值小写化（File API Blob 构造器浏览器行为——
+    // WPT setrequestheader-content-type「new Blob lowercases the type argument」锚：
+    // application/xml;charset=ASCII → charset=ascii）。MIME 序列化本体（fetch spec）
+    // 参数值逐字保值——故仅 Blob type 槽在此追加值小写，_zwSerializeMimeType 不动。
+    //   https://w3c.github.io/FileAPI/#blob-constructor
+    return mime === null ? ''
+      : _zwSerializeMimeType(mime).replace(/=[^;]*/g, function (_m) { return _m.toLowerCase(); });
   }
   // WebIDL [Clamp] long long 转换（FileAPI Blob.slice start/end）：ToNumber → NaN→0 →
   // clamp [−2^63, 2^63−1] → **最近整数取整、恰半取偶**（0.5→0、1.5→2、2.5→2、3.5→4——

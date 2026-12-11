@@ -8550,6 +8550,13 @@
     }
   }
 
+  // 刀xhre-sprn2：wire 响应构造旁路旗标——网络响应不经 Response 构造器的
+  // status ∈ [200,599] RangeError 校验（fetch spec：RangeError 仅施于 JS 构造器
+  // 入参；HTTP 网络层任意状态码合法透传——status-error/status-basic/status-async
+  // 族 699 腿 assert status 699 面，旧实现构造抛 RangeError → status 0 / sync 抛
+  // RangeError）。try/finally 复位防异常路径泄漏。
+  //   https://fetch.spec.whatwg.org/#dom-response
+  var _zwResponseCtorFromWire = false;
   // 解析 host→JS wire 为 Response。`__zwfr:` 前缀 → status/statusText/headers/body；
   // `__zw_fetch_error:` 或非 wire → 落 _makeResponse（错误 / 旧路径兼容）。
   function _makeResponseFromWire(raw) {
@@ -8626,7 +8633,13 @@
         _wirePairs.push([_hwK, _hwV]);
       }
     }
-    var response = new Response(bodyArg, { status: status, statusText: statusText, headers: _wirePairs });
+    _zwResponseCtorFromWire = true;
+    var response;
+    try {
+      response = new Response(bodyArg, { status: status, statusText: statusText, headers: _wirePairs });
+    } finally {
+      _zwResponseCtorFromWire = false;
+    }
     if (!_wireHasCT) {
       try { response.headers.delete('content-type'); } catch (_eCtWire) {}
     }
@@ -11822,8 +11835,9 @@
     //    TypeError；0x7F 同段排除（HTTP reason-phrase 可见字节面）；
     // ③ null body status（204/205/304）带非空 body → TypeError（initialize 步）。
     //    body === '' 放行——内部 wire 路径（_makeResponseFromWire）空体与 null 体不分，
-    //    304/204 空响应构造不得炸（语料钉非空体 "body" 面）。
-    if (init.status != null && (status < 200 || status > 599)) {
+    //    304/204 空响应构造不得炸（语料钉非空体 "body" 面）。刀xhre-sprn2：wire
+    //    构造路径（_zwResponseCtorFromWire）跳过 RangeError——HTTP 网络状态码不设界。
+    if (init.status != null && (status < 200 || status > 599) && !_zwResponseCtorFromWire) {
       throw new RangeError('Response status must be in range 200-599, got ' + status);
     }
     var statusText = init.statusText != null ? String(init.statusText) : '';

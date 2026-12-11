@@ -157,9 +157,17 @@
       // 步骤 8 —— open-url-fragment 页「fragment is removed from URL before
       // request」面：请求 URL 剥 #fragment（requri.py?help=#foobar → ?help=）。
       // 已解析 href 内 query 部 # 已 %23 化，字符串剥尾段安全。
-      if (self._zwXhrBaseUrl && typeof globalThis.URL === 'function') {
+      // 刀xhre-sprn2：基 URL 回落 document.baseURI（xhr.spec open 步骤 4——URL 按
+      // document base URL 解析；open-url-base 族 <base> 面：静态 head 内 base、
+      // open 前 appendChild(base) 动态插入均按 base 解析（baseURI 动态求值），
+      // base 于 open 后插入不回溯（open 时点解析）。_zwXhrBaseUrl 仅 iframe 路径
+      // 设置——主文档此前未接线。baseURI 缺席/异常回落 _zwResolveFetchUrl 原路。
+      //   https://xhr.spec.whatwg.org/#dom-xmlhttprequest-open
+      var _zwXbBase = self._zwXhrBaseUrl ||
+        (globalThis.document && globalThis.document.baseURI) || '';
+      if (_zwXbBase && typeof globalThis.URL === 'function') {
         try {
-          var _frU = new globalThis.URL(String(url), self._zwXhrBaseUrl);
+          var _frU = new globalThis.URL(String(url), _zwXbBase);
           _frU.hash = '';
           return _frU.href;
         } catch (_eXhrUrl) {}
@@ -250,6 +258,13 @@
       }
       self._zwXhrAborted = false;
       self._zwXhrSent = false;
+      // 刀xhre-sprn2：open() 清请求头记录（xhr.spec open 步骤 11——author request
+      // headers list 重置；setrequestheader-open-setrequestheader「Set headers record
+      // should have been cleared by open」/open-after-setrequestheader 面：open 前的
+      // setRequestHeader 不得泄漏到 re-open 后的请求）。_zwXhrHeaderCase 同步清。
+      //   https://xhr.spec.whatwg.org/#the-open()-method
+      self._zwXhrHeaders = {};
+      self._zwXhrHeaderCase = {};
       // net-api M5-S11：open() 重置响应（xhr.spec §the open()-method——response 置
       // network error，响应面全清——getallresponseheaders-after-reuse「复用对象不得
       // 返回上一响应的头」面）。
@@ -269,7 +284,11 @@
       // method can be invoked before the open() method」（overridemimetype
       // unsent 态案：open 前设 Shift-JIS override，open/send 后仍须生效）。
       // https://xhr.spec.whatwg.org/#the-open()-method
-      changeReadyState(1);
+      // 刀xhre-sprn2：readystatechange 仅 UNSENT→OPENED 迁移发射（open-open-send/
+      // open-sync-open-send/open-send-open 族——open-open-send 期望 [1,2,3,4]，
+      // 旧实现 OPENED 内 re-open 二次发射 rs(1) 多记）；OPENED 态 re-open 不重复
+      // 派发（其余状态迁移语义不变）。
+      if (self.readyState !== 1) changeReadyState(1);
     };
     // net-api M3-S2：responseType 状态机（xhr.spec §4.6.6）——枚举外忽略（nosuchtype 面）；
     // LOADING/DONE → InvalidStateError；sync 标记 + OPENED → InvalidAccessError。
@@ -587,7 +606,7 @@
     // responseType 效果：json → 解析（失败 null）；arraybuffer → Uint8Array；blob →
     // Blob（type = final MIME——CT 解析，null 回落 override，仍 null → text/xml，
     // xhr.spec §4.7.3 text/xml 回落）；text/'' → responseText。
-    self._zwFillFromResponse = function(response, bytesOverride) {
+    self._zwFillFromResponse = function(response, bytesOverride, syncMode) {
       if (self._zwXhrAborted) return;
       if (!response || response.status === 0 || response.type === 'error') {
         self._zwXhrSent = false; // request error steps 步骤 2：send() invoked 撤销
@@ -618,7 +637,7 @@
           self._zwXhrResponseHeaders[String(name).toLowerCase()] = String(value);
         });
       }
-      changeReadyState(2);
+      if (!syncMode) changeReadyState(2);
       var bytes = bytesOverride != null ? bytesOverride
         : (response._bodyBytes != null ? response._bodyBytes
         : _zw_utf8_encode(response._bodyText == null ? '' : String(response._bodyText)));
@@ -689,7 +708,11 @@
         // net-api 二期 M2：https://xhr.spec.whatwg.org/#the-response-attribute —— blob 的
         // type = final MIME **直设**，不走 Blob 构造器 type 判据（override 逐字使用面含
         // 参数大小写，xhr overridemimetype-blob 族；构造器判据会小写化+范围清洗）。
-        var blobResp = new Blob([bytes]);
+        // 刀xhre-sprn2：part 字节化——bytes 可为 _zw_utf8_encode 产物（普通 Array），
+        // 直传 Blob 构造器按 USVString 臂 String(Array) 逗号串化（response-data-blob/
+        // send-data-blob 「72,101,108,108,111」csv 面根因）；Uint8Array 包装后走
+        // BufferSource 臂字节保真。
+        var blobResp = new Blob([new Uint8Array(bytes)]);
         blobResp.type = finalMime;
         self.response = blobResp;
       } else if (rt === 'document') {
@@ -803,17 +826,21 @@
           }
         }
       }
-      changeReadyState(3);
-      // net-api M4-S21：LOADING readystatechange 可多次发射（spec processBodyChunk——
-      // 每块一发；finite 模型两次——event-readystatechange-loaded「>1」面）。
-      changeReadyState(3);
-      // net-api M4-S21：progress（spec handle response end-of-body 步骤 6——async 限定；
       // length = Content-Length 提取（非整数 → 0），computable = length ≠ 0——§5.1 fire
-      // 语义，firing-events-http-{content-length,no-content-length} 面）。
+      // 语义，firing-events-http-{content-length,no-content-length} 面。刀xhre-sprn2：
+      // clVal 提取置于 syncMode 门之外——load/loadend 两臂共用（sync load(12,12,true)
+      // 事件序面依赖 total/computable 同源）。
       var clVal = parseInt(self._zwXhrResponseHeaders['content-length'], 10);
       if (isNaN(clVal) || clVal < 0) clVal = 0;
-      if (self._zwXhrAsync !== false) {
-        fireP('progress', bytes.length, clVal, clVal !== 0);
+      if (!syncMode) {
+        changeReadyState(3);
+        // net-api M4-S21：LOADING readystatechange 可多次发射（spec processBodyChunk——
+        // 每块一发；finite 模型两次——event-readystatechange-loaded「>1」面）。
+        changeReadyState(3);
+        // net-api M4-S21：progress（spec handle response end-of-body 步骤 6——async 限定）。
+        if (self._zwXhrAsync !== false) {
+          fireP('progress', bytes.length, clVal, clVal !== 0);
+        }
       }
       self._zwXhrSent = false; // handle response end-of-body 步骤 8：send() invoked 撤销
       changeReadyState(4);
@@ -876,7 +903,11 @@
         // net-api M4-S21：XHR 本体 loadstart 恒 (0, 0, false)（spec fire progress event
         // 步骤 11.1——total 量纲归 upload 目标；readyState 仍 OPENED——handler 内
         // open() 合法，setRequestHeader/withCredentials/send() 因 send flag 抛）。
-        fireP('loadstart', 0, 0, false);
+        // 刀xhre-sprn2：sync 不发 loadstart（spec send 步骤 12——loadstart 经
+        // process request body end 队任务发射，同步臂任务不排——send-sync-{no-,}
+        // response-event-order 期望 [4, load, loadend]/[1,4,load,loadend] 无 loadstart
+        // 面；旧实现恒发使两腿多记 loadstart）。
+        if (self._zwXhrAsync !== false) fireP('loadstart', 0, 0, false);
       } catch (_eLs) {}
       // net-api M4-S21：spec send 步骤 11.6——loadstart 后 state 非 opened 或 send()
       // invoked 已撤 → return（handler 内 abort()/open() 面：不发题、无 upload 事件）。
@@ -928,6 +959,17 @@
         } catch (_eXhrCredUrl) {}
       }
       var xhrAuthRetried = false;
+      // 刀xhre-sprn2：同步 request error steps 收口（xhr.spec #request-error-steps——
+      // 同步旗标置下错误面：send() flag 撤销 + state DONE（rs(4) 发射）+ 同步抛
+      // NetworkError；事件不发——spec 事件步仅异步路径排任务）。旧实现 scheme 分派
+      // reject/混合内容臂裸抛（send-network-error-sync-events 两腿「expected 4 but
+      // got 1」根因）。
+      //   https://xhr.spec.whatwg.org/#request-error-steps
+      function _zwSyncRequestErrorThrow() {
+        self._zwXhrSent = false;
+        changeReadyState(4);
+        throw new (globalThis.DOMException || Error)('Failed to fetch', 'NetworkError');
+      }
       // net-api M3-S2：同步 XHR（open async=false）——host `__zw_fetch` 同步契约直返
       //（runner 路径；异步 host 回空 wire → error 路径，浏览器同步 XHR 已知限制）。
       // net-api M4-S14：同步 XHR scheme 分派先行（data:/blob: shim 侧 store 视角——
@@ -938,11 +980,20 @@
           _headersToWire(self._zwXhrHeaders, self._zwXhrHeaderCase));
         if (schemeHit) {
           if (schemeHit.reject) {
-            throw new (globalThis.DOMException || Error)(
-              'A network error occurred.', 'NetworkError');
+            _zwSyncRequestErrorThrow();
           }
-          self._zwFillFromResponse(schemeHit.response, null);
+          self._zwFillFromResponse(schemeHit.response, null, true);
           return;
+        }
+        // 刀xhre-sprn2：原始 URL 非 http(s)/data/blob scheme → NetworkError（fetch
+        // spec scheme fetch——仅 http(s) 达网络层，data/blob shim 分派已处理；其余
+        // scheme（mailto:/tel:/foobar: 等）旧实现落 host 桥本地路由回 200/404 静默
+        // 填充）。
+        //   https://fetch.spec.whatwg.org/#scheme-fetch
+        var _zwSyncSchemeM = /^([A-Za-z][A-Za-z0-9+.\-]*):/.exec(self._zwXhrUrl);
+        var _zwSyncScheme = _zwSyncSchemeM ? _zwSyncSchemeM[1].toLowerCase() : '';
+        if (_zwSyncScheme !== '' && _zwSyncScheme !== 'http' && _zwSyncScheme !== 'https') {
+          _zwSyncRequestErrorThrow();
         }
       }
       // 刀mixed-1（wptfyi-network DC-2）：同步 XHR mixed-content 门——异步臂门在
@@ -962,7 +1013,7 @@
           if (_zwReqMcSync.indexOf('http://') === 0 && _zwUirPagePolicy()) {
             self._zwXhrUrl = 'https://' + _zwReqMcSync.slice('http://'.length);
           } else {
-            throw new (globalThis.DOMException || Error)('A network error occurred.', 'NetworkError');
+            _zwSyncRequestErrorThrow();
           }
         }
       }
@@ -1018,7 +1069,24 @@
         // byte-wire 二进制保真（原 String(body) → '[object Blob]' 线上垃圾）+ 派生 CT +
         // UA Content-Length。
         var syncBody = '';
-        var syncHeaders = _headersToWire(self._zwXhrHeaders, self._zwXhrHeaderCase);
+        // 刀xhre-sprn2：请求 wire 直串化（不经 Headers 构造归一）——XHR
+        // setRequestHeader 已按 spec 逐腿 normalize（剥首尾 HTTP 空白）+ 同名
+        // combine；Headers 构造的二次归一会再剥合并值**尾随**空白（
+        // setrequestheader-combining 期望「, , , , x\tx, 」尾空格——上游 wptserve
+        // 逐字节回显）。键已小写 + case 表保线上首见名形。
+        //   https://xhr.spec.whatwg.org/#the-setrequestheader()-method
+        var syncHeaders = '';
+        for (var _zwSHk in self._zwXhrHeaders) {
+          if (!Object.prototype.hasOwnProperty.call(self._zwXhrHeaders, _zwSHk)) continue;
+          // R3221：forbidden request-header 线上出口过滤——异步漏斗经 `_headersToWire`
+          // guard-request 同语义；缺此则 JS 设禁头经同步直串化泄漏
+          //（setrequestheader-header-forbidden 两腿 P2F）。
+          //   https://fetch.spec.whatwg.org/#forbidden-header-name
+          if (_zwIsForbiddenReqHeader(_zwSHk, String(self._zwXhrHeaders[_zwSHk]))) continue;
+          syncHeaders = (syncHeaders ? syncHeaders + '\x1e' : '') +
+            ((self._zwXhrHeaderCase && self._zwXhrHeaderCase[_zwSHk]) || _zwSHk) +
+            '\x1e' + _zwWireEscape(String(self._zwXhrHeaders[_zwSHk]));
+        }
         if (body instanceof Blob) {
           syncBody = _zwEncodeBytesPrefix(_zw_blobBytes(body));
           if ((body.type || '') && !_zwHasHeader(syncHeaders, 'content-type')) {
@@ -1046,11 +1114,17 @@
               'application/x-www-form-urlencoded;charset=UTF-8');
           }
         }
-        if (syncBody && !_zwHasHeader(syncHeaders, 'content-length')) {
+        // 刀xhre-sprn2：POST/PUT 空体补 Content-Length: 0（xhr.spec send()——POST/
+        // PUT 方法请求体槽恒携带长度；send-entity-body-{none,empty} 族 sync 腿
+        // getResponseHeader('x-request-content-length') 期望 "0"（HEAD 维持无 CL——
+        // 期望 "NO"）。镜像异步漏斗「POST 缺体补 CL:0」先例（M2-S10）。
+        //   https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
+        if ((syncBody || self._zwXhrMethod === 'POST' || self._zwXhrMethod === 'PUT') &&
+            !_zwHasHeader(syncHeaders, 'content-length')) {
           var syncCl = 0;
-          if (syncBody.indexOf('__zw_bytes:') === 0) {
+          if (syncBody && syncBody.indexOf('__zw_bytes:') === 0) {
             syncCl = syncBody.slice('__zw_bytes:'.length).split(',').length;
-          } else {
+          } else if (syncBody) {
             syncCl = new TextEncoder().encode(syncBody).length;
           }
           syncHeaders = _zwAddHeader(syncHeaders, 'Content-Length', String(syncCl));
@@ -1139,6 +1213,23 @@
             }
           }
         }
+        // 刀xhre-sprn2：同步臂缺省请求头补齐（镜像异步漏斗 M2-S3c——仅缺省补齐不
+        // 覆盖显式头；header-user-agent-sync/send-accept/send-accept-language 族）。
+        // 置于 preflight 块之后：preflight 最小集名单与 _zwPreNamesOf 的 ACRH 计算
+        // 消费补齐前的 syncHeaders——Accept-Language 不入预检名单（异步漏斗同注记：
+        // 名单逻辑恒入名单，补齐进预检会扰动 cors 族既有面）。
+        //   https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
+        if (!_zwHasHeader(syncHeaders, 'user-agent')) {
+          syncHeaders = _zwAddHeader(syncHeaders, 'User-Agent',
+            (typeof navigator !== 'undefined' && navigator.userAgent) || 'ZeroBrowser');
+        }
+        if (!_zwHasHeader(syncHeaders, 'accept')) {
+          syncHeaders = _zwAddHeader(syncHeaders, 'Accept', '*/*');
+        }
+        if (!_zwHasHeader(syncHeaders, 'accept-language')) {
+          syncHeaders = _zwAddHeader(syncHeaders, 'Accept-Language',
+            (typeof navigator !== 'undefined' && navigator.language) || 'en-US');
+        }
         // net-api M4-S17：同步路径 redirect 跟随（与异步同规——301/302 POST→GET、303
         // GET 丢体、307/308 保持；上限 20；跨源跳带文档 Origin）。
         var syncT0 = (typeof _perfNow === 'function') ? _perfNow() : 0;
@@ -1149,8 +1240,8 @@
         var syncAuthRetried = false;
         // 刀⑤（wptfyi-network DC-2 分片二）：同步 XHR Referer 发射——与异步通道
         // （globalThis.fetch 内 M4-S25 臂）同规。策略 = 文档 meta referrer（缺省
-        // SGO）；线缆名小写 `referer`（gen 端点族 JSON 回显按 wire 逐字，判据读
-        // `headers.referer` 小写键）。置于 preflight 块之后：_zwPreNamesOf 恒跳过
+        // SGO）；线缆名大写 `Referer`（刀xhre-sprn2——浏览器线缆惯例，open-referer
+        // inspect-headers 回显逐字面）。置于 preflight 块之后：_zwPreNamesOf 恒跳过
         // referer → ACRH 名单零扰动，此处注入不再影响上方名单计算。
         // https://fetch.spec.whatwg.org/#determine-request-s-referrer
         if (!_zwHasHeader(syncHeaders, 'referer')) {
@@ -1164,7 +1255,11 @@
           var _zwSyncRefOut = _zwReferrerPolicyOut(_zwSyncRefPolicy, _zwSyncRefUrl,
             _zwSyncTgtCross, _zwSyncOriginOnly, _zwSyncDowngrade, false);
           if (_zwSyncRefOut) {
-            syncHeaders = _zwAddHeader(syncHeaders, 'referer', _zwSyncRefOut);
+            // 刀xhre-sprn2：线缆名 `Referer`（浏览器线缆惯例大写——open-referer 页
+            // inspect-headers 回显按收点名逐字，期望「Referer: <href>」；旧小写名
+            // 回显「referer:」失配。异步通道 referer 由宿主按 referrer 参附加，本臂
+            // 改名不影响其 wire；同步通道若后续接 gen 判据需带名适配）。
+            syncHeaders = _zwAddHeader(syncHeaders, 'Referer', _zwSyncRefOut);
           }
         }
         for (;;) {
@@ -1173,13 +1268,15 @@
             syncHeaders, syncBody,
             '', '', 'cors', 'follow', _zwWithCreds ? 'include' : 'same-origin');
           var syncProbe = _makeResponseFromWire(syncWire);
-          // net-api M2：响应头值含 NUL → 同步 send 同步抛 NetworkError（xhr.spec
-          // send() handle errors：async false 下错误同步抛——headers-normalize-
-          // response NUL 族 assert_throws_dom 面；__zwFetchErrorTag 窄化识别，其余
-          // 错误维持既有 error 事件语义）。
-          // https://xhr.spec.whatwg.org/#the-send()-method
-          if (syncProbe.__zwFetchErrorTag === 'header-value-nul') {
-            throw new (globalThis.DOMException || Error)('Failed to fetch', 'NetworkError');
+          // 刀xhre-sprn2：错误 wire 同步抛 NetworkError（xhr.spec request error
+          // steps——send-network-error-sync-events「http URL」坏端口腿、
+          // xmlhttprequest-network-error-sync 不可达主机面：旧实现仅 header-value-nul
+          // 窄化抛，连接失败落 fill 臂静默无抛；空 wire 同按错误处置——同步契约恒
+          // 带 wire，空回即宿主失败）。READY 态收口由 _zwSyncRequestErrorThrow 统一
+          //（state DONE + rs(4)）。
+          //   https://xhr.spec.whatwg.org/#request-error-steps
+          if (!syncWire || syncProbe.__zwFetchErrorTag != null) {
+            _zwSyncRequestErrorThrow();
           }
           // net-api M3：401 Basic 挑战透明重试（同源一次，401 不透传 JS——
           // 挑战流 x-challenge DID/DID-NOT 断言面；凭据门见
@@ -1208,15 +1305,23 @@
             syncLoc = syncProbe.headers.get('Location');
           }
           if (!syncLoc || syncHops >= 20) {
+            // 刀xhre-sprn2：跳数上限触顶（Location 仍在场）→ NetworkError
+            //（fetch spec HTTP-redirect fetch 超限同 network error；send-redirect-
+            // infinite-sync「infinite loop; sync」、xmlhttprequest-network-error-sync
+            // infinite-redirects.py 面——旧实现填末跳 302 响应无抛）。
+            //   https://fetch.spec.whatwg.org/#http-redirect-fetch
+            if (syncHops >= 20) {
+              _zwSyncRequestErrorThrow();
+            }
             // net-api M5-S11：sync XHR bad-chunk（体中段网络错误）——send() 同步抛
             // NetworkError（response-body-errors sync 腿；spec：fetch 出错 → 同步
             // send 抛网络错误）。
             if (syncProbe._bodyErrorAfter != null) {
-              throw new (globalThis.DOMException || Error)('Failed to fetch', 'NetworkError');
+              _zwSyncRequestErrorThrow();
             }
             if (syncHops > 0 && syncLoc === null) {
               try { syncProbe.url = syncUrl; } catch (_eSyncUrl) {}
-              self._zwFillFromResponse(syncProbe, null);
+              self._zwFillFromResponse(syncProbe, null, true);
               // Resource Timing（M3 slice 1）：sync XHR 传输不经 fetch 包裹（__zw_fetch
               // 同步线协议）——**延迟到任务**补条目（buffer-full-add-then-clear 锚定：
               // 同步完成 XHR 的条目在后续任务才入账，本任务内 clear/resize 先生效——
@@ -1245,7 +1350,7 @@
             } catch (_eSyncCors) {
               throw new (globalThis.DOMException || Error)('Failed to fetch', 'NetworkError');
             }
-            self._zwFillFromResponse(syncProbe, null);
+            self._zwFillFromResponse(syncProbe, null, true);
             var _rtSyncMeta2 = syncProbe ? syncProbe.__zwRtMeta : null;
             setTimeout(function () {
               try {
@@ -1263,8 +1368,27 @@
           } catch (_eSyncHopCors) {
             throw new (globalThis.DOMException || Error)('Failed to fetch', 'NetworkError');
           }
+          // 刀xhre-sprn2：Location 不可解析 → NetworkError（fetch spec HTTP-redirect
+          // fetch——locationURL failure → network error；send-redirect-bogus-sync 族
+          // 旧实现静默回落原 URL 重发）。
+          //   https://fetch.spec.whatwg.org/#http-redirect-fetch
           var syncNext = syncUrl;
-          try { syncNext = new globalThis.URL(syncLoc, syncUrl).href; } catch (_eSyncLoc) {}
+          try {
+            syncNext = new globalThis.URL(syncLoc, syncUrl).href;
+          } catch (_eSyncLoc) {
+            _zwSyncRequestErrorThrow();
+          }
+          // 刀xhre-sprn2：重定向跳非 HTTP(S) scheme → NetworkError（fetch spec
+          // HTTP-redirect fetch——locationURL scheme 非 http 即 network error；
+          // send-redirect-bogus-sync「foobar://abcd」「mailto:」「tel:」腿）。
+          //   https://fetch.spec.whatwg.org/#http-redirect-fetch
+          var _zwHopSchemeM = /^([A-Za-z][A-Za-z0-9+.\-]*):/.exec(syncNext || '');
+          if (_zwHopSchemeM) {
+            var _zwHopScheme = _zwHopSchemeM[1].toLowerCase();
+            if (_zwHopScheme !== 'http' && _zwHopScheme !== 'https') {
+              _zwSyncRequestErrorThrow();
+            }
+          }
           // 跨源跳 → 丢弃 Authorization（fetch spec）。
           if (syncNext && _zwUrlOrigin(syncNext) !== _zwUrlOrigin(syncUrl)) {
             var dropParts = syncHeaders ? syncHeaders.split('\x1e') : [];
@@ -1504,15 +1628,40 @@
       if (self.readyState !== 1 || self._zwXhrSent) {
         throw new (globalThis.DOMException || Error)('The object is in an invalid state.', 'InvalidStateError');
       }
-      name = String(name);
-      value = String(value).replace(/^[\t\n\r ]+/, '').replace(/[\t\n\r ]+$/, '');
+      // 刀xhre-sprn2：WebIDL 形参收口——①实参数 < 2 → TypeError（setrequestheader-
+      // bogus-value「Omitted value argument」腿）；②name/value 为 ByteString 型转换
+      //（WebIDL #es-ByteString）：任一码点 > 0xFF → TypeError（bogus-name「ﾃｽﾄ」/
+      //「X-ﾃｽﾄ」、bogus-value「ﾃｽﾄ」腿——旧实现落 token/value 校验抛 SyntaxError 错型）。
+      //   https://xhr.spec.whatwg.org/#the-setrequestheader()-method
+      //   https://webidl.spec.whatwg.org/#es-ByteString
+      if (arguments.length < 2) {
+        throw new TypeError("Failed to execute 'setRequestHeader' on 'XMLHttpRequest': 2 arguments required, but only " + arguments.length + ' present.');
+      }
+      var _zwSrhn = String(name);
+      var _zwSrhv = String(value);
+      for (var _zwSrhi = 0; _zwSrhi < _zwSrhn.length; _zwSrhi++) {
+        if (_zwSrhn.charCodeAt(_zwSrhi) > 0xFF) {
+          throw new TypeError('Cannot convert name to ByteString: header name contains a character outside Latin-1');
+        }
+      }
+      for (var _zwSrhj = 0; _zwSrhj < _zwSrhv.length; _zwSrhj++) {
+        if (_zwSrhv.charCodeAt(_zwSrhj) > 0xFF) {
+          throw new TypeError('Cannot convert value to ByteString: header value contains a character outside Latin-1');
+        }
+      }
+      name = _zwSrhn;
+      value = _zwSrhv.replace(/^[\t\n\r ]+/, '').replace(/[\t\n\r ]+$/, '');
       if (!_zwIsValidHeaderName(name) || !_zwIsValidHeaderValue(value)) {
         throw new (globalThis.DOMException || Error)('Invalid header name or value.', 'SyntaxError');
       }
       var ln = name.toLowerCase();
+      // 刀xhre-sprn2：同名合并判存在改 hasOwnProperty（setrequestheader-combining——
+      // 首腿空串值 '' 为 falsy，旧 `existing ?` 判空串值视为缺席逐腿丢弃——期望
+      // 「, , , , x\tx, 」六段合并）。case 记录同判据（首见原始大小写）。
+      var _zwSrhHas = Object.prototype.hasOwnProperty.call(self._zwXhrHeaders, ln);
       var existing = self._zwXhrHeaders[ln];
-      self._zwXhrHeaders[ln] = existing ? existing + ', ' + value : value;
-      if (!existing) self._zwXhrHeaderCase[ln] = name; // M2-S10：首见原始大小写（spec setRequestHeader 保 pair 名）
+      self._zwXhrHeaders[ln] = _zwSrhHas ? existing + ', ' + value : value;
+      if (!_zwSrhHas) self._zwXhrHeaderCase[ln] = name; // M2-S10：首见原始大小写（spec setRequestHeader 保 pair 名）
     };
     self.getResponseHeader = function(name) {
       if (!self._zwXhrResponseHeaders || !name) return null;
