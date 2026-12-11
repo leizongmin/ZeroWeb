@@ -10646,6 +10646,37 @@
             _errWireTag = raw.slice('__zw_fetch_error:'.length);
           }
           if (_errWireTag != null) {
+            // 刀①（wptfyi-network DC-2 分片二）：script 车道 CSP 阻止臂——webview
+            // `check_script` 拦截 wire 携带违规三字段（\u001f 四段打包，inline 门
+            // part03 刀㉘ 同约定）。spec report-violation 的 queue a task 于阻止时
+            // 点入列：此处 setTimeout(0) FIFO 先于本 reject 引出的测试页 await 链
+            // 后续 resolve 定时器（一 tick 窗口内事件齐备——test-case.sub.js 等待
+            // 窗口口径）。宿主队列派发仅在 run_page_scripts_impl 轮尾，promise_test
+            // 后置轮的动态 script 阻止永不派发（gen script-tag blocked 臂零事件假
+            // 红根因）。connect 车道 tag 不匹配此臂（宿主队尾派发语义保留）；
+            // `__zw_dispatch_securitypolicyviolation` 缺席（旧宿主/钉测直驱）零派
+            // 发零异常。
+            //   https://w3c.github.io/webappsec-csp/#report-violation
+            if (_errWireTag.indexOf('csp-script-src-blocked') === 0
+                && typeof globalThis.__zw_dispatch_securitypolicyviolation === 'function') {
+              var _cspSegS1 = _errWireTag.split('\u001f');
+              setTimeout(function () {
+                try {
+                  var duC1 = '';
+                  try {
+                    duC1 = String(globalThis.document && globalThis.document.documentURI || '');
+                  } catch (_eDuC1) {}
+                  globalThis.__zw_dispatch_securitypolicyviolation({
+                    documentURI: duC1,
+                    effectiveDirective: _cspSegS1[1] || 'script-src-elem',
+                    violatedDirective: _cspSegS1[1] || 'script-src-elem',
+                    originalPolicy: _cspSegS1[2] || '',
+                    blockedURI: _cspSegS1[3] || '',
+                    disposition: 'enforce'
+                  });
+                } catch (_eCspV1) {}
+              }, 0);
+            }
             settled = true;
             delete globalThis.__zw_pending[currentId || id];
             reject(new TypeError('Failed to fetch'));
@@ -10937,7 +10968,15 @@
                   // http-cache goal M2：index 10 client-id 位恒空，index 11 携带
                   // 主 fetch 的 cache 模式态（重定向链逐跳沿用——only-if-cached
                   // 同源重定向缓存重放面）。
-                  '', cache);
+                  '', cache,
+                  // 刀②（wptfyi-network DC-2 分片二）：index 12 车道旗标链上透传
+                  // ——script 车道逐跳按 script-src 族重检（fetch spec main fetch：
+                  // 重定向产出的新请求复过 CSP 检查点；此前 hop 无旗标回落
+                  // connect-src/default-src 族——script-src 'self' 页 swap-origin
+                  // 301 目标 www1 漏检 → take=allowed 假过、violation 零事件）。
+                  // connect 车道旗标空串＝既有逐跳 check_connect 面零变化。
+                  //   https://fetch.spec.whatwg.org/#main-fetch
+                  _zwSflHint);
                 // 同步返回契约（headless webview fetch_handler 直返 wire）——本跳就地结算；
                 // 异步契约（fetch_bridge 返 ""）→ 等 __zwResolveCallback。双结算由 settled 防护。
                 if (typeof hopSync === 'string' &&

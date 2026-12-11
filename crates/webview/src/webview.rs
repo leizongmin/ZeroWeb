@@ -4786,6 +4786,24 @@ impl WebView {
                             None => None,
                         };
                         if let Some(violation) = check_result {
+                            // 刀①（wptfyi-network DC-2 分片二）：script 车道阻止改
+                            // shim 即时派发——wire 携带违规三字段（\u001f 四段打包，
+                            // inline 门 part03 刀㉘ 同约定），part01 `_makeResponse`
+                            // 认 tag 后 setTimeout(0) FIFO 派发。宿主队列派发只在
+                            // run_page_scripts_impl 轮尾——promise_test 后置轮的动
+                            // 态 script 阻止（gen script-tag blocked 臂）永不派发
+                            // ＝语料「One violation event expected 1 got 0」假红根
+                            // 因（探针实证：初轮插入的元素宿主派发在账，后置轮元
+                            // 素恒零）。spec report-violation：queue a task 于阻止
+                            // 时点——shim 阻止时点入列先于测试页 await 链后续的
+                            // resolve 定时器，一 tick 窗口内事件齐备。
+                            //   https://w3c.github.io/webappsec-csp/#report-violation
+                            if is_script_lane {
+                                return format!(
+                                    "__zw_fetch_error:csp-script-src-blocked\u{1f}{}\u{1f}{}\u{1f}{}",
+                                    violation.effective_directive, violation.original_policy, violation.blocked_uri,
+                                );
+                            }
                             if let Ok(mut queue) = connect_violations.lock() {
                                 queue.push(PendingCspStyleViolation {
                                     effective_directive: violation.effective_directive,
