@@ -5323,6 +5323,27 @@ fn navigation_case_uses_ported_origin(case_name: &str) -> bool {
     case_name.ends_with("/the-location-interface/location_port.html")
 }
 
+/// 刀k294（wptfyi-html）：protocol.https.html 页锚端口化 wpt.test:9443——上游
+/// wptserve https 页恒 :9443，钉面按有端口部署：invalid URL 清单
+/// `location.href.replace(location.port, `%s${location.port}`)` 生成
+/// `https://wpt.test:%s/…`（端口位 %s＝引擎 URL 解析端口非法 → SyntaxError）。
+/// runner 无端口锚时 replace('','%s') 退化为前缀插入＝'%s'+href，与 valid 清单
+/// `%s${location.href}` 同串（一案不抛、一案 SYNTAX_ERR，FIXME(corpus-env)
+/// part02 k100 记在案不可同时满足）——端口化即复现上游端口形态解该对。导航
+/// location_port.html :9443 先例（同上游 https 端口替换值）。
+fn navigator_protocol_case_uses_ported_origin(case_name: &str) -> bool {
+    case_name.ends_with("/the-navigator-object/protocol.https.html")
+}
+
+/// 刀k294（wptfyi-html）：secure_context.html 页锚 http——上游该页为 plain 命名
+/// （非 `.https.` 中缀）由 http 交付，[SecureContext] 门关（part02
+/// register/unregisterProtocolHandler 挂载与 k123 表挂载双臂休眠，页断言两成员
+/// 不存在）。runner 缺省 https 锚下 isSecureContext 恒真＝门开成员在＝红面。
+/// webcrypto/referrer 页 scheme 按案翻转先例（webcrypto_case_uses_http_page 等）。
+fn navigator_secure_context_case_uses_http_page(case_name: &str) -> bool {
+    case_name.ends_with("/the-navigator-object/secure_context.html")
+}
+
 /// wptfyi-network DC-2 分片一：gen 生成簇页锚保真——上游 gen 页由所属 scheme
 /// 测试口服役（`https://…:8443` / `http://…:8000`），页 origin 与
 /// `{{ports[<scheme>][0]}}` 替换值同口同 scheme。runner 缺省锚（https 443 无
@@ -6801,6 +6822,7 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
         || crate::testharness_page_state::page_state_case_uses_http_page(case_name)
         || origin_api_case_uses_http_page(case_name)
         || security_gen_case_uses_http_page(case_name)
+        || navigator_secure_context_case_uses_http_page(case_name)
     {
         "http"
     } else {
@@ -6812,6 +6834,11 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
     // security_gen_case_uses_ported_origin——'self' 策略与 same-origin 子资源
     // {{ports[https][0]}} 替换值同口）。
     let page_authority = if navigation_case_uses_ported_origin(case_name) {
+        "wpt.test:9443"
+    } else if navigator_protocol_case_uses_ported_origin(case_name) {
+        // 刀k294：protocol.https.html 端口化（谓词注释见
+        // navigator_protocol_case_uses_ported_origin——端口位 %s 钉面与 valid
+        // 清单同串撕裂解，上游 wptserve https 页 :9443 形态）。
         "wpt.test:9443"
     } else if metadata_case_uses_ported_origin(case_name) {
         // wptfyi-network DC-2 刀fetch-metadata：metadata `.https.` 案锚

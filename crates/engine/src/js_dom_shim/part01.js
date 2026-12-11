@@ -8280,7 +8280,10 @@
   globalThis.queueMicrotask = globalThis.queueMicrotask || function (cb) {
     if (typeof cb !== 'function') throw new TypeError('queueMicrotask: callback not callable');
     if (!_zwNativePromiseCtor) throw new TypeError('queueMicrotask: no native Promise available');
-    _zwNativePromiseCtor.resolve().then(cb);
+    // 刀k294：零参投递——Promise.then 回调收 resolved 值（undefined）作首参，
+    // spec queueMicrotask 回调零参（queue-microtask.any「It does not pass any
+    // arguments」assert_array_equals(arguments, []) 钉面）。
+    _zwNativePromiseCtor.resolve().then(function () { cb(); });
   };
 
   // 单次脚本执行内 microtask 派发上限（避免 setTimeout 轮询在 checkpoint 中无限链式调度）。
@@ -8316,6 +8319,9 @@
   // 详见 docs/goal/zero-web/p1a-event-loop-raf-slice-design-2026-08-05.md。
   globalThis.__ZW_RAF_FRAME_DRIVEN = globalThis.__ZW_RAF_FRAME_DRIVEN || false;
   var _rafPending = {}; // id -> fn（帧驱动路径注册队列；OFF 路径不填充）
+  // 刀k294：OFF 路径待派表——cancelAnimationFrame 可撤销未派回调（cancel-pending
+  // 钉面；旧 OFF cancel no-op＝回调必派）。派发点自删，非取消路径零行为差。
+  var _rafOffPending = {};
 
   // P1a Slice 2b：observer 注册表——host render 后经 `__zw_observers_tick()` 对每个活跃
   // observer 调 `_schedule()`，使 IO/RO 在 cross-threshold / size-change 时派发后续通知
@@ -20566,8 +20572,19 @@
   if (typeof _zwNativeQueueMicrotask === 'function') {
     globalThis.queueMicrotask = function(callback) {
       if (typeof callback !== 'function') throw new TypeError('queueMicrotask callback must be callable');
-      if (_zwHostMicrotasks) _zwHostMicrotasks.push(callback);
-      else _zwNativeQueueMicrotask(callback);
+      if (_zwHostMicrotasks) { _zwHostMicrotasks.push(callback); return; }
+      // 刀k294：零参投递＋异常上报——native 回调收 1 实参（V8 微任务桥传 undefined）
+      // ＝queue-microtask.any 零参钉面红；回调解抛后经 reportError 派 ErrorEvent
+      //（spec report the exception——queue-microtask-exceptions.any「It rethrows
+      // exceptions」自挂 error listener 断言 ev.error 原值；旧裸跑异常落 V8 未捕获
+      // 通道不触 listener＝Timeout 红面）。reportError init 期可能未装，守卫跳过。
+      _zwNativeQueueMicrotask(function () {
+        try { callback(); } catch (_eK294Mq) {
+          if (typeof globalThis.reportError === 'function') {
+            try { globalThis.reportError(_eK294Mq); } catch (_eK294Mr) {}
+          }
+        }
+      });
     };
   }
   if (_zwNativePromiseThen) {
@@ -20745,13 +20762,25 @@
       // 微任务队列无界膨胀风险不新增；时间戳取真实时钟语义不变（R3254 收敛循环
       // 逐回调仍见推进时钟）。
       _rafBudget--;
+      // 刀k294：时间戳改注册点取值＋数值化——(a) DOMHighResTimeStamp 是 number，
+      // 宿主钟 `__zw_performance_now()` 返字符串（part01b performance.now 公共面
+      // Number() 包同源钟），裸传＝callback-timestamp typeof 'string' 红面；
+      // (b) 同一脚本同步注册的回调属同一帧队列，共享同一帧起点时间（spec run the
+      // animation frame callbacks——same-dispatch-time 双回调 a===b 钉面），逐回调
+      // 现取现发各读各钟＝值裂。收敛循环（R3254）语义不变：loop 回调重注册时
+      // 重取注册点钟，逐帧仍见推进。
+      var _k294Ts = (typeof __zw_performance_now === 'function') ? (Number(__zw_performance_now()) || 0) : 0;
+      _rafOffPending[id] = fn;
       Promise.resolve().then(function () {
+        // 刀k294：撤销检查——注册点入表，cancelAnimationFrame 出表；被撤销回调
+        // 不派发（微任务已在队列，落点此处判）。正常路径自删后派发，零行为差。
+        if (_rafOffPending[id] !== fn) return;
+        delete _rafOffPending[id];
         // uievents-compat 尾簇 8：rAF 回调 = 「update the rendering」边界近似——回调
         // 派发前重结算 mutation 驱动的瞬态悬停跨界（真实浏览器在渲染机会重算 hover
         // 并派边界事件）。无瞬态时零成本。
         if (typeof __zw_mut_hover_sync_settle === 'function') { try { __zw_mut_hover_sync_settle(); } catch (_eMhs8) {} }
-        var _r3254ts = (typeof __zw_performance_now === 'function') ? __zw_performance_now() : 0;
-        try { fn(_r3254ts); } catch (_e) {}
+        try { fn(_k294Ts); } catch (_e) {}
       });
     }
     return id;
@@ -20761,8 +20790,11 @@
       delete _rafPending[id];
       // DC-2/M3：取消即回报余量——被取消的回调不再维持泵。
       if (typeof __zw_raf_interest === 'function') __zw_raf_interest(Object.keys(_rafPending).length);
+      return;
     }
-    // OFF 路径 no-op（旧行为）。
+    // 刀k294：OFF 路径撤销——待派表除名即不派（cancel-pending 钉面；旧 no-op
+    // ＝已入队微任务照发）。
+    delete _rafOffPending[id];
   };
   // host 在 render 后调用（renderer tick_observers；OFF 时早返零开销）。ts = DOMHighResTimeStamp（ms）。
   globalThis.__zw_raf_tick = function(ts) {

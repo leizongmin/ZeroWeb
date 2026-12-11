@@ -42572,7 +42572,7 @@ return e;
     }
     try { _t.textContent = _s; } catch (_eTs2) {}
   }
-  function _liveQueryCollection(sel, customSnapshot, asNodeList) {
+  function _liveQueryCollection(sel, customSnapshot, asNodeList, noNamedTags) {
     var sels = Array.isArray(sel) ? sel : [sel];
     function snapshot() {
       if (customSnapshot) return customSnapshot();
@@ -42600,11 +42600,24 @@ return e;
     // name（仅 HTML ns、非空）首匹配（树序）。'' 非支持名（document.forms.html
     // 「document.forms with empty string」）。复用 part05 _zwIsHTMLNamespace（R120
     // _nsHandles 记录面；异常/无 ns 回落 HTML 主路径）。
+    // 刀k294：noNamedTags——named 匹配/枚举的 tag 排除集（元素仍在 length/索引，
+    // 只退出 supported property names）。document.all 用 ['applet']：spec 废除
+    // applet 名字可及（whatwg/html e383ae2——historical「document.all cannot
+    // find applet」钉面 document.all.war === undefined；document 命名查找
+    // _namedSnapshot 白名单本就无 applet）。
+    function _lqcNoNamed(el) {
+      if (!noNamedTags || !noNamedTags.length) return false;
+      try {
+        var tg = String(el.localName || el.tagName || '').toLowerCase();
+        for (var i = 0; i < noNamedTags.length; i++) if (noNamedTags[i] === tg) return true;
+      } catch (_eK294Nt) {}
+      return false;
+    }
     function _lqcNamedFor(list, name) {
       if (name === '') return null;
       for (var i = 0; i < list.length; i++) {
         var el = list[i];
-        if (!el) continue;
+        if (!el || _lqcNoNamed(el)) continue;
         try {
           if (el.getAttribute && el.getAttribute('id') === name) return el;
           if (el.getAttribute && _zwIsHTMLNamespace(el) && el.getAttribute('name') === name) return el;
@@ -42617,7 +42630,7 @@ return e;
       var seen = {};
       for (var i = 0; i < list.length; i++) {
         var el = list[i];
-        if (!el) continue;
+        if (!el || _lqcNoNamed(el)) continue;
         try {
           if (!el.getAttribute || el.getAttribute.__zwK80Route === true) continue;
           var idv = el.getAttribute('id');

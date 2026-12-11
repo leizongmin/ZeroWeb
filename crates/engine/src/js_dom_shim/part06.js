@@ -15289,7 +15289,10 @@
         // 旧无此键时落到 named 查找/t[prop] 返 undefined）。单例缓存身份稳定。
         if (prop === 'all') {
           if (!_zwDocAllColl) {
-            _zwDocAllColl = _liveQueryCollection(null, function () { return _zwDocAllElements(); });
+            // 刀k294：named 查找排 applet（spec 废除 applet 名字可及，whatwg/html
+            // e383ae2——historical「document.all cannot find applet」document.all.war
+            // === undefined 钉面；集合体 length/索引仍含全部元素，仅 named 侧白名单）。
+            _zwDocAllColl = _liveQueryCollection(null, function () { return _zwDocAllElements(); }, undefined, ['applet']);
           }
           return _zwDocAllColl;
         }

@@ -934,6 +934,16 @@ var _k123IdlTargets = [
       for (var j = 0; j < members.length; j++) {
         (function (mName, kind, req, extra) {
           try {
+            // 刀k294：[SecureContext] 门——Navigator register/unregisterProtocolHandler
+            // 仅 secure context 暴露（https://html.spec.whatwg.org/multipage/system-state.html
+            // #dom-navigator-registerprotocolhandler；part02 真实现挂载同门休眠态）。
+            // 非 secure 页本臂 stub 顶上＝secure_context.html「does not exist in
+            // non-secure contexts」红面——门关跳过挂载（k127 donor 侧无 own 无原型
+            // 链空一致；k147 wrap 无既有 fn 不触）。worker 沙箱无 isSecureContext
+            // 全局（WorkerNavigator 表挂载无门语义）——仅显式 false 才关，undefined
+            // 恒不跳（worker idlharness 面零位移）。
+            if (iName === 'Navigator' && globalThis.isSecureContext === false &&
+                (mName === 'registerProtocolHandler' || mName === 'unregisterProtocolHandler')) return;
             var lenient = (extra & 1) !== 0;
             var promise = (extra & 2) !== 0;
             if (kind === 3) {
@@ -1473,6 +1483,19 @@ var _k123IdlTargets = [
         Object.setPrototypeOf(navigator.userActivation, globalThis.UserActivation.prototype);
       }
     } catch (_eK148ua) {}
+  })();
+  // 刀k294：HTMLDocument 别名重指——part03 init 期 `HTMLDocument = Document` 指向
+  // 原函数，k129/k128 wrap 后 window.Document 已换包装形且 k128 把原型 constructor
+  // 槽归位到包装形——别名撕裂＝nameditem-no-shadowing「document.constructor is not
+  // shadowed」（document.constructor === HTMLDocument）红面。spec：HTMLDocument 是
+  // Document 的 legacy alias（同一接口对象，Chrome 同形）。
+  (function () {
+    try {
+      if (globalThis.Document && globalThis.HTMLDocument &&
+          globalThis.HTMLDocument !== globalThis.Document) {
+        globalThis.HTMLDocument = globalThis.Document;
+      }
+    } catch (_eK294Hd) {}
   })();
   }); // v4: queueMicrotask 回调收口
 })();
