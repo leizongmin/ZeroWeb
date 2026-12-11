@@ -280,6 +280,8 @@ Commands:
                        (security-hardening goal M1 / DC-1)
   testharness-mixed-content  Run imported Mixed Content testharness cases
                        (security-hardening goal M1 / DC-1)
+  testharness-upgrade-insecure-requests  Run imported Upgrade-Insecure-Requests
+                       testharness cases (wptfyi-network DC-2 刀uir-gen)
   testharness-secure-contexts  Run imported Secure Contexts testharness cases
                        (security-hardening goal M1 / DC-1)
   testharness-quirks  Run imported quirks-mode testharness cases
@@ -718,6 +720,9 @@ fn run_main() {
         }),
         "testharness-csp" => cmd_testharness_content_security_policy(&options, filter.as_deref()),
         "testharness-mixed-content" => cmd_testharness_mixed_content(&options, filter.as_deref()),
+        "testharness-upgrade-insecure-requests" => {
+            cmd_testharness_upgrade_insecure_requests(&options, filter.as_deref())
+        }
         "testharness-secure-contexts" => cmd_testharness_secure_contexts(&options, filter.as_deref()),
         "testharness-quirks" => cmd_testharness_quirks(&options, filter.as_deref()),
         "testharness-domparsing" => cmd_testharness_domparsing(&options, filter.as_deref()),
@@ -2521,6 +2526,15 @@ fn cmd_testharness_content_security_policy(options: &CliOptions, filter: Option<
 fn cmd_testharness_mixed_content(options: &CliOptions, filter: Option<&str>) {
     run_observers_cmd(options, filter, |wpt_root, filter| {
         testharness::run_mixed_content_cases(wpt_root, filter)
+    });
+}
+
+/// `testharness-upgrade-insecure-requests` 子命令 — 跑导入的上游
+/// upgrade-insecure-requests gen 窗口可执行子集（wptfyi-network DC-2 刀uir-gen，
+/// 三 top.* leaf；sidecar 政策转注入见 [`testharness::run_upgrade_insecure_requests_cases`]）。
+fn cmd_testharness_upgrade_insecure_requests(options: &CliOptions, filter: Option<&str>) {
+    run_observers_cmd(options, filter, |wpt_root, filter| {
+        testharness::run_upgrade_insecure_requests_cases(wpt_root, filter)
     });
 }
 

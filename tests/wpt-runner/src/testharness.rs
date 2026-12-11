@@ -4203,6 +4203,25 @@ pub const MIXED_CONTENT_SUBDIRS: &[&str] = &[
     "mixed-content/gen/top.meta/unset",
 ];
 
+/// Upgrade-Insecure-Requests goal（wptfyi-network DC-2 刀uir-gen 2026-12-11）
+/// pinned upstream subset——secfeat 端点族 shim 复用杠杆最高的未导入新块
+/// （evidence/2026-12-11-xhr-cookies-ws-recon.md §五：gen 193 文件 974 子测）。
+/// gen/ 生成簇 top.* 三 leaf（`.headers` sidecar 交付的 `upgrade-insecure-requests`
+/// 政策经 [`inject_csp_sidecar_meta`] 转注入——top.http-rp 交付形，top.meta 页
+/// 无 sidecar 原样零变化）；worker-*/sharedworker-*/worklet-* 页名前缀由
+/// [`security_case_skipped`] 排除、iframe-tag 页按内容规则排除，
+/// iframe-blank-inherit/srcdoc-inherit/worker-*/sharedworker-* 整目录不列举即
+/// 不跑。顶层 link-upgrade.sub.https.html 为多文档编排器形态（runner 无多文档
+/// 管道，svg-a-tag 先例同因），不列举维持排除。fetch 侧 =
+/// `scripts/fetch-security-uir-subset.sh`（pin 315976933 同族）。页锚经
+/// [`security_gen_case_uses_ported_origin`] 扩前缀接线（mixed gen 导入批同形，
+/// .https 页锚 wpt.test:8444）。
+pub const UIR_CORPUS_SUBDIRS: &[&str] = &[
+    "upgrade-insecure-requests/gen/top.http-rp/upgrade",
+    "upgrade-insecure-requests/gen/top.meta/upgrade",
+    "upgrade-insecure-requests/gen/top.meta/unset",
+];
+
 /// Secure Contexts goal（security-hardening M1 / DC-1）pinned upstream subset.
 pub const SECURE_CONTEXTS_SUBDIRS: &[&str] = &["secure-contexts"];
 
@@ -4273,6 +4292,25 @@ pub fn run_content_security_policy_cases(
 /// （security-hardening goal M1 / DC-1）。filter 按路径子串过滤。
 pub fn run_mixed_content_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
     run_corpus_subdirs(wpt_root, MIXED_CONTENT_SUBDIRS, filter, security_case_skipped)
+}
+
+/// Run the pinned upstream Upgrade-Insecure-Requests window subset
+/// （wptfyi-network DC-2 刀uir-gen）。`.headers` sidecar 的
+/// `upgrade-insecure-requests` 政策经 [`inject_csp_sidecar_meta`] head 内
+/// `<meta http-equiv>` 转注入（runner 无响应头投递通道，trusted-types 刀③④
+/// 同法；top.meta 页无 sidecar 时原文零变化）。filter 按路径子串过滤。
+pub fn run_upgrade_insecure_requests_cases(
+    wpt_root: &Path,
+    filter: Option<&str>,
+) -> Vec<(String, Vec<HarnessSubtestResult>)> {
+    run_corpus_subdirs_ext(
+        wpt_root,
+        UIR_CORPUS_SUBDIRS,
+        &["html"],
+        filter,
+        security_case_skipped,
+        Some(inject_csp_sidecar_meta),
+    )
 }
 
 /// Run the pinned upstream Secure Contexts window subset
@@ -5249,10 +5287,13 @@ fn navigation_case_uses_ported_origin(case_name: &str) -> bool {
 /// wptfyi-network DC-2 分片二：referrer-policy/gen 并入（全 1,001 页为
 /// `.http.html` 单态——上游 referrer 生成簇页面一律 http 服役，`same-http`
 /// 子资源 {{ports[http][0]}} 替换值与页锚 origin 同口）。
+/// wptfyi-network DC-2 刀uir-gen：upgrade-insecure-requests/gen 并入（全页
+/// `.https.html` 单态，页锚 wpt.test:8444——与 mixed gen .https 页同形）。
 fn security_gen_case_uses_ported_origin(case_name: &str) -> bool {
     case_name.starts_with("content-security-policy/gen/")
         || case_name.starts_with("referrer-policy/gen/")
         || case_name.starts_with("mixed-content/gen/")
+        || case_name.starts_with("upgrade-insecure-requests/gen/")
 }
 
 /// gen 页变体 http 锚判定（`.http.html` 后缀——上游双变体页的 http 服役形）。
