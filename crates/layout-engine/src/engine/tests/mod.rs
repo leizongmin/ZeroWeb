@@ -1132,3 +1132,6 @@ mod r5991_keyword_inline_block_kw_sizing_tests;
 mod r5992_kw_min_max_width_domain_wide_tests;
 /// k203：width 槽裸 fit-content 公式真值（R5508 全域化到主槽，avail cap＋W_min 地板＋stf 父 gate）。
 mod r5993_width_slot_bare_fit_content_tests;
+/// R6916：012 形（grid 包裹竖排 flex 容器）abspos 子静态位——flex 父非 CB 时
+/// 静态位仍按「唯一 flex item」justify/align 物理合成（css-flexbox-1 §4.1）。
+mod r6916_grid_cb_vwm_abspos_pin;
