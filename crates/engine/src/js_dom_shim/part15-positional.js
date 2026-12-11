@@ -1025,11 +1025,24 @@
     } else if (pos === 'after') {
       // 同 before 模板路由同态（containerS = content 视图 vs self.parentNode =
       // 模板元素）——语料 streamAfterHTML on child of HTMLTemplateElement 2F 根因。
+      // 刀k352 扩邻位面：语料 create_stream After 接收者 = ref.previousSibling
+      //（无前邻铸 <i> 补位）——被拔/挪走的 ref 是接收者**后邻**（afterRefS
+      // 创建时快照同源，见上方路由），非接收者自身；旧锚只判 self.parentNode
+      // 对「ref node is removed / no longer child / ShadowRoot removed」6 案
+      // 恒活＝写不拒（stream-insertion-logic 页 A 族 6F 根因）。邻位判定与
+      // 接收者判定同豁免形（containerS/parentS 双活——模板路由同态对邻位
+      // 引擎侧 parentNode 读同源）；replaceWith 邻位锚同章
+      //（rwRefS = self.nextSibling）。
       _p15AnchorDead = function () {
         try {
           var pnA = self.parentNode;
-          return pnA !== containerS && pnA !== parentS;
+          if (pnA !== containerS && pnA !== parentS) return true;
         } catch (_eAbA) { return true; }
+        if (!afterRefS) return false;
+        try {
+          var pnA2 = afterRefS.parentNode;
+          return pnA2 !== containerS && pnA2 !== parentS;
+        } catch (_eAbA2) { return true; }
       };
     }
     // streamHTML 清容（创建即清；同容器活流计数豁免——WeakMap 键容 proxy/mock
@@ -1140,16 +1153,31 @@
       if (st.closed) return;
       // 锚定校验先于内容吸收（失效写不进 buffer——close 尾冲刷亦不见失效块；
       // 拒绝经 sink write 返 rejected promise，流 error，语料
-      // promise_rejects_dom 断言面）。
+      // promise_rejects_dom 断言面）。刀k352：锚失效拒绝打 parser-abort 标
+      //（__zwP15ParserAbort）——写拒绝＝parser abort 而非流内容回滚，错误臂
+      // 按标分流（见 _p15RejectAbort）。
       if (_p15AnchorDead && _p15AnchorDead()) {
-        var deadNameS = 'stream' + pos.charAt(0).toUpperCase() + pos.slice(1) + 'HTML'
-          + (safe === false ? 'Unsafe' : '');
-        return globalThis.Promise.reject(_hierEx(deadNameS));
+        var deadNameS = _hierEx('stream' + pos.charAt(0).toUpperCase() + pos.slice(1) + 'HTML'
+          + (safe === false ? 'Unsafe' : ''));
+        deadNameS.__zwP15ParserAbort = true;
+        return globalThis.Promise.reject(deadNameS);
       }
       // String 强转即 TT 域外的 WebIDL DOMString 语义：Symbol 抛 TypeError →
       // write promise 拒绝（语料「writing a Symbol」案）；null/undefined/数字
       // 按 String() 文本化（「null undefined」/「345」案）。
-      st.buffer += _p15DomString(chunk);
+      // 刀k352 强转后锚复校：toString 副作用可在转换期拔锚（B6 面「chunk
+      // toString() removing ref_node rejects with HierarchyRequestError」8F
+      // 根因——旧序仅强转前校验，转换期拔锚漏检，失效块落 buffer 冲刷＝写
+      // resolve）。复校拒时转换块不入 buffer（B6 innerHTML 终态钉面——失效
+      // 写零落位），同打 parser-abort 标。
+      var convS = _p15DomString(chunk);
+      if (_p15AnchorDead && _p15AnchorDead()) {
+        var dead2S = _hierEx('stream' + pos.charAt(0).toUpperCase() + pos.slice(1) + 'HTML'
+          + (safe === false ? 'Unsafe' : ''));
+        dead2S.__zwP15ParserAbort = true;
+        return globalThis.Promise.reject(dead2S);
+      }
+      st.buffer += convS;
       _p15Flush(st, false);
     };
     // 错误面共享臂（k348）：sink abort 显式臂与 sink write 错误臂（chunk
@@ -1190,6 +1218,69 @@
         }
       } catch (_eCntA) {}
     };
+    // 刀k352 ReplaceWith 拆壳共享体（close 收尾与轻中止同用——占位（wrap 或
+    // 元素接收者自身）子提升到接收者位、占位与接收者摘除；Comment/Text 接收者
+    // 双摘除=ReplaceWith 内容替换目标。原 close 内联体逐字迁出，行为不变）。
+    var _p15UnwrapReplaceWith = function (st) {
+      var wrapW = st.wrap || st.self;
+      var pW = null;
+      try { pW = wrapW.parentNode; } catch (_ePw) { pW = null; }
+      if (pW != null) {
+        var kidsW = [];
+        try {
+          var ckW = wrapW.childNodes || [];
+          for (var iw = 0; iw < ckW.length; iw++) if (ckW[iw]) kidsW.push(ckW[iw]);
+        } catch (_eCkW) { kidsW = []; }
+        for (var jw = 0; jw < kidsW.length; jw++) {
+          try { pW.insertBefore(kidsW[jw], st.self); } catch (_eMvW) {}
+        }
+        try { pW.removeChild(wrapW); } catch (_eRmW) {
+          try { if (typeof wrapW.remove === 'function') wrapW.remove(); } catch (_eRmW2) {}
+        }
+        if (st.wrap) {
+          try { pW.removeChild(st.self); } catch (_eRmW3) {
+            try { if (typeof st.self.remove === 'function') st.self.remove(); } catch (_eRmW4) {}
+          }
+        }
+      }
+    };
+    // 刀k352 pending src-script 探测（D6 五拒绝案判重键——写体已落位的
+    // `<script src>` 外链元素；内联 script src 空不命中）。
+    var _p15PendingSrcScript = function (st) {
+      for (var iP = 0; iP < st.inserted.length; iP++) {
+        var nP = st.inserted[iP];
+        try {
+          if (nP && nP.nodeType === 1
+              && String(nP.localName || '').toLowerCase() === 'script'
+              && nP.getAttribute && String(nP.getAttribute('src') || '') !== '') return true;
+        } catch (_ePs) {}
+      }
+      return false;
+    };
+    // 刀k352 轻中止：写拒绝＝parser abort（流终止、未处理输入弃——closed 置位
+    // 后 close 幂等 no-op、buffer 永不冲刷）而**非**流内容回滚——B6 面
+    //（stream-insertion-logic「chunk toString() removing ref_node rejects」族）
+    // innerHTML 终态钉前写内容存活。replaceWith 拆壳保占位不残留
+    //（B6-replaceWith innerHTML 无占位钉面）。仅锚失效两臂（写前/强转后复校）
+    // 触发。
+    var _p15LightAbortState = function (st) {
+      if (st.closed) return;
+      st.closed = true;
+      if (st.replaceWrap) _p15UnwrapReplaceWith(st);
+    };
+    // 刀k352 拒绝臂分流：parser-abort 标记错误（锚失效）且流内无 pending
+    // src-script → 轻中止；否则维持 k348 全回滚——D6 五拒绝案（写 1 =
+    // `<script src=slow>` + buffered `<p>`，src script 恒在 inserted，回滚保
+    // 「pending blocking script 不执行、buffered markup 不落位」断言面）＋
+    // conversion 错误（Symbol/toString throw，无标）＋显式 abort() 臂
+    //（k348「Aborting」内容清空）恒走全回滚。
+    var _p15RejectAbort = function (st, err) {
+      if (err && err.__zwP15ParserAbort && !_p15PendingSrcScript(st)) {
+        _p15LightAbortState(st);
+      } else {
+        _p15AbortState(st);
+      }
+    };
     return new globalThis.WritableStream({
       // k348 错误臂：sink write 抛错／rejected promise 先收敛 abort 态（
       // _p15AbortState）再透传原错误——拒绝恒等不变（promise_rejects_* 断言
@@ -1199,13 +1290,13 @@
           var rW = _p15WriteSink(stateS, chunk);
           if (rW && typeof rW.then === 'function') {
             return rW.then(undefined, function (eW) {
-              _p15AbortState(stateS);
+              _p15RejectAbort(stateS, eW);
               throw eW;
             });
           }
           return rW;
         } catch (eW2) {
-          _p15AbortState(stateS);
+          _p15RejectAbort(stateS, eW2);
           throw eW2;
         }
       },
@@ -1218,28 +1309,9 @@
         // ReplaceWith 拆壳：占位（wrap 或元素接收者自身）子提升到接收者位、
         // 占位与接收者摘除（写体落 placeholder 形态收尾——stream-positional
         // 页终态断言面；Comment/Text 接收者双摘除=ReplaceWith 内容替换目标）。
+        // 刀k352 体迁 _p15UnwrapReplaceWith 共享（轻中止同用，行为逐字不变）。
         if (stateS.replaceWrap) {
-          var wrapW = stateS.wrap || stateS.self;
-          var pW = null;
-          try { pW = wrapW.parentNode; } catch (_ePw) { pW = null; }
-          if (pW != null) {
-            var kidsW = [];
-            try {
-              var ckW = wrapW.childNodes || [];
-              for (var iw = 0; iw < ckW.length; iw++) if (ckW[iw]) kidsW.push(ckW[iw]);
-            } catch (_eCkW) { kidsW = []; }
-            for (var jw = 0; jw < kidsW.length; jw++) {
-              try { pW.insertBefore(kidsW[jw], stateS.self); } catch (_eMvW) {}
-            }
-            try { pW.removeChild(wrapW); } catch (_eRmW) {
-              try { if (typeof wrapW.remove === 'function') wrapW.remove(); } catch (_eRmW2) {}
-            }
-            if (stateS.wrap) {
-              try { pW.removeChild(stateS.self); } catch (_eRmW3) {
-                try { if (typeof stateS.self.remove === 'function') stateS.self.remove(); } catch (_eRmW4) {}
-              }
-            }
-          }
+          _p15UnwrapReplaceWith(stateS);
         }
         try {
           if (pos === 'html' && typeof globalThis.WeakMap === 'function' && globalThis.__zwPosStreamCount) {
