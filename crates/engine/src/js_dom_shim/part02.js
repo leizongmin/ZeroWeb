@@ -6761,6 +6761,19 @@
     }
     return globalThis.__zwXpathThinDocBridge111.createNSResolver(nodeResolver);
   };
+  // 刀k344（wptfyi-dom）：薄文档 createRange own 面——Range 操作 duck-typed
+  //（part06 _makeRange 产物读 node.data/childNodes、调 deleteData/removeChild，
+  // CharData 族含 PI nodeType 7），`new globalThis.Range()` 共用同一工厂与
+  // prototype 通道（part06 R179）。初始边界重指本薄文档（spec create-range
+  // 步骤 (this, 0)——构造器缺省 globalThis.document，用例 setStart/setEnd 前不读）。
+  // processing-instruction-attributes-clone-and-range xml-dom/xml-parser 源
+  // `pi.ownerDocument.createRange()` 面。
+  // https://dom.spec.whatwg.org/#dom-document-createrange
+  _zwParsedDoc.prototype.createRange = function () {
+    var r344 = new globalThis.Range();
+    try { r344.startContainer = this; r344.endContainer = this; } catch (_e344r) {}
+    return r344;
+  };
   // R128（js-dom M4）：cloneNode（WPT Node-cloneNode-document-with-doctype "Created with
   // DOMParser"——`doc.cloneNode(true)` 断言 childNodes.length 2 + doctype 三字段；旧
   // 'doc.cloneNode is not a function'）。DOMParser 文档只读快照——clone 经
@@ -7926,6 +7939,64 @@
           }
         }
         return c;
+      };
+      // 刀k344（wptfyi-dom）：轻量节点 ParentNode/ChildNode 混入 own 面——
+      // processing-instruction-attributes-clone-and-range xml-dom/xml-parser 源
+      // wrap() `container.append(...)` 44F 主簇（旧轻量产物只有 appendChild/
+      // removeChild 基座）。语义复用 R189 reparent 模式（先摘旧父再入列，children
+      // 同步维护）；字符串参经 d.createTextNode 包 Text（spec ParentNode.append
+      // 步骤 2-3）。MO 通知不接（轻量世界 inert，既有 appendChild 同口径）。
+      // https://dom.spec.whatwg.org/#dom-parentnode-append
+      var _zw344Variadic = function (args) {
+        var out = [];
+        for (var i = 0; i < args.length; i++) {
+          var a = args[i];
+          out.push((a && typeof a === 'object') ? a : d.createTextNode(a == null ? 'null' : String(a)));
+        }
+        return out;
+      };
+      var _zw344Insert = function (host, at, list) {
+        for (var i = 0; i < list.length; i++) {
+          var c = list[i];
+          if (c && c.parentNode && c.parentNode !== host
+              && typeof c.parentNode.removeChild === 'function') {
+            try { c.parentNode.removeChild(c); } catch (_e344rp) {}
+          }
+          _zwK91Set(c, 'parentNode', host);
+          host.childNodes.splice(at + i, 0, c);
+          if (c.nodeType === 1 && host.children && host.children.indexOf(c) < 0) host.children.push(c);
+        }
+      };
+      n.append = function () { _zw344Insert(n, n.childNodes.length, _zw344Variadic(arguments)); };
+      n.prepend = function () { _zw344Insert(n, 0, _zw344Variadic(arguments)); };
+      n.replaceChildren = function () {
+        var old = n.childNodes.slice();
+        n.childNodes.length = 0;
+        n.children.length = 0;
+        for (var i = 0; i < old.length; i++) _zwK91Set(old[i], 'parentNode', null);
+        _zw344Insert(n, 0, _zw344Variadic(arguments));
+      };
+      // ChildNode 面（spec #dom-childnode-remove 族）——轻量世界产物常 detached
+      //（parentNode null → spec 无父 no-op/原地返回）。
+      n.remove = function () {
+        var p = n.parentNode;
+        if (p && typeof p.removeChild === 'function') { try { p.removeChild(n); } catch (_e344rm) {} }
+      };
+      n.before = function () {
+        var p = n.parentNode; if (!p || !p.childNodes) return;
+        var at = p.childNodes.indexOf(n); if (at < 0) return;
+        _zw344Insert(p, at, _zw344Variadic(arguments));
+      };
+      n.after = function () {
+        var p = n.parentNode; if (!p || !p.childNodes) return;
+        var at = p.childNodes.indexOf(n); if (at < 0) return;
+        _zw344Insert(p, at + 1, _zw344Variadic(arguments));
+      };
+      n.replaceWith = function () {
+        var p = n.parentNode; if (!p || !p.childNodes) return;
+        var at = p.childNodes.indexOf(n); if (at < 0) return;
+        _zw344Insert(p, at + 1, _zw344Variadic(arguments));
+        p.removeChild(n);
       };
       n.hasChildNodes = function () { return n.childNodes.length > 0; };
       Object.defineProperty(n, 'firstChild', {
