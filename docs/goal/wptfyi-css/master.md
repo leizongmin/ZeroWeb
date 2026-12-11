@@ -1,3 +1,14 @@
+**2026-12-11 10:5x · k341 flex 容器 abspos 静态位修复刀落地＝R6912 flex 父镜像门＋R6913 sb 反转臂＋垂直写模式中性门（已 push **c3bec2616**）＝电池 b2-vs-b0（2997 页 contact 域）键级 **F2P=82／P2F=0／missing 双侧=0**·10 翻转页全落 css-flexbox/abspos＝5 钉测绿·fmt 零 diff·clippy face 文件零告警（Active）**
+
+k341 修复（全账 .acceptance/wptfyi-css/k341/ NOTES-TWIN-1816.md＋RECON-K341-ABSFLEX-STATIC.md＋absflex-b2.log＋out-absflex-b2/；承接上块勘形三缺口 A/B/C）：
+
+- **修复面（commit c3bec2616，7 文件 +213−1）**：A＝R6912 postprocess `fix_rtl_abspos_static_position` 判 `DisplayValue::Flex|InlineFlex` 跳过 flow 右缘镜像（原覆写 taffy flex 感知位）；B＝R6913 taffy-local flexbox.rs `(SpaceBetween, false)` 显式主起点臂＋反转 fallthrough 主终点臂（原 `(SpaceBetween,_)` 通配臂恒主起点）；C 中性门＝AlgoConstants 新字段 `vertical_writing_mode`（converter 按 `writing_mode.is_vertical_block_flow()` 接线），容器块流方向未进 taffy 编码时 sb 反转臂退回主起点（001 cell 74 vrl ltr colrev sb 实证 offsetLeft=0，误走主终点臂得 −20）。规范链接 css-flexbox-1 §4.1。
+- **孪生竞态修正两处**：孪生门臂曾引用不存在字段（`axis_swapped_vertical`）致树不编译（死于编辑中途）→ 改已接线字段；孪生门条件 `|| is_column` 若照抄会把 htb colrev sb（001 cell 24/29/34/39，b1 F2P 绿）打回红＝2 P2F，经 120 格双臂状态解码实证后删除。
+- **`&'_ T` 转发陷阱**：门初装后 pin#5 红（恒 false）——五级探针链（converter→tree→set_style→compute 入口→trait impl）定位 `impl<T: FlexboxContainerStyle> FlexboxContainerStyle for &'_ T` 缺新方法转发落 trait default；补转发后 5 钉测全绿。
+- **电池对账**：b2 bin 2becb6a6 vs 昨日 B0OLD b7018a19a（k340 fix），2997 页 contact 域（css-flexbox+css-position+cssom-view+css-align+CSS2/positioning）10:40:32→10:50:39 约 10 分钟；键级 recon（recon-k341-b2.py）**F2P=82、P2F=0、missing 双侧=0**，10 翻转页全落 css-flexbox/abspos：001 40→50P／012 56→64P／013 254→288P／jc-rtl-001 12→22P／jc-003/004/007/008 各 +2／align-self-rtl-003/004 各 +6。b1 曾有 cell74 P2F（b0 通配臂巧合基）经 C 门回 b0 同态＝b2-vs-b0 净表恰 82。solo 三页逐格核验 001=50P/70F、012=64P/32F、013=288P/144F 与电池一致。
+- **跨窗对账有效性**：b2 含 rebase 后远端 56 笔（script-sandbox/runner script 路由/focus 域），recon 翻转页零漂移混入（css-position/cssom-view/css-align/CSS2 全零翻转）＝定谳有效；零 case 页 2,014/2,997 与 B0OLD 同谱（2,018）＝VOID 旗解除。收账窗 pull 一笔 84b059551（孪生刀⑤c script 路由域）与本 face 零交叠，rebase 后七文件 blob OID 恒等。
+- **挂账**：gap C＝vertical 写模式交叉轴静态位（勘形余量 001 70F/012 32F/013 128F）独立刀，前置探针定 in-flow 共用路径；013 残余 offset 族深值域 k340 挂账延续；`.flock-css-build` 锁文件留盘不入库。
+
 **2026-12-10 17:5x · k340 dom-family 跨域补扫闭合＝727 页 47 套件 A/B（bin b7018a19a vs 1c8feef3a）**P2F=0·净 +6P 恰 1 页**（shadow-dom/offsetParent-across-shadow-boundaries 4→10＝offsetParent 语义域翻转）＝修复跨域无回归·k341 刀面勘形收口（Active）**
 
 k340 挂账「dom-family 域 offsetParent 补扫」执行与收账（全账 .acceptance/wptfyi-css/k340/ dom-contact*.log＋out-dom*/、recon-k340-dom.py）：
