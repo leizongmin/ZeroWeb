@@ -5214,6 +5214,18 @@
         try {
           if (typeof _zwLtShadowByHost !== 'undefined' && el) _zwLtShadowByHost.push({ host: el, shadow: shadow });
         } catch (_e34ltf) {}
+        // k283（wptfyi-html）：工厂域根 activeElement——per-root 焦点锚读（镜像
+        // part03 R194b k281 臂）：伴生 flush 委托臂写 `__zwAfShadowAnchor281`，
+        // 本域根无 own 访问器时读落 ShadowRoot.prototype stub 恒 null
+        //（supported-elements delegatesFocus 宿主案 shadow.activeElement null
+        // —TypeError 实证）。无锚 null 同形。
+        // https://html.spec.whatwg.org/multipage/interaction.html#focus-chain
+        try {
+          Object.defineProperty(shadow, 'activeElement', {
+            configurable: true, enumerable: true,
+            get: function () { return this.__zwAfShadowAnchor281 || null; }
+          });
+        } catch (_e283sha) {}
         // DC-2 RT 首切片：工厂域根 referenceTarget 访问器（自有槽存 String 化值/null；
         // 数据字段会被赋值影子写绕过串化——探针 got 42 形，故用 accessor）。shadow
         // 对象若已链 ShadowRoot.prototype 则原型访问器可达，own accessor 先命中语义
@@ -6067,6 +6079,60 @@
       // 装上共享原型（幂等；解析形后续经 _zwMBuildBodyTree 同原型自动继承）。
       if (_r181FTag === 'select') { try { _k117fEnsureSelectSurface(); } catch (_e117es) {} }
     } catch (_e115p) { try { Object.setPrototypeOf(el, globalThis.Element ? globalThis.Element.prototype : Object.prototype); } catch (_e115p2) {} }
+    // k283（wptfyi-html）：帧工厂元素 IDL 反射面补齐——_zwIframeCreateElement 产物
+    // 是 plain 对象，布尔反射族此前只装 _zwMEl 工厂臂（R154），帧文档
+    // createElement('area').autofocus = true 落 own expando、属性不落盘
+    //（supported-elements Area 复刻 probe-k283e 实证 autofocusAttr/hrefAttr 双
+    // null）。复用 R154 共享安装器按节点装 own accessor（K176 真身已在
+    // doc.createElement 咽喉登记，刀176 门放行）；a/area/link 的 href 为
+    // reflected string（本仓 raw 串面——伴生 flush 消费 [autofocus] 选择器，
+    // href 解析不在判据内）。
+    // https://html.spec.whatwg.org/multipage/interaction.html#the-autofocus-attribute
+    try { _zwMDefineBooleanReflected(el); } catch (_e283br) {}
+    if (_r181FTag === 'a' || _r181FTag === 'area' || _r181FTag === 'link') {
+      try {
+        Object.defineProperty(el, 'href', {
+          configurable: true,
+          get: function () { var v = el.getAttribute('href'); return v == null ? '' : String(v); },
+          set: function (v) { el.setAttribute('href', v == null ? '' : String(v)); },
+        });
+      } catch (_e283href) {}
+    }
+    // k283（wptfyi-html）：帧工厂元素 EventTarget own 注册面——本原型链上
+    // addEventListener 解析到 Element.prototype stub（part03 全局桶 _listenerStore
+    // 臂），dispatchEvent 解析到 EventTarget.prototype generic 臂（own
+    // `_et_listeners` 槽）——存读分家，注册的 listener 派发永不命中
+    //（update-the-rendering 复刻探针 directDispatch no-hit 实证：flush 聚焦步
+    // el.dispatchEvent('focus') 静默空转、scroll 照派——事件序列 ['scroll',
+    // 'animationFrame'] 缺 'autofocus'）。own 注册面对齐 generic 臂 key 形
+    //（type + '|cap'），派发侧零改动。
+    // https://dom.spec.whatwg.org/#dom-eventtarget-addeventlistener
+    try {
+      el.addEventListener = function (type, cb, opts) {
+        if (typeof type !== 'string' || cb == null) return;
+        _zwRequireCallback5323(cb);
+        var _et283cap = (opts === true || (opts && opts.capture)) ? '|cap' : '';
+        var _et283key = type + _et283cap;
+        var _et283m = (this._et_listeners || (this._et_listeners = {}));
+        var _et283arr = (_et283m[_et283key] = _et283m[_et283key] || []);
+        // R143：重复 listener（同 type + 同 capture）静默丢弃（与 generic 臂同形——
+        // _zwSafePush 前查重）。
+        for (var _et283i = 0; _et283i < _et283arr.length; _et283i++) {
+          if (_et283arr[_et283i] === cb) return;
+        }
+        _zwSafePush(_et283arr, cb);
+      };
+      el.removeEventListener = function (type, cb, opts) {
+        if (typeof cb !== 'function' || typeof type !== 'string') return;
+        var _et283cap = (opts === true || (opts && opts.capture)) ? '|cap' : '';
+        var _et283m = this._et_listeners;
+        if (!_et283m) return;
+        var _et283arr = _et283m[type + _et283cap];
+        if (!_et283arr) return;
+        var _et283i2 = _et283arr.indexOf(cb);
+        if (_et283i2 >= 0) _et283arr.splice(_et283i2, 1);
+      };
+    } catch (_e283et) {}
     // R207（js-dom M4）：ParentNode 变异族 **append/prepend/replaceChildren**——
     // iframe 工厂元素旧只有 appendChild（WPT Range mega-case 经 R206 子文档脚本
     // 通道执行 common.js 的 setupRangeTests：`paras[5].append('9012')` 直接

@@ -1594,6 +1594,46 @@
         }
       }
       if (!_zwOpenDoc) return null;
+      // k283（wptfyi-html，autofocus 域 supported-elements 残 F）：伴生文档身份
+      // 解析——spec navigate commit 后 window.open(url) 返回窗的 document 即装载
+      // 文档（supported-elements「Area element should support autofocus」
+      // w.document.querySelector('map') 读装载面）。此前 stub.document 恒工厂空
+      // 文档（createHTMLDocument('')），装载 URL 的 aux entry 文档
+      //（_iframeDocCache[key].doc，R115 finish 管线）与 stub 脱节——装载内容
+      //（img/map/anchor 等）对 opener 侧不可见。getter：entry doc 在场返装载
+      // 文档，否则回落工厂文档（about:blank／装载未成熟 async 臂——初始
+      // about:blank 语义）。named 复用（blank 首开 key 补建回写）读 registry key。
+      // https://html.spec.whatwg.org/multipage/nav-history-apis.html#navigate
+      function _zwCompanionDoc283() {
+        var _doc283 = _zwOpenDoc;
+        try {
+          var _k283 = _zwAuxKey;
+          if (_k283 == null && _zwIsNamed && globalThis.__zwAuxOpenByName
+              && Object.prototype.hasOwnProperty.call(globalThis.__zwAuxOpenByName, _zwTargetName)
+              && globalThis.__zwAuxOpenByName[_zwTargetName]) {
+            _k283 = globalThis.__zwAuxOpenByName[_zwTargetName].key;
+          }
+          if (_k283 != null && typeof _iframeDocCache !== 'undefined'
+              && _iframeDocCache[_k283] && _iframeDocCache[_k283].doc) {
+            _doc283 = _iframeDocCache[_k283].doc;
+            // k283：装载文档 activeElement own 访问器——帧文档走 k282 原型 getter
+            //（恒 body 回落），伴生域锚位（__zwAfAnchor281）须可见。幂等门
+            // hasOwnProperty（k281 工厂文档 own 访问器同形；无锚文档回落 body
+            // ——iframe contentDocument 消费零漂移）。
+            if (!Object.prototype.hasOwnProperty.call(_doc283, 'activeElement')) {
+              try {
+                Object.defineProperty(_doc283, 'activeElement', {
+                  configurable: true, enumerable: true,
+                  get: function () {
+                    return this.__zwAfAnchor281 || this.body || this.documentElement || null;
+                  }
+                });
+              } catch (_e283ae) {}
+            }
+          }
+        } catch (_e283rd) {}
+        return _doc283;
+      }
       var _zwOpenWin = {
         document: _zwOpenDoc,
         opener: globalThis,
@@ -1603,6 +1643,14 @@
         focus: function () {},
         blur: function () {}
       };
+      // k283：伴生窗 document 访问器——装载 entry 文档在场即返回（身份解析，
+      // 见 _zwCompanionDoc283）；own 访问器覆盖字面量数据属性。
+      try {
+        Object.defineProperty(_zwOpenWin, 'document', {
+          configurable: true, enumerable: true,
+          get: function () { return _zwCompanionDoc283(); }
+        });
+      } catch (_e283dg) {}
       // k188：companion location 最小面（href 反映装载 URL）＋几何（features 解析
       // 值优先——open_initial_size 断 `data.width == win.innerWidth` 同一特征值；
       // 未命中回落主窗 stub）。
@@ -1708,13 +1756,18 @@
       // [autofocus, scroll, animationFrame] 判据）。flush 幂等（锚位即门：已
       // 聚焦/无可候选皆 no-op，后续帧零开销）。
       _zwOpenWin.requestAnimationFrame = function (fn) {
-        var _doc281r = _zwOpenDoc, _win281r = this;
+        var _win281r = this;
         return typeof globalThis.requestAnimationFrame === 'function'
           ? globalThis.requestAnimationFrame(function (ts) {
               try {
-                if (typeof _zwCompanionFlush281 === 'function' &&
-                    _doc281r && !_doc281r.__zwAfAnchor281) {
-                  _zwCompanionFlush281(_doc281r, _win281r);
+                if (typeof _zwCompanionFlush281 === 'function') {
+                  // k283：flush 目标随 document 身份解析走（装载文档在场即装载
+                  // 文档；工厂文档＝about:blank 形）——页 post-load 写入的
+                  // [autofocus] 候选与装载面同文档。
+                  var _doc283r = _zwCompanionDoc283();
+                  if (_doc283r && !_doc283r.__zwAfAnchor281) {
+                    _zwCompanionFlush281(_doc283r, _win281r);
+                  }
                 }
               } catch (_e281rf) {}
               if (typeof fn === 'function') fn(ts);
@@ -1747,14 +1800,38 @@
       // https://html.spec.whatwg.org/multipage/interaction.html#flushing-autofocus-candidates
       try {
         if (typeof _defer === 'function') {
-          _defer(function () {
+          var _zwLoadFire283 = function () {
             try { _zwOpenWin.dispatchEvent(new globalThis.Event('load')); } catch (_e281ld) {}
             if (typeof _zwCompanionFlush281 === 'function') {
               _defer(function () {
-                try { _zwCompanionFlush281(_zwOpenDoc, _zwOpenWin); } catch (_e281fl) {}
+                try {
+                  // k283：flush 目标随 document 身份解析走（装载文档 markup
+                  // [autofocus] 候选——spec flushing autofocus candidates 于
+                  // update the rendering 消费；工厂文档＝about:blank 形零漂移）。
+                  var _doc283l = _zwCompanionDoc283();
+                  if (_doc283l && !_doc283l.__zwAfAnchor281) {
+                    _zwCompanionFlush281(_doc283l, _zwOpenWin);
+                  }
+                } catch (_e281fl) {}
               });
             }
-          });
+          };
+          var _zwEntry283 = (_zwAuxKey != null && typeof _iframeDocCache !== 'undefined')
+            ? _iframeDocCache[_zwAuxKey] : null;
+          if (_zwEntry283 && _zwEntry283.state === 'loading'
+              && typeof _zwWhenIframeEntrySettled === 'function') {
+            // k283：装载未 settle——load 挂 entry settle 回调（spec：load 事件于
+            // 导航提交且资源就绪后派发；k281 盲 defer 早于 async 解析回投＝装载
+            // 文档对 opener 侧不可见的时序根因——waitForLoad 后读装载面 racy，
+            // probe-k283b t1 实证）。settle 回调含 stale-entry 守卫
+            //（_zwWhenIframeEntrySettled 内建）；页 load 监听器在 open() 同任务
+            // 内先注册，async 解析回投时点必在位。
+            _zwWhenIframeEntrySettled(_zwAuxKey, _zwEntry283, _zwLoadFire283);
+          } else {
+            // k281 原形保留：已 settle（同步臂／no-src／error）盲 defer——页
+            // 监听器微任务时点必在位。
+            _defer(_zwLoadFire283);
+          }
         }
       } catch (_e281sch) {}
       return _zwOpenWin;

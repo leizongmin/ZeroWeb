@@ -6347,6 +6347,14 @@
       if (entry.flags && entry.flags.aux) {
         try { entry.win.opener = entry.flags.opener != null ? entry.flags.opener : null; } catch (_eAuxOp) {}
         try { entry.win.close = function () {}; } catch (_eAuxCl) {}
+        // k283（wptfyi-html）：window.open 通道（auxPopup 判别——s431 form
+        // target=_blank 通道无 auxPopup 零漂移）装载文档伴生活跃印——dialog
+        // show/showModal companion 臂（R5256 域判定豁免，k281）在装载文档上
+        // 生效（spec aux browsing context 是自身活动文档；k281 印落在工厂文档，
+        // k283 document 身份解析后页侧 dialog 产自装载文档）。
+        try {
+          if (entry.flags.auxPopup != null) entry.doc.__zwCompanionActive281 = true;
+        } catch (_e283ca) {}
         // k188：named target——子窗 window.name 落 target 名（noopener-target 页
         // 断 data.name＝window.name；name setter 步 navigable target name）
         try { if (entry.flags.targetName != null) entry.win.name = String(entry.flags.targetName); } catch (_eK188tn) {}
