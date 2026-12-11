@@ -851,6 +851,32 @@
         }
       }
     }
+    // 刀k351 script-safe 门（stream 族——stream-html-script-safe 页 36F 整页）：
+    // 接收者（容器族 html/append/prepend）或接收者父（位置族 before/after/
+    // replaceWith，k342 ChildNode 面同制——script 接收者＋非脚本父须正常落位，
+    // 门域不扩大）是 script 元素 → **NotSupportedError**。与 k342 非 stream 面
+    //（_posHtml 静默 no-op）不同域：streaming methods spec 面 script 目标显式抛，
+    // safe 与 Unsafe 变体同门（页矩阵 12 方法 × HTML/SVG script 全钉，B1/B2
+    // 零实参形态）。判面复用 _k342ScriptFace（localName 'script' 前缀容差＋ns
+    // 域收窄 HTML/SVG/null——自定义 ns 'script' 形不属门域）。
+    // **位次＝步骤 2 之后、层级/sanitizer 校验之前**：序两钉——
+    //   ① script-safe 页 B4「before validating sanitizer config」；
+    //   ② all-stream-methods-with-trusted-types-no-policy 页 3 案「Unsafe 变体
+    //     TT TypeError 先于 NotSupportedError」（TT enforced＋无 default policy
+    //     时步骤 2 TypeError 先杀；门在其后）。
+    // 首刀门置步骤 1 前＝②案 38P→35P/3F 证伪后移位（zwpt-K351 a16… 前缀序废）。
+    // 抛前零状态零变异——children 保持三断言恒过。
+    // https://html.spec.whatwg.org/#html-streaming-methods
+    var _tgtK351 = self;
+    if (pos === 'before' || pos === 'after' || pos === 'replaceWith') {
+      try { _tgtK351 = self.parentNode; } catch (_eP351) { _tgtK351 = null; }
+    }
+    if (_k342ScriptFace(_tgtK351)) {
+      throw new (globalThis.DOMException || Error)(
+        "Failed to execute '" + _mBaseS + "' on '" + _sinkIfaceS
+        + "': Streaming into a script element is not supported.",
+        'NotSupportedError');
+    }
     // 3. 层级门 + 插入位路由（刀k342 序修正：层级门先于 sanitizer 配置校验——
     // stream-positional 页「throws HierarchyRequestError before validating the
     // sanitizer config」矩阵：fragment 父 + 无效 sanitizer 配置须 HRE 而非配置
