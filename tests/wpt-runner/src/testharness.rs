@@ -6954,8 +6954,9 @@ fn parse_wpt_url_components(url: &str) -> Option<(&str, &str, &str, u16)> {
 }
 
 /// s116：同源判定——(scheme, host, 缺省端口归一) 三元组相等（wpt.test 与
-/// wpt.test:80 同源；:443/:80 跨 scheme 即异源）。
-fn wpt_urls_same_origin(a: &str, b: &str) -> bool {
+/// wpt.test:80 同源；:443/:80 跨 scheme 即异源）。pub(crate)：刀rfredir 重定向
+/// 链任一跳跨源判据（testharness_py_routes script 臂）同源消费。
+pub(crate) fn wpt_urls_same_origin(a: &str, b: &str) -> bool {
     match (parse_wpt_url_components(a), parse_wpt_url_components(b)) {
         (Some((sa, _, ha, pa)), Some((sb, _, hb, pb))) => sa == sb && ha == hb && pa == pb,
         _ => false,
@@ -6977,12 +6978,18 @@ fn wpt_referrer_is_downgrade(source_url: &str, request_url: &str) -> bool {
 /// s116：Fetch determine-request's-referrer 引用串计算——None = 不发送 Referer。
 /// 引用源 = 引用方模块 URL（含 query——`?name=` 去重即 spec 语义）；请求 URL =
 /// checker 请求绝对 URL。pub(crate)：testharness_py_routes 刀⑤ face A/B
-///（script/image 臂载荷 Referer 预算）同源消费。
+///（script/image 臂载荷 Referer 预算）同源消费。`chain_cross_origin`＝刀rfredir
+/// 跨源重定向链任一跳跨源——按跨源请求求值（降级持续到链末，末跳同源不回升）。
 /// https://fetch.spec.whatwg.org/#determine-request-s-referrer
-pub(crate) fn compute_module_referer(source_url: &str, request_url: &str, policy: &str) -> Option<String> {
+pub(crate) fn compute_module_referer(
+    source_url: &str,
+    request_url: &str,
+    policy: &str,
+    chain_cross_origin: bool,
+) -> Option<String> {
     let full = || source_url.split('#').next().unwrap_or(source_url).to_string();
     let origin = || wpt_url_origin_form(source_url).unwrap_or_default();
-    let same_origin = wpt_urls_same_origin(source_url, request_url);
+    let same_origin = !chain_cross_origin && wpt_urls_same_origin(source_url, request_url);
     let downgrade = wpt_referrer_is_downgrade(source_url, request_url);
     match policy {
         "no-referrer" => None,
@@ -8053,7 +8060,7 @@ fn route_script_referrer_checker_data(
         })
         .or_else(|| ctx.doc_referrer_policy.clone().filter(|p| is_known_referrer_policy(p)))
         .unwrap_or_else(|| "strict-origin-when-cross-origin".to_string());
-    let referer = compute_module_referer(page_url, &full_url, &effective).unwrap_or_default();
+    let referer = compute_module_referer(page_url, &full_url, &effective, false).unwrap_or_default();
     if clean.contains("css-module/") {
         let escaped = referer.replace('\\', "\\\\").replace('"', "\\\"");
         return Ok(format!(".referrer {{ content: \"{escaped}\" }}"));
@@ -8395,7 +8402,7 @@ fn route_script_referrer_checker_module(
         .filter(|p| is_known_referrer_policy(p))
         .or_else(|| ctx.doc_referrer_policy.clone().filter(|p| is_known_referrer_policy(p)))
         .unwrap_or_else(|| "strict-origin-when-cross-origin".to_string());
-    let referer = compute_module_referer(page_url, &full_url, &effective).unwrap_or_default();
+    let referer = compute_module_referer(page_url, &full_url, &effective, false).unwrap_or_default();
     Ok(format!("export const referrer = '{referer}';"))
 }
 
@@ -8443,7 +8450,7 @@ fn route_script_echo_referrer(
         })
         .or_else(|| ctx.doc_referrer_policy.clone().filter(|p| is_known_referrer_policy(p)))
         .unwrap_or_else(|| "strict-origin-when-cross-origin".to_string());
-    let referer = compute_module_referer(page_url, &full_url, &effective).unwrap_or_default();
+    let referer = compute_module_referer(page_url, &full_url, &effective, false).unwrap_or_default();
     let uid = src
         .split('?')
         .nth(1)
@@ -8476,40 +8483,49 @@ fn route_script_subresource_script(
     // = `__zw_lp` 元素级标记（刀⑤c 动态 import() 穿入——引擎 compile_module_
     // contract 元素政策随图取回标记；normalize 合法集判定，非法 label 按 spec 忽略
     // 顺延）→ 文档 meta 政策 filter 合法集 → 缺省 SGO，与引擎 JS
-    // `_zwDocReferrerPolicy` 同源同默认；重定向面按原始 src 首跳值，上游 301 保
-    // Referer 同形）。referrer 源：引擎 module 装载传「导入方脚本 URL」——http(s)
-    // 页/模块即规范源；`data:` wrapper 脚本（gen script-tag-dynamic-import 形
-    // `data:text/javascript,import(...)`——经典脚本 settings 归属文档）回落案页 URL。
-    // 标记读形不剥离（s124 `__zw_lp` 同法——载荷/记账按查询参数名解析，标记参数
-    // 对端点语义零影响；Referer 源取引用方 URL，标记不进 Referer 值）。
+    // `_zwDocReferrerPolicy` 同源同默认）。referrer 源：引擎 module 装载传「导入方
+    // 脚本 URL」——http(s) 页/模块即规范源；`data:` wrapper 脚本（gen
+    // script-tag-dynamic-import 形 `data:text/javascript,import(...)`——经典脚本
+    // settings 归属文档）回落案页 URL。标记读形不剥离（s124 `__zw_lp` 同法——
+    // 载荷/记账按查询参数名解析，标记参数对端点语义零影响；Referer 源取引用方
+    // URL，标记不进 Referer 值）。刀rfredir（DC-2 referrer 残面 12F）：求值点移入
+    // [`crate::testharness_py_routes::secfeat_script_arm`]，对**重定向跟随后的生效
+    // URL** 求值——spec redirect steps 跨源跳重施加 referrer policy 且降级持续到
+    // 链末（任一跳跨源判据；T20 残 12F 全面＝script-tag-dynamic-import
+    // same-origin 源 swap-origin 跳：首跳 same-origin 全 URL 值在跨源跳后须按
+    // 政策降级 origin/omitted）。
     // https://fetch.spec.whatwg.org/#determine-request-s-referrer
     // https://w3c.github.io/webappsec-referrer-policy/#referrer-policy-attribute
-    let referer = if gen_request {
+    let policy = if gen_request {
         let lp_policy = src
             .split('?')
             .nth(1)
             .and_then(|query| query.split('&').find_map(|kv| kv.strip_prefix("__zw_lp=")));
-        let policy = lp_policy
+        lp_policy
             .and_then(normalize_referrer_policy_label)
             .or_else(|| {
                 ctx.doc_referrer_policy
                     .as_deref()
                     .filter(|p| is_known_referrer_policy(p))
             })
-            .unwrap_or("strict-origin-when-cross-origin");
-        let referrer_source = if page_url.starts_with("http://") || page_url.starts_with("https://") {
-            page_url
-        } else {
-            ctx.case_page_url
-        };
-        let full_url = zero_engine::resolve_document_url(page_url, src);
-        compute_module_referer(referrer_source, &full_url, policy)
+            .unwrap_or("strict-origin-when-cross-origin")
     } else {
-        None
+        ""
+    };
+    let referrer_source = if page_url.starts_with("http://") || page_url.starts_with("https://") {
+        page_url
+    } else {
+        ctx.case_page_url
     };
     if gen_request
-        && let Some(result) =
-            crate::testharness_py_routes::secfeat_script_arm(ctx.secfeat_stash, ctx.root, src, referer.as_deref())
+        && let Some(result) = crate::testharness_py_routes::secfeat_script_arm(
+            ctx.secfeat_stash,
+            ctx.root,
+            src,
+            policy,
+            referrer_source,
+            page_url,
+        )
     {
         return result;
     }
@@ -16376,7 +16392,8 @@ mod tests {
     }
 
     // s116 回归钉：determine-request's-referrer 计算表——八策略臂 + 降级 + 同源
-    // 端口归一 + origin 形（权威段书写原样，显式 :80 保留）。
+    // 端口归一 + origin 形（权威段书写原样，显式 :80 保留）+ 刀rfredir 跨源重定
+    // 向链任一跳跨源判据（chain_cross_origin 降级持续面）。
     // https://fetch.spec.whatwg.org/#determine-request-s-referrer
     #[test]
     fn module_referer_policy_table_s116() {
@@ -16385,59 +16402,82 @@ mod tests {
         let cross = "http://www1.wpt.test:80/html/a/resources/referrer-checker.py?name=x";
         let full = src.to_string();
         let origin = "https://wpt.test/".to_string();
-        assert_eq!(compute_module_referer(src, same, "no-referrer"), None);
+        assert_eq!(compute_module_referer(src, same, "no-referrer", false), None);
         assert_eq!(
-            compute_module_referer(src, cross, "unsafe-url").as_deref(),
+            compute_module_referer(src, cross, "unsafe-url", false).as_deref(),
             Some(full.as_str())
         );
         assert_eq!(
-            compute_module_referer(src, same, "origin").as_deref(),
+            compute_module_referer(src, same, "origin", false).as_deref(),
             Some(origin.as_str())
         );
         assert_eq!(
-            compute_module_referer(src, same, "same-origin").as_deref(),
+            compute_module_referer(src, same, "same-origin", false).as_deref(),
             Some(full.as_str())
         );
-        assert_eq!(compute_module_referer(src, cross, "same-origin"), None);
+        assert_eq!(compute_module_referer(src, cross, "same-origin", false), None);
         assert_eq!(
-            compute_module_referer(src, same, "origin-when-cross-origin").as_deref(),
+            compute_module_referer(src, same, "origin-when-cross-origin", false).as_deref(),
             Some(full.as_str())
         );
         assert_eq!(
-            compute_module_referer(src, cross, "origin-when-cross-origin").as_deref(),
+            compute_module_referer(src, cross, "origin-when-cross-origin", false).as_deref(),
             Some(origin.as_str())
         );
         // strict-origin：https 源 → http 请求 = 降级 → 无；http 源 → origin 形。
-        assert_eq!(compute_module_referer(src, cross, "strict-origin"), None);
+        assert_eq!(compute_module_referer(src, cross, "strict-origin", false), None);
         let http_src = "http://wpt.test/html/a/wrap.sub.js?name=i";
         assert_eq!(
-            compute_module_referer(http_src, cross, "strict-origin").as_deref(),
+            compute_module_referer(http_src, cross, "strict-origin", false).as_deref(),
             Some("http://wpt.test/")
         );
         // SWCO：https 源 → http 请求 = 降级 → 无（跨源降级优先于跨源 origin 形）。
         assert_eq!(
-            compute_module_referer(src, cross, "strict-origin-when-cross-origin"),
+            compute_module_referer(src, cross, "strict-origin-when-cross-origin", false),
             None
         );
         // SWCO：非降级（http 源）跨源 → origin 形。
         assert_eq!(
-            compute_module_referer(http_src, cross, "strict-origin-when-cross-origin").as_deref(),
+            compute_module_referer(http_src, cross, "strict-origin-when-cross-origin", false).as_deref(),
             Some("http://wpt.test/")
         );
         assert_eq!(
-            compute_module_referer(src, same, "strict-origin-when-cross-origin").as_deref(),
+            compute_module_referer(src, same, "strict-origin-when-cross-origin", false).as_deref(),
             Some(full.as_str())
         );
         // SWCO：https 源 → http 请求 = 降级 → 无（降级优先于跨源 origin 形）。
         assert_eq!(
-            compute_module_referer(src, cross, "strict-origin-when-cross-origin"),
+            compute_module_referer(src, cross, "strict-origin-when-cross-origin", false),
             None
         );
-        assert_eq!(compute_module_referer(src, cross, "no-referrer-when-downgrade"), None);
         assert_eq!(
-            compute_module_referer(src, same, "no-referrer-when-downgrade").as_deref(),
+            compute_module_referer(src, cross, "no-referrer-when-downgrade", false),
+            None
+        );
+        assert_eq!(
+            compute_module_referer(src, same, "no-referrer-when-downgrade", false).as_deref(),
             Some(full.as_str())
         );
+        // 刀rfredir：chain_cross_origin＝跨源重定向链任一跳跨源——降级持续到链末，
+        // 末跳同源不回升（T20 残 12F＝same-origin 源 swap-origin 跿语义：SWCO/o-w-c-o
+        // → origin 形、same-origin → 无；n-r-w-d 非降级仍全 URL）。
+        // https://fetch.spec.whatwg.org/#http-redirect-fetch
+        let http_same = "http://wpt.test/html/a/resources/referrer-checker.py?name=x";
+        let http_full = http_src.to_string();
+        assert_eq!(
+            compute_module_referer(http_src, http_same, "strict-origin-when-cross-origin", true).as_deref(),
+            Some("http://wpt.test/")
+        );
+        assert_eq!(
+            compute_module_referer(http_src, http_same, "origin-when-cross-origin", true).as_deref(),
+            Some("http://wpt.test/")
+        );
+        assert_eq!(compute_module_referer(http_src, http_same, "same-origin", true), None);
+        assert_eq!(
+            compute_module_referer(http_src, http_same, "no-referrer-when-downgrade", true).as_deref(),
+            Some(http_full.as_str())
+        );
+        assert_eq!(compute_module_referer(http_src, http_same, "no-referrer", true), None);
         // 同源判定：缺省端口归一（wpt.test ≡ wpt.test:443）；跨 scheme 即异源。
         assert!(wpt_urls_same_origin("https://wpt.test/a", "https://wpt.test:443/b"));
         assert!(!wpt_urls_same_origin("https://wpt.test/a", "http://wpt.test:80/b"));

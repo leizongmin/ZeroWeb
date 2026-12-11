@@ -710,20 +710,28 @@ pub(crate) fn route_security_features(
 /// redirection 就地跟随一次（上游 301→浏览器重请求同构；engine 对重定向链
 /// 逐 URL 的 CSP 复核缺席——swap-scheme 等重定向面判据按首跳 URL，FIXME 挂
 /// engine 重定向 CSP 刀）；purge/check-scheme 与 fetch 桥臂同一 stash（案级
-/// Arc 共享）。`referer` = 刀⑤ face A——fetcher 契约无请求头，Referer 由
-/// runner 端 [`crate::testharness::compute_module_referer`] 预算（页 URL +
-/// 原始请求 URL + 文档政策；重定向语义 = 上游 301 保首跳 Referer，按原始
-/// src 计算不随重定向目标翻转），payload headers JSON 以
-/// `{"referer": …}` 承载（上游 wptserve `json.dumps(headers.items())` 小写键
-/// 同形——gen 判据读 `headers.referer` 小写键）；None → 空对象（policy
-/// no-referrer 面：端点回显无 referer 键 → JS 读值 undefined，判据
+/// Arc 共享）。Referer = 刀⑤ face A——fetcher 契约无请求头，由 runner 端
+/// [`crate::testharness::compute_module_referer`] 预算。刀rfredir（DC-2 referrer
+/// 残面 12F）：求值点移到 redirection 跟随**之后**，对生效 URL（`policy` +
+/// `referrer_source` + `page_url` 由路由端 [`crate::testharness::route_script_subresource_script`]
+/// 解析穿入）——spec fetch redirect steps 跨源跳重施加 referrer policy，首跳
+/// same-origin 全 URL 值在 swap-origin 跳后按政策降级 origin/omitted；且跨源
+/// 降级**持续到链末**（`chain_cross_origin`＝任一跳跨源即按跨源请求求值，反向
+/// cross→same 跳末跳同源不回升——cross-first 腿保持基线 origin 形）。T20 残
+/// 12F 全＝script-tag-dynamic-import same-origin→swap-origin 腿；no-redirect 面
+/// effective==src 恒等零漂移。payload headers JSON 以 `{"referer": …}` 承载
+/// （上游 wptserve `json.dumps(headers.items())` 小写键同形——gen 判据读
+/// `headers.referer` 小写键）；None → 空对象（policy no-referrer/strict-origin
+/// downgrade 面：端点回显无 referer 键 → JS 读值 undefined，判据
 /// omitted=[undefined] 合法成员——真实「不发送」结果同形）。
 /// FIXME(worker 管道批) worker 形态载荷头回显。
 pub(crate) fn secfeat_script_arm(
     stash: &SecurityFeaturesStash,
     root: &std::path::Path,
     src: &str,
-    referer: Option<&str>,
+    policy: &str,
+    referrer_source: &str,
+    page_url: &str,
 ) -> Option<Result<String, String>> {
     let query = src.split('?').nth(1).unwrap_or("");
     let has_action = wpt_query_value(query, "action").is_some();
@@ -734,7 +742,19 @@ pub(crate) fn secfeat_script_arm(
     Some((|| {
         // ①② redirection 跟随 + stash action（[`secfeat_subresource_prepare`]）。
         let effective_url =
-            secfeat_subresource_prepare(stash, src).ok_or_else(|| format!("subresource prepare error: {src}"))??;
+            secfeat_subresource_prepare(stash, src).ok_or_else(|| format!("subresource prepare error: {src}"))?;
+        let effective_url = effective_url?;
+        // ②b 刀rfredir：Referer 求值对链末生效 URL；跨源判据＝**任一跳跨源**——
+        // spec fetch redirect steps 对跨源跳剥离 referrer 后降级持续到链末（首跳
+        // same-origin 的 swap-origin 跳后按政策降级 origin/omitted；反向
+        // cross→same 跳末跳同源不回升）。
+        // https://fetch.spec.whatwg.org/#http-redirect-fetch
+        let hop_url = zero_engine::resolve_document_url(page_url, src);
+        let request_url = zero_engine::resolve_document_url(page_url, &effective_url);
+        let chain_cross_origin = !crate::testharness::wpt_urls_same_origin(referrer_source, &hop_url)
+            || !crate::testharness::wpt_urls_same_origin(&hop_url, &request_url);
+        let referer =
+            crate::testharness::compute_module_referer(referrer_source, &request_url, policy, chain_cross_origin);
         // ③ payload——script.py 模板体（载荷 headers = Referer echo，刀⑤
         // face A）；static-import.py 交付 import 语句体（模块图对绝对
         // import_url 的续解析归 script fetcher 常规链；载荷头无消费面）。
@@ -789,7 +809,7 @@ pub(crate) fn secfeat_image_arm(
         let policy = doc_policy
             .filter(|p| crate::testharness::is_known_referrer_policy(p))
             .unwrap_or("strict-origin-when-cross-origin");
-        let headers_json = match crate::testharness::compute_module_referer(page_url, url, policy) {
+        let headers_json = match crate::testharness::compute_module_referer(page_url, url, policy, false) {
             Some(value) => serde_json::json!({ "referer": value }).to_string(),
             None => "{}".to_string(),
         };
@@ -1091,6 +1111,8 @@ mod tests {
 
     // script fetcher 臂：purge 落同一 stash（fetch 桥 put 后 script 臂 purge、
     // fetch 桥 take 判 allowed）；无 action/redirection 查询不接管（s124 stub 面）。
+    // 刀rfredir 新签名：policy/referrer_source/page_url 由路由端解析穿入（本测
+    // 断言 stash 共账，referer 值不入断言）。
     #[test]
     fn script_arm_purge_shares_stash() {
         let (ctx, stash) = test_ctx();
@@ -1098,11 +1120,14 @@ mod tests {
             &ctx,
             "https://wpt.test:8444/common/security-features/subresource/xhr.py?action=put&value=guid-2&key=k3&path=%2Fmixed-content",
         );
+        let page = "https://wpt.test:8444/common/security-features/gen/top.http-rp/default/script-tag.http.html";
         let arm = secfeat_script_arm(
             &stash,
             corpus_root().as_path(),
             "https://wpt.test:8444/common/security-features/subresource/script.py?action=purge&key=k3&path=%2Fmixed-content",
-            None,
+            "strict-origin-when-cross-origin",
+            page,
+            page,
         )
         .expect("arm takes over for action query");
         assert!(arm.is_ok());
@@ -1116,19 +1141,24 @@ mod tests {
                 &stash,
                 corpus_root().as_path(),
                 "https://wpt.test:8444/common/security-features/subresource/script.py",
-                None,
+                "strict-origin-when-cross-origin",
+                page,
+                page,
             )
             .is_none()
         );
     }
 
-    // 刀⑤ face A：script.py 载荷 Referer——同源面回全 URL、跨源面回 origin 形、
-    // no-referrer 面（None）载荷头空对象（判据 omitted=[undefined] 合法成员形）。
+    // 刀⑤ face A + 刀rfredir：script.py 载荷 Referer——同源面回全 URL、跨源面回
+    // origin 形、no-referrer 面载荷头空对象（判据 omitted=[undefined] 合法成员形）。
+    // 臂内对生效 URL 求值（no-redirect 面 effective==src 恒等）——组合序即生产序：
+    // route_script_subresource_script 解析 policy/referrer_source/page_url 穿入，
+    // 臂 prepare 后 compute_module_referer。
     #[test]
     fn script_arm_referer_payload_shapes() {
         let (_ctx, stash) = test_ctx();
-        let arm_body = |src: &str, referer: Option<&str>| {
-            let body = secfeat_script_arm(&stash, corpus_root().as_path(), src, referer)
+        let arm_body = |src: &str, policy: &str, referrer_source: &str, page_url: &str| -> String {
+            let body = secfeat_script_arm(&stash, corpus_root().as_path(), src, policy, referrer_source, page_url)
                 .expect("arm takes over")
                 .expect("payload ok");
             // 模板多行形（`postMessage({\n  "headers": %(headers)s\n}, "*")`）——
@@ -1138,33 +1168,34 @@ mod tests {
             let end = body[start..].find("\n}").expect("headers end");
             body[start..start + end].to_string()
         };
+        let page = "http://wpt.test:8000/referrer-policy/gen/top.http-rp/origin-when-cross-origin/fetch.http.html";
         // 同源（http://wpt.test:8000 页 → 同源 script.py）：SGO 缺省 → 全 URL。
         assert_eq!(
             arm_body(
                 "http://wpt.test:8000/common/security-features/subresource/script.py?action=purge&key=kx&path=%2Fmixed-content",
-                Some("http://wpt.test:8000/referrer-policy/gen/top.http-rp/origin-when-cross-origin/fetch.http.html"),
+                "strict-origin-when-cross-origin",
+                page,
+                page,
             ),
             "{\"referer\":\"http://wpt.test:8000/referrer-policy/gen/top.http-rp/origin-when-cross-origin/fetch.http.html\"}"
         );
-        // 跨源（http://wpt.test:8000 页 → :8444 script.py）：SGO → origin 形——
-        // 生产组合序 = route_script_subresource_script 先 compute_module_referer
-        //（页 URL + 原始 src + SGO 缺省）再投臂（臂按契约逐字嵌入，此处同序
-        // 组合两层面）。
-        let cross_src = "https://wpt.test:8444/common/security-features/subresource/script.py?action=purge&key=kx&path=%2Fmixed-content";
-        let cross_page =
-            "http://wpt.test:8000/referrer-policy/gen/top.http-rp/origin-when-cross-origin/fetch.http.html";
-        let cross_referer =
-            crate::testharness::compute_module_referer(cross_page, cross_src, "strict-origin-when-cross-origin");
-        assert_eq!(cross_referer.as_deref(), Some("http://wpt.test:8000/"));
+        // 跨源（http://wpt.test:8000 页 → :8444 script.py）：SGO → origin 形。
         assert_eq!(
-            arm_body(cross_src, cross_referer.as_deref()),
+            arm_body(
+                "https://wpt.test:8444/common/security-features/subresource/script.py?action=purge&key=kx&path=%2Fmixed-content",
+                "strict-origin-when-cross-origin",
+                page,
+                page,
+            ),
             "{\"referer\":\"http://wpt.test:8000/\"}"
         );
         // no-referrer：空对象。
         assert_eq!(
             arm_body(
                 "http://wpt.test:8000/common/security-features/subresource/script.py?action=purge&key=kx&path=%2Fmixed-content",
-                None,
+                "no-referrer",
+                page,
+                page,
             ),
             "{}"
         );
