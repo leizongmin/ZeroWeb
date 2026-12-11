@@ -6774,6 +6774,20 @@
     try { r344.startContainer = this; r344.endContainer = this; } catch (_e344r) {}
     return r344;
   };
+  // 刀k349（wptfyi-dom）：薄文档 createDocumentFragment own 面——part06 extractContents
+  // 跨节点臂取 `_r211p.ownerDocument.createDocumentFragment()`（R211），DOMParser
+  // 产物薄文档缺此名即 TypeError（'...createDocumentFragment is not a function'——
+  // processing-instruction-attributes-clone-and-range xml-parser 源 extract s&e-inside）。
+  // 承载同 cloneNode 先例：createHTMLDocument('') 产物活文档片段（薄产物只读快照，
+  // 不接 Document.prototype 破 accessor 遮断面，own 直挂零扰）。
+  // https://dom.spec.whatwg.org/#dom-document-createdocumentfragment
+  _zwParsedDoc.prototype.createDocumentFragment = function () {
+    var impl = globalThis.document && globalThis.document.implementation;
+    if (!impl || typeof impl.createHTMLDocument !== 'function') {
+      throw new TypeError('createDocumentFragment unavailable');
+    }
+    return impl.createHTMLDocument('').createDocumentFragment();
+  };
   // R128（js-dom M4）：cloneNode（WPT Node-cloneNode-document-with-doctype "Created with
   // DOMParser"——`doc.cloneNode(true)` 断言 childNodes.length 2 + doctype 三字段；旧
   // 'doc.cloneNode is not a function'）。DOMParser 文档只读快照——clone 经
@@ -7998,6 +8012,32 @@
         _zw344Insert(p, at + 1, _zw344Variadic(arguments));
         p.removeChild(n);
       };
+      // 刀k349（D4b）：轻量元素 cloneNode——processing-instruction-attributes-clone-and-range
+      // xml-dom/xml-parser 源 wrap() 后 clone 面（旧产物无 cloneNode → "container.cloneNode
+      // is not a function" 整臂断）。浅克隆：own `_attrs` 逐名复制（独立闭包 → 克隆属性
+      // 独立性成立）；深克隆：child 按 nodeType 分派到 d 的工厂（1 递归 cloneNode / 3 Text /
+      // 8 Comment / 4 CDATASection / 7 PI——target+data 保真，属性从 data 重推导）。轻量
+      // 世界无 wire/MO（与 k344 append 面同口径）。
+      // https://dom.spec.whatwg.org/#concept-node-clone
+      n.cloneNode = function (deep) {
+        var c = d.createElement(n.tagName);
+        var names = n.getAttributeNames();
+        for (var i = 0; i < names.length; i++) c.setAttribute(names[i], n.getAttribute(names[i]));
+        if (deep && n.childNodes && n.childNodes.length) {
+          for (var j = 0; j < n.childNodes.length; j++) {
+            var src = n.childNodes[j];
+            if (!src || typeof src !== 'object' || src.nodeType == null) continue;
+            var cc = null;
+            if (src.nodeType === 1 && typeof src.cloneNode === 'function') cc = src.cloneNode(true);
+            else if (src.nodeType === 3) cc = d.createTextNode(src.data == null ? '' : String(src.data));
+            else if (src.nodeType === 8) cc = d.createComment(src.data == null ? '' : String(src.data));
+            else if (src.nodeType === 4) cc = d.createCDATASection(src.data == null ? '' : String(src.data));
+            else if (src.nodeType === 7) cc = d.createProcessingInstruction(String(src.target), src.data == null ? '' : String(src.data));
+            if (cc) c.appendChild(cc);
+          }
+        }
+        return c;
+      };
       n.hasChildNodes = function () { return n.childNodes.length > 0; };
       Object.defineProperty(n, 'firstChild', {
         configurable: true,
@@ -8150,6 +8190,39 @@
         }
       } catch (_eK103pir) {}
       return pi;
+    };
+    // 刀k349（D5）：薄文档 importNode——processing-instruction-attributes-clone-and-range
+    // html-dom source 断言接收方是 implementation 薄文档（`otherDocument.importNode(pi)`；
+    // 旧产物无 importNode → TypeError 整臂断）。spec = 克隆（源域 cloneNode）+ adopt 到
+    // **本文档**：plain 子树 defineProperty 直写 ownerDocument getter；handle 形态副本
+    //（主文档源克隆走 R128 产物 proxy，实例 defineProperty 不可达）落 R191 adopt 印记
+    // 注册表（get trap ownerDocument 臂优先读表）。deep 语义与 part06 主入口同形：
+    // undefined/缺省浅（本仓历史语义），true 深。
+    // https://dom.spec.whatwg.org/#dom-document-importnode
+    d.importNode = function (node, deep) {
+      if (!node || typeof node !== 'object') return node;
+      var isDeep = deep === true || (deep && typeof deep === 'object' && deep.selfOnly !== true);
+      var copy = (typeof node.cloneNode === 'function') ? node.cloneNode(isDeep) : node;
+      if (!copy || typeof copy !== 'object') return copy;
+      var adopt349 = function (a) {
+        if (!a || typeof a !== 'object') return;
+        var h349 = null;
+        try { h349 = (typeof a.__zwHandle === 'string') ? a.__zwHandle : null; } catch (_e349h) {}
+        if (h349) {
+          if (!globalThis.__zwAdoptDocByHandle) globalThis.__zwAdoptDocByHandle = {};
+          globalThis.__zwAdoptDocByHandle[h349] = d;
+        } else {
+          try {
+            Object.defineProperty(a, 'ownerDocument', { get: function () { return d; }, configurable: true });
+          } catch (_e349od) { _zwK91Set(a, 'ownerDocument', d); }
+        }
+        var kids = a.childNodes;
+        if (kids && typeof kids.length === 'number') {
+          for (var i = 0; i < kids.length; i++) adopt349(kids[i]);
+        }
+      };
+      adopt349(copy);
+      return copy;
     };
     d._zwIsXml = !d._htmlDoc;
     // 刀114'：doc.doctype face（XML mime 扫描产物——internal-subset/doctype 语料

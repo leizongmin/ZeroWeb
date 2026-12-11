@@ -23453,6 +23453,26 @@
         if (_k238Self && typeof _k238Self.appendChild === 'function') {
           try { _k238Self.appendChild(item); } catch (_eK238ap) {}
         }
+      } else if (item && typeof item === 'object' && item.nodeType != null && handle) {
+        _r48flushStr();
+        // 刀k349（D3）：plain 节点参数 + handle 容器——M-view PI（innerHTML 解析的
+        // bogus-comment PI 重解释产物，_zwMPiFromBogus，无 handle/selector）此前掉
+        // 下方文本分支：`String(item)` 产出 '[object Comment]' 伪文本且真身滞留旧父
+        //（WPT processing-instruction-attributes-clone-and-range html-parser 源
+        // wrap() 臂）。语义同 R4600 平子展平臂：spec pre-insert 先摘旧父 → 入
+        // `_handleChildren` plain registry（融合序列化可见）→ parentNode 反链指
+        // 容器 wrapper → added 入列走调用方尾 notify。不走 host wire（plain 物
+        // 无 handle，同 R4600 口径）。
+        // https://dom.spec.whatwg.org/#concept-node-pre-insert
+        try {
+          if (item.parentNode && typeof item.parentNode.removeChild === 'function') {
+            item.parentNode.removeChild(item);
+          }
+        } catch (_eK349dt) {}
+        if (!_handleChildren[handle]) _handleChildren[handle] = [];
+        _handleChildren[handle].push(item);
+        try { if (typeof _zwForceParentLink === 'function' && typeof _makeProxy === 'function') _zwForceParentLink(item, _makeProxy(null, handle)); } catch (_eK349pl) {}
+        added.push(item);
       } else {
         var tn = __zw_create_text(String(item));
         if (tn) _textHandles[tn] = true;

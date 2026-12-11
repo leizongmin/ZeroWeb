@@ -4698,6 +4698,12 @@
                   "Failed to execute 'setAttribute' on 'ProcessingInstruction': The value provided is not valid.",
                   'InvalidCharacterError');
               }
+              // 刀k349：属性变更＝全量重写 data（spec whatwg/dom#1511
+              // update-data-from-attributes）→ live range 按 replace(0, oldLen, newLen)
+              // 调整——内部边界全塌缩到 0（WPT clone-and-range「Live range inside
+              // processing instruction data is collapsed by setAttribute()」）。
+              // https://dom.spec.whatwg.org/#concept-cd-replace
+              var _piOldD = _pi ? String(_pi.data == null ? '' : _pi.data) : '';
               var attrs = _zwPiAttrs(handle);
               var hit = false;
               for (var _psi = 0; _psi < attrs.length; _psi++) {
@@ -4705,6 +4711,7 @@
               }
               if (!hit) attrs.push([n, v]);
               _zwPiSetData(handle, attrs);
+              try { globalThis.__zwAdjustRangesForData(_makeProxy(sel, handle), 0, _piOldD.length, String(_pi.data).length); } catch (_eK349sa) {}
               _mo_notify(sel, handle, { type: 'characterData', target: _makeProxy(sel, handle) });
             };
           }
@@ -4717,7 +4724,11 @@
                 if (attrs[_pri][0] !== n) out.push(attrs[_pri]);
               }
               if (out.length === attrs.length) return; // miss no-op（spec dom-element-removeattribute）
+              // 刀k349：同 setAttribute——data 全量重写 → replace(0, oldLen, newLen) 塌缩。
+              // https://dom.spec.whatwg.org/#concept-cd-replace
+              var _piOldD2 = _pi ? String(_pi.data == null ? '' : _pi.data) : '';
               _zwPiSetData(handle, out);
+              try { globalThis.__zwAdjustRangesForData(_makeProxy(sel, handle), 0, _piOldD2.length, String(_pi.data).length); } catch (_eK349ra) {}
               _mo_notify(sel, handle, { type: 'characterData', target: _makeProxy(sel, handle) });
             };
           }
@@ -4736,18 +4747,128 @@
                 if (attrs[_pti][0] === n) { idx = _pti; break; }
               }
               var turnOn = hasForce ? Boolean(force) : idx < 0;
-              if (turnOn && idx >= 0) return true; // 已存在且 force=true → 值不变
+              if (turnOn && idx >= 0) return true; // 已存在且 force=true → 值不变（无 data 重写，range 不动）
               if (!turnOn && idx < 0) return false; // 不存在且 force=false → no-op
+              // 刀k349：两个变更臂同 setAttribute 塌缩语义。
+              // https://dom.spec.whatwg.org/#concept-cd-replace
+              var _piOldD3 = _pi ? String(_pi.data == null ? '' : _pi.data) : '';
               if (turnOn) {
                 attrs.push([n, '']);
                 _zwPiSetData(handle, attrs);
+                try { globalThis.__zwAdjustRangesForData(_makeProxy(sel, handle), 0, _piOldD3.length, String(_pi.data).length); } catch (_eK349ta) {}
                 _mo_notify(sel, handle, { type: 'characterData', target: _makeProxy(sel, handle) });
                 return true;
               }
               attrs.splice(idx, 1);
               _zwPiSetData(handle, attrs);
+              try { globalThis.__zwAdjustRangesForData(_makeProxy(sel, handle), 0, _piOldD3.length, String(_pi.data).length); } catch (_eK349tb) {}
               _mo_notify(sel, handle, { type: 'characterData', target: _makeProxy(sel, handle) });
               return false;
+            };
+          }
+          // 刀k349（D1）：PI 也是 CharacterData——handle 臂此前无五方法供值，get trap
+          // 尾走查命中 `CharacterData.prototype.*`（k93 arity 包装包着 part16-idl-proto
+          // _defOp 路由函数，包装不带 __zwK80Route 标记 → 路由自检失效 → wrapper→route
+          // →get-trap-tail→wrapper 无限互递归「Maximum call stack size exceeded」，
+          // WPT clone-and-range deleteContents 臂被 Range try/catch 吞成静默假绿）。
+          // 此地直接供值绕开原型路由，读 `_pi.data`（与 get trap data 臂同源），写走
+          // set trap data 臂同款双写（_piHandles 缓存 + _zwTextDataSet/__zw_set_text_handle
+          // wire）。校验族与 text/comment 臂逐字同款（R129/R260/R336）。
+          // https://dom.spec.whatwg.org/#dom-characterdata-appenddata
+          if (prop === 'appendData') {
+            return function (s) {
+              if (arguments.length < 1) {
+                throw new globalThis.TypeError(
+                  "Failed to execute 'appendData' on 'CharacterData': 1 argument required, but only 0 present.");
+              }
+              var cur = _pi ? String(_pi.data == null ? '' : _pi.data) : '';
+              var nv = cur + String(s);
+              try { globalThis.__zwAdjustRangesForData(_makeProxy(sel, handle), 0, cur.length, String(s).length); } catch (_eK349ap) {}
+              var _piOldA = _mo_any_wants_char_old(_mo_id(handle, sel)) ? cur : null;
+              if (_piHandles[handle]) _piHandles[handle].data = nv;
+              _zwTextDataSet(handle, nv, function () { __zw_set_text_handle(handle, nv); });
+              try { _mo_notify(sel, handle, { type: 'characterData', oldValue: _piOldA, target: _makeProxy(sel, handle) }); } catch (_eK349apm) {}
+              return undefined;
+            };
+          }
+          if (prop === 'deleteData') {
+            return function (offset, count) {
+              if (arguments.length < 2) {
+                throw new globalThis.TypeError(
+                  "Failed to execute 'deleteData' on 'CharacterData': 2 arguments required, but only " + arguments.length + " present.");
+              }
+              var cur = _pi ? String(_pi.data == null ? '' : _pi.data) : '';
+              var o = offset | 0;
+              if (o < 0 || o > cur.length) {
+                throw _zwDomException("Failed to execute 'deleteData' on 'CharacterData': The offset " + o + " is out of range.", 'IndexSizeError');
+              }
+              var c = count >>> 0;
+              if (c > cur.length - o) c = cur.length - o;
+              var nv = cur.slice(0, o) + cur.slice(o + c);
+              try { globalThis.__zwAdjustRangesForData(_makeProxy(sel, handle), o, c, 0); } catch (_eK349de) {}
+              var _piOldD4 = _mo_any_wants_char_old(_mo_id(handle, sel)) ? cur : null;
+              if (_piHandles[handle]) _piHandles[handle].data = nv;
+              _zwTextDataSet(handle, nv, function () { __zw_set_text_handle(handle, nv); });
+              try { _mo_notify(sel, handle, { type: 'characterData', oldValue: _piOldD4, target: _makeProxy(sel, handle) }); } catch (_eK349dem) {}
+              return undefined;
+            };
+          }
+          if (prop === 'insertData') {
+            return function (offset, s) {
+              if (arguments.length < 2) {
+                throw new globalThis.TypeError(
+                  "Failed to execute 'insertData' on 'CharacterData': 2 arguments required, but only " + arguments.length + " present.");
+              }
+              var cur = _pi ? String(_pi.data == null ? '' : _pi.data) : '';
+              var o = offset | 0;
+              if (o < 0 || o > cur.length) {
+                throw _zwDomException("Failed to execute 'insertData' on 'CharacterData': The offset " + o + " is out of range.", 'IndexSizeError');
+              }
+              var nv = cur.slice(0, o) + String(s) + cur.slice(o);
+              try { globalThis.__zwAdjustRangesForData(_makeProxy(sel, handle), o, 0, String(s).length); } catch (_eK349in) {}
+              var _piOldI = _mo_any_wants_char_old(_mo_id(handle, sel)) ? cur : null;
+              if (_piHandles[handle]) _piHandles[handle].data = nv;
+              _zwTextDataSet(handle, nv, function () { __zw_set_text_handle(handle, nv); });
+              try { _mo_notify(sel, handle, { type: 'characterData', oldValue: _piOldI, target: _makeProxy(sel, handle) }); } catch (_eK349inm) {}
+              return undefined;
+            };
+          }
+          if (prop === 'replaceData') {
+            return function (offset, count, s) {
+              if (arguments.length < 3) {
+                throw new globalThis.TypeError(
+                  "Failed to execute 'replaceData' on 'CharacterData': 3 arguments required, but only " + arguments.length + " present.");
+              }
+              var cur = _pi ? String(_pi.data == null ? '' : _pi.data) : '';
+              var o = offset | 0;
+              if (o < 0 || o > cur.length) {
+                throw _zwDomException("Failed to execute 'replaceData' on 'CharacterData': The offset " + o + " is out of range.", 'IndexSizeError');
+              }
+              var c = count >>> 0;
+              if (c > cur.length - o) c = cur.length - o;
+              var nv = cur.slice(0, o) + String(s) + cur.slice(o + c);
+              try { globalThis.__zwAdjustRangesForData(_makeProxy(sel, handle), o, c, String(s).length); } catch (_eK349rp) {}
+              var _piOldR = _mo_any_wants_char_old(_mo_id(handle, sel)) ? cur : null;
+              if (_piHandles[handle]) _piHandles[handle].data = nv;
+              _zwTextDataSet(handle, nv, function () { __zw_set_text_handle(handle, nv); });
+              try { _mo_notify(sel, handle, { type: 'characterData', oldValue: _piOldR, target: _makeProxy(sel, handle) }); } catch (_eK349rpm) {}
+              return undefined;
+            };
+          }
+          if (prop === 'substringData') {
+            return function (offset, count) {
+              if (arguments.length < 2) {
+                throw new globalThis.TypeError(
+                  "Failed to execute 'substringData' on 'CharacterData': 2 arguments required, but only " + arguments.length + " present.");
+              }
+              var cur = _pi ? String(_pi.data == null ? '' : _pi.data) : '';
+              var o = offset | 0;
+              if (o < 0 || o > cur.length) {
+                throw _zwDomException("Failed to execute 'substringData' on 'CharacterData': The offset " + o + " is out of range.", 'IndexSizeError');
+              }
+              var c = count >>> 0;
+              if (c > cur.length - o) c = cur.length - o;
+              return cur.slice(o, o + c);
             };
           }
         }
@@ -4766,29 +4887,39 @@
         // count 负）→ IndexSizeError ③ data 参数经 String() 显式转换（null→'null'，
         // undefined→'undefined'——旧 `s == null ? '' : s` 把两者都吞成空串）。
         // https://dom.spec.whatwg.org/#dom-characterdata-appenddata 等
-        if ((isText || isComment) && prop === 'appendData') {
+        // k349（PI-attributes CharacterData 簇）：gate 扩 PI——五件套缺供时
+        // `pi.appendData` 落 R93 原型链回落解析到 CharacterData.prototype 的 K80
+        // 路由包装器（part16-idl-proto _defOp），其体 `_o[name]` 再入本 get trap
+        // 恒取到自身包装器（k94 arity 壳不带 `__zwK80Route` 旗标 → 自委托守卫
+        // 探不到环）＝wrapper↔route 无限互调 RangeError。数据源/汇切 _piHandles
+        //（伪属性权威镜像）＋线槽双写（R3034 data setter 臂同口径），其余语义
+        // （R129 校验 / R336 MO record）与 Text/Comment 一致。
+        if ((isText || isComment || isPI) && prop === 'appendData') {
           return function (s) {
             if (arguments.length < 1) {
               throw new globalThis.TypeError(
                 "Failed to execute 'appendData' on 'CharacterData': 1 argument required, but only 0 present.");
             }
             if (!handle) return undefined;
-            var _r336cdCurA = _zwTextDataGet(handle, function () { return __zw_get_text_handle(handle); });
+            var _r336cdCurA = isPI ? String(_piHandles[handle].data)
+              : _zwTextDataGet(handle, function () { return __zw_get_text_handle(handle); });
             var _r336cdOldA = _mo_any_wants_char_old(_mo_id(handle, sel)) ? _r336cdCurA : null;
             var nv = _r336cdCurA + String(s);
+            if (isPI) _piHandles[handle].data = nv;
             _zwTextDataSet(handle, nv, function () { __zw_set_text_handle(handle, nv); });
             try { _mo_notify(sel, handle, { type: 'characterData', oldValue: _r336cdOldA, target: _makeProxy(sel, handle) }); } catch (_e336cda) {}
             return undefined;
           };
         }
-        if ((isText || isComment) && prop === 'deleteData') {
+        if ((isText || isComment || isPI) && prop === 'deleteData') {
           return function (offset, count) {
             if (arguments.length < 2) {
               throw new globalThis.TypeError(
                 "Failed to execute 'deleteData' on 'CharacterData': 2 arguments required, but only " + arguments.length + " present.");
             }
             if (!handle) return undefined;
-            var cur = _zwTextDataGet(handle, function () { return __zw_get_text_handle(handle); });
+            var cur = isPI ? String(_piHandles[handle].data)
+              : _zwTextDataGet(handle, function () { return __zw_get_text_handle(handle); });
             var o = offset | 0;
             if (o < 0 || o > cur.length) {
               throw _zwDomException("Failed to execute 'deleteData' on 'CharacterData': The offset " + o + " is out of range.", 'IndexSizeError');
@@ -4805,19 +4936,21 @@
             // R336：characterData record（观察者可挂文本节点自身，_mo_id 按 handle 解析；
             // oldValue = 编辑前数据。WPT MutationObserver-characterData "(2)" 族）。
             var _r336cdOld = _mo_any_wants_char_old(_mo_id(handle, sel)) ? cur : null;
+            if (isPI) _piHandles[handle].data = nv;
             _zwTextDataSet(handle, nv, function () { __zw_set_text_handle(handle, nv); });
             try { _mo_notify(sel, handle, { type: 'characterData', oldValue: _r336cdOld, target: _makeProxy(sel, handle) }); } catch (_e336cd) {}
             return undefined;
           };
         }
-        if ((isText || isComment) && prop === 'insertData') {
+        if ((isText || isComment || isPI) && prop === 'insertData') {
           return function (offset, s) {
             if (arguments.length < 2) {
               throw new globalThis.TypeError(
                 "Failed to execute 'insertData' on 'CharacterData': 2 arguments required, but only " + arguments.length + " present.");
             }
             if (!handle) return undefined;
-            var cur = _zwTextDataGet(handle, function () { return __zw_get_text_handle(handle); });
+            var cur = isPI ? String(_piHandles[handle].data)
+              : _zwTextDataGet(handle, function () { return __zw_get_text_handle(handle); });
             var o = offset | 0;
             if (o < 0 || o > cur.length) {
               throw _zwDomException("Failed to execute 'insertData' on 'CharacterData': The offset " + o + " is out of range.", 'IndexSizeError');
@@ -4826,19 +4959,21 @@
             var ins260b = String(s).length;
             try { globalThis.__zwAdjustRangesForData(_makeProxy(sel, handle), o, 0, ins260b); } catch (_eR260i) {}
             var _r336cdOldI = _mo_any_wants_char_old(_mo_id(handle, sel)) ? cur : null;
+            if (isPI) _piHandles[handle].data = nv;
             _zwTextDataSet(handle, nv, function () { __zw_set_text_handle(handle, nv); });
             try { _mo_notify(sel, handle, { type: 'characterData', oldValue: _r336cdOldI, target: _makeProxy(sel, handle) }); } catch (_e336cdi) {}
             return undefined;
           };
         }
-        if ((isText || isComment) && prop === 'replaceData') {
+        if ((isText || isComment || isPI) && prop === 'replaceData') {
           return function (offset, count, s) {
             if (arguments.length < 3) {
               throw new globalThis.TypeError(
                 "Failed to execute 'replaceData' on 'CharacterData': 3 arguments required, but only " + arguments.length + " present.");
             }
             if (!handle) return undefined;
-            var cur = _zwTextDataGet(handle, function () { return __zw_get_text_handle(handle); });
+            var cur = isPI ? String(_piHandles[handle].data)
+              : _zwTextDataGet(handle, function () { return __zw_get_text_handle(handle); });
             var o = offset | 0;
             if (o < 0 || o > cur.length) {
               throw _zwDomException("Failed to execute 'replaceData' on 'CharacterData': The offset " + o + " is out of range.", 'IndexSizeError');
@@ -4851,19 +4986,21 @@
             // R260：live-range 边界调整（同 delete/insert）。
             try { globalThis.__zwAdjustRangesForData(_makeProxy(sel, handle), o, c, String(s).length); } catch (_eR260rp) {}
             var _r336cdOldR = _mo_any_wants_char_old(_mo_id(handle, sel)) ? cur : null;
+            if (isPI) _piHandles[handle].data = nv;
             _zwTextDataSet(handle, nv, function () { __zw_set_text_handle(handle, nv); });
             try { _mo_notify(sel, handle, { type: 'characterData', oldValue: _r336cdOldR, target: _makeProxy(sel, handle) }); } catch (_e336cdr) {}
             return undefined;
           };
         }
-        if ((isText || isComment) && prop === 'substringData') {
+        if ((isText || isComment || isPI) && prop === 'substringData') {
           return function (offset, count) {
             if (arguments.length < 2) {
               throw new globalThis.TypeError(
                 "Failed to execute 'substringData' on 'CharacterData': 2 arguments required, but only " + arguments.length + " present.");
             }
             if (!handle) return '';
-            var cur = _zwTextDataGet(handle, function () { return __zw_get_text_handle(handle); });
+            var cur = isPI ? String(_piHandles[handle].data)
+              : _zwTextDataGet(handle, function () { return __zw_get_text_handle(handle); });
             var o = offset | 0;
             if (o < 0 || o > cur.length) {
               throw _zwDomException("Failed to execute 'substringData' on 'CharacterData': The offset " + o + " is out of range.", 'IndexSizeError');
@@ -9809,7 +9946,27 @@
                 // 序列化失败）回落 host 直读（既有行为零变化）；空串保留（T68 同
                 // innerHTML getter——桶门激活下的空视图不被 `||` 折叠交回 stale host 串）。
                 var ih = handle
-                  ? __zw_get_inner_html_handle(handle)
+                  ? ((function () {
+                      // 刀k349（D4a）：handle 源含 plain registry 子（R4600 平子展平/
+                      // 刀k349 _appendVariadic plain 臂入列的 M-view PI 等）时 host 直读
+                      // 串看不见这些子 → deep clone 丢子。改道融合序列化（innerHTML
+                      // getter 同源——host 串 + plain 子交错，PI nodeType 7 序列化为
+                      // `<?target data?>`）。仅确有 plain 子时改道：常规元素保持 host
+                      // 直读，刀⑧/122e shadow-transport 择串面零触碰（122e 前缀逻辑
+                      // 在 ih 选定后照常运行）。
+                      var _k349plain = false;
+                      try {
+                        var _k349hc = _handleChildren[handle];
+                        if (_k349hc) for (var _k349i = 0; _k349i < _k349hc.length; _k349i++) {
+                          if (_k349hc[_k349i] && !_k349hc[_k349i].__zwHandle) { _k349plain = true; break; }
+                        }
+                      } catch (_eK349hc) {}
+                      if (_k349plain && typeof _makeProxy === 'function') {
+                        var _k349px = _makeProxy(sel, handle);
+                        if (_k349px && _k349px.innerHTML != null) return String(_k349px.innerHTML);
+                      }
+                      return __zw_get_inner_html_handle(handle);
+                    })())
                   : (sel ? ((function () {
                       var _t68FusedCl = (_zwFusedInnerHtmlSel && _zwFusedInnerHtmlSel(sel));
                       var _t68s = _t68FusedCl != null ? _t68FusedCl : __zw_get_inner_html(sel);

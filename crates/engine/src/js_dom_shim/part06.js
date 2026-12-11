@@ -11880,6 +11880,12 @@
     // true = 深。Attr 走 _zwMakeAttr 全字段（prefix/ns/localName 复制——"Import an Attr
     // node with namespace/prefix correctly"）。
     importNode: function(node, deep) {
+      // 刀k349（D5）：接收方文档捕获——spec importNode 的 adopt 目标是**接收方**（this），
+      // 旧 adoptAll 硬绑 globalThis.document：薄文档/implementation 文档作接收方时副本
+      // ownerDocument 全错指主文档（clone-and-range importNode 臂
+      // `assert_equals(imported.ownerDocument, otherDocument)` 面）。主文档调用
+      //（this === globalThis.document）捕获值相同，零漂移。
+      var _k349Recv = (this && typeof this === 'object') ? this : null;
       // 刀122b（wptfyi-dom s10k143）：第二参 options 字典（spec dom-document-importnode
       // ——whatwg/html#10854 scoped registries 扩展：`importNode(node, options)`，
       // options = {selfOnly: boolean, customElementRegistry: CustomElementRegistry}；
@@ -11960,14 +11966,27 @@
       //（firstChild/lastChild getter + hasChildNodes——WPT "No/Undefined 'deep' argument"
       // 断言 newDiv.firstChild === null，旧副本缺 getter 读到 undefined）。
       try {
+        var _k349Doc = _k349Recv || globalThis.document;
         var adoptAll = function (n) {
           if (!n || typeof n !== 'object') return;
           try {
             Object.defineProperty(n, 'ownerDocument', {
-              get: function () { return globalThis.document; },
+              get: function () { return _k349Doc; },
               configurable: true,
             });
-          } catch (_eOd) { _zwK91Set(n, 'ownerDocument',  globalThis.document); }
+          } catch (_eOd) {
+            // 刀k349：handle 形态副本（proxy 实例 defineProperty 不可达）→ R191 adopt
+            // 印记注册表（get trap ownerDocument 臂优先读表）；非 handle plain 形态
+            // 保持槽写兜底。
+            var _k349h = null;
+            try { _k349h = (n && typeof n.__zwHandle === 'string') ? n.__zwHandle : null; } catch (_eOdh) {}
+            if (_k349h) {
+              if (!globalThis.__zwAdoptDocByHandle) globalThis.__zwAdoptDocByHandle = {};
+              globalThis.__zwAdoptDocByHandle[_k349h] = _k349Doc;
+            } else {
+              _zwK91Set(n, 'ownerDocument',  _k349Doc);
+            }
+          }
           // R186（js-dom M4）：HTML 文档 adopt 的**HTML ns 元素** tagName/nodeName ASCII
           // 大写（spec `dom-element-tagname`——HTML-uppercased local name 随文档 HTML-ness
           // 重算；WPT Element-tagName "tagName should be updated when changing
@@ -12189,10 +12208,14 @@
       // WC-M1 切片 3：importNode 的 handle 副本落 adopt 印记（ownerDocument trap 读；
       // CE adoptedCallback 的 oldDoc 比对同样消费——否则 created-in-main → import →
       // 插入他树派发 adopted(oldDoc=main) 的 oldDoc 读回主文档误同 newDoc 不派发）。
+      // 刀k349（D5）：印记值改接收方文档——旧硬编码 globalThis.document 会**覆盖**
+      // 上方 adoptAll 的接收方印记（克隆副本 ownerDocument 恒错指主文档——
+      // clone-and-range importNode 臂 `assert_equals(imported.ownerDocument,
+      // otherDocument)` 实证：表项在但值=MAIN）。主文档调用 _k349Doc 同值零漂移。
       try {
         if (copy && copy.__zwHandle) {
           if (!globalThis.__zwAdoptDocByHandle) globalThis.__zwAdoptDocByHandle = {};
-          globalThis.__zwAdoptDocByHandle[String(copy.__zwHandle)] = globalThis.document;
+          globalThis.__zwAdoptDocByHandle[String(copy.__zwHandle)] = _k349Doc || globalThis.document;
         }
       } catch (_e132h) {}
       // R5268（html-semantics M2 切片 61）：快照域产物 deep import 物化——刀122b 起
