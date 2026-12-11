@@ -5074,12 +5074,13 @@
   //   字典序读取（endings 先于 type——getter 记序断言）；endings 枚举非法值 TypeError
   //   （undefined → 缺省 'transparent'；null 也抛——枚举不接受 null），'native' 时
   //   USVString 元素行尾归一（\r\n|\r → 平台行尾，navigator.platform Win 探测）。
-  // ⑤ type：https://w3c.github.io/FileAPI/#constructorBlob 规定范围判据——含 U+0020
-  //   ~U+007E 之外字符 → 空串（\t/\0/\x7f/非 ASCII 全拒），否则 ASCII 小写化**原样保留**
-  //   （' image/gif ' 保留空格、'TEXT/HTML'→'text/html'、'nonparsable' 无斜杠也保留）。
-  //   不走 MIME parse-serialize——那是 mimesniff 面的头部解析语义（_zwParseMimeType 仍供
-  //   XHR/fetch Content-Type 使用），Blob.type 消费方按 case-insensitive essence 比较，
-  //   小写化无回归。
+  // ⑤ type：https://w3c.github.io/FileAPI/#constructorBlob——type 成员非空时经
+  //   https://mimesniff.spec.whatwg.org/#parse-a-mime-type 解析，失败（无 '/'/essence
+  //   非 token/子类型空）置空串；成功置 https://mimesniff.spec.whatwg.org/#serialize-a-mime-type
+  //   结果（essence 小写、'TEXT/HTML;CHARSET=GBK'→'text/html;charset=GBK' 参数值大小写
+  //   保留、值非 token/空引号包裹、重复名首胜、名非 token〔`charset =gbk`〕丢弃）。
+  //   与 XHR/fetch Content-Type 头同走 _zwParseMimeType 一面（mimesniff/parsing.any.js
+  //   Blob/File 断言即 parse-serialize 形）。
   // ⑥ 接口对象：length=0（WebIDL 必参个数）、无 new 调用 TypeError、prototype 挂
   //   Symbol.toStringTag（String(blob) === '[object Blob]'）。
   // arrayBuffer() 返真 ArrayBuffer（spec；FileReader readAs* 消费端同步改 Uint8Array 包裹）。
@@ -5107,14 +5108,12 @@
     var nl = win ? '\r\n' : '\n';
     return s.replace(/\r\n|\r|\n/g, nl);
   }
-  // Blob.type 范围判据（见构造器注释 ⑤）。
+  // Blob.type 存储（见构造器注释 ⑤）：parse 失败 → 空串，成功 → serialize。
+  // File 经 Blob.call 复用同一判据；slice contentType 经构造器（canonical 串再解析恒等）。
   function _zw_blob_type(s) {
     if (s === '') return '';
-    for (var i = 0; i < s.length; i++) {
-      var c = s.charCodeAt(i);
-      if (c < 0x20 || c > 0x7e) return '';
-    }
-    return s.toLowerCase();
+    var mime = _zwParseMimeType(s);
+    return mime === null ? '' : _zwSerializeMimeType(mime);
   }
   // WebIDL [Clamp] long long 转换（FileAPI Blob.slice start/end）：ToNumber → NaN→0 →
   // clamp [−2^63, 2^63−1] → **最近整数取整、恰半取偶**（0.5→0、1.5→2、2.5→2、3.5→4——
