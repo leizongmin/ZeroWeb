@@ -35,3 +35,25 @@
 1. **树形状本身已错（层 B 加严）**：批解析（html5ever `parse_fragment`，crates/dom/src/parser.rs:72）在 script-副作用形态下烧死静态 foster 结果——spec 运行态 text/bold token 在 script 副作用**之后**处理（落点由副作用后状态决定），批解析树 [script,text,bold,table,after] 与运行态树形状不同。shim 侧任何执行序调度都无法复现——层 B 必须解析层发射 token 序＋shim 按 token 序重放插入。
 2. **drop 非 follow（语料钉死）**：shape1 断言 parent 串无 text/bold；shape2 断言 `elsewhere.innerHTML === "<table></table>"`——table 移入 elsewhere 后 foster 内容**不跟随**（落点逃出流域 → 静默丢，测试名「children … are dropped, without erroring the stream」）。层 C 验位丢弃的判定＝重放时 foster 落点在流域外 → drop 不 error。
 3. **发射点可行**：`DomBuilder`（parser.rs:226）是本仓自有 TreeSink 实现，回调序＝token 序（`create_element`/`append`/`insert_before`/reparent 系逐回调触发）——fragment 特化路径 side-table（NodeId→`{tokenOrd, fostered, fosterTarget}`）逐回调记账即可，`into_document` 侧携带或 Document 扩字段；消费端 `deep_entry_json`/`deep_entry_json_unsafe`（js_dom_bridge.rs:4969/4849）双臂同源加字段。只读勘察，未动码。
+
+## 判读收账（02:5x 实钟，连刀落库 fix 1eeab5850＝rebase 后终哈希）
+
+**刀面三层全落＋两处配套补刀**（验证探针定位的引擎既有缺口，被真移动首次显影）：
+
+1. **层 A**：`_p15CloneSubtree` 对 SCRIPT 克隆保 `__zwFragNoExec` already-started 印——重建臂嵌套 script 单执行（P2 `ran:2`→`ran:1` 直证）。
+2. **层 B**：zero-dom `DomBuilder` 侧表 `TokenMeta{ord, fostered, foster_target}`（记账点＝`append_based_on_parent_node`，html5ever foster parenting 唯一入口），`Document::token_meta` 携带；bridge `deep_entry_json_unsafe_m` 发 `to`/`f`/`fid` 三字段（**仅 opt-in 流式物化底座条目**，常规深条目零字节增量）；part15 `_p15Flush` 顶层按 token 序重放＋`_p15Materialize` shell-first 子级重放（`__zwP15ScriptsDone` 防重执行）。parse_fragment 调用行同步（`TokenMeta` 默认空表＝非流路径零行为）。
+3. **层 C**：foster kid 解位 target 活父非流容器＝流域逃逸静默丢（spec「children … are dropped, without erroring the stream」钉形），流不 error。
+4. **配套① foster 元数据下放**（part13 `_zwSanFilterList` unwrap 就地 splice 臂）：E1 dump 定谳 rwce 解包时 foster 元数据在 span 皮上、子无——不下放则子按普通 token append 滞留（shape1 text/bold 滞留残面根因）；修＝子继承 `__zwF`。
+5. **配套② `_appendVariadic` R51 移动出视图回撤**（part05 handle 臂）：appendChild trap 有完整回撤而变参 append 缺（D7 隔离探针钉形＝纯 createElement 链 `p.append(t)`→`e.append(t)` 后 p 的 childNodes/innerHTML 恒见已移 t）；修＝appendChild trap 同款对偶（旧父 registry 剔除＋removed record）。
+6. **配套③ prepend 锚序贯回落**（part15 flush 插入臂）：lastIns 被批内 script 移出容器时旧 if/else 直落尾插（Prepend shape1 `...after<span></span>` vs 期望 `...after 前插`）；修＝lastIns.nextSibling 失效（null/异父）回落创建时参考子 ppFirstS＋锚位校验。
+
+**判读四臂**（bin `zwpt-K356` md5 `5de8113478ee615c41fd026647d2c261`，树冻结 tree-frozen-k356.md5，judge regression_rows 门）：
+
+| 臂 | 结果 |
+|---|---|
+| verify 探针（zz-k356-verify.html，6 探针本地不入库） | 6/6 绿（P2/P6/P7/P8 目标＋P1/P10 回归哨） |
+| 语料 solo stream-insertion-logic | 135P/18F→**148P/5F**（净 +13P/−13F；表族 14F 收 13） |
+| dom 全腿 | 2973P/434F/7T→**2992P/421F/7T**（+19P/−13F，changed=2/89＝目标页＋新验证页 +6P/0F NEWIN 记账），**regression_rows=0** |
+| tt 保险腿 | 2963P/19F/16T **changed=0/180 全恒等**；风险页 7 页逐位恒等 |
+
+余 5F 全残面挂账：adopting×3＋cross-realm×1（prepend 席认领面）＋document-element×1（`streamHTMLUnsafe: replaceWithChildrenElements foster parent before a table that became the document element`——doc.replaceChild 接收者错误域 got=undefined，非本刀面）；P9 template-for marker-range 独立缺口未动。deep 嵌套 foster 与跨写 foster 上下文 part15 FIXME 在注。
