@@ -2360,6 +2360,12 @@ fn perform_absolute_layout_on_absolute_children(
             .maybe_add(box_sizing_adjustment);
         let mut known_dimensions = style_size.maybe_clamp(min_size, max_size);
 
+        // R6919：auto margin 吸收门（见下方 resolved_margin）按「尺寸由样式定谳」
+        // 判定——CSS2 §10.3.7 的「width/height auto」特例；下方按双侧 inset 回填
+        // width/height 后 known 恒 Some，故先快照。
+        let size_from_style =
+            Size { width: known_dimensions.width.is_some(), height: known_dimensions.height.is_some() };
+
         // css-align-3 §3.4 self-start/self-end 的解析基准（在 drop 前捕获）：
         // 交叉轴水平时按子元素自身 direction 求边。
         let child_is_rtl = child_style.direction().is_rtl();
@@ -2418,19 +2424,28 @@ fn perform_absolute_layout_on_absolute_children(
         .f32_max(Size::ZERO);
 
         // Expand auto margins to fill available space
+        // R6919（CSS2 §10.3.7 × css-flexbox-1 §4.1 #abspos-items）：flex 容器 abspos
+        // 子的 auto margin 按 0，不吸收剩余空间——flex-abspos-staticpos-margin-001/
+        // 002/003 语料「"auto" margin ... should be treated as 0」注释＋
+        // position-absolute-002 容器 6（margin:auto 静态位期望 (0,0)；top:5;left:5
+        // +margin:auto 期望 (5,5)，旧按吸收得 5+40=45）实证。唯保留 CSS2 §10.3.7
+        // 「对侧 inset 与尺寸皆 definite」特例的等分吸收（left:0;right:0;width:X;
+        // margin:auto 居中惯用法）。
         let resolved_margin = {
             let auto_margin_size = Size {
                 width: {
+                    let both_inset_definite = left.is_some() && right.is_some() && size_from_style.width;
                     let auto_margin_count = margin.left.is_none() as u8 + margin.right.is_none() as u8;
-                    if auto_margin_count > 0 {
+                    if both_inset_definite && auto_margin_count > 0 {
                         free_space.width / auto_margin_count as f32
                     } else {
                         0.0
                     }
                 },
                 height: {
+                    let both_inset_definite = top.is_some() && bottom.is_some() && size_from_style.height;
                     let auto_margin_count = margin.top.is_none() as u8 + margin.bottom.is_none() as u8;
-                    if auto_margin_count > 0 {
+                    if both_inset_definite && auto_margin_count > 0 {
                         free_space.height / auto_margin_count as f32
                     } else {
                         0.0

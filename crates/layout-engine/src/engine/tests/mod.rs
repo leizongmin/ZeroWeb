@@ -1138,3 +1138,5 @@ mod r6916_grid_cb_vwm_abspos_pin;
 mod r6917_vertwm_static_pos_pin;
 /// R6918 水平域 align-self/justify-content 族 abspos 静态位勘形钉测。
 mod r6918_htb_abspos_align_pin;
+/// R6919 flex 容器混合子（in-flow 兄弟在场）abspos 静态位＋auto margin 勘形钉测。
+mod r6919_flex_abspos_mixed_children_pin;

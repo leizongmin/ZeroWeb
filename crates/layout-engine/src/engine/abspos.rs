@@ -1077,8 +1077,20 @@ pub(super) fn fix_abspos_static_position_y(box_node: &mut LayoutBox, styles: &Ha
 
     // 先收集（static-position, 目标 y），再统一写回——避免借用冲突。
     let mut fixes: Vec<(usize, f32)> = Vec::new();
+    // R6919（css-flexbox-1 §4.1 #abspos-items × CSS2 §10.3.7）：flex 容器的 abspos
+    // 子静态位＝「唯一 flex item」位（taffy abspos 域，R6913/R6918 链），不适用下方
+    // 「前 in-flow block 兄弟 margin-box 底」块流公式——position-absolute-002 容器
+    // 2..9 实证：公式把 abspos 子写到前一 in-flow 兄弟主轴末端（offsetTop got
+    // 60/20/100/70/50 ≠ spec 40/0/80/0/80）。非 flex 容器（块流/table）维持本 pass
+    // 既有修复域。
+    let box_is_flex = box_node.node_id.and_then(|id| styles.get(&id)).is_some_and(|cs| {
+        matches!(
+            cs.display,
+            zero_css_parser::values::DisplayValue::Flex | zero_css_parser::values::DisplayValue::InlineFlex
+        )
+    });
     for (idx, child) in box_node.children.iter().enumerate() {
-        if !child.is_absolute {
+        if !child.is_absolute || box_is_flex {
             continue;
         }
         let Some(style) = child.node_id.and_then(|id| styles.get(&id)) else {
