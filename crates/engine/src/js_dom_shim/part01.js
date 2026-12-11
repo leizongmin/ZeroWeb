@@ -3945,7 +3945,10 @@
     // 逻辑——on-scroll-behavior 簇，Chromium tentative 形未入 whatwg/html）。
     var isScrollKw = (cmd === 'page-up' || cmd === 'page-down' || cmd === 'page-left' || cmd === 'page-right'
       || cmd === 'page-block-start' || cmd === 'page-block-end' || cmd === 'page-inline-start' || cmd === 'page-inline-end');
-    if (!isDialogKw && !isDetailsKw && !isPopoverKw && !isInputKw && !isMediaKw && !isScrollKw) return;
+    // 刀k288：fullscreen 关键字（toggle-fullscreen/request-fullscreen/exit-fullscreen
+    // ——invoker commands fullscreen 族，fullscreen-behavior.tentative 全谱钉面）。
+    var isFsKw = (cmd === 'toggle-fullscreen' || cmd === 'request-fullscreen' || cmd === 'exit-fullscreen');
+    if (!isDialogKw && !isDetailsKw && !isPopoverKw && !isInputKw && !isMediaKw && !isScrollKw && !isFsKw) return;
     // 分发按目标类型收窄（button-event-dispatch「known commands with incompatible
     // target」簇）：dialog 关键字仅 DIALOG 目标（div/svg 拒）；details 关键字仅
     // DETAILS；popover 关键字任意 HTML 命名空间目标（SVG 拒、dialog 含——跨型派发案）。
@@ -3962,6 +3965,9 @@
     // 刀k248：scroll 收窄——任意非 SVG 目标（scrollable 资格门在行为段按轴向
     // overflow/尺寸实判；无尺寸信息的目标＝no-op 安全默认）。
     else if (isScrollKw && !tIsSvg) ivCat = 'scroll';
+    // 刀k288：fullscreen 收窄——任意非 SVG 目标（spec fullscreen element ready check
+    // 允许 HTML 元素/SVG svg/MathML math；命令面语料 div 目标，SVG 拒照 scroll 先例）。
+    else if (isFsKw && !tIsSvg) ivCat = 'fullscreen';
     if (!ivCat) return;
     // 先派 CommandEvent（command = 小写归一关键字——spec keyword 态归一面），prevented
     // → 无行为。目标派发中断连（listener remove 案）→ 行为跳过。
@@ -4102,6 +4108,38 @@
         }
         if (_scNt !== _scT0) target.scrollTop = _scNt;
         if (_scNl !== _scL0) target.scrollLeft = _scNl;
+      } else if (ivCat === 'fullscreen') {
+        // 刀k288：fullscreen 命令行为——toggle-fullscreen（目标即全屏元素→退出，否则
+        // 进入）/request-fullscreen（已全屏目标 no-op，spec「already the fullscreen
+        // element」）/exit-fullscreen（非全屏 no-op）。进入臂门 = 瞬态激活（requestFullscreen
+        // API 同款门＋同款同步消费——合成 click() 无激活 no-op 钉面；blessed click 经
+        // 宿主输入派发注入）。enter/exit 状态翻转同步近似
+        //（API 路径经 _fsQueueStep 渲染机会队列——命令面语料 await clickOn 后同步
+        // 断言，runner 往返可快于 1ms 定时器致队列态不可见；与 dialog/details/
+        // popover/media/scroll 命令行为同步翻属性口径一致）。
+        // FIXME(spec-timing): fullscreenchange 事件时序未按渲染机会异步化（API 面
+        // 语料不在本套件，无断言冲突面）。
+        // https://html.spec.whatwg.org/multipage/interactive-elements.html#invoker-commands
+        if (cmd === 'exit-fullscreen') {
+          if (!_fsKey) return;
+          var _k288ExSel = _fsSel, _k288ExHnd = _fsHandle;
+          _fsKey = null; _fsSel = null; _fsHandle = null;
+          _fireFsElementEvent('fullscreenchange', _k288ExSel, _k288ExHnd);
+        } else if (_fsKey === tKey) {
+          if (cmd === 'toggle-fullscreen') {
+            var _k288ExSel2 = _fsSel, _k288ExHnd2 = _fsHandle;
+            _fsKey = null; _fsSel = null; _fsHandle = null;
+            _fireFsElementEvent('fullscreenchange', _k288ExSel2, _k288ExHnd2);
+          }
+          // request-fullscreen：已全屏目标 → no-op（事件不重派）。
+        } else if (!_zwTransientActive) {
+          // 无瞬态激活 → 进入 no-op（toggle/request 同门——fullscreen-behavior
+          // 「(without user activation) is a no-op」钉面）。
+        } else {
+          _zwTransientActive = false; // 消费瞬态激活（spec fullscreen 同 requestFullscreen API 同步消费——不消费则 clickOn 注入残留放行后案合成 click，「without user activation」案 P→F 实证）
+          _fsKey = tKey; _fsSel = tSel; _fsHandle = tHnd;
+          _fireFsElementEvent('fullscreenchange', tSel, tHnd);
+        }
       }
     } catch (_eInv) {
       // InvalidStateError 等吞（spec 激活行为不外抛）；take-at-entry 已消费 store，兜底清理。

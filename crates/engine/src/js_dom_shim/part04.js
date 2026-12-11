@@ -8051,6 +8051,16 @@
             if (q === ':popover-closed') {
               return _zwPopoverTypeOrImplicit(sel, handle) !== null && !_zwTopLayer[_zwPvStableKey(key, handle, _zwSelFrozen)]; // 刀k209：menulist 隐式 popover 同门；刀k265：槽键稳定化
             }
+            // 刀k288（wptfyi-html）：`:fullscreen` 裸伪类运行时臂——part06 fullscreen
+            // 状态机（_fsKey，requestFullscreen/exitFullscreen 同生灭）判定（fullscreen
+            // -behavior.tentative 全谱 matches 断言面）。host 选择器引擎
+            // PseudoClass::Fullscreen 静态恒 false（dom query.rs「DOM 不可知」臂）——
+            // 运行时态只存 JS 侧（:focus/:popover-open 同款 JS 侧特判设计；键形同
+            // _activeElKey 臂 _elKey(sel,handle)，requestFullscreen enter step 存同形）。
+            // 复合形（`div:fullscreen`）落宿主静态面（既有缺口不变）。
+            // FIXME(composite): `:fullscreen` 复合/否定形运行时臂未接。
+            // https://fullscreen.spec.whatwg.org/#the-:fullscreen-pseudo-class
+            if (q === ':fullscreen') return _fsKey === key;
             // 刀k208（wptfyi-html）：`:interest-source` / `:interest-target` 裸伪类——
             // interest 活动态判定（open-ui interest-invokers explainer；tentative 语料
             // event-timing / basic-behavior / invoker-descendants / delay-start 等 ~14 页
