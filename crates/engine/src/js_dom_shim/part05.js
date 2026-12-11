@@ -12838,6 +12838,50 @@
     }
     return false;
   }
+  // k353（wptfyi-dom class-change 页钉）：host 命中**末位复合段 `.class` token**
+  // lw 复验——刀㊴（`_zwHostAttrConstraint`）同族推广，其注记「class 的同窗漂移
+  // 面无语料钉，泛化待证据」钩子至此收口。class-change 页六 test 同 turn
+  // setAttribute('class', …) 替换后 document.querySelector('.a'/'g.a'/'svg g.a')
+  // 恒 stale 命中旧类元素（页日志六笔「change class expected null but got
+  // Element node … class="b"」——proxy lw 读已见新值，host 匹配视图仍旧值）。
+  // 复验走包装 proxy 的 getAttribute('class')（lw 真值层，k39 同源读链），任一
+  // token 不满足 → violated（stale 剔除）。伪类段整段消费（`:not(.x)` 参数不进
+  // classes——_parseCompoundOf `:` 分支 `i = j` 跳过）→ 否定谓词不误剔；解析
+  // null（列表/unsupported/无 `.`）＝host 行为保持；仅**单 complex**（k39 同款
+  // 列表不接补偿——各段独立命中）。tag token 不在本刀（同窗漂移面仍无语料钉）。
+  // https://drafts.csswg.org/selectors/#class-selector
+  function _zwHostClassConstraint(q) {
+    var s = String(q == null ? '' : q);
+    if (!s || s.indexOf('.') < 0) return null;
+    try { if (_splitSelectorListOf(s).length > 1) return null; } catch (_e353ls) { return null; }
+    var parts = null;
+    try { parts = _splitComplex(s); } catch (_e353sp) { return null; }
+    if (!parts || !parts.compounds || !parts.compounds.length) return null;
+    var c = null;
+    try { c = _parseCompoundOf(parts.compounds[parts.compounds.length - 1]); } catch (_e353cp) { return null; }
+    if (!c || c.unsupported || !c.classes || !c.classes.length) return null;
+    return c.classes;
+  }
+  // host 命中的 `.class` token 复验：proxy 现 class（lw 层）缺任一 token →
+  // violated（stale 剔除；class 属性缺/null 亦 violated——空 token 集不匹配任何
+  // 类）。proxy 缺席/读抛 → false（调用方不剔除——host 行为保持）；handle-only
+  // proxy（R100 身份反查产物）缺本地属性表时经 `_r100SelOfHandle` 锚回 sel 复核
+  //（k39 同款）。token 分词 ASCII whitespace（R124 `_zwSplitClassList` 同源）。
+  function _zwClassConViolated(px, classes) {
+    if (!px || !classes || !classes.length) return false;
+    var cur = null;
+    try { cur = px.getAttribute('class'); } catch (_e353cv) { return false; }
+    if (cur == null && px.__zwHandle && !px.__zwSelector && typeof _r100SelOfHandle === 'function') {
+      try {
+        var _r100s353 = _r100SelOfHandle(px.__zwHandle);
+        if (_r100s353) cur = _wrapSelector(_r100s353).getAttribute('class');
+      } catch (_e353r100) {}
+    }
+    if (cur == null) return true;
+    var toks = _zwSplitClassList(String(cur));
+    for (var i = 0; i < classes.length; i++) if (toks.indexOf(classes[i]) < 0) return true;
+    return false;
+  }
   // pull-in 候选：R125 表中现持目标 id 的元素 proxy（full compound 复验由调用方
   // 做——tag/class 等共面约束读 lw/IDL 同源可见）。
   function _zwIdOverrideCandidates(cons) {

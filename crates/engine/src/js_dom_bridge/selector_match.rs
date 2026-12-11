@@ -157,11 +157,27 @@ pub fn query_match_in_subtree_doc(doc: &Document, elem_sel: &str, selector: &str
     // https://dom.spec.whatwg.org/#dom-parentnode-queryselector
     let sel_raw = zero_dom::trim_ascii_ws(selector);
     let resolved = resolve_subtree_scope(doc, root, sel_raw);
-    doc.query_selector(root, resolved.as_str())
-        // 子树作用域：排除元素自身（dom crate query_selector 含 root，spec descendants-only）。
-        .filter(|n| *n != root)
-        .and_then(|n| unique_selector_for_node(doc, n))
-        .unwrap_or_default()
+    // 子树作用域：排除元素自身（dom crate query_selector 含 root，spec descendants-only）。
+    // 根自身为引擎首命中时单查被本过滤清空——但后代命中仍在（`[id]` 对 id 容器 /
+    // `:not([class])` 对无 class 容器：调用元素匹配即首命中，qS 恒空；WPT
+    // ParentNode-querySelector-attribute-change initial 断言族定谳，k353）。降级
+    // query_selector_all 取首个非 root 命中（树序同源；dom_bindings native 臂
+    // query_selector_all + find 首个非 root 同形——element.rs
+    // native_element_query_selector_invoke）。
+    // OPTIMIZATION：root 未命中 / 全 miss 两快路径维持单查（querySelector 热面），
+    // 仅 root 自命中窗付全查成本。
+    // https://dom.spec.whatwg.org/#dom-parentnode-queryselector
+    // https://dom.spec.whatwg.org/#concept-tree-descendant
+    match doc.query_selector(root, resolved.as_str()) {
+        None => String::new(),
+        Some(n) if n != root => unique_selector_for_node(doc, n).unwrap_or_default(),
+        Some(_) => doc
+            .query_selector_all(root, resolved.as_str())
+            .into_iter()
+            .find(|id| *id != root)
+            .and_then(|n| unique_selector_for_node(doc, n))
+            .unwrap_or_default(),
+    }
 }
 
 /// 子树查询的 `:scope` token 解析：选择器含 `:scope` 时替换为 root 的唯一选择器

@@ -894,6 +894,32 @@ fn test_query_in_subtree_scoping() {
 }
 
 #[test]
+fn test_query_in_subtree_root_self_match_fallback() {
+    // k353：调用元素自身匹配选择器时子树首查不得清空——dom crate query_selector
+    // 含 root 候选，root 自命中即引擎首命中，旧 descendants-only 过滤把它滤空后
+    // 无后续回落 → `[id]` 对 id 容器 / `:not([class])` 对无 class 容器恒 null
+    //（WPT ParentNode-querySelector-attribute-change initial 断言族）。修复 =
+    // root 自命中窗降级 query_selector_all 取首个非 root 命中。
+    // https://dom.spec.whatwg.org/#dom-parentnode-queryselector
+    let html = "<html><body>\
+                <div id='c' class='item'><span class='item'>s1</span><span>s2</span></div>\
+                <div id='nc'><span>plain</span><span class='x'>y</span></div>\
+                </body></html>";
+    // root #c 自命中 .item → 首个后代 .item = s1（旧版恒空串）。
+    let hit = query_match_in_subtree(html, "#c", ".item");
+    let doc = parse_html(html);
+    let n = find_by_selector(&doc, &hit).expect("须可解析");
+    assert_eq!(doc.text_content(n), Some("s1".to_string()));
+    // root #nc 自命中 :not([class])（无 class 属性）→ 首个无 class 后代 = plain span。
+    let hit_nc = query_match_in_subtree(html, "#nc", ":not([class])");
+    let n_nc = find_by_selector(&doc, &hit_nc).expect("须可解析");
+    assert_eq!(doc.text_content(n_nc), Some("plain".to_string()));
+    // 后代无命中时 root 自命中仍返空（s1 换成无 .item 后代版本）。
+    let html_no_desc = "<html><body><div id='c2' class='item'><span>s2</span></div></body></html>";
+    assert_eq!(query_match_in_subtree(html_no_desc, "#c2", ".item"), "");
+}
+
+#[test]
 fn test_element_children_selectors() {
     // 元素子（跳过文本/注释），文档顺序；#b/#i 唯一 id → 唯一选择器即 "#b"/"#i"。
     let html = "<html><body>\

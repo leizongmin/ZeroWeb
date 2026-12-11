@@ -8509,6 +8509,11 @@
       // 行为保持）。详见 part05 `_zwHostAttrConstraint` 注记。
       var _k39ac = _zwHostAttrConstraint(sel);
       if (hit && _k39ac && _zwAttrConViolated(_zwQueryWrapIdentity(hit), _k39ac)) hit = null;
+      // k353：末位复合段 `.class` token lw 复验（刀㊴同族推广；class-change 页
+      // 六 test stale 命中定谳，k39「class 泛化待证据」钩子收口）。详见 part05
+      // `_zwHostClassConstraint` 注记。
+      var _k353cc = _zwHostClassConstraint(sel);
+      if (hit && _k353cc && _zwClassConViolated(_zwQueryWrapIdentity(hit), _k353cc)) hit = null;
       if (hit) {
         // slice44：pendingRemoved sel 剔除——已移除 parsed 后代在 host apply 前仍被
         // 快照命中，视为未命中（spec：查询面限当下 document tree；R310 元素面同族

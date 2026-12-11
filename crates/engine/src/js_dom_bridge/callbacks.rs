@@ -2550,7 +2550,15 @@ pub fn register_dom_callbacks(
             let elem_sel = args.first().map(String::from).unwrap_or_default();
             let sel = args.get(1).map(String::from).unwrap_or_default();
             // js-dom M1 L2 R103：helper 类查询 live 化（_doc 变体）。
-            with_query_view_doc(&html, &m, |doc, _| query_match_in_subtree_doc(doc, &elem_sel, &sel))
+            // k353（wptfyi-dom）：子树查询接刀178 attr_fresh 模式——同 turn
+            // removeAttribute 后元素 qS 恒返旧值元素（WPT
+            // ParentNode-querySelector-attribute-change "change attribute" 六组
+            // 定谳：`div.querySelector("[class]")` 期望 null 得旧命中）。文档级
+            // qSA/matches 刀178 已接本模式（spec：查询反映现行 DOM；id/name 仍
+            // 排除——身份属性补偿链权威不变，s81 拉真照常工作）。qS/qSA 子树
+            // 两通道同切保持 spec「qS = qSA 首项」面内一致。
+            // https://dom.spec.whatwg.org/#dom-parentnode-queryselector
+            with_query_view_doc_attr_fresh(&html, &m, |doc, _| query_match_in_subtree_doc(doc, &elem_sel, &sel))
         }),
     );
 
@@ -2561,7 +2569,8 @@ pub fn register_dom_callbacks(
         Box::new(move |args| {
             let elem_sel = args.first().map(String::from).unwrap_or_default();
             let sel = args.get(1).map(String::from).unwrap_or_default();
-            with_query_view_doc(&html, &m, |doc, _| query_all_in_subtree_doc(doc, &elem_sel, &sel))
+            // k353：attr_fresh 同上（qSA 子树通道与 qS 子树通道视图一致）。
+            with_query_view_doc_attr_fresh(&html, &m, |doc, _| query_all_in_subtree_doc(doc, &elem_sel, &sel))
         }),
     );
 
