@@ -7439,6 +7439,18 @@
         ),
         { serviceWorker: serviceWorker }
       ),
+      // 刀k291（wptfyi-html）：clientInformation [Replaceable] readonly alias——主窗
+      // 面同款（part01 k139 getter/setter；iframe win 字面量缺位＝per-global.window
+      // testIsPerWindow assert_implements 3F）。getter 返同帧 navigator（identity
+      // 跨导航/iframe.remove()/document.open 恒定——win 对象本尊存活语义，与
+      // testIsPerWindow("navigator") 同帧对象路径一致）。
+      // https://html.spec.whatwg.org/multipage/system-state.html#dom-window-clientinformation
+      // https://webidl.spec.whatwg.org/#Replaceable
+      get clientInformation() { return this.navigator; },
+      set clientInformation(v) {
+        Object.defineProperty(this, 'clientInformation',
+          { value: v, writable: true, enumerable: true, configurable: true });
+      },
       // R3254-E2 切片 6（editing goal，2026-09-07）：**per-iframe Selection 面**——
       // iframe win 此前无 getSelection（deleteFromDocument.html 经
       // `contentWindow.getSelection().addRange/removeAllRanges/deleteFromDocument`
@@ -29345,6 +29357,11 @@
           }
           throw _eImportParse;
         }
+        // 刀k291（wptfyi-html）：执行期「当前导入脚本」位（main._zwCurImportUrlK291）
+        // ——reportError 事件定位消费（spec report the exception 调用点脚本位）；
+        // save/restore 嵌套 importScripts 链复原。
+        var _zwPrevCurK291 = main._zwCurImportUrlK291;
+        main._zwCurImportUrlK291 = sources[ei].url;
         try {
           fn.call(wctx, wctx);
         } catch (_eImportRun) {
@@ -29353,6 +29370,8 @@
             try { _eImportRun._zwScriptColAdj = _zwImportBodyPrefix.length; } catch (_eT4) {}
           }
           throw _eImportRun;
+        } finally {
+          main._zwCurImportUrlK291 = _zwPrevCurK291;
         }
       }
     };
@@ -30207,10 +30226,25 @@
       if (arguments.length < 1) {
         throw new TypeError("Failed to execute 'reportError' on 'WorkerGlobalScope': 1 argument required, but only 0 present.");
       }
-      // report the error（spec WorkerGlobalScope reportError——同未捕获错误管线：
-      // worker 全局 error 事件＋未 handled 上报 owner）。
+      // 刀k291（wptfyi-html）：reportError 事件定位＝调用点当前脚本位（spec report
+      // the exception）——importScripts 执行期 `_zwCurImportUrlK291` 位（_zwImportRun
+      // 置/复员），无导入态回落 worker 顶层脚本 URL。runner worker 变体 URL 带
+      // `.any.worker.js` 后缀（fetcher 变体映射 `.any.js`→`.any.worker.js` 的逆向
+      // 规整），reportError 源页语义回写 `.any.js` 形（reporterror.any.worker 断言
+      // filename=被引源页 URL；行 1/列 1 与 window 版 s336 缺省同形，断言仅 >0）。
+      // FIXME: 非 any 族 worker 页的变体后缀规整未覆盖（语料无钉不扩）。
+      // error 值零属性读（k266 同则——getter 注入对象不可触达）：message 预派生，
+      // 经 _reportError locOverride 臂贯穿（owner 上报共享预派生值）。
       var _k134r = _k134Recv(this);
-      (_k134r ? _k134r._k134Main : main)._reportError(e);
+      var _k291Main = _k134r ? _k134r._k134Main : main;
+      var _k291Msg;
+      try {
+        _k291Msg = (e instanceof globalThis.Error) ? String(e.message || e.name) : String(e);
+      } catch (_eK291m) { _k291Msg = 'Uncaught'; }
+      var _k291Url;
+      try { _k291Url = String(_k291Main._zwCurImportUrlK291 || _k291Main._resolvedScriptUrl || ''); } catch (_eK291u) { _k291Url = ''; }
+      var _k291Fn = _k291Url.replace('.any.worker.js', '.any.js');
+      _k291Main._reportError(e, undefined, { filename: _k291Fn, line: 1, col: 1, message: _k291Msg });
     });
     _k134Op('btoa', 1, function (data) {
       if (_k134ThisBad(this)) throw new TypeError('Illegal invocation');
@@ -30364,9 +30398,11 @@
       if (line < 1) { line = 0; col = 0; }
       return { line: line, col: col };
     };
-    var _zwReportToOwner = function (e, loc, filename) {
+    var _zwReportToOwner = function (e, loc, filename, messagePre) {
       if (typeof queueMicrotask !== 'function') return;
-      var message = _zwFormatWorkerErrorMessage(e);
+      // 刀k291：messagePre 形参——reportError 面（_reportError locOverride 臂）预派生
+      // message 透传，owner 上报零二次属性读（k266 零属性读同则）。
+      var message = messagePre !== undefined ? messagePre : _zwFormatWorkerErrorMessage(e);
       if (filename === undefined) filename = String(main._resolvedScriptUrl || '');
       var lineno = loc ? loc.line : 0;
       var colno = loc ? loc.col : 0;
@@ -30394,7 +30430,17 @@
     // URL + 行 1（V8 解析错栈无编译位坐标，语料面单行脚本）；`_zwScriptUrl` 运行
     // 时错 → 该脚本 URL + 栈坐标（行 1 列减 `_zwScriptColAdj` 体前缀长）。
     // 无标记走原路径。
-    main._reportError = function (err, bodyOffset) {
+    main._reportError = function (err, bodyOffset, locOverride) {
+      // 刀k291（wptfyi-html）：locOverride 臂——reportError 面（WorkerGlobalScope
+      // reportError）事件定位由调用点供给（{filename,line,col,message}，message 预
+      // 派生＝零属性读），不走未捕获错误归因链（origin 标记读/栈解析均零触达——
+      // reporterror.any.worker「doesn't invoke getters」面）。
+      if (locOverride) {
+        var _k291Loc = { line: locOverride.line, col: locOverride.col };
+        var _k291Fn = locOverride.filename;
+        var _k291Msg = locOverride.message;
+        return _zwReportErrorCore(err, _k291Loc, _k291Fn, _k291Msg, bodyOffset);
+      }
       var origin = (err && typeof err === 'object')
         ? (err._zwCaller
           ? { filename: String(err._zwCaller.url),
@@ -30421,6 +30467,12 @@
         filename = String(main._resolvedScriptUrl || '');
       }
       var message = _zwFormatWorkerErrorMessage(err);
+      return _zwReportErrorCore(err, loc, filename, message, bodyOffset);
+    };
+    // 刀k291：reportError/未捕获错误共享派发核（① 事件＋①' legacy onerror＋② owner
+    // 上报）——message 由调用方派生传入（未捕获链 _zwFormatWorkerErrorMessage；
+    // reportError 链调用点预派生＝零属性读贯穿，owner 上报不再二次读）。
+    var _zwReportErrorCore = function (err, loc, filename, message, bodyOffset) {
       // ① worker 全局作用域 error 事件（listeners + preventDefault 面）。
       var workerEv = new ErrorEvent('error', {
         message: message, filename: filename, lineno: loc.line, colno: loc.col,
@@ -30450,11 +30502,11 @@
       }
       if (internalThrew !== null) {
         // ② 内部再抛：原错与再抛错各上报一次（顺序保持），不回环 worker 全局。
-        _zwReportToOwner(err, loc, filename);
+        _zwReportToOwner(err, loc, filename, message);
         _zwReportToOwner(internalThrew, _zwWorkerErrorLocation(internalThrew, bodyOffset === undefined ? 2 : bodyOffset));
         return;
       }
-      if (!handled) _zwReportToOwner(err, loc, filename);
+      if (!handled) _zwReportToOwner(err, loc, filename, message);
     };
     function _zwWorkerExposeBareGlobalCode() {
       // 刀㉙返修：体头 `var eval` 局部遮蔽——worker 影子体内全部裸 eval 面

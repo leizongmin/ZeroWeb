@@ -11878,6 +11878,15 @@
     get: function () { return _zwWcoInstance; },
   });
 
+  // 刀k291（wptfyi-html）：NavigatorUAData 接口对象——`"NavigatorUAData" in window`
+  // ＋typeof function 断言面（navigator_user_agent tent.「is exposed」）；实例仅经
+  // navigator.userAgentData 品牌对象供给，构造即 Illegal constructor（WebIDL
+  // [Exposed=Window] interface 无 constructor）。
+  function NavigatorUAData() {
+    throw new TypeError('Illegal constructor');
+  }
+  globalThis.NavigatorUAData = globalThis.NavigatorUAData || NavigatorUAData;
+
   // navigator 平台对象构造：字面量外层属性全为 own 数据属性（无访问器/展开），经
   // Object.create 挂 Navigator.prototype 后 Object.assign 逐键复制——own 面
   //（键序/可枚举性/值）与原字面量恒等，仅 [[Prototype]] 换 Navigator.prototype
@@ -11930,17 +11939,28 @@
       ],
       mobile: false,
       platform: 'Windows',
+      // 刀k291（wptfyi-html）：getHighEntropyValues **任务队列**解析（spec「return a
+      // promise resolved with a new promise ... queue a global task」——
+      // navigator_user_agent tent. didMicrotaskRun 断言：microtask 直解析在
+      // `await Promise.resolve()` 记账位前回调＝「queued on a task」败）＋formFactors
+      // 高熵键补缺（Desktop 静态；缺位＝for..of undefined 非 iterable 败）。
       getHighEntropyValues: function (hints) {
         var h = String(hints == null ? '' : hints);
-        var out = { brands: this.brands.slice(), mobile: this.mobile, platform: this.platform };
-        // 按 hints 请求补高熵字段（headless 静态值）。
-        if (h.indexOf('platformVersion') >= 0) out.platformVersion = '15.0.0';
-        if (h.indexOf('architecture') >= 0) out.architecture = 'x86';
-        if (h.indexOf('model') >= 0) out.model = '';
-        if (h.indexOf('uaFullVersion') >= 0) out.uaFullVersion = '120.0.0.0';
-        if (h.indexOf('bitness') >= 0) out.bitness = '64';
-        if (h.indexOf('fullVersionList') >= 0) out.fullVersionList = this.brands.slice();
-        return Promise.resolve(out);
+        var self = this;
+        return new Promise(function (resolve) {
+          setTimeout(function () {
+            var out = { brands: self.brands.slice(), mobile: self.mobile, platform: self.platform };
+            // 按 hints 请求补高熵字段（headless 静态值）。
+            if (h.indexOf('platformVersion') >= 0) out.platformVersion = '15.0.0';
+            if (h.indexOf('architecture') >= 0) out.architecture = 'x86';
+            if (h.indexOf('model') >= 0) out.model = '';
+            if (h.indexOf('uaFullVersion') >= 0) out.uaFullVersion = '120.0.0.0';
+            if (h.indexOf('bitness') >= 0) out.bitness = '64';
+            if (h.indexOf('formFactors') >= 0) out.formFactors = ['Desktop'];
+            if (h.indexOf('fullVersionList') >= 0) out.fullVersionList = self.brands.slice();
+            resolve(out);
+          }, 0);
+        });
       },
       toJSON: function () { return { brands: this.brands, mobile: this.mobile, platform: this.platform }; }
     },

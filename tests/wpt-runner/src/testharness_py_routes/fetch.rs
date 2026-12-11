@@ -824,14 +824,27 @@ pub(crate) fn route_inspect_headers(
             headers.push(("access-control-expose-headers".into(), exposed));
         }
     }
+    // 刀k291（wptfyi-html）：filter_name 臂——上游 inspect-headers.py 同名参数
+    //（html/webappapis the-navigator-object navigator.any.js「userAgent value」
+    // 消费 `?filter_name=User-Agent` 断言 XHR 回显 UA 头）：命中请求头逐行回显
+    // body 形 `Name: value\n`（上游 wptserve writer.write；大小写不敏感匹配，
+    // 名按请求侧原样回显）。?headers=/?cors= 两臂既有语义不变。
+    let mut body = String::new();
+    if let Some(filter) = wpt_query_value(query, "filter_name").filter(|f| !f.is_empty()) {
+        for (name, value) in &req.headers {
+            if name.eq_ignore_ascii_case(&filter) {
+                body.push_str(&format!("{}: {}\n", name, value));
+            }
+        }
+    }
     headers.push(("content-type".into(), "text/plain".into()));
     wpt_add_fetch_metadata(&mut headers, req, 200);
     Some(Ok(zero_engine::fetch_bridge::FetchResponse {
         status: 200,
         status_text: "OK".to_string(),
         headers,
-        body: String::new(),
-        body_bytes: Some(Vec::new()),
+        body: body.clone(),
+        body_bytes: Some(body.into_bytes()),
     }))
 }
 
