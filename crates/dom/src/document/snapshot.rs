@@ -49,6 +49,9 @@ impl Document {
             // 刀㊽：is-value 侧表随快照一致（解析期产物、NodeId 键控——契约「快照 =
             // 同 HTML fresh parse」下与 template_contents_map 同搬移面）。
             is_value_map: self.is_value_map.clone(),
+            // k356：快照契约＝fresh parse 语义——token 序侧表属流式解析过程态，
+            // 快照/还原面不携带（Option::None＝零负担）。
+            token_meta: None,
             slot_assignments: self.slot_assignments.clone(),
             manual_slot_assignments: self.manual_slot_assignments.clone(),
             focus_element: self.focus_element,

@@ -23437,6 +23437,24 @@
             if (_k228fk[_k228fi]) added.push(_k228fk[_k228fi]);
           }
         } else if (handle) {
+          // k356（wptfyi-dom）：R51 移动出视图回撤（appendChild trap 同款对偶，
+          // replaceChildren R119 块同构先例）——本变参专路此前只做 wire adopt＋
+          // 新父记账，旧父 registry 不剔（真移动后旧父 childNodes/innerHTML 恒
+          // 见已移子＝zz-k356-diag5 D7 隔离探针钉形：纯 createElement 链
+          // p.append(t)→e.append(t) 后 p 子视图仍列 t）。spec pre-insert 步骤 3
+          //「先从旧父移除」。sel 旧父臂同 appendChild trap 记录路径（仅发 removed
+          // record，overlay 由汇流点回撤）。
+          // https://dom.spec.whatwg.org/#concept-node-pre-insert
+          try {
+            var _k356ol = (typeof _zwNodeParent !== 'undefined' && _zwNodeParent && item.__zwHandle)
+              ? _zwNodeParent[item.__zwHandle] : null;
+            if (_k356ol && _k356ol.parentHandle && _k356ol.parentHandle !== handle) {
+              if (typeof _unrecordHandleChild === 'function') _unrecordHandleChild(_k356ol.parentHandle, item);
+              _mo_notify(null, _k356ol.parentHandle, { type: 'childList', addedNodes: [], removedNodes: [item] });
+            } else if (_k356ol && _k356ol.parentSel && String(_k356ol.parentSel) !== String(sel || '')) {
+              _mo_notify(_k356ol.parentSel, null, { type: 'childList', addedNodes: [], removedNodes: [item] });
+            }
+          } catch (_eK356mo) {}
           __zw_append_child_handle(handle, item.__zwHandle);
           _recordHandleChild(handle, item);
           added.push(item);

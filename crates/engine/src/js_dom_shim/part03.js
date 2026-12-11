@@ -37377,17 +37377,30 @@
   // 印章（同浅臂逐层盖章——顶层不入列不盖，形态一致）。
   function _zwMBuildDeepTreeNode(entry, parent, scripting) {
     if (!entry) return null;
-    if (entry.k === 'T') return _zwMText(String(entry.v == null ? '' : entry.v), parent);
+    // k356（wptfyi-dom）：文本/注释条目同形携带 token 序元数据（fostered 文本
+    // 「text」/「 x」/「after」的重放依赖 `to`/`f`——表族 foster 簇勘根）。
+    if (entry.k === 'T') {
+      var _tK356 = _zwMText(String(entry.v == null ? '' : entry.v), parent);
+      if (entry.to != null) { try { _tK356.__zwTo = entry.to; } catch (_eK356tt) {} }
+      if (entry.f != null) { try { _tK356.__zwF = entry.f; } catch (_eK356tf) {} }
+      return _tK356;
+    }
     if (entry.k === 'C') {
       var cv = String(entry.v == null ? '' : entry.v);
       if (cv.charAt(0) === '?') {
         var _piInner = cv.slice(1, cv.length >= 1 && cv.charAt(cv.length - 1) === '?' ? -1 : undefined);
         var _piSp = _piInner.indexOf(' ');
         if (_piSp > 0 && /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(_piInner.slice(0, _piSp))) {
-          return _zwMPiFromBogus(cv, parent);
+          var _piK356 = _zwMPiFromBogus(cv, parent);
+          if (entry.to != null) { try { _piK356.__zwTo = entry.to; } catch (_eK356pt) {} }
+          if (entry.f != null) { try { _piK356.__zwF = entry.f; } catch (_eK356pf) {} }
+          return _piK356;
         }
       }
-      return _zwMComment(cv, parent);
+      var _cK356 = _zwMComment(cv, parent);
+      if (entry.to != null) { try { _cK356.__zwTo = entry.to; } catch (_eK356ct) {} }
+      if (entry.f != null) { try { _cK356.__zwF = entry.f; } catch (_eK356cf) {} }
+      return _cK356;
     }
     // 属性经工厂 attrs 映射直灌（镜像 `_zwMBuildNode` 浅臂 `_zwMEl(snap)` 的
     // attrs:{name:value} 消费形态，id/cls 同浅快照喂 IDL 反射字段）——解析产物
@@ -37406,6 +37419,16 @@
       // `ns` 字段——SVG/MathML 条目真实 ns；HTML ns 缺省，`_zwMEl` 兜底 XHTML）。
       ns: entry.ns }, parent);
     _zwMApplyAttrNsMeta(node, ats);
+    // k356（wptfyi-dom）：流式 token 序元数据随 mock 节点携带（`to`＝token 发序、
+    // `f`＝foster 落位目标 fid、`fid`＝自身 fid——Rust 侧 DomBuilder 逐 token 记账
+    // 经 deep_entry_json_unsafe_m 发射，仅 fragmentAddedUnsafeInert 流式底座条目
+    // 有字段）。part15 消费面（_p15Flush 顶层重放＋_p15Materialize 子级重放）：
+    // 批解析把静态 foster 结果烧死树序，script 副作用形态的运行态树形状与批解析
+    // 树形状不同——重放须带 token 序。innerHTML 视图/setHTMLUnsafe 条目无字段
+    // 零赋值。
+    if (entry.to != null) { try { node.__zwTo = entry.to; } catch (_eK356mt) {} }
+    if (entry.f != null) { try { node.__zwF = entry.f; } catch (_eK356mf) {} }
+    if (entry.fid != null) { try { node.__zwFid = entry.fid; } catch (_eK356mi) {} }
     // s180/gethtml（M3 Batch 2）：物化条目的 `sr` 字段——unsafe 解析（setHTMLUnsafe/
     // parseHTMLUnsafe/document write 物化面）在本元素上挂声明式 shadow root 视图。
     // spec：物化只属文档路径与 unsafe 双 API（whatwg/dom#831），template 已消费、

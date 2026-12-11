@@ -148,6 +148,11 @@ pub struct Document {
     /// 动态创建（createElement 无 options.is）无条目。
     /// https://html.spec.whatwg.org/multipage/custom-elements.html#customized-built-in-element
     is_value_map: HashMap<NodeId, String>,
+    /// k356（wptfyi-dom）：流式 token 序侧表（[crate::parser::TokenMeta] 侧表注）——
+    /// 仅 opt-in fragment 解析（parse_html_fragment_with_scripting_meta）携带 Some；
+    /// 常规解析/DOM API 创建恒 None（Option 包裹＝NodeData 尺寸零负担）。消费端：
+    /// js_dom_bridge 深条目 JSON per-node `to`/`f`/`fid` 字段发射。
+    token_meta: Option<HashMap<NodeId, crate::parser::TokenMeta>>,
     /// Slot 分配：键为 (slot 元素 NodeId, slot 名)，值为已分配的 NodeId 列表。
     slot_assignments: HashMap<(NodeId, String), Vec<NodeId>>,
     /// 45 号 shadow-dom-rendering M3 手动臂：`slotAssignment: 'manual'` shadow root
@@ -253,6 +258,7 @@ impl Document {
             slot_assignments: HashMap::new(),
             manual_slot_assignments: HashMap::new(),
             is_value_map: HashMap::new(),
+            token_meta: None,
             focus_element: None,
             modal_dialogs: Vec::new(),
             popover_showing: Vec::new(),
@@ -283,6 +289,7 @@ impl Document {
             template_contents_map,
             form_owner_map,
             is_value_map,
+            token_meta: None,
             id_map: HashMap::new(),
             url: None,
             referrer: None,
@@ -1635,6 +1642,17 @@ impl Document {
     /// 注入文档 scripting 旗标（解析期按文档形态调：inert 文档 false）。
     pub fn set_scripting_enabled(&mut self, enabled: bool) {
         self.scripting_enabled = enabled;
+    }
+
+    /// k356（wptfyi-dom）：注入流式 token 序侧表（DomBuilder opt-in 记账 →
+    /// `into_document` 搬移通道）；读取面 [`Self::token_meta`]。
+    pub fn set_token_meta(&mut self, meta: HashMap<NodeId, crate::parser::TokenMeta>) {
+        self.token_meta = Some(meta);
+    }
+
+    /// k356（wptfyi-dom）：流式 token 序侧表读取面（仅 opt-in fragment 解析携带）。
+    pub fn token_meta(&self) -> Option<&HashMap<NodeId, crate::parser::TokenMeta>> {
+        self.token_meta.as_ref()
     }
 
     /// 注入运行时焦点元素（engine JS 桥在 `element.focus()`/`element.blur()` 时调）。
