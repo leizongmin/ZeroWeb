@@ -3649,6 +3649,39 @@
       var _k14head = d.documentElement.childNodes[0];
       if (_k14head && _k14head.childNodes) _k14head.childNodes.length = 0;
     } catch (_eK14mount) {}
+    // 刀k290（wptfyi-html）①：compatMode 按源串 DOCTYPE 判定（spec quirks 标志
+    // 近似——DOCTYPE 存在且 name=='html'（ASCII ci）→ no-quirks "CSS1Compat"，
+    // 否则 quirks "BackCompat"；与 part02 DOMParser 同款近似口径）。
+    // FIXME: legacy/limited-quirks DOCTYPE 形（PUBLIC 老表/legal DOCTYPE
+    // SYSTEM "about:legacy-compat"）未实现，语料无钉不扩。
+    // WPT Document-parseHTMLUnsafe「compatMode」「compatMode for a proper
+    // DOCTYPE」两案。
+    // https://html.spec.whatwg.org/multipage/syntax.html#the-initial-insertion-mode
+    try {
+      var _k290dt = _zwK14ExtractDoctype(s);
+      d.__zwCompatK290 = (_k290dt && String(_k290dt.name || '').toLowerCase() === 'html') ? 'CSS1Compat' : 'BackCompat';
+    } catch (_eK290dt) {}
+    // 刀k290（wptfyi-html）②：html 根标签内容属性反射——骨架 docEl 是裸合成对象
+    //（无 setAttribute/attributes），`<html id="root">` 形的根属性按 R168 同款
+    // 属性 regex 直落 docEl own 面点（id/class 同步 IDL 属性）。body 域解析丢失
+    // html 标签属性＝旧 documentElement.id undefined（WPT Document-parseHTMLUnsafe
+    // 「Parsing of id attribute」documentElement id 期望 "root"）。
+    try {
+      var _k290hm = /<html(\s[^>]*)?>/i.exec(s);
+      if (_k290hm && _k290hm[1]) {
+        var _k290de = d.documentElement;
+        if (_k290de) {
+          var _k290ar = /([^\s=/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+          var _k290am;
+          while ((_k290am = _k290ar.exec(_k290hm[1]))) {
+            var _k290n = _k290am[1];
+            var _k290v = _k290am[2] != null ? _k290am[2] : (_k290am[3] != null ? _k290am[3] : (_k290am[4] != null ? _k290am[4] : ''));
+            if (_k290n === 'id') { try { _k290de.id = _k290v; } catch (_eK290id) {} }
+            else if (_k290n === 'class') { try { _k290de.className = _k290v; } catch (_eK290cl) {} }
+          }
+        }
+      }
+    } catch (_eK290ha) {}
     return d;
   };
   try {
@@ -39826,7 +39859,12 @@ return e;
       // R81 spec 纠正：XML/HTML 文档 compatMode 恒 CSS1Compat（spec dom-document-compatmode：
       // 没有 quirks 触发条件（backwards-compatible 解析）时恒 "CSS1Compat"；XML 文档无 quirks
       // 模式——WPT Node-properties xmlDoc.compatMode 期望 "CSS1Compat"）。
-      get compatMode() { return 'CSS1Compat'; },
+      // 刀k290（wptfyi-html）：parseHTMLUnsafe 走真 HTML 解析（quirks 模式按源串
+      // DOCTYPE 判定，spec #dom-document-parsehtmlunsafe「parse HTML from s into
+      // document」的 parser quirks 标志）——工厂在此槽（`__zwCompatK290`，仅
+      // parseHTMLUnsafe 置位；createHTMLDocument/DOMParser/clone 零触碰保 R81 钉面）。
+      // WPT Document-parseHTMLUnsafe「compatMode」无 DOCTYPE 期望 BackCompat。
+      get compatMode() { try { if (doc.__zwCompatK290) return doc.__zwCompatK290; } catch (_eK290cm) {} return 'CSS1Compat'; },
       get characterSet() { return 'UTF-8'; },
       get charset() { return 'UTF-8'; },
       get inputEncoding() { return 'UTF-8'; },

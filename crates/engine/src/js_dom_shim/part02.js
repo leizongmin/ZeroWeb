@@ -6620,6 +6620,29 @@
     enumerable: true,
     get: function () { return null; }
   });
+  // 刀k290（wptfyi-html）：inert 文档 defaultView 恒 null（spec parse-from-string
+  // ——文档无浏览上下文，Window null；own undefined ≠ null 语义差，同上方 location
+  // 刀110' 同形）。WPT Document-defaultView「Document created with XML/HTML
+  // DOMParser」两案＋document.open-02 t2 前置断言面。
+  // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-domparser-parsefromstring
+  Object.defineProperty(_zwParsedDoc.prototype, 'defaultView', {
+    configurable: true,
+    enumerable: true,
+    get: function () { return null; }
+  });
+  // 刀k290（wptfyi-html）：windowless 文档 3+ 参 open 抛 InvalidAccessError（spec
+  // #dom-document-open「window open steps」步骤 1——document's relevant global
+  // object's window 为 null 时抛 InvalidAccessError；≤2 参 open 返回 this 近似
+  // document.open() 返文档语义，语料无 ≤2 参断言面）。WPT document.open-02
+  // 「should throw when it has no window and is called with three arguments」。
+  // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-open-window
+  _zwParsedDoc.prototype.open = function () {
+    if (arguments.length >= 3) {
+      throw new (globalThis.DOMException || Error)(
+        "Failed to execute 'open' on 'Document': This document has no window.", 'InvalidAccessError');
+    }
+    return this;
+  };
   // 刀110' 撤桥记录：_zwParsedDoc.prototype → Document.prototype 原型桥两演实证
   // 净负——solo1（模块期桥空转）55F；构造期触发 solo2 64F＝零断言翻绿＋9 新红
   //（html tag-soup localName undefined、parsererror contentType-preserved ×4、

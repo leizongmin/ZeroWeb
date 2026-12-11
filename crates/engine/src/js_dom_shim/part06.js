@@ -12625,6 +12625,20 @@
     // 最终树 = 完整缓冲的 body context 解析（WPT escaping.html 'document.write on main
     // document' 面：写入 div 的 noscript 按主文档 scripting enabled rawtext 直出）。
     open: function () {
+      // 刀k290（wptfyi-html）：document.open 3+ 参＝window-open 变体（spec
+      // #dom-document-open「window open steps」——document.open(url, name,
+      // features) 转发 window.open 同参，返值是 Window 非 Document；语料唯一
+      // 3-arg 面 document.open-02 t1 断言 w instanceof w.Window）。part03 工厂
+      // open 的 k118 导航臂只接 iframe 浏览上下文文档（`__r115SetWin` 印），
+      // 主文档 3-arg 此前落到 wipe 清空臂返 document。
+      // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-open-window
+      if (arguments.length >= 3) {
+        // 转发 shim 装配期钉住的 window open 算法引用（`__zwRealOpenK290`）——
+        // `globalThis.open` 属性可被页面全局函数声明覆写（document.open-02 t1
+        // 哨兵函数即此形），算法转发不走属性。
+        var _k290ro = globalThis.__zwRealOpenK290 || globalThis.open;
+        return _k290ro(arguments[0], arguments[1], arguments[2]);
+      }
       globalThis.__zwDocWriteOpen = true;
       globalThis.__zwDocWriteBuffer = '';
       globalThis.__zwDocWriteBase = null;

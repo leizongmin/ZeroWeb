@@ -1834,11 +1834,33 @@
           }
         }
       } catch (_e281sch) {}
+      // 刀k290（wptfyi-html）：companion 窗 `Window` 接口对象——document.open 3-arg
+      // window-open 变体返值断言 `w instanceof w.Window`（WPT document.open-02
+      // t1）。companion 是 plain stub 无 Window 构造器与 Window.prototype 原型链
+      //（真链化会引入主窗 realm 成员外溢——k188/k189 BarProp/noopener 面回归
+      // 风险），改 per-companion Window 构造器＋[[HasInstance]] 定向 identity
+      //（spec Window interface object 形态近似；instanceof 走 hasInstance 通道
+      // 不经原型链）。
+      // https://html.spec.whatwg.org/multipage/window-object.html#window-open-steps
+      try {
+        var _zwWin290 = function Window() {};
+        try {
+          Object.defineProperty(_zwWin290, Symbol.hasInstance, {
+            value: function (inst) { return inst === _zwOpenWin; },
+          });
+        } catch (_e290hi) {}
+        _zwOpenWin.Window = _zwWin290;
+      } catch (_e290win) {}
       return _zwOpenWin;
     } catch (_eOpen) {
       return null;
     }
   };
+  // 刀k290：window open 内部实现引用钉（spec document.open 3-arg「window open
+  // steps」转发的是算法本体非 window.open 属性——页面全局 `function open(){}`
+  // 会覆写 window.open 属性，document.open-02 t1 的 assert_unreached 哨兵即覆写
+  // 后被误调的证据；转发须取 shim 装配期原实现引用，part06 open 导航臂消费）。
+  try { globalThis.__zwRealOpenK290 = globalThis.open; } catch (_e290ro) {}
   // window.print() / window.stop()（R3246）—— HTML §4.5.6 / Window 接口
   //（https://html.spec.whatwg.org/multipage/window-object.html#dom-print / #dom-stop）。
   // print：提示用户打印页面（headless 无打印机 → no-op；不抛）。stop：中止文档加载（headless JS 执行时

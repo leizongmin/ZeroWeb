@@ -976,6 +976,14 @@ var _zwK154OCState = new WeakMap();
   try {
     var _k207Gbn = function (name) {
       if (!(this instanceof _D)) throw new TypeError('Illegal invocation');
+      // 刀k290（wptfyi-html）：WebIDL 操作 arity 门——getElementsByName(DOMString)
+      // 必选参缺省抛 TypeError（idlharness do_operation_asserts too-few 面——
+      // 旧 `(name == null) ? 'null'` 形吞掉 0 参恒不抛）。WPT idlharness.https
+      // include=(Document|Window)「calling getElementsByName(DOMString) on ...
+      // with too few arguments must throw TypeError」3 案。
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'getElementsByName' on 'Document': 1 argument required, but only 0 present.");
+      }
       var v = (name == null) ? 'null' : String(name);
       var c = _k207Make(this, function (e) { return _k207Ns(e) === _HTML_NS && _k207Attr(e, 'name') === v; });
       try { c.__zwNL = true; } catch (_eNl) {}
