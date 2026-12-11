@@ -4162,9 +4162,27 @@ pub const CSP_CORPUS_SUBDIRS: &[&str] = &[
 /// Mixed Content goal（security-hardening M1 / DC-1；gap-batch1 M2 扩面 DC-3）
 /// pinned upstream subset. 顶层可执行面（blob.https.sub.html /
 /// imageset.https.sub.html）+ tentative/autoupgrades/ 四升级面（gap-batch1 M2
-/// 语料扩面——上游窗口可执行面全量，见 fetch-gap-batch1-subset.sh）；gen/ 为
-/// window.js/iframe 包装形态不拉取（fetch 脚本头注释同域）。
-pub const MIXED_CONTENT_SUBDIRS: &[&str] = &["mixed-content", "mixed-content/tentative/autoupgrades"];
+/// 语料扩面——上游窗口可执行面全量，见 fetch-gap-batch1-subset.sh）；gen/ 生成簇
+/// top.* 三 delivery（wptfyi-network DC-2 刀④mixed-content 导入，语料已落盘
+/// 380 文件，见 fetch-security-mixed-content-gen.sh——iframe/srcdoc/worker 族
+/// 230 页不列举即不跑，worker 形态由 security_case_skipped 的 /gen/ 前缀规则
+/// 排除，svg-a-tag 的 iframe 导航源上下文面 honest fail 挂账 iframe 管道刀）。
+/// 判据链 stash teardown 型（announce→子资源→take；mixed gen `checkScheme=true`
+/// 全案硬编码——http origin testUrl 走 check-scheme，http 明文到达 no-op 不落
+/// upgraded 标记）。升级面：upgraded 臂无升级门时 honest fail；blocked 臂无门时
+/// vacuous pass（check-scheme http 到达与未到达判读同形，不区分门的有无——入账
+/// 零 P2F 风险，判别力只在 swap-scheme 重定向臂：无重定向 mixed 复检时初始
+/// http 请求穿到 https 目标 put upgraded，got=upgraded honest fail）。
+/// block-all-mixed-content 政策不注入：判据矩阵 opt-in 与 unset 页可观察结果
+/// 全等（upgradeable 恒 upgraded、blockable 恒 blocked——autoupgrade 先于
+/// BAMC 阻断面），.headers sidecar CSP 注入对账面零贡献。
+pub const MIXED_CONTENT_SUBDIRS: &[&str] = &[
+    "mixed-content",
+    "mixed-content/tentative/autoupgrades",
+    "mixed-content/gen/top.http-rp/opt-in",
+    "mixed-content/gen/top.meta/opt-in",
+    "mixed-content/gen/top.meta/unset",
+];
 
 /// Secure Contexts goal（security-hardening M1 / DC-1）pinned upstream subset.
 pub const SECURE_CONTEXTS_SUBDIRS: &[&str] = &["secure-contexts"];
@@ -5193,7 +5211,9 @@ fn navigation_case_uses_ported_origin(case_name: &str) -> bool {
 /// `.http.html` 单态——上游 referrer 生成簇页面一律 http 服役，`same-http`
 /// 子资源 {{ports[http][0]}} 替换值与页锚 origin 同口）。
 fn security_gen_case_uses_ported_origin(case_name: &str) -> bool {
-    case_name.starts_with("content-security-policy/gen/") || case_name.starts_with("referrer-policy/gen/")
+    case_name.starts_with("content-security-policy/gen/")
+        || case_name.starts_with("referrer-policy/gen/")
+        || case_name.starts_with("mixed-content/gen/")
 }
 
 /// gen 页变体 http 锚判定（`.http.html` 后缀——上游双变体页的 http 服役形）。
