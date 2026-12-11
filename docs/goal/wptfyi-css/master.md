@@ -1,3 +1,16 @@
+**2026-12-11 13:5x · R6916 闭合＝grid-CB 包裹竖排 flex 容器 abspos 静态位非 CB 臂＋wrap-reverse 交叉翻转＝本地 commit **eaf9d39d3**（face 3 文件 24 钉测；R6915 ecd249f4d 同待 push）＝电池 b6-vs-b3（3845 页）键级 **F2P=176／P2F=0**（012 64→96P、013 288→432P，其余 3843 页零漂移）＝clippy 0·fmt 零 diff·lib 2 红 HEAD 复现证伪新增·guard PASS（Active→待 push）**
+
+R6915＋R6916（全账 .acceptance/wptfyi-css/k341/：k342-b3.log＋out-k342-b3/＋recon-k342-b3.py＝R6915 电池；r6916-b5.log＋out-r6916-b5/＋r6916-b5-arm.sh＋r6916-b5-resume.sh＋recon-r6916-b5.py＝b5（3011 页断＋resume 补全 3845）；r6916-b6.log＋out-r6916-b6/＋r6916-b6-arm.sh＋recon-r6916-b6.py＝b6 权威电池；bin/ 快照 b0 b7018a19a／b3 3b469508／b5-gridcb-vwm cc8e4329／b6-gridcb-wrapflip 8268508e）：
+
+- **R6915 收账（前任化身证据链完整，控制面缺块本笔补记）**：本地 commit（现 OID ecd249f4d，历经 b7c3d99d1→30b191c67→ecd249f4d 两次 rebase 面零改：只叠远端 k343 PI 伪属性 85836e15c 与 R115 docs 28106b552，零 face 交叠）＝fix_vertical_mode_abs_pos flex 感知物理合成臂（CB=flexbox 形且四 inset 全 auto 接管）。电池 b3（k342-b3.log，3845 页 contact 域同 b2 谱）：**b2→b3 F2P=58／P2F=0**（翻转恰 2 页 001 50→104P、003 8→12P）＋**b0→b3 累计 F2P=140／P2F=0**（11 翻转页）＝R6915 单刀净效与 k341 累计均零回退。
+- **R6916 勘形（前任化身探针钉测 8 红 8 绿定谳）**：012 形（`position:relative` grid 包裹**静态**竖排 flex 容器，CB=grid）abspos 全 auto inset 子——R6915 臂被 is_containing_block 门挡住（flex 容器非 CB），taffy 交换帧交叉臂块方向 rl/lr 未编码（k341 挂账原话）→ **vlr 8 组合全对、vrl 8 组合 x 恒左锚镜像**（want 右锚 fs=50 得 0）。scratch 判别探针：a=(0,0) 静态位在 flex 父帧（树父帧累计自洽，extract R4473 对 flex 父免 frame 剥离）。
+- **R6916 修复**：postprocess 抽出 `vertical_flex_sole_item_static_pos` 纯函数 helper（R6915 内联臂逐字搬移，CB 路径行为恒等），CB 门分流——**非 CB 垂直 flex 容器同臂接管**（§4.1 唯一 item 静态位是 flex 语义与 CB 归属无关；非 auto inset 子不接管走 taffy inset 方程）。16 钉测全绿；scratch 探针验证后删除（其头注自约）。lib 全量 2814P/2F——r5507_min_content_keyword_same_domain＋layout_box_size_pin 双红 **HEAD 复现（stash 前后同败）＝既有红非本刀新增**。
+- **电池 b5（断腿＋recon BLOCK）**：scope 首跑 3011/3845 页被 wrapper 后台 600s 限杀树（css-writing-modes 尾段缺失），resume 脚本（comm 派生余页、同 LEG marker/输出目录/bin）补全 3845。recon-r6916-b5.py：F2P=128／**P2F=48 BLOCK**——wrap-reverse 交叉翻转缺失（taffy 曾凑过的 cell 被打回；python 全 432 cell 模型核对：翻转臂后 vertical 288 cell 应全中）。另报 keys-missing-in-B5NEW=1/2 摆动，双臂 .out 逐字节恒等＋key 字面全同＝recon 计时伪象非真实差异。
+- **wrap-reverse 翻转臂**：helper 加 `flex_wrap == WrapReverse` 时 `swap(cross_fwd, cross_bwd)`（wrap-reverse 对调 cross-start/end，css-flexbox-1 §5.3）；钉测 16→24（8 个 wrap-reverse 组合）。24/24 绿，clippy 0、fmt 零 diff。
+- **电池 b6 收口（权威）**：detached service r6916-b6-battery（bin 8268508e md5 双录，3845 页 contact 域同 b3），13:26:40→13:38:25 约 12 分钟。recon-r6916-b6.py：**F2P=176／P2F=0，P2F-GATE=PASS**——翻转恰 2 页：012 64→96P（+32 wrap-reverse cells）、013 288→432P（+144，**432 cell 全绿**），其余 3843 页零漂移；missing 双侧=0（b5 伪象销案）。
+- **提交**：eaf9d39d3 pathspec 3 文件（postprocess.rs＋tests/mod.rs＋r6916 pin 文件），guard 扫描 550 新增行零命中 PASS。**下一步**：pull --rebase 后 push ecd249f4d＋eaf9d39d3。**三流并发**：本 clone（ZeroWeb-2）css 流本刀；ZeroWeb-3 dom 流 k342 电池；ZeroWeb clone network 流 k4-mc-probe——互不同树零冲突，本树提交只用显式 pathspec。
+- **挂账延续**：013 残余 F 形（若 b6 后仍有，offset 族深值域）；cssom-view recon 计数伪象已销案；postprocess.rs 9442 行超 2000 行准则（既有体量，非本刀引入，拆分另立刀）；.flock-css-build 留盘不入库。
+
 **2026-12-11 10:5x · k341 flex 容器 abspos 静态位修复刀落地＝R6912 flex 父镜像门＋R6913 sb 反转臂＋垂直写模式中性门（已 push **c3bec2616**）＝电池 b2-vs-b0（2997 页 contact 域）键级 **F2P=82／P2F=0／missing 双侧=0**·10 翻转页全落 css-flexbox/abspos＝5 钉测绿·fmt 零 diff·clippy face 文件零告警（Active）**
 
 k341 修复（全账 .acceptance/wptfyi-css/k341/ NOTES-TWIN-1816.md＋RECON-K341-ABSFLEX-STATIC.md＋absflex-b2.log＋out-absflex-b2/；承接上块勘形三缺口 A/B/C）：
