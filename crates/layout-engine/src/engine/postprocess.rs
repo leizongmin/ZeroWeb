@@ -869,8 +869,11 @@ pub(super) fn fix_vertical_mode_abs_pos(root: &mut LayoutBox, doc: &Document, st
             };
             let child_style = styles.get(&child_node_id);
             if let Some((x, y)) = vertical_flex_sole_item_static_pos(cw, ch, block_rl, child, cs, child_style) {
-                child.x = x;
-                child.y = y;
+                // 坐标帧（CSS2 §10.1.4/§10.3.7）：helper 产值为容器 **content box**
+                // 相对；R1398/R5378 在后（engine.rs 1646→1662）统一剥容器 border
+                // 得 padding-frame 终值，故此处预加 border 补偿剥除量。
+                child.x = x + root.border_left;
+                child.y = y + root.border_top;
             }
         }
         return;
@@ -921,8 +924,10 @@ pub(super) fn fix_vertical_mode_abs_pos(root: &mut LayoutBox, doc: &Document, st
                 child_style,
             )
         {
-            child.x = x;
-            child.y = y;
+            // 坐标帧补偿同上方非 CB 臂：预加容器 border，R1398 剥除后落在
+            // padding-frame 终值（vertWM-001 border+padding 容器探针实证）。
+            child.x = x + root.border_left;
+            child.y = y + root.border_top;
             continue;
         }
 
@@ -1218,21 +1223,34 @@ fn vertical_flex_sole_item_static_pos(
     ) {
         std::mem::swap(&mut cross_fwd, &mut cross_bwd);
     }
+    // css-flexbox-1 §9.2 单 item 收缩：space-between→flex-start（默认臂已覆盖）、
+    // space-around/space-evenly→center（半空隙/等空隙居中，justify-content-vertWM
+    // 语料实证 offset-y 3）。stretch 同 flex-start（默认臂）。
     let main_center = matches!(
         container_style.justify_content,
-        AlignmentValue::Center | AlignmentValue::SafeCenter
+        AlignmentValue::Center | AlignmentValue::SafeCenter | AlignmentValue::SpaceAround | AlignmentValue::SpaceEvenly
     );
     let main_at_end = matches!(
         container_style.justify_content,
         AlignmentValue::FlexEnd | AlignmentValue::End | AlignmentValue::SafeEnd | AlignmentValue::SafeFlexEnd
     );
-    let align_center = matches!(
-        container_style.align_items,
-        AlignmentValue::Center | AlignmentValue::SafeCenter
-    );
+    // css-flexbox-1 §4.1：静态位交叉轴取子 **align-self**（非 auto 覆盖容器
+    // align-items；auto = 继承容器值）。last baseline 按 fallback self-end
+    //（css-align-3 §5.3 不可行回退；语料 vertWM-001 实证 baseline→start、
+    // last baseline→end）；`left`/`right` 块轴对齐语境 parser 不受理（回落
+    // auto→容器值，与语料 left/right→start 一致）。
+    let effective_align = child_style
+        .map(|s| s.align_self.clone())
+        .filter(|a| !matches!(a, AlignmentValue::Auto))
+        .unwrap_or_else(|| container_style.align_items.clone());
+    let align_center = matches!(effective_align, AlignmentValue::Center | AlignmentValue::SafeCenter);
     let align_at_end = matches!(
-        container_style.align_items,
-        AlignmentValue::FlexEnd | AlignmentValue::End | AlignmentValue::SafeEnd | AlignmentValue::SafeFlexEnd
+        effective_align,
+        AlignmentValue::FlexEnd
+            | AlignmentValue::End
+            | AlignmentValue::SafeEnd
+            | AlignmentValue::SafeFlexEnd
+            | AlignmentValue::LastBaseline
     );
     let main_edge = if main_center {
         None

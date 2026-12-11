@@ -1135,3 +1135,4 @@ mod r5993_width_slot_bare_fit_content_tests;
 /// R6916：012 形（grid 包裹竖排 flex 容器）abspos 子静态位——flex 父非 CB 时
 /// 静态位仍按「唯一 flex item」justify/align 物理合成（css-flexbox-1 §4.1）。
 mod r6916_grid_cb_vwm_abspos_pin;
+mod r6917_vertwm_static_pos_pin;
