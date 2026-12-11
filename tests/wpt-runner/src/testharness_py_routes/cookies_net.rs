@@ -1,0 +1,142 @@
+//! cookies/resources/ 端点族——wptfyi-network DC-2 cookies sidecar 预置刀
+//! （runner-confined 形）。上游 1:1 语义移植（pin
+//! 315976933870b34d6ea30e3f6643403edae678ba，wptserve handler 不在语料——按上游
+//! 脚本逐条仿真）。
+//!
+//! 刀面收窄注记（活引用集证据：扫描子目录＋helper 链 grep）：本通道当前活引用
+//! 只需两端点——`list.py`/`echo-json.py`（传输回执面：domain-attribute-* 断言
+//! 腿、secure/set-from-* 回执腿）。`cookie.py`（`httpCookieTest` 置位通道）随
+//! 该 helper 的 iframe 漏斗定谳摘除（消费页面维持标记性 Fail，无活调用——臂体
+//! 与 fetch Set-Cookie 消费链解码见 evidence，挂 iframe 漏斗刀复活）。其余上游
+//! 端点（set.py、set-cookie.py、drop*、setSameSite*、setSecure/dropSecure、
+//! redirectWithCORSHeaders、imgIfMatch、postToParent、list-cookies-for-script）
+//! 在当前扫描面无活引用（调用页全在 iframe-skip/Non-secure/samesite 排除域），
+//! 不移植；后续排除面回撤（recon ③ samesite 可执行子集）按需补臂。s338 既有
+//! `cookies/resources/set-cookie.py` 臂（site.rs）不动——调用方与上游 path 参数
+//! 契约本就分叉，两调用面无交集。
+//!
+//! 传输腿现状：请求侧 Cookie 附着是引擎面（part01.js s383 现窄化 classic script
+//! 车道；页面 fetch init.headers 被 R3221 forbidden request-header 门拦）——
+//! 本刀不接线，`list.py`/`echo-json.py` 回执按空 Cookie 头应答：断言「不该发送」
+//! 的腿为真通过，「应发送」的腿诚实 Fail（挂账 fetch 车道附着引擎刀）。
+
+use super::*;
+
+/// 上游 `helpers.setNoCacheAndCORSHeaders` 1:1——CT application/json＋ACAC true＋
+/// ACAO Origin 反射（缺 origin → `*`）＋Cache-Control no-cache＋Expires
+///（Fri, 01 Jan 1990 00:00:00 GMT）。
+/// https://github.com/web-platform-tests/wpt/blob/315976933870/cookies/resources/helpers.py
+fn cookies_cors_json_headers(req: &zero_engine::fetch_bridge::FetchRequest) -> Vec<(String, String)> {
+    let origin = req
+        .headers
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("origin"))
+        .map(|(_, value)| value.clone())
+        .unwrap_or_else(|| "*".to_string());
+    vec![
+        ("content-type".into(), "application/json".into()),
+        ("access-control-allow-credentials".into(), "true".into()),
+        ("access-control-allow-origin".into(), origin),
+        ("cache-control".into(), "no-cache".into()),
+        ("expires".into(), "Fri, 01 Jan 1990 00:00:00 GMT".into()),
+    ]
+}
+
+fn cookies_json_response(
+    req: &zero_engine::fetch_bridge::FetchRequest,
+    status: u16,
+    mut headers: Vec<(String, String)>,
+    body: &str,
+) -> zero_engine::fetch_bridge::FetchResponse {
+    wpt_add_fetch_metadata(&mut headers, req, status);
+    zero_engine::fetch_bridge::FetchResponse {
+        status,
+        status_text: wpt_status_text(status).to_string(),
+        headers,
+        body: body.to_string(),
+        body_bytes: Some(body.as_bytes().to_vec()),
+    }
+}
+
+/// `cookies/resources/list.py` 臂——请求 Cookie 头回显 JSON dict（值=裸值，
+/// 同名后者覆盖——上游 readCookies clobber 注释 1:1；wptserve SimpleCookie
+/// 不做 percent 解码，jar 值原样回显）。请求侧 Cookie 附着未接线（见模块头
+/// 注记）→ 页面 fetch 到本端点头空表 `{}`。
+/// https://github.com/web-platform-tests/wpt/blob/315976933870/cookies/resources/list.py
+pub(crate) fn route_cookies_list_py(
+    _ctx: &PyEndpointCtx,
+    _clean: &str,
+    _path_part: &str,
+    req: &zero_engine::fetch_bridge::FetchRequest,
+) -> Option<Result<zero_engine::fetch_bridge::FetchResponse, String>> {
+    let headers = cookies_cors_json_headers(req);
+    // 保首现键序、同名后值覆盖（readCookies `cookies[key] = cookie.value` 语义）。
+    let mut cookies: Vec<(String, String)> = Vec::new();
+    for (header_name, header_value) in &req.headers {
+        if !header_name.eq_ignore_ascii_case("cookie") {
+            continue;
+        }
+        for pair in header_value.split(';') {
+            let pair = pair.trim();
+            let Some((key, value)) = pair.split_once('=') else {
+                continue;
+            };
+            let key = key.trim().to_string();
+            if key.is_empty() {
+                continue;
+            }
+            if let Some(existing) = cookies.iter_mut().find(|(name, _)| *name == key) {
+                existing.1 = value.to_string();
+            } else {
+                cookies.push((key, value.to_string()));
+            }
+        }
+    }
+    let mut object = serde_json::Map::new();
+    for (key, value) in cookies {
+        object.insert(key, serde_json::Value::String(value));
+    }
+    let body = serde_json::Value::Object(object).to_string();
+    Some(Ok(cookies_json_response(req, 200, headers, &body)))
+}
+
+/// `cookies/resources/echo-json.py` 臂——请求 Cookie 回显，值=完整
+/// `"name=value"` 对（上游 `"%s": "%s"` 对 Morsel str 全对插值，secure/
+/// set-from-* 页 `j[name] == "name=value"` 断言面）；get_list 多值 = 同键
+/// 重复条目逐对输出（JSON 重复键页侧 parse 后者胜——上游字节形态 1:1）。
+/// 头集只 CT/ACAC/ACAO（无 no-cache/Expires——与 setNoCacheAndCORSHeaders
+/// 有意差异，上游原文如此）。值不转义逐字插值（上游 %s 同形——语料值无
+/// 引号/反斜杠，畸形值面与上游一致产出非严格 JSON）。
+/// https://github.com/web-platform-tests/wpt/blob/315976933870/cookies/resources/echo-json.py
+pub(crate) fn route_cookies_echo_json_py(
+    _ctx: &PyEndpointCtx,
+    _clean: &str,
+    _path_part: &str,
+    req: &zero_engine::fetch_bridge::FetchRequest,
+) -> Option<Result<zero_engine::fetch_bridge::FetchResponse, String>> {
+    let mut headers: Vec<(String, String)> = Vec::new();
+    headers.push(("content-type".into(), "application/json".into()));
+    headers.push(("access-control-allow-credentials".into(), "true".into()));
+    if let Some((_, origin)) = req.headers.iter().find(|(name, _)| name.eq_ignore_ascii_case("origin")) {
+        headers.push(("access-control-allow-origin".into(), origin.clone()));
+    }
+    let mut values: Vec<String> = Vec::new();
+    for (header_name, header_value) in &req.headers {
+        if !header_name.eq_ignore_ascii_case("cookie") {
+            continue;
+        }
+        for pair in header_value.split(';') {
+            let pair = pair.trim();
+            if pair.is_empty() || !pair.contains('=') {
+                continue;
+            }
+            let key = pair.split('=').next().unwrap_or("").trim();
+            if key.is_empty() {
+                continue;
+            }
+            values.push(format!("\"{key}\": \"{pair}\""));
+        }
+    }
+    let body = format!("{{ {} }}", values.join(","));
+    Some(Ok(cookies_json_response(req, 200, headers, &body)))
+}

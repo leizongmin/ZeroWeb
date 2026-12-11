@@ -11,14 +11,33 @@
 //! [`cookies_case_skipped`] 内容规则筛减。skip 域（goal Mission 排除面 + 支撑页）
 //! 见该函数文档与 fetch 脚本头注释。
 //!
-//! 语料形态注记（2026-10-12 M1 盘点）：cookies corpus 主体按「cookie 由谁写入」分层
-//! —— **HTTP 头驱动**（`httpCookieTest` → cookie.py 服务端 Set-Cookie；`*.headers`
-//! 服务端预置；set.py/list.py 传输验证）在静态语料 runner 上**不可执行**（无服务端
-//! 注入通道，goal 契约「静态语料口径诚实」记分母说明）；**DOM 驱动**
-//! （`domCookieTest` → document.cookie 读写）为可执行验收面。混合案（expires /
-//! name-ctl / value-ctl / prefix 系）两类并存：DOM 腿运行、HTTP 腿经 [`helper 内联
-//! 覆盖`](HEADER_DRIVEN_OVERRIDE) 就地转标记性 Fail（`zw-static-corpus:` 前缀
-//! message），基线按 message 前缀分类记账，不静默丢弃。
+//! 语料形态与接线演进：cookies corpus 按「cookie 由谁写入」分层。cookies-compat
+//! M1 时代 HTTP 头驱动面（`httpCookieTest` → cookie.py 服务端 Set-Cookie；*.headers
+//! 服务端预置）在静态语料 runner 上不可执行，经 [`HEADER_DRIVEN_OVERRIDE`]
+//! 就地转标记性 Fail（`zw-static-corpus:` 前缀记账）。wptfyi-network DC-2
+//! **cookies sidecar 预置刀**（2026-12-12）回撤第一层的 **sidecar 面**：主文档
+//! `.headers` 预置 Set-Cookie 注入（[`cookies_main_doc_set_cookies`] →
+//! bootstrap extras 经 WS 桥存储通道预置）＋ `list.py`/`echo-json.py` 回执
+//! 端点族（testharness_py_routes::cookies_net，传输回执腿诚实记账）＋
+//! `domain/` 入扫描＋ secure `.https` 变体 skip 收窄——sidecar 预置面的 DOM
+//! 腿转可执行（domain-attribute-*、secure/set-from-http.https）。
+//!
+//! `httpCookieTest` 面（cookie.py 置位通道）经 B 探针整案 30s Timeout 定谳
+//! **维持标记性 Fail**：pinned helper 清理与读回深度依赖 iframe 漏斗
+//! （getAndExpireCookiesForDefaultPathTest → echo-cookie.html load →
+//! contentWindow.getCookies；`defaultPath=true` 默认参读回语义必须
+//! path-matched iframe，DOM 车道不可替代）——fetch Set-Cookie 消费链
+//! （getSetCookie → `_zwCookieSetFromWs`）与 `cookie.py` 端点臂随此面摘除，
+//! 挂 iframe 漏斗刀（解码明细见 evidence）。`httpRedirectCookieTest`/
+//! `set_prefixed_cookie_via_http_test` 维持标记性 Fail
+//! （[`HEADER_DRIVEN_OVERRIDE`]，message 注名精确阻塞面）。
+//!
+//! 仍挂账的传输域（goal Mission 排除面延续记账）：请求侧 Cookie 附着是引擎面
+//! （part01.js s383 现窄化 classic script 车道；页面 fetch init.headers 被 R3221
+//! forbidden request-header 门拦——页面 JS 不可附着），`list.py`/`echo-json.py`
+//! 回执按空 Cookie 头应答——「不该发送」断言腿真通过、「应发送」腿诚实 Fail；
+//! 重定向中间跳响应头对 JS 不可见（R115 漏斗）；SameSite 传输过滤 jar 不建模
+//! （jar 不存该属性）。跨源附着/redirect-hop/SameSite 三面挂账引擎刀。
 //!
 //! 运行环境前提差异：runner 恒 `https://wpt.test`（`isSecureContext === true`）——
 //! 上游非安全上下文前提案（文件含 "Non-secure" 期望的 `.html` 非 https 变体）前提
@@ -33,12 +52,14 @@ use std::path::Path;
 
 /// cookies corpus 扫描子目录（goal Mission 排除面整目录不扫：`samesite/`、
 /// `samesite-none-secure/`、`schemeful-same-site/`、`partitioned-cookies/`、
-/// `third-party-cookies/`（SameSite/CHIPS/3PC——传输策略域）；`domain/`、
-/// `origin-bound-cookies/`（服务端 .headers 预置 + set.py/list.py 传输验证——
-/// jar 本体既有域）。helper 目录 `resources/` 不在扫描面（经 inline extras 内联）。
+/// `third-party-cookies/`（SameSite/CHIPS/3PC——传输策略域）；`origin-bound-cookies/`
+/// （set.py/list.py 传输验证域）。`domain/` 随 cookies sidecar 预置刀入扫描（sidecar
+/// 预置 Set-Cookie 可注入；传输腿按上注记账）。helper 目录 `resources/` 不在
+/// 扫描面（经 inline extras 内联）。
 pub const COOKIES_TEST_SUBDIRS: &[&str] = &[
     "cookies",
     "cookies/attributes",
+    "cookies/domain",
     "cookies/encoding",
     "cookies/name",
     "cookies/ordering",
@@ -54,33 +75,53 @@ const HELPER_COOKIE_TEST: &str = "/cookies/resources/cookie-test.js";
 const HELPER_COOKIE_HELPER: &str = "/cookies/resources/cookie-helper.sub.js";
 const HELPER_TESTHARNESS_HELPERS: &str = "/cookies/resources/testharness-helpers.js";
 
-/// HTTP 头驱动测试形态的就地覆盖（内联在 helper 体尾部）。静态语料无服务端
-/// Set-Cookie 通道（cookie.py/set.py 均不落地），对应子测试转**标记性 Fail**
-/// （message 以 `zw-static-corpus:` 开头）——基线分类时与可执行面 Fail 区分，
-/// 记入不可执行面分母说明（goal 契约「不静默丢弃」）。不用 skip()：pinned
-/// testharness.js（5207 行副本）未暴露 skip()。
+/// 传输域/重定向漏斗面标记性 Fail 的精确阻塞面 message（`zw-static-corpus:`
+/// 前缀＝基线分类键，不可改）。三个 helper 的阻塞面各别注名：
+/// - `httpCookieTest`：**iframe 漏斗**——pinned helper 的清理与断言读回都走
+///   `getAndExpireCookiesForDefaultPathTest()`（createElement iframe 载
+///   echo-cookie.html → load 事件 → `contentWindow.getCookies()`）；且
+///   `defaultPath=true`（默认参）读回语义必须 path-matched iframe——cookie 的
+///   default-path 来自 cookie.py 请求 URI（/cookies/resources/），主文档
+///   path 不匹配，DOM 车道 `document.cookie` 替代不成立（runner frame 树管道
+///   既有挂账）。fetch Set-Cookie 消费面（getSetCookie → `_zwCookieSetFromWs`）
+///   随此面摘除，挂 iframe 漏斗刀（消费链已解码：R3222 多值＋scheme 1:1 合成
+///   连接 URL，见 evidence）。
+/// - `httpRedirectCookieTest`：redirect-hop Set-Cookie 可见性（R115 漏斗中间
+///   跳响应头对 JS 不可见）＋请求侧 Cookie 附着（引擎面）＋同一 iframe 漏斗
+///   （读回走 getAndExpireCookiesForRedirectTest postMessage iframe 链）。
+/// - `set_prefixed_cookie_via_http_test`：请求侧 Cookie 附着（置位走 set.py
+///   端点、断言走 list.py 回执——两腿都需 fetch 车道 Cookie 附着，引擎面挂账；
+///   页面 fetch init.headers 被 R3221 forbidden request-header 门拦）。
+///
+/// `set_prefixed_cookie_via_dom_test` 维持 M2 的仅 DOM 面替换（DOM 腿可执行、
+/// list.py 回执腿传输域排除）。
 const HEADER_DRIVEN_OVERRIDE: &str = r#"
 ;(function() {
-  function zwSkipHeaderDriven(name) {
+  function zwSkipHeaderDriven(name, reason) {
     return promise_test(function() {
-      assert_true(false, 'zw-static-corpus: HTTP-header-driven cookie set is not executable in static corpus (no server-side Set-Cookie channel)');
+      assert_true(false, reason);
     }, name);
   }
   if (typeof window.httpCookieTest === 'function') {
-    window.httpCookieTest = function(cookie, expected, name) { return zwSkipHeaderDriven(name); };
+    window.httpCookieTest = function(cookie, expected, name) {
+      return zwSkipHeaderDriven(name, 'zw-static-corpus: httpCookieTest needs iframe funnel (echo-cookie.html cleanup + path-matched readback) — frame tree pipeline pending');
+    };
   }
   if (typeof window.httpRedirectCookieTest === 'function') {
-    window.httpRedirectCookieTest = function(cookie, expected, name) { return zwSkipHeaderDriven(name); };
+    window.httpRedirectCookieTest = function(cookie, expected, name) {
+      return zwSkipHeaderDriven(name, 'zw-static-corpus: redirect-hop Set-Cookie visibility + request Cookie attach not executable (iframe funnel headers + fetch-lane attach pending engine knife)');
+    };
   }
   if (typeof window.set_prefixed_cookie_via_http_test === 'function') {
-    window.set_prefixed_cookie_via_http_test = function(options) { return zwSkipHeaderDriven(options.title); };
+    window.set_prefixed_cookie_via_http_test = function(options) {
+      return zwSkipHeaderDriven(options.title, 'zw-static-corpus: transport leg needs request Cookie attach (fetch-lane attach pending engine knife)');
+    };
   }
   // 混合案（cookies-compat M2，2026-10-12）：set_prefixed_cookie_via_dom_test =
   // DOM 腿（document.cookie 写入 + DOM 可见性断言——可执行）+ list.py 服务端回执腿
-  // （credFetch 404 → Unhandled rejection——静态语料不可执行；且「请求附带/响应入
-  // jar」属 goal Mission 排除的传输域）。替换为**仅 DOM 面计分**版本：assert_dom_cookie
-  // 语义逐字保留（含 erase 前置/清理），回执腿不执行。回执面不可执行性在
-  // evidence / wpt-suites.csv note 记账，不静默。
+  // （传输域排除）。替换为**仅 DOM 面计分**版本：assert_dom_cookie 语义逐字保留
+  // （含 erase 前置/清理），回执腿不执行。回执面不可执行性在 evidence /
+  // wpt-suites.csv note 记账，不静默。
   if (typeof window.set_prefixed_cookie_via_dom_test === 'function') {
     window.set_prefixed_cookie_via_dom_test = function(options) {
       promise_test(function(t) {
@@ -113,10 +154,11 @@ const HEADER_DRIVEN_OVERRIDE: &str = r#"
 /// - 内容标记 `Non-secure`（非安全上下文前提案——runner 恒 https，前提不可达）：
 ///   prefix 非 .https 变体（document-cookie.non-secure、__host/-secure
 ///   document-cookie/header 的 `.html` 变体）
-/// - 显式清单 `secure/set-from-dom.sub.html`（非安全上下文前提——源无 "Non-secure"
-///   字面量，断言面同上：Secure cookie 于非安全来源拒设；.https 姊妹案照常运行）
-/// - 显式清单 `secure/set-from-http*`（服务端 .headers 预置 Set-Cookie 前提——
-///   静态语料 cookie 未入 jar，连 DOM 断言都无意义）
+/// - 显式清单 `secure/set-from-dom.sub.html`、`secure/set-from-http.sub.html`
+///   （非安全上下文前提——源无 "Non-secure" 字面量：Secure cookie 于非安全来源
+///   拒设/拒收前提在恒 https runner 不可达；.https 姊妹案 sidecar 注入后照常运行）
+/// - 显式清单 `domain/domain-attribute-idn-host.sub.https.html`（IDN host——runner
+///   host 别名集窄收 wpt.test+www1.wpt.test，testharness.rs:7188，IDN 面不可达）
 /// - `.html` 不含 `testharness`（同目录无 harness 支撑页；helper 目录不在扫描面）
 pub(crate) fn cookies_case_skipped(relative: &str, source: &str) -> bool {
     if relative.ends_with(".html") && !source.contains("testharness") {
@@ -131,12 +173,91 @@ pub(crate) fn cookies_case_skipped(relative: &str, source: &str) -> bool {
     {
         return true;
     }
-    relative.starts_with("cookies/secure/set-from-http") || relative == "cookies/secure/set-from-dom.sub.html"
+    matches!(
+        relative,
+        "cookies/secure/set-from-dom.sub.html"
+            | "cookies/secure/set-from-http.sub.html"
+            | "cookies/domain/domain-attribute-idn-host.sub.https.html"
+    )
+}
+
+/// 主文档 `.headers` sidecar 的 Set-Cookie 行提取（cookies sidecar 预置刀）——服务端
+/// 预置通道的 runner 侧承接：wptserve 对页面响应附 sidecar 全头，runner 静态
+/// 语料无响应头通道，转为 bootstrap extras 在页脚本前经 WS 桥存储通道预置
+/// （与 fetch 通道 `wpt_sidecar_headers` 同解析序：`[section]`/`#`/`;` 忽略、
+/// `key: value`；双形 `{path}.headers` / `{path}.sub.headers` 先 `P.headers`
+/// 后 `P.sub.headers`——corpus 两形并存：`*.sub.html.headers` 与
+/// `*.sub.https.html.sub.headers`）。值走服务端模板替换（`{{host}}` → wpt.test）。
+/// https://wptserve.readthedocs.io/en/latest/pages/handlers.html#headers-files
+fn cookies_main_doc_set_cookies(wpt_root: &Path, relative: &str) -> Vec<String> {
+    let mut text = match read_corpus_to_string(wpt_root.join(format!("{relative}.headers"))) {
+        Ok(text) => text,
+        Err(_) => match read_corpus_to_string(wpt_root.join(format!("{relative}.sub.headers"))) {
+            Ok(text) => text,
+            Err(_) => return Vec::new(),
+        },
+    };
+    text = apply_wpt_substitutions(&text);
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('[') && !line.starts_with('#') && !line.starts_with(';'))
+        .filter_map(|line| line.split_once(':'))
+        .filter(|(key, _)| key.trim().eq_ignore_ascii_case("set-cookie"))
+        .map(|(_, value)| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .collect()
+}
+
+/// sidecar Set-Cookie 的 bootstrap extras 体——页脚本前经 WS 桥存储通道预置。
+/// 合成连接 URL `wss://wpt.test/<relative>`（`_zwCookieSetFromWs` 协议门只收
+/// ws:/wss:；页面恒 https 服务 → wss 1:1 合成；host/path 取页面归一路径，
+/// default-path 由 requestPath 派生）。cookie 原文经 serde_json 转义嵌入
+///（合法 JS 字面量——CTL 面 name/value 案的 \u0000 等控制字符按 JSON 转义
+/// 保真穿透，jar 侧 CTL 拒收语义照常判）。
+fn cookies_sidecar_bootstrap(set_cookies: &[String], relative: &str) -> String {
+    let mut js = String::from(
+        r#"
+;(function () {
+  var setFromWs = globalThis._zwCookieSetFromWs;
+  if (typeof setFromWs !== 'function') return;
+  var raws = ["#,
+    );
+    for (index, raw) in set_cookies.iter().enumerate() {
+        if index > 0 {
+            js.push(',');
+        }
+        js.push_str(&serde_json::to_string(raw).unwrap_or_else(|_| "\"\"".to_string()));
+    }
+    js.push_str(&format!(
+        r#"];
+  var synth = "wss://wpt.test/{relative}";
+  for (var i = 0; i < raws.length; i++) {{
+    try {{ setFromWs(raws[i], synth); }} catch (_eB) {{}}
+  }}
+}})();
+"#
+    ));
+    js
+}
+
+/// bootstrap 挂靠 helper 选点——页面真实引用的 helper 标签（`replace_script_source`
+/// 只原位替换，无标签 no-op）。优先序 = 页面常见引用序回退（cookie-helper.sub.js
+/// → testharness-helpers.js → cookie-test.js）；全无引用的页面拿不到注入（其
+/// 子测试按语义诚实 Fail，账面可见）。
+fn cookies_bootstrap_anchor(source: &str, helpers: &[(&'static str, String)]) -> Option<usize> {
+    for path in [HELPER_COOKIE_HELPER, HELPER_TESTHARNESS_HELPERS, HELPER_COOKIE_TEST] {
+        if source.contains(path)
+            && let Some(index) = helpers.iter().position(|(helper_path, _)| *helper_path == path)
+        {
+            return Some(index);
+        }
+    }
+    None
 }
 
 /// Run the imported upstream cookies window subset
-/// （cookies-compat goal M1 / DC-1）。filter 按路径子串过滤（如 `prefix/`、
-/// `attributes/`——基线按面分类）。
+/// （cookies-compat goal M1 / DC-1 → wptfyi-network DC-2 cookies sidecar 预置刀）。filter
+/// 按路径子串过滤（如 `prefix/`、`attributes/`——基线按面分类）。
 pub fn run_cookies_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
     let harness_source = match read_corpus_to_string(wpt_root.join("resources/testharness.js")) {
         Ok(source) => source,
@@ -153,25 +274,19 @@ pub fn run_cookies_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, 
     };
     // corpus helper 源（{{host}} 等服务端模板就地替换——上游 wptserve 对 .sub.js 同
     // 语义）；缺失按 Fail 记账不静默（引用它的用例会拿到失败子测试，账面可见）。
-    let mut helpers: Vec<(&str, String)> = Vec::new();
+    // 传输域标记 Fail 覆盖追加 cookie-test.js/cookie-helper.sub.js（页面引用其
+    // 一根才生效；replace_script_source 原位换标签——覆盖在页内联脚本之前执行，
+    // 时序与上游 helper 加载一致）。
+    let mut helpers: Vec<(&'static str, String)> = Vec::new();
     for path in [HELPER_COOKIE_TEST, HELPER_COOKIE_HELPER, HELPER_TESTHARNESS_HELPERS] {
         let source = read_corpus_to_string(wpt_root.join(path.trim_start_matches('/')))
             .map(|source| apply_wpt_substitutions(&source));
-        helpers.push((
-            path,
-            source.unwrap_or_else(|error| format!("/* helper load failed: {error} */")),
-        ));
-    }
-    // HTTP 头驱动覆盖追加到对应 helper 尾部（replace_script_source 原位换标签——
-    // 覆盖在页内联脚本之前执行，时序与上游 helper 加载一致）。
-    let mut extras: Vec<(&str, String)> = Vec::with_capacity(helpers.len());
-    for (path, mut source) in helpers {
+        let mut source = source.unwrap_or_else(|error| format!("/* helper load failed: {error} */"));
         if path == HELPER_COOKIE_TEST || path == HELPER_COOKIE_HELPER {
             source.push_str(HEADER_DRIVEN_OVERRIDE);
         }
-        extras.push((path, source));
+        helpers.push((path, source));
     }
-    let extra_refs: Vec<(&str, &str)> = extras.iter().map(|(path, source)| (*path, source.as_str())).collect();
 
     let mut cases = Vec::new();
     for subdir in COOKIES_TEST_SUBDIRS {
@@ -200,6 +315,22 @@ pub fn run_cookies_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, 
             }
             // 用例源同走服务端模板替换（.sub 形态——attributes-ctl/size 案含 {{host}}）。
             let substituted = apply_wpt_substitutions(&source);
+            // 预置刀 per-case extras：helper 底座克隆＋主文档 sidecar Set-Cookie
+            // bootstrap 挂靠（clone 三 helper 小串/案，≈90 案成本可忽略；bootstrap
+            // 仅 sidecar 存 Set-Cookie 时注入）。
+            let mut case_helpers = helpers.clone();
+            let set_cookies = cookies_main_doc_set_cookies(wpt_root, &relative);
+            if !set_cookies.is_empty()
+                && let Some(anchor) = cookies_bootstrap_anchor(&substituted, &case_helpers)
+            {
+                case_helpers[anchor]
+                    .1
+                    .push_str(&cookies_sidecar_bootstrap(&set_cookies, &relative));
+            }
+            let extra_refs: Vec<(&str, &str)> = case_helpers
+                .iter()
+                .map(|(path, source)| (*path, source.as_str()))
+                .collect();
             let results = run_testharness_html_inner(
                 wpt_root,
                 &relative,

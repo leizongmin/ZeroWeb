@@ -27,6 +27,7 @@ pub(crate) use crate::testharness::{
 //（testharness.rs PyEndpointCtx 构建处显式注记用）。
 pub(crate) use http_cache::HttpCachePyStash;
 
+mod cookies_net;
 mod es;
 mod fetch;
 mod http_cache;
@@ -35,6 +36,7 @@ mod security_features;
 mod site;
 mod xhr;
 mod xhr_endpoints;
+use cookies_net::*;
 use es::*;
 use fetch::*;
 use http_cache::*;
@@ -176,6 +178,18 @@ fn py_routes() -> &'static [PyRoute] {
         PyRoute {
             matches: PyRouteMatch::Exact("cookies/resources/set-cookie.py"),
             handle: route_set_cookie,
+        },
+        // cookies sidecar 预置刀（wptfyi-network DC-2）——cookies/resources/
+        // 传输回执端点族（活引用集 list.py/echo-json.py；cookie.py 随
+        // httpCookieTest iframe 漏斗定谳摘除；刀面收窄与传输腿现状注记见
+        // cookies_net.rs 模块头）。
+        PyRoute {
+            matches: PyRouteMatch::Exact("cookies/resources/list.py"),
+            handle: route_cookies_list_py,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("cookies/resources/echo-json.py"),
+            handle: route_cookies_echo_json_py,
         },
         PyRoute {
             matches: PyRouteMatch::Exact("FileAPI/file/resources/echo-content-escaped.py"),
