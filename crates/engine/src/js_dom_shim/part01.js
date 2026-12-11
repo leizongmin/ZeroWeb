@@ -7210,21 +7210,64 @@
       if (fireEvents) _zwFireObjectResultEvent(entry, sel, handle);
       return entry;
     }
-    var _objWire = '';
-    try {
-      _objWire = String(__zw_fetch(
-        'objnav:' + objKey, 'GET', _objUrl, '', '', '', '', '', '', '', ''
-      ) || '');
-    } catch (_eObjF) { entry.state = 'error'; if (fireEvents) _zwFireObjectResultEvent(entry, sel, handle); return entry; }
-    if (!_objWire || _objWire.indexOf('__zw_fetch_error:') === 0) {
+    // 刀mixed-3：objnav 车道混合门（初始请求面——mixed-content 检查施于初始
+    // 请求，重定向跳不复检，同 _zwFetchMainImpl 门语义）。object data 为
+    // blockable 混合内容（无升级臂——mixed gen same/cross-http 全臂 blocked）：
+    // https/wss 页对 http/ws 初始请求拒为 network error。置 _objUrl 解析后、
+    // 取回前——swap-scheme 臂 301 升级跳不再落门（门面仅初始请求）。
+    //   https://fetch.spec.whatwg.org/#http-fetch
+    var _zwObjPageHrefMc = String((typeof _zwCurrentHref === 'function' ? _zwCurrentHref() : '') || '');
+    if ((_zwObjPageHrefMc.indexOf('https://') === 0 || _zwObjPageHrefMc.indexOf('wss://') === 0)
+        && (/^http:\/\//i.test(_objUrl) || /^ws:\/\//i.test(_objUrl))) {
       entry.state = 'error';
       if (fireEvents) _zwFireObjectResultEvent(entry, sel, handle);
       return entry;
     }
-    // 响应 wire（fetch_bridge serialize_response）：`__zwfr:` + status \x1f
-    // statusText \x1f headers \x1f body——同 _zwFinishIframeEntry 解析。
-    var parts = String(_objWire).split('\x1f');
-    var status = String(parts[0] || '').replace(/^__zwfr:/, '');
+    // 刀mixed-3：objnav 通道 3xx 跟随（fetch spec #http-redirect-fetch——object
+    // data 取回同 iframe 通道为 fetch 语义；mixed gen keep-scheme 臂 respond()
+    // 301 面——301/302/303/307/308 Location 相对当前 URL 解析重取，上限 20 跳，
+    // Location 缺席/URL 非法/超跳 → 网络错误）。
+    // https://fetch.spec.whatwg.org/#http-redirect-fetch
+    var _objWire = '';
+    var _objCur = _objUrl;
+    var _objHops = 0;
+    for (;;) {
+      try {
+        _objWire = String(__zw_fetch(
+          'objnav:' + objKey, 'GET', _objCur, '', '', '', '', '', '', '', ''
+        ) || '');
+      } catch (_eObjF) { entry.state = 'error'; if (fireEvents) _zwFireObjectResultEvent(entry, sel, handle); return entry; }
+      if (!_objWire || _objWire.indexOf('__zw_fetch_error:') === 0) {
+        entry.state = 'error';
+        if (fireEvents) _zwFireObjectResultEvent(entry, sel, handle);
+        return entry;
+      }
+      // 响应 wire（fetch_bridge serialize_response）：`__zwfr:` + status \x1f
+      // statusText \x1f headers \x1f body——同 _zwFinishIframeEntry 解析。
+      var parts = String(_objWire).split('\x1f');
+      var status = String(parts[0] || '').replace(/^__zwfr:/, '');
+      if (/^(301|302|303|307|308)$/.test(status)) {
+        var _objLoc = '';
+        if (parts.length > 2) {
+          var _objRh = String(parts[2] || '').split('\x1e');
+          for (var _objI = 0; _objI + 1 < _objRh.length; _objI += 2) {
+            if (String(_objRh[_objI]).toLowerCase() === 'location' && !_objLoc) {
+              _objLoc = _zwWireUnescape(_objRh[_objI + 1]);
+            }
+          }
+        }
+        var _objNext = '';
+        try { _objNext = new URL(_objLoc, _objCur).href; } catch (_eObjL) {}
+        if (!_objLoc || !_objNext || ++_objHops > 20) {
+          entry.state = 'error';
+          if (fireEvents) _zwFireObjectResultEvent(entry, sel, handle);
+          return entry;
+        }
+        _objCur = _objNext;
+        continue;
+      }
+      break;
+    }
     // 非 2xx → fallback（spec：fetch 失败即 fallback 内容，无嵌套浏览上下文；
     // object-attributes obj3 data=missing.html 404 null 断言面 + object-events
     // error 事件案 + cross-origin fallback 案）。

@@ -14,9 +14,10 @@ use super::*;
 /// gen 端点族案级 stash——`(path, key)` → stash 值（上游 wptserve server.stash
 /// 的 (path,key) 双键命名空间；gen 页 announce/purge/take 恒 `path=/mixed-content`，
 /// image/font/svg/stylesheet 的 `?id=` 报告面以端点自身路径为命名空间）。
-/// per-case 构建、案内键自清、跨案零泄漏（PyEndpointCtx/ScriptRouteCtx 两通道
-/// 同一 Arc——script.py purge 在 script fetcher 臂发生，announce/take 在 fetch
-/// 桥臂发生）。
+/// 进程级全局单例存储（[`global_stash`]）——PyEndpointCtx/ScriptRouteCtx/ws
+/// fixture 三通道同一 Arc（script.py purge 在 script fetcher 臂发生，announce/
+/// take 在 fetch 桥臂发生，ws testUrl 动作在 `/stash_responder` 臂发生）；跨案
+/// 隔离由键唯一性（guid 案内唯一）承载。
 pub(crate) type SecurityFeaturesStash = std::sync::Arc<std::sync::Mutex<HashMap<String, String>>>;
 
 /// stash 双键命名空间键（`\u{1f}` 分隔——fetch.rs redirect.py stash 键同款惯例，
@@ -32,6 +33,44 @@ fn stash_take(stash: &SecurityFeaturesStash, path: &str, key: &str) -> Option<St
 fn stash_put(stash: &SecurityFeaturesStash, path: &str, key: &str, value: &str) {
     if let Ok(mut s) = stash.lock() {
         s.insert(stash_key(path, key), value.to_string());
+    }
+}
+
+/// 进程级 stash 单例——上游 wptserve `server.stash` 全局存储的进程内等价物。
+/// 案内 Arc（testharness 案 runner 克隆）与 ws fixture `/stash_responder` 臂
+/// 共享同一存储；跨案隔离由键唯一性承载（gen 判据键 = `guid()` Math.random
+/// UUID，案内唯一、跨案碰撞概率可忽略）而非存储隔离——上游全局 stash 同形，
+/// 残留条目随进程退出释放。
+static SECFEAT_STASH_GLOBAL: std::sync::OnceLock<SecurityFeaturesStash> = std::sync::OnceLock::new();
+
+pub(crate) fn global_stash() -> &'static SecurityFeaturesStash {
+    SECFEAT_STASH_GLOBAL.get_or_init(std::sync::Arc::default)
+}
+
+/// ws fixture `/stash_responder` 臂的 stash 动作面（刀mixed-3——mixed gen ws
+/// 判据流 testUrl 握手到达即执行；purge/check-scheme 两臂与 [`respond`] ② 同
+/// 语义，request scheme 由 ws fixture 传输层判定 Tls→wss / Plain→ws）。
+pub(crate) fn secfeat_ws_stash_action(query: &str, request_scheme: &str) {
+    let Some(action) = wpt_query_value(query, "action") else {
+        return;
+    };
+    let Some(key) = wpt_query_value(query, "key") else {
+        return;
+    };
+    let path = wpt_query_value(query, "path").unwrap_or_else(|| "/stash_responder".to_string());
+    let stash = global_stash();
+    match action.as_str() {
+        "purge" => {
+            stash_take(stash, &path, &key);
+        }
+        "check-scheme" => {
+            if request_scheme == "https" || request_scheme == "wss" {
+                stash_take(stash, &path, &key);
+                stash_put(stash, &path, &key, "upgraded");
+            }
+        }
+        // 未知 action 零操作（上游 return False 臂序）。
+        _ => {}
     }
 }
 

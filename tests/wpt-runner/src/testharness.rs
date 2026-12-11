@@ -10725,9 +10725,11 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
     //（跨案泄漏面自清，同 [`ServeCustomResponseState`] 案级口径）。
     let cred_cookies: CredentialCookieStash = std::sync::Arc::default();
     // wptfyi-network DC-2 分片一：gen 端点族案级 stash（fetch 桥 + script fetcher
-    // 两通道共享；per-case 新建、案内键自清——gen 页 announce/purge/take 判据键
-    // = 页内 guid()，跨案不泄漏）。
-    let secfeat_stash: crate::testharness_py_routes::SecurityFeaturesStash = std::sync::Arc::default();
+    // 两通道共享；刀mixed-3 起克隆进程级全局单例——ws fixture `/stash_responder`
+    // 臂同存储，判据键 = 页内 guid() 案内唯一承载隔离，语义注记见
+    // testharness_py_routes::security_features 全局单例注）。
+    let secfeat_stash: crate::testharness_py_routes::SecurityFeaturesStash =
+        crate::testharness_py_routes::global_stash().clone();
     // wptfyi-network DC-2 分片二刀⑤：页锚/文档政策前置算——图片源 fetcher
     //（config 段）与 script fetcher 双通道同源消费（页锚 = config 段后
     // prepare_document_state 同形；meta 政策 = [extract_meta_referrer_policy]
@@ -10805,9 +10807,10 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
         // net-api M5-S1：websockets 用例注入 WS 宿主 factory——内嵌 fixture 端点 +
         // 宿主改写委派 default_net_ws_host 真栈（ws_fixture.rs 模块注释）。仅
         // `websockets/` 用例启用：CSP/cookies 通道的 WebSocket 用例维持无宿主降级，
-        // 跨通道零耦合（run-rules §10）。
-        ws_host_factory: case_name
-            .starts_with("websockets/")
+        // 跨通道零耦合（run-rules §10）。刀mixed-3：mixed-content 套件同启用——
+        // gen ws 判据流（same-wss 臂经 `/stash_responder` 端点；blocked 臂客户端
+        // 混合门先拒零连接，宿主启用不改变其观察面）。
+        ws_host_factory: (case_name.starts_with("websockets/") || case_name.starts_with("mixed-content/"))
             .then(crate::ws_fixture::fixture_ws_host_factory),
         ..WebViewConfig::default()
     });

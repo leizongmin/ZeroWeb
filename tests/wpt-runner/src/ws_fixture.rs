@@ -593,6 +593,19 @@ fn serve_data(conn: &mut BufReader<FixtureStream>, hs: &Handshake) {
                 write_frame(conn.get_mut(), 0x1, reply.as_bytes())?;
                 server_close(conn)
             }
+            // 刀mixed-3：`/stash_responder`（mixed gen ws 判据臂）——收一条（客户
+            // 端 open 即发 "echo"）回 JSON ack 后服务端关闭。上游 stash_responder
+            // 服务端回 JSON 消息；mixed gen 客户端仅 JSON.parse（断言走 xhr.py
+            // take 判据流），ack 用 put 臂 status/result 形。stash 动作在握手段
+            //（handle_conn）先行——消息臂只承载客户端判据链 resolve 面。
+            "/stash_responder" => {
+                if read_message(conn)?.is_some() {
+                    let key = crate::testharness::wpt_query_value(&hs.query, "key").unwrap_or_default();
+                    let reply = format!("{{\"status\": \"success\", \"result\": \"{key}\"}}");
+                    write_frame(conn.get_mut(), 0x1, reply.as_bytes())?;
+                }
+                server_close(conn)
+            }
             "/echo_raw" => {
                 // net-api-compat-v3 M2：`echo_raw_wsh`——收到的消息**裸字节**写回
                 // socket（`request.connection.write(line)`，无 WS 帧封装）：客户端把
@@ -808,6 +821,9 @@ const KNOWN_PATHS: &[&str] = &[
     "/simple_handshake",
     "/delayed-passive-close",
     "/basic_auth",
+    // 刀mixed-3：mixed gen ws 判据端点（common.sub.js subresourceMap websocket
+    // path——same-wss 臂 testUrl 握手到达即执行 stash 动作，消息臂回 JSON ack）。
+    "/stash_responder",
 ];
 
 fn handle_conn(stream: FixtureStream) {
@@ -868,6 +884,16 @@ fn handle_conn(stream: FixtureStream) {
         let _ = await_client_close(&mut reader);
         let _ = reader.get_mut().shutdown();
         return;
+    }
+    // 刀mixed-3：`/stash_responder`（mixed gen ws 判据端点）——握手到达即执行
+    // stash 动作（purge/check-scheme 与 gen 端点族 respond() ② 同语义；request
+    // scheme 由传输层判定 Tls→wss、Plain→ws）。消息 JSON ack 臂在 serve_data。
+    if hs.path == "/stash_responder" {
+        let request_scheme = match reader.get_ref() {
+            FixtureStream::Tls(_) => "wss",
+            FixtureStream::Plain(_) => "ws",
+        };
+        crate::testharness_py_routes::secfeat_ws_stash_action(&hs.query, request_scheme);
     }
     serve_data(&mut reader, &hs);
 }

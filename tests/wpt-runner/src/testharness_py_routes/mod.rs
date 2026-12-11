@@ -41,8 +41,12 @@ use security_features::*;
 use site::*;
 use xhr::*;
 // wptfyi-network DC-2 分片一：gen 端点族 stash 类型与 script fetcher 臂回供
-//（testharness.rs PyEndpointCtx/ScriptRouteCtx 构建点与字段共用）。
-pub(crate) use security_features::{SecurityFeaturesStash, secfeat_image_arm, secfeat_script_arm};
+//（testharness.rs PyEndpointCtx/ScriptRouteCtx 构建点与字段共用）；刀mixed-3
+// 回供进程级单例与 ws fixture `/stash_responder` 臂（testharness.rs 案 runner
+// 克隆点 + ws_fixture.rs 握手段）。
+pub(crate) use security_features::{
+    SecurityFeaturesStash, global_stash, secfeat_image_arm, secfeat_script_arm, secfeat_ws_stash_action,
+};
 
 /// fetch handler 案级上下文——原闭包捕获的 12 项 per-case 状态收敛；各表
 /// 语义注释随原声明保留在 testharness.rs 构建点（handler per-case 构建、
@@ -705,8 +709,9 @@ fn py_routes() -> &'static [PyRoute] {
         // wptfyi-network DC-2 分片一：gen 生成簇端点族（common/security-features/
         // subresource/*.py 14 端点，上游 subresource.py respond() 1:1——
         // redirection/stash/payload 三段式）。OPTIONS preflight 落前方 blanket 臂
-        //（gen 语料无自定义头 preflight 面）；表序在非 GET 兜底门之后仅 GET 可达
-        //（语料子资源请求恒 GET——上游 wptserve 端点无方法门，PUT/POST 面缺席）。
+        //（gen 语料无自定义头 preflight 面）；表序在非 GET 兜底门之后，但非 GET
+        // 门谓词豁免本族（上游 wptserve 端点无方法门，sendBeacon POST 判据流
+        // empty.py 经 respond()，mixed gen 语料 beacon 面）。
         PyRoute {
             matches: PyRouteMatch::Exacts(&[
                 "common/security-features/subresource/audio.py",
