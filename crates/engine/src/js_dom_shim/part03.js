@@ -3711,18 +3711,27 @@
   // 已注册（如 HTMLFormElement）跳过，避免覆盖既有 prototype 成员。
   var _zwHtmlElementIfaces = [
     'HTMLAnchorElement','HTMLAreaElement','HTMLAudioElement','HTMLBRElement','HTMLBaseElement',
-    'HTMLBodyElement','HTMLButtonElement','HTMLCanvasElement','HTMLDListElement','HTMLDataElement',
+    // 刀k285（wptfyi-html）：HTMLCameraElement 入列（permission-element 家族 tentative
+    // 接口——camera 元素 track/setConstraints/ontrack 面）。
+    // https://github.com/WICG/PEPC/blob/main/explainer.md
+    'HTMLBodyElement','HTMLButtonElement','HTMLCameraElement','HTMLCanvasElement','HTMLDListElement','HTMLDataElement',
     'HTMLDataListElement','HTMLDetailsElement','HTMLDialogElement','HTMLDirectoryElement','HTMLDivElement','HTMLElement',
     'HTMLEmbedElement','HTMLFieldSetElement','HTMLFontElement','HTMLFrameElement','HTMLFrameSetElement',
     'HTMLHRElement','HTMLHeadElement','HTMLHeadingElement','HTMLHtmlElement','HTMLIFrameElement',
-    'HTMLImageElement','HTMLInputElement','HTMLLIElement','HTMLLabelElement','HTMLLegendElement',
+    // 刀k285：HTMLInstallElement（install 元素 feature-detect 面——WICG install-element）。
+    'HTMLImageElement','HTMLInstallElement','HTMLInputElement','HTMLLIElement','HTMLLabelElement','HTMLLegendElement',
     'HTMLLinkElement','HTMLMapElement','HTMLMarqueeElement','HTMLMediaElement','HTMLMenuBarElement','HTMLMenuElement','HTMLMenuItemElement','HTMLMenuListElement','HTMLMetaElement','HTMLMeterElement',
+    // 刀k285：HTMLMicrophoneElement（microphone 元素——camera 同构 audio 面）。
+    'HTMLMicrophoneElement',
     'HTMLModElement','HTMLOListElement','HTMLObjectElement','HTMLOptGroupElement','HTMLOptionElement',
     'HTMLOutputElement','HTMLParagraphElement','HTMLParamElement','HTMLPictureElement','HTMLPreElement',
     'HTMLProgressElement','HTMLQuoteElement','HTMLScriptElement','HTMLSelectElement','HTMLSlotElement',
     'HTMLSourceElement','HTMLSpanElement','HTMLStyleElement','HTMLTableCaptionElement','HTMLTableCellElement',
     'HTMLTableColElement','HTMLTableElement','HTMLTableRowElement','HTMLTableSectionElement','HTMLTemplateElement',
+    // 刀k285：HTMLUserMediaElement（usermedia 元素——标准模式双 track stream＋legacy
+    // mode type/isValid/invalidReason/isTypeSupported 面）。
     'HTMLTextAreaElement','HTMLTimeElement','HTMLTitleElement','HTMLTrackElement','HTMLUListElement',
+    'HTMLUserMediaElement',
     'HTMLUnknownElement','HTMLVideoElement',
   ];
   // js-dom M3 R100：SVG 元素接口构造器（Vue runtime 挂载期 resolveRootNamespace 读
@@ -13271,7 +13280,16 @@
     // https://html.spec.whatwg.org/multipage/dom.html#elements-in-the-dom
     bgsound: 'HTMLUnknownElement',
     big: 'HTMLElement', blockquote: 'HTMLQuoteElement', body: 'HTMLBodyElement', br: 'HTMLBRElement',
-    button: 'HTMLButtonElement', canvas: 'HTMLCanvasElement', caption: 'HTMLTableCaptionElement',
+    button: 'HTMLButtonElement',
+    // 刀k285（wptfyi-html）：camera/microphone/usermedia/install 四元素入表（PEPC 谱系
+    // tentative 语料 html/semantics/permission-element/ 钉面：camera-track-attribute
+    // `camera instanceof HTMLCameraElement`、install-element-feature-detect 同形、
+    // setConstraints 族 `x.setConstraints is not a function` 全簇）。getPrototypeOf
+    //（part05）同表路由，行加即 tag/instanceof 两面同修；构造器经 _zwHtmlElementIfaces
+    // 列表追加自动建（链 HTMLElement）；成员/激活面见下方 k285 块。
+    // https://github.com/WICG/PEPC/blob/main/explainer.md
+    // https://github.com/WICG/install-element
+    camera: 'HTMLCameraElement', canvas: 'HTMLCanvasElement', caption: 'HTMLTableCaptionElement',
     center: 'HTMLElement', cite: 'HTMLElement', code: 'HTMLElement', col: 'HTMLTableColElement',
     colgroup: 'HTMLTableColElement', data: 'HTMLDataElement', datalist: 'HTMLDataListElement',
     dd: 'HTMLElement', del: 'HTMLModElement', details: 'HTMLDetailsElement', dfn: 'HTMLElement',
@@ -13283,6 +13301,7 @@
     h5: 'HTMLHeadingElement', h6: 'HTMLHeadingElement', head: 'HTMLHeadElement', header: 'HTMLElement',
     hgroup: 'HTMLElement', hr: 'HTMLHRElement', html: 'HTMLHtmlElement', i: 'HTMLElement',
     iframe: 'HTMLIFrameElement', img: 'HTMLImageElement', input: 'HTMLInputElement', ins: 'HTMLModElement',
+    install: 'HTMLInstallElement',
     kbd: 'HTMLElement', label: 'HTMLLabelElement', legend: 'HTMLLegendElement', li: 'HTMLLIElement',
     link: 'HTMLLinkElement', listing: 'HTMLPreElement', main: 'HTMLElement', map: 'HTMLMapElement',
     mark: 'HTMLElement',
@@ -13298,6 +13317,7 @@
     // https://open-ui.org/components/menu.explainer
     menubar: 'HTMLMenuBarElement', menuitem: 'HTMLMenuItemElement', menulist: 'HTMLMenuListElement',
     meta: 'HTMLMetaElement',
+    microphone: 'HTMLMicrophoneElement',
     meter: 'HTMLMeterElement', nav: 'HTMLElement', nobr: 'HTMLElement', noembed: 'HTMLElement',
     noframes: 'HTMLElement', noscript: 'HTMLElement', object: 'HTMLObjectElement', ol: 'HTMLOListElement',
     optgroup: 'HTMLOptGroupElement', option: 'HTMLOptionElement', output: 'HTMLOutputElement',
@@ -13315,8 +13335,223 @@
     template: 'HTMLTemplateElement', textarea: 'HTMLTextAreaElement', tfoot: 'HTMLTableSectionElement',
     th: 'HTMLTableCellElement', thead: 'HTMLTableSectionElement', time: 'HTMLTimeElement',
     title: 'HTMLTitleElement', tr: 'HTMLTableRowElement', track: 'HTMLTrackElement', tt: 'HTMLElement',
-    u: 'HTMLElement', ul: 'HTMLUListElement', var: 'HTMLElement', video: 'HTMLVideoElement',
+    u: 'HTMLElement', ul: 'HTMLUListElement', usermedia: 'HTMLUserMediaElement',
+    var: 'HTMLElement', video: 'HTMLVideoElement',
     wbr: 'HTMLElement', xmp: 'HTMLPreElement',
+  };
+  // ── 刀k285（wptfyi-html permission-element 家族）：camera/microphone/usermedia/
+  // install 元素成员与激活面 ──
+  // 结构面（k209 menu 三接口同配方）：_zwHtmlElementIfaces 列表加名（12507 loop
+  // 自动建构造器，prototype 链 HTMLElement）＋上方 __zwHtmlTagIface 行加（part05
+  // getPrototypeOf 同表路由——tag/instanceof 两面同修）。
+  // 成员面不走 k122 表：track/stream/error 须读交付态（下方 key 域状态表——proxy
+  // 可能分裂，页面 proxy 与派发 receiver proxy 须落同一键桶）、setConstraints/
+  // isTypeSupported 须真行为——手工挂原型（k122 挂载机对表外接口零挂载，无双挂）。
+  // 事件处理器零接线：ontrack/onstream/oncancel/onerror JS 读写与派发命中走既有
+  // on* 通用机制（探针 zz-probe-k285 DUMP1 实证 unknown tag 下 roundtrip＋
+  // dispatch 双面已在）。
+  // 激活行为（_dispatchWithBubble click 目标钩 → __zwK285Activate，trustedness 读
+  // 派发印：_zwUaDispatch＝UA 通道（test_driver.click）、_zwSyntheticClick＝el.click()
+  // API、页面 dispatchEvent 双缺）：
+  //   - untrusted → error 属性 InvalidStateError＋派发 'error'（camera-error-scenarios
+  //     S2／usermedia-untrusted-click 钉面）；
+  //   - trusted → __zwPermissionState 判定（test_driver.set_permission 注册表，
+  //     part02 WAB2-M2-s3）：granted → 交付（camera/microphone 单 track——
+  //     MediaStreamTrack kind video/audio；usermedia 标准模式恒双 track stream）
+  //     ＋'track'/'stream' 事件；否则 → error NotAllowedError＋'cancel' 事件
+  //    （camera-error-scenarios S1 钉面：track 保持 null）；
+  //   - usermedia 带 type 内容属性＝legacy mode → click 惰性（legacy-mode S4：
+  //     stream null 零事件；isValid/invalidReason 按 type 合法性惰性求值）。
+  // 激活在派发目标站一次（spec activation 行为不随 bubble 在祖先站重跑）。
+  // https://github.com/WICG/PEPC/blob/main/explainer.md
+  // https://github.com/WICG/install-element
+  var _zwK285Table = Object.create(null);
+  var _zwK285ByObj = new WeakMap();
+  function _zwK285KeyOf(el) {
+    try {
+      return String(_elKey(el && el.__zwSelector, el && el.__zwHandle) || '');
+    } catch (_e285k) { return ''; }
+  }
+  function _zwK285St(el) {
+    var k = _zwK285KeyOf(el);
+    if (k) return _zwK285Table[k] || (_zwK285Table[k] = {});
+    var s = null;
+    try { s = _zwK285ByObj.get(el); } catch (_e285w) {}
+    if (!s) { s = {}; try { _zwK285ByObj.set(el, s); } catch (_e285w2) {} }
+    return s;
+  }
+  function _zwK285HasAttr(sel, handle, name) {
+    try {
+      if (handle) return __zw_has_attr_handle(handle, name) === '1';
+      if (sel) return __zw_has_attr(sel, name) === '1';
+    } catch (_e285ha) {}
+    return false;
+  }
+  // MediaStreamTrack/MediaStream 全局面（全量腿 1226 页仅 permission-element 家族
+  // 消费——resource-selection-currentSrc 等其余引用面不在本通道；MediaStream 构造
+  // 合法、MediaStreamTrack 无构造器）。
+  // https://www.w3.org/TR/mediacapture-streams/#mediastreamtrack
+  if (typeof globalThis.MediaStreamTrack !== 'function') {
+    globalThis.MediaStreamTrack = function MediaStreamTrack() {
+      throw new TypeError('Illegal constructor');
+    };
+    Object.defineProperty(globalThis.MediaStreamTrack.prototype, 'kind', {
+      configurable: true, enumerable: true,
+      get: function () { return this._zwK285Kind || ''; },
+    });
+    globalThis.MediaStreamTrack.prototype.stop = function () {};
+  }
+  if (typeof globalThis.MediaStream !== 'function') {
+    globalThis.MediaStream = function MediaStream(streamOrTracks) {
+      var t = [];
+      if (Array.isArray(streamOrTracks)) t = streamOrTracks.slice();
+      else if (streamOrTracks && typeof streamOrTracks.getTracks === 'function') {
+        try { t = streamOrTracks.getTracks().slice(); } catch (_e285ms) {}
+      }
+      this._zwK285Tracks = t;
+    };
+    globalThis.MediaStream.prototype.getTracks = function () {
+      return (this._zwK285Tracks || []).slice();
+    };
+    globalThis.MediaStream.prototype.getVideoTracks = function () {
+      return (this._zwK285Tracks || []).filter(function (t) { return t && t.kind === 'video'; });
+    };
+    globalThis.MediaStream.prototype.getAudioTracks = function () {
+      return (this._zwK285Tracks || []).filter(function (t) { return t && t.kind === 'audio'; });
+    };
+  }
+  // track/stream/error 只读访问器（初始 null；交付/失败面落 key 域状态）
+  function _zwK285DefRO(proto, name) {
+    if (!proto || Object.prototype.hasOwnProperty.call(proto, name)) return;
+    Object.defineProperty(proto, name, {
+      configurable: true, enumerable: true,
+      get: function () {
+        var s = _zwK285St(this);
+        return (s && s[name] != null) ? s[name] : null;
+      },
+    });
+  }
+  function _zwK285DefSetConstraints(proto) {
+    if (!proto || Object.prototype.hasOwnProperty.call(proto, 'setConstraints')) return;
+    proto.setConstraints = function setConstraints(constraints) {
+      _zwK285St(this).constraints = constraints;
+    };
+  }
+  function _zwK285DefLegacy(proto) {
+    if (!proto || Object.prototype.hasOwnProperty.call(proto, 'type')) return;
+    // type 反射（IDL reflection——IDL attr ↔ 同名内容属性）
+    Object.defineProperty(proto, 'type', {
+      configurable: true, enumerable: true,
+      get: function () {
+        try { return (typeof this.getAttribute === 'function' && this.getAttribute('type')) || ''; }
+        catch (_e285tg) { return ''; }
+      },
+      set: function (v) {
+        try { if (typeof this.setAttribute === 'function') this.setAttribute('type', String(v)); }
+        catch (_e285ts) {}
+      },
+    });
+    // isValid/invalidReason：type ∈ {camera,microphone}（或缺席）合法；其余
+    // 'type_invalid'（legacy-mode S2/S3 钉面）
+    Object.defineProperty(proto, 'isValid', {
+      configurable: true, enumerable: true,
+      get: function () {
+        var t = '';
+        try { t = String(this.getAttribute && this.getAttribute('type') || ''); } catch (_e285iv) {}
+        return t === '' || t === 'camera' || t === 'microphone';
+      },
+    });
+    Object.defineProperty(proto, 'invalidReason', {
+      configurable: true, enumerable: true,
+      get: function () {
+        var t = '';
+        try { t = String(this.getAttribute && this.getAttribute('type') || ''); } catch (_e285ir) {}
+        return (t === '' || t === 'camera' || t === 'microphone') ? '' : 'type_invalid';
+      },
+    });
+  }
+  if (globalThis.HTMLCameraElement && globalThis.HTMLCameraElement.prototype) {
+    var _k285cp = globalThis.HTMLCameraElement.prototype;
+    _zwK285DefRO(_k285cp, 'track');
+    _zwK285DefRO(_k285cp, 'error');
+    _zwK285DefSetConstraints(_k285cp);
+  }
+  if (globalThis.HTMLMicrophoneElement && globalThis.HTMLMicrophoneElement.prototype) {
+    var _k285mp = globalThis.HTMLMicrophoneElement.prototype;
+    _zwK285DefRO(_k285mp, 'track');
+    _zwK285DefRO(_k285mp, 'error');
+    _zwK285DefSetConstraints(_k285mp);
+  }
+  if (globalThis.HTMLUserMediaElement && globalThis.HTMLUserMediaElement.prototype) {
+    var _k285up = globalThis.HTMLUserMediaElement.prototype;
+    _zwK285DefRO(_k285up, 'stream');
+    _zwK285DefRO(_k285up, 'error');
+    _zwK285DefSetConstraints(_k285up);
+    _zwK285DefLegacy(_k285up);
+  }
+  if (globalThis.HTMLUserMediaElement
+      && typeof globalThis.HTMLUserMediaElement.isTypeSupported !== 'function') {
+    Object.defineProperty(globalThis.HTMLUserMediaElement, 'isTypeSupported', {
+      value: function isTypeSupported(type) {
+        return type === 'camera' || type === 'microphone';
+      },
+      writable: true, enumerable: false, configurable: true,
+    });
+  }
+  // HTMLInstallElement：feature-detect 面（ctor＋prototype 链已够，无成员无激活行为）
+  globalThis.__zwK285Activate = function (sel, handle, proxy, trusted) {
+    var tag = '';
+    try {
+      tag = String((typeof _realTag === 'function' ? _realTag(sel, handle) : '') || '').split(':').pop().toUpperCase();
+    } catch (_e285t) { return; }
+    var k285El = null; // 'camera' | 'microphone' | 'usermedia'
+    if (tag === 'CAMERA') k285El = 'camera';
+    else if (tag === 'MICROPHONE') k285El = 'microphone';
+    else if (tag === 'USERMEDIA') k285El = 'usermedia';
+    else return;
+    // legacy mode：usermedia 带 type 内容属性 → click 惰性（legacy-mode S4）
+    if (k285El === 'usermedia' && _zwK285HasAttr(sel, handle, 'type')) return;
+    if (!proxy) return;
+    var st = _zwK285St(proxy);
+    var k285Key = _zwK285KeyOf(proxy);
+    function _k285Fire(type) {
+      try {
+        _dispatchWithBubble(k285Key, sel, handle,
+          _makeEvent(type, { bubbles: false, cancelable: false }));
+      } catch (_e285f) {}
+    }
+    if (trusted !== true) {
+      st.error = new (globalThis.DOMException || Error)('Failed to activate the element: the click was not trusted.', 'InvalidStateError');
+      _k285Fire('error');
+      return;
+    }
+    // trusted：权限判定（__zwPermissionState——test_driver.set_permission 写入面；
+    // 注册表缺席按未授予处理，usermedia 标准模式要求 camera+microphone 双 granted）
+    var granted = false;
+    try {
+      if (typeof globalThis.__zwPermissionState === 'function') {
+        granted = (k285El === 'usermedia')
+          ? (globalThis.__zwPermissionState('camera') === 'granted'
+            && globalThis.__zwPermissionState('microphone') === 'granted')
+          : (globalThis.__zwPermissionState(k285El) === 'granted');
+      }
+    } catch (_e285p) { granted = false; }
+    if (!granted) {
+      st.error = new (globalThis.DOMException || Error)('Permission denied by the user or prompt was dismissed.', 'NotAllowedError');
+      _k285Fire('cancel');
+      return;
+    }
+    if (k285El === 'usermedia') {
+      var vt = Object.create(globalThis.MediaStreamTrack.prototype); vt._zwK285Kind = 'video';
+      var at = Object.create(globalThis.MediaStreamTrack.prototype); at._zwK285Kind = 'audio';
+      st.stream = new globalThis.MediaStream([vt, at]);
+      _k285Fire('stream');
+    } else {
+      var tr = Object.create(globalThis.MediaStreamTrack.prototype);
+      tr._zwK285Kind = (k285El === 'camera') ? 'video' : 'audio';
+      st.track = tr;
+      _k285Fire('track');
+    }
   };
   // R3019：Element.prototype 成员补全——DOMPurify 等库加载时经 lookupGetter(ElementPrototype, 'parentNode'/
   // 'remove'/'cloneNode'/'nextSibling'/'childNodes') 固化原型链成员（unapply 后以节点为 this 调用）。旧 shim
@@ -26947,6 +27182,16 @@
         event._zwDispatching = Math.max(0, (event._zwDispatching || 1) - 1);
         return !event._defaultPrevented;
       }
+    }
+
+    // 刀k285（wptfyi-html permission-element 家族）：click 目标 camera/microphone/
+    // usermedia 激活行为钩（install 无激活面）——untrusted（非 _zwUaDispatch 印）
+    // → error InvalidStateError；trusted → 权限注册表判定 → 交付 track/stream 或
+    // cancel＋NotAllowedError。状态/派发细节见上方 k285 块。激活在目标站一次，
+    // 不随 bubble 重跑；交付派发为嵌套 dispatch（track/stream/error/cancel 类型，
+    // 与本钩类型门互斥无递归）。
+    if (_k176Ty === 'click' && typeof globalThis.__zwK285Activate === 'function') {
+      try { globalThis.__zwK285Activate(targetSel, targetHandle, target, _k176Ua === true); } catch (_eK285hook) {}
     }
 
     // js-dom M4 R108：合成 click 的 pre-click activation（spec legacy-pre-activation——
