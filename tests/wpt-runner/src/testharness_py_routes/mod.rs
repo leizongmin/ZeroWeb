@@ -5,7 +5,8 @@
 //! `PyRoute` 表 + 端点注册项）按族分批落账：本切片先承载迁出体，后续
 //! 批次把 `if` 臂逐族转注册项并迁四 fetcher 闭包臂（蓝图见 py 普查档 §三）。
 //!
-//! handler 按端点族分文件：[`site`]（站点/先例）、[`xhr`]、[`fetch`]、[`es`]、
+//! handler 按端点族分文件：[`site`]（站点/先例）、[`xhr`]、[`xhr_endpoints`]（
+//! xhr 端点缺口族 21 臂，wptfyi-network DC-2 刀xhr-ep）、[`fetch`]、[`es`]、
 //! [`misc`]、[`security_features`]（gen 生成簇 14 端点族，wptfyi-network DC-2
 //! 分片一）——本文件只留底座（类型/表/分派），子模块经 glob use 反供表项。
 
@@ -33,6 +34,7 @@ mod misc;
 mod security_features;
 mod site;
 mod xhr;
+mod xhr_endpoints;
 use es::*;
 use fetch::*;
 use http_cache::*;
@@ -40,6 +42,7 @@ use misc::*;
 use security_features::*;
 use site::*;
 use xhr::*;
+use xhr_endpoints::*;
 // wptfyi-network DC-2 分片一：gen 端点族 stash 类型与 script fetcher 臂回供
 //（testharness.rs PyEndpointCtx/ScriptRouteCtx 构建点与字段共用）；刀mixed-3
 // 回供进程级单例与 ws fixture `/stash_responder` 臂（testharness.rs 案 runner
@@ -597,6 +600,96 @@ fn py_routes() -> &'static [PyRoute] {
                 "html/semantics/forms/form-submission-target/resources/form-target-request-header-helper.py",
             ),
             handle: route_form_target_request_header,
+        },
+        // wptfyi-network DC-2 刀xhr-ep：xhr 端点缺口族 21 臂（上游
+        // https://github.com/web-platform-tests/wpt/blob/3159769/xhr/resources/
+        // <name>.py 1:1，语义注记见 xhr_endpoints.rs；gzip/zlib 两压缩端点暂缓
+        // 挂 FIXME）。置于非 GET 兜底门之前——auth-basic OPTIONS/PUT、conditional
+        // OPTIONS、echo-method POST、header-user-agent OPTIONS、preflight 状态机
+        // OPTIONS 判据流需非 GET 可达。
+        PyRoute {
+            matches: PyRouteMatch::Exact("xhr/resources/accept.py"),
+            handle: route_xhr_ep_accept,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("xhr/resources/requri.py"),
+            handle: route_xhr_ep_requri,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("xhr/resources/conditional.py"),
+            handle: route_xhr_ep_conditional,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("xhr/resources/echo-method.py"),
+            handle: route_xhr_ep_echo_method,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("xhr/resources/header-user-agent.py"),
+            handle: route_xhr_ep_header_user_agent,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("xhr/resources/access-control-allow-lists.py"),
+            handle: route_xhr_ep_allow_lists,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("xhr/resources/access-control-auth-basic.py"),
+            handle: route_xhr_ep_auth_basic,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("xhr/resources/access-control-basic-denied.py"),
+            handle: route_xhr_ep_basic_denied,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("xhr/resources/access-control-basic-options-not-supported.py"),
+            handle: route_xhr_ep_options_not_supported,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("xhr/resources/access-control-allow-with-body.py"),
+            handle: route_xhr_ep_allow_with_body,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("xhr/resources/access-control-cookie.py"),
+            handle: route_xhr_ep_control_cookie,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("xhr/resources/access-control-preflight-denied.py"),
+            handle: route_xhr_ep_preflight_denied,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("xhr/resources/access-control-preflight-request-must-not-contain-cookie.py"),
+            handle: route_xhr_ep_preflight_no_cookie,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("xhr/resources/last-modified.py"),
+            handle: route_xhr_ep_last_modified,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("xhr/resources/invalid-utf8-html.py"),
+            handle: route_xhr_ep_invalid_utf8_html,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("xhr/resources/img-utf8-html.py"),
+            handle: route_xhr_ep_img_utf8_html,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("xhr/resources/win-1252-html.py"),
+            handle: route_xhr_ep_win_1252_html,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("xhr/resources/win-1252-xml.py"),
+            handle: route_xhr_ep_win_1252_xml,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("xhr/resources/shift-jis-html.py"),
+            handle: route_xhr_ep_shift_jis_html,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("xhr/resources/empty-div-utf8-html.py"),
+            handle: route_xhr_ep_empty_div_utf8_html,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("xhr/resources/infinite-redirects.py"),
+            handle: route_xhr_ep_infinite_redirects,
         },
         PyRoute {
             matches: PyRouteMatch::Custom(pred_method_gate_non_get),

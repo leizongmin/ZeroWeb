@@ -350,7 +350,7 @@ fn response(
 
 /// RFC 9110 §1.2 IMF-fixdate 生成（上游 http_date——`Wk, DD Mon YYYY
 /// HH:MM:SS GMT`）；magic dates 的 `now + delta` 折算由调用方完成。
-fn http_date_from_unix(unix_secs: i64) -> String {
+pub(crate) fn http_date_from_unix(unix_secs: i64) -> String {
     const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
