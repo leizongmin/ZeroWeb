@@ -8781,14 +8781,16 @@
       var _ssRel = _ssReadAttr('rel');
       var _ssIsSheet = false;
       var _ssIsPreload = false;
+      var _ssIsPrefetch = false;
       // s158：rel 分词收敛到 spec ASCII whitespace 集（`_zwLinkRelTokens`，与重算
       // 遍历共用；原 `\s+` 含 \v 误命中 tokenization 案面单 token）。
       var _ssParts = _zwLinkRelTokens(_ssRel);
       for (var _ssI = 0; _ssI < _ssParts.length; _ssI++) {
         if (_ssParts[_ssI] === 'stylesheet') _ssIsSheet = true;
         else if (_ssParts[_ssI] === 'preload') _ssIsPreload = true;
+        else if (_ssParts[_ssI] === 'prefetch') _ssIsPrefetch = true;
       }
-      if (!_ssIsSheet && !_ssIsPreload) {
+      if (!_ssIsSheet && !_ssIsPreload && !_ssIsPrefetch) {
         // s158 移除臂：rel 离开 stylesheet/preload 词集且身份在册（overlay 或取回
         // 印记有键）→ 清两表 + 重算级联（spec link processing react to mutations
         // ——无关联类型后样式移除；印记清空使再入 rel=stylesheet 时重新取回并重
@@ -8821,13 +8823,14 @@
       }
       var _ssAbs = _ssHref;
       var _ssMixed = false;
+      var _ssParsedOk = false;
       try {
         var _ssPageHref = (typeof globalThis._zwDocBaseURL === 'function')
           ? globalThis._zwDocBaseURL()
           : (globalThis.location ? globalThis.location.href : '');
         if (typeof __zw_parse_url === 'function') {
           var _ssJson = JSON.parse(__zw_parse_url(_ssHref, _ssPageHref) || 'null');
-          if (_ssJson && _ssJson.href) _ssAbs = _ssJson.href;
+          if (_ssJson && _ssJson.href) { _ssAbs = _ssJson.href; _ssParsedOk = true; }
         }
         if (_ssAbs.indexOf('http:') === 0 && String(_ssPageHref).indexOf('https:') === 0) {
           _ssMixed = true;
@@ -8865,6 +8868,41 @@
         }
         fetch(_ssAbs).then(function (_ssPResp) {
           if (_ssKey != null) _zwPreloadCache[_ssKey] = _ssAbs;
+          _ssFire('load');
+        }, function () {
+          _ssFire('error');
+        });
+        return;
+      }
+      // 刀prefetch（wptfyi-network DC-2 mixed 余量面）：rel=prefetch 取回臂——
+      // spec link type prefetch，与 s155 preload 同 fetch 语义：解析成功后经页面
+      // fetch 漏斗取回（mixed gen blocked 面初始 http 请求由上方 _ssMixed 门
+      // error 零到达；allowed 面真实到达消费 guid），完成（任何响应状态，含
+      // 404/500——fetch spec 非 0xx 网络失败均 resolve）派 load、网络失败派
+      // error。href 解析失败静默 bail（spec「If url fails to parse, return」
+      // ——preload/prefetch-events invalid-href 案 timeout 形态，不发事件）。
+      // 模式分型按 crossorigin 内容属性（spec fetch（CORS settings attribute）
+      // ——无属性 = No CORS mode（跨源无 ACAO 照常成功——prefetch-events 跨源
+      // load 三案语义）；anonymous/use-credentials = cors mode（prefetch-events
+      // 「error for network errors」案语义））；mixed 门在漏斗先于模式分流。
+      // 身份印记同 s155 `_zwSsFiredMap`（crossorigin 变更不重取形态同源）；
+      // rel 离开词集清理由上方 s158 移除臂覆盖。触发点同 helper 既挂载面
+      //（part01 插入汇流两臂＋part04/05 attr 钩＋part03 静态扫描 s157）。
+      // FIXME: HTTP cache 语义与 use-credentials credentials 形态语料无覆盖
+      // 不建模；rel 同时含 preload 时 as 门先行（语料无 preload+prefetch 组合
+      // 形态）。
+      // https://html.spec.whatwg.org/multipage/links.html#link-type-prefetch
+      // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#attributes-for-embedded-image-and-media
+      if (!_ssIsSheet && _ssIsPrefetch && !_ssIsPreload) {
+        if (!_ssParsedOk) return;
+        if (_ssKey != null) {
+          if (_zwSsFiredMap[_ssKey] === _ssAbs) return;
+          _zwSsFiredMap[_ssKey] = _ssAbs;
+        }
+        var _ssPfXo = _ssReadAttr('crossorigin');
+        var _ssPfMode = (_ssPfXo === 'anonymous' || _ssPfXo === 'use-credentials')
+          ? { mode: 'cors' } : { mode: 'no-cors' };
+        fetch(_ssAbs, _ssPfMode).then(function () {
           _ssFire('load');
         }, function () {
           _ssFire('error');
